@@ -60,7 +60,18 @@ for k in "$ws"/projects/*/kanban; do
     # 前の課題が最後に review に入った行より後で、判定が approve・needs_human・behind で、dispatcher がマージしていない）
     prev_rev=$(jq -r --arg p "$prev" --argjson r "$lrow" 'select(.id == $p and .row < $r and .change.status == "review") | .at' <<<"$rows" | sed -n '$p')
     brec=$k/issues/$prev/library/gate/$base.json hold=
-    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pst" = review ]; then
+    # stack.go は前の課題の報告（report.json）の commit の gate の記録を読む。報告は時刻を持たず書き直されるので、
+    # 積んだあとに前の課題が doing に戻っていれば（直して出し直した）、違っても積んだ時点の commit は読めない
+    pcommit=$(jq -r '.commit // ""' "$k/issues/$prev/library/report.json" 2>/dev/null)
+    rework=$(jq -r --arg p "$prev" --argjson r "$lrow" 'select(.id == $p and .row > $r and .change.status == "doing") | .at' <<<"$rows" | sed -n 1p)
+    echo "  | 前の課題 $prev の報告の commit ${pcommit:0:12}（積んだあとに doing に戻った行 ${rework:-無し}）"
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pst" = review ] && [ "$pcommit" != "$base" ]; then
+      if [ -n "$rework" ]; then
+        echo "note sk-launch: $id の stacked_base ${base:0:12} が前の課題 $prev の今の報告の commit ${pcommit:0:12} と違うが、前の課題は積んだあと（$rework）に直し直していて、積んだ時点の報告の commit が読めない"; hold=1
+      else
+        fail "sk-launch: $id の stacked_base ${base:0:12} が、前の課題 $prev の報告（report.json）の commit ${pcommit:-無し} と違う（積めるのは報告の commit の上だけ）"
+      fi
+    elif [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pst" = review ]; then
       if [ ! -f "$brec" ]; then
         fail "sk-launch: $id の stacked_base ${base:0:12} に、前の課題 $prev の gate の記録が無い（前の課題の gate が通した head の上に積んでいない）"
       else

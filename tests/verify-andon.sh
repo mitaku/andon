@@ -1136,6 +1136,7 @@ EOF
     echo 'chief_of_staff: tcos2' >"$sk/config.yaml"
     rm -f "$sk/issues/S-0002/library/gate"/*.json "$sk/issues/S-0001/library/gate"/*.json
     skpgate 01:30 needs_human false # 前の課題の今の review の回の gate が、積んだ head（stacked_base）を通した
+    echo "{\"commit\": \"$skbase\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json" # 前の課題の報告の commit
     skgate "$skh1" 05:30 fix '前の課題 S-0001 が main に入った。andon issue restack で載せ替える' true
     skgate "$skh2" 08:30 approve ''
     { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 05:30 failure '作った側が直しています'; echo ']'; } >"$c/sk-st.json"
@@ -1163,6 +1164,14 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の今の review の回より古い gate の head に積んで sk-launch が落ちない（$jrc）: $jout"
   sk_base; skpgate 02:40 needs_human false; skj
   [ "$jrc" = 3 ] && ! grep -q '^ok   sk-launch' <<<"$jout" || die "stacked: 積んだあとに書き直された前の課題の gate の記録で sk-launch が ok になるか、3 で終わらない（$jrc）: $jout"
+  # 積んだ head に通る gate の記録があっても、前の課題の報告の commit と違えば積めない（stack.go は報告の commit の記録を読む）
+  sk_base; echo "{\"commit\": \"$skh1\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の報告の commit と違う stacked_base（通る gate の記録つき）で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; rm "$sk/issues/S-0001/library/report.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の報告が無いのに sk-launch が落ちない（$jrc）: $jout"
+  # 前の課題が積んだあとに直し直して報告の commit が替わったなら、積んだ時点が読めないので未確認
+  sk_base; echo "{\"commit\": \"$skh1\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json"; skrow 02:50 tp S-0001 '{"status": "doing"}' >>"$sk/log.jsonl"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-launch' <<<"$jout" || die "stacked: 積んだあとに直し直した前の課題の報告の commit で sk-launch が ok になるか、3 で終わらない（$jrc）: $jout"
   sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tx", "id": "S-0002"/' "$sk/log.jsonl"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 担当の端末が書いた stacked_on で sk-launch が落ちない（$jrc）: $jout"
   sk_base; sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tcos2", "id": "S-0002"/' "$sk/log.jsonl"; skj
