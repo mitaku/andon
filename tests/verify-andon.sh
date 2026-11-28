@@ -626,12 +626,14 @@ if [ "$self" = true ]; then
   traw() { # traw <span の名前>…: 置き場の記録の行（resource に andon.issue・andon.role）を名前ごとに1行出す
     local n; for n; do echo "{\"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"andon.issue\", \"value\": {\"stringValue\": \"T\"}}, {\"key\": \"andon.role\", \"value\": {\"stringValue\": \"worker\"}}]}, \"scopeSpans\": [{\"spans\": [{\"name\": \"$n\"}]}]}]}"; done
   }
-  totlp() { # totlp <課題> <llm_request の traceId> <interaction の session.id（- で入れない）>: 起動 s1（session sess1）の下にモデルの呼び出しと interaction を置く
-    jq -cn --arg t2 "$2" --arg s "$3" '{resourceSpans: [{scopeSpans: [{spans: ([
+  totlp() { # totlp <課題> <llm_request の traceId> <interaction の session.id（- で入れない）> [<レビューの段の下の「端末が死んでいた」の段の数>]:
+    # 起動 s1（session sess1）の下にモデルの呼び出しと interaction を置く
+    jq -cn --arg t2 "$2" --arg s "$3" --argjson g "${4:-0}" '{resourceSpans: [{scopeSpans: [{spans: ([
       {traceId: "t", spanId: "s0", name: "課題"},
       {traceId: "t", spanId: "s1", parentSpanId: "s0", name: "起動", attributes: [{key: "andon.session", value: {stringValue: "sess1"}}]},
       {traceId: $t2, spanId: "s2", parentSpanId: "s1", name: "claude_code.llm_request"}]
-      + (if $s == "-" then [] else [{traceId: "t", spanId: "s3", parentSpanId: "s1", name: "claude_code.interaction", attributes: [{key: "session.id", value: {stringValue: $s}}]}] end))}]}]}' >"$c/otlp/$1.json"
+      + (if $s == "-" then [] else [{traceId: "t", spanId: "s3", parentSpanId: "s1", name: "claude_code.interaction", attributes: [{key: "session.id", value: {stringValue: $s}}]}] end)
+      + (if $g == 0 then [] else [{traceId: "t", spanId: "r1", parentSpanId: "s0", name: "レビュー 1 回目"}] + [range($g) | {traceId: "t", spanId: "g\(.)", parentSpanId: "r1", name: "端末が死んでいた"}] end))}]}]}' >"$c/otlp/$1.json"
   }
   # 1 ターン終えた T-0001（span の形でない行の後ろに interaction がある）と、最初のターンの途中の T-0002（字の順で後ろ。検証の担当自身の課題に当たる）。
   # interaction のある T-0001 を選んで ok にする
@@ -641,12 +643,19 @@ if [ "$self" = true ]; then
   journey otel
   [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" && grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" \
     || die "otel: interaction のある課題と最初のターンの途中の課題があるのに、interaction のある課題を選んで ok にしない（$jrc）: $jout"
-  # レビュアーの端末が死んでいた項目（gone）だけある T-0002 より、interaction のある T-0001 を選ぶ
+  # レビュアーの端末が死んでいた項目（gone）だけある T-0002 より、interaction のある T-0001 を選び、T-0002 の流れの端末が死んでいた段も照らす
   mkdir -p "$tkb/issues/T-0002-r1"; echo 'id: T-0002-r1' >"$tkb/issues/T-0002-r1/issue.yaml"
   echo '{"gone": {"T-0002-r1": [{"at": "2026-01-01T00:05:00Z"}]}}' >"$c/state/andon/dispatcher/t.json"
+  totlp T-0002 t - 1
   journey otel
   [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" \
-    || die "otel: gone の項目だけある課題を、interaction のある課題より先に選ぶ（$jrc）: $jout"
+    && grep -qF 'ok   ot-trace: 課題 T-0002 の流れで、レビュアーの端末が死んでいた間 1 件がレビューの段の下にある' <<<"$jout" \
+    || die "otel: gone の項目だけある課題を、interaction のある課題より先に選ぶか、その課題の端末が死んでいた段を照らさない（$jrc）: $jout"
+  # gone の項目のある T-0002 の流れに、端末が死んでいた段が無い: interaction のある T-0001 が ok でも落ちる
+  totlp T-0002 t -
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0002 の andon issue trace --otlp で、レビュアーの端末が死んでいた間 1 件' <<<"$jout" \
+    || die "otel: interaction のある課題を選んだとき、別の課題の gone の項目に端末が死んでいた段が無いのに落ちない（$jrc）: $jout"
   rm -rf "$tkb/issues/T-0002-r1" "$c/state/andon/dispatcher/t.json"
   # どちらも最初のターンの途中: トレースの形が 1 本でも ok にせず、FAIL にもせず、段の確かめも ok に数えず、道は 3（未確認）で終わる
   traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -
