@@ -606,6 +606,95 @@ if [ "$self" = true ]; then
   rm -rf "$c/ws/projects/b" "$c/state/andon/otel/b"   # 後の場面が偽の課題を拾わない
   ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、入れば ok"
 
+  # 記録（ot-records）と課題 1 件の流れ（ot-trace。scripts/trace.sh）: otel の道を丸ごと回す。偽の受け口は、名前を返す curl と、
+  # argv が「<パッケージ>/bin/andon otel serve」のプロセス（bash に argv[0] を付けて起動する。置き場の otel が消えるか 5 分で終わる）。
+  # 偽の andon は、issue trace --otlp に課題ごとの OTLP（$c/otlp/<課題>.json）を、--json に段 brief_wiki だけの木を返す。
+  # Claude Code は interaction をターンの終わりに送るので、最初のターンの途中の課題の置き場の記録にはモデルの呼び出しだけがある
+  tkb=$c/ws/projects/t/kanban to=$c/state/andon/otel/t/issues
+  printf '#!/bin/sh\necho andon-otel\n' >"$c/bin/curl"; chmod +x "$c/bin/curl"
+  mkdir -p "$c/oteld" "$c/otlp"; printf 'i=0\nwhile [ -e otel ] && [ "$i" -lt 300 ]; do sleep 1; i=$((i + 1)); done\n' >"$c/oteld/otel"
+  (cd "$c/oteld" && exec -a "$c/pkg/bin/andon" bash otel serve) >/dev/null 2>&1 &
+  otpid=$!
+  for _ in $(seq 50); do if [[ "$(tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null)" == *" otel serve "* ]]; then break; fi; sleep 0.1; done
+  printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") echo %s ;;\n*) exit 1 ;;\nesac\n' \
+    "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
+  for i in T-0001 T-0002; do
+    mkdir -p "$tkb/issues/$i/library" "$to/$i"
+    echo "{\"at\": \"2026-01-01T00:03:00Z\", \"role\": \"worker\", \"profile\": \"claude\", \"issue\": \"$i\"}" >"$tkb/issues/$i/library/launches.jsonl"
+  done
+  echo '依頼書は wiki/topics/tool-quirks.md を名指す' >"$tkb/issues/T-0001/brief.md"
+  traw() { # traw <span の名前>…: 置き場の記録の行（resource に andon.issue・andon.role）を名前ごとに1行出す
+    local n; for n; do echo "{\"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"andon.issue\", \"value\": {\"stringValue\": \"T\"}}, {\"key\": \"andon.role\", \"value\": {\"stringValue\": \"worker\"}}]}, \"scopeSpans\": [{\"spans\": [{\"name\": \"$n\"}]}]}]}"; done
+  }
+  totlp() { # totlp <課題> <llm_request の traceId> <interaction の session.id（- で入れない）> [<レビューの段の下の「端末が死んでいた」の段の数>]:
+    # 起動 s1（session sess1）の下にモデルの呼び出しと interaction を置く
+    jq -cn --arg t2 "$2" --arg s "$3" --argjson g "${4:-0}" '{resourceSpans: [{scopeSpans: [{spans: ([
+      {traceId: "t", spanId: "s0", name: "課題"},
+      {traceId: "t", spanId: "s1", parentSpanId: "s0", name: "起動", attributes: [{key: "andon.session", value: {stringValue: "sess1"}}]},
+      {traceId: $t2, spanId: "s2", parentSpanId: "s1", name: "claude_code.llm_request"}]
+      + (if $s == "-" then [] else [{traceId: "t", spanId: "s3", parentSpanId: "s1", name: "claude_code.interaction", attributes: [{key: "session.id", value: {stringValue: $s}}]}] end)
+      + (if $g == 0 then [] else [{traceId: "t", spanId: "r1", parentSpanId: "s0", name: "レビュー 1 回目"}] + [range($g) | {traceId: "t", spanId: "g\(.)", parentSpanId: "r1", name: "端末が死んでいた"}] end))}]}]}' >"$c/otlp/$1.json"
+  }
+  # 1 ターン終えた T-0001（span の形でない行の後ろに interaction がある）と、最初のターンの途中の T-0002（字の順で後ろ。検証の担当自身の課題に当たる）。
+  # interaction のある T-0001 を選んで ok にする
+  { traw claude_code.llm_request; echo '{"resourceSpans": [{"scopeSpans": [{"spans": ["x"]}]}]}'; traw claude_code.interaction; } >"$to/T-0001/traces.jsonl"
+  traw claude_code.llm_request >"$to/T-0002/traces.jsonl"
+  totlp T-0001 t sess1; totlp T-0002 t -
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" && grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" \
+    || die "otel: interaction のある課題と最初のターンの途中の課題があるのに、interaction のある課題を選んで ok にしない（$jrc）: $jout"
+  # レビュアーの端末が死んでいた項目（gone）だけある T-0002 より、interaction のある T-0001 を選び、T-0002 の流れの端末が死んでいた段も照らす
+  mkdir -p "$tkb/issues/T-0002-r1"; echo 'id: T-0002-r1' >"$tkb/issues/T-0002-r1/issue.yaml"
+  echo '{"gone": {"T-0002-r1": [{"at": "2026-01-01T00:05:00Z"}]}}' >"$c/state/andon/dispatcher/t.json"
+  totlp T-0002 t - 1
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" \
+    && grep -qF 'ok   ot-trace: 課題 T-0002 の流れで、レビュアーの端末が死んでいた間 1 件がレビューの段の下にある' <<<"$jout" \
+    || die "otel: gone の項目だけある課題を、interaction のある課題より先に選ぶか、その課題の端末が死んでいた段を照らさない（$jrc）: $jout"
+  # gone の項目のある T-0002 の流れに、端末が死んでいた段が無い: interaction のある T-0001 が ok でも落ちる
+  totlp T-0002 t -
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0002 の andon issue trace --otlp で、レビュアーの端末が死んでいた間 1 件' <<<"$jout" \
+    || die "otel: interaction のある課題を選んだとき、別の課題の gone の項目に端末が死んでいた段が無いのに落ちない（$jrc）: $jout"
+  rm -rf "$tkb/issues/T-0002-r1" "$c/state/andon/dispatcher/t.json"
+  # どちらも最初のターンの途中: トレースの形が 1 本でも ok にせず、FAIL にもせず、段の確かめも ok に数えず、道は 3（未確認）で終わる
+  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -
+  journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-trace' <<<"$jout" && grep -qF 'note ot-trace: 数えた課題のどれの置き場の記録にも claude_code.interaction がまだ無い' <<<"$jout" \
+    && grep -qF '流れに段 brief_wiki が出る（流れの本体が未確認なので ok に数えない）' <<<"$jout" \
+    || die "otel: どの課題にも interaction がまだ無いのに、未確認の 3 で終わらないか ot-trace を ok にする（$jrc）: $jout"
+  if grep -q '^FAIL' <<<"$jout"; then die "otel: どの課題にも interaction がまだ無いのに落ちる: $jout"; fi
+  # interaction がまだ無くても、トレースの形が崩れていれば落ちる（未確認に隠さない）
+  totlp T-0002 t2 -
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: andon issue trace T-0002 --otlp が 1 本のトレースにならない' <<<"$jout" \
+    || die "otel: interaction が無く traceId が 2 種の課題で落ちない（$jrc）: $jout"
+  totlp T-0002 t -
+  # 置き場の記録に interaction があるのに、同じ session の起動の下に入っていない
+  traw claude_code.llm_request claude_code.interaction >"$to/T-0001/traces.jsonl"; totlp T-0001 t sess-other
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0001 の andon issue trace --otlp に interaction が 1 個あるのに' <<<"$jout" \
+    || die "otel: interaction が別の session の起動の下に入った課題で落ちない（$jrc）: $jout"
+  # 置き場の記録に interaction が無くても、出力にある interaction が別の session の起動の下に入れば落ちる（未確認に隠さない）
+  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -; totlp T-0002 t sess-other
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0002 の andon issue trace --otlp に interaction が 1 個あるのに' <<<"$jout" \
+    || die "otel: 置き場の記録に無く出力にだけある interaction が別の session の起動の下に入った課題で落ちない（$jrc）: $jout"
+  # レビュアーの課題 T-0001-r1 の記録だけに interaction がある（担当は最初のターンの途中）: 担当の課題を選び、出力に無ければ落ちる（未確認に隠さない）
+  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; mkdir -p "$to/T-0001-r1"; traw claude_code.interaction >"$to/T-0001-r1/traces.jsonl"; totlp T-0001 t -
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0001 の置き場の記録に claude_code.interaction が 1 行あるのに' <<<"$jout" \
+    || die "otel: レビュアーの課題の記録に interaction があるのに、出力に無い課題で落ちない（$jrc）: $jout"
+  rm -rf "$to/T-0001-r1"
+  # 記録に user.email が残っている
+  { traw claude_code.llm_request; echo '{"resourceSpans": [{"resource": {"attributes": [{"key": "user.email", "value": {"stringValue": "a@example.com"}}]}}]}'; } >"$to/T-0002/traces.jsonl"
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-records' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" \
+    || die "otel: 記録に user.email が残っているのに ot-records が落ちない（$jrc）: $jout"
+  kill "$otpid" 2>/dev/null || true; wait "$otpid" 2>/dev/null || true
+  rm -rf "$c/bin/curl" "$c/pkg/bin/andon" "$c/oteld" "$c/otlp" "$c/ws/projects/t" "$c/state/andon/otel/t"   # 後の場面が偽の受け口・andon・課題を拾わない
+  ok "verify-andon: otel の道は、interaction のある課題を先に選んで ot-trace を ok にし、どの課題にも interaction がまだ無ければ未確認の 3 で終えて段の確かめも ok に数えず、トレースの形の崩れ・結び先の違い・出力に無い interaction・user.email では落ちる"
+
   # 検証の途中で次の commit が当たった: 検証する commit（VERIFY_COMMIT）が当たっていた間だけを、次に当てた時刻まで読む
   lib=$c/ws/projects/v/kanban/issues/V-0002/library; mkdir -p "$lib"
   # 起動は andon issue resume（launch が resume）で、セッションの記録 sess の最初のメッセージの最後の段落が [resume] で始まる（wl-resume が確かめられ、0 で終わる）
@@ -1037,7 +1126,7 @@ hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
 ms_breakdown ms_flow ms_knowledge ms_question_later ms_readonly ms_table ms_tokens
-ot_applied ot_codex ot_listen ot_records ot_restart ot_trace
+ot_applied ot_codex ot_listen ot_restart
 ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_deploy ow_waiting
 rr_record rr_report rr_stacked
 rt_collect rt_later rt_not_cos rt_old_owner rt_patterns
