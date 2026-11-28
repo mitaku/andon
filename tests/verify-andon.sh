@@ -607,7 +607,7 @@ if [ "$self" = true ]; then
   ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、入れば ok"
 
   # 記録（ot-records）と課題 1 件の流れ（ot-trace。scripts/trace.sh）: otel の道を丸ごと回す。偽の受け口は、名前を返す curl と、
-  # argv が「<パッケージ>/bin/andon otel serve」のプロセス（bash に argv[0] を付けて起こす。置き場の otel が消えるか 5 分で終わる）。
+  # argv が「<パッケージ>/bin/andon otel serve」のプロセス（bash に argv[0] を付けて起動する。置き場の otel が消えるか 5 分で終わる）。
   # 偽の andon は、issue trace --otlp に課題ごとの OTLP（$c/otlp/<課題>.json）を、--json に段 brief_wiki だけの木を返す。
   # Claude Code は interaction をターンの終わりに送るので、最初のターンの途中の課題の置き場の記録にはモデルの呼び出しだけがある
   tkb=$c/ws/projects/t/kanban to=$c/state/andon/otel/t/issues
@@ -615,7 +615,7 @@ if [ "$self" = true ]; then
   mkdir -p "$c/oteld" "$c/otlp"; printf 'i=0\nwhile [ -e otel ] && [ "$i" -lt 300 ]; do sleep 1; i=$((i + 1)); done\n' >"$c/oteld/otel"
   (cd "$c/oteld" && exec -a "$c/pkg/bin/andon" bash otel serve) >/dev/null 2>&1 &
   otpid=$!
-  for _ in $(seq 50); do if tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null | grep -qF ' otel serve'; then break; fi; sleep 0.1; done
+  for _ in $(seq 50); do if [[ "$(tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null)" == *" otel serve "* ]]; then break; fi; sleep 0.1; done
   printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") echo %s ;;\n*) exit 1 ;;\nesac\n' \
     "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
   for i in T-0001 T-0002; do
