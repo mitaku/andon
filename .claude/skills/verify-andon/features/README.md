@@ -82,6 +82,7 @@ Verify-features: wl-resume, wl-record
 | トリアージ | [triage.md](./triage.md) | 切り離して動かす | 検証の担当だけ |
 | 振り返り | [retro.md](./retro.md) | 切り離して動かす | 検証の担当だけ |
 | ハーネスの受け口 | [otel.md](./otel.md) | 本物の記録を読む | 記録は検証の担当だけ。受け口を止めて起動する道は Chief of Staff の試しの課題 |
+| 積む起動の通し | [stacked.md](./stacked.md) | 本物の記録を読む | 検証の担当だけ。積む課題を起動するのは Chief of Staff、前の課題をマージするのはオーナー |
 
 ## 地図が覆わないもの
 
