@@ -1,34 +1,74 @@
-# trace.sh: journeys/otel.sh が cell.sh のあとに source する。課題 1 件の流れ（andon issue trace --otlp）の判定 trace_verdict と、
-# その判定が未確認のときに段の確かめを ok に数えない trace_ok を持つ（ot-trace。ADR-0060 受け入れ条件 8〜10）。
-# 読むだけ。何も書かない・何も起動しない。tests/verify-andon.sh が偽のセルで直に呼んで、判定を確かめる。
-# 使うもの: common.sh の ok・fail・$fails。trace_verdict は $trace_unconfirmed（true・false）を書く。
+# trace.sh: journeys/otel.sh が ot-records のあとに source する。課題 1 件の流れ（andon issue trace --otlp）を選んで出して判定する trace_check と、
+# その判定が未確認のときに段の確かめを ok に数えない trace_ok を持つ（ot-trace。ADR-0060 受け入れ条件 8〜10）。読むだけ。何も書かない・何も起動しない。
+# 使うもの: cell.sh の $pkg・ok・fail・$fails と、otel.sh の $root（置き場）・seenl（ot-records が数えた「kanban<TAB>課題」）。
+# trace_check は $trace_unconfirmed（true・false）を書く。
 #
 # Claude Code は interaction の span（claude_code.interaction）をターンの終わりに送る。最初のターンの途中の課題の置き場の記録には、
-# モデルの呼び出し（claude_code.llm_request）があっても interaction がまだ無い。そのときは interaction を起動の下に結んだかを確かめられないので、
-# 壊れでなく前提の欠けとして note を出し、ok にしない（未確認）。トレースの形（traceId・親の無い span・モデルの呼び出し・端末が死んでいた段）は
-# そのときも見て、崩れていれば fail。置き場の記録に interaction があるのに、同じ session の起動の下に入らなければ fail。
+# モデルの呼び出し（claude_code.llm_request）があっても interaction がまだ無い（検証の担当自身の課題も、検証の途中はそうなる）。
+# - 選び方: 数えた課題ごとに、置き場の記録（課題と、そのレビュアーの課題 <id>-r<k> の traces.jsonl。andon issue trace は両方を 1 本に入れる）の
+#   interaction の数と、レビュアーの課題の dispatcher の控えの gone の項目の数を数え、interaction も gone もある > interaction がある > gone がある >
+#   最後に数えた課題、の順で選ぶ。
+# - 判定: トレースの形（終了コード・traceId 1 種・親の無い span 1 つ・モデルの呼び出し・gone の数だけの「端末が死んでいた」の段）が崩れていれば fail。
+#   interaction が同じ session の起動の下に入っていれば ok。出力にも置き場の記録にも interaction が無ければ（どの課題も最初のターンの途中）、
+#   壊れでなく前提の欠けとして note を出して未確認。出力か置き場の記録に interaction があるのに同じ session の起動の下に入らなければ fail。
 
-# trace_verdict <置き場の traces.jsonl> <課題> <trace の終了コード> <traceId の種類> <親の無い span> <claude_code.llm_request>
-#   <同じ session の起動の下の interaction> <レビュアーの端末が死んでいた項目> <端末が死んでいた段> <出力の先頭>
-trace_verdict() {
-  local raw=$1 tid=$2 trc=$3 ntrace=$4 nroot=$5 nllm=$6 nsame=$7 rgone=$8 ngone=$9 head=${10} nint
-  # 置き場の記録の interaction の数。壊れた行は飛ばして数える（途中の 1 行で数えるのをやめない）。読めなければ 0
-  nint=$(jq -cR 'fromjson? | select(any(.resourceSpans[]?.scopeSpans[]?.spans[]?; .name == "claude_code.interaction"))' "$raw" 2>/dev/null | grep -c . || true)
-  echo "-- ot-trace: 置き場の記録 $raw の claude_code.interaction を持つ行 ${nint:-0}"
+# trace_interactions <置き場の issues/> <課題>: 課題とそのレビュアーの課題の traces.jsonl の、claude_code.interaction を持つ行の数。
+#   壊れた行・span の形でない行は飛ばして数える（途中の 1 行で数えるのをやめない）。ファイルが無い・読めなければ 0 に数える
+trace_interactions() {
+  local f c=0 m
+  for f in "$1/$2/traces.jsonl" "$1/$2"-r*/traces.jsonl; do
+    [ -f "$f" ] || continue
+    m=$(jq -cR 'fromjson? | select(any(.resourceSpans[]?.scopeSpans[]?.spans[]?; .name? == "claude_code.interaction"))' "$f" 2>/dev/null | grep -c . || true)
+    c=$((c + ${m:-0}))
+  done
+  echo "$c"
+}
+
+trace_check() {
+  local dstate=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher p k i n rid rn ni score best=-1 tk= tid= rgone=0 nint=0
+  local tout trc ntrace nroot nllm nall nsame ndiff nout ngone
+  for p in "${seenl[@]}"; do
+    k=${p%%$'\t'*} i=${p#*$'\t'}
+    n=0
+    while IFS=$'\t' read -r rid rn; do
+      [ -n "$rid" ] && [ -f "$k/issues/$rid/issue.yaml" ] && n=$((n + rn))
+    done < <(jq -r --arg i "$i" '.gone // {} | to_entries[] | select(.key | startswith($i + "-r")) | [.key, (.value | length)] | @tsv' "$dstate/$(basename "$(dirname "$k")").json" 2>/dev/null)
+    ni=$(trace_interactions "$root/$(basename "$(dirname "$k")")/issues" "$i")
+    echo "  | ot-trace: $(basename "$(dirname "$k")")/$i: 置き場の記録（レビュアーの課題を含む）の claude_code.interaction を持つ行 $ni・レビュアーの課題の gone の項目 $n"
+    score=$(( (ni > 0 ? 2 : 0) + (n > 0 ? 1 : 0) ))
+    if [ "$score" -ge "$best" ]; then best=$score tk=$k tid=$i rgone=$n nint=$ni; fi
+  done
+  tout=$(cd "$(dirname "$tk")" && KANBAN_ROOT=$(dirname "$tk") "$pkg/bin/andon" issue trace "$tid" --otlp 2>&1) && trc=0 || trc=$?
+  read -r ntrace nroot nllm nall nout < <(jq -r '[.resourceSpans[].scopeSpans[].spans[]]
+    | [(map(.traceId) | unique | length), (map(select((.parentSpanId // "") == "")) | length), (map(select(.name == "claude_code.llm_request")) | length), length,
+       (map(select(.name == "claude_code.interaction")) | length)] | @tsv' <<<"$tout" 2>/dev/null) || true
+  # interaction の親（起動の span）の andon.session と interaction の session.id を突き合わせる。合う数・合わない数（session の合う起動が無く、時刻で入れたもの）
+  read -r nsame ndiff < <(jq -r '[.resourceSpans[].scopeSpans[].spans[]] as $s
+    | ($s | map({key: .spanId, value: ((.attributes // []) | map(select(.key == "andon.session")) | .[0].value.stringValue // "")}) | from_entries) as $sess
+    | [$s[] | select(.name == "claude_code.interaction") | {p: ($sess[.parentSpanId] // ""), s: ((.attributes // []) | map(select(.key == "session.id")) | .[0].value.stringValue // "")} | select(.p != "")]
+    | [(map(select(.p == .s)) | length), (map(select(.p != .s)) | length)] | @tsv' <<<"$tout" 2>/dev/null) || true
+  ngone=$(jq -r '[.resourceSpans[].scopeSpans[].spans[]] as $s | ($s | map({key: .spanId, value: .name}) | from_entries) as $n
+    | [$s[] | select((.name | startswith("端末が死んでいた")) and (($n[.parentSpanId] // "") | startswith("レビュー ")))] | length' <<<"$tout" 2>/dev/null) || ngone=
+  echo "-- ot-trace: レビュアーの課題の dispatcher の控えの gone の項目 $rgone・レビューの段の下の「端末が死んでいた」の段 ${ngone:-読めない}"
+  [ "$rgone" -gt 0 ] || echo "note ot-trace: 選んだ課題のレビュアーの課題に、dispatcher の控えの gone の項目が無い。レビュアーの端末が死んでいた間をレビューの段の下に出すことは確かめていない"
+  echo "-- ot-trace: $(basename "$(dirname "$tk")")/$tid の andon issue trace --otlp: 終了コード $trc・span ${nall:-読めない}・traceId ${ntrace:-?} 種・親の無い span ${nroot:-?}・claude_code.llm_request ${nllm:-?}・interaction ${nout:-?}（同じ session の起動の下 ${nsame:-?}・session の合わない起動の下 ${ndiff:-?}）・置き場の記録の interaction $nint"
+  [ "${ndiff:-0}" = 0 ] || echo "note ot-trace: session の合う起動が無く、時刻で前の起動の下に入れた interaction が ${ndiff} 個ある（起動の記録に session が無いか、記録の外で起動し直した）"
   trace_unconfirmed=false
   if [ "$trc" != 0 ] || [ "${ntrace:-0}" != 1 ] || [ "${nroot:-0}" != 1 ] || [ "${nllm:-0}" -le 0 ] || { [ "$rgone" != 0 ] && [ "${ngone:-0}" != "$rgone" ]; }; then
-    fail "ot-trace: andon issue trace $tid --otlp が 1 本のトレースにならないか、結び先が違う（出力の先頭: $head）"
+    fail "ot-trace: andon issue trace $tid --otlp が 1 本のトレースにならないか、結び先が違う（出力の先頭: $(sed -n 1p <<<"$tout" | cut -c1-200)）"
   elif [ "${nsame:-0}" -gt 0 ]; then
     ok "ot-trace: 課題 $tid の流れが 1 本のトレースになり、ハーネスのモデルの呼び出しが入り、interaction が同じ session の起動の下に入っている$([ "$rgone" = 0 ] || echo "。レビュアーの端末が死んでいた間 $rgone 件がレビューの段の下にある")"
-  elif [ "${nint:-0}" = 0 ]; then
+  elif [ "${nout:-0}" = 0 ] && [ "$nint" = 0 ]; then
     trace_unconfirmed=true
-    echo "note ot-trace: 課題 $tid の置き場の記録に claude_code.interaction がまだ無い（Claude Code は interaction をターンの終わりに送る。最初のターンの途中）。トレースの形は 1 本だが、interaction を起動の下に結ぶことは確かめていない。担当が 1 ターン終えたあとで打ち直す"
+    echo "note ot-trace: 数えた課題のどれの置き場の記録にも claude_code.interaction がまだ無い（Claude Code は interaction をターンの終わりに送る。どれも最初のターンの途中）。課題 $tid のトレースの形は 1 本だが、interaction を起動の下に結ぶことは確かめていない。担当が 1 ターン終えたあとで打ち直す"
+  elif [ "${nout:-0}" -gt 0 ]; then
+    fail "ot-trace: 課題 $tid の andon issue trace --otlp に interaction が ${nout} 個あるのに、同じ session の起動の下に入っていない"
   else
-    fail "ot-trace: 課題 $tid の置き場の記録に claude_code.interaction が ${nint} 行あるのに、andon issue trace --otlp で同じ session の起動の下に入っていない（出力の先頭: $head）"
+    fail "ot-trace: 課題 $tid の置き場の記録に claude_code.interaction が ${nint} 行あるのに、andon issue trace --otlp の出力に無い"
   fi
 }
 
-# trace_ok <文>: trace_verdict が未確認にした回は、段の確かめが通っても ok に数えない（drive.sh は ok の行が 1 つでもあれば ok と読む）
+# trace_ok <文>: trace_check が未確認にした回は、段の確かめが通っても ok に数えない（drive.sh は ok の行が 1 つでもあれば ok と読む）
 trace_ok() {
   if [ "${trace_unconfirmed:-false}" = true ]; then
     echo "-- $*（流れの本体が未確認なので ok に数えない）"
