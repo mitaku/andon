@@ -1099,14 +1099,18 @@ EOF
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない"
 
-  # 積む起動の通し（stacked）: 偽のセルの課題 2 つ（前の課題 S-0001 と、その上に積んだ S-0002）で、全部の段がそろえば 0、
-  # 段ごとに中身を崩した記録（担当が書いた積んだ印・前の課題が入る前の approve・別の課題を名指す behind・restack の印の無い fix・
-  # 載せ替えのあとの behind・前の branch へ向いた PR・stack の欄・draft を外した出来事の無い PR）では ok にならない
+  # 積む起動の通し（stacked）: 偽のセルの課題（前の課題 S-0001 と、その上に積んだ S-0002）で、全部の段がそろえば 0、
+  # 段ごとに中身を崩した記録（担当が書いた積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・restack の印の無い fix・
+  # 載せ替えのあとの behind・前の branch へ向いた PR・stack の一覧と欄と出来事・draft を外した出来事の無い PR・通っていない 2 つ目の積んだ課題）では
+  # ok にならない。前の PR 待ちの gate の記録は、本物と同じに同じ head の載せ替えの fix に上書きされ、印の履歴にだけ残る
   sk=$c/ws/projects/s/kanban; mkdir -p "$sk/issues/S-0001/library/gate" "$sk/issues/S-0002/library/gate"
   echo 'chief_of_staff: tcos' >"$sk/config.yaml"
   echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
-  # 偽の gh: timeline は $c/sk-tl.json、PR は $c/sk-pull.json を出す（無ければ 1）
-  printf '#!/bin/sh\ncase "$*" in\n*/timeline*) cat "%s/sk-tl.json" ;;\n*/pulls/*) cat "%s/sk-pull.json" ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/skgh"; chmod +x "$c/skgh"
+  # 偽の gh: timeline は $c/sk-tl.json、印は $c/sk-st.json、stack の一覧は $c/sk-stacks.json、PR は $c/sk-pull.json を出す（無ければ 1）
+  printf '#!/bin/sh\ncase "$*" in\n*/timeline*) cat "%s/sk-tl.json" ;;\n*/statuses*) cat "%s/sk-st.json" ;;\n*/stacks*) cat "%s/sk-stacks.json" ;;\n*/pulls/*) cat "%s/sk-pull.json" ;;\n*) exit 1 ;;\nesac\n' \
+    "$c" "$c" "$c" "$c" >"$c/skgh"; chmod +x "$c/skgh"
+  skst() { echo "{\"context\": \"andon/gate\", \"state\": \"$2\", \"description\": \"andon gate: $3\", \"created_at\": \"2026-01-01T00:$1Z\"}"; } # skst <分:秒> <状態> <説明>
+  skbehind='前の PR のマージを待っている'
   skbase=$(printf 'a%.0s' {1..40}) skh1=$(printf 'b%.0s' {1..40}) skh2=$(printf 'c%.0s' {1..40})
   skrow() { echo "{\"at\": \"2026-01-01T00:$1Z\", \"by\": \"terminal:$2\", \"id\": \"$3\", \"change\": $4}"; } # skrow <分:秒> <端末> <課題> <change>
   skgate() { # skgate <head> <分:秒> <判定> <理由の 1 行目（空なら理由無し）> [true（restack の印）]
@@ -1114,33 +1118,48 @@ EOF
       '{at: $at, id: "S-0002", pr: "https://github.com/o/r/pull/9", head: $h, tier: "B", decision: $d, reasons: ([$r] | map(select(. != ""))), merged: false}
         + (if $rs == "true" then {restack: true} else {} end)' >"$sk/issues/S-0002/library/gate/$1.json"
   }
-  sknote() { echo "{\"at\": \"2026-01-01T00:$1Z\", \"project\": \"s\", \"issue\": \"S-0002\", \"kind\": \"gate\", \"detail\": {\"decision\": \"$2\", \"reasons\": [\"$3\"]}}"; }
-  sk_base() { # 起動から main へ向く PR までの全部の段がそろった記録。前の PR 待ちの記録は同じ head の載せ替えの fix に上書きされ、通知にだけ残る
-    { skrow 01:00 tp S-0001 '{"status": "review"}'
+  sk_base() { # 起動から main へ向く PR までの全部の段がそろった記録。Chief of Staff は積んだあとに起き直して tcos2 に替わった
+    { echo '{"at": "2026-01-01T00:00:30Z", "by": "andon", "config": {"chief_of_staff": "tcos"}}'
+      skrow 01:00 tp S-0001 '{"status": "review"}'
       skrow 02:00 tcos S-0002 "{\"branch\": \"b\", \"worktree\": \"w\", \"stacked_on\": \"S-0001\", \"stacked_base\": \"$skbase\"}"
       skrow 02:05 tx S-0002 '{"status": "doing"}'
+      [ -z "${skextra:-}" ] || printf '%s\n' "$skextra" # 2 つ目の積んだ課題の行（前の課題が review のうちに積んだ）
       skrow 03:00 tx S-0002 '{"status": "review"}'
       skrow 05:00 tcos S-0001 '{"status": "done"}'
       skrow 06:00 tx S-0002 '{"status": "doing"}'
       skrow 07:00 tx S-0002 '{"stacked_on": null, "stacked_base": null, "restack_onto": null}'
-      skrow 08:00 tx S-0002 '{"status": "review"}'; } >"$sk/log.jsonl"
+      skrow 08:00 tx S-0002 '{"status": "review"}'
+      echo '{"at": "2026-01-01T00:04:00Z", "by": "andon", "config": {"chief_of_staff": "tcos2"}}'; } >"$sk/log.jsonl"
+    echo 'chief_of_staff: tcos2' >"$sk/config.yaml"
     rm -f "$sk/issues/S-0002/library/gate"/*.json
     skgate "$skh1" 05:30 fix '前の課題 S-0001 が main に入った。andon issue restack で載せ替える' true
     skgate "$skh2" 08:30 approve ''
-    sknote 03:30 behind '前の課題 S-0001 の PR がまだ main に入っていない' >"$c/state/andon/dispatcher/s.recorded.jsonl"
+    { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 05:30 failure '作った側が直しています'; echo ']'; } >"$c/sk-st.json"
+    echo '[]' >"$c/sk-stacks.json"
     echo '{"base": {"ref": "main", "repo": {"default_branch": "main"}}, "draft": false, "state": "open", "merged": false}' >"$c/sk-pull.json"
-    echo '[{"event": "base_ref_changed", "created_at": "2026-01-01T00:05:10Z", "actor": {"login": "o"}}, {"event": "ready_for_review", "created_at": "2026-01-01T00:07:00Z", "actor": {"login": "o"}}]' >"$c/sk-tl.json"
+    echo '[{"event": "base_ref_changed", "created_at": "2026-01-01T00:04:50Z", "actor": {"login": "o"}}, {"event": "ready_for_review", "created_at": "2026-01-01T00:07:00Z", "actor": {"login": "o"}}]' >"$c/sk-tl.json"
   }
   skj() { VERIFY_COMMIT=c0ffee VERIFY_GH="$c/skgh" journey stacked; }
   sk_base; skj
-  [ "$jrc" = 0 ] && grep -qF 'ok   sk-handoff' <<<"$jout" && grep -qF '前の向き先の付け替え: base_ref_changed 2026-01-01T00:05:10Z o' <<<"$jout" \
-    || die "stacked: 全部の段がそろった記録で 0 にならないか、載せ替えの前の向き先の付け替えを出さない（$jrc）: $jout"
+  [ "$jrc" = 0 ] && grep -qF 'ok   sk-handoff: 積んだ課題 1 件とも通った' <<<"$jout" && grep -qF '向き先: GitHub が付け替えた（base_ref_changed 2026-01-01T00:04:50Z o）' <<<"$jout" \
+    || die "stacked: 全部の段がそろった記録（Chief of Staff が起き直した）で 0 にならないか、前の課題の done の前の付け替えを GitHub のものと出さない（$jrc）: $jout"
+  sed -i 's/00:04:50Z/00:06:50Z/' "$c/sk-tl.json"; skj
+  [ "$jrc" = 0 ] && grep -qF '向き先: GitHub は付け替えていない' <<<"$jout" || die "stacked: 前の課題の done のあとの付け替え（restack）だけなのに、GitHub が付け替えたと出す（$jrc）: $jout"
   sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tx", "id": "S-0002"/' "$sk/log.jsonl"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 担当の端末が書いた stacked_on で sk-launch が落ちない（$jrc）: $jout"
-  sk_base; sknote 04:00 approve '' >>"$c/state/andon/dispatcher/s.recorded.jsonl"; skj
-  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-behind' <<<"$jout" || die "stacked: 前の課題が main に入る前の approve で sk-behind が落ちない（$jrc）: $jout"
-  sk_base; sknote 03:30 behind '前の課題 S-0009 の PR がまだ main に入っていない' >"$c/state/andon/dispatcher/s.recorded.jsonl"; skj
-  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" || die "stacked: 別の課題を名指す behind で sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
+  sk_base; sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tcos2", "id": "S-0002"/' "$sk/log.jsonl"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 積んだ時点では Chief of Staff でなかった端末が書いた stacked_on で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 04:00 success 'メンテナーの確認を待っています'; echo ']'; } >"$c/sk-st.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-behind' <<<"$jout" || die "stacked: 前の課題が main に入る前の緑の印で sk-behind が落ちない（$jrc）: $jout"
+  sk_base; { echo '['; skst 03:30 pending 'メンテナーの確認を待っています'; echo ']'; } >"$c/sk-st.json"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" || die "stacked: 前の PR 待ちでない黄の印で sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
+  sk_base; rm "$c/sk-st.json"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" || die "stacked: 印を gh api で読めないのに sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
+  # 2 つ目の積んだ課題（S-0003）が起動しただけ: S-0002 が全部の段を通っても、段ごとの ok にしない
+  skextra=$(skrow 02:30 tcos S-0003 "{\"stacked_on\": \"S-0001\", \"stacked_base\": \"$skbase\"}"; skrow 02:35 ty S-0003 '{"status": "doing"}')
+  sk_base; skextra=; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" && grep -qF 'note sk-behind: 積んだ課題 2 件のうち 1 件だけ通った' <<<"$jout" && grep -qF 'ok   sk-launch: 積んだ課題 2 件とも通った' <<<"$jout" \
+    || die "stacked: 積んだ課題の 1 つだけが通ったのに sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
   sk_base; skgate "$skh1" 05:30 fix '前の課題 S-0001 が main に入った。andon issue restack で載せ替える'; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-restack' <<<"$jout" || die "stacked: restack の印の無い fix で sk-restack が落ちない（$jrc）: $jout"
   sk_base; skgate "$skh2" 08:30 behind '前の課題 S-0001 の PR がまだ main に入っていない'; skj
@@ -1149,12 +1168,18 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: 前の課題の branch へ向いたままの PR で sk-github が落ちない（$jrc）: $jout"
   sk_base; echo '{"base": {"ref": "main", "repo": {"default_branch": "main"}}, "draft": false, "stack": {"number": 3}}' >"$c/sk-pull.json"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack の欄のある PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '[{"number": 3, "pull_requests": [9]}]' >"$c/sk-stacks.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack の一覧が空でない PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '{"message": "Not Found"}' >"$c/sk-stacks.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack の一覧が並びでない PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '[{"event": "added_to_stack", "created_at": "2026-01-01T00:03:10Z"}, {"event": "ready_for_review", "created_at": "2026-01-01T00:07:00Z"}]' >"$c/sk-tl.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack に入った出来事のある PR で sk-github が落ちない（$jrc）: $jout"
   sk_base; echo '[{"event": "base_ref_changed", "created_at": "2026-01-01T00:05:10Z", "actor": {"login": "o"}}]' >"$c/sk-tl.json"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: draft を外した出来事の無い PR で sk-github が落ちない（$jrc）: $jout"
   sk_base; rm "$c/sk-tl.json"; skj
   [ "$jrc" = 3 ] && ! grep -q '^ok   sk-github' <<<"$jout" || die "stacked: PR の出来事を gh api で読めないのに sk-github が ok になるか、3 で終わらない（$jrc）: $jout"
-  rm -rf "$c/ws/projects/s" "$c/state/andon/dispatcher/s.recorded.jsonl" "$c/sk-pull.json" "$c/sk-tl.json" "$c/skgh" # 後の場面が偽の課題を拾わない
-  ok "verify-andon: 積む起動の通し（stacked）は、段がそろえば 0、担当が書いた積んだ印・前の課題が入る前の approve・別の課題の behind・restack の印の無い fix・載せ替えのあとの behind・前の branch へ向いた PR・stack の欄・draft を外した出来事の無い PR では ok にならない"
+  rm -rf "$c/ws/projects/s" "$c/sk-pull.json" "$c/sk-tl.json" "$c/sk-st.json" "$c/sk-stacks.json" "$c/skgh" # 後の場面が偽の課題を拾わない
+  ok "verify-andon: 積む起動の通し（stacked）は、段がそろえば 0（Chief of Staff が起き直しても）、積んだ時点の Chief of Staff でない端末の積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・読めない印・restack の印の無い fix・載せ替えのあとの behind・前の branch へ向いた PR・stack の一覧と欄と出来事・draft を外した出来事の無い PR・通っていない 2 つ目の積んだ課題では ok にならない"
   trap - DEBUG
 fi
 
