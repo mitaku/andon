@@ -606,6 +606,35 @@ if [ "$self" = true ]; then
   rm -rf "$c/ws/projects/b" "$c/state/andon/otel/b"   # 後の場面が偽の課題を拾わない
   ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、入れば ok"
 
+  # 課題 1 件の流れの判定（ot-trace。scripts/trace.sh）: 置き場の記録の interaction の有無と、andon issue trace --otlp を数えた結果ごとに判定を見る。
+  # Claude Code は interaction をターンの終わりに送るので、最初のターンの途中の課題の記録にはモデルの呼び出しだけがある
+  ttr=$c/state/andon/otel/t/issues/T-0001/traces.jsonl; mkdir -p "$(dirname "$ttr")"
+  tcheck() { # tcheck <trace の終了コード> <traceId の種類> <親の無い span> <llm_request> <同じ session の interaction> <gone の項目> <端末が死んでいた段>
+    # → 出力を $tvout に（FAIL があっても止まらない）。判定のあと、段の確かめ（trace_ok）も 1 回打つ
+    tvout=$(env VERIFY_TMP="$c" VERIFY_RUN=verify-selftest bash -c '. "$1/common.sh"; . "$1/trace.sh"; shift; trace_verdict "$@" "出力の先頭"; trace_ok "ot-trace: 段の確かめ"' _ "$skill/scripts" "$ttr" T-0001 "$@" 2>&1) || true
+  }
+  tspan() { echo "{\"resourceSpans\": [{\"scopeSpans\": [{\"spans\": [{\"name\": \"$1\"}]}]}]}"; }
+  # 最初のターンの途中（モデルの呼び出しと壊れた行だけ）: トレースの形が 1 本でも ok にせず、FAIL にもせず、段の確かめも ok に数えない
+  { tspan claude_code.llm_request; echo '{壊れた行'; } >"$ttr"
+  tcheck 0 1 1 3 0 0 ""
+  ! grep -q '^ok   ot-trace' <<<"$tvout" && grep -qF 'note ot-trace: 課題 T-0001 の置き場の記録に claude_code.interaction がまだ無い' <<<"$tvout" \
+    || die "ot-trace: interaction がまだ無い課題で、未確認の note にしないか ok にする: $tvout"
+  if grep -q '^FAIL' <<<"$tvout"; then die "ot-trace: interaction がまだ無い課題で落ちる: $tvout"; fi
+  # interaction がまだ無くても、トレースの形が崩れていれば落ちる（未確認に隠さない）
+  tcheck 0 2 1 3 0 0 ""
+  grep -qF 'FAIL ot-trace: andon issue trace T-0001 --otlp が 1 本のトレースにならない' <<<"$tvout" || die "ot-trace: interaction が無く traceId が 2 種の課題で落ちない: $tvout"
+  tcheck 0 1 1 3 0 2 1
+  grep -qF 'FAIL ot-trace: andon issue trace T-0001 --otlp が 1 本のトレースにならない' <<<"$tvout" || die "ot-trace: interaction が無く端末が死んでいた段が足りない課題で落ちない: $tvout"
+  # 置き場の記録に interaction があるのに（壊れた行の後ろにあっても数える）、同じ session の起動の下に入っていない
+  { echo '{壊れた行'; tspan claude_code.llm_request; tspan claude_code.interaction; } >"$ttr"
+  tcheck 0 1 1 3 0 0 ""
+  grep -qF 'FAIL ot-trace: 課題 T-0001 の置き場の記録に claude_code.interaction が 1 行あるのに' <<<"$tvout" || die "ot-trace: interaction があるのに起動の下に入っていない課題で落ちない: $tvout"
+  tcheck 0 1 1 3 2 0 ""
+  grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$tvout" && grep -qF 'ok   ot-trace: 段の確かめ' <<<"$tvout" \
+    || die "ot-trace: interaction が同じ session の起動の下に入った課題で ok にならない: $tvout"
+  rm -rf "$c/state/andon/otel/t"   # 後の場面が偽の記録を拾わない
+  ok "verify-andon: ot-trace は、置き場の記録に interaction がまだ無い課題を未確認にして段の確かめも ok に数えず、トレースの形が崩れるか interaction が起動の下に入らなければ落ち、入れば ok"
+
   # 検証の途中で次の commit が当たった: 検証する commit（VERIFY_COMMIT）が当たっていた間だけを、次に当てた時刻まで読む
   lib=$c/ws/projects/v/kanban/issues/V-0002/library; mkdir -p "$lib"
   # 起動は andon issue resume（launch が resume）で、セッションの記録 sess の最初のメッセージの最後の段落が [resume] で始まる（wl-resume が確かめられ、0 で終わる）
@@ -1037,7 +1066,7 @@ hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
 ms_breakdown ms_flow ms_knowledge ms_question_later ms_readonly ms_table ms_tokens
-ot_applied ot_codex ot_listen ot_records ot_restart ot_trace
+ot_applied ot_codex ot_listen ot_records ot_restart
 ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_deploy ow_waiting
 rr_record rr_report rr_stacked
 rt_collect rt_later rt_not_cos rt_old_owner rt_patterns

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ハーネスの受け口（features/otel.md）。受け口が listen しているかと、当てたあとに起動した Claude Code の担当・レビュアーの
 # 課題の置き場（~/.local/state/andon/otel/<slug>/issues/<id>/traces.jsonl）を読む。読むだけ。何も起動しない・止めない。
-# 当てたあとに Claude Code で起動した課題がまだ無いか、どの課題もまだ記録を持たなければ 3（未確認）。
+# 当てたあとに Claude Code で起動した課題がまだ無いか、どの課題もまだ記録を持たないか、流れを出した課題の記録に interaction がまだ無ければ 3（未確認）。
 set -uo pipefail
 . "$(dirname "$0")/../cell.sh"
 root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel
@@ -145,11 +145,9 @@ echo "-- ot-trace: レビュアーの課題の dispatcher の控えの gone の�
 [ "$rgone" -gt 0 ] || echo "note ot-trace: 数えた課題のレビュアーの課題に、dispatcher の控えの gone の項目が無い。レビュアーの端末が死んでいた間をレビューの段の下に出すことは確かめていない"
 echo "-- ot-trace: $(basename "$(dirname "$tk")")/$tid の andon issue trace --otlp: 終了コード $trc・span ${nall:-読めない}・traceId ${ntrace:-?} 種・親の無い span ${nroot:-?}・claude_code.llm_request ${nllm:-?}・同じ session の起動の下の interaction ${nsame:-?}・session の合わない起動の下の interaction ${ndiff:-?}"
 [ "${ndiff:-0}" = 0 ] || echo "note ot-trace: session の合う起動が無く、時刻で前の起動の下に入れた interaction が ${ndiff} 個ある（起動の記録に session が無いか、記録の外で起動し直した）"
-if [ "$trc" = 0 ] && [ "${ntrace:-0}" = 1 ] && [ "${nroot:-0}" = 1 ] && [ "${nllm:-0}" -gt 0 ] && [ "${nsame:-0}" -gt 0 ] && { [ "$rgone" = 0 ] || [ "${ngone:-0}" = "$rgone" ]; }; then
-  ok "ot-trace: 課題 $tid の流れが 1 本のトレースになり、ハーネスのモデルの呼び出しが入り、interaction が同じ session の起動の下に入っている$([ "$rgone" = 0 ] || echo "。レビュアーの端末が死んでいた間 $rgone 件がレビューの段の下にある")"
-else
-  fail "ot-trace: andon issue trace $tid --otlp が 1 本のトレースにならないか、結び先が違う（出力の先頭: $(sed -n 1p <<<"$tout" | cut -c1-200)）"
-fi
+# 判定は scripts/trace.sh。選んだ課題の置き場の記録に interaction がまだ無ければ（最初のターンの途中）、未確認の note にして ok にしない
+. "$(dirname "$0")/../trace.sh"
+trace_verdict "$root/$(basename "$(dirname "$tk")")/issues/$tid/traces.jsonl" "$tid" "$trc" "${ntrace:-}" "${nroot:-}" "${nllm:-}" "${nsame:-}" "$rgone" "${ngone:-}" "$(sed -n 1p <<<"$tout" | cut -c1-200)"
 # 段の表の 2 行（ADR-0061 決めたこと 16）: 依頼書が wiki のページを名指す課題と、report.json に申告のある課題を 1 件ずつ探し、
 # 当てたパッケージの andon issue trace --json にその段（brief_wiki・gaps）が出ることを見る（読むだけ。無ければ未確認の note）
 for want in brief_wiki gaps; do
@@ -167,7 +165,7 @@ for want in brief_wiki gaps; do
   fi
   nst=$(cd "$(dirname "$sk")" && KANBAN_ROOT=$(dirname "$sk") "$pkg/bin/andon" issue trace "$sid" --json 2>/dev/null | jq -r --arg k "$want" '[.tree.children[] | select(.kind == $k)] | length' 2>/dev/null) || nst=
   echo "-- ot-trace: $(basename "$(dirname "$sk")")/$sid の段 $want ${nst:-読めない}"
-  [ "${nst:-0}" -gt 0 ] && ok "ot-trace: 課題 $sid の流れに段 $want が出る" || fail "ot-trace: 課題 $sid は段 $want の元の記録を持つのに、andon issue trace --json にその段が無い"
+  [ "${nst:-0}" -gt 0 ] && trace_ok "ot-trace: 課題 $sid の流れに段 $want が出る" || fail "ot-trace: 課題 $sid は段 $want の元の記録を持つのに、andon issue trace --json にその段が無い"
 done
 [ "$fails" = 0 ] || exit 1
 
@@ -175,4 +173,6 @@ done
 . "$(dirname "$0")/../breakdown.sh"
 breakdown_check
 [ "$fails" = 0 ] || exit 1
+# 流れの本体（ot-trace）が未確認なら、最後の note を出したあと 3（未確認）で終える
+[ "$trace_unconfirmed" = false ] || trap 'exit 3' EXIT
 echo "note ot-restart（受け口を止めてから担当を起動する）はこの道では動かさない。features/otel.md の手順で、Chief of Staff の試しの課題で確かめる"
