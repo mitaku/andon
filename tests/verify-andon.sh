@@ -641,6 +641,13 @@ if [ "$self" = true ]; then
   journey otel
   [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" && grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" \
     || die "otel: interaction のある課題と最初のターンの途中の課題があるのに、interaction のある課題を選んで ok にしない（$jrc）: $jout"
+  # レビュアーの端末が死んでいた項目（gone）だけある T-0002 より、interaction のある T-0001 を選ぶ
+  mkdir -p "$tkb/issues/T-0002-r1"; echo 'id: T-0002-r1' >"$tkb/issues/T-0002-r1/issue.yaml"
+  echo '{"gone": {"T-0002-r1": [{"at": "2026-01-01T00:05:00Z"}]}}' >"$c/state/andon/dispatcher/t.json"
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" \
+    || die "otel: gone の項目だけある課題を、interaction のある課題より先に選ぶ（$jrc）: $jout"
+  rm -rf "$tkb/issues/T-0002-r1" "$c/state/andon/dispatcher/t.json"
   # どちらも最初のターンの途中: トレースの形が 1 本でも ok にせず、FAIL にもせず、段の確かめも ok に数えず、道は 3（未確認）で終わる
   traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -
   journey otel
@@ -659,6 +666,11 @@ if [ "$self" = true ]; then
   journey otel
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0001 の andon issue trace --otlp に interaction が 1 個あるのに' <<<"$jout" \
     || die "otel: interaction が別の session の起動の下に入った課題で落ちない（$jrc）: $jout"
+  # 置き場の記録に interaction が無くても、出力にある interaction が別の session の起動の下に入れば落ちる（未確認に隠さない）
+  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -; totlp T-0002 t sess-other
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0002 の andon issue trace --otlp に interaction が 1 個あるのに' <<<"$jout" \
+    || die "otel: 置き場の記録に無く出力にだけある interaction が別の session の起動の下に入った課題で落ちない（$jrc）: $jout"
   # レビュアーの課題 T-0001-r1 の記録だけに interaction がある（担当は最初のターンの途中）: 担当の課題を選び、出力に無ければ落ちる（未確認に隠さない）
   traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; mkdir -p "$to/T-0001-r1"; traw claude_code.interaction >"$to/T-0001-r1/traces.jsonl"; totlp T-0001 t -
   journey otel
