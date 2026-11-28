@@ -56,8 +56,27 @@ for k in "$ws"/projects/*/kanban; do
     [ -n "$cos" ] && [ "$by" = "terminal:$cos" ] || fail "sk-launch: $id の stacked_on を書いたのが、その時点の Chief of Staff の端末（${cos:-不明}）でなく $by"
     [[ "$base" =~ ^[0-9a-f]{40}$ ]] || fail "sk-launch: $id の stacked_base「$base」が 40 桁の commit でない"
     [ "$pst" = review ] || fail "sk-launch: $id を積んだとき、前の課題 $prev が review でなく ${pst:-不明}（積めるのは前の課題が review にいるときだけ）"
+    # stacked_base は、前の課題の今の review の回の gate が通した head（internal/waiting/stack.go と同じ条件: その head の gate の記録が
+    # 前の課題が最後に review に入った行より後で、判定が approve・needs_human・behind で、dispatcher がマージしていない）
+    prev_rev=$(jq -r --arg p "$prev" --argjson r "$lrow" 'select(.id == $p and .row < $r and .change.status == "review") | .at' <<<"$rows" | sed -n '$p')
+    brec=$k/issues/$prev/library/gate/$base.json hold=
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pst" = review ]; then
+      if [ ! -f "$brec" ]; then
+        fail "sk-launch: $id の stacked_base ${base:0:12} に、前の課題 $prev の gate の記録が無い（前の課題の gate が通した head の上に積んでいない）"
+      else
+        bat=$(jq -r '.at // ""' "$brec" 2>/dev/null) bdec=$(jq -r '.decision // ""' "$brec" 2>/dev/null) bmg=$(jq -r '.merged // false' "$brec" 2>/dev/null)
+        echo "  | 前の課題 $prev の head ${base:0:12} の gate: $bat $bdec merged $bmg（前の課題が最後に review に入った行 ${prev_rev:-無し}）"
+        if [[ "$bat" > "$lat" ]]; then
+          echo "note sk-launch: $id の stacked_base の gate の記録は積んだあと（$bat）に書き直されていて、積んだ時点の判定が読めない"; hold=1
+        elif [ -z "$prev_rev" ] || [[ "$bat" < "$prev_rev" ]]; then
+          fail "sk-launch: $id の stacked_base ${base:0:12} の gate の記録（$bat）が、前の課題 $prev の今の review の回（${prev_rev:-無し}）のものでない"
+        elif [ "$bmg" = true ] || { [ "$bdec" != approve ] && [ "$bdec" != needs_human ] && [ "$bdec" != behind ]; }; then
+          fail "sk-launch: $id の stacked_base ${base:0:12} の前の課題 $prev の gate が $bdec・merged $bmg（積めるのは approve・needs_human・behind でマージしていないとき）"
+        fi
+      fi
+    fi
     [ "${doing%% *}" = doing ] || fail "sk-launch: $id の積んだ行のあとの status が doing でなく ${doing:-無し}（起動されていない）"
-    [ "$fails" != "$f0" ] || pass sk-launch "$id は Chief of Staff の端末が $prev（review）の上に積んで起動し、doing に入った"
+    if [ "$fails" = "$f0" ] && [ -z "$hold" ]; then pass sk-launch "$id は Chief of Staff の端末が $prev（review）の gate が通した head の上に積んで起動し、doing に入った"; fi
 
     # sk-behind: 前の課題が main に入る前の gate は behind か fix だけで、behind が 1 回以上ある。
     # gate の記録（残っていれば）と、head ごとの印 andon/gate の履歴（behind は黄 pending の決まった説明文、approve・needs_human は緑 success）で見る
@@ -177,11 +196,15 @@ for k in "$ws"/projects/*/kanban; do
     rd=$(jq -r 'select(.event == "ready_for_review") | .at' <<<"$ev" | sed -n '$p')
     [ -n "$rd" ] || fail "sk-github: $id の PR $pr に draft を外した出来事（ready_for_review）が無い（draft の PR として出ていない）"
     if [ "$fails" = "$f0" ]; then
-      bc='.event | IN("base_ref_changed", "automatic_base_change_succeeded")'
-      byg=$(jq -r --arg d "$done_at" "select(($bc) and .at < \$d) | \"\\(.event) \\(.at) \\(.actor // \"?\")\"" <<<"$ev" | sed -n 1p)
-      byr=$(jq -r --arg d "$done_at" "select(($bc) and .at >= \$d) | \"\\(.event) \\(.at) \\(.actor // \"?\")\"" <<<"$ev" | sed -n 1p)
-      pass sk-github "$id の PR は既定の branch へ向き、draft でなく（draft を外した $rd）、stack に入っていない。向き先の付け替え: GitHub（前の課題の done の前）${byg:-無し}・restack（done のあと）${byr:-無し}"
-      echo "  | 向き先: $([ -n "$byg" ] && echo "GitHub が付け替えた（$byg）" || echo "GitHub は付け替えていない")"
+      # 自動の付け替えの証拠は automatic_base_change_succeeded だけ。base_ref_changed は手でも出るので、done の前にあっても自動とは言わない
+      evs() { jq -r --arg d "$done_at" "select($1) | \"\\(.event) \\(.at) \\(.actor // \"?\")\"" <<<"$ev" | sed -n 1p; }
+      auto=$(evs '.event == "automatic_base_change_succeeded" and .at < $d')
+      hand=$(evs '.event == "base_ref_changed" and .at < $d')
+      byr=$(evs '(.event | IN("base_ref_changed", "automatic_base_change_succeeded")) and .at >= $d')
+      pass sk-github "$id の PR は既定の branch へ向き、draft でなく（draft を外した $rd）、stack に入っていない。前の課題の done の前: 自動の付け替え ${auto:-無し}・base_ref_changed ${hand:-無し}。done のあと（restack）: ${byr:-無し}"
+      if [ -n "$auto" ]; then echo "  | 向き先: GitHub が自動で付け替えた（$auto）"
+      elif [ -n "$hand" ]; then echo "  | 向き先: 前の課題の done の前に向き先が変わったが、自動の付け替えの出来事は無い（$hand。手か GitHub かは出来事から決まらない）"
+      else echo "  | 向き先: GitHub は付け替えていない"; fi
     fi
   done < <(since <<<"$rows" | jq -r 'select((.change.stacked_on // "") != "") | [.id, .change.stacked_on, (.change.stacked_base // ""), (.row | tostring), .at, .by] | @tsv')
 done

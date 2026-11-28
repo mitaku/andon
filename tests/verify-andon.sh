@@ -1118,6 +1118,9 @@ EOF
       '{at: $at, id: "S-0002", pr: "https://github.com/o/r/pull/9", head: $h, tier: "B", decision: $d, reasons: ([$r] | map(select(. != ""))), merged: false}
         + (if $rs == "true" then {restack: true} else {} end)' >"$sk/issues/S-0002/library/gate/$1.json"
   }
+  skpgate() { # skpgate <分:秒> <判定> <merged>: 前の課題 S-0001 の、積んだ head（$skbase）の gate の記録
+    echo "{\"at\": \"2026-01-01T00:$1Z\", \"id\": \"S-0001\", \"head\": \"$skbase\", \"tier\": \"C\", \"decision\": \"$2\", \"reasons\": [], \"merged\": $3}" >"$sk/issues/S-0001/library/gate/$skbase.json"
+  }
   sk_base() { # 起動から main へ向く PR までの全部の段がそろった記録。Chief of Staff は積んだあとに起き直して tcos2 に替わった
     { echo '{"at": "2026-01-01T00:00:30Z", "by": "andon", "config": {"chief_of_staff": "tcos"}}'
       skrow 01:00 tp S-0001 '{"status": "review"}'
@@ -1131,7 +1134,8 @@ EOF
       skrow 08:00 tx S-0002 '{"status": "review"}'
       echo '{"at": "2026-01-01T00:04:00Z", "by": "andon", "config": {"chief_of_staff": "tcos2"}}'; } >"$sk/log.jsonl"
     echo 'chief_of_staff: tcos2' >"$sk/config.yaml"
-    rm -f "$sk/issues/S-0002/library/gate"/*.json
+    rm -f "$sk/issues/S-0002/library/gate"/*.json "$sk/issues/S-0001/library/gate"/*.json
+    skpgate 01:30 needs_human false # 前の課題の今の review の回の gate が、積んだ head（stacked_base）を通した
     skgate "$skh1" 05:30 fix '前の課題 S-0001 が main に入った。andon issue restack で載せ替える' true
     skgate "$skh2" 08:30 approve ''
     { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 05:30 failure '作った側が直しています'; echo ']'; } >"$c/sk-st.json"
@@ -1141,10 +1145,24 @@ EOF
   }
   skj() { VERIFY_COMMIT=c0ffee VERIFY_GH="$c/skgh" journey stacked; }
   sk_base; skj
-  [ "$jrc" = 0 ] && grep -qF 'ok   sk-handoff: 積んだ課題 1 件とも通った' <<<"$jout" && grep -qF '向き先: GitHub が付け替えた（base_ref_changed 2026-01-01T00:04:50Z o）' <<<"$jout" \
-    || die "stacked: 全部の段がそろった記録（Chief of Staff が起き直した）で 0 にならないか、前の課題の done の前の付け替えを GitHub のものと出さない（$jrc）: $jout"
+  [ "$jrc" = 0 ] && grep -qF 'ok   sk-handoff: 積んだ課題 1 件とも通った' <<<"$jout" && grep -qF '向き先: 前の課題の done の前に向き先が変わったが、自動の付け替えの出来事は無い（base_ref_changed 2026-01-01T00:04:50Z o' <<<"$jout" \
+    || die "stacked: 全部の段がそろった記録（Chief of Staff が起き直した）で 0 にならないか、done の前の base_ref_changed を自動の付け替えと出す（$jrc）: $jout"
+  sed -i 's/"base_ref_changed"/"automatic_base_change_succeeded"/' "$c/sk-tl.json"; skj
+  [ "$jrc" = 0 ] && grep -qF '向き先: GitHub が自動で付け替えた（automatic_base_change_succeeded 2026-01-01T00:04:50Z o）' <<<"$jout" \
+    || die "stacked: 前の課題の done の前の自動の付け替えの出来事を、GitHub の付け替えと出さない（$jrc）: $jout"
   sed -i 's/00:04:50Z/00:06:50Z/' "$c/sk-tl.json"; skj
   [ "$jrc" = 0 ] && grep -qF '向き先: GitHub は付け替えていない' <<<"$jout" || die "stacked: 前の課題の done のあとの付け替え（restack）だけなのに、GitHub が付け替えたと出す（$jrc）: $jout"
+  # 積んだ head（stacked_base）が、前の課題の今の review の回の gate が通した head でない
+  sk_base; sed -i "s/\"stacked_base\": \"$skbase\"/\"stacked_base\": \"$skh2\"/" "$sk/log.jsonl"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の gate の記録の無い別の SHA の stacked_base で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 01:30 fix false; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の gate が fix の head に積んで sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 01:30 approve true; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題がもうマージされた head に積んで sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 00:50 needs_human false; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の今の review の回より古い gate の head に積んで sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 02:40 needs_human false; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-launch' <<<"$jout" || die "stacked: 積んだあとに書き直された前の課題の gate の記録で sk-launch が ok になるか、3 で終わらない（$jrc）: $jout"
   sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tx", "id": "S-0002"/' "$sk/log.jsonl"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 担当の端末が書いた stacked_on で sk-launch が落ちない（$jrc）: $jout"
   sk_base; sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tcos2", "id": "S-0002"/' "$sk/log.jsonl"; skj

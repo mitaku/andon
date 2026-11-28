@@ -4,7 +4,7 @@
 
 ## 細かい機能
 
-- `sk-launch` 当てたあとに、その行の時点の Chief of Staff の端末（kanban の履歴の config の行で辿る。Chief of Staff は起き直すと替わる）が `stacked_on` を書いた行（積んで起動した行）があり、`stacked_base` が 40 桁の commit で、そのとき前の課題が `review`（オーナーのマージ待ち）にいて、その行のあとで課題が `doing` に入った。前の課題の最後の gate の判定も並べる。見る道: 検証の担当だけ。
+- `sk-launch` 当てたあとに、その行の時点の Chief of Staff の端末（kanban の履歴の config の行で辿る。Chief of Staff は起き直すと替わる）が `stacked_on` を書いた行（積んで起動した行）があり、`stacked_base` が 40 桁の commit で、そのとき前の課題が `review`（オーナーのマージ待ち）にいて、`stacked_base` が前の課題の今の review の回の gate が通した head で（その head の gate の記録が前の課題が最後に `review` に入った行より後で、判定が `approve`・`needs_human`・`behind`、`merged` が false。`internal/waiting/stack.go` と同じ条件）、その行のあとで課題が `doing` に入った。前の課題の最後の gate の判定も並べる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/start.go`、`internal/waiting/stack.go`、`package/skills/chief-of-staff/playbooks/start.md`
 - `sk-behind` 前の課題が `done` になる前に積んだ課題が受けた gate は `behind` か `fix` だけで、`behind` が 1 回以上ある。gate の記録（理由の 1 行目が「前の課題 <前の id> の PR がまだ main に入っていない」で `merged` が false）か、PR の head ごとの印 `andon/gate` の履歴（`gh api repos/<owner>/<repo>/commits/<head>/statuses` の黄 `pending` で説明文が「andon gate: 前の PR のマージを待っている」）で見る。前の PR 待ちの gate の記録は、同じ head の載せ替えの fix に上書きされ、通知も記録に残らない（dispatcher は届けるだけ）ので、載せ替えのあとは印の履歴だけが証拠になる。前の課題が入る前の緑 `success` の印も落とす。見る道: 検証の担当だけ。
   - 見るファイル: `internal/gate/stacked.go`、`internal/gate/decide.go`
@@ -12,7 +12,7 @@
   - 見るファイル: `internal/gate/decide.go`、`internal/issue/merge.go`
 - `sk-handoff` 積んだ印（`stacked_on`）を消した行（`andon issue restack`）のあと、課題が `review` に入り、最後の gate が `approve` か `needs_human`（main へ向く PR としての判定）で、`behind` ではない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/restack.go`、`package/skills/worker/`
-- `sk-github` 載せ替えたあとの PR を `gh api` で読むと、向き先が既定の branch で、draft でなく、stack に入っていない（`gh api 'repos/<owner>/<repo>/stacks?pull_request=<n>'` が空の並びで、PR の `stack` の欄も空。登録なしで GitHub が stack にしていない）。PR の出来事（timeline）に stack に入った出来事（`added_to_stack`）が無く、draft を外した出来事（`ready_for_review`）がある。向き先の付け替え（`base_ref_changed`・`automatic_base_change_succeeded`）を、前の課題が `done` になる前のもの（GitHub。前の課題の branch がマージで消えた）と、あとのもの（`andon issue restack`。前の課題が done のあとにだけ載せ替え、向き先が既定の branch でないときだけ付け替える）に分け、`向き先: GitHub が付け替えた（…）` か `向き先: GitHub は付け替えていない` の行で見せる。見る道: 検証の担当だけ。
+- `sk-github` 載せ替えたあとの PR を `gh api` で読むと、向き先が既定の branch で、draft でなく、stack に入っていない（`gh api 'repos/<owner>/<repo>/stacks?pull_request=<n>'` が空の並びで、PR の `stack` の欄も空。登録なしで GitHub が stack にしていない）。PR の出来事（timeline）に stack に入った出来事（`added_to_stack`）が無く、draft を外した出来事（`ready_for_review`）がある。向き先の付け替えを、前の課題が `done` になる前のものと、あとのもの（`andon issue restack`。前の課題が done のあとにだけ載せ替え、向き先が既定の branch でないときだけ付け替える）に分ける。GitHub が自動で付け替えた証拠は、done の前の `automatic_base_change_succeeded` だけで、`向き先: GitHub が自動で付け替えた（…）` と出る。done の前の `base_ref_changed` は手でも出るので自動とは言わず、`向き先: 前の課題の done の前に向き先が変わったが、自動の付け替えの出来事は無い（…）` と出る。どちらも無ければ `向き先: GitHub は付け替えていない`。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/restack.go`
 
 ## 辿り着き方（利用者から）
@@ -58,5 +58,5 @@
 - 道は課題の今の記録を読む。同じ head の gate は記録を上書きするので、前の PR 待ちの回数は head の数で数える。載せ替えの fix が behind と同じ head に付くと behind の記録は消え、証拠は PR の印の履歴だけになる。
 - 前の課題がマージされずに終わった回（理由「マージされずに終わった」の behind）は、載せ替えの道を通らないので sk-restack から先は未確認になる。壊れではない。
 - 担当が `doing` のうちに前の課題が `done` になり、gate の前に自分で載せ替えた回も、gate が載せ替えを頼む道を通らない。sk-restack は未確認のまま、sk-handoff と sk-github は読める。
-- GitHub の向き先の付け替えは、前の課題の branch がマージで消えたときだけ起きる（repo の自動削除の設定）。前の課題の done の前の付け替えの出来事が無ければ「GitHub は付け替えていない」と出る。壊れではない。gh の token は同じアカウントなので、出来事の actor では見分けられない。
+- GitHub の向き先の付け替えは、前の課題の branch がマージで消えたときだけ起きる（repo の自動削除の設定）。前の課題の done の前の付け替えの出来事が無ければ「GitHub は付け替えていない」と出る。前の課題の branch が消えたときの付け替えが、`automatic_base_change_succeeded` か `base_ref_changed` のどちらで出るかは確かめていない。`base_ref_changed` だけなら、出た行の時刻を前の課題のマージの時刻と並べて読む。壊れではない。gh の token は同じアカウントなので、出来事の actor では見分けられない。
 - `gh api` の `stack` の欄は、API のバージョンの見出しを付けないと返らないことがある。見出しは道が付ける。手で打つときも付ける。
