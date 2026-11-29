@@ -1110,6 +1110,7 @@ fi
 #     ほかの書き方（二重引用符のパターン・if の文・|| true・grep -c・[[ ]] など）は数えない。note は ok に添うこともあるので数えない
 #   - 前からある当たる場合の無い細かい機能は、控え（hits_allow）に載せる。控えは減らすだけで、base の控えに無い名前を足す・当たる場合を書いた名前を残す・
 #     道が名指さなくなった名前を残すと落ちる。base から HEAD までに scripts/ の下で控えの細かい機能の道を変えたら（touched_names）、控えから外して当たる場合を書く。
+#     注釈と空の行だけの直しは道を変えたと数えず、段の頭の注釈が別の細かい機能を名指しても、変えた行が確かめる段の名前だけを数える。
 #     ただし名前が tests/ の下に書けない語（workflow_test.go の TestWorkflowTrayOnlyInTrayJob が断る語。控えでは - を _ で書く理由）を含む細かい機能は、
 #     その語の部品を走らせて確かめる道で、同じ守りが tests/ の下でその部品を走らせることも 7 に 'FAIL <名前>' を書くことも断る。
 #     7 に当たる場合を書けないので、道を変えても控えに残してよい（unnameable）。代わりに、その名前の段・ok・fail の行と段の "$andon" の
@@ -1172,24 +1173,57 @@ wl_review_brief wl_terminal
     done < <(names_of "$1")
   }
   # touched_names <repo> <skill（repo からの相対）> <base>: base から HEAD までに <skill>/scripts/ の下で変えた道の細かい機能の名前を1行1つで出す。
-  #   変えた行（足した行と消した行）に出る名前と、HEAD のファイルで変えた所の上の行を辿って最初に名前の出る行（その行が確かめる細かい機能）の名前。
+  #   変えた所（diff の塊）ごとに、変えた行（足した行と消した行）のうち注釈と空の行を除いた行に出る名前と、HEAD のファイルで足した行の終わり
+  #   （消しただけなら消した所のすぐ上）から上を辿って最初に名前の出る行の名前。その行が注釈（段の頭の注釈）なら、注釈の名前は数えず、変えた所の下で最初に名前の出る段・ok・fail の行
+  #   （変えた行が確かめる段）の名前を数える。次の名前のある注釈か終わりまでに段・ok・fail の行が無ければ、注釈の名前を数える（どの細かい機能にも
+  #   数えずに抜けることを避ける）。注釈と空の行だけを変えた所は、道を変えていないので数えない。echo など道の出力に出る行は注釈でないので数える。
   #   名前の出ない共通の部品（common.sh の step など）の変更は、どの細かい機能にも数えない
   touched_names() {
-    local names f c d i start lines
+    local names f l c d nc nd code lines
     names=$(names_of "$1/$2")
+    # has_name <行>: 行に細かい機能の名前が出るか
+    has_name() { [ -n "$(words_in <<<"$1" | grep -xF -f <(echo "$names") || true)" ]; }
+    # owner <c> <d>: diff の塊（+c,d）の変えた所が確かめる段の行を出す
+    owner() {
+      local n=${2:-1} i j start below
+      # 辿り始める行（足した行の終わりか、消した所のすぐ上）と、変えた所のすぐ下の行（配列の番号）。足した行から辿るのは、段の頭の注釈ごと
+      # 書き換えた所で、塊の上の前の段に辿り着かないため
+      if [ "$n" = 0 ]; then start=$(($1 - 1)) below=$1; else start=$(($1 + n - 2)) below=$(($1 - 1 + n)); fi
+      for ((i = start; i >= 0; i--)); do
+        has_name "${lines[i]}" || continue
+        if ! is_note "${lines[i]}"; then echo "${lines[i]}"; return; fi
+        break
+      done
+      ((i >= 0)) || return 0
+      for ((j = below; j < ${#lines[@]}; j++)); do
+        has_name "${lines[j]}" || continue
+        if is_note "${lines[j]}"; then break; fi
+        if is_stage "${lines[j]}"; then echo "${lines[j]}"; return; fi
+      done
+      echo "${lines[i]}"
+    }
     while IFS= read -r f; do
       [ -n "$f" ] || continue
-      git -C "$1" diff -U0 --no-renames "$3" HEAD -- "$f" | sed -n '/^[-+][-+][-+] /d; s/^[-+]//p'
-      [ -f "$1/$f" ] || continue
-      mapfile -t lines <"$1/$f"
-      while read -r c d; do
-        if [ "${d:-1}" = 0 ]; then start=$((c - 1)); else start=$((c - 2)); fi # 変えた所の上の行（配列の番号）
-        for ((i = start; i >= 0; i--)); do
-          if [ -n "$(words_in <<<"${lines[i]}" | grep -xF -f <(echo "$names") || true)" ]; then echo "${lines[i]}"; break; fi
-        done
-      done < <(git -C "$1" diff -U0 --no-renames "$3" HEAD -- "$f" | sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p')
+      lines=()
+      [ ! -f "$1/$f" ] || mapfile -t lines <"$1/$f"
+      c= d= code=false
+      while IFS= read -r l; do
+        if [[ "$l" =~ ^@@\ -[0-9,]+\ \+([0-9]+)(,([0-9]+))?\ @@ ]]; then
+          nc=${BASH_REMATCH[1]} nd=${BASH_REMATCH[3]:-} # owner の中の =~ が BASH_REMATCH を書き換えるので、先に控える
+          [ "$code" = false ] || owner "$c" "$d"
+          c=$nc d=$nd code=false
+        elif [ -n "$c" ] && [[ "$l" == [-+]* ]] && ! is_note "${l:1}"; then
+          code=true
+          echo "${l:1}"
+        fi
+      done < <(git -C "$1" diff -U0 --no-renames "$3" HEAD -- "$f")
+      [ "$code" = false ] || owner "$c" "$d"
     done < <(git -C "$1" -c core.quotepath=off diff --name-only --no-renames "$3" HEAD -- "$2/scripts/") | words_in | { grep -xF -f <(echo "$names") || true; } | sort -u
   }
+  # is_note <行>: 注釈の行（行頭の空白のあと # で始まる）か空の行か（道を動かさない行）
+  is_note() { [[ "$1" =~ ^[[:space:]]*(#|$) ]]; }
+  # is_stage <行>: 段・ok・fail の行か（step "…・ok "…・fail "… の呼び出しがある）
+  is_stage() { [[ "$1" =~ (^|[^A-Za-z0-9_-])(step|ok|fail)\ \" ]]; }
   # base_allow_of: base の検査のシェル（stdin）の控えを出す。8 の節の無い base なら -（比べない）。節があるのに控えが読めなければ落ちる
   base_allow_of() {
     local t
@@ -1361,8 +1395,10 @@ EOS
   if (base_allow_of <<<"$(sed '/^  hits_allow=/d' tests/verify-andon.sh)" >/dev/null 2>&1); then die "8 の節があるのに控えの読めない base で落ちない"; fi
   # 道を変えた細かい機能: 名前の出ない判定の行を変えるか消しても、上の行を辿って、その行が確かめる細かい機能を数える。名前の出ない共通の部品は数えない。触らない道は数えない
   tr=$tmp/touch; mkdir -p "$tr/s/features" "$tr/s/scripts/journeys"
-  printf '## 細かい機能\n- `xx-a` a\n- `xx-b` b\n- `xx-c` c\n## 辿り着き方（利用者から）\n' >"$tr/s/features/x.md"
-  printf '%s\n' '# xx-a: 一つ目' 'if [ -s "$f" ] && [ "$(cat "$f")" = a ]; then' '  ok "xx-a: 読めた"' 'fi' '# xx-b: 二つ目' 'v=1' 'ok "xx-b: $v"' '# xx-c: 三つ目' 'ok "xx-c: c"' >"$tr/s/scripts/journeys/x.sh"
+  printf '## 細かい機能\n- `xx-a` a\n- `xx-b` b\n- `xx-c` c\n- `xx-d` d\n- `xx-e` e\n## 辿り着き方（利用者から）\n' >"$tr/s/features/x.md"
+  printf '%s\n' '# xx-a: 一つ目' 'if [ -s "$f" ] && [ "$(cat "$f")" = a ]; then' '  ok "xx-a: 読めた"' 'fi' '# xx-b: 二つ目' 'v=1' 'ok "xx-b: $v"' \
+    '# xx-c: 三つ目' 'echo "-- xx-c: c を見る"' 'ok "xx-c: c"' '# xx-d: 四つ目。xx-c の記録を読む' 'w=$(cat "$g")' 'if [ "$w" = d ]; then' '  ok "xx-d: 読めた"' 'fi' \
+    '# xx-e: 五つ目' 'e=1' >"$tr/s/scripts/journeys/x.sh"
   echo 'step() { "$@"; }' >"$tr/s/scripts/common.sh"
   tcommit() { git -C "$tr" add -A && git -C "$tr" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm "$1"; }
   git -C "$tr" init -q && tcommit one || die "道を変えた細かい機能の場面の repo が作れない"
@@ -1372,5 +1408,33 @@ EOS
   ! grep -qF 'cat "$f"' "$tr/s/scripts/journeys/x.sh" || die "場面の xx-a の条件を消せない（自分の確かめが何も見ない）"
   t=$(touched_names "$tr" s "$tb")
   [ "$t" = $'xx-a\nxx-b' ] || die "名前の出ない行を変えた道（xx-a・xx-b）だけを数えない: $t"
+  # 注釈の名前だけを直した道は数えない。変えた行も上の注釈も名前を持つが、道は動かない
+  tb=$(git -C "$tr" rev-parse HEAD)
+  sed -i 's/^# xx-b: 二つ目$/# xx-b: 2つ目/; s/^# xx-c: 三つ目$/# xx-c: 三つめ/' "$tr/s/scripts/journeys/x.sh" && tcommit three || die "注釈だけを直す場面が作れない"
+  grep -qxF '# xx-c: 三つめ' "$tr/s/scripts/journeys/x.sh" || die "場面の xx-c の注釈を直せない（自分の確かめが何も見ない）"
+  t=$(touched_names "$tr" s "$tb")
+  [ -z "$t" ] || die "注釈の名前だけを直した道を、道を変えた細かい機能に数える: $t"
+  # 別の細かい機能（xx-c）を名指す段の頭の注釈の下で判定の行を変えた道は、段の名前（xx-d）だけを数える。
+  # 段・ok・fail の行の無い段（xx-e）は、注釈の名前に戻して数える（どの細かい機能にも数えずに抜けない）
+  tb=$(git -C "$tr" rev-parse HEAD)
+  sed -i 's/^if \[ "$w" = d \]; then$/if [ "$w" = dd ]; then/; s/^e=1$/e=2/' "$tr/s/scripts/journeys/x.sh" && tcommit four || die "注釈の下の判定を変える場面が作れない"
+  grep -qxF 'if [ "$w" = dd ]; then' "$tr/s/scripts/journeys/x.sh" && grep -qxF 'e=2' "$tr/s/scripts/journeys/x.sh" \
+    || die "場面の xx-d・xx-e の行を変えられない（自分の確かめが何も見ない）"
+  t=$(touched_names "$tr" s "$tb")
+  [ "$t" = $'xx-d\nxx-e' ] || die "別の細かい機能を名指す注釈の下の判定を変えた道で、段の名前（xx-d）と段の行の無い xx-e だけを数えない: $t"
+  # 段の頭の注釈ごと判定の行を書き換えた道も、塊の上の前の段（xx-c）でなく、段の名前（xx-d）だけを数える
+  tb=$(git -C "$tr" rev-parse HEAD)
+  sed -i 's/^# xx-d: 四つ目。xx-c の記録を読む$/# xx-d: 四つ目。xx-c の記録から読む/; s/^w=$(cat "$g")$/w=$(cat "$g" 2>\/dev\/null)/' "$tr/s/scripts/journeys/x.sh" \
+    && tcommit six || die "段の頭の注釈ごと判定を書き換える場面が作れない"
+  grep -qxF 'w=$(cat "$g" 2>/dev/null)' "$tr/s/scripts/journeys/x.sh" || die "場面の xx-d の判定を書き換えられない（自分の確かめが何も見ない）"
+  t=$(touched_names "$tr" s "$tb")
+  [ "$t" = xx-d ] || die "段の頭の注釈ごと判定を書き換えた道で、段の名前（xx-d）だけを数えない: $t"
+  # echo など道の出力に出る行は、注釈でないので今までどおり数える
+  tb=$(git -C "$tr" rev-parse HEAD)
+  sed -i 's/c を見る/c を読む/' "$tr/s/scripts/journeys/x.sh" && tcommit five || die "echo の行を変える場面が作れない"
+  grep -qF 'c を読む' "$tr/s/scripts/journeys/x.sh" || die "場面の echo の行を変えられない（自分の確かめが何も見ない）"
+  t=$(touched_names "$tr" s "$tb")
+  [ "$t" = xx-c ] || die "echo の行を変えた道（xx-c）を数えない: $t"
+  ok "verify-andon: 道を変えた細かい機能は、注釈の名前だけの直しを数えず、別の細かい機能を名指す注釈の下の判定の変更と注釈ごとの書き換えを段の名前だけに数え、段の行の無い段は注釈の名前に戻し、echo の行の変更は数える"
   ok "verify-andon: 当たる場合の照らしは、7 から wl-settings・gt-record の当たる場合を消した写しで名前つきで落ち、判定でない形と二重引用符・if の文の FAIL と走らない分岐の中の判定を数えず、ok の出し方によらず照らし、名前の出ない行の変更も上の行の細かい機能に数え、控えの崩れと読めない base の控えを拾う"
 fi
