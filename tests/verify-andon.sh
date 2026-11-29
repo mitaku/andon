@@ -334,13 +334,13 @@ if [ "$self" = true ]; then
   realgo=$(cd "$root" && go env GOROOT)/bin/go
   mkdir -p "$tmp/gobin" && printf '#!/usr/bin/env bash\n[ "$PWD" = "%s" ] || { echo "go: 打った所の外で呼ばれた: $PWD" >&2; exit 1; }\nexec "%s" "$@"\n' "$repo" "$realgo" >"$tmp/gobin/go" && chmod +x "$tmp/gobin/go"
   feat() { (cd "$repo" && PATH="$tmp/gobin:$PATH" bash "$ext/verify-andon/scripts/features.sh" "$1"); }
-  # gatepkg <範囲>: internal/gate/ の Go のファイル（地図が名指す gate.go と同じ package）の差分で、gate・hold・report-ready を出す
-  gatepkg() { [ "$(feat "$1" | tr '\n' ' ')" = "gate hold report-ready " ]; }
+  # gatepkg <範囲>: internal/gate/ の Go のファイル（地図が名指す gate.go と同じ package）の差分で、gate・hold・report-ready・stacked を出す
+  gatepkg() { [ "$(feat "$1" | tr '\n' ' ')" = "gate hold report-ready stacked " ]; }
   # 試しの repo には go.mod が無く import は辿らない。同じ package（地図が名指す internal/gate/gate.go などと同じフォルダ）の機能は出す
   got=$(feat "$c0..$c1" | tr '\n' ' ')
-  [ "$got" = "gate hold report-ready " ] || die "features.sh: internal/gate/ の差分で gate hold report-ready にならない: $got"
+  [ "$got" = "gate hold report-ready stacked " ] || die "features.sh: internal/gate/ の差分で gate hold report-ready stacked にならない: $got"
   got=$(feat "$c0..$c2" | tr '\n' ' ')
-  [ "$got" = "dispatcher-news gate hold hooks report-ready " ] || die "features.sh: internal/gate/ と package/hooks/ の差分で dispatcher-news gate hold hooks report-ready にならない: $got"
+  [ "$got" = "dispatcher-news gate hold hooks report-ready stacked " ] || die "features.sh: internal/gate/ と package/hooks/ の差分で dispatcher-news gate hold hooks report-ready stacked にならない: $got"
   [ "$(feat "$c4..$c5")" = digest ] || die "features.sh: internal/digest/ の差分で digest だけにならない: $(feat "$c4..$c5" | tr '\n' ' ')"
   got=$(feat "$c5..$c6" | tr '\n' ' ')
   [ "$got" = "digest dispatcher-news hold measure otel report-ready waiting worker-launch " ] || die "features.sh: internal/ledger/ask.go の差分で digest dispatcher-news hold measure otel report-ready waiting worker-launch にならない: $got"
@@ -358,7 +358,7 @@ if [ "$self" = true ]; then
   [ "$(feat "$c10..$c11")" = gate ] || die "features.sh: 名前が test で終わるだけの置き場（internal/gate/latest/）の差分で gate を返さない: $(feat "$c10..$c11" | tr '\n' ' ')"
   # git は ASCII でないパスを既定で "…\346…" と引用符で包んで出す。包んだまま読むと、どの機能にも当たらず黙って抜ける
   c12=$(put internal/gate/新しい.go x)
-  gatepkg "$c11..$c12" || die "features.sh: ASCII でない名前のファイル（internal/gate/新しい.go）の差分で gate hold report-ready にならない: $(feat "$c11..$c12" | tr '\n' ' ')"
+  gatepkg "$c11..$c12" || die "features.sh: ASCII でない名前のファイル（internal/gate/新しい.go）の差分で gate hold report-ready stacked にならない: $(feat "$c11..$c12" | tr '\n' ' ')"
   # 目次の「地図が覆わないもの」は機能のパス（cmd/kanban/）より先に効く。kanban migrate を通らない report-ready を選ばない
   c13=$(put cmd/kanban/migrate.go x)
   out=$(feat "$c12..$c13") || die "features.sh: 地図が覆わないものだけの範囲で 0 で終わらない"
@@ -1098,6 +1098,115 @@ EOF
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない"
+
+  # 積む起動の通し（stacked）: 偽のセルの課題（前の課題 S-0001 と、その上に積んだ S-0002）で、全部の段がそろえば 0、
+  # 段ごとに中身を崩した記録（担当が書いた積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・restack の印の無い fix・
+  # 載せ替えのあとの behind・前の branch へ向いた PR・stack の一覧と欄と出来事・draft を外した出来事の無い PR・通っていない 2 つ目の積んだ課題）では
+  # ok にならない。前の PR 待ちの gate の記録は、本物と同じに同じ head の載せ替えの fix に上書きされ、印の履歴にだけ残る
+  sk=$c/ws/projects/s/kanban; mkdir -p "$sk/issues/S-0001/library/gate" "$sk/issues/S-0002/library/gate"
+  echo 'chief_of_staff: tcos' >"$sk/config.yaml"
+  echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
+  # 偽の gh: timeline は $c/sk-tl.json、印は $c/sk-st.json、stack の一覧は $c/sk-stacks.json、PR は $c/sk-pull.json を出す（無ければ 1）
+  printf '#!/bin/sh\ncase "$*" in\n*/timeline*) cat "%s/sk-tl.json" ;;\n*/statuses*) cat "%s/sk-st.json" ;;\n*/stacks*) cat "%s/sk-stacks.json" ;;\n*/pulls/*) cat "%s/sk-pull.json" ;;\n*) exit 1 ;;\nesac\n' \
+    "$c" "$c" "$c" "$c" >"$c/skgh"; chmod +x "$c/skgh"
+  skst() { echo "{\"context\": \"andon/gate\", \"state\": \"$2\", \"description\": \"andon gate: $3\", \"created_at\": \"2026-01-01T00:$1Z\"}"; } # skst <分:秒> <状態> <説明>
+  skbehind='前の PR のマージを待っている'
+  skbase=$(printf 'a%.0s' {1..40}) skh1=$(printf 'b%.0s' {1..40}) skh2=$(printf 'c%.0s' {1..40})
+  skrow() { echo "{\"at\": \"2026-01-01T00:$1Z\", \"by\": \"terminal:$2\", \"id\": \"$3\", \"change\": $4}"; } # skrow <分:秒> <端末> <課題> <change>
+  skgate() { # skgate <head> <分:秒> <判定> <理由の 1 行目（空なら理由無し）> [true（restack の印）]
+    jq -n --arg h "$1" --arg at "2026-01-01T00:$2Z" --arg d "$3" --arg r "$4" --arg rs "${5:-false}" \
+      '{at: $at, id: "S-0002", pr: "https://github.com/o/r/pull/9", head: $h, tier: "B", decision: $d, reasons: ([$r] | map(select(. != ""))), merged: false}
+        + (if $rs == "true" then {restack: true} else {} end)' >"$sk/issues/S-0002/library/gate/$1.json"
+  }
+  skpgate() { # skpgate <分:秒> <判定> <merged>: 前の課題 S-0001 の、積んだ head（$skbase）の gate の記録
+    echo "{\"at\": \"2026-01-01T00:$1Z\", \"id\": \"S-0001\", \"head\": \"$skbase\", \"tier\": \"C\", \"decision\": \"$2\", \"reasons\": [], \"merged\": $3}" >"$sk/issues/S-0001/library/gate/$skbase.json"
+  }
+  sk_base() { # 起動から main へ向く PR までの全部の段がそろった記録。Chief of Staff は積んだあとに起き直して tcos2 に替わった
+    { echo '{"at": "2026-01-01T00:00:30Z", "by": "andon", "config": {"chief_of_staff": "tcos"}}'
+      skrow 01:00 tp S-0001 '{"status": "review"}'
+      skrow 02:00 tcos S-0002 "{\"branch\": \"b\", \"worktree\": \"w\", \"stacked_on\": \"S-0001\", \"stacked_base\": \"$skbase\"}"
+      skrow 02:05 tx S-0002 '{"status": "doing"}'
+      [ -z "${skextra:-}" ] || printf '%s\n' "$skextra" # 2 つ目の積んだ課題の行（前の課題が review のうちに積んだ）
+      skrow 03:00 tx S-0002 '{"status": "review"}'
+      skrow 05:00 tcos S-0001 '{"status": "done"}'
+      skrow 06:00 tx S-0002 '{"status": "doing"}'
+      skrow 07:00 tx S-0002 '{"stacked_on": null, "stacked_base": null, "restack_onto": null}'
+      skrow 08:00 tx S-0002 '{"status": "review"}'
+      echo '{"at": "2026-01-01T00:04:00Z", "by": "andon", "config": {"chief_of_staff": "tcos2"}}'; } >"$sk/log.jsonl"
+    echo 'chief_of_staff: tcos2' >"$sk/config.yaml"
+    rm -f "$sk/issues/S-0002/library/gate"/*.json "$sk/issues/S-0001/library/gate"/*.json
+    skpgate 01:30 needs_human false # 前の課題の今の review の回の gate が、積んだ head（stacked_base）を通した
+    echo "{\"commit\": \"$skbase\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json" # 前の課題の報告の commit
+    skgate "$skh1" 05:30 fix '前の課題 S-0001 が main に入った。andon issue restack で載せ替える' true
+    skgate "$skh2" 08:30 approve ''
+    { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 05:30 failure '作った側が直しています'; echo ']'; } >"$c/sk-st.json"
+    echo '[]' >"$c/sk-stacks.json"
+    echo '{"base": {"ref": "main", "repo": {"default_branch": "main"}}, "draft": false, "state": "open", "merged": false}' >"$c/sk-pull.json"
+    echo '[{"event": "base_ref_changed", "created_at": "2026-01-01T00:04:50Z", "actor": {"login": "o"}}, {"event": "ready_for_review", "created_at": "2026-01-01T00:07:00Z", "actor": {"login": "o"}}]' >"$c/sk-tl.json"
+  }
+  skj() { VERIFY_COMMIT=c0ffee VERIFY_GH="$c/skgh" journey stacked; }
+  sk_base; skj
+  [ "$jrc" = 0 ] && grep -qF 'ok   sk-handoff: 積んだ課題 1 件とも通った' <<<"$jout" && grep -qF '向き先: 前の課題の done の前に向き先が変わったが、自動の付け替えの出来事は無い（base_ref_changed 2026-01-01T00:04:50Z o' <<<"$jout" \
+    || die "stacked: 全部の段がそろった記録（Chief of Staff が起き直した）で 0 にならないか、done の前の base_ref_changed を自動の付け替えと出す（$jrc）: $jout"
+  sed -i 's/"base_ref_changed"/"automatic_base_change_succeeded"/' "$c/sk-tl.json"; skj
+  [ "$jrc" = 0 ] && grep -qF '向き先: GitHub が自動で付け替えた（automatic_base_change_succeeded 2026-01-01T00:04:50Z o）' <<<"$jout" \
+    || die "stacked: 前の課題の done の前の自動の付け替えの出来事を、GitHub の付け替えと出さない（$jrc）: $jout"
+  sed -i 's/00:04:50Z/00:06:50Z/' "$c/sk-tl.json"; skj
+  [ "$jrc" = 0 ] && grep -qF '向き先: GitHub は付け替えていない' <<<"$jout" || die "stacked: 前の課題の done のあとの付け替え（restack）だけなのに、GitHub が付け替えたと出す（$jrc）: $jout"
+  # 積んだ head（stacked_base）が、前の課題の今の review の回の gate が通した head でない
+  sk_base; sed -i "s/\"stacked_base\": \"$skbase\"/\"stacked_base\": \"$skh2\"/" "$sk/log.jsonl"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の gate の記録の無い別の SHA の stacked_base で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 01:30 fix false; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の gate が fix の head に積んで sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 01:30 approve true; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題がもうマージされた head に積んで sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 00:50 needs_human false; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の今の review の回より古い gate の head に積んで sk-launch が落ちない（$jrc）: $jout"
+  sk_base; skpgate 02:40 needs_human false; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-launch' <<<"$jout" || die "stacked: 積んだあとに書き直された前の課題の gate の記録で sk-launch が ok になるか、3 で終わらない（$jrc）: $jout"
+  # 積んだ head に通る gate の記録があっても、前の課題の報告の commit と違えば積めない（stack.go は報告の commit の記録を読む）
+  sk_base; echo "{\"commit\": \"$skh1\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の報告の commit と違う stacked_base（通る gate の記録つき）で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; rm "$sk/issues/S-0001/library/report.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 前の課題の報告が無いのに sk-launch が落ちない（$jrc）: $jout"
+  # 前の課題が積んだあとに直し直して報告の commit が替わったなら、積んだ時点が読めないので未確認
+  sk_base; echo "{\"commit\": \"$skh1\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json"; skrow 02:50 tp S-0001 '{"status": "doing"}' >>"$sk/log.jsonl"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-launch' <<<"$jout" || die "stacked: 積んだあとに直し直した前の課題の報告の commit で sk-launch が ok になるか、3 で終わらない（$jrc）: $jout"
+  sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tx", "id": "S-0002"/' "$sk/log.jsonl"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 担当の端末が書いた stacked_on で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; sed -i 's/"terminal:tcos", "id": "S-0002"/"terminal:tcos2", "id": "S-0002"/' "$sk/log.jsonl"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch' <<<"$jout" || die "stacked: 積んだ時点では Chief of Staff でなかった端末が書いた stacked_on で sk-launch が落ちない（$jrc）: $jout"
+  sk_base; { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 04:00 success 'メンテナーの確認を待っています'; echo ']'; } >"$c/sk-st.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-behind' <<<"$jout" || die "stacked: 前の課題が main に入る前の緑の印で sk-behind が落ちない（$jrc）: $jout"
+  sk_base; { echo '['; skst 03:30 pending 'メンテナーの確認を待っています'; echo ']'; } >"$c/sk-st.json"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" || die "stacked: 前の PR 待ちでない黄の印で sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
+  sk_base; rm "$c/sk-st.json"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" || die "stacked: 印を gh api で読めないのに sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
+  # 2 つ目の積んだ課題（S-0003）が起動しただけ: S-0002 が全部の段を通っても、段ごとの ok にしない
+  skextra=$(skrow 02:30 tcos S-0003 "{\"stacked_on\": \"S-0001\", \"stacked_base\": \"$skbase\"}"; skrow 02:35 ty S-0003 '{"status": "doing"}')
+  sk_base; skextra=; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-behind' <<<"$jout" && grep -qF 'note sk-behind: 積んだ課題 2 件のうち 1 件だけ通った' <<<"$jout" && grep -qF 'ok   sk-launch: 積んだ課題 2 件とも通った' <<<"$jout" \
+    || die "stacked: 積んだ課題の 1 つだけが通ったのに sk-behind が ok になるか、3 で終わらない（$jrc）: $jout"
+  sk_base; skgate "$skh1" 05:30 fix '前の課題 S-0001 が main に入った。andon issue restack で載せ替える'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-restack' <<<"$jout" || die "stacked: restack の印の無い fix で sk-restack が落ちない（$jrc）: $jout"
+  sk_base; skgate "$skh2" 08:30 behind '前の課題 S-0001 の PR がまだ main に入っていない'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-handoff' <<<"$jout" || die "stacked: 載せ替えのあとの behind で sk-handoff が落ちない（$jrc）: $jout"
+  sk_base; echo '{"base": {"ref": "andon/S-0001", "repo": {"default_branch": "main"}}, "draft": false}' >"$c/sk-pull.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: 前の課題の branch へ向いたままの PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '{"base": {"ref": "main", "repo": {"default_branch": "main"}}, "draft": false, "stack": {"number": 3}}' >"$c/sk-pull.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack の欄のある PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '[{"number": 3, "pull_requests": [9]}]' >"$c/sk-stacks.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack の一覧が空でない PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '{"message": "Not Found"}' >"$c/sk-stacks.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack の一覧が並びでない PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '[{"event": "added_to_stack", "created_at": "2026-01-01T00:03:10Z"}, {"event": "ready_for_review", "created_at": "2026-01-01T00:07:00Z"}]' >"$c/sk-tl.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: stack に入った出来事のある PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; echo '[{"event": "base_ref_changed", "created_at": "2026-01-01T00:05:10Z", "actor": {"login": "o"}}]' >"$c/sk-tl.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-github' <<<"$jout" || die "stacked: draft を外した出来事の無い PR で sk-github が落ちない（$jrc）: $jout"
+  sk_base; rm "$c/sk-tl.json"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-github' <<<"$jout" || die "stacked: PR の出来事を gh api で読めないのに sk-github が ok になるか、3 で終わらない（$jrc）: $jout"
+  rm -rf "$c/ws/projects/s" "$c/sk-pull.json" "$c/sk-tl.json" "$c/sk-st.json" "$c/sk-stacks.json" "$c/skgh" # 後の場面が偽の課題を拾わない
+  ok "verify-andon: 積む起動の通し（stacked）は、段がそろえば 0（Chief of Staff が起き直しても）、積んだ時点の Chief of Staff でない端末の積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・読めない印・restack の印の無い fix・載せ替えのあとの behind・前の branch へ向いた PR・stack の一覧と欄と出来事・draft を外した出来事の無い PR・通っていない 2 つ目の積んだ課題では ok にならない"
   trap - DEBUG
 fi
 
