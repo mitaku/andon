@@ -1234,21 +1234,25 @@ wl_review_brief wl_terminal
   }
   # 正規表現は変数に置く（[[ =~ ]] にそのまま書いた # と \" は、tests/shell-and.sh の読み手が読めない）
   hunk_re='^@@ -([0-9]+)(,[0-9]+)? \+([0-9]+)(,([0-9]+))? @@' note_re='^[[:space:]]*(#|$)' stage_re='(^|[^A-Za-z0-9_-])(step|ok|fail) "'
-  doc_re="<<-?[[:space:]]*[\"']?([A-Za-z_][A-Za-z0-9_]*)"
+  doc_re="<<(-?)[[:space:]]*[\"']?([A-Za-z_][A-Za-z0-9_]*)"
   # doc_lines: stdin のシェルの here-doc の本文の行の番号（1 から）を1行1つで出す。本文の # で始まる行は、書き出すスクリプトか
   #   データの行で、道を動かす（偽の command の #! の行など）。here-string（<<<）は here-doc に数えない
+  #   1つの行に here-doc が並ぶ（cat <<A <<B）ときは、行の区切りを全部控え、本文を順に読む
   doc_lines() {
-    local l s n=0 end=
+    local l s n=0 ends=()
     while IFS= read -r l || [ -n "$l" ]; do
       n=$((n + 1))
-      if [ -n "$end" ]; then
+      if ((${#ends[@]} > 0)); then
         s=$l
-        while [[ "$s" == $'\t'* ]]; do s=${s#?}; done
-        if [ "$s" = "$end" ]; then end=; else echo "$n"; fi
+        if [[ "${ends[0]}" == -* ]]; then while [[ "$s" == $'\t'* ]]; do s=${s#?}; done; s=-$s; fi # <<- は区切りの前のタブを外す
+        if [ "$s" = "${ends[0]}" ]; then ends=("${ends[@]:1}"); else echo "$n"; fi
         continue
       fi
       s=${l//<<</}
-      if [[ "$s" =~ $doc_re ]]; then end=${BASH_REMATCH[1]}; fi
+      while [[ "$s" =~ $doc_re ]]; do
+        ends+=("${BASH_REMATCH[1]}${BASH_REMATCH[2]}")
+        s=${s#*"${BASH_REMATCH[0]}"}
+      done
     done
   }
   # is_note <行>: 注釈の行（行頭の空白のあと # で始まる）か空の行か
@@ -1426,10 +1430,11 @@ EOS
   if (base_allow_of <<<"$(sed '/^  hits_allow=/d' tests/verify-andon.sh)" >/dev/null 2>&1); then die "8 の節があるのに控えの読めない base で落ちない"; fi
   # 道を変えた細かい機能: 名前の出ない判定の行を変えるか消しても、上の行を辿って、その行が確かめる細かい機能を数える。名前の出ない共通の部品は数えない。触らない道は数えない
   tr=$tmp/touch; mkdir -p "$tr/s/features" "$tr/s/scripts/journeys"
-  printf '## 細かい機能\n- `xx-a` a\n- `xx-b` b\n- `xx-c` c\n- `xx-d` d\n- `xx-e` e\n- `xx-f` f\n## 辿り着き方（利用者から）\n' >"$tr/s/features/x.md"
+  printf '## 細かい機能\n- `xx-a` a\n- `xx-b` b\n- `xx-c` c\n- `xx-d` d\n- `xx-e` e\n- `xx-f` f\n- `xx-g` g\n## 辿り着き方（利用者から）\n' >"$tr/s/features/x.md"
   printf '%s\n' '# xx-a: 一つ目' 'if [ -s "$f" ] && [ "$(cat "$f")" = a ]; then' '  ok "xx-a: 読めた"' 'fi' '# xx-b: 二つ目' 'v=1' 'ok "xx-b: $v"' \
     '# xx-c: 三つ目' 'echo "-- xx-c: c を見る"' 'ok "xx-c: c"' '# xx-d: 四つ目。xx-c の記録を読む' 'w=$(cat "$g")' 'if [ "$w" = d ]; then' '  ok "xx-d: 読めた"' 'fi' \
-    '# xx-f: 六つ目' 'cat >"$g/fake" <<EOF' '#!/bin/sh' 'exit 0' 'EOF' 'ok "xx-f: 書けた"' '# xx-e: 五つ目' 'e=1' >"$tr/s/scripts/journeys/x.sh"
+    '# xx-f: 六つ目' 'cat >"$g/fake" <<EOF' '#!/bin/sh' 'exit 0' 'EOF' 'ok "xx-f: 書けた"' \
+    '# xx-g: 七つ目' 'cat <<ONE <<TWO >"$g/out"' 'one' 'ONE' '# two old' 'TWO' 'ok "xx-g: 書けた"' '# xx-e: 五つ目' 'e=1' >"$tr/s/scripts/journeys/x.sh"
   echo 'step() { "$@"; }' >"$tr/s/scripts/common.sh"
   tcommit() { git -C "$tr" add -A && git -C "$tr" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm "$1"; }
   git -C "$tr" init -q && tcommit one || die "道を変えた細かい機能の場面の repo が作れない"
@@ -1472,6 +1477,16 @@ EOS
   grep -qxF '#!/bin/bash' "$tr/s/scripts/journeys/x.sh" || die "場面の here-doc の本文を変えられない（自分の確かめが何も見ない）"
   t=$(touched_names "$tr" s "$tb")
   [ "$t" = xx-f ] || die "here-doc の本文の # で始まる行を変えた道（xx-f）を数えない: $t"
+  # 1つの行に並んだ here-doc（cat <<ONE <<TWO）の2つ目の本文の # で始まる行も数える
+  tb=$(git -C "$tr" rev-parse HEAD)
+  sed -i 's/^# two old$/# two new/' "$tr/s/scripts/journeys/x.sh" && tcommit eight || die "2つ目の here-doc の本文を変える場面が作れない"
+  grep -qxF '# two new' "$tr/s/scripts/journeys/x.sh" || die "場面の2つ目の here-doc の本文を変えられない（自分の確かめが何も見ない）"
+  t=$(touched_names "$tr" s "$tb")
+  [ "$t" = xx-g ] || die "1つの行に並んだ here-doc の2つ目の本文の # で始まる行を変えた道（xx-g）を数えない: $t"
+  # 本文の読み方の変種: 引用符つきの区切り・<<-（区切りの前のタブを外す）・空白を挟む << C を1つの行に並べ、<<- でない本文の
+  # タブつきの区切りの形の行は本文に数え、here-string（<<<）は here-doc に数えない
+  t=$(printf '%s\n' "cat <<'A' <<-\"B\" << C" '#a' 'A' '#b' $'\tB' $'\tC' '#c' 'C' '# after' 'grep -q x <<<"$y"' '# end' | doc_lines | tr '\n' ' ')
+  [ "$t" = '2 4 6 7 ' ] || die "here-doc の本文の行を、引用符つき・<<-・空白を挟む区切りと here-string で読み違える: $t"
   ok "verify-andon: 道を変えた細かい機能は、注釈の名前だけの直しを数えず、別の細かい機能を名指す注釈の下の判定の変更と注釈ごとの書き換えを段の名前だけに数え、段の行の無い段は注釈の名前に戻し、echo の行と here-doc の本文の # の行の変更は数える"
   ok "verify-andon: 当たる場合の照らしは、7 から wl-settings・gt-record の当たる場合を消した写しで名前つきで落ち、判定でない形と二重引用符・if の文の FAIL と走らない分岐の中の判定を数えず、ok の出し方によらず照らし、名前の出ない行の変更も上の行の細かい機能に数え、控えの崩れと読めない base の控えを拾う"
 fi
