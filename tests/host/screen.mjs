@@ -9,6 +9,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 import { deck, textsOf, svgOf } from './streamdeck-fake.mjs';
+import { fromMod } from './from-mod.mjs';
 
 const HOST = 'package/host';
 const MODS = ['andon', 'inbox', 'kanban-board', 'context-header', 'files-plus', 'waiting'];
@@ -90,16 +91,6 @@ const walk = (n, out = []) => { out.push(n); n.kids.forEach((k) => walk(k, out))
 const args = (n, method) => n.calls.filter(([k]) => k === method).map(([, a]) => a);
 const last = (n, method) => args(n, method).at(-1)?.[0];
 const byId = (root, id) => walk(root).find((n) => last(n, 'id') === id);
-
-// A mod runs in its own VM realm, so its arrays, objects, Maps and Errors carry that realm's prototypes:
-// assert.deepEqual against a value written here fails although the contents match, and `instanceof Error`
-// is false. fromMod copies a value the mod returned (or handed to a fake) into this realm with
-// structuredClone; compare arrays, Maps and Errors from a mod through it. A value holding a function can't
-// be copied and throws; a class instance comes back as a plain object. Compare those field by field.
-function fromMod(value) {
-  try { return structuredClone(value); }
-  catch (e) { throw new Error(`fromMod can't copy the mod's value into this realm (${e.message}); compare its fields one by one`); }
-}
 
 // Loads a mod's main.js in a VM with fake herdr, gpui and fs modules. Relative imports are loaded too.
 async function load(dir, herdr, ui = NO_UI, globals = {}) {

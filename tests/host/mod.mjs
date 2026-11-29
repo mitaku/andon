@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { fromMod } from './from-mod.mjs';
 
 let terminals = [], panes = [], spaces = [], calls = [];
 const context = vm.createContext({});
@@ -13,7 +14,7 @@ const api = new vm.SyntheticModule(['terminals', 'panes', 'spaces', 'run', ...un
   this.setExport('spaces', () => spaces);
   this.setExport('run', (name, args) => {
     assert.ok(['space.rename', 'tab.rename'].includes(name), name);
-    calls.push([name, JSON.parse(JSON.stringify(args))]);
+    calls.push([name, fromMod(args)]);
   });
 }, { context });
 const ui = new vm.SyntheticModule(['View', 'div', 'svg'], function () {
