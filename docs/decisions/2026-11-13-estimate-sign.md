@@ -2,6 +2,7 @@
 
 - 日付: 2026-11-13
 - 出典: 課題 A-0094（[ADR-0017](../adr/0017-process-definitions.md) の切る案 P5。決めたこと 11 が「P5 で決める」とした「テスト」のパスの規則）
+- 覆された: [2026-11-30-estimate-large-90.md](2026-11-30-estimate-large-90.md)（大の分だけ）
 
 dispatcher は、段（見込みの 1・2・4 倍）の `estimate` の通知を積むときだけ、課題の worktree（`issue.yaml` の `worktree`）の git で詰まりの兆しを数え、`detail.sign` に載せる。形は [contract.md](../contract.md) §6 と `schema/notification.schema.json`。
 

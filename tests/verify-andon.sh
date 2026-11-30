@@ -1073,6 +1073,27 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-create' <<<"$jout" || die "create: dispatcher を andon dispatcher で起動する andon で、cr-create が落ちない（$jrc）: $jout"
   ok "verify-andon: 名前を変える前の andon を真似ると、ow-old-name・ow-anywhere・hd-unhold・hd-dispatch-*・cr-create は ok にならない"
 
+  # 見込み大を 120 分と数えていた前の andon を真似た偽の andon（metrics show の --json の estimate_minutes の 90 を 120 に書き換える）で、
+  # 流れの数えの道を回す。今の andon では ms-estimate が ok になり、真似た andon では落ちる
+  sj measure
+  [ "$jrc" = 0 ] && grep -q '^ok   ms-estimate' <<<"$jout" || die "measure: 今の andon で ms-estimate が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/est"
+  cat >"$c/est/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "metrics show" ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  jq -c '(.issues[]? | select(.estimate_minutes == 90) | .estimate_minutes) = 120' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+  chmod +x "$c/est/andon"
+  jrc=0; jout=$(env PATH="$c/est:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+    bash "$skill/scripts/journeys/measure.sh" 2>&1) || jrc=$?
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-estimate: 見込み大の分が 90 でない' <<<"$jout" && ! grep -q '^ok   ms-estimate' <<<"$jout" \
+    || die "measure: 見込み大を 120 分と数える andon で ms-estimate が落ちない（照らす条件 ms-estimate 1。$jrc）: $jout"
+  ok "verify-andon: 見込み大を 120 分と数える andon を真似ると、ms-estimate は ok にならない"
+
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・
   # file publish を知らず、古い名前（gate・issue ready・publish）で動く
   cat >"$c/old/andon" <<EOF

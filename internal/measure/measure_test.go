@@ -869,7 +869,7 @@ func TestMeasureEstimate(t *testing.T) {
 	}
 	got, _ := json.Marshal(map[string]any{"estimate": res.Estimate, "issues": res.Issues})
 	want := `{"estimate":{"count":2,"within":1,"rate":0.5,"none":1},"issues":[` +
-		`{"issue":"S-0011","estimate_minutes":60,"agent_estimate_minutes":120,"worked_minutes":57,"ratio":0.95},` +
+		`{"issue":"S-0011","estimate_minutes":60,"agent_estimate_minutes":90,"worked_minutes":57,"ratio":0.95},` +
 		`{"issue":"S-0012","estimate_minutes":null,"agent_estimate_minutes":null,"worked_minutes":30,"ratio":null},` +
 		`{"issue":"S-0013","estimate_minutes":30,"agent_estimate_minutes":null,"worked_minutes":45,"ratio":1.5}]}`
 	if string(got) != want {
@@ -877,7 +877,7 @@ func TestMeasureEstimate(t *testing.T) {
 	}
 	var b bytes.Buffer
 	Table(&b, res, columnsOrder(res))
-	for _, s := range []string{"見込みの中に収まった割合       50%（1 / 2）・見込み無し 1件", "S-0011       見込み 60（担当の見込み 120）・実働 57・比 0.95", "S-0012       見込み無し・実働 30"} {
+	for _, s := range []string{"見込みの中に収まった割合       50%（1 / 2）・見込み無し 1件", "S-0011       見込み 60（担当の見込み 90）・実働 57・比 0.95", "S-0012       見込み無し・実働 30"} {
 		if !strings.Contains(b.String(), s) {
 			t.Errorf("表に %q が無い:\n%s", s, b.String())
 		}

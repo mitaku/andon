@@ -8,8 +8,8 @@ import (
 )
 
 // estimateMinutes は予約キー estimate の段→分（contract.md §2 の表。待ちを除いた実働の目安で、規則ではない）。
-// Go の定数はここだけ。dispatcher（ズレの通知）と andon metrics show（記録）が EstimateMinutes で読む。ADR-0014 決めたこと 3・11 の 7。
-var estimateMinutes = map[string]int{"small": 30, "medium": 60, "large": 120}
+// Go の定数はここだけ。dispatcher（ズレの通知）と andon metrics show（記録）が EstimateMinutes で読む。ADR-0014 決めたこと 3・11 の 7・12。
+var estimateMinutes = map[string]int{"small": 30, "medium": 60, "large": 90}
 
 // EstimateMinutes は見込みの段 v の分。知らない値・空は 0（見込み無し）。
 func EstimateMinutes(v string) int {

@@ -14,6 +14,9 @@
   - 見るファイル: `internal/measure/breakdown.go`、`internal/measure/measure.go`、`internal/trace/roletokens.go`、`internal/trace/check.go`、`schema/measure.schema.json`
 - `ms-knowledge` 知識の節が、期間に片付いた担当の課題について、依頼書（`brief.md`）に wiki のページを載せた課題の数、結果の記録の内訳の読み（`breakdown.knowledge`）からページを読んだ課題の数と読まれた数の多いページ、wiki の置き場（`<ANDON_WORKSPACE>/wiki/`）の Topics と Entities のうち読まれなかったページ、報告の申告（`report.json` の `gaps[]`）の種類ごと・先ごとの数と繰り返しを出す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/knowledge.go`、`internal/measure/measure.go`、`schema/measure.schema.json`
+- `ms-estimate` `--json` の `issues[]` で、Chief of Staff が見込み大を書いた課題の `estimate_minutes` が 90 になる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/worked.go`、`internal/measure/estimate.go`、`schema/measure.schema.json`、`schema/issue-keys.schema.json`
+  - 照らす条件 1: `internal/ledger/worked.go` の `EstimateMinutes`。見込みの段 large を 90 分と数える
 - `ms-table` 人向けの表が「価値:」の行で始まる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/measure.go`
 - `ms-readonly` 打つ前と後で、kanban とセッションの記録が変わらない。見る道: 検証の担当だけ。
@@ -36,6 +39,7 @@
 - **トークンを読む。** `ms-tokens` の行に課題ごとの `tokens` が出る。片付いた課題が入力 11・出力 22・キャッシュの読み 33・書き 44、残った課題が `null` で、`ok   ms-tokens` が見えれば動いた。
 - **内訳を読む。** 打つ前に、片付いた課題の結果の記録に内訳（担当。入力 1・出力 2・キャッシュの読み 3・書き 4。待ちとツール 2 つ）を置き、結果の記録の無いレビュアーの課題を片付け、一時の HOME の `.local/state/andon/otel/project/roles/chief-of-staff/` に今日の日付の Chief of Staff の記録（入力 5・出力 6・キャッシュの読み 7・書き 8）を置いてある。`ms-breakdown` の行に `breakdown` と `profiles` が出る。片付いた課題 2・内訳の無い課題 1、担当の行と待ちとツールが置いた数どおり、Chief of Staff が 1 日分で割合 0.72、プロファイル `claude` が 1 件で周回 1 で、`ok   ms-breakdown` が見えれば動いた。
 - **知識を読む。** 打つ前に、片付いた課題の依頼書に `wiki/topics/shell.md` を書き、内訳に `topics/shell.md` を 2 回と目録を 1 回読んだ記録を足し、報告に `AGENTS.md` への申告を 2 件置き、wiki の置き場を一時のセルの repo（`ANDON_WORKSPACE`）に向けて Topics を 2 枚と Entities を 1 枚置いてある。`ms-knowledge` の行に `knowledge` が出る。依頼書に載せた課題 1・読んだ課題 1・ページ `topics/shell.md` が 2 回・読まれなかったページが `entities/owner.md` と `topics/ci.md`・申告 2 件で `AGENTS.md` が繰り返しで、`ok   ms-knowledge` が見えれば動いた。書かないことを確かめたあと、内訳の読みを目録だけに替えて打ち直し（読んだ課題 0・目録だけ 1）、内訳を `null` に替えて表を打ち直す（読みの記録なし 1・読まれなかったページが「記録なし」）。どちらも `ok   ms-knowledge` が見えれば動いた。
+- **見込みの分を読む。** 打つ前に、片付いた課題に Chief of Staff の端末 `tc` が `estimate=large` を書いてある。`ms-estimate` の行に `issues[]` が出る。片付いた課題の `estimate_minutes` が 90 で、`ok   ms-estimate` が見えれば動いた。
 - **表を読む。** `ms-table` の行に人向けの表が出る。先頭が「価値:」の行で、内訳の節とプロファイルの節と知識の節の行がある。`ok   ms-table` が見えれば動いた。
 - **書かないことを確かめる。** `ok   ms-readonly` が見えれば、打つ前と後で kanban とセッションの記録の sha256 が同じ。
 - **片付く。** 最後に `ok   片付けた` が出る。
@@ -48,6 +52,7 @@
 - `internal/ghpr/`
 - `internal/waiting/waiting.go`
 - `schema/measure.schema.json`
+- `schema/issue-keys.schema.json`
 - `internal/trace/roletokens.go`
 - `internal/trace/check.go`
 

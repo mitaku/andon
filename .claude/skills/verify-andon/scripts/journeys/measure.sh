@@ -10,6 +10,8 @@ done_id=$(HC_TERMINAL_ID=tc "$kanban" add "$run の片付いた課題" --profile
 for s in doing review done; do HC_TERMINAL_ID=tc "$kanban" set "$done_id" "status=$s" >/dev/null; done
 wip_id=$(HC_TERMINAL_ID=tc "$kanban" add "$run の途中の課題" --profile claude)
 HC_TERMINAL_ID=tc "$kanban" set "$wip_id" status=doing >/dev/null
+# 片付いた課題の見込みは大。Chief of Staff（tc）が書く（ms-estimate）
+HC_TERMINAL_ID=tc "$kanban" set "$done_id" estimate=large >/dev/null
 # 片付いた課題の担当のセッションの記録（Claude Code の置き場。HOME は一時）。トークンは入力 11・出力 22・キャッシュの読み 33・書き 44
 session=$(cat /proc/sys/kernel/random/uuid)
 HC_TERMINAL_ID=tc "$kanban" set "$done_id" "session=$session" >/dev/null
@@ -94,6 +96,12 @@ jq -e --arg d "$done_id" '.knowledge == {"issues": 1, "briefed": 1, "read": {"is
   "$tmp/step.out" >/dev/null \
   && ok "ms-knowledge: $done_id を依頼書に載せた課題と読んだ課題に数え、topics/shell.md の 2 回、読まれなかった 2 枚、AGENTS.md への申告の繰り返しを出す" \
   || fail "ms-knowledge: 知識の節の数が置いた記録と違う"
+
+# ms-estimate: Chief of Staff が見込み大を書いた片付いた課題の見込みの分が 90
+jq -c '.issues[]' "$tmp/step.out" 2>/dev/null | sed 's/^/  issues: /'
+jq -e --arg d "$done_id" 'any(.issues[]; .issue == $d and .estimate_minutes == 90)' "$tmp/step.out" >/dev/null \
+  && ok "ms-estimate: Chief of Staff が見込み大を書いた $done_id の見込みの分を 90 と数える" \
+  || fail "ms-estimate: 見込み大の分が 90 でないか、$done_id の行が無い"
 
 # ms-table: 人向けの表は価値の行で始まる
 step "ms-table: andon metrics show を打つ" "$andon" metrics show \

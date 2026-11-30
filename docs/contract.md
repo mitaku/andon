@@ -120,13 +120,13 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
  "stacked_on": "A-0011", "stacked_base": "0123456789abcdef0123456789abcdef01234567"}
 ```
 
-`estimate` の段→分（値の意味。待ちを除いた実働の目安で、規則ではない。[ADR-0014](adr/0014-issue-estimate.md) 決めたこと 3・11 の 7）:
+`estimate` の段→分（値の意味。待ちを除いた実働の目安で、規則ではない。[ADR-0014](adr/0014-issue-estimate.md) 決めたこと 3・11 の 7・12）:
 
 | 値（依頼書の Settings の段の名） | 分 |
 |---|---|
 | `small`（小） | 30 |
 | `medium`（中） | 60 |
-| `large`（大） | 120 |
+| `large`（大） | 90 |
 
 表の正は `internal/ledger` の `EstimateMinutes`（Go の定数はこれ1つ。dispatcher と `andon metrics show` が読む）。待ちを除いた実働の数え方（[ADR-0014](adr/0014-issue-estimate.md) 決めたこと 5）は同じ所の `Worked`。
 
@@ -664,7 +664,7 @@ repo の無い課題（`commit` を書かない）で、候補が無かったと
     "tier": "B", "auto": false, "human_touches": 1, "lead_time_hours": 12, "reverted": false, "corrections": true}],
  "estimate": {"count": 1, "within": 1, "rate": 1, "none": 1},
  "issues": [
-   {"issue": "S-0001", "estimate_minutes": 60, "agent_estimate_minutes": 120, "worked_minutes": 57, "ratio": 0.95},
+   {"issue": "S-0001", "estimate_minutes": 60, "agent_estimate_minutes": 90, "worked_minutes": 57, "ratio": 0.95},
    {"issue": "S-0002", "estimate_minutes": null, "agent_estimate_minutes": null, "worked_minutes": 240, "ratio": null}],
  "tokens": [
    {"issue": "S-0001", "source": "claude", "usage": {"input": 120, "output": 30500, "cache_read": 9500000, "cache_write": 120000}},
