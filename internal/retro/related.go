@@ -24,6 +24,18 @@ type relatedPath struct {
 var relatedTable = []related{
 	// AGENTS.md「約束の正は schema/。schema を変えたら docs/contract.md と tests も直す」
 	{"schema/", []relatedPath{{"docs/contract.md", "schema の形を写した約束の節"}, {"tests/schema.sh", "schema と約束の例を突き合わせる検査"}}},
+	// AGENTS.md「kanban の issue.yaml・questions.yaml の形式を変えたら、同じ PR で internal/waiting の読み手も直す」
+	{"schema/ledger/issue.v3.schema.json", []relatedPath{{"internal/waiting/waiting.go", "issue.yaml を kanban の CLI を通さずに読む andon waiting の読み手"}}},
+	{"schema/ledger/questions.v3.schema.json", []relatedPath{{"internal/waiting/waiting.go", "questions.yaml を kanban の CLI を通さずに読む andon waiting の読み手"}}},
+	// AGENTS.md「Go のバージョンは mise.toml（go.mod と揃える）」
+	{"mise.toml", []relatedPath{{"go.mod", "Go のバージョンを揃える置き場"}}},
+	{"go.mod", []relatedPath{{"mise.toml", "Go のバージョンの正"}}},
+	// AGENTS.md「dispatcher の控えの項目を足す・消す・移すときは、cmd/kanban/dispatcherstate.go の写しと process/states/ も揃える」
+	{"cmd/kanban/dispatcherstate.go", []relatedPath{{"process/states/", "dispatcher の控えの record と positions"}}},
+	// AGENTS.md「settle の約束は … docs/dispatcher.md・docs/contract.md・process/states/human-merge.yaml … に写されている。settle を変えたら全部を揃え」
+	{"process/states/human-merge.yaml", []relatedPath{{"docs/dispatcher.md", "settle の約束の写し"}, {"docs/contract.md", "settle の約束の写し"}}},
+	// AGENTS.md「重い検査が打つ command や読むファイルを変えたら、表と docs/image.md の「手元は関係する検査だけ」を同じ PR で直す」
+	{"tests/lib/scope.sh", []relatedPath{{"docs/image.md", "重い検査を選ぶ表の写し（手元は関係する検査だけ）"}}},
 	// docs/contract.md §9 がフックの一覧と返すものを持ち、package/settings.json がフックを登録する
 	{"package/hooks/", []relatedPath{{"docs/contract.md", "フックの一覧を持つ §9"}, {"package/settings.json", "フックを登録する置き場"}}},
 	// AGENTS.md「andon の葉を足す・変えるときは internal/cli/leaves.go の表に載せ、docs/commands.md と補完を作り直す」

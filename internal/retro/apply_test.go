@@ -377,6 +377,43 @@ func TestPlanRelatedCopies(t *testing.T) {
 	}
 }
 
+// kanban の issue.yaml の形を変える直し（schema/ledger/issue.v3.schema.json だけを挙げる）の依頼書の直す先に、
+// 約束の節と schema の検査に加えて、kanban のファイルを直に読む andon waiting の読み手が並ぶ。
+func TestPlanRelatedLedgerReader(t *testing.T) {
+	in := patternsInput()
+	andon := "github.com/example/andon"
+	p := pattern("S-0012", "S-0013")
+	p.Target = Target{Kind: "andon", Repo: andon, Paths: []string{"schema/ledger/issue.v3.schema.json"}}
+	pl := planOf("S-0020", p, in, append(repos, andon), "", []string{andon})
+	for _, want := range []string{"docs/contract.md（", "tests/schema.sh（", "internal/waiting/waiting.go（issue.yaml を"} {
+		if !strings.Contains(pl.Brief, want) {
+			t.Errorf("依頼書に %q が無い:\n%s", want, pl.Brief)
+		}
+	}
+}
+
+// 表の行ごとに、変える所だけを paths に挙げると、その行の揃える所が全部並ぶ。2つの行が同じ所を挙げても1回だけ並ぶ。
+func TestRelatedTableRows(t *testing.T) {
+	for _, r := range relatedTable {
+		got := relatedOf(Target{Kind: "andon", Paths: []string{r.from}}, nil)
+		for _, to := range r.to {
+			if !slices.ContainsFunc(got, func(g relatedPath) bool { return g.path == to.path }) {
+				t.Errorf("%s を挙げても %s が並ばない: %v", r.from, to.path, got)
+			}
+		}
+	}
+	got := relatedOf(Target{Kind: "andon", Paths: []string{"schema/x.schema.json", "process/states/human-merge.yaml"}}, nil)
+	n := 0
+	for _, g := range got {
+		if g.path == "docs/contract.md" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("docs/contract.md が %d 回並んだ: %v", n, got)
+	}
+}
+
 // andon のパターンが repo に書いた repo だけを、重ねずに返す。repo の無い andon と project のパターンは数えない。
 func TestAndonRepos(t *testing.T) {
 	a, b := "github.com/example/andon", "github.com/example/app"
