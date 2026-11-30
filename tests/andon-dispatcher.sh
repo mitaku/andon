@@ -102,7 +102,10 @@ case "\$*" in
         {contexts: {pageInfo: {hasNextPage: (length > \$off + 100), endCursor: ((\$off + 100) | tostring)}, nodes: .[\$off:\$off + 100]}} end)}}]}}}}}' \$d/rollup.json ;;
   "api --paginate --slurp repos/example/app/pulls/7/files") cat \$d/files.json ;;
   "pr diff 7 --repo example/app") cat \$d/diff ;;
-  "api repos/example/app/compare/"*) echo '{"ahead_by":0,"files":[]}' ;;   # gate の古い base: 既定ブランチは PR の分かれ目から進んでいない
+  "api repos/example/app/compare/"*)   # gate の古い base: compare.json が無ければ、既定ブランチは PR の分かれ目から進んでいない
+    if [ -f \$d/compare.json ]; then cat \$d/compare.json; else echo '{"ahead_by":0,"files":[]}'; fi ;;
+  "api repos/example/app --jq .default_branch") echo main ;;
+  "api repos/example/app/rules/branches/main?per_page=100") if [ -f \$d/rules.json ]; then cat \$d/rules.json; else echo '[]'; fi ;;   # 既定の branch の ruleset の規則（ADR-0068）
   "api -X POST repos/example/app/statuses/"*) echo "status \$*" >> \$d/posted   # 書いた印は head ごとに marks/<sha>（settle の読みが返す）
     [ ! -f \$d/statusfail ] || { echo "HTTP 502" >&2; exit 1; }
     sha=\${4##*/}; mkdir -p \$d/marks; printf '%s\n' "\$@" | sed -n 's/^state=//p' > \$d/marks/\$sha ;;
@@ -575,7 +578,7 @@ nsent() { if [ -e "$tmp/hc/sent" ]; then wc -l < "$tmp/hc/sent"; else echo 0; fi
 sent0=$(nsent)
 dispatcher
 pending "$merged_id" impact | jq -e --arg h "$head" --arg o "$old0" '.detail.pr == "https://github.com/example/app/pull/7" and .detail.sha == $h
-  and (.detail.issues | length) == 2 and all(.detail.issues[]; .conflict == true and .overlap == ["docs/a.md"])
+  and .detail.reserve_update == false and (.detail.issues | length) == 2 and all(.detail.issues[]; .conflict == true and .overlap == ["docs/a.md"])
   and ([.detail.issues[] | select(.issue == $o) | .brief_refs] == [["docs/a.md"]])' >/dev/null ||
     die "通知 impact が無い・形が違う: $(pending "$merged_id" impact)"
 emit <(pending "$merged_id" impact) notification-impact.json
@@ -841,6 +844,39 @@ kanban show "$pb" --json | jq -e '.questions[1].status == "open"' >/dev/null || 
 work "$pb" docs/z.md; mpoll "$pb"; dispatcher
 [ "$(hv "$pb")" = "fix $head" ] || die "後始末: fix で終わっていない: $(hv "$pb")"
 ok 'needs_human の問いが開いたまま rebase した担当は、前の head の問いを数えずに ready でき、gate が今の head で決めたときにその問いを閉じる'
+# ADR-0068 受け入れ条件 3: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した review の課題は、
+# 通した時に既定ブランチが進んでいなくても（base_ahead が 0）、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が回し直される
+# （古い base を今の守りで見て、担当へ返す）。ruleset が今のままの間と、回し直したあとは回し直さない
+jq -n '[{type: "required_status_checks", parameters: {strict_required_status_checks_policy: true,
+  required_status_checks: [{context: "tests"}, {context: "go"}, {context: "andon/gate"}]}}]' > "$tmp/gh/rules.json"
+pr8=$(newtask '働く repo で古い base のまま通る' person)
+to_gate "$pr8" docs/a.md
+[ "$(hv "$pr8")" = "approve $head" ] || die "前提: 働く repo で gate が approve を決めていない: $(hv "$pr8")"
+jq -e '.reserve_update == true and .base_ahead == 0' "$L/issues/$pr8/library/gate/$head.json" >/dev/null || die "前提: 記録に reserve_update・base_ahead が無い: $(cat "$L/issues/$pr8/library/gate/$head.json")"
+# 通したあとに main が検査の置き場を変えた（働く repo の間は Chief of Staff が rebase を頼まないので、PR は古い base のまま残る）
+echo '{"ahead_by":3,"files":[{"filename":"tests/x.sh","previous_filename":null}]}' > "$tmp/gh/compare.json"
+mpoll "$pr8"; : > "$tmp/dispatcher.log"; dispatcher
+[ "$(hv "$pr8")" = "approve $head" ] || die "ruleset が今のままなのに回し直した: $(hv "$pr8")"
+! grep -q "$pr8 の gate の判定.*働かない repo に変わった" "$tmp/dispatcher.log" || die "働く repo のまま回し直しをログに書いた"
+rm "$tmp/gh/rules.json"   # オーナーが ruleset を戻した
+# PR が open でない（閉じた・マージされた）間は回し直さない（担当に直しを送らない。片付けの道に任せる）
+jq '.state = "CLOSED"' "$tmp/gh/view.json" > "$tmp/gh/view.new" && mv "$tmp/gh/view.new" "$tmp/gh/view.json"
+mpoll "$pr8"; : > "$tmp/dispatcher.log"; sent8=$(nsent); dispatcher
+[ "$(hv "$pr8")" = "approve $head" ] || die "閉じた PR の gate を回し直した: $(hv "$pr8")"
+[ "$(nsent)" = "$sent8" ] || die "閉じた PR の担当に直しを送った: $(tail -n +$((sent8 + 1)) "$tmp/hc/sent")"
+! grep -q "$pr8 の gate の判定.*gate を回し直す" "$tmp/dispatcher.log" || die '閉じた PR の回し直しをログに書いた'
+jq '.state = "OPEN"' "$tmp/gh/view.json" > "$tmp/gh/view.new" && mv "$tmp/gh/view.new" "$tmp/gh/view.json"
+mpoll "$pr8"; : > "$tmp/dispatcher.log"; dispatcher
+grep -q "$pr8 の gate の判定（approve）は、仕組みが働く repo として古い base を見ずに決めた（既定ブランチは分かれ目から進んでいなかった）が、repo が働かない repo に変わった（ruleset が base の最新も印 andon/gate も求めていない）。gate を回し直す" "$tmp/dispatcher.log" ||
+    die "回し直しをログに書いていない: $(grep "$pr8" "$tmp/dispatcher.log")"
+[ "$(hv "$pr8")" = "fix $head" ] || die "働かない repo に変わっても回し直していない: $(hv "$pr8")"
+jq -e '(has("reserve_update") | not) and .base_ahead == 3 and (.reasons[0] | startswith("base が古い: "))' "$L/issues/$pr8/library/gate/$head.json" >/dev/null ||
+    die "回し直した gate が古い base を返していない: $(jq -c '{reasons, reserve_update, base_ahead}' "$L/issues/$pr8/library/gate/$head.json")"
+grep -q "^t7	\[gate\] $pr8（.*）: gate が fix を返した。理由: base が古い" "$tmp/hc/sent" || die "回し直した gate の fix が担当に届いていない: $(grep "$pr8" "$tmp/hc/sent")"
+mpoll "$pr8"; n=$(polls); dispatcher
+[ "$(polls)" = "$n" ] && [ "$(hv "$pr8")" = "fix $head" ] || die '回し直して fix を決めたあとも PR を聞いた'
+rm "$tmp/gh/compare.json"
+ok '仕組みが働く repo で通した課題は、通したあとに main が検査の置き場を変えていると、repo が働かない repo に変わると次の巡で gate が回し直されて担当へ返る（今のままの間は回し直さない）'
 
 # 4b. オーナーが GitHub でマージした（merge: person・needs_human）。dispatcher は review の課題の PR を1分に1回だけ見て、MERGED なら
 #     gate の問い（from: gate。重なったものも）を「オーナーがマージした」と閉じ、andon issue finish し、通知 merged（by: person）を積む。

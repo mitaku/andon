@@ -574,6 +574,8 @@ type Facts struct {
 	BaseUnread      bool     // 分かれ目より後の既定ブランチの変更が多く、検査の置き場が変わったか読み切れない
 	OwnChecks       []string // PR 自身が変えた検査の置き場のファイル（CheckPlaces）
 	BaseAhead       int      // PR の分かれ目より後に既定ブランチにだけある commit の数
+	// ReserveUpdate は仕組みが働く repo か（ADR-0068 決めたこと 4。ruleset.go）。働く repo では古い base の 2 つの向きを見ない（決めたこと 5）
+	ReserveUpdate bool
 	// 積んだ課題（ADR-0067 決めたこと 8）。StackedOn は信じられる stacked_on（前の課題の id。ledger.Stacked）で、空なら積んでいない。
 	// 積んだ課題では PROpen は PR が open か（draft でもよい）で、draft かは StackedDraft、向き先が前の課題の branch か
 	// 既定の branch かは StackedBaseOK に置く
@@ -696,12 +698,14 @@ func decide(f Facts, held *[]string) (string, []string) {
 		return "needs_human", []string{r}
 	}
 	// 古い base の checks は今の検査を通っていない。検査・CI・レビューの結果より先に戻す（マージすると既定ブランチの検査が落ちる）。
-	// 積んだ PR では見ない（担当は積んでいる間 rebase しない。載せ替えたあとの gate が見る。ADR-0067 決めたこと 8・11）
-	if !stacked && (len(f.StaleBase) > 0 || f.BaseUnread) {
+	// 積んだ PR では見ない（担当は積んでいる間 rebase しない。載せ替えたあとの gate が見る。ADR-0067 決めたこと 8・11）。
+	// 仕組みが働く repo でも見ない: 遅れた PR のマージは GitHub が断り、main を取り込んだ head を gate が判定し直してから入る（ADR-0068 決めたこと 5）
+	stale := !stacked && !f.ReserveUpdate
+	if stale && (len(f.StaleBase) > 0 || f.BaseUnread) {
 		return "fix", []string{StaleBaseReason(f.StaleBase, f.BaseUnread)}
 	}
 	// 逆の向き: PR 自身が検査の置き場を変えたなら、その CI は分かれ目より後に既定ブランチへ入った変更を見ていない
-	if !stacked && len(f.OwnChecks) > 0 && f.BaseAhead > 0 {
+	if stale && len(f.OwnChecks) > 0 && f.BaseAhead > 0 {
 		return "fix", []string{OwnChecksBehindReason(f.OwnChecks, f.BaseAhead)}
 	}
 	for _, c := range f.Checks {

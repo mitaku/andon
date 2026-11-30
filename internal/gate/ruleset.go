@@ -1,0 +1,120 @@
+package gate
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+// 仕組みが働く repo（ADR-0068 決めたこと 4）: 既定の branch の ruleset が、base の最新（strict_required_status_checks_policy）と
+// 印 andon/gate の両方を必須の check として求め、条件表のマージの方式が rebase でない repo。そこでは遅れた PR のマージを GitHub が断り、
+// 取り込んだ head を gate が判定し直すまで GitHub がマージしないので、gate は古い base を差し戻しの理由にしない（決めたこと 5）。
+// 条件表にキーは足さず、gate と dispatcher が GitHub から毎回読む。読めないときは働かない repo として扱う。
+
+// rulesPerPage は ruleset の規則を 1 ページで読む数。これだけ返れば、規則が切れているかもしれない（読めないとして扱う）。
+const rulesPerPage = 100
+
+// Rules は、既定の branch に効く ruleset の規則（`gh api repos/<owner>/<repo>/rules/branches/<branch>`）から読んだもの。
+type Rules struct {
+	Strict       bool // どれかの required_status_checks の規則が base の最新を求める
+	GateRequired bool // どれかの required_status_checks の規則が印 andon/gate を必須にしている
+}
+
+// ParseRules は rules/branches の応答を読む（純粋関数）。配列でない・規則の数が 1 ページの上限に届いた（切れているかもしれない）・
+// required_status_checks の規則の parameters が読めないときは誤り（呼び手は働かない repo として扱う）。
+func ParseRules(b []byte) (Rules, error) {
+	var rules []struct {
+		Type       string          `json:"type"`
+		Parameters json.RawMessage `json:"parameters"`
+	}
+	if json.Unmarshal(b, &rules) != nil || rules == nil {
+		return Rules{}, errors.New("ruleset の規則が読めない（配列でない）")
+	}
+	if len(rules) >= rulesPerPage {
+		return Rules{}, fmt.Errorf("ruleset の規則が %d 件以上あり、読み切れない", rulesPerPage)
+	}
+	var r Rules
+	for _, rule := range rules {
+		if rule.Type != "required_status_checks" {
+			continue
+		}
+		var p struct {
+			Strict *bool `json:"strict_required_status_checks_policy"`
+			Checks *[]struct {
+				Context string `json:"context"`
+			} `json:"required_status_checks"`
+		}
+		if json.Unmarshal(rule.Parameters, &p) != nil || p.Strict == nil || p.Checks == nil {
+			return Rules{}, errors.New("ruleset の required_status_checks の規則が読めない")
+		}
+		r.Strict = r.Strict || *p.Strict
+		for _, c := range *p.Checks {
+			r.GateRequired = r.GateRequired || c.Context == GateContext
+		}
+	}
+	return r, nil
+}
+
+// ReserveUpdate は、読んだ規則と条件表のマージの方式から、仕組みが働く repo かを決める（純粋関数）。
+// 働かないときは why に理由の 1 行を返す。
+func ReserveUpdate(r Rules, merge string) (works bool, why string) {
+	switch {
+	case !r.Strict && !r.GateRequired:
+		return false, "ruleset が base の最新も印 " + GateContext + " も求めていない"
+	case !r.Strict:
+		return false, "ruleset が base の最新を求めていない"
+	case !r.GateRequired:
+		return false, "ruleset が印 " + GateContext + " を必須にしていない"
+	case merge == "rebase":
+		return false, "条件表のマージの方式が rebase"
+	}
+	return true, ""
+}
+
+// ReadReserveUpdate は、repo slug（owner/repo）の既定の branch の ruleset を GitHub から読み、仕組みが働く repo かを返す。
+// 読めない（権限・404・形が違う）ときは働かない repo として false と理由を返す（ADR-0068 決めたこと 4）。誤りを返すのは gh の上限
+// （rate limit）だけで、呼び手は判定せずに次の巡で読み直す（上限の間に働かない repo と読んで担当へ差し戻さない）。
+func ReadReserveUpdate(slug, branch, merge string) (bool, string, error) {
+	b, err := gh("api", "repos/"+slug+"/rules/branches/"+url.PathEscape(branch)+fmt.Sprintf("?per_page=%d", rulesPerPage))
+	if err != nil {
+		if RateLimited(err) {
+			return false, "", err
+		}
+		return false, "ruleset が読めない: " + firstLine(err.Error()), nil
+	}
+	r, err := ParseRules(b)
+	if err != nil {
+		return false, err.Error(), nil
+	}
+	works, why := ReserveUpdate(r, merge)
+	return works, why, nil
+}
+
+// RepoReserveUpdate は、既定の branch の名前を GitHub から読んでから ReadReserveUpdate する（既定の branch をまだ読んでいない呼び手。
+// dispatcher の回し直しと andon issue impact）。既定の branch が読めないときも働かない repo として扱う。
+func RepoReserveUpdate(slug, merge string) (bool, string, error) {
+	b, err := gh("api", "repos/"+slug, "--jq", ".default_branch")
+	if err != nil {
+		if RateLimited(err) {
+			return false, "", err
+		}
+		return false, "既定の branch が読めない: " + firstLine(err.Error()), nil
+	}
+	branch := strings.TrimSpace(string(b))
+	if branch == "" {
+		return false, "既定の branch が読めない", nil
+	}
+	return ReadReserveUpdate(slug, branch, merge)
+}
+
+// RateLimited は gh の誤りが上限（rate limit）によるものか。
+func RateLimited(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "rate limit")
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
+}

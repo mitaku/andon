@@ -40,6 +40,10 @@ cat > "$tmp/bin/gh" <<EOF
 case "\$*" in
   "pr view https://github.com/example/app/pull/1 --json state,mergeCommit,files") cat $tmp/gh/view.json ;;
   "api --paginate --slurp repos/example/app/pulls/1/files") cat $tmp/gh/files.json ;;   # REST の全ページ（gh pr view の files は 100 件で切れる）
+  "api repos/example/app --jq .default_branch") echo main ;;
+  "api repos/example/app/rules/branches/main?per_page=100") # 既定の branch の ruleset の規則（rules.json が無ければ規則が無い。rulesfail があれば落ちる）
+    [ ! -f $tmp/gh/rulesfail ] || { cat $tmp/gh/rulesfail >&2; exit 1; }
+    if [ -f $tmp/gh/rules.json ]; then cat $tmp/gh/rules.json; else echo '[]'; fi ;;
   *) echo "unexpected gh \$*" >&2; exit 99 ;;
 esac
 EOF
@@ -145,6 +149,31 @@ jq -e '[.issues[] | select(has("stacked_on"))] | length == 1' "$I" >/dev/null ||
 HC_TERMINAL_ID=t5 kanban set "$conf" stacked_on= stacked_base= >/dev/null
 HC_TERMINAL_ID=t5 kanban set "$brief" stacked_on= stacked_base= >/dev/null
 ok '積んだ課題の行に stacked_on が出る（Chief of Staff の端末が書いたキーだけ。担当の端末が書いたキーは出さない）'
+
+# 2c. 仕組みが働く repo か（ADR-0068 決めたこと 5・受け入れ条件 18）: 既定の branch の ruleset が base の最新と印 andon/gate の両方を
+# 求めれば reserve_update が true。片方だけ・規則が無い・読めないときは false。gh の上限のときは集めずに落ちる（dispatcher が打ち直す）
+jq -e '.reserve_update == false' "$I" >/dev/null || die "規則の無い repo の reserve_update が false でない: $(jq -c 'del(.issues)' "$I")"
+rules() { # rules <strict> <必須の check…>
+    local strict=$1; shift
+    printf '%s\n' "$@" | jq -R -s --argjson s "$strict" '[{type: "required_status_checks",
+      parameters: {strict_required_status_checks_policy: $s, required_status_checks: [split("\n")[] | select(. != "") | {context: .}]}}]' > "$tmp/gh/rules.json"
+}
+rules true tests go andon/gate
+"$andon" issue impact "$m" > "$I" || die "働く repo で andon issue impact が落ちた"
+jq -e '.reserve_update == true and (.issues | length) == 8' "$I" >/dev/null || die "働く repo の reserve_update が true でない: $(jq -c 'del(.issues)' "$I")"
+for r in 'true tests go' 'false andon/gate'; do
+    rules $r
+    "$andon" issue impact "$m" > "$I" || die "ruleset が片方だけ（$r）で落ちた"
+    jq -e '.reserve_update == false' "$I" >/dev/null || die "ruleset が片方だけ（$r）なのに働く repo と出した"
+done
+rules true andon/gate; echo 'HTTP 403: Resource not accessible' > "$tmp/gh/rulesfail"
+"$andon" issue impact "$m" > "$I" || die "ruleset が読めないときに落ちた"
+jq -e '.reserve_update == false' "$I" >/dev/null || die "読めない ruleset を働く repo と出した"
+echo 'API rate limit exceeded for user ID 1' > "$tmp/gh/rulesfail"
+rc=0; "$andon" issue impact "$m" > "$I" 2>"$tmp/err" || rc=$?
+[ "$rc" = 1 ] && grep -q 'rate limit' "$tmp/err" || die "gh の上限で事実を出した（rc $rc）: $(cat "$tmp/err")"
+rm -f "$tmp/gh/rules.json" "$tmp/gh/rulesfail"
+ok '出力に仕組みが働く repo か（reserve_update）が出る。ruleset が base の最新と印の両方を求めるときだけ true、読めなければ false、gh の上限では落ちる'
 
 # 3. もう含む（rebase 済み）・branch が読めない
 git -C "$HOME/.herdr/worktrees/app/demo-$clean" -c core.editor=true rebase -q "$sha"

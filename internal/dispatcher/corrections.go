@@ -29,6 +29,8 @@ const correctionsTries = 2
 //     （internal/issue/merge.go closeStaleGateQuestions）
 //   - andon issue merge が、gate の判定のあとに Chief of Staff が PR を止めたのを見て、判定を捨てて閉じた答え
 //     （internal/issue/merge.go holdDecision から closeGateQuestions。ADR-0056 決めたこと 9）
+//   - andon issue merge が、仕組みが働く repo として古い base を見ずに通したあと、repo が働かない repo に変わったのを見て、
+//     gate を回し直す前に閉じた答え（internal/issue/merge.go の guardLost から closeGateQuestions。ADR-0068 決めたこと 5）
 //
 // 答えた者（answeredBy）では見分けない: dispatcher が止まっているときは Chief of Staff が settle を打ち、答えた者が Chief of Staff になる。
 // 書き方が変わるか、gate の問いを閉じる書き手が増えたら TestMachineGateAnswersMatchWriters が落ちる。
@@ -37,6 +39,7 @@ var machineGateAnswers = []*regexp.Regexp{
 	regexp.MustCompile(`^PR の head が gate のあとに動いた（[0-9a-f]+ → [0-9a-f]+）。gate が今の head で回し直す$`),
 	regexp.MustCompile(`^PR の head が動いた（[0-9a-f]+ → [0-9a-f]+）。gate が今の head で決め直した（記録 [^（）]*）$`),
 	regexp.MustCompile(`^Chief of Staff が PR を止めた（理由の課題 [^（）]*）。外したら gate が今の head で回し直す$`),
+	regexp.MustCompile(`^repo が仕組みの働かない repo に変わった（[^（）]*）。gate が古い base を見て回し直す$`),
 }
 
 func machineGateAnswer(a string) bool {
