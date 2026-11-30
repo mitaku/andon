@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenGateApproves ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ ~hold /\ mark' = "ok" /\ rel' = TRUE
     /\ status = "review" /\ pr = "open"

@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenGateSaysFix ==
+    /\ UNCHANGED resVars
     /\ GateSaysFix
     /\ ~(gate = "behind" /\ ~moved)
 

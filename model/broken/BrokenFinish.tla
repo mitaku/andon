@@ -12,6 +12,7 @@ BrokenFinishStep ==
     /\ UNCHANGED <<ci, result, headSeen, dirty>>
 
 BrokenCancels ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status \in {"doing", "review"} /\ pr # "merged" /\ ~cancel
     /\ cancel' = TRUE

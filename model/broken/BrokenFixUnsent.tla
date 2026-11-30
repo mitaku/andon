@@ -4,6 +4,7 @@
 EXTENDS IssueRules
 
 BrokenGateSaysFix ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status = "review"
     /\ ((gate = "none" /\ pr \in {"open", "closed"}) \/ Regate)

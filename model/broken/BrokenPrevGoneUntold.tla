@@ -6,6 +6,7 @@
 EXTENDS IssueRules
 
 BrokenGateSaysBehind ==
+    /\ UNCHANGED resVars
     /\ ~hold /\ mark' = "held" /\ rel' = FALSE
     /\ status = "review" /\ pr = "open"
     /\ (gate = "none" \/ Regate)

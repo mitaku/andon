@@ -1,6 +1,7 @@
 // model/conform.mjs: モデルの状態の図と、課題の状態の定義（process/states/issue.yaml）を、対応表（issue-map.txt）で
 // 2 方向に照らす（ADR-0025 決めたこと 6・受け入れ条件 4・5）。model/check が打つ。Node の標準だけを使う。
 //   node conform.mjs <検査器の -dump dot,actionlabels の出力> <issue-map.txt> <issue.yaml>
+// 出力は「:」で区切って複数渡せる（モデルの 2 つの写し。図ごとに状態の番号を分けて読む。reach.mjs と同じ）。
 // 食い違いを全部書いて終了コード 1。合えば 1 行書いて 0。
 import { readFileSync } from "node:fs";
 
@@ -20,18 +21,21 @@ function expand(cmd) {
 const status = new Map();
 const initial = [];
 const edges = [];
-for (const line of readFileSync(dotPath, "utf8").split("\n")) {
-  let m = line.match(/^(-?\d+) -> (-?\d+) \[label="([^"]+)"/);
-  if (m) {
-    edges.push({ from: m[1], to: m[2], action: m[3] });
-    continue;
-  }
-  m = line.match(/^(-?\d+) \[label="(.*)"/);
-  if (m) {
-    const s = m[2].match(/status = \\"([^\\]+)\\"/);
-    if (!s) errors.push(`状態の図の状態 ${m[1]} に status が無い`);
-    status.set(m[1], s ? s[1] : "?");
-    if (/,style = filled\]$/.test(line)) initial.push(m[1]);
+for (const [i, path] of dotPath.split(":").entries()) {
+  const id = (n) => `${i}/${n}`;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    let m = line.match(/^(-?\d+) -> (-?\d+) \[label="([^"]+)"/);
+    if (m) {
+      edges.push({ from: id(m[1]), to: id(m[2]), action: m[3] });
+      continue;
+    }
+    m = line.match(/^(-?\d+) \[label="(.*)"/);
+    if (m) {
+      const s = m[2].match(/status = \\"([^\\]+)\\"/);
+      if (!s) errors.push(`状態の図の状態 ${id(m[1])} に status が無い`);
+      status.set(id(m[1]), s ? s[1] : "?");
+      if (/,style = filled\]$/.test(line)) initial.push(id(m[1]));
+    }
   }
 }
 if (initial.length === 0 || edges.length === 0) {

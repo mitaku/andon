@@ -4,6 +4,7 @@
 EXTENDS IssueRules
 
 BrokenChiefOfStaffHolds ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status \in {"doing", "review"} /\ pr \in {"open", "closed"} /\ ~hold
     /\ hold' = TRUE
