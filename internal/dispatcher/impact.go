@@ -74,7 +74,7 @@ func ImpactDetail(res contract.Impact) map[string]any {
 		return nil
 	}
 	var out map[string]any
-	b, _ := json.Marshal(map[string]any{"pr": res.PR, "sha": res.Sha, "issues": rows})
+	b, _ := json.Marshal(map[string]any{"pr": res.PR, "sha": res.Sha, "issues": rows, "reserve_update": res.ReserveUpdate})
 	if json.Unmarshal(b, &out) != nil {
 		return nil
 	}

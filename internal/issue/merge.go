@@ -144,7 +144,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			c.closeStaleGateQuestions(w.Sha, res)
 		}
 		due := pollDue(w.Polled, now) // headMoved が聞けば Polled を今にするので、先に読む
-		if !c.headMoved(&w, rep, res, now) {
+		if !c.headMoved(&w, rep, res, now) && !c.guardLost(&w, rep, res, due) {
 			// 前の PR 待ちのあと前の課題が done になったら、同じ head でも 1 回だけ gate を回し直す（ADR-0067 決めたこと 12・14）。
 			// gate が、前の課題が main に入っていれば載せ替えを頼む直しを、マージされずに終わっていれば理由を替えた behind を決める
 			if w.Decision != "behind" || !prevDone || w.Prev != "" {
@@ -404,6 +404,64 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 		c.id, rep.PR, w.Decision, short12(w.Sha), short12(head)))
 	c.closeGateQuestions(fmt.Sprintf("PR の head が gate のあとに動いた（%s → %s）。gate が今の head で回し直す", short12(w.Sha), short12(head)), res)
 	return true
+}
+
+// guardLost は、仕組みが働く repo として、既定ブランチが分かれ目より先にあるまま（base_ahead が 1 以上）通した判定（approve・needs_human）の
+// あとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて
+// true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。gate が古い base を今の守りで見る）。
+// GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけで、ruleset が読めなければ働かない repo と読む。gh の上限のときと、
+// PR が open でない（マージされた・閉じた）ときは回し直さない。
+func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool) bool {
+	if !due || (w.Decision != "approve" && w.Decision != "needs_human") || w.Merged != "" || !contract.IsSHA(w.Sha) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(c.l.Library(c.id), "gate", w.Sha+".json"))
+	var g gate.Record
+	if err != nil || json.Unmarshal(b, &g) != nil || g.Head != w.Sha || !ReserveGuarded(g) {
+		return false
+	}
+	repo := c.issue.Str("repo")
+	owner, name, _, ok := contract.ParsePR(rep.PR)
+	if !ok || "github.com/"+owner+"/"+name != repo {
+		return false
+	}
+	table, _, err := gate.LoadTable(pkgHome(), delegate.Workspace())
+	if err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（条件表が読めない。次に聞く巡で聞き直す）: %v", c.id, err))
+		return false
+	}
+	works, why, err := gate.RepoReserveUpdate(owner+"/"+name, table.Repos[repo].Merge)
+	if err != nil {
+		res.State = "rate-limited"
+		res.Log = append(res.Log, fmt.Sprintf("%s の ruleset が読めない（次に聞く巡で聞き直す）: %v", c.id, err))
+		return false
+	}
+	if works {
+		return false
+	}
+	// open でない PR（オーナーがマージした・閉じた）は回し直さない。片付けの道（settle）に任せ、担当に直しを送らない
+	// （headMoved と同じく、回し直すのは open の PR だけ）
+	open, err := c.prOpen(rep)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "rate limit") {
+			res.State = "rate-limited"
+		}
+		res.Log = append(res.Log, fmt.Sprintf("%s の repo が仕組みの働かない repo に変わったが、PR が open かを読めない（次に聞く巡で聞き直す）: %v", c.id, err))
+		return false
+	}
+	if !open {
+		return false
+	}
+	res.Log = append(res.Log, fmt.Sprintf("%s の gate の判定（%s）は、仕組みが働く repo として既定ブランチが %d commit 先のまま古い base を見ずに決めたが、repo が働かない repo に変わった（%s）。gate を回し直す",
+		c.id, w.Decision, *g.BaseAhead, why))
+	c.closeGateQuestions(fmt.Sprintf("repo が仕組みの働かない repo に変わった（%s）。gate が古い base を見て回し直す", why), res)
+	return true
+}
+
+// ReserveGuarded は、gate の記録 g が、仕組みが働く repo として古い base を見ずに、既定ブランチが分かれ目より先にあるまま決めたものか（純粋関数）。
+// repo が働かない repo に変わったら、この判定は回し直す（guardLost）。
+func ReserveGuarded(g gate.Record) bool {
+	return g.ReserveUpdate && g.BaseAhead != nil && *g.BaseAhead >= 1
 }
 
 // RegateWatched は、決めたことのある merge の記録 w が、PR の head が動いたら gate を回し直す対象か（純粋関数）。

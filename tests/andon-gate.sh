@@ -50,6 +50,9 @@ case "\$*" in
   "pr diff 7 --repo example/app") cat \$d/diff ;;
   "api repos/example/app/compare/"*) # PR の分かれ目より後の既定ブランチの変更（compare.json が無ければ進んでいない）
     if [ -f \$d/compare.json ]; then cat \$d/compare.json; else echo '{"ahead_by":0,"files":[]}'; fi ;;
+  "api repos/example/app/rules/branches/main?per_page=100") # 既定の branch の ruleset の規則（rules.json が無ければ規則が無い。rulesfail があれば落ちる）
+    [ ! -f \$d/rulesfail ] || { cat \$d/rulesfail >&2; exit 1; }
+    if [ -f \$d/rules.json ]; then cat \$d/rules.json; else echo '[]'; fi ;;
   "api -X POST repos/example/app/statuses/"*) echo "status \$*" >> \$d/posted ;;
   "pr comment 7 --repo example/app --body "*) [ ! -f \$d/commentfail ] || { echo "HTTP 502" >&2; exit 1; }
     echo "comment" >> \$d/posted; printf '%s\n' "\$7" >> \$d/bodies
@@ -362,6 +365,50 @@ echo '{"repos": {"github.com/example/app": {"merge": "squash", "check": ["test -
 as_owner git -C "$tmp/plant" commit -qam '検査を戻す'
 got=$(gate "$id" --dry-run); expect 0 approve
 ok '古い base（分かれ目より後に既定ブランチで検査の置き場が変わった・PR が置き場を変えたのに既定ブランチが進んだ）は CI が通っていても fix。置き場の外だけなら通し、compare が読めなければ判定しない。compare は条件表の検査のあとに読む'
+
+# 5d. 仕組みが働く repo（ADR-0068 決めたこと 4・5。受け入れ条件 1・2）: 既定の branch の ruleset が base の最新と印 andon/gate の両方を
+# 求め、マージの方式が rebase でなければ、古い base を差し戻しの理由にしない。記録に base_ahead と reserve_update が残る。
+# ruleset は判定のたびに読む。読めない・片方だけ・rebase の repo は今のまま差し戻す。gh の上限のときは判定しない
+rules() { # rules <strict> <必須の check…>
+    local strict=$1; shift
+    printf '%s\n' "$@" | jq -R -s --argjson s "$strict" '[{type: "deletion"}, {type: "required_status_checks",
+      parameters: {strict_required_status_checks_policy: $s, required_status_checks: [split("\n")[] | select(. != "") | {context: .}]}}]' > "$tmp/gh/rules.json"
+}
+echo '{"ahead_by":4,"files":[{"filename":"tests/verify-andon.sh","previous_filename":null}]}' > "$tmp/gh/compare.json"
+rules true tests go andon/gate
+rm -f "$tmp/gh/calls"
+got=$(gate "$id" --dry-run); expect 0 approve
+jq -e '.base_ahead == 4 and .reserve_update == true and .reasons == []' "$tmp/out" >/dev/null || die "働く repo の記録に base_ahead・reserve_update が無い: $(jq -c '{base_ahead, reserve_update, reasons}' "$tmp/out")"
+grep -qxF 'api repos/example/app/rules/branches/main?per_page=100' "$tmp/gh/calls" || die "ruleset を既定の branch で読んでいない: $(cat "$tmp/gh/calls")"
+# 書く判定（--dry-run でない）でも記録に残る。オーナー待ちの判定にもなる（委譲の外）
+jq 'del(.delegation)' project.json > "$tmp/p.json" && cp "$tmp/p.json" project.json
+as_owner git -C "$tmp/plant" commit -qm '委譲を外す' -- projects/demo/project.json
+got=$(gate "$id"); expect 4 needs_human 'merge=none'
+jq -e '.base_ahead == 4 and .reserve_update == true and all(.reasons[]; startswith("base が古い") | not)' "$lib/gate/$head.json" >/dev/null || die "書いた記録が違う: $(cat "$lib/gate/$head.json")"
+emit "$lib/gate/$head.json" gate-record-reserve.json
+as_owner git -C "$tmp/plant" revert --no-edit HEAD >/dev/null
+# 同じ事実で、働かない repo は差し戻す（base の最新だけ・印だけ・規則が無い・読めない・rebase）
+for r in 'true tests go' 'false tests andon/gate' 'none' 'fail'; do
+    rm -f "$tmp/gh/rules.json" "$tmp/gh/rulesfail"
+    case $r in none) ;; fail) echo 'HTTP 404: Not Found' > "$tmp/gh/rulesfail" ;; *) rules $r ;; esac
+    got=$(gate "$id" --dry-run); expect 1 fix 'base が古い'
+    jq -e '.base_ahead == 4 and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "働かない repo（$r）の記録が違う: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
+done
+rm -f "$tmp/gh/rulesfail"; rules true tests andon/gate
+echo '{"repos": {"github.com/example/app": {"merge": "rebase", "check": ["test -f docs/a.md"]}}}' > "$tmp/plant/gate.local.json"
+as_owner git -C "$tmp/plant" commit -qam 'rebase の repo'
+got=$(gate "$id" --dry-run); expect 1 fix 'base が古い'
+echo '{"repos": {"github.com/example/app": {"merge": "squash", "check": ["test -f docs/a.md"]}}}' > "$tmp/plant/gate.local.json"
+as_owner git -C "$tmp/plant" commit -qam 'squash に戻す'
+got=$(gate "$id" --dry-run); expect 0 approve
+# gh の上限のときは働かない repo と読まず、判定しない（担当へ差し戻さない）
+echo 'API rate limit exceeded for user ID 1' > "$tmp/gh/rulesfail"
+got=$(gate "$id" --dry-run)
+[ "$got" = 3 ] && grep -q 'rate limit' "$tmp/err" || { cat "$tmp/out" "$tmp/err" >&2; die "上限で判定した（rc $got）"; }
+rm -f "$tmp/gh/rulesfail" "$tmp/gh/rules.json" "$tmp/gh/compare.json"
+got=$(gate "$id" --dry-run); expect 0 approve
+jq -e '.base_ahead == 0 and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "進んでいない既定ブランチの base_ahead が 0 でない: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
+ok '仕組みが働く repo（ruleset が base の最新と印の両方を求め、rebase でない）では古い base で差し戻さず、記録に base_ahead と reserve_update を残す。読めない・片方だけ・rebase は差し戻し、上限では判定しない'
 
 # 6. 委譲を最後に変えたのが owner でなければ無委譲
 jq '.delegation = {"version": 1, "project": "demo", "preset": "hobby"}' project.json > "$tmp/p.json" && cp "$tmp/p.json" project.json

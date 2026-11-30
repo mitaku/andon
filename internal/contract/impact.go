@@ -7,6 +7,9 @@ type Impact struct {
 	Sha    string        `json:"sha"`    // マージの commit
 	Files  []string      `json:"files"`  // マージした PR が触ったファイル
 	Issues []ImpactIssue `json:"issues"` // 同じ repo の doing／review の担当の課題
+	// ReserveUpdate は、repo が仕組みの働く repo か（ADR-0068 決めたこと 4・5。gate.RepoReserveUpdate。読めなければ false）。
+	// true なら、遅れた PR は予約のあと dispatcher が main を取り込ませて gate が判定し直すので、Chief of Staff は衝突の無い rebase を頼まない
+	ReserveUpdate bool `json:"reserve_update"`
 }
 
 // ImpactIssue は、マージで影響を受けうる1つの課題の事実。

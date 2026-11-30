@@ -175,6 +175,27 @@ func TestMergedBefore(t *testing.T) {
 
 // gate が approve か needs_human か behind を決めたあと、open の PR の head が判定した head から動いたときだけ回し直す。
 // fix（担当が ready し直す）・dispatcher がマージした・オーナーがマージした・閉じた PR は回し直さない（dispatcher.md §5 の P6a）。
+// 受け入れ条件 3 の前半: 回し直す判定は、仕組みが働く repo として既定ブランチが分かれ目より先にあるまま決めたものだけ
+// （働かない repo の判定と、既定ブランチが進んでいなかった判定は、repo が変わっても古い base の守りに当たらないので回し直さない）。
+func TestReserveGuarded(t *testing.T) {
+	n := func(i int) *int { return &i }
+	for _, c := range []struct {
+		name string
+		g    gate.Record
+		want bool
+	}{
+		{"働く repo で既定ブランチが 3 commit 先", gate.Record{ReserveUpdate: true, BaseAhead: n(3)}, true},
+		{"働く repo で既定ブランチが 1 commit 先", gate.Record{ReserveUpdate: true, BaseAhead: n(1)}, true},
+		{"働く repo で既定ブランチが進んでいない", gate.Record{ReserveUpdate: true, BaseAhead: n(0)}, false},
+		{"働かない repo（古い base を見て通した）", gate.Record{BaseAhead: n(3)}, false},
+		{"base を読んでいない記録（前のバージョン）", gate.Record{ReserveUpdate: true}, false},
+	} {
+		if got := ReserveGuarded(c.g); got != c.want {
+			t.Errorf("%s: ReserveGuarded = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestHeadMoved(t *testing.T) {
 	h1, h2 := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	m := func(decision, merged string) contract.Merging {

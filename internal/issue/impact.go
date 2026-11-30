@@ -82,9 +82,17 @@ func (c *ctx) impact(stdout io.Writer) error {
 	if err != nil {
 		return fail("PR のファイルの一覧が読めない: %s %v", rep.PR, err)
 	}
+	table, _, err := gate.LoadTable(pkgHome(), delegate.Workspace())
+	if err != nil {
+		return fail("条件表が読めない: %v", err)
+	}
 	checks, err := mergedCheckPlaces(repoDir, repo, sha, prFiles)
 	if err != nil {
 		return err
+	}
+	// 仕組みが働く repo か（ADR-0068 決めたこと 5）。読めなければ働かない repo（false）。gh の上限のときは集めない（dispatcher が打ち直す）
+	if res.ReserveUpdate, _, err = gate.RepoReserveUpdate(owner+"/"+name, table.Repos[repo].Merge); err != nil {
+		return fail("ruleset が読めない（gh の上限）: %v", err)
 	}
 	tasks, err := c.l.List()
 	if err != nil {

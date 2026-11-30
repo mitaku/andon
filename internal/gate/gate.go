@@ -67,6 +67,12 @@ type Record struct {
 	Merged   bool     `json:"merged"`
 	// Restack は載せ替えを頼む直し（fix）の印（ADR-0067 決めたこと 8・12）。計測と振り返りは差し戻しに数えない
 	Restack bool `json:"restack,omitempty"`
+	// BaseAhead は判定の時に既定ブランチが PR の分かれ目より何 commit 先にあったか（ADR-0068 決めたこと 5）。古い base を読んだ判定
+	// （PR の事情・予約キー・条件表が揃い、積んでいない PR）だけに書く
+	BaseAhead *int `json:"base_ahead,omitempty"`
+	// ReserveUpdate は仕組みが働く repo として判定したか（ADR-0068 決めたこと 4・5。古い base を差し戻しの理由にしなかった）。
+	// dispatcher は、これと base_ahead が 1 以上のまま通した課題を、repo が働かない repo に変わったら回し直す
+	ReserveUpdate bool `json:"reserve_update,omitempty"`
 }
 
 // Counted は、記録を計測と振り返りの差し戻しの率に数えるか（ADR-0067 決めたこと 8）: 前の PR 待ち（behind）の記録と、
@@ -537,6 +543,14 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 		}
 		facts.StaleBase, facts.BaseUnread = CheckPlaceFiles(rt, moved), unread
 		facts.OwnChecks, facts.BaseAhead = CheckPlaceFiles(rt, files), ahead
+		rec.BaseAhead = &ahead
+		// 仕組みが働く repo か（ADR-0068 決めたこと 4）は判定のたびに読む。読めなければ働かない repo として古い base を見る。
+		// gh の上限のときだけ判定しない（上限の間に担当へ差し戻さない。dispatcher が次の巡で回し直す）
+		works, _, err := ReadReserveUpdate(slug, cr.DefaultBranch, rt.Merge)
+		if err != nil {
+			return nil, "", err
+		}
+		facts.ReserveUpdate, rec.ReserveUpdate = works, works
 	}
 	path := filepath.Join(l.Library(id), "gate", head+".json")
 	if prev, err := os.ReadFile(path); err == nil {

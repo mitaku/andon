@@ -180,6 +180,7 @@
         "pr": { "description": "The merged pull request.", "$ref": "#/$defs/pr" },
         "error": { "description": "Why the dispatcher gave up collecting the facts (after retries).", "type": "string", "minLength": 1 },
         "sha": { "description": "The merge commit.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "reserve_update": { "description": "Whether the repository is one where the reserve-then-update mechanism works (the default branch's ruleset requires up-to-date branches and the andon/gate status, and the merge method is not rebase; false when it could not be read). When true, the Chief of Staff does not ask for a rebase without conflicts. Absent in notifications written before it.", "type": "boolean" },
         "issues": {
           "description": "Running issues in the same repo that conflict, overlap, are referenced by the brief, miss moved check places (review issues), or could not be read.",
           "type": "array", "minItems": 1,
