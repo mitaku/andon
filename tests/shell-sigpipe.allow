@@ -68,5 +68,3 @@ tests/process.sh	n=$(printf '' "$on" | grep -oE '' | head -1 | sed '') || true
 tests/process.sh	printf '' '' | grep -q '' && ok "古い数え方の検査が当たる場合がある（検査が見ている）" || ng "古い数え方の検査が何も見ていない"
 tests/shell-and.sh	*) [ -f "$f" ] && head -1 "$f" | grep -qE '' && files+=("$f") || true ;;
 tests/smoke.sh	head -1 "$f" | grep -q '' || { echo " 1行目が見出しでない: $f" >&2; return 1; }
-tests/verify-andon.sh	head -1 "$f" | grep -q '' || die "$f が H1 で始まらない"
-tests/verify-andon.sh	sed -n '' "$f" | grep '' | grep -vqE '' && die "$f の細かい機能に、見る道（3つのどれか）の無い行がある"
