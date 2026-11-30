@@ -19,7 +19,7 @@ andon design start --brief - "<タイトル>" <<'EOF'
 EOF
 ```
 
-- `projects/<slug>/` で打つ。kanban の repos が2つ以上なら `--repo <host/owner/repo>` を足す。Chief Engineer は1プロジェクトに同時に何人いてもよい。
+- kanban の repos が2つ以上なら `--repo <host/owner/repo>` を足す。Chief Engineer は1プロジェクトに同時に何人いてもよい。
 - 起動したらオーナーに、`出た場所` の行を写して「続きはそちらで」と伝える。仕様・設計を詰めるのは Chief Engineer とオーナーで、自分は詰めない。
 - オーナーが自分で `andon design start` を打ってもよい。
 - 振り分けに迷うとき（直す課題か Chief Engineer か）と、2回差し戻して切り直すとき（`gate.md`）は、advisor に相談してから決める。

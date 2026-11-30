@@ -5,7 +5,7 @@
 
 # 起動する
 
-1. **枠を確かめる**: `andon waiting list --json`（`projects/<slug>/` で打つ）の `slots` を読み、`slots.free` が 1 以上のときだけ、その数まで起動する。`kanban list` を目で数えない（数える式は `andon waiting list` だけが持つ。`docs/contract.md` §25）。
+1. **枠を確かめる**: `andon waiting list --json` の `slots` を読み、`slots.free` が 1 以上のときだけ、その数まで起動する。`kanban list` を目で数えない（数える式は `andon waiting list` だけが持つ。`docs/contract.md` §25）。
    - 枠に数えるのは、`doing` と `review` の担当の課題のうち、オーナー待ち（オーナーのマージか答えを待つ課題）でないもの（`slots.working`）だけ。オーナー待ちの課題（`slots.waiting`）は CPU を使わないので数えない。前の PR 待ちの課題（積んだ課題で、gate が `behind` を決めたもの。`slots.behind`）も、担当が何もしていないので数えない。上限（`slots.limit`）は `project.json` の `chief_of_staff.parallel` で、無ければ 2。
    - `free` が 0（動いている課題が上限の数）なら起動せず、オーナーに「上限なので S-x（タイトル）が終わってから」と言う。オーナーが待ちの PR を差し戻すか、rebase か載せ替えで担当が動き出して、動いている課題が一時だけ上限を超えたときも、下回るまで起動しない。
    - オーナー待ちの数では起動を止めない。オーナー待ちがいくつたまっても、`free` が 1 以上なら起動し、オーナーに待ちの数のことを言い足さない。
@@ -24,7 +24,7 @@
    - 重なる課題が同時に動くときは、依頼書の「守ること」にその番号（タイトル）を書く。
    - 検証の課題（タイトルが「検証: 」）と点検の課題（`routine: check-verify`）は、もう一方が `doing`・`review` の間は起動しない（`verify.md`）。`<id> ready` と通知 `idle` のどちらから来ても同じ。相手が片付いたあとの回に起動する。
 2. **オーナーの go を取ってから**起動する。次のどれかに当たれば聞かずに起動する: ルーチンが足した課題・委譲の範囲の中の課題・`projects/<slug>/AGENTS.md` の Chief of Staff の節が「起動にオーナーの go は要らない」と書いているプロジェクト。どの場合も枠とぶつかりの確かめ（1）は守る。
-3. `andon issue start <id>`（`projects/<slug>/` で打つ）。worktree・branch・端末・`issue.yaml` の欄はコマンドが作る。
+3. `andon issue start <id>`。worktree・branch・端末・`issue.yaml` の欄はコマンドが作る。
    - 終了コード 1: 理由の1行を読んで直す（依頼書が無い・プロファイルが無い・起動済み など）。直せないものはオーナーへ。
    - 予約キーが揃っていない（無い・知らない値・最後に書いたのが今の自分の端末でない）と断られたら、出た `kanban set` の行を自分の端末で打ってから打ち直す。`<…>` の所は `brief.md` の表から値を選んで埋める。依頼書の Settings の写しは `andon issue start` が起動の前に予約キーから書き直す。ルーチンとトリアージの apply が足した課題は、自分の端末で打てば無いキーを既定（`review` は off かトリアージの決定の値・`merge=person`・`estimate=medium` など）で書いてから起動するので、断られない。
    - 終了コード 3（最初のメッセージが届いていない）: kanban はもう `doing`・`agent` はその端末。最初のメッセージは**dispatcher が送り直す**（端末が入力を受けられるようになった次の見回りで。手で送らない）。
