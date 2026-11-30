@@ -43,10 +43,27 @@ jq -e '.autoMemoryEnabled == true and .autoMemoryDirectory == "/workspace/memory
 # その印として、頭の線でない deny は allow のどれかと同じコマンドで始まること（新しい種類の deny を足したら、ここで止まって決める）
 deny_heads=$(jq -r '.permissions.deny[] | select(test("^Bash\\([^*]*:\\*\\)$")) | sub("^Bash\\("; "") | sub(":\\*\\)$"; "")' package/settings.json | sort)
 hook_cmds=$(sed -n "s/^cmds='\([a-z|]*\)'\$/\1/p" package/hooks/pre-tool-use | tr '|' ' ')
-hook_heads=$(for c in $hook_cmds; do printf '%s -f\n%s --full\n' "$c" "$c"; done | sort)
+# フックは -f を含むどの束ね方も断るが、rules は token の一致なので、よく使う形（-f・--full と、-f にもう1文字を束ねた形）を頭にする
+hook_opts="-f --full -af -fa -fl -lf -fc -cf -fx -xf -fn -nf -fo -of"
+hook_heads=$(for c in $hook_cmds; do for o in $hook_opts; do printf '%s %s\n' "$c" "$o"; done; done | sort)
 # 読めていることの確かめ: フックの cmds の行から pgrep と pkill を読む（読めなければ下の突き合わせはフックの分を見ない）
 [[ " $hook_cmds " == *" pgrep "* && " $hook_cmds " == *" pkill "* ]] \
   && pass "フックが断るコマンドを cmds の行から読める（$hook_cmds）" || fail "package/hooks/pre-tool-use の cmds の行から断るコマンドを読めない: '$hook_cmds'"
+# フックが断るコマンドは cmds の行だけで決まる: 名前を照らす正規表現は cmds の1か所を使い、-f を付けた候補のコマンドは cmds にあるものだけを断る
+hook_only_cmds() { # hook_only_cmds <フック>: cmds の外のコマンド名を照らす形と、cmds にあるのに断らない・cmds に無いのに断る候補を1行ずつ
+  local c in_cmds
+  grep -E '^name=' "$1" | grep -qvF '(${cmds})' && echo "name の行が cmds の外のコマンドを照らす: $(grep -E '^name=' "$1")"
+  [ "$(grep -cE '^name=' "$1")" = 1 ] || echo "name の行が1つでない"
+  for c in pgrep pkill pidwait killall pidof; do
+    in_cmds=no; [[ " $hook_cmds " == *" $c "* ]] && in_cmds=yes
+    if jq -n --arg c "$c -f x" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' \
+      | PATH="$tmp/rules-bin:$PATH" sh "$1" 2>/dev/null | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then
+      [ "$in_cmds" = yes ] || echo "cmds に無いのに断る: $c -f"
+    else
+      [ "$in_cmds" = no ] || echo "cmds にあるのに断らない: $c -f"
+    fi
+  done
+}
 # rules の forbidden を、直接の形（["gh", "pr", "merge"]）と wrapper の形（[[wrapper…], "gh", "pr", "merge"]）に分けて頭に開く。
 # 語の位置の選択肢（["pgrep", "pkill"] など）は全部の組み合わせに開く。wrapper の形は先頭が下の WRAP と同じ一覧のもの
 rule_heads() { # rule_heads <rules>: 「direct|wrapped<TAB>頭」を1行ずつ
@@ -105,6 +122,14 @@ grep -qxF 'rules に無い（direct）: pgrep -f' <<<"$gap" && grep -qxF 'rules 
 gap=$(rules_gap "$tmp/rules-extra")
 grep -qxF 'Claude Code が断らない（direct）: pgrep -x' <<<"$gap" \
   && pass "Claude Code が断らない頭（pgrep -x）を足した rules は、突き合わせに名前つきで当たる（検査が見ている）" || fail "Claude Code が断らない頭を足した rules が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+only=$(hook_only_cmds package/hooks/pre-tool-use)
+[ -z "$only" ] && pass "フックが断るコマンドは cmds の行だけで決まる（name の行が cmds を使い、候補の pgrep・pkill・pidwait・killall・pidof の -f は cmds にあるものだけを断る）" \
+  || fail "フックが断るコマンドが cmds の行とずれる（rules の突き合わせが見ない）: $(tr '\n' ';' <<<"$only")"
+# 検査が見ていることの確かめ: name の行で cmds の外に pidwait を足したフックは、名前つきで当たる
+sed 's/(\${cmds})/(${cmds}|pidwait)/' package/hooks/pre-tool-use >"$tmp/hook-pidwait"
+only=$(hook_only_cmds "$tmp/hook-pidwait")
+grep -qF 'cmds に無いのに断る: pidwait -f' <<<"$only" && grep -qF 'name の行が cmds の外のコマンドを照らす' <<<"$only" \
+  && pass "cmds の外に pidwait を足したフックは、cmds とのずれに名前つきで当たる（検査が見ている）" || fail "cmds の外に pidwait を足したフックが当たらない: $(tr '\n' ';' <<<"$only")"
 bad=
 while IFS= read -r d; do
   [ -z "$d" ] && continue

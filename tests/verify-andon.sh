@@ -533,6 +533,8 @@ if [ "$self" = true ]; then
   # 偽の hc: get dispatcher は dispatcher.json、read は $c/screen（無ければ空）を出す。ほかは 1
   printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"read "*) cat "%s/screen" 2>/dev/null; exit 0 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
   echo x >"$c/gen"; echo "{\"$c/gen\": \"$(sha256sum "$c/gen" | cut -d' ' -f1)\"}" >"$c/state/andon/boot.json"
+  # boot が写す Codex の rules（bt-codex-rules が codex のあるときに引く）
+  mkdir -p "$c/home/.codex/rules"; cp package/codex.rules "$c/home/.codex/rules/andon.rules"
   echo "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
   links() { rm -f "$c/home/.agents/skills"/andon-*; for n in "$@"; do ln -s "$c/pkg/skills/$n" "$c/home/.agents/skills/andon-$n"; done; }
   journey() { # journey <道> → 終了コードを $jrc に、出力を $jout に
@@ -559,6 +561,17 @@ if [ "$self" = true ]; then
   [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-retro が' <<<"$jout" || die "boot: andon-retro がパッケージの外を指すのに落ちない（$jrc）: $jout"
   links worker retro; ln -s "$c/ws" "$c/home/.agents/skills/andon-extra"; journey boot
   [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-extra がパッケージの外' <<<"$jout" || die "boot: 余分な andon-extra がパッケージの外を指すのに落ちない（$jrc）: $jout"
+  # bt-codex-rules: codex があれば、pgrep・pkill の行を外した rules で落ちる。codex が無ければ段は note で、ここは見ない
+  if command -v codex >/dev/null 2>&1; then
+    python3 - package/codex.rules >"$c/home/.codex/rules/andon.rules" <<'EOF'
+import sys
+parts = open(sys.argv[1], encoding="utf-8").read().split("prefix_rule(\n")
+sys.stdout.write("prefix_rule(\n".join(p for i, p in enumerate(parts) if i == 0 or '"pgrep"' not in p))
+EOF
+    links worker retro; journey boot
+    [ "$jrc" = 1 ] && grep -q '^FAIL bt-codex-rules: .*\[pkill -f x\]' <<<"$jout" || die "boot: pgrep・pkill の行の無い Codex の rules で bt-codex-rules が落ちない（$jrc）: $jout"
+    cp package/codex.rules "$c/home/.codex/rules/andon.rules"
+  fi
   ok "verify-andon: 記録を読む道は、記録だけの通知なら未確認の 3 で終わり、skill のリンクが無い・パッケージの外を指すと落ちる"
 
   # 結果の記録の内訳（ot-breakdown。scripts/breakdown.sh）: 偽のセルの課題 1 件で、done と結果の記録と置き場の形ごとに判定を見る
