@@ -77,10 +77,11 @@ ok "verify-andon: SKILL.md は名指されたときだけ読まれ、Codex 向�
 # 2. 目次 ↔ 機能のファイル ↔ 道
 idx=$skill/features/README.md
 [ -f "$idx" ] || die "目次 $idx が無い"
-listed=$(grep -oE '^\| [^|]+ \| \[[a-z0-9-]+\.md\]\(\./[a-z0-9-]+\.md\)' "$idx" | sed -E 's/.*\(\.\/([a-z0-9-]+)\.md\)$/\1/' | sort)
+# 表の行が無いときも黙って落ちない（grep が何も当てないと pipefail で止まるので受ける。空は下の fail が並べる）
+listed=$(grep -oE '^\| [^|]+ \| \[[a-z0-9-]+\.md\]\(\./[a-z0-9-]+\.md\)' "$idx" | sed -E 's/.*\(\.\/([a-z0-9-]+)\.md\)$/\1/' | sort || true)
 files=$(find "$skill/features" -maxdepth 1 -name '*.md' ! -name README.md -printf '%f\n' | sed 's/\.md$//' | sort)
 journeys=$(find "$skill/scripts/journeys" -maxdepth 1 -name '*.sh' -printf '%f\n' | sed 's/\.sh$//' | sort)
-[ -n "$listed" ] || die "目次の表に機能の行が無い"
+[ -n "$listed" ] || fail "目次の表に機能の行が無い"
 [ "$listed" = "$files" ] || fail "目次の表と features/*.md が食い違う: 表だけ [$(comm -23 <(echo "$listed") <(echo "$files") | tr '\n' ' ')] ファイルだけ [$(comm -13 <(echo "$listed") <(echo "$files") | tr '\n' ' ')]"
 [ "$files" = "$journeys" ] || fail "features/*.md と scripts/journeys/*.sh が食い違う: 地図だけ [$(comm -23 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')] 道だけ [$(comm -13 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')]"
 ok "verify-andon: 目次の表・features/*.md・scripts/journeys/*.sh が1対1（$(wc -w <<<"$files") 機能）"
@@ -163,7 +164,12 @@ for name in $files; do
   seeall+=("${see[@]}")
 done
 outside=$(sed -n '/^## 地図が覆わないもの$/,/^## /p' "$idx" | grep -oE '^- (`[^`]+`・)*`[^`]+`' | grep -oE '`[^`]+`' | tr -d '`' || true)
-[ -n "$outside" ] || die "目次の「地図が覆わないもの」に置き場の行が読めない"
+# 一覧が読めないのは地図の誤り。一覧に頼る下の地図の外の確かめは飛ばし（覆わないファイルを全部地図の外と言わない）、後ろの段は続ける
+cover=$tracked
+if [ -z "$outside" ]; then
+  fail "目次の「地図が覆わないもの」に置き場の行が読めない（行の先頭に \`\` で囲んだパスを書く。読めるまで、地図の外の確かめは飛ばす）"
+  cover=
+fi
 for e in $outside; do
   [ -e "$root/$e" ] || fail "目次の「地図が覆わないもの」の $e が repo に無い"
   for p in "${allparts[@]}"; do
@@ -201,9 +207,11 @@ while IFS= read -r t; do
     fail "$t が地図の外（どの機能の変えたら動かすパスにも、目次の「地図が覆わないもの」にも無い。機能のファイルの「変えたら動かすパス」と細かい機能の「見るファイル:」に足すか、覆わない理由を目次に書く）"
   fi
   nall=$((nall + 1))
-done <<<"$tracked"
-[ "$nseen" -gt 100 ] || die "見るファイルの確かめが $nseen 件しか見ていない（読み方が壊れている）"
-[ "$nout" -gt 50 ] || die "「地図が覆わないもの」に入るファイルが $nout 件しか読めない（読み方が壊れている）"
+done <<<"$cover"
+if [ -n "$cover" ]; then
+  [ "$nseen" -gt 100 ] || die "見るファイルの確かめが $nseen 件しか見ていない（読み方が壊れている）"
+  [ "$nout" -gt 50 ] || die "「地図が覆わないもの」に入るファイルが $nout 件しか読めない（読み方が壊れている）"
+fi
 ok "verify-andon: 変えたら動かすパスの下のファイル $nseen 件はどれも細かい機能の見るファイルに入り、internal/・cmd/・package/ の下は地図か「地図が覆わないもの」（$nout 件）に入る（$nall 件）"
 
 # 3c. 変更ごとの名指し。見るファイルを変えた変更は、その commit の本文の Verify-features: の行で、変えたファイルを見る細かい機能を名指す。
@@ -312,7 +320,7 @@ fi
 
 # 手順が drive.sh を名指すときは、いつも検証する commit を添える（省いて打つと 2 で断られる。省ける書き方を写させない）
 uses=$(cat "$skill/SKILL.md" "$skill"/features/*.md | grep -oE 'scripts/drive\.sh [^`|]*' || true)
-[ "$(grep -c . <<<"$uses")" -gt 10 ] || die "手順が drive.sh を名指す所が $(grep -c . <<<"$uses") 件しか読めない（読み方が壊れている）"
+[ "$(grep -c . <<<"$uses")" -gt 10 ] || fail "手順が drive.sh を名指す所が $(grep -c . <<<"$uses") 件しか読めない（読み方が壊れている）"
 bare=$(grep -vxE 'scripts/drive\.sh (<機能>|[a-z0-9-]+) <検証する commit>( <名指した細かい機能>)?' <<<"$uses" || true)
 while IFS= read -r b; do
   if [ -n "$b" ]; then fail "手順が drive.sh を検証する commit なしで名指す: $b"; fi
@@ -571,6 +579,21 @@ if [ "$self" = true ] && [ "$deep" = true ]; then
   [ "$rc" = 1 ] && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
     && grep -qF '見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
     && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" || die "--shape の写しで、照らす条件の表の崩れとほかの段の誤りを並べて落ちない（rc $rc）: $out"
+  # 読む一覧そのものが空になる地図の誤り（「地図が覆わないもの」の行・目次の表の行・手順の drive.sh の名指しを全部消す）でも止まらず、
+  # 後ろの段の照らす条件の表の崩れまで並べる
+  for cut in 'outside@@/^## 地図が覆わないもの$/,/^## /{/^- `/d}@@features/README.md@@目次の「地図が覆わないもの」に置き場の行が読めない' \
+    'table@@/^| [^|]* | \[[a-z0-9-]*\.md\](\.\/[a-z0-9-]*\.md)/d@@features/README.md@@目次の表に機能の行が無い' \
+    'drive@@s/scripts\/drive\.sh/scripts\/drv.sh/g@@SKILL.md features/*.md@@手順が drive.sh を名指す所が 0 件しか読めない'; do
+    IFS='@' read -r q _ ex _ at _ want <<<"$cut"
+    cp -r "$skill" "$tmp/q-$q" && (cd "$tmp/q-$q" && sed -i "$ex" $at) || die "写し q-$q を崩せない"
+    ! cmp -s <(cd "$skill" && cat $at) <(cd "$tmp/q-$q" && cat $at) || die "写し q-$q の $at を崩せない（自分の確かめが何も見ない）"
+    sed -i 's/`internal\/ledger\/worked\.go` の `EstimateMinutes`。/`internal\/ledger\/worked.go` の `EstimateMinutez`。/' "$tmp/q-$q/features/measure.md"
+    rc=0; out=$(bash "$0" --shape --skill "$tmp/q-$q" 2>&1) || rc=$?
+    nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
+    [ "$rc" = 1 ] && grep -qF "$want" <<<"$out" && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
+      && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
+      || die "写し q-$q（$want）で止まり、照らす条件の表の崩れまで並べない（rc $rc）: $out"
+  done
   # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。
   # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）
   grep -qE '^  ok "verify-andon: features\.sh は当たる範囲で' "$0" || die "5 の ok の文が読めない（--shape の否定の grep が何も見ない）"
