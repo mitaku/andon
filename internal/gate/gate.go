@@ -424,27 +424,6 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if t.Str("status") != "review" {
 		facts.LedgerReasons = append(facts.LedgerReasons, fmt.Sprintf("kanban の課題が review でない（%s）", t.Str("status")))
 	}
-	// 取り込みの形の head（ADR-0068 決めたこと 8）: 報告の commit に既定の branch を merge commit で取り込んだだけの head は、
-	// 報告の commit との食い違いを差し戻しの理由にしない。形を見る前に head と既定の branch を担当の worktree の git へ取ってくる
-	// （GitHub の側で作られた commit は手元に無い）。積んだ課題は取り込まない（載せ替えは担当の口。決めたこと 15）
-	// origin に届かなければ判定しない（終了コード 3。網の切れ目や、ほかの worktree の fetch と ref の鍵を取り合ったときに、
-	// 取り込んだだけの PR を担当へ差し戻さない。dispatcher が次の巡で回し直す）。origin に届くのに head だけが取れなければ、
-	// head は origin に無く取り込みの形ではない。worktree が無いときも、形を見ずに今までどおり差し戻す
-	var chain []string
-	if rep.Commit != head && !stacked && contract.IsSHA(rep.Commit) {
-		dir := t.Path("worktree")
-		if st, err := os.Stat(dir); err == nil && st.IsDir() {
-			if err := FetchCarry(dir, head, pv.BaseRefName); err == nil {
-				chain = CarryChain(dir, head, rep.Commit, pv.BaseRefName)
-			} else if FetchBase(dir, pv.BaseRefName) != nil {
-				return nil, "", err
-			}
-		}
-	}
-	if rep.Commit != head && chain == nil {
-		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）")
-	}
-
 	// 積んだ課題の差分を分かれ目から数えるのは、PR が前の課題の branch に向いている間だけ（from。stackedFrom と同じ決まりを、上で読んだ
 	// 前の課題の branch 1 つで決める）。既定の branch などほかへ向いた PR は、マージで入る中身が分かれ目からの差分より多いことがある
 	// （前の課題の変更ごと入る）ので、GitHub の PR の差分で数える
@@ -501,6 +480,33 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	cr, err := readChecks(number, slug)
 	if err != nil {
 		return nil, "", err
+	}
+	// 取り込みの形の head（ADR-0068 決めたこと 8）: 報告の commit に既定の branch を merge commit で取り込んだだけの head は、
+	// 報告の commit との食い違いを差し戻しの理由にしない。形を見る前に head と既定の branch を担当の worktree の git へ取ってくる
+	// （GitHub の側で作られた commit は手元に無い）。積んだ課題は取り込まない（載せ替えは担当の口。決めたこと 15）。
+	// PR の base が repo の既定の branch のときだけ見る（既定でない base の commit を合わせた head を取り込みと読まない）。
+	// origin に届かなければ判定しない（終了コード 3。網の切れ目や、ほかの worktree の fetch と ref の鍵を取り合ったときに、
+	// 取り込んだだけの PR を担当へ差し戻さない。dispatcher が次の巡で回し直す）。origin に届けば head をもう 1 度取りにいき
+	// （鍵の取り合いが 1 回目だけだった）、それでも head だけが取れなければ、head は origin に無く取り込みの形ではない。
+	// worktree が無いときも、形を見ずに今までどおり差し戻す
+	var chain []string
+	if rep.Commit != head && !stacked && contract.IsSHA(rep.Commit) && pv.BaseRefName == cr.DefaultBranch {
+		dir := t.Path("worktree")
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			err := FetchCarry(dir, head, cr.DefaultBranch)
+			if err != nil {
+				if FetchBase(dir, cr.DefaultBranch) != nil {
+					return nil, "", err
+				}
+				err = FetchCarry(dir, head, cr.DefaultBranch)
+			}
+			if err == nil {
+				chain = CarryChain(dir, head, rep.Commit, cr.DefaultBranch)
+			}
+		}
+	}
+	if rep.Commit != head && chain == nil {
+		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）")
 	}
 	after, checks := cr.Head, cr.Checks
 	if after != head {

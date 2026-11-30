@@ -476,6 +476,14 @@ got=$(gate "$id")
 [ ! -e "$lib/gate/$c3.json" ] || die 'fetch に失敗したのに記録を書いた'
 git -C "$tmp/wt" remote set-url origin "$ourl"
 got=$(gate "$id" --dry-run); expect 0 approve   # 否定の確かめが当たる場合: 取ってこられれば同じ head を判定する
+# PR の base が既定の branch でなければ、その base を合わせた head も取り込みと読まない（報告の食い違いで返す）
+jq '.baseRefName = "main-old"' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+git -C "$tmp/origin" branch -f main-old main
+got=$(gate "$id" --dry-run)
+jq -e 'any(.reasons[]; contains("report.json の commit が PR の head と違う")) and (has("carried_from") | not)' "$tmp/out" >/dev/null ||
+    { cat "$tmp/out" "$tmp/err" >&2; die "既定でない base の取り込みを引き継いだ（終了コード $got）"; }
+jq '.baseRefName = "main"' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+got=$(gate "$id" --dry-run); expect 0 approve   # 否定の確かめが当たる場合: base が既定の branch なら同じ head を引き継ぐ
 # 受け入れ条件 7: 形に合わない head は、報告の commit の食い違いで差し戻す
 # （足した行と消した行が同じでも合わないことは、internal/gate の TestCarryChainRejects が SamePatch と並べて見る）
 git -C "$tmp/omain" reset -q --hard "$rep0^"
