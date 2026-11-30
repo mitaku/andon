@@ -11,12 +11,12 @@ BrokenDispatcherMerges ==
     /\ ~hold /\ (required => mark = "ok")
     /\ badMerge' = (badMerge \/ hold)
     /\ pr' = "merged" /\ autoMerged' = TRUE
-    /\ IF q
+    /\ IF q \/ gq # "none"
        THEN /\ told' = TRUE
             /\ UNCHANGED <<status, worker, wt, reviewVars>>
        ELSE /\ Finish
             /\ UNCHANGED told
-    /\ UNCHANGED <<gate, moved, fixSent, q, cancel, mergeAuto, qVars>>
+    /\ UNCHANGED <<gate, moved, fixSent, q, gq, cancel, mergeAuto, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel>>
 
 BrokenNext ==
@@ -25,7 +25,7 @@ BrokenNext ==
     \/ CIFinishes \/ WorkerPushes
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
-    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesFix \/ BrokenDispatcherMerges
+    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ BrokenDispatcherMerges
     \/ HumanMergesDecided \/ HumanMergesEarly
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges

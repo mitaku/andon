@@ -22,12 +22,15 @@ rule R18_RestackWithoutOwner
 rule R19_NoGreenWhileStacked
 rule R20_ContinueAfterPrevEnds
 rule R21_ToldOnlyWhenGone
+rule R22_NoGateQuestionAtAutoMerge
 # states <本物のモデル（IssueRules.cfg）の状態の数（distinct states）>
-states 168644
+states 235124
 # broken <壊した見本のモジュール（broken/ の下）> <落ちるはずの規則>
 broken BrokenFinish R3_CleanupIsWhole
 broken BrokenFixUnsent R2_FixReachesSomeone
 broken BrokenReady R6_NoReviewWithOpenQuestion
+broken BrokenReadyCountsStaleGate R7_MergeWithoutCancel
+broken BrokenNoCloseStaleGate R22_NoGateQuestionAtAutoMerge
 broken BrokenReviewTwice R7_MergeWithoutCancel
 broken BrokenMergeNoReread R8_AutoMergeOnlyApproved
 broken BrokenClosedNoRecheck R7_MergeWithoutCancel

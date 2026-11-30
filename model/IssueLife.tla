@@ -19,6 +19,9 @@ VARIABLES
     fixSent,    \* gate の fix が担当の端末に届いた（hc send が通った）
     told,       \* いまの gate の答えが Chief of Staff に届いた（<news> か問い）
     q,          \* 担当の問いが受け取られていない（kanban received の前）
+    gq,         \* gate の問い（from: gate）が受け取られていない: none・head（いまの head について出た）・old（前の head について出た。
+                \* 問いの事実のgate の記録の行から head を読む。internal/gate/gate.go QuestionHead）。オーナーの答えは受け取りにならない
+                \* （受け取るのは dispatcher だけ。internal/issue/merge.go closeQuestion）ので、答えたかどうかは見ない
     cancel,     \* オーナーがやめると決め、Chief of Staff の finish が通った
     mergeAuto,  \* issue.yaml の merge: auto で、委譲の範囲内。Chief of Staff とオーナーが変えうる（MergeSettingChanges）
     moved,      \* gate が approve か needs_human を決めたあとに、PR の head が動いた（決めた head はもういまの head でない）
@@ -39,7 +42,7 @@ VARIABLES
     prev,       \* 前の課題（after で待つ相手）の PR: none（前の課題が無い）・waiting（オーナーのマージ待ち）・merged（main に入った）・gone（マージされずに終わった）
     prevTold    \* 前の課題がマージされずに終わったことを、Chief of Staff に知らせたか（gate の回し直しと通知 gate。ADR-0067 決めたこと 14）
 
-vars == <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, mark, hold, required, rel, badMerge, base, prev, prevTold>>
+vars == <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, mark, hold, required, rel, badMerge, base, prev, prevTold>>
 stackVars == <<base, prev, prevTold>>
 qVars == <<ans, news, sent, twice>>
 \* commit とレビューの変数（担当の push・CI・レビュアーが動かす）
@@ -49,15 +52,21 @@ Init ==
     /\ status = "todo" /\ worker = "none" /\ wt = "none" /\ pr = "none"
     /\ reviewing = {} /\ ci = "none" /\ result = "none" /\ headSeen = FALSE /\ dirty = FALSE
     /\ gate = "none" /\ fixSent = FALSE /\ told = FALSE
-    /\ q = FALSE /\ cancel = FALSE /\ mergeAuto \in BOOLEAN
+    /\ q = FALSE /\ gq = "none" /\ cancel = FALSE /\ mergeAuto \in BOOLEAN
     /\ moved = FALSE /\ autoMerged = FALSE
     /\ ans = "none" /\ news = "none" /\ sent = FALSE /\ twice = FALSE
     /\ mark = "none" /\ hold = FALSE /\ required \in BOOLEAN /\ rel = FALSE /\ badMerge = FALSE
     /\ base = "main" /\ prev \in {"none", "waiting"} /\ prevTold = FALSE
 
+\* gate の問いの移り（submit が前の head の gate の問いを数えない直し。internal/issue/issue.go staleGateQuestions・internal/issue/merge.go closeStaleGateQuestions）:
+\*   head が新しくなる（push・載せ直し・判定のあとの push）と、いまの head について出た gate の問いは前の head の問いになる。
+\*   gate が今の head で決めると（wait と判定できないときを除く）、merge が前の head の問いを閉じる。今の head の問いは閉じない
+GqAfterPush == IF gq = "head" THEN "old" ELSE gq
+GqAfterDecide == IF gq = "old" THEN "none" ELSE gq
+
 \* andon issue finish（internal/issue/finish.go finish）: 何かを消す前に closable で受け取られていない問いを確かめ、
 \* あれば何もしない（片付けは全部か無し）。無ければ端末を消し（removeTerminals）、worktree を消し、最後に kanban done。
-\* 呼び手が ~q を確かめてから使う。
+\* 呼び手が ~q と gate の問い（gq）を確かめてから使う。
 Finish ==
     /\ ~q
     /\ worker' = IF worker = "none" THEN "none" ELSE "gone"
@@ -73,7 +82,7 @@ ChiefOfStaffStarts ==
     /\ status' = "doing" /\ worker' = "live" /\ wt' = "here"
     /\ base' = (IF prev = "waiting" THEN "prev" ELSE "main")
     /\ UNCHANGED <<prev, prevTold>>
-    /\ UNCHANGED <<pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* andon issue ask（internal/issue/issue.go ask。doing の担当が打つ）
@@ -81,7 +90,7 @@ WorkerAsks ==
     /\ UNCHANGED stackVars
     /\ status = "doing" /\ worker = "live" /\ ~q
     /\ q' = TRUE /\ ans' = "none" /\ news' = "none" /\ sent' = FALSE /\ twice' = FALSE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, cancel, mergeAuto, moved, autoMerged>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, gq, cancel, mergeAuto, moved, autoMerged>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* オーナーが Chief of Staff との会話で答え、Chief of Staff が kanban answer を打つ（cmd/kanban/questions.go cmdAnswer。moveQuestion が open の問いだけを通す）
@@ -89,7 +98,7 @@ ChiefOfStaffAnswers ==
     /\ UNCHANGED stackVars
     /\ q /\ ans = "none" /\ status # "done"
     /\ ans' = "cos" /\ twice' = (twice \/ ans # "none")
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, news, sent>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, news, sent>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* オーナーがペインで選択肢を選ぶ（internal/waiting/answer.go Answer → kanban answer。開いている問いだけを通す。端末の外から打つ）
@@ -97,7 +106,7 @@ OwnerAnswersInPane ==
     /\ UNCHANGED stackVars
     /\ q /\ ans = "none" /\ status # "done"
     /\ ans' = "pane" /\ twice' = (twice \/ ans # "none")
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, news, sent>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, news, sent>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* dispatcher が log.jsonl の answered の行（書き手が端末でない）を見て、通知 answered を積む（internal/dispatcher/pickup.go logRow・answered）
@@ -105,7 +114,7 @@ DispatcherNotifiesAnswer ==
     /\ UNCHANGED stackVars
     /\ q /\ ans = "pane" /\ news = "none"
     /\ news' = "pending"
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, ans, sent, twice>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, sent, twice>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* Chief of Staff が答えを担当へ hc send する（package/skills/chief-of-staff/playbooks/watch.md）。自分で書いた答えはすぐ、ペインの答えは通知を読んでから。端末が無ければ送れない
@@ -115,7 +124,7 @@ ChiefOfStaffRelays ==
     /\ (ans = "cos" \/ (ans = "pane" /\ news = "pending"))
     /\ sent' = TRUE
     /\ news' = IF ans = "pane" THEN "read" ELSE news
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, ans, twice>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, twice>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* 担当が答えを受け取る（cmd/kanban/questions.go cmdReceived）。届いた答えは担当の会話の記録に残るので、端末が死んで起き直しても届いたままとする
@@ -123,7 +132,7 @@ AnswerReceived ==
     /\ UNCHANGED stackVars
     /\ q /\ sent /\ worker = "live" /\ status # "done"
     /\ q' = FALSE /\ ans' = "none" /\ news' = "none" /\ sent' = FALSE /\ twice' = FALSE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, cancel, mergeAuto, moved, autoMerged>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, gq, cancel, mergeAuto, moved, autoMerged>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* gh pr create と andon issue report --pr（internal/issue/issue.go report）。PR を出すと head の CI が走り出す
@@ -132,7 +141,7 @@ WorkerOpensPR ==
     /\ status = "doing" /\ worker = "live" /\ pr = "none"
     /\ ~(base = "prev" /\ prev # "waiting")
     /\ pr' = "open" /\ ci' = "running"
-    /\ UNCHANGED <<status, worker, wt, reviewing, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, reviewing, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* GitHub の CI が head で終わった（gate が PR の head の checks を読む。internal/gate/decide.go GitHubChecks）
@@ -140,7 +149,7 @@ CIFinishes ==
     /\ UNCHANGED stackVars
     /\ ci = "running"
     /\ ci' \in {"passed", "failed"}
-    /\ UNCHANGED <<status, worker, wt, pr, reviewing, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewing, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* 担当が直して commit し、push した（worker skill §3・§4）。直すことがあるとき（CI が落ちた・Must fix・gate の直し）だけ。
@@ -155,6 +164,7 @@ WorkerPushes ==
     /\ result' = IF result = "none" THEN "none" ELSE "old"
     /\ UNCHANGED <<status, worker, wt, pr, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = GqAfterPush
 
 \* 担当が PR の branch を衝突の無い rebase で既定の branch の先へ載せ直し、push した（worker skill §7。Chief of Staff に rebase を頼まれた）。
 \* head は新しくなるが PR の差分（行番号のほか）は変わらないので、照合はそれまでのレビューを新しい head に引き継ぐ
@@ -168,6 +178,7 @@ WorkerRebasesSamePatch ==
     /\ ci' = "running"
     /\ UNCHANGED <<status, worker, wt, pr, reviewing, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = GqAfterPush
 
 \* andon issue review-request（internal/issue/issue.go reviewRequest）→ dispatcher がレビュアーを起こす（internal/dispatcher/loop.go reviewRequest）。
 \* review-request は CI を読まない（PR を出したらすぐ頼める）。断るのは internal/issue/issue.go rounds の 2 つ:
@@ -177,7 +188,7 @@ ReviewerStarts ==
     /\ status = "doing" /\ worker = "live" /\ pr = "open"
     /\ reviewing = {} /\ ~headSeen
     /\ reviewing' = {"head"}
-    /\ UNCHANGED <<status, worker, wt, pr, ci, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* レビュアーが findings.json を書いて返した。照合は最後に終わったレビュアーを読む（internal/ledger/ledger.go reviewers・review.go CheckReview）
@@ -191,22 +202,22 @@ ReviewerReturns ==
                 /\ dirty' = (dirty \/ result' = "mustfix")
            ELSE /\ result' = "old"
                 /\ UNCHANGED <<headSeen, dirty, qVars>>
-    /\ UNCHANGED <<status, worker, wt, pr, ci, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, ci, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* andon issue submit（internal/issue/issue.go ready）: unreceived で受け取られていない問いがあれば断り、doing のまま残す。
-\* gate の問いのうち前の head について出たもの（staleGateQuestions）は数えない（q は担当の問いだけ。gate が今の head で決めたとき
-\* internal/issue/merge.go closeStaleGateQuestions が閉じる）。
+\* gate の問いのうち前の head について出たもの（gq = "old"。staleGateQuestions）は数えず、いまの head について出たもの（gq = "head"）は数える。
+\* 前の head の問いは、review に入った次の行の gate が今の head で決めたとき internal/issue/merge.go closeStaleGateQuestions が閉じる（GqAfterDecide）。
 \* 照合が head のレビューを読めなければ（CheckReview が current でない）断る。CI は読まない（gate が待つ）
 \* 受け入れ条件の行が指す記録が証拠にならなくても断る（contract.CheckRuns。担当が撮り直して打ち直すので、モデルでは歩まないだけ）
 \* 課題の予約キー acceptance が名指す受け入れ条件の行が報告に無くても断る（checkAcceptanceRows。担当が行を足して打ち直すので、モデルでは歩まないだけ）
 WorkerReady ==
     /\ UNCHANGED stackVars
-    /\ status = "doing" /\ worker = "live" /\ pr = "open" /\ ~q
+    /\ status = "doing" /\ worker = "live" /\ pr = "open" /\ ~q /\ gq # "head"
     /\ ~(base = "prev" /\ prev # "waiting")
     /\ result \in {"clean", "mustfix"}
     /\ status' = "review" /\ gate' = "none" /\ fixSent' = FALSE /\ told' = FALSE
-    /\ UNCHANGED <<worker, wt, pr, reviewVars, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<worker, wt, pr, reviewVars, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* セルが起き直した・端末が落ちた（hc の端末が無くなる）
@@ -214,7 +225,7 @@ WorkerTerminalDies ==
     /\ UNCHANGED stackVars
     /\ worker = "live" /\ status \in {"doing", "review"}
     /\ worker' = "gone"
-    /\ UNCHANGED <<status, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* dispatcher の見回り（internal/dispatcher/pickup.go watch。doing の課題だけを見る）: 担当の端末が Gone なら
@@ -223,7 +234,7 @@ DispatcherResumes ==
     /\ UNCHANGED stackVars
     /\ status = "doing" /\ worker = "gone"
     /\ worker' = "live" /\ wt' = "here"
-    /\ UNCHANGED <<status, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* gate が決めたことを捨てて、今の head で回し直す（GateSaysFix・GateAsksHuman・GateApproves の始まりの 1 つ）。PR が OPEN のときだけ:
@@ -257,8 +268,11 @@ GateSaysFix ==
     /\ moved' = FALSE
     /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, q, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = GqAfterDecide
 
-\* gate が needs_human（internal/issue/merge.go mergeOne → askGate）: 問い（from: gate）を出す。通知 asked が届く
+\* gate が needs_human（internal/issue/merge.go mergeOne → askGate）: 前の head の gate の問いを閉じてから、いまの head の問い（from: gate）を出す。通知 asked が届く。
+\* gate が判定できずに出す問い（GateFailedQuestion。事実にgate の記録の行が無く、どの head の問いか読めない）は写していない。
+\* コードでは submit がこの問いを数え続け、merge も閉じない（README.md の「モデルが省いたもの」）
 GateAsksHuman ==
     /\ UNCHANGED stackVars
     /\ ~hold /\ mark' = "ok" /\ rel' = TRUE
@@ -268,6 +282,7 @@ GateAsksHuman ==
     /\ gate' = "human" /\ told' = TRUE /\ moved' = FALSE
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = "head"
 
 \* gate が approve（internal/issue/merge.go mergeOne）。merge: person なら通知 `gate` が届き、オーナーのマージを待つ（route.go RouteOf）。
 \* approve は head の checks が通り、照合が head のレビューを読めて Must fix 以上が無いときだけ（internal/gate/decide.go Decide。
@@ -282,13 +297,15 @@ GateApproves ==
     /\ gate' = "approve" /\ told' = ~mergeAuto /\ moved' = FALSE
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = GqAfterDecide
 
-\* オーナーが needs_human の問いに「担当に直させる」と答え、Chief of Staff が担当へ送った
+\* オーナーが needs_human の問いに「担当に直させる」と答え、Chief of Staff が担当へ送った。答えても問いは受け取られず（gq は動かない）、
+\* 担当が直して push したあとの gate が閉じる
 ChiefOfStaffSendsBack ==
     /\ UNCHANGED stackVars
     /\ status = "review" /\ gate = "human" /\ worker = "live"
     /\ gate' = "fix" /\ fixSent' = TRUE /\ dirty' = TRUE /\ moved' = FALSE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, told, q, cancel, mergeAuto, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, told, q, gq, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* gate の fix が担当に届かなかった（端末が無い・送ったあとに落ちた）とき、Chief of Staff が担当を起動し直して直しを送る
@@ -298,7 +315,18 @@ ChiefOfStaffRevives ==
     /\ UNCHANGED stackVars
     /\ status = "review" /\ gate = "fix" /\ worker # "live"
     /\ worker' = "live" /\ wt' = "here" /\ fixSent' = TRUE
-    /\ UNCHANGED <<status, pr, reviewVars, gate, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, pr, reviewVars, gate, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
+
+\* gate が needs_human を決めたあと、Chief of Staff が担当へ rebase か直しを頼み（package/skills/chief-of-staff/playbooks/gate.md の 3。
+\* ほかの課題のマージで前提が変わったとき）、担当が kanban start で doing に戻る（cmd/kanban/main.go cmdStart。worker skill §7）。
+\* gate の問いは閉じず、開いたまま残る（gq は動かない。gate.md の 3 は手で閉じないと決めている）。担当が head を動かすとその問いは
+\* 前の head の問いになり（GqAfterPush）、andon issue submit は数えない（WorkerReady）。頼む段と kanban start の段はまとめた
+WorkerTakesRebase ==
+    /\ UNCHANGED stackVars
+    /\ status = "review" /\ gate = "human" /\ worker = "live"
+    /\ status' = "doing" /\ gate' = "none" /\ fixSent' = FALSE /\ told' = FALSE /\ moved' = FALSE
+    /\ UNCHANGED <<worker, wt, pr, reviewVars, q, gq, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* 担当が直しを受け、kanban start で doing に戻る（cmd/kanban/main.go cmdStart）
@@ -306,11 +334,12 @@ WorkerTakesFix ==
     /\ UNCHANGED stackVars
     /\ status = "review" /\ gate = "fix" /\ fixSent /\ worker = "live"
     /\ status' = "doing" /\ gate' = "none" /\ fixSent' = FALSE /\ told' = FALSE
-    /\ UNCHANGED <<worker, wt, pr, reviewVars, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<worker, wt, pr, reviewVars, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* approve ＋ merge: auto（internal/issue/merge.go approve → finishMerged）: gate が approve を決めたときに merge: auto で委譲の
-\* 範囲内だった（mergeOne の res.Auto。通知 `gate` はオーナーのマージ待ちにならないので told が偽）。マージの直前に、課題の Settings と
+\* 範囲内だった（mergeOne の res.Auto。通知 `gate` はオーナーのマージ待ちにならないので told が偽）。gate の問いが残っていても finish が断る
+\* （approve を決めたときに前の head の問いは閉じ、いまの head の問いは needs_human のあとにしか出ないので、届く状態では残っていない）。マージの直前に、課題の Settings と
 \* 委譲（stillAuthorized）、PR の head と checks（ChecksStill）を読み直し、head が動かず、まだ任されているときだけマージする
 \* （通らなければ Regate）。マージしたら同じプロセスで finish。finish が断ったら問い（from: gate）を出し、PR はマージしたまま残る
 DispatcherMerges ==
@@ -320,12 +349,12 @@ DispatcherMerges ==
     /\ ~hold /\ (required => mark = "ok")
     /\ badMerge' = (badMerge \/ hold)
     /\ pr' = "merged" /\ autoMerged' = TRUE
-    /\ IF q
+    /\ IF q \/ gq # "none"
        THEN /\ told' = TRUE
             /\ UNCHANGED <<status, worker, wt, reviewVars, qVars>>
        ELSE /\ Finish
             /\ UNCHANGED told
-    /\ UNCHANGED <<gate, fixSent, q, cancel, mergeAuto, moved, qVars>>
+    /\ UNCHANGED <<gate, fixSent, q, gq, cancel, mergeAuto, moved, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel>>
 
 \* オーナーが GitHub で PR をマージした。gate が決めたあと（approve で merge: person・needs_human の問いにオーナーが答えた）と、
@@ -338,7 +367,7 @@ HumanMergesDecided ==
     /\ (required => mark = "ok")
     /\ badMerge' = (badMerge \/ ~rel \/ hold)
     /\ pr' = "merged"
-    /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel>>
 
 HumanMergesEarly ==
@@ -348,11 +377,11 @@ HumanMergesEarly ==
     /\ (required => mark = "ok")
     /\ badMerge' = (badMerge \/ ~rel \/ hold)
     /\ pr' = "merged"
-    /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel>>
 
 \* andon issue settle（internal/issue/settle.go settleOne → closeAndFinish）: review か doing の課題の PR が MERGED で、
-\* gate の外の問いが無ければ finish。問いがあれば片付けずに通知 merged（held）。dispatcher がマージした PR は
+\* gate の外の問いが無ければ、gate の問いを「オーナーがマージした」と閉じてから finish。gate の外の問いがあれば片付けずに通知 merged（held）。dispatcher がマージした PR は
 \* DispatcherMerges が同じ歩みで片付けるので、ここには来ない（settle は mergedByGate で何もしない）
 SettleFinishes ==
     /\ UNCHANGED stackVars
@@ -360,14 +389,15 @@ SettleFinishes ==
     /\ Finish
     /\ UNCHANGED <<pr, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
+    /\ gq' = "none"
 
-\* オーナーの go で Chief of Staff が andon issue finish（やめる。internal/issue/finish.go finish）。問いがあれば finish が断るので何も変わらない
+\* オーナーの go で Chief of Staff が andon issue finish（やめる。internal/issue/finish.go finish）。問いがあれば（gate の問いも）finish が断るので何も変わらない
 ChiefOfStaffCancels ==
     /\ UNCHANGED stackVars
-    /\ status \in {"doing", "review"} /\ pr # "merged" /\ ~cancel /\ ~q
+    /\ status \in {"doing", "review"} /\ pr # "merged" /\ ~cancel /\ ~q /\ gq = "none"
     /\ cancel' = TRUE
     /\ Finish
-    /\ UNCHANGED <<pr, gate, fixSent, told, q, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<pr, gate, fixSent, told, q, gq, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* 判定のあとに PR の head が動く: gate が approve か needs_human を決めたあと、review のうちに担当かオーナーが PR の branch に push した
@@ -384,6 +414,7 @@ HeadMovesAfterGate ==
     /\ result' = IF result = "none" THEN "none" ELSE "old"
     /\ UNCHANGED <<status, worker, wt, pr, dirty, gate, fixSent, told, q, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = GqAfterPush
 
 \* PR が閉じて開き直される: オーナーが GitHub で PR をマージせずに閉じた・閉じた PR を開き直した。andon issue settle が PR を
 \* 1 分に 1 回聞き直して知る（internal/issue/settle.go settleOne。CLOSED は開き直されうるので、MERGED になるまで聞き続ける）。
@@ -393,7 +424,7 @@ PRClosesOrReopens ==
     /\ status \in {"doing", "review"}
     /\ \/ pr = "open" /\ pr' = "closed"
        \/ pr = "closed" /\ pr' = "open"
-    /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* merge の設定と委譲が変わる: Chief of Staff が issue.yaml の merge を書き換えた・オーナーが委譲の merge を変えた
@@ -405,7 +436,7 @@ MergeSettingChanges ==
     /\ UNCHANGED stackVars
     /\ status # "done" /\ pr # "merged"
     /\ mergeAuto' = ~mergeAuto
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 \* Chief of Staff が止める（andon issue hold。internal/issue/hold.go）。課題の鍵と gate の鍵の中で hold を書き、いまの head の緑の印を黄で
@@ -421,13 +452,14 @@ ChiefOfStaffHolds ==
     /\ told' = IF status = "review" /\ gate \in {"approve", "human", "behind"} THEN FALSE ELSE told
     /\ moved' = IF status = "review" /\ gate \in {"approve", "human", "behind"} THEN FALSE ELSE moved
     /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, fixSent, q, cancel, mergeAuto, autoMerged, ans, news, sent, twice, required, rel, badMerge>>
+    /\ gq' = IF status = "review" /\ gate \in {"approve", "human", "behind"} THEN "none" ELSE gq
 
 \* Chief of Staff が止めを外す（andon issue unhold）。印は書かない。review なら、次の巡で gate が回り直して印を書く
 ChiefOfStaffUnholds ==
     /\ UNCHANGED stackVars
     /\ hold /\ status # "done"
     /\ hold' = FALSE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, mark, required, rel, badMerge>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, mark, required, rel, badMerge>>
 
 \* dispatcher が 1 分に 1 回 PR を読むとき、印を揃える（andon issue settle の alignMark。internal/issue/settle.go。課題の鍵の中で）:
 \*   止めているのに緑が残っている（hold を kanban set で直に書いた）→ 黄。ADR-0056 決めたこと 8
@@ -438,7 +470,7 @@ DispatcherAlignsMark ==
     /\ pr = "open" /\ mark = "ok"
     /\ \/ status \in {"doing", "review"} /\ hold /\ mark' = "held" /\ UNCHANGED rel
        \/ status = "doing" /\ ~hold /\ mark' = "red" /\ rel' = FALSE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, hold, required, badMerge>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, hold, required, badMerge>>
 
 \* gate が「前の PR 待ち」（internal/gate/decide.go Decide、internal/issue/merge.go mergeOne の behind。ADR-0067 決めたこと 8）: 積んだ PR（base が前の課題の branch）で、担当へ返す理由が無く、
 \* 前の課題がまだ main に入っていない。積んでいる間、gate はオーナーへ回さない（オーナーへ回す理由は、載せ替えたあとの gate が出す）。
@@ -453,6 +485,7 @@ GateSaysBehind ==
     /\ gate' = "behind" /\ told' = FALSE /\ moved' = FALSE
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge, stackVars>>
+    /\ gq' = GqAfterDecide
 
 \* 担当が載せ替える（andon issue restack。ADR-0067 決めたこと 13）: 前の PR が main に入った（か、終わって Chief of Staff に続けると言われた）あと、
 \* 自分の commit だけを既定の branch の先へ載せ直し、PR の向き先を既定の branch にして draft を外す。
@@ -470,19 +503,20 @@ WorkerRestacks ==
           /\ result' = IF result = "none" THEN "none" ELSE "old"
     /\ UNCHANGED <<status, worker, wt, pr, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
+    /\ gq' = GqAfterPush
 
 \* 前の課題の PR が main に入った（オーナーのマージか dispatcher のマージ。この課題の外の出来事）
 PrevMerges ==
     /\ prev = "waiting" /\ status # "done"
     /\ prev' = "merged"
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, base, prevTold>>
 
 \* 前の課題がマージされずに終わった（オーナーが PR を閉じ、Chief of Staff がやめた）
 PrevEnds ==
     /\ prev = "waiting" /\ status # "done"
     /\ prev' = "gone"
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, base, prevTold>>
 
 \* 前の課題がマージされずに終わり、オーナーが「前の課題の変更なしで続ける」と答えた（ADR-0067 決めたこと 14。Chief of Staff が担当へ hc send。
@@ -491,7 +525,7 @@ ChiefOfStaffContinuesWithoutPrev ==
     /\ status = "review" /\ gate = "behind" /\ base = "prev" /\ prev = "gone" /\ prevTold
     /\ gate' = "fix" /\ fixSent' = (worker = "live") /\ told' = (worker # "live")
     /\ dirty' = TRUE /\ moved' = FALSE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, q, cancel, mergeAuto, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, q, gq, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, stackVars>>
 
 \* 前の課題がマージされずに終わったことを、dispatcher が Chief of Staff に知らせる（ADR-0067 決めたこと 14。前の PR 待ちの課題の gate を回し直し、
@@ -499,7 +533,7 @@ ChiefOfStaffContinuesWithoutPrev ==
 GateTellsPrevGone ==
     /\ status = "review" /\ gate = "behind" /\ base = "prev" /\ prev = "gone" /\ ~prevTold
     /\ prevTold' = TRUE
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, base, prev>>
 
 Done ==
@@ -512,7 +546,7 @@ Next ==
     \/ CIFinishes \/ WorkerPushes \/ WorkerRebasesSamePatch
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
-    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesFix \/ DispatcherMerges
+    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ DispatcherMerges
     \/ HumanMergesDecided \/ HumanMergesEarly
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges

@@ -41,13 +41,13 @@ model/check --draft <フォルダ> [<モジュール>]
 | ファイル | 中身 |
 |---|---|
 | `IssueLife.tla` | 状態の変数と行動（コマンド・dispatcher・オーナーの動き・gate が決めたあとの変化）。行動ごとに写したコードの場所 |
-| `IssueRules.tla` | 規則 R1〜R21（`IssueLife` を読む。R7・R18・R20 は文で書き、確かめるのは `reach.mjs`） |
+| `IssueRules.tla` | 規則 R1〜R22（`IssueLife` を読む。R7・R18・R20 は文で書き、確かめるのは `reach.mjs`） |
 | `IssueRules.cfg` | 検査器の設定（調べる規則の並び）と、`reach.mjs` が読む `\* REACH` の行 |
 | `reach.mjs` | 状態の図を読んで「行ける」の形の規則を確かめる（`check` が打つ。Node の標準だけ） |
 | `issue-map.txt` | 対応表: 行動とコマンドの対応と、「モデルの外」と名指しする `issue.yaml` の行 |
 | `conform.mjs` | 状態の図と `issue.yaml` を対応表で照らす（`check` が打つ。Node の標準だけ） |
 | `expected.txt` | 調べるはずの規則・状態の数の控えと、見本ごとの落ちるはずの規則 |
-| `broken/` | 直す前の動きに戻した見本（A-0002・A-0003・A-0006 で直した動きと、ADR-0032 決めたこと 8 で直す review-request の守り）と、守りを外した見本（ADR-0034 決めたこと 3 の、マージの直前の読み直しと、閉じた PR の聞き直し。ADR-0042 決めたこと 19 の、ペインの答えの通知と、開いている問いだけに書く守り。ADR-0056 決めたこと 17 の、止める口が印を黄にする守りと、マージの直前に止めを読み直す守り。ADR-0067 決めたこと 16 の、前の課題が main に入ったあとの判定のやり直しと、積んだ PR のマージの守りと、前の課題が終わったことの知らせ）。積む前からある見本は、前の課題の無い課題（`prev = "none"`）だけを見る（積んだ課題の動きは見本が壊したものに関わらず、状態の図が大きくなりすぎるため） |
+| `broken/` | 直す前の動きに戻した見本（A-0002・A-0003・A-0006 で直した動きと、ADR-0032 決めたこと 8 で直す review-request の守りと、submit が前の head の gate の問いを数えない守りと、gate が今の head で決めたときに前の head の問いを閉じる守り）と、守りを外した見本（ADR-0034 決めたこと 3 の、マージの直前の読み直しと、閉じた PR の聞き直し。ADR-0042 決めたこと 19 の、ペインの答えの通知と、開いている問いだけに書く守り。ADR-0056 決めたこと 17 の、止める口が印を黄にする守りと、マージの直前に止めを読み直す守り。ADR-0067 決めたこと 16 の、前の課題が main に入ったあとの判定のやり直しと、積んだ PR のマージの守りと、前の課題が終わったことの知らせ）。積む前からある見本は、前の課題の無い課題（`prev = "none"`）だけを見る（積んだ課題の動きは見本が壊したものに関わらず、状態の図が大きくなりすぎるため） |
 | `check` | 入口 |
 | `package.json`・`package-lock.json` | 検査器のバージョン |
 
@@ -85,6 +85,7 @@ model/check --draft <フォルダ> [<モジュール>]
 | R19 `R19_NoGreenWhileStacked` | 前の課題の branch に載ったままの head には、緑の印が付かない |
 | R20 `R20_ContinueAfterPrevEnds` | 前の課題がマージされずに終わっても、やめる口も、だれかの push も、Chief of Staff の止めも借りずに、既定の branch に載った形まで行ける（「行ける」の形） |
 | R21 `R21_ToldOnlyWhenGone` | 前の課題がマージされずに終わったと Chief of Staff に知らせるのは、終わったあとだけ |
+| R22 `R22_NoGateQuestionAtAutoMerge` | dispatcher が自分でマージするとき、gate の問いは残っていない（前の head の問いは、gate が今の head で approve を決めたときに閉じている） |
 
 ### 「行ける」の形の規則
 
@@ -125,6 +126,22 @@ gate の印 `andon/gate`（`mark`）と、Chief of Staff の止め（`hold`。is
 
 R8 は、dispatcher がマージした状態で、gate の答えと head と設定を確かめます。マージしたあとは、head は動かず、PR も閉じず、設定の変更も入れていないので、マージした時点の値がそのまま残ります。
 
+## gate の問い
+
+gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`none` は受け取られていない問いが無い、`head` はいまの head について出た問いがある、`old` は前の head について出た問いがある、です。どの head の問いかは、コードでは問いの事実のgate の記録の行から読みます（`gate.QuestionHead`）。gate の問いを受け取るのは dispatcher だけで、オーナーが答えても受け取りにはなりません。
+
+| 行動 | 中身 |
+|---|---|
+| `GateAsksHuman` | 前の head の問いを閉じてから、いまの head の問いを出す（`head`） |
+| `GateSaysFix`・`GateApproves`・`GateSaysBehind` | gate が今の head で決めたので、前の head の問いを閉じる（`old` から `none`。`GqAfterDecide`） |
+| `WorkerPushes`・`WorkerRebasesSamePatch`・`HeadMovesAfterGate`・`WorkerRestacks` | head が新しくなるので、いまの head の問いは前の head の問いになる（`head` から `old`。`GqAfterPush`） |
+| `WorkerTakesRebase` | gate が needs_human を決めたあと、Chief of Staff が担当へ rebase か直しを頼み、担当が `kanban start` で doing に戻る。問いは開いたまま残る |
+| `WorkerReady` | `andon issue submit` は前の head の問い（`old`）を数えず、いまの head の問い（`head`）があれば断る |
+| `SettleFinishes` | オーナーがマージしたので、gate の問いを閉じてから片付ける |
+| `ChiefOfStaffHolds` | gate が決めたあとに止めると、判定を捨てて gate の問いを閉じる |
+
+`ChiefOfStaffCancels` は、gate の問いが残っていれば finish が断るので歩みません。見本 `BrokenReadyCountsStaleGate` は、submit が前の head の問いも数えて断る（直す前の）動きで、needs_human のあと担当が doing に戻って head を動かすと、取り消しを使わずにマージまで行けなくなり、R7 で落ちます。見本 `BrokenNoCloseStaleGate` は、gate が approve を決めても前の head の問いを閉じない動きで、R22 で落ちます。
+
 ## 積んだ課題
 
 前の課題の PR の branch の上で起動する課題（ADR-0067 決めたこと 16）を入れてあります。モデルは課題 1 つの一生なので、前の課題はその PR の状態だけを変数で持ちます。`base` はこの課題の branch が載っている所（`main` か、前の課題の branch の `prev`）、`prev` は前の課題の PR（`none`・`waiting`・`merged`・`gone`）、`prevTold` は前の課題がマージされずに終わったことを Chief of Staff に知らせたかです。起動（`ChiefOfStaffStarts`）は、前の課題が main に入っていなければその branch の上に載せます。approve・オーナー待ち・dispatcher のマージ・オーナーのマージは、既定の branch に載った PR だけに起きます。
@@ -146,6 +163,7 @@ R8 は、dispatcher がマージした状態で、gate の答えと head と設�
 - commit は「いまの head」と「それより古いもの」の 2 つだけを見ます。古い commit が何本あっても 1 つにまとめ、動いているレビュアーは見ている commit の集まり（`reviewing`）で表します。CI は head の 1 つの状態（`ci`）で、job ごとの区別はありません。担当が push するのは直すことがあるとき（CI が落ちた・Must fix・gate の直し）だけです。
 - レビューの結果は、Must fix 以上があるかどうかだけです（`result`）。レビュアーの指摘を担当が見送る道、gate が同じ head で 2 度目の Must fix をオーナーに回す道は、gate の答えを選ぶ自由さ（fix・needs_human）にまとめました。
 - 二重に走らない守り（dispatcher の lock・控え）、gate の rate limit、GitHub に聞く間隔（1 分に 1 回）は入れていません。gate の wait は「CI が走っている間は approve しない」で表します。通知の配達は「Chief of Staff に届いた」の 1 ビットです。
-- gate の問い（from: gate）の受け取りは入れていません。問いの変数 `q` は担当の問いだけを表します。`andon issue submit` は前の head について出た gate の問いを数えず、gate が今の head で決めたときに merge が閉じるので、担当が `doing` に戻って head を動かしたあとの `WorkerReady` は gate の問いで止まりません。
+- gate の問い（from: gate）は、受け取られていないかと、どの head について出たかだけを持ちます（`gq`。下の「gate の問い」）。答えの中身と、だれが答えたかは入れていません。gate が判定できずに出す問い（事実にgate の記録の行が無く、head を読めない問い）も入れていません。コードでは submit がこの問いを数え続け、merge も閉じないので、担当が doing に戻ると止まります。
+- gate の問いを閉じる操作（`kanban received`）の失敗は入れていません。コードでは、approve の巡で前の head の問いを閉じるのに失敗しても、記録して先へ進み、同じ巡で自分でマージします。そのあとの片付けは残った問いで断られ、次の巡は閉じ直しません。規則 R22 はこの失敗の無い道だけを見ています。
 - resume は 1 つの死に 1 回までですが、モデルは毎回起こし直します。worktree に commit していない変更があると finish・settle が止まる道も省きました。
 - 「いつか必ず片付く」の形の規則（公平さの仮定が要るもの）は置いていません。

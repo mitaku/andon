@@ -14,7 +14,7 @@ TypeOK ==
     /\ result \in {"none", "old", "clean", "mustfix"}
     /\ headSeen \in BOOLEAN /\ dirty \in BOOLEAN
     /\ fixSent \in BOOLEAN /\ told \in BOOLEAN
-    /\ q \in BOOLEAN /\ cancel \in BOOLEAN /\ mergeAuto \in BOOLEAN
+    /\ q \in BOOLEAN /\ gq \in {"none", "head", "old"} /\ cancel \in BOOLEAN /\ mergeAuto \in BOOLEAN
     /\ moved \in BOOLEAN /\ autoMerged \in BOOLEAN
     /\ ans \in {"none", "cos", "pane"} /\ news \in {"none", "pending", "read"}
     /\ sent \in BOOLEAN /\ twice \in BOOLEAN
@@ -92,5 +92,12 @@ R19_NoGreenWhileStacked == base = "prev" => mark # "ok"
 
 \* R21 知らせるのは、前の課題がマージされずに終わったあとだけ
 R21_ToldOnlyWhenGone == prevTold => prev = "gone"
+
+\* ---- gate の問いの規則 ----
+\* R22 dispatcher が自分でマージするとき、gate の問いは残っていない（前の head の問いは、gate が今の head で approve を決めたときに
+\*     閉じている。残っていると、マージのあとの finish が問いで断る）。モデルは閉じる操作（kanban received）の失敗を写さない。
+\*     コードでは、approve の巡で閉じるのに失敗しても記録して先へ進み、同じ巡でマージするので、この規則は破れうる
+\*     （internal/issue/merge.go closeStaleGateQuestions。README.md の「モデルが省いたもの」）
+R22_NoGateQuestionAtAutoMerge == autoMerged => gq = "none"
 
 ====

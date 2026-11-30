@@ -37,11 +37,11 @@ positions: [merge:Sha, merge:Decision, merge:Retries, merge:Polled]
 transitions:
   - { from: "[*]", to: waiting, on: "review に入った", by: machine }
   - { from: waiting, to: "[*]", on: "PR を出さない課題だった（report.json に pr が無く、課題が報告の課題〈deliverable: report を書いた時点の Chief of Staff が書いた〉か、commit が既定の branch に入っている。gate を回さず fix も送らない。返ったことは collect が通知 report で届ける）", by: machine, command: andon issue merge }
-  - { from: waiting, to: approved, on: "gate を回す（approve・merge auto・委譲の範囲内。§7.2 #4）", by: machine, command: andon issue merge, once: true }
-  - { from: waiting, to: held, on: "gate を回す（approve・merge person か委譲の外。§7.2 #4）", by: machine, command: andon issue merge, once: true }
-  - { from: waiting, to: fix, on: "gate を回す（fix。理由を担当へ hc send。§7.2 #4）", by: machine, command: andon issue merge, once: true }
-  - { from: waiting, to: needs-human, on: "gate を回す（needs_human。問いを出す。§7.2 #4）", by: machine, command: andon issue merge, once: true }
-  - { from: waiting, to: behind, on: "gate を回す（behind。積んだ課題で、今なら approve か needs_human の判定。gate が判定できなかったときも。通知 gate を届け、問いは出さない。§7.2 #4）", by: machine, command: andon issue merge, once: true }
+  - { from: waiting, to: approved, on: "gate を回す（approve・merge auto・委譲の範囲内。前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
+  - { from: waiting, to: held, on: "gate を回す（approve・merge person か委譲の外。前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
+  - { from: waiting, to: fix, on: "gate を回す（fix。理由を担当へ hc send。前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
+  - { from: waiting, to: needs-human, on: "gate を回す（needs_human。前の head の gate の問いを閉じてから、今の head の問いを出す。gate が判定できずに出す問いは head を読めないので、前の head の問いを閉じない。§7.2 #4）", by: machine, command: andon issue merge, once: true }
+  - { from: waiting, to: behind, on: "gate を回す（behind。積んだ課題で、今なら approve か needs_human の判定。gate が判定できなかったときも。通知 gate を届け、問いは出さない。判定できたときは前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
   - { from: waiting, to: checks-pending, on: "gate を回す（wait。PR の head の GitHub の checks が走っている・まだ1つも無い）", by: machine, command: andon issue merge }
   - { from: checks-pending, to: checks-pending, on: "同じ head の checks がまだ走っている・1つも無く github_checks_wait_minutes の内（GraphQL の checks だけを読み、REST を読む gate は回さない）", by: machine }
   - { from: checks-pending, to: waiting, on: "head が動いた・checks が揃った・待ち時間を過ぎた・読めない（その見回りで gate から）", by: machine }
@@ -60,6 +60,7 @@ transitions:
   - { from: held, to: waiting, on: "PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞く。その見回りで今の head の gate から）", by: machine, command: andon issue merge }
   - { from: fix, to: "[*]", on: "担当が直して doing に戻った", by: kanban, command: kanban start }
   - { from: needs-human, to: "[*]", on: "オーナーが答えた", by: person }
+  - { from: needs-human, to: "[*]", on: "担当が doing に戻った（Chief of Staff が rebase か直しを頼み、担当が kanban start。gate の問いは開いたまま残る。担当の andon issue submit は前の head の問いを数えずに通し、次の review の行の gate が今の head で決めたとき〈wait と判定できないときを除く〉に merge が閉じる。gate が判定できずに出した問いは、どの head の問いか読めないので submit が数え、閉じない）", by: kanban, command: kanban start }
   - { from: needs-human, to: waiting, on: "PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞き、前の head の gate の問いを閉じる。その見回りで今の head の gate から）", by: machine, command: andon issue merge }
   - { from: behind, to: waiting, on: "PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞く。その見回りで今の head の gate から）", by: machine, command: andon issue merge }
   - { from: behind, to: waiting, on: "前の課題が kanban で done になり、PR が open（同じ head で 1 回だけ。前の課題が main に入っていれば gate は載せ替えを頼む fix を、マージされずに終わっていれば 1 行目を替えた behind を決める。ADR-0067 決めたこと 12・14）", by: machine, command: andon issue merge }

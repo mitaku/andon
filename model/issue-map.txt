@@ -28,6 +28,7 @@ action GateAsksHuman andon issue ask
 action GateApproves -
 action ChiefOfStaffSendsBack -
 action ChiefOfStaffRevives -
+action WorkerTakesRebase kanban start
 action WorkerTakesFix kanban start
 action DispatcherMerges andon issue finish・ask
 action HumanMergesDecided -
