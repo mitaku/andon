@@ -8,8 +8,10 @@
 # 範囲の外: .github/（オーナーが見る範囲）。例外: このファイルと tests/words-selftest.sh・用語集の「_避ける_」の行・
 #   docs/decisions.md の「語の改め」の段・tests/package/08-writing.sh の用語集の検査の行・
 #   ADR-0022 のオーナーの言葉の引用（「」の中の「席」。オーナーがそう言った）・CHANGELOG.md のバージョンの節（## v…。バージョンを切ったときの記録）
-#   のうち ## v0.0.13 から下。置き換えたのは v0.0.11 の時点だが、v0.0.12 と v0.0.13 の節には、境目が最初の節を追っていた間に
-#   書いた語が残る（CHANGELOG を直すまでの境目）。それより新しいバージョンの節は見る。## v0.0.13 の行が無ければ全部を見る。
+#   のうち、置き換えの時点の ## v0.0.11 から下。それより新しいバージョンの節は見る。## v0.0.11 の行が無ければ全部を見る。
+#   ただし v0.0.12 と v0.0.13 の節（## v0.0.13 の行から下）には、境目が最初の節を追っていた間に書いた語が 3 行残る。
+#   その 3 行（「- **Chief of Staff と担当を起こし直す**:」「- **dispatcher の守りと通知**:」「- **Chief of Staff を起こし直す**:」で
+#   始まる行）の名指しした句だけを外し、同じ行のほかの語は見る。## v0.0.13 の行が無ければ、名指しした句も外さない。
 #   ADR-0013 とその決定のファイルでは、語そのものを挙げた所（「」・``・（）の中、「X→」の形、語の表の「今」の列）だけを
 #   外す。地の文の語は当たる。
 # tests/.task-tmp（tests/isolation が置く一時の置き場。selftest の写しが入る）は見ない。
@@ -26,7 +28,8 @@ paths=(docs package init image internal cmd tests process .claude README.md READ
 existing=()
 for p in "${paths[@]}"; do [ -e "$p" ] && existing+=("$p"); done
 
-words_changelog=$(grep -n -m1 '^## v0\.0\.13\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
+words_changelog=$(grep -n -m1 '^## v0\.0\.11\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
+words_v13=$(grep -n -m1 '^## v0\.0\.13\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
 hits=""
 [ "${#existing[@]}" -gt 0 ] && hits=$(grep -rnHIP "$words" "${existing[@]}" \
   --exclude-dir=.git --exclude-dir=.task-tmp --exclude-dir=node_modules \
@@ -37,8 +40,13 @@ hits=""
     -e '^docs/adr/0022-advisor-and-chief-engineer\.md:[0-9]*:.*「[^」]*席' \
   | awk -F: -v v="${words_changelog:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
   | perl -CSDA -Mutf8 -ne '
-      BEGIN { $w = shift }
+      BEGIN { $w = shift; $h = shift }
       my ($f, $n, $t) = /^([^:]*):(\d+):(.*)$/s or next;
+      if ($f eq "CHANGELOG.md" && $h > 0 && $n >= $h
+          && $t =~ /^- \*\*(?:Chief of Staff と担当を起こし直す|dispatcher の守りと通知|Chief of Staff を起こし直す)\*\*: /) {
+        $t =~ s/\*\*Chief of Staff (?:と担当)?を起こし直す\*\*|`andon chief-of-staff` で起こし直す|boot が起こし直す|提供元のエラー|見回りの合間に起こし直す//g;
+        $t =~ /$w/ or next;                            # v0.0.12・v0.0.13 の節に残る 3 行の名指しした句
+      }
       if ($f =~ m{^docs/(adr/0013-|decisions/2026-11-10-adr-0013-)}) {
         $t =~ s/^\s*\|[^|]*\|//;                      # 語の表の「今」の列
         1 while $t =~ s/「[^「」]*」//g;                 # 引用と、語を挙げた「」（入れ子は内から）
@@ -47,7 +55,7 @@ hits=""
         $t =~ s/[^\s・（「]+→//g;                        # 「費用→コスト」の形
         $t =~ /$w/ or next;
       }
-      print' "$words" || true)
+      print' "$words" "${words_v13:-0}" || true)
 
 if [ -n "$hits" ]; then
   echo "FAIL words: ADR-0013 決めたこと 4 の「今」の語が残る（直したあとの語に置き換える）" >&2
