@@ -6,6 +6,10 @@
 
 - `tr-collect` `andon triage collect` が、片付いた担当の報告の「オーナーに聞くこと」を `question` の項目として出す。`andon triage collect --help` は `--project` の行を持ち、どこで打つかを言わない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/triage.go`、`internal/triage/collect.go`、`internal/triage/memory.go`、`internal/triage/signals.go`
+- `tr-kept` 前の回のトリアージが `keep` にした項目は、集め直すと `andon triage collect` の出力で `kept` に回の数を持ち、`keep` にしていない項目は `kept` を持たない。トリアージの担当はこれで、続けて `keep` の項目を報告の `## Next` の先頭に出す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/collect.go`
+  - 照らす条件 1: `internal/triage/collect.go` の `withKept`。前の記録が keep にした key の項目は、kept に回の数を持つ
+  - 照らす条件 2: `internal/triage/collect.go` の `withKept`。どの記録も keep にしていない key の項目は、kept を持たない
 - `tr-later` Chief of Staff の端末の apply は、`later` に理由のある判断と手作業の `person` を、印 `later`（と `later_until`）を持つオーナーの課題にし、`andon waiting list --json` でその行が `call: false` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`、`internal/triage/verdict.go`
 - `tr-call` `later` が `false` の判断は、印を持たないオーナーの課題になり、`andon waiting list --json` でその行が `call: true` になる。見る道: 検証の担当だけ。
@@ -32,6 +36,7 @@
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh triage <検証する commit>` を打つ。切り離した kanban に、「オーナーに聞くこと」を持つ報告の片付いた担当の課題を 3 つと、トリアージの課題を 2 つ作る。Chief of Staff の端末は `tc`、担当の端末は `tw`。
 - **集める。** `tr-collect` の行に、`andon triage collect` の出力と 3 つの `question` の項目が出る。続く `tr-collect` の行に `andon triage collect --help` が出る。`ok   tr-collect` が2行見えれば動いた。
 - **前の形を読む。** `tr-old-shape` の行に、`later` の無い `person` の断り（「person に later が無い」）と、`keep` だけの判定を `tw` で当てた記録の表が出る。`ok   tr-old-shape` が2行見えれば動いた。
+- **続けて keep を数える。** `tr-kept` の行に、`keep` だけの判定を当てたあとの `andon triage collect` の 3 つの `question` の項目と、その `kept` が出る。`ok   tr-kept` が2行見えれば動いた。
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
@@ -46,7 +51,7 @@
 ## 既に見ている検査
 
 - `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行）
-- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`）
+- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方は `kept_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 
 ## 落とし穴

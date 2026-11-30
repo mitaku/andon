@@ -57,6 +57,22 @@ step "tr-old-shape: person の無い前の形（keep だけ）を担当の端末
   && ok "tr-old-shape: later を持たない前の形の keep だけの判定は、印を書かないので担当の端末でも当たり、記録を 1 つ置く" \
   || fail "tr-old-shape: person の無い前の形の判定が当たらない"
 
+# tr-kept: 前の回で keep にした項目は、集め直すと kept に回の数を持つ。keep の記録の collected は 20 時間より前なので伏せない
+step "tr-kept: keep を当てたあとに andon triage collect を打つ" "$andon" triage collect
+jq -c '[.items[] | {key, kind, kept}]' "$tmp/step.out" 2>/dev/null | sed 's/^/  items: /'
+kq='.kind == "question" and (.text | contains($r))'
+if jq -e --arg r "$run" "[.items[] | select($kq)] | length == 3 and all(.kept == 1)" "$tmp/step.out" >/dev/null; then
+  ok "tr-kept: 前の回で keep にした 3 つの question の項目が kept: 1 を持つ"
+else
+  fail "tr-kept: keep にした項目の kept が 1 でない"
+fi
+# keep にしていない項目（2 つのトリアージの課題の issue）が在り、どれも kept を持たない
+if jq -e --arg r "$run" "[.items[] | select($kq | not)] | length > 0 and all(has(\"kept\") | not)" "$tmp/step.out" >/dev/null; then
+  ok "tr-kept: keep にしていない項目は kept を持たない"
+else
+  fail "tr-kept: keep にしていない項目が kept を持つ"
+fi
+
 # tr-not-cos: 置いておく印を書く apply は、Chief of Staff でない端末では何も書かずに断る
 n0=$(count) r0=$(recs)
 step "tr-not-cos: 担当の端末 tw が、印を書く判定を当てる" env HC_TERMINAL_ID=tw "$andon" triage apply "$t1" \

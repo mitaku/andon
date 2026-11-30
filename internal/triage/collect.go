@@ -40,7 +40,11 @@ type Item struct {
 	// kind: gap の項目だけ: kanban の中の、同じ先を名指した別の課題の申告（ADR-0061 決めたこと 8）。
 	// 担当はこれを読んで、同じ欠けの根拠が別々に 2 件あるか（決めたこと 7）を決める。
 	Prior []PriorGap `json:"prior,omitempty"`
-	path  string     // kind: memory の項目のファイル（apply が消す）
+	// Kept は、前までの記録のうちこの key を keep にした回の数（無ければ欄が無い）。仕分けた key は二度と出ないので、
+	// 出た項目の前の回は全部 keep で、1 以上なら今回も keep にすると続けて 2 回目以上になる。
+	// 担当はこれで、続けて keep の項目を報告の Next の先頭に出す（triage skill §5）。
+	Kept int    `json:"kept,omitempty"`
+	path string // kind: memory の項目のファイル（apply が消す）
 }
 
 type PriorGap struct {
@@ -208,7 +212,26 @@ func (l *ledger) listFrom(records []record, signals []signal.Record) ([]Item, er
 	if err != nil {
 		return nil, err
 	}
-	return prioritize(withoutHeld(items, records, l.now)), nil
+	return prioritize(withKept(withoutHeld(items, records, l.now), records)), nil
+}
+
+// withKept は、前までの記録がその key を keep にした回の数を項目に書く。1つの記録は 1 回と数える。
+// 時刻を読めない記録も数える（伏せるかとは別で、keep にしたことは変わらない）。
+func withKept(items []Item, records []record) []Item {
+	kept := map[string]int{}
+	for _, r := range records {
+		once := map[string]bool{}
+		for _, it := range r.items {
+			if k := it.key(); it.decision() == "keep" && !once[k] {
+				once[k] = true
+				kept[k]++
+			}
+		}
+	}
+	for i := range items {
+		items[i].Kept = kept[items[i].Key]
+	}
+	return items
 }
 
 // withoutHeld は、集めた時刻から keepHold たたない記録が keep にした項目を除く（ADR-0047 決めたこと 19）。
