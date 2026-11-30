@@ -16,7 +16,8 @@
 #   7. 記録を読む道（dispatcher-news・boot・worker-launch〈wl-resume を含む〉・gate の gt-answer）: 偽のセル（パッケージの置き場・HOME・hc・kanban・Claude Code のセッションの記録）で、証拠が足りないときに 0 で終わらない。
 #      drive.sh は検証する commit を省けず、省く・空・短い・16進数でないと 2 で断り、道を動かさない（検証の途中で次の commit が当たっても、新しい間を読まない）
 #      drive.sh は細かい機能ごとの結果を1行ずつ出し、3つ目の引数で名指した細かい機能（見る道が検証の担当だけのもの）だけで 0 と 3 を決める。FAIL は名指しによらず 1
-#   8. 道が名指す細かい機能は、7 に当たる場合（証拠が足りないか中身の違う記録では ok にならない確かめ）を1つ以上持つ。前からの無いものは控えに載せ、控えは減らすだけ
+#   8. 道が名指す細かい機能は、7 に当たる場合（証拠が足りないか中身の違う記録では ok にならない確かめ）を1つ以上持つ。前からの無いものは控えに載せ、控えは減らすだけ。
+#      地図に照らす条件の表（照らす先の Go の関数か地図の文を1行1条件）を持つ細かい機能は、表の行ごとに 7 に当たる場合を持つ。道を変えた細かい機能は表を持つ
 # 使い方: bash tests/verify-andon.sh [--skill <skill の置き場>]（--skill は 6 の写しを見るときだけ。andon は tests/lib/andon.sh が用意し、写しの回にも渡す）
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -518,9 +519,10 @@ if [ "$self" = true ]; then
 fi
 
 # 7. 記録を読む道: 偽のセルで、証拠が足りないときに 0 で終わらない（本物の /opt/andon・HOME・hc には触らない）
-# 8 が当たる場合に数えるのは、7 で本当に走った判定だけ。走った grep -q をそのままの字面で $hits_ran に控える（関数の中と if false の中は控えない）
+# 8 が当たる場合に数えるのは、7 で本当に走った判定だけ。走った grep -q をそのままの字面で $hits_ran に控える（関数の中と if false の中は控えない）。
+# 照らす条件の行を名指す文は、その文の行で走った判定だけを数えるので、行の番号を添えた控えも $hits_ran.lines に書く
 hits_ran=$tmp/hits-ran
-hits_trap='case $BASH_COMMAND in grep\ -q*) printf "%s\n" "$BASH_COMMAND" >>"$hits_ran" ;; esac'
+hits_trap='case $BASH_COMMAND in grep\ -q*) printf "%s\n" "$BASH_COMMAND" >>"$hits_ran"; printf "%s %s\n" "$LINENO" "$BASH_COMMAND" >>"$hits_ran.lines" ;; esac'
 if [ "$self" = true ]; then
   trap "$hits_trap" DEBUG
   c=$tmp/cell; mkdir -p "$c/pkg/bin" "$c/pkg/hooks" "$c/pkg/skills/worker" "$c/pkg/skills/retro" "$c/bin" "$c/home/.agents/skills" "$c/state/andon/dispatcher" "$c/ws"
@@ -1224,7 +1226,10 @@ fi
 #     その語の部品を走らせて確かめる道で、同じ守りが tests/ の下でその部品を走らせることも 7 に 'FAIL <名前>' を書くことも断る。
 #     7 に当たる場合を書けないので、道を変えても控えに残してよい（unnameable）。代わりに、その名前の段・ok・fail の行と段の "$andon" の
 #     呼び出しの数を base より減らすと落ちる（name_marks）。当たる場合は、当てたあとの検証の課題が道を回して見る
-#   当たる場合が、変えた振る舞いを本当に通るか（記録の形だけを見ていないか）と、名前の出ない共通の部品の変更は見ない
+#   - 照らす条件の表: 地図の細かい機能の行の下の「照らす条件 <番号>: <出所>。<条件>」の行。表を持つ細かい機能は、行ごとに、7 の当たる場合の文
+#     （die の文に「照らす条件 <名前> <番号>」と書いて行を名指し、その名前の当たる場合の判定がその文の行で走ったもの）を持つ。base から HEAD までに
+#     道を変えた細かい機能（touched_names。名前を書けないものを除く）は表を持つ。前からある表の無い細かい機能は、道を変えるまで上の1つ以上のまま
+#   当たる場合が、変えた振る舞いを本当に通るか（記録の形だけを見ていないか）と、表が照らす先の条件を書き漏らしていないかと、名前の出ない共通の部品の変更は見ない
 if [ "$self" = true ]; then
   # 控えの名前の - は _ で書き、読むときに - に戻す（tests/ の下に書いてはいけない語を含む名前がある。workflow_test.go の TestWorkflowTrayOnlyInTrayJob）
   hits_allow='
@@ -1417,6 +1422,178 @@ wl_review_brief wl_terminal
     done
     return 1
   }
+  # 照らす条件の表（features/README.md の「照らす条件の表」）。細かい機能の行の下に「  - 照らす条件 <番号>: <出所>。<条件>」を1行1条件で置く。
+  #   出所は Go の関数（`<パス>.go` の `<関数>`）か地図の文（地図の「<引用>」）。7 の当たる場合は、|| die で受ける文の die の文に
+  #   「照らす条件 <名前> <番号>」と書いて、行を名指す
+  # 正規表現は変数に置く（[[ =~ ]] にそのまま書いた # と \" は、tests/shell-and.sh の読み手が読めない）
+  # 番号は字を並べて書く（[0-9] は UTF-8 の locale で全角の数字にも当たる）
+  item_re='^- `([^`]*)`' cond_re='^  - 照らす条件 ([0123456789]+): (.*)$'
+  src_go_re='^`([^`]+\.go)` の `([A-Za-z_][A-Za-z0-9_]*)`。(.*)$' src_map_re='^地図の「([^」]+)」。(.*)$'
+  sec7_re='^# 7\. ' sec8_re='^# 8\. ' cmt_re='^[[:space:]]*#' cont_re='\\$' loop_re='^[[:space:]]*(if|elif|while|until) ' die_re='\|\| die( |$)'
+  # 行を名指す文の判定は、! の無い項は旗 F・x の grep -q、! の付いた項は旗の無い grep -q（-F の '^ok' と -x は、いつも当たらず ! でいつも真になる）
+  pos_re="^grep -q([Fx]*) '([^']*)' <<<\"[\$][a-z_]+\"\$" neg_re="^! grep -q '([^']*)' <<<\"[\$][a-z_]+\"\$"
+  # cond_rows <skill>: 地図の照らす条件の行を「名前<TAB>番号<TAB>出所と条件<TAB>細かい機能の行」で1行ずつ出す。細かい機能の行の下に無い行は
+  #   名前を - にする（read は空の欄を詰める）。「照らす条件」を含むのに行の形に合わない行（全角の字・字下げ・印の違い）は、名前を ? にして出す
+  #   （黙って表から落とさない）。細かい機能の行そのものは数えない
+  cond_rows() {
+    local f l name desc
+    for f in "$1"/features/*.md; do
+      [ "${f##*/}" != README.md ] || continue
+      name= desc=
+      while IFS= read -r l; do
+        if [[ "$l" =~ $item_re ]]; then
+          name=${BASH_REMATCH[1]} desc=$l
+        elif [[ "$l" =~ $cond_re ]]; then
+          printf '%s\t%s\t%s\t%s\n' "${name:--}" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$desc"
+        elif [[ "$l" == *照らす条件* ]]; then
+          printf '?\t0\t%s\t%s\n' "$l" "${name:--}"
+        fi
+      done < <(sed -n '/^## 細かい機能$/,/^## /p' "$f")
+    done
+  }
+  # cond_form <repo> <cond_rows の出力>: 表の形の崩れを1行ずつ出す。番号は細かい機能ごとに 1 からの続き番号。Go の関数は、そのファイルに
+  #   func <関数>( か func (<受け手>) <関数>( で書かれている。地図の文の引用は、その細かい機能の行にそのまま在る。出所のあとの「。」に条件を続ける
+  cond_form() {
+    local name n rest desc prev= want=1 p fn q cond
+    while IFS=$'\t' read -r name n rest desc; do
+      [ -n "$n" ] || continue
+      if [ "$name" = '?' ]; then echo "$desc: 照らす条件の行の形が違う（「  - 照らす条件 <番号>: <出所>。<条件>」で書く。読めない行: $rest）"; continue; fi
+      if [ "$name" = - ]; then echo "照らす条件 $n: 細かい機能の行の下に無い（$rest）"; continue; fi
+      if [ "$name" != "$prev" ]; then want=1 prev=$name; fi
+      [ "$n" = "$want" ] || echo "$name 照らす条件 $n: 番号が 1 からの続き番号でない（ここは $want）"
+      want=$((n + 1))
+      if [[ "$rest" =~ $src_go_re ]]; then
+        p=${BASH_REMATCH[1]} fn=${BASH_REMATCH[2]} cond=${BASH_REMATCH[3]}
+        if [ ! -f "$1/$p" ]; then
+          echo "$name 照らす条件 $n: 出所の $p が repo に無い"
+        elif ! grep -qE "^func (\([^)]*\) )?$fn[[(]" "$1/$p"; then
+          echo "$name 照らす条件 $n: 出所の $p に関数 $fn が無い"
+        fi
+      elif [[ "$rest" =~ $src_map_re ]]; then
+        q=${BASH_REMATCH[1]} cond=${BASH_REMATCH[2]}
+        [[ "$desc" == *"$q"* ]] || echo "$name 照らす条件 $n: 出所の地図の「$q」が、細かい機能の行に無い"
+      else
+        echo "$name 照らす条件 $n: 出所が Go の関数（\`<パス>.go\` の \`<関数>\`）か地図の文（地図の「<引用>」）でないか、出所のあとに「。」が無い"
+        continue
+      fi
+      [ -n "$cond" ] || echo "$name 照らす条件 $n: 出所のあとの「。」に条件が無い"
+    done <<<"$2"
+  }
+  # cond_hits <検査のシェル> <走った grep の行の控え>: 7 の文のうち、if・while でなく || die で受け、die の文で照らす条件を名指す文ごとに、
+  #   名指した行を「HIT<TAB>名前<TAB>番号<TAB>文の行<TAB>判定の並び」か「BAD<TAB>名前<TAB>番号<TAB>文の行<TAB>理由」で出す。HIT は次を全部満たすもの:
+  #   - 引用符の外に || die が1つあり、その前（判定の並び）の引用符の外に ; と || が無い（判定の偽が die に届く）。名指す行は1つだけ
+  #   - 判定の並びを && で割った項に、名前の当たる場合の項がある。! の無い項は旗 F・x の grep -q で、パターンが「FAIL <名前>」か「未確認: <名前>」の
+  #     あとに「:」・空白・「）」を続けるか（-x なら名前で終わってよい）、「結果 <名前> 未確認」「結果 <名前> FAIL」を含む（名前が前の部分で一致する
+  #     別の細かい機能〈rr-ready と rr-ready-refuse〉の行で当たらない）。! の付いた項は旗の無い grep -q で、パターンが「^ok   <名前>」
+  #   - その項の grep が、その文の行で走った（<走った grep の行の控え>。7 の DEBUG の trap が $LINENO と書く。同じ字面の判定がほかの行で走っても、
+  #     走らない分岐の中の文は数えない）
+  cond_hits() {
+    local l i=0 start=0 s= in=false ran
+    ran=$(sed -nE "s/^([0-9]+) grep -q[Fx]* '([^']*)' <<< \"\\\$[a-z_]+\"\$/\1 \2/p" "$2" 2>/dev/null || true)
+    [ -n "$ran" ] || die "$2 に 7 で走った grep の行の控えが無い（照らす条件の確かめが何も見ない）"
+    # cond_stmt <文> <始まりの行> <終わりの行>: 1つの文を読む
+    cond_stmt() {
+      local nq lhs lnq key tags tag name n terms t fl pat L r hit why
+      nq=$(sed -e "s/'[^']*'//g" -e 's/"[^"]*"//g' <<<"$1") # 引用符の中を外した文
+      [[ "$nq" =~ $die_re ]] || return 0
+      [[ ! "$1" =~ $loop_re ]] || return 0
+      tags=$(sed -E 's/^.*\|\| die( |$)//' <<<"$1" | grep -oE '照らす条件 [a-z0-9]+(-[a-z0-9]+)+ [0123456789]+' || true)
+      [ -n "$tags" ] || return 0
+      lhs=$(sed -E 's/\|\| die( .*|$)//' <<<"$1")
+      lnq=$(sed -E 's/\|\| die( .*|$)//' <<<"$nq")
+      why=
+      if [ "$(grep -c . <<<"$tags")" -gt 1 ]; then
+        why='1つの文が照らす条件を2つ以上名指す（1つの文が名指す行は1つ。行ごとに、その行の条件だけを崩した入力の文を書く）'
+      elif [[ "$lnq" == *';'* || "$lnq" == *'||'* ]]; then
+        why='die より前に ; か || があり、判定の偽が die に届かない（判定は && だけでつなぎ、|| die で受ける）'
+      fi
+      terms=$(sed 's/ && /\n/g' <<<"$lhs" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+      # 文の ! の無い grep のパターンを、0x1f で区切って並べる（cond_gaps が行どうしを見分ける）
+      key=
+      while IFS= read -r t; do
+        if [[ "$t" =~ $pos_re ]]; then key+=${BASH_REMATCH[2]}$'\037'; fi
+      done <<<"$terms"
+      while read -r tag name n; do
+        if [ -n "$why" ]; then printf 'BAD\t%s\t%s\t%s\t%s\n' "$name" "$n" "$2" "$why"; continue; fi
+        hit=false
+        while IFS= read -r t; do
+          pat=
+          if [[ "$t" =~ $pos_re ]]; then
+            fl=${BASH_REMATCH[1]} pat=${BASH_REMATCH[2]}
+            if ! grep -qE "(FAIL $name|未確認: $name)(:| |）)|結果 $name (未確認|FAIL)" <<<"$pat" \
+              && ! { [[ "$fl" == *x* ]] && grep -qE "(FAIL|未確認:) $name\$" <<<"$pat"; }; then
+              pat=
+            fi
+          elif [[ "$t" =~ $neg_re ]]; then
+            pat=${BASH_REMATCH[1]}
+            grep -qE "^\\^ok   $name([^a-z0-9-]|\$)" <<<"$pat" || pat=
+          fi
+          [ -n "$pat" ] || continue
+          while read -r L r; do
+            if [ "$r" = "$pat" ] && ((L >= $2 && L <= $3)); then hit=true; fi
+          done <<<"$ran"
+        done <<<"$terms"
+        if $hit; then
+          printf 'HIT\t%s\t%s\t%s\t%s\n' "$name" "$n" "$2" "$key"
+        else
+          printf 'BAD\t%s\t%s\t%s\t%s\n' "$name" "$n" "$2" "その文に $name の当たる場合の判定（FAIL か未確認を求める grep か、ok でないことを求める grep）が無いか、その判定が走っていない"
+        fi
+      done <<<"$tags"
+    }
+    while IFS= read -r l || [ -n "$l" ]; do
+      i=$((i + 1))
+      if [[ "$l" =~ $sec7_re ]]; then in=true; continue; fi
+      if [[ "$l" =~ $sec8_re ]]; then break; fi
+      $in || continue
+      [[ ! "$l" =~ $cmt_re ]] || continue
+      [ -n "$s" ] || start=$i
+      if [[ "$l" =~ $cont_re ]]; then s+=${l%\\}; continue; fi
+      s+=$l
+      cond_stmt "$s" "$start" "$i"
+      s=
+    done <"$1"
+  }
+  # cond_gaps <cond_rows の出力> <cond_hits の出力> <道を変えた細かい機能の名前>: 足りないものを1行ずつ出す。
+  #   道を変えた細かい機能（名前を書けないものを除く）は表を持つ。表の行（名前を書けない細かい機能を除く）ごとに HIT がある。
+  #   照らす条件を名指す文は BAD でなく、名指す行は表に在る。行の HIT は、その文の ! の無い grep のパターンのどれかが、同じ細かい機能のほかの行を
+  #   名指す HIT のパターンのどれにも含まれないときだけ数える（ほかの行を名指す HIT が無ければ数える）。含まれるパターンだけの判定は、ほかの行の
+  #   条件で落ちた出力でも通る（'FAIL x:' は 'FAIL x: 理由' の出力で通り、同じ判定を写して番号だけ変えても通る）。行の条件で出る理由の文をパターンに書く
+  cond_gaps() {
+    local name n rest desc st L info k own others p
+    local -a ps
+    while read -r name; do
+      [ -n "$name" ] || continue
+      ! unnameable "$name" || continue
+      grep -qxF -- "$name" <<<"$(cut -f1 <<<"$1")" \
+        || echo "$name: 道を変えたのに、地図に照らす条件の表が無い（細かい機能の行の下に「照らす条件 <番号>: <出所>。<条件>」を1行1条件で書き、行ごとに 7 に当たる場合を書く）"
+    done <<<"$3"
+    while IFS=$'\t' read -r name n rest desc; do
+      [ "$name" != - ] && [ "$name" != '?' ] && [ -n "$n" ] || continue
+      ! unnameable "$name" || continue
+      own=false
+      # 同じ名前のほかの行の HIT のパターン（1行に1つ）
+      others=$(awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 != x { print $5 }' <<<"$2" | tr '\037' '\n' | grep . || true)
+      while IFS=$'\t' read -r st L k; do
+        [ -n "$st" ] || continue
+        if [ -z "$others" ]; then own=true; continue; fi
+        IFS=$'\037' read -ra ps <<<"$k"
+        for p in "${ps[@]}"; do
+          if [ -n "$p" ] && ! grep -qF -- "$p" <<<"$others"; then own=true; fi
+        done
+      done < <(awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 == x { print $1 "\t" $4 "\t" $5 }' <<<"$2")
+      if [ "$own" = true ]; then continue; fi
+      if awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 == x { f = 1 } END { exit !f }' <<<"$2"; then
+        echo "$name 照らす条件 $n: 7 の当たる場合の判定のパターンが、どれも同じ細かい機能のほかの行の当たる場合のパターンに含まれる（ほかの行の条件で落ちた出力でも通る。その行の条件で出る理由の文をパターンに書く）"
+      else
+        echo "$name 照らす条件 $n: 7 に当たる場合が無い（$rest。この条件だけを崩した入力で道を動かし、$name が ok にならない判定の die の文に「照らす条件 $name $n」と書く）"
+      fi
+    done <<<"$1"
+    while IFS=$'\t' read -r st name n L info; do
+      [ -n "$st" ] || continue
+      if [ "$st" = BAD ]; then echo "$name 照らす条件 $n: 7 の $L 行の文が名指すが、$info"; fi
+      grep -qxF -- "$name"$'\t'"$n" <<<"$(cut -f1,2 <<<"$1")" || echo "$name 照らす条件 $n: 7 の $L 行の文が名指すが、地図の表に無い"
+    done <<<"$2"
+  }
   hits=$(hit_names "$skill" tests/verify-andon.sh "$hits_ran")
   allow=$(tr ' _' '\n-' <<<"$hits_allow" | grep . || true)
   [ "$(allow_of <tests/verify-andon.sh)" = "$allow" ] || die "控え hits_allow を検査のシェルから読み直せない（base の控えと比べられない）"
@@ -1436,6 +1613,114 @@ wl_review_brief wl_terminal
   [ -z "$gaps" ] || die "当たる場合の確かめが足りない（道が名指す細かい機能は、7 の偽のセルで、証拠が足りないか中身の違う記録では ok にならないことを確かめる。SKILL.md の 6）:
 $gaps"
   ok "verify-andon: 道が名指す細かい機能 $(grep -c . <<<"$hits") 件のうち、7 に当たる場合を持つものは $(grep -c '^HIT ' <<<"$hits") 件で、ほかは前からの控え $(grep -c . <<<"$allow") 件"
+
+  # 照らす条件の表: 形を確かめ、表の行ごとに 7 に当たる場合を求め、道を変えた細かい機能（名前を書けないものを除く）に表を求める。
+  # 表の無い細かい機能は、上の「細かい機能ごとに当たる場合が1つ以上」のまま（前からの細かい機能は、道を変えたときに表を書く）
+  rows=$(cond_rows "$skill")
+  chits=$(cond_hits tests/verify-andon.sh "$hits_ran.lines")
+  cgaps=$(cond_form "$root" "$rows"; cond_gaps "$rows" "$chits" "$touched")
+  [ -z "$cgaps" ] || die "照らす条件の表が足りない（ok を出す道を足すか変えた細かい機能は、地図に照らす先の条件の表を持ち、7 は表の行ごとに当たる場合を持つ。SKILL.md の 6）:
+$cgaps"
+  ok "verify-andon: 照らす条件の表は $(grep -c . <<<"$rows" || true) 行で、行ごとに 7 に当たる場合がある。道を変えた細かい機能 $(grep -c . <<<"$touched" || true) 件は表を持つ（名前を書けないものを除く）"
+
+  # 自分の確かめ: 照らす条件の表の写しと 7 の写しで、表の行の当たる場合を消す・走らない分岐に置く・別の名前の判定に添える・数えない形にする・
+  # 表に無い行を名指す・道を変えたのに表を書かない・形を崩すと、名前と行つきで落ちる。そのままの写しでは落ちない
+  cr=$tmp/cond; mkdir -p "$cr/s/features" "$cr/r/internal/x"
+  printf '%s\n' 'package x' 'type view struct{}' 'func (v view) of() bool { return true }' 'func Check[T any](t T) bool { return true }' >"$cr/r/internal/x/x.go"
+  printf '%s\n' '## 細かい機能' '- `xx-a` 一つ目。前の課題が review にいて、報告の commit と同じ。見る道: 検証の担当だけ。' '  - 見るファイル: `internal/x/x.go`' \
+    '  - 照らす条件 1: `internal/x/x.go` の `of`。前の課題が review にいる' '  - 照らす条件 2: 地図の「報告の commit と同じ」。stacked_base が前の課題の報告の commit と同じ' \
+    '- `xx-b` 二つ目。見る道: 検証の担当だけ。' '  - 照らす条件 1: `internal/x/x.go` の `Check`。b の条件' '## 辿り着き方（利用者から）' >"$cr/s/features/x.md"
+  # 写しの 7 と 8 の見出しは行頭の | を外して作る（この検査のシェルの 7 の読み方に、写しの行を混ぜない）
+  sed 's/^|//' >"$cr/t.sh" <<'EOS'
+|# 7. 写し
+  jrc=1 jout='FAIL xx-a: x reason two
+FAIL xx-b: y'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL xx-a:' <<<"$jout" || die "a の 1（照らす条件 xx-a 1）"
+  [ "$jrc" = 1 ] \
+    && ! grep -q '^ok   xx-a' <<<"$jout" && grep -qF 'reason two' <<<"$jout" || die "a の 2（照らす条件 xx-a 2）"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL xx-b: y' <<<"$jout" || die "b（照らす条件 xx-b 1）"
+|# 8. 写し
+EOS
+  # cond_run <写しの 7> <道を変えた細かい機能>: 写しを 7 と同じ trap の下で走らせ（source した写しの行の番号を控える）、
+  #   写しの地図（$cr/s）の cond_form と cond_gaps の足りないものを出す
+  cond_run() {
+    local r
+    rm -f "$cr/ran" "$cr/ran.lines"
+    bash -c 'set -T; die() { :; }; hits_ran=$1; trap "$2" DEBUG; source "$3"' _ "$cr/ran" "$hits_trap" "$1" || die "写し $1 を trap の下で走らせられない"
+    r=$(cond_rows "$cr/s")
+    cond_form "$cr/r" "$r"
+    cond_gaps "$r" "$(cond_hits "$1" "$cr/ran.lines")" "$2"
+  }
+  g=$(cond_run "$cr/t.sh" xx-a)
+  [ -z "$g" ] || die "照らす条件の表の写しをそのままにして落ちる: $g"
+  # want_gap <足りないものの1行> <写しの 7> <道を変えた細かい機能>: 写しで、その1行が出る
+  want_gap() {
+    local g
+    g=$(cond_run "$2" "$3")
+    grep -qF -- "$1" <<<"$g" || die "照らす条件の表の写しで「$1」が出ない: $g"
+  }
+  sed '/照らす条件 xx-a 2/d; /^  \[ "\$jrc" = 1 \] \\$/d' "$cr/t.sh" >"$cr/t-a.sh"
+  grep -qF 'FAIL xx-a' "$cr/t-a.sh" && ! grep -qF '照らす条件 xx-a 2' "$cr/t-a.sh" || die "写し t-a の xx-a 2 の当たる場合を消せない（自分の確かめが何も見ない）"
+  want_gap 'xx-a 照らす条件 2: 7 に当たる場合が無い' "$cr/t-a.sh" ''
+  # 走らない分岐の中の文は、同じ字面の判定がほかの行で走っても数えない
+  sed -e 's/^  \[ "\$jrc" = 1 \] && grep -qF .FAIL xx-b: y.*$/  if false; then\n&\n  fi/' \
+    -e "/^# 8\\. /i\\  grep -qF 'FAIL xx-b: y' <<<\"\$jout\" || die x" "$cr/t.sh" >"$cr/t-b.sh"
+  grep -qxF '  if false; then' "$cr/t-b.sh" || die "写し t-b の xx-b を走らない分岐に置けない（自分の確かめが何も見ない）"
+  want_gap 'xx-b 照らす条件 1: 7 の 8 行の文が名指すが' "$cr/t-b.sh" ''
+  want_gap 'xx-b 照らす条件 1: 7 に当たる場合が無い' "$cr/t-b.sh" ''
+  # 別の名前の判定に添えた名指し・二重引用符のパターン・|| true の文は数えない
+  sed "s/grep -qF 'FAIL xx-b: y'/grep -qF 'FAIL xx-a'/" "$cr/t.sh" >"$cr/t-c.sh"
+  want_gap 'xx-b 照らす条件 1: 7 の 7 行の文が名指すが' "$cr/t-c.sh" ''
+  sed "s/grep -qF 'FAIL xx-b: y'/grep -qF \"FAIL xx-b: y\"/" "$cr/t.sh" >"$cr/t-d.sh"
+  want_gap 'xx-b 照らす条件 1: 7 の 7 行の文が名指すが' "$cr/t-d.sh" ''
+  sed 's/|| die "b（照らす条件 xx-b 1）"/|| true # 照らす条件 xx-b 1/' "$cr/t.sh" >"$cr/t-e.sh"
+  want_gap 'xx-b 照らす条件 1: 7 に当たる場合が無い' "$cr/t-e.sh" ''
+  # 偽が die に届かない判定は数えない: -F の '^ok'・-x の ok（いつも当たらず ! でいつも真）、; のあとの die、途中の ||、引用符の中の || die
+  # 置き換えの式と出るべき1行は @@ で区切る（式と1行に | が入る）
+  for bad in "s/! grep -q '^ok   xx-a'/! grep -qF '^ok   xx-a'/@@xx-a 照らす条件 2: 7 の 5 行の文が名指すが" \
+    "s/! grep -q '^ok   xx-a'/! grep -qx '^ok   xx-a'/@@xx-a 照らす条件 2: 7 の 5 行の文が名指すが" \
+    "s/^  \[ \"\$jrc\" = 1 \] && grep -qF 'FAIL xx-b: y' <<<\"\$jout\"/  grep -qF 'FAIL xx-b: y' <<<\"\$jout\" \&\& :; [ \"\$jrc\" = 1 ]/@@xx-b 照らす条件 1: 7 の 7 行の文が名指すが、die より前に ; か ||" \
+    "s/^  \[ \"\$jrc\" = 1 \] && grep -qF 'FAIL xx-b: y' <<<\"\$jout\"/  grep -qF 'FAIL xx-b: y' <<<\"\$jout\" || true \&\& [ -n \"\$jout\" ]/@@xx-b 照らす条件 1: 7 の 7 行の文が名指すが、die より前に ; か ||" \
+    "s/ || die \"b（照らす条件 xx-b 1）\"/ \&\& echo \"|| die (照らす条件 xx-b 1)\"/@@xx-b 照らす条件 1: 7 に当たる場合が無い"; do
+    sed "${bad%%@@*}" "$cr/t.sh" >"$cr/t-g.sh"
+    ! cmp -s "$cr/t.sh" "$cr/t-g.sh" || die "写し t-g を崩せない（${bad%%@@*}。自分の確かめが何も見ない）"
+    want_gap "${bad#*@@}" "$cr/t-g.sh" ''
+  done
+  # 名前が前の部分で一致する別の細かい機能（xx-b と xx-b-old）の FAIL で当たるパターンは数えない
+  sed "s/grep -qF 'FAIL xx-b: y'/grep -qF 'FAIL xx-b'/" "$cr/t.sh" >"$cr/t-h.sh"
+  want_gap 'xx-b 照らす条件 1: 7 の 7 行の文が名指すが' "$cr/t-h.sh" ''
+  # 1つの文で行を2つ名指す・同じ判定を写して行の番号だけ変えると、行ごとの当たる場合にならない
+  sed -e '/照らす条件 xx-a 2/d; /^  \[ "\$jrc" = 1 \] \\$/d' -e 's/（照らす条件 xx-a 1）/（照らす条件 xx-a 1、照らす条件 xx-a 2）/' "$cr/t.sh" >"$cr/t-i.sh"
+  want_gap 'xx-a 照らす条件 2: 7 の 4 行の文が名指すが、1つの文が照らす条件を2つ以上名指す' "$cr/t-i.sh" ''
+  sed -e '/照らす条件 xx-a 2/d; /^  \[ "\$jrc" = 1 \] \\$/d' -e "/照らす条件 xx-a 1/{p;s/xx-a 1/xx-a 2/}" "$cr/t.sh" >"$cr/t-j.sh"
+  grep -qF '照らす条件 xx-a 2' "$cr/t-j.sh" || die "写し t-j に同じ判定の写しを作れない（自分の確かめが何も見ない）"
+  want_gap 'xx-a 照らす条件 2: 7 の当たる場合の判定のパターンが、どれも同じ細かい機能のほかの行' "$cr/t-j.sh" ''
+  # ほかの行のパターンに含まれる短いパターンだけの判定（'FAIL xx-a:' と 'FAIL xx-a: x'）は、ほかの行の条件で落ちた出力でも通るので数えない
+  sed "s/grep -qF 'reason two'/grep -qF 'FAIL xx-a: x'/" "$cr/t.sh" >"$cr/t-k.sh"
+  ! cmp -s "$cr/t.sh" "$cr/t-k.sh" || die "写し t-k を崩せない（自分の確かめが何も見ない）"
+  want_gap 'xx-a 照らす条件 1: 7 の当たる場合の判定のパターンが、どれも同じ細かい機能のほかの行' "$cr/t-k.sh" ''
+  [ -z "$(cond_run "$cr/t-k.sh" '' | grep -F 'xx-a 照らす条件 2:' || true)" ] || die "長いパターンの行まで、短いパターンの行に含まれるとして落とす"
+  # 表に無い行を名指す・道を変えたのに表が無い（名前を書けない細かい機能には求めない）
+  sed 's/照らす条件 xx-b 1/照らす条件 xx-b 2/' "$cr/t.sh" >"$cr/t-f.sh"
+  want_gap 'xx-b 照らす条件 2: 7 の 7 行の文が名指すが、地図の表に無い' "$cr/t-f.sh" ''
+  want_gap 'xx-c: 道を変えたのに、地図に照らす条件の表が無い' "$cr/t.sh" $'xx-a\nxx-c'
+  [ -z "$(cond_run "$cr/t.sh" "dg-$w")" ] || die "名前を書けない細かい機能の道を変えて、照らす条件の表を求める"
+  # 形の崩れ: 無い関数・無いパス・細かい機能の行に無い引用・続かない番号・「。」の無い出所・細かい機能の行の下に無い行・
+  # 最後の行の全角のコロン・全角の数字・字下げ・印の違い（最後の行は、続き番号の確かめでは拾えない）
+  cp "$cr/s/features/x.md" "$cr/x.md"
+  for bad in "s/の \`of\`。/の \`Nope\`。/|出所の internal/x/x.go に関数 Nope が無い" "s/\`internal\/x\/x.go\` の \`Check\`/\`internal\/x\/y.go\` の \`Check\`/|出所の internal/x/y.go が repo に無い" \
+    "s/地図の「報告の commit と同じ」/地図の「報告の head と同じ」/|出所の地図の「報告の head と同じ」が、細かい機能の行に無い" "s/照らす条件 2:/照らす条件 3:/|xx-a 照らす条件 3: 番号が 1 からの続き番号でない" \
+    "s/の \`Check\`。b の条件/の \`Check\` b の条件/|xx-b 照らす条件 1: 出所が Go の関数" "s/^## 細かい機能\$/&\n  - 照らす条件 1: \`internal\/x\/x.go\` の \`of\`。前/|照らす条件 1: 細かい機能の行の下に無い" \
+    "s/^  - 照らす条件 1: \`internal\/x\/x.go\` の \`Check\`/  - 照らす条件 1：\`internal\/x\/x.go\` の \`Check\`/|xx-b: 照らす条件の行の形が違う" \
+    "s/^  - 照らす条件 1: \`internal\/x\/x.go\` の \`Check\`/  - 照らす条件 １: \`internal\/x\/x.go\` の \`Check\`/|xx-b: 照らす条件の行の形が違う" \
+    "s/^  - 照らす条件 1: \`internal\/x\/x.go\` の \`Check\`/    - 照らす条件 1: \`internal\/x\/x.go\` の \`Check\`/|xx-b: 照らす条件の行の形が違う" \
+    "s/^  - 照らす条件 1: \`internal\/x\/x.go\` の \`Check\`/  * 照らす条件 1 : \`internal\/x\/x.go\` の \`Check\`/|xx-b: 照らす条件の行の形が違う"; do
+    sed "${bad%%|*}" "$cr/x.md" >"$cr/s/features/x.md"
+    ! cmp -s "$cr/x.md" "$cr/s/features/x.md" || die "照らす条件の表の写しを崩せない（${bad%%|*}。自分の確かめが何も見ない）"
+    want_gap "${bad#*|}" "$cr/t.sh" ''
+  done
+  cp "$cr/x.md" "$cr/s/features/x.md"
+  ok "verify-andon: 照らす条件の表は、行の当たる場合を消す・走らない分岐に置く・別の名前の判定や数えない形に添える・表に無い行を名指す・道を変えたのに表を書かない・形を崩すと名前と行つきで落ち、名前を書けない細かい機能には表を求めない"
 
   # 自分の確かめ: 名前を書けない細かい機能（dg-$w）の道を変えたとき、ok の行・publish の段・段の andon の呼び出しを消した写しで落ち、
   # そのままの写しでは落ちない
