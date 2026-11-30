@@ -8,7 +8,8 @@
 
 | きっかけ | 種類 | 中身 | 最初の手順 |
 |---|---|---|---|
-| patrol | 間隔 | 1 分ごと | `look` |
+| patrol-idle-1min | 間隔 | 1 分ごと | `look` |
+| patrol-busy-5s | 出来事 |  | `look` |
 | estimate | 通知 | 通知 `estimate` | `read` |
 | stalled | 通知 | 通知 `stalled` | `read` |
 | error | 通知 | 通知 `error` | `read` |
@@ -23,7 +24,8 @@ flowchart LR
   classDef ai fill:#dcfce7,stroke:#15803d,color:#052e16
   classDef person fill:#fef3c7,stroke:#b45309,color:#3b1d02
   classDef event fill:#f3f4f6,stroke:#4b5563,color:#111827
-  t_patrol(("patrol")):::event
+  t_patrol_idle_1min(("patrol-idle-1min")):::event
+  t_patrol_busy_5s(("patrol-busy-5s")):::event
   t_estimate(("estimate")):::event
   t_stalled(("stalled")):::event
   t_error(("error")):::event
@@ -41,7 +43,8 @@ flowchart LR
     s_tell("オーナーへ知らせる"):::ai
     s_done("見るだけで終える"):::ai
   end
-  t_patrol --> s_look
+  t_patrol_idle_1min --> s_look
+  t_patrol_busy_5s --> s_look
   t_estimate --> s_read
   t_stalled --> s_read
   t_error --> s_read

@@ -1,12 +1,15 @@
-# patrol は dispatcher の見回り（andon dispatcher run）。間隔は設定でなくコードの定数で、every は分の整数なので、動いている間の 5 秒は look の title に書く（every の 1 は無いときの間隔）。
+# patrol は dispatcher の見回り（andon dispatcher run）。間隔は設定でなくコードの定数で、every は分の整数なので 5 秒は書けない。そこで、動いている課題か届ける待ちがある間の 5 秒ごとは event の patrol-busy-5s に分け、名前で条件を示す。every の 1 は無いときの間隔の patrol-idle-1min。
 # 見守りの段は ADR-0014 のまま（ADR-0017 決めたこと 9）。担当には送らない・止めない。
 name: watch
 title: 見守り（Watch）
 purpose: 担当の進みを見て、ズレたときだけ CoS が手を打つ
 triggers:
-  - name: patrol
+  - name: patrol-idle-1min
     kind: interval
     every: 1
+    start: look
+  - name: patrol-busy-5s
+    kind: event
     start: look
   - name: estimate
     kind: notification
