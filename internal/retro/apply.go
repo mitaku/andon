@@ -162,12 +162,13 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 	}
 	var plans []plan
 	dropped := []Dropped{}
+	andon := andonRepos(p.Patterns)
 	for _, x := range p.Patterns {
 		if x.Decision == "drop" {
 			dropped = append(dropped, Dropped{Pattern: x.ID, Reason: x.Reason})
 			continue
 		}
-		plans = append(plans, planOf(id, x, col, repos, l.Dir))
+		plans = append(plans, planOf(id, x, col, repos, l.Dir, andon))
 	}
 	if dry {
 		out := map[string]any{"retro": id, "issues": plans, "dropped": dropped}
@@ -356,7 +357,7 @@ func list(ids []string) string {
 
 // planOf は fix のパターン1つから足す課題を組む。直す先が Andon のパッケージで、その repo をこのプロジェクトが持たなければ
 // オーナーの課題（決めたこと 2）。依頼書には要約・根拠・直す先・期待する効果・リスクを入れ、オーナーが打った文の本文は写さない。
-func planOf(retro string, x Pattern, in *Input, repos []string, dir string) plan {
+func planOf(retro string, x Pattern, in *Input, repos []string, dir string, andon []string) plan {
 	pl := plan{Pattern: x.ID, Who: "worker", Title: x.Summary, Repo: x.Target.Repo}
 	if toOwner(x.Target, repos) {
 		pl.Who, pl.Repo = "person", ""
@@ -381,7 +382,7 @@ func planOf(retro string, x Pattern, in *Input, repos []string, dir string) plan
 	}
 	fmt.Fprintf(&b, "なぜ: 同じことが繰り返し起きている。1回だけの出来事ではない（根拠の数は command が確かめた）。\n")
 	fmt.Fprintf(&b, "直す先: %s の段で%s。%s の %s。", levelName[x.Level], actionName[x.Action], where, strings.Join(x.Target.Paths, "・"))
-	if rel := relatedOf(x.Target); len(rel) > 0 {
+	if rel := relatedOf(x.Target, andon); len(rel) > 0 {
 		var ss []string
 		for _, r := range rel {
 			ss = append(ss, r.path+"（"+r.what+"）")

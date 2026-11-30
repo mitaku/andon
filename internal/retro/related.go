@@ -40,9 +40,10 @@ var relatedTable = []related{
 }
 
 // relatedOf は、Andon の直す先の paths に当たる組の写しのうち、paths に無いものを表の順に返す（同じ所は1回だけ）。
-// 案件の repo（kind: project）は Andon の決まりを持たないので返さない。
-func relatedOf(t Target) []relatedPath {
-	if t.Kind != "andon" {
+// Andon の直す先は、kind: andon と、同じ一覧の kind: andon が repo に書いた repo への kind: project の直し（Andon を開発する
+// プロジェクトでは、Andon の repo のテストや AGENTS.md を kind: project で書くことがある）。ほかの案件の repo は Andon の決まりを持たないので返さない。
+func relatedOf(t Target, andon []string) []relatedPath {
+	if t.Kind != "andon" && (t.Repo == "" || !slices.Contains(andon, t.Repo)) {
 		return nil
 	}
 	var out []relatedPath
@@ -62,6 +63,17 @@ func relatedOf(t Target) []relatedPath {
 }
 
 // covers は、表の所 from が paths の1つ p に当たるか。from が / で終わればその下と、フォルダそのもの（末尾の / の有無を問わない）。
+// andonRepos は、一覧の kind: andon のパターンが repo に書いた repo（重なりなし）。
+func andonRepos(ps []Pattern) []string {
+	var out []string
+	for _, x := range ps {
+		if x.Target.Kind == "andon" && x.Target.Repo != "" && !slices.Contains(out, x.Target.Repo) {
+			out = append(out, x.Target.Repo)
+		}
+	}
+	return out
+}
+
 func covers(from, p string) bool {
 	p = strings.TrimPrefix(p, "./")
 	if dir, ok := strings.CutSuffix(from, "/"); ok {
