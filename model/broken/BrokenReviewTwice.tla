@@ -10,9 +10,11 @@ BrokenReviewerStarts ==
     /\ status = "doing" /\ worker = "live" /\ pr = "open"
     /\ "head" \notin reviewing /\ ~headSeen
     /\ reviewing' = reviewing \cup {"head"}
-    /\ UNCHANGED <<status, worker, wt, pr, ci, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
+\* rebase を頼まれて doing に戻る行動（WorkerTakesRebase）は並べない。この見本は衝突の無い rebase（WorkerRebasesSamePatch）を並べて
+\* いないので、doing に戻ると push する手が無く、見本が壊したものと別の理由で R7 に落ちるため
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR

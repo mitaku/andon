@@ -13,7 +13,7 @@ BrokenGateSaysBehind ==
     /\ ci \in {"passed", "none"} /\ result \in {"clean", "mustfix"}
     /\ gate' = "behind" /\ told' = FALSE /\ moved' = FALSE
     /\ prevTold' = (prev = "gone")
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, cancel, mergeAuto, autoMerged, qVars>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, gq, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge, base, prev>>
 
 BrokenNext ==
@@ -22,7 +22,7 @@ BrokenNext ==
     \/ CIFinishes \/ WorkerPushes \/ WorkerRebasesSamePatch
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
-    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesFix \/ DispatcherMerges
+    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ DispatcherMerges
     \/ HumanMergesDecided \/ HumanMergesEarly
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges

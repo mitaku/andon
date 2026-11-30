@@ -8,7 +8,7 @@ BrokenOwnerAnswersInPane ==
     /\ UNCHANGED stackVars
     /\ q /\ status # "done"
     /\ ans' = "pane" /\ twice' = (twice \/ ans # "none")
-    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, news, sent>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, news, sent>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
 BrokenNext ==
@@ -17,7 +17,7 @@ BrokenNext ==
     \/ CIFinishes \/ WorkerPushes \/ WorkerRebasesSamePatch
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
-    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesFix \/ DispatcherMerges
+    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ DispatcherMerges
     \/ HumanMergesDecided \/ HumanMergesEarly
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges

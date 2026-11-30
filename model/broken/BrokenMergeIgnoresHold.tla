@@ -12,12 +12,12 @@ BrokenDispatcherMerges ==
     /\ (required => mark = "ok")
     /\ badMerge' = (badMerge \/ hold)
     /\ pr' = "merged" /\ autoMerged' = TRUE
-    /\ IF q
+    /\ IF q \/ gq # "none"
        THEN /\ told' = TRUE
             /\ UNCHANGED <<status, worker, wt, reviewVars, qVars>>
        ELSE /\ Finish
             /\ UNCHANGED told
-    /\ UNCHANGED <<gate, fixSent, q, cancel, mergeAuto, moved, qVars>>
+    /\ UNCHANGED <<gate, fixSent, q, gq, cancel, mergeAuto, moved, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel>>
 
 \* 判定を捨てるのが次の巡（holdDecision）で、止める歩みとは別だと見る: 止めても gate の判定は残る
@@ -26,7 +26,7 @@ HoldsKeepingDecision ==
     /\ status \in {"doing", "review"} /\ pr \in {"open", "closed"} /\ ~hold
     /\ hold' = TRUE
     /\ mark' = IF mark = "ok" THEN "held" ELSE mark
-    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, required, rel, badMerge>>
+    /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, required, rel, badMerge>>
 
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
@@ -34,7 +34,7 @@ BrokenNext ==
     \/ CIFinishes \/ WorkerPushes
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
-    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesFix \/ BrokenDispatcherMerges
+    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ BrokenDispatcherMerges
     \/ HumanMergesDecided \/ HumanMergesEarly
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
