@@ -208,6 +208,68 @@ var reportHeadingRe = regexp.MustCompile(`^##[ \t]+Report[ \t]*$`)
 // fenceRe はコードフェンスの行（行頭の空白 3 つまでと、``` か ~~~ を 3 つ以上）。
 var fenceRe = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 
+// rebuttalRe は反論の段の行（worker skill §7 の書式「反論: <サブエージェントで／自分で>。疑い N 件 …」）。
+// 行頭の 3 字までの字下げ・箇条の印・太字の印、全角のコロン、疑いと件数のあいだの語（「は」「の major 以上は」など。同じ文の中の 20 字まで）の揺れは受ける。
+// 件数を数字で書いていない行（雛形の「疑い N 件」のまま・「反論: 済み」）は、反論の段を通した行と読まない。
+// 4 字以上の字下げかタブで始まる行は Markdown のコードブロックで、画面に反論の行として出ないので読まない。
+var rebuttalRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?反論[ \t]*(?:\*\*)?[:：](?:\*\*)?.*疑い[^。]{0,20}?[0-9０-９]+[ \t]*件`)
+
+// sectionRe は報告の節を閉じる見出しの行（「#」を 1〜2 個と空白か行の終わり）。「###」からは「## Report」の中の小見出しで、節を閉じない。
+var sectionRe = regexp.MustCompile(`^ {0,3}#{1,2}([ \t]|$)`)
+
+// hasRebuttal は、報告の「## Report」の節（次の「#」か「##」の見出しまで）に反論の段の行があるかを見る。
+// コードフェンスの中の行は数えない（checkReportHeading と同じ読み方。閉じないフェンスは終わりまで続く）。
+// HTML の注釈（<!-- から --> まで。行をまたいでよい）の中も画面に出ないので数えない。フェンスの中の <!-- は字のままで、注釈を始めない
+func hasRebuttal(md string) bool {
+	fence, in, comment := "", false, false
+	for _, line := range strings.Split(md, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if fence == "" {
+			line, comment = stripComments(line, comment)
+		}
+		if m := fenceRe.FindStringSubmatch(line); m != nil {
+			switch {
+			case fence == "":
+				fence = m[1]
+			case m[1][0] == fence[0] && len(m[1]) >= len(fence) && strings.TrimSpace(line[strings.Index(line, m[1])+len(m[1]):]) == "":
+				fence = ""
+			}
+			continue
+		}
+		switch {
+		case fence != "":
+		case reportHeadingRe.MatchString(line):
+			in = true
+		case sectionRe.MatchString(line):
+			in = false
+		case in && rebuttalRe.MatchString(line):
+			return true
+		}
+	}
+	return false
+}
+
+// stripComments は行から HTML の注釈の部分を除く。comment は前の行から注釈が続いているか。返すのは残りの行と、次の行へ注釈が続くか
+func stripComments(line string, comment bool) (string, bool) {
+	out := ""
+	for {
+		if comment {
+			i := strings.Index(line, "-->")
+			if i < 0 {
+				return out, true
+			}
+			line, comment = line[i+3:], false
+			continue
+		}
+		i := strings.Index(line, "<!--")
+		if i < 0 {
+			return out + line, false
+		}
+		out += line[:i]
+		line, comment = line[i+4:], true
+	}
+}
+
 // checkReportHeading は、見出し「## Report」の行を持たない Markdown を断る。前の報告を sed などで切り出して
 // 書き直すと、本文が消えて PR の行だけが残ることがある。その報告で kanban の報告を置き換えると、人が読む本文が無くなる。
 // コードフェンスの中の行は見出しでないので数えない（閉じないフェンスは終わりまで続く）
@@ -407,6 +469,11 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	round, previous, err := c.rounds(head)
 	if err != nil {
 		return err
+	}
+	// gate がレビューを求める課題の1回目は、反論の段（worker skill §4）を通してから頼む。review が off でも差分がレベル B・C なら
+	// 同じに求める。依頼書にレビューの行が無い課題は、担当が段を飛ばして頼み、1回目のレビューで major が返っていた
+	if round == 1 && !hasRebuttal(md) {
+		return fail("1回目のレビューは反論の段（worker skill §4）を通してから頼む。報告の ## Report に「反論: …。疑い N 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。段を通して andon issue report で行を書いてから打ち直す")
 	}
 	limit, _ := strconv.Atoi(s.ReviewRounds)
 	rr := &contract.ReviewRequest{Round: round, Limit: limit, Commit: head, Previous: previous, Reviewer: s.Reviewer, Extra: round > limit}

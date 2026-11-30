@@ -81,6 +81,8 @@ expect_fail() {
     [ "$rc" = 1 ] && grep -q -- "$want" "$tmp/err" || { cat "$tmp/err" >&2; die "want rc 1 with '$want', got rc $rc: $*"; }
 }
 emit() { [ -z "${ANDON_EMIT_DIR:-}" ] || cp "$1" "$ANDON_EMIT_DIR/$2"; }
+# 反論の段を通した報告（gate がレビューを求める課題の1回目の review-request は、報告の ## Report に「反論:」の行を求める）
+rq=$'## Report\n反論: 自分で。疑い 0 件。'
 # 照らし（gh_left）が当たる場合があることを、場面の前に変種ごとに見る（当たらない照らしは何も見ずに通る）。変種ごとに 1 か所だけ壊して
 # 照らしが 1 行出すこと、gh_restore で戻せば何も出さないことを見る
 path0=$PATH; missed=; kept=
@@ -148,7 +150,7 @@ jq -e '([.plan[] | select(.done)] | length) == 2 and .estimate.size == "large"' 
 ok 'report: --data の plan は前の plan を置き換える（進み具合は done の数）'
 
 # review-request（1 回目）
-"$andon" issue review-request "$id" <<<'## Report' >/dev/null
+"$andon" issue review-request "$id" <<<"$rq" >/dev/null
 jq -e --arg c "$c1" '.review_request == {round: 1, limit: 2, commit: $c, previous: null, reviewer: "codex-review", extra: false}' "$lib/report.json" >/dev/null
 head -2 "kanban/issues/$id/report.md" | grep -q "^1 回目／上限 2。commit $c1"
 emit "$lib/report.json" report-review-request.json
@@ -283,7 +285,21 @@ as t5 kanban set "$id6" status=doing review=off must_fix=major "worktree=$tmp/wt
 prfiles internal/issue/start_test.go
 expect_fail 'review は off だが、差分がレベル B（実行面 internal/issue/start_test.go' "$andon" issue submit "$id6"
 [ "$(kanban show "$id6" --json | jq -r .issue.status)" = doing ] || die 'ready: review: off で差分がレベル B なのに review にした'
-"$andon" issue review-request "$id6" <<<'## Report' >/dev/null || die 'review-request: review: off で差分がレベル B なのに断った'
+# 根拠の出来事: 依頼書にレビューの行が無い review: off の課題で、反論の段を通らずに1回目を頼む。報告に「反論:」の行が無ければ断り、
+# report.json も報告も書かない。行の雛形のまま（件数が数字でない）・## Report の節の外の行も、段を通した行と読まない
+cp "kanban/issues/$id6/library/report.json" "$tmp/report6.json"; cp "kanban/issues/$id6/report.md" "$tmp/report6.md"
+# 4字下げのコードブロックの中の行と、行をまたぐ HTML の注釈の中の行も、画面に出ないので数えない
+for md in '## Report' $'## Report\n反論: <自分で>。疑い N 件' $'## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。' \
+    $'## Report\n\n    反論: 自分で。疑い 0 件。' $'## Report\n<!--\n反論: 自分で。疑い 0 件。\n-->'; do
+    expect_fail '1回目のレビューは反論の段（worker skill §4）を通してから頼む' "$andon" issue review-request "$id6" <<<"$md"
+    [ "$(grep -c . "$tmp/err")" = 1 ] || die "review-request: 反論の行が無いときの理由が1行でない: $(cat "$tmp/err")"
+    cmp -s "$tmp/report6.json" "kanban/issues/$id6/library/report.json" || die '反論の行が無いのに report.json を書いた'
+    cmp -s "$tmp/report6.md" "kanban/issues/$id6/report.md" || die '反論の行が無いのに報告を書いた'
+done
+# stdin を省いたとき（前の報告を使う）も同じに見る
+expect_fail '反論の段（worker skill §4）を通してから頼む' "$andon" issue review-request "$id6" </dev/null
+"$andon" issue report "$id6" <<<"$rq" >/dev/null
+"$andon" issue review-request "$id6" </dev/null >/dev/null || die 'review-request: review: off で差分がレベル B で、前の報告に反論の行があるのに断った'
 jq -e --arg c "$(git -C "$tmp/wt" rev-parse HEAD)" '.review_request.round == 1 and .review_request.commit == $c' "kanban/issues/$id6/library/report.json" >/dev/null || die 'review-request: review_request を書いていない'
 grep -q 'review は off だが、差分がレベル B' "kanban/issues/$id6/report.md" || die 'review-request: レビュー依頼の行に review: off で頼んだ理由が無い'
 [ "$(kanban show "$id6" --json | jq -r .issue.review)" = off ] || die 'review-request: review の値を書き換えた'
@@ -291,7 +307,7 @@ prfiles model/issue-map.txt
 expect_fail '差分がレベル C' "$andon" issue submit "$id6"
 prfiles docs/a.md
 as t5 kanban done "$id6" >/dev/null
-ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は受ける（review は off のまま）'
+ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は反論の段の行が無い1回目を断り、行があれば受ける（review は off のまま）'
 # ready は前の head についての gate の問いを数えずに review にするが、越えるのはその問いだけ。ready が問いを確かめてから
 # kanban review を打つまでの間に kanban ask で足された問いがあれば、review にせず doing のまま残す。
 # 間に問いを足すのは、kanban review の手前で kanban ask を打つ包み（PATH の先頭の kanban）で写す
@@ -343,7 +359,7 @@ ok 'review-request: 上限を超えた回は extra'
 id4=$(as t5 kanban add '同じ commit の頼み直し')
 as t5 kanban set "$id4" status=doing review=on "worktree=$tmp/wt" repo=github.com/example/app >/dev/null
 "$andon" issue report "$id4" --pr "$pr" <<<'## Report' >/dev/null
-"$andon" issue review-request "$id4" <<<'## Report' >/dev/null
+"$andon" issue review-request "$id4" <<<"$rq" >/dev/null
 head4=$(git -C "$tmp/wt" rev-parse HEAD)
 r4=$(as t5 kanban add "$id4 のレビュー（1 回目）" --parent "$id4" --profile codex-review --round 1 --brief - <<<"対象: worktree \`x\`（detached）。commit $head4。差分は gh pr diff。")
 cp "kanban/issues/$id4/report.md" "$tmp/report4.md"

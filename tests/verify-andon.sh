@@ -1097,9 +1097,21 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-ready-refuse' <<<"$jout" && grep -qF 'FAIL rr-ready-report' <<<"$jout" \
     && grep -qF 'FAIL rr-acceptance' <<<"$jout" && grep -qF 'FAIL rr-ready:' <<<"$jout" \
     || die "report-ready: issue submit と issue gate を知らない andon で、rr-ready-refuse・rr-ready-report・rr-acceptance・rr-ready が落ちない（$jrc）: $jout"
+  # 1回目の review-request に反論の段の行を求めない andon を真似る: 渡された報告の ## Report の直後に行を差し込んでから頼むので、
+  # 確かめが通り、行の無い報告でも頼めてしまう（report.json を書くか、別の理由で断る）
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "issue review-request" ]; then
+  shift 2; sed '/^## Report\$/a 反論: 自分で。疑い 0 件。' | "$andon" issue review-request "\$@"; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-rebuttal' <<<"$jout" \
+    || die "report-ready: 1回目の review-request に反論の段の行を求めない andon で、rr-rebuttal が落ちない（$jrc）: $jout"
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
-  ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない"
+  ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない。1回目の review-request に反論の段の行を求めない andon では rr-rebuttal も ok にならない"
 
   # 積む起動の通し（stacked）: 偽のセルの課題（前の課題 S-0001 と、その上に積んだ S-0002）で、全部の段がそろえば 0、
   # 段ごとに中身を崩した記録（担当が書いた積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・restack の印の無い fix・
