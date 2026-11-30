@@ -7,7 +7,9 @@
 #   端末の土台→hc・迎える→追加する・起こす（エージェントを）→起動する・起きたとき→起動したとき
 # 範囲の外: .github/（オーナーが見る範囲）。例外: このファイルと tests/words-selftest.sh・用語集の「_避ける_」の行・
 #   docs/decisions.md の「語の改め」の段・tests/package/08-writing.sh の用語集の検査の行・
-#   ADR-0022 のオーナーの言葉の引用（「」の中の「席」。オーナーがそう言った）・CHANGELOG.md のバージョンの節（## v…。バージョンを切ったときの記録）。
+#   ADR-0022 のオーナーの言葉の引用（「」の中の「席」。オーナーがそう言った）・CHANGELOG.md のバージョンの節（## v…。バージョンを切ったときの記録）
+#   のうち ## v0.0.13 から下。置き換えたのは v0.0.11 の時点だが、v0.0.12 と v0.0.13 の節には、境目が最初の節を追っていた間に
+#   書いた語が残る（CHANGELOG を直すまでの境目）。それより新しいバージョンの節は見る。## v0.0.13 の行が無ければ全部を見る。
 #   ADR-0013 とその決定のファイルでは、語そのものを挙げた所（「」・``・（）の中、「X→」の形、語の表の「今」の列）だけを
 #   外す。地の文の語は当たる。
 # tests/.task-tmp（tests/isolation が置く一時の置き場。selftest の写しが入る）は見ない。
@@ -24,7 +26,7 @@ paths=(docs package init image internal cmd tests process .claude README.md READ
 existing=()
 for p in "${paths[@]}"; do [ -e "$p" ] && existing+=("$p"); done
 
-changelog_v=$(grep -n -m1 '^## v' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
+words_changelog=$(grep -n -m1 '^## v0\.0\.13\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
 hits=""
 [ "${#existing[@]}" -gt 0 ] && hits=$(grep -rnHIP "$words" "${existing[@]}" \
   --exclude-dir=.git --exclude-dir=.task-tmp --exclude-dir=node_modules \
@@ -33,7 +35,7 @@ hits=""
     -e '^docs/decisions\.md:[0-9]*:語の改め（2026-11-10 から）' \
     -e '^tests/package/08-writing\.sh:[0-9]*:.*席|端末の土台|持ち主|提供元' \
     -e '^docs/adr/0022-advisor-and-chief-engineer\.md:[0-9]*:.*「[^」]*席' \
-  | awk -F: -v v="${changelog_v:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
+  | awk -F: -v v="${words_changelog:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
   | perl -CSDA -Mutf8 -ne '
       BEGIN { $w = shift }
       my ($f, $n, $t) = /^([^:]*):(\d+):(.*)$/s or next;
@@ -64,7 +66,8 @@ echo "ok   words: ADR-0013 決めたこと 4 の「今」の語が repo に出�
 #   docs/design.md の引用（§0 のビジョンの写し・freee の KPI「人の介在率」・pstack の「人を待たない」。ADR-0036 決めたこと 5）・
 #   docs/contract.md が古い語も読むと書いた所（古い見出し `## 人に聞くこと`・古い末尾「（人の判断待ち）」・前のバージョンの答え
 #   「人がマージした（…）」。ADR-0036 決めたこと 6）・
-#   CHANGELOG.md の版の節（## v…。版を切ったときの記録。ADR-0036 決めたこと 4）。
+#   CHANGELOG.md の版の節（## v…。版を切ったときの記録。ADR-0036 決めたこと 4）のうち、置き換えの時点の ## v0.0.12 から下。
+#   それより新しいバージョンの節は見る。## v0.0.12 の行が無ければ全部を見る。
 #   ADR と決定の記録（docs/adr/・docs/decisions/・docs/decisions.md）では、バッククォートの中（当時の識別子）と、
 #   名指しした「」だけを外す（ADR-0036 決めたこと 4）。名指しするのは、オーナーの発言・外の文の写し（pstack・LLM wiki・
 #   ビジョン）・数えたデータの値（前のバージョンの答え「人がマージした」）・「手で書く」の意味の「人が書く YAML」。
@@ -72,6 +75,7 @@ echo "ok   words: ADR-0013 決めたこと 4 の「今」の語が repo に出�
 #   （ADR-0005 の「人と人が共有する」・ADR-0011 の「トラッカー側の人が決める」）と、ADR-0036 とその決定のファイルの
 #   「」の中・語の表の「今」の列・「X→」の形（語そのものを挙げた所）。名指しした引用だけを外し、同じ行のほかの「人」は当たる。
 role='(?<![0-9０-９一二三四五六七八九十何個他本外数うくすつぬむるいたほ])(?:(?<![0-9] )|(?<=-[0-9]{2} )|(?<=[A-Za-z][0-9] ))(?<!外の)(?<!ほかの)(?<!他の)人(?!間|用|向|数|物|手|が読|と ?AI|の名前)(?:[がにへのはをともや]|（[0-9]|から|だけ| [0-9]{4}-|(?<=-[0-9]{2} 人)[）)])'
+role_changelog=$(grep -n -m1 '^## v0\.0\.12\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
 role_paths=(package internal init cmd tests docs/design.md process docs/process model docs/contract.md docs/dispatcher.md
   docs/operate.md docs/image.md README.md README.ja.md AGENTS.md REVIEW.md SECURITY.md CHANGELOG.md docs/adr docs/decisions docs/decisions.md
   .claude/skills/verify-andon)
@@ -85,7 +89,7 @@ hits=""
     -e '^internal/retro/[^:]*:[0-9]*:.*人がマージした' -e '^tests/andon-retro\.sh:[0-9]*:.*人がマージした' \
     -e '^tests/andon-gate\.sh:[0-9]*:.*古い見出しに当たらない' \
     -e "^tests/package/06-skill-commands\.sh:[0-9]*:.*\(old_cos=\|old_docs=\|<<<'\)" \
-  | awk -F: -v v="${changelog_v:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
+  | awk -F: -v v="${role_changelog:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
   | perl -CSDA -Mutf8 -ne '
       BEGIN { $r = shift }
       my ($f, $t) = /^([^:]*):\d+:(.*)$/s or next;
@@ -134,11 +138,13 @@ echo "ok   words: 役を指す「人」が替えた範囲（${role_paths[*]}）�
 #   と書いた行（gate の理由の文の正規表現、gate の問いの事実の行の古い頭、その検査）。
 # 古い語を見る検査の行も外す: tests/ の .sh のうち行の末尾に「# 古い語を見る（ADR-0040 決めたこと 10）」と書いた行（古い語が無いことを
 #   見る grep と、古い語を戻した写し。まだ古い語で書く出力を照らす行）。このファイルと tests/words-selftest.sh も外す。
-# 生きている文書のうち、CHANGELOG.md のバージョンごとの節（## v…。バージョンを切ったときの記録。ADR-0040 決めたこと 6）は外す。
+# 生きている文書のうち、CHANGELOG.md のバージョンごとの節（## v…。バージョンを切ったときの記録。ADR-0040 決めたこと 6）は、
+#   置き換えの時点の ## v0.0.12 から下だけを外す。それより新しいバージョンの節は見る。## v0.0.12 の行が無ければ全部を見る。
 # 決定の記録は docs/decisions/ と docs/decisions.md の全部（凍結した表も）を見る。
 # ADR は全部を見る。オーナーの発言を「」に入れずに写した ADR-0018 の 1 行（「オーナーの期待（2026-11-11）: 検証の…」）と、
 #   ADR-0040 の「決めたこと」の表の「今」の列（行の頭が「   | 」の表の最初の欄。語そのものを挙げた所）は外す。
 # 範囲は替え終えた場所だけで、替えるたびに old_paths に足す（.github/ は足さない）。
+old_changelog=$(grep -n -m1 '^## v0\.0\.12\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
 old_paths=(package .yomiyasu-words internal cmd init tests .claude/skills/verify-andon docs/design.md
   docs/contract.md docs/dispatcher.md docs/operate.md docs/image.md docs/ledger.md README.md README.ja.md REVIEW.md SECURITY.md CHANGELOG.md
   docs/decisions.md process docs/process model image AGENTS.md .golangci.yml workflow_test.go
@@ -155,7 +161,7 @@ hits=""
     -e '^internal/issue/settle_test\.go:[0-9]*:[[:space:]]*{"' \
     -e '^tests/andon-\(dispatcher\|issue\)\.sh:[0-9]*:jq -n --arg r "ゲートの記録 ' \
     -e '^docs/adr/0018-screen-check-tooling\.md:[0-9]*:オーナーの期待（2026-11-11）: 検証の' \
-  | awk -F: -v v="${changelog_v:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
+  | awk -F: -v v="${old_changelog:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
   | perl -CSDA -Mutf8 -ne '
       my ($f, $n, $t) = /^([^:]*):(\d+):(.*)$/s or next;
       $t =~ s/^   \| [^|]*\|// if $f eq "docs/adr/0040-kanban-gate-version-words.md";   # 決めたこと の表の「今」の列

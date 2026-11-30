@@ -11,11 +11,12 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 adr=docs/adr/0013-short-role-names-and-plain-japanese.md
 
-# setup: ADR-0013 の写しと、バージョンの節のある CHANGELOG だけの根
+# setup: ADR-0013 の写しと、バージョンの節のある CHANGELOG だけの根。バージョンの節は、どの段も外す境目
+# （語の段は ## v0.0.13、役の「人」と「台帳」「ゲート」「版」の段は ## v0.0.12）から下の ## v0.0.12 に置く
 setup() {
   rm -rf "$tmp/r"; mkdir -p "$tmp/r/docs/adr"
   cp "$adr" "$tmp/r/$adr"
-  printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.1\n- 費用を数えた\n' >"$tmp/r/CHANGELOG.md"
+  printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.13 — 2026-11-21\n\n## v0.0.12 — 2026-11-19\n- 費用を数えた\n' >"$tmp/r/CHANGELOG.md"
 }
 expect() { # expect ok|fail <説明>
   if bash tests/words.sh "$tmp/r" >/dev/null 2>&1; then got=ok; else got=fail; fi
@@ -58,7 +59,7 @@ for w in '**Andon は「選択的 Dark Factory」。止められるものは機�
 done
 setup; echo 'freee の KPI「人の介在率」。人の答え 2026-11-07' >"$tmp/r/docs/design.md"
 expect fail 'docs/design.md の引用と同じ行の地の文の「人の答え」で落ちる'
-# 生きている文書（docs/ の4本と root の5本）も替えた範囲。CHANGELOG.md は未リリースの節だけ
+# 生きている文書（docs/ の4本と root の5本）も替えた範囲。CHANGELOG.md は境目（## v0.0.12）より上の節だけ
 for f in docs/contract.md docs/dispatcher.md docs/operate.md docs/image.md README.md README.ja.md AGENTS.md REVIEW.md SECURITY.md; do
   setup; echo '| マージは人がする。 | 無し。 |' >"$tmp/r/$f"; expect fail "$f の「人がする」で落ちる"
 done
@@ -174,7 +175,7 @@ setup; mkdir -p "$tmp/r/.claude/skills/verify-andon/scripts"; echo "x 台帳  $m
 expect fail 'tests/ の外では、末尾に印があっても「台帳」で落ちる'
 setup; echo 'gate が kanban の課題を読む。版を上げる' >"$tmp/r/docs/design.md"; expect fail '替えた範囲（docs/design.md）の「版」で落ちる'
 setup; echo '日本語の呼び名を「台帳」のままにした。2006 版では' >"$tmp/r/docs/design.md"; expect ok 'docs/design.md の「」の中と「2006 版」は通る'
-# 生きている文書（docs/ の5本と root の4本）も替えた範囲。CHANGELOG.md は未リリースの節だけ。docs/adr/README.md の一覧の行は ADR と同じに読む
+# 生きている文書（docs/ の5本と root の4本）も替えた範囲。CHANGELOG.md は境目（## v0.0.12）より上の節だけ。docs/adr/README.md の一覧の行は ADR と同じに読む
 for f in docs/contract.md:台帳に書く docs/dispatcher.md:ゲートを回す docs/operate.md:版を上げるとき docs/image.md:各版の節 docs/ledger.md:台帳の形式 \
   README.md:役・ゲート・約束 README.ja.md:課題を台帳に置く REVIEW.md:前の版に戻す SECURITY.md:台帳の外; do
   setup; echo "${f#*:}" >"$tmp/r/${f%%:*}"; expect fail "替えた範囲（${f%%:*}）の「${f#*:}」で落ちる"
@@ -316,6 +317,26 @@ dec '- 名前は `YYYY-MM-DD-<英字の短い題>.md`' '| 2026-11-05 | 決定 |'
 dec "${d}この題では決めない" '| 2026-11-05 | 決定 |'; expect fail 'decisions.md の語の改めの行の、句のほかの「題」で落ちる'
 dec '- 熟語でない漢字 1 字の「題」を替える' '| 2026-11-05 | 決定 |'; expect fail 'decisions.md の、語の改めで始まらない行の語を挙げた句で落ちる'
 
+# CHANGELOG のバージョンの節を外す境目は、段ごとに置き換えの時点のバージョンの節に固定する（語の段は ## v0.0.13、役の「人」と
+# 「台帳」「ゲート」「版」の段は ## v0.0.12）。次にバージョンを切っても、新しい節の古い語は落ちる。境目の行が無ければ全部を見る
+cl() { # cl <新しく切った v0.0.16 の節の行> <v0.0.13 の節の行> <v0.0.12 の節の行>
+  setup; printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.16 — 2026-12-01\n%s\n\n## v0.0.15 — 2026-11-25\n- x\n\n## v0.0.13 — 2026-11-21\n%s\n\n## v0.0.12 — 2026-11-19\n%s\n' "$1" "$2" "$3" >"$tmp/r/CHANGELOG.md"
+}
+for w in '費用を数えた' 'エージェントを起こした' '人の判断待ちの課題を数えた' '前の版の台帳を読む' 'ゲートを回す'; do
+  cl "- $w" '- x' '- x'; expect fail "CHANGELOG の新しく切ったバージョンの節（v0.0.16）の「$w」で落ちる"
+done
+for w in '費用を数えた' 'エージェントを起こした' '人の判断待ちの課題を数えた' '前の版の台帳を読む。ゲートを回す'; do
+  cl '- x' '- x' "- $w"; expect ok "CHANGELOG の境目（v0.0.12）の節の「$w」は通る"
+done
+cl '- x' '- 費用を数えた' '- x'; expect ok 'CHANGELOG の語の段の境目（v0.0.13）の節の「費用」は通る'
+for w in '人の判断待ちの課題を数えた' '前の版の台帳を読む' 'ゲートを回す'; do
+  cl '- x' "- $w" '- x'; expect fail "CHANGELOG の境目（v0.0.12）より新しい v0.0.13 の節の「$w」で落ちる"
+done
+for w in '費用を数えた' '人の判断待ちの課題を数えた' '前の版の台帳を読む'; do
+  setup; printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.1\n- %s\n' "$w" >"$tmp/r/CHANGELOG.md"
+  expect fail "CHANGELOG に境目のバージョンの行が無ければ、バージョンの節の「$w」も見て落ちる"
+done
+
 # 句読点のすぐ後ろの半角の空白（\p{Han} が句読点も含むため、和字と英字の間に空白を足す置き換えが作る形）: 落ち、決まりの形は通る
 for f in docs/x.md package/x.md internal/x.go tests/x.sh model/X.tla README.md; do
   setup; mkdir -p "$tmp/r/$(dirname "$f")"; echo '課題の kanban、 gate、 バージョンを読む' >"$tmp/r/$f"; expect fail "$f の「、 gate」で落ちる"
@@ -347,8 +368,8 @@ solo README.ja.md 'エージェントを起こす'; expect fail 'README.ja.md �
 solo README.ja.md 'マージは人がする'; expect fail 'README.ja.md だけの根の「人がする」で落ちる（役の「人」の段）'
 solo README.ja.md '課題の kanban、 gate を読む'; expect fail 'README.ja.md だけの根の「、 gate」で落ちる（句読点の段）'
 solo README.ja.md '1 人の開発者が 1 人用の repo で人間の判断を見る'; expect ok 'README.ja.md だけの根の役でない「人」は通る（役の「人」の段）'
-solo CHANGELOG.md "$(printf '# CHANGELOG\n\n## 未リリース\n- 費用を数える\n\n## v0.0.1\n- x')"; expect fail 'CHANGELOG.md だけの根の未リリースの「費用」で落ちる（語の段）'
-solo CHANGELOG.md "$(printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.1\n- 費用を数えた')"; expect ok 'CHANGELOG.md だけの根のバージョンの節の「費用」は通る（語の段）'
+solo CHANGELOG.md "$(printf '# CHANGELOG\n\n## 未リリース\n- 費用を数える\n\n## v0.0.13\n- x')"; expect fail 'CHANGELOG.md だけの根の未リリースの「費用」で落ちる（語の段）'
+solo CHANGELOG.md "$(printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.13\n- 費用を数えた')"; expect ok 'CHANGELOG.md だけの根のバージョンの節の「費用」は通る（語の段）'
 solo README.md '人がマージする'; expect fail 'README.md だけの根の「人がマージする」で落ちる（役の「人」の段）'
 solo docs/adr/0001-x.md '人がマージする'; expect fail 'docs/adr/ のファイル1つだけの根の「人がマージする」で落ちる（役の「人」の段）'
 solo docs/adr/0036-owner-not-hito.md '   | 人の判断待ち | オーナーの判断待ち |'; expect ok 'ADR-0036 だけの根の語の表の「今」の列は通る（役の「人」の段）'
