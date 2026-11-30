@@ -117,6 +117,11 @@ for md in $'## Report\n直した。' $'## Report\n直した。\n## Remember\n反
       && ok "rr-rebuttal: review: off でも差分がレベル B の1回目は、報告の ## Report に反論の段の行が無ければ、review-request は書かずに断る" \
       || fail "rr-rebuttal: review-request の断る理由が「反論の段を通してから頼む」でないか、report.json を書いた"; }
 done
+# 断るだけの andon でも ok にならないよう、## Report の小見出し（### 確認）の下に書式どおりの行を置いた報告は、1回目として頼めることも見る
+step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で、1回目の review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n### 確認\n反論: 自分で。疑いは major 以上 0 件。' \
+  && jq -e --arg c "$head" '.review_request.round == 1 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
+  && ok "rr-rebuttal: ## Report の小見出しの下に反論の段の行があれば、1回目の review-request は頼める（review_request の回は 1）" \
+  || fail "rr-rebuttal: 反論の段の行がある報告なのに、review-request が断ったか、review_request を書かなかった"
 mv "$tmp/gh/files.a" "$tmp/gh/files"; mv "$tmp/gh/diff.a" "$tmp/gh/diff"
 
 # rr-acceptance: 予約キー acceptance は数字だけで書く（Chief Engineer の文書の振り方）。報告の行は A1 のまま。

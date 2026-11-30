@@ -209,14 +209,14 @@ var reportHeadingRe = regexp.MustCompile(`^##[ \t]+Report[ \t]*$`)
 var fenceRe = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 
 // rebuttalRe は反論の段の行（worker skill §7 の書式「反論: <サブエージェントで／自分で>。疑い N 件 …」）。
-// 行頭の字下げ・箇条の印・太字の印、全角のコロン、疑いと件数のあいだの「は」などの揺れは受ける。
+// 行頭の字下げ・箇条の印・太字の印、全角のコロン、疑いと件数のあいだの語（「は」「の major 以上は」など。同じ文の中の 20 字まで）の揺れは受ける。
 // 件数を数字で書いていない行（雛形の「疑い N 件」のまま・「反論: 済み」）は、反論の段を通した行と読まない。
-var rebuttalRe = regexp.MustCompile(`^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?反論[ \t]*(?:\*\*)?[:：](?:\*\*)?.*疑い[^0-9０-９。]{0,3}[0-9０-９]+[ \t]*件`)
+var rebuttalRe = regexp.MustCompile(`^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?反論[ \t]*(?:\*\*)?[:：](?:\*\*)?.*疑い[^。]{0,20}?[0-9０-９]+[ \t]*件`)
 
-// headingRe は Markdown の見出しの行（「#」を 1〜6 個と空白か行の終わり）。
-var headingRe = regexp.MustCompile(`^ {0,3}#{1,6}([ \t]|$)`)
+// sectionRe は報告の節を閉じる見出しの行（「#」を 1〜2 個と空白か行の終わり）。「###」からは「## Report」の中の小見出しで、節を閉じない。
+var sectionRe = regexp.MustCompile(`^ {0,3}#{1,2}([ \t]|$)`)
 
-// hasRebuttal は、報告の「## Report」の節（次の「#」の見出しまで）に反論の段の行があるかを見る。
+// hasRebuttal は、報告の「## Report」の節（次の「#」か「##」の見出しまで）に反論の段の行があるかを見る。
 // コードフェンスの中の行は数えない（checkReportHeading と同じ読み方。閉じないフェンスは終わりまで続く）
 func hasRebuttal(md string) bool {
 	fence, in := "", false
@@ -235,7 +235,7 @@ func hasRebuttal(md string) bool {
 		case fence != "":
 		case reportHeadingRe.MatchString(line):
 			in = true
-		case headingRe.MatchString(line):
+		case sectionRe.MatchString(line):
 			in = false
 		case in && rebuttalRe.MatchString(line):
 			return true

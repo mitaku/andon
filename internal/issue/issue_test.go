@@ -398,6 +398,15 @@ func TestHasRebuttal(t *testing.T) {
 		{"## Report\n```\n反論: 自分で。疑い 0 件。\n```\n", false},
 		{"## Report\n```\n## Remember\n```\n反論: 自分で。疑い 0 件。\n", true},
 		{"## Report\n前の段で反論: 自分で。疑い 0 件。\n", false},
+		// ## Report の中の小見出し（### 以下）は節を閉じない。閉じるのは # と ## の見出しだけ
+		{"## Report\n直した。\n### 確認\n反論: サブエージェントで。疑い 0 件。\n", true},
+		{"## Report\n#### 細かい確認\n反論: 自分で。疑い 1 件。\n", true},
+		{"## Report\n直した。\n# 別の文書\n反論: 自分で。疑い 0 件。\n", false},
+		// 疑いと件数のあいだに重さの語を挟む書き方（文の中なら受ける）。件数が別の文にあれば受けない
+		{"## Report\n反論: サブエージェントで。疑いは major 3 件と参考 2 件の計 5 件です。\n", true},
+		{"## Report\n反論: 自分で。疑いの major 以上は 0 件。\n", true},
+		{"## Report\n反論: 自分で。疑いは major 以上 0 件。\n", true},
+		{"## Report\n反論: 自分で。疑いを書き出した。直した 2 件。\n", false},
 	} {
 		if got := hasRebuttal(c.md); got != c.want {
 			t.Errorf("hasRebuttal(%q) = %v, want %v", c.md, got, c.want)
