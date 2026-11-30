@@ -104,6 +104,21 @@ $run の検証の報告" \
   || fail "rr-report: report.json か report.md が無い・形が違う"
 jq -c '{commit, pr, acceptance}' "$lib/report.json" 2>/dev/null | sed 's/^/  report.json: /'
 
+# rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、報告の ## Report に
+# 反論の段の行（「反論: …。疑い N 件」）が無ければ書かずに断る。行が ## Report の節の外（## Remember）にあっても数えない。
+# report.json に pr がある所（rr-report のあと）で打つ。偽の PR を一時だけ internal/issue/issue.go の1行（レベル B）に替え、rr-ready のために文書1行（レベル A）へ戻す
+cp "$lib/report.json" "$tmp/rep.rebut"; cp "$tmp/gh/files" "$tmp/gh/files.a"; cp "$tmp/gh/diff" "$tmp/gh/diff.a"
+echo '[[{"filename":"internal/issue/issue.go","additions":1,"deletions":0}]]' >"$tmp/gh/files"
+printf '%s\n' 'diff --git a/internal/issue/issue.go b/internal/issue/issue.go' 'new file mode 100644' '--- /dev/null' '+++ b/internal/issue/issue.go' '@@ -0,0 +1 @@' '+package issue' >"$tmp/gh/diff"
+for md in $'## Report\n直した。' $'## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。'; do
+  step "rr-rebuttal: 反論の段の行の無い報告で、レベル B の差分の1回目の review-request を打つ" "$andon" issue review-request "$id" <<<"$md" \
+    && fail "rr-rebuttal: 報告の ## Report に反論の段の行が無いのに review-request が通った" \
+    || { grep -q '1回目のレビューは反論の段（worker skill §4）を通してから頼む' "$tmp/step.out" && cmp -s "$tmp/rep.rebut" "$lib/report.json" \
+      && ok "rr-rebuttal: review: off でも差分がレベル B の1回目は、報告の ## Report に反論の段の行が無ければ、review-request は書かずに断る" \
+      || fail "rr-rebuttal: review-request の断る理由が「反論の段を通してから頼む」でないか、report.json を書いた"; }
+done
+mv "$tmp/gh/files.a" "$tmp/gh/files"; mv "$tmp/gh/diff.a" "$tmp/gh/diff"
+
 # rr-acceptance: 予約キー acceptance は数字だけで書く（Chief Engineer の文書の振り方）。報告の行は A1 のまま。
 # 行の無い番号（2）だけを名指して断り、A1 の行は番号 1 に数える。断ったあとキーを 1 にすると、rr-ready が A1 の行で通す
 HC_TERMINAL_ID=tc "$kanban" set "$id" acceptance=1,2 >/dev/null

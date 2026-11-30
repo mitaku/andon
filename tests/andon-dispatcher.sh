@@ -289,7 +289,8 @@ work() { # work <id> <path>: 担当が commit して push し、PR 7 の事実�
     gh_mark_work   # 場面の終わりの照らしが比べる PR の事実
 }
 restart() { (cd "$ANDON_WORKSPACE/.worktrees/app/demo-$1" && HC_TERMINAL_ID=t7 kanban start "$1" >/dev/null); }  # 直しが届いた担当
-as_worker() { (cd "$ANDON_WORKSPACE/.worktrees/app/demo-$1" && HC_TERMINAL_ID=t7 "$andon" issue "$2" "$1" "${@:3}" <<<'## Report' >/dev/null); }
+# 担当の報告は反論の段の行を持つ（gate がレビューを求める課題の1回目の review-request は、報告に「反論:」の行を求める）
+as_worker() { (cd "$ANDON_WORKSPACE/.worktrees/app/demo-$1" && HC_TERMINAL_ID=t7 "$andon" issue "$2" "$1" "${@:3}" <<<$'## Report\n反論: 自分で。疑い 0 件。' >/dev/null); }
 review_by() { # review_by <レビュアーの id> <findings>: レビュアーが依頼書の示す置き場に findings.json を書いて review にする
     # 置き場は依頼書から読む（dispatcher の依頼書が kanban の外を指せば、gate は findings.json を読めず落ちる。A-0216）
     local f

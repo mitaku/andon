@@ -376,6 +376,84 @@ func TestReviewRequestWhileReviewerRuns(t *testing.T) {
 	}
 }
 
+// rebutted は反論の段を通した報告（1回目の review-request が求める「反論:」の行を持つ）。
+const rebutted = "## Report\n反論: 自分で。疑い 0 件。\n"
+
+// 反論の段の行の読み方: 書式の揺れ（箇条・太字・全角のコロン・「疑いは」）は受け、件数を数字で書かない行・
+// ## Report の節の外の行・コードフェンスの中の行は、段を通した行と読まない。
+func TestHasRebuttal(t *testing.T) {
+	for _, c := range []struct {
+		md   string
+		want bool
+	}{
+		{"## Report\n反論: サブエージェントで。疑い 3 件のうち、落ちる検査を書けて直した 1 件。\n", true},
+		{"## Report\n直した。\n- 反論：自分で（起動を断られた）。疑い0件。\n## Next\n", true},
+		{"## Report\n**反論:** サブエージェントで。疑いは 2 件。\n", true},
+		{"## Report\n  反論: 自分で。疑い ２ 件。\n", true},
+		{"## Report\n直した。\n", false},
+		{"## Report\n反論: 済み。\n", false},
+		{"## Report\n反論: <サブエージェントで／自分で>。疑い N 件\n", false},
+		{"## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。\n", false},
+		{"反論: 自分で。疑い 0 件。\n## Report\n直した。\n", false},
+		{"## Report\n```\n反論: 自分で。疑い 0 件。\n```\n", false},
+		{"## Report\n```\n## Remember\n```\n反論: 自分で。疑い 0 件。\n", true},
+		{"## Report\n前の段で反論: 自分で。疑い 0 件。\n", false},
+	} {
+		if got := hasRebuttal(c.md); got != c.want {
+			t.Errorf("hasRebuttal(%q) = %v, want %v", c.md, got, c.want)
+		}
+	}
+}
+
+// gate がレビューを求める課題の1回目は、報告に反論の段の行が無ければ断り、report.json も報告も書かない。
+// 根拠の出来事: review が off で差分がレベル B・C の課題が、依頼書にレビューの行が無いまま段を飛ばして頼んでいた。
+// 2回目からは求めない（TestReviewRequestWhileReviewerRuns・TestReviewRequestAfterSamePatchRebase が行なしで頼む）。
+func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
+	for _, c := range []struct {
+		name, review, file, stdin, prev, want string
+	}{
+		{"review: off・レベル B・stdin に行が無い", "off", "internal/issue/start_test.go", "## Report\n直した。\n", "", "反論の段（worker skill §4）を通してから頼む"},
+		{"review: off・レベル C・前の報告に行が無い", "off", "model/issue-map.txt", "", "## Report\n直した。\n", "反論の段（worker skill §4）を通してから頼む"},
+		{"review: on・行が雛形のまま", "on", "docs/a.md", "## Report\n反論: <自分で>。疑い N 件\n", "", "反論の段（worker skill §4）を通してから頼む"},
+		{"review: off・レベル A は行が無くても「頼めない」で断る", "off", "docs/a.md", "## Report\n", "", "gate はレビューを求めないので頼めない"},
+		{"review: off・レベル B・前の報告に行がある", "off", "internal/issue/start_test.go", "", "## Report\n直した。\n反論: 自分で。疑い 1 件のうち直した 1 件。\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.task["review"] = c.review
+			f.prFile = c.file
+			f.writePRFiles()
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task}))
+			f.write("kanban/log.jsonl", "")
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			if c.prev != "" {
+				f.write("kanban/issues/T-0001/report.md", c.prev)
+			}
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
+			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
+			_, reported := os.Stat(filepath.Join(f.root, "reported-T-0001"))
+			if c.want == "" {
+				if rc != 0 || reported != nil || !strings.Contains(string(report), `"round": 1`) {
+					t.Fatalf("rc=%d reported=%v err=%q report=%s", rc, reported == nil, errb.String(), report)
+				}
+				return
+			}
+			if rc != 1 || !strings.Contains(errb.String(), c.want) {
+				t.Fatalf("want rc 1 with %q, got rc=%d err=%q", c.want, rc, errb.String())
+			}
+			if strings.Count(strings.TrimSpace(errb.String()), "\n") != 0 {
+				t.Fatalf("断る理由が1行でない: %q", errb.String())
+			}
+			if reported == nil || string(report) != f.report {
+				t.Fatalf("断ったのに書いた: reported=%v report=%s", reported == nil, report)
+			}
+		})
+	}
+}
+
 func TestReviewRequestFollowsGateTier(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -405,7 +483,7 @@ func TestReviewRequestFollowsGateTier(t *testing.T) {
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
 			f.write("prhead", f.prHead+"\n")
 			var out, errb bytes.Buffer
-			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader("## Report\n"), &out, &errb)
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(rebutted), &out, &errb)
 			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
 			if c.want == "" {
 				if rc != 0 || !strings.Contains(string(report), `"round": 1`) {
@@ -707,7 +785,7 @@ func TestReviewRequestAfterSamePatchRebase(t *testing.T) {
 }
 
 func TestReviewRequestKeepsPreviousReport(t *testing.T) {
-	const body = "PR: https://github.com/example/app/pull/7\n## Report\n直した。\n## Next\n- マージ後に andon issue finish T-0001\n## Remember\n- 前の報告の学び\n"
+	const body = "PR: https://github.com/example/app/pull/7\n## Report\n直した。\n反論: 自分で。疑い 0 件。\n## Next\n- マージ後に andon issue finish T-0001\n## Remember\n- 前の報告の学び\n"
 	const oldHeader = "## レビュー依頼\n1 回目／上限 2。commit " + other + "。PR https://github.com/example/app/pull/7。Reviewer codex-review\n\n"
 	for _, c := range []struct {
 		name  string
@@ -719,7 +797,7 @@ func TestReviewRequestKeepsPreviousReport(t *testing.T) {
 	}{
 		{"stdin が空なら前の報告を残す", body, "", []string{"## レビュー依頼\n1 回目", body}, nil, ""},
 		{"前のレビュー依頼の段は重ねない", oldHeader + body, "", []string{body}, []string{other}, ""},
-		{"stdin があれば置き換える", body, "## Report\n新しい報告\n", []string{"## Report\n新しい報告\n"}, []string{"## Next"}, ""},
+		{"stdin があれば置き換える", body, "## Report\n新しい報告\n反論: 自分で。疑い 0 件。\n", []string{"## Report\n新しい報告\n"}, []string{"## Next"}, ""},
 		{"stdin も前の報告も空なら断る", "", " \n", nil, nil, "前の報告（report.md）も空"},
 		{"stdin に見出し「## Report」の行が無ければ断る", body, "PR: https://github.com/example/app/pull/7\n", nil, nil, "見出し「## Report」の行が無い"},
 		{"前の報告に見出し「## Report」の行が無ければ断る", "PR: https://github.com/example/app/pull/7\n", "", nil, nil, "見出し「## Report」の行が無い"},
@@ -838,7 +916,7 @@ func TestWaitPRHead(t *testing.T) {
 				f.write("kanban/issues/T-0001/library/report.json", f.report)
 				f.write("prhead", f.prHead+"\n")
 				var out, errb bytes.Buffer
-				rc = Main([]string{"review-request", "T-0001"}, strings.NewReader("## Report\n"), &out, &errb)
+				rc = Main([]string{"review-request", "T-0001"}, strings.NewReader(rebutted), &out, &errb)
 				errs = errb.String()
 				if c.want == "" {
 					report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
@@ -878,7 +956,7 @@ func TestReportSendsToTray(t *testing.T) {
 	traytest.Remote(t, cf, "proj", "tray_key000000000000")
 	run := func(args ...string) (int, string) {
 		var out, errb bytes.Buffer
-		rc := Main(args, strings.NewReader("## Report\n直した。\n"), &out, &errb)
+		rc := Main(args, strings.NewReader("## Report\n直した。\n反論: 自分で。疑い 0 件。\n"), &out, &errb)
 		return rc, errb.String()
 	}
 	if rc, e := run("report", "T-0001"); rc != 0 || e != "" {
@@ -896,7 +974,7 @@ func TestReportSendsToTray(t *testing.T) {
 			t.Errorf("送った物: %+v", g)
 		}
 	}
-	if string(got[0].Body) != "## Report\n直した。\n" || !strings.HasPrefix(string(got[1].Body), "## レビュー依頼") {
+	if string(got[0].Body) != "## Report\n直した。\n反論: 自分で。疑い 0 件。\n" || !strings.HasPrefix(string(got[1].Body), "## レビュー依頼") {
 		t.Errorf("本文: %q / %q", got[0].Body, got[1].Body)
 	}
 	if md, _ := os.ReadFile(filepath.Join(f.root, "reported-T-0001")); string(md) != string(got[1].Body) {

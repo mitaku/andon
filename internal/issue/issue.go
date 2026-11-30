@@ -208,6 +208,42 @@ var reportHeadingRe = regexp.MustCompile(`^##[ \t]+Report[ \t]*$`)
 // fenceRe はコードフェンスの行（行頭の空白 3 つまでと、``` か ~~~ を 3 つ以上）。
 var fenceRe = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 
+// rebuttalRe は反論の段の行（worker skill §7 の書式「反論: <サブエージェントで／自分で>。疑い N 件 …」）。
+// 行頭の字下げ・箇条の印・太字の印、全角のコロン、疑いと件数のあいだの「は」などの揺れは受ける。
+// 件数を数字で書いていない行（雛形の「疑い N 件」のまま・「反論: 済み」）は、反論の段を通した行と読まない。
+var rebuttalRe = regexp.MustCompile(`^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?反論[ \t]*(?:\*\*)?[:：](?:\*\*)?.*疑い[^0-9０-９。]{0,3}[0-9０-９]+[ \t]*件`)
+
+// headingRe は Markdown の見出しの行（「#」を 1〜6 個と空白か行の終わり）。
+var headingRe = regexp.MustCompile(`^ {0,3}#{1,6}([ \t]|$)`)
+
+// hasRebuttal は、報告の「## Report」の節（次の「#」の見出しまで）に反論の段の行があるかを見る。
+// コードフェンスの中の行は数えない（checkReportHeading と同じ読み方。閉じないフェンスは終わりまで続く）
+func hasRebuttal(md string) bool {
+	fence, in := "", false
+	for _, line := range strings.Split(md, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if m := fenceRe.FindStringSubmatch(line); m != nil {
+			switch {
+			case fence == "":
+				fence = m[1]
+			case m[1][0] == fence[0] && len(m[1]) >= len(fence) && strings.TrimSpace(line[strings.Index(line, m[1])+len(m[1]):]) == "":
+				fence = ""
+			}
+			continue
+		}
+		switch {
+		case fence != "":
+		case reportHeadingRe.MatchString(line):
+			in = true
+		case headingRe.MatchString(line):
+			in = false
+		case in && rebuttalRe.MatchString(line):
+			return true
+		}
+	}
+	return false
+}
+
 // checkReportHeading は、見出し「## Report」の行を持たない Markdown を断る。前の報告を sed などで切り出して
 // 書き直すと、本文が消えて PR の行だけが残ることがある。その報告で kanban の報告を置き換えると、人が読む本文が無くなる。
 // コードフェンスの中の行は見出しでないので数えない（閉じないフェンスは終わりまで続く）
@@ -407,6 +443,11 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	round, previous, err := c.rounds(head)
 	if err != nil {
 		return err
+	}
+	// gate がレビューを求める課題の1回目は、反論の段（worker skill §4）を通してから頼む。review が off でも差分がレベル B・C なら
+	// 同じに求める。依頼書にレビューの行が無い課題は、担当が段を飛ばして頼み、1回目のレビューで major が返っていた
+	if round == 1 && !hasRebuttal(md) {
+		return fail("1回目のレビューは反論の段（worker skill §4）を通してから頼む。報告の ## Report に「反論: …。疑い N 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。段を通して andon issue report で行を書いてから打ち直す")
 	}
 	limit, _ := strconv.Atoi(s.ReviewRounds)
 	rr := &contract.ReviewRequest{Round: round, Limit: limit, Commit: head, Previous: previous, Reviewer: s.Reviewer, Extra: round > limit}
