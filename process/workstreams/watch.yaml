@@ -6,6 +6,7 @@ triggers:
   - name: patrol
     kind: interval
     every: 1
+    note: dispatcher の見回り。動いている課題か届ける待ちがある間は 5 秒ごとに縮む
     start: look
   - name: estimate
     kind: notification

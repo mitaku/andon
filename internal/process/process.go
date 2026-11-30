@@ -130,6 +130,7 @@ type Trigger struct {
 	Kind         string `yaml:"kind"`
 	Notification string `yaml:"notification"`
 	Every        any    `yaml:"every"`
+	Note         string `yaml:"note"`
 	Start        string `yaml:"start"`
 }
 
@@ -401,6 +402,12 @@ func RenderWorkstream(w Workstream, src string) []byte {
 				default:
 					what = fmt.Sprintf("%v 分ごと", v)
 				}
+			}
+			if t.Note != "" {
+				if what != "" {
+					what += "。"
+				}
+				what += cell(t.Note)
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | `%s` |\n", cell(t.Name), triggerKind[t.Kind], what, cell(t.Start))
 		}

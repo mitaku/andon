@@ -8,7 +8,7 @@
 
 | きっかけ | 種類 | 中身 | 最初の手順 |
 |---|---|---|---|
-| patrol | 間隔 | 1 分ごと | `look` |
+| patrol | 間隔 | 1 分ごと。dispatcher の見回り。動いている課題か届ける待ちがある間は 5 秒ごとに縮む | `look` |
 | estimate | 通知 | 通知 `estimate` | `read` |
 | stalled | 通知 | 通知 `stalled` | `read` |
 | error | 通知 | 通知 `error` | `read` |
