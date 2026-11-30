@@ -115,8 +115,9 @@ while IFS= read -r p; do
   case "$p" in
     # contract.md は §4 の acceptance[] の行を skill と突き合わせる（package.sh）。例と schema は schema.sh（上の表）
     docs/contract.md) run[tests/package.sh]=1 ;;
-    # design.md は §1.8 の文書の形と役の表を CE skill と突き合わせ、語の検査の範囲にも入る（package.sh）
-    docs/design.md) run[tests/package.sh]=1 ;;
+    # design.md は §1.8 の文書の形と役の表を CE skill と突き合わせ、語の検査の範囲にも入る（package.sh）。
+    # 日付つきで書いたオーナーの決定に、その日付の決定の記録があるかは adr-index.sh が見る
+    docs/design.md) run[tests/package.sh]=1 run[tests/adr-index.sh]=1 ;;
     docs/ledger.md) run[tests/kanban.sh]=1 ;;
     # commands.md は andon の葉の表から作る一覧（ADR-0053 決めたこと 16）。作り直しても変わらないかを commands.sh が見る
     docs/commands.md) run[tests/commands.sh]=1 ;;

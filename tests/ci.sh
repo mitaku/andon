@@ -80,6 +80,8 @@ for p in docs/decisions.md docs/decisions/2026-11-21-adr-0041-delegation-cap-out
 done
 [ "$(pick tests/adr-new)" = "$(with tests/adr-new.sh)" ] || die "ADR の番号を取る command で adr-new.sh だけを足さない（ADR-0055）: $(pick tests/adr-new)"
 [ "$(pick CHANGELOG.md)" = "$(with tests/adr-index.sh)" ] || die "CHANGELOG.md で adr-index.sh だけを足さない（一覧の作り直し忘れ。ADR-0055）: $(pick CHANGELOG.md)"
+# design.md に日付つきのオーナーの決定を足し、記録を足し忘れた PR は design.md だけに触る。adr-index.sh が記録を見る
+[ "$(pick docs/design.md)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "design.md で adr-index.sh・package.sh が無い（日付つきのオーナーの決定の記録）: $(pick docs/design.md)"
 # AGENTS.md だけの PR でも、表の形を見る agents-md.sh が走る（ADR-0035 受け入れ条件 10）。CI の文書だけの PR も同じ scope.sh で選ぶ
 [ "$(printf '%s\n' AGENTS.md | bash tests/lib/docs-scope.sh)" = true ] || die "AGENTS.md だけが文書だけにならない"
 has "$(pick AGENTS.md)" tests/agents-md.sh || die "AGENTS.md だけで agents-md.sh が無い: $(pick AGENTS.md)"

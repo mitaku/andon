@@ -20,7 +20,10 @@
 #   - 全部の ADR に決定の記録が要る（AGENTS.md の表の決まり）。docs/decisions/ の「YYYY-MM-DD-adr-NNNN-<タイトル>.md」か、
 #     docs/decisions.md の凍結した表（§14）の行で、出典の欄が在る ADR のファイル（docs/adr/NNNN-….md）を同じ名前で指すもの。
 #     §14 の外の行と、番号だけ合って在りえない名前を指すリンクは数えない。
-# 引数なしは repo を見たあと、壊した写し（索引・状態行・決定の記録・一覧）でそれぞれ落ちることと、ADR を足しただけ・状態を
+#   - 2026-11-30 から日付つきで足した決定にも、その日付の決定の記録が要る。ADR の「決めたこと」の項と見出しのうち、ADR の最初の
+#     記録より後の日付のもの（改め）は、その日付の docs/decisions/ の記録が名前か本文で ADR-NNNN を名指す。docs/design.md の行に
+#     書いたオーナーの決定（「D のオーナーの決定」「オーナーの決定 D」など）は、その日付の記録が design.md か行の ADR を名指す。
+# 引数なしは repo を見たあと、壊した写し（索引・状態行・決定の記録・日付つきで足した決定の記録・一覧）でそれぞれ落ちることと、ADR を足しただけ・状態を
 # 変えただけの写しで落ちないこと、--list と --write-list が出すものを確かめる。
 set -euo pipefail
 caller=$PWD # 相対の --root は打った所から読む
@@ -230,10 +233,134 @@ for f in files:
     if f[:4] not in recorded:
         fail(f"docs/adr/{f}: 決定の記録（docs/decisions/YYYY-MM-DD-adr-{f[:4]}-<タイトル>.md か docs/decisions.md §14 の行）が無い")
 
+# 日付つきで足した決定の記録（SINCE の日から）: ADR に後の日付で足した決定と、docs/design.md に日付つきで書いたオーナーの
+# 決定は、その日付の docs/decisions/ の記録が、名前か出典の行で同じ ADR か design.md を名指す（本文の通りがかりは数えない）。
+# ADR の決定の日付は、「決めたこと」の節の項・見出し・太字の中の日付と、どの節でもオーナーと並べて書いた日付。項の日付は
+# 1 行目の決めた日付（頭の太字・オーナーと並べた日付・「決めた。D」のうち一番新しいもの。無ければ先の予定でない最初の日付）で、
+# 1 行目に日付が無ければ続きの行の、先の予定でない最初の日付。ADR の最初の記録（docs/decisions/ の adr-NNNN の名前か §14 の
+# 行）の日付と、状態行の決定の日付の遅い方より後のものだけを改めと読む。コードフェンスの中は読まない。
+# 日付は 2026-11-30・2026/11/30・2026年11月30日 と全角の数字を読む。先の予定は、日付のすぐ後が「に・まで・から」などのもの
+SINCE = "2026-11-30"
+WIDE = str.maketrans("０１２３４５６７８９－／", "0123456789-/")
+DATE = re.compile(r"([0-9]{4})(?:-|/|年)([0-9]{1,2})(?:-|/|月)([0-9]{1,2})日?")
+LATER = re.compile(r"\s*(?:(?:に|まで|から|以降|の週)(?!決め|改め|、?オーナー)|を)")  # 先の予定と目的語の日付
+LEAD = re.compile(r"^\s*(?:(?:\*\*)?[0-9]+[.)．）](?:\*\*)?\s*|[-*]\s+)?\*\*\s*$")  # 頭の太字の中の日付の前
+DONE = re.compile(r"(?:決めた|選んだ)。$")
+FENCE = re.compile(r"^\s*(?:```|~~~)")
+by_date = {}  # 日付 → [(記録のパス, 名前と出典の行)]
+for d in sorted(os.listdir(dec_dir)) if os.path.isdir(dec_dir) else []:
+    m = re.match(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+\.md$", d)
+    if m:
+        body = read(f"docs/decisions/{d}")
+        if body is not None:
+            cite = [ln for ln in body if ln.startswith("- 出典:")]
+            by_date.setdefault(m.group(1), []).append((f"docs/decisions/{d}", "\n".join([d] + cite)))
+first = {}  # ADR の番号 → 最初の記録の日付
+for d in by_date:
+    for path, text in by_date[d]:
+        m = re.match(r"^docs/decisions/[0-9-]{10}-adr-([0-9]{4})-", path)
+        if m and (m.group(1) not in first or d < first[m.group(1)]):
+            first[m.group(1)] = d
+if os.path.exists(dlog) and frozen is not None:
+    for ln in frozen[1]:
+        m = re.match(r"^\| ([0-9]{4}-[0-9]{2}-[0-9]{2})", ln)
+        if not m:
+            continue
+        for name in re.findall(r"\]\(adr/([0-9]{4}-[^)]*\.md)\)", ln.rstrip().rstrip("|").rsplit("|", 1)[-1]):
+            if name in files and (name[:4] not in first or m.group(1) < first[name[:4]]):
+                first[name[:4]] = m.group(1)
+
+def names(text, nums):
+    """記録の名前と出典の行が、番号のどれかの ADR を名指すか。"""
+    return any(f"ADR-{n}" in text or f"adr/{n}-" in text or f"-adr-{n}-" in text for n in nums)
+
+def found(ln):
+    """行（WIDE で直したもの）の日付の並び（YYYY-MM-DD、始まり、終わり）。"""
+    return [(f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}", m.start(), m.end()) for m in DATE.finditer(ln)]
+
+def first_plain(ln):
+    """先の予定でない最初の日付。"""
+    ln = ln.translate(WIDE)
+    return next((d for d, a, b in found(ln) if not LATER.match(ln, b)), None)
+
+def owner_dates(ln):
+    """オーナーと並べて書いた日付（前後 12 字にオーナーがあり、先の予定でないもの）。"""
+    ln = ln.translate(WIDE)
+    return [d for d, a, b in found(ln) if "オーナー" in ln[max(0, a - 12):b + 12] and not LATER.match(ln, b)]
+
+def marked_dates(ln):
+    """頭の太字の中・太字の中・「決めた。」の直後の日付。"""
+    ln = ln.translate(WIDE)
+    return [d for d, a, b in found(ln) if LEAD.match(ln[:a]) or DONE.search(ln[:a]) or ln[:a].count("**") % 2 == 1]
+
+def decided(ln):
+    """項の 1 行目の決めた日付。決めた印のある日付の一番新しいもの、無ければ先の予定でない最初の日付。
+    本文が書く先の日付（観察の日・見る日）や前の決定の日付より、決めた日付を先に読む。"""
+    marked = marked_dates(ln) + owner_dates(ln)
+    return max(marked) if marked else first_plain(ln)
+
+def recorded_on(day, nums, design=False):
+    # design.md は名前の頭で見る（ADR のファイルの名前 NNNN-…-design.md は数えない）
+    return any(names(text, nums) or (design and re.search(r"(?:^|[^A-Za-z0-9_-])design\.md", text)) for _, text in by_date.get(day, []))
+
+for f, lines in bodies.items():
+    path, num = f"docs/adr/{f}", f[:4]
+    base = first.get(num)
+    if base is None:
+        continue  # 記録の無い ADR は上で落ちる
+    st = next((m.group(1) for ln in lines if (m := re.match(r"^- 状態: \*\*決定（([0-9]{4}-[0-9]{2}-[0-9]{2})", ln))), None)
+    base = max(base, st) if st else base  # 2 日にまたがって書いた新しい ADR は、状態行の決定の日までを元の決定と読む
+    sec, fence, item = None, False, None
+    items = []  # [呼び名, 決めた日付か None]。項の続きの行の日付は、1 行目に日付が無いときだけ使う
+    for i, ln in enumerate(lines, 1):
+        if FENCE.match(ln):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if ln.startswith("## "):
+            sec, item = ln[3:], None
+            continue
+        dec = sec is not None and sec.startswith("決めたこと")
+        m = re.match(r"^(?:\*\*)?([0-9]+)[.)．）]", ln)
+        if dec and m:
+            item = [f"決めたこと {m.group(1)}", decided(ln)]
+            items.append(item)
+            continue
+        if dec and ln.startswith("#"):
+            items.append([f"見出し「{ln.lstrip('#').strip()}」の改め", decided(ln)])
+            item = None
+            continue
+        if ln.strip() and not ln[0].isspace():
+            item = None
+        elif item is not None and item[1] is None and ln.strip():
+            item[1] = first_plain(ln)
+        for d in owner_dates(ln):
+            items.append([f"{i} 行目のオーナーの決定", d])
+        for d in marked_dates(ln) if dec else []:
+            items.append([f"「決めたこと」の {i} 行目の太字の決定", d])
+    for what, day in items:
+        if day is None:
+            continue
+        if day >= SINCE and day > base and not recorded_on(day, [num]):
+            fail(f"{path}: {what} は {day} に足した決定なのに、その日付で ADR-{num} を名指す決定の記録が docs/decisions/ に無い。"
+                 f"docs/decisions/{day}-adr-{num}-<タイトル>.md を足す（書き方は docs/decisions.md の冒頭）")
+
+design, fence = read("docs/design.md"), False
+for i, ln in enumerate(design or [], 1):
+    if FENCE.match(ln):
+        fence = not fence
+    if fence or FENCE.match(ln):
+        continue
+    for day in owner_dates(ln):
+        if day >= SINCE and not recorded_on(day, re.findall(r"(?:ADR-|adr/)([0-9]{4})", ln), design=True):
+            fail(f"docs/design.md:{i}: {day} のオーナーの決定を書いたのに、その日付で design.md を名指す決定の記録が docs/decisions/ に無い。"
+                 f"docs/decisions/{day}-<タイトル>.md を足し、出典に design.md の節を書く（書き方は docs/decisions.md の冒頭）")
+
 for m in fails:
     print(f"FAIL {m}")
 if not fails:
-    print(f"ok   ADR {len(files)} 本の番号が重ならず、すべての状態行があり、索引が本文と repo に合い、決定の記録がある。一覧の見出しは CHANGELOG の {top} に合い、行の指す先が在る")
+    print(f"ok   ADR {len(files)} 本の番号が重ならず、すべての状態行があり、索引が本文と repo に合い、決定の記録がある。{SINCE} から日付つきで足した決定にも、その日付の記録がある。一覧の見出しは CHANGELOG の {top} に合い、行の指す先が在る")
 sys.exit(1 if fails else 0)
 PY
 }
@@ -257,15 +384,15 @@ esac
 fail=0
 check . || fail=1
 
-# 自己確認（ADR-0033 受け入れ条件 4、ADR-0055 受け入れ条件 2・3）: 写しの根は docs/adr・docs/decisions・docs/decisions.md と CHANGELOG.md だけを
+# 自己確認（ADR-0033 受け入れ条件 4、ADR-0055 受け入れ条件 2・3）: 写しの根は docs/adr・docs/decisions・docs/decisions.md・docs/design.md と CHANGELOG.md だけを
 # 写し、ほかは repo へのリンクにする（「今の正」のパスを本物で見る。--write-list は写しの docs/adr/README.md だけに書く）
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 setup() {
   rm -rf "$tmp/r"; mkdir -p "$tmp/r/docs"
   for p in * .[!.]*; do [ -e "$p" ] && [ "$p" != docs ] && [ "$p" != CHANGELOG.md ] && [ "$p" != .git ] && ln -s "$PWD/$p" "$tmp/r/$p"; done
-  for p in docs/*; do case "$p" in docs/adr | docs/decisions | docs/decisions.md) ;; *) ln -s "$PWD/$p" "$tmp/r/$p" ;; esac; done
-  cp -r docs/adr docs/decisions docs/decisions.md "$tmp/r/docs/"; cp CHANGELOG.md "$tmp/r/CHANGELOG.md"
+  for p in docs/*; do case "$p" in docs/adr | docs/decisions | docs/decisions.md | docs/design.md) ;; *) ln -s "$PWD/$p" "$tmp/r/$p" ;; esac; done
+  cp -r docs/adr docs/decisions docs/decisions.md docs/design.md "$tmp/r/docs/"; cp CHANGELOG.md "$tmp/r/CHANGELOG.md"
 }
 verify() { # verify <説明> <command>…
   local what=$1; shift
@@ -327,6 +454,99 @@ setup; sed -i '/^## 14\. /,/^## 15\. /{/](adr\/0002-/d}' "$tmp/r/docs/decisions.
 setup; sed -i '/^## 14\. /,/^## 15\. /s/](adr\/0002-herdr-spaces\.md)/](adr\/0002-no-such-title.md)/' "$tmp/r/docs/decisions.md"
 expect fail 'decisions.md §14 の行のリンクを番号だけ合う在りえない名前にした写しで落ちる' 'docs/adr/0002-herdr-spaces.md: 決定の記録'
 setup; rm "$tmp/r/$d41"; expect fail 'docs/decisions/ の記録を消した写しで落ちる' "$a41: 決定の記録"
+
+# 日付つきで足した決定の記録（2026-11-30 から）: その日に足した ADR の改め 3 件と design.md のオーナーの決定 1 件は、記録を
+# 1 件ずつ消した写しで、その決定を名指して落ちる。日付の違う記録・ADR を名指さない記録・続きの行や見出しにだけ日付を書いた改め・
+# 前の日付を先に書いた改め・design.md の言い方の違いでも落ち、その日付で名指す記録を足せば通る。2026-11-30 より前の日付は求めない
+a38=docs/adr/0038-statechart-in-chief-engineer-design.md r38=docs/decisions/2026-11-30-adr-0038-keep-pstack-user-keys.md
+a40=docs/adr/0040-kanban-gate-version-words.md r40=docs/decisions/2026-11-30-adr-0040-glossary-avoid-rows-not-counted.md
+a14=docs/adr/0014-issue-estimate.md r14=docs/decisions/2026-11-30-estimate-large-90.md
+rds=docs/decisions/2026-11-30-ce-show-picture-at-entrance.md
+for p in "$r38" "$r40" "$r14" "$rds"; do [ -f "$p" ] || { echo "FAIL 自己確認の前提: $p が無い"; exit 1; }; done
+grep -q '^24\. \*\*2026-11-30 ' "$a38" || { echo "FAIL 自己確認の前提: $a38 の決めたこと 24 が 2026-11-30 でない"; exit 1; }
+grep -q '^14\. \*\*2026-11-30 ' "$a40" || { echo "FAIL 自己確認の前提: $a40 の決めたこと 14 が 2026-11-30 でない"; exit 1; }
+grep -q '^12\. \*\*2026-11-30 ' "$a14" || { echo "FAIL 自己確認の前提: $a14 の決めたこと 12 が 2026-11-30 でない"; exit 1; }
+[ "$(grep -c '^## やらないこと' "$a38")" -eq 1 ] || { echo "FAIL 自己確認の前提: $a38 に「## やらないこと」が 1 つでない"; exit 1; }
+grep -q '^| 24 | ' "$a38" || { echo "FAIL 自己確認の前提: $a38 の索引に 24 の行が無い"; exit 1; }
+lds=$(grep -n '（2026-11-30 のオーナーの決定）' docs/design.md | sed -n '1s/:.*//p')
+[ -n "$lds" ] || { echo "FAIL 自己確認の前提: docs/design.md に「（2026-11-30 のオーナーの決定）」が無い"; exit 1; }
+[ "$(grep -lE '(^|[^A-Za-z0-9_-])design\.md' docs/decisions/2026-11-30-*.md | wc -l)" -eq 1 ] || { echo "FAIL 自己確認の前提: 2026-11-30 の記録のうち design.md を名指すものが 1 件でない"; exit 1; }
+for n in 0038 0040 0014; do
+  [ "$(grep -lE "ADR-$n|adr/$n-" docs/decisions/2026-11-30-*.md | wc -l)" -eq 1 ] || { echo "FAIL 自己確認の前提: 2026-11-30 の記録のうち ADR-$n を名指すものが 1 件でない"; exit 1; }
+done
+setup; rm "$tmp/r/$r38"; expect fail 'ADR-0038 の改めの記録を消した写しで落ちる' "$a38: 決めたこと 24 は 2026-11-30 に足した決定なのに"
+setup; rm "$tmp/r/$r40"; expect fail 'ADR-0040 の改めの記録を消した写しで落ちる' "$a40: 決めたこと 14 は 2026-11-30 に足した決定なのに"
+setup; rm "$tmp/r/$r14"; expect fail 'ADR-0014 の改めの記録を消した写しで落ちる' "$a14: 決めたこと 12 は 2026-11-30 に足した決定なのに"
+setup; rm "$tmp/r/$rds"; expect fail 'design.md のオーナーの決定の記録を消した写しで落ちる' "docs/design.md:$lds: 2026-11-30 のオーナーの決定を書いたのに"
+setup; mv "$tmp/r/$r38" "$tmp/r/docs/decisions/2026-12-01-adr-0038-keep-pstack-user-keys.md"
+expect fail 'ADR-0038 の改めの記録の日付を変えた写しで落ちる' "$a38: 決めたこと 24 は 2026-11-30"
+setup; sed -i 's/ADR-0038//g; s/adr\/0038-//g' "$tmp/r/$r38"; mv "$tmp/r/$r38" "$tmp/r/docs/decisions/2026-11-30-keep-pstack-user-keys.md"
+expect fail 'ADR-0038 の改めの記録から ADR の名指しを消した写しで落ちる' "$a38: 決めたこと 24 は 2026-11-30"
+setup; mv "$tmp/r/$r38" "$tmp/r/docs/decisions/2026-11-30-keep-pstack-user-keys.md"
+expect ok 'ADR-0038 の改めの記録の名前から adr-0038 を外しても、本文が ADR-0038 を名指せば通る'
+amend() { # amend <決めたこと 25 の行の並び>: ADR-0038 の写しの「決めたこと」の末尾に 25 を足し、索引にも 25 の行を足す
+  sed -i "/^## やらないこと/i $1\\n" "$tmp/r/$a38"
+  sed -i '/^| 24 | /a | 25 | 足した改め | この ADR | 生きている |' "$tmp/r/$a38"
+}
+setup; amend '25. **足した改め。**（オーナーが決めた）\n    日付は 2026-12-02。'
+expect fail '続きの行にだけ日付を書いた改めで、記録が無い写しは落ちる' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
+printf '# 足した改め\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038 の決めたこと 25\n' >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+expect ok 'その日付で ADR-0038 を名指す記録を足した写しは通る'
+setup; amend '25. **決めたこと 3（2026-11-20）を改める。**（オーナー 2026-12-02）'
+expect fail '前の決定の日付を先に書いた改めで、記録が無い写しは落ちる' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
+setup; amend '25. **2026-11-29 足した改め。**（オーナーが決めた）'
+expect ok '2026-11-30 より前の日付の改めは、記録が無くても通る'
+setup; sed -i '/^## やらないこと/i ### 足した改め（2026-12-02）\n\n改めの文。\n' "$tmp/r/$a38"
+expect fail '「決めたこと」の中の見出しにだけ日付を書いた改めで、記録が無い写しは落ちる' "$a38: 見出し「足した改め（2026-12-02）」の改め は 2026-12-02 に足した決定なのに"
+for ln in '足した決まり（オーナーの決定 2026-12-02）。' '足した決まり（2026-12-02 のオーナーの指摘）。' '足した決まり。オーナーが 2026-12-02 に決めた。' '足した決まり（オーナー、2026-12-02）。'; do
+  setup; printf '%s\n' "$ln" >>"$tmp/r/docs/design.md"
+  expect fail "design.md に「$ln」を足し、記録が無い写しで落ちる" "docs/design.md:$(wc -l <"$tmp/r/docs/design.md"): 2026-12-02 のオーナーの決定を書いたのに"
+done
+printf '# 足した決まり\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038-design.md の節\n' >"$tmp/r/docs/decisions/2026-12-02-rule.md"
+expect fail 'design.md を ADR のファイルの名前の一部でしか名指さない記録では落ちる' 'docs/design.md:'
+printf '# 足した決まり\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。[design.md](../design.md) §1\n' >"$tmp/r/docs/decisions/2026-12-02-rule.md"
+expect ok 'その日付で design.md を名指す記録を足した写しは通る'
+setup; printf '%s\n' '足した決まり（2026-12-02 のオーナーの決定。ADR-0038 決めたこと 25）。' >>"$tmp/r/docs/design.md"
+printf '# 足した改め\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038 の決めたこと 25\n' >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+expect ok 'design.md の行が名指す ADR をその日付の記録が名指せば通る'
+
+# 書き方の別形: 番号の形・字下げ・箇条・段落・日付の書き方・前の日付を先に書く形・「決めたこと」の外でも、記録が無ければ落ちる
+put() { # put <行の並び>: ADR-0038 の写しの「決めたこと」の末尾（決めたこと 24 の下）に行を入れる
+  sed -i "/^## やらないこと/i $1\\n" "$tmp/r/$a38"
+}
+for ln in '- **2026-12-02 足した改め。**（オーナーが決めた）' '25) **2026-12-02 足した改め。**' '25． **2026-12-02 足した改め。**' \
+  '**25.** **2026-12-02 足した改め。**' '   25. **2026-12-02 足した改め。**' '    - **改め（2026-12-02）**: 24 に足した。' \
+  '改め（2026-12-02 のオーナーの決定）: 足した。' '25. **2026/12/02 足した改め。**' '25. **２０２６－１２－０２ 足した改め。**' \
+  '25. **2026年12月2日 足した改め。**' '25. **2026-11-20 の決めたこと 3 を改める。**（オーナー 2026-12-02）' \
+  '25. **決めたこと 3 を改める。** オーナーの決定 2026-11-20 を、2026-12-02 に改めた。' \
+  '25. **決めたこと 3（2026-11-20）を改める。**\n    （オーナーの決定 2026-12-02）'; do
+  setup; put "$ln"; expect fail "「決めたこと」に「$ln」を足し、記録が無い写しで落ちる" '2026-12-02 に足した決定なのに'
+done
+setup; printf '\n6. 足した条件（2026-12-02 のオーナーの決定で改めた）。\n' >>"$tmp/r/$a38"
+expect fail '「決めたこと」の外にオーナーの決定の日付を足し、記録が無い写しで落ちる' '2026-12-02 に足した決定なのに'
+for ln in 'オーナー（2026-12-02）: 「足した決まり」。' '足した決まり（オーナーの決定（2026-12-02））。' '足した決まり（オーナーが決めた。2026-12-02）。' \
+  '足した決まり（2026-12-02、オーナーの決定）。' '足した決まり（オーナーの判断 2026-12-02）。' '足した決まり（2026-12-02 オーナー）。' \
+  '足した決まり（オーナー 2026/12/02）。'; do
+  setup; printf '%s\n' "$ln" >>"$tmp/r/docs/design.md"
+  expect fail "design.md に「$ln」を足し、記録が無い写しで落ちる" '2026-12-02 のオーナーの決定を書いたのに'
+done
+# 同じ日の関係の無い記録では足りない: 記録は名前か出典の行で名指す（本文の通りがかりの名指しは数えない）
+setup; sed -i "/^## やらないこと/i 15. **2026-12-01 足した改め。**\\n" "$tmp/r/$a40"
+expect fail '本文で ADR-0040 を通りがかりに名指すだけの同じ日の記録では落ちる' "$a40: 決めたこと 15 は 2026-12-01 に足した決定なのに"
+setup; printf '%s\n' '足した決まり（2026-12-01 のオーナーの決定）。' >>"$tmp/r/docs/design.md"
+expect fail '出典で design.md を名指さない同じ日の記録では落ちる' '2026-12-01 のオーナーの決定を書いたのに'
+
+# 決定でない日付は求めない: 先の予定・コードフェンスの中・続きの行の先の日付・2 日にまたがって書いた新しい ADR
+setup; printf '%s\n' '数え直しは、オーナーが 2026-12-20 に見る。' '```' '足した決まり（2026-12-02 のオーナーの決定）' '```' >>"$tmp/r/docs/design.md"
+expect ok 'design.md の先の予定の日付とコードフェンスの中の例は求めない'
+setup; put '```\n# 2026-12-05 から数える\n```'; expect ok '「決めたこと」の中のコードフェンスの注釈の行は見出しに読まない'
+setup; amend '25. **足した改め。**\n    理由: 2026-12-20 に見直す。'; expect ok '日付の無い項の続きの行の先の予定は求めない'
+grep -q '^1\. \*\*2026-11-21 ' "$a41" || { echo "FAIL 自己確認の前提: $a41 の決めたこと 1 が 2026-11-21 でない"; exit 1; }
+setup; sed '1s/^# ADR-0041: /# ADR-9998: /; s/^- 状態: \*\*決定（[0-9-]*）/- 状態: **決定（2026-12-03）/; s/^1\. \*\*2026-11-21 /1. **2026-12-03 /' "$a41" >"$tmp/r/docs/adr/9998-two-days.md"
+printf '# 足した ADR\n' >"$tmp/r/docs/decisions/2026-12-02-adr-9998-two-days.md"
+expect ok '2 日にまたがって書いた新しい ADR は、状態行の決定の日までの項に記録を足さなくても通る'
+sed -i 's/^- 状態: \*\*決定（2026-12-03）/- 状態: **決定（2026-12-02）/' "$tmp/r/docs/adr/9998-two-days.md"
+expect fail '状態行の決定の日より後の項は、新しい ADR でも記録が無ければ落ちる' 'docs/adr/9998-two-days.md: 決めたこと 1 は 2026-12-03 に足した決定なのに'
 
 # 同じ番号の ADR（ADR-0055 受け入れ条件 4）: 今ある 1 本を同じ番号の別の名前で写すと、番号と 2 つの名前を出して落ちる。
 # 名前の並びで間に別の名前が入る 3 本でも、全部の名前を出す
