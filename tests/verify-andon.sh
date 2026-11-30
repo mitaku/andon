@@ -1501,7 +1501,6 @@ wl_review_brief wl_terminal
       [ -n "$tags" ] || return 0
       lhs=$(sed -E 's/\|\| die( .*|$)//' <<<"$1")
       lnq=$(sed -E 's/\|\| die( .*|$)//' <<<"$nq")
-      key=$(sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//' <<<"$lhs")
       why=
       if [ "$(grep -c . <<<"$tags")" -gt 1 ]; then
         why='1つの文が照らす条件を2つ以上名指す（1つの文が名指す行は1つ。行ごとに、その行の条件だけを崩した入力の文を書く）'
@@ -1509,6 +1508,11 @@ wl_review_brief wl_terminal
         why='die より前に ; か || があり、判定の偽が die に届かない（判定は && だけでつなぎ、|| die で受ける）'
       fi
       terms=$(sed 's/ && /\n/g' <<<"$lhs" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+      # 文の ! の無い grep のパターンを、0x1f で区切って並べる（cond_gaps が行どうしを見分ける）
+      key=
+      while IFS= read -r t; do
+        if [[ "$t" =~ $pos_re ]]; then key+=${BASH_REMATCH[2]}$'\037'; fi
+      done <<<"$terms"
       while read -r tag name n; do
         if [ -n "$why" ]; then printf 'BAD\t%s\t%s\t%s\t%s\n' "$name" "$n" "$2" "$why"; continue; fi
         hit=false
@@ -1551,10 +1555,12 @@ wl_review_brief wl_terminal
   }
   # cond_gaps <cond_rows の出力> <cond_hits の出力> <道を変えた細かい機能の名前>: 足りないものを1行ずつ出す。
   #   道を変えた細かい機能（名前を書けないものを除く）は表を持つ。表の行（名前を書けない細かい機能を除く）ごとに HIT がある。
-  #   照らす条件を名指す文は BAD でなく、名指す行は表に在る。同じ細かい機能のほかの行を名指す HIT と判定の並びが同じ当たる場合は、その行に数えない
-  #   （同じ判定を写して行の番号だけ変えると、1つの判定で行が全部満たされる。行の条件で出る理由の文までパターンに書いて分ける）
+  #   照らす条件を名指す文は BAD でなく、名指す行は表に在る。行の HIT は、その文の ! の無い grep のパターンのどれかが、同じ細かい機能のほかの行を
+  #   名指す HIT のパターンのどれにも含まれないときだけ数える（ほかの行を名指す HIT が無ければ数える）。含まれるパターンだけの判定は、ほかの行の
+  #   条件で落ちた出力でも通る（'FAIL x:' は 'FAIL x: 理由' の出力で通り、同じ判定を写して番号だけ変えても通る）。行の条件で出る理由の文をパターンに書く
   cond_gaps() {
-    local name n rest desc st L info k own
+    local name n rest desc st L info k own others p
+    local -a ps
     while read -r name; do
       [ -n "$name" ] || continue
       ! unnameable "$name" || continue
@@ -1565,13 +1571,19 @@ wl_review_brief wl_terminal
       [ "$name" != - ] && [ "$name" != '?' ] && [ -n "$n" ] || continue
       ! unnameable "$name" || continue
       own=false
+      # 同じ名前のほかの行の HIT のパターン（1行に1つ）
+      others=$(awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 != x { print $5 }' <<<"$2" | tr '\037' '\n' | grep . || true)
       while IFS=$'\t' read -r st L k; do
-        # 同じ名前のほかの行の HIT に、同じ判定の並び k があるか
-        if ! grep -qxF -- "$k" <<<"$(awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 != x { print $5 }' <<<"$2")"; then own=true; fi
+        [ -n "$st" ] || continue
+        if [ -z "$others" ]; then own=true; continue; fi
+        IFS=$'\037' read -ra ps <<<"$k"
+        for p in "${ps[@]}"; do
+          if [ -n "$p" ] && ! grep -qF -- "$p" <<<"$others"; then own=true; fi
+        done
       done < <(awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 == x { print $1 "\t" $4 "\t" $5 }' <<<"$2")
       if [ "$own" = true ]; then continue; fi
       if awk -F'\t' -v m="$name" -v x="$n" '$1 == "HIT" && $2 == m && $3 == x { f = 1 } END { exit !f }' <<<"$2"; then
-        echo "$name 照らす条件 $n: 7 の当たる場合の判定の並びが、同じ細かい機能のほかの行の当たる場合と同じ（その行の条件で出る理由の文までパターンに書いて分ける）"
+        echo "$name 照らす条件 $n: 7 の当たる場合の判定のパターンが、どれも同じ細かい機能のほかの行の当たる場合のパターンに含まれる（ほかの行の条件で落ちた出力でも通る。その行の条件で出る理由の文をパターンに書く）"
       else
         echo "$name 照らす条件 $n: 7 に当たる場合が無い（$rest。この条件だけを崩した入力で道を動かし、$name が ok にならない判定の die の文に「照らす条件 $name $n」と書く）"
       fi
@@ -1621,11 +1633,11 @@ $cgaps"
   # 写しの 7 と 8 の見出しは行頭の | を外して作る（この検査のシェルの 7 の読み方に、写しの行を混ぜない）
   sed 's/^|//' >"$cr/t.sh" <<'EOS'
 |# 7. 写し
-  jrc=1 jout='FAIL xx-a: x
+  jrc=1 jout='FAIL xx-a: x reason two
 FAIL xx-b: y'
   [ "$jrc" = 1 ] && grep -qF 'FAIL xx-a:' <<<"$jout" || die "a の 1（照らす条件 xx-a 1）"
   [ "$jrc" = 1 ] \
-    && ! grep -q '^ok   xx-a' <<<"$jout" || die "a の 2（照らす条件 xx-a 2）"
+    && ! grep -q '^ok   xx-a' <<<"$jout" && grep -qF 'reason two' <<<"$jout" || die "a の 2（照らす条件 xx-a 2）"
   [ "$jrc" = 1 ] && grep -qF 'FAIL xx-b: y' <<<"$jout" || die "b（照らす条件 xx-b 1）"
 |# 8. 写し
 EOS
@@ -1682,7 +1694,12 @@ EOS
   want_gap 'xx-a 照らす条件 2: 7 の 4 行の文が名指すが、1つの文が照らす条件を2つ以上名指す' "$cr/t-i.sh" ''
   sed -e '/照らす条件 xx-a 2/d; /^  \[ "\$jrc" = 1 \] \\$/d' -e "/照らす条件 xx-a 1/{p;s/xx-a 1/xx-a 2/}" "$cr/t.sh" >"$cr/t-j.sh"
   grep -qF '照らす条件 xx-a 2' "$cr/t-j.sh" || die "写し t-j に同じ判定の写しを作れない（自分の確かめが何も見ない）"
-  want_gap 'xx-a 照らす条件 2: 7 の当たる場合の判定の並びが、同じ細かい機能のほかの行の当たる場合と同じ' "$cr/t-j.sh" ''
+  want_gap 'xx-a 照らす条件 2: 7 の当たる場合の判定のパターンが、どれも同じ細かい機能のほかの行' "$cr/t-j.sh" ''
+  # ほかの行のパターンに含まれる短いパターンだけの判定（'FAIL xx-a:' と 'FAIL xx-a: x'）は、ほかの行の条件で落ちた出力でも通るので数えない
+  sed "s/grep -qF 'reason two'/grep -qF 'FAIL xx-a: x'/" "$cr/t.sh" >"$cr/t-k.sh"
+  ! cmp -s "$cr/t.sh" "$cr/t-k.sh" || die "写し t-k を崩せない（自分の確かめが何も見ない）"
+  want_gap 'xx-a 照らす条件 1: 7 の当たる場合の判定のパターンが、どれも同じ細かい機能のほかの行' "$cr/t-k.sh" ''
+  [ -z "$(cond_run "$cr/t-k.sh" '' | grep -F 'xx-a 照らす条件 2:' || true)" ] || die "長いパターンの行まで、短いパターンの行に含まれるとして落とす"
   # 表に無い行を名指す・道を変えたのに表が無い（名前を書けない細かい機能には求めない）
   sed 's/照らす条件 xx-b 1/照らす条件 xx-b 2/' "$cr/t.sh" >"$cr/t-f.sh"
   want_gap 'xx-b 照らす条件 2: 7 の 7 行の文が名指すが、地図の表に無い' "$cr/t-f.sh" ''
