@@ -317,12 +317,20 @@ dc exec -T dev bash -euc '
     test "$(codex execpolicy check $rules $c | jq -c .matchedRules)" = "[]" || { echo "FAIL image: 「$c」が rules に当たる（PR の本文を書く形と読む形は通す）" >&2; exit 1; }
   done
   echo "ok   image: Codex の rules が gh pr comment・gh pr review を拒み、gh pr view・edit・create は通す（ADR-0058）"
-  # 拒めないことが分かっている形（docs/image.md）。rules は token の頭の一致なので、引数を取る wrapper・先頭の代入・$( ) の中は当たらない。
-  # 代入と置換を含む script は Codex が割らないので、script ごと1つの argv（bash -lc …）として引かれる。拒めるようになったらここを直す
-  for c in "timeout 30 gh pr merge 1" "env FOO=bar gh pr merge 1"; do
+  # フックが断る pgrep -f・pkill -f（package/hooks/pre-tool-use の cmds）。-f の無い形は当たらない
+  for c in "pgrep -f x" "pkill -f x" "pgrep -af x" "pkill --full x" "/usr/bin/pgrep -fl x" "env pkill -f x" "sudo pkill -f x" "xargs pgrep -f"; do
+    test "$(codex execpolicy check $rules $c | jq -r .decision)" = forbidden || { echo "FAIL image: Codex の rules が「$c」を拒まない" >&2; exit 1; }
+  done
+  for c in "pgrep -x hc" "pkill -TERM -x gopls"; do
+    test "$(codex execpolicy check $rules $c | jq -c .matchedRules)" = "[]" || { echo "FAIL image: 「$c」が rules に当たる（-f の無い pgrep・pkill は通す）" >&2; exit 1; }
+  done
+  echo "ok   image: Codex の rules が pgrep -f・pkill -f を拒み、-f の無い pgrep・pkill は通す"
+  # 拒めないことが分かっている形（docs/image.md）。rules は token の頭の一致なので、引数を取る wrapper・先頭の代入・$( ) の中・-f の前に別の option を置く形は当たらない。
+  # 代入・置換・ループを含む script は Codex が割らないので、script ごと1つの argv（bash -lc …）として引かれる。拒めるようになったらここを直す
+  for c in "timeout 30 gh pr merge 1" "env FOO=bar gh pr merge 1" "pkill -9 -f x" "pgrep -c -f x"; do
     test "$(codex execpolicy check $rules $c | jq -c .matchedRules)" = "[]" || { echo "FAIL image: 拒めないはずの「$c」が rules に当たる（docs と tests を直す）" >&2; exit 1; }
   done
-  for c in "FOO=bar gh pr merge 1" "echo \"\$(gh pr merge 1)\""; do
+  for c in "FOO=bar gh pr merge 1" "echo \"\$(gh pr merge 1)\"" "while pgrep -f x; do sleep 1; done"; do
     test "$(codex execpolicy check $rules bash -lc "$c" | jq -c .matchedRules)" = "[]" || { echo "FAIL image: 拒めないはずの「$c」が rules に当たる（docs と tests を直す）" >&2; exit 1; }
   done
   # 担当・レビュアーが kanban（projects/<slug>/kanban とその .lock）に書くもの。sandbox なしなので writable_roots は要らない

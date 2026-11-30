@@ -1,7 +1,7 @@
 # tests/package/04-gate-settings.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・fm・tmp は入口が置き、前の節が置いた変数も使う）。
 #   4. gate.json が schema/gate.schema.json の条件表に合う。settings.json が JSON で、statusLine が package の statusline を指す。全フックの command が package に在るファイルだけを指す。
 #      package/hooks/ の全部のフックの最初の実行行が「andon が無ければ通す」の行（ADR-0034 受け入れ条件 3）。
-#      Codex の rules（package/codex.rules）の forbidden が settings の deny（コマンドの頭で引く線）と同じ。
+#      Codex の rules（package/codex.rules）の forbidden が、settings の deny（コマンドの頭で引く線）とフック（package/hooks/pre-tool-use）の断る頭と同じ。
 #      settings の deny がオーナーのファイル（ADR-0005 決めたこと 4 の (c)）の書き換えを Edit(//workspace/…) で拒む。
 #      settings の deny が force-with-lease で main に当たる形を断り、自分の branch への形は allow のまま（当たる・当たらないの例）。
 #  12. auto memory（ADR-0020 受け入れ条件 2・6。4 と 6 の節の中）: settings が入れる向き・環境メモの書き方・chief-of-staff の規約9・トリアージ・wiki の手引き。
@@ -37,14 +37,22 @@ jq -e '.env.ENABLE_TOOL_SEARCH == "auto"' package/settings.json >/dev/null && ! 
 jq -e '.autoMemoryEnabled == true and .autoMemoryDirectory == "/workspace/memory" and ((.env // {}) | has("CLAUDE_CODE_DISABLE_AUTO_MEMORY") | not)' package/settings.json >/dev/null \
   && ! jq -r '.permissions.allow[]' package/settings.json | grep -q '/workspace/memory' \
   && pass "settings が auto memory を入れ、置き場は /workspace/memory（env で止めない・allow に足さない。ADR-0020）" || fail "settings の auto memory が ADR-0020 の形でない"
-# Codex の rules（package/codex.rules）は、deny のうちコマンドの頭で引く線（Bash(<語…>:*)）と同じ一覧。
+# Codex の rules（package/codex.rules）の forbidden は、Claude Code が断るコマンドの頭と同じ一覧。Claude Code が断る頭は2か所にある:
+# settings の deny のうちコマンドの頭で引く線（Bash(<語…>:*)）と、PreToolUse のフック（package/hooks/pre-tool-use）が断るコマンド（cmds）の -f・--full。
 # それ以外の deny（Bash(git diff *--output*) など）は allow の穴を塞ぐもので、allow の無い Codex（承認は never）には要らない。
 # その印として、頭の線でない deny は allow のどれかと同じコマンドで始まること（新しい種類の deny を足したら、ここで止まって決める）
 deny_heads=$(jq -r '.permissions.deny[] | select(test("^Bash\\([^*]*:\\*\\)$")) | sub("^Bash\\("; "") | sub(":\\*\\)$"; "")' package/settings.json | sort)
-# rules は頭の線ごとに、直接の形（["gh", "pr", "merge"]）と wrapper の形（[[wrapper…], "gh", "pr", "merge"]）の2本を持つ
-rules_of() { # rules_of <direct|wrapped>: その形の forbidden の頭の線
-  python3 - package/codex.rules "$1" <<'EOF'
-import ast, re, sys
+hook_cmds=$(sed -n "s/^cmds='\([a-z|]*\)'\$/\1/p" package/hooks/pre-tool-use | tr '|' ' ')
+hook_heads=$(for c in $hook_cmds; do printf '%s -f\n%s --full\n' "$c" "$c"; done | sort)
+# 読めていることの確かめ: フックの cmds の行から pgrep と pkill を読む（読めなければ下の突き合わせはフックの分を見ない）
+[[ " $hook_cmds " == *" pgrep "* && " $hook_cmds " == *" pkill "* ]] \
+  && pass "フックが断るコマンドを cmds の行から読める（$hook_cmds）" || fail "package/hooks/pre-tool-use の cmds の行から断るコマンドを読めない: '$hook_cmds'"
+# rules の forbidden を、直接の形（["gh", "pr", "merge"]）と wrapper の形（[[wrapper…], "gh", "pr", "merge"]）に分けて頭に開く。
+# 語の位置の選択肢（["pgrep", "pkill"] など）は全部の組み合わせに開く。wrapper の形は先頭が下の WRAP と同じ一覧のもの
+rule_heads() { # rule_heads <rules>: 「direct|wrapped<TAB>頭」を1行ずつ
+  python3 - "$1" <<'EOF'
+import ast, itertools, re, sys
+WRAP = ["env", "command", "exec", "nohup", "nice", "sudo", "xargs"]
 text = open(sys.argv[1], encoding="utf-8").read()
 for m in re.finditer(r'prefix_rule\((.*?)\n\)', text, re.S):
     body = m.group(1)
@@ -53,18 +61,50 @@ for m in re.finditer(r'prefix_rule\((.*?)\n\)', text, re.S):
     if not (pat and dec and dec.group(1) == "forbidden"):
         continue
     p = ast.literal_eval(pat.group(1))
-    wrapped = isinstance(p[0], list)
-    rest = p[1:] if wrapped else p
-    if all(isinstance(x, str) for x in rest) and wrapped == (sys.argv[2] == "wrapped"):
-        print(" ".join(rest))
+    kind = "wrapped" if p[0] == WRAP else "direct"
+    rest = p[1:] if kind == "wrapped" else p
+    for head in itertools.product(*[x if isinstance(x, list) else [x] for x in rest]):
+        print(kind + "\t" + " ".join(head))
 EOF
 }
-for kind in direct wrapped; do
-  rule_heads=$(rules_of "$kind" | sort)
-  [ -n "$deny_heads" ] && [ "$deny_heads" = "$rule_heads" ] \
-    && pass "package/codex.rules の forbidden（$kind）が settings の deny（頭の線）と同じ（$(tr '\n' ',' <<<"$deny_heads" | sed 's/,$//')）" \
-    || fail "package/codex.rules（$kind）と settings の deny がずれる（deny: $(tr '\n' ',' <<<"$deny_heads") / rules: $(tr '\n' ',' <<<"$rule_heads")）"
-done
+mkdir -p "$tmp/rules-bin"; ln -sf "$andon" "$tmp/rules-bin/andon"
+hook_denies() { # hook_denies <頭>: フックが「<頭> x」の Bash の呼び出しを deny する
+  jq -n --arg c "$1 x" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' \
+    | PATH="$tmp/rules-bin:$PATH" sh package/hooks/pre-tool-use 2>/dev/null | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1
+}
+rules_gap() { # rules_gap <rules>: Claude Code が断るのに rules に無い頭と、Claude Code が断らないのに rules にある頭を1行ずつ
+  local heads kind h
+  heads=$(rule_heads "$1")
+  for kind in direct wrapped; do
+    while IFS= read -r h; do
+      [ -n "$h" ] || continue
+      grep -qxF "$kind"$'\t'"$h" <<<"$heads" || echo "rules に無い（$kind）: $h"
+    done <<<"$(printf '%s\n%s\n' "$deny_heads" "$hook_heads")"
+  done
+  while IFS=$'\t' read -r kind h; do
+    [ -n "$h" ] || continue
+    grep -qxF "$h" <<<"$deny_heads" || hook_denies "$h" || echo "Claude Code が断らない（$kind）: $h"
+  done <<<"$heads"
+  # 直接の形と wrapper の形は同じ頭の一覧（片方だけに足していない）
+  [ "$(sed -n 's/^direct\t//p' <<<"$heads" | sort)" = "$(sed -n 's/^wrapped\t//p' <<<"$heads" | sort)" ] || echo "直接の形と wrapper の形で頭の一覧が違う"
+}
+gap=$(rules_gap package/codex.rules)
+[ -n "$deny_heads" ] && [ -z "$gap" ] \
+  && pass "package/codex.rules の forbidden（直接と wrapper の形）が Claude Code の断る頭と同じ（settings の deny: $(tr '\n' ',' <<<"$deny_heads" | sed 's/,$//')・フック: $(tr '\n' ',' <<<"$hook_heads" | sed 's/,$//')）" \
+  || fail "package/codex.rules と Claude Code の断る頭がずれる: $(tr '\n' ';' <<<"$gap")"
+# 検査が見ていることの確かめ: pgrep・pkill の行を外した写しは「rules に無い」で、Claude Code が断らない頭（pgrep -x）を足した写しは「断らない」で、名前つきで当たる
+python3 - package/codex.rules >"$tmp/rules-no-pgrep" <<'EOF'
+import sys
+parts = open(sys.argv[1], encoding="utf-8").read().split("prefix_rule(\n")
+sys.stdout.write("prefix_rule(\n".join(p for i, p in enumerate(parts) if i == 0 or '"pgrep"' not in p))
+EOF
+gap=$(rules_gap "$tmp/rules-no-pgrep")
+grep -qxF 'rules に無い（direct）: pgrep -f' <<<"$gap" && grep -qxF 'rules に無い（wrapped）: pkill --full' <<<"$gap" \
+  && pass "pgrep・pkill の行を外した rules は、突き合わせに名前つきで当たる（検査が見ている）" || fail "pgrep・pkill の行を外した rules が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+{ cat package/codex.rules; printf 'prefix_rule(\n    pattern = ["pgrep", "-x"],\n    decision = "forbidden",\n)\n'; } >"$tmp/rules-extra"
+gap=$(rules_gap "$tmp/rules-extra")
+grep -qxF 'Claude Code が断らない（direct）: pgrep -x' <<<"$gap" \
+  && pass "Claude Code が断らない頭（pgrep -x）を足した rules は、突き合わせに名前つきで当たる（検査が見ている）" || fail "Claude Code が断らない頭を足した rules が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
 bad=
 while IFS= read -r d; do
   [ -z "$d" ] && continue
