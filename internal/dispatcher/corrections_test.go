@@ -187,7 +187,7 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		// その1つは印 machine を付けて書く（ADR-0049 決めたこと 6）。印を外すと、この答えは印の無い答えに数えられる
 		calls["answer machine"] += strings.Count(src, `"answer", "--decided-by", "machine", "--", `)
 	}
-	if want := map[string]int{"closeQuestion": 3, "closeGateQuestions": 2, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
+	if want := map[string]int{"closeQuestion": 3, "closeGateQuestions": 3, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Errorf("gate の問いを閉じる書き手の数か印が変わった: %v（前は %v）。足した書き手の答えを machineGateAnswers に足し、印は machine で書く", calls, want)
 	}
 	sha := strings.Repeat("1", 40)
@@ -211,7 +211,12 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		t.Fatal("merge.go に止めたときに gate の問いを閉じる答えが見つからない")
 	}
 	held := fmt.Sprintf(h[1], "S-0002")
-	for _, a := range []string{merged, regated, moved, held} {
+	r := regexp.MustCompile(`c\.closeGateQuestions\(fmt\.Sprintf\("(repo が仕組みの働かない repo に変わった[^"]*)",`).FindStringSubmatch(read("merge.go"))
+	if r == nil {
+		t.Fatal("merge.go に repo が働かない repo に変わって gate の問いを閉じる答えが見つからない")
+	}
+	lost := fmt.Sprintf(r[1], "ruleset が base の最新も印 andon/gate も求めていない")
+	for _, a := range []string{merged, regated, moved, held, lost} {
 		if !machineGateAnswer(a) {
 			t.Errorf("機械が閉じた答えを見分けない: %q", a)
 		}
