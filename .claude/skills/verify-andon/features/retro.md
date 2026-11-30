@@ -53,6 +53,7 @@
 
 - `internal/retro/`
 - `package/skills/chief-of-staff/playbooks/retro.md`
+- `package/skills/retro/SKILL.md`
 - `process/workstreams/retrospective.yaml`
 - `schema/retro.schema.json`
 - `internal/trace/check.go`
