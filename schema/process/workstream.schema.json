@@ -72,7 +72,6 @@
             { "type": "string", "minLength": 1 }
           ]
         },
-        "note": { "description": "One line shown after the interval or notification in the trigger table, for what the interval is.", "$ref": "#/$defs/text" },
         "start": { "description": "The id of the first step.", "$ref": "#/$defs/id" }
       },
       "allOf": [
