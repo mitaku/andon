@@ -1,8 +1,11 @@
 # Codex の execpolicy の rules。boot が ~/.codex/rules/andon.rules に写す（docs/image.md の「Codex の承認と sandbox」）。
-# managed settings（settings.json）の permissions.deny のうち、コマンドの頭で引く線（Bash(<コマンド>:*)）を Codex に引く。
+# Claude Code が断る頭を Codex に引く。managed settings（settings.json）の permissions.deny のうちコマンドの頭で引く線（Bash(<コマンド>:*)）と、
+# PreToolUse のフック（hooks/pre-tool-use）が断るコマンド（cmds）の -f・--full。
 # 直接の形と、引数を取らないよくある wrapper の形だけ（rules は token の頭の一致で、引数の値を読み飛ばせない）。
-# 拒めない形（timeout 30 …・先頭の代入・$( ) の中）は tests/image.sh が「拒めないことが分かっている形」として持つ。
-# 一覧を変えたら settings.json も直す（tests/package.sh が突き合わせる）。
+# pgrep・pkill の option は、-f・--full と -f にもう1文字を束ねたよくある形（tests/package.sh の hook_opts）と、
+# その前に引数を取らない option かシグナルを1つ置いた形（hook_pre）だけを名指す。
+# 拒めない形（timeout 30 …・先頭の代入・$( ) の中・-f の前に引数を取る option か2つ以上の option を置く形・-f に2文字以上を束ねた形・ループの中）は tests/image.sh が「拒めないことが分かっている形」として持つ。
+# 一覧を変えたら settings.json かフックも直す（tests/package.sh が突き合わせる）。
 prefix_rule(
     pattern = ["gh", "pr", "merge"],
     decision = "forbidden",
@@ -44,4 +47,32 @@ prefix_rule(
     justification = "PR の会話欄には書かない。伝えることは PR の本文に書く（gh pr edit）",
     match = [["env", "gh", "pr", "review", "1"], ["xargs", "gh", "pr", "review"]],
     not_match = [["env", "gh", "pr", "view", "1"]],
+)
+prefix_rule(
+    pattern = [["pgrep", "pkill"], ["-f", "--full", "-af", "-fa", "-fl", "-lf", "-fc", "-cf", "-fx", "-xf", "-fn", "-nf", "-fo", "-of"]],
+    decision = "forbidden",
+    justification = "pgrep -f・pkill -f は command の行全体と照らすので、終わりを待つループやそのシェル自身にも当たる。PID はポートか PID ファイルから引く（ss -ltnp・lsof -ti :<port>・起動したときに $! を書いたファイル）。名前で探すなら -f を付けない pgrep -x <名前>",
+    match = [["pgrep", "-f", "go test"], ["pkill", "-f", "andon dispatcher"], ["pgrep", "-af", "x"], ["pkill", "--full", "x"]],
+    not_match = [["pgrep", "-x", "hc"], ["pkill", "-TERM", "-x", "gopls"]],
+)
+prefix_rule(
+    pattern = [["env", "command", "exec", "nohup", "nice", "sudo", "xargs"], ["pgrep", "pkill"], ["-f", "--full", "-af", "-fa", "-fl", "-lf", "-fc", "-cf", "-fx", "-xf", "-fn", "-nf", "-fo", "-of"]],
+    decision = "forbidden",
+    justification = "pgrep -f・pkill -f は command の行全体と照らすので、終わりを待つループやそのシェル自身にも当たる。PID はポートか PID ファイルから引く（ss -ltnp・lsof -ti :<port>・起動したときに $! を書いたファイル）。名前で探すなら -f を付けない pgrep -x <名前>",
+    match = [["env", "pgrep", "-f", "x"], ["xargs", "pkill", "-f"]],
+    not_match = [["env", "pgrep", "-x", "hc"]],
+)
+prefix_rule(
+    pattern = [["pgrep", "pkill"], ["-1", "-2", "-3", "-9", "-15", "-HUP", "-INT", "-QUIT", "-KILL", "-TERM", "-USR1", "-USR2", "-SIGHUP", "-SIGINT", "-SIGKILL", "-SIGTERM", "-a", "-c", "-e", "-i", "-l", "-n", "-o", "-x"], ["-f", "--full"]],
+    decision = "forbidden",
+    justification = "pgrep -f・pkill -f は command の行全体と照らすので、終わりを待つループやそのシェル自身にも当たる。PID はポートか PID ファイルから引く（ss -ltnp・lsof -ti :<port>・起動したときに $! を書いたファイル）。名前で探すなら -f を付けない pgrep -x <名前>",
+    match = [["pkill", "-9", "-f", "x"], ["pgrep", "-c", "-f", "go test"], ["pkill", "-TERM", "--full", "x"]],
+    not_match = [["pkill", "-TERM", "-x", "gopls"], ["pkill", "-9", "gopls"]],
+)
+prefix_rule(
+    pattern = [["env", "command", "exec", "nohup", "nice", "sudo", "xargs"], ["pgrep", "pkill"], ["-1", "-2", "-3", "-9", "-15", "-HUP", "-INT", "-QUIT", "-KILL", "-TERM", "-USR1", "-USR2", "-SIGHUP", "-SIGINT", "-SIGKILL", "-SIGTERM", "-a", "-c", "-e", "-i", "-l", "-n", "-o", "-x"], ["-f", "--full"]],
+    decision = "forbidden",
+    justification = "pgrep -f・pkill -f は command の行全体と照らすので、終わりを待つループやそのシェル自身にも当たる。PID はポートか PID ファイルから引く（ss -ltnp・lsof -ti :<port>・起動したときに $! を書いたファイル）。名前で探すなら -f を付けない pgrep -x <名前>",
+    match = [["sudo", "pkill", "-9", "-f", "x"], ["env", "pgrep", "-c", "-f"]],
+    not_match = [["sudo", "pkill", "-9", "gopls"]],
 )

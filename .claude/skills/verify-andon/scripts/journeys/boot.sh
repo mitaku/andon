@@ -51,6 +51,26 @@ echo "-- bt-generated: 控えにあるファイル $n 個、控えと違うも�
 [ "$n" -gt 0 ] && [ "$diff" = 0 ] && ok "bt-generated: boot が書いたファイル $n 個が控えのまま在る" \
   || fail "bt-generated: 控えが空か、控えと違うファイルがある"
 
+# bt-codex-rules: boot が写した Codex の rules（~/.codex/rules/andon.rules）を Codex 自身の execpolicy で引く（モデルは呼ばない）。
+# Claude Code が断る頭（settings の deny の gh pr merge・フックの pgrep -f・pkill -f）は forbidden で、-f の無い pgrep は当たらない。codex が無ければ note
+rf=$HOME/.codex/rules/andon.rules
+if ! command -v codex >/dev/null 2>&1; then
+  echo "note bt-codex-rules: codex が無い。Codex の rules は確かめていない"
+else
+  bad=
+  for c in "gh pr merge 1" "pgrep -f x" "pkill -f x" "env pkill --full x"; do
+    # shellcheck disable=SC2086 # argv に割って渡す
+    dec=$(codex execpolicy check --resolve-host-executables -r "$rf" $c 2>/dev/null | jq -r '.decision // "当たらない"' 2>/dev/null)
+    echo "  | $c → ${dec:-読めない}"
+    [ "$dec" = forbidden ] || bad="$bad [$c]"
+  done
+  dec=$(codex execpolicy check --resolve-host-executables -r "$rf" pgrep -x hc 2>/dev/null | jq -c .matchedRules 2>/dev/null)
+  echo "  | pgrep -x hc → ${dec:-読めない}"
+  [ "$dec" = "[]" ] || bad="$bad [pgrep -x hc が当たる]"
+  if [ -z "$bad" ]; then ok "bt-codex-rules: Codex の rules が gh pr merge・pgrep -f・pkill -f を拒み、pgrep -x は通す"
+  else fail "bt-codex-rules: Codex の rules が拒まないか、通すはずの形に当たる:$bad"; fi
+fi
+
 # bt-managed: managed settings が当てたパッケージの hook を指す
 jq -e --arg h "$pkg/hooks/" '[.hooks[][].hooks[]?.command] | length > 0 and all(startswith($h))' "$managed" >/dev/null \
   && ok "bt-managed: managed settings の hook は全部 $pkg/hooks を指す" || fail "bt-managed: managed settings の hook が $pkg/hooks を指さない"
