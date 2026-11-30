@@ -571,7 +571,9 @@ if [ "$self" = true ] && [ "$deep" = true ]; then
   [ "$rc" = 1 ] && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
     && grep -qF '見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
     && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" || die "--shape の写しで、照らす条件の表の崩れとほかの段の誤りを並べて落ちない（rc $rc）: $out"
-  # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）
+  # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。
+  # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）
+  grep -qE '^  ok "verify-andon: features\.sh は当たる範囲で' "$0" || die "5 の ok の文が読めない（--shape の否定の grep が何も見ない）"
   rc=0; out=$(bash "$0" --shape 2>&1) || rc=$?
   { [ "$rc" = 0 ] || [ "$rc" = 1 ]; } && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" \
     && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" || die "--shape が 5〜7 を回さずに終わらない（rc $rc）: $out"
