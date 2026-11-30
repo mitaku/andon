@@ -45,7 +45,12 @@ deny_heads=$(jq -r '.permissions.deny[] | select(test("^Bash\\([^*]*:\\*\\)$")) 
 hook_cmds=$(sed -n "s/^cmds='\([a-z|]*\)'\$/\1/p" package/hooks/pre-tool-use | tr '|' ' ')
 # フックは -f を含むどの束ね方も断るが、rules は token の一致なので、よく使う形（-f・--full と、-f にもう1文字を束ねた形）を頭にする
 hook_opts="-f --full -af -fa -fl -lf -fc -cf -fx -xf -fn -nf -fo -of"
-hook_heads=$(for c in $hook_cmds; do for o in $hook_opts; do printf '%s %s\n' "$c" "$o"; done; done | sort)
+# -f の前に引数を取らない option を1つ置く形（pkill -9 -f・pgrep -c -f）も頭にする。引数を取る option（-s KILL・-u <名前>）を置く形は拒めない
+hook_pre="-1 -2 -3 -9 -15 -HUP -INT -QUIT -KILL -TERM -USR1 -USR2 -SIGHUP -SIGINT -SIGKILL -SIGTERM -a -c -e -i -l -n -o -x"
+hook_heads=$({ for c in $hook_cmds; do
+  for o in $hook_opts; do printf '%s %s\n' "$c" "$o"; done
+  for p in $hook_pre; do printf '%s %s -f\n%s %s --full\n' "$c" "$p" "$c" "$p"; done
+done; } | sort)
 # 読めていることの確かめ: フックの cmds の行から pgrep と pkill を読む（読めなければ下の突き合わせはフックの分を見ない）
 [[ " $hook_cmds " == *" pgrep "* && " $hook_cmds " == *" pkill "* ]] \
   && pass "フックが断るコマンドを cmds の行から読める（$hook_cmds）" || fail "package/hooks/pre-tool-use の cmds の行から断るコマンドを読めない: '$hook_cmds'"
