@@ -714,7 +714,7 @@ snapshot > "$tmp/before"
 refused "$script" triage apply "$t_ans" && grep -q "答えられてまだ受け取られていない問い $o_ans#1" "$tmp/err" || die "受け取られていない答えのあるオーナーの課題の閉じを断らない"
 snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
 kanban show "$o_ans" --json | jq -e '.issue.status=="todo" and .questions[0].status=="answered"' >/dev/null
-! ls kanban/library/triage/*-"$t_ans".* >/dev/null 2>&1
+! ls kanban/library/triage/*-"$t_ans".* >/dev/null 2>&1 || die "受け取られていない答えのあるオーナーの課題の閉じで、記録が残らないはずなのに残った"
 echo 'ok apply: an owner issue with an answer not received is not closed and no record is left (ADR-0057 AC 13)'
 # 閉じる課題の問いが読めなければ、kanban done も断るので、当てる前に断る（途中で止まって打ち直せない回を作らない）。
 IFS=$'\t' read -r t_brk o_brk < <(owner_close 'C を公開するか' no)
@@ -722,7 +722,7 @@ printf ':\n' > "kanban/issues/$o_brk/questions.yaml"
 snapshot > "$tmp/before"
 refused "$script" triage apply "$t_brk" && grep -q "close の対象 $o_brk の問いを読めない" "$tmp/err" || die "問いを読めないオーナーの課題の閉じを断らない"
 snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
-! ls kanban/library/triage/*-"$t_brk".* >/dev/null 2>&1
+! ls kanban/library/triage/*-"$t_brk".* >/dev/null 2>&1 || die "問いを読めないオーナーの課題の閉じで、記録が残らないはずなのに残った"
 echo 'ok apply: an owner issue whose questions cannot be read is not closed and no record is left'
 # 判断の person が足すオーナーの課題と同じタイトルの課題が、もう問いを持っていれば、当てる前に断る。
 # 問いを持たない同じタイトルの課題には、足し直さずに問いを置く（andon issue ask --new と同じ関数）。
