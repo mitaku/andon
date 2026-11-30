@@ -1094,6 +1094,33 @@ EOF
     || die "measure: 見込み大を 120 分と数える andon で ms-estimate が落ちない（照らす条件 ms-estimate 1。$jrc）: $jout"
   ok "verify-andon: 見込み大を 120 分と数える andon を真似ると、ms-estimate は ok にならない"
 
+  # 振り返りの直しの依頼書から、同じ決まりを写した所を落とす andon と、守ることの「直し方は担当が決める」を落とす andon を真似た
+  # 偽の andon（retro apply の出力を書き換える）で、振り返りの道を回す。今の andon では rt-fix-copies が ok になり、真似た andon では落ちる
+  sj retro
+  [ "$jrc" = 0 ] && grep -q '^ok   rt-fix-copies' <<<"$jout" || die "retro: 今の andon で rt-fix-copies が ok にならない（$jrc）: $jout"
+  rtcopy() { # rtcopy <sed の式>: retro apply の出力を sed で書き換える偽の andon で、振り返りの道を回す
+    mkdir -p "$c/rtc"
+    cat >"$c/rtc/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "retro apply" ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  sed '$1' <<<"\$out"
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/rtc/andon"
+    jrc=0; jout=$(env PATH="$c/rtc:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+      bash "$skill/scripts/journeys/retro.sh" 2>&1) || jrc=$?
+  }
+  rtcopy 's/同じ決まりを写した所（[^。]*。//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-copies: 直す先に同じ決まりを写した所が並ばない' <<<"$jout" \
+    || die "retro: 直す先に同じ決まりを写した所を並べない andon で rt-fix-copies が落ちない（照らす条件 rt-fix-copies 1。$jrc）: $jout"
+  rtcopy 's/直し方は担当が直す先の段の中で決める//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-copies: 守ることに、並べた所を直してよいことか、直し方は担当が決めることが無い' <<<"$jout" \
+    || die "retro: 守ることに直し方は担当が決めると書かない andon で rt-fix-copies が落ちない（照らす条件 rt-fix-copies 2。$jrc）: $jout"
+  ok "verify-andon: 振り返りの直しの依頼書から、同じ決まりを写した所か、直し方は担当が決めることを落とす andon を真似ると、rt-fix-copies は ok にならない"
+
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・
   # file publish を知らず、古い名前（gate・issue ready・publish）で動く
   cat >"$c/old/andon" <<EOF

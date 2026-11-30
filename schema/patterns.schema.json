@@ -256,7 +256,7 @@
           "$ref": "#/$defs/line"
         },
         "effect": {
-          "description": "What stops happening, one line.",
+          "description": "What is better after the fix (which input fails how, what stops happening), one line. Not how to fix it: the fix worker decides that.",
           "$ref": "#/$defs/line"
         },
         "risk": {

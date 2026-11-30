@@ -162,12 +162,13 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 	}
 	var plans []plan
 	dropped := []Dropped{}
+	andon := andonRepos(p.Patterns)
 	for _, x := range p.Patterns {
 		if x.Decision == "drop" {
 			dropped = append(dropped, Dropped{Pattern: x.ID, Reason: x.Reason})
 			continue
 		}
-		plans = append(plans, planOf(id, x, col, repos, l.Dir))
+		plans = append(plans, planOf(id, x, col, repos, l.Dir, andon))
 	}
 	if dry {
 		out := map[string]any{"retro": id, "issues": plans, "dropped": dropped}
@@ -356,7 +357,7 @@ func list(ids []string) string {
 
 // planOf は fix のパターン1つから足す課題を組む。直す先が Andon のパッケージで、その repo をこのプロジェクトが持たなければ
 // オーナーの課題（決めたこと 2）。依頼書には要約・根拠・直す先・期待する効果・リスクを入れ、オーナーが打った文の本文は写さない。
-func planOf(retro string, x Pattern, in *Input, repos []string, dir string) plan {
+func planOf(retro string, x Pattern, in *Input, repos []string, dir string, andon []string) plan {
 	pl := plan{Pattern: x.ID, Who: "worker", Title: x.Summary, Repo: x.Target.Repo}
 	if toOwner(x.Target, repos) {
 		pl.Who, pl.Repo = "person", ""
@@ -380,7 +381,15 @@ func planOf(retro string, x Pattern, in *Input, repos []string, dir string) plan
 		fmt.Fprintf(&b, "解決すべき問題: %s。振り返り %s がパターン %s として、別々の出来事から拾った（根拠は下）。\n", x.Summary, retro, x.ID)
 	}
 	fmt.Fprintf(&b, "なぜ: 同じことが繰り返し起きている。1回だけの出来事ではない（根拠の数は command が確かめた）。\n")
-	fmt.Fprintf(&b, "直す先: %s の段で%s。%s の %s。\n", levelName[x.Level], actionName[x.Action], where, strings.Join(x.Target.Paths, "・"))
+	fmt.Fprintf(&b, "直す先: %s の段で%s。%s の %s。", levelName[x.Level], actionName[x.Action], where, strings.Join(x.Target.Paths, "・"))
+	if rel := relatedOf(x.Target, andon); len(rel) > 0 {
+		var ss []string
+		for _, r := range rel {
+			ss = append(ss, r.path+"（"+r.what+"）")
+		}
+		fmt.Fprintf(&b, "同じ決まりを写した所（直す先を変えたら、同じ PR で揃えるかを見る）: %s。", strings.Join(ss, "・"))
+	}
+	b.WriteString("\n")
 	if x.NotUpstream != "" {
 		fmt.Fprintf(&b, "上の段で止められない理由: %s\n", x.NotUpstream)
 	}
@@ -388,8 +397,9 @@ func planOf(retro string, x Pattern, in *Input, repos []string, dir string) plan
 	fmt.Fprintf(&b, "リスク: %s\n", x.Risk)
 	if pl.Who == "worker" {
 		b.WriteString("完了条件: 期待する効果が、直す先の段で確かめられる形で入る。段がテストか確かめなら、根拠の出来事を写した入力で直す前に落ち、直したあと通る。\n")
-		b.WriteString("守ること: 直す先の段と paths の範囲で直す。paths の文を字面で確かめる検査と、paths の文をそのまま写した所（docs など。docs/adr/ と docs/decisions/ の記録は除く）は、" +
-			"paths に無くても同じ PR で直してよい。それより外は直さず、報告の ## Next に1行書く。上の段で止められるなら下の段で直さない。PR は worker skill §3 の「改善の PR」の決まりで出す" +
+		b.WriteString("守ること: 直す先の段と paths の範囲で直す。paths の文を字面で確かめる検査と、paths の文をそのまま写した所（docs など。docs/adr/ と docs/decisions/ の記録は除く）と、" +
+			"直す先に並べた同じ決まりを写した所は、paths に無くても同じ PR で直してよい。それより外は直さず、報告の ## Next に1行書く。上の段で止められるなら下の段で直さない。" +
+			"期待する効果は直したあとの姿で、直し方は担当が直す先の段の中で決める（期待する効果やリスクに直し方の案が書いてあっても、振り返りの見立てで、決めたことではない）。PR は worker skill §3 の「改善の PR」の決まりで出す" +
 			"（ラベル retro。本文に根拠の課題番号の一覧・オーナーのコメントやオーナーが打った文の本文・人の名前を書かない）。\n")
 	}
 	b.WriteString("\n## 根拠（セルの中の記録。PR に写さない）\n")

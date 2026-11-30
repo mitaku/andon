@@ -112,6 +112,34 @@ jq -e --arg e1 "$e1" --arg e2 "$e2" --arg fx "$fx" '(.issues[] | select(.id == $
   && ok "rt-collect: 課題 $e1 の束に内訳が wiki の読みごと写り、形の違う $e2 の内訳は null と飛ばした記録、Chief of Staff のトークンが 1 日分。直し $fx の前後の数字は、後が 9 件で出ず、10 件で出る" \
   || fail "rt-collect: 束の内訳、Chief of Staff のトークン、前後の数字のどれかが違う"
 
+# rt-fix-copies: repos に Andon を持つ別の kanban で、直す先が Andon の hook だけのパターン（paths に約束の §9 も登録の置き場も無い）を書き、
+# andon retro apply --dry-run の直す課題の依頼書を読む。直す先に同じ決まりを写した所が並び、守ることに、並べた所を直してよいことと、
+# 直し方は担当が決めることが入る
+mkdir -p "$tmp/copies" && "$kanban" init --root "$tmp/copies" --prefix C --repo github.com/example/andon >/dev/null
+ck() { env KANBAN_ROOT="$tmp/copies" "$@"; }
+c1=$(ck "$kanban" add "$run の担当の課題 C1" --profile claude) c2=$(ck "$kanban" add "$run の担当の課題 C2" --profile claude)
+ck "$kanban" done "$c1" >/dev/null && ck "$kanban" done "$c2" >/dev/null
+cr=$(ck "$kanban" add "$run の振り返り C" --profile claude)
+ck "$kanban" set "$cr" routine=retro >/dev/null
+ck env HC_TERMINAL_ID=tw "$kanban" start "$cr" >/dev/null
+jq -n --arg e1 "$c1" --arg e2 "$c2" --arg s "$run hook の直しで約束の節を直し忘れた" '{patterns: [{id: "p1", summary: $s, evidence: [$e1, $e2], level: "check", action: "change",
+  target: {kind: "andon", repo: "github.com/example/andon", paths: ["package/hooks/stop"]}, effect: "同じ抜けが hook で止まる", risk: "誤検知", decision: "fix", reason: "hook で止められる"}], fixes: []}' >"$tmp/copies.json"
+step "rt-fix-copies: 担当の端末 tw が andon retro patterns を打つ" ck env HC_TERMINAL_ID=tw "$andon" retro patterns "$cr" - <"$tmp/copies.json"
+step "rt-fix-copies: andon retro apply --dry-run を打つ" ck "$andon" retro apply "$cr" --dry-run
+brief=$(jq -r '.issues[] | select(.pattern == "p1" and .who == "worker") | .brief' "$tmp/step.out" 2>/dev/null)
+where=$(sed -n '/^直す先: /p' <<<"$brief") keep=$(sed -n '/^守ること: /p' <<<"$brief")
+echo "  $where"
+if [[ "$where" == *"package/hooks/stop。同じ決まりを写した所"* && "$where" == *"docs/contract.md（フックの一覧を持つ §9）"* && "$where" == *"package/settings.json（フックを登録する置き場）"* ]]; then
+  ok "rt-fix-copies: hook だけを挙げた直しの依頼書の直す先に、約束の §9 とフックを登録する置き場が、同じ決まりを写した所として並ぶ"
+else
+  fail "rt-fix-copies: 直す先に同じ決まりを写した所が並ばない"
+fi
+if [[ "$keep" == *"直す先に並べた同じ決まりを写した所は、paths に無くても同じ PR で直してよい"* && "$keep" == *"直し方は担当が直す先の段の中で決める"* ]]; then
+  ok "rt-fix-copies: 守ることに、並べた所を同じ PR で直してよいことと、直し方は担当が決めることが入る"
+else
+  fail "rt-fix-copies: 守ることに、並べた所を直してよいことか、直し方は担当が決めることが無い"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

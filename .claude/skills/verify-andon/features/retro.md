@@ -14,6 +14,12 @@
   - 見るファイル: `internal/retro/apply.go`
 - `rt-old-owner` 前のバージョンの apply が `who: person` だけ書いて落ちた課題（呼ぶ行）を、打ち直しで足し直さずに使い、印 `later` と問いを書いて置いてある行にする。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/apply.go`
+- `rt-fix-copies` repos に Andon を持つ kanban で、直す先が Andon の hook だけのパターン（paths に約束の §9 もフックを登録する置き場も無い）を書くと、`andon retro apply --dry-run` の直す課題の依頼書の直す先に、`docs/contract.md` と `package/settings.json` が同じ決まりを写した所として並ぶ。守ることには、並べた所を同じ PR で直してよいことと、直し方は担当が決めることが入る。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/retro/apply.go`、`internal/retro/related.go`
+  - 照らす条件 1: `internal/retro/related.go` の `relatedOf`。Andon の直しの paths に hook があれば、paths に無い約束の §9 とフックを登録する置き場を並べる
+  - 照らす条件 2: `internal/retro/apply.go` の `planOf`。担当の課題の守ることに、並べた所を直してよいことと、直し方は担当が決めることを書く
+- `rt-pattern-rules` 当てたあと、本物の振り返りの担当が書いた `library/retro.json` の `effect` は、直したあとの姿（どの入力でどう落ちるか・何が起きなくなるか）だけで、どのファイルをどう変えるかを書かない。直し方の案は `risk` の側にある。hook や schema を直す先にしたパターンの `paths` には、約束の節（`docs/contract.md`）か、`andon retro apply --dry-run` の依頼書の「同じ決まりを写した所」が並ぶ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-report` PR の無い振り返りの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon retro apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/retro.md`、`process/workstreams/retrospective.yaml`
 - `rt-fix-brief` Chief of Staff は、`apply` が足した直す課題を起動する前に、依頼書に「レビュー: 差分はレベル B・C なので、Review: off でも worker skill の §4 を Review: on と同じに通す」の行を追記する（手引きの 5）。追記しなくても、担当の1回目の `andon issue review-request` は報告に `反論:` の行が無ければ断る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -37,7 +43,9 @@
 - **前のバージョンの形を作る。** `tc` が、2つ目のパターンの「Andon へ伝えるか」の課題を振り返りの課題の下に足し、`who: person` だけを書く。`rt-old-owner` の行に、打ち直しの前の `andon waiting list --json` の行（`call: true`）が出る。
 - **置いておく。** `rt-later`・`rt-old-owner` の行に、`tc` の apply の出力と、2つのオーナーの課題の `who`・`parent`・`later` と問い、`andon waiting list --json` の行（`call`・`later`）が出る。`ok   rt-later` が1行と `ok   rt-old-owner` が2行見えれば動いた。
 - **入力を集める（`rt-collect`）。** 当てたあとに、片付いた担当の課題 1 の結果の記録に内訳（担当。入力のトークン 11。wiki の読み 1 ページ）を、課題 2 に形の違う内訳を置き、一時の HOME の `.local/state/andon/otel/project/roles/chief-of-staff/` に今日の日付の Chief of Staff の記録（入力 5・出力 6 の行と壊れた行）を置く。担当の課題をあと 8 件片付け、振り返りの課題を親に持つ直しを、結果の記録のマージの時刻つきで片付け、マージの後に担当の課題を 9 件片付けてから collect を打ち、1 件足してもう一度打つ。`rt-collect` の行に、課題 1 の束の内訳（役が `worker`・入力 11・読んだページ `topics/tool-quirks.md`）、課題 2 の内訳 `null` と飛ばした記録、Chief of Staff の 1 日分（入力 5・出力 6）と壊れた行の飛ばした記録、直しの前後（後が 9 件のときは `short` だけ、10 件で前の実働の中央値 3.5・トークンの中央値 11）が出て、`ok   rt-collect` が見えれば動いた。
+- **同じ決まりを写した所を並べる（`rt-fix-copies`）。** 別の kanban（repos に `github.com/example/andon`）で、hook の `package/hooks/stop` だけを直す先にしたパターンを書き、`andon retro apply --dry-run` を打つ。直す先の行の「同じ決まりを写した所」に `docs/contract.md` と `package/settings.json` が出て、`ok   rt-fix-copies` が2行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
+- **パターンの書き方を読む（`rt-pattern-rules`）。** Chief of Staff が試しの振り返り（`kanban routine run retro`）を起動し、片付いたら、その課題の `issues/<id>/library/retro.json` を読む。`fix` のパターンの `effect` に、どのファイルをどう変えるか・何を何に置き換えるかが無く、直したあとの姿だけなら動いた。直し方が `effect` にあれば FAIL と書く。hook か schema を直す先にしたパターンがあれば、`andon retro apply <id> --dry-run` の依頼書の直す先に `docs/contract.md` が並ぶかも読む。
 - **報告を受ける（`rt-report`）。** 本物の振り返りの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon retro apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **直す課題を起動する（`rt-fix-brief`）。** 本物の振り返りで `apply` が足した直す課題が起動したあと、`issues/<id>/brief.md` に `レビュー:` の行があることを読む。その担当が1回目の `andon issue review-request` を打つ前に、報告の `## Report` に `反論:` の行を書いたかを `issues/<id>/report.md` で読む（行を書かずに打って断られたなら、`hc read <担当の address>` に「1回目のレビューは反論の段（worker skill §4）を通してから頼む」の1行が出る）。
 
@@ -45,6 +53,7 @@
 
 - `internal/retro/`
 - `package/skills/chief-of-staff/playbooks/retro.md`
+- `package/skills/retro/SKILL.md`
 - `process/workstreams/retrospective.yaml`
 - `schema/retro.schema.json`
 - `internal/trace/check.go`

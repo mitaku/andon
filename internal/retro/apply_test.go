@@ -67,8 +67,8 @@ func applyFixture(t *testing.T, state string) (*ledger.Ledger, func() []string) 
 
 func andonPlans() []plan {
 	in := &Input{}
-	p1 := planOf("S-0020", Pattern{ID: "p1", Summary: "直す A", Target: Target{Kind: "project", Repo: "github.com/example/app", Paths: []string{"AGENTS.md"}}}, in, []string{"github.com/example/app"}, "")
-	p2 := planOf("S-0020", Pattern{ID: "p2", Summary: "B", Target: Target{Kind: "andon", Paths: []string{"package/skills/worker/SKILL.md"}}}, in, []string{"github.com/example/app"}, "")
+	p1 := planOf("S-0020", Pattern{ID: "p1", Summary: "直す A", Target: Target{Kind: "project", Repo: "github.com/example/app", Paths: []string{"AGENTS.md"}}}, in, []string{"github.com/example/app"}, "", nil)
+	p2 := planOf("S-0020", Pattern{ID: "p2", Summary: "B", Target: Target{Kind: "andon", Paths: []string{"package/skills/worker/SKILL.md"}}}, in, []string{"github.com/example/app"}, "", nil)
 	return []plan{p1, p2}
 }
 
@@ -243,7 +243,7 @@ func TestPlanEvidencePaths(t *testing.T) {
 	}
 	p := Pattern{ID: "p6", Summary: "根拠に中身へ辿る道が無い", Evidence: []string{"A-0283", "A-0219"},
 		Target: Target{Kind: "project", Repo: "github.com/example/app", Paths: []string{"internal/retro/apply.go"}}}
-	pl := planOf("A-0372", p, in, []string{"github.com/example/app"}, dir)
+	pl := planOf("A-0372", p, in, []string{"github.com/example/app"}, dir, nil)
 
 	lines := strings.Split(pl.Brief, "\n")
 	pathsAfter := func(head string) string {
@@ -274,7 +274,7 @@ func TestPlanEvidencePaths(t *testing.T) {
 			t.Errorf("依頼書に記録の本文 %q を写した", body)
 		}
 	}
-	if pl := planOf("A-0372", p, in, []string{"github.com/example/app"}, ""); strings.Contains(pl.Brief, "中身の置き場") {
+	if pl := planOf("A-0372", p, in, []string{"github.com/example/app"}, "", nil); strings.Contains(pl.Brief, "中身の置き場") {
 		t.Errorf("置き場が空なのにパスの行を書いた:\n%s", pl.Brief)
 	}
 }
@@ -312,5 +312,130 @@ func TestApplyRerunWritesWhoAndLaterTogether(t *testing.T) {
 	want := []string{"set S-0021 who=person later=" + laterReason, "ask S-0021 --kind promise"}
 	if got := logged(); !slices.Equal(got, want) {
 		t.Errorf("打った kanban の CLI: %q（want %q）", got, want)
+	}
+}
+
+// 振り返りの担当が paths に写しを書き漏らした Andon の直し（hook だけを挙げ、約束の §9 が無い）でも、依頼書の直す先に
+// 同じ決まりを写した所が並ぶ。paths に既にある所と、案件の repo の直しには並べない。守ることは、並べた所を直してよいと言い、
+// 直し方は担当が決めると言う。
+func TestPlanRelatedCopies(t *testing.T) {
+	in := patternsInput()
+	andon := "github.com/example/andon"
+	p := pattern("S-0012", "S-0013")
+	p.Target = Target{Kind: "andon", Repo: andon, Paths: []string{"package/hooks/pre-tool-use", "tests/hooks.sh"}}
+	p.Level = "check"
+	line := func(brief, head string) string {
+		for _, l := range strings.Split(brief, "\n") {
+			if strings.HasPrefix(l, head) {
+				return l
+			}
+		}
+		return ""
+	}
+	pl := planOf("S-0020", p, in, append(repos, andon), "", nil)
+	where := line(pl.Brief, "直す先: ")
+	for _, want := range []string{"package/hooks/pre-tool-use・tests/hooks.sh。", "同じ決まりを写した所",
+		"docs/contract.md（フックの一覧を持つ §9）", "package/settings.json（フックを登録する置き場）"} {
+		if !strings.Contains(where, want) {
+			t.Errorf("直す先の行に %q が無い: %q", want, where)
+		}
+	}
+	keep := line(pl.Brief, "守ること: ")
+	for _, want := range []string{"直す先に並べた同じ決まりを写した所は、paths に無くても同じ PR で直してよい", "直し方は担当が直す先の段の中で決める"} {
+		if !strings.Contains(keep, want) {
+			t.Errorf("守ることの行に %q が無い: %q", want, keep)
+		}
+	}
+
+	// paths に既にある所（フォルダで挙げたものも）は並べない。同じ所は1回だけ。
+	p.Target.Paths = []string{"package/hooks/", "schema/patterns.schema.json", "docs/"}
+	where = line(planOf("S-0020", p, in, append(repos, andon), "", nil).Brief, "直す先: ")
+	if strings.Contains(where, "docs/contract.md（") || strings.Count(where, "tests/schema.sh") != 1 || !strings.Contains(where, "package/settings.json（") {
+		t.Errorf("paths にある所を並べたか、無い所が抜けた: %q", where)
+	}
+
+	// 同じ一覧の kind: andon が repo に書いた Andon の repo への kind: project の直しにも並べる（Andon を開発するプロジェクトの書き方）。
+	p.Target = Target{Kind: "project", Repo: andon, Paths: []string{"image/Dockerfile", "tests/image.sh"}}
+	where = line(planOf("S-0020", p, in, append(repos, andon), "", []string{andon}).Brief, "直す先: ")
+	if !strings.Contains(where, "image/sshd_config.d/andon.conf（") {
+		t.Errorf("Andon の repo への kind: project の直しに並べない: %q", where)
+	}
+
+	// 当たる組が無い Andon の直しと、Andon と分からない案件の repo の直しには並べない。
+	for name, tc := range map[string]struct {
+		tg    Target
+		andon []string
+	}{
+		"組の無い Andon の直し":           {Target{Kind: "andon", Repo: andon, Paths: []string{"package/skills/worker/SKILL.md"}}, []string{andon}},
+		"案件の repo":                 {Target{Kind: "project", Repo: repos[0], Paths: []string{"schema/x.json"}}, []string{andon}},
+		"一覧に kind: andon の無い repo": {Target{Kind: "project", Repo: andon, Paths: []string{"schema/x.json"}}, nil},
+	} {
+		p.Target = tc.tg
+		if where := line(planOf("S-0020", p, in, append(repos, andon), "", tc.andon).Brief, "直す先: "); strings.Contains(where, "同じ決まりを写した所") {
+			t.Errorf("%s: 並べた: %q", name, where)
+		}
+	}
+}
+
+// kanban の issue.yaml の形を変える直し（schema/ledger/issue.v3.schema.json だけを挙げる）の依頼書の直す先に、
+// 約束の節と schema の検査に加えて、kanban のファイルを直に読む andon waiting の読み手が並ぶ。
+func TestPlanRelatedLedgerReader(t *testing.T) {
+	in := patternsInput()
+	andon := "github.com/example/andon"
+	p := pattern("S-0012", "S-0013")
+	p.Target = Target{Kind: "andon", Repo: andon, Paths: []string{"schema/ledger/issue.v3.schema.json"}}
+	pl := planOf("S-0020", p, in, append(repos, andon), "", []string{andon})
+	for _, want := range []string{"docs/contract.md（", "tests/schema.sh（", "internal/waiting/waiting.go（issue.yaml を"} {
+		if !strings.Contains(pl.Brief, want) {
+			t.Errorf("依頼書に %q が無い:\n%s", want, pl.Brief)
+		}
+	}
+}
+
+// 表の行ごとに、変える所だけを paths に挙げると、その行の揃える所が全部並ぶ。2つの行が同じ所を挙げても1回だけ並ぶ。
+func TestRelatedTableRows(t *testing.T) {
+	for _, r := range relatedTable {
+		got := relatedOf(Target{Kind: "andon", Paths: []string{r.from}}, nil)
+		for _, to := range r.to {
+			if !slices.ContainsFunc(got, func(g relatedPath) bool { return g.path == to.path }) {
+				t.Errorf("%s を挙げても %s が並ばない: %v", r.from, to.path, got)
+			}
+		}
+	}
+	got := relatedOf(Target{Kind: "andon", Paths: []string{"schema/x.schema.json", "process/states/human-merge.yaml"}}, nil)
+	n := 0
+	for _, g := range got {
+		if g.path == "docs/contract.md" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("docs/contract.md が %d 回並んだ: %v", n, got)
+	}
+}
+
+// andon のパターンが repo に書いた repo だけを、重ねずに返す。repo の無い andon と project のパターンは数えない。
+func TestAndonRepos(t *testing.T) {
+	a, b := "github.com/example/andon", "github.com/example/app"
+	got := andonRepos([]Pattern{{Target: Target{Kind: "andon", Repo: a}}, {Target: Target{Kind: "andon"}}, {Target: Target{Kind: "project", Repo: b}}, {Target: Target{Kind: "andon", Repo: a}}})
+	if !slices.Equal(got, []string{a}) {
+		t.Fatalf("andonRepos: %v", got)
+	}
+}
+
+// 表の組は、この repo に在る所を指す（名前を変えたら表も直す）。
+func TestRelatedTablePathsExist(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, r := range relatedTable {
+		for _, p := range append([]string{r.from}, func() (ps []string) {
+			for _, to := range r.to {
+				ps = append(ps, to.path)
+			}
+			return
+		}()...) {
+			if _, err := os.Stat(filepath.Join(root, p)); err != nil {
+				t.Errorf("表の所 %s が repo に無い: %v", p, err)
+			}
+		}
 	}
 }
