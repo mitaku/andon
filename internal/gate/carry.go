@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"andon/internal/contract"
+	"andon/internal/ledger"
 )
 
 // carryDepth は、取り込みの形の head を報告の commit までたどる merge commit の数の上限。
@@ -24,8 +26,20 @@ func FetchCarry(dir, head, defaultBranch string) error {
 	if !contract.IsSHA(head) || defaultBranch == "" || strings.HasPrefix(defaultBranch, "-") || strings.ContainsAny(defaultBranch, " :") {
 		return fmt.Errorf("取り込みの形を見るのに要る head（%q）か既定の branch（%q）が読めない", head, defaultBranch)
 	}
-	ref := "+refs/heads/" + defaultBranch + ":refs/remotes/origin/" + defaultBranch
-	if out, err := exec.Command("git", "-C", dir, "fetch", "-q", "--no-tags", "origin", head, ref).CombinedOutput(); err != nil {
+	return fetchOrigin(dir, head, "+refs/heads/"+defaultBranch+":refs/remotes/origin/"+defaultBranch)
+}
+
+// FetchBase は、既定の branch だけを dir の git へ取ってくる。FetchCarry が落ちたとき、origin に届くか（網の切れ目・ref の鍵の
+// 取り合いでないか）を見分けるのに使う。届くのに head だけが取れないなら、head は origin に無い（取り込みの形ではない）。
+func FetchBase(dir, defaultBranch string) error {
+	if defaultBranch == "" || strings.HasPrefix(defaultBranch, "-") || strings.ContainsAny(defaultBranch, " :") {
+		return fmt.Errorf("既定の branch（%q）が読めない", defaultBranch)
+	}
+	return fetchOrigin(dir, "+refs/heads/"+defaultBranch+":refs/remotes/origin/"+defaultBranch)
+}
+
+func fetchOrigin(dir string, refs ...string) error {
+	if out, err := exec.Command("git", append([]string{"-C", dir, "fetch", "-q", "--no-tags", "origin"}, refs...)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("取り込みの形を見る前の fetch に失敗（%s）: %s", dir, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -89,32 +103,33 @@ func CarryChain(dir, head, report, defaultBranch string) []string {
 }
 
 // carriedDecision は、取り込みの鎖 chain の head（chain[0]）より前の head と報告の commit report を gate がこれまでに判定した記録のうち、
-// 一番新しいものの判定と、その判定の元の head を返す（無ければ両方空）。lib は課題の資料置き場。元の head は、その記録が前の判定を
+// 一番新しいもの（無ければ nil）と、その判定の元の head を返す。lib は課題の資料置き場。元の head は、その記録が前の判定を
 // 引き継いだもの（carried_from）ならその元、そうでなければ記録の head。gate の問いはこの head を指して開いている（判定が変わって
 // 鎖の途中の head で問いを出したときは、その head）。
-func carriedDecision(lib string, chain []string, report string) (decision, origin string) {
-	at := ""
+func carriedDecision(lib string, chain []string, report string) (before *Record, origin string) {
 	for _, h := range append(append([]string{}, chain[1:]...), report) {
 		b, err := os.ReadFile(filepath.Join(lib, "gate", h+".json"))
 		var r Record
 		if err != nil || json.Unmarshal(b, &r) != nil || r.Head != h || r.Decision == "" {
 			continue
 		}
-		if r.At > at {
-			decision, origin, at = r.Decision, h, r.At
+		if before == nil || r.At > before.At {
+			before, origin = &r, h
 			if contract.IsSHA(r.CarriedFrom) {
 				origin = r.CarriedFrom
 			}
 		}
 	}
-	return decision, origin
+	return before, origin
 }
 
-// Carries は、取り込みの形の head で決めた判定 decision が、前の判定 before を引き継ぐか（純粋関数。ADR-0068 決めたこと 8）。
-// 引き継ぐのは、前に approve か needs_human を決めていて、同じ判定を決め直したときだけ。違えば（委譲が変わってオーナー待ちになった・
-// checks が落ちて差し戻した）、head が動いたときと同じに前の問いを閉じて新しい判定のとおりに進める。
-func Carries(decision, before string) bool {
-	return (decision == "approve" || decision == "needs_human") && decision == before
+// Carries は、取り込みの形の head で決めた判定 decision（理由 reasons）が、前の判定 before を引き継ぐか（ADR-0068 決めたこと 8）。
+// 引き継ぐのは、前に approve か needs_human を決めていて、同じ判定を同じ理由で決め直したときだけ。判定が違えば（委譲が変わって
+// オーナー待ちになった・checks が落ちて差し戻した）、needs_human でも理由が違えば（checks が来ないまま待ちを過ぎた・通すか決められない
+// checks がある）、head が動いたときと同じに前の問いを閉じて新しい判定のとおりに進める（新しい理由をオーナーに聞く）。
+func Carries(decision string, reasons []string, before *Record) bool {
+	return before != nil && (decision == "approve" || decision == "needs_human") && decision == before.Decision &&
+		slices.Equal(reasons, before.Reasons)
 }
 
 // seenSuffix は、取り込みの形の head を gate が初めて見た時刻の控えのファイルの名前の後ろ（gate/<head>.seen。中身は空で、時刻は mtime）。
@@ -143,6 +158,29 @@ func FirstSeen(lib, head string, now time.Time, write bool) time.Time {
 	f.Close()                  //nolint:errcheck // 中身の無い控え。閉じられなくても mtime は残る
 	os.Chtimes(path, now, now) //nolint:errcheck // 時刻を now に揃えるのは試すだけ（失敗しても作った時刻が残る）
 	return now
+}
+
+// SeenAt は、gate が取り込みの形の head を初めて見た時刻の控え（gate/<head>.seen）を読む（無ければ false）。
+// dispatcher が checks を待つ巡で gate を回すかを決めるのに、gate と同じ時計を読む（ADR-0068 決めたこと 8）。
+func SeenAt(lib, head string) (time.Time, bool) {
+	if !contract.IsSHA(head) {
+		return time.Time{}, false
+	}
+	st, err := os.Stat(filepath.Join(lib, "gate", head+seenSuffix))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return st.ModTime(), true
+}
+
+// ChecksOverdueAt は、head の checks が 1 つも無いまま待ちの上限 limit 分を過ぎたか。review に入った時刻から数え（ChecksOverdue）、
+// gate がその head を取り込みの形として初めて見た時刻の控え（SeenAt）があれば、そこからも過ぎたときだけ真（gate と dispatcher が同じ時計を読む）。
+func ChecksOverdueAt(rows []ledger.Row, id, lib, head string, now time.Time, limit int) bool {
+	o := ChecksOverdue(rows, id, now, limit)
+	if seen, ok := SeenAt(lib, head); ok {
+		o = o && overdueSince(seen, now, limit)
+	}
+	return o
 }
 
 // overdueSince は、since から limit 分を過ぎたか（純粋関数。ChecksOverdue の取り込みの形の head 版）。

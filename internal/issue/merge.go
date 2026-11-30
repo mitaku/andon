@@ -256,10 +256,12 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		// 前の PR 待ち（ADR-0067 決めたこと 8）: マージもオーナーへの問いもしない。通知 gate（上で積んだ）が Chief of Staff に届き、
 		// 枠が空いたことを知らせる。head が動くか止められたら、approve と同じに判定を捨てて回し直す（RegateWatched）
 	default:
-		if gr.CarriedFrom != "" {
-			// 前の needs_human を引き継いだ: 問いは報告の commit を指したまま開いている（ADR-0068 決めたこと 8）
+		if gr.CarriedFrom != "" && c.openGateQuestionAt(gr.CarriedFrom) {
+			// 前の needs_human を引き継いだ: 問いは元の head を指したまま開いている（ADR-0068 決めたこと 8）
 			break
 		}
+		// 引き継いだ判定でも、元の問いがもう閉じていれば（止めた・ruleset を戻したで閉じた）出し直す。出さないと、
+		// needs_human のまま問いが 1 つも無く、オーナーにも Chief of Staff にも届かない
 		kind := "irreversible"
 		if gr.Tier == "C" {
 			kind = "line"
@@ -555,6 +557,20 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 	}
 }
 
+// openGateQuestionAt は、head を指す gate の問い（from: gate）が受け取られずに開いているか。読めなければ偽（問いを出し直す側に倒す）。
+func (c *ctx) openGateQuestionAt(head string) bool {
+	gateQs, _, err := c.openQuestions()
+	if err != nil {
+		return false
+	}
+	for _, q := range gateQs {
+		if c.questionHead(q.N) == head {
+			return true
+		}
+	}
+	return false
+}
+
 // carriedFrom は、課題の資料置き場 lib の gate の記録のうち head のものが、取り込みの形の head で前の判定を引き継いだときの判定の元の
 // head（記録の carried_from。ADR-0068 決めたこと 8）。記録が無い・読めない・引き継いでいなければ空。
 func carriedFrom(lib, head string) string {
@@ -655,7 +671,8 @@ func (c *ctx) stillWaiting(rows []ledger.Row, pr, waited string, now time.Time) 
 		return true
 	case "none":
 		table, _, err := gate.LoadTable(pkgHome(), delegate.Workspace())
-		return err == nil && !gate.ChecksOverdue(rows, c.id, now.UTC(), *table.GitHubChecksWait)
+		// 取り込みの形の head は、gate がその head を初めて見た時刻からも数える（gate と同じ時計。ADR-0068 決めたこと 8）
+		return err == nil && !gate.ChecksOverdueAt(rows, c.id, c.l.Library(c.id), head, now.UTC(), *table.GitHubChecksWait)
 	}
 	return false
 }

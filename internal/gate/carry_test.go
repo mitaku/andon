@@ -186,6 +186,20 @@ func TestCarryChainRejects(t *testing.T) {
 			r.git(r.other, "push", "-q", "origin", m+":refs/heads/main", "--force")
 			return m
 		}},
+		{"もう一方の親が既定の branch に無い merge（main に入っていない別の branch を合わせた）", func(r *carryRepo) string {
+			r.git(r.other, "checkout", "-q", "-B", "side", "origin/main")
+			r.write(r.other, "s.txt", "s\n", "side")
+			r.git(r.other, "push", "-q", "origin", "HEAD:side")
+			r.git(r.other, "checkout", "-q", "-B", "pr", "origin/pr")
+			r.git(r.other, "merge", "-q", "--no-edit", "side")
+			m := r.git(r.other, "rev-parse", "HEAD")
+			r.git(r.other, "push", "-q", "origin", "HEAD:pr")
+			// 中身は 2 つの親の自動の合わせと同じ（形の 4 つ目は満たす）。満たさないのは 3 つ目だけ
+			if tree := r.git(r.other, "rev-parse", m+"^{tree}"); tree != r.git(r.other, "merge-tree", "--write-tree", r.report, "side") {
+				r.t.Fatal("前提: 自動の合わせと同じ中身でない")
+			}
+			return m
+		}},
 		{"報告の commit とつながらない取り込み（別の PR の branch に main を合わせた）", func(r *carryRepo) string {
 			r.advanceMain("b.txt", "b\n")
 			r.git(r.other, "checkout", "-q", "-B", "elsewhere", "origin/main~1")
@@ -224,23 +238,38 @@ func TestFetchCarryRefuses(t *testing.T) {
 	if err := FetchCarry(r.wt, strings.Repeat("e", 40), "main"); err == nil {
 		t.Error("origin に無い head の fetch が誤りを返さない")
 	}
+	// origin に無い head でも既定の branch は取れる（gate は取り込みの形でないと読んで差し戻す）。origin に届かなければ取れない（判定しない）
+	if err := FetchBase(r.wt, "main"); err != nil {
+		t.Errorf("既定の branch だけの fetch が落ちた: %v", err)
+	}
+	r.git(r.wt, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-origin"))
+	if FetchBase(r.wt, "main") == nil {
+		t.Error("origin に届かないのに既定の branch の fetch が誤りを返さない")
+	}
 }
 
 func TestCarries(t *testing.T) {
+	deleg := []string{"委譲の外（merge: none < B）"}
+	late := []string{"GitHub の checks が1つも無いまま 30 分過ぎた"}
 	for _, c := range []struct {
-		decision, before string
-		want             bool
+		name     string
+		decision string
+		reasons  []string
+		before   *Record
+		want     bool
 	}{
-		{"approve", "approve", true},
-		{"needs_human", "needs_human", true},
-		{"approve", "needs_human", false},
-		{"needs_human", "approve", false},
-		{"fix", "fix", false},
-		{"wait", "wait", false},
-		{"approve", "", false},
+		{"approve を approve で", "approve", nil, &Record{Decision: "approve"}, true},
+		{"needs_human を同じ理由で", "needs_human", deleg, &Record{Decision: "needs_human", Reasons: deleg}, true},
+		{"needs_human の理由が変わった（新しい理由をオーナーに聞く）", "needs_human", late, &Record{Decision: "needs_human", Reasons: deleg}, false},
+		{"needs_human に理由が足された", "needs_human", append(append([]string{}, deleg...), late...), &Record{Decision: "needs_human", Reasons: deleg}, false},
+		{"approve から needs_human", "needs_human", deleg, &Record{Decision: "approve"}, false},
+		{"needs_human から approve", "approve", nil, &Record{Decision: "needs_human", Reasons: deleg}, false},
+		{"fix は引き継がない", "fix", nil, &Record{Decision: "fix"}, false},
+		{"wait は引き継がない", "wait", nil, &Record{Decision: "wait"}, false},
+		{"前の記録が無い", "approve", nil, nil, false},
 	} {
-		if got := Carries(c.decision, c.before); got != c.want {
-			t.Errorf("Carries(%q, %q) = %v, want %v", c.decision, c.before, got, c.want)
+		if got := Carries(c.decision, c.reasons, c.before); got != c.want {
+			t.Errorf("%s: Carries = %v, want %v", c.name, got, c.want)
 		}
 	}
 }
@@ -253,26 +282,52 @@ func TestCarriedDecision(t *testing.T) {
 		os.WriteFile(filepath.Join(lib, "gate", head+".json"), b, 0o644)
 	}
 	h := func(c string) string { return strings.Repeat(c, 40) }
-	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); got != "" || o != "" {
-		t.Fatalf("記録が無いのに判定を返した: %q %q", got, o)
+	dec := func(r *Record) string {
+		if r == nil {
+			return ""
+		}
+		return r.Decision
+	}
+	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); got != nil || o != "" {
+		t.Fatalf("記録が無いのに判定を返した: %v %q", got, o)
 	}
 	put(h("a"), "needs_human", "2026-11-01T00:00:00Z")
 	put(h("b"), "approve", "2026-11-02T00:00:00Z")
 	put(h("c"), "fix", "2026-11-03T00:00:00Z") // 鎖の先頭（今の head）の記録は数えない
-	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); got != "approve" || o != h("b") {
-		t.Fatalf("一番新しい前の判定と、その head を返さない: %q %q", got, o)
+	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); dec(got) != "approve" || o != h("b") {
+		t.Fatalf("一番新しい前の判定と、その head を返さない: %q %q", dec(got), o)
 	}
 	// 鎖の途中の head の記録が前の判定を引き継いだものなら、元の head は引き継ぎの元（問いが指す head）
 	b, _ := json.Marshal(Record{Head: h("b"), Decision: "approve", At: "2026-11-02T00:00:00Z", CarriedFrom: h("a")})
 	os.WriteFile(filepath.Join(lib, "gate", h("b")+".json"), b, 0o644)
-	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); got != "approve" || o != h("a") {
-		t.Fatalf("引き継いだ記録の元の head を返さない: %q %q", got, o)
+	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); dec(got) != "approve" || o != h("a") {
+		t.Fatalf("引き継いだ記録の元の head を返さない: %q %q", dec(got), o)
 	}
 	// 中の head が別の head の記録（書き違い）なら数えない
 	b, _ = json.Marshal(Record{Head: h("d"), Decision: "fix", At: "2026-11-05T00:00:00Z"})
 	os.WriteFile(filepath.Join(lib, "gate", h("b")+".json"), b, 0o644)
-	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); got != "needs_human" || o != h("a") {
-		t.Fatalf("head の合わない記録を数えた: %q %q", got, o)
+	if got, o := carriedDecision(lib, []string{h("c"), h("b")}, h("a")); dec(got) != "needs_human" || o != h("a") {
+		t.Fatalf("head の合わない記録を数えた: %q %q", dec(got), o)
+	}
+}
+
+func TestChecksOverdueAt(t *testing.T) {
+	lib := t.TempDir()
+	head := strings.Repeat("a", 40)
+	rows := []ledger.Row{{ID: "D-0001", At: "2026-11-01T00:00:00Z", Change: map[string]any{"status": "review"}}}
+	now := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC) // review に入ってから 60 分
+	if !ChecksOverdueAt(rows, "D-0001", lib, head, now, 30) {
+		t.Fatal("控えの無い head で、review に入った時刻から 30 分を過ぎたのに過ぎたと読まない")
+	}
+	FirstSeen(lib, head, now.Add(-10*time.Minute), true) // 取り込みの形の head を 10 分前に初めて見た
+	if ChecksOverdueAt(rows, "D-0001", lib, head, now, 30) {
+		t.Fatal("取り込みの形の head を初めて見てから 10 分なのに、review の時刻で過ぎたと読んだ（dispatcher が gate を回し続ける）")
+	}
+	if !ChecksOverdueAt(rows, "D-0001", lib, head, now.Add(25*time.Minute), 30) {
+		t.Fatal("初めて見てから 35 分を過ぎても過ぎたと読まない")
+	}
+	if _, ok := SeenAt(lib, strings.Repeat("b", 40)); ok {
+		t.Fatal("控えの無い head の時刻を読めた")
 	}
 }
 

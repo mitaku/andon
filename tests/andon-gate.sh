@@ -465,6 +465,17 @@ cp "$tmp/log.bak" "$log"; cp "$tmp/rollup.bak" "$tmp/gh/rollup.json"
 carry_head "$c2"
 got=$(gate "$id"); expect 0 approve
 jq -e --arg r "$rep0" '.carried_from == $r' "$lib/gate/$c2.json" >/dev/null || die "続けて取り込んだ head で引き継いでいない: $(jq -c .carried_from "$lib/gate/$c2.json")"
+# 取ってこられなければ判定しない（終了コード 3。一時の誤りで、取り込んだだけの PR を担当へ差し戻さない）
+ourl=$(git -C "$tmp/wt" remote get-url origin)
+as_agent git -C "$tmp/omain" commit -q --allow-empty -m 'main が 3 度目に進んだ'
+as_agent git -C "$tmp/origin" merge -q --no-edit main
+carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"; c3=$head
+git -C "$tmp/wt" remote set-url origin "$tmp/no-such-origin"
+got=$(gate "$id")
+[ "$got" = 3 ] && grep -q '取り込みの形を見る前の fetch に失敗' "$tmp/err" || { cat "$tmp/out" "$tmp/err" >&2; die "fetch に失敗したのに判定した（終了コード $got）"; }
+[ ! -e "$lib/gate/$c3.json" ] || die 'fetch に失敗したのに記録を書いた'
+git -C "$tmp/wt" remote set-url origin "$ourl"
+got=$(gate "$id" --dry-run); expect 0 approve   # 否定の確かめが当たる場合: 取ってこられれば同じ head を判定する
 # 受け入れ条件 7: 形に合わない head は、報告の commit の食い違いで差し戻す
 # （足した行と消した行が同じでも合わないことは、internal/gate の TestCarryChainRejects が SamePatch と並べて見る）
 git -C "$tmp/omain" reset -q --hard "$rep0^"

@@ -871,12 +871,27 @@ kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")]
 grep -q "$pc の gate は取り込みの形の head ${head:0:12} で前の判定（needs_human）を引き継いだ" "$tmp/dispatcher.log" || die "引き継いだことをログに書いていない: $(grep "$pc" "$tmp/dispatcher.log")"
 "$andon" waiting list --project demo --json >"$tmp/wc.json" 2>"$tmp/wc.err" || die "andon waiting list が落ちた: $(cat "$tmp/wc.err")"
 jq -e --arg t "$pc" 'any(.items[]; .id == $t and .question == "\($t)#1")' "$tmp/wc.json" >/dev/null || die "判断待ちの一覧から行が消えた: $(jq -c '[.items[] | {kind, id, question}]' "$tmp/wc.json")"
+# 引き継いだあとに止めて外すと、止めで閉じた問いの代わりに、同じ head で問いを出し直す（引き継いだ判定でも、問いが 1 つも無い
+# needs_human にしない）
+pcwhy=$(HC_TERMINAL_ID=t5 kanban add '取り込んだ課題を止めた理由' --profile claude --repo github.com/example/app)
+HC_TERMINAL_ID=t5 "$andon" issue hold "$pc" "$pcwhy" >/dev/null || die '止める口が落ちた'
+mpoll "$pc"; dispatcher
+kanban show "$pc" --json | jq -e '.questions[0].status == "received"' >/dev/null || die "止めたのに引き継いだ gate の問いを閉じない: $(kanban show "$pc" --json | jq -c .questions)"
+HC_TERMINAL_ID=t5 "$andon" issue unhold "$pc" >/dev/null
+mpoll "$pc"; dispatcher
+[ "$(hv "$pc")" = "needs_human $head" ] || die "外したあと同じ head で回し直していない: $(hv "$pc")"
+kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")] | length == 1' >/dev/null ||
+    die "止めを外したあと、引き継いだ判定で問いを出し直さない（問いの無い needs_human）: $(kanban show "$pc" --json | jq -c .questions)"
+jq -e '.from == "gate"' "$L/issues/$pc/library/questions/2.json" >/dev/null || die '出し直した問いが gate の問いでない'
+jq -e --arg o "$old" '.carried_from == $o' "$L/issues/$pc/library/gate/$head.json" >/dev/null ||
+    die "前提: 外したあとの gate が判定を引き継いでいない（引き継いだ判定で問いを出し直すかを見ていない）: $(jq -c '{carried_from, reasons}' "$L/issues/$pc/library/gate/$head.json")"
 # 受け入れ条件 7 のふつうの commit: 形に合わないので、前の問いを閉じて差し戻す（後の検査の見回りがこの PR の head を聞かないよう、fix で終える）
 git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$pc" pull -q --ff-only origin "demo/$pc"   # 担当が取り込みを受けてから足す
 work "$pc" docs/z.md; gh_reset; mpoll "$pc"; dispatcher
 [ "$(hv "$pc")" = "fix $head" ] || die "ふつうの commit で差し戻していない: $(hv "$pc")"
-kanban show "$pc" --json | jq -e '.questions[0].status == "received"' >/dev/null || die "ふつうの commit で前の問いを閉じていない: $(kanban show "$pc" --json | jq -c .questions)"
-ok 'needs_human のあとに main を取り込まれた head は、gate が前の判定とレビューを引き継ぎ、問いを閉じず・出し直さず・通知もコメントも足さず、判断待ちの一覧に残す。ふつうの commit は問いを閉じて差し戻す（ADR-0068 受け入れ条件 6・7）'
+kanban show "$pc" --json | jq -e 'all(.questions[]; .status == "received")' >/dev/null || die "ふつうの commit で前の問いを閉じていない: $(kanban show "$pc" --json | jq -c .questions)"
+HC_TERMINAL_ID=t5 kanban done "$pcwhy" >/dev/null
+ok 'needs_human のあとに main を取り込まれた head は、gate が前の判定とレビューを引き継ぎ、問いを閉じず・出し直さず・通知もコメントも足さず、判断待ちの一覧に残す。止めて外すと問いを出し直す。ふつうの commit は問いを閉じて差し戻す（ADR-0068 受け入れ条件 6・7）'
 # ADR-0068 受け入れ条件 3: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した review の課題は、
 # 通した時に既定ブランチが進んでいなくても（base_ahead が 0）、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が回し直される
 # （古い base を今の守りで見て、担当へ返す）。ruleset が今のままの間と、回し直したあとは回し直さない

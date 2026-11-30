@@ -427,21 +427,22 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	// 取り込みの形の head（ADR-0068 決めたこと 8）: 報告の commit に既定の branch を merge commit で取り込んだだけの head は、
 	// 報告の commit との食い違いを差し戻しの理由にしない。形を見る前に head と既定の branch を担当の worktree の git へ取ってくる
 	// （GitHub の側で作られた commit は手元に無い）。積んだ課題は取り込まない（載せ替えは担当の口。決めたこと 15）
-	// 取ってこられなければ形を見ずに今までどおり差し戻す（理由に添える。オーナーへの問いにしない）
+	// origin に届かなければ判定しない（終了コード 3。網の切れ目や、ほかの worktree の fetch と ref の鍵を取り合ったときに、
+	// 取り込んだだけの PR を担当へ差し戻さない。dispatcher が次の巡で回し直す）。origin に届くのに head だけが取れなければ、
+	// head は origin に無く取り込みの形ではない。worktree が無いときも、形を見ずに今までどおり差し戻す
 	var chain []string
-	unfetched := ""
 	if rep.Commit != head && !stacked && contract.IsSHA(rep.Commit) {
 		dir := t.Path("worktree")
 		if st, err := os.Stat(dir); err == nil && st.IsDir() {
-			if err := FetchCarry(dir, head, pv.BaseRefName); err != nil {
-				unfetched = "。取り込みの形を見られなかった: " + err.Error()
-			} else {
+			if err := FetchCarry(dir, head, pv.BaseRefName); err == nil {
 				chain = CarryChain(dir, head, rep.Commit, pv.BaseRefName)
+			} else if FetchBase(dir, pv.BaseRefName) != nil {
+				return nil, "", err
 			}
 		}
 	}
 	if rep.Commit != head && chain == nil {
-		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）"+unfetched)
+		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）")
 	}
 
 	// 積んだ課題の差分を分かれ目から数えるのは、PR が前の課題の branch に向いている間だけ（from。stackedFrom と同じ決まりを、上で読んだ
@@ -598,7 +599,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if chain != nil {
 		// 前の判定と同じ判定を決め直した: 問いは閉じず出し直さず、PR への判定のコメントも Chief of Staff への知らせも足さない
 		// （merge が carried_from を読む）。印は新しい head に書く。carried_from は問いが指す元の head（ふつうは報告の commit）
-		if before, origin := carriedDecision(l.Library(id), chain, rep.Commit); Carries(rec.Decision, before) {
+		if before, origin := carriedDecision(l.Library(id), chain, rep.Commit); Carries(rec.Decision, rec.Reasons, before) {
 			rec.CarriedFrom = origin
 		}
 	}
