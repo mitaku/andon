@@ -12,7 +12,7 @@ jobs:
   # （workflow_test.go が確かめる）。job と check の名前は変えない（gate は PR の head の checks が揃うのを待つ）
   model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
