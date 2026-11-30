@@ -31,6 +31,7 @@
 | 21 | ADR-0035 の「`create-formal-verification-skill` も使わない」は、試しの 1 回を除くと改める | この ADR | 役目を終えた（2026-11-20。試しの 1 回は済んだ。repo に取り入れないことは ADR-0035 のまま） |
 | 22 | 穴を書いた案は Chief Engineer が選び、線に当たる差だけオーナーに聞く | `package/skills/chief-engineer/SKILL.md` の「状態を動かす設計をモデルで調べる」 | 生きている |
 | 23 | `writing.md` の、yomiyasu と重なる 5 行は外さず、用語集の語は 2 語を外す（開いている問い 1 の答え） | `package/writing.md`・`docs/adr/0040-kanban-gate-version-words.md` | 生きている |
+| 24 | 利用者の設定の pstack の 2 つのキーは残し、受け入れ条件 5 からキーを消す前提を外す | この ADR | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
@@ -170,6 +171,13 @@
     用語集の語を外す中身（何という語に替えるか・どこまで替えるか・順）は [ADR-0040](0040-kanban-gate-version-words.md) が決めた。そこでオーナーは「版」も外すと選んだ。
     捨てた案: 5 行を外して yomiyasu に任せる（3 行は受け手が無い）／用語集の語は今のままにする（Chief of Staff の勧め。推敲で用語集の語が消えた例は無かったが、推敲のあとに残った指摘 79 件のうち 29 件がこの語と「版」への指摘で、書き手が毎回残していた）。
 
+### 当てたあとの改め（2026-11-30）
+
+24. **2026-11-30 セルの利用者の設定にある pstack の 2 つのキー（marketplace の登録と plugin の有効化）は消さずに残す。受け入れ条件 5 から、キーを消すことを前提にした文を外す。**（オーナーが決めた）
+    受け入れ条件 5 は、このセルの指針の推敲の節とセルの一覧の yomiyasu の行を消しても同じ結果になることを見る。利用者の設定の pstack のキーは消さずに、パッケージの既定（決めたこと 11）と並べて残す。切る案 4 の「消す」も同じに改める。ほかの決めたことは変えない。
+    理由: 環境メモ（`package/environment.md` の pstack の行）は、pstack が入っている前提で使い方（役の skill か依頼書が名指したものだけを使う）を決めている。キーを消すと、名指しの手順を探して直す手間が増える。
+    捨てた案: キーを消し、環境メモの pstack の行を直す（受け入れ条件 5 の文のままで済むが、名指しの手順を探して直す手間が増える）。
+
 ## やらないこと（範囲の外。理由）
 
 - **statechart を反論の代わりにしない。全部の設計には使わない**（前提 1・決めたこと 3）。当てはまらない設計では、文書に調べなかった理由を 1 行書くだけ。
@@ -190,7 +198,7 @@
 2. **boot が外の skill を正しい引数で入れる。** image の検査（CI の image の job）で、偽の `gh` が受けた引数の記録に `skill install nanaism/yomiyasu yomiyasu` があり、別の命令に化けていない。gh にログインしていない場合の boot が落ちないことは、いまの検査のまま通る。
 3. **決まりの文が入っている。** `bash tests/package.sh` が、Chief Engineer の skill の statechart の段（当てはまる設計の線・案を見せる前・反論に渡す・文書の 1 行・資料として渡す）、渡し方の例外の文（skill と切り方の手引きの 2 か所）、`writing.md` の推敲の行、環境メモの pstack の行を見て `ok` を出す。`bash tests/words.sh` が通る。
 4. **下書きを調べる口が動く。** `model/check` 自身の確かめに 3 つ足す。手を入れていないモデルの写しのフォルダを渡すと終了コード 0。壊した見本を下書きとして渡すと、破れた規則の名前を出して 0 以外（不変の規則の見本と、「行ける」の形の規則の見本の両方）。状態の数が控えと違う写しでも、規則を守っていれば 0 で、飛ばした確かめの名前が出力にある。CI の job `model` の出力で見る。
-5. **本物のセルに入る**（当てたあと。Chief of Staff が見て、報告に出力を書く）。Andon を作るセルにパッケージを当てて役を起動し直したあと、Claude Code の plugin の置き場の記録に pstack が載り、Claude Code と Codex の skill の置き場に yomiyasu がある。本家が新しいバージョンを出したあとの起動で、pstack のバージョンが上がっている。このセルの指針の推敲の節・セルの一覧の yomiyasu の行・利用者の設定の pstack の 2 つのキーを消しても、同じ結果になる。
+5. **本物のセルに入る**（当てたあと。Chief of Staff が見て、報告に出力を書く）。Andon を作るセルにパッケージを当てて役を起動し直したあと、Claude Code の plugin の置き場の記録に pstack が載り、Claude Code と Codex の skill の置き場に yomiyasu がある。本家が新しいバージョンを出したあとの起動で、pstack のバージョンが上がっている。このセルの指針の推敲の節・セルの一覧の yomiyasu の行を消しても、同じ結果になる。利用者の設定の pstack の 2 つのキーは消さずに残す（決めたこと 24）。
 6. **Chief Engineer が止まらずに回せる**（当てたあと。最初の当てはまるテーマで、その Chief Engineer が報告に書く）。statechart を初回から回し（Java と TLC の取得を含む）、許しの確認で止まった回数を報告に書く。1 回でも止まったら、許しの一覧に足すかをオーナーに聞く（開いている問い 3）。
 7. **Chief Engineer が使っている**（観察。価値の仮説）。当てはまるテーマの文書に「モデルで調べた」の行があり、報告にモデルのパスがある。
 
@@ -210,7 +218,7 @@ pstack と yomiyasu を全セルに配る部分には、新しい仮説を置か
 1. **参照を既定に入れる。** 決めたこと 11・16・17・18・19。`package/settings.json` の 2 つのキーと自動更新の指定、`package/gh-skills.txt` の行、`writing.md` の行、環境メモの行、「既定は空」の文、image の検査の偽の `gh`、`tests/package.sh`。受け入れ条件 1・2 と、3 のうち `writing.md` と環境メモの行。パッケージの変更なのでオーナーがマージする。
 2. **`model/check` に下書きを調べる口を足す。** 決めたこと 13。受け入れ条件 4。`model/` の検査に触れるので、オーナーが見る。1 とは独立。
 3. **Chief Engineer の決まりの文を書く。** 決めたこと 1〜4・12・15 と、13 のうち repo の `AGENTS.md` の行。Chief Engineer の skill、切り方の手引き、`docs/design.md` §1.8、`tests/package.sh`。受け入れ条件 3 の残り。skill の変更なのでオーナーがマージする。Chief Engineer の手順を改める変更（ADR-0037 の実装）と同じ skill に触れるので、その PR のあとに切る。2 のあと（`AGENTS.md` の行が下書きを調べる口を指す）。
-4. **当てて確かめる。** 受け入れ条件 5。1 と 3 がマージされ、セルに当てたあと。Chief of Staff の手。このセルの指針の推敲の節・セルの一覧の行・利用者の設定の 2 つのキーを消す。
+4. **当てて確かめる。** 受け入れ条件 5。1 と 3 がマージされ、セルに当てたあと。Chief of Staff の手。このセルの指針の推敲の節・セルの一覧の行を消す。利用者の設定の pstack の 2 つのキーは残す（決めたこと 24）。
 5. **調べる課題: `create-formal-verification-skill` を 1 回試す。** 決めたこと 9。Andon の repo で走らせ、選ばれた対象・できた検証の skill・いまの `model/` との差を報告する。repo には書かない。独立。
 6. **調べる課題: yomiyasu を通した 32 件の記録から材料をまとめる。** 決めたこと 20。主な直しの例・言い換えられた Andon の語・担当が依頼書を読み違えた例。独立。
 7. **観察の課題。** 価値の仮説。見る日は 2026-12-04。3 のあと。
@@ -225,6 +233,7 @@ pstack と yomiyasu を全セルに配る部分には、新しい仮説を置か
 ## 出典
 
 - オーナーの発言 2026-11-20（この文書の Chief Engineer との対話）。
+- オーナーの決定 2026-11-30（決めたこと 24）。
 - pstack 0.15.43（`github.com/cursor/plugins` の `pstack/`）の `skills/statechart/SKILL.md`・`scripts/`、`skills/create-formal-verification-skill/SKILL.md`、`agents/`、本家の `docs/harness/claude-code.md`。本文は写していない。本家の、検査器を tla-ts に対応させる PR は https://github.com/cursor/plugins/pull/1151 。
 - tla-ts は https://github.com/aidenybai/tla-ts 。yomiyasu は https://github.com/nanaism/yomiyasu 。
 - Claude Code の公式の文書の、plugin の配り方と読み込みの節（管理用の設定の `extraKnownMarketplaces`・`enabledPlugins`、自動更新の既定）。 https://code.claude.com/docs/en/plugins/org.md と https://code.claude.com/docs/en/plugins/loading.md
