@@ -40,7 +40,7 @@ transitions:
   - { from: waiting, to: approved, on: "gate を回す（approve・merge auto・委譲の範囲内。前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
   - { from: waiting, to: held, on: "gate を回す（approve・merge person か委譲の外。前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
   - { from: waiting, to: fix, on: "gate を回す（fix。理由を担当へ hc send。前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
-  - { from: waiting, to: needs-human, on: "gate を回す（needs_human。前の head の gate の問いを閉じてから、今の head の問いを出す。§7.2 #4）", by: machine, command: andon issue merge, once: true }
+  - { from: waiting, to: needs-human, on: "gate を回す（needs_human。前の head の gate の問いを閉じてから、今の head の問いを出す。gate が判定できずに出す問いは head を読めないので、前の head の問いを閉じない。§7.2 #4）", by: machine, command: andon issue merge, once: true }
   - { from: waiting, to: behind, on: "gate を回す（behind。積んだ課題で、今なら approve か needs_human の判定。gate が判定できなかったときも。通知 gate を届け、問いは出さない。判定できたときは前の head の gate の問いを閉じる。§7.2 #4）", by: machine, command: andon issue merge, once: true }
   - { from: waiting, to: checks-pending, on: "gate を回す（wait。PR の head の GitHub の checks が走っている・まだ1つも無い）", by: machine, command: andon issue merge }
   - { from: checks-pending, to: checks-pending, on: "同じ head の checks がまだ走っている・1つも無く github_checks_wait_minutes の内（GraphQL の checks だけを読み、REST を読む gate は回さない）", by: machine }
