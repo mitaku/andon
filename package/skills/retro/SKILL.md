@@ -104,6 +104,8 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
 - **削る**（`action: remove`）も直し。効いていない指示・モデルが替わって要らなくなった指示を消す。前の直しで再発した文は、まず削る候補にする。
 - 直す先（`target`）: `kind: project` は案件の repo（テスト・`AGENTS.md`・`REVIEW.md` など。`repo` はプロジェクトの `repos` の1つ）。`kind: andon` は Andon のパッケージ（skill・プロファイル・hook・設定・gate の条件表。`repo` は Andon の repo を持っていれば書く）。`paths` は repo の中の相対パス。
 - **`paths` を選ぶとき、直す文を固定する検査と同じ文の写しも拾う。** 直す先の repo の clone（`r="$(ghq root)/<直す先の repo>"`）で、直す文の一部を既定の branch の木から探す（`git -C "$r" fetch -q origin && git -C "$r" grep -n -F '<直す文の一部>' origin/HEAD`。作業木は古い branch のことがあり、文の `[` や `.` は正規表現に読まれる）。当たったうち、その文を字面で確かめる検査（`tests/package.sh` など）と、その文をそのまま写した所（`docs/` など）を `paths` に足す。語が似ているだけの所と、書き換えない記録（`docs/adr/`・`docs/decisions/`）は足さない。
+- **同じ決まりを写した所も `paths` に並べる。** 文の写し（上）のほかに、直す決まりを約束として書いた `docs/contract.md` の節、決まりを説明した `docs/` の文書、形を持つ schema（`schema/`）と設定の置き場（`package/settings.json` など）も、直す先と一緒に変わる。`target.kind: andon` でよくある組（schema と `docs/contract.md`・hook と `docs/contract.md` §9 など。表は `internal/retro/related.go`）は、`andon retro apply` が依頼書の直す先に「同じ決まりを写した所」として並べる。表に無い組は自分で `paths` に足す。
+- **`effect` は直したあとの姿だけを書き、直し方を書かない。** どの入力でどう落ちるか・何が起きなくなるかを書く。どのファイルをどう変えるか・何を何に置き換えるかは、直す課題の担当が段の中で決める。`effect` は依頼書の「期待する効果:」の行になり、直し方が書いてあると、担当がそれに引っぱられて元を探す向きがずれる。直し方の案を残したいときは `risk` に「<案> で直すと <困ること>」の形で書く。受け入れ条件の1文（下）は直したあとの姿なので書く。
 - **検査を足すか変える直し**（誤りを見つけて落とすもの: テスト・lint・CI の検査・hook・command の確かめ。多くは `level: test`・`check`）は、`effect` の終わりに受け入れ条件を1文足す:
   `受け入れ条件: 根拠の誤りを戻した木で、足した検査が落ちる（andon issue record <id> --expect fail -- <検査の command> の記録を、報告の acceptance の行が run で指す）。`
   `effect` は直す課題の依頼書の「期待する効果:」の行になる。落ちない検査は、足しても何も止めない。誤りを戻した木は commit していない変更があってよい（落ちることを期待する記録だけの例外）。

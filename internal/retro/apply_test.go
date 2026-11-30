@@ -314,3 +314,71 @@ func TestApplyRerunWritesWhoAndLaterTogether(t *testing.T) {
 		t.Errorf("打った kanban の CLI: %q（want %q）", got, want)
 	}
 }
+
+// 振り返りの担当が paths に写しを書き漏らした Andon の直し（hook だけを挙げ、約束の §9 が無い）でも、依頼書の直す先に
+// 同じ決まりを写した所が並ぶ。paths に既にある所と、案件の repo の直しには並べない。守ることは、並べた所を直してよいと言い、
+// 直し方は担当が決めると言う。
+func TestPlanRelatedCopies(t *testing.T) {
+	in := patternsInput()
+	andon := "github.com/example/andon"
+	p := pattern("S-0012", "S-0013")
+	p.Target = Target{Kind: "andon", Repo: andon, Paths: []string{"package/hooks/pre-tool-use", "tests/hooks.sh"}}
+	p.Level = "check"
+	line := func(brief, head string) string {
+		for _, l := range strings.Split(brief, "\n") {
+			if strings.HasPrefix(l, head) {
+				return l
+			}
+		}
+		return ""
+	}
+	pl := planOf("S-0020", p, in, append(repos, andon), "")
+	where := line(pl.Brief, "直す先: ")
+	for _, want := range []string{"package/hooks/pre-tool-use・tests/hooks.sh。", "同じ決まりを写した所",
+		"docs/contract.md（フックの一覧を持つ §9）", "package/settings.json（フックを登録する置き場）"} {
+		if !strings.Contains(where, want) {
+			t.Errorf("直す先の行に %q が無い: %q", want, where)
+		}
+	}
+	keep := line(pl.Brief, "守ること: ")
+	for _, want := range []string{"直す先に並べた同じ決まりを写した所は、paths に無くても同じ PR で直してよい", "直し方は担当が直す先の段の中で決める"} {
+		if !strings.Contains(keep, want) {
+			t.Errorf("守ることの行に %q が無い: %q", want, keep)
+		}
+	}
+
+	// paths に既にある所（フォルダで挙げたものも）は並べない。同じ所は1回だけ。
+	p.Target.Paths = []string{"package/hooks/", "schema/patterns.schema.json", "docs/"}
+	where = line(planOf("S-0020", p, in, append(repos, andon), "").Brief, "直す先: ")
+	if strings.Contains(where, "docs/contract.md（") || strings.Count(where, "tests/schema.sh") != 1 || !strings.Contains(where, "package/settings.json（") {
+		t.Errorf("paths にある所を並べたか、無い所が抜けた: %q", where)
+	}
+
+	// 当たる組が無い Andon の直しと、案件の repo の直しには並べない。
+	for name, tg := range map[string]Target{
+		"組の無い Andon の直し": {Kind: "andon", Repo: andon, Paths: []string{"package/skills/worker/SKILL.md"}},
+		"案件の repo":       {Kind: "project", Repo: repos[0], Paths: []string{"schema/x.json"}},
+	} {
+		p.Target = tg
+		if where := line(planOf("S-0020", p, in, append(repos, andon), "").Brief, "直す先: "); strings.Contains(where, "同じ決まりを写した所") {
+			t.Errorf("%s: 並べた: %q", name, where)
+		}
+	}
+}
+
+// 表の組は、この repo に在る所を指す（名前を変えたら表も直す）。
+func TestRelatedTablePathsExist(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, r := range relatedTable {
+		for _, p := range append([]string{r.from}, func() (ps []string) {
+			for _, to := range r.to {
+				ps = append(ps, to.path)
+			}
+			return
+		}()...) {
+			if _, err := os.Stat(filepath.Join(root, p)); err != nil {
+				t.Errorf("表の所 %s が repo に無い: %v", p, err)
+			}
+		}
+	}
+}

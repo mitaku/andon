@@ -249,6 +249,17 @@ for want in 'fetch -q origin' 'grep -n -F' 'origin/HEAD' 'docs/adr/' 'docs/decis
 done
 echo 'ok: retro skill は paths を選ぶとき、origin/HEAD の木を固定の文字列で grep し、ADR と決定の記録は足さない'
 
+# effect は直したあとの姿だけで、直し方は書かない（直し方の案は risk の側）。同じ決まりを写した所も paths に並べ、表は apply が足す
+line=$(grep '^- \*\*`effect` は直したあとの姿だけを書き' "$skill") || die "retro skill に effect の書き方の行が無い"
+for want in '直し方を書かない' 'risk' '受け入れ条件の1文'; do
+  [[ "$line" == *"$want"* ]] || die "effect の書き方の行に $want が無い: $line"
+done
+line=$(grep '^- \*\*同じ決まりを写した所も `paths` に並べる' "$skill") || die "retro skill に同じ決まりを写した所の行が無い"
+for want in 'docs/contract.md' 'internal/retro/related.go' 'andon retro apply'; do
+  [[ "$line" == *"$want"* ]] || die "同じ決まりを写した所の行に $want が無い: $line"
+done
+echo 'ok: retro skill は effect に直し方を書かせず、同じ決まりを写した所を paths に並べさせる'
+
 # 6: 要約の束の全文を --issue で引ける（日報とレビューの指摘が入る）
 KANBAN_ROOT=$groot "$andon" retro collect --issue S-0001 >"$tmp/one.json"
 jq -e '.id == "S-0001" and (.journal | startswith("- 理解: ")) and .reviews[0].findings.findings == [{severity: "major", file: "a.go", line: 3}]' "$tmp/one.json" >/dev/null \
