@@ -204,6 +204,8 @@ type Gate struct {
 	Merged   bool     `json:"merged"`
 	// restack は載せ替えを頼む直しの印（ADR-0067 決めたこと 8）。出力には出さず、差し戻しの率から外すのに読む（gate.Counted）
 	restack bool
+	// carriedFrom は取り込みの形の head で前の判定を引き継いだ記録の印（ADR-0068 決めたこと 8）。出力には出さず、差し戻しの率から外すのに読む
+	carriedFrom string
 }
 
 type Review struct {
@@ -902,6 +904,7 @@ func (r *reader) gates(dir string) []Gate {
 		g.Decision, _ = v["decision"].(string)
 		g.Merged, _ = v["merged"].(bool)
 		g.restack, _ = v["restack"].(bool)
+		g.carriedFrom, _ = v["carried_from"].(string)
 		g.Reasons = strings1(v["reasons"])
 		if g.Head == "" || g.Decision == "" {
 			r.skip(r.rel(f), "head か decision が無い")

@@ -284,6 +284,8 @@ type gateRec struct {
 	decision string
 	merged   bool
 	restack  bool // 載せ替えを頼む直しの印（ADR-0067 決めたこと 8。差し戻しの率に数えない。gate.Counted）
+	// carriedFrom は取り込みの形の head で前の判定を引き継いだ記録の印（ADR-0068 決めたこと 8。差し戻しの率に数えない。gate.Counted）
+	carriedFrom string
 }
 
 type ghPR struct {
@@ -502,7 +504,7 @@ func Measure(o Options) (*Result, error) {
 	e.AutoMerge.Rate = ratio(e.AutoMerge.Count, e.MergedPRs)
 	for _, id := range ids {
 		for _, g := range byID[id].gates {
-			if !in(g.at) || !gate.Counted(g.decision, g.restack) {
+			if !in(g.at) || !gate.Counted(g.decision, g.restack, g.carriedFrom) {
 				continue
 			}
 			e.Gate.Records++
@@ -1040,6 +1042,7 @@ func (r *reader) gates(lib string) []gateRec {
 			Decision string `json:"decision"`
 			Merged   bool   `json:"merged"`
 			Restack  bool   `json:"restack"`
+			Carried  string `json:"carried_from"`
 		}
 		if json.Unmarshal(b, &v) != nil {
 			r.skip(r.rel(path), 0, "gate の記録が JSON の object でない")
@@ -1055,7 +1058,7 @@ func (r *reader) gates(lib string) []gateRec {
 		default:
 			v.Tier = "none"
 		}
-		out = append(out, gateRec{at: at, pr: v.PR, tier: v.Tier, decision: v.Decision, merged: v.Merged, restack: v.Restack})
+		out = append(out, gateRec{at: at, pr: v.PR, tier: v.Tier, decision: v.Decision, merged: v.Merged, restack: v.Restack, carriedFrom: v.Carried})
 	}
 	return out
 }

@@ -233,8 +233,13 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		c.closeStaleGateQuestions(gr.Head, res)
 		record = filepath.Join(c.l.Library(c.id), "gate", gr.Head+".json")
 		res.Auto = gr.Decision == "approve" && c.autoMerge(rows, gr.Delegation.OK)
-		res.Notify = append(res.Notify, contract.Notice{Kind: "gate",
-			Detail: map[string]any{"decision": gr.Decision, "reasons": nonNil(gr.Reasons), "record": record}})
+		if gr.CarriedFrom == "" {
+			res.Notify = append(res.Notify, contract.Notice{Kind: "gate",
+				Detail: map[string]any{"decision": gr.Decision, "reasons": nonNil(gr.Reasons), "record": record}})
+		} else {
+			res.Log = append(res.Log, fmt.Sprintf("%s の gate は取り込みの形の head %s で前の判定（%s）を引き継いだ（報告の commit %s）。問いも知らせも足さない",
+				c.id, short12(gr.Head), gr.Decision, short12(gr.CarriedFrom)))
+		}
 	}
 	switch gr.Decision {
 	case "approve":
@@ -251,6 +256,10 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		// 前の PR 待ち（ADR-0067 決めたこと 8）: マージもオーナーへの問いもしない。通知 gate（上で積んだ）が Chief of Staff に届き、
 		// 枠が空いたことを知らせる。head が動くか止められたら、approve と同じに判定を捨てて回し直す（RegateWatched）
 	default:
+		if gr.CarriedFrom != "" {
+			// 前の needs_human を引き継いだ: 問いは報告の commit を指したまま開いている（ADR-0068 決めたこと 8）
+			break
+		}
 		kind := "irreversible"
 		if gr.Tier == "C" {
 			kind = "line"
@@ -375,7 +384,9 @@ func (c *ctx) mergedWhileRetrying(w *contract.Merging, rep *contract.Report, res
 
 // headMoved は、gate が approve か needs_human を決めたあと（dispatcher がマージしていない）に、PR の head が判定した head から
 // 動いたかを見る。GitHub に聞くのは課題ごとに1分に1回（gh pr view を1回。聞いた時刻は記録の polled）。動いていれば
-// 前の head の gate の問い（from: gate）を閉じて true を返す（呼び手が決めたことを捨て、gate を回し直す。dispatcher.md §5 の P6a）。
+// true を返す（呼び手が決めたことを捨て、gate を回し直す。dispatcher.md §5 の P6a）。前の head の gate の問いは、ここでは閉じず、
+// gate が今の head で決めたときに閉じる（closeStaleGateQuestions）。取り込みの形の head で前の判定を引き継げば、問いは閉じずに残す
+// （ADR-0068 決めたこと 8。形は gate が担当の worktree の git で見るので、ここでは分からない）。
 // fix は担当が doing に戻って ready し直すので見ない。読めなければ次に聞く巡まで待つ（gh の上限なら rate-limited）。
 func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract.Merge, now time.Time) bool {
 	if !RegateWatched(*w) {
@@ -402,7 +413,6 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 	}
 	res.Log = append(res.Log, fmt.Sprintf("%s の PR %s の head が gate の判定（%s）のあとに動いた（%s → %s）。gate を回し直す",
 		c.id, rep.PR, w.Decision, short12(w.Sha), short12(head)))
-	c.closeGateQuestions(fmt.Sprintf("PR の head が gate のあとに動いた（%s → %s）。gate が今の head で回し直す", short12(w.Sha), short12(head)), res)
 	return true
 }
 
@@ -527,9 +537,11 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 		res.Log = append(res.Log, fmt.Sprintf("%s の gate の問いを読めない: %v", c.id, err))
 		return
 	}
+	carried := carriedFrom(c.l.Library(c.id), head)
 	for _, q := range gateQs {
 		old := c.questionHead(q.N)
-		if old == "" || old == head {
+		if old == "" || old == head || old == carried {
+			// 今の head の記録が、この問いの head から取り込みの形で引き継いだ判定なら、今の問いとして残す（ADR-0068 決めたこと 8）
 			continue
 		}
 		name := fmt.Sprintf("%s#%d", c.id, q.N)
@@ -541,6 +553,20 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 		}
 		res.Log = append(res.Log, fmt.Sprintf("%s の前の head（%s）の gate の問い %s を閉じた: %s", c.id, short12(old), name, why))
 	}
+}
+
+// carriedFrom は、課題の資料置き場 lib の gate の記録のうち head のものが、取り込みの形の head で前の判定を引き継いだときの判定の元の
+// head（記録の carried_from。ADR-0068 決めたこと 8）。記録が無い・読めない・引き継いでいなければ空。
+func carriedFrom(lib, head string) string {
+	if !contract.IsSHA(head) {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(lib, "gate", head+".json"))
+	var g gate.Record
+	if err != nil || json.Unmarshal(b, &g) != nil || g.Head != head || !contract.IsSHA(g.CarriedFrom) {
+		return ""
+	}
+	return g.CarriedFrom
 }
 
 func prOpenHead(number, slug string) (state, head string, err error) {
@@ -572,13 +598,16 @@ func (c *ctx) gatedSince(head, since string) *gate.Record {
 
 // gateResult は andon issue gate の出力のうち merge が読むもの（記録 contract.md §7。信じられる PR が無いときは decision・reasons だけ）。
 type gateResult struct {
-	Decision   string   `json:"decision"`
-	Restack    bool     `json:"restack"` // 載せ替えを頼む直し（ADR-0067 決めたこと 12）
-	Reasons    []string `json:"reasons"`
-	Head       string   `json:"head"`
-	Tier       string   `json:"tier"`
-	PR         string   `json:"pr"`
-	Delegation struct {
+	Decision string `json:"decision"`
+	Restack  bool   `json:"restack"` // 載せ替えを頼む直し（ADR-0067 決めたこと 12）
+	// CarriedFrom は、取り込みの形の head で前の判定を引き継いだときの判定の元の head（ADR-0068 決めたこと 8）。
+	// 引き継いだら、gate の問いを閉じず出し直さず、Chief of Staff への知らせ（通知 gate）も足さない
+	CarriedFrom string   `json:"carried_from"`
+	Reasons     []string `json:"reasons"`
+	Head        string   `json:"head"`
+	Tier        string   `json:"tier"`
+	PR          string   `json:"pr"`
+	Delegation  struct {
 		Merge string `json:"merge"`
 		OK    bool   `json:"ok"`
 	} `json:"delegation"`
@@ -605,7 +634,7 @@ func (c *ctx) decidedApprove(rows []ledger.Row, row int, g *gate.Record) bool {
 		if err != nil || json.Unmarshal(b, &q) != nil || q.From != "gate" {
 			continue
 		}
-		if h := gate.QuestionHead(q.Facts); h == g.Head || h == "" {
+		if h := gate.QuestionHead(q.Facts); h == g.Head || h == "" || h == g.CarriedFrom {
 			return true
 		}
 	}

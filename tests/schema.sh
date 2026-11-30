@@ -648,6 +648,8 @@ pass|gate-record|. + {base_ahead: 0}|base_ahead が 0（既定ブランチが進
 fail|gate-record|. + {base_ahead: -1}|base_ahead が負
 fail|gate-record|. + {base_ahead: "4"}|base_ahead が文字列
 fail|gate-record|. + {reserve_update: false}|reserve_update が false（働かない repo では書かない）
+pass|gate-record|. + {carried_from: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}|carried_from（取り込みの形の head で前の判定を引き継いだ。ADR-0068）
+fail|gate-record|. + {carried_from: "9c4e1b0"}|carried_from が 40 桁の sha でない
 pass|project|{version: 1, project: {title: "x", prefix: "S"}, repos: []}|repos が空・任意のキーが無くても通る
 fail|project|del(.repos)|repos が無い
 fail|project|.repos = "github.com/example/app"|repos が配列でない
@@ -1362,6 +1364,7 @@ gate-record-wait.json|gate|andon issue gate の出力（wait。記録には書�
 gate-record-named.json|gate|andon issue gate の出力（名指しの grant がレベルを通した）
 gate-record-behind.json|gate|andon issue gate の記録（behind。積んだ課題の前の PR 待ち）
 gate-record-reserve.json|gate|andon issue gate の記録（仕組みが働く repo。base_ahead と reserve_update）
+gate-record-carried.json|gate|andon issue gate の記録（取り込みの形の head。carried_from）
 project.json|project|andon delegation grant の project.json
 project-named.json|project|andon delegation grant --issues の project.json（名指しの grant）
 gate-record-merged.json|gate|andon dispatcher がマージしたあとの gate の記録（merged）

@@ -193,7 +193,7 @@ func (n *nums) numbers(ids []string) *Numbers {
 		}
 		rounds = append(rounds, float64(x.rounds))
 		for _, g := range x.gates {
-			if !gate.Counted(g.Decision, g.restack) {
+			if !gate.Counted(g.Decision, g.restack, g.carriedFrom) {
 				continue
 			}
 			out.Gate.Records++

@@ -187,7 +187,7 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		// その1つは印 machine を付けて書く（ADR-0049 決めたこと 6）。印を外すと、この答えは印の無い答えに数えられる
 		calls["answer machine"] += strings.Count(src, `"answer", "--decided-by", "machine", "--", `)
 	}
-	if want := map[string]int{"closeQuestion": 3, "closeGateQuestions": 3, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
+	if want := map[string]int{"closeQuestion": 3, "closeGateQuestions": 2, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Errorf("gate の問いを閉じる書き手の数か印が変わった: %v（前は %v）。足した書き手の答えを machineGateAnswers に足し、印は machine で書く", calls, want)
 	}
 	sha := strings.Repeat("1", 40)
@@ -201,11 +201,12 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		t.Fatal("merge.go に前の head の gate の問いを閉じる答えが見つからない")
 	}
 	regated := fmt.Sprintf(f[1], sha[:12], strings.Repeat("2", 12), "/k/issues/S-0001/library/gate/"+sha+".json")
-	g := regexp.MustCompile(`c\.closeGateQuestions\(fmt\.Sprintf\("([^"]*)",`).FindStringSubmatch(read("merge.go"))
-	if g == nil {
-		t.Fatal("merge.go に head が動いて gate の問いを閉じる答えが見つからない")
+	// head が動いて gate を回し直す前に閉じた答えは、前のバージョンの headMoved が書いた（今は書かない。ADR-0068 決めたこと 8）。
+	// 前のバージョンが書いた答えを読めることを見る
+	moved := fmt.Sprintf("PR の head が gate のあとに動いた（%s → %s）。gate が今の head で回し直す", sha[:12], strings.Repeat("2", 12))
+	if strings.Contains(read("merge.go"), "動いた（%s → %s）。gate が今の head で回し直す") {
+		t.Error("merge.go が head の動きで gate の問いを閉じる答えをまた書いている（取り込みの形の head では閉じない。ADR-0068 決めたこと 8）")
 	}
-	moved := fmt.Sprintf(g[1], sha[:12], strings.Repeat("2", 12))
 	h := regexp.MustCompile(`why := fmt\.Sprintf\("(Chief of Staff が PR を止めた[^"]*)",`).FindStringSubmatch(read("merge.go"))
 	if h == nil {
 		t.Fatal("merge.go に止めたときに gate の問いを閉じる答えが見つからない")
