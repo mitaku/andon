@@ -407,6 +407,14 @@ func TestHasRebuttal(t *testing.T) {
 		{"## Report\n反論: 自分で。疑いの major 以上は 0 件。\n", true},
 		{"## Report\n反論: 自分で。疑いは major 以上 0 件。\n", true},
 		{"## Report\n反論: 自分で。疑いを書き出した。直した 2 件。\n", false},
+		// 4字以上の字下げ（Markdown のコードブロック）と HTML の注釈の中の行は、画面に反論の行として出ないので数えない
+		{"## Report\n\n    反論: 自分で。疑い 0 件。\n", false},
+		{"## Report\n\t反論: 自分で。疑い 0 件。\n", false},
+		{"## Report\n   反論: 自分で。疑い 0 件。\n", true},
+		{"## Report\n<!--\n反論: 自分で。疑い 0 件。\n-->\n", false},
+		{"## Report\n直した。<!-- 下書き\n反論: 自分で。疑い 0 件。\n-->\n", false},
+		{"## Report\n<!-- 下書き -->\n反論: 自分で。疑い 0 件。\n", true},
+		{"## Report\n<!--\n```\n-->\n反論: 自分で。疑い 0 件。\n", true},
 	} {
 		if got := hasRebuttal(c.md); got != c.want {
 			t.Errorf("hasRebuttal(%q) = %v, want %v", c.md, got, c.want)

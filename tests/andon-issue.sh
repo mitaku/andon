@@ -288,7 +288,9 @@ expect_fail 'review は off だが、差分がレベル B（実行面 internal/i
 # 根拠の出来事: 依頼書にレビューの行が無い review: off の課題で、反論の段を通らずに1回目を頼む。報告に「反論:」の行が無ければ断り、
 # report.json も報告も書かない。行の雛形のまま（件数が数字でない）・## Report の節の外の行も、段を通した行と読まない
 cp "kanban/issues/$id6/library/report.json" "$tmp/report6.json"; cp "kanban/issues/$id6/report.md" "$tmp/report6.md"
-for md in '## Report' $'## Report\n反論: <自分で>。疑い N 件' $'## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。'; do
+# 4字下げのコードブロックの中の行と、行をまたぐ HTML の注釈の中の行も、画面に出ないので数えない
+for md in '## Report' $'## Report\n反論: <自分で>。疑い N 件' $'## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。' \
+    $'## Report\n\n    反論: 自分で。疑い 0 件。' $'## Report\n<!--\n反論: 自分で。疑い 0 件。\n-->'; do
     expect_fail '1回目のレビューは反論の段（worker skill §4）を通してから頼む' "$andon" issue review-request "$id6" <<<"$md"
     [ "$(grep -c . "$tmp/err")" = 1 ] || die "review-request: 反論の行が無いときの理由が1行でない: $(cat "$tmp/err")"
     cmp -s "$tmp/report6.json" "kanban/issues/$id6/library/report.json" || die '反論の行が無いのに report.json を書いた'

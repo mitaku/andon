@@ -10,7 +10,7 @@
   - 見るファイル: `internal/issue/transition.go`、`internal/process/process.go`、`process/states/issue.yaml`
 - `rr-report` 報告が `report.json`（commit は HEAD・`pr`・`acceptance[].run`）と `report.md` になる。PR の branch が課題の `branch` と違えば（ほかの課題の PR）、`report --pr` は書かずに断り、前の報告から引き継ぐ pr なら外す。人が読む報告に見出し「## Report」の行が無ければ（本文が消えて PR の行だけが残ったもの）、`report` も、前の報告を引き継ぐ `review-request` も、書かずに断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`internal/contract/contract.go`、`internal/contract/schema.go`、`schema/report.schema.json`
-- `rr-rebuttal` gate がレビューを求める課題（`review: off` でも差分がレベル B・C）の1回目の `review-request` は、報告の `## Report` の節（`###` からの小見出しを含む）に反論の段の行（`反論: …。疑い N 件`。件数は数字。コードフェンスの中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。2回目からは求めない。見る道: 検証の担当だけ。
+- `rr-rebuttal` gate がレビューを求める課題（`review: off` でも差分がレベル B・C）の1回目の `review-request` は、報告の `## Report` の節（`###` からの小見出しを含む）に反論の段の行（`反論: …。疑い N 件`。件数は数字。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。2回目からは求めない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
 - `rr-ready-report` 報告の課題（Chief of Staff が `deliverable=report` を書いた課題）で `pr` の無い報告の `submit` は、`kanban review <id>` で返すと案内して断り（`--pr` を案内しない）、課題は `doing` のまま。手で打った `andon issue gate` も回さずに終了コード 3 で、gate の記録を書かない（ADR-0066 決めたこと 8）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`internal/ledger/ledger.go`、`internal/gate/gate.go`
