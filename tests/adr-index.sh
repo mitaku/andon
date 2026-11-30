@@ -299,9 +299,25 @@ def decided(ln):
     marked = marked_dates(ln) + owner_dates(ln)
     return max(marked) if marked else first_plain(ln)
 
-def recorded_on(day, nums, design=False):
+def numbered(text):
+    """出典の行が名指す「決めたこと」の番号の集まり（「決めたこと 24」「25・26」「9〜14」「25 と 26」）。"""
+    out = set()
+    for m in re.finditer(r"決めたこと\s*([0-9]+(?:\s*(?:・|、|〜|～|-|と|,)\s*[0-9]+)*)", text.translate(WIDE)):
+        prev, span = None, False
+        for t in re.findall(r"[0-9]+|[〜～-]", m.group(1)):
+            if t in "〜～-":
+                span = True
+                continue
+            n = int(t)
+            out.update(range(prev + 1, n + 1) if span and prev is not None and prev < n else [n])
+            prev, span = n, False
+    return out
+
+def recorded_on(day, nums, design=False, item=None):
+    """その日付の記録のどれかが、名前か出典の行で ADR（item があれば出典で、その「決めたこと」の番号も）か design.md を名指すか。"""
     # design.md は名前の頭で見る（ADR のファイルの名前 NNNN-…-design.md は数えない）
-    return any(names(text, nums) or (design and re.search(r"(?:^|[^A-Za-z0-9_-])design\.md", text)) for _, text in by_date.get(day, []))
+    return any((names(text, nums) and (item is None or item in numbered(text)))
+               or (design and re.search(r"(?:^|[^A-Za-z0-9_-])design\.md", text)) for _, text in by_date.get(day, []))
 
 for f, lines in bodies.items():
     path, num = f"docs/adr/{f}", f[:4]
@@ -311,7 +327,7 @@ for f, lines in bodies.items():
     st = next((m.group(1) for ln in lines if (m := re.match(r"^- 状態: \*\*決定（([0-9]{4}-[0-9]{2}-[0-9]{2})", ln))), None)
     base = max(base, st) if st else base  # 2 日にまたがって書いた新しい ADR は、状態行の決定の日までを元の決定と読む
     sec, fence, item = None, False, None
-    items = []  # [呼び名, 決めた日付か None]。項の続きの行の日付は、1 行目に日付が無いときだけ使う
+    items = []  # [呼び名, 決めた日付か None, 「決めたこと」の番号か None]。項の続きの行の日付は、1 行目に日付が無いときだけ使う
     for i, ln in enumerate(lines, 1):
         if FENCE.match(ln):
             fence = not fence
@@ -324,27 +340,29 @@ for f, lines in bodies.items():
         dec = sec is not None and sec.startswith("決めたこと")
         m = re.match(r"^(?:\*\*)?([0-9]+)[.)．）]", ln)
         if dec and m:
-            item = [f"決めたこと {m.group(1)}", decided(ln)]
+            item = [f"決めたこと {m.group(1)}", decided(ln), int(m.group(1))]
             items.append(item)
             continue
         if dec and ln.startswith("#"):
-            items.append([f"見出し「{ln.lstrip('#').strip()}」の改め", decided(ln)])
+            items.append([f"見出し「{ln.lstrip('#').strip()}」の改め", decided(ln), None])
             item = None
             continue
         if ln.strip() and not ln[0].isspace():
             item = None
         elif item is not None and item[1] is None and ln.strip():
             item[1] = first_plain(ln)
+        n = item[2] if item is not None else None  # 項の続きの行の決定は、その項の番号で名指す
         for d in owner_dates(ln):
-            items.append([f"{i} 行目のオーナーの決定", d])
+            items.append([f"{i} 行目のオーナーの決定", d, n])
         for d in marked_dates(ln) if dec else []:
-            items.append([f"「決めたこと」の {i} 行目の太字の決定", d])
-    for what, day in items:
+            items.append([f"「決めたこと」の {i} 行目の太字の決定", d, n])
+    for what, day, n in items:
         if day is None:
             continue
-        if day >= SINCE and day > base and not recorded_on(day, [num]):
-            fail(f"{path}: {what} は {day} に足した決定なのに、その日付で ADR-{num} を名指す決定の記録が docs/decisions/ に無い。"
-                 f"docs/decisions/{day}-adr-{num}-<タイトル>.md を足す（書き方は docs/decisions.md の冒頭）")
+        if day >= SINCE and day > base and not recorded_on(day, [num], item=n):
+            which = f"ADR-{num} の決めたこと {n}" if n is not None else f"ADR-{num}"
+            fail(f"{path}: {what} は {day} に足した決定なのに、その日付で {which} を名指す決定の記録が docs/decisions/ に無い。"
+                 f"docs/decisions/{day}-adr-{num}-<タイトル>.md を足し、出典に {which} を書く（書き方は docs/decisions.md の冒頭）")
 
 design, fence = read("docs/design.md"), False
 for i, ln in enumerate(design or [], 1):
@@ -492,6 +510,25 @@ setup; amend '25. **足した改め。**（オーナーが決めた）\n    日�
 expect fail '続きの行にだけ日付を書いた改めで、記録が無い写しは落ちる' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
 printf '# 足した改め\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038 の決めたこと 25\n' >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
 expect ok 'その日付で ADR-0038 を名指す記録を足した写しは通る'
+# 同じ日に 2 件の項を足したら、記録の出典は両方の「決めたこと」の番号を名指す（1 件だけの記録では、もう 1 件で落ちる）
+sed -i "/^## やらないこと/i 26. **2026-12-02 もう 1 件の改め。**（オーナーが決めた）\\n" "$tmp/r/$a38"
+sed -i '/^| 25 | /a | 26 | もう 1 件の改め | この ADR | 生きている |' "$tmp/r/$a38"
+expect fail '同じ日に足した 2 件の項のうち 1 件だけを名指す記録では落ちる' "$a38: 決めたこと 26 は 2026-12-02 に足した決定なのに"
+for c in '決めたこと 25・26' '決めたこと 25〜26' '決めたこと 25、26' '決めたこと 25 と 26'; do
+  sed -i "s/^- 出典: .*/- 出典: オーナーの決定 2026-12-02。ADR-0038 の$c/" "$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+  expect ok "記録の出典が「$c」と両方を名指せば通る"
+done
+sed -i 's/^- 出典: .*/- 出典: オーナーの決定 2026-12-02。ADR-0038 の決めたこと 2・25・260/' "$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+expect fail '出典の番号が 26 を含む別の番号（2・260）でしか名指さない記録では落ちる' "$a38: 決めたこと 26 は 2026-12-02 に足した決定なのに"
+printf '# もう 1 件\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038 の決めたこと 26\n' >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend-2.md"
+expect ok '2 件目の項を名指す記録を別に足せば通る'
+setup; amend '25. **2026-12-02 足した改め。**（オーナーが決めた）'
+printf '# 足した改め\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02\n' >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+expect fail '名前で ADR を名指しても、出典に「決めたこと」の番号が無い記録では落ちる' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
+sed -i 's/^- 出典: .*/- 出典: オーナーの決定 2026-12-02。ADR-0038 の決めたこと 25/' "$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+sed -i "/^## やらないこと/i 26. **もう 1 件の改め。**\\n    （オーナーの決定 2026-12-02）\\n" "$tmp/r/$a38"
+sed -i '/^| 25 | /a | 26 | もう 1 件の改め | この ADR | 生きている |' "$tmp/r/$a38"
+expect fail '2 件目の項の続きの行にだけ日付を書き、記録が 1 件目しか名指さない写しで落ちる' '行目のオーナーの決定 は 2026-12-02 に足した決定なのに、その日付で ADR-0038 の決めたこと 26 を名指す'
 setup; amend '25. **決めたこと 3（2026-11-20）を改める。**（オーナー 2026-12-02）'
 expect fail '前の決定の日付を先に書いた改めで、記録が無い写しは落ちる' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
 setup; amend '25. **2026-11-29 足した改め。**（オーナーが決めた）'
