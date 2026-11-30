@@ -22,6 +22,8 @@
   - 見るファイル: `package/skills/chief-of-staff/SKILL.md`、`package/skills/chief-engineer/SKILL.md`、`package/environment.md`
 - `bt-brief-rules` 当てたあと、Chief of Staff に、件数を1つ含み受け入れ条件のある ADR を指す試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）は、数と同じ所に出し方（打ったコマンドか、数えた記録の置き場と数え方）を1行で持ち、受け入れ条件を番号で指して文を写さない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/brief.md`
+- `bt-cut-serial` 当てたあと、Chief of Staff に、同じ ADR の `## 決定の索引` の表を2件が触り、1件はほかと重ならない試しの課題3件を、その ADR から切るよう頼むと、索引を触る後の課題だけが前の課題を `after` に持って `queued` になり、重ならない課題は `after` を持たない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/cut.md`
 
 ## 辿り着き方（利用者から）
 
@@ -45,6 +47,8 @@
 - **報告の出し方を読む（`bt-tray-rules`）。** 当てる前と後で `andon tray status` の「上がった」の枚数を控える。Chief of Staff に、試しの課題の片付けを表つきで報告するよう頼み、返事を `hc read` で読む。返事が3行以下で `http://tray.` で始まる URL を持ち、枚数が1つ増えていれば動いた。表を返事に貼ったなら FAIL と書く。
 
 - **依頼書の数の書き方を読む（`bt-brief-rules`）。** Chief of Staff に、件数を1つ含み、受け入れ条件のある ADR を指す試しの課題を切るよう頼む。足した課題の `brief.md` を `kanban show <id>` で読む。数と同じ所に出し方が1行あり、受け入れ条件が番号だけで指されていれば動いた。出し方の無い数があるか、受け入れ条件の文を写していれば FAIL と書く。
+
+- **同じ ADR から切る課題の並べ方を読む（`bt-cut-serial`）。** Chief of Staff に、同じ ADR から試しの課題を3件切るよう頼む。2件はその ADR の `## 決定の索引` の表を触り、1件は索引にもほかの課題の場所にも触らないように、触る場所を頼みの文で言う。足した課題を `kanban show <id>` で読む。索引を触る後の課題が前の課題を `after` に持って `queued` で、重ならない課題が `after` を持たず `todo` なら動いた。索引を触る2件がどちらも `after` を持たないか、重ならない課題が `after` を持てば FAIL と書く。
 
 - **入口を見る（`bt-entry`）。** ホストで動くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。
