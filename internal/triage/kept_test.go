@@ -2,6 +2,8 @@ package triage
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -77,5 +79,66 @@ func TestCollectCountsEarlierKeeps(t *testing.T) {
 	}
 	if b, _ := json.Marshal(Item{Key: key, Kept: 1}); !strings.Contains(string(b), `"kept":1`) {
 		t.Errorf("1 回の kept の欄が無い: %s", b)
+	}
+}
+
+// 前のトリアージが Next の先頭に書いた「2 回続けて keep」の行は、次の回に next の項目として出る。その text は行頭の
+// 「- 」を残したまま（skill §3 はそれを除いて見分ける）で、元の項目も自分の key で kept を持ってまた出る（skill §3 は
+// 行を閉じて元の項目の仕分けに任せる）。
+func TestCollectShowsRepeatedKeepLineAndItsOrigin(t *testing.T) {
+	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	t.Setenv("PATH", filepath.Join(dir, "nobin"))
+	write := func(path, body string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	origin := "- Chief of Staff: memory の注意書きを wiki へ ingest する"
+	key := itemKey("demo", "T-1", "next", origin)
+	line := "- 2 回続けて keep（今回で 2 回目）: T-1 の wiki への ingest。Chief of Staff が ingest すれば済む（key: " + key + "）"
+	created := now.Add(-48 * time.Hour).Format("2006-01-02T15:04:05Z")
+	list := `[{"id": "T-1", "title": "担当の課題", "status": "done", "created": "` + created + `"},` +
+		`{"id": "T-2", "title": "トリアージ", "status": "done", "created": "` + created + `"}]`
+	write(filepath.Join(dir, "list.json"), list+"\n", 0o644)
+	cli := filepath.Join(dir, "cli")
+	write(cli, "#!/bin/sh\nwhile IFS= read -r ln; do printf '%s\\n' \"$ln\"; done < '"+filepath.Join(dir, "list.json")+"'\n", 0o755)
+	write(filepath.Join(dir, "kanban", "issues", "T-1", "report.md"), "## Report\n作業\n## Next\n"+origin+"\n", 0o644)
+	write(filepath.Join(dir, "kanban", "issues", "T-2", "report.md"), "## Report\n仕分けた\n## Next\n"+line+"\n", 0o644)
+	rec, err := json.Marshal(map[string]any{"collected": now.Add(-30 * time.Hour).Format(time.RFC3339),
+		"items": []any{map[string]any{"key": key, "decision": "keep"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(dir, "kanban", "library", "triage", "2026-11-28-T-0.json"), string(rec), 0o644)
+
+	l := &ledger{cli: cli, root: dir, slug: "demo", dir: filepath.Join(dir, "kanban"), now: now}
+	items, err := l.collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotOrigin, gotLine *Item
+	for i := range items {
+		switch items[i].Text {
+		case origin:
+			gotOrigin = &items[i]
+		case line:
+			gotLine = &items[i]
+		}
+	}
+	if gotOrigin == nil || gotOrigin.Key != key || gotOrigin.Kept != 1 {
+		t.Errorf("元の項目が key %s と kept 1 で出ない: %+v（%+v）", key, gotOrigin, items)
+	}
+	if gotLine == nil || gotLine.Kind != "next" || gotLine.Kept != 0 {
+		t.Fatalf("「2 回続けて keep」の行が kept の無い next の項目として出ない: %+v（%+v）", gotLine, items)
+	}
+	// skill §3 の見分け方: text は「- 」で始まり、それを除くと「2 回続けて keep」で始まる。行の中に元の key がある
+	if !strings.HasPrefix(gotLine.Text, "- ") || !strings.HasPrefix(strings.TrimPrefix(gotLine.Text, "- "), "2 回続けて keep") ||
+		!strings.Contains(gotLine.Text, key) {
+		t.Errorf("行の text が skill の見分け方に合わない: %q", gotLine.Text)
 	}
 }
