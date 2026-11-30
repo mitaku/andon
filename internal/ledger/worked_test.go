@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// 段→分は small 30・medium 60・large 120 で、知らない値は 0（contract.md §2 の表。ADR-0014 決めたこと 3）。
+// 段→分は small 30・medium 60・large 90 で、知らない値は 0（contract.md §2 の表。ADR-0014 決めたこと 3・12）。
 func TestEstimateMinutes(t *testing.T) {
-	for v, want := range map[string]int{"small": 30, "medium": 60, "large": 120, "": 0, "中": 0, "Medium": 0} {
+	for v, want := range map[string]int{"small": 30, "medium": 60, "large": 90, "": 0, "中": 0, "Medium": 0} {
 		if got := EstimateMinutes(v); got != want {
 			t.Errorf("EstimateMinutes(%q) = %d, want %d", v, got, want)
 		}

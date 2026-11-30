@@ -20,7 +20,7 @@
 | 8 | 「Chief of Staff の端末が無ければ飛ばす」は配る段にだけ掛け、拾う・記録する・打つ段は居なくても回す | `docs/dispatcher.md` | 生きている |
 | 9 | 見守りの段は ADR-0014 のまま、見込みの 1・2・4 倍で Chief of Staff にだけ届ける | `docs/process/watch.md` | 生きている |
 | 10 | 担当の計画は `report.json` の `plan[]` に書き、次の報告に引き継ぐ。進み具合は `done` の数で見る | `schema/report.schema.json` | 生きている |
-| 11 | 詰まりの兆しは、commit が無い時間と変更の量の 2 つを数え、見込みの通知の `detail.sign` に乗せる | `internal/dispatcher/estimate.go` | 生きている |
+| 11 | 詰まりの兆しは、commit が無い時間と変更の量の 2 つを数え、見込みの通知の `detail.sign` に乗せる | `internal/dispatcher/estimate.go` | 生きている（大の見込みの分は ADR-0014 の 12 が 90 分に改めた） |
 | 12 | 細くしたあとの dispatcher の大きさの目安を、きっかけ表 8 行以下・一番上の項目 12 以下・テスト以外 2,700 行以下とする | この ADR | まだ実装していない（テスト以外は 5,000 行を超える） |
 | 13 | 図と生成した Markdown でも役の呼び方は用語集の語で書き、定義の名を用語集に足す | `package/skills/glossary/SKILL.md` | 生きている |
 | 14 | 外のお知らせの課題は 1 課題のまま、依頼書を書き直して `after` を替える | この ADR | 役目を終えた |

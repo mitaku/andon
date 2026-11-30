@@ -453,8 +453,8 @@
       "additionalProperties": false,
       "properties": {
         "issue": { "description": "Issue id.", "type": "string", "pattern": "^[^/\\\\:]+$" },
-        "estimate_minutes": { "description": "Minutes of the issue key estimate (30, 60 or 120), read only when the Chief of Staff wrote it last; null when none.", "anyOf": [{ "enum": [30, 60, 120] }, { "type": "null" }] },
-        "agent_estimate_minutes": { "description": "Minutes of report.json estimate.size, the agent's own estimate; null when none.", "anyOf": [{ "enum": [30, 60, 120] }, { "type": "null" }] },
+        "estimate_minutes": { "description": "Minutes of the issue key estimate (30, 60 or 90), read only when the Chief of Staff wrote it last; null when none.", "anyOf": [{ "enum": [30, 60, 90] }, { "type": "null" }] },
+        "agent_estimate_minutes": { "description": "Minutes of report.json estimate.size, the agent's own estimate; null when none.", "anyOf": [{ "enum": [30, 60, 90] }, { "type": "null" }] },
         "worked_minutes": { "description": "Worked minutes, waits left out: time in doing, less the issue's own open questions, waiting for the reviewer issues, and the terminal being gone (the dispatcher's state).", "$ref": "#/$defs/count" },
         "ratio": { "description": "worked_minutes / estimate_minutes, two decimals; null when there is no estimate.", "$ref": "#/$defs/rate" }
       }
