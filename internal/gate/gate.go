@@ -71,7 +71,7 @@ type Record struct {
 	// （PR の事情・予約キー・条件表が揃い、積んでいない PR）だけに書く
 	BaseAhead *int `json:"base_ahead,omitempty"`
 	// ReserveUpdate は仕組みが働く repo として判定したか（ADR-0068 決めたこと 4・5。古い base を差し戻しの理由にしなかった）。
-	// dispatcher は、これと base_ahead が 1 以上のまま通した課題を、repo が働かない repo に変わったら回し直す
+	// dispatcher は、これを書いて通した課題を、repo が働かない repo に変わったら回し直す（base_ahead が 0 でも）
 	ReserveUpdate bool `json:"reserve_update,omitempty"`
 }
 

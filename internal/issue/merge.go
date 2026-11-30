@@ -406,7 +406,7 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 	return true
 }
 
-// guardLost は、仕組みが働く repo として、既定ブランチが分かれ目より先にあるまま（base_ahead が 1 以上）通した判定（approve・needs_human）の
+// guardLost は、仕組みが働く repo として古い base を見ずに通した判定（approve・needs_human。記録に reserve_update）の
 // あとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて
 // true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。gate が古い base を今の守りで見る）。
 // GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけで、ruleset が読めなければ働かない repo と読む。gh の上限のときと、
@@ -452,16 +452,29 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 	if !open {
 		return false
 	}
-	res.Log = append(res.Log, fmt.Sprintf("%s の gate の判定（%s）は、仕組みが働く repo として既定ブランチが %d commit 先のまま古い base を見ずに決めたが、repo が働かない repo に変わった（%s）。gate を回し直す",
-		c.id, w.Decision, *g.BaseAhead, why))
+	res.Log = append(res.Log, fmt.Sprintf("%s の gate の判定（%s）は、仕組みが働く repo として古い base を見ずに決めた（既定ブランチは%s）が、repo が働かない repo に変わった（%s）。gate を回し直す",
+		c.id, w.Decision, aheadText(g.BaseAhead), why))
 	c.closeGateQuestions(fmt.Sprintf("repo が仕組みの働かない repo に変わった（%s）。gate が古い base を見て回し直す", why), res)
 	return true
 }
 
-// ReserveGuarded は、gate の記録 g が、仕組みが働く repo として古い base を見ずに、既定ブランチが分かれ目より先にあるまま決めたものか（純粋関数）。
-// repo が働かない repo に変わったら、この判定は回し直す（guardLost）。
+// ReserveGuarded は、gate の記録 g が、仕組みが働く repo として古い base を見ずに決めたものか（純粋関数）。
+// repo が働かない repo に変わったら、この判定は回し直す（guardLost）。決めた時に既定ブランチが進んでいなくても（base_ahead が 0）回し直す。
+// 働く repo の間は Chief of Staff が衝突の無い rebase を頼まないので、決めたあとに main が検査の置き場を変えていても、そのまま残っている。
+// 回し直した gate は、その時の compare で古い base を見る（ADR-0068 決めたこと 5 の「base_ahead が 1 以上」を広げた。レビューの指摘）。
 func ReserveGuarded(g gate.Record) bool {
-	return g.ReserveUpdate && g.BaseAhead != nil && *g.BaseAhead >= 1
+	return g.ReserveUpdate
+}
+
+// aheadText は、記録の base_ahead をログの文にする（前のバージョンの記録には無い）。
+func aheadText(n *int) string {
+	if n == nil {
+		return "分かれ目より先か読んでいない"
+	}
+	if *n == 0 {
+		return "分かれ目から進んでいなかった"
+	}
+	return fmt.Sprintf("分かれ目より %d commit 先だった", *n)
 }
 
 // RegateWatched は、決めたことのある merge の記録 w が、PR の head が動いたら gate を回し直す対象か（純粋関数）。
