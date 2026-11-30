@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,9 @@ const correctionsTries = 2
 //
 // 答えた者（answeredBy）では見分けない: dispatcher が止まっているときは Chief of Staff が settle を打ち、答えた者が Chief of Staff になる。
 // 書き方が変わるか、gate の問いを閉じる書き手が増えたら TestMachineGateAnswersMatchWriters が落ちる。
+//
+// この形で見分けるのは、誰が決めたかの印（decidedBy）を持たない答えだけ（印を書く前の答えと、旗を知らない古い kanban が書いた答え）。
+// 印のある答えは印で見分ける（machineDecided）。
 var machineGateAnswers = []*regexp.Regexp{
 	regexp.MustCompile(`^オーナーがマージした（[^（）]*）$`),
 	regexp.MustCompile(`^PR の head が gate のあとに動いた（[0-9a-f]+ → [0-9a-f]+）。gate が今の head で回し直す$`),
@@ -51,11 +55,25 @@ func machineGateAnswer(a string) bool {
 	return false
 }
 
+// decidedBys は kanban の問いの印 decidedBy の値（ADR-0049 決めたこと 5）。ほかの値は印が無いものとして読む。
+var decidedBys = []string{"owner", "chief-of-staff", "machine"}
+
 type QA struct {
 	N      int    `json:"n"`
 	Status string `json:"status"`
 	Answer string `json:"answer"`
-	Q      *contract.Question
+	// DecidedBy は誰が決めたかの印。文字列でない値でも kanban show の出力を丸ごと落とさないよう any で受ける。
+	DecidedBy any `json:"decidedBy"`
+	Q         *contract.Question
+}
+
+// machineDecided は、command が閉じた答えか（ADR-0049 決めたこと 6）。印が 3 つの値のどれかならそれで決め、
+// 印が無いか 3 つの値のどれでもなければ、前からの答えの文の一致で決める（gate の問いだけ。machineGateAnswers）。
+func machineDecided(qa QA, ans string) bool {
+	if by, _ := qa.DecidedBy.(string); slices.Contains(decidedBys, by) {
+		return by == "machine"
+	}
+	return qa.Q.From == "gate" && machineGateAnswer(ans)
 }
 
 type PRView struct {
@@ -162,7 +180,8 @@ type correctionQuestion struct {
 
 // Corrections は1つの課題のオーナーの手直しを並べる（純粋関数。contract.md §14 の規則）。
 //   - answer: 答えのある問い（gate の問いと scope を除く）で、答えが推奨案（pick: true）の label と違うもの
-//   - override（問い）: 答えのある gate の問い（from: gate。needs_human へのオーナーの答え）。機械が閉じた答え（machineGateAnswer）は除く
+//   - override（問い）: 答えのある gate の問い（from: gate。needs_human へのオーナーの答え）
+//   - answer と override（問い）のどちらも、command が閉じた答え（machineDecided。印 decidedBy が machine か、印の無い答えが machineGateAnswers の形）は除く
 //   - pr: PR の上の、gate のものでないコメント（会話欄・レビューの本文・インラインのレビューコメント〈Bot を除く〉）と、担当の最後の報告より後の commit（humans。
 //     merge commit と Chief Engineer の課題の commit は collectCorrections が外す）
 //   - override（指摘）: マージした PR の waived のうち must_fix 以上のもの（must_fix が無ければ全部。安全側＝多めに拾う）
@@ -176,7 +195,7 @@ func Corrections(qs []QA, rep *contract.Report, mustFix string, pr *PRView, huma
 		}
 		rec, ans := strings.TrimSpace(qa.Q.Options[0].Label), strings.TrimSpace(qa.Answer)
 		switch {
-		case qa.Q.From == "gate" && machineGateAnswer(ans):
+		case machineDecided(qa, ans):
 		case qa.Q.From == "gate":
 			out = append(out, correctionQuestion{Kind: "override", Question: qa.N, Recommended: rec, Answer: ans})
 		case qa.Q.Kind == "scope":
