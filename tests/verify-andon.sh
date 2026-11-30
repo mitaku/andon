@@ -533,8 +533,21 @@ if [ "$self" = true ]; then
   # 偽の hc: get dispatcher は dispatcher.json、read は $c/screen（無ければ空）を出す。ほかは 1
   printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"read "*) cat "%s/screen" 2>/dev/null; exit 0 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
   echo x >"$c/gen"; echo "{\"$c/gen\": \"$(sha256sum "$c/gen" | cut -d' ' -f1)\"}" >"$c/state/andon/boot.json"
-  # boot が写す Codex の rules（bt-codex-rules が codex のあるときに引く）
-  mkdir -p "$c/home/.codex/rules"; cp package/codex.rules "$c/home/.codex/rules/andon.rules"
+  # boot が写す Codex の rules と偽の codex（bt-codex-rules が引く）。CI には codex が無いので、手元でも偽を先に置く。
+  # 偽の codex の execpolicy check は、rules のファイルを「拒む argv を1行ずつ並べたもの」と読み、argv がそのどれかと同じなら forbidden を返す
+  # （本物の rules を Codex が引けることは tests/package.sh の突き合わせと tests/image.sh が見る。ここは道の判定を見る）
+  cat >"$c/bin/codex" <<'EOF'
+#!/bin/sh
+[ "$1 $2" = "execpolicy check" ] || exit 1
+shift 2
+[ "$1" = --resolve-host-executables ] && shift
+[ "$1" = -r ] && [ -f "$2" ] || exit 1
+r=$2; shift 2
+if grep -qxF "$*" "$r"; then echo '{"matchedRules": [{"prefixRuleMatch": {}}], "decision": "forbidden"}'; else echo '{"matchedRules": []}'; fi
+EOF
+  chmod +x "$c/bin/codex"
+  codex_rules() { mkdir -p "$c/home/.codex/rules"; printf '%s\n' "$@" >"$c/home/.codex/rules/andon.rules"; }
+  codex_rules "gh pr merge 1" "pgrep -f x" "pkill -f x" "env pkill --full x"
   echo "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
   links() { rm -f "$c/home/.agents/skills"/andon-*; for n in "$@"; do ln -s "$c/pkg/skills/$n" "$c/home/.agents/skills/andon-$n"; done; }
   journey() { # journey <道> → 終了コードを $jrc に、出力を $jout に
@@ -561,17 +574,18 @@ if [ "$self" = true ]; then
   [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-retro が' <<<"$jout" || die "boot: andon-retro がパッケージの外を指すのに落ちない（$jrc）: $jout"
   links worker retro; ln -s "$c/ws" "$c/home/.agents/skills/andon-extra"; journey boot
   [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-extra がパッケージの外' <<<"$jout" || die "boot: 余分な andon-extra がパッケージの外を指すのに落ちない（$jrc）: $jout"
-  # bt-codex-rules: codex があれば、pgrep・pkill の行を外した rules で落ちる。codex が無ければ段は note で、ここは見ない
-  if command -v codex >/dev/null 2>&1; then
-    python3 - package/codex.rules >"$c/home/.codex/rules/andon.rules" <<'EOF'
-import sys
-parts = open(sys.argv[1], encoding="utf-8").read().split("prefix_rule(\n")
-sys.stdout.write("prefix_rule(\n".join(p for i, p in enumerate(parts) if i == 0 or '"pgrep"' not in p))
-EOF
-    links worker retro; journey boot
-    [ "$jrc" = 1 ] && grep -q '^FAIL bt-codex-rules: .*\[pkill -f x\]' <<<"$jout" || die "boot: pgrep・pkill の行の無い Codex の rules で bt-codex-rules が落ちない（$jrc）: $jout"
-    cp package/codex.rules "$c/home/.codex/rules/andon.rules"
-  fi
+  # bt-codex-rules: 照らす条件ごとに1つだけ崩した rules で、ok にならない
+  links worker retro
+  codex_rules "pgrep -f x" "pkill -f x" "env pkill --full x"; journey boot
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-codex-rules: ' <<<"$jout" && grep -qF '[gh pr merge 1]' <<<"$jout" && ! grep -q '^ok   bt-codex-rules' <<<"$jout" \
+    || die "boot: gh pr merge を拒まない Codex の rules で bt-codex-rules が落ちない（照らす条件 bt-codex-rules 1。$jrc）: $jout"
+  codex_rules "gh pr merge 1" "pgrep -f x" "env pkill --full x"; journey boot
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-codex-rules: ' <<<"$jout" && grep -qF '[pkill -f x]' <<<"$jout" && ! grep -q '^ok   bt-codex-rules' <<<"$jout" \
+    || die "boot: pkill -f を拒まない Codex の rules で bt-codex-rules が落ちない（照らす条件 bt-codex-rules 2。$jrc）: $jout"
+  codex_rules "gh pr merge 1" "pgrep -f x" "pkill -f x" "env pkill --full x" "pgrep -x hc"; journey boot
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-codex-rules: ' <<<"$jout" && grep -qF '[pgrep -x hc が当たる]' <<<"$jout" && ! grep -q '^ok   bt-codex-rules' <<<"$jout" \
+    || die "boot: pgrep -x にも当たる Codex の rules で bt-codex-rules が落ちない（照らす条件 bt-codex-rules 3。$jrc）: $jout"
+  codex_rules "gh pr merge 1" "pgrep -f x" "pkill -f x" "env pkill --full x"
   ok "verify-andon: 記録を読む道は、記録だけの通知なら未確認の 3 で終わり、skill のリンクが無い・パッケージの外を指すと落ちる"
 
   # 結果の記録の内訳（ot-breakdown。scripts/breakdown.sh）: 偽のセルの課題 1 件で、done と結果の記録と置き場の形ごとに判定を見る

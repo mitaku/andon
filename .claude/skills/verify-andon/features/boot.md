@@ -16,6 +16,9 @@
   - 見るファイル: `package/host/bootstrap`、`internal/tray/deploy.go`
 - `bt-codex-rules` boot が写した Codex の rules（`~/.codex/rules/andon.rules`）を `codex execpolicy check` で引くと、Claude Code が断る頭（`gh pr merge`・`pgrep -f`・`pkill -f`）は `forbidden` で、`-f` の無い `pgrep -x` は当たらない。codex が無ければ note で未確認。見る道: 検証の担当だけ。
   - 見るファイル: `package/codex.rules`、`internal/boot/codex.go`
+  - 照らす条件 1: 地図の「Claude Code が断る頭（`gh pr merge`」。settings の deny の頭 `gh pr merge` を拒む
+  - 照らす条件 2: 地図の「`pkill -f`）は `forbidden`」。フックが断る `pgrep -f`・`pkill -f`（wrapper の形を含む）を拒む
+  - 照らす条件 3: 地図の「`-f` の無い `pgrep -x` は当たらない」。Claude Code が断らない形には当たらない
 - `bt-managed` managed settings の hook が `/opt/andon/hooks` を指す。見る道: 検証の担当だけ。
   - 見るファイル: `package/settings.json`
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
