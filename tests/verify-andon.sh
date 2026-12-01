@@ -709,6 +709,25 @@ EOF
   rm -f "$btr"
   bout_of 0 102 -; bcheck
   if grep -q 'FAIL ot-knowledge' <<<"$bout"; then die "ot-knowledge: モデルの呼び出しの無い内訳でキーを求めて落ちる: $bout"; fi
+  # CI 待ち（ot-ciwait）: 置き場の記録で hc run --bg で裏に回した checks を hc wait で 180 秒待った課題
+  bspan() { # bspan <セッション> <始まりの秒> <終わりの秒> <全文> → claude_code.tool の span 1 つ
+    jq -nc --arg s "$1" --arg st "$((1000000000 + $2))000000000" --arg en "$((1000000000 + $3))000000000" --arg c "$4" \
+      '{name: "claude_code.tool", startTimeUnixNano: $st, endTimeUnixNano: $en, attributes: [{key: "session.id", value: {stringValue: $s}}, {key: "full_command", value: {stringValue: $c}}]}'; }
+  bci() { # bci <待つセッション> → 裏に回す span と待つ span を置き場に書く
+    jq -nc --argjson l "$(bspan s1 0 1 'cd /x; hc run --json --bg --no-notify --name b-b-0001-ck -- gh pr checks 3 --watch')" \
+      --argjson w "$(bspan "$1" 2 182 'for i in 1 2; do r=$(hc wait t9 --json); done')" '{resourceSpans: [{scopeSpans: [{spans: [$l, $w]}]}]}' >"$btr"; }
+  bout_ci() { bout_of 100 102; jq --argjson ci "$1" '.breakdown.waits = {question_ms: 0, review_ms: 0, ci_ms: $ci, gone_ms: 0}' "$bl/outcome.json" >"$bl/o.tmp" && mv "$bl/o.tmp" "$bl/outcome.json"; }
+  bout_ci 0; bcheck
+  grep -qF 'note ot-ciwait: 当てたあとに片付いた担当の課題の記録に、hc run --bg で裏に回した checks を hc wait で 1 秒以上待った所が無い' <<<"$bout" || die "ot-ciwait: 置き場に記録の無い課題で note を出さない: $bout"
+  bci s1; bout_ci 1000; bcheck
+  grep -q '^FAIL ot-ciwait: b/B-0001 は置き場 .* hc wait で 180000ms 待ったのに、内訳の CI 待ちが 1000ms' <<<"$bout" || die "ot-ciwait: 裏の checks の待ちを数えていない内訳で落ちない: $bout"
+  bout_ci 181000; bcheck
+  grep -qF 'ok   ot-ciwait: 当てたあとに片付いた担当の課題の内訳の CI 待ちに、hc run --bg で裏に回した checks を hc wait で待った時間が入る（B-0001）' <<<"$bout" || die "ot-ciwait: 裏の checks の待ちを数えた内訳で ok にならない: $bout"
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-ciwait: 裏の checks の待ちを数えた内訳で落ちる: $bout"; fi
+  bci s2; bout_ci 1000; bcheck   # 回したセッションと別のセッションの待ちは比べない
+  grep -qF 'note ot-ciwait:' <<<"$bout" || die "ot-ciwait: 別のセッションの hc wait を裏の checks の待ちと読む: $bout"
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-ciwait: 別のセッションの hc wait で落ちる: $bout"; fi
+  rm -f "$btr"
   bout_of 200 100; bcheck
   grep -q '^FAIL ot-breakdown: .*の上下 5% に入らない' <<<"$bout" || die "ot-breakdown: 上下 5% に入らない内訳で落ちない: $bout"
   bout_of null 100; bcheck
@@ -720,6 +739,7 @@ EOF
   grep -q '^FAIL ot-breakdown: .*breakdown のキーが無い' <<<"$bout" || die "ot-breakdown: breakdown のキーの無い結果の記録で落ちない: $bout"
   rm -rf "$c/ws/projects/b" "$c/state/andon/otel/b"   # 後の場面が偽の課題を拾わない
   ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、入れば ok"
+  ok "verify-andon: ot-ciwait は、裏に回した checks を hc wait で待った時間より内訳の CI 待ちが短いと落ち、入れば ok、そういう記録が無いか別のセッションの待ちなら note"
 
   # 記録（ot-records）と課題 1 件の流れ（ot-trace。scripts/trace.sh）: otel の道を丸ごと回す。偽の受け口は、名前を返す curl と、
   # argv が「<パッケージ>/bin/andon otel serve」のプロセス（bash に argv[0] を付けて起動する。置き場の otel が消えるか 5 分で終わる）。

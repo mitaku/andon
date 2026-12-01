@@ -193,3 +193,78 @@ func TestWikiRefs(t *testing.T) {
 		}
 	}
 }
+
+// hc run --bg で裏に回した checks の端末を hc wait で待った時間も CI 待ちに数える。宛先は、hc wait が初めて名指したとき、
+// まだ宛先の分からない端末のうち一番後に回したものに結ぶ（--name の名前で待てばその端末）。checks でない端末の待ち・
+// 変数で名指す待ち・--children の待ち・別のセッションの待ちは数えない。直に打つ checks の待ちと重なれば 1 回にする。
+func TestBreakdownHcWaits(t *testing.T) {
+	dir := t.TempDir()
+	const tr = "c43ee97f7dd8f491fa3848a4438c5d81"
+	bash := func(id, sess, from, to, cmd string) spec {
+		return spec{tr, id, "", "claude_code.tool", sess, from, to, map[string]any{"tool_name": "Bash", "full_command": cmd}}
+	}
+	spans := []spec{
+		// 待たない dev サーバ（積んだまま残る）
+		bash("l1", sessA, "01:00:00", "01:00:01", "hc run --json --bg --no-notify --name web -- bun dev"),
+		// checks を裏に回し（この Bash も全文に gh pr checks があるので 1 秒は前から数える）、返った宛先で待つ
+		bash("l2", sessA, "01:00:10", "01:00:11", "cd /x; hc run --json --bg --no-notify --name sample-site-s-0001-ck -- gh pr checks 12 --watch"),
+		bash("w1", sessA, "01:00:12", "01:03:12", `for i in 1 2; do r=$(hc wait t440 --json); echo "$r" | grep -q exit && break; done`),
+		bash("w2", sessA, "01:03:13", "01:05:13", "hc wait t440 --json"),
+		bash("g1", sessA, "01:02:00", "01:04:00", "gh pr checks 12 --watch"),
+		bash("r1", sessA, "01:05:20", "01:05:21", "hc read t440 | tail -25; hc rm t440"),
+		// checks でない端末の待ち
+		bash("l3", sessA, "01:06:00", "01:06:01", "hc run --json --bg --no-notify --name sample-site-s-0001-t -- tests/run --changed"),
+		bash("w3", sessA, "01:06:02", "01:16:02", "hc wait t441 --json"),
+		bash("w4", sessA, "01:16:10", "01:17:10", `r="$(hc wait "$a" --json)"`),
+		bash("w5", sessA, "01:17:20", "01:18:20", "hc wait --children any"),
+		// 名前で待つ
+		bash("l4", sessA, "01:20:00", "01:20:01", "hc run --bg --rm --no-notify --name=sample-site-s-0001-ck2 -- gh run watch 5 --exit-status"),
+		bash("w6", sessA, "01:20:02", "01:22:02", "hc wait sample-site-s-0001-ck2"),
+		// 回したセッションと別のセッションの待ちは結ばない
+		bash("l5", sessA, "01:25:00", "01:25:01", "hc run --json --bg --name sample-site-s-0001-ck3 -- gh pr checks 13 --watch"),
+		bash("w7", sessB, "01:30:00", "01:31:00", "hc wait t443 --json"),
+	}
+	put(t, filepath.Join(dir, "issues", "S-0001", "traces.jsonl"), line(t, "S-0001", "worker", spans...))
+	b, err := BreakdownOf(dir, "S-0001", []string{sessA, sessB}, "worker", "")
+	if err != nil || b == nil {
+		t.Fatalf("内訳: %v %v", b, err)
+	}
+	// l2 の 1 秒 + w1・g1・w2 を重なりを 1 回にした 01:00:12〜01:05:13 の 301 秒 + l4 の 1 秒 + w6 の 120 秒 + l5 の 1 秒
+	if b.Waits.CIMs != 424000 {
+		t.Errorf("ci_ms = %d, want 424000: %s", b.Waits.CIMs, breakdownJSON(t, b))
+	}
+}
+
+// 全文の中の hc wait の宛先と hc run --bg の読み方。
+func TestHcCommandParse(t *testing.T) {
+	for cmd, want := range map[string]string{
+		"hc wait t440 --json":                      "t440",
+		"hc wait --json --timeout 60 vps/t3":       "vps/t3",
+		"hc wait --output=ready web":               "web",
+		"hc wait --output ready web; hc wait 't9'": "web,t9",
+		`x=$(hc wait t1)&&hc wait t2`:              "t1,t2",
+		"hc wait --children any":                   "",
+		`hc wait "$a"`:                             "",
+		"echo hc waiting; ghc wait t1; hc rm t2":   "",
+		"hc wait":                                  "",
+	} {
+		if got := strings.Join(hcWaitTargets(cmd), ","); got != want {
+			t.Errorf("hcWaitTargets(%q) = %q, want %q", cmd, got, want)
+		}
+	}
+	for cmd, want := range map[string]string{
+		"hc run --json --bg --no-notify --name a-ck -- gh pr checks 3 --watch": "a-ck:true",
+		"hc run --bg --cwd /x --name=b bash -c 'gh run watch 5'":               "b:true",
+		"hc run --bg --name c -- tests/run --changed":                          "c:false",
+		"hc run --name d -- gh pr checks 3 --watch":                            "",
+		"hc run --bg --label k=v -- gh pr checks 3; hc run --bg --name e true": ":true,e:false",
+	} {
+		var got []string
+		for _, l := range hcBgLaunches(cmd) {
+			got = append(got, fmt.Sprintf("%s:%v", l.name, l.ci))
+		}
+		if g := strings.Join(got, ","); g != want {
+			t.Errorf("hcBgLaunches(%q) = %q, want %q", cmd, g, want)
+		}
+	}
+}
