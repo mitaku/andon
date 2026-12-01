@@ -1283,6 +1283,8 @@ EOF
   # 流れの数えの道を回す。今の andon では ms-estimate が ok になり、真似た andon では落ちる
   sj measure
   [ "$jrc" = 0 ] && grep -q '^ok   ms-estimate' <<<"$jout" || die "measure: 今の andon で ms-estimate が ok にならない（$jrc）: $jout"
+  grep -qF 'ok   ms-knowledge: 依頼書に空白なしで文に続けた日本語の名前のページ' <<<"$jout" \
+    || die "measure: 今の andon で ms-knowledge の日本語の名前の行が ok にならない: $jout"
   mkdir -p "$c/est"
   cat >"$c/est/andon" <<EOF
 #!/bin/bash
@@ -1299,6 +1301,25 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL ms-estimate: 見込み大の分が 90 でない' <<<"$jout" && ! grep -q '^ok   ms-estimate' <<<"$jout" \
     || die "measure: 見込み大を 120 分と数える andon で ms-estimate が落ちない（照らす条件 ms-estimate 1。$jrc）: $jout"
   ok "verify-andon: 見込み大を 120 分と数える andon を真似ると、ms-estimate は ok にならない"
+
+  # 日本語の名前の wiki のページを依頼書から拾わなかった前の andon を真似た偽の andon（metrics show の --json の knowledge.briefed を 0 に
+  # 書き換える）で、流れの数えの道を回す。今の andon では ms-knowledge の日本語の名前の行が ok になり、真似た andon では落ちる
+  mkdir -p "$c/kn"
+  cat >"$c/kn/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "metrics show" ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  jq -c 'if .knowledge.briefed? then .knowledge.briefed = 0 else . end' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+  chmod +x "$c/kn/andon"
+  jrc=0; jout=$(env PATH="$c/kn:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+    bash "$skill/scripts/journeys/measure.sh" 2>&1) || jrc=$?
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-knowledge: 依頼書の日本語の名前のページを数えない' <<<"$jout" \
+    || die "measure: 依頼書の日本語の名前のページを数えない andon で ms-knowledge が落ちない（照らす条件 ms-knowledge 1。$jrc）: $jout"
+  ok "verify-andon: 依頼書の日本語の名前のページを数えない andon を真似ると、ms-knowledge は ok にならない"
 
   # 振り返りの直しの依頼書から、同じ決まりを写した所を落とす andon と、守ることの「直し方は担当が決める」を落とす andon を真似た
   # 偽の andon（retro apply の出力を書き換える）で、振り返りの道を回す。今の andon では rt-fix-copies が ok になり、真似た andon では落ちる
@@ -1575,7 +1596,7 @@ dn_idle dn_signal
 hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
-ms_breakdown ms_flow ms_knowledge ms_question_later ms_readonly ms_table ms_tokens
+ms_breakdown ms_flow ms_question_later ms_readonly ms_table ms_tokens
 ot_applied ot_codex ot_listen ot_restart
 ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_deploy ow_waiting
 rr_record rr_report rr_stacked

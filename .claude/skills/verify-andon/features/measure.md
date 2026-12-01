@@ -14,6 +14,7 @@
   - 見るファイル: `internal/measure/breakdown.go`、`internal/measure/measure.go`、`internal/trace/roletokens.go`、`internal/trace/check.go`、`schema/measure.schema.json`
 - `ms-knowledge` 知識の節が、期間に片付いた担当の課題について、依頼書（`brief.md`）に wiki のページを載せた課題の数、結果の記録の内訳の読み（`breakdown.knowledge`）からページを読んだ課題の数と読まれた数の多いページ、wiki の置き場（`<ANDON_WORKSPACE>/wiki/`）の Topics と Entities のうち読まれなかったページ、報告の申告（`report.json` の `gaps[]`）の種類ごと・先ごとの数と繰り返しを出す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/knowledge.go`、`internal/measure/measure.go`、`schema/measure.schema.json`
+  - 照らす条件 1: `internal/trace/knowledge.go` の `wikiName`。依頼書に空白なしで文に続けた日本語の名前のページ（`wiki/topics/日本語.mdを読む`）を、依頼書に載せたページに数える
 - `ms-estimate` `--json` の `issues[]` で、Chief of Staff が見込み大を書いた課題の `estimate_minutes` が 90 になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/ledger/worked.go`、`internal/measure/estimate.go`、`schema/measure.schema.json`、`schema/issue-keys.schema.json`
   - 照らす条件 1: `internal/ledger/worked.go` の `EstimateMinutes`。見込みの段 large を 90 分と数える

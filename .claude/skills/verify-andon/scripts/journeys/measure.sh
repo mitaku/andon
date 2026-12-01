@@ -89,6 +89,9 @@ jq -e '.breakdown.issues == 2 and .breakdown.none == 1
 
 # ms-knowledge: 知識の節が、片付いた担当の課題の依頼書・内訳の読み・申告を数え、読まれなかったページを wiki の置き場から並べる
 jq -c '.knowledge' "$tmp/step.out" 2>/dev/null | sed 's/^/  knowledge: /'
+jq -e '.knowledge.briefed == 1' "$tmp/step.out" >/dev/null \
+  && ok "ms-knowledge: 依頼書に空白なしで文に続けた日本語の名前のページ（wiki/topics/日本語.mdを読む）を数え、依頼書に載せた課題 1" \
+  || fail "ms-knowledge: 依頼書の日本語の名前のページを数えない"
 jq -e --arg d "$done_id" '.knowledge == {"issues": 1, "briefed": 1, "read": {"issues": 1, "index_only": 0, "no_record": 0},
     "pages": [{"path": "topics/shell.md", "reads": 2, "issues": 1}], "unread": ["entities/owner.md", "topics/ci.md"],
     "gaps": {"count": 2, "issues": 1, "by_kind": {"missing": 1, "wrong": 1, "hard_to_find": 0},
