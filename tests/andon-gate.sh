@@ -54,6 +54,8 @@ case "\$*" in
     [ ! -f \$d/rulesfail ] || { cat \$d/rulesfail >&2; exit 1; }
     if [ -f \$d/rules.json ]; then cat \$d/rules.json; else echo '[]'; fi ;;
   "api -X POST repos/example/app/statuses/"*) echo "status \$*" >> \$d/posted ;;
+  "pr merge 7 --repo example/app --disable-auto") echo "disable" >> \$d/posted   # 予約（view.json の autoMergeRequest）を外す
+    jq 'del(.autoMergeRequest)' \$d/view.json > \$d/view.new && mv \$d/view.new \$d/view.json ;;
   "pr comment 7 --repo example/app --body "*) [ ! -f \$d/commentfail ] || { echo "HTTP 502" >&2; exit 1; }
     echo "comment" >> \$d/posted; printf '%s\n' "\$7" >> \$d/bodies
     echo x >> \$d/ncomments; echo "https://github.com/example/app/pull/7#issuecomment-\$(wc -l < \$d/ncomments)" ;;
@@ -417,7 +419,14 @@ ok '仕組みが働く repo（ruleset が base の最新と印の両方を求め
 ob=$(git -C "$tmp/origin" symbolic-ref --short HEAD)   # origin の PR の branch（取り込みの commit を置く）
 f=$(git -C "$tmp/origin" diff-tree --no-commit-id --name-only -r "$head" | sed -n 1p)
 rep0=$head
+# 受け入れ条件 10: 初めて通す head に緑の印を書く前に、予約を外す（外す呼び出しが印を書く呼び出しより前）
+reserve() { jq '.autoMergeRequest = {enabledAt: "2026-12-01T00:00:00Z"}' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"; }
+rm -f "$lib/gate/$rep0.json" "$tmp/gh/posted"; reserve
 got=$(gate "$id"); expect 0 approve   # 報告の commit の判定を書く（引き継ぐ元）
+dl=$(grep -n '^disable$' "$tmp/gh/posted" | cut -d: -f1); sl=$(grep -n "status .*statuses/$rep0 .*state=success" "$tmp/gh/posted" | cut -d: -f1)
+[ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
+    die "初めて通す head の緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"
+grep -q '緑の印を書く前に PR https://github.com/example/app/pull/7 の予約を外した' "$tmp/err" || die "予約を外したことを出していない: $(cat "$tmp/err")"
 # GitHub の既定の branch: 報告の commit の親から分かれ、別の PR が入って進んだ（PR とは別のファイル）
 git -C "$tmp/origin" branch -f main "$rep0^"
 git -C "$tmp/origin" worktree add -q "$tmp/omain" main
@@ -431,10 +440,20 @@ carry_head() { # carry_head <commit>: origin の PR の branch をその commit 
 as_agent git -C "$tmp/origin" merge -q --no-edit main   # 「Update branch」: 衝突の無い取り込み
 carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"; c1=$head
 ! git -C "$tmp/wt" cat-file -e "$c1^{commit}" 2>/dev/null || die '前提: 取り込みの commit が担当の worktree にある（gate が取ってくることを見ない）'
-rm -f "$tmp/gh/posted" "$tmp/gh/bodies"
+rm -f "$tmp/gh/posted" "$tmp/gh/bodies"; reserve   # オーナーが通した差分を見て予約した
 got=$(gate "$id"); expect 0 approve
 jq -e --arg r "$rep0" '.carried_from == $r and .review.state == "current" and all(.reasons[]; contains("report.json") | not)' "$lib/gate/$c1.json" >/dev/null ||
     die "取り込みの形の head で引き継いでいない: $(jq -c '{carried_from, review, reasons}' "$lib/gate/$c1.json")"
+! grep -q '^disable$' "$tmp/gh/posted" && jq -e 'has("autoMergeRequest")' "$tmp/gh/view.json" >/dev/null ||
+    die "前に通した head の取り込みの判定し直しで予約を外した: $(cat "$tmp/gh/posted")"
+# 通したあとに止めた課題（Chief of Staff が止めて外した）では、同じ head の判定し直しでも外す
+c1why=$(HC_TERMINAL_ID=t5 kanban add '取り込んだ課題を止めた理由' --profile claude)
+HC_TERMINAL_ID=t5 kanban set "$id" "hold=$c1why" >/dev/null; HC_TERMINAL_ID=t5 kanban set "$id" hold= >/dev/null
+rm -f "$tmp/gh/posted"
+got=$(gate "$id"); expect 0 approve
+dl=$(grep -n '^disable$' "$tmp/gh/posted" | cut -d: -f1); sl=$(grep -n "status .*statuses/$c1 .*state=success" "$tmp/gh/posted" | cut -d: -f1)
+[ -n "$dl" ] && { [ -z "$sl" ] || [ "$dl" -lt "$sl" ]; } || die "通したあとに止めた課題で予約を外していない: $(cat "$tmp/gh/posted")"
+HC_TERMINAL_ID=t5 kanban done "$c1why" --force >/dev/null
 git -C "$tmp/wt" cat-file -e "$c1^{commit}" || die 'gate が取り込みの commit を担当の worktree へ取ってきていない'
 ! grep -q comment "$tmp/gh/posted" || die "引き継いだ判定で PR にコメントを書いた: $(cat "$tmp/gh/posted")"
 grep -q "status .*statuses/$c1 .*state=success" "$tmp/gh/posted" || die "取り込みの head に印を書いていない: $(cat "$tmp/gh/posted")"

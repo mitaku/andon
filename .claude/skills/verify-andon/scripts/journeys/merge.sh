@@ -22,7 +22,7 @@ case "\$*" in
     [ "\$7" != state,mergeCommit ] || flaky viewfail
     [ "\$7" != state,mergeCommit,headRefOid ] || flaky rereadfail
     jq --arg s "\$(st)" '{state: \$s, headRefOid, mergeCommit: (if \$s == "MERGED" then {oid: .headRefOid} else null end), mergedAt: (if \$s == "MERGED" then "2026-01-01T00:00:00Z" else null end)}' $d/view.json ;;
-  "pr view 7 --repo example/sample-site --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName")
+  "pr view 7 --repo example/sample-site --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable")
     jq --arg s "\$(st)" --arg m "\$(tail -1 $d/marks 2>/dev/null)" '{state: \$s, headRefOid, headRefName, isCrossRepository, baseRefName, mergeCommit: (if \$s == "MERGED" then {oid: .headRefOid} else null end),
       statusCheckRollup: (if \$m == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: (\$m | ascii_upcase)}] end)}' $d/view.json ;;
   "repo view example/sample-site --json defaultBranchRef -q .defaultBranchRef.name") echo main ;;   # settle がマージされた PR の base と比べる

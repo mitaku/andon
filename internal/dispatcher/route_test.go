@@ -207,6 +207,45 @@ func TestApproveStuck(t *testing.T) {
 	}
 }
 
+// TestApproveStuckInQueue は ADR-0068 受け入れ条件 16: approve のまま 10 分たった課題でも、列で順を待っている間（settle の記録の
+// queue.waiting が order）は通知を積まない。既定の branch の先頭の必須の checks が落ちて列が止まっているときは、その理由を添えて積む。
+func TestApproveStuckInQueue(t *testing.T) {
+	p := routeProject(t)
+	head := "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"
+	at := "2026-11-14T00:00:00Z"
+	os.MkdirAll(filepath.Dir(MergePath("demo")), 0o755)
+	if err := contract.WriteState(MergePath("demo"), map[string]contract.Merging{"D-0001": {Row: 3, Sha: head, Approved: at}}); err != nil {
+		t.Fatal(err)
+	}
+	settle := func(waiting string) {
+		t.Helper()
+		if err := contract.WriteState(SettlePath("demo"), map[string]contract.Settled{"D-0001": {PR: "https://github.com/example/app/pull/7", Queue: &contract.Queued{Order: at, Head: head, Waiting: waiting}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start, _ := time.Parse("2006-01-02T15:04:05Z", at)
+	settle("order")
+	p.stuck(start.Add(approveWait))
+	if len(p.st.Pending) != 0 {
+		t.Fatalf("列で順を待っている課題を届けた: %+v", p.st.Pending)
+	}
+	settle("main")
+	p.stuck(start.Add(approveWait + time.Minute))
+	if len(p.st.Pending) != 1 {
+		t.Fatalf("main の検査で止まった列の課題を届けない: %+v", p.st.Pending)
+	}
+	if r, _ := p.st.Pending[0].Detail["reasons"].([]string); len(r) == 0 || r[len(r)-1] != MainFailingReason {
+		t.Fatalf("main の検査で止まった理由を添えない: %+v", p.st.Pending[0].Detail)
+	}
+	// 否定の確かめが当たる場合: 列の事実が無い（列に入っていない）課題は今までどおり届ける
+	p.st.Pending, p.st.Stuck = nil, map[string]string{}
+	os.Remove(SettlePath("demo"))
+	p.stuck(start.Add(approveWait))
+	if len(p.st.Pending) != 1 {
+		t.Fatalf("列の事実が無い課題を届けない: %+v", p.st.Pending)
+	}
+}
+
 func TestRecordRetry(t *testing.T) {
 	p := routeProject(t)
 	path := RecordedPath("demo")

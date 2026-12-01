@@ -1,129 +1,176 @@
 package gate
 
 import (
-	"strings"
+	"encoding/json"
+	"reflect"
 	"testing"
+	"time"
 
 	"andon/internal/ledger"
 )
 
-// rulesBody は rules/branches の応答（required_status_checks の規則 1 つ）。
-func rulesBody(strict bool, checks ...string) string {
-	var cs []string
-	for _, c := range checks {
-		cs = append(cs, `{"context": "`+c+`"}`)
-	}
-	s := "false"
-	if strict {
-		s = "true"
-	}
-	return `[{"type": "pull_request", "parameters": {"required_approving_review_count": 0}},
-	  {"type": "required_status_checks", "ruleset_source_type": "Repository", "ruleset_id": 1,
-	   "parameters": {"strict_required_status_checks_policy": ` + s + `, "required_status_checks": [` + strings.Join(cs, ",") + `]}}]`
-}
-
-// 受け入れ条件 1: 仕組みが働く repo では、PR の分かれ目より後に main で検査の置き場が変わっていても（PR 自身が置き場を変えて
-// main が進んでいても、読み切れなくても）、古い base を理由にせず approve かオーナー待ちを決める。同じ事実で、働かない repo では差し戻す。
-func TestReserveUpdateSkipsStaleBase(t *testing.T) {
-	r, err := ParseRules([]byte(rulesBody(true, "tests", "go", GateContext)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	works, why := ReserveUpdate(r, "squash")
-	if !works || why != "" {
-		t.Fatalf("base の最新と印を求める ruleset を働く repo と読まない: %v %q", works, why)
-	}
-	base := Facts{PROpen: true, RepoKnown: true, Tier: "B", MergeLevel: "B", ReviewRequired: true,
-		Review: ledger.Review{State: "current"}, GitHubChecks: GitHubChecks{State: "success", Names: []string{"go", "tests"}},
-		StaleBase: []string{"tests/verify-andon.sh"}, BaseAhead: 3}
-	for name, m := range map[string]func(*Facts){
-		"既定ブランチで置き場が変わった": func(*Facts) {},
-		"読み切れない":          func(f *Facts) { f.StaleBase, f.BaseUnread = nil, true },
-		"PR が置き場を変えた":     func(f *Facts) { f.StaleBase, f.OwnChecks = nil, []string{"tests/x.sh"} },
-	} {
-		f := base
-		m(&f)
-		if d, rs := Decide(f); d != "fix" || !strings.HasPrefix(rs[0], "base が古い: ") {
-			t.Fatalf("%s: 働かない repo で古い base を差し戻さない: %s %v", name, d, rs)
-		}
-		f.ReserveUpdate = works
-		if d, rs := Decide(f); d != "approve" {
-			t.Fatalf("%s: 働く repo で古い base を理由にした: %s %v", name, d, rs)
-		}
-		f.MergeLevel = "A"
-		if d, rs := Decide(f); d != "needs_human" || strings.HasPrefix(rs[0], "base が古い") {
-			t.Fatalf("%s: 働く repo の委譲の外をオーナー待ちにしない: %s %v", name, d, rs)
-		}
-	}
-	// 働く repo でも、ほかの差し戻しの理由はそのまま返す
-	f := base
-	f.ReserveUpdate, f.GitHubChecks = true, GitHubChecks{State: "failure", Names: []string{"tests"}}
-	if d, rs := Decide(f); d != "fix" || !strings.HasPrefix(rs[0], "GitHub の checks が落ちた") {
-		t.Fatalf("働く repo で落ちた checks を差し戻さない: %s %v", d, rs)
-	}
-}
-
-// 受け入れ条件 2: ruleset が読めない・base の最新だけを求めて印が必須でない・印だけを必須にしている・マージの方式が rebase の repo は、
-// 働かない repo と同じに決める（古い base を差し戻す）。
-func TestReserveUpdateNotWorking(t *testing.T) {
-	stale := Facts{PROpen: true, RepoKnown: true, Tier: "B", MergeLevel: "B", Review: ledger.Review{State: "current"},
-		GitHubChecks: GitHubChecks{State: "success"}, StaleBase: []string{"tests/a.sh"}, BaseAhead: 1}
+func TestParseAutoMerge(t *testing.T) {
 	for _, c := range []struct {
-		name, body, merge, why string
+		raw      string
+		at       string
+		reserved bool
+		bad      bool
 	}{
-		{"base の最新だけ", rulesBody(true, "tests", "go"), "squash", "印 andon/gate を必須にしていない"},
-		{"印だけ", rulesBody(false, "tests", GateContext), "squash", "base の最新を求めていない"},
-		{"どちらも無い", rulesBody(false, "tests"), "squash", "base の最新も印"},
-		{"規則が無い", `[]`, "squash", "base の最新も印"},
-		{"rebase", rulesBody(true, GateContext), "rebase", "rebase"},
-		{"名前の似た check", rulesBody(true, "andon/gate-x", "Andon/Gate"), "merge", "印 andon/gate を必須にしていない"},
+		{"", "", false, false},
+		{"null", "", false, false},
+		{`{"enabledAt": "2026-12-01T00:00:00Z", "mergeMethod": "SQUASH"}`, "2026-12-01T00:00:00Z", true, false},
+		{`{}`, "", true, false},
+		{`"x"`, "", false, true},
+		{`[1]`, "", false, true},
 	} {
-		r, err := ParseRules([]byte(c.body))
-		if err != nil {
-			t.Fatalf("%s: 読めない: %v", c.name, err)
-		}
-		works, why := ReserveUpdate(r, c.merge)
-		if works || !strings.Contains(why, c.why) {
-			t.Fatalf("%s: 働く repo と読んだ・理由が違う: %v %q", c.name, works, why)
-		}
-		f := stale
-		f.ReserveUpdate = works
-		if d, rs := Decide(f); d != "fix" || !strings.HasPrefix(rs[0], "base が古い: ") {
-			t.Fatalf("%s: 古い base を差し戻さない: %s %v", c.name, d, rs)
-		}
-	}
-	// 規則が別の ruleset に分かれていても、両方が効いていれば働く（GitHub は規則を重ねて効かせる）
-	split := `[{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true, "required_status_checks": [{"context": "tests"}]}},
-	  {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": false, "required_status_checks": [{"context": "andon/gate"}]}}]`
-	if r, err := ParseRules([]byte(split)); err != nil || !r.Strict || !r.GateRequired {
-		t.Fatalf("2 つの ruleset に分かれた規則を読めない: %+v %v", r, err)
-	}
-	// 読めない応答は誤り（呼び手は働かない repo として扱う）
-	var many strings.Builder
-	many.WriteString("[")
-	for i := range rulesPerPage {
-		if i > 0 {
-			many.WriteString(",")
-		}
-		many.WriteString(`{"type": "deletion"}`)
-	}
-	many.WriteString("]")
-	for _, s := range []string{``, `{}`, `null`, `{"message": "Not Found"}`, many.String(),
-		`[{"type": "required_status_checks"}]`,
-		`[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "andon/gate"}]}}]`,
-		`[{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true}}]`} {
-		if _, err := ParseRules([]byte(s)); err == nil {
-			t.Fatalf("読めない応答を読めたとした: %.80q", s)
+		at, reserved, err := ParseAutoMerge(json.RawMessage(c.raw))
+		if (err != nil) != c.bad || at != c.at || reserved != c.reserved {
+			t.Errorf("ParseAutoMerge(%q) = %q, %v, %v", c.raw, at, reserved, err)
 		}
 	}
 }
 
-func TestRateLimited(t *testing.T) {
-	if !RateLimited(errString("gh api: exit status 1 API rate limit exceeded for user")) || RateLimited(errString("HTTP 404: Not Found")) || RateLimited(nil) {
-		t.Fatal("上限の見分けが違う")
+func row(id, at string, change map[string]any) ledger.Row {
+	return ledger.Row{ID: id, At: at, Change: change}
+}
+
+// 受け入れ条件 10: 前に通した head（か取り込みの元）の判定し直しでは外さず、通したあとに止めたか doing に戻した課題では外す。
+func TestKeepReservation(t *testing.T) {
+	passed := &Record{Decision: "approve", At: "2026-12-01T01:00:00Z"}
+	review := row("A-0001", "2026-12-01T00:30:00Z", map[string]any{"status": "review"})
+	for _, c := range []struct {
+		name   string
+		passed *Record
+		rows   []ledger.Row
+		want   bool
+	}{
+		{"初めて通す head は外す", nil, []ledger.Row{review}, false},
+		{"前に差し戻した head は外す", &Record{Decision: "fix", At: passed.At}, []ledger.Row{review}, false},
+		{"前に通して何も無ければ残す", passed, []ledger.Row{review}, true},
+		{"オーナー待ちで通した head も残す", &Record{Decision: "needs_human", At: passed.At}, []ledger.Row{review}, true},
+		{"通す前の止めは数えない", passed, []ledger.Row{row("A-0001", "2026-12-01T00:40:00Z", map[string]any{"hold": "A-0009"}), review}, true},
+		{"ほかの課題の止めは数えない", passed, []ledger.Row{review, row("A-0002", "2026-12-01T02:00:00Z", map[string]any{"hold": "A-0009"})}, true},
+		{"通したあとに止めたら外す", passed, []ledger.Row{review, row("A-0001", "2026-12-01T02:00:00Z", map[string]any{"hold": "A-0009"})}, false},
+		{"通したあとに doing に戻したら外す", passed, []ledger.Row{review, row("A-0001", "2026-12-01T02:00:00Z", map[string]any{"status": "doing"})}, false},
+		{"同じ秒の doing も外す", passed, []ledger.Row{review, row("A-0001", passed.At, map[string]any{"status": "doing"})}, false},
+		{"行の時刻が読めなければ外す", passed, []ledger.Row{row("A-0001", "x", map[string]any{"status": "review"})}, false},
+		{"記録の時刻が読めなければ外す", &Record{Decision: "approve", At: "x"}, []ledger.Row{review}, false},
+	} {
+		if got := KeepReservation(c.passed, c.rows, "A-0001"); got != c.want {
+			t.Errorf("%s: KeepReservation = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
-type errString string
+// 受け入れ条件 11・12: 生きていてはいけない予約の見分け。
+func TestReserveAlive(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		f    ReserveFacts
+		want bool
+	}{
+		{"doing に戻った課題は外す", ReserveFacts{Status: "doing", Decision: "approve"}, false},
+		{"止めている課題は外す", ReserveFacts{Status: "review", Held: true, Decision: "approve"}, false},
+		{"gate が差し戻した課題は外す", ReserveFacts{Status: "review", Decision: "fix"}, false},
+		{"前の PR 待ちの課題は外す", ReserveFacts{Status: "review", Decision: "behind"}, false},
+		{"判定の前は外す", ReserveFacts{Status: "review"}, false},
+		{"approve は残す", ReserveFacts{Status: "review", Decision: "approve"}, true},
+		{"オーナー待ちは残す", ReserveFacts{Status: "review", Decision: "needs_human"}, true},
+		{"取り込みの形の判定し直しの間は残す", ReserveFacts{Status: "review", Carrying: true}, true},
+		{"通したあと head が動き gate が回る前は残す", ReserveFacts{Status: "review", Moved: true}, true},
+		{"判定が今の head で決まれば Moved より判定", ReserveFacts{Status: "review", Moved: true, Decision: "fix"}, false},
+		{"文書の PR: review に入ったあとの予約は残す", ReserveFacts{Status: "review", Engineer: true, ReservedAt: "2026-12-01T02:00:00Z", ReviewAt: "2026-12-01T01:00:00Z"}, true},
+		{"文書の PR: 同じ秒の予約は残す", ReserveFacts{Status: "review", Engineer: true, ReservedAt: "2026-12-01T01:00:00Z", ReviewAt: "2026-12-01T01:00:00Z"}, true},
+		{"文書の PR: review に入る前の予約は外す", ReserveFacts{Status: "review", Engineer: true, ReservedAt: "2026-12-01T00:59:59Z", ReviewAt: "2026-12-01T01:00:00Z"}, false},
+		{"文書の PR: doing の間は外す", ReserveFacts{Status: "doing", Engineer: true, ReservedAt: "2026-12-01T02:00:00Z", ReviewAt: "2026-12-01T01:00:00Z"}, false},
+		{"文書の PR: 時刻が読めなければ外す", ReserveFacts{Status: "review", Engineer: true, ReviewAt: "2026-12-01T01:00:00Z"}, false},
+	} {
+		got, why := ReserveAlive(c.f)
+		if got != c.want || (!got && why == "") {
+			t.Errorf("%s: ReserveAlive = %v（%q）, want %v", c.name, got, why, c.want)
+		}
+	}
+}
 
-func (e errString) Error() string { return string(e) }
+// 受け入れ条件 5・15: 列の先頭の決め方。
+func TestQueueNext(t *testing.T) {
+	now, _ := time.Parse(time.RFC3339, "2026-12-01T03:00:00Z")
+	head := "1111111111111111111111111111111111111111"
+	behind := func(id, order string) QueueEntry {
+		return QueueEntry{ID: id, Order: order, Head: head, Behind: true, Ready: true}
+	}
+	for _, c := range []struct {
+		name    string
+		es      []QueueEntry
+		main    bool
+		next    string
+		waiting map[string]string
+	}{
+		{"先に予約した 1 本だけに打つ", []QueueEntry{behind("B", "2026-12-01T02:10:00Z"), behind("A", "2026-12-01T02:00:00Z")}, false,
+			"A", map[string]string{"A": WaitChecks, "B": WaitOrder}},
+		{"同じ時刻は id の順", []QueueEntry{behind("B", "2026-12-01T02:00:00Z"), behind("A", "2026-12-01T02:00:00Z")}, false,
+			"A", map[string]string{"A": WaitChecks, "B": WaitOrder}},
+		{"取り込んだ 1 本の head が動く前は、だれにも打たない",
+			[]QueueEntry{{ID: "A", Order: "2026-12-01T02:00:00Z", Head: head, Behind: true, Ready: true, Updated: "2026-12-01T02:55:00Z", From: head}, behind("B", "2026-12-01T02:10:00Z")}, false,
+			"", map[string]string{"A": WaitChecks, "B": WaitOrder}},
+		{"取り込んだ 1 本の検査を gate が見る前は、だれにも打たない",
+			[]QueueEntry{{ID: "A", Order: "2026-12-01T02:00:00Z", Head: "2222222222222222222222222222222222222222", Updated: "2026-12-01T02:55:00Z", From: head}, behind("B", "2026-12-01T02:10:00Z")}, false,
+			"", map[string]string{"A": WaitChecks, "B": WaitOrder}},
+		{"取り込んだ 1 本が待つ上限を過ぎたら次へ",
+			[]QueueEntry{{ID: "A", Order: "2026-12-01T02:00:00Z", Head: "2222222222222222222222222222222222222222", Updated: "2026-12-01T02:30:00Z", From: head}, behind("B", "2026-12-01T02:10:00Z")}, false,
+			"B", map[string]string{"A": "", "B": WaitChecks}},
+		{"遅れていない先頭は検査の待ち（予約の時刻から数える）",
+			[]QueueEntry{{ID: "A", Order: "2026-12-01T02:50:00Z", Head: head, Ready: true}, behind("B", "2026-12-01T02:55:00Z")}, false,
+			"", map[string]string{"A": WaitChecks, "B": WaitOrder}},
+		{"衝突している先頭は飛ばす",
+			[]QueueEntry{{ID: "A", Order: "2026-12-01T02:00:00Z", Head: head, Behind: true, Ready: true, Conflict: true}, behind("B", "2026-12-01T02:10:00Z")}, false,
+			"B", map[string]string{"A": WaitConflict, "B": WaitChecks}},
+		{"main の検査が落ちている間は打たない", []QueueEntry{behind("A", "2026-12-01T02:00:00Z"), behind("B", "2026-12-01T02:10:00Z")}, true,
+			"", map[string]string{"A": WaitMain, "B": WaitMain}},
+		{"gate がまだ今の head を通していない PR には打たない（検査の待ち）",
+			[]QueueEntry{{ID: "A", Order: "2026-12-01T02:59:00Z", Head: head, Behind: true}}, false,
+			"", map[string]string{"A": WaitChecks}},
+		{"空の列", nil, false, "", map[string]string{}},
+	} {
+		next, waiting := QueueNext(c.es, c.main, now, 30)
+		if next != c.next || !reflect.DeepEqual(waiting, c.waiting) {
+			t.Errorf("%s: QueueNext = %q %v, want %q %v", c.name, next, waiting, c.next, c.waiting)
+		}
+	}
+}
+
+// 受け入れ条件 14: 既定の branch の先頭の必須の checks の読み。
+func TestParseMainChecks(t *testing.T) {
+	runs := `{"check_runs": [
+	  {"id": 1, "name": "go", "status": "completed", "conclusion": "failure"},
+	  {"id": 2, "name": "go", "status": "completed", "conclusion": "success"},
+	  {"id": 3, "name": "tests", "status": "completed", "conclusion": "failure"},
+	  {"id": 4, "name": "isolation", "status": "completed", "conclusion": "failure"},
+	  {"id": 5, "name": "lint", "status": "in_progress", "conclusion": null}]}`
+	stats := `{"statuses": [
+	  {"context": "ci/legacy", "state": "success", "created_at": "2026-12-01T02:00:00Z"},
+	  {"context": "ci/legacy", "state": "failure", "created_at": "2026-12-01T01:00:00Z"},
+	  {"context": "andon/gate", "state": "failure", "created_at": "2026-12-01T02:00:00Z"}]}`
+	got, err := ParseMainChecks([]byte(runs), []byte(stats), []string{"go", "tests", "lint", "ci/legacy", "andon/gate"})
+	if err != nil || !reflect.DeepEqual(got, []string{"tests"}) {
+		t.Fatalf("ParseMainChecks = %v, %v, want [tests]（go は最新が通り、isolation は必須でなく、lint は走っている途中、ci/legacy は新しい方が通り、印は数えない）", got, err)
+	}
+	got, err = ParseMainChecks([]byte(runs), []byte(`{"statuses": [{"context": "ci/legacy", "state": "error", "created_at": "2026-12-01T03:00:00Z"}]}`), []string{"ci/legacy"})
+	if err != nil || !reflect.DeepEqual(got, []string{"ci/legacy"}) {
+		t.Fatalf("commit status の error を落ちたと読まない: %v, %v", got, err)
+	}
+	for _, bad := range [][2]string{{`{}`, `{"statuses": []}`}, {`{"check_runs": []}`, `{}`}, {`x`, `{"statuses": []}`}} {
+		if _, err := ParseMainChecks([]byte(bad[0]), []byte(bad[1]), nil); err == nil {
+			t.Errorf("形の違う応答 %q %q を誤りにしない", bad[0], bad[1])
+		}
+	}
+}
+
+func TestParseRulesRequired(t *testing.T) {
+	b := []byte(`[{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true,
+	  "required_status_checks": [{"context": "go"}, {"context": "andon/gate"}]}}]`)
+	r, err := ParseRules(b)
+	if err != nil || !reflect.DeepEqual(r.Required, []string{"go", "andon/gate"}) {
+		t.Fatalf("ParseRules の Required = %v, %v", r.Required, err)
+	}
+}

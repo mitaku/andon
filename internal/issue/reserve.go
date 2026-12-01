@@ -1,0 +1,216 @@
+package issue
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"andon/internal/contract"
+	"andon/internal/delegate"
+	"andon/internal/dispatcher"
+	"andon/internal/gate"
+	"andon/internal/ledger"
+)
+
+// reservedPath は予約の控え（library/reserved.json。ADR-0068 決めたこと 13）。
+func (c *ctx) reservedPath() string { return filepath.Join(c.l.Library(c.id), "reserved.json") }
+
+// dropReservedNote は予約の控えを消す（無ければ何もしない）。
+func (c *ctx) dropReservedNote(res *contract.Settle) {
+	if err := os.Remove(c.reservedPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		res.Log = append(res.Log, fmt.Sprintf("%s の予約の控えを消せない（次の読みで消し直す）: %v", c.id, err))
+	}
+}
+
+// writeReservedNote は予約の控えを、中身が変わったときだけ書く。
+func (c *ctx) writeReservedNote(note contract.Reserved, res *contract.Settle) {
+	if b, err := os.ReadFile(c.reservedPath()); err == nil {
+		var old contract.Reserved
+		if json.Unmarshal(b, &old) == nil && old == note {
+			return
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(c.reservedPath()), 0o755); err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の予約の控えを書けない: %v", c.id, err))
+		return
+	}
+	if err := contract.WriteState(c.reservedPath(), note); err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の予約の控えを書けない: %v", c.id, err))
+	}
+}
+
+// mergeRecord は dispatcher の merge の記録のうち、この課題が今 review に入っている回（log.jsonl で最後に review に入った行）の 1 件。
+// 回が違う・記録が無い・読めなければ ok が偽。
+func (c *ctx) mergeRecord(rows []ledger.Row) (contract.Merging, bool) {
+	row := 0
+	for i, r := range rows {
+		if r.ID == c.id && r.Change["status"] == "review" {
+			row = i + 1
+		}
+	}
+	b, err := os.ReadFile(dispatcher.MergePath(c.l.Slug))
+	rec := map[string]contract.Merging{}
+	if row == 0 || err != nil || json.Unmarshal(b, &rec) != nil {
+		return contract.Merging{}, false
+	}
+	w, ok := rec[c.id]
+	return w, ok && w.Row == row
+}
+
+// reviewAt は課題が最後に review に入った時刻（log.jsonl の行。無ければ空）。
+func reviewAt(rows []ledger.Row, id string) string {
+	at := ""
+	for _, r := range rows {
+		if r.ID == id && r.Change["status"] == "review" {
+			at = r.At
+		}
+	}
+	return at
+}
+
+// guardQueue は、開いている PR の 1 分に 1 回の読み（settle）に乗せる、予約の守りと列（ADR-0068 決めたこと 6・7・11・13）。
+//  1. 予約があり、生きていてはいけなければ（gate.ReserveAlive）外す。
+//  2. 生きている予約か、dispatcher が自分でマージする approve（merge の記録の approved）なら列に入れ、遅れと衝突を読む。
+//  3. 同じ repo の列（settle の記録のほかの課題の Queue）と合わせて、今取り込みを打つ 1 本を決め（gate.QueueNext）、それがこの課題なら、
+//     仕組みが働く repo で、既定の branch の先頭の必須の checks が落ちていなければ取り込みを打つ。
+//  4. 予約があれば、予約の時刻と列で待っているものを予約の控えに書く。無ければ消す。
+//
+// GitHub に聞き足すのは、列に入っている間の遅れ（compare）と、この課題が取り込む番の時の ruleset と既定の branch の checks と取り込みだけ。
+func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, others map[string]contract.Settled, res *contract.Settle, now time.Time) {
+	prev := w.Queue
+	w.Queue = nil
+	rows, logErr := c.l.ReadLog()
+	m, mok := c.mergeRecord(rows)
+	decided := ""
+	if mok && m.Sha == v.Head && c.decidedThisRound(v.Head) {
+		decided = m.Decision
+	}
+	engineer := c.issue.Str("profile") == "chief-engineer"
+	_, held, herr := c.l.Hold(rows, logErr, c.issue)
+	held = held || herr != nil // 止めを読めなければ止めているものとして扱う（予約を残さない側）
+	review := c.issue.Str("status") == "review"
+	alive := false
+	if v.Reserved {
+		_, carrying := gate.SeenAt(c.l.Library(c.id), v.Head)
+		f := gate.ReserveFacts{
+			Status: c.issue.Str("status"), Engineer: engineer, Held: held, Decision: decided,
+			Carrying:   decided == "" && carrying,
+			Moved:      decided == "" && mok && m.Sha != v.Head && contract.IsSHA(m.Sha) && (m.Decision == "approve" || m.Decision == "needs_human"),
+			ReservedAt: v.ReservedAt, ReviewAt: reviewAt(rows, c.id),
+		}
+		var why string
+		if alive, why = gate.ReserveAlive(f); !alive {
+			if err := gate.DisableReservation(slug, number); err != nil {
+				res.Log = append(res.Log, fmt.Sprintf("%s の PR の予約を外せない（%s。次の読みで外し直す）: %v", c.id, why, err))
+			} else {
+				res.Log = append(res.Log, fmt.Sprintf("%s の PR の予約を外した（%s。ADR-0068 決めたこと 11）", c.id, why))
+			}
+		}
+	}
+	defer func() {
+		if !alive {
+			c.dropReservedNote(res)
+			return
+		}
+		note := contract.Reserved{At: v.ReservedAt}
+		if w.Queue != nil {
+			note.Waiting = w.Queue.Waiting
+		}
+		c.writeReservedNote(note, res)
+	}()
+	q := contract.Queued{Head: v.Head, Conflict: v.Conflict}
+	switch {
+	case alive:
+		q.Order, q.Reserved = v.ReservedAt, true
+		q.Ready = engineer || decided == "approve" || decided == "needs_human"
+	case review && !held && mok && m.Approved != "" && m.Merged == "" && m.Decision == "approve" && m.Sha == v.Head:
+		// dispatcher が自分でマージする approve の PR も列に入る（ADR-0068 決めたこと 7・9）
+		q.Order, q.Ready = m.Approved, decided == "approve"
+	default:
+		return
+	}
+	if prev != nil && prev.Updated != "" {
+		q.Updated, q.From = prev.Updated, prev.From
+	}
+	behind, err := gate.ReadBehind(slug, v.Head, v.Base)
+	if err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の PR が既定の branch より遅れているかを読めない（次の読みで聞き直す）: %v", c.id, err))
+		if prev != nil && prev.Head == v.Head {
+			q.Behind = prev.Behind
+		}
+	} else {
+		q.Behind = behind
+	}
+	table, _, terr := gate.LoadTable(pkgHome(), delegate.Workspace())
+	limit, merge := 30, ""
+	if terr == nil {
+		if table.GitHubChecksWait != nil {
+			limit = *table.GitHubChecksWait
+		}
+		merge = table.Repos[c.issue.Str("repo")].Merge
+	}
+	es := []gate.QueueEntry{entryOf(c.id, q)}
+	mainFailing := false
+	for id, s := range others {
+		if id == c.id || s.Queue == nil || s.State != "" {
+			continue
+		}
+		if o, n, _, ok := contract.ParsePR(s.PR); !ok || o+"/"+n != slug {
+			continue
+		}
+		es = append(es, entryOf(id, *s.Queue))
+		mainFailing = mainFailing || s.Queue.Main
+	}
+	// 列に初めて見えた読みでは打たない。巡は課題を 1 つずつ読むので、同じ巡でまだ読んでいない、順が前の PR を知らないまま打ちうる。
+	// 1 分に 1 回の読みが 1 周すれば、同じ repo の列の全部を知ってから打てる（ADR-0068 決めたこと 7 の「順が一番前の 1 本」）
+	next, _ := gate.QueueNext(es, false, now, limit)
+	if next == c.id && prev != nil {
+		mainFailing = c.updateFront(slug, number, v, &q, merge, terr, res, now)
+	}
+	es[0] = entryOf(c.id, q)
+	_, waiting := gate.QueueNext(es, mainFailing, now, limit)
+	q.Waiting = waiting[c.id]
+	w.Queue = &q
+}
+
+func entryOf(id string, q contract.Queued) gate.QueueEntry {
+	return gate.QueueEntry{ID: id, Order: q.Order, Head: q.Head, Behind: q.Behind, Conflict: q.Conflict, Ready: q.Ready, Updated: q.Updated, From: q.From}
+}
+
+// updateFront は、列の先頭として取り込みを打つ番の課題で、仕組みが働く repo かと既定の branch の先頭の必須の checks を読み、
+// 落ちていなければ取り込みを打つ（ADR-0068 決めたこと 6・7）。必須の checks が落ちていれば真を返す（取り込まない）。
+func (c *ctx) updateFront(slug, number string, v prView, q *contract.Queued, merge string, terr error, res *contract.Settle, now time.Time) bool {
+	if terr != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
+		return false
+	}
+	works, _, required, err := gate.ReadReserveRules(slug, v.Base, merge)
+	if err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に ruleset が読めない（次の読みで読み直す）: %v", c.id, err))
+		return false
+	}
+	if !works {
+		// 働かない repo は遅れたままマージできるので、取り込まない（理由は gate の記録と影響の事実が出す）
+		return false
+	}
+	failing, err := gate.MainFailing(slug, v.Base, required)
+	if err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に、既定の branch の先頭の checks が読めない（次の読みで読み直す）: %v", c.id, err))
+		return false
+	}
+	if len(failing) > 0 {
+		q.Main = true
+		res.Log = append(res.Log, fmt.Sprintf("%s の PR は列の先頭だが、既定の branch の先頭で必須の checks が落ちている（%v）。取り込まずに待つ（ADR-0068 決めたこと 7）", c.id, failing))
+		return true
+	}
+	if err := gate.UpdateBranch(slug, number, v.Head); err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の PR に既定の branch を取り込めない（次の読みで読み直す）: %v", c.id, err))
+		return false
+	}
+	q.Updated, q.From = now.UTC().Format(time.RFC3339), v.Head
+	res.Log = append(res.Log, fmt.Sprintf("%s の PR に既定の branch を取り込ませた（head %s。ADR-0068 決めたこと 6）", c.id, short12(v.Head)))
+	return false
+}

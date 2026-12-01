@@ -81,6 +81,15 @@ func RouteOf(n Notification, f Facts) Route {
 // approveWait は記録だけにした approve（merge: auto）から、届けるまでの間（仮の値。ADR-0010 決めたこと 1）。
 var approveWait = 10 * time.Minute
 
+// MainFailingReason は、approve のまま待つ課題の通知に添える、列が止まっている理由（ADR-0068 決めたこと 7）。
+const MainFailingReason = "既定の branch の先頭の commit で必須の checks が落ちていて、列が取り込みを打たずに止まっている"
+
+// SettlePath は andon issue settle の記録（<slug>.settle.json。書き手は settle だけ。ADR-0017 決めたこと 5）。dispatcher は
+// 列で順を待っているか（ADR-0068 決めたこと 7）を読むだけ。
+func SettlePath(slug string) string {
+	return strings.TrimSuffix(StatePath(slug), ".json") + ".settle.json"
+}
+
 // RecordedPath は記録だけの通知の置き場（控えの横。contract.md §1・§6）。
 func RecordedPath(slug string) string {
 	return strings.TrimSuffix(StatePath(slug), ".json") + ".recorded.jsonl"
@@ -200,12 +209,21 @@ func (p *project) stuck(now time.Time) {
 			delete(p.st.Stuck, id)
 		}
 	}
+	queued := map[string]contract.Settled{}
+	if b, err := os.ReadFile(SettlePath(p.l.Slug)); err == nil {
+		json.Unmarshal(b, &queued) //nolint:errcheck // 読めなければ列を知らないものとして、今までどおり知らせる
+	}
 	for id, w := range rec {
 		if w.Approved == "" || p.st.Stuck[id] == w.Approved || p.status(id) != "review" {
 			continue
 		}
 		at, err := time.Parse("2006-01-02T15:04:05Z", w.Approved)
 		if err == nil && now.Sub(at) < approveWait {
+			continue
+		}
+		q := queued[id].Queue
+		if q != nil && q.Waiting == "order" {
+			// 列で順を待っているだけ（ADR-0068 決めたこと 7）。順が来て止まれば、その時から知らせる
 			continue
 		}
 		p.logf("%s は gate の approve のあと %d 分マージに進まない。Chief of Staff に知らせる", id, int(approveWait.Minutes()))
@@ -218,6 +236,9 @@ func (p *project) stuck(now time.Time) {
 		}
 		if g.Reasons == nil {
 			g.Reasons = []string{}
+		}
+		if q != nil && q.Waiting == "main" {
+			g.Reasons = append(g.Reasons, MainFailingReason)
 		}
 		p.st.Push(Notification{At: w.Approved, Project: p.l.Slug, Issue: id, Kind: "gate",
 			Detail: map[string]any{"decision": "approve", "reasons": g.Reasons, "record": record}})

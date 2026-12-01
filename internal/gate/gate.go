@@ -541,7 +541,10 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if chain != nil {
 		// checks を待つ時計は、取り込みの形の head では、その head を初めて見た時刻から数え直す（ADR-0068 決めたこと 8）。
 		// 数え直さないと、取り込んだ直後の checks がまだ 1 つも無い間に「checks が無いまま上限を過ぎた」と読んで、検査を見ずに通す
-		facts.ChecksOverdue = facts.ChecksOverdue && overdueSince(FirstSeen(l.Library(id), head, now, !dry), now, facts.ChecksWait)
+		// 控え（gate/<head>.seen）は上限を過ぎたかに依らず書く。dispatcher は、これで取り込みの形の head と知り、判定し直す間の予約を残し、
+		// 差し戻しの文に git pull --ff-only を足す（ADR-0068 決めたこと 11・12）
+		seen := FirstSeen(l.Library(id), head, now, !dry)
+		facts.ChecksOverdue = facts.ChecksOverdue && overdueSince(seen, now, facts.ChecksWait)
 	}
 
 	facts.ReviewRequired = ReviewRequired(tier, s.Review)
@@ -587,9 +590,13 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 		facts.ReserveUpdate, rec.ReserveUpdate = works, works
 	}
 	path := filepath.Join(l.Library(id), "gate", head+".json")
+	var passed *Record // この head を gate が前に判定した記録（予約を残すかを決める。ADR-0068 決めたこと 10）
 	if prev, err := os.ReadFile(path); err == nil {
 		var p Record
 		if json.Unmarshal(prev, &p) == nil {
+			if p.Head == head {
+				passed = &p
+			}
 			if !dry && written(path, began) {
 				// 同時に打たれたほかの run が、この run が lock を待つ間に同じ head を記録した（dispatcher の巡と手の andon issue gate）。
 				// 同じ事実から決めた記録なので、それを返す（「同じ head で2度目の Must fix」に数えない・PR に二重に付けない）
@@ -606,11 +613,28 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 		// 前の判定と同じ判定を決め直した: 問いは閉じず出し直さず、PR への判定のコメントも Chief of Staff への知らせも足さない
 		// （merge が carried_from を読む）。印は新しい head に書く。carried_from は問いが指す元の head（ふつうは報告の commit）
 		if before, origin := carriedDecision(l.Library(id), chain, rep.Commit); Carries(rec.Decision, rec.Reasons, before) {
-			rec.CarriedFrom = origin
+			rec.CarriedFrom, passed = origin, before
 		}
 	}
 	if dry || rec.Decision == "wait" {
 		return rec, "", nil
+	}
+	if rec.Decision == "approve" || rec.Decision == "needs_human" {
+		// 初めて通す head に緑の印を書く前に、PR の予約を外す（ADR-0068 決めたこと 10）。印が必須の repo では、緑が付くまで GitHub は
+		// 予約のマージをしないので、判定の前に入れた予約では入らない。残すのは、この head か取り込みの元の head を前に通していて、
+		// そのあと止められても doing に戻されてもいないときだけ（オーナーは通した差分と問いを見て予約している）。止めと doing への戻りは
+		// 今の kanban の記録で読む（検査の間に止められていれば外す）。予約を読めない・外せなければ記録も印も書かずに誤りを返す
+		// （dispatcher が次の巡で回し直す。外さないまま緑を書かない）
+		rows, err := l.ReadLog()
+		if (err != nil && !errors.Is(err, os.ErrNotExist)) || !KeepReservation(passed, rows, id) {
+			dropped, err := DropReservation(slug, number)
+			if err != nil {
+				return nil, "", fmt.Errorf("緑の印を書く前に PR の予約を外せない: %w", err)
+			}
+			if dropped {
+				fmt.Fprintf(stderr, "andon issue gate: 緑の印を書く前に PR %s の予約を外した（gate が通す前の予約。ADR-0068 決めたこと 10）\n", rep.PR)
+			}
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, "", err

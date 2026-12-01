@@ -9,12 +9,19 @@
 ```mermaid
 stateDiagram-v2
   state "見ている（PR ごとに 1 分に 1 回 gh pr view。State が空）" as s_watching
+  state "列に入っている（予約が生きているか、dispatcher が自分でマージする approve。同じ repo の列から、遅れていて順が一番前の 1 本に取り込みを打つ。ADR-0068 決めたこと 6・7。予約があれば予約の控え library/reserved.json に待っているものを書く）" as s_queued
   state "MERGED と分かった（gate の記録の merged が true なら dispatcher がマージしたので、ここで止まる）" as s_merged
   state "CLOSED（マージなし）と知らせた（開き直されうるので、PR ごとに 1 分に 1 回 gh pr view を続ける）" as s_closed
   state "片付けられない（gate の外の問いが開いている・finish が失敗した〈commit していない変更など〉・既定の branch でない base にマージされた〈Base。main に入っていない。ADR-0067 決めたこと 15〉。同じ理由は 1 回だけ知らせる）" as s_held
   state "片付けた" as s_finished
   [*] --> s_watching: review か doing にいて report.json に pr がある（dispatcher が andon issue settle を打つ）
   s_watching --> s_watching: 開いている PR の今の head の印が課題の状態と違う（gate の判定の印・doing に戻った課題の赤・Chief Engineer の文書の PR の緑。判定の無い head には書かない）
+  s_watching --> s_watching: PR に予約があるが生きていてはいけない（review でない・止めている・gate が今の head を通していない・Chief Engineer の文書の PR が review に入る前の予約）。gh pr merge --disable-auto で外し、予約の控えを消す（ADR-0068 決めたこと 11）
+  s_watching --> s_queued: 予約が生きている（gate が今の head か取り込みの元の head を通している）か、merge： auto の approve でマージに進み始めた
+  s_queued --> s_queued: 列の中に取り込みの検査を待つ PR が無く、この PR が遅れていて衝突していず、順が一番前で、仕組みが働く repo で、既定の branch の先頭の必須の checks が落ちていない。update-branch に今の head を expected_head_sha で渡して取り込ませる（ADR-0068 決めたこと 6・7）
+  s_queued --> s_watching: 予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった
+  s_queued --> s_merged: 予約のとおり GitHub がマージした・dispatcher がマージした
+  s_queued --> s_closed: CLOSED になった（GitHub が予約を外す）
   s_watching --> s_merged: MERGED になった（dispatcher の gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていたときも）
   s_watching --> s_closed: CLOSED になった
   s_merged --> s_finished: オーナーがマージした PR を拾って片付ける（gate の問いを閉じる。§7.2 #19）
@@ -33,6 +40,7 @@ stateDiagram-v2
 | id | 状態 | 記録 |
 |---|---|---|
 | `watching` | 見ている（PR ごとに 1 分に 1 回 gh pr view。State が空） | `settle:State` |
+| `queued` | 列に入っている（予約が生きているか、dispatcher が自分でマージする approve。同じ repo の列から、遅れていて順が一番前の 1 本に取り込みを打つ。ADR-0068 決めたこと 6・7。予約があれば予約の控え library/reserved.json に待っているものを書く） | `settle:Queue` |
 | `merged` | MERGED と分かった（gate の記録の merged が true なら dispatcher がマージしたので、ここで止まる） |  |
 | `closed` | CLOSED（マージなし）と知らせた（開き直されうるので、PR ごとに 1 分に 1 回 gh pr view を続ける） |  |
 | `held` | 片付けられない（gate の外の問いが開いている・finish が失敗した〈commit していない変更など〉・既定の branch でない base にマージされた〈Base。main に入っていない。ADR-0067 決めたこと 15〉。同じ理由は 1 回だけ知らせる） | `settle:Held` |
@@ -46,6 +54,12 @@ stateDiagram-v2
 |---|---|---|---|---|---|
 | （始まり・終わり） | `watching` | review か doing にいて report.json に pr がある（dispatcher が andon issue settle を打つ） | 機械 | `andon issue settle` |  |
 | `watching` | `watching` | 開いている PR の今の head の印が課題の状態と違う（gate の判定の印・doing に戻った課題の赤・Chief Engineer の文書の PR の緑。判定の無い head には書かない） | 機械 | `andon issue settle` |  |
+| `watching` | `watching` | PR に予約があるが生きていてはいけない（review でない・止めている・gate が今の head を通していない・Chief Engineer の文書の PR が review に入る前の予約）。gh pr merge --disable-auto で外し、予約の控えを消す（ADR-0068 決めたこと 11） | 機械 | `andon issue settle` |  |
+| `watching` | `queued` | 予約が生きている（gate が今の head か取り込みの元の head を通している）か、merge: auto の approve でマージに進み始めた | 機械 | `andon issue settle` |  |
+| `queued` | `queued` | 列の中に取り込みの検査を待つ PR が無く、この PR が遅れていて衝突していず、順が一番前で、仕組みが働く repo で、既定の branch の先頭の必須の checks が落ちていない。update-branch に今の head を expected_head_sha で渡して取り込ませる（ADR-0068 決めたこと 6・7） | 機械 | `andon issue settle` |  |
+| `queued` | `watching` | 予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった | 機械 | `andon issue settle` |  |
+| `queued` | `merged` | 予約のとおり GitHub がマージした・dispatcher がマージした | 機械 |  |  |
+| `queued` | `closed` | CLOSED になった（GitHub が予約を外す） | オーナー |  |  |
 | `watching` | `merged` | MERGED になった（dispatcher の gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていたときも） | オーナー |  |  |
 | `watching` | `closed` | CLOSED になった | オーナー |  |  |
 | `merged` | `finished` | オーナーがマージした PR を拾って片付ける（gate の問いを閉じる。§7.2 #19） | 機械 | `andon issue settle` | はい |

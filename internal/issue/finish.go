@@ -3,6 +3,7 @@ package issue
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"andon/internal/contract"
+	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
@@ -195,6 +197,7 @@ func (c *ctx) finish(stdout io.Writer) error {
 			}
 		}
 	}
+	kept += c.dropFinishedReservation()
 	if _, err := c.l.Run("", "done", c.id); err != nil {
 		return err
 	}
@@ -418,4 +421,29 @@ func git(dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %v %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// dropFinishedReservation は、片付ける課題の PR に予約が残っていれば外し、予約の控えを消す（ADR-0068 決めたこと 11）。マージせずに
+// やめた課題の PR に予約が残ると、片付けたあとは dispatcher がその PR を読まないので、外す機会が無い。マージされた PR には予約が無いので、
+// 読むだけで外さない。読めない・外せなくても片付けは止めず、手で外す文を片付けの行に添える。
+func (c *ctx) dropFinishedReservation() string {
+	if err := os.Remove(c.reservedPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Sprintf(" 予約の控え %s を消せなかった（%v）", c.reservedPath(), err)
+	}
+	rep, err := c.previous()
+	if err != nil || rep == nil || rep.PR == "" {
+		return ""
+	}
+	owner, name, number, ok := contract.ParsePR(rep.PR)
+	if !ok || "github.com/"+owner+"/"+name != c.issue.Str("repo") {
+		return ""
+	}
+	dropped, err := gate.DropReservation(owner+"/"+name, number)
+	switch {
+	case err != nil:
+		return fmt.Sprintf(" PR %s の予約を確かめられなかった（残っていれば gh pr merge %s --repo %s/%s --disable-auto で外す）: %s", rep.PR, number, owner, name, firstLine(err.Error()))
+	case dropped:
+		return fmt.Sprintf(" PR %s の予約を外した", rep.PR)
+	}
+	return ""
 }
