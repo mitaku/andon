@@ -460,7 +460,11 @@ func TestPlanBriefReviewLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "「"+strings.TrimSuffix(want, "。")+"」") {
-		t.Errorf("手引き retro.md がレビューの行と同じ文を名指さない")
+	quoted := "「" + strings.TrimSuffix(want, "。") + "」"
+	if !strings.Contains(string(b), "`apply` は依頼書の本文に"+quoted+"の行を足す") {
+		t.Errorf("手引き retro.md が、apply がレビューの行を足すと書かない")
+	}
+	if strings.Contains(string(b), quoted+"と追記する") {
+		t.Errorf("手引き retro.md が、apply の足すレビューの行を Chief of Staff に追記させている")
 	}
 }
