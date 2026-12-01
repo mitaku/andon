@@ -50,7 +50,7 @@ func TestReserved(t *testing.T) {
 	f.issue("S-0005", "doing", "profile: claude")
 	f.report("S-0005", head)
 	f.reserved("S-0005", `{"at": "2026-11-21T05:00:00Z"}`)
-	// 6. dispatcher が自分でマージする approve（行が無い）でも、控えがあれば予約済みに数える
+	// 6. dispatcher が自分でマージする approve（予約していなければ行が無い）でも、控えがあれば行を出して予約済みに数える
 	approve("S-0006", "merge: auto")
 	f.row("2026-11-21T01:00:00Z", "terminal:t1", "S-0006", `{"merge":"auto"}`)
 	f.reserved("S-0006", `{"at": "2026-11-21T05:01:00Z", "waiting": "checks"}`)
@@ -69,16 +69,33 @@ func TestReserved(t *testing.T) {
 	f.reserved("S-0009", `{"at": "2026-11-21T14:04:00+09:00", "waiting": "later"}`)
 	// 10. 予約していない動いている課題
 	f.issue("S-0011", "doing", "profile: claude")
+	// 11. 取り込んだ head を gate がまだ判定していない（今の head の記録も問いも無い）→ 行を出して予約済み。待っているのは予約の時刻から
+	f.issue("S-0012", "review", "profile: claude")
+	f.report("S-0012", head)
+	at("S-0012")
+	f.reserved("S-0012", `{"at": "2026-11-21T05:05:00Z", "waiting": "checks"}`)
+	// 12. マージ済みの gate の記録に残った控え → 行は出さず、予約済みにも数えない（前と同じく working）
+	f.issue("S-0013", "review", "profile: claude")
+	f.report("S-0013", head)
+	f.gate("S-0013", head, "2026-11-21T03:10:00Z", "approve", true)
+	at("S-0013")
+	f.reserved("S-0013", `{"at": "2026-11-21T05:06:00Z"}`)
+	// 13. 控えの無い、gate がまだ判定していない review の課題 → 行は出さない（今までどおり working）
+	f.issue("S-0014", "review", "profile: claude")
+	f.report("S-0014", head)
+	at("S-0014")
 	r := f.read()
 
-	want(t, r, "S-0001#1=merge", "S-0002=merge", "S-0003=merge", "S-0004=merge", "S-0007=merge", "S-0007#1=decision", "S-0009=merge")
-	if r.Slots != (Slots{Limit: 4, Working: 2, Waiting: 5, Reserved: 2, Free: 2}) {
-		t.Fatalf("slots = %+v, want working 2（S-0005・S-0011）, waiting 5（S-0002・S-0003・S-0004・S-0007・S-0008）, reserved 2（S-0001・S-0006）, free 2", r.Slots)
+	want(t, r, "S-0001#1=merge", "S-0002=merge", "S-0003=merge", "S-0004=merge", "S-0006=merge", "S-0007=merge", "S-0007#1=decision", "S-0009=merge", "S-0012=merge")
+	if r.Slots != (Slots{Limit: 4, Working: 4, Waiting: 5, Reserved: 3, Free: 0}) {
+		t.Fatalf("slots = %+v, want working 4（S-0005・S-0011・S-0013・S-0014）, waiting 5（S-0002・S-0003・S-0004・S-0007・S-0008）, reserved 3（S-0001・S-0006・S-0012）, free 0", r.Slots)
 	}
 	for id, w := range map[string]*Reservation{
 		"S-0001": {At: "2026-11-21T05:00:00Z", Waiting: "order"},
 		"S-0007": {At: "2026-11-21T05:02:00Z", Waiting: "main"},
 		"S-0009": {At: "2026-11-21T05:04:00Z"},
+		"S-0006": {At: "2026-11-21T05:01:00Z", Waiting: "checks"},
+		"S-0012": {At: "2026-11-21T05:05:00Z", Waiting: "checks"},
 	} {
 		it := mergeOf(r, id)
 		if it == nil || it.Reserved == nil || *it.Reserved != *w {
@@ -89,6 +106,9 @@ func TestReserved(t *testing.T) {
 			t.Errorf("%s の予約済みの行が呼んでいない（マージの依頼は call: true のまま）", id)
 		}
 	}
+	if it := mergeOf(r, "S-0012"); it == nil || it.Since != "2026-11-21T05:05:00Z" {
+		t.Errorf("gate がまだ判定していない予約済みの行の since が予約の時刻でない: %+v", it)
+	}
 	for _, id := range []string{"S-0002", "S-0003", "S-0004"} {
 		if it := mergeOf(r, id); it == nil || it.Reserved != nil {
 			t.Errorf("%s の行に予約済みの印がある・行が無い: %+v", id, it)
@@ -97,7 +117,7 @@ func TestReserved(t *testing.T) {
 
 	out := Text(r)
 	for _, s := range []string{
-		"sample-site の枠: 上限 4、動いている 2、オーナー待ち 5、予約済み 2、空き 2",
+		"sample-site の枠: 上限 4、動いている 4、オーナー待ち 5、予約済み 3、空き 0",
 		"マージの依頼 S-0001#1（タイトル S-0001）",
 		"。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている",
 		"。予約済み（2026-11-21T05:02:00Z から）。main の検査が落ちていて待っている",

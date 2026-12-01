@@ -293,11 +293,11 @@ func count(l *ledger.Ledger, cfg ledger.Config, issues []*issue, rows []ledger.R
 			heldOn[ledger.CanonID(reason)] = append(heldOn[ledger.CanonID(reason)], t.id)
 			waiting[t.id] = true
 		} else {
+			// 予約済みに数えるのは行を出した課題だけ（マージ済みの gate の記録に残った控えは数えない）
 			r := readReserved(t, lib)
-			reserved[t.id] = r != nil
-			if it, ok := mergeItem(l, t, rows, reviewAt[t.id], lib); ok {
-				it.Reserved = r
+			if it, ok := mergeItem(l, t, rows, reviewAt[t.id], lib, r); ok {
 				items = append(items, it)
+				reserved[t.id] = r != nil
 				waiting[t.id] = waiting[t.id] || r == nil
 			}
 		}
@@ -425,7 +425,10 @@ func call(it Item, t *issue, placeable map[string]bool, rows []ledger.Row, cos, 
 // mergeItem はマージの依頼（決めたこと 8）。課題が review にいて、次のどれか: 今の head について gate が出した問いが開いている／
 // 今の head の gate の判定が approve で、merge: auto でないか、merge: auto を最後に書いたのが Chief of Staff でない／
 // Chief Engineer の課題で、報告に PR がある。gate の記録にマージ済みとある課題は数えない。
-func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string) (Item, bool) {
+//
+// 予約の控えのある課題（reserved が nil でない）は、マージ済みでなければいつも行を出す（ADR-0068 受け入れ条件 19）。
+// dispatcher が自分でマージする approve と、取り込んだ head を gate がまだ判定していない間も、予約した PR の行は残す。
+func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string, reserved *Reservation) (Item, bool) {
 	if t.status != "review" {
 		return Item{}, false
 	}
@@ -438,7 +441,7 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string)
 	if rec != nil && rec.Merged {
 		return Item{}, false
 	}
-	it := Item{Kind: "merge", ID: t.id, Title: t.title, PR: pr}
+	it := Item{Kind: "merge", ID: t.id, Title: t.title, PR: pr, Reserved: reserved}
 	for _, q := range t.questions {
 		if q.Status != "open" {
 			continue
@@ -465,8 +468,10 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string)
 			it.Reason = "gate は approve。merge が auto でない（オーナーがマージする）"
 		case !l.Trusted(rows, t.raw, "merge"):
 			it.Reason = "gate は approve。merge: auto を最後に書いたのが Chief of Staff でない"
-		default:
+		case reserved == nil:
 			return Item{}, false // dispatcher が自動でマージする途中
+		default:
+			it.Reason = "gate は approve。dispatcher が自動でマージする（予約済み）"
 		}
 		it.Since = firstOf(rec.At, t.updated, t.created)
 		return it, true
@@ -474,6 +479,11 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string)
 	if t.profile == "chief-engineer" && pr != "" {
 		it.Reason = "Chief Engineer の文書の PR"
 		it.Since = firstOf(since, t.updated, t.created)
+		return it, true
+	}
+	if reserved != nil {
+		it.Reason = "予約済み。今の head の gate の判定を待っている"
+		it.Since = firstOf(reserved.At, since, t.updated, t.created)
 		return it, true
 	}
 	return Item{}, false
