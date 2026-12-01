@@ -1098,6 +1098,14 @@ fail|waiting|.stackable = [{"id": "S-0002"}]|積める課題に on が無い
 fail|waiting|.stackable = [{"id": "S-0002", "on": "S-0001", "pr": "x"}]|積める課題に知らないキー
 fail|waiting|.items[0].call = "true"|call が真偽値でない
 fail|waiting|.items[1].later = ""|later が空
+pass|waiting|del(.slots.reserved)|slots.reserved の無い出力（前のバージョンの出力。ADR-0068）
+pass|waiting|.items[0].reserved = {"at": "2026-11-21T05:00:00Z"}|待っているものの無い予約済みの行（ADR-0068 決めたこと 13）
+fail|waiting|.slots.reserved = -1|予約済みの数が負
+fail|waiting|.items[0].reserved = {"waiting": "order"}|予約済みの行に at が無い
+fail|waiting|.items[0].reserved.at = "2026-11-21T14:00:00+09:00"|予約済みの at が UTC の形でない
+fail|waiting|.items[0].reserved.waiting = "later"|予約済みの待っているものが order・checks・main・conflict でない
+fail|waiting|.items[0].reserved.by = "t1"|予約済みの行に知らないキー
+fail|waiting|.items[0].reserved = true|予約済みが object でない
 pass|digest-input|.previous = null|前に送ったダイジェストが無い
 pass|digest-input|.issues = [] | .concerns = [] | .skipped = []|期間に何も無い
 pass|digest-input|.issues[0].merged_by = null | .issues[0].merged_at = null|期間にマージされていない片付け
@@ -1291,6 +1299,8 @@ waiting|.required -= ["slots"]|オーナー待ちの必須から slots を外す
 waiting|."$defs".item.properties.kind.enum += ["review"]|行の kind を緩める
 waiting|."$defs".ask.properties.kind.enum += ["scope"]|判断の行の問いの種類に scope を許す
 waiting|.properties.slots.properties.free.minimum = -10|空きの負を許す
+waiting|."$defs".item.properties.reserved.properties.waiting.enum += ["later"]|予約済みの待っているものを緩める
+waiting|."$defs".item.properties.reserved.required -= ["at"]|予約済みの必須から at を外す
 digest-input|.required -= ["truncated"]|ダイジェストの入力の必須から truncated を外す
 digest-input|."$defs".issue.properties.merged_by.anyOf[0].enum += ["owner"]|merged_by を緩める
 digest-input|."$defs".decision.properties.commit.pattern = "^.+$"|決定の行の commit の形を緩める
@@ -1415,6 +1425,7 @@ waiting-empty.json|waiting|andon waiting list --json の出力（オーナー待
 waiting-later.json|waiting|andon waiting list --json の出力（置いてある判断の行を含む）
 waiting-behind.json|waiting|andon waiting list --json の出力（前の PR 待ちの課題を数えた枠）
 waiting-stackable.json|waiting|andon waiting list --json の出力（積める課題の stackable）
+waiting-reserved.json|waiting|andon waiting list --json の出力（予約済みの行と slots.reserved）
 digest-input.json|digest-input|andon digest collect の input.json
 digest-input-previous.json|digest-input|andon digest collect の input.json（前に送ったダイジェストのあと）
 digest.json|digest|andon digest build の digest.json

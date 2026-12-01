@@ -1217,11 +1217,11 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 
 `andon waiting list [--json] [--project <slug>]` が、オーナーが動くまで先へ進まないもの（オーナー待ち）と並行の枠を数えて出す（[ADR-0042](adr/0042-owner-waits-do-not-stop-the-line.md) 決めたこと 8・9）。**読むだけで、何も書かない・保存しない**。置き場は無い（標準出力だけ）。数える式はこの command だけが持ち、Chief of Staff が枠を数えるときも、問いを出す順を決めるときも、オーナーのペインが一覧を描くときも、この出力を使う（決めたこと 14）。`--json` を付けない出力は同じ中身を人が読む行で出し、機械は読まない。
 
-読むもの: kanban の `config.yaml`（`columns`・`timezone`・`chief_of_staff`）・`issues/<id>/issue.yaml`・`questions.yaml`・手作業の行の課題の依頼書（`issues/<id>/brief.md`）・`log.jsonl`（課題が最後に `review` へ動いた行と、`merge`・`later`・`later_until` を最後に書いた行の `by`、`chief_of_staff` の config の行）と、課題の `library/` の `report.json`（`commit`・`pr`）・gate の記録（今の head の `library/gate/<head>.json`）・問いの JSON（`library/questions/<n>.json` の `from`・`facts`・`kind`）と、`project.json` の `chief_of_staff.parallel`（作者の照合は通さずファイルを読む。読めない・形が違えば上限 2 で数え、理由を標準エラーに1行出す）。GitHub は読まず、git も呼ばない。kanban の CLI は数えるのには使わず、`--project` も `KANBAN_ROOT` も無いときに kanban の根を聞く（`kanban root`）だけである。
+読むもの: kanban の `config.yaml`（`columns`・`timezone`・`chief_of_staff`）・`issues/<id>/issue.yaml`・`questions.yaml`・手作業の行の課題の依頼書（`issues/<id>/brief.md`）・`log.jsonl`（課題が最後に `review` へ動いた行と、`merge`・`later`・`later_until` を最後に書いた行の `by`、`chief_of_staff` の config の行）と、課題の `library/` の `report.json`（`commit`・`pr`）・gate の記録（今の head の `library/gate/<head>.json`）・問いの JSON（`library/questions/<n>.json` の `from`・`facts`・`kind`）・予約の控え（`library/reserved.json`。下の「予約済み」）と、`project.json` の `chief_of_staff.parallel`（作者の照合は通さずファイルを読む。読めない・形が違えば上限 2 で数え、理由を標準エラーに1行出す）。GitHub は読まず、git も呼ばない。kanban の CLI は数えるのには使わず、`--project` も `KANBAN_ROOT` も無いときに kanban の根を聞く（`kanban root`）だけである。
 
 ```json
 {"version": 1, "at": "2026-11-21T10:00:00Z", "project": "sample-site",
- "slots": {"limit": 4, "working": 3, "waiting": 2, "behind": 1, "free": 1},
+ "slots": {"limit": 4, "working": 3, "waiting": 2, "behind": 1, "reserved": 1, "free": 1},
  "items": [
    {"kind": "merge", "id": "S-0021", "title": "名指しの口を足す", "since": "2026-11-21T04:43:35Z",
     "question": "S-0021#1", "pr": "https://github.com/example/sample-site/pull/41",
@@ -1259,6 +1259,7 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
   手作業も同じ規則で、印の無い手作業は `call` が真になる。並行の枠の数え方と、行を出すか出さないかの条件（`after` と `not_before`）は、印で変わらない。
 - `answered` の問い（答えが書かれて担当がまだ受け取っていない）と、`scope` の問い（Chief of Staff が答える）は数えない。`doing` の課題は、gate の問いが開いていてもマージの依頼に数えない。
 - **Chief of Staff が止めた課題**（§2 の `hold`。[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 11）: どの形（gate の問い・approve・Chief Engineer の文書の PR）でもマージの依頼に出さない。止めた理由の課題の行があれば、その `holds` に止めた課題（とその後ろで `after` で待つもの）を数える。枠では、担当の課題ならオーナー待ち（`slots.waiting`）に数える。値が空でも、最後に消したのがこの課題の担当かそのレビュアーの端末なら止めているものとして数える。止めの読み方は gate と同じ（`internal/ledger` の `HoldOf`）。オーナーが理由の課題の問いに答えたあと（答えを担当が受け取り、Chief of Staff が `andon issue unhold` で外すまで）は、止めた課題はどの行にも出ず、枠ではオーナー待ちのまま数える（[ADR-0057](adr/0057-owner-issue-decision-or-hand-work.md) 事実 19 の、答えから外すまでの間の出し方）。理由の課題が done になれば、dispatcher が通知 `hold`（§6）で Chief of Staff に外し忘れを知らせる。
+- **予約済み**（[ADR-0068](adr/0068-reserve-then-update.md) 決めたこと 13）: オーナーが PR のマージを予約（GitHub の自動マージ）していると、dispatcher は予約が生きている間、課題の `library/reserved.json` に予約の控え `{"at": "<予約の時刻>", "waiting": "<列で待っているもの>"}` を置き、予約が無くなれば消す（書き手は dispatcher だけ。dispatcher.md §2.7 の「予約と列を守る」）。控えを読むのは andon の中の dispatcher とこの command だけなので schema にしない（settle の記録と同じ）。`at` は GitHub の `enabledAt`、`waiting` は `order`（同じ repo の順が前の PR を待つ）・`checks`（取り込んだか追いついた head の検査と gate を待つ）・`main`（既定の branch の先頭の必須の checks が落ちていて待つ）・`conflict`（衝突していて取り込めない）のどれかで、列の待つ上限を過ぎたときは無い。控えのある課題は、`review` にいて止められていなければ予約済みとする。マージの依頼の行は消さずに `reserved`（`at` を UTC に直したものと `waiting`）を付け、`call` は今までどおり真のまま。枠では `slots.waiting` にも `slots.working` にも数えず `slots.reserved` に数えるので、起動できる空きは変わらない。灯りの種類の問いが開いている課題は、判断の行があるのでオーナー待ちのまま数える。控えが読めない・`at` が時刻として読めないときは予約済みとせず、今までどおりオーナー待ちに数える。`waiting` が上の 4 つでなければ落とす。`review` にいない課題の控えは、dispatcher が止まっていて消されていない古いものなので読まない。人が読む出力は、枠の行に「予約済み N」を（あるときだけ）、行に予約の時刻と待っているものを書く。
 - 委譲は読み直さない。approve のあと dispatcher が自動でマージする途中の課題は数えない。委譲が gate のあとに変わっていれば、dispatcher がマージの直前に断って gate の問いを出すので、次の読みで 1 つ目として数えられる。オーナーがマージしてから dispatcher が片付けるまでの 1 分ほどは一覧に残る。
 
 | キー | 意味 |
@@ -1267,9 +1268,10 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 | `at` | 数えた時刻（UTC） |
 | `project` | プロジェクトの slug（kanban の根のディレクトリの名前） |
 | `slots.limit` | `project.json` の `chief_of_staff.parallel`。無ければ 2 |
-| `slots.waiting` | `doing` か `review` の担当の課題（レビュアーの子課題〈`<id>-r<k>`・`profile` が `-review` で終わる〉・Chief Engineer の課題・オーナーの課題を除く）のうち、`items` に `merge` か `decision` の行があるものか、Chief of Staff が止めているものの数 |
+| `slots.waiting` | `doing` か `review` の担当の課題（レビュアーの子課題〈`<id>-r<k>`・`profile` が `-review` で終わる〉・Chief Engineer の課題・オーナーの課題を除く）のうち、`items` に `decision` の行か、`reserved` を持たない `merge` の行があるものか、Chief of Staff が止めているものの数 |
 | `slots.behind` | 同じ課題のうち、`review` にいて、今の head（`report.json` の `commit`）に今の `review` の回（課題が最後に `review` に入った時刻から）の gate の記録があり、判定が `behind`（前の PR 待ち）のものと、予約キー `stacked_on`・`stacked_base` が信じられる積んだ課題で今の回の gate の記録がまだ無いもの（gate がまだ判定していないか、判定できずに dispatcher が記録を書かずに前の PR 待ちに置いた。積んだ課題の gate は approve も needs_human も出さず、`fix` なら記録が書かれて `working` に戻る）の数。`waiting` にも `working` にも数えない。`items` に行を足さない。キーを足しただけなので出力のバージョンは 1 のまま（古い読み手は読まない。[ADR-0067](adr/0067-stacked-start.md) 決めたこと 10） |
-| `slots.working` | 同じ課題のうち、残りの数（オーナー待ちでも前の PR 待ちでもないもの） |
+| `slots.reserved` | 同じ課題のうち、`waiting` に数えないもので、予約済み（上の「予約済み」）のものの数。`merge` の行が無い課題（dispatcher が自分でマージする approve にオーナーが予約した）も数える。`working` にも数えないので `free` は変わらない。キーを足しただけなので出力のバージョンは 1 のまま（古い読み手は読まない。`behind` と同じ足し方。[ADR-0068](adr/0068-reserve-then-update.md) 決めたこと 13） |
+| `slots.working` | 同じ課題のうち、残りの数（オーナー待ちでも予約済みでも前の PR 待ちでもないもの） |
 | `slots.free` | `limit` から `working` を引いた数で、0 より小さくしない。`waiting` がいくつでも変わらない（[ADR-0065](adr/0065-owner-waits-never-stop-launch.md) 決めたこと 4）。Chief of Staff は 1 以上ならその数まで起動する |
 | `stackable[]` | 積んで起動できる課題（`andon issue start` が前の課題の PR の branch の上に積んで起動する。§8）。`{id, on}` の並びで、`on` は積む先の前の課題。条件は、`queued` の担当の課題（Chief Engineer・オーナー・レビュアーの課題でない、`repo` があり、止められていない、`not_before` が来た）で、`after` の済んでいない相手がちょうど 1 つ残り、その前の課題が同じ `repo` の担当の課題で、`review` にいて、止められておらず、`report.json` に `pr` と `commit` があり、その `commit` に今の `review` の回の gate の記録があって、判定が `approve`・`needs_human`・`behind` のどれかであること。GitHub と origin は読まないので、PR が open で head が同じかは `andon issue start` が確かめる。積める課題が無ければ空の並び。command は必ず出すが、schema では必須にしない（前のバージョンの出力を読むため。出力のバージョンは 1 のまま。[ADR-0067](adr/0067-stacked-start.md) 決めたこと 6） |
 | `items[]` | オーナー待ちの行。`call` が真の行が先で、`holds` の数の多い順、同じなら `since` の古い順。そのあとに `call` が偽の行を `since` の古い順に並べる。Chief Engineer の文書の PR とオーナーの課題は、行には出るが枠には数えない |
@@ -1283,6 +1285,7 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 | `items[].call` | 行燈を灯すか（上の決め方）。command はどの行にも必ず出す。schema では必須にしない（前のバージョンで集めたダイジェストの入力を組み立て直すため）。`call` の無い行は、読み手が前の規則で読む（`merge` と `decision` を呼んでいるものに、`task` を呼んでいないものに数える） |
 | `items[].later` | 信じる印 `later`（§2）の 1 行目。置いておける課題の行（マージの依頼を除く）にだけ出す。`call` が真でも出る（日が来た・後ろで止めている） |
 | `items[].later_until` | 課題の `later_until`（§2）。`later` を出す行で、課題にあれば出す |
+| `items[].reserved` | `merge` の行だけ。予約済み（上の「予約済み」）の課題で、`at`（予約の時刻。UTC の `YYYY-MM-DDTHH:MM:SSZ`）と、あれば `waiting`（`order`・`checks`・`main`・`conflict`）を持つ。無い行は予約されていないか、控えが読めない |
 | `items[].holds` | その課題を `after` で待っている済んでいない課題と、その課題を理由に止めた課題（§2 の `hold`）の id（直接のものと、その後ろで待つもの全部。id の順） |
 
 - 書き手は `andon waiting list` だけ（出力するだけ）。読み手は Chief of Staff とオーナーのペイン。gate も dispatcher も判定に使わない。

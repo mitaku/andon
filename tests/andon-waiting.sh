@@ -45,7 +45,7 @@ before=$(cd "$p" && find . -type f -exec sha1sum {} + | sort)
 
 "$andon" waiting list --json --project sample-site >"$tmp/out.json"
 jq -e '.version == 1 and .project == "sample-site"
-  and .slots == {limit: 3, working: 0, waiting: 2, behind: 0, free: 3}
+  and .slots == {limit: 3, working: 0, waiting: 2, behind: 0, reserved: 0, free: 3}
   and ([.items[] | [.kind, .id, (.question // "")]] == [["merge", "S-0001", "S-0001#1"], ["decision", "S-0003", "S-0003#1"], ["task", "S-0004", ""], ["decision", "S-0005", ""]])
   and .items[0].holds == ["S-0002"] and .items[0].pr == $pr
   and .items[1].ask.question == "CSV だけにするか" and .items[1].answerable == true
@@ -105,7 +105,7 @@ echo 'ok kanban に何も書かず、gh も git も kanban の CLI も呼ばな�
 mkdir -p "$tmp/empty/kanban"
 printf 'version: 3\n' >"$tmp/empty/kanban/config.yaml"
 KANBAN_ROOT=$tmp/empty "$andon" waiting list --json >"$tmp/empty.json"
-jq -e '.items == [] and .slots == {limit: 2, working: 0, waiting: 0, behind: 0, free: 2}' "$tmp/empty.json" >/dev/null
+jq -e '.items == [] and .slots == {limit: 2, working: 0, waiting: 0, behind: 0, reserved: 0, free: 2}' "$tmp/empty.json" >/dev/null
 emit "$tmp/empty.json" waiting-empty.json
 KANBAN_ROOT=$tmp/empty "$andon" waiting list | grep -q '^オーナー待ちは無い$'
 echo 'ok 空の kanban: 上限 2・空の並び・終了コード 0'
@@ -122,8 +122,8 @@ done
 printf 'id: S-0003\ntitle: 動いている\nstatus: doing\nprofile: claude\ncreated: "2026-11-21T01:00:00Z"\n' | put "$fk/issues/S-0003/issue.yaml"
 : | put "$fk/log.jsonl"
 KANBAN_ROOT=$fp "$andon" waiting list --json >"$tmp/full.json"
-jq -e '.slots == {limit: 2, working: 1, waiting: 2, behind: 0, free: 1}' "$tmp/full.json" >/dev/null \
-  || die "待ちが上限以上の slots が違う（キーは limit・working・waiting・behind・free の 5 つ）: $(jq -c .slots "$tmp/full.json")"
+jq -e '.slots == {limit: 2, working: 1, waiting: 2, behind: 0, reserved: 0, free: 1}' "$tmp/full.json" >/dev/null \
+  || die "待ちが上限以上の slots が違う（キーは limit・working・waiting・behind・reserved・free の 6 つ）: $(jq -c .slots "$tmp/full.json")"
 KANBAN_ROOT=$fp "$andon" waiting list >"$tmp/full.text"
 grep -q '^full の枠: 上限 2、動いている 1、オーナー待ち 2、空き 1$' "$tmp/full.text" \
   || die "待ちが上限以上の枠の行が違う: $(cat "$tmp/full.text")"
@@ -166,7 +166,7 @@ printf '%s\n' '{"at":"2026-11-21T00:00:00Z","by":"terminal:t1","config":{"chief_
   '{"at":"2026-11-21T04:00:00Z","by":"terminal:t2","id":"S-0006","change":{"status":"review"}}' \
   '{"at":"2026-11-21T06:00:00Z","by":"terminal:t3","id":"S-0002","change":{"status":"review"}}' | put "$bk/log.jsonl"
 KANBAN_ROOT=$bp "$andon" waiting list --json >"$tmp/behind.json"
-jq -e '.items == [] and .slots == {limit: 2, working: 4, waiting: 0, behind: 2, free: 0}' "$tmp/behind.json" >/dev/null \
+jq -e '.items == [] and .slots == {limit: 2, working: 4, waiting: 0, behind: 2, reserved: 0, free: 0}' "$tmp/behind.json" >/dev/null \
   || die "前の PR 待ちの課題の数え方が違う（behind は S-0001・S-0004、working は S-0002・S-0003・S-0005・S-0006）: $(jq -c '{slots, items}' "$tmp/behind.json")"
 emit "$tmp/behind.json" waiting-behind.json
 KANBAN_ROOT=$bp "$andon" waiting list >"$tmp/behind.text"
@@ -200,6 +200,36 @@ emit "$tmp/stack.json" waiting-stackable.json
 KANBAN_ROOT=$sp "$andon" waiting list >"$tmp/stack.text"
 grep -q '^積める課題 1 件: S-0012（S-0010 の上）$' "$tmp/stack.text" || die "積める課題の行が無い: $(cat "$tmp/stack.text")"
 echo 'ok 積める課題: 待つ相手が 1 つだけ残り、前の課題が今の回の gate を通って review にいる queued の課題を stackable に出す（無ければ空の並び）'
+
+# 予約済み（ADR-0068 決めたこと 13・受け入れ条件 19）: dispatcher が予約の控え（library/reserved.json）を置いた review の課題は、
+# マージの依頼の行を残して予約済みと待っているものを出し、slots.waiting にも slots.working にも数えず slots.reserved に数える。
+# S-0001 は gate の問いに予約した（控えあり）。S-0002 は控えの無い approve（オーナー待ち）。S-0003 は動いている
+rp=$tmp/reserved
+rk=$rp/kanban
+printf 'version: 3\nprefix: S\nchief_of_staff: t1\n' | put "$rk/config.yaml"
+printf 'id: S-0001\ntitle: 予約した\nstatus: review\nprofile: claude\ncreated: "2026-11-21T01:00:00Z"\n' | put "$rk/issues/S-0001/issue.yaml"
+printf -- '- n: 1\n  text: マージするか\n  kind: line\n  status: open\n  asked: "2026-11-21T04:43:35Z"\n' | put "$rk/issues/S-0001/questions.yaml"
+printf '{"kind": "line", "question": "マージするか", "facts": ["gate の記録 %s"], "options": [{"label": "マージする", "pick": true}, {"label": "直させる"}], "from": "gate"}\n' \
+  "$rk/issues/S-0001/library/gate/$head.json" | put "$rk/issues/S-0001/library/questions/1.json"
+printf '{"at": "2026-11-21T05:00:00Z", "waiting": "order"}\n' | put "$rk/issues/S-0001/library/reserved.json"
+printf 'id: S-0002\ntitle: 予約していない\nstatus: review\nprofile: claude\nmerge: person\ncreated: "2026-11-21T01:00:00Z"\n' | put "$rk/issues/S-0002/issue.yaml"
+printf '{"head": "%s", "at": "2026-11-21T04:10:00Z", "decision": "approve", "reasons": []}\n' "$head" | put "$rk/issues/S-0002/library/gate/$head.json"
+for id in S-0001 S-0002; do printf '{"commit": "%s", "pr": "%s"}\n' "$head" "$pr" | put "$rk/issues/$id/library/report.json"; done
+printf 'id: S-0003\ntitle: 動いている\nstatus: doing\nprofile: claude\ncreated: "2026-11-21T01:00:00Z"\n' | put "$rk/issues/S-0003/issue.yaml"
+printf '%s\n' '{"at":"2026-11-21T04:00:00Z","by":"terminal:t2","id":"S-0001","change":{"status":"review"}}' \
+  '{"at":"2026-11-21T04:00:00Z","by":"terminal:t2","id":"S-0002","change":{"status":"review"}}' | put "$rk/log.jsonl"
+KANBAN_ROOT=$rp "$andon" waiting list --json >"$tmp/reserved.json"
+jq -e '.slots == {limit: 2, working: 1, waiting: 1, behind: 0, reserved: 1, free: 1}
+  and ([.items | sort_by(.id)[] | [.kind, .id, (.reserved // null)]] ==[["merge", "S-0001", {at: "2026-11-21T05:00:00Z", waiting: "order"}], ["merge", "S-0002", null]])' \
+  "$tmp/reserved.json" >/dev/null \
+  || die "予約済みの数え方か行が違う（reserved は S-0001、waiting は S-0002、working は S-0003）: $(jq -c '{slots, items: [.items[] | {id, reserved}]}' "$tmp/reserved.json")"
+emit "$tmp/reserved.json" waiting-reserved.json
+KANBAN_ROOT=$rp "$andon" waiting list >"$tmp/reserved.text"
+grep -q '^reserved の枠: 上限 2、動いている 1、オーナー待ち 1、予約済み 1、空き 1$' "$tmp/reserved.text" \
+  || die "予約済みの枠の行が違う: $(cat "$tmp/reserved.text")"
+grep -q '^マージの依頼 S-0001#1（予約した）。.*。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている$' "$tmp/reserved.text" \
+  || die "予約済みの行が違う: $(cat "$tmp/reserved.text")"
+echo 'ok 予約済み: 予約の控えのある review の課題は、行を残して予約済みと待っているものを出し、reserved に数えて waiting にも working にも数えない'
 
 set +e
 "$andon" waiting list --project nothing >/dev/null 2>"$tmp/err"; rc=$?

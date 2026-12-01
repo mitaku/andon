@@ -1,6 +1,6 @@
 // Package waiting は andon waiting list: オーナー待ち（マージの依頼・判断・手作業）と並行の枠を数える（ADR-0042 決めたこと 8・9）。
 // 読むだけで、何も書かない。kanban のファイル（config.yaml・issues/<id>/issue.yaml・questions.yaml・log.jsonl）と、
-// 課題の library/（report.json・gate/<head>.json・questions/<n>.json）と、project.json の chief_of_staff.parallel を直に読む。
+// 課題の library/（report.json・gate/<head>.json・questions/<n>.json・予約の控え reserved.json）と、project.json の chief_of_staff.parallel を直に読む。
 // GitHub は読まず、git も呼ばない。kanban の CLI は、数えるのには使わない（置き場が分からないときに入口が kanban root で根を聞くだけ）。
 // 数える式はこの package だけが持つ（決めたこと 14）。
 package waiting
@@ -53,13 +53,15 @@ type Stack struct {
 }
 
 // Slots は並行の枠（決めたこと 9・10。free の式は ADR-0065 決めたこと 4）。Behind は前の PR 待ちの課題の数で、
-// working にも waiting にも数えない（ADR-0067 決めたこと 10）。
+// working にも waiting にも数えない（ADR-0067 決めたこと 10）。Reserved はオーナーがマージを予約した課題の数で、
+// 同じく working にも waiting にも数えない（ADR-0068 決めたこと 13）。
 type Slots struct {
-	Limit   int `json:"limit"`
-	Working int `json:"working"`
-	Waiting int `json:"waiting"`
-	Behind  int `json:"behind"`
-	Free    int `json:"free"`
+	Limit    int `json:"limit"`
+	Working  int `json:"working"`
+	Waiting  int `json:"waiting"`
+	Behind   int `json:"behind"`
+	Reserved int `json:"reserved"`
+	Free     int `json:"free"`
 }
 
 type Item struct {
@@ -81,6 +83,16 @@ type Item struct {
 	Later string `json:"later,omitempty"`
 	// LaterUntil は予約キー later_until の値（Later を出す行で、あれば）
 	LaterUntil string `json:"later_until,omitempty"`
+	// Reserved は予約済みの印（マージの依頼の行だけ。ADR-0068 決めたこと 13）。オーナーがマージを予約していて、
+	// dispatcher が予約の控えを置いている
+	Reserved *Reservation `json:"reserved,omitempty"`
+}
+
+// Reservation は予約済みの行の印: 予約の時刻と、列で待っているもの（gate.WaitOrder・WaitChecks・WaitMain・WaitConflict。
+// 待つ上限を過ぎたなど、控えに無ければ空）。
+type Reservation struct {
+	At      string `json:"at"`
+	Waiting string `json:"waiting,omitempty"`
 }
 
 // lightKinds は判断に数える問いの種類（灯りの決断の種類。scope は Chief of Staff が答えるので入れない）。
@@ -269,6 +281,9 @@ func count(l *ledger.Ledger, cfg ledger.Config, issues []*issue, rows []ledger.R
 	heldOn := map[string][]string{}
 	items := []Item{}
 	waiting := map[string]bool{}
+	// 予約済みの課題（ADR-0068 決めたこと 13）: review にいて止められていず、dispatcher が予約の控えを置いている。マージの依頼の行は
+	// 残して予約済みの印を付け、枠ではオーナー待ちにも動いている課題にも数えない
+	reserved := map[string]bool{}
 	for _, t := range issues {
 		if t.status == done {
 			continue
@@ -277,9 +292,14 @@ func count(l *ledger.Ledger, cfg ledger.Config, issues []*issue, rows []ledger.R
 		if reason, held := ledger.HoldOf(rows, raws, cfg.ChiefOfStaff, t.raw); held {
 			heldOn[ledger.CanonID(reason)] = append(heldOn[ledger.CanonID(reason)], t.id)
 			waiting[t.id] = true
-		} else if it, ok := mergeItem(l, t, rows, reviewAt[t.id], lib); ok {
-			items = append(items, it)
-			waiting[t.id] = true
+		} else {
+			r := readReserved(t, lib)
+			reserved[t.id] = r != nil
+			if it, ok := mergeItem(l, t, rows, reviewAt[t.id], lib); ok {
+				it.Reserved = r
+				items = append(items, it)
+				waiting[t.id] = waiting[t.id] || r == nil
+			}
 		}
 		// 前の課題を待つオーナーの課題の判断は、まだオーナーの番でない（ADR-0057 決めたこと 5）。手作業の行は今のまま
 		if t.who != "person" || !waitsOnPrev(t, byID, done) {
@@ -335,6 +355,8 @@ func count(l *ledger.Ledger, cfg ledger.Config, issues []*issue, rows []ledger.R
 		switch {
 		case waiting[t.id]:
 			s.Waiting++
+		case reserved[t.id]:
+			s.Reserved++
 		case behind(t, reviewAt[t.id], l.Library(t.id), rows, cfg.ChiefOfStaff):
 			s.Behind++
 		default:
@@ -691,6 +713,31 @@ func behind(t *issue, since, lib string, rows []ledger.Row, cos string) bool {
 	}
 	_, _, stacked := ledger.Stacked(rows, t.raw, cos)
 	return stacked
+}
+
+// readReserved は予約済みの印（ADR-0068 決めたこと 13）。課題が review にいて、dispatcher が置いた予約の控え
+// （library/reserved.json。contract.Reserved）が読めるときだけ返す。控えは予約が生きている間だけ置かれ、review を出た課題の控えは
+// dispatcher が止まっていて消されていない古いものなので読まない。控えが無い・読めない・予約の時刻が読めなければ nil で、
+// 行は今までどおりオーナー待ちに数える（予約を見落とした側に倒し、待っているものを隠さない）。待っているものが知らない値なら空にする。
+func readReserved(t *issue, lib string) *Reservation {
+	if t.status != "review" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(lib, "reserved.json"))
+	var note contract.Reserved
+	if err != nil || json.Unmarshal(b, &note) != nil {
+		return nil
+	}
+	at, err := time.Parse(time.RFC3339, note.At)
+	if err != nil {
+		return nil
+	}
+	r := &Reservation{At: at.UTC().Format(timeLayout)}
+	switch note.Waiting {
+	case gate.WaitOrder, gate.WaitChecks, gate.WaitMain, gate.WaitConflict:
+		r.Waiting = note.Waiting
+	}
+	return r
 }
 
 // gateRecord は今の head の gate の記録（library/gate/<head>.json）。無い・読めなければ nil。
