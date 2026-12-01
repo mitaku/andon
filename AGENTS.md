@@ -46,6 +46,10 @@
 | `tests/andon-dispatcher.sh` は場面が kanban を共有する。場面を足して課題を `doing` のまま残すと、後の場面の数がずれる。足した場面は終わりで `kanban done` する。 | `tests/andon-dispatcher.sh`。残した課題があると、後の場面の数の検査が落ちる。 |
 | `set -o pipefail` の下で、pipe の後ろに途中で抜ける読み手（`cmd \| head -1`・`cmd \| grep -q`・`grep -m`）を置かず、`sed -n 1p` か `$(…)` で受ける（`grep -q x <<<"$out"`）。`cmd` の出力が増えると SIGPIPE で落ちる。前からある行は控えに載せてあり、控えは減らすだけで行を足さない。 | `tests/shell-sigpipe.sh`。pipefail を set する `tests/` の下のシェルで、控え（`tests/shell-sigpipe.allow`）の外のそのような行があると、ファイルと行を出して落ちる。控えの行がもう無いときも落ちる。`tests/lib/scope.sh` のいつもの分で、CI でもいつも走る。 |
 | `tests/` の下のシェルで判定を `A && B` と並べたら、行末に `\|\| die "<何が起きなかったか>"` を付ける。set -e は `&&` の最後でない項と `!` の付いた文では止まらない。if・while の条件と、関数・サブシェルの本体の最後の文には要らない。A が偽なら B を見ずに先へ進む見張り（`[ -n "$want" ] && grep -q …`）は、判定と見分けられないので `if A; then B; fi` と書く。 | `tests/shell-and.sh`。set -e が効く所で、最後の項が判定（`[`・`[[`・`grep`・`cmp`・`jq -e` など）の `A && B` に受け手が無いと、ファイルと行を出して落ちる。`tests/lib/scope.sh` のいつもの分で、CI でもいつも走る。 |
+| 走っている `tests/andon-dispatcher.sh` を書き換えると、bash が途中から読み直して場面が飛ぶ。直しの有無で比べるときは、写しを `tests/` の下に置いて走らせ（`$(dirname "$0")/lib` を読むため）、終わったら消す。 | 無し。比べ方の手順で、見るものが無い。 |
+| flock の鍵を持つ fd は、bash の `( … ) &` の子のシェルにも引き継がれる。子の頭で `exec {fd}>&-` と閉じないと、親が閉じても鍵が外れず、待つ側が止まる。 | 無し。作法で、見るものが無い。 |
+| 名指した subcommand だけ落ちる偽の `git` を `PATH` の先頭に置くと、`git` が失敗する道を一時の repo で試せる。 | 無し。試し方の手順で、見るものが無い。 |
+| 補助の検査は、比べる元の値を読めたことを各判定で確かめる。確かめないと、入力の形を誤っても「値が同じ」「信じない」で通る。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | 検査のシェル（`tests/*.sh`）を直すときは Edit ツールで直し、heredoc で包んだスクリプトで文字列を差し替えない。内側の `EOF` で外側が閉じ、破壊的な行（`rm -f "$HOME/.gitconfig"` など）が本物の HOME で走る。 | `.claude/hooks/test-shell-edit`。`.claude/settings.json` が Claude Code の PreToolUse で呼び、`tests/` の下の検査のシェルへ書く Bash の呼び出し（heredoc で包んだ python・node・perl の書き込み・`sed -i`・`perl -i`・リダイレクト・`tee`）を断る。断る形と通す形は `tests/shell-edit-hook.sh` が見る。字面で見るので、find や一覧を渡す一括置換とファイルに置いたスクリプトの中身は拾わない。Codex には効かない。 |
 | 否定の検査で注釈の行を外すときは、行頭の空白と `#` で外す（`^[^#]*` は `"${#arr[@]}"` の `#` に当たり、行を全部落とす）。 | 無し。書き方の決まりで、見るものが無い。 |
 | 対話シェルの grep は ugrep の関数で、ファイルが1つでもファイル名を出す。`bash tests/*.sh` の中は GNU grep で、ファイルが1つだと出さない。出力の形を確かめるときは `/usr/bin/grep` か `bash -c` で打つ。 | 無し。確かめ方の手順で、見るものが無い。 |
