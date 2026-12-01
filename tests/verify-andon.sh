@@ -1622,9 +1622,11 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-rebuttal' <<<"$jout" \
     || die "report-ready: 1回目の review-request に反論の段の行を求めない andon で、rr-rebuttal が落ちない（$jrc）: $jout"
   # 前の回に major が返ったあとの頼み直しに変種の行を求めない andon を真似る: 渡された報告の ## Report の直後に、1 回目のレビュアーの
-  # 課題（<id>-r1）を名指す行を差し込んでから頼むので、行の無い報告でも頼めてしまう
+  # 課題（<id>-r1）を名指す行を差し込んでから頼むので、行の無い報告でも頼めてしまう。
+  # 道は本物の /opt/andon の条件表で差分のレベルを決める。CI には /opt/andon が無いので、この3つの偽の andon は repo の package/ を渡す
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
+export ANDON_HOME="$root/package"
 if [ "\$1 \$2" = "issue review-request" ]; then
   sed "/^## Report\\\$/a 変種: \$3-r1 の指摘のうち直した 9 件。当てた変種 9 件。" | "$andon" "\$@"; exit
 fi
@@ -1636,6 +1638,7 @@ EOF
   # 当てた変種が直した指摘の数に届くかを見ない andon を真似る: 報告の「当てた変種 1 件」を 9 件に書き換えてから頼む
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
+export ANDON_HOME="$root/package"
 if [ "\$1 \$2" = "issue review-request" ]; then
   sed 's/当てた変種 1 件/当てた変種 9 件/' | "$andon" "\$@"; exit
 fi
@@ -1647,6 +1650,7 @@ EOF
   # minor も直す重さに数える andon を真似る: 頼む前に、切り離した kanban のレビュアーの指摘の minor を major に書き換える
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
+export ANDON_HOME="$root/package"
 if [ "\$1 \$2" = "issue review-request" ]; then
   for f in "\$VERIFY_TMP"/project/kanban/issues/*/library/findings.json; do [ -e "\$f" ] && sed -i 's/"minor"/"major"/' "\$f"; done
 fi
