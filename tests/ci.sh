@@ -25,7 +25,13 @@ for p in .claude/settings.local.json .claude/agents/x.md .claude/hooksx/a .claud
   [ "$(scope "$p")" = true ] || die "$p（.claude/ の skill・フックでないもの）で false"
 done
 grep -q '\.claude' .dockerignore && die ".claude/ を image に入れるなら image-scope.sh も直す"
-grep -q 'COPY .*\.claude' image/Dockerfile && die ".claude/ を image に写すなら image-scope.sh も直す"
+# 写し元に repo の .claude/ がある COPY・ADD だけを拾う（写し先の /opt/andon-home/.claude は repo の .claude/ と別のもの）
+claude_src='^(COPY|ADD)[[:space:]].*[[:space:]](\./)?\.claude(/|[[:space:]]|$)'
+grep -qE "$claude_src" image/Dockerfile && die ".claude/ を image に写すなら image-scope.sh も直す"
+grep -qE "$claude_src" <<<'COPY --chown=andon:andon .claude/settings.json /opt/andon-home/.claude/settings.json' \
+  || die "COPY .claude/ の否定が何も見ていない"
+! grep -qE "$claude_src" <<<'COPY image/claude/settings.json /opt/andon-home/.claude/settings.json' \
+  || die "COPY の写し先の .claude を写し元と読む"
 # yomiyasu の許可の一覧: image に入らないので一覧だけの変更で image を焼かない。名前の似た別の置き場は知らないパス
 [ "$(scope .yomiyasu-words/allow.txt)" = false ] || die ".yomiyasu-words/ の一覧だけで true"
 [ "$(scope .yomiyasu-wordsx/allow.txt)" = true ] || die ".yomiyasu-words/ でない名前の似た置き場で false"
