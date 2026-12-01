@@ -87,7 +87,7 @@ func runCollect(l *ledger, limit int, stdout, _ io.Writer) error {
 		return err
 	}
 	if len(items) > limit {
-		return limitError{limit}
+		return limitError{limit: limit, total: len(items)}
 	}
 	repos, err := l.repos()
 	if err != nil {

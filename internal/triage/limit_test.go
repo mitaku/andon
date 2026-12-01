@@ -1,11 +1,15 @@
 package triage
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -151,5 +155,62 @@ func TestProjectMaxIssues(t *testing.T) {
 	commit(other, base+`, "chief_of_staff": {"triage_max_issues": 5}}`)
 	if _, err := got(); err == nil || !strings.Contains(err.Error(), "owner でない") {
 		t.Fatalf("owner でない author の値を通した: %v", err)
+	}
+}
+
+// 項目が上限を超えたとき、collect は止まりながら全件の数と取り直す --limit を理由の行に出す。担当は当て推量で
+// --limit を増やして打ち直さず、その数で打てば次の1回で全件を取れる。
+func TestCollectOverLimitNamesTheTotal(t *testing.T) {
+	dir := t.TempDir()
+	// hc を見つけない（端末一覧をセルの本物から読まない）。
+	t.Setenv("PATH", filepath.Join(dir, "nobin"))
+	const total = 1738
+	created := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02T15:04:05Z")
+	var list []string
+	for i := 1; i <= total; i++ {
+		list = append(list, fmt.Sprintf(`{"id": "T-%d", "title": "課題 %d", "status": "todo", "created": "%s"}`, i, i, created))
+	}
+	listPath := filepath.Join(dir, "list.json")
+	if err := os.WriteFile(listPath, []byte("["+strings.Join(list, ",")+"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cli := filepath.Join(dir, "kanban")
+	script := "#!/bin/sh\nwhile IFS= read -r ln; do printf '%s\\n' \"$ln\"; done < '" + listPath + "'\n"
+	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l := &ledger{cli: cli, root: dir, slug: "demo", dir: filepath.Join(dir, "kanban.d"), now: time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)}
+
+	var out strings.Builder
+	err := runCollect(l, DefaultLimit, &out, nil)
+	var le limitError
+	if !errors.As(err, &le) {
+		t.Fatalf("上限を超えたのに止まらない: %v", err)
+	}
+	msg := le.Error()
+	for _, want := range []string{"上限 50 を超えた", fmt.Sprintf("全 %d 件", total), fmt.Sprintf("--limit %d", total)} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("理由の行に %q が無い: %s", want, msg)
+		}
+	}
+	if out.Len() != 0 {
+		t.Errorf("上限を超えたのに出した: %s", out.String())
+	}
+
+	// 理由の行が名指す --limit で打てば、次の1回で全件を取れる。
+	m := regexp.MustCompile(`--limit ([0-9]+)`).FindStringSubmatch(msg)
+	if m == nil {
+		t.Fatalf("理由の行が --limit の値を名指さない: %s", msg)
+	}
+	n, _ := strconv.Atoi(m[1])
+	if err := runCollect(l, n, &out, nil); err != nil {
+		t.Fatalf("理由の行の --limit %d で取れない: %v", n, err)
+	}
+	var got Collected
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != total {
+		t.Errorf("取れた項目 %d 件（want %d）", len(got.Items), total)
 	}
 }

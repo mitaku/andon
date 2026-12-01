@@ -30,6 +30,22 @@ step "tr-collect: andon triage collect --help を打つ" "$andon" triage collect
 grep -q '^プロジェクト: --project <slug>' "$tmp/step.out" && ! grep -q 'projects/<slug>/ .*で打つ' "$tmp/step.out" \
   && ok "tr-collect: --help は --project の行を持ち、projects/<slug>/ で打つと言わない" \
   || fail "tr-collect: --help に --project の行が無いか、projects/<slug>/ で打つと言う"
+# tr-limit: 項目が上限を超えると、終了コード 4 の理由の行が全件の数と取り直す --limit を言い、その数で打てば次の1回で全件が出る
+all=$(jq '.items | length' "$(lib "$t1")/items.json" 2>/dev/null)
+step "tr-limit: 上限 1 で andon triage collect を打つ" "$andon" triage collect --limit 1
+rc=$?
+told=$(grep -o -- '--limit [0-9]*' "$tmp/step.out" | sed -n '1s/--limit //p')
+if [ "$rc" = 4 ] && [ -n "$all" ] && grep -qF "全 $all 件" "$tmp/step.out" && [ "$told" = "$all" ]; then
+  ok "tr-limit: 上限を超えると終了コード 4 で、理由の行が全件の数 $all と --limit $told を言う"
+else
+  fail "tr-limit: 終了コード $rc の理由の行が、全件の数 $all と取り直す --limit を言わない"
+fi
+if [ -n "$told" ] && step "tr-limit: 理由の行の --limit $told で打ち直す" "$andon" triage collect --limit "$told" \
+  && jq -e --argjson n "$all" '.items | length == $n' "$tmp/step.out" >/dev/null; then
+  ok "tr-limit: 理由の行の --limit で打ち直すと、次の1回で全件 $all が出る"
+else
+  fail "tr-limit: 理由の行の --limit で打ち直しても全件が出ない"
+fi
 key() { jq -r --arg t "$run の問い $1" '.items[] | select(.kind == "question" and (.text | endswith($t))) | .key' "$(lib "$t1")/items.json"; }
 k1=$(key 1) k2=$(key 2) k3=$(key 3)
 why="$run 急がない。答えを待つ仕事が無い"
