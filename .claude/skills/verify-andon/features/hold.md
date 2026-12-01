@@ -14,6 +14,7 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
   - 見るファイル: `internal/ledger/ledger.go`
 - `hd-unhold` Chief of Staff が外すと `hold` が消え、印は書かない。外したあとは「止めていない」と返す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/hold.go`
+  - 照らす条件 1: `internal/issue/hold.go` の `unhold`。止めている課題の `hold` を消し、「止めを外した（理由の課題 <id>）」を出す
 - `hd-dispatch-hold` `merge: auto` の課題を gate の前に止めると、dispatcher の巡は gate を回さず、マージもしない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/hold.go`、`internal/issue/merge.go`
 - `hd-dispatch-release` 止めを外すと、次の巡で gate が回り、approve で dispatcher がマージする（`hd-dispatch-hold` の対照）。見る道: 検証の担当だけ。

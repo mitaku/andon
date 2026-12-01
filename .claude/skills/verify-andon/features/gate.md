@@ -25,7 +25,7 @@
   - 見るファイル: `internal/gate/carry.go`、`internal/gate/gate.go`、`internal/issue/merge.go`、`internal/issue/finish.go`
 - `gt-settle-base` オーナーが既定の branch でない base（前の課題の branch）にマージした PR の課題を、settle が片付けず、通知 `merged`（`held` に「PR が既定の branch でない base（<base>）にマージされた」）を Chief of Staff に 1 回届ける（ADR-0067 決めたこと 15）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`process/states/human-merge.yaml`
-- `gt-queue` 当てたあと、仕組みが働く repo の予約（GitHub の自動マージ）のある PR を、settle の 1 分に 1 回の読みが列に入れ、遅れていて順が一番前の 1 本にだけ取り込み（`update-branch`）を打ち、その課題の `library/reserved.json` に予約の時刻と待っているもの（`order`・`checks`・`main`・`conflict`）を書く。生きていてはいけない予約（`review` にいない・止めている・gate がその head を通していない）は外し、dispatcher のログに「予約を外した（<理由>。ADR-0068 決めたこと 11）」の行が出る。gate は初めて通す head に緑の印を書く前に予約を外す。`andon issue finish` はマージせずにやめる課題の予約を外す（ADR-0068 決めたこと 6・7・10・11・12・13）。見る道: Chief of Staff が試しの課題を起動して PR に予約を入れ、検証の担当がログと控えを読む。
+- `gt-queue` 当てたあと、仕組みが働く repo の予約（GitHub の自動マージ）のある PR を、settle の 1 分に 1 回の読みが列に入れ、遅れていて順が一番前の 1 本にだけ取り込み（`update-branch`）を打ち、その課題の `library/reserved.json` に予約の時刻と待っているもの（`order`・`checks`・`main`・`conflict`）を書く。生きていてはいけない予約（`review` にいない・止めている・gate がその head を通していない）は外し、dispatcher のログに「予約を外した（<理由>。ADR-0068 決めたこと 11）」の行が出る。gate は初めて通す head に緑の印を書く前に予約を外す。`andon issue finish` はマージせずにやめる課題の予約を外す（ADR-0068 決めたこと 6・7・10・11・12・13）。試しの課題の PR には Chief of Staff かオーナーが予約を入れる。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/gate/reserve.go`、`internal/issue/reserve.go`、`internal/issue/settle.go`、`internal/contract/settle.go`、`internal/gate/ruleset.go`、`internal/gate/gate.go`、`internal/issue/finish.go`、`internal/issue/merge.go`、`internal/dispatcher/route.go`、`process/states/human-merge.yaml`
 
 ## 辿り着き方（利用者から）
@@ -59,6 +59,7 @@
 - `package/gate.json`
 - `internal/issue/merge.go`
 - `internal/issue/settle.go`
+- `internal/issue/reserve.go`
 - `internal/dispatcher/route.go`
 - `internal/contract/merge.go`
 - `process/states/gate.yaml`

@@ -1239,6 +1239,7 @@ EOF
   sj hold
   [ "$jrc" = 1 ] && grep -qF 'FAIL hd-unhold' <<<"$jout" && grep -qF 'FAIL hd-dispatch-hold' <<<"$jout" && grep -qF 'FAIL hd-dispatch-release' <<<"$jout" \
     && grep -qF 'FAIL hd-dispatch-discard' <<<"$jout" || die "hold: dispatcher run を知らず止めを外さない andon で、hd-unhold か hd-dispatch-* が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL hd-unhold' <<<"$jout" || die "hold: issue unhold が止めを外さず何も出さない andon で hd-unhold が落ちない（照らす条件 hd-unhold 1。$jrc）: $jout"
   sj create
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-create' <<<"$jout" || die "create: dispatcher を andon dispatcher で起動する andon で、cr-create が落ちない（$jrc）: $jout"
   ok "verify-andon: 名前を変える前の andon を真似ると、ow-old-name・ow-anywhere・hd-unhold・hd-dispatch-*・cr-create は ok にならない"

@@ -423,7 +423,8 @@ rep0=$head
 reserve() { jq '.autoMergeRequest = {enabledAt: "2026-12-01T00:00:00Z"}' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"; }
 rm -f "$lib/gate/$rep0.json" "$tmp/gh/posted"; reserve
 got=$(gate "$id"); expect 0 approve   # 報告の commit の判定を書く（引き継ぐ元）
-dl=$(grep -n '^disable$' "$tmp/gh/posted" | cut -d: -f1); sl=$(grep -n "status .*statuses/$rep0 .*state=success" "$tmp/gh/posted" | cut -d: -f1)
+lineof() { { grep -n "$1" "$tmp/gh/posted" || true; } | sed -n '1s/:.*//p'; }   # 当たらなければ空（pipefail で黙って落ちない）
+dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$rep0 .*state=success")
 [ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
     die "初めて通す head の緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"
 grep -q '緑の印を書く前に PR https://github.com/example/app/pull/7 の予約を外した' "$tmp/err" || die "予約を外したことを出していない: $(cat "$tmp/err")"
@@ -451,7 +452,7 @@ c1why=$(HC_TERMINAL_ID=t5 kanban add '取り込んだ課題を止めた理由' -
 HC_TERMINAL_ID=t5 kanban set "$id" "hold=$c1why" >/dev/null; HC_TERMINAL_ID=t5 kanban set "$id" hold= >/dev/null
 rm -f "$tmp/gh/posted"
 got=$(gate "$id"); expect 0 approve
-dl=$(grep -n '^disable$' "$tmp/gh/posted" | cut -d: -f1); sl=$(grep -n "status .*statuses/$c1 .*state=success" "$tmp/gh/posted" | cut -d: -f1)
+dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$c1 .*state=success")
 [ -n "$dl" ] && { [ -z "$sl" ] || [ "$dl" -lt "$sl" ]; } || die "通したあとに止めた課題で予約を外していない: $(cat "$tmp/gh/posted")"
 HC_TERMINAL_ID=t5 kanban done "$c1why" --force >/dev/null
 git -C "$tmp/wt" cat-file -e "$c1^{commit}" || die 'gate が取り込みの commit を担当の worktree へ取ってきていない'
