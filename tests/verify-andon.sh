@@ -648,7 +648,8 @@ EOF
   journey dispatcher-news
   [ "$jrc" = 0 ] || die "dispatcher-news: 届けた通知があるのに終了コード $jrc: $jout"
   # dn-idle の数え方: 通知 idle を届けた「回」（dispatcher が1度に渡した束）を数える。1つの束に idle が2つあっても1回で、idle の無い束は数えない。
-  # 控え（<slug>.json の idle）が無ければ ok にしない（dn-idle は未確認）。数え方を項目の数に戻すと、3 回になって落ちる
+  # 控え（<slug>.json の idle）が無ければ ok にしない（dn-idle は未確認）。数え方を項目の数に戻すと、3 回になって落ちる。
+  # この場面の変更は commit の本文に Verify-features: dn-idle と名指す（3c が地図の細かい機能の名前で照らす）
   dnsave=$(cat "$c/state/andon/dispatcher/v.delivered.jsonl")
   {
     echo "{$at, \"project\": \"v\", \"acked\": true, \"news\": [{\"issue\": \"V-0001\", \"kind\": \"review\"}]}"
