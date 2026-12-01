@@ -6,6 +6,10 @@
 
 - `tr-collect` `andon triage collect` が、片付いた担当の報告の「オーナーに聞くこと」を `question` の項目として出す。`andon triage collect --help` は `--project` の行を持ち、どこで打つかを言わない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/triage.go`、`internal/triage/collect.go`、`internal/triage/memory.go`、`internal/triage/signals.go`
+- `tr-limit` `andon triage collect` の項目が `--limit` を超えると、何も出さずに終了コード 4 で止まり、理由の行が全件の数と取り直す `--limit` を言う。トリアージの担当はその数で打てば、次の1回で全件を取れる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/triage.go`、`internal/triage/collect.go`
+  - 照らす条件 1: `internal/triage/triage.go` の `Error`。limitError の理由の行は、全件の数と、その数の `--limit` を言う
+  - 照らす条件 2: `internal/triage/collect.go` の `runCollect`。理由の行の `--limit` で打ち直すと、全件が出る
 - `tr-kept` 前の回のトリアージが `keep` にした項目は、集め直すと `andon triage collect` の出力で `kept` に回の数を持ち、`keep` にしていない項目は `kept` を持たない。トリアージの担当はこれで、続けて `keep` の項目を報告の `## Next` の先頭に出す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/collect.go`
   - 照らす条件 1: `internal/triage/collect.go` の `withKept`。前の記録が keep にした key の項目は、kept に回の数を持つ
@@ -37,6 +41,7 @@
 
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh triage <検証する commit>` を打つ。切り離した kanban に、「オーナーに聞くこと」を持つ報告の片付いた担当の課題を 3 つと、トリアージの課題を 2 つ作る。Chief of Staff の端末は `tc`、担当の端末は `tw`。
 - **集める。** `tr-collect` の行に、`andon triage collect` の出力と 3 つの `question` の項目が出る。続く `tr-collect` の行に `andon triage collect --help` が出る。`ok   tr-collect` が2行見えれば動いた。
+- **上限を超える。** `tr-limit` の行に、`--limit 1` の `andon triage collect` の終了コード 4 と理由の行（全件の数と `--limit`）、その `--limit` で打ち直した出力が出る。`ok   tr-limit` が2行見えれば動いた。
 - **前の形を読む。** `tr-old-shape` の行に、`later` の無い `person` の断り（「person に later が無い」）と、`keep` だけの判定を `tw` で当てた記録の表が出る。`ok   tr-old-shape` が2行見えれば動いた。
 - **続けて keep を数える。** `tr-kept` の行に、`keep` だけの判定を当てたあとの `andon triage collect` の 3 つの `question` の項目と、その `kept` が出る。`ok   tr-kept` が2行見えれば動いた。
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。

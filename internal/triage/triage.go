@@ -144,7 +144,7 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 	case err == nil:
 		return 0
 	case errors.As(err, &le):
-		fmt.Fprintf(stderr, "andon triage: 項目が上限 %d を超えた（--limit を増やして収集する）\n", le.limit)
+		fmt.Fprintf(stderr, "andon triage: %v\n", le)
 		return exitLimit
 	case errors.As(err, &f):
 		fmt.Fprintf(stderr, "andon triage: %s\n", f.msg)
@@ -173,9 +173,13 @@ func projectMaxIssues(ws, slug string) (int, error) {
 	return *p.ChiefOfStaff.TriageMaxIssues, nil
 }
 
-type limitError struct{ limit int }
+// limitError は collect の項目が上限を超えたこと。total は伏せた分を除いた全件の数で、担当が当て推量で --limit を
+// 増やして打ち直さず、次の1回で全件を取れるように理由の行に出す。
+type limitError struct{ limit, total int }
 
-func (e limitError) Error() string { return fmt.Sprintf("over limit %d", e.limit) }
+func (e limitError) Error() string {
+	return fmt.Sprintf("項目が上限 %d を超えた（全 %d 件。全件は --limit %d で取れる）", e.limit, e.total, e.total)
+}
 
 type ledger struct {
 	cli     string

@@ -106,10 +106,18 @@ jq -e --arg a "$answered" --arg w "$answered_who" 'all(.[]; .from != $a and .fro
 jq -e --arg b "$broken" '[.[]|select(.kind=="unreadable").from] == [$b]' "$tmp/items" >/dev/null
 echo 'ok collect: a settled person issue without a report is not unreadable'
 set +e
-"$script" triage collect --limit 1 >/dev/null 2>&1; rc=$?
+"$script" triage collect --limit 1 > "$tmp/over" 2> "$tmp/over.err"; rc=$?
 set -e
-[[ $rc == 4 ]]
+[[ $rc == 4 && ! -s $tmp/over ]] || die "上限を超えて止まらないか、項目を出した（rc=$rc）"
 echo 'ok limit: exit 4'
+# 上限を超えた回の理由の行は、全件の数と取り直す --limit を名指す。担当はその数で打てば、次の1回で全件を取れる。
+all=$(jq length "$tmp/items")
+told=$(grep -o -- '--limit [0-9]*' "$tmp/over.err" | sed -n '1s/--limit //p')
+grep -qF "（全 $all 件。" "$tmp/over.err" && [[ "$told" == "$all" ]] \
+  || die "上限を超えた理由の行が全件の数 $all とその数の --limit を名指さない: $(cat "$tmp/over.err")"
+collect "$tmp/retry" --limit "$told"
+[[ $(jq length "$tmp/retry") == "$all" ]] || die "理由の行の --limit $told で全件 $all を取れない"
+echo 'ok limit: the reason names the total and the --limit that gets every item'
 triage=$(kanban add triage)
 mkdir -p "kanban/issues/$triage/library"
 file=kanban/issues/$triage/library/decisions.json
