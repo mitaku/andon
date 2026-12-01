@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -64,11 +65,20 @@ func TestTemplatesPassToolsEnv(t *testing.T) {
 // （Gmail・Drive など。役は使わない）の道具の定義を要求から外す。外さないと最初の呼び出しの3割を占める。
 const claudeHead = "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false claude "
 
-// dropsConnectors は行が Claude Code を起動する env に ENABLE_CLAUDEAI_MCP_SERVERS=false を渡すか。
-// シェルの注釈（空白の後ろの #）より後ろは走らないので見ない。
+// claudeLineRe は Claude Code を起動する行（launchLines の "<ファイル>: " つき）の形。頭は session を読んで claudeHead の env で
+// claude を起動する1つの command に固定し、claude の後ろは旗と値の字だけにする（注釈・区切り・引用符・展開を許さない）。
+// 後ろの session の句（${s:+--session-id "$s"} か --resume "$s"）は dropsConnectors が先に外す。
+var claudeLineRe = regexp.MustCompile(`^[a-z0-9-]+\.md: (command|resume): s=\$\(andon issue session\); ` +
+	regexp.QuoteMeta(claudeHead) + `[A-Za-z0-9 ./_=:-]*$`)
+
+// dropsConnectors は行が、役の claude を起動する env に ENABLE_CLAUDEAI_MCP_SERVERS=false を渡し、ほかで上書きしないか。
+// 字面の部分一致では、注釈・前に置いた別の command・引用符の中に書いた行も通るので、行の全体を形に照らす。
+// claude の設定（--settings の env）は環境変数を上書きしうるので、--settings を渡す行も通さない。
 func dropsConnectors(l string) bool {
-	code, _, _ := strings.Cut(l, " #")
-	return strings.Contains(code, claudeHead)
+	code := strings.TrimSuffix(strings.TrimSuffix(l, ` ${s:+--session-id "$s"}`), ` --resume "$s"`)
+	return claudeLineRe.MatchString(code) &&
+		strings.Count(l, "ENABLE_CLAUDEAI_MCP_SERVERS") == 1 &&
+		!strings.Contains(code, "--settings")
 }
 
 // Claude Code を起動する 13 行（担当・レビュアー・Chief of Staff・Chief Engineer）が、どれも claude.ai のコネクタを外す。
@@ -89,6 +99,18 @@ func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 			strings.Replace(bare, " claude ", " claude ENABLE_CLAUDEAI_MCP_SERVERS=false ", 1),
 			strings.Replace(l, "ENABLE_CLAUDEAI_MCP_SERVERS=false", "ENABLE_CLAUDEAI_MCP_SERVERS=true", 1),
 			bare + " # " + claudeHead,
+			bare + "\t# " + claudeHead,     // タブの後ろの注釈
+			bare + ";#" + claudeHead,       // ; の後ろの注釈
+			bare + " '" + claudeHead + "'", // 引用符に入れて claude の引数にした
+			// 前に置いた使い捨ての command だけが持ち、役の claude は持たない
+			strings.Replace(bare, "; env ", "; "+claudeHead+"--version >/dev/null; env ", 1),
+			// 後ろで claude の設定から上書きした
+			strings.Replace(l, " claude ", ` claude --settings {"env":{"ENABLE_CLAUDEAI_MCP_SERVERS":"true"}} `, 1),
+			// 同じ道の変種: && で並べた後ろの command・二重引用符・バッククォート・引用符の要らない --settings
+			bare + " && " + claudeHead + "--version",
+			bare + ` "` + claudeHead + `"`,
+			bare + " `" + claudeHead + "`",
+			strings.Replace(l, " claude ", " claude --settings=/tmp/env.json ", 1),
 		} {
 			if dropsConnectors(broken) {
 				t.Errorf("外さない行を通した: %s", broken)
