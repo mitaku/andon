@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,9 +68,10 @@ const claudeHead = "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_S
 
 // claudeLineRe は Claude Code を起動する行（launchLines の "<ファイル>: " つき）の形。頭は session を読んで claudeHead の env で
 // claude を起動する1つの command に固定し、claude の後ろは旗と値の字だけにする（注釈・区切り・引用符・展開を許さない）。
+// カンマは --disallowedTools の値で道具の名前を区切る字で、shell には特別な意味が無い。
 // 後ろの session の句（${s:+--session-id "$s"} か --resume "$s"）は dropsConnectors が先に外す。
 var claudeLineRe = regexp.MustCompile(`^[a-z0-9-]+\.md: (command|resume): s=\$\(andon issue session\); ` +
-	regexp.QuoteMeta(claudeHead) + `[A-Za-z0-9 ./_=:-]*$`)
+	regexp.QuoteMeta(claudeHead) + `[A-Za-z0-9 ,./_=:-]*$`)
 
 // dropsConnectors は行が、役の claude を起動する env に ENABLE_CLAUDEAI_MCP_SERVERS=false を渡し、ほかで上書きしないか。
 // 字面の部分一致では、注釈・前に置いた別の command・引用符の中に書いた行も通るので、行の全体を形に照らす。
@@ -119,5 +121,119 @@ func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 	}
 	if n != 13 {
 		t.Errorf("Claude Code を起動する行が %d 行（13 行のはず。足したなら同じ並びを渡して数を直す）", n)
+	}
+}
+
+// workerSkill は担当とレビュアーの Claude Code の行が system prompt に足す skill。この句を持つ行を担当とレビュアーの行と読む。
+const workerSkill = "--append-system-prompt-file /opt/andon/skills/worker/SKILL.md"
+
+// unusedTools は担当とレビュアーが使わない組み込みの道具。--disallowedTools で外すと、道具の定義が要求ごとに入らなくなる
+// （Claude Code 2.1.333 の対話の起動で 33 本・約 15.7 万バイトが 11 本・約 2.8 万バイトに減る）。
+// 担当はオーナーに直接聞かず（AskUserQuestion）、ほかのセッションへ送らず（SendMessage・ListAgents・SendToProject）、
+// 自分の worktree の外へ出ず（EnterWorktree）、予約や裏の起動を置かない（Cron・ScheduleWakeup・RemoteTrigger・Workflow）。
+// EndConversation は --disallowedTools で外れないので載せない。
+var unusedTools = []string{
+	"Artifact", "ArtifactComments", "ArtifactData", "AskUserQuestion",
+	"CronCreate", "CronDelete", "CronList", "DesignSync",
+	"EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
+	"ListAgents", "McpTaskCheck", "NotebookEdit", "PushNotification",
+	"RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendFeedback",
+	"SendMessage", "SendToProject", "SendToProjectContext", "Workflow",
+}
+
+// keptTools は担当とレビュアーが使う道具で、外すと作業が止まる。worker skill が名指すもの（Agent・Bash・Read・Edit・Write・Skill）と、
+// 担当が 2026-11 の 14 日に呼んだもの（Monitor・TaskStop・WebSearch・WebFetch）と、ほかを読み込む ToolSearch。
+var keptTools = []string{"Agent", "Bash", "Edit", "Read", "Write", "Skill", "ToolSearch", "TaskStop", "Monitor", "WebFetch", "WebSearch"}
+
+// dropsUnusedTools は担当とレビュアーの行が、claude の旗の --disallowedTools 1つで unusedTools をちょうど外し、
+// 使う道具を外さないか。値の後ろは次の旗か行の終わりで、ほかの語を値として飲ませない。
+// 道具の一覧を絞る旗（--tools）と、ほかの名前の同じ旗（--disallowed-tools）は通さない。
+func dropsUnusedTools(l string) error {
+	if !dropsConnectors(l) {
+		return fmt.Errorf("行の形が claude の起動の形でない")
+	}
+	code := strings.TrimSuffix(strings.TrimSuffix(l, ` ${s:+--session-id "$s"}`), ` --resume "$s"`)
+	args := strings.Fields(code[strings.Index(code, claudeHead)+len(claudeHead):])
+	at := -1
+	for i, a := range args {
+		name, _, _ := strings.Cut(a, "=")
+		switch name {
+		case "--disallowedTools":
+			if at >= 0 || strings.Contains(a, "=") {
+				return fmt.Errorf("--disallowedTools が1つの値の旗でない")
+			}
+			at = i
+		case "--disallowed-tools", "--tools":
+			return fmt.Errorf("%s で道具を変えている", name)
+		}
+	}
+	if at < 0 || at+1 >= len(args) {
+		return fmt.Errorf("--disallowedTools が無い")
+	}
+	if at+2 < len(args) && !strings.HasPrefix(args[at+2], "--") {
+		return fmt.Errorf("--disallowedTools の値の後ろに旗でない語 %q がある", args[at+2])
+	}
+	got := strings.Split(args[at+1], ",")
+	seen := map[string]bool{}
+	for _, n := range got {
+		if seen[n] {
+			return fmt.Errorf("%s を2度外している", n)
+		}
+		seen[n] = true
+	}
+	for _, k := range keptTools {
+		if seen[k] {
+			return fmt.Errorf("使う道具 %s を外している", k)
+		}
+	}
+	for _, u := range unusedTools {
+		if !seen[u] {
+			return fmt.Errorf("使わない道具 %s を外していない", u)
+		}
+	}
+	if len(got) != len(unusedTools) {
+		return fmt.Errorf("外す道具が %d 本（%d 本のはず）", len(got), len(unusedTools))
+	}
+	return nil
+}
+
+// 担当とレビュアーの Claude Code の 10 行が、どれも使わない組み込みの道具を外し、使う道具を残す。
+// Chief of Staff と Chief Engineer の行は見ない（使う道具が違う）。
+func TestWorkerTemplatesDropUnusedTools(t *testing.T) {
+	n := 0
+	for _, l := range launchLines(t) {
+		if !strings.Contains(l, " claude ") || !strings.Contains(l, " "+workerSkill+" ") {
+			continue
+		}
+		n++
+		if err := dropsUnusedTools(l); err != nil {
+			t.Errorf("使わない道具の外し方が違う（%v）: %s", err, l)
+		}
+		// 検査が当たる場合があること: 外さない・1本足りない・使う道具も外す・2度目の旗で使う道具を外す・別名の旗・
+		// 一覧を絞る旗・値の後ろに語を置く・= で書いた旗・同じ道具を2度書いて数を合わせた行は落ちる
+		list := strings.Join(unusedTools, ",")
+		flag := " --disallowedTools " + list + " "
+		for _, broken := range []string{
+			strings.Replace(l, flag, " ", 1),
+			strings.Replace(l, list, strings.TrimSuffix(list, ",Workflow"), 1),
+			strings.Replace(l, list, list+",Agent", 1),
+			strings.Replace(l, list, "Bash,"+list, 1),
+			strings.Replace(l, " "+workerSkill, " --disallowedTools Read "+workerSkill, 1),
+			strings.Replace(l, " "+workerSkill, " --disallowed-tools Read "+workerSkill, 1),
+			strings.Replace(l, " "+workerSkill, " --tools Bash "+workerSkill, 1),
+			strings.Replace(l, flag, " --disallowedTools "+list+" Read ", 1),
+			strings.Replace(l, flag, " --disallowedTools="+list+" ", 1),
+			strings.Replace(l, list, strings.Replace(list, "Workflow", "Artifact", 1), 1),
+		} {
+			if broken == l {
+				t.Fatalf("壊した写しが元と同じ（置き換えが当たっていない）: %s", l)
+			}
+			if dropsUnusedTools(broken) == nil {
+				t.Errorf("外し方の違う行を通した: %s", broken)
+			}
+		}
+	}
+	if n != 10 {
+		t.Errorf("担当とレビュアーの Claude Code の行が %d 行（10 行のはず。足したなら同じ旗を渡して数を直す）", n)
 	}
 }
