@@ -34,8 +34,15 @@ type PageRead struct {
 	Reads int    `json:"reads"`
 }
 
-// wikiPath は wiki の置き場からの相対パスになる文字の並び（.md で終わる。後ろがパスの文字なら別の名前〈a.md.bak・a.mdx〉なので捨てる）。
-const wikiPath = `((?:[A-Za-z0-9_.@+-]+/)*[A-Za-z0-9_.@+-]+\.md)([A-Za-z0-9_.@+-]?)`
+// wikiPath は wiki の置き場からの相対パスになる文字の並び（.md で終わる）。名前の字は ASCII のパスの文字と、ASCII の外の
+// 文字・結合の印・数字と中黒（topics/日本語.md・topics/検査・手順.md）。ほかの句読点・括弧・空白は名前に入れない
+// （「wiki/topics/a.md」の括弧は文の字）。
+// .md の後ろが ASCII のパスの文字なら別の名前〈a.md.bak・a.mdx〉なので捨てる。後ろが日本語の文字なら、空白を置かない
+// 文の続き（wiki/topics/a.mdを読む）として数える。そのため名前は最初の .md で切る（a.mdとwiki/topics/b.md を 1 つの名前に読まない）。
+const wikiPath = `((?:` + wikiChar + `+?/)*?` + wikiChar + `+?\.md)([A-Za-z0-9_.@+-]?)`
+
+// wikiChar は wiki のページのパスの名前の字 1 つ。
+const wikiChar = `[A-Za-z0-9_.@+\p{L}\p{M}\p{N}・-]`
 
 // relWiki は wiki/ から始まる相対パス（パスの文字でない文字のあと。docs/wiki/ のような別の置き場の wiki/ は数えない）。
 var relWiki = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@+/~-])wiki/` + wikiPath)

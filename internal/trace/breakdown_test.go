@@ -186,6 +186,12 @@ func TestWikiRefs(t *testing.T) {
 		{"「wiki/topics/b.md」を読む", "topics/b.md", false},
 		{"/cell/wiki/topics/a.mdx と /cell/wiki/topics/.md", "", false},
 		{"/cell/wiki/topics/a.md.bak と /cell/wiki/topics/a.md-old と /cell/wiki/topics/.hidden.md", "", false},
+		// 日本語の名前のページ。名前の後ろに続く ASCII のパスの文字は別の名前、日本語の文字は文の続き
+		{"wiki/topics/日本語.md と /cell/wiki/entities/オーナー.md（読む）", "entities/オーナー.md topics/日本語.md", false},
+		{"「wiki/sources/\u30ab\u3099行.md」と /cell/wiki/topics/第2章.md と（wiki/topics/検査・手順.md）", "sources/\u30ab\u3099行.md topics/検査・手順.md topics/第2章.md", false},
+		{"次はwiki/topics/a.mdとwiki/topics/日本語.mdを読む（wiki/topics/x）とwiki/topics/b.md", "topics/a.md topics/b.md topics/日本語.md", false},
+		{"/cell/wiki/topics/日本語.md.bak と /cell/wiki/topics/日本語.mdx と /cell/wiki/topics/日本語.md-old", "", false},
+		{"docs/wiki/topics/日本語.md と /cell/wiki/raw/日本語.md と /cell/wiki/topics/.日本語.md", "", false},
 	} {
 		pages, index := WikiRefs(c.text, "/cell/wiki")
 		if strings.Join(pages, " ") != c.pages || index != c.index {
