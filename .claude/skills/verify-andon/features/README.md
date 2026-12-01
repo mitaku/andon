@@ -8,6 +8,7 @@
 - 先に `bash .claude/skills/verify-andon/scripts/doctor.sh` を打ち、終了コード 0 を確かめる。
 - 1機能は `bash .claude/skills/verify-andon/scripts/drive.sh <機能> <検証する commit>` の1回の呼び出しで、作る・動かす・片付ける・跡の確かめまで済む。手順を Bash の呼び出しに分けない（呼び出しごとに環境が戻り、後の呼び出しがセルの本物の kanban を見る）。
 - 証拠は `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh <機能> <検証する commit>` で撮る。出力がそのまま記録の `runs/<n>.log` になる。
+- `drive.sh` を経ずに道（`scripts/journeys/<機能>.sh`）だけを回すときは、`drive.sh` が渡す3つを自分で渡す。`VERIFY_TMP` は一時の置き場、`VERIFY_RUN` は記録の番号（跡の印）、`VERIFY_REPO` は repo の根。本物の記録を読む道は `VERIFY_COMMIT` も要る（省くと今当たっている commit の期間を読む）。例: `VERIFY_COMMIT=<検証する commit> VERIFY_TMP=$(mktemp -d) VERIFY_RUN=verify-gate-$$ VERIFY_REPO=$(git rev-parse --show-toplevel) bash .claude/skills/verify-andon/scripts/journeys/gate.sh`
 
 ## 動かし方の2つの形
 
