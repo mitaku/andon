@@ -33,13 +33,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
-skill=.claude/skills/verify-andon self=true deep=true only= live=true
+skill=.claude/skills/verify-andon self=true deep=true only= only_given=false live=true
 usage='使い方: bash tests/verify-andon.sh [--shape | --only <細かい機能>[,<細かい機能>…]] [--skill <skill の置き場>]'
 while [ $# -gt 0 ]; do
   case $1 in
     --skill) skill=${2:?--skill に skill の置き場が無い}; self=false; shift 2 ;;
     --shape) deep=false; shift ;;
-    --only) only=$(tr ',' '\n' <<<"${2:?--only に細かい機能の名前が無い}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | { grep . || true; } | sort -u); shift 2 ;;
+    --only) only_given=true only=$(tr ',' '\n' <<<"${2:?--only に細かい機能の名前が無い}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | { grep . || true; } | sort -u); shift 2 ;;
     *) echo "$usage（知らない引数: $1）" >&2; exit 2 ;;
   esac
 done
@@ -47,6 +47,8 @@ done
 names_of() { for f in "$1"/features/*.md; do [ "${f##*/}" = README.md ] || sed -n '/^## 細かい機能$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p'; done | sort -u; }
 # words_in: stdin の行から、細かい機能の名前の形の語（英小文字と数字を - でつないだもの）を1行1つで出す
 words_in() { grep -oE '[a-z0-9]+(-[a-z0-9]+)+' || true; }
+# --only に名前が1つも無い（--only ,）なら、絞らない回に黙って戻さず断る
+if [ "$only_given" = true ] && [ -z "$only" ]; then echo "$usage（--only に細かい機能の名前が無い）" >&2; exit 2; fi
 if [ -n "$only" ]; then
   if [ "$deep" = false ] || [ "$self" = false ]; then echo "$usage（--only は --shape・--skill と一緒に使えない）" >&2; exit 2; fi
   unknown=$(grep -vxF -f <(names_of "$skill") <<<"$only" || true)
@@ -626,15 +628,22 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   { [ "$rc" = 0 ] || [ "$rc" = 1 ]; } && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" \
     && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" || die "--shape が 5〜7 を回さずに終わらない（rc $rc）: $out"
   # --only は、7 のうち名指した細かい機能の名前が出る場面だけで道を回し、5 とほかの場面の ok を出さず、8 を名指した分だけ見る。
+  # 照らす条件の表を持つ dn-corrections（2 行）も名指し、表の行を名指した分に絞ることも見る。
+  # 本物の地図に誤りがあれば内側の回も地図の誤りで 1 になる。そのときも止めず（外側の回が 7・8 の誤りまで並べるため）、
+  # 地図の誤りの件数の行で終わったこと（die で止まっていないこと）を見る。8 の数は内側が 0 で終わったときだけ見る
   # 否定の grep が当たる場合があること: ほかの場面（dn-signal）の ok の文がこの検査のシェルに在る
   grep -qE '^  ok "verify-andon: dn-signal は、通知の detail に載った release' "$0" || die "dn-signal の場面の ok の文が読めない（--only の否定の grep が何も見ない）"
-  rc=0; out=$(bash "$0" --only gt-answer 2>&1) || rc=$?
-  [ "$rc" = 0 ] && grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" && grep -qF '名指した細かい機能（gt-answer）の名前が出ない' <<<"$out" \
-    && grep -qF '7 に当たる場合を持つものは 1 件で、ほかは前からの控え 0 件（--only で名指した分）' <<<"$out" \
+  rc=0; out=$(bash "$0" --only gt-answer,dn-corrections 2>&1) || rc=$?
+  { { [ "$rc" = 0 ] && grep -qF '7 に当たる場合を持つものは 2 件で、ほかは前からの控え 0 件（--only で名指した分）' <<<"$out" \
+    && grep -qF '照らす条件の表は 2 行で' <<<"$out"; } || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
+    && grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" && grep -qF 'ok   verify-andon: dispatcher-news の dn-corrections は、印が' <<<"$out" \
+    && grep -qF '名指した細かい機能（dn-corrections gt-answer）の名前が出ない' <<<"$out" \
     && ! grep -qF 'ok   verify-andon: dn-signal は' <<<"$out" && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" \
-    || die "--only gt-answer が、gt-answer の場面だけを回して 8 を名指した分だけ見て 0 で終わらない（rc $rc）: $out"
+    || die "--only gt-answer,dn-corrections が、その場面だけを回して 8 を名指した分だけ見て、0 か地図の誤りの 1 で終わらない（rc $rc）: $out"
   rc=0; out=$(bash "$0" --only gt-answer,gt-nosuch 2>&1) || rc=$?
   [ "$rc" = 2 ] && grep -qF '細かい機能が地図に無い: gt-nosuch' <<<"$out" || die "--only が地図に無い細かい機能を使い方の誤り 2 で断らない（rc $rc）: $out"
+  rc=0; out=$(bash "$0" --only , 2>&1) || rc=$?
+  [ "$rc" = 2 ] && grep -qF '細かい機能の名前が無い' <<<"$out" || die "--only に名前が無いのに使い方の誤り 2 で断らない（rc $rc）: $out"
   ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る"
   ok "verify-andon: 地図のファイルを消す・無い command を名指す・無いパスを書く・設定を外す・drive.sh の commit を省ける書き方にする・足したファイルを見るファイルに名指さない・地図の外に package を置く・見るファイルの書き方を誤ると、この検査が落ちる"
 fi
