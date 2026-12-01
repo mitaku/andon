@@ -329,12 +329,20 @@ obj_env_for() {
   real=$(git -C "$1" rev-parse --path-format=absolute --git-path objects) || die "$1 のオブジェクトの置き場が読めない"
   obj_env=("GIT_OBJECT_DIRECTORY=$2/objects" "GIT_ALTERNATE_OBJECT_DIRECTORIES=$real")
 }
+#   一時ディレクトリの根（TMPDIR か /tmp）と自分の一時の置き場が作業ツリーの中にあれば、その下は数えない（並べて走る検査が作っては消す
+#   一時ファイルを git add が読みにいき、消えたファイルで落ちて揺れるため。tests/isolation と、担当が TMPDIR を worktree の中に置いた回）
 worktree_tree() {
-  local idx
+  local idx top d real
+  local -a skip=()
   [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
   idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
+  top=$(cd "$1" && pwd -P) || die "$1 に入れない"
+  for d in "${TMPDIR:-/tmp}" "$tmp"; do
+    real=$(cd "$d" 2>/dev/null && pwd -P) || continue
+    case "$real/" in "$top/"?*) skip+=(":(exclude,top)${real#"$top"/}") ;; esac
+  done
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
-  env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A . || die "$1 の commit していない変更を写しの index に入れられない"
+  env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${skip[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
 }
 # 今の木の読み方が何も見ていないことを避ける。試しの repo で、commit していない変更（index・作業ツリー・未追跡・消したファイル）を全部数え、
@@ -359,6 +367,24 @@ got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "
 [[ "$(find "$wt/.git/objects" -type f | sort)" == "$wtobjs" ]] || die "今の木を作るときに、repo のオブジェクトの置き場を書き換えた"
 [[ "$(cksum <"$wt/.git/index")" == "$wtidx" ]] || die "今の木を作るときに、repo の index を書き換えた"
 [ "$(env "${obj_env[@]}" git -C "$wt" show "$wttree:untracked")" = new ] || die "今の木の未追跡のファイルを、obj_env を渡した git show で読めない"
+# 一時ディレクトリの根（TMPDIR）が作業ツリーの中にあるとき（担当の worktree の中・tests/isolation の写し）、その下は数えない。
+#   並べて走る検査がそこに作っては消す一時ファイルを git add が読みにいき、消えたファイルで落ちる（揺れる）のを防ぐ
+mkdir -p "$wt/tmproot/sub" && echo x >"$wt/tmproot/sub/f" && echo x >"$wt/tmproot/keep"
+obj_env_for "$wt" "$tmp/wt-snap2"
+wttree=$(TMPDIR=$wt/tmproot worktree_tree "$wt" "$tmp/wt-snap2")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone staged untracked " ]] || die "今の木が、作業ツリーの中の一時ディレクトリの根（tmproot）の下を数える: $got"
+wttree=$(TMPDIR=$wt/tmproot/ worktree_tree "$wt" "$tmp/wt-snap2")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone staged untracked " ]] || die "今の木が、末尾に / の付いた一時ディレクトリの根（tmproot/）の下を数える: $got"
+ln -s "$wt/tmproot" "$tmp/wt-link"
+wttree=$(TMPDIR=$tmp/wt-link worktree_tree "$wt" "$tmp/wt-snap2")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone staged untracked " ]] || die "今の木が、symlink で指した一時ディレクトリの根の下を数える: $got"
+wttree=$(TMPDIR=$wt/tmproot/sub worktree_tree "$wt" "$tmp/wt-snap2")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone staged tmproot/keep untracked " ]] || die "今の木が、一時ディレクトリの根（tmproot/sub）の外の tmproot/keep を数えないか、根の下を数える: $got"
+rm -rf "$wt/tmproot"
 obj_env=()
 # 名指しの確かめが何も見ていないことを避ける（地図の写しは要らない。読んだ対で確かめる）
 gaps=$(named_gaps $'internal/issue/resume.go\ndocs/contract.md' '')
@@ -411,10 +437,11 @@ if [ "$self" = true ]; then
     code=$(for v in "${obj_env[@]}"; do export "${v?}"; done; code_files "$root" "$base" "$now" "$changed")
     gaps=$(named_gaps "$code" "$(git log --format=%B "$base..HEAD")")
     if [ -n "$gaps" ]; then
-      pending=
-      if [ -n "$dirty" ]; then
+      # 添えるのは、名指しが足りないファイルのうち commit していないものだけ（関係の無い未追跡のファイルを並べない）
+      pending= short=$(sed -n 's/ を変えたのに、それを見る細かい機能（.*$//p' <<<"$gaps" | grep -Fx -f <(printf '%s\n' "$dirty") || true)
+      if [ -n "$dirty" ] && [ -n "$short" ]; then
         pending="
-commit していない変更（$(tr '\n' ' ' <<<"$dirty" | sed 's/ $//')）も数えた。名指しは、その変更を入れる commit の本文に書く。commit したあとは bash tests/verify-andon.sh --shape で数秒で確かめ直せる"
+commit していない変更（$(tr '\n' ' ' <<<"$short" | sed 's/ $//')）も数えた。名指しは、その変更を入れる commit の本文に書く。commit したあとは bash tests/verify-andon.sh --shape で数秒で確かめ直せる"
       fi
       fail "変更ごとの名指しが足りない（変えた振る舞いを通る細かい機能を commit の本文の「Verify-features: <名前>, …」の行で名指す。下に並べた細かい機能の名前を写すだけでは済まない。説明を読み、変えた振る舞いを通るものを選ぶ。通るものが無ければ、同じ変更で細かい機能を足すか手順を直す。features/README.md の「変更ごとの名指し」）:
 $gaps$pending"
