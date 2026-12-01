@@ -38,7 +38,7 @@ else
 fi
 
 # worktree の置き場。wt と wt-2 は名前の頭が同じ別の worktree、wt/nested は wt の中の入れ子の worktree（.git のファイル）
-mkdir -p "$tmp/wt/tests" "$tmp/wt-2" "$tmp/wt/nested" "$tmp/sp ace/wt" "$tmp/plain"
+mkdir -p "$tmp/wt/tests" "$tmp/wt-2" "$tmp/wt/nested" "$tmp/sp ace/wt"
 git init -q "$tmp/wt"
 git init -q "$tmp/wt-2"
 echo 'gitdir: /nowhere' >"$tmp/wt/nested/.git"
@@ -111,7 +111,11 @@ deny "まだ無いフォルダの下の新しいファイル" "$lock" Write "$tm
 # 通す形
 pass "名前の頭が同じ別の worktree" "$lock" Edit "$tmp/wt-2/x.sh"
 pass "PWD の下の入れ子の worktree" "$lock" Edit "$tmp/wt/nested/x.sh"
-pass "worktree の外（一時の置き場）" "$lock" Write "$tmp/plain/x.txt"
+# 一時の置き場は tests/isolation では repo の写しの中にあり、そこではこの検査の台本が走っているので、どの .git の下でもない根の直下の
+# 無いパスで見る（フックはパスを作らない）
+outside=/andon-no-worktree-$$/x.txt
+if [ -e /.git ] || [ -e "${outside%/*}" ]; then ng "根に .git があるか ${outside%/*} が在り、worktree の外のパスを作れない"; fi
+pass "worktree の外（どの .git の下でもないパス）" "$lock" Write "$outside"
 out=$(jq -n --arg f "$tmp/wt/tests/a.sh" '{hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: $f}}' |
   ANDON_TEST_LOCK=$lock CLAUDE_PROJECT_DIR=$root /bin/sh -c "${hook_cmd:-false}" 2>/dev/null || true)
 if [ -n "$hook_cmd" ] && [ -z "$out" ]; then ok "通す: 書かない道具（Read）"; else ng "通さない: 書かない道具（Read）（出力: ${out:-フックが無い}）"; fi
