@@ -439,3 +439,32 @@ func TestRelatedTablePathsExist(t *testing.T) {
 		}
 	}
 }
+
+// 直す課題の依頼書の本文には、差分がレベル B・C なので Review: off でも worker skill §4 を通すというレビューの行が入る
+// （予約キーは既定の review=off で足すが、gate はレビューを求める）。オーナーの課題の依頼書には入れない。
+// 行の文は Chief of Staff の手引き retro.md の 5 が名指す文と同じ。
+func TestPlanBriefReviewLine(t *testing.T) {
+	const want = "レビュー: 差分はレベル B・C なので、Review: off でも worker skill の §4 を Review: on と同じに通す。"
+	plans := andonPlans()
+	lines := strings.Split(plans[0].Brief, "\n")
+	if plans[0].Who != "worker" || !slices.Contains(lines, want) {
+		t.Errorf("直す課題の依頼書にレビューの行が無い: %q", plans[0].Brief)
+	}
+	if i := slices.Index(lines, want); i < 1 || !strings.HasPrefix(lines[i-1], "守ること: ") {
+		t.Errorf("レビューの行が守ることの次に無い: %q", plans[0].Brief)
+	}
+	if plans[1].Who != "person" || strings.Contains(plans[1].Brief, "レビュー: ") {
+		t.Errorf("オーナーの課題の依頼書にレビューの行がある: %q", plans[1].Brief)
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", "package", "skills", "chief-of-staff", "playbooks", "retro.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := "「" + strings.TrimSuffix(want, "。") + "」"
+	if !strings.Contains(string(b), "`apply` は依頼書の本文に"+quoted+"の行を足す") {
+		t.Errorf("手引き retro.md が、apply がレビューの行を足すと書かない")
+	}
+	if strings.Contains(string(b), quoted+"と追記する") {
+		t.Errorf("手引き retro.md が、apply の足すレビューの行を Chief of Staff に追記させている")
+	}
+}
