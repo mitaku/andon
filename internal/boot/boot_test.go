@@ -644,6 +644,12 @@ func TestDropConnectors(t *testing.T) {
 		{"/home/u/.local/bin/claude --resume x", ConnectorsEnv + " /home/u/.local/bin/claude --resume x", ""},
 		{"cd /w && claude; claude -c", "cd /w && " + ConnectorsEnv + " claude; " + ConnectorsEnv + " claude -c", ""},
 		{"s=1; claude", "s=1; " + ConnectorsEnv + " claude", ""},
+		// 語ごと引用符で包んでも shell は claude を起動するので入れる
+		{`"claude" --model opus`, ConnectorsEnv + ` "claude" --model opus`, ""},
+		{`env A=1 '/home/u/.local/bin/claude' --resume "$s"`, `env A=1 ` + ConnectorsEnv + ` '/home/u/.local/bin/claude' --resume "$s"`, ""},
+		// hc は frontmatter を YAML として読まず、値をそのまま shell に渡す。値ごとの引用符は1語になり claude を起動しないので変えない
+		{`"claude --model opus"`, `"claude --model opus"`, ""},
+		{`'claude --resume "$s"'`, `'claude --resume "$s"'`, ""},
 		// セルが決めた値は変えない
 		{"env ENABLE_CLAUDEAI_MCP_SERVERS=true claude", "env ENABLE_CLAUDEAI_MCP_SERVERS=true claude", ""},
 		{head + ConnectorsEnv + " claude --model opus", head + ConnectorsEnv + " claude --model opus", ""},

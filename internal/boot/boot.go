@@ -357,8 +357,11 @@ func (e Env) templateFiles() (map[string]string, error) {
 // 環境変数。読ませると、コネクタの道具の定義が要求のたびに入る。
 const ConnectorsEnv = "ENABLE_CLAUDEAI_MCP_SERVERS=false"
 
-// claudeWord は command の中の claude を起動する語（パスつきでもよい）。前は行の頭か空白、後ろは空白・行の終わり・; & |。
-var claudeWord = regexp.MustCompile(`(^|\s)((?:[^\s;&|]*/)?claude)(\s|$|[;&|])`)
+// claudeWord は command の中の claude を起動する語（パスつきでもよい。語ごと引用符で包んだ "claude" と '/x/claude' も）。
+// 前は行の頭か空白、後ろは空白・行の終わり・; & |。
+// hc はプロファイルの frontmatter を YAML として読まず、行の command: の後ろをそのまま shell に渡す。
+// command: "claude --model opus" は引用符ごと1語になって claude を起動しないので、この語に当たらなくてよい。
+var claudeWord = regexp.MustCompile(`(^|\s)((?:"(?:[^\s;&|"]*/)?claude"|'(?:[^\s;&|']*/)?claude'|(?:[^\s;&|"']*/)?claude))(\s|$|[;&|])`)
 
 // assignWord は env か shell に渡す NAME=値 の1語。
 var assignWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
