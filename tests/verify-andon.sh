@@ -1381,7 +1381,7 @@ EOF
       bash "$skill/scripts/journeys/triage.sh" 2>&1) || jrc=$?
   }
   lj old
-  [ "$jrc" = 1 ] && grep -qF 'と取り直す --limit を言わない' <<<"$jout" \
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-limit: 終了コード 4 の理由の行が、全件の数' <<<"$jout" \
     || die "triage: 理由の行に全件の数を出さない andon で tr-limit が落ちない（照らす条件 tr-limit 1。$jrc）: $jout"
   lj short
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-limit: 理由の行の --limit で打ち直しても全件が出ない' <<<"$jout" \
