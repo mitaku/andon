@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +18,14 @@ import (
 // PR の読みで、生きていてはいけない予約を外し（ReserveAlive）、列の先頭の遅れた PR に既定の branch を取り込ませる（QueueNext）。
 
 // ParseAutoMerge は gh pr view --json autoMergeRequest の欄を読む（純粋関数）。予約があれば reserved が真で、at は予約の時刻
-// （enabledAt。無ければ空）。欄が無い・null なら予約は無い。形が違えば誤り。
+// （enabledAt。無ければ空）。null なら予約は無い。欄が無い・形が違えば誤り（gh は予約が無いときも null で答えるので、欄の無い答えを
+// 予約が無いと読むと、予約を外さずに緑の印を書き、片付けてしまう）。
 func ParseAutoMerge(raw json.RawMessage) (at string, reserved bool, err error) {
 	s := strings.TrimSpace(string(raw))
-	if s == "" || s == "null" {
+	if s == "" {
+		return "", false, errors.New("PR の予約（autoMergeRequest）が答えに無い")
+	}
+	if s == "null" {
 		return "", false, nil
 	}
 	var v struct {
@@ -234,6 +239,37 @@ func ReadBehind(slug, head, base string) (bool, error) {
 		return false, errors.New("既定ブランチとの比べ（compare）が読めない")
 	}
 	return *v.AheadBy > 0, nil
+}
+
+// ReadReservations は repo slug の開いている PR の予約を 1 回で読み、PR の番号から予約の時刻（enabledAt）への表を返す。予約の無い
+// PR は表に入らない。答えの行に予約の欄が無ければ誤り（ParseAutoMerge）。取り込みを打つ直前に、まだ読んでいない、先に予約した
+// PR が無いかを照らす（ADR-0068 決めたこと 7 の「順が一番前の 1 本」）。
+func ReadReservations(slug string) (map[string]string, error) {
+	b, err := gh("pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,autoMergeRequest")
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Number    *int            `json:"number"`
+		AutoMerge json.RawMessage `json:"autoMergeRequest"`
+	}
+	if json.Unmarshal(b, &rows) != nil {
+		return nil, errors.New("gh pr list の返事が読めない（number,autoMergeRequest）")
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		if r.Number == nil {
+			return nil, errors.New("gh pr list の返事の行に PR の番号が無い")
+		}
+		at, reserved, err := ParseAutoMerge(r.AutoMerge)
+		if err != nil {
+			return nil, err
+		}
+		if reserved {
+			out[strconv.Itoa(*r.Number)] = at
+		}
+	}
+	return out, nil
 }
 
 // UpdateBranch は、PR の branch に既定の branch の先を merge で取り込ませる（ADR-0068 決めたこと 6）。expected_head_sha に今の head を

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"andon/internal/contract"
@@ -174,12 +176,77 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 	// 1 分に 1 回の読みが 1 周すれば、同じ repo の列の全部を知ってから打てる（ADR-0068 決めたこと 7 の「順が一番前の 1 本」）
 	next, _ := gate.QueueNext(es, false, now, limit)
 	if next == c.id && prev != nil {
-		mainFailing = c.updateFront(slug, number, v, &q, merge, terr, res, now)
+		unread := func() (string, error) { return c.unreadEarlier(slug, number, q.Order, others, rows) }
+		mainFailing = c.updateFront(slug, number, v, &q, merge, terr, unread, res, now)
 	}
 	es[0] = entryOf(c.id, q)
 	_, waiting := gate.QueueNext(es, mainFailing, now, limit)
 	q.Waiting = waiting[c.id]
 	w.Queue = &q
+}
+
+// unreadEarlier は、同じ repo のほかの課題のうち、この課題（順 order）より先に列に入ったのに、入ったあとの読みがまだ無いものを 1 つ返す
+// （無ければ空）。先に入ったとは、PR の予約の時刻（GitHub に聞き直す）か、dispatcher が自分でマージする approve の時刻（merge の記録の
+// approved）が order より前のこと。入ったあとの読みとは、settle の記録の at（最後に PR を読んだ時刻）がその時刻より後のこと。
+// 読んでいれば、その課題の列の項目（か、列に入らないと決めたこと）は記録にあり、gate.QueueNext が順を決めている。
+func (c *ctx) unreadEarlier(slug, number, order string, others map[string]contract.Settled, rows []ledger.Row) (string, error) {
+	mine, err := time.Parse(time.RFC3339, order)
+	if err != nil {
+		return "", fmt.Errorf("この課題の列の順の時刻 %q が読めない", order)
+	}
+	var reserved map[string]string
+	merging := map[string]contract.Merging{}
+	if b, err := os.ReadFile(dispatcher.MergePath(c.l.Slug)); err == nil {
+		if json.Unmarshal(b, &merging) != nil {
+			return "", errors.New("dispatcher の merge の記録が読めない")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	for _, id := range slices.Sorted(maps.Keys(others)) {
+		s := others[id]
+		if id == c.id || s.State != "" {
+			continue
+		}
+		o, n, pr, ok := contract.ParsePR(s.PR)
+		if !ok || o+"/"+n != slug || pr == number {
+			continue
+		}
+		var entered []string
+		if reserved == nil {
+			if reserved, err = gate.ReadReservations(slug); err != nil {
+				return "", err
+			}
+		}
+		if at, ok := reserved[pr]; ok {
+			entered = append(entered, at)
+		}
+		if m, ok := merging[id]; ok && m.Approved != "" && m.Merged == "" && m.Row == lastReviewRow(rows, id) {
+			entered = append(entered, m.Approved)
+		}
+		read, rerr := time.Parse("2006-01-02T15:04:05Z", s.At)
+		for _, e := range entered {
+			at, err := time.Parse(time.RFC3339, e)
+			if err != nil || !at.Before(mine) {
+				continue
+			}
+			if rerr != nil || !read.After(at) {
+				return id, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// lastReviewRow は課題が最後に review に入った log.jsonl の行（1 から。無ければ 0）。mergeRecord と同じ数え方。
+func lastReviewRow(rows []ledger.Row, id string) int {
+	row := 0
+	for i, r := range rows {
+		if r.ID == id && r.Change["status"] == "review" {
+			row = i + 1
+		}
+	}
+	return row
 }
 
 func entryOf(id string, q contract.Queued) gate.QueueEntry {
@@ -188,7 +255,7 @@ func entryOf(id string, q contract.Queued) gate.QueueEntry {
 
 // updateFront は、列の先頭として取り込みを打つ番の課題で、仕組みが働く repo かと既定の branch の先頭の必須の checks を読み、
 // 落ちていなければ取り込みを打つ（ADR-0068 決めたこと 6・7）。必須の checks が落ちていれば真を返す（取り込まない）。
-func (c *ctx) updateFront(slug, number string, v prView, q *contract.Queued, merge string, terr error, res *contract.Settle, now time.Time) bool {
+func (c *ctx) updateFront(slug, number string, v prView, q *contract.Queued, merge string, terr error, unread func() (string, error), res *contract.Settle, now time.Time) bool {
 	if terr != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
 		return false
@@ -211,6 +278,14 @@ func (c *ctx) updateFront(slug, number string, v prView, q *contract.Queued, mer
 		q.Main = true
 		res.Log = append(res.Log, fmt.Sprintf("%s の PR は列の先頭だが、既定の branch の先頭で必須の checks が落ちている（%v）。取り込まずに待つ（ADR-0068 決めたこと 7）", c.id, failing))
 		return true
+	}
+	// 課題ごとの読みの時刻はずれるので、先に予約した PR を、予約のあとにまだ読んでいないことがある。その PR を知らないまま打たない
+	if id, err := unread(); err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に、同じ repo の PR の予約が読めない（次の読みで読み直す）: %v", c.id, err))
+		return false
+	} else if id != "" {
+		res.Log = append(res.Log, fmt.Sprintf("%s の PR より先に %s の PR が列に入ったが、まだ読んでいない。読んでから打つ（ADR-0068 決めたこと 7）", c.id, id))
+		return false
 	}
 	if err := gate.UpdateBranch(slug, number, v.Head); err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の PR に既定の branch を取り込めない（次の読みで読み直す）: %v", c.id, err))

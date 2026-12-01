@@ -2,6 +2,8 @@ package gate
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -16,7 +18,7 @@ func TestParseAutoMerge(t *testing.T) {
 		reserved bool
 		bad      bool
 	}{
-		{"", "", false, false},
+		{"", "", false, true}, // 欄の無い答え: 予約が無いと読まない（gh は予約が無いときも null で答える）
 		{"null", "", false, false},
 		{`{"enabledAt": "2026-12-01T00:00:00Z", "mergeMethod": "SQUASH"}`, "2026-12-01T00:00:00Z", true, false},
 		{`{}`, "", true, false},
@@ -26,6 +28,32 @@ func TestParseAutoMerge(t *testing.T) {
 		at, reserved, err := ParseAutoMerge(json.RawMessage(c.raw))
 		if (err != nil) != c.bad || at != c.at || reserved != c.reserved {
 			t.Errorf("ParseAutoMerge(%q) = %q, %v, %v", c.raw, at, reserved, err)
+		}
+	}
+}
+
+// TestReadReservationMissing は、gh pr view --json autoMergeRequest の答えに欄が無い（{}）とき、予約が無いと読まずに誤りを返し、
+// DropReservation も外したとも無いとも言わずに誤りを返すこと（呼び手の gate は緑の印を書かず、finish は片付けない）。
+func TestReadReservationMissing(t *testing.T) {
+	bin := t.TempDir()
+	for _, c := range []struct {
+		out      string
+		reserved bool
+		bad      bool
+	}{
+		{`{}`, false, true},
+		{`{"autoMergeRequest": null}`, false, false},
+		{`{"autoMergeRequest": {"enabledAt": "2026-12-01T00:00:00Z"}}`, true, false},
+	} {
+		os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\ncase \"$*\" in *--disable-auto) exit 0 ;; esac\necho '"+c.out+"'\n"), 0o755)
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		_, reserved, err := ReadReservation("example/app", "7")
+		if reserved != c.reserved || (err != nil) != c.bad {
+			t.Errorf("ReadReservation(%s) = %v, %v", c.out, reserved, err)
+		}
+		dropped, err := DropReservation("example/app", "7")
+		if dropped != c.reserved || (err != nil) != c.bad {
+			t.Errorf("DropReservation(%s) = %v, %v", c.out, dropped, err)
 		}
 	}
 }

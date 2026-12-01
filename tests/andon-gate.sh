@@ -38,6 +38,9 @@ d=$tmp/gh
 echo "\$*" >> \$d/calls   # 呼ばれたことの控え（止めている課題で gate が GitHub を読まないことを見る）
 case "\$*" in
   "pr view 7 --repo example/app --json headRefOid -q .headRefOid") jq -r .headRefOid \$d/view.json ;;
+  "pr view 7 --repo example/app --json autoMergeRequest")   # gh は予約が無いときも null で答える。nofield があれば欄の無い答え
+    [ ! -f \$d/nofield ] || { echo '{}'; exit 0; }
+    jq '{autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json ;;
   "pr view 7 --repo example/app --json "*) cat \$d/view.json ;;
   "api graphql "*)  # statusCheckRollup.contexts を100件ずつ（after は前のページの件数）
     off=\$(printf '%s\n' "\$@" | sed -n 's/^after=//p'); echo "graphql \${off:-0}" >> \$d/pages
@@ -172,6 +175,14 @@ dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$head .*state=success")
 [ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
     die "初めて通す head のオーナー待ちの緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"
 ok 'needs_human: 初めて通す head に緑の印を書く前に予約を外す（ADR-0068 受け入れ条件 10）'
+# 予約の答えに欄が無ければ、予約が無いと読まずに止まり、緑の印を書かない（予約が残ったまま印を書くと、GitHub がマージする）
+rm -f "$rec" "$tmp/gh/posted"; reserve; touch "$tmp/gh/nofield"
+got=$(gate "$id")
+[ "$got" != 0 ] && [ "$got" != 4 ] && grep -q '緑の印を書く前に PR の予約を外せない: PR の予約（autoMergeRequest）が答えに無い' "$tmp/err" &&
+    ! grep -q "status .*statuses/$head .*state=success" "$tmp/gh/posted" 2>/dev/null ||
+    die "予約の答えに欄が無いのに止まらない・緑の印を書いた（$got）: $(cat "$tmp/err") $(cat "$tmp/gh/posted" 2>/dev/null)"
+rm "$tmp/gh/nofield"; got=$(gate "$id"); expect 4 needs_human 'delegation: merge=none < tier B'
+ok 'gate: 予約の答えに欄が無ければ、予約が無いと読まずに止まり、緑の印を書かない（ADR-0068 受け入れ条件 10）'
 
 # 2a. base と作者は checks と同じ GraphQL の既定ブランチ・viewer と比べる（REST の repos/<slug>・user は打たない。打てば偽の gh が 99 で落ちる）
 cp "$tmp/gh/view.json" "$tmp/view0.json"

@@ -1285,7 +1285,7 @@ case "\$1 \$2" in
 esac
 EOF
 hh=$(git -C "$tmp/wt" rev-parse HEAD)
-view() { jq -n --arg h "$hh" --arg s "$1" --arg st "${2:-OPEN}" '{state: $st, headRefOid: $h, mergeCommit: null,
+view() { jq -n --arg h "$hh" --arg s "$1" --arg st "${2:-OPEN}" '{state: $st, headRefOid: $h, mergeCommit: null, autoMergeRequest: null,
   statusCheckRollup: (if $s == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: $s}] end)}' > "$tmp/hold-view"; }
 held=$(as t5 kanban add '止める PR' --repo github.com/example/app --profile claude)
 why=$(as t5 kanban add 'オーナーの答えを待つ問い' --repo github.com/example/app)
@@ -1359,8 +1359,11 @@ case "\$*" in
       headRefName: "x", isCrossRepository: false, baseRefName: "main", autoMergeRequest: \$a, mergeable: \$m}' ;;
   "pr view "*" --repo example/app --json autoMergeRequest")
     [ ! -f "$q/\$3.viewfail" ] || { echo "HTTP 502" >&2; exit 1; }
+    [ ! -f "$q/\$3.nofield" ] || { echo '{}'; exit 0; }   # 予約の欄の無い答え
     if [ -f "$q/\$3.auto" ]; then jq -n --arg t "\$(cat "$q/\$3.auto")" '{autoMergeRequest: {enabledAt: \$t}}'; else echo '{"autoMergeRequest": null}'; fi ;;
   "pr merge "*" --repo example/app --disable-auto") rm -f "$q/\$3.auto" ;;
+  "pr list --repo example/app --state open --limit 200 --json number,autoMergeRequest")   # 取り込みの前に、まだ読んでいない先の予約を照らす
+    for f in "$q"/*.auto; do [ -f "\$f" ] || continue; n=\${f##*/}; jq -n --argjson n "\${n%.auto}" --arg t "\$(cat "\$f")" '{number: \$n, autoMergeRequest: {enabledAt: \$t}}'; done | jq -s . ;;
   "api repos/example/app/compare/"*) h=\${2#repos/example/app/compare/}; h=\${h%%...*}
     if [ -f "$q/behind-\$h" ]; then echo '{"ahead_by": 2}'; else echo '{"ahead_by": 0}'; fi ;;
   "api repos/example/app/rules/branches/main?per_page=100") cat "$q/rules.json" ;;
@@ -1390,10 +1393,11 @@ qpass() { # qpass <id> <PR の番号> [<判定>]: dispatcher の merge の記録
     row=$(jq -s --arg t "$1" '[to_entries[] | select(.value.id == $t and .value.change.status == "review")] | last | .key + 1' kanban/log.jsonl)
     jq --arg t "$1" --argjson r "$row" --arg h "$(cat "$q/$2.head")" --arg d "${3:-approve}" '.[$t] = {row: $r, sha: $h, decision: $d}' "$qmerge" > "$qmerge.new" && mv "$qmerge.new" "$qmerge"
 }
-qpass1() { # qpass1 <id…>: 1 分の読みの間をとばして、課題を 1 つずつ settle する（dispatcher の 1 巡）
+qpass1() { # qpass1 <id…>: 1 分の読みの間をとばして、課題を 1 つずつ settle する（dispatcher の 1 巡）。とばすのは読む課題の間だけで、
+    # ほかの課題の最後の読みの時刻（取り込みの前に、先に予約した PR を読んだかを照らす）は動かさない
     local i
     for i in "$@"; do
-        if [ -f "$qsettled" ]; then jq 'map_values(.at = "2000-01-01T00:00:00Z")' "$qsettled" > "$qsettled.new" && mv "$qsettled.new" "$qsettled"; fi
+        if [ -f "$qsettled" ]; then jq --arg t "$i" 'if has($t) then .[$t].at = "2000-01-01T00:00:00Z" else . end' "$qsettled" > "$qsettled.new" && mv "$qsettled.new" "$qsettled"; fi
         "$andon" issue settle "$i" >> "$q/out" 2>> "$q/err" || die "settle $i が落ちた: $(tail -n 3 "$q/err")"
     done
 }
@@ -1452,6 +1456,22 @@ qpass1 "$q51" "$q52" "$q51" "$q52"
     die "衝突している前の PR を飛ばして次に打たない: $(grep update-branch "$q/calls") $(waiting_of "$q51")"
 for i in "$q51" "$q52"; do as t5 kanban done "$i" >/dev/null; done
 ok 'settle: 順が前の PR が衝突していると飛ばし、次の PR に取り込みを打つ。控えに conflict（受け入れ条件 15）'
+# 受け入れ条件 5: 課題ごとの読みの時刻はずれる。55 は読んだあとに 56 より先に予約された（最後の読みが予約より前）。56 の読みは、
+# 55 を読み直すまで取り込みを打たず、読み直したら先に予約した 55 に打つ
+q55=$(qissue '読んだあと先に予約された PR' 55); q56=$(qissue '後に予約した PR' 56)
+for n in 55 56; do touch "$q/behind-$(cat "$q/$n.head")"; done
+qpass "$q55" 55; qpass "$q56" 56; n=$(nupd)
+qpass1 "$q55"
+echo 2026-12-01T03:20:00Z > "$q/55.auto"; echo 2026-12-01T03:30:00Z > "$q/56.auto"
+jq --arg t "$q55" '.[$t].at = "2026-12-01T03:00:00Z"' "$qsettled" > "$qsettled.new" && mv "$qsettled.new" "$qsettled"
+qpass1 "$q56" "$q56"
+[ "$(nupd)" = "$n" ] && grep -q "$q56 の PR より先に $q55 の PR が列に入ったが、まだ読んでいない" "$q/out" ||
+    die "先に予約した PR を読む前に後に予約した PR に取り込みを打った: $(grep update-branch "$q/calls")"
+qpass1 "$q55" "$q56" "$q55"
+[ "$(nupd)" = $((n + 1)) ] && grep -qx "api -X PUT repos/example/app/pulls/55/update-branch -f expected_head_sha=$(cat "$q/55.head")" "$q/calls" ||
+    die "読み直したあと先に予約した PR に打たない: $(grep update-branch "$q/calls")"
+for i in "$q55" "$q56"; do as t5 kanban done "$i" >/dev/null; done
+ok 'settle: 先に予約した PR を予約のあとまだ読んでいなければ、後に予約した PR に取り込みを打たず、読み直してから先の PR に打つ（受け入れ条件 5）'
 # 受け入れ条件 11: doing に戻った課題・止めている課題・gate が差し戻した課題の PR の予約は、次の PR の読みで外す
 q61=$(qissue 'doing に戻る PR' 61); q62=$(qissue '止める PR' 62); q63=$(qissue '差し戻された PR' 63)
 for n in 61 62 63; do echo 2026-12-01T04:00:00Z > "$q/$n.auto"; done
@@ -1501,7 +1521,11 @@ q82=$(qissue '予約を確かめられない PR' 82); echo 2026-12-01T05:00:00Z 
 ! "$andon" issue finish "$q82" > "$q/finish" 2>&1 && grep -q "PR https://github.com/example/app/pull/82 の予約を確かめられない" "$q/finish" ||
     die "予約を確かめられないのに finish が片付けた・理由を出さない: $(cat "$q/finish")"
 [ "$(kanban show "$q82" --json | jq -r .issue.status)" = review ] || die "予約を確かめられないのに done にした"
-rm "$q/82.viewfail"
+rm "$q/82.viewfail"; touch "$q/82.nofield"   # 答えに予約の欄が無ければ、予約が無いと読まずに止まる
+! "$andon" issue finish "$q82" > "$q/finish" 2>&1 && grep -q "PR の予約（autoMergeRequest）が答えに無い" "$q/finish" ||
+    die "答えに予約の欄が無いのに finish が片付けた・理由を出さない: $(cat "$q/finish")"
+[ "$(kanban show "$q82" --json | jq -r .issue.status)" = review ] || die "答えに予約の欄が無いのに done にした"
+rm "$q/82.nofield"
 "$andon" issue finish "$q82" > "$q/finish" || die "確かめられるようになっても finish できない: $(cat "$q/finish")"
 grep -qx "pr merge 82 --repo example/app --disable-auto" "$q/calls" || die "打ち直した finish が予約を外さない"
 gh_restore

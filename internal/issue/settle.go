@@ -439,8 +439,8 @@ func prState(number, slug string) (prView, error) {
 		return prView{}, fmt.Errorf("gh pr view の返事が読めない")
 	}
 	at, reserved, err := gate.ParseAutoMerge(view.AutoMerge)
-	if err != nil {
-		return prView{}, err
+	if err != nil && view.State == "OPEN" {
+		return prView{}, err // 開いている PR の予約を読めなければ、予約を守れない。次の読みで聞き直す
 	}
 	v := prView{State: view.State, Branch: view.HeadRefName, Base: view.BaseRefName, Cross: view.Cross,
 		Reserved: reserved, ReservedAt: at, Conflict: view.Mergeable == "CONFLICTING"}
