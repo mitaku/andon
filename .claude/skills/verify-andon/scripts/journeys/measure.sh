@@ -33,12 +33,12 @@ cat >"$tmp/project/kanban/issues/$done_id/library/outcome.json" <<EOF
  "waits": {"question_ms": 1000, "review_ms": 2000, "ci_ms": 3000, "gone_ms": 4000},
  "knowledge": {"index_reads": 1, "pages": [{"path": "topics/shell.md", "reads": 2}]}}}
 EOF
-# 知識の節（ms-knowledge）: 片付いた課題の依頼書に wiki のページ、報告に同じ先への申告 2 件。wiki の置き場は一時のセルの repo に向ける
+# 知識の節（ms-knowledge）: 片付いた課題の依頼書に日本語の名前の wiki のページ（.md の後ろに空白を置かない文が続く）、報告に同じ先への申告 2 件。wiki の置き場は一時のセルの repo に向ける
 # （セルの本物の wiki を読まない）。読まれたページ 1 枚と、読まれなかった Topics と Entities のページ 1 枚ずつ
 export ANDON_WORKSPACE=$tmp/workspace
 mkdir -p "$ANDON_WORKSPACE/wiki/topics" "$ANDON_WORKSPACE/wiki/entities"
 for p in index.md topics/shell.md topics/ci.md entities/owner.md; do echo '# x' >"$ANDON_WORKSPACE/wiki/$p"; done
-echo '先に wiki/topics/shell.md を読む。' >>"$tmp/project/kanban/issues/$done_id/brief.md"
+echo '先に wiki/topics/日本語.mdを読む。' >>"$tmp/project/kanban/issues/$done_id/brief.md"
 echo '{"gaps": [{"kind": "missing", "where": "AGENTS.md", "text": "x"}, {"kind": "wrong", "where": "AGENTS.md", "text": "y"}]}' \
   >"$tmp/project/kanban/issues/$done_id/library/report.json"
 # 片付いた課題のレビュアーの課題（結果の記録が無い）。流れにもプロファイルにも数えないが、内訳の無い課題に数え、親の周回になる

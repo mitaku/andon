@@ -192,6 +192,13 @@ func TestWikiRefs(t *testing.T) {
 		{"次はwiki/topics/a.mdとwiki/topics/日本語.mdを読む（wiki/topics/x）とwiki/topics/b.md", "topics/a.md topics/b.md topics/日本語.md", false},
 		{"/cell/wiki/topics/日本語.md.bak と /cell/wiki/topics/日本語.mdx と /cell/wiki/topics/日本語.md-old", "", false},
 		{"docs/wiki/topics/日本語.md と /cell/wiki/raw/日本語.md と /cell/wiki/topics/.日本語.md", "", false},
+		// 名前の途中の .md の後ろが ASCII のパスの文字なら、名前はまだ続く
+		{"wiki/sources/www.mdpi.com.md と /cell/wiki/topics/remark.mdx-plugins.md と /cell/wiki/topics/a.md.notes.md", "sources/www.mdpi.com.md topics/a.md.notes.md topics/remark.mdx-plugins.md", false},
+		// 文の字に続く wiki/ は、前の名前に入れず、新しいパスの始まりに読む
+		{"wiki/topics/設計とwiki/topics/a.md", "topics/a.md", false},
+		{"/cell/wiki/topics/設計と/cell/wiki/topics/日本語.md", "topics/日本語.md", false},
+		{"/cell/wiki/topics/x.md/y.md と wiki/sources/v1.md+v2.md", "sources/v1.md+v2.md topics/x.md/y.md", false},
+		{"wiki/entities/オーナーと/cell/wiki/index.md", "", true},
 	} {
 		pages, index := WikiRefs(c.text, "/cell/wiki")
 		if strings.Join(pages, " ") != c.pages || index != c.index {
