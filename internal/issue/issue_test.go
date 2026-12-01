@@ -527,14 +527,22 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 		{"前の回に major・前の報告に行がある", "major", major, "", ok, ""},
 		{"前の回に minor だけ", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n直した。\n", "", ""},
 		{"前の回に指摘が無い（rebase のあとの頼み直し）", "major", "", "## Report\n", "", ""},
-		{"前の回の major は課題の前からあった", "major", `{"severity": "major", "file": "a.go", "line": 1, "preexisting": true}`, "## Report\n", "", ""},
+		// 課題の前からあったと申告した major も数える（gate は足した行への申告を数えて fix を返す）。直していなければ「直した 0 件」で足りる
+		{"前の回の major は課題の前からあったと申告", "major", `{"severity": "major", "file": "a.go", "line": 1, "preexisting": true}`, "## Report\n", "", "前の回のレビュー T-0001-r2 に critical・major が返った"},
+		{"前の回の申告した major を直していない", "major", `{"severity": "major", "file": "a.go", "line": 1, "preexisting": true}`, "## Report\n変種: T-0001-r2 の指摘のうち直した 0 件。当てた変種 0 件。\n", "", ""},
 		{"Must fix が critical で前の回は major", "critical", major, "## Report\n", "", ""},
 		{"Must fix が minor で前の回は minor だけ", "minor", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", ""},
+		// 前の回は回の番号で選ぶ。古い回（r1）に kanban set が打たれて updated が新しくなっても、前の回は r2 のまま
+		{"古い回の updated が新しい・行が古い回を名指す", "major", major, "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n", "", "前の回のレビュー T-0001-r2 に critical・major が返った"},
+		{"古い回の updated が新しい・行が前の回を名指す", "major", major, ok, "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
 			f.task["must_fix"] = c.mustFix
 			r1 := map[string]any{"id": "T-0001-r1", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
+			if strings.HasPrefix(c.name, "古い回の updated が新しい") {
+				r1["updated"] = "2026-11-07T00:00:00Z"
+			}
 			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
 			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
 			f.write("list.json", js([]any{f.task, r1, r2}))
@@ -564,6 +572,39 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 			}
 			if reported == nil || string(report) != f.report {
 				t.Fatalf("断ったのに書いた: reported=%v report=%s", reported == nil, report)
+			}
+		})
+	}
+}
+
+// 回の番号の無いレビュアーの課題（<id>-rN でない id）どうしは、updated の新しいほうを前の回に選ぶ（直した選び方の変種）。
+func TestReviewRequestVariantsPlainReviewerIDs(t *testing.T) {
+	major := `{"severity": "major", "file": "internal/a.go", "line": 3}`
+	for _, c := range []struct{ name, stdin, want string }{
+		{"古いほうを名指す", "## Report\n変種: T-0002 の指摘のうち直した 1 件。当てた変種 1 件。\n", "前の回のレビュー T-0003 に critical・major が返った"},
+		{"新しいほうを名指す", "## Report\n変種: T-0003 の指摘のうち直した 1 件。当てた変種 1 件。\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			a := map[string]any{"id": "T-0002", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
+			b := map[string]any{"id": "T-0003", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task, b, a}))
+			f.write("kanban/log.jsonl", "")
+			f.write("kanban/issues/T-0002/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
+			f.write("kanban/issues/T-0003/library/findings.json", `{"commit": "`+other+`", "findings": [`+major+`]}`)
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
+			if c.want == "" {
+				if rc != 0 {
+					t.Fatalf("rc=%d err=%q", rc, errb.String())
+				}
+				return
+			}
+			if rc != 1 || !strings.Contains(errb.String(), c.want) {
+				t.Fatalf("want rc 1 with %q, got rc=%d err=%q", c.want, rc, errb.String())
 			}
 		})
 	}

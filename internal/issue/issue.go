@@ -291,8 +291,9 @@ func variantLine(md, review string) (found, enough bool, fixed, variants int) {
 	return found, false, fixed, variants
 }
 
-// mustFixFindings は、レビューの指摘のうち、課題の前からあった問題でない critical・major で、Must fix（must_fix）以上の重さのものの数。
-// must_fix が読めなければ major 以上を数える
+// mustFixFindings は、レビューの指摘のうち、critical・major で、Must fix（must_fix）以上の重さのものの数。must_fix が読めなければ
+// major 以上を数える。課題の前からあった問題（preexisting）と申告した指摘も数える: gate は足した行への申告を数えて fix を返すので、
+// 申告だけで数えないと、gate が直せと言った major の変種を求めずに通す（直していなければ「直した 0 件」の行で足りる）
 func mustFixFindings(f *contract.Findings, mustFix string) int {
 	limit := ledger.SeverityRank("major")
 	if r := ledger.SeverityRank(mustFix); r >= 0 && r < limit {
@@ -300,7 +301,7 @@ func mustFixFindings(f *contract.Findings, mustFix string) int {
 	}
 	n := 0
 	for _, x := range f.Findings {
-		if r := ledger.SeverityRank(x.Severity); !x.Preexisting && r >= 0 && r <= limit {
+		if r := ledger.SeverityRank(x.Severity); r >= 0 && r <= limit {
 			n++
 		}
 	}
@@ -627,7 +628,7 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, error) {
 	taken := 0
 	var last *string
 	var lastRev *lastReview
-	lastAt := ""
+	lastAt, revRound, revAt := "", -1, ""
 	for _, t := range tasks {
 		if t.Str("parent") != c.id || !strings.HasSuffix(t.Str("profile"), "-review") {
 			continue
@@ -657,6 +658,15 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, error) {
 		if at := t.Str("updated"); last == nil || at >= lastAt {
 			commit := f.Commit
 			last, lastAt = &commit, at
+		}
+		// 前の回のレビューは回の番号（<id>-rN の N）で選び、番号が同じ（番号の無い課題どうし）なら updated で選ぶ。
+		// updated は古いレビュアーの課題に kanban set を打っても進むので、updated だけで選ぶと前の回が古い回にずれる
+		n := 0
+		if _, k, ok := ledger.SplitRound(t.Str("id")); ok {
+			n = k
+		}
+		if at := t.Str("updated"); n > revRound || (n == revRound && at >= revAt) {
+			revRound, revAt = n, at
 			lastRev = &lastReview{id: t.Str("id"), findings: f}
 		}
 	}
