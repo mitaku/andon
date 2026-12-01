@@ -30,7 +30,11 @@ func worktreeHomes() []string {
 // レビュアーの子課題（parent がこの課題で profile が *-review）と、dispatcher が作った detached worktree
 // （<置き場>/<repo 名>/<slug>-<id>-r<回>）も片付ける。
 // マージしたかは確かめない（確かめてから打つのは打つ側。dispatcher は MERGED を見てから打つ）。
-func (c *ctx) finish(stdout io.Writer) error {
+func (c *ctx) finish(stdout io.Writer) error { return c.finishAfter(stdout, false) }
+
+// finishAfter は finish の本体。merged は、PR がマージされたと確かめてから片付ける道（settle の MERGED・dispatcher のマージ）で、
+// 予約を確かめられなくても止まらない（ADR-0068 決めたこと 11）。
+func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	for _, cmd := range []string{"git", "hc"} {
 		if _, err := exec.LookPath(cmd); err != nil {
 			return fail("%s が無い", cmd)
@@ -160,7 +164,7 @@ func (c *ctx) finish(stdout io.Writer) error {
 	// 片付けを途中まで進めない（done のあとは settle が PR を読まないので、残った予約で、やめた変更がマージされる）
 	note, rerr := c.dropFinishedReservation()
 	if rerr != nil {
-		if !c.merged {
+		if !merged {
 			return fail("%v。打ち直すか、外してから打つ", rerr)
 		}
 		note = fmt.Sprintf(" 予約を確かめられなかった（PR はマージ済み）: %v", rerr)

@@ -46,8 +46,6 @@ type ctx struct {
 	l     *ledger.Ledger
 	id    string
 	issue ledger.Issue
-	// merged は、PR がマージされたと確かめてから片付ける道（settle の MERGED・dispatcher のマージ）。finish は予約を確かめられなくても止まらない
-	merged bool
 }
 
 func withIssue(id string, f func(*ctx) error) error {
