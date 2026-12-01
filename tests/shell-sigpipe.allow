@@ -58,12 +58,6 @@ tests/ci.sh	[ "$(inside | grep -cE '')" -ge 4000 ] && inside | grep -qxF '' || d
 tests/kanban.sh	echo "$out" | tail -1 | grep -qE '' || { echo "$out"; die "test-deck.mjs の結果の行"; }
 tests/kanban.sh	head -n 1 <<<"$help_out" | grep -q '' || die "kanban --help の1行目"
 tests/kanban.sh	"$kanban" --version | grep -qE '' || die "kanban --version: $("$kanban" --version)"
-tests/kanban.sh	"$kanban" show "$id" --json | grep -q ''
-tests/kanban.sh	head -n 1 kanban/config.yaml | grep -qx ''
-tests/kanban.sh	"$kanban" show "$id" --json | grep -q ''
-tests/kanban.sh	KANBAN_ROOT= "$kanban" list --all | grep -q ''
-tests/kanban.sh	KANBAN_ROOT= "$kanban" show A-0002 --json | grep -q ''
-tests/kanban.sh	head -n 1 kanban/config.yaml | grep -qx ''
 tests/process.sh	n=$(printf '' "$on" | grep -oE '' | head -1 | sed '') || true
 tests/process.sh	printf '' '' | grep -q '' && ok "古い数え方の検査が当たる場合がある（検査が見ている）" || ng "古い数え方の検査が何も見ていない"
 tests/shell-and.sh	*) [ -f "$f" ] && head -1 "$f" | grep -qE '' && files+=("$f") || true ;;

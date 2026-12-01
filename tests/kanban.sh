@@ -39,29 +39,31 @@ done
 ok "schema/ledger・docs/ledger.md・cmd/kanban が指す文書は全部ある"
 
 # 5. 範囲の問い（ADR-0006 受け入れ条件 5）: kanban ask --kind scope が通り、questions.yaml に kind: scope が残り、lint が受ける
+# サブシェルは cd を外へ漏らさないためだけに使う。( … ) || die にすると、|| の左なので set -e が中身ごと効かず、
+# 最後の行のほかは落ちても先へ進む。だから || を付けずに set -e を効かせ、判定には1つずつ || die を付ける
 (
   cd "$tmp" && mkdir scope && cd scope
   "$kanban" init --prefix S >/dev/null
   id=$("$kanban" add '誤字を1つ直す')
-  [ "$("$kanban" ask "$id" '誤字は1つではなく3つ。どれを直すか' --kind scope)" = "$id#1" ]
-  grep -qx '  kind: scope' "kanban/issues/$id/questions.yaml"
-  "$kanban" show "$id" --json | grep -q '"kind": *"scope"'
-  "$kanban" lint >/dev/null
-  ! "$kanban" ask "$id" x --kind money >/dev/null 2>&1
-) || die "kanban ask --kind scope"
+  [ "$("$kanban" ask "$id" '誤字は1つではなく3つ。どれを直すか' --kind scope)" = "$id#1" ] || die "kanban ask --kind scope の番号"
+  grep -qx '  kind: scope' "kanban/issues/$id/questions.yaml" || die "questions.yaml に kind: scope が無い"
+  grep -q '"kind": *"scope"' <<<"$("$kanban" show "$id" --json)" || die "kanban show --json に kind: scope が無い"
+  "$kanban" lint >/dev/null || die "kind: scope の問いを lint が受けない"
+  ! "$kanban" ask "$id" x --kind money >/dev/null 2>&1 || die "kanban ask --kind money が通る"
+)
 ok "kanban ask --kind scope が通り、questions.yaml に kind: scope が残る（lint も受ける）"
 
 # 6. 形式 v3（ADR-0008 受け入れ条件 1）: init が version 3 と issues/ を作り、add が issues/<id>/issue.yaml を書く
 (
   cd "$tmp" && mkdir v3 && cd v3
   "$kanban" init --prefix A >/dev/null
-  head -n 1 kanban/config.yaml | grep -qx 'version: 3'
-  [ -d kanban/issues ] && [ ! -e kanban/tasks ]
+  [ "$(sed -n 1p kanban/config.yaml)" = 'version: 3' ] || die "kanban init の config.yaml が version 3 でない"
+  [ -d kanban/issues ] && [ ! -e kanban/tasks ] || die "kanban init が issues/ を作らないか tasks/ を作る"
   id=$("$kanban" add 'one')
-  [ -f "kanban/issues/$id/issue.yaml" ]
-  "$kanban" show "$id" --json | grep -q '"issue": {'
-  [ "$("$kanban" lint)" = 'ok (1 issues)' ]
-) || die "kanban init・add が形式 v3 を書く"
+  [ -f "kanban/issues/$id/issue.yaml" ] || die "kanban add が issues/$id/issue.yaml を書かない"
+  grep -q '"issue": {' <<<"$("$kanban" show "$id" --json)" || die "kanban show --json に issue が無い"
+  [ "$("$kanban" lint)" = 'ok (1 issues)' ] || die "形式 v3 の kanban を lint が受けない"
+)
 ok "kanban init が version 3 と issues/ を作り、add が issues/<id>/issue.yaml を書く"
 
 # 7. v2 の kanban は全部の sub command が同じ1行で止まり（終了コード 1）、何も書かない。手で移す手順を当てた写しは lint を通る
@@ -95,13 +97,13 @@ ok "v2 の kanban は全部の sub command が「$want」の1行で止まり、�
   for f in issues/*/library/report.json; do [ -e "$f" ] && sed -i 's/"to": *"task"/"to": "issue"/g' "$f"; done
   for f in issues/*/library/questions/*.json; do [ -e "$f" ] && sed -i 's/"from": *"task"/"from": "issue"/g' "$f"; done
   cd ..
-  [ "$(KANBAN_ROOT= "$kanban" lint)" = 'ok (2 issues)' ]
-  KANBAN_ROOT= "$kanban" list --all | grep -q '^A-0002 '
-  KANBAN_ROOT= "$kanban" show A-0002 --json | grep -q '"text": *"which?"'
-  grep -q '"from": "issue"' kanban/issues/A-0002/library/questions/1.json
-  grep -q '"to": "issue"' kanban/issues/A-0001/library/report.json
-  head -n 1 kanban/config.yaml | grep -qx '# by hand'
-) || die "手で移した v2 の写しが lint を通らない・読めない"
+  [ "$(KANBAN_ROOT= "$kanban" lint)" = 'ok (2 issues)' ] || die "手で移した v2 の写しが lint を通らない"
+  grep -q '^A-0002 ' <<<"$(KANBAN_ROOT= "$kanban" list --all)" || die "手で移した v2 の写しの list に A-0002 が無い"
+  grep -q '"text": *"which?"' <<<"$(KANBAN_ROOT= "$kanban" show A-0002 --json)" || die "手で移した v2 の写しの show に問いが無い"
+  grep -q '"from": "issue"' kanban/issues/A-0002/library/questions/1.json || die "問いの from が issue に移っていない"
+  grep -q '"to": "issue"' kanban/issues/A-0001/library/report.json || die "報告の to が issue に移っていない"
+  [ "$(sed -n 1p kanban/config.yaml)" = '# by hand' ] || die "手で書いた config.yaml の1行目が残っていない"
+)
 ok "v2 の kanban の写しに手で移す手順を当てると kanban の CLI の lint が通り、list・show が読める"
 
 # 8. 積んだ課題（ADR-0067 決めたこと 5・受け入れ条件 3・16）: Chief of Staff の端末が書いた stacked_on が名指す課題は待つ相手に数えず、
