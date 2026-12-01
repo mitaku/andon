@@ -229,6 +229,22 @@ func TestApproveStuckInQueue(t *testing.T) {
 	if len(p.st.Pending) != 0 {
 		t.Fatalf("列で順を待っている課題を届けた: %+v", p.st.Pending)
 	}
+	// ADR-0068 決めたこと 9: dispatcher が取り込みを打って、取り込んだ head の検査を待っている間も積まない
+	if err := contract.WriteState(SettlePath("demo"), map[string]contract.Settled{"D-0001": {PR: "https://github.com/example/app/pull/7",
+		Queue: &contract.Queued{Order: at, Head: head, Waiting: "checks", Updated: "2026-11-14T00:05:00Z", From: "0" + head[1:]}}}); err != nil {
+		t.Fatal(err)
+	}
+	p.stuck(start.Add(approveWait))
+	if len(p.st.Pending) != 0 {
+		t.Fatalf("取り込んだ head の検査を待っている課題を届けた: %+v", p.st.Pending)
+	}
+	// 否定の確かめが当たる場合: 取り込みを打っていないまま checks を待つ（列で止まっている）課題は届ける
+	settle("checks")
+	p.stuck(start.Add(approveWait))
+	if len(p.st.Pending) != 1 {
+		t.Fatalf("取り込みを打たずに checks で止まった課題を届けない: %+v", p.st.Pending)
+	}
+	p.st.Pending, p.st.Stuck = nil, map[string]string{}
 	settle("main")
 	p.stuck(start.Add(approveWait + time.Minute))
 	if len(p.st.Pending) != 1 {

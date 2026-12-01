@@ -85,6 +85,10 @@ case "\$*" in
     [ ! -f \$d/prcfail ] || { echo "HTTP 502" >&2; exit 1; }
     if [ -f \$d/prc.json ]; then cat \$d/prc.json
     else jq --arg s "\$(if [ -f \$d/merged ]; then echo MERGED; else echo OPEN; fi)" '{state:\$s,commits:[{oid:.headRefOid,messageHeadline:"x"}],comments:[],reviews:[]}' \$d/view.json; fi ;;
+  "api repos/example/app/commits/main/check-runs?per_page=100 "*) echo '{"check_runs":[]}' ;;   # 列が既定の branch の先頭の必須の checks を読む（ADR-0068 決めたこと 7）
+  "api repos/example/app/commits/main/status "*) echo '{"statuses":[]}' ;;
+  "api -X PUT repos/example/app/pulls/7/update-branch -f expected_head_sha="*)   # 取り込み（ADR-0068 決めたこと 6）。updatehook があれば GitHub の側で取り込む
+    [ ! -f \$d/updatehook ] || sh \$d/updatehook ;;
   "api repos/example/app/commits/"*)   # オーナーの commit ごとの親とファイル（commits/<sha>.json があればその中身）
     sha=\${2##*/}; if [ -f \$d/commits/\$sha.json ]; then cat \$d/commits/\$sha.json; else echo '{"files":[{"filename":"docs/b.md"}]}'; fi ;;
   "api --paginate --slurp repos/example/app/pulls/7/comments") if [ -f \$d/inline.json ]; then cat \$d/inline.json; else echo '[[]]'; fi ;;   # インラインのレビューコメント
@@ -117,7 +121,8 @@ case "\$*" in
     if [ -f \$d/hook ]; then sh \$d/hook; rm -f \$d/hook; fi
     echo "https://github.com/example/app/pull/7#issuecomment-1" ;;  # gate の最後の書き込み。マージの前に状態を変える
   "pr merge 7 --repo example/app "*)   # race があれば、オーナーが直前に同じ head でマージしていて失敗する。mergefail があれば、その文を stderr に出してマージせずに失敗する
-    echo "\$*" >> \$d/merges
+    echo "\$*" >> \$d/merges   # mergehook があれば、マージを打った時の GitHub の側の動きを先にする（1 回だけ）
+    if [ -f \$d/mergehook ]; then sh \$d/mergehook; rm -f \$d/mergehook; fi
     if [ -f \$d/mergefail ]; then cat \$d/mergefail >&2; exit 1; fi
     h=\$(jq -r .headRefOid \$d/view.json)
     git -C $tmp/origin update-ref refs/heads/main "\$h" && echo "\$h" > \$d/merged
@@ -2057,6 +2062,89 @@ dispatcher
 kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null && no_question || die '記録が消えたあと、待つ間のオーナーのマージを片付けない・問いにした'
 gh_reset
 ok '打ち直しを待つ間にオーナーがマージし、merge の記録が消えても、gate を回さずオーナーのマージとして片付ける'
+
+# ADR-0068 受け入れ条件 13（決めたこと 9）: 仕組みが働く repo で、dispatcher が自分でマージする approve の PR が既定の branch より遅れている。
+# dispatcher は gh pr merge を打たずに列に入れ、取り込みを打ち、取り込んだ head を gate が判定し直してから gh pr merge を打つ。
+# 判定し直しと gh pr merge の間に main が動いて断られたら、断りの文を読まずに PR を読み直し、遅れていれば問いを置かずに次の巡で取り込みを打つ
+gh_scene '遅れた approve の PR を取り込んでからマージする'
+jq -n '[{type: "required_status_checks", parameters: {strict_required_status_checks_policy: true,
+  required_status_checks: [{context: "tests"}, {context: "andon/gate"}]}}]' > "$tmp/gh/rules.json"
+main_moves() { # main_moves <ファイル>: GitHub の側で別の PR が main に入り、PR の分かれ目より main が進む
+    git clone -q "$tmp/origin" "$tmp/mm" && echo m > "$tmp/mm/$1" && git -C "$tmp/mm" add -A && git -C "$tmp/mm" commit -qm "別の PR $1" &&
+        git -C "$tmp/mm" push -q origin HEAD:main || die "main_moves: main を進められない: $1"
+    rm -rf "$tmp/mm"
+    echo '{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}' > "$tmp/gh/compare.json"
+}
+updates() { grep -c '^api -X PUT repos/example/app/pulls/7/update-branch ' "$tmp/gh/calls" || true; }   # 取り込みを打った回数
+id=$(newtask '遅れた PR を取り込んでからマージする' auto)
+main_moves "m1-$id.md"
+# 取り込み: GitHub の側で PR の branch に main を取り込み、PR の head を動かす（遅れは無くなる）
+cat > "$tmp/gh/updatehook" <<EOF
+git clone -q "$tmp/origin" "$tmp/carry" && git -C "$tmp/carry" checkout -q -b pr "origin/demo/$id" &&
+    git -C "$tmp/carry" merge -q --no-edit origin/main && git -C "$tmp/carry" push -q origin "HEAD:demo/$id" || exit 1
+h=\$(git -C "$tmp/carry" rev-parse HEAD); rm -rf "$tmp/carry"
+jq --arg h "\$h" '.headRefOid = \$h' "$tmp/gh/view.json" > "$tmp/gh/v" && mv "$tmp/gh/v" "$tmp/gh/view.json"
+rm -f "$tmp/gh/compare.json"
+EOF
+: > "$tmp/dispatcher.log"; u0=$(updates)
+to_gate "$id" docs/a.md; h0=$head
+jq -e '.decision == "approve" and .reserve_update == true and .base_ahead == 1' "$L/issues/$id/library/gate/$h0.json" >/dev/null ||
+    die "前提: 働く repo で遅れた PR を gate が approve していない: $(jq -c '{decision, reasons, reserve_update, base_ahead}' "$L/issues/$id/library/gate/$h0.json")"
+[ ! -e "$tmp/gh/merges" ] || ! grep -q -- "--match-head-commit $h0\$" "$tmp/gh/merges" || die '遅れた PR に gh pr merge を打った'
+[ "$(hv "$id")" = "approve $h0" ] && jq -e --arg t "$id" '.[$t].approved != null and .[$t].approved != ""' "$mergerec" >/dev/null ||
+    die "遅れた PR を approve のまま列に置いていない: $(jq -c --arg t "$id" '.[$t]' "$mergerec")"
+grep -q "$id をいまはマージしない: PR が既定の branch（main）より遅れている。列で取り込みを待ち" "$tmp/dispatcher.log" || die "列で取り込みを待つ理由がログに無い: $(grep "$id" "$tmp/dispatcher.log")"
+# 次の PR の読みで列に入る（列に初めて見えた読みでは、まだ取り込みを打たない）
+watch_due "$id"; dispatcher
+[ "$(updates)" = "$u0" ] || die '列に初めて見えた読みで取り込みを打った'
+jq -e --arg t "$id" --arg h "$h0" '.[$t].queue | .head == $h and .behind == true and .ready == true and (.reserved // false) == false' "$settled" >/dev/null ||
+    die "遅れた approve の PR が列に入っていない: $(jq -c --arg t "$id" '.[$t]' "$settled")"
+# 次の読み: 列の先頭として取り込みを打つ（gate の判定した head を expected_head_sha に）
+watch_due "$id"; dispatcher
+[ "$(updates)" = $((u0 + 1)) ] && grep -q "^api -X PUT repos/example/app/pulls/7/update-branch -f expected_head_sha=$h0\$" "$tmp/gh/calls" ||
+    die "遅れた approve の PR に取り込みを打っていない: $(grep "$id" "$tmp/dispatcher.log" | tail -3)"
+h1=$(jq -r .headRefOid "$tmp/gh/view.json"); [ "$h1" != "$h0" ] || die '前提: 取り込みで PR の head が動いていない'
+# 取り込んだ head の検査を待つ間は、列に残る（Ready でない）。gate が判定し直すまでマージしない
+jq -e --arg t "$id" --arg h "$h0" '.[$t].queue | .from == $h and .updated != null' "$settled" >/dev/null || die "取り込みのあと列から外れた: $(jq -c --arg t "$id" '.[$t]' "$settled")"
+[ "$(hv "$id")" = "approve $h0" ] || die "取り込んだ head の判定の前に記録を変えた: $(hv "$id")"
+# 次の巡: merge が head の動きに気づいて gate を回し直し、取り込んだ head を approve と判定し直してから gh pr merge を打つ。
+# その間に別の PR が main に入って、GitHub が遅れで断る
+cat > "$tmp/gh/mergehook" <<EOF
+git clone -q "$tmp/origin" "$tmp/mm" && echo m > "$tmp/mm/m2-$id.md" && git -C "$tmp/mm" add -A && git -C "$tmp/mm" commit -qm '別の PR m2' &&
+    git -C "$tmp/mm" push -q origin HEAD:main || exit 1
+rm -rf "$tmp/mm"
+echo '{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}' > "$tmp/gh/compare.json"
+EOF
+printf 'X Pull request example/app#7 is not mergeable: the head branch is not up to date with the base branch.\n' > "$tmp/gh/mergefail"
+mpoll "$id"; dispatcher
+jq -e --arg h "$h0" '.decision == "approve" and .carried_from == $h' "$L/issues/$id/library/gate/$h1.json" >/dev/null ||
+    die "取り込んだ head を gate が判定し直していない: $(jq -c '{decision, reasons, carried_from}' "$L/issues/$id/library/gate/$h1.json" 2>&1)"
+[ "$(grep -c -- '--match-head-commit' "$tmp/gh/merges")" -ge 1 ] && [ "$(tail -n 1 "$tmp/gh/merges" | grep -c -- "--match-head-commit $h1\$")" = 1 ] ||
+    die "取り込んだ head に gh pr merge を打っていない: $(tail -n 2 "$tmp/gh/merges")"
+! grep -q -- "--match-head-commit $h0\$" "$tmp/gh/merges" || die '取り込む前の head に gh pr merge を打った'
+# 順: 取り込み → 取り込んだ head の判定 → gh pr merge（ログの行の並びで見る）
+nu=$(grep -n "$id の PR に既定の branch を取り込ませた（head ${h0:0:12}" "$tmp/dispatcher.log" | head -n 1 | cut -d: -f1)
+ng=$(grep -n "$id の gate は取り込みの形の head ${h1:0:12} で前の判定（approve）を引き継いだ" "$tmp/dispatcher.log" | head -n 1 | cut -d: -f1)
+nm=$(grep -n "$id をいまはマージしない: gh pr merge が通らず、読み直した PR は既定の branch（main）より遅れている。問いにせず" "$tmp/dispatcher.log" | head -n 1 | cut -d: -f1)
+[ -n "$nu" ] && [ -n "$ng" ] && [ -n "$nm" ] && [ "$nu" -lt "$ng" ] && [ "$ng" -lt "$nm" ] ||
+    die "取り込み・判定し直し・gh pr merge の順でない（$nu $ng $nm）: $(grep "$id" "$tmp/dispatcher.log")"
+# 断られても問いを置かない。approve のまま列に戻る
+no_question || die "遅れで断られた gh pr merge を問いにした: $(cat "$L/issues/$id/library/questions/1.json")"
+[ "$(pending "$id" asked)" = null ] || die "遅れで断られた gh pr merge で問いの通知を積んだ: $(pending "$id" asked)"
+[ "$(hv "$id")" = "approve $h1" ] && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null ||
+    die "断られたあと approve のまま列に戻していない: $(hv "$id")"
+rm "$tmp/gh/mergefail"
+# 次の巡: 取り込みからやり直す（取り込んだ head を expected_head_sha に）
+watch_due "$id"; dispatcher
+grep -q "^api -X PUT repos/example/app/pulls/7/update-branch -f expected_head_sha=$h1\$" "$tmp/gh/calls" && [ "$(updates)" = $((u0 + 2)) ] ||
+    die "断られたあと次の巡で取り込みを打っていない: $(grep "$id" "$tmp/dispatcher.log" | tail -3)"
+h2=$(jq -r .headRefOid "$tmp/gh/view.json"); [ "$h2" != "$h1" ] || die '前提: 2 回目の取り込みで PR の head が動いていない'
+mpoll "$id"; dispatcher
+tail -n 1 "$tmp/gh/merges" | grep -q -- "--match-head-commit $h2\$" || die "2 回目に取り込んだ head に gh pr merge を打っていない: $(tail -n 2 "$tmp/gh/merges")"
+kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null && no_question || die "取り込んでからのマージで片付かない・問いにした: $(grep "$id" "$tmp/dispatcher.log" | tail -3)"
+jq -e '.merged == true' "$L/issues/$id/library/gate/$h2.json" >/dev/null || die '取り込んだ head のマージを gate の記録に書いていない'
+gh_reset
+ok '働く repo で遅れた approve の PR は、取り込み・取り込んだ head の判定・gh pr merge の順に打たれ、gh pr merge が遅れで断られても問いを置かずに次の巡で取り込み直す（ADR-0068 受け入れ条件 13）'
 
 base_moved '待つ間に gate が落ちる'
 printf 'HTTP 502: Bad Gateway\n' > "$tmp/gh/ghfail"

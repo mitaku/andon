@@ -169,7 +169,9 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			res.Log = append(res.Log, fmt.Sprintf("%s の前の課題 %s が done になった。前の PR 待ちの gate を回し直す", c.id, prev))
 			prevFails = w.PrevFails
 		}
-		w = contract.Merging{Row: row}
+		// 列で取り込みを待っていた approve（merge: auto）の approved は、head が動いても残す。列の順の時刻で、取り込んだ head の
+		// 検査を待つ間も列に残る印（ADR-0068 決めたこと 7・9）。回し直した gate が approve でなければ下で消える
+		w = contract.Merging{Row: row, Approved: w.Approved}
 	}
 	if prevDone {
 		w.Prev = prev
@@ -246,8 +248,16 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		if res.Auto && w.Approved == "" {
 			w.Approved = now.UTC().Format("2006-01-02T15:04:05Z")
 		}
-		if c.approve(rep, gr, record, &w, res, stderr) {
+		switch c.approve(rep, gr, record, &w, res, stderr) {
+		case approveRegate:
 			w.Sha, res.State = gr.Head, "regate"
+			return &w
+		case approveQueued:
+			// 遅れていて列で取り込みを待つ（ADR-0068 決めたこと 9）: approve を決めたことにして approved を残す。gate は回し直さず、
+			// 取り込みで head が動いたら（1 分に 1 回聞く）回し直し、取り込んだ head を approve と判定し直してからマージする
+			w.Sha, w.Decision, w.Retries = gr.Head, "approve", 0
+			w.Polled = now.UTC().Format("2006-01-02T15:04:05Z")
+			res.State = "queued"
 			return &w
 		}
 	case "fix":
@@ -622,12 +632,15 @@ type gateResult struct {
 	Restack  bool   `json:"restack"` // 載せ替えを頼む直し（ADR-0067 決めたこと 12）
 	// CarriedFrom は、取り込みの形の head で前の判定を引き継いだときの判定の元の head（ADR-0068 決めたこと 8）。
 	// 引き継いだら、gate の問いを閉じず出し直さず、Chief of Staff への知らせ（通知 gate）も足さない
-	CarriedFrom string   `json:"carried_from"`
-	Reasons     []string `json:"reasons"`
-	Head        string   `json:"head"`
-	Tier        string   `json:"tier"`
-	PR          string   `json:"pr"`
-	Delegation  struct {
+	CarriedFrom string `json:"carried_from"`
+	// ReserveUpdate は、gate が仕組みの働く repo として判定したか（ADR-0068 決めたこと 4）。働く repo では、遅れた PR を
+	// GitHub がマージさせないので、dispatcher は列で取り込みを待ってからマージする（決めたこと 9）
+	ReserveUpdate bool     `json:"reserve_update"`
+	Reasons       []string `json:"reasons"`
+	Head          string   `json:"head"`
+	Tier          string   `json:"tier"`
+	PR            string   `json:"pr"`
+	Delegation    struct {
 		Merge string `json:"merge"`
 		OK    bool   `json:"ok"`
 	} `json:"delegation"`
@@ -719,9 +732,18 @@ func (c *ctx) markGate(res *contract.Merge, key string, v any) {
 	res.Notify = append(res.Notify, contract.Notice{Kind: "report", Detail: map[string]any{"report": filepath.Join(c.l.Dir, "issues", c.id, "report.md")}})
 }
 
-func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *contract.Merging, res *contract.Merge, stderr io.Writer) (regate bool) {
+// approveNext は approve のあと、呼び手が merge の記録に何を書くか。
+type approveNext int
+
+const (
+	approveDone   approveNext = iota // マージした・問いにした・dispatcher がマージしない（判定を記録に書く）
+	approveRegate                    // いまはマージしない。次に打ったとき gate から回し直す
+	approveQueued                    // 既定の branch より遅れている。列で取り込みを待つ（ADR-0068 決めたこと 9）
+)
+
+func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *contract.Merging, res *contract.Merge, stderr io.Writer) approveNext {
 	if !res.Auto {
-		return false
+		return approveDone
 	}
 	logf := func(format string, a ...any) { res.Log = append(res.Log, c.id+" "+fmt.Sprintf(format, a...)) }
 	stop := func(why string) {
@@ -734,7 +756,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 	table, warn, err := gate.LoadTable(pkgHome(), delegate.Workspace())
 	if err != nil {
 		stop("条件表が読めない: " + err.Error())
-		return false
+		return approveDone
 	}
 	if warn != "" {
 		res.Log = append(res.Log, warn)
@@ -743,33 +765,46 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 	method := table.Repos[repo].Merge
 	if method == "" {
 		stop(fmt.Sprintf("条件表の repos.%s.merge（マージの方式）が無い", repo))
-		return false
+		return approveDone
 	}
 	owner, name, number, ok := contract.ParsePR(gr.PR)
 	switch {
 	case !ok || !contract.IsSHA(gr.Head):
 		stop("gate の記録の pr・head が読めない")
-		return false
+		return approveDone
 	case gr.PR != rep.PR:
 		stop(fmt.Sprintf("gate が判定した PR（%s）と report.json の pr（%s）が違う", gr.PR, rep.PR))
-		return false
+		return approveDone
 	case "github.com/"+owner+"/"+name != repo:
 		stop(fmt.Sprintf("gate が判定した PR の repo が issue.yaml の repo（%s）と違う", repo))
-		return false
+		return approveDone
 	}
 	slug := owner + "/" + name
 	if ok, why := c.stillAuthorized(gr, rep); !ok {
 		logf("をいまはマージしない（次に打ったとき gate から回し直す）: %s", why)
-		return true
+		return approveRegate
 	}
-	nowHead, checks, err := gate.ReadChecks(number, slug)
+	nowHead, checks, base, err := gate.ReadChecksBranch(number, slug)
 	if err != nil {
 		logf("をいまはマージしない（次に打ったとき gate から回し直す）: %v", err)
-		return true
+		return approveRegate
 	}
 	if ok, why := ChecksStill(gr.Head, nowHead, checks, table.Repos[repo].GitHubChecks == "optional"); !ok {
 		logf("をいまはマージしない（次に打ったとき gate から回し直す）: %s", why)
-		return true
+		return approveRegate
+	}
+	// 仕組みが働く repo では、遅れた PR の gh pr merge を GitHub が断る。打たずに列で取り込みを待ち、取り込んだ head を gate が
+	// 判定し直してからマージする（ADR-0068 決めたこと 9）。働くかは、いま回した gate の判定のとおりに読む
+	if gr.ReserveUpdate {
+		behind, err := gate.ReadBehind(slug, gr.Head, base)
+		if err != nil {
+			logf("をいまはマージしない（次に打ったとき gate から回し直す）: 既定の branch（%s）より遅れているかを読めない: %v", base, err)
+			return approveRegate
+		}
+		if behind {
+			logf("をいまはマージしない: PR が既定の branch（%s）より遅れている。列で取り込みを待ち、取り込んだ head を gate が判定し直してからマージする（ADR-0068 決めたこと 9）", base)
+			return approveQueued
+		}
 	}
 	if _, err := gh("pr", "merge", number, "--repo", slug, "--"+method, "--match-head-commit", gr.Head); err != nil {
 		// オーナーが先にマージしていた（gate が判定した head のまま MERGED）なら誤報の問いを出さず、オーナーがマージしたときの道（§2.7）へ渡す。
@@ -777,7 +812,15 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 		out, verr := ghReread("pr", "view", number, "--repo", slug, "--json", "state,mergeCommit,headRefOid")
 		if sha, ok := MergedBefore(out, gr.Head); verr == nil && ok {
 			logf("の PR %s は gh pr merge の前に同じ head でマージされていた（%s）。問いを出さずオーナーのマージとして片付ける", rep.PR, short12(sha))
-			return false
+			return approveDone
+		}
+		// 判定し直しと gh pr merge の間に既定の branch がまた動いた: 断りの文を読まずに、読み直した PR が同じ head のまま開いていて
+		// 遅れていれば、問いにせず列に戻して取り込みからやり直す（ADR-0068 決めたこと 9）。読めなければ今までどおりに進む
+		if verr == nil && gr.ReserveUpdate && OpenAt(out, gr.Head) {
+			if behind, berr := gate.ReadBehind(slug, gr.Head, base); berr == nil && behind {
+				logf("をいまはマージしない: gh pr merge が通らず、読み直した PR は既定の branch（%s）より遅れている。問いにせず、列で取り込みからやり直す（ADR-0068 決めたこと 9）: %v", base, err)
+				return approveQueued
+			}
 		}
 		if RetryMerge(err.Error(), w.Retries) {
 			w.Retries++
@@ -786,10 +829,10 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 				why = "必須の check がまだ揃わず"
 			}
 			logf("をいまはマージしない（次に打ったとき gate から回し直して打ち直す。%d/%d 回）: %s gh pr merge が通らなかった: %v", w.Retries, mergeRetries, why, err)
-			return true
+			return approveRegate
 		}
 		stop("gh pr merge に失敗: " + err.Error())
-		return false
+		return approveDone
 	}
 	// gh pr merge は通った。読み直しの gh pr view が一時に落ちただけで問いにしない（ghReread が読み直す）。MERGED を確かめずに片付けない
 	out, err := ghReread("pr", "view", number, "--repo", slug, "--json", "state,mergeCommit")
@@ -801,11 +844,11 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 	}
 	if err != nil {
 		stop(fmt.Sprintf("マージを打ったが PR を読み直せない（%d 回）: %v", ghRereads, err))
-		return false
+		return approveDone
 	}
 	if json.Unmarshal([]byte(out), &view) != nil || view.State != "MERGED" || !contract.IsSHA(view.MergeCommit.Oid) {
 		stop(fmt.Sprintf("マージを打ったが PR が MERGED にならない（%s）", view.State))
-		return false
+		return approveDone
 	}
 	w.Merged = view.MergeCommit.Oid
 	if err := markMerged(record); err != nil {
@@ -819,7 +862,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 			Options: []contract.Option{{Label: "Chief of Staff が理由を読んで andon issue finish する", Pick: ptr(true)}, {Label: "オーナーが片付ける"}}})
 	}
 	res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: map[string]any{"pr": rep.PR, "sha": view.MergeCommit.Oid}})
-	return false
+	return approveDone
 }
 
 func (c *ctx) finishMerged(stderr io.Writer) string {
@@ -943,6 +986,17 @@ func MergedBefore(view, gateHead string) (string, bool) {
 		return "", false
 	}
 	return v.MergeCommit.Oid, true
+}
+
+// OpenAt は、gh pr merge が失敗したあとに読み直した PR（gh pr view --json state,mergeCommit,headRefOid の返事）が、まだ開いていて
+// head が gate の判定した head のままか（純粋関数）。そうなら、断られた理由を遅れで読み直す（ADR-0068 決めたこと 9）。
+// 返事が読めない・閉じた・マージされた・head が動いたときは false（今までどおり打ち直すか問いにする）。
+func OpenAt(view, gateHead string) bool {
+	var v struct {
+		State      string `json:"state"`
+		HeadRefOid string `json:"headRefOid"`
+	}
+	return json.Unmarshal([]byte(view), &v) == nil && v.State == "OPEN" && contract.IsSHA(gateHead) && v.HeadRefOid == gateHead
 }
 
 // markMerged は gate の記録の merged を true にする（dispatcher の道でマージした印。settle が読む。contract.md §7）。

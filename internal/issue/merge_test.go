@@ -173,6 +173,27 @@ func TestMergedBefore(t *testing.T) {
 	}
 }
 
+// TestOpenAt は ADR-0068 決めたこと 9: gh pr merge が断られたあと、読み直した PR が同じ head のまま開いているときだけ、遅れを読み直す。
+func TestOpenAt(t *testing.T) {
+	head, other := "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", "1111111111111111111111111111111111111111"
+	for _, c := range []struct {
+		name, view, gate string
+		want             bool
+	}{
+		{"同じ head で OPEN", `{"state":"OPEN","headRefOid":"` + head + `","mergeCommit":null}`, head, true},
+		{"head が動いた", `{"state":"OPEN","headRefOid":"` + other + `","mergeCommit":null}`, head, false},
+		{"MERGED", `{"state":"MERGED","headRefOid":"` + head + `","mergeCommit":{"oid":"` + other + `"}}`, head, false},
+		{"CLOSED", `{"state":"CLOSED","headRefOid":"` + head + `","mergeCommit":null}`, head, false},
+		{"head が無い", `{"state":"OPEN","mergeCommit":null}`, head, false},
+		{"gate の head が空", `{"state":"OPEN","headRefOid":"","mergeCommit":null}`, "", false},
+		{"読めない", `HTTP 502`, head, false},
+	} {
+		if got := OpenAt(c.view, c.gate); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // gate が approve か needs_human か behind を決めたあと、open の PR の head が判定した head から動いたときだけ回し直す。
 // fix（担当が ready し直す）・dispatcher がマージした・オーナーがマージした・閉じた PR は回し直さない（dispatcher.md §5 の P6a）。
 // 受け入れ条件 3 の前半: 回し直す判定は、仕組みが働く repo として古い base を見ずに決めたもの（記録に reserve_update）。

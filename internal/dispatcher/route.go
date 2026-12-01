@@ -222,8 +222,9 @@ func (p *project) stuck(now time.Time) {
 			continue
 		}
 		q := queued[id].Queue
-		if q != nil && q.Waiting == "order" {
-			// 列で順を待っているだけ（ADR-0068 決めたこと 7）。順が来て止まれば、その時から知らせる
+		if q != nil && (q.Waiting == "order" || (q.Waiting == "checks" && q.Updated != "")) {
+			// 列で順を待っているだけか、dispatcher が取り込みを打って、取り込んだ head の検査を待っているだけ（ADR-0068 決めたこと 7・9）。
+			// 検査が待つ上限を過ぎるか、順が来て止まれば、列の待ちが変わり、その時から知らせる
 			continue
 		}
 		p.logf("%s は gate の approve のあと %d 分マージに進まない。Chief of Staff に知らせる", id, int(approveWait.Minutes()))
