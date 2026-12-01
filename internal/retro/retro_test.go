@@ -559,3 +559,27 @@ func TestMergedListReadsPastLimit(t *testing.T) {
 		t.Errorf("1000 本を超えると束が変わる:\n got  %s\n want %s", got, want)
 	}
 }
+
+// JSON に書き直す前の文字列ごとに伏せる: 改行の直後のトークン（書き直すと \n の n が語の境を消す）と、
+// 入れ子の JSON の引用符つきの値（書き直すと \\\" で包まれる）も出力に残らない。
+func TestRedactsBeforeRewrite(t *testing.T) {
+	f := newFixture(t)
+	in, _ := f.collect(t)
+	key := dummyKey()
+	inner, _ := json.Marshal(map[string]string{"api_key": "hunter2xyz"})
+	nested, _ := json.Marshal(map[string]string{"tool_parameters": string(inner)})
+	in.Typed[0].Text = "gh auth login --with-token <<EOF\n" + key + "\nEOF " + string(nested)
+	out, n, err := Redacted(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), key) {
+		t.Error("改行の直後のトークンが残っている")
+	}
+	if strings.Contains(string(out), "hunter2xyz") {
+		t.Error("入れ子の JSON の引用符つきの値が残っている")
+	}
+	if n != 3 || in.Redacted != 3 {
+		t.Errorf("伏せた数 = %d・%d（オーナーの文の2つと手直しの本文の1つ）", n, in.Redacted)
+	}
+}

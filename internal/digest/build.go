@@ -134,12 +134,11 @@ func compose(in *Input, text *Text, loc *Loc) ([]byte, []string) {
 }
 
 func redactInto[T any](v *T) error {
-	b, _ := redact.JSON(contract.Marshal(v))
-	var out T
-	if err := contract.Decode(b, &out); err != nil {
+	out, _, err := redact.Tree(v)
+	if err != nil {
 		return fmt.Errorf("秘密の形を伏せたあとが読めない: %v", err)
 	}
-	*v = out
+	*v = *out
 	return nil
 }
 

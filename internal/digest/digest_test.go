@@ -908,3 +908,38 @@ func TestPlaceRemoteRedactsTitle(t *testing.T) {
 		t.Errorf("Cloudflare へ送るタイトルに秘密が残った: %q", g.Title)
 	}
 }
+
+// JSON に書き直す前の文字列ごとに伏せる: 改行の直後のトークン（書き直すと \n の n が語の境を消す）と、
+// 入れ子の JSON の引用符つきの値（書き直すと \\\" で包まれる）も、入力と html と message に残らない。
+func TestRedactBeforeRewrite(t *testing.T) {
+	token := "gh" + "p_" + strings.Repeat("A1b2C3d4E5", 4)[:36]
+	inner, _ := json.Marshal(map[string]string{"api_key": "hunter2xyz"})
+	nested, _ := json.Marshal(map[string]string{"tool_parameters": string(inner)})
+	title := "待ち\n" + token + " " + string(nested)
+	quoted, _ := json.Marshal(title) // YAML の二重引用符の文字列として書く
+	f := newFake(t)
+	f.mergeWait("S-0010", 10, sha1, string(quoted))
+	in := f.collect("S-0100")
+	b := string(contract.Marshal(in))
+	if !strings.Contains(b, "待ち") {
+		t.Fatal("検査の前提: 入力に待っているもののタイトルがある")
+	}
+	for _, s := range []string{token, "hunter2xyz"} {
+		if strings.Contains(b, s) {
+			t.Errorf("入力に %s が残っている", s)
+		}
+	}
+	// 入力を伏せる前の形に書き戻しても build が伏せる。担当の文は1行なので、入れ子の JSON だけを置く
+	saved, _ := os.ReadFile(filepath.Join(dir(f.root, "S-0100"), inputFile))
+	f.lib("S-0100", "digest/input.json", strings.NewReplacer("[REDACTED:github]", token, "[REDACTED:assignment]", "hunter2xyz").Replace(string(saved)))
+	text, _ := json.Marshal(map[string]any{"headline": []string{"一。" + string(nested), "二。"}, "themes": []any{}, "concerns": []any{}})
+	html := buildHTML(t, f, string(text))
+	msg := readMessage(t, f)
+	for name, s := range map[string]string{"html": html, "message": msg} {
+		for _, secret := range []string{token, "hunter2xyz"} {
+			if strings.Contains(s, secret) {
+				t.Errorf("%s に %s が残っている", name, secret)
+			}
+		}
+	}
+}
