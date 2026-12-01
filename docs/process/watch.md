@@ -8,7 +8,8 @@
 
 | きっかけ | 種類 | 中身 | 最初の手順 |
 |---|---|---|---|
-| patrol | 間隔 | 1 分ごと | `look` |
+| patrol-idle-1min | 間隔 | 1 分ごと | `look` |
+| patrol-busy-5s | 出来事 |  | `look` |
 | estimate | 通知 | 通知 `estimate` | `read` |
 | stalled | 通知 | 通知 `stalled` | `read` |
 | error | 通知 | 通知 `error` | `read` |
@@ -23,14 +24,15 @@ flowchart LR
   classDef ai fill:#dcfce7,stroke:#15803d,color:#052e16
   classDef person fill:#fef3c7,stroke:#b45309,color:#3b1d02
   classDef event fill:#f3f4f6,stroke:#4b5563,color:#111827
-  t_patrol(("patrol")):::event
+  t_patrol_idle_1min(("patrol-idle-1min")):::event
+  t_patrol_busy_5s(("patrol-busy-5s")):::event
   t_estimate(("estimate")):::event
   t_stalled(("stalled")):::event
   t_error(("error")):::event
   t_finished(("finished")):::event
   t_wake(("wake")):::event
   subgraph lane_machine["機械"]
-    s_look("担当の端末と実働を見る"):::machine
+    s_look("担当の端末と実働を見る（dispatcher の見回り。動いている課題か届ける待ちがある間は 5 秒ごと、無ければ 1 分ごと）"):::machine
     g_look{"分かれ道"}
     s_resume("死んだ担当を 1 回起動する"):::machine
   end
@@ -41,7 +43,8 @@ flowchart LR
     s_tell("オーナーへ知らせる"):::ai
     s_done("見るだけで終える"):::ai
   end
-  t_patrol --> s_look
+  t_patrol_idle_1min --> s_look
+  t_patrol_busy_5s --> s_look
   t_estimate --> s_read
   t_stalled --> s_read
   t_error --> s_read
@@ -65,7 +68,7 @@ flowchart LR
 
 | id | 手順 | やる者 | 入るもの | 出るもの | 次 |
 |---|---|---|---|---|---|
-| `look` | 担当の端末と実働を見る | 機械 | `issue.estimate`・`log.status`・`log.question`・`hc.state`・`hc.status_ms` | `notification.estimate`・`notification.stalled`・`notification.error`・`notification.finished`・`hc send（「続けて」）` | `resume`（端末が Gone）・`read`（通知を積んだ） |
+| `look` | 担当の端末と実働を見る（dispatcher の見回り。動いている課題か届ける待ちがある間は 5 秒ごと、無ければ 1 分ごと） | 機械 | `issue.estimate`・`log.status`・`log.question`・`hc.state`・`hc.status_ms` | `notification.estimate`・`notification.stalled`・`notification.error`・`notification.finished`・`hc send（「続けて」）` | `resume`（端末が Gone）・`read`（通知を積んだ） |
 | `resume` | 死んだ担当を 1 回起動する | 機械 | `hc.state`・`issue.session` | `hc（起動した端末）`・`notification.resumed`・`notification.finished` | `read`（起動できなかった） |
 | `read` | 通知と計画を読む | AI | `notification.estimate`・`notification.stalled`・`notification.error`・`notification.finished`・`report.plan`・`hc.state`・`hc read の画面` |  | `act`（手を打つ）・`tell`（オーナーへ知らせる）・`done`（見るだけ） |
 | `act` | 担当に手を打つ | AI | `report.plan`・`hc read の画面` | `hc send（担当へ）`・`kanban（分けた課題）` | 終わり |
