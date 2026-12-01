@@ -49,7 +49,7 @@ Chief of Staff が決めるのは、依頼書の Settings（`brief.md`。`review
    オーナーに、PR の画面の「Update branch」を押してもらう（PR の URL を書き、押すと main が取り込まれることを言う）。取り込まれたら、Chief of Staff が `andon issue gate <id>` を手で打って新しい head で判定し直させる。checks が終わっていなければ `wait`（終了コード 5）で返るので、終わってから打ち直す。前と同じ判定（approve かオーナー待ち）を決めて緑の印が付くと、GitHub が予約どおりにマージする。判定が前と違えば gate が予約を外し、dispatcher が止まっているので問いも置かれない。記録の `decision` と `reasons[]` を読み、approve かオーナー待ちなら上の「`needs_human` のとき」の 2 から進める。差し戻しを決めたら、下の「差し戻し」の 1 を足してから、記録 `library/gate/<head>.json` の `reasons[]` を担当へ `hc send` で返す（dispatcher が返すはずだった文）。取り込んだ head の差し戻しなので、文に「直す前に git pull --ff-only で branch の先を受ける。」を添える。
    マージされたら `finish.md` の「dispatcher が止まっているとき」の手で片付け、次の 1 本を頼む。2 本を同時に取り込ませない（1 本入るたびに残りがまた遅れ、検査が回り直る）。
 2. **main の検査が落ちている**（`waiting` が `main`、または approve の通知の理由に上の文がある）。既定の branch の先頭の commit で必須の checks が落ちている間、dispatcher は取り込みを打たない。落ちた run を `gh run list --repo <owner/repo> --branch <既定の branch> --limit 5` と `gh run view <run> --repo <owner/repo> --log-failed` で読む。
-   揺れる検査（同じ検査が前にも、変更と関係なく落ちて回し直しで通った）なら、`gh run rerun <run> --repo <owner/repo> --failed` で回し直す。揺れか壊れかが読めなければ、回し直しを 1 回だけ試す。
+   揺れる検査（同じ検査が前にも、変更と関係なく落ちて回し直しで通った）なら、回し直す。Chief of Staff は `gh run rerun` を打てない（`package/settings.json` の許可に無い）ので、オーナーに、落ちた run の URL を書いて、画面の「Re-run failed jobs」を押してもらう。揺れか壊れかが読めなければ、回し直しを 1 回だけ頼む。
    また落ちるか、本当に壊れているなら、直す課題を切り（`cut.md`）、その PR を先に入れる。直す PR が遅れていれば、列は止まっていて取り込まれないので、オーナーに「Update branch」を押してもらうか、担当に rebase を頼む。main が直れば、列は次の巡から進む。
 
 ## 上限を超えた回（`<id> report` で、dispatcher がレビュアーを起動しなかった）
