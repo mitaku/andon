@@ -199,6 +199,9 @@ func TestWikiRefs(t *testing.T) {
 		{"/cell/wiki/topics/設計と/cell/wiki/topics/日本語.md", "topics/日本語.md", false},
 		{"/cell/wiki/topics/x.md/y.md と wiki/sources/v1.md+v2.md", "sources/v1.md+v2.md topics/x.md/y.md", false},
 		{"wiki/entities/オーナーと/cell/wiki/index.md", "", true},
+		// 名前の途中の .md の後ろに日本語の文字が続いても、同じ名前の中に後ろの .md があればそこまで読む
+		{"wiki/topics/日本語.md補足.md と /cell/wiki/sources/a.md版.md「x」", "sources/a.md版.md topics/日本語.md補足.md", false},
+		{"wiki/topics/日本語.md補足.mdを読む。wiki/topics/b.mdを/cell/wiki/topics/c.md版", "topics/b.md topics/c.md topics/日本語.md補足.md", false},
 	} {
 		pages, index := WikiRefs(c.text, "/cell/wiki")
 		if strings.Join(pages, " ") != c.pages || index != c.index {

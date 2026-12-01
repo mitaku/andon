@@ -110,12 +110,35 @@ func wikiName(text string, from int, stop func(int) bool) (string, int) {
 		if !strings.HasSuffix(text[from:j], ".md") {
 			continue
 		}
-		n, _ := utf8.DecodeRuneInString(text[j:])
-		if j == len(text) || n >= utf8.RuneSelf || (n != '/' && !asciiPathRune(n)) {
-			return text[from:j], j
+		if nameEnd(text, j) {
+			end := lastEnd(text, from, j, stop)
+			return text[from:end], end
 		}
 	}
 	return "", j
+}
+
+// nameEnd は text の j の手前の .md で名前を終えてよいか（後ろが文の終わり・ASCII の外の字・パスの字でない ASCII の字）。
+func nameEnd(text string, j int) bool {
+	n, _ := utf8.DecodeRuneInString(text[j:])
+	return j == len(text) || n >= utf8.RuneSelf || (n != '/' && !asciiPathRune(n))
+}
+
+// lastEnd は j で終えてよい名前の、同じ名前の字（/ を除く）の並びの中で終えてよい一番後ろの位置
+// （wiki/topics/日本語.md補足.md は 補足.md まで読む）。
+func lastEnd(text string, from, j int, stop func(int) bool) int {
+	end := j
+	for k := j; k < len(text) && !stop(k); {
+		r, size := utf8.DecodeRuneInString(text[k:])
+		if !nameRune(r) {
+			break
+		}
+		k += size
+		if strings.HasSuffix(text[from:k], ".md") && nameEnd(text, k) {
+			end = k
+		}
+	}
+	return end
 }
 
 // asciiPathRune は ASCII のパスの文字（英数字と _.@+-）。
