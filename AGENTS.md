@@ -85,6 +85,11 @@
 | 検査の script に相対パスを受ける口を足すときは、`cd` の前に打った所を控えて（`caller=$PWD`）、相対パスをそこから解く。手本は `tests/adr-index.sh`。 | 無し。作法で、見るものが無い。 |
 | 自己確認で、書く command を写しに打つときは、書く先のファイルを symlink でなく実体で写す。 | 無し。作法で、見るものが無い。 |
 | `tests/` の検査を main に戻して撮るときは、リダイレクトでなく `git checkout origin/main -- <file>` を使う。 | `.claude/hooks/test-shell-edit`。`tests/` の下の検査のシェルへのリダイレクトを断る。Codex には効かない。 |
+| `cmd/kanban` の `projectDraft` と `internal/create` の `Draft` は、同じ `project.json` の下書きを別々に組む。片方を変えたら両方を揃える。 | 無し。2つの下書きを突き合わせる検査は無い。 |
+| 葉を名前で打つ検査は、引数を取る1語の葉（`open`）を本物で走らせてしまう。`chief-of-staff`・`init`・`create`・`gate` は退役名で、実行されず終了コード 2 で断られる（`internal/cli/leaves.go` の `retired`）。葉の表を回す検査は、葉の `run` を差し替えるか、`--help` だけを打つ。 | 無し。作法で、見るものが無い。 |
+| `andon` の振り分けを変えると、名詞だけの終了コードを見る `tests/andon-digest.sh`・`tests/andon-retro.sh` と、help の usage 行を grep する `tests/image.sh` が落ちる。`tests/image.sh` は手元で飛ぶので、grep の文字列は `andon help` で確かめる。 | `tests/andon-digest.sh`・`tests/andon-retro.sh`・`tests/image.sh`。振り分けを変えて終了コードや usage 行が変わると落ちる。`tests/image.sh` は CI だけで回る。 |
+| `internal/retro` の検査の一部は、決まった時刻 2026-11-19 で記録を作る。今の時刻で期間を決める口を足すと、日が経つと検査が落ちる。口は時刻を引数で受けるか、検査が時刻を差し替える形にする。 | 無し。日が経ってから落ちるので、足した日には見るものが無い。 |
+| Settings 欄の写しを変えると、手引きの文を固定した `tests/package/` の検査が落ちる。手引きの文を変えるときは、同じ PR で検査も直す。 | `tests/package/14-acceptance-evidence.sh`・`tests/package/06-skill-commands.sh`・`tests/package/43-deliverable-report.sh`。手引きの文や欄の写しが変わると落ちる。 |
 
 ## 約束と文書
 
