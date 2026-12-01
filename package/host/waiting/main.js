@@ -48,6 +48,20 @@ const firstLine = (s) => String(s ?? "").trim().split("\n")[0].trim();
 // Whether the output left the row for later. A row without `call` (an andon older than the field) calls.
 export const isLater = (i) => i?.call === false;
 
+// What a reserved merge waits for (the item's `reserved.waiting`, ADR-0068 decision 13). None: past the queue's wait limit.
+const RESERVED_WAITS = {
+  order: "waiting for an earlier PR",
+  checks: "waiting for the checks and the gate",
+  main: "waiting: the default branch's checks fail",
+  conflict: "conflicts: it can't be updated",
+};
+// A merge the owner has reserved (GitHub auto-merge): the output's `reserved`, on merge rows only.
+export function reservation(i) {
+  const r = i?.kind === "merge" ? i.reserved : null;
+  if (!r || typeof r !== "object" || typeof r.at !== "string") return null;
+  return { at: r.at, waits: RESERVED_WAITS[r.waiting] ?? "waiting for the dispatcher to update or merge it" };
+}
+
 // andon's refusal of a name it doesn't have (an older andon: "知らない", a newer one: "名前が変わった"). The
 // arguments are fixed, so the cell's andon and these host parts are from different versions, and reinstalling
 // the parts puts the cell's copy here (ADR-0053 decision 9).
@@ -289,6 +303,10 @@ export default class Waiting extends View {
       parts.push(label("Later"), div().id(`waiting-later-${k}`).text_size(12).text_color(t.muted)
         .child(`${why || "Left for later"}${until ? ` (until ${until})` : ""}`));
     }
+    // Reserved: the merge is in the dispatcher's queue, not waiting on you; when and what for.
+    const reserved = reservation(i);
+    if (reserved) parts.push(label("Reserved"), div().id(`waiting-reserved-${k}`).text_size(12).text_color(t.muted)
+      .child(`Since ${reserved.at}: ${reserved.waits}`));
     if (i.question) parts.push(line(`Question ${i.question}`, t.dim));
     // A merge is merged on GitHub. A decision the output doesn't mark answerable (no options, or irreversible),
     // and any answer that isn't one of the options, goes to the Chief of Staff.
@@ -318,6 +336,7 @@ export default class Waiting extends View {
     const since = Date.parse(i.since);
     const held = i.holds?.length ?? 0;
     const answered = i.question ? this.answered.get(i.question) : undefined;
+    const reserved = reservation(i) !== null;
     return v_flex().id(`waiting-row-${k}`).flex_none().rounded(8).when(opened, (el) => el.bg(t.selected))
       .child(h_flex().id(`waiting-head-${k}`).px(8).py(6).gap(8).items_center().rounded(8).cursor_pointer()
         .hover((s) => s.bg(t.hover))
@@ -330,6 +349,7 @@ export default class Waiting extends View {
           .child(h_flex().gap(6).text_size(11).text_color(t.dim)
             .child(div().flex_none().child(Number.isNaN(since) ? "" : duration(now - since)))
             .when(held > 0, (el) => el.child(div().flex_none().child(`· ${held} waiting behind`)))
+            .when(reserved, (el) => el.child(div().id(`waiting-reserved-mark-${k}`).flex_none().text_color(t.foreground).child("· Reserved")))
             .when(answered !== undefined, (el) => el.child(div().id(`waiting-answered-${k}`).flex_none().text_color(t.foreground)
               .child(`· Answered: ${answered}`))))))
       .when(opened, (el) => el.child(this.detail(t, i, chief)));

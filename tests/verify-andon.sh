@@ -1279,6 +1279,38 @@ EOF
     || die "waiting: --match=<値> の形を知らない andon で ow-history-match が落ちない（照らす条件 ow-history-match 2。$jrc）: $jout"
   ok "verify-andon: --match の値の -h を help と読む andon と --match=<値> を知らない andon を真似ると、ow-history-match は ok にならない"
 
+  # 予約の控えを読まない andon を真似た偽の andon（waiting list の出力を書き換える。RESERVED_BREAK で崩す条件を選ぶ）で、
+  # オーナー待ちの道を回す。今の andon では ow-reserved が ok になり、真似た andon ではその条件の行で落ちる
+  jrc=0; jout=$(env PATH="$(dirname "$andon"):$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+    bash "$skill/scripts/journeys/waiting.sh" 2>&1) || jrc=$?
+  [ "$(grep -c '^ok   ow-reserved' <<<"$jout")" = 3 ] && ! grep -q '^FAIL ow-reserved' <<<"$jout" || die "waiting: 今の andon で ow-reserved が ok にならない（$jrc）: $jout"
+  cat >"$c/hm/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "waiting list" ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  case "\$RESERVED_BREAK" in
+    row) jq -c 'del(.items[]?.reserved)' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
+    slots) jq -c '.slots.waiting += (.slots.reserved // 0) | .slots.reserved = 0' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
+    text) sed -e 's/、予約済み [0-9]*//' -e 's/。予約済み（.*//' <<<"\$out" ;;
+  esac
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+  for brk in row slots text; do
+    jrc=0; jout=$(env RESERVED_BREAK=$brk PATH="$c/hm:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+      bash "$skill/scripts/journeys/waiting.sh" 2>&1) || jrc=$?
+    case $brk in
+      row) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: .*のマージの依頼の行に予約済み（時刻と order）が無い' <<<"$jout" \
+        || die "waiting: 行に予約済みを出さない andon で ow-reserved が落ちない（照らす条件 ow-reserved 1。$jrc）: $jout" ;;
+      slots) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-reserved: 枠が slots.waiting から slots.reserved に移らないか、working が変わる' <<<"$jout" \
+        || die "waiting: 予約済みをオーナー待ちに数える andon で ow-reserved が落ちない（照らす条件 ow-reserved 2。$jrc）: $jout" ;;
+      text) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-reserved: 人が読む出力の枠の行か' <<<"$jout" \
+        || die "waiting: 人が読む出力に予約済みを書かない andon で ow-reserved が落ちない（照らす条件 ow-reserved 3。$jrc）: $jout" ;;
+    esac
+  done
+  ok "verify-andon: 予約の控えを行にも枠にも人が読む出力にも出さない andon を真似ると、ow-reserved はその条件の行で ok にならない"
+
   # 見込み大を 120 分と数えていた前の andon を真似た偽の andon（metrics show の --json の estimate_minutes の 90 を 120 に書き換える）で、
   # 流れの数えの道を回す。今の andon では ms-estimate が ok になり、真似た andon では落ちる
   sj measure

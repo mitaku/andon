@@ -10,6 +10,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/delegate"
+	"andon/internal/gate"
 	"andon/internal/ledger"
 )
 
@@ -81,6 +82,15 @@ func projectRoot(slug string) (string, error) {
 	return l.Root, nil
 }
 
+// reservedWaits は予約済みの行の待っているもの（Reservation.Waiting）の言い方。空は列の待つ上限を過ぎたなど、控えに無いとき。
+var reservedWaits = map[string]string{
+	gate.WaitOrder:    "列で順が前の PR を待っている",
+	gate.WaitChecks:   "取り込んだ head の検査と gate の判定を待っている",
+	gate.WaitMain:     "main の検査が落ちていて待っている",
+	gate.WaitConflict: "衝突していて取り込めない（担当の rebase を待っている）",
+	"":                "dispatcher の取り込みかマージを待っている",
+}
+
 // Text は人が読む行（--json を付けないときの出力。中身は --json と同じ）。
 func Text(r Result) string {
 	var b strings.Builder
@@ -88,6 +98,10 @@ func Text(r Result) string {
 	if r.Slots.Behind > 0 {
 		// 前の PR 待ち（ADR-0067 決めたこと 10）は、あるときだけ書く
 		behind = fmt.Sprintf("、前の PR 待ち %d", r.Slots.Behind)
+	}
+	if r.Slots.Reserved > 0 {
+		// 予約済み（ADR-0068 決めたこと 13）も、あるときだけ書く
+		behind += fmt.Sprintf("、予約済み %d", r.Slots.Reserved)
 	}
 	fmt.Fprintf(&b, "%s の枠: 上限 %d、動いている %d、オーナー待ち %d%s、空き %d\n",
 		r.Project, r.Slots.Limit, r.Slots.Working, r.Slots.Waiting, behind, r.Slots.Free)
@@ -141,6 +155,9 @@ func Text(r Result) string {
 		}
 		if it.PR != "" {
 			fmt.Fprintf(&b, "。PR %s", it.PR)
+		}
+		if it.Reserved != nil {
+			fmt.Fprintf(&b, "。予約済み（%s から）。%s", it.Reserved.At, reservedWaits[it.Reserved.Waiting])
 		}
 		if it.Steps != "" {
 			b.WriteString("。手順は依頼書にある（--json の steps）")

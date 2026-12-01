@@ -730,6 +730,27 @@ await check('waiting: answerable が true でない判断の行（戻せない�
   assert.ok(!calls.exec.some((c) => c[1][1] === 'answer'), '押していないのに andon waiting answer を呼んだ');
 });
 
+await check('waiting: 予約済みのマージの行（reserved）は Reserved の印を出し、開くと予約の時刻と待っているものを出す。印の無い行・マージでない行には出さない（ADR-0068 決めたこと 13）', async () => {
+  const merge = SAMPLE_WAITING.items[0];
+  const order = { ...merge, reserved: { at: '2026-11-21T05:00:00Z', waiting: 'order' } };
+  const none = { ...merge, id: 'S-0024', question: 'S-0024#1', reserved: { at: '2026-11-21T05:01:00Z' } };
+  const plain = { ...merge, id: 'S-0025', question: 'S-0025#1' };
+  const odd = { ...SAMPLE_WAITING.items[2], reserved: { at: '2026-11-21T05:02:00Z', waiting: 'order' } }; // マージでない行
+  const sample = { ...SAMPLE_WAITING, items: [order, none, plain, SAMPLE_WAITING.items[1], odd] };
+  const { v, draw } = await waitingPane(json(sample));
+  for (const id of ['S-0021', 'S-0024', 'S-0025', 'S-0031']) v.toggle(id);
+  const tree = draw();
+  assert.deepEqual(textOf(byId(tree, 'waiting-reserved-mark-S-0021')), ['· Reserved'], '予約済みの印が無い');
+  assert.deepEqual(textOf(byId(tree, 'waiting-reserved-S-0021')), ['Since 2026-11-21T05:00:00Z: waiting for an earlier PR']);
+  assert.deepEqual(textOf(byId(tree, 'waiting-reserved-S-0024')), ['Since 2026-11-21T05:01:00Z: waiting for the dispatcher to update or merge it']);
+  for (const id of ['S-0025', 'S-0031']) {
+    assert.ok(!byId(tree, `waiting-reserved-mark-${id}`) && !byId(tree, `waiting-reserved-${id}`), `${id} に予約済みが出た`);
+    assert.ok(byId(tree, `waiting-detail-${id}`), `${id} が開かない（予約済みが無いことを見る式が何も見ていない）`);
+  }
+  // 予約済みの行もマージの依頼のまま: PR を開ける
+  assert.ok(byId(tree, 'waiting-pr-S-0021'), '予約済みの行に PR のボタンが無い');
+});
+
 await check('waiting: andon waiting answer が断ったときは理由を 1 行で出し、Answered にせず、選んだ選択肢を残す（ADR-0042 受け入れ条件 18）', async () => {
   const cases = [
     [{ code: 1, stdout: '', stderr: 'andon waiting answer: S-0030#1: 問いが開いていない（answered）。答え済みの問いには書かない\nmore' }, /^Not answered: andon waiting answer: S-0030#1: 問いが開いていない/],
