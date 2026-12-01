@@ -42,7 +42,8 @@ ok "schema/ledger・docs/ledger.md・cmd/kanban が指す文書は全部ある"
 # サブシェルは cd を外へ漏らさないためだけに使う。( … ) || die にすると、|| の左なので set -e が中身ごと効かず、
 # 最後の行のほかは落ちても先へ進む。だから || を付けずに set -e を効かせ、判定には1つずつ || die を付ける
 (
-  cd "$tmp" && mkdir scope && cd scope
+  mkdir "$tmp/scope"
+  cd "$tmp/scope"
   "$kanban" init --prefix S >/dev/null
   id=$("$kanban" add '誤字を1つ直す')
   [ "$("$kanban" ask "$id" '誤字は1つではなく3つ。どれを直すか' --kind scope)" = "$id#1" ] || die "kanban ask --kind scope の番号"
@@ -55,7 +56,8 @@ ok "kanban ask --kind scope が通り、questions.yaml に kind: scope が残る
 
 # 6. 形式 v3（ADR-0008 受け入れ条件 1）: init が version 3 と issues/ を作り、add が issues/<id>/issue.yaml を書く
 (
-  cd "$tmp" && mkdir v3 && cd v3
+  mkdir "$tmp/v3"
+  cd "$tmp/v3"
   "$kanban" init --prefix A >/dev/null
   [ "$(sed -n 1p kanban/config.yaml)" = 'version: 3' ] || die "kanban init の config.yaml が version 3 でない"
   [ -d kanban/issues ] && [ ! -e kanban/tasks ] || die "kanban init が issues/ を作らないか tasks/ を作る"
