@@ -34,6 +34,9 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `wl-tools` worktree の根に `mise.toml` がある課題で、当てたあとに起動した担当・レビュアー・Chief Engineer の端末が、誰も `mise install` を打たずに `mise.toml` のバージョンの道具を引く。端末の環境の `MISE_SYSTEM_CONFIG_FILE` が自分の worktree の `mise.toml` を指し、一時の置き場でも同じバージョンを引く（ADR-0063 決めたこと 6・10）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/tools/tools.go`、`internal/tools/env.go`、`internal/cli/leaves.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/resume.go`、`internal/chiefengineer/chiefengineer.go`、`package/templates/`
 
+- `wl-connectors` 当てたあとに起動した Claude Code の担当・レビュアー・Chief of Staff・Chief Engineer の端末が、claude.ai のアカウントにつないだコネクタ（Gmail・Google Drive など）の道具を読まない。端末の環境の `ENABLE_CLAUDEAI_MCP_SERVERS` が `false` で、役の道具の一覧に `mcp__claude_ai_` で始まる道具が無い。オーナーが自分で打った `claude` のコネクタは残る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/templates/`
+
 - `wl-settings` 当てたパッケージの `andon issue create` が、予約キーでないキーを課題を足さずに断り、`--dry-run` で予約キーから書いた依頼書の `## Settings` 欄と、足りないもの（profile）を書く次の1手を出す。当てたあとに足した起動前の課題の依頼書が、予約キーから書き直した欄と同じ（ADR-0053 受け入れ条件 A9・A10）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/create.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/ledger/ledger.go`、`internal/cli/leaves.go`、`package/skills/chief-of-staff/playbooks/brief.md`、`package/skills/chief-of-staff/playbooks/cut.md`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/chief-of-staff/playbooks/verify.md`
 
@@ -107,6 +110,11 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   3. 起動を打った Chief of Staff の出力か dispatcher の端末のログ（`hc read dispatcher`）に `mise install` の失敗の警告が無い。道具が消えたあとの最初の起動なら「道具を入れた」の1行がある。
   見たのが自分の端末なら、そう `evidence` に書く。
   道具がもう入っているセルでは、1 と 2 は入れる手を通らなくても ok になる。入れる手（「道具を入れた」の1行と、入れられないときの警告）を通すには、試しの課題の branch の `mise.toml` に、セルにまだ入っていない小さな道具のバージョンを足してから起動してもらい、起動を打った Chief of Staff の出力か dispatcher の端末のログに「道具を入れた」の1行が出ることを見る。dispatcher が `andon issue resume` で起動し直した回の行は、dispatcher の端末のログに「<課題> の resume: 」を頭に付けて出る。行が無ければ、入れる手は未確認と書き、1 と 2 だけを ok にする。
+
+- **コネクタを読まないかを読む（`wl-connectors`）。** 当てたあとに Chief of Staff が起動した Claude Code の担当（`wl-record` に出た端末）か、dispatcher が起動した Claude Code のレビュアーか、当てたあとに `andon open` で起動し直した Chief of Staff か、`andon design start "<タイトル>"` で起動した Chief Engineer の端末で、次の2つを打ってもらうか、検証の担当が自分の端末（検証の担当も当てたあとに起動した担当）で見る。
+  1. `printenv ENABLE_CLAUDEAI_MCP_SERVERS` が `false` を出す。
+  2. 役の道具の一覧（最初の要求に入る道具と、ToolSearch で引ける道具の名前の一覧の両方）に、`mcp__claude_ai_` で始まる道具が無い。
+  見たのが自分の端末なら、そう `evidence` に書く。当てる前に起動した端末（起動の記録の `package.commit` が当てた commit でないもの）は古いテンプレートで起動しているので、見る先にしない。セルの claude.ai のアカウントにコネクタが1つもつながっていなければ、2 は外れなくても ok になるので、1 だけを ok にして 2 は未確認と書く。
 
 - **依頼書の欄を読む（`wl-settings`）。** 同じ `drive.sh` の出力の `wl-settings` の行を読む。道は、当てたパッケージの `andon` で、`andon issue create "verify wl-settings" who=person --dry-run` が終了コード 1 で断ることと、`--brief - review=off estimate=small --dry-run` が `- Review: off`・`- Estimate: 小` の欄と `kanban set <足した id> 'profile=<名前>'` の次の1手を出すことを見る（どちらも何も書かない）。続けて、当てたあとに足した（`log.jsonl` の `change.add` の行）課題のうち、`todo` で、予約キーを書いた行が1行だけ（足した直後の分。あとから `kanban set` で変えた値は次の起動まで欄に写らないのが正しいので比べない）のものを選び、依頼書が `andon issue start <id> --dry-run --json` の `.brief`（予約キーから書き直した欄）と同じで `## Settings` の見出しを持つかを見る。起動の確かめで断る課題は比べない。`ok   wl-settings` が見えれば動いた。`ok` は、`--dry-run` の確かめと依頼書の比べの両方を通したときだけ出る。セルにプロジェクトが無いか、比べられる課題が無ければ `note wl-settings` だけが出て未確認になる。そのときは報告の `## Next` に「Chief of Staff が `andon issue create` で課題を足したあとで打ち直す」と書く。
 

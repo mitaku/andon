@@ -285,7 +285,7 @@ func TestTemplatesPassOtelEnv(t *testing.T) {
 				continue
 			}
 			claude := claudeRe.MatchString(l)
-			passes := strings.Contains(l, "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude ")
+			passes := strings.Contains(l, "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false claude ")
 			// 渡す設定は claude を起動する env の中だけで効く（別の command の env や注釈に書いても効かない）
 			if claude != passes {
 				t.Errorf("%s: Claude Code の行が andon otel env を渡さないか、Claude Code でない行が渡す: %s", filepath.Base(f), l)
