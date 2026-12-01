@@ -12,20 +12,48 @@
 #      scripts/・tests/ の名前・repo のパス）
 #      手順が drive.sh を名指すときは、いつも検証する commit を添える（省ける書き方を残さない）
 #   5. scripts/features.sh: 当たる範囲で機能の名前、当たらない範囲（文書・Go のテスト・Go のコメントだけ）で何も出さず 0
-#   6. 自分の確かめ: 地図のファイルを1つ消すか、無い command を名指した写しで、この検査が落ちる
+#   6. 自分の確かめ: 地図のファイルを1つ消すか、無い command を名指した写しで、この検査が落ちる。別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて落ちる。
+#      --shape は 5〜7 を回さず、写しでも照らす条件の表の形まで並べる
 #   7. 記録を読む道（dispatcher-news・boot・worker-launch〈wl-resume を含む〉・gate の gt-answer）: 偽のセル（パッケージの置き場・HOME・hc・kanban・Claude Code のセッションの記録）で、証拠が足りないときに 0 で終わらない。
 #      drive.sh は検証する commit を省けず、省く・空・短い・16進数でないと 2 で断り、道を動かさない（検証の途中で次の commit が当たっても、新しい間を読まない）
 #      drive.sh は細かい機能ごとの結果を1行ずつ出し、3つ目の引数で名指した細かい機能（見る道が検証の担当だけのもの）だけで 0 と 3 を決める。FAIL は名指しによらず 1
 #   8. 道が名指す細かい機能は、7 に当たる場合（証拠が足りないか中身の違う記録では ok にならない確かめ）を1つ以上持つ。前からの無いものは控えに載せ、控えは減らすだけ。
 #      地図に照らす条件の表（照らす先の Go の関数か地図の文を1行1条件）を持つ細かい機能は、表の行ごとに 7 に当たる場合を持つ。道を変えた細かい機能は表を持つ
-# 使い方: bash tests/verify-andon.sh [--skill <skill の置き場>]（--skill は 6 の写しを見るときだけ。andon は tests/lib/andon.sh が用意し、写しの回にも渡す）
+# 誤りの出し方: 地図の誤り（見る道の形・在るパス・照らす条件の表・当たる場合・名指しなど、地図を直せば消えるもの）は fail で1件ずつ出して先へ進み、
+#   終わり（finish）に件数を出して 1 で落ちる（1回の実行で全部を並べ、直しては回す往復を減らす）。読み方の壊れ・検査の自分の確かめ・偽のセルの道の
+#   誤りは die で止まる（後ろの段が前の段の結果に頼るため）。地図の誤りのあとで止まったら、die は先に出した誤りの件数を添える。
+#   誤りの出た段は ok の行を出さない
+# 使い方: bash tests/verify-andon.sh [--shape] [--skill <skill の置き場>]
+#   --shape: 地図の形（1〜4 と照らす条件の表の形）だけを見て、5〜7 の偽のセルの道と 8 の当たる場合を回さない（数秒で終わる。地図を直す途中の確かめ用。
+#            CI と commit の前は、付けずに全部を回す）
+#   --skill: 6 の写しを見るときだけ。andon は tests/lib/andon.sh が用意し、写しの回にも渡す
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
-skill=.claude/skills/verify-andon self=true
-if [ "${1:-}" = --skill ]; then skill=${2:?}; self=false; fi
-die() { echo "FAIL verify-andon: $*" >&2; exit 1; }
-ok() { echo "ok   $*"; }
+skill=.claude/skills/verify-andon self=true deep=true
+while [ $# -gt 0 ]; do
+  case $1 in
+    --skill) skill=${2:?--skill に skill の置き場が無い}; self=false; shift 2 ;;
+    --shape) deep=false; shift ;;
+    *) echo "使い方: bash tests/verify-andon.sh [--shape] [--skill <skill の置き場>]（知らない引数: $1）" >&2; exit 2 ;;
+  esac
+done
+fails=0 okfails=0
+fail() { echo "FAIL verify-andon: $*" >&2; fails=$((fails + 1)); }
+die() {
+  echo "FAIL verify-andon: $*" >&2
+  [ "$fails" = 0 ] || echo "FAIL verify-andon: （上の地図の誤り $fails 件のあとで止まった。先に上の誤りを直す）" >&2
+  exit 1
+}
+ok() {
+  if [ "$fails" -gt "$okfails" ]; then okfails=$fails; return 0; fi
+  echo "ok   $*"
+}
+# finish: 集めた地図の誤りがあれば件数を出して 1、無ければ 0 で終わる
+finish() {
+  if [ "$fails" -gt 0 ]; then echo "FAIL verify-andon: 地図の誤りが $fails 件（上の FAIL の行に1件ずつ並べた）" >&2; exit 1; fi
+  exit 0
+}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 verify_base=${ANDON_VERIFY_BASE:-} # 3c の比べる base（tests/lib/andon.sh が環境を切り離す前に読む）
@@ -36,25 +64,26 @@ export ANDON_BIN=$andon # 6 の写しの回が焼き直さない
 # 1. 名指されたときだけ読まれる・Codex 向けの symlink
 [ -f "$skill/SKILL.md" ] || die "$skill/SKILL.md が無い"
 fm=$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1' "$skill/SKILL.md")
-grep -qx 'name: verify-andon' <<<"$fm" || die "SKILL.md の frontmatter に name: verify-andon が無い"
-grep -qx 'disable-model-invocation: true' <<<"$fm" || die "SKILL.md が名指されたときだけ読まれる設定（disable-model-invocation: true）でない"
-grep -q '^description: ..' <<<"$fm" || die "SKILL.md の frontmatter に description が無い"
+grep -qx 'name: verify-andon' <<<"$fm" || fail "SKILL.md の frontmatter に name: verify-andon が無い"
+grep -qx 'disable-model-invocation: true' <<<"$fm" || fail "SKILL.md が名指されたときだけ読まれる設定（disable-model-invocation: true）でない"
+grep -q '^description: ..' <<<"$fm" || fail "SKILL.md の frontmatter に description が無い"
 if [ "$self" = true ]; then
-  [ -L .agents/skills/verify-andon ] || die ".agents/skills/verify-andon が symlink でない（ADR-0004）"
-  [ "$(readlink .agents/skills/verify-andon)" = ../../.claude/skills/verify-andon ] || die ".agents/skills/verify-andon が ../../.claude/skills/verify-andon を指さない"
-  [ -f .agents/skills/verify-andon/SKILL.md ] || die ".agents/skills/verify-andon から SKILL.md に届かない"
+  [ -L .agents/skills/verify-andon ] || fail ".agents/skills/verify-andon が symlink でない（ADR-0004）"
+  [ "$(readlink .agents/skills/verify-andon)" = ../../.claude/skills/verify-andon ] || fail ".agents/skills/verify-andon が ../../.claude/skills/verify-andon を指さない"
+  [ -f .agents/skills/verify-andon/SKILL.md ] || fail ".agents/skills/verify-andon から SKILL.md に届かない"
 fi
 ok "verify-andon: SKILL.md は名指されたときだけ読まれ、Codex 向けの置き場は symlink で同じ中身を指す"
 
 # 2. 目次 ↔ 機能のファイル ↔ 道
 idx=$skill/features/README.md
 [ -f "$idx" ] || die "目次 $idx が無い"
-listed=$(grep -oE '^\| [^|]+ \| \[[a-z0-9-]+\.md\]\(\./[a-z0-9-]+\.md\)' "$idx" | sed -E 's/.*\(\.\/([a-z0-9-]+)\.md\)$/\1/' | sort)
+# 表の行が無いときも黙って落ちない（grep が何も当てないと pipefail で止まるので受ける。空は下の fail が並べる）
+listed=$(grep -oE '^\| [^|]+ \| \[[a-z0-9-]+\.md\]\(\./[a-z0-9-]+\.md\)' "$idx" | sed -E 's/.*\(\.\/([a-z0-9-]+)\.md\)$/\1/' | sort || true)
 files=$(find "$skill/features" -maxdepth 1 -name '*.md' ! -name README.md -printf '%f\n' | sed 's/\.md$//' | sort)
 journeys=$(find "$skill/scripts/journeys" -maxdepth 1 -name '*.sh' -printf '%f\n' | sed 's/\.sh$//' | sort)
-[ -n "$listed" ] || die "目次の表に機能の行が無い"
-[ "$listed" = "$files" ] || die "目次の表と features/*.md が食い違う: 表だけ [$(comm -23 <(echo "$listed") <(echo "$files") | tr '\n' ' ')] ファイルだけ [$(comm -13 <(echo "$listed") <(echo "$files") | tr '\n' ' ')]"
-[ "$files" = "$journeys" ] || die "features/*.md と scripts/journeys/*.sh が食い違う: 地図だけ [$(comm -23 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')] 道だけ [$(comm -13 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')]"
+[ -n "$listed" ] || fail "目次の表に機能の行が無い"
+[ "$listed" = "$files" ] || fail "目次の表と features/*.md が食い違う: 表だけ [$(comm -23 <(echo "$listed") <(echo "$files") | tr '\n' ' ')] ファイルだけ [$(comm -13 <(echo "$listed") <(echo "$files") | tr '\n' ' ')]"
+[ "$files" = "$journeys" ] || fail "features/*.md と scripts/journeys/*.sh が食い違う: 地図だけ [$(comm -23 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')] 道だけ [$(comm -13 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')]"
 ok "verify-andon: 目次の表・features/*.md・scripts/journeys/*.sh が1対1（$(wc -w <<<"$files") 機能）"
 
 # 3. 節の形と、変えたら動かすパスの実在
@@ -66,21 +95,24 @@ want='細かい機能
 落とし穴'
 for name in $files; do
   f=$skill/features/$name.md
-  head -1 "$f" | grep -q '^# ' || die "$f が H1 で始まらない"
-  [ "$(grep '^## ' "$f" | sed 's/^## //')" = "$want" ] || die "$f の H2 が「$(tr '\n' '・' <<<"$want")」の順でない"
+  grep -q '^# ' <<<"$(sed -n 1p "$f")" || fail "$f が H1 で始まらない"
+  [ "$(grep '^## ' "$f" | sed 's/^## //')" = "$want" ] || fail "$f の H2 が「$(tr '\n' '・' <<<"$want")」の順でない"
   # 節を変数で受けてから grep する（pipefail の下で grep -q が先に終わると、長い節の sed が SIGPIPE で落ちる）
   run_sec=$(sed -n '/^## 動かし方$/,/^## /p' "$f")
-  grep -q '^前提:$' <<<"$run_sec" || die "$f の動かし方が「前提:」で始まらない"
-  grep -qF "scripts/drive.sh $name <検証する commit>" <<<"$run_sec" || die "$f の動かし方が drive.sh $name <検証する commit> を名指さない"
-  sed -n '/^## 細かい機能$/,/^## /p' "$f" | grep '^- `' | grep -vqE '見る道: (検証の担当だけ|Chief of Staff が試しの課題を起動し、検証の担当が画面を読む|オーナーが見る)。$' \
-    && die "$f の細かい機能に、見る道（3つのどれか）の無い行がある"
+  grep -q '^前提:$' <<<"$run_sec" || fail "$f の動かし方が「前提:」で始まらない"
+  grep -qF "scripts/drive.sh $name <検証する commit>" <<<"$run_sec" || fail "$f の動かし方が drive.sh $name <検証する commit> を名指さない"
+  # 見る道の無い行は1行ずつ出す（直す行を1回で全部並べる）
+  nosee=$(sed -n '/^## 細かい機能$/,/^## /p' "$f" | grep '^- `' | grep -vE '見る道: (検証の担当だけ|Chief of Staff が試しの課題を起動し、検証の担当が画面を読む|オーナーが見る)。$' || true)
+  while IFS= read -r l; do
+    if [ -n "$l" ]; then fail "$f の細かい機能に、見る道（3つのどれか）の無い行がある: $(grep -oE '^- `[^`]+`' <<<"$l")"; fi
+  done <<<"$nosee"
   mapfile -t parts < <(sed -n '/^## 変えたら動かすパス$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p')
-  [ "${#parts[@]}" -gt 0 ] || die "$f の「変えたら動かすパス」が空"
+  [ "${#parts[@]}" -gt 0 ] || fail "$f の「変えたら動かすパス」が空"
   for p in "${parts[@]}"; do
     case "$p" in
-      */) [ -d "$root/$p" ] || die "$f の変えたら動かすパス $p が repo に無い" ;;
-      *'*'*) compgen -G "$root/$p" >/dev/null || die "$f の変えたら動かすパス $p に当たるファイルが無い" ;;
-      *) [ -e "$root/$p" ] || die "$f の変えたら動かすパス $p が repo に無い" ;;
+      */) [ -d "$root/$p" ] || fail "$f の変えたら動かすパス $p が repo に無い" ;;
+      *'*'*) compgen -G "$root/$p" >/dev/null || fail "$f の変えたら動かすパス $p に当たるファイルが無い" ;;
+      *) [ -e "$root/$p" ] || fail "$f の変えたら動かすパス $p が repo に無い" ;;
     esac
   done
 done
@@ -109,31 +141,39 @@ for name in $files; do
   mapfile -t parts < <(sed -n '/^## 変えたら動かすパス$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p')
   allparts+=("${parts[@]}")
   sub=$(sed -n '/^## 細かい機能$/,/^## /p' "$f")
-  lack=$(awk '/^- `/ { line = $0; if ((getline nx) <= 0 || nx !~ /^  - 見るファイル: `/) { print line; exit } }' <<<"$sub")
-  [ -z "$lack" ] || die "$f の細かい機能に、すぐ下に「  - 見るファイル: 」の行の無いものがある: $lack"
+  # すぐ下に見るファイルの行の無い細かい機能の行を、全部1行ずつ出す
+  lack=$(awk 'prev ~ /^- `/ && $0 !~ /^  - 見るファイル: `/ { print prev } { prev = $0 } END { if (prev ~ /^- `/) print prev }' <<<"$sub")
+  while IFS= read -r l; do
+    if [ -n "$l" ]; then fail "$f の細かい機能に、すぐ下に「  - 見るファイル: 」の行の無いものがある: $l"; fi
+  done <<<"$lack"
   mapfile -t see < <(grep '^  - 見るファイル: ' <<<"$sub" | grep -oE '`[^`]+`' | tr -d '`')
-  [ "${#see[@]}" -gt 0 ] || die "$f の見るファイルが読めない"
+  [ "${#see[@]}" -gt 0 ] || fail "$f の見るファイルが読めない"
   for e in "${see[@]}"; do
     case "$e" in
-      */) [ -d "$root/$e" ] || die "$f の見るファイル $e が repo に無い"
-        ! awk -v e="$e" 'index($0, e) == 1 && /\.go$/ { found = 1; exit } END { exit !found }' <<<"$tracked" || die "$f の見るファイル $e は Go のファイルを持つ置き場（Go のファイルは1つずつ書く）" ;;
-      *'*'*) die "$f の見るファイル $e に * がある（ファイルか、Go のファイルを持たない置き場で書く）" ;;
-      *) [ -f "$root/$e" ] || die "$f の見るファイル $e が repo に無い" ;;
+      */) [ -d "$root/$e" ] || fail "$f の見るファイル $e が repo に無い"
+        ! awk -v e="$e" 'index($0, e) == 1 && /\.go$/ { found = 1; exit } END { exit !found }' <<<"$tracked" || fail "$f の見るファイル $e は Go のファイルを持つ置き場（Go のファイルは1つずつ書く）" ;;
+      *'*'*) fail "$f の見るファイル $e に * がある（ファイルか、Go のファイルを持たない置き場で書く）" ;;
+      *) [ -f "$root/$e" ] || fail "$f の見るファイル $e が repo に無い" ;;
     esac
     under=false
     for p in "${parts[@]}"; do
       if inpart "$p" "$e"; then under=true; break; fi # 置き場の e も、p と同じか p の下だけ（p より広い置き場は外のファイルまで名指す）
     done
-    [ "$under" = true ] || die "$f の見るファイル $e が、同じ機能の変えたら動かすパスの下に無い（features.sh が、$e の差分でこの機能を選ばない）"
+    [ "$under" = true ] || fail "$f の見るファイル $e が、同じ機能の変えたら動かすパスの下に無い（features.sh が、$e の差分でこの機能を選ばない）"
   done
   seeall+=("${see[@]}")
 done
 outside=$(sed -n '/^## 地図が覆わないもの$/,/^## /p' "$idx" | grep -oE '^- (`[^`]+`・)*`[^`]+`' | grep -oE '`[^`]+`' | tr -d '`' || true)
-[ -n "$outside" ] || die "目次の「地図が覆わないもの」に置き場の行が読めない"
+# 一覧が読めないのは地図の誤り。一覧に頼る下の地図の外の確かめは飛ばし（覆わないファイルを全部地図の外と言わない）、後ろの段は続ける
+cover=$tracked
+if [ -z "$outside" ]; then
+  fail "目次の「地図が覆わないもの」に置き場の行が読めない（行の先頭に \`\` で囲んだパスを書く。読めるまで、地図の外の確かめは飛ばす）"
+  cover=
+fi
 for e in $outside; do
-  [ -e "$root/$e" ] || die "目次の「地図が覆わないもの」の $e が repo に無い"
+  [ -e "$root/$e" ] || fail "目次の「地図が覆わないもの」の $e が repo に無い"
   for p in "${allparts[@]}"; do
-    ! inpart "$e" "$p" || die "目次の「地図が覆わないもの」の $e が、機能の変えたら動かすパス $p を丸ごと外す"
+    ! inpart "$e" "$p" || fail "目次の「地図が覆わないもの」の $e が、機能の変えたら動かすパス $p を丸ごと外す"
   done
 done
 # 「地図が覆わないもの」は機能のパスより先に効く（features.sh もその差分で機能を返さない）。どの細かい機能の道も通らないファイルを、名指しだけで覆ったことにしない
@@ -146,7 +186,7 @@ while IFS= read -r t; do
   done
   if [ "$out" = true ]; then
     for e in "${seeall[@]}"; do
-      ! inpart "$e" "$t" || die "$t が、目次の「地図が覆わないもの」に入るのに、細かい機能の見るファイル $e に名指されている（どちらかに決める）"
+      ! inpart "$e" "$t" || fail "$t が、目次の「地図が覆わないもの」に入るのに、細かい機能の見るファイル $e に名指されている（どちらかに決める）"
     done
     nout=$((nout + 1)) nall=$((nall + 1))
     continue
@@ -160,16 +200,18 @@ while IFS= read -r t; do
     for e in "${seeall[@]}"; do
       if inpart "$e" "$t"; then named=true; break; fi
     done
-    [ "$named" = true ] || die "地図の変えたら動かすパスの下の $t が、どの細かい機能の見るファイルにも無い（それを動かす細かい機能の「見るファイル:」に足すか、細かい機能を足す）"
+    [ "$named" = true ] || fail "地図の変えたら動かすパスの下の $t が、どの細かい機能の見るファイルにも無い（それを動かす細かい機能の「見るファイル:」に足すか、細かい機能を足す）"
     nseen=$((nseen + 1))
   else
     case "$t" in internal/* | cmd/* | package/*) ;; *) continue ;; esac
-    die "$t が地図の外（どの機能の変えたら動かすパスにも、目次の「地図が覆わないもの」にも無い。機能のファイルの「変えたら動かすパス」と細かい機能の「見るファイル:」に足すか、覆わない理由を目次に書く）"
+    fail "$t が地図の外（どの機能の変えたら動かすパスにも、目次の「地図が覆わないもの」にも無い。機能のファイルの「変えたら動かすパス」と細かい機能の「見るファイル:」に足すか、覆わない理由を目次に書く）"
   fi
   nall=$((nall + 1))
-done <<<"$tracked"
-[ "$nseen" -gt 100 ] || die "見るファイルの確かめが $nseen 件しか見ていない（読み方が壊れている）"
-[ "$nout" -gt 50 ] || die "「地図が覆わないもの」に入るファイルが $nout 件しか読めない（読み方が壊れている）"
+done <<<"$cover"
+if [ -n "$cover" ]; then
+  [ "$nseen" -gt 100 ] || die "見るファイルの確かめが $nseen 件しか見ていない（読み方が壊れている）"
+  [ "$nout" -gt 50 ] || die "「地図が覆わないもの」に入るファイルが $nout 件しか読めない（読み方が壊れている）"
+fi
 ok "verify-andon: 変えたら動かすパスの下のファイル $nseen 件はどれも細かい機能の見るファイルに入り、internal/・cmd/・package/ の下は地図か「地図が覆わないもの」（$nout 件）に入る（$nall 件）"
 
 # 3c. 変更ごとの名指し。見るファイルを変えた変更は、その commit の本文の Verify-features: の行で、変えたファイルを見る細かい機能を名指す。
@@ -270,7 +312,7 @@ if [ "$self" = true ]; then
     done < <(git ls-tree --name-only "$base" "$skill/features/" | grep '\.md$' || true)
     code=$(code_files "$root" "$base" HEAD "$changed") # 分けて受ける（引数の中の $(…) の失敗は set -e で止まらない）
     gaps=$(named_gaps "$code" "$(git log --format=%B "$base..HEAD")")
-    [ -z "$gaps" ] || die "変更ごとの名指しが足りない（変えた振る舞いを通る細かい機能を commit の本文の「Verify-features: <名前>, …」の行で名指す。名指せなければ、同じ変更で細かい機能を足す。features/README.md の「変更ごとの名指し」）:
+    [ -z "$gaps" ] || fail "変更ごとの名指しが足りない（変えた振る舞いを通る細かい機能を commit の本文の「Verify-features: <名前>, …」の行で名指す。名指せなければ、同じ変更で細かい機能を足す。features/README.md の「変更ごとの名指し」）:
 $gaps"
     ok "verify-andon: ${base:0:12}..HEAD で変えたファイル $(grep -c . <<<"$changed") 件のうち、細かい機能の見るファイルに入るものは、どれもそれを見る細かい機能が名指されている"
   fi
@@ -278,17 +320,21 @@ fi
 
 # 手順が drive.sh を名指すときは、いつも検証する commit を添える（省いて打つと 2 で断られる。省ける書き方を写させない）
 uses=$(cat "$skill/SKILL.md" "$skill"/features/*.md | grep -oE 'scripts/drive\.sh [^`|]*' || true)
-[ "$(grep -c . <<<"$uses")" -gt 10 ] || die "手順が drive.sh を名指す所が $(grep -c . <<<"$uses") 件しか読めない（読み方が壊れている）"
-bare=$(grep -vxE 'scripts/drive\.sh (<機能>|[a-z0-9-]+) <検証する commit>( <名指した細かい機能>)?' <<<"$uses" | sed -n 1p || true)
-[ -z "$bare" ] || die "手順が drive.sh を検証する commit なしで名指す: $bare"
+[ "$(grep -c . <<<"$uses")" -gt 10 ] || fail "手順が drive.sh を名指す所が $(grep -c . <<<"$uses") 件しか読めない（読み方が壊れている）"
+bare=$(grep -vxE 'scripts/drive\.sh (<機能>|[a-z0-9-]+) <検証する commit>( <名指した細かい機能>)?' <<<"$uses" || true)
+while IFS= read -r b; do
+  if [ -n "$b" ]; then fail "手順が drive.sh を検証する commit なしで名指す: $b"; fi
+done <<<"$bare"
 ok "verify-andon: 手順が drive.sh を名指す $(grep -c . <<<"$uses") か所は、どれも検証する commit を添える"
 
 # 4. 手順が名指す command の実在
 andon_leaves >"$tmp/leaves"
 grep -qx 'issue record' "$tmp/leaves" || die "andon help --all から葉が読めない（下の確かめが何も見ない）"
 andon_refs md "$skill/SKILL.md" "$skill"/features/*.md >"$tmp/refs"
-bad=$(andon_bad_refs "$tmp/leaves" <"$tmp/refs" | sed -n 1p)
-[ -z "$bad" ] || die "手順が名指す ${bad#*: } が無い（${bad%%: andon *}）"
+bads=$(andon_bad_refs "$tmp/leaves" <"$tmp/refs") # 分けて受ける（andon_bad_refs の失敗で止まる）
+while IFS= read -r bad; do
+  if [ -n "$bad" ]; then fail "手順が名指す ${bad#*: } が無い（${bad%%: andon *}）"; fi
+done <<<"$bads"
 n=$(wc -l <"$tmp/refs")
 # `` で囲んだ語と、コードの囲み（```）の中の行
 spans=$( {
@@ -300,23 +346,24 @@ while IFS= read -r s; do
   for t in "${w[@]}"; do
     case "$t" in
       *'<'* | *'*'*) ;;
-      scripts/*) [ -e "$skill/$t" ] || die "手順が名指す $t が $skill に無い" ; n=$((n + 1)) ;;
-      .claude/skills/verify-andon/*) [ -e "$skill/${t#.claude/skills/verify-andon/}" ] || die "手順が名指す $t が無い"; n=$((n + 1)) ;;
+      scripts/*) [ -e "$skill/$t" ] || fail "手順が名指す $t が $skill に無い" ; n=$((n + 1)) ;;
+      .claude/skills/verify-andon/*) [ -e "$skill/${t#.claude/skills/verify-andon/}" ] || fail "手順が名指す $t が無い"; n=$((n + 1)) ;;
       tests/*.sh | image/*.sh | docs/*.md | process/* | package/* | internal/* | cmd/* | schema/*)
-        [ -e "$root/${t%%[),。]*}" ] || die "手順が名指す $t が repo に無い"; n=$((n + 1)) ;;
+        [ -e "$root/${t%%[),。]*}" ] || fail "手順が名指す $t が repo に無い"; n=$((n + 1)) ;;
     esac
   done
 done <<<"$spans"
 for s in "$skill"/scripts/*.sh "$skill"/scripts/journeys/*.sh; do
-  bash -n "$s" || die "$s が bash として読めない"
+  bash -n "$s" || fail "$s が bash として読めない"
 done
-for s in features.sh doctor.sh drive.sh; do [ -x "$skill/scripts/$s" ] || die "scripts/$s が実行できない"; done
-for s in "$skill"/scripts/journeys/*.sh; do [ -x "$s" ] || die "$s が実行できない"; done
+for s in features.sh doctor.sh drive.sh; do [ -x "$skill/scripts/$s" ] || fail "scripts/$s が実行できない"; done
+for s in "$skill"/scripts/journeys/*.sh; do [ -x "$s" ] || fail "$s が実行できない"; done
 [ "$n" -gt 10 ] || die "名指しの確かめが $n 件しか見ていない（読み方が壊れている）"
 ok "verify-andon: 手順が名指す command・スクリプト・パス $n 件が在り、スクリプトは bash として読める"
 
 # 5. features.sh: 当たる範囲・当たらない範囲（文書・Go のテストだけ）。drive.sh は知らない機能を 2 で断る
-if [ "$self" = true ]; then
+# 5〜7 は --shape のとき回さない（地図の形だけを見る回は、偽のセルの道を待たない）
+if [ "$self" = true ] && [ "$deep" = true ]; then
   repo=$tmp/repo
   export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   git init -q "$repo"
@@ -424,7 +471,7 @@ fi
 # 5b. features.sh は Go のファイルを package の単位で読む。地図の行から共通の部品（ledger・spawn・delegate）や同じ package の
 #     呼び出し元（merge.go・settle.go）が漏れても、地図が名指す package と同じ package か、それが repo の中で推移的に import する
 #     package の差分なら、その機能を出す。地図の写しから過去に漏れた行を消し、go.mod と import を持つ試しの repo で確かめる
-if [ "$self" = true ]; then
+if [ "$self" = true ] && [ "$deep" = true ]; then
   mrepo=$tmp/mod
   git init -q "$mrepo"
   mput() { mkdir -p "$mrepo/$(dirname "$1")" && printf '%s\n' "$2" >"$mrepo/$1" && git -C "$mrepo" add -A && git -C "$mrepo" commit -qm "$1" && git -C "$mrepo" rev-parse HEAD; }
@@ -479,7 +526,7 @@ if [ "$self" = true ]; then
 fi
 
 # 6. 自分の確かめ: 写しを壊すと落ちる（上の確かめが何も見ていないことを避ける）
-if [ "$self" = true ]; then
+if [ "$self" = true ] && [ "$deep" = true ]; then
   broke() { local want=$1 rc=0 err; shift; err=$(bash "$0" --skill "$@" 2>&1 >/dev/null) || rc=$?; [ "$rc" = 1 ] && grep -qF -- "$want" <<<"$err" || die "壊した写しで落ちない（want: $want, rc $rc）: $err"; }
   cp -r "$skill" "$tmp/a" && rm "$tmp/a/features/gate.md"
   broke '目次の表と features/*.md が食い違う' "$tmp/a"
@@ -515,6 +562,45 @@ if [ "$self" = true ]; then
   broke 'cmd/kanban/migrate.go が、目次の「地図が覆わないもの」に入るのに、細かい機能の見るファイル cmd/kanban/migrate.go に名指されている' "$tmp/m"
   cp -r "$skill" "$tmp/n" && sed -i 's/^- `internal\/schema\/`/- `internal\/gate\/`・`internal\/schema\/`/' "$tmp/n/features/README.md"
   broke '目次の「地図が覆わないもの」の internal/gate/ が、機能の変えたら動かすパス internal/gate/ を丸ごと外す' "$tmp/n"
+  # 地図の誤りを集める: 別々の段の誤りを2つ（3 の見る道の無い行と、4 の手順が名指す無いパス）入れた写しで、1回の実行が2つとも出し、件数を添えて 1 で落ちる。
+  # --shape は写しでも照らす条件の表の形を見て、表の崩れとほかの段の誤りを1回で並べる
+  #   件数は、終わりの件数の行が FAIL の行（件数の行を除く）の数と同じか（本物の地図に誤りがあると写しにも写るので、2 と決め打ちしない）
+  cp -r "$skill" "$tmp/o" && sed -i '/^- `gt-record` /s/見る道: 検証の担当だけ。$/見る道: 誰か。/' "$tmp/o/features/gate.md" && printf '\n`tests/no-such.sh`\n' >>"$tmp/o/SKILL.md"
+  grep -qF '見る道: 誰か。' "$tmp/o/features/gate.md" || die "写し o の見る道を崩せない（自分の確かめが何も見ない）"
+  rc=0; err=$(bash "$0" --skill "$tmp/o" 2>&1 >/dev/null) || rc=$?
+  nf=$(grep -c '^FAIL verify-andon: ' <<<"$err" || true)
+  [ "$rc" = 1 ] && grep -qF 'features/gate.md の細かい機能に、見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$err" \
+    && grep -qF '手順が名指す tests/no-such.sh が repo に無い' <<<"$err" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$err" \
+    || die "別々の段の誤りを2つ入れた写しで、2つとも並べて件数つきで落ちない（rc $rc）: $err"
+  cp -r "$tmp/o" "$tmp/p" && sed -i 's/`internal\/ledger\/worked\.go` の `EstimateMinutes`。/`internal\/ledger\/worked.go` の `EstimateMinutez`。/' "$tmp/p/features/measure.md"
+  grep -qF '`EstimateMinutez`' "$tmp/p/features/measure.md" || die "写し p の照らす条件の出所を崩せない（自分の確かめが何も見ない）"
+  rc=0; out=$(bash "$0" --shape --skill "$tmp/p" 2>&1) || rc=$?
+  nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
+  [ "$rc" = 1 ] && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
+    && grep -qF '見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
+    && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" || die "--shape の写しで、照らす条件の表の崩れとほかの段の誤りを並べて落ちない（rc $rc）: $out"
+  # 読む一覧そのものが空になる地図の誤り（「地図が覆わないもの」の行・目次の表の行・手順の drive.sh の名指しを全部消す）でも止まらず、
+  # 後ろの段の照らす条件の表の崩れまで並べる
+  for cut in 'outside@@/^## 地図が覆わないもの$/,/^## /{/^- `/d}@@features/README.md@@目次の「地図が覆わないもの」に置き場の行が読めない' \
+    'table@@/^| [^|]* | \[[a-z0-9-]*\.md\](\.\/[a-z0-9-]*\.md)/d@@features/README.md@@目次の表に機能の行が無い' \
+    'drive@@s/scripts\/drive\.sh/scripts\/drv.sh/g@@SKILL.md features/*.md@@手順が drive.sh を名指す所が 0 件しか読めない'; do
+    IFS='@' read -r q _ ex _ at _ want <<<"$cut"
+    cp -r "$skill" "$tmp/q-$q" && (cd "$tmp/q-$q" && sed -i "$ex" $at) || die "写し q-$q を崩せない"
+    ! cmp -s <(cd "$skill" && cat $at) <(cd "$tmp/q-$q" && cat $at) || die "写し q-$q の $at を崩せない（自分の確かめが何も見ない）"
+    sed -i 's/`internal\/ledger\/worked\.go` の `EstimateMinutes`。/`internal\/ledger\/worked.go` の `EstimateMinutez`。/' "$tmp/q-$q/features/measure.md"
+    rc=0; out=$(bash "$0" --shape --skill "$tmp/q-$q" 2>&1) || rc=$?
+    nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
+    [ "$rc" = 1 ] && grep -qF "$want" <<<"$out" && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
+      && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
+      || die "写し q-$q（$want）で止まり、照らす条件の表の崩れまで並べない（rc $rc）: $out"
+  done
+  # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。
+  # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）
+  grep -qE '^  ok "verify-andon: features\.sh は当たる範囲で' "$0" || die "5 の ok の文が読めない（--shape の否定の grep が何も見ない）"
+  rc=0; out=$(bash "$0" --shape 2>&1) || rc=$?
+  { [ "$rc" = 0 ] || [ "$rc" = 1 ]; } && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" \
+    && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" || die "--shape が 5〜7 を回さずに終わらない（rc $rc）: $out"
+  ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない"
   ok "verify-andon: 地図のファイルを消す・無い command を名指す・無いパスを書く・設定を外す・drive.sh の commit を省ける書き方にする・足したファイルを見るファイルに名指さない・地図の外に package を置く・見るファイルの書き方を誤ると、この検査が落ちる"
 fi
 
@@ -523,7 +609,7 @@ fi
 # 照らす条件の行を名指す文は、その文の行で走った判定だけを数えるので、行の番号を添えた控えも $hits_ran.lines に書く
 hits_ran=$tmp/hits-ran
 hits_trap='case $BASH_COMMAND in grep\ -q*) printf "%s\n" "$BASH_COMMAND" >>"$hits_ran"; printf "%s %s\n" "$LINENO" "$BASH_COMMAND" >>"$hits_ran.lines" ;; esac'
-if [ "$self" = true ]; then
+if [ "$self" = true ] && [ "$deep" = true ]; then
   trap "$hits_trap" DEBUG
   c=$tmp/cell; mkdir -p "$c/pkg/bin" "$c/pkg/hooks" "$c/pkg/skills/worker" "$c/pkg/skills/retro" "$c/bin" "$c/home/.agents/skills" "$c/state/andon/dispatcher" "$c/ws"
   echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
@@ -1375,7 +1461,8 @@ fi
 #     （die の文に「照らす条件 <名前> <番号>」と書いて行を名指し、その名前の当たる場合の判定がその文の行で走ったもの）を持つ。base から HEAD までに
 #     道を変えた細かい機能（touched_names。名前を書けないものを除く）は表を持つ。前からある表の無い細かい機能は、道を変えるまで上の1つ以上のまま
 #   当たる場合が、変えた振る舞いを本当に通るか（記録の形だけを見ていないか）と、表が照らす先の条件を書き漏らしていないかと、名前の出ない共通の部品の変更は見ない
-if [ "$self" = true ]; then
+# --shape のときは写し（--skill）でも入り、照らす条件の表の形だけを見て終わる（下の deep = false の分岐）
+if [ "$self" = true ] || [ "$deep" = false ]; then
   # 控えの名前の - は _ で書き、読むときに - に戻す（tests/ の下に書いてはいけない語を含む名前がある。workflow_test.go の TestWorkflowTrayOnlyInTrayJob）
   hits_allow='
 bt_generated bt_managed bt_tray
@@ -1739,6 +1826,16 @@ wl_review_brief wl_terminal
       grep -qxF -- "$name"$'\t'"$n" <<<"$(cut -f1,2 <<<"$1")" || echo "$name 照らす条件 $n: 7 の $L 行の文が名指すが、地図の表に無い"
     done <<<"$2"
   }
+  # --shape: 7 を回していないので、当たる場合と行ごとの当たる場合は見ず、照らす条件の表の形だけを見て終わる
+  if [ "$deep" = false ]; then
+    rows=$(cond_rows "$skill")
+    cgaps=$(cond_form "$root" "$rows")
+    [ -z "$cgaps" ] || fail "照らす条件の表の形が崩れている（features/README.md の「照らす条件の表」）:
+$cgaps"
+    ok "verify-andon: 照らす条件の表は $(grep -c . <<<"$rows" || true) 行で、形が崩れていない"
+    echo "skip verify-andon: 5〜7 の偽のセルの道と、8 の当たる場合・照らす条件の表の行ごとの当たる場合（--shape。付けずに回すと見る）"
+    finish
+  fi
   hits=$(hit_names "$skill" tests/verify-andon.sh "$hits_ran")
   allow=$(tr ' _' '\n-' <<<"$hits_allow" | grep . || true)
   [ "$(allow_of <tests/verify-andon.sh)" = "$allow" ] || die "控え hits_allow を検査のシェルから読み直せない（base の控えと比べられない）"
@@ -1755,7 +1852,7 @@ wl_review_brief wl_terminal
     base_scripts=$tmp/base-tree/$skill/scripts
   fi
   gaps=$(hit_gaps "$hits" "$allow" "$base_allow" "$touched" "$base_scripts" "$skill/scripts")
-  [ -z "$gaps" ] || die "当たる場合の確かめが足りない（道が名指す細かい機能は、7 の偽のセルで、証拠が足りないか中身の違う記録では ok にならないことを確かめる。SKILL.md の 6）:
+  [ -z "$gaps" ] || fail "当たる場合の確かめが足りない（道が名指す細かい機能は、7 の偽のセルで、証拠が足りないか中身の違う記録では ok にならないことを確かめる。SKILL.md の 6）:
 $gaps"
   ok "verify-andon: 道が名指す細かい機能 $(grep -c . <<<"$hits") 件のうち、7 に当たる場合を持つものは $(grep -c '^HIT ' <<<"$hits") 件で、ほかは前からの控え $(grep -c . <<<"$allow") 件"
 
@@ -1764,7 +1861,7 @@ $gaps"
   rows=$(cond_rows "$skill")
   chits=$(cond_hits tests/verify-andon.sh "$hits_ran.lines")
   cgaps=$(cond_form "$root" "$rows"; cond_gaps "$rows" "$chits" "$touched")
-  [ -z "$cgaps" ] || die "照らす条件の表が足りない（ok を出す道を足すか変えた細かい機能は、地図に照らす先の条件の表を持ち、7 は表の行ごとに当たる場合を持つ。SKILL.md の 6）:
+  [ -z "$cgaps" ] || fail "照らす条件の表が足りない（ok を出す道を足すか変えた細かい機能は、地図に照らす先の条件の表を持ち、7 は表の行ごとに当たる場合を持つ。SKILL.md の 6）:
 $cgaps"
   ok "verify-andon: 照らす条件の表は $(grep -c . <<<"$rows" || true) 行で、行ごとに 7 に当たる場合がある。道を変えた細かい機能 $(grep -c . <<<"$touched" || true) 件は表を持つ（名前を書けないものを除く）"
 
@@ -2029,3 +2126,5 @@ EOS
   ok "verify-andon: 道を変えた細かい機能は、注釈の名前だけの直しを数えず、別の細かい機能を名指す注釈の下の判定の変更と注釈ごとの書き換えを段の名前だけに数え、段の行の無い段は注釈の名前に戻し、echo の行と here-doc の本文の # の行の変更は数える"
   ok "verify-andon: 当たる場合の照らしは、7 から wl-settings・gt-record の当たる場合を消した写しで名前つきで落ち、判定でない形と二重引用符・if の文の FAIL と走らない分岐の中の判定を数えず、ok の出し方によらず照らし、名前の出ない行の変更も上の行の細かい機能に数え、控えの崩れと読めない base の控えを拾う"
 fi
+
+finish
