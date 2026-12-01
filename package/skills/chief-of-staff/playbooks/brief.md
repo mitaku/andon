@@ -41,7 +41,7 @@
 | 完了条件 | 課題の完了条件（状態・テスト・確認の方法）。担当は書き換えない。作業の終了条件は担当が計画で置く |
 | 横展開 | 既定（同じ repo の中・同じ種類・同じ直し方・「守ること」の場所を除く・テストを除いて 500 行未満）と違うときだけ |
 | 守ること | 範囲の外（今回やらないこと）・触らない場所・打たないコマンド・同時の課題・中止の条件 |
-| Settings | Review・Reviewer・Must fix・Review rounds・Merge・Estimate |
+| Settings | 書かなくてよい。`andon issue create` が予約キーから Review・Reviewer・Must fix・Review rounds・Merge・Estimate などの行を書く（下の「Settings の埋め方」） |
 
 - 「解決すべき問題」に手順（どのファイルをどう直すか、の列）を書いていたら、担当の計画を代わりにしている印。手がかりに縮めるか、場所が1つに決まっているなら完了条件に状態として書く（「docs/design.md:42 の『建家』が『セル』になっている」）。
 - 依頼書に数（件数・割合・時間など）を書くときは、出し方（打ったコマンドか、数えた記録の置き場と数え方）を同じ所に1行で書く。受け入れ条件は番号で指し、文は写さない（文書が正）。出し方の無い数は担当が出し直して確かめられず、写した文は文書が変わると食い違うため。
@@ -93,7 +93,7 @@
 
 ## Settings の埋め方
 
-Chief of Staff が毎回埋める。**正は `issue.yaml` の予約キー**（contract.md §2）で、依頼書の Settings は人が読む写し。
+予約キーは Chief of Staff が毎回決めて `andon issue create` に渡す。**正は `issue.yaml` の予約キー**（contract.md §2）で、依頼書の Settings は人が読む写し。
 gate・dispatcher・担当が読むのは `issue.yaml` だけ。無い・知らない値、または最後に書いたのが Chief of Staff でない（kanban の `log.jsonl` の `by`）なら、gate はオーナーへ回す（needs_human）。
 依頼書を書いたら、**Chief of Staff の端末で** `andon issue create` を打ち、課題を足すのと予約キーを書くのを1回で済ませる（値は全部文字列）。
 command は予約キーを足す前に確かめ（予約キーでないキー・知らない値なら何も足さない）、依頼書の Settings の欄を予約キーから書き、次に打つ `andon issue start <id>` を出す:
@@ -105,6 +105,7 @@ andon issue create "<タイトル>" --repo <host/owner/repo> --profile <名前> 
 ```
 
 足したあとで値を変えるときは、自分の端末で `kanban set <id> <key>=<値>` だけを打つ。依頼書の欄は `andon issue start`・`resume` が起動の前に予約キーから書き直すので、手で揃えない。
+起動したあとに変えた値は、次に `andon issue resume` で起き直すまで写しに出ない。`kanban set` で変えた値の行は、既定と違えば `★` だけになり、`--reason` の理由は付かない（値を変えていない行の理由は残る）。
 
 | キー（依頼書の行） | 値 | 既定 | 変えるとき |
 |---|---|---|---|
