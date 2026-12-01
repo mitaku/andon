@@ -925,6 +925,18 @@ EOF
   sigrec 2026-01-01T00:05:00Z ", \"release\": \"$sha\""; journey dispatcher-news
   [ "$jrc" = 0 ] && grep -qF 'note dn-signal' <<<"$jout" && ! grep -qF 'ok   dn-signal' <<<"$jout" \
     || die "dn-signal: 検証する間の前（00:05）の通知の release で ok にする（$jrc）: $jout"
+  # 前の commit の間は、当てた時刻でなく dispatcher が切り替わった時刻で区切り、次に切り替わった時刻の前までを読む。
+  # c0ffee（当てた 00:00・切り替わった 00:01）の次に beef02（当てた 00:10・切り替わった 00:13）。c0ffee の dispatcher の間は 00:01 から 00:13 の前まで
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x", "switched_at": "2026-01-01T00:13:00Z",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z", "switched_at": "2026-01-01T00:01:00Z"}]}\n' >"$c/pkg/applied.json"
+  sigrec 2026-01-01T00:11:00Z ", \"release\": \"$sha\""; VERIFY_COMMIT=c0ffee journey dispatcher-news
+  grep -qF 'ok   dn-signal' <<<"$jout" || die "dn-signal: beef02 を当てたあと c0ffee の dispatcher が切り替わる前（00:11）の通知の release を、c0ffee の検証で読まない（$jrc）: $jout"
+  sigrec 2026-01-01T00:13:00Z ", \"release\": \"$sha\""; VERIFY_COMMIT=c0ffee journey dispatcher-news
+  grep -qF 'note dn-signal' <<<"$jout" && ! grep -qF 'ok   dn-signal' <<<"$jout" \
+    || die "dn-signal: beef02 の dispatcher に切り替わったあと（00:13）の通知の release で、c0ffee の検証を ok にする（$jrc）: $jout"
+  sigrec 2026-01-01T00:00:30Z ", \"release\": \"$sha\""; VERIFY_COMMIT=c0ffee journey dispatcher-news
+  grep -qF 'note dn-signal' <<<"$jout" && ! grep -qF 'ok   dn-signal' <<<"$jout" \
+    || die "dn-signal: c0ffee を当てたあと dispatcher が切り替わる前（00:00:30）の通知の release で、c0ffee の検証を ok にする（$jrc）: $jout"
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x"}\n' >"$c/pkg/applied.json"
   rm -f "$d/v.signals.json"
   # 後の場面のために、通知の記録を場面の前の形に戻す
   echo '{"at": "2026-01-01T00:12:00Z", "project": "v", "acked": true, "news": [{"issue": "V-0001", "kind": "review"}]}' >"$d/v.delivered.jsonl"
@@ -1084,27 +1096,29 @@ EOF
   rm -rf "$dcp"
   ok "verify-andon: dispatcher-news の dn-corrections は、印が machine の答えを載せるか、印が owner の gate の問いの答えを落とした手直しの記録で落ちる"
   # dn-corrections の間: 道は検証する間（dispatcher が切り替わった時刻から、次に切り替わった時刻の前まで）に書いた手直しの記録だけを、
-  # 種類ごとの数と human_commits の数つきで出す。c0ffee（00:00 から 00:10 の前まで）を検証し、間の中の 00:05（E-0001）、間の前の 23:55（E-0002）、
-  # 次に当てた 00:10 ちょうど（E-0003）、時刻の無い前の形（E-0004）の記録を置く
+  # 種類ごとの数と human_commits の数つきで出す。c0ffee（当てた 00:00・切り替わった 00:01）の次に beef02（当てた 00:10・切り替わった 00:13）を当てた。
+  # c0ffee を検証し、間の中の 00:05（E-0001）と、beef02 を当てたあと切り替わる前の 00:11（E-0005。c0ffee の dispatcher が書いた）は出す。
+  # 当てたあと切り替わる前の 00:00:30（E-0002。前の dispatcher が書いた）、次に切り替わった 00:13 ちょうど（E-0003）、時刻の無い前の形（E-0004）は出さない
   dpp=$c/ws/projects/dp
   mkdir -p "$dpp" && (cd "$dpp" && "$kanban" init --prefix E >/dev/null) || die "dn-corrections の間の場面の kanban が作れない"
-  for n in 1 2 3 4; do KANBAN_ROOT=$dpp HC_TERMINAL_ID=tc "$kanban" add "手直しの記録 $n" >/dev/null || die "dn-corrections の間の場面の課題が足せない"; done
+  for n in 1 2 3 4 5; do KANBAN_ROOT=$dpp HC_TERMINAL_ID=tc "$kanban" add "手直しの記録 $n" >/dev/null || die "dn-corrections の間の場面の課題が足せない"; done
   hcm() { printf '{"sha": "%040d", "headline": "直した", "files": ["a.go"]}' "$1"; } # hcm <番号>: human_commits の1件
   dpc="[{\"kind\": \"answer\", \"question\": 1, \"decision_kind\": \"line\", \"recommended\": \"直させる\", \"picked\": \"マージする\"},
     {\"kind\": \"pr\", \"comments\": [], \"human_commits\": [$(hcm 1), $(hcm 2)]}, {\"kind\": \"pr\", \"comments\": [], \"human_commits\": [$(hcm 3)]},
     {\"kind\": \"override\", \"finding\": {\"severity\": \"major\", \"file\": \"a.go\", \"line\": 1}, \"reason\": \"見送った\"}]"
-  for e in 1:2026-01-01T00:05:00Z 2:2025-12-31T23:55:00Z 3:2026-01-01T00:10:00Z 4:; do
+  for e in 1:2026-01-01T00:05:00Z 2:2026-01-01T00:00:30Z 3:2026-01-01T00:13:00Z 4: 5:2026-01-01T00:11:00Z; do
     mkdir -p "$dpp/kanban/issues/E-000${e%%:*}/library" || die "dn-corrections の間の場面の置き場が作れない"
     if [ -n "${e#*:}" ]; then echo "{\"at\": \"${e#*:}\", \"corrections\": $dpc}"; else echo "{\"corrections\": $dpc}"; fi >"$dpp/kanban/issues/E-000${e%%:*}/library/corrections.json"
   done
-  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x", "switched_at": "2026-01-01T00:13:00Z",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z", "switched_at": "2026-01-01T00:01:00Z"}]}\n' >"$c/pkg/applied.json"
   VERIFY_COMMIT=c0ffee journey dispatcher-news
   grep -qF '| E-0001: {"at":"2026-01-01T00:05:00Z","kinds":{"answer":1,"override":1,"pr":2},"human_commits":3}' <<<"$jout" \
-    && grep -qF 'ok   dn-corrections: 当てたあとに手直しの記録を 1 件書き' <<<"$jout" \
-    || die "dispatcher-news: 検証する間の中の手直しの記録を、種類ごとの数と human_commits の数つきで 1 件と出さない（$jrc）: $jout"
-  ! grep -qE '\| E-000[234]: ' <<<"$jout" || die "dispatcher-news: 検証する間の外か時刻の無い手直しの記録を、dn-corrections に出す（$jrc）: $jout"
+    && grep -qF '| E-0005: {"at":"2026-01-01T00:11:00Z","kinds":{"answer":1,"override":1,"pr":2},"human_commits":3}' <<<"$jout" \
+    && grep -qF 'ok   dn-corrections: 当てたあとに手直しの記録を 2 件書き' <<<"$jout" \
+    || die "dispatcher-news: 検証する dispatcher の間（00:01 から 00:13 の前まで）の手直しの記録 2 件を、種類ごとの数と human_commits の数つきで出さない（$jrc）: $jout"
+  ! grep -qE '\| E-000[234]: ' <<<"$jout" || die "dispatcher-news: 検証する dispatcher の間の外か時刻の無い手直しの記録を、dn-corrections に出す（$jrc）: $jout"
   # 間の外の記録だけなら、手直しの記録は無いと読んで未確認にする
-  rm -f "$dpp/kanban/issues/E-0001/library/corrections.json"
+  rm -f "$dpp/kanban/issues/E-0001/library/corrections.json" "$dpp/kanban/issues/E-0005/library/corrections.json"
   VERIFY_COMMIT=c0ffee journey dispatcher-news
   grep -qF 'note dn-corrections: 当てたあとに書いた手直しの記録が無い' <<<"$jout" && ! grep -qF 'ok   dn-corrections' <<<"$jout" \
     || die "dispatcher-news: 検証する間の外の手直しの記録だけで、dn-corrections を未確認にしない（$jrc）: $jout"
