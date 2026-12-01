@@ -803,7 +803,8 @@ work "$pn" docs/z.md
 mpoll "$pn"; : > "$tmp/dispatcher.log"; dispatcher
 [ "$(hv "$pn")" = "fix $head" ] || die "needs_human のあとに head が動いても回し直していない: $(hv "$pn")"
 kanban questions --json | jq -e --arg t "$pn" 'all(.[]; .id != $t)' >/dev/null || die "前の head の gate の問いが閉じていない: $(kanban questions --json | jq -c --arg t "$pn" 'map(select(.id == $t))')"
-grep -q "PR の head が gate のあとに動いた（${old:0:12} → ${head:0:12}）。gate が今の head で回し直す" "$L/issues/$pn/questions.yaml" || die 'gate の問いに head が動いたことを答えていない'
+# 問いは head が動いたのを見た時でなく、gate が今の head で決めた時に閉じる（取り込みの形の head なら引き継いで閉じない。ADR-0068 決めたこと 8）
+grep -q "PR の head が動いた（${old:0:12} → ${head:0:12}）。gate が今の head で決め直した" "$L/issues/$pn/questions.yaml" || die "gate の問いに head が動いたことを答えていない: $(cat "$L/issues/$pn/questions.yaml")"
 [ ! -e "$L/issues/$pn/library/questions/2.json" ] || die '回し直した gate が fix なのに問いを出した'
 [ "$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)" = "$merges" ] && [ ! -e "$tmp/gh/merged" ] || die 'merge: auto の課題を gate の見ていない head でマージした'
 ok 'merge: auto の needs_human のあとに PR の head が動いたら、前の head の gate の問いを閉じて回し直し、見ていない head はマージしない'
@@ -844,6 +845,53 @@ kanban show "$pb" --json | jq -e '.questions[1].status == "open"' >/dev/null || 
 work "$pb" docs/z.md; mpoll "$pb"; dispatcher
 [ "$(hv "$pb")" = "fix $head" ] || die "後始末: fix で終わっていない: $(hv "$pb")"
 ok 'needs_human の問いが開いたまま rebase した担当は、前の head の問いを数えずに ready でき、gate が今の head で決めたときにその問いを閉じる'
+# ADR-0068 受け入れ条件 6: needs_human の問いが開いたまま、GitHub の側で PR の branch に main が取り込まれた（取り込みの形の head）。
+# merge は head が動いたのに気づいて gate を回し直し、gate は前と同じ needs_human を引き継ぐ（記録に carried_from）。gate の問いは
+# 報告の commit を指したまま閉じず、新しい問いも、Chief of Staff への通知も、PR へのコメントも出ない。判断待ちの一覧に行が残る
+pc=$(newtask 'needs_human のあとに main を取り込まれる' auto)
+to_gate "$pc" package/gate.json; old=$head
+[ "$(hv "$pc")" = "needs_human $old" ] && jq -e '.from == "gate"' "$L/issues/$pc/library/questions/1.json" >/dev/null || die "前提: needs_human の問いが無い: $(hv "$pc")"
+gates=$(jq --arg t "$pc" '[.pending[] | select(.issue == $t and .kind == "gate")] | length' "$state")
+comments=$(grep -c '^comment$' "$tmp/gh/posted" || true)
+git clone -q "$tmp/origin" "$tmp/upd-$pc"   # GitHub の側（担当の worktree は取ってこない）
+echo m > "$tmp/upd-$pc/main-$pc.md"; git -C "$tmp/upd-$pc" add -A; git -C "$tmp/upd-$pc" commit -qm '別の PR'; git -C "$tmp/upd-$pc" push -q origin HEAD:main
+git -C "$tmp/upd-$pc" checkout -q -b pr "origin/demo/$pc"; git -C "$tmp/upd-$pc" merge -q --no-edit main; git -C "$tmp/upd-$pc" push -q origin "HEAD:demo/$pc"
+head=$(git -C "$tmp/upd-$pc" rev-parse HEAD); rm -rf "$tmp/upd-$pc"
+gh_scene '取り込みの形の head'
+jq --arg h "$head" '.headRefOid = $h' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+mpoll "$pc"; : > "$tmp/dispatcher.log"; dispatcher
+[ "$(hv "$pc")" = "needs_human $head" ] || die "取り込みの形の head で gate を回し直していない: $(hv "$pc")"
+jq -e --arg o "$old" '.carried_from == $o and .review.state == "current"' "$L/issues/$pc/library/gate/$head.json" >/dev/null ||
+    die "取り込みの形の head で前の判定とレビューを引き継いでいない: $(jq -c '{carried_from, review, reasons}' "$L/issues/$pc/library/gate/$head.json")"
+kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")] | length == 1' >/dev/null ||
+    die "取り込みの形の head で gate の問いを閉じた: $(kanban show "$pc" --json | jq -c .questions)"
+[ ! -e "$L/issues/$pc/library/questions/2.json" ] || die '取り込みの形の head で新しい問いを出した'
+[ "$(jq --arg t "$pc" '[.pending[] | select(.issue == $t and .kind == "gate")] | length' "$state")" = "$gates" ] || die "取り込みの形の head で Chief of Staff への通知 gate を積んだ: $(jq -c .pending "$state")"
+[ "$(grep -c '^comment$' "$tmp/gh/posted" || true)" = "$comments" ] || die '取り込みの形の head で PR にコメントを書いた'
+grep -q "$pc の gate は取り込みの形の head ${head:0:12} で前の判定（needs_human）を引き継いだ" "$tmp/dispatcher.log" || die "引き継いだことをログに書いていない: $(grep "$pc" "$tmp/dispatcher.log")"
+"$andon" waiting list --project demo --json >"$tmp/wc.json" 2>"$tmp/wc.err" || die "andon waiting list が落ちた: $(cat "$tmp/wc.err")"
+jq -e --arg t "$pc" 'any(.items[]; .id == $t and .question == "\($t)#1")' "$tmp/wc.json" >/dev/null || die "判断待ちの一覧から行が消えた: $(jq -c '[.items[] | {kind, id, question}]' "$tmp/wc.json")"
+# 引き継いだあとに止めて外すと、止めで閉じた問いの代わりに、同じ head で問いを出し直す（引き継いだ判定でも、問いが 1 つも無い
+# needs_human にしない）
+pcwhy=$(HC_TERMINAL_ID=t5 kanban add '取り込んだ課題を止めた理由' --profile claude --repo github.com/example/app)
+HC_TERMINAL_ID=t5 "$andon" issue hold "$pc" "$pcwhy" >/dev/null || die '止める口が落ちた'
+mpoll "$pc"; dispatcher
+kanban show "$pc" --json | jq -e '.questions[0].status == "received"' >/dev/null || die "止めたのに引き継いだ gate の問いを閉じない: $(kanban show "$pc" --json | jq -c .questions)"
+HC_TERMINAL_ID=t5 "$andon" issue unhold "$pc" >/dev/null
+mpoll "$pc"; dispatcher
+[ "$(hv "$pc")" = "needs_human $head" ] || die "外したあと同じ head で回し直していない: $(hv "$pc")"
+kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")] | length == 1' >/dev/null ||
+    die "止めを外したあと、引き継いだ判定で問いを出し直さない（問いの無い needs_human）: $(kanban show "$pc" --json | jq -c .questions)"
+jq -e '.from == "gate"' "$L/issues/$pc/library/questions/2.json" >/dev/null || die '出し直した問いが gate の問いでない'
+jq -e --arg o "$old" '.carried_from == $o' "$L/issues/$pc/library/gate/$head.json" >/dev/null ||
+    die "前提: 外したあとの gate が判定を引き継いでいない（引き継いだ判定で問いを出し直すかを見ていない）: $(jq -c '{carried_from, reasons}' "$L/issues/$pc/library/gate/$head.json")"
+# 受け入れ条件 7 のふつうの commit: 形に合わないので、前の問いを閉じて差し戻す（後の検査の見回りがこの PR の head を聞かないよう、fix で終える）
+git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$pc" pull -q --ff-only origin "demo/$pc"   # 担当が取り込みを受けてから足す
+work "$pc" docs/z.md; gh_reset; mpoll "$pc"; dispatcher
+[ "$(hv "$pc")" = "fix $head" ] || die "ふつうの commit で差し戻していない: $(hv "$pc")"
+kanban show "$pc" --json | jq -e 'all(.questions[]; .status == "received")' >/dev/null || die "ふつうの commit で前の問いを閉じていない: $(kanban show "$pc" --json | jq -c .questions)"
+HC_TERMINAL_ID=t5 kanban done "$pcwhy" >/dev/null
+ok 'needs_human のあとに main を取り込まれた head は、gate が前の判定とレビューを引き継ぎ、問いを閉じず・出し直さず・通知もコメントも足さず、判断待ちの一覧に残す。止めて外すと問いを出し直す。ふつうの commit は問いを閉じて差し戻す（ADR-0068 受け入れ条件 6・7）'
 # ADR-0068 受け入れ条件 3: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した review の課題は、
 # 通した時に既定ブランチが進んでいなくても（base_ahead が 0）、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が回し直される
 # （古い base を今の守りで見て、担当へ返す）。ruleset が今のままの間と、回し直したあとは回し直さない

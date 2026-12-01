@@ -21,6 +21,8 @@ TypeOK ==
     /\ mark \in {"none", "ok", "red", "held"} /\ hold \in BOOLEAN /\ required \in BOOLEAN
     /\ rel \in BOOLEAN /\ badMerge \in BOOLEAN
     /\ base \in {"main", "prev"} /\ prev \in {"none", "waiting", "merged", "gone"}
+    /\ works \in BOOLEAN /\ behind \in BOOLEAN /\ resv \in {"none", "seen", "other"}
+    /\ updated \in BOOLEAN /\ resvMerged \in BOOLEAN
 
 \* R1 やめると決めた課題で、担当がまた動き出すことはない
 R1_NoWorkerAfterCancel == cancel => worker # "live"
@@ -99,5 +101,17 @@ R21_ToldOnlyWhenGone == prevTold => prev = "gone"
 \*     コードでは、approve の巡で閉じるのに失敗しても記録して先へ進み、同じ巡でマージするので、この規則は破れうる
 \*     （internal/issue/merge.go closeStaleGateQuestions。README.md の「モデルが省いたもの」）
 R22_NoGateQuestionAtAutoMerge == autoMerged => gq = "none"
+
+\* ---- 予約と取り込みの規則（ADR-0068 決めたこと 18）。予約と遅れの動きは、model/check が調べる 2 つの写しのうち ReserveSpec で起きる ----
+\* R23 ruleset が印を必須にしていれば、予約でマージされるのは、gate が通した head をオーナーが見て入れた予約だけ
+R23_ReserveMergesOnlySeen == (resvMerged /\ required) => resv = "seen"
+
+\* R24 やめた課題の PR に、予約は残らない
+R24_NoReserveAfterCancel == cancel => resv = "none"
+
+\* R25 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo でも成り立つ
+\*     （遅れた PR は、予約を受けた dispatcher が取り込ませ、gate が判定し直す）。IssueRules.cfg の REACH の行。除くのは、やめる・
+\*     gate を待たないオーナーの先回りのマージ・gate が決める前の予約のマージ・担当の衝突の無い rebase と、Chief of Staff が rebase を
+\*     頼むこと（仕組みが働く repo では頼まない。ADR-0068 決めたこと 5）
 
 ====

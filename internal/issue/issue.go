@@ -744,7 +744,10 @@ func (c *ctx) staleGateQuestions() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	maps.DeleteFunc(heads, func(_, h string) bool { return h == head })
+	// 今の head の記録が取り込みの形で前の判定を引き継いでいれば、その元の head を指す問いも今の問いとして数える
+	// （ADR-0068 決めたこと 8。merge の closeStaleGateQuestions と同じ読み方）
+	carried := carriedFrom(c.l.Library(c.id), head)
+	maps.DeleteFunc(heads, func(_, h string) bool { return h == head || (carried != "" && h == carried) })
 	return heads, nil
 }
 

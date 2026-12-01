@@ -23,8 +23,13 @@ rule R19_NoGreenWhileStacked
 rule R20_ContinueAfterPrevEnds
 rule R21_ToldOnlyWhenGone
 rule R22_NoGateQuestionAtAutoMerge
-# states <本物のモデル（IssueRules.cfg）の状態の数（distinct states）>
+rule R23_ReserveMergesOnlySeen
+rule R24_NoReserveAfterCancel
+rule R25_MergeWithoutRebase
+# states <本物のモデルの積んだ課題の写し（IssueRules.cfg。Spec）の状態の数（distinct states）>
 states 235124
+# states-reserve <本物のモデルの予約の写し（IssueRules.cfg の SPECIFICATION を ReserveSpec に替えたもの）の状態の数>
+states-reserve 108366
 # broken <壊した見本のモジュール（broken/ の下）> <落ちるはずの規則>
 broken BrokenFinish R3_CleanupIsWhole
 broken BrokenFixUnsent R2_FixReachesSomeone
@@ -41,3 +46,6 @@ broken BrokenMergeIgnoresHold R14_NoAutoMergeWhileHeld
 broken BrokenNoRegateAfterPrev R18_RestackWithoutOwner
 broken BrokenOwnerMergesStacked R15_NoMergeWhileStacked
 broken BrokenPrevGoneUntold R20_ContinueAfterPrevEnds
+broken BrokenGateKeepsReserve R23_ReserveMergesOnlySeen
+broken BrokenCancelKeepsReserve R24_NoReserveAfterCancel
+broken BrokenNoUpdate R25_MergeWithoutRebase

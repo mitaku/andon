@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenWorkerReady ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status = "doing" /\ worker = "live" /\ pr = "open" /\ ~q /\ gq = "none"
     /\ ~(base = "prev" /\ prev # "waiting")

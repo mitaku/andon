@@ -410,6 +410,105 @@ got=$(gate "$id" --dry-run); expect 0 approve
 jq -e '.base_ahead == 0 and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "進んでいない既定ブランチの base_ahead が 0 でない: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
 ok '仕組みが働く repo（ruleset が base の最新と印の両方を求め、rebase でない）では古い base で差し戻さず、記録に base_ahead と reserve_update を残す。読めない・片方だけ・rebase は差し戻し、上限では判定しない'
 
+# 5e. 取り込みの形の head（ADR-0068 決めたこと 8。受け入れ条件 6・7・8）: PR の branch に既定の branch を自動で合わせた merge commit は、
+# 報告の commit の食い違いを理由にせず、レビューを引き継ぎ、前と同じ判定を決めて記録に carried_from を残す。PR へのコメントは書かない。
+# 衝突を手で解いた merge・合わせたあと中身を書き足した merge・ふつうの commit は形に合わず、今までどおり差し戻す。
+# 取り込んだ直後で checks がまだ無いときは、review に入ってから上限を過ぎていても、その head を初めて見た時刻から数えて待つ
+ob=$(git -C "$tmp/origin" symbolic-ref --short HEAD)   # origin の PR の branch（取り込みの commit を置く）
+f=$(git -C "$tmp/origin" diff-tree --no-commit-id --name-only -r "$head" | sed -n 1p)
+rep0=$head
+got=$(gate "$id"); expect 0 approve   # 報告の commit の判定を書く（引き継ぐ元）
+# GitHub の既定の branch: 報告の commit の親から分かれ、別の PR が入って進んだ（PR とは別のファイル）
+git -C "$tmp/origin" branch -f main "$rep0^"
+git -C "$tmp/origin" worktree add -q "$tmp/omain" main
+echo m > "$tmp/omain/other.md"; git -C "$tmp/omain" add -A; as_agent git -C "$tmp/omain" commit -qm 'another PR'
+# 担当の worktree の既定の branch は main（実際の clone と同じ。レビューの照合は origin/HEAD から PR の差分を数える）
+git -C "$tmp/wt" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+carry_head() { # carry_head <commit>: origin の PR の branch をその commit にし、PR の事実の head を書き換える（files・diff は PR の差分のまま）
+    git -C "$tmp/origin" reset -q --hard "$1"
+    head=$1; jq --arg h "$1" '.headRefOid = $h' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+}
+as_agent git -C "$tmp/origin" merge -q --no-edit main   # 「Update branch」: 衝突の無い取り込み
+carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"; c1=$head
+! git -C "$tmp/wt" cat-file -e "$c1^{commit}" 2>/dev/null || die '前提: 取り込みの commit が担当の worktree にある（gate が取ってくることを見ない）'
+rm -f "$tmp/gh/posted" "$tmp/gh/bodies"
+got=$(gate "$id"); expect 0 approve
+jq -e --arg r "$rep0" '.carried_from == $r and .review.state == "current" and all(.reasons[]; contains("report.json") | not)' "$lib/gate/$c1.json" >/dev/null ||
+    die "取り込みの形の head で引き継いでいない: $(jq -c '{carried_from, review, reasons}' "$lib/gate/$c1.json")"
+git -C "$tmp/wt" cat-file -e "$c1^{commit}" || die 'gate が取り込みの commit を担当の worktree へ取ってきていない'
+! grep -q comment "$tmp/gh/posted" || die "引き継いだ判定で PR にコメントを書いた: $(cat "$tmp/gh/posted")"
+grep -q "status .*statuses/$c1 .*state=success" "$tmp/gh/posted" || die "取り込みの head に印を書いていない: $(cat "$tmp/gh/posted")"
+emit "$lib/gate/$c1.json" gate-record-carried.json
+# 判定が前と違えば（委譲が外れてオーナー待ちになった）引き継がない。コメントも書く
+jq 'del(.delegation)' project.json > "$tmp/p.json" && cp "$tmp/p.json" project.json
+as_owner git -C "$tmp/plant" commit -qm '委譲を外す' -- projects/demo/project.json
+rm -f "$tmp/gh/posted"
+got=$(gate "$id" --dry-run); expect 4 needs_human 'merge=none'
+jq -e 'has("carried_from") | not' "$tmp/out" >/dev/null || die "判定が前と違うのに引き継いだ: $(jq -c .carried_from "$tmp/out")"
+as_owner git -C "$tmp/plant" revert --no-edit HEAD >/dev/null
+# 受け入れ条件 8: 取り込んだ直後で checks がまだ無い。review に入ってから上限を過ぎていても、初めて見てから上限までは待つ
+cp "$tmp/gh/rollup.json" "$tmp/rollup.bak"; rollup
+log=kanban/log.jsonl; cp "$log" "$tmp/log.bak"
+jq -c --arg id "$id" 'if .id == $id and .change.status == "review" then .at = "2020-01-01T00:00:00Z" else . end' "$tmp/log.bak" > "$log"
+as_agent git -C "$tmp/omain" commit -q --allow-empty -m 'main がまた進んだ'
+as_agent git -C "$tmp/origin" merge -q --no-edit main
+carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"; c2=$head
+got=$(gate "$id"); expect 5 wait 'まだ1つも無い'
+[ -e "$lib/gate/$c2.seen" ] || die '取り込みの形の head を初めて見た時刻を控えていない'
+touch -d '2020-01-01 00:10:00' "$lib/gate/$c2.seen"   # 初めて見てから上限を過ぎた
+got=$(gate "$id" --dry-run); expect 4 needs_human '1つも無いまま 30 分'
+# 否定の確かめが当たる場合: ふつうの head なら、review に入ってから数えて上限を過ぎている（取り込みの形の head だけが待つ）
+carry_head "$rep0"
+got=$(gate "$id" --dry-run); expect 4 needs_human '1つも無いまま 30 分'
+cp "$tmp/log.bak" "$log"; cp "$tmp/rollup.bak" "$tmp/gh/rollup.json"
+# 2 度続けて取り込んだ head も、報告の commit までたどって引き継ぐ
+carry_head "$c2"
+got=$(gate "$id"); expect 0 approve
+jq -e --arg r "$rep0" '.carried_from == $r' "$lib/gate/$c2.json" >/dev/null || die "続けて取り込んだ head で引き継いでいない: $(jq -c .carried_from "$lib/gate/$c2.json")"
+# 取ってこられなければ判定しない（終了コード 3。一時の誤りで、取り込んだだけの PR を担当へ差し戻さない）
+ourl=$(git -C "$tmp/wt" remote get-url origin)
+as_agent git -C "$tmp/omain" commit -q --allow-empty -m 'main が 3 度目に進んだ'
+as_agent git -C "$tmp/origin" merge -q --no-edit main
+carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"; c3=$head
+git -C "$tmp/wt" remote set-url origin "$tmp/no-such-origin"
+got=$(gate "$id")
+[ "$got" = 3 ] && grep -q '取り込みの形を見る前の fetch に失敗' "$tmp/err" || { cat "$tmp/out" "$tmp/err" >&2; die "fetch に失敗したのに判定した（終了コード $got）"; }
+[ ! -e "$lib/gate/$c3.json" ] || die 'fetch に失敗したのに記録を書いた'
+git -C "$tmp/wt" remote set-url origin "$ourl"
+got=$(gate "$id" --dry-run); expect 0 approve   # 否定の確かめが当たる場合: 取ってこられれば同じ head を判定する
+# PR の base が既定の branch でなければ、その base を合わせた head も取り込みと読まない（報告の食い違いで返す）
+jq '.baseRefName = "main-old"' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+git -C "$tmp/origin" branch -f main-old main
+got=$(gate "$id" --dry-run)
+jq -e 'any(.reasons[]; contains("report.json の commit が PR の head と違う")) and (has("carried_from") | not)' "$tmp/out" >/dev/null ||
+    { cat "$tmp/out" "$tmp/err" >&2; die "既定でない base の取り込みを引き継いだ（終了コード $got）"; }
+jq '.baseRefName = "main"' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+got=$(gate "$id" --dry-run); expect 0 approve   # 否定の確かめが当たる場合: base が既定の branch なら同じ head を引き継ぐ
+# 受け入れ条件 7: 形に合わない head は、報告の commit の食い違いで差し戻す
+# （足した行と消した行が同じでも合わないことは、internal/gate の TestCarryChainRejects が SamePatch と並べて見る）
+git -C "$tmp/omain" reset -q --hard "$rep0^"
+mkdir -p "$tmp/omain/$(dirname "$f")"; echo m > "$tmp/omain/$f"; git -C "$tmp/omain" add -A; as_agent git -C "$tmp/omain" commit -qm 'main が同じファイルを足した'
+carry_head "$rep0"
+! git -C "$tmp/origin" merge -q --no-edit main >/dev/null 2>&1 || die '前提: main と衝突しなかった'
+{ git -C "$tmp/omain" show "HEAD:$f"; git -C "$tmp/origin" show "$rep0:$f"; } > "$tmp/origin/$f"   # 両方を残して手で解く
+git -C "$tmp/origin" add -A; as_agent git -C "$tmp/origin" commit -q --no-edit
+carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"
+got=$(gate "$id" --dry-run); expect 1 fix 'report.json の commit が PR の head と違う'
+jq -e 'has("carried_from") | not' "$tmp/out" >/dev/null || die "衝突を手で解いた merge で引き継いだ: $(jq -c .carried_from "$tmp/out")"
+carry_head "$rep0"
+git -C "$tmp/omain" reset -q --hard "$rep0^"; echo m > "$tmp/omain/other.md"; git -C "$tmp/omain" add -A; as_agent git -C "$tmp/omain" commit -qm 'another PR'
+git -C "$tmp/origin" merge -q --no-commit --no-ff main; echo evil > "$tmp/origin/evil.md"; git -C "$tmp/origin" add -A; as_agent git -C "$tmp/origin" commit -q --no-edit
+carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"
+got=$(gate "$id" --dry-run); expect 1 fix 'report.json の commit が PR の head と違う'
+carry_head "$c1"; carry_head "$(change "$f" y)"
+got=$(gate "$id" --dry-run); expect 1 fix 'report.json の commit が PR の head と違う'
+# 後始末: PR の branch を報告の commit に戻し、担当の worktree の既定の branch を前の形に戻す
+carry_head "$rep0"
+git -C "$tmp/wt" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$ob"
+git -C "$tmp/origin" worktree remove --force "$tmp/omain"
+got=$(gate "$id" --dry-run); expect 0 approve
+ok '取り込みの形の head は、gate が取ってきて形を見て、報告の食い違いを理由にせず、レビューと判定を引き継ぎ（carried_from・コメント無し）、checks の時計を初めて見た時から数える。手で解いた・書き足した merge とふつうの commit は差し戻す（ADR-0068 受け入れ条件 6・7・8）'
+
 # 6. 委譲を最後に変えたのが owner でなければ無委譲
 jq '.delegation = {"version": 1, "project": "demo", "preset": "hobby"}' project.json > "$tmp/p.json" && cp "$tmp/p.json" project.json
 as_agent git -C "$tmp/plant" commit -qm 'agent が書いた' -- projects/demo/project.json

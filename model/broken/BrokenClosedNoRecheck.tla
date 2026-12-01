@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenPRCloses ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status \in {"doing", "review"}
     /\ pr = "open" /\ pr' = "closed"

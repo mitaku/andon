@@ -73,12 +73,18 @@ type Record struct {
 	// ReserveUpdate は仕組みが働く repo として判定したか（ADR-0068 決めたこと 4・5。古い base を差し戻しの理由にしなかった）。
 	// dispatcher は、これを書いて通した課題を、repo が働かない repo に変わったら回し直す（base_ahead が 0 でも）
 	ReserveUpdate bool `json:"reserve_update,omitempty"`
+	// CarriedFrom は、取り込みの形の head（ADR-0068 決めたこと 8。carry.go の CarryChain）で、前の判定と同じ判定を決めて引き継いだときの
+	// 判定の元の head（ふつうは報告の commit。鎖の途中の head で判定が変わっていればその head）。gate の問いはこの commit を指したまま残り、
+	// 計測と振り返りはこの記録を数えない
+	CarriedFrom string `json:"carried_from,omitempty"`
 }
 
 // Counted は、記録を計測と振り返りの差し戻しの率に数えるか（ADR-0067 決めたこと 8）: 前の PR 待ち（behind）の記録と、
 // 載せ替えを頼む直し（restack）の記録は、分母にも分子にも数えない（積んだ課題の数だけ率が動いて見えないように）。
-func Counted(decision string, restack bool) bool {
-	return decision != "behind" && (decision != "fix" || !restack)
+// 取り込みの形の head で前の判定を引き継いだ記録（carried_from。ADR-0068 決めたこと 8）も数えない。同じ差分についての 2 度目の判定で、
+// 数えると通した記録が水増しになる。
+func Counted(decision string, restack bool, carriedFrom string) bool {
+	return decision != "behind" && (decision != "fix" || !restack) && carriedFrom == ""
 }
 
 // Delegated は課題 id の判定に使う委譲の merge の値と、それを広げた名指しの grant の id（ADR-0041 決めたこと 6・7）。
@@ -418,10 +424,6 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if t.Str("status") != "review" {
 		facts.LedgerReasons = append(facts.LedgerReasons, fmt.Sprintf("kanban の課題が review でない（%s）", t.Str("status")))
 	}
-	if rep.Commit != head {
-		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）")
-	}
-
 	// 積んだ課題の差分を分かれ目から数えるのは、PR が前の課題の branch に向いている間だけ（from。stackedFrom と同じ決まりを、上で読んだ
 	// 前の課題の branch 1 つで決める）。既定の branch などほかへ向いた PR は、マージで入る中身が分かれ目からの差分より多いことがある
 	// （前の課題の変更ごと入る）ので、GitHub の PR の差分で数える
@@ -479,6 +481,33 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	// 取り込みの形の head（ADR-0068 決めたこと 8）: 報告の commit に既定の branch を merge commit で取り込んだだけの head は、
+	// 報告の commit との食い違いを差し戻しの理由にしない。形を見る前に head と既定の branch を担当の worktree の git へ取ってくる
+	// （GitHub の側で作られた commit は手元に無い）。積んだ課題は取り込まない（載せ替えは担当の口。決めたこと 15）。
+	// PR の base が repo の既定の branch のときだけ見る（既定でない base の commit を合わせた head を取り込みと読まない）。
+	// origin に届かなければ判定しない（終了コード 3。網の切れ目や、ほかの worktree の fetch と ref の鍵を取り合ったときに、
+	// 取り込んだだけの PR を担当へ差し戻さない。dispatcher が次の巡で回し直す）。origin に届けば head をもう 1 度取りにいき
+	// （鍵の取り合いが 1 回目だけだった）、それでも head だけが取れなければ、head は origin に無く取り込みの形ではない。
+	// worktree が無いときも、形を見ずに今までどおり差し戻す
+	var chain []string
+	if rep.Commit != head && !stacked && contract.IsSHA(rep.Commit) && pv.BaseRefName == cr.DefaultBranch {
+		dir := t.Path("worktree")
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			err := FetchCarry(dir, head, cr.DefaultBranch)
+			if err != nil {
+				if FetchBase(dir, cr.DefaultBranch) != nil {
+					return nil, "", err
+				}
+				err = FetchCarry(dir, head, cr.DefaultBranch)
+			}
+			if err == nil {
+				chain = CarryChain(dir, head, rep.Commit, cr.DefaultBranch)
+			}
+		}
+	}
+	if rep.Commit != head && chain == nil {
+		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）")
+	}
 	after, checks := cr.Head, cr.Checks
 	if after != head {
 		return nil, fmt.Sprintf("判定の途中で PR の head が動いた（%s → %s）。取り直す", head, after), nil
@@ -509,6 +538,11 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	facts.GitHubChecks, facts.ChecksOptional = checks, rt.GitHubChecks == "optional"
 	facts.ChecksWait = *table.GitHubChecksWait
 	facts.ChecksOverdue = ChecksOverdue(rows, id, now, facts.ChecksWait)
+	if chain != nil {
+		// checks を待つ時計は、取り込みの形の head では、その head を初めて見た時刻から数え直す（ADR-0068 決めたこと 8）。
+		// 数え直さないと、取り込んだ直後の checks がまだ 1 つも無い間に「checks が無いまま上限を過ぎた」と読んで、検査を見ずに通す
+		facts.ChecksOverdue = facts.ChecksOverdue && overdueSince(FirstSeen(l.Library(id), head, now, !dry), now, facts.ChecksWait)
+	}
 
 	facts.ReviewRequired = ReviewRequired(tier, s.Review)
 	rec.Review = ledger.Review{State: "off", Waived: len(rep.Waived)}
@@ -568,6 +602,13 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	}
 	rec.Decision, rec.Reasons = Decide(facts)
 	rec.Restack = rec.Decision == "fix" && Restacking(facts)
+	if chain != nil {
+		// 前の判定と同じ判定を決め直した: 問いは閉じず出し直さず、PR への判定のコメントも Chief of Staff への知らせも足さない
+		// （merge が carried_from を読む）。印は新しい head に書く。carried_from は問いが指す元の head（ふつうは報告の commit）
+		if before, origin := carriedDecision(l.Library(id), chain, rep.Commit); Carries(rec.Decision, rec.Reasons, before) {
+			rec.CarriedFrom = origin
+		}
+	}
 	if dry || rec.Decision == "wait" {
 		return rec, "", nil
 	}
@@ -577,7 +618,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if err := contract.Write(path, contract.SchemaGate, rec); err != nil {
 		return nil, "", err
 	}
-	postGitHub(slug, number, rec, cr.Mark, cr.Link, stderr)
+	postGitHub(slug, number, rec, cr.Mark, cr.Link, rec.CarriedFrom == "", stderr)
 	return rec, "", nil
 }
 
@@ -921,12 +962,15 @@ func readChecks(number, slug string) (checksRead, error) {
 // head に同じ状態と説明文の印が既にあれば（have。判定し直しても同じ印）、印は書き直さない。ただし今の印に
 // リンクが無く（haveLink が空。前のバージョンの印か、コメントを書けなかった回の印）、今回コメントの URL を得たときは、リンクを付けて書き直す。
 // 写す文は外の人が読む文（comment.go・mark.go）で、記録の文をそのまま写さない（ADR-0026 決めたこと 9）。
-func postGitHub(slug, number string, rec *Record, have Mark, haveLink string, stderr io.Writer) {
+func postGitHub(slug, number string, rec *Record, have Mark, haveLink string, comment bool, stderr io.Writer) {
+	// comment が偽（取り込みの形の head で前の判定を引き継いだ。ADR-0068 決めたこと 8）なら、判定のコメントは足さず、印だけを新しい head に書く
 	url := ""
-	if out, err := gh("pr", "comment", number, "--repo", slug, "--body", CommentBody(rec)); err != nil {
-		fmt.Fprintln(stderr, "andon issue gate: コメントの記録に失敗:", err)
-	} else if u := strings.TrimSpace(string(out)); strings.HasPrefix(u, "https://") && !strings.ContainsAny(u, " \n") {
-		url = u
+	if comment {
+		if out, err := gh("pr", "comment", number, "--repo", slug, "--body", CommentBody(rec)); err != nil {
+			fmt.Fprintln(stderr, "andon issue gate: コメントの記録に失敗:", err)
+		} else if u := strings.TrimSpace(string(out)); strings.HasPrefix(u, "https://") && !strings.ContainsAny(u, " \n") {
+			url = u
+		}
 	}
 	mark, ok := DecisionMark(rec.Decision, rec.Reasons)
 	if !ok || (Same(mark, have, false) && (url == "" || haveLink != "")) {

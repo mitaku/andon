@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenDispatcherMerges ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ base = "main"
     /\ status = "review" /\ gate = "approve" /\ ~told /\ pr = "open"
@@ -22,6 +23,7 @@ BrokenDispatcherMerges ==
 
 \* 判定を捨てるのが次の巡（holdDecision）で、止める歩みとは別だと見る: 止めても gate の判定は残る
 HoldsKeepingDecision ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status \in {"doing", "review"} /\ pr \in {"open", "closed"} /\ ~hold
     /\ hold' = TRUE

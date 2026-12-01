@@ -278,7 +278,7 @@ func profiles(xs []Issue, byID map[string]*issue, ids []string, bs map[string]*t
 		}
 		g.rounds = append(g.rounds, float64(rounds[x.Issue]))
 		for _, gr := range t.gates {
-			if !gate.Counted(gr.decision, gr.restack) {
+			if !gate.Counted(gr.decision, gr.restack, gr.carriedFrom) {
 				continue
 			}
 			g.p.Gate.Records++

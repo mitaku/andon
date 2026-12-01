@@ -4,6 +4,7 @@
 EXTENDS IssueRules
 
 BrokenHumanMergesEarly ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ pr = "open" /\ status \in {"doing", "review"} /\ ~(status = "review" /\ gate \in {"approve", "human"})
     /\ (required => mark = "ok")

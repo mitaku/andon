@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenOwnerAnswersInPane ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ q /\ status # "done"
     /\ ans' = "pane" /\ twice' = (twice \/ ans # "none")

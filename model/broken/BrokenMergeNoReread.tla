@@ -5,6 +5,7 @@
 EXTENDS IssueRules
 
 BrokenDispatcherMerges ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ base = "main"
     /\ status = "review" /\ gate = "approve" /\ ~told /\ pr = "open"

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
@@ -261,10 +262,29 @@ func (c *ctx) mergedPRHead(repoDir, branch string) (string, string) {
 		return "", "PR が MERGED でない: " + view.State
 	}
 	tip, err := git(repoDir, "rev-parse", "refs/heads/"+branch)
-	if err != nil || tip != view.HeadRefOid {
+	if err != nil {
+		return "", "branch の先を読めない"
+	}
+	if tip != view.HeadRefOid && !AncestorOfMerged(repoDir, tip, view.HeadRefOid) {
 		return "", "PR の head のあとに commit が足されている"
 	}
 	return tip, ""
+}
+
+// AncestorOfMerged は、手元の branch の先 tip が、マージされた PR の head の祖先か（ADR-0068 決めたこと 8）。main を取り込んだあと
+// 担当が branch の先を受けずに終わると、手元は PR の head より遅れるが、足された commit は無い。PR の head が手元に無ければ
+// origin から取ってきてから見る（GitHub の側で作られた取り込みの commit）。取ってこられなければ祖先でないと読む（branch を残す）。
+func AncestorOfMerged(repoDir, tip, head string) bool {
+	if !contract.IsSHA(tip) || !contract.IsSHA(head) {
+		return false
+	}
+	if _, err := git(repoDir, "cat-file", "-e", head+"^{commit}"); err != nil {
+		if _, err := git(repoDir, "fetch", "-q", "--no-tags", "origin", head); err != nil {
+			return false
+		}
+	}
+	_, err := git(repoDir, "merge-base", "--is-ancestor", tip, head)
+	return err == nil
 }
 
 // branchCheckedOut は branch をどれかの worktree が checkout しているか（git branch -D の保護と同じ。update-ref -d には無い）。

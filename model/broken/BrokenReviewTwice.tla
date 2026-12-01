@@ -6,6 +6,7 @@
 EXTENDS IssueRules
 
 BrokenReviewerStarts ==
+    /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
     /\ status = "doing" /\ worker = "live" /\ pr = "open"
     /\ "head" \notin reviewing /\ ~headSeen

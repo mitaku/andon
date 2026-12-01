@@ -9,7 +9,7 @@
 - `gt-route` 判定ごとに課題が動いた（`approve` はマージかオーナーへ、`fix` は `doing`、`needs_human` は問い、`behind` はマージも問いもせず `review` のまま通知 `gate` を Chief of Staff へ届ける）。手順は behind の記録を名指す gate の問い（facts の「gate の記録 <パス>」）があれば落ちる。前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる。最後に status を変えたのが Chief of Staff の端末（差し戻し・取り消し）なら落とさない。通知は届いたあと控えから消えるので、手順は読まない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/merge.go`、`internal/issue/finish.go`、`internal/issue/writeback.go`、`internal/dispatcher/route.go`、`internal/contract/merge.go`、`internal/delegate/delegate.go`、`process/states/gate.yaml`、`schema/notification.schema.json`
 - `gt-answer` dispatcher が閉じた問いは gate の問い（`from: gate`）だけで、dispatcher が書いた答えは印が `machine`、「決め直した」の答えが名指す gate の記録が在る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`internal/dispatcher/humanmerge.go`、`process/states/human-merge.yaml`、`process/states/gate.yaml`
+  - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`internal/dispatcher/humanmerge.go`、`internal/issue/merge.go`、`process/states/human-merge.yaml`、`process/states/gate.yaml`
 - `gt-tools` セルの条件表（`gate.local.json`）に検査の command がある repo で、PR の head に `mise.toml` があるとき、当てたあとの gate が検査の command の前に一時の worktree で `mise install` を打ち、検査が道具の無いことで落ちない（gate の記録の `checks` が `command not found` の失敗を持たない）。入れられなければ判定せず、dispatcher の端末のログ（`hc read dispatcher`）に理由が出る（ADR-0063 決めたこと 8）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/gate/gate.go`、`internal/tools/tools.go`
 - `gt-skip` 当てたあとに PR 無しで `review` に入った課題（検証・マージ後のレビュー）のうち、報告の課題（`deliverable: report` を書いた時点の Chief of Staff が書いた課題。報告の commit を見ない。数えるのは印を書いた行より後の `review` の行だけ）と、報告の commit が既定の branch に入っているもの（自分の commit が無い）に、gate が fix を返していない（kanban の履歴で、`review` に入った行の次の status の行が同じ担当の端末の `doing` でない。`<slug>.merge.json` にその行の分が残っていれば、`decision` が `fix` でない）。見る道: 検証の担当だけ。
@@ -21,6 +21,8 @@
   - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`
 - `gt-reserve` 当てたあとの gate の記録のうち、古い base を読んだ判定（積んでいない PR で、PR の事情・予約キー・条件表が揃ったもの）が `base_ahead`（既定ブランチが分かれ目より何 commit 先か）を持つ。repo の既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求めていなければ `reserve_update` を持たず、古い base は今のまま `fix` で返る。両方を求める repo では `reserve_update: true` を持ち、理由に「base が古い」が無い。`reserve_update: true` で通した `review` の課題（`base_ahead` が 0 でも）は、ruleset を戻すと、dispatcher が 1 分以内に同じ head で gate を回し直す（ADR-0068 決めたこと 4・5）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/gate/ruleset.go`、`internal/gate/gate.go`、`internal/gate/decide.go`、`internal/issue/merge.go`
+- `gt-carry` 報告の commit に既定の branch を merge commit で取り込んだだけの head（親が 2 つ・一方が報告の commit か同じ形の head・もう一方が既定の branch・中身が git の自動の合わせと同じ）を、当てたあとの gate が「report.json の commit が PR の head と違う」で返さず、前と同じ判定なら記録に `carried_from` を書いて、PR へのコメントも、Chief of Staff への通知 `gate` も、新しい問いも足さない（開いている gate の問いは `carried_from` の head を指したまま残る）。checks を待つ時計はその head を初めて見た時刻（`gate/<head>.seen`）から数え、計測と振り返りが `carried_from` の記録を数えないことは `ms-flow`・`ms-breakdown`・`rt-collect` が通る。マージされた PR の head が手元の branch の先なら、finish が branch を消す（ADR-0068 決めたこと 8）。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/gate/carry.go`、`internal/gate/gate.go`、`internal/issue/merge.go`、`internal/issue/finish.go`
 - `gt-settle-base` オーナーが既定の branch でない base（前の課題の branch）にマージした PR の課題を、settle が片付けず、通知 `merged`（`held` に「PR が既定の branch でない base（<base>）にマージされた」）を Chief of Staff に 1 回届ける（ADR-0067 決めたこと 15）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`process/states/human-merge.yaml`
 

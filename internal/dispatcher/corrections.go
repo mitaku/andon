@@ -24,7 +24,8 @@ const correctionsTries = 2
 // machineGateAnswers は、オーナーでなく機械が gate の問いを閉じたときの答えの形（全体一致）。オーナーの手直しに数えない。
 //   - andon issue settle がオーナーのマージを見て閉じた答え（internal/issue/settle.go closeAndFinish）
 //   - andon issue merge が、gate の判定のあとに PR の head が動いたのを見て、gate を回し直す前に問いを閉じた答え
-//     （internal/issue/merge.go の headMoved から closeGateQuestions）
+//     （前のバージョンの headMoved。今は閉じず、gate が今の head で決めたときに closeStaleGateQuestions が閉じる。
+//     ADR-0068 決めたこと 8。前のバージョンが書いた答えを読むために残す）
 //   - andon issue merge が、今の head で gate を回し直したときに前の head の問いを閉じた答え
 //     （internal/issue/merge.go closeStaleGateQuestions）
 //   - andon issue merge が、gate の判定のあとに Chief of Staff が PR を止めたのを見て、判定を捨てて閉じた答え

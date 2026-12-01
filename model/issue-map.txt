@@ -47,6 +47,12 @@ action PrevMerges -
 action PrevEnds -
 action ChiefOfStaffContinuesWithoutPrev -
 action GateTellsPrevGone -
+action OtherPRMerges -
+action OwnerReserves -
+action DispatcherDropsReserve -
+action DispatcherUpdates -
+action ReserveMergesDecided -
+action ReserveMergesEarly -
 action Done -
 
 # outside <from> <to> <コマンド> — <理由>

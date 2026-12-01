@@ -3,7 +3,10 @@
 # 手元も CI（.github/workflows/model.yml）もこれを打つ。全部通れば終了コード 0。
 #   1. 本物のモデルが規則を全部守り、どの状態からも先がある。調べる規則は控え（expected.txt の rule）と同じ。
 #      規則は 2 種類: IssueRules.cfg の INVARIANT（検査器が調べる）と「\* REACH」の行（状態の図を reach.mjs が読む。ADR-0032 決めたこと 9）
-#   2. 状態の数が控え（expected.txt の states）と同じ
+#      モデルは 2 つの写しで調べる（ADR-0068 決めたこと 18 の細部）: 積んだ課題の動きを持ち、予約と遅れの動きを持たない写し（Spec）と、
+#      予約と遅れの動きを持ち、前の課題を持たない課題だけの写し（ReserveSpec）。設定は IssueRules.cfg の SPECIFICATION だけを替えたもの。
+#      INVARIANT は写しごとに検査器が調べ、REACH は 2 つの状態の図を合わせて読む（同じ Next なので、合わせた図も Next で閉じている）
+#   2. 状態の数が控え（expected.txt の states と states-reserve）と同じ
 #   3. 壊した見本（broken/）がどれも、控え（expected.txt の broken）に書いた規則の破れで落ちる（REACH の規則の見本は、INVARIANT を守ったうえで落ちる）
 #   4. モデルの状態の図と課題の状態の定義（process/states/issue.yaml）を、対応表（issue-map.txt）で 2 方向に照らす（conform.mjs）
 #   5. 下書きを調べる口（--draft）が動く: 手を入れていない写しは通る・壊した見本を下書きに渡すと控えの規則の破れで落ちる・
@@ -85,9 +88,12 @@ reach() {
 # states_of: 検査器の出力（$tmp/out）から状態の数（distinct states）を読む
 states_of() { grep -oE '[0-9,]+ distinct states found' "$tmp/out" | tail -1 | cut -d' ' -f1 | tr -d ,; }
 
-# draft_check <フォルダ> <モジュール>: 下書きを調べる口の中身。フォルダの写しに検査器と reach.mjs だけを回す
+# draft_check <フォルダ> <モジュール>: 下書きを調べる口の中身。フォルダの写しに検査器と reach.mjs だけを回す。
+# 設定の SPECIFICATION が Spec で、写しに ReserveSpec の定義があれば、本物のモデルと同じく予約の写し（SPECIFICATION ReserveSpec）も回し、
+# REACH は 2 つの状態の図を合わせて読む（ADR-0068 決めたこと 18 の細部）。写しが 1 つだけのとき（壊した見本の BrokenSpec など）は、
+# REACH の除く行動のうち、その写しで一度も起きないもの（積んだ課題だけ・予約だけの行動）を名前違いとして落とさない（REACH_PARTIAL）
 draft_check() {
-  local dir=$1 module=$2 got broke r
+  local dir=$1 module=$2 got broke r spec specs graphs="" n=0
   [ -f "$dir/$module.tla" ] || fail "下書きのフォルダに $module.tla が無い: $dir"
   [ -f "$dir/$module.cfg" ] || fail "下書きのフォルダに $module.cfg が無い: $dir"
   echo "下書き: $dir（モジュール $module.tla・設定 $module.cfg）"
@@ -95,28 +101,42 @@ draft_check() {
   mkdir -p "$tmp/run"
   cp "$dir"/*.tla "$dir"/*.cfg "$tmp/run/"
   read_rules "$dir/$module.cfg"
-  check "$module" "$module.cfg" -dump dot,actionlabels "$tmp/graph.dot"
-  if [ "$code" -ne 0 ] || ! grep -q "Model checking completed. No error has been found." "$tmp/out"; then
-    # 下書きでは、初めの状態から破れまでの並びを全部見せる（直す手がかり）
-    sed 's/^/     | /' "$tmp/out" >&2
-    broke=$(sed -n 's/.*Invariant \([A-Za-z0-9_]*\) is violated.*/\1/p' "$tmp/out" | head -1)
-    [ -z "$broke" ] || fail "下書きが規則 $broke を破った（上の行が初めの状態から破れまでの並び。検査器の終了コード $code）"
-    ! grep -q "Deadlock reached" "$tmp/out" || fail "下書きに先の無い状態がある（上の行が初めの状態からそこまでの並び。検査器の終了コード $code）"
-    fail "検査器が終わらなかった（終了コード $code。上の行）"
+  specs=$module
+  if grep -qx 'SPECIFICATION Spec' "$dir/$module.cfg" && grep -qx 'ReserveSpec == .*' "$dir"/*.tla; then
+    sed 's/^SPECIFICATION Spec$/SPECIFICATION ReserveSpec/' "$dir/$module.cfg" >"$tmp/run/$module.Reserve.cfg"
+    specs="$module $module.Reserve"
   fi
-  got=$(states_of)
-  [ -n "$got" ] || { show; fail "検査器の出力に状態の数が無い"; }
-  echo "ok   規則が通る（$module.cfg の INVARIANT $(wc -w <<<"$rules" | tr -d ' ') 本。どの状態からも先がある）:"
-  for r in $rules; do echo "       $r"; done
+  for spec in $specs; do
+    n=$((n + 1))
+    check "$module" "$spec.cfg" -dump dot,actionlabels "$tmp/graph$n.dot"
+    if [ "$code" -ne 0 ] || ! grep -q "Model checking completed. No error has been found." "$tmp/out"; then
+      # 下書きでは、初めの状態から破れまでの並びを全部見せる（直す手がかり）
+      sed 's/^/     | /' "$tmp/out" >&2
+      broke=$(sed -n 's/.*Invariant \([A-Za-z0-9_]*\) is violated.*/\1/p' "$tmp/out" | head -1)
+      [ -z "$broke" ] || fail "下書きが規則 $broke を破った（$spec.cfg。上の行が初めの状態から破れまでの並び。検査器の終了コード $code）"
+      ! grep -q "Deadlock reached" "$tmp/out" || fail "下書きに先の無い状態がある（$spec.cfg。上の行が初めの状態からそこまでの並び。検査器の終了コード $code）"
+      fail "検査器が終わらなかった（$spec.cfg。終了コード $code。上の行）"
+    fi
+    got=$(states_of)
+    [ -n "$got" ] || { show; fail "検査器の出力に状態の数が無い"; }
+    echo "ok   規則が通る（$spec.cfg の INVARIANT $(wc -w <<<"$rules" | tr -d ' ') 本。どの状態からも先がある）:"
+    for r in $rules; do echo "       $r"; done
+    if [ "$n" -eq 1 ]; then
+      echo "ok   状態の数 $got（控えとは比べていない）"
+      graphs="$tmp/graph$n.dot"
+    else
+      echo "ok   予約の写しの状態の数 $got（控えとは比べていない）"
+      graphs="$graphs:$tmp/graph$n.dot"
+    fi
+  done
   for r in $reach_names; do
-    reach "$tmp/graph.dot" "$r"
+    if [ "$n" -eq 1 ]; then REACH_PARTIAL=1 reach "$graphs" "$r"; else reach "$graphs" "$r"; fi
     if [ "$code" -ne 0 ]; then
       sed 's/^/     | /' "$tmp/reach" >&2
       fail "下書きが規則 $r を破った（状態の図を reach.mjs が読んだ。上の行）"
     fi
     cat "$tmp/reach"
   done
-  echo "ok   状態の数 $got（控えとは比べていない）"
   echo "ok   model/check --draft: 規則は全部通った（飛ばした確かめ: 控えとの比べ・壊した見本・状態の定義との照らし）"
 }
 
@@ -139,31 +159,43 @@ if [ "$have" != "$need" ]; then
 fi
 want=$(awk '$1 == "states" { print $2 }' "$here/expected.txt")
 [ -n "$want" ] || fail "expected.txt に states の行が無い"
+want_reserve=$(awk '$1 == "states-reserve" { print $2 }' "$here/expected.txt")
+[ -n "$want_reserve" ] || fail "expected.txt に states-reserve の行が無い"
 
-# 1・2. 本物のモデル
-check IssueRules IssueRules.cfg -dump dot,actionlabels "$tmp/graph.dot"
-if [ "$code" -ne 0 ] || ! grep -q "Model checking completed. No error has been found." "$tmp/out"; then
-  show
-  fail "モデルが規則を破った・検査器が終わらなかった（終了コード $code）"
-fi
-got=$(states_of)
-[ -n "$got" ] || { show; fail "検査器の出力に状態の数が無い"; }
-echo "ok   規則が通る（IssueRules.cfg の INVARIANT $(wc -w <<<"$rules" | tr -d ' ') 本。どの状態からも先がある）:"
-for r in $rules; do echo "       $r"; done
+# 予約の写しの設定: IssueRules.cfg の SPECIFICATION だけを替える（規則は同じ）
+grep -qx 'SPECIFICATION Spec' "$here/IssueRules.cfg" || fail "IssueRules.cfg に「SPECIFICATION Spec」の行が無い（予約の写しの設定を作れない）"
+sed 's/^SPECIFICATION Spec$/SPECIFICATION ReserveSpec/' "$here/IssueRules.cfg" >"$tmp/run/IssueReserve.cfg"
+
+# 1・2. 本物のモデル（2 つの写し）。copy_check <設定> <状態の図> <控えの数> <写しの名前>
+copy_check() {
+  check IssueRules "$1" -dump dot,actionlabels "$2"
+  if [ "$code" -ne 0 ] || ! grep -q "Model checking completed. No error has been found." "$tmp/out"; then
+    show
+    fail "$4がモデルの規則を破った・検査器が終わらなかった（終了コード $code）"
+  fi
+  got=$(states_of)
+  [ -n "$got" ] || { show; fail "$4の検査器の出力に状態の数が無い"; }
+  [ -s "$2" ] || fail "$4で検査器が状態の図（-dump dot）を書かなかった"
+  echo "ok   $4: 規則が通る（INVARIANT $(wc -w <<<"$rules" | tr -d ' ') 本。どの状態からも先がある）:"
+  for r in $rules; do echo "       $r"; done
+  [ "$got" = "$3" ] || fail "$4の状態の数が控えと違う: 数えた $got・控え $3（モデルを変えたなら expected.txt を直す。変えていないなら検査器を疑う）"
+  echo "ok   $4: 状態の数 $got が控え（expected.txt）と同じ"
+}
+copy_check IssueRules.cfg "$tmp/graph.dot" "$want" "積んだ課題の写し（Spec）"
+copy_check IssueReserve.cfg "$tmp/reserve.dot" "$want_reserve" "予約の写し（ReserveSpec）"
+# 2 つの状態の図を「:」で区切って渡す（reach.mjs と conform.mjs が図ごとに状態の番号を分けて、1 つの図として読む）
+all="$tmp/graph.dot:$tmp/reserve.dot"
 for r in $reach_names; do
-  reach "$tmp/graph.dot" "$r"
+  reach "$all" "$r"
   if [ "$code" -ne 0 ]; then
     sed 's/^/     | /' "$tmp/reach" >&2
-    fail "モデルが規則 $r を破った（状態の図を reach.mjs が読んだ。上の行）"
+    fail "モデルが規則 $r を破った（2 つの写しの状態の図を合わせて reach.mjs が読んだ。上の行）"
   fi
   cat "$tmp/reach"
 done
-[ "$got" = "$want" ] || fail "状態の数が控えと違う: 数えた $got・控え $want（モデルを変えたなら expected.txt の states を直す。変えていないなら検査器を疑う）"
-echo "ok   状態の数 $got が控え（expected.txt）と同じ"
 
-# 4. issue.yaml と照らす（状態の図は TLC と同じ -dump dot,actionlabels）
-[ -s "$tmp/graph.dot" ] || fail "検査器が状態の図（-dump dot）を書かなかった"
-node "$here/conform.mjs" "$tmp/graph.dot" "$here/issue-map.txt" "$here/../process/states/issue.yaml" || fail "モデルと process/states/issue.yaml が食い違う（上の行。model/issue-map.txt と model/README.md の「issue.yaml と照らす」）"
+# 4. issue.yaml と照らす（状態の図は TLC と同じ -dump dot,actionlabels。2 つの写しを合わせた図で、どの行動も起きる）
+node "$here/conform.mjs" "$all" "$here/issue-map.txt" "$here/../process/states/issue.yaml" || fail "モデルと process/states/issue.yaml が食い違う（上の行。model/issue-map.txt と model/README.md の「issue.yaml と照らす」）"
 
 # 5 の下ごしらえ。draft_run <名前> <フォルダ> [<モジュール>]: 下書きを調べる口を別の一時の場所で回す
 # （出力は $tmp/draft/<名前>.out、終了コードは $code）。下書きのフォルダは $tmp/draft/<名前>/ に作る
@@ -253,6 +285,18 @@ for w in expected.txt broken/ issue-map.txt process/states/issue.yaml; do
   grep -q "^飛ばす: .*$w" "$tmp/draft/fewer.out" || { draft_show fewer; fail "下書きを調べる口: 飛ばした確かめ（$w）が出力に無い"; }
 done
 echo "ok   下書きを調べる口: 状態の数 $fewer（控え $want）の写しも規則を守れば終了コード 0 で、飛ばした確かめの名前を書く"
+# 予約の写しでだけ起きる破れ（dispatcher の取り込み DispatcherUpdates を Next から外す。積んだ課題の写しでは起きない動きなので、
+# 下書きの口が予約の写しも回さなければ素通りする）
+draft_copy noupdate
+grep -q ' \\/ DispatcherUpdates' "$tmp/draft/noupdate/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla の Next に DispatcherUpdates が無い（確かめの作り方を直す）"
+sed -i 's/ \\\/ DispatcherUpdates//' "$tmp/draft/noupdate/IssueLife.tla"
+! grep -q ' \\/ DispatcherUpdates' "$tmp/draft/noupdate/IssueLife.tla" || fail "下書きを調べる口: 写しの Next から DispatcherUpdates を外せない"
+draft_run noupdate "$tmp/draft/noupdate"
+if [ "$code" -eq 0 ] || ! grep -q "^FAIL 下書きが規則 R25_MergeWithoutRebase を破った" "$tmp/draft/noupdate.out"; then
+  draft_show noupdate
+  fail "下書きを調べる口: 取り込みを外した写しが R25_MergeWithoutRebase の破れで落ちない（終了コード $code。予約の写しを回していない）"
+fi
+echo "ok   下書きを調べる口: 取り込みを外した写しは、予約の写しで R25_MergeWithoutRebase の破れを出して終了コード $code で落ちる"
 # 設定で先の無い状態の検査を切った写し（Next を FALSE にし、REACH の行を外す。切れると、先の無い状態だけでも通ってしまう）
 draft_copy nodeadlock
 sed -i '/^\\\* REACH /d' "$tmp/draft/nodeadlock/IssueRules.cfg"
