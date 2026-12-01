@@ -205,7 +205,12 @@ func ReadsSession(command string) bool {
 	if mid, ok = strings.CutSuffix(mid, sessionTail); !ok {
 		return false
 	}
-	const subst = "@subst@" // 既知の置き換えの印（下の検査が断る字を持たない）
+	// 既知の置き換えの印。command に書ける字だと、印そのものを書いた command（env @印@ claude）が通る。
+	// template の1行に現れない NUL にし、入力に NUL があれば断る
+	const subst = "\x00"
+	if strings.Contains(mid, subst) {
+		return false
+	}
 	for _, s := range envSubst {
 		mid = strings.ReplaceAll(mid, s, subst)
 	}

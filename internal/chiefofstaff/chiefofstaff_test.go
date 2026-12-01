@@ -553,6 +553,12 @@ func TestReadsSessionOnlyThePackageShape(t *testing.T) {
 		{`s=$(andon issue session); $(andon otel env) claude` + tail, false}, // env の外の置き換えは実行ファイルになりうる
 		{`s=$(andon issue session); env $(echo echo) claude` + tail, false},  // 知らない置き換え
 		{`s=$(andon issue session); env $(andon otel env) claudex` + tail, false},
+		// 置き換えの印そのものを書いたもの（レビュー 3 回目の指摘の入力と変種）
+		{`s=$(andon issue session); env @subst@ claude --model opus` + tail, false},
+		{"s=$(andon issue session); env \x00 claude --model opus" + tail, false},
+		{"s=$(andon issue session); env $(andon otel env) \x00 claude" + tail, false},
+		{`s=$(andon issue session); env $(andon otel env)claude` + tail, false}, // 置き換えと語がくっつく
+		{`s=$(andon issue session); env $(andon otel env) $(andon tools env) claude` + tail, true},
 		{`s=$(andon issue session); FOO=1 claude --model opus` + tail, true},
 		{`s=$(andon issue session); claude --model opus` + tail, true},
 	} {
