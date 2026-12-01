@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// 偽の kanban と偽の置き場（ADR-0060 受け入れ条件 8〜10 の継ぎ目）。セルの本物は読まない。
+// 偽の記録と偽の置き場（ADR-0060 受け入れ条件 8〜10 の継ぎ目）。セルの本物は読まない。
 
 type fixture struct {
 	root  string // プロジェクトの根（kanban/ の親。名前が slug）

@@ -91,7 +91,7 @@ Verify-features: wl-resume, wl-record
 
 | 機能 | ファイル | 動かし方の形 | 見る道 |
 |---|---|---|---|
-| 担当の起動 | [worker-launch.md](./worker-launch.md) | 本物の記録を読む | 記録は検証の担当だけ。最初の turn は Chief of Staff の試しの課題 |
+| 担当の起動 | [worker-launch.md](./worker-launch.md) | 本物の記録を読む | 記録は検証の担当だけ。最初の turn は検証の担当が自分の端末で読む |
 | 報告と ready | [report-ready.md](./report-ready.md) | 切り離して動かす | 検証の担当だけ |
 | gate | [gate.md](./gate.md) | 本物の記録を読む | 検証の担当だけ |
 | dispatcher のマージ | [merge.md](./merge.md) | 切り離して動かす | 検証の担当だけ |

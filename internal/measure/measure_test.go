@@ -35,7 +35,7 @@ func day(s string) time.Time {
 
 const repoURL = "https://github.com/example/sample-site/pull/"
 
-// fakeLedger は偽の kanban: 課題3件（＋レビュアーの課題1件）・gate の記録3件・問い1件・revert の PR 1本・壊れた行1行。
+// fakeLedger は偽の記録: 課題3件（＋レビュアーの課題1件）・gate の記録3件・問い1件・revert の PR 1本・壊れた行1行。
 //
 // 期間 2026-11-01〜2026-11-04（4日）で手で数えた値:
 //
@@ -453,7 +453,7 @@ func TestUnreadableAnsweredIsSkippedNotUnanswered(t *testing.T) {
 	}
 }
 
-// valueLedger は価値の行の偽の kanban（ADR-0011 決めたこと 18）。期間 2026-11-01〜2026-11-10 で手で数えた値:
+// valueLedger は価値の行の偽の記録（ADR-0011 決めたこと 18）。期間 2026-11-01〜2026-11-10 で手で数えた値:
 //
 //	E-0001 Chief Engineer の課題。11-02 00:00 に done。観察 E-0002（parent）が 11-04 12:00 に review・hit → 2.5 日。
 //	E-0003 Chief Engineer の課題。11-03 00:00 に done。観察 E-0004 が 11-08 00:00 に review・unknown → 5 日。
