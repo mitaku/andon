@@ -144,6 +144,8 @@ type Dispatcher struct {
 	memory        *Memory
 	memoryUnsaved bool
 	retroLogged   map[string]string
+	versionAt     map[string]time.Time // kanban ごとに、前のタグからの変更を最後に数えた時刻（version.go。プロセスの中だけ）
+	versionLogged map[string]string    // kanban|repo ごとに、数えられなかった理由の最後の1行（version.go）
 	Once          bool
 	idleSeen      map[string]bool
 	idleLogged    map[string]string

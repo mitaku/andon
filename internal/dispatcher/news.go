@@ -165,6 +165,8 @@ func line(n Notification) string {
 		return s + signal.Untrusted(d("title"))
 	case "memory":
 		return "memory: memory が " + d("count") + " 件で線（" + d("line") + " 件）を超えた。臨時のトリアージを足すかを決める"
+	case "version":
+		return "version: " + short("repo") + " は前のタグ " + short("tag") + " から " + d("count") + " 本の変更が入った（線は " + d("line") + " 本ごと）。バージョンを上げるかをオーナーに聞く"
 	case "idle":
 		s := "idle: 枠が " + d("free") + " つ空いたまま"
 		if ids := idList(n.Detail["unstarted"]); len(ids) > 0 {

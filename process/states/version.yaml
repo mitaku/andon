@@ -1,0 +1,14 @@
+name: version
+title: 前のタグからの変更の数
+source: dispatcher.md §2.15。kanban の config.yaml の repos ごと。origin の既定の branch の first-parent の上で一番近いタグからの commit の数（squash でマージする repo では PR の数）を 30 分ごとに数え、線（仮に 50 本）の倍に達した段を控える。タグの無い repo・checkout の無い repo は数えない
+states:
+  - id: within
+    title: 線の中（前のタグからの数が線に達していない・タグが無い）
+  - id: told
+    title: 線の倍に達したと知らせた（タグと段の組ごとに 1 回）
+    record: dispatcher:Version
+transitions:
+  - { from: "[*]", to: within, on: "dispatcher が kanban を回り始めた", by: machine, command: andon dispatcher run }
+  - { from: within, to: told, on: "前のタグからの数が線に達した。version を Chief of Staff に届ける（§7.2 #32）", by: machine, once: true }
+  - { from: told, to: told, on: "前のタグからの数が線の次の倍に達した。version を 1 回届ける（§7.2 #32）", by: machine, once: true }
+  - { from: told, to: within, on: "新しいタグが打たれた（前のタグの段を捨てて数え直す）", by: ai, command: git push origin refs/tags/<tag> }

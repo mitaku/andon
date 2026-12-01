@@ -37,7 +37,7 @@ description: kanban と hc で動くプロジェクトの Chief of Staff が読�
 | 依頼書と Settings を書く | `brief.md` |
 | 担当を起動する | `start.md` |
 | 担当が blocked・オーナーに聞くこと・範囲の問いを返した | `blocked.md` |
-| `<news>` が届いた・止まった担当を見つけた・見込みのズレ | `watch.md` |
+| `<news>` が届いた・止まった担当を見つけた・見込みのズレ・前のタグから変更がたまった（`version`） | `watch.md` |
 | 通知 `idle`（枠が空いたまま） | `idle.md` |
 | gate がオーナーを要する・approve で止まった・上限を超えた回・差し戻し | `gate.md` |
 | 片付け・マージのあとの影響 | `finish.md` |

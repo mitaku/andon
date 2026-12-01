@@ -63,7 +63,8 @@
               "estimate",
               "memory",
               "idle",
-              "hold"
+              "hold",
+              "version"
             ]
           }
         }

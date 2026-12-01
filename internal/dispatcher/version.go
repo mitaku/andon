@@ -1,0 +1,151 @@
+package dispatcher
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"time"
+
+	"andon/internal/spawn"
+)
+
+// versionLine は前のタグから main に入った変更（PR）の数の線（dispatcher.md §2.15。仮の数で、オーナーの好みで直す）。
+// 線の倍（50・100・150 …）に達するたびに1回 version を積む。
+const versionLine = 50
+
+// versionEvery は repo を読み直す間（dispatcher.md §2.15）。数は PR がマージされたときにしか変わらず、読むたびに origin へ取りに行くので、巡ごとには読まない。
+const versionEvery = 30 * time.Minute
+
+// version は前のタグからの変更の数の段（dispatcher.md §2.15）: kanban の config.yaml の repos ごとに、origin の既定の
+// branch の first-parent の上で一番近いタグからの commit の数（squash でマージする repo では PR の数）を数え、
+// 線の倍に達した段ごとに Chief of Staff へ version を1回積む（控えの Version に repo|タグ → 知らせた段）。
+// タグの無い repo・checkout の無い repo は数えない。バージョンを上げるかはオーナーが決め、Chief of Staff が持ち出す（ここは届けるだけ）。
+// 作業ツリー・手元の branch・手元のタグは動かさない（取り直すのは refs/remotes/origin/<既定の branch> だけで、タグは ls-remote で読む）。
+func (p *project) version(now time.Time) {
+	c := p.c
+	if at, ok := c.versionAt[p.l.Slug]; ok && now.Sub(at) < versionEvery {
+		return
+	}
+	if c.versionAt == nil {
+		c.versionAt = map[string]time.Time{}
+	}
+	c.versionAt[p.l.Slug] = now
+	cfg, err := p.l.Config()
+	if err != nil {
+		p.versionLog("", "config.yaml が読めない: "+err.Error())
+		return
+	}
+	for _, repo := range cfg.Repos {
+		tag, count, err := sinceTag(repo)
+		if err != nil {
+			p.versionLog(repo, err.Error())
+			continue
+		}
+		p.versionLog(repo, "")
+		if tag == "" {
+			continue
+		}
+		stage := count / versionLine
+		key := repo + "|" + tag
+		for k := range p.st.Version {
+			if strings.HasPrefix(k, repo+"|") && k != key {
+				delete(p.st.Version, k) // 新しいタグを打った。前のタグの段は捨てて数え直す
+			}
+		}
+		if stage == 0 || stage <= p.st.Version[key] {
+			continue
+		}
+		if p.st.Version == nil {
+			p.st.Version = map[string]int{}
+		}
+		p.st.Version[key] = stage
+		p.notify("", "version", map[string]any{"repo": repo, "tag": tag, "count": count, "line": versionLine})
+	}
+}
+
+// versionLog は数えられなかった理由をログに残す。同じ repo の同じ理由は1回だけ（読み直すたびに同じ行を書かない）。msg が空なら数えられたので忘れる。
+func (p *project) versionLog(repo, msg string) {
+	key := p.l.Slug + "|" + repo
+	if p.c.versionLogged[key] == msg {
+		return
+	}
+	if p.c.versionLogged == nil {
+		p.c.versionLogged = map[string]string{}
+	}
+	p.c.versionLogged[key] = msg
+	if msg != "" {
+		p.logf("前のタグからの変更を数えられない（%s。同じ理由の間はこの1行だけ）: %s", repo, msg)
+	}
+}
+
+// sinceTag は repo の origin の既定の branch で、first-parent の上の一番近いタグと、そこから先の commit の数を返す。タグが無ければ ""。
+func sinceTag(repo string) (string, int, error) {
+	dir, err := spawn.RepoPath(repo)
+	if err != nil {
+		return "", 0, err
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", 0, fmt.Errorf("checkout が無い: %s", dir)
+	}
+	refs, err := versionGit(dir, "ls-remote", "--symref", "origin", "HEAD", "refs/tags/*")
+	if err != nil {
+		return "", 0, err
+	}
+	def := ""
+	tags := map[string][]string{} // commit → タグの名前（注釈つきのタグは ^{} の行の commit）
+	for _, ln := range strings.Split(refs, "\n") {
+		f := strings.Fields(ln)
+		switch {
+		case len(f) == 3 && f[0] == "ref:" && f[2] == "HEAD" && strings.HasPrefix(f[1], "refs/heads/"):
+			def = strings.TrimPrefix(f[1], "refs/heads/")
+		case len(f) == 2 && strings.HasPrefix(f[1], "refs/tags/"):
+			name := strings.TrimPrefix(f[1], "refs/tags/")
+			if peeled, ok := strings.CutSuffix(name, "^{}"); ok {
+				tags[f[0]] = append(tags[f[0]], peeled)
+			} else {
+				tags[f[0]] = append(tags[f[0]], name)
+			}
+		}
+	}
+	if def == "" {
+		return "", 0, errors.New("origin の既定の branch が分からない")
+	}
+	if len(tags) == 0 {
+		return "", 0, nil
+	}
+	ref := "refs/remotes/origin/" + def
+	if _, err := versionGit(dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+def+":"+ref); err != nil {
+		return "", 0, err
+	}
+	list, err := versionGit(dir, "rev-list", "--first-parent", ref)
+	if err != nil {
+		return "", 0, err
+	}
+	for i, sha := range strings.Fields(list) {
+		if names := tags[sha]; len(names) > 0 {
+			sort.Strings(names)
+			return names[len(names)-1], i, nil
+		}
+	}
+	return "", 0, nil
+}
+
+// SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/triage の gitIn と同じ）。
+func versionGit(dir string, args ...string) (string, error) {
+	c := exec.Command("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var errb strings.Builder
+	c.Stderr = &errb
+	out, err := c.Output()
+	if err != nil {
+		msg := strings.TrimSpace(errb.String())
+		if i := strings.IndexByte(msg, '\n'); i >= 0 {
+			msg = msg[:i]
+		}
+		return "", fmt.Errorf("git %s: %v %s", args[0], err, msg)
+	}
+	return strings.TrimSpace(string(out)), nil
+}

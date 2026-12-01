@@ -81,6 +81,7 @@ type dispatcherState struct {
 	Away        *dsAway               `json:"away,omitempty"`
 	Asked       map[string]bool       `json:"asked,omitempty"`
 	Idle        *dsIdle               `json:"idle,omitempty"`
+	Version     map[string]int        `json:"version,omitempty"`
 }
 
 type dsIdle struct {
