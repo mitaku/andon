@@ -10,6 +10,9 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
   - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/deliver.go`、`internal/dispatcher/delivered.go`、`internal/dispatcher/route.go`、`internal/dispatcher/abandoned.go`、`internal/dispatcher/estimate.go`、`internal/dispatcher/impact.go`、`internal/dispatcher/memory.go`、`internal/issue/impact.go`、`internal/contract/impact.go`、`schema/notification.schema.json`、`schema/delivered.schema.json`、`process/states/delivery.yaml`、`process/states/estimate.yaml`、`process/states/memory.yaml`
 - `dn-idle` 当てたあとに dispatcher が枠の空きを見て、控え（`<slug>.json` の `idle`）に結果を残した。2回続けて枠が空いていれば、トリアージと振り返りのルーチンを線の上で、`idle_hours` を持つルーチンを時間の上で撃ち、通知 `idle` を届ける。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/idle.go`、`internal/dispatcher/retro.go`、`cmd/kanban/routines.go`、`process/states/idle.yaml`
+- `dn-version` 当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え、控え（`<slug>.json` の `version`）に repo ごとの数えた時刻・タグ・数・知らせた段を残した。前のタグからの数が線の倍に達した repo には、通知 `version` を届ける。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/dispatcher/version.go`、`internal/dispatcher/state.go`、`process/states/version.yaml`
+  - 照らす条件 1: 地図の「当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え」。控えの数えた時刻が当てたあとでなければ ok にしない
 - `dn-impact-stacked` 当てたあとに課題がマージされたとき、`andon issue impact` の出力で積んだ課題の行に `stacked_on` が出て、通知 `impact` は積んだ課題をぶつかり・重なり・検査の置き場の動きでは載せず、積んだ相手でない課題のマージが依頼書の指すファイルを変えたときだけ載せる（ADR-0067 決めたこと 11）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`package/skills/chief-of-staff/playbooks/finish.md`
 - `dn-impact-reserve` 当てたあとに課題がマージされたとき、`andon issue impact` の出力と通知 `impact` の `detail` に `reserve_update`（repo が仕組みの働く repo か。既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求めるときだけ `true`）が出る。ruleset が今のまま（どちらかを求めない）の repo では `false` で、どの行を通知に載せるかは変わらない。`true` の repo では、Chief of Staff が `checks_moved`・`overlap` だけの行で rebase を頼まない（ADR-0068 決めたこと 5）。見る道: 検証の担当だけ。
@@ -21,7 +24,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - `dn-signal` 当てたあとの通知 signal に、記録にあるときだけ失敗が始まった commit（`release`、40 桁）が載った。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/signals.go`、`internal/signal/signal.go`、`internal/signal/cmd.go`、`internal/signal/echo_linux.go`、`process/states/signal.yaml`
 - `dn-turn` 届いた通知を Chief of Staff が `<news>` として読み、オーナーへ返すか ack した。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/dispatcher/news.go`、`internal/dispatcher/ack.go`、`package/hooks/stop`、`package/skills/chief-of-staff/playbooks/watch.md`、`package/skills/chief-of-staff/playbooks/finish.md`
+  - 見るファイル: `internal/dispatcher/news.go`、`internal/dispatcher/ack.go`、`package/hooks/stop`、`package/skills/chief-of-staff/playbooks/watch.md`、`package/skills/chief-of-staff/playbooks/finish.md`、`package/skills/chief-of-staff/SKILL.md`
 - `dn-ready-report` Chief of Staff が `kanban set <id> deliverable=report` を書いて起動した課題（当てたあとの検証・点検の課題）の依頼書の `## Settings` の写しが `Deliverable: report` のままで、その課題を待つ課題が引き取れるようになったとき、Chief of Staff に届く `<id> ready` の行に「待つ相手 … がやめになった」が付かない（ADR-0066 受け入れ条件 10）。見る道: オーナーが見る。
   - 見るファイル: `internal/dispatcher/abandoned.go`、`internal/dispatcher/dispatcher.go`、`internal/ledger/ledger.go`、`schema/issue-keys.schema.json`
 - `dn-queue-stalled` 当てたあと、仕組みが働く repo で予約した PR の列が止まったとき、Chief of Staff が手引きのとおり動いた。通知 `gate: approve` の理由に、既定の branch の先頭で必須の checks が落ちていて列が止まっている旨があれば、マージを頼み直さず、落ちた run の回し直しをオーナーに頼むか、直す課題を切る。dispatcher が止まっている間は、予約した PR を 1 本ずつ、オーナーに「Update branch」を頼んでから `andon issue gate <id>` を手で打つ（`package/skills/chief-of-staff/playbooks/gate.md` の「予約した PR が進まないとき」。ADR-0068 決めたこと 14）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -102,3 +105,4 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - 通知 `idle` は課題を持たない。`dn-delivered` の行では課題が `-` になる。
 - 通知 `answered`・`hold` を渡したターンも届けた記録に1行残り、`dn-delivered` の行に `<課題> answered`・`<課題> hold` と出る。記録が持てる種類は `schema/delivered.schema.json` の一覧で、通知の一覧とのずれは `go test ./internal/contract/` が見ている。当てたあとにこの2つを渡したターンが無ければ、行に出ないことは壊れではない。
 - 次の commit が当たると dispatcher は起動し直し、枠の空きの見回りは最初の回からやり直しになる。次を当てる前に、撃つところ（通知 `idle`・ルーチンの履歴）を撮っておく。起動し直しから `idle_minutes` が過ぎる前に次が当たると、撃つところは見られず、dn-idle の撃つところは未確認と書く。
+- 通知 `version` は、前のタグのあと main にマージされた PR の数が線（50 本）の倍に達したときだけ出る。当ててすぐの検証では、線に達していない repo では出ず、出ないことは壊れではない。`dn-version` は、通知でなく控えの数えた時刻で、当てた dispatcher が数えたことを見る。dispatcher は kanban ごとに 30 分に 1 回数えるので、当ててから 30 分と見回り 1 回分を待つ。タグを持つ repo が kanban の `repos` に無いセルでは控えに何も残らず、`dn-version` は未確認になる。数えられない repo（checkout が無い・origin や GitHub の検索が返らない・タグが既定の branch の first-parent の上に無い）は、dispatcher の端末のログ（`hc read dispatcher`）に「前のタグからの変更を数えられない」の行が出る。段ごとに 1 回・新しいタグで数え直す・PR の中の commit に打ったタグを選ばない・commit でなく PR を数える・タグの名前を外の文として囲むことは `go test ./internal/dispatcher/` の `TestVersion` で始まる検査が見ている。

@@ -37,6 +37,23 @@ if [ "$looked" -gt 0 ]; then
 else
   echo "note dn-idle: 当てたあとに枠の空きを見た控えが無い（idle_minutes が 0 か、Chief of Staff の留守か、dispatcher がまだ見ていない）。dn-idle は未確認"
 fi
+# dn-version: 当てたあとに前のタグからの変更を数えた控え（<slug>.json の version。repo ごとの at・tag・count・told）と、通知 version。
+# 通知は線の倍に達したときだけなので、無くても壊れではない。控えの数えた時刻が当てたあとでなければ ok にしない（前のパッケージが数えたもの）
+echo "-- dn-version: 控えの version と、当てたあとの通知 version"
+counted=0
+for f in "$state"/*.json; do
+  v=$(jq -c --arg t "$d_at" --arg u "$d_until" '[(.version | if type == "object" then . else {} end) | to_entries[]
+    | select((.value.at | type) == "string" and .value.at >= $t and ($u == "" or .value.at < $u))
+    | "\(.key) \(.value.tag) から \(.value.count) 本（知らせた段 \(.value.told // 0)）"] | select(length > 0)' "$f" 2>/dev/null) || continue
+  [ -n "$v" ] && { echo "  | ${f##*/}: $v"; counted=$((counted + 1)); }
+done
+nv=$(jq -c 'select(any(.news[]?; .kind == "version"))' <<<"$del" 2>/dev/null | grep -c . || true)
+if [ "$counted" -gt 0 ]; then
+  ok "dn-version: 当てたあとに前のタグからの変更を数えた控えが $counted 件。通知 version を届けた回は $nv 回"
+else
+  echo "note dn-version: 当てたあとに数えた控えが無い（kanban の repos にタグを持つ repo が無いか、dispatcher がまだ数えていないか、数えられない理由が dispatcher のログ〈hc read dispatcher の「前のタグからの変更を数えられない」〉にある）。dn-version は未確認"
+fi
+
 # 空きで撃てるルーチン: 名前・idle_hours（空きで撃つのはトリアージ・振り返りと、これが 1 以上の整数のルーチン。Andon はほかの値を欄が無いものとして扱う）・
 # paused・片付いていない課題・検証する間に足した課題。paused のルーチンと、課題が片付かずに残っているルーチンは空きでも撃たないので、
 # 撃てるものが無ければ撃つところは見られない。履歴の fired は dispatcher の空きと schedule の別を持たない

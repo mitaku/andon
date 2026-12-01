@@ -70,6 +70,8 @@ type State struct {
 	Asked map[string]bool `json:"asked,omitempty"`
 	// 空きを見た前の回の結果と、通知 idle で知らせたもの（idle.go。ADR-0047 決めたこと 4・11・12）
 	Idle *Idle `json:"idle,omitempty"`
+	// 前のタグからの変更を最後に数えた結果と知らせた段（repo → 時刻・タグ・数・段。線の倍ごとに1回。version.go。dispatcher.md §2.15）
+	Version map[string]VersionSeen `json:"version,omitempty"`
 }
 
 // Tries は done の行ごとに1回だけする仕事（影響の集め・オーナーの手直しの集め・結果の記録）の、まだ済んでいない課題 →
@@ -213,6 +215,7 @@ func (s *State) Push(n Notification) {
 // signal は issue が無いので、同じ信号（detail の source と key。fingerprint はこの2つから決まる）だけ
 // （ADR-0011 決めたこと 8 の改め。別の信号どうしは消し合わない）。asked は問いの n ごと
 // （同じ課題の2つ目の問いが1つ目を消さない。ADR-0017 決めたこと 8 の (d)）。answered も問いの n ごと。
+// version も issue が無いので、repo ごと（別の repo どうしは消し合わない。dispatcher.md §2.15）。
 func eventKey(n Notification) string {
 	k := n.Issue + "\x00" + n.Kind
 	switch n.Kind {
@@ -220,6 +223,8 @@ func eventKey(n Notification) string {
 		k += "\x00" + fmt.Sprint(n.Detail["source"]) + "\x00" + fmt.Sprint(n.Detail["key"])
 	case "asked", "answered":
 		k += "\x00" + fmt.Sprint(n.Detail["n"])
+	case "version":
+		k += "\x00" + fmt.Sprint(n.Detail["repo"])
 	}
 	return k
 }

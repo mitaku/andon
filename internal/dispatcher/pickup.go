@@ -65,6 +65,7 @@ func (p *project) collect(cos string) {
 	p.chiefCut(cos)
 	p.signals(now) // 外の信号（dispatcher.md §2.1.1 の 4e）
 	p.memory()     // auto memory の量の線（dispatcher.md §2.11）
+	p.version(now) // 前のタグからの変更の数（dispatcher.md §2.15）
 }
 
 func (p *project) readLog(cos string) {

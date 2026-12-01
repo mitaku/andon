@@ -576,6 +576,10 @@ fail|notification|.kind = "idle" | .detail = {free: 1, unstarted: ["a/b"], fired
 fail|notification|.kind = "idle" | .detail = {free: 1, unstarted: [], fired: [""], lint: 0} | del(.issue)|idle の fired が空の名前
 fail|notification|.kind = "idle" | .detail = {free: 1, unstarted: [], fired: [], lint: -1} | del(.issue)|idle の lint が負
 fail|notification|.kind = "idle" | .detail = {free: 1, unstarted: [], fired: [], lint: 0, ready: []} | del(.issue)|idle に知らないキー
+pass|notification|.kind = "version" | .detail = {repo: "example.com/sample/site", tag: "v0.0.15", count: 119, line: 50} | del(.issue)|kind version（issue 無し）
+fail|notification|.kind = "version" | .detail = {repo: "example.com/sample/site", count: 119, line: 50} | del(.issue)|version に tag が無い
+fail|notification|.kind = "version" | .detail = {repo: "example.com/sample/site", tag: "v0.0.15", count: 0, line: 50} | del(.issue)|version の count が 0
+fail|notification|.kind = "version" | .detail = {repo: "example.com/sample/site", tag: "v0.0.15", count: 119, line: 50, prs: []} | del(.issue)|version に知らないキー
 pass|notification|.kind = "hold" | .detail = {reason: "A-0015"}|kind hold（止めた理由の課題が done）
 fail|notification|.kind = "hold" | .detail = {}|hold に reason が無い
 fail|notification|.kind = "hold" | .detail = {reason: "A-0015", pr: .detail.pr}|hold に知らないキー
@@ -815,6 +819,7 @@ pass|delivered|.acked = false|ack の無いターン
 pass|delivered|.news = [{kind: "ready"}]|課題の無い通知だけ
 pass|delivered|.news = [{kind: "estimate", issue: "S-0001"}, {kind: "memory"}]|見込みとのズレと memory の量の通知（notification の kind は全部通る）
 pass|delivered|.news = [{kind: "idle"}]|枠の空きの通知
+pass|delivered|.news = [{kind: "version"}]|前のタグからの変更の数の通知
 pass|delivered|.news = [{kind: "answered", issue: "S-0001"}, {kind: "hold", issue: "S-0002"}]|ペインの答えと止めた PR の理由が片付いた通知
 fail|delivered|.news = []|渡した通知が無い
 fail|delivered|.news[0].kind = "nope"|知らない kind
@@ -1242,6 +1247,7 @@ notification|."$defs".signal.additionalProperties = true|通知 signal の detai
 notification|."$defs".resumed.required -= ["from"]|通知 resumed の必須から from を外す
 notification|."$defs".estimate.properties.stage.enum += [3]|通知 estimate の段を緩める
 notification|."$defs".memory.required -= ["line"]|通知 memory の必須から line を外す
+notification|."$defs".version.required -= ["tag"]|通知 version の必須から tag を外す
 project|."$defs".signal.properties.weight.enum += ["soon"]|signals の weight を緩める
 project|."$defs".signal.required -= ["source"]|signals の必須から source を外す
 signal|del(.properties.signals.uniqueKeys)|信号の fingerprint の一意を外す

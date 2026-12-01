@@ -301,6 +301,7 @@ dispatcher の中では JSON。届けるときだけ `<news>` の文に描く（
 | `signal` | 信号の記録（§15）の `weight: now` の信号を、出来事（`episodes`）ごとに最初に見たとき（[ADR-0011](adr/0011-signals-and-value-loop.md) 決めたこと 6・8。`later` は通知しない） | `source`・`key`・`url`・`title`・`weight`（記録の写し）・`release`（記録にあるときだけ。同じ値。`github-ci` なら失敗が始まった run の commit で、Chief of Staff が壊した変更の候補の PR を引く。`<news>` には先頭の 12 桁。[ADR-0051](adr/0051-signals-flow-and-breaking-change.md) 決めたこと 7・8）。`title` は外の人の文なので、`<news>` に描くときは「信用しない」の囲いに入れる |
 | `memory` | 見回りで、セルの auto memory の置き場（`<ANDON_WORKSPACE>/memory` の直下の `.md`。目録 `MEMORY.md` を除く）の件数が線（30 件）を超えたとき。線以下に戻るまで1回で、kanban が2つ以上あってもセルに1通。`issue` は無い（dispatcher.md §2.11。[ADR-0020](adr/0020-auto-memory-as-intake.md) 決めたこと 4） | `count`（件数）・`line`（線） |
 | `idle` | 見回りで、`project.json` の `chief_of_staff.idle_minutes` 分（既定 15）おきに枠を見て、前の回も今の回も枠が 1 つ以上空いていた回のうち、前の回にも今の回にも `kanban ready` に出ている課題（オーナーの課題とレビュアーの子課題を除く。同じ課題は ready に出ている間 1 回だけ）・この回に撃ったルーチン・前に知らせた結果と違う `kanban lint` の problem のどれかがあるとき。届く前に次の `idle` を積むときは、前の `unstarted` と `fired` を新しいほうに足し、新しいほうの `lint` が 0 なら前の件数を残す。`issue` は無い（dispatcher.md §2.13。[ADR-0047](adr/0047-idle-slots-run-upkeep.md) 決めたこと 11・12） | `free`（今の回の `slots.free`。1 以上）・`unstarted`（起動されないまま残った課題の id の配列）・`fired`（この回に撃ったルーチンの名前の配列。撃った順）・`lint`（`kanban lint` の problem の件数。前に知らせた結果と同じか 0 件なら 0） |
+| `version` | 見回りで（kanban ごとに 30 分に 1 回）、kanban の `config.yaml` の `repos` ごとに、origin の既定の branch の first-parent の上で一番近いタグの commit の時刻より後に、既定の branch へマージされた PR の数（GitHub の検索で数える。マージの仕方に依らない）が、線（50 本）の倍に達したとき。タグと段の組ごとに 1 回で、新しいタグが打たれたら数え直す。タグの無い repo には出さない。`issue` は無い（dispatcher.md §2.15） | `repo`（`config.yaml` の `repos` の値）・`tag`（一番近いタグ。外の人が付けられる名前なので、`<news>` の行では `signal` の `title` と同じ囲いに入れる）・`count`（タグのあとにマージされた PR の数）・`line`（線。この倍ごとに知らせる） |
 | `hold` | `log.jsonl` の `{"status": "done"}` の課題を理由に止めている課題（§2 の `hold`）が、まだ止めているとき（止めは理由の課題が済んでも外れない。done の行は1回だけ読むので1回だけ。[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 7） | `reason`（done になった理由の課題の id） |
 
 - **届けるか**（表の正は `internal/dispatcher/route.go` の `RouteOf`。理由は ADR-0010 決めたこと 1・7）:
@@ -321,7 +322,7 @@ dispatcher の中では JSON。届けるときだけ `<news>` の文に描く（
   | `merged`（`held` あり。片付けていない） | 届ける |
   | `report`（レビュアーの課題: `parent` があり `profile` が `*-review`） | 記録だけ |
   | `stalled`・`blocked`・`ready`（Chief Engineer の課題: `profile: chief-engineer`） | 記録だけ |
-  | `report`（ほか）・`asked`・`answered`・`ready`・`impact`・`closed`・`corrections`・`signal`・`blocked`・`error`・`finished`・`stalled`・`estimate`・`memory`・`idle`・`hold` | 届ける |
+  | `report`（ほか）・`asked`・`answered`・`ready`・`impact`・`closed`・`corrections`・`signal`・`blocked`・`error`・`finished`・`stalled`・`estimate`・`memory`・`idle`・`hold`・`version` | 届ける |
 
 - **記録だけの置き場** `~/.local/state/andon/dispatcher/<slug>.recorded.jsonl`（`XDG_STATE_HOME` があればその下。控えと同じ所）: 1行が1件の通知で、形はこの節の通知の JSON そのもの（`schema/notification.schema.json` に通る）。書き手は dispatcher だけで、記録だけと決めた通知を、待ちに積む代わりにここへ1行足す。追記だけ（書き換えも切り詰めもしない）。書けなければ控えに残し、次の見回りで先に書く（記録から落とさない・順を保つ）。一部だけ書いて失敗したら書く前の大きさに戻し、書き直すときはファイルの末尾にもう在る行を飛ばす（控えを保存する前に落ちても二重に書かない）。読み手はボード（記録の一覧）と `andon metrics show`（§13 の `news`）。届けた通知はここに書かない（渡したターンの終わりに §17 の記録に書く）。全部の出来事の一覧は kanban の `log.jsonl` が正で、この記録はその代わりではない。
 - `estimate` の `sign` は、段の通知を積むときに課題の worktree（`issue.yaml` の `worktree`）の git で数えた兆しの配列（[ADR-0017](adr/0017-process-definitions.md) 決めたこと 11）。段の間には数えず、兆しだけで通知を出さない。worktree が無い・git で読めない兆しは数えない。
