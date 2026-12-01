@@ -244,6 +244,8 @@ func TestApproveStuckInQueue(t *testing.T) {
 		{"取り込んだ head を通したあと、次の取り込みが失敗し続ける", contract.Queued{Waiting: "checks", Updated: "2026-11-14T00:01:00Z", From: old, Ready: true}, 1},
 		{"取り込みを打って head が動かないまま approveWait を過ぎた", contract.Queued{Waiting: "checks", Updated: "2026-11-13T23:59:00Z", From: head, Ready: true}, 1},
 		{"取り込みの時刻が読めない", contract.Queued{Waiting: "checks", Updated: "x", From: head, Ready: true}, 1},
+		{"取り込んで head が動いたが、待つ上限を過ぎても判定が来ない（PR を読めず列の記録が古いまま）", contract.Queued{Waiting: "checks", Updated: "2026-11-13T23:39:00Z", From: old}, 1},
+		{"取り込んで head が動いたあとの時刻が読めない", contract.Queued{Waiting: "checks", Updated: "x", From: old}, 1},
 	} {
 		p.st.Pending, p.st.Stuck = nil, map[string]string{}
 		q := c.q

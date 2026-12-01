@@ -254,16 +254,24 @@ func stuckKey(w contract.Merging) string {
 	return w.Approved + " " + w.Sha
 }
 
+// carryWait は、取り込んで head が動いたあと、取り込んだ head の検査と gate の判定を待つ間の知らせの止めの上限。条件表の
+// github_checks_wait_minutes の既定（列が取り込みの検査を待つ上限）と同じ。settle が PR を読めずに列の記録が古いまま残っても、
+// これを過ぎれば知らせる（条件表が上限を長くしていても、知らせが早く届くほうに倒す）。
+var carryWait = 30 * time.Minute
+
 // carrying は、列の 1 本が dispatcher の取り込みのあとの検査を待っているだけか（ADR-0068 決めたこと 9。純粋関数）: 取り込んで head が
-// 動き、gate がまだ取り込んだ head を通していない（Ready でない）か、取り込みを打ってまだ head が動かず approveWait の内。
-// 取り込みに失敗し続ける（Updated が古いまま、取り込んだ head を通したあとの checks）・head が動かないまま approveWait を過ぎた、は知らせる。
+// 動き、gate がまだ取り込んだ head を通していない（Ready でない）まま carryWait の内か、取り込みを打ってまだ head が動かず approveWait の内。
+// 取り込みに失敗し続ける（取り込んだ head を通したあとの checks）・上限を過ぎた・取り込みの時刻が読めない、は知らせる。
 func carrying(q *contract.Queued, now time.Time) bool {
 	if q.Waiting != "checks" || q.Updated == "" {
 		return false
 	}
-	if q.From != q.Head {
-		return !q.Ready
-	}
 	at, err := time.Parse(time.RFC3339, q.Updated)
-	return err == nil && now.Sub(at) < approveWait
+	if err != nil {
+		return false
+	}
+	if q.From != q.Head {
+		return !q.Ready && now.Sub(at) < carryWait
+	}
+	return now.Sub(at) < approveWait
 }

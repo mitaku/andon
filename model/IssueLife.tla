@@ -391,6 +391,9 @@ WorkerTakesFix ==
 \* （通らなければ Regate）。マージしたら同じプロセスで finish。finish が断ったら問い（from: gate）を出し、PR はマージしたまま残る
 DispatcherMerges ==
     /\ UNCHANGED resVars /\ ~(works /\ behind)
+    \* 取り込んだ head は、gate が判定し直してからマージする（ADR-0068 決めたこと 9。取り込みで動いた head を merge の headMoved が拾って回し直す）。
+    \* 仕組みが働く repo は印を必須にし（works => required）、取り込みで印が外れるので、印の条件だけでも R8 は成り立つ。コードの順をそのまま写す
+    /\ ~updated
     /\ UNCHANGED stackVars
     /\ status = "review" /\ gate = "approve" /\ ~told /\ pr = "open"
     /\ ~moved /\ mergeAuto /\ base = "main"
@@ -631,11 +634,14 @@ DispatcherDropsReserve ==
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, stackVars>>
 
-\* dispatcher が、予約のある遅れた PR で gate が通した head に、GitHub の API で main を取り込ませる（決めたこと 2・6）。新しい head は
-\* 取り込みの形なので、報告とレビューと gate の問いを引き継ぎ（決めたこと 8。internal/gate/carry.go CarryChain）、CI は走り直し、印は付いていない。
+\* dispatcher が、予約のある遅れた PR か、dispatcher が自分でマージする approve（merge: auto・委譲の範囲内で told が偽）の遅れた PR で、
+\* gate が通した head に、GitHub の API で main を取り込ませる（決めたこと 2・6・9。internal/issue/reserve.go guardQueue。自分でマージする
+\* approve は internal/issue/merge.go approve が gh pr merge を打たずに列に置く）。新しい head は取り込みの形なので、報告とレビューと
+\* gate の問いを引き継ぎ（決めたこと 8。internal/gate/carry.go CarryChain）、CI は走り直し、印は付いていない。
 \* gate は回し直して判定し直す（Regate の updated）
 DispatcherUpdates ==
-    /\ works /\ behind /\ resv # "none" /\ status = "review" /\ pr = "open" /\ base = "main"
+    /\ works /\ behind /\ status = "review" /\ pr = "open" /\ base = "main"
+    /\ (resv # "none" \/ (gate = "approve" /\ ~told /\ mergeAuto))
     /\ gate \in {"approve", "human"} /\ rel /\ ~hold /\ ~moved /\ ~updated
     /\ behind' = FALSE /\ updated' = TRUE
     /\ ci' = "running" /\ mark' = "none" /\ rel' = FALSE

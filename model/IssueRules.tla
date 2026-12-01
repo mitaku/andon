@@ -49,8 +49,9 @@ R6_NoReviewWithOpenQuestion == status = "review" => ~q
 \*    閉じた PR を開き直す道（PRClosesOrReopens）も含めて成り立つ（ADR-0034 決めたこと 3）。
 
 \* R8 dispatcher が自動でマージするのは、gate が approve と判定した head で、その時点で任されているものだけ（ADR-0034 決めたこと 3）。
+\*    取り込みで動いた head は、gate が判定し直すまでマージしない（ADR-0068 決めたこと 9）。
 \*    マージしたあとは head も設定も動かず、gate の答えも変わらないので、マージした状態で確かめる
-R8_AutoMergeOnlyApproved == autoMerged => (gate = "approve" /\ ~moved /\ mergeAuto)
+R8_AutoMergeOnlyApproved == autoMerged => (gate = "approve" /\ ~moved /\ ~updated /\ mergeAuto)
 
 \* ---- ペインから答える口の規則（ADR-0042 決めたこと 19） ----
 \* R9 担当に届く答えは、だれかが書いた答えだけ。ペインの答えは、Chief of Staff が通知を読んでから届く
