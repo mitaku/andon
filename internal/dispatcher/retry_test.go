@@ -59,6 +59,7 @@ func newRetry(t *testing.T) *retryFixture {
 	t.Setenv("HOME", filepath.Join(f.d, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
+	t.Setenv("ANDON_HOME", filepath.Join(f.d, "package")) // 起動の記録の package 欄が読む置き場。セルの本物（/opt/andon）を読まない
 	st := &State{Reviewers: map[string]Reviewer{}, Pending: []Notification{}}
 	st.ensure()
 	f.p = &project{c: &Dispatcher{Log: &f.log}, l: ledger.At(filepath.Join(f.d, "projects", "sample-site")), st: st,

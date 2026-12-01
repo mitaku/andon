@@ -95,6 +95,7 @@ func newStart(t *testing.T) *startFixture {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("ANDON_WORKSPACE", dir)
+	t.Setenv("ANDON_HOME", filepath.Join(dir, "package")) // 起動の記録の package 欄が読む置き場。セルの本物（/opt/andon）を読まない
 
 	t.Setenv("LOG", f.log)
 	t.Setenv("FAKE_ROOT", f.root)
