@@ -18,10 +18,17 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 見るファイル: `internal/trace/trace.go`、`internal/trace/harness.go`、`internal/trace/output.go`、`internal/trace/knowledge.go`
 - `ot-breakdown` 当てたあとに当てた dispatcher が書いた、Claude Code の担当の課題の結果の記録（`library/outcome.json`）に `breakdown` があり、そのトークンの合計（4 種の和）が同じ記録の `sessions[].cost` のトークンの合計の上下 5% に入る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`internal/ledger/worked.go`、`schema/outcome.schema.json`
+  - 照らす条件 1: 地図の「`library/outcome.json`）に `breakdown` があり」。結果の記録に内訳のキーがある
+  - 照らす条件 2: 地図の「`sessions[].cost` のトークンの合計の上下 5% に入る」。内訳のトークンの合計がセッションの記録のトークンの合計の上下 5% に入る
+  - 照らす条件 3: `internal/trace/breakdown.go` の `BreakdownOf`。置き場に記録があれば、内訳は null でない
 - `ot-knowledge` `ot-breakdown` が読んだ結果の記録のうち、内訳にモデルの呼び出しの記録がある課題ごとに、内訳に知識の読み `knowledge` のキーがある。そのうち 1 件以上に、読んだ wiki のページ（`pages`）がある（ADR-0061 受け入れ条件 13 の前半）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/knowledge.go`、`internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`schema/outcome.schema.json`
-- `ot-ciwait` `ot-breakdown` が読んだ結果の記録のうち、課題の置き場の記録で `hc run --bg` で裏に回した checks（`gh pr checks`・`gh run watch`）を、同じセッションで `hc wait <宛先>` で 1 秒以上待った課題ごとに、内訳の CI 待ち `waits.ci_ms` がその待ちの時間以上ある。見る道: 検証の担当だけ。
+  - 照らす条件 1: 地図の「内訳に知識の読み `knowledge` のキーがある」。内訳にモデルの呼び出しの記録があれば、knowledge のキーがある
+  - 照らす条件 2: `internal/trace/knowledge.go` の `knowledge`。置き場の記録が名指した wiki のページを、内訳のページに数える
+- `ot-ciwait` `ot-breakdown` が読んだ結果の記録のうち、課題の置き場の記録で `hc run --bg` で裏に回した checks（`gh pr checks`・`gh run watch`）の Bash のすぐ次に、同じセッションの Bash が `hc wait <宛先>` で新しい宛先を 1 秒以上待った課題ごとに、内訳の CI 待ち `waits.ci_ms` がその待ちの時間以上ある。それより前に回した端末の宛先がまだ記録に出ていない所は、待った宛先がどの端末か決まらないので比べない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`
+  - 照らす条件 1: 地図の「内訳の CI 待ち `waits.ci_ms` がその待ちの時間以上ある」。CI 待ちが、裏の checks を待った時間以上ある
+  - 照らす条件 2: 地図の「同じセッションの Bash が `hc wait <宛先>` で新しい宛先を 1 秒以上待った課題ごとに」。裏に回したのと同じセッションで checks を待った課題がある
 
 ## 辿り着き方（利用者から）
 
