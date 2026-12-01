@@ -85,12 +85,18 @@ USER andon
 ARG AQUA_INSTALLER_VERSION=v4.0.5
 ARG AQUA_INSTALLER_SHA256=451028d56959cc738564885b1dbebc2691ea038ffde04e2472e4d486a3591146
 ARG AQUA_VERSION=v2.62.3
-# 外から取る curl（入れ手の中の curl も）は image/curlrc で、一時的な 403・618・5xx を取り直す（CURL_HOME で読ませ、image には残さない）
+# 外から取る curl（入れ手の中の curl も）は image/curlrc で、一時的な 403・618・5xx を取り直す（CURL_HOME で読ませ、image には残さない）。
+# aqua の本体（入れ手の中の aqua update-aqua）と道具（下の aqua install --all）は aqua が Go で取り、429・5xx しか取り直さないので、
+# 命令ごと3回まで打ち直す（tests/image.sh が見る）
 RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
     export CURL_HOME=/tmp/andon-curl \
  && curl -fsSL -o /tmp/aqua-installer "https://raw.githubusercontent.com/aquaproj/aqua-installer/${AQUA_INSTALLER_VERSION}/aqua-installer" \
  && echo "${AQUA_INSTALLER_SHA256}  /tmp/aqua-installer" | sha256sum -c - \
- && bash /tmp/aqua-installer -v "${AQUA_VERSION}" \
+ && for i in 1 2 3; do \
+      bash /tmp/aqua-installer -v "${AQUA_VERSION}" && break; \
+      [ "$i" = 3 ] && exit 1; \
+      echo "aqua の入れ手が落ちた。取り直す（$i/3）" >&2; sleep $((i * 10)); \
+    done \
  && rm /tmp/aqua-installer
 COPY --chown=andon:andon image/aqua/ /opt/andon-aqua/
 # mise は shims を PATH で最初に見つかる mise へ向ける。aqua の bin/mise は argv[0] で道具を選ぶ proxy なので、shims がそこを指すと
@@ -98,7 +104,11 @@ COPY --chown=andon:andon image/aqua/ /opt/andon-aqua/
 # volume mise の中の shims はこのパスを指すので、変えるときは宣言を満たす手に mise reshim を足す（ADR-0063 決めたこと 3）。
 # image は言語の道具のバージョンも、mise の既定の設定も持たない。バージョンの正は案件の repo の mise.toml で、mise.toml の無い所では
 # 役の端末と gate の検査だけが、自分の worktree の mise.toml を MISE_SYSTEM_CONFIG_FILE で引く（ADR-0063 決めたこと 9・10。tests/image.sh が見る）
-RUN aqua install --all \
+RUN for i in 1 2 3; do \
+      aqua install --all && break; \
+      [ "$i" = 3 ] && exit 1; \
+      echo "aqua install が落ちた。取り直す（$i/3）" >&2; sleep $((i * 10)); \
+    done \
  && mkdir -p "${HOME}/.local/bin" \
  && ln -s "$(aqua which mise)" "${HOME}/.local/bin/mise"
 
