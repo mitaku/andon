@@ -325,7 +325,7 @@ func genTemplates(e Env) error {
 		}
 		b, skipped := DropConnectors(b)
 		for _, l := range skipped {
-			e.logf("%s の %s: claude の前に %s を入れられない形なので、claude.ai のコネクタを読む（セルのプロファイルに写す）", files[name], l, ConnectorsEnv)
+			e.logf("%s の %s: claude の語の前に %s を入れられない形なので入れなかった。その行で claude を起動するなら claude.ai のコネクタを読むので、変数をプロファイルに写す", files[name], l, ConnectorsEnv)
 		}
 		base, resume := SplitResume(b)
 		errs = append(errs, e.generate(filepath.Join(dst, name), base, 0o644))
@@ -363,6 +363,10 @@ const ConnectorsEnv = "ENABLE_CLAUDEAI_MCP_SERVERS=false"
 // command: "claude --model opus" は引用符ごと1語になって claude を起動しないので、この語に当たらなくてよい。
 var claudeWord = regexp.MustCompile(`(^|\s)((?:"(?:[^\s;&|"]*/)?claude"|'(?:[^\s;&|']*/)?claude'|(?:[^\s;&|"']*/)?claude))(\s|$|[;&|])`)
 
+// claudeAny は値の中の claude の語の全部（引用符やほかの字に挟まれていても）。名前の一部（claude-review.md・.claude・
+// CLAUDE_CODE）は数えない。claudeWord に当たらないものは、入れられない形としてログに出す。
+var claudeAny = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.-])claude(?:[^A-Za-z0-9_.-]|$)`)
+
 // assignWord は env か shell に渡す NAME=値 の1語。
 var assignWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
 
@@ -395,10 +399,16 @@ func DropConnectors(b []byte) (out []byte, skipped []string) {
 			continue
 		}
 		ms := claudeWord.FindAllStringSubmatchIndex(v, -1)
+		// claude の語が、入れられる位置に当たった数より多くあれば（値ごと引用符で包んだ行・exec claude など）、
+		// 黙って残さずに skipped に返す。書き方によらず、入れるかログに出すかのどちらかになる
+		bad := len(claudeAny.FindAllStringIndex(v, -1)) > len(ms)
 		if len(ms) == 0 {
+			if bad {
+				skipped = append(skipped, strings.TrimSuffix(key, ": ")+" の行")
+			}
 			continue
 		}
-		nv, last, bad := "", 0, false
+		nv, last := "", 0
 		for _, m := range ms {
 			at := m[4] // claude の語の頭
 			fs := strings.Fields(v[:at])

@@ -648,8 +648,15 @@ func TestDropConnectors(t *testing.T) {
 		{`"claude" --model opus`, ConnectorsEnv + ` "claude" --model opus`, ""},
 		{`env A=1 '/home/u/.local/bin/claude' --resume "$s"`, `env A=1 ` + ConnectorsEnv + ` '/home/u/.local/bin/claude' --resume "$s"`, ""},
 		// hc は frontmatter を YAML として読まず、値をそのまま shell に渡す。値ごとの引用符は1語になり claude を起動しないので変えない
-		{`"claude --model opus"`, `"claude --model opus"`, ""},
-		{`'claude --resume "$s"'`, `'claude --resume "$s"'`, ""},
+		// 変えないが、claude の語があるので黙らずにログに出す
+		{`"claude --model opus"`, `"claude --model opus"`, "command の行"},
+		{`'claude --resume "$s"'`, `'claude --resume "$s"'`, "command の行"},
+		{`nice claude --model opus`, `nice claude --model opus`, "command の行"},
+		{`sh -c "claude --model opus"`, `sh -c "claude --model opus"`, "command の行"},
+		// 入れられる所に入れ、入れられない所があればログにも出す
+		{`claude -v; exec claude`, ConnectorsEnv + ` claude -v; exec claude`, "command の行"},
+		// 名前の一部の claude は数えない
+		{`codex --config /x/.claude/a --profile claude-review.md`, `codex --config /x/.claude/a --profile claude-review.md`, ""},
 		// セルが決めた値は変えない
 		{"env ENABLE_CLAUDEAI_MCP_SERVERS=true claude", "env ENABLE_CLAUDEAI_MCP_SERVERS=true claude", ""},
 		{head + ConnectorsEnv + " claude --model opus", head + ConnectorsEnv + " claude --model opus", ""},
