@@ -71,6 +71,19 @@ func TestCollectHoldsKeptItemsFor20Hours(t *testing.T) {
 
 func collectTitles(t *testing.T, now time.Time, n, limit int, records ...map[string]any) ([]string, error) {
 	t.Helper()
+	items, err := collectItems(t, now, n, limit, records...)
+	if err != nil {
+		return nil, err
+	}
+	var titles []string
+	for _, it := range items {
+		titles = append(titles, it.Text)
+	}
+	return titles, nil
+}
+
+func collectItems(t *testing.T, now time.Time, n, limit int, records ...map[string]any) ([]Item, error) {
+	t.Helper()
 	dir := t.TempDir()
 	// hc を見つけない（端末一覧をセルの本物から読まない）。
 	t.Setenv("PATH", filepath.Join(dir, "nobin"))
@@ -108,9 +121,5 @@ func collectTitles(t *testing.T, now time.Time, n, limit int, records ...map[str
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		return nil, err
 	}
-	var titles []string
-	for _, it := range got.Items {
-		titles = append(titles, it.Text)
-	}
-	return titles, nil
+	return got.Items, nil
 }

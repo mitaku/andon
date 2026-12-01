@@ -1148,6 +1148,33 @@ EOF
     || die "retro: 守ることに直し方は担当が決めると書かない andon で rt-fix-copies が落ちない（照らす条件 rt-fix-copies 2。$jrc）: $jout"
   ok "verify-andon: 振り返りの直しの依頼書から、同じ決まりを写した所か、直し方は担当が決めることを落とす andon を真似ると、rt-fix-copies は ok にならない"
 
+  # 前の記録の keep を数えない andon（triage collect の出力から kept を消す）と、keep にしていない項目にも kept を付ける andon で、
+  # トリアージの道を回す。今の andon では tr-kept が ok になり、真似た andon では落ちる
+  sj triage
+  [ "$jrc" = 0 ] && grep -q '^ok   tr-kept' <<<"$jout" || die "triage: 今の andon で tr-kept が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/kept"
+  kj() { # kj <jq の式>: triage collect の出力を式で書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/kept/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage collect" ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  jq -c '$1' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/kept/andon"
+    jrc=0; jout=$(env PATH="$c/kept:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+      bash "$skill/scripts/journeys/triage.sh" 2>&1) || jrc=$?
+  }
+  kj 'del(.items[]?.kept)'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-kept: keep にした項目の kept が 1 でない' <<<"$jout" \
+    || die "triage: 前の記録の keep を数えない andon で tr-kept が落ちない（照らす条件 tr-kept 1。$jrc）: $jout"
+  kj '.items[]?.kept = 1'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-kept: keep にしていない項目が kept を持つ' <<<"$jout" \
+    || die "triage: keep にしていない項目にも kept を付ける andon で tr-kept が落ちない（照らす条件 tr-kept 2。$jrc）: $jout"
+  ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
+
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・
   # file publish を知らず、古い名前（gate・issue ready・publish）で動く
   cat >"$c/old/andon" <<EOF
