@@ -930,6 +930,14 @@ func TestStartFirstMessageGuide(t *testing.T) {
 	if m := f.dryJSON().FirstMessage; !strings.Contains(m, filepath.Join(ws, spawn.GuideFile)) {
 		t.Errorf("ファイルがあるのに指していない: %q", m)
 	}
+	// andon issue start で起動する Chief Engineer の課題には、ファイルがあっても足さない（andon design start・resume --fresh・dispatcher の送り直しと揃える）
+	t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"chief-engineer"}]}`)
+	f.unset("review", "must_fix", "reviewer", "review_rounds", "merge", "estimate")
+	f.task["profile"] = "chief-engineer"
+	f.ready(f.task)
+	if m := f.dryJSON().FirstMessage; strings.Contains(m, spawn.GuideFile) {
+		t.Errorf("Chief Engineer の最初のメッセージに指針の行がある: %q", m)
+	}
 }
 
 func TestStartRewritesSettingsCopy(t *testing.T) {

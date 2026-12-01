@@ -265,9 +265,10 @@ func (c *ctx) plan(dry bool) (*startPlan, error) {
 	if p.StackedOn != "" {
 		p.FirstMessage += spawn.Stacked(p.StackedOn, p.StackBranch, p.StackedBase)
 	}
-	p.FirstMessage += spawn.Guide()
+	// 指針の行（ADR-0012 決めたこと 2）と wiki の目録の行（ADR-0061 決めたこと 12）は担当だけ。Chief Engineer には、
+	// andon design start と resume --fresh と同じく足さない
 	if p.Profile != chiefengineer.Profile {
-		p.FirstMessage += spawn.Wiki() // wiki の目録の行は担当だけ。Chief Engineer には足さない（ADR-0061 決めたこと 12）
+		p.FirstMessage += spawn.Guide() + spawn.Wiki()
 	}
 	return p, nil
 }

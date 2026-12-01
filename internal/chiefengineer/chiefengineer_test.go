@@ -483,3 +483,30 @@ func TestFirstMessageHasNoWiki(t *testing.T) {
 		t.Errorf("Chief Engineer の最初のメッセージに目録の行がある:\n%s", all)
 	}
 }
+
+// Chief Engineer の最初のメッセージには、指針のファイルがあっても指針の行を足さない（指針は担当とレビュアー向け。ADR-0012 決めたこと 2）。
+// andon issue start・resume --fresh・dispatcher の送り直しも同じく足さない。
+func TestFirstMessageHasNoGuide(t *testing.T) {
+	f := newFake(t)
+	ws := os.Getenv("ANDON_WORKSPACE")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	guide := filepath.Join(ws, spawn.GuideFile)
+	if err := os.WriteFile(guide, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if spawn.Guide() == "" {
+		t.Fatal("指針のファイルがあるのに、担当なら足す行が空（検査が何も見ていない）")
+	}
+	if rc, _, errs := runMain("--repo", "github.com/example/sample-site", "Billing の設計"); rc != 0 {
+		t.Fatalf("rc=%d err=%q", rc, errs)
+	}
+	all := strings.Join(f.calls(), "\n")
+	if !strings.Contains(all, "依頼書は `") {
+		t.Fatalf("最初のメッセージが見えない:\n%s", all)
+	}
+	if strings.Contains(all, guide) {
+		t.Errorf("Chief Engineer の最初のメッセージに指針の行がある:\n%s", all)
+	}
+}

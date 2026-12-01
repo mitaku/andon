@@ -638,12 +638,14 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 	case status == "working" || status == "done":
 		p.logf("%s の担当 %s は最初のメッセージのラベルが残っているが、もう動いている（手で送られた）。送らない", id, agent)
 	case status == "idle" || status == "":
-		msg := spawn.FirstMessage(p.l.Slug, id, filepath.Join(p.l.Dir, "issues", id, "brief.md")) + spawn.Guide()
-		if !isEngineer(t) {
-			msg += spawn.Wiki() // wiki の目録の行は担当だけ。Chief Engineer には足さない（ADR-0061 決めたこと 12）
-		}
-		if isReviewer(t) {
+		// 起動のときと同じ文に揃える: 指針の行は担当とレビュアーだけ（ADR-0012 決めたこと 2。andon design start は付けない）、
+		// wiki の目録の行は担当だけ（ADR-0061 決めたこと 12）
+		msg := spawn.FirstMessage(p.l.Slug, id, filepath.Join(p.l.Dir, "issues", id, "brief.md"))
+		switch {
+		case isReviewer(t):
 			msg = p.reviewerFirst(id)
+		case !isEngineer(t):
+			msg += spawn.Guide() + spawn.Wiki()
 		}
 		// hc run なら template の本文が前に付く。hc send は付けないので、起動のときに届くはずだった文に揃える
 		msg = spawn.WithBody(t.Str("profile"), msg)

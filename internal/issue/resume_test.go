@@ -179,3 +179,58 @@ func TestResumeFirstMessageWiki(t *testing.T) {
 		}
 	}
 }
+
+// 前の会話を続けない起動し直し（--fresh）の最初のメッセージは、担当とレビュアーのときだけ、指針のファイルがあれば指針の行を持つ。
+// Chief Engineer と、会話を続ける起動し直しには無い（andon issue start・andon design start・dispatcher の送り直しと揃える。ADR-0012 決めたこと 2）。
+func TestResumeFirstMessageGuide(t *testing.T) {
+	sid := "11111111-2222-4333-8444-555555555555"
+	for _, c := range []struct {
+		name  string
+		task  map[string]any
+		fresh bool
+		want  bool
+	}{
+		{"担当の --fresh", map[string]any{"profile": "claude"}, true, true},
+		{"担当の会話を続ける起動し直し", map[string]any{"profile": "claude", "session": sid}, false, false},
+		{"レビュアーの --fresh", map[string]any{"profile": "codex-review", "parent": "S-0006"}, true, true},
+		{"Chief Engineer の --fresh", map[string]any{"profile": "chief-engineer"}, true, false},
+	} {
+		for _, file := range []bool{false, true} {
+			f := newStart(t)
+			ws := os.Getenv("ANDON_WORKSPACE")
+			guide := filepath.Join(ws, spawn.GuideFile)
+			if file {
+				os.MkdirAll(ws, 0o755)
+				os.WriteFile(guide, []byte("x"), 0o644)
+				if spawn.Guide() == "" {
+					t.Fatalf("%s: 指針のファイルがあるのに、担当なら足す行が空（検査が何も見ていない）", c.name)
+				}
+			}
+			cfg := filepath.Join(f.home, ".claude")
+			t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+			os.MkdirAll(filepath.Join(cfg, "projects", "x"), 0o755)
+			os.WriteFile(filepath.Join(cfg, "projects", "x", sid+".jsonl"), nil, 0o644)
+			f.task = map[string]any{"id": "S-0007", "title": "Add the button", "status": "doing"}
+			for k, v := range c.task {
+				f.task[k] = v
+			}
+			os.WriteFile(filepath.Join(f.root, "show-S-0007.json"), []byte(js(map[string]any{"issue": f.task})), 0o644)
+			args := []string{"resume", "S-0007", "--dry-run", "--json"}
+			if c.fresh {
+				args = append(args, "--fresh")
+			}
+			var out, errb bytes.Buffer
+			if rc := Main(args, strings.NewReader(""), &out, &errb); rc != 0 {
+				t.Fatalf("%s: rc=%d out=%q err=%q", c.name, rc, out.String(), errb.String())
+			}
+			var p resumePlan
+			if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+				t.Fatalf("%s: JSON でない: %v\n%s", c.name, err, out.String())
+			}
+			has := strings.Contains(p.FirstMessage, guide)
+			if has != (c.want && file) {
+				t.Errorf("%s（指針のファイル %v）: 指針の行 %v: %q", c.name, file, has, p.FirstMessage)
+			}
+		}
+	}
+}

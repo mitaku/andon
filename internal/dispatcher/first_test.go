@@ -378,3 +378,39 @@ func TestFirstMessageResentWiki(t *testing.T) {
 		}
 	}
 }
+
+// dispatcher が送り直す最初のメッセージは、起動のときと同じく、担当とレビュアーのときだけ、指針のファイルがあれば指針の行を持つ。
+// Chief Engineer には、どちらのときも無い（andon design start・andon issue start・resume --fresh と揃える。ADR-0012 決めたこと 2）。
+func TestFirstMessageResentGuide(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		task ledger.Issue
+		want bool
+	}{
+		{"担当", ledger.Issue{"id": "S-7", "status": "doing", "agent": "t42", "profile": "claude"}, true},
+		{"レビュアー", ledger.Issue{"id": "S-7", "status": "doing", "agent": "t42", "parent": "S-6", "profile": "codex-review"}, true},
+		{"Chief Engineer", ledger.Issue{"id": "S-7", "status": "doing", "agent": "t42", "profile": "chief-engineer"}, false},
+	} {
+		for _, file := range []bool{false, true} {
+			f := newFirst(t)
+			f.p.tasks = []ledger.Issue{c.task}
+			ws := os.Getenv("ANDON_WORKSPACE")
+			guide := filepath.Join(ws, spawn.GuideFile)
+			if file {
+				os.MkdirAll(ws, 0o755)
+				os.WriteFile(guide, []byte("x"), 0o644)
+				if spawn.Guide() == "" {
+					t.Fatalf("%s: 指針のファイルがあるのに、担当なら足す行が空（検査が何も見ていない）", c.name)
+				}
+			}
+			got := f.round()
+			if len(got) != 2 {
+				t.Fatalf("%s: 送っていない: %q", c.name, got)
+			}
+			has := strings.Contains(got[0], guide)
+			if has != (c.want && file) {
+				t.Errorf("%s（指針のファイル %v）: 指針の行 %v: %q", c.name, file, has, got[0])
+			}
+		}
+	}
+}
