@@ -2,6 +2,7 @@ package chiefofstaff
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -425,5 +426,144 @@ func TestChiefOfStaffAgentAppearsLater(t *testing.T) {
 	rc, out, errs := runMain()
 	if rc != 0 || errs != "" || !strings.Contains(out, "t1（sample-site-cos・動いているものを使う）") || f.has("hc run") || f.has("hc kill") {
 		t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+	}
+}
+
+// cosLaunch は kanban の chief-of-staff/launches.jsonl の行を読む（1行1件）。
+func (f *fake) cosLaunch() []map[string]any {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.root, "kanban", "chief-of-staff", "launches.jsonl"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var recs []map[string]any
+	for _, ln := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+		var r map[string]any
+		if err := json.Unmarshal([]byte(ln), &r); err != nil {
+			f.t.Fatalf("起動の記録が読めない: %v: %q", err, ln)
+		}
+		recs = append(recs, r)
+	}
+	return recs
+}
+
+const cosCommand = `s=$(andon issue session); env CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude --model opus ${s:+--session-id \"$s\"}`
+
+// template がラベル session を読むなら、Chief of Staff にもセッションの id を決めてラベルに載せ、起動の記録の session に書く
+// （日ごとの使用量を Chief of Staff のセッションの記録から引けるように）
+func TestChiefOfStaffSession(t *testing.T) {
+	f := newFake(t)
+	t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"chief-of-staff","command":"`+cosCommand+`"}]}`)
+	if rc, _, errs := runMain(); rc != 0 || errs != "" {
+		t.Fatalf("rc=%d err=%q", rc, errs)
+	}
+	var label string
+	for _, c := range f.calls() {
+		if strings.HasPrefix(c, "hc run ") {
+			_, after, ok := strings.Cut(c, " --label session=")
+			if !ok {
+				t.Fatalf("hc run にラベル session が無い: %q", c)
+			}
+			label, _, _ = strings.Cut(after, " ")
+		}
+	}
+	if !spawn.SessionRe.MatchString(label) {
+		t.Fatalf("ラベル session の形が違う: %q", label)
+	}
+	recs := f.cosLaunch()
+	if len(recs) != 1 || recs[0]["session"] != label || recs[0]["role"] != "chief-of-staff" || recs[0]["issue"] != nil || recs[0]["terminal"] != "t42" {
+		t.Errorf("起動の記録の session がラベルと合わない: label=%q recs=%v", label, recs)
+	}
+	// 起動するたびに新しい id（同じ id を2つのセッションに使わない）
+	f.setChiefOfStaff("t1")
+	if rc, _, errs := runMain(); rc != 0 || errs != "" {
+		t.Fatalf("2回目: rc=%d err=%q", rc, errs)
+	}
+	if recs := f.cosLaunch(); len(recs) != 2 || recs[1]["session"] == recs[0]["session"] || !spawn.SessionRe.MatchString(recs[1]["session"].(string)) {
+		t.Errorf("2回目の起動の session: %v", recs)
+	}
+}
+
+// template がラベル session を読まない（前のバージョンの生成物・templates.local の上書き）なら、id を決めない。
+// claude は別の id で始まるので、起動の記録に書くと別のセッションを指す。ラベルも付けず、session は null のまま
+func TestChiefOfStaffSessionNotReadByTemplate(t *testing.T) {
+	for _, cmd := range []string{
+		"env CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude --model opus",
+		"s=$(andon issue session); claude --model opus", // 読むが --session-id に渡さない
+		"",
+	} {
+		f := newFake(t)
+		t.Setenv("FAKE_TPL", `{"templates":[{"name":"chief-of-staff","command":"`+cmd+`"}]}`)
+		if rc, _, errs := runMain(); rc != 0 || errs != "" {
+			t.Fatalf("%q: rc=%d err=%q", cmd, rc, errs)
+		}
+		if f.has("hc run") && strings.Contains(strings.Join(f.calls(), "\n"), "--label session=") {
+			t.Errorf("%q: ラベルを読まない template なのに session を付けた: %q", cmd, f.calls())
+		}
+		if recs := f.cosLaunch(); len(recs) != 1 || recs[0]["session"] != nil {
+			t.Errorf("%q: 起動の記録の session が null でない: %v", cmd, recs)
+		}
+	}
+}
+
+// パッケージの template（package/templates/chief-of-staff.md）の command は、ラベル session を読んで --session-id に渡す
+func TestPackageTemplateReadsSession(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "package", "templates", "chief-of-staff.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var command string
+	for _, ln := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(ln, "command: "); ok {
+			command = v
+		}
+	}
+	if !ReadsSession(command) {
+		t.Errorf("chief-of-staff の template の command がラベル session を読まない: %q", command)
+	}
+	if ReadsSession("claude --model opus") {
+		t.Error("ReadsSession が読まない command を読むと言う")
+	}
+}
+
+// 語が含まれるだけの command（引用・コメント・別の command の中）は、claude に --session-id が渡らないので読むと言わない
+func TestReadsSessionOnlyThePackageShape(t *testing.T) {
+	tail := ` ${s:+--session-id "$s"}`
+	for _, c := range []struct {
+		cmd  string
+		want bool
+	}{
+		{`s=$(andon issue session); env $(andon otel env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude --model opus` + tail, true},
+		{`echo 'andon issue session --session-id'; claude --model opus`, false},                       // レビューの指摘の入力
+		{`echo 's=$(andon issue session); claude` + tail + `'`, false},                                // 全体が引用の中
+		{`s=$(andon issue session); claude --model opus # ` + tail[1:], false},                        // 末尾がコメント
+		{`s=$(andon issue session); echo claude; claude --model opus` + tail, false},                  // 2つ目の command
+		{`s=$(andon issue session); claude --model opus && true` + tail, false},                       // 区切りのあと
+		{`s=$(andon issue session); echo "claude --model opus` + tail + `"`, false},                   // 二重引用の中
+		{`s=$(andon issue session); env CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 codex` + tail, false}, // claude を打たない
+		{`s=$(andon issue session);  claude` + tail + ` --model opus`, false},                         // 末尾でない
+		{`x=1; s=$(andon issue session); claude` + tail, false},                                       // 頭でない
+		{`s=$(andon issue session); claude --model opus \` + "\n" + `  --x` + tail, false},            // 行の継ぎ
+		// 実行ファイルの位置の語が claude でないもの（レビュー 2 回目の指摘の入力と変種）
+		{`s=$(andon issue session); echo claude` + tail, false},
+		{`s=$(andon issue session); true claude` + tail, false},
+		{`s=$(andon issue session); env echo claude` + tail, false},
+		{`s=$(andon issue session); env FOO=1 sh claude` + tail, false},
+		{`s=$(andon issue session); env $(andon otel env) nice claude` + tail, false},
+		{`s=$(andon issue session); $(andon otel env) claude` + tail, false}, // env の外の置き換えは実行ファイルになりうる
+		{`s=$(andon issue session); env $(echo echo) claude` + tail, false},  // 知らない置き換え
+		{`s=$(andon issue session); env $(andon otel env) claudex` + tail, false},
+		// 置き換えの印そのものを書いたもの（レビュー 3 回目の指摘の入力と変種）
+		{`s=$(andon issue session); env @subst@ claude --model opus` + tail, false},
+		{"s=$(andon issue session); env \x00 claude --model opus" + tail, false},
+		{"s=$(andon issue session); env $(andon otel env) \x00 claude" + tail, false},
+		{`s=$(andon issue session); env $(andon otel env)claude` + tail, false}, // 置き換えと語がくっつく
+		{`s=$(andon issue session); env $(andon otel env) $(andon tools env) claude` + tail, true},
+		{`s=$(andon issue session); FOO=1 claude --model opus` + tail, true},
+		{`s=$(andon issue session); claude --model opus` + tail, true},
+	} {
+		if got := ReadsSession(c.cmd); got != c.want {
+			t.Errorf("ReadsSession(%q) = %v, want %v", c.cmd, got, c.want)
+		}
 	}
 }

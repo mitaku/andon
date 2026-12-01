@@ -5,7 +5,8 @@
 //  1. ラベル role=chief-of-staff project=<slug> の、動いている端末を探す。1つならそれを使う（名前と cwd が合うときだけ）。
 //     2つ以上なら止まる（1プロジェクトに1人）。数えるのは hc の agent が Claude Code の端末だけ。
 //     作り直しで戻った端末（top-level の argv ごと素のシェル）は数えず片付ける。どちらとも言えない端末があれば止まる。
-//  2. 無ければプロファイル chief-of-staff で起動する（名前 <slug>-cos・cwd は kanban の root）。
+//  2. 無ければプロファイル chief-of-staff で起動する（名前 <slug>-cos・cwd は kanban の root）。template がラベル session を読むなら、
+//     セッションの id を決めてラベル session= と起動の記録（kanban の chief-of-staff/launches.jsonl）に書く。
 //     ラベル herdr.space=andon-<slug>・herdr.tab=andon-<slug>-cos でオーナーの Herdr App の指揮側の Space に出す（ADR-0002 決めたこと 6・10）。
 //  3. その address を kanban の config.yaml の chief_of_staff に書く（違うときだけ。kanban config set）。
 //  4. 出た場所を「<Space 名> / <tab 名>」（<slug> / CoS）で出す。hc attach は打たない（ADR-0002 決めたこと 14・17）。
@@ -20,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"andon/internal/dispatcher"
@@ -138,10 +140,19 @@ func Start(dir string, stdout, stderr io.Writer) int {
 		if !found {
 			return die("プロファイル %s の template が無い（hc templates で確かめる。作るのはオーナー）", Profile)
 		}
+		labels := []string{"role=" + Profile, "project=" + slug, "herdr.space=" + space, "herdr.tab=" + tab}
+		// セッションの id は担当と同じく Andon が決めてラベルに載せ、template の command が andon issue session で読んで
+		// --session-id に渡す（ADR-0012 決めたこと 14）。command がラベルを読まない template（前のバージョンの生成物・
+		// templates.local の上書き）では、claude が別の id で始まるので決めない（起動の記録の session は null のまま）
+		var session string
+		if ledger.Brand(Profile) == "claude" && ReadsSession(command) {
+			session = spawn.NewSession()
+			labels = append(labels, spawn.SessionLabel+"="+session)
+		}
 		// skill chief-of-staff はプロファイルの command が system prompt に足すので、最初のメッセージは読ませる行を持たない（ADR-0001 決定 3）
 		rec := launch.Gather(launch.Spec{Role: launch.RoleChiefOfStaff, Launch: launch.LaunchStart, Profile: Profile, Template: Profile,
-			Command: &command, Brand: ledger.Brand(Profile)})
-		run, err = spawn.Run(name, []string{"role=" + Profile, "project=" + slug, "herdr.space=" + space, "herdr.tab=" + tab}, root, Profile, msg)
+			Command: &command, Session: session, Brand: ledger.Brand(Profile)})
+		run, err = spawn.Run(name, labels, root, Profile, msg)
 		if err != nil {
 			return die("%v", err)
 		}
@@ -174,6 +185,59 @@ func Start(dir string, stdout, stderr io.Writer) int {
 func Lock(slug string) string {
 	return filepath.Join(filepath.Dir(dispatcher.StatePath(slug)), slug+".cos.lock")
 }
+
+// sessionHead と sessionTail は、ラベル session を読んで claude の --session-id に渡す command の頭と末尾（パッケージの template の形）。
+const (
+	sessionHead = `s=$(andon issue session); `
+	sessionTail = ` ${s:+--session-id "$s"}`
+)
+
+// ReadsSession は template の command が端末のラベル session を読んで claude の --session-id に渡すか。
+// 語が含まれるだけでは決めない（引用やコメントの中の語は claude に渡らない）。パッケージの template の形だけを認める:
+// 頭が sessionHead、末尾が sessionTail で、その間が claude を打つ1つの単純な command（引用・コメント・区切り・
+// 置き換えの字を持たない）。間の語は、頭から env・NAME=値・env の並びを出す既知の置き換え（envSubst）だけが続き、
+// それを除いた最初の語（実行ファイル）が claude であること。echo claude のように claude が引数の位置にあるものは読まない
+func ReadsSession(command string) bool {
+	mid, ok := strings.CutPrefix(command, sessionHead)
+	if !ok {
+		return false
+	}
+	if mid, ok = strings.CutSuffix(mid, sessionTail); !ok {
+		return false
+	}
+	// 既知の置き換えの印。command に書ける字だと、印そのものを書いた command（env @印@ claude）が通る。
+	// template の1行に現れない NUL にし、入力に NUL があれば断る
+	const subst = "\x00"
+	if strings.Contains(mid, subst) {
+		return false
+	}
+	for _, s := range envSubst {
+		mid = strings.ReplaceAll(mid, s, subst)
+	}
+	if strings.ContainsAny(mid, "#'\"`\\;&|<>\n{}()$") {
+		return false
+	}
+	afterEnv := false
+	for _, w := range strings.Fields(mid) {
+		switch {
+		case w == "env" && !afterEnv:
+			afterEnv = true
+		case w == subst && afterEnv: // 置き換えが出す NAME=値 は env の引数のときだけ効く
+		case assignRe.MatchString(w):
+		case w == "claude":
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// envSubst は claude の前に置いてよい置き換え（NAME=値 の並びだけを出す andon の葉）。
+var envSubst = []string{"$(andon otel env)", "$(andon tools env)"}
+
+// assignRe は env に渡す NAME=値 の1語。
+var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[^=]*$`)
 
 // sameDir は a と b が同じディレクトリか（symlink を解いて比べる）。
 func sameDir(a, b string) bool {
