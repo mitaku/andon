@@ -40,6 +40,7 @@ var unchecked = map[string]struct {
 	"internal/issue/merge.go":                  {map[string]int{"contract.Marshal": 1, "contract.WriteState": 1, "json.Marshal": 1}, "andon issue merge の出力と merge の記録（schema の無い形）と、問いを ask に渡す形（書くのは ask で、そこで照らす）"},
 	"internal/issue/resume.go":                 {map[string]int{"contract.Marshal": 1}, "andon issue resume --dry-run --json の起動の計画（schema の無い形）"},
 	"internal/issue/settle.go":                 {map[string]int{"contract.Marshal": 1, "contract.WriteState": 1}, "andon issue settle の出力と settle の記録（schema の無い形）"},
+	"internal/issue/reserve.go":                {map[string]int{"contract.WriteState": 1}, "予約の控え library/reserved.json（ADR-0068 決めたこと 13。schema は一覧が読む口と一緒に足す）"},
 	"internal/issue/start.go":                  {map[string]int{"contract.Marshal": 1}, "andon issue start --dry-run --json の起動の計画（schema の無い形）"},
 	"internal/issue/stopcheck.go":              {map[string]int{"json.Marshal": 2}, "Stop フックの出力（Claude Code への decision）と、止めた回数の控え（schema の無い控え）"},
 	"internal/otel/otel.go":                    {map[string]int{"json.NewEncoder": 1}, "ハーネスの OTLP の JSON の行（約束の外の、OpenTelemetry の形。contract.md §30）"},

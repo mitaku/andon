@@ -12,6 +12,30 @@ type Settled struct {
 	Held   string `json:"held,omitempty"`    // 片付けずに知らせた理由（同じ理由では二度知らせない）
 	Base   string `json:"base,omitempty"`    // 既定の branch でない base にマージされたときの base（片付けない。ADR-0067 決めたこと 15）
 	BaseOK bool   `json:"base_ok,omitempty"` // MERGED の PR の向き先を既定の branch と比べた。無い MERGED の記録（前のバージョンが書いた）は比べ直す
+	// Queue は、開いている PR が列（ADR-0068 決めたこと 7）に入っている間の、最後の PR の読みで集めた事実。列は控えを持たず、
+	// 同じ repo の課題のこの欄から巡のたびに組み直す。列に入っていなければ無い
+	Queue *Queued `json:"queue,omitempty"`
+}
+
+// Queued は列の 1 本の事実（settle の記録の Queue。ADR-0068 決めたこと 7）。
+type Queued struct {
+	Order    string `json:"order"`              // 列の順の時刻（予約の時刻か、dispatcher がマージする approve の時刻）
+	Reserved bool   `json:"reserved,omitempty"` // オーナーの予約で列に入った（でなければ dispatcher が自分でマージする PR）
+	Head     string `json:"head"`               // 読んだ時の PR の head
+	Behind   bool   `json:"behind,omitempty"`   // 既定の branch の先頭が head の祖先でない
+	Conflict bool   `json:"conflict,omitempty"` // 衝突していて取り込めない
+	Ready    bool   `json:"ready,omitempty"`    // 取り込みを打ってよい（gate が今の head を通している。Chief Engineer の文書の PR は予約が生きている）
+	Updated  string `json:"updated,omitempty"`  // dispatcher が取り込みを打った時刻
+	From     string `json:"from,omitempty"`     // 取り込みを打った時の head
+	Main     bool   `json:"main,omitempty"`     // 列の先頭として既定の branch の先頭を読み、必須の checks が落ちていた
+	Waiting  string `json:"waiting,omitempty"`  // 列で待っているもの（order・checks・main・conflict。待つ上限を過ぎたら空）
+}
+
+// Reserved は予約の控え（issues/<id>/library/reserved.json。ADR-0068 決めたこと 13）。書くのは dispatcher（andon issue settle）だけで、
+// 予約が生きている間だけ置き、無くなったら消す。
+type Reserved struct {
+	At      string `json:"at"`                // 予約の時刻（GitHub の enabledAt）
+	Waiting string `json:"waiting,omitempty"` // 列で待っているもの（order・checks・main・conflict）
 }
 
 // Settle は andon issue settle の出力（docs/contract.md の「オーナーのマージの片付け」）。Notify を待ちに積むのは dispatcher。

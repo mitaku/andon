@@ -273,6 +273,10 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		if record != "" {
 			facts = append(facts, gate.RecordFact(record))
 		}
+		if c.fixedAfterCarry(gr.Head) {
+			// 予約した PR が戻ってきた理由を、問いの行で読めるようにする（ADR-0068 決めたこと 12）
+			facts = append([]string{CarryFixedFact}, facts...)
+		}
 		c.askGate(res, contract.Question{
 			Kind: kind, Question: fmt.Sprintf("%s（%s）の PR は gate がオーナーへ回した。マージするか", c.id, short(c.issue.Str("title"))),
 			Facts: facts, Reason: "gate の決定式が needs_human を返した（委譲・レベル・オーナーが見る PR の事情）", From: "gate",
@@ -688,6 +692,10 @@ func (c *ctx) sendFix(gr gateResult, record string, res *contract.Merge) {
 	if record != "" {
 		msg += "記録は " + record + "。"
 	}
+	if _, carried := gate.SeenAt(c.l.Library(c.id), gr.Head); carried && !gr.Restack {
+		// 取り込みの形の head で差し戻した（ADR-0068 決めたこと 12・14）: 手元の branch は origin より取り込みの 1 commit 遅れている
+		msg += "PR の branch には既定の branch を取り込んだ merge commit が載っている。直す前に git pull --ff-only で branch の先を受ける。"
+	}
 	if gr.Restack {
 		// 載せ替えの直し（ADR-0067 決めたこと 12・13）: 検査やレビューより先に、自分の commit を既定の branch の先へ移す
 		msg += "kanban start で doing に戻して andon issue restack で既定の branch の先へ載せ替え、検査を通して andon issue review-request（レビューが引き継がれないとき）か andon issue submit からやり直す。"
@@ -818,7 +826,7 @@ func (c *ctx) finishMerged(stderr io.Writer) string {
 	if err := allowed("finish", c.id, c.issue.Str("status")); err != nil {
 		return err.Error()
 	}
-	if err := c.finish(stderr); err != nil {
+	if err := c.finishAfter(stderr, true); err != nil {
 		return err.Error()
 	}
 	c.writeBack(stderr) // done になってから。書けなくても finish は戻さない（ADR-0011 決めたこと 15）
@@ -1008,4 +1016,30 @@ func short(s string) string {
 		return string(r[:40]) + "…"
 	}
 	return s
+}
+
+// CarryFixedFact は、取り込んだ head の検査が落ちて担当が直したあとの gate の問いに足す 1 文（ADR-0068 決めたこと 12）。
+const CarryFixedFact = "予約のあと、main を取り込んだ検査が落ちたので担当が直した"
+
+// fixedAfterCarry は、gate が最後に差し戻した（fix の）判定が、取り込みの形の head（gate/<head>.seen がある）についてのもので、
+// 今の head がそれと違う（担当が直した）か。gate の記録が読めなければ偽。
+func (c *ctx) fixedAfterCarry(head string) bool {
+	lib := c.l.Library(c.id)
+	paths, _ := filepath.Glob(filepath.Join(lib, "gate", "*.json"))
+	var last *gate.Record
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		var g gate.Record
+		if err != nil || json.Unmarshal(b, &g) != nil || g.Decision != "fix" || !contract.IsSHA(g.Head) {
+			continue
+		}
+		if last == nil || g.At > last.At {
+			last = &g
+		}
+	}
+	if last == nil || last.Head == head {
+		return false
+	}
+	_, carried := gate.SeenAt(lib, last.Head)
+	return carried
 }

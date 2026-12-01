@@ -63,13 +63,17 @@ case "\$*" in
     elif [ -f \$d/closed ]; then jq '{state:"CLOSED",mergeCommit:null,headRefOid}' \$d/view.json
     elif [ -f \$d/merged ]; then jq --arg o "\$(cat \$d/merged)" '{state:"MERGED",mergeCommit:{oid:\$o},headRefOid}' \$d/view.json
     else jq '{state:"OPEN",mergeCommit:null,headRefOid}' \$d/view.json; fi ;;
-  "pr view 7 --repo example/"*" --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName")   # andon issue settle。打った回数を states に（上と同じ）。
+  "pr view 7 --repo example/"*" --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable")   # andon issue settle。打った回数を states に（上と同じ）。
     echo x >> \$d/states                                                                    # statusCheckRollup は head に書いた gate の印（marks/<sha>。説明文は出さない）
-    h=\$(jq -r .headRefOid \$d/view.json); m=\$(cat \$d/marks/\$h 2>/dev/null || :)
+    h=\$(jq -r .headRefOid \$d/view.json); m=\$(cat \$d/marks/\$h 2>/dev/null || :)       # 予約（autoMergeRequest）は auto の中身（予約の時刻）。無ければ予約は無い
     r=\$(jq -n --arg m "\$m" 'if \$m == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: (\$m | ascii_upcase)}] end')
-    if [ -f \$d/closed ]; then jq --argjson r "\$r" '{state:"CLOSED",mergeCommit:null,headRefOid,statusCheckRollup:\$r,headRefName,isCrossRepository,baseRefName}' \$d/view.json
-    elif [ -f \$d/merged ]; then jq --arg o "\$(cat \$d/merged)" --argjson r "\$r" '{state:"MERGED",mergeCommit:{oid:\$o},headRefOid,statusCheckRollup:\$r,headRefName,isCrossRepository,baseRefName}' \$d/view.json
-    else jq --argjson r "\$r" '{state:"OPEN",mergeCommit:null,headRefOid,statusCheckRollup:\$r,headRefName,isCrossRepository,baseRefName}' \$d/view.json; fi ;;
+    a=\$(if [ -f \$d/auto ]; then jq -n --arg t "\$(cat \$d/auto)" '{enabledAt: \$t}'; else echo null; fi)
+    if [ -f \$d/closed ]; then jq --argjson r "\$r" '{state:"CLOSED",mergeCommit:null,headRefOid,statusCheckRollup:\$r,headRefName,isCrossRepository,baseRefName,autoMergeRequest:null,mergeable:"UNKNOWN"}' \$d/view.json
+    elif [ -f \$d/merged ]; then jq --arg o "\$(cat \$d/merged)" --argjson r "\$r" '{state:"MERGED",mergeCommit:{oid:\$o},headRefOid,statusCheckRollup:\$r,headRefName,isCrossRepository,baseRefName,autoMergeRequest:null,mergeable:"UNKNOWN"}' \$d/view.json
+    else jq --argjson r "\$r" --argjson a "\$a" '{state:"OPEN",mergeCommit:null,headRefOid,statusCheckRollup:\$r,headRefName,isCrossRepository,baseRefName,autoMergeRequest:\$a,mergeable:"MERGEABLE"}' \$d/view.json; fi ;;
+  "pr view 7 --repo example/app --json autoMergeRequest")   # gate が緑の印を書く前と、finish が予約を読む（ADR-0068 決めたこと 10・11）
+    if [ -f \$d/auto ]; then jq -n --arg t "\$(cat \$d/auto)" '{autoMergeRequest: {enabledAt: \$t}}'; else echo '{"autoMergeRequest":null}'; fi ;;
+  "pr merge 7 --repo example/app --disable-auto") echo "disable" >> \$d/posted; rm -f \$d/auto ;;   # 予約を外す
   "repo view example/"*" --json defaultBranchRef -q .defaultBranchRef.name") echo main ;;   # settle がマージされた PR の base と比べる
   "pr view 8 --repo example/app --json state,baseRefName")   # 積んだ課題の前の課題の PR（gate が main に入ったかを読む。ADR-0067 決めたこと 12。prev8fail の数だけ落ちる）
     n=\$(cat \$d/prev8fail 2>/dev/null || echo 0)
@@ -892,6 +896,34 @@ work "$pc" docs/z.md; gh_reset; mpoll "$pc"; dispatcher
 kanban show "$pc" --json | jq -e 'all(.questions[]; .status == "received")' >/dev/null || die "ふつうの commit で前の問いを閉じていない: $(kanban show "$pc" --json | jq -c .questions)"
 HC_TERMINAL_ID=t5 kanban done "$pcwhy" >/dev/null
 ok 'needs_human のあとに main を取り込まれた head は、gate が前の判定とレビューを引き継ぎ、問いを閉じず・出し直さず・通知もコメントも足さず、判断待ちの一覧に残す。止めて外すと問いを出し直す。ふつうの commit は問いを閉じて差し戻す（ADR-0068 受け入れ条件 6・7）'
+# ADR-0068 受け入れ条件 9: 取り込んだ head で checks が落ちると、gate が差し戻し、担当へ届く文に git pull --ff-only の 1 文が入る。
+# 担当が取り込みを受けて直したあとの gate の問いに、予約のあとに検査が落ちたことの 1 文が入る
+pd=$(newtask '取り込んだ head の検査が落ちる' person)
+to_gate "$pd" package/gate.json; old=$head
+[ "$(hv "$pd")" = "needs_human $old" ] || die "前提: needs_human を決めていない: $(hv "$pd")"
+jq -e '.facts | index("予約のあと、main を取り込んだ検査が落ちたので担当が直した") | not' "$L/issues/$pd/library/questions/1.json" >/dev/null || die '取り込みの無い課題の問いに予約のあとの 1 文がある'
+git clone -q "$tmp/origin" "$tmp/upd-$pd"   # GitHub の側で main を取り込む
+echo m > "$tmp/upd-$pd/main-$pd.md"; git -C "$tmp/upd-$pd" add -A; git -C "$tmp/upd-$pd" commit -qm '別の PR'; git -C "$tmp/upd-$pd" push -q origin HEAD:main
+git -C "$tmp/upd-$pd" checkout -q -b pr "origin/demo/$pd"; git -C "$tmp/upd-$pd" merge -q --no-edit main; git -C "$tmp/upd-$pd" push -q origin "HEAD:demo/$pd"
+head=$(git -C "$tmp/upd-$pd" rev-parse HEAD); rm -rf "$tmp/upd-$pd"
+gh_scene '取り込んだ head の検査が落ちる'
+jq --arg h "$head" '.headRefOid = $h' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
+checks COMPLETED FAILURE
+mpoll "$pd"; dispatcher
+[ "$(hv "$pd")" = "fix $head" ] || die "取り込んだ head の checks が落ちても差し戻していない: $(hv "$pd")"
+grep -q "^t7	\[gate\] $pd（.*）: gate が fix を返した。.*直す前に git pull --ff-only で branch の先を受ける。" "$tmp/hc/sent" ||
+    die "取り込んだ head の差し戻しの文に git pull --ff-only の 1 文が無い: $(grep "$pd" "$tmp/hc/sent")"
+checks COMPLETED SUCCESS
+restart "$pd"
+git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$pd" pull -q --ff-only origin "demo/$pd"   # 担当が取り込みを受けてから直す
+to_gate "$pd" package/gate.json
+[ "$(hv "$pd")" = "needs_human $head" ] || die "直したあと needs_human を決めていない: $(hv "$pd")"
+qn=$(ls "$L/issues/$pd/library/questions" | sort -n | tail -n 1)
+jq -e '.from == "gate" and .facts[0] == "予約のあと、main を取り込んだ検査が落ちたので担当が直した"' "$L/issues/$pd/library/questions/$qn" >/dev/null ||
+    die "直したあとの gate の問いに予約のあとの 1 文が無い: $(cat "$L/issues/$pd/library/questions/$qn")"
+work "$pd" docs/z.md; gh_reset; mpoll "$pd"; dispatcher   # 後の検査の見回りがこの PR の head を聞かないよう、fix で終える
+[ "$(hv "$pd")" = "fix $head" ] || die "後始末: fix で終わっていない: $(hv "$pd")"
+ok '取り込んだ head の checks が落ちると担当へ返し、文に git pull --ff-only の 1 文が入る。直したあとの gate の問いに予約のあとに検査が落ちた 1 文が入る（ADR-0068 受け入れ条件 9）'
 # ADR-0068 受け入れ条件 3: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した review の課題は、
 # 通した時に既定ブランチが進んでいなくても（base_ahead が 0）、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が回し直される
 # （古い base を今の守りで見て、担当へ返す）。ruleset が今のままの間と、回し直したあとは回し直さない

@@ -38,6 +38,9 @@ d=$tmp/gh
 echo "\$*" >> \$d/calls   # 呼ばれたことの控え（止めている課題で gate が GitHub を読まないことを見る）
 case "\$*" in
   "pr view 7 --repo example/app --json headRefOid -q .headRefOid") jq -r .headRefOid \$d/view.json ;;
+  "pr view 7 --repo example/app --json autoMergeRequest")   # gh は予約が無いときも null で答える。nofield があれば欄の無い答え
+    [ ! -f \$d/nofield ] || { echo '{}'; exit 0; }
+    jq '{autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json ;;
   "pr view 7 --repo example/app --json "*) cat \$d/view.json ;;
   "api graphql "*)  # statusCheckRollup.contexts を100件ずつ（after は前のページの件数）
     off=\$(printf '%s\n' "\$@" | sed -n 's/^after=//p'); echo "graphql \${off:-0}" >> \$d/pages
@@ -54,6 +57,8 @@ case "\$*" in
     [ ! -f \$d/rulesfail ] || { cat \$d/rulesfail >&2; exit 1; }
     if [ -f \$d/rules.json ]; then cat \$d/rules.json; else echo '[]'; fi ;;
   "api -X POST repos/example/app/statuses/"*) echo "status \$*" >> \$d/posted ;;
+  "pr merge 7 --repo example/app --disable-auto") echo "disable" >> \$d/posted   # 予約（view.json の autoMergeRequest）を外す
+    jq 'del(.autoMergeRequest)' \$d/view.json > \$d/view.new && mv \$d/view.new \$d/view.json ;;
   "pr comment 7 --repo example/app --body "*) [ ! -f \$d/commentfail ] || { echo "HTTP 502" >&2; exit 1; }
     echo "comment" >> \$d/posted; printf '%s\n' "\$7" >> \$d/bodies
     echo x >> \$d/ncomments; echo "https://github.com/example/app/pull/7#issuecomment-\$(wc -l < \$d/ncomments)" ;;
@@ -160,6 +165,24 @@ grep -qE '人|オーナー' <<<'andon gate: **人の判断が要る変更です*
 ! grep -E '人|オーナー' "$tmp/gh/bodies" || die "コメントに役の語: $(cat "$tmp/gh/bodies")"
 ! grep 'status ' "$tmp/gh/posted" | grep -E '人|オーナー' || die "status の説明文に役の語: $(cat "$tmp/gh/posted")"
 ok 'needs_human: コメントの見出しは「メンテナーの判断が要る変更です」で、コメントと status に「人」「オーナー」が出ない（ADR-0036 A4）'
+# ADR-0068 受け入れ条件 10: オーナー待ち（needs_human）の緑の印も、初めて通す head なら書く前に予約を外す。外さないと、判定の前に入った
+# 予約で、オーナーが問いを見ないまま GitHub がマージする
+reserve() { jq '.autoMergeRequest = {enabledAt: "2026-12-01T00:00:00Z"}' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"; }
+lineof() { { grep -n "$1" "$tmp/gh/posted" || true; } | sed -n '1s/:.*//p'; }   # 当たらなければ空（pipefail で黙って落ちない）
+rm -f "$rec" "$tmp/gh/posted"; reserve
+got=$(gate "$id"); expect 4 needs_human 'delegation: merge=none < tier B'
+dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$head .*state=success")
+[ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
+    die "初めて通す head のオーナー待ちの緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"
+ok 'needs_human: 初めて通す head に緑の印を書く前に予約を外す（ADR-0068 受け入れ条件 10）'
+# 予約の答えに欄が無ければ、予約が無いと読まずに止まり、緑の印を書かない（予約が残ったまま印を書くと、GitHub がマージする）
+rm -f "$rec" "$tmp/gh/posted"; reserve; touch "$tmp/gh/nofield"
+got=$(gate "$id")
+[ "$got" != 0 ] && [ "$got" != 4 ] && grep -q '緑の印を書く前に PR の予約を外せない: PR の予約（autoMergeRequest）が答えに無い' "$tmp/err" &&
+    ! grep -q "status .*statuses/$head .*state=success" "$tmp/gh/posted" 2>/dev/null ||
+    die "予約の答えに欄が無いのに止まらない・緑の印を書いた（$got）: $(cat "$tmp/err") $(cat "$tmp/gh/posted" 2>/dev/null)"
+rm "$tmp/gh/nofield"; got=$(gate "$id"); expect 4 needs_human 'delegation: merge=none < tier B'
+ok 'gate: 予約の答えに欄が無ければ、予約が無いと読まずに止まり、緑の印を書かない（ADR-0068 受け入れ条件 10）'
 
 # 2a. base と作者は checks と同じ GraphQL の既定ブランチ・viewer と比べる（REST の repos/<slug>・user は打たない。打てば偽の gh が 99 で落ちる）
 cp "$tmp/gh/view.json" "$tmp/view0.json"
@@ -417,7 +440,13 @@ ok '仕組みが働く repo（ruleset が base の最新と印の両方を求め
 ob=$(git -C "$tmp/origin" symbolic-ref --short HEAD)   # origin の PR の branch（取り込みの commit を置く）
 f=$(git -C "$tmp/origin" diff-tree --no-commit-id --name-only -r "$head" | sed -n 1p)
 rep0=$head
+# 受け入れ条件 10: 初めて通す head に緑の印を書く前に、予約を外す（外す呼び出しが印を書く呼び出しより前）
+rm -f "$lib/gate/$rep0.json" "$tmp/gh/posted"; reserve
 got=$(gate "$id"); expect 0 approve   # 報告の commit の判定を書く（引き継ぐ元）
+dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$rep0 .*state=success")
+[ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
+    die "初めて通す head の緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"
+grep -q '緑の印を書く前に PR https://github.com/example/app/pull/7 の予約を外した' "$tmp/err" || die "予約を外したことを出していない: $(cat "$tmp/err")"
 # GitHub の既定の branch: 報告の commit の親から分かれ、別の PR が入って進んだ（PR とは別のファイル）
 git -C "$tmp/origin" branch -f main "$rep0^"
 git -C "$tmp/origin" worktree add -q "$tmp/omain" main
@@ -431,10 +460,20 @@ carry_head() { # carry_head <commit>: origin の PR の branch をその commit 
 as_agent git -C "$tmp/origin" merge -q --no-edit main   # 「Update branch」: 衝突の無い取り込み
 carry_head "$(git -C "$tmp/origin" rev-parse HEAD)"; c1=$head
 ! git -C "$tmp/wt" cat-file -e "$c1^{commit}" 2>/dev/null || die '前提: 取り込みの commit が担当の worktree にある（gate が取ってくることを見ない）'
-rm -f "$tmp/gh/posted" "$tmp/gh/bodies"
+rm -f "$tmp/gh/posted" "$tmp/gh/bodies"; reserve   # オーナーが通した差分を見て予約した
 got=$(gate "$id"); expect 0 approve
 jq -e --arg r "$rep0" '.carried_from == $r and .review.state == "current" and all(.reasons[]; contains("report.json") | not)' "$lib/gate/$c1.json" >/dev/null ||
     die "取り込みの形の head で引き継いでいない: $(jq -c '{carried_from, review, reasons}' "$lib/gate/$c1.json")"
+! grep -q '^disable$' "$tmp/gh/posted" && jq -e 'has("autoMergeRequest")' "$tmp/gh/view.json" >/dev/null ||
+    die "前に通した head の取り込みの判定し直しで予約を外した: $(cat "$tmp/gh/posted")"
+# 通したあとに止めた課題（Chief of Staff が止めて外した）では、同じ head の判定し直しでも外す
+c1why=$(HC_TERMINAL_ID=t5 kanban add '取り込んだ課題を止めた理由' --profile claude)
+HC_TERMINAL_ID=t5 kanban set "$id" "hold=$c1why" >/dev/null; HC_TERMINAL_ID=t5 kanban set "$id" hold= >/dev/null
+rm -f "$tmp/gh/posted"
+got=$(gate "$id"); expect 0 approve
+dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$c1 .*state=success")
+[ -n "$dl" ] && { [ -z "$sl" ] || [ "$dl" -lt "$sl" ]; } || die "通したあとに止めた課題で予約を外していない: $(cat "$tmp/gh/posted")"
+HC_TERMINAL_ID=t5 kanban done "$c1why" --force >/dev/null
 git -C "$tmp/wt" cat-file -e "$c1^{commit}" || die 'gate が取り込みの commit を担当の worktree へ取ってきていない'
 ! grep -q comment "$tmp/gh/posted" || die "引き継いだ判定で PR にコメントを書いた: $(cat "$tmp/gh/posted")"
 grep -q "status .*statuses/$c1 .*state=success" "$tmp/gh/posted" || die "取り込みの head に印を書いていない: $(cat "$tmp/gh/posted")"

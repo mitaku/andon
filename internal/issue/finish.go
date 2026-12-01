@@ -3,6 +3,7 @@ package issue
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"andon/internal/contract"
+	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
@@ -28,7 +30,11 @@ func worktreeHomes() []string {
 // レビュアーの子課題（parent がこの課題で profile が *-review）と、dispatcher が作った detached worktree
 // （<置き場>/<repo 名>/<slug>-<id>-r<回>）も片付ける。
 // マージしたかは確かめない（確かめてから打つのは打つ側。dispatcher は MERGED を見てから打つ）。
-func (c *ctx) finish(stdout io.Writer) error {
+func (c *ctx) finish(stdout io.Writer) error { return c.finishAfter(stdout, false) }
+
+// finishAfter は finish の本体。merged は、PR がマージされたと確かめてから片付ける道（settle の MERGED・dispatcher のマージ）で、
+// 予約を確かめられなくても止まらない（ADR-0068 決めたこと 11）。
+func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	for _, cmd := range []string{"git", "hc"} {
 		if _, err := exec.LookPath(cmd); err != nil {
 			return fail("%s が無い", cmd)
@@ -154,6 +160,16 @@ func (c *ctx) finish(stdout io.Writer) error {
 		}
 	}
 
+	// マージせずにやめる課題の PR の予約を、何かを消す前に外す（ADR-0068 決めたこと 11。モデルの R24）。確かめられなければ止まり、
+	// 片付けを途中まで進めない（done のあとは settle が PR を読まないので、残った予約で、やめた変更がマージされる）
+	note, rerr := c.dropFinishedReservation()
+	if rerr != nil {
+		if !merged {
+			return fail("%v。打ち直すか、外してから打つ", rerr)
+		}
+		note = fmt.Sprintf(" 予約を確かめられなかった（PR はマージ済み）: %v", rerr)
+	}
+
 	if err := removeTerminals(slug, c.id); err != nil {
 		return err
 	}
@@ -195,6 +211,7 @@ func (c *ctx) finish(stdout io.Writer) error {
 			}
 		}
 	}
+	kept += note
 	if _, err := c.l.Run("", "done", c.id); err != nil {
 		return err
 	}
@@ -418,4 +435,30 @@ func git(dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %v %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// dropFinishedReservation は、片付ける課題の PR に予約が残っていれば外し、予約の控えを消す（ADR-0068 決めたこと 11）。マージせずに
+// やめた課題の PR に予約が残ると、片付けたあとは dispatcher がその PR を読まないので、外す機会が無い。マージされた PR には予約が無いので、
+// 読むだけで外さない。読めない・外せなくても片付けは止めず、手で外す文を片付けの行に添える。
+func (c *ctx) dropFinishedReservation() (string, error) {
+	note := ""
+	if err := os.Remove(c.reservedPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		note = fmt.Sprintf(" 予約の控え %s を消せなかった（%v）", c.reservedPath(), err)
+	}
+	rep, err := c.previous()
+	if err != nil || rep == nil || rep.PR == "" {
+		return note, nil
+	}
+	owner, name, number, ok := contract.ParsePR(rep.PR)
+	if !ok || "github.com/"+owner+"/"+name != c.issue.Str("repo") {
+		return note, nil
+	}
+	dropped, err := gate.DropReservation(owner+"/"+name, number)
+	switch {
+	case err != nil:
+		return note, fmt.Errorf("PR %s の予約を確かめられない（残っていれば gh pr merge %s --repo %s/%s --disable-auto で外す）: %s", rep.PR, number, owner, name, firstLine(err.Error()))
+	case dropped:
+		return note + fmt.Sprintf(" PR %s の予約を外した", rep.PR), nil
+	}
+	return note, nil
 }

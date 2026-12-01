@@ -30,7 +30,7 @@ var settleOn = []string{"review", "doing"}
 
 // settlePath は settle の記録（~/.local/state/andon/dispatcher/<slug>.settle.json。書き手は andon issue settle だけ。ADR-0017 決めたこと 5）。
 func settlePath(slug string) string {
-	return filepath.Join(filepath.Dir(dispatcher.StatePath(slug)), slug+".settle.json")
+	return dispatcher.SettlePath(slug)
 }
 
 // settle は andon issue settle: review か doing の課題の PR をオーナーがマージしたかを見て、マージしていたら dispatcher がマージしたときと
@@ -59,11 +59,15 @@ func (c *ctx) settle(stdout, stderr io.Writer, now time.Time) error {
 		return err
 	}
 	res := contract.Settle{Issue: c.id, State: "skip", Notify: []contract.Notice{}}
-	w, err := c.settleOne(rec[c.id], &res, stderr, now)
+	w, err := c.settleOne(rec[c.id], rec, &res, stderr, now)
 	if w == nil {
 		delete(rec, c.id)
 	} else {
 		rec[c.id] = *w
+	}
+	if w == nil || w.State != "" {
+		// 開いていない PR（マージされた・閉じた）と、見なくなった課題の予約の控えは消す（閉じると GitHub が予約を外す。A-0646 の実測）
+		c.dropReservedNote(&res)
 	}
 	if err2 := os.MkdirAll(filepath.Dir(path), 0o755); err2 != nil {
 		return err2
@@ -78,7 +82,7 @@ func (c *ctx) settle(stdout, stderr io.Writer, now time.Time) error {
 	return err
 }
 
-func (c *ctx) settleOne(w contract.Settled, res *contract.Settle, stderr io.Writer, now time.Time) (*contract.Settled, error) {
+func (c *ctx) settleOne(w contract.Settled, rec map[string]contract.Settled, res *contract.Settle, stderr io.Writer, now time.Time) (*contract.Settled, error) {
 	if !slices.Contains(settleOn, c.issue.Str("status")) {
 		return nil, nil
 	}
@@ -120,6 +124,9 @@ func (c *ctx) settleOne(w contract.Settled, res *contract.Settle, stderr io.Writ
 			}
 			return &w, nil
 		}
+		if state != "OPEN" {
+			w.Queue = nil // 列にいるのは開いている PR だけ
+		}
 		switch state {
 		case "MERGED":
 			w.State, w.Head, w.Sha = state, head, sha
@@ -147,6 +154,7 @@ func (c *ctx) settleOne(w contract.Settled, res *contract.Settle, stderr io.Writ
 			w.State = ""
 			res.State = "watching"
 			c.alignMark(owner+"/"+name, head, mark, res)
+			c.guardQueue(owner+"/"+name, number, v, &w, rec, res, now)
 		}
 	}
 	if w.State != "MERGED" || engineerDoing {
@@ -263,7 +271,7 @@ func (c *ctx) closeAndFinish(pr string, stderr io.Writer) string {
 	if err := allowed("finish", c.id, c.issue.Str("status")); err != nil {
 		return err.Error()
 	}
-	if err := c.finish(stderr); err != nil {
+	if err := c.finishAfter(stderr, true); err != nil {
 		return err.Error()
 	}
 	c.writeBack(stderr) // done になってから。書けなくても finish は戻さない（ADR-0011 決めたこと 15）
@@ -397,14 +405,17 @@ func orNone(s string) string {
 }
 
 // prView は settle が読む PR の状態。Branch と Cross は、report.json の PR がこの課題の PR かを照らす（PR の branch・fork から出ているか）
+// Reserved・ReservedAt は PR の予約（auto-merge）、Conflict は衝突していること（ADR-0068 決めたこと 7・11。同じ読みに欄を足し、呼び出しは増やさない）
 type prView struct {
 	State, Head, Sha, Branch, Base string
 	Cross                          bool
 	Mark                           gate.Mark
+	Reserved, Conflict             bool
+	ReservedAt                     string
 }
 
 func prState(number, slug string) (prView, error) {
-	cmd := exec.Command("gh", "pr", "view", number, "--repo", slug, "--json", "state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName")
+	cmd := exec.Command("gh", "pr", "view", number, "--repo", slug, "--json", "state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable")
 	var errb strings.Builder
 	cmd.Stderr = &errb
 	out, err := cmd.Output()
@@ -420,12 +431,19 @@ func prState(number, slug string) (prView, error) {
 		MergeCommit *struct {
 			Oid string `json:"oid"`
 		} `json:"mergeCommit"`
-		Rollup []gate.CheckItem `json:"statusCheckRollup"`
+		Rollup    []gate.CheckItem `json:"statusCheckRollup"`
+		AutoMerge json.RawMessage  `json:"autoMergeRequest"`
+		Mergeable string           `json:"mergeable"`
 	}
 	if json.Unmarshal(out, &view) != nil {
 		return prView{}, fmt.Errorf("gh pr view の返事が読めない")
 	}
-	v := prView{State: view.State, Branch: view.HeadRefName, Base: view.BaseRefName, Cross: view.Cross}
+	at, reserved, err := gate.ParseAutoMerge(view.AutoMerge)
+	if err != nil && view.State == "OPEN" {
+		return prView{}, err // 開いている PR の予約を読めなければ、予約を守れない。次の読みで聞き直す
+	}
+	v := prView{State: view.State, Branch: view.HeadRefName, Base: view.BaseRefName, Cross: view.Cross,
+		Reserved: reserved, ReservedAt: at, Conflict: view.Mergeable == "CONFLICTING"}
 	switch view.State {
 	case "MERGED":
 		if view.MergeCommit == nil || !contract.IsSHA(view.MergeCommit.Oid) {
