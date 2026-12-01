@@ -185,9 +185,33 @@ func Lock(slug string) string {
 	return filepath.Join(filepath.Dir(dispatcher.StatePath(slug)), slug+".cos.lock")
 }
 
-// ReadsSession は template の command が端末のラベル session を読んで --session-id に渡すか（andon issue session を打つか）。
+// sessionHead と sessionTail は、ラベル session を読んで claude の --session-id に渡す command の頭と末尾（パッケージの template の形）。
+const (
+	sessionHead = `s=$(andon issue session); `
+	sessionTail = ` ${s:+--session-id "$s"}`
+)
+
+// ReadsSession は template の command が端末のラベル session を読んで claude の --session-id に渡すか。
+// 語が含まれるだけでは決めない（引用やコメントの中の語は claude に渡らない）。パッケージの template の形だけを認める:
+// 頭が sessionHead、末尾が sessionTail で、その間が claude を打つ1つの単純な command（引用・コメント・区切り・
+// 置き換えの字を持たない。$(…) は env の並びを出すのに使うので許す）
 func ReadsSession(command string) bool {
-	return strings.Contains(command, "andon issue session") && strings.Contains(command, "--session-id")
+	mid, ok := strings.CutPrefix(command, sessionHead)
+	if !ok {
+		return false
+	}
+	if mid, ok = strings.CutSuffix(mid, sessionTail); !ok {
+		return false
+	}
+	if strings.ContainsAny(mid, "#'\"`\\;&|<>\n{}") {
+		return false
+	}
+	for _, w := range strings.Fields(mid) {
+		if w == "claude" {
+			return true
+		}
+	}
+	return false
 }
 
 // sameDir は a と b が同じディレクトリか（symlink を解いて比べる）。

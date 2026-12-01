@@ -525,3 +525,28 @@ func TestPackageTemplateReadsSession(t *testing.T) {
 		t.Error("ReadsSession が読まない command を読むと言う")
 	}
 }
+
+// 語が含まれるだけの command（引用・コメント・別の command の中）は、claude に --session-id が渡らないので読むと言わない
+func TestReadsSessionOnlyThePackageShape(t *testing.T) {
+	tail := ` ${s:+--session-id "$s"}`
+	for _, c := range []struct {
+		cmd  string
+		want bool
+	}{
+		{`s=$(andon issue session); env $(andon otel env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude --model opus` + tail, true},
+		{`echo 'andon issue session --session-id'; claude --model opus`, false},                       // レビューの指摘の入力
+		{`echo 's=$(andon issue session); claude` + tail + `'`, false},                                // 全体が引用の中
+		{`s=$(andon issue session); claude --model opus # ` + tail[1:], false},                        // 末尾がコメント
+		{`s=$(andon issue session); echo claude; claude --model opus` + tail, false},                  // 2つ目の command
+		{`s=$(andon issue session); claude --model opus && true` + tail, false},                       // 区切りのあと
+		{`s=$(andon issue session); echo "claude --model opus` + tail + `"`, false},                   // 二重引用の中
+		{`s=$(andon issue session); env CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 codex` + tail, false}, // claude を打たない
+		{`s=$(andon issue session);  claude` + tail + ` --model opus`, false},                         // 末尾でない
+		{`x=1; s=$(andon issue session); claude` + tail, false},                                       // 頭でない
+		{`s=$(andon issue session); claude --model opus \` + "\n" + `  --x` + tail, false},            // 行の継ぎ
+	} {
+		if got := ReadsSession(c.cmd); got != c.want {
+			t.Errorf("ReadsSession(%q) = %v, want %v", c.cmd, got, c.want)
+		}
+	}
+}
