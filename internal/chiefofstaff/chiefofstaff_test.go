@@ -75,6 +75,7 @@ func newFake(t *testing.T) *fake {
 	t.Setenv("ANDON_WORKSPACE", filepath.Join(dir, "workspace")) // 起動の記録が読むセルの repo と memory の目録。セルの本物を読まない
 	t.Setenv("CLAUDE_CONFIG_DIR", "")                            // 起動の記録が読む plugin の控えは一時の HOME の下。受け継いだ本物の置き場を読まない
 	t.Setenv("CODEX_HOME", "")
+	t.Setenv("ANDON_HOME", filepath.Join(dir, "package")) // 起動の記録の package 欄が読む置き場。セルの本物（/opt/andon）を読まない
 	t.Setenv("FAKE_LS", `{"terminals":[]}`)
 	t.Setenv("FAKE_GET", `{}`)
 	t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"chief-of-staff"}]}`)
