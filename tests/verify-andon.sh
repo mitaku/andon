@@ -725,6 +725,18 @@ EOF
   journey dispatcher-news
   [ "$jrc" = 0 ] && grep -q '^ok   dn-idle: .*控えが 1 件。通知 idle を届けた回は 2 回$' <<<"$jout" \
     || die "dispatcher-news: idle の束を2つ届けた（1つに idle が2つ）のに、通知 idle を届けた回が 2 回にならない（$jrc）: $jout"
+  # dn-version: 控え（<slug>.json の version）の数えた時刻が当てたあと（00:00 から）の repo だけを数えた証拠にする。
+  # 当てる前の時刻だけなら ok にしない（前のパッケージが数えた）。version が数でない記録（merge の記録の version: 1）は読み飛ばす
+  echo '{"version": {"example.com/sample/site": {"at": "2025-12-31T23:59:00Z", "tag": "v0.0.15", "count": 119, "told": 2}}}' >"$c/state/andon/dispatcher/v.json"
+  echo '{"version": 1}' >"$c/state/andon/dispatcher/v.merge.json"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-version' <<<"$jout" && grep -qF 'note dn-version: 当てたあとに数えた控えが無い' <<<"$jout" \
+    || die "dispatcher-news: 当てる前に数えた控えだけで dn-version が ok になる（照らす条件 dn-version 1。$jrc）: $jout"
+  echo '{"version": {"example.com/sample/site": {"at": "2026-01-01T00:04:00Z", "tag": "v0.0.15", "count": 119, "told": 2}}}' >"$c/state/andon/dispatcher/v.json"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -q '^ok   dn-version: 当てたあとに前のタグからの変更を数えた控えが 1 件。通知 version を届けた回は 0 回$' <<<"$jout" \
+    || die "dispatcher-news: 当てたあとに数えた控えで dn-version が ok にならない（$jrc）: $jout"
+  rm -f "$c/state/andon/dispatcher/v.merge.json"
   rm -f "$c/state/andon/dispatcher/v.json"; printf '%s\n' "$dnsave" >"$c/state/andon/dispatcher/v.delivered.jsonl"
   # 名前を変える前の形（andon dispatcher）で動く dispatcher は、当てる前のバージョンが起動したまま。dn-live は落ちる
   echo "{\"state\": \"live\", \"argv\": [\"$c/pkg/bin/andon\", \"dispatcher\"], \"created_ms\": $ms, \"labels\": {}}" >"$c/dispatcher.json"

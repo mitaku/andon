@@ -1,10 +1,12 @@
 package dispatcher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,10 +21,23 @@ const versionLine = 50
 // versionEvery は repo を読み直す間（dispatcher.md §2.15）。数は PR がマージされたときにしか変わらず、読むたびに origin へ取りに行くので、巡ごとには読まない。
 const versionEvery = 30 * time.Minute
 
+// versionTimeout は git を1回打って待つ上限（dispatcher.md §2.15）。巡は控えの lock を持ったまま数えるので、
+// origin が返らないときに巡ごと止めない（止まると drain が lock を取れず、通知が届かない）。検査が差し替える。
+var versionTimeout = 2 * time.Minute
+
+// VersionSeen は repo ごとの、前のタグからの変更を最後に数えた結果（控えの Version）。Told は知らせた段（線の倍の数）。
+type VersionSeen struct {
+	At    string `json:"at"`
+	Tag   string `json:"tag"`
+	Count int    `json:"count"`
+	Told  int    `json:"told,omitempty"`
+}
+
 // version は前のタグからの変更の数の段（dispatcher.md §2.15）: kanban の config.yaml の repos ごとに、origin の既定の
 // branch の first-parent の上で一番近いタグからの commit の数（squash でマージする repo では PR の数）を数え、
-// 線の倍に達した段ごとに Chief of Staff へ version を1回積む（控えの Version に repo|タグ → 知らせた段）。
-// タグの無い repo・checkout の無い repo は数えない。バージョンを上げるかはオーナーが決め、Chief of Staff が持ち出す（ここは届けるだけ）。
+// 線の倍に達した段ごとに Chief of Staff へ version を1回積む。数えた結果と知らせた段は控えの Version（repo → 結果）に持ち、
+// 新しいタグを打てば段を捨てて数え直す。タグの無い repo は数えず、控えにも書かない。数えられない repo はログに理由を書く。
+// バージョンを上げるかはオーナーが決め、Chief of Staff が持ち出す（ここは届けるだけ）。
 // 作業ツリー・手元の branch・手元のタグは動かさない（取り直すのは refs/remotes/origin/<既定の branch> だけで、タグは ls-remote で読む）。
 func (p *project) version(now time.Time) {
 	c := p.c
@@ -46,23 +61,30 @@ func (p *project) version(now time.Time) {
 		}
 		p.versionLog(repo, "")
 		if tag == "" {
+			delete(p.st.Version, repo)
 			continue
+		}
+		seen := VersionSeen{At: now.UTC().Format("2006-01-02T15:04:05Z"), Tag: tag, Count: count}
+		if old, ok := p.st.Version[repo]; ok && old.Tag == tag {
+			seen.Told = old.Told // 同じタグの間は知らせた段を持ち越す。新しいタグなら捨てて数え直す
 		}
 		stage := count / versionLine
-		key := repo + "|" + tag
-		for k := range p.st.Version {
-			if strings.HasPrefix(k, repo+"|") && k != key {
-				delete(p.st.Version, k) // 新しいタグを打った。前のタグの段は捨てて数え直す
-			}
-		}
-		if stage == 0 || stage <= p.st.Version[key] {
-			continue
+		tell := stage > seen.Told
+		if tell {
+			seen.Told = stage
 		}
 		if p.st.Version == nil {
-			p.st.Version = map[string]int{}
+			p.st.Version = map[string]VersionSeen{}
 		}
-		p.st.Version[key] = stage
-		p.notify("", "version", map[string]any{"repo": repo, "tag": tag, "count": count, "line": versionLine})
+		p.st.Version[repo] = seen
+		if tell {
+			p.notify("", "version", map[string]any{"repo": repo, "tag": tag, "count": count, "line": versionLine})
+		}
+	}
+	for repo := range p.st.Version {
+		if !slices.Contains(cfg.Repos, repo) {
+			delete(p.st.Version, repo) // repos から外した repo の結果は捨てる
+		}
 	}
 }
 
@@ -81,7 +103,8 @@ func (p *project) versionLog(repo, msg string) {
 	}
 }
 
-// sinceTag は repo の origin の既定の branch で、first-parent の上の一番近いタグと、そこから先の commit の数を返す。タグが無ければ ""。
+// sinceTag は repo の origin の既定の branch で、first-parent の上の一番近いタグと、そこから先の commit の数を返す。
+// origin にタグが無ければ ""。タグはあるのに first-parent の上に1つも見つからない（別の branch にだけ打つ・浅い clone）ときは誤り。
 func sinceTag(repo string) (string, int, error) {
 	dir, err := spawn.RepoPath(repo)
 	if err != nil {
@@ -130,16 +153,26 @@ func sinceTag(repo string) (string, int, error) {
 			return names[len(names)-1], i, nil
 		}
 	}
-	return "", 0, nil
+	if shallow, _ := versionGit(dir, "rev-parse", "--is-shallow-repository"); shallow == "true" {
+		return "", 0, fmt.Errorf("checkout が浅い clone で、%s の first-parent の上にタグが届かない", def)
+	}
+	return "", 0, fmt.Errorf("origin にタグはあるが、%s の first-parent の上に1つも無い", def)
 }
 
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/triage の gitIn と同じ）。
+// 待つのは versionTimeout まで。過ぎたら git を止め、子のプロセスが出力を握っていても少し待って諦める。
 func versionGit(dir string, args ...string) (string, error) {
-	c := exec.Command("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
 	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	c.WaitDelay = 5 * time.Second
 	var errb strings.Builder
 	c.Stderr = &errb
 	out, err := c.Output()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("git %s: %s 待っても返らない", args[0], versionTimeout)
+	}
 	if err != nil {
 		msg := strings.TrimSpace(errb.String())
 		if i := strings.IndexByte(msg, '\n'); i >= 0 {

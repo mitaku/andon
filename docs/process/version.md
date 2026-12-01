@@ -9,7 +9,7 @@
 ```mermaid
 stateDiagram-v2
   state "線の中（前のタグからの数が線に達していない・タグが無い）" as s_within
-  state "線の倍に達したと知らせた（タグと段の組ごとに 1 回）" as s_told
+  state "線の倍に達したと知らせた（タグと段の組ごとに 1 回。数えた結果は線の中でも控える）" as s_told
   [*] --> s_within: dispatcher が kanban を回り始めた
   s_within --> s_told: 前のタグからの数が線に達した。version を Chief of Staff に届ける（§7.2 #32）
   s_told --> s_told: 前のタグからの数が線の次の倍に達した。version を 1 回届ける（§7.2 #32）
@@ -21,7 +21,7 @@ stateDiagram-v2
 | id | 状態 | 記録 |
 |---|---|---|
 | `within` | 線の中（前のタグからの数が線に達していない・タグが無い） |  |
-| `told` | 線の倍に達したと知らせた（タグと段の組ごとに 1 回） | `dispatcher:Version` |
+| `told` | 線の倍に達したと知らせた（タグと段の組ごとに 1 回。数えた結果は線の中でも控える） | `dispatcher:Version` |
 
 ## 移り方
 

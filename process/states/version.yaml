@@ -5,7 +5,7 @@ states:
   - id: within
     title: 線の中（前のタグからの数が線に達していない・タグが無い）
   - id: told
-    title: 線の倍に達したと知らせた（タグと段の組ごとに 1 回）
+    title: 線の倍に達したと知らせた（タグと段の組ごとに 1 回。数えた結果は線の中でも控える）
     record: dispatcher:Version
 transitions:
   - { from: "[*]", to: within, on: "dispatcher が kanban を回り始めた", by: machine, command: andon dispatcher run }

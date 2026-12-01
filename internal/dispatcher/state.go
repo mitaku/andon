@@ -70,8 +70,8 @@ type State struct {
 	Asked map[string]bool `json:"asked,omitempty"`
 	// 空きを見た前の回の結果と、通知 idle で知らせたもの（idle.go。ADR-0047 決めたこと 4・11・12）
 	Idle *Idle `json:"idle,omitempty"`
-	// 前のタグからの変更の数で知らせた段（repo|タグ → 段。線の倍ごとに1回。version.go。dispatcher.md §2.15）
-	Version map[string]int `json:"version,omitempty"`
+	// 前のタグからの変更を最後に数えた結果と知らせた段（repo → 時刻・タグ・数・段。線の倍ごとに1回。version.go。dispatcher.md §2.15）
+	Version map[string]VersionSeen `json:"version,omitempty"`
 }
 
 // Tries は done の行ごとに1回だけする仕事（影響の集め・オーナーの手直しの集め・結果の記録）の、まだ済んでいない課題 →
