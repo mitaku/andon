@@ -7,7 +7,9 @@
 #          地図か目次の「地図が覆わないもの」に入る（製品の変更が足したファイルや package を、同じ変更で地図に載せさせる）
 #      3c. 見るファイルを変えた変更は、変えたファイルを見る細かい機能を commit の本文の Verify-features: の行で名指し、名前は地図に在る
 #          （比べる base は CI が ANDON_VERIFY_BASE で渡す。手元は origin/main との分かれ目。どちらも無ければ飛ばす）。
-#          Go のファイルでコメントだけを変えたもの（scripts/gocode.go で字句の並びが同じ。//go: の指令と cgo の前置きは字句に数える）は名指しを求めない
+#          Go のファイルでコメントだけを変えたもの（scripts/gocode.go で字句の並びが同じ。//go: の指令と cgo の前置きは字句に数える）は名指しを求めない。
+#          手元（CI の外）は commit していない変更（index・作業ツリー・未追跡）も変えたものに数え、commit の前の回で落とす。
+#          落ちた行は、変えたファイルを見る細かい機能を名前と説明の1文で並べる
 #   4. 手順が名指す command の実在（andon の葉は andon help --all の表と照らす。tests/lib/andon-refs.sh で、tests/commands.sh と同じ読み方。
 #      scripts/・tests/ の名前・repo のパス）
 #      手順が drive.sh を名指すときは、いつも検証する commit を添える（省ける書き方を残さない）
@@ -245,17 +247,31 @@ ok "verify-andon: 変えたら動かすパスの下のファイル $nseen 件は
 #   - 名指した名前は、どれも地図の細かい機能にある（同じ変更で足した細かい機能も、同じ変更で消した細かい機能も数える）
 #   - 見るファイルは HEAD と base の地図の両方から引く（同じ変更で地図から外したファイル・消したファイルも名指しを求める）
 # 名指しの行は、比べる base から HEAD までの commit の本文のどこにあってもよい（後から足すなら、行だけの commit を積む）
+#   - 手元では commit していない変更も変えたものに数える（tests/run --changed が選ぶ変更と同じ。commit の前に回した回が素通りして、
+#     CI で初めて落ちることを無くす）。名指しは、その変更を入れる commit の本文に書く
+#   - 落ちた行は、見る細かい機能の名前と説明の1文を並べる（名前を git log の前例から探させない）。名前を写すだけでは済まない
+#     （変えた振る舞いを通るものを選ぶ。features/README.md の「変更ごとの名指し」）
 # see_pairs: 機能のファイル（stdin）から「細かい機能<TAB>見るファイル」を1行ずつ出す
 see_pairs() {
   sed -n '/^## 細かい機能$/,/^## /p' | awk '/^- `/ { match($0, /`[^`]+`/); s = substr($0, RSTART + 1, RLENGTH - 2); next } /^  - 見るファイル: / { n = split($0, a, "`"); for (i = 2; i < n; i += 2) print s "\t" a[i] }'
 }
-declare -A subsee=() oldsee=() # HEAD の地図・base の地図（base は下の本物の確かめで読む）
+# sub_descs: 機能のファイル（stdin）から「細かい機能<TAB>説明の1文（最初の「。」まで）」を1行ずつ出す
+sub_descs() {
+  sed -n '/^## 細かい機能$/,/^## /p' | awk '/^- `[^`]+` / { match($0, /`[^`]+`/); s = substr($0, RSTART + 1, RLENGTH - 2); d = substr($0, RSTART + RLENGTH + 1); i = index(d, "。"); if (i > 0) d = substr(d, 1, i - 1 + length("。")); print s "\t" d }'
+}
+declare -A subsee=() oldsee=() subdesc=() # HEAD の地図・base の地図（base は下の本物の確かめで読む）・HEAD の地図の説明
+obj_env=() # 今の木（worktree_tree）を読む git に渡す環境。CI と今の木を作らない回は空
 for name in $files; do
   while IFS=$'\t' read -r s e; do
     subsee[$s]="${subsee[$s]:+${subsee[$s]} }$e"
   done < <(see_pairs <"$skill/features/$name.md")
+  while IFS=$'\t' read -r s d; do
+    subdesc[$s]=$d
+  done < <(sub_descs <"$skill/features/$name.md")
 done
 [ "${#subsee[@]}" -gt 30 ] || die "細かい機能と見るファイルの対が ${#subsee[@]} 件しか読めない（読み方が壊れている）"
+[ "${#subdesc[@]}" -ge "${#subsee[@]}" ] || die "細かい機能の説明が ${#subdesc[@]} 件しか読めない（見るファイルを持つ細かい機能は ${#subsee[@]} 件。読み方が壊れている）"
+[[ "${subdesc[wl-resume]:-}" == *"。" ]] || die "細かい機能 wl-resume の説明の1文が「。」で終わらない（読み方が壊れている）: ${subdesc[wl-resume]:-}"
 # named_gaps <変えたファイル（1行1つ）> <commit の本文>: 足りないものを1行ずつ出す（何も出さなければ通る）
 named_gaps() {
   local t n s e want covered line
@@ -285,7 +301,12 @@ named_gaps() {
         if [[ "$n" == "$s" ]]; then covered=true; fi
       done
     done
-    [ "$covered" = true ] || echo "$t を変えたのに、それを見る細かい機能（$(tr ' ' '\n' <<<"${want[*]}" | sort -u | tr '\n' ' ' | sed 's/ $//')）のどれも Verify-features: で名指していない"
+    [ "$covered" = false ] || continue
+    mapfile -t want < <(printf '%s\n' "${want[@]}" | sort -u)
+    echo "$t を変えたのに、それを見る細かい機能（${want[*]}）のどれも Verify-features: で名指していない。見る細かい機能:"
+    for s in "${want[@]}"; do
+      echo "  - $s: ${subdesc[$s]:-（base の地図にだけある細かい機能）}"
+    done
   done <<<"$1"
 }
 # code_files <repo> <base> <head> <変えたファイル（1行1つ）>: Go のファイルのうち、コメントだけを変えたもの（scripts/gocode.go で字句の並びが
@@ -297,9 +318,52 @@ code_files() {
   code=$(cd "$root" && go run "$root/$skill/scripts/gocode.go" "$1" "$2" "$3" <<<"$gofiles") || die "scripts/gocode.go が $2..$3 の Go のファイルを読めない"
   { grep -vE '\.go$' <<<"$4" || true; grep -E '_test\.go$' <<<"$4" || true; echo "$code"; } | grep . || true
 }
+# worktree_tree <repo> <一時の置き場>: commit していない変更（index・作業ツリー・未追跡。.gitignore に当たるものは除く）を入れた今の木の
+#   tree を出す。index は写しに、オブジェクトは一時の置き場の objects/ に書き、repo の index とオブジェクトを書き換えない。
+#   先に obj_env_for を同じ引数で呼ぶ（$(…) の中では配列を親へ返せないため）。出した tree を読む git（diff・show と scripts/gocode.go）にも
+#   obj_env の2つの変数を渡す
+# obj_env_for <repo> <一時の置き場>: 一時の置き場にオブジェクトを書き、repo のオブジェクトも読む環境を obj_env に置く
+obj_env_for() {
+  local real
+  mkdir -p "$2/objects"
+  real=$(git -C "$1" rev-parse --path-format=absolute --git-path objects) || die "$1 のオブジェクトの置き場が読めない"
+  obj_env=("GIT_OBJECT_DIRECTORY=$2/objects" "GIT_ALTERNATE_OBJECT_DIRECTORIES=$real")
+}
+worktree_tree() {
+  local idx
+  [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
+  idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
+  if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
+  env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A . || die "$1 の commit していない変更を写しの index に入れられない"
+  env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
+}
+# 今の木の読み方が何も見ていないことを避ける。試しの repo で、commit していない変更（index・作業ツリー・未追跡・消したファイル）を全部数え、
+#   .gitignore に当たるものは数えず、repo の index とオブジェクトの置き場を書き換えない
+wt=$tmp/wt-repo
+git init -q "$wt"
+printf 'ignored\n' >"$wt/.gitignore"
+for f in kept staged edited gone; do echo "$f" >"$wt/$f"; done
+git -C "$wt" add -A && git -C "$wt" -c user.name=t -c user.email=t@example.com commit -qm base
+wtbase=$(git -C "$wt" rev-parse HEAD)
+echo staged2 >"$wt/staged" && git -C "$wt" add staged
+echo edited2 >"$wt/edited"
+rm "$wt/gone"
+echo new >"$wt/untracked"
+echo x >"$wt/ignored"
+wtobjs=$(find "$wt/.git/objects" -type f | sort)
+wtidx=$(cksum <"$wt/.git/index")
+obj_env_for "$wt" "$tmp/wt-snap"
+wttree=$(worktree_tree "$wt" "$tmp/wt-snap")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone staged untracked " ]] || die "今の木が、commit していない変更（edited gone staged untracked）を並べない: $got"
+[[ "$(find "$wt/.git/objects" -type f | sort)" == "$wtobjs" ]] || die "今の木を作るときに、repo のオブジェクトの置き場を書き換えた"
+[[ "$(cksum <"$wt/.git/index")" == "$wtidx" ]] || die "今の木を作るときに、repo の index を書き換えた"
+[ "$(env "${obj_env[@]}" git -C "$wt" show "$wttree:untracked")" = new ] || die "今の木の未追跡のファイルを、obj_env を渡した git show で読めない"
+obj_env=()
 # 名指しの確かめが何も見ていないことを避ける（地図の写しは要らない。読んだ対で確かめる）
 gaps=$(named_gaps $'internal/issue/resume.go\ndocs/contract.md' '')
 grep -qF 'internal/issue/resume.go を変えたのに' <<<"$gaps" || die "名指しの無い変更で、見るファイルの internal/issue/resume.go を拾わない: $gaps"
+grep -qxF "  - wl-resume: ${subdesc[wl-resume]}" <<<"$gaps" || die "名指しの無い変更の行が、見る細かい機能 wl-resume を名前と説明の1文で並べない: $gaps"
 ! grep -qF 'docs/contract.md' <<<"$gaps" || die "見るファイルでない docs/contract.md に名指しを求める: $gaps"
 gaps=$(named_gaps 'internal/issue/resume.go' $'fix\n\nVerify-features: wl-nosuch')
 grep -qF '名指した wl-nosuch は、地図の細かい機能に無い' <<<"$gaps" || die "地図に無い名前を拾わない: $gaps"
@@ -314,6 +378,7 @@ gaps=$(named_gaps $'internal/issue/resume.go\npackage/skills/worker/SKILL.md\nin
 oldsee=([wl-gone]=internal/issue/gone.go)
 gaps=$(named_gaps 'internal/issue/gone.go' '')
 grep -qF 'internal/issue/gone.go を変えたのに、それを見る細かい機能（wl-gone）' <<<"$gaps" || die "base の地図にだけある見るファイルの変更に名指しを求めない: $gaps"
+grep -qxF '  - wl-gone: （base の地図にだけある細かい機能）' <<<"$gaps" || die "base の地図にだけある細かい機能を、説明の無いことを添えて並べない: $gaps"
 gaps=$(named_gaps 'internal/issue/gone.go' $'x\n\nVerify-features: wl-gone')
 [ -z "$gaps" ] || die "base の地図にだけある細かい機能を名指せない: $gaps"
 oldsee=()
@@ -328,17 +393,34 @@ if [ "$self" = true ]; then
     echo "skip verify-andon: 変更ごとの名指し（比べる base が無い。PR の CI は ANDON_VERIFY_BASE で渡す）"
   else
     git rev-parse -q --verify "$base^{commit}" >/dev/null || die "比べる base $base が読めない（CI は履歴を全部取る）"
-    changed=$(git -c core.quotepath=off diff --name-only --no-renames "$base" HEAD)
+    # 手元は commit していない変更も数える（tests/run --changed が選ぶ変更と同じ。commit の前の回が素通りして CI で初めて落ちることを無くす）。
+    # CI の木は commit そのもので、並べて走る検査が作る未追跡のファイルを数えないよう、HEAD だけを見る
+    now=HEAD upto=HEAD dirty=
+    if [ "${CI:-}" != true ]; then
+      obj_env_for "$root" "$tmp/wt-now"
+      now=$(worktree_tree "$root" "$tmp/wt-now") upto="HEAD（commit していない変更を含む）"
+      dirty=$(env "${obj_env[@]}" git -c core.quotepath=off diff --name-only --no-renames HEAD "$now")
+    fi
+    changed=$(env "${obj_env[@]}" git -c core.quotepath=off diff --name-only --no-renames "$base" "$now")
     while IFS= read -r p; do
       while IFS=$'\t' read -r s e; do
         oldsee[$s]="${oldsee[$s]:+${oldsee[$s]} }$e"
       done < <(git show "$base:$p" | see_pairs)
     done < <(git ls-tree --name-only "$base" "$skill/features/" | grep '\.md$' || true)
-    code=$(code_files "$root" "$base" HEAD "$changed") # 分けて受ける（引数の中の $(…) の失敗は set -e で止まらない）
+    # 分けて受ける（引数の中の $(…) の失敗は set -e で止まらない）。今の木を読む gocode.go の git にも obj_env を渡す
+    code=$(for v in "${obj_env[@]}"; do export "${v?}"; done; code_files "$root" "$base" "$now" "$changed")
     gaps=$(named_gaps "$code" "$(git log --format=%B "$base..HEAD")")
-    [ -z "$gaps" ] || fail "変更ごとの名指しが足りない（変えた振る舞いを通る細かい機能を commit の本文の「Verify-features: <名前>, …」の行で名指す。名指せなければ、同じ変更で細かい機能を足す。features/README.md の「変更ごとの名指し」）:
-$gaps"
-    ok "verify-andon: ${base:0:12}..HEAD で変えたファイル $(grep -c . <<<"$changed") 件のうち、細かい機能の見るファイルに入るものは、どれもそれを見る細かい機能が名指されている"
+    if [ -n "$gaps" ]; then
+      pending=
+      if [ -n "$dirty" ]; then
+        pending="
+commit していない変更（$(tr '\n' ' ' <<<"$dirty" | sed 's/ $//')）も数えた。名指しは、その変更を入れる commit の本文に書く。commit したあとは bash tests/verify-andon.sh --shape で数秒で確かめ直せる"
+      fi
+      fail "変更ごとの名指しが足りない（変えた振る舞いを通る細かい機能を commit の本文の「Verify-features: <名前>, …」の行で名指す。下に並べた細かい機能の名前を写すだけでは済まない。説明を読み、変えた振る舞いを通るものを選ぶ。通るものが無ければ、同じ変更で細かい機能を足すか手順を直す。features/README.md の「変更ごとの名指し」）:
+$gaps$pending"
+    fi
+    obj_env=()
+    ok "verify-andon: ${base:0:12}..$upto で変えたファイル $(grep -c . <<<"$changed") 件のうち、細かい機能の見るファイルに入るものは、どれもそれを見る細かい機能が名指されている"
   fi
 fi
 
