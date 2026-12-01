@@ -24,6 +24,8 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
   - 見るファイル: `internal/dispatcher/news.go`、`internal/dispatcher/ack.go`、`package/hooks/stop`、`package/skills/chief-of-staff/playbooks/watch.md`、`package/skills/chief-of-staff/playbooks/finish.md`
 - `dn-ready-report` Chief of Staff が `kanban set <id> deliverable=report` を書いて起動した課題（当てたあとの検証・点検の課題）の依頼書の `## Settings` の写しが `Deliverable: report` のままで、その課題を待つ課題が引き取れるようになったとき、Chief of Staff に届く `<id> ready` の行に「待つ相手 … がやめになった」が付かない（ADR-0066 受け入れ条件 10）。見る道: オーナーが見る。
   - 見るファイル: `internal/dispatcher/abandoned.go`、`internal/dispatcher/dispatcher.go`、`internal/ledger/ledger.go`、`schema/issue-keys.schema.json`
+- `dn-queue-stalled` 当てたあと、仕組みが働く repo で予約した PR の列が止まったとき、Chief of Staff が手引きのとおり動いた。通知 `gate: approve` の理由に、既定の branch の先頭で必須の checks が落ちていて列が止まっている旨があれば、マージを頼み直さず、落ちた run を回し直すか直す課題を切る。dispatcher が止まっている間は、予約した PR を 1 本ずつ、オーナーに「Update branch」を頼んでから `andon issue gate <id>` を手で打つ（`package/skills/chief-of-staff/playbooks/gate.md` の「予約した PR が進まないとき」。ADR-0068 決めたこと 14）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/gate.md`、`package/skills/chief-of-staff/playbooks/watch.md`、`package/skills/chief-of-staff/SKILL.md`
 
 ## 辿り着き方（利用者から）
 
@@ -51,6 +53,8 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - **仕組みが働く repo かの事実を読む（`dn-impact-reserve`）。** 当てたあとに課題がマージされたときだけ確かめられる。そのマージした課題に `andon issue impact <id>` を打ち、出力の頭に `reserve_update` があることを読む。値を `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` の `required_status_checks` の規則（`strict_required_status_checks_policy` と、必須の check に `andon/gate` が在るか）と照らし、両方が揃うときだけ `true` なら動いた。同じ時刻のあとに届けた通知 `impact` の `detail` にも同じ値が出ることを読む。`true` の repo なら、Chief of Staff の画面で `checks_moved`・`overlap` だけの課題に rebase を頼んでいないことも読む（`finish.md` の影響の表）。当てたあとにマージが無ければ未確認と書く。
 - **積める課題を知らせたかを読む（`dn-idle` の積める課題）。** 控えの `idle` の `ready` に、そのときの `andon waiting list --json` の `stackable` の id が入っていて、2回続けて起動されずに残った積める課題が通知 `idle` の `unstarted` に出ることを読む。当てたあとに積める課題が無ければ、この段は未確認と書く。
 
+- **列が止まったときの手を読む（`dn-queue-stalled`）。** 当てたあとに、予約した PR の列が止まったときだけ確かめられる。dispatcher のログ（`~/.local/state/andon/dispatcher/<slug>.log`）に「必須の checks が落ちている」の行があるか、dispatcher が止まっていた間に予約の控え（`library/reserved.json`）のある課題があった回を探す。`hc read <Chief of Staff の address>` で、その後の turn を読む。main の検査が落ちた回では、オーナーにマージを頼み直さず、`gh run rerun … --failed` か直す課題の `andon issue create` を打っていれば動いた。dispatcher が止まっていた回では、オーナーに「Update branch」を 1 本ずつ頼み、取り込まれた PR に `andon issue gate <id>` を打っていれば動いた。どちらの回も無ければ未確認と書く。仕組みが働く repo への切り替え（ADR-0068 決めたこと 17）の前は列が無いので、未確認と書く。
+
 ## 変えたら動かすパス
 
 - `internal/dispatcher/`
@@ -67,6 +71,8 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - `cmd/kanban/routines.go`
 - `package/skills/chief-of-staff/playbooks/watch.md`
 - `package/skills/chief-of-staff/playbooks/finish.md`
+- `package/skills/chief-of-staff/playbooks/gate.md`
+- `package/skills/chief-of-staff/SKILL.md`
 - `internal/ledger/ledger.go`
 - `schema/issue-keys.schema.json`
 

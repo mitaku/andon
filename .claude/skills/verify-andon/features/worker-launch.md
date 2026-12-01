@@ -37,6 +37,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - `wl-stacked` 当てたあとに `andon issue start <id>` を積める `queued` の課題に打つと、前の課題の PR の head から branch を切り、`stacked_on`・`stacked_base` を Chief of Staff の端末で書いて `doing` にし、最初のメッセージに前の課題の branch の上に積んだことと `gh pr create --draft --base <前の課題の branch>` を足す。積めない課題（前の課題が `doing`・PR が open でない・origin の branch の先が gate の通した commit と違う）は理由1行で断り、worktree も branch もキーも残さない（ADR-0067 決めたこと 4・5・7）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/start.go`、`internal/spawn/spawn.go`、`internal/waiting/stack.go`、`process/states/issue.yaml`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/worker/`
+- `wl-carry-pull` 当てたあと、取り込みの形の head（gate が `library/gate/<head>.seen` を控えた head）を gate が `fix` で返した課題で、担当が直して push した次の head の祖先に、その取り込みの head が在る（担当が直す前に `git pull --ff-only` で branch の先を受け、取り込みを捨てずに直した。worker skill §7。ADR-0068 決めたこと 14）。見る道: 検証の担当だけ。
+  - 見るファイル: `package/skills/worker/`
 
 ## 辿り着き方（利用者から）
 
@@ -106,6 +108,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   3. 担当の最初のメッセージ（`hc read <担当の address>` か、起動を打った Chief of Staff の画面）に「前の課題 `<on>` の PR の branch `<branch>` の上に積んで起動した」と `gh pr create --draft --base <branch>` の行がある。
   4. 積んだ担当が PR を出したら、`gh pr view <PR> --json isDraft,baseRefName` が `true` と前の課題の branch を返す（worker skill §3 の積んだ課題の出し方）。Chief of Staff の画面で、同じ優先の課題があったときに積まずに起動できる課題を先に打ち、積む課題と前の課題の PR の重なりで起動を止めず、起動を知らせる返事に前の課題の上に積んだことを言い添えたかも読む（`start.md` の 1 と 4）。担当の画面で、反論の段に渡した差分が `git diff <stacked_base>..HEAD` で、積んでいる間に rebase を打たず、PR の前と `andon issue submit` の前に `andon issue restack` を打ったかも読む（worker skill §3）。
   積めない課題に打った画面があれば、理由の1行（「積んでも起動できない: …」「Chief of Staff の端末（…）だけ」など）が出て、`kanban show` の `branch`・`worktree`・`stacked_on` が空のままかも読む。当てたあとに積む起動が1つも無ければ未確認と書き、報告の `## Next` に「次に積む起動を打ったとき wl-stacked を読む」と書く。
+
+- **取り込みのあとの直しを読む（`wl-carry-pull`）。** 当てた時刻より後に、`projects/*/kanban/issues/*/library/gate/<head>.seen` があり、同じ `<head>` の記録 `library/gate/<head>.json` の `decision` が `fix` の課題を探す。その課題の後の記録のうち、`<head>` と違う head（担当が直して push した head）ごとに、課題の worktree か repo で `git fetch origin <その head>` のあと `git merge-base --is-ancestor <head> <その head>` が終了コード 0 なら動いた。終了コード 1（取り込みが消えている）なら、担当の画面（`hc read <担当の address>`）で `git pull --ff-only` を打ったか、push が断られて rebase したかを読み、報告に書く。仕組みが働く repo への切り替え（ADR-0068 決めたこと 17）の前は、取り込みが起きないので未確認と書く。
 
 ## 変えたら動かすパス
 
