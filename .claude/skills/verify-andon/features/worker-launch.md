@@ -21,6 +21,9 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `wl-wiki` セルの wiki の目録の Entities か Topics の節にページの行があるとき、当てたあとに起動した担当（`launch` が `start`）の最初のメッセージに、目録のパスを持つ1行があり、その担当が確認を求められずに目録を読める（ADR-0061 受け入れ条件 12）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/spawn/spawn.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`package/skills/worker/`、`package/settings.json`
 
+- `wl-guide` セルの repo の直下に `AGENTS.worker.md` があるとき、当てたあとに起動した担当とレビュアーの最初のメッセージに指針の行（「オーナーの指針 `<パス>` も読む。」）があり、Chief Engineer の最初のメッセージには無い。起動の道（`andon issue start`・`andon design start`・`andon issue resume --fresh`）と、dispatcher が最初のメッセージを送り直す道（端末のラベル `first_message.sent=false`）で、役ごとの行の有無が同じ（ADR-0012 決めたこと 2）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `internal/spawn/spawn.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/chiefengineer/chiefengineer.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/pickup.go`
+
 - `wl-rebuttal` 当てたあとに起動した担当が、1回目のレビューを頼む前の反論の段で、反論役のサブエージェントに repo の `REVIEW.md` のパスを渡し、その項目でも差分を壊させる。その項目のうち当てたあとの検証の道の疑いは、落ちる検査を書けなくても捨てず、地図に足すか、足さない理由を PR のトレードオフに書く。落ちる検査を書けて直した疑いは、同じ道を通る変種にも検査を書いて当て、捨てる疑いは、その入力で書いた検査が通るのを見てから捨てる（worker skill §4）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/worker/`
 - `wl-rebuttal-wait` 当てたあとに起動した担当が、反論の段のサブエージェント（裏で起動され、結果は通知で届く）の結果が届く前に、PR を出さず、push も `andon issue review-request` もせず、worktree を Edit・MultiEdit・Write・NotebookEdit で書き換えない（worker skill の冒頭と §4・起動の文・用語集のサブエージェント）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-wait`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -68,6 +71,12 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   3. その読みで、確認を求める画面が出ていない。記録の結果が中身で、拒まれた・許可を待った跡が無く、画面に許可を問う枠が残っていない。
   確認を求められたら壊れとして `fail` に書き、報告の `## Next` に「ADR-0061 決めたこと 12 の `--add-dir` を足さない判断を見直す」と書く（受け入れ条件 12）。レビュアーの最初のメッセージにこの行が無いことは `go test ./internal/dispatcher/` が見ているので、画面では見ない。
   - 検証の担当自身の最初のメッセージにも、条件を満たせばこの行がある。ほかに起動した担当が無ければ、自分の端末と自分のセッションの記録で確かめ、見たのが自分だと `evidence` に書く。
+
+- **指針の行を読む（`wl-guide`）。** まず `/workspace/AGENTS.worker.md` があるかを見る（`test -f /workspace/AGENTS.worker.md`）。無ければ、どの役の最初のメッセージにも行が付かないのが正しいので、`wl-guide` は未確認と書く。あれば、当てたあとの起動（`wl-record` に出たもの）のうち、`launch` が `start`・`fresh`・`fallback` のものだけの最初のメッセージを、`wl-wiki` と同じくセッションの記録（`issue.yaml` の `session` の id の `<CLAUDE_CONFIG_DIR>/projects/*/<session>.jsonl`）か `hc read <address>` で読む。`launch` が `resume` の起動は、最初のメッセージが `[resume]` の続きの文で依頼書の行も持たないので見ない。次を確かめる。
+  1. `role` が `worker` か `reviewer` の起動は、依頼書の行の後ろに「オーナーの指針 `/workspace/AGENTS.worker.md` も読む。」の1行がある。
+  2. `role` が `chief-engineer` の起動は、その行が無い。変えた道を通ったと言えるのは、Chief of Staff が `andon issue start` で起動した Chief Engineer の課題だけ（Chief of Staff の端末の `hc read <address>` に、その課題の `andon issue: <id> を <address>（…）で起動した。` の行があるもの）。起動の記録は `andon design start` の起動と同じ形（`role` が `chief-engineer`、`launch` が `start`）で見分けられないので、画面の行で見分ける。`andon design start` と `andon issue resume --fresh` の Chief Engineer は前から行を付けない道なので、行が無くても確かめたことにしない。`andon issue start` で起動した Chief Engineer が無ければ、この項は未確認と書く。
+  3. dispatcher が送り直した最初のメッセージ（dispatcher の端末のログ〈`hc read dispatcher`〉の「<課題> の担当 <address> に最初のメッセージを送った（起動したときに届かなかった分）」の行）を、課題の profile で役に分け、その課題の端末の画面の `[dispatcher]` で始まる文が、同じ役の 1・2 と同じ行の有無を持つかを見る。変えた道を通ったと言えるのは、profile が `chief-engineer` の課題への送り直しだけ。担当とレビュアーへの送り直しは前と同じ道なので、合っていても確かめたことにしない。Chief Engineer への送り直しが無ければ、この項は未確認と書く（役ごとの行の有無が起動と同じことは `go test ./internal/dispatcher/` が見ている）。
+  1 か 2 か 3 に合わない起動があれば、壊れとして `fail` に書く。2 と 3 が両方とも未確認なら、`wl-guide` は未確認と書き、報告の `## Next` に「`AGENTS.worker.md` があるセルで、Chief Engineer の課題を `andon issue start` で起動したか、dispatcher が Chief Engineer に最初のメッセージを送り直したあとで打ち直す」と書く。
 
 - **反論の段の渡すものを読む（`wl-rebuttal`）。** 当てたあとに Chief of Staff が起動した Claude Code の担当（`role` が `worker`、`launch` が `start`）のうち、`<kanban>/issues/<id>/report.md` に `反論: サブエージェントで` で始まる行があり、PR の repo に `REVIEW.md` があるものを選ぶ。その担当のセッションの記録（`issue.yaml` の `session` の id の `<CLAUDE_CONFIG_DIR>/projects/*/<session>.jsonl`）で、反論の段の呼び出しだけを選ぶ。サブエージェントを起動する道具の呼び出し（`name` が `Agent`）のうち、`input.prompt` に worker skill §4 の頼み方の文「この差分を壊せ」があるものが反論の段の呼び出しで、それ以外の Agent の呼び出し（調べもの・別のレビューなど）は数えない。反論の段の呼び出しごとに、同じ `input.prompt` に `REVIEW.md` のパスと、その項目を使う指示（「`REVIEW.md` の項目」の文字）の両方があるかを見る（`jq -c '.message.content[]? | select(.type == "tool_use" and .name == "Agent" and (.input.prompt | test("この差分を壊せ"))) | {path: (.input.prompt | test("REVIEW\\.md")), items: (.input.prompt | test("REVIEW\\.md の項目"))}'`）。反論の段の呼び出しが1つ以上あり、どれも両方が `true` なら動いた。どれかに片方でも `false` があれば、ほかの Agent の呼び出しに `REVIEW.md` があっても、壊れとして `fail` に書く。反論の段の呼び出しが無い担当は、この細かい機能の対象にしない。Codex などで `反論: 自分で` の行の担当は、その行に「`REVIEW.md` の項目から L 件」があれば動いた（項目を当てた数が報告に残る）。無ければ壊れとして `fail` に書く。
   - 検証の道の疑い: 同じ担当のセッションの記録で、反論の段の呼び出しの結果（その Agent の `tool_use_id` の `tool_result`）に、`REVIEW.md` の検証の道の項目（Andon の repo では項目 10。当てたあとの検証の道・地図・細かい機能の段が変えた振る舞いを通らない、という疑い）から出た疑いがあるかを見る。無ければこの見方の対象にしない。あれば、`反論:` の行に「検証の道の疑いは、地図に足した J 件（…）と、足さずにトレードオフに書いた G 件」があるかを見て、無ければ捨てない決まりに反したので壊れとして `fail` に書く（既にある細かい機能が通していて捨てた疑いだけなら、J と G が 0 の行がある）。J が 1 以上なら、行の括弧に疑いごとの細かい機能の名前が J 個あり、名前ごとに、PR の差分（`gh pr diff <PR>`）がその細かい機能の行か動かし方の手順か段（その repo の地図の置き場の下。Andon の repo では `.claude/skills/verify-andon/`）を変え、変えた中身が反論役の返した疑いの振る舞いを打つか、その見える証拠を挙げることを読む。地図の置き場の下が変わっていても、疑いと別の細かい機能だけなら合わない。G が 1 以上なら PR の本文の「トレードオフ」（`Tradeoffs`）の節に検証の道を足さない理由があることを見る。全部合えば動いた。合わなければ壊れとして `fail` に書く。
@@ -127,13 +136,14 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `package/settings.json`
 - `internal/issue/lock.go`
 - `internal/dispatcher/resume.go`
+- `internal/dispatcher/pickup.go`
 - `internal/ledger/triagemade.go`
 - `process/states/worker.yaml`
 - `process/states/reviewer.yaml`
 
 ## 既に見ている検査
 
-- `go test ./internal/spawn/ ./internal/issue/ ./internal/dispatcher/ ./internal/chiefengineer/`（wiki の目録の行が、担当の起動・前の会話を続けない起動し直し・dispatcher の送り直しにだけ付き、レビュアーと Chief Engineer と会話を続ける起動し直しには付かない）
+- `go test ./internal/spawn/ ./internal/issue/ ./internal/dispatcher/ ./internal/chiefengineer/`（wiki の目録の行が、担当の起動・前の会話を続けない起動し直し・dispatcher の送り直しにだけ付き、レビュアーと Chief Engineer と会話を続ける起動し直しには付かない。指針の行が、担当とレビュアーの起動・前の会話を続けない起動し直し・dispatcher の送り直しにだけ付き、Chief Engineer の起動〈`andon design start`・`andon issue start`〉と前の会話を続けない起動し直しと dispatcher の送り直し、会話を続ける起動し直しには付かない）
 - `tests/andon-issue.sh`（start を偽の hc で起動し、finish で片付くまで。start と resume が出た場所の手前に出す次の1手の行）
 - `go test ./internal/chiefengineer/`（design start が出た場所の手前に出す次の1手の行）
 - `tests/andon-chief-of-staff.sh`
