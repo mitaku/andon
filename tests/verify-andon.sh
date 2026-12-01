@@ -339,7 +339,7 @@ worktree_tree() {
   top=$(cd "$1" && pwd -P) || die "$1 に入れない"
   for d in "${TMPDIR:-/tmp}" "$tmp"; do
     real=$(cd "$d" 2>/dev/null && pwd -P) || continue
-    case "$real/" in "$top/"?*) skip+=(":(exclude,top)${real#"$top"/}") ;; esac
+    case "$real/" in "$top/"?*) skip+=(":(exclude,top,literal)${real#"$top"/}") ;; esac # literal: 名前の * ? [ をワイルドカードに読まない
   done
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${skip[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
@@ -385,6 +385,14 @@ wttree=$(TMPDIR=$wt/tmproot/sub worktree_tree "$wt" "$tmp/wt-snap2")
 got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
 [[ "$got" == "edited gone staged tmproot/keep untracked " ]] || die "今の木が、一時ディレクトリの根（tmproot/sub）の外の tmproot/keep を数えないか、根の下を数える: $got"
 rm -rf "$wt/tmproot"
+# 一時ディレクトリの根の名前にワイルドカードの字（* ? [）があっても、根そのものだけを外す（同じ形に当たる隣のファイルの変更は数える）
+for g in 'g*:gz' 'g?:gz' 'g[x]:gx'; do
+  mkdir -p "$wt/${g%%:*}" && echo x >"$wt/${g%%:*}/f" && echo x >"$wt/${g#*:}"
+  wttree=$(TMPDIR=$wt/${g%%:*} worktree_tree "$wt" "$tmp/wt-snap2")
+  got=$(env "${obj_env[@]}" git -c core.quotepath=off -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+  [[ "$got" == "edited gone ${g#*:} staged untracked " ]] || die "一時ディレクトリの根（${g%%:*}）の名前をワイルドカードとして読み、隣の ${g#*:} を外すか、根の下を数える: $got"
+  rm -rf "$wt/${g%%:*}" "$wt/${g#*:}"
+done
 obj_env=()
 # 名指しの確かめが何も見ていないことを避ける（地図の写しは要らない。読んだ対で確かめる）
 gaps=$(named_gaps $'internal/issue/resume.go\ndocs/contract.md' '')
