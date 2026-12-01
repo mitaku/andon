@@ -471,6 +471,15 @@ func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
 	}
 }
 
+// addedBy は、課題 ids を by が足したことを記す log.jsonl の行（gate がレビューに数えるかを、作った端末で決める）。
+func addedBy(t *testing.T, by string, ids ...string) string {
+	var lines []string
+	for _, id := range ids {
+		lines = append(lines, js(map[string]any{"at": "2026-11-04T00:00:00Z", "by": by, "id": id, "change": map[string]any{"add": "review"}}))
+	}
+	return ledgertest.Log(t, lines...)
+}
+
 // 変種の行の読み方: 前の回のレビューの課題を名指し、直した指摘の数と当てた変種の数を数字で書いた行だけを読む。
 // 書式の揺れ（箇条・太字・全角のコロンと数字）は受け、節の外・コードフェンスの中・別のレビューの課題を名指す行は読まない。
 func TestVariantLine(t *testing.T) {
@@ -535,6 +544,11 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 		// 前の回は回の番号で選ぶ。古い回（r1）に kanban set が打たれて updated が新しくなっても、前の回は r2 のまま
 		{"古い回の updated が新しい・行が古い回を名指す", "major", major, "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n", "", "前の回のレビュー T-0001-r2 に critical・major が返った"},
 		{"古い回の updated が新しい・行が前の回を名指す", "major", major, ok, "", ""},
+		// gate がレビューに数えない子課題（担当の端末が足した・実装と同じブランド）は前の回に選ばない。r1 の major の変種を求める
+		{"数えない r2（担当が足した）に minor・行が無い", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", "前の回のレビュー T-0001-r1 に critical・major が返った"},
+		{"数えない r2（同じブランド）に minor・行が無い", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", "前の回のレビュー T-0001-r1 に critical・major が返った"},
+		{"数えない r2（足した記録が無い）に minor・行が無い", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", "前の回のレビュー T-0001-r1 に critical・major が返った"},
+		{"数えない r2（担当が足した）・行が r1 を名指す", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件。\n", "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -544,9 +558,20 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 				r1["updated"] = "2026-11-07T00:00:00Z"
 			}
 			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
+			r2By := "terminal:t5"
+			switch {
+			case strings.HasPrefix(c.name, "数えない r2（担当が足した）"):
+				r2By = "terminal:t7"
+			case strings.HasPrefix(c.name, "数えない r2（同じブランド）"):
+				r2["profile"] = "claude-review"
+			}
 			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
 			f.write("list.json", js([]any{f.task, r1, r2}))
-			f.write("kanban/log.jsonl", "")
+			log := addedBy(t, "terminal:t5", "T-0001-r1")
+			if !strings.HasPrefix(c.name, "数えない r2（足した記録が無い）") {
+				log += addedBy(t, r2By, "T-0001-r2")
+			}
+			f.write("kanban/log.jsonl", log)
 			f.write("kanban/issues/T-0001-r1/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0001-r2/library/findings.json", `{"commit": "`+other+`", "findings": [`+c.findings+`]}`)
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
@@ -590,7 +615,7 @@ func TestReviewRequestVariantsPlainReviewerIDs(t *testing.T) {
 			b := map[string]any{"id": "T-0003", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
 			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
 			f.write("list.json", js([]any{f.task, b, a}))
-			f.write("kanban/log.jsonl", "")
+			f.write("kanban/log.jsonl", addedBy(t, "terminal:t5", "T-0002", "T-0003"))
 			f.write("kanban/issues/T-0002/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0003/library/findings.json", `{"commit": "`+other+`", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0001/library/report.json", f.report)

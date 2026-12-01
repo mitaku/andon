@@ -604,6 +604,27 @@ func (c *ctx) reviewMarkdown(stdin io.Reader) (string, error) {
 
 var briefCommitRe = regexp.MustCompile(`commit ([0-9a-f]{40})。`)
 
+// countedReviewers は、gate がレビューに数えるレビュアーの課題かを答える関数を返す（ledger の CheckReview と同じ条件）:
+// status が review か done で、作ったのが dispatcher か Chief of Staff の端末（log.jsonl の最初の add の by）で、
+// profile が実装と別ブランドの *-review。
+func (c *ctx) countedReviewers() func(t ledger.Issue) bool {
+	cos := c.l.ChiefOfStaff()
+	creator := map[string]string{}
+	for _, r := range c.l.Log() {
+		if _, ok := r.Change["add"]; ok {
+			if _, seen := creator[r.ID]; !seen {
+				creator[r.ID] = r.By
+			}
+		}
+	}
+	brand := ledger.Brand(c.issue.Str("profile"))
+	return func(t ledger.Issue) bool {
+		st, p, by := t.Str("status"), t.Str("profile"), creator[t.Str("id")]
+		return (st == "review" || st == "done") && (by == ledger.DispatcherBy || cos != "" && by == "terminal:"+cos) &&
+			strings.HasSuffix(p, "-review") && ledger.Brand(p) != brand
+	}
+}
+
 // lastReview は前の回のレビュー（rounds が前回の commit を読んだレビュアーの課題と、その findings.json）。
 type lastReview struct {
 	id       string
@@ -629,6 +650,7 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, error) {
 	var last *string
 	var lastRev *lastReview
 	lastAt, revRound, revAt := "", -1, ""
+	counted := c.countedReviewers()
 	for _, t := range tasks {
 		if t.Str("parent") != c.id || !strings.HasSuffix(t.Str("profile"), "-review") {
 			continue
@@ -659,8 +681,13 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, error) {
 			commit := f.Commit
 			last, lastAt = &commit, at
 		}
-		// 前の回のレビューは回の番号（<id>-rN の N）で選び、番号が同じ（番号の無い課題どうし）なら updated で選ぶ。
+		// 前の回のレビューは、gate がレビューに数えるレビュアーの課題（counted）から選ぶ。数えない子課題（担当が自分で足した・
+		// 実装と同じブランド）の minor を前の回に選ぶと、gate が数える前の回の major の変種を求めずに通す。
+		// 回の番号（<id>-rN の N）で選び、番号が同じ（番号の無い課題どうし）なら updated で選ぶ。
 		// updated は古いレビュアーの課題に kanban set を打っても進むので、updated だけで選ぶと前の回が古い回にずれる
+		if !counted(t) {
+			continue
+		}
 		n := 0
 		if _, k, ok := ledger.SplitRound(t.Str("id")); ok {
 			n = k

@@ -12,7 +12,7 @@
   - 見るファイル: `internal/issue/issue.go`、`internal/contract/contract.go`、`internal/contract/schema.go`、`schema/report.schema.json`
 - `rr-rebuttal` gate がレビューを求める課題（`review: off` でも差分がレベル B・C）の1回目の `review-request` は、報告の `## Report` の節（`###` からの小見出しを含む）に反論の段の行（`反論: …。疑い N 件`。件数は数字。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。2回目からは求めない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
-- `rr-variants` 前の回のレビュー（レビュアーの課題の `findings.json`）に Must fix 以上の critical・major が返ったあとの `review-request` は、報告の `## Report` の節に、前の回のレビューの課題を名指す変種の行（`変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件 …`。件数は数字で、V は N 以上。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。前の回が minor 以下だけなら求めない。前の回は、レビュアーの課題の回の番号（`<id>-rN` の N）で選ぶ。見る道: 検証の担当だけ。
+- `rr-variants` 前の回のレビュー（レビュアーの課題の `findings.json`）に Must fix 以上の critical・major が返ったあとの `review-request` は、報告の `## Report` の節に、前の回のレビューの課題を名指す変種の行（`変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件 …`。件数は数字で、V は N 以上。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。前の回が minor 以下だけなら求めない。前の回は、gate がレビューに数えるレビュアーの課題（Chief of Staff か dispatcher が足し、実装と別ブランドの `*-review`）から、回の番号（`<id>-rN` の N）で選ぶ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
   - 照らす条件 1: `internal/issue/issue.go` の `variantLine`。前の回のレビューの課題を名指す変種の行が無ければ、頼み直しを断る
   - 照らす条件 2: `internal/issue/issue.go` の `variantLine`。当てた変種が直した指摘の数に届かない行は、足りる行と数えない
