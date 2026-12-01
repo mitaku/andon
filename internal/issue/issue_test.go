@@ -471,6 +471,104 @@ func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
 	}
 }
 
+// 変種の行の読み方: 前の回のレビューの課題を名指し、直した指摘の数と当てた変種の数を数字で書いた行だけを読む。
+// 書式の揺れ（箇条・太字・全角のコロンと数字）は受け、節の外・コードフェンスの中・別のレビューの課題を名指す行は読まない。
+func TestVariantLine(t *testing.T) {
+	for _, c := range []struct {
+		md            string
+		found, enough bool
+	}{
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 3 件（TestA・TestB・TestC）、うち落ちて直した 1 件。\n", true, true},
+		{"## Report\n- **変種:** T-0001-r1 の指摘のうち直した ２ 件。当てた変種 ２ 件。\n", true, true},
+		{"## Report\n変種：T-0001-r1 の指摘のうち直した 0 件。当てた変種 0 件（指摘は誤りと読んだ）。\n", true, true},
+		{"## Report\n### 確認\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件。\n", true, true},
+		// 当てた変種が直した指摘の数に届かない
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 3 件。当てた変種 1 件。\n", true, false},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 0 件。\n", true, false},
+		// 雛形のまま・数を書かない・変種の数が無い
+		{"## Report\n変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件\n", false, false},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した N 件。当てた変種 V 件\n", false, false},
+		{"## Report\n変種: T-0001-r1 の指摘は直した 1 件。\n", false, false},
+		{"## Report\n変種: T-0001-r1 済み。\n", false, false},
+		// 別のレビューの課題（前の回より古い回・番号の続く課題）を名指す行
+		{"## Report\n変種: T-0001-r0 の指摘のうち直した 1 件。当てた変種 2 件。\n", false, false},
+		{"## Report\n変種: T-0001-r12 の指摘のうち直した 1 件。当てた変種 2 件。\n", false, false},
+		{"## Report\n変種: 指摘のうち直した 1 件。当てた変種 2 件。\n", false, false},
+		// 節の外・コードフェンス・字下げのコードブロック・HTML の注釈の中
+		{"## Report\n直した。\n## Remember\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n", false, false},
+		{"## Report\n```\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n```\n", false, false},
+		{"## Report\n\n    変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n", false, false},
+		{"## Report\n<!--\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n-->\n", false, false},
+		// 足りない行と足りる行が並べば、足りる行を読む
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 2 件。当てた変種 1 件。\n変種: T-0001-r1 の指摘のうち直した 2 件。当てた変種 4 件。\n", true, true},
+	} {
+		found, enough, _, _ := variantLine(c.md, "T-0001-r1")
+		if found != c.found || enough != c.enough {
+			t.Errorf("variantLine(%q) = %v, %v, want %v, %v", c.md, found, enough, c.found, c.enough)
+		}
+	}
+}
+
+// 前の回のレビューに Must fix 以上の critical・major が返ったあとの頼み直しは、報告に変種の行が無ければ断り、report.json も報告も書かない。
+// 根拠の出来事: 指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なった（1件は3回続いた）。
+// 前の回に critical・major が無い頼み直しには行を求めない。
+func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
+	major := `{"severity": "major", "file": "internal/a.go", "line": 3}`
+	const ok = "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。\n"
+	for _, c := range []struct {
+		name, mustFix, findings, stdin, prev, want string
+	}{
+		{"前の回に major・行が無い（根拠の出来事）", "major", major, "## Report\n直した。\n", "", "前の回のレビュー T-0001-r2 に critical・major が返った"},
+		{"前の回に critical・前の報告に行が無い", "major", `{"severity": "critical", "file": "a.go", "line": 1}`, "", "## Report\n直した。\n", "前の回のレビュー T-0001-r2 に critical・major が返った"},
+		{"前の回に major・行が古い回を名指す", "major", major, "", "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n", "前の回のレビュー T-0001-r2 に critical・major が返った"},
+		{"前の回に major・行がコードフェンスの中", "major", major, "## Report\n```\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件。\n```\n", "", "前の回のレビュー T-0001-r2 に critical・major が返った"},
+		{"前の回に major・変種が直した数に届かない", "major", major + "," + major, "## Report\n変種: T-0001-r2 の指摘のうち直した 2 件。当てた変種 1 件。\n", "", "当てた変種（1 件）が、T-0001-r2 の指摘のうち直した数（2 件）より少ない"},
+		{"前の回に major・行がある", "major", major, ok, "", ""},
+		{"前の回に major・前の報告に行がある", "major", major, "", ok, ""},
+		{"前の回に minor だけ", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n直した。\n", "", ""},
+		{"前の回に指摘が無い（rebase のあとの頼み直し）", "major", "", "## Report\n", "", ""},
+		{"前の回の major は課題の前からあった", "major", `{"severity": "major", "file": "a.go", "line": 1, "preexisting": true}`, "## Report\n", "", ""},
+		{"Must fix が critical で前の回は major", "critical", major, "## Report\n", "", ""},
+		{"Must fix が minor で前の回は minor だけ", "minor", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.task["must_fix"] = c.mustFix
+			r1 := map[string]any{"id": "T-0001-r1", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
+			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task, r1, r2}))
+			f.write("kanban/log.jsonl", "")
+			f.write("kanban/issues/T-0001-r1/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
+			f.write("kanban/issues/T-0001-r2/library/findings.json", `{"commit": "`+other+`", "findings": [`+c.findings+`]}`)
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			if c.prev != "" {
+				f.write("kanban/issues/T-0001/report.md", c.prev)
+			}
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
+			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
+			_, reported := os.Stat(filepath.Join(f.root, "reported-T-0001"))
+			if c.want == "" {
+				if rc != 0 || reported != nil || !strings.Contains(string(report), `"round": 3`) {
+					t.Fatalf("rc=%d reported=%v err=%q report=%s", rc, reported == nil, errb.String(), report)
+				}
+				return
+			}
+			if rc != 1 || !strings.Contains(errb.String(), c.want) {
+				t.Fatalf("want rc 1 with %q, got rc=%d err=%q", c.want, rc, errb.String())
+			}
+			if strings.Count(strings.TrimSpace(errb.String()), "\n") != 0 {
+				t.Fatalf("断る理由が1行でない: %q", errb.String())
+			}
+			if reported == nil || string(report) != f.report {
+				t.Fatalf("断ったのに書いた: reported=%v report=%s", reported == nil, report)
+			}
+		})
+	}
+}
+
 func TestReviewRequestFollowsGateTier(t *testing.T) {
 	cases := []struct {
 		name   string

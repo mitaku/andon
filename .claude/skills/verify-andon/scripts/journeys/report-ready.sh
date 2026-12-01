@@ -122,6 +122,26 @@ step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で�
   && jq -e --arg c "$head" '.review_request.round == 1 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
   && ok "rr-rebuttal: ## Report の小見出しの下に反論の段の行があれば、1回目の review-request は頼める（review_request の回は 1）" \
   || fail "rr-rebuttal: 反論の段の行がある報告なのに、review-request が断ったか、review_request を書かなかった"
+
+# rr-variants: 前の回のレビューに Must fix 以上の major が返ったあとの頼み直しは、報告の ## Report に前の回のレビューの課題を名指す
+# 「変種:」の行（直した数以上の変種）が無ければ書かずに断り、行があれば頼む。前の回のレビューは、Chief of Staff の端末が足して
+# 返したレビュアーの課題が、HEAD より前の commit（偽の sha）に major を1件返した形で写す
+rid=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー" --parent "$id" --profile codex-review)
+mkdir -p "$tmp/project/kanban/issues/$rid/library"
+echo '{"commit": "0000000000000000000000000000000000000001", "findings": [{"severity": "major", "file": "internal/issue/issue.go", "line": 1}]}' \
+  >"$tmp/project/kanban/issues/$rid/library/findings.json"
+HC_TERMINAL_ID=tr "$kanban" start "$rid" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid" >/dev/null
+cp "$lib/report.json" "$tmp/rep.variant"
+step "rr-variants: 前の回に major が返ったあと、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  && fail "rr-variants: 前の回に major が返ったのに、変種の行の無い頼み直しが通った" \
+  || { grep -q "前の回のレビュー $rid に critical・major が返った" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
+    && ok "rr-variants: 前の回に major が返ったあとは、報告の ## Report に変種の行が無ければ、review-request は書かずに断る" \
+    || fail "rr-variants: review-request の断る理由が「前の回のレビューに critical・major が返った」でないか、report.json を書いた"; }
+# 断るだけの andon でも ok にならないよう、前の回のレビューの課題を名指す行があれば頼めることも見る
+step "rr-variants: 前の回のレビューの課題を名指す変種の行を置いた報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。' \
+  && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
+  && ok "rr-variants: 前の回のレビューの課題を名指す変種の行があれば、頼み直せる（review_request の回は 2）" \
+  || fail "rr-variants: 変種の行がある報告なのに、review-request が断ったか、review_request の回が 2 でない"
 mv "$tmp/gh/files.a" "$tmp/gh/files"; mv "$tmp/gh/diff.a" "$tmp/gh/diff"
 
 # rr-acceptance: 予約キー acceptance は数字だけで書く（Chief Engineer の文書の振り方）。報告の行は A1 のまま。

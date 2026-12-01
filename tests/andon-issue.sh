@@ -310,6 +310,52 @@ expect_fail '差分がレベル C' "$andon" issue submit "$id6"
 prfiles docs/a.md
 as t5 kanban done "$id6" >/dev/null
 ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は反論の段の行が無い1回目を断り、行があれば受ける（review は off のまま）'
+# 前の回のレビューに critical・major が返ったあとの頼み直しは、直した指摘ごとに同じ照合を通る変種を当ててから頼む（worker skill §4 の 4）。
+# 根拠の出来事: 指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なった。報告の ## Report に
+# 前の回のレビューの課題を名指す「変種:」の行（直した数と当てた変種の数は数字）が無ければ、report.json も報告も書かずに断る
+id7=$(as t5 kanban add '前の回に major が返った課題' --profile claude)
+as t5 kanban set "$id7" status=doing review=on must_fix=major "worktree=$tmp/wt" repo=github.com/example/app >/dev/null
+"$andon" issue report "$id7" --pr "$pr" <<<'## Report' >/dev/null
+"$andon" issue review-request "$id7" <<<"$rq" >/dev/null
+r7=$(as t5 kanban add "$id7 のレビュー（1 回目）" --parent "$id7" --profile codex-review)
+mkdir -p "kanban/issues/$r7/library"
+jq -n --arg c "$(git -C "$tmp/wt" rev-parse HEAD)" '{commit: $c, findings: [{severity: "major", file: "f", line: 1}]}' > "kanban/issues/$r7/library/findings.json"
+as t9 kanban start "$r7" >/dev/null; as t9 kanban review "$r7" >/dev/null
+c7=$(commit seven)
+echo "$c7" > "$tmp/prhead"
+"$andon" issue report "$id7" <<<"$rq" >/dev/null
+cp "kanban/issues/$id7/library/report.json" "$tmp/report7.json"; cp "kanban/issues/$id7/report.md" "$tmp/report7.md"
+# 行が無い・雛形のまま・前の回でない課題を名指す・節の外・コードフェンスの中。stdin を省いたとき（前の報告を使う）も同じに見る
+for md in "$rq" $'## Report\n変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件' \
+    $'## Report\n変種: T-0000 の指摘のうち直した 1 件。当てた変種 2 件。' \
+    $'## Report\n直した。\n## Remember\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 2 件。' \
+    $'## Report\n```\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 2 件。\n```' ''; do
+    if [ -n "$md" ]; then
+        expect_fail "前の回のレビュー $r7 に critical・major が返った" "$andon" issue review-request "$id7" <<<"$md"
+    else
+        expect_fail "前の回のレビュー $r7 に critical・major が返った" "$andon" issue review-request "$id7" </dev/null
+    fi
+    [ "$(grep -c . "$tmp/err")" = 1 ] || die "review-request: 変種の行が無いときの理由が1行でない: $(cat "$tmp/err")"
+    cmp -s "$tmp/report7.json" "kanban/issues/$id7/library/report.json" || die '変種の行が無いのに report.json を書いた'
+    cmp -s "$tmp/report7.md" "kanban/issues/$id7/report.md" || die '変種の行が無いのに報告を書いた'
+done
+# 当てた変種が直した指摘の数に届かない行も断る
+expect_fail "当てた変種（1 件）が、$r7 の指摘のうち直した数（2 件）より少ない" "$andon" issue review-request "$id7" <<<$'## Report\n変種: '"$r7"' の指摘のうち直した 2 件。当てた変種 1 件。'
+cmp -s "$tmp/report7.json" "kanban/issues/$id7/library/report.json" || die '変種が足りないのに report.json を書いた'
+"$andon" issue report "$id7" <<<"$rq"$'\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 1 件。' >/dev/null
+"$andon" issue review-request "$id7" </dev/null >/dev/null || die "review-request: 前の回 $r7 を名指す変種の行があるのに断った"
+jq -e --arg c "$c7" '.review_request.round == 2 and .review_request.commit == $c' "kanban/issues/$id7/library/report.json" >/dev/null || die 'review-request: 変種の行があるのに review_request を書いていない'
+# 前の回に critical・major が無い頼み直し（minor だけ）は、行を求めない
+r7b=$(as t5 kanban add "$id7 のレビュー（2 回目）" --parent "$id7" --profile codex-review)
+mkdir -p "kanban/issues/$r7b/library"
+jq -n --arg c "$c7" '{commit: $c, findings: [{severity: "minor", file: "f", line: 2}]}' > "kanban/issues/$r7b/library/findings.json"
+as t9 kanban start "$r7b" >/dev/null; as t9 kanban review "$r7b" >/dev/null
+c7b=$(commit seven-b)
+echo "$c7b" > "$tmp/prhead"
+"$andon" issue review-request "$id7" <<<'## Report' >/dev/null || die 'review-request: 前の回が minor だけなのに変種の行を求めた'
+jq -e '.review_request.round == 3' "kanban/issues/$id7/library/report.json" >/dev/null || die 'review-request: 前の回が minor だけの頼み直しで回が 3 にならない'
+as t5 kanban done "$id7" >/dev/null
+ok 'review-request: 前の回に critical・major が返ったあとは、前の回のレビューの課題を名指す「変種:」の行（直した数以上の変種）が無ければ書かずに断り、行があれば頼む。前の回が minor だけなら求めない'
 # ready は前の head についての gate の問いを数えずに review にするが、越えるのはその問いだけ。ready が問いを確かめてから
 # kanban review を打つまでの間に kanban ask で足された問いがあれば、review にせず doing のまま残す。
 # 間に問いを足すのは、kanban review の手前で kanban ask を打つ包み（PATH の先頭の kanban）で写す
