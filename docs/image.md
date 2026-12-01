@@ -58,7 +58,7 @@ Claude Code には、配布するプロファイル（パッケージの `templa
 
 配布するプロファイル（パッケージの `templates/`）の `command:`・`resume:` の行は、役のプログラムを `env` で起動し、2 つの葉が出す環境変数を渡す。Claude Code の行は `env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false claude …`、Codex の行は `env $(andon otel env --codex-env) $(andon tools env) codex …` の形である。`andon otel env` はトレースとログを送る設定を出す（[contract.md](contract.md) §30）。`andon tools env` は、端末の課題の worktree の根に `mise.toml` があれば `MISE_SYSTEM_CONFIG_FILE=<根>/mise.toml` を出す。mise はこの設定をいちばん弱い既定として読むので、役が repo の外（一時の置き場・repo の外へ展開した検査）で打つ道具も、自分の worktree の `mise.toml` のバージョンを引く（[ADR-0063](adr/0063-language-tools-on-volume.md) 決めたこと 10）。`ENABLE_CLAUDEAI_MCP_SERVERS=false` は、claude.ai のアカウントにつないだコネクタ（Gmail・Google Drive・Google Calendar など）を役の Claude Code に読ませない。役はコネクタを使わず、読ませるとコネクタの道具の定義が要求ごとに入る（2026-12 の実測で 75 本、約 17 万バイト）。オーナーが自分で打つ `claude` と、claude.ai のコネクタのつなぎ方には効かない。`go test ./...` の `internal/tools` と `internal/otel` の検査が、行の形を字面で見る。
 
-セルが自分で足したプロファイル（セルの repo の `templates.local/`）には、この句が届かない。役のプログラムを起動する `env` に、同じ `$(andon tools env)` を写す。写さないと、その端末の役が repo の外で打つ道具は、セルの既定（`~/.config/mise/config.toml`）が無ければバージョンが決まらずに落ちる。
+セルが自分で足したプロファイル（セルの repo の `templates.local/`）には、この句と変数が届かない。パッケージと同じ名前のプロファイルを置くと、パッケージの行の代わりにその行で起動する。役のプログラムを起動する `env` に、同じ `$(andon tools env)` を写し、Claude Code の行には `ENABLE_CLAUDEAI_MCP_SERVERS=false` も写す。`$(andon tools env)` を写さないと、その端末の役が repo の外で打つ道具は、セルの既定（`~/.config/mise/config.toml`）が無ければバージョンが決まらずに落ちる。`ENABLE_CLAUDEAI_MCP_SERVERS=false` を写さないと、その端末の役は claude.ai のコネクタの道具を要求のたびに読む。`templates.local/` はセルのファイルなので、パッケージは書き換えない。
 
 ## Codex の承認と sandbox
 
