@@ -609,11 +609,11 @@ func TestGenerateResumeTemplates(t *testing.T) {
 	}
 	tpl := filepath.Join(f.home, ".config", "herdr-core", "templates")
 	for name, want := range map[string]string{
-		"claude.md":        "---\nname: claude\ndescription: 担当\ncommand: claude --plugin-dir " + f.pkg + "\n---\n本文\n",
-		"claude-resume.md": "---\nname: claude-resume\ndescription: 担当（続きから）\ncommand: claude --plugin-dir " + f.pkg + " --resume \"$s\"\n---\n本文\n",
+		"claude.md":        "---\nname: claude\ndescription: 担当\ncommand: ENABLE_CLAUDEAI_MCP_SERVERS=false claude --plugin-dir " + f.pkg + "\n---\n本文\n",
+		"claude-resume.md": "---\nname: claude-resume\ndescription: 担当（続きから）\ncommand: ENABLE_CLAUDEAI_MCP_SERVERS=false claude --plugin-dir " + f.pkg + " --resume \"$s\"\n---\n本文\n",
 		"codex.md":         "---\nname: codex\ncommand: codex --no-daemon\n---\nセルの codex\n",
-		"fable.md":         "---\nname: fable\ncommand: claude\n---\n本文\n",
-		"fable-resume.md":  "---\nname: fable-resume\ncommand: claude --resume x\n---\nセルの resume\n",
+		"fable.md":         "---\nname: fable\ncommand: ENABLE_CLAUDEAI_MCP_SERVERS=false claude\n---\n本文\n",
+		"fable-resume.md":  "---\nname: fable-resume\ncommand: ENABLE_CLAUDEAI_MCP_SERVERS=false claude --resume x\n---\nセルの resume\n",
 	} {
 		if s := read(t, filepath.Join(tpl, name)); s != want {
 			t.Errorf("%s = %q\nwant %q", name, s, want)
@@ -631,3 +631,67 @@ func TestSplitResumeLeavesOthers(t *testing.T) {
 		}
 	}
 }
+
+// セルの templates.local の Claude Code の行にも、生成した写しで claude.ai のコネクタを外す変数が入る（セルのファイルは変えない）。
+// 変数を名指した行・Codex の行・本文は変えず、入れると壊れる形（exec claude）は入れずに名前を返す。
+func TestDropConnectors(t *testing.T) {
+	const head = "s=$(andon issue session); env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 "
+	for _, c := range []struct{ in, want, skipped string }{
+		// パッケージの形をセルに写して変数だけ落とした行（レビューで挙がった形）
+		{head + "claude --model opus ${s:+--session-id \"$s\"}", head + ConnectorsEnv + " claude --model opus ${s:+--session-id \"$s\"}", ""},
+		{"claude --model opus", ConnectorsEnv + " claude --model opus", ""},
+		{"env claude", "env " + ConnectorsEnv + " claude", ""},
+		{"/home/u/.local/bin/claude --resume x", ConnectorsEnv + " /home/u/.local/bin/claude --resume x", ""},
+		{"cd /w && claude; claude -c", "cd /w && " + ConnectorsEnv + " claude; " + ConnectorsEnv + " claude -c", ""},
+		{"s=1; claude", "s=1; " + ConnectorsEnv + " claude", ""},
+		// セルが決めた値は変えない
+		{"env ENABLE_CLAUDEAI_MCP_SERVERS=true claude", "env ENABLE_CLAUDEAI_MCP_SERVERS=true claude", ""},
+		{head + ConnectorsEnv + " claude --model opus", head + ConnectorsEnv + " claude --model opus", ""},
+		// claude を起動しない行
+		{"codex --no-daemon", "codex --no-daemon", ""},
+		{"claudette --x", "claudette --x", ""},
+		// 入れると壊れる形は入れない
+		{"exec claude --model opus", "exec claude --model opus", "command の行"},
+	} {
+		for _, key := range []string{"command", "resume"} {
+			in := "---\nname: x\n" + key + ": " + c.in + "\n---\n本文の claude\n"
+			want := "---\nname: x\n" + key + ": " + c.want + "\n---\n本文の claude\n"
+			got, skipped := DropConnectors([]byte(in))
+			if string(got) != want {
+				t.Errorf("%s: %q\n got %q\nwant %q", key, c.in, got, want)
+			}
+			wantSkip := strings.Replace(c.skipped, "command", key, 1)
+			if strings.Join(skipped, ",") != wantSkip {
+				t.Errorf("%s: %q の skipped = %v（want %q）", key, c.in, skipped, wantSkip)
+			}
+		}
+	}
+	// frontmatter の無いファイルは変えない
+	if in := "command: claude\n"; string(must(DropConnectors([]byte(in)))) != in {
+		t.Errorf("frontmatter の無いファイルを変えた")
+	}
+}
+
+// templates.local に同じ名前の Claude Code のプロファイルを置いても、生成した写しの command と resume の両方に変数が入り、
+// セルのファイルは変わらない。
+func TestGenerateDropsConnectorsFromLocal(t *testing.T) {
+	f := newFixture(t)
+	put(t, filepath.Join(f.pkg, "templates", "claude.md"), "---\nname: claude\ncommand: env "+ConnectorsEnv+" claude\nresume: env "+ConnectorsEnv+" claude --resume \"$s\"\n---\n本文\n")
+	local := "---\nname: claude\ncommand: s=$(andon issue session); env $(andon otel env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude --model opus\nresume: s=$(andon issue session); env CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude --resume \"$s\"\n---\nセルの claude\n"
+	put(t, filepath.Join(f.ws, "templates.local", "claude.md"), local)
+	if err := genTemplates(f.env()); err != nil {
+		t.Fatal(err)
+	}
+	tpl := filepath.Join(f.home, ".config", "herdr-core", "templates")
+	if s := read(t, filepath.Join(tpl, "claude.md")); !strings.Contains(s, "command: s=$(andon issue session); env $(andon otel env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 "+ConnectorsEnv+" claude --model opus\n") || !strings.Contains(s, "セルの claude") {
+		t.Errorf("claude.md = %q", s)
+	}
+	if s := read(t, filepath.Join(tpl, "claude-resume.md")); !strings.Contains(s, "command: s=$(andon issue session); env CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 "+ConnectorsEnv+" claude --resume \"$s\"\n") {
+		t.Errorf("claude-resume.md = %q", s)
+	}
+	if s := read(t, filepath.Join(f.ws, "templates.local", "claude.md")); s != local {
+		t.Errorf("セルの templates.local を書き換えた: %q", s)
+	}
+}
+
+func must(b []byte, _ []string) []byte { return b }

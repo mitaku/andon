@@ -323,6 +323,10 @@ func genTemplates(e Env) error {
 			errs = append(errs, err)
 			continue
 		}
+		b, skipped := DropConnectors(b)
+		for _, l := range skipped {
+			e.logf("%s の %s: claude の前に %s を入れられない形なので、claude.ai のコネクタを読む（セルのプロファイルに写す）", files[name], l, ConnectorsEnv)
+		}
 		base, resume := SplitResume(b)
 		errs = append(errs, e.generate(filepath.Join(dst, name), base, 0o644))
 		if rn := strings.TrimSuffix(name, ".md") + "-resume.md"; resume != nil && files[rn] == "" {
@@ -347,6 +351,79 @@ func (e Env) templateFiles() (map[string]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// ConnectorsEnv は役の Claude Code に claude.ai のコネクタ（Gmail・Google Drive など。役は使わない）を読ませない
+// 環境変数。読ませると、コネクタの道具の定義が要求のたびに入る。
+const ConnectorsEnv = "ENABLE_CLAUDEAI_MCP_SERVERS=false"
+
+// claudeWord は command の中の claude を起動する語（パスつきでもよい）。前は行の頭か空白、後ろは空白・行の終わり・; & |。
+var claudeWord = regexp.MustCompile(`(^|\s)((?:[^\s;&|]*/)?claude)(\s|$|[;&|])`)
+
+// assignWord は env か shell に渡す NAME=値 の1語。
+var assignWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
+
+// DropConnectors はプロファイルの frontmatter の command:・resume: の行で、claude を起動する語の直前に ConnectorsEnv を入れる。
+// パッケージの行は持っているので変わらず、セルの templates.local の行（パッケージの行の代わりに使われる）にも届く。
+// 行が ENABLE_CLAUDEAI_MCP_SERVERS をもう名指していれば、セルが決めた値として変えない。
+// 直前の語が、行の頭・env・NAME=値・置き換えの閉じ（$(andon otel env) など）・; && || | のどれかのときだけ入れる
+// （NAME=値 は env の引数としても shell の前置きとしても効く）。exec claude のように入れると壊れる形は入れず、行を skipped に返す。
+func DropConnectors(b []byte) (out []byte, skipped []string) {
+	lines := strings.SplitAfter(string(b), "\n")
+	if len(lines) == 0 || strings.TrimRight(lines[0], "\r\n") != "---" {
+		return b, nil
+	}
+	for i := 1; i < len(lines); i++ {
+		ln := strings.TrimRight(lines[i], "\r\n")
+		if ln == "---" {
+			break
+		}
+		var key string
+		switch {
+		case strings.HasPrefix(ln, "command: "):
+			key = "command: "
+		case strings.HasPrefix(ln, "resume: "):
+			key = "resume: "
+		default:
+			continue
+		}
+		v := ln[len(key):]
+		if strings.Contains(v, "ENABLE_CLAUDEAI_MCP_SERVERS") {
+			continue
+		}
+		ms := claudeWord.FindAllStringSubmatchIndex(v, -1)
+		if len(ms) == 0 {
+			continue
+		}
+		nv, last, bad := "", 0, false
+		for _, m := range ms {
+			at := m[4] // claude の語の頭
+			fs := strings.Fields(v[:at])
+			if len(fs) > 0 && !startsCommand(fs[len(fs)-1]) {
+				bad = true
+				continue
+			}
+			nv += v[last:at] + ConnectorsEnv + " "
+			last = at
+		}
+		nv += v[last:]
+		if bad {
+			skipped = append(skipped, strings.TrimSuffix(key, ": ")+" の行")
+		}
+		lines[i] = key + nv + lines[i][len(ln):]
+	}
+	return []byte(strings.Join(lines, "")), skipped
+}
+
+// startsCommand は、この語の直後に NAME=値 を置けば claude の環境に効くか。
+func startsCommand(w string) bool {
+	switch {
+	case w == "env", assignWord.MatchString(w), strings.HasSuffix(w, ")"):
+		return true
+	case strings.HasSuffix(w, ";"), w == "&&", w == "||", w == "|":
+		return true
+	}
+	return false
 }
 
 // SplitResume はプロファイルの frontmatter の resume: の行を分ける（ADR-0012 決めたこと 13 の 1）。
