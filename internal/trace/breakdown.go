@@ -383,7 +383,8 @@ func (a hcPos) before(b hcPos) bool { return a.span < b.span || (a.span == b.spa
 // 記録にはツールの出力が無く、hc run が返した宛先（t7 など）は読めない。そこでセッションごとに、hc が宛先を端末を作った順に
 // 進めることを使って結ぶ。hc wait・get・read・rm・kill が名指した宛先を機械ごとに小さい順に並べ、宛先ごとに、前の宛先に結んだ
 // 端末より後に回した端末のうち、その宛先を初めて名指した所より前に回した一番早いものに結ぶ（担当は回した端末を待つか hc rm・
-// hc kill で片付けるので、回した端末の宛先はどれも記録に出る）。--name の名前で名指せば、その名前の端末と読む。
+// hc kill で片付けるので、回した端末の宛先はどれも記録に出る）。--name の名前で名指せば、その名前の端末と読み、その端末は
+// 宛先を結ぶ候補から外す。
 // 変数（$a）で名指すものは宛先が読めないので結ばない。
 func hcWaits(spans []*span) []interval {
 	bySess := map[string][]*span{}
@@ -428,7 +429,14 @@ func hcWaits(spans []*span) []interval {
 				}
 			}
 		}
-		ci := hcBind(launches, first)
+		// 名前で名指した端末は名前で結んだので、宛先を結ぶ候補から外す（残すと、あとの宛先がその端末に結ばれてずれる）
+		var cand []hcLaunch
+		for _, l := range launches {
+			if _, ok := first[l.name]; l.name == "" || !ok {
+				cand = append(cand, l)
+			}
+		}
+		ci := hcBind(cand, first)
 		for k, v := range named {
 			ci[k] = v
 		}

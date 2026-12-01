@@ -199,6 +199,7 @@ func TestWikiRefs(t *testing.T) {
 // 先に回した端末を後で待っても、2 つを 1 つの Bash で回しても、宛先の順で結ぶ。checks でない端末の待ち・変数で名指す待ち・
 // --children の待ち・別のセッションの待ちは数えない。直に打つ checks の待ちと重なれば 1 回にする。
 func TestBreakdownHcWaits(t *testing.T) {
+	const sessP = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
 	dir := t.TempDir()
 	const tr = "c43ee97f7dd8f491fa3848a4438c5d81"
 	bash := func(id, sess, from, to, cmd string) spec {
@@ -238,17 +239,24 @@ func TestBreakdownHcWaits(t *testing.T) {
 		bash("o6", sessR, "02:13:04", "02:16:04", "hc wait t503 --json"),
 		bash("o7", sessR, "02:16:05", "02:20:05", "hc wait t502 --json"),
 		bash("o8", sessR, "02:20:10", "02:20:11", "hc rm t502; hc rm t503"),
+		// 名前で待った checks でない端末のあとに回した checks を、宛先で待つ（名前で待った端末は宛先の候補にしない）
+		bash("n0", sessP, "02:59:00", "02:59:01", "hc run --json --bg --name web2 -- bun dev"),
+		bash("n1", sessP, "03:00:00", "03:00:01", "hc run --json --bg --name prep -- go test ./..."),
+		bash("n2", sessP, "03:00:02", "03:05:02", "hc wait prep; hc rm prep; hc kill web2"),
+		bash("n3", sessP, "03:06:00", "03:06:01", "hc run --json --bg --name checks -- gh pr checks 724 --watch"),
+		bash("n4", sessP, "03:06:02", "03:08:02", "hc wait t9 --json"),
 	}
 	put(t, filepath.Join(dir, "issues", "S-0001", "traces.jsonl"), line(t, "S-0001", "worker", spans...))
-	b, err := BreakdownOf(dir, "S-0001", []string{sessA, sessB, sessR}, "worker", "")
+	b, err := BreakdownOf(dir, "S-0001", []string{sessA, sessB, sessR, sessP}, "worker", "")
 	if err != nil || b == nil {
 		t.Fatalf("内訳: %v %v", b, err)
 	}
 	// sessA: l2 の 1 秒 + w1・g1・w2 を重なりを 1 回にした 01:00:12〜01:05:13 の 301 秒 + l4 の 1 秒 + w6 の 120 秒 + l5 の 1 秒
 	// sessB: l6 の 1 秒 + w8 の 60 秒（w7 の t443 は sessB で回した端末より前に名指したので結ばない）
 	// sessR: o1 の 1 秒 + o3 の 120 秒 + o5 の 1 秒 + o6 の 180 秒
-	if b.Waits.CIMs != 787000 {
-		t.Errorf("ci_ms = %d, want 787000: %s", b.Waits.CIMs, breakdownJSON(t, b))
+	// sessP: n3 の 1 秒 + n4 の 120 秒
+	if b.Waits.CIMs != 908000 {
+		t.Errorf("ci_ms = %d, want 908000: %s", b.Waits.CIMs, breakdownJSON(t, b))
 	}
 }
 
