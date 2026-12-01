@@ -18,6 +18,10 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/waiting/stack.go`、`internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`schema/waiting.schema.json`
 - `ow-tray-deploy` Cloudflare へ出す葉 `andon tray deploy` が `andon help --all` に載り、`--help` がセルの外の `bin/bootstrap tray-deploy` から打つと言う。`CLOUDFLARE_API_TOKEN` の無い本番の打ち方は、設定のファイルを読む前に終了コード 2 で断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/cli/leaves.go`
+- `ow-history-match` `andon issue history --json --match -h`・`--match --help` は、使い方でなく検索の結果（`issues[]` の JSON）を出し、`--match=-h` の形も検索になる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/cli/cli.go`、`internal/board/cmd.go`
+  - 照らす条件 1: `internal/cli/cli.go` の `leafWantsHelp`。`--match` の次の語は、-h や --help でも help の旗と読まない
+  - 照らす条件 2: `internal/board/cmd.go` の `HistoryMain`。`--match=<値>` の形を、- で始まる値でも検索の値として読む
 - `ow-later` Chief of Staff が `kanban set <id> later=<理由>` を書いたオーナーの課題は、`andon waiting list --json` で `call: false` と理由を持ち、呼んでいる行の後に並ぶ。人が読む出力は「置いてあるもの N 件」の見出しの下に置いた理由つきで出す。`later_until` の日が先なら置いたまま、来たらまた呼ぶ。担当の端末が書き直した印は信じない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`internal/ledger/ledger.go`、`schema/issue-keys.schema.json`
 - `ow-ask-later` `andon issue ask --new` は、`--now` か `--later "<理由>"` のどちらも無ければ理由を言って断る。Chief of Staff の端末の `--later --until <日>` は課題に `later` と `later_until` を書き、`andon waiting list --json` でその行が `call: false` になる。担当の端末の `--later` は断る。どの断りでも課題は増えない。見る道: 検証の担当だけ。
@@ -51,6 +55,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **Cloudflare へ出す葉を読む。** `ow-tray-deploy` の行に、`andon help --all` と `andon tray deploy --help` の出力と、トークンなしで打った `andon tray deploy --config` の終了コードと出力が出る。`ok   ow-tray-deploy` が2行見えれば動いた。
 - **枠の空きを読む。** `ow-slots` の行に、担当の課題 2 つを担当の端末 `tw1`・`tw2` で `doing` にして判断の問いを出したあとの `andon waiting list --json` の `slots` が出る。オーナー待ちが上限（既定の 2）以上で、`free` が上限から動いている数を引いた正の数で、続く `andon waiting list` の枠の行に新しい課題を起動しないの文が無ければ、`ok   ow-slots` が 2 行見えれば動いた。
 - **積める課題を読む。** `ow-stackable` の行に、前の課題を review にして今の回の gate の記録（approve）を置いたあとの `andon waiting list --json` の `stackable` が出る。積める課題が前の課題の上に出て、待つ相手が2つの課題が出なければ `ok   ow-stackable` が1行、人が読む出力に「積める課題 N 件」の行があればもう1行見える。
+- **検索の値が - で始まる。** `ow-history-match` の行に、`andon issue history --json --match -h`・`--match --help`・`--match=-h` の出力と終了コードが出る。どれも `issues[]` を持つ JSON で、使い方の文でなければ、`ok   ow-history-match` が2行見えれば動いた。
 - **置いておく。** `ow-later` の行に、印を書いたあとの `andon waiting list --json` の行（`call`・`later`・`later_until`）が出る。印を書いた課題が置いてある行になり、先の日では置いたまま、来た日ではまた呼び、担当の端末 `tw` が書き直した印では呼ぶ。`ok   ow-later` が5行見えれば動いた。
 - **どこで打っても読む。** `ow-anywhere` の行に、一時のセル（プロジェクト2つと1つ）で打った `andon waiting list` と `kanban list` の出力と終了コードが出る。2つのセルの根の `--project` で枠の行の頭がそのプロジェクトの slug になり、1つのセルの根と下のフォルダで省いても同じになり、2つのセルの根で省くと終了コード 2 と2つの slug が出れば、`ok   ow-anywhere` が6行見えれば動いた。続く `ow-anywhere` の行に、`andon delegation show` を2つのセルの根の `--project x`・1つのセルの notes・kanban の無い `projects/z/notes` で打った出力が出て、それぞれ x・solo・z の行なら `ok   ow-anywhere` が1行見える。続く行に、後ろに `--project x` を置いた `andon signal mark-delivered` の終了コード 1 と「記録に無い信号」が出て、`ok   ow-anywhere` が1行見える。続く `ow-anywhere` の行に、`andon retro collect`・`signal collect`・`design start` の `--help` の `プロジェクト:` の行と、`kanban --help` の根の探し方の最後の段が出る。`ok   ow-anywhere` があと2行見えれば動いた。
 - **パネルを見る（`ow-pane`）。** 本物のオーナーの課題がオーナー待ちにある間に、オーナーが Herdr App のパネルで見る。`package/host/waiting/` を変えたときは、mod を置き直したあと、オーナー待ちの数が `andon waiting list --json` の `slots.limit` 以上ある project でパネルを開き、枠の行に「full」が無く、待ちが上限より少ない project と同じ色であることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のオーナー待ちのパネル）と、見た枠の行の文を `evidence` に書く。
@@ -59,6 +64,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 ## 変えたら動かすパス
 
 - `internal/waiting/`
+- `internal/board/cmd.go`
 - `internal/ledger/ask.go`
 - `internal/issue/leaves.go`
 - `cmd/kanban/questions.go`

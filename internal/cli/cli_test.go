@@ -388,3 +388,35 @@ func TestNoTaskCommand(t *testing.T) {
 		}
 	}
 }
+
+// issue history の --match の値が -h・--help でも、使い方でなく葉に渡す。ほかの葉の旗の読み方は変えない。
+func TestHistoryMatchValueIsNotHelp(t *testing.T) {
+	calls := stubLeaves(t)
+	for _, v := range []string{"-h", "--help"} {
+		*calls = nil
+		rc, out, _ := run("issue", "history", "--match", v)
+		if rc != 0 || out != "stub issue history\n" || len(*calls) != 1 {
+			t.Errorf("--match %s: rc=%d out=%q calls=%v", v, rc, out, *calls)
+		}
+	}
+	// 値でない -h は今までどおり help（旗の前後・値を取らない旗のあと）
+	for _, args := range [][]string{{"issue", "history", "-h"}, {"issue", "history", "--match", "x", "-h"}, {"issue", "history", "--json", "--help"}} {
+		if rc, out, _ := run(args...); rc != 0 || !strings.HasPrefix(out, "usage: andon issue history") {
+			t.Errorf("%v: rc=%d out=%q", args, rc, out)
+		}
+	}
+	// 別の葉の旗の値は変わらず help と読む
+	if rc, out, _ := run("issue", "record", "--match", "-h"); rc != 0 || !strings.HasPrefix(out, "usage: andon issue record") {
+		t.Errorf("別の葉: rc=%d out=%q", rc, out)
+	}
+}
+
+// 値を取るほかの旗（--project・--limit）が --match を値に取る並びでは、-h は旗として残り、葉の読みと同じに help になる。
+func TestHistoryValueFlagsChain(t *testing.T) {
+	stubLeaves(t)
+	for _, args := range [][]string{{"--project", "--match", "-h"}, {"--limit", "--match", "-h"}} {
+		if rc, out, _ := run(append([]string{"issue", "history"}, args...)...); rc != 0 || !strings.HasPrefix(out, "usage: andon issue history") {
+			t.Errorf("%v: rc=%d out=%q", args, rc, out)
+		}
+	}
+}
