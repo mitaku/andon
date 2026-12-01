@@ -76,6 +76,12 @@
 | `tests/package.sh` の節を足すときは `tests/package/NN-名前.sh` を新しく置く。入口の `tests/package.sh` と、ほかの節は書き換えない。番号は今ある最大の次。 | `tests/package.sh`。入口が `tests/package/*.sh` を名前の順に source するので、足したファイルは自動で走る。入口は節の一覧を持たない。 |
 | `tests/schema.sh` の表は、表ごとに `\|` の書き方が違う。3b の表は jq の式の中の `\|` をそのまま書く。`LOOSE` の表は `\|` を書けない（`+=` や `del()` で書く）。足す表の読み方を、先に表の上の注釈で確かめる。 | `tests/schema.sh`。書き方が違うと、式が割れて 3b や `LOOSE` の検査が落ちる。 |
 | 終了コードだけで「断るか」を見る検査は、別の理由で断られても通る。断る理由の文（stderr の1行）まで grep で照らす。照らす grep には、理由が合わないと落ちる場合があることを同じ所で確かめる行を添える。 | 無し。検査の書き方の決まりで、見るものが無い。 |
+| 検査の偽ホストが上のフォルダをたどる code（kanban の置き場を親へ探すものなど）を本物の `sh` に通すと、`GIT_CEILING_DIRECTORIES` では止まらず、セルの kanban を読む。偽ホストは一時フォルダの下に置き、たどる先に本物のセルが入らないことを確かめる。 | `tests/lib/isolate.sh` と `tests/isolation`。偽のセルで全部を回し、番兵のファイルを読むと落ちる。`GIT_CEILING_DIRECTORIES` で止まらない道は、書いた検査ごとに `tests/isolation` で確かめる。 |
+| `tests/isolation` を `hc kill` で止めると、一時フォルダが残る。消す前に、自分の回のものか複製元のものかを確かめる（動いている回のものを消さない）。 | 無し。片付けの手順で、見るものが無い。 |
+| 手引き（`package/skills/chief-of-staff/playbooks/` の文）の手順の番号を変えると、`tests/package/11-value-loop.sh` が番号で照らしていて落ちる。同じ PR で検査も直す。 | `tests/package/11-value-loop.sh`。`bash tests/package.sh` が走らせ、手順の番号が合わないと落ちる。 |
+| verify-andon の細かい機能の名指しは base の地図も見る。同じ PR で地図から外した機能にも、名指し（commit の本文の `Verify-features:`）が要る。 | `tests/verify-andon.sh` の 3c。base から HEAD までに変えた見るファイルごとに、base の地図が引く細かい機能が名指されていないと落ちる。 |
+| `internal/triage` の `collectFrom` は `apply` の照合にも使う。`collect` の出力だけを絞る処理は `collectFrom` に入れず、`listFrom` の側に置く。 | `go test ./...` の `internal/triage`。`apply` の照合が絞られた一覧を見ると、照合の検査が落ちる。絞りを `collectFrom` に入れた場合を直に見る検査は無い。 |
+| dispatcher に新しい package の import を足したら、`tests/lib/scope.sh` の対応表と `docs/image.md` の一覧も同じ PR で直す。 | `tests/ci.sh`。import と対応表・一覧が合わないと落ちる。 |
 
 ## 約束と文書
 
@@ -104,6 +110,7 @@
 | この表の決まりは「決まり｜守らせるもの」の対で書く。守らせるものは、検査・command・hook・repo の設定の名前か、「無し。」と理由。 | `tests/agents-md.sh`。表の外の決まり・対になっていない行・名指したファイルが無い行で落ちる。CI でいつも走る。 |
 | settle（オーナーのマージの片付け）の約束は、コードの注釈・`docs/dispatcher.md`・`docs/contract.md`・`process/states/human-merge.yaml`・`docs/decisions/` に写されている。settle を変えたら全部を揃え、YAML を変えたら `andon process render` で `docs/process/` を作り直す。 | `tests/process.sh`。`docs/process/` が `process/` から作り直しても変わらないことを見る。ほかの写しの食い違いは見ない。 |
 | ADR の決定の索引の「今の正」は、実物の `ls`・`grep` で在るパスを確かめてから書く。 | 無し。書き方の決まり。 |
+| ADR の決定の索引の「今」は「生きている」「覆された」「役目を終えた」「まだ実装していない」のどれかで始める。「今の正」の欄のバッククォートはパスとして読まれるので、パス以外をバッククォートで囲まない。 | `tests/adr-index.sh`。「今」が4つの語のどれでもないか、「今の正」のパスが repo に無いと落ちる。 |
 | セルの入口 `init/bin/bootstrap` は薄い入口で、前に作ったセルには届かない。sub-command の動きは本体の `package/host/bootstrap` に書く。入口の動きを変えるときは入口の `entry` と本体の `need_entry` の番号を上げ、CHANGELOG の「上げるときにすること」に置き換える手を書く。入口を変えたら `tests/andon-init.sh` の控え（`entry_sum`・`entry_num`）を直す（ADR-0048 決めたこと 12）。 | `tests/andon-init.sh`。入口の中身のハッシュと番号を控えと、本体の `need_entry` を入口の番号と突き合わせ、違えば落ちる。動きが変わったか（番号を上げるべきか）は見ない。 |
 
 ## PR とマージ
