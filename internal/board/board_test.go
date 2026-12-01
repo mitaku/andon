@@ -457,6 +457,11 @@ func TestReadOnly(t *testing.T) {
 			t.Fatalf("history %v: rc %d %s", args, rc, e)
 		}
 	}
+	for _, args := range [][]string{{"--match=-h"}, {"--match=--help", "--json"}, {"--match", "-h"}} {
+		if rc, out, e := run(t, historyMain, args...); rc != 0 || strings.HasPrefix(out, "usage:") || strings.HasPrefix(e, "usage:") {
+			t.Fatalf("history %v: 値を旗や使い方に取った: rc %d %q %s", args, rc, out, e)
+		}
+	}
 	after := snapshot(t, f.root)
 	if len(before) != len(after) {
 		t.Fatalf("ファイルの数が変わった: %d → %d", len(before), len(after))

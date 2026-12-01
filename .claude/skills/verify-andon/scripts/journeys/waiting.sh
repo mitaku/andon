@@ -96,6 +96,23 @@ else
   fail "ow-tray-deploy: トークンの無い本番の打ち方を断らない（終了コード $rc）"
 fi
 
+# ow-history-match: andon issue history --match の値が -h・--help・- で始まる文字でも、使い方でなく検索の結果を出す
+# （値の -h は help の旗でなく、--match=<値> の形も同じ）
+if step "ow-history-match: --match -h を打つ" "$andon" issue history --json --match -h \
+  && jq -e '.issues | type == "array"' "$tmp/step.out" >/dev/null \
+  && step "ow-history-match: --match --help を打つ" "$andon" issue history --json --match --help \
+  && jq -e '.issues | type == "array"' "$tmp/step.out" >/dev/null; then
+  ok "ow-history-match: --match の値の -h・--help は help でなく、検索の結果（JSON）を出す"
+else
+  fail "ow-history-match: --match の値の -h か --help を使い方と読んだ"
+fi
+if step "ow-history-match: --match=-h を打つ" "$andon" issue history --json '--match=-h' \
+  && jq -e '.issues | type == "array"' "$tmp/step.out" >/dev/null; then
+  ok "ow-history-match: --match=<値> の形は、値が - で始まっても検索の結果を出す"
+else
+  fail "ow-history-match: --match=-h を検索と読まなかった"
+fi
+
 # ow-later: Chief of Staff が印 later を書いたオーナーの課題は、呼ばずに置いてある行になる。日（later_until）が来るか、
 # 印を担当の端末が書き直すと、また呼ぶ
 row_of() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, call, later, later_until}' "$tmp/step.out" 2>/dev/null; }

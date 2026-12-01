@@ -1100,6 +1100,41 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-create' <<<"$jout" || die "create: dispatcher を andon dispatcher で起動する andon で、cr-create が落ちない（$jrc）: $jout"
   ok "verify-andon: 名前を変える前の andon を真似ると、ow-old-name・ow-anywhere・hd-unhold・hd-dispatch-*・cr-create は ok にならない"
 
+  # issue history の --match の値の -h を help と読む前の andon と、--match=<値> の形を知らない andon を真似た偽の andon で、
+  # オーナー待ちの道を回す。今の andon では ow-history-match が ok になり、真似た andon では落ちる
+  sj waiting
+  # sj の偽の andon（名前を変える前）は別の行を落とすので、終了コードでなく ow-history-match の ok の行を数える
+  [ "$(grep -c '^ok   ow-history-match' <<<"$jout")" = 2 ] && ! grep -q '^FAIL ow-history-match' <<<"$jout" || die "waiting: 今の andon で ow-history-match が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/hm"
+  cat >"$c/hm/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "issue history" ]; then
+  for a in "\$@"; do
+    [ "\$a" = "-h" ] && { echo "usage: andon issue history"; exit 0; }
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  chmod +x "$c/hm/andon"
+  jrc=0; jout=$(env PATH="$c/hm:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+    bash "$skill/scripts/journeys/waiting.sh" 2>&1) || jrc=$?
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-history-match: --match の値の -h か --help を使い方と読んだ' <<<"$jout" && ! grep -q '^ok   ow-history-match: --match の値の' <<<"$jout" \
+    || die "waiting: --match の値の -h を help と読む andon で ow-history-match が落ちない（照らす条件 ow-history-match 1。$jrc）: $jout"
+  cat >"$c/hm/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "issue history" ]; then
+  for a in "\$@"; do
+    case "\$a" in --match=*) echo "usage: andon issue history"; exit 2;; esac
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  jrc=0; jout=$(env PATH="$c/hm:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+    bash "$skill/scripts/journeys/waiting.sh" 2>&1) || jrc=$?
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-history-match: --match=-h を検索と読まなかった' <<<"$jout" \
+    || die "waiting: --match=<値> の形を知らない andon で ow-history-match が落ちない（照らす条件 ow-history-match 2。$jrc）: $jout"
+  ok "verify-andon: --match の値の -h を help と読む andon と --match=<値> を知らない andon を真似ると、ow-history-match は ok にならない"
+
   # 見込み大を 120 分と数えていた前の andon を真似た偽の andon（metrics show の --json の estimate_minutes の 90 を 120 に書き換える）で、
   # 流れの数えの道を回す。今の andon では ms-estimate が ok になり、真似た andon では落ちる
   sj measure

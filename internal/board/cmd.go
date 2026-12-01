@@ -75,6 +75,8 @@ func HistoryMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			slug, args = args[1], args[2:]
 		case args[0] == "--match" && len(args) > 1:
 			match, args = args[1], args[2:]
+		case strings.HasPrefix(args[0], "--match="):
+			match, args = strings.TrimPrefix(args[0], "--match="), args[1:]
 		case args[0] == "--limit" && len(args) > 1:
 			n, err := strconv.Atoi(args[1])
 			if err != nil || n < 1 || n > MaxLimit {

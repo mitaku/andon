@@ -134,8 +134,31 @@ func refuseRetired(args []string, kids []leaf, verb bool, stderr io.Writer) (int
 	return 2, true
 }
 
+// valueFlags は、次の語を値として取る旗を持つ葉（葉の名前 → 旗）。値が -h や --help でも help と読まない。
+var valueFlags = map[string][]string{"issue history": {"--match", "--project", "--limit"}}
+
+// leafWantsHelp は wantsHelp から、その葉の値を取る旗の次の語を除いたもの。
+func leafWantsHelp(l leaf, args []string) bool {
+	flags, ok := valueFlags[l.name]
+	if !ok {
+		return wantsHelp(args)
+	}
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			break
+		}
+		if slices.Contains(flags, args[i]) && i+1 < len(args) {
+			i++ // 葉の引数の読みと同じに、値を取る旗の次の語は旗でなく値
+			continue
+		}
+		rest = append(rest, args[i])
+	}
+	return wantsHelp(rest)
+}
+
 func runLeaf(l leaf, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if wantsHelp(args) {
+	if leafWantsHelp(l, args) {
 		leafHelp(l, stdout)
 		return 0
 	}
