@@ -64,7 +64,7 @@ done
 
 # dn-corrections: 当てたあとに片付いた課題の手直しの記録（library/corrections.json。書き手は dispatcher だけ）。片付く課題が無ければ書かれないので、無くても壊れではない
 echo "-- dn-corrections: 当てたあとに dispatcher が書いた手直しの記録"
-nc=0
+nc=0 cm=0 co=0 f0=$fails
 for f in "$ws"/projects/*/kanban/issues/*/library/corrections.json; do
   [ -f "$f" ] || continue
   cr=$(jq -c --arg t "$d_at" --arg u "$d_until" 'select(.at != null and .at >= $t and ($u == "" or .at < $u))
@@ -73,11 +73,27 @@ for f in "$ws"/projects/*/kanban/issues/*/library/corrections.json; do
   i=${f%/library/corrections.json}
   echo "  | ${i##*/}: $cr"
   nc=$((nc + 1))
+  # 記録を問いの印（kanban show の decidedBy）と照らす。照らす条件 1: 印が machine の答えは載らない。
+  # 照らす条件 2: 印が owner の gate の問い（問いの JSON が選択肢を持つもの）の答えは、文の形に依らず override に載る
+  id=${i##*/} k=${f%/issues/*}
+  show=$(KANBAN_ROOT="${k%/kanban}" kanban show "$id" --json 2>/dev/null) || { fail "dn-corrections: 課題 $id を kanban show で読めない"; continue; }
+  listed=$(jq -r '[.corrections[]? | select(.question != null) | .question] | map(tostring) | join(" ")' "$f")
+  while IFS=$'\t' read -r n by; do
+    case " $listed " in *" $n "*) on=1 ;; *) on=0 ;; esac
+    if [ "$by" = machine ]; then
+      cm=$((cm + 1))
+      [ "$on" = 0 ] || fail "dn-corrections: $id#$n は印が machine の答えなのに、手直しの記録に載った"
+    elif [ "$by" = owner ] && jq -e '.from == "gate" and (.options | length) > 0' "$i/library/questions/$n.json" >/dev/null 2>&1; then
+      co=$((co + 1))
+      [ "$on" = 1 ] || fail "dn-corrections: $id#$n は印が owner の gate の問いの答えなのに、手直しの記録に載らない"
+    fi
+  done < <(jq -r '.questions[]? | select((.status == "answered" or .status == "received") and ((.answer // "") | test("\\S")) and (.decidedBy | type) == "string") | [.n, .decidedBy] | @tsv' <<<"$show")
 done
-if [ "$nc" -gt 0 ]; then
-  ok "dn-corrections: 当てたあとに手直しの記録を $nc 件書いた"
-else
+echo "  | 印と照らした答え: machine $cm 件・owner の gate の問い $co 件"
+if [ "$nc" = 0 ]; then
   echo "note dn-corrections: 当てたあとに書いた手直しの記録が無い（当てたあとに片付いた課題がまだ無い）。dn-corrections は未確認"
+elif [ "$fails" = "$f0" ]; then
+  ok "dn-corrections: 当てたあとに手直しの記録を $nc 件書き、印が machine の答え $cm 件を載せず、印が owner の gate の問いの答え $co 件を載せた"
 fi
 
 # dn-signal: 当てたあとの通知 signal に release（失敗が始まった commit。記録にあるときだけ載る）が載ったか。言えるのは通知の detail だけ。

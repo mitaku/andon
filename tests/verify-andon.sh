@@ -880,6 +880,37 @@ EOF
   journey gate
   [ "$jrc" = 0 ] && grep -qF 'note gt-answer' <<<"$jout" || die "gate: dispatcher が閉じた問いが無いのに note gt-answer が出ない（$jrc）: $jout"
   ok "verify-andon: gate の gt-answer は、gate の外の問いを閉じたか、答えが名指す gate の記録が無いと落ち、閉じた問いが無ければ note を出す"
+
+  # dispatcher-news の dn-corrections: 手直しの記録を問いの印と照らす。本物の kanban の CLI で、印が machine の gate の問いの答え（前からの文の形に無い）と、
+  # 印が owner の gate の問いの答え（前からの文の形）を置き、記録が印のとおりなら ok、machine の答えを載せるか owner の答えを落とすと落ちる
+  dcp=$c/ws/projects/dc
+  mkdir -p "$dcp" && (cd "$dcp" && "$kanban" init --prefix D >/dev/null) || die "dn-corrections の場面の kanban が作れない"
+  dcid=$(KANBAN_ROOT=$dcp HC_TERMINAL_ID=tc "$kanban" add "手直しの記録")
+  [[ "$dcid" == "D-0001" ]] || die "dn-corrections の場面の課題が D-0001 でない: $dcid"
+  dclib=$dcp/kanban/issues/$dcid/library && mkdir -p "$dclib/questions" || die "dn-corrections の場面の置き場が作れない"
+  for n in 1 2; do
+    KANBAN_ROOT=$dcp HC_TERMINAL_ID=tc "$kanban" ask "$dcid" - --kind line <<<"マージするか" >/dev/null || die "dn-corrections の場面の問いが置けない"
+    echo '{"kind": "line", "question": "マージするか", "options": [{"label": "オーナーが PR を読んでマージする", "pick": true}, {"label": "直させる"}], "from": "gate"}' >"$dclib/questions/$n.json"
+  done
+  KANBAN_ROOT=$dcp HC_TERMINAL_ID=tc "$kanban" answer --decided-by machine -- "$dcid#1" "gate を閉じた（新しい書き手）" >/dev/null \
+    && KANBAN_ROOT=$dcp HC_TERMINAL_ID=tc "$kanban" answer --decided-by owner -- "$dcid#2" "オーナーがマージした（https://github.com/example/sample-site/pull/7）" >/dev/null \
+    || die "dn-corrections の場面の答えが書けない"
+  dcnow=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  dcrec() { # dcrec <corrections の JSON の配列>: 今の時刻で手直しの記録を置いて、dispatcher-news を回す
+    echo "{\"at\": \"$dcnow\", \"corrections\": $1}" >"$dclib/corrections.json"
+    journey dispatcher-news
+  }
+  dc2='{"kind": "override", "question": 2, "recommended": "オーナーが PR を読んでマージする", "answer": "オーナーがマージした（https://github.com/example/sample-site/pull/7）"}'
+  dcrec "[$dc2]"
+  grep -q '^ok   dn-corrections' <<<"$jout" || die "dispatcher-news: 印のとおりの手直しの記録で dn-corrections が ok にならない（$jrc）: $jout"
+  dcrec "[{\"kind\": \"override\", \"question\": 1, \"recommended\": \"オーナーが PR を読んでマージする\", \"answer\": \"gate を閉じた（新しい書き手）\"}, $dc2]"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-corrections: D-0001#1 は印が machine の答えなのに' <<<"$jout" && ! grep -q '^ok   dn-corrections' <<<"$jout" \
+    || die "dispatcher-news: 印が machine の答えを載せた記録で dn-corrections が落ちない（照らす条件 dn-corrections 1。$jrc）: $jout"
+  dcrec '[]'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-corrections: D-0001#2 は印が owner の gate の問いの答えなのに' <<<"$jout" && ! grep -q '^ok   dn-corrections' <<<"$jout" \
+    || die "dispatcher-news: 印が owner の gate の問いの答えを落とした記録で dn-corrections が落ちない（照らす条件 dn-corrections 2。$jrc）: $jout"
+  rm -rf "$dcp"
+  ok "verify-andon: dispatcher-news の dn-corrections は、印が machine の答えを載せるか、印が owner の gate の問いの答えを落とした手直しの記録で落ちる"
   # gt-record は、積んだ課題の前の PR 待ち（behind。ADR-0067 決めたこと 8）の記録を形の違う記録と読まない。知らない判定では落ちる（当たる場合）
   why='["前の課題 G-0009 の PR がまだ main に入っていない", "base が既定ブランチでない"]'
   GST=review gsetup "" "" behind "$why"
@@ -1350,7 +1381,7 @@ if [ "$self" = true ]; then
 bt_generated bt_managed bt_tray
 cr_exists_refuse cr_list cr_role_refuse
 dg_build dg_build_refuse dg_check_refuse dg_collect dg_later dg_send dg_tray dg_tray_old dg_tray_remote
-dn_corrections dn_idle dn_signal
+dn_idle dn_signal
 hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
