@@ -22,6 +22,9 @@ while IFS= read -r p; do
     image/apply-main.sh) ;;
     # repo の中の skill の置き場（ADR-0035 決めたこと 4。image に入らず、tests/verify-andon.sh・words.sh が見る）
     .claude/skills/* | .agents/skills/*) ;;
+    # この repo の Claude Code のフックと、フックを呼ぶ設定（image に入らず、tests/image.sh も読まない。
+    # フックの検査は tests/shell-edit-hook.sh・tests-run-edit-hook.sh）。ほかの .claude/ は知らないパス
+    .claude/hooks/* | .claude/settings.json) ;;
     # yomiyasu の許可の一覧（image に入らず、tests/package.sh・words.sh が見る）
     .yomiyasu-words/*) ;;
     # 課題の一生のモデルと検査器のバージョン（ADR-0025。image に入らず、job model が回す）
