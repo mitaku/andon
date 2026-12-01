@@ -186,6 +186,22 @@ func TestWikiRefs(t *testing.T) {
 		{"「wiki/topics/b.md」を読む", "topics/b.md", false},
 		{"/cell/wiki/topics/a.mdx と /cell/wiki/topics/.md", "", false},
 		{"/cell/wiki/topics/a.md.bak と /cell/wiki/topics/a.md-old と /cell/wiki/topics/.hidden.md", "", false},
+		// 日本語の名前のページ。名前の後ろに続く ASCII のパスの文字は別の名前、日本語の文字は文の続き
+		{"wiki/topics/日本語.md と /cell/wiki/entities/オーナー.md（読む）", "entities/オーナー.md topics/日本語.md", false},
+		{"「wiki/sources/\u30ab\u3099行.md」と /cell/wiki/topics/第2章.md と（wiki/topics/検査・手順.md）", "sources/\u30ab\u3099行.md topics/検査・手順.md topics/第2章.md", false},
+		{"次はwiki/topics/a.mdとwiki/topics/日本語.mdを読む（wiki/topics/x）とwiki/topics/b.md", "topics/a.md topics/b.md topics/日本語.md", false},
+		{"/cell/wiki/topics/日本語.md.bak と /cell/wiki/topics/日本語.mdx と /cell/wiki/topics/日本語.md-old", "", false},
+		{"docs/wiki/topics/日本語.md と /cell/wiki/raw/日本語.md と /cell/wiki/topics/.日本語.md", "", false},
+		// 名前の途中の .md の後ろが ASCII のパスの文字なら、名前はまだ続く
+		{"wiki/sources/www.mdpi.com.md と /cell/wiki/topics/remark.mdx-plugins.md と /cell/wiki/topics/a.md.notes.md", "sources/www.mdpi.com.md topics/a.md.notes.md topics/remark.mdx-plugins.md", false},
+		// 文の字に続く wiki/ は、前の名前に入れず、新しいパスの始まりに読む
+		{"wiki/topics/設計とwiki/topics/a.md", "topics/a.md", false},
+		{"/cell/wiki/topics/設計と/cell/wiki/topics/日本語.md", "topics/日本語.md", false},
+		{"/cell/wiki/topics/x.md/y.md と wiki/sources/v1.md+v2.md", "sources/v1.md+v2.md topics/x.md/y.md", false},
+		{"wiki/entities/オーナーと/cell/wiki/index.md", "", true},
+		// 名前の途中の .md の後ろに日本語の文字が続いても、同じ名前の中に後ろの .md があればそこまで読む
+		{"wiki/topics/日本語.md補足.md と /cell/wiki/sources/a.md版.md「x」", "sources/a.md版.md topics/日本語.md補足.md", false},
+		{"wiki/topics/日本語.md補足.mdを読む。wiki/topics/b.mdを/cell/wiki/topics/c.md版", "topics/b.md topics/c.md topics/日本語.md補足.md", false},
 	} {
 		pages, index := WikiRefs(c.text, "/cell/wiki")
 		if strings.Join(pages, " ") != c.pages || index != c.index {
