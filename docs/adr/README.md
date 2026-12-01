@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.15 のときに作り直した 62 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.16 のときに作り直した 68 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -74,3 +74,9 @@ CHANGELOG の一番上が v0.0.15 のときに作り直した 62 本。それよ
 - [0060 開発の一連の流れを OpenTelemetry のトレースで辿れるようにし、振り返りと measure がそこから読む](0060-otel-trace.md): 決定
 - [0061 仕事の中で分かった知識の欠けを申告し、直した知識を次の課題へ届け、使われたかを数える](0061-knowledge-factory.md): 決定
 - [0062 オーナー待ちに「置いておく」の印を足し、行燈は今呼んでいるものだけで灯す](0062-later-owner-waits.md): 決定
+- [0063 言語の道具を image に焼かず、案件の repo の mise.toml を正にして volume に置く](0063-language-tools-on-volume.md): 決定
+- [0064 tray（セルが出した報告を集めて読む場所）を andon に足す](0064-tray.md): 決定
+- [0065 オーナー待ちがたまっても、新しい課題の起動を止めない](0065-owner-waits-never-stop-launch.md): 決定
+- [0066 成果が報告で PR が無くてもよい課題に、予約キー deliverable の値 report を足す](0066-deliverable-report.md): 決定
+- [0067 オーナーのマージを待つ PR の branch の上で、後ろの課題を起動する](0067-stacked-start.md): 決定
+- [0068 マージの予約を合図に、dispatcher が main を取り込ませてからマージする](0068-reserve-then-update.md): 決定
