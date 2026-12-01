@@ -19,7 +19,7 @@ miss=$(medium_miss package/templates/claude.md package/templates/claude-medium.m
 miss=
 sed 's/--effort medium /--effort high /g' package/templates/claude-medium.md >"$tmp/medium.md"
 [ -n "$(medium_miss package/templates/claude.md "$tmp/medium.md")" ] || miss="$miss [effort を high に戻した]"
-sed 's/裏で走らせ続けない。/裏で走らせない。/' package/templates/claude-medium.md >"$tmp/medium.md"
+sed 's/結果が届くまで PR を出さない。/結果を待たずに PR を出してよい。/' package/templates/claude-medium.md >"$tmp/medium.md"
 [ -n "$(medium_miss package/templates/claude.md "$tmp/medium.md")" ] || miss="$miss [本文を変えた]"
 sed '/^resume: /s/--effort medium /--effort high /' package/templates/claude-medium.md >"$tmp/medium.md"
 [ -n "$(medium_miss package/templates/claude.md "$tmp/medium.md")" ] || miss="$miss [resume だけ high に残した]"

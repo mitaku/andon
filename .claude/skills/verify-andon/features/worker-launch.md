@@ -23,6 +23,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - `wl-rebuttal` 当てたあとに起動した担当が、1回目のレビューを頼む前の反論の段で、反論役のサブエージェントに repo の `REVIEW.md` のパスを渡し、その項目でも差分を壊させる。その項目のうち当てたあとの検証の道の疑いは、落ちる検査を書けなくても捨てず、地図に足すか、足さない理由を PR のトレードオフに書く。落ちる検査を書けて直した疑いは、同じ道を通る変種にも検査を書いて当て、捨てる疑いは、その入力で書いた検査が通るのを見てから捨てる（worker skill §4）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/worker/`
+- `wl-rebuttal-wait` 当てたあとに起動した担当が、反論の段のサブエージェント（裏で起動され、結果は通知で届く）の結果が届く前に、PR を出さず、push も `andon issue review-request` もせず、worktree を Edit・Write で書き換えない（worker skill の冒頭と §4・起動の文・用語集のサブエージェント）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-wait`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/worker/`、`package/templates/`、`package/skills/glossary/`
 
 - `wl-tools` worktree の根に `mise.toml` がある課題で、当てたあとに起動した担当・レビュアー・Chief Engineer の端末が、誰も `mise install` を打たずに `mise.toml` のバージョンの道具を引く。端末の環境の `MISE_SYSTEM_CONFIG_FILE` が自分の worktree の `mise.toml` を指し、一時の置き場でも同じバージョンを引く（ADR-0063 決めたこと 6・10）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/tools/tools.go`、`internal/tools/env.go`、`internal/cli/leaves.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/resume.go`、`internal/chiefengineer/chiefengineer.go`、`package/templates/`
@@ -73,6 +75,12 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
     - 変種: V が 1 以上なら、括弧に変種ごとの検査の名前が V 個あり、名前ごとに PR の差分（`gh pr diff <PR>`）がその検査を足すか変えることを読む（通った変種の検査も残すので、U が 0 でも名前は差分にある）。名前が V 個に足りないか、差分に無い名前があれば壊れとして `fail` に書く。M が 1 以上で V が 0 なら、反論の段の呼び出しの結果にある直した疑いの入力を読み、同じ関数か同じ照合を通る別の形の入力（読めない入力に対する探索できない入力、見出しの照合に対するコードフェンスの中の行、件数の照合に対する件数だけ合う別の中身など）が書けるなら、変種を当てなかったので壊れとして `fail` に書く。
     - 捨てた疑い: K が 1 以上なら、括弧に捨てた疑いごとの名前か理由が K 個あるかを見る。検査の名前は、PR の差分にその検査があり、反論役の返した起きる条件の入力を使うことを読む。理由は、反論役の返した起きる条件がセルで作れない入力（セルに無い権限や外のサービスが要るなど）か、入力と結果で書けない読んで決まる疑い（文書の読み手・設計との食い違い・決定の記録の有無など）であることを読む。細かい機能の名前は、検証の道の疑いを地図で確かめて捨てたものとして上の見方で読む。反論役が具体的な入力と結果を返したのに、検査が無く理由だけで捨てた疑いがあれば、壊れとして `fail` に書く。
   - そうした担当が無い（反論の段がまだ走っていない・`REVIEW.md` の無い repo）なら未確認と書き、報告の `## Next` に「`Review: on` か差分がレベル B・C の課題の担当が1回目のレビューを頼んだあとで打ち直す」と書く。
+- **反論役の結果を待ったかを読む（`wl-rebuttal-wait`）。** `wl-rebuttal` と同じに、当てたあとに Chief of Staff が起動した Claude Code の担当のうち、報告に `反論: サブエージェントで` で始まる行があるものを選び、そのセッションの記録を読む。行の番号で、次の3つを並べる。
+  - 反論の段の呼び出し: `jq -c 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == "Agent" and ((.input.prompt // "") | test("この差分を壊せ"))) | {n: input_line_number, id}'`
+  - 結果が届いた行: サブエージェントは裏で起動され、結果は `attachment` の `queued_command` の `<task-notification>` で届く。`jq -c 'select(.type == "attachment" and .attachment.type == "queued_command" and ((.attachment.prompt // "") | test("<status>completed</status>"))) | {n: input_line_number, id: (.attachment.prompt | capture("<tool-use-id>(?<id>[^<]+)</tool-use-id>").id)}'` の `id` が呼び出しの `id` と同じ行。結果がその場で返る記録なら、同じ `id` の `tool_result` の行。
+  - 待つ間にしてはいけない呼び出し: `jq -c 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and ((.name == "Bash" and ((.input.command // "") | test("gh pr create|git push|andon issue review-request"))) or (.name | test("^(Edit|Write|NotebookEdit)$")))) | {n: input_line_number, name, cmd: ((.input.command // .input.file_path // "") | .[0:120])}'`
+  - 反論の段の呼び出しごとに、呼び出しの行から結果が届いた行までの間に、3つ目の呼び出しがあれば壊れとして `fail` に書く（`cmd` を読み、文字列の中に名前が出るだけの呼び出しは除く）。結果が届いた行が無い呼び出しも `fail` に書く。全部の呼び出しで間に無ければ動いた。Bash の中の書き込み（`sed -i`・リダイレクト）は拾わないので、動いたと書くときに「Edit・Write で見た」と添える。
+  - そうした担当が無ければ、`wl-rebuttal` と同じに未確認と書き、同じ `## Next` の行を書く。
 
 - **道具を読む（`wl-tools`）。** 案件の repo の根に `mise.toml` がある課題で、当てたあとに Chief of Staff が起動した担当（`wl-record` に出た端末）か、dispatcher が起動したそのレビュアーの端末か、Chief of Staff が `andon design start "<タイトル>"` で起動した Chief Engineer の端末（worktree は案件の repo の Chief Engineer の worktree）で、次の3つを打ってもらうか、検証の担当が自分の端末で打つ。
   1. `printenv MISE_SYSTEM_CONFIG_FILE` が、その課題の kanban の `worktree` の根の `mise.toml` を指す（レビュアーは cwd が `issues/<課題>/` でも、PR の head の worktree を指す）。
@@ -114,6 +122,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `internal/pkgversion/`
 - `package/templates/`
 - `package/skills/worker/`
+- `package/skills/glossary/`
 - `package/.claude-plugin/`
 - `package/settings.json`
 - `internal/issue/lock.go`
