@@ -27,7 +27,7 @@ func bdJSON(in, llm int) string {
 }
 
 // baKanban は、振り返りの課題 A-0100 が切った直し A-0101（マージは 5 日前）と、マージの前に before 件・後に after 件の
-// 担当の課題がある偽の記録 を作る。前の課題は実働 10 分・内訳のトークン 100・gate の記録 1 件（fix）・レビュアー 1 人、
+// 担当の課題がある偽の記録を作る。前の課題は実働 10 分・内訳のトークン 100・gate の記録 1 件（fix）・レビュアー 1 人、
 // 後の課題は実働 20 分・トークン 200・gate の記録 1 件（approve）・レビュアー無し。マージから遠い課題ほど値を大きくずらす
 // （近い 30 件だけを数えたかが中央値に出る）。
 func baKanban(t *testing.T, before, after int) (string, time.Time) {
