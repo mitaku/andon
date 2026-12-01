@@ -221,15 +221,17 @@ printf '{"at": "2026-11-21T05:00:00Z", "waiting": "order"}\n' >"$tmp/project/kan
 step "ow-reserved: $sp に予約の控えを置いて andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  slots（控えの後）: $(jq -c .slots "$tmp/step.out" 2>/dev/null)"
 echo "  $sp の行: $(jq -c --arg s "$sp" '[.items[] | select(.id == $s) | {kind, reserved}]' "$tmp/step.out" 2>/dev/null)"
-jq -e --arg s "$sp" --argjson b "${before:-null}" '$b != null
-  and ([.items[] | select(.id == $s and .kind == "merge") | .reserved] == [{at: "2026-11-21T05:00:00Z", waiting: "order"}])
+jq -e --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .reserved] == [{at: "2026-11-21T05:00:00Z", waiting: "order"}]' "$tmp/step.out" >/dev/null \
+  && ok "ow-reserved: $sp のマージの依頼の行は残って予約済み（時刻と order）を持つ" \
+  || fail "ow-reserved: $sp のマージの依頼の行に予約済み（時刻と order）が無い"
+jq -e --argjson b "${before:-null}" '$b != null
   and .slots.reserved == ($b.reserved // 0) + 1 and .slots.waiting == $b.waiting - 1 and .slots.working == $b.working' "$tmp/step.out" >/dev/null \
-  && ok "ow-reserved: $sp のマージの依頼の行は残って予約済み（時刻と order）を持ち、slots.waiting から slots.reserved に移り、working は変わらない" \
-  || fail "ow-reserved: $sp の行に予約済みが無いか、枠が waiting から reserved に移らない"
+  && ok "ow-reserved: 枠は slots.waiting から slots.reserved に 1 移り、working は変わらない" \
+  || fail "ow-reserved: 枠が slots.waiting から slots.reserved に移らないか、working が変わる"
 step "ow-reserved: andon waiting list を打つ（人が読む出力）" "$andon" waiting list
 grep -q '、予約済み 1、' "$tmp/step.out" && grep -qF '。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている' "$tmp/step.out" \
   && ok "ow-reserved: 人が読む出力の枠の行に「予約済み 1」、$sp の行に予約の時刻と待っているものが出る" \
-  || fail "ow-reserved: 人が読む出力に予約済みが出ない"
+  || fail "ow-reserved: 人が読む出力の枠の行か $sp の行に予約済みが出ない"
 rm -f "$tmp/project/kanban/issues/$sp/library/reserved.json"
 
 # ow-anywhere: どこで打っても読む。一時のセルにプロジェクト2つ（x・y）と1つ（solo）を作り、KANBAN_ROOT を外して打つ
