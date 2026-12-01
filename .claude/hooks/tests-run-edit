@@ -12,10 +12,12 @@
 #   3. 書く先のファイルの worktree（上へ辿って最初に .git がある所）が、控えの PWD と同じ（どちらも symlink を解いて比べる）。
 #      PWD の下にあっても、自分の .git（担当の worktree はファイル、clone はディレクトリ）を持つ入れ子の worktree の中は別と見る
 # tests/run を通さずに直に回した台本（hc run・Claude Code の裏の Bash・パイプの途中で打った bash tests/verify-andon.sh など）は鍵を
-# 取らないので、走っている台本も見る。bash は台本を fd 255、dash は fd 10 で開いたまま少しずつ読む。/proc の中で、実行ファイルが
-# シェル（SHELLS）のプロセスが fd 10 以上で開いている普通のファイルのうち、その worktree（上の 3 と同じ見方）が書く先の worktree と
-# 同じものがあれば断る。起動の形や cwd に依らず、別の worktree・入れ子の worktree の台本と、シェルでないプロセスが開いたファイルと、
-# 台本を持たないシェル（bash -c・cwd が worktree の中の対話のシェル）は数えない。
+# 取らないので、走っている台本も見る。bash は台本を fd 255（開いている数の上限が 256 より小さければ上限の1つ下）、dash などほかの
+# シェルは fd 10 で開いたまま少しずつ読む。標準入力から読む台本（bash -s < 台本）は fd 0。/proc の中で、実行ファイルがシェル
+# （SHELLS）のプロセスが、その台本の fd か fd 0 で開いている普通のファイルのうち、その worktree（上の 3 と同じ見方）が書く先の
+# worktree と同じものがあれば断る。起動の形や cwd に依らず、別の worktree・入れ子の worktree の台本と、シェルでないプロセスが
+# 開いたファイルと、台本を持たないシェル（bash -c・cwd が worktree の中の対話のシェル・bash が exec 10< で開いただけのファイル）は
+# 数えない。cat 台本 | bash のように中身をパイプで渡した回は、シェルの fd がパイプなので見ない。
 # 鍵のファイルが無い・控えが読めない・入力が JSON でない・書く先のパスが無いときは、見るものが無いので何も出さずに通す。
 # 走れないときも通す側に倒す（例外は通す。python3 が無いときは settings の command が通す）。止める側に倒すと、壊れたフックが
 # どの書き込みも止めてしまう。Bash の書き込みと Codex には効かない。
@@ -110,6 +112,21 @@ def strip_deleted(link):
     return link[:-len(DELETED)] if link.endswith(DELETED) else link
 
 
+def bash_script_fds(pid):
+    """bash が台本を開く fd。開いている数の上限（soft）より下で一番上の fd で、上限が 256 以上なら 255。"""
+    out = {255}
+    try:
+        with open(f"/proc/{pid}/limits", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("Max open files"):
+                    soft = line.split()[3]
+                    if soft.isdigit() and 10 < int(soft) <= 256:
+                        out.add(int(soft) - 1)
+    except OSError:
+        pass
+    return out
+
+
 def script_in(root):
     """root の worktree の中の台本を開いて走っているシェルの (pid, 台本のパス)。無ければ None。"""
     me = os.getpid()
@@ -125,10 +142,12 @@ def script_in(root):
             fds = os.listdir(f"/proc/{pid}/fd")
         except OSError:
             continue  # 終わった・ほかの利用者のプロセス
-        if os.path.basename(exe) not in SHELLS:
+        name = os.path.basename(exe)
+        if name not in SHELLS:
             continue
+        want = {"0"} | ({str(n) for n in bash_script_fds(pid)} if name == "bash" else {"10"})
         for fd in fds:
-            if not fd.isdigit() or int(fd) < 10:
+            if fd not in want:
                 continue
             link = f"/proc/{pid}/fd/{fd}"
             try:

@@ -239,6 +239,15 @@ stop
 start bash "$tmp/link/tests/slow.sh"
 deny "symlink を通したパスで回した台本" "$tmp/none.lock" Edit "$tmp/wt/tests/slow.sh"
 stop
+start sh -c 'exec bash -s -- --shape <"$1"' _ "$tmp/wt/tests/slow.sh"
+deny "標準入力から bash -s で読ませた台本" "$tmp/none.lock" Edit "$tmp/wt/AGENTS.md"
+stop
+start sh -c 'exec sh <"$1"' _ "$tmp/wt/tests/slow.sh"
+deny "標準入力から sh（dash）で読ませた台本" "$tmp/none.lock" Edit "$tmp/wt/AGENTS.md"
+stop
+start bash -c 'ulimit -n 64 && exec bash "$1"' _ "$tmp/wt/tests/slow.sh"
+deny "開いている数の上限が 256 より小さい bash の台本（fd 255 でない）" "$tmp/none.lock" Edit "$tmp/wt/tests/slow.sh"
+stop
 # 別の worktree・入れ子の worktree の台本は数えない
 start bash "$tmp/wt-2/tests/slow.sh"
 pass "名前の頭が同じ別の worktree で台本が走る" "$tmp/none.lock" Edit "$tmp/wt/tests/a.sh"
@@ -263,6 +272,11 @@ sh -c 'cd "$1" && exec bash -c "trap '\''kill \$c; exit 0'\'' TERM; sleep 300 & 
 holders+=("$!")
 for i in $(seq 100); do [ "$(readlink "/proc/${holders[-1]}/cwd" 2>/dev/null || true)" = "$(cd "$tmp/wt" && pwd -P)" ] && break; sleep 0.1; done
 pass "台本を持たないシェル（bash -c）の cwd が worktree の中" "$tmp/none.lock" Edit "$tmp/wt/tests/a.sh"
+stop
+bash -c 'exec 10<"$1"; trap "kill \$c; exit 0" TERM; sleep 300 & c=$!; wait' _ "$tmp/wt/tests/a.sh" &
+holders+=("$!")
+for i in $(seq 100); do [ -n "$(readlink "/proc/${holders[-1]}/fd/10" 2>/dev/null || true)" ] && break; sleep 0.1; done
+pass "台本を持たない bash（bash -c）が worktree のファイルを exec 10< で開いている" "$tmp/none.lock" Edit "$tmp/wt/AGENTS.md"
 stop
 
 exit "$fail"
