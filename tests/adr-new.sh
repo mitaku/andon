@@ -39,6 +39,7 @@ adr 0002 second "$seed"
 printf '# 決定の記録\n\n## 14. 凍結した ADR の表\n\n| 日付 | 決定 | 出典 |\n|---|---|---|\n' >"$seed/docs/decisions.md"
 printf '# 変更の記録\n\n## v0.0.1 — 2026-01-01\n\n- 作り物\n' >"$seed/CHANGELOG.md"
 printf '# ADR\n\n## 一覧\n' >"$seed/docs/adr/README.md"
+printf '# 設計\n' >"$seed/docs/design.md" # tests/adr-index.sh が日付つきのオーナーの決定を読む
 bash tests/adr-index.sh --root "$seed" --write-list || { echo "FAIL 作り物の一覧を書けない" >&2; exit 1; }
 bash tests/adr-index.sh --root "$seed" >/dev/null || { echo "FAIL 作り物の main の木が tests/adr-index.sh を通らない" >&2; bash tests/adr-index.sh --root "$seed" >&2; exit 1; }
 

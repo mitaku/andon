@@ -278,7 +278,7 @@ mattpocock の chief-of-staff は「spec を書く（to-spec）・tickets に切
 ## 出典（repo の中の文書・外の URL・オーナーの発言の日付だけ。セルの wiki や kanban は指さず中身を写す。タイトルにも課題番号を書かない。[ADR-0026](adr/0026-pr-rules-for-outside-readers.md)）
 ```
 
-置き場: 案件の repo の `docs/` に PR（案件のマスタ〈用語・合意事項〉があれば「合意事項」としてマスタへ。用語の増減は案件の用語集へ。§6 問い21）。**Andon 自身の設計は ADR** `docs/adr/NNNN-<タイトルの英字>.md`（4桁の通し番号。先頭の状態行は `提案`／`決定（日付）`／`覆された → ADR-NNNN`。中身の形は上のとおりで、受け入れ条件と切る案が ADR の「結果」に当たる。構造が変わる覆しは新しい ADR、小さな改めは同じ ADR の「決めたこと」に下から足す。オーナーの決定 2026-11-05。最初の ADR は [adr/0001-skills-distribution.md](adr/0001-skills-distribution.md)）。決定の記録には ADR 1本につき1件（要点と番号）を [decisions/](decisions/) に1ファイルで足し、各決定を写し直さない（書き方は [decisions.md](decisions.md) の冒頭）。受け入れ条件の継ぎ目は to-spec の「seams before prose」のとおり: 既存の継ぎ目を優先し、できるだけ高く、できるだけ少なく。
+置き場: 案件の repo の `docs/` に PR（案件のマスタ〈用語・合意事項〉があれば「合意事項」としてマスタへ。用語の増減は案件の用語集へ。§6 問い21）。**Andon 自身の設計は ADR** `docs/adr/NNNN-<タイトルの英字>.md`（4桁の通し番号。先頭の状態行は `提案`／`決定（日付）`／`覆された → ADR-NNNN`。中身の形は上のとおりで、受け入れ条件と切る案が ADR の「結果」に当たる。構造が変わる覆しは新しい ADR、小さな改めは同じ ADR の「決めたこと」に下から足す。オーナーの決定 2026-11-05。最初の ADR は [adr/0001-skills-distribution.md](adr/0001-skills-distribution.md)）。決定の記録には ADR 1本につき1件（要点と番号）を [decisions/](decisions/) に1ファイルで足し、各決定を写し直さない（書き方は [decisions.md](decisions.md) の冒頭）。「決めたこと」に後の日付で足す小さな改めも、その日付で1件足す。受け入れ条件の継ぎ目は to-spec の「seams before prose」のとおり: 既存の継ぎ目を優先し、できるだけ高く、できるだけ少なく。
 
 **ADR の決定の索引と書き分け**（[ADR-0033](adr/0033-adr-inventory-and-slimming.md) 決めたこと 3・4・5。決まりの写しは Chief Engineer の skill の「文書の形」）:
 
@@ -286,7 +286,7 @@ mattpocock の chief-of-staff は「spec を書く（to-spec）・tickets に切
 - **索引は 4 列の表**（`| # | 何を決めたか | 今の正 | 今 |`）。`#` は「決めたこと」の番号と同じ並びで、受け入れ条件と決定の中の小番号は並べない。「何を決めたか」は見出しの写しでなく短い 1 文（目安は 60 字まで）。「今の正」は repo の中のパス（節があれば節まで）で、正の場所が repo に無い決定は「この ADR」。「今」は 生きている・覆された（どこが覆したかを添える）・役目を終えた・まだ実装していない の 4 つの語のどれか。
 - **「決めたこと」の 1 件は、決定の 1〜2 文・理由・捨てた案を先に書く。** 表・JSON の例・手順は、その下に「細部:」と断って分ける。節の並びと見出しは上の形のまま。
 - **実装が済んだら、索引の行だけを直す。** 実装の PR が、その決定の行の「今の正」と「今」を埋める。本文は畳まない。担当の側の決まりは worker skill §3。
-- 索引が「決めたこと」の番号と repo のパスに合い、同じ番号の ADR が 2 本無く、ADR ごとに状態行と決定の記録があり、[adr/README.md](adr/README.md) の一覧の見出しのバージョンが CHANGELOG の一番上のバージョンと同じことは `tests/adr-index.sh` が見る。
+- 索引が「決めたこと」の番号と repo のパスに合い、同じ番号の ADR が 2 本無く、ADR ごとに状態行と決定の記録があり、日付つきで足した決定（ADR の改めと、この文書に書いたオーナーの決定）にその日付の決定の記録があり、[adr/README.md](adr/README.md) の一覧の見出しのバージョンが CHANGELOG の一番上のバージョンと同じことは `tests/adr-index.sh` が見る。
 
 **Chief of Staff への渡し方**（kanban 経由。約束は [contract.md](contract.md) §4・§8。新しい約束は足さない）:
 
