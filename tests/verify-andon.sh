@@ -906,6 +906,49 @@ EOF
   [ "$jrc" = 3 ] || die "worker-launch: 記録に無い commit で終了コード $jrc（3 でない）: $jout"
   ok "verify-andon: 記録を読む道は、検証する commit が当たっていた間を次に当てた時刻まで読み、前のバージョンの記録や記録に無い commit は未確認の 3 で終わる"
 
+  # dn-signal: release は通知の detail でだけ言う。届けた記録は detail を持たず、信号の記録（signals.json）は今の状態なので証拠にしない。
+  # 今当たっている beef02 の間（00:10 から）を読む。届けた通知 00:12 があるので、dn-delivered は 0 で終わる
+  sha=0123456789abcdef0123456789abcdef01234567 d=$c/state/andon/dispatcher
+  echo "{\"signals\": [{\"source\": \"github-ci\", \"key\": \"k\", \"url\": \"https://example.com/r/1\", \"last_seen\": \"2026-01-01T00:12:00Z\", \"release\": \"$sha\"}]}" >"$d/v.signals.json"
+  sigrec() { echo "{\"at\": \"$1\", \"issue\": null, \"kind\": \"signal\", \"detail\": {\"source\": \"github-ci\", \"key\": \"k\", \"url\": \"https://example.com/r/1\", \"title\": \"t\", \"weight\": \"now\"$2}}" >"$d/v.recorded.jsonl"; }
+  echo '{"at": "2026-01-01T00:12:00Z", "project": "v", "acked": true, "news": [{"kind": "signal"}]}' >"$d/v.delivered.jsonl"
+  : >"$d/v.recorded.jsonl"; journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -qF 'note dn-signal: 当てたあとの通知 signal は 1 件あるが' <<<"$jout" && ! grep -qF 'ok   dn-signal' <<<"$jout" \
+    || die "dn-signal: 届けた通知 signal だけで detail が無いのに、信号の記録の release で ok にする（$jrc）: $jout"
+  sigrec 2026-01-01T00:12:00Z ''; journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -qF 'note dn-signal' <<<"$jout" && ! grep -qF 'ok   dn-signal' <<<"$jout" \
+    || die "dn-signal: 通知の detail から release が抜けたのに、信号の記録の release で ok にする（$jrc）: $jout"
+  sigrec 2026-01-01T00:12:00Z ", \"release\": \"$sha\""; journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -qF 'ok   dn-signal' <<<"$jout" || die "dn-signal: 通知の detail に release が載ったのに ok にならない（$jrc）: $jout"
+  sigrec 2026-01-01T00:12:00Z ', "release": "abc"'; journey dispatcher-news
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-signal' <<<"$jout" || die "dn-signal: 通知の release が 40 桁の commit でないのに落ちない（$jrc）: $jout"
+  sigrec 2026-01-01T00:05:00Z ", \"release\": \"$sha\""; journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -qF 'note dn-signal' <<<"$jout" && ! grep -qF 'ok   dn-signal' <<<"$jout" \
+    || die "dn-signal: 検証する間の前（00:05）の通知の release で ok にする（$jrc）: $jout"
+  rm -f "$d/v.signals.json"
+  # 後の場面のために、通知の記録を場面の前の形に戻す
+  echo '{"at": "2026-01-01T00:12:00Z", "project": "v", "acked": true, "news": [{"issue": "V-0001", "kind": "review"}]}' >"$d/v.delivered.jsonl"
+  echo "{$at, \"issue\": \"V-0001\", \"kind\": \"review\"}" >"$d/v.recorded.jsonl"
+  ok "verify-andon: dn-signal は、通知の detail に載った release だけで ok にし、届けた記録だけ・detail に無い・間の外なら未確認、40 桁でなければ落ちる"
+
+  # dn-idle の paused: 道はルーチンの paused を dispatcher（internal/dispatcher/idle.go の routineOn）と同じに読む。dispatcher が撃つのは、
+  # paused が無いか YAML の真偽値の false（注釈は外す）のときだけ。注釈つきの true・引用符の文字列・True・null・no は撃たない。
+  # 撃たないなら行は paused=true で、撃てるルーチンが無いので note を出す。撃つなら paused=false で、その note を出さない
+  pzk=$c/ws/projects/pz/kanban; mkdir -p "$pzk/routines" "$pzk/issues" || die "paused の場面の kanban が作れない"
+  pzr() { printf 'title: 夜の点検\nidle_hours: 6\n%s\n' "$1" >"$pzk/routines/nightly.yaml"; journey dispatcher-news; }
+  for v in 'paused: true # 注釈' 'paused: "false"' 'paused: True' "paused: 'false'" 'paused: TRUE' 'paused: ~' 'paused:' 'paused: no' 'paused: false#x'; do
+    pzr "$v"
+    grep -qF 'pz: nightly idle_hours=6 paused=true open=[] fired=[]' <<<"$jout" && grep -qF 'note dn-idle: 空きで撃てるルーチンが無い' <<<"$jout" \
+      || die "dn-idle: dispatcher が撃たない「$v」を、撃てる paused=false と読む（$jrc）: $jout"
+  done
+  for v in 'paused: false # 注釈' $'paused: false\t# 注釈' 'paused: False' 'paused: FALSE' 'paused: false' ''; do
+    pzr "$v"
+    grep -qF 'pz: nightly idle_hours=6 paused=false open=[] fired=[]' <<<"$jout" && ! grep -qF 'note dn-idle: 空きで撃てるルーチンが無い' <<<"$jout" \
+      || die "dn-idle: dispatcher が撃つ「$v」を、撃たない paused=true と読む（$jrc）: $jout"
+  done
+  rm -rf "${pzk%/kanban}"
+  ok "verify-andon: dn-idle の段は、ルーチンの paused を dispatcher と同じに読み、注釈つきの true・引用符の \"false\"・True では撃たず、注釈つきの false では撃つ"
+
   # wl-resume: resume で起動した端末の最初のメッセージの最後の段落が [resume] で始まるか。今当たっている beef02（00:10 から）の間の起動 1 件を差し替えて見る
   wl() { # wl <起動の記録の行> <セッションの記録の行…>: 起動の記録と sess を置き換えて worker-launch を動かす
     echo "$1" >"$lib/launches.jsonl"; shift
@@ -1040,6 +1083,34 @@ EOF
     || die "dispatcher-news: 印が owner の gate の問いの答えを落とした記録で dn-corrections が落ちない（照らす条件 dn-corrections 2。$jrc）: $jout"
   rm -rf "$dcp"
   ok "verify-andon: dispatcher-news の dn-corrections は、印が machine の答えを載せるか、印が owner の gate の問いの答えを落とした手直しの記録で落ちる"
+  # dn-corrections の間: 道は検証する間（dispatcher が切り替わった時刻から、次に切り替わった時刻の前まで）に書いた手直しの記録だけを、
+  # 種類ごとの数と human_commits の数つきで出す。c0ffee（00:00 から 00:10 の前まで）を検証し、間の中の 00:05（E-0001）、間の前の 23:55（E-0002）、
+  # 次に当てた 00:10 ちょうど（E-0003）、時刻の無い前の形（E-0004）の記録を置く
+  dpp=$c/ws/projects/dp
+  mkdir -p "$dpp" && (cd "$dpp" && "$kanban" init --prefix E >/dev/null) || die "dn-corrections の間の場面の kanban が作れない"
+  for n in 1 2 3 4; do KANBAN_ROOT=$dpp HC_TERMINAL_ID=tc "$kanban" add "手直しの記録 $n" >/dev/null || die "dn-corrections の間の場面の課題が足せない"; done
+  hcm() { printf '{"sha": "%040d", "headline": "直した", "files": ["a.go"]}' "$1"; } # hcm <番号>: human_commits の1件
+  dpc="[{\"kind\": \"answer\", \"question\": 1, \"decision_kind\": \"line\", \"recommended\": \"直させる\", \"picked\": \"マージする\"},
+    {\"kind\": \"pr\", \"comments\": [], \"human_commits\": [$(hcm 1), $(hcm 2)]}, {\"kind\": \"pr\", \"comments\": [], \"human_commits\": [$(hcm 3)]},
+    {\"kind\": \"override\", \"finding\": {\"severity\": \"major\", \"file\": \"a.go\", \"line\": 1}, \"reason\": \"見送った\"}]"
+  for e in 1:2026-01-01T00:05:00Z 2:2025-12-31T23:55:00Z 3:2026-01-01T00:10:00Z 4:; do
+    mkdir -p "$dpp/kanban/issues/E-000${e%%:*}/library" || die "dn-corrections の間の場面の置き場が作れない"
+    if [ -n "${e#*:}" ]; then echo "{\"at\": \"${e#*:}\", \"corrections\": $dpc}"; else echo "{\"corrections\": $dpc}"; fi >"$dpp/kanban/issues/E-000${e%%:*}/library/corrections.json"
+  done
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey dispatcher-news
+  grep -qF '| E-0001: {"at":"2026-01-01T00:05:00Z","kinds":{"answer":1,"override":1,"pr":2},"human_commits":3}' <<<"$jout" \
+    && grep -qF 'ok   dn-corrections: 当てたあとに手直しの記録を 1 件書き' <<<"$jout" \
+    || die "dispatcher-news: 検証する間の中の手直しの記録を、種類ごとの数と human_commits の数つきで 1 件と出さない（$jrc）: $jout"
+  ! grep -qE '\| E-000[234]: ' <<<"$jout" || die "dispatcher-news: 検証する間の外か時刻の無い手直しの記録を、dn-corrections に出す（$jrc）: $jout"
+  # 間の外の記録だけなら、手直しの記録は無いと読んで未確認にする
+  rm -f "$dpp/kanban/issues/E-0001/library/corrections.json"
+  VERIFY_COMMIT=c0ffee journey dispatcher-news
+  grep -qF 'note dn-corrections: 当てたあとに書いた手直しの記録が無い' <<<"$jout" && ! grep -qF 'ok   dn-corrections' <<<"$jout" \
+    || die "dispatcher-news: 検証する間の外の手直しの記録だけで、dn-corrections を未確認にしない（$jrc）: $jout"
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x"}\n' >"$c/pkg/applied.json"
+  rm -rf "$dpp"
+  ok "verify-andon: dispatcher-news の dn-corrections は、検証する間に書いた手直しの記録だけを、種類ごとの数と human_commits の数つきで出す"
   # gt-record は、積んだ課題の前の PR 待ち（behind。ADR-0067 決めたこと 8）の記録を形の違う記録と読まない。知らない判定では落ちる（当たる場合）
   why='["前の課題 G-0009 の PR がまだ main に入っていない", "base が既定ブランチでない"]'
   GST=review gsetup "" "" behind "$why"
@@ -1676,7 +1747,6 @@ if [ "$self" = true ] || [ "$deep" = false ]; then
 bt_generated bt_managed bt_tray
 cr_exists_refuse cr_list cr_role_refuse
 dg_build dg_build_refuse dg_check_refuse dg_collect dg_later dg_send dg_tray dg_tray_old dg_tray_remote
-dn_signal
 hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
