@@ -178,6 +178,7 @@ func QueueNext(es []QueueEntry, mainFailing bool, now time.Time, limit int) (str
 	})
 	waiting := map[string]string{}
 	busy := false
+	var cands, again []QueueEntry
 	for _, e := range es {
 		switch {
 		case e.Conflict:
@@ -189,17 +190,22 @@ func QueueNext(es []QueueEntry, mainFailing bool, now time.Time, limit int) (str
 			}
 			at, err := time.Parse(time.RFC3339, since)
 			if err != nil || now.Sub(at) >= time.Duration(limit)*time.Minute {
-				waiting[e.ID] = "" // 待つ上限を過ぎた。列を止めない
+				// 待つ上限を過ぎた。列を止めない。取り込みを打ったのに head が動かないまま過ぎた PR（GitHub の側の取り込みが失敗した）は、
+				// 列の後ろに回して打ち直す。外すと、予約が生きたまま二度と取り込まれず、黙って止まり続ける
+				if e.Behind && e.Ready && e.Updated != "" && e.From == e.Head {
+					again = append(again, e)
+					continue
+				}
+				waiting[e.ID] = ""
 				continue
 			}
 			waiting[e.ID], busy = WaitChecks, true
+		default:
+			cands = append(cands, e)
 		}
 	}
 	next := ""
-	for _, e := range es {
-		if _, ok := waiting[e.ID]; ok {
-			continue
-		}
+	for _, e := range append(cands, again...) {
 		switch {
 		case busy:
 			waiting[e.ID] = WaitOrder

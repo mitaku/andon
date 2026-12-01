@@ -162,6 +162,16 @@ grep -qE '人|オーナー' <<<'andon gate: **人の判断が要る変更です*
 ! grep -E '人|オーナー' "$tmp/gh/bodies" || die "コメントに役の語: $(cat "$tmp/gh/bodies")"
 ! grep 'status ' "$tmp/gh/posted" | grep -E '人|オーナー' || die "status の説明文に役の語: $(cat "$tmp/gh/posted")"
 ok 'needs_human: コメントの見出しは「メンテナーの判断が要る変更です」で、コメントと status に「人」「オーナー」が出ない（ADR-0036 A4）'
+# ADR-0068 受け入れ条件 10: オーナー待ち（needs_human）の緑の印も、初めて通す head なら書く前に予約を外す。外さないと、判定の前に入った
+# 予約で、オーナーが問いを見ないまま GitHub がマージする
+reserve() { jq '.autoMergeRequest = {enabledAt: "2026-12-01T00:00:00Z"}' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"; }
+lineof() { { grep -n "$1" "$tmp/gh/posted" || true; } | sed -n '1s/:.*//p'; }   # 当たらなければ空（pipefail で黙って落ちない）
+rm -f "$rec" "$tmp/gh/posted"; reserve
+got=$(gate "$id"); expect 4 needs_human 'delegation: merge=none < tier B'
+dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$head .*state=success")
+[ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
+    die "初めて通す head のオーナー待ちの緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"
+ok 'needs_human: 初めて通す head に緑の印を書く前に予約を外す（ADR-0068 受け入れ条件 10）'
 
 # 2a. base と作者は checks と同じ GraphQL の既定ブランチ・viewer と比べる（REST の repos/<slug>・user は打たない。打てば偽の gh が 99 で落ちる）
 cp "$tmp/gh/view.json" "$tmp/view0.json"
@@ -420,10 +430,8 @@ ob=$(git -C "$tmp/origin" symbolic-ref --short HEAD)   # origin の PR の branc
 f=$(git -C "$tmp/origin" diff-tree --no-commit-id --name-only -r "$head" | sed -n 1p)
 rep0=$head
 # 受け入れ条件 10: 初めて通す head に緑の印を書く前に、予約を外す（外す呼び出しが印を書く呼び出しより前）
-reserve() { jq '.autoMergeRequest = {enabledAt: "2026-12-01T00:00:00Z"}' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"; }
 rm -f "$lib/gate/$rep0.json" "$tmp/gh/posted"; reserve
 got=$(gate "$id"); expect 0 approve   # 報告の commit の判定を書く（引き継ぐ元）
-lineof() { { grep -n "$1" "$tmp/gh/posted" || true; } | sed -n '1s/:.*//p'; }   # 当たらなければ空（pipefail で黙って落ちない）
 dl=$(lineof '^disable$'); sl=$(lineof "status .*statuses/$rep0 .*state=success")
 [ -n "$dl" ] && [ -n "$sl" ] && [ "$dl" -lt "$sl" ] && jq -e 'has("autoMergeRequest") | not' "$tmp/gh/view.json" >/dev/null ||
     die "初めて通す head の緑の印の前に予約を外していない: $(cat "$tmp/gh/posted")"

@@ -88,6 +88,12 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 	if mok && m.Sha == v.Head && c.decidedThisRound(v.Head) {
 		decided = m.Decision
 	}
+	// dispatcher が自分でマージする approve（merge: auto）は、merge の記録の approved が立っている間、decision を空にしたまま
+	// マージに進む（打ち直しを待つ・regate）。この間も今の回の approve として読む（ADR-0068 決めたこと 7・9）
+	autoApproved := mok && m.Approved != "" && m.Merged == "" && m.Sha == v.Head && contract.IsSHA(m.Sha)
+	if decided == "" && autoApproved {
+		decided = "approve"
+	}
 	engineer := c.issue.Str("profile") == "chief-engineer"
 	_, held, herr := c.l.Hold(rows, logErr, c.issue)
 	held = held || herr != nil // 止めを読めなければ止めているものとして扱う（予約を残さない側）
@@ -126,9 +132,9 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 	case alive:
 		q.Order, q.Reserved = v.ReservedAt, true
 		q.Ready = engineer || decided == "approve" || decided == "needs_human"
-	case review && !held && mok && m.Approved != "" && m.Merged == "" && m.Decision == "approve" && m.Sha == v.Head:
+	case review && !held && autoApproved:
 		// dispatcher が自分でマージする approve の PR も列に入る（ADR-0068 決めたこと 7・9）
-		q.Order, q.Ready = m.Approved, decided == "approve"
+		q.Order, q.Ready = m.Approved, true
 	default:
 		return
 	}

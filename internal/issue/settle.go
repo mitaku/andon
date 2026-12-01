@@ -271,6 +271,7 @@ func (c *ctx) closeAndFinish(pr string, stderr io.Writer) string {
 	if err := allowed("finish", c.id, c.issue.Str("status")); err != nil {
 		return err.Error()
 	}
+	c.merged = true
 	if err := c.finish(stderr); err != nil {
 		return err.Error()
 	}

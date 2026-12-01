@@ -1358,6 +1358,7 @@ case "\$*" in
     jq -n --arg h "\$(cat "$q/\$3.head")" --argjson a "\$a" --arg m "\$m" '{state: "OPEN", mergeCommit: null, headRefOid: \$h, statusCheckRollup: [],
       headRefName: "x", isCrossRepository: false, baseRefName: "main", autoMergeRequest: \$a, mergeable: \$m}' ;;
   "pr view "*" --repo example/app --json autoMergeRequest")
+    [ ! -f "$q/\$3.viewfail" ] || { echo "HTTP 502" >&2; exit 1; }
     if [ -f "$q/\$3.auto" ]; then jq -n --arg t "\$(cat "$q/\$3.auto")" '{autoMergeRequest: {enabledAt: \$t}}'; else echo '{"autoMergeRequest": null}'; fi ;;
   "pr merge "*" --repo example/app --disable-auto") rm -f "$q/\$3.auto" ;;
   "api repos/example/app/compare/"*) h=\${2#repos/example/app/compare/}; h=\${h%%...*}
@@ -1475,13 +1476,36 @@ grep -qx "pr merge 71 --repo example/app --disable-auto" "$q/calls" && ! grep -q
     die "review のあと予約された文書の PR に取り込みを打たない: $(grep update-branch "$q/calls")"
 for i in "$q71" "$q72"; do as t5 kanban done "$i" >/dev/null; done
 ok 'settle: Chief Engineer の文書の PR は、review に入る前の予約を外し、review に入ったあとの予約なら取り込みを打つ（受け入れ条件 12）'
+# 決めたこと 7: dispatcher が自分でマージする approve（merge の記録の approved が立ち、decision はマージの間は空）の PR も列に入る。
+# 予約より先に approve した PR に先に打ち、後に予約した PR は順を待つ（settle の記録の queue.waiting が order。受け入れ条件 16 の通知の止め）
+q91=$(qissue 'dispatcher がマージする PR' 91); q92=$(qissue '後に予約した PR' 92)
+echo 2026-12-01T06:10:00Z > "$q/92.auto"
+for n in 91 92; do touch "$q/behind-$(cat "$q/$n.head")"; done
+row=$(jq -s --arg t "$q91" '[to_entries[] | select(.value.id == $t and .value.change.status == "review")] | last | .key + 1' kanban/log.jsonl)
+jq --arg t "$q91" --argjson r "$row" --arg h "$(cat "$q/91.head")" '.[$t] = {row: $r, sha: $h, approved: "2026-12-01T06:00:00Z"}' "$qmerge" > "$qmerge.new" && mv "$qmerge.new" "$qmerge"
+qpass "$q92" 92; n=$(nupd)
+qpass1 "$q92" "$q91" "$q92" "$q91"
+[ "$(nupd)" = $((n + 1)) ] && grep -qx "api -X PUT repos/example/app/pulls/91/update-branch -f expected_head_sha=$(cat "$q/91.head")" "$q/calls" ||
+    die "dispatcher がマージする approve の PR に取り込みを打たない: $(grep update-branch "$q/calls")"
+jq -e --arg a "$q91" --arg b "$q92" '.[$a].queue.waiting == "checks" and .[$b].queue.waiting == "order"' "$qsettled" >/dev/null && [ "$(waiting_of "$q92")" = order ] ||
+    die "列の待ちが違う: $(jq -c --arg a "$q91" --arg b "$q92" '[.[$a].queue, .[$b].queue]' "$qsettled")"
+for i in "$q91" "$q92"; do as t5 kanban done "$i" >/dev/null; done
+ok 'settle: dispatcher が自分でマージする approve の PR も列に入り、先に approve した PR に取り込みを打ち、後に予約した PR は順を待つ（決めたこと 7・受け入れ条件 16）'
 # 受け入れ条件 11: マージせずにやめる andon issue finish は、PR の予約を外す呼び出しを打ち、予約の控えを消す
 q81=$(qissue 'やめる PR' 81); echo 2026-12-01T05:00:00Z > "$q/81.auto"; echo '{"at": "2026-12-01T05:00:00Z"}' > "kanban/issues/$q81/library/reserved.json"
 "$andon" issue finish "$q81" > "$q/finish" || die "予約のある課題を finish できない: $(cat "$q/finish")"
 grep -qx "pr merge 81 --repo example/app --disable-auto" "$q/calls" && [ ! -e "kanban/issues/$q81/library/reserved.json" ] && grep -q "予約を外した" "$q/finish" ||
     die "finish が予約を外さない・控えが残る: $(cat "$q/finish")"
+# 予約を確かめられなければ（GitHub が答えない）片付けずに止まる。done にすると settle が PR を読まなくなり、やめた変更が予約でマージされる
+q82=$(qissue '予約を確かめられない PR' 82); echo 2026-12-01T05:00:00Z > "$q/82.auto"; touch "$q/82.viewfail"
+! "$andon" issue finish "$q82" > "$q/finish" 2>&1 && grep -q "PR https://github.com/example/app/pull/82 の予約を確かめられない" "$q/finish" ||
+    die "予約を確かめられないのに finish が片付けた・理由を出さない: $(cat "$q/finish")"
+[ "$(kanban show "$q82" --json | jq -r .issue.status)" = review ] || die "予約を確かめられないのに done にした"
+rm "$q/82.viewfail"
+"$andon" issue finish "$q82" > "$q/finish" || die "確かめられるようになっても finish できない: $(cat "$q/finish")"
+grep -qx "pr merge 82 --repo example/app --disable-auto" "$q/calls" || die "打ち直した finish が予約を外さない"
 gh_restore
-ok 'finish: マージせずにやめる課題の PR の予約を外し、予約の控えを消す（受け入れ条件 11）'
+ok 'finish: マージせずにやめる課題の PR の予約を外し、予約の控えを消す。予約を確かめられなければ片付けずに止まる（受け入れ条件 11）'
 
 # andon issue board・history（ADR-0059 受け入れ条件 5）: 切り離した kanban に本物の kanban でいろいろなキーを持つ課題を作り、
 # 全部の課題より前の --since の board の issues が kanban list --json --all と同じであることを見る（2 つを jq -S で比べる）
