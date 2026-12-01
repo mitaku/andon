@@ -24,7 +24,8 @@ transitions:
   - { from: watching, to: watching, on: "PR に予約があるが生きていてはいけない（review でない・止めている・gate が今の head を通していない・Chief Engineer の文書の PR が review に入る前の予約）。gh pr merge --disable-auto で外し、予約の控えを消す（ADR-0068 決めたこと 11）", by: machine, command: andon issue settle }
   - { from: watching, to: queued, on: "予約が生きている（gate が今の head か取り込みの元の head を通している）か、merge: auto の approve でマージに進み始めた", by: machine, command: andon issue settle }
   - { from: queued, to: queued, on: "列の中に取り込みの検査を待つ PR が無く、この PR が遅れていて衝突していず、順が一番前で、仕組みが働く repo で、既定の branch の先頭の必須の checks が落ちていない。update-branch に今の head を expected_head_sha で渡して取り込ませる（ADR-0068 決めたこと 6・7）", by: machine, command: andon issue settle }
-  - { from: queued, to: watching, on: "予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった", by: machine, command: andon issue settle }
+  - { from: queued, to: queued, on: "dispatcher が自分でマージする approve の PR に取り込みを打って head が動き、gate がまだ取り込んだ head を判定していない（列に残り、取り込みを打ってよい印 Ready を立てない。ほかの PR に取り込みを打たない。ADR-0068 決めたこと 9）", by: machine, command: andon issue settle }
+  - { from: queued, to: watching, on: "予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった（回し直した gate が approve のほかを決めた）", by: machine, command: andon issue settle }
   - { from: queued, to: merged, on: "予約のとおり GitHub がマージした・dispatcher がマージした", by: machine }
   - { from: queued, to: closed, on: "CLOSED になった（GitHub が予約を外す）", by: person }
   - { from: watching, to: merged, on: "MERGED になった（dispatcher の gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていたときも）", by: person }

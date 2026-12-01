@@ -15,8 +15,10 @@ states:
     title: approve（merge auto・委譲の範囲内。記録だけにしてマージに進む。マージの直前に読み直して変わっていれば、base が動いてマージが通らなければ、決めずに回し直す。Approved は回し直しても測り直さない）
     record: merge:Approved
   - id: stuck
-    title: approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved では二度届けない）
+    title: approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved と head では二度届けない。列で順を待つ間と、dispatcher の取り込みのあと取り込んだ head の検査を待つ間は届けない。ADR-0068 決めたこと 7・9）
     record: dispatcher:Stuck
+  - id: update-wait
+    title: approve だが、仕組みが働く repo で PR が既定の branch より遅れていて、gh pr merge を打たずに列で取り込みを待つ（Decision は approve、Approved は残す。merge の出力の state は queued。ADR-0068 決めたこと 9）
   - id: held
     title: approve だがマージしない（merge person・委譲の外。オーナーのマージの見張りへ）
   - id: on-hold
@@ -51,9 +53,12 @@ transitions:
   - { from: approved, to: merged, on: "マージして片付ける（直前に読み直して判定した head だけ。§7.2 #5）", by: machine, command: andon issue merge, once: true }
   - { from: approved, to: waiting, on: "読み直すと head か checks が替わっていた（次の見回りで gate から）", by: machine }
   - { from: approved, to: waiting, on: "base が動いたか、必須の check がまだ揃わず（the base branch policy prohibits the merge）gh pr merge が通らなかった（Retries を進め、次の見回りで gate から。3 回まで。ADR-0056 決めたこと 12）", by: machine, command: andon issue merge }
+  - { from: approved, to: update-wait, on: "仕組みが働く repo で、gh pr merge の前に読むと PR が既定の branch より遅れている（compare の ahead_by。打たない。ADR-0068 決めたこと 9）", by: machine, command: andon issue merge }
+  - { from: approved, to: update-wait, on: "gh pr merge が通らず、読み直した PR が同じ head のまま開いていて既定の branch より遅れている（断りの文を読まず、問いにしない。ADR-0068 決めたこと 9）", by: machine, command: andon issue merge }
+  - { from: update-wait, to: waiting, on: "取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ）", by: machine, command: andon issue merge }
   - { from: approved, to: needs-human, on: "gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5）", by: machine, command: andon issue merge, once: true }
   - { from: approved, to: stuck, on: "10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）", by: machine, once: true }
-  - { from: stuck, to: "[*]", on: "merge が回し直して決めた（Approved が消え、dispatcher は Stuck を捨てる）", by: machine, command: andon issue merge }
+  - { from: stuck, to: "[*]", on: "merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）", by: machine, command: andon issue merge }
   - { from: approved, to: "[*]", on: "gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていた（オーナーのマージの見張りへ）", by: machine }
   - { from: merged, to: finished, on: "マージして片付ける（finish は merge の中で打つ。§7.2 #5）", by: machine, command: andon issue merge, once: true }
   - { from: held, to: "[*]", on: "オーナーがマージするか決める", by: person }

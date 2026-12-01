@@ -19,7 +19,8 @@ stateDiagram-v2
   s_watching --> s_watching: PR に予約があるが生きていてはいけない（review でない・止めている・gate が今の head を通していない・Chief Engineer の文書の PR が review に入る前の予約）。gh pr merge --disable-auto で外し、予約の控えを消す（ADR-0068 決めたこと 11）
   s_watching --> s_queued: 予約が生きている（gate が今の head か取り込みの元の head を通している）か、merge： auto の approve でマージに進み始めた
   s_queued --> s_queued: 列の中に取り込みの検査を待つ PR が無く、この PR が遅れていて衝突していず、順が一番前で、仕組みが働く repo で、既定の branch の先頭の必須の checks が落ちていない。update-branch に今の head を expected_head_sha で渡して取り込ませる（ADR-0068 決めたこと 6・7）
-  s_queued --> s_watching: 予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった
+  s_queued --> s_queued: dispatcher が自分でマージする approve の PR に取り込みを打って head が動き、gate がまだ取り込んだ head を判定していない（列に残り、取り込みを打ってよい印 Ready を立てない。ほかの PR に取り込みを打たない。ADR-0068 決めたこと 9）
+  s_queued --> s_watching: 予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった（回し直した gate が approve のほかを決めた）
   s_queued --> s_merged: 予約のとおり GitHub がマージした・dispatcher がマージした
   s_queued --> s_closed: CLOSED になった（GitHub が予約を外す）
   s_watching --> s_merged: MERGED になった（dispatcher の gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていたときも）
@@ -57,7 +58,8 @@ stateDiagram-v2
 | `watching` | `watching` | PR に予約があるが生きていてはいけない（review でない・止めている・gate が今の head を通していない・Chief Engineer の文書の PR が review に入る前の予約）。gh pr merge --disable-auto で外し、予約の控えを消す（ADR-0068 決めたこと 11） | 機械 | `andon issue settle` |  |
 | `watching` | `queued` | 予約が生きている（gate が今の head か取り込みの元の head を通している）か、merge: auto の approve でマージに進み始めた | 機械 | `andon issue settle` |  |
 | `queued` | `queued` | 列の中に取り込みの検査を待つ PR が無く、この PR が遅れていて衝突していず、順が一番前で、仕組みが働く repo で、既定の branch の先頭の必須の checks が落ちていない。update-branch に今の head を expected_head_sha で渡して取り込ませる（ADR-0068 決めたこと 6・7） | 機械 | `andon issue settle` |  |
-| `queued` | `watching` | 予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった | 機械 | `andon issue settle` |  |
+| `queued` | `queued` | dispatcher が自分でマージする approve の PR に取り込みを打って head が動き、gate がまだ取り込んだ head を判定していない（列に残り、取り込みを打ってよい印 Ready を立てない。ほかの PR に取り込みを打たない。ADR-0068 決めたこと 9） | 機械 | `andon issue settle` |  |
+| `queued` | `watching` | 予約が外れた・生きていてはいけなくなった（外す）・approve が決まらなくなった（回し直した gate が approve のほかを決めた） | 機械 | `andon issue settle` |  |
 | `queued` | `merged` | 予約のとおり GitHub がマージした・dispatcher がマージした | 機械 |  |  |
 | `queued` | `closed` | CLOSED になった（GitHub が予約を外す） | オーナー |  |  |
 | `watching` | `merged` | MERGED になった（dispatcher の gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていたときも） | オーナー |  |  |
