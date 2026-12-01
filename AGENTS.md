@@ -82,6 +82,10 @@
 | verify-andon の細かい機能の名指しは base の地図も見る。同じ PR で地図から外した機能にも、名指し（commit の本文の `Verify-features:`）が要る。 | `tests/verify-andon.sh` の 3c。base から HEAD までに変えた見るファイルごとに、base の地図が引く細かい機能が名指されていないと落ちる。 |
 | `internal/triage` の `collectFrom` は `apply` の照合にも使う。`collect` の出力だけを絞る処理は `collectFrom` に入れず、`listFrom` の側に置く。 | `go test ./...` の `internal/triage`。`apply` の照合が絞られた一覧を見ると、照合の検査が落ちる。絞りを `collectFrom` に入れた場合を直に見る検査は無い。 |
 | dispatcher に新しい package の import を足したら、`tests/lib/scope.sh` の対応表と `docs/image.md` の一覧も同じ PR で直す。 | `tests/ci.sh`。import と対応表・一覧が合わないと落ちる。 |
+| `internal/dispatcher` の偽の道具（`scripted_test.go` の `scriptedBody`）は、答えを置いていない command に終了コード 1 を返す。空きの段で新しいルーチンを撃つ検査は、その command の reply を置く。 | 無し。置き忘れると偽の道具が終了コード 1 を返して、その場で検査が落ちる。 |
+| 検査の script に相対パスを受ける口を足すときは、`cd` の前に打った所を控えて（`caller=$PWD`）、相対パスをそこから解く。手本は `tests/adr-index.sh`。 | 無し。作法で、見るものが無い。 |
+| 自己確認で、書く command を写しに打つときは、書く先のファイルを symlink でなく実体で写す。 | 無し。作法で、見るものが無い。 |
+| `tests/` の検査を main に戻して撮るときは、リダイレクトでなく `git checkout origin/main -- <file>` を使う。 | `.claude/hooks/test-shell-edit`。`tests/` の下の検査のシェルへのリダイレクトを断る。Codex には効かない。 |
 
 ## 約束と文書
 
