@@ -248,12 +248,12 @@
       }
     },
     "version": {
-      "description": "kind version: commits on the first-parent line of origin's default branch since the nearest tag (with squash merges, merged PRs) reached a multiple of the line. Once per multiple and tag. No issue.",
+      "description": "kind version: PRs merged into the default branch after the nearest tag on its first-parent line (counted with GitHub search) reached a multiple of the line. Once per multiple and tag. No issue.",
       "type": "object", "required": ["repo", "tag", "count", "line"], "additionalProperties": false,
       "properties": {
         "repo": { "description": "Repo from the kanban config's repos (host/owner/repo).", "type": "string", "minLength": 1 },
-        "tag": { "description": "The nearest tag on the first-parent line.", "type": "string", "minLength": 1 },
-        "count": { "description": "Commits after the tag.", "type": "integer", "minimum": 1 },
+        "tag": { "description": "The nearest tag on the first-parent line. Anyone who can push to origin can name it; rendered as untrusted text.", "type": "string", "minLength": 1 },
+        "count": { "description": "PRs merged into the default branch after the tag commit.", "type": "integer", "minimum": 1 },
         "line": { "description": "The line; it is told at each multiple of it (count >= line).", "type": "integer", "minimum": 1 }
       }
     }

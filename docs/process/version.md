@@ -2,7 +2,7 @@
 
 > このファイルは `andon process render` が [`process/states/version.yaml`](../../process/states/version.yaml) から作ったもの。直すときは YAML を直して作り直す（手で直さない）。
 
-出所: dispatcher.md §2.15。kanban の config.yaml の repos ごと。origin の既定の branch の first-parent の上で一番近いタグからの commit の数（squash でマージする repo では PR の数）を 30 分ごとに数え、線（仮に 50 本）の倍に達した段を控える。タグの無い repo・checkout の無い repo は数えない
+出所: dispatcher.md §2.15。kanban の config.yaml の repos ごと。origin の既定の branch の first-parent の上で一番近いタグのあとにマージされた PR の数（GitHub の検索）を 30 分ごとに数え、線（仮に 50 本）の倍に達した段を控える。タグの無い repo・checkout の無い repo は数えない
 
 ## 図
 

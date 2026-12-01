@@ -1,6 +1,6 @@
 name: version
 title: 前のタグからの変更の数
-source: dispatcher.md §2.15。kanban の config.yaml の repos ごと。origin の既定の branch の first-parent の上で一番近いタグからの commit の数（squash でマージする repo では PR の数）を 30 分ごとに数え、線（仮に 50 本）の倍に達した段を控える。タグの無い repo・checkout の無い repo は数えない
+source: dispatcher.md §2.15。kanban の config.yaml の repos ごと。origin の既定の branch の first-parent の上で一番近いタグのあとにマージされた PR の数（GitHub の検索）を 30 分ごとに数え、線（仮に 50 本）の倍に達した段を控える。タグの無い repo・checkout の無い repo は数えない
 states:
   - id: within
     title: 線の中（前のタグからの数が線に達していない・タグが無い）
