@@ -6,6 +6,11 @@
 
 - `dg-collect` 期間の記録が `library/digest/input.json` に集まり、期間に片付いた課題が入る。`andon digest collect --help` は `--project` の行を持ち、どこで打つかを言わない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/digest/collect.go`、`internal/digest/decided.go`、`internal/digest/digest.go`、`internal/redact/redact.go`、`internal/ledger/cron.go`、`internal/ledger/config.go`、`internal/measure/measure.go`、`internal/waiting/waiting.go`、`schema/digest-input.schema.json`
+- `dg-redact` 片付いた課題のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`input.json` で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。伏せた印を元の形に書き戻した `input.json` から組み立てても、`digest.html` と `message.txt` に2つの形が残らない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/redact/redact.go`、`internal/digest/collect.go`、`internal/digest/build.go`
+  - 照らす条件 1: `internal/redact/redact.go` の `Strings`。文字列を JSON に書き直す前の形で伏せるので、改行の直後のトークンを伏せる
+  - 照らす条件 2: `internal/redact/redact.go` の `Strings`。文字列を JSON に書き直す前の形で伏せるので、入れ子の JSON の引用符つきの値を伏せる
+  - 照らす条件 3: `internal/digest/build.go` の `compose`。組み立てる前に、読んだ入力の文字列をもう一度伏せる
 - `dg-build-refuse` 入力に無い課題を指す文は理由1行で断り、何も書かない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/digest/build.go`
 - `dg-build` 照らした文から `digest.json`・図を持つ `digest.html`・`message.txt` が書かれる。見る道: 検証の担当だけ。
@@ -38,6 +43,7 @@
 
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh digest <検証する commit>` を打つ。切り離した kanban に片付いた課題とダイジェストの課題を作り、送り先を書かないセルの repo（一時の git の repo）で、担当として5つの細かい機能を順に動かす。Slack へは何も送らない。
 - **集める。** `dg-collect` の行に `input.json` の `since`・`until`・`issues`・`skipped` が出る。続く `dg-collect` の行に `andon digest collect --help` が出る。`ok   dg-collect` が2行見えれば動いた。
+- **伏せる。** `dg-redact` の行に、`input.json` の片付いた課題のタイトルが出る。`ok   dg-redact` が、集めたあとに2行、組み立てたあとに1行、合わせて3行見えれば動いた。
 - **断られる。** `dg-build-refuse` の行に `andon digest build` の終了コード 1 と、入力に無い課題を指したという理由1行が出る。`ok   dg-build-refuse` が見えれば動いた。
 - **組み立てる。** `dg-build` の行に3つのファイルのパスと `ls -l` が出る。`ok   dg-build` が見えれば動いた。
 - **分けて描く。** 集める前に、Chief of Staff の端末が呼ぶ判断（`andon issue ask --new --now`）と置いておく判断（`--later`）を 1 件ずつ足してある。`dg-later` の行に節 2 の 2 つの見出しと置いた理由、`message.txt` の 2 つの数の行が出る。`ok   dg-later` が見えれば動いた。

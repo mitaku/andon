@@ -235,13 +235,12 @@ func Collect(env Env, id string) (*Input, error) {
 	in.Skipped = append([]Skip{}, c.skipped...)
 
 	// 秘密の形を伏せる（決めたこと 17。振り返りと同じ伏せ方）
-	b, n := redact.JSON(contract.Marshal(in))
-	var out Input
-	if err := contract.Decode(b, &out); err != nil {
+	out, n, err := redact.Tree(in)
+	if err != nil {
 		return nil, fmt.Errorf("秘密の形を伏せたあとの入力が読めない: %v", err)
 	}
 	out.Redacted = n
-	return &out, nil
+	return out, nil
 }
 
 func (c *collector) readTasks() error {

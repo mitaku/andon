@@ -14,6 +14,10 @@ git init -q "$ANDON_WORKSPACE" && git -C "$ANDON_WORKSPACE" commit -q --allow-em
 done_id=$(HC_TERMINAL_ID=tc "$kanban" add "$run の片付いた課題" --profile claude)
 HC_TERMINAL_ID=tc "$kanban" set "$done_id" status=doing >/dev/null
 HC_TERMINAL_ID=tc "$kanban" set "$done_id" status=done >/dev/null
+# dg-redact: 片付いた課題のタイトルの2行目に、改行の直後のトークンと、入れ子の JSON の引用符つきの値を置く（トークンは組み立てる）
+tok="gh""p_$(printf 'Ab1%.0s' {1..12})" nested='{"tool_parameters":"{\"api_key\":\"hunter2xyz\"}"}'
+HC_TERMINAL_ID=tc "$kanban" set "$done_id" "title=$run の片付いた課題
+$tok $nested" >/dev/null
 # オーナーの判断 2 件: Chief of Staff（tc）が呼ぶもの（--now）と、置いておくもの（--later）を足す（dg-later）
 echo '{"labels":{"role":"chief-of-staff"}}' >"$tmp/hc/tc.json"
 q="{\"kind\": \"users\", \"question\": \"$run の書き出しは CSV だけにするか\", \"options\": [{\"label\": \"CSV だけ\", \"pick\": true}, {\"label\": \"Excel も\"}], \"from\": \"chief-of-staff\"}"
@@ -38,6 +42,21 @@ grep -q '^プロジェクト: --project <slug>' "$tmp/step.out" && ! grep -q 'pr
   && ok "dg-collect: --help は --project の行を持ち、projects/<slug>/ で打つと言わない" \
   || fail "dg-collect: --help に --project の行が無いか、projects/<slug>/ で打つと言う"
 
+# dg-redact: collect は input.json で、タイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値を伏せる
+jq -c --arg d "$done_id" '.issues[] | select(.id == $d) | .title' "$d/input.json" 2>/dev/null | sed 's/^/  dg-redact の title: /'
+if [ -s "$d/input.json" ] && ! grep -qF "$tok" "$d/input.json" && grep -qF '[REDACTED:github]' "$d/input.json"; then
+  ok "dg-redact: input.json で、タイトルの改行の直後のトークンが伏せられる"
+else
+  fail "dg-redact: input.json に改行の直後のトークンが残るか、伏せた印が無い"
+fi
+if [ -s "$d/input.json" ] && ! grep -qF hunter2xyz "$d/input.json" && grep -qF '[REDACTED:assignment]' "$d/input.json"; then
+  ok "dg-redact: input.json で、タイトルの入れ子の JSON の引用符つきの値が伏せられる"
+else
+  fail "dg-redact: input.json に入れ子の JSON の引用符つきの値が残るか、伏せた印が無い"
+fi
+# dg-redact: 伏せた印を元の形に書き戻し（担当が入力を書き戻した場合）、build が組み立てる前にもう一度伏せるかを見る
+sed -i -e "s/\[REDACTED:github\]/$tok/" -e 's/\[REDACTED:assignment\]/hunter2xyz/' "$d/input.json"
+
 # dg-build-refuse: 入力に無い課題を指す文は、理由1行で断り何も書かない
 bad="{\"headline\": [\"$run の要旨の1文目。\", \"2文目。\"], \"themes\": [{\"title\": \"無い課題\", \"body\": [\"入力に無い課題を指す。\"], \"issues\": [\"V-9999\"]}], \"concerns\": []}"
 step "dg-build-refuse: 入力に無い課題を指す文を渡す" "$andon" digest build "$id" - <<<"$bad" \
@@ -53,6 +72,13 @@ step "dg-build: 担当の文を渡して組み立てる" "$andon" digest build "
   && ok "dg-build: digest.json・図を持つ digest.html・要旨の入った message.txt が書かれる" \
   || fail "dg-build: 3つのファイルが揃わないか、中身が違う"
 ls -l "$d" 2>/dev/null | sed 's/^/  | /'
+# dg-redact: 書き戻した入力からでも、build は digest.html と message.txt で2つの形を伏せる
+if [ -s "$d/digest.html" ] && [ -s "$d/message.txt" ] && ! grep -qF -e "$tok" -e hunter2xyz "$d/digest.html" "$d/message.txt" \
+  && grep -qF '[REDACTED:github]' "$d/digest.html" && grep -qF '[REDACTED:assignment]' "$d/digest.html"; then
+  ok "dg-redact: 書き戻した入力からでも、digest.html と message.txt で2つの形が伏せられる"
+else
+  fail "dg-redact: build の digest.html か message.txt に秘密の形が残るか、伏せた印が無い"
+fi
 
 # dg-later: 冒頭の呼ばれている数と琥珀は呼んでいる行だけで、節 2 は呼んでいるものと置いてあるものに分かれ、短い文は 2 つの数を書く
 grep -E -o '<h3>(呼んでいるもの|置いてあるもの)（[0-9]+ 件）</h3>|置いた理由: [^<]*' "$d/digest.html" 2>/dev/null | sed 's/^/  | /'

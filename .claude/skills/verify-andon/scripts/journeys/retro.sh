@@ -12,6 +12,10 @@ echo '{"labels":{"role":"chief-of-staff"}}' >"$tmp/hc/tc.json"
 # 根拠になる、片付いた担当の課題 2 つ
 e1=$("$kanban" add "$run の担当の課題 1" --profile claude) e2=$("$kanban" add "$run の担当の課題 2" --profile claude)
 "$kanban" done "$e1" >/dev/null && "$kanban" done "$e2" >/dev/null
+# rt-redact: e1 のタイトルの2行目に、改行の直後のトークンと、入れ子の JSON の引用符つきの値を置く（トークンは組み立てる）
+tok="gh""p_$(printf 'Ab1%.0s' {1..12})" nested='{"tool_parameters":"{\"api_key\":\"hunter2xyz\"}"}'
+"$kanban" set "$e1" "title=$run の担当の課題 1
+$tok $nested" >/dev/null
 # 振り返りの課題。担当の端末 tw が動かしている
 r=$("$kanban" add "$run の振り返り" --profile claude)
 "$kanban" set "$r" routine=retro >/dev/null
@@ -111,6 +115,19 @@ jq -e --arg e1 "$e1" --arg e2 "$e2" --arg fx "$fx" '(.issues[] | select(.id == $
     and .before.numbers.tokens == {"count": 1, "median": 11} and .before.numbers.worked_minutes == {"count": 2, "median": 3.5} and .after.numbers.worked_minutes.count == 0' "$tmp/step.out" >/dev/null \
   && ok "rt-collect: 課題 $e1 の束に内訳が wiki の読みごと写り、形の違う $e2 の内訳は null と飛ばした記録、Chief of Staff のトークンが 1 日分。直し $fx の前後の数字は、後が 9 件で出ず、10 件で出る" \
   || fail "rt-collect: 束の内訳、Chief of Staff のトークン、前後の数字のどれかが違う"
+# rt-redact: andon retro collect の出力で、e1 のタイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値が伏せられる
+title=$(jq -r --arg e1 "$e1" '.issues[] | select(.id == $e1) | .title' "$tmp/collect-9.json" 2>/dev/null)
+echo "  rt-redact の title: $(printf %s "$title" | jq -Rs .)"
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF "$tok" "$tmp/collect-9.json" && [[ "$title" == *"[REDACTED:github]"* ]]; then
+  ok "rt-redact: collect の出力で、課題 $e1 のタイトルの改行の直後のトークンが伏せられる"
+else
+  fail "rt-redact: collect の出力に改行の直後のトークンが残るか、伏せた印が無い"
+fi
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF hunter2xyz "$tmp/collect-9.json" && [[ "$title" == *"[REDACTED:assignment]"* ]]; then
+  ok "rt-redact: collect の出力で、課題 $e1 のタイトルの入れ子の JSON の引用符つきの値が伏せられる"
+else
+  fail "rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残るか、伏せた印が無い"
+fi
 
 # rt-fix-copies: repos に Andon を持つ別の kanban で、直す先が Andon の hook だけのパターン（paths に約束の §9 も登録の置き場も無い）を書き、
 # andon retro apply --dry-run の直す課題の依頼書を読む。直す先に同じ決まりを写した所が並び、守ることに、並べた所を直してよいことと、

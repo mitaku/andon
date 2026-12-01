@@ -1327,6 +1327,47 @@ EOF
     || die "triage: keep にしていない項目にも kept を付ける andon で tr-kept が落ちない（照らす条件 tr-kept 2。$jrc）: $jout"
   ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
 
+  # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、
+  # ダイジェストと振り返りの道を回す。書き戻した形の dg-redact・rt-redact は ok にならない。トークンは組み立てる（道の段と同じ形）
+  tok="gh""p_$(printf 'Ab1%.0s' {1..12})"
+  redsj() { # redsj <道> <葉の2語> <sed の式> [<VERIFY_TMP からのファイルの glob>]: 葉の出力（glob があればそのファイル）を sed で書き換える偽の andon で道を回す
+    mkdir -p "$c/red"
+    cat >"$c/red/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "$2" ] && [ "\${3:-}" != --help ]; then
+  rc=0
+  if [ -n "${4:-}" ]; then
+    "$andon" "\$@" || rc=\$?
+    sed -i '$3' "\$VERIFY_TMP"/${4:-}
+  else
+    out=\$("$andon" "\$@") || rc=\$?
+    sed '$3' <<<"\$out"
+  fi
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/red/andon"
+    jrc=0; jout=$(env PATH="$c/red:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+      bash "$skill/scripts/journeys/$1.sh" 2>&1) || jrc=$?
+  }
+  redsj digest "digest collect" "s/\[REDACTED:github\]/$tok/" 'project/kanban/issues/*/library/digest/input.json'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-redact: input.json に改行の直後のトークンが残る' <<<"$jout" \
+    || die "digest: 改行の直後のトークンを伏せない andon で dg-redact が落ちない（照らす条件 dg-redact 1。$jrc）: $jout"
+  redsj digest "digest collect" 's/\[REDACTED:assignment\]/hunter2xyz/' 'project/kanban/issues/*/library/digest/input.json'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-redact: input.json に入れ子の JSON の引用符つきの値が残る' <<<"$jout" \
+    || die "digest: 入れ子の JSON の引用符つきの値を伏せない andon で dg-redact が落ちない（照らす条件 dg-redact 2。$jrc）: $jout"
+  redsj digest "digest build" "s/\[REDACTED:github\]/$tok/" 'project/kanban/issues/*/library/digest/digest.html'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-redact: build の digest.html か message.txt に秘密の形が残る' <<<"$jout" \
+    || die "digest: 組み立てる前に入力を伏せ直さない andon で dg-redact が落ちない（照らす条件 dg-redact 3。$jrc）: $jout"
+  redsj retro "retro collect" "s/\[REDACTED:github\]/$tok/"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-redact: collect の出力に改行の直後のトークンが残る' <<<"$jout" \
+    || die "retro: 改行の直後のトークンを伏せない andon で rt-redact が落ちない（照らす条件 rt-redact 1。$jrc）: $jout"
+  redsj retro "retro collect" 's/\[REDACTED:assignment\]/hunter2xyz/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残る' <<<"$jout" \
+    || die "retro: 入れ子の JSON の引用符つきの値を伏せない andon で rt-redact が落ちない（照らす条件 rt-redact 2。$jrc）: $jout"
+  ok "verify-andon: 書き直したあとの JSON にだけ秘密の形を当てる andon を真似ると、dg-redact・rt-redact は ok にならない"
+
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・
   # file publish を知らず、古い名前（gate・issue ready・publish）で動く
   cat >"$c/old/andon" <<EOF
