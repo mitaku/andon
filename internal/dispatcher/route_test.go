@@ -229,6 +229,36 @@ func TestApproveStuckInQueue(t *testing.T) {
 	if len(p.st.Pending) != 0 {
 		t.Fatalf("列で順を待っている課題を届けた: %+v", p.st.Pending)
 	}
+	// ADR-0068 決めたこと 9: dispatcher が取り込みを打って、取り込んだ head の検査を待っている間だけ積まない。取り込みに失敗し続ける・
+	// 取り込んだ head を gate が通したあと・head が動かないまま approveWait を過ぎたときは届ける
+	old := "0" + head[1:]
+	now := start.Add(approveWait)
+	for _, c := range []struct {
+		name string
+		q    contract.Queued
+		want int
+	}{
+		{"取り込んで head が動き、gate がまだ通していない", contract.Queued{Waiting: "checks", Updated: "2026-11-14T00:05:00Z", From: old}, 0},
+		{"取り込みを打ったばかりで head がまだ動かない", contract.Queued{Waiting: "checks", Updated: "2026-11-14T00:09:00Z", From: head, Ready: true}, 0},
+		{"取り込みを打たずに checks で止まった", contract.Queued{Waiting: "checks"}, 1},
+		{"取り込んだ head を通したあと、次の取り込みが失敗し続ける", contract.Queued{Waiting: "checks", Updated: "2026-11-14T00:01:00Z", From: old, Ready: true}, 1},
+		{"取り込みを打って head が動かないまま approveWait を過ぎた", contract.Queued{Waiting: "checks", Updated: "2026-11-13T23:59:00Z", From: head, Ready: true}, 1},
+		{"取り込みの時刻が読めない", contract.Queued{Waiting: "checks", Updated: "x", From: head, Ready: true}, 1},
+		{"取り込んで head が動いたが、待つ上限を過ぎても判定が来ない（PR を読めず列の記録が古いまま）", contract.Queued{Waiting: "checks", Updated: "2026-11-13T23:39:00Z", From: old}, 1},
+		{"取り込んで head が動いたあとの時刻が読めない", contract.Queued{Waiting: "checks", Updated: "x", From: old}, 1},
+	} {
+		p.st.Pending, p.st.Stuck = nil, map[string]string{}
+		q := c.q
+		q.Order, q.Head = at, head
+		if err := contract.WriteState(SettlePath("demo"), map[string]contract.Settled{"D-0001": {PR: "https://github.com/example/app/pull/7", Queue: &q}}); err != nil {
+			t.Fatal(err)
+		}
+		p.stuck(now)
+		if len(p.st.Pending) != c.want {
+			t.Errorf("%s: 届けた数が %d（want %d）", c.name, len(p.st.Pending), c.want)
+		}
+	}
+	p.st.Pending, p.st.Stuck = nil, map[string]string{}
 	settle("main")
 	p.stuck(start.Add(approveWait + time.Minute))
 	if len(p.st.Pending) != 1 {
@@ -243,6 +273,40 @@ func TestApproveStuckInQueue(t *testing.T) {
 	p.stuck(start.Add(approveWait))
 	if len(p.st.Pending) != 1 {
 		t.Fatalf("列の事実が無い課題を届けない: %+v", p.st.Pending)
+	}
+}
+
+// TestApproveStuckPerHead は ADR-0068 決めたこと 9: approved は列で取り込みを待つ間 head が動いても残るので、控えの Stuck は approved と
+// head の組で控え、取り込んだ head で止まればもう 1 回届ける。前のバージョンが approved だけで控えた止まりは届け直さない。
+func TestApproveStuckPerHead(t *testing.T) {
+	p := routeProject(t)
+	head, next := "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", "1111111111111111111111111111111111111111"
+	at := "2026-11-14T00:00:00Z"
+	start, _ := time.Parse("2006-01-02T15:04:05Z", at)
+	os.MkdirAll(filepath.Dir(MergePath("demo")), 0o755)
+	write := func(sha string) {
+		t.Helper()
+		if err := contract.WriteState(MergePath("demo"), map[string]contract.Merging{"D-0001": {Row: 3, Sha: sha, Approved: at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(head)
+	p.stuck(start.Add(approveWait))
+	p.stuck(start.Add(approveWait + time.Minute))
+	if len(p.st.Pending) != 1 {
+		t.Fatalf("同じ approved と head で届けた数が 1 でない: %d", len(p.st.Pending))
+	}
+	p.st.Pending = nil // 届けた（同じ課題の通知 gate は待ちで置き換わるので、届けたものとして空にして数える）
+	write(next)
+	p.stuck(start.Add(approveWait + 2*time.Minute))
+	if len(p.st.Pending) != 1 || p.st.Stuck["D-0001"] != at+" "+next {
+		t.Fatalf("取り込んだ head で止まったのを届けない: %+v %+v", p.st.Pending, p.st.Stuck)
+	}
+	// 前のバージョンの控え（approved だけ）は、同じ approved の止まりを届けたものとして読む
+	p.st.Pending, p.st.Stuck = nil, map[string]string{"D-0001": at}
+	p.stuck(start.Add(approveWait + 3*time.Minute))
+	if len(p.st.Pending) != 0 || p.st.Stuck["D-0001"] != at {
+		t.Fatalf("前のバージョンの控えの止まりを届け直した・控えを捨てた: %+v %+v", p.st.Pending, p.st.Stuck)
 	}
 }
 

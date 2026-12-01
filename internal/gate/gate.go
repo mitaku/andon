@@ -879,6 +879,13 @@ func ReadChecks(number, slug string) (string, GitHubChecks, error) {
 	return cr.Head, cr.Checks, err
 }
 
+// ReadChecksBranch は ReadChecks に、repo の既定の branch の名前を足して返す（同じ 1 回の読み。dispatcher がマージの直前に、
+// PR が既定の branch より遅れているかを読む。ADR-0068 決めたこと 9）。
+func ReadChecksBranch(number, slug string) (string, GitHubChecks, string, error) {
+	cr, err := readChecks(number, slug)
+	return cr.Head, cr.Checks, cr.DefaultBranch, err
+}
+
 type checksRead struct {
 	Head          string
 	Checks        GitHubChecks

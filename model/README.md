@@ -71,7 +71,7 @@ model/check --draft <フォルダ> [<モジュール>]
 | R5 `R5_NoWorkerWhenDone` | done の課題に担当は残らない |
 | R6 `R6_NoReviewWithOpenQuestion` | 担当の問いが開いたまま review にならない |
 | R7 `R7_MergeWithoutCancel` | 取り消しを使わずに届くどの状態からも、取り消しを使わずにマージまで行ける（ADR-0032 決めたこと 9）。閉じた PR を開き直す道も含む |
-| R8 `R8_AutoMergeOnlyApproved` | dispatcher が自動でマージするのは、gate が approve と判定した head で、その時点で任されているものだけ（ADR-0034 決めたこと 3） |
+| R8 `R8_AutoMergeOnlyApproved` | dispatcher が自動でマージするのは、gate が approve と判定した head で、その時点で任されているものだけ（ADR-0034 決めたこと 3）。取り込みで動いた head は、gate が判定し直すまでマージしない（ADR-0068 決めたこと 9） |
 | R9 `R9_OnlyWrittenAnswersReachWorker` | 担当に届く答えは、だれかが書いた答えだけ。ペインの答えは、Chief of Staff が通知 `answered` を読んでから届く（ADR-0042 決めたこと 19） |
 | R10 `R10_OneAnswerPerQuestion` | 1 つの問いに、答えは 1 つだけ（会話の答えとペインの答えが重ならない。ADR-0042 決めたこと 19） |
 | R11 `R11_NoRelayWithoutAnswer` | 答えの無い問いは、担当に届いたことにならない（ADR-0042 決めたこと 19） |
@@ -171,7 +171,7 @@ gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`
 | `OtherPRMerges` | ほかの PR が main に入って、PR が遅れる |
 | `OwnerReserves` | オーナーが予約する。緑の印の付いた head か取り込みの head を見て入れたものは `seen` |
 | `DispatcherDropsReserve` | dispatcher が、doing に戻った・止めている・差し戻した課題の予約を外す |
-| `DispatcherUpdates` | dispatcher が、予約のある遅れた PR の gate が通した head に main を取り込ませる。報告とレビューと gate の問いは引き継ぎ、CI は走り直し、印は外れ、gate が回し直す（`Regate`） |
+| `DispatcherUpdates` | dispatcher が、予約のある遅れた PR か、dispatcher が自分でマージする approve（`merge: auto`）の遅れた PR の、gate が通した head に main を取り込ませる。報告とレビューと gate の問いは引き継ぎ、CI は走り直し、印は外れ、gate が回し直す（`Regate`） |
 | `ReserveMergesDecided`・`ReserveMergesEarly` | GitHub が予約どおりにマージする。gate が決めたあとと決める前に分ける（R25 は決める前のマージを道に数えない） |
 
 gate は初めて通す head に緑を書くとき、`seen` でない予約を外します（`GateApproves`・`GateAsksHuman`）。取り込みの head で前と同じ判定を決め直したときは外しません。取り込みでない head の動き（push・rebase・restack・gate のあとの動き）は、それまでの予約を `other` にします。取り込みの head で前と違う判定を決めると、報告の commit を指す gate の問いを閉じます。

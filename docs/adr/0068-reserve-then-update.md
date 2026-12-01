@@ -17,7 +17,7 @@
 | 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | この ADR | まだ実装していない |
 | 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | この ADR | まだ実装していない |
 | 8 | 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す | `internal/gate/carry.go`・`docs/contract.md` | 生きている |
-| 9 | dispatcher が自分でマージする PR も、遅れていれば取り込み、判定し直してからマージする | この ADR | まだ実装していない |
+| 9 | dispatcher が自分でマージする PR も、遅れていれば取り込み、判定し直してからマージする | `internal/issue/merge.go`・`internal/issue/reserve.go`・`docs/dispatcher.md` | 生きている |
 | 10 | gate は、初めて通す head に緑の印を書く前に、PR の予約を外す | この ADR | まだ実装していない |
 | 11 | dispatcher は、生きていてはいけない予約を PR の読みのたびに外し、課題をやめる片付けも予約を外す | この ADR | まだ実装していない |
 | 12 | 取り込んだあとの検査が落ちたら、今の差し戻しの道で担当へ返す。新しい知らせは足さない | この ADR | まだ実装していない |

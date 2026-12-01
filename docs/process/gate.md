@@ -12,7 +12,8 @@ stateDiagram-v2
   state "GitHub の checks を待つ（gate が wait を返した head を記録する。その head の checks が走っている・1つも無く待ち時間の内の間は gate を回さない）" as s_checks_pending
   state "gh の上限が戻るのを待つ（gate が gh の rate limit で落ちた。gh api rate_limit の reset と、続けて落ちるたびに倍にする待ち〈1分から〉の遅いほうまで、この kanban の gate を回さない）" as s_rate_limited
   state "approve（merge auto・委譲の範囲内。記録だけにしてマージに進む。マージの直前に読み直して変わっていれば、base が動いてマージが通らなければ、決めずに回し直す。Approved は回し直しても測り直さない）" as s_approved
-  state "approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved では二度届けない）" as s_stuck
+  state "approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved と head では二度届けない。列で順を待つ間と、dispatcher の取り込みのあと取り込んだ head の検査を待つ間は届けない。ADR-0068 決めたこと 7・9）" as s_stuck
+  state "approve だが、仕組みが働く repo で PR が既定の branch より遅れていて、gh pr merge を打たずに列で取り込みを待つ（Decision は approve、Approved は残す。merge の出力の state は queued。ADR-0068 決めたこと 9）" as s_update_wait
   state "approve だがマージしない（merge person・委譲の外。オーナーのマージの見張りへ）" as s_held
   state "Chief of Staff が止めている（issue.yaml の予約キー hold。gate を回さず GitHub も読まない。判定のあとに止められたら判定を捨てて gate の問いを閉じる。ADR-0056 決めたこと 9）" as s_on_hold
   state "fix（理由を担当へ送った）" as s_fix
@@ -36,9 +37,12 @@ stateDiagram-v2
   s_approved --> s_merged: マージして片付ける（直前に読み直して判定した head だけ。§7.2 #5）
   s_approved --> s_waiting: 読み直すと head か checks が替わっていた（次の見回りで gate から）
   s_approved --> s_waiting: base が動いたか、必須の check がまだ揃わず（the base branch policy prohibits the merge）gh pr merge が通らなかった（Retries を進め、次の見回りで gate から。3 回まで。ADR-0056 決めたこと 12）
+  s_approved --> s_update_wait: 仕組みが働く repo で、gh pr merge の前に読むと PR が既定の branch より遅れている（compare の ahead_by。打たない。ADR-0068 決めたこと 9）
+  s_approved --> s_update_wait: gh pr merge が通らず、読み直した PR が同じ head のまま開いていて既定の branch より遅れている（断りの文を読まず、問いにしない。ADR-0068 決めたこと 9）
+  s_update_wait --> s_waiting: 取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ）
   s_approved --> s_needs_human: gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5）
   s_approved --> s_stuck: 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）
-  s_stuck --> [*]: merge が回し直して決めた（Approved が消え、dispatcher は Stuck を捨てる）
+  s_stuck --> [*]: merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）
   s_approved --> [*]: gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていた（オーナーのマージの見張りへ）
   s_merged --> s_finished: マージして片付ける（finish は merge の中で打つ。§7.2 #5）
   s_held --> [*]: オーナーがマージするか決める
@@ -66,7 +70,8 @@ stateDiagram-v2
 | `checks-pending` | GitHub の checks を待つ（gate が wait を返した head を記録する。その head の checks が走っている・1つも無く待ち時間の内の間は gate を回さない） | `merge:Wait` |
 | `rate-limited` | gh の上限が戻るのを待つ（gate が gh の rate limit で落ちた。gh api rate_limit の reset と、続けて落ちるたびに倍にする待ち〈1分から〉の遅いほうまで、この kanban の gate を回さない） | `dispatcher:GHReset`・`dispatcher:GHWait` |
 | `approved` | approve（merge auto・委譲の範囲内。記録だけにしてマージに進む。マージの直前に読み直して変わっていれば、base が動いてマージが通らなければ、決めずに回し直す。Approved は回し直しても測り直さない） | `merge:Approved` |
-| `stuck` | approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved では二度届けない） | `dispatcher:Stuck` |
+| `stuck` | approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved と head では二度届けない。列で順を待つ間と、dispatcher の取り込みのあと取り込んだ head の検査を待つ間は届けない。ADR-0068 決めたこと 7・9） | `dispatcher:Stuck` |
+| `update-wait` | approve だが、仕組みが働く repo で PR が既定の branch より遅れていて、gh pr merge を打たずに列で取り込みを待つ（Decision は approve、Approved は残す。merge の出力の state は queued。ADR-0068 決めたこと 9） |  |
 | `held` | approve だがマージしない（merge person・委譲の外。オーナーのマージの見張りへ） |  |
 | `on-hold` | Chief of Staff が止めている（issue.yaml の予約キー hold。gate を回さず GitHub も読まない。判定のあとに止められたら判定を捨てて gate の問いを閉じる。ADR-0056 決めたこと 9） |  |
 | `fix` | fix（理由を担当へ送った） |  |
@@ -97,9 +102,12 @@ stateDiagram-v2
 | `approved` | `merged` | マージして片付ける（直前に読み直して判定した head だけ。§7.2 #5） | 機械 | `andon issue merge` | はい |
 | `approved` | `waiting` | 読み直すと head か checks が替わっていた（次の見回りで gate から） | 機械 |  |  |
 | `approved` | `waiting` | base が動いたか、必須の check がまだ揃わず（the base branch policy prohibits the merge）gh pr merge が通らなかった（Retries を進め、次の見回りで gate から。3 回まで。ADR-0056 決めたこと 12） | 機械 | `andon issue merge` |  |
+| `approved` | `update-wait` | 仕組みが働く repo で、gh pr merge の前に読むと PR が既定の branch より遅れている（compare の ahead_by。打たない。ADR-0068 決めたこと 9） | 機械 | `andon issue merge` |  |
+| `approved` | `update-wait` | gh pr merge が通らず、読み直した PR が同じ head のまま開いていて既定の branch より遅れている（断りの文を読まず、問いにしない。ADR-0068 決めたこと 9） | 機械 | `andon issue merge` |  |
+| `update-wait` | `waiting` | 取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ） | 機械 | `andon issue merge` |  |
 | `approved` | `needs-human` | gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5） | 機械 | `andon issue merge` | はい |
 | `approved` | `stuck` | 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25） | 機械 |  | はい |
-| `stuck` | （始まり・終わり） | merge が回し直して決めた（Approved が消え、dispatcher は Stuck を捨てる） | 機械 | `andon issue merge` |  |
+| `stuck` | （始まり・終わり） | merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける） | 機械 | `andon issue merge` |  |
 | `approved` | （始まり・終わり） | gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていた（オーナーのマージの見張りへ） | 機械 |  |  |
 | `merged` | `finished` | マージして片付ける（finish は merge の中で打つ。§7.2 #5） | 機械 | `andon issue merge` | はい |
 | `held` | （始まり・終わり） | オーナーがマージするか決める | オーナー |  |  |
