@@ -8,10 +8,22 @@
 
 ## 未リリース
 
+（まだ無い）
+
+## v0.0.16 — 2026-12-02
+
+報告をセルの中で集めて読む tray（ADR-0064）と、オーナーのマージを待つ PR の上で次の課題を起動する形（ADR-0067）、オーナーがマージを予約した PR に dispatcher が main を取り込ませてからマージする形（ADR-0068）が入ったバージョン。ほかに、言語の道具を image に焼かず volume に置く形（ADR-0063）、オーナー待ちがたまっても新しい課題の起動を止めない形（ADR-0065）、PR が無くてもよい報告の課題（ADR-0066）、セルの入口の薄い入口と本体への分割（ADR-0048）、全部のコマンドの名詞と動詞の形への改名（ADR-0053）、課題 1 件の流れを出す `andon issue trace` と `andon metrics show` の内訳、Stream Deck のキー Working が入った。**kanban の形式（3）と、どの schema のバージョンも変わらない**。`package/compose.yaml` に volume `tray` と `mise` が増え、files サーバが無くなった。前に作ったセルは、入口 `bin/bootstrap` を 1 回だけ置き換えてから `rebuild` する。`package/host/` の mod 3 つと Stream Deck の plugin が変わった。`project.json` の新しい欄 `tray` は v0.0.15 が読めないので、書く順と戻す順がある。
+
 ### 変わったこと
 
-- **セルの入口 `bin/bootstrap` を、薄い入口と image の中の本体に分けた**（[ADR-0048](docs/adr/0048-thin-cell-entry.md)）: セルの repo の `bin/bootstrap` は薄い入口になり、打たれるたびにセルの image から本体（`/opt/andon/host/bootstrap`）を `.andon/bootstrap` に取り出して走らせる。sub-command の中身は本体が持つので、これからは Andon を上げて `rebuild` すれば入口の動きも新しくなる。`andon cell init --print <パス>` で雛形の 1 ファイルを出せる。image を見ずに本体を名指しする口 `ANDON_ENTRY_BODY` を足した。`--dry-run` は docker を打たず、焼く・取り出す・走らせるの 3 行だけを出す。
-- **オーナーが打つコマンドの名前を変えた**（[ADR-0053](docs/adr/0053-command-system.md) の切る案 3）: 古い名前は別名にせず、打つと新しい名前を 1 行で言って終了コード 2 で終わる。名詞だけの `andon waiting` も断る。
+- **報告を集めて読む tray**（[ADR-0064](docs/adr/0064-tray.md)。ADR は #663）: files サーバの代わりに、boot がセルの中でローカルの tray（`andon tray serve`）を起動する。`andon file publish`・`andon digest send`・`andon issue report` は報告をローカルの tray へ送り、オーナーは `http://tray.<セル>.localhost:<PORTLESS_PORT>/` の一覧で読む（#672）。ローカルの tray が止まっているときだけ、今までどおり `files/` に書く。一覧の面は、未読と古い報告の一覧・報告の枠・セルと鍵の画面を持ち、スマホのホーム画面に追加できる（#667・#674）。Cloudflare に出した tray へも送れる。デプロイの口 `bin/bootstrap tray-deploy` と鍵を置く `andon tray auth` を足し、送るプロジェクトは `project.json` の `tray` で選ぶ（#676）。動いているかと送った数は `andon tray status` で見る。役は、3 行を超えるか表を含む報告をファイルにして tray へ出し、返事には URL と要る判断だけを書く（#678）。gate の検査の置き場に tray の検査を足した（#679）。
+- **前の課題の PR の上に積んで起動する**（[ADR-0067](docs/adr/0067-stacked-start.md)。ADR は #664）: 前の課題が gate を通ってオーナーのマージを待つ間、それを `after` で待つ課題を、前の課題の PR の branch の上に積んで起動する（#680）。積んだ課題の PR は draft のまま前の課題の branch へ向く。gate は前の PR 待ちを判定 `behind` にして印を黄にし、マージも問いもしない（#673）。積んだ課題の待つ相手と差分は、分かれ目の commit から数える（#671）。前の課題が main に入ると gate が載せ替えを頼み、担当は `andon issue restack` で既定の branch の上へ載せ替える（#677）。`andon waiting list` は、積める課題を `stackable` に、前の PR 待ちを枠の `behind` に出す。Chief of Staff の手引きと担当の skill に、積む起動と載せ替えを書いた（#683）。
+- **マージの予約を合図に、dispatcher が main を取り込ませてからマージする**（[ADR-0068](docs/adr/0068-reserve-then-update.md)。ADR は #675）: 既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求める repo だけで働く。働く repo では gate が古い base で差し戻さず（#707）、オーナーが GitHub でマージを予約した PR に、dispatcher が repo ごとに 1 本ずつ GitHub で main を取り込ませる（#726）。main を取り込んだだけの head は報告とレビューと問いを引き継ぎ、gate が新しい head で判定し直す（#709）。dispatcher が自分でマージする遅れた approve の PR も、取り込んでから判定し直してマージする（#738）。予約した PR は判断待ちの一覧に「予約済み」と出し、判断待ちの数から外す（#737）。担当の skill と Chief of Staff の手引きを、予約と取り込みに合わせた（#739）。ruleset の切り替えはまだしていない（下の「上げるときにすること」）。
+- **言語の道具を volume に置く**（[ADR-0063](docs/adr/0063-language-tools-on-volume.md)。ADR は #634）: image は言語の道具のバージョンも mise の既定の go も持たなくなった。mise が入れた道具は、作り直しても残る volume `mise` に置く（#642）。担当・レビュアー・Chief Engineer の端末を起動する前と gate の検査の前に、その worktree の `mise.toml` の道具を入れ、端末へ既定として渡す（#640）。
+- **オーナー待ちがたまっても、新しい課題の起動を止めない**（[ADR-0065](docs/adr/0065-owner-waits-never-stop-launch.md)。ADR は #644）: 並行の枠の空きをオーナー待ちで減らさず、`andon waiting list` の出力から `waiting_full` を消した（#648）。Waiting on you のペインの枠の行から「full」と色の切り替えを外した（#649）。
+- **PR が無くてもよい報告の課題**（[ADR-0066](docs/adr/0066-deliverable-report.md)。ADR は #647）: 予約キー `deliverable` に値 `report` を足した。当てたあとの検証・点検・マージ後のレビューのように成果が報告の課題は、PR 無しで返っても gate が回らず、待つ相手がやめになったかの見分けにも数えない（#652・#660）。印の無い課題でも、PR が無く自分の commit も無ければ、gate は push を求める差し戻しを送らない（#630）。
+- **セルの入口 `bin/bootstrap` を、薄い入口と image の中の本体に分けた**（[ADR-0048](docs/adr/0048-thin-cell-entry.md)。#646）: セルの repo の `bin/bootstrap` は薄い入口になり、打たれるたびにセルの image から本体（`/opt/andon/host/bootstrap`）を `.andon/bootstrap` に取り出して走らせる。sub-command の中身は本体が持つので、これからは Andon を上げて `rebuild` すれば入口の動きも新しくなる。`andon cell init --print <パス>` で雛形の 1 ファイルを出せる。image を見ずに本体を名指しする口 `ANDON_ENTRY_BODY` を足した。`--dry-run` は docker を打たず、焼く・取り出す・走らせるの 3 行だけを出す。
+- **オーナーが打つコマンドの名前を変えた**（[ADR-0053](docs/adr/0053-command-system.md) の切る案 3。#653）: 古い名前は別名にせず、打つと新しい名前を 1 行で言って終了コード 2 で終わる。名詞だけの `andon waiting` も断る。
 
   | 古い名前 | 新しい名前 |
   |---|---|
@@ -24,7 +36,7 @@
   | `andon init` | `andon cell init` |
 
   プロジェクトの slug を 1 行ずつ出す `andon project list` を足した。
-- **機械が打つコマンドの名前を変えた**（[ADR-0053](docs/adr/0053-command-system.md) の切る案 5）: 打つのは dispatcher・image の build・`image/apply-main.sh` で、オーナーが手で打つことはまず無い。古い名前は同じく、打つと新しい名前を 1 行で言って終了コード 2 で終わる。名詞だけの `andon dispatcher` と `andon dispatcher --once` も断る。
+- **機械が打つコマンドの名前を変えた**（[ADR-0053](docs/adr/0053-command-system.md) の切る案 5。#685）: 打つのは dispatcher・image の build・`image/apply-main.sh` で、オーナーが手で打つことはまず無い。古い名前は同じく、打つと新しい名前を 1 行で言って終了コード 2 で終わる。名詞だけの `andon dispatcher` と `andon dispatcher --once` も断る。
 
   | 古い名前 | 新しい名前 |
   |---|---|
@@ -33,7 +45,7 @@
   | `andon version stamp` | `andon package stamp` |
 
   boot とフックは、dispatcher の端末の前に出ているものが `andon dispatcher run` でも、前のバージョンが起動した `andon dispatcher` でも、dispatcher が動いていると読む。`andon boot` と `andon issue session` の名前と引数は変えていない。
-- **役が打つコマンドの名前を変えた**（[ADR-0053](docs/adr/0053-command-system.md) の切る案 4）: 打つのは Chief of Staff・Chief Engineer・担当で、skill と流れの定義とモデルの対応表を新しい名前にした。古い名前は同じく、打つと新しい名前を 1 行で言って終了コード 2 で終わる。これで全部の葉が `andon <名詞> <動詞>` の 2 語（1 語は `open`・`help`・`version`・`boot` だけ）になった。
+- **役が打つコマンドの名前を変えた**（[ADR-0053](docs/adr/0053-command-system.md) の切る案 4。#688）: 打つのは Chief of Staff・Chief Engineer・担当で、skill と流れの定義とモデルの対応表を新しい名前にした。古い名前は同じく、打つと新しい名前を 1 行で言って終了コード 2 で終わる。これで全部の葉が `andon <名詞> <動詞>` の 2 語（1 語は `open`・`help`・`version`・`boot` だけ）になった。
 
   | 古い名前 | 新しい名前 |
   |---|---|
@@ -43,20 +55,77 @@
 
   gate が PR に付けるコメントと commit status の頭 `andon gate: ` は変えていない。当てた時点で動いている担当と Chief of Staff は、古い skill の文のまま古い名前を打って断られ、断りの 1 行が言う新しい名前で打ち直す。
 
+- **コマンドの使い勝手**: プロジェクトを読む葉は、セルの中のどこで打っても、`--project`・今いるフォルダ・セルに 1 つだけ、の順でプロジェクトを決める（#661）。JSON を出せる葉の全部が `--json` を受け、起動の葉は次に打つ 1 手を出す（#665）。
+- **課題 1 件の流れと内訳**（[ADR-0060](docs/adr/0060-otel-trace.md) の続き）: 課題 1 件の流れを 1 本の木にして出す `andon issue trace` を足した。人が読む表・`--json`・閲覧器で開ける `--otlp` の 3 つで出す（#633）。dispatcher は課題を片付けるとき、ハーネスの記録からモデルとツールの時間・トークン・失敗・待ちの内訳を数え、結果の記録に残す（#636・#643・#724）。`andon metrics show` に、内訳の節とプロファイルごとの節（#641）と、wiki の読みと知識の欠けの申告を数える知識の節（#650）を足した。振り返りの入力にも内訳を写した（#645・#651）。
+- **Stream Deck のキー Working**（[ADR-0045](docs/adr/0045-stream-deck-lamp.md) 決めたこと 16）: 動いている役の端末の数を出す 2 つ目のキーを足した。行燈が消えているとき、ラインが動いているのか空いているのかが分かる。押すと Herdr App を前に出す（#632）。
+- **Chief of Staff の手**: `andon issue create` で、担当の課題を足すのと、予約キーと依頼書の Settings 欄を書くのを 1 回で済ませる（#666・#720）。マージの依頼に、その PR の後ろで待つ課題の数を書き足す（#669）。同じ ADR から切る課題のうち同じ行を触るものは、切るときに `after` で並べる（#702）。依頼書に数を書くときは出し方も書く（#701）。トリアージで続けて keep になった項目を報告の Next の先頭に出し（#706）、`andon triage collect` が上限を超えたら全件の数と取り直す `--limit` を出す（#729）。オーナーの手直しの記録は、command が閉じた答えを印 `decidedBy: machine` で見分ける（#708）。Chief of Staff の起動の記録に session を書く（#744）。
+- **Chief Engineer の手**: 見せ方を決めるテーマは、入口で案の絵を見せて聞く（#704）。文書に書く数を取り直し、反論役の数と照らす（#710）。最初のメッセージに指針の行を付けない（#743）。
+- **担当とレビュー**: 1 回目のレビューを頼む前の反論の段で、反論役に repo の `REVIEW.md` も渡す（#639）。直した疑いの変種にも検査を当て、捨てる疑いは検査が通るのを見てから捨てる（#670）。当てたあとの検証の道の疑いは、捨てずに検証の地図で確かめる（#654）。`andon issue review-request` は、1 回目に報告の反論の行を求める（#695）。`andon issue report` は、見出し「## Report」の行の無い報告を断る（#655）。`Review: off` でも差分がレベル B・C ならレビューを通すことを skill に書いた（#629）。見込み「大」の目安を 120 分から 90 分に下げた（#700）。読むだけのサブエージェントは裏で起動され、結果は通知で届く、と線を言い直した（#719）。Codex で動く役でも `pgrep -f` と `pkill -f` を断る（#705）。
+- **振り返りの直しの依頼書**: 同じ決まりを写した所を並べ、期待する効果に直し方を書かない（#703）。差分がレベル B・C ならレビューを通す行を apply が書く（#731）。再発の数え方に、直しが当たった時刻と出来事の時刻の比べを足した（#656）。
+- **運用の手引きと決定の記録**: Slack の手順の順（#626）、古いバージョンへ戻すときの dispatcher の控えの確かめ（#628）、見回りの間隔（#637・#717）、Chief of Staff の手引きの打つ場所（#716）、検証の依頼書の雛形（#627）、トリアージの確かめ方（#727）、`gh pr list` の読み直し（#728）、通知 `idle` の目安（#732）、担当の起動の書き方（#733）、トリアージと振り返りの報告を通知 `report` で受ける手引きと流れ（#635）を直した。ADR の受け入れ条件と開いている問いを改め（#696・#697・#699）、決定の記録を 2 件足した（#742）。日付つきで足したオーナーの決定には、同じ日付の決定の記録を検査で求める（#711）。gate の流れの定義とモデルに、前の head の問いを閉じる移り方を足した（#698）。`docs/design.md` の受け口と内訳を実装に揃えた（#657）。
+- **Andon を開発する人向けの整理**: `AGENTS.md` の作法（#658・#668・#687・#692・#715・#740）、検証の skill の機能の地図（#659・#682・#689・#690・#691・#694・#712・#730・#734・#735）、裏の `tests/run` や台本が走る間に同じ worktree への書き込みを断るフック（#686・#725）、検査の安定と切り離し（#662・#681・#684・#693・#713・#714・#718・#721・#736）。
+
 ### 上げるときにすること
 
+上から順に行う。
+
+- **`merge: auto` の `review` の課題が片付いてから上げる**: 下で Chief of Staff を起動し直すとアドレスが変わる。予約キーを書き直す前に gate が回った課題は自動でマージされず、オーナーの判断待ちになる。キーを書き直しても、PR の head が動くまで戻らない。
 - **前に作ったセルの入口を、1 回だけ置き換える**: 分ける前の入口のまま `FROM` を上げて `bin/bootstrap rebuild` を打つと、image を焼いたあと `docker compose` のところで止まり、置き換える 1 行（image の名前入り）を案内の行の最後に出す。動いているコンテナは前の image のまま動き続ける。セルの repo でその 1 行を打ち、`bin/bootstrap rebuild` を打ち直す（手順は [docs/operate.md](docs/operate.md) の「前に作ったセルの入口を置き換える」）。
   - **置き換える前に `git diff bin/bootstrap` を見る**: 入口に手を入れていたら、置き換えでその行が消える。セルごとの違いは `.env`・`compose.override.yaml`・`local/` に書く。置き換えた `bin/bootstrap` はセルの repo に commit する。
   - **`host-install` は入口を置き換えてから打つ**: 古い入口の `host-install` は `docker compose` を打たないので止まらず、古い入口が知っている置き先だけを黙って置く。
   - v0.0.14 の「今あるセルの `bin/bootstrap` を置き換える」の手順（セルの中の `andon` で雛形を作る）は使わない。古い入口が止まったとき、セルの中の `andon` は前の image のもので、古い入口が出る。
-- **host-install（雛形が変わった）**: App の mod の `inbox`・`kanban-board`・`waiting` が `andon waiting list --json` を打つようになった。セルを `rebuild` してから、この 3 つを退避して `bin/bootstrap host-install` で入れ直す（[docs/operate.md](docs/operate.md) の「バージョンを上げるとき: host-install が置いたものを退避する」）。部品とセルの andon のバージョンが合わないと、`inbox` と `waiting` は部品を入れ直すよう 1 行で出す。
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.16 に上げて `bin/bootstrap rebuild` を打つ。前に作ったセルでは、上の項のとおり入口を置き換えてから打ち直す。`package/compose.yaml` に volume `tray`（Cloudflare の tray の鍵の置き場）と `mise`（言語の道具の置き場）が増え、`image/Dockerfile` がその置き場を作る。volume は `rebuild` が作るので手で作らない。`image/apply-main.sh` で当てたセルにも compose は当たらないので、`rebuild` が要る。
+  - **言語の道具は 1 回だけ入れ直しになる**: 上げた最初の作り直しでは volume `mise` が空なので、次に役の端末を起動するときと gate の検査の前に、Andon が `mise.toml` の道具を入れ直す。手は要らない。image は mise の既定の go を持たなくなったので、`mise.toml` の無い所の対話のシェルでは go を引けない。道具が無いと言われたら、repo の中で `mise install` を打つ（[docs/operate.md](docs/operate.md) の「言語の道具の volume（`mise`）」）。
+  - **報告は tray で読む**: files サーバは無くなり、`files.<セル>.localhost` の URL は開けない。報告は `http://tray.<セル>.localhost:<PORTLESS_PORT>/` で読む。前からある `files/` の中身は、セルの repo のファイルとして残る。`.env` の `FILES_PORT` はもう読まない。ローカルの tray の番号 `TRAY_PORT`（既定 8907）はコンテナの中で listen する番号で、ホストには晒さない。
+- **host-install（雛形が変わった）**: `host-install` は今あるものを上書きしないので、変わったものを退避してから打ち直す（手順は [docs/operate.md](docs/operate.md) の「バージョンを上げるとき: host-install が置いたものを退避する」と、「Stream Deck に行燈のキーを置く」の「置き直す」）。入口を置き換えてから打つ（上の入口の項）。
+
+  | 置かれるもの | 変わったこと | すること |
+  |---|---|---|
+  | mod `inbox` | `andon waiting list --json` を打つ。セルの andon と名前が合わないと、部品を入れ直すよう 1 行で出す（`main.js`・README・RECIPE） | 退避して置き直す |
+  | mod `waiting` | 同じ呼び出しと 1 行。枠の行の「full」と色の切り替えをやめ、予約した PR の行に「Reserved」を出す（`main.js`・README・RECIPE） | 退避して置き直す |
+  | mod `kanban-board` | `andon waiting list --json` を打つ（`main.js`・README・RECIPE） | 退避して置き直す |
+  | Stream Deck の plugin `andon.lamp.sdPlugin` | キー Working を足した。Working は同じマシンの `hc` を読む（`manifest.json`・`working.js`・`lamp.js`・`key.js`・`app.js`・絵・README） | 使っているなら、退避して `STREAMDECK_PLUGINS` を指定して打ち直す。Working を使うなら、Stream Deck のアプリで **Andon › Working** をキーに置く |
+
+  `andon-up`・herdr の設定・ssh config・cloud-init の雛形・レイアウト `andon`・mod `andon`・`context-header`・`files-plus` は変わらない。上げたあと、セルの andon と mod の名前が合わない間は、`inbox` と `waiting` が部品を入れ直すよう 1 行で出す。App のあるマシンで、セルの repo から次を打つ。WSL＋Windows の App なら、先に `export HERDR_APP_HOME="$(wslpath 'C:\Users\<user>\.config\herdr-app')"` を打つ。
+
+  ```bash
+  app="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"   # WSL＋Windows なら、上の export を先に打つ
+  old="$app-andon-old-$(date +%Y%m%d%H%M)"; mkdir -p "$old/mods"
+  for m in inbox waiting kanban-board; do [ -e "$app/mods/$m" ] && mv "$app/mods/$m" "$old/mods/"; done
+  # Stream Deck を使うときだけ。先に Stream Deck のアプリを終える
+  plugins=<plugin の置き場>      # WSL なら wslpath に通したパス
+  mv "$plugins/andon.lamp.sdPlugin" "$old/"
+  STREAMDECK_PLUGINS="$plugins" bin/bootstrap host-install      # Stream Deck を使わないなら、plugin の 2 行を飛ばし、STREAMDECK_PLUGINS を付けない
+  for m in inbox waiting kanban-board; do herdr-app check "$app/mods/$m"; done
+  ```
+
+  打ち直したら、Stream Deck のアプリを起動する。
 - **古い名前を打っている手元のスクリプトや控えを直す**: 上の表のとおり新しい名前に書き換える。`rebuild` のあと、Chief of Staff は `andon open` で開く。
 - **dispatcher は起動し直すまで古い名前を打つ**: `image/apply-main.sh apply` で当てただけで dispatcher を起動し直せなかった（見回りが 15 分終わらなかった）間は、前のバージョンの dispatcher が `andon signal delivered` を打って断られ、同じ外の信号の通知が重ねて届くことがある。見回りが終わってから dispatcher の端末を片付けて（`hc keep dispatcher --off`・`hc kill dispatcher`・`hc rm dispatcher`）`andon boot` を打てば、boot が新しい名前で起動し直して止まる。`andon boot` だけでは、古い形の dispatcher も動いていると読むので起動し直さない。`rebuild` と、dispatcher を起動し直せた当て方では起きない。このバージョンより前へ戻す（`revert`・古い commit の `apply`）ときに起動し直せなかった間も同じで、残った新しい dispatcher が戻した andon に `andon signal mark-delivered` を打って断られる。片付けてから `andon boot` を打つ手も同じ。
+- **Chief of Staff と担当を起動し直す**: skill・テンプレート・`environment.md`・`package/settings.json`・`package/codex.rules` の変更は、動いている役に効かない。テンプレートの起動の行が、worktree の `mise.toml` を既定として渡す `$(andon tools env)` を持つようになった。Chief of Staff（と動いている担当）を `hc kill` し、`andon open` で起動し直す。dispatcher は boot が起動し直す。Chief of Staff のアドレスが変わるので、Chief of Staff は開いている課題の予約キーを同じ値で書き直す。書き直すまで `andon issue start` はその課題を断り、gate は自動マージをしない。セルの `templates.local/` でテンプレートを置き替えているなら、boot はそちらを使うので、`package/templates/` の同じ名前のファイルと差分を見て、`command:` と `resume:` の行の `$(andon tools env)` と本文の変更を写す。写さないと、その役の端末は `mise.toml` の無い所で言語の道具を引けない。
+- **マージの予約を使うなら、上げたあとでオーナーが ruleset を変える**（[ADR-0068](docs/adr/0068-reserve-then-update.md) 決めたこと 17）: 仕組みが働くのは、既定の branch の ruleset が base の最新（Require branches to be up to date before merging）と必須の check `andon/gate` の両方を求め、条件表のマージの方式が `rebase` でない repo だけである。gate と dispatcher は ruleset を毎回 GitHub から読むので、Andon の側に設定は無い。セルを上げてから、オーナーが repo の ruleset を変える。GitHub の auto-merge は有効のままにする。印 `andon/gate` を必須の check にする切り替え（[ADR-0056](docs/adr/0056-gate-required-before-merge.md)）がまだなら、同じときに行う。変えるまでは、今までどおり gate が古い base を差し戻す。止める目安（ADR-0068 の価値の仮説の 6）に当たったら、オーナーが base の最新を求める設定を外して元に戻す。
+- **Cloudflare の tray に出すなら（任意）**: 出さなければ何もしなくてよく、報告はセルの中のローカルの tray にだけ届く。出すなら、同じ `project.json` を読むセルを全部 v0.0.16 に上げてから、[docs/operate.md](docs/operate.md) の「プロジェクト `andon` の kanban を作る」の「Cloudflare の tray に出す」の手順で出し、オーナーが `project.json` に `tray` を書いて commit する。v0.0.15 は `tray` を知らないキーとして弾き、`project.json` を読めないものとして無委譲・書いてよい repo 無しに倒れる。
+- **互換**: kanban の形式（3）は変わらず、kanban のための手作業は無い。`issue.yaml` に任意の予約キー `stacked_on`・`stacked_base`・`review_base` が増え、`deliverable` に値 `report` が増えた（下の「戻すとき」）。`schema/` で変わったのは次のとおりで、どの schema もバージョンは変わらない。
+  - `project` に任意の `tray` が増えた。v0.0.15 は読めない（上の Cloudflare の tray の項）。
+  - `waiting`（`andon waiting list --json`）の枠から `waiting_full` が消え、`behind`・`reserved` が増えた。行の `reserved` と、積める課題の `stackable` も増えた。`waiting_full` を読むものを自作していれば直す。
+  - `gate` の記録と通知 `gate` に判定 `behind` が増え、記録に `restack`・`base_ahead`・`reserve_update`・`carried_from` が増えた。通知 `impact` に `reserve_update` が増えた。v0.0.15 の dispatcher は、待っているこれらの通知を控えに持つと控えを書けない（下の「戻すとき」）。
+  - `measure`（`andon metrics show --json`）に必須の `breakdown`・`profiles`・`knowledge` が増えた。`outcome`（結果の記録）に任意の `breakdown` が、`retro`（`andon retro collect` の出力）に必須の `chief_of_staff` と課題ごとの内訳が増えた。
+  - `delivered` に種類 `answered` と `hold` が増えた（下の「直したこと」）。`digest-sent` の送り先 `files` は、ローカルの tray の URL か `files/` のパスを持つ。
 - **入口を分ける前のバージョンへ戻すとき**: 入口も前のものに戻してから `rebuild` を打つ（[docs/operate.md](docs/operate.md) の「GHCR のバージョンへ戻す」）。
+- **v0.0.15 へ戻すとき**: image を下げる前に、次の順で戻す。mod と Stream Deck の plugin は戻さなくてよい。
+  1. `project.json` に `tray` があれば、オーナーがキーごと消して commit する。残すと v0.0.15 は `project.json` を読めず、無委譲・書いてよい repo 無しに倒れる。
+  2. マージの予約のために ruleset を変えていたら、オーナーが base の最新を求める設定を外す。v0.0.15 の dispatcher は取り込みを知らないので、main より遅れた PR のマージを GitHub に断られ、問いになる。
+  3. 積んだ課題（予約キー `stacked_on` を持つ課題）と、`deliverable: report` の片付いていない課題を探す（`grep -lE '^(stacked_on|deliverable: report)' /workspace/projects/*/kanban/issues/*/issue.yaml`）。下げる前に片付ける。v0.0.15 は `stacked_on` を読まず、積んだ課題を前の課題を待つ課題として扱う。`report` は `pr` と読み、PR の無い報告の課題に、gate が push を求める差し戻しを送る。
+  4. 2 分待って dispatcher に見回らせてから、セルの中で `grep -lE '"behind"|"reserve_update"' ~/.local/state/andon/dispatcher/*.json` を打ち、何も出ないことを確かめる。ファイル名が出たら、Chief of Staff に受け取らせ、そのターンが終わってから打ち直す。残したまま下げると、v0.0.15 の dispatcher は控えを書けず、通知が届かない。
+  5. 入口も前のものに戻し（上の「入口を分ける前のバージョンへ戻すとき」）、`FROM` を戻して `rebuild` する。
 
 ### 直したこと
 
-- **届けた通知の記録が、`answered` と `hold` を含むターンを落とした**: v0.0.14 と v0.0.15 の既知の不具合。`delivered`（届けた通知の記録）の schema に種類 `answered` と `hold` を足し、通知と記録の種類の一覧がずれたら検査が落ちるようにした。どちらかを渡したターンも、一緒に渡したほかの通知ごと記録に残り、`andon metrics show` の届けた通知の数と、ダイジェストの止まった担当に数えられる。直す前に落ちたターンは記録に戻らない。schema のバージョンは変わらない。
+- **届けた通知の記録が、`answered` と `hold` を含むターンを落とした**: v0.0.14 と v0.0.15 の既知の不具合。`delivered`（届けた通知の記録）の schema に種類 `answered` と `hold` を足し、通知と記録の種類の一覧がずれたら検査が落ちるようにした。どちらかを渡したターンも、一緒に渡したほかの通知ごと記録に残り、`andon metrics show` の届けた通知の数と、ダイジェストの止まった担当に数えられる。直す前に落ちたターンは記録に戻らない。schema のバージョンは変わらない（#631）。
+- **マージの前後の読み直しが一時に落ちただけで、問いを出していた**: dispatcher が `gh pr merge` の前後に打つ `gh pr view` が 502 などで一度落ちると、マージ済みの PR に「MERGED にならない」の戻せない決断の問いが出ていた。2 秒おいて 3 回まで打ち直し、確かめられないときだけ問いにする（#638）。
+- **受け口の記録で、伏せるはずの秘密の形が残ることがあった**: JSON に書き直す前の文字列ごとに伏せるようにした。改行の直後のトークンと、入れ子の JSON の引用符つきの値も伏せる（#723）。直す前に書いた記録は書き直さない。
+- **ボードの History の検索で、`-` で始まる文字が使い方の表示になっていた**: `andon issue history --match` の値が `-h` などのときも検索する（#722）。
+- **日本語の名前の wiki のページを、読んだ数に数えていなかった**: `andon metrics show` の知識の節と wiki の点検が、`topics/日本語.md` のような名前のページの読みも数える（#745）。
 
 ## v0.0.15 — 2026-11-25
 
