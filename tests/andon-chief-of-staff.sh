@@ -42,7 +42,7 @@ case \$1 in
          | jq -Rn --argjson fg "{\$fg}" '[inputs | split(" ") | (\$fg + {address: .[0], name: .[1], cwd: .[2], labels: ({"herdr.space": .[3], "herdr.tab": .[4]} | with_entries(select(.value != null and .value != "")))})] | .[0] // error("no")' ;;
   keep|kill) ;;
   rm) awk -v a="\$2" '\$1 != a' \$d/live > \$d/live.new && mv \$d/live.new \$d/live ;;
-  templates) echo '{"templates":[{"name":"claude"},{"name":"chief-of-staff"}]}' ;;
+  templates) cat \$d/templates.json ;;
   run) n=\$(( \$(cat \$d/next 2>/dev/null || echo 42) )); echo \$((n + 1)) > \$d/next
        name= cwd= role= project= space= tab=
        while [ \$# -gt 0 ]; do case \$1 in
@@ -58,6 +58,10 @@ esac
 EOF
 chmod +x "$tmp/bin/hc"
 export PATH="$tmp/bin:$PATH"
+# hc templates はパッケージの template の command を返す（ラベル session を読んで --session-id に渡す形）
+cos_cmd=$(sed -n 's/^command: //p' "$(dirname "$0")/../package/templates/chief-of-staff.md")
+[[ "$cos_cmd" == *'andon issue session'* ]] || { echo "FAIL chief-of-staff の template の command が読めない: $cos_cmd" >&2; exit 1; }
+jq -n --arg c "$cos_cmd" '{templates: [{name: "claude"}, {name: "chief-of-staff", command: $c}]}' > "$tmp/hc/templates.json"
 
 pass=0
 ok() { echo "ok   $1"; pass=$((pass + 1)); }
@@ -79,7 +83,7 @@ root=$PWD
 # 1. 起動する
 "$andon" open >"$tmp/out"
 [ "$(runs)" = 1 ] || die "hc run の回数: $(runs)"
-grep -q "^run --json --bg --outlive-parent --no-notify --name demo-cos --label role=chief-of-staff --label project=demo --label herdr.space=andon-demo --label herdr.tab=andon-demo-cos --cwd $root chief-of-staff プロジェクト \`demo\` の Chief of Staff。" "$tmp/hc/log" \
+grep -q "^run --json --bg --outlive-parent --no-notify --name demo-cos --label role=chief-of-staff --label project=demo --label herdr.space=andon-demo --label herdr.tab=andon-demo-cos --label session=[0-9a-f-]\{36\} --cwd $root chief-of-staff プロジェクト \`demo\` の Chief of Staff。" "$tmp/hc/log" \
   || die "hc run の形が違う: $(cat "$tmp/hc/log")"
 ! grep -q 'SKILL.md\|先に' "$tmp/hc/log" || die '最初のメッセージに skill を読ませる行が残る（ADR-0001）'
 [ "$(cos)" = t42 ] || die "chief_of_staff: $(cos)"
@@ -93,11 +97,14 @@ ok '起動する: hc run（ラベル role=chief-of-staff project=demo herdr.spac
 
 # 起動の記録（contract.md §18。ADR-0028 決めたこと 7）: Chief of Staff は課題を持たないので kanban の chief-of-staff/launches.jsonl に1件
 crec=kanban/chief-of-staff/launches.jsonl
-[ "$(wc -l < "$crec")" = 1 ] && jq -e '.role == "chief-of-staff" and .launch == "start" and .issue == null and .repo == null and .session == null
+# session はラベル session= と同じ id（template が andon issue session で読んで --session-id に渡す）。日ごとの使用量をセッションの記録から引く
+label=$(sed -n 's/^run .* --label session=\([0-9a-f-]*\) .*/\1/p' "$tmp/hc/log")
+[ -n "$label" ] || die "hc run にラベル session が無い: $(cat "$tmp/hc/log")"
+[ "$(wc -l < "$crec")" = 1 ] && jq -e --arg s "$label" '.role == "chief-of-staff" and .launch == "start" and .issue == null and .repo == null and .session == $s
   and .profile == "chief-of-staff" and .terminal == "t42" and .harness.name == "claude"' "$crec" >/dev/null || die "Chief of Staff の起動の記録: $(cat "$crec" 2>/dev/null)"
 kanban list >/dev/null || die '起動の記録の置き場があると kanban の CLI が読めない'
 emit "$crec" launch-chief-of-staff.json
-ok '起動する: kanban の chief-of-staff/launches.jsonl に起動の記録が1件（課題・repo・session は null）。kanban の CLI はそのまま読める'
+ok '起動する: kanban の chief-of-staff/launches.jsonl に起動の記録が1件（課題・repo は null、session はラベル session= と同じ id）。kanban の CLI はそのまま読める'
 
 # 2. 動いていれば起動しない（Chief of Staff 自身が起動したときに打つ形）
 lines=$(wc -l < kanban/log.jsonl)
