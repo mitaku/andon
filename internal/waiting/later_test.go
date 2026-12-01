@@ -11,7 +11,7 @@ import (
 )
 
 // 置いておく印 later と、行の call（ADR-0062 決めたこと 3〜6・受け入れ条件 1〜7）。
-// 偽の kanban の Chief of Staff は t1（config.yaml）。担当の端末は t7。now は 2026-11-21 10:00 UTC。
+// 偽の記録の Chief of Staff は t1（config.yaml）。担当の端末は t7。now は 2026-11-21 10:00 UTC。
 
 const why = "急がない。手の空いたときに読めばよい"
 

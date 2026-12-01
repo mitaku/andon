@@ -15,7 +15,7 @@ import (
 	"andon/internal/ledger/ledgertest"
 )
 
-// 偽の kanban（ファイルを直に置く）と gate の記録を置いて、本物の Read を動かす（ADR-0042 受け入れ条件 1〜4・6）。
+// 偽の記録（ファイルを直に置く）と gate の記録を置いて、本物の Read を動かす（ADR-0042 受け入れ条件 1〜4・6）。
 
 const (
 	head = "1111111111111111111111111111111111111111" // 今の head

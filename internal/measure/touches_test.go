@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// touchesLedger はオーナーの介在（ADR-0049 決めたこと 3・7・8・9・11）を手で数える偽の kanban。期間は 2026-11-01〜04。
+// touchesLedger はオーナーの介在（ADR-0049 決めたこと 3・7・8・9・11）を手で数える偽の記録。期間は 2026-11-01〜04。
 //
 //	S-0001 PR #1 を dispatcher がマージ。owner の答えは期間の前（PR の行には 1、判断には 0）。端末でない by の行がある。
 //	S-0002 PR #2 は GitHub でマージ（merged の印が別の PR の記録にだけある）。owner・chief-of-staff・machine の答えが1つずつ。

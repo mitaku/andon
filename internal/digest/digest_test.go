@@ -18,7 +18,7 @@ import (
 	"andon/internal/waiting"
 )
 
-// 偽の kanban（ファイルを直に置く）と dispatcher の記録を置いて、本物の Collect・Build・Send を動かす（ADR-0044 受け入れ条件 1〜8）。Slack の検査は slack_test.go。
+// 偽の記録（ファイルを直に置く）と dispatcher の記録を置いて、本物の Collect・Build・Send を動かす（ADR-0044 受け入れ条件 1〜8）。Slack の検査は slack_test.go。
 
 const (
 	sha1 = "1111111111111111111111111111111111111111"

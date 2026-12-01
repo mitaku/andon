@@ -26,7 +26,7 @@ func knowledgeBreakdown(role, knowledge string) string {
 	  "waits": {"question_ms": 0, "review_ms": 0, "ci_ms": 0, "gone_ms": 0}` + k + `}`
 }
 
-// knowledgeLedger は受け入れ条件 10 の偽の kanban と wiki の置き場（期間 2026-11-01〜02）。
+// knowledgeLedger は受け入れ条件 10 の偽の記録と wiki の置き場（期間 2026-11-01〜02）。
 //
 // 手で数えた値:
 //

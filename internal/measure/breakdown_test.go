@@ -24,7 +24,7 @@ func cosSpan(traceID, spanID string, in, out, cr, cw int) string {
 		attr("input_tokens", in) + "," + attr("output_tokens", out) + "," + attr("cache_read_tokens", cr) + "," + attr("cache_creation_tokens", cw) + `]}]}]}]}`
 }
 
-// breakdownLedger は内訳のある課題と無い課題を混ぜた偽の kanban と、Chief of Staff の役ごとの置き場（期間 2026-11-01〜02）。
+// breakdownLedger は内訳のある課題と無い課題を混ぜた偽の記録と、Chief of Staff の役ごとの置き場（期間 2026-11-01〜02）。
 //
 // 手で数えた値:
 //
