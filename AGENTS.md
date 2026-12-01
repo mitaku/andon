@@ -96,6 +96,10 @@
 | `andon` の振り分けを変えると、名詞だけの終了コードを見る `tests/andon-digest.sh`・`tests/andon-retro.sh` と、help の usage 行を grep する `tests/image.sh` が落ちる。`tests/image.sh` は手元で飛ぶので、grep の文字列は `andon help` で確かめる。 | `tests/andon-digest.sh`・`tests/andon-retro.sh`・`tests/image.sh`。振り分けを変えて終了コードや usage 行が変わると落ちる。`tests/image.sh` は CI だけで回る。 |
 | `internal/retro` の検査の一部は、決まった時刻 2026-11-19 で記録を作る。今の時刻で期間を決める口を足すと、日が経つと検査が落ちる。口は時刻を引数で受けるか、検査が時刻を差し替える形にする。 | 無し。日が経ってから落ちるので、足した日には見るものが無い。 |
 | Settings 欄の写しを変えると、手引きの文を固定した `tests/package/` の検査が落ちる。手引きの文を変えるときは、同じ PR で検査も直す。 | `tests/package/14-acceptance-evidence.sh`・`tests/package/06-skill-commands.sh`・`tests/package/43-deliverable-report.sh`。手引きの文や欄の写しが変わると落ちる。 |
+| `os.Executable` で自分を子に起動する処理は、ファイルの名前が andon のとき（`otel.IsAndon`）だけ起動する。go test のバイナリを起動すると、引数を無視して検査を走らせ直し、process が際限なく増えてセルが落ちる。 | `go test ./...` の `internal/otel` の `TestDetachOnlyAndon`。`otel.Detach` が検査のバイナリで起動しないことだけを見る。`internal/dispatcher`・`internal/create` の `os.Executable` の呼び出しは見ない。 |
+| `package/skills` の文を変えた commit は、本文の `Verify-features:` に `bt-skills` を名指す。 | `tests/verify-andon.sh` の 3c。`bt-skills` は見るファイルに `package/skills/` を持つので、名指しが無いと落ちる。`package/skills` の文が `bt-skills` の見る道を本当に通るかは見ない。 |
+| verify-andon の `drive.sh` は `command -v andon` でセルの andon を使う。branch の振る舞いを見るときは、`go build` した andon を `PATH` の先頭に置いてから打つ。 | 無し。どの andon を使うかは打つ人の `PATH` で決まり、`drive.sh` は先頭に `andon:` の行を出すだけで、枝の andon かは見ない。 |
+| retro から `internal/measure` を import しない（measure → dispatcher → retro の循環になる）。retro と measure が共有するものは `internal/trace` に置く。 | `go build ./...`。Go のコンパイルが import の循環で落とす。名前の付け方でなく置き場の決まり。 |
 
 ## 約束と文書
 
