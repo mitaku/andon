@@ -544,6 +544,17 @@ func TestReadsSessionOnlyThePackageShape(t *testing.T) {
 		{`s=$(andon issue session);  claude` + tail + ` --model opus`, false},                         // 末尾でない
 		{`x=1; s=$(andon issue session); claude` + tail, false},                                       // 頭でない
 		{`s=$(andon issue session); claude --model opus \` + "\n" + `  --x` + tail, false},            // 行の継ぎ
+		// 実行ファイルの位置の語が claude でないもの（レビュー 2 回目の指摘の入力と変種）
+		{`s=$(andon issue session); echo claude` + tail, false},
+		{`s=$(andon issue session); true claude` + tail, false},
+		{`s=$(andon issue session); env echo claude` + tail, false},
+		{`s=$(andon issue session); env FOO=1 sh claude` + tail, false},
+		{`s=$(andon issue session); env $(andon otel env) nice claude` + tail, false},
+		{`s=$(andon issue session); $(andon otel env) claude` + tail, false}, // env の外の置き換えは実行ファイルになりうる
+		{`s=$(andon issue session); env $(echo echo) claude` + tail, false},  // 知らない置き換え
+		{`s=$(andon issue session); env $(andon otel env) claudex` + tail, false},
+		{`s=$(andon issue session); FOO=1 claude --model opus` + tail, true},
+		{`s=$(andon issue session); claude --model opus` + tail, true},
 	} {
 		if got := ReadsSession(c.cmd); got != c.want {
 			t.Errorf("ReadsSession(%q) = %v, want %v", c.cmd, got, c.want)

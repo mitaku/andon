@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"andon/internal/dispatcher"
@@ -194,7 +195,8 @@ const (
 // ReadsSession は template の command が端末のラベル session を読んで claude の --session-id に渡すか。
 // 語が含まれるだけでは決めない（引用やコメントの中の語は claude に渡らない）。パッケージの template の形だけを認める:
 // 頭が sessionHead、末尾が sessionTail で、その間が claude を打つ1つの単純な command（引用・コメント・区切り・
-// 置き換えの字を持たない。$(…) は env の並びを出すのに使うので許す）
+// 置き換えの字を持たない）。間の語は、頭から env・NAME=値・env の並びを出す既知の置き換え（envSubst）だけが続き、
+// それを除いた最初の語（実行ファイル）が claude であること。echo claude のように claude が引数の位置にあるものは読まない
 func ReadsSession(command string) bool {
 	mid, ok := strings.CutPrefix(command, sessionHead)
 	if !ok {
@@ -203,16 +205,34 @@ func ReadsSession(command string) bool {
 	if mid, ok = strings.CutSuffix(mid, sessionTail); !ok {
 		return false
 	}
-	if strings.ContainsAny(mid, "#'\"`\\;&|<>\n{}") {
+	const subst = "@subst@" // 既知の置き換えの印（下の検査が断る字を持たない）
+	for _, s := range envSubst {
+		mid = strings.ReplaceAll(mid, s, subst)
+	}
+	if strings.ContainsAny(mid, "#'\"`\\;&|<>\n{}()$") {
 		return false
 	}
+	afterEnv := false
 	for _, w := range strings.Fields(mid) {
-		if w == "claude" {
+		switch {
+		case w == "env" && !afterEnv:
+			afterEnv = true
+		case w == subst && afterEnv: // 置き換えが出す NAME=値 は env の引数のときだけ効く
+		case assignRe.MatchString(w):
+		case w == "claude":
 			return true
+		default:
+			return false
 		}
 	}
 	return false
 }
+
+// envSubst は claude の前に置いてよい置き換え（NAME=値 の並びだけを出す andon の葉）。
+var envSubst = []string{"$(andon otel env)", "$(andon tools env)"}
+
+// assignRe は env に渡す NAME=値 の1語。
+var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[^=]*$`)
 
 // sameDir は a と b が同じディレクトリか（symlink を解いて比べる）。
 func sameDir(a, b string) bool {
