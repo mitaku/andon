@@ -248,7 +248,8 @@ func lightNanos(raw json.RawMessage) (time.Time, bool) {
 //   - tools・errors.tool: claude_code.tool の全部。失敗は span の success が false か status が ERROR、または下の
 //     claude_code.tool.execution がそうであるもの。
 //   - blocked_ms: claude_code.tool.blocked_on_user の時間の合計（権限の確かめを待った時間）。
-//   - waits.ci_ms: Bash の全文が PR の checks を待つ command のツールの時間を、重なりを1回にして合わせたもの。
+//   - waits.ci_ms: Bash の全文が PR の checks を待つ command のツールと、hc run --bg で裏に回した checks の端末を
+//     hc wait で待ったツール（hcWaits）の時間を、重なりを1回にして合わせたもの。
 func count(spans []*span) *Breakdown {
 	b := &Breakdown{Tools: []ToolUse{}}
 	byID := map[string]*span{}
@@ -341,8 +342,220 @@ func count(spans []*span) *Breakdown {
 	if len(b.Tools) > topTools {
 		b.Tools = b.Tools[:topTools]
 	}
-	b.Waits.CIMs = covered(ci)
+	b.Waits.CIMs = covered(append(ci, hcWaits(spans)...))
 	return b
+}
+
+// hcRun・hcTarget は Bash の全文の中の hc run と、端末を名指す hc wait・get・read・rm・kill（後ろの引数は、次の区切り
+// 〈; & | ) 改行〉の前まで）。
+var (
+	hcRun    = regexp.MustCompile("(?:^|[\\s;&|(`])hc\\s+run\\b([^;&|()`\\n]*)")
+	hcTarget = regexp.MustCompile("(?:^|[\\s;&|(`])hc\\s+(wait|get|read|rm|kill)\\b([^;&|()`\\n]*)")
+	// hcAddr は hc の宛先（t7・vps/t7）。t の後ろは hc が端末を作るたびに 1 つ進める 36 進の数。
+	hcAddr = regexp.MustCompile(`^(?:([^/\s]+)/)?t([0-9a-z]+)$`)
+)
+
+// hcRunValues・hcTargetValues は値を取る旗（hc run --help・hc wait --help・hc read --help）。
+var (
+	hcRunValues    = map[string]bool{"--name": true, "--cwd": true, "--on": true, "--label": true, "--parent": true, "--timeout": true}
+	hcTargetValues = map[string]bool{"--children": true, "--output": true, "--timeout": true, "--lines": true}
+)
+
+// hcLaunch は hc run --bg で裏に回した端末 1 つ。
+type hcLaunch struct {
+	name, on string
+	ci       bool // 回した command が PR の checks を待つ
+	pos      hcPos
+}
+
+// hcUse は hc wait・get・read・rm・kill が端末を名指した所 1 つ。
+type hcUse struct {
+	verb, target string
+	pos          hcPos
+}
+
+// hcPos は全文の中の位置（セッションの中の Bash の順と、全文の中の文字の位置）。
+type hcPos struct{ span, off int }
+
+func (a hcPos) before(b hcPos) bool { return a.span < b.span || (a.span == b.span && a.off < b.off) }
+
+// hcWaits は、hc run --bg で裏に回した checks の端末を hc wait で待った Bash のツールの区間。
+// 記録にはツールの出力が無く、hc run が返した宛先（t7 など）は読めない。そこでセッションごとに、hc が宛先を端末を作った順に
+// 進めることを使って結ぶ。hc wait・get・read・rm・kill が名指した宛先を機械ごとに小さい順に並べ、宛先ごとに、前の宛先に結んだ
+// 端末より後に回した端末のうち、その宛先を初めて名指した所より前に回した一番早いものに結ぶ（担当は回した端末を待つか hc rm・
+// hc kill で片付けるので、回した端末の宛先はどれも記録に出る）。--name の名前で名指せば、その名前の端末と読み、その端末は
+// 宛先を結ぶ候補から外す。
+// 変数（$a）で名指すものは宛先が読めないので結ばない。
+func hcWaits(spans []*span) []interval {
+	bySess := map[string][]*span{}
+	var order []string
+	for _, sp := range spans {
+		if sp.name != "claude_code.tool" {
+			continue
+		}
+		if cmd, _ := sp.attrs["full_command"].(string); !strings.Contains(cmd, "hc") {
+			continue
+		}
+		s, _ := sp.attrs["session.id"].(string)
+		if _, ok := bySess[s]; !ok {
+			order = append(order, s)
+		}
+		bySess[s] = append(bySess[s], sp)
+	}
+	var out []interval
+	for _, s := range order {
+		list := bySess[s]
+		sort.SliceStable(list, func(i, j int) bool { return list[i].start.Before(list[j].start) })
+		var (
+			launches []hcLaunch
+			uses     [][]hcUse // Bash ごと
+			first    = map[string]hcPos{}
+			named    = map[string]bool{} // --name の名前 → checks の端末か
+		)
+		for i, sp := range list {
+			cmd, _ := sp.attrs["full_command"].(string)
+			cmd = strings.ReplaceAll(cmd, "\\\n", " ") // 行末の \ で続けた行は 1 行に読む
+			u := hcUses(cmd, i)
+			uses = append(uses, u)
+			for _, x := range u {
+				if _, ok := first[x.target]; !ok {
+					first[x.target] = x.pos
+				}
+			}
+			for _, l := range hcBgLaunches(cmd, i) {
+				launches = append(launches, l)
+				if l.name != "" {
+					named[l.name] = l.ci
+				}
+			}
+		}
+		// 名前で名指した端末は名前で結んだので、宛先を結ぶ候補から外す（残すと、あとの宛先がその端末に結ばれてずれる）
+		var cand []hcLaunch
+		for _, l := range launches {
+			if _, ok := first[l.name]; l.name == "" || !ok {
+				cand = append(cand, l)
+			}
+		}
+		ci := hcBind(cand, first)
+		for k, v := range named {
+			ci[k] = v
+		}
+		for i, sp := range list {
+			for _, x := range uses[i] {
+				if x.verb == "wait" && ci[x.target] {
+					out = append(out, interval{sp.start, sp.end})
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// hcBind は宛先（first は宛先を初めて名指した所）を回した端末に結び、宛先 → checks の端末か を返す。
+func hcBind(launches []hcLaunch, first map[string]hcPos) map[string]bool {
+	type addr struct {
+		target, on, num string
+		pos             hcPos
+	}
+	byOn := map[string][]addr{}
+	for t, p := range first {
+		if m := hcAddr.FindStringSubmatch(t); m != nil {
+			byOn[m[1]] = append(byOn[m[1]], addr{t, m[1], m[2], p})
+		}
+	}
+	out := map[string]bool{}
+	for on, list := range byOn {
+		sort.Slice(list, func(i, j int) bool { // 36 進の数の小さい順（桁の少ない順、同じ桁なら字の順）
+			if len(list[i].num) != len(list[j].num) {
+				return len(list[i].num) < len(list[j].num)
+			}
+			return list[i].num < list[j].num
+		})
+		j := 0
+		for _, a := range list {
+			for k := j; k < len(launches); k++ {
+				if l := launches[k]; l.on == on && l.pos.before(a.pos) {
+					out[a.target] = l.ci
+					j = k + 1
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// hcUses は全文の中の hc wait・get・read・rm・kill が名指す端末（宛先か名前）。--children で待つものと、変数や command で
+// 名指すものは除く。
+func hcUses(cmd string, span int) []hcUse {
+	var out []hcUse
+	for _, m := range hcTarget.FindAllStringSubmatchIndex(cmd, -1) {
+		verb := cmd[m[2]:m[3]]
+		f := strings.Fields(cmd[m[4]:m[5]])
+		for i := 0; i < len(f); i++ {
+			a := f[i]
+			if strings.HasPrefix(a, "-") {
+				if hcTargetValues[a] {
+					i++
+				}
+				if a == "--children" || strings.HasPrefix(a, "--children=") {
+					break
+				}
+				continue
+			}
+			if t := strings.Trim(a, `"'`); t != "" && !strings.ContainsAny(t, "$`\"'") {
+				out = append(out, hcUse{verb, t, hcPos{span, m[2]}})
+			}
+			break
+		}
+	}
+	return out
+}
+
+// hcBgLaunches は全文の中の hc run --bg（旗の後ろが回す command）。
+func hcBgLaunches(cmd string, span int) []hcLaunch {
+	var out []hcLaunch
+	for _, m := range hcRun.FindAllStringSubmatchIndex(cmd, -1) {
+		f := strings.Fields(cmd[m[2]:m[3]])
+		l := hcLaunch{pos: hcPos{span, m[2]}}
+		bg := false
+		i := 0
+		for ; i < len(f) && strings.HasPrefix(f[i], "-"); i++ {
+			a := f[i]
+			if a == "--" {
+				i++
+				break
+			}
+			v := ""
+			if hcRunValues[a] && i+1 < len(f) {
+				v = strings.Trim(f[i+1], `"'`)
+			}
+			switch {
+			case a == "--bg":
+				bg = true
+			case a == "--name":
+				l.name = v
+			case a == "--on":
+				l.on = v
+			case strings.HasPrefix(a, "--name="):
+				l.name = strings.Trim(strings.TrimPrefix(a, "--name="), `"'`)
+			case strings.HasPrefix(a, "--on="):
+				l.on = strings.Trim(strings.TrimPrefix(a, "--on="), `"'`)
+			}
+			if hcRunValues[a] {
+				i++
+			}
+		}
+		if !bg {
+			continue
+		}
+		if i < len(f) {
+			l.ci = ciCommand.MatchString(strings.Join(f[i:], " "))
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 func argv(t ToolUse) string {

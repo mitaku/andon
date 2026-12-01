@@ -193,3 +193,118 @@ func TestWikiRefs(t *testing.T) {
 		}
 	}
 }
+
+// hc run --bg で裏に回した checks の端末を hc wait で待った時間も CI 待ちに数える。宛先は小さい順に、前の宛先に結んだ端末より
+// 後に回した端末のうち、その宛先を初めて名指した所より前に回した一番早いものに結ぶ（--name の名前で待てばその端末）。
+// 先に回した端末を後で待っても、2 つを 1 つの Bash で回しても、宛先の順で結ぶ。checks でない端末の待ち・変数で名指す待ち・
+// --children の待ち・別のセッションの待ちは数えない。直に打つ checks の待ちと重なれば 1 回にする。
+func TestBreakdownHcWaits(t *testing.T) {
+	const sessP = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+	dir := t.TempDir()
+	const tr = "c43ee97f7dd8f491fa3848a4438c5d81"
+	bash := func(id, sess, from, to, cmd string) spec {
+		return spec{tr, id, "", "claude_code.tool", sess, from, to, map[string]any{"tool_name": "Bash", "full_command": cmd}}
+	}
+	spans := []spec{
+		// dev サーバ（宛先 t43z。最後に片付ける）
+		bash("l1", sessA, "01:00:00", "01:00:01", "hc run --json --bg --no-notify --name web -- bun dev"),
+		// checks を裏に回し（この Bash も全文に gh pr checks があるので 1 秒は前から数える）、返った宛先で待つ
+		bash("l2", sessA, "01:00:10", "01:00:11", "cd /x; hc run --json --bg --no-notify --name sample-site-s-0001-ck -- gh pr checks 12 --watch"),
+		bash("w1", sessA, "01:00:12", "01:03:12", `for i in 1 2; do r=$(hc wait t440 --json); echo "$r" | grep -q exit && break; done`),
+		bash("w2", sessA, "01:03:13", "01:05:13", "hc wait t440 --json"),
+		bash("g1", sessA, "01:02:00", "01:04:00", "gh pr checks 12 --watch"),
+		bash("r1", sessA, "01:05:20", "01:05:21", "hc read t440 | tail -25; hc rm t440"),
+		// checks でない端末の待ち
+		bash("l3", sessA, "01:06:00", "01:06:01", "hc run --json --bg --no-notify --name sample-site-s-0001-t -- tests/run --changed"),
+		bash("w3", sessA, "01:06:02", "01:16:02", "hc wait t441 --json"),
+		bash("w4", sessA, "01:16:10", "01:17:10", `r="$(hc wait "$a" --json)"`),
+		bash("w5", sessA, "01:17:20", "01:18:20", "hc wait --children any"),
+		// 名前で待つ
+		bash("l4", sessA, "01:20:00", "01:20:01", "hc run --bg --rm --no-notify --name=sample-site-s-0001-ck2 -- gh run watch 5 --exit-status"),
+		bash("w6", sessA, "01:20:02", "01:22:02", "hc wait sample-site-s-0001-ck2"),
+		// 回したセッションと別のセッションの待ちは結ばない
+		bash("l5", sessA, "01:25:00", "01:25:01", "hc run --json --bg --name sample-site-s-0001-ck3 -- gh pr checks 13 --watch"),
+		bash("w7", sessB, "01:30:00", "01:31:00", "hc wait t443 --json"),
+		bash("k1", sessA, "01:40:00", "01:40:01", "hc kill t43z; hc rm t43z"),
+		// 行末の \ で続けて回した checks
+		bash("l6", sessB, "01:41:00", "01:41:01", "hc run --json --bg --no-notify --name s-ck4 \\\n  -- gh pr checks 14 --watch | jq -r .address"),
+		bash("w8", sessB, "01:41:02", "01:42:02", "hc wait t600 --json"),
+		// 1 つの Bash で記録の端末と checks を回し、先に回した記録の端末（t500）を先に待つ
+		bash("o1", sessR, "02:00:00", "02:00:01", `hc run --json --bg --name s-rec -- bash -c "andon issue record S-0001 -- go test ./..." | jq -r .address; hc run --json --bg --name s-ck -- gh pr checks 12 --watch | jq -r .address`),
+		bash("o2", sessR, "02:00:02", "02:10:02", "hc wait t500 --json"),
+		bash("o3", sessR, "02:10:03", "02:12:03", "hc rm t500; hc wait t501 --json"),
+		// 記録の端末（t502）と checks（t503）を回し、後に回した checks を先に待つ
+		bash("o4", sessR, "02:13:00", "02:13:01", "hc run --json --bg --name s-rec2 -- tests/run"),
+		bash("o5", sessR, "02:13:02", "02:13:03", "hc run --json --bg --name s-ck2 -- gh run watch 9"),
+		bash("o6", sessR, "02:13:04", "02:16:04", "hc wait t503 --json"),
+		bash("o7", sessR, "02:16:05", "02:20:05", "hc wait t502 --json"),
+		bash("o8", sessR, "02:20:10", "02:20:11", "hc rm t502; hc rm t503"),
+		// 名前で待った checks でない端末のあとに回した checks を、宛先で待つ（名前で待った端末は宛先の候補にしない）
+		bash("n0", sessP, "02:59:00", "02:59:01", "hc run --json --bg --name web2 -- bun dev"),
+		bash("n1", sessP, "03:00:00", "03:00:01", "hc run --json --bg --name prep -- go test ./..."),
+		bash("n2", sessP, "03:00:02", "03:05:02", "hc wait prep; hc rm prep; hc kill web2"),
+		bash("n3", sessP, "03:06:00", "03:06:01", "hc run --json --bg --name checks -- gh pr checks 724 --watch"),
+		bash("n4", sessP, "03:06:02", "03:08:02", "hc wait t9 --json"),
+	}
+	put(t, filepath.Join(dir, "issues", "S-0001", "traces.jsonl"), line(t, "S-0001", "worker", spans...))
+	b, err := BreakdownOf(dir, "S-0001", []string{sessA, sessB, sessR, sessP}, "worker", "")
+	if err != nil || b == nil {
+		t.Fatalf("内訳: %v %v", b, err)
+	}
+	// sessA: l2 の 1 秒 + w1・g1・w2 を重なりを 1 回にした 01:00:12〜01:05:13 の 301 秒 + l4 の 1 秒 + w6 の 120 秒 + l5 の 1 秒
+	// sessB: l6 の 1 秒 + w8 の 60 秒（w7 の t443 は sessB で回した端末より前に名指したので結ばない）
+	// sessR: o1 の 1 秒 + o3 の 120 秒 + o5 の 1 秒 + o6 の 180 秒
+	// sessP: n3 の 1 秒 + n4 の 120 秒
+	if b.Waits.CIMs != 908000 {
+		t.Errorf("ci_ms = %d, want 908000: %s", b.Waits.CIMs, breakdownJSON(t, b))
+	}
+}
+
+// 全文の中の hc の名指しと hc run --bg の読み方。
+func TestHcCommandParse(t *testing.T) {
+	for cmd, want := range map[string]string{
+		"hc wait t440 --json":                         "wait:t440",
+		"hc wait --json --timeout 60 vps/t3":          "wait:vps/t3",
+		"hc wait --output=ready web":                  "wait:web",
+		"hc wait --output ready web; hc read 't9'":    "wait:web,read:t9",
+		`x=$(hc wait t1)&&hc rm t2`:                   "wait:t1,rm:t2",
+		"hc read --lines 40 t5 | tail; hc kill t6":    "read:t5,kill:t6",
+		"hc wait --children any":                      "",
+		`hc wait "$a"`:                                "",
+		"echo hc waiting; ghc wait t1; hc send t2 hi": "",
+		"hc wait": "",
+	} {
+		var got []string
+		for _, u := range hcUses(cmd, 0) {
+			got = append(got, u.verb+":"+u.target)
+		}
+		if g := strings.Join(got, ","); g != want {
+			t.Errorf("hcUses(%q) = %q, want %q", cmd, g, want)
+		}
+	}
+	for cmd, want := range map[string]string{
+		"hc run --json --bg --no-notify --name a-ck -- gh pr checks 3 --watch": "a-ck::true",
+		"hc run --bg --cwd /x --name=b bash -c 'gh run watch 5'":               "b::true",
+		"hc run --bg --on vps --name c -- tests/run --changed":                 "c:vps:false",
+		"hc run --name d -- gh pr checks 3 --watch":                            "",
+		"hc run --bg --label k=v -- gh pr checks 3; hc run --bg --name e true": "::true,e::false",
+	} {
+		var got []string
+		for _, l := range hcBgLaunches(cmd, 0) {
+			got = append(got, fmt.Sprintf("%s:%s:%v", l.name, l.on, l.ci))
+		}
+		if g := strings.Join(got, ","); g != want {
+			t.Errorf("hcBgLaunches(%q) = %q, want %q", cmd, g, want)
+		}
+	}
+	// 宛先は 36 進の数の順（t3z < t40、桁の少ないものが先）で結ぶ
+	launches := []hcLaunch{{name: "a", pos: hcPos{0, 0}}, {name: "b", ci: true, pos: hcPos{1, 0}}}
+	got := hcBind(launches, map[string]hcPos{"t40": {2, 0}, "t3z": {3, 0}})
+	if got["t3z"] || !got["t40"] {
+		t.Errorf("hcBind の順: %v", got)
+	}
+	got = hcBind(launches, map[string]hcPos{"t10": {2, 0}, "tz": {3, 0}})
+	if got["tz"] || !got["t10"] {
+		t.Errorf("hcBind の桁: %v", got)
+	}
+}

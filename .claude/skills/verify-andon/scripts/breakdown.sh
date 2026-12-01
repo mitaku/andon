@@ -11,11 +11,42 @@
 #   - 内訳が null でなければ、知識の読み breakdown.knowledge（ot-knowledge。ADR-0061 受け入れ条件 13）を見る。キーが無ければ fail
 #     （当てた dispatcher が数えていない）。読んだページがあれば、その課題を ok に数える。ページが空なのに課題の置き場の
 #     traces.jsonl が wiki のページ（<ANDON_WORKSPACE>/wiki/ の entities・topics・sources の下の .md）を名指していれば fail（数えていない）。
+#   - 内訳が null でなければ、CI 待ち breakdown.waits.ci_ms（ot-ciwait）を見る。課題の置き場の traces.jsonl で、hc run --bg で
+#     裏に回した checks（gh pr checks・gh run watch）の Bash のすぐ次の、同じセッションの Bash が hc wait で新しい宛先を名指して
+#     待った時間（ciwait_ms。結び方が 1 通りに決まる所の最も長いもの）が 1 秒以上なら、ci_ms がそれ以上でなければ fail
+#     （裏の checks の待ちを数えていない）。
 # 比べた課題があれば ok、片付いた課題が無いか比べられなければ note（未確認）。ot-knowledge は、ページを読んだ課題があれば ok、
-# 無ければ note（wiki のページを読んだ担当の課題を Chief of Staff に 1 件片付けてもらってから打ち直す）。
+# 無ければ note（wiki のページを読んだ担当の課題を Chief of Staff に 1 件片付けてもらってから打ち直す）。ot-ciwait は、比べた課題が
+# あれば ok、無ければ note（PR を出して checks を裏で待った担当の課題を片付けてもらってから打ち直す）。
+#
+# ciwait_ms <traces.jsonl>: 裏に回した checks の Bash のすぐ次の Bash が hc wait で待った時間（ミリ秒）の最も長いもの。無ければ 0。
+# 結び方が 1 通りに決まる所だけを読む: その Bash が裏に回すのは checks の 1 つだけで、それより前にそのセッションで裏に回した
+# 端末の数と、それまでに hc wait・get・read・rm・kill が名指した宛先の数が同じ（前に回した端末の宛先がどれも出ている）で、
+# すぐ次の Bash が hc wait で名指す宛先が、それまでに出ていない。
+ciwait_ms() {
+  jq -s '
+    [.[] | .resourceSpans[]? | (.resource.attributes // []) as $ra | .scopeSpans[]?.spans[]? | select(.name == "claude_code.tool")
+        | ((.attributes // []) + $ra) as $a
+        | {s: ([$a[] | select(.key == "session.id") | .value.stringValue][0] // ""),
+           st: (.startTimeUnixNano | tonumber), en: (.endTimeUnixNano | tonumber),
+           c: ([$a[] | select(.key == "full_command") | .value.stringValue][0] // "")}]
+      | unique_by([.s, .st, .c]) | group_by(.s) | map(sort_by(.st))
+      | "(^|[\\s;&|(])hc\\s+run\\b[^;&|()\\n]*--bg" as $bg
+      | "(^|[\\s;&|(])hc\\s+(wait|get|read|rm|kill)\\s+(-[^\\s]*\\s+([0-9]+\\s+)?)*((?<a>[^\\s/;&|()]+/)?t[0-9a-z]+)([\\s;&|)]|$)" as $use
+      | [.[] | . as $l | range(0; length - 1) as $i
+          | select($l[$i].c | test("(^|[\\s;&|(])hc\\s+run\\b[^;&|()\\n]*--bg[^;&|()\\n]*gh\\s+(pr\\s+checks|run\\s+watch)"))
+          | select([$l[$i].c | match($bg; "g")] | length == 1)
+          | ([$l[0:$i][] | .c | match($bg; "g")] | length) as $nb
+          | ([$l[0:$i][] | .c | match($use; "g") | .captures[4].string] | unique) as $seen
+          | ([$l[$i + 1].c | match($use; "g") | select(.captures[1].string == "wait") | .captures[4].string]) as $w
+          | select(($w | length) > 0 and ($seen | index($w[0]) == null) and $nb == ($seen | length))
+          | (($l[$i + 1].en - $l[$i + 1].st) / 1000000 | floor)]
+      | max // 0' "$1" 2>/dev/null || echo 0
+}
+
 breakdown_check() {
-  local root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel grace=${BREAKDOWN_GRACE:-600} now kanban id slug o oat done_at bsum ssum tr kpages kraw
-  local nb=0 ndone=0 bpairs=() nk=0 kread=()
+  local root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel grace=${BREAKDOWN_GRACE:-600} now kanban id slug o oat done_at bsum ssum tr kpages kraw ciw ci
+  local nb=0 ndone=0 bpairs=() nk=0 kread=() nciw=()
   now=$(date -u +%s)
   while IFS=$'\t' read -r kanban id; do
     [ -n "$id" ] || continue
@@ -65,6 +96,17 @@ breakdown_check() {
         fail "ot-knowledge: $slug/$id は置き場 $tr の記録が wiki のページを名指しているのに（${kraw%%.md*}.md）、内訳のページが空（数えていない）"
       fi
     fi
+    tr=$root/$slug/issues/$id/traces.jsonl
+    ciw=$(ciwait_ms "$tr")
+    if [ "${ciw:-0}" -ge 1000 ]; then
+      ci=$(jq -r '.breakdown.waits.ci_ms // 0' "$o" 2>/dev/null) || ci=0
+      echo "  | $slug/$id: CI 待ち ${ci}ms・裏に回した checks を hc wait で待った最も長い 1 回 ${ciw}ms"
+      if [ "${ci:-0}" -ge "$ciw" ]; then
+        nciw+=("$id")
+      else
+        fail "ot-ciwait: $slug/$id は置き場 $tr の記録で hc run --bg で裏に回した checks を hc wait で ${ciw}ms 待ったのに、内訳の CI 待ちが ${ci}ms（裏の checks の待ちを数えていない）"
+      fi
+    fi
     if [ "${ssum:-null}" = null ] || [ "$ssum" = 0 ]; then
       echo "note ot-breakdown: $slug/$id はセッションの記録のトークンが無い（セッションの記録が読めない）。比べていない"
       continue
@@ -83,6 +125,11 @@ breakdown_check() {
     echo "note ot-breakdown: 当てたあとに起動した Claude Code の担当の課題が、まだ片付いていない。Chief of Staff に試しの課題を 1 件片付けてもらってから打ち直す"
   else
     echo "note ot-breakdown: 当てたあとに片付いた担当の課題 $ndone 件は、どれも比べられなかった（上の note）"
+  fi
+  if [ "${#nciw[@]}" -gt 0 ]; then
+    ok "ot-ciwait: 当てたあとに片付いた担当の課題の内訳の CI 待ちに、hc run --bg で裏に回した checks を hc wait で待った時間が入る（${nciw[*]}）"
+  else
+    echo "note ot-ciwait: 当てたあとに片付いた担当の課題の記録に、hc run --bg で裏に回した checks を hc wait で 1 秒以上待った所が無い。PR を出して checks を裏で待った担当の課題を Chief of Staff に 1 件片付けてもらってから打ち直す"
   fi
   if [ "${#kread[@]}" -gt 0 ]; then
     ok "ot-knowledge: 当てたあとに片付いた担当の課題の内訳に、読んだ wiki のページがある（${kread[*]}）"
