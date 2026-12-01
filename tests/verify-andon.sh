@@ -647,6 +647,23 @@ EOF
   echo "{$at, \"project\": \"v\", \"acked\": true, \"news\": [{\"issue\": \"V-0001\", \"kind\": \"review\"}]}" >"$c/state/andon/dispatcher/v.delivered.jsonl"
   journey dispatcher-news
   [ "$jrc" = 0 ] || die "dispatcher-news: 届けた通知があるのに終了コード $jrc: $jout"
+  # dn-idle の数え方: 通知 idle を届けた「回」（dispatcher が1度に渡した束）を数える。1つの束に idle が2つあっても1回で、idle の無い束は数えない。
+  # 控え（<slug>.json の idle）が無ければ ok にしない（dn-idle は未確認）。数え方を項目の数に戻すと、3 回になって落ちる。
+  # この場面の変更は commit の本文に Verify-features: dn-idle と名指す（3c が地図の細かい機能の名前で照らす）
+  dnsave=$(cat "$c/state/andon/dispatcher/v.delivered.jsonl")
+  {
+    echo "{$at, \"project\": \"v\", \"acked\": true, \"news\": [{\"issue\": \"V-0001\", \"kind\": \"review\"}]}"
+    echo '{"at": "2026-01-01T00:03:00Z", "project": "v", "acked": true, "news": [{"kind": "idle"}, {"kind": "idle"}]}'
+    echo '{"at": "2026-01-01T00:04:00Z", "project": "v", "acked": true, "news": [{"kind": "idle"}]}'
+  } >"$c/state/andon/dispatcher/v.delivered.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-idle' <<<"$jout" && grep -qF 'note dn-idle: 当てたあとに枠の空きを見た控えが無い' <<<"$jout" \
+    || die "dispatcher-news: 枠の空きを見た控えが無いのに dn-idle が ok になる（$jrc）: $jout"
+  echo '{"idle": {"at": "2026-01-01T00:04:00Z", "free": true, "ready": []}}' >"$c/state/andon/dispatcher/v.json"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -q '^ok   dn-idle: .*控えが 1 件。通知 idle を届けた回は 2 回$' <<<"$jout" \
+    || die "dispatcher-news: idle の束を2つ届けた（1つに idle が2つ）のに、通知 idle を届けた回が 2 回にならない（$jrc）: $jout"
+  rm -f "$c/state/andon/dispatcher/v.json"; printf '%s\n' "$dnsave" >"$c/state/andon/dispatcher/v.delivered.jsonl"
   # 名前を変える前の形（andon dispatcher）で動く dispatcher は、当てる前のバージョンが起動したまま。dn-live は落ちる
   echo "{\"state\": \"live\", \"argv\": [\"$c/pkg/bin/andon\", \"dispatcher\"], \"created_ms\": $ms, \"labels\": {}}" >"$c/dispatcher.json"
   journey dispatcher-news
@@ -1638,7 +1655,7 @@ if [ "$self" = true ] || [ "$deep" = false ]; then
 bt_generated bt_managed bt_tray
 cr_exists_refuse cr_list cr_role_refuse
 dg_build dg_build_refuse dg_check_refuse dg_collect dg_later dg_send dg_tray dg_tray_old dg_tray_remote
-dn_idle dn_signal
+dn_signal
 hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race

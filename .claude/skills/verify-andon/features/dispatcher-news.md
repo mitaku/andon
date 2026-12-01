@@ -30,7 +30,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - 担当が `andon issue report`・`ask`・`submit` を打つと、次の見回りで通知になる。
 - Chief of Staff の turn の終わり（Stop）とオーナーの送信（UserPromptSubmit）で、待ちの通知が届く。
 - 担当の課題が片付く（`andon issue finish`・Chief of Staff の `kanban done`）と、次の見回りで dispatcher がその課題の手直しの記録を1回だけ書く。
-- 枠が空いたまま `idle_minutes`（既定 15 分）を2回またぐと、dispatcher がルーチンを撃ち、通知 `idle` を積む。誰も打たない。
+- 枠が空いたまま、最初の見回りで数え、`idle_minutes`（既定 15 分）あとの2回目の見回りでも空いていると、dispatcher がルーチンを撃ち、通知 `idle` を積む。誰も打たない。
 
 ## 動かし方
 
@@ -82,7 +82,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - dispatcher に `hc send` や `andon dispatcher drain` を手で打たない。待ちの通知を本物の Chief of Staff から抜き取ってしまう。
 - `acked` が false の行は、Chief of Staff がオーナーへ何かを言ったことを示し、届かなかったことではない。
 - 控えの置き場は `XDG_STATE_HOME` があればその下。`drive.sh` は呼んだ端末の環境で読む。
-- dispatcher は起動して最初の回では枠を数えて控えるだけで、撃たない。ルーチンと通知 `idle` を見るには、当てたあと `idle_minutes` の2倍ほど待ってから打ち直す。枠が埋まっていれば撃たないので、通知 `idle` が無いことは壊れではない。
+- dispatcher は起動して最初の回では枠を数えて控えるだけで、撃たない。撃つのは `idle_minutes` あとの2回目から。待つ目安は、当てたあと最初の回を待ち、そこから `idle_minutes` あとと見回り1回分を足した長さ。2つの回の間が `idle_minutes` の2倍を超えると、2回目も数えるだけに戻る。枠が埋まっていれば撃たないので、通知 `idle` が無いことは壊れではない。
 - 手直しの記録は、当てたあとに片付いた課題にだけ書かれる。当ててすぐ検証すると、片付いた課題がまだ無く dn-corrections は未確認になる。当てる前の見回りで書いた記録（時刻が切り替わった時刻より前）は、前のパッケージのコードが書いたので証拠にしない。
 - 通知 signal は、信号の出所（`andon signal auth` で入れる）が無いセルでは出ない。出ないことは壊れではない。`release` は出所が github-ci で、記録が失敗の始まった run の commit を持つときだけ載る。
 - 通知 signal の `title` は外の人の文。`dn-signal` の行には出さない。
@@ -92,4 +92,4 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - dispatcher は巡ごとにハーネスの生の記録の片付け（`internal/dispatcher/otel.go`・`internal/otel/prune.go`）を呼ぶ。片付けは置き場（`~/.local/state/andon/otel/<slug>/`）が無ければ何もせず、失敗してもログに1行書くだけで巡を止めない。`dn-live` が見るのは、当てた dispatcher が片付けを含む巡を回し続けていることだけで、記録を消したことは見ない。消したかは dispatcher の端末のログ（`hc read dispatcher`）の「ハーネスの生の記録を N 本消した」の行と、置き場の `.pruned` の時刻で読む。受け口（`andon otel serve`。boot と役の起動が起動する。機能の地図の `otel`）がまだ何も書いていないセルでは置き場ができず、その行も `.pruned` も現れない。そのときは片付けを未確認と書く。寿命と上限は `project.json` の `otel` から読むので、消えた本数は既定の 30 日と 10 GB と違うことがある。`internal/otel/otel.go` の受け口の本体（属性を落とす・秘密を伏せる・書く）も `dn-live` では動かないので、その部分を変えた差分で `dn-live` が ok でも、受け口を確かめたとは書かない。消し方と受け口は `go test ./internal/otel/` が見ている。
 - 通知 `idle` は課題を持たない。`dn-delivered` の行では課題が `-` になる。
 - 通知 `answered`・`hold` を渡したターンも届けた記録に1行残り、`dn-delivered` の行に `<課題> answered`・`<課題> hold` と出る。記録が持てる種類は `schema/delivered.schema.json` の一覧で、通知の一覧とのずれは `go test ./internal/contract/` が見ている。当てたあとにこの2つを渡したターンが無ければ、行に出ないことは壊れではない。
-- 次の commit が当たると dispatcher は起動し直し、枠の空きの見回りは最初の回からやり直しになる。当てる間が `idle_minutes` の2倍より短い間は、ルーチンを撃つところは見られない。dn-idle の撃つところは未確認と書く。
+- 次の commit が当たると dispatcher は起動し直し、枠の空きの見回りは最初の回からやり直しになる。次を当てる前に、撃つところ（通知 `idle`・ルーチンの履歴）を撮っておく。起動し直しから `idle_minutes` が過ぎる前に次が当たると、撃つところは見られず、dn-idle の撃つところは未確認と書く。
