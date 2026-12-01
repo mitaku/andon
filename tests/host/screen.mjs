@@ -14,9 +14,17 @@ import { fromMod } from './from-mod.mjs';
 const HOST = 'package/host';
 const MODS = ['andon', 'inbox', 'kanban-board', 'context-header', 'files-plus', 'waiting'];
 let failed = 0;
+// A check whose await never settles would leave nothing to run, and node would exit with code 13
+// without a FAIL line. Race each check against a limit so it fails loudly instead.
+const CHECK_LIMIT_MS = Number(process.env.SCREEN_CHECK_LIMIT_MS) || 10000;
 async function check(name, fn) {
-  try { await fn(); console.log(`ok   ${name}`); }
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${CHECK_LIMIT_MS / 1000} 秒以内に終わらない（待ちが返らない）`)), CHECK_LIMIT_MS);
+  });
+  try { await Promise.race([fn(), limit]); console.log(`ok   ${name}`); }
   catch (e) { failed++; console.log(`FAIL ${name}: ${e.message}`); }
+  finally { clearTimeout(timer); }
 }
 
 async function files(dir) {
