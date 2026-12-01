@@ -17,7 +17,21 @@ scope() { printf '%s\n' "$@" | bash tests/lib/image-scope.sh; }
 # repo の中の skill の置き場（ADR-0035 受け入れ条件 9）: 文と補助のスクリプトだけの変更で image を焼かない。ほかの .claude/ は知らないパス
 skill='.claude/skills/verify-andon'
 [ "$(scope $skill/SKILL.md $skill/features/gate.md $skill/scripts/drive.sh .agents/skills/verify-andon)" = false ] || die "検証の skill の文だけで true"
-[ "$(scope .claude/settings.json)" = true ] || die ".claude/ の skill でないもので false"
+# この repo の Claude Code のフックだけの PR（フックとそれを呼ぶ .claude/settings.json）: image に入らないので image を焼かない。
+# ほかの .claude/ と名前の似た置き場は知らないパス
+[ "$(scope .claude/hooks/test-shell-edit .claude/hooks/tests-run-edit .claude/hooks/new-hook .claude/settings.json tests/shell-edit-hook.sh)" = false ] || die "フックだけの PR で true"
+[ "$(scope .claude/settings.json)" = false ] || die ".claude/settings.json だけで true"
+for p in .claude/settings.local.json .claude/agents/x.md .claude/hooksx/a .claude/x; do
+  [ "$(scope "$p")" = true ] || die "$p（.claude/ の skill・フックでないもの）で false"
+done
+grep -q '\.claude' .dockerignore && die ".claude/ を image に入れるなら image-scope.sh も直す"
+# 写し元に repo の .claude/ がある COPY・ADD だけを拾う（写し先の /opt/andon-home/.claude は repo の .claude/ と別のもの）
+claude_src='^(COPY|ADD)[[:space:]].*[[:space:]](\./)?\.claude(/|[[:space:]]|$)'
+grep -qE "$claude_src" image/Dockerfile && die ".claude/ を image に写すなら image-scope.sh も直す"
+grep -qE "$claude_src" <<<'COPY --chown=andon:andon .claude/settings.json /opt/andon-home/.claude/settings.json' \
+  || die "COPY .claude/ の否定が何も見ていない"
+! grep -qE "$claude_src" <<<'COPY image/claude/settings.json /opt/andon-home/.claude/settings.json' \
+  || die "COPY の写し先の .claude を写し元と読む"
 # yomiyasu の許可の一覧: image に入らないので一覧だけの変更で image を焼かない。名前の似た別の置き場は知らないパス
 [ "$(scope .yomiyasu-words/allow.txt)" = false ] || die ".yomiyasu-words/ の一覧だけで true"
 [ "$(scope .yomiyasu-wordsx/allow.txt)" = true ] || die ".yomiyasu-words/ でない名前の似た置き場で false"
@@ -122,7 +136,16 @@ got=$(pick $skill/SKILL.md $skill/features/gate.md $skill/scripts/journeys/gate.
 [ "$got" = "$always" ] || die "検証の skill の文だけ: $got"
 for t in tests/words.sh tests/verify-andon.sh; do has "$got" "$t" || die "検証の skill の文だけで $t が無い: $got"; done
 for t in tests/image.sh $heavy; do has "$got" "$t" && die "検証の skill の文だけで $t: $got"; done
-[ "$(wc -w <<<"$(pick .claude/settings.json)")" -eq "$n_all" ] || die ".claude/ の skill でないもので全部にならない"
+# .claude/settings.json は scope.sh では知らないパス（全部）だが、image には入らないので image.sh は選ばない。フックだけの PR も同じ
+got=$(pick .claude/settings.json)
+[ "$(wc -w <<<"$got")" -eq $((n_all - 1)) ] || die ".claude/settings.json で image.sh 以外の全部にならない: $got"
+has "$got" tests/image.sh && die ".claude/settings.json で image.sh: $got"
+got=$(pick .claude/hooks/test-shell-edit .claude/hooks/tests-run-edit .claude/settings.json)
+has "$got" tests/shell-edit-hook.sh || die "フックだけの PR で shell-edit-hook.sh が無い: $got"
+has "$got" tests/image.sh && die "フックだけの PR で image.sh: $got"
+got=$(pick .claude/x)
+[ "$(wc -w <<<"$got")" -eq "$n_all" ] || die ".claude/ の skill・フックでないもので全部にならない: $got"
+has "$got" tests/image.sh || die ".claude/ の skill・フックでないもので image.sh が無い（上の否定が何も見ていない）: $got"
 ok "scope: 検証の skill の置き場（.claude/skills/・.agents/skills/）の文だけなら、image の build と重い検査を選ばず、語の検査と skill の形の検査を選ぶ"
 ok "scope: 文書だけならいつもの分、触ったものに関係する分を足し、知らないパスでは全部（image.sh は image に関係するとき）"
 

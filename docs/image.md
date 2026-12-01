@@ -133,7 +133,8 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `image/apply-main.sh` | 飛ばす | セルに main の commit を当てる道具（[ADR-0027](adr/0027-apply-package-without-rebuild.md)）。`image/` の下だが Dockerfile は COPY しない |
 | `model/` | 飛ばす | 課題の一生のモデルと検査器のバージョン。image に入らず、`tests/image.sh` も読まない。回すのは model の workflow の job（[ADR-0025](adr/0025-formal-model-in-repo.md)） |
 | `tray/test/` | 飛ばす | tray（[ADR-0064](adr/0064-tray.md)）の Workers の検査。image の段 tray は写さず、`tests/image.sh` も読まない。回すのは tray の workflow の job。`tray/` のほかは image の段 tray がビルドして焼くので走らせる（`tests/ci.sh` が段 tray の写すものを見る） |
-| `.claude/skills/`・`.agents/skills/` | 飛ばす | repo の中の skill の置き場（検証の skill。[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 4）。image にも `andon` にも入らない。ほかの `.claude/` は知らないパスとして走らせる |
+| `.claude/skills/`・`.agents/skills/` | 飛ばす | repo の中の skill の置き場（検証の skill。[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 4）。image にも `andon` にも入らない |
+| `.claude/hooks/`・`.claude/settings.json` | 飛ばす | この repo の Claude Code のフックと、フックを呼ぶ設定。image に入らず、`tests/image.sh` も読まない。フックの検査は `shell-edit-hook.sh`・`tests-run-edit-hook.sh`。ほかの `.claude/` は知らないパスとして走らせる |
 | 上のどれでもないパス | 走らせる | 知らないものは安全な側に倒す |
 
 **文書だけの PR では、文書を読む検査だけを走らせる。** PR の変更が全部 `docs/` の下（ADR・決定の記録・設計書・`docs/assets/`）か、root の `README.md`・`README.ja.md`・`CHANGELOG.md`・`AGENTS.md`・`REVIEW.md`・`SECURITY.md`・`LICENSE` のときを、`tests/lib/docs-scope.sh` が文書だけと判定する。`tests/README.md` やコード・知らないパスが1つでも混ざれば全部走る。main の push と tag では必ず全部走る。
@@ -173,7 +174,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `tests/host/` | `host.sh` を足す |
 | `tests/package/` | `package.sh` を足す（`package.sh` の節。入口の `tests/package.sh` が順に読む） |
 | `.yomiyasu-words/` | `package.sh` を足す（yomiyasu の許可の一覧。節の `tests/package/23-yomiyasu-words.sh` が正と突き合わせる。image には入らない） |
-| `.claude/hooks/test-shell-edit` | `shell-edit-hook.sh` を足す（検査のシェルを Bash で書き換える呼び出しを断る、この repo の Claude Code のフック。image には入らない。`.claude/settings.json` は知らないパスとして全部） |
+| `.claude/hooks/test-shell-edit` | `shell-edit-hook.sh` を足す（検査のシェルを Bash で書き換える呼び出しを断る、この repo の Claude Code のフック。image には入らない。`.claude/settings.json` は知らないパスとして `image.sh` 以外の全部） |
 | `.claude/hooks/tests-run-edit`・`tests/run` | `tests-run-edit-hook.sh` を足す（裏の `tests/run` や直に回した検査の台本が走っている間、同じ worktree への書き込みを断る、この repo の Claude Code のフック。image には入らない） |
 | `docs/process/`・`docs/dispatcher.md`・`process/`・`schema/process/`・`tests/process/` | `process.sh` を足す |
 | `docs/adr/` | `package.sh`・`adr-index.sh` を足す |

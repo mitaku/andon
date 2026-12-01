@@ -58,7 +58,6 @@
 | `andon process render` は、その worktree で `mise exec -- go build ./cmd/andon` で作った andon で打つ。セルの andon は古いバージョンのことがある。 | `tests/process.sh`。`docs/process/` が `process/` から作り直しても変わらないことを見る。どの andon で打ったかは見ない。 |
 | 手元に docker が無いと `tests/image.sh` は飛ばされる。boot の `gh` の呼び出しを変えたら、偽の `gh` の部分を `env -i` と一時の HOME で `andon boot` に打たせて確かめる。 | 無し。手で確かめる手順で、見るものが無い。 |
 | セルに入れたバイナリで `tests/andon-dispatcher.sh` を回すときは、`ANDON_BIN` に `readlink -f` で引いた実体のパス（`/opt/andon/bin/andon` の実体）を渡す。symlink のままだと「シェルに替わった dispatcher を片付けて起動し直さない」の検査が誤って落ちる。 | 無し。どのバイナリで回すかは手順の話で、見るものが無い。 |
-| go が mise の shim のとき、`tests/isolation` は「番兵に書いた」で誤って落ちる。`PATH="$(dirname "$(mise which go)"):$PATH" tests/isolation …` と実体を先頭に置いて回す。 | 無し。job isolation の runner に mise は無く、手元でどの go で回したかを見るものが無い。 |
 | `tests/andon-dispatcher.sh` の merge・settle の見張りの時刻は `freeze` が止める。直に打つ口を足すときは先に `freeze` を呼び、聞き直させたい課題だけ `mpoll`・`watch_due` で due にする。 | `tests/andon-dispatcher.sh`。`freeze` を呼ばずに打つと時刻が進み、後の場面の問い合わせの数の検査が落ちる。 |
 | `internal/chiefofstaff` の `TestChiefOfStaffForegroundUnknown` と `internal/dispatcher` の `TestRewakeSkipsWhenNoLongerStopped` は、`tests/run` と `go test ./...` を並べるなど負荷の下で揺れる。落ちたら単独で回し直す。 | 無し。負荷で揺れるので見るものが無い。 |
 | 時刻で待つ Go の検査が負荷で揺れるときは、偽の `hc` の起動時間が待ちの幅を食っていることが多い。順を時刻でなく、ファイルが書かれた・n 回目の答え、の条件で決める。 | 無し。揺れの直し方の手順で、見るものが無い。 |
