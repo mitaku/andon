@@ -34,6 +34,109 @@ if [ -n "$hits" ]; then
 fi
 echo 'ok   image: image/Dockerfile に mise の既定の go（DEFAULT_GO_VERSION・~/.config/mise/config.toml）が無い（消した形の 2 行には当たる）'
 
+# 外から取る curl は、一時的な 403・618 を取り直す（docker が無くても見る）。aqua の入れ手が中で打つ curl
+# （--retry 5 --fail -L）は、curl の既定では 403・618 を取り直さず、image の build が落ちていた。
+# (1) image/Dockerfile の curl を打つ RUN は、どれも image/curlrc を bind mount して CURL_HOME で読ませる。
+# 続きの行を1つの命令に繋げて見る。当たる場合があることを、読ませない RUN と apt の顔ぶれの curl の写しで先に確かめる
+curl_runs_without_rc() {
+  local line cmd=''
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    cmd+="$line"$'\n'
+    [[ "$line" == *\\ ]] && continue
+    if [[ "$cmd" =~ ^[[:space:]]*RUN[[:space:]] ]] && [[ "$cmd" =~ (^|[^[:alnum:]_-])curl[[:space:]]+- ]] \
+      && { [[ "$cmd" != *source=image/curlrc,target=/tmp/andon-curl/.curlrc* ]] || [[ "$cmd" != *"export CURL_HOME=/tmp/andon-curl"* ]]; }; then
+      printf '%s' "$cmd" | sed -n 1p
+    fi
+    cmd=''
+  done
+}
+probe=$(printf '%s\n' 'RUN apt-get install -y ca-certificates curl git' \
+  'RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \' '    export CURL_HOME=/tmp/andon-curl \' ' && curl -fsSL -o /tmp/x https://example.com/x' \
+  'RUN echo x \' ' && curl -fsSL -o /tmp/y https://example.com/y' \
+  'RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \' ' curl -fsSL https://example.com/z' | curl_runs_without_rc)
+if [ "$(wc -l <<<"$probe")" != 2 ] || [[ "$probe" != *"RUN echo x"* ]] || [[ "$probe" != *"RUN --mount"* ]]; then
+  printf '%s\n' "$probe" >&2
+  echo "FAIL image: curlrc を読ませない RUN を探す検査が、写しの 2 つの RUN に当たらない（か、apt の行・読ませる RUN に当たる）" >&2
+  exit 1
+fi
+hits=$(curl_runs_without_rc <image/Dockerfile)
+if [ -n "$hits" ]; then
+  printf '%s\n' "$hits" >&2
+  echo "FAIL image: image/Dockerfile の curl を打つ RUN が image/curlrc を読ませない（一時的な 403・618 で build が落ちる）" >&2
+  exit 1
+fi
+want_curl=$(grep -c 'curl -fsSL' image/Dockerfile || true)
+if [ "$want_curl" -lt 2 ]; then
+  echo "FAIL image: image/Dockerfile に curl の取得が見つからない（検査が何も見ていない。$want_curl 件）" >&2
+  exit 1
+fi
+echo "ok   image: image/Dockerfile の curl を打つ RUN（curl ${want_curl} 件）は、どれも image/curlrc を CURL_HOME で読ませる（読ませない写しには当たる）"
+
+# (2) 入れ手と同じ curl の打ち方（--retry 5 --fail -L）で、618・403 を返してから 200 を返す取得先を取る。
+# curlrc を読ませないと落ち、image/curlrc を読ませると取り直して取れる
+if command -v python3 >/dev/null && command -v curl >/dev/null; then
+  ctmp=$(mktemp -d)
+  mkdir "$ctmp/none" "$ctmp/rc"
+  cp image/curlrc "$ctmp/rc/.curlrc"
+  python3 -c '
+import http.server, sys
+seen = {}
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        n = seen[self.path] = seen.get(self.path, 0) + 1
+        code = {1: 618, 2: 403}.get(n, 200)
+        body = b"aqua\n" if code == 200 else b"no\n"
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        with open(sys.argv[2], "a") as f:
+            f.write("%s %d\n" % (self.path, code))
+    def log_message(self, *a):
+        pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1] + ".tmp", "w").write(str(s.server_address[1]))
+__import__("os").rename(sys.argv[1] + ".tmp", sys.argv[1])
+s.serve_forever()
+' "$ctmp/port" "$ctmp/seen" &
+  csrv=$!
+  for _ in $(seq 50); do [ -s "$ctmp/port" ] && break; sleep 0.1; done
+  cport=$(cat "$ctmp/port" 2>/dev/null || true)
+  fetch() { # fetch <CURL_HOME> <path>。HOME と XDG_CONFIG_HOME も空のフォルダへ向け、手元の .curlrc を読まない
+    env HOME="$ctmp/none" XDG_CONFIG_HOME="$ctmp/none" CURL_HOME="$1" \
+      curl --retry 5 --fail -L -s -o "$ctmp/out-${2#/}" "http://127.0.0.1:$cport$2"
+  }
+  set +e
+  fetch "$ctmp/none" /before; before=$?
+  fetch "$ctmp/rc" /after; after=$?
+  set -e
+  kill "$csrv" 2>/dev/null || true
+  wait "$csrv" 2>/dev/null || true
+  seen=$(cat "$ctmp/seen" 2>/dev/null || true)
+  got=$(cat "$ctmp/out-after" 2>/dev/null || true)
+  rm -rf "$ctmp"
+  if [ -z "$cport" ]; then
+    echo "FAIL image: 取り直しを確かめる取得先が立たない" >&2
+    exit 1
+  fi
+  if [ "$before" = 0 ] || [ "$(grep '^/before ' <<<"$seen" || true)" != '/before 618' ]; then
+    printf '%s\n' "$seen" >&2
+    echo "FAIL image: curlrc を読ませない curl が 618 で落ちない（終了コード $before。検査が取り直しの差を見ていない）" >&2
+    exit 1
+  fi
+  if [ "$after" != 0 ] || [ "$got" != aqua ] \
+    || [ "$(grep '^/after ' <<<"$seen" || true)" != "$(printf '%s\n' '/after 618' '/after 403' '/after 200')" ]; then
+    printf '%s\n' "$seen" >&2
+    echo "FAIL image: image/curlrc を読ませた curl が 618・403 のあと取り直さない（終了コード $after）" >&2
+    exit 1
+  fi
+  echo 'ok   image: image/curlrc を読ませた curl は 618・403 のあと取り直して取れる（読ませないと 618 で落ちる）'
+elif [ "${CI:-false}" = true ]; then
+  echo 'FAIL image: CI requires python3 and curl' >&2
+  exit 1
+fi
+
 if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
   if [ "${CI:-false}" = true ]; then
     echo 'FAIL image: CI requires Docker' >&2

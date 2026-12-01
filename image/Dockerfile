@@ -85,7 +85,10 @@ USER andon
 ARG AQUA_INSTALLER_VERSION=v4.0.5
 ARG AQUA_INSTALLER_SHA256=451028d56959cc738564885b1dbebc2691ea038ffde04e2472e4d486a3591146
 ARG AQUA_VERSION=v2.62.3
-RUN curl -fsSL -o /tmp/aqua-installer "https://raw.githubusercontent.com/aquaproj/aqua-installer/${AQUA_INSTALLER_VERSION}/aqua-installer" \
+# 外から取る curl（入れ手の中の curl も）は image/curlrc で、一時的な 403・618・5xx を取り直す（CURL_HOME で読ませ、image には残さない）
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && curl -fsSL -o /tmp/aqua-installer "https://raw.githubusercontent.com/aquaproj/aqua-installer/${AQUA_INSTALLER_VERSION}/aqua-installer" \
  && echo "${AQUA_INSTALLER_SHA256}  /tmp/aqua-installer" | sha256sum -c - \
  && bash /tmp/aqua-installer -v "${AQUA_VERSION}" \
  && rm /tmp/aqua-installer
@@ -151,7 +154,9 @@ ENV CLAUDE_CONFIG_DIR=/opt/andon-home/.claude
 ARG CLAUDE_VERSION=2.1.322
 ARG CLAUDE_SHA256_AMD64=bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478
 ARG CLAUDE_SHA256_ARM64=f220ca50ea4f3222043ff83cc224a1262e0196e9897acc0871efa94235b0c1fd
-RUN case "$(dpkg --print-architecture)" in \
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && case "$(dpkg --print-architecture)" in \
       amd64) platform=linux-x64; checksum="${CLAUDE_SHA256_AMD64}" ;; \
       arm64) platform=linux-arm64; checksum="${CLAUDE_SHA256_ARM64}" ;; \
       *) exit 1 ;; \
