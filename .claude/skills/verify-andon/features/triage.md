@@ -54,6 +54,7 @@
 - `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行と元の項目が次の回に両方出ることは `kept_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
+- `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読むかは、どの道も見ない）
 
 ## 落とし穴
 
