@@ -20,6 +20,8 @@
   - 見るファイル: `internal/triage/decisions.go`、`internal/triage/apply.go`
 - `tr-report` PR の無いトリアージの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon triage apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
+- `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/triage/SKILL.md`
 
 ## 辿り着き方（利用者から）
 
@@ -41,12 +43,14 @@
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
+- **ADR の末尾まで読む（`tr-adr-end`）。** 試しの課題の前提として、kanban に片付いた担当の課題が1つあり、その報告の `## Next` に「<件>はオーナーが決める」の行がある。その行が名指す ADR は、本文の途中に<件>をまだ決めていないと読める文を持ち、末尾の「決めたこと」に<件>を後の日付で決めた項を持つ（無ければ、検証の担当が報告の `## Next` に、その ADR と課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、`jq '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` で、`decision` が `close`、`closing` が `done`、`reason` がその ADR の「決めたこと」の番号を名指すことを読む。`hc read <トリアージの担当の address>` で、担当がその ADR を項目の `commit` で末尾まで読んだ（`git show <commit>:docs/adr/<ファイル>` を打った）ことを見る。`person` か `keep` になっていれば動いていない。
 
 ## 変えたら動かすパス
 
 - `internal/triage/`
 - `package/skills/chief-of-staff/playbooks/triage.md`
 - `process/workstreams/triage.yaml`
+- `package/skills/triage/SKILL.md`
 
 ## 既に見ている検査
 
@@ -54,6 +58,7 @@
 - `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行と元の項目が次の回に両方出ることは `kept_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
+- `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）
 
 ## 落とし穴
 

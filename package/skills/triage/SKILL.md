@@ -65,6 +65,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 確かめ方の例: `gh pr view <n> --repo <owner/repo> --json state`・`git -C "$GHQ_ROOT/<repo>" grep -n <語> <commit>`・
 `git -C "$GHQ_ROOT/<repo>" show <commit>:<path>`・`git -C "$GHQ_ROOT/<repo>" log --oneline <commit> -- <path>`・`git ls-remote --heads`・
 `kanban show <id>`（同じ内容の課題が done か）・`git worktree list`・`hc ls --all --label project=<slug>`・docs の「決めたこと」の表（これも `<commit>` で読む）。
+「〜が決める」「オーナーが決める」の形の項目は、出どころの ADR を末尾の「決めたこと」まで `<commit>` で読み、決まっていれば 3 で閉じる。「決めたこと」には、あとから日付つきで足した項があり、途中だけを読むと決まったものを「まだ決まっていない」と誤る。
 
 | 順 | 条件 | decision |
 |---|---|---|
