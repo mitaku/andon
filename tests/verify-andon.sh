@@ -1330,6 +1330,7 @@ EOF
   # トリアージの道を回す。今の andon では tr-kept が ok になり、真似た andon では落ちる
   sj triage
   [ "$jrc" = 0 ] && grep -q '^ok   tr-kept' <<<"$jout" || die "triage: 今の andon で tr-kept が ok にならない（$jrc）: $jout"
+  [ "$(grep -c '^ok   tr-limit' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-limit が 2 行 ok にならない: $jout"
   mkdir -p "$c/kept"
   kj() { # kj <jq の式>: triage collect の出力を式で書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
     cat >"$c/kept/andon" <<EOF
@@ -1352,6 +1353,40 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-kept: keep にしていない項目が kept を持つ' <<<"$jout" \
     || die "triage: keep にしていない項目にも kept を付ける andon で tr-kept が落ちない（照らす条件 tr-kept 2。$jrc）: $jout"
   ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
+
+  # 上限を超えた理由の行に全件の数を出さない前の andon（stderr を前の文に書き換える）と、理由の行の --limit で打ち直しても
+  # 全件を出さない andon（--limit が 1 でない回の items から 1 件落とす）で、トリアージの道を回す。今の andon では tr-limit が ok になる
+  mkdir -p "$c/limit"
+  lj() { # lj old|short: 前の理由の行を出すか、打ち直しの items を 1 件落とす偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/limit/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage collect" ]; then
+  rc=0; out=\$("$andon" "\$@" 2>"$c/limit/err") || rc=\$?
+  if [ "$1" = old ] && [ "\$rc" = 4 ]; then
+    echo "andon triage: 項目が上限 \$4 を超えた（--limit を増やして収集する）" >&2
+  else
+    cat "$c/limit/err" >&2
+  fi
+  if [ "$1" = short ] && [ "\$rc" = 0 ] && [ -n "\${4:-}" ] && [ "\$4" != 1 ]; then
+    jq -c '.items |= .[1:]' <<<"\$out"
+  else
+    printf '%s' "\$out"; [ -z "\$out" ] || echo
+  fi
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/limit/andon"
+    jrc=0; jout=$(env PATH="$c/limit:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+      bash "$skill/scripts/journeys/triage.sh" 2>&1) || jrc=$?
+  }
+  lj old
+  [ "$jrc" = 1 ] && grep -qF 'と取り直す --limit を言わない' <<<"$jout" \
+    || die "triage: 理由の行に全件の数を出さない andon で tr-limit が落ちない（照らす条件 tr-limit 1。$jrc）: $jout"
+  lj short
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-limit: 理由の行の --limit で打ち直しても全件が出ない' <<<"$jout" \
+    || die "triage: 理由の行の --limit で打ち直しても全件を出さない andon で tr-limit が落ちない（照らす条件 tr-limit 2。$jrc）: $jout"
+  ok "verify-andon: 理由の行に全件の数を出さない andon と、その --limit で打ち直しても全件を出さない andon を真似ると、tr-limit は ok にならない"
 
   # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、
   # ダイジェストと振り返りの道を回す。書き戻した形の dg-redact・rt-redact は ok にならない。トークンは組み立てる（道の段と同じ形）

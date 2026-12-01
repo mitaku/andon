@@ -112,10 +112,9 @@ set -e
 echo 'ok limit: exit 4'
 # 上限を超えた回の理由の行は、全件の数と取り直す --limit を名指す。担当はその数で打てば、次の1回で全件を取れる。
 all=$(jq length "$tmp/items")
-grep -qF "全 $all 件" "$tmp/over.err" && grep -qF -- "--limit $all" "$tmp/over.err" \
-  || die "上限を超えた理由の行が全件の数 $all と --limit を名指さない: $(cat "$tmp/over.err")"
-! grep -qF "全 $((all + 1)) 件" "$tmp/over.err" || die "全件の数の照らしが、違う数でも当たる"
-told=$(grep -o -- '--limit [0-9]*' "$tmp/over.err" | sed 's/--limit //')
+told=$(grep -o -- '--limit [0-9]*' "$tmp/over.err" | sed -n '1s/--limit //p')
+grep -qF "（全 $all 件。" "$tmp/over.err" && [[ "$told" == "$all" ]] \
+  || die "上限を超えた理由の行が全件の数 $all とその数の --limit を名指さない: $(cat "$tmp/over.err")"
 collect "$tmp/retry" --limit "$told"
 [[ $(jq length "$tmp/retry") == "$all" ]] || die "理由の行の --limit $told で全件 $all を取れない"
 echo 'ok limit: the reason names the total and the --limit that gets every item'

@@ -8,6 +8,8 @@
   - 見るファイル: `internal/triage/triage.go`、`internal/triage/collect.go`、`internal/triage/memory.go`、`internal/triage/signals.go`
 - `tr-limit` `andon triage collect` の項目が `--limit` を超えると、何も出さずに終了コード 4 で止まり、理由の行が全件の数と取り直す `--limit` を言う。トリアージの担当はその数で打てば、次の1回で全件を取れる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/triage.go`、`internal/triage/collect.go`
+  - 照らす条件 1: `internal/triage/triage.go` の `Error`。limitError の理由の行は、全件の数と、その数の `--limit` を言う
+  - 照らす条件 2: `internal/triage/collect.go` の `runCollect`。理由の行の `--limit` で打ち直すと、全件が出る
 - `tr-kept` 前の回のトリアージが `keep` にした項目は、集め直すと `andon triage collect` の出力で `kept` に回の数を持ち、`keep` にしていない項目は `kept` を持たない。トリアージの担当はこれで、続けて `keep` の項目を報告の `## Next` の先頭に出す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/collect.go`
   - 照らす条件 1: `internal/triage/collect.go` の `withKept`。前の記録が keep にした key の項目は、kept に回の数を持つ
