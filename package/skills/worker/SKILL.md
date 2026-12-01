@@ -400,8 +400,9 @@ For AGENTS.md: <このリポジトリの作法として AGENTS.md に足すべ�
 
 `doing` のまま報告も問いも書かずにターンを終えると、`Stop` フック（`andon issue stop-check`）が止めて理由を返す。報告か問いを書いてから止まる。問いの答えや、`review-request` のあとレビュアーの結果を待つだけのターンは止めない（届いたら受けて動く）。
 そのあとは待つ。`review` に入ると dispatcher が gate（`andon issue gate`）を回し、`approve` ＋ `merge: auto` ＋ 委譲の範囲内ならマージして片付ける。
-`hc send` で直し（gate の `fix` か Chief of Staff から）が届いたら `kanban start <id>` で `doing` に戻して直し、§3 から通して同じ手順で返す。
-`doing` に戻すと、dispatcher が次に PR を読んだとき（1 分ほどで）、gate が前の commit に付けた緑の印（`andon/gate`）を赤（「作った側が直しています」）に書き換える。直している途中の PR をマージさせないためで、`andon issue submit` のあと gate が今の commit を判定すると印が付き直る。
+**取り込み**（ADR-0068 決めたこと 6・8・14）: 既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求める repo では、待つ間に、PR の branch の先へ既定の branch を merge commit 1 つで取り込んだ commit が載ることがある。PR が main より遅れていて、オーナーがマージを予約した（GitHub の自動マージ）か dispatcher が自分でマージするときに、dispatcher が GitHub に取り込ませる。担当の commit は書き換わらず、gate が新しい head で判定し直す。担当は何もしない（rebase も push もしない）。
+`hc send` で直し（gate の `fix` か Chief of Staff から）が届いたら `kanban start <id>` で `doing` に戻し、**直す前に `git pull --ff-only` で branch の先を受ける**（upstream が無いと断られたら `git pull --ff-only origin <自分の branch>`）。取り込みが載っていると、手元の branch は origin より 1 commit 遅れていて、受けずに直して push すると断られる。取り込みが無ければ何も変わらない。手元に push していない commit があって早送りで受けられないと断られたら、`git rebase origin/<自分の branch>` でその commit を origin の先へ載せ直す。そのあと直し、§3 から通して同じ手順で返す。
+`doing` に戻すと、dispatcher が次に PR を読んだとき（1 分ほどで）、gate が前の commit に付けた緑の印（`andon/gate`）を赤（「作った側が直しています」）に書き換え、PR に予約があれば外す。直している途中の PR をマージさせないためで、`andon issue submit` のあと gate が今の commit を判定すると印が付き直る。外れた予約は戻らないので、マージはオーナーが改めて押す。
 PR を出したあとは、rebase や push の前に `gh pr view <n> --json state` で PR の状態を見る。`MERGED` か `CLOSED` なら手を止め、rebase も push も `review-request` もせず、PR の状態を `## Report` に書いて `andon issue report <id>` で返す。
 **載せ替え**（積んだ課題。ADR-0067 決めたこと 12・13）: 前の課題が main に入ると、gate が「前の課題 <id> が main に入った。`andon issue restack` で載せ替える」の `fix` を送ってくる（`doing` のうちなら、PR を出す前か `andon issue submit` の前の `andon issue restack` が載せ替える）。前の課題がマージされずに終わり、Chief of Staff から「その変更なしで続ける」と届いたときも、同じ手順で載せ替える:
 

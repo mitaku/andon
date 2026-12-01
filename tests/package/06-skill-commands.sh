@@ -118,11 +118,24 @@ grep -q '`plan`（`## 計画` の写し）も `--data` に無ければ前の `re
 grep -q '`auto` は\*\*委譲がこのプロジェクトのマージを任せているときだけ\*\*' "$pb/brief.md" \
   && pass "merge: auto は委譲の範囲内だけ" || fail "chief-of-staff に merge: auto の条件が無い"
 # インナーループは dispatcher（P6a）: Chief of Staff の skill のレビューと gate の節はオーナーの判断が要るときだけ。レビュアーを手で起動する手順が残っていない
-cos6=$(cat "$pb/gate.md")
-grep -q '^3\. \*\*作った者に合否を決めさせない\*\*。.*指摘を中継しない・gate を手で回さない・マージしない' "$cos" \
+# gate を手で打つのは、dispatcher が止まっている間に予約した PR を判定し直すとき（gate.md の「予約した PR が進まないとき」）だけ（ADR-0068 決めたこと 14）。
+# その節だけを除いて、手で gate を回す手順が無いことを見る。
+nostall() { sed '/^## 予約した PR が進まないとき$/,/^## /{/^## 予約した PR が進まないとき$/d;/^## /!d;}'; }
+manual='andon issue start "\$new"|worktree add --detach|andon (issue )?gate <id>'
+# 除く節が要る（節の見出しが変われば、除かずに落ちる）。節を除くと、ほかの節の手で gate を回す手順はなお当たる
+grep -q '^## 予約した PR が進まないとき$' "$pb/gate.md" && grep -qE 'andon issue gate <id>' <(sed -n '/^## 予約した PR が進まないとき$/,/^## /p' "$pb/gate.md") \
+  || fail "gate.md に「予約した PR が進まないとき」の節か、その節の andon issue gate <id> の手が無い"
+grep -qE "$manual" <<<"$(nostall <<<"$(cat "$pb/gate.md"; printf '\n## 差し戻し\nandon issue gate <id> を打つ\n')")" \
+  || fail "nostall が、予約した PR が進まないときの節の外の andon issue gate <id> まで消す"
+grep -qE "$manual" <<<"$(nostall <<<"$(printf '## 上限を超えた回\nandon gate <id>\n'; cat "$pb/gate.md")")" \
+  || fail "nostall が、予約した PR が進まないときの節より前の andon gate <id> を消す"
+cos6=$(nostall <"$pb/gate.md")
+cosall6=$(nostall <<<"$cosall")
+grep -q '^3\. \*\*作った者に合否を決めさせない\*\*。.*指摘を中継しない・gate を手で回さない・マージしない（`andon issue gate` を手で打つのは、dispatcher が止まっている間に予約した PR を判定し直すときだけ。`gate.md`）' "$cos" \
   && grep -q '^# レビューと gate（オーナーの判断が要るときだけ）' <<<"$cos6" && grep -q '^## `needs_human` のとき' <<<"$cos6" \
-  && ! grep -qE 'andon issue start "\$new"|worktree add --detach|andon (issue )?gate <id>' <<<"$cosall" \
-  && ! grep -qE 'andon issue start "\$new"|worktree add --detach|andon (issue )?gate <id>' <<<"$cos6" \
+  && grep -q '^## 上限を超えた回' <<<"$cos6" \
+  && ! grep -qE "$manual" <<<"$cosall6" \
+  && ! grep -qE "$manual" <<<"$cos6" \
   && ! grep -qE 'worktree add --detach|andon issue start "\$new"' package/skills/independent-review/SKILL.md \
   && pass "Chief of Staff の原則3と gate の手引きは needs_human のときだけ。レビュアーを起動するのと gate は dispatcher" || fail "chief-of-staff・independent-review にレビュアーを手で起動する手順・gate を手で回す手順が残る"
 grep -q '元の課題（`issue.yaml` の `parent`）の担当だけ' package/skills/worker/SKILL.md && grep -q '結果の宛先は元の課題の担当だけ' package/skills/independent-review/SKILL.md \
