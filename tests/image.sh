@@ -34,6 +34,275 @@ if [ -n "$hits" ]; then
 fi
 echo 'ok   image: image/Dockerfile に mise の既定の go（DEFAULT_GO_VERSION・~/.config/mise/config.toml）が無い（消した形の 2 行には当たる）'
 
+# 外から取る curl は、一時的な 403・618 を取り直す（docker が無くても見る）。aqua の入れ手が中で打つ curl
+# （--retry 5 --fail -L）は、curl の既定では 403・618 を取り直さず、image の build が落ちていた。
+# (1) image/Dockerfile で外から取る命令は、curl を打つ RUN だけで、どれも次の形で始まる:
+#   RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+#       export CURL_HOME=/tmp/andon-curl \
+#    && …
+# 続きの行（\ のあとの空白も）と RUN の heredoc を1つの命令に繋げ、命令の語は大文字と小文字を区別しない。
+# curl は打つ位置（命令の頭・&&・;・| などのあと）にあるものだけを数える（apt の顔ぶれの curl は数えない）。
+# 決まった形でない RUN・設定を読ませない打ち方（-q・-K・env -・unset CURL_HOME）・wget・ADD の URL・exec 形式は当てる。
+# 字面で見るので、変数や別の言語で curl を打つ形は見ない
+fetch_runs_unguarded() {
+  local line first='' body='' delim='' cont=0
+  local heredoc='(^|[^<])<<-?["'\'']?([A-Za-z_][A-Za-z0-9_]*)' blank='^[[:space:]]*(#|$)'
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ -n "$delim" ]; then
+      if [[ "$line" =~ ^[[:space:]]*"$delim"[[:space:]]*$ ]]; then
+        delim=''
+        fetch_check "$first" "$body"
+      else
+        body+="; $line"
+      fi
+      continue
+    fi
+    if [ "$cont" = 0 ]; then
+      if [[ "$line" =~ $blank ]]; then continue; fi
+      first=$line body=''
+    elif [[ "$line" =~ ^[[:space:]]*# ]]; then
+      continue
+    fi
+    if [[ "$line" =~ \\[[:space:]]*$ ]]; then
+      body+=" ${line%\\*}" cont=1
+      continue
+    fi
+    body+=" $line" cont=0
+    if [[ "$body" =~ $heredoc ]]; then
+      delim=${BASH_REMATCH[2]}
+      continue
+    fi
+    fetch_check "$first" "$body"
+  done
+}
+fetch_check() { # fetch_check <命令の1行目> <繋げた命令>。当たれば「1行目 ← 理由」を出す
+  local first=$1 b=$2 kw flags='' n
+  local mount='--mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc'
+  local at='(^|&&|\|\||[;|({`!]|\$\(|[[:space:]](then|do|else|exec|time|command|xargs|sudo|env([[:space:]]+-[^[:space:]]+)*))[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+  b=${b#"${b%%[![:space:]]*}"}
+  kw=${b%%[[:space:]]*} kw=${kw^^}
+  b=${b#*[[:space:]]}
+  if [ "$kw" = ADD ] && [[ "$b" =~ https?:// ]]; then echo "$first ← ADD で URL を取る"; return 0; fi
+  [ "$kw" = RUN ] || return 0
+  while [[ "$b" =~ ^[[:space:]]*(--[^[:space:]]+)(.*)$ ]]; do flags+=" ${BASH_REMATCH[1]}" b=${BASH_REMATCH[2]}; done
+  b=${b#"${b%%[![:space:]]*}"}
+  if [[ "$b" == \[* ]]; then
+    if [[ "$b" =~ \"(curl|wget)\" ]]; then echo "$first ← exec 形式で取る（CURL_HOME を渡せない）"; fi
+    return 0
+  fi
+  if [[ "$b" =~ ${at}wget([[:space:]]|$) ]]; then echo "$first ← wget で取る"; return 0; fi
+  [[ "$b" =~ ${at}curl([[:space:]]|$) ]] || return 0
+  if [[ " $flags " != *" $mount "* ]]; then echo "$first ← image/curlrc を bind mount しない"; return 0; fi
+  if ! [[ "$b" =~ ^export[[:space:]]+CURL_HOME=/tmp/andon-curl[[:space:]]+\&\& ]]; then
+    echo "$first ← 頭で export CURL_HOME=/tmp/andon-curl を打たない"
+    return 0
+  fi
+  n=${b//CURL_HOME/}
+  if [ $(((${#b} - ${#n}) / 9)) != 1 ]; then echo "$first ← CURL_HOME を頭のほかでも触る"; return 0; fi
+  local norc='curl[[:space:]]+(-q|--disable)|curl[[:space:]][^;&|]*[[:space:]](-K|--config)([[:space:]=]|$)|(^|[^[:alnum:]_-])env[[:space:]]+-'
+  if [[ "$b" =~ $norc ]]; then
+    echo "$first ← curl に設定を読ませない打ち方がある"
+  fi
+  return 0
+}
+# 当たる場合と当たらない場合を写しで先に確かめる（=== bad は1つ当たり、=== good は当たらない）
+fetch_cases=$(cat <<'CASES'
+=== good
+RUN apt-get install -y ca-certificates curl git
+=== good
+# RUN curl -fsSL https://example.com/x
+=== good
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && curl -fsSL -o /tmp/x "https://example.com/x" \
+ && echo ok | sha256sum -c - || true
+=== bad
+RUN echo x \
+ && curl -fsSL -o /tmp/y https://example.com/y
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+ curl -fsSL https://example.com/z
+=== bad
+RUN curl https://example.com/x -o /tmp/x
+=== bad
+RUN <<SH
+curl -fsSL https://example.com/x
+SH
+=== bad
+RUN echo x \
+ && curl -fsSL https://example.com/x
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curlX \
+ && curl -fsSL https://example.com/x
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    curl -fsSL https://example.com/x && export CURL_HOME=/tmp/andon-curl
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    ( export CURL_HOME=/tmp/andon-curl ) && curl -fsSL https://example.com/x
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && curl -q -fsSL https://example.com/x
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && curl -fsSL -K /dev/null https://example.com/x
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && env -i PATH=/usr/bin curl -fsSL https://example.com/x
+=== bad
+RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
+    export CURL_HOME=/tmp/andon-curl \
+ && unset CURL_HOME && curl -fsSL https://example.com/x
+=== bad
+run curl -fsSL https://example.com/x
+=== bad
+RUN wget https://example.com/x
+=== bad
+ADD https://example.com/x /tmp/x
+=== bad
+RUN ["curl", "-fsSL", "https://example.com/x"]
+=== bad
+RUN grep -q x <<<"$y" && curl -fsSL https://example.com/x
+CASES
+)
+case_run() { # case_run <bad|good> <写し>
+  local hit
+  hit=$(fetch_runs_unguarded <<<"$2")
+  if { [ "$1" = bad ] && [ "$(grep -c . <<<"$hit" || true)" != 1 ]; } || { [ "$1" = good ] && [ -n "$hit" ]; }; then
+    printf '%s\n--- 当たったもの:\n%s\n' "$2" "$hit" >&2
+    echo "FAIL image: 外から取る命令の検査が、写しの $1 の場合を見分けない" >&2
+    exit 1
+  fi
+}
+kind='' text='' ncase=0
+while IFS= read -r line; do
+  if [[ "$line" =~ ^===\ (bad|good)$ ]]; then
+    if [ -n "$kind" ]; then case_run "$kind" "$text"; ncase=$((ncase + 1)); fi
+    kind=${BASH_REMATCH[1]} text=''
+  else
+    text+="$line"$'\n'
+  fi
+done <<<"$fetch_cases"
+case_run "$kind" "$text"
+ncase=$((ncase + 1))
+if [ "$ncase" != 20 ]; then
+  echo "FAIL image: 外から取る命令の検査の写しが 20 でない（$ncase）" >&2
+  exit 1
+fi
+hits=$(fetch_runs_unguarded <image/Dockerfile)
+if [ -n "$hits" ]; then
+  printf '%s\n' "$hits" >&2
+  echo "FAIL image: image/Dockerfile で外から取る命令が image/curlrc を読ませない（一時的な 403・618 で build が落ちる）" >&2
+  exit 1
+fi
+# aqua の本体と道具は aqua が Go で取り（curlrc が効かない）、429・5xx しか取り直さないので、入れ手と aqua install --all は
+# 打ち直しの輪（for i in 1 2 3; do <命令> && break; …）の中で打つ。当たる場合を、輪の外で打つ写しで先に確かめる
+aqua_unretried() {
+  local line prev='' n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    if [[ "$line" =~ ^[[:space:]]*# ]]; then continue; fi
+    # 打つ形の aqua install（オプションか行の終わりが続く）だけを数え、知らせの文（echo "aqua install が…"）は数えない
+    if [[ "$line" =~ (bash[[:space:]]+/tmp/aqua-installer|aqua[[:space:]]+(install|i)([[:space:]]+-|[[:space:]]*(\&\&|\\|$))) ]]; then
+      if ! [[ "$prev" =~ for[[:space:]]+i[[:space:]]+in[[:space:]]+1[[:space:]]+2[[:space:]]+3\;[[:space:]]+do[[:space:]]*\\$ ]] \
+        || ! [[ "$line" =~ ^[[:space:]]*(bash[[:space:]]+/tmp/aqua-installer|aqua[[:space:]]+(install|i))[^\;\&\|]*\&\&[[:space:]]+break\;[[:space:]]*\\$ ]]; then
+        echo "$n: $line"
+      fi
+    fi
+    prev=$line
+  done
+}
+probe=$(printf '%s\n' 'RUN aqua install --all \' ' && bash /tmp/aqua-installer -v x \' 'RUN for i in 1 2 3; do \' \
+  '      aqua install --all; break; \' 'RUN for i in 1 2 3; do \' '      aqua install --all && break; \' '# aqua install は注釈' \
+  '      echo "aqua install が落ちた" >&2; \' 'RUN aqua i -a \' | aqua_unretried)
+if [ "$(grep -c . <<<"$probe" || true)" != 4 ] || [[ "$probe" == *"6:"* ]] || [[ "$probe" == *注釈* ]]; then
+  printf '%s\n' "$probe" >&2
+  echo "FAIL image: 輪の外の aqua を探す検査が、写しの輪の外の 4 行に当たらない（か、輪の中・注釈に当たる）" >&2
+  exit 1
+fi
+hits=$(aqua_unretried <image/Dockerfile)
+want_aqua=$(grep -cE '^[^#]*(bash /tmp/aqua-installer|aqua install --all)' image/Dockerfile || true)
+if [ -n "$hits" ] || [ "$want_aqua" -lt 2 ]; then
+  printf '%s\n' "$hits" >&2
+  echo "FAIL image: image/Dockerfile の aqua の入れ手か aqua install が打ち直しの輪の外にある（か見つからない。$want_aqua 件）" >&2
+  exit 1
+fi
+echo "ok   image: image/Dockerfile の aqua の入れ手と aqua install（${want_aqua} 件）は、打ち直しの輪の中で打つ（輪の外の写し 4 には当たる）"
+want_curl=$(grep -c 'curl -fsSL' image/Dockerfile || true)
+if [ "$want_curl" -lt 2 ]; then
+  echo "FAIL image: image/Dockerfile に curl の取得が見つからない（検査が何も見ていない。$want_curl 件）" >&2
+  exit 1
+fi
+echo "ok   image: image/Dockerfile の curl を打つ RUN（curl ${want_curl} 件）は、どれも image/curlrc を CURL_HOME で読ませる（読ませない写し 17 には当たり、読ませる写し 3 には当たらない）"
+
+# (2) 入れ手と同じ curl の打ち方（--retry 5 --fail -L）で、618・403 を返してから 200 を返す取得先を取る。
+# curlrc を読ませないと落ち、image/curlrc を読ませると取り直して取れる
+if command -v python3 >/dev/null && command -v curl >/dev/null; then
+  ctmp=$(mktemp -d)
+  mkdir "$ctmp/none" "$ctmp/rc"
+  cp image/curlrc "$ctmp/rc/.curlrc"
+  python3 -c '
+import http.server, sys
+seen = {}
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        n = seen[self.path] = seen.get(self.path, 0) + 1
+        code = {1: 618, 2: 403}.get(n, 200)
+        body = b"aqua\n" if code == 200 else b"no\n"
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        with open(sys.argv[2], "a") as f:
+            f.write("%s %d\n" % (self.path, code))
+    def log_message(self, *a):
+        pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1] + ".tmp", "w").write(str(s.server_address[1]))
+__import__("os").rename(sys.argv[1] + ".tmp", sys.argv[1])
+s.serve_forever()
+' "$ctmp/port" "$ctmp/seen" &
+  csrv=$!
+  for _ in $(seq 50); do [ -s "$ctmp/port" ] && break; sleep 0.1; done
+  cport=$(cat "$ctmp/port" 2>/dev/null || true)
+  fetch() { # fetch <CURL_HOME> <path>。HOME と XDG_CONFIG_HOME も空のフォルダへ向け、手元の .curlrc を読まない
+    env HOME="$ctmp/none" XDG_CONFIG_HOME="$ctmp/none" CURL_HOME="$1" \
+      curl --retry 5 --fail -L -s -o "$ctmp/out-${2#/}" "http://127.0.0.1:$cport$2"
+  }
+  set +e
+  fetch "$ctmp/none" /before; before=$?
+  fetch "$ctmp/rc" /after; after=$?
+  set -e
+  kill "$csrv" 2>/dev/null || true
+  wait "$csrv" 2>/dev/null || true
+  seen=$(cat "$ctmp/seen" 2>/dev/null || true)
+  got=$(cat "$ctmp/out-after" 2>/dev/null || true)
+  rm -rf "$ctmp"
+  if [ -z "$cport" ]; then
+    echo "FAIL image: 取り直しを確かめる取得先が立たない" >&2
+    exit 1
+  fi
+  if [ "$before" = 0 ] || [ "$(grep '^/before ' <<<"$seen" || true)" != '/before 618' ]; then
+    printf '%s\n' "$seen" >&2
+    echo "FAIL image: curlrc を読ませない curl が 618 で落ちない（終了コード $before。検査が取り直しの差を見ていない）" >&2
+    exit 1
+  fi
+  if [ "$after" != 0 ] || [ "$got" != aqua ] \
+    || [ "$(grep '^/after ' <<<"$seen" || true)" != "$(printf '%s\n' '/after 618' '/after 403' '/after 200')" ]; then
+    printf '%s\n' "$seen" >&2
+    echo "FAIL image: image/curlrc を読ませた curl が 618・403 のあと取り直さない（終了コード $after）" >&2
+    exit 1
+  fi
+  echo 'ok   image: image/curlrc を読ませた curl は 618・403 のあと取り直して取れる（読ませないと 618 で落ちる）'
+elif [ "${CI:-false}" = true ]; then
+  echo 'FAIL image: CI requires python3 and curl' >&2
+  exit 1
+fi
+
 if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
   if [ "${CI:-false}" = true ]; then
     echo 'FAIL image: CI requires Docker' >&2
