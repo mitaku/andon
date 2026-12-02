@@ -278,3 +278,31 @@ func TestPublishSendsToCloudflareOnlyWhenProjectChose(t *testing.T) {
 		t.Errorf("オーナーでない commit: url=%q err=%v 届いた=%d warn=%q", url, err, len(cf.Received()), w.String())
 	}
 }
+
+// files/ に写したものを、同じ名前でもう一度出しても（出す元と出す先が同じファイル）中身を空にしない。
+func TestPublishRepublishFromFilesKeepsBody(t *testing.T) {
+	traytest.Local(t, nil)
+	e, _ := env(t)
+	body := "# 週の報告\n\n本文\n"
+	first, err := Publish(e, writeTemp(t, "a.md", body), "a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 当たる場合があること: 1度目は files/ に写った
+	if first != filepath.Join(e.Workspace, "files", "2026-01-02-a.md") {
+		t.Fatalf("files/ に写していない: %q", first)
+	}
+	again, err := Publish(e, first, "a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != first {
+		t.Fatalf("出し直した先 %q が出す元 %q と違う（同じファイルを試せていない）", again, first)
+	}
+	if b, err := os.ReadFile(first); err != nil || string(b) != body {
+		t.Errorf("出し直したら中身が変わった: %q %v", b, err)
+	}
+	if m := filesIn(t, e.Workspace); len(m) != 1 {
+		t.Errorf("files/ に一時ファイルが残った: %v", m)
+	}
+}
