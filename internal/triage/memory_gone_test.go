@@ -21,10 +21,25 @@ func TestApplySkipsMemoryGoneAfterCollect(t *testing.T) {
 	keyA := itemKey("demo", "a", "memory", bodyA)
 	keyB := itemKey("demo", "b", "memory", bodyB)
 	// setup は memory を 2 件置いて collect し、collect の出力を items.json に置き、a は閉じ（理由に b の key を引く）、b は fix と判定する。
-	setup := func(t *testing.T) (*ledger, string) {
+	// kept の key は、collect の前に、この kanban の前の回の記録が keep にしたものとして置く（20 時間より前なので collect に出る）。
+	setup := func(t *testing.T, kept ...string) (*ledger, string) {
 		t.Helper()
 		l := gapLedger(t, nil)
 		l.memory = filepath.Join(t.TempDir(), "memory")
+		if len(kept) > 0 {
+			var items []any
+			for _, k := range kept {
+				items = append(items, map[string]any{"key": k, "decision": "keep", "reason": "待つ: T-0001"})
+			}
+			b, _ := json.Marshal(map[string]any{"goal": "前", "collected": "2026-11-01T00:00:00Z", "items": items})
+			dir := filepath.Join(l.dir, "library", "triage")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "2026-11-01-T-0001.json"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for name, body := range map[string]string{"a.md": bodyA, "b.md": bodyB, memoryIndex: index} {
 			if err := os.MkdirAll(l.memory, 0o755); err != nil {
 				t.Fatal(err)
@@ -101,8 +116,8 @@ func TestApplySkipsMemoryGoneAfterCollect(t *testing.T) {
 	}
 	noRecord := func(t *testing.T, l *ledger) {
 		t.Helper()
-		if _, err := os.Stat(filepath.Join(l.dir, "library", "triage")); err == nil {
-			t.Error("断ったのに記録の置き場を作った")
+		if recs, _ := filepath.Glob(filepath.Join(l.dir, "library", "triage", "*-"+id+".*")); len(recs) > 0 {
+			t.Errorf("断ったのに記録を置いた: %v", recs)
 		}
 	}
 	exists := func(t *testing.T, l *ledger, name string) bool {
@@ -227,6 +242,78 @@ func TestApplySkipsMemoryGoneAfterCollect(t *testing.T) {
 			t.Fatalf("同じ出どころの memory が在るのに飛ばした: %v", err)
 		}
 		noRecord(t, l)
+	})
+
+	t.Run("前の回にこの kanban が keep にした memory も、消えていれば飛ばす", func(t *testing.T) {
+		for _, dry := range []bool{true, false} {
+			l, _ := setup(t, keyB)
+			if err := os.Remove(filepath.Join(l.memory, "b.md")); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := runApply(l, id, 3, dry, l.now, &out); err != nil {
+				t.Fatalf("dry-run %v: keep の記録のある消えた memory の判定で止まった（fix を当てようとした）: %v", dry, err)
+			}
+			var got record
+			if dry {
+				if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				got, _ = readRecord(t, l)
+			}
+			if keys := recKeys(got); !slices.Equal(keys, []string{keyA}) || !slices.Equal(got.Skipped, []string{keyB}) {
+				t.Errorf("dry-run %v: items %q・memory_skipped %q", dry, keys, got.Skipped)
+			}
+		}
+	})
+
+	// 変種: 課題を足さない close の判定も、keep の記録があれば前は黙って記録の項目に入った。
+	t.Run("前の回にこの kanban が keep にした memory の close も、消えていれば飛ばす", func(t *testing.T) {
+		l, lib := setup(t, keyA, keyB)
+		dec, _ := json.Marshal(map[string]any{"goal": "g", "collected": "2026-11-24T00:00:00Z", "items": []any{
+			map[string]any{"key": keyA, "decision": "close", "closing": "done", "reason": "済み"},
+			map[string]any{"key": keyB, "decision": "close", "closing": "done", "reason": "済み"}}})
+		if err := os.WriteFile(filepath.Join(lib, "decisions.json"), dec, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(l.memory, "b.md")); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runApply(l, id, 3, false, l.now, &out); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := readRecord(t, l)
+		if keys := recKeys(got); !slices.Equal(keys, []string{keyA}) || !slices.Equal(got.Skipped, []string{keyB}) {
+			t.Errorf("items %q・memory_skipped %q", keys, got.Skipped)
+		}
+	})
+
+	t.Run("memory の置き場が無いか読めなければ、飛ばさずに止まる", func(t *testing.T) {
+		for _, place := range []string{"無い", "ファイル", "壊れた symlink"} {
+			for _, dry := range []bool{true, false} {
+				l, _ := setup(t)
+				if err := os.RemoveAll(l.memory); err != nil {
+					t.Fatal(err)
+				}
+				switch place {
+				case "ファイル":
+					if err := os.WriteFile(l.memory, []byte("x"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				case "壊れた symlink":
+					if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), l.memory); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var out bytes.Buffer
+				if err := runApply(l, id, 3, dry, l.now, &out); err == nil {
+					t.Errorf("置き場が%s（dry-run %v）のに、memory の判定を全部飛ばして通った:\n%s", place, dry, out.String())
+				}
+				noRecord(t, l)
+			}
+		}
 	})
 
 	t.Run("collect の出していない memory の key は、置き場に無くても飛ばさずに止まる", func(t *testing.T) {

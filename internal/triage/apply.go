@@ -68,7 +68,7 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	}
 	// ほかの kanban のトリアージが、この collect のあとに仕分けて消した memory の判定は当てない（ADR-0069 決めたこと 4）。
 	// 当てる前の確かめ（kanban show・同じタイトルの課題）にも入れない。飛ばした判定のために断らないため。
-	items, skipped := skipGoneMemory(items, inventory, historical, collected)
+	items, skipped := skipGoneMemory(items, inventory, collected, memoryPlace(l.memory))
 	if len(skipped) > 0 {
 		data["memory_skipped"] = skipped
 	}
@@ -222,17 +222,20 @@ const memoryChanged = "収集のあと書き換わったので消さずに残し
 const memorySkipped = "ほかのトリアージが先に仕分けた memory"
 
 // skipGoneMemory は、当てる判定と、飛ばす判定の key に分ける（ADR-0069 決めたこと 4）。飛ばすのは次の全部に当たる判定:
-// key が kind: memory で、この collect（library/items.json）が出した項目で、今の項目にも記録にも無く、今の置き場に
-// 同じ出どころ（ファイルの名前から作る from）の memory が無い。同じ出どころの memory が在れば（collect のあと書き換わった）、
-// 飛ばさずに残し、key の照らしで今までどおり何も書かずに止まる。
-func skipGoneMemory(items []item, inventory []Item, historical []item, collected Collected) ([]item, []string) {
+// key が kind: memory で、この collect（library/items.json）が出した項目で、今の置き場に同じ出どころ（ファイルの名前から作る from）の
+// memory が無い。collect は前の記録が keep 以外にした key を出さないので、この kanban の記録にある key でも keep にしただけで、
+// 仕分けは済んでいない。同じ出どころの memory が在れば（collect のあと書き換わった）、飛ばさずに残し、key の照らしで今までどおり
+// 何も書かずに止まる。置き場そのものが無ければ（place が false）、消えたのが仕分けのためと言えないので、何も飛ばさない。
+func skipGoneMemory(items []item, inventory []Item, collected Collected, place bool) ([]item, []string) {
+	if !place {
+		return items, nil
+	}
 	inCollect := map[string]bool{}
 	for _, it := range collected.Items {
 		inCollect[it.Key] = true
 	}
-	current, from := map[string]bool{}, map[string]bool{} // 今の項目の key と、今の置き場にある memory の出どころ
+	from := map[string]bool{} // 今の置き場にある memory の出どころ
 	for _, it := range inventory {
-		current[it.Key] = true
 		if it.Kind == "memory" {
 			from[it.From] = true
 		}
@@ -240,16 +243,19 @@ func skipGoneMemory(items []item, inventory []Item, historical []item, collected
 	var kept []item
 	var skipped []string
 	for _, it := range items {
-		k := it.key()
-		gone := it.keyPart(2) == "memory" && inCollect[k] && !current[k] && !from[it.keyPart(1)] &&
-			!slices.ContainsFunc(historical, func(h item) bool { return h.key() == k })
-		if gone {
+		if k := it.key(); it.keyPart(2) == "memory" && inCollect[k] && !from[it.keyPart(1)] {
 			skipped = append(skipped, k)
 			continue
 		}
 		kept = append(kept, it)
 	}
 	return kept, skipped
+}
+
+// memoryPlace は memory の置き場がフォルダとして在るか。
+func memoryPlace(dir string) bool {
+	st, err := os.Stat(dir)
+	return dir != "" && err == nil && st.IsDir()
 }
 
 func skippedKeys(data obj) []string {
