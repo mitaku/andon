@@ -12,17 +12,17 @@
 |---|---|---|---|
 | 1 | 範囲は、担当の PR と、Chief of Staff が止めた PR | この ADR | 生きている |
 | 2 | `andon/gate` を main の必須の check にする。印は 1 つのまま | この ADR | まだ実装していない |
-| 3 | 通したときとオーナー待ちは緑、差し戻しは赤、止めている間は黄、判定の前は印を書かない | この ADR | まだ実装していない |
-| 4 | gate は、オーナーがマージする変更かどうかを、検査とレビューのあとに見る | この ADR | まだ実装していない |
-| 5 | dispatcher は、PR を読むたびに印をあるべき形に揃える | この ADR | まだ実装していない |
-| 6 | Chief Engineer の文書の PR は、渡されたときに dispatcher が緑を書く | この ADR | まだ実装していない |
+| 3 | 通したときとオーナー待ちは緑、差し戻しは赤、止めている間は黄、判定の前は印を書かない | `docs/contract.md` §7・`internal/gate/mark.go` | 生きている |
+| 4 | gate は、オーナーがマージする変更かどうかを、検査とレビューのあとに見る | `docs/contract.md` §7・`internal/gate/decide.go` | 生きている |
+| 5 | dispatcher は、PR を読むたびに印をあるべき形に揃える | `docs/contract.md` §7・`docs/dispatcher.md` §2.7・`internal/issue/settle.go` | 生きている |
+| 6 | Chief Engineer の文書の PR は、渡されたときに dispatcher が緑を書く | `docs/contract.md` §7・`docs/dispatcher.md` §2.7・`internal/gate/mark.go`・`internal/dispatcher/dispatcher.go` | 生きている |
 | 7 | 止める口は、予約キー `hold` と、止める command・外す command にする | `docs/contract.md` §2・§6・`internal/issue/hold.go`・`internal/dispatcher/hold.go` | 生きている |
 | 8 | 止める command は、マージと同じ鍵を取り、緑の印を黄に書き換えてから返る | `docs/contract.md` §7・`internal/issue/hold.go` | 生きている |
 | 9 | 止めている間、gate は回らない。判定のあとに止められたら、判定を捨てる | `docs/contract.md` §6・§7・`internal/gate/gate.go`・`internal/issue/merge.go` | 生きている |
 | 10 | 担当が `hold` を消しても、止めは外れない | `docs/contract.md` §2・`internal/ledger/ledger.go` | 生きている |
 | 11 | オーナー待ちの一覧は、止めた PR をマージの依頼に出さず、止めている問いの後ろに数える | `docs/contract.md` §25・`internal/waiting/waiting.go` | 生きている |
-| 12 | dispatcher のマージが必須の check で断られたら、次の巡で打ち直す | この ADR | まだ実装していない |
-| 13 | gate は、衝突を `mergeable` の欄でも読む | この ADR | まだ実装していない |
+| 12 | dispatcher のマージが必須の check で断られたら、次の巡で打ち直す | `docs/dispatcher.md` §5・`internal/issue/merge.go` | 生きている |
+| 13 | gate は、衝突を `mergeable` の欄でも読む | `docs/contract.md` §7・`internal/gate/gate.go` | 生きている |
 | 14 | 抜け道は作らない。ruleset の越えてよい相手は空のままにする | この ADR | まだ実装していない |
 | 15 | repo の GitHub の auto-merge を切る | この ADR | 覆された → ADR-0068（auto-merge は有効のままにし、判定の前の予約は gate と dispatcher が外す） |
 | 16 | 切り替えは、実装を当て、印が揃ったのを確かめてから、オーナーが設定を変える | この ADR | まだ実装していない。切り替えの手のうち auto-merge を切る手は、覆された → ADR-0068 |
