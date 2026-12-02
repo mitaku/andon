@@ -944,48 +944,56 @@ func TestRedactBeforeRewrite(t *testing.T) {
 	}
 }
 
-// build は3つとも一時ファイルに書き終えてから置き換える。途中で書けないと、前の組を1つも書き換えない。
+// build は3つとも一時ファイルに書き終えてから置き換える。どの一時ファイルを書けなくても、前の組を1つも書き換えない。
 func TestBuildKeepsPreviousSetWhenWriteFails(t *testing.T) {
-	f := newFake(t)
-	f.merged("S-0001", 1, "2026-11-21T08:00:00Z", sha1, true)
-	f.collect("S-0100")
-	buildHTML(t, f, validText())
-	d := dir(f.root, "S-0100")
-	before := map[string]string{}
-	for _, name := range []string{digestFile, htmlFile, messageFile} {
-		b, err := os.ReadFile(filepath.Join(d, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[name] = string(b)
-	}
-	// 最後に書く message.txt の一時ファイルの場所をフォルダで塞ぐ
-	if err := os.Mkdir(filepath.Join(d, messageFile+".tmp"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	next := strings.Replace(validText(), "ボードの表示が増えた。", "ボードの並びを変えた。", 1)
-	if paths, errs := Build(f.env, "S-0100", []byte(next)); len(errs) == 0 {
-		t.Fatalf("一時ファイルを書けないのに通った: %v", paths)
-	}
-	for name, want := range before {
-		b, err := os.ReadFile(filepath.Join(d, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(b) != want {
-			t.Errorf("途中で書けなかったのに %s を書き換えた", name)
-		}
-	}
-	// 当たる場合があること: 塞ぎを外すと、同じ JSON で3つとも新しくなる
-	if err := os.Remove(filepath.Join(d, messageFile+".tmp")); err != nil {
-		t.Fatal(err)
-	}
-	if _, errs := Build(f.env, "S-0100", []byte(next)); len(errs) > 0 {
-		t.Fatalf("build が断った: %v", errs)
-	}
-	for name, old := range before {
-		if b, _ := os.ReadFile(filepath.Join(d, name)); string(b) == old {
-			t.Errorf("塞ぎを外しても %s が新しくならない", name)
-		}
+	for _, blocked := range []string{digestFile, htmlFile, messageFile} {
+		t.Run(blocked, func(t *testing.T) {
+			f := newFake(t)
+			f.merged("S-0001", 1, "2026-11-21T08:00:00Z", sha1, true)
+			f.collect("S-0100")
+			buildHTML(t, f, validText())
+			d := dir(f.root, "S-0100")
+			before := map[string]string{}
+			for _, name := range []string{digestFile, htmlFile, messageFile} {
+				b, err := os.ReadFile(filepath.Join(d, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				before[name] = string(b)
+			}
+			// 一時ファイルの場所をフォルダで塞ぐ
+			if err := os.Mkdir(filepath.Join(d, blocked+".tmp"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			next := strings.Replace(validText(), "ボードの表示が増えた。", "ボードの並びを変えた。", 1)
+			if paths, errs := Build(f.env, "S-0100", []byte(next)); len(errs) == 0 {
+				t.Fatalf("一時ファイルを書けないのに通った: %v", paths)
+			}
+			for name, want := range before {
+				b, err := os.ReadFile(filepath.Join(d, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(b) != want {
+					t.Errorf("%s の一時ファイルを書けなかったのに %s を書き換えた", blocked, name)
+				}
+			}
+			// 当たる場合があること: 塞ぎを外すと、同じ JSON で3つとも新しくなる
+			if err := os.Remove(filepath.Join(d, blocked+".tmp")); err != nil {
+				t.Fatal(err)
+			}
+			if _, errs := Build(f.env, "S-0100", []byte(next)); len(errs) > 0 {
+				t.Fatalf("build が断った: %v", errs)
+			}
+			for name, old := range before {
+				b, err := os.ReadFile(filepath.Join(d, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(b) == old {
+					t.Errorf("塞ぎを外しても %s が新しくならない", name)
+				}
+			}
+		})
 	}
 }
