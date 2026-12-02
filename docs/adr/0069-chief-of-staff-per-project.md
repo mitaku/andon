@@ -12,7 +12,7 @@
 | 1 | ADR-0031 を取り下げ、Chief of Staff はプロジェクトごとに1人のままを正にする | `docs/adr/0002-herdr-spaces.md` | 生きている |
 | 2 | 作業フォルダ・委譲・並行の上限・課題の指し方・予約キーを信じる相手は、今の形のままにする | この ADR | 生きている |
 | 3 | `andon project create` は、セルの中に同じ接頭字のプロジェクトがあると断る | `internal/create/create.go` | 生きている |
-| 4 | `andon triage apply` は、集めたあとに置き場から消えた memory の判定を飛ばして、残りを適用する | この ADR | まだ実装していない |
+| 4 | `andon triage apply` は、集めたあとに置き場から消えた memory の判定を飛ばして、残りを適用する | `internal/triage/apply.go` | 生きている |
 | 5 | wiki の書き手は、各プロジェクトの Chief of Staff のままにする | `package/skills/chief-of-staff/playbooks/wiki.md` | 生きている |
 | 6 | プロジェクトをまたぐ依頼は今の決まりのままにし、command を足さない | `package/skills/chief-of-staff/playbooks/triage.md` | 生きている |
 | 7 | セルの根の `.claude/skills/` と `.claude/agents/` をセル専用の置き場にし、根の `.claude/rules/` は deny で塞ぐ | `package/skills/chief-of-staff/playbooks/skills.md` | 生きている |

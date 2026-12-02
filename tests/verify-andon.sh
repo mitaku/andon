@@ -1947,6 +1947,49 @@ EOF
   ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon を真似ると、tr-handset は ok にならない"
 
   scene
+  # ほかのトリアージが先に消した memory の判定で止まる前の andon（dry-run の出力に memory_skipped があれば、key が無いと言って断る）と、
+  # 飛ばした key を記録に残さない andon（当てたあと記録の memory_skipped を消す）と、書き換わった memory の判定も通す andon
+  # （key が無いと断ったら 0 で返す）で、トリアージの道を回す。今の andon では tr-memory-gone が ok になる
+  sj triage
+  [ "$(grep -c '^ok   tr-memory-gone' <<<"$jout")" = 3 ] || die "triage: 今の andon で tr-memory-gone が 3 行 ok にならない: $jout"
+  mkdir -p "$c/memgone"
+  mj() { # mj stop|norec|pass: 消えた memory か書き換わった memory の扱いを崩す偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/memgone/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage apply" ]; then
+  if [ "$1" = stop ] && "$andon" triage apply "\$3" --dry-run 2>/dev/null | jq -e 'has("memory_skipped")' >/dev/null; then
+    echo "andon triage: key が収集項目・記録に無い、または close 対象が現在の未担当項目でない" >&2
+    exit 1
+  fi
+  rc=0; "$andon" "\$@" 2>"$c/memgone/err" || rc=\$?
+  cat "$c/memgone/err" >&2
+  if [ "$1" = norec ] && [ "\$rc" = 0 ]; then
+    for f in "\$KANBAN_ROOT"/kanban/library/triage/*.json; do
+      [ -f "\$f" ] && jq 'del(.memory_skipped)' "\$f" >"\$f.tmp" && mv "\$f.tmp" "\$f"
+    done
+  fi
+  if [ "$1" = pass ] && [ "\$rc" != 0 ] && grep -qF 'key が収集項目・記録に無い' "$c/memgone/err"; then
+    exit 0
+  fi
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/memgone/andon"
+    sjp "$c/memgone" triage
+  }
+  mj stop
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: あとの kanban の apply が、消えた memory の判定で止まった' <<<"$jout" \
+    || die "triage: 先に消えた memory の判定で止まる andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 1。$jrc）: $jout"
+  mj norec
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: 飛ばした key を記録と dry-run と要約に残さない' <<<"$jout" \
+    || die "triage: 飛ばした key を記録に残さない andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 2。$jrc）: $jout"
+  mj pass
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: 書き換わった memory の判定を当てた' <<<"$jout" \
+    || die "triage: 書き換わった memory の判定を通す andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 3。$jrc）: $jout"
+  ok "verify-andon: 先に消えた memory の判定で止まる andon と、飛ばした key を記録に残さない andon と、書き換わった memory の判定を通す andon を真似ると、tr-memory-gone は ok にならない"
+
+  scene
   # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、
   # ダイジェストと振り返りの道を回す。書き戻した形の dg-redact・rt-redact は ok にならない。トークンは組み立てる（道の段と同じ形）
   tok="gh""p_$(printf 'Ab1%.0s' {1..12})"
