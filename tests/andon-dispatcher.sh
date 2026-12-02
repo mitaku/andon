@@ -80,7 +80,7 @@ case "\$*" in
     if [ "\$n" -gt 0 ]; then echo \$((n - 1)) > \$d/prev8fail; echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
     cat \$d/prev8.json ;;
   "pr view 8 --repo example/app --json state,commits,comments,reviews") echo '{"state":"MERGED","commits":[],"comments":[],"reviews":[]}' ;;   # 前の課題の done のあとのオーナーの手直し（無い）
-  "pr view https://github.com/example/app/pull/8 --json state,mergeCommit,files") echo '{"state":"CLOSED","mergeCommit":null,"files":[]}' ;;   # 前の課題の done のあとの影響（見ない）
+  "pr view https://github.com/example/app/pull/8 --json state,mergeCommit") echo '{"state":"CLOSED","mergeCommit":null}' ;;   # 前の課題の done のあとの影響（見ない）
   "pr view 7 --repo example/app --json state,commits,comments,reviews")   # オーナーの手直し（prcfail があれば落ちる。prc.json があればその中身）
     [ ! -f \$d/prcfail ] || { echo "HTTP 502" >&2; exit 1; }
     if [ -f \$d/prc.json ]; then cat \$d/prc.json
@@ -99,10 +99,10 @@ case "\$*" in
     elif [ -f \$d/merged ]; then jq -n --arg o "\$(cat \$d/merged)" '{state:"MERGED",mergeCommit:{oid:\$o},mergedAt:"2026-11-19T10:00:00Z"}'
     else echo '{"state":"OPEN","mergeCommit":null,"mergedAt":null}'; fi ;;
   "pr view 7 --repo example/app --json "*) cat \$d/view.json ;;
-  "pr view https://github.com/example/app/pull/7 --json state,mergeCommit,files")   # andon issue impact（impactfail があれば落ちる）
+  "pr view https://github.com/example/app/pull/7 --json state,mergeCommit")   # andon issue impact（impactfail があれば落ちる。ファイルは REST の pulls/7/files）
     [ ! -f \$d/impactfail ] || { echo "HTTP 502" >&2; exit 1; }
-    if [ -f \$d/merged ]; then jq --arg o "\$(cat \$d/merged)" '{state:"MERGED",mergeCommit:{oid:\$o},files:[.[0][] | {path: .filename}]}' \$d/files.json
-    else echo '{"state":"OPEN","mergeCommit":null,"files":[]}'; fi ;;
+    if [ -f \$d/merged ]; then jq -n --arg o "\$(cat \$d/merged)" '{state:"MERGED",mergeCommit:{oid:\$o}}'
+    else echo '{"state":"OPEN","mergeCommit":null}'; fi ;;
   "api graphql "*)  # statusCheckRollup.contexts を100件ずつ（after は前のページの件数）
     off=\$(printf '%s\n' "\$@" | sed -n 's/^after=//p'); echo "graphql \${off:-0}" >> \$d/pages
     jq --argjson off "\${off:-0}" --slurpfile v \$d/view.json '{data: {viewer: {login: "plant-bot"}, repository: {defaultBranchRef: {name: "main"}, pullRequest: {headRefOid: \$v[0].headRefOid,

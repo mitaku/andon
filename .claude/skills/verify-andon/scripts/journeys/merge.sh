@@ -27,7 +27,7 @@ case "\$*" in
       statusCheckRollup: (if \$m == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: (\$m | ascii_upcase)}] end)}' $d/view.json ;;
   "repo view example/sample-site --json defaultBranchRef -q .defaultBranchRef.name") echo main ;;   # settle がマージされた PR の base と比べる
   "pr view 7 --repo example/sample-site --json state,commits,comments,reviews") jq --arg s "\$(st)" '{state: \$s, commits: [{oid: .headRefOid, messageHeadline: "x"}], comments: [], reviews: []}' $d/view.json ;;
-  "pr view https://github.com/example/sample-site/pull/7 --json state,mergeCommit,files") jq --arg s "\$(st)" '{state: \$s, mergeCommit: null, files: []}' $d/view.json ;;
+  "pr view https://github.com/example/sample-site/pull/7 --json state,mergeCommit") jq --arg s "\$(st)" '{state: \$s, mergeCommit: null}' $d/view.json ;;
   "pr view 7 --repo example/sample-site --json autoMergeRequest") jq '{autoMergeRequest: (.autoMergeRequest // null)}' $d/view.json ;;   # gh は予約が無いときも null で答える
   "pr view 7 --repo example/sample-site --json "*) cat $d/view.json ;;
   "api graphql "*) jq '{data: {viewer: {login: "verify-bot"}, repository: {defaultBranchRef: {name: "main"}, pullRequest: {headRefOid: .headRefOid,

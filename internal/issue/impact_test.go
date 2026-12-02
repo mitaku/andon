@@ -26,6 +26,24 @@ func TestBriefRefs(t *testing.T) {
 	}
 }
 
+// TestPRPaths は、files[] が PR の一覧の path と rename の元の両方を、並べて重ねずに持つことを見る。
+func TestPRPaths(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		in   []gate.File
+		want []string
+	}{
+		{"空", nil, []string{}},
+		{"rename の元も入れる", []gate.File{{Path: "b.md"}, {Path: "new.md", PreviousPath: "old.md"}}, []string{"b.md", "new.md", "old.md"}},
+		{"rename の元が別の行の path と同じなら1つ", []gate.File{{Path: "a.md"}, {Path: "c.md", PreviousPath: "a.md"}}, []string{"a.md", "c.md"}},
+		{"元と先が同じなら1つ", []gate.File{{Path: "a.md", PreviousPath: "a.md"}}, []string{"a.md"}},
+	} {
+		if got := PRPaths(x.in); got == nil || !reflect.DeepEqual(got, x.want) {
+			t.Errorf("%s: PRPaths = %v, want %v", x.name, got, x.want)
+		}
+	}
+}
+
 func TestIntersect(t *testing.T) {
 	got := Intersect([]string{"b", "a", "b", "c"}, []string{"c", "b", "x"})
 	if !reflect.DeepEqual(got, []string{"b", "c"}) {
