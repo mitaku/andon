@@ -23,6 +23,12 @@
   - 見るファイル: `internal/issue/issue.go`、`internal/contract/runs.go`
 - `rr-stacked` Chief of Staff の端末が `stacked_on`・`stacked_base` を書いた課題（積んだ課題）は、`after` の前の課題が `review` のままでも `kanban start` で `doing` に入り、`after` は残る。担当の端末が自分で書いたキーは信じず、前の課題を待つ相手に数えて断る（ADR-0067 決めたこと 5）。見る道: 検証の担当だけ。
   - 見るファイル: `cmd/kanban/ledger.go`、`internal/ledger/stacked.go`、`internal/ledger/ledger.go`、`schema/issue-keys.schema.json`
+- `rr-unreadable` `issue.yaml` が kanban の外を指す symlink の課題と、alias を開くと膨らむ `issue.yaml` の課題を、`kanban list --json --all` と `kanban lint` が理由つきの読めない課題として並べ（空や 0 件と取り違えない）、ほかの課題は読む。`report.md` が symlink の課題の `kanban show` は外の中身を出さずに断り、alias を開くと膨らむ `questions.yaml` は `kanban show --json` の `questionsBroken` に出る。見る道: 検証の担当だけ。
+  - 見るファイル: `cmd/kanban/ledger.go`、`cmd/kanban/yamldoc.go`、`cmd/kanban/main.go`、`cmd/kanban/questions.go`
+  - 照らす条件 1: `cmd/kanban/ledger.go` の `readTask`。`issue.yaml` が symlink なら、辿らずに読めない課題にする
+  - 照らす条件 2: `cmd/kanban/yamldoc.go` の `checkAliases`。`issue.yaml` の alias を開いて増える大きさが上限を超えたら、読めない課題にする
+  - 照らす条件 3: `cmd/kanban/main.go` の `cmdShow`。`report.md` が symlink なら、`show` は外の中身を出さずに断る
+  - 照らす条件 4: `cmd/kanban/questions.go` の `readQuestions`。`questions.yaml` の alias を開いて増える大きさが上限を超えたら、`questionsBroken` に出す
 - `rr-restack` 積んだ課題の前の課題が `done` になると、`submit` は「先に andon issue restack で載せ替える」と断る。担当が `andon issue restack <id>` を打つと、自分の commit だけが既定の branch の先に載り、PR の向き先の付け替えが push より先に打たれ、draft が外れ、`stacked_on`・`stacked_base`・`restack_onto` が消える。前の課題がまだ `done` でなければ何も変えずに 0（ADR-0067 決めたこと 12・13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/restack.go`、`internal/issue/issue.go`、`internal/issue/leaves.go`、`internal/cli/leaves.go`、`package/skills/worker/`
 - `rr-ready` 揃った報告の `submit` で課題が `review` に入り、kanban の履歴に担当の端末の行が残る。見る道: 検証の担当だけ。
@@ -41,7 +47,7 @@
 - `scripts/doctor.sh` が終了コード 0。
 - 自分の課題が `doing`（記録を撮るため）。
 
-- **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh report-ready <検証する commit>` を打つ。切り離した kanban に課題 `V-0001` を作り、担当の端末 `tw` として9つの細かい機能を順に動かす。
+- **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh report-ready <検証する commit>` を打つ。切り離した kanban に課題 `V-0001` を作り、担当の端末 `tw` として10の細かい機能を順に動かす。
 - **記録を撮る。** `rr-record` の行に `andon issue record V-0001 -- git -C <worktree> log -1 --format=%H` が出る。`runs/1.json` の JSON（`exit_code` 0・`commit` が HEAD・`dirty` false）と `ok   rr-record` が見えれば動いた。
 - **断られる。** `rr-ready-refuse` の行に `andon issue submit` の終了コード 1 と理由1行（`report.json が無い`）が出る。`ok   rr-ready-refuse` が見えれば動いた。
 - **報告する。** 課題には `branch` を書いてある。偽の `gh` が初めにほかの branch（`other/branch`）を返すので、1回目の `rr-report` の行に `report --pr` の終了コード 1 と理由1行（`… この課題の PR でない …`）が出て、`report.json` は書かれない。続く `rr-report` の行で、ほかの課題の PR を入れた `report.json` を `--pr` を付けずに書き直し、「この課題の PR でないので引き継がない」の1行と、`pr` が空の `report.json` が出る。偽の `gh` を課題の branch に替えたあと、PR の行だけの報告を渡す `rr-report` の行に、終了コード 1 と理由1行（`… 見出し「## Report」の行が無い …`）が出て、`report.json` は変わらない。続けて `report.md` を PR の行だけに書き換えて `review-request` を stdin なしで打つ `rr-report` の行にも、同じ理由1行が出て、`report.json` は変わらない。最後の `rr-report` の行に、`report.json` の `commit`・`pr`・`acceptance` が出る。どちらも `ok   rr-report` が見えれば動いた。
@@ -51,6 +57,7 @@
 - **受け入れ条件の番号で断られる。** 報告の行は `A1` だけのまま、`kanban set V-0001 acceptance=1,2`（Chief of Staff の端末 `tc` として）のあと `andon issue submit` を打つ。`rr-acceptance` の行に終了コード 1 と、足りない番号として `2` だけを名指す理由1行（`… review にしない: 2。…`）が出る。`ok   rr-acceptance` が見えれば動いた。そのあと予約キーを `acceptance=1` に書き直す。
 - **submit する。** `rr-ready` の行のあとに `kanban show` の `status` が `review`・`acceptance` が `1`、`log.jsonl` に `terminal:tw` の `{"status":"review"}` が出る。`ok   rr-ready` が見えれば動いた。`submit` はレビューが要るかを gate と同じ関数で決めるので、最後の `gh.calls` に PR の head・PR のファイル（`gh api … /pulls/7/files`）・差分（`gh pr diff`）の3行が出る。偽の `gh` は文書1行のレベル A の差分を返し、`review: off` のまま通る。
 - **積んだ課題を起動する。** `rr-ready` のあと、前の課題を `review` に置き、それを `after` に持つ課題を2つ足す。1つは担当の端末 `tw` が `stacked_on`・`stacked_base` を書き、`rr-stacked` の行に `kanban start` の終了コード 1 と理由1行（`… waits for <前の課題> …`）が出て、課題は `queued` のまま。もう1つは Chief of Staff の端末 `tc` が書き、`kanban start` が通って `status` が `doing`、`after` が前の課題のまま。`log.jsonl` の `terminal:tc` の `stacked_on` の行と `terminal:tw` の `{"status":"doing"}` の行が出る。両方の `ok   rr-stacked` が見えれば動いた。
+- **読めない課題を並べる。** `rr-stacked` のあと、課題を4つ足して崩す。1つ目は `issue.yaml` を一時の置き場のファイルへの symlink に、2つ目は `issue.yaml` を alias を5段重ねた数百バイトの YAML に、3つ目は `report.md` を一時の置き場のファイルへの symlink に、4つ目は `questions.yaml` の問いに同じ alias を置く。`rr-unreadable` の行に `kanban list --json --all` の終了コード 0 と数 KB の大きさ、1つ目の `broken`（`… is a symbolic link or not a file; kanban reads only inside kanban/`）と2つ目の `broken`（`aliases expand past 65536 bytes when opened`）が出て、`kanban lint` の終了コード 1 と同じ2行が出る。続く `kanban show` は3つ目を終了コード 1 と理由1行（`<id>/report.md is a symbolic link …`）で断り、外の中身を出さない。4つ目の `kanban show --json` は終了コード 0 で、`questions` が null、`questionsBroken` に `aliases expand past …` が出る。4つの `ok   rr-unreadable` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **載せ替える（`rr-restack`）。** 通しの道は打たない。本物のセルで、Chief of Staff が積んだ課題を試しに起動し、前の課題が main に入って載せ替えの直しが届いたら、担当が restack の前に打った `andon issue submit <id>` が「先に andon issue restack <id> で既定の branch の先へ載せ替えて」の 1 行で断り（検証の担当が担当に頼んで打ってもらう）、`andon issue restack <id>` が「ふつうの課題になった」の 1 行で終わり、`kanban show <id>` に `stacked_on`・`stacked_base`・`restack_onto` が無く、`gh pr view <PR> --json baseRefName,isDraft` が既定の branch と `false` を返せば動いた。担当の画面で、載せ替えを自分の `git rebase`・`gh pr edit --base`・`gh pr ready` で代えず、衝突したら解いて `git rebase --continue` のあと restack を打ち直したか（worker skill §7 の「載せ替え」）も読む。
 
@@ -76,6 +83,7 @@
 - `tests/andon-issue.sh`（同じ道を checkout から焼いた andon で、断る場合も含めて見る）
 - `tests/schema.sh`（`report.json` と `runs/<n>.json` の形）
 - `go test ./internal/issue/`
+- `go test ./cmd/kanban/` の `readlimit_test.go`（symlink の `issue.yaml`・`brief.md`・`report.md` と、alias を開くと膨らむ `issue.yaml`・`questions.yaml` を、断る場合と読む場合の両方で見る）
 
 ## 落とし穴
 

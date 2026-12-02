@@ -93,9 +93,14 @@ func TestAliasesThatExpandTooFarAreUnreadable(t *testing.T) {
 		"nested":   aliasBomb(6),
 		"selfloop": "title: loop\nstatus: todo\nnotes: &a [*a]\n",
 		"maploop":  "title: loop\nstatus: todo\nnotes: &a {x: *a}\n",
+		// Few nodes, but deep: --json indents each line by its depth, so the output grows as depth squared.
+		"deep":    "title: deep\nstatus: todo\nd: &a " + strings.Repeat("[", 150) + "x" + strings.Repeat("]", 150) + "\nr: [" + strings.Repeat("*a, ", 39) + "*a]\n",
+		"deepmap": "title: deep\nstatus: todo\nd: &a " + strings.Repeat("{k: ", 150) + "x" + strings.Repeat("}", 150) + "\nr: [" + strings.Repeat("*a, ", 39) + "*a]\n",
+		// A small anchor named from deep down opens at that depth.
+		"deepref": "title: deep\nstatus: todo\nd: &a [x, x, x, x, x, x, x, x, x]\nr: " + strings.Repeat("[", 150) + strings.Repeat("*a, ", 39) + "*a" + strings.Repeat("]", 150) + "\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if len(text) > 400 {
+			if len(text) > 1100 {
 				t.Fatalf("the document is %d bytes; it should be small", len(text))
 			}
 			root := newLedger(t)
@@ -121,9 +126,18 @@ func TestFewAliasesAreRead(t *testing.T) {
 }
 
 func TestQuestionsWhoseAliasesExpandTooFarAreUnreadable(t *testing.T) {
+	for name, notes := range map[string]string{
+		"selfloop": "&a [*a]",
+		"deep":     "&a " + strings.Repeat("[", 150) + "x" + strings.Repeat("]", 150) + "\n  more: [" + strings.Repeat("*a, ", 39) + "*a]",
+	} {
+		t.Run(name, func(t *testing.T) { questionsUnreadable(t, notes) })
+	}
+}
+
+func questionsUnreadable(t *testing.T, notes string) {
 	root := newLedger(t)
 	file := filepath.Join(taskDir(root, "W-0001"), "questions.yaml")
-	text := "- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: t1\n  notes: &a [*a]\n"
+	text := "- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: t1\n  notes: " + notes + "\n"
 	os.WriteFile(file, []byte(text), 0o644)
 	code, out, errs := runKanban(root, "show", "W-0001", "--json")
 	if code != 0 || len(out) > 64<<10 {
@@ -140,4 +154,31 @@ func TestQuestionsWhoseAliasesExpandTooFarAreUnreadable(t *testing.T) {
 		t.Fatalf("received: %q", msg)
 	}
 	assertUnchanged(t, file, text)
+}
+
+func TestShowDoesNotReadThroughALink(t *testing.T) {
+	for _, name := range []string{"brief.md", "report.md"} {
+		t.Run(name, func(t *testing.T) {
+			root := newLedger(t)
+			file := filepath.Join(taskDir(root, "W-0001"), name)
+			os.Remove(file)
+			// A link to a file outside, and one that points nowhere (which ReadFile takes for no file).
+			for _, target := range []string{sentinelFile(t, name, "outside\n"), filepath.Join(t.TempDir(), "gone.md")} {
+				os.Remove(file)
+				symlink(t, target, file)
+				for _, argv := range [][]string{{"show", "W-0001"}, {"show", "W-0001", "--json"}} {
+					if msg := kanbanFails(t, root, "", argv...); !strings.Contains(msg, "W-0001/"+name+" is a symbolic link") {
+						t.Fatalf("kanban %v with %s -> %s: %q", argv, name, target, msg)
+					}
+				}
+			}
+		})
+	}
+	// A brief or report that isn't there is still shown as none.
+	root := newLedger(t)
+	os.Remove(filepath.Join(taskDir(root, "W-0001"), "brief.md"))
+	var shown map[string]any
+	if err := json.Unmarshal([]byte(kanban(t, root, "show", "W-0001", "--json")), &shown); err != nil || shown["brief"] != nil || shown["report"] != nil {
+		t.Fatalf("show --json without brief and report: %v %v", shown, err)
+	}
 }
