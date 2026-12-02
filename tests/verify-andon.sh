@@ -27,7 +27,8 @@
 #   誤りの出た段は ok の行を出さない
 # 使い方: bash tests/verify-andon.sh [--shape | --only <細かい機能>[,<細かい機能>…]] [--skill <skill の置き場>]
 #   --shape: 地図の形（1〜4 と照らす条件の表の形）だけを見て、5〜7 の偽のセルの道と 8 の当たる場合を回さない（数秒で終わる。地図を直す途中の確かめ用。
-#            CI と commit の前は、付けずに全部を回す）
+#            CI と commit の前は、付けずに全部を回す。ただし tests/run --changed は、変えたものが文書と Go のテストだけなら
+#            環境の ANDON_VERIFY_SHAPE=1 で付けたのと同じにする。5〜8 はその変更で変わるものを読まないので、main で通った結果と同じになる）
 #   --only:  1〜4 の地図の形と、7 のうち名指した細かい機能の名前が出る場面と、8 の名指した細かい機能の分だけを見る（細かい機能を足すか直す途中の確かめと、
 #            誤りを戻した木の記録用。5・6 と 8 の自分の確かめは回さない）。7 の名指さない場面も、状態を書く行は走らせ（後の場面が前の場面の残した状態に
 #            頼るため）、道を回す呼び出しと判定だけを止める（scene）。ほかの細かい機能の当たる場合と照らす条件は見ないので、PR を出す前は付けずに全部を回す
@@ -45,6 +46,12 @@ while [ $# -gt 0 ]; do
     *) echo "$usage（知らない引数: $1）" >&2; exit 2 ;;
   esac
 done
+# tests/run --changed は、変えたものが地図の深い段の読まないもの（文書・Go のテスト）だけなら ANDON_VERIFY_SHAPE=1 を渡す（tests/lib/scope.sh --verify）。
+# 引数なしの回だけ --shape と同じにする（--only・--skill は名指した回のまま）
+if [ "${ANDON_VERIFY_SHAPE:-}" = 1 ] && [ "$self" = true ] && [ "$only_given" = false ] && [ "$deep" = true ]; then
+  deep=false
+  echo "skip verify-andon: 変えたものが文書と Go のテストだけなので、地図の形だけを見る（tests/run --changed が ANDON_VERIFY_SHAPE=1 を渡した）"
+fi
 # names_of <skill>: 地図の細かい機能の名前を1行1つで出す
 names_of() { for f in "$1"/features/*.md; do [ "${f##*/}" = README.md ] || sed -n '/^## 細かい機能$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p'; done | sort -u; }
 # words_in: stdin の行から、細かい機能の名前の形の語（英小文字と数字を - でつないだもの）を1行1つで出す

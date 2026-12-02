@@ -7,6 +7,7 @@
 # tests/image.sh は CI と同じ tests/lib/image-scope.sh が true のときだけ。表は docs/image.md の「手元は関係する検査だけ」。
 #   --heavy  重い検査と見る部分の表を「<検査> <部分>」で1行ずつ出す（tests/ci.sh が Go の import と突き合わせる）
 #   --isolation  CI の job isolation が tests/isolation に渡す tests/*.sh を出す（下の --isolation の段）
+#   --verify  tests/run --changed が tests/verify-andon.sh を地図の形だけ（--shape）で回してよいかを shape / full で出す（下の --verify の段）
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -78,6 +79,25 @@ if [ "${1:-}" = --isolation ]; then
   exit 0
 fi
 
+# --verify: tests/run --changed が verify-andon.sh を地図の形だけ（--shape。目次・節・見るファイル・名指し・手順が名指す command の実在）で
+#   回してよければ shape、全部（偽のセルの道・features.sh・当たる場合）を回すなら full を出す。tests/run は shape のとき ANDON_VERIFY_SHAPE=1 を渡す。
+#   shape は、変えたものが全部、地図の深い段が読まないもののときだけ: docs/ の下・root の人用の文書・Go のテスト（features.sh も機能を返さない）。
+#   地図・道・地図が見るファイル・コード・tests/・知らないパスが1つでも混ざれば full。変えたものが無ければ shape。CI はこの判定を使わない
+if [ "${1:-}" = --verify ]; then
+  depth=shape
+  while IFS= read -r p; do # 入力は終わりまで読む（pipefail で渡されても前のコマンドを落とさない）
+    case "$p" in
+      '' | docs/* | README.md | README.ja.md | CHANGELOG.md | AGENTS.md | REVIEW.md | SECURITY.md | LICENSE) ;;
+      cmd/*_test.go | internal/*_test.go) ;;
+      */*) depth=full ;;
+      *_test.go) ;; # root の Go のテスト（workflow_test.go など）
+      *) depth=full ;;
+    esac
+  done
+  echo "$depth"
+  exit 0
+fi
+
 # sees <部分> <パス>: パスが部分に入るか
 sees() {
   case "$1" in
@@ -89,7 +109,7 @@ sees() {
 
 # agents-md.sh は AGENTS.md の「決まり｜守らせるもの」の表を見る。AGENTS.md だけの PR でも走るよう、いつもの側に置く（ADR-0035 決めたこと 6）。
 # verify-andon.sh は検証の skill の目次・地図・名指す command の実在を見る。名指す command を消すコードの PR でも、skill の文だけの PR でも
-# 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。
+# 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。tests/run --changed は、地図の深い段が読まない変更では形だけを回させる（上の --verify）。
 # shell-and.sh は tests/ の下のシェルの、set -e で止まらない A && B の判定を見る。検査の1本だけを書き換えた PR でも走るよう、いつもの側に置く
 # shell-sigpipe.sh は tests/ の下のシェルの、pipefail の下の pipe の後ろの途中で抜ける読み手（head・grep -q）を見る。同じ理由でいつもの側に置く
 # readme.sh は 2 つの README の構成と、README が指す相対リンクの先が在ることを見る。README が指す文書を消す・動かす PR でも走るよう、
