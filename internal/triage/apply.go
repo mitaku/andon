@@ -396,7 +396,7 @@ func (l *ledger) lintProblems() ([]string, error) {
 	c := exec.Command(l.cli, "lint", "--json")
 	c.Env = append(os.Environ(), "KANBAN_ROOT="+l.root)
 	c.Stderr = os.Stderr
-	out, _ := c.Output() //nolint:errcheck // 終了コード 1 でも出力を読む。読めなければ下で断る
+	out, _ := c.Output() // 終了コード 1 でも出力を読む。読めなければ下で断る
 	var v struct {
 		Problems []string `json:"problems"`
 	}
