@@ -160,10 +160,12 @@ type OutcomeView struct {
 	Cost          *Cost  `json:"cost"`
 }
 
+// Cost は結果の記録の sessions[] のコストの合計（contract.md §20 の issues[].outcome.cost）。
+// SessionsWithTokens は sessions のうちトークン（cost.tokens）を読めたセッションの数で、JSON の欄名は約束のまま measured。
 type Cost struct {
-	Sessions int            `json:"sessions"`
-	Measured int            `json:"measured"`
-	Tokens   map[string]int `json:"tokens"`
+	Sessions           int            `json:"sessions"`
+	SessionsWithTokens int            `json:"measured"`
+	Tokens             map[string]int `json:"tokens"`
 }
 
 type Bundle struct {
@@ -721,7 +723,7 @@ func outcomeView(o map[string]any) *OutcomeView {
 		if !ok {
 			continue
 		}
-		c.Measured++
+		c.SessionsWithTokens++
 		for k := range c.Tokens {
 			if n, ok := tok[k].(float64); ok {
 				c.Tokens[k] += int(n)
