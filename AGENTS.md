@@ -78,6 +78,7 @@
 | mod の書く口（`package/host/waiting/main.js`）は、今の画面の data に行が入っているか（`items.includes`）と、今の `location()` が data を読んだ場所か、の両方で守る。片方だけだと、場所の移った直後か読み直しの後のどちらかで古いボタンが通る。 | 無し。作法。仕組みは無い。 |
 | `tests/host/screen.mjs` の偽の spawn で返らない promise を待つと、検査が終了コード 13 で黙って終わる。FAIL の行を数えるだけでは気づかないので、終了コードも見る。 | 無し。作法。仕組みは無い。 |
 | `tests/host/screen.mjs` で VM の中の配列を `assert.deepEqual` で比べると、中身が同じでも別の realm として落ちる。`fromMod` か JSON を通して比べる。 | 無し。作法。仕組みは無い。 |
+| `tests/host/screen.mjs` で消した表示を見るときは、`byId` の 1 要素だけでなく、木全体の文字と色（`colors`・`border_color`）も見る。1 要素だけを見ると、子の要素や別の行に残った表示が素通りする。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | ADR にオーナーの言葉を引用するとき、役を指す「人」を含む文は `tests/words.sh` に当たる。引用を言い直すか、`tests/words.sh` の名指しの引用に足す。 | `tests/words.sh`。役を指す形の「人」が ADR や決定の記録に残ると落ちる。名指しした引用だけを外す。 |
 | `tests/package.sh` の節を足すときは `tests/package/NN-名前.sh` を新しく置く。入口の `tests/package.sh` と、ほかの節は書き換えない。番号は今ある最大の次。 | `tests/package.sh`。入口が `tests/package/*.sh` を名前の順に source するので、足したファイルは自動で走る。入口は節の一覧を持たない。 |
 | `tests/schema.sh` の表は、表ごとに `\|` の書き方が違う。3b の表は jq の式の中の `\|` をそのまま書く。`LOOSE` の表は `\|` を書けない（`+=` や `del()` で書く）。足す表の読み方を、先に表の上の注釈で確かめる。 | `tests/schema.sh`。書き方が違うと、式が割れて 3b や `LOOSE` の検査が落ちる。 |
