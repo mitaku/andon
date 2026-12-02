@@ -323,7 +323,7 @@ func TestSendSlack(t *testing.T) {
 					t.Errorf("送る前に sent.json が無い: %v", err)
 					return
 				}
-				if _, done := sent.done(); done {
+				if sent.delivered() {
 					t.Error("送っている途中なのに済んだと読める（ここで落ちると届かない期間ができる）")
 				}
 			}
@@ -517,7 +517,7 @@ func TestSendFails(t *testing.T) {
 		if _, err := Send(f.env, "S-0100"); err != nil {
 			t.Fatal(err)
 		}
-		if _, done := f.sent().done(); !done || slackRow(f.sent()) != nil {
+		if !f.sent().delivered() || slackRow(f.sent()) != nil {
 			t.Errorf("%+v", f.sent())
 		}
 	})
@@ -735,5 +735,27 @@ func TestSendSlackWithoutLocalTray(t *testing.T) {
 	}
 	if len(s.calls()) != 3 {
 		t.Errorf("済んだ Slack へもう一度送った（%d 回）", len(s.calls()))
+	}
+}
+
+// delivered は送り先が1つ以上あって全部済んだときだけ true、deliveredAt は最後に済んだ時刻。
+func TestSentDelivered(t *testing.T) {
+	ok := func(at string) Destination { return Destination{Kind: "files", At: at, OK: true} }
+	for _, c := range []struct {
+		name string
+		s    Sent
+		want bool
+		at   string
+	}{
+		{"送り先が無い", Sent{}, false, ""},
+		{"1つが済んでいない", Sent{Destinations: []Destination{ok("2026-11-20T01:00:00Z"), {Kind: "slack", At: "2026-11-20T02:00:00Z"}}}, false, ""},
+		{"全部済んだ", Sent{Destinations: []Destination{ok("2026-11-20T03:00:00Z"), ok("2026-11-20T01:00:00Z")}}, true, "2026-11-20T03:00:00Z"},
+	} {
+		if got := c.s.delivered(); got != c.want {
+			t.Errorf("%s: delivered = %v", c.name, got)
+		}
+		if got := c.s.deliveredAt(); c.want && got != c.at {
+			t.Errorf("%s: deliveredAt = %q、want %q", c.name, got, c.at)
+		}
 	}
 }

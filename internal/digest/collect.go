@@ -303,12 +303,11 @@ func (c *collector) previous(self *task) *Previous {
 			c.skip(c.rel(path), "読めない（前に送ったものに数えない）: %v", err)
 			continue
 		}
-		at, done := s.done()
-		if !done {
+		if !s.delivered() {
 			continue
 		}
 		if best == nil || s.Until > best.Until {
-			best = &Previous{Issue: id, Until: s.Until, SentAt: at}
+			best = &Previous{Issue: id, Until: s.Until, SentAt: s.deliveredAt()}
 		}
 	}
 	return best
