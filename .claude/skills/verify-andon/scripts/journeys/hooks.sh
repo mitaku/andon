@@ -39,6 +39,23 @@ step "hk-stop-block: 報告の無い担当の Stop フック" /opt/andon/hooks/s
 jq -e '.decision == "block" and (.reason | length > 0)' "$tmp/step.out" >/dev/null \
   && ok "hk-stop-block: 報告も問いも無い doing の担当は block（理由つき）" || fail "hk-stop-block: block が出ない"
 
+# hk-stop-bg: 裏の Bash の終わりを待つだけのターンは、報告が無くても通す。終わりの知らせが届いたあとは今までどおり block
+# トランスクリプトの行は Claude Code が書く形（裏の Bash の起動の結果と、知らせの待ち行列の行）を写す
+bg=b0hkstop1
+transcript=$tmp/session.jsonl
+jq -cn --arg id "$bg" --arg at "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" \
+  '{type: "user", timestamp: $at, isSidechain: false,
+    message: {role: "user", content: [{tool_use_id: "toolu_hk", type: "tool_result", content: "Command running in background with ID: \($id)."}]},
+    toolUseResult: {stdout: "", stderr: "", interrupted: false, backgroundTaskId: $id, backgroundOutputPath: "/tmp/x/tasks/\($id).output"}}' >"$transcript"
+stopin=$(jq -cn --arg p "$transcript" '{stop_hook_active: false, transcript_path: $p, hook_event_name: "Stop"}')
+step "hk-stop-bg: 裏の Bash を待つ担当の Stop フック" /opt/andon/hooks/stop <<<"$stopin"
+[ ! -s "$tmp/step.out" ] && ok "hk-stop-bg: 裏の Bash の終わりを待つターンは何も出さずに通す" || fail "hk-stop-bg: 裏の Bash を待つターンを止めた"
+jq -cn --arg id "$bg" '{type: "queue-operation", operation: "enqueue", timestamp: "2026-12-03T00:00:00.000Z",
+  content: "<task-notification>\n<task-id>\($id)</task-id>\n<status>completed</status>\n<summary>Background command completed</summary>\n</task-notification>"}' >>"$transcript"
+step "hk-stop-bg: 裏の Bash が終わったあとの担当の Stop フック" /opt/andon/hooks/stop <<<"$stopin"
+jq -e '.decision == "block"' "$tmp/step.out" >/dev/null \
+  && ok "hk-stop-bg: 終わりの知らせが届いたあとは、報告が無ければ block" || fail "hk-stop-bg: 裏の Bash が終わったのに block が出ない"
+
 # hk-stop-pass: 報告を書けば、同じ Stop フックは何も出さずに通す
 HC_TERMINAL_ID=tw "$kanban" report "$id" <<<"## Report
 $run の検証" >/dev/null
