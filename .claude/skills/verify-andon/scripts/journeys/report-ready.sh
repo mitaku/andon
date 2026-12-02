@@ -206,6 +206,12 @@ for md in $'- 分岐 1: 道の無い断り。' $'- 分岐 1: 断り。道: あ�
       && ok "rr-paths: 分岐の行に道の段が無いか、細かい機能の名前も「打たない」も無ければ、書かずに断る" \
       || fail "rr-paths: review-request の断る理由が「道が無い」でないか、report.json を書いた"; }
 done
+# 件数が上限を超える（int の範囲を超えて 0 に読まれる数）報告は、分岐の行が無くても通さずに断る
+step "rr-paths: 足した分岐 18446744073709551616 件の報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 18446744073709551616 件。' \
+  && fail "rr-paths: 件数が上限を超えるのに review-request が通った" \
+  || { grep -q '足した分岐 18446744073709551616 件は多すぎる' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 足した分岐の数が上限を超えれば、桁があふれて小さい数に読まずに書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「件数が多すぎる」でないか、report.json を書いた"; }
 # 地図の機能のファイルが読めない（git show だけ落ちる偽の git を PATH の先頭に置く）ときは、地図が無いと取り違えず、揃った報告でも断る
 mkdir -p "$tmp/fakegit"
 printf '#!/bin/sh\nfor a; do [ "$a" = show ] && { echo "fatal: bad object" >&2; exit 128; }; done\nexec %s "$@"\n' "$(command -v git)" >"$tmp/fakegit/git"

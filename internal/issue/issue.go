@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"andon/internal/contract"
 	"andon/internal/delegate"
@@ -298,7 +299,11 @@ func pathsProblem(md string, names map[string]bool) string {
 			continue
 		}
 		if m := pathsCountRe.FindStringSubmatch(rest[i+len("足した分岐"):]); m != nil {
-			want = wideAtoi(m[1])
+			n, ok := smallCount(m[1])
+			if !ok {
+				return fmt.Sprintf("「検証の道:」の行の足した分岐 %s 件は多すぎる（%d 件まで）。1つの PR の分岐の数を数え直す", m[1], maxPathsBranches)
+			}
+			want = n
 			break
 		}
 	}
@@ -311,9 +316,9 @@ func pathsProblem(md string, names map[string]bool) string {
 		if m == nil {
 			continue
 		}
-		k := wideAtoi(m[1])
-		if k < 1 || k > want {
-			return fmt.Sprintf("分岐 %d の行があるが、「検証の道:」の行の足した分岐は %d 件。数を直す", k, want)
+		k, ok := smallCount(m[1])
+		if !ok || k < 1 || k > want {
+			return fmt.Sprintf("分岐 %s の行があるが、「検証の道:」の行の足した分岐は %d 件。数を直す", m[1], want)
 		}
 		seen[k] = true
 		d := pathsDestRe.FindAllStringIndex(m[2], -1)
@@ -348,6 +353,21 @@ func pathsProblem(md string, names map[string]bool) string {
 		return fmt.Sprintf("「検証の道:」の行の足した分岐は %d 件だが、分岐 %s の行が無い", want, strings.Join(missing, "・"))
 	}
 	return ""
+}
+
+// maxPathsBranches は足した分岐の数の上限。上限の無い数を読むと、行の無い分岐の番号を並べるループが数に比例して膨らみ、
+// int の範囲を超える数は wideAtoi で桁があふれて小さい数（0 件など）に読まれ、分岐の行なしで通る。
+const maxPathsBranches = 200
+
+// smallCount は半角か全角の数字の並びを、maxPathsBranches までの数として読む。頭の 0 は読み飛ばす。上限を超えれば false
+// （桁があふれる前に、残る桁の数で断る）。
+func smallCount(s string) (int, bool) {
+	s = strings.TrimLeft(s, "0０")
+	if utf8.RuneCountInString(s) > len(strconv.Itoa(maxPathsBranches)) {
+		return 0, false
+	}
+	n := wideAtoi(s)
+	return n, n <= maxPathsBranches
 }
 
 // fineFeatureRe は地図の機能のファイルの「## 細かい機能」の行（「- `<名前>` <説明>」）。

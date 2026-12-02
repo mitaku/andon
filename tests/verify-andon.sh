@@ -2362,6 +2362,18 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 地図が読めないのに review-request が通った' <<<"$jout" \
     || die "report-ready: 読めない地図を地図が無いと取り違える andon で、rr-paths が落ちない（照らす条件 rr-paths 8。$jrc）: $jout"
+  # 件数の上限を見ない andon を真似る: 桁のあふれる件数を 0 件に書き換えてから頼む（あふれて 0 に読んだ形）
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  sed 's/足した分岐 18446744073709551616 件/足した分岐 0 件/' | "$andon" "\$@"; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 件数が上限を超えるのに review-request が通った' <<<"$jout" \
+    || die "report-ready: 件数の上限を見ない andon で、rr-paths が落ちない（照らす条件 rr-paths 9。$jrc）: $jout"
   # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
   # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
   kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>
