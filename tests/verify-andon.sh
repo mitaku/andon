@@ -15,7 +15,8 @@
 #      手順が drive.sh を名指すときは、いつも検証する commit を添える（省ける書き方を残さない）
 #   5. scripts/features.sh: 当たる範囲で機能の名前、当たらない範囲（文書・Go のテスト・Go のコメントだけ）で何も出さず 0
 #   6. 自分の確かめ: 地図のファイルを1つ消すか、無い command を名指した写しで、この検査が落ちる。別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて落ちる。
-#      --shape は 5〜7 を回さず、写しでも照らす条件の表の形まで並べる。--only は 7 の名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る
+#      --shape は 5〜7 を回さず、写しでも照らす条件の表の形まで並べる。--only は 7 の名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る。
+#      repo の写しで、控えの細かい機能の道を変えて表を消した commit を --shape が名前つきで落とし、直す決まりの置き場と --only <名前> の案内を出す
 #   7. 記録を読む道（dispatcher-news・boot・worker-launch〈wl-resume を含む〉・gate の gt-answer）: 偽のセル（パッケージの置き場・HOME・hc・kanban・Claude Code のセッションの記録）で、証拠が足りないときに 0 で終わらない。
 #      drive.sh は検証する commit を省けず、省く・空・短い・16進数でないと 2 で断り、道を動かさない（検証の途中で次の commit が当たっても、新しい間を読まない）
 #      drive.sh は細かい機能ごとの結果を1行ずつ出し、3つ目の引数で名指した細かい機能（見る道が検証の担当だけのもの）だけで 0 と 3 を決める。FAIL は名指しによらず 1
@@ -24,9 +25,11 @@
 # 誤りの出し方: 地図の誤り（見る道の形・在るパス・照らす条件の表・当たる場合・名指しなど、地図を直せば消えるもの）は fail で1件ずつ出して先へ進み、
 #   終わり（finish）に件数を出して 1 で落ちる（1回の実行で全部を並べ、直しては回す往復を減らす）。読み方の壊れ・検査の自分の確かめ・偽のセルの道の
 #   誤りは die で止まる（後ろの段が前の段の結果に頼るため）。地図の誤りのあとで止まったら、die は先に出した誤りの件数を添える。
-#   誤りの出た段は ok の行を出さない
+#   誤りの出た段は ok の行を出さない。地図の誤りで落ちた回は、終わりに next の行で、直す決まりの置き場（SKILL.md の 6 と features/README.md）と、
+#   回し直す command（--shape と、8 の誤りの行が名前で始まる細かい機能を名指した --only）を出す（2回目から全部を回さずに地図を直すため）
 # 使い方: bash tests/verify-andon.sh [--shape | --only <細かい機能>[,<細かい機能>…]] [--skill <skill の置き場>]
-#   --shape: 地図の形（1〜4 と照らす条件の表の形）だけを見て、5〜7 の偽のセルの道と 8 の当たる場合を回さない（数秒で終わる。地図を直す途中の確かめ用。
+#   --shape: 地図の形（1〜4 と照らす条件の表の形）と、7 を読まずに決まる 8 の「道を変えた細かい機能が控えに残らず表を持つ」だけを見て、
+#            5〜7 の偽のセルの道と 8 の当たる場合・行ごとの当たる場合を回さない（数秒で終わる。地図を直す途中の確かめ用。
 #            CI と commit の前は、付けずに全部を回す。ただし tests/run --changed は、変えたものが文書と Go のテストだけなら
 #            環境の ANDON_VERIFY_SHAPE=1 で付けたのと同じにする。5〜8 はその変更で変わるものを読まないので、main で通った結果と同じになる）
 #   --only:  1〜4 の地図の形と、7 のうち名指した細かい機能の名前が出る場面と、8 の名指した細かい機能の分だけを見る（細かい機能を足すか直す途中の確かめと、
@@ -68,13 +71,36 @@ only_of() {
   if [ -z "$only" ]; then cat; return 0; fi
   awk -F"${2:- }" -v k="$1" 'NR == FNR { w[$0] = 1; next } ($k in w)' <(printf '%s\n' "$only") -
 }
-fails=0 okfails=0
-fail() { echo "FAIL verify-andon: $*" >&2; fails=$((fails + 1)); }
+fails=0 okfails=0 failed=
+# fail は、誤りの行のうち細かい機能の名前で始まる行（「<名前>: 」「<名前> 照らす条件 」。8 の当たる場合と照らす条件の表の誤りの形）の名前を
+#   failed に控える（終わりの案内が --only に渡す）。字下げした行（3c が並べる名指しの候補）は控えない
+fail() {
+  echo "FAIL verify-andon: $*" >&2
+  fails=$((fails + 1))
+  failed+=$(sed -nE 's/^([a-z0-9]+(-[a-z0-9]+)+)(: | 照らす条件 ).*$/\1/p' <<<"$*")$'\n'
+}
+# guide: 地図の誤りがあれば、直す決まりの置き場と、回し直す command（--shape と、落ちた細かい機能を名指した --only）を出す。
+#   1回目が落ちたあと、2回目から全部を回さずに地図を直すため。FAIL の行の数を数える確かめに混ぜないよう、行は next で始める。
+#   --only は --skill と一緒に使えないので、写し（--skill）の回では --only の行を出さない
+guide() {
+  local names
+  [ "$fails" -gt 0 ] || return 0
+  names=$(grep -xF -f <(names_of "$skill") <<<"$failed" | sort -u | paste -sd, - || true)
+  echo "next verify-andon: 直す決まりは $skill/SKILL.md の 6 と $skill/features/README.md の「照らす条件の表」「変更ごとの名指し」にある。上の FAIL の行が名指す決まりを読んでから、並んだ誤りをまとめて直す" >&2
+  echo "next verify-andon: 直す途中は bash tests/verify-andon.sh --shape で、地図の形・照らす条件の表の形・名指し・道を変えた細かい機能の表と控えを数秒で見直す" >&2
+  if [ -n "$names" ] && [ "$self" = true ]; then
+    echo "next verify-andon: 落ちた細かい機能は bash tests/verify-andon.sh --only $names で、当たる場合と照らす条件の行ごとの当たる場合まで1分ほどで見直す" >&2
+  fi
+  echo "next verify-andon: 直し終えたら、PR を出す前に1回、付けずに全部を回す" >&2
+}
 # die は、--only の回で 7 の名指さない場面（live が false。scene）の中では何もしない（道を回していないので、判定は偽になる）
 die() {
   if [ "$live" = false ]; then return 0; fi
   echo "FAIL verify-andon: $*" >&2
-  [ "$fails" = 0 ] || echo "FAIL verify-andon: （上の地図の誤り $fails 件のあとで止まった。先に上の誤りを直す）" >&2
+  if [ "$fails" != 0 ]; then
+    echo "FAIL verify-andon: （上の地図の誤り $fails 件のあとで止まった。先に上の誤りを直す）" >&2
+    guide
+  fi
   exit 1
 }
 ok() {
@@ -84,7 +110,11 @@ ok() {
 }
 # finish: 集めた地図の誤りがあれば件数を出して 1、無ければ 0 で終わる
 finish() {
-  if [ "$fails" -gt 0 ]; then echo "FAIL verify-andon: 地図の誤りが $fails 件（上の FAIL の行に1件ずつ並べた）" >&2; exit 1; fi
+  if [ "$fails" -gt 0 ]; then
+    echo "FAIL verify-andon: 地図の誤りが $fails 件（上の FAIL の行に1件ずつ並べた）" >&2
+    guide
+    exit 1
+  fi
   exit 0
 }
 tmp=$(mktemp -d)
@@ -338,16 +368,23 @@ obj_env_for() {
 }
 #   一時ディレクトリの根（TMPDIR か /tmp）と自分の一時の置き場が作業ツリーの中にあれば、その下は数えない（並べて走る検査が作っては消す
 #   一時ファイルを git add が読みにいき、消えたファイルで落ちて揺れるため。tests/isolation と、担当が TMPDIR を worktree の中に置いた回）
-worktree_tree() {
-  local idx top d real
-  local -a skip=()
-  [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
-  idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
+#  tmp_skip <作業ツリー>: TMPDIR の根と自分の $tmp が作業ツリーの中なら、その下を外す pathspec を skip（配列）に入れる。
+#   並べて走る検査が一時の置き場に作るファイルや入れ子の repo を、作業ツリーの変更として拾わないため。節 6 の repo の写しも使う
+tmp_skip() {
+  local top d real
+  skip=()
   top=$(cd "$1" && pwd -P) || die "$1 に入れない"
   for d in "${TMPDIR:-/tmp}" "$tmp"; do
     real=$(cd "$d" 2>/dev/null && pwd -P) || continue
     case "$real/" in "$top/"?*) skip+=(":(exclude,top,literal)${real#"$top"/}") ;; esac # literal: 名前の * ? [ をワイルドカードに読まない
   done
+}
+worktree_tree() {
+  local idx
+  local -a skip=()
+  [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
+  idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
+  tmp_skip "$1"
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${skip[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
@@ -730,6 +767,11 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   [ "$rc" = 1 ] && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
     && grep -qF '見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
     && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" || die "--shape の写しで、照らす条件の表の崩れとほかの段の誤りを並べて落ちない（rc $rc）: $out"
+  # 写し p の回は写し（--skill）なので、落ちたら直す決まりの置き場と --shape の案内を出し、--skill と一緒に使えない --only の案内は出さない
+  # （--only の行が出る場合は、下の repo の写しの回が確かめる）
+  [ "$rc" = 1 ] && grep -qF 'next verify-andon: 直す決まりは '"$tmp/p"'/SKILL.md の 6 と' <<<"$out" \
+    && grep -qF 'next verify-andon: 直す途中は bash tests/verify-andon.sh --shape で' <<<"$out" \
+    && ! grep -qF 'next verify-andon: 落ちた細かい機能は' <<<"$out" || die "写し p の --shape が、落ちたあとに直す決まりの置き場と --shape の案内を出さないか、--only の案内を出す（rc $rc）: $out"
   # 読む一覧そのものが空になる地図の誤り（「地図が覆わないもの」の行・目次の表の行・手順の drive.sh の名指しを全部消す）でも止まらず、
   # 後ろの段の照らす条件の表の崩れまで並べる
   for cut in 'outside@@/^## 地図が覆わないもの$/,/^## /{/^- `/d}@@features/README.md@@目次の「地図が覆わないもの」に置き場の行が読めない' \
@@ -745,12 +787,45 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
       && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
       || die "写し q-$q（$want）で止まり、照らす条件の表の崩れまで並べない（rc $rc）: $out"
   done
-  # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。
-  # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）
+  # --shape は、道を変えた細かい機能の控えと照らす条件の表を、7 を回さずに見る。repo の写し（tracked と未追跡のファイル）を一時の git に置き、
+  # 前からの細かい機能 bt-managed を控えに残したまま道の行を変え、照らす条件の表を消した commit（地図の誤りで tests/run が落ちてから決まりを
+  # 知った出来事の形）で、名前つきで落ち、直す決まりの置き場と --only bt-managed の案内を出す。控えから外して表を戻した commit では落ちない。
+  #   写しは作業ツリーを写すので、本物の地図にほかの誤りがあると写しにも写り、--only にほかの名前も並ぶ。bt-managed が並ぶかだけを見る
+  #   写しには、作業ツリーの中の一時の置き場（tmp_skip）と入れ子の repo（ls-files -o が末尾の / で並べる行）を入れない。並べて走る検査が
+  #   そこに作る commit の無い repo を写すと、写しの git add が落ちる
+  rv=$tmp/rv; mkdir -p "$rv"
+  tmp_skip "$root"
+  git -c core.quotepath=off ls-files -z -c -o --exclude-standard -- . "${skip[@]}" | grep -zv '/$' \
+    | tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -x -C "$rv" || die "repo の写しを $rv に置けない"
+  rvgit() { git -C "$rv" -c user.name=verify -c user.email=verify@example.com -c commit.gpgsign=false "$@"; }
+  sed -i "/^  hits_allow='\$/a bt_managed" "$rv/tests/verify-andon.sh"
+  grep -qx 'bt_managed' "$rv/tests/verify-andon.sh" || die "repo の写しの控えに bt_managed を足せない（自分の確かめが何も見ない）"
+  rvgit init -q && rvgit add -A && rvgit commit -qm base || die "repo の写しを commit できない"
+  rvbase=$(rvgit rev-parse HEAD)
+  # 道の行は、道の振る舞いを変えない : の行を頭に足して変える（末尾に足すと道の終了コードが変わる）
+  sed -i '1a : bt-managed' "$rv/$skill/scripts/journeys/boot.sh"
+  grep -qx ': bt-managed' "$rv/$skill/scripts/journeys/boot.sh" || die "repo の写しの bt-managed の道の行を変えられない（自分の確かめが何も見ない）"
+  sed -i '/^- `bt-managed` /,/^- `/{/^  - 照らす条件 /d}' "$rv/$skill/features/boot.md"
+  ! cmp -s "$skill/features/boot.md" "$rv/$skill/features/boot.md" || die "repo の写しの bt-managed の照らす条件の表を消せない（自分の確かめが何も見ない）"
+  rvgit commit -qam 'bt-managed の道を変える' || die "repo の写しの道の変更を commit できない"
+  rc=0; out=$(ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
+  [ "$rc" = 1 ] && grep -qF 'bt-managed: 道の行を変えたのに、控えに残る' <<<"$out" && grep -qF 'bt-managed: 道を変えたのに、地図に照らす条件の表が無い' <<<"$out" \
+    && grep -qF "next verify-andon: 直す決まりは $skill/SKILL.md の 6 と $skill/features/README.md の「照らす条件の表」" <<<"$out" \
+    && grep -qE '^next verify-andon: 落ちた細かい機能は bash tests/verify-andon\.sh --only ([a-z0-9-]+,)*bt-managed(,[a-z0-9-]+)* で、当たる場合' <<<"$out" \
+    || die "道を変えた細かい機能を控えに残して表を消した repo の写しで、--shape が名前つきで落ちて直す決まりの置き場と --only の案内を出さない（rc $rc）: $out"
+  rvgit checkout -q "$rvbase" -- "$skill/features/boot.md" && sed -i '/^bt_managed$/d' "$rv/tests/verify-andon.sh" \
+    && rvgit commit -qam 'bt-managed を控えから外し、表を戻す' || die "repo の写しの直しを commit できない"
+  rc=0; out=$(ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
+  grep -qF '道を変えた細かい機能 1 件は、控えに残らず、照らす条件の表を持つ' <<<"$out" && ! grep -qF 'bt-managed: 道' <<<"$out" \
+    && ! grep -qE -- '--only ([a-z0-9-]+,)*bt-managed[, ]' <<<"$out" || die "控えから外して表を戻した repo の写しで、--shape が道を変えた bt-managed を通さない（rc $rc）: $out"
+  # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。誤りの無い回は案内を出さない
+  # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）。
+  # 案内の行は、上の写しの落ちた回で出ることを確かめた
   grep -qE '^  ok "verify-andon: features\.sh は当たる範囲で' "$0" || die "5 の ok の文が読めない（--shape の否定の grep が何も見ない）"
   rc=0; out=$(bash "$0" --shape 2>&1) || rc=$?
   { [ "$rc" = 0 ] || [ "$rc" = 1 ]; } && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" \
     && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" || die "--shape が 5〜7 を回さずに終わらない（rc $rc）: $out"
+  if [ "$rc" = 0 ]; then ! grep -qF 'next verify-andon:' <<<"$out" || die "--shape が誤りの無い回で案内の行を出す: $out"; fi
   # --only は、7 のうち名指した細かい機能の名前が出る場面だけで道を回し、5 とほかの場面の ok を出さず、8 を名指した分だけ見る。
   # 照らす条件の表を持つ dn-corrections（2 行）も名指し、表の行を名指した分に絞ることも見る。
   # 本物の地図に誤りがあれば内側の回も地図の誤りで 1 になる。そのときも止めず（外側の回が 7・8 の誤りまで並べるため）、
@@ -768,7 +843,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   [ "$rc" = 2 ] && grep -qF '細かい機能が地図に無い: gt-nosuch' <<<"$out" || die "--only が地図に無い細かい機能を使い方の誤り 2 で断らない（rc $rc）: $out"
   rc=0; out=$(bash "$0" --only , 2>&1) || rc=$?
   [ "$rc" = 2 ] && grep -qF '細かい機能の名前が無い' <<<"$out" || die "--only に名前が無いのに使い方の誤り 2 で断らない（rc $rc）: $out"
-  ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る"
+  ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--shape は控えの道を変えて表を消した repo の写しを名前つきで落とし、直す決まりの置き場と --only の案内を出す。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る"
   ok "verify-andon: 地図のファイルを消す・無い command を名指す・無いパスを書く・設定を外す・drive.sh の commit を省ける書き方にする・足したファイルを見るファイルに名指さない・地図の外に package を置く・見るファイルの書き方を誤ると、この検査が落ちる"
 fi
 
@@ -2333,7 +2408,8 @@ fi
 #     （die の文に「照らす条件 <名前> <番号>」と書いて行を名指し、その名前の当たる場合の判定がその文の行で走ったもの）を持つ。base から HEAD までに
 #     道を変えた細かい機能（touched_names。名前を書けないものを除く）は表を持つ。前からある表の無い細かい機能は、道を変えるまで上の1つ以上のまま
 #   当たる場合が、変えた振る舞いを本当に通るか（記録の形だけを見ていないか）と、表が照らす先の条件を書き漏らしていないかと、名前の出ない共通の部品の変更は見ない
-# --shape のときは写し（--skill）でも入り、照らす条件の表の形だけを見て終わる（下の deep = false の分岐）
+# --shape のときは写し（--skill）でも入り、照らす条件の表の形と、7 を読まずに決まる道を変えた細かい機能の控えと表（写しの回は見ない）だけを見て
+# 終わる（下の deep = false の分岐）
 if [ "$self" = true ] || [ "$deep" = false ]; then
   # 控えの名前の - は _ で書き、読むときに - に戻す（tests/ の下に書いてはいけない語を含む名前がある。workflow_test.go の TestWorkflowTrayOnlyInTrayJob）
   hits_allow='
@@ -2497,14 +2573,22 @@ wl_review_brief wl_terminal
         echo "$n: 控えにあるが、道が名指す細かい機能でない（控えから消す）"
       fi
       if [ "$3" != - ] && ! grep -qxF -- "$n" <<<"$3"; then echo "$n: base の控えに無い名前を、控えに足した（控えは減らすだけ。7 に当たる場合を書く）"; fi
-      if grep -qxF -- "$n" <<<"$4"; then
-        if ! unnameable "$n"; then
-          echo "$n: 道の行を変えたのに、控えに残る（控えから外し、7 に当たる場合を書く）"
-        elif [ "${5:--}" != - ] && shrunk "$(name_marks "$5" "$n")" "$(name_marks "$6" "$n")"; then
-          echo "$n: 名前を書けない細かい機能の道で、段・ok・fail の行か段の andon の呼び出しが減った（base $(name_marks "$5" "$n") → 今 $(name_marks "$6" "$n")。段と判定を消さない）"
-        fi
-      fi
     done <<<"$2"
+    touched_gaps "$2" "$4" "${5:--}" "${6:-}"
+  }
+  # touched_gaps <控え> <base から HEAD までに道を変えた細かい機能の名前> <base の道の置き場（- は比べない）> <今の道の置き場>:
+  #   道を変えた控えの細かい機能の足りないものを1行ずつ出す。7 を回さずに見られるので、--shape も呼ぶ
+  touched_gaps() {
+    local n
+    while read -r n; do
+      [ -n "$n" ] || continue
+      grep -qxF -- "$n" <<<"$2" || continue
+      if ! unnameable "$n"; then
+        echo "$n: 道の行を変えたのに、控えに残る（控えから外し、7 に当たる場合を書く）"
+      elif [ "$3" != - ] && shrunk "$(name_marks "$3" "$n")" "$(name_marks "$4" "$n")"; then
+        echo "$n: 名前を書けない細かい機能の道で、段・ok・fail の行か段の andon の呼び出しが減った（base $(name_marks "$3" "$n") → 今 $(name_marks "$4" "$n")。段と判定を消さない）"
+      fi
+    done <<<"$1"
   }
   # name_marks <道の置き場> <名前>: 置き場の下の、名前の段（step "<名前>: …）・ok・fail の行の数と、その段の "$andon" の呼び出しの数を空白で区切って出す
   name_marks() {
@@ -2653,6 +2737,17 @@ wl_review_brief wl_terminal
       s=
     done <"$1"
   }
+  # table_gaps <cond_rows の出力> <道を変えた細かい機能の名前>: 道を変えた細かい機能（名前を書けないものを除く）のうち、表の無いものを1行ずつ出す。
+  #   7 を回さずに見られるので、--shape も呼ぶ
+  table_gaps() {
+    local name
+    while read -r name; do
+      [ -n "$name" ] || continue
+      ! unnameable "$name" || continue
+      grep -qxF -- "$name" <<<"$(cut -f1 <<<"$1")" \
+        || echo "$name: 道を変えたのに、地図に照らす条件の表が無い（細かい機能の行の下に「照らす条件 <番号>: <出所>。<条件>」を1行1条件で書き、行ごとに 7 に当たる場合を書く）"
+    done <<<"$2"
+  }
   # cond_gaps <cond_rows の出力> <cond_hits の出力> <道を変えた細かい機能の名前>: 足りないものを1行ずつ出す。
   #   道を変えた細かい機能（名前を書けないものを除く）は表を持つ。表の行（名前を書けない細かい機能を除く）ごとに HIT がある。
   #   照らす条件を名指す文は BAD でなく、名指す行は表に在る。行の HIT は、その文の ! の無い grep のパターンのどれかが、同じ細かい機能のほかの行を
@@ -2661,12 +2756,7 @@ wl_review_brief wl_terminal
   cond_gaps() {
     local name n rest desc st L info k own others p
     local -a ps
-    while read -r name; do
-      [ -n "$name" ] || continue
-      ! unnameable "$name" || continue
-      grep -qxF -- "$name" <<<"$(cut -f1 <<<"$1")" \
-        || echo "$name: 道を変えたのに、地図に照らす条件の表が無い（細かい機能の行の下に「照らす条件 <番号>: <出所>。<条件>」を1行1条件で書き、行ごとに 7 に当たる場合を書く）"
-    done <<<"$3"
+    table_gaps "$1" "$3"
     while IFS=$'\t' read -r name n rest desc; do
       [ "$name" != - ] && [ "$name" != '?' ] && [ -n "$n" ] || continue
       ! unnameable "$name" || continue
@@ -2694,13 +2784,27 @@ wl_review_brief wl_terminal
       grep -qxF -- "$name"$'\t'"$n" <<<"$(cut -f1,2 <<<"$1")" || echo "$name 照らす条件 $n: 7 の $L 行の文が名指すが、地図の表に無い"
     done <<<"$2"
   }
-  # --shape: 7 を回していないので、当たる場合と行ごとの当たる場合は見ず、照らす条件の表の形だけを見て終わる
+  # --shape: 7 を回していないので、当たる場合と行ごとの当たる場合は見ず、照らす条件の表の形と、7 を読まずに決まる「道を変えた細かい機能の
+  #   控えと表」（touched_gaps と table_gaps）だけを見て終わる。道を変えた細かい機能は base と repo の木から読むので、写し（--skill）の回と
+  #   比べる base の無い回は見ない
   if [ "$deep" = false ]; then
     rows=$(cond_rows "$skill")
     cgaps=$(cond_form "$root" "$rows")
     [ -z "$cgaps" ] || fail "照らす条件の表の形が崩れている（features/README.md の「照らす条件の表」）:
 $cgaps"
     ok "verify-andon: 照らす条件の表は $(grep -c . <<<"$rows" || true) 行で、形が崩れていない"
+    if [ "$self" = true ] && [ -n "${base:-}" ]; then
+      touched=$(touched_names "$root" "$skill" "$base")
+      mkdir -p "$tmp/base-tree"
+      git archive "$base" "$skill/scripts" | tar -x -C "$tmp/base-tree" || die "比べる base $base の $skill/scripts を展開できない"
+      tgaps=$(touched_gaps "$(tr ' _' '\n-' <<<"$hits_allow" | grep . || true)" "$touched" "$tmp/base-tree/$skill/scripts" "$skill/scripts"
+        table_gaps "$rows" "$touched")
+      [ -z "$tgaps" ] || fail "道を変えた細かい機能の控えか照らす条件の表が足りない（道を変えた細かい機能は、控え hits_allow から外し、地図に照らす条件の表を書き、7 に行ごとの当たる場合を書く。SKILL.md の 6）:
+$tgaps"
+      ok "verify-andon: ${base:0:12}..HEAD で道を変えた細かい機能 $(grep -c . <<<"$touched" || true) 件は、控えに残らず、照らす条件の表を持つ（名前を書けないものを除く）"
+    else
+      echo "skip verify-andon: 道を変えた細かい機能の控えと照らす条件の表（写しの回か、比べる base が無い）"
+    fi
     echo "skip verify-andon: 5〜7 の偽のセルの道と、8 の当たる場合・照らす条件の表の行ごとの当たる場合（--shape。付けずに回すと見る）"
     finish
   fi
