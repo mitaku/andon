@@ -29,9 +29,13 @@ Chief of Staff は `review` を `on` に書き直さない。書き直すのは�
 
 ## 2. プロファイルを選ぶ
 
-- **実装と別ブランド**。依頼書の Settings の `Reviewer`（既定 `codex-review`）。
-  - Claude が書いたもの（profile `claude`・`claude-medium`・`sonnet`・`fable`）→ `codex-review`。
-  - Codex が書いたもの（profile `codex`）→ `claude-review`。
+- **実装と別ブランド**。レビュアーのプロファイルは `codex-review`（Codex）・`agy-review`（agy で動かす Gemini）・`claude-review`（Claude）。依頼書の Settings の `Reviewer`。
+- **既定は規則の値**（contract.md §2 の「レビュアーを選ぶ規則」）。候補は、プロジェクトの並び（`project.json` の `chief_of_staff.reviewers`。オーナーが書く。無ければ `["codex-review"]`）から、担当と同じブランドを除いたもの。規則の値はその先頭:
+  - Claude が書いたもの（profile `claude`・`claude-medium`・`sonnet`・`fable`）→ 並びの先頭（並びが無ければ `codex-review`）。
+  - Codex が書いたもの（profile `codex`）→ `claude-review`（並びに依らない）。
+- `andon issue create` に `review=on` を渡して `reviewer` を渡さなければ、command が規則の値を書く。`reviewer` を渡すのは、既定と違うレビュアーに読ませたい課題だけ。候補に無い値（並びに無い・担当と同じブランド）は、`andon issue create` と `andon issue start` が候補を並べて断る。
+- オーナーが並びを書き換えても、もう足した課題の `reviewer` は変わらない。書き換えを知ったら、動いている課題（`todo`・`doing`・`review`）の `reviewer` を自分の端末で `kanban set <id> reviewer=<新しい規則の値>` で書き直す。
+- 使用量の上限で止まったレビュアーは、dispatcher が候補の順のうち止まったものを除いた先頭へ 1 回だけ付け替える（`docs/dispatcher.md` §2.8）。並びが 1 つだけなら付け替え先が無く、通知 `error` で届く。
 - **強さはプロファイルの template が決める**（`/opt/andon/templates/`。`hc templates`）。`codex-review` は gpt-6-luna・effort max、`claude-review` は opus・effort medium。依頼書でモデルや effort を変えない。
 - プロファイルは hc の template（`hc templates`）。無ければオーナーに作ってもらうよう頼む。Chief of Staff は作らない。
 

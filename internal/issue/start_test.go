@@ -299,6 +299,8 @@ func TestStartNotReviewer(t *testing.T) {
 				f.task["parent"] = c.parent
 			}
 			f.task["profile"] = c.profile
+			// Codex 系の担当の候補は claude-review だけ（ADR-0070 決めたこと 7）
+			f.set("t5", map[string]any{"reviewer": "claude-review"})
 			rc, out, errs := f.run()
 			if rc != 0 || !f.has("kanban start S-0007") {
 				t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
@@ -403,7 +405,7 @@ func startRefusals(t *testing.T) []startRefusal {
 				os.WriteFile(filepath.Join(f.root, "kanban", "config.yaml"), []byte("version: 3\nrepos:\n  - github.com/example/sample-site\nchief_of_staff: t6\n"), 0o644)
 			}},
 		{"missing and untrusted", "無い・知らない値: must_fix・reviewer。最後に書いたのが今の Chief of Staff の端末（t5）でない: estimate。" +
-			"Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'must_fix=<critical|major|minor|trivial>' 'reviewer=<codex-review|claude-review>' estimate=large\n", false,
+			"Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'must_fix=<critical|major|minor|trivial>' 'reviewer=<codex-review>' estimate=large\n", false,
 			func(f *startFixture) {
 				f.unset("must_fix", "reviewer")
 				f.set("t42", map[string]any{"estimate": "large"})
@@ -412,10 +414,26 @@ func startRefusals(t *testing.T) []startRefusal {
 			f.set("t5", map[string]any{"review": "off"})
 			f.unset("must_fix", "reviewer", "review_rounds")
 		}},
-		{"review off with untrusted reviewer", "最後に書いたのが今の Chief of Staff の端末（t5）でない: reviewer。Chief of Staff の端末で打つ: kanban set S-0007 reviewer=claude-review\n", false,
+		{"review off with untrusted reviewer", "最後に書いたのが今の Chief of Staff の端末（t5）でない: reviewer。Chief of Staff の端末で打つ: kanban set S-0007 reviewer=codex-review\n", false,
 			func(f *startFixture) {
 				f.set("t5", map[string]any{"review": "off"})
-				f.set("t42", map[string]any{"reviewer": "claude-review"})
+				f.set("t42", map[string]any{"reviewer": "codex-review"})
+			}},
+		// 候補に無い reviewer は、照合が通っていても候補を並べて断る（ADR-0070 決めたこと 7）。担当と同じブランドは候補に入らない
+		{"reviewer of the same brand", "無い・知らない値: reviewer（claude-review が候補 codex-review に無い）。Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'reviewer=<codex-review>'\n", false,
+			func(f *startFixture) {
+				f.set("t5", map[string]any{"reviewer": "claude-review"})
+			}},
+		// 並びが agy-review だけのプロジェクトでは、codex-review の課題を候補を並べて断る（受け入れ条件 5）
+		{"reviewer not in the project list", "無い・知らない値: reviewer（codex-review が候補 agy-review に無い）。Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'reviewer=<agy-review>'\n", false,
+			func(f *startFixture) {
+				f.project(`{"version":1,"project":{"title":"Sample site","prefix":"S"},"repos":["github.com/example/sample-site"],"chief_of_staff":{"reviewers":["agy-review"]}}`, "owner@example.com")
+			}},
+		// reviewer が無いときの選択肢は、候補を選ぶ順に並べる
+		{"reviewer choices in the rule's order", "無い・知らない値: reviewer。Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'reviewer=<agy-review|codex-review>'\n", false,
+			func(f *startFixture) {
+				f.project(`{"version":1,"project":{"title":"Sample site","prefix":"S"},"repos":["github.com/example/sample-site"],"chief_of_staff":{"reviewers":["agy-review","codex-review"]}}`, "owner@example.com")
+				f.unset("reviewer")
 			}},
 		{"review off with unknown review_rounds", "無い・知らない値: review_rounds。", false, func(f *startFixture) {
 			f.set("t5", map[string]any{"review": "off", "review_rounds": "0"})

@@ -53,6 +53,9 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `wl-settings` 当てたパッケージの `andon issue create` が、予約キーでないキーを課題を足さずに断り、`--dry-run` で予約キーから書いた依頼書の `## Settings` 欄と、足りないもの（profile）を書く次の1手を出す。当てたあとに足した起動前の課題の依頼書が、予約キーから書き直した欄と同じ（ADR-0053 受け入れ条件 A9・A10）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/create.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/ledger/ledger.go`、`internal/cli/leaves.go`、`package/skills/chief-of-staff/playbooks/brief.md`、`package/skills/chief-of-staff/playbooks/cut.md`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/chief-of-staff/playbooks/verify.md`
 
+- `wl-reviewer-rule` 当てたパッケージの `andon issue create` が、`review=on` を渡して `reviewer` を渡さない `--dry-run --json` で、`keys` に規則の値（プロジェクトの並び `project.json` の `chief_of_staff.reviewers` から担当と別ブランドを選んだ先頭。並びが無ければ Claude の担当は `codex-review`、Codex の担当は `claude-review`）を `reviewer=<値>` で入れ、候補に無い `reviewer` を渡すと候補を並べて断る。当てたあとに dispatcher が起動したレビュアーの課題の `profile` が、元の課題の `reviewer` と同じ（ADR-0070 受け入れ条件 3・5）。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/issue/create.go`、`internal/ledger/ledger.go`、`internal/delegate/project.go`、`internal/dispatcher/loop.go`、`schema/project.schema.json`、`schema/issue-keys.schema.json`、`package/skills/chief-of-staff/playbooks/brief.md`、`package/skills/independent-review/`
+
 - `wl-stacked` 当てたあとに `andon issue start <id>` を積める `queued` の課題に打つと、前の課題の PR の head から branch を切り、`stacked_on`・`stacked_base` を Chief of Staff の端末で書いて `doing` にし、最初のメッセージに前の課題の branch の上に積んだことと `gh pr create --draft --base <前の課題の branch>` を足す。積めない課題（前の課題が `doing`・PR が open でない・origin の branch の先が gate の通した commit と違う）は理由1行で断り、worktree も branch もキーも残さない（ADR-0067 決めたこと 4・5・7）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/start.go`、`internal/spawn/spawn.go`、`internal/waiting/stack.go`、`process/states/issue.yaml`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/worker/`
 - `wl-carry-pull` 当てたあと、取り込みの形の head（gate が `library/gate/<head>.seen` を控えた head）を gate が `fix` で返した課題で、担当が直しの commit より前に `git pull --ff-only` で branch の先を受け、push が断られず、直して push した次の head の祖先にその取り込みの head が在る（worker skill §7。ADR-0068 決めたこと 14）。見る道: 検証の担当だけ。
@@ -137,6 +140,13 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - **依頼書の欄を読む（`wl-settings`）。** 同じ `drive.sh` の出力の `wl-settings` の行を読む。道は、当てたパッケージの `andon` で、`andon issue create "verify wl-settings" who=person --dry-run` が終了コード 1 で断ることと、`--brief - review=off estimate=small --dry-run` が `- Review: off`・`- Estimate: 小` の欄と `kanban set <足した id> 'profile=<名前>'` の次の1手を出すことを見る（どちらも何も書かない）。続けて、当てたあとに足した（`log.jsonl` の `change.add` の行）課題のうち、`todo` で、予約キーを書いた行が1行だけ（足した直後の分。あとから `kanban set` で変えた値は次の起動まで欄に写らないのが正しいので比べない）のものを選び、依頼書が `andon issue start <id> --dry-run --json` の `.brief`（予約キーから書き直した欄）と同じで `## Settings` の見出しを持つかを見る。起動の確かめで断る課題は比べない。`ok   wl-settings` が見えれば動いた。`ok` は、`--dry-run` の確かめと依頼書の比べの両方を通したときだけ出る。セルにプロジェクトが無いか、比べられる課題が無ければ `note wl-settings` だけが出て未確認になる。そのときは報告の `## Next` に「Chief of Staff が `andon issue create` で課題を足したあとで打ち直す」と書く。
 
+- **レビュアーを選ぶ規則を読む（`wl-reviewer-rule`）。** 当てたパッケージの `andon` で、プロジェクトの kanban の置き場（`KANBAN_ROOT`）を渡して次を打つ。どれも何も書かない。
+  1. `andon issue create "verify wl-reviewer-rule" --profile claude --brief - review=on estimate=small --dry-run --json <<<'# verify'` の `.keys` に `reviewer=<値>` が1つあり、値が `git -C /workspace show HEAD:projects/<slug>/project.json | jq -r '.chief_of_staff.reviewers[0] // "codex-review"'` と同じ。並びが読めないときは、stderr に「レビュアーの並びは既定の codex-review として読む」の1行が出て、値は `codex-review`。
+  2. 同じ command の `--profile codex` では値が `claude-review`。
+  3. 1 に、並びに無い `reviewer=<並びに無いレビュアー>` を足すと、終了コード 1 で「はこの課題のレビュアーの候補に無い（候補は選ぶ順に …」の1行が出る（並びに codex-review と agy-review の両方があるときは、`--profile claude` に `reviewer=claude-review` を足す）。
+  4. 当てたあとに dispatcher が起動したレビュアー（`wl-record` に出た `role` が `reviewer`、`launch` が `start` のもの）ごとに、`kanban show <レビュアーの課題> --json` の `profile` が `kanban show <元の課題> --json` の `reviewer` と同じ（元の課題に `reviewer` が無ければ、1 の値か、元の課題の担当が Codex なら `claude-review`）。
+  1〜3 が見えれば規則の値と断りは動いた。当てたあとにレビュアーが起動していなければ 4 は未確認と書き、報告の `## Next` に「`Review: on` の課題のレビューが起動したあとで打ち直す」と書く。
+
 - **積んで起動したかを読む（`wl-stacked`）。** 検証の担当は自分で起動しない。当てたあとに Chief of Staff が、`andon waiting list --json` の `stackable` に出た課題へ `andon issue start` を打ったときだけ確かめられる（積んだ列を作るのは ADR-0067 受け入れ条件 14 の課題）。打った課題ごとに次を読む。
   1. `kanban show <id> --json` の `status` が `doing` で、`stacked_on` が `stackable` の `on`、`stacked_base` が前の課題の `report.json` の `commit` と同じ。`log.jsonl` の `stacked_on` を書いた行の `by` が Chief of Staff の端末。
   2. 課題の worktree で `git merge-base HEAD <stacked_base>` が `stacked_base` を返す（branch の根元が前の課題の PR の head）。
@@ -182,6 +192,10 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `internal/ledger/triagemade.go`
 - `process/states/worker.yaml`
 - `process/states/reviewer.yaml`
+- `internal/delegate/project.go`
+- `schema/project.schema.json`
+- `schema/issue-keys.schema.json`
+- `package/skills/independent-review/`
 
 ## 既に見ている検査
 
@@ -192,6 +206,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `go test ./internal/issue/ ./internal/launch/`
 - `go test ./cmd/kanban/`（`kanban start --worktree` が、その worktree の中で打った `kanban start` と同じ値を書き、checkout でない置き場を断る）
 - `go test ./internal/dispatcher/ ./internal/spawn/`（レビュアーの `kanban start` に detached worktree を `--worktree` で渡す。端末を課題で引く口が `hc ls` を2つのラベルで絞り、dispatcher はその口で live な端末と `turn` を引く）
+- `go test ./internal/ledger/ ./internal/delegate/ ./internal/issue/ ./internal/dispatcher/`（レビュアーを選ぶ規則・並びの読み口・create と start の断り・付け替えの候補の順と 1 回だけ）
 
 ## 落とし穴
 

@@ -81,6 +81,14 @@
             "minLength": 1
           }
         },
+        "reviewers": {
+          "description": "Reviewer profiles to pick independent review from, in order: the first is the default, the rest are where a reviewer stopped by its usage limit is moved to. claude-review is always a candidate and is not written here. Read by andon issue create, andon issue start, andon issue review-request and the dispatcher. Absent: [\"codex-review\"]. Duplicates are refused by the command.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": ["codex-review", "agy-review"]
+          }
+        },
         "triage_max_issues": {
           "description": "How many issues one triage may start. Read by andon triage apply (--max-issues overrides it for one run). Default 3.",
           "type": "integer",

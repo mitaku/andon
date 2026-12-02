@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"andon/internal/contract"
+	"andon/internal/delegate"
 	"andon/internal/ledger"
 )
 
@@ -43,6 +44,7 @@ type createPlan struct {
 	Missing   []string `json:"missing"`
 	Next      string   `json:"next"`
 	slug      string   // 次の1手の --project に書くプロジェクト
+	reviewers []string // プロジェクトのレビュアーの並び（reviewer の既定と印）
 }
 
 func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -118,17 +120,38 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return refuse(exitFail, "%s は知らない値（%v）。何も足していない", kv, err)
 		}
 	}
+	l, err := ledger.Open()
+	if err != nil {
+		return refuse(exitFail, "%v", err)
+	}
+	// reviewer はプロジェクトの並びと担当のブランドで決まる候補から選ぶ（ADR-0070 決めたこと 7）。読めなければ既定の並びで続け、理由を 1 行出す
+	profile := profileArg(add)
+	rs, rerr := delegate.Reviewers(delegate.Workspace(), l.Slug)
+	if rerr != nil {
+		fmt.Fprintf(stderr, "andon issue create: %v\n", rerr)
+	}
+	if !settingsKept(profile) {
+		candidates := ledger.ReviewerCandidates(profile, rs)
+		if v, ok := vals["reviewer"]; ok && !slices.Contains(candidates, v) {
+			return refuse(exitFail, "reviewer=%s はこの課題のレビュアーの候補に無い（候補は選ぶ順に %s。project.json の chief_of_staff.reviewers と担当のブランドで決まる）。何も足していない", v, strings.Join(candidates, "・"))
+		}
+		if _, ok := vals["reviewer"]; !ok && vals["review"] == "on" {
+			v := ledger.RuleReviewer(profile, rs)
+			vals["reviewer"] = v
+			keys = append(keys, "reviewer="+v)
+		}
+	}
 	for k := range reasons {
 		v, ok := vals[k]
 		switch {
 		case !ok:
 			return refuse(exitFail, "--reason %s のキーを渡していない。何も足していない", k)
-		case !ledger.Marked(ledger.Issue{"profile": profileArg(add)}, k, v):
+		case !ledger.Marked(ledger.Issue{"profile": profile}, k, v, rs):
 			return refuse(exitFail, "--reason %s: %s=%s は既定どおりなので、Settings 欄に印も理由も付かない。何も足していない", k, k, v)
 		}
 	}
-	p := &createPlan{DryRun: dry, Title: title, Add: append(append([]string{"add"}, add...), "--", title), Keys: keys}
-	if err := p.run(stdin, stderr, brief, reasons); err != nil {
+	p := &createPlan{DryRun: dry, Title: title, Add: append(append([]string{"add"}, add...), "--", title), Keys: keys, reviewers: rs}
+	if err := p.run(l, stdin, stderr, brief, reasons); err != nil {
 		return refuse(exitFail, "%v", err)
 	}
 	if asJSON {
@@ -152,7 +175,7 @@ func profileArg(add []string) string {
 // run は課題を足し（kanban add）、予約キーを書き（kanban set。書き手は打った端末）、依頼書の Settings 欄を書く。
 // --dry-run なら何も書かず、足すはずの課題と、Settings 欄を書いたあとの依頼書を作るだけ。
 // kanban add は旗の並べ方をそのまま受けるので、旗の確かめは kanban の CLI に任せる（--dry-run は確かめない）。
-func (p *createPlan) run(stdin io.Reader, stderr io.Writer, brief string, reasons map[string]string) error {
+func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, brief string, reasons map[string]string) error {
 	var text string
 	if brief != "" {
 		b, err := readInput(stdin, brief)
@@ -177,18 +200,14 @@ func (p *createPlan) run(stdin io.Reader, stderr io.Writer, brief string, reason
 			return fmt.Errorf("依頼書（--brief %s）が空。< brief.md の付け忘れでないか。何も足していない", brief)
 		}
 		// 欄にだけ書いた値（渡し忘れた予約キー）を、欄の書き直しで黙って捨てない
-		if d := ledger.SettingsDropped(text, t); len(d) > 0 && !settingsKept(t.Str("profile")) {
+		if d := ledger.SettingsDropped(text, t, p.reviewers); len(d) > 0 && !settingsKept(t.Str("profile")) {
 			return fmt.Errorf("依頼書の ## Settings 欄に、渡していない予約キーの値がある（%s）。key=value で渡すか、欄から消す。何も足していない", strings.Join(d, "・"))
 		}
-	}
-	l, err := ledger.Open()
-	if err != nil {
-		return err
 	}
 	p.slug = l.Slug
 	if p.DryRun {
 		if brief != "" && !settingsKept(t.Str("profile")) {
-			text, _ = ledger.RewriteSettings(text, t, reasons)
+			text, _ = ledger.RewriteSettings(text, t, reasons, p.reviewers)
 		}
 		p.Brief, p.ID = text, "<id>"
 		p.next(t, brief != "")
@@ -214,7 +233,7 @@ func (p *createPlan) run(stdin io.Reader, stderr io.Writer, brief string, reason
 	hasBrief := statErr == nil
 	if hasBrief && !settingsKept(t.Str("profile")) {
 		// 欄を書けなくても課題と予約キーは揃っている（start が起動の前に書く）。打ち直して課題を2件にしないよう、断らずに言うだけ
-		if p.Brief, err = writeSettings(l.Dir, p.BriefPath, t, reasons); err != nil {
+		if p.Brief, err = writeSettings(l.Dir, p.BriefPath, t, reasons, p.reviewers); err != nil {
 			fmt.Fprintf(stderr, "andon issue create: 依頼書 %s の ## Settings 欄を書けない（続ける。andon issue start が起動の前に書く）: %v\n", p.BriefPath, err)
 		}
 	} else if hasBrief {

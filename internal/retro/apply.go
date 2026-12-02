@@ -259,7 +259,7 @@ func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, save func
 				break
 			}
 		}
-		keys := ledger.DefaultSettings("", "off")
+		keys := ledger.DefaultSettings("", "off", nil)
 		added := newID == ""
 		if pl.Who == "person" {
 			// オーナーの課題は andon issue ask --new と同じ関数で、課題と問いを置く（ADR-0057 決めたこと 11）。

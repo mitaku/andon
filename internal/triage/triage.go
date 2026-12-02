@@ -128,6 +128,13 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 	if err == nil && cmd == "apply" && !maxSet {
 		maxIssues, err = projectMaxIssues(delegate.Workspace(), l.slug)
 	}
+	if err == nil && cmd == "apply" {
+		// 足す課題の reviewer の既定（ADR-0070 決めたこと 7）。読めなくても既定の並びで続け、理由を 1 行出す
+		var rerr error
+		if l.reviewers, rerr = delegate.Reviewers(delegate.Workspace(), l.slug); rerr != nil {
+			fmt.Fprintf(stderr, "andon triage: %v\n", rerr)
+		}
+	}
 	if err == nil {
 		switch cmd {
 		case "collect":
@@ -190,6 +197,8 @@ type ledger struct {
 	signals string // 信号の記録（<slug>.signals.json。空なら拾わない）
 	tz      string // config.yaml の timezone（not_before を読む。空なら UTC）
 	now     time.Time
+	// reviewers はプロジェクトのレビュアーの並び（apply が足す課題の reviewer の既定。nil なら ledgercli.DefaultReviewers）
+	reviewers []string
 }
 
 func openLedger() (*ledger, error) {

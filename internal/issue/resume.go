@@ -115,10 +115,11 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	}
 	// 依頼書の ## Settings の写しを、起き直す前に予約キーから書き直す（ADR-0053 決めたこと 19。Chief Engineer とレビュアーの課題は触らない）
 	if !settingsKept(p.Profile) {
-		if _, err := writeSettings(c.l.Dir, p.BriefPath, now, nil); err != nil {
+		if _, err := writeSettings(c.l.Dir, p.BriefPath, now, nil, c.reviewerList()); err != nil {
 			return fail("依頼書 %s の ## Settings の写しを書き直せない: %v。kanban は変えていない", p.BriefPath, err)
 		}
 	}
+	c.tellReviewers(stderr)
 	// hc の名前は live の端末の中で1つなので、素のシェルの端末は起動する前に片付ける（中身はシェルだけで、失うものは無い）
 	if p.AgentState == "bare_shell" {
 		if err := spawn.Discard(p.Agent); err != nil {
@@ -247,11 +248,12 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 		}
 	}
 
+	// 続きから起動する口はブランドごと（ADR-0070 決めたこと 9）。表に口の無いブランドは、Codex の記録を探しに行かず誤りにする
 	brand := ledger.Brand(p.Profile)
 	switch {
 	case fresh:
 		p.Template = p.Profile
-		if brand == "claude" {
+		if ledger.HarnessOf(p.Profile).Session {
 			p.Session = spawn.NewSession()
 		}
 		p.check("session", "ok", "--fresh: 新しいセッション（前の会話は続けない）")
@@ -269,7 +271,7 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 			return nil, fail("セッション %s の記録が無い（%s）。続けられないので、オーナーの go で andon issue resume --fresh %s", p.Session, rec, id)
 		}
 		p.check("session", "ok", "記録 %s", rec)
-	default:
+	case brand == "codex":
 		p.Template = p.Profile + "-resume"
 		s, n, err := codexRecord(p.Cwd)
 		if err != nil {
@@ -280,6 +282,8 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 		}
 		p.Session = s
 		p.check("session", "ok", "cwd %s の最新の記録 %s", p.Cwd, s)
+	default:
+		return nil, fail("%s のプロファイル %s（ブランド %s）は続きから起動する口がまだ無い。続けられないので、オーナーの go で andon issue resume --fresh %s", id, p.Profile, brand, id)
 	}
 	if dry {
 		p.check("template", "skipped", "hc templates を呼ばない（template %s があるかは確かめていない）", p.Template)

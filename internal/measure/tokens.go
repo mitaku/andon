@@ -24,8 +24,10 @@ func ClaudeDir() string { return sessionlog.ClaudeDir() }
 // CodexSessions は Codex の記録の置き場（CODEX_HOME。無ければ ~/.codex）/sessions。
 func CodexSessions() string { return sessionlog.CodexSessions() }
 
-// tokens は期間に log.jsonl の行がある課題（id の順）のトークン数を、課題の記録の全体から数える。
-// Claude は issue.yaml の session の記録（とそのサブエージェントの記録）、Codex は cwd が課題の cwd の rollout 全部。
+// tokens は期間に log.jsonl の行がある課題（id の順）のトークン数を、課題の記録の全体から数える。出所はハーネスの表
+// （ledger.Harness の Tokens）で決まる。Claude は issue.yaml の session の記録（とそのサブエージェントの記録）、Codex は cwd が
+// 課題の cwd の rollout 全部。出所の無いハーネス（agy）の課題は行を出さない（行が無いことが「記録なし」で、0 として数えない。
+// ADR-0070 決めたこと 18）。
 func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active map[string]bool) []Tokens {
 	out := []Tokens{}
 	var codex map[string][]string
@@ -34,8 +36,9 @@ func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active 
 			continue
 		}
 		t := byID[id]
-		x := Tokens{Issue: id, Source: ledger.Brand(t.profile)}
-		if x.Source == "codex" {
+		x := Tokens{Issue: id, Source: ledger.HarnessOf(t.profile).Tokens}
+		switch x.Source {
+		case "codex":
 			if codex == nil {
 				codex = sessionlog.CodexByCwd(o.CodexSessions, r.skipped1)
 			}
@@ -44,8 +47,10 @@ func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active 
 				files = append(files, codex[d]...)
 			}
 			x.Usage = sessionlog.Codex(files, r.skipped1) // rollout ごとに最後の積み上がった数を足す。記録が無ければ nil
-		} else {
+		case "claude":
 			x.Usage = r.claudeUsage(o.ClaudeDir, t.session)
+		default:
+			continue
 		}
 		out = append(out, x)
 	}

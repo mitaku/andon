@@ -251,11 +251,11 @@ dispatcher は見回りで `review` と `doing` の課題（`report.json` に `p
 
 ### 2.8 レビュアーが使用量の上限で止まったとき
 
-使用量の上限（§2.4 の見分けの「待っても直らない」側。`usage limit`・`quota`・`billing` など）は待っても通らないので「続けて」は打たない。止まったのが**レビュアー**（`parent` があり `profile` が `*-review` の `doing` の課題）なら、もう一方のレビューのプロファイルで起動し直せるかを見る（[decisions/2026-11-09-reviewer-allowance-fallback.md](decisions/2026-11-09-reviewer-allowance-fallback.md)）。
+使用量の上限（§2.4 の見分けの「待っても直らない」側。`usage limit`・`quota`・`billing` など）は待っても通らないので「続けて」は打たない。止まったのが**レビュアー**（`parent` があり `profile` が `*-review` の `doing` の課題）なら、候補の順の次のレビューのプロファイルで起動し直せるかを見る（[decisions/2026-11-09-reviewer-allowance-fallback.md](decisions/2026-11-09-reviewer-allowance-fallback.md)・[ADR-0070](adr/0070-reviewer-harness-per-cell.md) 決めたこと 8）。
 
-- 起動し直すのは、もう一方（`codex-review` ↔ `claude-review`）が元の課題の担当の `profile` と**別ブランド**のときだけ。担当が Claude で `codex-review` が尽きたなら `claude-review` へは逃げない（同じブランドのレビューは gate が数えない）。今どおり `error` を知らせる。
+- 付け替え先は、元の課題の担当の `profile` とプロジェクトの並び（`project.json` の `chief_of_staff.reviewers`。無いか読めなければ `["codex-review"]`。読めなければログに1行）から決まる候補の順（[contract.md](contract.md) §2 の「レビュアーを選ぶ規則」）のうち、止まったプロファイルを除いた先頭。候補は担当と**別ブランド**だけなので、同じブランドへは逃げない（同じブランドのレビューは gate が数えない）。担当が Claude で並びが `["codex-review", "agy-review"]` なら、`codex-review` が尽きれば `agy-review` へ、`agy-review` が尽きれば `codex-review` へ逃げる。担当が Claude で並びが1つだけなら先が無いので、今どおり `error` を知らせる。担当が Codex なら `claude-review` が先で、そのあとに並びの順。
 - 手順: 止まった端末を `hc kill`・`hc rm`（同じ名前 `<slug>-<子>` で起動するため）→ `kanban set <子> profile=<先> fallback="<元> → <先>（使用量の上限で止まった。端末 <元の端末>）"`（`by` は `terminal:dispatcher`。逃げたことは `log.jsonl` のこの1行に残る）→ §5 のレビュアーと同じ `hc run`（同じ cwd・同じ最初のメッセージ・同じ detached worktree）→ `kanban set <子> agent=<新しい端末>`。起動の記録は `launch: fallback` で1行足す（[contract.md](contract.md) §18）。最初のメッセージが届かなければ §5 と同じくラベル `first_message.sent=false` を付けて見回りに預ける。
-- 起動し直しは1回だけ: 替えた先も上限で止まれば、その先のもう一方は担当と同じブランドになるので、知らせる。
+- 起動し直しは1回だけ: レビュアーの課題にキー `fallback` の値が在れば（もう付け替えた）、付け替えずに知らせる。読むのは値が在るかだけで、値の文は読まない。並び・元の課題の `reviewer`・担当の `profile` は途中で書き換えられるので、付け替えたかをそこから導かない（並びの順を入れ替えても1回目は起き、付け替えたあとに `reviewer` を書き直しても2回目は起きない）。キーを手で消すと、もう1回付け替える。
 - 途中で失敗したら起動し直さず、ログに1行。端末を片付けたあとの失敗は、次の見回りで端末が無い（`finished`）として知らせる。
 - 担当・Chief of Staff の使用量の上限は今どおり知らせる（オーナーが枠を足すか待つかを決める）。初めて見る kanban では起動し直さない。
 

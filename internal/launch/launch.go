@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"andon/internal/contract"
+	"andon/internal/ledger"
 
 	"go.yaml.in/yaml/v3"
 
@@ -127,7 +129,7 @@ type Spec struct {
 	Session  string // 空なら null（Codex の新しい起動・Chief of Staff）
 	Repo     string // 案件の repo（<host>/<owner>/<repo>）。空なら repo は null
 	RepoPath string // その worktree
-	Brand    string // claude か codex（ledger.Brand）
+	Brand    string // ブランドの名前（ledger.Brand。claude・codex・agy）。起動の記録の harness.name
 }
 
 // Gather は起動の直前に記録を集める。Terminal は起動のあとに呼び手が埋める。
@@ -280,11 +282,16 @@ func claudeDir() string {
 }
 
 // externals は外から入る skill（skill の置き場の実ディレクトリ。symlink は Andon のパッケージか image の備品なので数えない）と、
-// Claude Code の plugin（installed_plugins.json）。Claude 系は <claude>/skills と ~/.agents/skills、Codex 系は ~/.agents/skills を見る。
+// Claude Code の plugin（installed_plugins.json）。Claude Code の置き場を見るハーネス（ledger.Harness の ClaudeSkills。Claude 系）は
+// <claude>/skills と ~/.agents/skills、ほか（Codex 系・agy）は ~/.agents/skills を見る。表に無いブランドはエラー（記録は null）。
 // 置き場が無いのは「無い」（空）。読めなければエラー（記録は null）。
 func externals(brand string) ([]External, error) {
+	h, ok := ledger.HarnessNamed(brand)
+	if !ok {
+		return nil, fmt.Errorf("知らないブランド %q", brand)
+	}
 	dirs := []string{filepath.Join(os.Getenv("HOME"), ".agents", "skills")}
-	if brand == "claude" {
+	if h.ClaudeSkills {
 		dirs = append([]string{filepath.Join(claudeDir(), "skills")}, dirs...)
 	}
 	out := []External{}
@@ -309,7 +316,7 @@ func externals(brand string) ([]External, error) {
 			out = append(out, skillOf(e.Name(), p, b))
 		}
 	}
-	if brand == "claude" {
+	if h.ClaudeSkills {
 		ps, err := plugins(filepath.Join(claudeDir(), "plugins", installedPlugins))
 		if err != nil {
 			return nil, err

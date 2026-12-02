@@ -94,7 +94,7 @@ func newFixture(t *testing.T) *fixture {
 	git("commit", "-q", "--allow-empty", "-m", "x")
 	f.head = git("rev-parse", "HEAD")
 	f.prHead = f.head
-	f.task = map[string]any{"id": "T-0001", "status": "doing", "profile": "claude", "review": "on", "must_fix": "major", "worktree": f.wt}
+	f.task = map[string]any{"id": "T-0001", "status": "doing", "profile": "claude", "review": "on", "must_fix": "major", "reviewer": "codex-review", "worktree": f.wt}
 	f.reviewer = map[string]any{"id": "T-0002", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
 	f.report = `{"commit": "` + f.head + `", "pr": "https://github.com/example/app/pull/7"}`
 	f.findings = f.head

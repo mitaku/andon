@@ -104,7 +104,8 @@
           "description": "Harness brand of the profile.",
           "enum": [
             "claude",
-            "codex"
+            "codex",
+            "agy"
           ]
         },
         "version": {

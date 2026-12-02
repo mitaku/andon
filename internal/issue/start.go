@@ -75,6 +75,7 @@ func (p *startPlan) check(name, result, format string, a ...any) {
 // dry は --dry-run: 確かめ（plan）だけを本番と同じ順・同じ理由で通し、hc を呼ばず、何も作らず kanban も書かずに、起動するときに渡すものを出す。
 func (c *ctx) start(stdout, stderr io.Writer, dry, asJSON bool) error {
 	p, err := c.plan(dry)
+	c.tellReviewers(stderr)
 	if err != nil {
 		return err
 	}
@@ -257,7 +258,7 @@ func (c *ctx) plan(dry bool) (*startPlan, error) {
 	p.Labels = workLabels(slug, id, p.Title)
 	// Claude 系はセッションの id を Andon が決めて渡し（template の command が端末のラベルから読む）、kanban の session に書く。
 	// Codex 系は id を決める口が無いので、resume のときに記録から引く（ADR-0012 決めたこと 11）
-	if ledger.Brand(p.Profile) == "claude" {
+	if ledger.HarnessOf(p.Profile).Session {
 		p.Session = spawn.NewSession()
 		p.Labels = append(p.Labels, spawn.SessionLabel+"="+p.Session)
 	}
@@ -273,8 +274,16 @@ func (c *ctx) plan(dry bool) (*startPlan, error) {
 	return p, nil
 }
 
+// choices は、予約キー k を書く kanban set の行に出す選択肢。reviewer は候補 candidates を選ぶ順に並べる（ADR-0070 決めたこと 7）。
+func choices(k string, candidates []string) string {
+	if k == "reviewer" && len(candidates) > 0 {
+		return "<" + strings.Join(candidates, "|") + ">"
+	}
+	return settingChoices[k]
+}
+
 var (
-	settingChoices = map[string]string{"review": "<on|off>", "must_fix": "<critical|major|minor|trivial>", "reviewer": "<codex-review|claude-review>",
+	settingChoices = map[string]string{"review": "<on|off>", "must_fix": "<critical|major|minor|trivial>", "reviewer": "<" + strings.Join(ledger.ReviewerProfiles(), "|") + ">",
 		"review_rounds": "<1 以上の数>", "merge": "<auto|person>", "estimate": "<small|medium|large>"}
 	settingValue = map[string]func(ledger.Settings) string{
 		"review": func(s ledger.Settings) string { return s.Review }, "must_fix": func(s ledger.Settings) string { return s.MustFix },
@@ -304,8 +313,10 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 		p.check("settings", "ok", "Chief Engineer の課題は予約キーを見ない")
 		return nil
 	}
-	rows, s, cos := c.l.Log(), ledger.SettingsOf(c.issue), c.l.ChiefOfStaff()
-	source, defaults, filled := c.defaultsForMachineAddedIssue(rows, p.Profile, cos)
+	rs := c.reviewerList()
+	rows, s, cos := c.l.Log(), ledger.SettingsFor(c.issue, rs), c.l.ChiefOfStaff()
+	candidates := ledger.ReviewerCandidates(p.Profile, rs)
+	source, defaults, filled := c.defaultsForMachineAddedIssue(rows, p.Profile, cos, rs)
 	keys, optional := requiredSettings(filled)
 	var need, missing, untrusted, args []string
 	for _, k := range keys {
@@ -319,7 +330,12 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 			p.Fill = append(p.Fill, k+"="+defaults[k])
 		case v == "" || settingValue[k](s) != v:
 			missing = append(missing, k)
-			args = append(args, "'"+k+"="+settingChoices[k]+"'")
+			args = append(args, "'"+k+"="+choices(k, candidates)+"'")
+		case k == "reviewer" && !slices.Contains(candidates, v):
+			// 候補に無い値（並びに無いレビュアー・担当と同じブランド）は、起動のあとでレビュアーを起動できないか数えられないので断る
+			// （ADR-0070 決めたこと 7）
+			missing = append(missing, k+"（"+v+" が候補 "+strings.Join(candidates, "・")+" に無い）")
+			args = append(args, "'"+k+"="+choices(k, candidates)+"'")
 		case v == defaults[k] && !c.l.Trusted(rows, c.issue, k):
 			p.Fill = append(p.Fill, k+"="+v)
 		case !c.l.Trusted(rows, c.issue, k):
@@ -351,8 +367,8 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 
 // defaultsForMachineAddedIssue は、ルーチンかトリアージが足した課題を Chief of Staff の端末で起動するときに埋める既定と、
 // 埋めたあとの課題を返す。ルーチンの課題は dispatcher が足すので Chief of Staff の書いた値を持てず、トリアージの課題は
-// 予約キーを書く前に止まりうる。source は足したもの（どちらでもなければ空）。埋めないときは defaults が空で、filled は課題のまま。
-func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos string) (source string, defaults map[string]string, filled ledger.Issue) {
+// 予約キーを書く前に止まりうる。reviewers はプロジェクトのレビュアーの並び（reviewer の既定）。source は足したもの（どちらでもなければ空）。埋めないときは defaults が空で、filled は課題のまま。
+func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos string, reviewers []string) (source string, defaults map[string]string, filled ledger.Issue) {
 	defaults, filled = map[string]string{}, c.issue
 	made := "off"
 	if r := ledger.FiredBy(rows, c.issue); r != "" {
@@ -371,7 +387,7 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 	for k, v := range c.issue {
 		filled[k] = v
 	}
-	for _, kv := range ledger.DefaultSettings(profile, review) {
+	for _, kv := range ledger.DefaultSettings(profile, review, reviewers) {
 		k, v, _ := strings.Cut(kv, "=")
 		defaults[k] = v
 		if c.issue.Str(k) == "" {
@@ -394,7 +410,7 @@ func (c *ctx) copySettings(p *startPlan) {
 		t[k] = v
 	}
 	p.settings = t
-	brief, changed := ledger.RewriteSettings(p.Brief, t, nil)
+	brief, changed := ledger.RewriteSettings(p.Brief, t, nil, c.reviewerList())
 	if !changed {
 		p.check("copy", "ok", "依頼書の ## Settings の写しは予約キーと合っている")
 		return
@@ -407,7 +423,7 @@ func (c *ctx) writeSettingsCopy(p *startPlan) error {
 	if p.settings == nil {
 		return nil
 	}
-	brief, err := writeSettings(c.l.Dir, p.BriefPath, p.settings, nil)
+	brief, err := writeSettings(c.l.Dir, p.BriefPath, p.settings, nil, c.reviewerList())
 	if err != nil {
 		return err
 	}
@@ -423,15 +439,15 @@ func settingsKept(profile string) bool {
 
 // writeSettings は kanban の CLI と同じ鍵（kanban/.lock）を取ってから依頼書 path を読み直し、## Settings の写しを
 // 予約キー t から書き直す（確かめのあと書くまでの間に足された追記を消さない。変わらなければ書かない）。書いたあとの中身を返す。
-// andon issue create・start・resume が打つ（ADR-0053 決めたこと 19）。
-func writeSettings(kanbanDir, path string, t ledger.Issue, reasons map[string]string) (string, error) {
+// andon issue create・start・resume が打つ（ADR-0053 決めたこと 19）。reviewers はプロジェクトのレビュアーの並び（reviewer の既定と印）。
+func writeSettings(kanbanDir, path string, t ledger.Issue, reasons map[string]string, reviewers []string) (string, error) {
 	brief := ""
 	err := withKanbanLock(kanbanDir, path, func(b lockedBrief) error {
 		cur, err := b.read()
 		if err != nil {
 			return err
 		}
-		rewritten, changed := ledger.RewriteSettings(cur, t, reasons)
+		rewritten, changed := ledger.RewriteSettings(cur, t, reasons, reviewers)
 		brief = rewritten
 		if !changed {
 			return nil

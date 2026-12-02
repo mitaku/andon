@@ -197,10 +197,11 @@
       "additionalProperties": false,
       "properties": {
         "harness": {
-          "description": "claude (Claude Code) or codex.",
+          "description": "claude (Claude Code), codex or agy.",
           "enum": [
             "claude",
-            "codex"
+            "codex",
+            "agy"
           ]
         },
         "session": {

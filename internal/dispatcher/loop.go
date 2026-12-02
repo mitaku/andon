@@ -92,7 +92,7 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 	default:
 		r.Started, r.Failed = true, ""
 		p.logf("%s のレビュー（%d 回目）を %s（%s）で起動した", id, r.Round, r.ReviewerIssue, r.Address)
-		p.notify(id, "review-requested", map[string]any{"round": r.Round, "reviewer": ledger.SettingsOf(t).Reviewer, "reviewer_issue": r.ReviewerIssue})
+		p.notify(id, "review-requested", map[string]any{"round": r.Round, "reviewer": p.settings(t).Reviewer, "reviewer_issue": r.ReviewerIssue})
 	}
 	p.st.Reviewers[key] = r
 }
@@ -234,7 +234,8 @@ func (p *project) previousReviewBase(id, prev string) string {
 }
 
 func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewer) (why string, final bool) {
-	id, rr, s := t.Str("id"), rep.ReviewRequest, ledger.SettingsOf(t)
+	// reviewer が無い課題（review が off で差分がレベル B・C）は規則の値で起動する（ADR-0070 決めたこと 7）
+	id, rr, s := t.Str("id"), rep.ReviewRequest, p.settings(t)
 	limit, _ := strconv.Atoi(s.ReviewRounds)
 	r.Repo = t.Str("repo")
 	switch {
@@ -378,7 +379,7 @@ func (p *project) runReviewer(t ledger.Issue, rev, title, profile, how, worktree
 	for _, l := range workerPlace(t.Str("agent")) {
 		args = append(args, "--label", l)
 	}
-	if ledger.Brand(profile) == "claude" {
+	if ledger.HarnessOf(profile).Session {
 		session = spawn.NewSession()
 		args = append(args, "--label", spawn.SessionLabel+"="+session)
 	}
