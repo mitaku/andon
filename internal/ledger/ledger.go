@@ -35,6 +35,10 @@ func Check() error {
 // dispatcher が足したレビュアーの課題は、Chief of Staff が足したものと同じに数える（docs/dispatcher.md §5 の P6a）。
 const DispatcherBy = "terminal:dispatcher"
 
+// MaxLine は JSON Lines（kanban の log.jsonl・起動の記録の launches.jsonl など）を bufio.Scanner で読むときの1行の上限。
+// 読む所はこれを Buffer の max に渡す（otel の受け口の本文の上限 maxBody は別のもの）。
+const MaxLine = 16 << 20
+
 type Ledger struct {
 	Root string // プロジェクトの根（kanban/ の親）
 	Slug string
@@ -183,7 +187,7 @@ func (l *Ledger) readLog() (rows []Row, bad int, err error) {
 	}
 	defer f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 	s := bufio.NewScanner(f)
-	s.Buffer(make([]byte, 64<<10), 16<<20)
+	s.Buffer(make([]byte, 64<<10), MaxLine)
 	for s.Scan() {
 		var r Row
 		if json.Unmarshal(s.Bytes(), &r) == nil {

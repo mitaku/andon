@@ -103,7 +103,7 @@ func estimateKey(id, v string, stage int) string {
 	return id + "|estimate|" + v + "|" + strconv.Itoa(stage)
 }
 
-// diffLimit は large-diff の線（テストを除いた変更の行数。横展開の既定の上限と同じ）。
+// diffLimit は large-diff の線（テストを除いた変更の行数。worker skill §2 の横展開の既定の上限と同じで、tests/package/50-diff-limit.sh が突き合わせる）。
 const diffLimit = 500
 
 // signs は段の estimate に乗せる詰まりの兆し（ADR-0017 決めたこと 11）を、課題の worktree の git で数える。

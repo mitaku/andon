@@ -160,10 +160,12 @@ type OutcomeView struct {
 	Cost          *Cost  `json:"cost"`
 }
 
+// Cost は結果の記録の sessions[] のコストの合計（contract.md §20 の issues[].outcome.cost）。
+// SessionsWithTokens は sessions のうちトークン（cost.tokens）を読めたセッションの数で、JSON の欄名は約束のまま measured。
 type Cost struct {
-	Sessions int            `json:"sessions"`
-	Measured int            `json:"measured"`
-	Tokens   map[string]int `json:"tokens"`
+	Sessions           int            `json:"sessions"`
+	SessionsWithTokens int            `json:"measured"`
+	Tokens             map[string]int `json:"tokens"`
 }
 
 type Bundle struct {
@@ -721,7 +723,7 @@ func outcomeView(o map[string]any) *OutcomeView {
 		if !ok {
 			continue
 		}
-		c.Measured++
+		c.SessionsWithTokens++
 		for k := range c.Tokens {
 			if n, ok := tok[k].(float64); ok {
 				c.Tokens[k] += int(n)
@@ -861,7 +863,7 @@ func (r *reader) launches(path string) []map[string]any {
 	}
 	out := []map[string]any{}
 	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	sc.Buffer(make([]byte, 64<<10), ledger.MaxLine)
 	for n := 1; sc.Scan(); n++ {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 {
@@ -960,7 +962,7 @@ type appliedPrev struct {
 	AppliedAt string `json:"applied_at"`
 }
 
-// appliedKept は image/apply-main.sh が previous に残す件数の上限（`.[:20]`）。並びがこの件数なら、もっと前の当て直しが落ちている。
+// appliedKept は image/apply-main.sh が previous に残す件数の上限（`.[:20]`。TestAppliedKeptMatchesApplyMain が突き合わせる）。並びがこの件数なら、もっと前の当て直しが落ちている。
 const appliedKept = 20
 
 func (a *applied) times() []string {

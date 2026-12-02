@@ -418,7 +418,7 @@ func Measure(o Options) (*Result, error) {
 				continue
 			}
 			ref := m[1] + "/" + m[2] + "#" + m[3]
-			if containsRef(rv.Body, ref) || containsRef(rv.Body, t.pr) {
+			if ghpr.ContainsRef(rv.Body, ref) || ghpr.ContainsRef(rv.Body, t.pr) {
 				revertedPR[t.pr] = true
 			}
 		}
@@ -692,7 +692,7 @@ func Measure(o Options) (*Result, error) {
 				continue
 			}
 			for _, s := range refs {
-				if containsRef(s, url) {
+				if ghpr.ContainsRef(s, url) {
 					c.FollowUps++
 					break followUp
 				}
@@ -768,21 +768,6 @@ func (a *Answers) add(decidedBy string) {
 		a.Machine++
 	default:
 		a.Unmarked++
-	}
-}
-
-// containsRef は本文に ref（owner/repo#n か PR の URL）が、続く数字なしで現れるか。
-func containsRef(body, ref string) bool {
-	for i := 0; ; {
-		j := strings.Index(body[i:], ref)
-		if j < 0 {
-			return false
-		}
-		k := i + j + len(ref)
-		if k == len(body) || body[k] < '0' || body[k] > '9' {
-			return true
-		}
-		i = k
 	}
 }
 
