@@ -810,7 +810,8 @@ EOF
   chmod +x "$c/bin/codex"
   codex_rules() { mkdir -p "$c/home/.codex/rules"; printf '%s\n' "$@" >"$c/home/.codex/rules/andon.rules"; }
   codex_rules "gh pr merge 1" "pgrep -f x" "pkill -f x" "env pkill --full x"
-  echo "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
+  echo '{"permissions": {"deny": ["Bash(gh pr merge:*)", "Edit(//workspace/.claude/rules/**)"]}}' >"$c/pkg/settings.json"
+  echo "{\"permissions\": {\"deny\": [\"Bash(gh pr merge:*)\", \"Edit(//workspace/.claude/rules/**)\"]}, \"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
   links() { rm -f "$c/home/.agents/skills"/andon-*; for n in "$@"; do ln -s "$c/pkg/skills/$n" "$c/home/.agents/skills/andon-$n"; done; }
   journey() { # journey <道> → 終了コードを $jrc に、出力を $jout に（回さない場面では何もしない）
     jrc=0 jout=
@@ -862,6 +863,18 @@ EOF
   echo "{\"state\": \"live\", \"argv\": [\"$c/pkg/bin/andon\", \"dispatcher\", \"run\"], \"created_ms\": $ms, \"labels\": {}}" >"$c/dispatcher.json"
   links worker retro; journey boot
   [ "$jrc" = 0 ] || die "boot: 揃った偽のセルで終了コード $jrc: $jout"
+  grep -qF 'ok   bt-managed: managed settings の hook は全部' <<<"$jout" || die "boot: 揃った偽のセルで bt-managed が ok にならない: $jout"
+  # bt-managed: 当てた managed settings の deny が、パッケージと違う・根の .claude/rules/ を断る行が無い・読めないと落ちる
+  cp "$c/managed.json" "$c/managed.ok"; cp "$c/pkg/settings.json" "$c/pkg/settings.ok"
+  jq '.permissions.deny -= ["Edit(//workspace/.claude/rules/**)"]' "$c/managed.ok" >"$c/managed.json"; journey boot
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [deny が' <<<"$jout" \
+    || die "boot: 当てた deny から rules の行が抜けているのに bt-managed が落ちない（$jrc）: $jout"
+  jq '.permissions.deny -= ["Edit(//workspace/.claude/rules/**)"]' "$c/pkg/settings.ok" >"$c/pkg/settings.json"; journey boot
+  [ "$jrc" = 1 ] && grep -qF '[deny に根の .claude/rules/ を断る行が無い]' <<<"$jout" && ! grep -qF '[deny が' <<<"$jout" \
+    || die "boot: パッケージも当てた deny も rules の行を持たないのに bt-managed が落ちない（$jrc）: $jout"
+  cp "$c/managed.ok" "$c/managed.json"; echo '{' >"$c/pkg/settings.json"; journey boot
+  [ "$jrc" = 1 ] && grep -qF '[deny が' <<<"$jout" || die "boot: パッケージの settings.json が読めないのに bt-managed が落ちない（$jrc）: $jout"
+  cp "$c/pkg/settings.ok" "$c/pkg/settings.json"
   links; journey boot
   [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-worker が' <<<"$jout" || die "boot: ~/.agents/skills の andon-* が無いのに落ちない（$jrc）: $jout"
   links worker; ln -s "$c/ws" "$c/home/.agents/skills/andon-retro"; journey boot

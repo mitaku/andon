@@ -145,7 +145,7 @@
    細部:
    - 届く相手は、各プロジェクトの Chief of Staff と、作業フォルダが課題のフォルダの役（repo を持たない課題の担当。トリアージ・振り返り・ダイジェストなど）である。担当・レビュアー・Chief Engineer は作業フォルダが repo の worktree なので、届かない。Codex で動く役にも届かない。全部の役に届かせたい skill は、今までどおり `local/gh-skills.txt` で入れる。
    - Chief of Staff が根に書くのは、プロジェクトをまたいで使う手順とサブエージェントである。1つのプロジェクトだけのものは、今までどおり `projects/<slug>/.claude/` に書く。
-   - セルの repo で追跡する。ADR-0005 決めたこと 2 の直下の表に予約名 `.claude/` を足し、決めたこと 4 の「エージェントが commit してよい所」に `.claude/skills/` と `.claude/agents/` を足す。commit は、wiki と同じに置き場だけを名指す形（`git -C /workspace commit --only -- .claude`）で打つ。
+   - セルの repo で追跡する。ADR-0005 決めたこと 2 の直下の表に予約名 `.claude/` を足し、決めたこと 4 の「エージェントが commit してよい所」に `.claude/skills/` と `.claude/agents/` を足す。commit は、wiki と同じに置き場だけを名指す形（`git -C /workspace commit --only -- .claude`）で打つ。→ 実装（Chief of Staff の手引き `package/skills/chief-of-staff/playbooks/skills.md`）では、名指す置き場を `.claude/skills` と `.claude/agents` に絞った。`-- .claude` は、追跡しない `settings.local.json` と、書かない `CLAUDE.md`・`rules/` も commit に入れるためである。
    - `package/settings.json` の `permissions.deny` に `Edit(//workspace/.claude/rules/**)` を足す。根の `CLAUDE.md` と `.claude/CLAUDE.md` を断る今の 2 行は変えない。
    - 根の `.claude/settings.json` は、どの役にも読まれない（事実 2）。使わないと運用の文書に書く。断る行は足さない。
    - Andon のパッケージと `andon init` は、根の `.claude/` に何も置かない。

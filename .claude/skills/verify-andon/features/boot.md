@@ -19,7 +19,7 @@
   - 照らす条件 1: 地図の「Claude Code が断る頭（`gh pr merge`」。settings の deny の頭 `gh pr merge` を拒む
   - 照らす条件 2: 地図の「`pkill -f`）は `forbidden`」。フックが断る `pgrep -f`・`pkill -f`（wrapper の形を含む）を拒む
   - 照らす条件 3: 地図の「`-f` の無い `pgrep -x` は当たらない」。Claude Code が断らない形には当たらない
-- `bt-managed` managed settings の hook が `/opt/andon/hooks` を指す。見る道: 検証の担当だけ。
+- `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `package/settings.json`
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/extskills.go`、`package/skills/`、`package/gh-skills.txt`
@@ -50,7 +50,7 @@
 - **Cloudflare の tray を出す（`bt-tray-deploy`）。** ホストで動き、オーナーの Cloudflare のアカウントに触れるので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。`bin/bootstrap tray-deploy` の最後に `出した: 一覧の面 https://<一覧の面のホスト名>/ …` の行が出る。そのあと `projects/<slug>/` で打った `andon tray status` が `Cloudflare の tray のバージョン: …（届く）` を出す。手順は `docs/operate.md` §8 の Cloudflare の tray。
 - **ローカルの tray を読む。** `bt-tray` の行に控えの pid・実体・起動の時刻と、一覧の面の `GET /` の答えが出る。`ok   bt-tray` が見えれば、当てたパッケージで起動し直している。`note bt-tray` なら、パッケージに tray が無い。報告の `## Report` にそう書く。
 - **Codex の rules を引く（`bt-codex-rules`）。** `bt-codex-rules` の行に、引いた形ごとの答え（`gh pr merge 1 → forbidden` など）が出る。`pgrep -f x` と `pkill -f x` が `forbidden`、`pgrep -x hc` が `[]` で、`ok   bt-codex-rules` が見えれば動いた。`note bt-codex-rules` なら、セルに codex が無い。報告の `## Report` にそう書く。
-- **配った先を読む。** `bt-managed` と `bt-skills` の行に、hook の置き場と skill の symlink の先が出る。`ok   bt-managed` が見え、`bt-skills` に FAIL が無ければ動いた。
+- **配った先を読む。** `bt-managed` と `bt-skills` の行に、hook の置き場・managed settings の deny の行数・skill の symlink の先が出る。`ok   bt-managed` が見え、`bt-skills` に FAIL が無ければ動いた。
 
 - **報告の出し方を読む（`bt-tray-rules`）。** 当てる前と後で `andon tray status` の「上がった」の枚数を控える。Chief of Staff に、試しの課題の片付けを表つきで報告するよう頼み、返事を `hc read` で読む。返事が3行以下で `http://tray.` で始まる URL を持ち、枚数が1つ増えていれば動いた。表を返事に貼ったなら FAIL と書く。
 
