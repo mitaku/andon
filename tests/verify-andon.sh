@@ -1064,22 +1064,51 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0001 の置き場の記録に claude_code.interaction が 1 行あるのに' <<<"$jout" \
     || die "otel: レビュアーの課題の記録に interaction があるのに、出力に無い課題で落ちない（$jrc）: $jout"
   rm -rf "$to/T-0001-r1"
-  # ot-records は起動（00:03:00）より後の span の行だけを数える。前の起動の記録だけ（起動より前の文字列の時刻と、起動と同じ秒の数の時刻）では
-  # ok にせず、FAIL にもせず、未確認の 3 で終わる
+  # ot-records は、起動（00:03:00）より後で andon.issue・andon.role を持つ claude_code.llm_request の span の行だけを数える。
+  # 表の行の条件を 1 つずつ崩した記録（T-0001・T-0002 の両方に同じ崩れ）では ok にせず、FAIL にもせず、未確認の 3 で終わる
   totlp T-0001 t -; totlp T-0002 t -
+  rec_both() { local i; for i in T-0001 T-0002; do "$@" >"$to/$i/traces.jsonl"; done; }
+  # 前の起動の記録だけ（起動より前の文字列の時刻と、起動と同じ秒の数の時刻）
   tns='"1767225720000000000"' traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
   tns=1767225780500000000 traw claude_code.llm_request >"$to/T-0002/traces.jsonl"
   journey otel
-  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'まだ起動より後の claude_code.llm_request の記録が無い' <<<"$jout" \
-    || die "otel: 前の起動の記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（$jrc）: $jout"
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 't/T-0001: claude_code.llm_request を持つ行のうち、起動（2026-01-01T00:03:00Z）より後で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 1・' <<<"$jout" \
+    && grep -qF 't/T-0002: claude_code.llm_request を持つ行のうち、起動（2026-01-01T00:03:00Z）より後で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 1・' <<<"$jout" \
+    || die "otel: 前の起動の記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（照らす条件 ot-records 1。$jrc）: $jout"
   if grep -q '^FAIL' <<<"$jout"; then die "otel: 前の起動の記録だけの課題で落ちる: $jout"; fi
+  # 前に当てた commit c0ffee（00:00〜00:30）を検証する: 次に当てた 00:30 より後（00:40）の span だけの記録は数えない
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  # （T-0001 は文字列の 00:40:00、T-0002 は次に当てた時刻と同じ秒の数の 00:30:00.5）
+  tns='"1767228000000000000"' traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
+  tns=1767227400500000000 traw claude_code.llm_request >"$to/T-0002/traces.jsonl"
+  VERIFY_COMMIT=c0ffee journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF '次に当てた時刻（2026-01-01T00:30:00Z）より後の行 1・' <<<"$jout" \
+    && grep -qF 't/T-0002: claude_code.llm_request を持つ行のうち、起動（2026-01-01T00:03:00Z）より後で次に当てた時刻より前で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 0・次に当てた時刻（2026-01-01T00:30:00Z）より後の行 1・' <<<"$jout" \
+    || die "otel: 次に当てたあとの記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（照らす条件 ot-records 2。$jrc）: $jout"
+  if grep -q '^FAIL' <<<"$jout"; then die "otel: 次に当てたあとの記録だけの課題で落ちる: $jout"; fi
+  # 同じ間の記録（00:04:00）は、上の端があっても数える
+  rec_both traw claude_code.llm_request
+  VERIFY_COMMIT=c0ffee journey otel
+  grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" || die "otel: 前に当てた commit を検証するとき、その間の記録を数えない（$jrc）: $jout"
+  echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
+  # resource に andon.role が無い
+  rec_both echo '{"resourceSpans": [{"resource": {"attributes": [{"key": "andon.issue", "value": {"stringValue": "T"}}]}, "scopeSpans": [{"spans": [{"name": "claude_code.llm_request", "startTimeUnixNano": "1767225840000000000"}]}]}]}'
+  journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'andon.issue か andon.role の無い行 1・' <<<"$jout" \
+    || die "otel: andon.role の無い記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（照らす条件 ot-records 3。$jrc）: $jout"
+  # モデルの呼び出しの span が無い（interaction だけ）
+  rec_both traw claude_code.interaction
+  journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" \
+    && grep -qF 't/T-0001: claude_code.llm_request を持つ行のうち、起動（2026-01-01T00:03:00Z）より後で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 0・次に当てた時刻（無し）より後の行 0・andon.issue か andon.role の無い行 0・' <<<"$jout" \
+    || die "otel: モデルの呼び出しの無い記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（照らす条件 ot-records 4。$jrc）: $jout"
   # 前の起動の行（起動と同じ秒）と、起動より後の行が混じる課題 T-0002 だけを数え、前の起動の記録だけの T-0001 は数えない
+  tns=1767225780500000000 traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
   { tns=1767225780500000000 traw claude_code.llm_request; traw claude_code.llm_request; } >"$to/T-0002/traces.jsonl"
   journey otel
-  grep -qF 'ok   ot-records: 当てたあとに起動した 1 件の課題' <<<"$jout" && grep -qF 't/T-0001: 起動（2026-01-01T00:03:00Z）より後の claude_code.llm_request と andon.issue・andon.role を持つ行 0' <<<"$jout" \
-    || die "otel: 前の起動の記録だけの課題を ot-records に数えるか、起動より後の行のある課題を数えない（$jrc）: $jout"
+  grep -qF 'ok   ot-records: 当てたあとに起動した 1 件の課題' <<<"$jout" || die "otel: 前の起動の記録だけの課題を ot-records に数えるか、起動より後の行のある課題を数えない（$jrc）: $jout"
   # 同じ課題を当てたあとに 2 回起動した（00:03:00 と 00:20:00）: 最初の起動より後の行（00:04:00）を数える
-  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; traw claude_code.llm_request >"$to/T-0002/traces.jsonl"
+  rec_both traw claude_code.llm_request
   echo '{"at": "2026-01-01T00:20:00Z", "role": "worker", "profile": "claude", "issue": "T-0001"}' >>"$tkb/issues/T-0001/library/launches.jsonl"
   journey otel
   grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" || die "otel: 2 回起動した課題の、最初の起動より後の行を数えない（$jrc）: $jout"
@@ -1087,8 +1116,8 @@ EOF
   # 記録に user.email が残っている
   { traw claude_code.llm_request; echo '{"resourceSpans": [{"resource": {"attributes": [{"key": "user.email", "value": {"stringValue": "a@example.com"}}]}}]}'; } >"$to/T-0002/traces.jsonl"
   journey otel
-  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-records' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" \
-    || die "otel: 記録に user.email が残っているのに ot-records が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-records: ' <<<"$jout" && grep -qF 'に user.email が残っている' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" \
+    || die "otel: 記録に user.email が残っているのに ot-records が落ちない（照らす条件 ot-records 5。$jrc）: $jout"
   kill "$otpid" 2>/dev/null || true; wait "$otpid" 2>/dev/null || true
   rm -rf "$c/bin/curl" "$c/pkg/bin/andon" "$c/oteld" "$c/otlp" "$c/ws/projects/t" "$c/state/andon/otel/t"   # 後の場面が偽の受け口・andon・課題を拾わない
   ok "verify-andon: otel の道は、interaction のある課題を先に選んで ot-trace を ok にし、どの課題にも interaction がまだ無ければ未確認の 3 で終えて段の確かめも ok に数えず、トレースの形の崩れ・結び先の違い・出力に無い interaction・user.email では落ちる"
