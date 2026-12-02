@@ -2527,7 +2527,7 @@ EOF
     jrc=0 jout=
     [ "$live" = true ] || return 0
     printf '#!/bin/sh\n%s\n' "$1" >"$c/pkg/hooks/stop"; chmod +x "$c/pkg/hooks/stop"
-    jout=$(env PATH="$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/hk.XXXXXX")" VERIFY_RUN=verify-selftest \
+    jout=$(env PATH="$(dirname "$andon"):$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/hk.XXXXXX")" VERIFY_RUN=verify-selftest \
       VERIFY_PACKAGE="$c/pkg" ANDON_MANAGED_SETTINGS="$c/managed.json" bash "$skill/scripts/journeys/hooks.sh" 2>&1) || jrc=$?
   }
   # hkcase <通すパターン> <止めるパターン>: 段が渡すトランスクリプトのパスで通すか止めるかを決める偽のフックで回す。
