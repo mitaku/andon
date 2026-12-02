@@ -40,7 +40,7 @@
       "enum": ["small", "medium", "large"]
     },
     "acceptance": {
-      "description": "Numbers of the acceptance criteria the issue must meet, comma-separated without spaces and spelled as the report's acceptance[].id (A4,A13). The Chief of Staff writes it when cutting the issue (ADR-0035). andon issue submit refuses while the report has no acceptance[] row for one of them, and refuses a malformed value. Missing: the issue names no criteria and nothing is checked.",
+      "description": "Numbers of the acceptance criteria the issue must meet, comma-separated without spaces (4,13). They are matched against the report's acceptance[].id by number: A followed only by digits reads as the digits alone (A4 and 4 are the same, A04 and A4 are not). The Chief of Staff writes it when cutting the issue (ADR-0035). andon issue submit refuses while the report has no acceptance[] row for one of them, and refuses a malformed value. Missing: the issue names no criteria and nothing is checked.",
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$"
     },
