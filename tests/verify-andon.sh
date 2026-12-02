@@ -380,13 +380,25 @@ tmp_skip() {
   done
 }
 worktree_tree() {
-  local idx
-  local -a skip=()
+  local idx p rc
+  local -a skip=() add=()
   [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
   idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
   tmp_skip "$1"
+  # 無視されている置き場（tests/isolation が info/exclude に書く写しの tests/.task-tmp）は git add -A がもともと下を読まないので、外す
+  #   pathspec を渡さない。無視されているパス（親が無視されているものも）を exclude の pathspec で名指すと、git add は無視されたパスを
+  #   並べて終了コード 1 で終わる（git 2.43.0）
+  for p in "${skip[@]}"; do
+    rc=0
+    git -C "$1" check-ignore -q -- "./${p#':(exclude,top,literal)'}" || rc=$? # ./: 名前の頭の : を pathspec の印に読ませない
+    case $rc in
+      0) ;;
+      1) add+=("$p") ;;
+      *) die "$1 で ${p#':(exclude,top,literal)'} が無視されているかを読めない（git check-ignore の終了コード $rc）" ;;
+    esac
+  done
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
-  env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${skip[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
+  env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${add[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
 }
 # 今の木の読み方が何も見ていないことを避ける。試しの repo で、commit していない変更（index・作業ツリー・未追跡・消したファイル）を全部数え、
@@ -437,6 +449,21 @@ for g in 'g*:gz' 'g?:gz' 'g[x]:gx'; do
   [[ "$got" == "edited gone ${g#*:} staged untracked " ]] || die "一時ディレクトリの根（${g%%:*}）の名前をワイルドカードとして読み、隣の ${g#*:} を外すか、根の下を数える: $got"
   rm -rf "$wt/${g%%:*}" "$wt/${g#*:}"
 done
+# 一時ディレクトリの根が無視されているとき（tests/isolation は写しの tests/.task-tmp を info/exclude に書いて TMPDIR に置く）も落ちず、
+#   根の下を数えない。根そのものが無視されている・親が無視されている・親は無視されているが根は ! で戻している、の3つ
+cp "$wt/.git/info/exclude" "$tmp/wt-exclude"
+mkdir -p "$wt/tmproot/sub" && echo x >"$wt/tmproot/sub/f" && echo x >"$wt/tmproot/keep"
+for c in 'tmproot/:tmproot:edited gone staged untracked ' 'tmproot/:tmproot/sub:edited gone staged untracked ' \
+  'tmproot/*,!tmproot/sub/:tmproot/sub:edited gone staged untracked '; do
+  pat=${c%%:*} c=${c#*:}
+  cp "$tmp/wt-exclude" "$wt/.git/info/exclude" && tr ',' '\n' <<<"$pat" >>"$wt/.git/info/exclude"
+  git -C "$wt" check-ignore -q tmproot/keep || die "試しの repo で exclude の $pat が tmproot/keep を無視しない（自分の確かめが何も見ない）"
+  wttree=$(TMPDIR=$wt/${c%%:*} worktree_tree "$wt" "$tmp/wt-snap2")
+  got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+  [[ "$got" == "${c#*:}" ]] || die "exclude が $pat のとき、一時ディレクトリの根（${c%%:*}）で今の木が ${c#*:}を並べない: $got"
+done
+cp "$tmp/wt-exclude" "$wt/.git/info/exclude"
+rm -rf "$wt/tmproot"
 obj_env=()
 # 名指しの確かめが何も見ていないことを避ける（地図の写しは要らない。読んだ対で確かめる）
 gaps=$(named_gaps $'internal/issue/resume.go\ndocs/contract.md' '')
