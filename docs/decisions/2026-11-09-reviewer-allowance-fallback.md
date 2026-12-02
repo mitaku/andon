@@ -2,6 +2,7 @@
 
 - 日付: 2026-11-09
 - 出典: オーナーの依頼（2026-11-09。andon の次の手のレクチャー §3.D）・課題 A-0005。pullfrog の示唆（レビュー役は、プロバイダの枠が尽きたら別のモデルへ逃げる口を持つ）
+- 覆された（一部。付け替え先を 2 つの対で決めることと、キー `fallback` を機械が読まないとしたこと）: [2026-12-02-adr-0070-reviewer-harness-per-cell.md](2026-12-02-adr-0070-reviewer-harness-per-cell.md)
 
 dispatcher が見回りで、`doing` のレビュアーの子課題の端末が `error` で、文が使用量の上限（[dispatcher.md](../dispatcher.md) §2.4 の「待っても直らない」側。`usage limit`・`quota`・`billing` など）に当たるのを見たら:
 
