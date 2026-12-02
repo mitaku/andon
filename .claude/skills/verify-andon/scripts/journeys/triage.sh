@@ -97,6 +97,33 @@ step "tr-not-cos: 担当の端末 tw が、印を書く判定を当てる" env H
     && ok "tr-not-cos: 担当の端末の apply は、Chief of Staff の端末だけと言って断り、課題も記録も増やさない" \
     || fail "tr-not-cos: 断った理由が違うか、断ったのに課題か記録が増えた"; }
 
+# tr-guard: 判断の person が足すオーナーの課題と同じタイトルの課題が、問いの置き場を読めない（questionsBroken）か、kanban ask の断る
+# 問いの要素（mapping でない要素。kanban show はその要素を飛ばして問いが無いと見せる）を持つと、Chief of Staff の端末でも当てる前に断る。
+# 片付けると、続く tr-later の apply が当たる
+g=$("$kanban" add "$run の外の窓口を決めるか（オーナーの判断待ち）")
+gq=$tmp/project/kanban/issues/$g/questions.yaml
+n0=$(count) r0=$(recs)
+printf ':\n' >"$gq"
+echo "  | $g の kanban show: $("$kanban" show "$g" --json | jq -c '{questions, questionsBroken}')"
+step "tr-guard: 同じタイトルの課題 $g の問いの置き場が読めないまま、Chief of Staff（tc）が当てる" "$andon" triage apply "$t1" \
+  && fail "tr-guard: 問いの置き場が読めない同じタイトルの課題があるのに当てた" \
+  || { grep -qF "同じ問いのオーナーの課題 $g の問いを読めない" "$tmp/step.out" \
+    && ok "tr-guard: 同じタイトルの課題 $g の問いの置き場が読めないと、その課題と理由を言って断る" \
+    || fail "tr-guard: 同じタイトルの課題 $g の問いを読めないと言って断らない"; }
+printf -- '- x\n' >"$gq"
+echo "  | $g の kanban show: $("$kanban" show "$g" --json | jq -c '{questions, questionsBroken}')"
+step "tr-guard: 同じタイトルの課題 $g の問いの要素が壊れたまま、Chief of Staff（tc）が当てる" "$andon" triage apply "$t1" \
+  && fail "tr-guard: 問いの要素が壊れた同じタイトルの課題があるのに当てた" \
+  || { grep -qF "同じ問いのオーナーの課題 $g の問いの要素を kanban ask が断る" "$tmp/step.out" \
+    && ok "tr-guard: 同じタイトルの課題 $g が kanban ask の断る問いの要素を持つと、その課題と理由を言って断る" \
+    || fail "tr-guard: 同じタイトルの課題 $g と kanban ask が断ることを言って断らない"; }
+[ "$(count)" = "$n0" ] && [ "$(recs)" = "$r0" ] \
+  && ok "tr-guard: 断った 2 回の apply は、課題も記録も増やさない" \
+  || fail "tr-guard: 断った apply が課題か記録を増やした"
+# 壊した置き場を残すと、続く andon waiting list が読めない警告を出して tr-later の読みを崩すので、消してから片付ける
+rm -f "$gq"
+"$kanban" done "$g" >/dev/null || fail "tr-guard: 同じタイトルの課題 $g を片付けられない"
+
 # tr-later・tr-call: Chief of Staff の端末で当てる。理由のある判断と手作業は置いてある行、false の判断は呼ぶ行になる
 step "tr-later: Chief of Staff（tc）が当てる" "$andon" triage apply "$t1"
 rec=$(ls "$tmp/project/kanban/library/triage/"*-"$t1".json 2>/dev/null | sed -n 1p)
@@ -116,6 +143,27 @@ echo "  waiting: $(row "$i1") $(row "$i2") $(row "$i3")"
   && ! "$kanban" show "$i2" --json | jq -e '.issue | has("later") or has("later_until")' >/dev/null \
   && ok "tr-call: later が false の判断は、オーナーの課題 $i2 が印を持たず、呼ぶ行（call: true）になる" \
   || fail "tr-call: later が false の判断が呼ぶ行にならないか、印を持つ"
+
+# tr-handset: 手作業の person で、kanban add のあとの kanban set（who=person と印）が落ちると、apply は足した課題の id と、印を書き直す
+# kanban set の command を案内に出す。案内の command を打つと、課題は who: person と印を持つ。set だけを落とす偽の kanban を PATH の先頭に置く
+t3=$("$kanban" add "$run の印を書けないトリアージ" --profile claude)
+mkdir -p "$(lib "$t3")" && cp "$(lib "$t1")/items.json" "$(lib "$t3")/"
+hq="$run の外のサービスの画面で別の設定を変える" ho="画面は 'オーナー' のアカウントにだけある"
+jq -n --arg k3 "$k3" --arg q "$hq" --arg o "$ho" --arg w "$why" '{goal: "検証", collected: "2026-11-25T00:00:00Z", items: [
+  {key: $k3, decision: "person", reason: "オーナーの手がいる", question: $q, only_owner: $o, later: $w}]}' >"$(lib "$t3")/decisions.json"
+mkdir -p "$tmp/setfail"
+printf '#!/bin/sh\n[ "$1" = set ] && [ "$3" = who=person ] && exit 3\nexec "%s" "$@"\n' "$kanban" >"$tmp/setfail/kanban" && chmod +x "$tmp/setfail/kanban"
+step "tr-handset: kanban set の落ちる kanban で、Chief of Staff（tc）が手作業の判定を当てる" env PATH="$tmp/setfail:$PATH" "$andon" triage apply "$t3"
+h=$(sed -n 's/.*課題 \([A-Z][A-Z]*-[0-9][0-9]*\) は足した。.*/\1/p' "$tmp/step.out" | sed -n 1p)
+retype=$(sed -n 's/.*、\(kanban set .*\) を打ち直して.*/\1/p' "$tmp/step.out" | sed -n 1p)
+echo "  | 足した課題: ${h:-無し}。案内の command: ${retype:-無し}"
+[ -n "$h" ] && "$kanban" show "$h" --json | jq -e --arg q "$hq" '.issue.title == $q and (.issue.who // "") != "person"' >/dev/null \
+  && ok "tr-handset: kanban set が落ちると、apply は足した課題 $h を名指す" \
+  || fail "tr-handset: kanban set が落ちても、足した課題の id を言わない"
+[ -n "$h" ] && [ -n "$retype" ] && bash -c "$retype" >/dev/null \
+  && "$kanban" show "$h" --json | jq -e --arg o "$ho" --arg w "$why" '.issue.who == "person" and .issue.only_owner == $o and .issue.later == $w' >/dev/null \
+  && ok "tr-handset: 案内の kanban set を打つと、課題 $h が who: person と印 only_owner・later を持つ" \
+  || fail "tr-handset: 案内の kanban set を打っても、who: person と印が揃わない"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"

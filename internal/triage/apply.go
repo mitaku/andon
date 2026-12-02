@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -353,6 +354,7 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 	if err := json.Unmarshal([]byte(out), &issues); err != nil {
 		return fail("kanban を読めない")
 	}
+	var lint []string
 	for _, t := range issues {
 		key, ok := titles[t.Title]
 		if !ok || t.Status == "done" {
@@ -364,15 +366,44 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		}
 		var show struct {
 			Questions []json.RawMessage `json:"questions"`
+			Broken    string            `json:"questionsBroken"`
 		}
 		if err := json.Unmarshal([]byte(out), &show); err != nil {
 			return fail("課題を読めない: %s", t.ID)
 		}
+		// 問いが読めないと questions は null になる。問いが無いと読むと、その関数がこの課題に問いを置こうとして途中で止まる。
+		if show.Broken != "" {
+			return fail("同じ問いのオーナーの課題 %s の問いを読めない（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, show.Broken, key)
+		}
 		if len(show.Questions) > 0 {
 			return fail("同じ問いのオーナーの課題 %s がもう問いを持っている（その課題を仕分けるか、question を変える）: %s", t.ID, key)
 		}
+		// kanban show は mapping でない要素を飛ばして questions を空で返すが、kanban ask はその要素で断る。kanban lint で見る。
+		if lint == nil {
+			if lint, err = l.lintProblems(); err != nil {
+				return err
+			}
+		}
+		if i := slices.IndexFunc(lint, func(p string) bool { return strings.HasPrefix(p, t.ID+": questions.yaml entry ") }); i >= 0 {
+			return fail("同じ問いのオーナーの課題 %s の問いの要素を kanban ask が断る（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, lint[i], key)
+		}
 	}
 	return nil
+}
+
+// lintProblems は kanban lint --json の problems を返す。lint は問題があると終了コード 1 で終わるので、出力が読めれば通す。
+func (l *ledger) lintProblems() ([]string, error) {
+	c := exec.Command(l.cli, "lint", "--json")
+	c.Env = append(os.Environ(), "KANBAN_ROOT="+l.root)
+	c.Stderr = os.Stderr
+	out, _ := c.Output() // 終了コード 1 でも出力を読む。読めなければ下で断る
+	var v struct {
+		Problems []string `json:"problems"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil || v.Problems == nil {
+		return nil, fail("kanban を読めない（kanban lint --json）")
+	}
+	return v.Problems, nil
 }
 
 func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int) (string, []string, error) {
@@ -480,9 +511,65 @@ func (l *ledger) addHandWork(it item) (string, error) {
 		}
 	}
 	if _, err := l.kanban("", args...); err != nil {
-		return "", err
+		// トリアージの apply は打ち直せない（記録が先に置かれる）。足した課題は who: person を持たないので、印は手で書き直す。
+		quoted := make([]string, len(args))
+		for i, a := range args {
+			quoted[i] = shellArg(a)
+		}
+		return "", fail("%s（課題 %s は足した。トリアージの apply は打ち直さず、kanban %s を打ち直して who: person と印を書く）", visible(err.Error()), newID, strings.Join(quoted, " "))
 	}
 	return newID, nil
+}
+
+// shellArg は案内に出す command の引数を、そのまま貼って打てる形にする（空白や記号を含めば単引用符で包む）。
+// 制御文字（CR など）を含めば、貼ると端末が Enter や改行に読むので、$'…' の中に \r・\xHH で書く。
+func shellArg(s string) string {
+	if strings.ContainsFunc(s, isControl) {
+		var b strings.Builder
+		b.WriteString("$'")
+		for _, r := range s {
+			switch {
+			case r == '\\' || r == '\'':
+				b.WriteString(`\` + string(r))
+			case isControl(r):
+				b.WriteString(controlEscape(r))
+			default:
+				b.WriteRune(r)
+			}
+		}
+		return b.String() + "'"
+	}
+	if s != "" && !strings.ContainsAny(s, " '\"\\$`;&|<>()*?[]{}~#!") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
+func controlEscape(r rune) string {
+	switch r {
+	case '\r':
+		return `\r`
+	case '\n':
+		return `\n`
+	case '\t':
+		return `\t`
+	}
+	return fmt.Sprintf(`\x%02x`, r)
+}
+
+// visible は誤りの文の制御文字を \r・\xHH の形にする（値の CR を端末にそのまま出さない）。
+func visible(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if isControl(r) {
+			b.WriteString(controlEscape(r))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // groupBrief は fix と bundle の依頼書を組む。束ねた項目は同じ brief を写していることが多いので、同じ brief は1回だけ書く。
