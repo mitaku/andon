@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -22,6 +23,9 @@ func parseDoc(data []byte) (*doc, error) {
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, err
 	}
+	if err := checkAliases(&root); err != nil {
+		return nil, err
+	}
 	if root.Kind == 0 {
 		root = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	}
@@ -33,6 +37,44 @@ func parseDoc(data []byte) (*doc, error) {
 		return nil, errors.New("not a mapping")
 	}
 	return &doc{root: &root, m: m}, nil
+}
+
+// maxAliasGrowth caps what aliases add to a document when it is opened in full (kanban list --json and
+// show --json write each alias out as the value it names). Without aliases a document is no bigger than its
+// file; nested aliases of a few hundred bytes open into megabytes, and an alias inside its own anchor never
+// ends. A document whose aliases add more is unreadable, as one that doesn't parse.
+const maxAliasGrowth = 64 << 10
+
+var errAliasGrowth = fmt.Errorf("aliases expand past %d bytes when opened", maxAliasGrowth)
+
+// checkAliases walks n as value() opens it and fails once the nodes reached through aliases (one byte each,
+// plus their text) pass maxAliasGrowth. The count bounds the walk, loops included.
+func checkAliases(n *yaml.Node) error {
+	grown := 0
+	var walk func(n *yaml.Node, viaAlias bool) bool
+	walk = func(n *yaml.Node, viaAlias bool) bool {
+		if n == nil {
+			return true
+		}
+		if n.Kind == yaml.AliasNode {
+			return walk(n.Alias, true)
+		}
+		if viaAlias {
+			if grown += 1 + len(n.Value); grown > maxAliasGrowth {
+				return false
+			}
+		}
+		for _, c := range n.Content {
+			if !walk(c, viaAlias) {
+				return false
+			}
+		}
+		return true
+	}
+	if !walk(n, false) {
+		return errAliasGrowth
+	}
+	return nil
 }
 
 func newDoc() *doc {

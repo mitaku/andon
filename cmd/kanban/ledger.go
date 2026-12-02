@@ -460,8 +460,14 @@ func readTask(root, id string) (*task, error) {
 		return nil, err
 	}
 	file := filepath.Join(dir, issueFileName)
-	if !exists(file) {
+	// Lstat, not Stat: a link (one that points nowhere too) would read a file outside kanban/.
+	switch fi, err := os.Lstat(file); {
+	case os.IsNotExist(err):
 		return nil, fail("no issue %s", id)
+	case err != nil:
+		return nil, err
+	case !fi.Mode().IsRegular():
+		return nil, fail("%s/%s is a symbolic link or not a file; kanban reads only inside kanban/", id, issueFileName)
 	}
 	d, err := readDoc(file)
 	if err != nil {
