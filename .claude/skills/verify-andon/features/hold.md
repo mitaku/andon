@@ -67,7 +67,6 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
 
 - 止めの読み方は、`hold` を消した端末が課題の `agent` に書かれた端末かで決まる。担当の端末を `agent` にしないで消させると、止めが外れたと読まれ `hd-worker` が落ちる。道は担当に `kanban start` で受け持たせる。
 - 担当が `hold` を消せていなければ `FAIL hd-worker: 担当が hold を消せていない` が出る。`hold` の欄が埋まったままだと gate はそれだけで wait を返し、担当が消した止めの読み方を通らないので、ok にしない。
-- 「動かし方」の節は 4KB 未満に保つ。`tests/verify-andon.sh` はこの節を `sed | grep -q` で読み、節が大きいと pipefail の下で sed が SIGPIPE で落ちて、検査が「drive.sh を名指さない」と誤って落ちる。細かい話は落とし穴に書く。
 - 担当が消した行と Chief of Staff が外した行は、どちらも `log.jsonl` に `"hold":null` で残る。外したかは値でなく、最後に変えた行の `by` で読む。
 - 印を書くのは、gate が今の commit を渡しているとき（印が緑か、この回の gate の判定が approve・needs_human）だけ。偽の PR の印を緑にしないと、`andon issue hold` は「まだ渡していないので印は書かない」と返し、`hd-hold` が落ちる。
 - 検証の担当は、セルの本物の課題に `andon issue hold`・`unhold`・`andon issue gate` を打たない。本物の PR の印と、Chief of Staff の止めを書き換える。

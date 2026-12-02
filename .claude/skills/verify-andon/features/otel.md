@@ -8,8 +8,13 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 見るファイル: `internal/otel/serve.go`、`internal/otel/env.go`
 - `ot-applied` 当てたあと、listen している受け口のプロセス（`/opt/andon/bin/andon otel serve`）の実体が当てたパッケージで（`/proc/<pid>/exe` が `(deleted)` でない）、起動の時刻が最後に当てた時刻より後。`image/apply-main.sh` の apply と revert が受け口を止め、打ち直した boot が当てたパッケージで起動し直す。見る道: 検証の担当だけ。
   - 見るファイル: `image/apply-main.sh`
-- `ot-records` 当てたあとに起動した Claude Code の担当の課題の `traces.jsonl` に `claude_code.llm_request` の span があり、resource 属性に `andon.issue` と `andon.role` があり、`user.email` を持つ行が無い。見る道: 検証の担当だけ。
+- `ot-records` 当てたあとに起動した Claude Code の担当の課題の `traces.jsonl` に、その課題を当てたあとに最初に起動した時刻より後で、次に当てた時刻より前の `claude_code.llm_request` の span があり、resource 属性に `andon.issue` と `andon.role` があり、`user.email` を持つ行が無い。見る道: 検証の担当だけ。
   - 見るファイル: `internal/otel/otel.go`、`internal/otel/env.go`、`internal/otel/prune.go`、`package/templates/`
+  - 照らす条件 1: 地図の「最初に起動した時刻より後」。span がどれも起動より前か起動と同じ秒の行は数えない
+  - 照らす条件 2: 地図の「次に当てた時刻より前」。検証する commit のあとに別の commit を当てていれば、その時刻より後の span だけの行は数えない
+  - 照らす条件 3: 地図の「resource 属性に `andon.issue` と `andon.role` があり」。どちらかの無い行は数えない
+  - 照らす条件 4: 地図の「`claude_code.llm_request` の span があり」。モデルの呼び出しの span の無い行は数えない
+  - 照らす条件 5: 地図の「`user.email` を持つ行が無い」。`user.email` を持つ行があれば落ちる
 - `ot-codex` 当てたあとに Codex のプロファイル（`codex`・`codex-review`）で起動した課題の置き場に、Codex の記録（`traces.jsonl` か `logs.jsonl`）が 1 行以上あり、resource 属性に `andon.issue` と `andon.role` があり、`user.email` と `codex.tool_result` の `output` を持つ行が無い。見る道: 検証の担当だけ。
   - 見るファイル: `internal/otel/env.go`、`internal/otel/otel.go`、`package/templates/codex.md`、`package/templates/codex-review.md`
 - `ot-restart` 受け口を止めてから担当を起動すると、起動が通り、起動のあと受け口が listen している。その担当の端末を片付けたあとも listen している。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -78,6 +83,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 ## 落とし穴
 
 - 置き場の記録は、担当が 1 ターン以上動いて Claude Code が送ったあとにできる。起動した直後に読むと記録が無く、`ot-records` は未確認になる。壊れに数えない。
+- `ot-records` は、`ot-codex` と同じく起動より後の時刻（span の `startTimeUnixNano`）の行だけを数える。同じ課題の前の起動の記録だけが置き場に残っていても数えず、未確認になる。起動の記録の時刻は秒までなので、起動と同じ秒の span も数えない。前に当てた commit を検証するときは、次に当てた時刻より後の span も数えない（次に当てたあとに起動し直した記録は、次の commit の記録）。`user.email` は前の行も含めてファイルの全部を見る。
 - Claude Code は interaction の span（`claude_code.interaction`）をターンの終わりに送る。モデルの呼び出し（`claude_code.llm_request`）はターンの途中から届くので、最初のターンの途中の課題は `ot-records` に数えられても、置き場の記録に interaction がまだ無い。数えた課題のどれもがそうなら、`ot-trace` は未確認になる。壊れに数えない。
 - `ot-records` は Codex の起動を数えない（Codex は `ot-codex` が読む）。Codex の送る中身は、`codex-review` で起動したレビュアーをセルで動かして確かめた（記録が課題に結ばれ、`user.email` と `codex.tool_result` の `output` を持つ行が無い）。Codex のバージョンが上がると送る中身が変わりうるので、バージョンを上げたあとは `ot-codex` を読み直す。Codex の記録が無いことは、`ot-codex` の `note` として報告に書き、壊れには数えない。
 - `project.json` の `otel.enabled` が `false` のプロジェクトでは、記録が無いのが正しい。読む前に `project.json` を見る。

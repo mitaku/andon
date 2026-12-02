@@ -94,27 +94,47 @@ else
   echo "note ot-codex: 当てたあとに Codex で起動した課題の記録が無い（Codex の起動が無いか、送っていない・結べていない）。受け入れ条件 17 のとおり、その事実を報告に書く"
 fi
 
-# ot-records: 当てたあとに Claude Code のプロファイル（codex でない）で起動した課題ごとに、置き場の traces.jsonl を読む
+# ot-records: 当てたあとに Claude Code のプロファイル（codex でない）で起動した課題ごとに、置き場の traces.jsonl を読む。
+# 数えるのは ot-codex と同じく、その課題を当てたあとに Claude Code で最初に起動した時刻より後の時刻（span の startTimeUnixNano）を持つ
+# claude_code.llm_request の span がある行だけ（同じ課題の前の起動の行で ok にしない）。起動の記録の時刻は秒までなので、起動と同じ秒の
+# span は前の起動のものと見分けられず、数えない（次の秒の頭から数える）。検証する commit のあとに別の commit を当てていれば、
+# その時刻（秒まで）より前の span だけを数える（次に当てたあとに起動し直した記録で ok にしない）。user.email は、前の行も含めてファイルの全部を見る。
+# records_kind は、claude_code.llm_request の span を持つ行ごとに、数える行（in）・resource に andon.issue か andon.role が無い行（noattr）・
+# span がどれも起動より前か同じ秒の行（early）・それ以外（次に当てた時刻より後。late）のどれかを出す。$t・$u はナノ秒で、$u が 0 なら上の端は無い。
+# 壊れた行・span の形でない行は飛ばして数える（途中の 1 行で数えるのをやめない）
+records_kind='fromjson? | .resourceSpans[0]? | objects
+  | [.scopeSpans[]?.spans[]? | objects | select(.name == "claude_code.llm_request") | ((.startTimeUnixNano // 0) | (tonumber? // 0))] as $ts
+  | select($ts | length > 0)
+  | if ((.resource.attributes // []) | map(.key?) | (index("andon.issue") == null or index("andon.role") == null)) then "noattr"
+    elif any($ts[]; . >= $t and ($u == 0 or . < $u)) then "in"
+    elif all($ts[]; . < $t) then "early"
+    else "late" end'
+u=0
+if [ -n "$a_until" ]; then u=$(date -u -d "$a_until" +%s 2>/dev/null)000000000 || { echo "note ot-records: 次に当てた時刻 $a_until が読めない"; exit 3; }; fi
 lines=$(since "$ws"/projects/*/kanban/issues/*/library/launches.jsonl | jq -c 'select(.profile | test("codex") | not)')
 n=$(grep -c . <<<"$lines" || true)
 echo "-- ot-records: 当てたあとに Claude Code で起動した課題の起動 $n 件"
 [ "$n" -gt 0 ] || { echo "note 当てたあとに Claude Code の担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
 seen=0 seenl=()
-while IFS=$'\t' read -r kanban id; do
+prev=
+while IFS=$'\t' read -r kanban id at; do
   [ -n "$id" ] || continue
+  [ "$kanban/$id" != "$prev" ] || continue # 同じ課題は最初の起動の時刻で数える（並びは課題ごとに時刻の順）
+  prev=$kanban/$id
   slug=$(basename "$(dirname "$kanban")")
+  t=$(date -u -d "$at" +%s 2>/dev/null) || { echo "  | $slug/$id: 起動の時刻 $at が読めない"; continue; }
   f=$root/$slug/issues/$id/traces.jsonl
   [ -f "$f" ] || { echo "  | $slug/$id: 記録が無い（まだターンが無いか、受け口が止まっていた）"; continue; }
-  llm=$(jq -c 'select(.resourceSpans[0] | (.resource.attributes | map(.key) | (index("andon.issue") != null and index("andon.role") != null))
-    and ([.scopeSpans[].spans[].name] | index("claude_code.llm_request") != null))' "$f" 2>/dev/null | grep -c . || true)
+  kinds=$(jq -rR --argjson t "$((t + 1))000000000" --argjson u "$u" "$records_kind" "$f" 2>/dev/null)
+  llm=$(grep -cx in <<<"$kinds" || true) early=$(grep -cx early <<<"$kinds" || true) late=$(grep -cx late <<<"$kinds" || true) noattr=$(grep -cx noattr <<<"$kinds" || true)
   email=$(grep -c '"user.email"' "$f" || true)
-  echo "  | $slug/$id: claude_code.llm_request と andon.issue・andon.role を持つ行 $llm・user.email を持つ行 $email"
+  echo "  | $slug/$id: claude_code.llm_request を持つ行のうち、起動（$at）より後${a_until:+で次に当てた時刻より前}で andon.issue・andon.role を持つ行 $llm・起動より前か同じ秒の行 $early・次に当てた時刻（${a_until:-無し}）より後の行 $late・andon.issue か andon.role の無い行 $noattr・user.email を持つ行 $email"
   [ "$email" = 0 ] || fail "ot-records: $f に user.email が残っている"
-  if [ "$llm" -gt 0 ]; then seen=$((seen + 1)); tk=$kanban tid=$id; seenl+=("$kanban"$'\t'"$id"); fi
+  if [ "$llm" -gt 0 ]; then seen=$((seen + 1)); seenl+=("$kanban"$'\t'"$id"); fi
 done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
-  since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex") | not) | [$k, .issue] | @tsv'; done | sort -u)
+  since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex") | not) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
 [ "$fails" = 0 ] || exit 1
-[ "$seen" -gt 0 ] || { echo "note 当てたあとに起動した課題のどれにも、まだ claude_code.llm_request の記録が無い。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
+[ "$seen" -gt 0 ] || { echo "note 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い（前の起動の記録と、次に当てたあとの記録は数えない）。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
 ok "ot-records: 当てたあとに起動した $seen 件の課題の記録に claude_code.llm_request と andon.issue・andon.role があり、user.email が無い"
 
 # ot-trace: ot-records が数えた課題から、置き場の記録に interaction のある課題を先に選び、当てたパッケージの andon issue trace --otlp を打つ（読むだけ）。

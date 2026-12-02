@@ -84,6 +84,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   1. 最初のメッセージの依頼書の行の後ろに「セルの wiki の目録 `/workspace/wiki/index.md` の Entities と Topics の節を読み、課題に当たるページがあれば読む。」の1行がある。
   2. 担当が `/workspace/wiki/index.md` を読んだ。担当のセッションの記録（`issue.yaml` の `session` の id の `<CLAUDE_CONFIG_DIR>/projects/*/<session>.jsonl`）に、`wiki/index.md` を読む道具の呼び出しと、その結果（中身）がある。
   3. その読みで、確認を求める画面が出ていない。記録の結果が中身で、拒まれた・許可を待った跡が無く、画面に許可を問う枠が残っていない。
+  見た担当の許可モードを `evidence` に書く。確認を求めるかは許可モードで変わるので、どの許可モードで確認を求められなかったかを残す。許可モードは同じセッションの記録の `permissionMode` で読み（`grep -o '"permissionMode":"[^"]*"' <その記録> | sort | uniq -c`）、途中で変わっていれば、目録を読んだ呼び出しより前の行のうち一番近い `permissionMode` の値を書く。
   確認を求められたら壊れとして `fail` に書き、報告の `## Next` に「ADR-0061 決めたこと 12 の `--add-dir` を足さない判断を見直す」と書く（受け入れ条件 12）。レビュアーの最初のメッセージにこの行が無いことは `go test ./internal/dispatcher/` が見ているので、画面では見ない。
   - 検証の担当自身の最初のメッセージにも、条件を満たせばこの行がある。ほかに起動した担当が無ければ、自分の端末と自分のセッションの記録で確かめ、見たのが自分だと `evidence` に書く。
 
