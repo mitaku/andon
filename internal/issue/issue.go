@@ -198,7 +198,9 @@ func (c *ctx) previous() (*contract.Report, error) {
 }
 
 func (c *ctx) show(stdout io.Writer) error {
-	out := map[string]any{"id": c.id, "status": c.issue.Str("status"), "settings": ledger.SettingsFor(c.issue, c.reviewerList()), "report": nil}
+	// reviewer の無い課題は並びから規則の値を出す。並びを読めない理由は出さない（show の出力を stderr ごと JSON として読む呼び手がある。
+	// 理由は値を使う create・start・review-request が出す）
+	out := map[string]any{"id": c.id, "status": c.issue.Str("status"), "settings": c.settings(), "report": nil}
 	prev, err := c.previous()
 	if err != nil {
 		return err

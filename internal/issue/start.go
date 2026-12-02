@@ -331,9 +331,9 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 		case v == "" || settingValue[k](s) != v:
 			missing = append(missing, k)
 			args = append(args, "'"+k+"="+choices(k, candidates)+"'")
-		case k == "reviewer" && !slices.Contains(candidates, v):
-			// 候補に無い値（並びに無いレビュアー・担当と同じブランド）は、起動のあとでレビュアーを起動できないか数えられないので断る
-			// （ADR-0070 決めたこと 7）
+		case k == "reviewer" && !slices.Contains(candidates, v) && ledger.Brand(v) != ledger.Brand(p.Profile):
+			// 候補に無い別ブランドの値（並びに無いレビュアー）は断る（ADR-0070 決めたこと 7）。担当と同じブランドの値は断らない
+			// （あとで担当の profile を替えた課題。gate がそのレビューを数えないだけ。決めたこと 7 の「やらないこと」）
 			missing = append(missing, k+"（"+v+" が候補 "+strings.Join(candidates, "・")+" に無い）")
 			args = append(args, "'"+k+"="+choices(k, candidates)+"'")
 		case v == defaults[k] && !c.l.Trusted(rows, c.issue, k):
