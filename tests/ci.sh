@@ -243,6 +243,38 @@ grep -qxF '        id: scope' <<<"$job" && grep -qxF '          if [ -s "$RUNNER
   && grep -qxF '            echo "run=true" >>"$GITHUB_OUTPUT"' <<<"$job" || die "選ぶ step が、一覧が空でないとき run=true を出さない"
 ok "scope --isolation: 検査の土台では全部、tests/ の検査と置き場ではその検査、Go では smoke.sh を、job isolation が tests/isolation で回す"
 
+# 1e. scope --verify（tests/run --changed が verify-andon.sh を地図の形だけで回すか）: 文書と Go のテストだけなら shape、
+#     地図・道・地図が見るファイル・コード・tests/・知らないパスが1つでも混ざれば full
+depth() { printf '%s\n' "$@" | bash tests/lib/scope.sh --verify; }
+# AGENTS.md だけの PR と ADR だけの PR が、地図の深い段まで回して 8〜14 分待った形
+[ "$(depth AGENTS.md)" = shape ] || die "AGENTS.md だけで地図の深い段まで回す: $(depth AGENTS.md)"
+[ "$(depth docs/adr/0053-command-system.md)" = shape ] || die "ADR だけで地図の深い段まで回す: $(depth docs/adr/0053-command-system.md)"
+[ "$(depth docs/image.md docs/decisions/2026-11-21-x.md README.md README.ja.md CHANGELOG.md REVIEW.md SECURITY.md LICENSE)" = shape ] || die "人用の文書だけで full"
+[ "$(depth internal/issue/issue_test.go cmd/kanban/main_test.go workflow_test.go docs/image.md)" = shape ] || die "Go のテストと文書だけで full"
+[ "$(depth)" = shape ] || die "変更が無いのに full"
+for p in $skill/SKILL.md $skill/features/gate.md $skill/features/README.md $skill/scripts/drive.sh $skill/scripts/journeys/gate.sh \
+  .agents/skills/verify-andon tests/verify-andon.sh tests/lib/andon.sh tests/lib/kanban.sh tests/lib/andon-refs.sh tests/lib/scope.sh tests/run \
+  tests/andon-gate.sh internal/issue/issue.go cmd/andon/main.go internal/issue/testdata/x.json embed.go go.mod mise.toml package/hooks/stop \
+  tray/src/lib/upload-api.ts .github/workflows/tests.yml .claude/settings.json docs-new/x NEW.md NEW; do
+  [ "$(depth docs/image.md "$p")" = full ] || die "$p を含むのに地図の形だけにする"
+done
+# 地図の「変えたら動かすパス」と細かい機能の「見るファイル」は、どれも full（地図に文書を足したら、選び方も同じ PR で直させる）
+mapped=$(for f in $skill/features/*.md; do
+  [ "${f##*/}" = README.md ] && continue
+  sed -n '/^## 変えたら動かすパス$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p'
+  grep -E '^ *- 見るファイル:' "$f" | grep -oE '`[^`]+`' | tr -d '`'
+done | sed -e 's|/$|/x|' -e 's|\*|x|g' | sort -u)
+[ "$(grep -c . <<<"$mapped")" -gt 100 ] || die "地図のパスが $(grep -c . <<<"$mapped") 件しか読めない（読み方が壊れている）"
+for p in package/gate.json internal/gate/gate.go tray/src/lib/upload-api.ts package/skills/x; do
+  grep -qxF "$p" <<<"$mapped" || die "地図のパスの読み方が $p（変えたら動かすパスか見るファイル）を返さない"
+done
+while IFS= read -r p; do
+  [ "$(depth "$p")" = full ] || die "地図のパス $p だけで地図の形だけにする（地図が見るものを変えた変更は全部を回す）"
+done <<<"$mapped"
+# 判定の付いたあとも入力を終わりまで読む
+( set -o pipefail; { echo internal/x.go; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --verify >/dev/null ) || die "--verify が途中で抜けて前のコマンドが落ちる"
+ok "scope --verify: 文書と Go のテストだけなら verify-andon.sh は地図の形だけ、地図のパス $(grep -c . <<<"$mapped") 件・道・コード・知らないパスでは全部"
+
 # 2. run-tests: 1本ごとに出力をまとめ（混ざらない）、表を出し、落ちたものがあれば 1。skip は走らせない
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -385,6 +417,30 @@ set -e
 [ "$st" = 1 ] || die "run: 検査が落ちたのに run-tests の終了コード 1 を伝えない（exit $st）"
 grep -qF '| tests/x.sh | FAIL(3) |' "$r/b.out" || die "run: 2本目の表に検査の FAIL(3) が無い: $(cat "$r/b.out")"
 ok "run: 2本目は理由を1行出して1本目が終わるまで待つ。鍵は検査を待つ runner が持ち、検査に渡さない。終了コードは run-tests のまま"
+
+# 3b. run --changed: 変えたものが文書だけなら verify-andon.sh に ANDON_VERIFY_SHAPE=1 を渡し、コードが混ざれば渡さない。
+#     外から渡った値は打ち消す（全部の回と、コードを変えた回を軽くしない）。写しの repo で、受けた値を書く偽の verify-andon.sh を走らせる
+v="$tmp/vrun" vo="$tmp/vrun-out" # 鍵と出力は写しの repo の外に置く（中に置くと未追跡の変えたものに数えられる）
+mkdir -p "$v/tests/lib" "$vo"
+cp tests/run "$v/tests/run"
+cp tests/lib/run-tests.sh tests/lib/cpus.sh tests/lib/scope.sh tests/lib/image-scope.sh "$v/tests/lib/"
+printf '%s\n' 'echo "shape=${ANDON_VERIFY_SHAPE:-}" >"$VRUN_OUT"' >"$v/tests/verify-andon.sh"
+git -C "$v" init -q
+git -C "$v" -c user.name=t -c user.email=t@example.com add -A
+git -C "$v" -c user.name=t -c user.email=t@example.com commit -qm base
+vrun() { env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
+echo doc >"$v/AGENTS.md"
+rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: AGENTS.md だけで verify-andon.sh に地図の形だけを渡さない: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
+grep -qF 'verify-andon.sh は地図の形だけ（--shape）' "$vo/out" || die "run --changed: 地図の形だけにした理由の行が無い: $(cat "$vo/out")"
+grep -qF ': 1 個 → 走らせる: tests/verify-andon.sh' "$vo/out" || die "run --changed: 前提が崩れた: 変えたものが AGENTS.md の1個でない: $(cat "$vo/out")"
+mkdir -p "$v/internal/x" && echo 'package x' >"$v/internal/x/x.go"
+rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: コードが混ざっても（外から値を渡すと）地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
+grep -qF 'verify-andon.sh は地図の形だけ' "$vo/out" && die "run --changed: コードが混ざるのに地図の形だけの行を出す: $(cat "$vo/out")"
+rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run"
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run（全部）: 外から渡った値で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
+ok "run --changed: 文書だけなら verify-andon.sh に地図の形だけ（ANDON_VERIFY_SHAPE=1）を渡し、コードが混ざる回と全部の回では渡さない"
 
 # 4. isolation: 番兵に数千のファイルを書かれても、出力はフォルダごとの件数のまとめで1画面に収まり、全部の差分はファイルに残る。
 #    まとめに隠れずに、別の置き場への小さな書き込みと読んだファイルも出る。go test を偽の go に替えて、tests/isolation を回す。
