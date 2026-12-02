@@ -92,6 +92,7 @@
    | 8 | 文書の地図 | 表 1 つ。今の英語の Map の表をもとに、`model/` と ADR の入口（`docs/adr/README.md`）を足す | 今の README |
    | 9 | 開発と履歴 | テストの打ち方の 2 行。前身の kanban の番号 `Y-<数>` の説明（オーナーの決定 2026-11-08 で README に書くと決めた 1 行） | 今の README |
    | 10 | 貢献・脆弱性・ライセンス | 今のまま | 今の README |
+   → 2026-12-02 に、[ADR-0070](0070-reviewer-harness-per-cell.md) 決めたこと 20 が、節 6 の要るものの文を改めた。Codex のアカウントは必須でなくなり、「自分の Claude Code のアカウント。独立レビューには、Codex か Google のアカウントのどちらか」と書く（オーナーが決めた）。README の文は、その決定を実装する PR が直す。
 
    - README から落とすもの: 「ディレクトリ」の段（`package/` の中身の列挙。正は design.md §2.2 と [image.md](../image.md) で、地図の表から指す）。ADR の一覧（決めたこと 9）。英語の「Why a cell」の 1 段落（表にする）。
    - 図（Mermaid の最初の行）は、それぞれの README の先頭から 40 行以内に置く。
