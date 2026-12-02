@@ -3,6 +3,7 @@ package issue
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,6 +46,7 @@ type createPlan struct {
 	Next      string   `json:"next"`
 	slug      string   // 次の1手の --project に書くプロジェクト
 	reviewers []string // プロジェクトのレビュアーの並び（reviewer の既定と印）
+	filled    string   // command が規則の値で補った予約キー（渡していない。欄の照合では渡していないものとして扱う）
 }
 
 func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -130,6 +132,7 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if rerr != nil {
 		fmt.Fprintf(stderr, "andon issue create: %v\n", rerr)
 	}
+	filled := ""
 	if !settingsKept(profile) {
 		candidates := ledger.ReviewerCandidates(profile, rs)
 		if v, ok := vals["reviewer"]; ok && !slices.Contains(candidates, v) {
@@ -137,7 +140,7 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		if _, ok := vals["reviewer"]; !ok && vals["review"] == "on" {
 			v := ledger.RuleReviewer(profile, rs)
-			vals["reviewer"] = v
+			vals["reviewer"], filled = v, "reviewer"
 			keys = append(keys, "reviewer="+v)
 		}
 	}
@@ -151,6 +154,7 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	p := &createPlan{DryRun: dry, Title: title, Add: append(append([]string{"add"}, add...), "--", title), Keys: keys, reviewers: rs}
+	p.filled = filled
 	if err := p.run(l, stdin, stderr, brief, reasons); err != nil {
 		return refuse(exitFail, "%v", err)
 	}
@@ -199,8 +203,11 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 		if strings.TrimSpace(text) == "" {
 			return fmt.Errorf("依頼書（--brief %s）が空。< brief.md の付け忘れでないか。何も足していない", brief)
 		}
-		// 欄にだけ書いた値（渡し忘れた予約キー）を、欄の書き直しで黙って捨てない
-		if d := ledger.SettingsDropped(text, t, p.reviewers); len(d) > 0 && !settingsKept(t.Str("profile")) {
+		// 欄にだけ書いた値（渡し忘れた予約キー）を、欄の書き直しで黙って捨てない。command が補った値は渡していないものとして照らす
+		// （欄の Reviewer が規則の値と違えば、補った値で上書きせずに断る）
+		given := maps.Clone(t)
+		delete(given, p.filled)
+		if d := ledger.SettingsDropped(text, given, p.reviewers); len(d) > 0 && !settingsKept(t.Str("profile")) {
 			return fmt.Errorf("依頼書の ## Settings 欄に、渡していない予約キーの値がある（%s）。key=value で渡すか、欄から消す。何も足していない", strings.Join(d, "・"))
 		}
 	}

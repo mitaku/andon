@@ -113,3 +113,34 @@ func TestCreateRuleReviewerDefaults(t *testing.T) {
 		t.Fatalf("読めない並び: rc=%d err=%q %s", rc, errs, f.logged())
 	}
 }
+
+// 依頼書の欄にだけ書いた Reviewer（key=value で渡していない）は、規則の値で補って黙って上書きせず、ほかの予約キーと同じく断る。
+// 欄の値が規則の値と同じなら、渡し忘れでないので通す。
+func TestCreateRefusesReviewerOnlyInBrief(t *testing.T) {
+	f := newCreate(t)
+	f.project(`{"version":1,"project":{"title":"Sample site","prefix":"S"},"repos":["github.com/example/sample-site"],"chief_of_staff":{"reviewers":["codex-review","agy-review"]}}`, "owner@example.com")
+	for _, c := range []struct {
+		profile, line, want string // want が空なら通る
+		dry                 bool
+	}{
+		{"claude", "- Reviewer: agy-review ★", "依頼書の ## Settings 欄に、渡していない予約キーの値がある（- Reviewer: agy-review ★）", false},
+		{"claude", "- Reviewer: agy-review", "依頼書の ## Settings 欄に、渡していない予約キーの値がある（- Reviewer: agy-review）", false},
+		{"claude", "- Reviewer: agy-review", "依頼書の ## Settings 欄に、渡していない予約キーの値がある（- Reviewer: agy-review）", true},
+		{"codex", "- Reviewer: agy-review", "依頼書の ## Settings 欄に、渡していない予約キーの値がある（- Reviewer: agy-review）", false},
+		{"claude", "- Reviewer: codex-review", "", false},
+	} {
+		var out, errb bytes.Buffer
+		os.Remove(f.log)
+		args := []string{"Add the button", "--profile", c.profile, "--brief", "-", "review=on"}
+		if c.dry {
+			args = append(args, "--dry-run")
+		}
+		rc := Create(args, strings.NewReader("# x\n\n## Settings\n"+c.line+"\n"), &out, &errb)
+		switch {
+		case c.want != "" && (rc != exitFail || !strings.Contains(errb.String(), c.want) || strings.Contains(f.logged(), "kanban add")):
+			t.Errorf("%s %q dry=%v: 欄にだけ書いた値を断らない: rc=%d err=%q %s", c.profile, c.line, c.dry, rc, errb.String(), f.logged())
+		case c.want == "" && (rc != 0 || !strings.Contains(f.logged(), "reviewer=codex-review\n")):
+			t.Errorf("%q: 規則の値と同じ欄で断った: rc=%d err=%q %s", c.line, rc, errb.String(), f.logged())
+		}
+	}
+}
