@@ -92,7 +92,6 @@ func Build(env Env, id string, b []byte) ([]string, []string) {
 		name string
 		b    []byte
 	}{{digestFile, dj}, {htmlFile, html}, {messageFile, []byte(msg)}}
-	// 3つとも一時ファイルに書いてから置き換える（途中で落ちても、前の組の一部だけが新しくなる所を小さくする）
 	var paths []string
 	for _, f := range files {
 		p := filepath.Join(d, f.name)

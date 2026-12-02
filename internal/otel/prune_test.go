@@ -175,3 +175,28 @@ func TestPruneReportsErrorsAndContinues(t *testing.T) {
 		t.Errorf("失敗のあとの残りを片付けない（消した数 %d）", n)
 	}
 }
+
+// 前に片付けた時刻の印は、片付けが消すものに当たらない（古くても、上限が 0 でも残る）。
+func TestPruneKeepsStamp(t *testing.T) {
+	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	dir := filepath.Join(t.TempDir(), "sample-site")
+	stamp := filepath.Join(dir, stampName)
+	raw := filepath.Join(dir, "issues", "S-0001", "traces.jsonl")
+	put(t, stamp, 0, now.Add(-90*24*time.Hour))
+	put(t, raw, 10, now.Add(-90*24*time.Hour))
+	n, err := Prune(dir, now, Limits{Days: 30, MaxBytes: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 当たる場合があること: 同じ古さの生の記録は消える
+	if n != 1 || exists(raw) {
+		t.Fatalf("古い生の記録を消さない（消した数 %d）", n)
+	}
+	st, err := os.Stat(stamp)
+	if err != nil {
+		t.Fatalf("片付けが印を消した: %v", err)
+	}
+	if !st.ModTime().Equal(now.Add(-90 * 24 * time.Hour)) {
+		t.Errorf("片付けが印の時刻を変えた: %v", st.ModTime())
+	}
+}
