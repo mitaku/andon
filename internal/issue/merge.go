@@ -855,7 +855,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 		logf("の gate の記録に merged を書けない: %v", err)
 	}
 	logf("の PR %s をマージした（%s）", rep.PR, short12(view.MergeCommit.Oid))
-	if why := c.finishMerged(stderr); why != "" {
+	if why := c.finishHoldingIssueLock(stderr); why != "" {
 		c.askGate(res, contract.Question{
 			Kind: "irreversible", Question: fmt.Sprintf("%s（%s）はマージしたが片付けに失敗した。Chief of Staff が片付けるか", c.id, short(c.issue.Str("title"))),
 			Facts: []string{why, "PR " + rep.PR}, From: "gate",
@@ -865,7 +865,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 	return approveDone
 }
 
-func (c *ctx) finishMerged(stderr io.Writer) string {
+func (c *ctx) finishHoldingIssueLock(stderr io.Writer) string {
 	if err := allowed("finish", c.id, c.issue.Str("status")); err != nil {
 		return err.Error()
 	}

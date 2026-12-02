@@ -16,7 +16,7 @@ import (
 // 取れるまで待つ。dispatcher の控えの lock（lockState）とは別のファイル: dispatcher は見回りの間 lockState を持ったまま
 // andon issue finish を打つので、同じ lock だと finish が自分の呼び手を待って止まる。
 func lockIssues(slug string) (func(), error) {
-	path := filepath.Join(filepath.Dir(dispatcher.StatePath(slug)), slug+".issue.lock")
+	path := issueLockPath(slug)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fail("lock の置き場を作れない: %v", err)
 	}
@@ -29,6 +29,10 @@ func lockIssues(slug string) (func(), error) {
 		return nil, fail("lock が取れない: %v", err)
 	}
 	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil //nolint:errcheck // lock は Close でも外れる
+}
+
+func issueLockPath(slug string) string {
+	return filepath.Join(filepath.Dir(dispatcher.StatePath(slug)), slug+".issue.lock")
 }
 
 func withLockedIssue(id string, f func(*ctx) error) error {
