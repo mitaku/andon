@@ -791,7 +791,9 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   grep -qx 'bt_managed' "$rv/tests/verify-andon.sh" || die "repo の写しの控えに bt_managed を足せない（自分の確かめが何も見ない）"
   rvgit init -q && rvgit add -A && rvgit commit -qm base || die "repo の写しを commit できない"
   rvbase=$(rvgit rev-parse HEAD)
-  echo 'true # bt-managed' >>"$rv/$skill/scripts/journeys/boot.sh"
+  # 道の行は、道の振る舞いを変えない : の行を頭に足して変える（末尾に足すと道の終了コードが変わる）
+  sed -i '1a : bt-managed' "$rv/$skill/scripts/journeys/boot.sh"
+  grep -qx ': bt-managed' "$rv/$skill/scripts/journeys/boot.sh" || die "repo の写しの bt-managed の道の行を変えられない（自分の確かめが何も見ない）"
   sed -i '/^- `bt-managed` /,/^- `/{/^  - 照らす条件 /d}' "$rv/$skill/features/boot.md"
   ! cmp -s "$skill/features/boot.md" "$rv/$skill/features/boot.md" || die "repo の写しの bt-managed の照らす条件の表を消せない（自分の確かめが何も見ない）"
   rvgit commit -qam 'bt-managed の道を変える' || die "repo の写しの道の変更を commit できない"
