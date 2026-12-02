@@ -626,8 +626,7 @@ func brief(dir string) (string, []string) {
 // maxBriefBytes は依頼書を読む上限。超えた分は読まない（手作業の行に運ぶ本文は maxSteps 文字まで）。
 const maxBriefBytes = 1 << 20
 
-// readBrief は依頼書を読む。普通のファイルでなければ（FIFO・装置を指す symlink）読まない: 読むと止まるか際限なく読み、
-// andon waiting list と、それを呼ぶ dispatcher が止まる。上限を超えた分は読まず、末尾で切れた文字を落とす。
+// readBrief は依頼書を読む。普通のファイルでなければ読まない。上限を超えた分は読まず、末尾で切れた文字を落とす。
 func readBrief(path string) ([]byte, error) {
 	fh, err := openRegular(path)
 	if err != nil {

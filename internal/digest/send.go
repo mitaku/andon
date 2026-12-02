@@ -352,9 +352,8 @@ func writeAtomic(dst string, b []byte) error {
 }
 
 // plan は今回の送り先の行。先頭は files で、済んだ行は残す（同じ kind へ2度送らない）。
-// 済んでいない行は今の設定で作り直す。設定から消えた送り先は落とす。設定を読めないときは、送りそこねた行を落とさずに残す
-// （落とすと、Slack に届いていない期間が送ったことになる）。
-// 選んでいれば Cloudflare の tray の行（kind tray）を files の次に置く。選んだかを読めないときも、送りそこねた行は残す。
+// 済んでいない行は今の設定で作り直す。設定から消えた送り先は落とす。
+// 選んでいれば Cloudflare の tray の行（kind tray）を files の次に置く。選んだかを読めないときは、送りそこねた行を残す。
 func plan(old []Destination, to []delegate.DigestDestination, unread, remote, remoteUnread bool, now string) []Destination {
 	out := []Destination{{Kind: kindFiles, At: now, Error: notSent}}
 	done := map[string]bool{}

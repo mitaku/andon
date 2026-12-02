@@ -28,9 +28,7 @@ func (r *reader) estimates(o Options, last string, ids []string, byID map[string
 		if !ok || !in(d) || t.reviewer || t.profile == "chief-engineer" || t.raw.Str("who") == "person" {
 			continue
 		}
-		// 実働は期間に閉じたときまでで数える（閉じたあとに起動し直した作業を混ぜない）。打ち切るのは最後の列の行の位置で、
-		// 同じ秒にあとから書かれた行（todo に戻した行など）を混ぜない（dispatcher の結果の記録と同じ）。d は先に読んだ履歴で
-		// 決めたので、選ぶ行は d までのものに限る（読み直した履歴に、そのあと足された done の行があっても伸ばさない）
+		// 実働は期間に閉じたときまでで数える
 		upto := rows
 		if i, _, ok := ledger.LastStatusUntil(rows, id, last, d); ok {
 			upto = rows[:i+1]
