@@ -268,14 +268,7 @@ func (c *ctx) closeAndFinish(pr string, stderr io.Writer) string {
 			return "gate の問い " + name + " を閉じられない: " + err.Error()
 		}
 	}
-	if err := allowed("finish", c.id, c.issue.Str("status")); err != nil {
-		return err.Error()
-	}
-	if err := c.finishAfter(stderr, true); err != nil {
-		return err.Error()
-	}
-	c.writeBack(stderr) // done になってから。書けなくても finish は戻さない（ADR-0011 決めたこと 15）
-	return ""
+	return c.finishHoldingIssueLock(stderr)
 }
 
 type question struct {

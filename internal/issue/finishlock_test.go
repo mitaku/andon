@@ -2,6 +2,9 @@ package issue
 
 import (
 	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,5 +108,99 @@ func TestFinishHoldingIssueLockDoesNotWaitForItself(t *testing.T) {
 	}
 	if strings.Contains(got, "andon ") {
 		t.Errorf("片付けに andon を打った（別プロセスの finish は課題の鍵を待って止まる）: %q", got)
+	}
+}
+
+// merge と settle は課題の鍵を持ったまま、マージした課題を片付ける。片付けの道（approve・closeAndFinish）が
+// finishHoldingIssueLock を通ることと、internal/issue のどこも andon を別プロセスで打たないことを、ソースで見る。
+// 上のテストは finishHoldingIssueLock の中身を見て、これは呼び手を見る。
+func TestMergedIssuesFinishThroughHeldLock(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	callers := map[string]bool{"approve": false, "closeAndFinish": false}
+	parsed := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed++
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "finishHoldingIssueLock" {
+					if _, want := callers[fn.Name.Name]; want {
+						callers[fn.Name.Name] = true
+					}
+				}
+				if andonProcess(call) {
+					t.Errorf("%s の %s が andon を別プロセスで打つ（課題の鍵を持つ merge・settle から打つと、同じ鍵を待って止まる）", name, fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+	if parsed == 0 {
+		t.Fatal("internal/issue のソースを1つも読めない（この検査は何も見ていない）")
+	}
+	for fn, ok := range callers {
+		if !ok {
+			t.Errorf("%s がマージした課題を finishHoldingIssueLock で片付けていない（課題の鍵を持ったまま同じプロセスで片付ける）", fn)
+		}
+	}
+}
+
+// andonProcess は call が andon を別プロセスで起動する形か: exec か spawn の関数に "andon" の文字列を渡す呼び出しと、os.Executable()。
+func andonProcess(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	switch pkg.Name {
+	case "os":
+		return sel.Sel.Name == "Executable"
+	case "exec", "spawn":
+		for _, a := range call.Args {
+			if v, ok := a.(*ast.BasicLit); ok && v.Kind == token.STRING && (v.Value == `"andon"` || v.Value == "`andon`") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestAndonProcess(t *testing.T) {
+	for src, want := range map[string]bool{
+		`exec.Command("andon", "issue", "finish", id)`:        true,
+		`spawn.OutputIn(dir, nil, "", "andon", "issue", "x")`: true,
+		"exec.Command(`andon`, \"issue\")":                    true,
+		`os.Executable()`:                                     true,
+		`exec.Command("kanban", "done", id)`:                  false,
+		`fmt.Sprintf("andon issue %s", id)`:                   false,
+		`filepath.Join(dir, "andon", "stop-check")`:           false,
+	} {
+		e, err := parser.ParseExpr(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := andonProcess(e.(*ast.CallExpr)); got != want {
+			t.Errorf("andonProcess(%s) = %v, want %v", src, got, want)
+		}
 	}
 }

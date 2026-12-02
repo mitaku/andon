@@ -384,7 +384,7 @@ WorkerTakesFix ==
     /\ UNCHANGED <<worker, wt, pr, reviewVars, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
-\* approve ＋ merge: auto（internal/issue/merge.go approve → finishMerged）: gate が approve を決めたときに merge: auto で委譲の
+\* approve ＋ merge: auto（internal/issue/merge.go approve → finishHoldingIssueLock）: gate が approve を決めたときに merge: auto で委譲の
 \* 範囲内だった（mergeOne の res.Auto。通知 `gate` はオーナーのマージ待ちにならないので told が偽）。gate の問いが残っていても finish が断る
 \* （approve を決めたときに前の head の問いは閉じ、いまの head の問いは needs_human のあとにしか出ないので、届く状態では残っていない）。マージの直前に、課題の Settings と
 \* 委譲（stillAuthorized）、PR の head と checks（ChecksStill）を読み直し、head が動かず、まだ任されているときだけマージする
