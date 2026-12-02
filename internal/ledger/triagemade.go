@@ -52,7 +52,10 @@ func (l *Ledger) TriageMade(rows []Row, t Issue) (string, string) {
 		if json.Unmarshal(b, &rec) != nil {
 			continue
 		}
-		created, adding, onCreated, onAdding := false, false, false, false
+		// onCreated は t を作った項目（created_issue が t）のどれかの review が on か。anyAddingOn は、t を指すかによらず、
+		// 記録の中の印の項目（created_issue が空で adding）のどれかの review が on か。印の項目が t を指すかはタイトルと足した端末で
+		// 見るだけで、どの項目が t を作るかは決められないので、印の項目は束と同じに数える（TestTriageMadeAddingReview）。
+		created, adding, onCreated, anyAddingOn := false, false, false, false
 		for _, it := range rec.Items {
 			if it.Decision != "fix" && it.Decision != "bundle" {
 				continue
@@ -61,14 +64,14 @@ func (l *Ledger) TriageMade(rows []Row, t Issue) (string, string) {
 			case it.Created != "" && CanonID(it.Created) == id:
 				created, onCreated = true, onCreated || it.Issue.Review == "on"
 			case it.Created == "" && it.Adding:
-				adding, onAdding = adding || (marked(it.AddingAt) && it.Issue.Title == t.Str("title")), onAdding || it.Issue.Review == "on"
+				adding, anyAddingOn = adding || (marked(it.AddingAt) && it.Issue.Title == t.Str("title")), anyAddingOn || it.Issue.Review == "on"
 			}
 		}
 		if !created && !adding {
 			continue
 		}
 		review := "off"
-		if created && onCreated || !created && onAdding {
+		if created && onCreated || !created && anyAddingOn {
 			review = "on"
 		}
 		name := strings.TrimSuffix(filepath.Base(f), ".json")
