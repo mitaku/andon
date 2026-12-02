@@ -264,9 +264,13 @@ var variantRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?変種[ \t]*
 // 足した分岐ごとの道の行を求める（地図の無い repo では名指す先が無く、行を求めるとレビューを頼めなくなる）。
 const verifyMapDir = ".claude/skills/verify-andon/features"
 
-// pathsHeadRe は足した分岐の数の行（worker skill §7 の書式「検証の道: 足した分岐 N 件」）。字下げ・箇条の印・太字の印・全角の
-// コロンと数字の揺れは rebuttalRe と同じに受ける。件数を数字で書いていない行（雛形の「N 件」のまま）は読まない。
-var pathsHeadRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?検証の道[ \t]*(?:\*\*)?[:：](?:\*\*)?.*?足した分岐[^。0-9０-９]{0,20}?([0-9０-９]+)[ \t]*件`)
+// pathsHeadRe は足した分岐の数の行（worker skill §7 の書式「検証の道: 足した分岐 N 件」）の頭。字下げ・箇条の印・太字の印・全角の
+// コロンの揺れは rebuttalRe と同じに受ける。
+var pathsHeadRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?検証の道[ \t]*(?:\*\*)?[:：](?:\*\*)?`)
+
+// pathsCountRe は、行の中の最初の「足した分岐」のすぐ後ろの件数（「は」「が」と空白だけを挟む。数字は全角も受ける）。後ろの
+// 「足した分岐」まで探さないので、雛形の行（「足した分岐 N 件 … 足した分岐が無ければ 0 件」）を写しただけでは 0 件と読まない。
+var pathsCountRe = regexp.MustCompile(`^(?:は|が)?[ \t]*([0-9０-９]+)[ \t]*件`)
 
 // pathsItemRe は分岐ごとの行（「分岐 k: <何>。道: `<細かい機能>`」か「… 道: 打たない（<理由>）」）。返すのは番号と、番号のあとの文。
 var pathsItemRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?分岐[ \t]*([0-9０-９]+)[ \t]*(?:\*\*)?[:：](?:\*\*)?(.*)$`)
@@ -277,14 +281,23 @@ var pathsDestRe = regexp.MustCompile(`道[ \t]*[:：]`)
 var backtickRe = regexp.MustCompile("`([^`]+)`")
 
 // pathsProblem は、報告の「## Report」の節の足した分岐の行を、地図の細かい機能の名前 names と照らす。返すのは断る理由の1文
-// （空なら足りている）。根拠の出来事は、反論役が指した分岐だけを道に足して残りを数えなかった頼み方と、本物で起こせないと読んで
+// （空なら足りている）。根拠の出来事は、反論役が指した分岐だけを道に足して残りを数えなかった頼み方と、本物で再現できないと読んで
 // 黙って見送った頼み方で、どちらも1回目のレビューで major になった。そこで分岐の数と、1 から数までの分岐ごとに、地図に在る細かい
 // 機能の名前か打たない理由を書かせる。分岐を差分から数えるのは言語と書き方で揺れるので、数は担当の申告のまま読む。
 func pathsProblem(md string, names map[string]bool) string {
 	lines := reportLines(md)
 	want := -1
 	for _, line := range lines {
-		if m := pathsHeadRe.FindStringSubmatch(line); m != nil {
+		loc := pathsHeadRe.FindStringIndex(line)
+		if loc == nil {
+			continue
+		}
+		rest := line[loc[1]:]
+		i := strings.Index(rest, "足した分岐")
+		if i < 0 {
+			continue
+		}
+		if m := pathsCountRe.FindStringSubmatch(rest[i+len("足した分岐"):]); m != nil {
 			want = wideAtoi(m[1])
 			break
 		}
@@ -309,8 +322,9 @@ func pathsProblem(md string, names map[string]bool) string {
 		}
 		dest := strings.TrimSpace(m[2][d[len(d)-1][1]:])
 		if rest, ok := strings.CutPrefix(dest, "打たない"); ok {
-			if strings.Trim(rest, " \t（）()「」:：。、") == "" {
-				return fmt.Sprintf("分岐 %d の行の「打たない」に理由が無い", k)
+			// 理由が雛形の「<…>」のまま（§7 の行を写しただけ）も、理由を書いたと読まない
+			if r := strings.Trim(rest, " \t（）()「」:：。、"); r == "" || strings.HasPrefix(r, "<") && strings.HasSuffix(r, ">") {
+				return fmt.Sprintf("分岐 %d の行の「打たない」に理由が無い（雛形の <…> のままは理由と読まない）", k)
 			}
 			continue
 		}
@@ -648,7 +662,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 		return fail("1回目のレビューは反論の段（worker skill §4）を通してから頼む。報告の ## Report に「反論: …。疑い N 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。段を通して andon issue report で行を書いてから打ち直す")
 	}
 	// 検証の地図を持つ repo の1回目は、足した分岐を数え、分岐ごとに当てたあとの検証の道（細かい機能か打たない理由）を名指してから頼む
-	// （worker skill §4 の「足した分岐の検証の道」）。反論役が指した分岐だけを道に足して残りを忘れた頼み方と、起こせないと読んで
+	// （worker skill §4 の「足した分岐の検証の道」）。反論役が指した分岐だけを道に足して残りを忘れた頼み方と、再現できないと読んで
 	// 見送った頼み方が、1回目のレビューで major になっていた
 	if round == 1 {
 		names, err := verifyMap(c.issue.Path("worktree"), head)

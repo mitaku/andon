@@ -2314,6 +2314,54 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 地図を持たない repo なのに、足した分岐の行を求めて断ったか、review_request を書かなかった' <<<"$jout" \
     || die "report-ready: 地図を持たない repo でも足した分岐の行を求める andon で、rr-paths が落ちない（照らす条件 rr-paths 4。$jrc）: $jout"
+  # 「打たない」の理由を見ない andon を真似る: 雛形のままの理由を、書いた理由に書き換えてから頼む
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  sed 's/打たない（<偽の command でも再現できない理由>）/打たない（偽の理由）/' | "$andon" "\$@"; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 「打たない」に理由が無いのに review-request が通った' <<<"$jout" \
+    || die "report-ready: 「打たない」の理由を見ない andon で、rr-paths が落ちない（照らす条件 rr-paths 5。$jrc）: $jout"
+  # 分岐の行が数を超えるかを見ない andon を真似る: 「足した分岐は 1 件」を 2 件に書き換えてから頼む
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  sed 's/足した分岐は 1 件/足した分岐は 2 件/' | "$andon" "\$@"; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 分岐の行が数を超えるのに review-request が通った' <<<"$jout" \
+    || die "report-ready: 分岐の行が数を超えるかを見ない andon で、rr-paths が落ちない（照らす条件 rr-paths 6。$jrc）: $jout"
+  # 分岐の行に道があるかを見ない andon を真似る: 道の無い行と名前の無い道に、地図に在る名前を書き足してから頼む
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  sed -e 's/道: あとで足す/道: \`vp-one\`/' -e 's/^- 分岐 1: 道の無い断り。\$/&道: \`vp-one\`/' | "$andon" "\$@"; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 分岐の行に道の名前も打たない理由も無いのに review-request が通った' <<<"$jout" \
+    || die "report-ready: 分岐の行に道があるかを見ない andon で、rr-paths が落ちない（照らす条件 rr-paths 7。$jrc）: $jout"
+  # 読めない地図を地図が無いと取り違える andon を真似る: 地図を読む git を本物に戻してから頼み、揃った報告が通る形にする
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  PATH=\$(sed 's#[^:]*/fakegit:##g' <<<"\$PATH") exec "$andon" "\$@"
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 地図が読めないのに review-request が通った' <<<"$jout" \
+    || die "report-ready: 読めない地図を地図が無いと取り違える andon で、rr-paths が落ちない（照らす条件 rr-paths 8。$jrc）: $jout"
   # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
   # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
   kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>

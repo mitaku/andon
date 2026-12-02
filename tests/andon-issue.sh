@@ -311,7 +311,7 @@ prfiles docs/a.md
 as t5 kanban done "$id6" >/dev/null
 ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は反論の段の行が無い1回目を断り、行があれば受ける（review は off のまま）'
 # 検証の地図を持つ repo の1回目の review-request は、足した分岐の数と、分岐ごとの道（地図に在る細かい機能か、打たない理由）の行を求める
-# （worker skill §4 の「足した分岐の検証の道」）。根拠の出来事: 反論役が指した分岐だけを道に足して残りを書かない報告と、起こせないと
+# （worker skill §4 の「足した分岐の検証の道」）。根拠の出来事: 反論役が指した分岐だけを道に足して残りを書かない報告と、再現できないと
 # 読んで理由を書かずに見送る報告で頼み、1回目のレビューで major になった。地図は別の worktree の commit に置く（ほかの場面の worktree は
 # 地図の無い repo のまま）。PR の head は場面の間だけ地図の worktree の HEAD にし、終わりに戻す
 wm=$tmp/wt-map; prhead0=$(cat "$tmp/prhead")

@@ -174,7 +174,7 @@ echo "{\"labels\":{\"issue\":\"$pid\"}}" >"$tmp/hc/tw.json"
 plib=$tmp/project/kanban/issues/$pid/library
 "$andon" issue report "$pid" --pr "$pr" <<<$'## Report\n反論: 自分で。疑い 0 件。' >/dev/null
 cp "$plib/report.json" "$tmp/rep.paths"
-step "rr-paths: 地図を持つ repo で、反論の行だけの報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。' \
+step "rr-paths: 地図を持つ repo で、反論の行と §7 の雛形の「検証の道:」の行（注釈ごと）だけの報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 N 件   ← 検証の地図を持つ repo で1回目を頼むとき。足した分岐が無ければ 0 件' \
   && fail "rr-paths: 地図を持つ repo で、足した分岐の数の行が無いのに1回目の review-request が通った" \
   || { grep -q '足した分岐を数えて分岐ごとに検証の道を名指してから頼む（worker skill §4）。報告の ## Report に「検証の道: 足した分岐 N 件」の行' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
     && ok "rr-paths: 地図を持つ repo の1回目は、足した分岐の数の行が無ければ、review-request は書かずに断る" \
@@ -189,6 +189,32 @@ step "rr-paths: 地図に無い名前を道に書いた報告で review-request 
   || { grep -qF '`vp-nope` は、検証の地図' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
     && ok "rr-paths: 分岐の道が地図の細かい機能に無い名前なら、その名前を名指して書かずに断る" \
     || fail "rr-paths: review-request の断る理由が「vp-nope は検証の地図に無い」でないか、report.json を書いた"; }
+step "rr-paths: 理由が雛形の <…> のままの「打たない」を置いた報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 1 件。\n- 分岐 1: <同じ>。道: 打たない（<偽の command でも再現できない理由>）' \
+  && fail "rr-paths: 「打たない」に理由が無いのに review-request が通った" \
+  || { grep -q '分岐 1 の行の「打たない」に理由が無い' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 「打たない」の理由が無いか雛形のままなら、書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「打たないに理由が無い」でないか、report.json を書いた"; }
+step "rr-paths: 足した分岐は 1 件なのに分岐 2 の行もある報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐は 1 件。\n- 分岐 1: 断り。道: `vp-one`\n- 分岐 2: 案内。道: `vp-two`' \
+  && fail "rr-paths: 分岐の行が数を超えるのに review-request が通った" \
+  || { grep -q '分岐 2 の行があるが、「検証の道:」の行の足した分岐は 1 件' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 分岐の行が足した分岐の数を超えれば、数を直すよう書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「分岐 2 の行があるが足した分岐は 1 件」でないか、report.json を書いた"; }
+for md in $'- 分岐 1: 道の無い断り。' $'- 分岐 1: 断り。道: あとで足す'; do
+  step "rr-paths: 道の段が無いか、名前も「打たない」も無い分岐の行（$md）で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 1 件。\n'"$md" \
+    && fail "rr-paths: 分岐の行に道の名前も打たない理由も無いのに review-request が通った" \
+    || { grep -qE '分岐 1 の行に「道:|分岐 1 の行の道に、バッククォートで囲んだ' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+      && ok "rr-paths: 分岐の行に道の段が無いか、細かい機能の名前も「打たない」も無ければ、書かずに断る" \
+      || fail "rr-paths: review-request の断る理由が「道が無い」でないか、report.json を書いた"; }
+done
+# 地図の機能のファイルが読めない（git show だけ落ちる偽の git を PATH の先頭に置く）ときは、地図が無いと取り違えず、揃った報告でも断る
+mkdir -p "$tmp/fakegit"
+printf '#!/bin/sh\nfor a; do [ "$a" = show ] && { echo "fatal: bad object" >&2; exit 128; }; done\nexec %s "$@"\n' "$(command -v git)" >"$tmp/fakegit/git"
+chmod +x "$tmp/fakegit/git"
+step "rr-paths: git show だけ落ちる偽の git で、足した分岐の行が揃った報告の review-request を打つ" env PATH="$tmp/fakegit:$PATH" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `vp-one`' \
+  && fail "rr-paths: 地図が読めないのに review-request が通った" \
+  || { grep -q '検証の地図（.claude/skills/verify-andon/features）が読めない' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 地図の機能のファイルが読めなければ、地図が無いと取り違えずに書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「検証の地図が読めない」でないか、report.json を書いた"; }
 # 断るだけの andon でも ok にならないよう、行が揃えば頼めることも見る
 step "rr-paths: 足した分岐 2 件と分岐ごとの道（細かい機能と理由つきの打たない）を置いた報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 2 件。\n- 分岐 1: 断り。道: `vp-one`\n- 分岐 2: 案内。道: 打たない（本物の端末が要る）' \
   && jq -e --arg c "$(git -C "$wm" rev-parse HEAD)" '.review_request.round == 1 and .review_request.commit == $c' "$plib/report.json" >/dev/null \
