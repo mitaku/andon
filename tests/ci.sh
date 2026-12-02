@@ -262,7 +262,7 @@ done
 mapped=$(for f in $skill/features/*.md; do
   [ "${f##*/}" = README.md ] && continue
   sed -n '/^## 変えたら動かすパス$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p'
-  grep -E '^ *- 見るファイル:' "$f" | grep -oE '`[^`]+`' | tr -d '`'
+  { grep -E '^ *- 見るファイル:' "$f" || true; } | { grep -oE '`[^`]+`' || true; } | tr -d '`' # 行が無い機能でも黙って落ちない（件数は下で見る）
 done | sed -e 's|/$|/x|' -e 's|\*|x|g' | sort -u)
 [ "$(grep -c . <<<"$mapped")" -gt 100 ] || die "地図のパスが $(grep -c . <<<"$mapped") 件しか読めない（読み方が壊れている）"
 for p in package/gate.json internal/gate/gate.go tray/src/lib/upload-api.ts package/skills/x; do
@@ -428,6 +428,7 @@ printf '%s\n' 'echo "shape=${ANDON_VERIFY_SHAPE:-}" >"$VRUN_OUT"' >"$v/tests/ver
 git -C "$v" init -q
 git -C "$v" -c user.name=t -c user.email=t@example.com add -A
 git -C "$v" -c user.name=t -c user.email=t@example.com commit -qm base
+git -C "$v" update-ref refs/remotes/origin/main HEAD # verify-andon.sh が比べる base（origin/main との分かれ目）
 vrun() { env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
 echo doc >"$v/AGENTS.md"
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
@@ -440,7 +441,22 @@ rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run" --changed HEA
 grep -qF 'verify-andon.sh は地図の形だけ' "$vo/out" && die "run --changed: コードが混ざるのに地図の形だけの行を出す: $(cat "$vo/out")"
 rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run"
 [ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run（全部）: 外から渡った値で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
-ok "run --changed: 文書だけなら verify-andon.sh に地図の形だけ（ANDON_VERIFY_SHAPE=1）を渡し、コードが混ざる回と全部の回では渡さない"
+# 判定は verify-andon.sh が比べる base（ANDON_VERIFY_BASE か origin/main との分かれ目）からの変えたもので決める。
+# <base> を狭めて渡しても（枝でコードを commit したあと、文書だけを直して --changed HEAD）、深い段を飛ばさない
+gv() { git -C "$v" -c user.name=t -c user.email=t@example.com "$@"; }
+gv add -A && gv commit -qm code
+echo doc2 >"$v/AGENTS.md"
+rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
+grep -qF ': 1 個 → 走らせる: tests/verify-andon.sh' "$vo/out" || die "run --changed HEAD: 前提が崩れた: 渡した base からの変えたものが AGENTS.md の1個でない: $(cat "$vo/out")"
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed HEAD: 枝にコードの commit があるのに、渡した base からの文書だけで地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
+rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD~1
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed HEAD~1: コードの commit を含む範囲で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
+rm -f "$vo/got"; vrun env ANDON_VERIFY_BASE="$(gv rev-parse HEAD)" bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: verify-andon.sh の base（ANDON_VERIFY_BASE）からは文書だけなのに全部を回す: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
+gv update-ref -d refs/remotes/origin/main
+rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: origin/main が無く verify-andon.sh の base を決められないのに地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
+ok "run --changed: 文書だけなら verify-andon.sh に地図の形だけ（ANDON_VERIFY_SHAPE=1）を渡し、コードが混ざる回・verify-andon.sh の base からコードが変わった回・全部の回では渡さない"
 
 # 4. isolation: 番兵に数千のファイルを書かれても、出力はフォルダごとの件数のまとめで1画面に収まり、全部の差分はファイルに残る。
 #    まとめに隠れずに、別の置き場への小さな書き込みと読んだファイルも出る。go test を偽の go に替えて、tests/isolation を回す。

@@ -46,9 +46,16 @@ changed=$( {
 } | sort -u)
 mapfile -t tests < <(bash tests/lib/scope.sh <<<"$changed")
 echo "変えたもの（$(git rev-parse --short "$base") から）: $(grep -c . <<<"$changed" || true) 個 → 走らせる: ${tests[*]}"
-# 地図の深い段が読まない変更（文書・Go のテストだけ）では、verify-andon.sh は地図の形だけを見る（tests/lib/scope.sh --verify）
-if [ "$(bash tests/lib/scope.sh --verify <<<"$changed")" = shape ]; then
+# 地図の深い段が読まない変更（文書・Go のテストだけ）では、verify-andon.sh は地図の形だけを見る（tests/lib/scope.sh --verify）。
+# 判定は <base> でなく、verify-andon.sh が比べる base（ANDON_VERIFY_BASE か origin/main との分かれ目）からの変えたもので決める
+# （<base> を狭めて渡しても、枝のコードの変更を見落として深い段を飛ばさない）。base を決められなければ全部を回す
+if vbase=${ANDON_VERIFY_BASE:-$(git merge-base HEAD origin/main 2>/dev/null)} && [ -n "$vbase" ] &&
+  vchanged=$( {
+    git diff --name-only --no-renames "$vbase"
+    git ls-files --others --exclude-standard
+  } | sort -u) &&
+  [ "$(bash tests/lib/scope.sh --verify <<<"$vchanged")" = shape ]; then
   export ANDON_VERIFY_SHAPE=1
-  echo "verify-andon.sh は地図の形だけ（--shape）: 変えたものが文書と Go のテストだけ"
+  echo "verify-andon.sh は地図の形だけ（--shape）: $(git rev-parse --short "$vbase") から変えたものが文書と Go のテストだけ"
 fi
 exec bash tests/lib/run-tests.sh "${tests[@]}"
