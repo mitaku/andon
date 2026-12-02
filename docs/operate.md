@@ -37,6 +37,32 @@
 - **報告の置き場（tray）と `files/`**: `andon file publish` は、報告を `<日付>-<slug>` の名前でローカルの tray に上げ、その URL を出す（[ADR-0064](adr/0064-tray.md)）。ローカルの tray は boot が起動する常駐で、オーナーは `http://tray.<セル>.localhost:<PORTLESS_PORT>/` の一覧で読む。データは volume `state` の下にあり、セルの repo と一緒には動かない。ローカルの tray が止まっているときだけ、`andon file publish` は `files/` に写してそのパスを出す。`files/` は git で追跡する（ADR-0005）。1 ファイル 20 MiB を超えるものは `andon file publish` が拒む。動いているかは `andon tray status` で見る。
 - **symlink にしない理由**: 委譲は「オーナーだけが書く」。これを、セルの repo はオーナーのもの、担当は製品の repo の worktree で書く、という分け方で守っている。`projects/<slug>` を製品の repo への symlink にすると `project.json`（委譲・書いてよい repo）が製品の repo に入り、担当の PR で書き換えうる。
 
+## セルに 1 つのものとプロジェクトごとのもの
+
+プロジェクトが複数あるセルで、何がまとまり、何が分かれるか（[ADR-0069](adr/0069-chief-of-staff-per-project.md) 決めたこと 8）。
+
+| セルに1つ | プロジェクトごと |
+|---|---|
+| dispatcher | Chief of Staff とその端末 |
+| 行燈 | kanban と課題の id の接頭字 |
+| 判断待ちの一覧（mod `inbox` が全部の Chief of Staff の分を並べる） | 委譲と書いてよい repo（`project.json`） |
+| ローカルの tray | 担当の並行の上限と、空きを見る間隔 |
+| wiki（書き手は各プロジェクトの Chief of Staff） | ダイジェストの送り先 |
+| memory の置き場と、量の通知（1通） | トレースの設定と、Cloudflare の tray へ送るかどうか |
+| gate の条件表の上書き（`gate.local.json`） | トリアージと振り返りのルーチン |
+| 資格情報とコンテナ | プロジェクトの指針（`projects/<slug>/AGENTS.md`） |
+| セル専用の skill とサブエージェント（根の `.claude/`） | プロジェクトの skill とサブエージェント（`projects/<slug>/.claude/`） |
+
+**プロジェクトをまたぐ依頼**: オーナーは片方の Chief of Staff に言う。その Chief of Staff は、相手の Chief of Staff（相手の kanban の `config.yaml` の `chief_of_staff`）へ `hc send` で、`[<slug> の chief-of-staff から委譲]` の印を付けた文を渡す。受け手は、この文をオーナーの承認として扱わない。ほかのプロジェクトの kanban には書かない。依頼を送る専用の command は無い。
+
+**memory のトリアージ**: memory の置き場はセルに1つなので、どの kanban のトリアージもセルの memory の全件を拾う。同じ memory は、先に適用した方が仕分ける。`keep` 以外に仕分けた memory のファイルは適用で消え、あとから適用する kanban の `andon triage apply` は、自分が集めたあとに消えたファイルの判定を飛ばして残りを適用する。消えずに中身が書き換わった memory があると、`apply` は何も書かずに止まる。
+
+**トリアージのルーチンの時刻**: ルーチンの例（`schedule: "0 9 * * 1"`）を写したままにすると、どの kanban も同じ時刻に集める。プロジェクトごとに時刻をずらすことを勧める。先のトリアージの適用が済んだあとに次が集めれば、同じ memory を2回読んで判定する無駄が減る。
+
+**接頭字を手で選ぶとき**: `andon project create` は、セルのほかのプロジェクトと同じ接頭字を断る（下の §8）。`andon project create` を通さずに `kanban init` を手で打つ道には、この確かめが無い。接頭字は、ほかのプロジェクトと重ならないものを自分で選ぶ。
+
+**根の `.claude/`**: セルの repo の根の `.claude/skills/` と `.claude/agents/` は、セル専用の skill とサブエージェントの置き場で、書くのは Chief of Staff とオーナーである。届くのは、各プロジェクトの Chief of Staff と、作業フォルダが課題のフォルダの役（repo を持たない課題の担当）である。作業フォルダが repo の worktree の担当・レビュアー・Chief Engineer と、Codex で動く役には届かない。根の `.claude/rules/` と `.claude/settings.json` は使わない。rules は担当とレビュアーにも届くので Claude Code の道具からの書き込みを deny で断り、`settings.json` はどの役にも読まれない。全部の役に届かせたい skill は、`local/gh-skills.txt` に書いて入れる。
+
 ## 0. 先に知っておくこと: 起草のあとに見つけて直した所
 
 起草のときにコードを読んで見つけた3つは直し済みで、どれも今は通る。F1「image に `andon` が焼かれていない」と `package/environment.md` が無いこと（image が `/opt/andon/bin/andon` を持ち、`tests/image.sh` が CI の実ビルドで 2・3・5 の道を通す）、F2「`andon open` の中身が無い」（9）、F3「`andon issue start` の中身が無い」（10）。
