@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"andon/internal/flock"
+	"andon/internal/otel"
 	"andon/internal/spawn"
 )
 
@@ -34,6 +35,12 @@ var ErrBusy = errors.New("ほかが dispatcher の端末を確かめている")
 // ErrUnsure は、待っても前に出ているものが取れず、動いているかを確かめられなかった（作り直しで戻った直後など）。
 // 「動いている」とはみなさない。
 var ErrUnsure = errors.New("dispatcher の端末を確かめられなかった")
+
+// ErrNotAndon は、起動する実行ファイルが andon のバイナリでない（ファイルの名前が andon でない。go test のバイナリ
+// <package>.test など）ので、何もしなかった。go test のバイナリに dispatcher run を打たせると、引数を無視して検査を
+// 走らせ直し、その検査がまた dispatcher を起動しうる。テストから EnsureFromHook や andon project create を通しても、
+// テストのバイナリを hc run に渡さない（呼ぶ側は os.Executable を取るので、呼ぶ側のテストからは守れない）。
+var ErrNotAndon = errors.New("andon のバイナリでないので dispatcher を起動しない")
 
 var ensurePoll = 500 * time.Millisecond
 
@@ -79,6 +86,9 @@ func EnsureAfterCreate(andon, cwd string, wait time.Duration, waiting func()) (s
 var ErrOldDispatcher = errors.New("動いている dispatcher は見回りの間 lock を持たない前のバージョンなので、置き直さない")
 
 func ensureTerm(andon, cwd string, wait time.Duration, waiting func()) (string, error) {
+	if !otel.IsAndon(andon) {
+		return "", fmt.Errorf("%w（%s）", ErrNotAndon, andon)
+	}
 	unlock, err := ensureLock()
 	if err != nil {
 		return "", err

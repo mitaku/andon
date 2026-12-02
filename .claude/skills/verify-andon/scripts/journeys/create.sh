@@ -49,6 +49,42 @@ step "cr-exists-refuse: 同じ slug を打ち直す" env HC_TERMINAL_ID=to "$and
   || { grep -qF "projects/$slug が既にある" "$tmp/step.out" && [ "$s0" = "$(find "$p" -type f -exec sha256sum {} + | sort)" ] \
     && ok "cr-exists-refuse: 在る slug は断り、projects/$slug の中身を変えない" || fail "cr-exists-refuse: 理由が違うか、中身が変わった"; }
 
+# cr-not-andon: 名前が andon でない写し（go test のバイナリを真似る）で打つと、kanban は作るが dispatcher は起動せず、理由を1行出す
+mkdir -p "$tmp/copy"
+cp "$(readlink -f "$andon")" "$tmp/copy/andon-copy"
+n0=$(grep -c ' dispatcher run$' "$tmp/hc.calls")
+step "cr-not-andon: 名前が andon でない写しで打つ" env HC_TERMINAL_ID=to "$tmp/copy/andon-copy" project create "$slug-copy" </dev/null
+rc=$?
+n1=$(grep -c ' dispatcher run$' "$tmp/hc.calls")
+if [ "$rc" != 0 ] || [ ! -f "$p-copy/kanban/config.yaml" ]; then
+  fail "cr-not-andon: 終了コード $rc か、kanban ができていない"
+elif [ "$n1" != "$n0" ]; then
+  fail "cr-not-andon: 名前が andon でない写しで dispatcher を起動しようとした"
+elif ! grep -qF 'andon のバイナリでないので dispatcher を起動しない' "$tmp/step.out"; then
+  fail "cr-not-andon: 起動しない理由の行が無い"
+else
+  ok "cr-not-andon: 名前が andon でない写しでは、kanban を作り、dispatcher を起動せずに理由を1行出す"
+fi
+# 同じ写しの andon dispatcher run --once は見回らない。守りが無くても本物の kanban を回さないよう、空のセルの repo と控えの置き場に向ける
+mkdir -p "$tmp/copy/ws" "$tmp/copy/state"
+c0=$(wc -l <"$tmp/hc.calls")
+step "cr-not-andon: 名前が andon でない写しで dispatcher run --once を打つ" env ANDON_WORKSPACE="$tmp/copy/ws" XDG_STATE_HOME="$tmp/copy/state" "$tmp/copy/andon-copy" dispatcher run --once </dev/null
+rc=$?
+if [ "$rc" = 1 ] && grep -qF 'は andon のバイナリでないので動かない' "$tmp/step.out" && [ "$(wc -l <"$tmp/hc.calls")" = "$c0" ]; then
+  ok "cr-not-andon: 名前が andon でない写しの dispatcher run --once は、見回らずに終了コード 1 と理由の1行を返す"
+else
+  fail "cr-not-andon: 名前が andon でない写しの dispatcher run --once が見回った（終了コード $rc か、理由の行が無いか、hc を打った）"
+fi
+# 同じ写しで担当の Stop フック（issue stop-check。ラベル issue= の端末）を打つと、dispatcher の端末を確かめずに理由を1行出す
+echo '{"labels":{"issue":"VC-0001"}}' >"$tmp/hc/tw.json"
+c0=$(grep -c 'dispatcher' "$tmp/hc.calls")
+step "cr-not-andon: 名前が andon でない写しで担当の Stop フックを打つ" env -C "$tmp/copy/ws" HC_TERMINAL_ID=tw ANDON_WORKSPACE="$tmp/copy/ws" XDG_STATE_HOME="$tmp/copy/state" "$tmp/copy/andon-copy" issue stop-check </dev/null
+if grep -qF 'andon issue stop-check: andon のバイナリでないので dispatcher を起動しない' "$tmp/step.out" && [ "$(grep -c 'dispatcher' "$tmp/hc.calls")" = "$c0" ]; then
+  ok "cr-not-andon: 名前が andon でない写しの Stop フックは、dispatcher の端末を確かめずに理由を1行出す"
+else
+  fail "cr-not-andon: 名前が andon でない写しの Stop フックが理由を出さないか、dispatcher の端末に触れた"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

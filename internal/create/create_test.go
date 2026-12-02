@@ -31,6 +31,10 @@ func setup(t *testing.T) (ws, log string) {
 	}
 	t.Setenv("ANDON_WORKSPACE", ws)
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // dispatcher の lock を本物の控えの置き場に作らない
+	// 偽の hc に渡す実行ファイルは andon の名前にする（検査のバイナリは dispatcher.Ensure が断る。断ることは
+	// TestCreateDoesNotLaunchTestBinaryAsDispatcher が本物の os.Executable で見る）
+	executable = func() (string, error) { return "/opt/andon/bin/andon", nil }
+	t.Cleanup(func() { executable = os.Executable })
 	t.Setenv("FAKE_HC", t.TempDir())
 	ghq := filepath.Join(t.TempDir(), "ghq")
 	if out, err := exec.Command("git", "init", "-q", filepath.Join(ghq, "example.com", "o", "have")).CombinedOutput(); err != nil {
@@ -481,5 +485,26 @@ func TestCreateMovesDispatcherToProjectSpace(t *testing.T) {
 	}
 	if !strings.Contains(out, "andon-sample-site") {
 		t.Errorf("置き直したことを出さない: %q", out)
+	}
+}
+
+// go test のバイナリ（create.test）から andon project create を通しても、dispatcher を起動しない。
+// 偽の hc の get は not_found を返すので、守りが無ければ hc run にこの検査のバイナリが渡る。
+func TestCreateDoesNotLaunchTestBinaryAsDispatcher(t *testing.T) {
+	setup(t)
+	executable = os.Executable
+	self, err := os.Executable()
+	if err != nil || filepath.Base(self) == "andon" {
+		t.Fatalf("検査のバイナリの名前が andon でないことを前提にしている: %q %v", self, err)
+	}
+	rc, out, errs := run(strings.NewReader(""), "sample-site")
+	if rc != 0 {
+		t.Fatalf("rc=%d %s %s", rc, out, errs)
+	}
+	if b, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_HC"), "log")); err == nil {
+		t.Fatalf("検査のバイナリで hc を打った: %q", b)
+	}
+	if !strings.Contains(errs, "andon のバイナリでないので dispatcher を起動しない") || !strings.Contains(errs, self) {
+		t.Errorf("起動しない理由を1行出さない: %q", errs)
 	}
 }

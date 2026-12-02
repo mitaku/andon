@@ -1560,6 +1560,29 @@ EOF
   ok "verify-andon: 名前を変える前の andon を真似ると、ow-old-name・ow-anywhere・hd-unhold・hd-dispatch-*・cr-create は ok にならない"
 
   scene
+  # 渡された実行ファイルの名前を見ない andon を真似る: 道が写す andon を、中で本物の andon を打つ包みにする。写しの名前が andon でなくても、
+  # 包みは名前が andon の本物を打つので dispatcher を起動しようとする。今の andon では cr-not-andon が ok になり、真似た andon では落ちる
+  sjp "$(dirname "$andon")" create
+  grep -q '^ok   cr-not-andon' <<<"$jout" && ! grep -q '^FAIL cr-not-andon' <<<"$jout" || die "create: 今の andon で cr-not-andon が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/na"
+  printf '#!/bin/bash\nexec %q "$@"\n' "$andon" >"$c/na/andon"
+  chmod +x "$c/na/andon"
+  sjp "$c/na" create
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-not-andon: 名前が andon でない写しで dispatcher を起動しようとした' <<<"$jout" \
+    || die "create: 名前を見ない andon で cr-not-andon が落ちない（照らす条件 cr-not-andon 1。$jrc）: $jout"
+  # 自分の名前を見ずに dispatcher run を 0 で終える andon（見回りを真似て何も出さない）
+  printf '#!/bin/bash\n[ "$1 $2" = "dispatcher run" ] && exit 0\nexec %q "$@"\n' "$andon" >"$c/na/andon"
+  sjp "$c/na" create
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-not-andon: 名前が andon でない写しの dispatcher run --once が見回った' <<<"$jout" \
+    || die "create: 名前を見ずに見回る andon で cr-not-andon が落ちない（照らす条件 cr-not-andon 2。$jrc）: $jout"
+  # フックで理由を出さない andon（issue stop-check を何も出さずに通す）
+  printf '#!/bin/bash\n[ "$1 $2" = "issue stop-check" ] && exit 0\nexec %q "$@"\n' "$andon" >"$c/na/andon"
+  sjp "$c/na" create
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-not-andon: 名前が andon でない写しの Stop フックが理由を出さない' <<<"$jout" \
+    || die "create: フックで理由を出さない andon で cr-not-andon が落ちない（照らす条件 cr-not-andon 3。$jrc）: $jout"
+  ok "verify-andon: 渡された実行ファイルの名前を見ない andon・見回る andon・フックで理由を出さない andon を真似ると、cr-not-andon は ok にならない"
+
+  scene
   # issue history の --match の値の -h を help と読む前の andon と、--match=<値> の形を知らない andon を真似た偽の andon で、
   # オーナー待ちの道を回す。今の andon では ow-history-match が ok になり、真似た andon では落ちる
   sj waiting
