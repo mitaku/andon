@@ -1266,6 +1266,38 @@ EOF
   ok "verify-andon: gate の gt-answer は、gate の外の問いを閉じたか、答えが名指す gate の記録が無いと落ち、閉じた問いが無ければ note を出す"
 
   scene
+  # gate の記録が 0 件の回: 当てたあとに gate が回っていなくても、dispatcher はオーナーのマージで gate の問いを閉じる（andon issue settle の
+  # 「オーナーがマージした（<PR>）」）。道は gt-record・gt-route を読まずに gt-answer だけを読み、ok でも未確認の 3、gt-answer が落ちれば 1 で終わる。
+  # gate.sh を、記録 0 件で gt-answer の前に 3 で抜ける形か、fails を見たあと 1 で抜けない形か、最後の 3 と 1 の判定の順を入れ替えた形に
+  # 戻すと、この場面で落ちる。最後に nrec でなく n を見る形は、記録 0 件の回では正しい形と同じ 3 で終わるので、記録のある上の場面が落とす
+  g0rec=$g/kanban/issues/G-0001/library/gate/$head.json
+  gsetup gate "オーナーがマージした（https://github.com/example/sample-site/pull/7）"
+  rm -f "$g0rec"
+  journey gate
+  [ "$jrc" = 3 ] && grep -qF 'gt-record: 当てたあとの gate の記録 0 件' <<<"$jout" && grep -qF 'note 当てたあとに gate が回っていない' <<<"$jout" \
+    && grep -qF 'ok   gt-answer: dispatcher が閉じた問い 1 件' <<<"$jout" \
+    || die "gate: gate の記録が 0 件の回に、dispatcher がオーナーのマージで閉じた gate の問いを gt-answer で読んで未確認の 3 で終わらない（$jrc）: $jout"
+  # 当てた時刻（00:10）より前の記録しか無い回も、記録 0 件と読む
+  gsetup gate "オーナーがマージした（https://github.com/example/sample-site/pull/7）"
+  jq '.at = "2026-01-01T00:05:00Z"' "$g0rec" >"$g0rec.new" && mv "$g0rec.new" "$g0rec" || die "gt-answer の場面の gate の記録の時刻を書き換えられない"
+  journey gate
+  [ "$jrc" = 3 ] && grep -qF 'gt-record: 当てたあとの gate の記録 0 件' <<<"$jout" && grep -qF 'ok   gt-answer: dispatcher が閉じた問い 1 件' <<<"$jout" \
+    || die "gate: 当てる前の gate の記録しか無い回に、gt-answer を読んで未確認の 3 で終わらない（$jrc）: $jout"
+  # 記録 0 件でも、gt-answer が落ちれば 1（未確認の 3 で隠さない）
+  gsetup chief-of-staff "Chief of Staff の問いを dispatcher が閉じた"
+  rm -f "$g0rec"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'gt-record: 当てたあとの gate の記録 0 件' <<<"$jout" && grep -qF 'FAIL gt-answer: dispatcher が gate の外の問い' <<<"$jout" \
+    || die "gate: gate の記録が 0 件の回に、dispatcher が gate の外の問いを閉じたのに gt-answer が落ちて 1 で終わらない（$jrc）: $jout"
+  # 記録も閉じた問いも 0 件なら、gt-answer の note を出して 3
+  gsetup "" ""
+  rm -f "$g0rec"
+  journey gate
+  [ "$jrc" = 3 ] && grep -qF 'note gt-answer: 当てたあとに dispatcher が閉じた問いが無い' <<<"$jout" \
+    || die "gate: gate の記録も閉じた問いも 0 件の回に、note gt-answer を出して未確認の 3 で終わらない（$jrc）: $jout"
+  ok "verify-andon: gate の道は、gate の記録が 0 件（当てる前の記録だけの回を含む）でも gt-answer を読み、ok なら未確認の 3、落ちれば 1 で終わる"
+
+  scene
   # dispatcher-news の dn-corrections: 手直しの記録を問いの印と照らす。本物の kanban の CLI で、印が machine の gate の問いの答え（前からの文の形に無い）と、
   # 印が owner の gate の問いの答え（前からの文の形）を置き、記録が印のとおりなら ok、machine の答えを載せるか owner の答えを落とすと落ちる
   dcp=$c/ws/projects/dc
