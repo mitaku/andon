@@ -101,6 +101,16 @@ bash_l b0old 10800 >"$tmp/done-old.jsonl"
 monitor_l m0expired 3600 >"$tmp/done-expired.jsonl"
 dones old '起動から2時間を過ぎた裏の Bash '
 dones expired '期限を過ぎた Monitor '
+# 子の端末 twd は live のまま作業を終えた（status が done）。この段の間だけ hc ls に出す
+: >"$tmp/done-idlechild.jsonl"
+echo '{"terminals": [{"address": "tw"}, {"address": "twd"}]}' >"$tmp/hc/ls.json"
+echo "{\"parent\": \"tw\", \"notify\": true, \"state\": \"live\", \"status\": {\"app\": \"claude-code\", \"state\": \"done\"}, \"created_ms\": $(((now - 60) * 1000))}" >"$tmp/hc/twd.json"
+dones idlechild 'live のまま作業を終えた hc の子の端末'
+rm -f "$tmp/hc/ls.json" "$tmp/hc/twd.json"
+# 自分の端末の作られた時刻が読めない（tw に created_ms が無い）。今のセッションの起動か分からないので、裏の Bash を待ちに数えない
+echo "{\"labels\":{\"issue\":\"$id\"}}" >"$tmp/hc/tw.json"
+bash_l b0unknown 60 >"$tmp/done-unknown.jsonl"
+dones unknown '自分の端末の作られた時刻が読めないときの裏の Bash '
 echo "{\"labels\":{\"issue\":\"$id\"},\"created_ms\":$(((now - 600) * 1000))}" >"$tmp/hc/tw.json"
 
 # hk-stop-pass: 報告を書けば、同じ Stop フックは何も出さずに通す

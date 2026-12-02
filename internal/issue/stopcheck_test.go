@@ -309,6 +309,24 @@ func TestStopCheckPassesNotifyingTerminal(t *testing.T) {
 	if out := f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": child("t1", true, "live")}); out != "" {
 		t.Fatalf("終われば知らせる子の端末を待つターンを止めた: %s", out)
 	}
+	// status は動いているプログラムが出す作業の状態。無い（ふつうの command）か working の子だけを待ちに数える
+	working := child("t1", true, "live")
+	working["status"] = map[string]any{"app": "claude-code", "state": "working"}
+	if out := f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": working}); out != "" {
+		t.Errorf("作業中（working）の子の端末を待つターンを止めた: %s", out)
+	}
+	nullStatus := child("t1", true, "live")
+	nullStatus["status"] = nil
+	if out := f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": nullStatus}); out != "" {
+		t.Errorf("status が null の command の子の端末を待つターンを止めた: %s", out)
+	}
+	for _, st := range []string{"done", "idle", "blocked", "error", ""} {
+		c := child("t1", true, "live")
+		c["status"] = map[string]any{"app": "claude-code", "state": st}
+		if !blocked(f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": c})) {
+			t.Errorf("status が %s の子の端末（live のまま作業を終えた）を待ちに数えた", st)
+		}
+	}
 	for name, c := range map[string]map[string]any{
 		"--no-notify の子": child("t1", false, "live"),
 		"ほかの端末の子":        child("t9", true, "live"),
@@ -336,5 +354,15 @@ func TestStopCheckPassesNotifyingTerminal(t *testing.T) {
 	after := f.transcript(bgBash("b7fl2v4h9", created.Add(30*time.Minute).UTC().Format(time.RFC3339Nano)))
 	if out := f.stopCheckHC(after, "t1", map[string]map[string]any{"t1": self}); out != "" {
 		t.Errorf("自分の端末より後に起動した裏の仕事を待つターンを止めた: %s", out)
+	}
+	// 自分の端末の作られた時刻が読めなければ、どの起動が今のセッションのものか分からないので、トランスクリプトの起動を待ちに数えない
+	noCreated := map[string]any{"address": "t1", "parent": "t0", "notify": false, "state": "live"}
+	for name, terms := range map[string]map[string]map[string]any{
+		"作られた時刻が無い":  {"t1": noCreated},
+		"自分の端末が読めない": {},
+	} {
+		if !blocked(f.stopCheckHC(after, "t1", terms)) {
+			t.Errorf("%s: 自分の端末の時刻を確かめられないのにトランスクリプトの起動を待ちに数えた", name)
+		}
 	}
 }

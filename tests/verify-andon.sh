@@ -2558,8 +2558,12 @@ EOF
   grep -qF 'FAIL hk-stop-bg: 起動から2時間を過ぎた裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 2時間を過ぎた裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 10。$jrc）: $jout"
   hkcase '*/done-expired.jsonl' '*/done-*'
   grep -qF 'FAIL hk-stop-bg: 期限を過ぎた Monitor なのに block が出ない' <<<"$jout" || die "hooks: 期限を過ぎた Monitor を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 11。$jrc）: $jout"
+  hkcase '*/done-idlechild.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: live のまま作業を終えた hc の子の端末なのに block が出ない' <<<"$jout" || die "hooks: 作業を終えた子の端末を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 12。$jrc）: $jout"
+  hkcase '*/done-unknown.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: 自分の端末の作られた時刻が読めないときの裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 自分の端末の時刻が読めないのに裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 13。$jrc）: $jout"
   rm -f "$c/pkg/hooks/stop"
-  ok "verify-andon: hooks の hk-stop-bg は、待つ4種のどれかを止めるフックと、終わったか数えない7種のどれかを通すフックでは ok にならない"
+  ok "verify-andon: hooks の hk-stop-bg は、待つ4種のどれかを止めるフックと、終わったか数えない9種のどれかを通すフックでは ok にならない"
   trap - DEBUG
   live=true
   if [ -n "$only" ]; then

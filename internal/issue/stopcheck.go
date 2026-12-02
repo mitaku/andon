@@ -168,19 +168,25 @@ func waiting(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue) bool {
 //     裏のサブエージェント（isAsync と agentId）・期限のある Monitor（taskId と timeoutMs）のうち、終わりの知らせ
 //     （<task-notification> の <task-id>）がまだ無いもの
 //   - hc の端末: 親が自分の端末で、終われば親へ知らせる（notify）もの。--no-notify の端末は担当へ知らせないので数えない。
-//     起動から maxBackground を過ぎた端末も数えない
+//     起動から maxBackground を過ぎた端末と、status（プログラムが出す作業の状態）が working でない端末も数えない
 //
 // 自分の端末が作られる前に起動したもの（起き直す前のセッションのもの）は数えない。読めなければ無いとみなす（今までどおり止める）。
+// 自分の端末の作られた時刻が読めなければ、トランスクリプトの起動は数えない。
 func background(transcript string) string {
 	self := os.Getenv("HC_TERMINAL_ID")
+	// hc の外（HC_TERMINAL_ID が無い）では下限を置かない。hc の中で自分の端末の作られた時刻が読めなければ、
+	// どの起動が今のセッションのものか分からないので、トランスクリプトの起動を待ちに数えない
 	var since time.Time
+	known := self == ""
 	if self != "" {
 		if t, err := hcTerminal(self); err == nil && t.CreatedMS > 0 {
-			since = time.UnixMilli(t.CreatedMS)
+			since, known = time.UnixMilli(t.CreatedMS), true
 		}
 	}
-	if what := backgroundTask(transcript, since, time.Now()); what != "" {
-		return what
+	if known {
+		if what := backgroundTask(transcript, since, time.Now()); what != "" {
+			return what
+		}
 	}
 	if self == "" {
 		return ""
@@ -202,8 +208,9 @@ func background(transcript string) string {
 			continue
 		}
 		// 終わらない端末（dev サーバなど）を際限なく待たないよう、裏の Bash と同じく起動から maxBackground まで数える
+		// live のまま作業を終えた（status が idle・done・blocked・error の）端末も数えない。status を出さない command は動いている間 live
 		if t, err := hcTerminal(c.Address); err == nil && t.Parent == self && t.Notify && t.State == "live" &&
-			time.Since(time.UnixMilli(t.CreatedMS)) < maxBackground {
+			(t.Status == nil || t.Status.State == "working") && time.Since(time.UnixMilli(t.CreatedMS)) < maxBackground {
 			return "hc の端末 " + c.Address
 		}
 	}
@@ -215,6 +222,9 @@ type hcTerm struct {
 	Notify    bool   `json:"notify"`
 	State     string `json:"state"`
 	CreatedMS int64  `json:"created_ms"`
+	Status    *struct {
+		State string `json:"state"`
+	} `json:"status"`
 }
 
 func hcTerminal(addr string) (hcTerm, error) {
