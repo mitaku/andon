@@ -651,7 +651,7 @@ func TestReviewers(t *testing.T) {
 		}
 	}
 	def := []string{"codex-review"}
-	want("HEAD に無い", def, "レビュアーの並びは既定の codex-review として読む（projects/sample-site/project.json が セルの repo の HEAD に無い）")
+	want("HEAD に無い", def, "レビュアーの並びは既定の codex-review として読む（projects/sample-site/project.json がセルの repo の HEAD に無い）")
 	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": []}`)
 	want("chief_of_staff が無い", def, "")
 	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"parallel": 2}}`)

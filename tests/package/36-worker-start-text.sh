@@ -20,7 +20,7 @@ start_first_codex='Andon の担当として働く。`/opt/andon/skills/worker/SK
 # 用語集のサブエージェントの項の説明の行
 start_term="1つのエージェントのセッションの中で動く助手。hc からは見えない。${start_core}仕事に限る。裏で起動され、結果は通知で届く。"
 # worker skill の冒頭（「| する | しない |」の行から「## 1.」の手前まで）の控え。変えたら、意図した変更かを読んでから start_miss が出す値をここに写す
-start_head_sum=2c86b08570f9f9d13d5d1115efffe759041470760d3e6d30810b882b776a27a1
+start_head_sum=dbfa900430eb00daeba833189c949b50edbd8051f6c8b594601a0683cf76bd72
 # start_head_sum=off のときは控えを比べない（下の写しの検査で、ほかの判定が当たることを1つずつ見るため）
 start_head_check=on
 # start_miss <テンプレート> <worker SKILL.md> <用語集 SKILL.md>: 足りないものを1行で出す（空なら合っている）

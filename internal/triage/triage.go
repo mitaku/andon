@@ -129,11 +129,9 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 		maxIssues, err = projectMaxIssues(delegate.Workspace(), l.slug)
 	}
 	if err == nil && cmd == "apply" {
-		// 足す課題の reviewer の既定（ADR-0070 決めたこと 7）。読めなくても既定の並びで続け、理由を 1 行出す
-		var rerr error
-		if l.reviewers, rerr = delegate.Reviewers(delegate.Workspace(), l.slug); rerr != nil {
-			fmt.Fprintf(stderr, "andon triage: %v\n", rerr)
-		}
+		// 足す課題の reviewer の既定（ADR-0070 決めたこと 7）。読めなくても既定の並びで続け、並びを使う課題を足すときに理由を 1 行出す
+		l.reviewers, l.reviewersWhy = delegate.Reviewers(delegate.Workspace(), l.slug)
+		l.stderr = stderr
 	}
 	if err == nil {
 		switch cmd {
@@ -198,7 +196,17 @@ type ledger struct {
 	tz      string // config.yaml の timezone（not_before を読む。空なら UTC）
 	now     time.Time
 	// reviewers はプロジェクトのレビュアーの並び（apply が足す課題の reviewer の既定。nil なら ledgercli.DefaultReviewers）
-	reviewers []string
+	reviewers    []string
+	reviewersWhy error     // 並びを読めなかった理由（読めたかキーが無ければ nil）。並びを使う課題を足すときに 1 回だけ出す
+	stderr       io.Writer // 理由の行の出し先（apply のときだけ）
+}
+
+// tellReviewers は、並びを読めなかった理由を 1 回だけ出す（並びを使わない apply では出さない）。
+func (l *ledger) tellReviewers() {
+	if l.reviewersWhy != nil && l.stderr != nil {
+		fmt.Fprintf(l.stderr, "andon triage: %v\n", l.reviewersWhy)
+		l.reviewersWhy = nil
+	}
 }
 
 func openLedger() (*ledger, error) {

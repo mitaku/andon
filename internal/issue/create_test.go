@@ -112,6 +112,12 @@ func TestCreateRuleReviewerDefaults(t *testing.T) {
 		errs != "andon issue create: レビュアーの並びは既定の codex-review として読む（projects/sample-site/project.json の形が違う: chief_of_staff.reviewers が空の並び（書くなら codex-review・agy-review から 1 つ以上。既定の codex-review にするならキーごと消す））\n" {
 		t.Fatalf("読めない並び: rc=%d err=%q %s", rc, errs, f.logged())
 	}
+	// 並びを使わない課題（review が off で reviewer も渡さない・Chief Engineer）では、読めない理由を出さない
+	for _, args := range [][]string{{"--profile", "claude", "review=off"}, {"--profile", "chief-engineer", "review=on"}} {
+		if rc, _, errs := f.create(append([]string{"Add the button"}, args...)...); rc != 0 || errs != "" {
+			t.Errorf("%q: 並びを使わないのに理由を出した: rc=%d err=%q", args, rc, errs)
+		}
+	}
 }
 
 // 依頼書の欄にだけ書いた Reviewer（key=value で渡していない）は、規則の値で補って黙って上書きせず、ほかの予約キーと同じく断る。

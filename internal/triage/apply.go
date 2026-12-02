@@ -492,6 +492,9 @@ func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int) (s
 		// 予約キーは呼び手が記録のあとに書く（打つのは Chief of Staff の端末なので、andon issue start と gate の履歴の照合が通る）。
 		// 値は束の review と既定（ledger.DefaultSettings）。依頼書の Settings はその写し
 		profile := first.issueStr("profile")
+		if groupReview(g) == "on" {
+			l.tellReviewers()
+		}
 		keys := ledgercli.DefaultSettings(profile, groupReview(g), l.reviewers)
 		newID, err := l.kanban(groupBrief(g, keys), "add", first.issueStr("title"), "--repo", first.issueStr("repo"), "--profile", profile, "--brief", "-")
 		if err != nil {

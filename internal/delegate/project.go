@@ -290,7 +290,7 @@ func Reviewers(ws, slug string) ([]string, error) {
 	p, err := ReadProject(ws, slug)
 	switch {
 	case errors.Is(err, ErrAbsent):
-		return def, fmt.Errorf("レビュアーの並びは既定の %s として読む（%s が %v）", strings.Join(ledger.DefaultReviewers, "・"), ProjectRel(slug), err)
+		return def, fmt.Errorf("レビュアーの並びは既定の %s として読む（%s が%v）", strings.Join(ledger.DefaultReviewers, "・"), ProjectRel(slug), err)
 	case err != nil:
 		return def, fmt.Errorf("レビュアーの並びは既定の %s として読む（%v）", strings.Join(ledger.DefaultReviewers, "・"), err)
 	case p.ChiefOfStaff == nil || p.ChiefOfStaff.Reviewers == nil:

@@ -129,10 +129,11 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// reviewer はプロジェクトの並びと担当のブランドで決まる候補から選ぶ（ADR-0070 決めたこと 7）。読めなければ既定の並びで続け、理由を 1 行出す
 	profile := profileArg(add)
 	rs, rerr := delegate.Reviewers(delegate.Workspace(), l.Slug)
-	if rerr != nil {
+	filled := ""
+	if _, ok := vals["reviewer"]; rerr != nil && !settingsKept(profile) && (ok || vals["review"] == "on") {
+		// 並びを使う（reviewer を照らすか補う）ときだけ、読めなかった理由を出す
 		fmt.Fprintf(stderr, "andon issue create: %v\n", rerr)
 	}
-	filled := ""
 	if !settingsKept(profile) {
 		candidates := ledger.ReviewerCandidates(profile, rs)
 		if v, ok := vals["reviewer"]; ok && !slices.Contains(candidates, v) {

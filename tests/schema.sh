@@ -892,7 +892,7 @@ fail|outcome|.gates[0].tier = "D"|知らないレベル
 fail|outcome|.reviewers = -1|reviewers が負
 fail|outcome|.worked_minutes = 1.5|worked_minutes が整数でない
 fail|outcome|.sessions[0].harness = "gemini"|知らないハーネス
-pass|outcome|.sessions[0].harness = "agy" | .sessions[0].session = null | .sessions[0].cost = null|ハーネスが agy（ADR-0070。会話の id も費用も取らない）
+pass|outcome|.sessions[0].harness = "agy" | .sessions[0].session = null | .sessions[0].cost = null|ハーネスが agy（ADR-0070。会話の id もコストも取らない）
 pass|outcome|.sessions[0].harness = "codex"|ハーネスが codex
 fail|outcome|.sessions[0].session = ""|session が空
 fail|outcome|.sessions[0].cost.tokens.input = -1|トークンが負
