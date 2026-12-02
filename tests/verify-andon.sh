@@ -1268,8 +1268,8 @@ EOF
   scene
   # gate の記録が 0 件の回: 当てたあとに gate が回っていなくても、dispatcher はオーナーのマージで gate の問いを閉じる（andon issue settle の
   # 「オーナーがマージした（<PR>）」）。道は gt-record・gt-route を読まずに gt-answer だけを読み、ok でも未確認の 3、gt-answer が落ちれば 1 で終わる。
-  # gate.sh の記録 0 件で gt-answer の前に 3 で抜ける形・最後に問いの番号で上書きされた n を見る形（nrec を使わない）・fails を見たあと
-  # 1 で抜けない形に戻すと、どれかの判定で落ちる
+  # gate.sh を、記録 0 件で gt-answer の前に 3 で抜ける形か、fails を見たあと 1 で抜けない形か、最後の 3 と 1 の判定の順を入れ替えた形に
+  # 戻すと、この場面で落ちる。最後に nrec でなく n を見る形は、記録 0 件の回では正しい形と同じ 3 で終わるので、記録のある上の場面が落とす
   g0rec=$g/kanban/issues/G-0001/library/gate/$head.json
   gsetup gate "オーナーがマージした（https://github.com/example/sample-site/pull/7）"
   rm -f "$g0rec"
