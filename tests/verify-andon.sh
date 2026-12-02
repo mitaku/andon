@@ -1000,8 +1000,9 @@ EOF
     echo "{\"at\": \"2026-01-01T00:03:00Z\", \"role\": \"worker\", \"profile\": \"claude\", \"issue\": \"$i\"}" >"$tkb/issues/$i/library/launches.jsonl"
   done
   echo '依頼書は wiki/topics/tool-quirks.md を名指す' >"$tkb/issues/T-0001/brief.md"
-  traw() { # traw <span の名前>…: 置き場の記録の行（resource に andon.issue・andon.role）を名前ごとに1行出す
-    local n; for n; do echo "{\"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"andon.issue\", \"value\": {\"stringValue\": \"T\"}}, {\"key\": \"andon.role\", \"value\": {\"stringValue\": \"worker\"}}]}, \"scopeSpans\": [{\"spans\": [{\"name\": \"$n\"}]}]}]}"; done
+  traw() { # traw <span の名前>…: 置き場の記録の行（resource に andon.issue・andon.role）を名前ごとに1行出す。
+    # span の時刻 startTimeUnixNano は $tns（JSON の値。省くと起動 00:03:00 の 1 分後 00:04:00 の文字列）
+    local n; for n; do echo "{\"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"andon.issue\", \"value\": {\"stringValue\": \"T\"}}, {\"key\": \"andon.role\", \"value\": {\"stringValue\": \"worker\"}}]}, \"scopeSpans\": [{\"spans\": [{\"name\": \"$n\", \"startTimeUnixNano\": ${tns:-\"1767225840000000000\"}}]}]}]}"; done
   }
   totlp() { # totlp <課題> <llm_request の traceId> <interaction の session.id（- で入れない）> [<レビューの段の下の「端末が死んでいた」の段の数>]:
     # 起動 s1（session sess1）の下にモデルの呼び出しと interaction を置く
@@ -1063,6 +1064,26 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0001 の置き場の記録に claude_code.interaction が 1 行あるのに' <<<"$jout" \
     || die "otel: レビュアーの課題の記録に interaction があるのに、出力に無い課題で落ちない（$jrc）: $jout"
   rm -rf "$to/T-0001-r1"
+  # ot-records は起動（00:03:00）より後の span の行だけを数える。前の起動の記録だけ（起動より前の文字列の時刻と、起動と同じ秒の数の時刻）では
+  # ok にせず、FAIL にもせず、未確認の 3 で終わる
+  totlp T-0001 t -; totlp T-0002 t -
+  tns='"1767225720000000000"' traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
+  tns=1767225780500000000 traw claude_code.llm_request >"$to/T-0002/traces.jsonl"
+  journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'まだ起動より後の claude_code.llm_request の記録が無い' <<<"$jout" \
+    || die "otel: 前の起動の記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（$jrc）: $jout"
+  if grep -q '^FAIL' <<<"$jout"; then die "otel: 前の起動の記録だけの課題で落ちる: $jout"; fi
+  # 前の起動の行（起動と同じ秒）と、起動より後の行が混じる課題 T-0002 だけを数え、前の起動の記録だけの T-0001 は数えない
+  { tns=1767225780500000000 traw claude_code.llm_request; traw claude_code.llm_request; } >"$to/T-0002/traces.jsonl"
+  journey otel
+  grep -qF 'ok   ot-records: 当てたあとに起動した 1 件の課題' <<<"$jout" && grep -qF 't/T-0001: 起動（2026-01-01T00:03:00Z）より後の claude_code.llm_request と andon.issue・andon.role を持つ行 0' <<<"$jout" \
+    || die "otel: 前の起動の記録だけの課題を ot-records に数えるか、起動より後の行のある課題を数えない（$jrc）: $jout"
+  # 同じ課題を当てたあとに 2 回起動した（00:03:00 と 00:20:00）: 最初の起動より後の行（00:04:00）を数える
+  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; traw claude_code.llm_request >"$to/T-0002/traces.jsonl"
+  echo '{"at": "2026-01-01T00:20:00Z", "role": "worker", "profile": "claude", "issue": "T-0001"}' >>"$tkb/issues/T-0001/library/launches.jsonl"
+  journey otel
+  grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" || die "otel: 2 回起動した課題の、最初の起動より後の行を数えない（$jrc）: $jout"
+  sed -i '2d' "$tkb/issues/T-0001/library/launches.jsonl"
   # 記録に user.email が残っている
   { traw claude_code.llm_request; echo '{"resourceSpans": [{"resource": {"attributes": [{"key": "user.email", "value": {"stringValue": "a@example.com"}}]}}]}'; } >"$to/T-0002/traces.jsonl"
   journey otel

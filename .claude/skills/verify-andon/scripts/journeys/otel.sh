@@ -94,27 +94,37 @@ else
   echo "note ot-codex: 当てたあとに Codex で起動した課題の記録が無い（Codex の起動が無いか、送っていない・結べていない）。受け入れ条件 17 のとおり、その事実を報告に書く"
 fi
 
-# ot-records: 当てたあとに Claude Code のプロファイル（codex でない）で起動した課題ごとに、置き場の traces.jsonl を読む
+# ot-records: 当てたあとに Claude Code のプロファイル（codex でない）で起動した課題ごとに、置き場の traces.jsonl を読む。
+# 数えるのは ot-codex と同じく、その課題を当てたあとに Claude Code で最初に起動した時刻より後の時刻（span の startTimeUnixNano）を持つ
+# claude_code.llm_request の span がある行だけ（同じ課題の前の起動の行で ok にしない）。起動の記録の時刻は秒までなので、起動と同じ秒の
+# span は前の起動のものと見分けられず、数えない（次の秒の頭から数える）。user.email は、前の行も含めてファイルの全部を見る。
+# records_tied は、resource に andon.issue と andon.role があり、時刻 $t（ナノ秒）以後の claude_code.llm_request の span を持つ行を出す。
+# 壊れた行・span の形でない行は飛ばして数える（途中の 1 行で数えるのをやめない）
+records_tied='fromjson? | select(.resourceSpans[0]? | (.resource.attributes // [] | map(.key?) | (index("andon.issue") != null and index("andon.role") != null))
+    and any(.scopeSpans[]?.spans[]? | objects | select(.name == "claude_code.llm_request"); ((.startTimeUnixNano // 0) | (tonumber? // 0)) >= $t))'
 lines=$(since "$ws"/projects/*/kanban/issues/*/library/launches.jsonl | jq -c 'select(.profile | test("codex") | not)')
 n=$(grep -c . <<<"$lines" || true)
 echo "-- ot-records: 当てたあとに Claude Code で起動した課題の起動 $n 件"
 [ "$n" -gt 0 ] || { echo "note 当てたあとに Claude Code の担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
 seen=0 seenl=()
-while IFS=$'\t' read -r kanban id; do
+prev=
+while IFS=$'\t' read -r kanban id at; do
   [ -n "$id" ] || continue
+  [ "$kanban/$id" != "$prev" ] || continue # 同じ課題は最初の起動の時刻で数える（並びは課題ごとに時刻の順）
+  prev=$kanban/$id
   slug=$(basename "$(dirname "$kanban")")
+  t=$(date -u -d "$at" +%s 2>/dev/null) || { echo "  | $slug/$id: 起動の時刻 $at が読めない"; continue; }
   f=$root/$slug/issues/$id/traces.jsonl
   [ -f "$f" ] || { echo "  | $slug/$id: 記録が無い（まだターンが無いか、受け口が止まっていた）"; continue; }
-  llm=$(jq -c 'select(.resourceSpans[0] | (.resource.attributes | map(.key) | (index("andon.issue") != null and index("andon.role") != null))
-    and ([.scopeSpans[].spans[].name] | index("claude_code.llm_request") != null))' "$f" 2>/dev/null | grep -c . || true)
+  llm=$(jq -cR --argjson t "$((t + 1))000000000" "$records_tied" "$f" 2>/dev/null | grep -c . || true)
   email=$(grep -c '"user.email"' "$f" || true)
-  echo "  | $slug/$id: claude_code.llm_request と andon.issue・andon.role を持つ行 $llm・user.email を持つ行 $email"
+  echo "  | $slug/$id: 起動（$at）より後の claude_code.llm_request と andon.issue・andon.role を持つ行 $llm・user.email を持つ行 $email"
   [ "$email" = 0 ] || fail "ot-records: $f に user.email が残っている"
-  if [ "$llm" -gt 0 ]; then seen=$((seen + 1)); tk=$kanban tid=$id; seenl+=("$kanban"$'\t'"$id"); fi
+  if [ "$llm" -gt 0 ]; then seen=$((seen + 1)); seenl+=("$kanban"$'\t'"$id"); fi
 done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
-  since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex") | not) | [$k, .issue] | @tsv'; done | sort -u)
+  since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex") | not) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
 [ "$fails" = 0 ] || exit 1
-[ "$seen" -gt 0 ] || { echo "note 当てたあとに起動した課題のどれにも、まだ claude_code.llm_request の記録が無い。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
+[ "$seen" -gt 0 ] || { echo "note 当てたあとに起動した課題のどれにも、まだ起動より後の claude_code.llm_request の記録が無い（前の起動の記録は数えない）。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
 ok "ot-records: 当てたあとに起動した $seen 件の課題の記録に claude_code.llm_request と andon.issue・andon.role があり、user.email が無い"
 
 # ot-trace: ot-records が数えた課題から、置き場の記録に interaction のある課題を先に選び、当てたパッケージの andon issue trace --otlp を打つ（読むだけ）。
