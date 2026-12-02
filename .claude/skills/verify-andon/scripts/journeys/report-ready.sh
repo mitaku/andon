@@ -199,6 +199,79 @@ step "rr-stacked: Chief of Staff の端末が書いた stacked_on の課題を k
   || fail "rr-stacked: kanban start が断ったか、status が doing でないか、after が消えた"
 jq -c --arg id "$sid" 'select(.id == $id and (.change.stacked_on or .change.status)) | {by, change}' "$tmp/project/kanban/log.jsonl" | sed 's/^/  log.jsonl: /'
 
+# rr-unreadable: kanban の外を指す issue.yaml と、alias を開くと膨らむ issue.yaml は、list --json --all と lint が読めない課題として
+# 並べ（空や 0 件と取り違えない）、ほかの課題は読む。show は symlink の report.md を断り、alias を開くと膨らむ questions.yaml を
+# questionsBroken に出す
+issues=$tmp/project/kanban/issues
+bomb() { # bomb <字下げ>: alias を 5 段重ねた数百バイトの YAML（開くと 9^6 個の値）
+  printf '%sl0: &l0 [x, x, x, x, x, x, x, x, x]\n' "$1"
+  for i in 1 2 3 4 5; do
+    p="*l$((i - 1))"
+    printf '%sl%d: &l%d [%s' "$1" "$i" "$i" "$p"
+    for _ in 1 2 3 4 5 6 7 8; do printf ', %s' "$p"; done
+    printf ']\n'
+  done
+}
+ulink=$(HC_TERMINAL_ID=tc "$kanban" add "$run の外を指す課題" --profile claude)
+ugone=$(HC_TERMINAL_ID=tc "$kanban" add "$run の指す先の無い課題" --profile claude)
+ubomb=$(HC_TERMINAL_ID=tc "$kanban" add "$run の alias を重ねた課題" --profile claude)
+ushow=$(HC_TERMINAL_ID=tc "$kanban" add "$run の report.md が外を指す課題" --profile claude)
+ubrief=$(HC_TERMINAL_ID=tc "$kanban" add "$run の brief.md が外を指す課題" --profile claude)
+uq=$(HC_TERMINAL_ID=tc "$kanban" add "$run の questions.yaml が膨らむ課題" --profile claude)
+printf 'title: outside\nstatus: todo\n' >"$tmp/outside.yaml"
+printf 'outside-report\n' >"$tmp/outside.md"
+rm -f "$issues/$ulink/issue.yaml" "$issues/$ugone/issue.yaml" "$issues/$ushow/report.md" "$issues/$ubrief/brief.md"
+ln -s "$tmp/outside.yaml" "$issues/$ulink/issue.yaml"
+ln -s "$tmp/gone.yaml" "$issues/$ugone/issue.yaml"
+ln -s "$tmp/outside.md" "$issues/$ushow/report.md"
+ln -s "$tmp/outside.md" "$issues/$ubrief/brief.md"
+{ printf 'title: bomb\nstatus: todo\n'; bomb ''; } >"$issues/$ubomb/issue.yaml"
+{ printf -- '- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: tw\n'; bomb '  '; } >"$issues/$uq/questions.yaml"
+urc=0; ulist=$("$kanban" list --json --all 2>&1) || urc=$?
+echo "-- rr-unreadable: kanban list --json --all → 終了コード $urc・$(printf %s "$ulist" | wc -c) バイト"
+jq -c --arg a "$ulink" --arg b "$ubomb" --arg c "$ugone" '.[] | select(.id == $a or .id == $b or .id == $c)' <<<"$ulist" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
+ulrc=0; ulint=$("$kanban" lint 2>&1) || ulrc=$?
+echo "-- rr-unreadable: kanban lint → 終了コード $ulrc"
+grep -e "$ulink" -e "$ubomb" -e "$ugone" <<<"$ulint" | cut -c1-200 | sed 's/^/  | /'
+unread() { # unread <id> <理由の語>: list --json --all がその課題を理由つきの読めない課題として並べ、タイトルを出さず、lint も並べる
+  [ "$urc" = 0 ] && [ "$ulrc" = 1 ] \
+    && jq -e --arg u "$1" --arg w "$2" 'any(.[]; .id == $u and (.broken // "" | contains($w)) and .title == null)' <<<"$ulist" >/dev/null 2>&1 \
+    && grep -q "^$1: .*$2" <<<"$ulint"
+}
+jq -e --arg id "$id" 'any(.[]; .id == $id and .broken == null and .title != null)' <<<"$ulist" >/dev/null 2>&1 \
+  || fail "rr-unreadable: 読めない課題のほかの課題 $id を list --json --all が読まない"
+if unread "$ulink" "symbolic link"; then
+  ok "rr-unreadable: kanban の外を指す issue.yaml の課題を、list --json --all と lint が読めない課題として並べる"
+else
+  fail "rr-unreadable: kanban の外を指す issue.yaml を読んだか、読めない課題として並べない"
+fi
+if unread "$ugone" "symbolic link"; then
+  ok "rr-unreadable: 指す先の無い symlink の issue.yaml の課題も、無い課題でなく読めない課題として並べる"
+else
+  fail "rr-unreadable: 指す先の無い symlink の issue.yaml の課題を、読めない課題として並べない"
+fi
+if unread "$ubomb" "aliases"; then
+  ok "rr-unreadable: alias を開くと膨らむ issue.yaml の課題を、list --json --all と lint が読めない課題として並べる"
+else
+  fail "rr-unreadable: alias を開くと膨らむ issue.yaml を開いたか、読めない課題として並べない"
+fi
+for u in "report.md $ushow" "brief.md $ubrief"; do
+  set -- $u
+  step "rr-unreadable: $1 が外を指す課題を kanban show する" "$kanban" show "$2" \
+    && fail "rr-unreadable: $1 が外を指す課題の show が通った" \
+    || { grep -q "$2/$1 is a symbolic link" "$tmp/step.out" && ! grep -q outside-report "$tmp/step.out" \
+      && ok "rr-unreadable: $1 が外を指す課題の show は、外の中身を出さずに断る" \
+      || fail "rr-unreadable: $1 が外を指す課題の show が、symlink と言って断らないか、外の中身を出した"; }
+done
+uqrc=0; uqout=$("$kanban" show "$uq" --json 2>&1) || uqrc=$?
+echo "-- rr-unreadable: kanban show $uq --json → 終了コード $uqrc・$(printf %s "$uqout" | wc -c) バイト"
+jq -c '{questions, questionsBroken}' <<<"$uqout" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
+if [ "$uqrc" = 0 ] && jq -e '.questions == null and (.questionsBroken // "" | contains("aliases"))' <<<"$uqout" >/dev/null 2>&1; then
+  ok "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が questionsBroken に出す"
+else
+  fail "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

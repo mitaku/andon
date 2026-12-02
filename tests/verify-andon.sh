@@ -2001,6 +2001,39 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない' <<<"$jout" \
     || die "report-ready: minor も直す重さに数える andon で、rr-variants が落ちない（照らす条件 rr-variants 3。$jrc）: $jout"
+  # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
+  # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
+  kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>
+    mkdir -p "$c/kpre"
+    cat >"$c/kpre/kanban" <<EOF
+#!/bin/bash
+for f in "\$VERIFY_TMP"/project/kanban/issues/*; do $1; done
+exec "$kanban" "\$@"
+EOF
+    # 道は andon も PATH から引く。CI には /opt/andon も PATH の andon も無いので、repo の package/ を渡す andon を同じ置き場に置く
+    cat >"$c/kpre/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/kpre/kanban" "$c/kpre/andon"
+    sjp "$c/kpre" report-ready
+  }
+  kpre 'if [ -L "$f/issue.yaml" ]; then cp --remove-destination "$(readlink -f "$f/issue.yaml")" "$f/issue.yaml"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: kanban の外を指す issue.yaml を読んだか、読めない課題として並べない' <<<"$jout" \
+    || die "report-ready: symlink の issue.yaml を辿る kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 1。$jrc）: $jout"
+  kpre 'if grep -q "&l0" "$f/issue.yaml" 2>/dev/null; then sed -i "/^l[0-9]:/d" "$f/issue.yaml"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias を開くと膨らむ issue.yaml を開いたか、読めない課題として並べない' <<<"$jout" \
+    || die "report-ready: alias を開くと膨らむ issue.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 2。$jrc）: $jout"
+  kpre 'if [ -L "$f/report.md" ]; then cp --remove-destination "$(readlink -f "$f/report.md")" "$f/report.md"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: report.md が外を指す課題の show が通った' <<<"$jout" \
+    || die "report-ready: symlink の report.md を辿る kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 3。$jrc）: $jout"
+  kpre 'if [ -L "$f/brief.md" ]; then cp --remove-destination "$(readlink -f "$f/brief.md")" "$f/brief.md"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: brief.md が外を指す課題の show が通った' <<<"$jout" \
+    || die "report-ready: symlink の brief.md を辿る kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 5。$jrc）: $jout"
+  kpre 'if grep -q "&l0" "$f/questions.yaml" 2>/dev/null; then sed -i "/^  l[0-9]:/d" "$f/questions.yaml"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない' <<<"$jout" \
+    || die "report-ready: alias を開くと膨らむ questions.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 4。$jrc）: $jout"
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない。1回目の review-request に反論の段の行を求めない andon では rr-rebuttal も ok にならない"

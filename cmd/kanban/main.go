@@ -549,14 +549,26 @@ func cmdShow(e env, a args) error {
 	if err != nil {
 		return err
 	}
-	read := func(name string) any {
-		b, err := os.ReadFile(filepath.Join(taskDir(e.root, id), name))
-		if err != nil {
-			return nil
+	read := func(name string) (any, error) {
+		file := filepath.Join(taskDir(e.root, id), name)
+		// Lstat, not Stat: a link would show a file outside kanban/ as the issue's own.
+		if fi, err := os.Lstat(file); err == nil && !fi.Mode().IsRegular() {
+			return nil, fail("%s/%s is a symbolic link or not a file; kanban reads only inside kanban/", id, name)
 		}
-		return string(b)
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, nil
+		}
+		return string(b), nil
 	}
-	brief, report := read("brief.md"), read("report.md")
+	brief, err := read("brief.md")
+	if err != nil {
+		return err
+	}
+	report, err := read("report.md")
+	if err != nil {
+		return err
+	}
 	o := &omap{}
 	o.set("issue", t.json())
 	o.set("brief", brief)

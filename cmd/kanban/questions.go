@@ -70,6 +70,9 @@ func readQuestions(root, id string) (*questionsFile, error) {
 	if err := yaml.Unmarshal(data, &n); err != nil {
 		return nil, fail("%s/questions.yaml: %s", id, firstLine(err.Error()))
 	}
+	if err := checkAliases(&n); err != nil {
+		return nil, fail("%s/questions.yaml: %s", id, err)
+	}
 	if n.Kind == 0 {
 		return q, nil
 	}
