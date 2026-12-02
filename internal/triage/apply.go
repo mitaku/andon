@@ -39,10 +39,6 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	if err != nil {
 		return err
 	}
-	repos, past, err := l.preflight(id, items)
-	if err != nil {
-		return err
-	}
 	// 受けるのは、今回集めた key か、記録にある key（Chief of Staff が見直すとき）だけ。
 	// 課題を閉じるのは今の未担当の候補だけ（古い記録に載っていたことを理由に閉じない）。
 	// 記録と信号は1回だけ読み、集めるのと照らすのに同じものを使う。
@@ -70,6 +66,16 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	for _, r := range records {
 		historical = append(historical, r.items...)
 	}
+	// ほかの kanban のトリアージが、この collect のあとに仕分けて消した memory の判定は当てない（ADR-0069 決めたこと 4）。
+	// 当てる前の確かめ（kanban show・同じタイトルの課題）にも入れない。飛ばした判定のために断らないため。
+	items, skipped := skipGoneMemory(items, inventory, collected, memoryPlace(l.memory))
+	if len(skipped) > 0 {
+		data["memory_skipped"] = skipped
+	}
+	repos, past, err := l.preflight(id, items)
+	if err != nil {
+		return err
+	}
 	// 信号の項目は、collect のあと active でなくなった（CI が通った・issue が閉じた）ものも記録の信号と照らして受ける。
 	for _, it := range items {
 		_, inCurrent := current[it.key()]
@@ -81,7 +87,7 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 			return fail("key が収集項目・記録に無い、または close 対象が現在の未担当項目でない")
 		}
 	}
-	if err := checkCommits(items, collected, repos); err != nil {
+	if err := checkCommits(items, collected.Commits, repos); err != nil {
 		return err
 	}
 	// オーナーに見せる本文は出どころのもの。decisions.json の text は信じない。
@@ -202,7 +208,7 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 			}
 		}
 	}
-	md := summary(l.slug, date, result["goal"], done)
+	md := summary(l.slug, date, result["goal"], done, skippedKeys(data))
 	if err := os.WriteFile(base+".md", []byte(md), 0o644); err != nil {
 		return err
 	}
@@ -211,6 +217,60 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 }
 
 const memoryChanged = "収集のあと書き換わったので消さずに残した（次のトリアージで拾い直す）"
+
+// memorySkipped は、飛ばした memory の判定の key の一覧を出す見出し（記録の memory_skipped と要約）。
+const memorySkipped = "ほかのトリアージが先に仕分けた memory"
+
+// skipGoneMemory は、当てる判定と、飛ばす判定の key に分ける（ADR-0069 決めたこと 4）。飛ばすのは次の全部に当たる判定:
+// key が kind: memory で、この collect（library/items.json）が出した項目で、その項目の file（置き場のファイルの名前）が今の置き場に無い。
+// collect は前の記録が keep 以外にした key を出さないので、この kanban の記録にある key でも keep にしただけで、仕分けは済んでいない。
+// 同じファイルが在れば（collect のあと書き換わった）、飛ばさずに残し、key の照らしで今までどおり何も書かずに止まる。
+// file を持たない（前の collect の出力）・key の from と合わない・置き場の直下の memory のファイルの名前でない項目は、照らせないので飛ばさない。
+// 置き場そのものが無ければ（place が false）、消えたのが仕分けのためと言えないので、何も飛ばさない。
+func skipGoneMemory(items []item, inventory []Item, collected Collected, place bool) ([]item, []string) {
+	if !place {
+		return items, nil
+	}
+	file := map[string]string{} // collect が出した memory の key → ファイルの名前
+	for _, it := range collected.Items {
+		if it.Kind == "memory" {
+			file[it.Key] = it.File
+		}
+	}
+	present := map[string]bool{} // 今の置き場にある memory のファイルの名前
+	for _, it := range inventory {
+		if it.Kind == "memory" {
+			present[filepath.Base(it.path)] = true
+		}
+	}
+	var kept []item
+	var skipped []string
+	for _, it := range items {
+		k := it.key()
+		if f := file[k]; it.keyPart(2) == "memory" && memoryName(f) && memoryFrom(f) == it.keyPart(1) && !present[f] {
+			skipped = append(skipped, k)
+			continue
+		}
+		kept = append(kept, it)
+	}
+	return kept, skipped
+}
+
+// memoryName は、置き場の直下の memory のファイルの名前になりうるか（目録と、フォルダを指す名前を除く）。
+func memoryName(f string) bool {
+	return f != "" && f == filepath.Base(f) && strings.HasSuffix(f, ".md") && f != memoryIndex
+}
+
+// memoryPlace は memory の置き場がフォルダとして在るか。
+func memoryPlace(dir string) bool {
+	st, err := os.Stat(dir)
+	return dir != "" && err == nil && st.IsDir()
+}
+
+func skippedKeys(data obj) []string {
+	s, _ := data["memory_skipped"].([]string)
+	return s
+}
 
 func toAny(items []item) []any {
 	got := make([]any, len(items))
@@ -238,21 +298,21 @@ func sourceText(key string, inventory []Item, historical []item) any {
 }
 
 // 前の形（項目の配列）と、commits の無いもの・形の合わない commit は断る（照らせない判定を通さない）。
-func readCollected(path string) (map[string]string, error) {
+func readCollected(path string) (Collected, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fail("library/items.json が無い（andon triage collect > library/items.json で collect の出力を置く）")
+		return Collected{}, fail("library/items.json が無い（andon triage collect > library/items.json で collect の出力を置く）")
 	}
 	var got Collected
 	if err := json.Unmarshal(b, &got); err != nil || got.Commits == nil {
-		return nil, fail("library/items.json を読めない（今の andon triage collect の出力のまま置く）")
+		return Collected{}, fail("library/items.json を読めない（今の andon triage collect の出力のまま置く）")
 	}
 	for repo, c := range got.Commits {
 		if repo == "" || !commitRe.MatchString(c) {
-			return nil, fail("library/items.json の commits が不正: %s", repo)
+			return Collected{}, fail("library/items.json の commits が不正: %s", repo)
 		}
 	}
-	return got.Commits, nil
+	return got, nil
 }
 
 // checkCommits は判定の commit（担当が見た commit）を、collect の出したものと照らす（ADR-0030 決めたこと 2）。
@@ -612,7 +672,7 @@ func row(cells ...any) string {
 	return "| " + strings.Join(parts, " | ") + " |\n"
 }
 
-func summary(slug, date string, goal any, items []item) string {
+func summary(slug, date string, goal any, items []item, skipped []string) string {
 	count := func(f func(item) bool) int {
 		n := 0
 		for _, it := range items {
@@ -718,6 +778,9 @@ func summary(slug, date string, goal any, items []item) string {
 	}
 	if len(kept) > 0 {
 		b.WriteString("\n## 消さずに残した memory\n" + memoryChanged + ": " + strings.Join(kept, ", ") + "\n")
+	}
+	if len(skipped) > 0 {
+		b.WriteString("\n## " + memorySkipped + "\n飛ばした（課題を足さず、閉じず、記録の項目にも入れない）: " + strings.Join(skipped, ", ") + "\n")
 	}
 	return b.String()
 }

@@ -45,7 +45,7 @@ func (l *ledger) memoryItems() ([]Item, error) {
 		}
 		from := memoryFrom(name)
 		text := string(body)
-		got = append(got, Item{Key: itemKey(l.slug, from, "memory", text), Kind: "memory", From: from, Text: text, AgeDays: age, path: path})
+		got = append(got, Item{Key: itemKey(l.slug, from, "memory", text), Kind: "memory", From: from, Text: text, AgeDays: age, File: name, path: path})
 	}
 	sort.Slice(got, func(i, j int) bool { return got[i].path < got[j].path })
 	return got, nil

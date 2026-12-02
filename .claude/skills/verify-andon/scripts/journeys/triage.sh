@@ -165,6 +165,59 @@ echo "  | 足した課題: ${h:-無し}。案内の command: ${retype:-無し}"
   && ok "tr-handset: 案内の kanban set を打つと、課題 $h が who: person と印 only_owner・later を持つ" \
   || fail "tr-handset: 案内の kanban set を打っても、who: person と印が揃わない"
 
+# tr-memory-gone: プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集める。先に当てた kanban が memory を
+# 消すと、あとの kanban の apply は消えた memory の判定（課題を足す fix）を飛ばして残りを当て、飛ばした key を記録と要約に残す。
+# 消えずに書き換わった memory の判定は、今までどおり何も書かずに断る。もう 1 つの kanban は $tmp/other（接頭字 W）
+mem=$ANDON_WORKSPACE/memory
+mkdir -p "$mem" "$tmp/other"
+printf '%s の先に仕分ける学び\n' "$run" >"$mem/verify-gone.md"
+left="$run のあとの kanban だけが仕分ける学び"
+printf '%s\n' "$left" >"$mem/verify-left.md"
+printf -- '- [G](verify-gone.md) — g\n- [L](verify-left.md) — l\n' >>"$mem/MEMORY.md"
+ok_=$tmp/other
+okan() { KANBAN_ROOT=$ok_ "$kanban" "$@"; }
+okan init --root "$ok_" --prefix W >/dev/null && HC_TERMINAL_ID=tc okan config set chief_of_staff=tc >/dev/null \
+  || fail "tr-memory-gone: もう 1 つの kanban を作れない"
+olib() { echo "$ok_/kanban/issues/$1/library"; }
+tp=$("$kanban" add "$run の先に当てるトリアージ" --profile claude) to=$(okan add "$run のあとに当てるトリアージ" --profile claude)
+mkdir -p "$(lib "$tp")" "$(olib "$to")"
+"$andon" triage collect --limit 1000 >"$(lib "$tp")/items.json" 2>"$tmp/collect.err" || fail "tr-memory-gone: 先の kanban で collect が落ちた: $(cat "$tmp/collect.err")"
+KANBAN_ROOT=$ok_ "$andon" triage collect --limit 1000 >"$(olib "$to")/items.json" 2>"$tmp/collect.err" || fail "tr-memory-gone: あとの kanban で collect が落ちた: $(cat "$tmp/collect.err")"
+mkey() { jq -r --arg f "$2" '.items[] | select(.kind == "memory" and .from == $f) | .key' "$1/items.json"; }
+pg=$(mkey "$(lib "$tp")" verify-gone) og=$(mkey "$(olib "$to")" verify-gone) ol=$(mkey "$(olib "$to")" verify-left)
+echo "  | 先の kanban の key: ${pg:-無し}。あとの kanban の key: ${og:-無し}・${ol:-無し}"
+jq -n --arg k "$pg" '{goal: "検証", collected: "2026-11-25T00:00:00Z", items: [{key: $k, decision: "close", closing: "done", reason: "済み: AGENTS.md にある"}]}' >"$(lib "$tp")/decisions.json"
+jq -n --arg g "$og" --arg l "$ol" --arg r "$run" '{goal: "検証", collected: "2026-11-25T00:00:00Z", items: [
+  {key: $g, decision: "fix", reason: "直せる", issue: {title: "\($r) の消えた memory を直す", repo: "example.invalid/me/app", profile: "claude", review: "off", brief: "先に仕分けた memory"}},
+  {key: $l, decision: "close", closing: "done", reason: "済み: 元の項目 \($g) の仕分けに任せた"}]}' >"$(olib "$to")/decisions.json"
+step "tr-memory-gone: 先の kanban の Chief of Staff（tc）が当てる" "$andon" triage apply "$tp"
+[ ! -e "$mem/verify-gone.md" ] || fail "tr-memory-gone: 先の kanban の apply が memory を消さない"
+ocount() { okan list --all --json | jq -e length 2>/dev/null || echo "読めない-$RANDOM"; }
+orecs() { find "$ok_/kanban/library/triage" -name '*.json' 2>/dev/null | wc -l; }
+on0=$(ocount) or0=$(orecs)
+# 消えずに書き換わった memory の判定は、今までどおり何も書かずに断る。書き換えたファイルは元の中身に戻して先へ進む
+printf '%s\n書き足した学び\n' "$left" >"$mem/verify-left.md"
+step "tr-memory-gone: memory の 1 件が書き換わったまま、あとの kanban（tc）が当てる" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to" \
+  && fail "tr-memory-gone: 書き換わった memory の判定を当てた" \
+  || { grep -qF 'key が収集項目・記録に無い' "$tmp/step.out" && [ "$(ocount)" = "$on0" ] && [ "$(orecs)" = "$or0" ] && [ -e "$mem/verify-left.md" ] \
+    && ok "tr-memory-gone: 消えずに書き換わった memory の判定は、key が無いと言って断り、課題も記録も増やさず、memory も消さない" \
+    || fail "tr-memory-gone: 書き換わった memory で断った理由が違うか、断ったのに課題か記録が増えたか memory を消した"; }
+printf '%s\n' "$left" >"$mem/verify-left.md"
+step "tr-memory-gone: あとの kanban（tc）が dry-run で読む" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to" --dry-run
+cp "$tmp/step.out" "$tmp/step.out.dry"
+jq -c '{items: [.items[].key], memory_skipped}' "$tmp/step.out.dry" 2>/dev/null | sed 's/^/  dry-run: /'
+step "tr-memory-gone: あとの kanban（tc）が当てる" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to"
+orec=$(ls "$ok_/kanban/library/triage/"*-"$to".json 2>/dev/null | sed -n 1p)
+echo "  | あとの kanban の記録: $([ -n "$orec" ] && jq -c '{items: [.items[] | {key, decision, created_issue}], memory_skipped}' "$orec")"
+[ -n "$og" ] && [ -n "$orec" ] && jq -e --arg l "$ol" '[.items[].key] == [$l]' "$orec" >/dev/null && [ "$(ocount)" = "$on0" ] && [ ! -e "$mem/verify-left.md" ] \
+  && ok "tr-memory-gone: あとの kanban の apply は、先に消えた memory の fix を飛ばして課題を足さず、残った memory を当てて消す" \
+  || fail "tr-memory-gone: あとの kanban の apply が、消えた memory の判定で止まったか、課題を足したか、残った memory を当てない"
+[ -n "$orec" ] && jq -e --arg g "$og" '.memory_skipped == [$g]' "$orec" >/dev/null \
+  && jq -e --arg g "$og" '.memory_skipped == [$g]' "$tmp/step.out.dry" >/dev/null \
+  && grep -qF '## ほかのトリアージが先に仕分けた memory' "${orec%.json}.md" && grep -qF "$og" "${orec%.json}.md" \
+  && ok "tr-memory-gone: 飛ばした key を、記録と dry-run の memory_skipped と、要約の「ほかのトリアージが先に仕分けた memory」に残す" \
+  || fail "tr-memory-gone: 飛ばした key を記録と dry-run と要約に残さない"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

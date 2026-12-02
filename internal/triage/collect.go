@@ -43,7 +43,10 @@ type Item struct {
 	// Kept は、前までの記録のうちこの key を keep にした回の数（無ければ欄が無い）。仕分けた key は二度と出ないので、
 	// 出た項目の前の回は全部 keep で、1 以上なら今回も keep にすると続けて 2 回目以上になる。
 	// 担当はこれで、続けて keep の項目を報告の Next の先頭に出す（triage skill §5）。
-	Kept int    `json:"kept,omitempty"`
+	Kept int `json:"kept,omitempty"`
+	// File は kind: memory の項目だけ: 置き場のファイルの名前（from は名前を詰めるので、別のファイルが同じ from になりうる）。
+	// apply はこれで、集めたあとにそのファイルが置き場から消えたかを照らす（ADR-0069 決めたこと 4）。
+	File string `json:"file,omitempty"`
 	path string // kind: memory の項目のファイル（apply が消す）
 }
 
