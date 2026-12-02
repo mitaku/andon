@@ -28,7 +28,7 @@ type stopState struct {
 
 // stopCheck は担当・レビュアーの Stop フック（contract.md §9）。kanban が doing で、前回の通過（無ければ doing に入った行）以後に
 // 報告・review・問いのどれも log.jsonl に無く、待ち（waiting）でもなければ {"decision": "block"}。Chief Engineer の課題（profile chief-engineer）は止めない。id を省くと自分の端末のラベル issue= から引く。
-// 担当の端末でない・kanban が読めないときは何も出さずに通す。終われば担当を起こす裏の仕事が動いている間も通す（background）。
+// 担当の端末でない・kanban が読めないときは何も出さずに通す。終われば担当へ知らせる裏の仕事が動いている間も通す（background）。
 func stopCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 1 || (len(args) == 1 && !idRe.MatchString(args[0])) {
 		fmt.Fprint(stderr, StopCheckUsage)
@@ -163,11 +163,12 @@ func waiting(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue) bool {
 	return l.CheckReview(rows, tasks, t, rep.ReviewRequest.Commit, "", nil, nil).State != "current"
 }
 
-// background は、担当が起動して終われば担当を起こす裏の仕事のうち、まだ動いているものを1つ名指す（無ければ ""）。見るのは2つ:
+// background は、担当が起動して終われば担当へ知らせる裏の仕事のうち、まだ動いているものを1つ名指す（無ければ ""）。見るのは2つ:
 //   - Claude Code のトランスクリプト（Stop の入力の transcript_path）: 裏で走らせた Bash（toolUseResult の backgroundTaskId）・
 //     裏のサブエージェント（isAsync と agentId）・期限のある Monitor（taskId と timeoutMs）のうち、終わりの知らせ
 //     （<task-notification> の <task-id>）がまだ無いもの
-//   - hc の端末: 親が自分の端末で、終われば親へ知らせる（notify）もの。--no-notify の端末は担当を起こさないので数えない
+//   - hc の端末: 親が自分の端末で、終われば親へ知らせる（notify）もの。--no-notify の端末は担当へ知らせないので数えない。
+//     起動から maxBackground を過ぎた端末も数えない
 //
 // 自分の端末が作られる前に起動したもの（起き直す前のセッションのもの）は数えない。読めなければ無いとみなす（今までどおり止める）。
 func background(transcript string) string {
@@ -200,7 +201,9 @@ func background(transcript string) string {
 		if c.Address == self {
 			continue
 		}
-		if t, err := hcTerminal(c.Address); err == nil && t.Parent == self && t.Notify && t.State == "live" {
+		// 終わらない端末（dev サーバなど）を際限なく待たないよう、裏の Bash と同じく起動から maxBackground まで数える
+		if t, err := hcTerminal(c.Address); err == nil && t.Parent == self && t.Notify && t.State == "live" &&
+			time.Since(time.UnixMilli(t.CreatedMS)) < maxBackground {
 			return "hc の端末 " + c.Address
 		}
 	}
@@ -228,8 +231,8 @@ var (
 	taskStatusRe = regexp.MustCompile(`<status>[^<]+</status>`)
 )
 
-// maxBackground は裏の Bash とサブエージェントを待ちに数える長さ。知らせを取りこぼしても（Claude Code が落ちた・
-// 知らせの形が変わった）、この長さを過ぎれば今までどおり止める。
+// maxBackground は裏の Bash・サブエージェント・hc の子の端末を待ちに数える長さ。知らせを取りこぼしても（Claude Code が落ちた・
+// 知らせの形が変わった）、終わらない仕事（dev サーバなど）でも、この長さを過ぎれば今までどおり止める。
 const maxBackground = 2 * time.Hour
 
 // bgLaunch は裏で起動した Claude Code の仕事。until を過ぎたら終わったとみなす（Monitor は期限、ほかは maxBackground）。
@@ -257,15 +260,18 @@ func backgroundTask(path string, since, now time.Time) string {
 	r := bufio.NewReader(f)
 	for {
 		b, err := r.ReadBytes('\n')
+		// 起動・止め・知らせの結果には自由な文（プロンプト・command・出力）が入り、ほかの読み手の字を含むことがある。
+		// 字で読み手を1つに絞らず、当たる読み手の全部に渡す（読み手は型と欄で行を見分ける）
 		if len(b) > 0 {
-			switch {
-			case bytes.Contains(b, []byte(`task-notification`)):
+			if bytes.Contains(b, []byte(`task-notification`)) {
 				notified(b, noticed, ended)
-			case bytes.Contains(b, []byte(`"backgroundTaskId"`)) || bytes.Contains(b, []byte(`"isAsync"`)) || bytes.Contains(b, []byte(`"taskId"`)):
+			}
+			if bytes.Contains(b, []byte(`"backgroundTaskId"`)) || bytes.Contains(b, []byte(`"isAsync"`)) || bytes.Contains(b, []byte(`"taskId"`)) {
 				if l, ok := launched(b, since); ok {
 					started = append(started, l)
 				}
-			case bytes.Contains(b, []byte(`"task_id"`)):
+			}
+			if bytes.Contains(b, []byte(`"task_id"`)) {
 				if id := stopped(b); id != "" {
 					ended[id] = true
 				}

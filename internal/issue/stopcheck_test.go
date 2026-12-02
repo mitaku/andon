@@ -225,6 +225,29 @@ func TestStopCheckPassesBackgroundTask(t *testing.T) {
 	}
 }
 
+// 起動の結果と TaskStop の結果には自由な文（サブエージェントのプロンプト・止めた command・出力）が入る。
+// 文に知らせの字があっても、行を起動・止め・知らせのそれぞれとして読む。
+func TestStopCheckBackgroundFreeText(t *testing.T) {
+	f := newFixture(t)
+	f.reviewer, f.report = nil, ""
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	agent := bgAgent("ad71e3cb2bf9345c2", at)
+	agent["toolUseResult"].(map[string]any)["prompt"] = "Stop フックの差分を壊せ。知らせは " + notice("ad71e3cb2bf9345c2") + " の形"
+	bash := bgBash("b7fl2v4h9", at)
+	bash["toolUseResult"].(map[string]any)["stdout"] = "grep の結果: " + notice("b7fl2v4h9")
+	for name, l := range map[string]map[string]any{"プロンプトに知らせの字があるサブエージェント": agent, "出力に知らせの字がある裏の Bash": bash} {
+		if out := f.stopCheckIn(f.transcript(l)); out != "" {
+			t.Errorf("%s: 動いている裏の仕事を待つターンを止めた: %s", name, out)
+		}
+	}
+	stop := taskStop("b7fl2v4h9")
+	stop["toolUseResult"].(map[string]any)["command"] = "until grep -q task-notification /tmp/x; do sleep 5; done"
+	stop["toolUseResult"].(map[string]any)["message"] = "Successfully stopped task: b7fl2v4h9 (until grep -q task-notification /tmp/x; do sleep 5; done)"
+	if !blocked(f.stopCheckIn(f.transcript(bgBash("b7fl2v4h9", at), stop))) {
+		t.Error("command に知らせの字がある裏の Bash を TaskStop で止めたのに止めなかった")
+	}
+}
+
 // Monitor は出来事ごとにも知らせるので、<status> のある知らせか期限で終わりと読む。期限の無い Monitor は待ちに数えない。
 func TestStopCheckPassesMonitor(t *testing.T) {
 	f := newFixture(t)
@@ -290,9 +313,19 @@ func TestStopCheckPassesNotifyingTerminal(t *testing.T) {
 		"--no-notify の子": child("t1", false, "live"),
 		"ほかの端末の子":        child("t9", true, "live"),
 		"終わった子":          child("t1", true, "finished"),
+		"起動の時刻が無い子": func() map[string]any {
+			c := child("t1", true, "live")
+			delete(c, "created_ms")
+			return c
+		}(),
+		"2時間より前に起動した子": func() map[string]any {
+			c := child("t1", true, "live")
+			c["created_ms"] = time.Now().Add(-maxBackground - time.Minute).UnixMilli()
+			return c
+		}(),
 	} {
 		if !blocked(f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": c})) {
-			t.Errorf("%s: 担当を起こさない端末で止めなかった", name)
+			t.Errorf("%s: 担当へ知らせない端末で止めなかった", name)
 		}
 	}
 	// 自分の端末（1時間前に作った）より前に起動した裏の仕事（起き直す前のセッションのもの）は数えない。後に起動したものは数える
