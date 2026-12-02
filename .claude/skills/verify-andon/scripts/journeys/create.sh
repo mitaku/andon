@@ -49,6 +49,32 @@ step "cr-exists-refuse: 同じ slug を打ち直す" env HC_TERMINAL_ID=to "$and
   || { grep -qF "projects/$slug が既にある" "$tmp/step.out" && [ "$s0" = "$(find "$p" -type f -exec sha256sum {} + | sort)" ] \
     && ok "cr-exists-refuse: 在る slug は断り、projects/$slug の中身を変えない" || fail "cr-exists-refuse: 理由が違うか、中身が変わった"; }
 
+# cr-prefix-refuse: 別の slug でも、立てたプロジェクトと同じ接頭字は断り、何も作らず ghq も打たない（ADR-0069 決めたこと 3）
+# repo は clone の無いもの。断らなければ ghq get に届くので、偽の ghq で打ったかを見る（ネットワークへ出ない）
+q=$p-prefix
+mkdir -p "$tmp/ghqbin"
+printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "$tmp/ghq.log" >"$tmp/ghqbin/ghq"
+chmod +x "$tmp/ghqbin/ghq"
+: >"$tmp/ghq.log"
+step "cr-prefix-refuse: 同じ接頭字 VC で別の slug を打つ" env HC_TERMINAL_ID=to PATH="$tmp/ghqbin:$PATH" "$andon" project create "$slug-prefix" --prefix VC --repo github.com/example/other </dev/null
+rc=$?
+if [ "$rc" != 1 ]; then
+  fail "cr-prefix-refuse: 同じ接頭字で終了コード $rc（want 1）"
+elif ! grep -qF "projects/$slug が使っている" "$tmp/step.out" || ! grep -qF -- '--prefix' "$tmp/step.out"; then
+  fail "cr-prefix-refuse: 断りの行に相手の projects/$slug か --prefix が無い"
+elif [ -e "$q" ] || [ -s "$tmp/ghq.log" ]; then
+  fail "cr-prefix-refuse: 断ったのに projects/$slug-prefix が在るか、ghq を打った"
+else
+  ok "cr-prefix-refuse: 同じ接頭字は相手の slug と --prefix を出して断り、projects/$slug-prefix を作らず ghq も打たない"
+fi
+# 断ることは、葉の使い方（--help）と葉の一覧（andon help --all）にも出る
+step "cr-prefix-refuse: andon project create --help を打つ" "$andon" project create --help
+grep -qF '同じ接頭字を使っていれば' "$tmp/step.out" && ok "cr-prefix-refuse: --help が、同じ接頭字なら止まると言う" \
+  || fail "cr-prefix-refuse: --help に、同じ接頭字なら止まることが無い"
+step "cr-prefix-refuse: andon help --all を打つ" "$andon" help --all
+grep -E 'project create.*接頭字がほかのプロジェクトと重なれば断る' "$tmp/step.out" >/dev/null && ok "cr-prefix-refuse: andon help --all の project create の行が、接頭字が重なれば断ると言う" \
+  || fail "cr-prefix-refuse: andon help --all の project create の行に、重なれば断ることが無い"
+
 # cr-not-andon: 名前が andon でない写し（go test のバイナリを真似る）で打つと、kanban は作るが dispatcher は起動せず、理由を1行出す
 mkdir -p "$tmp/copy"
 cp "$(readlink -f "$andon")" "$tmp/copy/andon-copy"

@@ -508,3 +508,157 @@ func TestCreateDoesNotLaunchTestBinaryAsDispatcher(t *testing.T) {
 		t.Errorf("起動しない理由を1行出さない: %q", errs)
 	}
 }
+
+// put は偽のセルに projects/<slug>/ のファイルを置く（name は projects/<slug> からの相対パス）。
+func put(t *testing.T, ws, slug, name, body string) {
+	t.Helper()
+	p := filepath.Join(ws, "projects", slug, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cellWithA は接頭字 A のプロジェクト a（kanban と project.json）がある偽のセル。
+func cellWithA(t *testing.T) (ws, log string) {
+	t.Helper()
+	ws, log = setup(t)
+	put(t, ws, "a", "kanban/config.yaml", "version: 3\nprefix: A\ncolumns: [todo, doing, review, done]\n")
+	put(t, ws, "a", "project.json", `{"version": 1, "project": {"title": "a", "prefix": "A"}, "repos": []}`)
+	return ws, log
+}
+
+// refusedOverlap は、重なりで断ったこと（終了コード 1・stderr に相手の slug と --prefix）と、
+// projects/<slug> を作らず ghq も打たなかったことを見る。
+func refusedOverlap(t *testing.T, ws, log, slug, holder string, rc int, errs string) {
+	t.Helper()
+	if rc != exitFail || !strings.Contains(errs, "projects/"+holder+" が使っている") || !strings.Contains(errs, "--prefix") {
+		t.Errorf("重なりで断らない: rc=%d %q", rc, errs)
+	}
+	if _, err := os.Lstat(filepath.Join(ws, "projects", slug)); err == nil {
+		t.Errorf("projects/%s を作った", slug)
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Errorf("重なったのに ghq を打った: %q", read(t, log))
+	}
+}
+
+// ADR-0069 受け入れ条件 1: 同じ接頭字を --prefix で渡すと、何も作らず repo も取りに行かずに断る。別の字なら通る。
+func TestOverlappingPrefixIsRefused(t *testing.T) {
+	ws, log := cellWithA(t)
+	rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "A")
+	refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	rc, _, errs = run(strings.NewReader(""), "b", "--prefix", "A", "--repo", "example.com/o/new")
+	refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	if strings.Count(errs, "\n") != 1 {
+		t.Errorf("断りは1行: %q", errs)
+	}
+	if rc, out, errs := run(strings.NewReader(""), "b", "--prefix", "B"); rc != 0 {
+		t.Fatalf("重ならない接頭字が通らない: rc=%d %s %s", rc, out, errs)
+	}
+	if got := read(t, filepath.Join(ws, "projects", "b", "kanban", "config.yaml")); !strings.Contains(got, "--prefix B") {
+		t.Errorf("kanban init: %q", got)
+	}
+}
+
+// ADR-0069 受け入れ条件 2: 端末でなく接頭字を渡さないとき、既定（apple → A）が重なれば断る。既定を替えない。
+func TestOverlappingDefaultPrefixIsRefusedWhenNotATerminal(t *testing.T) {
+	ws, log := cellWithA(t)
+	rc, _, errs := run(strings.NewReader(""), "apple")
+	refusedOverlap(t, ws, log, "apple", "a", rc, errs)
+	rc, _, errs = run(strings.NewReader(""), "apple", "--repo", "example.com/o/new")
+	refusedOverlap(t, ws, log, "apple", "a", rc, errs)
+}
+
+// ADR-0069 受け入れ条件 3: project.json だけの相手・prefix の行の無い config.yaml（W と読む）も相手にする。
+// 相手のファイルが壊れていれば、そのファイルの名前を出して断る。
+func TestOverlapReadsProjectJSONAndKanbanDefault(t *testing.T) {
+	t.Run("project.json だけの projects/a", func(t *testing.T) {
+		ws, log := setup(t)
+		put(t, ws, "a", "project.json", `{"version": 1, "project": {"title": "a", "prefix": "A"}, "repos": []}`)
+		rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "A")
+		refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	})
+	t.Run("prefix の行の無い config.yaml は W", func(t *testing.T) {
+		ws, log := setup(t)
+		put(t, ws, "w", "kanban/config.yaml", "version: 3\ncolumns: [todo, doing, review, done]\n")
+		rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "W")
+		refusedOverlap(t, ws, log, "b", "w", rc, errs)
+		if rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "B"); rc != 0 {
+			t.Errorf("W のほかは通る: rc=%d %s", rc, errs)
+		}
+	})
+	for _, tc := range []struct{ name, file, body string }{
+		{"壊れた config.yaml", "kanban/config.yaml", "version: 3\nprefix: [A\n"},
+		{"mapping でない config.yaml", "kanban/config.yaml", "- A\n"},
+		{"壊れた project.json", "project.json", `{"project": {"prefix": "A"`},
+		{"prefix が文字列でない project.json", "project.json", `{"project": {"prefix": 1}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, log := setup(t)
+			put(t, ws, "a", tc.file, tc.body)
+			rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "B", "--repo", "example.com/o/new")
+			if rc != exitFail || !strings.Contains(errs, "projects/a/"+tc.file+" が読めない") {
+				t.Errorf("ファイルの名前を出して断らない: rc=%d %q", rc, errs)
+			}
+			if _, err := os.Lstat(filepath.Join(ws, "projects", "b")); err == nil {
+				t.Error("projects/b を作った")
+			}
+			if _, err := os.Stat(log); err == nil {
+				t.Error("読めないのに ghq を打った")
+			}
+		})
+	}
+}
+
+// 重ならない相手と、プロジェクトでないもの（ファイル・中身の無いフォルダ）は断る理由にしない。
+func TestNonOverlappingCellIsMade(t *testing.T) {
+	ws, _ := cellWithA(t)
+	put(t, ws, "empty", "notes.md", "x\n")
+	if err := os.WriteFile(filepath.Join(ws, "projects", "README.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errs := run(strings.NewReader(""), "sample-site"); rc != 0 {
+		t.Fatalf("rc=%d %s %s", rc, out, errs)
+	}
+}
+
+// ADR-0069 受け入れ条件 4: 端末で聞くとき、重なる接頭字の答えは受けずに聞き直し、重ならない答えで通る。
+// 重なる既定（apple → A）は示さずに聞く。
+func TestInteractiveReasksOverlappingPrefix(t *testing.T) {
+	ws, log := cellWithA(t)
+	// repos（空行）→ prefix（空＝既定は示さない・重なる A・重ならない B）→ タイトル（既定）→ 確かめ
+	in := terminal(t, "\n\nA\nB\n\ny\n")
+	rc, out, errs := run(in, "apple")
+	if rc != 0 {
+		t.Fatalf("rc=%d %s %s", rc, out, errs)
+	}
+	if strings.Contains(errs, "[A]") || !strings.Contains(errs, "課題の id の接頭字（prefix）: ") {
+		t.Errorf("重なる既定を示した: %s", errs)
+	}
+	if n := strings.Count(errs, "課題の id の接頭字（prefix）"); n != 3 {
+		t.Errorf("接頭字を %d 回聞いた（want 3）: %s", n, errs)
+	}
+	if !strings.Contains(errs, "接頭字 A は projects/a が使っている") {
+		t.Errorf("重なった理由を出さずに聞き直した: %s", errs)
+	}
+	p, err := delegate.ParseProject([]byte(read(t, filepath.Join(ws, "projects", "apple", "project.json"))), "apple")
+	if err != nil || p.Project.Prefix != "B" {
+		t.Errorf("project.json: %+v %v", p, err)
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Error("repo が無いのに ghq を打った")
+	}
+}
+
+// 端末でも、--prefix で渡した接頭字が重なれば、何も聞かずに断る。
+func TestInteractiveGivenOverlappingPrefixIsRefusedBeforeAsking(t *testing.T) {
+	ws, log := cellWithA(t)
+	rc, _, errs := run(terminal(t, ""), "b", "--prefix", "A")
+	refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	if strings.Contains(errs, "repo: ") || strings.Contains(errs, "作りますか") {
+		t.Errorf("断る前に聞いた: %q", errs)
+	}
+}
