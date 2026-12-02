@@ -80,7 +80,7 @@ func TestFinishHoldingIssueLockDoesNotWaitForItself(t *testing.T) {
 		t.Fatalf("課題の鍵を持つ間に、別プロセスの finish（偽の andon）が鍵を待たずに終わった（err=%v）。この検査は何も見ていない", err)
 	case <-time.After(300 * time.Millisecond):
 	}
-	other.Process.Kill() //nolint:errcheck // 止まっていることを確かめたので片付けるだけ
+	other.Process.Kill()
 	<-waited
 	if err := os.WriteFile(log, nil, 0o644); err != nil {
 		t.Fatal(err)
