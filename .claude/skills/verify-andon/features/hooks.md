@@ -8,7 +8,7 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
   - 見るファイル: `package/hooks/`、`package/settings.json`、`internal/boot/boot.go`
 - `hk-stop-block` 報告も問いも無い `doing` の担当の Stop が block と理由を返す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
-- `hk-stop-bg` 終われば担当へ知らせる裏の仕事（裏の Bash・裏のサブエージェント・期限の中の Monitor・終われば知らせる hc の子の端末）の終わりを待つだけの担当の Stop は、報告が無くても何も出さずに通す。終わりの知らせが届いた裏の Bash・TaskStop で止めた裏の Bash・status のある知らせが届いた Monitor・自分の端末より前に起動した裏の Bash は待ちに数えず、block を返す。見る道: 検証の担当だけ。
+- `hk-stop-bg` 終われば担当へ知らせる裏の仕事（裏の Bash・裏のサブエージェント・期限の中の Monitor・終われば知らせる hc の子の端末）の終わりを待つだけの担当の Stop は、報告が無くても何も出さずに通す。終わりの知らせが届いた裏の Bash・TaskStop で止めた裏の Bash・status のある知らせが届いた Monitor・自分の端末より前に起動した裏の Bash・`--no-notify` で起動した hc の子の端末・起動から2時間を過ぎた裏の Bash・期限を過ぎた Monitor は待ちに数えず、block を返す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
   - 照らす条件 1: `internal/issue/stopcheck.go` の `launched`。終わりの知らせの無い裏の Bash（backgroundTaskId）を待ちに数える
   - 照らす条件 2: `internal/issue/stopcheck.go` の `launched`。終わりの知らせの無い裏のサブエージェント（isAsync と agentId）を待ちに数える
@@ -18,6 +18,9 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
   - 照らす条件 6: `internal/issue/stopcheck.go` の `stopped`。TaskStop で止めた裏の Bash は待ちに数えない
   - 照らす条件 7: `internal/issue/stopcheck.go` の `notified`。status のある知らせが届いた Monitor は待ちに数えない
   - 照らす条件 8: `internal/issue/stopcheck.go` の `launched`。自分の端末が作られる前に起動した裏の Bash は待ちに数えない
+  - 照らす条件 9: `internal/issue/stopcheck.go` の `background`。--no-notify で起動した hc の子の端末は待ちに数えない
+  - 照らす条件 10: `internal/issue/stopcheck.go` の `launched`。起動から maxBackground（2時間）を過ぎた裏の Bash は待ちに数えない
+  - 照らす条件 11: `internal/issue/stopcheck.go` の `backgroundTask`。期限（timeoutMs）を過ぎた Monitor は待ちに数えない
 - `hk-stop-pass` 報告を書いた担当の Stop は何も出さずに通す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
 - `hk-pre-deny` コマンドの位置にある `pgrep -f` の Bash の呼び出しに、PreToolUse が deny と理由を返す。見る道: 検証の担当だけ。
@@ -50,7 +53,7 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh hooks <検証する commit>` を打つ。
 - **つながりを読む。** `hk-wired` の行に managed settings の5行（`PreToolUse /opt/andon/hooks/pre-tool-use`・`Stop /opt/andon/hooks/stop` など）と PreToolUse の matcher が出る。`ok   hk-wired` の2行が見えれば動いた。
 - **止める。** 切り離した kanban の `doing` の課題を端末 `tw` のラベル `issue=` に結び、`/opt/andon/hooks/stop` に `{"stop_hook_active":false}` を渡す。出力が `{"decision":"block","reason":"…"}` で、`ok   hk-stop-block` が見えれば動いた。
-- **裏の仕事を待つ間は通す。** 報告を書く前に、裏の仕事の起動の結果（裏の Bash・裏のサブエージェント・期限の中の Monitor）だけを持つトランスクリプトを `transcript_path` に渡して同じ hook を打つ。終われば知らせる hc の子の端末は、偽の hc の `ls` と `get` に出して打つ。どれも出力が空になる。終わりの知らせか TaskStop の結果を足したトランスクリプトと、自分の端末より前の起動だけのトランスクリプトでは、出力が `{"decision":"block",…}` になる。`ok   hk-stop-bg` の8行が見えれば動いた。
+- **裏の仕事を待つ間は通す。** 報告を書く前に、裏の仕事の起動の結果（裏の Bash・裏のサブエージェント・期限の中の Monitor）だけを持つトランスクリプトを `transcript_path` に渡して同じ hook を打つ。終われば知らせる hc の子の端末は、偽の hc の `ls` と `get` に出して打つ。どれも出力が空になる。終わりの知らせか TaskStop の結果を足したトランスクリプトと、自分の端末より前の起動・2時間を過ぎた起動・期限を過ぎた Monitor の起動だけのトランスクリプトと、`--no-notify` の子の端末では、出力が `{"decision":"block",…}` になる。`ok   hk-stop-bg` の11行が見えれば動いた。
 - **通す。** `kanban report` のあとに同じ hook を打つ。出力が空で、`ok   hk-stop-pass` が見えれば動いた。
 - **Bash の呼び出しを止める。** `/opt/andon/hooks/pre-tool-use` に、Claude Code と同じ形の `{"tool_name":"Bash","tool_input":{"command":"…"}}` を渡す。`pgrep -f` で待つループでは出力の `hookSpecificOutput.permissionDecision` が `deny` で、`ok   hk-pre-deny` が見えれば動いた。
 - **Bash の呼び出しを通す。** 同じ hook に `git status` と `grep -n 'pgrep -f' AGENTS.md` を渡す。どちらも出力が空で終了コード 0、`ok   hk-pre-pass` が見えれば動いた。

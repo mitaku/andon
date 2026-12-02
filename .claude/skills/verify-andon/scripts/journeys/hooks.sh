@@ -89,6 +89,19 @@ dones bash '終わりの知らせが届いた裏の Bash '
 dones stop 'TaskStop で止めた裏の Bash '
 dones monitor 'status のある知らせが届いた Monitor '
 dones before '自分の端末より前に起動した裏の Bash '
+# 子の端末 twn は --no-notify で起動した（終わっても親へ知らせない）。この段の間だけ hc ls に出す
+: >"$tmp/done-nonotify.jsonl"
+echo '{"terminals": [{"address": "tw"}, {"address": "twn"}]}' >"$tmp/hc/ls.json"
+echo "{\"parent\": \"tw\", \"notify\": false, \"state\": \"live\", \"created_ms\": $(((now - 60) * 1000))}" >"$tmp/hc/twn.json"
+dones nonotify '--no-notify で起動した hc の子の端末'
+rm -f "$tmp/hc/ls.json" "$tmp/hc/twn.json"
+# 起動から2時間を過ぎた裏の Bash と期限を過ぎた Monitor。自分の端末より前の起動と分けるため、この段の間だけ tw を 5 時間前に作ったことにする
+echo "{\"labels\":{\"issue\":\"$id\"},\"created_ms\":$(((now - 18000) * 1000))}" >"$tmp/hc/tw.json"
+bash_l b0old 10800 >"$tmp/done-old.jsonl"
+monitor_l m0expired 3600 >"$tmp/done-expired.jsonl"
+dones old '起動から2時間を過ぎた裏の Bash '
+dones expired '期限を過ぎた Monitor '
+echo "{\"labels\":{\"issue\":\"$id\"},\"created_ms\":$(((now - 600) * 1000))}" >"$tmp/hc/tw.json"
 
 # hk-stop-pass: 報告を書けば、同じ Stop フックは何も出さずに通す
 HC_TERMINAL_ID=tw "$kanban" report "$id" <<<"## Report
