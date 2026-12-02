@@ -10,14 +10,15 @@ import (
 	"time"
 )
 
-// fakeGuardKanban は list・show・add・set を受ける偽の kanban の CLI。list は FAKE_LIST、show は FAKE_SHOW の中身を返し、
-// add は T-0100 を返す。set は FAKE_SET_FAIL が空でなければ終了コード 3 で落ちる。打った command は FAKE_LOG に1行ずつ残す。
+// fakeGuardKanban は list・show・lint・add・set を受ける偽の kanban の CLI。list は FAKE_LIST、show は FAKE_SHOW、lint は FAKE_LINT の
+// 中身を返し（本物と同じく problems が空でなければ終了コード 1）、add は T-0100 を返す。set は FAKE_SET_FAIL が空でなければ終了コード 3 で落ちる。打った command は FAKE_LOG に1行ずつ残す。
 const fakeGuardKanban = `#!/usr/bin/env bash
 log=$FAKE_LOG
 echo "$*" >>"$log"
 case $1 in
 list) printf '%s\n' "$FAKE_LIST" ;;
 show) printf '%s\n' "$FAKE_SHOW" ;;
+lint) printf '%s\n' "$FAKE_LINT"; case $FAKE_LINT in *'"problems":[]'*) ;; *) exit 1 ;; esac ;;
 add) cat >/dev/null; echo T-0100 ;;
 set) [ -z "$FAKE_SET_FAIL" ] || exit 3 ;;
 *) exit 9 ;;
@@ -38,6 +39,7 @@ func guardLedger(t *testing.T) (*ledger, string) {
 	t.Setenv("FAKE_LOG", logf)
 	t.Setenv("FAKE_LIST", "[]")
 	t.Setenv("FAKE_SHOW", "{}")
+	t.Setenv("FAKE_LINT", `{"ok":true,"problems":[]}`)
 	t.Setenv("FAKE_SET_FAIL", "")
 	root := filepath.Join(dir, "demo")
 	return &ledger{cli: cli, root: root, slug: "demo", dir: filepath.Join(root, "kanban"), now: time.Now()}, logf
@@ -50,33 +52,47 @@ func TestCheckOwnerTitlesRefusesBrokenQuestions(t *testing.T) {
 	key := "demo:T-5:question:" + strings.Repeat("0", 40)
 	decision := item{"key": key, "decision": "person", "kind": "promise", "question": "外へ公開するか", "options": []any{"公開する", "公開しない"}, "reason": "外との約束", "later": false}
 	list := `[{"id":"T-0200","title":"外へ公開するか（オーナーの判断待ち）","status":"todo"}]`
+	bare := `{"issue":{"id":"T-0200"},"questions":[]}`
 	for _, c := range []struct {
-		name, list, show, want string
+		name, list, show, lint, want string
 	}{
-		{"問いを読めない", list, `{"issue":{"id":"T-0200"},"questions":null,"questionsBroken":"questions.yaml: yaml: did not find expected key"}`,
+		{"問いを読めない", list, `{"issue":{"id":"T-0200"},"questions":null,"questionsBroken":"questions.yaml: yaml: did not find expected key"}`, "",
 			"同じ問いのオーナーの課題 T-0200 の問いを読めない（questions.yaml: yaml: did not find expected key。"},
-		{"問いを持つ", list, `{"issue":{"id":"T-0200"},"questions":[{"n":1,"status":"open"}]}`,
+		{"問いを持つ", list, `{"issue":{"id":"T-0200"},"questions":[{"n":1,"status":"open"}]}`, "",
 			"同じ問いのオーナーの課題 T-0200 がもう問いを持っている"},
-		{"問いを持たない", list, `{"issue":{"id":"T-0200"},"questions":[]}`, ""},
+		{"問いを持たない", list, bare, "", ""},
+		// kanban show は mapping でない要素を飛ばして questions を空で返す。kanban ask はその要素で断るので、lint で見る
+		{"kanban ask が断る要素がある", list, bare, `{"ok":false,"problems":["T-0200: questions.yaml entry 1 is not a mapping"]}`,
+			"同じ問いのオーナーの課題 T-0200 の問いの要素を kanban ask が断る（T-0200: questions.yaml entry 1 is not a mapping。"},
+		{"n の無い要素がある", list, bare, `{"ok":false,"problems":["T-0200: questions.yaml entry 2: n is not a whole number of 1 or more"]}`,
+			"同じ問いのオーナーの課題 T-0200 の問いの要素を kanban ask が断る（T-0200: questions.yaml entry 2: n is not a whole number of 1 or more。"},
+		{"lint の問題がほかの課題と問いでないものだけ", list, bare,
+			`{"ok":false,"problems":["T-0201: questions.yaml entry 1 is not a mapping","T-0200: no title","T-0200#1: no text","T-02000: questions.yaml entry 1 is not a mapping"]}`, ""},
+		{"lint の出力を読めない", list, bare, "kanban: config.yaml is not a mapping", "kanban を読めない（kanban lint --json）"},
 		{"問いを読めない課題が片付いている", `[{"id":"T-0200","title":"外へ公開するか（オーナーの判断待ち）","status":"done"}]`,
-			`{"issue":{"id":"T-0200"},"questions":null,"questionsBroken":"questions.yaml: yaml: did not find expected key"}`, ""},
+			`{"issue":{"id":"T-0200"},"questions":null,"questionsBroken":"questions.yaml: yaml: did not find expected key"}`, "", ""},
 		{"問いを読めない課題のタイトルが違う", `[{"id":"T-0200","title":"外へ公開しないか（オーナーの判断待ち）","status":"todo"}]`,
-			`{"issue":{"id":"T-0200"},"questions":null,"questionsBroken":"questions.yaml: yaml: did not find expected key"}`, ""},
+			`{"issue":{"id":"T-0200"},"questions":null,"questionsBroken":"questions.yaml: yaml: did not find expected key"}`, "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l, logf := guardLedger(t)
 			t.Setenv("FAKE_LIST", c.list)
 			t.Setenv("FAKE_SHOW", c.show)
+			if c.lint != "" {
+				t.Setenv("FAKE_LINT", c.lint)
+			}
 			err := l.checkOwnerTitles([]item{decision})
 			switch {
 			case c.want == "" && err != nil:
 				t.Fatalf("通るはずの形が断られた: %v", err)
-			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || !strings.HasSuffix(err.Error(), ": "+key)):
-				t.Fatalf("断る理由が違う: %v\nwant %q と %s", err, c.want, key)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("断る理由が違う: %v\nwant %q", err, c.want)
+			case c.want != "" && !strings.HasPrefix(c.want, "kanban を読めない") && !strings.HasSuffix(err.Error(), ": "+key):
+				t.Fatalf("断る理由に出どころの key が無い: %v", err)
 			}
 			// 読むだけで、書く command（add・set・ask）は打たない
 			for _, line := range readLog(t, logf) {
-				if f := strings.Fields(line); f[0] != "list" && f[0] != "show" {
+				if f := strings.Fields(line); f[0] != "list" && f[0] != "show" && f[0] != "lint" {
 					t.Errorf("確かめる所で書く command を打った: %s", line)
 				}
 			}

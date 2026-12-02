@@ -97,6 +97,19 @@ step "tr-not-cos: 担当の端末 tw が、印を書く判定を当てる" env H
     && ok "tr-not-cos: 担当の端末の apply は、Chief of Staff の端末だけと言って断り、課題も記録も増やさない" \
     || fail "tr-not-cos: 断った理由が違うか、断ったのに課題か記録が増えた"; }
 
+# tr-guard: 判断の person が足すオーナーの課題と同じタイトルの課題が、kanban ask の断る問いの要素（mapping でない要素）を持つと、
+# Chief of Staff の端末でも当てる前に断る。kanban show はその要素を飛ばして問いが無いと見せる。片付けると、続く tr-later の apply が当たる
+g=$("$kanban" add "$run の外の窓口を決めるか（オーナーの判断待ち）")
+printf -- '- x\n' >"$tmp/project/kanban/issues/$g/questions.yaml"
+echo "  | $g の kanban show: $("$kanban" show "$g" --json | jq -c '{questions, questionsBroken}')"
+n0=$(count) r0=$(recs)
+step "tr-guard: 同じタイトルの課題 $g の問いの要素が壊れたまま、Chief of Staff（tc）が当てる" "$andon" triage apply "$t1" \
+  && fail "tr-guard: 問いの要素が壊れた同じタイトルの課題があるのに当てた" \
+  || { grep -qF "同じ問いのオーナーの課題 $g の問いの要素を kanban ask が断る" "$tmp/step.out" && [ "$(count)" = "$n0" ] && [ "$(recs)" = "$r0" ] \
+    && ok "tr-guard: 同じタイトルの課題 $g が kanban ask の断る問いの要素を持つと、その課題と理由を言って断り、課題も記録も増やさない" \
+    || fail "tr-guard: 断った理由が違うか、断ったのに課題か記録が増えた"; }
+"$kanban" done "$g" >/dev/null || fail "tr-guard: 同じタイトルの課題 $g を片付けられない"
+
 # tr-later・tr-call: Chief of Staff の端末で当てる。理由のある判断と手作業は置いてある行、false の判断は呼ぶ行になる
 step "tr-later: Chief of Staff（tc）が当てる" "$andon" triage apply "$t1"
 rec=$(ls "$tmp/project/kanban/library/triage/"*-"$t1".json 2>/dev/null | sed -n 1p)

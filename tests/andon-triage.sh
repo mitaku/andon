@@ -759,6 +759,18 @@ snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
 ! ls kanban/library/triage/*-"$td".* >/dev/null 2>&1 || die "問いを読めない同じタイトルの課題への person で、記録が残らないはずなのに残った"
 rm "kanban/issues/$bare/questions.yaml"
 echo 'ok apply: a decision whose same-title owner issue has unreadable questions is refused before any write'
+# 問いの置き場が一覧として読めても、kanban ask が断る要素（mapping でない・n が無い）があれば、kanban show は要素を飛ばして
+# questions を空で返す。問いが無いと読まずに当てる前に断る。
+for entry in '- x' '- [a]' '- ~' '- {text: q}'; do
+  printf '%s\n' "$entry" > "kanban/issues/$bare/questions.yaml"
+  kanban show "$bare" --json | jq -e '(.questionsBroken==null) and (.questions|length<=1)' >/dev/null || die "kanban show の形が想定と違う（$entry）: $bare"
+  snapshot > "$tmp/before"
+  refused env HC_TERMINAL_ID=t50 "$script" triage apply "$td" && grep -qE "同じ問いのオーナーの課題 $bare (の問いの要素を kanban ask が断る|がもう問いを持っている)" "$tmp/err" || die "kanban ask が断る問いの要素（$entry）を持つ同じタイトルのオーナーの課題への person を断らない: $(cat "$tmp/err")"
+  snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
+  ! ls kanban/library/triage/*-"$td".* >/dev/null 2>&1 || die "kanban ask が断る問いの要素（$entry）で、記録が残らないはずなのに残った"
+  rm "kanban/issues/$bare/questions.yaml"
+done
+echo 'ok apply: a decision whose same-title owner issue has a question entry kanban ask refuses is refused before any write'
 n_before=$(kanban list --all --json | jq length)
 HC_TERMINAL_ID=t50 "$script" triage apply "$td" >/dev/null
 [[ $(kanban list --all --json | jq length) == "$n_before" ]]
