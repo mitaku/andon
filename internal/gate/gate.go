@@ -422,7 +422,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	}
 	stacked := facts.StackedOn != ""
 	if t.Str("status") != "review" {
-		facts.LedgerReasons = append(facts.LedgerReasons, fmt.Sprintf("kanban の課題が review でない（%s）", t.Str("status")))
+		facts.LedgerReasons = append(facts.LedgerReasons, reasonNotReview.Text(t.Str("status")))
 	}
 	// 積んだ課題の差分を分かれ目から数えるのは、PR が前の課題の branch に向いている間だけ（from。stackedFrom と同じ決まりを、上で読んだ
 	// 前の課題の branch 1 つで決める）。既定の branch などほかへ向いた PR は、マージで入る中身が分かれ目からの差分より多いことがある
@@ -434,21 +434,21 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	if from == "" && len(files) != pv.ChangedFiles {
 		// 積んだ課題のファイルは分かれ目から数えるので、GitHub の数（PR の base との数）とは比べない（ADR-0067 決めたこと 8・9）。
 		// 積んだ課題の PR が既定の branch に向いていれば PR の差分で数えるので照らし、合わなければオーナーへ回す理由として behind の記録に写す
-		facts.Blockers = append(facts.Blockers, "files の件数が changedFiles と合わない（一覧の上限・取得中の変更）")
+		facts.Blockers = append(facts.Blockers, reasonFilesUnread.Text())
 	}
 	// 衝突は mergeable でも読む: 必須の check が足りない PR は mergeStateStatus が BLOCKED になり、
 	// 衝突と重なったときに DIRTY が返る順の決まりは GitHub の文書に無い（ADR-0056 決めたこと 13）
 	if !stacked && (pv.MergeStateStatus == "DIRTY" || pv.Mergeable == "CONFLICTING") {
-		facts.Blockers = append(facts.Blockers, "conflict")
+		facts.Blockers = append(facts.Blockers, reasonConflict.Text())
 	}
 
 	// 予約キーは Chief of Staff が書いたものだけを信じる（log.jsonl の by）
 	s := ledger.SettingsOf(t)
 	switch {
 	case s.Review == "" || s.MustFix == "":
-		facts.SettingsReason = "issue.yaml の review・must_fix が無い・知らない値（Chief of Staff が kanban set する）"
+		facts.SettingsReason = reasonSettingsUnset.Text()
 	case !l.Trusted(rows, t, "review") || !l.Trusted(rows, t, "must_fix"):
-		facts.SettingsReason = "issue.yaml の review・must_fix を最後に書いたのが Chief of Staff（config.yaml の chief_of_staff）でない・記録と値が違う"
+		facts.SettingsReason = reasonSettingsWriter.Text()
 	}
 
 	rt, known := table.Repos[repo]
@@ -506,7 +506,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 		}
 	}
 	if rep.Commit != head && chain == nil {
-		facts.LedgerReasons = append(facts.LedgerReasons, "report.json の commit が PR の head と違う（andon issue submit からやり直す）")
+		facts.LedgerReasons = append(facts.LedgerReasons, reasonReportHead.Text())
 	}
 	after, checks := cr.Head, cr.Checks
 	if after != head {
@@ -516,7 +516,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	case stacked:
 		facts.StackedBaseOK = pv.BaseRefName == cr.DefaultBranch || pv.BaseRefName == prevBranch
 	case pv.BaseRefName != cr.DefaultBranch:
-		facts.Blockers = append(facts.Blockers, "base が既定ブランチでない")
+		facts.Blockers = append(facts.Blockers, reasonBaseNotDefault.Text())
 	}
 	if prevDone {
 		// 前の課題が done: その PR が既定の branch にマージされていれば載せ替えを頼み、そうでなければマージされずに終わったと読む
@@ -528,7 +528,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 		facts.PrevMerged, facts.PrevGone = in, !in
 	}
 	if pv.Author.Login != cr.Viewer {
-		facts.Blockers = append(facts.Blockers, "作者がセルの gh アカウントでない")
+		facts.Blockers = append(facts.Blockers, reasonAuthor.Text())
 	}
 	// 記録の at は GitHub の checks を読んだ時刻（判定の事実のうち最後に外から読んだもの）。
 	// gate を始めた時刻にすると、その後に通った checks を前もって通ったように見せる（P7・v0.0.3）

@@ -5,7 +5,7 @@
 ## 細かい機能
 
 - `gt-record` 当てたあとの gate の記録（`library/gate/<head>.json`）が、判定・レベル・head・理由の形を持つ。積んだ課題の前の PR 待ち（判定 `behind`・終了コード 6）の記録も同じ形で、理由の 1 行目が「前の課題 <id> の PR がまだ main に入っていない」で、`merged` が false。手順はこの 2 つも確かめ、外れた behind の記録で落ちる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`internal/gate/comment.go`、`internal/gate/mark.go`、`internal/gate/review.go`、`internal/gate/stacked.go`、`internal/cli/leaves.go`、`package/gate.json`
+  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`internal/gate/comment.go`、`internal/gate/reasons.go`、`internal/gate/mark.go`、`internal/gate/review.go`、`internal/gate/stacked.go`、`internal/cli/leaves.go`、`package/gate.json`
 - `gt-route` 判定ごとに課題が動いた（`approve` はマージかオーナーへ、`fix` は `doing`、`needs_human` は問い、`behind` はマージも問いもせず `review` のまま通知 `gate` を Chief of Staff へ届ける）。手順は behind の記録を名指す gate の問い（facts の「gate の記録 <パス>」）があれば落ちる。前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる。最後に status を変えたのが Chief of Staff の端末（差し戻し・取り消し）なら落とさない。通知は届いたあと控えから消えるので、手順は読まない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/merge.go`、`internal/issue/finish.go`、`internal/issue/writeback.go`、`internal/dispatcher/route.go`、`internal/contract/merge.go`、`internal/delegate/delegate.go`、`process/states/gate.yaml`、`schema/notification.schema.json`
 - `gt-answer` dispatcher が閉じた問いは gate の問い（`from: gate`）だけで、dispatcher が書いた答えは印が `machine`、「決め直した」の答えが名指す gate の記録が在る。見る道: 検証の担当だけ。
@@ -16,7 +16,7 @@
   - 見るファイル: `internal/issue/merge.go`、`process/states/gate.yaml`
 
 - `gt-restack` 積んだ課題の前の課題が `done` になると、dispatcher が次の巡で、PR が open の積んだ課題の gate を 1 回だけ回し直す（前の課題の PR を読めなければ次の巡で回し直し、3 回目に Chief of Staff へ知らせる）。前の課題の PR が既定の branch へマージされていれば、gate は理由「前の課題 <id> が main に入った。andon issue restack で載せ替える」の `fix`（記録に `restack: true`）を返し、担当へ載せ替えの直しが 1 回届く。マージされずに終わっていれば `behind` のまま理由の 1 行目を「前の課題 <id> がマージされずに終わった」に替え、通知 `gate` が Chief of Staff に 1 回届く（問いは出さない。ADR-0067 決めたこと 12・14）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`internal/gate/comment.go`、`internal/issue/merge.go`、`internal/contract/merge.go`、`process/states/gate.yaml`
+  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`internal/gate/comment.go`、`internal/gate/reasons.go`、`internal/issue/merge.go`、`internal/contract/merge.go`、`process/states/gate.yaml`
 - `gt-stale-base` PR の分かれ目より後に main で検査の置き場（`internal/gate` の `CheckPlaces`。tray の検査と設定も入る）が変わった PR を、当てたあとの gate が `fix` で担当へ返し、理由が「base が古い: PR の分かれ目より後に既定ブランチで検査の置き場が変わった（<ファイル>）」で、名指すファイルが検査の置き場に当たる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`
 - `gt-reserve` 当てたあとの gate の記録のうち、古い base を読んだ判定（積んでいない PR で、PR の事情・予約キー・条件表が揃ったもの）が `base_ahead`（既定ブランチが分かれ目より何 commit 先か）を持つ。repo の既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求めていなければ `reserve_update` を持たず、古い base は今のまま `fix` で返る。両方を求める repo では `reserve_update: true` を持ち、理由に「base が古い」が無い。`reserve_update: true` で通した `review` の課題（`base_ahead` が 0 でも）は、ruleset を戻すと、dispatcher が 1 分以内に同じ head で gate を回し直す（ADR-0068 決めたこと 4・5）。見る道: 検証の担当だけ。

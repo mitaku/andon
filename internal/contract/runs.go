@@ -21,13 +21,16 @@ type StaleRun struct {
 // pass を期待する記録が commit していない変更のある木で撮られている。fail を期待する記録は変更があってよい（決めたこと 8）。
 // head が空でなければ、記録の commit が head と違う行を stale に返す（断る理由にはしない。gate が記録に出す）。
 // 記録を指さない行（CI の検査の名前・添付の URL・manual）は見ない。
+// RunName は CheckRuns の断る理由の頭の書式（受け入れ条件の番号と記録の番号）。gate が記録の理由を外向けの文に読むときにも使う。
+const RunName = "受け入れ条件 %s の記録 runs/%d.json"
+
 func CheckRuns(library string, acceptance []Acceptance, head string) (problems []string, stale []StaleRun) {
 	for _, a := range acceptance {
 		if a.Run == nil {
 			continue
 		}
 		n := *a.Run
-		name := fmt.Sprintf("受け入れ条件 %s の記録 runs/%d.json", a.ID, n)
+		name := fmt.Sprintf(RunName, a.ID, n)
 		r, err := ReadRun(filepath.Join(library, "runs", strconv.Itoa(n)+".json"))
 		switch {
 		case errors.Is(err, os.ErrNotExist):

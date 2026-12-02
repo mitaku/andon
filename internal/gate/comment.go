@@ -115,63 +115,6 @@ type rewrite struct {
 
 func fixed(s string) func([]string) string { return func([]string) string { return s } }
 
-// 記録の文を変えたら、ここと comment_test.go の recordReasons の両方を直す。
-var reasonRewrites = []rewrite{
-	// 2026-11-20 までの記録の文（「台帳の…」）も同じに読む（ADR-0040 決めたこと 7）
-	{regexp.MustCompile(`^(?:kanban |台帳)の課題が review でない（.*）$`), fixed("作業がまだ確認待ちになっていない")}, // 古い語を読む（ADR-0040 決めたこと 7）
-	{regexp.MustCompile(`^PR の branch（(.*)）が issue\.yaml の branch と違う$`), func(m []string) string {
-		return "PR の branch（" + m[1] + "）が、作業を始めたときの branch と違う"
-	}},
-	{regexp.MustCompile(`^report\.json の commit が PR の head と違う`), fixed("作った側の報告が PR の最新の commit を指していない")},
-	{regexp.MustCompile(`^PR が open でない・draft$`), fixed("PR が開いていない、または draft")},
-	{regexp.MustCompile(`^files の件数が changedFiles と合わない`), fixed("変更されたファイルの一覧を読み切れなかった")},
-	{regexp.MustCompile(`^conflict$`), fixed("既定ブランチと衝突している")},
-	{regexp.MustCompile(`^前の課題 .* の PR がまだ main に入っていない$`), fixed("この変更が載っている前の変更が、まだ既定ブランチに入っていない")},
-	{regexp.MustCompile(`^前の課題 .* が main に入った。`), fixed("この変更が載っている前の変更が既定ブランチに入った。この変更を既定ブランチの先へ載せ替える")},
-	{regexp.MustCompile(`^前の課題 .* がマージされずに終わった$`), fixed("この変更が載っている前の変更が、マージされずに終わった")},
-	{regexp.MustCompile(`^積んだ PR の向き先が、前の課題 .* の branch でも既定ブランチでもない$`), fixed("PR の向き先が、この変更が載っている前の変更の branch でも既定ブランチでもない")},
-	{regexp.MustCompile(`^積んだ PR が draft でない`), fixed("前の変更が既定ブランチに入るまで、この PR は draft で置く")},
-	{regexp.MustCompile(`^fork の PR$`), fixed("fork からの PR")},
-	{regexp.MustCompile(`^base が既定ブランチでない$`), fixed("PR の向き先が既定ブランチでない")},
-	{regexp.MustCompile(`^作者がセルの gh アカウントでない$`), fixed("PR の作者が、andon gate を回しているアカウントでない")},
-	{regexp.MustCompile(`^issue\.yaml の review・must_fix`), fixed("作業の設定（レビューの要否・直す指摘の重さ）を確かめられない")},
-	{regexp.MustCompile(`^条件表の repos にこの repo が無い`), fixed("この repo の確かめ方が設定に無い（検査を回せない）")},
-	{regexp.MustCompile(`^delegation: merge=.* < tier .*$`), fixed("自動でマージしてよい範囲を超える変更")},
-	{regexp.MustCompile(`^base が古い: PR の分かれ目より後に既定ブランチで検査の置き場が変わった（(.*)）。`), func(m []string) string {
-		return "PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（" + m[1] + "）。この PR の CI は今の検査を通っていないので、既定ブランチに rebase して CI を回し直す"
-	}},
-	{regexp.MustCompile(`^base が古い: PR が検査の置き場を変えた（(.*)）のに、PR の分かれ目より後に既定ブランチが ([0-9]+) commit 進んだ。`), func(m []string) string {
-		return "この PR は検査を変えた（" + m[1] + "）が、PR の元の既定ブランチより後に既定ブランチが " + m[2] + " commit 進んだ。この PR の CI はその変更を通っていないので、既定ブランチに rebase して CI を回し直す"
-	}},
-	{regexp.MustCompile(`^base が古い: PR の分かれ目より後の既定ブランチの変更が多く`), fixed("PR の元の既定ブランチが古く、その後の変更が多くて検査が変わったか確かめられない。既定ブランチに rebase して CI を回し直す")},
-	{regexp.MustCompile(`^check: (.*)$`), func(m []string) string { return "検査が落ちた: `" + m[1] + "`" }},
-	{regexp.MustCompile(`^GitHub の checks が落ちた: (.*)$`), func(m []string) string { return "CI が落ちた: " + m[1] }},
-	{regexp.MustCompile(`^GitHub の checks に通すか決められない状態がある: (.*)$`), func(m []string) string {
-		return "CI に結果を判定できないものがある: " + m[1]
-	}},
-	{regexp.MustCompile(`^review missing: `), fixed("レビューがまだ無い")},
-	{regexp.MustCompile(`^review stale: `), fixed("レビューが最新の commit を見ていない")},
-	{regexp.MustCompile(`^Must fix 以上が ([0-9]+) 件、同じ head で2度目`), func(m []string) string {
-		return "直す重さの指摘が " + m[1] + " 件残っていて、作った側は直さないと判断した"
-	}},
-	{regexp.MustCompile(`^Must fix 以上が ([0-9]+) 件$`), func(m []string) string { return "直す重さの指摘が " + m[1] + " 件残っている" }},
-	{regexp.MustCompile(`^Must fix 以上を ([0-9]+) 件見送った`), func(m []string) string {
-		return "直す重さの指摘を " + m[1] + " 件見送った（レビューの判断を覆した）"
-	}},
-	{regexp.MustCompile(`^受け入れ条件の fail が ([0-9]+) 件$`), func(m []string) string { return "受け入れ条件のうち " + m[1] + " 件が通っていない" }},
-	{regexp.MustCompile(`^受け入れ条件 (.+) の記録 runs/[0-9]+\.json `), func(m []string) string {
-		return "受け入れ条件 " + m[1] + " の証拠にした実行の記録が、無いか期待と合わない"
-	}},
-	{regexp.MustCompile(`^screen_paths: (.*) に当たるが画面の証拠（添付）が無い$`), func(m []string) string {
-		return "画面に触れる変更（" + m[1] + "）なのに、画面の写しの添付が無い"
-	}},
-	{regexp.MustCompile(`^GitHub の checks がまだ走っている: (.*)$`), func(m []string) string { return "CI がまだ走っている: " + m[1] }},
-	{regexp.MustCompile(`^GitHub の checks が1つも無いまま ([0-9]+) 分過ぎた`), func(m []string) string {
-		return "CI が 1 つも無いまま " + m[1] + " 分過ぎた"
-	}},
-	{regexp.MustCompile(`^GitHub の checks がまだ1つも無い$`), fixed("CI がまだ 1 つも無い")},
-}
-
 var tierReasonRewrites = []rewrite{
 	{regexp.MustCompile(`^path (.*)（tier_overrides）$`), func(m []string) string { return "この repo で個別に決めたファイル " + m[1] }},
 	{regexp.MustCompile(`^path (.*)$`), func(m []string) string { return "メンテナーが見ると決めたファイル " + m[1] }},

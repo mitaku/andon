@@ -590,17 +590,17 @@ type Facts struct {
 
 // BehindReason は前の PR 待ち（behind）の記録の 1 行目（ADR-0067 決めたこと 8）。
 func BehindReason(prev string) string {
-	return "前の課題 " + prev + " の PR がまだ main に入っていない"
+	return reasonBehind.Text(prev)
 }
 
 // PrevGoneReason は、前の課題がマージされずに終わったときの behind の記録の 1 行目（ADR-0067 決めたこと 14）。
 func PrevGoneReason(prev string) string {
-	return "前の課題 " + prev + " がマージされずに終わった"
+	return reasonPrevGone.Text(prev)
 }
 
 // RestackReason は、前の課題が main に入ったあとの載せ替えの直し（fix）の理由（ADR-0067 決めたこと 12）。
 func RestackReason(prev string) string {
-	return "前の課題 " + prev + " が main に入った。andon issue restack で載せ替える"
+	return reasonRestack.Text(prev)
 }
 
 // Restacking は、積んだままの open の PR で前の課題が main に入ったか（載せ替えを頼む直し。ADR-0067 決めたこと 12）。
@@ -612,8 +612,7 @@ func Restacking(f Facts) bool {
 const staleBaseShown = 3
 
 func OwnChecksBehindReason(files []string, ahead int) string {
-	return fmt.Sprintf("base が古い: PR が検査の置き場を変えた（%s）のに、PR の分かれ目より後に既定ブランチが %d commit 進んだ。既定ブランチへ rebase して checks を回し直す",
-		shownFiles(files), ahead)
+	return reasonOwnChecksBehind.Text(shownFiles(files), ahead)
 }
 
 func shownFiles(files []string) string {
@@ -624,12 +623,12 @@ func shownFiles(files []string) string {
 	return shown
 }
 
-// StaleBaseReason は古い base の理由の文（記録の reasons。外向けの文は comment.go の表）。
+// StaleBaseReason は古い base の理由の文（記録の reasons。書式と外向けの文は reasons.go の表）。
 func StaleBaseReason(files []string, unread bool) string {
 	if len(files) == 0 && unread {
-		return "base が古い: PR の分かれ目より後の既定ブランチの変更が多く、検査の置き場が変わったか読み切れない。既定ブランチへ rebase して checks を回し直す"
+		return reasonStaleBaseUnread.Text()
 	}
-	return "base が古い: PR の分かれ目より後に既定ブランチで検査の置き場が変わった（" + shownFiles(files) + "）。既定ブランチへ rebase して checks を回し直す"
+	return reasonStaleBase.Text(shownFiles(files))
 }
 
 // Decide は決定式（純粋関数）。decision と reasons を返す。approve の reasons は空。
@@ -680,13 +679,13 @@ func decide(f Facts, held *[]string) (string, []string) {
 		return "fix", f.LedgerReasons
 	}
 	if !f.PROpen {
-		return "fix", []string{"PR が open でない・draft"}
+		return "fix", []string{reasonPRNotOpen.Text()}
 	}
 	if stacked && !f.StackedBaseOK {
-		return "fix", []string{"積んだ PR の向き先が、前の課題 " + f.StackedOn + " の branch でも既定ブランチでもない"}
+		return "fix", []string{reasonStackedBase.Text(f.StackedOn)}
 	}
 	if stacked && !f.StackedDraft {
-		return "fix", []string{"積んだ PR が draft でない（前の課題 " + f.StackedOn + " が main に入るまで draft で置く）"}
+		return "fix", []string{reasonStackedDraft.Text(f.StackedOn)}
 	}
 	if len(f.Blockers) > 0 && human(f.Blockers...) {
 		return "needs_human", f.Blockers
@@ -694,7 +693,7 @@ func decide(f Facts, held *[]string) (string, []string) {
 	if f.SettingsReason != "" && human(f.SettingsReason) {
 		return "needs_human", []string{f.SettingsReason}
 	}
-	if r := "条件表の repos にこの repo が無い（検査を回せない）"; !f.RepoKnown && human(r) {
+	if r := reasonRepoUnknown.Text(); !f.RepoKnown && human(r) {
 		return "needs_human", []string{r}
 	}
 	// 古い base の checks は今の検査を通っていない。検査・CI・レビューの結果より先に戻す（マージすると既定ブランチの検査が落ちる）。
@@ -710,32 +709,32 @@ func decide(f Facts, held *[]string) (string, []string) {
 	}
 	for _, c := range f.Checks {
 		if !c.OK {
-			return "fix", []string{"check: " + c.Cmd}
+			return "fix", []string{reasonCheck.Text(c.Cmd)}
 		}
 	}
 	if g := f.GitHubChecks; g.State == "failure" {
-		return "fix", []string{"GitHub の checks が落ちた: " + strings.Join(g.Names, ", ")}
+		return "fix", []string{reasonChecksFailed.Text(strings.Join(g.Names, ", "))}
 	}
 	if f.ReviewRequired {
 		switch r := f.Review; {
 		case r.State == "missing":
-			return "fix", []string{"review missing: " + r.Reason}
+			return "fix", []string{reasonReviewMissing.Text(r.Reason)}
 		case r.State == "stale":
-			return "fix", []string{"review stale: " + r.Reason}
+			return "fix", []string{reasonReviewStale.Text(r.Reason)}
 		case r.MustFixOpen > 0 && f.PreviousMustFix:
-			if why := fmt.Sprintf("Must fix 以上が %d 件、同じ head で2度目（担当は直さないと判断した）", r.MustFixOpen); human(why) {
+			if why := reasonMustFixAgain.Text(r.MustFixOpen); human(why) {
 				return "needs_human", []string{why}
 			}
 		case r.MustFixOpen > 0:
-			return "fix", []string{fmt.Sprintf("Must fix 以上が %d 件", r.MustFixOpen)}
+			return "fix", []string{reasonMustFix.Text(r.MustFixOpen)}
 		case r.WaivedHeavy > 0:
-			if why := fmt.Sprintf("Must fix 以上を %d 件見送った（担当がレビュアーを覆した）", r.WaivedHeavy); human(why) {
+			if why := reasonWaivedHeavy.Text(r.WaivedHeavy); human(why) {
 				return "needs_human", []string{why}
 			}
 		}
 	}
 	if f.AcceptanceFail > 0 {
-		return "fix", []string{fmt.Sprintf("受け入れ条件の fail が %d 件", f.AcceptanceFail)}
+		return "fix", []string{reasonAcceptanceFail.Text(f.AcceptanceFail)}
 	}
 	if len(f.RunProblems) > 0 {
 		return "fix", f.RunProblems
@@ -743,7 +742,7 @@ func decide(f Facts, held *[]string) (string, []string) {
 	if len(f.ScreenMissing) > 0 {
 		reasons := make([]string, len(f.ScreenMissing))
 		for i, p := range f.ScreenMissing {
-			reasons[i] = "screen_paths: " + p + " に当たるが画面の証拠（添付）が無い"
+			reasons[i] = reasonScreen.Text(p)
 		}
 		return "fix", reasons
 	}
@@ -751,19 +750,19 @@ func decide(f Facts, held *[]string) (string, []string) {
 	// （オーナー待ちの印は緑なので、差し戻す理由を先に担当へ返す。ADR-0056 決めたこと 4）
 	switch g := f.GitHubChecks; {
 	case g.State != "success" && g.State != "pending" && g.State != "none": // unknown・読めていない（空）
-		if why := "GitHub の checks に通すか決められない状態がある: " + strings.Join(g.Names, ", "); human(why) {
+		if why := reasonChecksUnknown.Text(strings.Join(g.Names, ", ")); human(why) {
 			return "needs_human", []string{why}
 		}
 	case g.State == "pending":
-		return "wait", []string{"GitHub の checks がまだ走っている: " + strings.Join(g.Names, ", ")}
+		return "wait", []string{reasonChecksPending.Text(strings.Join(g.Names, ", "))}
 	case g.State == "none" && !f.ChecksOptional && f.ChecksOverdue:
-		if why := fmt.Sprintf("GitHub の checks が1つも無いまま %d 分過ぎた（条件表の github_checks: optional でない）", f.ChecksWait); human(why) {
+		if why := reasonChecksOverdue.Text(f.ChecksWait); human(why) {
 			return "needs_human", []string{why}
 		}
 	case g.State == "none" && !f.ChecksOptional:
-		return "wait", []string{"GitHub の checks がまだ1つも無い"}
+		return "wait", []string{reasonChecksNone.Text()}
 	}
-	if why := fmt.Sprintf("delegation: merge=%s < tier %s", f.MergeLevel, f.Tier); !Within(f.Tier, f.MergeLevel) && human(why) {
+	if why := reasonDelegation.Text(f.MergeLevel, f.Tier); !Within(f.Tier, f.MergeLevel) && human(why) {
 		return "needs_human", []string{why}
 	}
 	return "approve", []string{}
