@@ -34,12 +34,12 @@ git -C "$tmp/origin" config receive.denyCurrentBranch ignore
 app=$tmp/ghq/github.com/example/app
 git clone -q "$tmp/origin" "$app"
 
-# 偽の gh: PR 1 の状態・マージの commit・ファイルは $tmp/gh/view.json
+# 偽の gh: PR 1 の状態とマージの commit は $tmp/gh/view.json、ファイルは $tmp/gh/files.json
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 case "\$*" in
-  "pr view https://github.com/example/app/pull/1 --json state,mergeCommit,files") cat $tmp/gh/view.json ;;
-  "api --paginate --slurp repos/example/app/pulls/1/files") cat $tmp/gh/files.json ;;   # REST の全ページ（gh pr view の files は 100 件で切れる）
+  "pr view https://github.com/example/app/pull/1 --json state,mergeCommit") cat $tmp/gh/view.json ;;
+  "api --paginate --slurp repos/example/app/pulls/1/files") cat $tmp/gh/files.json ;;   # REST の全ページ（files[] の元。gh pr view の files は 100 件で切れる）
   "api repos/example/app --jq .default_branch") echo main ;;
   "api repos/example/app/rules/branches/main?per_page=100") # 既定の branch の ruleset の規則（rules.json が無ければ規則が無い。rulesfail があれば落ちる）
     [ ! -f $tmp/gh/rulesfail ] || { cat $tmp/gh/rulesfail >&2; exit 1; }
@@ -105,8 +105,8 @@ rc=0; "$andon" issue impact "$m" >"$tmp/out" 2>"$tmp/err" || rc=$?
 ok 'PR がまだ MERGED でなければ終了コード 4 で何も出さない'
 
 # 2. マージしたあと: 衝突・重なり・依頼書・関係なし
-jq -n --arg o "$sha" '{state: "MERGED", mergeCommit: {oid: $o}, files: [{path: "doc.md"}, {path: "new.md"}]}' > "$tmp/gh/view.json"
-# REST の一覧は2ページ目に、gh pr view の一覧から切れた検査の置き場（rebase のマージの前の commit が変えた）を持つ
+jq -n --arg o "$sha" '{state: "MERGED", mergeCommit: {oid: $o}}' > "$tmp/gh/view.json"
+# REST の一覧は2ページ目に、検査の置き場（rebase のマージの前の commit が変えた）を持つ。files[] もこの一覧から作る
 echo '[[{"filename": "doc.md"}, {"filename": "new.md"}], [{"filename": "tests/t.sh"}]]' > "$tmp/gh/files.json"
 # worktree はあるが git として読めない（.git の指す先が消えた）
 echo "gitdir: $tmp/nowhere" > "$HOME/.herdr/worktrees/app/demo-$gone/.git"
@@ -118,7 +118,7 @@ log0=$(wc -l < "$L/log.jsonl")
 st0=$(git -C "$HOME/.herdr/worktrees/app/demo-$dirty" status --porcelain)
 "$andon" issue impact "$m" > "$tmp/impact.json" || die "andon issue impact が落ちた: $(cat "$tmp/impact.json")"
 I=$tmp/impact.json
-jq -e --arg m "$m" --arg s "$sha" '.issue == $m and .sha == $s and .pr == "https://github.com/example/app/pull/1" and .files == ["doc.md", "new.md"]' "$I" >/dev/null || die "頭の事実が違う: $(jq -c 'del(.issues)' "$I")"
+jq -e --arg m "$m" --arg s "$sha" '.issue == $m and .sha == $s and .pr == "https://github.com/example/app/pull/1" and .files == ["doc.md", "new.md", "tests/t.sh"]' "$I" >/dev/null || die "頭の事実が違う: $(jq -c 'del(.issues)' "$I")"
 row() { jq -c --arg t "$1" '.issues[] | select(.issue == $t)' "$I"; }
 [ "$(jq '.issues | length' "$I")" = 8 ] || die "見るのは同じ repo の doing／review の担当の8件（自分・レビュアーを除く）: $(jq -c '[.issues[].issue]' "$I")"
 row "$conf" | jq -e '.status == "review" and .conflict == true and .conflict_files == ["doc.md"] and .overlap == ["doc.md"] and .contains == false and .pr == "https://github.com/example/app/pull/9"' >/dev/null || die "衝突: $(row "$conf")"
@@ -174,6 +174,20 @@ rc=0; "$andon" issue impact "$m" > "$I" 2>"$tmp/err" || rc=$?
 [ "$rc" = 1 ] && grep -q 'rate limit' "$tmp/err" || die "gh の上限で事実を出した（rc $rc）: $(cat "$tmp/err")"
 rm -f "$tmp/gh/rules.json" "$tmp/gh/rulesfail"
 ok '出力に仕組みが働く repo か（reserve_update）が出る。ruleset が base の最新と印の両方を求めるときだけ true、読めなければ false、gh の上限では落ちる'
+
+# 2d. files[] は REST の全ページから作る（gh pr view の files は 100 件で切れ、rename の元を持たない）。1ページ目は 100 件で、
+# 101 件目の other.md（brief・none の branch が触った）と、102 件目の doc.md → doc2.md の rename（元の doc.md を clean の branch が触った）は2ページ目にある
+seq -f 'f%03g.md' 1 100 | jq -R -s '[[split("\n")[] | select(. != "") | {filename: .}], [{filename: "other.md"}, {filename: "doc2.md", previous_filename: "doc.md"}]]' > "$tmp/gh/files.json"
+[ "$(jq '.[0] | length' "$tmp/gh/files.json")" = 100 ] || die '1ページ目が 100 件でない（101 件目を見ていない）'
+"$andon" issue impact "$m" > "$I" || die "101 件を超える PR で andon issue impact が落ちた"
+jq -e '(.files | length) == 103 and (.files | index("other.md")) != null and (.files | index("doc.md")) != null and (.files | index("doc2.md")) != null and (.files | index("f100.md")) != null' "$I" >/dev/null \
+  || die "files[] に 101 件目か rename の元が無い: $(jq -c '.files | map(select(startswith("f") | not))' "$I") / $(jq '.files | length' "$I") 件"
+row "$none" | jq -e '.overlap == ["other.md"]' >/dev/null || die "101 件目が overlap に出ない: $(row "$none")"
+row "$brief" | jq -e '.overlap == ["other.md"] and .brief_refs == ["doc.md"]' >/dev/null || die "101 件目の重なりか、rename の元の依頼書の指しが出ない: $(row "$brief")"
+row "$clean" | jq -e '.overlap == ["doc.md"]' >/dev/null || die "rename の元が overlap に出ない: $(row "$clean")"
+row "$fresh" | jq -e '.overlap == []' >/dev/null || die '1ページ目に無い new.md が重なりに出た（files[] を見ていない）'
+echo '[[{"filename": "doc.md"}, {"filename": "new.md"}], [{"filename": "tests/t.sh"}]]' > "$tmp/gh/files.json"
+ok 'files[] は REST の全ページから作り、101 件目と rename の元が files[] と overlap と brief_refs に出る'
 
 # 3. もう含む（rebase 済み）・branch が読めない
 git -C "$HOME/.herdr/worktrees/app/demo-$clean" -c core.editor=true rebase -q "$sha"

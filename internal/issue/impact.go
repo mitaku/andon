@@ -41,12 +41,9 @@ func (c *ctx) impact(stdout io.Writer) error {
 		MergeCommit *struct {
 			Oid string `json:"oid"`
 		} `json:"mergeCommit"`
-		Files []struct {
-			Path string `json:"path"`
-		} `json:"files"`
 	}
 	var errb bytes.Buffer
-	cmd := exec.Command("gh", "pr", "view", rep.PR, "--json", "state,mergeCommit,files")
+	cmd := exec.Command("gh", "pr", "view", rep.PR, "--json", "state,mergeCommit")
 	cmd.Stderr = &errb
 	out, err := cmd.Output()
 	if err != nil || json.Unmarshal(out, &view) != nil {
@@ -69,11 +66,6 @@ func (c *ctx) impact(stdout io.Writer) error {
 	if _, err := git(repoDir, "cat-file", "-e", sha+"^{commit}"); err != nil {
 		return fail("マージの commit %s が %s に無い", sha, repoDir)
 	}
-	res := contract.Impact{Issue: c.id, PR: rep.PR, Sha: sha, Files: []string{}, Issues: []contract.ImpactIssue{}}
-	for _, f := range view.Files {
-		res.Files = append(res.Files, f.Path)
-	}
-	sort.Strings(res.Files)
 	owner, name, number, ok := contract.ParsePR(rep.PR)
 	if !ok {
 		return fail("report.json の pr が PR の URL でない: %s", rep.PR)
@@ -82,6 +74,7 @@ func (c *ctx) impact(stdout io.Writer) error {
 	if err != nil {
 		return fail("PR のファイルの一覧が読めない: %s %v", rep.PR, err)
 	}
+	res := contract.Impact{Issue: c.id, PR: rep.PR, Sha: sha, Files: PRPaths(prFiles), Issues: []contract.ImpactIssue{}}
 	table, _, err := gate.LoadTable(pkgHome(), delegate.Workspace())
 	if err != nil {
 		return fail("条件表が読めない: %v", err)
@@ -208,6 +201,22 @@ func mergedCheckPlaces(repoDir, repo, sha string, prFiles []gate.File) ([]string
 		files = append(files, gate.File{Path: f})
 	}
 	return gate.CheckPlaceFiles(table.Repos[repo], files), nil
+}
+
+// PRPaths は、PR のファイルの一覧（REST の全ページ。gate.PRFiles）の path と rename の元を、並べて重ねずに返す。
+// gh pr view の files は 100 件で切れ、rename の元を持たないので使わない。rename の元を入れるのは、課題の branch の差分
+// （--no-renames）が元の path で出るのと、依頼書が元の path を指すのとを、files[] から作る overlap・brief_refs が拾うため。
+func PRPaths(files []gate.File) []string {
+	out := []string{}
+	for _, f := range files {
+		for _, p := range []string{f.Path, f.PreviousPath} {
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	sort.Strings(out)
+	return Intersect(out, out)
 }
 
 // BriefRefs は、files のうち依頼書の文に path そのものか、名前（base name）が出てくるものを返す（並びは files の順）。

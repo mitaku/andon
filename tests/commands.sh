@@ -206,7 +206,7 @@ sha=$(git -C "$tmp/origin" rev-parse HEAD)
 cat >"$tmp/jbin/gh" <<EOF
 #!/bin/sh
 case "\$*" in
-  "pr view https://github.com/example/app/pull/1 --json state,mergeCommit,files") echo '{"state":"MERGED","mergeCommit":{"oid":"$sha"},"files":[{"path":"a.md"}]}' ;;
+  "pr view https://github.com/example/app/pull/1 --json state,mergeCommit") echo '{"state":"MERGED","mergeCommit":{"oid":"$sha"}}' ;;
   "api --paginate --slurp repos/example/app/pulls/1/files") echo '[[{"filename":"a.md"}]]' ;;
   *) echo "unexpected gh \$*" >&2; exit 99 ;;
 esac
