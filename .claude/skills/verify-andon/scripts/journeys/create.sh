@@ -49,24 +49,56 @@ step "cr-exists-refuse: 同じ slug を打ち直す" env HC_TERMINAL_ID=to "$and
   || { grep -qF "projects/$slug が既にある" "$tmp/step.out" && [ "$s0" = "$(find "$p" -type f -exec sha256sum {} + | sort)" ] \
     && ok "cr-exists-refuse: 在る slug は断り、projects/$slug の中身を変えない" || fail "cr-exists-refuse: 理由が違うか、中身が変わった"; }
 
-# cr-prefix-refuse: 別の slug でも、立てたプロジェクトと同じ接頭字は断り、何も作らず ghq も打たない（ADR-0069 決めたこと 3）
+# cr-prefix-refuse: 別の slug でも、ほかのプロジェクトと同じ接頭字は断り、何も作らず ghq も打たない（ADR-0069 決めたこと 3）。
+# 判定は条件ごとに分けて出す（地図の照らす条件の表の行ごとに、理由の文が違う）
 # repo は clone の無いもの。断らなければ ghq get に届くので、偽の ghq で打ったかを見る（ネットワークへ出ない）
-q=$p-prefix
 mkdir -p "$tmp/ghqbin"
 printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "$tmp/ghq.log" >"$tmp/ghqbin/ghq"
 chmod +x "$tmp/ghqbin/ghq"
 : >"$tmp/ghq.log"
-step "cr-prefix-refuse: 同じ接頭字 VC で別の slug を打つ" env HC_TERMINAL_ID=to PATH="$tmp/ghqbin:$PATH" "$andon" project create "$slug-prefix" --prefix VC --repo github.com/example/other </dev/null
+pr=$ANDON_WORKSPACE/projects
+step "cr-prefix-refuse: 立てたプロジェクトと同じ接頭字 VC を、別の slug で渡す" env HC_TERMINAL_ID=to PATH="$tmp/ghqbin:$PATH" "$andon" project create "$slug-prefix" --prefix VC --repo github.com/example/other </dev/null
 rc=$?
-if [ "$rc" != 1 ]; then
-  fail "cr-prefix-refuse: 同じ接頭字で終了コード $rc（want 1）"
-elif ! grep -qF "projects/$slug が使っている" "$tmp/step.out" || ! grep -qF -- '--prefix' "$tmp/step.out"; then
-  fail "cr-prefix-refuse: 断りの行に相手の projects/$slug か --prefix が無い"
-elif [ -e "$q" ] || [ -s "$tmp/ghq.log" ]; then
-  fail "cr-prefix-refuse: 断ったのに projects/$slug-prefix が在るか、ghq を打った"
-else
-  ok "cr-prefix-refuse: 同じ接頭字は相手の slug と --prefix を出して断り、projects/$slug-prefix を作らず ghq も打たない"
-fi
+pf=0
+[ "$rc" = 1 ] && [ ! -e "$pr/$slug-prefix" ] || { fail "cr-prefix-refuse: 渡した接頭字 VC が重なっても断らない（終了コード $rc）"; pf=1; }
+grep -qF "projects/$slug が使っている" "$tmp/step.out" && grep -qF -- '--prefix' "$tmp/step.out" \
+  || { fail "cr-prefix-refuse: 断りの行に相手の projects/$slug か --prefix が無い"; pf=1; }
+[ ! -s "$tmp/ghq.log" ] || { fail "cr-prefix-refuse: 重なったのに repo を取りに行った（ghq: $(cat "$tmp/ghq.log")）"; pf=1; }
+[ "$pf" = 1 ] || ok "cr-prefix-refuse: 渡した接頭字が重なると、相手の slug と --prefix を出して断り、projects/$slug-prefix を作らず ghq も打たない"
+# 端末でなく接頭字を渡さないとき、既定（v-c → VC）が重なれば断る。既定を替えない
+step "cr-prefix-refuse: 既定の接頭字が VC になる slug を、接頭字を渡さずに打つ" env HC_TERMINAL_ID=to "$andon" project create v-c </dev/null
+rc=$?
+[ "$rc" = 1 ] && [ ! -e "$pr/v-c" ] && grep -qF "接頭字 VC は projects/$slug が使っている" "$tmp/step.out" \
+  && ok "cr-prefix-refuse: 端末でなく既定の接頭字 VC が重なると断り、既定を替えない" \
+  || fail "cr-prefix-refuse: 端末でなく既定の接頭字 VC が重なっても断らない（終了コード $rc）"
+rm -rf "$pr/v-c"
+# project.json だけの相手（commit の前の下書き）も相手にする
+mkdir -p "$pr/pj-only"
+echo '{"version": 1, "project": {"title": "pj", "prefix": "PJ"}, "repos": []}' >"$pr/pj-only/project.json"
+step "cr-prefix-refuse: project.json だけの相手と同じ接頭字 PJ を渡す" env HC_TERMINAL_ID=to "$andon" project create "$slug-pj" --prefix PJ </dev/null
+rc=$?
+[ "$rc" = 1 ] && [ ! -e "$pr/$slug-pj" ] && grep -qF 'projects/pj-only が使っている' "$tmp/step.out" \
+  && ok "cr-prefix-refuse: project.json だけの相手の接頭字 PJ も断る" \
+  || fail "cr-prefix-refuse: project.json だけの相手の接頭字 PJ を断らない（終了コード $rc）"
+rm -rf "$pr/pj-only" "$pr/$slug-pj"
+# prefix の行の無い config.yaml は kanban の既定の W と読む
+mkdir -p "$pr/w-only/kanban"
+printf 'version: 3\n' >"$pr/w-only/kanban/config.yaml"
+step "cr-prefix-refuse: prefix の行の無い kanban の相手に --prefix W を渡す" env HC_TERMINAL_ID=to "$andon" project create "$slug-w" --prefix W </dev/null
+rc=$?
+[ "$rc" = 1 ] && [ ! -e "$pr/$slug-w" ] && grep -qF 'projects/w-only が使っている' "$tmp/step.out" \
+  && ok "cr-prefix-refuse: prefix の行の無い config.yaml を W と読んで断る" \
+  || fail "cr-prefix-refuse: prefix の行の無い config.yaml を W と読まない（終了コード $rc）"
+rm -rf "$pr/w-only" "$pr/$slug-w"
+# 相手の config.yaml が壊れていれば、重なりを確かめられないので、そのファイルの名前を出して断る
+mkdir -p "$pr/broken/kanban"
+printf 'version: 3\nprefix: [VB\n' >"$pr/broken/kanban/config.yaml"
+step "cr-prefix-refuse: 壊れた config.yaml の相手があるセルで、重ならない接頭字 QB を渡す" env HC_TERMINAL_ID=to "$andon" project create "$slug-b" --prefix QB </dev/null
+rc=$?
+[ "$rc" = 1 ] && [ ! -e "$pr/$slug-b" ] && grep -qF 'projects/broken/kanban/config.yaml が読めない' "$tmp/step.out" \
+  && ok "cr-prefix-refuse: 読めない相手の config.yaml の名前を出して断る" \
+  || fail "cr-prefix-refuse: 読めない相手のファイルの名前を出して断らない（終了コード $rc）"
+rm -rf "$pr/broken" "$pr/$slug-b"
 # 断ることは、葉の使い方（--help）と葉の一覧（andon help --all）にも出る
 step "cr-prefix-refuse: andon project create --help を打つ" "$andon" project create --help
 grep -qF '同じ接頭字を使っていれば' "$tmp/step.out" && ok "cr-prefix-refuse: --help が、同じ接頭字なら止まると言う" \
