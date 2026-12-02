@@ -17,7 +17,7 @@ import (
 )
 
 // setup は偽のセル（git の repo・projects/）と、偽の kanban の CLI・ghq・hc を PATH の先頭に置く。
-// 偽の kanban の CLI は init の引数を kanban/args に書き、偽の ghq は get の引数を ghq.log に足す。
+// 偽の kanban の CLI は init の引数を kanban/config.yaml の注釈の行に、接頭字を prefix の行に書き、偽の ghq は get の引数を ghq.log に足す。
 func setup(t *testing.T) (ws, log string) {
 	t.Helper()
 	ws = t.TempDir()
@@ -44,8 +44,10 @@ func setup(t *testing.T) (ws, log string) {
 	bin := t.TempDir()
 	log = filepath.Join(bin, "ghq.log")
 	scripts := map[string]string{
+		// KANBAN_GATE があれば、何かを書く前に $KANBAN_GATE.in へ slug のフォルダを足し、$KANBAN_GATE.go ができるまで待つ
 		"kanban": "#!/usr/bin/env bash\n[ \"$1\" = init ] || exit 9\n[ -n \"${KANBAN_FAIL:-}\" ] && { echo boom >&2; exit 1; }\n" +
-			"mkdir -p \"$3/kanban/issues\" && echo '*' > \"$3/kanban/.gitignore\" && echo \"$*\" > \"$3/kanban/config.yaml\"\n" +
+			"if [ -n \"${KANBAN_GATE:-}\" ]; then echo \"$3\" >> \"$KANBAN_GATE.in\"; while [ ! -e \"$KANBAN_GATE.go\" ]; do sleep 0.05; done; fi\n" +
+			"mkdir -p \"$3/kanban/issues\" && echo '*' > \"$3/kanban/.gitignore\" && printf '# %s\\nprefix: %s\\n' \"$*\" \"$5\" > \"$3/kanban/config.yaml\"\n" +
 			"[ -n \"${KANBAN_TASK:-}\" ] && mkdir -p \"$3/kanban/issues/S-0001\" && echo mine > \"$3/kanban/issues/S-0001/brief.md\"\n" +
 			"[ -n \"${KANBAN_HUMAN:-}\" ] && echo mine > \"$3/$KANBAN_HUMAN\"\nexit 0\n",
 		"ghq": "#!/usr/bin/env bash\necho \"$*\" >> '" + log + "'\n[ -z \"${GHQ_BROKEN:-}\" ] && git init -q \"$GHQ_ROOT/$2\"\nexit 0\n",
@@ -65,6 +67,7 @@ func setup(t *testing.T) (ws, log string) {
 	t.Setenv("KANBAN_FAIL", "")
 	t.Setenv("KANBAN_HUMAN", "")
 	t.Setenv("KANBAN_TASK", "")
+	t.Setenv("KANBAN_GATE", "")
 	t.Setenv("GHQ_BROKEN", "")
 	return ws, log
 }
@@ -101,7 +104,7 @@ func TestAllArgsMakesTheProjectWithoutCommitting(t *testing.T) {
 		t.Fatalf("rc=%d %s %s", rc, out, errs)
 	}
 	dir := filepath.Join(ws, "projects", "sample-site")
-	if got := read(t, filepath.Join(dir, "kanban", "config.yaml")); got != "init --root "+dir+" --prefix SS --repo example.com/o/have --repo example.com/o/new\n" {
+	if got := read(t, filepath.Join(dir, "kanban", "config.yaml")); got != "# init --root "+dir+" --prefix SS --repo example.com/o/have --repo example.com/o/new\nprefix: SS\n" {
 		t.Errorf("kanban init: %q", got)
 	}
 	p, err := delegate.ParseProject([]byte(read(t, filepath.Join(dir, "project.json"))), "sample-site")
@@ -506,5 +509,230 @@ func TestCreateDoesNotLaunchTestBinaryAsDispatcher(t *testing.T) {
 	}
 	if !strings.Contains(errs, "andon のバイナリでないので dispatcher を起動しない") || !strings.Contains(errs, self) {
 		t.Errorf("起動しない理由を1行出さない: %q", errs)
+	}
+}
+
+// put は偽のセルに projects/<slug>/ のファイルを置く（name は projects/<slug> からの相対パス）。
+func put(t *testing.T, ws, slug, name, body string) {
+	t.Helper()
+	p := filepath.Join(ws, "projects", slug, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cellWithA は接頭字 A のプロジェクト a（kanban と project.json）がある偽のセル。
+func cellWithA(t *testing.T) (ws, log string) {
+	t.Helper()
+	ws, log = setup(t)
+	put(t, ws, "a", "kanban/config.yaml", "version: 3\nprefix: A\ncolumns: [todo, doing, review, done]\n")
+	put(t, ws, "a", "project.json", `{"version": 1, "project": {"title": "a", "prefix": "A"}, "repos": []}`)
+	return ws, log
+}
+
+// refusedOverlap は、重なりで断ったこと（終了コード 1・stderr に相手の slug と --prefix）と、
+// projects/<slug> を作らず ghq も打たなかったことを見る。
+func refusedOverlap(t *testing.T, ws, log, slug, holder string, rc int, errs string) {
+	t.Helper()
+	if rc != exitFail || !strings.Contains(errs, "projects/"+holder+" が使っている") || !strings.Contains(errs, "--prefix") {
+		t.Errorf("重なりで断らない: rc=%d %q", rc, errs)
+	}
+	if _, err := os.Lstat(filepath.Join(ws, "projects", slug)); err == nil {
+		t.Errorf("projects/%s を作った", slug)
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Errorf("重なったのに ghq を打った: %q", read(t, log))
+	}
+}
+
+// ADR-0069 受け入れ条件 1: 同じ接頭字を --prefix で渡すと、何も作らず repo も取りに行かずに断る。別の字なら通る。
+func TestOverlappingPrefixIsRefused(t *testing.T) {
+	ws, log := cellWithA(t)
+	rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "A")
+	refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	rc, _, errs = run(strings.NewReader(""), "b", "--prefix", "A", "--repo", "example.com/o/new")
+	refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	if strings.Count(errs, "\n") != 1 {
+		t.Errorf("断りは1行: %q", errs)
+	}
+	if rc, out, errs := run(strings.NewReader(""), "b", "--prefix", "B"); rc != 0 {
+		t.Fatalf("重ならない接頭字が通らない: rc=%d %s %s", rc, out, errs)
+	}
+	if got := read(t, filepath.Join(ws, "projects", "b", "kanban", "config.yaml")); !strings.Contains(got, "--prefix B") {
+		t.Errorf("kanban init: %q", got)
+	}
+}
+
+// ADR-0069 受け入れ条件 2: 端末でなく接頭字を渡さないとき、既定（apple → A）が重なれば断る。既定を替えない。
+func TestOverlappingDefaultPrefixIsRefusedWhenNotATerminal(t *testing.T) {
+	ws, log := cellWithA(t)
+	rc, _, errs := run(strings.NewReader(""), "apple")
+	refusedOverlap(t, ws, log, "apple", "a", rc, errs)
+	rc, _, errs = run(strings.NewReader(""), "apple", "--repo", "example.com/o/new")
+	refusedOverlap(t, ws, log, "apple", "a", rc, errs)
+}
+
+// ADR-0069 受け入れ条件 3: project.json だけの相手・prefix の行の無い config.yaml（W と読む）も相手にする。
+// 相手のファイルが壊れていれば、そのファイルの名前を出して断る。
+func TestOverlapReadsProjectJSONAndKanbanDefault(t *testing.T) {
+	t.Run("project.json だけの projects/a", func(t *testing.T) {
+		ws, log := setup(t)
+		put(t, ws, "a", "project.json", `{"version": 1, "project": {"title": "a", "prefix": "A"}, "repos": []}`)
+		rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "A")
+		refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	})
+	t.Run("prefix の行の無い config.yaml は W", func(t *testing.T) {
+		ws, log := setup(t)
+		put(t, ws, "w", "kanban/config.yaml", "version: 3\ncolumns: [todo, doing, review, done]\n")
+		rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "W")
+		refusedOverlap(t, ws, log, "b", "w", rc, errs)
+		if rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "B"); rc != 0 {
+			t.Errorf("W のほかは通る: rc=%d %s", rc, errs)
+		}
+	})
+	for _, tc := range []struct{ name, file, body string }{
+		{"壊れた config.yaml", "kanban/config.yaml", "version: 3\nprefix: [A\n"},
+		{"mapping でない config.yaml", "kanban/config.yaml", "- A\n"},
+		{"壊れた project.json", "project.json", `{"project": {"prefix": "A"`},
+		{"prefix が文字列でない project.json", "project.json", `{"project": {"prefix": 1}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, log := setup(t)
+			put(t, ws, "a", tc.file, tc.body)
+			rc, _, errs := run(strings.NewReader(""), "b", "--prefix", "B", "--repo", "example.com/o/new")
+			if rc != exitFail || !strings.Contains(errs, "projects/a/"+tc.file+" が読めない") {
+				t.Errorf("ファイルの名前を出して断らない: rc=%d %q", rc, errs)
+			}
+			if _, err := os.Lstat(filepath.Join(ws, "projects", "b")); err == nil {
+				t.Error("projects/b を作った")
+			}
+			if _, err := os.Stat(log); err == nil {
+				t.Error("読めないのに ghq を打った")
+			}
+		})
+	}
+}
+
+// 重ならない相手と、プロジェクトでないもの（ファイル・中身の無いフォルダ）は断る理由にしない。
+func TestNonOverlappingCellIsMade(t *testing.T) {
+	ws, _ := cellWithA(t)
+	put(t, ws, "empty", "notes.md", "x\n")
+	if err := os.WriteFile(filepath.Join(ws, "projects", "README.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errs := run(strings.NewReader(""), "sample-site"); rc != 0 {
+		t.Fatalf("rc=%d %s %s", rc, out, errs)
+	}
+}
+
+// ADR-0069 受け入れ条件 4: 端末で聞くとき、重なる接頭字の答えは受けずに聞き直し、重ならない答えで通る。
+// 重なる既定（apple → A）は示さずに聞く。
+func TestInteractiveReasksOverlappingPrefix(t *testing.T) {
+	ws, log := cellWithA(t)
+	// repos（空行）→ prefix（空＝既定は示さない・重なる A・重ならない B）→ タイトル（既定）→ 確かめ
+	in := terminal(t, "\n\nA\nB\n\ny\n")
+	rc, out, errs := run(in, "apple")
+	if rc != 0 {
+		t.Fatalf("rc=%d %s %s", rc, out, errs)
+	}
+	if strings.Contains(errs, "[A]") || !strings.Contains(errs, "課題の id の接頭字（prefix）: ") {
+		t.Errorf("重なる既定を示した: %s", errs)
+	}
+	if n := strings.Count(errs, "課題の id の接頭字（prefix）"); n != 3 {
+		t.Errorf("接頭字を %d 回聞いた（want 3）: %s", n, errs)
+	}
+	if !strings.Contains(errs, "接頭字 A は projects/a が使っている") {
+		t.Errorf("重なった理由を出さずに聞き直した: %s", errs)
+	}
+	p, err := delegate.ParseProject([]byte(read(t, filepath.Join(ws, "projects", "apple", "project.json"))), "apple")
+	if err != nil || p.Project.Prefix != "B" {
+		t.Errorf("project.json: %+v %v", p, err)
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Error("repo が無いのに ghq を打った")
+	}
+}
+
+// 端末でも、--prefix で渡した接頭字が重なれば、何も聞かずに断る。
+func TestInteractiveGivenOverlappingPrefixIsRefusedBeforeAsking(t *testing.T) {
+	ws, log := cellWithA(t)
+	rc, _, errs := run(terminal(t, ""), "b", "--prefix", "A")
+	refusedOverlap(t, ws, log, "b", "a", rc, errs)
+	if strings.Contains(errs, "repo: ") || strings.Contains(errs, "作りますか") {
+		t.Errorf("断る前に聞いた: %q", errs)
+	}
+}
+
+// 同時に打った2つの andon project create が、どちらも相手の接頭字を読む前に確かめを通って重ねない（レビューの指摘）。
+// 1つ目が kanban init の途中（config.yaml も project.json もまだ無い）にいる間に、同じ接頭字になる2つ目を打つ。
+// 2つ目は鍵を待ち、1つ目が書き終えたあとで確かめ直して断る。鍵が無ければ2つ目も kanban init に届き、両方が作る。
+func TestConcurrentCreatesDoNotShareAPrefix(t *testing.T) {
+	for _, second := range [][]string{
+		{"shop", "--prefix", "S"}, // 渡した接頭字が重なる
+		{"shop"},                  // 端末でなく、既定の接頭字 S が重なる
+		{"shop", "--prefix", "S", "--repo", "example.com/o/new"}, // repo を取りに行く道でも
+	} {
+		t.Run(strings.Join(second, " "), func(t *testing.T) {
+			ws, _ := setup(t)
+			gate := filepath.Join(t.TempDir(), "gate")
+			t.Setenv("KANBAN_GATE", gate)
+			waiting := make(chan struct{}, 1)
+			lockWaiting = func() { waiting <- struct{}{} }
+			t.Cleanup(func() { lockWaiting = func() {} })
+			type result struct {
+				rc   int
+				errs string
+			}
+			first, other := make(chan result, 1), make(chan result, 1)
+			go func() {
+				rc, _, errs := run(strings.NewReader(""), "site", "--prefix", "S")
+				first <- result{rc, errs}
+			}()
+			entered := func(n int) bool {
+				b, _ := os.ReadFile(gate + ".in")
+				return strings.Count(string(b), "\n") >= n
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for !entered(1) {
+				if time.Now().After(deadline) {
+					t.Fatal("1つ目が kanban init に届かない")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			go func() {
+				rc, _, errs := run(strings.NewReader(""), second...)
+				other <- result{rc, errs}
+			}()
+			// 2つ目が鍵を待つか、鍵が無くて kanban init に届くまで待つ
+			for wait := true; wait; {
+				select {
+				case <-waiting:
+					wait = false
+				default:
+					if entered(2) {
+						wait = false
+					} else if time.Now().After(deadline) {
+						t.Fatal("2つ目が鍵も待たず kanban init にも届かない")
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			if err := os.WriteFile(gate+".go", nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if r := <-first; r.rc != 0 {
+				t.Fatalf("1つ目: rc=%d %s", r.rc, r.errs)
+			}
+			r := <-other
+			if r.rc != exitFail || !strings.Contains(r.errs, "接頭字 S は projects/site が使っている") || !strings.Contains(r.errs, "終わるのを待つ") {
+				t.Errorf("2つ目が待って断らない: rc=%d %q", r.rc, r.errs)
+			}
+			if _, err := os.Lstat(filepath.Join(ws, "projects", "shop")); err == nil {
+				t.Error("2つ目が projects/shop を作った")
+			}
+		})
 	}
 }

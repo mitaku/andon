@@ -8,13 +8,16 @@
 // 引数で足りないもの（slug・repos・prefix・タイトル）は、端末なら既定値を示して順に聞く。端末でなければ聞かない:
 // slug が無ければ止まり、ほかは既定（repos は無し・prefix は slug の頭文字・タイトルは slug）。
 // projects/<slug> が既にあれば何も変えずに止まる。役の端末（hc のラベル role= か issue=）では打てない。
+// セルのほかのプロジェクトが同じ接頭字を使っていれば、何も作らずに止まる（ADR-0069 決めたこと 3）。
 package create
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +30,8 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/dispatcher"
+	"andon/internal/flock"
+	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
 
@@ -37,6 +42,9 @@ const Usage = "usage: andon project create [slug] [--repo <host>/<owner>/<repo>]
 	"足りない引数は、端末なら既定値を示して順に聞く（repos は 1 行に 1 つ、空行で終わり）。端末でなければ聞かない:\n" +
 	"slug が無ければ止まり、ほかは既定（repos 無し・prefix は slug の頭文字・タイトルは slug）。\n" +
 	"slug は英小文字・数字・_・-（28字まで）。projects/<slug> が既にあれば何も変えずに止まる。役の端末（hc のラベル role= か issue=）では打てない。\n" +
+	"セルのほかのプロジェクト（projects/*/kanban/config.yaml の prefix か projects/*/project.json の project.prefix）が同じ接頭字を使っていれば、\n" +
+	"何も作らずに止まる（既定の接頭字が重なっても替えない。--prefix で別の接頭字を渡す。端末なら聞き直す）。相手のファイルが読めないときも止まる。\n" +
+	"同時に打った andon project create は、確かめから書き終えるまでを1つずつ進める（後のものは1行出して待つ）。\n" +
 	"kanban を作ったあと、dispatcher の置き場が kanban の数に合わなければ、見回りの終わりを待って起動し直す。\n"
 
 const (
@@ -124,6 +132,84 @@ func checkRepos(rs []string) error {
 	return nil
 }
 
+// taken は、セルのプロジェクトが使っている接頭字から、使っている slug への表（ADR-0069 決めたこと 3）。
+type taken map[string][]string
+
+// holders は接頭字 p を使っている projects/<slug> を並べる（無ければ空）。
+func (t taken) holders(p string) string {
+	var out []string
+	for _, s := range t[p] {
+		out = append(out, "projects/"+s)
+	}
+	return strings.Join(out, "・")
+}
+
+// errTaken は接頭字 p が重なったときの断りの1行（相手の slug と --prefix を出す）。
+func (t taken) errTaken(p string) error {
+	return fmt.Errorf("接頭字 %s は %s が使っている（課題の id が重なる）。何も作っていない。--prefix <別の接頭字> を付けて打ち直す", p, t.holders(p))
+}
+
+// readTaken は projects/*/kanban/config.yaml の prefix と projects/*/project.json の project.prefix を読む。
+// prefix の行が無い config.yaml は kanban の既定の W と読む。project.json は commit の前の下書きも相手にするので、
+// git の HEAD でなくディスクのファイルを読む。どちらかが在るのに読めなければ、そのファイルの名前を出して止める
+// （重なりを確かめられないまま作らない）。ディレクトリでないもの・どちらのファイルも無いものは相手にしない。
+func readTaken(projects string) (taken, error) {
+	ents, err := os.ReadDir(projects)
+	if err != nil {
+		return nil, fmt.Errorf("%s が読めないので、接頭字の重なりを確かめられない。何も作っていない: %v", projects, err)
+	}
+	t := taken{}
+	add := func(p, slug string) {
+		if p != "" && !slices.Contains(t[p], slug) {
+			t[p] = append(t[p], slug)
+		}
+	}
+	unreadable := func(rel string, err error) error {
+		return fmt.Errorf("projects/%s が読めないので、接頭字の重なりを確かめられない。何も作っていない（直すか退けてから打ち直す）: %v", rel, err)
+	}
+	for _, e := range ents {
+		slug := e.Name()
+		dir := filepath.Join(projects, slug)
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			continue
+		}
+		rel := filepath.Join(slug, "kanban", "config.yaml")
+		if _, err := os.Lstat(filepath.Join(projects, rel)); err == nil {
+			cfg, err := ledger.ReadConfig(filepath.Join(dir, "kanban"))
+			if err != nil {
+				return nil, unreadable(rel, err)
+			}
+			p := "W" // kanban の既定（prefix の行が無い config.yaml）
+			if cfg.HasPrefix {
+				p = cfg.Prefix
+			}
+			add(p, slug)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, unreadable(rel, err)
+		}
+		rel = filepath.Join(slug, "project.json")
+		b, err := os.ReadFile(filepath.Join(projects, rel))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, unreadable(rel, err)
+		}
+		var pj struct {
+			Project *struct {
+				Prefix *string `json:"prefix"`
+			} `json:"project"`
+		}
+		if err := json.Unmarshal(b, &pj); err != nil {
+			return nil, unreadable(rel, err)
+		}
+		if pj.Project != nil && pj.Project.Prefix != nil {
+			add(*pj.Project.Prefix, slug)
+		}
+	}
+	return t, nil
+}
+
 type asker struct {
 	r *bufio.Reader
 	w io.Writer
@@ -180,7 +266,9 @@ func (a *asker) repos() ([]string, error) {
 }
 
 // fill は足りないものを聞く（端末のとき）か既定で埋める（端末でないとき）。聞いたら最後に確かめる。
-func fill(in *input, a *asker) error {
+// t はセルのプロジェクトが使っている接頭字。聞くときは重なる接頭字を受けずに聞き直し、重なる既定は示さない
+// （ADR-0069 決めたこと 3）。聞かないときの重なりは Main が断る（既定を別の字に替えない）。
+func fill(in *input, a *asker, t taken) error {
 	checkPrefix := func(s string) error {
 		if !prefixRe.MatchString(s) {
 			return fmt.Errorf("prefix は英大文字で始まる英大文字・数字: %q", s)
@@ -223,7 +311,20 @@ func fill(in *input, a *asker) error {
 	if in.prefix == "" {
 		in.prefix = DefaultPrefix(in.slug)
 		if a != nil {
-			if in.prefix, err = a.ask("課題の id の接頭字（prefix）", in.prefix, checkPrefix); err != nil {
+			def := in.prefix
+			if len(t[def]) > 0 {
+				def = ""
+			}
+			free := func(s string) error {
+				if err := checkPrefix(s); err != nil {
+					return err
+				}
+				if len(t[s]) > 0 {
+					return fmt.Errorf("接頭字 %s は %s が使っている（課題の id が重なる）。別の接頭字にする", s, t.holders(s))
+				}
+				return nil
+			}
+			if in.prefix, err = a.ask("課題の id の接頭字（prefix）", def, free); err != nil {
 				return err
 			}
 			asked = true
@@ -392,28 +493,82 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "andon project create: projects/%s が既にある。何も変えていない（そのまま使うなら andon open %s）\n", in.slug, in.slug)
 		return exitFail
 	}
-	if err := fill(in, a); errors.Is(err, errCanceled) {
+	// 接頭字の重なりは、聞く前と、何かを作る前（ghq get より前）に確かめる（ADR-0069 決めたこと 3）
+	t, err := readTaken(projects)
+	if err != nil {
+		fmt.Fprintf(stderr, "andon project create: %v\n", err)
+		return exitFail
+	}
+	if in.prefix != "" && len(t[in.prefix]) > 0 {
+		fmt.Fprintf(stderr, "andon project create: %v\n", t.errTaken(in.prefix))
+		return exitFail
+	}
+	if err := fill(in, a, t); errors.Is(err, errCanceled) {
 		fmt.Fprintf(stderr, "andon project create: %v\n", err)
 		return exitFail
 	} else if err != nil {
 		fmt.Fprintf(stderr, "andon project create: %v\n", err)
 		return exitUsage
 	}
-	if exists() {
-		fmt.Fprintf(stderr, "andon project create: projects/%s が既にある。何も変えていない（そのまま使うなら andon open %s）\n", in.slug, in.slug)
-		return exitFail
-	}
-	draft, err := Draft(in.slug, in.title, in.prefix, in.repos)
+	// 確かめから kanban と project.json を書き終えるまでを、ほかの andon project create と1つずつにする。
+	// 同時に打った2つが、どちらも相手の接頭字を読む前に確かめを通って重ねないため（ADR-0069 決めたこと 3）
+	unlock, err := lockCreate(stderr)
 	if err != nil {
-		fmt.Fprintf(stderr, "andon project create: %v\n", err)
+		fmt.Fprintf(stderr, "andon project create: %v。何も作っていない\n", err)
 		return exitFail
 	}
-	if err := create(ws, in, draft, stdout, stderr); err != nil {
-		fmt.Fprintf(stderr, "andon project create: %v\n", err)
-		return exitFail
+	rc := func() int {
+		defer unlock()
+		if exists() {
+			fmt.Fprintf(stderr, "andon project create: projects/%s が既にある。何も変えていない（そのまま使うなら andon open %s）\n", in.slug, in.slug)
+			return exitFail
+		}
+		// 聞いている間か鍵を待つ間にほかのプロジェクトができていても重ねない。端末でなく既定が重なったときもここで断る
+		t, err := readTaken(projects)
+		if err != nil {
+			fmt.Fprintf(stderr, "andon project create: %v\n", err)
+			return exitFail
+		}
+		if len(t[in.prefix]) > 0 {
+			fmt.Fprintf(stderr, "andon project create: %v\n", t.errTaken(in.prefix))
+			return exitFail
+		}
+		draft, err := Draft(in.slug, in.title, in.prefix, in.repos)
+		if err != nil {
+			fmt.Fprintf(stderr, "andon project create: %v\n", err)
+			return exitFail
+		}
+		if err := create(ws, in, draft, stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "andon project create: %v\n", err)
+			return exitFail
+		}
+		return 0
+	}()
+	if rc != 0 {
+		return rc
 	}
 	placeDispatcher(ws, stdout, stderr)
 	return 0
+}
+
+// createLock は、セルの andon project create を1つずつにする鍵のファイル（dispatcher の控えと同じ state の置き場。
+// セルの repo に鍵のファイルを残さない）。
+func createLock() string {
+	return filepath.Join(filepath.Dir(filepath.Dir(dispatcher.StatePath("x"))), "project-create.lock")
+}
+
+// lockWaiting は、ほかの andon project create が鍵を持っていて待つときに呼ぶ（待つ間を作る検査だけが差し替える）。
+var lockWaiting = func() {}
+
+// lockCreate は鍵を取る。ほかが持っていれば1行知らせて、外れるまで待つ。
+func lockCreate(stderr io.Writer) (func(), error) {
+	unlock, err := flock.TryLock(createLock())
+	if !errors.Is(err, flock.ErrBusy) {
+		return unlock, err
+	}
+	fmt.Fprintln(stderr, "andon project create: ほかの andon project create が終わるのを待つ（接頭字の重なりを確かめ直すため）")
+	lockWaiting()
+	return flock.Lock(createLock())
 }
 
 // executable は自分の実行ファイルのパス。置き直す道を通す検査だけが andon の名前のパスに差し替える。

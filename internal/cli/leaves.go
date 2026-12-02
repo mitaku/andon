@@ -93,7 +93,7 @@ var leaves = []leaf{
 	{name: "design start", who: []who{owner, role}, about: "オーナーと仕様・設計を対話する Chief Engineer を、kanban の課題として起動する",
 		usage: chiefengineer.Usage, examples: []string{`design start "返事の下書きボタン"`},
 		exits: []exit{{3, "起動したが最初のメッセージが届いていない"}}, writes: true, project: true, run: chiefengineer.Main},
-	{name: "project create", who: []who{owner}, about: "プロジェクトを立てる（projects/<slug>/ に kanban・project.json の下書き・AGENTS.md）",
+	{name: "project create", who: []who{owner}, about: "プロジェクトを立てる（projects/<slug>/ に kanban・project.json の下書き・AGENTS.md。接頭字がほかのプロジェクトと重なれば断る）",
 		usage: create.Usage, examples: []string{"project create sample-site --repo github.com/<owner>/sample-site"}, writes: true, run: create.Main},
 	{name: "project list", who: []who{owner}, about: "セルのプロジェクト（kanban のある projects/<slug>/）の slug を並べる（読むだけ）",
 		usage: open.ListUsage, examples: []string{"project list"}, run: open.ListMain},

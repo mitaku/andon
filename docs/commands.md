@@ -10,7 +10,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 | `andon help` | オーナー・役・機械 | この一覧を出す（--all で全部の葉、--all --markdown で docs/commands.md） |
 | `andon open` | オーナー・役 | プロジェクトの Chief of Staff を開く（動いていれば、そのまま使う。slug を省くと今いるプロジェクト、決まらなければ fzf で選ぶ） |
 | `andon design start` | オーナー・役 | オーナーと仕様・設計を対話する Chief Engineer を、kanban の課題として起動する |
-| `andon project create` | オーナー | プロジェクトを立てる（projects/&lt;slug&gt;/ に kanban・project.json の下書き・AGENTS.md） |
+| `andon project create` | オーナー | プロジェクトを立てる（projects/&lt;slug&gt;/ に kanban・project.json の下書き・AGENTS.md。接頭字がほかのプロジェクトと重なれば断る） |
 | `andon project list` | オーナー | セルのプロジェクト（kanban のある projects/&lt;slug&gt;/）の slug を並べる（読むだけ） |
 | `andon waiting list` | オーナー・役・機械 | オーナー待ち（マージの依頼・判断・手作業）と並行の枠を出す |
 | `andon waiting answer` | オーナー・機械 | ペインから判断の問いに選択肢で答える |
