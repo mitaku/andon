@@ -962,7 +962,7 @@ type appliedPrev struct {
 	AppliedAt string `json:"applied_at"`
 }
 
-// appliedKept は image/apply-main.sh が previous に残す件数の上限（`.[:20]`）。並びがこの件数なら、もっと前の当て直しが落ちている。
+// appliedKept は image/apply-main.sh が previous に残す件数の上限（`.[:20]`。TestAppliedKeptMatchesApplyMain が突き合わせる）。並びがこの件数なら、もっと前の当て直しが落ちている。
 const appliedKept = 20
 
 func (a *applied) times() []string {
