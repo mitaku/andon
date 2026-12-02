@@ -49,6 +49,23 @@ step "cr-exists-refuse: 同じ slug を打ち直す" env HC_TERMINAL_ID=to "$and
   || { grep -qF "projects/$slug が既にある" "$tmp/step.out" && [ "$s0" = "$(find "$p" -type f -exec sha256sum {} + | sort)" ] \
     && ok "cr-exists-refuse: 在る slug は断り、projects/$slug の中身を変えない" || fail "cr-exists-refuse: 理由が違うか、中身が変わった"; }
 
+# cr-not-andon: 名前が andon でない写し（go test のバイナリを真似る）で打つと、kanban は作るが dispatcher は起動せず、理由を1行出す
+mkdir -p "$tmp/copy"
+cp "$(readlink -f "$andon")" "$tmp/copy/andon-copy"
+n0=$(grep -c ' dispatcher run$' "$tmp/hc.calls")
+step "cr-not-andon: 名前が andon でない写しで打つ" env HC_TERMINAL_ID=to "$tmp/copy/andon-copy" project create "$slug-copy" </dev/null
+rc=$?
+n1=$(grep -c ' dispatcher run$' "$tmp/hc.calls")
+if [ "$rc" != 0 ] || [ ! -f "$p-copy/kanban/config.yaml" ]; then
+  fail "cr-not-andon: 終了コード $rc か、kanban ができていない"
+elif [ "$n1" != "$n0" ]; then
+  fail "cr-not-andon: 名前が andon でない写しで dispatcher を起動しようとした"
+elif ! grep -qF 'andon のバイナリでないので dispatcher を起動しない' "$tmp/step.out"; then
+  fail "cr-not-andon: 起動しない理由の行が無い"
+else
+  ok "cr-not-andon: 名前が andon でない写しでは、kanban を作り、dispatcher を起動せずに理由を1行出す"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"
