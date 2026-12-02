@@ -429,7 +429,8 @@ git -C "$v" init -q
 git -C "$v" -c user.name=t -c user.email=t@example.com add -A
 git -C "$v" -c user.name=t -c user.email=t@example.com commit -qm base
 git -C "$v" update-ref refs/remotes/origin/main HEAD # verify-andon.sh が比べる base（origin/main との分かれ目）
-vrun() { env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
+# CI は ANDON_VERIFY_BASE に PR の base を入れる。写しの repo には無い commit なので、場面ごとに渡すときだけ渡す
+vrun() { env -u ANDON_VERIFY_BASE ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
 echo doc >"$v/AGENTS.md"
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
 [ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: AGENTS.md だけで verify-andon.sh に地図の形だけを渡さない: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
@@ -453,6 +454,9 @@ rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD~1
 [ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed HEAD~1: コードの commit を含む範囲で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
 rm -f "$vo/got"; vrun env ANDON_VERIFY_BASE="$(gv rev-parse HEAD)" bash "$v/tests/run" --changed HEAD
 [ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: verify-andon.sh の base（ANDON_VERIFY_BASE）からは文書だけなのに全部を回す: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
+# verify-andon.sh の base が読めない（写しに無い commit）なら、差分を取れないので全部を回す（未追跡のファイルだけで決めない）
+rm -f "$vo/got"; vrun env ANDON_VERIFY_BASE=0123456789abcdef0123456789abcdef01234567 bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: verify-andon.sh の base が読めないのに地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
 gv update-ref -d refs/remotes/origin/main
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
 [ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: origin/main が無く verify-andon.sh の base を決められないのに地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
