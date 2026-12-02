@@ -14,7 +14,7 @@ import json
 import re
 import sys
 
-# 検査器（internal/contract の Keywords）が読むキーワード。同じ顔ぶれにする。
+# 検査器（internal/contract の Keywords）が読むキーワード。
 # 標準に無いキーワードは1つだけ: `uniqueKeys`（配列の object の要素で、名前を並べたキーの値が重ならない。例 候補の `id`）。
 ANNOTATIONS = {"$schema", "$id", "title", "description"}
 KEYWORDS = ANNOTATIONS | {

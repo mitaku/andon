@@ -101,7 +101,6 @@ func ParseSchema(name string) (Schema, bool) {
 // Keywords は検査器が読む JSON Schema（draft 2020-12）のキーワード。schema/ が使うものだけで、ほかのキーワードが
 // schema にあれば、黙って飛ばさずに検査できないとして断る（検査が効いていないのに通るのを防ぐ）。
 // uniqueKeys は標準に無い拡張で、ライブラリは読み飛ばすので Checker が自分で確かめる。
-// package/lib/andon/schema_check.py の lint の KEYWORDS と同じ顔ぶれにする。
 var Keywords = []string{"$schema", "$id", "title", "description",
 	"$defs", "$ref", "type", "properties", "required", "additionalProperties",
 	"items", "prefixItems", "enum", "const", "pattern", "minimum", "minLength",
