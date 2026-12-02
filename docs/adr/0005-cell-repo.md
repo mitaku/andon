@@ -53,6 +53,7 @@ ADR-0004 の 1 回目の提案は「kanban は git の外」で、それは bind
 
    理由: 直下の既存の雛形（`init/`）を変えず、`wiki/`・`files/` の 2 つを「建て直しに要る」側に置いただけ。`artifacts` → `files` は「生成物」の語感を消し、納品物の面（files サーバのルート）と名前を揃える。
    捨てた案: `artifacts/` のまま——`.gitignore` 済みで、建て直すと納品物が消える／`projects/<slug>/wiki/`——段が増えると「どこに書くか」の迷いが増え、1 プロジェクトの建屋で空の段ができる。段は「製品 repo の `docs/` → 建屋の `wiki/` → オーナーの wiki（建屋の外）」の 3 つで足りる／建屋ルートに `.claude/`——開いている問い 4。
+   → 2026-12-02 に、[ADR-0069](0069-chief-of-staff-per-project.md) 決めたこと 7 が、直下の予約名に `.claude/` を足した。`.claude/skills/` と `.claude/agents/` は、セル専用の skill とサブエージェントの置き場で、書くのは Chief of Staff とオーナー、追跡はする。`.claude/rules/` は使わず、deny で塞ぐ（オーナーが決めた）。
 
 3. **2026-11-06 `kanban/` は追跡する（`.lock`・`state/`・一時ファイルを除く）。commit と push は伝令がする。自動 push の決定（問い10）を、前提が変わった分だけ決め直す。** **覆された → 5（同日）。** 以下は記録のまま。伝令は 1 巡の終わりに `kanban/`（と `files/`・`wiki/`）に差分があれば 1 commit（メッセージは機械的。例 `kanban: <slug> <日付> <変えたタスクの id>`）し、`andon.toml` で切れる既定 on の push をする。
    - 履歴の正は `log.jsonl`（追記だけ。`by` つき）で、git の履歴は**運ぶための箱**。読みやすさは要らない（前提 1）。
@@ -63,7 +64,7 @@ ADR-0004 の 1 回目の提案は「kanban は git の外」で、それは bind
    理由: 問い10 の「捨てる」は「建屋の repo の commit は稀」が前提だった。kanban を追跡すると稀でなくなる。元の推奨（残す・`andon.toml` で切れる）に戻るだけで、仕組みは仮設の post-commit hook ではなく伝令の 1 段にする（止められる・ログに残る）。kanban の価値は「計画はコードのそば、履歴は `log.jsonl`」で、shepherdr が持ち越さなかったものを Andon は持ち越す。
    捨てた案: オーナーが commit する——忘れると消える／kanban だけ別 repo・orphan branch——建屋＝1 repo で建て直せる単純さを壊す／rsync で運ぶ——壊れたときに残らない／追跡しない（1 回目）——指摘のとおり消える。
 
-4. **2026-11-06 オーナーのファイルとエージェントの境界と守り。** オーナーのファイル（オーナーだけが書く）は `andon.toml`・`projects/<slug>/project.json`・`gate.local.json`・`templates.local/`・`local/`・建屋の `AGENTS.md`。エージェントが commit してよいのは `wiki/`・`files/`・`projects/<slug>/AGENTS.md`・`projects/<slug>/.claude/`・`kanban/`（表の「書く人」のとおり）。守りは 3 段:
+4. **2026-11-06 オーナーのファイルとエージェントの境界と守り。** オーナーのファイル（オーナーだけが書く）は `andon.toml`・`projects/<slug>/project.json`・`gate.local.json`・`templates.local/`・`local/`・建屋の `AGENTS.md`。エージェントが commit してよいのは `wiki/`・`files/`・`projects/<slug>/AGENTS.md`・`projects/<slug>/.claude/`・`kanban/`（表の「書く人」のとおり）。守りは 3 段: → 2026-12-02 に、[ADR-0069](0069-chief-of-staff-per-project.md) 決めたこと 7 が、エージェントが commit してよい所に、セルの repo の直下の `.claude/skills/` と `.claude/agents/` を足した。
    - (a) **機械が読む人のファイル**（`project.json`・`gate.local.json`）は、建屋の repo の HEAD を読み、最後に変えた commit の author が `owner` のときだけ信じる（contract.md §11。今ある。オーナーが 1 人なので照合はこの 1 行で足りる）。
    - (b) **書く command は役の端末で拒む**: `andon delegate` は hc のラベル `role=` か `task=` のある端末では打てない（今ある）。
    - (c) **ハーネスの deny**: managed settings（`package/settings.json`）の `deny` に、オーナーのファイルへの `Write`・`Edit` を足す。design.md §1.10 が「managed deny ＋ 端末のラベル」と書くが、今の `settings.json` の deny は `gh pr merge` と git の `--output` 系だけで、この deny は**まだ無い**（見つけた継ぎ目。S3）。Codex 側は同じ広さで拒めない（受け入れ済み。前提 4）。**→ 在る（6。S3）。**
@@ -119,6 +120,7 @@ ADR-0004 の 1 回目の提案は「kanban は git の外」で、それは bind
 1. **`files/` の大きいもの**（動画・大きい HTML）を追跡するか（判断の種類: 5）。推し: 追跡する。大きさの上限を `andon publish` が見て、超えたら拒んで理由を出す。LFS は入れない（建て直しに要らないものは納品物ではない）。
 2. **push の周期**（判断の種類: 5）。推し: 1 巡ごと（差分があるときだけ）。失敗は次の巡で続きから。周期を別に設ける理由が無い。
 3. **建屋ルートに `.claude/` を置くか**（判断の種類: 5）。推し: 置かない。建屋全体の設定は managed（`package/settings.json`）で配れていて、cwd `projects/<slug>/` からの重なり方はバージョンで変わる（ADR-0004 の受け入れ条件で実測してから決める）。
+   → 2026-12-02 に、[ADR-0069](0069-chief-of-staff-per-project.md) 決めたこと 7 が答えた。置く。`.claude/skills/` と `.claude/agents/` を、セル専用の skill とサブエージェントの置き場にする。`.claude/rules/` は使わない（オーナーが決めた）。
 
 ## 出典（読んだもの・捨てた案の出所）
 
