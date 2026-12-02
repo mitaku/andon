@@ -408,7 +408,7 @@ if [ "$(jq -c '[.previous[].commit]' "$rec")" = "[\"$c3\",\"$c1\"]" ] && [ "$(jq
   && [ "$(jq -r .commit "$rec")" = "$c3" ] \
   && [ "$(jq -r '[., .previous[]] | all(.switched_at | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))' "$rec")" = true ] \
   && [ "$(jq -r '.switched_at >= .applied_at' "$rec")" = true ] \
-  && [ "$(sed -n 's/.*"commit": *"\([0-9a-f]*\)".*/\1/p' "$rec" | head -1)" = "$c3" ]; then
+  && [ "$(sed -n 's/.*"commit": *"\([0-9a-f]*\)".*/\1/p' "$rec" | sed -n 1p)" = "$c3" ]; then
   pass "12 記録の previous に前に当てた commit と日時が新しい順にある（1行目だけを読む前のバージョンの読み方でも当てた commit を読む）"
 else
   fail "12 記録の previous: $(cat "$rec")"

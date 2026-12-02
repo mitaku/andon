@@ -107,7 +107,8 @@ printf 'version: 3\n' >"$tmp/empty/kanban/config.yaml"
 KANBAN_ROOT=$tmp/empty "$andon" waiting list --json >"$tmp/empty.json"
 jq -e '.items == [] and .slots == {limit: 2, working: 0, waiting: 0, behind: 0, reserved: 0, free: 2}' "$tmp/empty.json" >/dev/null
 emit "$tmp/empty.json" waiting-empty.json
-KANBAN_ROOT=$tmp/empty "$andon" waiting list | grep -q '^オーナー待ちは無い$'
+wl=$(KANBAN_ROOT=$tmp/empty "$andon" waiting list)
+grep -q '^オーナー待ちは無い$' <<<"$wl"
 echo 'ok 空の kanban: 上限 2・空の並び・終了コード 0'
 
 # オーナー待ちが上限以上でも空きは減らない（ADR-0065 受け入れ条件 2）: 上限 2・判断を待つ担当 2・動いている担当 1

@@ -27,7 +27,7 @@ head -n 1 <<<"$help_out" | grep -q '^kanban: ' || die "kanban --help の1行目"
 ok "kanban --help"
 
 # 3. --version（K4 で足す）。go build のままなら dev、CI は -X main.version でバージョンを入れる
-"$kanban" --version | grep -qE '^kanban [^ ]+$' || die "kanban --version: $("$kanban" --version)"
+ver=$("$kanban" --version) && grep -qE '^kanban [^ ]+$' <<<"$ver" || die "kanban --version: $("$kanban" --version)"
 ok "kanban --version（$("$kanban" --version)）"
 
 # 4. 形式の文書と schema が指す文書が repo にある（写す前の repo の concept.md・mod-design.md などを指したままにしない）

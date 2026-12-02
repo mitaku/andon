@@ -254,7 +254,8 @@ verdict "$triage" "$lib_key" ok >/dev/null 2> "$tmp/err"; rc=$?
 set -e
 [[ $rc == 1 ]] && grep -q '判定の要らない項目' "$tmp/err" || die "判定の要らない項目への判定を断らない（rc=$rc）"
 [[ ! -e kanban/issues/$triage/library/verdicts.json ]]
-verdict "$triage" "$todo_key" ok | grep -q '閉じてよい'
+vout=$(verdict "$triage" "$todo_key" ok)
+grep -q '閉じてよい' <<<"$vout"
 verdict "$triage" "$person_key" ok >/dev/null
 "$script" triage apply "$triage" --max-issues 2 --dry-run | jq -e '[.review[].verdict] == ["ok","ok"]' >/dev/null
 echo 'ok apply: closing an issue needs the verdict of the Chief of Staff, even with evidence (AC 17)'
@@ -604,8 +605,8 @@ echo 'ok apply: a verdict not written by the terminal of the Chief of Staff is n
 "$script" triage apply "$judge" > "$tmp/judge-md"
 grep -n '^## 閉じた' "$tmp/judge-md" | cut -d: -f2- > "$tmp/judge-heads"
 [[ $(cat "$tmp/judge-heads") == $'## 閉じた（判断の閉じと課題の閉じ。Chief of Staff が読んだ）\n## 閉じた（根拠の閉じ）' ]]
-awk '/^## 閉じた（判断/{j=1} /^## 閉じた（根拠/{j=0} j' "$tmp/judge-md" | grep -q 'src の見送り | wont-happen'
-awk '/^## 閉じた（根拠/{e=1} /^## 直す/{e=0} e' "$tmp/judge-md" | grep -q 'src の次の二 | gone'
+grep -q 'src の見送り | wont-happen' <<<"$(awk '/^## 閉じた（判断/{j=1} /^## 閉じた（根拠/{j=0} j' "$tmp/judge-md")"
+grep -q 'src の次の二 | gone' <<<"$(awk '/^## 閉じた（根拠/{e=1} /^## 直す/{e=0} e' "$tmp/judge-md")"
 rec=$(ls kanban/library/triage/*-"$judge".json)
 jq -e --arg h "$head" '.items | length==4 and all(.closing and .commit==$h)
     and ([.[]|select(.verdict)] | length==2 and all(.verdict.verdict=="ok" and .verdict.by=="terminal:t50" and .verdict.at))' "$rec" >/dev/null
@@ -621,7 +622,8 @@ mkdir -p "$al"
 jq -e --arg k "$okey" --arg w "$wkey" 'all(.items[]; .key != $k and .key != $w)' "$al/items.json" >/dev/null
 r2=$(jq -c --arg s "$src" '.items[]|select(.from==$s and .kind=="remember" and (.text|endswith("学びの二")))|{key,commit,decision:"close",closing:"one-off",reason:"その場限り"}' "$al/items.json")
 jq -n --argjson r "$r2" '{goal:"覆す",collected:"2026-11-19T00:00:00Z",items:[$r]}' > "$al/decisions.json"
-verdict "$again" "$(jq -r .key <<<"$r2")" overturn | grep -q '覆す'
+vout=$(verdict "$again" "$(jq -r .key <<<"$r2")" overturn)
+grep -q '覆す' <<<"$vout"
 snapshot > "$tmp/before"
 refused "$script" triage apply "$again" && grep -q 'Chief of Staff が覆した close が残っている' "$tmp/err" || die "覆した close が残るのに断らない"
 snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"

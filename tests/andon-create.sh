@@ -72,12 +72,13 @@ grep -qx '# Sample site' "$p/AGENTS.md" && grep -qx '## Chief of Staff' "$p/AGEN
   && pass "AGENTS.md は見出しだけ" || fail "AGENTS.md: $(cat "$p/AGENTS.md")"
 [ "$(cat "$tmp/ghq.log")" = 'get example.com/o/new' ] && pass "ghq get は clone の無い repo だけ" || fail "ghq: $(cat "$tmp/ghq.log")"
 [ "$(git -C "$ws" rev-parse HEAD)" = "$head0" ] && [ -z "$(git -C "$ws" diff --cached --name-only)" ] \
-  && git -C "$ws" status --porcelain --untracked-files=all | grep -qx '?? projects/sample-site/project.json' \
-  && ! git -C "$ws" status --porcelain --untracked-files=all | grep -q kanban/ \
+  && wsst=$(git -C "$ws" status --porcelain --untracked-files=all) \
+  && grep -qx '?? projects/sample-site/project.json' <<<"$wsst" \
+  && ! grep -q kanban/ <<<"$wsst" \
   && pass "commit しない（project.json は未追跡、kanban/ は git の外）" || fail "git: $(git -C "$ws" status --porcelain --untracked-files=all)"
 grep -q 'andon open sample-site' "$tmp/out" && grep -q 'git add projects/sample-site/project.json' "$tmp/out" \
   && pass "commit と andon open を案内する" || fail "案内: $(cat "$tmp/out")"
-"$andon" delegation show --project sample-site 2>&1 | grep -q '無委譲' && pass "commit 前の andon delegation show は無委譲" || fail "delegate show"
+dshow=$("$andon" delegation show --project sample-site 2>&1) && grep -q '無委譲' <<<"$dshow" && pass "commit 前の andon delegation show は無委譲" || fail "delegate show"
 
 # === 既にあれば何も変えずに止まる ===
 sum() { (cd "$p" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
