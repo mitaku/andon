@@ -105,6 +105,7 @@
 | `andon retro collect` の出力は Redacted が schema に照らす。元の記録の enum の外の値が 1 つ入るだけで collect 全体が出なくなるので、写す値は種類の表で確かめ、外の値は skipped に回す。 | 無し。enum の外の値は、入った回に collect が落ちて気づく。 |
 | 最初のメッセージを組む道は5つある（`internal/issue/start.go`・`resume.go` の `--fresh`・`internal/dispatcher/pickup.go` の `sendFirst`・`loop.go` の `reviewerFirst`・`internal/chiefengineer`）。役で行を変えるときは5つ全部を見る。 | 無し。どの道が行を組むかは呼び出し元で決まり、5つを突き合わせる検査は無い。 |
 | 同梱の受け口の見本 `internal/otel/testdata/traces.json` の Read の span には `file_path` が無い。パスを数える検査は、span を組んで受け口に送る。 | 無し。検査の書き方の決まりで、見るものが無い。 |
+| kanban に順に書く道（kanban の CLI の書く command を続けて打つ道）を足すか変えたら、`ledgertest.Fault` の `Converge` で、止める所ごとに打ち直して止めなかった回と同じ記録と課題に揃う検査を足す。打ち直しを断る道は `After` で、止まった直後の形を見る。 | 無し。道ごとの検査の有無を見るものが無い。使い方の手本は `internal/issue/fault_test.go`（打ち直して揃う）と `internal/triage/fault_test.go`（`After`）。 |
 
 ## 約束と文書
 
