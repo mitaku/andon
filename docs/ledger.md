@@ -202,6 +202,7 @@ A routine needs `schedule`, `on`, or both. A key in the table that is there hold
 - **Events:** a `kanban` command that moves an issue into a status (`start`, `review`, `done`, `set status=`) fires, in the same lock, each routine whose `on` lists that status.
 - **Each firing**, under the lock: skip it if `paused`, or if `open` of its issues are not done (log the skip). Else add an issue with `title`, `brief`, `profile`, `repo`, `routine: <name>` and status `todo` (the first column), as `kanban add` would, and log it. A skipped firing is still a firing: its time is recorded, so a schedule time that was skipped doesn't fire later.
 - `kanban routine run <name>` fires a routine now, by the same rules.
+- **`DECK_NOW`:** when this environment variable is set and not empty, `kanban` takes it as the time now (RFC 3339, for example `2026-11-07T09:00:00Z`), so tests can fire routines without waiting for the clock. When it can't be read as RFC 3339, every command, one that only reads included, stops before doing anything with the one line `DECK_NOW "<value>" is not an RFC 3339 time` (exit code 1) rather than falling back to the real time; `help`, `--help` and `--version` still answer.
 - `state/routines.json` keeps `{ "<name>": "<UTC time of the last firing, or of when kanban first saw it>" }`, written like any file (atomically, under the lock).
 
 ### Config
