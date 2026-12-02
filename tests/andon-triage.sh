@@ -754,7 +754,7 @@ jq --arg o "$bare" 'del(.items[0])' "kanban/issues/$td/library/decisions.json" >
 printf ':\n' > "kanban/issues/$bare/questions.yaml"
 kanban show "$bare" --json | jq -e '.questions==null and (.questionsBroken|length>0)' >/dev/null || die "壊した問いの置き場を kanban show が questionsBroken に出さない: $bare"
 snapshot > "$tmp/before"
-refused "$script" triage apply "$td" && grep -q "同じ問いのオーナーの課題 $bare の問いを読めない" "$tmp/err" || die "問いを読めない同じタイトルのオーナーの課題への person を断らない: $(cat "$tmp/err")"
+refused env HC_TERMINAL_ID=t50 "$script" triage apply "$td" && grep -q "同じ問いのオーナーの課題 $bare の問いを読めない" "$tmp/err" || die "問いを読めない同じタイトルのオーナーの課題への person を断らない: $(cat "$tmp/err")"
 snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
 ! ls kanban/library/triage/*-"$td".* >/dev/null 2>&1 || die "問いを読めない同じタイトルの課題への person で、記録が残らないはずなのに残った"
 rm "kanban/issues/$bare/questions.yaml"
