@@ -229,7 +229,7 @@ jq -c --arg a "$ulink" --arg b "$ubomb" '.[] | select(.id == $a or .id == $b)' <
 ulrc=0; ulint=$("$kanban" lint 2>&1) || ulrc=$?
 echo "-- rr-unreadable: kanban lint → 終了コード $ulrc"
 grep -e "$ulink" -e "$ubomb" <<<"$ulint" | cut -c1-200 | sed 's/^/  | /'
-unread() { # unread <id> <理由の語>: list --json --all がその課題を理由つきの読めない課題として並べ、題を出さず、lint も並べる
+unread() { # unread <id> <理由の語>: list --json --all がその課題を理由つきの読めない課題として並べ、タイトルを出さず、lint も並べる
   [ "$urc" = 0 ] && [ "$ulrc" = 1 ] \
     && jq -e --arg u "$1" --arg w "$2" 'any(.[]; .id == $u and (.broken // "" | contains($w)) and .title == null)' <<<"$ulist" >/dev/null 2>&1 \
     && grep -q "^$1: .*$2" <<<"$ulint"
