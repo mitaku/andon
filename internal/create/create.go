@@ -416,10 +416,14 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// executable は自分の実行ファイルのパス。置き直す道を通す検査だけが andon の名前のパスに差し替える。
+var executable = os.Executable
+
 // placeDispatcher は kanban を足したあと dispatcher の置き場を今の kanban の数に合わせる（dispatcher.Ensure。#98）。
 // 合わせられなくても kanban はできているので止めない（次の Chief of Staff のフックか boot が合わせる）。
+// dispatcher.EnsureAfterCreate は andon のバイナリでなければ起動しない（go test のバイナリを渡しても dispatcher.ErrNotAndon）。
 func placeDispatcher(ws string, stdout, stderr io.Writer) {
-	self, err := os.Executable()
+	self, err := executable()
 	if err == nil {
 		var did string
 		waiting := func() {

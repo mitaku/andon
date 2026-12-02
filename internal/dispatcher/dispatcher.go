@@ -92,6 +92,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "andon dispatcher: 自分のパスが分からない: %v\n", err)
 		return exitFail
 	}
+	// 見回りは自分（Andon）を子に起動する（gate・finish など）。go test のバイナリなら、子が引数を無視して検査を走らせ直すので動かない
+	if !otel.IsAndon(self) {
+		fmt.Fprintf(stderr, "andon dispatcher: %s は andon のバイナリでないので動かない（見回りは自分を子に起動する）\n", self)
+		return exitFail
+	}
 	// 1つのセルに dispatcher は1本（G1 を塞いだ。dispatcher.md §7.2 #1）。lock はプロセスが終わるまで持つ
 	unlock, err := flock.TryLock(SingletonLock())
 	if errors.Is(err, flock.ErrBusy) {

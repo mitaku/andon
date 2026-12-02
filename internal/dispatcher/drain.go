@@ -408,6 +408,8 @@ func EnsureFromHook(who string) {
 	}
 	if did, err := Ensure(self, delegate.Workspace(), 0); errors.Is(err, ErrBusy) {
 		return
+	} else if errors.Is(err, ErrNotAndon) {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", who, err)
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "%s: dispatcher の端末を確かめられない: %v\n", who, err)
 	} else if did != "" {

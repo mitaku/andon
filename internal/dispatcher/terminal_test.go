@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -305,4 +306,74 @@ func TestPlace(t *testing.T) {
 	check("kanban 1つ", "andon-alpha", "andon-alpha-dispatcher")
 	ledger("beta")
 	check("kanban 2つ", "andon-sample-plant-local-plant", "andon-sample-plant-local-dispatcher")
+}
+
+// go test のバイナリ（dispatcher.test）からフックの EnsureFromHook を通しても、hc を打たず、理由を1行出す。
+// 偽の hc の get は not_found を返すので、守りが無ければ hc run にこの検査のバイナリが渡る。
+func TestEnsureFromHookDoesNotLaunchTestBinary(t *testing.T) {
+	d, _ := newEnsure(t)
+	t.Setenv("ANDON_WORKSPACE", t.TempDir())
+	self, err := os.Executable()
+	if err != nil || filepath.Base(self) == "andon" {
+		t.Fatalf("検査のバイナリの名前が andon でないことを前提にしている: %q %v", self, err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	EnsureFromHook("andon issue stop-check")
+	os.Stderr = orig
+	w.Close()
+	b, _ := io.ReadAll(r)
+	if log, err := os.ReadFile(filepath.Join(d, "log")); err == nil {
+		t.Fatalf("検査のバイナリで hc を打った: %q", log)
+	}
+	if _, err := os.Stat(filepath.Join(d, "gets")); err == nil {
+		t.Error("andon のバイナリでないのに hc get を打った")
+	}
+	if got := string(b); got != "andon issue stop-check: "+ErrNotAndon.Error()+"（"+self+"）\n" {
+		t.Errorf("起動しない理由を1行出さない: %q", got)
+	}
+}
+
+// Ensure は andon の名前でない実行ファイルを、端末が無くても起動しない（ErrNotAndon）。
+func TestEnsureRefusesNonAndonBinary(t *testing.T) {
+	d, _ := newEnsure(t)
+	for _, bin := range []string{"/tmp/go-build1/b001/dispatcher.test", "/opt/andon/bin/andon-old", ""} {
+		did, err := Ensure(bin, "/srv/plant", 0)
+		if did != "" || !errors.Is(err, ErrNotAndon) {
+			t.Errorf("%q: did=%q err=%v", bin, did, err)
+		}
+	}
+	if log, err := os.ReadFile(filepath.Join(d, "log")); err == nil {
+		t.Fatalf("andon でない実行ファイルで hc を打った: %q", log)
+	}
+}
+
+// andon dispatcher run も、自分が andon のバイナリでなければ見回らない（見回りは自分を子に起動する）。
+func TestMainRefusesNonAndonBinary(t *testing.T) {
+	d, _ := newEnsure(t)
+	t.Setenv("ANDON_WORKSPACE", t.TempDir())
+	for _, c := range []string{"gh", "kanban"} {
+		if err := os.WriteFile(filepath.Join(d, "bin", c), []byte("#!/bin/sh\necho \"$0 $*\" >>\"$FAKE_HC/log\"\nexit 9\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	self, err := os.Executable()
+	if err != nil || filepath.Base(self) == "andon" {
+		t.Fatalf("検査のバイナリの名前が andon でないことを前提にしている: %q %v", self, err)
+	}
+	var out, errb strings.Builder
+	rc := Main([]string{"--once"}, strings.NewReader(""), &out, &errb)
+	if rc != exitFail || errb.String() != "andon dispatcher: "+self+" は andon のバイナリでないので動かない（見回りは自分を子に起動する）\n" {
+		t.Errorf("rc=%d stderr=%q", rc, errb.String())
+	}
+	if log, err := os.ReadFile(filepath.Join(d, "log")); err == nil {
+		t.Errorf("andon でないのに見回った: %q", log)
+	}
+	if _, err := os.Stat(SingletonLock()); err == nil {
+		t.Error("andon でないのに dispatcher の lock を取った")
+	}
 }
