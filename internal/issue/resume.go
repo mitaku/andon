@@ -115,7 +115,7 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	}
 	// 依頼書の ## Settings の写しを、起き直す前に予約キーから書き直す（ADR-0053 決めたこと 19。Chief Engineer とレビュアーの課題は触らない）
 	if !settingsKept(p.Profile) {
-		if _, err := writeSettings(c.l, p.BriefPath, now, nil); err != nil {
+		if _, err := writeSettings(c.l.Dir, p.BriefPath, now, nil); err != nil {
 			return fail("依頼書 %s の ## Settings の写しを書き直せない: %v。kanban は変えていない", p.BriefPath, err)
 		}
 	}

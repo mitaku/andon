@@ -362,21 +362,31 @@ func (c *ctx) discardForHold(w *contract.Merging, reason string, res *contract.M
 }
 
 func (c *ctx) heldAfterDecision(rows []ledger.Row, row int, sha string) (string, bool) {
-	reason, at, ok := ledger.LastHoldSet(rows, c.id, row)
+	reason, heldAt, ok := ledger.LastHoldSet(rows, c.id, row)
 	if !ok {
 		return "", false
 	}
+	return reason, holdDiscardsDecision(heldAt, c.gateDecidedAt(sha))
+}
+
+func (c *ctx) gateDecidedAt(sha string) string {
 	b, err := os.ReadFile(filepath.Join(c.l.Library(c.id), "gate", sha+".json"))
 	var g gate.Record
 	if err != nil || json.Unmarshal(b, &g) != nil {
-		return reason, true
+		return ""
 	}
-	decided, err1 := time.Parse(time.RFC3339, g.At)
-	held, err2 := time.Parse(time.RFC3339, at)
+	return g.At
+}
+
+// holdDiscardsDecision は、heldAt に書いた止めが、decidedAt の gate の判定を捨てる止めか。gate は止めている間は判定しないので、
+// 判定より前でない止めは判定を捨てる。同じ秒と、どちらかの時刻が読めないときは捨てる側に倒す（回し直すだけで済む）。
+func holdDiscardsDecision(heldAt, decidedAt string) bool {
+	decided, err1 := time.Parse(time.RFC3339, decidedAt)
+	held, err2 := time.Parse(time.RFC3339, heldAt)
 	if err1 != nil || err2 != nil {
-		return reason, true
+		return true
 	}
-	return reason, !held.Before(decided)
+	return !held.Before(decided)
 }
 
 func (c *ctx) mergedWhileRetrying(w *contract.Merging, rep *contract.Report, res *contract.Merge, now time.Time) bool {
@@ -650,28 +660,46 @@ func (c *ctx) autoMerge(rows []ledger.Row, delegated bool) bool {
 	return ledger.SettingsOf(c.issue).Merge == "auto" && c.l.Trusted(rows, c.issue, "merge") && delegated
 }
 
+// decidedApprove は、記録が消えたときに引き継ぐ gate の記録 g の approve を、決め終えた approve と読めるか。
+// マージに進んでまだマージしていない approve は、マージの直前に regate を返した回と見分けられないので、row より後に
+// その approve の gate の問いが出ているときだけ決め終えたと読む。
 func (c *ctx) decidedApprove(rows []ledger.Row, row int, g *gate.Record) bool {
-	if g.Merged || !c.autoMerge(rows, g.Delegation.OK) {
-		return true
-	}
-	for _, r := range rows[row:] {
+	return !c.approveAwaitsMerge(rows, g) || c.gateAskedAbout(rows[row:], g)
+}
+
+func (c *ctx) approveAwaitsMerge(rows []ledger.Row, g *gate.Record) bool {
+	return !g.Merged && c.autoMerge(rows, g.Delegation.OK)
+}
+
+func (c *ctx) gateAskedAbout(rows []ledger.Row, g *gate.Record) bool {
+	for _, r := range rows {
 		n, ok := r.Change["question"].(float64)
 		if r.ID != c.id || !ok || r.Change["status"] != "open" {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(c.l.Library(c.id), "questions", strconv.Itoa(int(n))+".json"))
-		var q struct {
-			From  string   `json:"from"`
-			Facts []string `json:"facts"`
-		}
-		if err != nil || json.Unmarshal(b, &q) != nil || q.From != "gate" {
-			continue
-		}
-		if h := gate.QuestionHead(q.Facts); h == g.Head || h == "" || h == g.CarriedFrom {
+		if head, fromGate := c.gateQuestionHead(int(n)); fromGate && questionAboutRecord(head, g) {
 			return true
 		}
 	}
 	return false
+}
+
+// gateQuestionHead は問い n が gate の出した問いか（読めなければ gate の問いでないと読む）と、どの head について出たか（読めなければ空）。
+func (c *ctx) gateQuestionHead(n int) (string, bool) {
+	b, err := os.ReadFile(filepath.Join(c.l.Library(c.id), "questions", strconv.Itoa(n)+".json"))
+	var q struct {
+		From  string   `json:"from"`
+		Facts []string `json:"facts"`
+	}
+	if err != nil || json.Unmarshal(b, &q) != nil || q.From != "gate" {
+		return "", false
+	}
+	return gate.QuestionHead(q.Facts), true
+}
+
+// questionAboutRecord は、head についての gate の問いが記録 g の問いか。どの head か読めない問いと、g が取り込みで引き継いだ元の head の問いも g の問いと読む。
+func questionAboutRecord(head string, g *gate.Record) bool {
+	return head == g.Head || head == "" || head == g.CarriedFrom
 }
 
 func (c *ctx) stillWaiting(rows []ledger.Row, pr, waited string, now time.Time) bool {
@@ -855,7 +883,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 		logf("の gate の記録に merged を書けない: %v", err)
 	}
 	logf("の PR %s をマージした（%s）", rep.PR, short12(view.MergeCommit.Oid))
-	if why := c.finishMerged(stderr); why != "" {
+	if why := c.finishHoldingIssueLock(stderr); why != "" {
 		c.askGate(res, contract.Question{
 			Kind: "irreversible", Question: fmt.Sprintf("%s（%s）はマージしたが片付けに失敗した。Chief of Staff が片付けるか", c.id, short(c.issue.Str("title"))),
 			Facts: []string{why, "PR " + rep.PR}, From: "gate",
@@ -865,7 +893,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 	return approveDone
 }
 
-func (c *ctx) finishMerged(stderr io.Writer) string {
+func (c *ctx) finishHoldingIssueLock(stderr io.Writer) string {
 	if err := allowed("finish", c.id, c.issue.Str("status")); err != nil {
 		return err.Error()
 	}

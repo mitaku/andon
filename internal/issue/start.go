@@ -25,7 +25,7 @@ import (
 	stack "andon/internal/waiting"
 )
 
-const exitFirst = 3
+const exitFirstMessageNotSent = 3
 
 type notSent struct{ msg string }
 
@@ -250,7 +250,7 @@ func (c *ctx) plan(dry bool) (*startPlan, error) {
 			p.check("worktree", "skipped", "worktree と branch は作らない（origin の branch・置き場が空いているかは確かめていない）")
 		}
 	}
-	if err := c.checkSettings(p); err != nil {
+	if err := c.requireSettingsFromChiefOfStaff(p); err != nil {
 		return nil, err
 	}
 	c.copySettings(p)
@@ -299,37 +299,13 @@ func requiredSettings(t ledger.Issue) (keys []string, optional map[string]bool) 
 	return append(keys, "estimate"), optional
 }
 
-func (c *ctx) checkSettings(p *startPlan) error {
+func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 	if p.Profile == chiefengineer.Profile {
 		p.check("settings", "ok", "Chief Engineer の課題は予約キーを見ない")
 		return nil
 	}
 	rows, s, cos := c.l.Log(), ledger.SettingsOf(c.issue), c.l.ChiefOfStaff()
-	defaults := map[string]string{}
-	source, made := "", "off"
-	if r := ledger.FiredBy(rows, c.issue); r != "" {
-		source = "ルーチン " + r
-	} else if t, review := c.l.TriageMade(rows, c.issue); t != "" {
-		source, made = "トリアージ "+t, review
-	}
-	filled := c.issue
-	if source != "" && cos != "" && os.Getenv("HC_TERMINAL_ID") == cos {
-		review := c.issue.Str("review")
-		if review != "on" && review != "off" {
-			review = made
-		}
-		filled = ledger.Issue{}
-		for k, v := range c.issue {
-			filled[k] = v
-		}
-		for _, kv := range ledger.DefaultSettings(p.Profile, review) {
-			k, v, _ := strings.Cut(kv, "=")
-			defaults[k] = v
-			if c.issue.Str(k) == "" {
-				filled[k] = v
-			}
-		}
-	}
+	source, defaults, filled := c.defaultsForMachineAddedIssue(rows, p.Profile, cos)
 	keys, optional := requiredSettings(filled)
 	var need, missing, untrusted, args []string
 	for _, k := range keys {
@@ -373,6 +349,38 @@ func (c *ctx) checkSettings(p *startPlan) error {
 	return fail("%s: kanban set %s %s", msg, c.id, strings.Join(args, " "))
 }
 
+// defaultsForMachineAddedIssue は、ルーチンかトリアージが足した課題を Chief of Staff の端末で起動するときに埋める既定と、
+// 埋めたあとの課題を返す。ルーチンの課題は dispatcher が足すので Chief of Staff の書いた値を持てず、トリアージの課題は
+// 予約キーを書く前に止まりうる。source は足したもの（どちらでもなければ空）。埋めないときは defaults が空で、filled は課題のまま。
+func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos string) (source string, defaults map[string]string, filled ledger.Issue) {
+	defaults, filled = map[string]string{}, c.issue
+	made := "off"
+	if r := ledger.FiredBy(rows, c.issue); r != "" {
+		source = "ルーチン " + r
+	} else if t, review := c.l.TriageMade(rows, c.issue); t != "" {
+		source, made = "トリアージ "+t, review
+	}
+	if source == "" || cos == "" || os.Getenv("HC_TERMINAL_ID") != cos {
+		return source, defaults, filled
+	}
+	review := c.issue.Str("review")
+	if review != "on" && review != "off" {
+		review = made
+	}
+	filled = ledger.Issue{}
+	for k, v := range c.issue {
+		filled[k] = v
+	}
+	for _, kv := range ledger.DefaultSettings(profile, review) {
+		k, v, _ := strings.Cut(kv, "=")
+		defaults[k] = v
+		if c.issue.Str(k) == "" {
+			filled[k] = v
+		}
+	}
+	return source, defaults, filled
+}
+
 func (c *ctx) copySettings(p *startPlan) {
 	if settingsKept(p.Profile) {
 		return
@@ -399,7 +407,7 @@ func (c *ctx) writeSettingsCopy(p *startPlan) error {
 	if p.settings == nil {
 		return nil
 	}
-	brief, err := writeSettings(c.l, p.BriefPath, p.settings, nil)
+	brief, err := writeSettings(c.l.Dir, p.BriefPath, p.settings, nil)
 	if err != nil {
 		return err
 	}
@@ -416,21 +424,41 @@ func settingsKept(profile string) bool {
 // writeSettings は kanban の CLI と同じ鍵（kanban/.lock）を取ってから依頼書 path を読み直し、## Settings の写しを
 // 予約キー t から書き直す（確かめのあと書くまでの間に足された追記を消さない。変わらなければ書かない）。書いたあとの中身を返す。
 // andon issue create・start・resume が打つ（ADR-0053 決めたこと 19）。
-func writeSettings(l *ledger.Ledger, path string, t ledger.Issue, reasons map[string]string) (string, error) {
-	unlock, err := lockKanban(filepath.Join(l.Dir, ".lock"), kanbanLockWait)
+func writeSettings(kanbanDir, path string, t ledger.Issue, reasons map[string]string) (string, error) {
+	brief := ""
+	err := withKanbanLock(kanbanDir, path, func(b lockedBrief) error {
+		cur, err := b.read()
+		if err != nil {
+			return err
+		}
+		rewritten, changed := ledger.RewriteSettings(cur, t, reasons)
+		brief = rewritten
+		if !changed {
+			return nil
+		}
+		return b.replace(rewritten)
+	})
+	return brief, err
+}
+
+// lockedBrief は kanban の鍵の中で触れる依頼書。読む口と置き換える口だけを持つ。kanban の CLI は同じ鍵を取るので、
+// 鍵の中で打つと待ち合って止まる。
+type lockedBrief struct{ path string }
+
+func (b lockedBrief) read() (string, error) {
+	cur, err := os.ReadFile(b.path)
+	return string(cur), err
+}
+
+func (b lockedBrief) replace(brief string) error { return writeAtomic(b.path, []byte(brief)) }
+
+func withKanbanLock(kanbanDir, briefPath string, f func(lockedBrief) error) error {
+	unlock, err := lockKanban(filepath.Join(kanbanDir, ".lock"), kanbanLockWait)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer unlock()
-	cur, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	brief, changed := ledger.RewriteSettings(string(cur), t, reasons)
-	if !changed {
-		return brief, nil
-	}
-	return brief, writeAtomic(path, []byte(brief))
+	return f(lockedBrief{path: briefPath})
 }
 
 const kanbanLockWait = 10 * time.Second

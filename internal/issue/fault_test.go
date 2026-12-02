@@ -66,7 +66,7 @@ func TestStartFillConvergesAfterAnyStop(t *testing.T) {
 				}
 				cur.issue = is
 				p := &startPlan{Profile: "claude"}
-				if err := cur.checkSettings(p); err != nil {
+				if err := cur.requireSettingsFromChiefOfStaff(p); err != nil {
 					return err
 				}
 				return cur.fill(p)
