@@ -368,16 +368,23 @@ obj_env_for() {
 }
 #   一時ディレクトリの根（TMPDIR か /tmp）と自分の一時の置き場が作業ツリーの中にあれば、その下は数えない（並べて走る検査が作っては消す
 #   一時ファイルを git add が読みにいき、消えたファイルで落ちて揺れるため。tests/isolation と、担当が TMPDIR を worktree の中に置いた回）
-worktree_tree() {
-  local idx top d real
-  local -a skip=()
-  [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
-  idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
+#  tmp_skip <作業ツリー>: TMPDIR の根と自分の $tmp が作業ツリーの中なら、その下を外す pathspec を skip（配列）に入れる。
+#   並べて走る検査が一時の置き場に作るファイルや入れ子の repo を、作業ツリーの変更として拾わないため。節 6 の repo の写しも使う
+tmp_skip() {
+  local top d real
+  skip=()
   top=$(cd "$1" && pwd -P) || die "$1 に入れない"
   for d in "${TMPDIR:-/tmp}" "$tmp"; do
     real=$(cd "$d" 2>/dev/null && pwd -P) || continue
     case "$real/" in "$top/"?*) skip+=(":(exclude,top,literal)${real#"$top"/}") ;; esac # literal: 名前の * ? [ をワイルドカードに読まない
   done
+}
+worktree_tree() {
+  local idx
+  local -a skip=()
+  [ "${#obj_env[@]}" = 2 ] || die "worktree_tree の前に obj_env_for を呼んでいない"
+  idx=$(git -C "$1" rev-parse --path-format=absolute --git-path index) || die "$1 の index の場所が読めない"
+  tmp_skip "$1"
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${skip[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
@@ -782,10 +789,14 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   done
   # --shape は、道を変えた細かい機能の控えと照らす条件の表を、7 を回さずに見る。repo の写し（tracked と未追跡のファイル）を一時の git に置き、
   # 前からの細かい機能 bt-managed を控えに残したまま道の行を変え、照らす条件の表を消した commit（地図の誤りで tests/run が落ちてから決まりを
-  # 知った出来事の形）で、名前つきで落ち、直す決まりの置き場と --only bt-managed の案内を出す。控えから外して表を戻した commit では落ちない
+  # 知った出来事の形）で、名前つきで落ち、直す決まりの置き場と --only bt-managed の案内を出す。控えから外して表を戻した commit では落ちない。
+  #   写しは作業ツリーを写すので、本物の地図にほかの誤りがあると写しにも写り、--only にほかの名前も並ぶ。bt-managed が並ぶかだけを見る
+  #   写しには、作業ツリーの中の一時の置き場（tmp_skip）と入れ子の repo（ls-files -o が末尾の / で並べる行）を入れない。並べて走る検査が
+  #   そこに作る commit の無い repo を写すと、写しの git add が落ちる
   rv=$tmp/rv; mkdir -p "$rv"
-  git -c core.quotepath=off ls-files -z -c -o --exclude-standard | tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -x -C "$rv" \
-    || die "repo の写しを $rv に置けない"
+  tmp_skip "$root"
+  git -c core.quotepath=off ls-files -z -c -o --exclude-standard -- . "${skip[@]}" | grep -zv '/$' \
+    | tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -x -C "$rv" || die "repo の写しを $rv に置けない"
   rvgit() { git -C "$rv" -c user.name=verify -c user.email=verify@example.com -c commit.gpgsign=false "$@"; }
   sed -i "/^  hits_allow='\$/a bt_managed" "$rv/tests/verify-andon.sh"
   grep -qx 'bt_managed' "$rv/tests/verify-andon.sh" || die "repo の写しの控えに bt_managed を足せない（自分の確かめが何も見ない）"
@@ -800,13 +811,13 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   rc=0; out=$(ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
   [ "$rc" = 1 ] && grep -qF 'bt-managed: 道の行を変えたのに、控えに残る' <<<"$out" && grep -qF 'bt-managed: 道を変えたのに、地図に照らす条件の表が無い' <<<"$out" \
     && grep -qF "next verify-andon: 直す決まりは $skill/SKILL.md の 6 と $skill/features/README.md の「照らす条件の表」" <<<"$out" \
-    && grep -qxF 'next verify-andon: 落ちた細かい機能は bash tests/verify-andon.sh --only bt-managed で、当たる場合と照らす条件の行ごとの当たる場合まで1分ほどで見直す' <<<"$out" \
+    && grep -qE '^next verify-andon: 落ちた細かい機能は bash tests/verify-andon\.sh --only ([a-z0-9-]+,)*bt-managed(,[a-z0-9-]+)* で、当たる場合' <<<"$out" \
     || die "道を変えた細かい機能を控えに残して表を消した repo の写しで、--shape が名前つきで落ちて直す決まりの置き場と --only の案内を出さない（rc $rc）: $out"
   rvgit checkout -q "$rvbase" -- "$skill/features/boot.md" && sed -i '/^bt_managed$/d' "$rv/tests/verify-andon.sh" \
     && rvgit commit -qam 'bt-managed を控えから外し、表を戻す' || die "repo の写しの直しを commit できない"
   rc=0; out=$(ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
   grep -qF '道を変えた細かい機能 1 件は、控えに残らず、照らす条件の表を持つ' <<<"$out" && ! grep -qF 'bt-managed: 道' <<<"$out" \
-    && ! grep -qF -- '--only bt-managed' <<<"$out" || die "控えから外して表を戻した repo の写しで、--shape が道を変えた bt-managed を通さない（rc $rc）: $out"
+    && ! grep -qE -- '--only ([a-z0-9-]+,)*bt-managed[, ]' <<<"$out" || die "控えから外して表を戻した repo の写しで、--shape が道を変えた bt-managed を通さない（rc $rc）: $out"
   # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。誤りの無い回は案内を出さない
   # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）。
   # 案内の行は、上の写しの落ちた回で出ることを確かめた
