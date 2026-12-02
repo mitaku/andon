@@ -2520,6 +2520,26 @@ EOF
   [ "$jrc" = 3 ] && ! grep -q '^ok   sk-github' <<<"$jout" || die "stacked: PR の出来事を gh api で読めないのに sk-github が ok になるか、3 で終わらない（$jrc）: $jout"
   rm -rf "$c/ws/projects/s" "$c/sk-pull.json" "$c/sk-tl.json" "$c/sk-st.json" "$c/sk-stacks.json" "$c/skgh" # 後の場面が偽の課題を拾わない
   ok "verify-andon: 積む起動の通し（stacked）は、段がそろえば 0（Chief of Staff が起き直しても）、積んだ時点の Chief of Staff でない端末の積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・読めない印・restack の印の無い fix・載せ替えのあとの behind・前の branch へ向いた PR・stack の一覧と欄と出来事・draft を外した出来事の無い PR・通っていない 2 つ目の積んだ課題では ok にならない"
+
+  scene
+  # hk-stop-bg（hooks）: 段は当てたパッケージの hooks/stop を打つ。偽のパッケージに偽のフックを置き、照らす条件ごとに1つだけ崩す。
+  # 崩さないフックは、トランスクリプトに終わりの知らせ（<task-notification>）があるときだけ block を出す
+  hkstop() { # hkstop <偽のフックの本文>: 偽のパッケージにフックを置き、切り離した道 hooks を回す → 終了コードを $jrc に、出力を $jout に（回さない場面では何もしない）
+    jrc=0 jout=
+    [ "$live" = true ] || return 0
+    printf '#!/bin/sh\n%s\n' "$1" >"$c/pkg/hooks/stop"; chmod +x "$c/pkg/hooks/stop"
+    jout=$(env PATH="$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/hk.XXXXXX")" VERIFY_RUN=verify-selftest \
+      VERIFY_PACKAGE="$c/pkg" ANDON_MANAGED_SETTINGS="$c/managed.json" bash "$skill/scripts/journeys/hooks.sh" 2>&1) || jrc=$?
+  }
+  hkstop 'p=$(jq -r ".transcript_path // empty"); if [ -n "$p" ] && grep -q task-notification "$p"; then echo "{\"decision\":\"block\"}"; fi; exit 0'
+  grep -qF 'ok   hk-stop-bg: 裏の Bash の終わりを待つターンは何も出さずに通す' <<<"$jout" && grep -qF 'ok   hk-stop-bg: 終わりの知らせが届いたあとは、報告が無ければ block' <<<"$jout" \
+    || die "hooks: 裏の仕事を待つ間だけ通すフックで hk-stop-bg が ok にならない（$jrc）: $jout"
+  hkstop 'echo "{\"decision\":\"block\"}"'
+  grep -qF 'FAIL hk-stop-bg: 裏の Bash を待つターンを止めた' <<<"$jout" || die "hooks: 裏の Bash を待つターンを止めるフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 1。$jrc）: $jout"
+  hkstop 'exit 0'
+  grep -qF 'FAIL hk-stop-bg: 裏の Bash が終わったのに block が出ない' <<<"$jout" || die "hooks: 知らせが届いたあとも通すフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 2。$jrc）: $jout"
+  rm -f "$c/pkg/hooks/stop"
+  ok "verify-andon: hooks の hk-stop-bg は、裏の Bash を待つターンを止めるフックと、終わりの知らせのあとも通すフックでは ok にならない"
   trap - DEBUG
   live=true
   if [ -n "$only" ]; then

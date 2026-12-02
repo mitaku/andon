@@ -10,6 +10,8 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
   - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
 - `hk-stop-bg` 裏の Bash の終わりを待つだけの担当の Stop は、報告が無くても何も出さずに通し、終わりの知らせが届いたあとは block を返す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
+  - 照らす条件 1: 地図の「報告が無くても何も出さずに通し」。終わりの知らせの無い裏の Bash を待つターンは止めない
+  - 照らす条件 2: 地図の「終わりの知らせが届いたあとは block を返す」。知らせが届いた裏の Bash は待ちに数えない
 - `hk-stop-pass` 報告を書いた担当の Stop は何も出さずに通す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
 - `hk-pre-deny` コマンドの位置にある `pgrep -f` の Bash の呼び出しに、PreToolUse が deny と理由を返す。見る道: 検証の担当だけ。
