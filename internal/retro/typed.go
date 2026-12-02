@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"andon/internal/launch"
+	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
 
@@ -65,14 +66,13 @@ func machineText(s string) bool {
 	return false
 }
 
+// roleOf は課題 t の起動の記録の役を、起動の記録と同じ決め方（launch.RoleOf）で決める。
+// 番号に回（<id>-r<n>）を持つレビューの課題は、プロファイルの名前によらずレビュアー（Chief Engineer のプロファイルを除く）。
 func roleOf(t *task) string {
-	switch {
-	case t.profile == "chief-engineer":
-		return launch.RoleChiefEngineer
-	case t.reviewer():
+	if _, _, round := ledger.SplitRound(t.id); round && t.profile != launch.RoleChiefEngineer {
 		return launch.RoleReviewer
 	}
-	return launch.RoleWorker
+	return launch.RoleOf(t.profile)
 }
 
 // typed は期間にオーナーが打った文を、このプロジェクトの Claude Code のセッションログから抜く（Codex の記録にはオーナーの印が無いので抜かない）。
