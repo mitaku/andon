@@ -516,17 +516,60 @@ func (l *ledger) addHandWork(it item) (string, error) {
 		for i, a := range args {
 			quoted[i] = shellArg(a)
 		}
-		return "", fail("%v（課題 %s は足した。トリアージの apply は打ち直さず、kanban %s を打ち直して who: person と印を書く）", err, newID, strings.Join(quoted, " "))
+		return "", fail("%s（課題 %s は足した。トリアージの apply は打ち直さず、kanban %s を打ち直して who: person と印を書く）", visible(err.Error()), newID, strings.Join(quoted, " "))
 	}
 	return newID, nil
 }
 
 // shellArg は案内に出す command の引数を、そのまま貼って打てる形にする（空白や記号を含めば単引用符で包む）。
+// 制御文字（CR など）を含めば、貼ると端末が Enter や改行に読むので、$'…' の中に \r・\xHH で書く。
 func shellArg(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\n'\"\\$`;&|<>()*?[]{}~#!") {
+	if strings.ContainsFunc(s, isControl) {
+		var b strings.Builder
+		b.WriteString("$'")
+		for _, r := range s {
+			switch {
+			case r == '\\' || r == '\'':
+				b.WriteString(`\` + string(r))
+			case isControl(r):
+				b.WriteString(controlEscape(r))
+			default:
+				b.WriteRune(r)
+			}
+		}
+		return b.String() + "'"
+	}
+	if s != "" && !strings.ContainsAny(s, " '\"\\$`;&|<>()*?[]{}~#!") {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
+func controlEscape(r rune) string {
+	switch r {
+	case '\r':
+		return `\r`
+	case '\n':
+		return `\n`
+	case '\t':
+		return `\t`
+	}
+	return fmt.Sprintf(`\x%02x`, r)
+}
+
+// visible は誤りの文の制御文字を \r・\xHH の形にする（値の CR を端末にそのまま出さない）。
+func visible(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if isControl(r) {
+			b.WriteString(controlEscape(r))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // groupBrief は fix と bundle の依頼書を組む。束ねた項目は同じ brief を写していることが多いので、同じ brief は1回だけ書く。

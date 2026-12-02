@@ -1811,23 +1811,24 @@ EOF
   ok "verify-andon: 理由の行に全件の数を出さない andon と、その --limit で打ち直しても全件を出さない andon を真似ると、tr-limit は ok にならない"
 
   scene
-  # 同じタイトルの課題の問いの要素を見ずに当てる途中で止まる前の andon（断りの文を途中で止まった文に書き換える）と、断る前に記録を
-  # 置いてしまう andon（断ったら記録の置き場に .json を 1 つ置く）で、トリアージの道を回す。今の andon では tr-guard が ok になる
+  # 同じタイトルの課題の問いの置き場を見ずに当てる途中で止まる前の andon（読めない置き場か、kanban ask の断る要素の断りの文を、途中で
+  # 止まった文に書き換える）と、断る前に記録を置いてしまう andon（断ったら記録の置き場に .json を 1 つ置く）で、トリアージの道を回す。
+  # 今の andon では tr-guard が ok になる
   sj triage
-  [ "$(grep -c '^ok   tr-guard' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-guard が 2 行 ok にならない: $jout"
+  [ "$(grep -c '^ok   tr-guard' <<<"$jout")" = 3 ] || die "triage: 今の andon で tr-guard が 3 行 ok にならない: $jout"
   mkdir -p "$c/guard"
-  gj() { # gj msg|rec: 同じタイトルの課題の断りの文を書き換えるか、断ったら記録を置く偽の andon で、トリアージの道を回す → $jrc と $jout
+  gj() { # gj broken|elem|rec: 断りの文を書き換えるか、断ったら記録を置く偽の andon で、トリアージの道を回す → $jrc と $jout
     cat >"$c/guard/andon" <<EOF
 #!/bin/bash
 if [ "\$1 \$2" = "triage apply" ]; then
   rc=0; "$andon" "\$@" 2>"$c/guard/err" || rc=\$?
-  if [ "\$rc" != 0 ] && grep -qF 'の問いの要素を kanban ask が断る' "$c/guard/err"; then
-    if [ "$1" = msg ]; then
-      echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
-    else
-      cat "$c/guard/err" >&2
-      mkdir -p "\$KANBAN_ROOT/kanban/library/triage" && echo '{}' >"\$KANBAN_ROOT/kanban/library/triage/guard-\$3.json"
-    fi
+  if [ "\$rc" != 0 ] && [ "$1" = broken ] && grep -qF 'の問いを読めない（' "$c/guard/err"; then
+    echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
+  elif [ "\$rc" != 0 ] && [ "$1" = elem ] && grep -qF 'の問いの要素を kanban ask が断る' "$c/guard/err"; then
+    echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
+  elif [ "\$rc" != 0 ] && [ "$1" = rec ] && grep -qE 'の問いを読めない（|の問いの要素を kanban ask が断る' "$c/guard/err"; then
+    cat "$c/guard/err" >&2
+    mkdir -p "\$KANBAN_ROOT/kanban/library/triage" && echo '{}' >"\$KANBAN_ROOT/kanban/library/triage/guard-\$3-\$RANDOM.json"
   else
     cat "$c/guard/err" >&2
   fi
@@ -1838,13 +1839,51 @@ EOF
     chmod +x "$c/guard/andon"
     sjp "$c/guard" triage
   }
-  gj msg
-  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard: 同じタイトルの課題' <<<"$jout" \
-    || die "triage: 同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 1。$jrc）: $jout"
+  gj broken
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF '問いを読めないと言って断らない' <<<"$jout" \
+    || die "triage: 問いの置き場を読めない同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 1。$jrc）: $jout"
+  gj elem
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF 'kanban ask が断ることを言って断らない' <<<"$jout" \
+    || die "triage: kanban ask の断る要素を持つ同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 2。$jrc）: $jout"
   gj rec
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard: 断った apply が課題か記録を増やした' <<<"$jout" \
-    || die "triage: 断ったのに記録を置く andon で tr-guard が落ちない（照らす条件 tr-guard 2。$jrc）: $jout"
-  ok "verify-andon: 同じタイトルの課題を名指さずに断る andon と、断ったのに記録を置く andon を真似ると、tr-guard は ok にならない"
+    || die "triage: 断ったのに記録を置く andon で tr-guard が落ちない（照らす条件 tr-guard 3。$jrc）: $jout"
+  ok "verify-andon: 読めない置き場か kanban ask の断る要素を持つ同じタイトルの課題を名指さずに断る andon と、断ったのに記録を置く andon を真似ると、tr-guard は ok にならない"
+
+  scene
+  # 手作業の kanban set が落ちたとき、足した課題の id を言わない andon（断りの文から「課題 <id> は足した。」を消す）と、案内の command の
+  # who=person を別の値に書き換える andon で、トリアージの道を回す。今の andon では tr-handset が ok になる
+  sj triage
+  [ "$(grep -c '^ok   tr-handset' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-handset が 2 行 ok にならない: $jout"
+  mkdir -p "$c/handset"
+  hj() { # hj id|cmd: 手作業の kanban set が落ちたときの案内を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/handset/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage apply" ]; then
+  rc=0; "$andon" "\$@" 2>"$c/handset/err" || rc=\$?
+  if [ "\$rc" != 0 ] && grep -qF 'は足した。' "$c/handset/err"; then
+    if [ "$1" = id ]; then
+      sed 's/課題 [A-Z][A-Z]*-[0-9][0-9]* は足した。//' "$c/handset/err" >&2
+    else
+      sed 's/ who=person / who=nobody /g' "$c/handset/err" >&2
+    fi
+  else
+    cat "$c/handset/err" >&2
+  fi
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/handset/andon"
+    sjp "$c/handset" triage
+  }
+  hj id
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF '足した課題の id を言わない' <<<"$jout" \
+    || die "triage: kanban set が落ちたとき足した課題の id を言わない andon で tr-handset が落ちない（照らす条件 tr-handset 1。$jrc）: $jout"
+  hj cmd
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF 'who: person と印が揃わない' <<<"$jout" \
+    || die "triage: 案内の kanban set が who=person を書かない andon で tr-handset が落ちない（照らす条件 tr-handset 2。$jrc）: $jout"
+  ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon を真似ると、tr-handset は ok にならない"
 
   scene
   # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、

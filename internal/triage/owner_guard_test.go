@@ -123,6 +123,14 @@ func TestAddHandWorkGuidesRetypingSetWhenSetFails(t *testing.T) {
 			want: `kanban set T-0100 who=person 'only_owner=鍵は it'\''s mine の手元' 'later=急がない $HOME' later_until=2026-12-01 を打ち直して`,
 			args: []string{"set", "T-0100", "who=person", "only_owner=鍵は it's mine の手元", "later=急がない $HOME", "later_until=2026-12-01"},
 		},
+		{
+			// CR をそのまま出すと、貼ったとき端末が Enter に読んで途中で打ってしまう
+			name: "制御文字を含む印",
+			it: item{"key": key, "decision": "person", "only_owner": "鍵は\rオーナーの手元", "question": "実機で表示を確かめる", "reason": "目視が完了条件",
+				"later": "急がない\x01 \\ 'x'"},
+			want: `kanban set T-0100 who=person $'only_owner=鍵は\rオーナーの手元' $'later=急がない\x01 \\ \'x\'' を打ち直して`,
+			args: []string{"set", "T-0100", "who=person", "only_owner=鍵は\rオーナーの手元", "later=急がない\x01 \\ 'x'"},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l, _ := guardLedger(t)
@@ -133,6 +141,9 @@ func TestAddHandWorkGuidesRetypingSetWhenSetFails(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "課題 T-0100 は足した") {
 				t.Fatalf("案内に kanban set の打ち直しが無い: %v\nwant %q", err, c.want)
+			}
+			if i := strings.Index(err.Error(), "を打ち直して"); strings.ContainsFunc(err.Error()[:i], func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+				t.Errorf("案内の command に制御文字がそのまま出た: %q", err)
 			}
 			// 案内の command をシェルに読ませると、apply が打った set と同じ引数になる
 			cmd := c.want[len("kanban ") : len(c.want)-len(" を打ち直して")]

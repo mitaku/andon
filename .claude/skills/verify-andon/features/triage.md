@@ -22,10 +22,15 @@
   - 見るファイル: `internal/triage/apply.go`
 - `tr-old-shape` `later` の無い前の形の `person` は、Chief of Staff の端末でも `later` が無いと言って断り、課題も記録も増やさない。`person` の無い前の形の判定（`keep` だけ）は、印を書かないので担当の端末でも当たる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/decisions.go`、`internal/triage/apply.go`
-- `tr-guard` 判断の `person` が足すオーナーの課題と同じタイトルの片付いていない課題が、`kanban ask` の断る問いの要素（mapping でない要素）を持つと、Chief of Staff の端末の apply は当てる前にその課題と理由を言って断り、課題も記録も増やさない。`kanban show --json` はその要素を飛ばして問いが無いと見せるので、当てる途中で問いを置けずに止まらないことを見る。見る道: 検証の担当だけ。
+- `tr-guard` 判断の `person` が足すオーナーの課題と同じタイトルの片付いていない課題が、問いの置き場を読めない（`kanban show --json` の `questionsBroken`）か、`kanban ask` の断る問いの要素（mapping でない要素）を持つと、Chief of Staff の端末の apply は当てる前にその課題と理由を言って断り、課題も記録も増やさない。`kanban show --json` は mapping でない要素を飛ばして問いが無いと見せるので、当てる途中で問いを置けずに止まらないことを見る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
-  - 照らす条件 1: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いに `kanban ask` の断る要素があれば、その課題を名指して断る
-  - 照らす条件 2: `internal/triage/apply.go` の `runApply`。当てる前の確かめで断ると、課題も記録も増やさない
+  - 照らす条件 1: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いの置き場を読めなければ、その課題を名指して断る
+  - 照らす条件 2: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いに `kanban ask` の断る要素があれば、その課題を名指して断る
+  - 照らす条件 3: `internal/triage/apply.go` の `runApply`。当てる前の確かめで断ると、課題も記録も増やさない
+- `tr-handset` 手作業の `person` を当てるとき、`kanban add` のあとの `kanban set`（`who=person` と印）が落ちると、apply は足した課題の id と、印を書き直す `kanban set` の command を、そのまま貼って打てる形で案内に出す。案内の command を打つと、課題は `who: person` と印 `only_owner`・`later` を持つ。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/apply.go`
+  - 照らす条件 1: `internal/triage/apply.go` の `addHandWork`。`kanban set` が落ちたら、足した課題の id を言う
+  - 照らす条件 2: `internal/triage/apply.go` の `addHandWork`。案内の `kanban set` の command を打つと、課題が `who: person` と印を持つ
 - `tr-report` PR の無いトリアージの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon triage apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
 - `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -43,14 +48,15 @@
 
 - `scripts/doctor.sh` が終了コード 0。
 
-- **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh triage <検証する commit>` を打つ。切り離した kanban に、「オーナーに聞くこと」を持つ報告の片付いた担当の課題を 3 つと、トリアージの課題を 2 つ作る。Chief of Staff の端末は `tc`、担当の端末は `tw`。
+- **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh triage <検証する commit>` を打つ。切り離した kanban に、「オーナーに聞くこと」を持つ報告の片付いた担当の課題を 3 つと、トリアージの課題を 3 つ作る。Chief of Staff の端末は `tc`、担当の端末は `tw`。
 - **集める。** `tr-collect` の行に、`andon triage collect` の出力と 3 つの `question` の項目が出る。続く `tr-collect` の行に `andon triage collect --help` が出る。`ok   tr-collect` が2行見えれば動いた。
 - **上限を超える。** `tr-limit` の行に、`--limit 1` の `andon triage collect` の終了コード 4 と理由の行（全件の数と `--limit`）、その `--limit` で打ち直した出力が出る。`ok   tr-limit` が2行見えれば動いた。
 - **前の形を読む。** `tr-old-shape` の行に、`later` の無い `person` の断り（「person に later が無い」）と、`keep` だけの判定を `tw` で当てた記録の表が出る。`ok   tr-old-shape` が2行見えれば動いた。
 - **続けて keep を数える。** `tr-kept` の行に、`keep` だけの判定を当てたあとの `andon triage collect` の 3 つの `question` の項目と、その `kept` が出る。`ok   tr-kept` が2行見えれば動いた。
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
-- **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken`、`tc` の apply の断り（「の問いの要素を kanban ask が断る」）が出る。`ok   tr-guard` が2行見えれば動いた。
+- **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（「の問いを読めない」と「の問いの要素を kanban ask が断る」）が出る。`ok   tr-guard` が3行見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
+- **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command が出る。`ok   tr-handset` が2行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **ADR の末尾まで読む（`tr-adr-end`）。** 試しの課題の前提として、kanban に片付いた担当の課題が1つあり、その報告の `## Next` に「<件>はオーナーが決める」の行がある。その行が名指す ADR は、本文の途中に<件>をまだ決めていないと読める文を持ち、末尾の「決めたこと」に<件>を後の日付で決めた項を持つ（無ければ、検証の担当が報告の `## Next` に、その ADR と課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、`jq '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` で、`decision` が `close`、`closing` が `done`、`reason` がその ADR の「決めたこと」の番号を名指すことを読む。`hc read <トリアージの担当の address>` で、担当がその ADR を項目の `commit` で末尾まで読んだ（`git show <commit>:docs/adr/<ファイル>` を打った）ことを見る。`person` か `keep` になっていれば動いていない。
