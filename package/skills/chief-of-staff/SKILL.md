@@ -46,6 +46,7 @@ description: kanban と hc で動くプロジェクトの Chief of Staff が読�
 | 振り返り | `retro.md` |
 | ダイジェスト | `digest.md` |
 | wiki の ingest・query・lint | `wiki.md` |
+| skill かサブエージェントを書く（根の `.claude/` かプロジェクトの `.claude/` か） | `skills.md` |
 
 ## 手引きの扱い
 

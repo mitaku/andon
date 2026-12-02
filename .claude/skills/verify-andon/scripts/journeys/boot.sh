@@ -71,9 +71,16 @@ else
   else fail "bt-codex-rules: Codex の rules が拒まないか、通すはずの形に当たる:$bad"; fi
 fi
 
-# bt-managed: managed settings が当てたパッケージの hook を指す
-jq -e --arg h "$pkg/hooks/" '[.hooks[][].hooks[]?.command] | length > 0 and all(startswith($h))' "$managed" >/dev/null \
-  && ok "bt-managed: managed settings の hook は全部 $pkg/hooks を指す" || fail "bt-managed: managed settings の hook が $pkg/hooks を指さない"
+# bt-managed: managed settings が当てたパッケージの hook を指し、deny が当てたパッケージの settings.json と同じで、
+# セルの根の .claude/rules/ を断る行を持つ（ADR-0069 決めたこと 7）。どちらかが読めなければ落とす
+bad=
+jq -e --arg h "$pkg/hooks/" '[.hooks[][].hooks[]?.command] | length > 0 and all(startswith($h))' "$managed" >/dev/null 2>&1 || bad="$bad [hook が $pkg/hooks を指さない]"
+jq -e -n --slurpfile m "$managed" --slurpfile p "$pkg/settings.json" '($p[0].permissions.deny | type) == "array" and $m[0].permissions.deny == $p[0].permissions.deny' >/dev/null 2>&1 \
+  || bad="$bad [deny が $pkg/settings.json と違うか読めない]"
+jq -e '.permissions.deny | index("Edit(//workspace/.claude/rules/**)") != null' "$managed" >/dev/null 2>&1 || bad="$bad [deny に根の .claude/rules/ を断る行が無い]"
+echo "-- bt-managed: managed settings の deny $(jq '.permissions.deny | length' "$managed" 2>/dev/null || echo 読めない) 行"
+if [ -z "$bad" ]; then ok "bt-managed: managed settings の hook は全部 $pkg/hooks を指し、deny は当てたパッケージと同じで根の .claude/rules/ を断る"
+else fail "bt-managed: managed settings が当てたパッケージと合わない:$bad"; fi
 
 # bt-skills: パッケージの skill（<pkg>/skills/<名>/SKILL.md）ごとに、~/.agents/skills/andon-<名> の symlink がその置き場を指す。
 # 余分な andon-* の symlink がパッケージの外を指していても落とす
