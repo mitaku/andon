@@ -222,34 +222,43 @@ const memoryChanged = "収集のあと書き換わったので消さずに残し
 const memorySkipped = "ほかのトリアージが先に仕分けた memory"
 
 // skipGoneMemory は、当てる判定と、飛ばす判定の key に分ける（ADR-0069 決めたこと 4）。飛ばすのは次の全部に当たる判定:
-// key が kind: memory で、この collect（library/items.json）が出した項目で、今の置き場に同じ出どころ（ファイルの名前から作る from）の
-// memory が無い。collect は前の記録が keep 以外にした key を出さないので、この kanban の記録にある key でも keep にしただけで、
-// 仕分けは済んでいない。同じ出どころの memory が在れば（collect のあと書き換わった）、飛ばさずに残し、key の照らしで今までどおり
-// 何も書かずに止まる。置き場そのものが無ければ（place が false）、消えたのが仕分けのためと言えないので、何も飛ばさない。
+// key が kind: memory で、この collect（library/items.json）が出した項目で、その項目の file（置き場のファイルの名前）が今の置き場に無い。
+// collect は前の記録が keep 以外にした key を出さないので、この kanban の記録にある key でも keep にしただけで、仕分けは済んでいない。
+// 同じファイルが在れば（collect のあと書き換わった）、飛ばさずに残し、key の照らしで今までどおり何も書かずに止まる。
+// file を持たない（前の collect の出力）・key の from と合わない・置き場の直下の memory のファイルの名前でない項目は、照らせないので飛ばさない。
+// 置き場そのものが無ければ（place が false）、消えたのが仕分けのためと言えないので、何も飛ばさない。
 func skipGoneMemory(items []item, inventory []Item, collected Collected, place bool) ([]item, []string) {
 	if !place {
 		return items, nil
 	}
-	inCollect := map[string]bool{}
+	file := map[string]string{} // collect が出した memory の key → ファイルの名前
 	for _, it := range collected.Items {
-		inCollect[it.Key] = true
+		if it.Kind == "memory" {
+			file[it.Key] = it.File
+		}
 	}
-	from := map[string]bool{} // 今の置き場にある memory の出どころ
+	present := map[string]bool{} // 今の置き場にある memory のファイルの名前
 	for _, it := range inventory {
 		if it.Kind == "memory" {
-			from[it.From] = true
+			present[filepath.Base(it.path)] = true
 		}
 	}
 	var kept []item
 	var skipped []string
 	for _, it := range items {
-		if k := it.key(); it.keyPart(2) == "memory" && inCollect[k] && !from[it.keyPart(1)] {
+		k := it.key()
+		if f := file[k]; it.keyPart(2) == "memory" && memoryName(f) && memoryFrom(f) == it.keyPart(1) && !present[f] {
 			skipped = append(skipped, k)
 			continue
 		}
 		kept = append(kept, it)
 	}
 	return kept, skipped
+}
+
+// memoryName は、置き場の直下の memory のファイルの名前になりうるか（目録と、フォルダを指す名前を除く）。
+func memoryName(f string) bool {
+	return f != "" && f == filepath.Base(f) && strings.HasSuffix(f, ".md") && f != memoryIndex
 }
 
 // memoryPlace は memory の置き場がフォルダとして在るか。

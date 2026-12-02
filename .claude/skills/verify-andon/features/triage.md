@@ -33,9 +33,9 @@
   - 照らす条件 2: `internal/triage/apply.go` の `addHandWork`。案内の `kanban set` の command を打つと、課題が `who: person` と印を持つ
 - `tr-memory-gone` プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集め、先に当てた kanban がその memory を消すと、あとの kanban の apply は消えた memory の判定を飛ばして課題を足さず、残った判定を当てる。飛ばした key は、記録と `--dry-run` の出力の `memory_skipped` と、要約の「ほかのトリアージが先に仕分けた memory」に残る。消えずに書き換わった memory の判定は、今までどおり課題も記録も増やさずに断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
-  - 照らす条件 1: `internal/triage/apply.go` の `skipGoneMemory`。今の置き場に同じ出どころの memory が無い判定は飛ばし、残りを当てる
+  - 照らす条件 1: `internal/triage/apply.go` の `skipGoneMemory`。collect の項目のファイルが今の置き場に無い判定は飛ばし、残りを当てる
   - 照らす条件 2: 地図の「飛ばした key は、記録と `--dry-run` の出力の `memory_skipped` と」。飛ばした key を記録と要約に残す
-  - 照らす条件 3: `internal/triage/apply.go` の `skipGoneMemory`。今の置き場に同じ出どころの memory が在れば飛ばさず、apply が断る
+  - 照らす条件 3: `internal/triage/apply.go` の `skipGoneMemory`。collect の項目のファイルが今の置き場に在れば飛ばさず、apply が断る
 - `tr-report` PR の無いトリアージの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon triage apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
 - `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -77,7 +77,7 @@
 ## 既に見ている検査
 
 - `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行）
-- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行と元の項目が次の回に両方出ることは `kept_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることは `memory_gone_test.go`）
+- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行と元の項目が次の回に両方出ることは `kept_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）

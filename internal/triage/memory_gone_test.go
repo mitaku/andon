@@ -331,3 +331,127 @@ func TestApplySkipsMemoryGoneAfterCollect(t *testing.T) {
 		noRecord(t, l)
 	})
 }
+
+// ファイルの名前が違っても出どころ（from）が同じになる memory（`a b.md` と `a-b.md`）で、片方が消えたら、消えた方だけを飛ばし、
+// 残った方を当てる。消えたかは collect の項目の file（置き場のファイルの名前）で照らす（A-0773 のレビュー 1 回目）。
+// file を持たない前の collect の出力・from と合わない file・置き場の外を指す file は、飛ばさずに今までどおり止まる。
+func TestApplySkipsGoneMemoryOfSameFrom(t *testing.T) {
+	const id = "T-0900"
+	bodies := map[string]string{"a b.md": "空白の名前の学び\n", "a-b.md": "ハイフンの名前の学び\n"}
+	key := func(name string) string { return itemKey("demo", memoryFrom(name), "memory", bodies[name]) }
+	// setup は 2 件を collect し、edit で items.json の項目を書き換えてから置き、2 件とも close と判定する。
+	setup := func(t *testing.T, edit func(it map[string]any)) *ledger {
+		t.Helper()
+		l := gapLedger(t, nil)
+		l.memory = filepath.Join(t.TempDir(), "memory")
+		if err := os.MkdirAll(l.memory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range bodies {
+			if err := os.WriteFile(filepath.Join(l.memory, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var col bytes.Buffer
+		if err := runCollect(l, 100, &col, nil); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(col.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		items, _ := got["items"].([]any)
+		if len(items) != 2 {
+			t.Fatalf("collect の項目: %v", items)
+		}
+		for _, x := range items {
+			if edit != nil {
+				edit(x.(map[string]any))
+			}
+		}
+		colb, _ := json.Marshal(got)
+		dec, _ := json.Marshal(map[string]any{"goal": "g", "collected": "2026-11-24T00:00:00Z", "items": []any{
+			map[string]any{"key": key("a b.md"), "decision": "close", "closing": "done", "reason": "済み"},
+			map[string]any{"key": key("a-b.md"), "decision": "close", "closing": "done", "reason": "済み"}}})
+		lib := filepath.Join(l.dir, "issues", id, "library")
+		if err := os.MkdirAll(lib, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, b := range map[string][]byte{"items.json": colb, "decisions.json": dec} {
+			if err := os.WriteFile(filepath.Join(lib, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return l
+	}
+	apply := func(t *testing.T, l *ledger) (map[string]any, error) {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runApply(l, id, 3, true, l.now, &out); err != nil {
+			return nil, err
+		}
+		var got map[string]any
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got, nil
+	}
+	keysOf := func(got map[string]any) (items, skipped []string) {
+		for _, x := range got["items"].([]any) {
+			items = append(items, x.(map[string]any)["key"].(string))
+		}
+		for _, x := range asSlice(got["memory_skipped"]) {
+			skipped = append(skipped, x.(string))
+		}
+		return items, skipped
+	}
+	for _, gone := range []string{"a b.md", "a-b.md"} {
+		t.Run(gone+" が消えたら、それだけを飛ばす", func(t *testing.T) {
+			l := setup(t, nil)
+			if err := os.Remove(filepath.Join(l.memory, gone)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := apply(t, l)
+			if err != nil {
+				t.Fatalf("同じ出どころの別のファイルが残ると、消えた memory の判定で止まった: %v", err)
+			}
+			left := "a-b.md"
+			if gone == left {
+				left = "a b.md"
+			}
+			if items, skipped := keysOf(got); !slices.Equal(items, []string{key(left)}) || !slices.Equal(skipped, []string{key(gone)}) {
+				t.Errorf("items %q・memory_skipped %q", items, skipped)
+			}
+		})
+	}
+	t.Run("片方が消え、もう片方が書き換わったら、止まる", func(t *testing.T) {
+		l := setup(t, nil)
+		if err := os.Remove(filepath.Join(l.memory, "a b.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(l.memory, "a-b.md"), []byte("書き換えた\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := apply(t, l); err == nil || !strings.Contains(err.Error(), "key が収集項目・記録に無い") {
+			t.Fatalf("書き換わった memory の判定を断らない: %v", err)
+		}
+	})
+	for name, edit := range map[string]func(map[string]any){
+		"file の無い前の collect の出力": func(it map[string]any) { delete(it, "file") },
+		"from と合わない file":        func(it map[string]any) { it["file"] = "other.md" },
+		"置き場の外を指す file":          func(it map[string]any) { it["file"] = "../" + it["file"].(string) },
+		"目録を指す file":             func(it map[string]any) { it["file"] = memoryIndex },
+	} {
+		t.Run(name+"では、消えても飛ばさずに止まる", func(t *testing.T) {
+			l := setup(t, edit)
+			if err := os.Remove(filepath.Join(l.memory, "a b.md")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := apply(t, l); err == nil || !strings.Contains(err.Error(), "key が収集項目・記録に無い") {
+				t.Fatalf("飛ばした: %v", err)
+			}
+		})
+	}
+}
+
+func asSlice(v any) []any { s, _ := v.([]any); return s }
