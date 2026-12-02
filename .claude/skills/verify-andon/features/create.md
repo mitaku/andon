@@ -8,9 +8,11 @@
   - 見るファイル: `internal/create/create.go`、`internal/spawn/spawn.go`
 - `cr-create` オーナーの端末で、kanban・`project.json` の下書き（接頭字・repos・main の CI の信号の行。委譲は無し）・`AGENTS.md` ができ、作った kanban に接頭字の番号の課題を足せる。dispatcher が無ければ `hc run` で起動しようとする。見る道: 検証の担当だけ。
   - 見るファイル: `internal/create/create.go`、`internal/dispatcher/terminal.go`、`internal/spawn/term.go`、`internal/delegate/project.go`、`schema/project.schema.json`
-- `cr-not-andon` 名前が andon でない写し（go test のバイナリを真似る）で `andon project create` を打つと、kanban は作るが dispatcher を `hc run` で起動せず、起動しない理由を1行出す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/create/create.go`、`internal/dispatcher/terminal.go`
+- `cr-not-andon` 名前が andon でない写し（go test のバイナリを真似る）で `andon project create` を打つと、kanban は作るが dispatcher を `hc run` で起動せず、起動しない理由を1行出す。同じ写しで `andon dispatcher run --once` を打つと、見回らずに終了コード 1 と理由の1行を返す。同じ写しで担当の Stop フック（`andon issue stop-check`）を打つと、dispatcher の端末を確かめずに理由を1行出す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/create/create.go`、`internal/dispatcher/terminal.go`、`internal/dispatcher/dispatcher.go`、`internal/dispatcher/drain.go`
   - 照らす条件 1: `internal/dispatcher/terminal.go` の `ensureTerm`。渡された実行ファイルの名前が andon でなければ hc を打たない
+  - 照らす条件 2: `internal/dispatcher/dispatcher.go` の `Main`。自分の名前が andon でなければ見回らない
+  - 照らす条件 3: `internal/dispatcher/drain.go` の `EnsureFromHook`。起動しない理由をフックの頭をつけて1行出す
 - `cr-list` `andon project list` が、kanban のあるプロジェクトの slug を1行ずつ出す。読むだけ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/open/open.go`
 - `cr-exists-refuse` 在る slug は断り、`projects/<slug>` の中身を変えない。見る道: 検証の担当だけ。
@@ -41,6 +43,8 @@
 
 - `internal/create/`
 - `internal/dispatcher/terminal.go`
+- `internal/dispatcher/dispatcher.go`
+- `internal/dispatcher/drain.go`
 - `internal/spawn/`
 - `internal/delegate/`
 - `schema/project.schema.json`

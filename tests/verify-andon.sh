@@ -1570,7 +1570,17 @@ EOF
   sjp "$c/na" create
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-not-andon: 名前が andon でない写しで dispatcher を起動しようとした' <<<"$jout" \
     || die "create: 名前を見ない andon で cr-not-andon が落ちない（照らす条件 cr-not-andon 1。$jrc）: $jout"
-  ok "verify-andon: 渡された実行ファイルの名前を見ない andon を真似ると、cr-not-andon は ok にならない"
+  # 自分の名前を見ずに dispatcher run を 0 で終える andon（見回りを真似て何も出さない）
+  printf '#!/bin/bash\n[ "$1 $2" = "dispatcher run" ] && exit 0\nexec %q "$@"\n' "$andon" >"$c/na/andon"
+  sjp "$c/na" create
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-not-andon: 名前が andon でない写しの dispatcher run --once が見回った' <<<"$jout" \
+    || die "create: 名前を見ずに見回る andon で cr-not-andon が落ちない（照らす条件 cr-not-andon 2。$jrc）: $jout"
+  # フックで理由を出さない andon（issue stop-check を何も出さずに通す）
+  printf '#!/bin/bash\n[ "$1 $2" = "issue stop-check" ] && exit 0\nexec %q "$@"\n' "$andon" >"$c/na/andon"
+  sjp "$c/na" create
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-not-andon: 名前が andon でない写しの Stop フックが理由を出さない' <<<"$jout" \
+    || die "create: フックで理由を出さない andon で cr-not-andon が落ちない（照らす条件 cr-not-andon 3。$jrc）: $jout"
+  ok "verify-andon: 渡された実行ファイルの名前を見ない andon・見回る andon・フックで理由を出さない andon を真似ると、cr-not-andon は ok にならない"
 
   scene
   # issue history の --match の値の -h を help と読む前の andon と、--match=<値> の形を知らない andon を真似た偽の andon で、
