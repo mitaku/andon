@@ -698,7 +698,7 @@ func TestStartFirstMessageNotSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc, out, errs := f.run()
-	if rc != exitFirst || out != "" {
+	if rc != exitFirstMessageNotSent || out != "" {
 		t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
 	}
 	for _, want := range []string{
@@ -730,7 +730,7 @@ func TestStartFirstMessageNotStarted(t *testing.T) {
 	f := newStart(t)
 	t.Setenv("FAKE_RUN", `{"address":"t42","first_message":{"sent":true,"started":false,"turn":1}}`)
 	rc, _, errs := f.run()
-	if rc != exitFirst || !strings.Contains(errs, "に最初のメッセージが届いていない: 送ったが動き出さなかった") {
+	if rc != exitFirstMessageNotSent || !strings.Contains(errs, "に最初のメッセージが届いていない: 送ったが動き出さなかった") {
 		t.Fatalf("rc=%d err=%q", rc, errs)
 	}
 	if !f.has("hc label t42 first_message.sent=false") {
@@ -743,7 +743,7 @@ func TestStartFirstMessageNoLabel(t *testing.T) {
 	t.Setenv("FAKE_RUN", `{"address":"t42","first_message":{"sent":false,"reason":"trust prompt"}}`)
 	t.Setenv("FAKE_LABEL_RC", "1")
 	rc, _, errs := f.run()
-	if rc != exitFirst || !strings.Contains(errs, "ラベル first_message.sent を付けられず") ||
+	if rc != exitFirstMessageNotSent || !strings.Contains(errs, "ラベル first_message.sent を付けられず") ||
 		!strings.Contains(errs, "dispatcher は送り直さない。hc read t42 で画面を読み、答えてから手で送る: hc send t42 ") ||
 		strings.Contains(errs, "dispatcher が見回りで送り直す") {
 		t.Errorf("rc=%d err=%q", rc, errs)

@@ -96,7 +96,7 @@ func leaf(sub, usage string, args []string, stderr io.Writer, body func(id strin
 	if err != nil {
 		fmt.Fprintf(stderr, "andon issue %s: %v\n", sub, err)
 		if errors.As(err, new(notSent)) {
-			return exitFirst
+			return exitFirstMessageNotSent
 		}
 		if errors.As(err, new(notMerged)) {
 			return exitNotMerged

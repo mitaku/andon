@@ -1192,7 +1192,7 @@ func TestCarriedReviewRequest(t *testing.T) {
 		{"依頼が無い", &contract.Report{Commit: a}, a, false},
 		{"repo の無い課題", &contract.Report{ReviewRequest: rr}, "", false},
 	} {
-		if got := carriedReviewRequest(tc.prev, tc.head); (got != nil) != tc.want {
+		if got := reviewRequestStillAtHead(tc.prev, tc.head); (got != nil) != tc.want {
 			t.Errorf("%s: 引き継いだ %v、want %v", tc.name, got != nil, tc.want)
 		}
 	}

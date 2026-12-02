@@ -582,7 +582,7 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 		if r.Gaps == nil { // 空の配列（取り下げ）は nil でないので引き継がない（ADR-0061 決めたこと 2）
 			r.Gaps = prev.Gaps
 		}
-		r.ReviewRequest = carriedReviewRequest(prev, head)
+		r.ReviewRequest = reviewRequestStillAtHead(prev, head)
 	}
 	if err := c.samePRRepo(r.PR); err != nil {
 		return err
@@ -608,7 +608,7 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 	return c.write(r, md, stdout, stderr)
 }
 
-func carriedReviewRequest(prev *contract.Report, head string) *contract.ReviewRequest {
+func reviewRequestStillAtHead(prev *contract.Report, head string) *contract.ReviewRequest {
 	q := prev.ReviewRequest
 	if q == nil || head == "" || prev.Commit != head || q.Commit != head {
 		return nil

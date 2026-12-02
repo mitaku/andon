@@ -25,7 +25,7 @@ import (
 	stack "andon/internal/waiting"
 )
 
-const exitFirst = 3
+const exitFirstMessageNotSent = 3
 
 type notSent struct{ msg string }
 
@@ -250,7 +250,7 @@ func (c *ctx) plan(dry bool) (*startPlan, error) {
 			p.check("worktree", "skipped", "worktree と branch は作らない（origin の branch・置き場が空いているかは確かめていない）")
 		}
 	}
-	if err := c.checkSettings(p); err != nil {
+	if err := c.requireSettingsFromChiefOfStaff(p); err != nil {
 		return nil, err
 	}
 	c.copySettings(p)
@@ -299,37 +299,13 @@ func requiredSettings(t ledger.Issue) (keys []string, optional map[string]bool) 
 	return append(keys, "estimate"), optional
 }
 
-func (c *ctx) checkSettings(p *startPlan) error {
+func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 	if p.Profile == chiefengineer.Profile {
 		p.check("settings", "ok", "Chief Engineer の課題は予約キーを見ない")
 		return nil
 	}
 	rows, s, cos := c.l.Log(), ledger.SettingsOf(c.issue), c.l.ChiefOfStaff()
-	defaults := map[string]string{}
-	source, made := "", "off"
-	if r := ledger.FiredBy(rows, c.issue); r != "" {
-		source = "ルーチン " + r
-	} else if t, review := c.l.TriageMade(rows, c.issue); t != "" {
-		source, made = "トリアージ "+t, review
-	}
-	filled := c.issue
-	if source != "" && cos != "" && os.Getenv("HC_TERMINAL_ID") == cos {
-		review := c.issue.Str("review")
-		if review != "on" && review != "off" {
-			review = made
-		}
-		filled = ledger.Issue{}
-		for k, v := range c.issue {
-			filled[k] = v
-		}
-		for _, kv := range ledger.DefaultSettings(p.Profile, review) {
-			k, v, _ := strings.Cut(kv, "=")
-			defaults[k] = v
-			if c.issue.Str(k) == "" {
-				filled[k] = v
-			}
-		}
-	}
+	source, defaults, filled := c.defaultsForMachineAddedIssue(rows, p.Profile, cos)
 	keys, optional := requiredSettings(filled)
 	var need, missing, untrusted, args []string
 	for _, k := range keys {
@@ -371,6 +347,38 @@ func (c *ctx) checkSettings(p *startPlan) error {
 		msg += "（<…> は brief.md の表から値を選んで埋める）"
 	}
 	return fail("%s: kanban set %s %s", msg, c.id, strings.Join(args, " "))
+}
+
+// defaultsForMachineAddedIssue は、ルーチンかトリアージが足した課題を Chief of Staff の端末で起動するときに埋める既定と、
+// 埋めたあとの課題を返す。ルーチンの課題は dispatcher が足すので Chief of Staff の書いた値を持てず、トリアージの課題は
+// 予約キーを書く前に止まりうる。source は足したもの（どちらでもなければ空）。埋めないときは defaults が空で、filled は課題のまま。
+func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos string) (source string, defaults map[string]string, filled ledger.Issue) {
+	defaults, filled = map[string]string{}, c.issue
+	made := "off"
+	if r := ledger.FiredBy(rows, c.issue); r != "" {
+		source = "ルーチン " + r
+	} else if t, review := c.l.TriageMade(rows, c.issue); t != "" {
+		source, made = "トリアージ "+t, review
+	}
+	if source == "" || cos == "" || os.Getenv("HC_TERMINAL_ID") != cos {
+		return source, defaults, filled
+	}
+	review := c.issue.Str("review")
+	if review != "on" && review != "off" {
+		review = made
+	}
+	filled = ledger.Issue{}
+	for k, v := range c.issue {
+		filled[k] = v
+	}
+	for _, kv := range ledger.DefaultSettings(profile, review) {
+		k, v, _ := strings.Cut(kv, "=")
+		defaults[k] = v
+		if c.issue.Str(k) == "" {
+			filled[k] = v
+		}
+	}
+	return source, defaults, filled
 }
 
 func (c *ctx) copySettings(p *startPlan) {
