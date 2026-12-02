@@ -364,9 +364,14 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		}
 		var show struct {
 			Questions []json.RawMessage `json:"questions"`
+			Broken    string            `json:"questionsBroken"`
 		}
 		if err := json.Unmarshal([]byte(out), &show); err != nil {
 			return fail("課題を読めない: %s", t.ID)
+		}
+		// 問いが読めないと questions は null になる。問いが無いと読むと、その関数がこの課題に問いを置こうとして途中で止まる。
+		if show.Broken != "" {
+			return fail("同じ問いのオーナーの課題 %s の問いを読めない（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, show.Broken, key)
 		}
 		if len(show.Questions) > 0 {
 			return fail("同じ問いのオーナーの課題 %s がもう問いを持っている（その課題を仕分けるか、question を変える）: %s", t.ID, key)
@@ -480,9 +485,22 @@ func (l *ledger) addHandWork(it item) (string, error) {
 		}
 	}
 	if _, err := l.kanban("", args...); err != nil {
-		return "", err
+		// トリアージの apply は打ち直せない（記録が先に置かれる）。足した課題は who: person を持たないので、印は手で書き直す。
+		quoted := make([]string, len(args))
+		for i, a := range args {
+			quoted[i] = shellArg(a)
+		}
+		return "", fail("%v（課題 %s は足した。トリアージの apply は打ち直さず、kanban %s を打ち直して who: person と印を書く）", err, newID, strings.Join(quoted, " "))
 	}
 	return newID, nil
+}
+
+// shellArg は案内に出す command の引数を、そのまま貼って打てる形にする（空白や記号を含めば単引用符で包む）。
+func shellArg(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\n'\"\\$`;&|<>()*?[]{}~#!") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // groupBrief は fix と bundle の依頼書を組む。束ねた項目は同じ brief を写していることが多いので、同じ brief は1回だけ書く。

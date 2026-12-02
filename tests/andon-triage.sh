@@ -749,6 +749,16 @@ refused "$script" triage apply "$td" && grep -q "同じ問いのオーナーの�
 snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
 echo 'ok apply: a decision whose owner issue already has a question is refused before any write'
 jq --arg o "$bare" 'del(.items[0])' "kanban/issues/$td/library/decisions.json" > "$tmp/td"; cp "$tmp/td" "kanban/issues/$td/library/decisions.json"
+# 同じタイトルの課題の問いの置き場が読めなければ（kanban show の questions が null）、問いが無いと読まずに当てる前に断る。
+[ ! -e "kanban/issues/$bare/questions.yaml" ] || die "問いを持たない課題に問いの置き場が既にある: $bare"
+printf ':\n' > "kanban/issues/$bare/questions.yaml"
+kanban show "$bare" --json | jq -e '.questions==null and (.questionsBroken|length>0)' >/dev/null || die "壊した問いの置き場を kanban show が questionsBroken に出さない: $bare"
+snapshot > "$tmp/before"
+refused "$script" triage apply "$td" && grep -q "同じ問いのオーナーの課題 $bare の問いを読めない" "$tmp/err" || die "問いを読めない同じタイトルのオーナーの課題への person を断らない: $(cat "$tmp/err")"
+snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
+! ls kanban/library/triage/*-"$td".* >/dev/null 2>&1 || die "問いを読めない同じタイトルの課題への person で、記録が残らないはずなのに残った"
+rm "kanban/issues/$bare/questions.yaml"
+echo 'ok apply: a decision whose same-title owner issue has unreadable questions is refused before any write'
 n_before=$(kanban list --all --json | jq length)
 HC_TERMINAL_ID=t50 "$script" triage apply "$td" >/dev/null
 [[ $(kanban list --all --json | jq length) == "$n_before" ]]
