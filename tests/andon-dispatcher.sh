@@ -523,7 +523,7 @@ kanban show "$rev" --json | jq -e --arg p "$id" --arg a "$raddr" '.issue.profile
     die "レビュアーの課題の項目が違う: $(kanban show "$rev" --json)"
 jq -e --arg r "$rev" 'select(.id == $r and has("change") and .change.add != null) | .by == "terminal:dispatcher"' "$L/log.jsonl" >/dev/null || die 'レビュアーの課題の作成が dispatcher でない'
 rwt=$ANDON_WORKSPACE/.worktrees/app/demo-$id-r1
-[ "$(git -C "$rwt" rev-parse HEAD)" = "$head" ] && git -C "$app" worktree list --porcelain | grep -qx "worktree $rwt" || die 'detached worktree が head に無い'
+[ "$(git -C "$rwt" rev-parse HEAD)" = "$head" ] && wtl=$(git -C "$app" worktree list --porcelain) && grep -qx "worktree $rwt" <<<"$wtl" || die 'detached worktree が head に無い'
 # kanban（$tmp/plant/projects/demo）はセルの git の中にあるが、レビュアーの課題の作業場所は detached worktree（branch は無い）
 kanban show "$rev" --json | jq -e --arg w "$rwt" '.issue.worktree == $w and (.issue.branch // "") == ""' >/dev/null ||
     die "レビュアーの課題の worktree・branch が detached worktree でない（セルの本体を書いた）: $(kanban show "$rev" --json | jq -c '.issue | {worktree, branch}')"
@@ -534,12 +534,12 @@ grep -q "hc send t7 " "$L/issues/$rev/brief.md" && grep -q 'Chief of Staff・dis
 grep -q "commit $head" "$L/issues/$rev/brief.md" && ! grep -q '## Report' "$L/issues/$rev/brief.md" || die 'レビュアーの依頼書に commit が無い・担当の報告が入った'
 recorded "$id" review-requested | jq -e --arg r "$rev" '.detail == {round: 1, reviewer: "codex-review", reviewer_issue: $r}' >/dev/null || die '通知 review-requested を記録していない'
 [ "$(pending "$id" review-requested)" = null ] || die '記録だけの review-requested を Chief of Staff への待ちに積んだ'
-grep "^run " "$tmp/hc/log" | grep -q -- "--label issue=$rev " && ! grep "^run " "$tmp/hc/log" | grep -q -- '--label task=' ||
+grep -q -- "--label issue=$rev " <<<"$(grep "^run " "$tmp/hc/log")" && ! grep -q -- '--label task=' <<<"$(grep "^run " "$tmp/hc/log")" ||
     die "レビュアーの端末のラベルが issue=<親>-r<回> でない（task= を書いた。ADR-0008）: $(grep ^run "$tmp/hc/log")"
 recorded "$id" review-requested | jq -e 'has("issue") and (has("task") | not)' >/dev/null || die '通知のキーが issue でない'
 jq -e --arg k "$id@$head" '.reviewers[$k] | has("issue") and has("reviewer_issue") and (has("task") | not)' "$state" >/dev/null || die "控えのキーが issue でない: $(jq -c --arg k "$id@$head" '.reviewers[$k]' "$state")"
 emit <(recorded "$id" review-requested) notification-review-requested.json
-grep "^run " "$tmp/hc/log" | grep -q -- "--label herdr.space=andon-demo-$id --label herdr.tab=andon-demo-$id --cwd " && ! grep "^run " "$tmp/hc/log" | grep -q 'where=' ||
+grep -q -- "--label herdr.space=andon-demo-$id --label herdr.tab=andon-demo-$id --cwd " <<<"$(grep "^run " "$tmp/hc/log")" && ! grep -q 'where=' <<<"$(grep "^run " "$tmp/hc/log")" ||
     die "レビュアーに担当の herdr.space・herdr.tab が無い（where を写した）: $(grep ^run "$tmp/hc/log")"
 grep -qx "get t7 --json" "$tmp/hc/log" || die '担当の端末を hc get --json で読んでいない'
 rm "$tmp/hc/term-t7.json"
@@ -730,7 +730,7 @@ as_worker "$id" submit
 dispatcher
 q=$L/issues/$id/library/questions/1.json
 jq -e '.from == "gate" and .kind == "line" and (.facts | any(contains("delegation: merge=B < tier C"))) and .options[0].pick == true' "$q" >/dev/null || die "問いが無い・形が違う: $(cat "$q" 2>/dev/null)"
-kanban questions --json 2>/dev/null | jq -e --arg t "$id" 'any(.[]; .id == $t)' >/dev/null || kanban questions | grep -q "$id" || die 'kanban に問いが無い'
+kanban questions --json 2>/dev/null | jq -e --arg t "$id" 'any(.[]; .id == $t)' >/dev/null || { kq=$(kanban questions) && grep -q "$id" <<<"$kq"; } || die 'kanban に問いが無い'
 pending "$id" asked | jq -e '.detail.n == 1 and .detail.kind == "line"' >/dev/null || die '通知 asked が無い'
 [ ! -e "$tmp/gh/merged" ] || die 'needs_human なのにマージした'
 emit "$q" question-gate.json
@@ -1794,7 +1794,7 @@ for first in '{"sent":false,"reason":"t9 is still starting: its output has not s
   dispatcher
   [ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] || die "二重に起動した（$first）"
   [ "$(grep -c "^$addr	\[dispatcher\] 課題 \`demo/$rev\`。" "$tmp/hc/sent")" = 1 ] || die "同じ端末へレビュアーの最初のメッセージを送り直していない（$first）"
-  grep -A2 "^$addr	\[dispatcher\] 課題" "$tmp/hc/sent" | grep -q "^先に \`.*/skills/worker/SKILL.md\` を読む。" || die "送り直した文がレビュアーの最初のメッセージでない（$first）"
+  grep -q "^先に \`.*/skills/worker/SKILL.md\` を読む。" <<<"$(grep -A2 "^$addr	\[dispatcher\] 課題" "$tmp/hc/sent")" || die "送り直した文がレビュアーの最初のメッセージでない（$first）"
   grep -qx "$addr first_message.sent=" "$tmp/hc/labels" || die "送り直したのにラベルを外していない（$first）"
   # ラベルが外れたので、idle のままでももう送らない（外しそこねたときは控えの first が守る。first_test.go）
   printf '{"address":"%s","state":"live","status":{"state":"idle"},"status_ms":%s,"turn":1,"labels":{}}\n' "$addr" "$(date +%s%3N)" > "$tmp/hc/term-$addr.json"
@@ -2361,13 +2361,14 @@ ups() { HC_TERMINAL_ID=t5 sh "$hooks/user-prompt-submit" <<<"{\"session_id\":\"s
 cstop() { HC_TERMINAL_ID=t5 sh "$hooks/stop" <<<"{\"session_id\":\"s1\",\"prompt_id\":\"$1\",\"stop_hook_active\":${3:-false},\"last_assistant_message\":\"$2\"}"; }
 id=$(event '中断される送信')
 labels=$(wc -l < "$tmp/hc/labels")
-ups p1 | grep -q "$id report:" || die '1回目の送信で渡さない'
+up=$(ups p1) && grep -q "$id report:" <<<"$up" || die '1回目の送信で渡さない'
 jq -e '.hook.via == "prompt" and .hook.prompt_id == "p1" and (.hook.news | any(.kind == "report"))' "$state" >/dev/null || die '渡した <news> を turn の終わりまで控えに残さない'
 # p1 は中断（Stop が来ない）。次の送信で届け直す
-ups p2 | grep -q "$id report:" || die '中断された turn の <news> を次の送信で届け直さない'
+up=$(ups p2) && grep -q "$id report:" <<<"$up" || die '中断された turn の <news> を次の送信で届け直さない'
 jq -e '(.hook.news // []) == [] and (.hook.again | any(.kind == "report"))' "$state" >/dev/null || die '届け直した分を控えていない'
 # p2 も中断。届け直しは1回だけ
-ups p3 | grep -q "$id report:" && die '届け直しを2回した'
+up=$(ups p3)
+! grep -q "$id report:" <<<"$up" || die '届け直しを2回した'
 cstop p3 '<no-reply>' >/dev/null
 [ "$(wc -l < "$tmp/hc/labels")" = "$labels" ] || die '<news> を渡していない turn の <no-reply> に news.replied を書いた'
 # 渡した turn と違う turn の Stop では書かない・渡した turn の Stop では書く
@@ -2459,7 +2460,7 @@ sleep 1.5
 [ -z "$(wend w2 0)" ] || die 'Chief of Staff が working の間に待ち役が終わった'
 logs=$(wc -l < "$tmp/dispatcher.log")
 dispatcher
-! tail -n +"$((logs + 1))" "$tmp/dispatcher.log" | grep -q '待ち役がいない' || die '待ち役が生きているのに、いないとログに書いた'
+! grep -q '待ち役がいない' <<<"$(tail -n +"$((logs + 1))" "$tmp/dispatcher.log")" || die '待ち役が生きているのに、いないとログに書いた'
 wstart w3
 [ "$(wend w2 5)" = 0 ] && [ ! -s "$tmp/w2.err" ] || die "次の待ち役が起きても、前の待ち役が静かに 0 で終わらない: $(cat "$tmp/w2.rc" "$tmp/w2.err" 2>/dev/null)"
 [ -z "$(wend w3 1)" ] || die '新しい待ち役が残らない'

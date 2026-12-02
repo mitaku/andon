@@ -186,7 +186,7 @@ if [ -n "$gobin" ]; then
     done
   done < <(bash tests/lib/scope.sh --heavy | cut -d' ' -f1 | sort -u)
   # 否定の確かめ（die しない）が何も見ていないことを避ける: dispatcher の検査は triage を import で辿っている
-  "$gobin" list -deps ./internal/dispatcher | grep -qx "$mod/internal/triage" || die "go list -deps が import を出さない"
+  deps=$("$gobin" list -deps ./internal/dispatcher) && grep -qx "$mod/internal/triage" <<<"$deps" || die "go list -deps が import を出さない"
   ok "scope: 重い検査の見る部分の Go の package は import で閉じている"
 elif [ "${CI:-false}" = true ]; then die "CI に go が無い"
 else echo "skip scope の import の確かめ（go が無い）"; fi
@@ -495,7 +495,7 @@ set -e
 # seen は畳んだ group の外（ログを開いて目に入る行）。まとめの確かめは seen だけを見る（group の中の全部の差分に当てない）。
 # die で出すのは seen だけで、入れ子の run-tests.sh の ::error の行も外す（ci.sh が落ちたときに、在りもしない検査の注記を CI に出さない）
 awk '/^::group::/ { g = 1; next } /^::endgroup::/ { g = 0; next } !g' "$iso/out" >"$iso/seen"
-outside() { grep -v '^::' "$iso/seen" | head -c 3000; }
+outside() { local s; s=$(grep -v '^::' "$iso/seen") || true; printf '%s' "${s:0:3000}"; }
 inside() { awk '/^::group::全部の差分/ { g = 1; next } /^::endgroup::/ { g = 0 } g' "$iso/out"; }
 if grep -q 'atime が動かない' "$iso/seen"; then
   echo "skip isolation のまとめ（一時の置き場の atime が動かない。$(grep 'atime が動かない' "$iso/seen")）"
@@ -521,7 +521,7 @@ else
   [ "$(grep -cE '^> .*/installs/go/9\.9\.9/src/[0-9]+\.go( |$)' "$keep")" -ge 4000 ] || die "isolation: 残したファイルに全部の差分（2000 のファイルの stat と sha256）が無い: $(head -c 2000 "$keep")"
   grep -qxF './home/.claude/CLAUDE.md' "$keep" || die "isolation: 残したファイルに読んだファイルが無い"
   # CI では一時の置き場が job と一緒に消えるので、全部を畳んだ group でログにも出す。まとめは group の後ろ（ログの終わり）に出す
-  [ "$(inside | grep -cE '^> .*/installs/go/9\.9\.9/src/[0-9]+\.go( |$)')" -ge 4000 ] && inside | grep -qxF './home/.claude/CLAUDE.md' \
+  [ "$(inside | grep -cE '^> .*/installs/go/9\.9\.9/src/[0-9]+\.go( |$)')" -ge 4000 ] && ins=$(inside) && grep -qxF './home/.claude/CLAUDE.md' <<<"$ins" \
     || die "isolation: CI（GITHUB_ACTIONS=true）で、全部の差分と読んだファイルを畳んだ group でログに出さない: $(outside)"
   [ "$(grep -n '^::endgroup::' "$iso/out" | tail -1 | cut -d: -f1)" -lt "$(grep -n '^FAIL 検査が番兵（セルの本物の代わり）に書いた: ' "$iso/out" | cut -d: -f1)" ] \
     || die "isolation: CI で、まとめが全部の差分の group より前にある（ログの終わりに出ない）: $(outside)"

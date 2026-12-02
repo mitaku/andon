@@ -112,7 +112,7 @@ echo 'ok --json: 自動マージ・revert・飛ばした行・通知の素通り
 "$andon" metrics show --since 2026-11-01 --until 2026-11-02 >"$tmp/table"
 head -1 "$tmp/table" | grep -q '^価値: 仮説を確かめた数 記録なし'
 grep -q '^  オーナーの手直しがあった課題  *A 0・B 0・C 0・レベル無し 0' "$tmp/table"
-grep '自動マージ率' "$tmp/table" | grep -q '対抗: revert 1本'
+grep -q '対抗: revert 1本' <<<"$(grep '自動マージ率' "$tmp/table")"
 grep -q 'kanban/log.jsonl:4' "$tmp/table"
 grep -q '^  記録だけへ移す候補.*  report$' "$tmp/table"
 grep -q '^  S-0001  *claude 入力 3・出力 40・キャッシュ読み 500・キャッシュ書き 60$' "$tmp/table"
@@ -146,7 +146,7 @@ jq -e '.efficiency.merged_prs == 0 and .efficiency.auto_merge.rate == null and .
     gaps: {count: 0, issues: 0, by_kind: {missing: 0, wrong: 0, hard_to_find: 0}, wheres: [], repeated: []}}' "$tmp/empty.json" >/dev/null
 emit "$tmp/empty.json" measure-empty.json
 "$andon" metrics show >"$tmp/empty.table"
-grep '自動マージ率' "$tmp/empty.table" | grep -q '記録なし'
+grep -q '記録なし' <<<"$(grep '自動マージ率' "$tmp/empty.table")"
 echo 'ok 空の kanban: 0・null・記録なし・終了コード 0'
 
 set +e

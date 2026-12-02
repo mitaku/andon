@@ -144,7 +144,7 @@ jq -e '.checks == [{cmd: "test -f docs/a.md", ok: true}] and .reasons == ["deleg
 grep -q comment "$tmp/gh/posted" || die 'コメントを書いていない'
 ok '委譲が無ければ needs_human（検査を回し、記録を書き、status と comment を付ける）'
 # ADR-0056 A3: オーナー待ちは緑（context=andon/gate・state=success）。説明文は見出しに最初の理由を括弧で持つ（ADR-0054 決めたこと 5）
-grep 'status ' "$tmp/gh/posted" | grep -q 'context=andon/gate .*state=success .*description=andon gate: メンテナーの判断が要る変更です（自動でマージしてよい範囲を超える変更）' ||
+grep -q 'context=andon/gate .*state=success .*description=andon gate: メンテナーの判断が要る変更です（自動でマージしてよい範囲を超える変更）' <<<"$(grep 'status ' "$tmp/gh/posted")" ||
     die "オーナー待ちに緑の印と理由の括弧が無い: $(cat "$tmp/gh/posted")"
 ! grep -q 'status .*state=failure' "$tmp/gh/posted" || die "オーナー待ちに赤い印を書いた: $(cat "$tmp/gh/posted")"
 grep -q 'status .*state=failure' <<<"status api -X POST repos/example/app/statuses/x -f context=andon/gate -f state=failure" || die '赤い印の検査が当たらない（上の検査が何も見ていない）'
@@ -154,10 +154,10 @@ grep -q 'status .*state=failure' <<<"status api -X POST repos/example/app/status
 ok 'needs_human は緑の印（理由を括弧で持つ）。コメントを先に書き、その URL を印のリンクにする（ADR-0056 A3・ADR-0054 A5）'
 # ADR-0026 A5: PR のコメントと commit status の説明文は外の人が読む文（内輪の語が無い。頭は andon gate: ）。記録の文は今までどおり
 inside='needs_human|tier|delegation|report\.json|issue\.yaml|条件表'
-jq -r '.decision, .reasons[]' "$rec" | grep -qE "$inside" || die '記録の文に内輪の語が無い（下の検査が何も見ていない）'
+recs=$(jq -r '.decision, .reasons[]' "$rec") && grep -qE "$inside" <<<"$recs" || die '記録の文に内輪の語が無い（下の検査が何も見ていない）'
 head -n 1 "$tmp/gh/bodies" | grep -q '^andon gate: \*\*メンテナーの判断が要る変更です\*\*' || die "コメントの見出しが違う: $(cat "$tmp/gh/bodies")"
 ! grep -iE "$inside" "$tmp/gh/bodies" || die "コメントに内輪の語: $(cat "$tmp/gh/bodies")"
-grep 'status ' "$tmp/gh/posted" | grep -q 'description=andon gate: メンテナーの判断が要る変更です' || die "status の説明文が違う: $(cat "$tmp/gh/posted")"
+grep -q 'description=andon gate: メンテナーの判断が要る変更です' <<<"$(grep 'status ' "$tmp/gh/posted")" || die "status の説明文が違う: $(cat "$tmp/gh/posted")"
 ! grep 'status ' "$tmp/gh/posted" | grep -iE "$inside" || die "status の説明文に内輪の語: $(cat "$tmp/gh/posted")"
 ok 'needs_human: コメントと commit status の説明文に内輪の語が出ない（頭は andon gate: 。記録の文は変えない。ADR-0026 A5）'
 # ADR-0036 A4: 外の読み手には役をメンテナーと書く。セルの中の語「人」「オーナー」はコメントにも status にも出ない
@@ -258,7 +258,8 @@ as_owner "$andon" delegation grant merge B --evidence '2026-11-05 の対話' >/d
 jq -e '.delegation | .version == 1 and .project == "demo" and .grants[0].id == "d1" and .grants[0].value == "B" and .grants[0].until == null' project.json >/dev/null
 jq -e '.project == {title: "Demo", prefix: "D"} and .repos == ["github.com/example/app"] and .references == ["https://example.com/spec"]' project.json >/dev/null || die "オーナーが書いたキーを変えた: $(cat project.json)"
 [ ! -e delegation.md ] && [ "$(git -C "$tmp/plant" show --name-only --format= HEAD)" = projects/demo/project.json ] || die 'project.json のほかを書いた'
-git -C "$tmp/plant" log -1 --format=%B | grep -q 'evidence: 2026-11-05 の対話'
+body=$(git -C "$tmp/plant" log -1 --format=%B)
+grep -q 'evidence: 2026-11-05 の対話' <<<"$body"
 emit project.json project.json
 ok 'delegate grant: project.json の delegation だけを書き、根拠つきで commit する（cwd から slug。ほかのキーはオーナーのまま）'
 rc=0; as_owner "$andon" delegation narrow merge C --evidence x >/dev/null 2>"$tmp/err" || rc=$?
@@ -654,7 +655,7 @@ got=$(gate "$id" --dry-run); expect 4 needs_human 'delegation: merge=B < tier C'
 jq -e '.tier == "C" and .delegation == {merge: "B", ok: false}' "$tmp/out" >/dev/null || die "名指ししていない課題の記録が違う: $(jq -c .delegation "$tmp/out")"
 as_owner "$andon" delegation grant merge C --issues "${id%%-*}-$((10#${id##*-}))" --evidence '2026-11-21 の対話' >/dev/null
 grant=$(jq -r '.delegation.grants[-1].id' project.json)
-"$andon" delegation show | grep -q "名指し $grant merge C: $id" || die "show に名指しが出ない: $("$andon" delegation show)"
+shown=$("$andon" delegation show) && grep -q "名指し $grant merge C: $id" <<<"$shown" || die "show に名指しが出ない: $("$andon" delegation show)"
 got=$(gate "$id" --dry-run); expect 0 approve
 jq -e --arg g "$grant" '.tier == "C" and .delegation == {merge: "C", ok: true, grant: $g}' "$tmp/out" >/dev/null ||
     die "名指しした課題の記録が違う: $(jq -c '{tier, delegation}' "$tmp/out")"

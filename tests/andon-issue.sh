@@ -478,7 +478,8 @@ echo "$head4" > "$tmp/prhead"
 
 # ask
 q='{"kind":"users","question":"既定を変えるか","facts":["docs/design.md §1.10"],"options":[{"label":"変える","pick":true},{"label":"変えない"}],"remaining":1,"from":"issue"}'
-"$andon" issue ask "$id" - <<<"$q" | grep -q "$id#1"
+asked=$("$andon" issue ask "$id" - <<<"$q")
+grep -q "$id#1" <<<"$asked"
 jq -e '.kind == "users" and .options[0].pick == true' "$lib/questions/1.json" >/dev/null
 kanban show "$id" --json | jq -e '.questions[0] | .kind == "users" and (.text | contains("推奨案: 変える")) and (.text | contains("あと 1 問"))' >/dev/null
 emit "$lib/questions/1.json" question.json
@@ -623,7 +624,8 @@ for bad in '.candidates[1].id = "c1"|重なっている' 'del(.candidates[0].in_
 done
 [ ! -e "$lfx/candidates.json" ] || die 'candidates: 形の違う一覧を書いた'
 ok 'candidates: 形が違えば書かずに終了コード 1 と理由1行（id の重複・in_scope 無し・知らないキー・commit を書く）'
-"$andon" issue candidates "$fx" - <<<"$cands" | grep -q '候補 2 件、範囲の中 1 件'
+cout=$("$andon" issue candidates "$fx" - <<<"$cands")
+grep -q '候補 2 件、範囲の中 1 件' <<<"$cout"
 jq -e --arg c "$s1" '.commit == $c and (.candidates | length) == 2 and .candidates[0].file == "docs/a.md" and .candidates[1].in_scope == false and (.candidates[1] | has("file") or has("line") | not)' "$lfx/candidates.json" >/dev/null
 emit "$lfx/candidates.json" candidates.json
 printf '%s' "$cands" > "$tmp/cands.json"; "$andon" issue candidates "$fx" "$tmp/cands.json" >/dev/null
@@ -633,7 +635,8 @@ jq -e '(.candidates | length) == 2 and .candidates[1].id == "c2"' "$lfx/candidat
 ok 'candidates: 形が違えば前の candidates.json はそのまま'
 sq=$(jq -nc --arg f "$lfx/candidates.json" '{kind: "scope", question: "誤字は1つではなく2つ。どれを直すか", facts: [$f, "依頼書: 誤字を1つ直す"],
   options: [{label: "c1 と c2 を全部この PR で", pick: true}, {label: "c1 だけ。c2 は別の課題"}], from: "issue"}')
-"$andon" issue ask "$fx" - <<<"$sq" | grep -q "$fx#1"
+asked=$("$andon" issue ask "$fx" - <<<"$sq")
+grep -q "$fx#1" <<<"$asked"
 kanban show "$fx" --json | jq -e '.questions[0] | .kind == "scope" and .status == "open" and (.text | contains("（scope）"))' >/dev/null
 jq -e '.kind == "scope"' "$lfx/questions/1.json" >/dev/null
 emit "$lfx/questions/1.json" question-scope.json
@@ -827,7 +830,7 @@ grep -q "$s1 を t42（demo-$lc・claude）で起動した。cwd $wt branch $br"
 [ "$(tail -n 2 "$tmp/out" | sed -n 1p)" = "andon issue: 次: 報告と問いは dispatcher が届ける（止まれば dispatcher が1回起動し直す）。流れは andon issue trace $s1 --project demo で見る" ] \
   || die "start が次の1手（andon issue trace）を出さない: $(cat "$tmp/out")"
 jq -e --arg id "$s1" 'select(.id == $id and .change.status == "doing") | .by == "terminal:t42"' kanban/log.jsonl >/dev/null || die 'doing にしたのが担当の端末でない'
-[ "$(cat "$ANDON_WORKSPACE/.worktrees/.gitignore")" = '*' ] && ! git -C "$ANDON_WORKSPACE" status --short | grep -q worktrees \
+[ "$(cat "$ANDON_WORKSPACE/.worktrees/.gitignore")" = '*' ] && ! grep -q worktrees <<<"$(git -C "$ANDON_WORKSPACE" status --short)" \
   || die "置き場の .gitignore が * でないか、セルの repo の git status に出る: $(git -C "$ANDON_WORKSPACE" status --short)"
 git -C "$ANDON_WORKSPACE" diff --quiet HEAD -- .gitignore && [ ! -e "$ANDON_WORKSPACE/.gitignore" ] || die 'セルの追跡される .gitignore に触った'
 ok 'start: 置き場はセルの repo の .worktrees/<repo 名>/<slug>-<id>。中の .gitignore（*）で git status に出ない（ADR-0012 決めたこと 6）'
@@ -1013,7 +1016,7 @@ jq -e '.drift == true and .package.drift == true and (.drift_reasons | index("�
 emit "$(launches "$s4")" launch-drift.json
 ok 'start: 起動できなかったら起動の記録を書かない。パッケージの置き場の1ファイルを書き換えて起動すると食い違いの印が立つ（ADR-0028 受け入れ条件 4）。Codex は session・memory の目録が null、読めない起動行も null'
 grep -q "issue=$s4 " "$tmp/hc/log" || die 'やり直した start が hc run を打っていない'
-! grep "issue=$s4 " "$tmp/hc/log" | grep -q 'session=' || die 'Codex 系の start がセッションの id を渡した（Codex は決める口が無い）'
+! grep -q 'session=' <<<"$(grep "issue=$s4 " "$tmp/hc/log")" || die 'Codex 系の start がセッションの id を渡した（Codex は決める口が無い）'
 ok 'start: hc run が落ちたら worktree・branch・kanban の欄を戻す（やり直せる）'
 
 # 最初のメッセージが届かない（信頼の画面など）
@@ -1158,7 +1161,7 @@ keys "$r1"
 expect_fail "は todo" "$andon" issue resume "$r1" --dry-run
 "$andon" issue start "$r1" >/dev/null
 sess=$(field "$r1" session); a1=$(field "$r1" agent); rwt=$ANDON_WORKSPACE/.worktrees/app/demo-$r1; rbr=demo/$r1-resume-me
-[[ $sess =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] && grep "issue=$r1 " "$tmp/hc/log" | grep -q -- "--label session=$sess --cwd $rwt claude " \
+[[ $sess =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] && grep -q -- "--label session=$sess --cwd $rwt claude " <<<"$(grep "issue=$r1 " "$tmp/hc/log")" \
   || die "start が Claude 系にセッションの id を渡して kanban に書いていない: session=$sess $(grep "issue=$r1 " "$tmp/hc/log")"
 ok 'start: Claude 系はセッションの id を決めてラベル session で渡し、kanban の session に書く（Codex 系は渡さない）'
 r1first=$(head -n 1 "$(launches "$r1")")
@@ -1175,7 +1178,7 @@ ok 'resume: Claude のセッションの記録が無ければ、起動せず kan
 mkdir -p "$HOME/.claude/projects/-x" && : > "$HOME/.claude/projects/-x/$sess.jsonl"
 hcn=$(wc -l < "$tmp/hc/log"); before=$(wc -l < kanban/log.jsonl)
 "$andon" issue resume "$r1" --dry-run --json > "$tmp/dry" || die "resume --dry-run が落ちた"
-! tail -n +"$((hcn + 1))" "$tmp/hc/log" | grep -qv '^get \|^ls ' && [ "$(wc -l < kanban/log.jsonl)" = "$before" ] && [ ! -e "$rwt" ] \
+! grep -qv '^get \|^ls ' < <(tail -n +"$((hcn + 1))" "$tmp/hc/log") &&[ "$(wc -l < kanban/log.jsonl)" = "$before" ] && [ ! -e "$rwt" ] \
   || die "resume --dry-run が読むほかに hc を打ったか何かを作った: $(tail -n +"$((hcn + 1))" "$tmp/hc/log")"
 jq -e --arg wt "$rwt" --arg br "$rbr" --arg s "$sess" --arg a "$a1" '.dry_run and .template == "claude-resume" and .agent == $a and .agent_state == "bare_shell"
   and .worktree == $wt and .cwd == $wt and .branch == $br and .restore == "add" and .session == $s and (.labels | index("session=" + $s) != null)

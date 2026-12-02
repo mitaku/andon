@@ -443,7 +443,7 @@ grep -qx '## 一覧' "$board" || { echo "FAIL 自己確認の前提: $board に�
 cur=$(sed -n 's/^## \(v[0-9.]*\).*/\1/p' CHANGELOG.md | sed -n 1p)
 [ -n "$cur" ] || { echo "FAIL 自己確認の前提: CHANGELOG.md にバージョンの見出しが無い"; exit 1; }
 a41=docs/adr/0041-delegation-cap-out-of-command.md
-d41=$(ls docs/decisions/*-adr-0041-*.md 2>/dev/null | head -1)
+d41=$(ls docs/decisions/*-adr-0041-*.md 2>/dev/null | sed -n 1p)
 [ -n "$d41" ] || { echo "FAIL 自己確認の前提: docs/decisions/ に ADR-0041 の記録が無い"; exit 1; }
 ls docs/decisions/*-adr-0002-*.md >/dev/null 2>&1 && { echo "FAIL 自己確認の前提: ADR-0002 の記録が docs/decisions/ にもある（§14 の行だけのはず）"; exit 1; }
 [ "$(sed -n '/^## 14\. /,/^## 15\. /p' docs/decisions.md | grep -cF '](adr/0002-herdr-spaces.md)')" -eq 1 ] || { echo "FAIL 自己確認の前提: decisions.md §14 に ADR-0002 の行が 1 つでない"; exit 1; }

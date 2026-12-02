@@ -125,7 +125,7 @@ once_check() {
   jq -r '.transitions[]? | select(.once == true) | "\(.from) → \(.to)\t\(.on)"' "$1" | {
     bad=0
     while IFS=$'\t' read -r edge on; do
-      n=$(printf '%s\n' "$on" | grep -oE '§7\.2 #[0-9]+' | head -1 | sed 's/.*#//') || true
+      n=$(printf '%s\n' "$on" | grep -oE '§7\.2 #[0-9]+' | sed -n 1p | sed 's/.*#//') || true
       if [ -z "$n" ]; then echo "$edge: once: true なのに on が §7.2 #<n> を指さない"; bad=1
       elif ! grep -qx "$n" "$2"; then echo "$edge: §7.2 #$n の行が無いか、走らせる者・二重に走ったら・今の守り が空"; bad=1; fi
     done
