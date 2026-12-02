@@ -23,6 +23,9 @@ var sessionRe = regexp.MustCompile(`session=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 
 const startKanban = `#!/usr/bin/env bash
 printf 'kanban %s | HC_TERMINAL_ID=%s KANBAN_ROOT=%s\n' "$*" "${HC_TERMINAL_ID:-}" "${KANBAN_ROOT:-}" >>"$LOG"
+if command -v flock >/dev/null && ! flock -n "$FAKE_ROOT/kanban/.lock" true; then
+  echo "kanban の鍵が持たれている間に kanban $1 を打った（本物の kanban は鍵を待って止まる）" >&2; exit 75
+fi
 case $1 in
   root) echo "$FAKE_ROOT" ;;
   show) cat "$FAKE_ROOT/show-$2.json" ;;
@@ -1056,6 +1059,51 @@ func TestWriteSettingsCopyTakesTheKanbanLock(t *testing.T) {
 	}
 	if got, want := read(t, path), "## Settings\n- Review: on ★\n"+added; got != want {
 		t.Errorf("鍵を持つ書き手の追記が消えた:\n got %q\nwant %q", got, want)
+	}
+}
+
+// start は依頼書の写しを kanban の鍵の中で書き直す。鍵の中で kanban の CLI を打つと、kanban の CLI が同じ鍵を待って止まる。
+// 偽の kanban は鍵が持たれていれば落ちるので、写しの書き直しと既定の書き込み（kanban set）が両方ある起動が通れば、鍵の中で打っていない。
+func TestStartCallsNoKanbanWhileHoldingItsLock(t *testing.T) {
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("flock が無い")
+	}
+	f := newStart(t)
+	l := ledger.At(f.root)
+	unlock, err := flock.Lock(filepath.Join(l.Dir, ".lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = l.Run("", "set", "S-0007", "estimate=medium")
+	unlock()
+	if err == nil || !strings.Contains(err.Error(), "kanban の鍵が持たれている間に kanban set を打った") {
+		t.Fatalf("鍵を持つ間に打った kanban を偽の kanban が落とさない（この検査は何も見ていない）: %v", err)
+	}
+	if err := os.WriteFile(f.log, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(f.root, "kanban", "issues", "S-0007", "brief.md")
+	if err := os.WriteFile(path, []byte("# タイトル\n\n## Settings\n- Review: off\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.unset("estimate")
+	f.task["routine"] = "nightly"
+	b, _ := json.Marshal(map[string]any{"at": "2026-11-23T00:00:00Z", "by": "routine:nightly", "routine": "nightly", "fired": "S-0007"})
+	lf, err := os.OpenFile(filepath.Join(l.Dir, "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.Write(append(b, '\n'))
+	lf.Close()
+	if rc, out, errs := f.run(); rc != 0 {
+		t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+	}
+	if !f.has("kanban set S-0007 estimate=") {
+		t.Errorf("既定を kanban set で書いていない（鍵の外で打つ道を通っていない）: %q", f.calls())
+	}
+	if got := read(t, path); !strings.Contains(got, "- Review: on ★\n") || !strings.Contains(got, "- Estimate: 中") {
+		t.Errorf("写しを書き直していない（鍵を取る道を通っていない）: %q", got)
 	}
 }
 

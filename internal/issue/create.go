@@ -214,7 +214,7 @@ func (p *createPlan) run(stdin io.Reader, stderr io.Writer, brief string, reason
 	hasBrief := statErr == nil
 	if hasBrief && !settingsKept(t.Str("profile")) {
 		// 欄を書けなくても課題と予約キーは揃っている（start が起動の前に書く）。打ち直して課題を2件にしないよう、断らずに言うだけ
-		if p.Brief, err = writeSettings(l, p.BriefPath, t, reasons); err != nil {
+		if p.Brief, err = writeSettings(l.Dir, p.BriefPath, t, reasons); err != nil {
 			fmt.Fprintf(stderr, "andon issue create: 依頼書 %s の ## Settings 欄を書けない（続ける。andon issue start が起動の前に書く）: %v\n", p.BriefPath, err)
 		}
 	} else if hasBrief {

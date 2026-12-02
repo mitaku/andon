@@ -399,7 +399,7 @@ func (c *ctx) writeSettingsCopy(p *startPlan) error {
 	if p.settings == nil {
 		return nil
 	}
-	brief, err := writeSettings(c.l, p.BriefPath, p.settings, nil)
+	brief, err := writeSettings(c.l.Dir, p.BriefPath, p.settings, nil)
 	if err != nil {
 		return err
 	}
@@ -416,21 +416,41 @@ func settingsKept(profile string) bool {
 // writeSettings は kanban の CLI と同じ鍵（kanban/.lock）を取ってから依頼書 path を読み直し、## Settings の写しを
 // 予約キー t から書き直す（確かめのあと書くまでの間に足された追記を消さない。変わらなければ書かない）。書いたあとの中身を返す。
 // andon issue create・start・resume が打つ（ADR-0053 決めたこと 19）。
-func writeSettings(l *ledger.Ledger, path string, t ledger.Issue, reasons map[string]string) (string, error) {
-	unlock, err := lockKanban(filepath.Join(l.Dir, ".lock"), kanbanLockWait)
+func writeSettings(kanbanDir, path string, t ledger.Issue, reasons map[string]string) (string, error) {
+	brief := ""
+	err := withKanbanLock(kanbanDir, path, func(b lockedBrief) error {
+		cur, err := b.read()
+		if err != nil {
+			return err
+		}
+		rewritten, changed := ledger.RewriteSettings(cur, t, reasons)
+		brief = rewritten
+		if !changed {
+			return nil
+		}
+		return b.replace(rewritten)
+	})
+	return brief, err
+}
+
+// lockedBrief は kanban の鍵の中で触れる依頼書。読む口と置き換える口だけを持つ。kanban の CLI は同じ鍵を取るので、
+// 鍵の中で打つと待ち合って止まる。
+type lockedBrief struct{ path string }
+
+func (b lockedBrief) read() (string, error) {
+	cur, err := os.ReadFile(b.path)
+	return string(cur), err
+}
+
+func (b lockedBrief) replace(brief string) error { return writeAtomic(b.path, []byte(brief)) }
+
+func withKanbanLock(kanbanDir, briefPath string, f func(lockedBrief) error) error {
+	unlock, err := lockKanban(filepath.Join(kanbanDir, ".lock"), kanbanLockWait)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer unlock()
-	cur, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	brief, changed := ledger.RewriteSettings(string(cur), t, reasons)
-	if !changed {
-		return brief, nil
-	}
-	return brief, writeAtomic(path, []byte(brief))
+	return f(lockedBrief{path: briefPath})
 }
 
 const kanbanLockWait = 10 * time.Second
