@@ -1811,6 +1811,42 @@ EOF
   ok "verify-andon: 理由の行に全件の数を出さない andon と、その --limit で打ち直しても全件を出さない andon を真似ると、tr-limit は ok にならない"
 
   scene
+  # 同じタイトルの課題の問いの要素を見ずに当てる途中で止まる前の andon（断りの文を途中で止まった文に書き換える）と、断る前に記録を
+  # 置いてしまう andon（断ったら記録の置き場に .json を 1 つ置く）で、トリアージの道を回す。今の andon では tr-guard が ok になる
+  sj triage
+  [ "$(grep -c '^ok   tr-guard' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-guard が 2 行 ok にならない: $jout"
+  mkdir -p "$c/guard"
+  gj() { # gj msg|rec: 同じタイトルの課題の断りの文を書き換えるか、断ったら記録を置く偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/guard/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage apply" ]; then
+  rc=0; "$andon" "\$@" 2>"$c/guard/err" || rc=\$?
+  if [ "\$rc" != 0 ] && grep -qF 'の問いの要素を kanban ask が断る' "$c/guard/err"; then
+    if [ "$1" = msg ]; then
+      echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
+    else
+      cat "$c/guard/err" >&2
+      mkdir -p "\$KANBAN_ROOT/kanban/library/triage" && echo '{}' >"\$KANBAN_ROOT/kanban/library/triage/guard-\$3.json"
+    fi
+  else
+    cat "$c/guard/err" >&2
+  fi
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/guard/andon"
+    sjp "$c/guard" triage
+  }
+  gj msg
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard: 同じタイトルの課題' <<<"$jout" \
+    || die "triage: 同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 1。$jrc）: $jout"
+  gj rec
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard: 断った apply が課題か記録を増やした' <<<"$jout" \
+    || die "triage: 断ったのに記録を置く andon で tr-guard が落ちない（照らす条件 tr-guard 2。$jrc）: $jout"
+  ok "verify-andon: 同じタイトルの課題を名指さずに断る andon と、断ったのに記録を置く andon を真似ると、tr-guard は ok にならない"
+
+  scene
   # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、
   # ダイジェストと振り返りの道を回す。書き戻した形の dg-redact・rt-redact は ok にならない。トークンは組み立てる（道の段と同じ形）
   tok="gh""p_$(printf 'Ab1%.0s' {1..12})"

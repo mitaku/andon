@@ -105,9 +105,12 @@ echo "  | $g の kanban show: $("$kanban" show "$g" --json | jq -c '{questions, 
 n0=$(count) r0=$(recs)
 step "tr-guard: 同じタイトルの課題 $g の問いの要素が壊れたまま、Chief of Staff（tc）が当てる" "$andon" triage apply "$t1" \
   && fail "tr-guard: 問いの要素が壊れた同じタイトルの課題があるのに当てた" \
-  || { grep -qF "同じ問いのオーナーの課題 $g の問いの要素を kanban ask が断る" "$tmp/step.out" && [ "$(count)" = "$n0" ] && [ "$(recs)" = "$r0" ] \
-    && ok "tr-guard: 同じタイトルの課題 $g が kanban ask の断る問いの要素を持つと、その課題と理由を言って断り、課題も記録も増やさない" \
-    || fail "tr-guard: 断った理由が違うか、断ったのに課題か記録が増えた"; }
+  || { grep -qF "同じ問いのオーナーの課題 $g の問いの要素を kanban ask が断る" "$tmp/step.out" \
+    && ok "tr-guard: 同じタイトルの課題 $g が kanban ask の断る問いの要素を持つと、その課題と理由を言って断る" \
+    || fail "tr-guard: 同じタイトルの課題 $g と kanban ask が断ることを言って断らない"; }
+[ "$(count)" = "$n0" ] && [ "$(recs)" = "$r0" ] \
+  && ok "tr-guard: 断った apply は、課題も記録も増やさない" \
+  || fail "tr-guard: 断った apply が課題か記録を増やした"
 # 壊した置き場を残すと、続く andon waiting list が読めない警告を出して tr-later の読みを崩すので、消してから片付ける
 rm -f "$tmp/project/kanban/issues/$g/questions.yaml"
 "$kanban" done "$g" >/dev/null || fail "tr-guard: 同じタイトルの課題 $g を片付けられない"
