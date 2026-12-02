@@ -2010,7 +2010,13 @@ EOF
 for f in "\$VERIFY_TMP"/project/kanban/issues/*; do $1; done
 exec "$kanban" "\$@"
 EOF
-    chmod +x "$c/kpre/kanban"
+    # 道は andon も PATH から引く。CI には /opt/andon も PATH の andon も無いので、repo の package/ を渡す andon を同じ置き場に置く
+    cat >"$c/kpre/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/kpre/kanban" "$c/kpre/andon"
     sjp "$c/kpre" report-ready
   }
   kpre 'if [ -L "$f/issue.yaml" ]; then cp --remove-destination "$(readlink -f "$f/issue.yaml")" "$f/issue.yaml"; fi'
@@ -2022,6 +2028,9 @@ EOF
   kpre 'if [ -L "$f/report.md" ]; then cp --remove-destination "$(readlink -f "$f/report.md")" "$f/report.md"; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: report.md が外を指す課題の show が通った' <<<"$jout" \
     || die "report-ready: symlink の report.md を辿る kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 3。$jrc）: $jout"
+  kpre 'if [ -L "$f/brief.md" ]; then cp --remove-destination "$(readlink -f "$f/brief.md")" "$f/brief.md"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: brief.md が外を指す課題の show が通った' <<<"$jout" \
+    || die "report-ready: symlink の brief.md を辿る kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 5。$jrc）: $jout"
   kpre 'if grep -q "&l0" "$f/questions.yaml" 2>/dev/null; then sed -i "/^  l[0-9]:/d" "$f/questions.yaml"; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない' <<<"$jout" \
     || die "report-ready: alias を開くと膨らむ questions.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 4。$jrc）: $jout"
