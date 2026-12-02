@@ -21,11 +21,17 @@ type recordReason struct {
 }
 
 func newReason(format, tail string, to func(m []string) string) *recordReason {
-	pat := strings.NewReplacer("%s", "(.*)", "%d", "([0-9]+)").Replace(regexp.QuoteMeta(format))
-	if tail == "" {
+	return withRe(&recordReason{format: format, tail: tail, rewrite: rewrite{to: to}}, "(.*)")
+}
+
+// withRe は format の %s を str の形で読み直す（%d は数として読む）。
+func withRe(r *recordReason, str string) *recordReason {
+	pat := strings.NewReplacer("%s", str, "%d", "([0-9]+)").Replace(regexp.QuoteMeta(r.format))
+	if r.tail == "" {
 		pat += "$"
 	}
-	return &recordReason{format: format, tail: tail, rewrite: rewrite{re: regexp.MustCompile("^" + pat), to: to}}
+	r.re = regexp.MustCompile("^" + pat)
+	return r
 }
 
 // Text は記録の文を作る。a は format と tail の可変の所に順に入る。
@@ -82,9 +88,9 @@ var (
 	})
 	reasonAcceptanceFail = newReason("受け入れ条件の fail が %d 件", "", func(m []string) string { return "受け入れ条件のうち " + m[1] + " 件が通っていない" })
 	// 記録の文は contract.CheckRuns が作る（書式は contract.RunName。後ろに無い・読めない・期待と違うの続きが付く）
-	reasonRun = newReason(contract.RunName+" ", "%s", func(m []string) string {
+	reasonRun = withRe(newReason(contract.RunName+" ", "%s", func(m []string) string {
 		return "受け入れ条件 " + m[1] + " の証拠にした実行の記録が、無いか期待と合わない"
-	})
+	}), "(.+)") // 受け入れ条件の番号が空の記録は読まない
 	reasonScreen = newReason("screen_paths: %s に当たるが画面の証拠（添付）が無い", "", func(m []string) string {
 		return "画面に触れる変更（" + m[1] + "）なのに、画面の写しの添付が無い"
 	})

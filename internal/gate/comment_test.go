@@ -16,10 +16,13 @@ import (
 var insideWords = regexp.MustCompile(`(?i)needs_human|tier|delegation|report\.json|issue\.yaml|条件表|kanban|Must fix|screen_paths|size_(?:human|review)_lines|one_way|担当|セル`)
 
 // oldRecordReasons は、今は作らないが古い記録に残る文（reasons.go の oldReason の行が読む）。
-var oldRecordReasons = []string{"台帳の課題が review でない（doing）", "PR の branch（feat）が issue.yaml の branch と違う", "fork の PR"}
+var oldRecordReasons = []string{
+	"台帳の課題が review でない（doing）", // 古い語を読む（ADR-0040 決めたこと 7）
+	"PR の branch（feat）が issue.yaml の branch と違う", "fork の PR",
+}
 
 // recordReasons は記録の reasons に入りうる文の全部。表（reasons.go の reasonTable）の行ごとに可変の所を埋めた文と、
-// 古い記録の文と、contract.CheckRuns が作る文。表の行を足したり文を変えたりしても、ここは直さない。
+// 古い記録の文と、Decide が実際に出す文（decideReasons）と、contract.CheckRuns が作る文。記録の文を変えても、ここは直さない。
 func recordReasons(t *testing.T) []string {
 	out := append([]string{}, oldRecordReasons...)
 	for _, r := range reasonTable {
@@ -36,7 +39,74 @@ func recordReasons(t *testing.T) []string {
 		}
 		out = append(out, r.Text(args...))
 	}
+	out = append(out, decideReasons(t)...)
 	return append(out, runProblems(t)...)
+}
+
+// decideReasons は Facts を変えて Decide を回し、出た理由の文を集める。Decide が表を通らずに文を書くと、
+// その文は表で読めず、下の検査（外向けの文が「そのほかの理由」にならないこと）が落ちる。Facts のうち gate.go が
+// 埋める欄も、gate.go と同じに表の Text で作る。新しい理由の種類を足したら、ここに Facts の形を足す。
+func decideReasons(t *testing.T) []string {
+	good := Facts{PROpen: true, RepoKnown: true, Tier: "B", MergeLevel: "B", ReviewRequired: true,
+		Checks: []Check{{"go test ./...", true}}, Review: ledger.Review{State: "current"},
+		GitHubChecks: GitHubChecks{State: "success", Names: []string{}}, ChecksWait: 30}
+	mods := []func(*Facts){
+		func(f *Facts) {
+			f.LedgerReasons = []string{reasonNotReview.Text("doing"), reasonReportHead.Text()}
+		},
+		func(f *Facts) { f.PROpen = false },
+		func(f *Facts) {
+			f.Blockers = []string{reasonFilesUnread.Text(), reasonConflict.Text(), reasonBaseNotDefault.Text(), reasonAuthor.Text()}
+		},
+		func(f *Facts) {
+			f.SettingsReason = reasonSettingsUnset.Text()
+		},
+		func(f *Facts) {
+			f.SettingsReason = reasonSettingsWriter.Text()
+		},
+		func(f *Facts) { f.RepoKnown = false },
+		func(f *Facts) {
+			f.StaleBase = []string{"tests/a.sh", "tests/b.sh", "tests/c.sh", ".github/workflows/x.yml"}
+		},
+		func(f *Facts) { f.BaseUnread = true },
+		func(f *Facts) { f.OwnChecks = []string{"tests/a.sh"}; f.BaseAhead = 2 },
+		func(f *Facts) { f.Tier = "C" },
+		func(f *Facts) { f.Checks[0].OK = false },
+		func(f *Facts) { f.GitHubChecks = GitHubChecks{"failure", []string{"test"}} },
+		func(f *Facts) { f.GitHubChecks = GitHubChecks{"unknown", []string{"test"}} },
+		func(f *Facts) { f.Review = ledger.Review{State: "missing", Reason: "findings.json が無い"} },
+		func(f *Facts) { f.Review = ledger.Review{State: "stale", Reason: "findings.json の commit が古い"} },
+		func(f *Facts) { f.Review.MustFixOpen = 2 },
+		func(f *Facts) { f.Review.MustFixOpen = 2; f.PreviousMustFix = true },
+		func(f *Facts) { f.Review.WaivedHeavy = 1 },
+		func(f *Facts) { f.AcceptanceFail = 1 },
+		func(f *Facts) { f.RunProblems = runProblems(t) },
+		func(f *Facts) { f.ScreenMissing = []string{"web/a.css"} },
+		func(f *Facts) { f.GitHubChecks = GitHubChecks{"pending", []string{"test"}} },
+		func(f *Facts) { f.GitHubChecks = GitHubChecks{State: "none"}; f.ChecksOverdue = true },
+		func(f *Facts) { f.GitHubChecks = GitHubChecks{State: "none"} },
+		// 積んだ課題（ADR-0067 決めたこと 8）: 前の PR 待ちの 1 行目と、担当へ返す 2 つの理由
+		func(f *Facts) { f.StackedOn, f.StackedDraft, f.StackedBaseOK = "S-0001", true, true },
+		func(f *Facts) { f.StackedOn, f.StackedDraft = "S-0001", true },
+		func(f *Facts) { f.StackedOn, f.StackedBaseOK = "S-0001", true },
+		// 前の課題が done になった（ADR-0067 決めたこと 12・14）: 載せ替えの直しと、マージされずに終わった behind の 1 行目
+		func(f *Facts) {
+			f.StackedOn, f.StackedDraft, f.StackedBaseOK, f.PrevMerged = "S-0001", true, true, true
+		},
+		func(f *Facts) { f.StackedOn, f.StackedDraft, f.StackedBaseOK, f.PrevGone = "S-0001", true, true, true },
+	}
+	var out []string
+	for _, m := range mods {
+		f := good
+		f.Checks = append([]Check{}, good.Checks...)
+		m(&f)
+		if _, r := Decide(f); len(r) == 0 {
+			t.Fatalf("理由が出ない: %+v", f)
+		} else {
+			out = append(out, r...)
+		}
+	}
+	return out
 }
 
 var verbRe = regexp.MustCompile(`%[sd]`)
@@ -71,6 +141,10 @@ func TestReasonTableReadsOwnText(t *testing.T) {
 	again := reasonMustFixAgain.Text(3)
 	if apply([]rewrite{newReason("Must fix 以上が %d 件", "%s", fixed("x")).rewrite, reasonMustFixAgain.rewrite}, again) == reasonMustFixAgain.to(reasonMustFixAgain.re.FindStringSubmatch(again)) {
 		t.Fatal("並びの検査が前の行に取られる場合に当たらない")
+	}
+	// 受け入れ条件の番号が空の記録は、前の表と同じに読まない
+	if got := outsideReason("受け入れ条件  の記録 runs/3.json が無い"); got != otherReason {
+		t.Errorf("番号が空の受け入れ条件の記録を読んだ: %q", got)
 	}
 	if n < 30 {
 		t.Fatalf("表の行が少ない（%d 行）", n)
