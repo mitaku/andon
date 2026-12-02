@@ -787,6 +787,7 @@ andon issue trace A-0012 --otlp >/tmp/A-0012.otlp.jsonl   # 閲覧器に読ま�
 バージョンごとの変更と「上げるときにすること」は [CHANGELOG.md](../CHANGELOG.md) に書く。**書くのはバージョンを切るときだけ**で、PR ごとには触らない（全部の PR がバージョンと CHANGELOG を触るとぶつかるので、その形は持たない。[design.md](design.md) §3.3）。
 
 1. **CHANGELOG の節を足す PR**: 一番上に `## vX.Y.Z — 日付` を足す。前のバージョンからの範囲は `git log <前のバージョン>..origin/main`。各バージョンに「変わったこと」（オーナーの目に効くもの。PR の番号と ADR へのリンクで遡れるように）と「上げるときにすること」（手作業・互換が無いこと・この手順書の節への参照）。
+   「上げるときにすること」に前のバージョンへ戻す手順を書くときは、前のバージョンが厳しく読む形まで洗う。新しい種類だけでなく、既にある `report.json`・通知に足した欄も数える。
    `package/host/` の雛形（`andon-up`・`herdr-config.toml`・`ssh_config`・`cloud-init.yaml`・App の mod とレイアウト・Stream Deck の plugin）を変えたバージョンは、「上げるときにすること」に `host-install` の項を足し、変わったファイルの名前と、退避してから打ち直すこと（[§4 の「バージョンを上げるとき」](#バージョンを上げるとき-host-install-が置いたものを退避する)）を書く。変えていないバージョンは書かない。
    同じ PR で `bash tests/adr-index.sh --write-list` を打ち、ADR の一覧（[adr/README.md](adr/README.md)）を作り直す。ADR の PR は一覧に触らないので、一覧はこのときだけ新しくなる。打ち忘れると、`tests/adr-index.sh` が一覧の見出しのバージョンと CHANGELOG の一番上のバージョンの違いで落ちる（[ADR-0055](adr/0055-adr-prs-without-conflicts.md)）。
    v0.0.x の間は、CHANGELOG の「未リリース」の節を、バージョンを切ったあとも「（まだ無い）」だけの空の節で残す（v0.0.12 のタグの時点の `CHANGELOG.md` がこの形）。
