@@ -663,7 +663,7 @@ func (c *collector) jsonl(path string, f func([]byte)) {
 	}
 	defer file.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 	s := bufio.NewScanner(file)
-	s.Buffer(make([]byte, 64<<10), 16<<20)
+	s.Buffer(make([]byte, 64<<10), ledger.MaxLine)
 	for s.Scan() {
 		f(s.Bytes())
 	}
