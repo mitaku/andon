@@ -37,13 +37,13 @@ func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active 
 		x := Tokens{Issue: id, Source: ledger.Brand(t.profile)}
 		if x.Source == "codex" {
 			if codex == nil {
-				codex = r.codexByCwd(o.CodexSessions)
+				codex = sessionlog.CodexByCwd(o.CodexSessions, r.skipped1)
 			}
 			var files []string
 			for _, d := range t.cwds(r.dir) {
 				files = append(files, codex[d]...)
 			}
-			x.Usage = r.codexUsage(files)
+			x.Usage = sessionlog.Codex(files, r.skipped1) // rollout ごとに最後の積み上がった数を足す。記録が無ければ nil
 		} else {
 			x.Usage = r.claudeUsage(o.ClaudeDir, t.session)
 		}
@@ -74,15 +74,7 @@ func (r *reader) claudeUsage(dir, session string) *TokenUsage {
 	return &l.Usage
 }
 
-func (r *reader) codexByCwd(root string) map[string][]string {
-	return sessionlog.CodexByCwd(root, r.skipped1)
-}
-
-// codexUsage は rollout ごとに最後の積み上がった数を足す（sessionlog.Codex）。記録が無ければ nil。
-func (r *reader) codexUsage(files []string) *TokenUsage {
-	return sessionlog.Codex(files, r.skipped1)
-}
-
+// skipped1 は sessionlog が読めなかった行を、measure の skipped に1件足す（sessionlog は理由を文で渡す）。
 func (r *reader) skipped1(src string, line int, reason string) {
 	r.skip(src, line, "%s", reason)
 }

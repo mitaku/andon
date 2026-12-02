@@ -199,6 +199,7 @@ func scale(v, max float64, w int) int {
 }
 
 // Render は担当の JSON と入力から HTML を組み立てる（数・一覧・図は入力から描く。決めたこと 8）。
+// 節ごとに view の欄を埋め、テンプレートで描く。
 func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 	v := view{PeriodKey: periodKey(in), Title: in.Title, Project: in.Project, Zone: loc.name, Truncated: in.Truncated, Headline: t.Headline,
 		Period: loc.full(in.Since) + " 〜 " + loc.full(in.Until), Redacted: in.Redacted, Skipped: in.Skipped,
@@ -206,25 +207,56 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 	if in.Previous != nil {
 		v.PrevSent = loc.full(in.Previous.SentAt)
 	}
+	r := newRenderer(in, loc)
+	r.numbers(&v)
+	r.waiting(&v)
+	inTheme := r.themes(&v, t)
+	r.auto(&v, inTheme)
+	r.decided(&v)
+	r.concerns(&v, t)
+	r.metrics(&v)
+	r.routines(&v)
+
+	var b bytes.Buffer
+	if err := page.Execute(&b, v); err != nil {
+		return nil, fmt.Errorf("HTML を組み立てられない: %v", err)
+	}
+	return b.Bytes(), nil
+}
+
+// renderer は Render が節を組むときに共有する入力（課題を番号で引く表と、時刻のタイムゾーン）。
+type renderer struct {
+	in   *Input
+	loc  *Loc
+	byID map[string]Issue
+}
+
+func newRenderer(in *Input, loc *Loc) renderer {
 	byID := map[string]Issue{}
 	for _, x := range in.Issues {
 		byID[x.ID] = x
 	}
-	refOf := func(id string) ref {
-		x := byID[id]
-		r := ref{ID: id, Title: x.Title}
-		if x.PR != nil {
-			r.PR = *x.PR
-		}
-		if x.MergedBy != nil {
-			r.Mark = "person"
-			if *x.MergedBy == "dispatcher" {
-				r.Mark = "auto"
-			}
-		}
-		return r
-	}
+	return renderer{in: in, loc: loc, byID: byID}
+}
 
+func (rd renderer) refOf(id string) ref {
+	x := rd.byID[id]
+	r := ref{ID: id, Title: x.Title}
+	if x.PR != nil {
+		r.PR = *x.PR
+	}
+	if x.MergedBy != nil {
+		r.Mark = "person"
+		if *x.MergedBy == "dispatcher" {
+			r.Mark = "auto"
+		}
+	}
+	return r
+}
+
+// numbers は節 1 の大きな数（Big）と日ごとの棒（Days）を埋める。
+func (rd renderer) numbers(v *view) {
+	in := rd.in
 	merged, auto, closed := 0, 0, 0
 	for _, x := range in.Issues {
 		if x.MergedBy != nil {
@@ -262,7 +294,11 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 		v.Days = append(v.Days, dayBar{Label: label, X: i*dayW + 6, Mid: i*dayW + 18, YAuto: dayH - ha, HAut: ha, YPerson: dayH - ha - hp, HPers: hp,
 			Merged: d.Merged, Auto: d.Auto})
 	}
+}
 
+// waiting は節 2 のオーナー待ちの行（Waiting・Later）を埋める。
+func (rd renderer) waiting(v *view) {
+	in, loc := rd.in, rd.loc
 	until, _ := time.Parse(timeLayout, in.Until)
 	maxH := 0.0
 	hours := make([]float64, len(in.Waiting.Items))
@@ -287,7 +323,11 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 		}
 		v.Waiting = append(v.Waiting, row)
 	}
+}
 
+// themes はテーマのカード（Themes）と、どのテーマにも入らなかったマージ済みの課題（Rest）を埋め、
+// 課題の番号から最初に入ったテーマのタイトルを引く表を返す。
+func (rd renderer) themes(v *view, t *Text) map[string]string {
 	inTheme := map[string]string{}
 	maxN := 0
 	for _, th := range t.Themes {
@@ -296,7 +336,7 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 	for i, th := range t.Themes {
 		c := themeCard{Title: th.Title, Body: th.Body, Count: len(th.Issues), Width: scale(float64(len(th.Issues)), float64(maxN), barW), ThemeNumber: i + 1}
 		for _, id := range th.Issues {
-			c.Issues = append(c.Issues, refOf(id))
+			c.Issues = append(c.Issues, rd.refOf(id))
 			if _, ok := inTheme[id]; !ok {
 				inTheme[id] = th.Title
 			}
@@ -315,14 +355,18 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 		v.Themes = append(v.Themes, c)
 	}
 	// どのテーマにも入らなかったマージ済みの課題は「そのほか」にタイトルで並べる（黙って落とさない）
-	for _, x := range in.Issues {
+	for _, x := range rd.in.Issues {
 		if _, ok := inTheme[x.ID]; !ok && x.MergedBy != nil {
-			v.Rest = append(v.Rest, refOf(x.ID))
+			v.Rest = append(v.Rest, rd.refOf(x.ID))
 		}
 	}
+	return inTheme
+}
 
+// auto は自動でマージした課題の行（Auto）とレベルごとの棒（Tiers）を埋める。
+func (rd renderer) auto(v *view, inTheme map[string]string) {
 	tiers := map[string]int{}
-	for _, x := range in.Issues {
+	for _, x := range rd.in.Issues {
 		if x.MergedBy == nil || *x.MergedBy != "dispatcher" {
 			continue
 		}
@@ -349,8 +393,12 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 	for _, k := range []string{"A", "B", "C"} {
 		v.Tiers = append(v.Tiers, tierBar{Tier: k, Count: tiers[k], Width: scale(float64(tiers[k]), float64(maxT), barW)})
 	}
+}
 
-	if d := in.Decided; d != nil {
+// decided は決めたことの節（Decided）を埋める。
+func (rd renderer) decided(v *view) {
+	loc := rd.loc
+	if d := rd.in.Decided; d != nil {
 		dv := &decidedView{}
 		for _, x := range d.Decisions {
 			r := decisionRow{Text: x.Text, Mark: x.Mark,
@@ -371,9 +419,12 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 		}
 		v.Decided = dv
 	}
+}
 
-	for _, c := range in.Concerns {
-		r := concernRow{Kind: concernName[c.Kind], Title: c.Title, At: loc.short(c.At)}
+// concerns は気になることの節（入力の Concerns と担当の Notes）を埋める。
+func (rd renderer) concerns(v *view, t *Text) {
+	for _, c := range rd.in.Concerns {
+		r := concernRow{Kind: concernName[c.Kind], Title: c.Title, At: rd.loc.short(c.At)}
 		if c.Issue != nil {
 			r.Issue = *c.Issue
 		}
@@ -388,12 +439,15 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 	for _, c := range t.Concerns {
 		n := noteRow{Text: c.Text}
 		for _, id := range c.Issues {
-			n.Issues = append(n.Issues, refOf(id))
+			n.Issues = append(n.Issues, rd.refOf(id))
 		}
 		v.Notes = append(v.Notes, n)
 	}
+}
 
-	cw, pw := in.Numbers.Current, in.Numbers.Previous
+// metrics は今週と前の週を並べる数（Metrics・MetricWeeks）を埋める。
+func (rd renderer) metrics(v *view) {
+	cw, pw := rd.in.Numbers.Current, rd.in.Numbers.Previous
 	v.MetricWeeks = [2]string{cw.Since + "〜" + cw.Until, pw.Since + "〜" + pw.Until}
 	rate := func(w Week) *float64 {
 		if w.Merged == 0 {
@@ -438,20 +492,17 @@ func Render(t *Text, in *Input, loc *Loc) ([]byte, error) {
 		}
 		v.Metrics = append(v.Metrics, r)
 	}
+}
 
-	for _, r := range in.Next.Routines {
+// routines は次に動く定期の処理（Routines）を埋める。
+func (rd renderer) routines(v *view) {
+	for _, r := range rd.in.Next.Routines {
 		row := routineRow{Name: r.Name, Title: r.Title, Next: "止めてある"}
 		if r.Next != nil {
-			row.Next = loc.full(*r.Next)
+			row.Next = rd.loc.full(*r.Next)
 		}
 		v.Routines = append(v.Routines, row)
 	}
-
-	var b bytes.Buffer
-	if err := page.Execute(&b, v); err != nil {
-		return nil, fmt.Errorf("HTML を組み立てられない: %v", err)
-	}
-	return b.Bytes(), nil
 }
 
 // periodKey は入力の期間の印（HTML の meta に書き、send が照らす。英数と - : _ だけで、html/template がエスケープしない）。

@@ -25,7 +25,7 @@ const DefaultPortlessPort = "1355"
 
 // Start は起動の手を順に打つ。道具が無ければ飛ばし、失敗は警告にして続ける。
 func Start(e Env) {
-	oldLive := false
+	oldDispatcherLeft := false
 	for _, step := range []struct {
 		name string
 		run  func(Env) error
@@ -40,13 +40,13 @@ func Start(e Env) {
 		{"dispatcher", startDispatcher},
 		{"外の skill", installGhSkills},
 	} {
-		if step.name == "dispatcher" && oldLive {
+		if step.name == "dispatcher" && oldDispatcherLeft {
 			e.logf("前のバージョンの係の端末が残っているので dispatcher は起動しない（二重に回さない）。オーナーが hc kill <address> で片付けてから andon boot を打ち直す")
 			continue
 		}
 		err := step.run(e)
 		if errors.Is(err, errOldDispatcher) {
-			oldLive = true
+			oldDispatcherLeft = true
 		}
 		if err != nil {
 			e.logf("%s の準備に失敗（続行する）: %v", step.name, err)

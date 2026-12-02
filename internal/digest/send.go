@@ -47,18 +47,25 @@ type Destination struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// done は送り先が全部済んでいるかと、最後に済んだ時刻。
-func (s *Sent) done() (string, bool) {
-	at := ""
+// delivered は送り先が1つ以上あり、全部済んでいるか。
+func (s *Sent) delivered() bool {
 	for _, d := range s.Destinations {
 		if !d.OK {
-			return "", false
+			return false
 		}
+	}
+	return len(s.Destinations) > 0
+}
+
+// deliveredAt は送り先のうち最後に済んだ時刻（delivered のときに読む）。
+func (s *Sent) deliveredAt() string {
+	at := ""
+	for _, d := range s.Destinations {
 		if d.At > at {
 			at = d.At
 		}
 	}
-	return at, len(s.Destinations) > 0
+	return at
 }
 
 func readSent(path string) (*Sent, error) {

@@ -274,6 +274,85 @@ var (
 	codexOtherRe   = regexp.MustCompile(`^\s*(\[\s*projects\s*\]|projects\s*(=|\.))`)
 )
 
+// codexLineKind は、信頼を足すために config.toml の1行をどう読んだか。TOML を全部は読まず、
+// 見出しと projects に触れる行だけを見分ける（書く場所を決めるため。値は codexTrusted が TOML として読む）。
+type codexLineKind int
+
+const (
+	// codexPlainLine は表の見出しでも projects のキーでもない行（キーと値・空行・注釈）。
+	codexPlainLine codexLineKind = iota
+	// codexProjectHeader は [projects."<根>"] か [projects.'<根>'] の見出し。key に根を持つ。
+	codexProjectHeader
+	// codexProjectHeaderBadEscape は [projects."…"] の見出しで、\" と \\ のほかの escape を含むもの（根を読めない）。
+	codexProjectHeaderBadEscape
+	// codexProjectsTable は [projects] の見出し（この形の projects は読めない）。
+	codexProjectsTable
+	// codexProjectsKey は projects = … か projects.<x> = … の行。表の外（ファイルの頭）にあるときだけ projects の形で、読めない。
+	codexProjectsKey
+	// codexOtherHeader はほかの表の見出し。
+	codexOtherHeader
+)
+
+type codexLine struct {
+	kind codexLineKind
+	key  string // codexProjectHeader の根
+}
+
+// readCodexLine は config.toml の1行を読む。複数行の文字列の中の行は呼び手が除く。
+func readCodexLine(ln string) codexLine {
+	if m := codexProjectRe.FindStringSubmatch(ln); m != nil {
+		if !strings.HasPrefix(m[1], `"`) {
+			return codexLine{kind: codexProjectHeader, key: m[3]}
+		}
+		key, ok := unescapeTOML(m[2])
+		if !ok {
+			return codexLine{kind: codexProjectHeaderBadEscape}
+		}
+		return codexLine{kind: codexProjectHeader, key: key}
+	}
+	table := codexTableRe.MatchString(ln)
+	switch {
+	case codexOtherRe.MatchString(ln) && table:
+		return codexLine{kind: codexProjectsTable}
+	case codexOtherRe.MatchString(ln):
+		return codexLine{kind: codexProjectsKey}
+	case table:
+		return codexLine{kind: codexOtherHeader}
+	}
+	return codexLine{kind: codexPlainLine}
+}
+
+// codexProjectHeaders は [projects."<根>"] の見出しの行の番号を根ごとに返す（同じ根が2度あれば最初の行）。
+// 読めない行があれば、その行と理由を返す（そのときは書かない）。
+func codexProjectHeaders(lines []string) (at map[string]int, bad, why string) {
+	inString := multilineStringLines(lines)
+	at = map[string]int{}
+	top := true
+	for i, ln := range lines {
+		if inString[i] {
+			continue
+		}
+		switch l := readCodexLine(ln); l.kind {
+		case codexProjectHeader:
+			top = false
+			if _, dup := at[l.key]; !dup {
+				at[l.key] = i
+			}
+		case codexProjectHeaderBadEscape:
+			return nil, ln, "の見出しの escape が読めない"
+		case codexProjectsTable:
+			return nil, ln, "の projects がこの形で読めない"
+		case codexProjectsKey:
+			if top {
+				return nil, ln, "の projects がこの形で読めない"
+			}
+		case codexOtherHeader:
+			top = false
+		}
+	}
+	return at, "", ""
+}
+
 func trustCodex(e Env) error {
 	path := filepath.Join(e.Home, ".codex", "config.toml")
 	b, err := os.ReadFile(path)
@@ -289,52 +368,20 @@ func trustCodex(e Env) error {
 	if text == "" {
 		lines = nil
 	}
-	inString := multilineStringLines(lines)
-	type table struct {
-		at    int
-		trust bool
-	}
-	tables := map[string]*table{}
-	top := true
-	for i, ln := range lines {
-		if inString[i] {
-			continue
-		}
-		if m := codexProjectRe.FindStringSubmatch(ln); m != nil {
-			key, ok := m[3], true
-			if strings.HasPrefix(m[1], `"`) {
-				key, ok = unescapeTOML(m[2])
-			}
-			if !ok {
-				return e.skipTrust("%s の見出しの escape が読めない（書かない）: %s", path, strings.TrimSpace(ln))
-			}
-			top = false
-			if _, dup := tables[key]; !dup {
-				tables[key] = &table{at: i}
-			}
-			continue
-		}
-		if codexOtherRe.MatchString(ln) && (top || codexTableRe.MatchString(ln)) {
-			return e.skipTrust("%s の projects がこの形で読めない（書かない）: %s", path, strings.TrimSpace(ln))
-		}
-		if codexTableRe.MatchString(ln) {
-			top = false
-			continue
-		}
-	}
-	for key, t := range tables {
-		_, t.trust = trusted[key]
+	headers, bad, why := codexProjectHeaders(lines)
+	if why != "" {
+		return e.skipTrust("%s %s（書かない）: %s", path, why, strings.TrimSpace(bad))
 	}
 	var added []string
 	insert := map[int]bool{}
 	var tail []string
 	for _, root := range e.trustRoots() {
-		t, ok := tables[root]
+		at, ok := headers[root]
 		switch {
-		case ok && t.trust:
+		case ok && trusted[root]:
 			continue
 		case ok:
-			insert[t.at] = true
+			insert[at] = true
 		default:
 			tail = append(tail, "", fmt.Sprintf("[projects.%s]", quoteTOML(root)), `trust_level = "trusted"`)
 		}
