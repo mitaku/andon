@@ -357,6 +357,7 @@ EOF
   受け入れ条件のテストは、先に落ちるのを確かめる（直す前か、直した所を戻して）。
   画面の確かめ（§2）の `evidence` には、PR の添付の URL（`https://github.com/user-attachments/assets/<id>`）と撮った command（`playwright-cli` の列）を書く。
   走らせた出力を証拠にするときは `andon issue record <id> [--expect pass|fail] -- <command>` で撮り、行に `"run": <記録の番号>` を足す（記録は `library/runs/<n>.json` と `<n>.log`。手で書かない）。
+  command は打った所（cwd）でなく課題の worktree で走り、記録の commit もその worktree のものなので、別の木（別に切った一時の worktree など）の結果は撮れない。
   `run` のある行は、`andon issue submit` と gate が記録を確かめる。記録が無い、終了コードが期待と違う、`pass` を期待する記録を commit していない変更のある木で撮った、のどれかなら `submit` は断り、gate は `fix` を返す。commit してから撮り直して書き直す。
   `fail` を期待する記録（誤りを戻すと検査が落ちることを示す）は、誤りを戻した木で撮ってよい。記録の commit が head より古くても断らない（gate が記録に出す）。CI の検査の名前・添付の URL・`manual` の行には `run` を書かない。
 - `risk`: 変更そのものが revert で戻らないなら `{"risk": {"one_way": true, "impact": ["<何に届くか。人が読む>"]}}`。gate はレベルを C に上げる（オーナーが見る）。true にするのは、例えば:
