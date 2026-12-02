@@ -471,6 +471,129 @@ func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
 	}
 }
 
+// commitMap は fixture の worktree に検証の地図（README.md と、細かい機能 rr-a・rr-b を持つ機能のファイル）を commit し、
+// HEAD・PR の head・報告の commit をその commit に合わせる。地図の無い fixture（ほかの検査）は足した分岐の行を求められない。
+func (f *fixture) commitMap() {
+	f.t.Helper()
+	dir := filepath.Join(f.wt, verifyMapDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "README.md"), []byte("# 地図\n\n## 動かす前の決まり\n- `rr-z` 目次の行は細かい機能でない。\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "x.md"), []byte("# x\n\n## 細かい機能\n\n- `rr-a` 一つ目。\n  - 見るファイル: `internal/a.go`\n- `rr-b` 二つ目。\n\n## 変えたら動かすパス\n\n- `internal/`\n"), 0o644)
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "map"}} {
+		c := exec.Command("git", append([]string{"-C", f.wt}, args...)...)
+		c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := c.CombinedOutput(); err != nil {
+			f.t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	out, err := exec.Command("git", "-C", f.wt, "rev-parse", "HEAD").Output()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.head = strings.TrimSpace(string(out))
+	f.prHead = f.head
+	f.report = `{"commit": "` + f.head + `", "pr": "https://github.com/example/app/pull/7"}`
+}
+
+// 足した分岐の行の読み方: 数の行（「検証の道: 足した分岐 N 件」）と、1 から N までの分岐ごとの行（地図に在る細かい機能の名前か、
+// 理由つきの「打たない」）が揃えば足りる。書式の揺れ（箇条・太字・全角のコロンと数字・説明の中の「道:」）は受け、節の外・
+// コードフェンスの中の行は読まない。根拠の出来事は、反論役が指した分岐だけを道に足して残りを書かない報告と、起こせないと読んで
+// 理由を書かずに見送る報告。
+func TestPathsProblem(t *testing.T) {
+	names := map[string]bool{"rr-a": true, "rr-b": true}
+	const two = "## Report\n検証の道: 足した分岐 2 件。\n"
+	for _, c := range []struct {
+		md, want string
+	}{
+		{two + "- 分岐 1: 理由の無い断り。道: `rr-a`\n- 分岐 2: 案内の行。道: 打たない（本物の端末が要る）\n", ""},
+		{"## Report\n検証の道: 足した分岐 0 件（文書だけ）。\n", ""},
+		{"## Report\n- **検証の道：** 足した分岐は ２ 件。\n  - **分岐 １：** 断り。道: `rr-a`、`rr-b`\n  - 分岐 2：検証の道: の文字を含む説明。道：`rr-b`\n", ""},
+		{"## Report\n### 確認\n検証の道: 足した分岐 1 件。\n分岐 1: 断り。道: 打たない: 作り直しでしか届かない\n", ""},
+		// 行が無い・雛形のまま・節の外・コードフェンスの中
+		{"## Report\n反論: 自分で。疑い 0 件。\n", "「検証の道: 足した分岐 N 件」の行"},
+		{"## Report\n検証の道: 足した分岐 N 件。\n", "「検証の道: 足した分岐 N 件」の行"},
+		{"## Report\n直した。\n## Remember\n検証の道: 足した分岐 0 件。\n", "「検証の道: 足した分岐 N 件」の行"},
+		{"## Report\n```\n検証の道: 足した分岐 0 件。\n```\n", "「検証の道: 足した分岐 N 件」の行"},
+		// 根拠の出来事: 反論役が指した分岐 1 だけを道に足し、残りの分岐を書かない
+		{"## Report\n検証の道: 足した分岐 3 件。\n- 分岐 1: 反論役が指した断り。道: `rr-a`\n", "分岐 2・3 の行が無い"},
+		// 分岐の行がコードフェンスの中・節の外にあっても数えない
+		{two + "- 分岐 1: 断り。道: `rr-a`\n```\n- 分岐 2: 案内。道: `rr-b`\n```\n", "分岐 2 の行が無い"},
+		{two + "- 分岐 1: 断り。道: `rr-a`\n## Remember\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 2 の行が無い"},
+		// 根拠の出来事: 起こせないと読んで、理由を書かずに見送る
+		{two + "- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: 打たない\n", "分岐 2 の行の「打たない」に理由が無い"},
+		{two + "- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: 打たない（）\n", "分岐 2 の行の「打たない」に理由が無い"},
+		// 地図に無い名前・名前も理由も無い道・道の無い行・数を超える分岐
+		{two + "- 分岐 1: 断り。道: `rr-a`、`rr-nope`\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行の道 `rr-nope` は、検証の地図"},
+		{two + "- 分岐 1: 断り。道: `rr-z`\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行の道 `rr-z` は、検証の地図"},
+		{two + "- 分岐 1: 断り。道: あとで足す\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行の道に、バッククォートで囲んだ"},
+		{two + "- 分岐 1: 断り。\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行に「道:"},
+		{two + "- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: `rr-b`\n- 分岐 3: 出力。道: `rr-b`\n", "分岐 3 の行があるが、「検証の道:」の行の足した分岐は 2 件"},
+		{"## Report\n検証の道: 足した分岐 0 件。\n- 分岐 1: 断り。道: `rr-a`\n", "分岐 1 の行があるが"},
+	} {
+		got := pathsProblem(c.md, names)
+		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
+			t.Errorf("pathsProblem(%q) = %q, want %q", c.md, got, c.want)
+		}
+	}
+}
+
+// 検証の地図を持つ repo の1回目の review-request は、足した分岐の行が足りなければ断り、report.json も報告も書かない。
+// 地図の無い repo（ほかの検査の fixture）は行を求めない。2回目からも求めない。
+func TestReviewRequestNeedsPathsFirst(t *testing.T) {
+	const paths = "検証の道: 足した分岐 2 件。\n- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: 打たない（本物の端末が要る）\n"
+	for _, c := range []struct {
+		name, stdin, prev, want string
+		noMap                   bool
+	}{
+		{"地図あり・反論の行だけ", rebutted, "", "足した分岐を数えて分岐ごとに検証の道を名指してから頼む", false},
+		{"地図あり・前の報告に反論の行だけ", "", rebutted, "「検証の道: 足した分岐 N 件」の行", false},
+		{"地図あり・反論役が指した分岐だけ（根拠の出来事）", rebutted + "検証の道: 足した分岐 3 件。\n- 分岐 1: 断り。道: `rr-a`\n", "", "分岐 2・3 の行が無い", false},
+		{"地図あり・地図に無い名前", rebutted + "検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `rr-x`\n", "", "`rr-x` は、検証の地図", false},
+		{"地図あり・行が揃う", rebutted + paths, "", "", false},
+		{"地図あり・前の報告に行が揃う", "", rebutted + paths, "", false},
+		{"地図あり・足した分岐 0 件", rebutted + "検証の道: 足した分岐 0 件（文書だけ）。\n", "", "", false},
+		{"地図なし・反論の行だけ", rebutted, "", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			if !c.noMap {
+				f.commitMap()
+			}
+			f.writePRFiles()
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task}))
+			f.write("kanban/log.jsonl", "")
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			if c.prev != "" {
+				f.write("kanban/issues/T-0001/report.md", c.prev)
+			}
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
+			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
+			_, reported := os.Stat(filepath.Join(f.root, "reported-T-0001"))
+			if c.want == "" {
+				if rc != 0 || reported != nil || !strings.Contains(string(report), `"round": 1`) {
+					t.Fatalf("rc=%d reported=%v err=%q report=%s", rc, reported == nil, errb.String(), report)
+				}
+				return
+			}
+			if rc != 1 || !strings.Contains(errb.String(), c.want) {
+				t.Fatalf("want rc 1 with %q, got rc=%d err=%q", c.want, rc, errb.String())
+			}
+			if strings.Count(strings.TrimSpace(errb.String()), "\n") != 0 {
+				t.Fatalf("断る理由が1行でない: %q", errb.String())
+			}
+			if reported == nil || string(report) != f.report {
+				t.Fatalf("断ったのに書いた: reported=%v report=%s", reported == nil, report)
+			}
+		})
+	}
+}
+
 // addedBy は、課題 ids を by が足したことを記す log.jsonl の行（gate がレビューに数えるかを、作った端末で決める）。
 func addedBy(t *testing.T, by string, ids ...string) string {
 	var lines []string
