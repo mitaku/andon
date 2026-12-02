@@ -108,6 +108,8 @@ step "tr-guard: 同じタイトルの課題 $g の問いの要素が壊れたま
   || { grep -qF "同じ問いのオーナーの課題 $g の問いの要素を kanban ask が断る" "$tmp/step.out" && [ "$(count)" = "$n0" ] && [ "$(recs)" = "$r0" ] \
     && ok "tr-guard: 同じタイトルの課題 $g が kanban ask の断る問いの要素を持つと、その課題と理由を言って断り、課題も記録も増やさない" \
     || fail "tr-guard: 断った理由が違うか、断ったのに課題か記録が増えた"; }
+# 壊した置き場を残すと、続く andon waiting list が読めない警告を出して tr-later の読みを崩すので、消してから片付ける
+rm -f "$tmp/project/kanban/issues/$g/questions.yaml"
 "$kanban" done "$g" >/dev/null || fail "tr-guard: 同じタイトルの課題 $g を片付けられない"
 
 # tr-later・tr-call: Chief of Staff の端末で当てる。理由のある判断と手作業は置いてある行、false の判断は呼ぶ行になる
