@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -398,4 +399,49 @@ func containsString(ss []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// readCodexLine が見出しと projects に触れる行を種類ごとに見分け、codexProjectHeaders が projects のキーを
+// ファイルの頭でだけ読めないとすることを見る（書く場所を決める読み取りの形）。
+func TestReadCodexLineKinds(t *testing.T) {
+	for _, c := range []struct {
+		ln   string
+		kind codexLineKind
+		key  string
+	}{
+		{`trust_level = "trusted"`, codexPlainLine, ""},
+		{``, codexPlainLine, ""},
+		{`# [projects."/a"]`, codexPlainLine, ""},
+		{`[projects."/a b"]`, codexProjectHeader, "/a b"},
+		{` [ projects . '/c\d' ] # 注釈`, codexProjectHeader, `/c\d`},
+		{`[projects."/q\"x\\y"]`, codexProjectHeader, `/q"x\y`},
+		{`[projects."/u\tx"]`, codexProjectHeaderBadEscape, ""},
+		{`[projects]`, codexProjectsTable, ""},
+		{`projects = { }`, codexProjectsKey, ""},
+		{`projects."/a".trust_level = "trusted"`, codexProjectsKey, ""},
+		{`[projects.bare]`, codexOtherHeader, ""},
+		{`[features]`, codexOtherHeader, ""},
+	} {
+		got := readCodexLine(c.ln)
+		if got.kind != c.kind || got.key != c.key {
+			t.Errorf("readCodexLine(%q) = %+v、want kind=%d key=%q", c.ln, got, c.kind, c.key)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		text string
+		at   map[string]int
+		why  string
+	}{
+		{"表の中の projects のキーは読める", "[features]\nprojects = 1\n[projects.\"/a\"]\n[projects.\"/a\"]\n", map[string]int{"/a": 2}, ""},
+		{"頭の projects のキーは読めない", "projects = 1\n[features]\n", nil, "の projects がこの形で読めない"},
+		{"[projects] は表の後でも読めない", "[features]\n[projects]\n", nil, "の projects がこの形で読めない"},
+		{"escape の読めない見出し", "[projects.\"/u\\tx\"]\n", nil, "の見出しの escape が読めない"},
+		{"複数行の文字列の中は読まない", "x = '''\n[projects]\n'''\n", map[string]int{}, ""},
+	} {
+		at, _, why := codexProjectHeaders(strings.Split(c.text, "\n"))
+		if why != c.why || (c.at != nil && !reflect.DeepEqual(at, c.at)) {
+			t.Errorf("%s: codexProjectHeaders = %v %q、want %v %q", c.name, at, why, c.at, c.why)
+		}
+	}
 }
