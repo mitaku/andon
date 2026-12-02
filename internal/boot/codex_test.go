@@ -198,3 +198,36 @@ func TestCodexMemoryDisabled(t *testing.T) {
 		})
 	}
 }
+
+// 記憶の表を直すために TOML を書き直すと、encoder は空の [projects] を出す。trustCodex はその形を読めず信頼を足さないので、
+// genCodexConfig が書き直したあとも trustCodex が全部の根に信頼を足せることを、2つを続けて通して見る。
+func TestCodexRewriteKeepsProjectsReadableForTrust(t *testing.T) {
+	f := newFixture(t)
+	e, roots := trustEnv(t, f)
+	cfg := filepath.Join(f.home, ".codex", "config.toml")
+	put(t, cfg, "[memories]\nuse_memories = true\n[projects."+quoteTOML(roots[0])+"]\ntrust_level = \"trusted\"\n")
+	if err := genCodexConfig(e); err != nil {
+		t.Fatal(err)
+	}
+	// 当たる場合があること: 書き直しを通った（退避がある）ので、encoder の出した表の並びを trustCodex が読む
+	if _, err := os.Stat(cfg + ".bak"); err != nil {
+		t.Fatalf("書き直しを通っていない: %v\n%s", err, read(t, cfg))
+	}
+	f.log.Reset()
+	if err := trustCodex(e); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, cfg)
+	if strings.Contains(f.log.String(), "信頼を足さない") {
+		t.Fatalf("書き直したあとの設定に信頼を足さなかった: %s\n%s", f.log.String(), got)
+	}
+	trusted, err := codexTrusted(got)
+	if err != nil {
+		t.Fatalf("信頼を足したあとが TOML として読めない: %v\n%s", err, got)
+	}
+	for _, r := range roots {
+		if !trusted[r] {
+			t.Errorf("%s を信頼していない:\n%s", r, got)
+		}
+	}
+}
