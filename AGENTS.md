@@ -100,6 +100,11 @@
 | `package/skills` の文を変えた commit は、本文の `Verify-features:` に `bt-skills` を名指す。 | `tests/verify-andon.sh` の 3c。`bt-skills` は見るファイルに `package/skills/` を持つので、名指しが無いと落ちる。`package/skills` の文が `bt-skills` の見る道を本当に通るかは見ない。 |
 | verify-andon の `drive.sh` は `command -v andon` でセルの andon を使う。branch の振る舞いを見るときは、`go build` した andon を `PATH` の先頭に置いてから打つ。 | 無し。どの andon を使うかは打つ人の `PATH` で決まり、`drive.sh` は先頭に `andon:` の行を出すだけで、枝の andon かは見ない。 |
 | retro から `internal/measure` を import しない（measure → dispatcher → retro の循環になる）。retro と measure が共有するものは `internal/trace` に置く。 | `go build ./...`。Go のコンパイルが import の循環で落とす。名前の付け方でなく置き場の決まり。 |
+| skill の文を字面で見る検査で「ある語が無いこと」を見るときは、項の範囲でなく節の全体で探す。古い項が隣に丸ごと戻る形は、項の範囲の外にある。 | 無し。検査の書き方の決まりで、見るものが無い。 |
+| `report.json` にキーを足すときは、`contract.Report` の Check と schema の両方が同じ入力を断るかを、空の文字列と null まで並べて確かめる。 | `go test ./...` の `internal/contract` と `tests/schema.sh`。片方だけが断る入力は、検査に並べた入力の外では見ない。 |
+| `andon retro collect` の出力は Redacted が schema に照らす。元の記録の enum の外の値が 1 つ入るだけで collect 全体が出なくなるので、写す値は種類の表で確かめ、外の値は skipped に回す。 | 無し。enum の外の値は、入った回に collect が落ちて気づく。 |
+| 最初のメッセージを組む道は5つある（`internal/issue/start.go`・`resume.go` の `--fresh`・`internal/dispatcher/pickup.go` の `sendFirst`・`loop.go` の `reviewerFirst`・`internal/chiefengineer`）。役で行を変えるときは5つ全部を見る。 | 無し。どの道が行を組むかは呼び出し元で決まり、5つを突き合わせる検査は無い。 |
+| 同梱の受け口の見本 `internal/otel/testdata/traces.json` の Read の span には `file_path` が無い。パスを数える検査は、span を組んで受け口に送る。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 
 ## 約束と文書
 
