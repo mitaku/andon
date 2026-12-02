@@ -128,7 +128,7 @@ func (g *github) afterMerge(b Bundle) *AfterMerge {
 		if rv.URL == *b.PR || !strings.HasPrefix(rv.Title, "Revert ") {
 			continue
 		}
-		if containsRef(rv.Body, ref) || containsRef(rv.Body, *b.PR) {
+		if ghpr.ContainsRef(rv.Body, ref) || ghpr.ContainsRef(rv.Body, *b.PR) {
 			a.RevertedBy = append(a.RevertedBy, Revert{PR: rv.URL, MergedAt: rv.MergedAt})
 		}
 	}
@@ -185,18 +185,4 @@ func (g *github) checks(repo, sha string) *Checks {
 		c.State = "success"
 	}
 	return c
-}
-
-func containsRef(body, ref string) bool {
-	for i := 0; ; {
-		j := strings.Index(body[i:], ref)
-		if j < 0 {
-			return false
-		}
-		k := i + j + len(ref)
-		if k == len(body) || body[k] < '0' || body[k] > '9' {
-			return true
-		}
-		i = k
-	}
 }
