@@ -30,6 +30,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/dispatcher"
+	"andon/internal/flock"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
@@ -43,6 +44,7 @@ const Usage = "usage: andon project create [slug] [--repo <host>/<owner>/<repo>]
 	"slug は英小文字・数字・_・-（28字まで）。projects/<slug> が既にあれば何も変えずに止まる。役の端末（hc のラベル role= か issue=）では打てない。\n" +
 	"セルのほかのプロジェクト（projects/*/kanban/config.yaml の prefix か projects/*/project.json の project.prefix）が同じ接頭字を使っていれば、\n" +
 	"何も作らずに止まる（既定の接頭字が重なっても替えない。--prefix で別の接頭字を渡す。端末なら聞き直す）。相手のファイルが読めないときも止まる。\n" +
+	"同時に打った andon project create は、確かめから書き終えるまでを1つずつ進める（後のものは1行出して待つ）。\n" +
 	"kanban を作ったあと、dispatcher の置き場が kanban の数に合わなければ、見回りの終わりを待って起動し直す。\n"
 
 const (
@@ -508,30 +510,65 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "andon project create: %v\n", err)
 		return exitUsage
 	}
-	if exists() {
-		fmt.Fprintf(stderr, "andon project create: projects/%s が既にある。何も変えていない（そのまま使うなら andon open %s）\n", in.slug, in.slug)
-		return exitFail
-	}
-	// 聞いている間にほかのプロジェクトができていても重ねない。端末でなく既定が重なったときもここで断る
-	if t, err = readTaken(projects); err != nil {
-		fmt.Fprintf(stderr, "andon project create: %v\n", err)
-		return exitFail
-	}
-	if len(t[in.prefix]) > 0 {
-		fmt.Fprintf(stderr, "andon project create: %v\n", t.errTaken(in.prefix))
-		return exitFail
-	}
-	draft, err := Draft(in.slug, in.title, in.prefix, in.repos)
+	// 確かめから kanban と project.json を書き終えるまでを、ほかの andon project create と1つずつにする。
+	// 同時に打った2つが、どちらも相手の接頭字を読む前に確かめを通って重ねないため（ADR-0069 決めたこと 3）
+	unlock, err := lockCreate(stderr)
 	if err != nil {
-		fmt.Fprintf(stderr, "andon project create: %v\n", err)
+		fmt.Fprintf(stderr, "andon project create: %v。何も作っていない\n", err)
 		return exitFail
 	}
-	if err := create(ws, in, draft, stdout, stderr); err != nil {
-		fmt.Fprintf(stderr, "andon project create: %v\n", err)
-		return exitFail
+	rc := func() int {
+		defer unlock()
+		if exists() {
+			fmt.Fprintf(stderr, "andon project create: projects/%s が既にある。何も変えていない（そのまま使うなら andon open %s）\n", in.slug, in.slug)
+			return exitFail
+		}
+		// 聞いている間か鍵を待つ間にほかのプロジェクトができていても重ねない。端末でなく既定が重なったときもここで断る
+		t, err := readTaken(projects)
+		if err != nil {
+			fmt.Fprintf(stderr, "andon project create: %v\n", err)
+			return exitFail
+		}
+		if len(t[in.prefix]) > 0 {
+			fmt.Fprintf(stderr, "andon project create: %v\n", t.errTaken(in.prefix))
+			return exitFail
+		}
+		draft, err := Draft(in.slug, in.title, in.prefix, in.repos)
+		if err != nil {
+			fmt.Fprintf(stderr, "andon project create: %v\n", err)
+			return exitFail
+		}
+		if err := create(ws, in, draft, stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "andon project create: %v\n", err)
+			return exitFail
+		}
+		return 0
+	}()
+	if rc != 0 {
+		return rc
 	}
 	placeDispatcher(ws, stdout, stderr)
 	return 0
+}
+
+// createLock は、セルの andon project create を1つずつにする鍵のファイル（dispatcher の控えと同じ state の置き場。
+// セルの repo に鍵のファイルを残さない）。
+func createLock() string {
+	return filepath.Join(filepath.Dir(filepath.Dir(dispatcher.StatePath("x"))), "project-create.lock")
+}
+
+// lockWaiting は、ほかの andon project create が鍵を持っていて待つときに呼ぶ（待つ間を作る検査だけが差し替える）。
+var lockWaiting = func() {}
+
+// lockCreate は鍵を取る。ほかが持っていれば1行知らせて、外れるまで待つ。
+func lockCreate(stderr io.Writer) (func(), error) {
+	unlock, err := flock.TryLock(createLock())
+	if !errors.Is(err, flock.ErrBusy) {
+		return unlock, err
+	}
+	fmt.Fprintln(stderr, "andon project create: ほかの andon project create が終わるのを待つ（接頭字の重なりを確かめ直すため）")
+	lockWaiting()
+	return flock.Lock(createLock())
 }
 
 // executable は自分の実行ファイルのパス。置き直す道を通す検査だけが andon の名前のパスに差し替える。

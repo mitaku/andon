@@ -99,6 +99,21 @@ rc=$?
   && ok "cr-prefix-refuse: 読めない相手の config.yaml の名前を出して断る" \
   || fail "cr-prefix-refuse: 読めない相手のファイルの名前を出して断らない（終了コード $rc）"
 rm -rf "$pr/broken" "$pr/$slug-b"
+# 確かめから書き終えるまでは、ほかの andon project create と1つずつ。鍵を持たれている間に打つと、1行知らせて外れるまで待つ
+lock=${XDG_STATE_HOME:-$HOME/.local/state}/andon/project-create.lock
+mkdir -p "$(dirname "$lock")"
+flock "$lock" sleep 2 &
+lp=$!
+sleep 0.5
+t0=$(date +%s)
+step "cr-prefix-refuse: 鍵を持たれている間に、重ならない接頭字 LK で打つ" env HC_TERMINAL_ID=to "$andon" project create "$slug-lock" --prefix LK </dev/null
+rc=$?
+t1=$(date +%s)
+wait "$lp"
+[ "$rc" = 0 ] && grep -qF 'ほかの andon project create が終わるのを待つ' "$tmp/step.out" && [ $((t1 - t0)) -ge 1 ] \
+  && ok "cr-prefix-refuse: ほかの andon project create が鍵を持つ間は、1行知らせて待ってから作る" \
+  || fail "cr-prefix-refuse: 鍵を持たれている間に待たない（終了コード $rc・$((t1 - t0)) 秒）"
+
 # 断ることは、葉の使い方（--help）と葉の一覧（andon help --all）にも出る
 step "cr-prefix-refuse: andon project create --help を打つ" "$andon" project create --help
 grep -qF '同じ接頭字を使っていれば' "$tmp/step.out" && ok "cr-prefix-refuse: --help が、同じ接頭字なら止まると言う" \

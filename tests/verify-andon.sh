@@ -1616,9 +1616,9 @@ EOF
 
   scene
   # 接頭字の重なりを1つの条件だけ見落とす andon を真似る（ADR-0069 決めたこと 3）: 本物の andon を包み、条件ごとの slug（道の段が打つ名前）の
-  # ときだけ断らずに作るか、断りの文や順を崩す。今の andon では cr-prefix-refuse が7行 ok になり、真似た andon では条件ごとの理由で落ちる
+  # ときだけ断らずに作るか、断りの文や順を崩すか、鍵を待たずに作る。今の andon では cr-prefix-refuse が8行 ok になり、真似た andon では条件ごとの理由で落ちる
   sjp "$(dirname "$andon")" create
-  [ "$(grep -c '^ok   cr-prefix-refuse' <<<"$jout")" = 7 ] && ! grep -q '^FAIL cr-prefix-refuse' <<<"$jout" || die "create: 今の andon で cr-prefix-refuse が7行 ok にならない（$jrc）: $jout"
+  [ "$(grep -c '^ok   cr-prefix-refuse' <<<"$jout")" = 8 ] && ! grep -q '^FAIL cr-prefix-refuse' <<<"$jout" || die "create: 今の andon で cr-prefix-refuse が8行 ok にならない（$jrc）: $jout"
   mkdir -p "$c/pr"
   prefix_andon() { # prefix_andon <包みの頭の行>: 本物の andon を包む偽の andon を $c/pr に置き、切り離した道 create を回す
     printf '#!/bin/bash\n%s\nexec %q "$@"\n' "$1" "$andon" >"$c/pr/andon"
@@ -1653,6 +1653,9 @@ EOF
   prefix_andon "[ \"\$1 \${2:-}\" = 'help --all' ] && { $(printf %q "$andon") help --all | sed 's/。接頭字がほかのプロジェクトと重なれば断る//'; exit 0; }"
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: andon help --all の project create の行に' <<<"$jout" \
     || die "create: 葉の一覧に重なりを書かない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 9。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $made ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない' <<<"$jout" \
+    || die "create: ほかの andon project create の鍵を待たない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 10。$jrc）: $jout"
   ok "verify-andon: 接頭字の重なりを条件ごとに1つだけ見落とす andon を真似ると、cr-prefix-refuse はその条件の理由で ok にならない"
 
   scene

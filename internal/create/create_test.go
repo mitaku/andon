@@ -17,7 +17,7 @@ import (
 )
 
 // setup は偽のセル（git の repo・projects/）と、偽の kanban の CLI・ghq・hc を PATH の先頭に置く。
-// 偽の kanban の CLI は init の引数を kanban/args に書き、偽の ghq は get の引数を ghq.log に足す。
+// 偽の kanban の CLI は init の引数を kanban/config.yaml の注釈の行に、接頭字を prefix の行に書き、偽の ghq は get の引数を ghq.log に足す。
 func setup(t *testing.T) (ws, log string) {
 	t.Helper()
 	ws = t.TempDir()
@@ -44,8 +44,10 @@ func setup(t *testing.T) (ws, log string) {
 	bin := t.TempDir()
 	log = filepath.Join(bin, "ghq.log")
 	scripts := map[string]string{
+		// KANBAN_GATE があれば、何かを書く前に $KANBAN_GATE.in へ slug のフォルダを足し、$KANBAN_GATE.go ができるまで待つ
 		"kanban": "#!/usr/bin/env bash\n[ \"$1\" = init ] || exit 9\n[ -n \"${KANBAN_FAIL:-}\" ] && { echo boom >&2; exit 1; }\n" +
-			"mkdir -p \"$3/kanban/issues\" && echo '*' > \"$3/kanban/.gitignore\" && echo \"$*\" > \"$3/kanban/config.yaml\"\n" +
+			"if [ -n \"${KANBAN_GATE:-}\" ]; then echo \"$3\" >> \"$KANBAN_GATE.in\"; while [ ! -e \"$KANBAN_GATE.go\" ]; do sleep 0.05; done; fi\n" +
+			"mkdir -p \"$3/kanban/issues\" && echo '*' > \"$3/kanban/.gitignore\" && printf '# %s\\nprefix: %s\\n' \"$*\" \"$5\" > \"$3/kanban/config.yaml\"\n" +
 			"[ -n \"${KANBAN_TASK:-}\" ] && mkdir -p \"$3/kanban/issues/S-0001\" && echo mine > \"$3/kanban/issues/S-0001/brief.md\"\n" +
 			"[ -n \"${KANBAN_HUMAN:-}\" ] && echo mine > \"$3/$KANBAN_HUMAN\"\nexit 0\n",
 		"ghq": "#!/usr/bin/env bash\necho \"$*\" >> '" + log + "'\n[ -z \"${GHQ_BROKEN:-}\" ] && git init -q \"$GHQ_ROOT/$2\"\nexit 0\n",
@@ -65,6 +67,7 @@ func setup(t *testing.T) (ws, log string) {
 	t.Setenv("KANBAN_FAIL", "")
 	t.Setenv("KANBAN_HUMAN", "")
 	t.Setenv("KANBAN_TASK", "")
+	t.Setenv("KANBAN_GATE", "")
 	t.Setenv("GHQ_BROKEN", "")
 	return ws, log
 }
@@ -101,7 +104,7 @@ func TestAllArgsMakesTheProjectWithoutCommitting(t *testing.T) {
 		t.Fatalf("rc=%d %s %s", rc, out, errs)
 	}
 	dir := filepath.Join(ws, "projects", "sample-site")
-	if got := read(t, filepath.Join(dir, "kanban", "config.yaml")); got != "init --root "+dir+" --prefix SS --repo example.com/o/have --repo example.com/o/new\n" {
+	if got := read(t, filepath.Join(dir, "kanban", "config.yaml")); got != "# init --root "+dir+" --prefix SS --repo example.com/o/have --repo example.com/o/new\nprefix: SS\n" {
 		t.Errorf("kanban init: %q", got)
 	}
 	p, err := delegate.ParseProject([]byte(read(t, filepath.Join(dir, "project.json"))), "sample-site")
@@ -660,5 +663,76 @@ func TestInteractiveGivenOverlappingPrefixIsRefusedBeforeAsking(t *testing.T) {
 	refusedOverlap(t, ws, log, "b", "a", rc, errs)
 	if strings.Contains(errs, "repo: ") || strings.Contains(errs, "作りますか") {
 		t.Errorf("断る前に聞いた: %q", errs)
+	}
+}
+
+// 同時に打った2つの andon project create が、どちらも相手の接頭字を読む前に確かめを通って重ねない（レビューの指摘）。
+// 1つ目が kanban init の途中（config.yaml も project.json もまだ無い）にいる間に、同じ接頭字になる2つ目を打つ。
+// 2つ目は鍵を待ち、1つ目が書き終えたあとで確かめ直して断る。鍵が無ければ2つ目も kanban init に届き、両方が作る。
+func TestConcurrentCreatesDoNotShareAPrefix(t *testing.T) {
+	for _, second := range [][]string{
+		{"shop", "--prefix", "S"}, // 渡した接頭字が重なる
+		{"shop"},                  // 端末でなく、既定の接頭字 S が重なる
+		{"shop", "--prefix", "S", "--repo", "example.com/o/new"}, // repo を取りに行く道でも
+	} {
+		t.Run(strings.Join(second, " "), func(t *testing.T) {
+			ws, _ := setup(t)
+			gate := filepath.Join(t.TempDir(), "gate")
+			t.Setenv("KANBAN_GATE", gate)
+			waiting := make(chan struct{}, 1)
+			lockWaiting = func() { waiting <- struct{}{} }
+			t.Cleanup(func() { lockWaiting = func() {} })
+			type result struct {
+				rc   int
+				errs string
+			}
+			first, other := make(chan result, 1), make(chan result, 1)
+			go func() {
+				rc, _, errs := run(strings.NewReader(""), "site", "--prefix", "S")
+				first <- result{rc, errs}
+			}()
+			entered := func(n int) bool {
+				b, _ := os.ReadFile(gate + ".in")
+				return strings.Count(string(b), "\n") >= n
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for !entered(1) {
+				if time.Now().After(deadline) {
+					t.Fatal("1つ目が kanban init に届かない")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			go func() {
+				rc, _, errs := run(strings.NewReader(""), second...)
+				other <- result{rc, errs}
+			}()
+			// 2つ目が鍵を待つか、鍵が無くて kanban init に届くまで待つ
+			for wait := true; wait; {
+				select {
+				case <-waiting:
+					wait = false
+				default:
+					if entered(2) {
+						wait = false
+					} else if time.Now().After(deadline) {
+						t.Fatal("2つ目が鍵も待たず kanban init にも届かない")
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			if err := os.WriteFile(gate+".go", nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if r := <-first; r.rc != 0 {
+				t.Fatalf("1つ目: rc=%d %s", r.rc, r.errs)
+			}
+			r := <-other
+			if r.rc != exitFail || !strings.Contains(r.errs, "接頭字 S は projects/site が使っている") || !strings.Contains(r.errs, "終わるのを待つ") {
+				t.Errorf("2つ目が待って断らない: rc=%d %q", r.rc, r.errs)
+			}
+			if _, err := os.Lstat(filepath.Join(ws, "projects", "shop")); err == nil {
+				t.Error("2つ目が projects/shop を作った")
+			}
+		})
 	}
 }
