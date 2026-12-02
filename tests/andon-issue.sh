@@ -310,6 +310,48 @@ expect_fail '差分がレベル C' "$andon" issue submit "$id6"
 prfiles docs/a.md
 as t5 kanban done "$id6" >/dev/null
 ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は反論の段の行が無い1回目を断り、行があれば受ける（review は off のまま）'
+# 検証の地図を持つ repo の1回目の review-request は、足した分岐の数と、分岐ごとの道（地図に在る細かい機能か、打たない理由）の行を求める
+# （worker skill §4 の「足した分岐の検証の道」）。根拠の出来事: 反論役が指した分岐だけを道に足して残りを書かない報告と、再現できないと
+# 読んで理由を書かずに見送る報告で頼み、1回目のレビューで major になった。地図は別の worktree の commit に置く（ほかの場面の worktree は
+# 地図の無い repo のまま）。PR の head は場面の間だけ地図の worktree の HEAD にし、終わりに戻す
+wm=$tmp/wt-map; prhead0=$(cat "$tmp/prhead")
+git init -q "$wm" && mkdir -p "$wm/.claude/skills/verify-andon/features"
+printf '# 地図\n' > "$wm/.claude/skills/verify-andon/features/README.md"
+printf '# x\n\n## 細かい機能\n\n- `xx-one` 一つ目。\n- `xx-two` 二つ目。\n' > "$wm/.claude/skills/verify-andon/features/x.md"
+git -C "$wm" add -A && git -C "$wm" commit -qm map || die '地図の worktree を作れない'
+git -C "$wm" rev-parse HEAD > "$tmp/prhead"
+idm=$(as t5 kanban add '検証の地図を持つ repo の課題' --profile claude)
+as t5 kanban set "$idm" status=doing review=on must_fix=major "worktree=$wm" repo=github.com/example/app >/dev/null
+"$andon" issue report "$idm" --pr "$pr" <<<"$rq" >/dev/null
+cp "kanban/issues/$idm/library/report.json" "$tmp/reportm.json"; cp "kanban/issues/$idm/report.md" "$tmp/reportm.md"
+for md in "$rq" "$rq"$'\n検証の道: 足した分岐 2 件。\n- 分岐 1: 反論役が指した断り。道: `xx-one`' \
+    "$rq"$'\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `xx-nope`' "$rq"$'\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: 打たない' \
+    "$rq"$'\n```\n検証の道: 足した分岐 0 件。\n```'; do
+    expect_fail '足した分岐を数えて分岐ごとに検証の道を名指してから頼む' "$andon" issue review-request "$idm" <<<"$md"
+    [ "$(grep -c . "$tmp/err")" = 1 ] || die "review-request: 足した分岐の行が足りないときの理由が1行でない: $(cat "$tmp/err")"
+    cmp -s "$tmp/reportm.json" "kanban/issues/$idm/library/report.json" || die '足した分岐の行が足りないのに report.json を書いた'
+    cmp -s "$tmp/reportm.md" "kanban/issues/$idm/report.md" || die '足した分岐の行が足りないのに報告を書いた'
+done
+# 理由は足りないものを名指す（数えなかった分岐の番号・地図に無い名前）
+expect_fail '分岐 2 の行が無い' "$andon" issue review-request "$idm" <<<"$rq"$'\n検証の道: 足した分岐 2 件。\n- 分岐 1: 断り。道: `xx-one`'
+expect_fail '`xx-nope` は、検証の地図' "$andon" issue review-request "$idm" <<<"$rq"$'\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `xx-nope`'
+# stdin を省いたとき（前の報告を使う）も同じに見る
+expect_fail '「検証の道: 足した分岐 N 件」の行' "$andon" issue review-request "$idm" </dev/null
+"$andon" issue report "$idm" <<<"$rq"$'\n検証の道: 足した分岐 2 件。\n- 分岐 1: 断り。道: `xx-one`\n- 分岐 2: 案内。道: 打たない（本物の端末が要る）' >/dev/null
+"$andon" issue review-request "$idm" </dev/null >/dev/null || die 'review-request: 地図を持つ repo で、前の報告に足した分岐の行が揃うのに断った'
+jq -e '.review_request.round == 1' "kanban/issues/$idm/library/report.json" >/dev/null || die 'review-request: 足した分岐の行が揃うのに review_request の回が 1 でない'
+# 2回目からは求めない（直しの頼み直しで、分岐の行の無い報告でも頼める）
+rm1=$(as t5 kanban add "$idm のレビュー（1 回目）" --parent "$idm" --profile codex-review)
+mkdir -p "kanban/issues/$rm1/library"
+jq -n --arg c "$(git -C "$wm" rev-parse HEAD)" '{commit: $c, findings: []}' > "kanban/issues/$rm1/library/findings.json"
+as t9 kanban start "$rm1" >/dev/null; as t9 kanban review "$rm1" >/dev/null
+echo fix > "$wm/f" && git -C "$wm" add f && git -C "$wm" commit -qm fix || die '地図の worktree に commit を積めない'
+git -C "$wm" rev-parse HEAD > "$tmp/prhead"
+"$andon" issue review-request "$idm" <<<'## Report' >/dev/null || die 'review-request: 2回目なのに足した分岐の行を求めた'
+jq -e '.review_request.round == 2' "kanban/issues/$idm/library/report.json" >/dev/null || die 'review-request: 地図を持つ repo の頼み直しで回が 2 にならない'
+echo "$prhead0" > "$tmp/prhead"
+as t5 kanban done "$idm" >/dev/null
+ok 'review-request: 検証の地図を持つ repo の1回目は、足した分岐の数と分岐ごとの道（地図に在る細かい機能か理由つきの打たない）の行が無ければ書かずに断り、揃えば頼む。2回目からは求めない'
 # 前の回のレビューに critical・major が返ったあとの頼み直しは、直した指摘ごとに同じ照合を通る変種を当ててから頼む（worker skill §4 の 4）。
 # 根拠の出来事: 指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なった。報告の ## Report に
 # 前の回のレビューの課題を名指す「変種:」の行（直した数と当てた変種の数は数字）が無ければ、report.json も報告も書かずに断る
