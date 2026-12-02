@@ -21,6 +21,9 @@
   - 照らす条件 3: 地図の「`-f` の無い `pgrep -x` は当たらない」。Claude Code が断らない形には当たらない
 - `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `package/settings.json`
+  - 照らす条件 1: 地図の「hook が `/opt/andon/hooks` を指し」。hook が当てたパッケージの hooks の外を指せば拒む
+  - 照らす条件 2: 地図の「deny が当てたパッケージの `settings.json` と同じ」。当てた deny がパッケージの deny と違えば拒む
+  - 照らす条件 3: 地図の「セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ」。deny に根の rules を断る行が無ければ、パッケージと同じでも拒む
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/extskills.go`、`package/skills/`、`package/gh-skills.txt`
 - `bt-tray-rules` 当てたあと、Chief of Staff に3行を超える報告（試しの課題の片付けの報告など）を頼むと、返事は `andon file publish` が出した tray の URL と要る判断だけで、`andon tray status` の上がった枚数が1つ増える（ADR-0064 決めたこと 13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。

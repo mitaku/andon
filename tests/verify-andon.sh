@@ -864,16 +864,20 @@ EOF
   links worker retro; journey boot
   [ "$jrc" = 0 ] || die "boot: 揃った偽のセルで終了コード $jrc: $jout"
   grep -qF 'ok   bt-managed: managed settings の hook は全部' <<<"$jout" || die "boot: 揃った偽のセルで bt-managed が ok にならない: $jout"
-  # bt-managed: 当てた managed settings の deny が、パッケージと違う・根の .claude/rules/ を断る行が無い・読めないと落ちる
+  # bt-managed: 照らす条件ごとに1つだけ崩した managed settings で、ok にならない。パッケージの settings.json が読めなくても落ちる
   cp "$c/managed.json" "$c/managed.ok"; cp "$c/pkg/settings.json" "$c/pkg/settings.ok"
-  jq '.permissions.deny -= ["Edit(//workspace/.claude/rules/**)"]' "$c/managed.ok" >"$c/managed.json"; journey boot
+  jq --arg h "$c/other/stop" '.hooks.Stop[0].hooks[0].command = $h' "$c/managed.ok" >"$c/managed.json"; journey boot
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [hook が' <<<"$jout" \
+    || die "boot: hook がパッケージの外を指す managed settings で bt-managed が落ちない（照らす条件 bt-managed 1。$jrc）: $jout"
+  jq '.permissions.deny -= ["Bash(gh pr merge:*)"]' "$c/managed.ok" >"$c/managed.json"; journey boot
   [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [deny が' <<<"$jout" \
-    || die "boot: 当てた deny から rules の行が抜けているのに bt-managed が落ちない（$jrc）: $jout"
+    || die "boot: 当てた deny がパッケージと違うのに bt-managed が落ちない（照らす条件 bt-managed 2。$jrc）: $jout"
+  jq '.permissions.deny -= ["Edit(//workspace/.claude/rules/**)"]' "$c/managed.ok" >"$c/managed.json"
   jq '.permissions.deny -= ["Edit(//workspace/.claude/rules/**)"]' "$c/pkg/settings.ok" >"$c/pkg/settings.json"; journey boot
-  [ "$jrc" = 1 ] && grep -qF '[deny に根の .claude/rules/ を断る行が無い]' <<<"$jout" && ! grep -qF '[deny が' <<<"$jout" \
-    || die "boot: パッケージも当てた deny も rules の行を持たないのに bt-managed が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [deny に根の .claude/rules/ を断る行が無い]' <<<"$jout" \
+    || die "boot: パッケージも当てた deny も根の rules の行を持たないのに bt-managed が落ちない（照らす条件 bt-managed 3。$jrc）: $jout"
   cp "$c/managed.ok" "$c/managed.json"; echo '{' >"$c/pkg/settings.json"; journey boot
-  [ "$jrc" = 1 ] && grep -qF '[deny が' <<<"$jout" || die "boot: パッケージの settings.json が読めないのに bt-managed が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'と違うか読めない]' <<<"$jout" || die "boot: パッケージの settings.json が読めないのに bt-managed が落ちない（$jrc）: $jout"
   cp "$c/pkg/settings.ok" "$c/pkg/settings.json"
   links; journey boot
   [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-worker が' <<<"$jout" || die "boot: ~/.agents/skills の andon-* が無いのに落ちない（$jrc）: $jout"
@@ -2233,7 +2237,7 @@ fi
 if [ "$self" = true ] || [ "$deep" = false ]; then
   # 控えの名前の - は _ で書き、読むときに - に戻す（tests/ の下に書いてはいけない語を含む名前がある。workflow_test.go の TestWorkflowTrayOnlyInTrayJob）
   hits_allow='
-bt_generated bt_managed bt_tray
+bt_generated bt_tray
 cr_exists_refuse cr_list cr_role_refuse
 dg_build dg_build_refuse dg_check_refuse dg_collect dg_later dg_send dg_tray dg_tray_old dg_tray_remote
 hd_hold hd_refuse
