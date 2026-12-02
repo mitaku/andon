@@ -93,6 +93,7 @@
       "Edit(//workspace/AGENTS.md)",
       "Edit(//workspace/CLAUDE.md)",
       "Edit(//workspace/.claude/CLAUDE.md)",
+      "Edit(//workspace/.claude/rules/**)",
       "Edit(//workspace/AGENTS.worker.md)",
       "Edit(//workspace/gate.local.json)",
       "Edit(//workspace/templates.local/**)",

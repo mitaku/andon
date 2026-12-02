@@ -15,7 +15,7 @@
 | 4 | `andon triage apply` は、集めたあとに置き場から消えた memory の判定を飛ばして、残りを適用する | この ADR | まだ実装していない |
 | 5 | wiki の書き手は、各プロジェクトの Chief of Staff のままにする | `package/skills/chief-of-staff/playbooks/wiki.md` | 生きている |
 | 6 | プロジェクトをまたぐ依頼は今の決まりのままにし、command を足さない | `package/skills/chief-of-staff/playbooks/triage.md` | 生きている |
-| 7 | セルの根の `.claude/skills/` と `.claude/agents/` をセル専用の置き場にし、根の `.claude/rules/` は deny で塞ぐ | この ADR | まだ実装していない |
+| 7 | セルの根の `.claude/skills/` と `.claude/agents/` をセル専用の置き場にし、根の `.claude/rules/` は deny で塞ぐ | `package/skills/chief-of-staff/playbooks/skills.md` | 生きている |
 | 8 | セルに1つのものとプロジェクトごとのものを、運用の文書に表で書く | この ADR | まだ実装していない |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
