@@ -158,6 +158,55 @@ step "rr-variants: 前の回が minor だけのあと、変種の行の無い報
   && jq -e '.review_request.round == 3' "$lib/report.json" >/dev/null \
   && ok "rr-variants: 前の回が minor だけなら、変種の行が無くても頼み直せる（review_request の回は 3）" \
   || fail "rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない"
+
+# rr-paths: 検証の地図を commit に持つ repo の1回目の review-request は、報告の ## Report に足した分岐の数の行と、1 から数までの
+# 分岐ごとの道（地図の細かい機能の名前か、理由つきの「打たない」）の行が無ければ書かずに断り、揃えば頼む。地図は別の worktree に
+# commit し、偽の PR の head を一時だけその commit に替える（偽の PR はレベル B のまま）。地図を持たない worktree の課題は行を求めない
+wm=$tmp/wt-map
+git init -q "$wm" && mkdir -p "$wm/.claude/skills/verify-andon/features"
+printf '# 地図\n' >"$wm/.claude/skills/verify-andon/features/README.md"
+printf '# 検証\n\n## 細かい機能\n\n- `vp-one` 一つ目。\n- `vp-two` 二つ目。\n' >"$wm/.claude/skills/verify-andon/features/vp.md"
+git -C "$wm" add -A && git -C "$wm" commit -qm map
+git -C "$wm" rev-parse HEAD >"$tmp/gh/head"
+pid=$(HC_TERMINAL_ID=tc "$kanban" add "$run の地図を持つ repo の課題" --profile claude)
+HC_TERMINAL_ID=tc "$kanban" set "$pid" status=doing review=on must_fix=major merge=person "worktree=$wm" repo=github.com/example/sample-site >/dev/null
+echo "{\"labels\":{\"issue\":\"$pid\"}}" >"$tmp/hc/tw.json"
+plib=$tmp/project/kanban/issues/$pid/library
+"$andon" issue report "$pid" --pr "$pr" <<<$'## Report\n反論: 自分で。疑い 0 件。' >/dev/null
+cp "$plib/report.json" "$tmp/rep.paths"
+step "rr-paths: 地図を持つ repo で、反論の行だけの報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。' \
+  && fail "rr-paths: 地図を持つ repo で、足した分岐の数の行が無いのに1回目の review-request が通った" \
+  || { grep -q '足した分岐を数えて分岐ごとに検証の道を名指してから頼む（worker skill §4）。報告の ## Report に「検証の道: 足した分岐 N 件」の行' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 地図を持つ repo の1回目は、足した分岐の数の行が無ければ、review-request は書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「足した分岐の数の行が無い」でないか、report.json を書いた"; }
+step "rr-paths: 足した分岐 2 件で分岐 1 の行だけの報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 1 件。\n検証の道: 足した分岐 2 件。\n- 分岐 1: 反論役が指した断り。道: `vp-one`' \
+  && fail "rr-paths: 分岐 2 の行が無いのに review-request が通った" \
+  || { grep -q '分岐 2 の行が無い' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 分岐の行が数に足りなければ、行の無い分岐の番号を名指して書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「分岐 2 の行が無い」でないか、report.json を書いた"; }
+step "rr-paths: 地図に無い名前を道に書いた報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `vp-nope`' \
+  && fail "rr-paths: 道が地図に無い名前なのに review-request が通った" \
+  || { grep -qF '`vp-nope` は、検証の地図' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
+    && ok "rr-paths: 分岐の道が地図の細かい機能に無い名前なら、その名前を名指して書かずに断る" \
+    || fail "rr-paths: review-request の断る理由が「vp-nope は検証の地図に無い」でないか、report.json を書いた"; }
+# 断るだけの andon でも ok にならないよう、行が揃えば頼めることも見る
+step "rr-paths: 足した分岐 2 件と分岐ごとの道（細かい機能と理由つきの打たない）を置いた報告で review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。\n検証の道: 足した分岐 2 件。\n- 分岐 1: 断り。道: `vp-one`\n- 分岐 2: 案内。道: 打たない（本物の端末が要る）' \
+  && jq -e --arg c "$(git -C "$wm" rev-parse HEAD)" '.review_request.round == 1 and .review_request.commit == $c' "$plib/report.json" >/dev/null \
+  && ok "rr-paths: 足した分岐の行が揃えば、1回目の review-request は頼める（review_request の回は 1）" \
+  || fail "rr-paths: 足した分岐の行が揃うのに、review-request が断ったか、review_request を書かなかった"
+HC_TERMINAL_ID=tc "$kanban" done "$pid" >/dev/null
+# 地図を持たない worktree の課題は、反論の行だけで1回目を頼める
+echo "$head" >"$tmp/gh/head"
+nid=$(HC_TERMINAL_ID=tc "$kanban" add "$run の地図を持たない repo の課題" --profile claude)
+HC_TERMINAL_ID=tc "$kanban" set "$nid" status=doing review=on must_fix=major merge=person "worktree=$tmp/wt" repo=github.com/example/sample-site >/dev/null
+echo "{\"labels\":{\"issue\":\"$nid\"}}" >"$tmp/hc/tw.json"
+"$andon" issue report "$nid" --pr "$pr" <<<$'## Report\n反論: 自分で。疑い 0 件。' >/dev/null
+step "rr-paths: 地図を持たない repo で、反論の行だけの報告で1回目の review-request を打つ" "$andon" issue review-request "$nid" <<<$'## Report\n反論: 自分で。疑い 0 件。' \
+  && jq -e '.review_request.round == 1' "$tmp/project/kanban/issues/$nid/library/report.json" >/dev/null \
+  && ok "rr-paths: 地図を持たない repo の1回目は、足した分岐の行が無くても頼める（review_request の回は 1）" \
+  || fail "rr-paths: 地図を持たない repo なのに、足した分岐の行を求めて断ったか、review_request を書かなかった"
+HC_TERMINAL_ID=tc "$kanban" done "$nid" >/dev/null
+echo "{\"labels\":{\"issue\":\"$id\"}}" >"$tmp/hc/tw.json"
 mv "$tmp/gh/files.a" "$tmp/gh/files"; mv "$tmp/gh/diff.a" "$tmp/gh/diff"
 
 # rr-acceptance: 予約キー acceptance は数字だけで書く（Chief Engineer の文書の振り方）。報告の行は A1 のまま。
