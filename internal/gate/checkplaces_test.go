@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// checkPlaceCopies は root の下の Go のファイル（_test.go と .git・testdata・node_modules・vendor を除く）で、
+// checkPlaceCopies は root の下の Go のファイル（_test.go と .git・testdata・node_modules・vendor・入れ子の repo や worktree を除く）で、
 // CheckPlaces の glob と同じ文字列の定数（文字列の足し算で組んだものも）が書かれた所を「ファイル:行」で返す。
 func checkPlaceCopies(t *testing.T, root string) map[string][]string {
 	t.Helper()
@@ -27,6 +27,9 @@ func checkPlaceCopies(t *testing.T, root string) map[string][]string {
 			name := d.Name()
 			if p != root && (name == ".git" || name == "testdata" || name == "node_modules" || name == "vendor") {
 				return filepath.SkipDir
+			}
+			if _, err := os.Lstat(filepath.Join(p, ".git")); p != root && err == nil {
+				return filepath.SkipDir // 入れ子の repo・worktree は別の木
 			}
 			return nil
 		}
@@ -97,7 +100,7 @@ func TestCheckPlacesDefinedOnlyHere(t *testing.T) {
 	}
 }
 
-// 写しの探し方の自己確認: 別のファイルの写しを、生の文字列・足し算・括弧の形でも見つけ、別の文字列は数えない。
+// 写しの探し方の自己確認: 別のファイルの写しを、生の文字列・足し算・括弧の形でも見つけ、別の文字列・テスト・入れ子の worktree は数えない。
 func TestCheckPlaceCopiesFindsCopies(t *testing.T) {
 	root := t.TempDir()
 	src := "package x\n\nvar a = []string{`tests/**`, \"tray/\" + (\"test/**\"), \"tray/package.json\", \"tests/*\"}\n"
@@ -108,6 +111,16 @@ func TestCheckPlaceCopiesFindsCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "cmd", "x", "x_test.go"), []byte("package x\n\nvar b = \"tests/**\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, ".claude", "worktrees", "w")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "y.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	hits := checkPlaceCopies(t, root)
