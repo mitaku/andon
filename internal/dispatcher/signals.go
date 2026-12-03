@@ -25,7 +25,7 @@ func (p *project) signals(at time.Time) {
 		return
 	}
 	if until, err := time.Parse(time.RFC3339, p.st.GHReset); err != nil || !at.Before(until) {
-		if out, _, err := p.andon("", "signal", "collect", "--due", "--project", slug); err != nil {
+		if out, _, err := p.andon("signal", "collect", "--due", "--project", slug); err != nil {
 			p.logf("andon signal collect が通らない（その組は every 分のあとに読み直す）: %v %s", err, oneLine(out))
 		}
 	}
@@ -46,7 +46,7 @@ func (p *project) signals(at time.Time) {
 		return
 	}
 	for _, r := range todo {
-		if _, _, err := p.andon("", "signal", "mark-delivered", "--project", slug, r.Fingerprint, strconv.Itoa(r.Episodes)); err != nil {
+		if _, _, err := p.andon("signal", "mark-delivered", "--project", slug, r.Fingerprint, strconv.Itoa(r.Episodes)); err != nil {
 			p.logf("信号 %s を届けたと書けない（次の巡で積み直す）: %v", r.Key, err)
 		}
 	}

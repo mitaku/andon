@@ -16,7 +16,7 @@ func (p *project) humanMerge(t ledger.Issue, rep *contract.Report) {
 		return
 	}
 	id := t.Str("id")
-	out, _, err := p.andon("", "issue", "settle", id)
+	out, _, err := p.andon("issue", "settle", id)
 	var res contract.Settle
 	if err == nil {
 		err = json.Unmarshal([]byte(out), &res)

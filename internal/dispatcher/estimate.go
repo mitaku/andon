@@ -116,7 +116,7 @@ func signs(wt, from string, est int, now time.Time) []string {
 		return nil
 	}
 	git := func(args ...string) (string, bool) {
-		out, _, err := run("", nil, "", "git", append([]string{"-C", wt}, args...)...)
+		out, _, err := run("", nil, "git", append([]string{"-C", wt}, args...)...)
 		return strings.TrimSpace(out), err == nil
 	}
 	var s []string

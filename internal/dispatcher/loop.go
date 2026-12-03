@@ -189,7 +189,7 @@ func detachedAt(repo, wt, commit string) bool {
 	if fi, lerr := os.Lstat(wt); err != nil || wt == "" || lerr != nil || !fi.IsDir() {
 		return false
 	}
-	out, _, err := run("", nil, "", "git", "-C", dir, "worktree", "list", "--porcelain")
+	out, _, err := run("", nil, "git", "-C", dir, "worktree", "list", "--porcelain")
 	if err != nil {
 		return false
 	}
@@ -214,7 +214,7 @@ func (p *project) startLedger(rev, addr, wt string) error {
 	if wt == "" {
 		return fmt.Errorf("%s の detached worktree が分からない", rev)
 	}
-	_, _, err := run(wt, []string{"KANBAN_ROOT=" + p.l.Root, "HC_TERMINAL_ID=" + addr}, "", ledger.CLI, "start", rev)
+	_, _, err := run(wt, []string{"KANBAN_ROOT=" + p.l.Root, "HC_TERMINAL_ID=" + addr}, ledger.CLI, "start", rev)
 	return err
 }
 
@@ -290,13 +290,13 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		if _, err := os.Lstat(wt); err == nil {
 			return "detached worktree の置き場がもうある: " + wt, true
 		}
-		if _, _, err := run("", nil, "", "git", "-C", dir, "fetch", "-q", "https://github.com/"+owner+"/"+name, rr.Commit); err != nil {
+		if _, _, err := run("", nil, "git", "-C", dir, "fetch", "-q", "https://github.com/"+owner+"/"+name, rr.Commit); err != nil {
 			return "PR の head を fetch できない: " + err.Error(), false
 		}
 		if err := spawn.MakeWorktreeDir(wt); err != nil {
 			return err.Error(), false
 		}
-		if _, _, err := run("", nil, "", "git", "-C", dir, "worktree", "add", "-q", "--detach", wt, rr.Commit); err != nil {
+		if _, _, err := run("", nil, "git", "-C", dir, "worktree", "add", "-q", "--detach", wt, rr.Commit); err != nil {
 			return "detached worktree を作れない: " + err.Error(), false
 		}
 		r.Worktree = wt
@@ -371,7 +371,7 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 			p.logf("%s の %s start に失敗（端末 %s は起きている）: %v", rev, ledger.CLI, r.Address, err)
 		}
 	}
-	if _, _, err := run("", nil, "", "hc", "send", r.Address, spawn.Mark(spawn.FromDispatcher, msg)); err != nil {
+	if _, _, err := run("", nil, "hc", "send", r.Address, spawn.Mark(spawn.FromDispatcher, msg)); err != nil {
 		return fmt.Sprintf("%s（%s）に最初のメッセージを送れない: %v（次の見回りで送り直す）", rev, r.Address, err), false
 	}
 	return "", false
@@ -400,7 +400,7 @@ func (p *project) runReviewer(t ledger.Issue, rev, title, profile, how, worktree
 	if line := tools.Satisfy(worktree); line != "" {
 		p.logf("%s: %s", rev, line)
 	}
-	out, _, err := run("", nil, "", "hc", append(args, "--cwd", filepath.Join(p.l.Dir, "issues", rev), profile, p.reviewerFirst(rev))...)
+	out, _, err := run("", nil, "hc", append(args, "--cwd", filepath.Join(p.l.Dir, "issues", rev), profile, p.reviewerFirst(rev))...)
 	if err == nil && (json.Unmarshal([]byte(out), &started) != nil || started.Address == "") {
 		err = fmt.Errorf("hc run の出力が読めない: %q", strings.TrimSpace(out))
 	}
@@ -424,7 +424,7 @@ func workerPlace(agent string) []string {
 	if agent == "" {
 		return nil
 	}
-	out, _, err := run("", nil, "", "hc", "get", agent, "--json")
+	out, _, err := run("", nil, "hc", "get", agent, "--json")
 	var term struct {
 		Labels map[string]string `json:"labels"`
 	}
@@ -536,7 +536,7 @@ type span struct {
 // 前の回の範囲に前の課題の commit を混ぜない。
 func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	git := func(args ...string) (string, int, error) {
-		return run("", nil, "", "git", append([]string{"-C", dir}, args...)...)
+		return run("", nil, "git", append([]string{"-C", dir}, args...)...)
 	}
 	ancestor := func() int {
 		_, code, err := git("merge-base", "--is-ancestor", prev, commit)
@@ -562,7 +562,7 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 		sp.Old, sp.New = oldFrom, newFrom
 		return sp
 	}
-	out, _, err := run("", nil, "", "gh", "pr", "view", pr, "--json", "baseRefOid", "-q", ".baseRefOid")
+	out, _, err := run("", nil, "gh", "pr", "view", pr, "--json", "baseRefOid", "-q", ".baseRefOid")
 	base := strings.TrimSpace(out)
 	if err != nil || !contract.IsSHA(base) {
 		return sp
@@ -637,7 +637,7 @@ func (p *project) merge(t ledger.Issue) {
 		return
 	}
 	p.st.GHReset = ""
-	out, _, err := p.andon("", "issue", "merge", id)
+	out, _, err := p.andon("issue", "merge", id)
 	var res contract.Merge
 	if err == nil {
 		err = json.Unmarshal([]byte(out), &res)
@@ -674,7 +674,7 @@ func (p *project) merge(t ledger.Issue) {
 // secondary rate limit の Retry-After は gh の失敗の出力に出ないので読めない。wait は GitHub の案内どおり1分から、続けて上限で落ちるたびに倍にする（呼び手の GHWait）。
 func ghReset(now time.Time, wait int) time.Time {
 	reset := now.Add(time.Duration(wait) * time.Minute)
-	out, _, err := run("", nil, "", "gh", "api", "rate_limit")
+	out, _, err := run("", nil, "gh", "api", "rate_limit")
 	var v struct {
 		Resources map[string]struct {
 			Remaining int   `json:"remaining"`

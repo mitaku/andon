@@ -171,7 +171,7 @@ func (p *project) collectOutcome(id string, t ledger.Issue) (*Outcome, error) {
 		if !ok {
 			return nil, fmt.Errorf("report.json の pr が読めない: %s", rep.PR)
 		}
-		out, _, err := run("", nil, "", "gh", "pr", "view", number, "--repo", owner+"/"+name, "--json", "state,mergeCommit,mergedAt")
+		out, _, err := run("", nil, "gh", "pr", "view", number, "--repo", owner+"/"+name, "--json", "state,mergeCommit,mergedAt")
 		if err != nil {
 			return nil, err
 		}

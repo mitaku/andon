@@ -32,7 +32,7 @@ func (p *project) impact(id string) bool {
 		p.notify(id, "impact", map[string]any{"pr": rep.PR, "error": clean(why, 200)})
 		return true
 	}
-	out, code, err := p.andon("", "issue", "impact", id)
+	out, code, err := p.andon("issue", "impact", id)
 	switch {
 	case code == 4:
 		p.logf("%s の PR はマージされていないので影響を見ない（マージせずにやめた課題）", id)

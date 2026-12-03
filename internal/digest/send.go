@@ -224,7 +224,7 @@ func Send(env Env, id string) (string, error) {
 		}
 	}
 	if !files.OK || toSend {
-		u, p, perr := placeLocal(env, in, report)
+		u, p, perr := placeLocal(env, report)
 		*files = Destination{Kind: kindFiles, At: now, OK: perr == nil, URL: u, Path: p}
 		if perr != nil {
 			files.Error = oneLine(perr.Error())
@@ -301,7 +301,7 @@ func Send(env Env, id string) (string, error) {
 
 // placeLocal は照らした中身そのもの（digest.html を読み直さない）をローカルの tray に送り、その URL を返す。
 // ローカルの tray に届かなければ、andon file publish と同じく files/ に置き、セルの repo からのパスを返す（ADR-0064 決めたこと 8）。
-func placeLocal(env Env, in *Input, r tray.Report) (url, path string, err error) {
+func placeLocal(env Env, r tray.Report) (url, path string, err error) {
 	d := tray.Send(r, nil)
 	if d.Local != nil {
 		return d.Local.URL, "", nil

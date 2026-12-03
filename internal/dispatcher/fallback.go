@@ -38,7 +38,7 @@ func (p *project) fallback(t ledger.Issue, agent string) bool {
 		return false
 	}
 	for _, args := range [][]string{{"kill", agent}, {"rm", agent}} {
-		if _, _, err := run("", nil, "", "hc", args...); err != nil {
+		if _, _, err := run("", nil, "hc", args...); err != nil {
 			p.logf("%s のレビュアー %s を片付けられない（起動し直さない）: %v", rev, agent, err)
 			return false
 		}
@@ -56,7 +56,7 @@ func (p *project) fallback(t ledger.Issue, agent string) bool {
 	// session は新しい端末のもの（Codex 系は空にして消す。resume が記録から引く）
 	if _, err := p.l.Run("", "set", rev, "agent="+started.Address, "session="+session); err != nil {
 		for _, args := range [][]string{{"kill", started.Address}, {"rm", started.Address}} {
-			if _, _, kerr := run("", nil, "", "hc", args...); kerr != nil {
+			if _, _, kerr := run("", nil, "hc", args...); kerr != nil {
 				p.logf("%s の起動し直した端末 %s を片付けられない: %v", rev, started.Address, kerr)
 			}
 		}

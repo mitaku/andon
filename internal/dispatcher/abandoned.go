@@ -123,7 +123,7 @@ func (p *project) mergedState(id string) string {
 		p.logf("%s の report.json の pr が読めない（待つ相手がマージされたか確かめられない）: %s", id, rep.PR)
 		return mergedUnsure
 	}
-	out, _, err := run("", nil, "", "gh", "pr", "view", number, "--repo", owner+"/"+name, "--json", "state,mergeCommit,mergedAt")
+	out, _, err := run("", nil, "gh", "pr", "view", number, "--repo", owner+"/"+name, "--json", "state,mergeCommit,mergedAt")
 	var v prState
 	if err == nil {
 		err = json.Unmarshal([]byte(out), &v)
