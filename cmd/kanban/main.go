@@ -30,7 +30,9 @@ const help = `kanban: a project's work ledger in kanban/ (format 3; one folder p
   kanban list [--status s] [--repo r] [--all] [--json]
   kanban ready [--repo r] [--json]          todo/queued with nothing left to wait for (and no not_before ahead)
   kanban show <id> [--json]
-  kanban start <id> [--force] [--repo r]    doing; agent from $HC_TERMINAL_ID; branch and worktree from git
+  kanban start <id> [--force] [--repo r] [--worktree dir]
+                                            doing; agent from $HC_TERMINAL_ID; branch and worktree from git
+                                            in dir (the current checkout without --worktree)
   kanban set <id> key=value … [--force]     empty value removes the key; after/links take a,b;
                                             status=done checks and frees what done does;
                                             status=review checks what review does
@@ -619,6 +621,11 @@ func cmdStart(e env, a args) error {
 	if err != nil {
 		return err
 	}
+	if a.has("worktree") {
+		if e.cwd, err = startWorktree(e.cwd, a.flags["worktree"]); err != nil {
+			return err
+		}
+	}
 	repo, err := taskRepo(e, a, cfg)
 	if err != nil {
 		return err
@@ -683,6 +690,21 @@ func cmdStart(e env, a args) error {
 	e.out(a, t.json(), text)
 	printFired(e, a, f)
 	return nil
+}
+
+// startWorktree is the checkout kanban start reads with --worktree dir: branch, worktree and repo come from
+// git in dir instead of the current folder. dir must be a git checkout; a relative dir is from cwd.
+func startWorktree(cwd, dir string) (string, error) {
+	if dir == "" {
+		return "", fail("--worktree needs a folder")
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(cwd, dir)
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() || git(dir, "rev-parse", "--show-toplevel") == "" {
+		return "", fail("--worktree %s is not a git checkout", dir)
+	}
+	return dir, nil
 }
 
 func cmdSet(e env, a args) error {

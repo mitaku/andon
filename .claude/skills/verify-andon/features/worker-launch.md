@@ -12,6 +12,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 見るファイル: `internal/issue/resume.go`、`internal/spawn/spawn.go`
 - `wl-review-brief` 当てたあとに dispatcher が起動したレビュアー（`role` が `reviewer`、`launch` が `start`）の課題の依頼書が、対象の repo の `REVIEW.md` を先に読む指示を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/loop.go`
+- `wl-review-start` 当てたあとに dispatcher が起動したレビュアーの課題が、レビュアーの端末の名前で `doing` に入る。kanban の `worktree` は PR の head の detached worktree（`<slug>-<元の課題>-r<回>`）のままで、`branch` を持たない（dispatcher は `kanban start` に detached worktree を `--worktree` で渡し、自分の cwd の checkout を読ませない）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `cmd/kanban/main.go`、`internal/dispatcher/loop.go`
 - `wl-first-turn` 起動した担当が、最初の turn で依頼書を読んで動き出し、課題に書く（テンプレート・skill・`--append-system-prompt-file` の効き）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/templates/`、`package/skills/worker/`、`package/.claude-plugin/`、`package/settings.json`
 
@@ -71,6 +73,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh worker-launch <検証する commit>` を打つ。セルの本物の `projects/*/kanban/issues/*/library/launches.jsonl` を読むだけで、何も起動しない。
 - **記録を読む。** `wl-record` の行に、当てたあとの起動が1行ずつ（課題・役・`package.commit`・`package.drift`）出る。全部の `package.commit` が当てた commit で、`ok   wl-record` が見えれば動いた。
 - **端末を読む。** `wl-terminal` の行に、動いている端末の `hc get` のラベルが出る。`ok   wl-terminal` が見えれば動いた。
+- **レビュアーの kanban を読む（`wl-review-start`）。** 検証の担当は自分でレビュアーを起動しない。当てたあとに dispatcher が起動したレビュアー（`wl-record` の行で `role` が `reviewer`、`launch` が `start` の課題）ごとに、`kanban show <レビュアーの課題> --json` と `jq -c 'select(.id == "<レビュアーの課題>" and .change.status == "doing")' <kanban>/log.jsonl` を読む。`log.jsonl` に `change.agent` が起動の記録の `terminal` と同じ行があり、`issue.yaml` の `worktree` が `<slug>-<元の課題>-r<回>` で終わり、`branch` が無ければ動いた。`status` が `todo` のまま残るか、`branch` がある（dispatcher の cwd の checkout の branch を書いた）なら壊れ。当てたあとにレビュアーが起動していなければ未確認と書き、報告の `## Next` に「`Review: on` の課題のレビューが起動したあとで読み直す」と書く。
 - **レビュアーの依頼書を読む。** `wl-review-brief` の行に、当てたあとに起動したレビュアーの課題ごとに、依頼書に `REVIEW.md` を読む指示があるかが出る。`ok   wl-review-brief` が見えれば動いた。当てたあとにレビュアーが起動していなければ `note wl-review-brief` が出て、この細かい機能は未確認（ほかの行は確かめてある）。報告の `## Next` に「`Review: on` の課題のレビューが起動したあとで打ち直す」と書く。
 - **resume の最初のメッセージを読む（`wl-resume`）。** 同じ `drive.sh` の出力の `wl-resume` の行を読む。道は、当てたあとの `launch` が `resume` の起動ごとに最初のメッセージを読む。Claude Code の担当は、起動の記録の `session` のセッションの記録（`<CLAUDE_CONFIG_DIR>/projects/*/<session>.jsonl`）から、起動の `at` から同じ課題の次の起動か次に当てた時刻の前までの、最初のオーナーの印（`origin.kind` が `human`）の user の文を読む。貼った文の包みを外した文の頭か最後の段落の頭が `[resume] ` なら印つき（製品の `spawn.Marked` と振り返りの見分け方と同じ）。セッションの記録が読めないとき（Codex など）は、`hc read <address> --lines 5000` の画面の、その課題の「課題 `<slug>/<id>` の続き」の行が全部印つきかを参考に出すだけで、その起動は未確認にする。`ok   wl-resume` が見えれば動いた。`FAIL wl-resume` はセッションの記録の最初のメッセージに印が無いもので、壊れ。当てたあとの resume の起動が無いか、どれも確かめられなければ `note wl-resume` を出して終了コード 3（未確認）で終わる（`wl-record` と `wl-terminal` の行は確かめてある）。報告の `## Next` に「担当を `andon issue resume` で起動し直したあとで打ち直す」と書く。
 - **最初の turn を読む（`wl-first-turn`）。** 検証の担当は自分で起動しない。当てたあとに Chief of Staff が起動した担当（`wl-record` に出た端末）のうち `role` が `worker`、`launch` が `start` のものを `hc read <address>` で読み、依頼書のパスの入った最初のメッセージのあとに turn が進んだことを確かめる。担当が課題に書いたことは kanban の履歴で読む。`jq -c 'select(.id == "<id>" and .by == "terminal:<address>" and .at >= "<起動の at>" and .change.status != "doing")' <kanban>/log.jsonl` に行（`report`・`ask`・`status: review` など）が1行以上あり、`<kanban>/issues/<id>/library/report.json` の `plan` が1件以上あれば、担当が skill に従って依頼書を読んで動いた。`plan` は worker skill の計画の写しで、Stop フック（`andon issue stop-check`）は報告を促すが `plan` は促さない。報告の行だけで `plan` が無ければ、skill が効いた証拠にならないので未確認と書く。`doing` の行は数えない（start が担当の端末の名前で打った行で、担当は `doing` を見て `kanban start` を打たない。worker skill §1 の 4）。1行も無ければ、まだ最初の報告の前なので未確認と書き、壊れに数えない。起動したばかりの端末が無ければ、報告の `## Next` に「試しの課題を1件起動する」と書く。
@@ -149,6 +152,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `internal/issue/start.go`
 - `internal/issue/resume.go`
 - `internal/issue/create.go`
+- `cmd/kanban/main.go`
 - `internal/ledger/ledger.go`
 - `package/skills/chief-of-staff/playbooks/brief.md`
 - `package/skills/chief-of-staff/playbooks/cut.md`
@@ -182,6 +186,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `go test ./internal/chiefengineer/`（design start が出た場所の手前に出す次の1手の行）
 - `tests/andon-chief-of-staff.sh`
 - `go test ./internal/issue/ ./internal/launch/`
+- `go test ./cmd/kanban/`（`kanban start --worktree` が、その worktree の中で打った `kanban start` と同じ値を書き、checkout でない置き場を断る）
+- `go test ./internal/dispatcher/`（レビュアーの `kanban start` に detached worktree を `--worktree` で渡す）
 
 ## 落とし穴
 
