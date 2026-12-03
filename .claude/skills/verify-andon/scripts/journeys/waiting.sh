@@ -235,8 +235,8 @@ grep -q '、予約済み 1、' "$tmp/step.out" && grep -qF '。予約済み（20
 rm -f "$tmp/project/kanban/issues/$sp/library/reserved.json"
 
 # ow-behind: 前の PR 待ちの担当の課題（今の回の gate の記録が behind の review の課題と、今の回の記録がまだ無い信じられる積んだ review の課題）は、
-# slots.working にも slots.waiting にも数えず slots.behind に数え、items に行を足さない（ADR-0067 決めたこと 10）。課題を 1 つずつ動かし、
-# 1 つ前の枠と比べる
+# slots.working にも slots.waiting にも数えず slots.behind に数え、items に行を足さない（ADR-0067 決めたこと 10）。internal/waiting/waiting.go の
+# behind と internal/ledger/stacked.go の Stacked の分岐ごとに課題を 1 つずつ動かし、1 つ前の枠と比べる
 bslots() { # bslots <見出し>: andon waiting list --json を打ち、枠の数と行の課題を 1 行の JSON で出す（打てなければ空）
   step "ow-behind: $1" "$andon" waiting list --json >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
   sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
@@ -246,45 +246,96 @@ moved() { # moved <前> <後> <working の差> <behind の差>: 枠が差のと�
   [ -n "$1" ] && [ -n "$2" ] && jq -e --argjson p "$1" --argjson w "$3" --argjson b "$4" \
     '.working == $p.working + $w and .behind == $p.behind + $b and .waiting == $p.waiting' <<<"$2" >/dev/null
 }
-breview() { # breview <課題> <担当の端末>: 担当の端末で review に入れ、報告（report.json）を置く
+bhd=2222222222222222222222222222222222222222 bho=3333333333333333333333333333333333333333
+breview() { # breview <課題> <担当の端末>: 担当の端末で review に入れ、報告（report.json。commit は $bhd）を置く
   env HC_TERMINAL_ID="$2" "$kanban" start "$1" >/dev/null && env HC_TERMINAL_ID="$2" "$kanban" review "$1" >/dev/null \
     && mkdir -p "$tmp/project/kanban/issues/$1/library/gate" \
     && jq -n --arg c "$bhd" '{commit: $c, pr: "https://github.com/example/app/pull/9"}' >"$tmp/project/kanban/issues/$1/library/report.json" \
     || fail "ow-behind: $1 を review に入れられない"
 }
-bhd=2222222222222222222222222222222222222222
+bput() { # bput <課題> <head> <decision>: 今の時刻の gate の記録を置く
+  jq -n --arg h "$2" --arg d "$3" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{head: $h, at: $at, decision: $d, reasons: ["前の課題 V-0001 の PR がまだ main に入っていない"], merged: false}' \
+    >"$tmp/project/kanban/issues/$1/library/gate/$2.json"
+}
+bset() { # bset <端末> <課題> <key=value>…: 端末で予約キーを書く
+  local t=$1; shift
+  env HC_TERMINAL_ID="$t" "$kanban" set "$@" >/dev/null || fail "ow-behind: 端末 $t が $1 に ${*:2} を書けない"
+}
+# 記録で決まる課題 ba: 今の回の behind → doing に戻す → review に入れ直して前の回にする
 ba=$("$kanban" add "$run の前の PR 待ちの課題" --profile claude --repo github.com/example/app)
 breview "$ba" tw5
 b0=$(bslots "$ba を記録の無い review に入れて打つ")
-sleep 1
-jq -n --arg h "$bhd" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{head: $h, at: $at, decision: "behind", reasons: ["前の課題 V-0001 の PR がまだ main に入っていない"], merged: false}' \
-  >"$tmp/project/kanban/issues/$ba/library/gate/$bhd.json"
+sleep 1; bput "$ba" "$bhd" behind
 b1=$(bslots "$ba に今の回の behind の記録を置いて打つ")
-sleep 1
-env HC_TERMINAL_ID=tw5 "$kanban" start "$ba" >/dev/null && env HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
-b2=$(bslots "$ba を review に入れ直し、behind の記録を前の回にして打つ")
+env HC_TERMINAL_ID=tw5 "$kanban" start "$ba" >/dev/null || fail "ow-behind: $ba を doing に戻せない"
+b2=$(bslots "$ba を doing に戻して打つ")
+sleep 1; env HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
+b3=$(bslots "$ba を review に入れ直し、behind の記録を前の回にして打つ")
+# 読む記録で決まる課題 bc: 報告の commit と違う head の behind の記録 → 報告を消して報告の commit の behind の記録
+bc=$("$kanban" add "$run の別の head の記録を持つ課題" --profile claude --repo github.com/example/app)
+breview "$bc" tw8
+b4=$(bslots "$bc を記録の無い review に入れて打つ")
+sleep 1; bput "$bc" "$bho" behind
+b5=$(bslots "$bc に報告の commit と違う head の behind の記録を置いて打つ")
+rm -f "$tmp/project/kanban/issues/$bc/library/report.json"; bput "$bc" "$bhd" behind
+b6=$(bslots "$bc の報告を消し、behind の記録を置いて打つ")
+# 積んだ課題 bs: Chief of Staff（tc）が積む印を書く → base を commit でない値に → on を自分に → 戻して今の回の fix の記録を置く
 bs=$("$kanban" add "$run の積んだ課題" --profile claude --repo github.com/example/app)
 breview "$bs" tw6
-b3=$(bslots "$bs を積む印の無い review に入れて打つ")
-"$kanban" set "$bs" "stacked_on=$sp" "stacked_base=$bhd" >/dev/null || fail "ow-behind: Chief of Staff（tc）が $bs に積む印を書けない"
-b4=$(bslots "Chief of Staff が $bs に積む印を書いて打つ")
-bt=$("$kanban" add "$run の担当が積む印を書いた課題" --profile claude --repo github.com/example/app)
+b7=$(bslots "$bs を積む印の無い review に入れて打つ")
+bset tc "$bs" "stacked_on=$sp" "stacked_base=$bhd"
+b8=$(bslots "Chief of Staff が $bs に積む印を書いて打つ")
+bset tc "$bs" stacked_base=not-a-commit
+b9=$(bslots "Chief of Staff が $bs の stacked_base を commit でない値にして打つ")
+bset tc "$bs" "stacked_base=$bhd" "stacked_on=$bs"
+b10=$(bslots "Chief of Staff が $bs の stacked_on を $bs 自身にして打つ")
+bset tc "$bs" "stacked_on=$sp"
+b11=$(bslots "Chief of Staff が $bs の stacked_on を $sp に戻して打つ")
+sleep 1; bput "$bs" "$bhd" fix
+b12=$(bslots "$bs に今の回の fix の記録を置いて打つ")
+# 積む印の書き手で決まる課題 bt: Chief of Staff が書く → 担当の端末が stacked_base を書き直す → Chief of Staff が戻す → 担当の端末が stacked_on を書き直す
+bt=$("$kanban" add "$run の担当が積む印を書き直した課題" --profile claude --repo github.com/example/app)
 breview "$bt" tw7
-b5=$(bslots "$bt を積む印の無い review に入れて打つ")
-env HC_TERMINAL_ID=tw7 "$kanban" set "$bt" "stacked_on=$sp" "stacked_base=$bhd" >/dev/null || fail "ow-behind: 担当の端末 tw7 が $bt に積む印を書けない"
-b6=$(bslots "担当の端末が $bt に積む印を書いて打つ")
-for b in "$b0" "$b1" "$b2" "$b3" "$b4" "$b5" "$b6"; do echo "  slots: ${b:-打てない}"; done
+b13=$(bslots "$bt を積む印の無い review に入れて打つ")
+bset tc "$bt" "stacked_on=$sp" "stacked_base=$bhd"
+b14=$(bslots "Chief of Staff が $bt に積む印を書いて打つ")
+bset tw7 "$bt" "stacked_base=$bho"
+b15=$(bslots "担当の端末 tw7 が $bt の stacked_base を書き直して打つ")
+bset tc "$bt" "stacked_base=$bhd"
+b16=$(bslots "Chief of Staff が $bt の stacked_base を書き直して打つ")
+bset tw7 "$bt" "stacked_on=$p1"
+b17=$(bslots "担当の端末 tw7 が $bt の stacked_on を書き直して打つ")
+n=0; for b in "$b0" "$b1" "$b2" "$b3" "$b4" "$b5" "$b6" "$b7" "$b8" "$b9" "$b10" "$b11" "$b12" "$b13" "$b14" "$b15" "$b16" "$b17"; do
+  echo "  slots $n: ${b:-打てない}"; n=$((n + 1))
+done
 moved "$b0" "$b1" -1 1 && ok "ow-behind: 今の回の gate の記録が behind の $ba を、slots.working から外して slots.behind に数え、オーナー待ちは変わらない" \
   || fail "ow-behind: 今の回の behind の記録の課題を slots.behind に数えないか、working から外さないか、オーナー待ちに数える"
 [ -n "$b1" ] && jq -e --arg a "$ba" '.ids | index($a) == null' <<<"$b1" >/dev/null \
   && ok "ow-behind: 前の PR 待ちの $ba に、items の行（マージの依頼）を足さない" \
   || fail "ow-behind: 前の PR 待ちの課題に items の行を足す"
-moved "$b1" "$b2" 1 -1 && ok "ow-behind: review に入れ直した $ba の前の回の behind の記録は数えず、slots.working に戻す" \
+moved "$b1" "$b2" 1 -1 && ok "ow-behind: doing に戻した $ba は、今の回の behind の記録があっても slots.working に数える" \
+  || fail "ow-behind: review にいない課題を behind の記録で slots.behind に数える"
+moved "$b2" "$b3" 0 0 && ok "ow-behind: review に入れ直した $ba の前の回の behind の記録は数えず、slots.working のまま" \
   || fail "ow-behind: 前の回の behind の記録で slots.behind に数える"
-moved "$b3" "$b4" -1 1 && ok "ow-behind: 今の回の記録がまだ無い、Chief of Staff が積む印を書いた $bs を slots.behind に数える" \
+moved "$b4" "$b5" 0 0 && ok "ow-behind: 報告の commit と違う head の behind の記録は読まず、$bc は slots.working のまま" \
+  || fail "ow-behind: 報告の commit と違う head の behind の記録で slots.behind に数える"
+moved "$b5" "$b6" 0 0 && ok "ow-behind: 報告（report.json）の無い $bc は、behind の記録があっても slots.working のまま" \
+  || fail "ow-behind: 報告の無い課題を behind の記録で slots.behind に数える"
+moved "$b7" "$b8" -1 1 && ok "ow-behind: 今の回の記録がまだ無い、Chief of Staff が積む印を書いた $bs を slots.behind に数える" \
   || fail "ow-behind: 今の回の記録が無い信じられる積んだ課題を slots.behind に数えない"
-moved "$b5" "$b6" 0 0 && ok "ow-behind: 担当の端末が積む印を書いた $bt は、積んだ課題と信じず slots.behind に数えない" \
-  || fail "ow-behind: Chief of Staff でない端末が積む印を書いた課題を slots.behind に数える"
+moved "$b8" "$b9" 1 -1 && ok "ow-behind: stacked_base が 40 桁の commit でない $bs は、積んだ課題と信じず slots.working に数える" \
+  || fail "ow-behind: stacked_base が commit でない積む印を信じる"
+moved "$b9" "$b10" 0 0 && ok "ow-behind: stacked_on が課題自身の $bs は、積んだ課題と信じず slots.working のまま" \
+  || fail "ow-behind: stacked_on が課題自身の積む印を信じる"
+moved "$b10" "$b11" -1 1 && moved "$b11" "$b12" 1 -1 \
+  && ok "ow-behind: 積んだ $bs も、今の回の gate の記録（fix）があればその判定で決め、slots.working に戻す" \
+  || fail "ow-behind: 積んだ課題を、今の回の fix の記録があっても slots.behind に数える"
+moved "$b13" "$b14" -1 1 && moved "$b14" "$b15" 1 -1 \
+  && ok "ow-behind: 担当の端末が stacked_base を書き直した $bt は、積んだ課題と信じず slots.working に数える" \
+  || fail "ow-behind: Chief of Staff でない端末が書き直した stacked_base を信じる"
+moved "$b15" "$b16" -1 1 && moved "$b16" "$b17" 1 -1 \
+  && ok "ow-behind: 担当の端末が stacked_on を書き直した $bt は、積んだ課題と信じず slots.working に数える" \
+  || fail "ow-behind: Chief of Staff でない端末が書き直した stacked_on を信じる"
 
 # ow-anywhere: どこで打っても読む。一時のセルにプロジェクト2つ（x・y）と1つ（solo）を作り、KANBAN_ROOT を外して打つ
 c2=$tmp/cell2 c1=$tmp/cell1

@@ -18,14 +18,16 @@
 - `ms-estimate` `--json` の `issues[]` で、Chief of Staff が見込み大を書いた課題の `estimate_minutes` が 90 になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/ledger/worked.go`、`internal/measure/estimate.go`、`schema/measure.schema.json`、`schema/issue-keys.schema.json`
   - 照らす条件 1: `internal/ledger/worked.go` の `EstimateMinutes`。見込みの段 large を 90 分と数える
-- `ms-behind` 片付いた課題に gate の記録を置いて `--json` を打ち直すと、差し戻しの率（効率の節の `efficiency.gate` とプロファイルごとの節の `profiles[].gate`）は、前の PR 待ち（`behind`）の記録と、載せ替えを頼む直し（`restack: true` の `fix`）の記録を数えず、印の無い `fix` は記録と `fix` に数える（ADR-0067 受け入れ条件 15）。見る道: 検証の担当だけ。
+- `ms-behind` 片付いた課題に gate の記録を置いて `--json` を打ち直すと、差し戻しの率（効率の節の `efficiency.gate` とプロファイルごとの節の `profiles[].gate`）は、前の PR 待ち（`behind`）の記録と、載せ替えを頼む直し（`restack: true` の `fix`）の記録と、取り込みの形の head で前の判定を引き継いだ記録（`carried_from`）を数えず、印の無い `fix` は記録と `fix` に数える（ADR-0067 受け入れ条件 15・ADR-0068 決めたこと 8）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/measure.go`、`internal/measure/breakdown.go`
   - 照らす条件 1: `internal/measure/measure.go` の `Measure`。効率の節の gate の数えに、前の PR 待ち（behind）の記録を数えない
   - 照らす条件 2: `internal/measure/measure.go` の `Measure`。効率の節の gate の数えに、載せ替えを頼む直し（restack の fix）の記録を数えない
   - 照らす条件 3: `internal/measure/measure.go` の `Measure`。効率の節の gate の数えに、印の無い fix を記録と fix に 1 件ずつ数える
-  - 照らす条件 4: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、前の PR 待ち（behind）の記録を数えない
-  - 照らす条件 5: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、載せ替えを頼む直し（restack の fix）の記録を数えない
-  - 照らす条件 6: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、印の無い fix を記録と fix に 1 件ずつ数える
+  - 照らす条件 4: `internal/measure/measure.go` の `Measure`。効率の節の gate の数えに、前の判定を引き継いだ記録（carried_from）を数えない
+  - 照らす条件 5: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、前の PR 待ち（behind）の記録を数えない
+  - 照らす条件 6: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、載せ替えを頼む直し（restack の fix）の記録を数えない
+  - 照らす条件 7: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、印の無い fix を記録と fix に 1 件ずつ数える
+  - 照らす条件 8: `internal/measure/breakdown.go` の `profiles`。プロファイルごとの節の gate の数えに、前の判定を引き継いだ記録（carried_from）を数えない
 - `ms-table` 人向けの表が「価値:」の行で始まる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/measure.go`
 - `ms-readonly` 打つ前と後で、kanban とセッションの記録が変わらない。見る道: 検証の担当だけ。
@@ -51,7 +53,7 @@
 - **見込みの分を読む。** 打つ前に、片付いた課題に Chief of Staff の端末 `tc` が `estimate=large` を書いてある。`ms-estimate` の行に `issues[]` が出る。片付いた課題の `estimate_minutes` が 90 で、`ok   ms-estimate` が見えれば動いた。
 - **表を読む。** `ms-table` の行に人向けの表が出る。先頭が「価値:」の行で、内訳の節とプロファイルの節と知識の節の行がある。`ok   ms-table` が見えれば動いた。
 - **書かないことを確かめる。** `ok   ms-readonly` が見えれば、打つ前と後で kanban とセッションの記録の sha256 が同じ。
-- **前の PR 待ちを数えない（`ms-behind`）。** 書かないことを確かめたあと、片付いた課題の `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix` の順に 1 つずつ置き、置くたびに `andon metrics show --json` を打つ。`ms-behind` の行に、4 回の効率の節とプロファイル `claude` の節の gate の数が出る。通した記録で両方が記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`ok   ms-behind` が 7 行見えれば動いた。
+- **前の PR 待ちを数えない（`ms-behind`）。** 書かないことを確かめたあと、片付いた課題の `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix`・前の判定を引き継いだ `fix`（`carried_from`）の順に 1 つずつ置き、置くたびに `andon metrics show --json` を打つ。`ms-behind` の行に、5 回の効率の節とプロファイル `claude` の節の gate の数が出る。通した記録で両方が記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`carried_from` の `fix` で変わらず、`ok   ms-behind` が 9 行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 
 ## 変えたら動かすパス

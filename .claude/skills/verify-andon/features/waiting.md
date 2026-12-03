@@ -14,13 +14,20 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/cli/cli.go`、`internal/cli/leaves.go`
 - `ow-slots` オーナー待ちの担当の課題が上限以上でも、動いている課題が上限より少なければ、`andon waiting list --json` の `slots.free` は上限から動いている課題の数を引いた正の数で、`slots` に `waiting_full` は無い。人が読む出力の枠の行にも、新しい課題を起動しないの文が無い。前の PR 待ちの課題の数え方は `ow-behind` が見る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`schema/waiting.schema.json`
-- `ow-behind` 今の回の gate の記録が `behind` の `review` の課題と、今の回の gate の記録がまだ無い信じられる積んだ `review` の課題は、`andon waiting list --json` で `slots.working` にも `slots.waiting` にも数えず `slots.behind` に数え、`items` に行を足さない。`review` に入れ直して前の回になった `behind` の記録と、Chief of Staff でない端末が書いた積む印は数えない（ADR-0067 決めたこと 10）。見る道: 検証の担当だけ。
+- `ow-behind` 今の回の gate の記録が `behind` の `review` の課題と、今の回の gate の記録がまだ無い信じられる積んだ `review` の課題は、`andon waiting list --json` で `slots.working` にも `slots.waiting` にも数えず `slots.behind` に数え、`items` に行を足さない。`review` にいない課題、前の回の記録、報告の commit と違う head の記録、報告の無い課題、今の回の記録がある積んだ課題の `fix`、形の違う積む印と Chief of Staff でない端末が書いた積む印では数えない（ADR-0067 決めたこと 10）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/ledger/stacked.go`
-  - 照らす条件 1: `internal/waiting/waiting.go` の `behind`。`review` にいて、今の回の gate の記録の判定が behind の課題を、`slots.working` から外して `slots.behind` に数える
+  - 照らす条件 1: `internal/waiting/waiting.go` の `behind`。今の回の gate の記録の判定が behind の課題を、`slots.working` から外して `slots.behind` に数える
   - 照らす条件 2: `internal/waiting/waiting.go` の `mergeItem`。前の PR 待ちの課題に、`items` の行（マージの依頼）を足さない
-  - 照らす条件 3: `internal/waiting/waiting.go` の `behind`。gate の記録が、課題が最後に `review` に入るより前なら、判定が behind でも `slots.behind` に数えない
-  - 照らす条件 4: `internal/waiting/waiting.go` の `behind`。今の回の gate の記録がまだ無い、信じられる積んだ `review` の課題を `slots.behind` に数える
-  - 照らす条件 5: `internal/ledger/stacked.go` の `Stacked`。積む印（`stacked_on`・`stacked_base`）を Chief of Staff でない端末が書いた課題は、積んだ課題と信じない
+  - 照らす条件 3: `internal/waiting/waiting.go` の `behind`。`review` にいない課題は、今の回の behind の記録があっても `slots.behind` に数えない
+  - 照らす条件 4: `internal/waiting/waiting.go` の `behind`。gate の記録が、課題が最後に `review` に入るより前なら、判定が behind でも `slots.behind` に数えない
+  - 照らす条件 5: `internal/waiting/waiting.go` の `gateRecord`。報告の commit の head の記録だけを読み、違う head の behind の記録では数えない
+  - 照らす条件 6: `internal/waiting/waiting.go` の `behind`。報告（`report.json`）の無い課題は、behind の記録があっても `slots.behind` に数えない
+  - 照らす条件 7: `internal/waiting/waiting.go` の `behind`。今の回の gate の記録がまだ無い、信じられる積んだ `review` の課題を `slots.behind` に数える
+  - 照らす条件 8: `internal/waiting/waiting.go` の `behind`。積んだ課題でも、今の回の gate の記録があればその判定で決め、`fix` なら `slots.behind` に数えない
+  - 照らす条件 9: `internal/ledger/stacked.go` の `Stacked`。`stacked_base` が 40 桁の commit でない積む印は信じない
+  - 照らす条件 10: `internal/ledger/stacked.go` の `Stacked`。`stacked_on` が課題自身の積む印は信じない
+  - 照らす条件 11: `internal/ledger/stacked.go` の `Stacked`。`stacked_base` を最後に書いたのが Chief of Staff でない端末なら信じない
+  - 照らす条件 12: `internal/ledger/stacked.go` の `Stacked`。`stacked_on` を最後に書いたのが Chief of Staff でない端末なら信じない
 - `ow-stackable` 前の課題が今の回の gate を通って `review` にいて、`after` の済んでいない相手がその1つだけの `queued` の担当の課題は、`andon waiting list --json` の `stackable` に `{id, on}` で出て、人が読む出力に「積める課題 N 件」の行が出る。待つ相手が2つ残る・前の課題が `doing`・止められている・今の回の gate の記録が無い・repo が違う課題は出ない（ADR-0067 決めたこと 4・6）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/stack.go`、`internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`schema/waiting.schema.json`
 - `ow-reserved` dispatcher が予約の控え（`library/reserved.json`）を置いた `review` の課題は、`andon waiting list --json` でマージの依頼の行が残って `reserved`（予約の時刻と列で待っているもの）を持ち、`slots.waiting` から `slots.reserved` に移り、`slots.working` は変わらない。人が読む出力は、枠の行に「予約済み N」、行に予約の時刻と待っているものを出す（ADR-0068 決めたこと 13）。見る道: 検証の担当だけ。
@@ -68,7 +75,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **枠の空きを読む。** `ow-slots` の行に、担当の課題 2 つを担当の端末 `tw1`・`tw2` で `doing` にして判断の問いを出したあとの `andon waiting list --json` の `slots` が出る。オーナー待ちが上限（既定の 2）以上で、`free` が上限から動いている数を引いた正の数で、続く `andon waiting list` の枠の行に新しい課題を起動しないの文が無ければ、`ok   ow-slots` が 2 行見えれば動いた。
 - **積める課題を読む。** `ow-stackable` の行に、前の課題を review にして今の回の gate の記録（approve）を置いたあとの `andon waiting list --json` の `stackable` が出る。積める課題が前の課題の上に出て、待つ相手が2つの課題が出なければ `ok   ow-stackable` が1行、人が読む出力に「積める課題 N 件」の行があればもう1行見える。
 - **予約済みを読む。** `ow-reserved` の行に、`ow-stackable` の積む先の課題（`review`・gate の approve）に予約の控えを置く前と後の `slots` と、その課題の行（`kind`・`reserved`）が出る。行が予約済み（`2026-11-21T05:00:00Z`・`order`）を持てば `ok   ow-reserved` が1行、`reserved` が 1 増えて `waiting` が 1 減り、`working` が変わらなければもう1行、人が読む出力の枠の行に「予約済み 1」と行に予約の時刻があればもう1行見える。
-- **前の PR 待ちを数える（`ow-behind`）。** `ow-reserved` のあとに、担当の端末 `tw5`・`tw6`・`tw7` で担当の課題を 1 つずつ `review` に入れて報告（`report.json`）を置き、動かすたびに `andon waiting list --json` を打つ。1 つ目に今の時刻の `behind` の記録を置き、`review` に入れ直して記録を前の回にする。2 つ目に Chief of Staff（`tc`）が積む印（`stacked_on`・`stacked_base`）を書き、3 つ目に担当の端末 `tw7` が積む印を書く。`ow-behind` の行に、7 回の枠（`working`・`waiting`・`behind`）と行の課題が出る。`behind` の記録で `working` が 1 減って `behind` が 1 増え、`waiting` が変わらず行も足されず、入れ直すと戻り、Chief of Staff の積む印で `working` が 1 減って `behind` が 1 増え、担当の端末の積む印で変わらず、`ok   ow-behind` が 5 行見えれば動いた。
+- **前の PR 待ちを数える（`ow-behind`）。** `ow-reserved` のあとに、担当の端末 `tw5`・`tw8`・`tw6`・`tw7` で担当の課題を 1 つずつ `review` に入れて報告（`report.json`）を置き、動かすたびに `andon waiting list --json` を打つ。1 つ目は今の時刻の `behind` の記録を置き、`doing` に戻し、`review` に入れ直して記録を前の回にする。2 つ目は報告の commit と違う head の `behind` の記録を置き、報告を消して報告の commit の `behind` の記録を置く。3 つ目は Chief of Staff（`tc`）が積む印（`stacked_on`・`stacked_base`）を書き、`stacked_base` を commit でない値に、`stacked_on` を課題自身にし、戻してから今の回の `fix` の記録を置く。4 つ目は Chief of Staff が積む印を書き、担当の端末 `tw7` が `stacked_base` を書き直し、Chief of Staff が戻し、`tw7` が `stacked_on` を書き直す。`ow-behind` の行に、18 回の枠（`working`・`waiting`・`behind`）と行の課題が出る。前の PR 待ちに数える所で `working` が 1 減って `behind` が 1 増え、数えない所で戻るか変わらず、`waiting` がどこでも変わらず、`ok   ow-behind` が 12 行見えれば動いた。
 - **検索の値が - で始まる。** `ow-history-match` の行に、`andon issue history --json --match -h`・`--match --help`・`--match=-h` の出力と終了コードが出る。どれも `issues[]` を持つ JSON で、使い方の文でなければ、`ok   ow-history-match` が2行見えれば動いた。
 - **置いておく。** `ow-later` の行に、印を書いたあとの `andon waiting list --json` の行（`call`・`later`・`later_until`）が出る。印を書いた課題が置いてある行になり、先の日では置いたまま、来た日ではまた呼び、担当の端末 `tw` が書き直した印では呼ぶ。`ok   ow-later` が5行見えれば動いた。
 - **どこで打っても読む。** `ow-anywhere` の行に、一時のセル（プロジェクト2つと1つ）で打った `andon waiting list` と `kanban list` の出力と終了コードが出る。2つのセルの根の `--project` で枠の行の頭がそのプロジェクトの slug になり、1つのセルの根と下のフォルダで省いても同じになり、2つのセルの根で省くと終了コード 2 と2つの slug が出れば、`ok   ow-anywhere` が6行見えれば動いた。続く `ow-anywhere` の行に、`andon delegation show` を2つのセルの根の `--project x`・1つのセルの notes・kanban の無い `projects/z/notes` で打った出力が出て、それぞれ x・solo・z の行なら `ok   ow-anywhere` が1行見える。続く行に、後ろに `--project x` を置いた `andon signal mark-delivered` の終了コード 1 と「記録に無い信号」が出て、`ok   ow-anywhere` が1行見える。続く `ow-anywhere` の行に、`andon retro collect`・`signal collect`・`design start` の `--help` の `プロジェクト:` の行と、`kanban --help` の根の探し方の最後の段が出る。`ok   ow-anywhere` があと2行見えれば動いた。
