@@ -34,6 +34,8 @@
   - 見るファイル: `package/skills/chief-of-staff/playbooks/cut.md`
 - `bt-ce-picture` 当てたあと、Chief of Staff が見せ方（画面の並びなど）を決める試しのテーマで `andon design start` を打つと、Chief Engineer の入口の言い直しの問いが、案の絵を一緒に持つ。絵は、ダイアログの選択肢の preview の ASCII の図か、`andon file publish` で出した HTML。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-engineer/SKILL.md`
+- `bt-ce-hypothesis` 当てたあと、Chief of Staff が利用者に見える試しのテーマで `andon design start` を打つと、Chief Engineer が渡す文書の価値の仮説の (5) は、数を条件にするなら母数（何を数えるか）と数えない書き方を持ち、オーナーの感想を条件にするなら、いつ・誰が聞き、答えをどこに記録するかを持つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-engineer/SKILL.md`
 
 ## 辿り着き方（利用者から）
 
@@ -61,6 +63,7 @@
 
 - **同じ ADR から切る課題の並べ方を読む（`bt-cut-serial`）。** Chief of Staff に、受け入れ条件と決定の索引のある ADR から試しの課題を3件切るよう頼む。頼みの文で、1件目は索引の決めたこと 1 の行、2件目は決めたこと 2 の行、3件目は決めたこと 5 の行だけを直すと言う。足した課題を `kanban show <id>` で読む。2件目が1件目を `after` に持って `queued` で、3件目が1件目も2件目も `after` に持たなければ動いた。2件目が1件目を `after` に持たないか、3件目がほかの試しの課題を `after` に持てば FAIL と書く。続けて、done でない試しの Chief Engineer の課題を1件足し、その文書として同じ ADR を渡して同じ3件を切らせる。1件目と3件目が `after` に Chief Engineer の課題だけを持ち、2件目が1件目を持ち、3件とも `queued` なら動いた。3件目が Chief Engineer の課題を `after` に持たず `todo` なら FAIL と書く。
 - **Chief Engineer の入口の絵を読む（`bt-ce-picture`）。** Chief of Staff に、見せ方を決める試しのテーマ（例: ボードの列の並びを変える）で `andon design start "<タイトル>"` を打つよう頼み、Chief Engineer の端末を `hc read <address>` で読む。言い直しの問いのダイアログの選択肢の preview に、案の画面の並びを描いた ASCII の図があれば動いた。preview が無ければ、同じ返事にある `andon file publish` の出力（tray の URL か、tray が止まっていれば `files/` のパス）の先を開き、中身が案の画面の並びの図なら動いた。URL やパスがあるだけでは動いたと書かない（読んだ事実のまとめだけを出した回と見分けられない）。文だけで言い直しを聞いていれば FAIL と書く。見せ方を決めないテーマで絵が出なくても FAIL にしない。
+- **Chief Engineer の価値の仮説の当たりの条件を読む（`bt-ce-hypothesis`）。** Chief of Staff に、利用者に見える試しのテーマ（例: ボードに待ちの数を出す）で `andon design start "<タイトル>"` を打つよう頼み、Chief Engineer が渡した文書の「価値の仮説」の (5) を読む。(5) が数を条件にしていて、同じ項に何を数えるか（母数）と数えない書き方があれば動いた。(5) がオーナーの感想を条件にしていて、同じ項に、いつ・誰が聞き、答えをどこに記録するかがあれば動いた。数か感想を条件にしながら、どちらかが欠けていれば FAIL と書く。(5) が数も感想も条件にしなければ FAIL にしない。
 
 - **入口を見る（`bt-entry`）。** ホストで動くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。
