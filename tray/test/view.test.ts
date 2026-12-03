@@ -120,8 +120,53 @@ describe("形式", () => {
     const id = `${"d".repeat(32)}/${"4".repeat(64)}`;
     await env.BUCKET.put(id, "a,b", { httpMetadata: { contentType: "text/csv" } });
     const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+    // 前のバージョンの口が置いた中身（報告の名前を持たない）は、ファイル名を付けない
     expect(res.headers.get("Content-Disposition")).toBe("attachment");
     expect(res.headers.get("Content-Security-Policy")).toContain("sandbox");
+  });
+
+  it("ダウンロードのファイル名は、中身が持つ報告の名前にする（sha256 にしない）", async () => {
+    const cases: [string, string][] = [
+      ["2026-12-03-data", `attachment; filename="2026-12-03-data.csv"; filename*=UTF-8''2026-12-03-data.csv`],
+      ["週報.csv", `attachment; filename="__.csv"; filename*=UTF-8''%E9%80%B1%E5%A0%B1.csv`],
+      [`a"b\\c d`, `attachment; filename="a_b_c d.csv"; filename*=UTF-8''a%22b%5Cc%20d.csv`],
+      ["it's (1)*", `attachment; filename="it's (1)*.csv"; filename*=UTF-8''it%27s%20%281%29%2A.csv`],
+    ];
+    for (const [i, [name, want]] of cases.entries()) {
+      const id = `${"e".repeat(32)}/${String(i).repeat(64)}`;
+      await env.BUCKET.put(id, "a,b", { httpMetadata: { contentType: "text/csv" }, customMetadata: { name } });
+      const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+      expect(res.headers.get("Content-Disposition"), name).toBe(want);
+    }
+  });
+
+  // 報告の名前は拡張子を持たない（andon file publish は拡張子を落とす）。ファイル名を付けるとブラウザは形式から拡張子を足さないので、
+  // 形式から決まる拡張子が名前の末尾に無ければ足す
+  it("ダウンロードのファイル名には、形式から決まる拡張子を足す（名前の末尾に在れば足さない）", async () => {
+    const cases: [string, string, string][] = [
+      ["2026-12-03-data", "application/json", "2026-12-03-data.json"],
+      ["2026-12-03-data-150405.123", "application/json", "2026-12-03-data-150405.123.json"],
+      ["style", "text/css; charset=utf-8", "style.css"],
+      ["data.json", "application/json", "data.json"],
+      ["DATA.JSON", "application/json", "DATA.JSON"],
+      ["font", "font/woff2", "font.woff2"],
+      ["表", "text/csv", "表.csv"],
+      ["blob", "application/octet-stream", "blob"],
+    ];
+    for (const [i, [name, type, want]] of cases.entries()) {
+      const id = `${"9".repeat(32)}/${String(i).repeat(64)}`;
+      await env.BUCKET.put(id, "x", { httpMetadata: { contentType: type }, customMetadata: { name } });
+      const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+      const got = res.headers.get("Content-Disposition") ?? "";
+      expect(got.endsWith(`; filename*=UTF-8''${encodeURIComponent(want)}`), `${name} ${type}: ${got}`).toBe(true);
+    }
+  });
+
+  it("開く形式は、報告の名前を持っていてもダウンロードにしない", async () => {
+    const id = `${"f".repeat(32)}/${"5".repeat(64)}`;
+    await env.BUCKET.put(id, "<p>x</p>", { httpMetadata: { contentType: "text/html" }, customMetadata: { name: "x" } });
+    const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+    expect(res.headers.get("Content-Disposition")).toBeNull();
   });
 });
 

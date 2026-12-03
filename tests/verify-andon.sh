@@ -2354,6 +2354,34 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない' <<<"$jout" \
     || die "report-ready: minor も直す重さに数える andon で、rr-variants が落ちない（照らす条件 rr-variants 3。$jrc）: $jout"
+  # 送り先に届いた報告の URL を出さない andon を真似る: report の出力から URL の行を消す。行の頭の語は字をつないで作る
+  # （そのまま書くと workflow_test.go の TestWorkflowTrayOnlyInTrayJob に当たる）
+  w=t; w+=ray
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ]; then
+  out=\$("$andon" "\$@" 2>&1); rc=\$?
+  sed '/^$w に送った: /d' <<<"\$out"; exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-report-url: 送り先に届いたのに、報告の URL の行を出さない' <<<"$jout" \
+    || die "report-ready: 送り先に届いた報告の URL を出さない andon で、rr-report-url が落ちない（照らす条件 rr-report-url 1。$jrc）: $jout"
+  # 送り先に届かなくても URL の行を出す andon を真似る: report の出力に、いつも URL の行を足す
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ]; then
+  "$andon" "\$@"; rc=\$?
+  echo "$w に送った: http://127.0.0.1:1/r/$(printf 'b%.0s' {1..32})"; exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-report-url: 送り先に届かないのに、報告の URL の行を出したか、理由を出さない' <<<"$jout" \
+    || die "report-ready: 送り先に届かなくても URL の行を出す andon で、rr-report-url が落ちない（照らす条件 rr-report-url 2。$jrc）: $jout"
   # 地図を持つ repo の1回目に足した分岐の数の行を求めない andon を真似る: 渡された報告の ## Report の直後に 0 件の行を差し込んでから頼む
   cat >"$c/old/andon" <<EOF
 #!/bin/bash

@@ -1,13 +1,13 @@
 // 報告の面（ADR-0064 決めたこと 18・22）。一覧の面と別のオリジンで、署名付き URL の報告だけを返す。
 //   GET /r/<id>/<中身の sha256>?e=<期限>&s=<署名>
-// HTML・Markdown・テキスト・画像・PDF は開き、ほかは Content-Disposition: attachment で返す。
+// HTML・Markdown・テキスト・画像・PDF は開き、ほかは Content-Disposition: attachment で返す（ファイル名は中身が持つ報告の名前）。
 // Markdown とテキストは決まった HTML の型に入れる（Markdown の中の HTML は消さない。sandbox で出すので HTML の報告と同じ扱い）。
 
 import { marked } from "marked";
 import type { ViewEnv } from "./env";
-import { baseType, openAs } from "./formats";
+import { baseType, downloadName, openAs } from "./formats";
 import { escapeHTML } from "./http";
-import { objectKey, REPORT_ID, SHA256, segments } from "./names";
+import { NAME_META, objectKey, REPORT_ID, SHA256, segments } from "./names";
 import { checkSignature } from "./sign";
 
 const SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
@@ -47,6 +47,23 @@ function shortPage(status: number, title: string, message: string, listOrigin: s
   });
 }
 
+// attachment: ダウンロードの Content-Disposition（RFC 6266）。ファイル名はアップロードの口が受けた報告の名前（形式から
+// 決まる拡張子が末尾に無ければ足す。formats.ts の downloadName）で、
+// filename* に UTF-8 のまま符号化して渡し、filename には ASCII の外の字と引用符・バックスラッシュを "_" にした写しを置く。
+// 名前を持たない中身（前のバージョンが置いたもの）は、ファイル名を付けない
+export function attachment(stored: string | undefined, contentType: string): string {
+  if (!stored) return "attachment";
+  const name = downloadName(stored, contentType);
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  let encoded: string;
+  try {
+    encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  } catch {
+    return `attachment; filename="${ascii}"`; // 対にならないサロゲートは UTF-8 にできない
+  }
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
 // viewFace: 報告の面の要求に答える。nowSeconds は検査が時刻を決めるための口
 export async function viewFace(req: Request, env: ViewEnv, nowSeconds?: number): Promise<Response> {
   const url = new URL(req.url);
@@ -75,6 +92,6 @@ export async function viewFace(req: Request, env: ViewEnv, nowSeconds?: number):
     return new Response(page("報告", html), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
   }
   headers["Content-Type"] = contentType;
-  if (openAs(contentType) === "download") headers["Content-Disposition"] = "attachment";
+  if (openAs(contentType) === "download") headers["Content-Disposition"] = attachment(obj.customMetadata?.[NAME_META], contentType);
   return new Response(obj.body, { headers });
 }

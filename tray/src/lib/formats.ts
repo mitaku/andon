@@ -27,3 +27,32 @@ export function baseType(contentType: string): string {
 export function openAs(contentType: string): OpenAs {
   return OPEN_AS.get(baseType(contentType)) ?? "download";
 }
+
+// ダウンロードの形式ごとの拡張子。報告の名前は拡張子を持たず（andon file publish が落とす）、Content-Disposition にファイル名を
+// 付けるとブラウザは形式から拡張子を足さないので、報告の面が足す。セルの andon が決める形式（internal/tray の ContentType）と、
+// よく上がる形式を並べる。ここに無い形式（application/octet-stream など）は足さない
+const DOWNLOAD_EXT = new Map<string, string>(Object.entries({
+  "application/json": ".json",
+  "text/css": ".css",
+  "text/javascript": ".js",
+  "application/javascript": ".js",
+  "image/avif": ".avif",
+  "font/woff": ".woff",
+  "font/woff2": ".woff2",
+  "font/ttf": ".ttf",
+  "font/otf": ".otf",
+  "text/csv": ".csv",
+  "text/xml": ".xml",
+  "application/xml": ".xml",
+  "application/zip": ".zip",
+  "application/gzip": ".gz",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+}));
+
+// downloadName: 報告の名前に、形式から決まる拡張子が末尾に無ければ足す（大文字と小文字は区別しない）
+export function downloadName(name: string, contentType: string): string {
+  const ext = DOWNLOAD_EXT.get(baseType(contentType));
+  return ext && !name.toLowerCase().endsWith(ext) ? name + ext : name;
+}

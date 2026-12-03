@@ -1463,16 +1463,26 @@ func TestReportSendsToTray(t *testing.T) {
 	loc, cf := traytest.New(t), traytest.New(t)
 	traytest.Local(t, loc)
 	traytest.Remote(t, cf, "proj", "tray_key000000000000")
+	var stdout string
 	run := func(args ...string) (int, string) {
 		var out, errb bytes.Buffer
 		rc := Main(args, strings.NewReader("## Report\n直した。\n反論: 自分で。疑い 0 件。\n"), &out, &errb)
+		stdout = out.String()
 		return rc, errb.String()
 	}
+	// 届いた報告の URL を stdout に1行で出す。Cloudflare に届けばその URL
+	sent := func(u string) string { return "tray に送った: " + u + "/r/proj%2FT-0001\n" }
 	if rc, e := run("report", "T-0001"); rc != 0 || e != "" {
 		t.Fatalf("report: rc=%d err=%q", rc, e)
 	}
+	if !strings.HasSuffix(stdout, sent(cf.URL)) || strings.Contains(stdout, loc.URL) {
+		t.Errorf("report の stdout に Cloudflare の tray の URL が無い: %q", stdout)
+	}
 	if rc, e := run("review-request", "T-0001"); rc != 0 || e != "" {
 		t.Fatalf("review-request: rc=%d err=%q", rc, e)
+	}
+	if !strings.HasSuffix(stdout, sent(cf.URL)) {
+		t.Errorf("review-request の stdout に tray の URL が無い: %q", stdout)
 	}
 	got := loc.Received()
 	if len(got) != 2 {
@@ -1492,12 +1502,22 @@ func TestReportSendsToTray(t *testing.T) {
 	if len(cf.Received()) != 2 || !strings.Contains(cf.Last(t).Auth, "tray_key") {
 		t.Errorf("Cloudflare の tray: %+v", cf.Received())
 	}
-	// 届かなくても報告は成り立つ（終了コード 0、理由は stderr、files/ に写さない）
-	traytest.Local(t, nil)
+	// Cloudflare に届かなければ、ローカルの tray の URL を出す
 	cf.Fail(503)
+	if rc, e := run("report", "T-0001"); rc != 0 || !strings.Contains(e, "Cloudflare の tray に送れない") {
+		t.Fatalf("Cloudflare に届かないとき: rc=%d err=%q", rc, e)
+	}
+	if !strings.HasSuffix(stdout, sent(loc.URL)) {
+		t.Errorf("Cloudflare に届かないときの stdout にローカルの tray の URL が無い: %q", stdout)
+	}
+	// 届かなくても報告は成り立つ（終了コード 0、理由は stderr、files/ に写さない）。URL の行は出さない
+	traytest.Local(t, nil)
 	rc, e := run("report", "T-0001")
 	if rc != 0 || !strings.Contains(e, "ローカルの tray に送れない") || !strings.Contains(e, "Cloudflare の tray に送れない") {
 		t.Fatalf("届かないとき: rc=%d err=%q", rc, e)
+	}
+	if strings.Contains(stdout, "tray に送った") {
+		t.Errorf("届かないのに URL の行を出した: %q", stdout)
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("ANDON_WORKSPACE"), "files")); err == nil {
 		t.Error("files/ に写した")

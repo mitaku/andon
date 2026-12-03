@@ -259,7 +259,10 @@ describe("前の中身の掃除", () => {
         }
         expect(raced, "割り込みが起きた").toBe(true);
         const row = await env.DB.prepare("SELECT sha256 FROM reports WHERE id = ?1").bind(id).first<{ sha256: string }>();
-        expect(await env.BUCKET.head(`${id}/${row?.sha256}`), "D1 が指す中身が R2 に在る").not.toBeNull();
+        const head = await env.BUCKET.head(`${id}/${row?.sha256}`);
+        expect(head, "D1 が指す中身が R2 に在る").not.toBeNull();
+        // 掃除が置き直した中身も、ダウンロードのファイル名にする報告の名前を持つ
+        expect(head?.customMetadata?.name, "D1 が指す中身が報告の名前を持つ").toBe(name);
       });
     }
   }
@@ -271,6 +274,22 @@ describe("前の中身の掃除", () => {
     const res = await uploadAPI(await putRequest({ name: "heal", body: "1" }), uploadEnv(), "c1");
     expect(await res.json()).toMatchObject({ version: 1, bumped: false });
     expect(await env.BUCKET.head(`${id}/${s1}`)).not.toBeNull();
+  });
+
+  it("中身は報告の名前を持ち、前のバージョンが名前なしで置いた中身は、同じ中身の出し直しで名前を持つ", async () => {
+    const name = "名前 \"付き\".csv";
+    const id = await at(name, "a,b", Date.now());
+    const s = await sha256Hex("a,b");
+    expect((await env.BUCKET.head(`${id}/${s}`))?.customMetadata?.name).toBe(name);
+    // 前のバージョンの口が置いた形（custom metadata が無い）に戻し、同じ中身を出し直す
+    await env.BUCKET.put(`${id}/${s}`, "a,b", { httpMetadata: { contentType: "text/markdown; charset=utf-8" } });
+    expect((await env.BUCKET.head(`${id}/${s}`))?.customMetadata?.name).toBeUndefined();
+    // 出し直しの Content-Type が違っても、D1 と揃った置いてある形式を残す
+    const res = await uploadAPI(await putRequest({ name, body: "a,b", contentType: "text/csv" }), uploadEnv(), "c1");
+    expect(await res.json()).toMatchObject({ version: 1, bumped: false });
+    const head = await env.BUCKET.head(`${id}/${s}`);
+    expect(head?.customMetadata?.name).toBe(name);
+    expect(head?.httpMetadata?.contentType).toBe("text/markdown; charset=utf-8");
   });
 
   it("前の中身を消せなくても、上げは成り立つ", async () => {

@@ -127,8 +127,15 @@ export function Cells() {
 
   async function answer(a: Ask) {
     if (a.kind === "revoke") {
-      await revokeKey(a.cell);
-      refresh(data);
+      // 失効の口が失敗しても、失敗を出し、一覧を読み直して今の鍵の状態を見せる（失効したかを画面の古い一覧で決めない）
+      setFormError("");
+      try {
+        await revokeKey(a.cell);
+      } catch (e) {
+        setFormError(`${a.cell} の鍵を失効させられない: ${(e as Error).message}`);
+      } finally {
+        refresh(data);
+      }
     } else {
       await issue(a.cell, true);
     }

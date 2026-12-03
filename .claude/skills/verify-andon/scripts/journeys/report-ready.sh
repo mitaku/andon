@@ -138,6 +138,51 @@ step "rr-carry: andon issue report の help を読む" "$andon" issue report --h
   && ok "rr-carry: help が、--data に無いキーをどれも前の report.json から引き継ぐと言う" \
   || fail "rr-carry: help が、--data に無いキーの引き継ぎを言わない"
 
+# rr-report-url: 報告が tray に届けば、報告の URL を出力の1行（tray に送った: <URL>）に出す。届かなければ、URL の行を出さずに理由を出す。
+# 偽のローカルの tray（PUT に答えるだけの python の HTTP の口）を 127.0.0.1 の空いた番号に立て、控え（serve.json）でそこを指す。
+# 切り離した道は tray へ送るのを切ってあるので（ANDON_TRAY_OFF）、この段の report だけ送りを入れる
+tctl=$HOME/.local/state/andon/tray/serve.json
+mkdir -p "${tctl%/*}"
+python3 -c '
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_PUT(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        b = json.dumps({"url": "http://127.0.0.1:%d/r/%s" % (self.server.server_port, "a" * 32), "version": 1, "bumped": True}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def log_message(self, *a):
+        pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1] + ".tmp", "w").write(str(s.server_port))
+__import__("os").rename(sys.argv[1] + ".tmp", sys.argv[1])
+s.serve_forever()
+' "$tmp/tray.port" &
+tpid=$!
+for _ in $(seq 50); do [ -s "$tmp/tray.port" ] && break; sleep 0.1; done
+tport=$(cat "$tmp/tray.port" 2>/dev/null)
+printf '{"list":"http://127.0.0.1:%s","upload":"http://127.0.0.1:%s"}\n' "$tport" "$tport" >"$tctl"
+step "rr-report-url: tray が受ける間に報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
+$run の検証の報告"; src=$?
+turl=$(sed -n 's/^tray に送った: //p' "$tmp/step.out")
+if [ "$src" = 0 ] && [ -n "$tport" ] && [[ "$turl" == "http://127.0.0.1:$tport/r/"* ]]; then
+  ok "rr-report-url: tray に届けば、報告の URL を出力の1行に出す"
+else
+  fail "rr-report-url: 送り先に届いたのに、報告の URL の行を出さない"
+fi
+kill "$tpid" 2>/dev/null; wait "$tpid" 2>/dev/null
+step "rr-report-url: tray が止まったあとに報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
+$run の検証の報告"; src=$?
+if [ "$src" = 0 ] && grep -q 'ローカルの tray に送れない' "$tmp/step.out" && ! grep -q '^tray に送った' "$tmp/step.out"; then
+  ok "rr-report-url: tray に届かなければ、URL の行を出さずに理由を出す（報告は書く）"
+else
+  fail "rr-report-url: 送り先に届かないのに、報告の URL の行を出したか、理由を出さない"
+fi
+rm -f "$tctl"
+
 # rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、報告の ## Report に
 # 反論の段の行（「反論: …。疑い N 件」）が無ければ書かずに断る。行が ## Report の節の外（## Remember）にあっても数えない。
 # report.json に pr がある所（rr-report のあと）で打つ。偽の PR を一時だけ internal/issue/issue.go の1行（レベル B）に替え、rr-ready のために文書1行（レベル A）へ戻す
