@@ -8,8 +8,9 @@
 //   - 本物の Next の行動が BrokenNext に無く、その行動の OMIT の行も無い（理由の無い抜け）
 //   - OMIT の行に理由が無い・同じ行動の OMIT の行が 2 つある
 //   - OMIT の行の行動が本物の Next に無い（名前違いか、消えた行動）・BrokenNext に並んでいる（古い行）
+//   - 本物の Next に無い行動を BrokenNext に並べていて、その行動を見本で定義していない（本物の Next から外した行動が見本に残っている）
 //   - BrokenSpec が BrokenNext で歩まない（BrokenNext を比べても、検査器が回す動きと別のものを比べることになる）
-//   - Next・BrokenNext が「\/ <行動> \/ <行動> …」の形で読めない
+//   - Next・BrokenNext が「\/ <行動> \/ <行動> …」の形で読めない（TLA+ の予約語・名前でない語・ブロックの注釈がある）
 // 守っていれば、見本ごとに ok の行を書いて 0。
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -20,21 +21,28 @@ if (!realPath || samples.length === 0) {
   process.exit(2);
 }
 
-// define(lines, name): 「<name> ==」で始まる定義の本文（続きの字下げした行まで。行の注釈は除く）。無ければ null、2 つあれば例外
+// define(lines, name): 「<name> ==」で始まる定義の本文。続きは、次に行の頭から書いた行（次の定義・「====」など）の手前まで。
+// 空行・行の頭からの注釈「\*」・行の頭からの「\/」は本文の続きに数える（検査器は空行や注釈をはさんだ定義も読む）。
+// 行の注釈は除く。無ければ null、2 つあれば例外
 const define = (lines, name) => {
   const head = new RegExp(`^${name} ==(.*)$`);
   const at = lines.flatMap((l, i) => (head.test(l) ? [i] : []));
   if (at.length === 0) return null;
   if (at.length > 1) throw new Error(`${name} の定義が ${at.length} つある`);
   const body = [lines[at[0]].match(head)[1]];
-  for (let i = at[0] + 1; i < lines.length && /^\s+\S/.test(lines[i]); i++) body.push(lines[i]);
+  for (let i = at[0] + 1; i < lines.length && /^(\s|\\\*|\\\/|$)/.test(lines[i]); i++) body.push(lines[i]);
   return body.map((l) => l.replace(/\\\*.*$/, "")).join("\n");
 };
-// actions(text, name): 「\/ <行動> \/ <行動> …」の本文から行動の名前を読む。名前でない語があれば例外
+// TLA+ の予約語。「\/ IF FALSE THEN <行動> ELSE …」のように、行動を並べたように見えて歩まない書き方を断る
+const reserved = new Set(
+  ("ASSUME ASSUMPTION AXIOM BOOLEAN CASE CHOOSE CONSTANT CONSTANTS DOMAIN ELSE ENABLED EXCEPT EXTENDS FALSE IF IN INSTANCE " +
+    "LAMBDA LET LOCAL MODULE OTHER RECURSIVE STRING SUBSET THEN THEOREM TRUE UNCHANGED UNION VARIABLE VARIABLES WITH").split(" "),
+);
+// actions(text, name): 「\/ <行動> \/ <行動> …」の本文から行動の名前を読む。名前でない語・予約語があれば例外
 const actions = (text, name) => {
   if (/\(\*/.test(text)) throw new Error(`${name} にブロックの注釈「(*」がある（読めない）`);
   const words = text.split(/\\\/|\s+/).filter((w) => w !== "");
-  const bad = words.filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(w));
+  const bad = words.filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(w) || reserved.has(w) || /^(WF|SF)_/.test(w));
   if (bad.length > 0) throw new Error(`${name} が「\\/ <行動> \\/ <行動> …」の形でない（行動の名前でない語: ${bad.join(" ")}）`);
   if (words.length === 0) throw new Error(`${name} に行動が無い`);
   return words;
@@ -83,6 +91,13 @@ for (const path of samples) {
     else if (have.has(action)) problems.push(`OMIT の行の ${action} を BrokenNext に並べている（古い OMIT の行を消す）`);
   }
   if (have.size > 0) {
+    // 本物の Next に無い行動は、見本が定義した行動（壊した行動）だけを並べてよい
+    const own = new Set(lines.flatMap((l) => l.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(\(.*\))?\s*==/)?.slice(1, 2) ?? []));
+    for (const a of have) {
+      if (!realSet.has(a) && !own.has(a)) {
+        problems.push(`本物の Next に無い行動 ${a} を BrokenNext に並べている（見本で定義した行動でない。本物の Next から外した行動なら見本からも外す）`);
+      }
+    }
     const missing = real.filter((a) => !have.has(a) && !omit.has(a));
     if (missing.length > 0) {
       problems.push(

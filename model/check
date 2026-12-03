@@ -154,26 +154,44 @@ cp "$here"/*.tla "$here"/*.cfg "$here"/broken/*.tla "$tmp/run/"
 # 3 の一部（数秒で済むので先に回す）。壊した見本の BrokenNext が本物の Next の行動を並べるか、並べない理由を「\* OMIT <行動> <理由>」の行に
 # 持つか（next.mjs）。理由の無い抜けがあると、見本は本物と別の動きを調べ、壊したものと別の理由で落ちたり落ちなかったりする
 node "$here/next.mjs" "$here/IssueLife.tla" "$here"/broken/*.tla || fail "壊した見本の BrokenNext に、本物の Next の行動が理由なく抜けている（上の行。model/README.md の「壊した見本の Next」）"
-# next.mjs が抜けを見ていることの確かめ。next_self <名前> <見本> <置き換える sed の式> <出るはずの FAIL の文>: 見本の写しを書き換えて
-# next.mjs に渡し、終了コード 1 と FAIL の文が出ることを見る。書き換えが効かなかった（写しが同じ）ときも落とす
+# next.mjs が抜けを見ていることの確かめ。next_self <名前> <見本> <見本を書き換える sed の式> <本物を書き換える sed の式> <出るはずの FAIL の文>:
+# 見本と本物（IssueLife.tla）の写しを書き換えて（式が - なら書き換えない）next.mjs に渡し、終了コード 1 と FAIL の文が出ることを見る。
+# 書き換えが効かなかった（写しが 2 つとも同じ）ときも落とす
 next_self() {
   local dir="$tmp/next/$1"
   mkdir -p "$dir"
-  cp "$here/broken/$2.tla" "$dir/"
-  sed -i "$3" "$dir/$2.tla"
-  ! cmp -s "$here/broken/$2.tla" "$dir/$2.tla" || fail "next.mjs の確かめ（$1）: 見本 $2 の写しを書き換えられない（確かめの作り方を直す）"
-  code=0
-  node "$here/next.mjs" "$here/IssueLife.tla" "$dir/$2.tla" >"$tmp/next/$1.out" 2>&1 || code=$?
-  if [ "$code" -ne 1 ] || ! grep -qF "FAIL 見本 $2: $4" "$tmp/next/$1.out"; then
-    sed 's/^/     | /' "$tmp/next/$1.out" >&2
-    fail "next.mjs の確かめ（$1）: 見本 $2 の写しが「$4」で落ちない（終了コード $code）"
+  cp "$here/broken/$2.tla" "$here/IssueLife.tla" "$dir/"
+  [ "$3" = - ] || sed -i "$3" "$dir/$2.tla"
+  [ "$4" = - ] || sed -i "$4" "$dir/IssueLife.tla"
+  if cmp -s "$here/broken/$2.tla" "$dir/$2.tla" && cmp -s "$here/IssueLife.tla" "$dir/IssueLife.tla"; then
+    fail "next.mjs の確かめ（$1）: 写しを書き換えられない（確かめの作り方を直す）"
   fi
-  echo "ok   next.mjs の確かめ（$1）: 見本 $2 の写しは「$4」で落ちる"
+  code=0
+  node "$here/next.mjs" "$dir/IssueLife.tla" "$dir/$2.tla" >"$tmp/next/$1.out" 2>&1 || code=$?
+  if [ "$code" -ne 1 ] || ! grep -qF "FAIL 見本 $2: $5" "$tmp/next/$1.out"; then
+    sed 's/^/     | /' "$tmp/next/$1.out" >&2
+    fail "next.mjs の確かめ（$1）: 見本 $2 の写しが「$5」で落ちない（終了コード $code）"
+  fi
+  echo "ok   next.mjs の確かめ（$1）: 見本 $2 の写しは「$5」で落ちる"
 }
-next_self missing BrokenFinish 's/ \\\/ WorkerRebasesSamePatch$//' "本物の Next の行動 WorkerRebasesSamePatch を BrokenNext に並べておらず"
-next_self noreason BrokenReviewTwice 's/^\\\* OMIT WorkerTakesRebase .*$/\\* OMIT WorkerTakesRebase/' "WorkerTakesRebase の OMIT の行に理由が無い"
-next_self stale BrokenReviewTwice 's/ChiefOfStaffRevives \\\/ WorkerTakesFix/ChiefOfStaffRevives \\\/ WorkerTakesRebase \\\/ WorkerTakesFix/' "OMIT の行の WorkerTakesRebase を BrokenNext に並べている"
-next_self spec BrokenFinish 's/\[\]\[BrokenNext\]_vars/[][Next]_vars/' "BrokenSpec が [][BrokenNext]_vars で歩まない"
+# 見本の側: 行動を抜く・理由を消す・OMIT した行動を並べる・BrokenSpec を Next で歩ませる・予約語で包む・本物の Next に無い行動を並べる
+rebase='s/ \\\/ WorkerRebasesSamePatch$/'
+next_self missing BrokenFinish "${rebase}/" - "本物の Next の行動 WorkerRebasesSamePatch を BrokenNext に並べておらず"
+next_self noreason BrokenReviewTwice 's/^\\\* OMIT WorkerTakesRebase .*$/\\* OMIT WorkerTakesRebase/' - "WorkerTakesRebase の OMIT の行に理由が無い"
+next_self stale BrokenReviewTwice 's/ChiefOfStaffRevives \\\/ WorkerTakesFix/ChiefOfStaffRevives \\\/ WorkerTakesRebase \\\/ WorkerTakesFix/' - "OMIT の行の WorkerTakesRebase を BrokenNext に並べている"
+next_self spec BrokenFinish 's/\[\]\[BrokenNext\]_vars/[][Next]_vars/' - "BrokenSpec が [][BrokenNext]_vars で歩まない"
+for w in "IF FALSE THEN WorkerRebasesSamePatch ELSE Done" "LET x == 1 IN WorkerRebasesSamePatch" "TRUE \\\\\/ WorkerRebasesSamePatch" "ENABLED WorkerRebasesSamePatch" "UNCHANGED WorkerRebasesSamePatch" "WF_vars \\\\\/ WorkerRebasesSamePatch"; do
+  next_self "reserved ${w%% *}" BrokenFinish "${rebase} \\\\\/ $w/" - "BrokenNext が「\\/ <行動> \\/ <行動> …」の形でない"
+done
+next_self helper BrokenFinish "${rebase} \\\\\/ WorkerRebasesSamePatch \\\\\/ Finish/" - "本物の Next に無い行動 Finish を BrokenNext に並べている"
+# 本物の側: Next から行動を外す・名前を替える・空行や行の頭からの注釈と「\/」をはさんで行動を足す
+next_self dropped BrokenFinish - 's/ \\\/ MergeSettingChanges//' "本物の Next に無い行動 MergeSettingChanges を BrokenNext に並べている"
+next_self renamed BrokenFinish - 's/ \\\/ DispatcherAlignsMark/ \\\/ DispatcherFixesMark/' "本物の Next に無い行動 DispatcherAlignsMark を BrokenNext に並べている"
+done_line='s/ReserveMergesEarly \\\/ Done$/ReserveMergesEarly \\\/ Done'
+for gap in '\n\n    ' '\n\n\n    ' '\n\\* 注釈\n    ' '\n' '\n\n\t'; do
+  g=$((${g:-0} + 1))
+  next_self "gap $g" BrokenFinish - "${done_line}${gap}\\\\\/ NewAction/" "本物の Next の行動 NewAction を BrokenNext に並べておらず"
+done
 
 read_rules "$here/IssueRules.cfg"
 need=$(awk '$1 == "rule" { print $2 }' "$here/expected.txt" | sort)
