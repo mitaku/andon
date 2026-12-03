@@ -376,20 +376,11 @@ func Pair(repoDir, path, line string) bool {
 }
 
 func removeTerminals(slug, id string) error {
-	out, err := exec.Command("hc", "ls", "--all", "--json", "--label", "project="+slug, "--label", "issue="+id).Output()
+	terms, err := spawn.IssueTerminals(slug, id, true)
 	if err != nil {
-		return fail("hc ls に失敗")
+		return fail("%v", err)
 	}
-	var ls struct {
-		Terminals []struct {
-			Address string `json:"address"`
-			State   string `json:"state"`
-		} `json:"terminals"`
-	}
-	if err := json.Unmarshal(out, &ls); err != nil {
-		return fail("hc ls の返事が読めない")
-	}
-	for _, t := range ls.Terminals {
+	for _, t := range terms {
 		if t.State == "live" {
 			if err := exec.Command("hc", "kill", t.Address).Run(); err != nil {
 				return fail("hc kill %s に失敗", t.Address)
