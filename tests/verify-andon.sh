@@ -2853,6 +2853,27 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: help が、--data に無いキーの引き継ぎを言わない' <<<"$jout" \
     || die "report-ready: help が全部のキーの引き継ぎを言わない andon で、rr-carry が落ちない（照らす条件 rr-carry 6。$jrc）: $jout"
+  # review-request の help から、報告に求める行の説明を1つ消す andon を真似る（rhelp <消す行に当たる sed の正規表現>）
+  rhelp() {
+    cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2 \$3" = "issue review-request --help" ]; then
+  "$andon" "\$@" | sed '/$1/d'; exit
+fi
+exec "$andon" "\$@"
+EOF
+    sj report-ready
+  }
+  rhelp '反論の段の行'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-request-help: help が、1回目の反論の段の行を言わない' <<<"$jout" \
+    || die "report-ready: review-request の help が反論の段の行を言わない andon で、rr-request-help が落ちない（照らす条件 rr-request-help 1。$jrc）: $jout"
+  rhelp '検証の道:'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-request-help: help が、検証の地図を持つ repo の1回目の検証の道の行を言わない' <<<"$jout" \
+    || die "report-ready: review-request の help が検証の道の行を言わない andon で、rr-request-help が落ちない（照らす条件 rr-request-help 2。$jrc）: $jout"
+  rhelp '変種:'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-request-help: help が、頼み直しの変種の行を言わない' <<<"$jout" \
+    || die "report-ready: review-request の help が変種の行を言わない andon で、rr-request-help が落ちない（照らす条件 rr-request-help 3。$jrc）: $jout"
   # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
   # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
   kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>
