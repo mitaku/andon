@@ -4,6 +4,7 @@
 - 出典: 3日間（2026-11-19〜21）の実行の記録の集計。1回目のレビューで major が見つかって2回目に回った PR が17件あった。見落としの多くは、変えた関数を包んだ別の呼び出し元、状態を書くコマンドの並行の実行、入力のファイルが無い・空・読めないとき、2つの入力の片方だけに値が欠けるとき、木やグラフをたどるときの循環だった。Chief Engineer が ADR-0043 の検討で読むだけのサブエージェントに設計へ反論させ、13件の指摘を事前に拾えた。
 - 覆された（一部。サブエージェントの返り方だけ）: [2026-12-01-subagent-background-result.md](2026-12-01-subagent-background-result.md)
 - 覆された（一部。渡すものと観点の数）: [2026-11-25-rebuttal-review-md-six-viewpoints.md](2026-11-25-rebuttal-review-md-six-viewpoints.md)
+- 覆された（一部。検証の道の疑いの扱いだけ）: [2026-11-26-rebuttal-verify-path-doubt-kept.md](2026-11-26-rebuttal-verify-path-doubt-kept.md)
 
 worker skill §4 に、`Review: on` の課題で1回目の `andon issue review-request` の前（PR を出す前）に通す反論の段を置く。
 
