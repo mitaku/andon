@@ -50,6 +50,14 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			ids = append(ids, t.Str("id"))
 		}
 	}
+	// dispatcher がマージした課題は、マージの巡で閉じられなかった前の head の gate の問いを、数える前に閉じ直す
+	if head := c.mergedGateHead(); head != "" {
+		var res contract.Merge
+		c.closeStaleGateQuestions(head, &res)
+		for _, l := range res.Log {
+			fmt.Fprintln(stdout, "andon issue:", l)
+		}
+	}
 	if err := c.closable(ids); err != nil {
 		return err
 	}
@@ -255,8 +263,11 @@ func (c *ctx) unreceived(ids []string, skip map[string]string) ([]string, error)
 		switch {
 		case q.Broken != "":
 			held = append(held, fmt.Sprintf("%s（questions.yaml が読めない: %s）", id, q.Broken))
-		case (q.Status == "open" || q.Status == "answered") && skip[fmt.Sprintf("%s#%d", id, q.N)] == "":
-			held = append(held, fmt.Sprintf("%s#%d（%s）", id, q.N, q.Status))
+		case q.Status == "open" || q.Status == "answered":
+			// skip は数えない問い（前の head の gate の問い。どの head か読めない問いは空の head で入る）
+			if _, skipped := skip[fmt.Sprintf("%s#%d", id, q.N)]; !skipped {
+				held = append(held, fmt.Sprintf("%s#%d（%s）", id, q.N, q.Status))
+			}
 		}
 	}
 	return held, nil

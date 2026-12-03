@@ -1047,6 +1047,10 @@ func (c *ctx) ready(stdout io.Writer) error {
 	}
 	fmt.Fprintln(stdout, out)
 	for _, q := range slices.Sorted(maps.Keys(stale)) {
+		if stale[q] == "" {
+			fmt.Fprintf(stdout, "%s は gate が判定できずに出した問い（どの head の問いか読めない）なので数えない（gate が今の head で回ったときに閉じる）\n", q)
+			continue
+		}
 		fmt.Fprintf(stdout, "%s は gate が前の head（%.12s）について出した問いなので数えない（gate が今の head で回ったときに閉じる）\n", q, stale[q])
 	}
 	return nil
@@ -1076,9 +1080,8 @@ func (c *ctx) gateQuestionHeads() (map[string]string, error) {
 	}
 	heads := map[string]string{}
 	for _, q := range gateQs {
-		if h := c.questionHead(q.N); h != "" {
-			heads[fmt.Sprintf("%s#%d", c.id, q.N)] = h
-		}
+		// どの head の問いか読めない問い（gate が判定できずに出した問い）は空の head で入れる
+		heads[fmt.Sprintf("%s#%d", c.id, q.N)] = c.questionHead(q.N)
 	}
 	return heads, nil
 }
@@ -1104,9 +1107,10 @@ func (c *ctx) staleGateQuestions() (map[string]string, error) {
 		return nil, err
 	}
 	// 今の head の記録が取り込みの形で前の判定を引き継いでいれば、その元の head を指す問いも今の問いとして数える
-	// （ADR-0068 決めたこと 8。merge の closeStaleGateQuestions と同じ読み方）
+	// （ADR-0068 決めたこと 8。merge の closeStaleGateQuestions と同じ読み方）。
+	// gate が判定できずに出した問い（空の head）は、doing の担当が打つ submit では前の review の行の問いなので数えない
 	carried := carriedFrom(c.l.Library(c.id), head)
-	maps.DeleteFunc(heads, func(_, h string) bool { return h == head || (carried != "" && h == carried) })
+	maps.DeleteFunc(heads, func(_, h string) bool { return h != "" && (h == head || (carried != "" && h == carried)) })
 	return heads, nil
 }
 

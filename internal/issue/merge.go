@@ -564,21 +564,60 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 		return
 	}
 	carried := carriedFrom(c.l.Library(c.id), head)
+	record := filepath.Join(c.l.Library(c.id), "gate", head+".json")
+	decided := c.gateDecidedAt(head)
 	for _, q := range gateQs {
 		old := c.questionHead(q.N)
-		if old == "" || old == head || old == carried {
+		name := fmt.Sprintf("%s#%d", c.id, q.N)
+		if old == "" {
+			// gate が判定できずに出した問い（どの head の問いか読めない）は、gate が今の head で決めるより前に出たものだけを閉じる。
+			// 決めたあとに出た問い（マージのあとの片付けの失敗など）と、時刻を読めない問いは残す
+			if !askedBefore(q.Asked, decided) {
+				continue
+			}
+			why := fmt.Sprintf("gate が判定できずに出した問い。gate が今の head（%s）で決め直した（記録 %s）", short12(head), record)
+			if err := c.closeQuestion(name, q.Status, why); err != nil {
+				res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（次に打たれたときに閉じ直す）: %v", c.id, name, err))
+				continue
+			}
+			res.Log = append(res.Log, fmt.Sprintf("%s の gate が判定できずに出した問い %s を閉じた: %s", c.id, name, why))
+			continue
+		}
+		if old == head || old == carried {
 			// 今の head の記録が、この問いの head から取り込みの形で引き継いだ判定なら、今の問いとして残す（ADR-0068 決めたこと 8）
 			continue
 		}
-		name := fmt.Sprintf("%s#%d", c.id, q.N)
-		why := fmt.Sprintf("PR の head が動いた（%s → %s）。gate が今の head で決め直した（記録 %s）",
-			short12(old), short12(head), filepath.Join(c.l.Library(c.id), "gate", head+".json"))
+		why := fmt.Sprintf("PR の head が動いた（%s → %s）。gate が今の head で決め直した（記録 %s）", short12(old), short12(head), record)
 		if err := c.closeQuestion(name, q.Status, why); err != nil {
 			res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（次に打たれたときに閉じ直す）: %v", c.id, name, err))
 			continue
 		}
 		res.Log = append(res.Log, fmt.Sprintf("%s の前の head（%s）の gate の問い %s を閉じた: %s", c.id, short12(old), name, why))
 	}
+}
+
+// askedBefore は、asked に出た問いが、decided に gate が決めるより前に出たか。どちらかの時刻が読めないか、同じ秒なら偽（閉じない側に倒す）。
+func askedBefore(asked, decided string) bool {
+	a, err1 := time.Parse(time.RFC3339, asked)
+	d, err2 := time.Parse(time.RFC3339, decided)
+	return err1 == nil && err2 == nil && a.Before(d)
+}
+
+// mergedGateHead は、dispatcher がマージした head（gate の記録の merged が true のもの。いくつもあれば時刻の新しいもの）。無ければ空。
+func (c *ctx) mergedGateHead() string {
+	files, _ := filepath.Glob(filepath.Join(c.l.Library(c.id), "gate", "*.json"))
+	head, at := "", ""
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		var g gate.Record
+		if err != nil || json.Unmarshal(b, &g) != nil || !g.Merged || !contract.IsSHA(g.Head) || filepath.Base(f) != g.Head+".json" {
+			continue
+		}
+		if head == "" || g.At > at {
+			head, at = g.Head, g.At
+		}
+	}
+	return head
 }
 
 // openGateQuestionAt は、head を指す gate の問い（from: gate）が受け取られずに開いているか。読めなければ偽（問いを出し直す側に倒す）。

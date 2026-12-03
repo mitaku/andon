@@ -1,10 +1,14 @@
 package issue
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -337,5 +341,190 @@ func TestGateAnswersMarkedMachine(t *testing.T) {
 		if got != want[n] {
 			t.Errorf("#%d: status, decidedBy = %v, want %v\n%s", n, got, want[n], b)
 		}
+	}
+}
+
+// staleGateFixture は、本物の kanban の CLI で課題 T-0001 を作り、gate の記録（head・時刻・merged）を置く。
+// ask は問いを時刻 at（DECK_NOW）に出し、from と、事実の gate の記録の行が指す head（空なら行を書かない）を問いの JSON に書く。
+type staleGateFixture struct {
+	t   *testing.T
+	l   *ledger.Ledger
+	lib string
+}
+
+func newStaleGateFixture(t *testing.T) *staleGateFixture {
+	t.Helper()
+	bin := ledgertest.Kanban(t)
+	root := filepath.Join(t.TempDir(), "sample-site")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("KANBAN_ROOT", root)
+	t.Setenv("HC_TERMINAL_ID", "")
+	l := &ledger.Ledger{Root: root, Slug: "sample-site", Dir: filepath.Join(root, "kanban")}
+	f := &staleGateFixture{t: t, l: l}
+	f.run("init", "--root", root, "--prefix", "T")
+	f.run("add", "タイトル")
+	f.lib = l.Library("T-0001")
+	return f
+}
+
+func (f *staleGateFixture) run(args ...string) {
+	f.t.Helper()
+	if _, err := f.l.Run("", args...); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *staleGateFixture) record(head, at string, merged bool) {
+	f.t.Helper()
+	p := filepath.Join(f.lib, "gate", head+".json")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	b, _ := json.Marshal(map[string]any{"head": head, "at": at, "decision": "approve", "merged": merged})
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *staleGateFixture) ask(n int, at, from, head string) {
+	f.t.Helper()
+	f.t.Setenv("DECK_NOW", at)
+	f.run("ask", "T-0001", "マージするか", "--kind", "line")
+	f.t.Setenv("DECK_NOW", "")
+	facts := []string{"PR https://github.com/example/sample-site/pull/7"}
+	if head != "" {
+		facts = append(facts, gate.RecordFact(filepath.Join(f.lib, "gate", head+".json")))
+	}
+	p := filepath.Join(f.lib, "questions", fmt.Sprint(n)+".json")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	b, _ := json.Marshal(map[string]any{"from": from, "facts": facts})
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// statuses は問いの番号ごとの status と decidedBy。
+func (f *staleGateFixture) statuses() map[int][2]string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.l.Dir, "issues", "T-0001", "questions.yaml"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var qs []map[string]any
+	if err := yaml.Unmarshal(b, &qs); err != nil {
+		f.t.Fatal(err)
+	}
+	got := map[int][2]string{}
+	for _, q := range qs {
+		s := [2]string{fmt.Sprint(q["status"]), ""}
+		if v, ok := q["decidedBy"]; ok {
+			s[1] = fmt.Sprint(v)
+		}
+		got[q["n"].(int)] = s
+	}
+	return got
+}
+
+// gate が判定できずに出した問い（事実に gate の記録の行が無く、どの head の問いか読めない）も、gate が今の head で決めるより前に
+// 出たものは、merge が前の head の問いと同じに閉じる。今の head の問いと、決めたあとに出た問いと、gate の外の問いは残す。
+func TestCloseStaleGateQuestionsClosesHeadlessAskedBefore(t *testing.T) {
+	f := newStaleGateFixture(t)
+	head, old := strings.Repeat("b", 40), strings.Repeat("a", 40)
+	f.record(head, "2026-11-01T00:10:00Z", false)
+	f.ask(1, "2026-11-01T00:00:00Z", "gate", "")
+	f.ask(2, "2026-11-01T00:01:00Z", "gate", old)
+	f.ask(3, "2026-11-01T00:10:00Z", "gate", head)
+	f.ask(4, "2026-11-01T00:10:00Z", "gate", "")
+	f.ask(5, "2026-11-01T00:20:00Z", "gate", "")
+	f.ask(6, "2026-11-01T00:02:00Z", "issue", "")
+
+	c := &ctx{l: f.l, id: "T-0001"}
+	var res contract.Merge
+	c.closeStaleGateQuestions(head, &res)
+	want := map[int][2]string{
+		1: {"received", "machine"}, 2: {"received", "machine"}, 3: {"open", ""}, 4: {"open", ""}, 5: {"open", ""}, 6: {"open", ""},
+	}
+	if got := f.statuses(); !maps.Equal(got, want) {
+		t.Fatalf("status, decidedBy = %v, want %v\nlog: %v", got, want, res.Log)
+	}
+	if !slices.ContainsFunc(res.Log, func(s string) bool {
+		return strings.Contains(s, "gate が判定できずに出した問い T-0001#1 を閉じた")
+	}) {
+		t.Errorf("判定できずに出した問いを閉じたログが無い: %v", res.Log)
+	}
+	// 今の head の記録が無い（決めた時刻を読めない）なら、どの head の問いか読めない問いは閉じない
+	g := newStaleGateFixture(t)
+	g.ask(1, "2026-11-01T00:00:00Z", "gate", "")
+	c = &ctx{l: g.l, id: "T-0001"}
+	c.closeStaleGateQuestions(head, &res)
+	if got := g.statuses(); got[1] != [2]string{"open", ""} {
+		t.Fatalf("決めた時刻を読めないのに閉じた: %v", got)
+	}
+}
+
+// approve の巡で前の head の gate の問いを閉じるのに一時に失敗し、同じ巡で dispatcher がマージしたあとの片付け: finish は、
+// dispatcher がマージした head（gate の記録の merged）より前に出た gate の問いを数える前に閉じ直し、片付ける。
+// マージした head の問いと、マージのあとに出た問いは今までどおり数えて断る。dispatcher がマージしていなければ閉じ直さない。
+func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
+	for _, c := range []string{"git", "sh"} {
+		if _, err := exec.LookPath(c); err != nil {
+			t.Skipf("%s が無い", c)
+		}
+	}
+	head, old := strings.Repeat("b", 40), strings.Repeat("a", 40)
+	for _, c := range []struct {
+		name   string
+		merged bool
+		extra  func(*staleGateFixture)
+		want   string // 空なら片付く
+	}{
+		{"前の head の問いと判定できずに出した問いは閉じ直して片付ける", true, func(*staleGateFixture) {}, ""},
+		{"マージした head の問いは数えて断る", true, func(f *staleGateFixture) { f.ask(3, "2026-11-01T00:05:00Z", "gate", head) }, "T-0001#3（open）"},
+		{"マージのあとに出た gate の問いは数えて断る", true, func(f *staleGateFixture) { f.ask(3, "2026-11-01T00:20:00Z", "gate", "") }, "T-0001#3（open）"},
+		{"dispatcher がマージしていなければ閉じ直さない", false, func(*staleGateFixture) {}, "T-0001#1（open）"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newStaleGateFixture(t)
+			bin := filepath.Join(t.TempDir(), "bin")
+			os.MkdirAll(bin, 0o755)
+			os.WriteFile(filepath.Join(bin, "hc"), []byte("#!/bin/sh\ncase $1 in ls) echo '{\"terminals\":[]}' ;; *) exit 9 ;; esac\n"), 0o755)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("HOME", filepath.Join(t.TempDir(), "home"))
+			t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
+			t.Setenv("ANDON_WORKSPACE", t.TempDir())
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("CODEX_HOME", "")
+			f.run("start", "T-0001")
+			f.run("set", "T-0001", "worktree=", "branch=") // start は打った所の checkout を書く
+			f.run("review", "T-0001")
+			f.record(head, "2026-11-01T00:10:00Z", c.merged)
+			f.ask(1, "2026-11-01T00:00:00Z", "gate", old)
+			f.ask(2, "2026-11-01T00:01:00Z", "gate", "")
+			c.extra(f)
+			t2, err := f.l.Show("T-0001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cx := &ctx{l: f.l, id: "T-0001", issue: t2}
+			var out bytes.Buffer
+			err = cx.finishAfter(&out, true)
+			got := f.statuses()
+			if c.want != "" {
+				if err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Fatalf("断る理由が %q でない: %v（出力 %q）", c.want, err, out.String())
+				}
+				if !c.merged && got[1] != [2]string{"open", ""} {
+					t.Fatalf("dispatcher がマージしていないのに閉じた: %v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("片付けない: %v（出力 %q）", err, out.String())
+			}
+			if got[1] != [2]string{"received", "machine"} || got[2] != [2]string{"received", "machine"} {
+				t.Fatalf("前の head の問いと判定できずに出した問いを閉じ直していない: %v", got)
+			}
+			if s, _ := f.l.Show("T-0001"); s.Str("status") != "done" {
+				t.Fatalf("done にしていない: %v", s.Str("status"))
+			}
+		})
 	}
 }
