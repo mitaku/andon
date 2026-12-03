@@ -30,7 +30,7 @@ func bdJSON(in, llm int) string {
 // 担当の課題がある偽の記録を作る。前の課題は実働 10 分・内訳のトークン 100・gate の記録 1 件（fix）・レビュアー 1 人、
 // 後の課題は実働 20 分・トークン 200・gate の記録 1 件（approve）・レビュアー無し。マージから遠い課題ほど値を大きくずらす
 // （近い 30 件だけを数えたかが中央値に出る）。
-func baKanban(t *testing.T, before, after int) (string, time.Time) {
+func baKanban(t *testing.T, before, after int) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "sample-site")
 	k := filepath.Join(root, "kanban")
@@ -74,7 +74,7 @@ func baKanban(t *testing.T, before, after int) (string, time.Time) {
 	// マージと同じ時刻に片付いた課題は、前にも後にも入れない
 	worker("A-0500", merged, 999, 999, "fix", true)
 	write(t, filepath.Join(k, "log.jsonl"), ledgertest.Log(t, log...))
-	return root, merged
+	return root
 }
 
 func collectFix(t *testing.T, root string) (*Input, Fix) {
@@ -96,7 +96,7 @@ func f64(v float64) *float64 { return &v }
 
 // 受け入れ条件 13: マージの前に 12 件、後に 10 件の担当の課題があれば、その直しに前後の数字が出る。
 func TestBeforeAfterNumbers(t *testing.T) {
-	root, _ := baKanban(t, 12, 10)
+	root := baKanban(t, 12, 10)
 	_, f := collectFix(t, root)
 	ba := f.BeforeAfter
 	if ba.Short != nil {
@@ -123,7 +123,7 @@ func TestBeforeAfterNumbers(t *testing.T) {
 
 // 受け入れ条件 13: 後が 9 件なら、数字が無く、件数が足りないという理由が出る。
 func TestBeforeAfterShort(t *testing.T) {
-	root, _ := baKanban(t, 12, 9)
+	root := baKanban(t, 12, 9)
 	_, f := collectFix(t, root)
 	ba := f.BeforeAfter
 	if ba.Before.Numbers != nil || ba.After.Numbers != nil {
@@ -135,7 +135,7 @@ func TestBeforeAfterShort(t *testing.T) {
 	if ba.Short == nil || !strings.Contains(*ba.Short, "後が 9 件") || !strings.Contains(*ba.Short, "10 件に満たない") || strings.Contains(*ba.Short, "前が") {
 		t.Fatalf("件数が足りないという理由が無いか、後のことだけを言っていない: %v", ba.Short)
 	}
-	root, _ = baKanban(t, 9, 12)
+	root = baKanban(t, 9, 12)
 	if _, f := collectFix(t, root); f.BeforeAfter.Short == nil || !strings.Contains(*f.BeforeAfter.Short, "前が 9 件") || f.BeforeAfter.After.Numbers != nil {
 		t.Fatalf("前が 9 件のときに理由が無いか、後の数字が出た: %+v", f.BeforeAfter)
 	}
@@ -143,7 +143,7 @@ func TestBeforeAfterShort(t *testing.T) {
 
 // 前後はマージに近いほうから 30 件まで。遠い課題の値は中央値に入らない。
 func TestBeforeAfterNearest30(t *testing.T) {
-	root, _ := baKanban(t, 35, 33)
+	root := baKanban(t, 35, 33)
 	_, f := collectFix(t, root)
 	ba := f.BeforeAfter
 	if ba.Before.Issues != sideMax || ba.After.Issues != sideMax || ba.Short != nil {
@@ -159,7 +159,7 @@ func TestBeforeAfterNearest30(t *testing.T) {
 
 // 前後の数字は、内訳の無い課題と、モデルの呼び出しの記録の無い内訳（Codex）をトークンに数えず、実働の無い課題を実働に数えない。
 func TestBeforeAfterSkipsMissing(t *testing.T) {
-	root, _ := baKanban(t, 10, 10)
+	root := baKanban(t, 10, 10)
 	lib := func(i int) string {
 		return filepath.Join(root, "kanban", "issues", fmt.Sprintf("A-%04d", 400+i), "library")
 	}
@@ -191,7 +191,7 @@ func TestBeforeAfterUnreadableGates(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root は権限の無い置き場も読める")
 	}
-	root, _ := baKanban(t, 10, 10)
+	root := baKanban(t, 10, 10)
 	dir := filepath.Join(root, "kanban", "issues", "A-0201", "library", "gate")
 	if err := os.Chmod(dir, 0); err != nil {
 		t.Fatal(err)
@@ -276,7 +276,7 @@ func TestBundleBreakdown(t *testing.T) {
 
 // 期間の Chief of Staff のトークンは、役ごとの生の記録から数え、数えられた日数を添える。記録が無ければ null と 0 日。
 func TestChiefOfStaffTokens(t *testing.T) {
-	root, _ := baKanban(t, 0, 0)
+	root := baKanban(t, 0, 0)
 	in, err := Collect(Options{Root: root, Now: now, Days: 7, Otel: filepath.Join(t.TempDir(), "none")})
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +343,7 @@ func TestPatternsKeepsChiefOfStaffTokens(t *testing.T) {
 	if _, err := exec.LookPath(ledger.CLI); err != nil {
 		t.Skipf("%s が無い（CI の go の job。tests/andon-retro-apply.sh が同じことを見る）", ledger.CLI)
 	}
-	root, _ := baKanban(t, 0, 0)
+	root := baKanban(t, 0, 0)
 	k := filepath.Join(root, "kanban")
 	write(t, filepath.Join(k, "issues", "A-0900", "issue.yaml"), issueYAML("A-0900", "doing", "profile: claude\nroutine: retro\nagent: t9\n"))
 	state := t.TempDir()

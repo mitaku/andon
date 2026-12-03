@@ -80,8 +80,9 @@ func (f *fake) gateAsk(id string, n int, sha string) {
 	f.ask(id, n, fmt.Sprintf(`{"kind": "line", "question": "マージするか", "facts": ["delegation: merge=B < tier C", "gate の記録 %s"], "options": [{"label": "オーナーがマージする", "pick": true}, {"label": "直させる"}], "from": "gate"}`, record))
 }
 
-func (f *fake) report(id, sha string) {
-	f.write("kanban/issues/"+id+"/library/report.json", fmt.Sprintf(`{"commit": "%s", "pr": "%s"}`, sha, pr))
+// report は課題 id の report.json を置く（commit は head）。
+func (f *fake) report(id string) {
+	f.write("kanban/issues/"+id+"/library/report.json", fmt.Sprintf(`{"commit": "%s", "pr": "%s"}`, head, pr))
 }
 
 func (f *fake) gate(id, sha, at, decision string, merged bool) {
@@ -133,7 +134,7 @@ func TestKinds(t *testing.T) {
 	f := newFake(t, 4)
 	// 1. review にいて、今の head について gate の問いが開いた課題 → merge
 	f.issue("S-0001", "review", "profile: claude")
-	f.report("S-0001", head)
+	f.report("S-0001")
 	f.questions("S-0001", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0001", 1, head)
 	f.gate("S-0001", head, "2026-11-21T03:59:00Z", "needs_human", false)
@@ -371,52 +372,52 @@ func TestMerge(t *testing.T) {
 	at := func(id string) { f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`) }
 	// 1. 今の head の approve で merge: person のまま review → merge
 	f.issue("S-0001", "review", "profile: claude", "merge: person")
-	f.report("S-0001", head)
+	f.report("S-0001")
 	f.gate("S-0001", head, "2026-11-21T03:10:00Z", "approve", false)
 	at("S-0001")
 	// 2. merge: auto を Chief of Staff が書いた → 入らない（dispatcher が自動でマージする途中）
 	f.issue("S-0002", "review", "profile: claude", "merge: auto")
-	f.report("S-0002", head)
+	f.report("S-0002")
 	f.gate("S-0002", head, "2026-11-21T03:10:00Z", "approve", false)
 	f.row("2026-11-21T01:00:00Z", "terminal:t1", "S-0002", `{"merge":"auto"}`)
 	at("S-0002")
 	// 2'. merge: auto を Chief of Staff でない端末が書いた → merge
 	f.issue("S-0003", "review", "profile: claude", "merge: auto")
-	f.report("S-0003", head)
+	f.report("S-0003")
 	f.gate("S-0003", head, "2026-11-21T03:10:00Z", "approve", false)
 	f.row("2026-11-21T01:00:00Z", "terminal:t7", "S-0003", `{"merge":"auto"}`)
 	at("S-0003")
 	// 3. doing に戻った課題は gate の問いが開いていても入らない
 	f.issue("S-0004", "doing", "profile: claude")
-	f.report("S-0004", head)
+	f.report("S-0004")
 	f.questions("S-0004", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0004", 1, head)
 	// 4. 前の head の gate の問いしか無い review の課題 → 入らない
 	f.issue("S-0005", "review", "profile: claude")
-	f.report("S-0005", head)
+	f.report("S-0005")
 	f.questions("S-0005", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0005", 1, old)
 	at("S-0005")
 	// 5. 前の head の approve の記録しか無い review の課題 → 入らない
 	f.issue("S-0006", "review", "profile: claude", "merge: person")
-	f.report("S-0006", head)
+	f.report("S-0006")
 	f.gate("S-0006", old, "2026-11-21T03:10:00Z", "approve", false)
 	at("S-0006")
 	// 5'. 今の head の approve でも、今の review に入る前の記録 → 入らない
 	f.issue("S-0007", "review", "profile: claude", "merge: person")
-	f.report("S-0007", head)
+	f.report("S-0007")
 	f.gate("S-0007", head, "2026-11-21T02:00:00Z", "approve", false)
 	at("S-0007")
 	// 6. gate の記録にマージ済みとある課題は、片付けに失敗した gate の問いがあっても入らない
 	f.issue("S-0008", "review", "profile: claude", "merge: auto")
-	f.report("S-0008", head)
+	f.report("S-0008")
 	f.gate("S-0008", head, "2026-11-21T03:10:00Z", "approve", true)
 	f.questions("S-0008", q(1, "irreversible", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0008", 1, head)
 	at("S-0008")
 	// 7. review にいて報告に PR がある Chief Engineer の課題 → merge（枠には数えない）
 	f.issue("S-0009", "review", "profile: chief-engineer")
-	f.report("S-0009", head)
+	f.report("S-0009")
 	at("S-0009")
 	r := f.read()
 	want(t, r, "S-0001=merge", "S-0003=merge", "S-0009=merge")
@@ -434,25 +435,25 @@ func TestHeld(t *testing.T) {
 	hold := func(id string) { f.row("2026-11-21T05:00:00Z", "terminal:t1", id, `{"hold":"S-0010"}`) }
 	// gate の approve・merge: person
 	f.issue("S-0001", "review", "profile: claude", "merge: person", "hold: S-0010")
-	f.report("S-0001", head)
+	f.report("S-0001")
 	f.gate("S-0001", head, "2026-11-21T03:10:00Z", "approve", false)
 	at("S-0001")
 	hold("S-0001")
 	// gate の問い（needs_human）
 	f.issue("S-0002", "review", "profile: claude", "hold: S-0010")
-	f.report("S-0002", head)
+	f.report("S-0002")
 	f.questions("S-0002", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0002", 1, head)
 	at("S-0002")
 	hold("S-0002")
 	// Chief Engineer の文書の PR（枠には数えない）
 	f.issue("S-0003", "review", "profile: chief-engineer", "hold: S-0010")
-	f.report("S-0003", head)
+	f.report("S-0003")
 	at("S-0003")
 	hold("S-0003")
 	// hold は空だが、最後に消したのが担当の端末（t7） → 止めているまま
 	f.issue("S-0004", "review", "profile: claude", "merge: person", "agent: t7")
-	f.report("S-0004", head)
+	f.report("S-0004")
 	f.gate("S-0004", head, "2026-11-21T03:10:00Z", "approve", false)
 	at("S-0004")
 	hold("S-0004")
@@ -461,7 +462,7 @@ func TestHeld(t *testing.T) {
 	f.issue("S-0005", "todo", "profile: claude", "after: [S-0001]")
 	// 止めていない同じ形の課題は今までどおりマージの依頼
 	f.issue("S-0006", "review", "profile: claude", "merge: person")
-	f.report("S-0006", head)
+	f.report("S-0006")
 	f.gate("S-0006", head, "2026-11-21T03:10:00Z", "approve", false)
 	at("S-0006")
 	// 理由の課題: オーナーの課題の判断
@@ -523,7 +524,7 @@ func TestHoldsAndOrder(t *testing.T) {
 func TestSlots(t *testing.T) {
 	waitingOn := func(f *fake, id string) {
 		f.issue(id, "review", "profile: claude", "merge: person")
-		f.report(id, head)
+		f.report(id)
 		f.gate(id, head, "2026-11-21T03:10:00Z", "approve", false)
 		f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`)
 	}
@@ -537,7 +538,7 @@ func TestSlots(t *testing.T) {
 		waitingOn(f, "S-0005")
 		// gate の問いが開いたまま doing に戻った課題は working
 		f.issue("S-0006", "doing", "profile: claude")
-		f.report("S-0006", head)
+		f.report("S-0006")
 		f.questions("S-0006", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 		f.gateAsk("S-0006", 1, head)
 		r := f.read()
@@ -613,7 +614,7 @@ func TestFastAndOffline(t *testing.T) {
 			f.issue(id, "done")
 		case 1:
 			f.issue(id, "review", "profile: claude", "merge: person", fmt.Sprintf("after: [S-%04d]", max(i-1, 1)))
-			f.report(id, head)
+			f.report(id)
 			f.gate(id, head, "2026-11-21T03:10:00Z", "approve", false)
 			f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`)
 		case 2:
@@ -678,7 +679,7 @@ func TestLogUnreadable(t *testing.T) {
 	setup := func(t *testing.T) *fake {
 		f := newFake(t, 4)
 		f.issue("S-0001", "review", "profile: claude", "merge: person")
-		f.report("S-0001", head)
+		f.report("S-0001")
 		f.gate("S-0001", head, "2026-11-21T03:10:00Z", "approve", false)
 		return f
 	}
@@ -827,7 +828,7 @@ func TestStackable(t *testing.T) {
 	const repo = "repo: github.com/example/sample-site"
 	prev := func(f *fake, id, decision, gateAt string, keys ...string) {
 		f.issue(id, "review", append([]string{"profile: claude", "merge: person", repo}, keys...)...)
-		f.report(id, head)
+		f.report(id)
 		f.gate(id, head, gateAt, decision, false)
 		f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`)
 	}

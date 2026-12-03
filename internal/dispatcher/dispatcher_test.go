@@ -241,7 +241,7 @@ func TestReviewSpanAcrossRebase(t *testing.T) {
 	dir := filepath.Join(root, "app")
 	git := func(args ...string) string {
 		t.Helper()
-		out, _, err := run("", []string{"GIT_AUTHOR_NAME=x", "GIT_AUTHOR_EMAIL=x@example.com", "GIT_COMMITTER_NAME=x", "GIT_COMMITTER_EMAIL=x@example.com"}, "", "git", append([]string{"-C", dir}, args...)...)
+		out, _, err := run("", []string{"GIT_AUTHOR_NAME=x", "GIT_AUTHOR_EMAIL=x@example.com", "GIT_COMMITTER_NAME=x", "GIT_COMMITTER_EMAIL=x@example.com"}, "git", append([]string{"-C", dir}, args...)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -387,7 +387,7 @@ func TestDetachedAt(t *testing.T) {
 	dir := filepath.Join(root, "github.com", "example", "app")
 	git := func(args ...string) string {
 		t.Helper()
-		out, _, err := run("", []string{"GIT_AUTHOR_NAME=x", "GIT_AUTHOR_EMAIL=x@example.com", "GIT_COMMITTER_NAME=x", "GIT_COMMITTER_EMAIL=x@example.com"}, "", "git", args...)
+		out, _, err := run("", []string{"GIT_AUTHOR_NAME=x", "GIT_AUTHOR_EMAIL=x@example.com", "GIT_COMMITTER_NAME=x", "GIT_COMMITTER_EMAIL=x@example.com"}, "git", args...)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -21,14 +21,13 @@ func gluedProject(t *testing.T, log *strings.Builder) *project {
 	return &project{c: &Dispatcher{Log: log}, l: l, st: &State{Reviewers: map[string]Reviewer{}, Pending: []Notification{}}}
 }
 
-func writeLib(t *testing.T, p *project, id, name, body string) string {
+func writeLib(t *testing.T, p *project, id, name, body string) {
 	t.Helper()
 	path := filepath.Join(p.l.Library(id), name)
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }
 
 func TestCorrectionsWritesOncePerDone(t *testing.T) {

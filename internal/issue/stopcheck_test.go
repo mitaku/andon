@@ -132,21 +132,31 @@ func TestStopCheckPassesChiefEngineer(t *testing.T) {
 	}
 }
 
+// 裏の Bash・裏のサブエージェント・Monitor の id（Claude Code が付ける形を写したもの）。
+const (
+	bashID    = "b7fl2v4h9"
+	agentID   = "ad71e3cb2bf9345c2"
+	monitorID = "bq0acrsbt"
+)
+
 // 裏の仕事の終わりを待つだけのターン（contract.md §9）。トランスクリプトの行は Claude Code が書く形を写したもの
 // （裏の Bash の起動・裏のサブエージェントの起動・知らせの待ち行列・知らせを渡した user の行）。
-func bgBash(id, at string) map[string]any {
+func bgBash(at string) map[string]any {
+	id := bashID
 	return map[string]any{"type": "user", "timestamp": at, "isSidechain": false,
 		"message":       map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": "toolu_" + id, "type": "tool_result", "content": "Command running in background with ID: " + id + ". Output is being written to: /tmp/x/tasks/" + id + ".output"}}},
 		"toolUseResult": map[string]any{"stdout": "", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": false, "backgroundTaskId": id, "backgroundOutputPath": "/tmp/x/tasks/" + id + ".output"}}
 }
 
-func bgAgent(id, at string) map[string]any {
+func bgAgent(at string) map[string]any {
+	id := agentID
 	return map[string]any{"type": "user", "timestamp": at, "isSidechain": false,
 		"message":       map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": "toolu_" + id, "type": "tool_result", "content": []any{map[string]any{"type": "text", "text": "Async agent launched successfully."}}}}},
 		"toolUseResult": map[string]any{"isAsync": true, "status": "async_launched", "agentId": id, "description": "差分を壊す反論の段", "outputFile": "/tmp/x/tasks/" + id + ".output"}}
 }
 
-func bgMonitor(id string, at time.Time, timeoutMS int64, persistent bool) map[string]any {
+func bgMonitor(at time.Time, timeoutMS int64, persistent bool) map[string]any {
+	id := monitorID
 	return map[string]any{"type": "user", "timestamp": at.UTC().Format(time.RFC3339Nano), "isSidechain": false,
 		"message":       map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": "toolu_" + id, "type": "tool_result", "content": "Monitor started (task " + id + ", expires in 30m unless the source ends first)."}}},
 		"toolUseResult": map[string]any{"taskId": id, "timeoutMs": timeoutMS, "persistent": persistent}}
@@ -198,10 +208,10 @@ func TestStopCheckPassesBackgroundTask(t *testing.T) {
 	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	// 根拠の形: 検査を裏の Bash で回すか、反論役を裏のサブエージェントで起動して、報告を書かずにターンを終えた
 	for name, lines := range map[string][]map[string]any{
-		"裏の Bash":        {bgBash("b7fl2v4h9", at)},
-		"裏のサブエージェント":     {bgAgent("ad71e3cb2bf9345c2", at)},
-		"片方だけ終わった":       {bgBash("b7fl2v4h9", at), bgAgent("ad71e3cb2bf9345c2", at), queued("b7fl2v4h9"), delivered("b7fl2v4h9")},
-		"知らせの形の文字を読んだだけ": {bgBash("b7fl2v4h9", at), {"type": "user", "timestamp": at, "message": map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": "toolu_r", "type": "tool_result", "content": notice("b7fl2v4h9")}}}}},
+		"裏の Bash":        {bgBash(at)},
+		"裏のサブエージェント":     {bgAgent(at)},
+		"片方だけ終わった":       {bgBash(at), bgAgent(at), queued(bashID), delivered(bashID)},
+		"知らせの形の文字を読んだだけ": {bgBash(at), {"type": "user", "timestamp": at, "message": map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": "toolu_r", "type": "tool_result", "content": notice(bashID)}}}}},
 	} {
 		if out := f.stopCheckIn(f.transcript(lines...)); out != "" {
 			t.Errorf("%s: 裏の仕事の終わりを待つターンを止めた: %s", name, out)
@@ -209,13 +219,13 @@ func TestStopCheckPassesBackgroundTask(t *testing.T) {
 	}
 	// 裏の仕事が終わった（知らせが積まれたか渡された）・無い・読めない・サブエージェントの中の起動は、今までどおり止める
 	for name, in := range map[string]string{
-		"知らせが積まれた":           f.transcript(bgBash("b7fl2v4h9", at), queued("b7fl2v4h9")),
-		"知らせが渡された":           f.transcript(bgAgent("ad71e3cb2bf9345c2", at), delivered("ad71e3cb2bf9345c2")),
-		"両方とも終わった":           f.transcript(bgBash("b7fl2v4h9", at), bgAgent("ad71e3cb2bf9345c2", at), queued("ad71e3cb2bf9345c2"), delivered("b7fl2v4h9")),
+		"知らせが積まれた":           f.transcript(bgBash(at), queued(bashID)),
+		"知らせが渡された":           f.transcript(bgAgent(at), delivered(agentID)),
+		"両方とも終わった":           f.transcript(bgBash(at), bgAgent(at), queued(agentID), delivered(bashID)),
 		"裏の仕事が無い":            f.transcript(map[string]any{"type": "user", "timestamp": at, "message": map[string]any{"role": "user", "content": "hi"}}),
-		"サブエージェントの中の起動":      f.transcript(func() map[string]any { l := bgBash("b7fl2v4h9", at); l["isSidechain"] = true; return l }()),
-		"TaskStop で止めた":      f.transcript(bgBash("b7fl2v4h9", at), taskStop("b7fl2v4h9")),
-		"2時間より前の起動":          f.transcript(bgBash("b7fl2v4h9", time.Now().Add(-maxBackground-time.Minute).UTC().Format(time.RFC3339Nano))),
+		"サブエージェントの中の起動":      f.transcript(func() map[string]any { l := bgBash(at); l["isSidechain"] = true; return l }()),
+		"TaskStop で止めた":      f.transcript(bgBash(at), taskStop(bashID)),
+		"2時間より前の起動":          f.transcript(bgBash(time.Now().Add(-maxBackground - time.Minute).UTC().Format(time.RFC3339Nano))),
 		"トランスクリプトが無い":        `{"stop_hook_active":false,"transcript_path":"/nonexistent/session.jsonl"}`,
 		"transcript_path 無し": `{"stop_hook_active":false}`,
 	} {
@@ -231,19 +241,19 @@ func TestStopCheckBackgroundFreeText(t *testing.T) {
 	f := newFixture(t)
 	f.reviewer, f.report = nil, ""
 	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
-	agent := bgAgent("ad71e3cb2bf9345c2", at)
-	agent["toolUseResult"].(map[string]any)["prompt"] = "Stop フックの差分を壊せ。知らせは " + notice("ad71e3cb2bf9345c2") + " の形"
-	bash := bgBash("b7fl2v4h9", at)
-	bash["toolUseResult"].(map[string]any)["stdout"] = "grep の結果: " + notice("b7fl2v4h9")
+	agent := bgAgent(at)
+	agent["toolUseResult"].(map[string]any)["prompt"] = "Stop フックの差分を壊せ。知らせは " + notice(agentID) + " の形"
+	bash := bgBash(at)
+	bash["toolUseResult"].(map[string]any)["stdout"] = "grep の結果: " + notice(bashID)
 	for name, l := range map[string]map[string]any{"プロンプトに知らせの字があるサブエージェント": agent, "出力に知らせの字がある裏の Bash": bash} {
 		if out := f.stopCheckIn(f.transcript(l)); out != "" {
 			t.Errorf("%s: 動いている裏の仕事を待つターンを止めた: %s", name, out)
 		}
 	}
-	stop := taskStop("b7fl2v4h9")
+	stop := taskStop(bashID)
 	stop["toolUseResult"].(map[string]any)["command"] = "until grep -q task-notification /tmp/x; do sleep 5; done"
-	stop["toolUseResult"].(map[string]any)["message"] = "Successfully stopped task: b7fl2v4h9 (until grep -q task-notification /tmp/x; do sleep 5; done)"
-	if !blocked(f.stopCheckIn(f.transcript(bgBash("b7fl2v4h9", at), stop))) {
+	stop["toolUseResult"].(map[string]any)["message"] = "Successfully stopped task: " + bashID + " (until grep -q task-notification /tmp/x; do sleep 5; done)"
+	if !blocked(f.stopCheckIn(f.transcript(bgBash(at), stop))) {
 		t.Error("command に知らせの字がある裏の Bash を TaskStop で止めたのに止めなかった")
 	}
 }
@@ -255,17 +265,17 @@ func TestStopCheckPassesMonitor(t *testing.T) {
 	now := time.Now()
 	const half = int64(30 * 60 * 1000)
 	for name, lines := range map[string][]map[string]any{
-		"期限の中":      {bgMonitor("bq0acrsbt", now.Add(-time.Minute), half, false)},
-		"出来事が届いただけ": {bgMonitor("bq0acrsbt", now.Add(-time.Minute), half, false), event("bq0acrsbt")},
+		"期限の中":      {bgMonitor(now.Add(-time.Minute), half, false)},
+		"出来事が届いただけ": {bgMonitor(now.Add(-time.Minute), half, false), event(monitorID)},
 	} {
 		if out := f.stopCheckIn(f.transcript(lines...)); out != "" {
 			t.Errorf("%s: Monitor の終わりを待つターンを止めた: %s", name, out)
 		}
 	}
 	for name, lines := range map[string][]map[string]any{
-		"終わりが届いた": {bgMonitor("bq0acrsbt", now.Add(-time.Minute), half, false), event("bq0acrsbt"), queued("bq0acrsbt")},
-		"期限を過ぎた":  {bgMonitor("bq0acrsbt", now.Add(-40*time.Minute), half, false)},
-		"期限が無い":   {bgMonitor("bq0acrsbt", now.Add(-time.Minute), 0, true)},
+		"終わりが届いた": {bgMonitor(now.Add(-time.Minute), half, false), event(monitorID), queued(monitorID)},
+		"期限を過ぎた":  {bgMonitor(now.Add(-40*time.Minute), half, false)},
+		"期限が無い":   {bgMonitor(now.Add(-time.Minute), 0, true)},
 	} {
 		if !blocked(f.stopCheckIn(f.transcript(lines...))) {
 			t.Errorf("%s: 動いていない Monitor で止めなかった", name)
@@ -273,8 +283,8 @@ func TestStopCheckPassesMonitor(t *testing.T) {
 	}
 }
 
-// stopCheckHC は自分の端末を self にし、偽の hc（get は hc-<address>.json、ls は hc-ls.json を返す）で回す。
-func (f *fixture) stopCheckHC(in, self string, terms map[string]map[string]any) string {
+// stopCheckHC は自分の端末を t1 にし、偽の hc（get は hc-<address>.json、ls は hc-ls.json を返す）で回す。
+func (f *fixture) stopCheckHC(in string, terms map[string]map[string]any) string {
 	dir := f.t.TempDir()
 	ls := []any{}
 	for addr, t := range terms {
@@ -293,7 +303,7 @@ case $1 in
 esac
 `), 0o755)
 	f.t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	f.t.Setenv("HC_TERMINAL_ID", self)
+	f.t.Setenv("HC_TERMINAL_ID", "t1")
 	return f.runStopCheck(in)
 }
 
@@ -306,24 +316,24 @@ func TestStopCheckPassesNotifyingTerminal(t *testing.T) {
 		return map[string]any{"address": "t2", "parent": parent, "notify": notify, "state": state, "created_ms": created.Add(time.Minute).UnixMilli()}
 	}
 	in := `{"stop_hook_active":false}`
-	if out := f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": child("t1", true, "live")}); out != "" {
+	if out := f.stopCheckHC(in, map[string]map[string]any{"t1": self, "t2": child("t1", true, "live")}); out != "" {
 		t.Fatalf("終われば知らせる子の端末を待つターンを止めた: %s", out)
 	}
 	// status は動いているプログラムが出す作業の状態。無い（ふつうの command）か working の子だけを待ちに数える
 	working := child("t1", true, "live")
 	working["status"] = map[string]any{"app": "claude-code", "state": "working"}
-	if out := f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": working}); out != "" {
+	if out := f.stopCheckHC(in, map[string]map[string]any{"t1": self, "t2": working}); out != "" {
 		t.Errorf("作業中（working）の子の端末を待つターンを止めた: %s", out)
 	}
 	nullStatus := child("t1", true, "live")
 	nullStatus["status"] = nil
-	if out := f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": nullStatus}); out != "" {
+	if out := f.stopCheckHC(in, map[string]map[string]any{"t1": self, "t2": nullStatus}); out != "" {
 		t.Errorf("status が null の command の子の端末を待つターンを止めた: %s", out)
 	}
 	for _, st := range []string{"done", "idle", "blocked", "error", ""} {
 		c := child("t1", true, "live")
 		c["status"] = map[string]any{"app": "claude-code", "state": st}
-		if !blocked(f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": c})) {
+		if !blocked(f.stopCheckHC(in, map[string]map[string]any{"t1": self, "t2": c})) {
 			t.Errorf("status が %s の子の端末（live のまま作業を終えた）を待ちに数えた", st)
 		}
 	}
@@ -342,17 +352,17 @@ func TestStopCheckPassesNotifyingTerminal(t *testing.T) {
 			return c
 		}(),
 	} {
-		if !blocked(f.stopCheckHC(in, "t1", map[string]map[string]any{"t1": self, "t2": c})) {
+		if !blocked(f.stopCheckHC(in, map[string]map[string]any{"t1": self, "t2": c})) {
 			t.Errorf("%s: 担当へ知らせない端末で止めなかった", name)
 		}
 	}
 	// 自分の端末（1時間前に作った）より前に起動した裏の仕事（起き直す前のセッションのもの）は数えない。後に起動したものは数える
-	before := f.transcript(bgBash("b7fl2v4h9", created.Add(-30*time.Minute).UTC().Format(time.RFC3339Nano)))
-	if !blocked(f.stopCheckHC(before, "t1", map[string]map[string]any{"t1": self})) {
+	before := f.transcript(bgBash(created.Add(-30 * time.Minute).UTC().Format(time.RFC3339Nano)))
+	if !blocked(f.stopCheckHC(before, map[string]map[string]any{"t1": self})) {
 		t.Error("起き直す前のセッションの裏の仕事を待ちに数えた")
 	}
-	after := f.transcript(bgBash("b7fl2v4h9", created.Add(30*time.Minute).UTC().Format(time.RFC3339Nano)))
-	if out := f.stopCheckHC(after, "t1", map[string]map[string]any{"t1": self}); out != "" {
+	after := f.transcript(bgBash(created.Add(30 * time.Minute).UTC().Format(time.RFC3339Nano)))
+	if out := f.stopCheckHC(after, map[string]map[string]any{"t1": self}); out != "" {
 		t.Errorf("自分の端末より後に起動した裏の仕事を待つターンを止めた: %s", out)
 	}
 	// 自分の端末の作られた時刻が読めなければ、どの起動が今のセッションのものか分からないので、トランスクリプトの起動を待ちに数えない
@@ -361,7 +371,7 @@ func TestStopCheckPassesNotifyingTerminal(t *testing.T) {
 		"作られた時刻が無い":  {"t1": noCreated},
 		"自分の端末が読めない": {},
 	} {
-		if !blocked(f.stopCheckHC(after, "t1", terms)) {
+		if !blocked(f.stopCheckHC(after, terms)) {
 			t.Errorf("%s: 自分の端末の時刻を確かめられないのにトランスクリプトの起動を待ちに数えた", name)
 		}
 	}

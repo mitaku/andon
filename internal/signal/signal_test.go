@@ -526,13 +526,13 @@ func TestReleaseMissedEpisodeBoundary(t *testing.T) {
 	pass := func(id int, sha string) string { return ciRun(id, "ci", "push", "success", sha) }
 	g0 := &fake{issues: issues2}
 	o := Options{Slug: "x", Project: project(nil), Path: filepath.Join(t.TempDir(), "x.json"), GH: g0.gh, Now: time.Date(2026, 11, 22, 1, 0, 0, 0, time.UTC)}
-	step := func(name string, runs ...string) Record {
+	step := func(runs ...string) Record {
 		t.Helper()
 		g0.ci = ciRuns(runs...)
 		o.Now = o.Now.Add(10 * time.Minute)
 		return find(collect(t, o), repo+"/ci.yml@main")
 	}
-	if r := step("初めて", fail(3, c), fail(2, b), pass(1, a)); r.Episodes != 1 || r.Release != b {
+	if r := step(fail(3, c), fail(2, b), pass(1, a)); r.Episodes != 1 || r.Release != b {
 		t.Fatalf("初めて: %+v", r)
 	}
 	file, _ := Load(o.Path)
@@ -541,7 +541,8 @@ func TestReleaseMissedEpisodeBoundary(t *testing.T) {
 	}
 	writeFile(t, o.Path, file)
 
-	r := step("成功 E を挟んだ失敗 F を 1 回で読む", fail(6, f), pass(5, e), fail(4, d))
+	// 成功 E を挟んだ失敗 F を 1 回で読む
+	r := step(fail(6, f), pass(5, e), fail(4, d))
 	if !r.Active || r.Count != 2 || r.Episodes != 2 || r.Release != f || r.URL != runURL(6) || r.DeliveredEpisode != 1 {
 		t.Errorf("見落とした切れ目: %+v", r)
 	}
@@ -552,7 +553,7 @@ func TestReleaseMissedEpisodeBoundary(t *testing.T) {
 	if is := find(after, repo+"#12"); is.Episodes != 1 || is.Count != 2 {
 		t.Errorf("issue の出来事が変わった: %+v", is)
 	}
-	if r := step("続き", fail(7, g), fail(6, f), pass(5, e)); r.Episodes != 2 || r.Release != f || r.Count != 3 {
+	if r := step(fail(7, g), fail(6, f), pass(5, e)); r.Episodes != 2 || r.Release != f || r.Count != 3 {
 		t.Errorf("続きで出来事を増やした: %+v", r)
 	}
 
@@ -564,7 +565,7 @@ func TestReleaseMissedEpisodeBoundary(t *testing.T) {
 		}
 	}
 	writeFile(t, o.Path, file)
-	if r := step("前のバージョンの記録", fail(8, h), fail(7, g), fail(6, f), pass(5, e)); r.Episodes != 2 || r.Release != g || r.Count != 4 {
+	if r := step(fail(8, h), fail(7, g), fail(6, f), pass(5, e)); r.Episodes != 2 || r.Release != g || r.Count != 4 {
 		t.Errorf("前のバージョンの記録で出来事を増やした: %+v", r)
 	}
 }

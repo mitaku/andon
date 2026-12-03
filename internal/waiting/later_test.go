@@ -121,7 +121,7 @@ func TestLaterTrust(t *testing.T) {
 func TestLaterNotPlaceable(t *testing.T) {
 	f := newFake(t, 4)
 	f.issue("S-0001", "review", "profile: claude", f.later("S-0001", "t1", why))
-	f.report("S-0001", head)
+	f.report("S-0001")
 	f.questions("S-0001", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0001", 1, head)
 	f.row("2026-11-21T03:00:00Z", "terminal:t7", "S-0001", `{"status":"review"}`)

@@ -10,7 +10,7 @@ import (
 // andon retro collect が通り（出力が schema に合う）、差し戻しの率は behind の記録と、載せ替えを頼む直し（restack: true の fix）の
 // 記録を数えない。
 func TestBeforeAfterSkipsBehindAndRestack(t *testing.T) {
-	root, _ := baKanban(t, 12, 10)
+	root := baKanban(t, 12, 10)
 	gates := filepath.Join(root, "kanban", "issues", "A-0401", "library", "gate")
 	write(t, filepath.Join(gates, strings.Repeat("b", 40)+".json"),
 		`{"head":"`+strings.Repeat("b", 40)+`","at":"2026-01-01T00:00:00Z","tier":"B","decision":"behind","reasons":["前の課題 A-0400 の PR がまだ main に入っていない"],"merged":false}`)
