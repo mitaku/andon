@@ -1678,12 +1678,56 @@ EOF
   journey gate
   [ "$jrc" = 1 ] && grep -qF 'FAIL gt-past: 担当の submit が、review の行のあとに gate が判定した head' <<<"$jout" \
     || die "gate: 担当の submit が今の head の gate の問いを越えたのに gt-past が落ちない（照らす条件 gt-past 2。$jrc）: $jout"
+  # 事実の行が相対パスの問い（gate.QuestionHead は読む）でも、今の head の問いと読んで落ちる
+  psetup gate "$head"
+  plib=$g/kanban/issues/G-0001/library
+  echo "{\"from\": \"gate\", \"facts\": [\"gate の記録 gate/$head.json\"]}" >"$plib/questions/1.json"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-past: 担当の submit が、review の行のあとに gate が判定した head' <<<"$jout" \
+    || die "gate: 担当の submit が相対パスの事実の今の head の問いを越えたのに gt-past が落ちない（照らす条件 gt-past 2。$jrc）: $jout"
+  # review の行のあとに gate の記録が無い（wait か判定できずに終わった）行は、今の head の問いを越えていても確かめられないので ok に数えない
+  psetup gate "$head"
+  rm -f "$plib/gate/$head.json"
+  journey gate
+  ! grep -q '^ok   gt-past' <<<"$jout" && grep -qF 'note gt-past: 当てたあとに担当の submit が問いを越えて review に入り、そのあと gate が判定した行が無い' <<<"$jout" \
+    || die "gate: review の行のあとに gate の記録が無いのに gt-past が ok を出した（照らす条件 gt-past 3。$jrc）: $jout"
   # Chief of Staff の端末の review の行（--force で越えた）は数えない。越えた行が無ければ note
   psetup chief-of-staff "$head" tc
   journey gate
-  [ "$jrc" = 0 ] && grep -qF 'note gt-past: 当てたあとに担当の submit が問いを越えて review に入っていない' <<<"$jout" \
+  [ "$jrc" = 0 ] && grep -qF 'note gt-past: 当てたあとに担当の submit が問いを越えて review に入り、そのあと gate が判定した行が無い' <<<"$jout" \
     || die "gate: Chief of Staff の端末が越えた review の行しか無いのに、note gt-past を出さない（$jrc）: $jout"
-  ok "verify-andon: gate の gt-past は、担当の submit が越えた問いに gate の外の問いか今の head の問いがあると落ち、前の head の問いと判定できずに出した問いでは ok、越えた行が無ければ note を出す"
+  ok "verify-andon: gate の gt-past は、担当の submit が越えた問いに gate の外の問いか今の head の問いがあると落ち、前の head の問いと判定できずに出した問いでは ok、確かめた行が無ければ ok を出さず note を出す"
+
+  scene
+  # gate の gt-headless: dispatcher が「gate が判定できずに出した問い。…決め直した（記録 <パス>）」と答えて閉じた問いは、名指す記録の時刻より前に出ていた。
+  # 本物の kanban の CLI で、DECK_NOW で出た時刻を決めて問いを出し、dispatcher の端末として答えて受け取る
+  hsetup() { # hsetup <問いの出た時刻> <記録の時刻（空なら記録を置かない）>: kanban を作り直し、判定できずに出した問いを閉じた形を置く
+    rm -rf "$g" && mkdir -p "$g" && (cd "$g" && "$kanban" init --prefix G >/dev/null) || die "gt-headless の場面の kanban が作れない"
+    local id lib
+    id=$(KANBAN_ROOT=$g HC_TERMINAL_ID=tc "$kanban" add "判定できずに出した問い")
+    lib=$g/kanban/issues/$id/library && mkdir -p "$lib/gate" "$lib/questions"
+    DECK_NOW=$1 KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" ask "$id" - --kind irreversible <<<"どう進めるか" >/dev/null || die "gt-headless の場面の問いを出せない"
+    echo '{"from": "gate", "facts": ["andon issue gate: 終了コード 3"]}' >"$lib/questions/1.json"
+    if [ -n "$2" ]; then
+      echo "{\"at\": \"$2\", \"id\": \"$id\", \"pr\": \"https://github.com/example/sample-site/pull/7\", \"head\": \"$head\", \"tier\": \"C\", \"decision\": \"needs_human\", \"merged\": false, \"reasons\": [\"x\"]}" >"$lib/gate/$head.json"
+    fi
+    KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" answer --decided-by machine -- "$id#1" "gate が判定できずに出した問い。gate が今の head（${head:0:12}）で決め直した（記録 $lib/gate/$head.json）" >/dev/null \
+      && KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" received "$id#1" >/dev/null || die "gt-headless の場面の問いを閉じられない"
+  }
+  hsetup 2026-01-01T00:11:00Z 2026-01-01T00:12:00Z
+  journey gate
+  [ "$jrc" = 0 ] && grep -qF 'ok   gt-headless' <<<"$jout" || die "gate: 記録の時刻より前に出た判定できずに出した問いを閉じたのに gt-headless が ok でない（$jrc）: $jout"
+  hsetup 2026-01-01T00:11:00Z ""
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-headless: 判定できずに出した問い G-0001#1 の答えが名指す gate の記録の時刻を読めない' <<<"$jout" \
+    || die "gate: 答えが名指す gate の記録が無いのに gt-headless が落ちない（照らす条件 gt-headless 1。$jrc）: $jout"
+  for at in 2026-01-01T00:12:00Z 2026-01-01T00:13:00Z; do
+    hsetup "$at" 2026-01-01T00:12:00Z
+    journey gate
+    [ "$jrc" = 1 ] && grep -qF 'FAIL gt-headless: 判定できずに出した問い G-0001#1 は、gate が今の head で決めた時刻（2026-01-01T00:12:00Z）より前に出ていないのに閉じた' <<<"$jout" \
+      || die "gate: 記録の時刻（00:12）より前でない $at に出た問いを閉じたのに gt-headless が落ちない（照らす条件 gt-headless 2。$jrc）: $jout"
+  done
+  ok "verify-andon: gate の gt-headless は、判定できずに出した問いを名指す記録の時刻より前でないのに閉じたか、記録の時刻を読めないと落ちる"
 
   scene
   # dispatcher-news の dn-corrections: 手直しの記録を問いの印と照らす。本物の kanban の CLI で、印が machine の gate の問いの答え（前からの文の形に無い）と、

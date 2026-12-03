@@ -125,24 +125,26 @@ elif [ "$fails" = "$f0" ]; then
   ok "gt-answer: dispatcher が閉じた問い $closed 件は全部 gate の問いで、dispatcher の答えは印が machine、名指す gate の記録が在る"
 fi
 # gt-past: 当てたあとに担当の submit が問いを越えて review に入った行（kanban review --past。kanban の履歴の forced）。越えた問いは gate の問い
-# （from: gate）だけで、その問いの head（facts の「gate の記録 <…>/gate/<head>.json」の行。行が無ければ gate が判定できずに出した問い）は、
+# （from: gate）だけで、その問いの head（facts の「gate の記録 <…>gate/<head>.json」の行。行が無ければ gate が判定できずに出した問い）は、
 # その行のあとに gate が判定した最初の記録の head と違う（今の head の問いは越えない）。Chief of Staff の端末の行（--force で越えた）は数えない。
-# 越えた行が無ければ note（終了コードは変えない）
-passed=0 f0=$fails
+# 行のあとに gate の記録が無い行（gate が wait か判定できずに終わった）は、今の head の問いかを確かめられないので ok に数えない。
+# 確かめた行が無ければ note（終了コードは変えない）
+passed=0 unchecked=0 f0=$fails
 for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
   cos=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
   while IFS=$'\t' read -r id at by ns; do
     if [ -n "$cos" ] && [ "$by" = "terminal:$cos" ]; then continue; fi
-    passed=$((passed + 1))
     lib=$k/issues/$id/library
     next=$(for r in "$lib"/gate/*.json; do
       jq -r --arg at "$at" 'select((.at | type) == "string" and .at >= $at and (.head | type) == "string") | [.at, .head] | @tsv' "$r" 2>/dev/null
     done | sort | sed -n '1s/.*\t//p')
+    if [ -n "$next" ]; then passed=$((passed + 1)); else unchecked=$((unchecked + 1)); fi
     for n in ${ns//,/ }; do
       from=$(jq -r '.from // "?"' "$lib/questions/$n.json" 2>/dev/null || echo '?')
-      qhead=$(jq -r '[(.facts // [])[] | strings | capture("\\A(gate の記録|ゲートの記録) .*/gate/(?<h>[0-9a-f]{40})[.]json\\z").h] | .[0] // empty' "$lib/questions/$n.json" 2>/dev/null)
-      echo "  | $id#$n: review にした $by・from $from・問いの head ${qhead:-無し（判定できずに出した問い）}・review の行のあとの gate の head ${next:-無し}"
+      # 事実の行の語は gate の記録（前のバージョンは別の語）。パスは絶対でも相対でも、最後の gate/<head>.json を読む（gate.QuestionHead と同じ）
+      qhead=$(jq -r '[(.facts // [])[] | strings | capture("の記録 (.*/)?gate/(?<h>[0-9a-f]{40})[.]json\\z").h] | .[0] // empty' "$lib/questions/$n.json" 2>/dev/null)
+      echo "  | $id#$n: review にした $by・from $from・問いの head ${qhead:-無し（判定できずに出した問い）}・review の行のあとの gate の head ${next:-無し（確かめられない）}"
       [ "$from" = gate ] || fail "gt-past: 担当の submit が gate の外の問い $id#$n（from $from）を越えた"
       if [ -n "$qhead" ] && [ "$qhead" = "$next" ]; then
         fail "gt-past: 担当の submit が、review の行のあとに gate が判定した head（${next:0:12}）の gate の問い $id#$n を越えた"
@@ -150,11 +152,38 @@ for k in "$ws"/projects/*/kanban; do
     done
   done < <(dsince "$k/log.jsonl" | jq -r 'select(.change.status == "review" and (.change.forced | type) == "array") | [.id, .at, .by, (.change.forced | map(tostring) | join(","))] | @tsv')
 done
-echo "-- gt-past: 当てたあとに担当の submit が問いを越えて review に入った行 $passed 件"
-if [ "$passed" = 0 ]; then
-  echo "note gt-past: 当てたあとに担当の submit が問いを越えて review に入っていない。gate がオーナーへ回したあと担当が doing に戻って打ち直したあとで打ち直す"
+echo "-- gt-past: 当てたあとに担当の submit が問いを越えて review に入った行のうち、あとに gate の記録がある行 $passed 件（無い行 $unchecked 件）"
+if [ "$passed" = 0 ] && [ "$fails" = "$f0" ]; then
+  echo "note gt-past: 当てたあとに担当の submit が問いを越えて review に入り、そのあと gate が判定した行が無い。gate がオーナーへ回したあと担当が doing に戻って打ち直し、gate が回ったあとで打ち直す"
 elif [ "$fails" = "$f0" ]; then
-  ok "gt-past: 担当の submit が越えた問いは全部 gate の問いで、review の行のあとに gate が判定した head の問いは無い"
+  ok "gt-past: 担当の submit が越えた問いは全部 gate の問いで、review の行のあとに gate が判定した head の問いは無い（確かめた行 $passed 件）"
+fi
+# gt-headless: dispatcher が「gate が判定できずに出した問い。gate が今の head（…）で決め直した（記録 <パス>）」と答えて閉じた問い（どの head の
+# 問いか読めない問い）は、答えが名指す gate の記録の時刻（at）より前に出ていた（決めたあとに出た問いは閉じない）。閉じた問いが無ければ note
+headless=0 f0=$fails
+for k in "$ws"/projects/*/kanban; do
+  [ -f "$k/log.jsonl" ] || continue
+  while IFS=$'\t' read -r id n; do
+    q=$(KANBAN_ROOT="${k%/kanban}" kanban show "$id" --json 2>/dev/null | jq -c --argjson n "$n" '.questions[]? | select(.n == $n) | {asked, answer}')
+    ans=$(jq -r '.answer // empty' <<<"${q:-null}")
+    [[ "$ans" == "gate が判定できずに出した問い。"* ]] || continue
+    headless=$((headless + 1))
+    asked=$(jq -r '.asked // empty' <<<"$q")
+    rec=$(sed -n 's/.*決め直した（記録 \([^）]*\)）.*/\1/p' <<<"$ans")
+    rat=$(jq -r 'if (.at | type) == "string" then .at else empty end' "$rec" 2>/dev/null)
+    echo "  | $id#$n: 出た ${asked:-不明}・名指す記録の時刻 ${rat:-読めない}（$rec）"
+    if [ -z "$rat" ]; then
+      fail "gt-headless: 判定できずに出した問い $id#$n の答えが名指す gate の記録の時刻を読めない（$rec）"
+    elif [ -z "$asked" ] || [[ ! "$asked" < "$rat" ]]; then
+      fail "gt-headless: 判定できずに出した問い $id#$n は、gate が今の head で決めた時刻（$rat）より前に出ていないのに閉じた（出た ${asked:-不明}）"
+    fi
+  done < <(dsince "$k/log.jsonl" | jq -r 'select(.by == "terminal:dispatcher" and .change.status == "received" and .change.question) | [.id, (.change.question | tostring)] | @tsv')
+done
+echo "-- gt-headless: 当てたあとに dispatcher が閉じた、gate が判定できずに出した問い $headless 件"
+if [ "$headless" = 0 ]; then
+  echo "note gt-headless: 当てたあとに dispatcher が、gate が判定できずに出した問いを閉じていない。gate が判定できなかった課題を担当が直して出し直し、gate が回ったあとで打ち直す"
+elif [ "$fails" = "$f0" ]; then
+  ok "gt-headless: dispatcher が閉じた、gate が判定できずに出した問い $headless 件は、どれも名指す gate の記録の時刻より前に出ていた"
 fi
 # gt-skip: 当てたあとに PR 無しで review に入った課題（report.json に pr が無い。検証・マージ後のレビュー）のうち、
 # 報告の課題（deliverable: report を書いた時点の Chief of Staff が書いた。ADR-0066 決めたこと 7）と、報告の commit が既定の branch に
