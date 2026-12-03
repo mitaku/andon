@@ -124,6 +124,38 @@ if [ "$closed" = 0 ]; then
 elif [ "$fails" = "$f0" ]; then
   ok "gt-answer: dispatcher が閉じた問い $closed 件は全部 gate の問いで、dispatcher の答えは印が machine、名指す gate の記録が在る"
 fi
+# gt-past: 当てたあとに担当の submit が問いを越えて review に入った行（kanban review --past。kanban の履歴の forced）。越えた問いは gate の問い
+# （from: gate）だけで、その問いの head（facts の「gate の記録 <…>/gate/<head>.json」の行。行が無ければ gate が判定できずに出した問い）は、
+# その行のあとに gate が判定した最初の記録の head と違う（今の head の問いは越えない）。Chief of Staff の端末の行（--force で越えた）は数えない。
+# 越えた行が無ければ note（終了コードは変えない）
+passed=0 f0=$fails
+for k in "$ws"/projects/*/kanban; do
+  [ -f "$k/log.jsonl" ] || continue
+  cos=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
+  while IFS=$'\t' read -r id at by ns; do
+    if [ -n "$cos" ] && [ "$by" = "terminal:$cos" ]; then continue; fi
+    passed=$((passed + 1))
+    lib=$k/issues/$id/library
+    next=$(for r in "$lib"/gate/*.json; do
+      jq -r --arg at "$at" 'select((.at | type) == "string" and .at >= $at and (.head | type) == "string") | [.at, .head] | @tsv' "$r" 2>/dev/null
+    done | sort | sed -n '1s/.*\t//p')
+    for n in ${ns//,/ }; do
+      from=$(jq -r '.from // "?"' "$lib/questions/$n.json" 2>/dev/null || echo '?')
+      qhead=$(jq -r '[(.facts // [])[] | strings | capture("\\A(gate の記録|ゲートの記録) .*/gate/(?<h>[0-9a-f]{40})[.]json\\z").h] | .[0] // empty' "$lib/questions/$n.json" 2>/dev/null)
+      echo "  | $id#$n: review にした $by・from $from・問いの head ${qhead:-無し（判定できずに出した問い）}・review の行のあとの gate の head ${next:-無し}"
+      [ "$from" = gate ] || fail "gt-past: 担当の submit が gate の外の問い $id#$n（from $from）を越えた"
+      if [ -n "$qhead" ] && [ "$qhead" = "$next" ]; then
+        fail "gt-past: 担当の submit が、review の行のあとに gate が判定した head（${next:0:12}）の gate の問い $id#$n を越えた"
+      fi
+    done
+  done < <(dsince "$k/log.jsonl" | jq -r 'select(.change.status == "review" and (.change.forced | type) == "array") | [.id, .at, .by, (.change.forced | map(tostring) | join(","))] | @tsv')
+done
+echo "-- gt-past: 当てたあとに担当の submit が問いを越えて review に入った行 $passed 件"
+if [ "$passed" = 0 ]; then
+  echo "note gt-past: 当てたあとに担当の submit が問いを越えて review に入っていない。gate がオーナーへ回したあと担当が doing に戻って打ち直したあとで打ち直す"
+elif [ "$fails" = "$f0" ]; then
+  ok "gt-past: 担当の submit が越えた問いは全部 gate の問いで、review の行のあとに gate が判定した head の問いは無い"
+fi
 # gt-skip: 当てたあとに PR 無しで review に入った課題（report.json に pr が無い。検証・マージ後のレビュー）のうち、
 # 報告の課題（deliverable: report を書いた時点の Chief of Staff が書いた。ADR-0066 決めたこと 7）と、報告の commit が既定の branch に
 # 入っているもの（自分の commit が無い）には、dispatcher が gate を回さず fix を送らない。報告の課題は commit を見ずに数える。
