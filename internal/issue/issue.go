@@ -517,13 +517,14 @@ func (c *ctx) write(r *contract.Report, md string, stdout, stderr io.Writer) err
 	}
 	fmt.Fprintln(stdout, out)
 	fmt.Fprintf(stdout, "%s/library/report.json written\n", c.id)
-	c.sendTray(md, stderr)
+	c.sendTray(md, stdout, stderr)
 	return nil
 }
 
 // sendTray は人が読む報告を tray に送る（ADR-0064 決めたこと 12）。名前は課題ごとに1つで日付を付けず、出し直すと新しいバージョンになる。
+// 届いた報告の URL は stdout に1行で出す（Cloudflare に届けばその URL、届かなければローカルの URL）。
 // 送れなくても報告は成り立つ。理由は stderr に出し、files/ には写さない。
-func (c *ctx) sendTray(md string, stderr io.Writer) {
+func (c *ctx) sendTray(md string, stdout, stderr io.Writer) {
 	remote, err := tray.RemoteFor(delegate.Workspace(), c.l.Slug)
 	if err != nil {
 		fmt.Fprintf(stderr, "andon issue: Cloudflare の tray を選んだかを読めないので、ローカルの tray にだけ送る: %v\n", err)
@@ -540,6 +541,9 @@ func (c *ctx) sendTray(md string, stderr io.Writer) {
 	}
 	for _, w := range d.Warnings() {
 		fmt.Fprintf(stderr, "andon issue: %s（報告は kanban に書いた）\n", w)
+	}
+	if u := d.URL(); u != "" {
+		fmt.Fprintf(stdout, "tray に送った: %s\n", u)
 	}
 }
 
