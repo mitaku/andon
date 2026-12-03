@@ -1320,7 +1320,7 @@ EOF
   # wl-cos-session: Chief of Staff の起動の記録の session を、端末のラベルとセッションの記録に照らす。今当たっている beef02（00:10 から）の間を読む
   mkdir -p "$c/ws/projects/v/kanban/chief-of-staff" "$c/claude/projects/-cos"
   cp "$c/bin/hc" "$c/hc.keep"
-  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tcos") cat "%s/tcos.json" ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
+  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tcos") cat "%s/tcos.json" 2>/dev/null || exit 3 ;;\n"get tbad") exit 1 ;;\n"get tjunk") echo junk ;;\n"get "*) exit 3 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
   cu=11111111-2222-3333-4444-555555555555
   coscmd='s=$(andon issue session); claude --model opus ${s:+--session-id "$s"}'
   cosrow() { jq -cn --arg at "$1" --arg cmd "$2" --arg s "$3" '{at: $at, terminal: "tcos", command: $cmd, session: (if $s == "" then null else $s end)}' >"$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; }
@@ -1350,6 +1350,14 @@ EOF
   coslabel "$cu"; jq -c '., (.terminal = "tgone")' "$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl" >"$c/two.jsonl"
   mv "$c/two.jsonl" "$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; journey worker-launch
   grep -qF 'ok   wl-cos-session: 当てたあとの Chief of Staff の起動 2 件' <<<"$jout" || die "wl-cos-session: 比べた端末と片付いた端末が混じる回が ok でない（$jrc）: $jout"
+  # not_found（終了コード 3）でない hc get の失敗と、JSON でない答えは、片付いた端末と数えない。ほかの端末が合っていても未確認
+  for bad in tbad tjunk; do
+    cosrow 2026-01-01T00:12:00Z "$coscmd" "$cu"
+    jq -c --arg b "$bad" '., (.terminal = $b)' "$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl" >"$c/two.jsonl"
+    mv "$c/two.jsonl" "$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; journey worker-launch
+    grep -qF 'note wl-cos-session: 端末が読めない起動がある' <<<"$jout" && grep -qF "（$bad）" <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
+      || die "wl-cos-session: 読めない端末（$bad）があるのに ok にする（照らす条件 wl-cos-session 7。$jrc）: $jout"
+  done
   echo '{broken' >"$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; journey worker-launch
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-cos-session: 起動の記録' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
     || die "wl-cos-session: 壊れた起動の記録で落ちない（$jrc）: $jout"

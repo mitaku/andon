@@ -13,7 +13,7 @@ for f in "${cos_logs[@]}"; do
 done
 cos=$(since "${cos_logs[@]}")
 echo "-- wl-cos-session: 当てたあとの Chief of Staff の起動の記録 $(grep -c . <<<"$cos" || true) 件"
-ncos=0 nlabel=0
+ncos=0 nlabel=0 unread=
 head='s=$(andon issue session); ' tail=' ${s:+--session-id "$s"}'
 while IFS= read -r row; do
   [ -n "$row" ] || continue
@@ -25,12 +25,18 @@ while IFS= read -r row; do
   if ! [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
     fail "wl-cos-session: $addr の起動の session が UUID の形でない: ${sid:-null}"; continue
   fi
-  if t=$(hc get "$addr" --json 2>/dev/null); then
+  # hc get の終了コード 3 は not_found（片付いた端末）。ほかの失敗と JSON でない答えは読めていないので、片付いたと数えない
+  hrc=0
+  t=$(hc get "$addr" --json 2>/dev/null) || hrc=$?
+  if [ "$hrc" = 3 ]; then
+    echo "  | $addr は片付いていて、ラベルは比べない"
+  elif [ "$hrc" = 0 ] && jq -e 'type == "object"' <<<"$t" >/dev/null 2>&1; then
     nlabel=$((nlabel + 1))
     label=$(jq -r '.labels.session // ""' <<<"$t")
     [ "$label" = "$sid" ] || fail "wl-cos-session: $addr の端末のラベル session=（${label:-無し}）が起動の記録の session（$sid）と違う"
   else
-    echo "  | $addr は片付いているか hc get が読めず、ラベルは比べない"
+    unread="$unread $addr"
+    echo "  | $addr は hc get が読めない（終了コード $hrc）"
   fi
   nf=$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -mindepth 2 -maxdepth 2 -name "$sid.jsonl" 2>/dev/null | grep -c . || true)
   [ "$nf" = 1 ] || fail "wl-cos-session: $addr の session $sid のセッションの記録が 1 つでない（$nf 件）"
@@ -39,8 +45,10 @@ done <<<"$cos"
 if [ "$fails" != 0 ]; then :
 elif [ "$ncos" = 0 ]; then
   echo "note wl-cos-session: 当てたあとに、ラベル session を読む command で Chief of Staff を起動していない。wl-cos-session は未確認。オーナーが andon open で起動し直したあとで打ち直す"
+elif [ -n "$unread" ]; then
+  echo "note wl-cos-session: 端末が読めない起動がある（${unread# }）。wl-cos-session は未確認。hc が答えるようになってから打ち直す"
 elif [ "$nlabel" = 0 ]; then
-  echo "note wl-cos-session: 端末のラベル session= を 1 件も比べていない（起動 $ncos 件の端末がどれも片付いているか、hc get が読めない）。wl-cos-session は未確認。Chief of Staff の端末が動いている間に打ち直す"
+  echo "note wl-cos-session: 端末のラベル session= を 1 件も比べていない（起動 $ncos 件の端末がどれも片付いている）。wl-cos-session は未確認。Chief of Staff の端末が動いている間に打ち直す"
 else
   ok "wl-cos-session: 当てたあとの Chief of Staff の起動 $ncos 件は、session がセッションの記録と動いている端末のラベルに合う"
 fi
