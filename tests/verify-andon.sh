@@ -169,6 +169,24 @@ for name in $files; do
   while IFS= read -r l; do
     if [ -n "$l" ]; then fail "$f の細かい機能に、見る道（3つのどれか）の無い行がある: $(grep -oE '^- `[^`]+`' <<<"$l")"; fi
   done <<<"$nosee"
+  # 見る道が検証の担当だけの細かい機能は、道が結果を出すか、地図が「手で読む:」の行を持つかの片方（どちらも無いと、drive.sh の未確認に理由が出ない）。
+  # 道が出すと読むのは、道と drive.sh のほかの scripts/ のシェルの、注釈でない行の ok・fail・note・FAIL のすぐ後ろに名前があるもの
+  emits=$(cat "$skill/scripts/journeys/$name.sh" $(find "$skill/scripts" -maxdepth 1 -name '*.sh' ! -name drive.sh) | { grep -v '^[[:space:]]*#' || true; })
+  while IFS='|' read -r sn inside hand; do
+    [ -n "$sn" ] || continue
+    out=false
+    ! grep -qE "(^|[^a-z])(ok|fail|note|FAIL)[ \"']+$sn([^a-z0-9-]|\$)" <<<"$emits" || out=true
+    if [ "$hand" = - ]; then
+      if [ "$inside" = 1 ] && [ "$out" = false ]; then fail "$sn: 見る道が検証の担当だけなのに、道が結果を出さず、「手で読む:」の行も無い（$f。features/README.md の「見る道」）"; fi
+    elif [ "$inside" = 0 ]; then fail "$sn: 見る道が検証の担当だけでないのに「手で読む:」の行がある（$f）"
+    elif [ "$out" = true ]; then fail "$sn: 道が結果を出すのに「手で読む:」の行がある（$f）"
+    elif ! grep -qE '。手順は動かし方の「[^」]+」。$' <<<"$hand"; then fail "$sn: 「手で読む:」の行が「<理由>。手順は動かし方の「<見出し>」。」の形でない（$f）"
+    fi
+  done < <(sed -n '/^## 細かい機能$/,/^## /p' "$f" | awk '
+    function flush() { if (n != "") print n "|" i "|" h }
+    /^- `/ { flush(); split($0, a, "`"); n = a[2]; i = ($0 ~ /見る道: 検証の担当だけ。$/) ? 1 : 0; h = "-" }
+    /^  - 手で読む: / { h = $0; sub(/^  - 手で読む: /, "", h) }
+    END { flush() }')
   mapfile -t parts < <(sed -n '/^## 変えたら動かすパス$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p')
   [ "${#parts[@]}" -gt 0 ] || fail "$f の「変えたら動かすパス」が空"
   for p in "${parts[@]}"; do
@@ -777,6 +795,12 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   broke 'cmd/kanban/migrate.go が、目次の「地図が覆わないもの」に入るのに、細かい機能の見るファイル cmd/kanban/migrate.go に名指されている' "$tmp/m"
   cp -r "$skill" "$tmp/n" && sed -i 's/^- `internal\/schema\/`/- `internal\/gate\/`・`internal\/schema\/`/' "$tmp/n/features/README.md"
   broke '目次の「地図が覆わないもの」の internal/gate/ が、機能の変えたら動かすパス internal/gate/ を丸ごと外す' "$tmp/n"
+  cp -r "$skill" "$tmp/hand-a" && sed -i '/^- `gt-reserve` /,/^  - 手で読む: /{/^  - 手で読む: /d}' "$tmp/hand-a/features/gate.md"
+  ! cmp -s "$skill/features/gate.md" "$tmp/hand-a/features/gate.md" || die "写し hand-a の gt-reserve の「手で読む:」の行を消せない（自分の確かめが何も見ない）"
+  broke 'gt-reserve: 見る道が検証の担当だけなのに、道が結果を出さず' "$tmp/hand-a"
+  cp -r "$skill" "$tmp/hand-b" && sed -i '/^- `gt-record` /a \  - 手で読む: 試し。手順は動かし方の「試し」。' "$tmp/hand-b/features/gate.md"
+  grep -qF '手で読む: 試し' "$tmp/hand-b/features/gate.md" || die "写し hand-b に「手で読む:」の行を足せない（自分の確かめが何も見ない）"
+  broke 'gt-record: 道が結果を出すのに「手で読む:」の行がある' "$tmp/hand-b"
   # 地図の誤りを集める: 別々の段の誤りを2つ（3 の見る道の無い行と、4 の手順が名指す無いパス）入れた写しで、1回の実行が2つとも出し、件数を添えて 1 で落ちる。
   # --shape は写しでも照らす条件の表の形を見て、表の崩れとほかの段の誤りを1回で並べる
   #   件数は、終わりの件数の行が FAIL の行（件数の行を除く）の数と同じか（本物の地図に誤りがあると写しにも写るので、2 と決め打ちしない）
@@ -1279,6 +1303,38 @@ EOF
   ok "verify-andon: 記録を読む道は、検証する commit が当たっていた間を次に当てた時刻まで読み、前のバージョンの記録や記録に無い commit は未確認の 3 で終わる"
 
   scene
+  # wl-cos-session: Chief of Staff の起動の記録の session を、端末のラベルとセッションの記録に照らす。今当たっている beef02（00:10 から）の間を読む
+  mkdir -p "$c/ws/projects/v/kanban/chief-of-staff" "$c/claude/projects/-cos"
+  cp "$c/bin/hc" "$c/hc.keep"
+  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tcos") cat "%s/tcos.json" ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
+  cu=11111111-2222-3333-4444-555555555555
+  coscmd='s=$(andon issue session); claude --model opus ${s:+--session-id "$s"}'
+  cosrow() { jq -cn --arg at "$1" --arg cmd "$2" --arg s "$3" '{at: $at, terminal: "tcos", command: $cmd, session: (if $s == "" then null else $s end)}' >"$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; }
+  coslabel() { jq -cn --arg s "$1" '{labels: {session: $s}}' >"$c/tcos.json"; }
+  coslabel "$cu"; : >"$c/claude/projects/-cos/$cu.jsonl"
+  cosrow 2026-01-01T00:12:00Z "$coscmd" "$cu"; journey worker-launch
+  grep -qF 'ok   wl-cos-session' <<<"$jout" || die "wl-cos-session: ラベルと記録が合うのに ok でない（$jrc）: $jout"
+  cosrow 2026-01-01T00:05:00Z "$coscmd" "$cu"; journey worker-launch
+  grep -qF 'wl-cos-session: 当てたあとの Chief of Staff の起動の記録 0 件' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
+    || die "wl-cos-session: 当てる前の起動で ok にする（照らす条件 wl-cos-session 1。$jrc）: $jout"
+  cosrow 2026-01-01T00:12:00Z "$coscmd" ''; journey worker-launch
+  grep -qF 'FAIL wl-cos-session: tcos の起動の session が UUID の形でない' <<<"$jout" || die "wl-cos-session: session が null なのに落ちない（照らす条件 wl-cos-session 2。$jrc）: $jout"
+  cosrow 2026-01-01T00:12:00Z "$coscmd" "$cu"; coslabel other; journey worker-launch
+  grep -qF 'FAIL wl-cos-session: tcos の端末のラベル session=' <<<"$jout" || die "wl-cos-session: 端末のラベルが違うのに落ちない（照らす条件 wl-cos-session 3。$jrc）: $jout"
+  coslabel "$cu"; rm -f "$c/claude/projects/-cos/$cu.jsonl"; journey worker-launch
+  grep -qF 'のセッションの記録が 1 つでない（0 件）' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
+    || die "wl-cos-session: セッションの記録が無いのに落ちない（照らす条件 wl-cos-session 4。$jrc）: $jout"
+  : >"$c/claude/projects/-cos/$cu.jsonl"; cosrow 2026-01-01T00:12:00Z 'claude --model opus' ''; journey worker-launch
+  grep -qF 'command がラベル session を読まない形なので数えない' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
+    || die "wl-cos-session: ラベルを読まない command の起動だけで ok にする（照らす条件 wl-cos-session 5。$jrc）: $jout"
+  echo '{broken' >"$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; journey worker-launch
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-cos-session: 起動の記録' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
+    || die "wl-cos-session: 壊れた起動の記録で落ちない（$jrc）: $jout"
+  rm -rf "$c/ws/projects/v/kanban/chief-of-staff" "$c/claude/projects/-cos" "$c/tcos.json"
+  mv "$c/hc.keep" "$c/bin/hc"
+  ok "verify-andon: wl-cos-session は、session がセッションの記録と端末のラベルに合うときだけ ok で、確かめる起動が無ければ ok にしない"
+
+  scene
   # dn-signal: release は通知の detail でだけ言う。届けた記録は detail を持たず、信号の記録（signals.json）は今の状態なので証拠にしない。
   # 今当たっている beef02 の間（00:10 から）を読む。届けた通知 00:12 があるので、dn-delivered は 0 で終わる
   sha=0123456789abcdef0123456789abcdef01234567 d=$c/state/andon/dispatcher
@@ -1676,6 +1732,9 @@ EOF
     || die "drive.sh: 名指した wl-record が ok なのに 0 で終わらないか、名指さない wl-resume の未確認を補いとして出さない（$drc）: $dout"
   drive worker-launch "$new" wl-record,wl-resume
   [ "$drc" = 3 ] && grep -qF '名指したうち未確認: wl-resume' <<<"$dout" || die "drive.sh: 名指した wl-resume が未確認なのに 3 で終わらない（$drc）: $dout"
+  drive worker-launch "$new" wl-carry-pull
+  [ "$drc" = 3 ] && grep -q '^結果 wl-carry-pull 未確認（名指し）: note wl-carry-pull: 手で読む（道は読まない）。.*手順は動かし方の「' <<<"$dout" \
+    || die "drive.sh: 地図が「手で読む:」を持つ細かい機能に、手で読む note を出さない（$drc）: $dout"
   # wl-settings は、create --dry-run の確かめと起動前の課題の依頼書の比べの両方を通したときだけ ok。当てたパッケージの andon が無い回と、
   # 比べられる課題が無い回は note だけで、名指せば 3（未確認）。偽の andon は create の2つの打ち方と start --dry-run --json に答える
   drive worker-launch "$new" wl-record,wl-settings
