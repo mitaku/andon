@@ -39,6 +39,80 @@ step "hk-stop-block: 報告の無い担当の Stop フック" /opt/andon/hooks/s
 jq -e '.decision == "block" and (.reason | length > 0)' "$tmp/step.out" >/dev/null \
   && ok "hk-stop-block: 報告も問いも無い doing の担当は block（理由つき）" || fail "hk-stop-block: block が出ない"
 
+# hk-stop-bg: 終われば担当へ知らせる裏の仕事の終わりを待つだけのターンは、報告が無くても通す。終わった裏の仕事と数えない裏の仕事では今までどおり block
+# フックは当てたパッケージの hooks/stop（tests/verify-andon.sh の偽のセルでは VERIFY_PACKAGE が偽のパッケージを指す）
+stophook=${VERIFY_PACKAGE:-/opt/andon}/hooks/stop
+# トランスクリプトの行は Claude Code が書く形（起動の結果・TaskStop の結果・知らせの待ち行列の行）を写す。
+# ファイルの名前の頭は、待つもの（wait-）か、終わったか数えないもの（done-）か
+now=$(date -u +%s)
+iso() { date -u -d "@$((now + $1))" +%Y-%m-%dT%H:%M:%S.000Z; }
+# 担当の端末 tw は 10 分前に作った（それより前の起動は、起き直す前のセッションのもの）
+echo "{\"labels\":{\"issue\":\"$id\"},\"created_ms\":$(((now - 600) * 1000))}" >"$tmp/hc/tw.json"
+launch_l() { # launch_l <起動の結果の JSON> <何秒前>
+  jq -cn --argjson r "$1" --arg at "$(iso "-$2")" \
+    '{type: "user", timestamp: $at, isSidechain: false, message: {role: "user", content: [{tool_use_id: "toolu_hk", type: "tool_result", content: "started"}]}, toolUseResult: $r}'
+}
+bash_l() { launch_l "{\"stdout\": \"\", \"stderr\": \"\", \"interrupted\": false, \"backgroundTaskId\": \"$1\", \"backgroundOutputPath\": \"/tmp/x/tasks/$1.output\"}" "$2"; }
+agent_l() { launch_l "{\"isAsync\": true, \"status\": \"async_launched\", \"agentId\": \"$1\", \"description\": \"反論の段\", \"outputFile\": \"/tmp/x/tasks/$1.output\"}" "$2"; }
+monitor_l() { launch_l "{\"taskId\": \"$1\", \"timeoutMs\": 1800000, \"persistent\": false}" "$2"; }
+notice_l() { # notice_l <id> <status（空なら Monitor の出来事の知らせ）>
+  jq -cn --arg id "$1" --arg st "$2" '{type: "queue-operation", operation: "enqueue", timestamp: "2026-12-03T00:00:00.000Z",
+    content: ("<task-notification>\n<task-id>\($id)</task-id>\n" + (if $st == "" then "" else "<status>\($st)</status>\n" end) + "<summary>done</summary>\n</task-notification>")}'
+}
+stop_l() { launch_l "{\"message\": \"Successfully stopped task: $1\", \"task_id\": \"$1\", \"task_type\": \"local_bash\", \"command\": \"sleep 600\"}" 30; }
+bash_l b0wait 60 >"$tmp/wait-bash.jsonl"
+agent_l a0wait 60 >"$tmp/wait-agent.jsonl"
+{ monitor_l m0wait 60; notice_l m0wait ''; } >"$tmp/wait-monitor.jsonl"
+: >"$tmp/wait-hc.jsonl"
+{ bash_l b0done 60; notice_l b0done completed; } >"$tmp/done-bash.jsonl"
+{ bash_l b0stop 60; stop_l b0stop; } >"$tmp/done-stop.jsonl"
+{ monitor_l m0done 60; notice_l m0done completed; } >"$tmp/done-monitor.jsonl"
+bash_l b0before 1200 >"$tmp/done-before.jsonl"
+stopin() { jq -cn --arg p "$tmp/$1.jsonl" '{stop_hook_active: false, transcript_path: $p, hook_event_name: "Stop"}'; }
+waits() { # waits <名前> <何を待つか>: 報告の無いまま待つターンを通すか
+  step "hk-stop-bg: $2を待つ担当の Stop フック" "$stophook" <<<"$(stopin "wait-$1")"
+  [ ! -s "$tmp/step.out" ] && ok "hk-stop-bg: $2を待つターンは何も出さずに通す" || fail "hk-stop-bg: $2を待つターンを止めた"
+}
+dones() { # dones <名前> <何か>: 待ちに数えず、報告が無ければ block か
+  step "hk-stop-bg: $2のあとの担当の Stop フック" "$stophook" <<<"$(stopin "done-$1")"
+  jq -e '.decision == "block"' "$tmp/step.out" >/dev/null && ok "hk-stop-bg: $2は待ちに数えず、報告が無ければ block" || fail "hk-stop-bg: $2なのに block が出ない"
+}
+waits bash '裏の Bash の終わり'
+waits agent '裏のサブエージェントの終わり'
+waits monitor '期限の中の Monitor の終わり'
+# 子の端末 twc は、親が tw で、終われば親へ知らせる（--no-notify でない）。この段の間だけ hc ls に出す
+echo '{"terminals": [{"address": "tw"}, {"address": "twc"}]}' >"$tmp/hc/ls.json"
+echo "{\"parent\": \"tw\", \"notify\": true, \"state\": \"live\", \"created_ms\": $(((now - 60) * 1000))}" >"$tmp/hc/twc.json"
+waits hc '終われば知らせる hc の子の端末の終わり'
+rm -f "$tmp/hc/ls.json" "$tmp/hc/twc.json"
+dones bash '終わりの知らせが届いた裏の Bash '
+dones stop 'TaskStop で止めた裏の Bash '
+dones monitor 'status のある知らせが届いた Monitor '
+dones before '自分の端末より前に起動した裏の Bash '
+# 子の端末 twn は --no-notify で起動した（終わっても親へ知らせない）。この段の間だけ hc ls に出す
+: >"$tmp/done-nonotify.jsonl"
+echo '{"terminals": [{"address": "tw"}, {"address": "twn"}]}' >"$tmp/hc/ls.json"
+echo "{\"parent\": \"tw\", \"notify\": false, \"state\": \"live\", \"created_ms\": $(((now - 60) * 1000))}" >"$tmp/hc/twn.json"
+dones nonotify '--no-notify で起動した hc の子の端末'
+rm -f "$tmp/hc/ls.json" "$tmp/hc/twn.json"
+# 起動から2時間を過ぎた裏の Bash と期限を過ぎた Monitor。自分の端末より前の起動と分けるため、この段の間だけ tw を 5 時間前に作ったことにする
+echo "{\"labels\":{\"issue\":\"$id\"},\"created_ms\":$(((now - 18000) * 1000))}" >"$tmp/hc/tw.json"
+bash_l b0old 10800 >"$tmp/done-old.jsonl"
+monitor_l m0expired 3600 >"$tmp/done-expired.jsonl"
+dones old '起動から2時間を過ぎた裏の Bash '
+dones expired '期限を過ぎた Monitor '
+# 子の端末 twd は live のまま作業を終えた（status が done）。この段の間だけ hc ls に出す
+: >"$tmp/done-idlechild.jsonl"
+echo '{"terminals": [{"address": "tw"}, {"address": "twd"}]}' >"$tmp/hc/ls.json"
+echo "{\"parent\": \"tw\", \"notify\": true, \"state\": \"live\", \"status\": {\"app\": \"claude-code\", \"state\": \"done\"}, \"created_ms\": $(((now - 60) * 1000))}" >"$tmp/hc/twd.json"
+dones idlechild 'live のまま作業を終えた hc の子の端末'
+rm -f "$tmp/hc/ls.json" "$tmp/hc/twd.json"
+# 自分の端末の作られた時刻が読めない（tw に created_ms が無い）。今のセッションの起動か分からないので、裏の Bash を待ちに数えない
+echo "{\"labels\":{\"issue\":\"$id\"}}" >"$tmp/hc/tw.json"
+bash_l b0unknown 60 >"$tmp/done-unknown.jsonl"
+dones unknown '自分の端末の作られた時刻が読めないときの裏の Bash '
+echo "{\"labels\":{\"issue\":\"$id\"},\"created_ms\":$(((now - 600) * 1000))}" >"$tmp/hc/tw.json"
+
 # hk-stop-pass: 報告を書けば、同じ Stop フックは何も出さずに通す
 HC_TERMINAL_ID=tw "$kanban" report "$id" <<<"## Report
 $run の検証" >/dev/null

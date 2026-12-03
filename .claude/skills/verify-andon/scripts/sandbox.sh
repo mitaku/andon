@@ -2,7 +2,7 @@
 #   - drive.sh が渡す VERIFY_TMP の下だけに書く。HOME・kanban・git の設定・状態の置き場を一時へ向ける（tests/lib/isolate.sh）。
 #   - andon と kanban は PATH にある本物（当てたもの）。ANDON_HOME は外すので、パッケージは既定の /opt/andon（当てたもの）。
 #   - 偽の hc と gh を PATH の先頭に置く。本物の端末と GitHub には届かない。呼ばれた引数は $tmp/hc.calls・$tmp/gh.calls に残る。
-#     偽の hc: get <addr> --json は $tmp/hc/<addr>.json を返す（無ければ 1）。ほかは記録して 0。
+#     偽の hc: get <addr> --json は $tmp/hc/<addr>.json を返す（無ければ 1）。ls は $tmp/hc/ls.json を返す（無ければ何も出さない）。ほかは記録して 0。
 #     偽の gh: pr view <url> --json headRefOid -q .headRefOid は $tmp/gh/head、--json headRefName -q .headRefName は $tmp/gh/branch（無ければ 1）、
 #       --json state -q .state は OPEN。
 #       PR のファイル（api --paginate --slurp repos/<owner>/<repo>/pulls/<n>/files）は $tmp/gh/files、
@@ -20,6 +20,7 @@ cat >"$tmp/bin/hc" <<EOF
 #!/bin/sh
 echo "hc \$*" >>"$tmp/hc.calls"
 if [ "\$1" = get ] && [ "\$3" = --json ]; then cat "$tmp/hc/\$2.json" 2>/dev/null || exit 1; fi
+if [ "\$1" = ls ]; then cat "$tmp/hc/ls.json" 2>/dev/null; fi
 exit 0
 EOF
 cat >"$tmp/bin/gh" <<EOF

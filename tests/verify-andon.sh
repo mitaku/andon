@@ -2520,6 +2520,50 @@ EOF
   [ "$jrc" = 3 ] && ! grep -q '^ok   sk-github' <<<"$jout" || die "stacked: PR の出来事を gh api で読めないのに sk-github が ok になるか、3 で終わらない（$jrc）: $jout"
   rm -rf "$c/ws/projects/s" "$c/sk-pull.json" "$c/sk-tl.json" "$c/sk-st.json" "$c/sk-stacks.json" "$c/skgh" # 後の場面が偽の課題を拾わない
   ok "verify-andon: 積む起動の通し（stacked）は、段がそろえば 0（Chief of Staff が起き直しても）、積んだ時点の Chief of Staff でない端末の積んだ印・前の課題が入る前の緑の印・前の PR 待ちでない黄の印・読めない印・restack の印の無い fix・載せ替えのあとの behind・前の branch へ向いた PR・stack の一覧と欄と出来事・draft を外した出来事の無い PR・通っていない 2 つ目の積んだ課題では ok にならない"
+
+  scene
+  # hk-stop-bg（hooks）: 段は当てたパッケージの hooks/stop を打つ。偽のパッケージに偽のフックを置き、照らす条件ごとに1つだけ崩す。
+  hkstop() { # hkstop <偽のフックの本文>: 偽のパッケージにフックを置き、切り離した道 hooks を回す → 終了コードを $jrc に、出力を $jout に（回さない場面では何もしない）
+    jrc=0 jout=
+    [ "$live" = true ] || return 0
+    printf '#!/bin/sh\n%s\n' "$1" >"$c/pkg/hooks/stop"; chmod +x "$c/pkg/hooks/stop"
+    jout=$(env PATH="$(dirname "$andon"):$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/hk.XXXXXX")" VERIFY_RUN=verify-selftest \
+      VERIFY_PACKAGE="$c/pkg" ANDON_MANAGED_SETTINGS="$c/managed.json" bash "$skill/scripts/journeys/hooks.sh" 2>&1) || jrc=$?
+  }
+  # hkcase <通すパターン> <止めるパターン>: 段が渡すトランスクリプトのパスで通すか止めるかを決める偽のフックで回す。
+  # 段のトランスクリプトの名前の頭は、待つもの（wait-）か、終わったか数えないもの（done-）か
+  hkcase() { hkstop "p=\$(jq -r '.transcript_path // empty'); case \"\$p\" in $1) ;; $2) echo '{\"decision\":\"block\"}' ;; esac; exit 0"; }
+  hkcase '*/none' '*/done-*'
+  grep -qF 'ok   hk-stop-bg: 裏の Bash の終わりを待つターンは何も出さずに通す' <<<"$jout" && grep -qF 'ok   hk-stop-bg: 自分の端末より前に起動した裏の Bash は待ちに数えず' <<<"$jout" \
+    && ! grep -q '^FAIL hk-stop-bg' <<<"$jout" || die "hooks: 待つ間だけ通すフックで hk-stop-bg が ok にならない（$jrc）: $jout"
+  hkcase '*/none' '*/done-*|*/wait-bash.jsonl'
+  grep -qF 'FAIL hk-stop-bg: 裏の Bash の終わりを待つターンを止めた' <<<"$jout" || die "hooks: 裏の Bash を待つターンを止めるフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 1。$jrc）: $jout"
+  hkcase '*/none' '*/done-*|*/wait-agent.jsonl'
+  grep -qF 'FAIL hk-stop-bg: 裏のサブエージェントの終わりを待つターンを止めた' <<<"$jout" || die "hooks: サブエージェントを待つターンを止めるフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 2。$jrc）: $jout"
+  hkcase '*/none' '*/done-*|*/wait-monitor.jsonl'
+  grep -qF 'FAIL hk-stop-bg: 期限の中の Monitor の終わりを待つターンを止めた' <<<"$jout" || die "hooks: Monitor を待つターンを止めるフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 3。$jrc）: $jout"
+  hkcase '*/none' '*/done-*|*/wait-hc.jsonl'
+  grep -qF 'FAIL hk-stop-bg: 終われば知らせる hc の子の端末の終わりを待つターンを止めた' <<<"$jout" || die "hooks: hc の子の端末を待つターンを止めるフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 4。$jrc）: $jout"
+  hkcase '*/done-bash.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: 終わりの知らせが届いた裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 知らせが届いた裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 5。$jrc）: $jout"
+  hkcase '*/done-stop.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: TaskStop で止めた裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: TaskStop で止めた裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 6。$jrc）: $jout"
+  hkcase '*/done-monitor.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: status のある知らせが届いた Monitor なのに block が出ない' <<<"$jout" || die "hooks: 終わった Monitor を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 7。$jrc）: $jout"
+  hkcase '*/done-before.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: 自分の端末より前に起動した裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 起き直す前の裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 8。$jrc）: $jout"
+  hkcase '*/done-nonotify.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: --no-notify で起動した hc の子の端末なのに block が出ない' <<<"$jout" || die "hooks: --no-notify の子の端末を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 9。$jrc）: $jout"
+  hkcase '*/done-old.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: 起動から2時間を過ぎた裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 2時間を過ぎた裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 10。$jrc）: $jout"
+  hkcase '*/done-expired.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: 期限を過ぎた Monitor なのに block が出ない' <<<"$jout" || die "hooks: 期限を過ぎた Monitor を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 11。$jrc）: $jout"
+  hkcase '*/done-idlechild.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: live のまま作業を終えた hc の子の端末なのに block が出ない' <<<"$jout" || die "hooks: 作業を終えた子の端末を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 12。$jrc）: $jout"
+  hkcase '*/done-unknown.jsonl' '*/done-*'
+  grep -qF 'FAIL hk-stop-bg: 自分の端末の作られた時刻が読めないときの裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 自分の端末の時刻が読めないのに裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 13。$jrc）: $jout"
+  rm -f "$c/pkg/hooks/stop"
+  ok "verify-andon: hooks の hk-stop-bg は、待つ4種のどれかを止めるフックと、終わったか数えない9種のどれかを通すフックでは ok にならない"
   trap - DEBUG
   live=true
   if [ -n "$only" ]; then
