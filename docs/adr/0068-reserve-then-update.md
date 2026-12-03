@@ -9,23 +9,23 @@
 
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
-| 1 | 衝突の無い取り直しの 2 種類を、担当を呼ばない形にする。衝突を解く取り直しは担当のままにする | この ADR | まだ実装していない |
-| 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | この ADR | まだ実装していない |
-| 3 | ADR-0056 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする | この ADR | まだ実装していない |
-| 4 | 仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけにする。gate と dispatcher は、それを GitHub から毎回読む | この ADR | まだ実装していない |
-| 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | この ADR | まだ実装していない |
-| 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | この ADR | まだ実装していない |
-| 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | この ADR | まだ実装していない |
+| 1 | 衝突の無い取り直しの 2 種類を、担当を呼ばない形にする。衝突を解く取り直しは担当のままにする | `internal/gate/decide.go`・`internal/issue/reserve.go` | 生きている |
+| 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている |
+| 3 | ADR-0056 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする | `internal/gate/reserve.go`・`internal/issue/settle.go` | 生きている |
+| 4 | 仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけにする。gate と dispatcher は、それを GitHub から毎回読む | `internal/gate/ruleset.go` | 生きている |
+| 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
+| 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている |
+| 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | `internal/issue/reserve.go`・`internal/issue/settle.go` | 生きている |
 | 8 | 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す | `internal/gate/carry.go`・`docs/contract.md` | 生きている |
 | 9 | dispatcher が自分でマージする PR も、遅れていれば取り込み、判定し直してからマージする | `internal/issue/merge.go`・`internal/issue/reserve.go`・`docs/dispatcher.md` | 生きている |
-| 10 | gate は、初めて通す head に緑の印を書く前に、PR の予約を外す | この ADR | まだ実装していない |
-| 11 | dispatcher は、生きていてはいけない予約を PR の読みのたびに外し、課題をやめる片付けも予約を外す | この ADR | まだ実装していない |
-| 12 | 取り込んだあとの検査が落ちたら、今の差し戻しの道で担当へ返す。新しい知らせは足さない | この ADR | まだ実装していない |
+| 10 | gate は、初めて通す head に緑の印を書く前に、PR の予約を外す | `internal/gate/reserve.go`・`internal/gate/gate.go` | 生きている |
+| 11 | dispatcher は、生きていてはいけない予約を PR の読みのたびに外し、課題をやめる片付けも予約を外す | `internal/gate/reserve.go`・`internal/issue/settle.go`・`internal/issue/finish.go` | 生きている |
+| 12 | 取り込んだあとの検査が落ちたら、今の差し戻しの道で担当へ返す。新しい知らせは足さない | `internal/issue/merge.go` | 生きている |
 | 13 | オーナーの判断待ちの一覧は、予約した PR の行を残して「予約済み」と出し、判断待ちの数から外して別に数える | `internal/waiting/waiting.go`・`internal/issue/reserve.go`・`schema/waiting.schema.json`・`docs/contract.md` | 生きている |
 | 14 | 担当の skill と Chief of Staff の手引きを、取り込みに合わせて直す | `package/skills/worker/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
-| 15 | 積んだ課題の載せ替えは、ADR-0067 決めたこと 13 のとおり担当の口のままにする | この ADR | まだ実装していない |
-| 16 | 実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する | この ADR | まだ実装していない |
-| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | まだ実装していない |
+| 15 | 積んだ課題の載せ替えは、ADR-0067 決めたこと 13 のとおり担当の口のままにする | `internal/issue/restack.go` | 生きている |
+| 16 | 実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する | この ADR | 役目を終えた（2026-11-30 に捨てる前提の repo で実測し、設計が頼る 4 点が成り立った） |
+| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | まだ実装していない（2026-12-04 に読んだ main の ruleset は、base の最新も印 andon/gate も求めていない） |
 | 18 | 課題の一生のモデルに、予約と取り込みの動き 6 つと規則 3 本を足す | `model/IssueLife.tla`・`model/IssueRules.tla` | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
@@ -104,6 +104,7 @@
    働かない repo では、gate の守りも手引きの表も今のままにする。
    理由: 働く repo では、main に入る head は必ず main の先を含み、その head で gate が、必須の checks も必須でない check も条件表の検査も見てから緑を書く。gate の今の守りより強い。働かない repo で守りを外すと、main を赤にしない網が無くなる。
    細部: `Decide` の「古い base」の 2 つの枝を、仕組みが働く repo では飛ばす。gate の記録には、判定の時に main が何 commit 先にあったかを `base_ahead` で残す。オーナーが設定を戻したときのために、dispatcher は、`base_ahead` が 1 以上のまま通した `review` の課題を、働かない repo で見つけたら、gate を回し直す。`andon issue impact` は、仕組みが働く repo かを 1 つの事実として出す。手引きの影響の表は、その事実があるとき、`checks_moved` の行と `overlap` だけの行で「何もしない」と読む。`conflict` の行と、前提が変わった行は今のままである。
+   追記（2026-12-04）: 回し直す対象は、上の細部より広い。実装（`internal/issue/merge.go` の `guardLost`）は、gate の記録に `reserve_update` がある判定、つまり仕組みが働く repo として古い base を見ずに `approve` か `needs_human` を決めた `review` の課題を、働かない repo に変わったときに回し直す。決めた時に main が進んでいなかった判定（`base_ahead` が 0）も回し直す。働く repo の間は Chief of Staff が衝突の無い rebase を頼まないので、決めたあとに main が検査の置き場を変えていても、課題はそのまま残っているからである。回し直す前に gate の問いを閉じ、回し直した gate は、その時の main と比べて古い base を見る。PR が open でない課題は回し直さない。対象を広げたのは実装のレビューの指摘による。受け入れ条件 3 の場合は、広げた対象に含まれる。決めたこと（働く repo で古い base を差し戻しの理由にしないことと、設定を戻したら通した判定を回し直すこと）は変えない。
 
 ### 取り込み
 
