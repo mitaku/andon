@@ -125,6 +125,37 @@ test("画面の一覧が古いままでも、有効な鍵を持つセルの鍵�
   await expect(page.locator('[data-cell="cell-c"]')).toContainText("鍵は有効");
 });
 
+test("失効の口が失敗すると、失敗を出し、一覧を読み直して今の鍵の状態を見せる", async ({ page }) => {
+  await page.goto(`${tray.list_origin}/cells`);
+  for (const cell of ["cell-d", "cell-e"]) {
+    const status = await page.evaluate(async (c) => (await fetch(`/api/cells/${c}/key`, { method: "POST" })).status, cell);
+    expect(status).toBe(200);
+  }
+  await page.reload();
+  const d = page.locator('[data-cell="cell-d"]');
+  const e = page.locator('[data-cell="cell-e"]');
+  await expect(d).toContainText("鍵は有効");
+  await expect(e).toContainText("鍵は有効");
+
+  // 失効はサーバで済んだのに、答えが失敗で返る（途中の経路が落ちたなど）。失敗を出し、一覧を読み直して失効を見せる
+  await page.route("**/api/cells/cell-d/revoke", async (route) => {
+    await route.fetch();
+    await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ message: "経路が落ちた" }) });
+  });
+  await d.getByRole("button", { name: "失効させる" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "失効させる" }).click();
+  await expect(page.getByRole("alert")).toContainText("cell-d の鍵を失効させられない: 経路が落ちた");
+  await expect(d).toContainText("鍵は失効");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  // 届かずに失敗したときは、失敗を出し、鍵は有効のまま見せる（失効したと誤って見せない）
+  await page.route("**/api/cells/cell-e/revoke", (route) => route.abort());
+  await e.getByRole("button", { name: "失効させる" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "失効させる" }).click();
+  await expect(page.getByRole("alert")).toContainText("cell-e の鍵を失効させられない");
+  await expect(e).toContainText("鍵は有効");
+});
+
 test("ホーム画面への追加は manifest とアイコンだけで支え、service worker を置かない", async ({ page, request }) => {
   await page.goto(`${tray.list_origin}/`);
   const manifestHref = await page.locator('link[rel="manifest"]').getAttribute("href");
