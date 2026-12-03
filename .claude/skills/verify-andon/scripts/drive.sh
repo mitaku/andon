@@ -77,7 +77,10 @@ while read -r s; do
     st=ok
   else
     st=未確認; [ "$tag" = 名指し ] && unconfirmed+=("$s")
-    notes=$(grep '^note ' "$out" | word "$s" || true)
+    # 地図が「手で読む:」の行を持つものは、道が読まないので、その理由と手順の場所を note にする
+    hand=$(sed -n '/^## 細かい機能$/,/^## /p' "$scripts/../features/$1.md" | awk -v h="- \`$s\` " '/^- /{on = index($0, h) == 1} on && sub(/^  - 手で読む: /, "")')
+    if [ -n "$hand" ]; then notes="note $s: 手で読む（道は読まない）。$hand"
+    else notes=$(grep '^note ' "$out" | word "$s" || true); fi
   fi
   echo "結果 $s $st（$tag）$([ -z "$notes" ] || echo ": $(sed -n 1p <<<"$notes")")"
   [ "$(grep -c . <<<"$notes")" -le 1 ] || sed 1d <<<"$notes" | sed 's/^/  | /'

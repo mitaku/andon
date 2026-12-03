@@ -15,10 +15,13 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
   - 照らす条件 1: 地図の「当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え」。控えの数えた時刻が当てたあとでなければ ok にしない
 - `dn-impact-stacked` 当てたあとに課題がマージされたとき、`andon issue impact` の出力で積んだ課題の行に `stacked_on` が出て、通知 `impact` は積んだ課題をぶつかり・重なり・検査の置き場の動きでは載せず、積んだ相手でない課題のマージが依頼書の指すファイルを変えたときだけ載せる（ADR-0067 決めたこと 11）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`package/skills/chief-of-staff/playbooks/finish.md`
+  - 手で読む: マージの時点で積んだ課題があったかと、Chief of Staff の画面を読む。手順は動かし方の「積んだ課題の影響を読む」。
 - `dn-impact-reserve` 当てたあとに課題がマージされたとき、`andon issue impact` の出力と通知 `impact` の `detail` に `reserve_update`（repo が仕組みの働く repo か。既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求めるときだけ `true`）が出る。ruleset が今のまま（どちらかを求めない）の repo では `false` で、どの行を通知に載せるかは変わらない。`true` の repo では、Chief of Staff が `checks_moved`・`overlap` だけの行で rebase を頼まない（ADR-0068 決めたこと 5）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`schema/notification.schema.json`、`package/skills/chief-of-staff/playbooks/finish.md`
+  - 手で読む: GitHub の ruleset と `andon issue impact` の出力を突き合わせる。道は GitHub を読まない。手順は動かし方の「仕組みが働く repo かの事実を読む」。
 - `dn-impact-files` 当てたあとに課題がマージされたとき、`andon issue impact` の出力の `files[]` が、PR の REST の一覧（`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files`）の `filename` と `previous_filename` の和と同じ（100 件で切らず、rename の元も入る）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`
+  - 手で読む: GitHub の PR のファイルの一覧と `andon issue impact` の出力を突き合わせる。道は GitHub を読まない。手順は動かし方の「マージした PR のファイルの一覧を読む」。
 - `dn-corrections` 当てたあとに片付いた課題の手直しの記録（`library/corrections.json`）を、当てた dispatcher が書いた。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/corrections.go`、`internal/dispatcher/outcome.go`、`process/states/aftermath.yaml`
   - 照らす条件 1: `internal/dispatcher/corrections.go` の `machineDecided`。問いの印 `decidedBy` が `machine` の答えは、手直しの記録に載らない

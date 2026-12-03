@@ -17,8 +17,15 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - `wl-next` 当てたあとに `andon issue start <id>` で起動すると、何をしたかの行（`<id> を <address>（…）で起動した。`）のあと、最後の `出た場所` の行の手前に、次の1手の行（`次: 報告と問いは dispatcher が届ける（止まれば dispatcher が1回起動し直す）。流れは andon issue trace <id> --project <slug> で見る`）を出す。`andon issue resume` と `andon design start` と `andon open` も次の1手の行を出す（ADR-0053 決めたこと 14）。次の1手は読むだけの葉で、Chief of Staff に `andon issue resume` を勧めない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/start.go`、`internal/issue/resume.go`、`internal/chiefengineer/chiefengineer.go`、`internal/chiefofstaff/chiefofstaff.go`
-- `wl-cos-session` 当てたあとに `andon open` が起動した Chief of Staff の起動の記録（kanban の `chief-of-staff/launches.jsonl`）の `session` が、その端末のラベル `session=` と同じ id で、その id の Claude Code のセッションの記録がある（Chief of Staff の使用量を日ごとに引ける）。見る道: 検証の担当だけ。
+- `wl-cos-session` 当てたあとに `andon open` が起動した Chief of Staff の起動の記録（kanban の `chief-of-staff/launches.jsonl`）の `session` が、その端末のラベル `session=` と同じ id で、その id の Claude Code のセッションの記録がある（Chief of Staff の使用量を日ごとに引ける）。ラベルを読む起動の `session` は UUID の形で、ラベルを読まない command の起動は数えない。端末のラベルを 1 件も比べていなければ未確認。片付いた（`not_found`）のでなく読めない端末があれば未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/chiefofstaff/chiefofstaff.go`、`package/templates/chief-of-staff.md`
+  - 照らす条件 1: 地図の「当てたあとに」。当てる前の起動の行では ok にしない
+  - 照らす条件 2: 地図の「ラベルを読む起動の `session` は UUID の形」。`session` が `null` か別の形なら落ちる
+  - 照らす条件 3: 地図の「その端末のラベル `session=` と同じ id」。動いている端末のラベルが違えば落ちる
+  - 照らす条件 4: 地図の「その id の Claude Code のセッションの記録がある」。記録が 1 つでなければ落ちる
+  - 照らす条件 5: 地図の「ラベルを読まない command の起動は数えない」。そういう起動だけなら ok にしない
+  - 照らす条件 6: 地図の「端末のラベルを 1 件も比べていなければ未確認」。端末がどれも片付いていれば ok にしない
+  - 照らす条件 7: 地図の「読めない端末があれば未確認」。ほかの端末が合っていても ok にしない
 
 - `wl-wiki` セルの wiki の目録の Entities か Topics の節にページの行があるとき、当てたあとに起動した担当（`launch` が `start`）の最初のメッセージに、目録のパスを持つ1行があり、その担当が確認を求められずに目録を読める（ADR-0061 受け入れ条件 12）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/spawn/spawn.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`package/skills/worker/`、`package/settings.json`
@@ -46,6 +53,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 見るファイル: `internal/issue/start.go`、`internal/spawn/spawn.go`、`internal/waiting/stack.go`、`process/states/issue.yaml`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/worker/`
 - `wl-carry-pull` 当てたあと、取り込みの形の head（gate が `library/gate/<head>.seen` を控えた head）を gate が `fix` で返した課題で、担当が直しの commit より前に `git pull --ff-only` で branch の先を受け、push が断られず、直して push した次の head の祖先にその取り込みの head が在る（worker skill §7。ADR-0068 決めたこと 14）。見る道: 検証の担当だけ。
   - 見るファイル: `package/skills/worker/`
+  - 手で読む: `git fetch` で clone に書き、担当のセッションの記録で command の順を読み分けるので、読むだけの道は判定しない。手順は動かし方の「取り込みのあとの直しを読む」。
 
 ## 辿り着き方（利用者から）
 
@@ -74,11 +82,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - `andon open` は、オーナーが手元の端末で打つ。当てたあとにオーナーが開き直していれば、報告の `acceptance[]` に `manual` と書き、`evidence` に「`andon open` の出力の最後の2行が `andon open: 次: … andon waiting list --project <slug> で出す` と `andon open: 出た場所 …`」と見る場所を書く。開き直していなければ未確認と書く。
   - `andon issue resume` は dispatcher が打ち、出力を捨てるので画面に出ない。Chief of Staff は自分では打たない。画面で確かめられないので未確認と書き、`tests/andon-issue.sh` の resume の段（最後の行が次の1手）を証拠の代わりにしない。報告の `## Next` に「オーナーの go で `andon issue resume --fresh` を打ったとき、出力の最後の行を検証の課題に写す」と書く。
 
-- **Chief of Staff のセッションを読む（`wl-cos-session`）。** 検証の担当は Chief of Staff を起動しない。当てた時刻（`/opt/andon/applied.json`）より後の行を、各プロジェクトの `projects/<slug>/kanban/chief-of-staff/launches.jsonl` から読む（`jq -c 'select(.at >= "<当てた時刻>") | {at, session, terminal, command}'`）。行ごとに次を確かめる。
-  1. `command` に `andon issue session` と `--session-id` があり、`session` が UUID の形。`session` が `null` なのに `command` がラベルを読む形なら壊れとして `fail` に書く。`command` がラベルを読まない形（`templates.local` の上書き）なら `session` が `null` で正しい。
-  2. `terminal` の端末が動いていれば、`hc get <terminal> --json | jq -r '.labels.session'` が `session` と同じ。
-  3. `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/<session>.jsonl` が1つ見つかる（Chief of Staff の Claude Code がその id で始まった）。
-  当てたあとに `andon open` で起動した行が無ければ未確認と書き、報告の `## Next` に「オーナーが `andon open` で Chief of Staff を起動し直したあとで wl-cos-session を打ち直す」と書く。
+- **Chief of Staff のセッションを読む（`wl-cos-session`）。** 検証の担当は Chief of Staff を起動しない。同じ `drive.sh` の出力の `wl-cos-session` の行を読む。道は、当てたあとの各プロジェクトの `projects/<slug>/kanban/chief-of-staff/launches.jsonl` の行のうち、`command` が端末のラベル `session` を読む形（`s=$(andon issue session); ` で始まり ` ${s:+--session-id "$s"}` で終わる）のものについて、`session` が UUID の形で、`terminal` の端末が動いていればラベル `session` が同じで、`<CLAUDE_CONFIG_DIR>/projects/*/<session>.jsonl` が 1 つあることを見る。`ok   wl-cos-session` が見えれば動いた。そういう起動が無いか、どの端末も片付いているか、読めない端末があれば `note wl-cos-session` が出て未確認になる（道の終了コードは変えない）。そのときは報告の `## Next` に「オーナーが `andon open` で Chief of Staff を起動し直したあとで wl-cos-session を打ち直す」と書く。
 
 - **wiki の目録を読む（`wl-wiki`）。** まず `/workspace/wiki/index.md` の Entities と Topics の節に `- ` で始まる行があるかを見る（`sed -n '/^## Entities$/,/^## Sources$/p' /workspace/wiki/index.md | grep -c '^- '`）。0 なら、担当の最初のメッセージに行が付かないのが正しいので、`wl-wiki` は未確認と書く。1 以上なら、`wl-first-turn` と同じく当てたあとに Chief of Staff が起動した対話の Claude Code の担当（プロファイル `claude`・`claude-medium`。`role` が `worker`、`launch` が `start`）を `hc read <address>` で読み、次の3つを確かめる。
   1. 最初のメッセージの依頼書の行の後ろに「セルの wiki の目録 `/workspace/wiki/index.md` の Entities と Topics の節を読み、課題に当たるページがあれば読む。」の1行がある。
