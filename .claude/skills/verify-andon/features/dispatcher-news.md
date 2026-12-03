@@ -7,7 +7,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - `dn-live` dispatcher が当てた andon（`/opt/andon/bin/andon dispatcher run`）で、当てたあとに起動して live。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/dispatcher.go`、`internal/dispatcher/state.go`、`internal/dispatcher/terminal.go`、`internal/flock/flock.go`、`internal/dispatcher/otel.go`、`internal/otel/prune.go`、`internal/otel/otel.go`
 - `dn-delivered` 当てたあとに Chief of Staff へ通知を届けた記録がある。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/deliver.go`、`internal/dispatcher/delivered.go`、`internal/dispatcher/route.go`、`internal/dispatcher/abandoned.go`、`internal/dispatcher/estimate.go`、`internal/dispatcher/impact.go`、`internal/dispatcher/memory.go`、`internal/issue/impact.go`、`internal/contract/impact.go`、`schema/notification.schema.json`、`schema/delivered.schema.json`、`process/states/delivery.yaml`、`process/states/estimate.yaml`、`process/states/memory.yaml`
+  - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/deliver.go`、`internal/dispatcher/delivered.go`、`internal/dispatcher/route.go`、`internal/dispatcher/abandoned.go`、`internal/dispatcher/estimate.go`、`internal/dispatcher/impact.go`、`internal/dispatcher/memory.go`、`internal/issue/impact.go`、`internal/contract/impact.go`、`internal/contract/detail.go`、`schema/notification.schema.json`、`schema/delivered.schema.json`、`process/states/delivery.yaml`、`process/states/estimate.yaml`、`process/states/memory.yaml`
 - `dn-idle` 当てたあとに dispatcher が枠の空きを見て、控え（`<slug>.json` の `idle`）に結果を残した。2回続けて枠が空いていれば、トリアージと振り返りのルーチンを線の上で、`idle_hours` を持つルーチンを時間の上で撃ち、通知 `idle` を届ける。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/idle.go`、`internal/dispatcher/retro.go`、`cmd/kanban/routines.go`、`process/states/idle.yaml`
 - `dn-version` 当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え、控え（`<slug>.json` の `version`）に repo ごとの数えた時刻・タグ・数・知らせた段を残した。前のタグからの数が線の倍に達した repo には、通知 `version` を届ける。見る道: 検証の担当だけ。
@@ -79,6 +79,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - `internal/otel/otel.go`
 - `internal/otel/prune.go`
 - `internal/contract/impact.go`
+- `internal/contract/detail.go`
 - `internal/issue/impact.go`
 - `cmd/kanban/routines.go`
 - `package/skills/chief-of-staff/playbooks/watch.md`
