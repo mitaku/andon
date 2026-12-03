@@ -134,6 +134,54 @@ step "ms-knowledge: 内訳が null で andon metrics show を打つ" "$andon" me
   && ok "ms-knowledge: 内訳が null の $done_id を読みの記録なしに数え、読まれなかったページを「記録なし」にする" \
   || fail "ms-knowledge: 内訳が null の課題を記録なしに数えないか、読みの記録の無い期間に読まれなかったページを並べた"
 
+# ms-behind: gate の差し戻しの率は、前の PR 待ち（behind）の記録と、載せ替えを頼む直し（restack: true の fix）の記録を、効率の節にも
+# プロファイルごとの節にも数えない。印の無い fix は数える（ADR-0067 受け入れ条件 15）。取り込みの形の head で前の判定を引き継いだ記録
+# （carried_from）も数えない（ADR-0068 決めたこと 8）。片付いた課題に通した記録を置いてから 1 つずつ足して打ち直し、1 つ前の数と比べる
+gdir=$tmp/project/kanban/issues/$done_id/library/gate
+mkdir -p "$gdir"
+gput() { # gput <head の 1 字> <decision> [<足す欄の JSON>]: 片付いた課題に、今の時刻の gate の記録を 1 つ置く（restack・carried_from の印を足せる）
+  local h; h=$(printf "$1%.0s" {1..40})
+  jq -n --arg h "$h" --arg id "$done_id" --arg at "$(date -u +%FT%TZ)" --arg d "$2" --argjson x "${3:-{\}}" \
+    '{head: $h, at: $at, id: $id, tier: "B", decision: $d, reasons: ["verify"], merged: false} + $x' >"$gdir/$h.json"
+}
+gates() { # gates <見出し>: andon metrics show --json を打ち、効率の節とプロファイル claude の節の gate の数を 1 行の JSON で出す（打てなければ空）
+  step "ms-behind: $1" "$andon" metrics show --json >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
+  sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
+  jq -c '{efficiency: .efficiency.gate, profile: ([.profiles[] | select(.profile == "claude") | .gate] | first)}' "$tmp/step.out" 2>/dev/null || true
+}
+same() { [ -n "$2" ] && [ -n "$3" ] && [ "$(jq -c ".$1" <<<"$2")" = "$(jq -c ".$1" <<<"$3")" ]; } # same <節> <前> <後>: 節の gate の数が同じ
+grew() { [ -n "$2" ] && [ -n "$3" ] && jq -e --argjson p "$2" ".$1.records == \$p.$1.records + 1 and .$1.fix == \$p.$1.fix + 1" <<<"$3" >/dev/null; } # 記録と fix が 1 ずつ増えた
+gput a approve
+g0=$(gates "通した記録 1 件で andon metrics show --json を打つ")
+gput b behind
+g1=$(gates "前の PR 待ち（behind）の記録を足して打つ")
+gput c fix '{"restack": true}'
+g2=$(gates "載せ替えを頼む直し（restack の fix）を足して打つ")
+gput d fix
+g3=$(gates "印の無い fix を足して打つ")
+gput e fix "{\"carried_from\": \"$(printf 'd%.0s' {1..40})\"}"
+g4=$(gates "取り込みの形の head で引き継いだ fix（carried_from）を足して打つ")
+for g in "$g0" "$g1" "$g2" "$g3" "$g4"; do echo "  gate: ${g:-打てない}"; done
+[ -n "$g0" ] && jq -e '.efficiency.records == 1 and .efficiency.fix == 0 and .profile.records == 1 and .profile.fix == 0' <<<"$g0" >/dev/null \
+  && ok "ms-behind: 通した記録 1 件を、効率の節とプロファイルの節に 1 件ずつ数える（比べの前提）" \
+  || fail "ms-behind: 通した記録 1 件を数えない（比べの前提が無い）"
+same efficiency "$g0" "$g1" && ok "ms-behind: 効率の節の差し戻しの率は、前の PR 待ち（behind）の記録を数えない" \
+  || fail "ms-behind: 効率の節の差し戻しの率が、前の PR 待ち（behind）の記録を数える"
+same profile "$g0" "$g1" && ok "ms-behind: プロファイルの節の差し戻しの率は、前の PR 待ち（behind）の記録を数えない" \
+  || fail "ms-behind: プロファイルの節の差し戻しの率が、前の PR 待ち（behind）の記録を数える"
+same efficiency "$g1" "$g2" && ok "ms-behind: 効率の節の差し戻しの率は、載せ替えを頼む直し（restack の fix）を数えない" \
+  || fail "ms-behind: 効率の節の差し戻しの率が、載せ替えを頼む直し（restack の fix）を数える"
+same profile "$g1" "$g2" && ok "ms-behind: プロファイルの節の差し戻しの率は、載せ替えを頼む直し（restack の fix）を数えない" \
+  || fail "ms-behind: プロファイルの節の差し戻しの率が、載せ替えを頼む直し（restack の fix）を数える"
+grew efficiency "$g2" "$g3" && ok "ms-behind: 効率の節の差し戻しの率は、印の無い fix を記録と fix に 1 件ずつ数える" \
+  || fail "ms-behind: 効率の節の差し戻しの率が、印の無い fix を数えない"
+grew profile "$g2" "$g3" && ok "ms-behind: プロファイルの節の差し戻しの率は、印の無い fix を記録と fix に 1 件ずつ数える" \
+  || fail "ms-behind: プロファイルの節の差し戻しの率が、印の無い fix を数えない"
+same efficiency "$g3" "$g4" && ok "ms-behind: 効率の節の差し戻しの率は、前の判定を引き継いだ記録（carried_from）を数えない" \
+  || fail "ms-behind: 効率の節の差し戻しの率が、前の判定を引き継いだ記録（carried_from）を数える"
+same profile "$g3" "$g4" && ok "ms-behind: プロファイルの節の差し戻しの率は、前の判定を引き継いだ記録（carried_from）を数えない" \
+  || fail "ms-behind: プロファイルの節の差し戻しの率が、前の判定を引き継いだ記録（carried_from）を数える"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

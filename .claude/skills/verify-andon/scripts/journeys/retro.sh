@@ -129,6 +129,54 @@ else
   fail "rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残るか、伏せた印が無い"
 fi
 
+# rt-behind: 前の PR 待ち（behind）の記録が残った課題を含む期間でも andon retro collect が通り（出力が schema に合う）、直しの後の側の
+# 差し戻しの率は、behind の記録と載せ替えを頼む直し（restack: true の fix）の記録を数えず、印の無い fix は数える（ADR-0067 受け入れ条件 15）。
+# 取り込みの形の head で前の判定を引き継いだ記録（carried_from）も数えない（ADR-0068 決めたこと 8）。
+# マージの後に片付いた担当の課題を 1 つ足し、通した記録を置いてから 1 つずつ足して集め直し、1 つ前の数と比べる
+bh=$("$kanban" add "$run の前の PR 待ちを経た課題" --profile claude) && "$kanban" done "$bh" >/dev/null
+bdir=$tmp/project/kanban/issues/$bh/library/gate
+mkdir -p "$bdir"
+bput() { # bput <head の 1 字> <decision> [<足す欄の JSON>]: 足した課題に、今の時刻の gate の記録を 1 つ置く（restack・carried_from の印を足せる）
+  local h; h=$(printf "$1%.0s" {1..40})
+  jq -n --arg h "$h" --arg at "$(date -u +%FT%TZ)" --arg d "$2" --argjson x "${3:-{\}}" \
+    '{head: $h, at: $at, tier: "B", decision: $d, reasons: ["verify"], merged: false} + $x' >"$bdir/$h.json"
+}
+after() { # after <見出し>: andon retro collect を打ち、直し fx の後の側の gate の数を 1 行の JSON で出す（打てなければ空）。出力は $tmp/behind.json に残す
+  step "rt-behind: $1" env HC_TERMINAL_ID=tw "$andon" retro collect >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
+  sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
+  cp "$tmp/step.out" "$tmp/behind.json"
+  jq -c --arg fx "$fx" '[.fixes[] | select(.issue == $fx) | .before_after.after.numbers.gate] | first // empty' "$tmp/step.out" 2>/dev/null || true
+}
+same() { [ -n "$1" ] && [ "$1" = "$2" ]; }
+bput a approve
+a0=$(after "通した記録 1 件で andon retro collect を打つ")
+bput b behind
+a1=$(after "前の PR 待ち（behind）の記録を足して打つ")
+[ -n "$a1" ] && seen=$(jq -c --arg bh "$bh" '[.issues[] | select(.id == $bh) | .gates[].decision]' "$tmp/behind.json" 2>/dev/null) || seen=
+bput c fix '{"restack": true}'
+a2=$(after "載せ替えを頼む直し（restack の fix）を足して打つ")
+bput d fix
+a3=$(after "印の無い fix を足して打つ")
+bput e fix "{\"carried_from\": \"$(printf 'd%.0s' {1..40})\"}"
+a4=$(after "取り込みの形の head で引き継いだ fix（carried_from）を足して打つ")
+echo "  $bh の束の gate の判定（behind を足した回）: ${seen:-読めない}"
+for a in "$a0" "$a1" "$a2" "$a3" "$a4"; do echo "  後の側の gate: ${a:-打てないか数字が無い}"; done
+[ -n "$a0" ] && jq -e '.records == 1 and .fix == 0' <<<"$a0" >/dev/null \
+  && ok "rt-behind: 直し $fx の後の側に、通した記録 1 件を数える（比べの前提）" \
+  || fail "rt-behind: 直しの後の側に通した記録 1 件を数えない（比べの前提が無い）"
+[ -n "$a1" ] && [ "$seen" = '["approve","behind"]' ] \
+  && ok "rt-behind: behind の記録を持つ課題 $bh を含む期間でも collect が通り、束に behind の記録が写る" \
+  || fail "rt-behind: 前の PR 待ちの記録を持つ課題を含む期間で collect が通らないか、束に behind の記録が無い"
+same "$a0" "$a1" && ok "rt-behind: 後の側の差し戻しの率は、前の PR 待ち（behind）の記録を数えない" \
+  || fail "rt-behind: 後の側の差し戻しの率が、前の PR 待ち（behind）の記録を数える"
+same "$a1" "$a2" && ok "rt-behind: 後の側の差し戻しの率は、載せ替えを頼む直し（restack の fix）を数えない" \
+  || fail "rt-behind: 後の側の差し戻しの率が、載せ替えを頼む直し（restack の fix）を数える"
+[ -n "$a2" ] && [ -n "$a3" ] && jq -e --argjson p "$a2" '.records == $p.records + 1 and .fix == $p.fix + 1' <<<"$a3" >/dev/null \
+  && ok "rt-behind: 後の側の差し戻しの率は、印の無い fix を記録と fix に 1 件ずつ数える" \
+  || fail "rt-behind: 後の側の差し戻しの率が、印の無い fix を数えない"
+same "$a3" "$a4" && ok "rt-behind: 後の側の差し戻しの率は、前の判定を引き継いだ記録（carried_from）を数えない" \
+  || fail "rt-behind: 後の側の差し戻しの率が、前の判定を引き継いだ記録（carried_from）を数える"
+
 # rt-fix-copies: repos に Andon を持つ別の kanban で、直す先が Andon の hook だけのパターン（paths に約束の §9 も登録の置き場も無い）を書き、
 # andon retro apply --dry-run の直す課題の依頼書を読む。直す先に同じ決まりを写した所が並び、守ることに、並べた所を直してよいことと、
 # 直し方は担当が決めることが入る
