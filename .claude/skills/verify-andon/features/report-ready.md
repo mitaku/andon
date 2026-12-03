@@ -8,7 +8,7 @@
   - 見るファイル: `internal/issue/record.go`、`internal/contract/runs.go`、`schema/run.schema.json`
 - `rr-ready-refuse` 報告の無い `submit` は断り、課題は `doing` のまま。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/transition.go`、`internal/process/process.go`、`process/states/issue.yaml`
-- `rr-report` 報告が `report.json`（commit は HEAD・`pr`・`acceptance[].run`）と `report.md` になる。PR の branch が課題の `branch` と違えば（ほかの課題の PR）、`report --pr` は書かずに断り、前の報告から引き継ぐ pr なら外す。人が読む報告に見出し「## Report」の行が無ければ（本文が消えて PR の行だけが残ったもの）、`report` も、前の報告を引き継ぐ `review-request` も、書かずに断る。見る道: 検証の担当だけ。
+- `rr-report` 報告が `report.json`（commit は HEAD・`pr`・`acceptance[].run`）と `report.md` になる。PR の branch が課題の `branch` と違えば（ほかの課題の PR）、`report --pr` は書かずに断り、前の報告から引き継ぐ pr なら外す。人が読む報告に見出し「## Report」の行が無ければ（本文が消えて PR の行だけが残ったもの）、`report` も、前の報告を引き継ぐ `review-request` も、書かずに断る。`--pr` だけか一部のキーだけの `--data` で打ち直しても、渡さなかったキー（`acceptance`・`next` など）は前の `report.json` から引き継ぎ、引き継いだキーを1行で出す。空の配列で渡したキーは取り下げ、次の打ち直しでも戻らない。前の `report.json` が読めなければ、引き継ぐはずのキーを全部渡すまで書かずに断り、全部渡せば引き継がなかったことを1行で出して書く。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`internal/contract/contract.go`、`internal/contract/schema.go`、`schema/report.schema.json`
 - `rr-rebuttal` gate がレビューを求める課題（`review: off` でも差分がレベル B・C）の1回目の `review-request` は、報告の `## Report` の節（`###` からの小見出しを含む）に反論の段の行（`反論: …。疑い N 件`。件数は数字。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。2回目からは求めない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`

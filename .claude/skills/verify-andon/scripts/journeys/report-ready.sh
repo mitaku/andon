@@ -103,6 +103,34 @@ $run の検証の報告" \
   && ok "rr-report: report.json（commit は HEAD・pr・acceptance の run）と report.md が書かれる" \
   || fail "rr-report: report.json か report.md が無い・形が違う"
 jq -c '{commit, pr, acceptance}' "$lib/report.json" 2>/dev/null | sed 's/^/  report.json: /'
+# rr-report: --pr だけで打ち直しても、--data に無いキー（acceptance・next）は前の report.json から引き継ぎ、引き継いだキーを1行で出す
+step "rr-report: --pr だけで報告を打ち直す" "$andon" issue report "$id" --pr "$pr" <<<"## Report
+$run の検証の報告" \
+  && jq -e '.acceptance[0].run == 1 and .next[0].to == "chief-of-staff"' "$lib/report.json" >/dev/null \
+  && grep -q '^前の report.json から引き継いだキー: acceptance・next（' "$tmp/step.out" \
+  && ok "rr-report: --pr だけの打ち直しで acceptance・next を引き継ぎ、引き継いだキーを1行で出す" \
+  || fail "rr-report: --pr だけの打ち直しで前のキーが消えたか、引き継いだキーを出さない"
+# rr-report: 空の配列を渡したキーは取り下げ、次の打ち直しでも戻らない
+step "rr-report: next を空の配列で取り下げてから打ち直す" "$andon" issue report "$id" --data '{"next":[]}' <<<"## Report
+$run の検証の報告" \
+  && "$andon" issue report "$id" <<<"## Report
+$run の検証の報告" >/dev/null \
+  && jq -e '(has("next") | not) and .acceptance[0].run == 1' "$lib/report.json" >/dev/null \
+  && ok "rr-report: 空の配列で取り下げた next は、次の打ち直しでも戻らない（acceptance は残る）" \
+  || fail "rr-report: 空の配列で next を取り下げられないか、打ち直しで戻った"
+# rr-report: 前の report.json が読めなければ、引き継ぐはずのキーを全部渡すまで書かずに断る
+cp "$lib/report.json" "$tmp/rep.good"; echo '{' >"$lib/report.json"
+step "rr-report: 壊れた前の報告を --pr だけで打ち直す" "$andon" issue report "$id" --pr "$pr" <<<"## Report" \
+  && fail "rr-report: 前の report.json が読めないのに --pr だけの打ち直しが通った" \
+  || { grep -q '前の report.json を引き継げないので、--pr か --data に .*acceptance・' "$tmp/step.out" && [ "$(cat "$lib/report.json")" = '{' ] \
+    && ok "rr-report: 前の report.json が読めなければ、渡すキーを名指して書かずに断る" \
+    || fail "rr-report: 断る理由が「引き継げない」でないか、report.json を書いた"; }
+all='{"estimate":{"size":"small","reason":"x"},"plan":[],"waived":[],"acceptance":[],"risk":{"one_way":false},"next":[],"remember":[],"agents_md":[],"gaps":[]}'
+step "rr-report: 壊れた前の報告を、引き継ぐはずのキーを全部渡して打ち直す" "$andon" issue report "$id" --pr "$pr" --data "$all" <<<"## Report" \
+  && grep -q '前の report.json が読めないので、何も引き継がずに書く' "$tmp/step.out" && jq -e --arg pr "$pr" '.pr == $pr' "$lib/report.json" >/dev/null \
+  && ok "rr-report: 前の report.json が読めなくても、キーを全部渡せば書き、引き継がなかったことを1行で出す" \
+  || fail "rr-report: キーを全部渡しても書けないか、引き継がなかったことを出さない"
+cp "$tmp/rep.good" "$lib/report.json"
 
 # rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、報告の ## Report に
 # 反論の段の行（「反論: …。疑い N 件」）が無ければ書かずに断る。行が ## Report の節の外（## Remember）にあっても数えない。
