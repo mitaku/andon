@@ -432,6 +432,38 @@ else
   fail "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない"
 fi
 
+# rr-start-worktree: kanban start <id> --worktree <dir> は、dir の外で打っても dir の checkout から branch と worktree を書く。dir が git の
+# checkout でなければ、終了コード 1 と理由1行で断り、issue.yaml と log.jsonl を変えない（dispatcher がレビュアーの kanban start に使う口）。
+# 置き場は $tmp の下で、git が $tmp より上を探さないようにして打つ（$tmp の上の checkout を拾わない）
+sid=$(HC_TERMINAL_ID=tc "$kanban" add "$run の start --worktree" --profile claude)
+git init -q -b "verify/$run-start" "$tmp/swt" && git -C "$tmp/swt" commit -q --allow-empty -m one
+mkdir -p "$tmp/plain"
+kb=$tmp/project/kanban
+snap() { cat "$kb/issues/$sid/issue.yaml" "$kb/log.jsonl"; }
+# 断るのは、checkout でない置き場と、無い置き場の両方
+swbad=
+for d in "$tmp/plain" "$tmp/gone"; do
+  before=$(snap)
+  if step "rr-start-worktree: checkout でない置き場（$d）を --worktree で渡して start する" \
+    env -C "$tmp/plain" GIT_CEILING_DIRECTORIES="$tmp" "$kanban" start "$sid" --worktree "$d"; then
+    fail "rr-start-worktree: checkout でない置き場を --worktree で渡したのに start が通った（$d）"; swbad=1
+  elif ! grep -qF -- "--worktree $d is not a git checkout" "$tmp/step.out"; then
+    fail "rr-start-worktree: 断る理由が「--worktree <dir> is not a git checkout」でない（$d）"; swbad=1
+  elif [ "$(snap)" != "$before" ]; then
+    fail "rr-start-worktree: 断ったのに issue.yaml か log.jsonl を書いた（$d）"; swbad=1
+  fi
+done
+[ -n "$swbad" ] || ok "rr-start-worktree: checkout でない置き場と無い置き場の --worktree は、理由1行で断り、issue.yaml と log.jsonl を変えない"
+step "rr-start-worktree: checkout でない所で、checkout を --worktree で渡して start する" \
+  env -C "$tmp/plain" GIT_CEILING_DIRECTORIES="$tmp" "$kanban" start "$sid" --worktree "$tmp/swt" >/dev/null
+sj=$("$kanban" show "$sid" --json 2>/dev/null)
+jq -c '.issue | {status, branch, worktree}' <<<"$sj" 2>/dev/null | sed 's/^/  | /'
+if jq -e --arg b "verify/$run-start" '.issue.status == "doing" and .issue.branch == $b and (.issue.worktree // "" | endswith("/swt"))' <<<"$sj" >/dev/null 2>&1; then
+  ok "rr-start-worktree: checkout でない所で打っても、--worktree の checkout から branch と worktree を書く"
+else
+  fail "rr-start-worktree: --worktree の checkout の branch と worktree を書かない（打った所を読んだ）"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"
