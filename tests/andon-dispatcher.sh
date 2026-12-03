@@ -91,7 +91,7 @@ case "\$*" in
     [ ! -f \$d/updatehook ] || sh \$d/updatehook ;;
   "api repos/example/app/commits/"*)   # オーナーの commit ごとの親とファイル（commits/<sha>.json があればその中身）
     sha=\${2##*/}; if [ -f \$d/commits/\$sha.json ]; then cat \$d/commits/\$sha.json; else echo '{"files":[{"filename":"docs/b.md"}]}'; fi ;;
-  "api --paginate --slurp repos/example/app/pulls/7/comments") if [ -f \$d/inline.json ]; then cat \$d/inline.json; else echo '[[]]'; fi ;;   # インラインのレビューコメント
+  "api --paginate --slurp repos/example/app/pulls/7/comments") echo '[[]]' ;;   # インラインのレビューコメント（無い。有る場合は Go のテストが見る）
   "pr view 8 --repo example/app --json state,mergeCommit,mergedAt") echo '{"state":"CLOSED","mergeCommit":null,"mergedAt":null}' ;;   # 結果の記録（閉じられた PR）
   "pr view 7 --repo example/app --json state,mergeCommit,mergedAt")   # 結果の記録（outcomefail があれば落ちる。closed・merged で PR の状態）
     [ ! -f \$d/outcomefail ] || { echo "HTTP 502" >&2; exit 1; }
@@ -200,8 +200,7 @@ cat > "$tmp/bin/hc" <<EOF
 d=$tmp/hc
 echo "\$*" >> \$d/log
 case \$1 in
-  get) [ ! -f "\$d/getfail" ] || ! grep -qx "\$2" \$d/getfail || { echo '{"error":{"kind":"internal","message":"x"}}' >&2; exit 1; }  # 一時の失敗
-       grep -q "^\$2 " \$d/live || { echo '{"error":{"kind":"not_found","message":"no terminal"}}' >&2; exit 3; }
+  get) grep -q "^\$2 " \$d/live || { echo '{"error":{"kind":"not_found","message":"no terminal"}}' >&2; exit 3; }
        [ "\${3:-}" != --json ] || cat \$d/term-\$2.json 2>/dev/null ;;
   read) cat \$d/screen-\$2 2>/dev/null || : ;;                      # hc read <addr> [--lines n]: 文字だけの画面
   label) echo "\$2 \$3" >> \$d/labels ;;
@@ -211,7 +210,7 @@ case \$1 in
        [ -z "\$task" ] || kanban show "\$task" --json 2>/dev/null | jq -r '.issue.worktree // ""' > "\$d/wt-at-run-\$task" || :
        echo "t\$n \$task" >> \$d/live
        printf '{"address":"t%s","first_message":%s}\n' "\$n" "\$(cat \$d/first 2>/dev/null || echo '{"sent":true,"started":true}')" ;;
-  send) [ "\$2" != --if ] || shift 2; [ ! -f "\$d/sendfail" ] || ! grep -qx "\$2" \$d/sendfail || exit 1
+  send) [ "\$2" != --if ] || shift 2
         printf '%s\t%s\n' "\$2" "\$3" >> \$d/sent ;;
   ls) task=\$(printf '%s\n' "\$@" | sed -n 's/^issue=//p')
       awk -v t="\$task" '\$2 == t { printf "%s{\"address\":\"%s\",\"state\":\"live\"}", (n++ ? "," : ""), \$1 }' \$d/live | { printf '{"terminals":['; cat; printf ']}\n'; } ;;
@@ -620,37 +619,8 @@ ok '影響を集められなければ次の見回りで打ち直し、3 回で�
 # corrections.json の置き場と Chief of Staff の片付け（1d-1 からあとの節が使う）
 cj() { echo "$L/issues/$1/library/corrections.json"; }
 cos_done() { HC_TERMINAL_ID=t5 kanban done "$1" >/dev/null; }   # Chief of Staff が片付ける（done の行）
-# 1d-1. 推奨と違う答え → answer
-id=$(newtask '書き出しの形式を決める' person)
-(cd "$ANDON_WORKSPACE/.worktrees/app/demo-$id" && HC_TERMINAL_ID=t7 "$andon" issue ask "$id" - >/dev/null <<'JSON'
-{"kind": "users", "question": "書き出しは CSV だけか", "options": [{"label": "CSV だけ", "pick": true}, {"label": "CSV と Excel"}], "from": "issue"}
-JSON
-)
-HC_TERMINAL_ID=t5 kanban answer "$id#1" "CSV と Excel" >/dev/null
-(cd "$ANDON_WORKSPACE/.worktrees/app/demo-$id" && HC_TERMINAL_ID=t7 kanban received "$id#1" >/dev/null)
-cos_done "$id"; dispatcher
-jq -e '.corrections == [{kind: "answer", question: 1, decision_kind: "users", recommended: "CSV だけ", picked: "CSV と Excel"}]' "$(cj "$id")" >/dev/null ||
-    die "推奨と違う答えが answer の1件になっていない: $(cat "$(cj "$id")" 2>/dev/null)"
-emit "$(cj "$id")" corrections-answer.json
-# 同じ finish を2度拾っても書き直さない（控えに戻しても、在る corrections.json はそのまま）
-before=$(cat "$(cj "$id")")
-jq --arg m "$id" '.corrections = {($m): 0}' "$state" > "$state.new" && mv "$state.new" "$state"
-sleep 1; dispatcher
-[ "$(cat "$(cj "$id")")" = "$before" ] || die '同じ finish を2度拾って corrections.json を書き直した'
-jq -e '(.corrections // {}) | length == 0' "$state" >/dev/null || die '書いてある課題が控えに残った'
-ok '問いの答えが推奨案と違えば answer を1件書く。同じ finish を2度拾っても書き直さない'
-# 1d-2b. インラインのレビューコメントだけがある PR → pr（Bot のものは数えない。空の配列にしない）
-id=$(newtask '用語を揃える' person)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-jq -n '[[{user: {login: "o", type: "User"}, body: "ここは kanban の語にする", created_at: "2026-11-09T01:00:00Z", path: "docs/a.md", line: 1},
-        {user: {login: "ci", type: "Bot"}, body: "lint", created_at: "2026-11-09T01:01:00Z", path: "docs/a.md", line: 1}]]' > "$tmp/gh/inline.json"
-cos_done "$id"; dispatcher
-jq -e '.corrections == [{kind: "pr", comments: [{author: "o", at: "2026-11-09T01:00:00Z", body: "ここは kanban の語にする", file: "docs/a.md", line: 1}], human_commits: []}]' "$(cj "$id")" >/dev/null ||
-    die "インラインのレビューコメントが pr の1件になっていない: $(cat "$(cj "$id")" 2>/dev/null)"
-emit "$(cj "$id")" corrections-pr-inline.json
-rm "$tmp/gh/inline.json"
-ok 'インラインのレビューコメントだけの PR でも pr を1件書く（Bot のコメントは数えない）'
+# 1d-1（推奨と違う答え → answer）と 1d-2b（インラインのレビューコメントだけの PR → pr）は Go のテスト
+# （internal/dispatcher の TestCorrectionsGlueAnswer・TestCorrectionsGlueInline）が見る
 # 1d-2c. 報告より後の commit が、main を取り込んだ merge commit（親 2 つ）と親 1 つの 1 本ずつ → human_commits は親 1 つの 1 本だけ（ADR-0058 決めたこと 7）
 id=$(newtask '見出しを揃える' person)
 work "$id" docs/a.md
@@ -666,17 +636,7 @@ jq -e --arg o "$oc" '.corrections == [{kind: "pr", comments: [], human_commits: 
     die "merge commit を外し、親 1 つの commit だけを human_commits にしていない: $(cat "$(cj "$id")" 2>/dev/null)"
 rm -r "$tmp/gh/prc.json" "$tmp/gh/commits"
 ok '報告より後の merge commit（親 2 つ）はオーナーの commit に数えず、親 1 つの commit だけを human_commits に書く'
-# 1d-3. must_fix 以上の指摘を waive してマージした → override
-id=$(newtask '例外を足す' person)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7 --data '{"waived":[{"severity":"major","file":"docs/a.md","line":1,"reason":"オーナーがこのままでよいと言った"}]}'
-echo "$head" > "$tmp/gh/merged"
-cos_done "$id"; dispatcher
-jq -e '.corrections == [{kind: "override", finding: {severity: "major", file: "docs/a.md", line: 1}, reason: "オーナーがこのままでよいと言った"}]' "$(cj "$id")" >/dev/null ||
-    die "オーナーが waive した指摘が override の1件になっていない: $(cat "$(cj "$id")" 2>/dev/null)"
-emit "$(cj "$id")" corrections-override.json
-gh_reset
-ok 'must_fix 以上の waived がマージされたら override を1件書く'
+# 1d-3（must_fix 以上の waived がマージされたら override）は Go のテスト（TestCorrectionsGlueOverride）が見る
 # 1d-4. gh が落ちたら書かず、次の見回りで1回だけ打ち直す。それも落ちたら書かずに通知 corrections を積む
 id=$(newtask '表を足す' person)
 work "$id" docs/a.md
@@ -2548,12 +2508,10 @@ termp() { # termp <addr> <status> <status_ms>: 生きている担当の偽の hc
 }
 qjson='{"kind":"business","question":"どちらの名前にする？","facts":["x"],"options":[{"label":"A","pick":true},{"label":"B"}]}'
 
-# 15. 初めて見る kanban は ready と log.jsonl の位置を控えるだけ
+# 16 の前の回: 初めて見る kanban で、前からある ready（p1）を控えさせる。初めて見る kanban が ready と log.jsonl の位置を
+# 控えるだけで積まないこと（15）は Go のテスト（internal/dispatcher の TestFirstSeenLedgerOnlyMarks）が見る
 p1=$(as_cos kanban add '前からある課題')
-as_w kanban report "$p1" <<<'## Report' >/dev/null
 pk
-jq -e --arg p "$p1" '.pending == [] and .ready == [$p] and .log_pos == ('"$(stat -c %s "$P/log.jsonl")"')' "$pst" >/dev/null || die "初めて見る kanban で積んだ・控えていない: $(jq -c '{pending, ready, log_pos}' "$pst")"
-ok '初めて見る kanban は、今の ready と log.jsonl の位置を控えるだけで積まない'
 
 # 16. ready は差で拾う（オーナーの課題とレビュアーの子課題は除く・ルーチンは detail.routine）
 p2=$(as_cos kanban add '新しく引き取れる')
@@ -2579,55 +2537,11 @@ clear_pending; pk
 [ "$(jq '[.pending[] | select(.kind == "ready")] | length' "$pst")" = 0 ] || die '同じ ready を二度拾った'
 ok 'ready は前回との差で拾い（オーナーの課題とレビュアーの子課題は除く・routine を添える）、同じものを二度拾わない'
 
-# 17. log.jsonl: report・問い・review。Chief of Staff 自身の行は拾わない。同じ課題の同じ出来事は新しい1件に置き換える
-as_w kanban start "$p2" >/dev/null
-as_w kanban report "$p2" <<<'## Report' >/dev/null
-as_cos kanban report "$p4" <<<'## Report' >/dev/null
-pk
-pp "$p2" report | jq -e --arg r "$P/issues/$p2/report.md" '.[0].detail == {report: $r}' >/dev/null || die "報告を拾わない: $(pp "$p2" report)"
-[ "$(pp "$p4" report)" = '[]' ] || die 'Chief of Staff 自身の報告を拾った'
-emit <(pp "$p2" report | jq '.[0]') notification-report.json
-first_at=$(pp "$p2" report | jq -r '.[0].at')
-sleep 1
-as_w kanban report "$p2" --append <<<'足した' >/dev/null
-pk
-pp "$p2" report | jq -e --arg a "$first_at" 'length == 1 and .[0].at > $a' >/dev/null || die "同じ出来事を新しい1件に置き換えない: $(pp "$p2" report)"
-ok 'log.jsonl の報告を前回の続きから拾い、Chief of Staff（by terminal:t6）の行は拾わず、同じ課題の同じ出来事は新しい1件に置き換える'
+# 17（log.jsonl の報告・問い・review を拾う）は Go のテスト（TestReadLogReports・TestReadLogAsked・TestReadLogReview）が見る
 
-(HC_TERMINAL_ID=t8 "$andon" issue ask "$p2" - <<<"$qjson" >/dev/null)
-(HC_TERMINAL_ID=t6 "$andon" issue ask "$p4" - <<<"$qjson" >/dev/null)
-pk
-pp "$p2" asked | jq -e '.[0].detail == {n: 1, kind: "business", question: "どちらの名前にする？"}' >/dev/null || die "問いを拾わない: $(pp "$p2" asked)"
-[ "$(pp "$p4" asked)" = '[]' ] || die 'Chief of Staff 自身の問いを拾った'
-# 問いの JSON が kanban の行より遅れて置かれたら、1回だけ待って拾う。JSON の無い問い（kanban の CLI を直に打った）は待ったあと飛ばす
-as_w kanban ask "$p2" '直に打った問い' >/dev/null
-pk
-[ "$(pp "$p2" asked | jq -r '.[0].detail.n')" = 1 ] && jq -e '.log_hold != null' "$pst" >/dev/null || die '問いの JSON を待たない'
-mkdir -p "$P/issues/$p2/library/questions"; echo "$qjson" > "$P/issues/$p2/library/questions/2.json"
-pk
-pp "$p2" asked | jq -e '[.[].detail.n] == [1, 2]' >/dev/null && jq -e 'has("log_hold") | not' "$pst" >/dev/null || die "遅れて置かれた問いの JSON を拾わない（2つ目の問いが1つ目を消した）: $(pp "$p2" asked)"
-as_w kanban ask "$p2" 'JSON の無い問い' >/dev/null
-as_w kanban report "$p2" --append <<<'その後' >/dev/null
-clear_pending; pk; pk
-[ "$(pp "$p2" asked)" = '[]' ] && [ "$(pp "$p2" report | jq length)" = 1 ] || die "JSON の無い問いで止まり続けた・あとの行を拾わない: $(jq -c .pending "$pst")"
-grep -q "$p2 の問い 3 の JSON が読めない" "$tmp/dispatcher.log" || die '飛ばした問いがログに無い'
-ok 'log.jsonl の問いを問いの JSON から拾い（Chief of Staff の問いは拾わない）、JSON が遅れたら1回だけ待ち、無ければ飛ばして続きを読む'
-
-mkdir -p "$P/issues/$p2/library"
-jq -n '{commit: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", pr: "https://github.com/example/app/pull/7"}' > "$P/issues/$p2/library/report.json"
-as_w kanban review "$p2" --force >/dev/null   # 上の問い（open のまま）を残して review に入れる
-p5=$(as_cos kanban add 'PR の無い課題'); as_w kanban start "$p5" >/dev/null; as_w kanban review "$p5" >/dev/null
-p6=$(as_cos kanban add 'Chief of Staff がレビューに入れる'); as_cos kanban review "$p6" >/dev/null
-clear_pending; pk
-pp "$p2" review | jq -e --arg r "$P/issues/$p2/report.md" '.[0].detail == {report: $r, pr: "https://github.com/example/app/pull/7"}' >/dev/null || die "review を拾わない: $(pp "$p2" review)"
-pp "$p5" report | jq -e 'length == 1' >/dev/null && [ "$(pp "$p5" review)" = '[]' ] || die "PR の無い review を report で知らせない: $(jq -c .pending "$pst")"
-[ "$(jq --arg t "$p6" '[.pending[] | select(.issue == $t)] | length' "$pst")" = 0 ] || die 'Chief of Staff 自身の review を拾った'
-emit <(pp "$p2" review | jq '.[0]') notification-review.json
-ok 'log.jsonl の review を report.json の pr つきで拾い（PR が無ければ report）、Chief of Staff の review は拾わない'
-
-# 担当の課題と時刻の道具（18c・22・23・25 が使う）
+# 担当の課題と時刻の道具（18c が使う）
 st_task() { local id; id=$(as_cos kanban add "$1"); HC_TERMINAL_ID=$2 kanban start "$id" >/dev/null; echo "$id"; }
-old_idle=$(( $(now_ms) - 16 * 60 * 1000 )); old_work=$(( $(now_ms) - 21 * 60 * 1000 )); fresh=$(( $(now_ms) - 60 * 1000 ))
+old_idle=$(( $(now_ms) - 16 * 60 * 1000 ))
 # 18c. 担当が自分の問いの答えを待つ間（受け取られていない問いが open・answered）は stalled を積まず、received したあとは積む（A-0221）
 a=$(st_task '問いの答えを待つ' w32); termp w32 idle "$old_idle"
 mkdir -p "$P/issues/$a/library/questions"; echo "$qjson" > "$P/issues/$a/library/questions/1.json"
@@ -2670,35 +2584,8 @@ pk
 pp "$m" finished | jq -e '.[0].detail.agent == "m1/w30"' >/dev/null || die '別のマシンの担当の端末が無いのを知らせない'
 ok '別のマシンの担当（<machine>/<address>）の blocked・finished も知らせる'
 
-# 22. hc get の一時の失敗は端末が無いことと分け、取れない間は前の状態を保つ
-n=$(st_task '一時の失敗' w31); termp w31 blocked "$fresh"
-clear_pending; pk
-pp "$n" blocked | jq -e 'length == 1' >/dev/null || die '前提: blocked を知らせない'
-echo w31 > "$tmp/hc/getfail"
-clear_pending; pk
-[ "$(jq --arg t "$n" '[.pending[] | select(.issue == $t)] | length' "$pst")" = 0 ] || die "hc get の失敗で何か積んだ（finished など）: $(jq -c .pending "$pst")"
-jq -e --arg k "$n|w31|blocked|$fresh" '.sent[$k]' "$pst" >/dev/null || die '取れない間に知らせた状態を忘れた'
-rm "$tmp/hc/getfail"
-pk
-[ "$(jq --arg t "$n" '[.pending[] | select(.issue == $t)] | length' "$pst")" = 0 ] || die '取れるようになったら同じ状態をもう一度知らせた'
-ok 'hc get の一時の失敗では finished にせず、取れない間は知らせた状態を保つ（戻っても同じ状態は知らせない）'
-
-# 23. 続きを送れなかった試行も回数と時刻に数える
-u=$(st_task '送れない' w32); termp w32 error "$old_work"; printf '■ Selected model is at capacity. Please try a different model.\n' > "$tmp/hc/screen-w32"
-echo w32 > "$tmp/hc/sendfail"
-clear_pending; pk
-jq --arg k "$u|w32" '.retry[$k].since = 0' "$pst" > "$pst.tmp" && mv "$pst.tmp" "$pst"   # 見てから 1 分たった
-pk; pk
-jq -e --arg k "$u|w32" '.retry[$k].n == 1 and .retry[$k].at > 0' "$pst" >/dev/null || die "送れなかった試行を数えない・間を空けずに打ち直した: $(jq -c --arg k "$u|w32" '.retry[$k]' "$pst")"
-[ "$(grep -c '^send w32 ' "$tmp/hc/log")" = 1 ] || die '送れないまま見回りごとに打った'
-jq --arg k "$u|w32" '.retry[$k].at = 0 | .retry[$k].n = 3' "$pst" > "$pst.tmp" && mv "$pst.tmp" "$pst"
-pk
-jq -e --arg k "$u|w32" '.retry[$k].n == 4' "$pst" >/dev/null || die '送れなかった4回目を数えない'
-jq --arg k "$u|w32" '.retry[$k].at = 0' "$pst" > "$pst.tmp" && mv "$pst.tmp" "$pst"
-pk
-pp "$u" error | jq -e 'length == 1' >/dev/null || die '送れないまま4回を超えても error で知らせない'
-rm "$tmp/hc/sendfail"
-ok 'プロバイダのエラーで続きを送れなかった試行も回数と時刻に数え、上限を超えたら error で知らせる'
+# 22（hc get の一時の失敗で前の状態を保つ）と 23（続きを送れなかった試行も数える）は Go のテスト
+# （TestWatchKeepsStateWhileGetFails・TestRetryCountsUnsentTries）が見る
 
 # 27. 件数のきっかけ（ADR-0039 決めたこと 7・8。受け入れ条件 10・11。dispatcher.md §2.1.1 の 3a）。別の kanban rt で、
 #     project.json の chief_of_staff.retro_every を 3 にする（オーナーの commit）。ルーチン retro の schedule は 1 月 1 日だけ（検査の間は撃たない）
