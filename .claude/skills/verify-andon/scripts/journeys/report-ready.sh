@@ -202,15 +202,16 @@ step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で�
   && ok "rr-rebuttal: ## Report の小見出しの下に反論の段の行があれば、1回目の review-request は頼める（review_request の回は 1）" \
   || fail "rr-rebuttal: 反論の段の行がある報告なのに、review-request が断ったか、review_request を書かなかった"
 
-# rr-request-help: review-request の help は、報告の ## Report に求める行（1回目の反論・地図を持つ repo の1回目の検証の道・頼み直しの変種）を言う
+# rr-request-help: review-request の help は、報告の ## Report に求める行（1回目の反論・地図を持つ repo の1回目の検証の道・頼み直しの変種）を言う。
+# 行は字のまま丸ごと照らす（いつ求めるか・地図の置き場・前の回の課題の名指しが崩れても落ちるように）。usage の Go の検査が command の判定と突き合わせる
 step "rr-request-help: andon issue review-request の help を読む" "$andon" issue review-request --help; hrc=$?
-[ "$hrc" = 0 ] && grep -q '1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無ければ断る' "$tmp/step.out" \
+[ "$hrc" = 0 ] && grep -qxF '1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無ければ断る（worker skill §4）。' "$tmp/step.out" \
   && ok "rr-request-help: help が、1回目は反論の段の行が無ければ断ると言う" \
   || fail "rr-request-help: help が、1回目の反論の段の行を言わない"
-[ "$hrc" = 0 ] && grep -q '検証の地図.*を持つ repo の1回目は、「検証の道: 足した分岐 N 件」と分岐ごとの道の行も求める' "$tmp/step.out" \
+[ "$hrc" = 0 ] && grep -qxF '検証の地図（.claude/skills/verify-andon/features）を持つ repo の1回目は、「検証の道: 足した分岐 N 件」と分岐ごとの道の行も求める。' "$tmp/step.out" \
   && ok "rr-request-help: help が、検証の地図を持つ repo の1回目は検証の道の行も求めると言う" \
   || fail "rr-request-help: help が、検証の地図を持つ repo の1回目の検証の道の行を言わない"
-[ "$hrc" = 0 ] && grep -q 'critical・major が返った頼み直しは、「変種: .*直した N 件。当てた変種 V 件」の行を求める' "$tmp/step.out" \
+[ "$hrc" = 0 ] && grep -qxF '前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件」の行を求める。' "$tmp/step.out" \
   && ok "rr-request-help: help が、critical・major が返った頼み直しは変種の行を求めると言う" \
   || fail "rr-request-help: help が、頼み直しの変種の行を言わない"
 
