@@ -713,6 +713,21 @@ for k in $(sed -n 's/^SetEnv //p' image/sshd_config.d/andon.conf | tr ' ' '\n' |
     exit 1
   fi
 done
+# (a0t) ssh のセッションとコンテナのシェルで、"$TMPDIR/<名前>" に書ける。TMPDIR が空だと / の直下を指し、andon には書けない。
+# 根拠の形（空の TMPDIR）で同じ打ち方が断られることを先に確かめる
+tmp_probe='[ -n "$TMPDIR" ] && f="$TMPDIR/andon-tmpdir-check.$$" && : >"$f" && rm -f "$f" && echo "$f"'
+if dc exec -T -e TMPDIR= dev bash -c ': >"$TMPDIR/andon-tmpdir-check.$$"' 2>/dev/null; then
+  echo 'FAIL image: 空の TMPDIR で "$TMPDIR/<名前>" に書けた（/ の直下に書けると、TMPDIR の検査が何も見ていない）' >&2
+  exit 1
+fi
+tmp_ssh=$(ssh_dev "$tmp_probe" || true)
+tmp_exec=$(dc exec -T dev bash -c "$tmp_probe" || true)
+for pair in "ssh:$tmp_ssh" "exec:$tmp_exec"; do
+  if [[ "${pair#*:}" != /?*/andon-tmpdir-check.* ]]; then
+    echo "FAIL image: ${pair%%:*} のシェルで \"\$TMPDIR/<名前>\" に書けない（${pair#*:}）" >&2
+    exit 1
+  fi
+done
 # (a1) ssh のセッションのシェルは /bin/bash（SetEnv の SHELL。無いと Herdr App の端末が /bin/sh で起きて補完が効かない）
 if [ "$(ssh_dev 'echo $SHELL')" != /bin/bash ]; then
   echo 'FAIL image: ssh のセッションの SHELL が /bin/bash でない' >&2

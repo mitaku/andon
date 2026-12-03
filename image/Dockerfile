@@ -80,6 +80,9 @@ ENV AQUA_GLOBAL_CONFIG=/opt/andon-aqua/aqua.yaml
 ENV AQUA_POLICY_CONFIG=/opt/andon-aqua/aqua-policy.yaml
 ENV GHQ_ROOT=/workspace/.ghq
 ENV CLAUDE_CODE_NO_FLICKER=1
+# 一時の置き場。空だと "$TMPDIR/<名前>" が / の直下を指し、書き込みが断られる。worktree の中に向けない（並べて走る検査が揺れる。
+# tests/sshd-env.sh が見る）
+ENV TMPDIR=/tmp
 USER andon
 
 ARG AQUA_INSTALLER_VERSION=v4.0.5
