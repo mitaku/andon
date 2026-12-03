@@ -565,14 +565,15 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 	}
 	carried := carriedFrom(c.l.Library(c.id), head)
 	record := filepath.Join(c.l.Library(c.id), "gate", head+".json")
-	decided := c.gateDecidedAt(head)
+	rows, logErr := c.l.ReadLog()
 	for _, q := range gateQs {
 		old := c.questionHead(q.N)
 		name := fmt.Sprintf("%s#%d", c.id, q.N)
 		if old == "" {
-			// gate が判定できずに出した問い（どの head の問いか読めない）は、gate が今の head で決めるより前に出たものだけを閉じる。
-			// 決めたあとに出た問い（マージのあとの片付けの失敗など）と、時刻を読めない問いは残す
-			if !askedBefore(q.Asked, decided) {
+			// gate が判定できずに出した問い（どの head の問いか読めない）は、課題が今の review の行に入るより前に出たもの（前の review の
+			// 行で出た問い）だけを閉じる。時刻は秒までしか無いので、kanban の履歴の行の順で見る。今の review の行のあとに出た問い
+			// （同じ行の gate が判定できなかった問い・マージのあとの片付けの失敗の問いなど）と、履歴を読めない問いは残す
+			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N) {
 				continue
 			}
 			why := fmt.Sprintf("gate が判定できずに出した問い。gate が今の head（%s）で決め直した（記録 %s）", short12(head), record)
@@ -596,11 +597,21 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 	}
 }
 
-// askedBefore は、asked に出た問いが、decided に gate が決めるより前に出たか。どちらかの時刻が読めないか、同じ秒なら偽（閉じない側に倒す）。
-func askedBefore(asked, decided string) bool {
-	a, err1 := time.Parse(time.RFC3339, asked)
-	d, err2 := time.Parse(time.RFC3339, decided)
-	return err1 == nil && err2 == nil && a.Before(d)
+// askedBeforeLastReview は、課題 id の問い n が出た行（status open）が、kanban の履歴で課題が最後に review に入った行より前か。
+// どちらかの行が無ければ偽（閉じない側に倒す）。
+func askedBeforeLastReview(rows []ledger.Row, id string, n int) bool {
+	asked, review := -1, -1
+	for i, r := range rows {
+		if ledger.CanonID(r.ID) != id {
+			continue
+		}
+		if q, ok := r.Change["question"].(float64); ok && int(q) == n && r.Change["status"] == "open" {
+			asked = i
+		} else if _, ok := r.Change["question"]; !ok && r.Change["status"] == "review" {
+			review = i
+		}
+	}
+	return asked >= 0 && review >= 0 && asked < review
 }
 
 // mergedGateHead は、dispatcher がマージした head（gate の記録の merged が true のもの）。その記録が課題の gate の記録のうち

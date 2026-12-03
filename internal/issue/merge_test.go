@@ -344,13 +344,17 @@ func TestGateAnswersMarkedMachine(t *testing.T) {
 	}
 }
 
-// staleGateFixture は、本物の kanban の CLI で課題 T-0001 を作り、gate の記録（head・時刻・merged）を置く。
-// ask は問いを時刻 at（DECK_NOW）に出し、from と、事実の gate の記録の行が指す head（空なら行を書かない）を問いの JSON に書く。
+// staleGateFixture は、本物の kanban の CLI で課題 T-0001 を作って doing にし、gate の記録（head・時刻・merged）を置く。
+// kanban の時計（DECK_NOW）は止め、問い・review の行・gate の記録を全部同じ秒に置く（前後は kanban の履歴の行の順でしか分からない）。
+// ask は次の番号の問いを出し、from と、事実の gate の記録の行が指す head（空なら行を書かない）を問いの JSON に書く。
 type staleGateFixture struct {
 	t   *testing.T
 	l   *ledger.Ledger
 	lib string
+	n   int
 }
+
+const staleGateNow = "2026-11-01T00:10:00Z"
 
 func newStaleGateFixture(t *testing.T) *staleGateFixture {
 	t.Helper()
@@ -359,10 +363,13 @@ func newStaleGateFixture(t *testing.T) *staleGateFixture {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("KANBAN_ROOT", root)
 	t.Setenv("HC_TERMINAL_ID", "")
+	t.Setenv("DECK_NOW", staleGateNow)
 	l := &ledger.Ledger{Root: root, Slug: "sample-site", Dir: filepath.Join(root, "kanban")}
 	f := &staleGateFixture{t: t, l: l}
 	f.run("init", "--root", root, "--prefix", "T")
 	f.run("add", "タイトル")
+	f.run("start", "T-0001")
+	f.run("set", "T-0001", "worktree=", "branch=") // start は打った所の checkout を書く
 	f.lib = l.Library("T-0001")
 	return f
 }
@@ -384,21 +391,34 @@ func (f *staleGateFixture) record(head, at string, merged bool) {
 	}
 }
 
-func (f *staleGateFixture) ask(n int, at, from, head string) {
+func (f *staleGateFixture) ask(from, head string) {
 	f.t.Helper()
-	f.t.Setenv("DECK_NOW", at)
 	f.run("ask", "T-0001", "マージするか", "--kind", "line")
-	f.t.Setenv("DECK_NOW", "")
+	f.n++
 	facts := []string{"PR https://github.com/example/sample-site/pull/7"}
 	if head != "" {
 		facts = append(facts, gate.RecordFact(filepath.Join(f.lib, "gate", head+".json")))
 	}
-	p := filepath.Join(f.lib, "questions", fmt.Sprint(n)+".json")
+	p := filepath.Join(f.lib, "questions", fmt.Sprint(f.n)+".json")
 	os.MkdirAll(filepath.Dir(p), 0o755)
 	b, _ := json.Marshal(map[string]any{"from": from, "facts": facts})
 	if err := os.WriteFile(p, b, 0o644); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+// review は、それまでに出た問いを全部越えて課題を review に入れる（担当の submit の形）。
+func (f *staleGateFixture) review() {
+	f.t.Helper()
+	var past []string
+	for n := 1; n <= f.n; n++ {
+		past = append(past, fmt.Sprintf("T-0001#%d", n))
+	}
+	args := []string{"review", "T-0001"}
+	if len(past) > 0 {
+		args = append(args, "--past", strings.Join(past, ","))
+	}
+	f.run(args...)
 }
 
 // statuses は問いの番号ごとの status と decidedBy。
@@ -423,24 +443,28 @@ func (f *staleGateFixture) statuses() map[int][2]string {
 	return got
 }
 
-// gate が判定できずに出した問い（事実に gate の記録の行が無く、どの head の問いか読めない）も、gate が今の head で決めるより前に
-// 出たものは、merge が前の head の問いと同じに閉じる。今の head の問いと、決めたあとに出た問いと、gate の外の問いは残す。
+// gate が判定できずに出した問い（事実に gate の記録の行が無く、どの head の問いか読めない）も、課題が今の review の行に入るより前に
+// 出たもの（前の review の行の問い）は、merge が前の head の問いと同じに閉じる。今の head の問いと、今の review の行のあとに出た問いと、
+// gate の外の問いは残す。問い・review の行・gate の記録は全部同じ秒で、前後は kanban の履歴の行の順で決まる。
 func TestCloseStaleGateQuestionsClosesHeadlessAskedBefore(t *testing.T) {
 	f := newStaleGateFixture(t)
 	head, old := strings.Repeat("b", 40), strings.Repeat("a", 40)
-	f.record(head, "2026-11-01T00:10:00Z", false)
-	f.ask(1, "2026-11-01T00:00:00Z", "gate", "")
-	f.ask(2, "2026-11-01T00:01:00Z", "gate", old)
-	f.ask(3, "2026-11-01T00:10:00Z", "gate", head)
-	f.ask(4, "2026-11-01T00:10:00Z", "gate", "")
-	f.ask(5, "2026-11-01T00:20:00Z", "gate", "")
-	f.ask(6, "2026-11-01T00:02:00Z", "issue", "")
+	f.ask("gate", "")   // 1: 前の review の行で gate が判定できずに出した問い
+	f.ask("gate", old)  // 2: 前の head の問い
+	f.ask("issue", "")  // 3: gate の外の問い
+	f.review()          // 担当が越えて今の review の行に入る
+	f.ask("gate", head) // 4: 今の head の問い
+	f.ask("gate", "")   // 5: 今の review の行のあとに gate が判定できずに出した問い
+	f.record(head, staleGateNow, false)
+	// ほかの課題の同じ番号の問いが今の review の行のあとに出ても、課題 T-0001 の問いの出た行と取り違えない
+	f.run("add", "ほかの課題")
+	f.run("ask", "T-0002", "マージするか", "--kind", "line")
 
 	c := &ctx{l: f.l, id: "T-0001"}
 	var res contract.Merge
 	c.closeStaleGateQuestions(head, &res)
 	want := map[int][2]string{
-		1: {"received", "machine"}, 2: {"received", "machine"}, 3: {"open", ""}, 4: {"open", ""}, 5: {"open", ""}, 6: {"open", ""},
+		1: {"received", "machine"}, 2: {"received", "machine"}, 3: {"open", ""}, 4: {"open", ""}, 5: {"open", ""},
 	}
 	if got := f.statuses(); !maps.Equal(got, want) {
 		t.Fatalf("status, decidedBy = %v, want %v\nlog: %v", got, want, res.Log)
@@ -450,13 +474,14 @@ func TestCloseStaleGateQuestionsClosesHeadlessAskedBefore(t *testing.T) {
 	}) {
 		t.Errorf("判定できずに出した問いを閉じたログが無い: %v", res.Log)
 	}
-	// 今の head の記録が無い（決めた時刻を読めない）なら、どの head の問いか読めない問いは閉じない
+	// 課題がまだ review に入っていない（履歴に review の行が無い）なら、どの head の問いか読めない問いは閉じない
 	g := newStaleGateFixture(t)
-	g.ask(1, "2026-11-01T00:00:00Z", "gate", "")
+	g.ask("gate", "")
+	g.record(head, staleGateNow, false)
 	c = &ctx{l: g.l, id: "T-0001"}
 	c.closeStaleGateQuestions(head, &res)
 	if got := g.statuses(); got[1] != [2]string{"open", ""} {
-		t.Fatalf("決めた時刻を読めないのに閉じた: %v", got)
+		t.Fatalf("review の行が無いのに閉じた: %v", got)
 	}
 }
 
@@ -477,17 +502,17 @@ func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
 		want   string // 空なら片付く
 	}{
 		{"前の head の問いと判定できずに出した問いは閉じ直して片付ける", true, func(*staleGateFixture) {}, ""},
-		{"マージした head の問いは数えて断る", true, func(f *staleGateFixture) { f.ask(3, "2026-11-01T00:05:00Z", "gate", head) }, "T-0001#3（open）"},
-		{"マージのあとに出た gate の問いは数えて断る", true, func(f *staleGateFixture) { f.ask(3, "2026-11-01T00:20:00Z", "gate", "") }, "T-0001#3（open）"},
+		{"マージした head の問いは数えて断る", true, func(f *staleGateFixture) { f.ask("gate", head) }, "T-0001#3（open）"},
+		{"マージのあとに出た gate の問いは数えて断る", true, func(f *staleGateFixture) { f.ask("gate", "") }, "T-0001#3（open）"},
 		{"dispatcher がマージしていなければ閉じ直さない", false, func(*staleGateFixture) {}, "T-0001#1（open）"},
 		// マージのあとに gate がほかの head を判定していれば（Chief of Staff が doing に戻して担当が出し直した）、その head の問いを閉じない
 		{"マージした記録より新しい記録があれば閉じ直さない", true, func(f *staleGateFixture) {
 			h2 := strings.Repeat("c", 40)
 			f.record(h2, "2026-11-01T00:30:00Z", false)
-			f.ask(3, "2026-11-01T00:31:00Z", "gate", h2)
+			f.ask("gate", h2)
 		}, "T-0001#3（open）"},
 		{"マージした記録と同じ時刻の記録があれば閉じ直さない", true, func(f *staleGateFixture) {
-			f.record(strings.Repeat("c", 40), "2026-11-01T00:10:00Z", false)
+			f.record(strings.Repeat("c", 40), staleGateNow, false)
 		}, "T-0001#1（open）"},
 		{"読めない gate の記録があれば閉じ直さない", true, func(f *staleGateFixture) {
 			os.WriteFile(filepath.Join(f.lib, "gate", strings.Repeat("c", 40)+".json"), []byte("{"), 0o644)
@@ -504,13 +529,11 @@ func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
 			t.Setenv("ANDON_WORKSPACE", t.TempDir())
 			t.Setenv("CLAUDE_CONFIG_DIR", "")
 			t.Setenv("CODEX_HOME", "")
-			f.run("start", "T-0001")
-			f.run("set", "T-0001", "worktree=", "branch=") // start は打った所の checkout を書く
-			f.run("review", "T-0001")
-			f.record(head, "2026-11-01T00:10:00Z", c.merged)
-			f.ask(1, "2026-11-01T00:00:00Z", "gate", old)
-			f.ask(2, "2026-11-01T00:01:00Z", "gate", "")
-			c.extra(f)
+			f.ask("gate", old) // 1: 前の head の問い
+			f.ask("gate", "")  // 2: 前の review の行で gate が判定できずに出した問い
+			f.review()
+			f.record(head, staleGateNow, c.merged)
+			c.extra(f) // 今の review の行のあと（同じ秒）に出る問いと記録
 			t2, err := f.l.Show("T-0001")
 			if err != nil {
 				t.Fatal(err)
