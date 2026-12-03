@@ -170,12 +170,16 @@ for name in $files; do
     if [ -n "$l" ]; then fail "$f の細かい機能に、見る道（3つのどれか）の無い行がある: $(grep -oE '^- `[^`]+`' <<<"$l")"; fi
   done <<<"$nosee"
   # 見る道が検証の担当だけの細かい機能は、道が結果を出すか、地図が「手で読む:」の行を持つかの片方（どちらも無いと、drive.sh の未確認に理由が出ない）。
-  # 道が出すと読むのは、道と drive.sh のほかの scripts/ のシェルの、注釈でない行の ok・fail・note・FAIL のすぐ後ろに名前があるもの
-  emits=$(cat "$skill/scripts/journeys/$name.sh" $(find "$skill/scripts" -maxdepth 1 -name '*.sh' ! -name drive.sh) | { grep -v '^[[:space:]]*#' || true; })
+  # 道が出すと読むのは、道と、道がファイル名で読む scripts/ のシェルの、注釈でない行の ok・note のすぐ後ろに名前があるもの
+  # （fail の行だけでは、壊れの無い回に何も出ない。分岐ごとに出るかは見ない）
+  emits=$(grep -v '^[[:space:]]*#' "$skill/scripts/journeys/$name.sh" || true)
+  for lib in "$skill"/scripts/*.sh; do
+    if grep -qF "/${lib##*/}" <<<"$emits"; then emits+=$'\n'$(grep -v '^[[:space:]]*#' "$lib" || true); fi
+  done
   while IFS='|' read -r sn inside hand; do
     [ -n "$sn" ] || continue
     out=false
-    ! grep -qE "(^|[^a-z])(ok|fail|note|FAIL)[ \"']+$sn([^a-z0-9-]|\$)" <<<"$emits" || out=true
+    ! grep -qE "(^|[^a-z])(ok|note)[ \"']+$sn([^a-z0-9-]|\$)" <<<"$emits" || out=true
     if [ "$hand" = - ]; then
       if [ "$inside" = 1 ] && [ "$out" = false ]; then fail "$sn: 見る道が検証の担当だけなのに、道が結果を出さず、「手で読む:」の行も無い（$f。features/README.md の「見る道」）"; fi
     elif [ "$inside" = 0 ]; then fail "$sn: 見る道が検証の担当だけでないのに「手で読む:」の行がある（$f）"
@@ -801,6 +805,16 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   cp -r "$skill" "$tmp/hand-b" && sed -i '/^- `gt-record` /a \  - 手で読む: 試し。手順は動かし方の「試し」。' "$tmp/hand-b/features/gate.md"
   grep -qF '手で読む: 試し' "$tmp/hand-b/features/gate.md" || die "写し hand-b に「手で読む:」の行を足せない（自分の確かめが何も見ない）"
   broke 'gt-record: 道が結果を出すのに「手で読む:」の行がある' "$tmp/hand-b"
+  cp -r "$tmp/hand-a" "$tmp/hand-e" && sed -i '$a [ -z "${x:-}" ] || echo "FAIL gt-reserve: 試し"' "$tmp/hand-e/scripts/journeys/gate.sh"
+  grep -qF 'echo "FAIL gt-reserve: 試し"' "$tmp/hand-e/scripts/journeys/gate.sh" || die "写し hand-e の道に FAIL の行を足せない（自分の確かめが何も見ない）"
+  broke 'gt-reserve: 見る道が検証の担当だけなのに、道が結果を出さず' "$tmp/hand-e"
+  # fail の行だけ（壊れが無い回は何も出ない）と、道が読まない scripts/ のシェルの ok の行は、結果を出すと数えない
+  cp -r "$tmp/hand-a" "$tmp/hand-c" && sed -i '$a [ -z "${x:-}" ] || fail "gt-reserve: 試し"' "$tmp/hand-c/scripts/journeys/gate.sh"
+  grep -qF 'fail "gt-reserve: 試し"' "$tmp/hand-c/scripts/journeys/gate.sh" || die "写し hand-c の道に fail の行を足せない（自分の確かめが何も見ない）"
+  broke 'gt-reserve: 見る道が検証の担当だけなのに、道が結果を出さず' "$tmp/hand-c"
+  cp -r "$tmp/hand-a" "$tmp/hand-d" && sed -i '$a ok "gt-reserve: 試し"' "$tmp/hand-d/scripts/doctor.sh"
+  grep -qF 'ok "gt-reserve: 試し"' "$tmp/hand-d/scripts/doctor.sh" || die "写し hand-d の doctor.sh に ok の行を足せない（自分の確かめが何も見ない）"
+  broke 'gt-reserve: 見る道が検証の担当だけなのに、道が結果を出さず' "$tmp/hand-d"
   # 地図の誤りを集める: 別々の段の誤りを2つ（3 の見る道の無い行と、4 の手順が名指す無いパス）入れた写しで、1回の実行が2つとも出し、件数を添えて 1 で落ちる。
   # --shape は写しでも照らす条件の表の形を見て、表の崩れとほかの段の誤りを1回で並べる
   #   件数は、終わりの件数の行が FAIL の行（件数の行を除く）の数と同じか（本物の地図に誤りがあると写しにも写るので、2 と決め打ちしない）
@@ -1321,12 +1335,21 @@ EOF
   grep -qF 'FAIL wl-cos-session: tcos の起動の session が UUID の形でない' <<<"$jout" || die "wl-cos-session: session が null なのに落ちない（照らす条件 wl-cos-session 2。$jrc）: $jout"
   cosrow 2026-01-01T00:12:00Z "$coscmd" "$cu"; coslabel other; journey worker-launch
   grep -qF 'FAIL wl-cos-session: tcos の端末のラベル session=' <<<"$jout" || die "wl-cos-session: 端末のラベルが違うのに落ちない（照らす条件 wl-cos-session 3。$jrc）: $jout"
+  echo '{}' >"$c/tcos.json"; journey worker-launch
+  grep -qF 'FAIL wl-cos-session: tcos の端末のラベル session=（無し）' <<<"$jout" || die "wl-cos-session: 端末にラベルが無いのに落ちない（$jrc）: $jout"
   coslabel "$cu"; rm -f "$c/claude/projects/-cos/$cu.jsonl"; journey worker-launch
   grep -qF 'のセッションの記録が 1 つでない（0 件）' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
     || die "wl-cos-session: セッションの記録が無いのに落ちない（照らす条件 wl-cos-session 4。$jrc）: $jout"
   : >"$c/claude/projects/-cos/$cu.jsonl"; cosrow 2026-01-01T00:12:00Z 'claude --model opus' ''; journey worker-launch
   grep -qF 'command がラベル session を読まない形なので数えない' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
     || die "wl-cos-session: ラベルを読まない command の起動だけで ok にする（照らす条件 wl-cos-session 5。$jrc）: $jout"
+  # 端末が片付いたか hc get が読めない回は、ラベルを 1 件も比べていないので ok にしない。比べた端末が 1 つでもあれば ok
+  cosrow 2026-01-01T00:12:00Z "$coscmd" "$cu"; rm -f "$c/tcos.json"; journey worker-launch
+  grep -qF 'note wl-cos-session: 端末のラベル session= を 1 件も比べていない' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
+    || die "wl-cos-session: 端末のラベルを比べずに ok にする（照らす条件 wl-cos-session 6。$jrc）: $jout"
+  coslabel "$cu"; jq -c '., (.terminal = "tgone")' "$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl" >"$c/two.jsonl"
+  mv "$c/two.jsonl" "$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; journey worker-launch
+  grep -qF 'ok   wl-cos-session: 当てたあとの Chief of Staff の起動 2 件' <<<"$jout" || die "wl-cos-session: 比べた端末と片付いた端末が混じる回が ok でない（$jrc）: $jout"
   echo '{broken' >"$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl"; journey worker-launch
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-cos-session: 起動の記録' <<<"$jout" && ! grep -q '^ok   wl-cos-session' <<<"$jout" \
     || die "wl-cos-session: 壊れた起動の記録で落ちない（$jrc）: $jout"
