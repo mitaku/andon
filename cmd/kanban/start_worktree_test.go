@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// startRecord は kanban start が書いたもの: issue.yaml（updated を除く）と log.jsonl の最後の行（at を除く）。
+// startRecord は kanban start が id に書いたもの: issue.yaml（updated を除く）と、log.jsonl のその id の最後の行（at を除く）。
 func startRecord(t *testing.T, root, id string) string {
 	t.Helper()
 	y, err := os.ReadFile(taskFile(root, id))
@@ -20,10 +20,18 @@ func startRecord(t *testing.T, root, id string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := strings.Split(strings.TrimSpace(string(l)), "\n")
+	row := ""
+	for _, r := range strings.Split(strings.TrimSpace(string(l)), "\n") {
+		if strings.Contains(r, `"id":"`+id+`"`) {
+			row = r
+		}
+	}
+	if row == "" {
+		t.Fatalf("log.jsonl に %s の行が無い:\n%s", id, l)
+	}
 	updated := regexp.MustCompile(`(?m)^updated: .*$`)
 	at := regexp.MustCompile(`"at":"[^"]*"`)
-	return updated.ReplaceAllString(string(y), "updated: -") + "\n" + at.ReplaceAllString(rows[len(rows)-1], `"at":"-"`)
+	return updated.ReplaceAllString(string(y), "updated: -") + "\n" + at.ReplaceAllString(row, `"at":"-"`)
 }
 
 // TestStartWorktreeWritesWhatTheCheckoutWrites: kanban start --worktree <dir> を別の所で打っても、<dir> で打った
@@ -61,11 +69,11 @@ func TestStartWorktreeWritesWhatTheCheckoutWrites(t *testing.T) {
 		kanban(t, root, "init", "--root", root, "--repo", "github.com/example/app")
 		kanban(t, root, "add", "work")
 		kanban(t, root, "add", "W-0001 のレビュー（1 回目）", "--parent", "W-0001", "--profile", "codex-review")
-		for id, dir := range map[string]string{"W-0001": work, "W-0001-r1": detached} {
+		for _, s := range []struct{ id, dir string }{{"W-0001", work}, {"W-0001-r1", detached}} {
 			if how == "cwd" {
-				kanban(t, dir, "start", id)
+				kanban(t, s.dir, "start", s.id)
 			} else {
-				kanban(t, root, "start", id, "--worktree", dir)
+				kanban(t, root, "start", s.id, "--worktree", s.dir)
 			}
 		}
 		ledgers[how] = root
@@ -85,8 +93,9 @@ func TestStartWorktreeWritesWhatTheCheckoutWrites(t *testing.T) {
 			t.Errorf("W-0001 に %q が無い:\n%s", s, w)
 		}
 	}
-	if r := startRecord(t, ledgers["flag"], "W-0001-r1"); !strings.Contains(r, "worktree: "+detached) || strings.Contains(r, "branch:") {
-		t.Errorf("W-0001-r1 の worktree が detached worktree でない、または branch を書いた:\n%s", r)
+	if r := startRecord(t, ledgers["flag"], "W-0001-r1"); !strings.Contains(r, "worktree: "+detached) || strings.Contains(r, "branch:") ||
+		!strings.Contains(r, "repo: github.com/example/app") || !strings.Contains(r, `"id":"W-0001-r1"`) {
+		t.Errorf("W-0001-r1 の worktree が detached worktree でない・branch を書いた・repo を書かない・log の行を読めていない:\n%s", r)
 	}
 }
 

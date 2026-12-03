@@ -649,9 +649,10 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   out=$(feat "$c12..$c13") || die "features.sh: 地図が覆わないものだけの範囲で 0 で終わらない"
   [ -z "$out" ] || die "features.sh: 地図が覆わないもの（cmd/kanban/migrate.go）だけの差分で $out を出す"
   c14=$(put cmd/kanban/main.go x)
-  # cmd/kanban/ は report-ready のパス。同じ package の routines.go（dispatcher-news）と questions.go（waiting）の機能も出す
+  # cmd/kanban/ は report-ready のパス。同じ package の routines.go（dispatcher-news）と questions.go（waiting）の機能も出す。
+  # main.go は worker-launch のパスでもある（レビュアーの kanban start --worktree）
   got=$(feat "$c13..$c14" | tr '\n' ' ')
-  [ "$got" = "dispatcher-news report-ready waiting " ] || die "features.sh: cmd/kanban/main.go の差分で dispatcher-news report-ready waiting にならない: $got"
+  [ "$got" = "dispatcher-news report-ready waiting worker-launch " ] || die "features.sh: cmd/kanban/main.go の差分で dispatcher-news report-ready waiting worker-launch にならない: $got"
   # dispatcher が巡ごとに呼ぶ生の記録の片付け（internal/otel/prune.go）は dispatcher-news とハーネスの受け口（otel）を選ぶ。
   # 受け口（serve.go）も同じ package なので、dispatcher-news（prune.go を名指す）を選ぶ
   c15=$(put internal/otel/prune.go x)
