@@ -199,15 +199,14 @@ func TestEnsureLockError(t *testing.T) {
 	}
 }
 
+// liveHc は hc ls --label を本物と同じに全部のラベルで絞る（端末ごとのラベルは $FAKE_HC/labels の「address project issue state turn」の行）。
+// hc get は呼ばれれば log に残す（課題で引く口は ls だけで引く）。
 const liveHc = `#!/usr/bin/env bash
+echo "$*" >>"$FAKE_HC/log"
 case $1 in
-  ls) echo "$*" >>"$FAKE_HC/log"
-      echo '{"terminals":[{"address":"t20","state":"live","turn":3},{"address":"t22","state":"finished"},{"address":"t21","state":"live","turn":0}]}' ;;
-  get) case $2 in
-         t20) echo '{"state":"live","turn":3,"labels":{"project":"other-site","issue":"D-3"}}' ;;
-         t21) echo '{"state":"live","turn":0,"labels":{"project":"sample-site","issue":"D-3"}}' ;;
-         *) echo '{"error":{"kind":"not_found"}}' >&2; exit 3 ;;
-       esac ;;
+  ls) p= i=; for a in "$@"; do case $a in project=*) p=${a#project=};; issue=*) i=${a#issue=};; esac; done
+      awk -v p="$p" -v i="$i" '$2 == p && $3 == i {printf "%s{\"address\":\"%s\",\"state\":\"%s\",\"turn\":%s}", (n++ ? "," : ""), $1, $4, $5}
+        BEGIN {printf "{\"terminals\":["} END {print "]}"}' "$FAKE_HC/labels" ;;
   *) exit 9 ;;
 esac
 `
@@ -221,20 +220,34 @@ func TestLiveTask(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte(liveHc), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	labels := "t20 other-site D-3 live 3\nt22 sample-site D-3 finished 5\nt21 sample-site D-3 live 0\nt23 sample-site D-4 live 7\n"
+	if err := os.WriteFile(filepath.Join(d, "labels"), []byte(labels), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_HC", d)
+	t.Setenv("HC_TERMINAL_ID", "t1")
 	hostName = func() (string, error) { return "TestPlant", nil }
 	t.Cleanup(func() { hostName = os.Hostname })
 	addr, turn, ok := liveIssue("sample-site", "D-3")
 	if !ok || addr != "t21" || turn != 0 {
-		t.Fatalf("別のプロジェクトの端末を引いた・自分の端末を引かない: %q %d %v", addr, turn, ok)
+		t.Fatalf("別のプロジェクトの端末・終わった端末を引いた・自分の端末を引かない: %q %d %v", addr, turn, ok)
+	}
+	if addr, turn, ok := liveIssue("other-site", "D-3"); !ok || addr != "t20" || turn != 3 {
+		t.Fatalf("other-site の D-3 の端末と turn を引かない: %q %d %v", addr, turn, ok)
 	}
 	b, _ := os.ReadFile(filepath.Join(d, "log"))
-	if got := strings.TrimSpace(string(b)); got != "ls --json --label project=sample-site --label issue=D-3" {
-		t.Errorf("hc ls を project と task で絞っていない: %q", got)
+	if got := strings.TrimSpace(string(b)); got != "ls --json --label project=sample-site --label issue=D-3\nls --json --label project=other-site --label issue=D-3" {
+		t.Errorf("hc ls を project と issue で絞る1回だけで引いていない: %q", got)
 	}
 	if _, _, ok := liveIssue("third-site", "D-3"); ok {
 		t.Error("ラベルの合わない端末を引いた")
+	}
+	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte("#!/bin/sh\necho 'not json'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := liveIssue("sample-site", "D-3"); ok {
+		t.Error("hc ls の返事が読めないのに端末を引いた")
 	}
 }
 

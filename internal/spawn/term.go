@@ -2,7 +2,10 @@ package spawn
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -123,4 +126,38 @@ func DiscardWith(hc, addr string) error {
 		}
 	}
 	return nil
+}
+
+// Listed は hc ls の返事の端末1つ（ls の返事はラベルを持たない）。
+type Listed struct {
+	Address string `json:"address"`
+	State   string `json:"state"`
+	Turn    int    `json:"turn"`
+}
+
+// IssueTerminals は端末を課題で引く口。プロジェクト slug の課題 id の端末（ラベル project=<slug>・issue=<id>）を返す。
+// 課題の id はプロジェクトをまたいで同じことがあるので、2つのラベルで絞る（hc ls --label は全部のラベルを持つ端末だけを返す）。
+// all は終わった端末も含める。HC_TERMINAL_ID は渡さない（hc の子の扱いにしない）。
+func IssueTerminals(slug, id string, all bool) ([]Listed, error) {
+	args := []string{"ls"}
+	if all {
+		args = append(args, "--all")
+	}
+	c := exec.Command("hc", append(args, "--json", "--label", "project="+slug, "--label", "issue="+id)...)
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "HC_TERMINAL_ID=") {
+			c.Env = append(c.Env, e)
+		}
+	}
+	out, err := c.Output()
+	if err != nil {
+		return nil, errors.New("hc ls に失敗")
+	}
+	var ls struct {
+		Terminals []Listed `json:"terminals"`
+	}
+	if err := json.Unmarshal(out, &ls); err != nil {
+		return nil, errors.New("hc ls の返事が読めない")
+	}
+	return ls.Terminals, nil
 }

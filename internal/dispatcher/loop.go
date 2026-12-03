@@ -133,26 +133,14 @@ func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev st
 }
 
 func liveIssue(slug, rev string) (string, int, bool) {
-	out, err := hcOut("ls", "--json", "--label", "project="+slug, "--label", "issue="+rev)
-	var ls struct {
-		Terminals []struct {
-			Address string `json:"address"`
-			State   string `json:"state"`
-			Turn    int    `json:"turn"`
-		} `json:"terminals"`
-	}
-	if err != nil || json.Unmarshal([]byte(out), &ls) != nil {
+	terms, err := spawn.IssueTerminals(slug, rev, false)
+	if err != nil {
 		return "", 0, false
 	}
-	for _, t := range ls.Terminals {
-		if t.State != "live" || t.Address == "" {
-			continue
+	for _, t := range terms {
+		if t.State == "live" && t.Address != "" {
+			return t.Address, t.Turn, true
 		}
-		g, err := hcGet(t.Address)
-		if err != nil || g.State != "live" || g.Labels["project"] != slug || g.Labels["issue"] != rev {
-			continue
-		}
-		return t.Address, g.Turn, true
 	}
 	return "", 0, false
 }
@@ -214,7 +202,7 @@ func (p *project) startLedger(rev, addr, wt string) error {
 	if wt == "" {
 		return fmt.Errorf("%s の detached worktree が分からない", rev)
 	}
-	_, _, err := run(wt, []string{"KANBAN_ROOT=" + p.l.Root, "HC_TERMINAL_ID=" + addr}, ledger.CLI, "start", rev)
+	_, _, err := run("", []string{"KANBAN_ROOT=" + p.l.Root, "HC_TERMINAL_ID=" + addr}, ledger.CLI, "start", rev, "--worktree", wt)
 	return err
 }
 

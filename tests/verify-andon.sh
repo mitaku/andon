@@ -649,9 +649,10 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   out=$(feat "$c12..$c13") || die "features.sh: 地図が覆わないものだけの範囲で 0 で終わらない"
   [ -z "$out" ] || die "features.sh: 地図が覆わないもの（cmd/kanban/migrate.go）だけの差分で $out を出す"
   c14=$(put cmd/kanban/main.go x)
-  # cmd/kanban/ は report-ready のパス。同じ package の routines.go（dispatcher-news）と questions.go（waiting）の機能も出す
+  # cmd/kanban/ は report-ready のパス。同じ package の routines.go（dispatcher-news）と questions.go（waiting）の機能も出す。
+  # main.go は worker-launch のパスでもある（レビュアーの kanban start --worktree）
   got=$(feat "$c13..$c14" | tr '\n' ' ')
-  [ "$got" = "dispatcher-news report-ready waiting " ] || die "features.sh: cmd/kanban/main.go の差分で dispatcher-news report-ready waiting にならない: $got"
+  [ "$got" = "dispatcher-news report-ready waiting worker-launch " ] || die "features.sh: cmd/kanban/main.go の差分で dispatcher-news report-ready waiting worker-launch にならない: $got"
   # dispatcher が巡ごとに呼ぶ生の記録の片付け（internal/otel/prune.go）は dispatcher-news とハーネスの受け口（otel）を選ぶ。
   # 受け口（serve.go）も同じ package なので、dispatcher-news（prune.go を名指す）を選ぶ
   c15=$(put internal/otel/prune.go x)
@@ -2628,6 +2629,41 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-report-url: 送り先に届かないのに、報告の URL の行を出したか、理由を出さない' <<<"$jout" \
     || die "report-ready: 送り先に届かなくても URL の行を出す andon で、rr-report-url が落ちない（照らす条件 rr-report-url 2。$jrc）: $jout"
+  # rr-start-worktree の当たる場合: 本物の andon と、kanban start --worktree の一部を崩した偽の kanban を置いて回す。
+  # kstart <置き場> <checkout でないとき> <checkout のとき>: 偽の kanban を置く。2つ目と3つ目の引数は、--worktree の置き場が
+  # checkout でないとき・checkout のときにする形（pass は本物に渡す、drop は --worktree を落として打った所で読ませる、write は
+  # 断る前に課題の title を書き換える）
+  kstart() {
+    mkdir -p "$1"
+    printf '#!/bin/bash\nexport ANDON_HOME="%s/package"\nexec "%s" "$@"\n' "$root" "$andon" >"$1/andon"
+    cat >"$1/kanban" <<EOF
+#!/bin/bash
+args=() wt=
+while [ \$# -gt 0 ]; do if [ "\$1" = --worktree ]; then wt=\$2; shift 2; else args+=("\$1"); shift; fi; done
+how=pass
+if [ "\${args[0]}" = start ] && [ -n "\$wt" ]; then
+  if git -C "\$wt" rev-parse --show-toplevel >/dev/null 2>&1; then how=$3; else how=$2; fi
+fi
+case \$how in
+  drop) exec "$kanban" "\${args[@]}" ;;
+  write) "$kanban" set "\${args[1]}" title=written >/dev/null ;;
+esac
+exec "$kanban" "\${args[@]}" \${wt:+--worktree "\$wt"}
+EOF
+    chmod +x "$1/andon" "$1/kanban"
+  }
+  kstart "$c/ks1" drop pass
+  sjp "$c/ks1" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-start-worktree: checkout でない置き場を --worktree で渡したのに start が通った' <<<"$jout" \
+    || die "report-ready: checkout でない置き場を断らない kanban で、rr-start-worktree が落ちない（照らす条件 rr-start-worktree 1。$jrc）: $jout"
+  kstart "$c/ks2" write pass
+  sjp "$c/ks2" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-start-worktree: 断ったのに issue.yaml か log.jsonl を書いた' <<<"$jout" \
+    || die "report-ready: 断る前に書く kanban で、rr-start-worktree が落ちない（照らす条件 rr-start-worktree 2。$jrc）: $jout"
+  kstart "$c/ks3" pass drop
+  sjp "$c/ks3" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-start-worktree: --worktree の checkout の branch と worktree を書かない（打った所を読んだ）' <<<"$jout" \
+    || die "report-ready: --worktree を読まず打った所を読む kanban で、rr-start-worktree が落ちない（照らす条件 rr-start-worktree 3。$jrc）: $jout"
   # 地図を持つ repo の1回目に足した分岐の数の行を求めない andon を真似る: 渡された報告の ## Report の直後に 0 件の行を差し込んでから頼む
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
