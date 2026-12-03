@@ -120,8 +120,31 @@ describe("形式", () => {
     const id = `${"d".repeat(32)}/${"4".repeat(64)}`;
     await env.BUCKET.put(id, "a,b", { httpMetadata: { contentType: "text/csv" } });
     const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+    // 前のバージョンの口が置いた中身（報告の名前を持たない）は、ファイル名を付けない
     expect(res.headers.get("Content-Disposition")).toBe("attachment");
     expect(res.headers.get("Content-Security-Policy")).toContain("sandbox");
+  });
+
+  it("ダウンロードのファイル名は、中身が持つ報告の名前にする（sha256 にしない）", async () => {
+    const cases: [string, string][] = [
+      ["2026-12-03-data", `attachment; filename="2026-12-03-data"; filename*=UTF-8''2026-12-03-data`],
+      ["週報.csv", `attachment; filename="__.csv"; filename*=UTF-8''%E9%80%B1%E5%A0%B1.csv`],
+      [`a"b\\c d`, `attachment; filename="a_b_c d"; filename*=UTF-8''a%22b%5Cc%20d`],
+      ["it's (1)*", `attachment; filename="it's (1)*"; filename*=UTF-8''it%27s%20%281%29%2A`],
+    ];
+    for (const [i, [name, want]] of cases.entries()) {
+      const id = `${"e".repeat(32)}/${String(i).repeat(64)}`;
+      await env.BUCKET.put(id, "a,b", { httpMetadata: { contentType: "text/csv" }, customMetadata: { name } });
+      const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+      expect(res.headers.get("Content-Disposition"), name).toBe(want);
+    }
+  });
+
+  it("開く形式は、報告の名前を持っていてもダウンロードにしない", async () => {
+    const id = `${"f".repeat(32)}/${"5".repeat(64)}`;
+    await env.BUCKET.put(id, "<p>x</p>", { httpMetadata: { contentType: "text/html" }, customMetadata: { name: "x" } });
+    const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+    expect(res.headers.get("Content-Disposition")).toBeNull();
   });
 });
 

@@ -266,7 +266,10 @@ describe("開き方（受け入れ条件 6・決めたこと 22）", () => {
       // 画面が開き方を決める表と、報告の面がヘッダを決める表は同じ
       const view = await viewFace(new Request(body.url), viewEnv());
       expect(view.status, type).toBe(200);
-      expect(view.headers.get("Content-Disposition"), type).toBe(want === "download" ? "attachment" : null);
+      // ダウンロードのファイル名は、アップロードの口が受けた報告の名前
+      expect(view.headers.get("Content-Disposition"), type).toBe(
+        want === "download" ? `attachment; filename="f${i}"; filename*=UTF-8''f${i}` : null,
+      );
       expect(view.headers.get("Content-Security-Policy"), type).toContain("sandbox allow-scripts");
     }
   });

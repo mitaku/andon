@@ -48,3 +48,7 @@ export const SHA256 = /^[0-9a-f]{64}$/;
 export function objectKey(id: string, sha256: string): string {
   return `${id}/${sha256}`;
 }
+
+// NAME_META: R2 の中身に添える custom metadata のキー。値はアップロードの口が受けた報告の名前（解いたあとの値）で、
+// 報告の面がダウンロードのファイル名に使う。前のバージョンが置いた中身はこのキーを持たない
+export const NAME_META = "name";

@@ -152,6 +152,8 @@ test("ほかの形式は枠に入れず、ダウンロードの口から中身�
   const path = await download.path();
   const { readFileSync } = await import("node:fs");
   expect(readFileSync(path, "utf8")).toBe(body);
+  // ファイル名は報告の名前（中身の sha256 にしない）
+  expect(download.suggestedFilename()).toBe("csv");
   // 画面はそのまま（報告の面へ移らない）
   await expect(page).toHaveURL(/\/r\/[0-9a-f]{32}$/);
   expect(await unreadTitles(page)).toEqual([]);
