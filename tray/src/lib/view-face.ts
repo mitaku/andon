@@ -5,7 +5,7 @@
 
 import { marked } from "marked";
 import type { ViewEnv } from "./env";
-import { baseType, openAs } from "./formats";
+import { baseType, downloadName, openAs } from "./formats";
 import { escapeHTML } from "./http";
 import { NAME_META, objectKey, REPORT_ID, SHA256, segments } from "./names";
 import { checkSignature } from "./sign";
@@ -47,11 +47,13 @@ function shortPage(status: number, title: string, message: string, listOrigin: s
   });
 }
 
-// attachment: ダウンロードの Content-Disposition（RFC 6266）。ファイル名はアップロードの口が受けた報告の名前で、
+// attachment: ダウンロードの Content-Disposition（RFC 6266）。ファイル名はアップロードの口が受けた報告の名前（形式から
+// 決まる拡張子が末尾に無ければ足す。formats.ts の downloadName）で、
 // filename* に UTF-8 のまま符号化して渡し、filename には ASCII の外の字と引用符・バックスラッシュを "_" にした写しを置く。
 // 名前を持たない中身（前のバージョンが置いたもの）は、ファイル名を付けない
-export function attachment(name: string | undefined): string {
-  if (!name) return "attachment";
+export function attachment(stored: string | undefined, contentType: string): string {
+  if (!stored) return "attachment";
+  const name = downloadName(stored, contentType);
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   let encoded: string;
   try {
@@ -90,6 +92,6 @@ export async function viewFace(req: Request, env: ViewEnv, nowSeconds?: number):
     return new Response(page("報告", html), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
   }
   headers["Content-Type"] = contentType;
-  if (openAs(contentType) === "download") headers["Content-Disposition"] = attachment(obj.customMetadata?.[NAME_META]);
+  if (openAs(contentType) === "download") headers["Content-Disposition"] = attachment(obj.customMetadata?.[NAME_META], contentType);
   return new Response(obj.body, { headers });
 }

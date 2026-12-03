@@ -266,9 +266,11 @@ describe("開き方（受け入れ条件 6・決めたこと 22）", () => {
       // 画面が開き方を決める表と、報告の面がヘッダを決める表は同じ
       const view = await viewFace(new Request(body.url), viewEnv());
       expect(view.status, type).toBe(200);
-      // ダウンロードのファイル名は、アップロードの口が受けた報告の名前
+      // ダウンロードのファイル名は、アップロードの口が受けた報告の名前に、形式から決まる拡張子を足したもの。
+      // 拡張子の表も prototype の名前（constructor など）をすり抜けない
+      const file = `f${i}${new Map([["application/zip", ".zip"], ["text/csv", ".csv"]]).get(type) ?? ""}`;
       expect(view.headers.get("Content-Disposition"), type).toBe(
-        want === "download" ? `attachment; filename="f${i}"; filename*=UTF-8''f${i}` : null,
+        want === "download" ? `attachment; filename="${file}"; filename*=UTF-8''${file}` : null,
       );
       expect(view.headers.get("Content-Security-Policy"), type).toContain("sandbox allow-scripts");
     }
