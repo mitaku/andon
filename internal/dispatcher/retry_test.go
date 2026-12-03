@@ -15,10 +15,12 @@ import (
 const retryHc = `#!/usr/bin/env bash
 d=$FAKE_HC
 case $1 in
-  get) [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
+  get) [ ! -e "$d/$2.getfail" ] || { echo '{"error":{"kind":"internal","message":"x"}}' >&2; exit 1; }  # 一時の失敗
+       [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
   read) cat "$d/$2.screen" 2>/dev/null ;;
   attach) printf 'attach %s\n' "${*:2}" >>"$d/log" ;;
-  send) printf 'send %s %s\n' "$2" "$(printf '%s' "$3" | tr '\n' '|')" >>"$d/log" ;;
+  send) printf 'send %s %s\n' "$2" "$(printf '%s' "$3" | tr '\n' '|')" >>"$d/log"
+        [ ! -e "$d/$2.sendfail" ] || exit 1 ;;  # 打ったが届かなかった
   label) printf 'label %s\n' "${*:2}" >>"$d/log" ;;
   *) echo "unexpected hc $1" >&2; exit 9 ;;
 esac
