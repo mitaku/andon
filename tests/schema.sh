@@ -1409,18 +1409,13 @@ notification-closed.json|notification|andon dispatcher の通知 closed
 notification-impact.json|notification|andon dispatcher の通知 impact（andon issue impact から）
 measure.json|measure|andon metrics show --json の出力
 measure-empty.json|measure|andon metrics show --json の出力（記録が無い kanban）
-corrections-answer.json|corrections|andon dispatcher の corrections.json（answer）
 signals.json|signal|andon signal collect の信号の記録
 signals-delivered.json|signal|andon dispatcher が collect と delivered で書いた信号の記録（read_at・delivered_episode）
 notification-signal.json|notification|andon dispatcher の通知 signal（now の信号）
 notification-idle.json|notification|andon dispatcher の通知 idle（枠の空き）
-corrections-pr-inline.json|corrections|andon dispatcher の corrections.json（pr。インラインのレビューコメント）
-corrections-override.json|corrections|andon dispatcher の corrections.json（override）
 notification-corrections.json|notification|andon dispatcher の通知 corrections（集められなかった）
 notification-impact-error.json|notification|andon dispatcher の通知 impact（集められず諦めたとき）
 notification-asked.json|notification|andon dispatcher の通知 asked
-notification-report.json|notification|andon dispatcher が log.jsonl から拾った通知 report
-notification-review.json|notification|andon dispatcher が log.jsonl から拾った通知 review
 notification-ready.json|notification|andon dispatcher が ready の差から拾った通知 ready（routine つき）
 launch-start.json|launch|andon issue start の起動の記録
 launch-drift.json|launch|andon issue start の起動の記録（パッケージの置き場が食い違う・Codex）
