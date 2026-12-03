@@ -43,6 +43,7 @@
 | dispatcher の控え（State）の項目を足す・消す・別の記録に移すときは、`cmd/kanban/dispatcherstate.go` の写しと `process/states/` の record か positions も揃える。 | `go test ./...` の `TestDispatcherStateShape`（`cmd/kanban/dispatcherstate_test.go`）と `TestStateFieldsInProcess`（`internal/dispatcher/process_test.go`）。 |
 | `tests/*.sh` で `kanban add` する課題には `--repo` を付ける。`kanban init --repo` の値は課題に引き継がれず、課題の repo が空になる。 | 無し。付け忘れても落ちるとは限らず、見るものが無い。 |
 | シェルの検査で文字列を比べるときは `[[ "$a" == "$b" ]]` と右辺も引用符で包む。包まないと右辺が glob に読まれて、違う文字列が一致したり、一致すべきものが落ちたりする。 | 無し。書き方の決まりで、見るものが無い。 |
+| `tests/` の下のシェルで `awk -v` に正規表現を渡すときは、`.` と `*` そのものは `\.`・`\*` でなく `[.]`・`[*]` と書く。CI の runner の awk は gawk で、`-v` の値の `\.` と `\*` を `.` と `*` に読み替える。セルの awk は mawk で逃がしを残すので、手元で通って CI で落ちる。 | 無し。書き方を見る検査は無い。`.github/workflows/tests.yml` の runner で、読み替えで結果が変わった検査だけが落ちる。 |
 | kanban は課題の番号を正規の形に直す（`S-7` は `S-0007`）。検査で `library/` のパスを組むときは正規の形で書く。 | 無し。書き方の決まりで、見るものが無い。 |
 | `tests/andon-dispatcher.sh` は場面が kanban を共有する。場面を足して課題を `doing` のまま残すと、後の場面の数がずれる。足した場面は終わりで `kanban done` する。 | `tests/andon-dispatcher.sh`。残した課題があると、後の場面の数の検査が落ちる。 |
 | `set -o pipefail` の下で、pipe の後ろに途中で抜ける読み手（`cmd \| head -1`・`cmd \| grep -q`・`grep -m`）を置かず、`sed -n 1p` か `$(…)` で受ける（`grep -q x <<<"$out"`）。`cmd` の出力が増えると SIGPIPE で落ちる。前からある行は控えに載せてあり、控えは減らすだけで行を足さない。 | `tests/shell-sigpipe.sh`。pipefail を set する `tests/` の下のシェルで、控え（`tests/shell-sigpipe.allow`）の外のそのような行があると、ファイルと行を出して落ちる。控えの行がもう無いときも落ちる。`tests/lib/scope.sh` のいつもの分で、CI でもいつも走る。 |
