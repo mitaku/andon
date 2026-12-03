@@ -186,6 +186,14 @@ volume は `package/compose.yaml` に足す。どのセルでも同じなので�
 
 細部: 起動の口（決めたこと 7）と gate で、失敗の扱いだけが違う。起動の口は続け、gate は判定しない。打ち直しのたびに失敗が続くときは、dispatcher のログに、gate を回せない理由として `mise install` の失敗が出る。
 
+追記（2026-12-03）: 今の動きは、上の理由と細部、冒頭の「モデル:」の段、「読んで分かった事実」にある「dispatcher が次の見回りで打ち直す」という説明と違う。gate が道具を入れられずに判定せずに返しても、dispatcher は次の見回りで gate を回し直さない。`andon issue merge`（`internal/issue/merge.go`）は、その回を「gate が判定できなかった」と読み、次のとおりに扱う。
+
+- ふつうの課題は `needs_human` にし、kind が `irreversible` の gate の問い（`from: gate`）を出す。問いの推奨案は「Chief of Staff が原因を直してから回し直す」である。判定した head を控えないので、PR の head が動いただけでは回し直さない。課題が `review` に入り直すと回し直す。
+- 積んだ課題は `behind`（前の PR 待ち）にし、問いは出さない。報告の commit を控えるので、PR の head が動くか止められると回し直す。前の課題が `done` になったときの扱いは [ADR-0067](0067-stacked-start.md) に従う。
+- gate の失敗の文に `rate limit` が含まれる回は、gh の上限と同じに扱い、問いを出さずに待ってから回し直す。
+
+gate の動きと `process/` は変えていない。
+
 9. **image の mise の既定の go の設定をやめる（オーナーが決めた）**
 
 `image/Dockerfile` から `ARG DEFAULT_GO_VERSION` と、`~/.config/mise/config.toml` を書く行を消す。`tests/image.sh` の、この値を `mise.toml` と突き合わせる検査と、`mise.toml` の無い所で既定の go を引く検査も消す。PR #623 が入れた形を覆す。

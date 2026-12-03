@@ -72,6 +72,7 @@
 | `spawn.Look` は Unsure のあいだ上限まで読み直す。読み直しの確かめは 2 回目を Running にした場面で、上限で止まる確かめは `SettleWait = 0` で書く。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | 実装が `time.Sleep` で待つ間に起きることを検査するときは、待ちを `var` に出して検査が差し替え、待ちの中で変化を打つ。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | この表の「守らせるもの」の列は、repo に在るパスを名指す。無いものを名指さない。 | 無し。書き方の決まり。 |
+| 起動の口（`andon issue start`・`andon issue resume`・`andon design start`・dispatcher のレビュアーの起動）を通る Go の検査は、偽の mise と偽の codex を、その口を打つより前に `PATH` の先頭に置く。 | 無し。CI の job isolation の runner には mise と codex を入れていないので、偽物を置かなくても落ちない。本物の在るセルで `tests/isolation tests/smoke.sh` を打つと、番兵への書き込みで気づく。 |
 | CI の go の job には kanban の CLI が無い。Go のテストで kanban を打つ所は、偽の kanban を PATH に置いて受けた引数を見る（`internal/dispatcher/fallback_test.go` の `fakeKanban` が形の見本）。 | 無し。作法。仕組みは無い。 |
 | mod の偽の API でフォーカスを移す検査は、refresh を呼ぶ前の窓（クリックが描き直しより先に届く）も別に検査する。refresh の後だけを見ると `this.where` が先に替わって隙間が隠れる。 | 無し。作法。仕組みは無い。 |
 | `tests/host/screen.mjs` の `waitingPane` の偽の `exec` は、引数 `a[1]` で command を見分ける。書く口（`andon waiting answer`）の返事は `answer` の引数で渡すと、場合ごとに作り直せる。 | 無し。作法。仕組みは無い。 |
