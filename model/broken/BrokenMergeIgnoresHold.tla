@@ -30,10 +30,13 @@ HoldsKeepingDecision ==
     /\ mark' = IF mark = "ok" THEN "held" ELSE mark
     /\ UNCHANGED <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, required, rel, badMerge>>
 
+\* 本物の Next の行動のうち並べないもの（model/next.mjs が確かめる）
+\* OMIT DispatcherMerges BrokenDispatcherMerges に替えた（マージの直前に止めを読み直さない）
+\* OMIT ChiefOfStaffHolds HoldsKeepingDecision に替えた（止めても gate の判定を捨てるのは次の巡で、その間にマージが走る）
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR
-    \/ CIFinishes \/ WorkerPushes
+    \/ CIFinishes \/ WorkerPushes \/ WorkerRebasesSamePatch
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
     \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ BrokenDispatcherMerges
@@ -41,7 +44,8 @@ BrokenNext ==
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ HoldsKeepingDecision \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
-    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone \/ Done
+    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 \* 前の課題の無い課題だけを見る（積んだ課題の動きは、この見本が壊したものに関わらない。状態の図を積む前の大きさに保つ。ADR-0067 決めたこと 16）
 BrokenInit == Init /\ prev = "none"

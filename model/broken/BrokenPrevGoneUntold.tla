@@ -17,6 +17,9 @@ BrokenGateSaysBehind ==
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, gq, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge, base, prev>>
 
+\* 本物の Next の行動のうち並べないもの（model/next.mjs が確かめる）
+\* OMIT GateSaysBehind BrokenGateSaysBehind に替えた（前の課題が終わったことを、前の PR 待ちの判定のときにしか知らせない）
+\* OMIT GateTellsPrevGone この見本が外した行動（判定のあとに前の課題が終わっても知らせない）
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR
@@ -28,7 +31,8 @@ BrokenNext ==
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
-    \/ BrokenGateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ Done
+    \/ BrokenGateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 BrokenSpec == Init /\ [][BrokenNext]_vars
 

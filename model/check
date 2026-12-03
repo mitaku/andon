@@ -8,6 +8,7 @@
 #      INVARIANT は写しごとに検査器が調べ、REACH は 2 つの状態の図を合わせて読む（同じ Next なので、合わせた図も Next で閉じている）
 #   2. 状態の数が控え（expected.txt の states と states-reserve）と同じ
 #   3. 壊した見本（broken/）がどれも、控え（expected.txt の broken）に書いた規則の破れで落ちる（REACH の規則の見本は、INVARIANT を守ったうえで落ちる）
+#      見本の BrokenNext は、本物の Next の行動を並べるか、並べない理由を見本の「\* OMIT <行動> <理由>」の行に持つ（next.mjs）
 #   4. モデルの状態の図と課題の状態の定義（process/states/issue.yaml）を、対応表（issue-map.txt）で 2 方向に照らす（conform.mjs）
 #   5. 下書きを調べる口（--draft）が動く: 手を入れていない写しは通る・壊した見本を下書きに渡すと控えの規則の破れで落ちる・
 #      状態の数が控えと違う写しでも規則を守っていれば通り、飛ばした確かめの名前を書く（ADR-0038 決めたこと 13）
@@ -149,6 +150,30 @@ fi
 
 mkdir -p "$tmp/run"
 cp "$here"/*.tla "$here"/*.cfg "$here"/broken/*.tla "$tmp/run/"
+
+# 3 の一部（数秒で済むので先に回す）。壊した見本の BrokenNext が本物の Next の行動を並べるか、並べない理由を「\* OMIT <行動> <理由>」の行に
+# 持つか（next.mjs）。理由の無い抜けがあると、見本は本物と別の動きを調べ、壊したものと別の理由で落ちたり落ちなかったりする
+node "$here/next.mjs" "$here/IssueLife.tla" "$here"/broken/*.tla || fail "壊した見本の BrokenNext に、本物の Next の行動が理由なく抜けている（上の行。model/README.md の「壊した見本の Next」）"
+# next.mjs が抜けを見ていることの確かめ。next_self <名前> <見本> <置き換える sed の式> <出るはずの FAIL の文>: 見本の写しを書き換えて
+# next.mjs に渡し、終了コード 1 と FAIL の文が出ることを見る。書き換えが効かなかった（写しが同じ）ときも落とす
+next_self() {
+  local dir="$tmp/next/$1"
+  mkdir -p "$dir"
+  cp "$here/broken/$2.tla" "$dir/"
+  sed -i "$3" "$dir/$2.tla"
+  ! cmp -s "$here/broken/$2.tla" "$dir/$2.tla" || fail "next.mjs の確かめ（$1）: 見本 $2 の写しを書き換えられない（確かめの作り方を直す）"
+  code=0
+  node "$here/next.mjs" "$here/IssueLife.tla" "$dir/$2.tla" >"$tmp/next/$1.out" 2>&1 || code=$?
+  if [ "$code" -ne 1 ] || ! grep -qF "FAIL 見本 $2: $4" "$tmp/next/$1.out"; then
+    sed 's/^/     | /' "$tmp/next/$1.out" >&2
+    fail "next.mjs の確かめ（$1）: 見本 $2 の写しが「$4」で落ちない（終了コード $code）"
+  fi
+  echo "ok   next.mjs の確かめ（$1）: 見本 $2 の写しは「$4」で落ちる"
+}
+next_self missing BrokenFinish 's/ \\\/ WorkerRebasesSamePatch$//' "本物の Next の行動 WorkerRebasesSamePatch を BrokenNext に並べておらず"
+next_self noreason BrokenReviewTwice 's/^\\\* OMIT WorkerTakesRebase .*$/\\* OMIT WorkerTakesRebase/' "WorkerTakesRebase の OMIT の行に理由が無い"
+next_self stale BrokenReviewTwice 's/ChiefOfStaffRevives \\\/ WorkerTakesFix/ChiefOfStaffRevives \\\/ WorkerTakesRebase \\\/ WorkerTakesFix/' "OMIT の行の WorkerTakesRebase を BrokenNext に並べている"
+next_self spec BrokenFinish 's/\[\]\[BrokenNext\]_vars/[][Next]_vars/' "BrokenSpec が [][BrokenNext]_vars で歩まない"
 
 read_rules "$here/IssueRules.cfg"
 need=$(awk '$1 == "rule" { print $2 }' "$here/expected.txt" | sort)
