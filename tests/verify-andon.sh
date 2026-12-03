@@ -1133,8 +1133,9 @@ EOF
   (cd "$c/oteld" && exec -a "$c/pkg/bin/andon" bash otel serve) >/dev/null 2>&1 &
   otpid=$!
   for _ in $(seq 50); do if [[ "$(tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null)" == *" otel serve "* ]]; then break; fi; sleep 0.1; done
-  printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") echo %s ;;\n*) exit 1 ;;\nesac\n' \
-    "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
+  # --json は課題ごとの木（$c/tjson/<課題>.json）があればそれを返す（ot-trace-codex）
+  printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") if [ -f "%s/tjson/$3.json" ]; then cat "%s/tjson/$3.json"; else echo %s; fi ;;\n*) exit 1 ;;\nesac\n' \
+    "$c" "$c" "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
   for i in T-0001 T-0002; do
     mkdir -p "$tkb/issues/$i/library" "$to/$i"
     echo "{\"at\": \"2026-01-01T00:03:00Z\", \"role\": \"worker\", \"profile\": \"claude\", \"issue\": \"$i\"}" >"$tkb/issues/$i/library/launches.jsonl"
@@ -1204,6 +1205,42 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: 課題 T-0001 の置き場の記録に claude_code.interaction が 1 行あるのに' <<<"$jout" \
     || die "otel: レビュアーの課題の記録に interaction があるのに、出力に無い課題で落ちない（$jrc）: $jout"
   rm -rf "$to/T-0001-r1"
+  # ot-trace-codex: Codex のレビュアー T-0001-r1（当てたあとに codex-review で起動）の置き場の記録の、打たれたプロンプトのターン（turn/start。
+  # rpc.request_id が temporary- で始まらないもの。同じ span の行は 1 つに数える）と、andon issue trace T-0001-r1 --json のプロンプトの数を照らす。
+  # 担当の T-0001 は interaction のある形にして、ot-trace の本体を ok にしておく
+  traw claude_code.llm_request claude_code.interaction >"$to/T-0001/traces.jsonl"; totlp T-0001 t sess1
+  mkdir -p "$tkb/issues/T-0001-r1/library" "$to/T-0001-r1" "$c/tjson"
+  echo '{"at": "2026-01-01T00:03:00Z", "role": "reviewer", "profile": "codex-review", "issue": "T-0001-r1"}' >"$tkb/issues/T-0001-r1/library/launches.jsonl"
+  tcx() { # tcx <span の id> <rpc.request_id>: Codex のターンの根の span（turn/start）の行
+    jq -cn --arg i "$1" --arg r "$2" '{resourceSpans: [{resource: {attributes: [{key: "andon.issue", value: {stringValue: "T-0001-r1"}}, {key: "andon.role", value: {stringValue: "reviewer"}}]},
+      scopeSpans: [{spans: [{traceId: "t\($i)", spanId: $i, name: "turn/start", startTimeUnixNano: "1767225840000000000",
+        attributes: [{key: "rpc.method", value: {stringValue: "turn/start"}}, {key: "rpc.request_id", value: {stringValue: $r}}]}]}]}]}'
+  }
+  tjson() { # tjson <プロンプトの下の span の数>…: andon issue trace T-0001-r1 --json の木（数ごとに turn/start のプロンプト 1 つ）
+    jq -cn --args '{tree: {kind: "issue", children: [{kind: "launch", children: [$ARGS.positional[] | {kind: "interaction", name: "turn/start", summary: {spans: tonumber}}]}]}}' "$@" >"$c/tjson/T-0001-r1.json"
+  }
+  { tcx a1 6; tcx a1 6; tcx a2 temporary-structured-turn-1; } >"$to/T-0001-r1/traces.jsonl"
+  tjson 5
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace-codex: 課題 T-0001-r1 の Codex のターン 1 個が、プロンプト 1 つ分として' <<<"$jout" \
+    || die "ot-trace-codex: 打たれたプロンプトのターン 1 つと一時のスレッドのターンの記録で、プロンプト 1 つの木を ok にしない（$jrc）: $jout"
+  # 一時のスレッドのターンもプロンプトに数えた木（プロンプト 2 つ）は、記録の数と違うので落ちる
+  tjson 5 3
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace-codex: 課題 T-0001-r1 の置き場の記録に打たれたプロンプトのターンが 1 あるのに、andon issue trace --json のプロンプトが 2' <<<"$jout" \
+    || die "照らす条件 ot-trace-codex 1: プロンプトの数が記録の打たれたプロンプトのターンの数と違う木で落ちない（$jrc）: $jout"
+  # プロンプトの下にターンの span が無い（turn/start の span だけ）
+  tjson 1
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace-codex: 課題 T-0001-r1 の andon issue trace --json に、下にターンの span の無いプロンプトが 1 ある' <<<"$jout" \
+    || die "照らす条件 ot-trace-codex 2: 下にターンの span の無いプロンプトの木で落ちない（$jrc）: $jout"
+  # 一時のスレッドのターンしか無い: ok にも FAIL にもせず note
+  tcx a2 temporary-structured-turn-1 >"$to/T-0001-r1/traces.jsonl"
+  journey otel
+  [ "$jrc" = 0 ] && ! grep -q '^ok   ot-trace-codex' <<<"$jout" && grep -qF 'note ot-trace-codex: 当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン' <<<"$jout" \
+    || die "ot-trace-codex: 一時のスレッドのターンしか無い記録で、note にせず ok か FAIL にする（$jrc）: $jout"
+  rm -rf "$tkb/issues/T-0001-r1" "$to/T-0001-r1" "$c/tjson"
+  traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -
   # ot-records は、起動（00:03:00）より後で andon.issue・andon.role を持つ claude_code.llm_request の span の行だけを数える。
   # 表の行の条件を 1 つずつ崩した記録（T-0001・T-0002 の両方に同じ崩れ）では ok にせず、FAIL にもせず、未確認の 3 で終わる
   totlp T-0001 t -; totlp T-0002 t -
