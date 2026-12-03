@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://andon.example.com/schema/ledger-routine/3",
   "title": "kanban ledger routines/<name>.yaml (format 3)",
   "description": "A kanban/routines/<name>.yaml: a kind of work kanban adds an issue for, again and again. Derived from docs/ledger.md (Routines); where they differ, ledger.md is right. The file's name is the routine's name (one plain name). It needs schedule, on, or both. Any other key is allowed and kept.",
   "type": "object",
@@ -29,7 +30,7 @@
     "schedule": {
       "description": "Fires at these times: cron's five fields (minute, hour, day of month, month, day of week), in config.yaml timezone, else UTC. kanban lint checks each field.",
       "type": "string",
-      "pattern": "^\\s*\\S+(\\s+\\S+){4}\\s*$"
+      "pattern": "^[\\t\\n\\f\\r ]*[^\\t\\n\\f\\r ]+([\\t\\n\\f\\r ]+[^\\t\\n\\f\\r ]+){4}[\\t\\n\\f\\r ]*$"
     },
     "on": {
       "description": "Fires when any issue moves into one of these statuses, except an issue this routine added.",

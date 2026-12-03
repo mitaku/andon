@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://andon.example.com/schema/ledger-issue/3",
   "title": "kanban ledger issue.yaml (format 3)",
   "description": "A kanban/issues/<id>/issue.yaml, format version 3. Derived from docs/ledger.md; where they differ, ledger.md is right. The folder's name is the issue's id. Any other key is allowed and kept. status is one of config.yaml columns, which a schema of one file can't check.",
   "type": "object",

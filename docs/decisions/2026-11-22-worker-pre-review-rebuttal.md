@@ -5,6 +5,7 @@
 - 覆された（一部。サブエージェントの返り方だけ）: [2026-12-01-subagent-background-result.md](2026-12-01-subagent-background-result.md)
 - 覆された（一部。渡すものと観点の数）: [2026-11-25-rebuttal-review-md-six-viewpoints.md](2026-11-25-rebuttal-review-md-six-viewpoints.md)
 - 覆された（一部。検証の道の疑いの扱いだけ）: [2026-11-26-rebuttal-verify-path-doubt-kept.md](2026-11-26-rebuttal-verify-path-doubt-kept.md)
+- 覆された（一部。書けない疑いを捨てる扱いと、直した疑いの変種）: [2026-11-27-rebuttal-variants-and-drop-after-test.md](2026-11-27-rebuttal-variants-and-drop-after-test.md)
 
 worker skill §4 に、`Review: on` の課題で1回目の `andon issue review-request` の前（PR を出す前）に通す反論の段を置く。
 

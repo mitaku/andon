@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://andon.example.com/schema/ledger-config/3",
   "title": "kanban ledger config.yaml (format 3)",
   "description": "The kanban/config.yaml of a ledger, format version 3. Derived from docs/ledger.md; where they differ, ledger.md is right. Unknown keys are allowed (readers ignore them, writers keep them).",
   "type": "object",
@@ -31,8 +32,8 @@
       "items": {
         "type": "object",
         "properties": {
-          "id": { "type": "string" },
-          "title": { "type": "string" }
+          "id": { "description": "The stage's name.", "type": "string" },
+          "title": { "description": "The stage's title, for display.", "type": "string" }
         }
       }
     },

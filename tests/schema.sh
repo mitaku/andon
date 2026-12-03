@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 約束の検査（docs/contract.md・schema/）。
-#   1. schema/ の22本と、schema/ledger/ のうち約束の節（contract.md §22・§23）を持つ2本（log.v3・ready.v3）が
+#   1. schema/ の22本と、schema/ledger/ の6本（約束の節〈contract.md §22・§23〉を持つ log.v3・ready.v3 と、
+#      約束の節を持たない config.v3・issue.v3・questions.v3・routine.v3）が
 #      schema の決まり（draft 2020-12・$id のバージョン・description と識別子は英語）を守る。
 #   2. contract.md の ```json の例が、属する節の schema を全部通る。
 #   3. 例に知らないキーを足す・必須のキーを消すと落ちる。値や入れ子を壊した形も落ちる（下の表）。
@@ -81,8 +82,15 @@ schema_of() {
 expected="candidates corrections delivered digest digest-input digest-sent findings gate issue-board issue-keys launch measure notification outcome patterns project question report retro run signal waiting"
 # kanban の形式（schema/ledger/）のうち、約束の節を持つもの。名前 → schema/ のファイル（.schema.json を除く）
 ledger="ledger-log ledger-ready"
+# kanban の形式のうち、約束の節を持たないもの。schema の決まり（lint）と $id のバージョンだけを見る（例と壊した形は cmd/kanban の Go の検査）
+ledger_lint="ledger-config ledger-issue ledger-questions ledger-routine"
 schema_file() {
-  case "$1" in ledger-log) echo ledger/log.v3 ;; ledger-ready) echo ledger/ready.v3 ;; *) echo "$1" ;; esac
+  case "$1" in
+    ledger-log) echo ledger/log.v3 ;; ledger-ready) echo ledger/ready.v3 ;;
+    ledger-config) echo ledger/config.v3 ;; ledger-issue) echo ledger/issue.v3 ;;
+    ledger-questions) echo ledger/questions.v3 ;; ledger-routine) echo ledger/routine.v3 ;;
+    *) echo "$1" ;;
+  esac
 }
 
 # 1. schema そのもの
@@ -90,14 +98,14 @@ actual="$(cd "$schema_dir" && ls -1 *.schema.json | sed 's/\.schema\.json$//' | 
 if [ "$actual" = "$expected" ]; then ok "schema/ は22本（$expected）"; else ng "schema/ の顔ぶれが違う: $actual"; fi
 actual="$(cd "$schema_dir/ledger" && ls -1 *.schema.json | sed 's/\.schema\.json$//' | sort | tr '\n' ' ' | sed 's/ $//')"
 if [ "$actual" = "config.v3 issue.v3 log.v3 questions.v3 ready.v3 routine.v3" ]; then ok "schema/ledger/ は6本（$actual）"; else ng "schema/ledger/ の顔ぶれが違う: $actual"; fi
-for name in $expected $ledger; do
+for name in $expected $ledger $ledger_lint; do
   queue 0 0 "schema/$(schema_file "$name") の決まり" lint "$schema_dir/$(schema_file "$name").schema.json"
 done
 flush
 
 # バージョン（ADR-0008 決めたこと 2）: task を issue に改めた5本は /2、改名した issue-keys は /1。task-keys は無い
-# kanban の行と ready の2本は kanban の形式のバージョン（3）
-for v in notification/2 report/2 question/2 gate/2 project/2 issue-keys/1 findings/1 candidates/1 measure/2 corrections/1 signal/1 delivered/1 launch/1 outcome/1 retro/2 patterns/1 run/1 waiting/1 digest/1 digest-input/1 digest-sent/1 issue-board/1 ledger-log/3 ledger-ready/3; do
+# schema/ledger/ の6本は kanban の形式のバージョン（3）
+for v in notification/2 report/2 question/2 gate/2 project/2 issue-keys/1 findings/1 candidates/1 measure/2 corrections/1 signal/1 delivered/1 launch/1 outcome/1 retro/2 patterns/1 run/1 waiting/1 digest/1 digest-input/1 digest-sent/1 issue-board/1 ledger-log/3 ledger-ready/3 ledger-config/3 ledger-issue/3 ledger-questions/3 ledger-routine/3; do
   f="$(schema_file "${v%/*}")"
   id="$(jq -r '."$id"' "$schema_dir/$f.schema.json")"
   if [ "$id" = "https://andon.example.com/schema/$v" ]; then ok "schema/$f の \$id は $v"; else ng "schema/$f の \$id が $v でない: $id"; fi
@@ -1321,6 +1329,11 @@ issue-board|.required -= ["done"]|ボードの課題の必須から done を外�
 issue-board|del(.oneOf)|board と history の形の分け方を外す
 issue-board|del(."$defs".issue.required)|課題の id の必須を外す
 issue-board|.properties.since.pattern = "^.+$"|since の形を緩める
+ledger-questions|.items.properties.n.description = "1, 2, … within the issue"|kanban の questions の description に ASCII の外の字を戻す
+ledger-questions|.items.properties.kind.description = "Which kind (docs/design.md §1.3)."|kanban の questions の description に § を戻す
+ledger-config|del(.properties.phases.items.properties.title.description)|kanban の config の phases の title の description を外す
+ledger-issue|del(."$id")|kanban の issue の $id を外す
+ledger-routine|.properties.schedule.pattern = "^\\s*\\S+(\\s+\\S+){4}\\s*$"|kanban の routine の schedule の pattern を \s に戻す
 LOOSE
   wait
   for i in $(seq 1 "$n"); do
