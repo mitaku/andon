@@ -672,11 +672,12 @@ report_with '{"risk": {"one_way": true, "impact": ["本番の表の列を消す"
 got=$(gate "$id" --dry-run); expect 4 needs_human 'delegation: merge=B < tier C'
 jq -e '.delegation == {merge: "B", ok: false} and (.tier_reasons | any(. == "担当の申告: one_way"))' "$tmp/out" >/dev/null ||
     die "one_way の申告のある課題で名指しを読んだ: $(jq -c '{tier_reasons, delegation}' "$tmp/out")"
-report_with '{"acceptance": [{"id": "A1", "result": "manual", "evidence": "マージのあとにセルで見る"}]}'
+# andon issue report は --data に無いキーを前の report.json から引き継ぐので、risk は one_way false で置き換えて外す
+report_with '{"risk": {"one_way": false}, "acceptance": [{"id": "A1", "result": "manual", "evidence": "マージのあとにセルで見る"}]}'
 got=$(gate "$id" --dry-run); expect 0 approve
 jq -e --arg g "$grant" '.acceptance.manual == 1 and .delegation == {merge: "C", ok: true, grant: $g}' "$tmp/out" >/dev/null ||
     die "manual だけの課題で名指しが効かない: $(jq -c '{acceptance, delegation}' "$tmp/out")"
-rereport
+report_with '{"risk": {"one_way": false}, "acceptance": []}'
 as_owner "$andon" delegation revoke "$grant" --reason '片付いた' >/dev/null
 as_owner "$andon" delegation revoke "$o_grant" --reason '片付いた' >/dev/null
 got=$(gate "$id" --dry-run); expect 4 needs_human 'delegation: merge=B < tier C'
