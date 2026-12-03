@@ -20,7 +20,7 @@ type importerFunc func(path string) (*types.Package, error)
 
 func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
 
-// checkPlaceCopies は root の下の Go のファイル（_test.go と .git・testdata・node_modules・vendor・入れ子の repo や worktree を除く）で、
+// checkPlaceCopies は root の下の Go のファイル（_test.go と .git・testdata・node_modules・vendor・tests/.task-tmp・入れ子の repo や worktree を除く）で、
 // 値が CheckPlaces の glob と同じ文字列になる定数の式が書かれた所を「ファイル:行」で返す。
 // 値は型検査器で求めるので、文字列の足し算・定数の名前・ほかの package の定数を通して組んだ写しも見つける。
 func checkPlaceCopies(t *testing.T, root string) map[string][]string {
@@ -45,6 +45,11 @@ func checkPlaceCopies(t *testing.T, root string) map[string][]string {
 			return err
 		}
 		if d.IsDir() {
+			// tests/isolation が TMPDIR に置く一時の置き場。並んで走るほかの package の検査が作っては消すので、下を読まない
+			// （読むと消えたフォルダの誤りで落ちる）。隠れた置き場をまとめて外すと .claude の下の Go を見なくなるので、この1つだけを外す
+			if r, _ := filepath.Rel(root, p); filepath.ToSlash(r) == "tests/.task-tmp" {
+				return filepath.SkipDir
+			}
 			name := d.Name()
 			if p != root && (name == ".git" || name == "testdata" || name == "node_modules" || name == "vendor") {
 				return filepath.SkipDir
@@ -189,5 +194,53 @@ var d = os.Getenv("X") + "tests/" + "*"
 		if !slices.Equal(hits[g], w) {
 			t.Errorf("%q の写し %v, want %v", g, hits[g], w)
 		}
+	}
+}
+
+// tests/.task-tmp（tests/isolation が TMPDIR に置く一時の置き場）の下に写し・消えたファイル・読めないフォルダがあっても、
+// 写しの探し方は誤りを返さず、結果も変わらない。同じ名前でもほかの場所（隠れた置き場・別の親の .task-tmp）の写しは見つけ続ける。
+func TestCheckPlaceCopiesSkipsTaskTmp(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/x\n\ngo 1.22\n")
+	write("cmd/x/x.go", "package x\n\nvar a = \"tests/**\"\n")
+	write(".claude/s/s.go", "package s\n\nvar b = \"tests/**\"\n")
+	write("internal/.task-tmp/t.go", "package t\n\nvar c = \"tests/**\"\n")
+	write("tests/task-tmp/u.go", "package u\n\nvar d = \"tests/**\"\n")
+	want := map[string][]string{"tests/**": {".claude/s/s.go:3", "cmd/x/x.go:3", "internal/.task-tmp/t.go:3", "tests/task-tmp/u.go:3"}}
+	before := checkPlaceCopies(t, root)
+	// 当たる場合があること: tests/.task-tmp の外の写しは、隠れた置き場と別の親の .task-tmp も含めて見つける
+	if len(before) != 1 || !slices.Equal(before["tests/**"], want["tests/**"]) {
+		t.Fatalf("tests/.task-tmp を置く前の写し %v, want %v", before, want)
+	}
+
+	tmp := filepath.Join(root, "tests", ".task-tmp")
+	write("tests/.task-tmp/TestX1/001/copy/cmd/x/x.go", "package x\n\nvar a = \"tests/**\"\n")
+	// 並んで走る検査が消したファイル: 一覧には出るが開けない
+	if err := os.Symlink(filepath.Join(tmp, "removed"), filepath.Join(tmp, "TestX1", "gone.go")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "TestX1", "gone.go")); err == nil {
+		t.Fatal("消えたファイルの見本が開けてしまう（見本が誤り）")
+	}
+	// 読めないフォルダ（root で走るときは読めてしまうが、中は空なので結果は変わらない）
+	locked := filepath.Join(tmp, "go-build1")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	after := checkPlaceCopies(t, root)
+	if len(after) != len(before) || !slices.Equal(after["tests/**"], before["tests/**"]) {
+		t.Errorf("tests/.task-tmp を置いたら写しの結果が変わった: %v, want %v", after, before)
 	}
 }
