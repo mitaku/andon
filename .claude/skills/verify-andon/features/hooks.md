@@ -31,6 +31,10 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
   - 見るファイル: `package/hooks/pre-tool-use`
 - `hk-old-news` 前のバージョンが書いた形の控え（detail を map で書いていたころの通知。schema の kind を全部持つ見本）を、当てた andon の Chief of Staff の Stop フックが kind ごとの型で読み、前のバージョンが描いたのと同じ `<news>` の文で届ける。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/drain.go`、`internal/dispatcher/news.go`、`internal/dispatcher/state.go`、`internal/contract/detail.go`、`package/hooks/stop`
+  - 照らす条件 1: `internal/contract/detail.go` の `DecodeDetail`。前のバージョンが書いた detail を kind の型で読み、detail の JSON のまま描かない
+  - 照らす条件 2: `internal/dispatcher/news.go` の `line`。kind ごとの文を、前のバージョンが描いた文と同じに描く
+  - 照らす条件 3: `internal/dispatcher/drain.go` の `drain`。前の turn に渡して確かめられていない通知を、別の turn の Stop で届け直す
+  - 照らす条件 4: `internal/dispatcher/drain.go` の `drain`。待ちの通知を UserPromptSubmit（`--context`）でも同じ文で届ける
 - `hk-other-pass` ラベルの無い端末では5本とも何も出さずに 0 で通す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/`、`internal/dispatcher/drain.go`、`internal/dispatcher/wait.go`、`internal/dispatcher/rewake.go`、`internal/issue/stopcheck.go`
 - `hk-cos-news` turn 中の通知が、Chief of Staff の Stop で続きの turn として届く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。

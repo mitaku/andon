@@ -143,16 +143,21 @@ td=$VERIFY_REPO/internal/dispatcher/testdata
 oldnews() { # oldnews <何で> <フック> <控えを作る jq の式（$ns が見本の配列）> <フックの入力>
   mkdir -p "$HOME/.local/state/andon/dispatcher"
   jq -s "$3" "$td/old-notifications.jsonl" >"$HOME/.local/state/andon/dispatcher/sample-site.json"
-  HC_TERMINAL_ID=tco step "hk-old-news（$1）: 前のバージョンの形の控えを持つ Chief of Staff のフック" "$2" <<<"$4"
+  HC_TERMINAL_ID=tco step "hk-old-news: $1。前のバージョンの形の控えを持つ Chief of Staff のフック" "$2" <<<"$4"
   # <news> の見出しと末尾の2行（NewsFoot と </news>）を除いた通知の行
-  local got want n
+  local got want n raw
   got=$(jq -r '.hookSpecificOutput.additionalContext // empty' "$tmp/step.out" 2>/dev/null | sed -n '/^<news project="sample-site">$/,/^<\/news>$/p' | sed '1d' | sed '$d' | sed '$d')
   want=$(cat "$td/old-notifications.txt")
   n=$(grep -c . <<<"$want")
-  if [ "$got" = "$want" ]; then
-    ok "hk-old-news（$1）: 前のバージョンの形の通知 $n 件を、前のバージョンと同じ <news> の文で届けた"
+  # kind の型で読めなかった detail は、kind の文でなく「<id> <kind>: {…}」と JSON のまま描かれる
+  raw=$(grep -E '^[^ ]* [a-z-]+: [{]' <<<"$got" || true)
+  if [ -n "$raw" ]; then
+    fail "hk-old-news: $1。kind の型で読めず、detail の JSON のまま描いた通知がある"
+    sed 's/^/  | /' <<<"$raw"
+  elif [ "$got" = "$want" ]; then
+    ok "hk-old-news: $1。前のバージョンの形の通知 $n 件を、前のバージョンと同じ <news> の文で届けた"
   else
-    fail "hk-old-news（$1）: 届けた <news> の文が、前のバージョンの文と違う（下の差分。< が当てた andon、> が前の文）"
+    fail "hk-old-news: $1。届けた <news> の文が、前のバージョンの文と違う（下の差分。< が当てた andon、> が前の文）"
     diff <(printf '%s\n' "$got") <(printf '%s\n' "$want") | sed 's/^/  | /'
   fi
 }
