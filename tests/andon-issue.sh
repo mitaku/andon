@@ -1350,13 +1350,78 @@ sed -i "/^$(field "$r5" agent) /d" "$tmp/hc/live"; : > "$HOME/.claude/projects/-
   || die "Chief Engineer の起動の記録: $(cat "$(launches "$r5")")"
 ok 'resume: Chief Engineer は chief-engineer-resume で、指揮側の Space のラベル（role=chief-engineer）で起動する。起動の記録の役は chief-engineer'
 
+# 鍵の場面（resume・hold・unhold）は、命令が鍵を待ったかを時刻で決めない。前に sleep と経った時間で見ていたものを、どれも印で待つ:
+#   1. 鍵を持つ側（flock）が起動して鍵を取るまでの遅れ。鍵を取ったら印を置かせ、印を待つ（hold_lock）
+#   2. 鍵を持つ長さの決め打ち。放す合図を置くまで持たせる（命令が鍵に着くのが遅れても、着く前に放さない。release_lock）
+#   3. 命令の起動（exec）と、鍵に着くまでの遅れ。/proc/locks に、命令が鍵を待って止まる行が出るまで待つ（lock_waited）
+#   4. 経った時間で待ったかを見る判定（鍵を待たない命令も、遅ければ通る）。/proc/locks の待ちの行で見て、命令が待ちの行を
+#      出さずに終われば待たなかったと落とす
+#   5. 鍵を持つ側の終了コード。放したあとに wait で見る（鍵を取れずに抜けた・上限で抜けたのを見逃さない）
+# hold_lock <鍵のファイル>: 裏で鍵を取らせ（pid は lp）、取った印を待つ（上限 30 秒）。鍵を持つ側は放す合図まで持つ（上限 300 秒で 1 で抜ける）
+hold_lock() {
+    rm -f "$tmp/lock.held" "$tmp/lock.release"
+    flock "$1" sh -c ': >"$1"; i=0; while [ ! -e "$2" ]; do i=$((i + 1)); [ "$i" -le 3000 ] || exit 1; sleep 0.1; done' \
+        _ "$tmp/lock.held" "$tmp/lock.release" &
+    lp=$!
+    for _ in $(seq 300); do
+        [ ! -e "$tmp/lock.held" ] || return 0
+        alive "$lp" || break
+        sleep 0.1
+    done
+    kill "$lp" 2>/dev/null || true
+    die "鍵を持つ側が $1 の鍵を取らない"
+}
+# release_lock: 放す合図を置き、鍵を持つ側が合図で抜けた（上限で抜けていない）ことを見る
+release_lock() {
+    : >"$tmp/lock.release"
+    wait "$lp" || die '鍵を持つ側が、放す合図の前に上限で抜けた'
+}
+alive() { local s; s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1; s=${s##*) }; [ "${s%% *}" != Z ]; }
+# descends <pid> <祖先の pid>: pid が祖先そのものか、その子孫か（$andon が包みのスクリプトでも、鍵を待つ本体を見分ける）
+descends() {
+    local p=$1 s
+    while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+        [ "$p" != "$2" ] || return 0
+        s=$(cat "/proc/$p/stat" 2>/dev/null) || return 1
+        s=${s##*) }; s=${s#* }; p=${s%% *}
+    done
+    return 1
+}
+# lock_waited <鍵のファイル> <pid>: pid の命令（かその子孫）が、鍵のファイルの鍵を待って止まるまで待つ（上限 60 秒）。待ち始めは、
+# /proc/locks に、鍵のファイルの inode を待って止まっている FLOCK の行（「->」の行）があり、その pid が命令であることで見る。
+# プロセスの名前や開いた fd では見ない（鍵を一度だけ試して放したプロセスも同じ名前と fd を持てる）。命令が待ちの行を出さずに
+# 終われば、上限を待たずに 1（待たなかった）
+lock_waited() {
+    local ino arrow kind pid id
+    ino=$(stat -c %i "$1") || return 1
+    for _ in $(seq 600); do
+        while read -r _ arrow kind _ _ pid id _; do
+            if [ "$arrow $kind" = '-> FLOCK' ] && [ "${id##*:}" = "$ino" ] && descends "$pid" "$2"; then return 0; fi
+        done </proc/locks
+        alive "$2" || return 1
+        sleep 0.1
+    done
+    return 1
+}
+# lock_wait_run <鍵のファイル> <待たなかったときの文> <command…>: 鍵を持った間に command を裏で起動し、command が鍵を待って止まるのを
+# 見てから放し、command が 0 で終わることを見る。出力は $tmp/out
+lock_wait_run() {
+    local f=$1 why=$2 ap; shift 2
+    hold_lock "$f"
+    "$@" >"$tmp/out" 2>&1 & ap=$!
+    if ! lock_waited "$f" "$ap"; then
+        kill "$ap" 2>/dev/null || true
+        release_lock
+        die "$why: $(cat "$tmp/out")"
+    fi
+    release_lock
+    wait "$ap" || die "鍵が放されたあと $* が落ちた: $(cat "$tmp/out")"
+}
+
 # lock: start・finish・resume は同じ lock を待つ（dispatcher の控えの lock とは別）
 lk=$HOME/.local/state/andon/dispatcher/demo.issue.lock
 sed -i "/^$(field "$r1" agent) /d" "$tmp/hc/live"; : > "$HOME/.claude/projects/-x/$(field "$r1" session).jsonl"
-flock "$lk" sleep 2 & lp=$!
-sleep 0.3; t0=$(date +%s%N)
-"$andon" issue resume "$r1" >/dev/null || die 'lock のあと resume が落ちた'
-wait "$lp"; [ $(( ($(date +%s%N) - t0) / 1000000 )) -ge 1200 ] || die 'resume が lock を待たなかった'
+lock_wait_run "$lk" 'resume が lock を待たなかった' "$andon" issue resume "$r1"
 flock -n "$HOME/.local/state/andon/dispatcher/demo.json.lock" true || die 'dispatcher の控えの lock を持ったまま'
 ok 'resume: kanban の issue lock を命令の間持つ（finish・start と同じ。dispatcher の控えの lock は取らない）'
 
@@ -1427,14 +1492,10 @@ expect_fail 'MERGED' as t5 "$andon" issue hold "$held" "$why"
 as t5 "$andon" issue unhold "$held" >/dev/null
 ok 'hold: PR がもうマージされていれば 0 以外で終わる（止められていないのに成功と言わない）'
 view SUCCESS; : > "$tmp/hold-gh"
-flock "$lk" sleep 2 & lp=$!
-sleep 0.3; t0=$(date +%s%N)
-as t5 "$andon" issue hold "$held" "$why" >/dev/null || die 'lock のあと hold が落ちた'
-wait "$lp"; [ $(( ($(date +%s%N) - t0) / 1000000 )) -ge 1200 ] || die 'hold がマージの鍵（issue lock）を待たなかった'
-flock "kanban/issues/$held/library/.gate.lock" sleep 2 & lp=$!
-sleep 0.3; t0=$(date +%s%N)
-as t5 "$andon" issue unhold "$held" >/dev/null || die 'gate の lock のあと unhold が落ちた'
-wait "$lp"; [ $(( ($(date +%s%N) - t0) / 1000000 )) -ge 1200 ] || die 'unhold が gate の鍵を待たなかった'
+lock_wait_run "$lk" 'hold がマージの鍵（issue lock）を待たなかった' as t5 "$andon" issue hold "$held" "$why"
+[ "$(field "$held" hold)" = "$why" ] || die '鍵を待ったあとの hold が hold を書いていない'
+lock_wait_run "kanban/issues/$held/library/.gate.lock" 'unhold が gate の鍵を待たなかった' as t5 "$andon" issue unhold "$held"
+[ "$(field "$held" hold)" = "" ] || die '鍵を待ったあとの unhold が hold を消していない'
 gh_restore
 ok 'hold・unhold: 別のプロセスがマージの鍵か gate の鍵を持っている間は、放されるまで待つ'
 
