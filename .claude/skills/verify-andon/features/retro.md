@@ -15,10 +15,11 @@
   - 照らす条件 3: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、印の無い fix を記録と fix に 1 件ずつ数える
   - 照らす条件 4: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、前の判定を引き継いだ記録（carried_from）を数えない
   - 照らす条件 5: `internal/retro/retro.go` の `Redacted`。判定が behind の gate の記録を束に持つ出力が schema に合い、collect が通る
-- `rt-redact` 片付いた担当の課題 1 のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`andon retro collect` の出力で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。見る道: 検証の担当だけ。
+- `rt-redact` 片付いた担当の課題 1 のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`andon retro collect` の出力で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。課題 1 の結果の記録の内訳で読んだページのパスに置いた `token=` の値も伏せられ、collect は落ちずに、そのパスは伏せたまま `.md` で終わる形で出る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/redact/redact.go`、`internal/retro/retro.go`
   - 照らす条件 1: `internal/retro/retro.go` の `Redacted`。文字列を JSON に書き直す前の形で伏せるので、改行の直後のトークンを伏せる
   - 照らす条件 2: `internal/retro/retro.go` の `Redacted`。文字列を JSON に書き直す前の形で伏せるので、入れ子の JSON の引用符つきの値を伏せる
+  - 照らす条件 3: `internal/retro/retro.go` の `pagePaths`。読んだページのパスの値を `.md` まで伏せたとき、伏せたまま `.md` を付け直し、schema の `page_read` の pattern に合う形で出す
 - `rt-later` Chief of Staff の端末の apply は、Andon の直しを「Andon へ伝えるか」のオーナーの課題にし、印 `later` と問いを書く。`andon waiting list --json` でその行が `call: false` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/apply.go`
 - `rt-not-cos` オーナーの課題を足す apply を Chief of Staff でない端末で打つと、Chief of Staff の端末だけと言って断り、課題も当てた記録も増やさない。見る道: 検証の担当だけ。
@@ -55,9 +56,9 @@
 - **Chief of Staff でない端末を断る。** `rt-not-cos` の行に、`tw` の apply の断り（「置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   rt-not-cos` が見えれば動いた。
 - **前のバージョンの形を作る。** `tc` が、2つ目のパターンの「Andon へ伝えるか」の課題を振り返りの課題の下に足し、`who: person` だけを書く。`rt-old-owner` の行に、打ち直しの前の `andon waiting list --json` の行（`call: true`）が出る。
 - **置いておく。** `rt-later`・`rt-old-owner` の行に、`tc` の apply の出力と、2つのオーナーの課題の `who`・`parent`・`later` と問い、`andon waiting list --json` の行（`call`・`later`）が出る。`ok   rt-later` が1行と `ok   rt-old-owner` が2行見えれば動いた。
-- **入力を集める（`rt-collect`）。** 当てたあとに、片付いた担当の課題 1 の結果の記録に内訳（担当。入力のトークン 11。wiki の読み 1 ページ）を、課題 2 に形の違う内訳を置き、一時の HOME の `.local/state/andon/otel/project/roles/chief-of-staff/` に今日の日付の Chief of Staff の記録（入力 5・出力 6 の行と壊れた行）を置く。担当の課題をあと 8 件片付け、振り返りの課題を親に持つ直しを、結果の記録のマージの時刻つきで片付け、マージの後に担当の課題を 9 件片付けてから collect を打ち、1 件足してもう一度打つ。`rt-collect` の行に、課題 1 の束の内訳（役が `worker`・入力 11・読んだページ `topics/tool-quirks.md`）、課題 2 の内訳 `null` と飛ばした記録、Chief of Staff の 1 日分（入力 5・出力 6）と壊れた行の飛ばした記録、直しの前後（後が 9 件のときは `short` だけ、10 件で前の実働の中央値 3.5・トークンの中央値 11）が出て、`ok   rt-collect` が見えれば動いた。
+- **入力を集める（`rt-collect`）。** 当てたあとに、片付いた担当の課題 1 の結果の記録に内訳（担当。入力のトークン 11。wiki の読み 2 ページで、1 つはパスに `token=` を持つ）を、課題 2 に形の違う内訳を置き、一時の HOME の `.local/state/andon/otel/project/roles/chief-of-staff/` に今日の日付の Chief of Staff の記録（入力 5・出力 6 の行と壊れた行）を置く。担当の課題をあと 8 件片付け、振り返りの課題を親に持つ直しを、結果の記録のマージの時刻つきで片付け、マージの後に担当の課題を 9 件片付けてから collect を打ち、1 件足してもう一度打つ。`rt-collect` の行に、課題 1 の束の内訳（役が `worker`・入力 11・読んだページ `topics/tool-quirks.md`）、課題 2 の内訳 `null` と飛ばした記録、Chief of Staff の 1 日分（入力 5・出力 6）と壊れた行の飛ばした記録、直しの前後（後が 9 件のときは `short` だけ、10 件で前の実働の中央値 3.5・トークンの中央値 11）が出て、`ok   rt-collect` が見えれば動いた。
 - **前の PR 待ちを数えない（`rt-behind`）。** `rt-collect` のあとに、マージの後に片付いた担当の課題を 1 つ足し、その `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix`・前の判定を引き継いだ `fix`（`carried_from`）の順に 1 つずつ置き、置くたびに担当の端末 `tw` で `andon retro collect` を打つ。`rt-behind` の行に、`behind` を足した回の束のその課題の gate の判定と、5 回の直しの後の側の gate の数が出る。束に `approve` と `behind` が写り、通した記録で記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`carried_from` の `fix` で変わらず、`ok   rt-behind` が 6 行見えれば動いた。
-- **伏せる（`rt-redact`）。** 片付いた担当の課題 1 のタイトルの2行目に、改行の直後のトークンと入れ子の JSON の引用符つきの値を置いてから集める。`rt-redact` の行にそのタイトルが出る。`ok   rt-redact` が2行見えれば、集めた出力で2つの形が伏せられた。
+- **伏せる（`rt-redact`）。** 片付いた担当の課題 1 のタイトルの2行目に、改行の直後のトークンと入れ子の JSON の引用符つきの値を置いてから集める。`rt-redact` の行にそのタイトルと課題 1 の読んだページのパスが出る。`ok   rt-redact` が3行見えれば、集めた出力で2つの形と、ページのパスの `token=` の値が伏せられ、パスが `.md` で終わる。
 - **同じ決まりを写した所を並べる（`rt-fix-copies`）。** 別の kanban（repos に `github.com/example/andon`）で、hook の `package/hooks/stop` だけを直す先にしたパターンを書き、`andon retro apply --dry-run` を打つ。直す先の行の「同じ決まりを写した所」に `docs/contract.md` と `package/settings.json` が出て、`ok   rt-fix-copies` が2行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **パターンの書き方を読む（`rt-pattern-rules`）。** Chief of Staff が試しの振り返り（`kanban routine run retro`）を起動し、片付いたら、その課題の `issues/<id>/library/retro.json` を読む。`fix` のパターンの `effect` に、どのファイルをどう変えるか・何を何に置き換えるかが無く、直したあとの姿だけなら動いた。直し方が `effect` にあれば FAIL と書く。hook か schema を直す先にしたパターンがあれば、`andon retro apply <id> --dry-run` の依頼書の直す先に `docs/contract.md` が並ぶかも読む。

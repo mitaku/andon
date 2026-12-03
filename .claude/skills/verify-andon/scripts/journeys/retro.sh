@@ -78,7 +78,7 @@ echo "  waiting: $(row "$i1") $(row "$i2")"
 bd='{"role": "worker", "coverage": {"sessions": 1, "traced": 1}, "interactions": 1, "llm_ms": 10, "tool_ms": 0, "blocked_ms": 0,
  "tokens": {"input": 11, "output": 0, "cache_read": 0, "cache_write": 0}, "errors": {"llm": 0, "tool": 0}, "tools": [],
  "waits": {"question_ms": 0, "review_ms": 0, "ci_ms": 0, "gone_ms": 0},
- "knowledge": {"index_reads": 1, "pages": [{"path": "topics/tool-quirks.md", "reads": 2}]}}'
+ "knowledge": {"index_reads": 1, "pages": [{"path": "topics/tool-quirks.md", "reads": 2}, {"path": "topics/token=journey1.md", "reads": 1}]}}'
 mkdir -p "$tmp/project/kanban/issues/$e1/library" "$tmp/project/kanban/issues/$e2/library"
 echo "{\"result\": \"none\", \"worked_minutes\": 3, \"breakdown\": $bd}" >"$tmp/project/kanban/issues/$e1/library/outcome.json"
 echo '{"result": "none", "worked_minutes": 4, "breakdown": {"role": "worker"}}' >"$tmp/project/kanban/issues/$e2/library/outcome.json"
@@ -127,6 +127,14 @@ if [ -s "$tmp/collect-9.json" ] && ! grep -qF hunter2xyz "$tmp/collect-9.json" &
   ok "rt-redact: collect の出力で、課題 $e1 のタイトルの入れ子の JSON の引用符つきの値が伏せられる"
 else
   fail "rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残るか、伏せた印が無い"
+fi
+# rt-redact: 読んだ wiki のページのパスの token= の値は、.md まで伏せても collect を落とさず、伏せたまま .md を付け直したパスで出る
+pages=$(jq -c --arg e1 "$e1" '[.issues[] | select(.id == $e1) | .breakdown.knowledge.pages[] | .path]' "$tmp/collect-9.json" 2>/dev/null)
+echo "  rt-redact の pages: $pages"
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF journey1 "$tmp/collect-9.json" && [[ "$pages" == *'"topics/token=[REDACTED:assignment].md"'* ]]; then
+  ok "rt-redact: collect の出力で、課題 $e1 の読んだページのパスの token= の値が伏せられ、パスは .md で終わる"
+else
+  fail "rt-redact: collect の出力に読んだページのパスの token= の値が残るか、伏せたパスが .md で終わらない"
 fi
 
 # rt-behind: 前の PR 待ち（behind）の記録が残った課題を含む期間でも andon retro collect が通り（出力が schema に合う）、直しの後の側の
