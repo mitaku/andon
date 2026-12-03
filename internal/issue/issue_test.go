@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -992,17 +993,190 @@ func TestReportCarriesGaps(t *testing.T) {
 	if rc := Main([]string{"report", "T-0001", "--data", `{"gaps": [{"kind": "stale", "where": "AGENTS.md", "text": "x"}]}`}, strings.NewReader("## Report\n"), &out, &errb); rc != 1 || !strings.Contains(errb.String(), "gaps") {
 		t.Fatalf("知らない kind を断らない: rc=%d err=%q", rc, errb.String())
 	}
-	// 前の report.json が壊れていて gaps を引き継げないときは、pr・estimate・plan を渡しても黙って越えない
+	// 前の report.json が壊れていて gaps を引き継げないときは、ほかのキーを渡しても黙って越えない
 	// （越えると途中の報告に書いた申告が消える）。gaps も渡せば書ける。
 	f.write("kanban/issues/T-0001/library/report.json", "{")
-	all := `"pr": "https://github.com/example/app/pull/7", "estimate": {"size": "large", "reason": "x"}, "plan": [{"id": "p1", "text": "x", "done": false}]`
+	all := `"pr": "https://github.com/example/app/pull/7", "estimate": {"size": "large", "reason": "x"}, "plan": [{"id": "p1", "text": "x", "done": false}],` +
+		` "waived": [], "acceptance": [], "risk": {"one_way": false}, "next": [], "remember": [], "agents_md": []`
 	out.Reset()
 	errb.Reset()
-	if rc := Main([]string{"report", "T-0001", "--data", "{" + all + "}"}, strings.NewReader("## Report\n"), &out, &errb); rc != 1 {
+	if rc := Main([]string{"report", "T-0001", "--data", "{" + all + "}"}, strings.NewReader("## Report\n"), &out, &errb); rc != 1 || !strings.Contains(errb.String(), "に gaps も渡す") {
 		t.Fatalf("壊れた前の報告を gaps 無しで越えた: rc=%d err=%q", rc, errb.String())
 	}
 	if r := report("--data", "{"+all+`, "gaps": []}`); len(r.Gaps) != 0 || r.PR == "" {
 		t.Fatalf("gaps も渡したのに書けない: %+v", r)
+	}
+}
+
+// report の引き継ぎ: --data に無いキーは、どれも前の report.json から引き継ぐ。--pr だけか一部のキーだけの --data で
+// 打ち直して、前に書いた next・remember・acceptance・waived が黙って消えた出来事を写す。渡したキーは丸ごと置き換え、
+// 配列は空の配列で取り下げる（gaps と同じ形）。引き継いだキーは1行で出す。
+func TestReportCarriesEveryKey(t *testing.T) {
+	f := newFixture(t)
+	f.task["repo"] = "github.com/example/app"
+	f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+	rp := filepath.Join(f.root, "kanban/issues/T-0001/library/report.json")
+	report := func(args ...string) (*contract.Report, string) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if rc := Main(append([]string{"report", "T-0001"}, args...), strings.NewReader("## Report\n"), &out, &errb); rc != 0 {
+			t.Fatalf("report %v: rc=%d err=%q", args, rc, errb.String())
+		}
+		r, err := contract.ReadReport(rp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, out.String()
+	}
+	full := `{"waived": [{"severity": "minor", "file": "a.go", "line": 3, "reason": "起きる条件が無い"}],` +
+		` "acceptance": [{"id": "1", "result": "pass", "evidence": "go test ./..."}],` +
+		` "risk": {"one_way": true, "impact": ["列を消す"]},` +
+		` "next": [{"to": "chief-of-staff", "text": "マージ後に片付ける"}],` +
+		` "observation": {"hypothesis": "h", "result": "unknown", "evidence": []},` +
+		` "remember": ["学び"], "agents_md": ["作法"]}`
+	if r, _ := report("--data", full); len(r.Next) != 1 || len(r.Acceptance) != 1 {
+		t.Fatalf("--data を書けない: %+v", r)
+	}
+	kept := func(what string, r *contract.Report) {
+		t.Helper()
+		if len(r.Waived) != 1 || len(r.Acceptance) != 1 || r.Risk == nil || r.Risk.OneWay == nil || !*r.Risk.OneWay || len(r.Next) != 1 ||
+			r.Observation == nil || len(r.Remember) != 1 || len(r.AgentsMD) != 1 {
+			t.Fatalf("%s で前のキーが消えた: %+v", what, r)
+		}
+	}
+	// --pr だけで打ち直した出来事（--data を省く）
+	r, out := report("--pr", "https://github.com/example/app/pull/7")
+	kept("--pr だけの打ち直し", r)
+	if r.PR != "https://github.com/example/app/pull/7" {
+		t.Fatalf("--pr を書かない: %q", r.PR)
+	}
+	if !strings.Contains(out, "前の report.json から引き継いだキー: waived・acceptance・risk・next・observation・remember・agents_md") {
+		t.Fatalf("引き継いだキーを出さない: %q", out)
+	}
+	// 一部のキーだけの --data で打ち直した出来事（plan だけを渡す）
+	r, _ = report("--data", `{"plan": [{"id": "p1", "text": "x", "done": true}]}`)
+	kept("plan だけの --data", r)
+	if len(r.Plan) != 1 || r.PR == "" {
+		t.Fatalf("plan を書かないか pr を引き継がない: %+v", r)
+	}
+	// 渡したキーは丸ごと置き換える
+	if r, _ := report("--data", `{"next": [{"to": "issue", "text": "a"}, {"to": "person", "text": "b"}]}`); len(r.Next) != 2 || r.Next[0].To != "issue" || len(r.Remember) != 1 {
+		t.Fatalf("--data の next で置き換わらないか、ほかが消えた: %+v", r)
+	}
+	// 空の配列で取り下げ、次の打ち直しでも空のまま
+	r, _ = report("--data", `{"next": [], "acceptance": [], "waived": [], "remember": [], "agents_md": [], "plan": []}`)
+	if len(r.Next)+len(r.Acceptance)+len(r.Waived)+len(r.Remember)+len(r.AgentsMD)+len(r.Plan) != 0 || r.Risk == nil {
+		t.Fatalf("空の配列で取り下げられないか、渡していない risk が消えた: %+v", r)
+	}
+	r, out = report()
+	if len(r.Next)+len(r.Acceptance)+len(r.Waived)+len(r.Remember)+len(r.AgentsMD)+len(r.Plan) != 0 {
+		t.Fatalf("取り下げたあとの打ち直しでキーが戻る: %+v", r)
+	}
+	if !strings.Contains(out, "引き継いだキー: pr・risk・observation（") {
+		t.Fatalf("取り下げたキーを引き継いだと出すか、引き継いだキーを出さない: %q", out)
+	}
+	// 前の report.json が壊れていれば、引き継げないキーを --data に全部渡すまで黙って越えない
+	f.write("kanban/issues/T-0001/library/report.json", "{")
+	var outb, errb bytes.Buffer
+	if rc := Main([]string{"report", "T-0001", "--pr", "https://github.com/example/app/pull/7"}, strings.NewReader("## Report\n"), &outb, &errb); rc != 1 ||
+		!strings.Contains(errb.String(), "next") || !strings.Contains(errb.String(), "acceptance") {
+		t.Fatalf("壊れた前の報告を --pr だけで越えたか、渡すキーを名指さない: rc=%d err=%q", rc, errb.String())
+	}
+	all := `{"estimate": {"size": "large", "reason": "x"}, "plan": [], "waived": [], "acceptance": [], "risk": {"one_way": false},` +
+		` "next": [], "remember": [], "agents_md": [], "gaps": []}`
+	if r, out := report("--pr", "https://github.com/example/app/pull/7", "--data", all); r.PR == "" || !strings.Contains(out, "読めない") {
+		t.Fatalf("全部を渡しても書けないか、引き継がなかったことを出さない: %+v %q", r, out)
+	}
+}
+
+// interleave は2つの打ち込みを並べて走らせ、先に前の report.json を読んだ側を、もう一方が読むまで（lock で読めなければ時間切れまで）
+// 書かずに待たせる。lock が無ければ、両方が同じ前の報告を読んでから書く
+func interleave(t *testing.T, a, b func() (int, string)) {
+	t.Helper()
+	var mu sync.Mutex
+	reads := 0
+	second := make(chan struct{})
+	old := afterReportRead
+	afterReportRead = func() {
+		mu.Lock()
+		reads++
+		n := reads
+		mu.Unlock()
+		switch n {
+		case 1:
+			select {
+			case <-second:
+			case <-time.After(500 * time.Millisecond):
+			}
+		case 2:
+			close(second)
+		}
+	}
+	t.Cleanup(func() { afterReportRead = old })
+	var wg sync.WaitGroup
+	for _, run := range []func() (int, string){a, b} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if rc, errs := run(); rc != 0 {
+				t.Errorf("rc=%d err=%q", rc, errs)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// report と review-request を同じ課題で並べて打っても、後に書いた側が読んだ古い報告で、先に書いた側のキーを上書きしない
+// （読んでから書くまでを課題ごとの lock で1つずつにする）
+func TestReportConcurrentKeepsBothWrites(t *testing.T) {
+	run := func(args ...string) func() (int, string) {
+		return func() (int, string) {
+			var out, errb bytes.Buffer
+			rc := Main(args, strings.NewReader("## Report\n反論: 自分で。疑い 0 件。\n"), &out, &errb)
+			return rc, errb.String()
+		}
+	}
+	for _, c := range []struct {
+		name string
+		a, b []string
+		want func(r *contract.Report) bool
+	}{
+		{"next と remember を別々に渡す", []string{"report", "T-0001", "--data", `{"next": [{"to": "issue", "text": "新しい課題"}]}`},
+			[]string{"report", "T-0001", "--data", `{"remember": ["新しい学び"]}`},
+			func(r *contract.Report) bool {
+				return len(r.Next) == 1 && r.Next[0].Text == "新しい課題" && len(r.Remember) == 1 && r.Remember[0] == "新しい学び"
+			}},
+		{"--pr だけと next を渡す", []string{"report", "T-0001", "--pr", "https://github.com/example/app/pull/7"},
+			[]string{"report", "T-0001", "--data", `{"next": [{"to": "issue", "text": "新しい課題"}]}`},
+			func(r *contract.Report) bool {
+				return len(r.Next) == 1 && r.Next[0].Text == "新しい課題" && r.PR != ""
+			}},
+		{"review-request と next を渡す", []string{"review-request", "T-0001"},
+			[]string{"report", "T-0001", "--data", `{"next": [{"to": "issue", "text": "新しい課題"}]}`},
+			func(r *contract.Report) bool { return len(r.Next) == 1 && r.Next[0].Text == "新しい課題" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.task["repo"] = "github.com/example/app"
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task}))
+			f.write("kanban/log.jsonl", "")
+			f.write("prhead", f.prHead+"\n")
+			rp := filepath.Join(f.root, "kanban/issues/T-0001/library/report.json")
+			var out, errb bytes.Buffer
+			if rc := Main([]string{"report", "T-0001", "--pr", "https://github.com/example/app/pull/7", "--data",
+				`{"next": [{"to": "person", "text": "前の次"}], "remember": ["前の学び"]}`}, strings.NewReader("## Report\n"), &out, &errb); rc != 0 {
+				t.Fatalf("前の報告を書けない: rc=%d err=%q", rc, errb.String())
+			}
+			interleave(t, run(c.a...), run(c.b...))
+			r, err := contract.ReadReport(rp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !c.want(r) {
+				t.Fatalf("先に書いた側のキーが、後に書いた側の古い報告で上書きされた: %+v", r)
+			}
+		})
 	}
 }
 

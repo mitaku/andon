@@ -2464,6 +2464,85 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-paths: 件数が上限を超えるのに review-request が通った' <<<"$jout" \
     || die "report-ready: 件数の上限を見ない andon で、rr-paths が落ちない（照らす条件 rr-paths 9。$jrc）: $jout"
+  # 渡さなかったキーのうち pr・estimate・plan・gaps しか引き継がない andon を真似る: --data を省いた report の前に、切り離した kanban の
+  # 前の report.json からほかのキーを消す（読めない report.json はそのまま）
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ] && [[ " \$* " != *" --data "* ]]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*/library/report.json; do
+    [ -e "\$f" ] && jq 'del(.waived, .acceptance, .risk, .next, .observation, .remember, .agents_md)' "\$f" >"\$f.t" 2>/dev/null && mv "\$f.t" "\$f"
+    rm -f "\$f.t"
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: --pr だけの打ち直しで、前の acceptance か next が消えた' <<<"$jout" \
+    || die "report-ready: 渡さなかったキーを引き継がない andon で、rr-carry が落ちない（照らす条件 rr-carry 1。$jrc）: $jout"
+  # 引き継いだキーの名前を出さない andon を真似る: report の出力から引き継いだキーの行を消す
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ]; then
+  out=\$("$andon" "\$@" 2>&1); rc=\$?
+  grep -v '^前の report.json から引き継いだキー' <<<"\$out"; exit "\$rc"
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: 引き継いだキーの名前を1行で出さない' <<<"$jout" \
+    || die "report-ready: 引き継いだキーの名前を出さない andon で、rr-carry が落ちない（照らす条件 rr-carry 2。$jrc）: $jout"
+  # 空の配列を渡していないのと同じに読む andon を真似る: --data の {"next":[]} を {} に替えてから打つ
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+a=()
+for x in "\$@"; do [ "\$x" = '{"next":[]}' ] && x='{}'; a+=("\$x"); done
+exec "$andon" "\${a[@]}"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: 空の配列で取り下げた next が、打ち直しで戻った' <<<"$jout" \
+    || die "report-ready: 空の配列で取り下げない andon で、rr-carry が落ちない（照らす条件 rr-carry 3。$jrc）: $jout"
+  # 読めない前の report.json を黙って越える andon を真似る: --data を省いた report の前に、読めない report.json を空の報告に替える
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ] && [[ " \$* " != *" --data "* ]]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*/library/report.json; do
+    [ -e "\$f" ] && ! jq -e . "\$f" >/dev/null 2>&1 && echo '{}' >"\$f"
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: 前の report.json が読めないのに、渡すキーを名指して断らない' <<<"$jout" \
+    || die "report-ready: 読めない前の report.json を越える andon で、rr-carry が落ちない（照らす条件 rr-carry 4。$jrc）: $jout"
+  # 引き継がなかったことを出さない andon を真似る: report の出力から読めないので引き継がない行を消す
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ]; then
+  out=\$("$andon" "\$@" 2>&1); rc=\$?
+  grep -v '読めないので、何も引き継がずに書く' <<<"\$out"; exit "\$rc"
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: 前の report.json が読めないとき、キーを全部渡しても書けないか、引き継がなかったことを出さない' <<<"$jout" \
+    || die "report-ready: 読めない前の report.json から引き継がなかったことを出さない andon で、rr-carry が落ちない（照らす条件 rr-carry 5。$jrc）: $jout"
+  # help が引き継ぎを estimate・plan・gaps だけと言う andon を真似る: report の help の引き継ぎの行を前の文に書き換える
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2 \$3" = "issue report --help" ]; then
+  "$andon" "\$@" | sed 's/--data に無いキーはどれも前の report.json から引き継ぐ/--data に estimate・plan・gaps が無ければ前のそれを引き継ぐ/'; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: help が、--data に無いキーの引き継ぎを言わない' <<<"$jout" \
+    || die "report-ready: help が全部のキーの引き継ぎを言わない andon で、rr-carry が落ちない（照らす条件 rr-carry 6。$jrc）: $jout"
   # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
   # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
   kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>

@@ -144,12 +144,19 @@ jq -e --arg c "$c1" --arg pr "$pr" '.commit == $c and .pr == $pr and .estimate.s
 grep -q '## Report' "kanban/issues/$id/report.md"
 emit "$lib/report.json" report-1.json
 ok 'report: commit は HEAD、pr と --data を書き、kanban に報告する'
-"$andon" issue report "$id" <<<'## Report' >/dev/null
-jq -e --arg pr "$pr" '.pr == $pr and .estimate.size == "large" and ([.plan[] | select(.done)] | length) == 1 and (has("next") | not)' "$lib/report.json" >/dev/null
-ok 'report: --pr を省くと前の pr を、--data に estimate・plan が無ければ前のそれを引き継ぎ、ほかは書き直す（ADR-0014 決めたこと 11 の 3・ADR-0017 決めたこと 10）'
+"$andon" issue report "$id" <<<'## Report' >"$tmp/out"
+jq -e --arg pr "$pr" '.pr == $pr and .estimate.size == "large" and ([.plan[] | select(.done)] | length) == 1 and .next[0].to == "chief-of-staff" and .remember == ["x"]' "$lib/report.json" >/dev/null \
+  || die "--data を省いた打ち直しで前のキーが消えた: $(jq -c . "$lib/report.json")"
+grep -q '^前の report.json から引き継いだキー: pr・estimate・plan・next・remember（' "$tmp/out" || die "引き継いだキーを出さない: $(cat "$tmp/out")"
+ok 'report: --pr と --data を省くと、前の report.json のキーを全部引き継ぎ、引き継いだキーを1行で出す（ADR-0014 決めたこと 11 の 3・ADR-0017 決めたこと 10）'
 "$andon" issue report "$id" --data '{"plan":[{"id":"p1","text":"schema に足す","done":true},{"id":"p2","text":"引き継ぐ","done":true}]}' <<<'## Report' >/dev/null
-jq -e '([.plan[] | select(.done)] | length) == 2 and .estimate.size == "large"' "$lib/report.json" >/dev/null
-ok 'report: --data の plan は前の plan を置き換える（進み具合は done の数）'
+jq -e '([.plan[] | select(.done)] | length) == 2 and .estimate.size == "large" and .next[0].to == "chief-of-staff"' "$lib/report.json" >/dev/null
+ok 'report: --data の plan は前の plan を置き換え、渡していない next は引き継ぐ（進み具合は done の数）'
+"$andon" issue report "$id" --data '{"next":[],"remember":[]}' <<<'## Report' >/dev/null
+"$andon" issue report "$id" <<<'## Report' >/dev/null
+jq -e '(has("next") | not) and (has("remember") | not) and .estimate.size == "large"' "$lib/report.json" >/dev/null \
+  || die "空の配列で取り下げたキーが打ち直しで戻った: $(jq -c . "$lib/report.json")"
+ok 'report: --data の空の配列で next・remember を取り下げ、次の打ち直しでも戻らない'
 
 # review-request（1 回目）
 "$andon" issue review-request "$id" <<<"$rq" >/dev/null

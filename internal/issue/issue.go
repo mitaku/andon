@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/delegate"
+	"andon/internal/flock"
 	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
@@ -553,6 +555,7 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 		}
 	}
 	r := &contract.Report{}
+	given := map[string]bool{}
 	if data != "" {
 		if err := contract.Decode([]byte(data), r); err != nil {
 			return fail("--data が読めない: %v", err)
@@ -560,27 +563,45 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 		if r.Commit != "" || r.ReviewRequest != nil {
 			return fail("--data に commit・review_request は書かない（command が書く）")
 		}
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(data), &keys); err != nil {
+			return fail("--data が読めない: %v", err)
+		}
+		for k := range keys {
+			given[k] = true
+		}
 	}
 	r.Commit = head
 	if pr != "" {
 		r.PR = pr
 	}
-	prev, err := c.previous()
-	if err != nil && (r.PR == "" || r.Estimate == nil || r.Plan == nil || r.Gaps == nil) {
+	if r.PR != "" {
+		given["pr"] = true
+	}
+	unlock, err := c.lockReport()
+	if err != nil {
 		return err
 	}
+	defer unlock()
+	prev, err := c.previous()
+	afterReportRead()
+	if err != nil {
+		// 前の報告が読めなければ引き継げない。黙って消さないよう、引き継ぐはずのキーを全部渡すまで断る（ADR-0061 決めたこと 2）。
+		// observation は観察の課題のほかに空の形が無いので求めない
+		var missing []string
+		for _, k := range carriedKeys() {
+			if !given[k] && k != "observation" {
+				missing = append(missing, k)
+			}
+		}
+		if len(missing) > 0 {
+			return fail("%v。前の report.json を引き継げないので、--pr か --data に %s も渡す（無いものは配列なら []、risk は {\"one_way\": false}）", err, strings.Join(missing, "・"))
+		}
+		fmt.Fprintln(stdout, "前の report.json が読めないので、何も引き継がずに書く")
+	}
 	if prev != nil {
-		if r.PR == "" {
-			r.PR = prev.PR
-		}
-		if r.Estimate == nil {
-			r.Estimate = prev.Estimate
-		}
-		if r.Plan == nil {
-			r.Plan = prev.Plan
-		}
-		if r.Gaps == nil { // 空の配列（取り下げ）は nil でないので引き継がない（ADR-0061 決めたこと 2）
-			r.Gaps = prev.Gaps
+		if carried := carryReport(r, prev, given); len(carried) > 0 {
+			fmt.Fprintf(stdout, "前の report.json から引き継いだキー: %s（渡したキーは置き換える。配列は [] で取り下げる）\n", strings.Join(carried, "・"))
 		}
 		r.ReviewRequest = reviewRequestStillAtHead(prev, head)
 	}
@@ -606,6 +627,58 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 		}
 	}
 	return c.write(r, md, stdout, stderr)
+}
+
+// lockReport は、同じ課題の report と review-request が前の report.json を読んでから書くまでを1つずつにする lock を取る。
+// 並べて打つと、後に書いた側が読んだ古い報告で、先に書いた側のキーを上書きするため。lock はプロセスが落ちれば外れる
+func (c *ctx) lockReport() (func(), error) {
+	unlock, err := flock.Lock(c.reportPath() + ".lock")
+	if err != nil {
+		return nil, fail("report.json の lock が取れない: %v", err)
+	}
+	return unlock, nil
+}
+
+// afterReportRead は検査の継ぎ目。report と review-request が前の report.json を読んだ直後に呼ぶ（検査が、読んでから書くまでの間に
+// ほかの打ち込みを割り込ませる）
+var afterReportRead = func() {}
+
+// carriedKeys は andon issue report が前の report.json から引き継ぐキー（report.json のキーのうち、command が書く commit・review_request を除く全部）。
+// キーを足したら、ここに並べなくても引き継ぐ（足したキーを引き継ぎ忘れて、打ち直しで消さないため）。
+func carriedKeys() []string {
+	var keys []string
+	t := reflect.TypeFor[contract.Report]()
+	for i := range t.NumField() {
+		if k := reportKey(t.Field(i)); k != "commit" && k != "review_request" {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+func reportKey(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return name
+}
+
+// carryReport は --data（と --pr）で渡していないキーを前の報告から r に写し、写したキーを返す。
+// 渡したキーは丸ごと置き換え、空の配列を渡したキーは取り下げる（引き継がない）。前の報告に無いキーは写さない。
+func carryReport(r, prev *contract.Report, given map[string]bool) []string {
+	rv, pv := reflect.ValueOf(r).Elem(), reflect.ValueOf(prev).Elem()
+	var carried []string
+	for _, k := range carriedKeys() {
+		if given[k] {
+			continue
+		}
+		for i := range rv.NumField() {
+			if reportKey(rv.Type().Field(i)) != k || pv.Field(i).IsZero() {
+				continue
+			}
+			rv.Field(i).Set(pv.Field(i))
+			carried = append(carried, k)
+		}
+	}
+	return carried
 }
 
 func reviewRequestStillAtHead(prev *contract.Report, head string) *contract.ReviewRequest {
@@ -636,6 +709,12 @@ func (c *ctx) samePRRepo(pr string) error {
 }
 
 func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
+	// 前の報告（report.md・report.json）を読んでから書くまで lock を持つ。間に report が書くと、読んだ古い報告で上書きするため
+	unlock, err := c.lockReport()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	md, err := c.reviewMarkdown(stdin)
 	if err != nil {
 		return err
@@ -648,6 +727,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 		return fail("issue.yaml の review_rounds が 1 以上の数でない: %q", c.issue.Str("review_rounds"))
 	}
 	prev, err := c.previous()
+	afterReportRead()
 	if err != nil {
 		return err
 	}
