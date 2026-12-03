@@ -275,7 +275,7 @@ func TestBundleBreakdown(t *testing.T) {
 }
 
 // 読んだ wiki のページのパスに秘密の形があっても、値は伏せ、パスは page_read の pattern に合う形に残す。
-// 鍵の名前に続く値（token=…）と bearer の値は .md まで伏せるので、伏せたまま .md を付け直す。伏せて同じパスになったページは 1 件にまとめる。
+// 鍵の名前に続く値（token=…）と bearer の値は .md まで伏せるので、伏せたまま .md を付け直す。伏せて同じパスになったページはまとめず、並びも変えない。
 func TestBundleBreakdownRedactsPagePaths(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sample-site")
 	k := filepath.Join(root, "kanban")
@@ -343,11 +343,12 @@ func TestBundleBreakdownRedactsPagePaths(t *testing.T) {
 	}
 	want := []string{
 		"topics/tool-quirks.md=5",
-		"topics/token=[REDACTED:assignment].md=3",
-		"entities/password:[REDACTED:assignment].md=1",
-		"topics/[REDACTED:anthropic].md=1",
+		"topics/token=[REDACTED:assignment].md=2",
+		"topics/token=[REDACTED:assignment].md=1",
 		"topics/api_key=[REDACTED:assignment].md=1",
+		"entities/password:[REDACTED:assignment].md=1",
 		"topics/bearer [REDACTED:bearer].md=1",
+		"topics/[REDACTED:anthropic].md=1",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("伏せたあとのページ:\n got  %q\n want %q", got, want)

@@ -1255,35 +1255,16 @@ func Redacted(in *Input) ([]byte, int, error) {
 }
 
 // pagePaths は伏せたあとの内訳 red の wiki のページのパスを、schema の page_read の pattern に合う形に戻す。orig は伏せる前の内訳。
-// 鍵の名前に続く値（token=…）と bearer の値は . と / を含んで伸び、パスの末尾の .md まで伏せる。値は伏せたまま .md を付け直し、
-// 伏せて同じパスになったページは読まれた数を足して 1 件にする（ページは重ならない。順は trace の knowledge と同じ）。
+// 鍵の名前に続く値（token=…）と bearer の値は . と / を含んで伸び、パスの末尾の .md まで伏せる。値は伏せたまま .md を付け直す。
+// 伏せて同じパスになったページはまとめない（別のページで、読まれた数も別に数えた）。
 func pagePaths(orig, red *trace.Breakdown) {
 	if orig == nil || red == nil || orig.Knowledge == nil || red.Knowledge == nil || len(orig.Knowledge.Pages) != len(red.Knowledge.Pages) {
 		return
 	}
-	changed := false
-	reads := map[string]int{}
-	for j, p := range red.Knowledge.Pages {
-		if p.Path != orig.Knowledge.Pages[j].Path {
-			changed = true
-			if !strings.HasSuffix(p.Path, ".md") {
-				p.Path += ".md"
-			}
+	for j := range red.Knowledge.Pages {
+		p := &red.Knowledge.Pages[j]
+		if p.Path != orig.Knowledge.Pages[j].Path && !strings.HasSuffix(p.Path, ".md") {
+			p.Path += ".md"
 		}
-		reads[p.Path] += p.Reads
 	}
-	if !changed {
-		return
-	}
-	pages := make([]trace.PageRead, 0, len(reads))
-	for p, n := range reads {
-		pages = append(pages, trace.PageRead{Path: p, Reads: n})
-	}
-	sort.Slice(pages, func(i, j int) bool {
-		if pages[i].Reads != pages[j].Reads {
-			return pages[i].Reads > pages[j].Reads
-		}
-		return pages[i].Path < pages[j].Path
-	})
-	red.Knowledge.Pages = pages
 }

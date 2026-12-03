@@ -2523,7 +2523,10 @@ EOF
   redsj retro "retro collect" 's/\[REDACTED:assignment\]/hunter2xyz/'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残る' <<<"$jout" \
     || die "retro: 入れ子の JSON の引用符つきの値を伏せない andon で rt-redact が落ちない（照らす条件 rt-redact 2。$jrc）: $jout"
-  ok "verify-andon: 書き直したあとの JSON にだけ秘密の形を当てる andon を真似ると、dg-redact・rt-redact は ok にならない"
+  redsj retro "retro collect" 's/\[REDACTED:assignment\]\.md"/[REDACTED:assignment]"/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-redact: collect の出力に読んだページのパスの token= の値が残るか、伏せたパスが .md で終わらない' <<<"$jout" \
+    || die "retro: 伏せたページのパスに .md を付け直さない andon で rt-redact が落ちない（照らす条件 rt-redact 3。$jrc）: $jout"
+  ok "verify-andon: 書き直したあとの JSON にだけ秘密の形を当てる andon と、伏せたページのパスに .md を付け直さない andon を真似ると、dg-redact・rt-redact は ok にならない"
 
   scene
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・

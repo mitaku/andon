@@ -78,10 +78,14 @@ echo "  waiting: $(row "$i1") $(row "$i2")"
 bd='{"role": "worker", "coverage": {"sessions": 1, "traced": 1}, "interactions": 1, "llm_ms": 10, "tool_ms": 0, "blocked_ms": 0,
  "tokens": {"input": 11, "output": 0, "cache_read": 0, "cache_write": 0}, "errors": {"llm": 0, "tool": 0}, "tools": [],
  "waits": {"question_ms": 0, "review_ms": 0, "ci_ms": 0, "gone_ms": 0},
- "knowledge": {"index_reads": 1, "pages": [{"path": "topics/tool-quirks.md", "reads": 2}, {"path": "topics/token=journey1.md", "reads": 1}]}}'
+ "knowledge": {"index_reads": 1, "pages": [{"path": "topics/tool-quirks.md", "reads": 2}]}}'
 mkdir -p "$tmp/project/kanban/issues/$e1/library" "$tmp/project/kanban/issues/$e2/library"
 echo "{\"result\": \"none\", \"worked_minutes\": 3, \"breakdown\": $bd}" >"$tmp/project/kanban/issues/$e1/library/outcome.json"
 echo '{"result": "none", "worked_minutes": 4, "breakdown": {"role": "worker"}}' >"$tmp/project/kanban/issues/$e2/library/outcome.json"
+# rt-redact: e1 の内訳の読んだページに、パスに token= を持つページを足す（伏せると値が .md まで伸びる）
+jq '.breakdown.knowledge.pages += [{"path": "topics/token=journey1.md", "reads": 1}]' "$tmp/project/kanban/issues/$e1/library/outcome.json" >"$tmp/outcome-e1.json" \
+  && mv "$tmp/outcome-e1.json" "$tmp/project/kanban/issues/$e1/library/outcome.json"
+# rt-collect: Chief of Staff の生の記録を置く
 otel=$HOME/.local/state/andon/otel/project/roles/chief-of-staff
 mkdir -p "$otel"
 { echo '{"resourceSpans":[{"resource":{"attributes":[]},"scopeSpans":[{"spans":[{"traceId":"v","spanId":"1","name":"claude_code.llm_request","attributes":[{"key":"input_tokens","value":{"intValue":"5"}},{"key":"output_tokens","value":{"intValue":"6"}}]}]}]}]}'
