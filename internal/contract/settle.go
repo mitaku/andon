@@ -50,6 +50,6 @@ type Settle struct {
 
 // Notice は Settle が返す通知の種類と detail（通知の形は docs/contract.md §6）。
 type Notice struct {
-	Kind   string         `json:"kind"`
-	Detail map[string]any `json:"detail"`
+	Kind   string `json:"kind"`
+	Detail Detail `json:"detail"`
 }

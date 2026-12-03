@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"andon/internal/contract"
 )
 
 // 見回りが控えの lock を持っている間に、Stop で渡した <news> の続きのターンの Stop が来ても、
@@ -22,7 +24,7 @@ func TestDrainStopUnderLockConfirms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 	if err := st.Save(slug); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func TestDrainStopUnderLockOtherTurnRetries(t *testing.T) {
 	lockWait = 50 * time.Millisecond
 	const slug = "demo"
 	st, _, _ := LoadState(slug)
-	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 	st.Save(slug)
 	if out, err := drain(slug, true, hookInput{SessionID: "s1", PromptID: "p1"}); err != nil || out == nil {
 		t.Fatalf("送信で渡さない: %v %v", out, err)
@@ -78,7 +80,7 @@ func TestDrainRetriesOnlyOnce(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "")
 	const slug = "demo"
 	st, _, _ := LoadState(slug)
-	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 	if err := st.Save(slug); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +122,8 @@ func TestDrainLogsDelivered(t *testing.T) {
 	pend := func() {
 		st, _, _ := LoadState(slug)
 		st.Pending = []Notification{
-			{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}},
-			{At: "2026-11-11T00:00:00Z", Project: slug, Kind: "error", Detail: map[string]any{"agent": "t1", "status_ms": 1}},
+			{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}},
+			{At: "2026-11-11T00:00:00Z", Project: slug, Kind: "error", Detail: contract.TerminalDetail{Agent: "t1", StatusMs: 1}},
 		}
 		st.Save(slug)
 	}
@@ -213,7 +215,7 @@ func TestDrainAckedEvenIfLabelFails(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		os.Remove(filepath.Join(bin, "acked"))
 		st, _, _ := LoadState(slug)
-		st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+		st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 		st.Save(slug)
 		if out, err := drain(slug, false, hookInput{SessionID: "s1", PromptID: "p1"}); err != nil || out == nil {
 			t.Fatalf("Stop で渡さない: %v %v", out, err)
@@ -297,7 +299,7 @@ func TestDrainStopWithoutPromptIDRetriesOnce(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "")
 	const slug = "demo"
 	st, _, _ := LoadState(slug)
-	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 	if err := st.Save(slug); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +351,7 @@ func TestDrainSecondAckInSameTurn(t *testing.T) {
 		const slug = "demo"
 		push := func(issue string) {
 			st, _, _ := LoadState(slug)
-			st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: issue, Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/" + issue + "/report.md"}}}
+			st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: slug, Issue: issue, Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/" + issue + "/report.md"}}}
 			st.Save(slug)
 		}
 		ack := func() { os.WriteFile(filepath.Join(bin, "acked"), nil, 0o644) }

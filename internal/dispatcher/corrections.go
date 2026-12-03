@@ -285,7 +285,7 @@ func (p *project) correction(id string) bool {
 	}
 	if p.st.Corrections.Fail(id, correctionsTries) {
 		p.logf("%s のオーナーの手直しを集められない（諦めて Chief of Staff に知らせる）: %v", id, err)
-		p.notify(id, "corrections", map[string]any{"error": clean(fmt.Sprintf("%d 回打って失敗: %v", correctionsTries, err), 200)})
+		p.notify(id, "corrections", contract.CorrectionsDetail{Error: clean(fmt.Sprintf("%d 回打って失敗: %v", correctionsTries, err), 200)})
 		return true
 	}
 	p.logf("%s のオーナーの手直しを集められない（次の見回りで1回だけ打ち直す）: %v", id, err)

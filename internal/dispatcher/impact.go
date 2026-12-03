@@ -29,7 +29,7 @@ func (p *project) impact(id string) bool {
 	}
 	gaveUp := func(why string) bool {
 		p.logf("%s の影響を集められない（諦めて Chief of Staff に知らせる。andon issue impact %s で読める）: %s", id, id, why)
-		p.notify(id, "impact", map[string]any{"pr": rep.PR, "error": clean(why, 200)})
+		p.notify(id, "impact", contract.ImpactDetail{PR: rep.PR, Error: clean(why, 200)})
 		return true
 	}
 	out, code, err := p.andon("issue", "impact", id)
@@ -48,8 +48,8 @@ func (p *project) impact(id string) bool {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		return gaveUp("andon issue impact の出力が読めない: " + err.Error())
 	}
-	detail := ImpactDetail(res)
-	if detail == nil {
+	detail, ok := ImpactDetail(res)
+	if !ok {
 		p.logf("%s のマージ（%s）は動いている課題 %d 件のどれとも重ならない", id, short12(res.Sha), len(res.Issues))
 		return true
 	}
@@ -57,28 +57,21 @@ func (p *project) impact(id string) bool {
 	return true
 }
 
-func ImpactDetail(res contract.Impact) map[string]any {
-	var rows []any
+// ImpactDetail は影響を受けた課題だけを detail の行にする。1件も無ければ ok が false。
+func ImpactDetail(res contract.Impact) (contract.ImpactDetail, bool) {
+	var rows []contract.ImpactNoticeRow
 	for _, t := range res.Issues {
 		if !t.Affected(res.Issue) {
 			continue
 		}
-		row := map[string]any{"issue": t.Issue, "conflict": t.Conflict, "overlap": cap20(t.Overlap), "brief_refs": cap20(t.BriefRefs),
-			"checks_moved": cap20(t.ChecksMoved)}
-		if t.Error != "" {
-			row["error"] = t.Error
-		}
-		rows = append(rows, row)
+		rows = append(rows, contract.ImpactNoticeRow{Issue: t.Issue, Conflict: t.Conflict, Overlap: cap20(t.Overlap), BriefRefs: cap20(t.BriefRefs),
+			ChecksMoved: cap20(t.ChecksMoved), Error: t.Error})
 	}
 	if len(rows) == 0 {
-		return nil
+		return contract.ImpactDetail{}, false
 	}
-	var out map[string]any
-	b, _ := json.Marshal(map[string]any{"pr": res.PR, "sha": res.Sha, "issues": rows, "reserve_update": res.ReserveUpdate})
-	if json.Unmarshal(b, &out) != nil {
-		return nil
-	}
-	return out
+	reserve := res.ReserveUpdate
+	return contract.ImpactDetail{PR: res.PR, Sha: res.Sha, Issues: rows, ReserveUpdate: &reserve}, true
 }
 
 func cap20(s []string) []string {

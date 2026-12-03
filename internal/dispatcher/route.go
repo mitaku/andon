@@ -39,12 +39,10 @@ func RouteOf(n Notification, f Facts) Route {
 		}
 		return Deliver // Chief Engineer の課題・調べる課題など、gate を回さない課題（ADR-0010 決めたこと 7）
 	case "gate":
-		switch n.Detail["decision"] {
+		d, _ := n.Detail.(contract.GateDetail)
+		switch d.Decision {
 		case "fix":
-			if u, ok := n.Detail["unsent"]; ok && u != nil && u != "" {
-				return Deliver
-			}
-			if n.Detail["no_agent"] == true {
+			if d.Unsent != "" || d.NoAgent {
 				return Deliver
 			}
 			return Record
@@ -57,7 +55,7 @@ func RouteOf(n Notification, f Facts) Route {
 		}
 		return Deliver
 	case "merged":
-		if h, ok := n.Detail["held"]; ok && h != nil && h != "" {
+		if d, _ := n.Detail.(contract.MergedDetail); d.Held != "" {
 			return Deliver // 片付けていない（ADR-0010 決めたこと 7）
 		}
 		if f.Engineer {
@@ -243,7 +241,7 @@ func (p *project) stuck(now time.Time) {
 			g.Reasons = append(g.Reasons, MainFailingReason)
 		}
 		p.st.Push(Notification{At: w.Approved, Project: p.l.Slug, Issue: id, Kind: "gate",
-			Detail: map[string]any{"decision": "approve", "reasons": g.Reasons, "record": record}})
+			Detail: contract.GateDetail{Decision: "approve", Reasons: g.Reasons, Record: record}})
 		p.st.Stuck[id] = stuckKey(w)
 	}
 }

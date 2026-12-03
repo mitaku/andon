@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 )
 
@@ -59,7 +60,7 @@ func (f *estimateFixture) round(min int) int {
 		if got != 0 {
 			f.t.Fatalf("1回の見回りで estimate を2つ積んだ: %+v", f.p.st.Pending)
 		}
-		got = n.Detail["stage"].(int)
+		got = n.Detail.(contract.EstimateDetail).Stage
 	}
 	return got
 }
@@ -87,13 +88,13 @@ func TestEstimateDetail(t *testing.T) {
 		t.Fatalf("積まない: %+v", f.p.st.Pending)
 	}
 	n := f.p.st.Pending[0]
-	want := map[string]any{"estimate": "small", "estimate_minutes": 30, "worked_minutes": 31, "ratio": 1.03, "stage": 1}
-	if n.Issue != "S-7" || n.Kind != "estimate" || len(n.Detail) != len(want) {
+	want := map[string]any{"estimate": "small", "estimate_minutes": 30.0, "worked_minutes": 31.0, "ratio": 1.03, "stage": 1.0}
+	if n.Issue != "S-7" || n.Kind != "estimate" || len(jsonDetail(n.Detail)) != len(want) {
 		t.Fatalf("形が違う: %+v", n)
 	}
 	for k, v := range want {
-		if n.Detail[k] != v {
-			t.Errorf("detail.%s = %v（want %v）", k, n.Detail[k], v)
+		if jsonDetail(n.Detail)[k] != v {
+			t.Errorf("detail.%s = %v（want %v）", k, jsonDetail(n.Detail)[k], v)
 		}
 	}
 	if l := line(n); l != "S-7 estimate: 実働 31 分が見込み（small 30 分）の 1 倍を超えた（比 1.03）" {
@@ -105,7 +106,7 @@ func TestEstimateWhileAway(t *testing.T) {
 	f := newEstimate(t)
 	f.p.estimate(f.at(31), "t5")
 	f.p.estimate(f.at(61), "t5")
-	if len(f.p.st.Pending) != 1 || f.p.st.Pending[0].Detail["stage"] != 2 {
+	if len(f.p.st.Pending) != 1 || f.p.st.Pending[0].Detail.(contract.EstimateDetail).Stage != 2 {
 		t.Fatalf("待ちの通知: %+v", f.p.st.Pending)
 	}
 	if !f.p.st.Estimate["S-7|estimate|small|1"] || !f.p.st.Estimate["S-7|estimate|small|2"] {
@@ -255,7 +256,7 @@ func (f *estimateFixture) signOf(min int) (int, any) {
 	stage := f.round(min)
 	for _, n := range f.p.st.Pending {
 		if n.Kind == "estimate" {
-			return stage, n.Detail["sign"]
+			return stage, jsonDetail(n.Detail)["sign"]
 		}
 	}
 	return stage, nil
@@ -266,13 +267,13 @@ func (f *estimateFixture) signOf(min int) (int, any) {
 func TestEstimateSign(t *testing.T) {
 	f := newEstimate(t)
 	f.p.tasks[0]["worktree"] = f.worktree(5, map[string]int{"main.go": 300, "web/app.js": 201})
-	if stage, sign := f.signOf(31); stage != 1 || !reflect.DeepEqual(sign, []string{"large-diff"}) {
+	if stage, sign := f.signOf(31); stage != 1 || !reflect.DeepEqual(sign, []any{"large-diff"}) {
 		t.Fatalf("commit から 26 分・501 行: 段 %d sign %v", stage, sign)
 	}
 	if stage, _ := f.signOf(50); stage != 0 {
 		t.Fatalf("段の間に積んだ: %d", stage)
 	}
-	if stage, sign := f.signOf(61); stage != 2 || !reflect.DeepEqual(sign, []string{"no-commit", "large-diff"}) {
+	if stage, sign := f.signOf(61); stage != 2 || !reflect.DeepEqual(sign, []any{"no-commit", "large-diff"}) {
 		t.Fatalf("commit から 56 分・501 行: 段 %d sign %v", stage, sign)
 	}
 	n := f.p.st.Pending[0]
@@ -295,7 +296,7 @@ func TestEstimateSign(t *testing.T) {
 
 	f = newEstimate(t)
 	f.p.tasks[0]["worktree"] = f.worktree(-1, map[string]int{"main.go": 10})
-	if stage, sign := f.signOf(31); stage != 1 || !reflect.DeepEqual(sign, []string{"no-commit"}) {
+	if stage, sign := f.signOf(31); stage != 1 || !reflect.DeepEqual(sign, []any{"no-commit"}) {
 		t.Fatalf("commit 無し: 段 %d sign %v", stage, sign)
 	}
 

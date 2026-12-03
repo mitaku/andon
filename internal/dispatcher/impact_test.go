@@ -22,8 +22,9 @@ func TestImpactDetail(t *testing.T) {
 		{Issue: "A-7", Status: "review", Contains: true, ChecksMoved: []string{".github/workflows/go.yml"}},
 		{Issue: "A-8", Status: "doing", ChecksMoved: []string{".github/workflows/go.yml"}},
 	}}
-	d := ImpactDetail(res)
-	if d == nil || d["pr"] != res.PR || d["sha"] != sha {
+	typed, ok := ImpactDetail(res)
+	d := jsonDetail(typed)
+	if !ok || d["pr"] != res.PR || d["sha"] != sha || d["reserve_update"] != false {
 		t.Fatalf("detail = %v", d)
 	}
 	rows := d["issues"].([]any)
@@ -43,17 +44,17 @@ func TestImpactDetail(t *testing.T) {
 	if c, ok := a4["checks_moved"].([]any); !ok || len(c) != 0 {
 		t.Errorf("A-4 の checks_moved が空の配列でない: %v", a4)
 	}
-	if ImpactDetail(contract.Impact{PR: res.PR, Sha: sha, Issues: res.Issues[:2]}) != nil {
+	if _, ok := ImpactDetail(contract.Impact{PR: res.PR, Sha: sha, Issues: res.Issues[:2]}); ok {
 		t.Error("影響のある課題が無いのに detail を作った")
 	}
 
-	got := line(Notification{Issue: "A-1", Kind: "impact", Detail: d})
+	got := line(Notification{Issue: "A-1", Kind: "impact", Detail: typed})
 	want := "A-1 impact: https://github.com/example/app/pull/1 のマージ（aaaaaaaaaaaa）で A-4（衝突・重なり 20・依頼書 1）; A-5（読めない）; A-6（検査の置き場 1）。andon issue impact A-1 で事実を読む"
 	if got != want {
 		t.Errorf("line =\n %s\nwant\n %s", got, want)
 	}
 
-	got = line(Notification{Issue: "A-1", Kind: "impact", Detail: map[string]any{"pr": res.PR, "error": "3 回打って失敗: exit status 1"}})
+	got = line(Notification{Issue: "A-1", Kind: "impact", Detail: contract.ImpactDetail{PR: res.PR, Error: "3 回打って失敗: exit status 1"}})
 	want = "A-1 impact: https://github.com/example/app/pull/1 のマージの影響を集められなかった（3 回打って失敗: exit status 1）。andon issue impact A-1 を打って読む"
 	if got != want {
 		t.Errorf("line =\n %s\nwant\n %s", got, want)

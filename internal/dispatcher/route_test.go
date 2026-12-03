@@ -16,11 +16,11 @@ import (
 
 // 扱いの表は ADR-0010 決めたこと 1（と 7）と同じ。
 func TestRouteOf(t *testing.T) {
-	g := func(d string) map[string]any { return map[string]any{"decision": d} }
+	g := func(d string) contract.Detail { return contract.GateDetail{Decision: d} }
 	for _, c := range []struct {
 		name string
 		kind string
-		d    map[string]any
+		d    contract.Detail
 		f    Facts
 		want Route
 	}{
@@ -28,16 +28,16 @@ func TestRouteOf(t *testing.T) {
 		{"担当の review（gate を回す）", "review", nil, Facts{Gated: true}, Record},
 		{"Chief Engineer・調べる課題の review（gate を回さない）", "review", nil, Facts{}, Deliver},
 		{"gate fix", "gate", g("fix"), Facts{}, Record},
-		{"gate fix（担当に送れなかった）", "gate", map[string]any{"decision": "fix", "unsent": "t7"}, Facts{}, Deliver},
-		{"gate fix（unsent が空）", "gate", map[string]any{"decision": "fix", "unsent": ""}, Facts{}, Record},
-		{"gate fix（担当がいない）", "gate", map[string]any{"decision": "fix", "no_agent": true}, Facts{}, Deliver},
+		{"gate fix（担当に送れなかった）", "gate", contract.GateDetail{Decision: "fix", Unsent: "t7"}, Facts{}, Deliver},
+		{"gate fix（unsent が空）", "gate", contract.GateDetail{Decision: "fix", Unsent: ""}, Facts{}, Record},
+		{"gate fix（担当がいない）", "gate", contract.GateDetail{Decision: "fix", NoAgent: true}, Facts{}, Deliver},
 		{"gate needs_human", "gate", g("needs_human"), Facts{}, Record},
 		{"gate approve（マージしない）", "gate", g("approve"), Facts{}, Deliver},
 		{"gate approve（merge: auto）", "gate", g("approve"), Facts{AutoMerge: true}, Wait},
-		{"merged", "merged", map[string]any{"pr": "x"}, Facts{}, Record},
-		{"merged（オーナー・片付けた）", "merged", map[string]any{"by": "person"}, Facts{}, Record},
-		{"merged（片付けていない）", "merged", map[string]any{"by": "person", "held": "x"}, Facts{}, Deliver},
-		{"merged（Chief Engineer の文書をオーナーがマージした）", "merged", map[string]any{"by": "person"}, Facts{Engineer: true}, Deliver},
+		{"merged", "merged", contract.MergedDetail{PR: "x"}, Facts{}, Record},
+		{"merged（オーナー・片付けた）", "merged", contract.MergedDetail{By: "person"}, Facts{}, Record},
+		{"merged（片付けていない）", "merged", contract.MergedDetail{By: "person", Held: "x"}, Facts{}, Deliver},
+		{"merged（Chief Engineer の文書をオーナーがマージした）", "merged", contract.MergedDetail{By: "person"}, Facts{Engineer: true}, Deliver},
 		{"担当の report", "report", nil, Facts{}, Deliver},
 		{"レビュアーの report", "report", nil, Facts{Reviewer: true}, Record},
 		{"ready", "ready", nil, Facts{}, Deliver},
@@ -107,11 +107,11 @@ func recorded(t *testing.T) []Notification {
 
 func TestRecordOnly(t *testing.T) {
 	p := routeProject(t)
-	p.notify("D-0001", "review-requested", map[string]any{"round": 1, "reviewer": "codex-review", "reviewer_issue": "D-0001-r1"})
-	p.notify("D-0001", "gate", map[string]any{"decision": "fix", "reasons": []string{"x"}, "record": "/r.json"})
-	p.notify("D-0001", "merged", map[string]any{"pr": "https://github.com/example/app/pull/7", "sha": "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"})
-	p.notify("D-0001-r1", "report", map[string]any{"report": "/x/report.md"})
-	p.notify("D-0001", "review", map[string]any{"report": "/x/report.md", "pr": "https://github.com/example/app/pull/7"})
+	p.notify("D-0001", "review-requested", contract.ReviewRequestedDetail{Round: 1, Reviewer: "codex-review", ReviewerIssue: "D-0001-r1"})
+	p.notify("D-0001", "gate", contract.GateDetail{Decision: "fix", Reasons: []string{"x"}, Record: "/r.json"})
+	p.notify("D-0001", "merged", contract.MergedDetail{PR: "https://github.com/example/app/pull/7", Sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"})
+	p.notify("D-0001-r1", "report", contract.ReportDetail{Report: "/x/report.md"})
+	p.notify("D-0001", "review", contract.ReviewDetail{Report: "/x/report.md", PR: "https://github.com/example/app/pull/7"})
 	if len(p.st.Pending) != 0 {
 		t.Fatalf("記録だけの通知を積んだ: %+v", p.st.Pending)
 	}
@@ -122,8 +122,8 @@ func TestRecordOnly(t *testing.T) {
 	if filepath.Base(RecordedPath("demo")) != "demo.recorded.jsonl" || filepath.Dir(RecordedPath("demo")) != filepath.Dir(StatePath("demo")) {
 		t.Fatalf("置き場が控えの横でない: %s", RecordedPath("demo"))
 	}
-	p.notify("D-0002", "review", map[string]any{"report": "/x/report.md", "pr": "https://github.com/example/app/pull/8"})
-	p.notify("D-0003", "report", map[string]any{"report": "/x/report.md"})
+	p.notify("D-0002", "review", contract.ReviewDetail{Report: "/x/report.md", PR: "https://github.com/example/app/pull/8"})
+	p.notify("D-0003", "report", contract.ReportDetail{Report: "/x/report.md"})
 	if len(p.st.Pending) != 2 || p.st.Pending[0].Issue != "D-0002" || p.st.Pending[1].Kind != "report" {
 		t.Fatalf("届ける通知を積まない: %+v", p.st.Pending)
 	}
@@ -134,10 +134,10 @@ func TestRecordOnly(t *testing.T) {
 
 func TestEngineerRecordOnly(t *testing.T) {
 	p := routeProject(t)
-	at := map[string]any{"agent": "t9", "status_ms": 1}
+	at := contract.TerminalDetail{Agent: "t9", StatusMs: 1}
 	p.notify("D-0002", "stalled", at)
 	p.notify("D-0002", "blocked", at)
-	p.notify("D-0002", "ready", map[string]any{"title": "設計"})
+	p.notify("D-0002", "ready", contract.ReadyDetail{Title: "設計"})
 	if len(p.st.Pending) != 0 {
 		t.Fatalf("Chief Engineer の止まり・ready を積んだ: %+v", p.st.Pending)
 	}
@@ -148,7 +148,7 @@ func TestEngineerRecordOnly(t *testing.T) {
 	p.notify("D-0002", "finished", at)
 	p.notify("D-0003", "stalled", at)
 	p.notify("D-0003", "blocked", at)
-	p.notify("D-0003", "ready", map[string]any{"title": "x"})
+	p.notify("D-0003", "ready", contract.ReadyDetail{Title: "x"})
 	if len(p.st.Pending) != 5 {
 		t.Fatalf("届ける通知を積まない: %+v", p.st.Pending)
 	}
@@ -175,7 +175,7 @@ func TestApproveStuck(t *testing.T) {
 		"D-0003": {Row: 5, Sha: head, Decision: "approve", Merged: head},
 		"D-0004": {Row: 7, Sha: head, Approved: at},
 	})
-	p.put(Notification{At: at, Project: "demo", Issue: "D-0001", Kind: "gate", Detail: map[string]any{"decision": "approve", "reasons": []string{}, "record": gateRecord}}, Facts{Gated: true, AutoMerge: true})
+	p.put(Notification{At: at, Project: "demo", Issue: "D-0001", Kind: "gate", Detail: contract.GateDetail{Decision: "approve", Reasons: []string{}, Record: gateRecord}}, Facts{Gated: true, AutoMerge: true})
 	if len(p.st.Pending) != 0 || len(recorded(t)) != 1 {
 		t.Fatalf("merge: auto の approve を記録だけにしない: pending %+v", p.st.Pending)
 	}
@@ -185,7 +185,7 @@ func TestApproveStuck(t *testing.T) {
 		t.Fatalf("%s の前に届けた: %+v", approveWait, p.st.Pending)
 	}
 	p.stuck(start.Add(approveWait))
-	want := Notification{At: at, Project: "demo", Issue: "D-0001", Kind: "gate", Detail: map[string]any{"decision": "approve", "reasons": []string{"L0"}, "record": gateRecord}}
+	want := Notification{At: at, Project: "demo", Issue: "D-0001", Kind: "gate", Detail: contract.GateDetail{Decision: "approve", Reasons: []string{"L0"}, Record: gateRecord}}
 	if len(p.st.Pending) != 1 || !reflect.DeepEqual(p.st.Pending[0], want) {
 		t.Fatalf("approve のまま止まったのを1回だけ届けない（決まった・review にいない課題も届けた）:\n got %+v\nwant %+v", p.st.Pending, want)
 	}
@@ -201,7 +201,7 @@ func TestApproveStuck(t *testing.T) {
 		t.Fatalf("新しい approve のまま止まったのを届けない: %+v", p.st.Pending)
 	}
 	p.st.Pending = nil
-	p.put(Notification{At: at, Project: "demo", Issue: "D-0003", Kind: "gate", Detail: map[string]any{"decision": "approve", "reasons": []string{}, "record": gateRecord}}, Facts{Gated: true})
+	p.put(Notification{At: at, Project: "demo", Issue: "D-0003", Kind: "gate", Detail: contract.GateDetail{Decision: "approve", Reasons: []string{}, Record: gateRecord}}, Facts{Gated: true})
 	if len(p.st.Pending) != 1 || p.st.Pending[0].Issue != "D-0003" {
 		t.Fatalf("merge: person の approve をすぐ届けない: %+v", p.st.Pending)
 	}
@@ -264,7 +264,7 @@ func TestApproveStuckInQueue(t *testing.T) {
 	if len(p.st.Pending) != 1 {
 		t.Fatalf("main の検査で止まった列の課題を届けない: %+v", p.st.Pending)
 	}
-	if r, _ := p.st.Pending[0].Detail["reasons"].([]string); len(r) == 0 || r[len(r)-1] != MainFailingReason {
+	if r := p.st.Pending[0].Detail.(contract.GateDetail).Reasons; len(r) == 0 || r[len(r)-1] != MainFailingReason {
 		t.Fatalf("main の検査で止まった理由を添えない: %+v", p.st.Pending[0].Detail)
 	}
 	// 否定の確かめが当たる場合: 列の事実が無い（列に入っていない）課題は今までどおり届ける
@@ -316,7 +316,7 @@ func TestRecordRetry(t *testing.T) {
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p.notify("D-0001", "gate", map[string]any{"decision": "fix", "reasons": []string{"x"}, "record": "/r.json"})
+	p.notify("D-0001", "gate", contract.GateDetail{Decision: "fix", Reasons: []string{"x"}, Record: "/r.json"})
 	if len(p.st.Pending) != 0 || len(p.st.Unrecorded) != 1 {
 		t.Fatalf("書けなかった記録を控えに残さない: pending %+v unrecorded %+v", p.st.Pending, p.st.Unrecorded)
 	}
@@ -382,18 +382,18 @@ func TestAppendLinesPartial(t *testing.T) {
 }
 
 func TestLineGateUnsent(t *testing.T) {
-	d := map[string]any{"decision": "fix", "reasons": []any{"Must fix 以上が 1 件"}, "record": "/r.json"}
+	d := contract.GateDetail{Decision: "fix", Reasons: []string{"Must fix 以上が 1 件"}, Record: "/r.json"}
 	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: fix（Must fix 以上が 1 件） 記録 /r.json" {
 		t.Fatalf("送れた fix の行が変わった: %q", got)
 	}
-	d["unsent"] = "t7"
+	d.Unsent = "t7"
 	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: fix（Must fix 以上が 1 件） 記録 /r.json。担当 t7 に送れなかった（端末が無い）" {
 		t.Fatalf("送れなかった担当を書かない: %q", got)
 	}
 }
 
 func TestLineGateNoAgent(t *testing.T) {
-	d := map[string]any{"decision": "fix", "reasons": []any{"Must fix 以上が 1 件"}, "record": "/r.json", "no_agent": true}
+	d := contract.GateDetail{Decision: "fix", Reasons: []string{"Must fix 以上が 1 件"}, Record: "/r.json", NoAgent: true}
 	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: fix（Must fix 以上が 1 件） 記録 /r.json。担当（agent）がいないので送っていない" {
 		t.Fatalf("担当がいないことを書かない: %q", got)
 	}
@@ -416,7 +416,7 @@ func TestMergeDeliversUnsentFix(t *testing.T) {
 		os.WriteFile(andon, []byte("#!/bin/sh\n[ \"$*\" = 'issue merge D-0001' ] || exit 9\ncat <<'EOF'\n"+out+"\nEOF\n"), 0o755)
 		p.c.Andon = andon
 		p.merge(p.tasks[0])
-		pending := len(p.st.Pending) == 1 && p.st.Pending[0].Kind == "gate" && p.st.Pending[0].Detail["record"] == "/r.json"
+		pending := len(p.st.Pending) == 1 && p.st.Pending[0].Kind == "gate" && jsonDetail(p.st.Pending[0].Detail)["record"] == "/r.json"
 		rec := recorded(t)
 		if c.deliver && (!pending || len(rec) != 0) || !c.deliver && (len(p.st.Pending) != 0 || len(rec) != 1) {
 			t.Errorf("%s: 待ち %+v、記録 %+v", c.name, p.st.Pending, rec)

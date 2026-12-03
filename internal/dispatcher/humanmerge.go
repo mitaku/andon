@@ -37,8 +37,9 @@ func (p *project) humanMerge(t ledger.Issue, rep *contract.Report) {
 		p.logf("%s の PR %s はマージされずに閉じた（片付けない）", id, rep.PR)
 	}
 	for _, n := range res.Notify {
-		if held, ok := n.Detail["held"]; ok {
-			n.Detail["held"] = clean(held, 200)
+		if d, ok := n.Detail.(contract.MergedDetail); ok && d.Held != "" {
+			d.Held = clean(d.Held, 200)
+			n.Detail = d
 		}
 		p.notify(id, n.Kind, n.Detail)
 	}

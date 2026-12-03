@@ -407,7 +407,7 @@ func (p *project) trusted(t ledger.Issue, key string) bool {
 	return t.Str(key) == "" || p.l.Trusted(p.rows, t, key)
 }
 
-func (p *project) notify(task, kind string, detail map[string]any) {
+func (p *project) notify(task, kind string, detail contract.Detail) {
 	p.put(Notification{At: now(), Project: p.l.Slug, Issue: task, Kind: kind, Detail: detail}, p.facts(task))
 }
 

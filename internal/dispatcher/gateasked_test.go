@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 	"andon/internal/ledger/ledgertest"
 )
@@ -126,8 +127,8 @@ func TestGateAskedRecoveredAfterCrash(t *testing.T) {
 }
 
 func gateAsks(p *project, slug string) {
-	p.put(Notification{At: now(), Project: slug, Issue: "S-0007", Kind: "asked", Detail: map[string]any{"n": float64(1), "kind": "line", "question": "gate がオーナーに回した"}}, p.facts("S-0007"))
-	p.markAsked("S-0007", float64(1))
+	p.put(Notification{At: now(), Project: slug, Issue: "S-0007", Kind: "asked", Detail: contract.AskedDetail{N: 1, Kind: "line", Question: "gate がオーナーに回した"}}, p.facts("S-0007"))
+	p.markAsked("S-0007", 1)
 }
 
 func stopTwice(t *testing.T, slug, prompt string) string {

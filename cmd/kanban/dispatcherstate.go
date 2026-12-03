@@ -6,11 +6,13 @@ package main
 // TestDispatcherStateShape keeps the two the same.
 
 type dsNotification struct {
-	At      string         `json:"at"`
-	Project string         `json:"project"`
-	Issue   string         `json:"issue,omitempty"`
-	Kind    string         `json:"kind"`
-	Detail  map[string]any `json:"detail"`
+	At      string `json:"at"`
+	Project string `json:"project"`
+	Issue   string `json:"issue,omitempty"`
+	Kind    string `json:"kind"`
+	// Detail is typed by kind in internal/dispatcher (contract.DecodeDetail), which keeps any detail it can't type
+	// as raw JSON, so any value reads.
+	Detail any `json:"detail"`
 }
 
 type dsReviewer struct {

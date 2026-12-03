@@ -154,7 +154,7 @@ func TestReadLogAsked(t *testing.T) {
 	var ns []string
 	for _, n := range f.p.st.Pending {
 		if n.Issue == "P-0002" && n.Kind == "asked" {
-			ns = append(ns, asJSON(t, n.Detail["n"]))
+			ns = append(ns, asJSON(t, jsonDetail(n.Detail)["n"]))
 		}
 	}
 	if strings.Join(ns, ",") != "1,2" || f.p.st.LogHold != nil {

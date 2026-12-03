@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/contract"
 	"andon/internal/spawn"
 )
 
@@ -88,7 +89,7 @@ func (p *project) version(now time.Time) {
 		}
 		p.st.Version[repo] = seen
 		if tell {
-			p.notify("", "version", map[string]any{"repo": repo, "tag": tag, "count": count, "line": versionLine})
+			p.notify("", "version", contract.VersionDetail{Repo: repo, Tag: tag, Count: count, Line: versionLine})
 		}
 	}
 	for repo := range p.st.Version {

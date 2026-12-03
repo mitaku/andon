@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 )
 
@@ -380,10 +381,10 @@ func TestIdleTellsUnstartedOnce(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("idle が %d 件（1 件のはず）: %v", len(got), r.p.st.Pending)
 	}
-	if u := idList(got[0].Detail["unstarted"]); !slices.Equal(u, []string{"S-0001"}) {
+	if u := got[0].Detail.(contract.IdleDetail).Unstarted; !slices.Equal(u, []string{"S-0001"}) {
 		t.Errorf("unstarted %v（前の回にも今の回にも出ていて、起動されていない S-0001 だけのはず）", u)
 	}
-	if f := idList(got[0].Detail["fired"]); !slices.Equal(f, []string{"triage"}) || got[0].Issue != "" || got[0].Detail["free"] != 2 {
+	if f := got[0].Detail.(contract.IdleDetail).Fired; !slices.Equal(f, []string{"triage"}) || got[0].Issue != "" || got[0].Detail.(contract.IdleDetail).Free != 2 {
 		t.Errorf("fired・issue・free が違う: %+v", got[0])
 	}
 	if err := r.p.st.Save(r.p.l.Slug); err != nil {
@@ -395,7 +396,7 @@ func TestIdleTellsUnstartedOnce(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("idle が %d 件（置き換えで 1 件のはず）", len(got))
 	}
-	if u, f := idList(got[0].Detail["unstarted"]), idList(got[0].Detail["fired"]); !slices.Equal(u, []string{"S-0001", "S-0004"}) || !slices.Equal(f, []string{"triage"}) {
+	if u, f := got[0].Detail.(contract.IdleDetail).Unstarted, got[0].Detail.(contract.IdleDetail).Fired; !slices.Equal(u, []string{"S-0001", "S-0004"}) || !slices.Equal(f, []string{"triage"}) {
 		t.Errorf("前の idle の unstarted・fired が残らない: unstarted %v fired %v", u, f)
 	}
 	r.p.st.Pending = nil
@@ -412,7 +413,7 @@ func TestIdleTellsUnstartedOnce(t *testing.T) {
 	r.look(15*time.Minute, false)
 	set("S-0001", "S-0004")
 	r.look(15*time.Minute, false)
-	if got := r.idles(); len(got) != 1 || !slices.Equal(idList(got[0].Detail["unstarted"]), []string{"S-0001"}) {
+	if got := r.idles(); len(got) != 1 || !slices.Equal(got[0].Detail.(contract.IdleDetail).Unstarted, []string{"S-0001"}) {
 		t.Errorf("一覧に戻って 2 回続いた id を知らせない: %v", got)
 	}
 }
@@ -428,7 +429,7 @@ func TestIdleTellsStackable(t *testing.T) {
 	r.look(0, false)
 	r.look(15*time.Minute, false)
 	got := r.idles()
-	if len(got) != 1 || !slices.Equal(idList(got[0].Detail["unstarted"]), []string{"S-0005"}) {
+	if len(got) != 1 || !slices.Equal(got[0].Detail.(contract.IdleDetail).Unstarted, []string{"S-0005"}) {
 		t.Fatalf("積める課題を起動されないまま残った課題に数えない: %v", got)
 	}
 	r.p.st.Pending = nil
@@ -447,7 +448,7 @@ func TestIdleTellsLintOnce(t *testing.T) {
 	r.tools.reply("kanban lint --json", bad)
 	r.look(0, false)
 	r.look(15*time.Minute, false)
-	if got := r.idles(); len(got) != 1 || got[0].Detail["lint"] != 2 {
+	if got := r.idles(); len(got) != 1 || got[0].Detail.(contract.IdleDetail).Lint != 2 {
 		t.Fatalf("lint の件数が idle に入らない: %v", got)
 	}
 	r.p.st.Pending = nil
@@ -462,7 +463,7 @@ func TestIdleTellsLintOnce(t *testing.T) {
 	}
 	r.tools.reply("kanban lint --json", bad)
 	r.look(15*time.Minute, false)
-	if got := r.idles(); len(got) != 1 || got[0].Detail["lint"] != 2 {
+	if got := r.idles(); len(got) != 1 || got[0].Detail.(contract.IdleDetail).Lint != 2 {
 		t.Errorf("0 件に戻ったあと、また出た problem を知らせない: %v", got)
 	}
 }
@@ -473,7 +474,7 @@ func TestIdleKeepsLintOfPendingIdle(t *testing.T) {
 	r.p.tasks = []ledger.Issue{{"id": "S-0001", "title": "a", "status": "todo"}}
 	r.look(0, false)
 	r.look(15*time.Minute, false)
-	if got := r.idles(); len(got) != 1 || got[0].Detail["lint"] != 3 {
+	if got := r.idles(); len(got) != 1 || got[0].Detail.(contract.IdleDetail).Lint != 3 {
 		t.Fatalf("前提: lint の件数が idle に入らない: %v", got)
 	}
 	if err := r.p.st.Save(r.p.l.Slug); err != nil {
@@ -489,10 +490,10 @@ func TestIdleKeepsLintOfPendingIdle(t *testing.T) {
 	r.look(15*time.Minute, false)
 	r.look(15*time.Minute, false)
 	got := r.idles()
-	if len(got) != 1 || !slices.Equal(idList(got[0].Detail["unstarted"]), []string{"S-0001"}) {
+	if len(got) != 1 || !slices.Equal(got[0].Detail.(contract.IdleDetail).Unstarted, []string{"S-0001"}) {
 		t.Fatalf("前提: 次の回が unstarted で idle を積まない: %v", got)
 	}
-	if got[0].Detail["lint"] != 3 {
+	if got[0].Detail.(contract.IdleDetail).Lint != 3 {
 		t.Errorf("届く前の idle の lint の件数が、次の idle で消えた: %v", got[0].Detail)
 	}
 }

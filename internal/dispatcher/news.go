@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode"
 
+	"andon/internal/contract"
 	"andon/internal/signal"
 )
 
@@ -54,149 +55,189 @@ func clean(v any, max int) string {
 }
 
 func line(n Notification) string {
-	d := func(k string) string { return clean(n.Detail[k], 200) }
-	short := func(k string) string { return clean(n.Detail[k], 60) }
 	head := clean(n.Issue, 40) + " " + n.Kind + ": "
-	switch n.Kind {
-	case "report":
-		return head + "報告 " + d("report")
-	case "review":
-		return head + "報告 " + d("report") + "（PR " + d("pr") + "）"
-	case "asked":
-		return head + "問い " + d("n") + "（" + short("kind") + "）"
-	case "answered":
-		return head + "問い " + d("n") + "（" + short("kind") + "）にオーナーがペインで「" + d("answer") + "」と答えた"
-	case "ready":
-		s := head + "「" + short("title") + "」"
-		if r, ok := n.Detail["routine"]; ok && r != nil && r != "" {
-			s += "（ルーチン " + clean(r, 60) + "）"
+	switch d := n.Detail.(type) {
+	case contract.ReportDetail:
+		if n.Kind == "report" {
+			return head + "報告 " + clean(d.Report, 200)
 		}
-		if ids := idList(n.Detail["abandoned"]); len(ids) > 0 {
-			s += "。待つ相手 " + strings.Join(ids, "、") + " がやめになった"
+	case contract.ReviewDetail:
+		if n.Kind == "review" {
+			return head + "報告 " + clean(d.Report, 200) + "（PR " + clean(d.PR, 200) + "）"
 		}
-		if ids := idList(n.Detail["unchecked"]); len(ids) > 0 {
-			s += "。待つ相手 " + strings.Join(ids, "、") + " がマージされたか確かめられない"
+	case contract.AskedDetail:
+		if n.Kind == "asked" {
+			return head + "問い " + clean(d.N, 200) + "（" + clean(d.Kind, 60) + "）"
 		}
-		return s
-	case "review-requested":
-		return head + d("round") + " 回目のレビュアー " + short("reviewer_issue") + "（" + short("reviewer") + "）を起動した"
-	case "gate":
-		s := head + short("decision")
-		if rs, ok := n.Detail["reasons"].([]any); ok && len(rs) > 0 {
-			parts := make([]string, len(rs))
-			for i, r := range rs {
-				parts[i] = clean(r, 60)
+	case contract.AnsweredDetail:
+		if n.Kind == "answered" {
+			return head + "問い " + clean(d.N, 200) + "（" + clean(d.Kind, 60) + "）にオーナーがペインで「" + clean(d.Answer, 200) + "」と答えた"
+		}
+	case contract.ReadyDetail:
+		if n.Kind == "ready" {
+			s := head + "「" + clean(d.Title, 60) + "」"
+			if d.Routine != "" {
+				s += "（ルーチン " + clean(d.Routine, 60) + "）"
 			}
-			s += "（" + strings.Join(parts, "; ") + "）"
-		}
-		s += " 記録 " + d("record")
-		if u, ok := n.Detail["unsent"]; ok && u != nil && u != "" {
-			s += "。担当 " + clean(u, 40) + " に送れなかった（端末が無い）"
-		}
-		if n.Detail["no_agent"] == true {
-			s += "。担当（agent）がいないので送っていない"
-		}
-		return s
-	case "merged":
-		if n.Detail["by"] != "person" {
-			return head + d("pr") + " をマージして片付けた（" + clean(n.Detail["sha"], 12) + "）"
-		}
-		if h, ok := n.Detail["held"]; ok && h != nil {
-			return head + d("pr") + " はオーナーがマージした（" + clean(n.Detail["sha"], 12) + "）が、片付けていない: " + clean(h, 200)
-		}
-		return head + d("pr") + " はオーナーがマージした（" + clean(n.Detail["sha"], 12) + "）。gate の問いを閉じて片付けた"
-	case "resumed":
-		return clean(n.Issue, 40) + " の担当 " + short("from") + " が止まったので、resume して " + short("agent") + " で続きから起動した"
-	case "closed":
-		return head + d("pr") + " はマージされずに閉じた。片付けていない"
-	case "hold":
-		return clean(n.Issue, 40) + " の PR を止めた理由の課題 " + d("reason") + " が done になったが、止めは残っている。答えを担当へ伝えて直ったら andon issue unhold " + clean(n.Issue, 40) + " で外す"
-	case "impact":
-		if e, ok := n.Detail["error"]; ok && e != nil {
-			return head + d("pr") + " のマージの影響を集められなかった（" + clean(e, 120) + "）。andon issue impact " + clean(n.Issue, 40) + " を打って読む"
-		}
-		s := head + d("pr") + " のマージ（" + clean(n.Detail["sha"], 12) + "）で"
-		rows, _ := n.Detail["issues"].([]any)
-		var parts []string
-		for _, r := range rows {
-			m, _ := r.(map[string]any)
-			var what []string
-			if m["conflict"] == true {
-				what = append(what, "衝突")
+			if ids := idList(d.Abandoned); len(ids) > 0 {
+				s += "。待つ相手 " + strings.Join(ids, "、") + " がやめになった"
 			}
-			if o, _ := m["overlap"].([]any); len(o) > 0 {
-				what = append(what, fmt.Sprintf("重なり %d", len(o)))
+			if ids := idList(d.Unchecked); len(ids) > 0 {
+				s += "。待つ相手 " + strings.Join(ids, "、") + " がマージされたか確かめられない"
 			}
-			if b, _ := m["brief_refs"].([]any); len(b) > 0 {
-				what = append(what, fmt.Sprintf("依頼書 %d", len(b)))
-			}
-			if c, _ := m["checks_moved"].([]any); len(c) > 0 {
-				what = append(what, fmt.Sprintf("検査の置き場 %d", len(c)))
-			}
-			if m["error"] != nil {
-				what = append(what, "読めない")
-			}
-			parts = append(parts, clean(m["issue"], 40)+"（"+strings.Join(what, "・")+"）")
+			return s
 		}
-		return s + " " + strings.Join(parts, "; ") + "。andon issue impact " + clean(n.Issue, 40) + " で事実を読む"
-	case "corrections":
-		return head + "オーナーの手直しを集められなかった（" + clean(n.Detail["error"], 120) + "）。corrections.json は書いていない"
-	case "estimate":
-		s := head + "実働 " + d("worked_minutes") + " 分が見込み（" + short("estimate") + " " + d("estimate_minutes") + " 分）の " + d("stage") + " 倍を超えた（比 " + d("ratio") + "）"
-		var sign []string
-		switch v := n.Detail["sign"].(type) {
-		case []string:
-			sign = v
-		case []any:
-			for _, x := range v {
+	case contract.ReviewRequestedDetail:
+		if n.Kind == "review-requested" {
+			return head + clean(d.Round, 200) + " 回目のレビュアー " + clean(d.ReviewerIssue, 60) + "（" + clean(d.Reviewer, 60) + "）を起動した"
+		}
+	case contract.GateDetail:
+		if n.Kind == "gate" {
+			s := head + clean(d.Decision, 60)
+			if len(d.Reasons) > 0 {
+				parts := make([]string, len(d.Reasons))
+				for i, r := range d.Reasons {
+					parts[i] = clean(r, 60)
+				}
+				s += "（" + strings.Join(parts, "; ") + "）"
+			}
+			// 記録の無い gate（behind）は、前の文の形（無い値を fmt が <nil> と描き、clean が < > を空白にした「 nil 」）のまま描く
+			rec := clean(d.Record, 200)
+			if d.Record == "" {
+				rec = " nil "
+			}
+			s += " 記録 " + rec
+			if d.Unsent != "" {
+				s += "。担当 " + clean(d.Unsent, 40) + " に送れなかった（端末が無い）"
+			}
+			if d.NoAgent {
+				s += "。担当（agent）がいないので送っていない"
+			}
+			return s
+		}
+	case contract.MergedDetail:
+		if n.Kind == "merged" {
+			pr, sha := clean(d.PR, 200), clean(d.Sha, 12)
+			if d.By != "person" {
+				return head + pr + " をマージして片付けた（" + sha + "）"
+			}
+			if d.Held != "" {
+				return head + pr + " はオーナーがマージした（" + sha + "）が、片付けていない: " + clean(d.Held, 200)
+			}
+			return head + pr + " はオーナーがマージした（" + sha + "）。gate の問いを閉じて片付けた"
+		}
+	case contract.ResumedDetail:
+		if n.Kind == "resumed" {
+			return clean(n.Issue, 40) + " の担当 " + clean(d.From, 60) + " が止まったので、resume して " + clean(d.Agent, 60) + " で続きから起動した"
+		}
+	case contract.ClosedDetail:
+		if n.Kind == "closed" {
+			return head + clean(d.PR, 200) + " はマージされずに閉じた。片付けていない"
+		}
+	case contract.HoldDetail:
+		if n.Kind == "hold" {
+			return clean(n.Issue, 40) + " の PR を止めた理由の課題 " + clean(d.Reason, 200) + " が done になったが、止めは残っている。答えを担当へ伝えて直ったら andon issue unhold " + clean(n.Issue, 40) + " で外す"
+		}
+	case contract.ImpactDetail:
+		if n.Kind == "impact" {
+			return impactLine(n, d)
+		}
+	case contract.CorrectionsDetail:
+		if n.Kind == "corrections" {
+			return head + "オーナーの手直しを集められなかった（" + clean(d.Error, 120) + "）。corrections.json は書いていない"
+		}
+	case contract.EstimateDetail:
+		if n.Kind == "estimate" {
+			s := head + "実働 " + clean(d.WorkedMinutes, 200) + " 分が見込み（" + clean(d.Estimate, 60) + " " + clean(d.EstimateMinutes, 200) + " 分）の " + clean(d.Stage, 200) + " 倍を超えた（比 " + clean(d.Ratio, 200) + "）"
+			var sign []string
+			for _, x := range d.Sign {
 				sign = append(sign, clean(x, 20))
 			}
+			if len(sign) > 0 {
+				s += "。兆し: " + strings.Join(sign, "・")
+			}
+			return s
 		}
-		if len(sign) > 0 {
-			s += "。兆し: " + strings.Join(sign, "・")
+	case contract.SignalDetail:
+		if n.Kind == "signal" {
+			// タイトルは外の人の文。区切りと制御文字を消し、囲いの中に置く（ADR-0011 決めたこと 16）。release は先頭の 12 桁（ADR-0051 決めたこと 7）
+			s := "signal: " + clean(d.Source, 60) + " " + clean(d.Key, 200) + "（" + clean(d.URL, 200) + "）"
+			if d.Release != "" {
+				s += "release " + clean(d.Release, 12) + " "
+			}
+			return s + signal.Untrusted(clean(d.Title, 200))
 		}
-		return s
-	case "signal":
-		// タイトルは外の人の文。区切りと制御文字を消し、囲いの中に置く（ADR-0011 決めたこと 16）。release は先頭の 12 桁（ADR-0051 決めたこと 7）
-		s := "signal: " + short("source") + " " + d("key") + "（" + d("url") + "）"
-		if _, ok := n.Detail["release"]; ok {
-			s += "release " + clean(n.Detail["release"], 12) + " "
+	case contract.MemoryDetail:
+		if n.Kind == "memory" {
+			return "memory: memory が " + clean(d.Count, 200) + " 件で線（" + clean(d.Line, 200) + " 件）を超えた。臨時のトリアージを足すかを決める"
 		}
-		return s + signal.Untrusted(d("title"))
-	case "memory":
-		return "memory: memory が " + d("count") + " 件で線（" + d("line") + " 件）を超えた。臨時のトリアージを足すかを決める"
-	case "version":
-		// タグの名前は origin に push できる人なら誰でも付けられる文。区切りと制御文字を消し、囲いの中に置く（signal の title と同じ）
-		return "version: " + short("repo") + " は前のタグ " + signal.Untrusted(d("tag")) + " のあと " + d("count") + " 本の PR がマージされた（線は " + d("line") + " 本ごと）。バージョンを上げるかをオーナーに聞く"
-	case "idle":
-		s := "idle: 枠が " + d("free") + " つ空いたまま"
-		if ids := idList(n.Detail["unstarted"]); len(ids) > 0 {
-			s += "。起動されていない課題 " + strings.Join(ids, "・")
+	case contract.VersionDetail:
+		if n.Kind == "version" {
+			// タグの名前は origin に push できる人なら誰でも付けられる文。区切りと制御文字を消し、囲いの中に置く（signal の title と同じ）
+			return "version: " + clean(d.Repo, 60) + " は前のタグ " + signal.Untrusted(clean(d.Tag, 200)) + " のあと " + clean(d.Count, 200) + " 本の PR がマージされた（線は " + clean(d.Line, 200) + " 本ごと）。バージョンを上げるかをオーナーに聞く"
 		}
-		if ids := idList(n.Detail["fired"]); len(ids) > 0 {
-			s += "。空きで撃ったルーチン " + strings.Join(ids, "・")
+	case contract.IdleDetail:
+		if n.Kind == "idle" {
+			s := "idle: 枠が " + clean(d.Free, 200) + " つ空いたまま"
+			if ids := idList(d.Unstarted); len(ids) > 0 {
+				s += "。起動されていない課題 " + strings.Join(ids, "・")
+			}
+			if ids := idList(d.Fired); len(ids) > 0 {
+				s += "。空きで撃ったルーチン " + strings.Join(ids, "・")
+			}
+			if d.Lint != 0 {
+				s += "。kanban lint の problem " + clean(d.Lint, 200) + " 件"
+			}
+			return s
 		}
-		if l := d("lint"); l != "0" && l != "" {
-			s += "。kanban lint の problem " + l + " 件"
+	case contract.TerminalDetail:
+		switch n.Kind {
+		case "stalled":
+			s := clean(n.Issue, 40) + " の担当 " + clean(d.Agent, 60) + " が止まったまま"
+			if m := minutesSince(n.At, d.StatusMs); m >= 0 {
+				s += fmt.Sprintf(" %d 分", m)
+			}
+			return s
+		case "blocked", "error", "finished":
+			return clean(n.Issue, 40) + " の担当 " + clean(d.Agent, 60) + " が " + n.Kind
 		}
-		return s
-	case "stalled":
-		s := clean(n.Issue, 40) + " の担当 " + short("agent") + " が止まったまま"
-		if m := minutesSince(n); m >= 0 {
-			s += fmt.Sprintf(" %d 分", m)
-		}
-		return s
-	case "blocked", "error", "finished":
-		return clean(n.Issue, 40) + " の担当 " + short("agent") + " が " + n.Kind
 	}
 	return head + clean(n.Detail, 120)
 }
 
-func minutesSince(n Notification) int {
-	at, err := time.Parse("2006-01-02T15:04:05Z", n.At)
-	ms, ok := n.Detail["status_ms"].(float64)
-	if err != nil || !ok || ms <= 0 {
+func impactLine(n Notification, d contract.ImpactDetail) string {
+	head := clean(n.Issue, 40) + " " + n.Kind + ": "
+	if d.Error != "" {
+		return head + clean(d.PR, 200) + " のマージの影響を集められなかった（" + clean(d.Error, 120) + "）。andon issue impact " + clean(n.Issue, 40) + " を打って読む"
+	}
+	s := head + clean(d.PR, 200) + " のマージ（" + clean(d.Sha, 12) + "）で"
+	var parts []string
+	for _, r := range d.Issues {
+		var what []string
+		if r.Conflict {
+			what = append(what, "衝突")
+		}
+		if len(r.Overlap) > 0 {
+			what = append(what, fmt.Sprintf("重なり %d", len(r.Overlap)))
+		}
+		if len(r.BriefRefs) > 0 {
+			what = append(what, fmt.Sprintf("依頼書 %d", len(r.BriefRefs)))
+		}
+		if len(r.ChecksMoved) > 0 {
+			what = append(what, fmt.Sprintf("検査の置き場 %d", len(r.ChecksMoved)))
+		}
+		if r.Error != "" {
+			what = append(what, "読めない")
+		}
+		parts = append(parts, clean(r.Issue, 40)+"（"+strings.Join(what, "・")+"）")
+	}
+	return s + " " + strings.Join(parts, "; ") + "。andon issue impact " + clean(n.Issue, 40) + " で事実を読む"
+}
+
+func minutesSince(at string, ms int64) int {
+	t, err := time.Parse("2006-01-02T15:04:05Z", at)
+	if err != nil || ms <= 0 {
 		return -1
 	}
-	return int(at.Sub(time.UnixMilli(int64(ms))).Minutes())
+	return int(t.Sub(time.UnixMilli(ms)).Minutes())
 }

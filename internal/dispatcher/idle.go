@@ -14,6 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/ledger"
 	"andon/internal/retro"
@@ -341,26 +342,17 @@ func (p *project) idleLint(cur *Idle) int {
 // lint の印はもう「知らせた」と控えてあるので、ここで落とすと problem の並びが変わるまで知らせない。決めたこと 11・12 の細部）。
 func (p *project) pushIdle(free int, unstarted, fired []string, lint int) {
 	for _, n := range p.st.Pending {
-		if n.Kind != "idle" {
+		d, ok := n.Detail.(contract.IdleDetail)
+		if n.Kind != "idle" || !ok {
 			continue
 		}
-		unstarted = mergeIDs(idList(n.Detail["unstarted"]), unstarted)
-		fired = mergeIDs(idList(n.Detail["fired"]), fired)
+		unstarted = mergeIDs(idList(d.Unstarted), unstarted)
+		fired = mergeIDs(idList(d.Fired), fired)
 		if lint == 0 {
-			lint = countOf(n.Detail["lint"])
+			lint = d.Lint
 		}
 	}
-	p.notify("", "idle", map[string]any{"free": free, "unstarted": nonNil(unstarted), "fired": nonNil(fired), "lint": lint})
-}
-
-func countOf(v any) int {
-	switch n := v.(type) {
-	case int:
-		return n
-	case float64:
-		return int(n)
-	}
-	return 0
+	p.notify("", "idle", contract.IdleDetail{Free: free, Unstarted: nonNil(unstarted), Fired: nonNil(fired), Lint: lint})
 }
 
 func mergeIDs(old, add []string) []string {

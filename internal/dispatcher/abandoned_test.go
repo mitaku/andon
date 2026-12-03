@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 )
 
@@ -168,22 +169,22 @@ func TestLoadLogBadRow(t *testing.T) {
 
 func TestReadyLine(t *testing.T) {
 	cases := []struct {
-		detail map[string]any
+		detail contract.Detail
 		want   string
 	}{
-		{map[string]any{"title": "続き"}, "E-0100 ready: 「続き」"},
-		{map[string]any{"title": "続き", "routine": "nightly"}, "E-0100 ready: 「続き」（ルーチン nightly）"},
-		{map[string]any{"title": "続き", "abandoned": []string{"E-0011"}}, "E-0100 ready: 「続き」。待つ相手 E-0011 がやめになった"},
-		{map[string]any{"title": "続き", "abandoned": []string{"E-0011", "E-0012"}, "unchecked": []string{"E-0021"}},
+		{contract.ReadyDetail{Title: "続き"}, "E-0100 ready: 「続き」"},
+		{contract.ReadyDetail{Title: "続き", Routine: "nightly"}, "E-0100 ready: 「続き」（ルーチン nightly）"},
+		{contract.ReadyDetail{Title: "続き", Abandoned: []string{"E-0011"}}, "E-0100 ready: 「続き」。待つ相手 E-0011 がやめになった"},
+		{contract.ReadyDetail{Title: "続き", Abandoned: []string{"E-0011", "E-0012"}, Unchecked: []string{"E-0021"}},
 			"E-0100 ready: 「続き」。待つ相手 E-0011、E-0012 がやめになった。待つ相手 E-0021 がマージされたか確かめられない"},
-		{map[string]any{"title": "続き", "routine": "nightly", "abandoned": []any{"E-0011"}}, "E-0100 ready: 「続き」（ルーチン nightly）。待つ相手 E-0011 がやめになった"},
+		{contract.ReadyDetail{Title: "続き", Routine: "nightly", Abandoned: []string{"E-0011"}}, "E-0100 ready: 「続き」（ルーチン nightly）。待つ相手 E-0011 がやめになった"},
 	}
 	for _, c := range cases {
 		if got := line(Notification{Issue: "E-0100", Kind: "ready", Detail: c.detail}); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}
-	n := Notification{Issue: "E-0100", Kind: "ready", Detail: map[string]any{"title": "続き", "abandoned": []string{"E-0011"}}}
+	n := Notification{Issue: "E-0100", Kind: "ready", Detail: contract.ReadyDetail{Title: "続き", Abandoned: []string{"E-0011"}}}
 	b, _ := json.Marshal(n)
 	var back Notification
 	if err := json.Unmarshal(b, &back); err != nil {

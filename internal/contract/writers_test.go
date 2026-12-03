@@ -27,7 +27,6 @@ var unchecked = map[string]struct {
 	"internal/delegate/cmd.go":                 {map[string]int{"contract.Marshal": 2}, "delegate show --json の出力（schema の無い見せる形）と、project.json の中の delegation（全体を Encode で照らす）"},
 	"internal/delegate/delegate.go":            {map[string]int{"json.Marshal": 1}, "委譲の値を1つ読み直して確かめる途中の形（書かない）"},
 	"internal/dispatcher/drain.go":             {map[string]int{"json.Marshal": 1, "json.NewEncoder": 1}, "フックの出力（Claude Code への hookSpecificOutput）と、Stop の控え（schema の無い控え）"},
-	"internal/dispatcher/impact.go":            {map[string]int{"json.Marshal": 1}, "影響の結果を通知の detail の形にそろえる途中（通知は控えに書く前に State.Save が照らす）"},
 	"internal/dispatcher/memory.go":            {map[string]int{"json.Marshal": 1}, "memory の件数の控え（schema の無い控え）"},
 	"internal/dispatcher/rewake.go":            {map[string]int{"json.Marshal": 1}, "切られたターンを起動した回数の控え（schema の無い控え）"},
 	"internal/dispatcher/state.go":             {map[string]int{"json.MarshalIndent": 1}, "dispatcher の控え（schema の無い控え。中の通知は Save が書く前に照らす）"},

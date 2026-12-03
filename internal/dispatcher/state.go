@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"andon/internal/contract"
@@ -14,11 +15,26 @@ import (
 
 // Notification は通知（contract.md §6。schema/notification.schema.json）。
 type Notification struct {
-	At      string         `json:"at"`
-	Project string         `json:"project"`
-	Issue   string         `json:"issue,omitempty"`
-	Kind    string         `json:"kind"`
-	Detail  map[string]any `json:"detail"`
+	At      string          `json:"at"`
+	Project string          `json:"project"`
+	Issue   string          `json:"issue,omitempty"`
+	Kind    string          `json:"kind"`
+	Detail  contract.Detail `json:"detail"`
+}
+
+// UnmarshalJSON は detail を kind の型で読む（contract.DecodeDetail）。前のバージョンが map で書いた控えも同じ型になる。
+func (n *Notification) UnmarshalJSON(b []byte) error {
+	type plain Notification
+	var v struct {
+		plain
+		Detail json.RawMessage `json:"detail"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*n = Notification(v.plain)
+	n.Detail = contract.DecodeDetail(n.Kind, v.Detail)
+	return nil
 }
 
 type Reviewer struct {
@@ -218,13 +234,15 @@ func (s *State) Push(n Notification) {
 // version も issue が無いので、repo ごと（別の repo どうしは消し合わない。dispatcher.md §2.15）。
 func eventKey(n Notification) string {
 	k := n.Issue + "\x00" + n.Kind
-	switch n.Kind {
-	case "signal":
-		k += "\x00" + fmt.Sprint(n.Detail["source"]) + "\x00" + fmt.Sprint(n.Detail["key"])
-	case "asked", "answered":
-		k += "\x00" + fmt.Sprint(n.Detail["n"])
-	case "version":
-		k += "\x00" + fmt.Sprint(n.Detail["repo"])
+	switch d := n.Detail.(type) {
+	case contract.SignalDetail:
+		k += "\x00" + d.Source + "\x00" + d.Key
+	case contract.AskedDetail:
+		k += "\x00" + strconv.Itoa(d.N)
+	case contract.AnsweredDetail:
+		k += "\x00" + strconv.Itoa(d.N)
+	case contract.VersionDetail:
+		k += "\x00" + d.Repo
 	}
 	return k
 }
