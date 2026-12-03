@@ -191,7 +191,7 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
 
 担当の課題の `library/report.json`。担当が書き直すたびに全体を書く（`report.md` と同じ）。書き手は担当。`kanban report` の直前に書く——dispatcher は `log.jsonl` の `{"report": "write"}` を合図に `report.json` を読む（新しい合図の種類を足さない）。
 
-`andon issue report` は、`--pr`・`--data` で渡さなかったキーを、どれも前の `report.json` から引き継ぐ（command が書く `commit` と、下の `review_request` を除く）。渡したキーは丸ごと置き換え、配列のキーは空の配列を渡すと取り下げになる（次の打ち直しでも空のまま）。引き継いだキーは名前を1行で出す。前の `report.json` が読めなければ引き継げないので、引き継ぐはずのキー（`observation` を除く。無いものは配列なら空の配列、`risk` は `{"one_way": false}`）を全部渡すまで、書かずに終了コード 1 で断る。PR の URL だけを足す打ち直しで、前に書いた `next`・`remember`・`acceptance` が黙って消えたため（[decisions/2026-12-03-report-carries-every-key.md](decisions/2026-12-03-report-carries-every-key.md)）。
+`andon issue report` は、`--pr`・`--data` で渡さなかったキーを、どれも前の `report.json` から引き継ぐ（command が書く `commit` と、下の `review_request` を除く）。渡したキーは丸ごと置き換え、配列のキーは空の配列を渡すと取り下げになる（次の打ち直しでも空のまま）。引き継いだキーは名前を1行で出す。前の `report.json` が読めなければ引き継げないので、引き継ぐはずのキー（`observation` を除く。無いものは配列なら空の配列、`risk` は `{"one_way": false}`）を全部渡すまで、書かずに終了コード 1 で断る。PR の URL だけを足す打ち直しで、前に書いた `next`・`remember`・`acceptance` が黙って消えたため（[decisions/2026-12-03-report-carries-every-key.md](decisions/2026-12-03-report-carries-every-key.md)）。同じ課題の `andon issue report` と `andon issue review-request` は、前の報告を読んでから書くまでを課題ごとの lock（`library/report.json.lock` の flock）で1つずつにする。並べて打つと、後に書いた側が読んだ古い報告で、先に書いた側のキーを上書きするため。
 
 ```json
 {"commit": "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08",

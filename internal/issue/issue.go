@@ -25,6 +25,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/delegate"
+	"andon/internal/flock"
 	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
@@ -577,7 +578,13 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 	if r.PR != "" {
 		given["pr"] = true
 	}
+	unlock, err := c.lockReport()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	prev, err := c.previous()
+	afterReportRead()
 	if err != nil {
 		// 前の報告が読めなければ引き継げない。黙って消さないよう、引き継ぐはずのキーを全部渡すまで断る（ADR-0061 決めたこと 2）。
 		// observation は観察の課題のほかに空の形が無いので求めない
@@ -621,6 +628,20 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 	}
 	return c.write(r, md, stdout, stderr)
 }
+
+// lockReport は、同じ課題の report と review-request が前の report.json を読んでから書くまでを1つずつにする lock を取る。
+// 並べて打つと、後に書いた側が読んだ古い報告で、先に書いた側のキーを上書きするため。lock はプロセスが落ちれば外れる
+func (c *ctx) lockReport() (func(), error) {
+	unlock, err := flock.Lock(c.reportPath() + ".lock")
+	if err != nil {
+		return nil, fail("report.json の lock が取れない: %v", err)
+	}
+	return unlock, nil
+}
+
+// afterReportRead は検査の継ぎ目。report と review-request が前の report.json を読んだ直後に呼ぶ（検査が、読んでから書くまでの間に
+// ほかの打ち込みを割り込ませる）
+var afterReportRead = func() {}
 
 // carriedKeys は andon issue report が前の report.json から引き継ぐキー（report.json のキーのうち、command が書く commit・review_request を除く全部）。
 // キーを足したら、ここに並べなくても引き継ぐ（足したキーを引き継ぎ忘れて、打ち直しで消さないため）。
@@ -688,6 +709,12 @@ func (c *ctx) samePRRepo(pr string) error {
 }
 
 func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
+	// 前の報告（report.md・report.json）を読んでから書くまで lock を持つ。間に report が書くと、読んだ古い報告で上書きするため
+	unlock, err := c.lockReport()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	md, err := c.reviewMarkdown(stdin)
 	if err != nil {
 		return err
@@ -700,6 +727,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 		return fail("issue.yaml の review_rounds が 1 以上の数でない: %q", c.issue.Str("review_rounds"))
 	}
 	prev, err := c.previous()
+	afterReportRead()
 	if err != nil {
 		return err
 	}
