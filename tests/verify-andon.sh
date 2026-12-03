@@ -2531,6 +2531,18 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: 前の report.json が読めないとき、キーを全部渡しても書けないか、引き継がなかったことを出さない' <<<"$jout" \
     || die "report-ready: 読めない前の report.json から引き継がなかったことを出さない andon で、rr-carry が落ちない（照らす条件 rr-carry 5。$jrc）: $jout"
+  # help が引き継ぎを estimate・plan・gaps だけと言う andon を真似る: report の help の引き継ぎの行を前の文に書き換える
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2 \$3" = "issue report --help" ]; then
+  "$andon" "\$@" | sed 's/--data に無いキーはどれも前の report.json から引き継ぐ/--data に estimate・plan・gaps が無ければ前のそれを引き継ぐ/'; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: help が、--data に無いキーの引き継ぎを言わない' <<<"$jout" \
+    || die "report-ready: help が全部のキーの引き継ぎを言わない andon で、rr-carry が落ちない（照らす条件 rr-carry 6。$jrc）: $jout"
   # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
   # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
   kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>

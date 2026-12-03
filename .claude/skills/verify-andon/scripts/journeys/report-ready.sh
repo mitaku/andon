@@ -132,6 +132,11 @@ step "rr-carry: 壊れた前の報告を、引き継ぐはずのキーを全部�
   && ok "rr-carry: 前の report.json が読めなくても、キーを全部渡せば書き、引き継がなかったことを1行で出す" \
   || fail "rr-carry: 前の report.json が読めないとき、キーを全部渡しても書けないか、引き継がなかったことを出さない"
 cp "$tmp/rep.good" "$lib/report.json"
+# rr-carry: andon issue report の help も、--data に無いキーをどれも引き継ぐと言う
+step "rr-carry: andon issue report の help を読む" "$andon" issue report --help \
+  && grep -q -- '--data に無いキーはどれも前の report.json から引き継ぐ' "$tmp/step.out" \
+  && ok "rr-carry: help が、--data に無いキーをどれも前の report.json から引き継ぐと言う" \
+  || fail "rr-carry: help が、--data に無いキーの引き継ぎを言わない"
 
 # rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、報告の ## Report に
 # 反論の段の行（「反論: …。疑い N 件」）が無ければ書かずに断る。行が ## Report の節の外（## Remember）にあっても数えない。

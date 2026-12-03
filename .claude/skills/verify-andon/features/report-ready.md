@@ -10,13 +10,14 @@
   - 見るファイル: `internal/issue/transition.go`、`internal/process/process.go`、`process/states/issue.yaml`
 - `rr-report` 報告が `report.json`（commit は HEAD・`pr`・`acceptance[].run`）と `report.md` になる。PR の branch が課題の `branch` と違えば（ほかの課題の PR）、`report --pr` は書かずに断り、前の報告から引き継ぐ pr なら外す。人が読む報告に見出し「## Report」の行が無ければ（本文が消えて PR の行だけが残ったもの）、`report` も、前の報告を引き継ぐ `review-request` も、書かずに断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`internal/contract/contract.go`、`internal/contract/schema.go`、`schema/report.schema.json`
-- `rr-carry` `--pr` だけか一部のキーだけの `--data` で報告を打ち直しても、渡さなかったキー（`acceptance`・`next` など）は前の `report.json` から引き継ぎ、引き継いだキーの名前を1行で出す。空の配列で渡したキーは取り下げ、次の打ち直しでも戻らない。前の `report.json` が読めなければ、引き継ぐはずのキーを名指して書かずに断り、全部渡せば引き継がなかったことを1行で出して書く。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
+- `rr-carry` `--pr` だけか一部のキーだけの `--data` で報告を打ち直しても、渡さなかったキー（`acceptance`・`next` など）は前の `report.json` から引き継ぎ、引き継いだキーの名前を1行で出す。空の配列で渡したキーは取り下げ、次の打ち直しでも戻らない。前の `report.json` が読めなければ、引き継ぐはずのキーを名指して書かずに断り、全部渡せば引き継がなかったことを1行で出して書く。`andon issue report --help` も、--data に無いキーはどれも前の report.json から引き継ぐと言う。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/issue/issue.go`、`internal/issue/leaves.go`、`package/skills/worker/`
   - 照らす条件 1: `internal/issue/issue.go` の `carryReport`。渡さなかったキーを前の `report.json` から写す
   - 照らす条件 2: `internal/issue/issue.go` の `report`。引き継いだキーの名前を1行で出す
   - 照らす条件 3: `internal/issue/issue.go` の `carryReport`。空の配列で渡したキーは引き継がない
   - 照らす条件 4: `internal/issue/issue.go` の `report`。前の `report.json` が読めず、渡していないキーがあれば、そのキーを名指して書かずに断る
   - 照らす条件 5: `internal/issue/issue.go` の `report`。前の `report.json` が読めなくても、キーを全部渡せば書き、引き継がなかったことを1行で出す
+  - 照らす条件 6: 地図の「`andon issue report --help` も、--data に無いキーはどれも前の report.json から引き継ぐと言う」。help の文が全部のキーの引き継ぎを言う
 - `rr-rebuttal` gate がレビューを求める課題（`review: off` でも差分がレベル B・C）の1回目の `review-request` は、報告の `## Report` の節（`###` からの小見出しを含む）に反論の段の行（`反論: …。疑い N 件`。件数は数字。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。2回目からは求めない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
 - `rr-variants` 前の回のレビュー（レビュアーの課題の `findings.json`）に Must fix 以上の critical・major が返ったあとの `review-request` は、報告の `## Report` の節に、前の回のレビューの課題を名指す変種の行（`変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件 …`。件数は数字で、V は N 以上。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。前の回が minor 以下だけなら求めない。前の回は、gate がレビューに数えるレビュアーの課題（Chief of Staff か dispatcher が足し、実装と別ブランドの `*-review`）から、回の番号（`<id>-rN` の N）で選ぶ。見る道: 検証の担当だけ。
