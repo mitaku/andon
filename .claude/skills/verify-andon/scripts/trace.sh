@@ -24,7 +24,7 @@ trace_interactions() {
   echo "$c"
 }
 
-# trace_run <kanban> <課題>: 当てたパッケージの andon issue trace --otlp を打ち、trace_check の変数（tout・trc・ntrace・nroot・nllm・nall・nout・nsame・ndiff・ngone）に数を書く
+# trace_run <kanban> <課題>: 当てたパッケージの andon issue trace --otlp を打ち、trace_check の変数（tout・trc・ntrace・nroot・nllm・nall・nout・nsame・ndiff・ngone・nnotid・nfloat）に数を書く
 trace_run() {
   tout=$(cd "$(dirname "$1")" && KANBAN_ROOT=$(dirname "$1") "$pkg/bin/andon" issue trace "$2" --otlp 2>&1) && trc=0 || trc=$?
   ntrace= nroot= nllm= nall= nout= nsame= ndiff=
@@ -36,6 +36,15 @@ trace_run() {
     | ($s | map({key: .spanId, value: ((.attributes // []) | map(select(.key == "andon.session")) | .[0].value.stringValue // "")}) | from_entries) as $sess
     | [$s[] | select(.name == "claude_code.interaction") | {p: ($sess[.parentSpanId] // ""), s: ((.attributes // []) | map(select(.key == "session.id")) | .[0].value.stringValue // "")} | select(.p != "")]
     | [(map(select(.p == .s)) | length), (map(select(.p != .s)) | length)] | @tsv' <<<"$tout" 2>/dev/null) || true
+  # traceId の無い span（文字列でないか空）の数と、親を辿って親の無い span に届かない span の数（親が出力に無い・自分か互いが親で循環する・
+  #   spanId が無い）。traceId の種類と親の無い span の数だけでは、traceId が全部無い出力や、木が割れた出力が 1 本に見える
+  nnotid= nfloat=
+  read -r nnotid nfloat < <(jq -r '[.resourceSpans[].scopeSpans[].spans[]] as $s | ($s | length) as $len
+    | ($s | map(select((.spanId | type) == "string") | {key: .spanId, value: (.parentSpanId // "" | tostring)}) | from_entries) as $par
+    | [($s | map(select((.traceId | type) != "string" or .traceId == "")) | length),
+       ([$s[] | if (.spanId | type) != "string" then false else
+          {c: .spanId, n: 0} | until(.c as $c | ($par | has($c) | not) or $par[$c] == "" or .n > $len; {c: $par[.c], n: (.n + 1)}) | .c as $c | ($par | has($c)) and $par[$c] == "" end
+        | select(. | not)] | length)] | @tsv' <<<"$tout" 2>/dev/null) || true
   ngone=$(jq -r '[.resourceSpans[].scopeSpans[].spans[]] as $s | ($s | map({key: .spanId, value: .name}) | from_entries) as $n
     | [$s[] | select((.name | startswith("端末が死んでいた")) and (($n[.parentSpanId] // "") | startswith("レビュー ")))] | length' <<<"$tout" 2>/dev/null) || ngone=
 }
@@ -50,7 +59,9 @@ trace_form() {
     return 1
   fi
   [ "${ntrace:-0}" = 1 ] || fail "ot-trace: andon issue trace $1 --otlp の span の traceId が ${ntrace:-読めない} 種（1 本のトレースにならない）"
+  [ "${nnotid:-x}" = 0 ] || fail "ot-trace: andon issue trace $1 --otlp の traceId の無い span が ${nnotid:-読めない} 個（1 本のトレースにならない）"
   [ "${nroot:-0}" = 1 ] || fail "ot-trace: andon issue trace $1 --otlp の親の無い span が ${nroot:-読めない} 個（1 つだけでない）"
+  [ "${nfloat:-x}" = 0 ] || fail "ot-trace: andon issue trace $1 --otlp の span のうち、親を辿って親の無い span に届かないもの（親が出力に無い・循環する・spanId が無い）が ${nfloat:-読めない} 個"
   [ "$3" = false ] || [ "${nllm:-0}" -gt 0 ] || fail "ot-trace: andon issue trace $1 --otlp に claude_code.llm_request の span が無い"
   [ "$2" = 0 ] || [ "${ngone:-0}" = "$2" ] \
     || fail "ot-trace: 課題 $1 の andon issue trace --otlp で、レビュアーの端末が死んでいた間 $2 件がレビューの段の下に出ない（段 ${ngone:-読めない}）"
@@ -59,7 +70,7 @@ trace_form() {
 
 trace_check() {
   local dstate=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher p k i n rid rn ni score best=-1 tk= tid= rgone=0 nint=0 gk= gid= gn=0
-  local tout trc ntrace nroot nllm nall nsame ndiff nout ngone
+  local tout trc ntrace nroot nllm nall nsame ndiff nout ngone nnotid nfloat
   for p in "${seenl[@]}"; do
     k=${p%%$'\t'*} i=${p#*$'\t'}
     n=0

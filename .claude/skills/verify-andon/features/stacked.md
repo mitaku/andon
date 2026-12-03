@@ -8,10 +8,10 @@
   - 見るファイル: `internal/issue/start.go`、`internal/waiting/stack.go`、`package/skills/chief-of-staff/playbooks/start.md`
   - 照らす条件 1: 地図の「その行の時点の Chief of Staff の端末」。`stacked_on` を書いた行の書き手が、その行の時点の Chief of Staff の端末でなければ落ちる
   - 照らす条件 2: 地図の「`stacked_base` が 40 桁の commit」。`stacked_base` が 40 桁の commit でなければ落ちる
-  - 照らす条件 3: `internal/waiting/stack.go` の `of`。積んだとき前の課題が `review` にいなければ落ちる
+  - 照らす条件 3: 地図の「そのとき前の課題が `review`」。積んだとき前の課題が `review` にいなければ落ちる
   - 照らす条件 4: 地図の「`stacked_base` が前の課題の報告（`report.json`）の commit と同じ」。報告の commit と違うか、報告が無ければ落ちる
   - 照らす条件 5: 地図の「積んだあとに前の課題が `doing` に戻っていれば、報告は書き直されて積んだ時点が読めないので未確認」。積んだあとに前の課題が `doing` に戻っていれば、報告の commit と違っても落とさず未確認にする
-  - 照らす条件 6: `internal/waiting/stack.go` の `of`。`stacked_base` の head に前の課題の gate の記録が無ければ落ちる
+  - 照らす条件 6: 地図の「前の課題の今の review の回の gate が通した head」。`stacked_base` の head に前の課題の gate の記録が無ければ落ちる
   - 照らす条件 7: 地図の「その head の gate の記録が前の課題が最後に `review` に入った行より後」。記録がそれより前なら落ちる
   - 照らす条件 8: 地図の「判定が `approve`・`needs_human`・`behind`」。記録の判定がこの 3 つのどれでもなければ落ちる
   - 照らす条件 9: 地図の「`merged` が false」。記録の `merged` が true なら落ちる

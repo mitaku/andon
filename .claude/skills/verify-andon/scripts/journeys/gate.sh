@@ -5,40 +5,63 @@
 set -uo pipefail
 . "$(dirname "$0")/../cell.sh"
 
-recs=$(for f in "$ws"/projects/*/kanban/issues/*/library/gate/*.json; do
-  [ -f "$f" ] && jq -c --arg f "$f" '. + {file: $f}' "$f" 2>/dev/null
-done | dsince)
+# 記録を 1 つずつ読む。JSON の object で時刻 at が文字列の記録は、dsince で当てたあと（dispatcher が切り替わった時刻から）のものだけを残す。
+# 読めない記録（JSON の object でないか、at が文字列でない）は時刻で区切れないので、ファイルを書き換えた時刻が同じ間に入るものを数えて落とす
+# （黙って捨てると、壊れた記録があっても形どおりと読む）。書き換えた時刻が読めなければ、間に入るものと数える
+d_from=$(date -u -d "$d_at" +%s) d_to=
+[ -z "$d_until" ] || d_to=$(date -u -d "$d_until" +%s)
+recs= broken=()
+for f in "$ws"/projects/*/kanban/issues/*/library/gate/*.json; do
+  [ -f "$f" ] || continue
+  if r=$(jq -ce --arg f "$f" 'if type == "object" and (.at | type) == "string" then . + {file: $f} else false end' "$f" 2>/dev/null); then
+    recs+=$r$'\n'
+  else
+    m=$(stat -c %Y "$f" 2>/dev/null) || m=$d_from
+    if ((m >= d_from)) && { [ -z "$d_to" ] || ((m < d_to)); }; then broken+=("$f"); fi
+  fi
+done
+recs=$(printf '%s' "$recs" | dsince)
 n=$(grep -c . <<<"$recs" || true)
 nrec=$n # 下の gt-answer の read が n を問いの番号に使う
-echo "-- gt-record: 当てたあとの gate の記録 $n 件"
+echo "-- gt-record: 当てたあとの gate の記録 $n 件（読めない記録 ${#broken[@]} 件）"
+f0=$fails
+[ "${#broken[@]}" = 0 ] || fail "gt-record: 読めない gate の記録がある（JSON の object でないか、時刻 at が文字列でない）: ${broken[*]}"
 if [ "$n" = 0 ]; then
   echo "note 当てたあとに gate が回っていない。gt-record・gt-route は未確認。次の課題が review に入ったあとで打ち直す"
 else
-  jq -c '{at, id, pr, head: .head[0:12], tier, decision, merged, reasons: (.reasons | length), checks: .github_checks.state, review: .review.state}' <<<"$recs" | sed 's/^/  | /'
+  jq -c '{at, id, pr, head: (.head | tostring)[0:12], tier, decision, merged, reasons: (.reasons | length), checks: .github_checks.state, review: .review.state}' <<<"$recs" | sed 's/^/  | /'
   # 条件ごとに、外れた記録を理由の文つきで落とす（features/gate.md の照らす条件の表の 1 行が 1 つの条件）。
   # behind（前の PR 待ち。ADR-0067 決めたこと 8）は、理由の 1 行目が前の課題を名指す決まった文（internal/gate の BehindReason か、
-  # 前の課題がマージされずに終わったときの PrevGoneReason。決めたこと 14）で、dispatcher はマージしない（merged が false）。
-  # 型の違う値（数の head など）で jq が止まると外れた記録を見落とすので、型を先に見る。jq が読めなければ落とす
-  f0=$fails
-  # rcheck <理由の文> <外れた記録を選ぶ jq の式>
+  # 前の課題がマージされずに終わったときの PrevGoneReason。決めたこと 14）で、名指す課題はその課題に積んだ前の課題（kanban の履歴の stacked_on）で、
+  # dispatcher はマージしない（merged が false）。課題の番号の prefix は kanban と同じ [A-Z][A-Z0-9]*。jq の ^ と $ は改行の隣でも当たるので、
+  # 文字列の端は \A と \z で固定する。型の違う値（数の head など）で jq が止まらないよう型を先に見て、それでも jq が止まれば外れた記録として落とす
+  behind_re='\A前の課題 (?<p>[A-Z][A-Z0-9]*-[0-9]+) (の PR がまだ main に入っていない|がマージされずに終わった)\z'
+  # rcheck <理由の文> <外れた記録を選ぶ jq の式（$re は behind の理由の 1 行目の正規表現）>
   rcheck() {
     local bad
-    if ! bad=$(jq -c "select($2)" <<<"$recs" 2>&1); then
-      fail "gt-record: gate の記録を読めない（$1 を確かめられない）: $(sed -n 1p <<<"$bad")"
-    elif [ -n "$bad" ]; then
-      fail "gt-record: $1"; sed 's/^/  | /' <<<"$bad"
-    fi
+    bad=$(jq -c --arg re "$behind_re" "select($2)" <<<"$recs" 2>&1) || bad=${bad:-jq が止まった}
+    [ -z "$bad" ] || { fail "gt-record: $1"; sed 's/^/  | /' <<<"$bad"; }
   }
   rcheck '判定が approve・fix・needs_human・behind のどれでもない記録がある' '.decision | IN("approve", "fix", "needs_human", "behind") | not'
   rcheck 'レベルが A・B・C のどれでもない記録がある' '.tier | IN("A", "B", "C") | not'
-  rcheck 'head が 40 桁の commit でない記録がある' '(.head | type) != "string" or (.head | test("^[0-9a-f]{40}$") | not)'
+  rcheck 'head が 40 桁の commit でない記録がある' '(.head | type) != "string" or (.head | test("\\A[0-9a-f]{40}\\z") | not)'
   rcheck '理由が配列でない記録がある' '(.reasons | type) != "array"'
   rcheck 'behind の記録の理由の 1 行目が、前の課題を名指す決まった文（PR がまだ main に入っていない・マージされずに終わった）でない' \
-    '.decision == "behind" and ((.reasons | type) != "array" or (.reasons[0] | type) != "string"
-      or (.reasons[0] | test("^前の課題 [A-Z]+-[0-9]+ (の PR がまだ main に入っていない|がマージされずに終わった)$") | not))'
+    '.decision == "behind" and ((.reasons | type) != "array" or (.reasons[0] | type) != "string" or (.reasons[0] | test($re) | not))'
   rcheck 'behind の記録の merged が false でない（behind では dispatcher はマージしない）' '.decision == "behind" and .merged != false'
+  # 決まった文が名指す前の課題は、その課題の stacked_on に書いた課題（internal/gate の Decide は f.StackedOn を名指す）。積んだ印は載せ替えで
+  # 消えるので、今の値でなく kanban の履歴（log.jsonl）に書いた行を探す。履歴が読めなければ、無いと数える
+  unstacked=
+  while IFS=$'\t' read -r prev file; do
+    [ -n "$file" ] || continue
+    iid=${file%/library/gate/*}; iid=${iid##*/}
+    jq -eR --arg id "$iid" --arg p "$prev" 'fromjson? | select(.id == $id and (.change.stacked_on? // null) == $p)' "${file%%/issues/*}/log.jsonl" >/dev/null 2>&1 \
+      || unstacked+=$'\n'"  | $file（前の課題 $prev）"
+  done < <(jq -r --arg re "$behind_re" 'select(.decision == "behind" and (.reasons | type) == "array" and (.reasons[0] | type) == "string")
+    | (.reasons[0] | capture($re).p) as $p | [$p, .file] | @tsv' <<<"$recs" 2>/dev/null)
+  [ -z "$unstacked" ] || fail "gt-record: behind の記録の理由の 1 行目が名指す前の課題を、課題の stacked_on に書いた行が kanban の履歴に無い$unstacked"
   if [ "$fails" = "$f0" ]; then
-    ok "gt-record: 当てたあとの gate $n 回は、全部が判定・レベル・head・理由の形を持つ（behind は前の課題を名指す理由が先頭で、マージしていない）"
+    ok "gt-record: 当てたあとの gate $n 回は、全部が判定・レベル・head・理由の形を持つ（behind は積んだ前の課題を名指す理由が先頭で、マージしていない）"
   fi
 
   # gt-route: 判定が kanban に届いた（fix は担当へ、needs_human は問い、approve はマージかオーナーへ、behind は review のまま）。課題の今の status を並べる。

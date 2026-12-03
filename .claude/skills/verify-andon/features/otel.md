@@ -19,10 +19,10 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 見るファイル: `internal/otel/env.go`、`internal/otel/otel.go`、`package/templates/codex.md`、`package/templates/codex-review.md`
 - `ot-restart` 受け口を止めてから担当を起動すると、起動が通り、起動のあと受け口が listen している。その担当の端末を片付けたあとも listen している。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/otel/env.go`、`internal/otel/serve.go`、`package/templates/`
-- `ot-trace` `ot-records` が記録を数えた課題の 1 つで、当てたパッケージの `andon issue trace <id> --otlp` が終了コード 0 で、出力の span がどれも同じ traceId を持ち、親の無い span が 1 つだけで、ハーネスの `claude_code.llm_request` の span が入り、`claude_code.interaction` の 1 つ以上が同じ session の起動の span の下に入っている。課題は、置き場の記録（課題とそのレビュアーの課題の `traces.jsonl`）に `claude_code.interaction` のあるものを先に選ぶ。数えた課題のどれにもまだ無ければ（どれも最初のターンの途中）、interaction の部分は確かめられず、note を出して未確認になる（トレースの形はそのときも見る）。数えた課題のレビュアーの課題に dispatcher の控えの `gone` の項目があれば、その課題の流れでも（interaction のある課題を選んで別になったときは、その課題の流れも打って）、項目の数だけ「端末が死んでいた」の段がレビューの段の下に出る（そういう課題が無ければ note を出し、その部分は未確認）。依頼書が wiki のページを名指す課題と、`report.json` に申告（`gaps`）のある課題を 1 件ずつ探し、`andon issue trace <id> --json` にそれぞれ段 `brief_wiki`・`gaps` が出る（ADR-0061 決めたこと 16。そういう課題が無ければ note）。見る道: 検証の担当だけ。
+- `ot-trace` `ot-records` が記録を数えた課題の 1 つで、当てたパッケージの `andon issue trace <id> --otlp` が終了コード 0 で、出力の span がどれも同じ traceId を持ち、親の無い span が 1 つだけで、ほかの span はどれも親を辿るとその span に届き、ハーネスの `claude_code.llm_request` の span が入り、`claude_code.interaction` の 1 つ以上が同じ session の起動の span の下に入っている。課題は、置き場の記録（課題とそのレビュアーの課題の `traces.jsonl`）に `claude_code.interaction` のあるものを先に選ぶ。数えた課題のどれにもまだ無ければ（どれも最初のターンの途中）、interaction の部分は確かめられず、note を出して未確認になる（トレースの形はそのときも見る）。数えた課題のレビュアーの課題に dispatcher の控えの `gone` の項目があれば、その課題の流れでも（interaction のある課題を選んで別になったときは、その課題の流れも打って）、項目の数だけ「端末が死んでいた」の段がレビューの段の下に出る（そういう課題が無ければ note を出し、その部分は未確認）。依頼書が wiki のページを名指す課題と、`report.json` に申告（`gaps`）のある課題を 1 件ずつ探し、`andon issue trace <id> --json` にそれぞれ段 `brief_wiki`・`gaps` が出る（ADR-0061 決めたこと 16。そういう課題が無ければ note）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/trace.go`、`internal/trace/harness.go`、`internal/trace/output.go`、`internal/trace/knowledge.go`
   - 照らす条件 1: 地図の「`andon issue trace <id> --otlp` が終了コード 0」。終了コードが 0 でなければ落ちる
-  - 照らす条件 2: 地図の「出力の span がどれも同じ traceId を持ち」。span の traceId が 2 種以上なら落ちる
+  - 照らす条件 2: 地図の「出力の span がどれも同じ traceId を持ち」。span の traceId が 2 種以上か、traceId の無い span があれば落ちる
   - 照らす条件 3: 地図の「親の無い span が 1 つだけ」。親の無い span が 1 つでなければ落ちる
   - 照らす条件 4: 地図の「ハーネスの `claude_code.llm_request` の span が入り」。出力にモデルの呼び出しの span が無ければ落ちる
   - 照らす条件 5: 地図の「`claude_code.interaction` の 1 つ以上が同じ session の起動の span の下に入っている」。出力に interaction があるのに、どれも同じ session の起動の下に無ければ落ちる
@@ -31,6 +31,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 照らす条件 8: 地図の「の段がレビューの段の下に出る」。レビュアーの課題に `gone` の項目がある課題の流れで、レビューの段の下の「端末が死んでいた」の段の数が項目の数と違えば落ちる
   - 照らす条件 9: 地図の「依頼書が wiki のページを名指す課題」。その課題の `andon issue trace <id> --json` に段 `brief_wiki` が無ければ落ちる
   - 照らす条件 10: 地図の「`report.json` に申告（`gaps`）のある課題」。その課題の `andon issue trace <id> --json` に段 `gaps` が無ければ落ちる
+  - 照らす条件 11: 地図の「ほかの span はどれも親を辿るとその span に届き」。親が出力に無いか、親を辿ると循環するか、spanId の無い span があれば落ちる
 - `ot-trace-codex` 当てたあとに Codex のプロファイルで起動した課題のうち、置き場の記録（`traces.jsonl`）に打たれたプロンプトのターン（`turn/start` の span のうち `rpc.request_id` が `temporary-` で始まらないもの）のある最初の課題で、当てたパッケージの `andon issue trace <id> --json` に記録のターンと同じ数のプロンプト 1 つ分（kind `interaction`・名前 `turn/start`）が出て、どれも下にターンの span を持つ（`summary.spans` が 2 以上）。Codex の端末が一時のスレッドで自分で打つターンはプロンプトに数えない。そういう課題が無ければ note を出して未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/harness.go`
   - 照らす条件 1: 地図の「記録のターンと同じ数のプロンプト 1 つ分」。出力のプロンプトの数が記録の打たれたプロンプトのターンの数と違えば落ちる（一時のスレッドのターンをプロンプトに数えても落ちる）

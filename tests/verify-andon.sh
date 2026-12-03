@@ -1220,6 +1220,22 @@ EOF
   journey otel
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: andon issue trace T-0001 --otlp の親の無い span が 2 個' <<<"$jout" \
     || die "otel: 親の無い span が 2 つの出力で落ちない（照らす条件 ot-trace 3。$jrc）: $jout"
+  # traceId の無い span（全部に無い・1 つだけ空）: unique で 1 種に数えない
+  for oe in 'del(.resourceSpans[0].scopeSpans[0].spans[].traceId)' '.resourceSpans[0].scopeSpans[0].spans[2].traceId = ""'; do
+    totlp T-0001 t sess1; otedit T-0001 "$oe"
+    journey otel
+    [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: andon issue trace T-0001 --otlp の traceId の無い span が' <<<"$jout" \
+      || die "otel: traceId の無い span のある出力（$oe）で落ちない（照らす条件 ot-trace 2。$jrc）: $jout"
+  done
+  # 親の無い span は 1 つでも、親を辿ってその span に届かない span（親が出力に無い・自分が親・互いが親・spanId が無い）
+  for oe in '.resourceSpans[0].scopeSpans[0].spans[2].parentSpanId = "nope"' '.resourceSpans[0].scopeSpans[0].spans[2].parentSpanId = "s2"' \
+    '.resourceSpans[0].scopeSpans[0].spans[2].parentSpanId = "s3" | .resourceSpans[0].scopeSpans[0].spans[3].parentSpanId = "s2"' \
+    'del(.resourceSpans[0].scopeSpans[0].spans[2].spanId)'; do
+    totlp T-0001 t sess1; otedit T-0001 "$oe"
+    journey otel
+    [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: andon issue trace T-0001 --otlp の span のうち、親を辿って親の無い span に届かないもの' <<<"$jout" \
+      || die "otel: 親を辿って根に届かない span のある出力（$oe）で落ちない（照らす条件 ot-trace 11。$jrc）: $jout"
+  done
   totlp T-0001 t sess1; otedit T-0001 'del(.resourceSpans[0].scopeSpans[0].spans[] | select(.name == "claude_code.llm_request"))'
   journey otel
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace: andon issue trace T-0001 --otlp に claude_code.llm_request の span が無い' <<<"$jout" \
@@ -1561,6 +1577,8 @@ EOF
     local id lib
     id=$(KANBAN_ROOT=$g HC_TERMINAL_ID=tc "$kanban" add "gate の問い")
     lib=$g/kanban/issues/$id/library && mkdir -p "$lib/gate" "$lib/questions"
+    # 積んだ前の課題（GSTACK。既定は G-0009。behind の記録の理由の 1 行目が名指す課題を、kanban の履歴の stacked_on と照らす）
+    KANBAN_ROOT=$g HC_TERMINAL_ID=tc "$kanban" set "$id" "stacked_on=${GSTACK:-G-0009}" >/dev/null || die "gate の場面の課題に stacked_on を書けない"
     echo "{\"at\": \"2026-01-01T00:12:00Z\", \"id\": \"$id\", \"pr\": \"https://github.com/example/sample-site/pull/7\", \"head\": \"$head\", \"tier\": \"C\", \"decision\": \"${3:-needs_human}\", \"merged\": false, \"reasons\": ${4:-[]}}" >"$lib/gate/$head.json"
     # GST: 課題の今の status（既定は todo のまま）。review・done・cosdoing は担当 tw が review まで返し、done は担当が片付け、
     # cosdoing は Chief of Staff tc が doing に戻す（差し戻し）。doing は担当が start しただけ
@@ -1726,8 +1744,9 @@ EOF
   journey gate
   [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: レベルが A・B・C のどれでもない記録がある' <<<"$jout" \
     || die "gate: レベルが D の記録で gt-record が落ちない（照らす条件 gt-record 2。$jrc）: $jout"
-  # head が 40 桁でない文字列と、数（jq の test が止まる型）の記録
-  for bad in '"abc123"' 123; do
+  # head が 40 桁でない文字列と、数（jq の test が止まる型）の記録。40 桁の前か後ろに改行の付いた記録（jq の ^ と $ は改行の隣でも当たる）
+  a40=$(printf 'a%.0s' {1..40})
+  for bad in '"abc123"' 123 "\"$a40\\n\"" "\"\\n$a40\""; do
     GST=review gsetup "" "" needs_human '["x"]'; gredo ".head = $bad"
     journey gate
     [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: head が 40 桁の commit でない記録がある' <<<"$jout" \
@@ -1738,7 +1757,9 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: 理由が配列でない記録がある' <<<"$jout" \
     || die "gate: 理由が文字列の記録で gt-record が落ちない（照らす条件 gt-record 4。$jrc）: $jout"
   # behind の理由が空・先頭が前の課題を名指さない・先頭が文字列でない・前の課題の名指しの後ろに字の続く記録は、形の違う記録
-  for bad in '[]' '["base が既定ブランチでない"]' '[1]' '["前の課題 G-0009 がマージされずに終わった。"]'; do
+  # 決まった文の前か後ろに改行の付いた記録（jq の ^ と $ は改行の隣でも当たる）も
+  for bad in '[]' '["base が既定ブランチでない"]' '[1]' '["前の課題 G-0009 がマージされずに終わった。"]' '["前の課題 G-0009 がマージされずに終わった\n"]' \
+    '["\n前の課題 G-0009 がマージされずに終わった"]' '["前の課題 G-0009 の PR がまだ main に入っていない\n"]'; do
     GST=review gsetup "" "" behind "$bad"
     journey gate
     [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: behind の記録の理由の 1 行目が、前の課題を名指す決まった文' <<<"$jout" \
@@ -1749,6 +1770,38 @@ EOF
   journey gate
   [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: behind の記録の merged が false でない' <<<"$jout" \
     || die "gate: マージした behind の記録で gt-record が落ちない（照らす条件 gt-record 6。$jrc）: $jout"
+  # 数字を含む prefix（K8S）の前の課題を名指す behind は、どちらの文も形どおり（kanban の prefix は [A-Z][A-Z0-9]*）
+  for why1 in 'がマージされずに終わった' 'の PR がまだ main に入っていない'; do
+    GST=review GSTACK=K8S-0001 gsetup "" "" behind "[\"前の課題 K8S-0001 $why1\"]"
+    journey gate
+    [ "$jrc" = 0 ] && grep -qF 'ok   gt-record' <<<"$jout" || die "gate: 数字を含む prefix の前の課題を名指す behind（$why1）を、gt-record が形の違う記録と読んだ（$jrc）: $jout"
+  done
+  # 理由の 1 行目が名指す課題が、その課題の stacked_on（kanban の履歴）に書いた課題でない（別の課題・自分）
+  for other in G-0007 G-0001; do
+    GST=review gsetup "" "" behind "[\"前の課題 $other がマージされずに終わった\"]"
+    journey gate
+    [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: behind の記録の理由の 1 行目が名指す前の課題を、課題の stacked_on に書いた行が kanban の履歴に無い' <<<"$jout" \
+      || die "gate: stacked_on に無い前の課題（$other）を名指す behind の記録で gt-record が落ちない（照らす条件 gt-record 7。$jrc）: $jout"
+  done
+  # 当てたあとに書いた gate の記録が JSON の object として読めないか、時刻 at が文字列でない（形どおりの記録が隣にあっても、記録がそれだけでも）
+  for bad in '{"at": "2026-01-01T00:13:00Z", "id": ' '[1]' '{"id": "G-0001", "decision": "approve"}' '{"at": 5, "id": "G-0001"}'; do
+    for alone in false true; do
+      GST=review gsetup "" "" needs_human '["x"]'
+      if [ "$alone" = true ]; then rm "$g/kanban/issues/G-0001/library/gate/$head.json"; fi
+      printf '%s\n' "$bad" >"$g/kanban/issues/G-0001/library/gate/broken.json"
+      journey gate
+      [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: 読めない gate の記録がある（JSON の object でないか、時刻 at が文字列でない）' <<<"$jout" \
+        || die "gate: 読めない gate の記録（$bad・それだけ $alone）で gt-record が落ちない（照らす条件 gt-record 8。$jrc）: $jout"
+    done
+  done
+  # 条件を選ぶ jq が止まった（偽の jq が、レベルの条件の式でだけ終了コード 5 を返す）: 外れた記録が無いと読まず、その条件で落ちる
+  GST=review gsetup "" "" needs_human '["x"]'
+  printf '#!/bin/sh\ncase "$*" in *%s*) echo "jq: error: 止めた" >&2; exit 5 ;; esac\nexec %s "$@"\n' "'IN(\"A\", \"B\", \"C\")'" "$(command -v jq)" >"$c/bin/jq"
+  chmod +x "$c/bin/jq"
+  journey gate
+  rm -f "$c/bin/jq"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-record: レベルが A・B・C のどれでもない記録がある' <<<"$jout" \
+    || die "gate: 条件を選ぶ jq が止まったのに、gt-record がその条件で落ちない（$jrc）: $jout"
   # behind の記録を名指す gate の問いがあれば gt-route が落ちる（behind は問いを出さない）。記録を名指さない gate の問いでは落ちない（当たる場合）
   gsetup gate "閉じた" behind "$why" "[\"gate の記録 <lib>/gate/$head.json\"]"
   journey gate
