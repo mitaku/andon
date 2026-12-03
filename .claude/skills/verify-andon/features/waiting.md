@@ -37,6 +37,8 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/cli/cli.go`、`internal/cli/leaves.go`
 - `ow-pane` Herdr App のオーナー待ちのパネル（`package/host/waiting/`）に、オーナーの課題が判断の行として出て、選択肢で答えられる。枠の行は、オーナー待ちが上限の数以上でも「Slots <working>/<limit> working · <waiting> waiting on you」の形のままで、「full」を出さず、色を変えない。オーナーが予約した PR のマージの行（`reserved`）は、2行目に「· Reserved」を出し、開くと「Reserved」の下に予約の時刻と待っているものを出す（ADR-0068 決めたこと 13）。見る道: オーナーが見る。
   - 見るファイル: `internal/waiting/answer.go`
+- `ow-board-keys` Herdr App のボード（`package/host/kanban-board/`）で List・Flow・History を出している間は、j・k・h・l・矢印キー・Enter・g が見えない Board の選択を動かさず、課題を開かず、担当の端末に移らない。Board に戻ると、選択は替える前のカードのままで、同じキーが今までどおり効く。v はどの表示でも表示を回す。見る道: オーナーが見る。
+  - 見るファイル: `internal/board/cmd.go`
 
 ## 辿り着き方（利用者から）
 
@@ -65,6 +67,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **置いておく。** `ow-later` の行に、印を書いたあとの `andon waiting list --json` の行（`call`・`later`・`later_until`）が出る。印を書いた課題が置いてある行になり、先の日では置いたまま、来た日ではまた呼び、担当の端末 `tw` が書き直した印では呼ぶ。`ok   ow-later` が5行見えれば動いた。
 - **どこで打っても読む。** `ow-anywhere` の行に、一時のセル（プロジェクト2つと1つ）で打った `andon waiting list` と `kanban list` の出力と終了コードが出る。2つのセルの根の `--project` で枠の行の頭がそのプロジェクトの slug になり、1つのセルの根と下のフォルダで省いても同じになり、2つのセルの根で省くと終了コード 2 と2つの slug が出れば、`ok   ow-anywhere` が6行見えれば動いた。続く `ow-anywhere` の行に、`andon delegation show` を2つのセルの根の `--project x`・1つのセルの notes・kanban の無い `projects/z/notes` で打った出力が出て、それぞれ x・solo・z の行なら `ok   ow-anywhere` が1行見える。続く行に、後ろに `--project x` を置いた `andon signal mark-delivered` の終了コード 1 と「記録に無い信号」が出て、`ok   ow-anywhere` が1行見える。続く `ow-anywhere` の行に、`andon retro collect`・`signal collect`・`design start` の `--help` の `プロジェクト:` の行と、`kanban --help` の根の探し方の最後の段が出る。`ok   ow-anywhere` があと2行見えれば動いた。
 - **パネルを見る（`ow-pane`）。** 本物のオーナーの課題がオーナー待ちにある間に、オーナーが Herdr App のパネルで見る。`package/host/waiting/` を変えたときは、mod を置き直したあと、オーナー待ちの数が `andon waiting list --json` の `slots.limit` 以上ある project でパネルを開き、枠の行に「full」が無く、待ちが上限より少ない project と同じ色であることも見る。オーナーが予約した PR（dispatcher が予約の控えを置いた課題）があれば、その行の2行目に「· Reserved」があり、開くと「Reserved」の下に「Since <時刻>: <待っているもの>」が出ることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のオーナー待ちのパネル）と、見た枠の行の文と予約済みの行の文を `evidence` に書く。
+- **ボードのキーを見る（`ow-board-keys`）。** `package/host/kanban-board/` を変えたときは、mod を置き直したあと、課題のあるプロジェクトでボードを開き、Board で j と l でカードを選ぶ。v で List・Flow・History に替えるたびに j・k・h・l・Enter・g を打ち、課題の詳細が開かず、担当の端末に移らないことを見る。v で Board に戻り、選択が替える前のカードのままであることと、j と Enter が今までどおり効くことを見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のボード）と、Board に戻ったときに選ばれていた課題を `evidence` に書く。
 - **片付く。** 最後に `ok   片付けた` が出る。
 
 ## 変えたら動かすパス

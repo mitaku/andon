@@ -68,6 +68,8 @@ const RECENT_MS = 24 * 60 * 60 * 1000;
 const HISTORY_STEP = 200;           // History shows this many at first and adds this many at a time
 const HISTORY_MAX = 2000;           // past this, find older ones with /
 const VIEWS = ["board", "list", "flow", "history"];
+// Keys that move the Board's selection or act on the card it picks.
+const BOARD_KEYS = new Set(["h", "left", "l", "right", "j", "down", "k", "up", "enter", "g"]);
 // What the board reads (ADR-0059 decisions 6, 8, 11): `andon issue board` in the cell gives only the
 // issues it needs, `andon issue history` History's (docs/contract.md §29). When one is missing, fails,
 // doesn't come back or prints another shape, the fixed scripts read every issue as before.
@@ -810,6 +812,8 @@ export default class KanbanBoard extends View {
       return;
     }
     if (e.modifiers.control || e.modifiers.alt || e.modifiers.platform) return;
+    // The selection lives on the Board: elsewhere it is out of sight, so these keys neither move nor open it.
+    if (this.view !== "board" && BOARD_KEYS.has(k)) { cx.stop_propagation(); return; }
     const { cols } = this.columns();
     const col = cols[this.selCol];
     const card = col?.tasks[this.selRow];

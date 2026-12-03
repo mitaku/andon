@@ -1435,6 +1435,50 @@ await check('kanban-board: History は片付いた課題を新しい順に 1 列
   assert.deepEqual(textIn(byId(tree, 'wb-history-end')), ['Showing the newest 2000. Find older ones with /']);
 });
 
+await check('kanban-board: List・Flow・History を出している間は、j・k・h・l・矢印・Enter・g が見えない Board の選択を動かさず、課題を開かず、担当の端末に移らない。キーは受けて止める。Board では同じキーが今までどおり効き、v はどの表示でも効く', async () => {
+  const ledger = ledgerOf('sample-site');
+  const focused = [];
+  const { b, cx, show, settle } = await boardAt(ledger.root, {
+    agents: () => [{ address: 't1', status: 'working' }],
+    run: (cmd, a) => focused.push([cmd, fromMod(a)]),
+  });
+  show(ledger, [
+    issueOf('sample-site', 'S-0001', { status: 'todo' }),
+    issueOf('sample-site', 'S-0002', { status: 'queued' }),
+    issueOf('sample-site', 'S-0003', { status: 'queued', agent: 't1' }),
+    issueOf('sample-site', 'S-0004', { status: 'queued' }),
+    issueOf('sample-site', 'S-0005', { status: 'doing' }),
+  ]);
+  let stopped = 0;
+  const press = (key) => b.key({ key, key_char: key.length === 1 ? key : '', modifiers: {} }, { ...cx, stop_propagation() { stopped++; } });
+  // Queued's second card (S-0003, worked on in t1): every key below moves off it or acts on it.
+  const pick = (view) => { b.view = view; b.selCol = 1; b.selRow = 1; b.openKey = null; b.detail = null; focused.length = 0; stopped = 0; };
+  const KEYS = { j: [1, 2], down: [1, 2], k: [1, 0], up: [1, 0], h: [0, 0], left: [0, 0], l: [2, 0], right: [2, 0] };
+  // On the Board the keys work as before: this is also what each check below would see without the guard.
+  for (const [key, at] of Object.entries(KEYS)) {
+    pick('board'); press(key);
+    assert.deepEqual([b.selCol, b.selRow], at, `Board で ${key} の選択の動きが変わった`);
+  }
+  pick('board'); press('enter');
+  assert.equal(b.openKey, 'sample-site/S-0003', 'Board で Enter が選んだ課題を開かない');
+  pick('board'); press('g');
+  assert.deepEqual(focused, [['agent.focus', { terminal: 't1' }]], 'Board で g が選んだ課題の担当の端末に移らない');
+  for (const view of ['list', 'flow', 'history']) {
+    for (const key of [...Object.keys(KEYS), 'enter', 'g']) {
+      pick(view); press(key);
+      assert.deepEqual([b.selCol, b.selRow], [1, 1], `${view} で ${key} が見えない Board の選択を動かした`);
+      assert.equal(b.openKey, null, `${view} で ${key} が見えない Board の課題を開いた`);
+      assert.deepEqual(focused, [], `${view} で ${key} が見えない Board の課題の担当の端末に移った`);
+      assert.equal(b.view, view, `${view} で ${key} が表示を替えた`);
+      assert.equal(stopped, 1, `${view} で ${key} を受けて止めていない`);
+    }
+    // Keys that do not depend on the view still work.
+    pick(view); press('v');
+    assert.equal(b.view, { list: 'flow', flow: 'history', history: 'board' }[view], `${view} で v が表示を回さない`);
+  }
+  await settle();
+});
+
 // The board reading through `andon issue board` (ADR-0059 decisions 6, 8, 11, acceptance 10–11): the
 // sample of acceptance 7, the screen it gives, and a fake cell whose andon answers as `reply` says.
 const OLD_SAMPLE = {
