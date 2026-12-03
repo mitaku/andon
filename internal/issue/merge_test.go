@@ -480,6 +480,18 @@ func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
 		{"マージした head の問いは数えて断る", true, func(f *staleGateFixture) { f.ask(3, "2026-11-01T00:05:00Z", "gate", head) }, "T-0001#3（open）"},
 		{"マージのあとに出た gate の問いは数えて断る", true, func(f *staleGateFixture) { f.ask(3, "2026-11-01T00:20:00Z", "gate", "") }, "T-0001#3（open）"},
 		{"dispatcher がマージしていなければ閉じ直さない", false, func(*staleGateFixture) {}, "T-0001#1（open）"},
+		// マージのあとに gate がほかの head を判定していれば（Chief of Staff が doing に戻して担当が出し直した）、その head の問いを閉じない
+		{"マージした記録より新しい記録があれば閉じ直さない", true, func(f *staleGateFixture) {
+			h2 := strings.Repeat("c", 40)
+			f.record(h2, "2026-11-01T00:30:00Z", false)
+			f.ask(3, "2026-11-01T00:31:00Z", "gate", h2)
+		}, "T-0001#3（open）"},
+		{"マージした記録と同じ時刻の記録があれば閉じ直さない", true, func(f *staleGateFixture) {
+			f.record(strings.Repeat("c", 40), "2026-11-01T00:10:00Z", false)
+		}, "T-0001#1（open）"},
+		{"読めない gate の記録があれば閉じ直さない", true, func(f *staleGateFixture) {
+			os.WriteFile(filepath.Join(f.lib, "gate", strings.Repeat("c", 40)+".json"), []byte("{"), 0o644)
+		}, "T-0001#1（open）"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newStaleGateFixture(t)
@@ -511,8 +523,11 @@ func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), c.want) {
 					t.Fatalf("断る理由が %q でない: %v（出力 %q）", c.want, err, out.String())
 				}
-				if !c.merged && got[1] != [2]string{"open", ""} {
-					t.Fatalf("dispatcher がマージしていないのに閉じた: %v", got)
+				if got[1] != [2]string{"open", ""} && c.name != "マージした head の問いは数えて断る" && c.name != "マージのあとに出た gate の問いは数えて断る" {
+					t.Fatalf("閉じ直してはいけないのに閉じた: %v", got)
+				}
+				if got[3][0] == "received" {
+					t.Fatalf("今の head かマージのあとの問いを閉じた: %v", got)
 				}
 				return
 			}

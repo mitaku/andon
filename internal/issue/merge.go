@@ -603,21 +603,29 @@ func askedBefore(asked, decided string) bool {
 	return err1 == nil && err2 == nil && a.Before(d)
 }
 
-// mergedGateHead は、dispatcher がマージした head（gate の記録の merged が true のもの。いくつもあれば時刻の新しいもの）。無ければ空。
+// mergedGateHead は、dispatcher がマージした head（gate の記録の merged が true のもの）。その記録が課題の gate の記録のうち
+// 時刻のいちばん新しいもの（同じ時刻のほかの記録も、読めない記録も無い）のときだけ返す。マージのあとにほかの head を gate が
+// 判定していれば、その head の問いを前の head の問いと読まないよう空を返す（閉じ直さない側に倒す）。
 func (c *ctx) mergedGateHead() string {
 	files, _ := filepath.Glob(filepath.Join(c.l.Library(c.id), "gate", "*.json"))
-	head, at := "", ""
+	var newest []gate.Record
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		var g gate.Record
-		if err != nil || json.Unmarshal(b, &g) != nil || !g.Merged || !contract.IsSHA(g.Head) || filepath.Base(f) != g.Head+".json" {
-			continue
+		if err != nil || json.Unmarshal(b, &g) != nil || !contract.IsSHA(g.Head) || filepath.Base(f) != g.Head+".json" || g.At == "" {
+			return ""
 		}
-		if head == "" || g.At > at {
-			head, at = g.Head, g.At
+		switch {
+		case len(newest) == 0 || g.At > newest[0].At:
+			newest = []gate.Record{g}
+		case g.At == newest[0].At:
+			newest = append(newest, g)
 		}
 	}
-	return head
+	if len(newest) != 1 || !newest[0].Merged {
+		return ""
+	}
+	return newest[0].Head
 }
 
 // openGateQuestionAt は、head を指す gate の問い（from: gate）が受け取られずに開いているか。読めなければ偽（問いを出し直す側に倒す）。

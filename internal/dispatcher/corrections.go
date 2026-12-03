@@ -28,7 +28,8 @@ const correctionsTries = 2
 //     （前のバージョンの headMoved。今は閉じず、gate が今の head で決めたときに closeStaleGateQuestions が閉じる。
 //     ADR-0068 決めたこと 8。前のバージョンが書いた答えを読むために残す）
 //   - andon issue merge が、今の head で gate を回し直したときに前の head の問いを閉じた答え
-//     （internal/issue/merge.go closeStaleGateQuestions）
+//     （internal/issue/merge.go closeStaleGateQuestions。dispatcher がマージした課題の finish も同じ答えで閉じ直す）
+//   - 同じ口が、gate が今の head で決めるより前に、gate が判定できずに出した問い（どの head の問いか読めない）を閉じた答え
 //   - andon issue merge が、gate の判定のあとに Chief of Staff が PR を止めたのを見て、判定を捨てて閉じた答え
 //     （internal/issue/merge.go holdDecision から closeGateQuestions。ADR-0056 決めたこと 9）
 //   - andon issue merge が、仕組みが働く repo として古い base を見ずに通したあと、repo が働かない repo に変わったのを見て、
@@ -43,6 +44,7 @@ var machineGateAnswers = []*regexp.Regexp{
 	regexp.MustCompile(`^オーナーがマージした（[^（）]*）$`),
 	regexp.MustCompile(`^PR の head が gate のあとに動いた（[0-9a-f]+ → [0-9a-f]+）。gate が今の head で回し直す$`),
 	regexp.MustCompile(`^PR の head が動いた（[0-9a-f]+ → [0-9a-f]+）。gate が今の head で決め直した（記録 [^（）]*）$`),
+	regexp.MustCompile(`^gate が判定できずに出した問い。gate が今の head（[0-9a-f]+）で決め直した（記録 [^（）]*）$`),
 	regexp.MustCompile(`^Chief of Staff が PR を止めた（理由の課題 [^（）]*）。外したら gate が今の head で回し直す$`),
 	regexp.MustCompile(`^repo が仕組みの働かない repo に変わった（[^（）]*）。gate が古い base を見て回し直す$`),
 }
