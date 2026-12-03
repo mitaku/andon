@@ -88,7 +88,8 @@ func TestStartWorktreeWritesWhatTheCheckoutWrites(t *testing.T) {
 	}
 	// 比べる元が読めていること: 担当の課題は branch と worktree と repo を、レビュアーの課題は worktree を書いている
 	w := startRecord(t, ledgers["flag"], "W-0001")
-	for _, s := range []string{"branch: andon/W-0001-x", "worktree: " + work, "repo: github.com/example/app", "agent: t9", "status: doing"} {
+	// 変種: id で引く照合が、前方の同じ W-0001-r1 の行（後に書いた行）を W-0001 の行として拾わない
+	for _, s := range []string{`"id":"W-0001"`, `"branch":"andon/W-0001-x"`, "branch: andon/W-0001-x", "worktree: " + work, "repo: github.com/example/app", "agent: t9", "status: doing"} {
 		if !strings.Contains(w, s) {
 			t.Errorf("W-0001 に %q が無い:\n%s", s, w)
 		}
