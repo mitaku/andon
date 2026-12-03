@@ -2853,6 +2853,28 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-carry: help が、--data に無いキーの引き継ぎを言わない' <<<"$jout" \
     || die "report-ready: help が全部のキーの引き継ぎを言わない andon で、rr-carry が落ちない（照らす条件 rr-carry 6。$jrc）: $jout"
+  # review-request の help の、報告に求める行の説明を1つ崩す andon を真似る（rhelp <help の出力に当てる sed の式>）。
+  # 行が消えるだけでなく、行は残って中身（いつ求めるか・地図の置き場・前の回の課題の名指し）が崩れても落ちることを見る
+  rhelp() {
+    cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2 \$3" = "issue review-request --help" ]; then
+  "$andon" "\$@" | sed '$1'; exit
+fi
+exec "$andon" "\$@"
+EOF
+    sj report-ready
+  }
+  rhelp 's/^1回目は、報告の/報告の/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-request-help: help が、1回目の反論の段の行を言わない' <<<"$jout" \
+    || die "report-ready: review-request の help が反論の段の行を1回目に求めると言わない andon で、rr-request-help が落ちない（照らす条件 rr-request-help 1。$jrc）: $jout"
+  rhelp 's#verify-andon/features#verify/features#'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-request-help: help が、検証の地図を持つ repo の1回目の検証の道の行を言わない' <<<"$jout" \
+    || die "report-ready: review-request の help が検証の地図の置き場を違えて言う andon で、rr-request-help が落ちない（照らす条件 rr-request-help 2。$jrc）: $jout"
+  rhelp 's/<前の回の課題> の指摘のうち//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-request-help: help が、頼み直しの変種の行を言わない' <<<"$jout" \
+    || die "report-ready: review-request の help の変種の行が前の回の課題を名指さない andon で、rr-request-help が落ちない（照らす条件 rr-request-help 3。$jrc）: $jout"
   # 読めない課題を断らない kanban を真似る: 本物の kanban を打つ前に、切り離した kanban の課題のフォルダ（$f）ごとに sh の文を打って、
   # 断るはずのファイルを読めるものに替える（symlink を外の中身の写しに替える・alias を重ねた行を消す）
   kpre() { # kpre <課題のフォルダ $f ごとに打つ sh の文>
