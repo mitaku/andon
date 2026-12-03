@@ -3309,13 +3309,13 @@ EOF
   }
   hkdrain='andon dispatcher drain 2>/dev/null'
   hkold "$hkdrain" 'andon dispatcher drain --context 2>/dev/null'
-  grep -qF 'ok   hk-old-news: 待ちの通知を Stop で届ける。前のバージョンの形の通知 32 件を' <<<"$jout" \
-    && grep -qF 'ok   hk-old-news: 前の turn に渡した通知を Stop で届け直す。前のバージョンの形の通知 32 件を' <<<"$jout" \
-    && grep -qF 'ok   hk-old-news: 待ちの通知を UserPromptSubmit で届ける。前のバージョンの形の通知 32 件を' <<<"$jout" \
+  grep -qF 'ok   hk-old-news: 待ちの通知を Stop で届ける。前のバージョンの形の通知 33 件を' <<<"$jout" \
+    && grep -qF 'ok   hk-old-news: 前の turn に渡した通知を Stop で届け直す。前のバージョンの形の通知 33 件を' <<<"$jout" \
+    && grep -qF 'ok   hk-old-news: 待ちの通知を UserPromptSubmit で届ける。前のバージョンの形の通知 33 件を' <<<"$jout" \
     && ! grep -q '^FAIL hk-old-news' <<<"$jout" || die "hooks: この木の drain を呼ぶフックで hk-old-news が3つとも ok にならない（$jrc）: $jout"
-  hkold "$hkdrain | jq -c '.hookSpecificOutput.additionalContext |= sub(\"S-0001 asked: 問い 2（users）\"; \"S-0001 asked: {n: 2}\")'" 'andon dispatcher drain --context 2>/dev/null'
+  hkold "$hkdrain | jq -c '.hookSpecificOutput.additionalContext |= sub(\"S-0002 asked: 問い 1（line）\"; \"S-0002 asked: {n: 1, kind: line}\")'" 'andon dispatcher drain --context 2>/dev/null'
   grep -qF 'FAIL hk-old-news: 待ちの通知を Stop で届ける。kind の型で読めず、detail の JSON のまま描いた通知がある' <<<"$jout" || die "hooks: 問いの通知を JSON のまま描くフックで hk-old-news が落ちない（照らす条件 hk-old-news 1。$jrc）: $jout"
-  hkold "$hkdrain | jq -c '.hookSpecificOutput.additionalContext |= sub(\"問い 2（users）\"; \"問い 2（line）\")'" 'andon dispatcher drain --context 2>/dev/null'
+  hkold "$hkdrain | jq -c '.hookSpecificOutput.additionalContext |= sub(\"S-0002 asked: 問い 1（line）\"; \"S-0002 asked: 問い 1（users）\")'" 'andon dispatcher drain --context 2>/dev/null'
   grep -qF 'FAIL hk-old-news: 待ちの通知を Stop で届ける。届けた <news> の文が、前のバージョンの文と違う' <<<"$jout" || die "hooks: 問いの種類を違えて描くフックで hk-old-news が落ちない（照らす条件 hk-old-news 2。$jrc）: $jout"
   hkold "in=\$(cat); case \"\$in\" in *p-next*) exit 0 ;; esac; printf '%s' \"\$in\" | $hkdrain" 'andon dispatcher drain --context 2>/dev/null'
   grep -qF 'FAIL hk-old-news: 前の turn に渡した通知を Stop で届け直す。届けた <news> の文が、前のバージョンの文と違う' <<<"$jout" || die "hooks: 前の turn の通知を届け直さないフックで hk-old-news が落ちない（照らす条件 hk-old-news 3。$jrc）: $jout"

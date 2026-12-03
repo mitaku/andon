@@ -30,3 +30,4 @@
 {"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"memory","detail":{"count":120,"line":100}}
 {"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"idle","detail":{"fired":["triage"],"free":2,"lint":3,"unstarted":["S-0001"]}}
 {"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"version","detail":{"count":50,"line":50,"repo":"example.com/sample/site","tag":"v0.0.40"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"asked","detail":{"kind":"line","n":1,"question":"本番のデータを消してよいか"}}
