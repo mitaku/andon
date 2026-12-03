@@ -207,13 +207,13 @@ func (r *reader) unreadPages(wiki string, read map[string]*pageAcc) []string {
 	if wiki == "" {
 		return nil
 	}
-	if _, ok := r.stat(wiki); !ok {
+	if !r.isDir(wiki) {
 		return nil
 	}
 	out := []string{}
 	for _, layer := range []string{"entities", "topics"} {
 		root := filepath.Join(wiki, layer)
-		if _, ok := r.stat(root); !ok {
+		if !r.isDir(root) {
 			continue
 		}
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -239,16 +239,16 @@ func (r *reader) unreadPages(wiki string, read map[string]*pageAcc) []string {
 	return out
 }
 
-// stat は置き場が在るディレクトリか。無ければ黙って false、ほかの理由で見られなければ飛ばした記録に出して false。
-func (r *reader) stat(dir string) (fs.FileInfo, bool) {
+// isDir は置き場が在るディレクトリか。無ければ黙って false、ほかの理由で見られなければ飛ばした記録に出して false。
+func (r *reader) isDir(dir string) bool {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			r.skip("wiki", 0, "置き場を見られない（%s）", pathErr(err))
 		}
-		return nil, false
+		return false
 	}
-	return fi, fi.IsDir()
+	return fi.IsDir()
 }
 
 // knowledgeTable は知識の節。

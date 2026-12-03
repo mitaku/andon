@@ -80,9 +80,10 @@ func (f *retryFixture) term(addr, state, msg string, at time.Duration, unsent bo
 	}
 }
 
-func (f *retryFixture) screen(addr, body string) {
+// screen は fixture の担当 t42 の画面を置く。
+func (f *retryFixture) screen(body string) {
 	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.d, addr+".screen"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(f.d, "t42.screen"), []byte(body), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -173,7 +174,7 @@ func TestRetryWorkerNotProvider(t *testing.T) {
 	} {
 		f := newRetry(t)
 		f.term("t42", c.state, c.msg, 0, false)
-		f.screen("t42", c.screen)
+		f.screen(c.screen)
 		if got := f.at(30*time.Minute, ""); got != nil {
 			t.Errorf("%s %q: 打った: %q", c.state, c.msg, got)
 		}
@@ -191,7 +192,7 @@ func TestRetryWorkerNotProvider(t *testing.T) {
 	// Codex は msg を出さないので画面で見分ける（実測の文）
 	f := newRetry(t)
 	f.term("t42", "error", "", 0, false)
-	f.screen("t42", "› hello\n■ We’re currently experiencing high demand, which may cause temporary errors.\n")
+	f.screen("› hello\n■ We’re currently experiencing high demand, which may cause temporary errors.\n")
 	f.at(0, "")
 	if got := f.at(time.Minute, ""); len(got) != 1 || got[0] != resend {
 		t.Fatalf("Codex の切断に打っていない: %q", got)
@@ -243,13 +244,13 @@ func TestWorkingMoving(t *testing.T) {
 	f := newRetry(t)
 	f.term("t42", "working", "go test を回す", 0, false)
 	for i, m := range []time.Duration{1, 10, 19, 28, 37, 46} {
-		f.screen("t42", fmt.Sprintf("✻ Working… (%dm)\n%s", m, strings.Repeat("Edit x.go\n", i+1)))
+		f.screen(fmt.Sprintf("✻ Working… (%dm)\n%s", m, strings.Repeat("Edit x.go\n", i+1)))
 		f.at(m*time.Minute, "")
 	}
 	if k := f.kinds(); len(k) != 0 {
 		t.Fatalf("進んでいる担当に stalled を届けた: %q", k)
 	}
-	f.screen("t42", "✻ Working… (60m)\n"+strings.Repeat("Edit x.go\n", 6))
+	f.screen("✻ Working… (60m)\n" + strings.Repeat("Edit x.go\n", 6))
 	f.at(60*time.Minute, "")
 	if k := f.kinds(); len(k) != 0 {
 		t.Fatalf("動いて 20 分たたないのに: %q", k)

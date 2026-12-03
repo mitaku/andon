@@ -313,7 +313,7 @@ func (p *project) triageOpen() bool {
 // idleLint は kanban lint --json を打ち、problem が1件以上あって、前に知らせた結果と違えば件数を返す（決めたこと 12）。
 // 知らせた結果の印を cur に書き、problem が 0 件なら印を消す。打てない・読めないときはログに1行で 0。
 func (p *project) idleLint(cur *Idle) int {
-	out, _, err := run(p.l.Root, append([]string{"KANBAN_ROOT=" + p.l.Root}, p.l.Env...), "", ledger.CLI, "lint", "--json")
+	out, _, err := run(p.l.Root, append([]string{"KANBAN_ROOT=" + p.l.Root}, p.l.Env...), ledger.CLI, "lint", "--json")
 	var v struct {
 		OK       *bool    `json:"ok"`
 		Problems []string `json:"problems"`

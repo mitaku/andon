@@ -9,7 +9,7 @@ import (
 // TestBeforeAfterSkipsCarried は ADR-0068 決めたこと 8: 取り込みの形の head で前の判定を引き継いだ記録（carried_from のある記録）を、
 // andon retro collect の差し戻しの率に数えない。数えないのは印のある記録だけ。
 func TestBeforeAfterSkipsCarried(t *testing.T) {
-	root, _ := baKanban(t, 12, 10)
+	root := baKanban(t, 12, 10)
 	gates := filepath.Join(root, "kanban", "issues", "A-0401", "library", "gate")
 	write(t, filepath.Join(gates, strings.Repeat("b", 40)+".json"),
 		`{"head":"`+strings.Repeat("b", 40)+`","at":"2026-01-01T00:00:00Z","tier":"B","decision":"fix","reasons":["x"],"merged":false,"carried_from":"`+strings.Repeat("a", 40)+`"}`)

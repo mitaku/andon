@@ -42,8 +42,9 @@ func encode(t *testing.T, v any) []byte {
 	return b
 }
 
-func setResourceAttr(m map[string]any, listKey, key string, val any) {
-	res := m[listKey].([]any)[0].(map[string]any)["resource"].(map[string]any)
+// setResourceAttr はトレース（resourceSpans）の最初の resource の属性 key を val に変える。val が nil なら消す。
+func setResourceAttr(m map[string]any, key string, val any) {
+	res := m["resourceSpans"].([]any)[0].(map[string]any)["resource"].(map[string]any)
 	var out []any
 	for _, a := range res["attributes"].([]any) {
 		if a.(map[string]any)["key"] != key {
@@ -212,8 +213,8 @@ func TestReceiveSplitsResources(t *testing.T) {
 	c := newCell(t)
 	a := sample(t, "traces.json")
 	b := sample(t, "traces.json")
-	setResourceAttr(b, "resourceSpans", "andon.issue", nil)
-	setResourceAttr(b, "resourceSpans", "andon.role", "chief-of-staff")
+	setResourceAttr(b, "andon.issue", nil)
+	setResourceAttr(b, "andon.role", "chief-of-staff")
 	in := map[string]any{"resourceSpans": append(a["resourceSpans"].([]any), b["resourceSpans"].([]any)...)}
 	if got := c.post(t, "/v1/traces", "application/json; charset=utf-8", encode(t, in)); got != http.StatusOK {
 		t.Fatalf("POST が %d", got)
@@ -323,13 +324,13 @@ func TestReceiveDropsBadAttributes(t *testing.T) {
 		name string
 		edit func(m map[string]any)
 	}{
-		{"andon.issue が ../x", func(m map[string]any) { setResourceAttr(m, "resourceSpans", "andon.issue", "../x") }},
-		{"andon.project が無い", func(m map[string]any) { setResourceAttr(m, "resourceSpans", "andon.project", nil) }},
-		{"andon.project が ..", func(m map[string]any) { setResourceAttr(m, "resourceSpans", "andon.project", "..") }},
-		{"andon.role が無い", func(m map[string]any) { setResourceAttr(m, "resourceSpans", "andon.role", nil) }},
+		{"andon.issue が ../x", func(m map[string]any) { setResourceAttr(m, "andon.issue", "../x") }},
+		{"andon.project が無い", func(m map[string]any) { setResourceAttr(m, "andon.project", nil) }},
+		{"andon.project が ..", func(m map[string]any) { setResourceAttr(m, "andon.project", "..") }},
+		{"andon.role が無い", func(m map[string]any) { setResourceAttr(m, "andon.role", nil) }},
 		{"andon.role が ../../x", func(m map[string]any) {
-			setResourceAttr(m, "resourceSpans", "andon.issue", nil)
-			setResourceAttr(m, "resourceSpans", "andon.role", "../../x")
+			setResourceAttr(m, "andon.issue", nil)
+			setResourceAttr(m, "andon.role", "../../x")
 		}},
 	}
 	for i, s := range steps {

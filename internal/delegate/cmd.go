@@ -121,13 +121,13 @@ func run(sub string, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		kanbanRoot := filepath.Join(ws, "projects", slug)
-		err = change(ws, slug, today, stdout, stderr, func(f *File) (string, error) {
+		err = change(ws, slug, stdout, func(f *File) (string, error) {
 			return add(f, sub, pos[0], pos[1], opt["--evidence"], opt["--until"], today, issues, func(id string) (string, error) {
 				return issueStatus(kanbanRoot, id)
 			})
 		})
 	case sub == "revoke" && len(pos) == 1 && opt["--reason"] != "" && opt["--evidence"] == "" && opt["--until"] == "" && !withIssues:
-		err = change(ws, slug, today, stdout, stderr, func(f *File) (string, error) {
+		err = change(ws, slug, stdout, func(f *File) (string, error) {
 			return revoke(f, pos[0], opt["--reason"], today)
 		})
 	default:
@@ -201,7 +201,7 @@ func AgentTerminal(why string) error {
 // HEAD を最後に変えたのが owner でなければ打たない（owner でない変更をオーナーの commit で信じられる形にしない）。
 // commit の author と committer は andon.toml の owner（名前は HEAD の project.json を最後に変えた owner の commit のもの）。
 // 端末の git の user は使わない（セルではエージェントの名前で、読み手が無委譲として読む）。
-func change(ws, slug, today string, stdout, stderr io.Writer, f func(*File) (string, error)) error {
+func change(ws, slug string, stdout io.Writer, f func(*File) (string, error)) error {
 	if err := AgentTerminal("委譲を書くのはオーナーだけ"); err != nil {
 		return err
 	}

@@ -35,13 +35,14 @@ func newEstimate(t *testing.T) *estimateFixture {
 	f := &estimateFixture{t: t, t0: time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)}
 	f.p = &project{c: &Dispatcher{Log: os.Stderr}, l: ledger.At(root), st: st}
 	f.p.tasks = []ledger.Issue{{"id": "S-7", "status": "doing", "agent": "t7", "profile": "claude", "estimate": "small"}}
-	f.row(0, "t5", "S-7", map[string]any{"estimate": "small"})
-	f.row(0, "t5", "S-7", map[string]any{"status": "doing"})
+	f.row(0, "t5", map[string]any{"estimate": "small"})
+	f.row(0, "t5", map[string]any{"status": "doing"})
 	return f
 }
 
-func (f *estimateFixture) row(min int, by, id string, change map[string]any) {
-	f.p.rows = append(f.p.rows, ledger.Row{At: f.at(min).Format(time.RFC3339), By: "terminal:" + by, ID: id, Change: change})
+// row は fixture の唯一の課題 S-7 の記録を足す。
+func (f *estimateFixture) row(min int, by string, change map[string]any) {
+	f.p.rows = append(f.p.rows, ledger.Row{At: f.at(min).Format(time.RFC3339), By: "terminal:" + by, ID: "S-7", Change: change})
 }
 
 func (f *estimateFixture) at(min int) time.Time { return f.t0.Add(time.Duration(min) * time.Minute) }
@@ -125,7 +126,7 @@ func TestEstimateRecountOnChange(t *testing.T) {
 		t.Fatalf("小の 1 倍: %d", got)
 	}
 	f.p.tasks[0]["estimate"] = "medium"
-	f.row(40, "t5", "S-7", map[string]any{"estimate": "medium"})
+	f.row(40, "t5", map[string]any{"estimate": "medium"})
 	if got := f.round(45); got != 0 {
 		t.Fatalf("中の 1 倍を超える前に積んだ: %d", got)
 	}
@@ -155,7 +156,7 @@ func TestEstimateFirstSight(t *testing.T) {
 func TestEstimateSkips(t *testing.T) {
 	for name, edit := range map[string]func(f *estimateFixture){
 		"見込み無し":          func(f *estimateFixture) { delete(f.p.tasks[0], "estimate"); f.p.rows = f.p.rows[1:] },
-		"担当が書いた見込み":      func(f *estimateFixture) { f.row(1, "t7", "S-7", map[string]any{"estimate": "small"}) },
+		"担当が書いた見込み":      func(f *estimateFixture) { f.row(1, "t7", map[string]any{"estimate": "small"}) },
 		"知らない値":          func(f *estimateFixture) { f.p.tasks[0]["estimate"] = "中" },
 		"レビュアー":          func(f *estimateFixture) { f.p.tasks[0]["parent"] = "S-6"; f.p.tasks[0]["profile"] = "codex-review" },
 		"Chief Engineer": func(f *estimateFixture) { f.p.tasks[0]["profile"] = "chief-engineer" },
@@ -163,7 +164,7 @@ func TestEstimateSkips(t *testing.T) {
 		"review にいる":     func(f *estimateFixture) { f.p.tasks[0]["status"] = "review" },
 		"前の Chief of Staff が受けた課題": func(f *estimateFixture) {
 			f.p.rows = append([]ledger.Row{{At: f.at(0).Format(time.RFC3339), By: "terminal:t3", Config: map[string]any{"chief_of_staff": "t3"}}}, f.p.rows...)
-			f.row(0, "t3", "S-7", map[string]any{"agent": "t3"})
+			f.row(0, "t3", map[string]any{"agent": "t3"})
 			f.p.rows = append(f.p.rows, ledger.Row{At: f.at(1).Format(time.RFC3339), By: "terminal:t5", Config: map[string]any{"chief_of_staff": "t5"}})
 			f.p.tasks[0]["agent"] = "t3"
 		},
@@ -180,7 +181,7 @@ func TestEstimateExcludesGone(t *testing.T) {
 	f := newEstimate(t)
 	f.p.sawGone("S-7", "t7", f.at(10))
 	f.p.sawGone("S-7", "t7", f.at(12))
-	f.row(30, "t5", "S-7", map[string]any{"agent": "t8"})
+	f.row(30, "t5", map[string]any{"agent": "t8"})
 	if got := f.round(45); got != 0 {
 		t.Fatalf("死んでいた区間を実働に数えた: 段 %d", got)
 	}

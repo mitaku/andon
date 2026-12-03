@@ -18,15 +18,15 @@ func spansOf(m map[string]any) []any {
 	return scope["spans"].([]any)
 }
 
-func attrValue(list []any, key string) (string, bool) {
+func attrValue(list []any, key string) string {
 	for _, a := range list {
 		kv := a.(map[string]any)
 		if kv["key"] == key {
 			s, _ := kv["value"].(map[string]any)["stringValue"].(string)
-			return s, true
+			return s
 		}
 	}
-	return "", false
+	return ""
 }
 
 // ADR-0060 決めたこと 19: resource に andon. の属性の無い Codex のトレースは、全部の span が同じ andon. の属性
@@ -50,12 +50,12 @@ func TestReceiveCodexTraceSpanAttributes(t *testing.T) {
 	}
 	res := lines[0]["resourceSpans"].([]any)[0].(map[string]any)["resource"].(map[string]any)["attributes"].([]any)
 	for k, v := range map[string]string{"andon.project": "sample-site", "andon.issue": "S-0002", "andon.role": "reviewer", "service.name": "codex_cli_rs"} {
-		if got, _ := attrValue(res, k); got != v {
+		if got := attrValue(res, k); got != v {
 			t.Errorf("resource の %s が %q（%q のはず）", k, got, v)
 		}
 	}
 	for _, sp := range spansOf(lines[0]) {
-		if got, _ := attrValue(sp.(map[string]any)["attributes"].([]any), "andon.issue"); got != "S-0002" {
+		if got := attrValue(sp.(map[string]any)["attributes"].([]any), "andon.issue"); got != "S-0002" {
 			t.Errorf("span の andon.issue が %q（span の属性は残す）", got)
 		}
 	}
@@ -119,8 +119,8 @@ func TestReceiveCodexTraceResourceWins(t *testing.T) {
 	c := newCell(t)
 	in := sample(t, "codex-traces.json")
 	for _, k := range []string{"andon.project", "andon.issue", "andon.role"} {
-		v, _ := attrValue(spansOf(in)[0].(map[string]any)["attributes"].([]any), k)
-		setResourceAttr(in, "resourceSpans", k, v)
+		v := attrValue(spansOf(in)[0].(map[string]any)["attributes"].([]any), k)
+		setResourceAttr(in, k, v)
 	}
 	if got := c.post(t, "/v1/traces", "application/json", encode(t, in)); got != http.StatusOK {
 		t.Fatalf("POST が %d", got)

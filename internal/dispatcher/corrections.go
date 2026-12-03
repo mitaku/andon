@@ -305,7 +305,7 @@ func (p *project) collectCorrections(id string, t ledger.Issue, qs []QA) ([]any,
 		if !ok {
 			return nil, fmt.Errorf("report.json の pr が読めない: %s", rep.PR)
 		}
-		out, _, err := run("", nil, "", "gh", "pr", "view", number, "--repo", owner+"/"+name, "--json", "state,commits,comments,reviews")
+		out, _, err := run("", nil, "gh", "pr", "view", number, "--repo", owner+"/"+name, "--json", "state,commits,comments,reviews")
 		if err != nil {
 			return nil, err
 		}
@@ -313,7 +313,7 @@ func (p *project) collectCorrections(id string, t ledger.Issue, qs []QA) ([]any,
 		if err := json.Unmarshal([]byte(out), pr); err != nil {
 			return nil, fmt.Errorf("gh pr view の出力が読めない: %v", err)
 		}
-		out, _, err = run("", nil, "", "gh", "api", "--paginate", "--slurp", "repos/"+owner+"/"+name+"/pulls/"+number+"/comments")
+		out, _, err = run("", nil, "gh", "api", "--paginate", "--slurp", "repos/"+owner+"/"+name+"/pulls/"+number+"/comments")
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +329,7 @@ func (p *project) collectCorrections(id string, t ledger.Issue, qs []QA) ([]any,
 		}
 		kept := humans[:0]
 		for _, h := range humans {
-			out, _, err := run("", nil, "", "gh", "api", "repos/"+owner+"/"+name+"/commits/"+h.Sha)
+			out, _, err := run("", nil, "gh", "api", "repos/"+owner+"/"+name+"/commits/"+h.Sha)
 			if err != nil {
 				return nil, err
 			}

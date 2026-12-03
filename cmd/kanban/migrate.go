@@ -63,7 +63,7 @@ func cmdMigrate(e env, a args) error {
 	var moved map[string]string
 	err = lockIn(old, lockWait, func() error {
 		var err error
-		moved, err = migrateIn(root, old)
+		moved, err = migrateIn(old)
 		return err
 	})
 	if err != nil {
@@ -131,7 +131,7 @@ func cmdMigrate(e env, a args) error {
 	return nil
 }
 
-func migrateIn(root, old string) (map[string]string, error) {
+func migrateIn(old string) (map[string]string, error) {
 	cfgFile := filepath.Join(old, "config.yaml")
 	cfg, err := readDoc(cfgFile)
 	if err != nil {

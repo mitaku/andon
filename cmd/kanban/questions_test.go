@@ -14,9 +14,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-func questionsOf(t *testing.T, root, id string) []map[string]any {
+// questionsOf reads the questions of W-0001.
+func questionsOf(t *testing.T, root string) []map[string]any {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(taskDir(root, id), "questions.yaml"))
+	data, err := os.ReadFile(filepath.Join(taskDir(root, "W-0001"), "questions.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +40,12 @@ func questionLog(t *testing.T, root string) []string {
 	return out
 }
 
-func kanbanIn(t *testing.T, cwd, stdin string, argv ...string) string {
+func kanbanIn(t *testing.T, cwd, stdin string, argv ...string) {
 	t.Helper()
 	var out, errb bytes.Buffer
 	if code := run(argv, cwd, strings.NewReader(stdin), &out, &errb); code != 0 {
 		t.Fatalf("kanban %v: exit %d: %s", argv, code, errb.String())
 	}
-	return out.String()
 }
 
 // A scope question (ADR-0006: which candidates a fix task should fix) is kept with its kind, and lint takes it.
@@ -55,7 +55,7 @@ func TestAskKindScope(t *testing.T) {
 	if got := kanban(t, root, "ask", "W-0001", "Three typos, not one. Which to fix?", "--kind", "scope"); got != "W-0001#1\n" {
 		t.Fatalf("ask: %q", got)
 	}
-	if q := questionsOf(t, root, "W-0001"); len(q) != 1 || q[0]["kind"] != "scope" || q[0]["status"] != "open" {
+	if q := questionsOf(t, root); len(q) != 1 || q[0]["kind"] != "scope" || q[0]["status"] != "open" {
 		t.Fatalf("after ask: %v", q)
 	}
 	kanban(t, root, "lint")
@@ -71,7 +71,7 @@ func TestQuestionLifecycle(t *testing.T) {
 	kanbanFails(t, root, "", "ask", "W-0001", "x", "--kind", "money")
 	kanbanFails(t, root, "", "ask", "W-0001", "  ")
 	kanbanFails(t, root, "", "ask", "W-0009", "x")
-	q := questionsOf(t, root, "W-0001")
+	q := questionsOf(t, root)
 	if len(q) != 1 || q[0]["n"] != 1 || q[0]["status"] != "open" || q[0]["kind"] != "business" || q[0]["asked"] != "2026-11-02T08:00:00Z" || q[0]["askedBy"] != "terminal:t3" {
 		t.Fatalf("after ask: %v", q)
 	}
@@ -101,7 +101,7 @@ func TestQuestionLifecycle(t *testing.T) {
 	if got := kanban(t, root, "questions"); got != "(no questions)\n" {
 		t.Fatalf("questions after received: %q", got)
 	}
-	q1 := questionsOf(t, root, "W-0001")[0]
+	q1 := questionsOf(t, root)[0]
 	if q1["status"] != "received" || q1["answered"] != "2026-11-02T11:00:00Z" || q1["answeredBy"] != "terminal:t2" || q1["received"] != "2026-11-02T11:00:00Z" {
 		t.Fatalf("after received: %v", q1)
 	}
@@ -166,7 +166,7 @@ func TestAnswerDecidedBy(t *testing.T) {
 	kanban(t, root, "answer", "--decided-by", "machine", "--", "W-0001#6", "-gate closed it")
 	kanban(t, root, "answer", "W-0001#7", "-はい")
 	want := map[int]string{1: "owner", 2: "chief-of-staff", 3: "machine", 4: "", 5: "owner", 6: "machine", 7: ""}
-	for _, q := range questionsOf(t, root, "W-0001") {
+	for _, q := range questionsOf(t, root) {
 		n := q["n"].(int)
 		got, has := q["decidedBy"]
 		if w := want[n]; (w == "") == has || (has && got != w) {
@@ -177,7 +177,7 @@ func TestAnswerDecidedBy(t *testing.T) {
 		}
 	}
 	for i, a := range map[int]string{4: "-d --starts with dashes", 5: "-gate closed it", 6: "-はい"} {
-		if q := questionsOf(t, root, "W-0001")[i]; q["answer"] != a {
+		if q := questionsOf(t, root)[i]; q["answer"] != a {
 			t.Errorf("#%d answer = %v, want %q", i+1, q["answer"], a)
 		}
 	}
@@ -310,7 +310,7 @@ func TestConcurrentAsksGetDifferentNumbers(t *testing.T) {
 	if len(slices.Compact(slices.Clone(outs))) != 10 || slices.Contains(codes, 1) {
 		t.Fatalf("asks: %v %v", codes, outs)
 	}
-	if q := questionsOf(t, root, "W-0001"); len(q) != 10 {
+	if q := questionsOf(t, root); len(q) != 10 {
 		t.Fatalf("questions.yaml has %d", len(q))
 	}
 }

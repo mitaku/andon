@@ -416,8 +416,8 @@ func (p *project) reportPath(id string) string {
 
 func now() string { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
 
-func run(dir string, env []string, stdin string, name string, args ...string) (string, int, error) {
-	out, _, code, err := runStderr(dir, env, stdin, name, args...)
+func run(dir string, env []string, name string, args ...string) (string, int, error) {
+	out, _, code, err := runStderr(dir, env, "", name, args...)
 	return out, code, err
 }
 
@@ -452,8 +452,8 @@ type runError struct {
 
 func (e *runError) Error() string { return e.msg }
 
-func (p *project) andon(stdin string, args ...string) (string, int, error) {
-	out, _, code, err := p.andonStderr(stdin, args...)
+func (p *project) andon(args ...string) (string, int, error) {
+	out, _, code, err := p.andonStderr("", args...)
 	return out, code, err
 }
 
@@ -463,7 +463,7 @@ func (p *project) andonStderr(stdin string, args ...string) (string, string, int
 }
 
 func prHead(pr string) (string, error) {
-	out, _, err := run("", nil, "", "gh", "pr", "view", pr, "--json", "headRefOid", "-q", ".headRefOid")
+	out, _, err := run("", nil, "gh", "pr", "view", pr, "--json", "headRefOid", "-q", ".headRefOid")
 	sha := strings.TrimSpace(out)
 	if err != nil || !contract.IsSHA(sha) {
 		return "", fmt.Errorf("PR の head が読めない: %s", pr)
@@ -474,7 +474,7 @@ func prHead(pr string) (string, error) {
 func repoDir(repo string) (string, error) {
 	root := os.Getenv("GHQ_ROOT")
 	if root == "" {
-		out, _, err := run("", nil, "", "ghq", "root")
+		out, _, err := run("", nil, "ghq", "root")
 		if err != nil {
 			return "", errors.New("GHQ_ROOT が無い")
 		}

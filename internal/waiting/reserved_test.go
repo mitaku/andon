@@ -26,13 +26,13 @@ func TestReserved(t *testing.T) {
 	at := func(id string) { f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`) }
 	approve := func(id string, keys ...string) {
 		f.issue(id, "review", append([]string{"profile: claude"}, keys...)...)
-		f.report(id, head)
+		f.report(id)
 		f.gate(id, head, "2026-11-21T03:10:00Z", "approve", false)
 		at(id)
 	}
 	// 1. gate の問い（needs_human）にオーナーが予約した → 行は残り、予約済み・列で順を待っている
 	f.issue("S-0001", "review", "profile: claude")
-	f.report("S-0001", head)
+	f.report("S-0001")
 	f.questions("S-0001", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0001", 1, head)
 	f.gate("S-0001", head, "2026-11-21T03:59:00Z", "needs_human", false)
@@ -48,7 +48,7 @@ func TestReserved(t *testing.T) {
 	f.reserved("S-0004", `{"at": `)
 	// 5. doing に戻った課題に残った古い控え → working
 	f.issue("S-0005", "doing", "profile: claude")
-	f.report("S-0005", head)
+	f.report("S-0005")
 	f.reserved("S-0005", `{"at": "2026-11-21T05:00:00Z"}`)
 	// 6. dispatcher が自分でマージする approve（予約していなければ行が無い）でも、控えがあれば行を出して予約済みに数える
 	approve("S-0006", "merge: auto")
@@ -64,25 +64,25 @@ func TestReserved(t *testing.T) {
 	f.reserved("S-0008", `{"at": "2026-11-21T05:03:00Z"}`)
 	// 9. Chief Engineer の文書の PR（枠には数えない）。時差つきの時刻は UTC に直す。知らない待つものは落とす
 	f.issue("S-0009", "review", "profile: chief-engineer")
-	f.report("S-0009", head)
+	f.report("S-0009")
 	at("S-0009")
 	f.reserved("S-0009", `{"at": "2026-11-21T14:04:00+09:00", "waiting": "later"}`)
 	// 10. 予約していない動いている課題
 	f.issue("S-0011", "doing", "profile: claude")
 	// 11. 取り込んだ head を gate がまだ判定していない（今の head の記録も問いも無い）→ 行を出して予約済み。待っているのは予約の時刻から
 	f.issue("S-0012", "review", "profile: claude")
-	f.report("S-0012", head)
+	f.report("S-0012")
 	at("S-0012")
 	f.reserved("S-0012", `{"at": "2026-11-21T05:05:00Z", "waiting": "checks"}`)
 	// 12. マージ済みの gate の記録に残った控え → 行は出さず、予約済みにも数えない（前と同じく working）
 	f.issue("S-0013", "review", "profile: claude")
-	f.report("S-0013", head)
+	f.report("S-0013")
 	f.gate("S-0013", head, "2026-11-21T03:10:00Z", "approve", true)
 	at("S-0013")
 	f.reserved("S-0013", `{"at": "2026-11-21T05:06:00Z"}`)
 	// 13. 控えの無い、gate がまだ判定していない review の課題 → 行は出さない（今までどおり working）
 	f.issue("S-0014", "review", "profile: claude")
-	f.report("S-0014", head)
+	f.report("S-0014")
 	at("S-0014")
 	r := f.read()
 

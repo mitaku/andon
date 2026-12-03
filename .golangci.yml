@@ -8,6 +8,8 @@ linters:
   enable:
     # `//nolint` には linter の名前と理由を書かせ、効いていない `//nolint` を落とす
     - nolintlint
+    # export しない関数の、使われない引数と戻り値・いつも同じ値を受ける引数を落とす（テストの補助も見る）
+    - unparam
   settings:
     nolintlint:
       require-explanation: true
