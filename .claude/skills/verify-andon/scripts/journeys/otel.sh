@@ -162,6 +162,37 @@ for want in brief_wiki gaps; do
 done
 [ "$fails" = 0 ] || exit 1
 
+# ot-trace-codex: 当てたあとに Codex のプロファイルで起動した課題の置き場の traces.jsonl から、打たれたプロンプトのターン（turn/start の span のうち
+# rpc.request_id が temporary- で始まらないもの。同じ trace と span の id は 1 つに数える）を数え、1 つ以上ある最初の課題で、当てたパッケージの
+# andon issue trace <その課題> --json に同じ数のプロンプト 1 つ分（kind interaction・名前 turn/start）が出て、どれも下にターンの span を持つ
+# （summary.spans が 2 以上）ことを見る（読むだけ）。そういう課題が無ければ note にして ok にしない
+cxk= cxid= cxn=0 cxslug=
+while IFS=$'\t' read -r kanban id _; do
+  [ -n "$id" ] || continue
+  slug=$(basename "$(dirname "$kanban")")
+  n=$(jq -rR 'fromjson? | .resourceSpans[]?.scopeSpans[]?.spans[]? | select(.name? == "turn/start")
+    | select(((.attributes // []) | map(select(.key == "rpc.request_id")) | .[0].value.stringValue // "") | startswith("temporary-") | not)
+    | "\(.traceId)/\(.spanId)"' "$root/$slug/issues/$id/traces.jsonl" 2>/dev/null | sort -u | grep -c . || true)
+  if [ "${n:-0}" -gt 0 ]; then cxk=$kanban cxid=$id cxn=$n cxslug=$slug; break; fi
+done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
+  since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex")) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
+if [ -z "$cxid" ]; then
+  echo "note ot-trace-codex: 当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン（turn/start）がまだ無い。Codex のターンをプロンプトとして木に入れることは確かめていない"
+else
+  np= nb=
+  read -r np nb < <(cd "$(dirname "$cxk")" && KANBAN_ROOT=$(dirname "$cxk") "$pkg/bin/andon" issue trace "$cxid" --json 2>/dev/null \
+    | jq -r '[.. | objects | select(.kind? == "interaction" and .name? == "turn/start")] | [length, (map(select((.summary.spans // 0) < 2)) | length)] | @tsv' 2>/dev/null) || true
+  echo "-- ot-trace-codex: $cxslug/$cxid の置き場の記録の打たれたプロンプトのターン $cxn・andon issue trace --json のプロンプト（turn/start）${np:-読めない}・下にターンの span の無いもの ${nb:-?}"
+  if [ "${np:-x}" != "$cxn" ]; then
+    fail "ot-trace-codex: 課題 $cxid の置き場の記録に打たれたプロンプトのターンが $cxn あるのに、andon issue trace --json のプロンプトが ${np:-読めない}"
+  elif [ "${nb:-x}" != 0 ]; then
+    fail "ot-trace-codex: 課題 $cxid の andon issue trace --json に、下にターンの span の無いプロンプトが ${nb:-?} ある"
+  else
+    ok "ot-trace-codex: 課題 $cxid の Codex のターン $cxn 個が、プロンプト 1 つ分として下のターンの span ごと木に入る"
+  fi
+fi
+[ "$fails" = 0 ] || exit 1
+
 # ot-breakdown: 当てたあとに片付いた Claude Code の担当の課題の結果の記録の内訳を比べる（ADR-0060 受け入れ条件 16。判定は scripts/breakdown.sh）
 . "$(dirname "$0")/../breakdown.sh"
 breakdown_check

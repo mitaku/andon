@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,17 +32,31 @@ type span struct {
 	status int // OTLP の status.code（2 が ERROR）
 }
 
-// kindOf は span の名前から節の種類を決める（Claude Code の span の名前。ほかは span）。
-func kindOf(name string) string {
-	switch name {
+// codexTurn は Codex のターンの始まりの span の名前（app-server の JSON-RPC の turn/start）。そのターンの span は全部この根の下に入る。
+const codexTurn = "turn/start"
+
+// kindOf は span から節の種類を決める（Claude Code の span の名前と、Codex のプロンプト 1 つ分。ほかは span）。
+func kindOf(sp *span) string {
+	switch sp.name {
 	case "claude_code.interaction":
 		return KindInteraction
+	case codexTurn:
+		if codexPrompt(sp) {
+			return KindInteraction
+		}
 	case "claude_code.llm_request":
 		return KindLLM
 	case "claude_code.tool":
 		return KindTool
 	}
 	return KindSpan
+}
+
+// codexPrompt は Codex の turn/start がプロンプト 1 つ分か。Codex の端末が一時のスレッドで自分で打つターン
+// （rpc.request_id が temporary- で始まる。Codex v0.166.0 の記録で、起動ごとに 1 回）は、打たれたプロンプトでないので外す。
+func codexPrompt(sp *span) bool {
+	id, _ := sp.attrs["rpc.request_id"].(string)
+	return !strings.HasPrefix(id, "temporary-")
 }
 
 // attach は課題 id のハーネスの記録を読み、根の span（プロンプト 1 つ分）を起動の下に入れる。
@@ -291,7 +306,7 @@ func anyValue(v any) any {
 func tree(spans []*span) []*Node {
 	nodes := map[string]*Node{}
 	for _, sp := range spans {
-		nodes[sp.trace+"/"+sp.id] = &Node{Kind: kindOf(sp.name), Name: sp.name, Start: tp(sp.start), End: tp(sp.end), Attrs: sp.attrs, span: sp}
+		nodes[sp.trace+"/"+sp.id] = &Node{Kind: kindOf(sp), Name: sp.name, Start: tp(sp.start), End: tp(sp.end), Attrs: sp.attrs, span: sp}
 	}
 	var roots []*Node
 	parent := map[*Node]*Node{}
@@ -329,6 +344,29 @@ func tree(spans []*span) []*Node {
 		roots = append(roots, n)
 		mark(n)
 	}
+	// Codex のターンの span は全部、同じ trace の turn/start の下に入る。親の届いていない span（親がまだ終わっていないターンの途中か、
+	// 端末が落ちて親が送られなかったターン）は、ターンの根の下に入れ、そのプロンプト 1 つ分は閉じていない（続いている）とする。
+	turns := map[string]*Node{}
+	for _, r := range roots {
+		if r.Kind == KindInteraction && r.span.name == codexTurn {
+			turns[r.span.trace] = r
+		}
+	}
+	open := map[*Node]bool{}
+	if len(turns) > 0 {
+		kept := make([]*Node, 0, len(roots))
+		for _, r := range roots {
+			if p := turns[r.span.trace]; p != nil && p != r {
+				p.Children = append(p.Children, r)
+				if r.span.parent != "" {
+					open[p] = true
+				}
+				continue
+			}
+			kept = append(kept, r)
+		}
+		roots = kept
+	}
 	var walk func(n *Node, seen map[*Node]bool) Summary
 	walk = func(n *Node, seen map[*Node]bool) Summary {
 		var s Summary
@@ -341,6 +379,14 @@ func tree(spans []*span) []*Node {
 		for _, c := range n.Children {
 			s.add(walk(c, seen))
 		}
+		// Codex の turn/start は要求を受けた間だけの span で、ターンの span はその下で後まで続く。プロンプト 1 つ分の終わりは下の最後の終わりにする
+		if n.Kind == KindInteraction && n.span.name == codexTurn {
+			if open[n] {
+				n.End = nil
+			} else {
+				n.End = tp(latest(n, *n.End, map[*Node]bool{}))
+			}
+		}
 		return s
 	}
 	for _, root := range roots {
@@ -348,6 +394,21 @@ func tree(spans []*span) []*Node {
 		root.Summary = &s
 	}
 	return roots
+}
+
+// latest は節とその下の span の終わりのうち、いちばん後のもの。
+func latest(n *Node, end time.Time, seen map[*Node]bool) time.Time {
+	if seen[n] {
+		return end
+	}
+	seen[n] = true
+	if n.End != nil && n.End.After(end) {
+		end = *n.End
+	}
+	for _, c := range n.Children {
+		end = latest(c, end, seen)
+	}
+	return end
 }
 
 // count は span 1 つ分を数える。
