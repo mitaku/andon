@@ -15,11 +15,31 @@ if [ "$n" = 0 ]; then
   echo "note 当てたあとに gate が回っていない。gt-record・gt-route は未確認。次の課題が review に入ったあとで打ち直す"
 else
   jq -c '{at, id, pr, head: .head[0:12], tier, decision, merged, reasons: (.reasons | length), checks: .github_checks.state, review: .review.state}' <<<"$recs" | sed 's/^/  | /'
-  # behind（前の PR 待ち。ADR-0067 決めたこと 8）は、理由の 1 行目が前の課題を名指す決まった文で、dispatcher はマージしない（merged が false）
-  bad=$(jq -c 'select((.decision | IN("approve", "fix", "needs_human", "behind") | not) or (.tier | IN("A", "B", "C") | not) or (.head | test("^[0-9a-f]{40}$") | not) or (.reasons | type) != "array"
-    or (.decision == "behind" and (((.reasons[0] // "") | test("^前の課題 [A-Z]+-[0-9]+ の PR がまだ main に入っていない$") | not) or .merged != false)))' <<<"$recs")
-  [ -z "$bad" ] && ok "gt-record: 当てたあとの gate $n 回は、全部が判定・レベル・head・理由の形を持つ（behind は前の課題を名指す理由が先頭で、マージしていない）" \
-    || { fail "gt-record: 形の違う gate の記録がある"; sed 's/^/  | /' <<<"$bad"; }
+  # 条件ごとに、外れた記録を理由の文つきで落とす（features/gate.md の照らす条件の表の 1 行が 1 つの条件）。
+  # behind（前の PR 待ち。ADR-0067 決めたこと 8）は、理由の 1 行目が前の課題を名指す決まった文（internal/gate の BehindReason か、
+  # 前の課題がマージされずに終わったときの PrevGoneReason。決めたこと 14）で、dispatcher はマージしない（merged が false）。
+  # 型の違う値（数の head など）で jq が止まると外れた記録を見落とすので、型を先に見る。jq が読めなければ落とす
+  f0=$fails
+  # rcheck <理由の文> <外れた記録を選ぶ jq の式>
+  rcheck() {
+    local bad
+    if ! bad=$(jq -c "select($2)" <<<"$recs" 2>&1); then
+      fail "gt-record: gate の記録を読めない（$1 を確かめられない）: $(sed -n 1p <<<"$bad")"
+    elif [ -n "$bad" ]; then
+      fail "gt-record: $1"; sed 's/^/  | /' <<<"$bad"
+    fi
+  }
+  rcheck '判定が approve・fix・needs_human・behind のどれでもない記録がある' '.decision | IN("approve", "fix", "needs_human", "behind") | not'
+  rcheck 'レベルが A・B・C のどれでもない記録がある' '.tier | IN("A", "B", "C") | not'
+  rcheck 'head が 40 桁の commit でない記録がある' '(.head | type) != "string" or (.head | test("^[0-9a-f]{40}$") | not)'
+  rcheck '理由が配列でない記録がある' '(.reasons | type) != "array"'
+  rcheck 'behind の記録の理由の 1 行目が、前の課題を名指す決まった文（PR がまだ main に入っていない・マージされずに終わった）でない' \
+    '.decision == "behind" and ((.reasons | type) != "array" or (.reasons[0] | type) != "string"
+      or (.reasons[0] | test("^前の課題 [A-Z]+-[0-9]+ (の PR がまだ main に入っていない|がマージされずに終わった)$") | not))'
+  rcheck 'behind の記録の merged が false でない（behind では dispatcher はマージしない）' '.decision == "behind" and .merged != false'
+  if [ "$fails" = "$f0" ]; then
+    ok "gt-record: 当てたあとの gate $n 回は、全部が判定・レベル・head・理由の形を持つ（behind は前の課題を名指す理由が先頭で、マージしていない）"
+  fi
 
   # gt-route: 判定が kanban に届いた（fix は担当へ、needs_human は問い、approve はマージかオーナーへ、behind は review のまま）。課題の今の status を並べる。
   # behind は問いを出さないので、その記録を名指す gate の問い（facts に「gate の記録 <パス>」）があれば落とす。
