@@ -85,7 +85,7 @@ echo '{"result": "none", "worked_minutes": 4, "breakdown": {"role": "worker"}}' 
 # rt-redact: e1 の内訳の読んだページに、パスに token= を持つページを足す（伏せると値が .md まで伸びる）
 jq '.breakdown.knowledge.pages += [{"path": "topics/token=journey1.md", "reads": 1}]' "$tmp/project/kanban/issues/$e1/library/outcome.json" >"$tmp/outcome-e1.json" \
   && mv "$tmp/outcome-e1.json" "$tmp/project/kanban/issues/$e1/library/outcome.json"
-# rt-collect: Chief of Staff の生の記録を置く
+echo "  rt-redact の足したページ: $(jq -c '[.breakdown.knowledge.pages[].path]' "$tmp/project/kanban/issues/$e1/library/outcome.json" 2>/dev/null)"
 otel=$HOME/.local/state/andon/otel/project/roles/chief-of-staff
 mkdir -p "$otel"
 { echo '{"resourceSpans":[{"resource":{"attributes":[]},"scopeSpans":[{"spans":[{"traceId":"v","spanId":"1","name":"claude_code.llm_request","attributes":[{"key":"input_tokens","value":{"intValue":"5"}},{"key":"output_tokens","value":{"intValue":"6"}}]}]}]}]}'
