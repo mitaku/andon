@@ -2069,6 +2069,161 @@ EOF
   ok "verify-andon: 依頼書の日本語の名前のページを数えない andon を真似ると、ms-knowledge は ok にならない"
 
   scene
+  # 差し戻しの率に前の PR 待ち（behind）か載せ替えを頼む直し（restack の fix）を数えるか、印の無い fix を数えない andon を真似た偽の andon
+  # （metrics show の --json の gate の数を、切り離した kanban の gate の記録から数えた数で書き換える。MS_BREAK で崩す節と条件を選ぶ）で、
+  # 流れの数えの道を回す。今の andon では ms-behind が ok になり、真似た andon ではその条件の行で落ちる
+  sjp "$(dirname "$andon")" measure
+  [ "$(grep -c '^ok   ms-behind' <<<"$jout")" = 7 ] && ! grep -q '^FAIL ms-behind' <<<"$jout" || die "measure: 今の andon で ms-behind が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/msb"
+  { echo '#!/bin/bash'; printf 'real=%q\n' "$andon"; cat <<'EOF'
+if [ "$1 $2" = "metrics show" ]; then
+  rc=0; out=$("$real" "$@") || rc=$?
+  n=$(find "$KANBAN_ROOT/kanban/issues" -path '*/library/gate/*.json' -exec cat {} + 2>/dev/null \
+    | jq -sc '{b: (map(select(.decision == "behind")) | length), r: (map(select(.decision == "fix" and .restack == true)) | length),
+      f: (map(select(.decision == "fix" and .restack != true)) | length)}')
+  if [ -z "$n" ] || [ "$n" = '{"b":0,"r":0,"f":0}' ]; then printf '%s\n' "$out"; exit $rc; fi
+  p='(.profiles[]? | select(.profile == "claude") | .gate)'
+  case $MS_BREAK in
+    eff-behind) e='.efficiency.gate.records += $n.b' ;;
+    eff-restack) e='.efficiency.gate.records += $n.r | .efficiency.gate.fix += $n.r' ;;
+    eff-fix) e='.efficiency.gate.records -= $n.f | .efficiency.gate.fix -= $n.f' ;;
+    prof-behind) e="$p |= (.records += \$n.b)" ;;
+    prof-restack) e="$p |= (.records += \$n.r | .fix += \$n.r)" ;;
+    prof-fix) e="$p |= (.records -= \$n.f | .fix -= \$n.f)" ;;
+  esac
+  jq -c --argjson n "$n" "$e" <<<"$out" 2>/dev/null || printf '%s\n' "$out"
+  exit $rc
+fi
+exec "$real" "$@"
+EOF
+  } >"$c/msb/andon"
+  chmod +x "$c/msb/andon"
+  for brk in eff-behind eff-restack eff-fix prof-behind prof-restack prof-fix; do
+    MS_BREAK=$brk sjp "$c/msb" measure
+    case $brk in
+      eff-behind) [ "$jrc" = 1 ] && grep -qF 'FAIL ms-behind: 効率の節の差し戻しの率が、前の PR 待ち（behind）の記録を数える' <<<"$jout" \
+        || die "measure: 効率の節に behind の記録を数える andon で ms-behind が落ちない（照らす条件 ms-behind 1。$jrc）: $jout" ;;
+      eff-restack) [ "$jrc" = 1 ] && grep -qF 'FAIL ms-behind: 効率の節の差し戻しの率が、載せ替えを頼む直し（restack の fix）を数える' <<<"$jout" \
+        || die "measure: 効率の節に restack の fix を数える andon で ms-behind が落ちない（照らす条件 ms-behind 2。$jrc）: $jout" ;;
+      eff-fix) [ "$jrc" = 1 ] && grep -qF 'FAIL ms-behind: 効率の節の差し戻しの率が、印の無い fix を数えない' <<<"$jout" \
+        || die "measure: 効率の節に印の無い fix を数えない andon で ms-behind が落ちない（照らす条件 ms-behind 3。$jrc）: $jout" ;;
+      prof-behind) [ "$jrc" = 1 ] && grep -qF 'FAIL ms-behind: プロファイルの節の差し戻しの率が、前の PR 待ち（behind）の記録を数える' <<<"$jout" \
+        || die "measure: プロファイルの節に behind の記録を数える andon で ms-behind が落ちない（照らす条件 ms-behind 4。$jrc）: $jout" ;;
+      prof-restack) [ "$jrc" = 1 ] && grep -qF 'FAIL ms-behind: プロファイルの節の差し戻しの率が、載せ替えを頼む直し（restack の fix）を数える' <<<"$jout" \
+        || die "measure: プロファイルの節に restack の fix を数える andon で ms-behind が落ちない（照らす条件 ms-behind 5。$jrc）: $jout" ;;
+      prof-fix) [ "$jrc" = 1 ] && grep -qF 'FAIL ms-behind: プロファイルの節の差し戻しの率が、印の無い fix を数えない' <<<"$jout" \
+        || die "measure: プロファイルの節に印の無い fix を数えない andon で ms-behind が落ちない（照らす条件 ms-behind 6。$jrc）: $jout" ;;
+    esac
+  done
+  ok "verify-andon: 差し戻しの率に behind の記録か restack の fix を数えるか、印の無い fix を数えない andon を真似ると、ms-behind はその節と条件の行で ok にならない"
+
+  scene
+  # 振り返りの直しの後の側の差し戻しの率に behind の記録か restack の fix を数えるか、印の無い fix を数えない andon と、behind の記録を持つ束を
+  # schema で断る andon を真似た偽の andon（retro collect の出力を、切り離した kanban の gate の記録から数えた数で書き換える。RT_BREAK で崩す条件を
+  # 選ぶ）で、振り返りの道を回す。今の andon では rt-behind が ok になり、真似た andon ではその条件の行で落ちる
+  sjp "$(dirname "$andon")" retro
+  [ "$(grep -c '^ok   rt-behind' <<<"$jout")" = 5 ] && ! grep -q '^FAIL rt-behind' <<<"$jout" || die "retro: 今の andon で rt-behind が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/rtb"
+  { echo '#!/bin/bash'; printf 'real=%q\n' "$andon"; cat <<'EOF'
+if [ "$1 $2" = "retro collect" ]; then
+  rc=0; out=$("$real" "$@") || rc=$?
+  n=$(find "$KANBAN_ROOT/kanban/issues" -path '*/library/gate/*.json' -exec cat {} + 2>/dev/null \
+    | jq -sc '{b: (map(select(.decision == "behind")) | length), r: (map(select(.decision == "fix" and .restack == true)) | length),
+      f: (map(select(.decision == "fix" and .restack != true)) | length)}')
+  if [ -z "$n" ] || [ "$n" = '{"b":0,"r":0,"f":0}' ]; then printf '%s\n' "$out"; exit $rc; fi
+  g='(.fixes[]? | .before_after.after.numbers | select(. != null) | .gate)'
+  case $RT_BREAK in
+    behind) e="$g |= (.records += \$n.b)" ;;
+    restack) e="$g |= (.records += \$n.r | .fix += \$n.r)" ;;
+    fix) e="$g |= (.records -= \$n.f | .fix -= \$n.f)" ;;
+    schema)
+      if [ "$(jq -r .b <<<"$n")" != 0 ]; then echo "andon retro collect: 出力が schema に合わない（decision の値 behind）" >&2; exit 1; fi
+      e=. ;;
+  esac
+  jq --argjson n "$n" "$e" <<<"$out" 2>/dev/null || printf '%s\n' "$out"
+  exit $rc
+fi
+exec "$real" "$@"
+EOF
+  } >"$c/rtb/andon"
+  chmod +x "$c/rtb/andon"
+  for brk in behind restack fix schema; do
+    RT_BREAK=$brk sjp "$c/rtb" retro
+    case $brk in
+      behind) [ "$jrc" = 1 ] && grep -qF 'FAIL rt-behind: 後の側の差し戻しの率が、前の PR 待ち（behind）の記録を数える' <<<"$jout" \
+        || die "retro: 後の側に behind の記録を数える andon で rt-behind が落ちない（照らす条件 rt-behind 1。$jrc）: $jout" ;;
+      restack) [ "$jrc" = 1 ] && grep -qF 'FAIL rt-behind: 後の側の差し戻しの率が、載せ替えを頼む直し（restack の fix）を数える' <<<"$jout" \
+        || die "retro: 後の側に restack の fix を数える andon で rt-behind が落ちない（照らす条件 rt-behind 2。$jrc）: $jout" ;;
+      fix) [ "$jrc" = 1 ] && grep -qF 'FAIL rt-behind: 後の側の差し戻しの率が、印の無い fix を数えない' <<<"$jout" \
+        || die "retro: 後の側に印の無い fix を数えない andon で rt-behind が落ちない（照らす条件 rt-behind 3。$jrc）: $jout" ;;
+      schema) [ "$jrc" = 1 ] && grep -qF 'FAIL rt-behind: 前の PR 待ちの記録を持つ課題を含む期間で collect が通らない' <<<"$jout" \
+        || die "retro: behind の記録を持つ束を schema で断る andon で rt-behind が落ちない（照らす条件 rt-behind 4。$jrc）: $jout" ;;
+    esac
+  done
+  ok "verify-andon: 後の側の差し戻しの率に behind の記録か restack の fix を数えるか、印の無い fix を数えない andon と、behind の記録を持つ束を断る andon を真似ると、rt-behind はその条件の行で ok にならない"
+
+  scene
+  # 前の PR 待ちの課題を枠で数え違える andon を真似た偽の andon（waiting list の出力を、切り離した kanban の課題と gate の記録と履歴から数えた数で
+  # 書き換える。OW_BREAK で崩す条件を選ぶ）で、オーナー待ちの道を回す。今の andon では ow-behind が ok になり、真似た andon ではその条件の行で落ちる
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-behind' <<<"$jout")" = 5 ] && ! grep -q '^FAIL ow-behind' <<<"$jout" || die "waiting: 今の andon で ow-behind が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/owb"
+  { echo '#!/bin/bash'; printf 'real=%q\n' "$andon"; cat <<'EOF'
+if [ "$1 $2" = "waiting list" ] && [ -n "${KANBAN_ROOT:-}" ]; then
+  rc=0; out=$("$real" "$@") || rc=$?
+  k=$KANBAN_ROOT/kanban
+  # 課題ごとに、最後に review に入った時刻と、積む印を最後に書いた端末を履歴から読む
+  log=$(jq -sc '{review: (map(select(.change.status? == "review")) | map({(.id): .at}) | add // {}),
+    stack: (map(select(.change.stacked_on? != null)) | map({(.id): .by}) | add // {})}' "$k/log.jsonl" 2>/dev/null) || log='{"review": {}, "stack": {}}'
+  old=0 cos=0 other=0 items='[]'
+  for d in "$k"/issues/*/; do
+    id=$(basename "$d")
+    grep -q '^status: review$' "$d/issue.yaml" 2>/dev/null || continue
+    since=$(jq -r --arg id "$id" '.review[$id] // ""' <<<"$log")
+    by=$(jq -r --arg id "$id" '.stack[$id] // ""' <<<"$log")
+    n=0
+    for f in "$d"library/gate/*.json; do
+      [ -f "$f" ] || continue
+      n=$((n + 1))
+      jq -e '.decision == "behind"' "$f" >/dev/null || continue
+      if [[ "$(jq -r .at "$f")" < "$since" ]]; then old=$((old + 1)); else items=$(jq -c --arg id "$id" '. + [{kind: "merge", id: $id}]' <<<"$items"); fi
+    done
+    if [ "$n" = 0 ] && [ -n "$by" ]; then
+      if [ "$by" = terminal:tc ]; then cos=$((cos + 1)); else other=$((other + 1)); fi
+    fi
+  done
+  case $OW_BREAK in
+    now) e='.slots.working += .slots.behind | .slots.behind = 0' ;;
+    item) e='.items += $items' ;;
+    old) e='.slots.behind += $old | .slots.working -= $old' ;;
+    stacked) e='.slots.behind -= $cos | .slots.working += $cos' ;;
+    trust) e='.slots.behind += $other | .slots.working -= $other' ;;
+  esac
+  jq -c --argjson items "$items" --argjson old "$old" --argjson cos "$cos" --argjson other "$other" "$e" <<<"$out" 2>/dev/null || printf '%s\n' "$out"
+  exit $rc
+fi
+exec "$real" "$@"
+EOF
+  } >"$c/owb/andon"
+  chmod +x "$c/owb/andon"
+  for brk in now item old stacked trust; do
+    OW_BREAK=$brk sjp "$c/owb" waiting
+    case $brk in
+      now) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 今の回の behind の記録の課題を slots.behind に数えないか、working から外さないか、オーナー待ちに数える' <<<"$jout" \
+        || die "waiting: 今の回の behind の記録の課題を動いている課題に数える andon で ow-behind が落ちない（照らす条件 ow-behind 1。$jrc）: $jout" ;;
+      item) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 前の PR 待ちの課題に items の行を足す' <<<"$jout" \
+        || die "waiting: 前の PR 待ちの課題にマージの依頼の行を足す andon で ow-behind が落ちない（照らす条件 ow-behind 2。$jrc）: $jout" ;;
+      old) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 前の回の behind の記録で slots.behind に数える' <<<"$jout" \
+        || die "waiting: 前の回の behind の記録を数える andon で ow-behind が落ちない（照らす条件 ow-behind 3。$jrc）: $jout" ;;
+      stacked) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 今の回の記録が無い信じられる積んだ課題を slots.behind に数えない' <<<"$jout" \
+        || die "waiting: 記録の無い積んだ課題を数えない andon で ow-behind が落ちない（照らす条件 ow-behind 4。$jrc）: $jout" ;;
+      trust) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: Chief of Staff でない端末が積む印を書いた課題を slots.behind に数える' <<<"$jout" \
+        || die "waiting: 担当の端末が書いた積む印を信じる andon で ow-behind が落ちない（照らす条件 ow-behind 5。$jrc）: $jout" ;;
+    esac
+  done
+  ok "verify-andon: 前の PR 待ちの課題を枠で数え違える andon を真似ると、ow-behind はその条件の行で ok にならない"
+
+  scene
   # 振り返りの直しの依頼書から、同じ決まりを写した所を落とす andon と、守ることの「直し方は担当が決める」を落とす andon を真似た
   # 偽の andon（retro apply の出力を書き換える）で、振り返りの道を回す。今の andon では rt-fix-copies が ok になり、真似た andon では落ちる
   sj retro

@@ -234,6 +234,58 @@ grep -q '、予約済み 1、' "$tmp/step.out" && grep -qF '。予約済み（20
   || fail "ow-reserved: 人が読む出力の枠の行か $sp の行に予約済みが出ない"
 rm -f "$tmp/project/kanban/issues/$sp/library/reserved.json"
 
+# ow-behind: 前の PR 待ちの担当の課題（今の回の gate の記録が behind の review の課題と、今の回の記録がまだ無い信じられる積んだ review の課題）は、
+# slots.working にも slots.waiting にも数えず slots.behind に数え、items に行を足さない（ADR-0067 決めたこと 10）。課題を 1 つずつ動かし、
+# 1 つ前の枠と比べる
+bslots() { # bslots <見出し>: andon waiting list --json を打ち、枠の数と行の課題を 1 行の JSON で出す（打てなければ空）
+  step "ow-behind: $1" "$andon" waiting list --json >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
+  sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
+  jq -c '{working: .slots.working, waiting: .slots.waiting, behind: (.slots.behind // 0), ids: [.items[].id]}' "$tmp/step.out" 2>/dev/null || true
+}
+moved() { # moved <前> <後> <working の差> <behind の差>: 枠が差のとおりに動き、オーナー待ちは変わらない
+  [ -n "$1" ] && [ -n "$2" ] && jq -e --argjson p "$1" --argjson w "$3" --argjson b "$4" \
+    '.working == $p.working + $w and .behind == $p.behind + $b and .waiting == $p.waiting' <<<"$2" >/dev/null
+}
+breview() { # breview <課題> <担当の端末>: 担当の端末で review に入れ、報告（report.json）を置く
+  env HC_TERMINAL_ID="$2" "$kanban" start "$1" >/dev/null && env HC_TERMINAL_ID="$2" "$kanban" review "$1" >/dev/null \
+    && mkdir -p "$tmp/project/kanban/issues/$1/library/gate" \
+    && jq -n --arg c "$bhd" '{commit: $c, pr: "https://github.com/example/app/pull/9"}' >"$tmp/project/kanban/issues/$1/library/report.json" \
+    || fail "ow-behind: $1 を review に入れられない"
+}
+bhd=2222222222222222222222222222222222222222
+ba=$("$kanban" add "$run の前の PR 待ちの課題" --profile claude --repo github.com/example/app)
+breview "$ba" tw5
+b0=$(bslots "$ba を記録の無い review に入れて打つ")
+sleep 1
+jq -n --arg h "$bhd" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{head: $h, at: $at, decision: "behind", reasons: ["前の課題 V-0001 の PR がまだ main に入っていない"], merged: false}' \
+  >"$tmp/project/kanban/issues/$ba/library/gate/$bhd.json"
+b1=$(bslots "$ba に今の回の behind の記録を置いて打つ")
+sleep 1
+env HC_TERMINAL_ID=tw5 "$kanban" start "$ba" >/dev/null && env HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
+b2=$(bslots "$ba を review に入れ直し、behind の記録を前の回にして打つ")
+bs=$("$kanban" add "$run の積んだ課題" --profile claude --repo github.com/example/app)
+breview "$bs" tw6
+b3=$(bslots "$bs を積む印の無い review に入れて打つ")
+"$kanban" set "$bs" "stacked_on=$sp" "stacked_base=$bhd" >/dev/null || fail "ow-behind: Chief of Staff（tc）が $bs に積む印を書けない"
+b4=$(bslots "Chief of Staff が $bs に積む印を書いて打つ")
+bt=$("$kanban" add "$run の担当が積む印を書いた課題" --profile claude --repo github.com/example/app)
+breview "$bt" tw7
+b5=$(bslots "$bt を積む印の無い review に入れて打つ")
+env HC_TERMINAL_ID=tw7 "$kanban" set "$bt" "stacked_on=$sp" "stacked_base=$bhd" >/dev/null || fail "ow-behind: 担当の端末 tw7 が $bt に積む印を書けない"
+b6=$(bslots "担当の端末が $bt に積む印を書いて打つ")
+for b in "$b0" "$b1" "$b2" "$b3" "$b4" "$b5" "$b6"; do echo "  slots: ${b:-打てない}"; done
+moved "$b0" "$b1" -1 1 && ok "ow-behind: 今の回の gate の記録が behind の $ba を、slots.working から外して slots.behind に数え、オーナー待ちは変わらない" \
+  || fail "ow-behind: 今の回の behind の記録の課題を slots.behind に数えないか、working から外さないか、オーナー待ちに数える"
+[ -n "$b1" ] && jq -e --arg a "$ba" '.ids | index($a) == null' <<<"$b1" >/dev/null \
+  && ok "ow-behind: 前の PR 待ちの $ba に、items の行（マージの依頼）を足さない" \
+  || fail "ow-behind: 前の PR 待ちの課題に items の行を足す"
+moved "$b1" "$b2" 1 -1 && ok "ow-behind: review に入れ直した $ba の前の回の behind の記録は数えず、slots.working に戻す" \
+  || fail "ow-behind: 前の回の behind の記録で slots.behind に数える"
+moved "$b3" "$b4" -1 1 && ok "ow-behind: 今の回の記録がまだ無い、Chief of Staff が積む印を書いた $bs を slots.behind に数える" \
+  || fail "ow-behind: 今の回の記録が無い信じられる積んだ課題を slots.behind に数えない"
+moved "$b5" "$b6" 0 0 && ok "ow-behind: 担当の端末が積む印を書いた $bt は、積んだ課題と信じず slots.behind に数えない" \
+  || fail "ow-behind: Chief of Staff でない端末が積む印を書いた課題を slots.behind に数える"
+
 # ow-anywhere: どこで打っても読む。一時のセルにプロジェクト2つ（x・y）と1つ（solo）を作り、KANBAN_ROOT を外して打つ
 c2=$tmp/cell2 c1=$tmp/cell1
 for p in "$c2/projects/x" "$c2/projects/y" "$c1/projects/solo"; do
