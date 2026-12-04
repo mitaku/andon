@@ -72,6 +72,8 @@
 | 手元に docker が無いと `tests/image.sh` は飛ばされる。boot の `gh` の呼び出しを変えたら、偽の `gh` の部分を `env -i` と一時の HOME で `andon boot` に打たせて確かめる。 | 無し。手で確かめる手順で、見るものが無い。 |
 | セルに入れたバイナリで `tests/andon-dispatcher.sh` を回すときは、`ANDON_BIN` に `readlink -f` で引いた実体のパス（`/opt/andon/bin/andon` の実体）を渡す。symlink のままだと「シェルに替わった dispatcher を片付けて起動し直さない」の検査が誤って落ちる。 | 無し。どのバイナリで回すかは手順の話で、見るものが無い。 |
 | `tests/andon-dispatcher.sh` の merge・settle の見張りの時刻は `freeze` が止める。直に打つ口を足すときは先に `freeze` を呼び、聞き直させたい課題だけ `mpoll`・`watch_due` で due にする。 | `tests/andon-dispatcher.sh`。`freeze` を呼ばずに打つと時刻が進み、後の場面の問い合わせの数の検査が落ちる。 |
+| `tests/andon-dispatcher.sh` の `watch_due` は、後ろ（オーナーのマージの節）で定義しているので、それより前の場面では打てない。`mpoll` の定義より後で `watch_due` の定義より前の場面では、merge に PR の head を聞かせる `mpoll` を使う。`mpoll` が戻すのは merge の記録の `polled` だけで、settle の記録の `at` は戻さない。 | `tests/andon-dispatcher.sh`。定義より前で `watch_due` を打つと、command が無くて落ちる。`mpoll` と `watch_due` の取り違えは見ない。 |
+| `model/` の壊した見本を直す・試すときは、`model/` と `process/` を一時の置き場に写し、写しの中で見本を書き換える。`model/check` は全体で 15〜20 分ほどかかり、worktree で裏に回している間は `.claude/hooks/tests-run-edit` が同じ worktree への書き込みを断る。見本 1 本は、`model/` の `*.tla`・`*.cfg`・見本を一時フォルダに集め、`IssueRules.cfg` の `SPECIFICATION Spec` を `BrokenSpec` に替えた `<見本>.cfg` を置いて `model/check --draft <フォルダ> <見本>` に渡すと、破れた規則の名前が数十秒で出る（終了コード 1 になる）。 | 一部だけ。引数なしの `model/check` が、見本ごとに控え（`model/expected.txt`）の規則の破れで落ちることを見る。手で試す手順は見ない。 |
 | `internal/chiefofstaff` の `TestChiefOfStaffForegroundUnknown` と `internal/dispatcher` の `TestRewakeSkipsWhenNoLongerStopped` は、`tests/run` と `go test ./...` を並べるなど負荷の下で揺れる。落ちたら単独で回し直す。 | 無し。負荷で揺れるので見るものが無い。 |
 | 時刻で待つ Go の検査が負荷で揺れるときは、偽の `hc` の起動時間が待ちの幅を食っていることが多い。順を時刻でなく、ファイルが書かれた・n 回目の答え、の条件で決める。 | 無し。揺れの直し方の手順で、見るものが無い。 |
 | 依頼書の `-count=200` は `go test` の既定の 10 分に収まるかを先に見積もる。 | 無し。見積もりの手順で、見るものが無い。 |

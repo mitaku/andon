@@ -99,6 +99,7 @@
    理由: 遅れた PR のマージを断れるのは GitHub だけである。取り込んだ head を、gate が判定し直す前に GitHub がマージしないようにできるのは、必須の印だけである。印が必須でない repo では、取り込んだ head で `tests` と `go` が通った時に GitHub がマージし、必須でない check と条件表の検査は、だれも見ない（事実 12）。設定のキーで切り替えると、キーと ruleset が食い違ったときに、守りの無い repo ができる。事実から読めば食い違わない。
    捨てた案: 条件表にキーを足す案は、上の食い違いが起きる。base の最新を求めるだけの repo でも働かせる案は、上の理由で、判定し直しの前にマージされる。読んだ値をしばらく使い回す案は、オーナーが設定を戻した直後に、gate の守りも GitHub の守りも無い時間ができる。
    細部: 読む口は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` で、`required_status_checks` の規則の `strict_required_status_checks_policy` と、必須の check の名前に `andon/gate` が在るかを見る。古い形の branch protection は読まない。gate は判定のたびに読み、dispatcher は巡ごとに repo につき 1 回読む。base の最新だけを求めて印を必須にしていない repo は、今のまま動く。gate は古い base を差し戻し、担当が取り直す。`rebase` を外すのは、取り込みの merge commit を含む branch を GitHub が rebase でマージできるかが分からないからである。
+   追記（2026-12-04）: 上の細部の「dispatcher は巡ごとに repo につき 1 回読む」は、実装の形と違う。実装は読んだ値を repo ごとにまとめず、要る課題がそれぞれ読む。読む所は 3 つある。1 つ目は、gate の記録に `reserve_update` がある判定を持つ `review` の課題の回し直し（`internal/issue/merge.go` の `guardLost`）で、課題ごとに 1 分に 1 回読む。2 つ目は、列の先頭として取り込みを打つ番の課題（`internal/issue/reserve.go` の `updateFront`）で、打つ前に読む。3 つ目は、片付いた課題の影響を集める `andon issue impact` である。gate が判定のたびに読むことと、読んだ値を使い回さないことは変えない。
 
 5. **2026-11-27 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない（Chief Engineer が決めた）。**
    働かない repo では、gate の守りも手引きの表も今のままにする。
