@@ -1,7 +1,7 @@
 package triage
 
 import (
-	"fmt"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -99,56 +99,117 @@ func collectedKeys(t *testing.T, l *ledger) []string {
 	return keys
 }
 
-// unmarkPerson の変種: 印より前に作った同じタイトルの課題（前のトリアージが足して片付いた課題・判断の person が使い回す課題）は
-// 足した課題と数えずに外す。印より後の課題は足した課題と数えて残す。kanban を読めなければ外さずに残し、誤りの文で key を名指す。
-func TestUnmarkPersonVariants(t *testing.T) {
-	const title = "実機で表示を確かめる"
-	key := "sample-site:T-0001:next:" + strings.Repeat("0", 40)
-	newLedger := func(t *testing.T, list string, rc int) *ledger {
-		t.Helper()
-		dir := t.TempDir()
-		cli := filepath.Join(dir, "kanban")
-		if err := os.WriteFile(filepath.Join(dir, "list.json"), []byte(list), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		script := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = list ] || exit 9\ncat '%s'\nexit %d\n", filepath.Join(dir, "list.json"), rc)
-		if err := os.WriteFile(cli, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		return &ledger{cli: cli, root: dir, slug: "sample-site", dir: filepath.Join(dir, "kanban"), now: time.Now()}
-	}
+// トリアージの apply が person の課題を足す途中で止まり、記録に足している印だけが残った key は、依頼書の出どころにその key を持つ
+// 課題があれば仕分け済み、無ければ collect が出し直す。印を残したあとプロセスが終わった（kanban add を打つ前に落ちた）記録も、
+// 同じ形（印があり created_issue が無い）なので同じに読む。変種: 同じタイトルで同じ秒に作った別の key の課題は足した課題と数えない・
+// 判断の依頼書（出どころの行が「key / 事実」）・印より前に作った課題は読まない・依頼書を読めなければ誤り・作った課題を記録した key と
+// fix の印は今までどおり仕分け済み。
+func TestCollectReoffersPersonNotAdded(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	mark := "2026-12-04T10:00:00Z"
+	hand, decide := "- 実機で表示を確かめる", "- どちらの画面にするか決める"
+	handKey, decideKey := itemKey("demo", "T-1", "next", hand), itemKey("demo", "T-1", "next", decide)
+	other := itemKey("demo", "T-1", "next", "- 別の行")
+	type issue struct{ id, title, created, brief string }
 	for _, c := range []struct {
-		name, list string
-		rc         int
-		kept       bool
-		say        string
+		name    string
+		issues  []issue
+		records []map[string]any
+		dir     string // 依頼書の代わりにフォルダを置く課題（読めない依頼書）
+		offered []string
+		missing []string
+		err     string
 	}{
-		{"印より前の同じタイトルの課題", `[{"id":"T-0002","title":"` + title + `","status":"done","created":"2026-12-04T09:59:59Z"}]`, 0, false, ""},
-		{"同じ秒に作った課題", `[{"id":"T-0002","title":"` + title + `","status":"todo","created":"2026-12-04T10:00:00Z"}]`, 0, true, ""},
-		{"印より後の課題", `[{"id":"T-0002","title":"` + title + `","status":"todo","created":"2026-12-04T10:00:03Z"}]`, 0, true, ""},
-		{"タイトルの違う課題", `[{"id":"T-0002","title":"別の課題","status":"todo","created":"2026-12-04T10:00:03Z"}]`, 0, false, ""},
-		{"kanban list が落ちる", `[]`, 1, true, "key " + key + " は記録に残した"},
-		{"kanban list が読めない", `not json`, 0, true, "key " + key + " は記録に残した"},
+		{name: "課題を足す前に止まった（落ちた・プロセスが終わった）",
+			records: []map[string]any{{"key": handKey, "decision": "person", "adding": true, "adding_at": mark}},
+			offered: []string{handKey}},
+		{name: "手作業の課題を足した",
+			issues:  []issue{{"T-2", "実機で表示を確かめる", "2026-12-04T10:00:00Z", "出どころ: " + handKey + "\nオーナーにしかできない理由: 実機\n"}},
+			records: []map[string]any{{"key": handKey, "decision": "person", "adding": true, "adding_at": mark}},
+			missing: []string{handKey}},
+		{name: "判断の課題を足した",
+			issues: []issue{{"T-2", "どちらの画面にするか（オーナーの判断待ち）", "2026-12-04T10:00:01Z",
+				"# どちらの画面にするか（オーナーの判断待ち）\n\nオーナーの判断を待つ課題。\n\n出どころ: " + decideKey + " / トリアージは種類を決めきれなかった: x\nkind: users\n"}},
+			records: []map[string]any{{"key": decideKey, "decision": "person", "adding": true, "adding_at": mark}},
+			missing: []string{decideKey}},
+		{name: "同じタイトルで同じ秒に作った別の key の課題",
+			issues:  []issue{{"T-2", "実機で表示を確かめる", "2026-12-04T10:00:00Z", "出どころ: " + other + "\n"}},
+			records: []map[string]any{{"key": handKey, "decision": "person", "adding": true, "adding_at": mark}},
+			offered: []string{handKey}},
+		{name: "印より前に作った課題の依頼書は読まない",
+			issues:  []issue{{"T-2", "実機で表示を確かめる", "2026-12-04T09:59:59Z", "出どころ: " + handKey + "\n"}},
+			records: []map[string]any{{"key": handKey, "decision": "person", "adding": true, "adding_at": mark}},
+			offered: []string{handKey}},
+		{name: "依頼書を読めない",
+			issues:  []issue{{"T-2", "実機で表示を確かめる", "2026-12-04T10:00:00Z", ""}},
+			dir:     "T-2",
+			records: []map[string]any{{"key": handKey, "decision": "person", "adding": true, "adding_at": mark}},
+			err:     "課題 T-2 の依頼書を読めない"},
+		{name: "作った課題を記録した key と fix の印",
+			records: []map[string]any{{"key": handKey, "decision": "person", "created_issue": "T-9"},
+				{"key": decideKey, "decision": "fix", "adding": true, "adding_at": mark}},
+			missing: []string{handKey, decideKey}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			l := newLedger(t, c.list, c.rc)
-			it := item{"key": key, "decision": "person", "only_owner": "実機はオーナーの手元にだけある", "question": title, "adding": true, "adding_at": mark}
-			done := []item{{"key": "other", "decision": "close"}, it}
-			saves := 0
-			cause := fmt.Errorf("kanban: stopped")
-			err := l.unmarkPerson(it, &done, func() error { saves++; return nil }, cause)
-			if err == nil || !strings.Contains(err.Error(), "kanban: stopped") {
-				t.Fatalf("落ちた誤りを返さない: %v", err)
+			dir := t.TempDir()
+			t.Setenv("PATH", filepath.Join(dir, "nobin"))
+			write := func(path, body string, mode os.FileMode) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), mode); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if kept := len(done) == 2; kept != c.kept {
-				t.Errorf("記録に残したか %v（want %v）: %v", kept, c.kept, done)
+			list := []map[string]any{{"id": "T-1", "title": "元の課題", "status": "done", "created": "2026-12-01T00:00:00Z"}}
+			for _, is := range c.issues {
+				list = append(list, map[string]any{"id": is.id, "title": is.title, "status": "todo", "created": is.created, "who": "person"})
+				if is.id == c.dir {
+					if err := os.MkdirAll(filepath.Join(dir, "kanban", "issues", is.id, "brief.md"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					write(filepath.Join(dir, "kanban", "issues", is.id, "brief.md"), is.brief, 0o644)
+				}
 			}
-			if !c.kept && saves != 1 {
-				t.Errorf("外したのに記録を書き直さない（%d 回）", saves)
+			b, err := json.Marshal(list)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if c.say != "" && !strings.Contains(err.Error(), c.say) {
-				t.Errorf("残したことを言わない: %v", err)
+			write(filepath.Join(dir, "list.json"), string(b)+"\n", 0o644)
+			cli := filepath.Join(dir, "cli")
+			write(cli, "#!/bin/sh\nwhile IFS= read -r ln; do printf '%s\\n' \"$ln\"; done < '"+filepath.Join(dir, "list.json")+"'\n", 0o755)
+			write(filepath.Join(dir, "kanban", "issues", "T-1", "report.md"), "## Report\n作業\n## Next\n"+hand+"\n"+decide+"\n", 0o644)
+			rec, err := json.Marshal(map[string]any{"collected": "2026-12-04T09:00:00Z", "items": c.records})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(filepath.Join(dir, "kanban", "library", "triage", "2026-12-04-T-0.json"), string(rec), 0o644)
+			l := &ledger{cli: cli, root: dir, slug: "demo", dir: filepath.Join(dir, "kanban"), now: now}
+			items, err := l.collect()
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("依頼書を読めないのに断らない: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := make([]string, len(items))
+			for i, it := range items {
+				keys[i] = it.Key
+			}
+			for _, k := range c.offered {
+				if !slices.Contains(keys, k) {
+					t.Errorf("課題を足していない key %s を collect が出し直さない: %v", k, keys)
+				}
+			}
+			for _, k := range c.missing {
+				if slices.Contains(keys, k) {
+					t.Errorf("仕分け済みの key %s を collect が出し直す", k)
+				}
 			}
 		})
 	}

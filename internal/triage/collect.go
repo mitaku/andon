@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -255,6 +256,47 @@ func withoutHeld(items []Item, records []record, now time.Time) []Item {
 	return slices.DeleteFunc(items, func(it Item) bool { return held[it.Key] })
 }
 
+// personAdded は、トリアージの apply が person の課題を足す途中で止まった項目（pending。記録に足している印だけが残る）のうち、
+// 課題を足したものの key を返す。足したかは、依頼書の「出どころ: 」の行の先頭の key で決める（手作業は addHandWork が、判断は
+// andon issue ask --new と同じ関数が、出どころの key を先頭に書く）。タイトルと作った時刻では、同じタイトルの別の課題と見分けられない。
+// 足していない key は collect が出し直す（課題の無いまま仕分け済みにしない）。読むのは印より後（秒で切り捨て）に作った課題の
+// 依頼書だけで、依頼書が無い課題は飛ばし、在るのに読めなければ、足したかを決められないので誤りを返す。
+func (l *ledger) personAdded(issues []ledgerIssue, pending []item) (map[string]bool, error) {
+	var since time.Time
+	for i, it := range pending {
+		at, err := time.Parse(time.RFC3339, it.str("adding_at"))
+		if err != nil {
+			at = time.Time{} // 印の時刻を読めなければ、全部の課題を読む
+		}
+		if i == 0 || at.Before(since) {
+			since = at
+		}
+	}
+	since = since.Truncate(time.Second)
+	added := map[string]bool{}
+	for _, t := range issues {
+		if made, err := time.Parse(time.RFC3339, t.Created); err == nil && made.Before(since) {
+			continue
+		}
+		if !idRe.MatchString(t.ID) {
+			return nil, fail("kanban の id が不正")
+		}
+		b, err := os.ReadFile(filepath.Join(l.dir, "issues", t.ID, "brief.md"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, fail("課題 %s の依頼書を読めない（トリアージが足す途中で止まった person の項目を、課題と照らせない）", t.ID)
+		}
+		for _, ln := range splitLines(b) {
+			if rest, ok := strings.CutPrefix(ln, "出どころ: "); ok {
+				key, _, _ := strings.Cut(rest, " / ")
+				added[strings.TrimSpace(key)] = true
+			}
+		}
+	}
+	return added, nil
+}
+
 // 20 時間たたない keep も入る: apply はこれで key を照らすので、伏せた項目も key の名指しで見直して閉じられる。
 func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item, error) {
 	out, err := l.kanban("", "list", "--all", "--json")
@@ -266,10 +308,27 @@ func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item,
 		return nil, fail("kanban を読めない")
 	}
 	seen := map[string]bool{}
+	var pending []item // person の項目のうち、足している印だけが残って作った課題の無いもの
 	for _, r := range records {
 		for _, it := range r.items {
 			// keep は次回に回しただけで、仕分けは済んでいない。
-			if it.decision() != "keep" {
+			if it.decision() == "keep" {
+				continue
+			}
+			if adding, _ := it["adding"].(bool); adding && it.decision() == "person" && it.str("created_issue") == "" {
+				pending = append(pending, it)
+				continue
+			}
+			seen[it.key()] = true
+		}
+	}
+	if len(pending) > 0 {
+		added, err := l.personAdded(issues, pending)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range pending {
+			if added[it.key()] {
 				seen[it.key()] = true
 			}
 		}

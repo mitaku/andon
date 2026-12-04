@@ -2619,19 +2619,19 @@ EOF
   sj triage
   [ "$(grep -c '^ok   tr-handset' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-handset が 4 行 ok にならない: $jout"
   mkdir -p "$c/handset"
-  hj() { # hj id|cmd|rec|keep: 手作業の kanban set か add が落ちたときの案内か記録を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
+  hj() { # hj id|cmd|rec|keep: 手作業の kanban set か add が落ちたときの案内・記録・collect を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
     cat >"$c/handset/andon" <<EOF
 #!/bin/bash
+if [ "\$1 \$2" = "triage collect" ] && [ "$1" = keep ]; then
+  # 足している印だけが残った person の key も仕分け済みと読む andon を真似て、どれかの記録にある key を collect の出力から除く
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  done=\$(cat "\$KANBAN_ROOT"/kanban/library/triage/*.json 2>/dev/null | jq -s '[.[].items[]?.key]')
+  jq --argjson d "\${done:-[]}" '.items |= map(select(.key as \$k | \$d | index(\$k) | not))' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
 if [ "\$1 \$2" = "triage apply" ]; then
   rc=0; "$andon" "\$@" 2>"$c/handset/err" || rc=\$?
-  if [ "\$rc" != 0 ] && [ "$1" = keep ] && ! grep -qF 'は足した。' "$c/handset/err"; then
-    # 課題を足す前に落ちても person の key を記録から外さない andon を真似て、落ちた apply の記録に decisions.json の項目を戻す
-    for f in "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json; do
-      [ -f "\$f" ] || continue
-      jq --slurpfile d "\$KANBAN_ROOT/kanban/issues/\$3/library/decisions.json" '.items += \$d[0].items' "\$f" >"\$f.tmp" && mv "\$f.tmp" "\$f"
-    done
-    cat "$c/handset/err" >&2
-  elif [ "\$rc" != 0 ] && grep -qF 'は足した。' "$c/handset/err"; then
+  if [ "\$rc" != 0 ] && grep -qF 'は足した。' "$c/handset/err"; then
     if [ "$1" = rec ]; then
       # 課題を足す前に person の key を記録へ残さない前の andon を真似て、落ちた apply の記録から person の項目を消す
       for f in "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json; do
@@ -2663,9 +2663,9 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF '記録に手作業の key が残らない' <<<"$jout" \
     || die "triage: 落ちた apply の記録に手作業の key を残さない andon で tr-handset が落ちない（照らす条件 tr-handset 3。$jrc）: $jout"
   hj keep
-  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF '課題を足す前に落ちた apply の記録に手作業の key が残るか' <<<"$jout" \
-    || die "triage: 課題を足す前に落ちても記録から手作業の key を外さない andon で tr-handset が落ちない（照らす条件 tr-handset 4。$jrc）: $jout"
-  ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon と、落ちた apply の記録に手作業の key を残さない andon と、課題を足す前に落ちても key を外さない andon を真似ると、tr-handset は ok にならない"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF '課題を足す前に落ちた apply の key を次の collect が出し直さない' <<<"$jout" \
+    || die "triage: 足している印だけが残った person の key も仕分け済みと読む andon で tr-handset が落ちない（照らす条件 tr-handset 4。$jrc）: $jout"
+  ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon と、落ちた apply の記録に手作業の key を残さない andon と、足している印だけが残った key を仕分け済みと読む andon を真似ると、tr-handset は ok にならない"
 
   scene
   # 同じ問いの課題の問いの置き場を読めないとき、問いを読めないと言わずに断る andon と、問い 0 件と読んで印を書いてから断る前の andon
