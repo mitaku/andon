@@ -440,11 +440,11 @@ func TestRelatedTablePathsExist(t *testing.T) {
 	}
 }
 
-// 直す課題の依頼書の本文には、差分がレベル B・C なので Review: off でも worker skill §4 を通すというレビューの行が入る
-// （予約キーは既定の review=off で足すが、gate はレビューを求める）。オーナーの課題の依頼書には入れない。
-// 行の文は Chief of Staff の手引き retro.md の 5 が名指す文と同じ。
+// 直す課題の依頼書の本文には、差分がレベル B・C なら Review: off でも worker skill §4 を通すというレビューの行が入る
+// （予約キーは既定の review=off で足すが、差分がレベル B・C なら gate はレビューを求める）。オーナーの課題の依頼書には入れない。
+// 行の文は Chief of Staff の手引き retro.md の 5・docs/contract.md §21・検証の地図の rt-fix-brief が写す文と同じ。
 func TestPlanBriefReviewLine(t *testing.T) {
-	const want = "レビュー: 差分はレベル B・C なので、Review: off でも worker skill の §4 を Review: on と同じに通す。"
+	const want = "レビュー: 差分がレベル B・C なら、Review: off でも gate がレビューを求めるので、worker skill の §4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む。"
 	plans := andonPlans()
 	lines := strings.Split(plans[0].Brief, "\n")
 	if plans[0].Who != "worker" || !slices.Contains(lines, want) {
@@ -466,5 +466,25 @@ func TestPlanBriefReviewLine(t *testing.T) {
 	}
 	if strings.Contains(string(b), quoted+"と追記する") {
 		t.Errorf("手引き retro.md が、apply の足すレビューの行を Chief of Staff に追記させている")
+	}
+	// 行の写しも同じ文を持つ。apply の時点では差分のレベルが分からないので、どの写しもレベルを言い切らない。
+	for _, p := range []string{
+		"package/skills/chief-of-staff/playbooks/retro.md",
+		"docs/contract.md",
+		".claude/skills/verify-andon/features/retro.md",
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), quoted) {
+			t.Errorf("%s がレビューの行の文 %s を写していない", p, quoted)
+		}
+		if strings.Contains(string(b), "差分はレベル B・C なので") {
+			t.Errorf("%s がレビューの行の差分のレベルを B・C と言い切っている", p)
+		}
+	}
+	if !strings.Contains(want, "差分がレベル B・C なら") || !strings.Contains(want, "差分がレベル A なら") {
+		t.Errorf("レビューの行が差分のレベルを条件にしていない: %q", want)
 	}
 }
