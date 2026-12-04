@@ -577,18 +577,19 @@ func cmdShow(e env, a args) error {
 	o.set("report", report)
 	q, qerr := readQuestions(e.root, id)
 	if qerr == nil {
-		// An entry that is not a mapping makes kanban ask and received refuse the file. Skipping it would show
-		// the issue as having no questions, so the file is unreadable here too (kanban lint names every entry).
-		if i := slices.Index(q.items, nil); i >= 0 {
-			qerr = fail("%s/questions.yaml entry %d is not a mapping", id, i+1)
-		}
-	}
-	if qerr == nil {
 		all := []any{}
 		for _, d := range q.items {
-			all = append(all, value(d.m))
+			if d != nil {
+				all = append(all, value(d.m))
+			}
 		}
 		o.set("questions", all)
+		// An entry that is not a mapping makes kanban ask and received refuse the file, so showing the mappings
+		// alone would read as all the questions. The mappings stay for callers that only count them; the reason
+		// tells a caller about to place a question that it cannot (kanban lint names every entry).
+		if why := q.notMapping(); why != "" {
+			o.set("questionsBroken", why)
+		}
 	} else {
 		o.set("questions", nil)
 		o.set("questionsBroken", firstLine(qerr.Error()))
@@ -611,7 +612,11 @@ func cmdShow(e env, a args) error {
 		parts = append(parts, "\n--- questions: unreadable ("+firstLine(qerr.Error())+")")
 	} else if len(q.items) > 0 {
 		c := questionCounts(q)
-		parts = append(parts, fmt.Sprintf("\n--- questions: %d open, %d answered, %d received", c["open"], c["answered"], c["received"]))
+		line := fmt.Sprintf("\n--- questions: %d open, %d answered, %d received", c["open"], c["answered"], c["received"])
+		if why := q.notMapping(); why != "" {
+			line += "; unreadable (" + why + ")"
+		}
+		parts = append(parts, line)
 	}
 	e.out(a, o, strings.Join(parts, "\n"))
 	return nil

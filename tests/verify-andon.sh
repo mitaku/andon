@@ -2587,7 +2587,7 @@ if [ "\$1 \$2" = "triage apply" ]; then
   rc=0; "$andon" "\$@" 2>"$c/guard/err" || rc=\$?
   if [ "\$rc" != 0 ] && [ "$1" = broken ] && grep -qF 'の問いを読めない（' "$c/guard/err"; then
     echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
-  elif [ "\$rc" != 0 ] && [ "$1" = elem ] && grep -qF 'の問いの要素を kanban ask が断る' "$c/guard/err"; then
+  elif [ "\$rc" != 0 ] && [ "$1" = elem ] && grep -qF 'is not a mapping' "$c/guard/err"; then
     echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
   elif [ "\$rc" != 0 ] && [ "$1" = rec ] && grep -qE 'の問いを読めない（|の問いの要素を kanban ask が断る' "$c/guard/err"; then
     cat "$c/guard/err" >&2
@@ -2606,7 +2606,7 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF '問いを読めないと言って断らない' <<<"$jout" \
     || die "triage: 問いの置き場を読めない同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 1。$jrc）: $jout"
   gj elem
-  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF 'kanban ask が断ることを言って断らない' <<<"$jout" \
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF 'mapping でない問いの要素を名指して断らない' <<<"$jout" \
     || die "triage: kanban ask の断る要素を持つ同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 2。$jrc）: $jout"
   gj rec
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard: 断った apply が課題か記録を増やした' <<<"$jout" \

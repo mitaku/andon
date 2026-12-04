@@ -431,7 +431,8 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		if err := json.Unmarshal([]byte(out), &show); err != nil {
 			return fail("課題を読めない: %s", t.ID)
 		}
-		// 問いが読めないと questions は null になる。問いが無いと読むと、その関数がこの課題に問いを置こうとして途中で止まる。
+		// 問いが読めないと questions は null になる。mapping でない要素があると、questions は読めた問いだけで、questionsBroken に
+		// その要素が出る。どちらも問いが無いと読むと、その関数がこの課題に問いを置こうとして途中で止まる。
 		if show.Broken != "" {
 			return fail("同じ問いのオーナーの課題 %s の問いを読めない（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, show.Broken, key)
 		}

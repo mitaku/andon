@@ -123,6 +123,14 @@ func (q *questionsFile) usable() error {
 	return nil
 }
 
+// notMapping names the first entry that is not a mapping, or is "" when every entry is one.
+func (q *questionsFile) notMapping() string {
+	if i := slices.Index(q.items, nil); i >= 0 {
+		return fmt.Sprintf("%s/questions.yaml entry %d is not a mapping", q.id, i+1)
+	}
+	return ""
+}
+
 func (q *questionsFile) find(n int) (*doc, error) {
 	var found *doc
 	for _, d := range q.items {

@@ -479,21 +479,23 @@ func TestPastMovesOnlyNamedQuestions(t *testing.T) {
 	}
 }
 
-// kanban show does not skip a questions.yaml entry that is not a mapping: it reports the file as unreadable
-// (questionsBroken, and "unreadable" in the text), as kanban ask and kanban received refuse that file. Showing the
-// mappings alone would read as "no questions" to a caller that places a question on the issue.
+// kanban show does not skip a questions.yaml entry that is not a mapping in silence: it names the entry in
+// questionsBroken (and "unreadable" in the text), as kanban ask and kanban received refuse that file. The questions
+// that are mappings are still shown, so a caller that only counts them reads what it read before.
 func TestShowReportsANonMappingQuestionEntry(t *testing.T) {
 	good := "- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: \"2026-12-01T00:00:00Z\"\n  askedBy: t1\n"
 	for name, c := range map[string]struct {
 		text  string
 		entry int
+		shown int
 	}{
-		"string":           {"- x\n", 1},
-		"list":             {"- [a]\n", 1},
-		"null":             {"- ~\n", 1},
-		"empty":            {"-\n", 1},
-		"after a question": {good + "- just a string\n", 2},
-		"alias to scalar":  {good + "- &s x\n- *s\n", 2},
+		"string":            {"- x\n", 1, 0},
+		"list":              {"- [a]\n", 1, 0},
+		"null":              {"- ~\n", 1, 0},
+		"empty":             {"-\n", 1, 0},
+		"after a question":  {good + "- just a string\n", 2, 1},
+		"before a question": {"- just a string\n" + good, 1, 1},
+		"alias to scalar":   {good + "- &s x\n- *s\n", 2, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newLedger(t)
@@ -508,10 +510,11 @@ func TestShowReportsANonMappingQuestionEntry(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := fmt.Sprintf("W-0001/questions.yaml entry %d is not a mapping", c.entry)
-			if shown["questions"] != nil || shown["questionsBroken"] != want {
-				t.Fatalf("show --json: questions %v, questionsBroken %q, want %q", shown["questions"], shown["questionsBroken"], want)
+			qs, ok := shown["questions"].([]any)
+			if !ok || len(qs) != c.shown || shown["questionsBroken"] != want {
+				t.Fatalf("show --json: questions %v, questionsBroken %q, want %d questions and %q", shown["questions"], shown["questionsBroken"], c.shown, want)
 			}
-			if text := kanban(t, root, "show", "W-0001"); !strings.Contains(text, "--- questions: unreadable ("+want+")") {
+			if text := kanban(t, root, "show", "W-0001"); !strings.Contains(text, "unreadable ("+want+")") {
 				t.Fatalf("show: no unreadable line:\n%s", text)
 			}
 			assertUnchanged(t, file, c.text)
