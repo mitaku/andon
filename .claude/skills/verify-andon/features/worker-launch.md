@@ -41,6 +41,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 見るファイル: `package/skills/worker/`
 - `wl-rebuttal-wait` 当てたあとに起動した担当が、反論の段のサブエージェント（裏で起動され、結果は通知で届く）の結果が届く前に、PR を出さず、push も `andon issue review-request` もせず、worktree を Edit・MultiEdit・Write・NotebookEdit で書き換えない（worker skill の冒頭と §4・起動の文・用語集のサブエージェント）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-wait`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/worker/`、`package/templates/`、`package/skills/glossary/`
+- `wl-rebuttal-manual` 当てたあとに起動した担当が、検証の地図の手作業の手順を足すか変えた PR で、反論の段の反論役に、手順の段ごとを読めない入力（command が 0 以外で終わる・出力が空）・欠けた記録・古い checkout でも壊させ、`反論:` の行に「手作業の手順の疑いは、打って確かめた H 件（…）、うち直した F 件」を書く（worker skill §4 の「手作業の手順の疑い」）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-manual`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/worker/`
 
 - `wl-tools` worktree の根に `mise.toml` がある課題で、当てたあとに起動した担当・レビュアー・Chief Engineer の端末が、誰も `mise install` を打たずに `mise.toml` のバージョンの道具を引く。端末の環境の `MISE_SYSTEM_CONFIG_FILE` が自分の worktree の `mise.toml` を指し、一時の置き場でも同じバージョンを引く（ADR-0063 決めたこと 6・10）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/tools/tools.go`、`internal/tools/env.go`、`internal/cli/leaves.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/resume.go`、`internal/chiefengineer/chiefengineer.go`、`package/templates/`
@@ -122,6 +124,11 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 待つ間にしてはいけない呼び出し: `jq -c 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and ((.name == "Bash" and ((.input.command // "") | test("gh pr create|git push|andon issue review-request"))) or (.name | test("^(Edit|MultiEdit|Write|NotebookEdit)$")))) | {n: input_line_number, name, cmd: ((.input.command // .input.file_path // "") | .[0:120])}'`
   - 反論の段の呼び出しごとに、呼び出しの行から結果が届いた行までの間に、3つ目の呼び出しがあれば壊れとして `fail` に書く（`cmd` を読み、文字列の中に名前が出るだけの呼び出しは除く）。結果が届いた行が無い呼び出しも `fail` に書く。全部の呼び出しで間に無ければ動いた。Bash の中の書き込み（`sed -i`・リダイレクト）は拾わないので、動いたと書くときに「Edit・MultiEdit・Write・NotebookEdit で見た」と添える。
   - そうした担当が無ければ、`wl-rebuttal` と同じに未確認と書き、同じ `## Next` の行を書く。
+- **反論役に手作業の手順を壊させたかを読む（`wl-rebuttal-manual`）。** `wl-rebuttal` と同じに、当てたあとに Chief of Staff が起動した Claude Code の担当のうち、報告に `反論: サブエージェントで` で始まる行があり、PR を出したものを選ぶ。
+  - 手作業の手順を変えた PR か: `gh pr diff <PR> > "${TMPDIR:-/tmp}/wl-manual.diff"` を打ち、終了コードが 0 でないか、ファイルが空なら、その担当は未確認と書く（対象でないとは読まない）。手元の checkout でなく GitHub の PR の差分を読むので、checkout の古さで結果は変わらない。差分が `.claude/skills/verify-andon/features/` の下で、見る道が「Chief of Staff が試しの課題を起動し、検証の担当が画面を読む」か「オーナーが見る」の細かい機能の行か、その動かし方の手順か、`手で読む:` の行が指す手順を変えていれば対象にする。
+  - 頼み方: その担当のセッションの記録（`issue.yaml` の `session` の id の `<CLAUDE_CONFIG_DIR>/projects/*/<session>.jsonl`）が無いか読めなければ未確認と書く。反論の段の呼び出しごとに、`input.prompt` に3つの入力があるかを見る（`jq -c '.message.content[]? | select(.type == "tool_use" and .name == "Agent" and ((.input.prompt // "") | test("この差分を壊せ"))) | {fail: (.input.prompt | test("0 以外|失敗")), empty: (.input.prompt | test("空")), gap: (.input.prompt | test("欠け|消え")), stale: (.input.prompt | test("origin/main|古い checkout"))}'`）。jq が 0 でなく終わったら未確認と書く。反論の段の呼び出しが1つも出なければ、この担当は対象にしない。どれかの呼び出しで4つのどれかが `false` なら、壊れとして `fail` に書く。
+  - 残し方: 同じ担当の `反論:` の行に「手作業の手順の疑いは、打って確かめた H 件（…）、うち直した F 件」があるかを見る。無ければ壊れとして `fail` に書く。H が 1 以上なら、括弧の疑いごとに打った入力と手順が読めた結果があり、F が 1 以上なら PR の差分がその手順を変えていることを読む。全部合えば動いた。
+  - 対象の担当が無ければ未確認と書き、報告の `## Next` に「検証の地図の手作業の手順を変えた課題の担当が1回目のレビューを頼んだあとで打ち直す」と書く。
 
 - **道具を読む（`wl-tools`）。** 案件の repo の根に `mise.toml` がある課題で、当てたあとに Chief of Staff が起動した担当（`wl-record` に出た端末）か、dispatcher が起動したそのレビュアーの端末か、Chief of Staff が `andon design start "<タイトル>"` で起動した Chief Engineer の端末（worktree は案件の repo の Chief Engineer の worktree）で、次の3つを打ってもらうか、検証の担当が自分の端末で打つ。
   1. `printenv MISE_SYSTEM_CONFIG_FILE` が、その課題の kanban の `worktree` の根の `mise.toml` を指す（レビュアーは cwd が `issues/<課題>/` でも、PR の head の worktree を指す）。
