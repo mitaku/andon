@@ -79,7 +79,7 @@ grep -qF "\`$pkg/skills/worker/SKILL.md\`" "$home/.config/herdr-core/templates/c
 # 配布した起動・再開の引数は、信頼した repo の .codex/config.toml より強い層で記憶を止める。
 for p in codex codex-review codex-resume codex-review-resume; do
   value=$(sed -n 's/^command: //p' "$home/.config/herdr-core/templates/$p.md")
-  for key in features.memories memories.generate_memories memories.use_memories; do
+  for key in features.memories memories.generate_memories memories.use_memories analytics.enabled; do
     case " $value " in
       *" -c $key=false "*) pass "生成した $p が $key を無効化する" ;;
       *) fail "生成した $p に -c $key=false が無い" ;;
@@ -87,7 +87,7 @@ for p in codex codex-review codex-resume codex-review-resume; do
   done
 done
 # Codex の承認・sandbox の既定は config.toml の先頭の塊（最初の空行まで）。信頼の表はその後ろに続く
-grep -qxF 'features = { memories = false }' "$home/.codex/config.toml" && grep -qxF 'memories = { generate_memories = false, use_memories = false }' "$home/.codex/config.toml" && [ "$(sed -n '4,5p' "$home/.codex/config.toml")" = 'approval_policy = "never"
+grep -qxF 'features = { memories = false }' "$home/.codex/config.toml" && grep -qxF 'memories = { generate_memories = false, use_memories = false }' "$home/.codex/config.toml" && grep -qxF 'analytics = { enabled = false }' "$home/.codex/config.toml" && [ "$(sed -n '5,6p' "$home/.codex/config.toml")" = 'approval_policy = "never"
 sandbox_mode = "danger-full-access"' ] && cmp -s "$pkg/codex.rules" "$home/.codex/rules/andon.rules" \
   && pass "Codex の承認・sandbox の既定と rules を置く" || fail "Codex の既定: $(cat "$home/.codex/config.toml")"
 repo=$ws/.ghq/github.com/example/sample-site

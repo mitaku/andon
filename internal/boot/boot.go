@@ -7,7 +7,7 @@
 //	                                            frontmatter に resume: があれば <name>-resume.md も（command がその行。ADR-0012 決めたこと 13）
 //	<pkg>/environment.md ＋ <pkg>/writing.md ＋ <ws>/AGENTS.local.md → <claude>/CLAUDE.md（@ の3行）・~/.codex/AGENTS.md
 //	                                            （連結。writing.md の /opt/andon は <pkg> に）
-//	<pkg>/codex.rules                         → ~/.codex/rules/andon.rules（＋ ~/.codex/config.toml に足りない承認・sandbox の既定だけ）
+//	<pkg>/codex.rules                         → ~/.codex/rules/andon.rules（＋ ~/.codex/config.toml に足りない承認・sandbox の既定だけ。記憶と利用の統計は常に止める）
 //	<pkg>/skills/<name>/                      → ~/.agents/skills/andon-<name>（symlink。Codex など .agents/skills を読むハーネス向け）
 //	<tools> に同梱の skill（playwright-cli）     → <claude>/skills/<name>・~/.agents/skills/<name>（symlink。extskills.go）
 //	<ws>/andon.toml の owner                   → ~/.gitconfig の includeIf と ~/.config/andon/git/*.gitconfig（git の既定の作者。gitauthor.go）

@@ -9,16 +9,16 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-const codexMemory = "memories = { generate_memories = false, use_memories = false }\nfeatures = { memories = false }\n"
+const codexMemory = "memories = { generate_memories = false, use_memories = false }\nfeatures = { memories = false }\nanalytics = { enabled = false }\n"
 
-const codexHead = "# andon boot が足した（セルが信頼の境界。承認・sandbox の既存値は保ち、記憶は止める）\n"
+const codexHead = "# andon boot が足した（セルが信頼の境界。承認・sandbox の既存値は保ち、記憶と利用の統計は止める）\n"
 
 func withoutCodexDefaults(s string) string {
 	if !strings.HasPrefix(s, codexHead) {
 		return s
 	}
 	rest := strings.TrimPrefix(s, codexHead)
-	for strings.HasPrefix(rest, "features = ") || strings.HasPrefix(rest, "memories = ") || strings.HasPrefix(rest, "approval_policy = ") || strings.HasPrefix(rest, "sandbox_mode = ") {
+	for strings.HasPrefix(rest, "features = ") || strings.HasPrefix(rest, "memories = ") || strings.HasPrefix(rest, "analytics = ") || strings.HasPrefix(rest, "approval_policy = ") || strings.HasPrefix(rest, "sandbox_mode = ") {
 		rest = rest[strings.Index(rest, "\n")+1:]
 	}
 	return strings.TrimPrefix(rest, "\n")
@@ -73,7 +73,7 @@ func TestCodexConfigKeepsUserValues(t *testing.T) {
 	if st, _ := os.Stat(cfg); st.Mode().Perm() != 0o640 {
 		t.Errorf("権限を変えた: %v", st.Mode())
 	}
-	if !strings.Contains(f.log.String(), "Codex の既定を足した: memories features sandbox_mode") {
+	if !strings.Contains(f.log.String(), "Codex の既定を足した: memories features analytics sandbox_mode") {
 		t.Errorf("ログ: %s", f.log.String())
 	}
 
@@ -196,6 +196,97 @@ func TestCodexMemoryDisabled(t *testing.T) {
 				t.Fatalf("2回目に書いた: %s", f.log.String())
 			}
 		})
+	}
+}
+
+// 利用の統計は analytics.enabled を書かないと送る側になる（ADR-0060 事実 16）。boot は表が無ければ足し、
+// 表があって enabled が false でなければ書き直して止める。ほかのキーと、もう false の設定はそのまま。
+func TestCodexAnalyticsDisabled(t *testing.T) {
+	base := "model = \"gpt-x\"\napproval_policy = \"on-request\"\nmemories = { generate_memories = false, use_memories = false }\nfeatures = { memories = false }\n"
+	for name, c := range map[string]struct {
+		user    string
+		rewrite bool
+		other   map[string]any
+	}{
+		"missing":  {user: ""},
+		"table":    {user: "[analytics]\nenabled = true\nextra = \"x\"\n", rewrite: true, other: map[string]any{"extra": "x"}},
+		"inline":   {user: "analytics = { enabled = true }\n", rewrite: true},
+		"dotted":   {user: "analytics.enabled = true\n", rewrite: true},
+		"noflag":   {user: "[analytics]\nextra = 1\n", rewrite: true, other: map[string]any{"extra": int64(1)}},
+		"string":   {user: "[analytics]\nenabled = \"false\"\n", rewrite: true},
+		"disabled": {user: "[analytics]\nenabled = false\n"},
+		"projects": {user: "[analytics]\nenabled = true\n[projects.\"/sample\"]\ntrust_level = \"trusted\"\n", rewrite: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			cfg := filepath.Join(f.home, ".codex", "config.toml")
+			before := base + c.user
+			put(t, cfg, before)
+			if err := genCodexConfig(f.env()); err != nil {
+				t.Fatal(err)
+			}
+			got := read(t, cfg)
+			var parsed map[string]any
+			if _, err := toml.Decode(got, &parsed); err != nil {
+				t.Fatalf("書いた設定が TOML として読めない: %v\n%s", err, got)
+			}
+			analytics, ok := parsed["analytics"].(map[string]any)
+			if !ok || analytics["enabled"] != false {
+				t.Fatalf("利用の統計が止まっていない: %s", got)
+			}
+			for k, v := range c.other {
+				if analytics[k] != v {
+					t.Fatalf("analytics の %s を変えた: %s", k, got)
+				}
+			}
+			if parsed["model"] != "gpt-x" || parsed["approval_policy"] != "on-request" {
+				t.Fatalf("オーナーの値を変えた: %s", got)
+			}
+			if _, err := codexTrusted(got); err != nil {
+				t.Fatalf("信頼設定が読めない: %v", err)
+			}
+			backup, err := os.ReadFile(cfg + ".bak")
+			if c.rewrite != (err == nil) {
+				t.Fatalf("退避の有無が違う（書き直すはず %v）: %v\n%s", c.rewrite, err, got)
+			}
+			if c.rewrite && string(backup) != before {
+				t.Fatalf("元の設定を退避していない: %s", backup)
+			}
+			if c.rewrite && !strings.Contains(f.log.String(), "analytics を書き直して止めた") {
+				t.Fatalf("ログ: %s", f.log.String())
+			}
+			switch name {
+			case "missing":
+				if want := codexHead + "analytics = { enabled = false }\nsandbox_mode = \"danger-full-access\"\n\n" + before; got != want {
+					t.Fatalf("config.toml =\n%s\nwant\n%s", got, want)
+				}
+			case "disabled":
+				// 当たる場合があること: sandbox_mode だけを足し、analytics の表は書き換えない
+				if want := codexHead + "sandbox_mode = \"danger-full-access\"\n\n" + before; got != want {
+					t.Fatalf("もう止めてある analytics を書き換えた:\n%s", got)
+				}
+			}
+			f.log.Reset()
+			if err := genCodexConfig(f.env()); err != nil {
+				t.Fatal(err)
+			}
+			if read(t, cfg) != got || f.log.Len() != 0 {
+				t.Fatalf("2回目に書いた: %s", f.log.String())
+			}
+		})
+	}
+}
+
+func TestCodexAnalyticsNotTable(t *testing.T) {
+	f := newFixture(t)
+	cfg := filepath.Join(f.home, ".codex", "config.toml")
+	put(t, cfg, "analytics = true\n")
+	err := genCodexConfig(f.env())
+	if err == nil || !strings.Contains(err.Error(), "analytics が表ではない") {
+		t.Fatalf("表でない analytics を断らなかった: %v", err)
+	}
+	if s := read(t, cfg); s != "analytics = true\n" {
+		t.Fatalf("断ったのに書いた: %q", s)
 	}
 }
 

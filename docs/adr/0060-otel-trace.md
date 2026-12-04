@@ -26,7 +26,7 @@
 | 16 | `andon measure` に内訳の節とプロファイルごとの節を足す | `internal/measure/breakdown.go`・`internal/trace/roletokens.go`・`schema/measure.schema.json`・`docs/contract.md` §13 | 生きている |
 | 17 | 振り返りの入力に、課題ごとの内訳と、直しの前後の数字を足す | `internal/retro/numbers.go`・`internal/retro/retro.go`・`internal/retro/apply.go`・`docs/contract.md` §20・§21・`package/skills/retro/SKILL.md` | 生きている（collect の出力は保存しないので、Chief of Staff のトークンは `andon retro patterns` が `retro.json` に書いて課題のフォルダに残す） |
 | 18 | 比べる形はバージョンごとの表にせず、プロファイルごとと直しの前後にする | `internal/measure/breakdown.go`（プロファイルごと）・`internal/retro/numbers.go`（直しの前後）・`docs/contract.md` §13・§20 | 生きている |
-| 19 | Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない | `internal/otel/env.go`・`internal/otel/otel.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・`docs/contract.md` §30 | 生きている（動かしての実測は当てたあとの検証。受け入れ条件 17） |
+| 19 | Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない | `internal/otel/env.go`・`internal/otel/otel.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・`docs/contract.md` §30 | 生きている（動かしての実測は当てたあとの検証。受け入れ条件 17）。「利用統計には触らない」は 2026-12-05 のオーナーの決定で覆された（事実 16 の追記。boot と Codex のプロファイルが `analytics.enabled = false` にする） |
 | 20 | セッションの記録から数える今のトークンは、そのまま残す | この ADR | 生きている |
 | 21 | ダイジェストと通知には、このテーマで何も足さない | この ADR | 生きている |
 | 22 | トレースの閲覧器は常設しない | `docs/operate.md` §11 | 生きている（閲覧器は `otel-tui` をセルの `local/aqua.yaml` で入れる） |
@@ -59,6 +59,7 @@
 14. **受け口が閉じていても、セッションは遅れない。** 送り先を、誰も listen していない `127.0.0.1` のポートにして `claude -p` を打つと、2.7 秒で終わった。送らないときは 2.8 秒だった。届かないアドレスに向けたときは 4.8 秒かかった。
 15. **Codex もトレースとログを出せる。** 入っているのは v0.166.0 で、そのタグのソース（`codex-rs/config/src/types.rs`・`codex-rs/otel/`）を読んだ。設定は環境変数でなく `config.toml` の `[otel]` で、ログの `exporter`、`trace_exporter`、`metrics_exporter` を別々に持つ。OTLP/HTTP は `protocol = "json"` を選べる。`span_attributes` で、全部の span に属性を足せる。ログには足せない。`TRACEPARENT` を読むのは `codex exec` と app-server で、対話の画面の側に読む所は見つからなかった。動かしての実測はしていない。
 16. **Codex の metrics の既定の送り先は、セルの外である。** `metrics_exporter` の既定は `statsig` で、送り先は `https://ab.chatgpt.com/otlp/v1/metrics` である。送るかは `analytics.enabled` に従う。セルの `config.toml` は、`analytics` も `otel` も指定していない。実際に送っているかは確かめていない。
+   - 追記（2026-12-05）: オーナーが 2026-12-05 に、利用の統計を止めると決めた。boot が `~/.codex/config.toml` に `analytics.enabled = false` を書き、Codex のプロファイルが起動の行で `-c analytics.enabled=false` を渡す（`internal/boot/codex.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・[image.md](../image.md) の「Codex の承認と sandbox」）。
 17. **OpenTelemetry Collector の中身。** 最新は v0.165.0（2026-11-07）である。core の配布に、OTLP の受け口と、ファイルへ書く exporter（alpha）と、属性を書き換える transform（beta）が入っている。属性を落とす redaction は contrib の配布にだけある。ファイルへ書く exporter は、resource 属性 1 つでファイルを分けられるが、その属性の無い記録は捨てる。同じ exporter の文書は、フィールドの名前が変わらない保証は無いと書いている。イメージの道具を入れている aqua の標準の登録簿に、Collector は無い。端末で見る閲覧器 `otel-tui` はある。
 18. **Andon の依存と常駐は少ない。** `go.mod` の直接の依存は 4 つで、OpenTelemetry のものは無い。boot が起動する常駐は、portless、files のサーバ、sshd、dispatcher の 4 つである。バイナリの中の HTTP のサーバは、files のサーバの 1 つである。秘密の形を伏せる部品（`internal/redact`）は 1 つあり、振り返りとダイジェストが共有している。
 19. **起動の行は、呼び手の環境変数を継がない。** hc の template は、起動した側の環境変数を受け取らない。そのため、セッションの id は端末のラベルに載せ、template の行が `andon issue session` で読んでいる。担当とレビュアーの端末のラベルは `project`、`issue`、`title`、`session` で、`role` は無い。`role` があるのは Chief of Staff と Chief Engineer と dispatcher の端末だけである。App の mod は、`role` が無いことで担当の端末を見分けている（`package/host/andon/main.js`）。レビュアーの端末の `issue` は、親の課題でなく、レビュアーの課題の id である。起動の記録は、役をプロファイルから決めている（`internal/issue/start.go` の `roleOf`）。
@@ -201,6 +202,7 @@
 19. **2026-11-24 Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない（Chief Engineer が決めた）。** Codex の起動の行には、`andon otel env --codex` が出す `-c` の並びを渡す。ログとトレースの exporter を同じ受け口へ向け、`span_attributes` に決めたこと 6 の 3 つを載せる。`metrics_exporter` は書かない。
    実測で確かめるのは、`-c` で `otel` の設定が渡るか、対話の Codex が出すか、ログとトレースに何が載るか、ログを課題に結べるか、の 4 つである。結べないと分かったら、Codex の分は内訳の `coverage` に欠けとして出す。設計は変えない。
    理由: Codex の事実はソースを読んだだけで、動かしていない（事実 15）。担当の起動は 1 回で、主な使い道はレビュアーである（事実 7）。Claude Code の分を先に流せる。metrics の既定の送り先（事実 16）は、このテーマが足すものではない。止めるかは、外のサービスとの関わりの話で、オーナーが別に決める。
+   - 追記（2026-12-05）: オーナーが 2026-12-05 に止めると決めた（事実 16 の追記）。`metrics_exporter` を書かないことは変わらず、統計は `analytics.enabled = false` で止める。
    捨てた案: Claude Code と同じ課題で取り込む（実測の結果で形が変わる分が、受け口の課題を止める）／`metrics_exporter = "none"` を一緒に書く（今の挙動を、このテーマのついでに変えることになる）。
 20. **2026-11-24 セッションの記録から数える今のトークンは、そのまま残す（Chief Engineer が決めた）。** `andon measure` のトークンの節と、結果の記録の `sessions[].cost` は変えない。内訳のトークンは、別の数として並ぶ。2 つの数が近いことは、受け入れ条件 16 で確かめる。
    理由: トレースはベータで、受け口が止まれば欠ける。今の数えは、受け口と無関係に取れる。片方を消すのは、内訳が 30 日ほど欠けずに取れたと分かってからにする。
@@ -227,7 +229,7 @@
 - **andon の command と dispatcher とフックの計装。** 決めたこと 12。フックの所要時間は、Claude Code のイベント（`hook_execution_complete`）に載る。
 - **Chief of Staff のターンを課題に割り当てること。** 決めたこと 13。役の合計と、全体に占める割合までを出す。
 - **トークンをドルに直すこと。** 事実 21。Claude Code のイベントに載るコストの値は、落とさずに貯まるが、どこにも出さない。
-- **Codex の既定の利用統計を止めること。** 決めたこと 19。
+- **Codex の既定の利用統計を止めること。** 決めたこと 19。2026-12-05 のオーナーの決定で、このテーマの外で止めた（事実 16 の追記）。
 - **外のマシンで回した command のトレース。** [ADR-0050](0050-external-compute.md) は提案のままである。決まったとき、走らせた記録に載るマシンの名前を、段の表に足す。受け口をセルの外へ開けない。
 - **知識の蓄え方についての記録。** オーナーが別のテーマにした。段の表（決めたこと 12）に行を足せる形にしてある。
 - **オーナーが自分で打った `claude` の記録。** 決めたこと 5。
