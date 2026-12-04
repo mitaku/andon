@@ -3,7 +3,8 @@
 //
 // 読むだけ。kanban にも library/ にも書かず、集計を保存しない。読むもの: log.jsonl・issues/<id>/issue.yaml・
 // questions.yaml・library/report.json・library/gate/<sha>.json・library/corrections.json と、
-// GitHub のマージされた PR の一覧（gh pr list。repo ごとに1回）と、dispatcher の記録だけの通知
+// GitHub のマージされた PR の一覧（gh pr list。repo ごとに、最初は
+// 1000 件まで読み、件数が上限に届いたら倍にして読み直す。internal/ghpr）と、dispatcher の記録だけの通知
 // （<slug>.recorded.jsonl）・届けた通知の記録（<slug>.delivered.jsonl）と、担当とレビュアーのセッションの記録
 // （Claude Code・Codex。トークン数だけ。tokens.go）と、片付いた課題の outcome.json の breakdown と、ハーネスの Chief of Staff の
 // 役ごとの生の記録（内訳の節とプロファイルごとの節。breakdown.go）。Markdown は読まない。
