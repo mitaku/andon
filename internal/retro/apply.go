@@ -333,7 +333,7 @@ const (
 	dropLabel = "捨てる"
 	// reviewLine は直す課題の依頼書に置くレビューの行。手引き retro.md の 5・docs/contract.md §21 の当てる・検証の地図の rt-fix-brief が
 	// 同じ文を写している（TestPlanBriefReviewLine が照らす）。
-	reviewLine = "レビュー: 差分がレベル B・C なら、Review: off でも gate がレビューを求めるので、worker skill の §4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む。"
+	reviewLine = "レビュー: Review: off でも、PR を出す前に worker skill の §4 の反論の段を通す。差分がレベル B・C なら gate がレビューを求めるので、§4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む。"
 )
 
 // ownerQuestion は「Andon へ伝えるか」の課題に置く問い（contract.md §5）。外のメンテナーへの頼みごとなので種類は promise。
