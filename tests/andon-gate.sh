@@ -36,19 +36,31 @@ cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 d=$tmp/gh
 echo "\$*" >> \$d/calls   # 呼ばれたことの控え（止めている課題で gate が GitHub を読まないことを見る）
+# pr view は --json の欄と -q の式を並びに依らずに読み、view.json から求めた欄だけを jq で切って返す（読みに欄を足しても台本を直さない。
+# 元に無い欄は null）。gh は予約（autoMergeRequest）が無いときも null で答える。nofield があれば予約の欄の無い答え。
+# URL では -q で欄 headRefOid か headRefName を読むだけで、-q が無いか、そのどちらも求めなければ 99 で落ちる（ほかの欄は足してよい）。
+# view.json を読めなければ落ちる
+if [ "\$1 \$2" = "pr view" ]; then
+  set -e
+  f= q= p=
+  for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
+  case "\$3 \$4 \$5:,\$f,:\$q" in
+    "7 --repo example/app:"*) ;;
+    "https://github.com/example/app/pull/7 --json "*,headRefOid,*:?*|"https://github.com/example/app/pull/7 --json "*,headRefName,*:?*) ;;
+    *) echo "unexpected gh \$*" >&2; exit 99 ;;
+  esac
+  v=\$(jq '. + {autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json)
+  o=\$(printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])')
+  [ ! -f \$d/nofield ] || o=\$(printf '%s\n' "\$o" | jq -c 'del(.autoMergeRequest)')
+  if [ -n "\$q" ]; then printf '%s\n' "\$o" | jq -r "\$q"; else printf '%s\n' "\$o"; fi
+  exit
+fi
 case "\$*" in
-  "pr view 7 --repo example/app --json headRefOid -q .headRefOid") jq -r .headRefOid \$d/view.json ;;
-  "pr view 7 --repo example/app --json autoMergeRequest")   # gh は予約が無いときも null で答える。nofield があれば欄の無い答え
-    [ ! -f \$d/nofield ] || { echo '{}'; exit 0; }
-    jq '{autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json ;;
-  "pr view 7 --repo example/app --json "*) cat \$d/view.json ;;
   "api graphql "*)  # statusCheckRollup.contexts を100件ずつ（after は前のページの件数）
     off=\$(printf '%s\n' "\$@" | sed -n 's/^after=//p'); echo "graphql \${off:-0}" >> \$d/pages
     jq --argjson off "\${off:-0}" --slurpfile v \$d/view.json '{data: {viewer: {login: "plant-bot"}, repository: {defaultBranchRef: {name: "main"}, pullRequest: {headRefOid: \$v[0].headRefOid,
       commits: {nodes: [{commit: {oid: \$v[0].headRefOid, statusCheckRollup: (if length == 0 then null else
         {contexts: {pageInfo: {hasNextPage: (length > \$off + 100), endCursor: ((\$off + 100) | tostring)}, nodes: .[\$off:\$off + 100]}} end)}}]}}}}}' \$d/rollup.json ;;
-  "pr view https://github.com/example/app/pull/7 --json headRefOid -q .headRefOid") jq -r .headRefOid \$d/view.json ;;
-  "pr view https://github.com/example/app/pull/7 --json headRefName -q .headRefName") jq -r .headRefName \$d/view.json ;;   # andon issue report が新しい pr の branch を照らす
   "api --paginate --slurp repos/example/app/pulls/7/files") cat \$d/files.json ;;
   "pr diff 7 --repo example/app") cat \$d/diff ;;
   "api repos/example/app/compare/"*) # PR の分かれ目より後の既定ブランチの変更（compare.json が無ければ進んでいない）

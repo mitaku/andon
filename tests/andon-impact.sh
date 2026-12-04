@@ -38,7 +38,9 @@ git clone -q "$tmp/origin" "$app"
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 case "\$*" in
-  "pr view https://github.com/example/app/pull/1 --json state,mergeCommit") cat $tmp/gh/view.json ;;
+  "pr view https://github.com/example/app/pull/1 --json "*)   # 求めた欄だけを切る（--json の欄の並びと足した欄に依らない。元に無い欄は null）
+    case "\$#,\$5" in 5,*mergeCommit*) ;; *) echo "unexpected gh \$*" >&2; exit 99 ;; esac   # 知っているのは mergeCommit を求めて -q の無い読みだけ
+    jq -c --arg f "\$5" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' $tmp/gh/view.json ;;
   "api --paginate --slurp repos/example/app/pulls/1/files") cat $tmp/gh/files.json ;;   # REST の全ページ（files[] の元。gh pr view の files は 100 件で切れる）
   "api repos/example/app --jq .default_branch") echo main ;;
   "api repos/example/app/rules/branches/main?per_page=100") # 既定の branch の ruleset の規則（rules.json が無ければ規則が無い。rulesfail があれば落ちる）

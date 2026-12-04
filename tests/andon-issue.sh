@@ -25,16 +25,33 @@ export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 unset KANBAN_ROOT
 mkdir -p "$HOME" "$tmp/demo" "$tmp/bin"
-# 偽の gh: pr view <url> --json headRefOid -q .headRefOid → $tmp/prhead、pr view <url> --json state -q .state → $tmp/prstate。
+# 偽の gh: pr view <url> --json … -q … は欄 headRefOid を $tmp/prhead、欄 state を $tmp/prstate から答える（求めた欄のファイルが無ければ落ちる）。
+# pr view は --json の欄と -q の式を並びに依らずに読み、求めた欄だけを切って返す（読みに欄を足しても偽の gh を直さない。元に無い欄は null）。
+# 読みは、その読みが持つ欄で見分ける（ほかの欄は足してよい）。知っているのは、URL を -q で読み欄 headRefOid か state を求めるものと、
+# --repo example/app を -q なしで読み欄 autoMergeRequest を求めるものだけ。
 # issue comment <url> --body <本文> は $tmp/gh-issue に「comment <url>」の行、本文を $tmp/gh-body に足す（外へ出さない）。
 # PR のファイル（api --paginate --slurp …/files）は $tmp/prfiles、差分（pr diff）は空（review: off の課題のレベルを決めるのに読む）
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
+if [ "\$1 \$2" = "pr view" ]; then
+  f= q= p=
+  for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
+  case "\$4 \$5:,\$f,:\$q" in
+    "--repo example/app:"*,autoMergeRequest,*:) k=reserve ;;   # finish が PR の予約を読む（無い）
+    "--json "*,headRefOid,*:?*|"--json "*,state,*:?*) k=url ;;   # URL では -q で欄を読むだけ
+    *) echo "\$1 \$2 \$3" >> "$tmp/gh-issue"; echo "unexpected gh \$*" >&2; exit 99 ;;   # 知らない読み（ほかの呼び出しと同じに控える）
+  esac
+  if [ \$k = reserve ]; then v='{"autoMergeRequest": null}'
+  else
+    case ",\$f," in *,headRefOid,*) h=\$(cat "$tmp/prhead") || exit 1 ;; esac
+    case ",\$f," in *,state,*) s=\$(cat "$tmp/prstate") || exit 1 ;; esac
+    v=\$(jq -n --arg h "\${h:-}" --arg s "\${s:-}" '{headRefOid: \$h, state: \$s}')
+  fi
+  o=\$(printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])') || exit 1
+  if [ -n "\$q" ]; then printf '%s\n' "\$o" | jq -r "\$q"; else printf '%s\n' "\$o"; fi
+  exit
+fi
 case "\$1 \$2 \$4 \$5" in
-  "pr view --json headRefOid") cat "$tmp/prhead" ;;
-  "pr view --json state") cat "$tmp/prstate" ;;
-  "pr view --repo example/app") [ "\$7" = autoMergeRequest ] || { echo "unexpected gh \$*" >&2; exit 99; }   # finish が PR の予約を読む（無い）
-    echo '{"autoMergeRequest": null}' ;;
   "api --paginate "*) cat "$tmp/prfiles" ;;
   "pr diff --repo "*) ;;
   "issue comment --body "*) [ "\$4" = --body ] && [ \$# = 5 ] || { echo "unexpected gh \$*" >&2; exit 99; }
@@ -1474,14 +1491,17 @@ emit "$(launches "$ce")" launch-chief-engineer.json
 ok 'andon design start: Chief Engineer の課題に起動の記録が1件（役 chief-engineer・session・worktree の commit。ADR-0028 受け入れ条件 2）'
 
 # 止める口（ADR-0056 決めたこと 7・8。受け入れ条件 A5）: andon issue hold・unhold。偽の gh を止めの場面のものに替える:
-# pr view 7 --repo … --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable は $tmp/hold-view を返し、
+# settle の pr view 7 --repo … --json …（欄に statusCheckRollup と mergeCommit を持つ読み。欄の並びと足した欄に依らない）は
+# $tmp/hold-view から求めた欄だけを切って返し（元に無い欄は null）、
 # api -X POST …/statuses/<sha> は引数を $tmp/hold-gh に1行で足す（$tmp/hold-fail があれば落ちる）
 gh_scene '止める口（hold・unhold）'
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
-  "pr view") [ "\$7" = state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable ] || { echo "unexpected gh \$*" >&2; exit 99; }
-    cat "$tmp/hold-view" ;;
+  "pr view") f= p=; for a; do [ "\$p" != --json ] || f=\$a; p=\$a; done   # --json の欄
+    case ",\$f," in *,statusCheckRollup,*) case ",\$f," in *,mergeCommit,*) ;; *) f= ;; esac ;; *) f= ;; esac
+    [ -n "\$f" ] || { echo "unexpected gh \$*" >&2; exit 99; }
+    jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' "$tmp/hold-view" ;;
   "api -X") echo "\$*" >> "$tmp/hold-gh"; [ ! -e "$tmp/hold-fail" ] || { echo "HTTP 502" >&2; exit 1; } ;;
   *) echo "unexpected gh \$*" >&2; exit 99 ;;
 esac
@@ -1550,16 +1570,32 @@ jq -n '[{type: "required_status_checks", parameters: {strict_required_status_che
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 echo "\$*" >> "$q/calls"
+# pr view は --json の欄を並びに依らずに読み、求めた欄だけを切って返す（元に無い欄は null）。読みは持つ欄で見分ける（ほかの欄は
+# 足してよい）: 欄 statusCheckRollup と mergeCommit を持てば settle の読み、ほかで autoMergeRequest を持てば予約の読み、ほかは 99
+if [ "\$1 \$2 \$4 \$5" = "pr view --repo example/app" ]; then
+  f= p=; for a; do [ "\$p" != --json ] || f=\$a; p=\$a; done
+  case ",\$f," in
+    *,statusCheckRollup,*) case ",\$f," in *,mergeCommit,*) s=settle ;; *) s= ;; esac ;;
+    *,autoMergeRequest,*) s=reserve ;;
+    *) s= ;;
+  esac
+  case \$s in
+    settle)
+      a=\$(if [ -f "$q/\$3.auto" ]; then jq -n --arg t "\$(cat "$q/\$3.auto")" '{enabledAt: \$t}'; else echo null; fi)
+      m=\$(if [ -f "$q/\$3.conflict" ]; then echo CONFLICTING; else echo MERGEABLE; fi)
+      v=\$(jq -n --arg h "\$(cat "$q/\$3.head")" --argjson a "\$a" --arg m "\$m" '{state: "OPEN", mergeCommit: null, headRefOid: \$h, statusCheckRollup: [],
+        headRefName: "x", isCrossRepository: false, baseRefName: "main", autoMergeRequest: \$a, mergeable: \$m}') || exit 1 ;;
+    reserve)
+      [ ! -f "$q/\$3.viewfail" ] || { echo "HTTP 502" >&2; exit 1; }
+      if [ -f "$q/\$3.auto" ]; then v=\$(jq -n --arg t "\$(cat "$q/\$3.auto")" '{autoMergeRequest: {enabledAt: \$t}}'); else v='{"autoMergeRequest": null}'; fi ;;
+    *) echo "unexpected gh \$*" >&2; exit 99 ;;
+  esac
+  o=\$(printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])') || exit 1
+  [ "\$s" != reserve ] || [ ! -f "$q/\$3.nofield" ] || o=\$(printf '%s\n' "\$o" | jq -c 'del(.autoMergeRequest)')   # 予約の欄の無い答え
+  printf '%s\n' "\$o"
+  exit
+fi
 case "\$*" in
-  "pr view "*" --repo example/app --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable")
-    a=\$(if [ -f "$q/\$3.auto" ]; then jq -n --arg t "\$(cat "$q/\$3.auto")" '{enabledAt: \$t}'; else echo null; fi)
-    m=\$(if [ -f "$q/\$3.conflict" ]; then echo CONFLICTING; else echo MERGEABLE; fi)
-    jq -n --arg h "\$(cat "$q/\$3.head")" --argjson a "\$a" --arg m "\$m" '{state: "OPEN", mergeCommit: null, headRefOid: \$h, statusCheckRollup: [],
-      headRefName: "x", isCrossRepository: false, baseRefName: "main", autoMergeRequest: \$a, mergeable: \$m}' ;;
-  "pr view "*" --repo example/app --json autoMergeRequest")
-    [ ! -f "$q/\$3.viewfail" ] || { echo "HTTP 502" >&2; exit 1; }
-    [ ! -f "$q/\$3.nofield" ] || { echo '{}'; exit 0; }   # 予約の欄の無い答え
-    if [ -f "$q/\$3.auto" ]; then jq -n --arg t "\$(cat "$q/\$3.auto")" '{autoMergeRequest: {enabledAt: \$t}}'; else echo '{"autoMergeRequest": null}'; fi ;;
   "pr merge "*" --repo example/app --disable-auto") rm -f "$q/\$3.auto" ;;
   "pr list --repo example/app --state open --limit 200 --json number,autoMergeRequest")   # 取り込みの前に、まだ読んでいない先の予約を照らす
     for f in "$q"/*.auto; do [ -f "\$f" ] || continue; n=\${f##*/}; jq -n --argjson n "\${n%.auto}" --arg t "\$(cat "\$f")" '{number: \$n, autoMergeRequest: {enabledAt: \$t}}'; done | jq -s . ;;
@@ -1808,7 +1844,9 @@ cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 echo "gh \$*" >> "$tmp/rs-log"
 case "\$1 \$2 \$4 \$5" in
-  "pr view --json state,baseRefName,isDraft") cat "$tmp/rs-view" ;;
+  "pr view --json "*)   # 求めた欄だけを切る（並びと足した欄に依らない）。欄 baseRefName と isDraft を持たなければ（restack の読みでなければ）99
+    case ",\$5," in *,baseRefName,*) case ",\$5," in *,isDraft,*) ;; *) echo "unexpected gh \$*" >&2; exit 99 ;; esac ;; *) echo "unexpected gh \$*" >&2; exit 99 ;; esac
+    jq -c --arg f "\$5" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' "$tmp/rs-view" ;;
   "pr edit --base "*) jq --arg b "\$5" '.baseRefName = \$b' "$tmp/rs-view" > "$tmp/rs-view.new" && mv "$tmp/rs-view.new" "$tmp/rs-view" ;;
   "pr ready  ") jq '.isDraft = false' "$tmp/rs-view" > "$tmp/rs-view.new" && mv "$tmp/rs-view.new" "$tmp/rs-view" ;;
   "pr list example/app --head") cat "$tmp/rs-list" ;;   # branch から引いた PR の URL（--jq で 1 つ目の url を出した形。無ければ空）
@@ -1938,7 +1976,9 @@ gh_scene '積んで起動する（start）'
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/sh
 case "\$1 \$2 \$4 \$5" in
-  "pr view --json state,headRefOid,headRefName") cat "$tmp/st-view" ;;
+  "pr view --json "*)   # 求めた欄だけを切る（並びと足した欄に依らない）。欄 headRefOid と headRefName を持たなければ（start の読みでなければ）99
+    case ",\$5," in *,headRefOid,*) case ",\$5," in *,headRefName,*) ;; *) echo "unexpected gh \$*" >&2; exit 99 ;; esac ;; *) echo "unexpected gh \$*" >&2; exit 99 ;; esac
+    jq -c --arg f "\$5" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' "$tmp/st-view" ;;
   *) echo "unexpected gh \$*" >&2; exit 99 ;;
 esac
 EOF
