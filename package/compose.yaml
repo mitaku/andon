@@ -31,6 +31,9 @@ services:
       - claude-native:/opt/andon-home/.local/share/claude
       - codex:/opt/andon-home/.codex
       - agents:/opt/andon-home/.agents
+      # agy（Antigravity CLI）のサインインのトークン・設定・会話の記録と、サインインのときに置くファイル（ADR-0070 決めたこと 25）
+      - gemini:/opt/andon-home/.gemini
+      - antigravity:/opt/andon-home/.config/antigravity
       - gh:/opt/andon-home/.config/gh
       # 外の信号の出所のトークン（andon signal auth。ADR-0011 決めたこと 10）
       - signals:/opt/andon-home/.config/andon/signals
@@ -52,6 +55,8 @@ volumes:
   claude-native:
   codex:
   agents:
+  gemini:
+  antigravity:
   gh:
   signals:
   digest:

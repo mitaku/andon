@@ -80,6 +80,9 @@ ENV AQUA_GLOBAL_CONFIG=/opt/andon-aqua/aqua.yaml
 ENV AQUA_POLICY_CONFIG=/opt/andon-aqua/aqua-policy.yaml
 ENV GHQ_ROOT=/workspace/.ghq
 ENV CLAUDE_CODE_NO_FLICKER=1
+# agy（image/aqua/aqua.yaml で固定したバージョン）は、動いている間に自分のバイナリを新しいバージョンに置き換える。
+# オーナーが直に打つ agy と、起動の記録が打つ agy --version でも置き換わらないように止める（ADR-0070 決めたこと 24）
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 # 一時の置き場。空だと "$TMPDIR/<名前>" が / の直下を指し、書き込みが断られる。worktree の中に向けない（並べて走る検査が揺れる。
 # tests/sshd-env.sh が見る）
 ENV TMPDIR=/tmp
@@ -183,10 +186,11 @@ RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
 
 # セルの compose（package/compose.yaml）が volume を重ねる置き場。先に andon の持ち物で作っておく
 # （無い場所に volume を重ねると root の持ち物になり、andon が書けない）
-RUN mkdir -p "${HOME}/.claude" "${HOME}/.codex" "${HOME}/.agents" "${HOME}/.config/gh" "${HOME}/.config/herdr" \
+# agy の ~/.config/antigravity は、agy が作るときと同じ 0700（ADR-0070 決めたこと 25）
+RUN mkdir -p "${HOME}/.claude" "${HOME}/.codex" "${HOME}/.agents" "${HOME}/.gemini" "${HOME}/.config/antigravity" "${HOME}/.config/gh" "${HOME}/.config/herdr" \
       "${HOME}/.config/herdr-core" "${HOME}/.config/andon/signals" "${HOME}/.config/andon/digest" "${HOME}/.config/andon/tray" "${HOME}/.ssh" "${HOME}/.portless" "${HOME}/.local/state" \
       "${HOME}/.local/share/mise" \
- && chmod 700 "${HOME}/.ssh" "${HOME}/.config/andon/signals" "${HOME}/.config/andon/digest" "${HOME}/.config/andon/tray"
+ && chmod 700 "${HOME}/.ssh" "${HOME}/.config/andon/signals" "${HOME}/.config/andon/digest" "${HOME}/.config/andon/tray" "${HOME}/.config/antigravity"
 COPY package/ /opt/andon/
 # skill が形の正として指す schema（andon は同じものを埋め込んで照らす。置き場で照らすなら andon schema check /opt/andon/schema/<名前>.schema.json）
 COPY schema/ /opt/andon/schema/

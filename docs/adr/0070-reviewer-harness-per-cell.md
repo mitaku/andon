@@ -18,7 +18,7 @@
 | 7 | レビュアーの選び方を 1 つの規則にし、課題を足す command がその値を書く | `internal/ledger/ledger.go`・`internal/issue/create.go`・`internal/issue/start.go` | 生きている |
 | 8 | 上限で止まったレビュアーの付け替え先を、候補の順から選ぶ。付け替えは 1 回だけ | `internal/dispatcher/fallback.go`・`docs/dispatcher.md` | 生きている |
 | 9 | ハーネスごとの違いを、コードの 1 つの表に集める | `internal/ledger/ledger.go` | 生きている（ブランド・頭・レビュアー・セッションの id・トークンの出所・skill の置き場の列。続きからの起動と画面の文の列は切る案 4 で足す） |
-| 10 | agy は image に入れ、バージョンと checksum を固定し、自動更新を止める | この ADR | まだ実装していない（変数の渡し方と大きさの数は、決めたこと 24・26 が改めた） |
+| 10 | agy は image に入れ、バージョンと checksum を固定し、自動更新を止める | `image/aqua/aqua.yaml`・`image/aqua/aqua-checksums.json`・`image/Dockerfile` | 生きている（変数の渡し方と大きさの数は、決めたこと 24・26 が改めた） |
 | 11 | セルに keyring を 1 つ用意し、agy は葉 `andon agy run` を通して起動する | この ADR | 覆された → この ADR の 23（keyring は 23、葉は 24、置き場と道具は 25） |
 | 12 | `agy-review` の起動行の形を決める | この ADR | まだ実装していない（行の形は、決めたこと 27 が改めた） |
 | 13 | agy にも同じ安全の網を引き、検査が 3 か所を突き合わせる | この ADR | まだ実装していない |
@@ -32,9 +32,9 @@
 | 21 | 実装の前にセルの本物で測り、通らなければこのテーマに戻す | この ADR | 役目を終えた（2026-12-02 に測り終えた。結果は「測って分かった事実」、決め直しは決めたこと 22〜32） |
 | 22 | 測った結果で崩れた所だけを直し、範囲と名前と規則と価値の仮説は変えない | この ADR | 生きている |
 | 23 | 認証の形は変えず、資格情報は agy が置くファイルのままにして、keyring を用意しない | この ADR | まだ実装していない |
-| 24 | 葉は作らず、agy に渡す変数は起動行に書き、自動更新を止める変数は image にも置く | この ADR | まだ実装していない |
-| 25 | agy の 2 つの置き場を volume にし、D-Bus と keyring の道具は image に入れない | この ADR | まだ実装していない |
-| 26 | image に入れる agy は、測った 1.5.21 に固定する | この ADR | まだ実装していない |
+| 24 | 葉は作らず、agy に渡す変数は起動行に書き、自動更新を止める変数は image にも置く | `image/Dockerfile`・`image/sshd_config.d/andon.conf` | まだ実装していない（image と ssh のセッションの変数は入れた。起動行は切る案 4 で書く） |
+| 25 | agy の 2 つの置き場を volume にし、D-Bus と keyring の道具は image に入れない | `package/compose.yaml`・`internal/boot/owners.go`・`image/Dockerfile` | 生きている |
+| 26 | image に入れる agy は、測った 1.5.21 に固定する | `image/aqua/aqua.yaml` | 生きている（バージョンを上げるときに測り直すものの一覧は、image.md に書く。決めたこと 31） |
 | 27 | 起動行を測った値で決め、Orchestrator のモデルは起動の直前の照らしで断る | この ADR | まだ実装していない |
 | 28 | 信頼の確認画面は、起動する直前にそのフォルダ自身を信頼済みに足して出さない | この ADR | まだ実装していない |
 | 29 | agy の会話の id は、起動し直すときに agy の記録からフォルダで引く | この ADR | まだ実装していない |
