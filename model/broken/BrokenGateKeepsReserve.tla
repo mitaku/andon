@@ -4,7 +4,7 @@
 EXTENDS IssueRules
 
 BrokenGateApproves ==
-    /\ UNCHANGED <<works, behind, resvMerged>> /\ updated' = FALSE
+    /\ UNCHANGED <<works, behind, resvMerged>> /\ updated' = FALSE /\ lost' = FALSE
     /\ UNCHANGED resv
     /\ UNCHANGED stackVars
     /\ ~hold /\ mark' = "ok" /\ rel' = TRUE
@@ -15,10 +15,10 @@ BrokenGateApproves ==
     /\ gate' = "approve" /\ told' = ~mergeAuto /\ moved' = FALSE
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, fixSent, q, cancel, mergeAuto, autoMerged, qVars>>
     /\ UNCHANGED <<hold, required, badMerge>>
-    /\ gq' = IF updated /\ gq = "head" THEN "none" ELSE GqAfterDecide
+    /\ gq' = IF (updated \/ lost) /\ gq = "head" THEN "none" ELSE GqAfterDecide
 
 BrokenGateAsksHuman ==
-    /\ UNCHANGED <<works, behind, resvMerged>> /\ updated' = FALSE
+    /\ UNCHANGED <<works, behind, resvMerged>> /\ updated' = FALSE /\ lost' = FALSE
     /\ UNCHANGED resv
     /\ UNCHANGED stackVars
     /\ ~hold /\ mark' = "ok" /\ rel' = TRUE
@@ -45,7 +45,8 @@ BrokenNext ==
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
     \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
-    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly
+    \/ OwnerRevertsRuleset \/ Done
 
 \* 予約と遅れの動きを持ち、前の課題を持たない写し（ReserveSpec と同じ初めの状態。ADR-0068 決めたこと 18）
 BrokenInit == ReserveInit

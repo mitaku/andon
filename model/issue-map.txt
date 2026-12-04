@@ -53,6 +53,7 @@ action DispatcherDropsReserve -
 action DispatcherUpdates -
 action ReserveMergesDecided -
 action ReserveMergesEarly -
+action OwnerRevertsRuleset -
 action Done -
 
 # outside <from> <to> <コマンド> — <理由>
