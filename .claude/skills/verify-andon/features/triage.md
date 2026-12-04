@@ -27,10 +27,12 @@
   - 照らす条件 1: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いの置き場を読めなければ、その課題を名指して断る
   - 照らす条件 2: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いに mapping でない要素があり、`kanban show --json` の `questionsBroken` がその要素を名指すと、その課題と要素を名指して断る
   - 照らす条件 3: `internal/triage/apply.go` の `runApply`。当てる前の確かめで断ると、課題も記録も増やさない
-- `tr-handset` 手作業の `person` を当てるとき、`kanban add` のあとの `kanban set`（`who=person` と印）が落ちると、apply は足した課題の id と、印を書き直す `kanban set` の command を、そのまま貼って打てる形で案内に出す。案内の command を打つと、課題は `who: person` と印 `only_owner`・`later` を持つ。見る道: 検証の担当だけ。
+- `tr-handset` 手作業の `person` を当てるとき、`kanban add` のあとの `kanban set`（`who=person` と印）が落ちると、apply は足した課題の id と、印を書き直す `kanban set` の command を、そのまま貼って打てる形で案内に出す。案内の command を打つと、課題は `who: person` と印 `only_owner`・`later` を持つ。落ちた apply の記録は手作業の key を持ち、次の collect はその key を出し直さない。`kanban add` が落ちて課題を足す前に止まった apply は、記録から手作業の key を外し、課題も増やさない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/apply.go` の `addHandWork`。`kanban set` が落ちたら、足した課題の id を言う
   - 照らす条件 2: `internal/triage/apply.go` の `addHandWork`。案内の `kanban set` の command を打つと、課題が `who: person` と印を持つ
+  - 照らす条件 3: `internal/triage/apply.go` の `applyItems`。`person` の課題を足す前に、その key を足している印と一緒に記録へ残す
+  - 照らす条件 4: `internal/triage/apply.go` の `unmarkPerson`。`person` の課題を足す前に落ちたら、その key を記録から外す
 - `tr-memory-gone` プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集め、先に当てた kanban がその memory を消すと、あとの kanban の apply は消えた memory の判定を飛ばして課題を足さず、残った判定を当てる。飛ばした key は、記録と `--dry-run` の出力の `memory_skipped` と、要約の「ほかのトリアージが先に仕分けた memory」に残る。消えずに書き換わった memory の判定は、今までどおり課題も記録も増やさずに断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/apply.go` の `skipGoneMemory`。collect の項目のファイルが今の置き場に無い判定は飛ばし、残りを当てる
@@ -61,7 +63,7 @@
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
 - **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（「の問いを読めない」と「の問いの要素を kanban ask が断る」）が出る。`ok   tr-guard` が3行見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
-- **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command が出る。`ok   tr-handset` が2行見えれば動いた。
+- **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command と、落ちた apply の記録の項目（key・決定・足している印）が出る。続けて `kanban add` だけを落とす偽の kanban で当てた apply の記録の項目と、前後の課題の数が出る。`ok   tr-handset` が4行見えれば動いた。
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。`ok   tr-memory-gone` が3行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。

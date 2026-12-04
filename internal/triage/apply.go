@@ -149,10 +149,12 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 		return err
 	}
 	for _, g := range applyGroups(items) {
-		// 課題を足す決定（fix・bundle）は、足す前に「足している」印（adding）と印を残した時刻（adding_at）を記録に残す。kanban add が
+		// 課題を足す決定（fix・bundle・person）は、足す前に「足している」印（adding）と印を残した時刻（adding_at）を記録に残す。kanban add が
 		// 返ったあと記録の前で止まっても、andon issue start が印（タイトルと、Chief of Staff の端末が足した課題か。足した行が無ければ、
-		// 課題が印より後に作られたか）からトリアージの課題と分かる（ledger.TriageMade）
-		adding := g[0].decision() == "fix" || g[0].decision() == "bundle"
+		// 課題が印より後に作られたか）からトリアージの課題と分かる（ledger.TriageMade。見るのは fix と bundle だけ）。
+		// person も記録に key が残るので、課題を足したあとに止まっても、次の collect がその key を出し直さず、同じ key からオーナーの課題を
+		// もう1つ足さない（手作業の person はタイトルの重なりも見ないので、出し直すと2つ目の課題になる）。足す前に止まったら外す（unmarkPerson）
+		adding := g[0].decision() == "fix" || g[0].decision() == "bundle" || g[0].decision() == "person"
 		if adding {
 			at := time.Now().UTC().Format(time.RFC3339)
 			for _, it := range g {
@@ -165,6 +167,9 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 		}
 		newID, keys, err := l.applyGroup(id, date, g, past)
 		if err != nil {
+			if g[0].decision() == "person" {
+				return l.unmarkPerson(g[0], &done, save, err)
+			}
 			return err
 		}
 		for _, it := range g {
@@ -213,6 +218,34 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 		return err
 	}
 	_, err := io.WriteString(stdout, md)
+	return err
+}
+
+// unmarkPerson は、person の項目を当てる途中で落ちたとき（err）に呼ぶ。印を残した時刻より後に作った同じタイトルの課題が kanban に無ければ、
+// 課題を足す前に止まったので、項目を記録から外す（次の collect がその key を出し直す。外さないと、課題の無いまま key が仕分け済みになる）。
+// 足した課題があれば、印のまま残す（出し直すと、次のトリアージが同じ key から2つ目の課題を足す）。kanban を読めなければ印のまま残し、
+// そのことを誤りの文に足す。done の最後の項目が it（足す前に記録に足したもの）。
+func (l *ledger) unmarkPerson(it item, done *[]item, save func() error, err error) error {
+	title := it.str("question")
+	if !it.handWork() {
+		title += ownerSuffix
+	}
+	mark, perr := time.Parse(time.RFC3339, it.str("adding_at"))
+	var issues []ledgerIssue
+	out, lerr := l.kanban("", "list", "--all", "--json")
+	if perr != nil || lerr != nil || json.Unmarshal([]byte(out), &issues) != nil {
+		return fail("%v（足した課題があるかを確かめられないので、key %s は記録に残した。足した課題が無ければ、次のトリアージの decisions.json でこの key を名指して仕分け直す）", err, it.key())
+	}
+	for _, t := range issues {
+		made, cerr := time.Parse(time.RFC3339, t.Created)
+		if t.Title == title && (cerr != nil || !made.Before(mark.Truncate(time.Second))) {
+			return err
+		}
+	}
+	*done = (*done)[:len(*done)-1]
+	if serr := save(); serr != nil {
+		return serr
+	}
 	return err
 }
 
