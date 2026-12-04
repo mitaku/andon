@@ -10,6 +10,69 @@
 
 （まだ無い）
 
+## v0.0.17 — 2026-12-04
+
+独立レビューのレビュアーをプロジェクトごとに選べるようにし、3 つ目のレビュアー agy（Gemini）を足したバージョン（ADR-0070）。image に agy を固定して入れ、サインインの置き場を volume にし、dispatcher が agy のレビュアーを起動できるところまで入った。ただし、続きからの起動と、測っていない点のマージ後の検証が残っていて、agy のレビュアーはまだ並びに書かない（下の「上げるときにすること」）。ほかに、Chief of Staff をプロジェクトごとのままにする決定（ADR-0069）、前のタグから PR がたまったらバージョンを上げるかを Chief of Staff に知らせる通知 `version`、役の Claude Code が使わないコネクタと組み込みの道具を読まない形、役のシェルの `TMPDIR` が入った。**kanban の形式（3）と、どの schema のバージョンも変わらない**。`package/compose.yaml` に volume `gemini` と `antigravity` が増えた。`package/host/` で変わったのは mod `kanban-board` だけである。`project.json` の新しい欄 `chief_of_staff.reviewers` は v0.0.16 が読めないので、戻す順がある。
+
+### 変わったこと
+
+- **レビュアーをプロジェクトごとに選び、agy を足す**（[ADR-0070](docs/adr/0070-reviewer-harness-per-cell.md)。ADR は #770、セルの本物で測った結果での改めは #826）: レビュアーは、Claude の担当なら `codex-review`、Codex の担当なら `claude-review` の決め打ちだった。オーナーが `project.json` の `chief_of_staff.reviewers` に書く並びから選ぶ規則にした（#774）。書けるのは `codex-review` と `agy-review` で、無ければ `["codex-review"]` と読む。先頭が既定で、後ろは使用量の上限で止まったレビュアーの付け替え先になる。付け替えは 1 回だけ。`andon issue create` は、`reviewer` を渡さなければ規則の値を書き、候補に無い値を断る。image に agy 1.5.21 を checksum つきで固定して入れ、自動更新を止め、サインインの置き場 `~/.gemini` と `~/.config/antigravity` を volume にした（#828）。`agy-review` のプロファイルを足し、dispatcher と `andon issue resume --fresh` が起動の直前に起動行を照らしてから agy のレビュアーを起動するようにした（#830）。boot は agy の設定に、Codex の rules と同じ組の断る command と、セルの repo の根を足す。続きからの起動（`andon issue resume` の `--fresh` でない形）と、agy のトークンとトレースは、まだ無い。
+- **Chief of Staff はプロジェクトごとのまま**（[ADR-0069](docs/adr/0069-chief-of-staff-per-project.md)。ADR は #766）: Chief of Staff をセルに 1 人にする提案（ADR-0031）を取り下げた。セルに 1 つのものとプロジェクトごとのものを、[docs/operate.md](docs/operate.md) の「セルに 1 つのものとプロジェクトごとのもの」に表で書いた（#775）。プロジェクトが複数あるセルで、先にトリアージを当てた kanban が memory を消しても、あとの kanban の `andon triage apply` が止まらず、消えた memory の判定だけを飛ばす（#771）。`andon project create` は、セルのほかのプロジェクトと同じ接頭字を断る（#768）。セルの根の `.claude/rules/` は役が書けないようにし、根とプロジェクトの `.claude/` の書き分けを Chief of Staff の手引きに書いた（#769）。
+- **バージョンを上げるかを知らせる通知 `version`**: dispatcher が 30 分に 1 回、`config.yaml` の `repos` ごとに、前のタグのあとに既定の branch へマージされた PR を数える。50 本の倍に達するたびに、Chief of Staff に通知 `version` を 1 回届け、Chief of Staff がオーナーに上げるかを聞く（#751）。
+- **役の Claude Code が使わない定義を読まない**: 役の Claude Code のプロファイルに `ENABLE_CLAUDEAI_MCP_SERVERS=false` を足し、claude.ai のアカウントにつないだコネクタ（Gmail・Google Drive など）の道具の定義を読ませない。セルの `templates.local/` の同じ名前のプロファイルにも、boot が生成する写しに入れる（#746）。担当とレビュアーのプロファイルは `--disallowedTools` で、使わない組み込みの道具 24 本を外す（#750）。どちらも、要求ごとに入る道具の定義を減らす。
+- **役のシェルの `TMPDIR`**: image と sshd の環境に `TMPDIR=/tmp` を足した。これまで空で、`"$TMPDIR/<名前>"` に書こうとすると `/` の直下を指して断られていた（#805）。
+- **ボード**: Herdr App のボードで List・Flow・History を出している間は、h・j・k・l・矢印・Enter・g が、見えない Board のカードを動かしたり開いたりしない（#794）。
+- **担当とレビュー**: 前の回に Must fix 以上の指摘が返ったあとの頼み直しで、指摘を今の HEAD に当て直すこと（#762）と、直した指摘の変種にも検査を当てること（#749）を求める。検証の地図を持つ repo の 1 回目のレビュー依頼は、足した分岐ごとの検証の道の行を求める（#781）。`andon issue review-request` の使い方の表示に、報告に求める行を書いた（#816）。`andon issue report` は、渡さなかったキーをどれも前の `report.json` から引き継ぐ（#798）。報告を tray へ送ったら、開く URL を 1 行出す（#801）。裏の検査やサブエージェントの終わりを待つだけのターンで、担当の Stop フックが報告を求めない（#792）。
+- **Chief of Staff と Chief Engineer の手**: Chief of Staff の手引きの `after` の打ち方を揃え、依頼書に書く名前と写した所の一覧を今の repo で確かめる決まりを足した（#821）。受け入れ条件の番号は、`A` を付けても付けなくても同じ番号と読む（#763）。Chief Engineer の価値の仮説の当たりの条件に、母数と感想の記録の書き方を足した（#811）。振り返りの skill に、要約の束の前例は日報と報告を grep して引くことを足した（#796）。振り返りの依頼書のレビューの行を、差分のレベルによる条件つきにした（#831）。
+- **`andon issue trace`**: Codex の記録を、ターン（`turn/start`）ごとにプロンプト 1 つ分として表に出す（#804）。
+- **運用の手引きと ADR の決定の索引**: 実物と食い違っていた ADR の決定の索引と記述を直した（ADR-0053 は #772、ADR-0061 と検証の地図は #777、ADR-0056 は #790、ADR-0063・ADR-0064・ADR-0068・ADR-0039 などは #793・#800・#810・#822）。
+- **Andon を開発する人向けの整理**: `AGENTS.md` の作法（#753・#754・#755・#756・#757・#758・#760・#773・#786・#802・#803・#814・#824・#827・#829）、検証の skill の機能の地図と `tests/verify-andon.sh`（#752・#759・#765・#776・#778・#780・#797・#806・#815・#817・#823・#833）、課題の一生のモデル（#819・#820）、検査とコードの整理（#779・#782・#783・#784・#785・#787・#789・#791・#799・#807・#809・#812・#813・#825）。image の build で外から取る curl と aqua の取得を、一時的な 403・618 でも取り直す（#748）。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **`merge: auto` の `review` の課題が片付いてから上げる**: 下で Chief of Staff を起動し直すとアドレスが変わる。予約キーを書き直す前に gate が回った課題は自動でマージされず、オーナーの判断待ちになる。
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.17 に上げて `bin/bootstrap rebuild` を打つ。`package/compose.yaml` に volume `gemini`（agy のサインインのトークン・設定・会話の記録）と `antigravity`（サインインのときに agy が置くファイル）が増え、`image/Dockerfile` がその置き場を作る。volume は `rebuild` が作るので手で作らない。image と sshd の環境に `TMPDIR` と `AGY_CLI_DISABLE_AUTO_UPDATE` が増えた。`image/apply-main.sh` で当てたセルにも compose と image の環境は当たらないので、`rebuild` が要る。
+- **agy を使うセルでは、作り直したあと `agy` でサインインし直す**: 作り直したあと、セルの中で `agy` を打ち、出た URL を手元のブラウザで開いてサインインする（[docs/operate.md](docs/operate.md) の「agy に独立レビューを読ませる（Google のアカウント）」）。前に手で入れた agy でサインインしていても、その置き場は volume でなかったので、作り直すと消えている。このバージョンからは volume に残るので、次の作り直しからはサインインし直さなくてよい。agy を使わないセルでは何もしなくてよい。
+- **agy のレビュアーはまだ並びに書かない**: dispatcher が agy のレビュアーを起動する部分（#830）は入ったが、止まった agy のレビュアーを続きから起動し直す部分がまだ無い。測っていない点をマージしたあとの検証でまとめて見る決定（[ADR-0070](docs/adr/0070-reviewer-harness-per-cell.md) 決めたこと 32）も、まだ済んでいない。それまでは `project.json` の `chief_of_staff.reviewers` に `agy-review` を書かず、今までどおり `codex-review` と `claude-review` でレビューする。並びを書かなければ、レビュアーの選び方は前のバージョンと同じである。
+- **host-install（雛形が変わった）**: `host-install` は今あるものを上書きしないので、変わったものを退避してから打ち直す（手順は [docs/operate.md](docs/operate.md) の「バージョンを上げるとき: host-install が置いたものを退避する」）。
+
+  | 置かれるもの | 変わったこと | すること |
+  |---|---|---|
+  | mod `kanban-board` | Board 以外を出している間、Board のカードを動かすキーを受けない（`main.js`） | 退避して置き直す |
+
+  `andon-up`・herdr の設定・ssh config・cloud-init の雛形・レイアウト `andon`・ほかの mod・Stream Deck の plugin は変わらない。App のあるマシンで、セルの repo から次を打つ。WSL＋Windows の App なら、先に `export HERDR_APP_HOME="$(wslpath 'C:\Users\<user>\.config\herdr-app')"` を打つ。
+
+  ```bash
+  app="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"   # WSL＋Windows なら、上の export を先に打つ
+  old="$app-andon-old-$(date +%Y%m%d%H%M)"; mkdir -p "$old/mods"
+  [ -e "$app/mods/kanban-board" ] && mv "$app/mods/kanban-board" "$old/mods/"
+  bin/bootstrap host-install
+  herdr-app check "$app/mods/kanban-board"
+  ```
+- **セルの `templates.local/` に担当とレビュアーと同じ名前のプロファイルを置いているなら、旗を写す**: パッケージの担当とレビュアーのプロファイル（`claude`・`claude-medium`・`claude-review`・`fable`・`sonnet`）は `--disallowedTools` で使わない道具を外すようになったが、boot はセルのプロファイルにこの旗を入れない。写さなくても役は動くが、使わない道具の定義を要求ごとに読む。`ENABLE_CLAUDEAI_MCP_SERVERS=false` は boot が入れるので写さなくてよい（[docs/image.md](docs/image.md) の起動の行の節）。
+- **Chief of Staff と担当を起動し直す**: テンプレート・`package/settings.json`・`environment.md`・skill の変更は、動いている役に効かない。Chief of Staff（と動いている担当）を `hc kill` し、`andon open` で起動し直す。dispatcher は boot が起動し直す。Chief of Staff のアドレスが変わるので、Chief of Staff は開いている課題の予約キーを同じ値で書き直す（v0.0.16 の節と同じ）。
+- **互換**: kanban の形式（3）は変わらず、kanban のための手作業は無い。kanban の読みは、symlink の `issue.yaml`・`brief.md`・`report.md` と、開くと膨らむ YAML の alias を断るようになった（#767）。手で symlink を置いていたら、実体のファイルにする。`schema/` で変わったのは次のとおりで、どの schema もバージョンは変わらない。
+  - `project` の `chief_of_staff` に任意の `reviewers` が増えた。v0.0.16 は読めない（下の「戻すとき」）。
+  - レビュアーの値（`issue-keys` の `reviewer`・`report` の `review_request.reviewer`・通知 `review-requested`）に `agy-review` が、ハーネスの名前（`launch`・`outcome`）に `agy` が増えた。
+  - 通知（`notification`）と届けた通知の記録（`delivered`）に種類 `version` が増えた。
+  - kanban の 4 つの schema（`schema/ledger/`）に `$id` を付け、説明の字を ASCII にした。形は変わらない。
+- **v0.0.16 へ戻すとき**: image を下げる前に、次の順で戻す。mod `kanban-board` は戻さなくてよい。
+  1. `project.json` の `chief_of_staff` に `reviewers` があれば、オーナーがキーごと消して commit する。残すと v0.0.16 は `project.json` を読めず、無委譲・書いてよい repo 無しに倒れる。
+  2. agy のレビュアーを使った課題を探す（`grep -lE '^(reviewer|profile): agy-review' /workspace/projects/*/kanban/issues/*/issue.yaml` と `grep -l '"reviewer": "agy-review"' /workspace/projects/*/kanban/issues/*/library/report.json`）。下げる前に片付ける。v0.0.16 は `review_request.reviewer` が `agy-review` の `report.json` を読めず、`agy-review` のプロファイルも持たない。
+  3. 2 分待って dispatcher に見回らせてから、セルの中で `grep -lE '"kind": "version"|"agy-review"' "${XDG_STATE_HOME:-$HOME/.local/state}"/andon/dispatcher/*.json` を打ち、何も出ないことを確かめる。ファイル名が出たら、Chief of Staff に受け取らせ、そのターンが終わってから打ち直す。通知 `version` と、`agy-review` を名指す通知 `review-requested` が当たる。残したまま下げると、v0.0.16 の dispatcher は控えを書けず、通知が届かない。
+  4. `FROM` を戻して `rebuild` する。volume `gemini` と `antigravity` は残るが、v0.0.16 は読まない。
+
+### 直したこと
+
+- **gate の問いで、submit と片付けが止まり続けた**: gate が判定できずに出した問いと、マージの巡で閉じ損ねた前の head の問いが残り、`andon issue submit` と `andon issue finish` が断り続けていた。どちらも止まらないようにした（#818）。
+- **`andon issue impact` が、101 件目より後のファイルと rename の元を重なりに数えていなかった**: PR の全ページからファイルの一覧を作り、rename の元のパスも入れる（#788）。
+- **振り返りの入力が、秘密の形を含む wiki のページのパスで 1 件も出なかった**: 伏せたあとも `andon retro collect` が出る（#795）。
+- **トリアージの apply が、問いの置き場が壊れた同じタイトルの課題で途中で止まった**: 当てる前に断り、手作業の印を書けなかったときは打ち直す command を出す（#764）。`kanban show` は、mapping でない問いの要素を名指す（#831）。
+- **dispatcher を起動する道が、go test のバイナリを起動しえた**: andon でない実行ファイルを断る（#761）。dispatcher のレビュアーの `kanban start` を打つ場所と、端末の引き方の暗黙の依存を直した（#808）。
+- **tray**: 報告の面のダウンロードのファイル名と、セルの画面で鍵の失効に失敗したときの表示を直した（#801）。
+
 ## v0.0.16 — 2026-12-02
 
 報告をセルの中で集めて読む tray（ADR-0064）と、オーナーのマージを待つ PR の上で次の課題を起動する形（ADR-0067）、オーナーがマージを予約した PR に dispatcher が main を取り込ませてからマージする形（ADR-0068）が入ったバージョン。ほかに、言語の道具を image に焼かず volume に置く形（ADR-0063）、オーナー待ちがたまっても新しい課題の起動を止めない形（ADR-0065）、PR が無くてもよい報告の課題（ADR-0066）、セルの入口の薄い入口と本体への分割（ADR-0048）、全部のコマンドの名詞と動詞の形への改名（ADR-0053）、課題 1 件の流れを出す `andon issue trace` と `andon metrics show` の内訳、Stream Deck のキー Working が入った。**kanban の形式（3）と、どの schema のバージョンも変わらない**。`package/compose.yaml` に volume `tray` と `mise` が増え、files サーバが無くなった。前に作ったセルは、入口 `bin/bootstrap` を 1 回だけ置き換えてから `rebuild` する。`package/host/` の mod 3 つと Stream Deck の plugin が変わった。`project.json` の新しい欄 `tray` は v0.0.15 が読めないので、書く順と戻す順がある。
