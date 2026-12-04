@@ -274,6 +274,87 @@ func TestBundleBreakdown(t *testing.T) {
 	}
 }
 
+// 読んだ wiki のページのパスに秘密の形があっても、値は伏せ、パスは page_read の pattern に合う形に残す。
+// 鍵の名前に続く値（token=…）と bearer の値は .md まで伏せるので、伏せたまま .md を付け直す。伏せて同じパスになったページはまとめず、並びも変えない。
+func TestBundleBreakdownRedactsPagePaths(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sample-site")
+	k := filepath.Join(root, "kanban")
+	write(t, filepath.Join(k, "config.yaml"), "version: 3\nprefix: A\n")
+	ant := "sk-" + "ant-" + strings.Repeat("a", 24)
+	pages := []struct {
+		path  string
+		reads int
+	}{
+		{"topics/tool-quirks.md", 5},
+		{"topics/token=abc123.md", 2},                      // 値が .md まで伸びる
+		{"topics/token=other9.md", 1},                      // 伏せると 1 つ前と同じパス
+		{"topics/api_key=zz9/page.md", 1},                  // 値がフォルダを越えて伸びる
+		{"entities/password:hunter2.md", 1},                // : で続く値
+		{"topics/bearer abcdefghijklmnopqrstuvwxyz.md", 1}, // bearer の値も . を含む
+		{"topics/" + ant + ".md", 1},                       // .md を残す形（付け直さない）
+	}
+	var pj []string
+	for _, p := range pages {
+		b, _ := json.Marshal(map[string]any{"path": p.path, "reads": p.reads})
+		pj = append(pj, string(b))
+	}
+	body := `{"result":"merged","worked_minutes":3,"breakdown":` + strings.TrimSuffix(bdJSON(5, 5), "}") +
+		`,"knowledge":{"index_reads":0,"pages":[` + strings.Join(pj, ",") + `]}}}`
+	write(t, filepath.Join(k, "issues", "A-0001", "issue.yaml"), issueYAML("A-0001", "done", "profile: claude\n"))
+	write(t, filepath.Join(k, "issues", "A-0001", "library", "outcome.json"), body)
+	write(t, filepath.Join(k, "log.jsonl"), ledgertest.Log(t, fmt.Sprintf(`{"at":%q,"by":"terminal:t1","id":"A-0001","change":{"status":"done"}}`, ago(day))))
+	in, err := Collect(Options{Root: root, Now: now, Days: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Issues) != 1 || in.Issues[0].Breakdown == nil || in.Issues[0].Breakdown.Knowledge == nil || len(in.Issues[0].Breakdown.Knowledge.Pages) != len(pages) {
+		t.Fatalf("内訳の wiki の読みを読めていない（比べる元が無い）: %+v %+v", in.Issues, in.Skipped)
+	}
+	out, n, err := Redacted(in)
+	if err != nil {
+		t.Fatalf("出力が schema に合わない: %v", err)
+	}
+	for _, s := range []string{"abc123", "other9", "zz9", "hunter2", "abcdefghijklmnopqrstuvwxyz", ant} {
+		if strings.Contains(string(out), s) {
+			t.Errorf("伏せる値 %s が出力に残っている", s)
+		}
+	}
+	if n != 6 {
+		t.Errorf("伏せた数 = %d（パスの 6 つ）", n)
+	}
+	var v struct {
+		Issues []struct {
+			Breakdown struct {
+				Knowledge struct {
+					Pages []struct {
+						Path  string `json:"path"`
+						Reads int    `json:"reads"`
+					} `json:"pages"`
+				} `json:"knowledge"`
+			} `json:"breakdown"`
+		} `json:"issues"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil || len(v.Issues) != 1 {
+		t.Fatalf("出力が読めない: %v", err)
+	}
+	var got []string
+	for _, p := range v.Issues[0].Breakdown.Knowledge.Pages {
+		got = append(got, fmt.Sprintf("%s=%d", p.Path, p.Reads))
+	}
+	want := []string{
+		"topics/tool-quirks.md=5",
+		"topics/token=[REDACTED:assignment].md=2",
+		"topics/token=[REDACTED:assignment].md=1",
+		"topics/api_key=[REDACTED:assignment].md=1",
+		"entities/password:[REDACTED:assignment].md=1",
+		"topics/bearer [REDACTED:bearer].md=1",
+		"topics/[REDACTED:anthropic].md=1",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("伏せたあとのページ:\n got  %q\n want %q", got, want)
+	}
+}
+
 // 期間の Chief of Staff のトークンは、役ごとの生の記録から数え、数えられた日数を添える。記録が無ければ null と 0 日。
 func TestChiefOfStaffTokens(t *testing.T) {
 	root := baKanban(t, 0, 0)

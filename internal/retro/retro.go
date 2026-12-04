@@ -1241,10 +1241,30 @@ func Redacted(in *Input) ([]byte, int, error) {
 	}
 	in.Redacted = n
 	r.Redacted = n
+	for i := range r.Issues {
+		if i < len(in.Issues) {
+			pagePaths(in.Issues[i].Breakdown, r.Issues[i].Breakdown)
+		}
+	}
 	out := contract.Marshal(r)
 	// 書くのは伏せたあとの形なので、照らすのもその形（ADR-0034 決めたこと 6）
 	if err := contract.SchemaRetro.Check(out); err != nil {
 		return nil, 0, err
 	}
 	return out, n, nil
+}
+
+// pagePaths は伏せたあとの内訳 red の wiki のページのパスを、schema の page_read の pattern に合う形に戻す。orig は伏せる前の内訳。
+// 鍵の名前に続く値（token=…）と bearer の値は . と / を含んで伸び、パスの末尾の .md まで伏せる。値は伏せたまま .md を付け直す。
+// 伏せて同じパスになったページはまとめない（別のページで、読まれた数も別に数えた）。
+func pagePaths(orig, red *trace.Breakdown) {
+	if orig == nil || red == nil || orig.Knowledge == nil || red.Knowledge == nil || len(orig.Knowledge.Pages) != len(red.Knowledge.Pages) {
+		return
+	}
+	for j := range red.Knowledge.Pages {
+		p := &red.Knowledge.Pages[j]
+		if p.Path != orig.Knowledge.Pages[j].Path && !strings.HasSuffix(p.Path, ".md") {
+			p.Path += ".md"
+		}
+	}
 }

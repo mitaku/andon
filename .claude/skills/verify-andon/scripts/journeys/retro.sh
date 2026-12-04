@@ -82,6 +82,10 @@ bd='{"role": "worker", "coverage": {"sessions": 1, "traced": 1}, "interactions":
 mkdir -p "$tmp/project/kanban/issues/$e1/library" "$tmp/project/kanban/issues/$e2/library"
 echo "{\"result\": \"none\", \"worked_minutes\": 3, \"breakdown\": $bd}" >"$tmp/project/kanban/issues/$e1/library/outcome.json"
 echo '{"result": "none", "worked_minutes": 4, "breakdown": {"role": "worker"}}' >"$tmp/project/kanban/issues/$e2/library/outcome.json"
+# rt-redact: e1 の内訳の読んだページに、パスに token= を持つページを足す（伏せると値が .md まで伸びる）
+jq '.breakdown.knowledge.pages += [{"path": "topics/token=journey1.md", "reads": 1}]' "$tmp/project/kanban/issues/$e1/library/outcome.json" >"$tmp/outcome-e1.json" \
+  && mv "$tmp/outcome-e1.json" "$tmp/project/kanban/issues/$e1/library/outcome.json"
+echo "  rt-redact の足したページ: $(jq -c '[.breakdown.knowledge.pages[].path]' "$tmp/project/kanban/issues/$e1/library/outcome.json" 2>/dev/null)"
 otel=$HOME/.local/state/andon/otel/project/roles/chief-of-staff
 mkdir -p "$otel"
 { echo '{"resourceSpans":[{"resource":{"attributes":[]},"scopeSpans":[{"spans":[{"traceId":"v","spanId":"1","name":"claude_code.llm_request","attributes":[{"key":"input_tokens","value":{"intValue":"5"}},{"key":"output_tokens","value":{"intValue":"6"}}]}]}]}]}'
@@ -127,6 +131,14 @@ if [ -s "$tmp/collect-9.json" ] && ! grep -qF hunter2xyz "$tmp/collect-9.json" &
   ok "rt-redact: collect の出力で、課題 $e1 のタイトルの入れ子の JSON の引用符つきの値が伏せられる"
 else
   fail "rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残るか、伏せた印が無い"
+fi
+# rt-redact: 読んだ wiki のページのパスの token= の値は、.md まで伏せても collect を落とさず、伏せたまま .md を付け直したパスで出る
+pages=$(jq -c --arg e1 "$e1" '[.issues[] | select(.id == $e1) | .breakdown.knowledge.pages[] | .path]' "$tmp/collect-9.json" 2>/dev/null)
+echo "  rt-redact の pages: $pages"
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF journey1 "$tmp/collect-9.json" && [[ "$pages" == *'"topics/token=[REDACTED:assignment].md"'* ]]; then
+  ok "rt-redact: collect の出力で、課題 $e1 の読んだページのパスの token= の値が伏せられ、パスは .md で終わる"
+else
+  fail "rt-redact: collect の出力に読んだページのパスの token= の値が残るか、伏せたパスが .md で終わらない"
 fi
 
 # rt-behind: 前の PR 待ち（behind）の記録が残った課題を含む期間でも andon retro collect が通り（出力が schema に合う）、直しの後の側の
