@@ -87,7 +87,7 @@ for p in codex codex-review codex-resume codex-review-resume; do
   done
 done
 # Codex の承認・sandbox の既定は config.toml の先頭の塊（最初の空行まで）。信頼の表はその後ろに続く
-grep -qxF 'features = { memories = false }' "$home/.codex/config.toml" && grep -qxF 'memories = { generate_memories = false, use_memories = false }' "$home/.codex/config.toml" && [ "$(sed -n '4,5p' "$home/.codex/config.toml")" = 'approval_policy = "never"
+grep -qxF 'features = { memories = false }' "$home/.codex/config.toml" && grep -qxF 'memories = { generate_memories = false, use_memories = false }' "$home/.codex/config.toml" && grep -qxF 'analytics = { enabled = false }' "$home/.codex/config.toml" && [ "$(sed -n '5,6p' "$home/.codex/config.toml")" = 'approval_policy = "never"
 sandbox_mode = "danger-full-access"' ] && cmp -s "$pkg/codex.rules" "$home/.codex/rules/andon.rules" \
   && pass "Codex の承認・sandbox の既定と rules を置く" || fail "Codex の既定: $(cat "$home/.codex/config.toml")"
 repo=$ws/.ghq/github.com/example/sample-site

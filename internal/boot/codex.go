@@ -22,7 +22,8 @@ var codexDefaults = []struct{ key, line string }{
 }
 
 // genCodexConfig は ~/.codex/config.toml の top-level に approval_policy・sandbox_mode が無ければ足す。
-// 承認・sandbox の今ある値はそのまま。記憶の生成と利用は常に止める（ADR-0007 C5）。キーの有無は TOML のパーサで読み、足すのはファイルの先頭
+// 承認・sandbox の今ある値はそのまま。記憶の生成と利用は常に止める（ADR-0007 C5）。利用の統計（analytics.enabled。
+// 既定では metrics をセルの外へ送る側になる）も常に止める（ADR-0060 事実 16 のあとのオーナーの決定）。キーの有無は TOML のパーサで読み、足すのはファイルの先頭
 // （BOM があればその後ろ。最初の表の見出しより前＝top-level）。TOML として読めなければ書かない（オーナーの設定を壊さない）。
 func genCodexConfig(e Env) error {
 	path := filepath.Join(e.Home, ".codex", "config.toml")
@@ -42,13 +43,14 @@ func genCodexConfig(e Env) error {
 		return nil
 	}
 	var add, keys []string
-	rewrite := false
+	var forced []string
 	for _, policy := range []struct {
 		table, line string
 		fields      []string
 	}{
 		{"memories", "memories = { generate_memories = false, use_memories = false }", []string{"generate_memories", "use_memories"}},
 		{"features", "features = { memories = false }", []string{"memories"}},
+		{"analytics", "analytics = { enabled = false }", []string{"enabled"}},
 	} {
 		if value, exists := have[policy.table]; !exists {
 			add = append(add, policy.line)
@@ -58,14 +60,19 @@ func genCodexConfig(e Env) error {
 			if !ok {
 				return fmt.Errorf("%s の %s が表ではない", path, policy.table)
 			}
+			changed := false
 			for _, field := range policy.fields {
 				if table[field] != false {
 					table[field] = false
-					rewrite = true
+					changed = true
 				}
+			}
+			if changed {
+				forced = append(forced, policy.table)
 			}
 		}
 	}
+	rewrite := len(forced) > 0
 	if rewrite {
 		var out bytes.Buffer
 		encoder := toml.NewEncoder(&out)
@@ -75,7 +82,7 @@ func genCodexConfig(e Env) error {
 		}
 		// trustCodex が読む形は [projects."<path>"]。encoder が出す空の親見出しは省く。
 		text = strings.Replace(out.String(), "[projects]\n", "", 1)
-		keys = append(keys, "記憶を無効化")
+		keys = append(keys, strings.Join(forced, "・")+" を書き直して止めた")
 	}
 	for _, d := range codexDefaults {
 		if _, ok := have[d.key]; !ok {
@@ -86,7 +93,7 @@ func genCodexConfig(e Env) error {
 	if len(add) == 0 && !rewrite {
 		return nil
 	}
-	head := lead + "# andon boot が足した（セルが信頼の境界。承認・sandbox の既存値は保ち、記憶は止める）\n" + strings.Join(add, "\n") + "\n"
+	head := lead + "# andon boot が足した（セルが信頼の境界。承認・sandbox の既存値は保ち、記憶と利用の統計は止める）\n" + strings.Join(add, "\n") + "\n"
 	if strings.TrimSpace(text) != "" {
 		head += "\n" + text
 	}

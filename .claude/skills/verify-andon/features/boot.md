@@ -21,6 +21,9 @@
   - 照らす条件 1: 地図の「Claude Code が断る頭（`gh pr merge`」。settings の deny の頭 `gh pr merge` を拒む
   - 照らす条件 2: 地図の「`pkill -f`）は `forbidden`」。フックが断る `pgrep -f`・`pkill -f`（wrapper の形を含む）を拒む
   - 照らす条件 3: 地図の「`-f` の無い `pgrep -x` は当たらない」。Claude Code が断らない形には当たらない
+- `bt-codex-analytics` 当てたあと、`~/.codex/config.toml` の `analytics.enabled` が `false` で、当てる前からあったほかのキーが残る。boot を打ち直しても `config.toml` は変わらない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/boot/codex.go`
+  - 手で読む: セルの HOME の Codex の設定を読むだけで、道は持たない。手順は動かし方の「Codex の利用の統計を読む」。
 - `bt-agy` 当てたあと、boot が書いた agy の設定（`~/.gemini/antigravity-cli/settings.json`）の `permissions.deny` が、当てたパッケージの `agy-settings.json` の deny を全部持ち、`trustedWorkspaces` がセルの repo の根を持つ。`~/.gemini/AGENTS.md` が `~/.codex/AGENTS.md` と同じ中身。前からあるほかのキー・フォルダ・規則が残る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/agy.go`、`internal/boot/boot.go`、`internal/boot/trust.go`、`internal/agy/agy.go`、`package/agy-settings.json`
   - 手で読む: セルの HOME の agy の設定を読むだけで、道は持たない。手順は動かし方の「agy の設定を読む」。
@@ -84,6 +87,7 @@
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
   - `agy` を打ってサインインし、`ls ~/.gemini/antigravity-cli/antigravity-oauth-token` が在ることを見てから、もう一度作り直す。作り直したあとも同じファイルが在り、`agy models` がサインインの画面を出さずに一覧を出す。
 
+- **Codex の利用の統計を読む（`bt-codex-analytics`）。** 当てる前に `cp ~/.codex/config.toml "${TMPDIR:-/tmp}/codex-before.toml"` で写しを取る。当てたあとに `python3 -c 'import sys,tomllib;print(tomllib.load(open(sys.argv[1],"rb")).get("analytics"))' ~/.codex/config.toml` が `{'enabled': False}`（表にほかのキーがあればそれも）を出し、写しの top-level のキーと表（`approval_policy`・`projects` など）が当てたあとにも全部あれば動いた。続けて `sha256sum ~/.codex/config.toml` を控え、`andon boot` を打ち直して同じ値なら、2 回目は書き換えない。当てる前に `analytics` が `true` だったなら、`~/.codex/config.toml.bak` に元の中身が残ることも見る。
 - **agy の設定を読む（`bt-agy`）。** 当てたあとに次を打つ。`jq -r '.permissions.deny[]' ~/.gemini/antigravity-cli/settings.json | sort` に、`jq -r '.permissions.deny[]' /opt/andon/agy-settings.json | sort` の行が全部あり（`comm -13` が何も出さない）、`jq -r '.trustedWorkspaces[]' ~/.gemini/antigravity-cli/settings.json` に `/workspace` の実体のパス（`readlink -f /workspace`）があり、`cmp ~/.gemini/AGENTS.md ~/.codex/AGENTS.md` が何も出さなければ動いた。当てたあとの boot の出力（`image/apply-main.sh apply` の出力か、`andon boot` を打ち直した出力）に「agy-review.md の command:」「agy-review.md の resume:」の行が無ければ、配った template の起動行は決めた形である（合わない行で 1 行出すことは、セルの template を壊さないと作れないので `go test ./internal/boot/` の結果を写す）。当てる前の設定に自分で足したキー（`theme` など）があったなら、当てたあとも残ることを見る。boot の出力（`andon boot` を打ち直したときの行）に「agy の AGENTS.md … 上限 24000 バイトを超える」の 1 行が出たときは、`wc -c ~/.gemini/AGENTS.md` が 24000 を超えていることを確かめ、FAIL にしない（agy は上限を超えた分を読まないが、書くのは決めた振る舞い）。
 
 ## 変えたら動かすパス
