@@ -88,21 +88,21 @@ func TestReserved(t *testing.T) {
 	// 14. 空の控え → 予約済みにせず、オーナー待ち
 	approve("S-0015", "merge: person")
 	f.reserved("S-0015", ``)
-	// 15. 予約のあとに gate の問いが出た（取り込んだ head で gate が判定できなかった。head を持たない問い）→ 予約済みのまま数えるが、行は呼ぶ
+	// 15. 予約のあとに gate の問いが出た（取り込んだ head で gate が判定できなかった。head を持たない問い）→ 予約済みのまま、呼ばない
 	f.issue("S-0016", "review", "profile: claude")
 	f.report("S-0016")
 	at("S-0016")
 	f.questions("S-0016", q(1, "irreversible", "open", "2026-11-21T06:00:00Z"))
 	f.ask("S-0016", 1, `{"kind": "irreversible", "question": "gate が判定できなかった。どう進めるか", "facts": ["gh が落ちた"], "options": [{"label": "回し直す", "pick": true}, {"label": "オーナーがマージを決める"}], "from": "gate"}`)
 	f.reserved("S-0016", `{"at": "2026-11-21T05:30:00Z", "waiting": "checks"}`)
-	// 16. 問いを出した時刻が読めない gate の問い → 予約のあとに出たものとして呼ぶ
+	// 16. 問いを出した時刻が読めない gate の問い → 予約済みのまま、呼ばない
 	f.issue("S-0017", "review", "profile: claude")
 	f.report("S-0017")
 	at("S-0017")
 	f.questions("S-0017", q(1, "line", "open", "きのう"))
 	f.gateAsk("S-0017", 1, head)
 	f.reserved("S-0017", `{"at": "2026-11-21T05:30:00Z"}`)
-	// 17. 予約と同じ時刻の問い → 予約より後でないので呼ばない
+	// 17. 予約と同じ時刻の問い → 予約済みのまま、呼ばない
 	f.issue("S-0018", "review", "profile: claude")
 	f.report("S-0018")
 	at("S-0018")
@@ -116,8 +116,9 @@ func TestReserved(t *testing.T) {
 	if r.Slots != (Slots{Limit: 4, Working: 4, Waiting: 6, Reserved: 6, Free: 0}) {
 		t.Fatalf("slots = %+v, want working 4（S-0005・S-0011・S-0013・S-0014）, waiting 6（S-0002・S-0003・S-0004・S-0007・S-0008・S-0015）, reserved 6（S-0001・S-0006・S-0012・S-0016・S-0017・S-0018）, free 0", r.Slots)
 	}
-	// 予約のあとに出た gate の問い（読めない時刻を含む）の行は、予約済みの印を持ったまま呼ぶ。予約と同じ時刻の問いは呼ばない
-	for id, wantCall := range map[string]bool{"S-0016": true, "S-0017": true, "S-0018": false} {
+	// 予約のあとに出た gate の問い（読めない時刻・同じ時刻を含む）の行も、予約が生きている間は予約済みで呼ばない（依頼書の完了条件。
+	// 呼ぶ行に戻るのは、控えが無い・空・壊れている・時刻が読めない・review にいないときだけ）
+	for id, wantCall := range map[string]bool{"S-0016": false, "S-0017": false, "S-0018": false} {
 		if it := mergeOf(r, id); it == nil || it.Reserved == nil || it.Call != wantCall {
 			t.Errorf("%s の行 = %+v, want 予約済みで call %v", id, it, wantCall)
 		}
@@ -160,15 +161,15 @@ func TestReserved(t *testing.T) {
 		"。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている",
 		"。予約済み（2026-11-21T05:02:00Z から）。main の検査が落ちていて待っている",
 		"。予約済み（2026-11-21T05:04:00Z から）。dispatcher の取り込みかマージを待っている",
-		"呼んでいるもの 7 件（行燈を灯す）\n",
-		"\n予約済み 6 件（行燈を灯さない。オーナーがマージを予約していて、手を待っていない）\nマージの依頼 S-0009（",
+		"呼んでいるもの 5 件（行燈を灯す）\n",
+		"\n予約済み 8 件（行燈を灯さない。オーナーがマージを予約していて、手を待っていない）\nマージの依頼 S-0017#1（",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("人が読む出力に %q が無い:\n%s", s, out)
 		}
 	}
 	// 予約済みの行は予約済みの見出しの下にだけ出て、置いてあるものの見出しは出ない
-	if strings.Contains(out, "置いてあるもの") || strings.Index(out, "マージの依頼 S-0002（") > strings.Index(out, "\n予約済み 6 件") {
+	if strings.Contains(out, "置いてあるもの") || strings.Index(out, "マージの依頼 S-0002（") > strings.Index(out, "\n予約済み 8 件") {
 		t.Errorf("予約済みの行が予約済みの見出しの下に分かれていない:\n%s", out)
 	}
 }
@@ -182,8 +183,8 @@ func TestReservedTextOnlyWhenSome(t *testing.T) {
 	}
 }
 
-// 予約のあとに出た gate の問いの変種: 時刻の形が違っても、時刻として比べる（文字の並びで比べない）。
-func TestReservedAskedAfterZones(t *testing.T) {
+// 予約のあとに出た gate の問いの変種: 問いと予約の時刻の形や前後によらず、予約が生きている間の予約済みのマージの行は呼ばない。
+func TestReservedGateQuestionStaysQuiet(t *testing.T) {
 	f := newFake(t, 4)
 	put := func(id, asked, reservedAt string) {
 		f.issue(id, "review", "profile: claude")
@@ -193,11 +194,11 @@ func TestReservedAskedAfterZones(t *testing.T) {
 		f.gateAsk(id, 1, head)
 		f.reserved(id, `{"at": "`+reservedAt+`"}`)
 	}
-	put("S-0001", "2026-11-21T15:00:00+09:00", "2026-11-21T05:30:00Z") // 問いは 06:00Z。予約より後 → 呼ぶ
-	put("S-0002", "2026-11-21T05:00:00Z", "2026-11-21T14:30:00+09:00") // 予約は 05:30Z。問いが先 → 呼ばない
-	put("S-0003", "2026-11-21T14:00:00+09:00", "2026-11-21T05:30:00Z") // 問いは 05:00Z。予約が後（文字の並びでは問いが後に見える）→ 呼ばない
+	put("S-0001", "2026-11-21T15:00:00+09:00", "2026-11-21T05:30:00Z") // 問いは 06:00Z。予約より後
+	put("S-0002", "2026-11-21T05:00:00Z", "2026-11-21T14:30:00+09:00") // 予約は 05:30Z。問いが先
+	put("S-0003", "2026-11-21T14:00:00+09:00", "2026-11-21T05:30:00Z") // 問いは 05:00Z。文字の並びでは予約より後に見える
 	r := f.read()
-	for id, wantCall := range map[string]bool{"S-0001": true, "S-0002": false, "S-0003": false} {
+	for id, wantCall := range map[string]bool{"S-0001": false, "S-0002": false, "S-0003": false} {
 		if it := mergeOf(r, id); it == nil || it.Reserved == nil || it.Call != wantCall {
 			t.Errorf("%s の行 = %+v, want 予約済みで call %v", id, it, wantCall)
 		}
