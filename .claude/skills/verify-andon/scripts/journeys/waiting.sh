@@ -252,6 +252,11 @@ step "ow-reserved: andon waiting list を打つ（人が読む出力）" "$andon
 grep -q '、予約済み 1、' "$tmp/step.out" && grep -qF '。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている' "$tmp/step.out" \
   && ok "ow-reserved: 人が読む出力の枠の行に「予約済み 1」、$sp の行に予約の時刻と待っているものが出る" \
   || fail "ow-reserved: 人が読む出力の枠の行か $sp の行に予約済みが出ない"
+under=$(sed -n '/^予約済み 1 件（行燈を灯さない。/{n;p;}' "$tmp/step.out") under=${under%%（*}
+echo "  予約済みの見出しの下の行: ${under:-無い}"
+[[ "$under" == "マージの依頼 $sp" || "$under" == "マージの依頼 $sp#"* ]] \
+  && ok "ow-reserved: 人が読む出力は $sp の行を、置いてあるものと分けて「予約済み 1 件」の見出しの下に出す" \
+  || fail "ow-reserved: 人が読む出力に予約済みの見出しが無いか、その下に $sp の行が無い"
 rm -f "$tmp/project/kanban/issues/$sp/library/reserved.json"
 # 予約済みの行は呼ばず（call: false）、控えが無くなると呼ぶ行に戻る（ADR-0068 決めたこと 13 の 2026-12-05 の追記）
 step "ow-reserved: 控えを消して andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null

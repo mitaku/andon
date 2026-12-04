@@ -2206,7 +2206,7 @@ EOF
   # 予約の控えを読まない andon を真似た偽の andon（waiting list の出力を書き換える。RESERVED_BREAK で崩す条件を選ぶ）で、
   # オーナー待ちの道を回す。今の andon では ow-reserved が ok になり、真似た andon ではその条件の行で落ちる
   sjp "$(dirname "$andon")" waiting
-  [ "$(grep -c '^ok   ow-reserved' <<<"$jout")" = 4 ] && ! grep -q '^FAIL ow-reserved' <<<"$jout" || die "waiting: 今の andon で ow-reserved が ok にならない（$jrc）: $jout"
+  [ "$(grep -c '^ok   ow-reserved' <<<"$jout")" = 5 ] && ! grep -q '^FAIL ow-reserved' <<<"$jout" || die "waiting: 今の andon で ow-reserved が ok にならない（$jrc）: $jout"
   cat >"$c/hm/andon" <<EOF
 #!/bin/bash
 if [ "\$1 \$2" = "waiting list" ]; then
@@ -2216,12 +2216,13 @@ if [ "\$1 \$2" = "waiting list" ]; then
     slots) jq -c '.slots.waiting += (.slots.reserved // 0) | .slots.reserved = 0' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
     text) sed -e 's/、予約済み [0-9]*//' -e 's/。予約済み（.*//' <<<"\$out" ;;
     call) jq -c '(.items[]? | select(.reserved != null) | .call) = true' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
+    heading) sed '/^予約済み [0-9]* 件（/d' <<<"\$out" ;;
   esac
   exit \$rc
 fi
 exec "$andon" "\$@"
 EOF
-  for brk in row slots text call; do
+  for brk in row slots text call heading; do
     RESERVED_BREAK=$brk sjp "$c/hm" waiting
     case $brk in
       row) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: .*のマージの依頼の行に予約済み（時刻と order）が無い' <<<"$jout" \
@@ -2232,9 +2233,11 @@ EOF
         || die "waiting: 人が読む出力に予約済みを書かない andon で ow-reserved が落ちない（照らす条件 ow-reserved 3。$jrc）: $jout" ;;
       call) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: .*の予約済みの行が呼んでいるか、控えを消しても呼ぶ行に戻らない' <<<"$jout" \
         || die "waiting: 予約済みの行で呼ぶ andon で ow-reserved が落ちない（照らす条件 ow-reserved 4。$jrc）: $jout" ;;
+      heading) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: 人が読む出力に予約済みの見出しが無いか' <<<"$jout" \
+        || die "waiting: 人が読む出力に予約済みの見出しを出さない andon で ow-reserved が落ちない（照らす条件 ow-reserved 5。$jrc）: $jout" ;;
     esac
   done
-  ok "verify-andon: 予約の控えを行にも枠にも人が読む出力にも出さない andon と、予約済みの行で呼ぶ andon を真似ると、ow-reserved はその条件の行で ok にならない"
+  ok "verify-andon: 予約の控えを行にも枠にも人が読む出力にも出さない andon と、予約済みの行で呼ぶ andon と、予約済みの見出しを出さない andon を真似ると、ow-reserved はその条件の行で ok にならない"
 
   scene
   # 見込み大を 120 分と数えていた前の andon を真似た偽の andon（metrics show の --json の estimate_minutes の 90 を 120 に書き換える）で、
@@ -2779,6 +2782,13 @@ EOF
   redsj digest "digest build" "s/\[REDACTED:github\]/$tok/" 'project/kanban/issues/*/library/digest/digest.html'
   [ "$jrc" = 1 ] && grep -qF 'FAIL dg-redact: build の digest.html か message.txt に秘密の形が残る' <<<"$jout" \
     || die "digest: 組み立てる前に入力を伏せ直さない andon で dg-redact が落ちない（照らす条件 dg-redact 3。$jrc）: $jout"
+  # 予約済みのマージを分けて出さない andon を真似る（build が書いた digest.html と message.txt から、予約済みの見出しと数の行を消す）
+  redsj digest "digest build" 's/<h3>予約済み（/<h3>置いた（/' 'project/kanban/issues/*/library/digest/digest.html'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-reserved: digest.html の節 2 に予約済みの見出しが無いか' <<<"$jout" \
+    || die "digest: 節 2 に予約済みの見出しを描かない andon で dg-reserved が落ちない（照らす条件 dg-reserved 1。$jrc）: $jout"
+  redsj digest "digest build" '/^予約済み: /d' 'project/kanban/issues/*/library/digest/message.txt'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-reserved: message.txt に予約済みの数の行が無いか' <<<"$jout" \
+    || die "digest: 短い文に予約済みの数を書かない andon で dg-reserved が落ちない（照らす条件 dg-reserved 2。$jrc）: $jout"
   redsj retro "retro collect" "s/\[REDACTED:github\]/$tok/"
   [ "$jrc" = 1 ] && grep -qF 'FAIL rt-redact: collect の出力に改行の直後のトークンが残る' <<<"$jout" \
     || die "retro: 改行の直後のトークンを伏せない andon で rt-redact が落ちない（照らす条件 rt-redact 1。$jrc）: $jout"
@@ -2788,7 +2798,7 @@ EOF
   redsj retro "retro collect" 's/\[REDACTED:assignment\]\.md"/[REDACTED:assignment]"/'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rt-redact: collect の出力に読んだページのパスの token= の値が残るか、伏せたパスが .md で終わらない' <<<"$jout" \
     || die "retro: 伏せたページのパスに .md を付け直さない andon で rt-redact が落ちない（照らす条件 rt-redact 3。$jrc）: $jout"
-  ok "verify-andon: 書き直したあとの JSON にだけ秘密の形を当てる andon と、伏せたページのパスに .md を付け直さない andon を真似ると、dg-redact・rt-redact は ok にならない"
+  ok "verify-andon: 書き直したあとの JSON にだけ秘密の形を当てる andon と、伏せたページのパスに .md を付け直さない andon と、予約済みのマージを分けて出さない andon を真似ると、dg-redact・rt-redact・dg-reserved は ok にならない"
 
   scene
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・

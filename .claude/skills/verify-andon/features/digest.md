@@ -17,6 +17,10 @@
   - 見るファイル: `internal/digest/build.go`、`internal/digest/render.go`、`internal/digest/digest.html.tmpl`、`schema/digest.schema.json`
 - `dg-later` 冒頭の「オーナーが呼ばれている」の数と琥珀は呼んでいるオーナー待ちだけで、節 2 は「呼んでいるもの」と「置いてあるもの」に分かれ、置いてある行に置いた理由が出る。`message.txt` は呼んでいるものと置いてあるものの 2 つの数を書く。見る道: 検証の担当だけ。
   - 見るファイル: `internal/digest/build.go`、`internal/digest/render.go`、`internal/digest/digest.html.tmpl`、`internal/digest/collect.go`、`internal/digest/digest.go`、`internal/waiting/waiting.go`
+- `dg-reserved` オーナーがマージを予約した PR（dispatcher が予約の控えを置いた `review` の課題）は、冒頭の「オーナーが呼ばれている」の数と琥珀に入らず、節 2 の「予約済み」の見出しの下にだけ描かれ、呼んでいるものにも置いてあるものにも入らない。`message.txt` は「予約済み: N 件」の行を書き、その課題を並べない（ADR-0068 決めたこと 13 の 2026-12-05 の追記）。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/digest/render.go`、`internal/digest/build.go`、`internal/digest/digest.html.tmpl`、`internal/waiting/waiting.go`
+  - 照らす条件 1: `internal/digest/render.go` の `waiting`。予約済みの行を節 2 の予約済みの見出しの下に描き、呼んでいるものにも置いてあるものにも入れない
+  - 照らす条件 2: `internal/digest/build.go` の `Message`。短い文に予約済みの数の行を書き、予約済みの行を並べない
 - `dg-send` 送り先の無い `project.json` で、ローカルの tray に届かなければ、`digest.html` を files/ にそのまま出し、置いたパスを返し、`sent.json` の送り先は `path` を持つ files だけ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/digest/send.go`、`internal/publish/publish.go`、`internal/tray/tray.go`、`internal/tray/html.go`、`schema/digest-sent.schema.json`
 - `dg-tray` 切り離した置き場で当てたパッケージのローカルの tray（`andon tray serve`）を起動し、送りを入れて打ち直すと、files/ に倒れた files の行がローカルの tray の URL に置き直る。`andon file publish` は tray の URL を返して files/ に写さず、`andon tray status` が上がった 2 枚を数える。パッケージに tray が無ければ note で未確認。見る道: 検証の担当だけ。
@@ -47,6 +51,7 @@
 - **断られる。** `dg-build-refuse` の行に `andon digest build` の終了コード 1 と、入力に無い課題を指したという理由1行が出る。`ok   dg-build-refuse` が見えれば動いた。
 - **組み立てる。** `dg-build` の行に3つのファイルのパスと `ls -l` が出る。`ok   dg-build` が見えれば動いた。
 - **分けて描く。** 集める前に、Chief of Staff の端末が呼ぶ判断（`andon issue ask --new --now`）と置いておく判断（`--later`）を 1 件ずつ足してある。`dg-later` の行に節 2 の 2 つの見出しと置いた理由、`message.txt` の 2 つの数の行が出る。`ok   dg-later` が見えれば動いた。
+- **予約済みを分ける。** 集める前に、`review` に入れた課題に予約の控え（`library/reserved.json`）を手で置いてある。`dg-reserved` の行に節 2 の予約済みの見出しと `message.txt` の予約済みの行が出る。見出しの下にだけその課題があれば `ok   dg-reserved` が1行、`message.txt` に「予約済み: 1 件」の行があってその課題が並ばなければもう1行見える。
 - **送る。** `dg-send` の行に files/ に置いたパスと `sent.json` が出る。`sent.json` の `destinations` が `path` を持つ `files` の1件だけで、`ok   dg-send` が見えれば動いた。
 - **tray へ送る。** `dg-tray` の行に切り離した tray の控え、打ち直した send の URL と `sent.json`、`andon file publish` の URL、`andon tray status` の出力が出る。`ok   dg-tray` が見えれば、当てたパッケージで tray へ送る道が動いた。`note dg-tray` なら、パッケージに tray が無い。
 - **出し直す。** `dg-tray-old` の行に、出し直した `andon file publish` の出力と、前の URL と今の URL で読んだ中身が出る。続く `dg-tray-old` の行に、置いた時刻を書き換える前と、出し直したあとの R2 のキーが出る。`ok   dg-tray-old` が2行見えれば、当てたパッケージの掃除が 1 日を過ぎた同じ報告の中身だけを消し、ほかを消していない。
