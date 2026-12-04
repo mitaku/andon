@@ -374,7 +374,7 @@ jq -c --arg id "$sid" 'select(.id == $id and (.change.stacked_on or .change.stat
 
 # rr-unreadable: kanban の外を指す issue.yaml と、alias を開くと膨らむ issue.yaml は、list --json --all と lint が読めない課題として
 # 並べ（空や 0 件と取り違えない）、ほかの課題は読む。show は symlink の report.md を断り、alias を開くと膨らむ questions.yaml を
-# questionsBroken に出す
+# questionsBroken に出す。mapping でない要素を持つ questions.yaml は、読めた問いを出したまま questionsBroken にその要素を名指す
 issues=$tmp/project/kanban/issues
 bomb() { # bomb <字下げ>: alias を 5 段重ねた数百バイトの YAML（開くと 9^6 個の値）
   printf '%sl0: &l0 [x, x, x, x, x, x, x, x, x]\n' "$1"
@@ -391,6 +391,7 @@ ubomb=$(HC_TERMINAL_ID=tc "$kanban" add "$run の alias を重ねた課題" --pr
 ushow=$(HC_TERMINAL_ID=tc "$kanban" add "$run の report.md が外を指す課題" --profile claude)
 ubrief=$(HC_TERMINAL_ID=tc "$kanban" add "$run の brief.md が外を指す課題" --profile claude)
 uq=$(HC_TERMINAL_ID=tc "$kanban" add "$run の questions.yaml が膨らむ課題" --profile claude)
+uqm=$(HC_TERMINAL_ID=tc "$kanban" add "$run の questions.yaml に mapping でない要素がある課題" --profile claude)
 printf 'title: outside\nstatus: todo\n' >"$tmp/outside.yaml"
 printf 'outside-report\n' >"$tmp/outside.md"
 rm -f "$issues/$ulink/issue.yaml" "$issues/$ugone/issue.yaml" "$issues/$ushow/report.md" "$issues/$ubrief/brief.md"
@@ -400,6 +401,7 @@ ln -s "$tmp/outside.md" "$issues/$ushow/report.md"
 ln -s "$tmp/outside.md" "$issues/$ubrief/brief.md"
 { printf 'title: bomb\nstatus: todo\n'; bomb ''; } >"$issues/$ubomb/issue.yaml"
 { printf -- '- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: tw\n'; bomb '  '; } >"$issues/$uq/questions.yaml"
+printf -- '- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: tw\n- just a string\n' >"$issues/$uqm/questions.yaml"
 urc=0; ulist=$("$kanban" list --json --all 2>&1) || urc=$?
 echo "-- rr-unreadable: kanban list --json --all → 終了コード $urc・$(printf %s "$ulist" | wc -c) バイト"
 jq -c --arg a "$ulink" --arg b "$ubomb" --arg c "$ugone" '.[] | select(.id == $a or .id == $b or .id == $c)' <<<"$ulist" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
@@ -443,6 +445,14 @@ if [ "$uqrc" = 0 ] && jq -e '.questions == null and (.questionsBroken // "" | co
   ok "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が questionsBroken に出す"
 else
   fail "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない"
+fi
+uqmrc=0; uqmout=$("$kanban" show "$uqm" --json 2>&1) || uqmrc=$?
+echo "-- rr-unreadable: kanban show $uqm --json → 終了コード $uqmrc"
+jq -c '{questions: (.questions | if type == "array" then length else . end), questionsBroken}' <<<"$uqmout" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
+if [ "$uqmrc" = 0 ] && jq -e --arg w "$uqm/questions.yaml entry 2 is not a mapping" '(.questions | length) == 1 and .questionsBroken == $w' <<<"$uqmout" >/dev/null 2>&1; then
+  ok "rr-unreadable: mapping でない要素を持つ questions.yaml を、show --json が読めた問いを出したまま questionsBroken に名指す"
+else
+  fail "rr-unreadable: mapping でない要素を持つ questions.yaml を、show --json が読めた問いと questionsBroken で出さない"
 fi
 
 # rr-start-worktree: kanban start <id> --worktree <dir> は、dir の外で打っても dir の checkout から branch と worktree を書く。dir が git の

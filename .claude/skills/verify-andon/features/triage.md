@@ -23,9 +23,9 @@
 - `tr-old-shape` `later` の無い前の形の `person` は、Chief of Staff の端末でも `later` が無いと言って断り、課題も記録も増やさない。`person` の無い前の形の判定（`keep` だけ）は、印を書かないので担当の端末でも当たる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/decisions.go`、`internal/triage/apply.go`
 - `tr-guard` 判断の `person` が足すオーナーの課題と同じタイトルの片付いていない課題が、問いの置き場を読めない（`kanban show --json` の `questionsBroken`）か、`kanban ask` の断る問いの要素（mapping でない要素）を持つと、Chief of Staff の端末の apply は当てる前にその課題と理由を言って断り、課題も記録も増やさない。`kanban show --json` は読めた問いだけを `questions` に出し、mapping でない要素を `questionsBroken` に名指すので、当てる途中で問いを置けずに止まらないことを見る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/triage/apply.go`、`cmd/kanban/main.go`
+  - 見るファイル: `internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いの置き場を読めなければ、その課題を名指して断る
-  - 照らす条件 2: `cmd/kanban/main.go` の `cmdShow` と `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いに mapping でない要素があれば、`kanban show --json` が `questionsBroken` にその要素を名指し、apply はその課題と要素を名指して断る
+  - 照らす条件 2: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いに mapping でない要素があり、`kanban show --json` の `questionsBroken` がその要素を名指すと、その課題と要素を名指して断る
   - 照らす条件 3: `internal/triage/apply.go` の `runApply`。当てる前の確かめで断ると、課題も記録も増やさない
 - `tr-handset` 手作業の `person` を当てるとき、`kanban add` のあとの `kanban set`（`who=person` と印）が落ちると、apply は足した課題の id と、印を書き直す `kanban set` の command を、そのまま貼って打てる形で案内に出す。案内の command を打つと、課題は `who: person` と印 `only_owner`・`later` を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
