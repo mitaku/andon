@@ -516,6 +516,7 @@ agy                         # 初回にサインインを求める。出た URL 
 - **並びを書き換えたら**: もう足した課題の `reviewer` は変わらない（値は課題を足したときに決まる）。動いている課題を新しい並びのレビュアーに読ませたいときは、Chief of Staff に、その課題の `reviewer` を書き直すよう頼む。
 - **枠の減り方**: 14 行の変更の PR を 1 回レビューさせると（Google AI Pro のプラン。モデルは Gemini 4 Neon、effort は high。およそ 7 分）、Gemini の 5 時間の枠が 97.86% から 92.51% へ、週の枠が 98.71% から 97.38% へ減った。1 回でおよそ 5 時間の枠の 5%、週の枠の 1.3% を使う見込みで、週に 70 回ほどで尽きる。Andon を開発するセルの Codex のレビュアーは、7 日で 212 件だった。レビューの多いプロジェクトで agy だけを並びに書くと、枠が足りなくなりうる。並びに 2 つ書けば、使用量の上限で止まったときに次のレビュアーへ付け替わる。
 - **会話の記録**: agy は会話の記録を `~/.gemini` の下に残す。レビュー 1 回でおよそ 5.6 MB 溜まる（Codex の記録は 1 本およそ 1.3 MB）。Andon は掃除しない。
+- **止まったレビュアーの続き**: agy のレビュアーの端末が止まると、dispatcher が `andon issue resume` で続きから起動する。会話の id は、agy がフォルダごとに最後の会話を控える記録（`~/.gemini/antigravity-cli/cache/last_conversations.json`）から、レビュアーの作業フォルダで引く。引けないとき（記録が無い・作業フォルダのキーが無い・会話の本体〈`conversations/<id>.db`〉が無い・その会話が最後の続きからでない起動より後に動いていない）は止まり、オーナーの go で `andon issue resume <id> --fresh` を打つ。Andon は agy の記録を読むだけで書かない。記録の形は agy の内部のもので、agy のバージョンを上げるときに測り直す（[image.md](image.md) の agy のバージョンの段）。
 - **信頼と安全の網**: boot が agy の設定（`~/.gemini/antigravity-cli/settings.json`）に、断る command の一覧と、セルの repo の根を足す。レビュアーの作業フォルダは、dispatcher と `andon issue resume` が起動の直前に足し、`andon issue finish` が除く。自分で書いたほかのキーは残る。中身は [image.md](image.md) の「信頼」と「agy の承認と deny」。
 
 ## 7. Andon の repo を追加する

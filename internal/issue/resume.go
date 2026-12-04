@@ -68,7 +68,7 @@ func FreshMessage(slug, id, brief, report, guide string) string {
 
 // resume は止まった担当・Chief Engineer を、同じ worktree・branch・cwd でハーネスのセッションの続きから起動する（ADR-0012 決めたこと 3・7・9・11・13）。
 // 起動できるのは doing で、端末（kanban の agent）が無い・終わっている・素のシェルの課題だけ。worktree が無ければ戻し（あれば触らない）、
-// <profile>-resume の template（Claude 系は --resume <session>、Codex 系は resume <id>）で起動する。--fresh は <profile> の template で新しいセッション。
+// <profile>-resume の template（Claude 系は --resume <session>、Codex 系は resume <id>、agy は --conversation <id>）で起動する。--fresh は <profile> の template で新しいセッション。
 // 記録が無い・最初のメッセージが届かないなら非 0 で止まり、kanban を変えない。届いたら kanban の agent（と session）を書く。
 func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	p, err := c.resumePlan(dry, fresh)
@@ -259,16 +259,18 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 		}
 	}
 
-	// 続きから起動する口はブランドごと（ADR-0070 決めたこと 9）。表に口の無いブランドは、Codex の記録を探しに行かず誤りにする
-	brand := ledger.Brand(p.Profile)
+	// 続きから起動する口はハーネスの表の Resume の列で決まる（ADR-0070 決めたこと 9）。口の無いブランドは、ほかのハーネスの
+	// 記録を探しに行かず誤りにする
+	h := ledger.HarnessOf(p.Profile)
+	brand := h.Brand
 	switch {
 	case fresh:
 		p.Template = p.Profile
-		if ledger.HarnessOf(p.Profile).Session {
+		if h.Session {
 			p.Session = spawn.NewSession()
 		}
 		p.check("session", "ok", "--fresh: 新しいセッション（前の会話は続けない）")
-	case brand == "claude":
+	case h.Resume == ledger.ResumeKanban:
 		p.Template = p.Profile + "-resume"
 		p.Session = c.issue.Str("session")
 		if p.Session == "" {
@@ -282,7 +284,24 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 			return nil, fail("セッション %s の記録が無い（%s）。続けられないので、オーナーの go で andon issue resume --fresh %s", p.Session, rec, id)
 		}
 		p.check("session", "ok", "記録 %s", rec)
-	case brand == "codex":
+	case h.Resume == ledger.ResumeAgy:
+		// agy は起動のときに会話の id を決められないので、agy の記録から作業フォルダで引く（ADR-0070 決めたこと 29）
+		p.Template = p.Profile + "-resume"
+		since, _, err := launch.LastStarted(launch.IssuePath(c.l.Dir, id))
+		if err != nil {
+			return nil, fail("%s の起動の記録を読めない: %v。続けられないので、オーナーの go で andon issue resume --fresh %s", id, err, id)
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fail("HOME が分からない: %v", err)
+		}
+		s, err := agy.Conversation(home, p.Cwd, since)
+		if err != nil {
+			return nil, fail("%v。続けられないので、オーナーの go で andon issue resume --fresh %s", err, id)
+		}
+		p.Session = s
+		p.check("session", "ok", "cwd %s の agy の会話 %s", p.Cwd, s)
+	case h.Resume == ledger.ResumeCodex:
 		p.Template = p.Profile + "-resume"
 		s, n, err := codexRecord(p.Cwd)
 		if err != nil {

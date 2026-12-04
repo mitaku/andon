@@ -51,8 +51,10 @@ func TestHarnessTable(t *testing.T) {
 		t.Errorf("表のレビュアー %q と contract.ReviewerProfiles %q が違う", a, b)
 	}
 	// トークンを数えるのは Claude と Codex だけ（agy は行を出さない。ADR-0070 決めたこと 18）。セッションの id を決めるのは Claude だけ
-	for profile, want := range map[string][2]any{"claude": {"claude", true}, "codex": {"codex", false}, "agy-review": {"", false}} {
-		if h := HarnessOf(profile); h.Tokens != want[0] || h.Session != want[1] {
+	// 続きから起動するとき会話の id を引く先は、Claude が kanban、Codex と agy はそれぞれの記録（ADR-0070 決めたこと 9・29）
+	for profile, want := range map[string][3]any{"claude": {"claude", true, ResumeKanban}, "codex": {"codex", false, ResumeCodex},
+		"agy-review": {"", false, ResumeAgy}} {
+		if h := HarnessOf(profile); h.Tokens != want[0] || h.Session != want[1] || h.Resume != want[2] {
 			t.Errorf("HarnessOf(%q) = %+v", profile, h)
 		}
 	}
