@@ -41,22 +41,26 @@ Claude Code には、配布するプロファイル（パッケージの `templa
 
 足すのが根だけで足りる理由は、効く範囲の実測（測ったバージョンは image が固定しているもの。この表はバージョンを書かない。使い捨ての HOME で各条件を起動し、最初の画面だけを読んだ）:
 
-| 信頼した所 → 起動した所 | Claude Code | Codex |
-|---|---|---|
-| git の外の親 → その下の dir | 効く（`/` まで親を遡る） | 信頼の画面がもともと出ない |
-| git の repo の根 → repo の中の dir | 効く | 効く（画面に「Trusting will apply to the repository root」と出る） |
-| repo の根より上の親 → repo の中の dir | 効かない（根で止まる） | 効かない |
-| 元の repo の根 → その worktree | 効く | 効く |
-| worktree の置き場（実測は旧の `~/.herdr/worktrees`。今の `/workspace/.worktrees` も worktree の根より上の親）→ worktree | 効かない | 効かない |
-| 信頼していない git の外の dir を `--add-dir` で渡す（起動した所は信頼済み） | 信頼の画面が出る。答えはそのセッションだけで残らない | （測っていない。`--add-dir` を使わない） |
-| `--add-dir` の dir そのもの（か、git の外の親）→ その dir を `--add-dir` で渡す | 効く。symlink を通して渡しても、実体のパスの信頼が効く | （同上） |
-| 信頼した repo の中の dir を `--add-dir` で渡す | 効く（画面は出ない） | （同上） |
+| 信頼した所 → 起動した所 | Claude Code | Codex | agy |
+|---|---|---|---|
+| git の外の親 → その下の dir | 効く（`/` まで親を遡る） | 信頼の画面がもともと出ない | （測っていない） |
+| git の repo の根 → repo の中の dir | 効く | 効く（画面に「Trusting will apply to the repository root」と出る） | 効かない（セルの repo の根を書いても、中の新しい dir で信頼の画面が出る。`--dangerously-skip-permissions` を付けても出る） |
+| repo の根より上の親 → repo の中の dir | 効かない（根で止まる） | 効かない | （測っていない） |
+| 元の repo の根 → その worktree | 効く | 効く | （測っていない） |
+| worktree の置き場（実測は旧の `~/.herdr/worktrees`。今の `/workspace/.worktrees` も worktree の根より上の親）→ worktree | 効かない | 効かない | （測っていない） |
+| 信頼していない git の外の dir を `--add-dir` で渡す（起動した所は信頼済み） | 信頼の画面が出る。答えはそのセッションだけで残らない | （測っていない。`--add-dir` を使わない） | （同上） |
+| `--add-dir` の dir そのもの（か、git の外の親）→ その dir を `--add-dir` で渡す | 効く。symlink を通して渡しても、実体のパスの信頼が効く | （同上） | （同上） |
+| 信頼した repo の中の dir を `--add-dir` で渡す | 効く（画面は出ない） | （同上） | （同上） |
 
-`tests/image.sh` が、セルの claude と codex を `/workspace` の下の新しい dir で起動しても信頼の画面が出ないこと（対照に `/tmp` の新しい repo では出ること）を確かめる。Claude Code か Codex のバージョンを上げたら同じ表を測り直す。
+agy（独立レビューのレビュアー。[ADR-0070](adr/0070-reviewer-harness-per-cell.md)）は、信頼した dir を `~/.gemini/antigravity-cli/settings.json` の `trustedWorkspaces` の並びに持つ。agy の信頼は親の dir から子に効かず、その dir 自身を書いたときだけ画面が出ない（agy 1.5.21 の実測。上の表の agy の列）。boot は Claude Code・Codex と同じ根を並びに足すが、それだけでは、課題ごとに新しく作るレビュアーの作業フォルダ（`projects/<slug>/kanban/issues/<レビュアーの課題>`）で画面が出る。そこで、agy のレビュアーを `hc run` で起動する所（dispatcher の最初の起動と使用量の上限での付け替え、`andon issue resume --fresh`）が、`hc run` を打つ前にその作業フォルダ自身（symlink を解いた実体のパスも）を並びに足す。`andon issue finish` は、片付けるレビュアーの課題のフォルダを並びから除く（除けなくても片付けは続ける）。足す・除くは `internal/agy` の 1 つの関数で、鍵（`~/.local/state/andon/agy-settings.lock`）を取り、ほかのキーと dir を残し、一時のファイルに書いてから名前を替える。もう在る dir では書き換えない。設定が JSON として読めないときと書けないときは、`hc run` を打たずに理由を出す（dispatcher はレビュアーの課題を `todo` に残し、次の見回りで起動し直す）。
+
+`tests/image.sh` が、セルの claude と codex を `/workspace` の下の新しい dir で起動しても信頼の画面が出ないこと（対照に `/tmp` の新しい repo では出ること）を確かめる。Claude Code か Codex のバージョンを上げたら同じ表を測り直す。agy の列は `tests/image.sh` が見ない。agy のバージョンを上げるときに測り直すものは、下の「agy の承認と deny」にまとめる。
 
 ## プロファイルの起動の行
 
 配布するプロファイル（パッケージの `templates/`）の `command:`・`resume:` の行は、役のプログラムを `env` で起動し、2 つの葉が出す環境変数を渡す。Claude Code の行は `env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false claude …`、Codex の行は `env $(andon otel env --codex-env) $(andon tools env) codex …` の形である。`andon otel env` はトレースとログを送る設定を出す（[contract.md](contract.md) §30）。`andon tools env` は、端末の課題の worktree の根に `mise.toml` があれば `MISE_SYSTEM_CONFIG_FILE=<根>/mise.toml` を出す。mise はこの設定をいちばん弱い既定として読むので、役が repo の外（一時の置き場・repo の外へ展開した検査）で打つ道具も、自分の worktree の `mise.toml` のバージョンを引く（[ADR-0063](adr/0063-language-tools-on-volume.md) 決めたこと 10）。`ENABLE_CLAUDEAI_MCP_SERVERS=false` は、claude.ai のアカウントにつないだコネクタ（Gmail・Google Drive・Google Calendar など）を役の Claude Code に読ませない。役はコネクタを使わず、読ませるとコネクタの道具の定義が要求ごとに入る（2026-12 の実測で 75 本、約 17 万バイト）。オーナーが自分で打つ `claude` と、claude.ai のコネクタのつなぎ方には効かない。担当とレビュアーの Claude Code の行（worker skill を `--append-system-prompt-file` で足す行）は、claude の旗の `--disallowedTools` で、担当が使わない組み込みの道具 24 本（Artifact・AskUserQuestion・SendMessage・Workflow・Cron など）を外す。外さないと道具の定義が要求ごとに入る（2026-12 の実測で、対話の起動の道具が 33 本・約 15.7 万バイトから 11 本・約 2.8 万バイトに減る）。残すのは worker skill が名指す道具（Agent・Bash・Read・Edit・Write・Skill）と、担当が呼んでいる道具（Monitor・TaskStop・WebSearch・WebFetch）と ToolSearch である。担当はオーナーに直接聞かず、ほかのセッションへ送らないので、AskUserQuestion と SendMessage も外す。Chief of Staff と Chief Engineer の行は使う道具が違うので、この一覧を渡さない。`go test ./...` の `internal/tools` と `internal/otel` の検査が、行の形を字面で見る。
+
+agy のレビュアー（`agy-review`）の行は `env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions`、続きから起動する行は `s=$(andon issue session); <同じ行> --conversation "$s"` である（[ADR-0070](adr/0070-reviewer-harness-per-cell.md) 決めたこと 27）。`AGY_CLI_DISABLE_AUTO_UPDATE=true` は、起動からおよそ 20 秒でバイナリが新しいバージョンに置き換わるのを止める（見張りの画面の文と安全の網は、測ったバージョンでしか確かでない）。`AGY_CLI_OSC7501=on` は、agy に端末の状態（`idle`・`working`・`done`・`blocked`）を OSC 7501 で hc へ報告させる（dispatcher の見張りが読む）。agy は OpenTelemetry を出さないので `andon otel env` は渡さない。`--dangerously-skip-permissions` は承認の確認を出さない旗で、信頼の画面は消さない（上の「信頼の画面」）。dispatcher と `andon issue resume` は、起動の直前に hc の置き場の今の行を照らし、違ってよいのは `--model` と `--effort` の値だけである。`--model` は `gemini` で始まる小文字・数字・`.`・`-` の語で、`gemini-pro-orchestrator` で始まるもの（Orchestrator。ほかのモデルに仕事を回す）は断る。`--effort` は `low`・`medium`・`high`・`xhigh` のどれか。合わない行では `hc run` を打たず、理由を 1 行出す（`internal/agy` の `CheckTemplate`）。boot も、パッケージかセルの `templates.local/` の `agy-review` の行が合わなければ、理由を 1 行出す。
 
 セルが自分で足したプロファイル（セルの repo の `templates.local/`）には、この句と変数が届かない。パッケージと同じ名前のプロファイルを置くと、パッケージの行の代わりにその行で起動する。役のプログラムを起動する `env` に、同じ `$(andon tools env)` を写す。写さないと、その端末の役が repo の外で打つ道具は、セルの既定（`~/.config/mise/config.toml`）が無ければバージョンが決まらずに落ちる。`ENABLE_CLAUDEAI_MCP_SERVERS=false` は写さなくても届く。boot がプロファイルを生成するとき、`command:`・`resume:` の行で claude を起動する語の直前に入れる（セルの `templates.local/` のファイルは書き換えず、生成した写しに入れる）。行が `ENABLE_CLAUDEAI_MCP_SERVERS` をもう名指していれば、セルが決めた値として変えない。直前の語が行の頭・`env`・`NAME=値`・置き換えの閉じ・`;`・`&&`・`||`・`|` のどれでもない形（`exec claude` など）は、入れると壊れるので入れない。hc は frontmatter を YAML として読まず、`command:` の後ろを引用符ごと shell に渡すので、値ごと引用符で包んだ行（`command: "claude --model opus"`）は1語になって claude を起動せず、これも変えない。どちらも、値に claude の語があるのに入れなかった行として boot のログに1行出す。その行で claude を起動するなら役はコネクタを読むので、変数をプロファイルに写す。担当とレビュアーの `--disallowedTools` は boot が入れないので、パッケージの担当とレビュアーと同じ名前のプロファイルをセルに置くときは、旗もプロファイルに写す。どの道具を外すかは役で違い、boot はセルのプロファイルの役を見分けられない。写さなくても役は動くが、使わない道具の定義を要求ごとに読む。
 
@@ -84,6 +88,16 @@ deny のうち `Bash(git diff *--output*)` などは allow の穴を塞ぐもの
 Codex のフックは配っていない（フックは Claude Code だけ。[contract.md](contract.md)）ので、フックの信頼の画面は出ない。
 
 `tests/image.sh` は、モデルを呼ばずに `codex debug prompt-input` の permissions の文（実効の設定から組む）と `codex execpolicy check` で確かめる。
+
+## agy の承認と deny
+
+agy のレビュアーは、承認の確認で止めない（起動行の `--dangerously-skip-permissions`）。境界はセル（コンテナ）で、Codex と同じである。
+
+Claude Code が断るコマンドの頭を、agy にも設定の deny で引く。一覧は `package/agy-settings.json` の `permissions.deny` で、boot が毎起動 `~/.gemini/antigravity-cli/settings.json` の `permissions.deny` に足りない行だけを足す（オーナーが書いたほかのキーと規則は残す。JSON として読めなければ書かず、boot はほかの段を続けて最後に誤りを返す）。規則の形は `command(<頭>)` で、引数が付いても断る（agy 1.5.21 の実測）。中身は、Codex の rules の直接の形と同じ組（`gh pr merge`・`gh pr comment`・`gh pr review` と、`pgrep`・`pkill` の `-f`・`--full`、`-f` に 1 文字を束ねた形、その前に引数を取らない option かシグナルを 1 つ置いた形）である。Codex の rules の wrapper の形（`env gh pr merge` など）は、agy で効くかを測っていないので持たない。`tests/package.sh` が、Claude Code の断る頭と agy の一覧を突き合わせ、片方だけにある頭の名前で落ちる。`bash -c "…"` で包んだ形は通る（同じ実測）。Codex と同じく、引数を取る wrapper・先頭の代入・`$( )` の中も拒めないと見る。守る相手は間違える担当で、偽る担当ではない（下の「残る危険」と同じ D1）。
+
+boot は、Codex の `~/.codex/AGENTS.md` と同じ連結（環境メモ・書き方・セルの指針）で、agy のユーザーの指示 `~/.gemini/AGENTS.md` も作る。agy は 1 ファイルを 24,000 バイトまでしか読まない。超えても boot は書いて止まらず、理由を 1 行出す（超えた分を agy は読まない）。
+
+agy のバージョンを上げるときは、次をセルの本物で測り直す（[ADR-0070](adr/0070-reviewer-harness-per-cell.md) 決めたこと 26）。サインインが別の端末から見えること。レビュアーの作業フォルダで信頼の画面が出ないこと。会話の id が記録から引けること。入力欄の印（行の頭の `>`）と、待っている間の最後の行（`? for shortcuts`）。deny が効くこと。dispatcher が読む画面の印は `internal/ledger` のハーネスの表（`Harnesses` の `Prompt`・`Cut`）にあり、測り直して変わったらそこを直す。
 
 ## git の作者
 
@@ -201,7 +215,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `apply-main.sh` | `image/apply-main.sh`・`cmd/andon`・`cmd/kanban`・`internal/cli`・`internal/pkgversion` と、`cmd/kanban` が import する `internal/ledger`・`delegate`・`spawn`・`contract`、`contract` が import する root の `embed.go` |
 | `schema.sh` | `schema/` の直下の `*.schema.json`・`schema/ledger/` の `*.schema.json`・`docs/contract.md`・`package/lib/andon/schema_check.py`・照合に打つ `andon schema` の Go の package（`cmd/andon`・`internal/cli`・`internal/schema`・`internal/contract`・root の `embed.go`） |
 
-andon issue が使う Go の package は、`cmd/andon`・`cmd/kanban`・`internal/cli` と、`internal/issue`・`dispatcher`・`gate`・`board` とそれが import するもの（`boot`・`chiefengineer`・`process`・`triage`・`retro`・`ghpr`・`signal`・`launch`・`sessionlog`・`pkgversion`・`ledger`・`flock`・`delegate`・`spawn`・`contract`・`redact`・`waiting`・`otel`・`trace`・`tools`）、root の `embed.go` と、それが埋め込む `init/`・`process/states/issue.yaml`・`schema/` の直下の `*.schema.json`。たとえば `internal/measure/` だけを変えたら、重い検査は1本も走らない。skill の文（`package/skills/`）だけを変えたときも同じ。
+andon issue が使う Go の package は、`cmd/andon`・`cmd/kanban`・`internal/cli` と、`internal/issue`・`dispatcher`・`gate`・`board` とそれが import するもの（`boot`・`chiefengineer`・`process`・`triage`・`retro`・`ghpr`・`signal`・`launch`・`sessionlog`・`pkgversion`・`ledger`・`flock`・`delegate`・`spawn`・`contract`・`redact`・`waiting`・`otel`・`trace`・`tools`・`agy`）、root の `embed.go` と、それが埋め込む `init/`・`process/states/issue.yaml`・`schema/` の直下の `*.schema.json`。たとえば `internal/measure/` だけを変えたら、重い検査は1本も走らない。skill の文（`package/skills/`）だけを変えたときも同じ。
 
 ### 検査の隔離
 

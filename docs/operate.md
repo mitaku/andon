@@ -500,8 +500,23 @@ codex login --device-auth   # Codex を使うとき
 
 ログインは volume（`claude`・`codex`・`gh` など）に残る。作り直しても消えない。git の資格情報（credential helper を gh にする設定）は `~/.gitconfig` にあり volume の外。初回は上の `gh auth setup-git` を打つ。そのあと `gh` にログインしていれば boot が毎起動同じ手を打つので、作り直しても戻る。
 
-- **通ったら見えるもの**: `gh auth status` が Logged in。`claude` が対話に入る。`codex login status`。
+- **通ったら見えるもの**: `gh auth status` が Logged in。`claude` が対話に入る。`codex login status`。agy を使うセルでは、`agy` が対話に入り、サインインを求めない。
 - **落ちたら見る所**: `andon issue start` が `origin の既定の branch が分からない（…）: …could not read Username…。認証が原因らしい` で止まる — `gh auth status` でログインを確かめ、`gh auth setup-git` を打つ（git の stderr が文言に添えて出る）。`gh` のスコープ（`repo`・`workflow`・`read:packages`）。device code の期限切れは打ち直す。`claude` が毎回ログインを求める — `claude` の volume が付いているか（`bin/bootstrap sh` で `ls ~/.claude`）。
+
+### agy に独立レビューを読ませる（Google のアカウント）
+
+独立レビューのレビュアーに agy（Gemini）を使うときだけ要る（[ADR-0070](adr/0070-reviewer-harness-per-cell.md)）。agy は必須ではない。使わないセルでは、サインインも設定も要らない。
+
+```bash
+agy                         # 初回にサインインを求める。出た URL を手元のブラウザで開き、コードを貼る
+```
+
+- **利用のデータの設定**: agy の設定の画面（対話で `/config`）の Enable Telemetry を確かめる。値は Google のアカウントと一緒に保存され、設定ファイルには無い。
+- **並びを書く**: セルの repo の `projects/<slug>/project.json` の `chief_of_staff.reviewers` に、選ぶ順にレビュアーを書き、オーナーが commit する（例 `"reviewers": ["codex-review", "agy-review"]`。先頭が既定で、後ろは使用量の上限で止まったときの付け替え先）。andon はセルの repo の HEAD のファイルを、最後に変えた commit の author がオーナーのときだけ信じる。commit していない書き換えは読まない。書き方と読む口は [contract.md](contract.md) §11 の `chief_of_staff`。
+- **並びを書き換えたら**: もう足した課題の `reviewer` は変わらない（値は課題を足したときに決まる）。動いている課題を新しい並びのレビュアーに読ませたいときは、Chief of Staff に、その課題の `reviewer` を書き直すよう頼む。
+- **枠の減り方**: 14 行の変更の PR を 1 回レビューさせると（Google AI Pro のプラン。モデルは Gemini 4 Neon、effort は high。およそ 7 分）、Gemini の 5 時間の枠が 97.86% から 92.51% へ、週の枠が 98.71% から 97.38% へ減った。1 回でおよそ 5 時間の枠の 5%、週の枠の 1.3% を使う見込みで、週に 70 回ほどで尽きる。Andon を開発するセルの Codex のレビュアーは、7 日で 212 件だった。レビューの多いプロジェクトで agy だけを並びに書くと、枠が足りなくなりうる。並びに 2 つ書けば、使用量の上限で止まったときに次のレビュアーへ付け替わる。
+- **会話の記録**: agy は会話の記録を `~/.gemini` の下に残す。レビュー 1 回でおよそ 5.6 MB 溜まる（Codex の記録は 1 本およそ 1.3 MB）。Andon は掃除しない。
+- **信頼と安全の網**: boot が agy の設定（`~/.gemini/antigravity-cli/settings.json`）に、断る command の一覧と、セルの repo の根を足す。レビュアーの作業フォルダは、dispatcher と `andon issue resume` が起動の直前に足し、`andon issue finish` が除く。自分で書いたほかのキーは残る。中身は [image.md](image.md) の「信頼」と「agy の承認と deny」。
 
 ## 7. Andon の repo を追加する
 
