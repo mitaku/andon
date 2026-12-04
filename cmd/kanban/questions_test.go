@@ -514,7 +514,8 @@ func TestShowReportsANonMappingQuestionEntry(t *testing.T) {
 			if !ok || len(qs) != c.shown || shown["questionsBroken"] != want {
 				t.Fatalf("show --json: questions %v, questionsBroken %q, want %d questions and %q", shown["questions"], shown["questionsBroken"], c.shown, want)
 			}
-			if text := kanban(t, root, "show", "W-0001"); !strings.Contains(text, "unreadable ("+want+")") {
+			line := fmt.Sprintf("--- questions: %d open, 0 answered, 0 received; unreadable (%s)", c.shown, want)
+			if text := kanban(t, root, "show", "W-0001"); !slices.Contains(strings.Split(text, "\n"), line) {
 				t.Fatalf("show: no unreadable line:\n%s", text)
 			}
 			assertUnchanged(t, file, c.text)

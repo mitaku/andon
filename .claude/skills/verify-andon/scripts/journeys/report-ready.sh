@@ -454,6 +454,13 @@ if [ "$uqmrc" = 0 ] && jq -e --arg w "$uqm/questions.yaml entry 2 is not a mappi
 else
   fail "rr-unreadable: mapping でない要素を持つ questions.yaml を、show --json が読めた問いと questionsBroken で出さない"
 fi
+uqmtext=$("$kanban" show "$uqm" 2>&1) || true
+grep -F -- '--- questions:' <<<"$uqmtext" | cut -c1-200 | sed 's/^/  | /'
+if grep -qxF -- "--- questions: 1 open, 0 answered, 0 received; unreadable ($uqm/questions.yaml entry 2 is not a mapping)" <<<"$uqmtext"; then
+  ok "rr-unreadable: mapping でない要素を持つ questions.yaml を、show の文の出力が問いの数の行に unreadable で名指す"
+else
+  fail "rr-unreadable: mapping でない要素を持つ questions.yaml を、show の文の出力が問いの数の行で名指さない"
+fi
 
 # rr-start-worktree: kanban start <id> --worktree <dir> は、dir の外で打っても dir の checkout から branch と worktree を書く。dir が git の
 # checkout でなければ、終了コード 1 と理由1行で断り、issue.yaml と log.jsonl を変えない（dispatcher がレビュアーの kanban start に使う口）。

@@ -3121,6 +3121,8 @@ EOF
   kpre 'if grep -q "^- just a string" "$f/questions.yaml" 2>/dev/null; then sed -i "/^- just a string/d" "$f/questions.yaml"; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: mapping でない要素を持つ questions.yaml を、show --json が読めた問いと questionsBroken で出さない' <<<"$jout" \
     || die "report-ready: mapping でない問いの要素を黙って飛ばす kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 6。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: mapping でない要素を持つ questions.yaml を、show の文の出力が問いの数の行で名指さない' <<<"$jout" \
+    || die "report-ready: mapping でない問いの要素を文の出力で名指さない kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 7。$jrc）: $jout"
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない。1回目の review-request に反論の段の行を求めない andon では rr-rebuttal も ok にならない"
