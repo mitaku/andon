@@ -431,14 +431,16 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		if err := json.Unmarshal([]byte(out), &show); err != nil {
 			return fail("課題を読めない: %s", t.ID)
 		}
-		// 問いが読めないと questions は null になる。問いが無いと読むと、その関数がこの課題に問いを置こうとして途中で止まる。
+		// 問いが読めないと questions は null になる。mapping でない要素があると、questions は読めた問いだけで、questionsBroken に
+		// その要素が出る。どちらも問いが無いと読むと、その関数がこの課題に問いを置こうとして途中で止まる。
 		if show.Broken != "" {
 			return fail("同じ問いのオーナーの課題 %s の問いを読めない（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, show.Broken, key)
 		}
 		if len(show.Questions) > 0 {
 			return fail("同じ問いのオーナーの課題 %s がもう問いを持っている（その課題を仕分けるか、question を変える）: %s", t.ID, key)
 		}
-		// kanban show は mapping でない要素を飛ばして questions を空で返すが、kanban ask はその要素で断る。kanban lint で見る。
+		// kanban show は n の無い要素を questions に入れて返すが、kanban ask はその要素で断る。kanban lint で見る。mapping でない要素は
+		// 今の kanban show が questionsBroken に出すが、前のバージョンの kanban show は飛ばして questions を空で返したので、lint でも見る。
 		if lint == nil {
 			if lint, err = l.lintProblems(); err != nil {
 				return err

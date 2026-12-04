@@ -36,7 +36,7 @@
   - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-report` PR の無い振り返りの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon retro apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/retro.md`、`process/workstreams/retrospective.yaml`
-- `rt-fix-brief` `apply` が足した直す課題の依頼書の本文に、「レビュー: 差分はレベル B・C なので、Review: off でも worker skill の §4 を Review: on と同じに通す」の行が入り、Chief of Staff は追記せずに起動する（手引きの 5）。行が無くても、担当の1回目の `andon issue review-request` は報告に `反論:` の行が無ければ断る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+- `rt-fix-brief` `apply` が足した直す課題の依頼書の本文に、「レビュー: Review: off でも、PR を出す前に worker skill の §4 の反論の段を通す。差分がレベル B・C なら gate がレビューを求めるので、§4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む」の行が入り、Chief of Staff は追記せずに起動する（手引きの 5）。行が無くても、担当の1回目の `andon issue review-request` は報告に `反論:` の行が無ければ断る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/retro.md`、`internal/retro/apply.go`
 
 ## 辿り着き方（利用者から）

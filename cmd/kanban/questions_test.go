@@ -478,3 +478,71 @@ func TestPastMovesOnlyNamedQuestions(t *testing.T) {
 		t.Fatalf("log: %v", last)
 	}
 }
+
+// kanban show does not skip a questions.yaml entry that is not a mapping in silence: it names the entry in
+// questionsBroken (and "unreadable" in the text), as kanban ask and kanban received refuse that file. The questions
+// that are mappings are still shown, so a caller that only counts them reads what it read before.
+func TestShowReportsANonMappingQuestionEntry(t *testing.T) {
+	good := "- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: \"2026-12-01T00:00:00Z\"\n  askedBy: t1\n"
+	for name, c := range map[string]struct {
+		text  string
+		entry int
+		shown int
+	}{
+		"string":            {"- x\n", 1, 0},
+		"list":              {"- [a]\n", 1, 0},
+		"null":              {"- ~\n", 1, 0},
+		"empty":             {"-\n", 1, 0},
+		"after a question":  {good + "- just a string\n", 2, 1},
+		"before a question": {"- just a string\n" + good, 1, 1},
+		"alias to scalar":   {good + "- &s x\n- *s\n", 2, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newLedger(t)
+			file := filepath.Join(taskDir(root, "W-0001"), "questions.yaml")
+			put(t, file, c.text)
+			code, out, errs := runKanban(root, "show", "W-0001", "--json")
+			if code != 0 {
+				t.Fatalf("show --json: exit %d: %s", code, errs)
+			}
+			var shown map[string]any
+			if err := json.Unmarshal([]byte(out), &shown); err != nil {
+				t.Fatal(err)
+			}
+			want := fmt.Sprintf("W-0001/questions.yaml entry %d is not a mapping", c.entry)
+			qs, ok := shown["questions"].([]any)
+			if !ok || len(qs) != c.shown || shown["questionsBroken"] != want {
+				t.Fatalf("show --json: questions %v, questionsBroken %q, want %d questions and %q", shown["questions"], shown["questionsBroken"], c.shown, want)
+			}
+			line := fmt.Sprintf("--- questions: %d open, 0 answered, 0 received; unreadable (%s)", c.shown, want)
+			if text := kanban(t, root, "show", "W-0001"); !slices.Contains(strings.Split(text, "\n"), line) {
+				t.Fatalf("show: no unreadable line:\n%s", text)
+			}
+			assertUnchanged(t, file, c.text)
+		})
+	}
+	// A mapping reached through an alias is a question, and an entry without n is shown (kanban lint reports it).
+	for name, c := range map[string]struct {
+		text string
+		n    int
+	}{
+		"alias to mapping": {"- &q {n: 1, text: q, status: open}\n- *q\n", 2},
+		"no n":             {"- {text: q}\n", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newLedger(t)
+			put(t, filepath.Join(taskDir(root, "W-0001"), "questions.yaml"), c.text)
+			code, out, errs := runKanban(root, "show", "W-0001", "--json")
+			if code != 0 {
+				t.Fatalf("show --json: exit %d: %s", code, errs)
+			}
+			var shown map[string]any
+			if err := json.Unmarshal([]byte(out), &shown); err != nil {
+				t.Fatal(err)
+			}
+			if qs, ok := shown["questions"].([]any); !ok || len(qs) != c.n || shown["questionsBroken"] != nil {
+				t.Fatalf("show --json: questions %v, questionsBroken %v", shown["questions"], shown["questionsBroken"])
+			}
+		})
+	}
+}

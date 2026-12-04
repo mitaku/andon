@@ -2587,7 +2587,7 @@ if [ "\$1 \$2" = "triage apply" ]; then
   rc=0; "$andon" "\$@" 2>"$c/guard/err" || rc=\$?
   if [ "\$rc" != 0 ] && [ "$1" = broken ] && grep -qF 'の問いを読めない（' "$c/guard/err"; then
     echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
-  elif [ "\$rc" != 0 ] && [ "$1" = elem ] && grep -qF 'の問いの要素を kanban ask が断る' "$c/guard/err"; then
+  elif [ "\$rc" != 0 ] && [ "$1" = elem ] && grep -qF 'is not a mapping' "$c/guard/err"; then
     echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
   elif [ "\$rc" != 0 ] && [ "$1" = rec ] && grep -qE 'の問いを読めない（|の問いの要素を kanban ask が断る' "$c/guard/err"; then
     cat "$c/guard/err" >&2
@@ -2606,7 +2606,7 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF '問いを読めないと言って断らない' <<<"$jout" \
     || die "triage: 問いの置き場を読めない同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 1。$jrc）: $jout"
   gj elem
-  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF 'kanban ask が断ることを言って断らない' <<<"$jout" \
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard:' <<<"$jout" && grep -qF 'mapping でない問いの要素を名指して断らない' <<<"$jout" \
     || die "triage: kanban ask の断る要素を持つ同じタイトルの課題を名指さずに断る andon で tr-guard が落ちない（照らす条件 tr-guard 2。$jrc）: $jout"
   gj rec
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-guard: 断った apply が課題か記録を増やした' <<<"$jout" \
@@ -3117,6 +3117,12 @@ EOF
   kpre 'if grep -q "&l0" "$f/questions.yaml" 2>/dev/null; then sed -i "/^  l[0-9]:/d" "$f/questions.yaml"; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない' <<<"$jout" \
     || die "report-ready: alias を開くと膨らむ questions.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 4。$jrc）: $jout"
+  # mapping でない要素を黙って飛ばす前の kanban を真似る: 要素の行を消すと、show --json は questionsBroken を出さない
+  kpre 'if grep -q "^- just a string" "$f/questions.yaml" 2>/dev/null; then sed -i "/^- just a string/d" "$f/questions.yaml"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: mapping でない要素を持つ questions.yaml を、show --json が読めた問いと questionsBroken で出さない' <<<"$jout" \
+    || die "report-ready: mapping でない問いの要素を黙って飛ばす kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 6。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: mapping でない要素を持つ questions.yaml を、show の文の出力が問いの数の行で名指さない' <<<"$jout" \
+    || die "report-ready: mapping でない問いの要素を文の出力で名指さない kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 7。$jrc）: $jout"
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない。1回目の review-request に反論の段の行を求めない andon では rr-rebuttal も ok にならない"

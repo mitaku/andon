@@ -584,6 +584,12 @@ func cmdShow(e env, a args) error {
 			}
 		}
 		o.set("questions", all)
+		// An entry that is not a mapping makes kanban ask and received refuse the file, so showing the mappings
+		// alone would read as all the questions. The mappings stay for callers that only count them; the reason
+		// tells a caller about to place a question that it cannot (kanban lint names every entry).
+		if why := q.notMapping(); why != "" {
+			o.set("questionsBroken", why)
+		}
 	} else {
 		o.set("questions", nil)
 		o.set("questionsBroken", firstLine(qerr.Error()))
@@ -606,7 +612,11 @@ func cmdShow(e env, a args) error {
 		parts = append(parts, "\n--- questions: unreadable ("+firstLine(qerr.Error())+")")
 	} else if len(q.items) > 0 {
 		c := questionCounts(q)
-		parts = append(parts, fmt.Sprintf("\n--- questions: %d open, %d answered, %d received", c["open"], c["answered"], c["received"]))
+		line := fmt.Sprintf("\n--- questions: %d open, %d answered, %d received", c["open"], c["answered"], c["received"])
+		if why := q.notMapping(); why != "" {
+			line += "; unreadable (" + why + ")"
+		}
+		parts = append(parts, line)
 	}
 	e.out(a, o, strings.Join(parts, "\n"))
 	return nil

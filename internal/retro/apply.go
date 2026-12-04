@@ -331,8 +331,9 @@ func addOwner(l *ledger.Ledger, retro string, found ledger.Issue, pl plan) (stri
 const (
 	tellLabel = "Andon のメンテナーへ伝える"
 	dropLabel = "捨てる"
-	// reviewLine は直す課題の依頼書に置くレビューの行。Chief of Staff の手引き retro.md の 5 と同じ文。
-	reviewLine = "レビュー: 差分はレベル B・C なので、Review: off でも worker skill の §4 を Review: on と同じに通す。"
+	// reviewLine は直す課題の依頼書に置くレビューの行。手引き retro.md の 5・docs/contract.md §21 の当てる・検証の地図の rt-fix-brief が
+	// 同じ文を写している（TestPlanBriefReviewLine が照らす）。
+	reviewLine = "レビュー: Review: off でも、PR を出す前に worker skill の §4 の反論の段を通す。差分がレベル B・C なら gate がレビューを求めるので、§4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む。"
 )
 
 // ownerQuestion は「Andon へ伝えるか」の課題に置く問い（contract.md §5）。外のメンテナーへの頼みごとなので種類は promise。
@@ -403,8 +404,10 @@ func planOf(retro string, x Pattern, in *Input, repos []string, dir string, ando
 			"直す先に並べた同じ決まりを写した所は、paths に無くても同じ PR で直してよい。それより外は直さず、報告の ## Next に1行書く。上の段で止められるなら下の段で直さない。" +
 			"期待する効果は直したあとの姿で、直し方は担当が直す先の段の中で決める（期待する効果やリスクに直し方の案が書いてあっても、振り返りの見立てで、決めたことではない）。PR は worker skill §3 の「改善の PR」の決まりで出す" +
 			"（ラベル retro。本文に根拠の課題番号の一覧・オーナーのコメントやオーナーが打った文の本文・人の名前を書かない）。\n")
-		// 予約キーは既定の review=off で足すが、直しの差分はレベル B・C になり gate がレビューを求める。依頼書の本文にこの行が
-		// あれば、担当は PR を出す前に反論の段を通せる（無いと 1 回目の review-request に断られてから通す）。Settings でなく本文に書く。
+		// 予約キーは既定の review=off で足すが、直しの差分がレベル B・C なら gate がレビューを求める。差分のレベルは PR の差分で
+		// 決まり、apply の時点では分からない（docs だけを直す課題ではレベル A になりうる）ので、行は条件つきで書く。
+		// 依頼書の本文にこの行があれば、担当は PR を出す前に反論の段を通せる（無いと 1 回目の review-request に断られてから通す）。
+		// Settings でなく本文に書く。
 		b.WriteString(reviewLine + "\n")
 	}
 	b.WriteString("\n## 根拠（セルの中の記録。PR に写さない）\n")
