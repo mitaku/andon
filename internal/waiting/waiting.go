@@ -86,6 +86,8 @@ type Item struct {
 	// Reserved は予約済みの印（マージの依頼の行だけ。ADR-0068 決めたこと 13）。オーナーがマージを予約していて、
 	// dispatcher が予約の控えを置いている
 	Reserved *Reservation `json:"reserved,omitempty"`
+	// asked はマージの依頼の行の gate の問いを出した時刻（questions.yaml の asked。問いの無い行は空）。出力には出さない
+	asked string
 }
 
 // Reservation は予約済みの行の印: 予約の時刻と、列で待っているもの（gate.WaitOrder・WaitChecks・WaitMain・WaitConflict。
@@ -394,10 +396,12 @@ func Placeable(raw ledger.Issue, rows []ledger.Row, cos string) bool {
 // call は行が呼んでいるか（ADR-0062 決めたこと 4 の細部の 1〜6 を上から順に）。holds の相手は、相手の印と状態だけを読み、
 // 相手の行の call を読まない。today は config.yaml の timezone（無ければ UTC）の今日。マージの依頼は、予約済み（reserved を持つ）なら
 // 呼ばない（ADR-0068 決めたこと 13 の 2026-12-05 の追記）。予約の控えが読めず予約済みにしなかった行は今までどおり呼ぶ。
+// 予約済みでも、予約の時刻より後に出た gate の問い（取り込んだ head で gate が判定できなかった・dispatcher がマージできなかったなど）の
+// 行は呼ぶ。オーナーはその問いを見たうえで予約したのでないから。
 func call(it Item, t *issue, placeable map[string]bool, rows []ledger.Row, cos, today string) bool {
 	switch {
 	case it.Kind == "merge":
-		return it.Reserved == nil
+		return it.Reserved == nil || askedAfterReserve(it)
 	case it.Kind == "decision" && it.Question == "": // 問いも印 only_owner も無いオーナーの課題の行
 		return true
 	case t == nil || !placeable[it.ID]:
@@ -455,7 +459,7 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string,
 		if h := gate.QuestionHead(ask.Facts); h != "" && h != head {
 			continue
 		}
-		it.Question, it.Since = fmt.Sprintf("%s#%d", t.id, q.N), firstOf(q.Asked, t.updated, t.created)
+		it.Question, it.Since, it.asked = fmt.Sprintf("%s#%d", t.id, q.N), firstOf(q.Asked, t.updated, t.created), q.Asked
 		it.Reason = ask.Question
 		if rec != nil && len(rec.Reasons) > 0 {
 			it.Reason = strings.Join(rec.Reasons, "／")
@@ -488,6 +492,17 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string,
 		return it, true
 	}
 	return Item{}, false
+}
+
+// askedAfterReserve は、予約済みのマージの依頼の行の gate の問いが、予約の時刻より後に出たか。問いを出した時刻が読めなければ
+// 後に出たものとして読む（呼ぶ側に倒し、オーナーがまだ見ていない問いを隠さない）。問いの無い行は偽。
+func askedAfterReserve(it Item) bool {
+	if it.Question == "" || it.Reserved == nil {
+		return false
+	}
+	a, err1 := time.Parse(time.RFC3339, it.asked)
+	r, err2 := time.Parse(time.RFC3339, it.Reserved.At)
+	return err1 != nil || err2 != nil || a.After(r)
 }
 
 // decisionItems は判断（ADR-0042 決めたこと 8）: 灯りの種類の問いが開いていて、出したのが gate でない。問い1件に1行。
