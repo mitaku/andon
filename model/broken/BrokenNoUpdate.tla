@@ -3,6 +3,8 @@
 \* 仕組みが働く repo では、遅れている間はオーナーも dispatcher もマージできないので、担当の衝突の無い rebase を借りないとマージまで行けない。
 EXTENDS IssueRules
 
+\* 本物の Next の行動のうち並べないもの（model/next.mjs が確かめる）
+\* OMIT DispatcherUpdates この見本が外した行動（dispatcher が遅れた PR に main を取り込ませない）
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR

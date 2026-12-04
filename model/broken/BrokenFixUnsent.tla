@@ -16,10 +16,12 @@ BrokenGateSaysFix ==
     /\ ~hold /\ mark' = "red" /\ rel' = FALSE
     /\ UNCHANGED <<hold, required, badMerge>>
 
+\* 本物の Next の行動のうち並べないもの（model/next.mjs が確かめる）
+\* OMIT GateSaysFix BrokenGateSaysFix に替えた（fix を担当へ送れなくても誰にも届けない）
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR
-    \/ CIFinishes \/ WorkerPushes
+    \/ CIFinishes \/ WorkerPushes \/ WorkerRebasesSamePatch
     \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
     \/ DispatcherResumes \/ BrokenGateSaysFix \/ GateAsksHuman \/ GateApproves
     \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ DispatcherMerges
@@ -27,7 +29,8 @@ BrokenNext ==
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
-    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone \/ Done
+    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 \* 前の課題の無い課題だけを見る（積んだ課題の動きは、この見本が壊したものに関わらない。状態の図を積む前の大きさに保つ。ADR-0067 決めたこと 16）
 BrokenInit == Init /\ prev = "none"

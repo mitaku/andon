@@ -13,6 +13,8 @@ BrokenHumanMergesEarly ==
     /\ UNCHANGED <<status, worker, wt, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel>>
 
+\* 本物の Next の行動のうち並べないもの（model/next.mjs が確かめる）
+\* OMIT HumanMergesEarly BrokenHumanMergesEarly に替えた（前の課題の branch に載ったままの PR もオーナーがマージできる）
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR
@@ -24,7 +26,8 @@ BrokenNext ==
     \/ SettleFinishes \/ ChiefOfStaffCancels
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
-    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone \/ Done
+    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 BrokenSpec == Init /\ [][BrokenNext]_vars
 

@@ -30,6 +30,9 @@ BrokenGateAsksHuman ==
     /\ UNCHANGED <<hold, required, badMerge>>
     /\ gq' = "head"
 
+\* 本物の Next の行動のうち並べないもの（model/next.mjs が確かめる）
+\* OMIT GateAsksHuman BrokenGateAsksHuman に替えた（緑の印を書くとき前からの予約を外さない）
+\* OMIT GateApproves BrokenGateApproves に替えた（緑の印を書くとき前からの予約を外さない）
 BrokenNext ==
     \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
     \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR
