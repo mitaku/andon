@@ -2668,6 +2668,39 @@ EOF
   ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon と、落ちた apply の記録に手作業の key を残さない andon と、課題を足す前に落ちても key を外さない andon を真似ると、tr-handset は ok にならない"
 
   scene
+  # 同じ問いの課題の問いの置き場を読めないとき、問いを読めないと言わずに断る andon と、問い 0 件と読んで印を書いてから断る前の andon
+  # （壊した questions.yaml を持つ課題に who=person を書いてから本物を打つ）で、オーナー待ちの道を回す。今の andon では ow-broken-same が ok になる
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-broken-same' <<<"$jout")" = 2 ] || die "waiting: 今の andon で ow-broken-same が 2 行 ok にならない: $jout"
+  mkdir -p "$c/broken-same"
+  bsj() { # bsj msg|write: 問いを読めない同じ問いの課題での ask --new の断りか書き込みを崩す偽の andon で、オーナー待ちの道を回す → $jrc と $jout
+    cat >"$c/broken-same/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2 \${3:-}" = "issue ask --new" ]; then
+  if [ "$1" = write ]; then
+    for f in "\$KANBAN_ROOT"/kanban/issues/*/questions.yaml; do
+      if [ "\$(cat "\$f" 2>/dev/null)" = 'broken: true' ]; then kanban set "\$(basename "\$(dirname "\$f")")" who=person >/dev/null; fi
+    done
+    exec "$andon" "\$@"
+  fi
+  rc=0; "$andon" "\$@" 2>"$c/broken-same/err" || rc=\$?
+  sed 's/の問いを読めない/の問いを読めた/' "$c/broken-same/err" >&2
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/broken-same/andon"
+    sjp "$c/broken-same" waiting
+  }
+  bsj msg
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-broken-same:' <<<"$jout" && grep -qF '同じ問いの課題の問いを読めないと言って断らない' <<<"$jout" \
+    || die "waiting: 問いを読めないと言わずに断る andon で ow-broken-same が落ちない（照らす条件 ow-broken-same 1。$jrc）: $jout"
+  bsj write
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-broken-same:' <<<"$jout" && grep -qF '断った ask --new が kanban に書いた' <<<"$jout" \
+    || die "waiting: 問いを読めない課題に印を書いてから断る andon で ow-broken-same が落ちない（照らす条件 ow-broken-same 2。$jrc）: $jout"
+  ok "verify-andon: 問いを読めない同じ問いの課題で、問いを読めないと言わずに断る andon と、印を書いてから断る andon を真似ると、ow-broken-same は ok にならない"
+
+  scene
   # ほかのトリアージが先に消した memory の判定で止まる前の andon（dry-run の出力に memory_skipped があれば、key が無いと言って断る）と、
   # 飛ばした key を記録に残さない andon（当てたあと記録の memory_skipped を消す）と、書き換わった memory の判定も通す andon
   # （key が無いと断ったら 0 で返す）で、トリアージの道を回す。今の andon では tr-memory-gone が ok になる

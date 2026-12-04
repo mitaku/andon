@@ -35,6 +35,25 @@ step "ow-same-title: 同じ問いを親 $p1 の下に打ち直す" "$andon" issu
     && ok "ow-same-title: 同じ親の同じ問いは、同じ問いの課題 $a があると言って断り、課題を増やさない" \
     || fail "ow-same-title: 断った理由が同じ問いの課題でないか、断ったのに課題が増えた"; }
 
+# ow-broken-same: 同じ親の同じ問いのオーナーの課題の問いの置き場（questions.yaml）が読めないと、問い 0 件と読まず、
+# その課題を名指して問いを読めないと言って断り、kanban に何も書かない（印も問いも置かず、課題も増やさない）
+p3=$("$kanban" add "$run の親の課題 3" --profile claude)
+c=$("$kanban" add --parent "$p3" -- "$(jq -r .question <<<"$q")（オーナーの判断待ち）")
+printf 'broken: true\n' >"$tmp/project/kanban/issues/$c/questions.yaml"
+n2=$("$kanban" list --json | jq length) l2=$(wc -l <"$tmp/project/kanban/log.jsonl")
+step "ow-broken-same: 問いの置き場を読めない同じ問いの課題 $c がある親 $p3 の下に足す" "$andon" issue ask --new --now --parent "$p3" - <<<"$q" \
+  && fail "ow-broken-same: 同じ問いの課題 $c の問いを読めないのに通った" \
+  || { grep -qF "課題 $c の問いを読めない" "$tmp/step.out" \
+    && ok "ow-broken-same: 同じ問いの課題 $c の問いを読めないと、その課題を名指して断る" \
+    || fail "ow-broken-same: 同じ問いの課題の問いを読めないと言って断らない"; }
+echo "  | $c: $(owner_of "$c")。kanban の課題 $n2 → $("$kanban" list --json | jq length)、log.jsonl $l2 → $(wc -l <"$tmp/project/kanban/log.jsonl") 行"
+[ "$("$kanban" list --json | jq length)" = "$n2" ] && [ "$(wc -l <"$tmp/project/kanban/log.jsonl")" = "$l2" ] \
+  && ok "ow-broken-same: 断った ask --new は、課題を増やさず、課題 $c にも印や問いを書かない" \
+  || fail "ow-broken-same: 断った ask --new が kanban に書いた"
+# 壊した置き場を残すと、続く andon waiting list が読めない警告を出すので、消してから片付ける
+rm -f "$tmp/project/kanban/issues/$c/questions.yaml"
+"$kanban" done "$c" >/dev/null && "$kanban" done "$p3" >/dev/null || fail "ow-broken-same: 課題 $c と $p3 を片付けられない"
+
 # ow-waiting: オーナー待ちに、2つの課題が判断の行として出る（答えられる問い）
 step "ow-waiting: andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 jq -c '{slots, items: [.items[] | {kind, id, question, answerable}]}' "$tmp/step.out" 2>/dev/null | sed 's/^/  waiting: /'
