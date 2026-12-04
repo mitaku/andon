@@ -164,8 +164,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - **agy のレビュアーの信頼を読む（`wl-agy-review`）。** 検証に使うプロジェクト（`project.json` の `chief_of_staff.reviewers` に `agy-review` があるもの）で、Chief of Staff に `review=on reviewer=agy-review` の試しの課題を起動してもらい、担当が `andon issue review-request` を打つのを待つ。dispatcher がレビュアーを起動したら、`jq -r '.trustedWorkspaces[]' ~/.gemini/antigravity-cli/settings.json` にレビュアーの課題のフォルダ（`kanban show <レビュアーの課題> --json` の `worktree` でなく、`<kanban>/issues/<レビュアーの課題>`）があり、レビュアーの端末を `hc read <address>` で読んで、信頼を聞くダイアログ（`Do you trust`）で止まっていなければ動いた。レビュアーの課題を `andon issue finish` で片付けたあと、同じ `jq` にそのフォルダが無ければ片付けも動いた。続けて次を見る。
   1. レビュアーの端末が `working` に入り（`hc get <address> --json` の `status`）、端末のラベルに `first_message.sent=false` が残っていなければ、最初のメッセージが届いた。dispatcher のログに「Enter だけ押した」の行があれば、agy の入力欄の印で残りを読めた証拠として報告に写す。
   2. レビューの途中か終わったあと（片付ける前）に、`hc kill <address>` で端末を止め、`andon issue resume <レビュアーの課題> --fresh` を打つ。続きからの起動（`--fresh` なし）は「続きから起動する口がまだ無い」で断られるのが正しい。`--fresh` の起動のあと、同じ `jq` にフォルダが 1 つだけ在り、端末が信頼の画面で止まっていなければ動いた。
-  3. 同じプロジェクトで `reviewer=codex-review` の試しの課題のレビューが起動する前と片付けたあとに、`stat -c %Y ~/.gemini/antigravity-cli/settings.json` が変わらず、そのレビュアーの課題のフォルダが並びに無ければ動いた（その間に agy のレビュアーが起動していれば、比べる区間をずらす）。
-  agy にサインインしていないセルでは端末が `blocked` で止まるので、信頼の並びだけを読み、サインインの先は未確認と書く。合わない起動行で `hc run` を打たないことと、画面の誤りの行を agy で読まないことは、セルの本物では起こせないので、`go test ./internal/dispatcher/ ./internal/issue/` の結果を写す。
+  3. 同じプロジェクトで `reviewer=codex-review` の試しの課題のレビューが起動する前と片付けたあとに、`stat -c %Y ~/.gemini/antigravity-cli/settings.json` が変わらず、そのレビュアーの課題のフォルダが並びに無ければ動いた（その間に agy のレビュアーが起動していれば、比べる区間をずらす）。Codex か Claude の担当を `andon issue start` で起動する前後でも、同じ `stat` が変わらなければ、起動の直前の信頼が agy の設定に触らないことも動いた。
+  agy にサインインしていないセルでは端末が `blocked` で止まるので、信頼の並びだけを読み、サインインの先は未確認と書く。合わない起動行で `hc run` を打たないことと、画面の誤りの行を agy で読まないことは、セルの本物では作れないので、`go test ./internal/dispatcher/ ./internal/issue/` の結果を写す。
 
 ## 変えたら動かすパス
 
