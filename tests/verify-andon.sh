@@ -159,7 +159,7 @@ want='細かい機能
 for name in $files; do
   f=$skill/features/$name.md
   grep -q '^# ' <<<"$(sed -n 1p "$f")" || fail "$f が H1 で始まらない"
-  [ "$(grep '^## ' "$f" | sed 's/^## //')" = "$want" ] || fail "$f の H2 が「$(tr '\n' '・' <<<"$want")」の順でない"
+  [ "$(grep '^## ' "$f" | sed 's/^## //')" = "$want" ] || fail "$f の H2 が「${want//$'\n'/・}」の順でない"
   # 節を変数で受けてから grep する（pipefail の下で grep -q が先に終わると、長い節の sed が SIGPIPE で落ちる）
   run_sec=$(sed -n '/^## 動かし方$/,/^## /p' "$f")
   grep -q '^前提:$' <<<"$run_sec" || fail "$f の動かし方が「前提:」で始まらない"
