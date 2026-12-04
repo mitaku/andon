@@ -418,6 +418,64 @@ set -e
 grep -qF '| tests/x.sh | FAIL(3) |' "$r/b.out" || die "run: 2本目の表に検査の FAIL(3) が無い: $(cat "$r/b.out")"
 ok "run: 2本目は理由を1行出して1本目が終わるまで待つ。鍵は検査を待つ runner が持ち、検査に渡さない。終了コードは run-tests のまま"
 
+# 3c. run <tests/x.sh>...: 渡した検査だけを、ほかの回と同じ鍵を取り、標準入力を閉じて走らせ、表を出す。検査の名前を渡して使い方で
+#     断られた形、--changed のあとにファイルを渡して base と読まれた形、端末の標準入力のまま直に回して止まった形を写す。
+#     上の 3 と同じ写しに、受けた標準入力を書く検査 y.sh を足す（x.sh は走らないことを見る）。パスは打った所から読むので、写しの根で打つ
+cat >"$r/tests/y.sh" <<'EOF'
+echo "start y" >>"$RUN_DIR/log"
+echo "stdin=[$(cat)]" >"$RUN_DIR/stdin"
+EOF
+: >"$r/log"
+# 鍵を検査の側から持つ（ほかの回が走っている形）。裏に起動する tests/run には持った fd を渡さない（渡すと閉じても鍵が外れない）
+exec {held}>>"$r/lock"
+flock -n "$held" || die "run <file>: 前提が崩れた: 写しの鍵を取れない"
+echo "pid $$ $r" >"$r/lock"
+(cd "$r" && exec "${run[@]}" tests/y.sh) >"$r/c.out" 2>&1 <<<"keyboard" {held}>&- &
+pc=$!
+waitfor grep -qs '走っている。終わるまで待つ' "$r/c.out" || die "run <file>: ほかの回が鍵を持つのに待つ理由を出さない（鍵を取っていない）: $(cat "$r/c.out")"
+sleep 0.3
+! grep -qx 'start y' "$r/log" || die "run <file>: ほかの回が鍵を持つ間に検査が走った（鍵を取っていない）: $(cat "$r/log")"
+exec {held}>&-
+wait "$pc" || die "run <file>: 渡した検査が通るのに 0 で終わらない: $(cat "$r/c.out")"
+[ "$(cat "$r/log")" = 'start y' ] || die "run <file>: 渡した検査だけが1回走っていない（x.sh も走ったか、走らない）: $(cat "$r/log")"
+[ "$(cat "$r/stdin")" = 'stdin=[]' ] || die "run <file>: 検査の標準入力が閉じていない（端末の入力を読む）: $(cat "$r/stdin")"
+grep -qF '| tests/y.sh | ok |' "$r/c.out" || die "run <file>: 1本ごとの表に渡した検査の行が無い: $(cat "$r/c.out")"
+grep -qF '| tests/x.sh |' "$r/c.out" && die "run <file>: 表に渡していない検査の行がある: $(cat "$r/c.out")"
+grep -qF '| tests/y.sh |' "$r/c.out" || die "上の否定の grep が何も見ていない（表に渡した検査の行が無い）"
+# 打った所から読む。tests/ の中から名前だけで渡しても、外から絶対パスで渡しても同じ検査。重ねて渡しても1回
+: >"$r/log"
+(cd "$r/tests" && env ANDON_TEST_LOCK="$r/lock" RUN_DIR="$r" ANDON_BIN=unused GITHUB_ACTIONS=false bash ./run y.sh "$r/tests/y.sh" ../tests/y.sh) \
+  >"$r/d.out" 2>&1 </dev/null || die "run <file>: tests/ の中から名前で渡した検査が走らない: $(cat "$r/d.out")"
+[ "$(cat "$r/log")" = 'start y' ] || die "run <file>: 同じ検査を重ねて渡すと1回でない: $(cat "$r/log")"
+# 断る形: 終了コード 2 と理由の1行。鍵を取る前に断る（ほかの回を待たない。鍵を持ったまま打ち、待てば timeout で落ちる）
+refused() { # refused <理由の断片> <引数>...
+  local want=$1 out st
+  shift
+  set +e
+  out=$(cd "$r" && timeout 10 "${run[@]}" "$@" 2>&1 </dev/null {held}>&-)
+  st=$?
+  set -e
+  [ "$st" = 2 ] || die "run $*: 終了コード 2 で断らない（exit $st）: $out"
+  grep -qF "$want" <<<"$out" || die "run $*: 断る理由に「$want」が無い: $out"
+}
+exec {held}>>"$r/lock"
+flock -n "$held" || die "run <file>: 前提が崩れた: 写しの鍵を取れない"
+: >"$r/log"
+refused 'tests/run: --changed のあとの tests/y.sh は base（commit）として読む。検査を1本だけ回すなら --changed を付けずに tests/run tests/y.sh と渡す' --changed tests/y.sh
+refused 'tests/run: --changed のあとの nope が commit でない' --changed nope
+refused 'tests/run: --changed のあとに渡せるのは <base> の1つだけ' --changed HEAD tests/y.sh
+refused 'tests/run: tests/nope.sh が無い' tests/nope.sh
+refused 'tests/run: tests/lib/cpus.sh は検査でない' tests/lib/cpus.sh
+refused 'tests/run: tests/run は検査でない' tests/run
+refused 'tests/run: 検査のファイルと --changed は混ぜて渡せない' tests/y.sh --changed
+refused 'tests/run: 検査のファイルと --only は混ぜて渡せない' tests/y.sh --only z
+refused 'tests/run [--changed [<base>] | <tests/x.sh>...]' --help
+exec {held}>&-
+[ ! -s "$r/log" ] || die "run: 断った形で検査が走った: $(cat "$r/log")"
+# 理由の照らしが合わないと落ちること（refused が何も見ていなくても通らない）
+(refused 'この文は出ない' tests/nope.sh) 2>/dev/null && die "上の refused が断る理由を照らしていない"
+ok "run <file>: 渡した検査だけを同じ鍵で待って走らせ、標準入力を閉じ、表を出す。--changed のあとのファイル・検査でないもの・混ぜた引数は理由を1行出して 2 で断る"
+
 # 3b. run --changed: 変えたものが文書だけなら verify-andon.sh に ANDON_VERIFY_SHAPE=1 を渡し、コードが混ざれば渡さない。
 #     外から渡った値は打ち消す（全部の回と、コードを変えた回を軽くしない）。写しの repo で、受けた値を書く偽の verify-andon.sh を走らせる
 v="$tmp/vrun" vo="$tmp/vrun-out" # 鍵と出力は写しの repo の外に置く（中に置くと未追跡の変えたものに数えられる）
