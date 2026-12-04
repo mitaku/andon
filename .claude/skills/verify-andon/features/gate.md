@@ -73,18 +73,34 @@
 - **仕組みが働く repo の印を読む（`gt-reserve`）。** `drive.sh` は読まない。当てた時刻より後の記録を `jq -r 'select(has("base_ahead")) | [.id, .head, .at, .decision, .base_ahead, (.reserve_update // false), (.reasons[0] // "")] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読み、repo の ruleset を `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` で読む。ruleset が base の最新と印の両方を求めていない repo で、記録に `reserve_update` が無く、検査の置き場が動いた記録が「base が古い」の `fix` なら動いた。両方を求める repo（切り替えのあと）では、`reserve_update` が `true` で、理由に「base が古い」が無ければ動いた。`base_ahead` を持つ記録が無ければ未確認と書く。ruleset を戻したあとの回し直しは、dispatcher の端末のログ（`hc read dispatcher`）に「<id> の gate の判定（<判定>）は、仕組みが働く repo として古い base を見ずに決めた（既定ブランチは <決めた時の位置>）が、repo が働かない repo に変わった（<理由>）。gate を回し直す」が課題ごとに 1 回出て、その課題の同じ head の記録が `reserve_update` を持たずに作り直され（`at` が戻した時刻より後）、理由の 1 行目が「base が古い」なら動いた。戻した時刻に `reserve_update: true` の open の `review` の課題が無ければ、回し直しは未確認と書く。
 - **取り込みを引き継いだ記録を読む（`gt-carry`）。** `drive.sh` は読まない。当てた時刻より後の記録を `jq -r 'select(has("carried_from")) | [.id, .head, .at, .decision, .carried_from] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読む。`carried_from` を持つ記録の理由に「report.json の commit が PR の head と違う」が無ければ動いた。取り込みの形の head を `fix` で返した回は、担当の画面（`hc read <address>`）に「直す前に git pull --ff-only で branch の先を受ける。」があることも読む。`carried_from` の記録が無ければ未確認と書く。
 - **積んだ課題の前の課題が終わる（`gt-restack`・`gt-settle-base`）。** 本物のセルで、Chief of Staff が積んだ課題を試しに起動し（`stacked_on` を持つ課題）、前の PR 待ちで `review` に置かれたところで、前の課題をマージする。dispatcher の端末のログ（`hc read dispatcher`）に「<id> の前の課題 <前の id> が done になった。前の PR 待ちの gate を回し直す」が 1 回出て、積んだ課題の `library/gate/<head>.json` が理由「前の課題 <前の id> が main に入った。andon issue restack で載せ替える」の `fix` で `restack: true` を持ち、担当の画面に載せ替えの直しが 1 回届けば `gt-restack` は動いた。前の課題をマージせずにやめた回は、記録が `behind` で理由の 1 行目が「前の課題 <前の id> がマージされずに終わった」、Chief of Staff に通知 `gate` が 1 回。積んだ PR を前の課題の branch へオーナーがマージした回は、課題が片付かず、Chief of Staff に通知 `merged` の `held` が「PR が既定の branch でない base」で始まれば `gt-settle-base` は動いた。
-- **予約と列を読む（`gt-queue`）。** `drive.sh` は読まない。dispatcher のログはファイルに残らず、dispatcher の端末の画面にだけ出るので、`hc read dispatcher --lines 100000` で読む。行の頭は書いた時刻で、プロジェクトの行は kanban の `timezone` の、プロジェクトに付かない行は UTC の RFC 3339 で書くので、文字で比べず `date -d` で秒に直して比べる。dispatcher の端末は commit を当てるたびに起動し直し、画面に残るのは今の commit を当ててからの行だけになる。検証する commit が `/opt/andon/applied.json` の `commit` でなければ、その commit の間のログはもう無いので、ログの行の証拠は未確認と書く。`hc get dispatcher --json` の `created_ms` が当てた時刻（`switched_at`）より後に離れていれば、dispatcher が途中で起動し直していて、それより前の行は無い。そのときは無い間を未確認と書く。今の commit なら、当てた時刻より後の行を次の形で絞る:
+- **予約と列を読む（`gt-queue`）。** `drive.sh` は読まない。dispatcher のログはファイルに残らず、dispatcher の端末の画面にだけ出るので、`hc read dispatcher --lines 100000` で読む。行の頭は書いた時刻で、プロジェクトの行は kanban の `timezone` の、プロジェクトに付かない行は UTC の RFC 3339 で書くので、文字で比べず `date -d` で秒に直して比べる。dispatcher の端末は commit を当てるたびに起動し直し、画面に残るのは今の commit を当ててからの行だけになる。検証する commit が `/opt/andon/applied.json` の `commit` でなければ、その commit の間のログはもう無いので、ログの行の証拠は未確認と書く。画面の履歴には端末ごとに上限（10 MB）があり、超えると古い行から消える。消えたかは画面から分からないので、残っている最初の行の時刻で見る。dispatcher が当てたあと途中で起動し直したとき（`hc get dispatcher --json` の `created_ms` が当てた時刻より後に離れている）も、起動より前の行は無い。どちらも、当てた時刻から残っている最初の時刻までを未確認と書く。次の形で、当てた時刻より後の行を絞り、読めない・欠けている間を未確認の行で出す（引数は検証する commit）:
 
   ```
-  c=<検証する commit>
-  since=$(jq -r --arg c "$c" 'select(($c | length) >= 7 and (.commit | startswith($c))) | .switched_at // .applied_at' /opt/andon/applied.json)
-  s=$(date -d "${since:?検証する commit は今の commit でない。ログの行は未確認}" +%s) &&
-  hc read dispatcher --lines 100000 \
-    | grep -E '予約を外した|既定の branch を取り込ませた|必須の checks が落ちている|列で取り込みを待ち|列で取り込みからやり直す|をマージした' \
-    | while IFS= read -r l; do t=$(date -d "${l%% *}" +%s 2>/dev/null) || continue; [ "$t" -ge "$s" ] && printf '%s\n' "$l"; done
+  bash -euo pipefail -s <検証する commit> <<'SH'
+  since=$(jq -r --arg c "$1" 'select(($c | length) >= 7 and (.commit | startswith($c))) | .switched_at // .applied_at' /opt/andon/applied.json)
+  [ -n "$since" ] || { echo '未確認: 検証する commit は今の commit でない（その間のログはもう無い）'; exit 3; }
+  s=$(date -d "$since" +%s)
+  j=$(hc read dispatcher --json --lines 100000) || { echo '未確認: dispatcher の端末を読めない'; exit 3; }
+  jq -e '.complete == true' <<<"$j" >/dev/null || { echo '未確認: dispatcher の画面の履歴を読み切れない'; exit 3; }
+  born=$(hc get dispatcher --json | jq -er '.created_ms / 1000 | floor') || { echo '未確認: dispatcher の起動の時刻を読めない'; exit 3; }
+  head=$(jq -r .text <<<"$j" | sed -n '/./{p;q}')
+  avail=$born
+  if [ -n "$head" ]; then
+    first=$(date -d "${head%% *}" +%s 2>/dev/null) || { echo '未確認: 履歴の最初の行に時刻が無い'; exit 3; }
+    if [ "$first" -gt $((born + 60)) ]; then avail=$first; fi
+  fi
+  if [ "$avail" -gt $((s + 60)) ]; then echo "未確認: $(date -d @"$s" -Iseconds) から $(date -d @"$avail" -Iseconds) まで（その間の行が履歴に無い）"; fi
+  hits=$(jq -r .text <<<"$j" | grep -E '予約を外した|既定の branch を取り込ませた|必須の checks が落ちている|列で取り込みを待ち|列で取り込みからやり直す|をマージした' || true)
+  n=0
+  while IFS= read -r l; do
+    t=$(date -d "${l%% *}" +%s 2>/dev/null) || continue
+    if [ "$t" -ge "$s" ]; then printf '%s\n' "$l"; n=$((n + 1)); fi
+  done <<<"$hits"
+  echo "当てた時刻より後の行: $n 件"
+  SH
   ```
 
-  検証する commit は依頼書の `当てた commit:` の行のまま、7 字以上の先頭で渡してよい（`scripts/cell.sh` と同じに先頭で比べる）。検証する commit が今の commit でないか、7 字に足りないか、`applied.json` を読めなければ、`since` が空になり、行を出さずに理由を 1 行出して止まる（`date -d ""` は今日の 0 時を返して絞らなくなるので、空のまま進めない）。次に、予約のある課題の `projects/*/kanban/issues/*/library/reserved.json` を `jq -c .` で読む。取り込みを打った課題が列の順の一番前（`reserved.json` の `at` が一番早い）で、ほかの課題の `waiting` が `order` なら動いた。`merge: auto` の課題では、「列で取り込みを待ち」の行のあとに同じ課題の「既定の branch を取り込ませた」の行があり、そのあとに同じ課題の「の PR <URL> をマージした（<マージの commit>）」の行があって、その課題の gate の記録のうち `merged` が true のもの（`library/gate/<head>.json`）が `carried_from` を持てば、遅れた PR を取り込んでからマージした。閉じた PR の予約は外さない（GitHub が閉じたときに外す）ので、閉じた PR の課題に外した行が無いのは壊れではない。仕組みが働かない repo では「既定の branch を取り込ませた」の行が出ないのが正しい。そのときは、予約を外した行と `reserved.json` の `waiting` だけを証拠にし、取り込みの道は未確認と書く。通知の止めは、settle の記録（`~/.local/state/andon/dispatcher/<slug>.settle.json`）の `queue.waiting` と、Chief of Staff に届いた通知 `gate` の `reasons` を突き合わせて読む。取り込みの形の head の差し戻しの 1 文（`gt-carry`）は、担当の端末を `hc read <address>` で読むか、gate の問いの JSON（`library/questions/<n>.json`）の `facts` を `jq` で読む。
+  検証する commit は依頼書の `当てた commit:` の行のまま、7 字以上の先頭で渡してよい（`scripts/cell.sh` と同じに先頭で比べる）。検証する commit が今の commit でないか、7 字に足りないか、`applied.json` を読めなければ、`since` が空になり、行を出さずに理由を 1 行出して止まる（`date -d ""` は今日の 0 時を返して絞らなくなるので、空のまま進めない）。dispatcher の端末を読めないときと、履歴を読み切れないときも、行を出さずに「未確認:」の 1 行を出して終了コード 3 で止まる。終了コード 0 で「当てた時刻より後の行: 0 件」なら、読めたうえで当たる行が無い。「未確認: … から … まで」の行が出たら、その間の出来事は証拠にせず未確認と書く（その間に何も書かなかっただけのこともあるが、消えた行と見分けられない）。次に、予約のある課題の `projects/*/kanban/issues/*/library/reserved.json` を `jq -c .` で読む。取り込みを打った課題が列の順の一番前（`reserved.json` の `at` が一番早い）で、ほかの課題の `waiting` が `order` なら動いた。`merge: auto` の課題では、「列で取り込みを待ち」の行のあとに同じ課題の「既定の branch を取り込ませた」の行があり、そのあとに同じ課題の「の PR <URL> をマージした（<マージの commit>）」の行があって、その課題の gate の記録のうち `merged` が true のもの（`library/gate/<head>.json`）が `carried_from` を持てば、遅れた PR を取り込んでからマージした。閉じた PR の予約は外さない（GitHub が閉じたときに外す）ので、閉じた PR の課題に外した行が無いのは壊れではない。仕組みが働かない repo では「既定の branch を取り込ませた」の行が出ないのが正しい。そのときは、予約を外した行と `reserved.json` の `waiting` だけを証拠にし、取り込みの道は未確認と書く。通知の止めは、settle の記録（`~/.local/state/andon/dispatcher/<slug>.settle.json`）の `queue.waiting` と、Chief of Staff に届いた通知 `gate` の `reasons` を突き合わせて読む。取り込みの形の head の差し戻しの 1 文（`gt-carry`）は、担当の端末を `hc read <address>` で読むか、gate の問いの JSON（`library/questions/<n>.json`）の `facts` を `jq` で読む。
 
 ## 変えたら動かすパス
 
