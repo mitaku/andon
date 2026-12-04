@@ -34,11 +34,12 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 照らす条件 12: `internal/ledger/stacked.go` の `Stacked`。`stacked_on` を最後に書いたのが Chief of Staff でない端末なら信じない
 - `ow-stackable` 前の課題が今の回の gate を通って `review` にいて、`after` の済んでいない相手がその1つだけの `queued` の担当の課題は、`andon waiting list --json` の `stackable` に `{id, on}` で出て、人が読む出力に「積める課題 N 件」の行が出る。待つ相手が2つ残る・前の課題が `doing`・止められている・今の回の gate の記録が無い・repo が違う課題は出ない（ADR-0067 決めたこと 4・6）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/stack.go`、`internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`schema/waiting.schema.json`
-- `ow-reserved` dispatcher が予約の控え（`library/reserved.json`）を置いた `review` の課題は、`andon waiting list --json` でマージの依頼の行が残って `reserved`（予約の時刻と列で待っているもの）を持ち、`slots.waiting` から `slots.reserved` に移り、`slots.working` は変わらない。人が読む出力は、枠の行に「予約済み N」、行に予約の時刻と待っているものを出す（ADR-0068 決めたこと 13）。見る道: 検証の担当だけ。
+- `ow-reserved` dispatcher が予約の控え（`library/reserved.json`）を置いた `review` の課題は、`andon waiting list --json` でマージの依頼の行が残って `reserved`（予約の時刻と列で待っているもの）を持ち、`slots.waiting` から `slots.reserved` に移り、`slots.working` は変わらない。人が読む出力は、枠の行に「予約済み N」、行に予約の時刻と待っているものを出す。予約済みの行はオーナーを呼ばず（`call: false`）、控えが無くなると呼ぶ行に戻る（ADR-0068 決めたこと 13 と 2026-12-05 の追記）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`schema/waiting.schema.json`
   - 照らす条件 1: `internal/waiting/waiting.go` の `readReserved`。予約の控えの時刻と待っているものを、マージの依頼の行の `reserved` に出す
   - 照らす条件 2: `internal/waiting/waiting.go` の `count`。控えのある課題を `slots.waiting` から外して `slots.reserved` に数え、`slots.working` は変えない
   - 照らす条件 3: `internal/waiting/cmd.go` の `Text`。人が読む出力の枠の行に「予約済み N」、行に予約の時刻と待っているものを出す
+  - 照らす条件 4: `internal/waiting/waiting.go` の `call`。予約済みのマージの依頼の行は `call` を偽にし、控えを消すと呼ぶ行に戻す
 - `ow-tray-deploy` Cloudflare へ出す葉 `andon tray deploy` が `andon help --all` に載り、`--help` がセルの外の `bin/bootstrap tray-deploy` から打つと言う。`CLOUDFLARE_API_TOKEN` の無い本番の打ち方は、設定のファイルを読む前に終了コード 2 で断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/cli/leaves.go`
 - `ow-history-match` `andon issue history --json --match -h`・`--match --help` は、使い方でなく検索の結果（`issues[]` の JSON）を出し、`--match=-h` の形も検索になる。見る道: 検証の担当だけ。
@@ -53,10 +54,12 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/cli/project.go`、`internal/cli/cli.go`、`internal/cli/leaves.go`、`internal/waiting/cmd.go`、`internal/ledger/ledger.go`、`cmd/kanban/ledger.go`、`cmd/kanban/main.go`、`internal/retro/retro.go`、`internal/signal/signal.go`、`internal/signal/cmd.go`、`internal/chiefengineer/chiefengineer.go`
 - `ow-json` JSON を出せる葉に `--json` を付けると、標準出力が JSON として読める。いつも JSON を出す葉（`andon issue show`・`andon version`・`andon issue gate`）も `--json` を受ける。`--help` は JSON の出し方の行（`JSON: `）を持ち、JSON を出せない葉は持たない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/cli/cli.go`、`internal/cli/leaves.go`
-- `ow-pane` Herdr App のオーナー待ちのパネル（`package/host/waiting/`）に、オーナーの課題が判断の行として出て、選択肢で答えられる。枠の行は、オーナー待ちが上限の数以上でも「Slots <working>/<limit> working · <waiting> waiting on you」の形のままで、「full」を出さず、色を変えない。オーナーが予約した PR のマージの行（`reserved`）は、2行目に「· Reserved」を出し、開くと「Reserved」の下に予約の時刻と待っているものを出す（ADR-0068 決めたこと 13）。見る道: オーナーが見る。
+- `ow-pane` Herdr App のオーナー待ちのパネル（`package/host/waiting/`）に、オーナーの課題が判断の行として出て、選択肢で答えられる。枠の行は、オーナー待ちが上限の数以上でも「Slots <working>/<limit> working · <waiting> waiting on you」の形のままで、「full」を出さず、色を変えない。オーナーが予約した PR のマージの行（`reserved`）は、2行目に「· Reserved」を出し、開くと「Reserved」の下に予約の時刻と待っているものを出す。その行は呼ばない（`call: false`）ので、「Later」の見出しでなく、その下の「Reserved」の見出しの下に並ぶ（ADR-0068 決めたこと 13）。見る道: オーナーが見る。
   - 見るファイル: `internal/waiting/answer.go`
 - `ow-board-keys` Herdr App のボード（`package/host/kanban-board/`）で List・Flow・History を出している間は、j・k・h・l・矢印キー・Enter・g が見えない Board の選択を動かさず、課題を開かず、担当の端末に移らない。Board に戻ると、選択は替える前のカードのままで、同じキーが今までどおり効く。v はどの表示でも表示を回す。見る道: オーナーが見る。
   - 見るファイル: `internal/board/cmd.go`
+- `ow-reserved-quiet` オーナーが予約した PR（dispatcher が予約の控えを置いた課題）は、Herdr App の行燈（inbox の灯りと件数の行）を灯さず、ボード（`package/host/kanban-board/`）の Flow では琥珀の「Merge」でなく、灯らない色の「Reserved」の印を出す（ADR-0068 決めたこと 13 の 2026-12-05 の追記）。見る道: オーナーが見る。
+  - 見るファイル: `internal/waiting/waiting.go`
 
 ## 辿り着き方（利用者から）
 
@@ -81,12 +84,13 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **Cloudflare へ出す葉を読む。** `ow-tray-deploy` の行に、`andon help --all` と `andon tray deploy --help` の出力と、トークンなしで打った `andon tray deploy --config` の終了コードと出力が出る。`ok   ow-tray-deploy` が2行見えれば動いた。
 - **枠の空きを読む。** `ow-slots` の行に、担当の課題 2 つを担当の端末 `tw1`・`tw2` で `doing` にして判断の問いを出したあとの `andon waiting list --json` の `slots` が出る。オーナー待ちが上限（既定の 2）以上で、`free` が上限から動いている数を引いた正の数で、続く `andon waiting list` の枠の行に新しい課題を起動しないの文が無ければ、`ok   ow-slots` が 2 行見えれば動いた。
 - **積める課題を読む。** `ow-stackable` の行に、前の課題を review にして今の回の gate の記録（approve）を置いたあとの `andon waiting list --json` の `stackable` が出る。積める課題が前の課題の上に出て、待つ相手が2つの課題が出なければ `ok   ow-stackable` が1行、人が読む出力に「積める課題 N 件」の行があればもう1行見える。
-- **予約済みを読む。** `ow-reserved` の行に、`ow-stackable` の積む先の課題（`review`・gate の approve）に予約の控えを置く前と後の `slots` と、その課題の行（`kind`・`reserved`）が出る。行が予約済み（`2026-11-21T05:00:00Z`・`order`）を持てば `ok   ow-reserved` が1行、`reserved` が 1 増えて `waiting` が 1 減り、`working` が変わらなければもう1行、人が読む出力の枠の行に「予約済み 1」と行に予約の時刻があればもう1行見える。
+- **予約済みを読む。** `ow-reserved` の行に、`ow-stackable` の積む先の課題（`review`・gate の approve）に予約の控えを置く前と後の `slots` と、その課題の行（`kind`・`reserved`）が出る。行が予約済み（`2026-11-21T05:00:00Z`・`order`）を持てば `ok   ow-reserved` が1行、`reserved` が 1 増えて `waiting` が 1 減り、`working` が変わらなければもう1行、人が読む出力の枠の行に「予約済み 1」と行に予約の時刻があればもう1行見える。続けて控えを消して打ち、その課題の行の `call` が控えの後に偽で、消した後に真に戻れば、もう1行見える。
 - **前の PR 待ちを数える（`ow-behind`）。** `ow-reserved` のあとに、担当の端末 `tw5`・`tw8`・`tw6`・`tw7` で担当の課題を 1 つずつ `review` に入れて報告（`report.json`）を置き、動かすたびに `andon waiting list --json` を打つ。1 つ目は今の時刻の `behind` の記録を置き、`doing` に戻し、`review` に入れ直して記録を前の回にする。2 つ目は報告の commit と違う head の `behind` の記録を置き、報告を消して報告の commit の `behind` の記録を置く。3 つ目は Chief of Staff（`tc`）が積む印（`stacked_on`・`stacked_base`）を書き、`stacked_base` を commit でない値に、`stacked_on` を課題自身にし、戻してから今の回の `fix` の記録を置く。4 つ目は Chief of Staff が積む印を書き、担当の端末 `tw7` が `stacked_base` を書き直し、Chief of Staff が戻し、`tw7` が `stacked_on` を書き直す。`ow-behind` の行に、18 回の枠（`working`・`waiting`・`behind`）と行の課題が出る。前の PR 待ちに数える所で `working` が 1 減って `behind` が 1 増え、数えない所で戻るか変わらず、`waiting` がどこでも変わらず、`ok   ow-behind` が 12 行見えれば動いた。
 - **検索の値が - で始まる。** `ow-history-match` の行に、`andon issue history --json --match -h`・`--match --help`・`--match=-h` の出力と終了コードが出る。どれも `issues[]` を持つ JSON で、使い方の文でなければ、`ok   ow-history-match` が2行見えれば動いた。
 - **置いておく。** `ow-later` の行に、印を書いたあとの `andon waiting list --json` の行（`call`・`later`・`later_until`）が出る。印を書いた課題が置いてある行になり、先の日では置いたまま、来た日ではまた呼び、担当の端末 `tw` が書き直した印では呼ぶ。`ok   ow-later` が5行見えれば動いた。
 - **どこで打っても読む。** `ow-anywhere` の行に、一時のセル（プロジェクト2つと1つ）で打った `andon waiting list` と `kanban list` の出力と終了コードが出る。2つのセルの根の `--project` で枠の行の頭がそのプロジェクトの slug になり、1つのセルの根と下のフォルダで省いても同じになり、2つのセルの根で省くと終了コード 2 と2つの slug が出れば、`ok   ow-anywhere` が6行見えれば動いた。続く `ow-anywhere` の行に、`andon delegation show` を2つのセルの根の `--project x`・1つのセルの notes・kanban の無い `projects/z/notes` で打った出力が出て、それぞれ x・solo・z の行なら `ok   ow-anywhere` が1行見える。続く行に、後ろに `--project x` を置いた `andon signal mark-delivered` の終了コード 1 と「記録に無い信号」が出て、`ok   ow-anywhere` が1行見える。続く `ow-anywhere` の行に、`andon retro collect`・`signal collect`・`design start` の `--help` の `プロジェクト:` の行と、`kanban --help` の根の探し方の最後の段が出る。`ok   ow-anywhere` があと2行見えれば動いた。
-- **パネルを見る（`ow-pane`）。** 本物のオーナーの課題がオーナー待ちにある間に、オーナーが Herdr App のパネルで見る。`package/host/waiting/` を変えたときは、mod を置き直したあと、オーナー待ちの数が `andon waiting list --json` の `slots.limit` 以上ある project でパネルを開き、枠の行に「full」が無く、待ちが上限より少ない project と同じ色であることも見る。オーナーが予約した PR（dispatcher が予約の控えを置いた課題）があれば、その行の2行目に「· Reserved」があり、開くと「Reserved」の下に「Since <時刻>: <待っているもの>」が出ることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のオーナー待ちのパネル）と、見た枠の行の文と予約済みの行の文を `evidence` に書く。
+- **パネルを見る（`ow-pane`）。** 本物のオーナーの課題がオーナー待ちにある間に、オーナーが Herdr App のパネルで見る。`package/host/waiting/` を変えたときは、mod を置き直したあと、オーナー待ちの数が `andon waiting list --json` の `slots.limit` 以上ある project でパネルを開き、枠の行に「full」が無く、待ちが上限より少ない project と同じ色であることも見る。オーナーが予約した PR（dispatcher が予約の控えを置いた課題）があれば、その行が「Later」でなく「Reserved」の見出しの下にあり、2行目に「· Reserved」があり、開くと「Reserved」の下に「Since <時刻>: <待っているもの>」が出ることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のオーナー待ちのパネル）と、見た枠の行の文と予約済みの行の文を `evidence` に書く。
+- **予約済みで灯らないことを見る（`ow-reserved-quiet`）。** `package/host/inbox/` か `package/host/kanban-board/` を変えたときは、mod を置き直したあと、オーナーが PR のマージを予約した（GitHub の自動マージ）課題が `review` にいて、`andon waiting list --json` でその行が `reserved` を持ち `call` が偽の間に見る。inbox の件数の行と行燈がその PR を数えず、ほかに呼ぶものが無ければ灯らないこと、ボードの Flow でその課題の印が琥珀の「Merge」でなく灯らない色の「Reserved」であることを見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App の inbox とボードの Flow）と、見た印の文を `evidence` に書く。
 - **ボードのキーを見る（`ow-board-keys`）。** `package/host/kanban-board/` を変えたときは、mod を置き直したあと、課題のあるプロジェクトでボードを開き、Board で j と l でカードを選ぶ。v で List・Flow・History に替えるたびに j・k・h・l・Enter・g を打ち、課題の詳細が開かず、担当の端末に移らないことを見る。v で Board に戻り、選択が替える前のカードのままであることと、j と Enter が今までどおり効くことを見る。ボードは選択を列と行の番号で持つので、見ている間に kanban の課題が動くと、別のカードを指すことがある。課題の動かない間に見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のボード）と、Board に戻ったときに選ばれていた課題を `evidence` に書く。
 - **片付く。** 最後に `ok   片付けた` が出る。
 
@@ -127,7 +131,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 
 - 判断の行に出るのは灯りの種類（`business`・`users`・`promise`・`irreversible`・`line`）の問いだけ。`scope` の問いは `ask --new` が断る。
 - `ask --new --later` を打てるのは Chief of Staff の端末だけ。道は `HC_TERMINAL_ID=tc` で打つ。`--now` はだれが打っても通る。
-- 予約の控えを書くのは dispatcher（`andon issue settle`）だけ。道は切り離した kanban に控えを手で置く。予約済みの行も `call` は真のまま（行燈は灯る）。
+- 予約の控えを書くのは dispatcher（`andon issue settle`）だけ。道は切り離した kanban に控えを手で置く。予約済みの行は `call` が偽（行燈は灯らない）。控えを消すと呼ぶ行に戻る。
 - オーナー待ちの数では起動を止めない。`slots.free` はオーナー待ちがいくつあっても減らない。`slots.waiting_full` のキーはもう無い。
 - `andon waiting list` の枠の「オーナー待ち」（`slots.waiting`）は、`doing` か `review` の担当の課題のうちオーナー待ちの行を持つものの数で、オーナーの課題は数えない。判断の行が2つあっても 0 のことがある。
 - 置いておけるのは、オーナーの課題か、状態が `todo` か `queued` の課題だけ。マージの依頼と、`doing`・`review` の担当の課題の行は、印があっても呼ぶ。

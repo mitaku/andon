@@ -6,7 +6,8 @@ import (
 )
 
 // ADR-0068 受け入れ条件 19（決めたこと 13）: 予約の控え（library/reserved.json）のある課題は、マージの依頼の行を残して予約済みと
-// 待っているものを出し、slots.waiting にも slots.working にも数えず、slots.reserved に数える。
+// 待っているものを出し、slots.waiting にも slots.working にも数えず、slots.reserved に数える。予約済みの行は呼ばない（call: false。
+// 決めたこと 13 の 2026-12-05 の追記）。控えが無い・空・壊れている・時刻が読めない課題の行は今までどおり呼ぶ。
 
 func (f *fake) reserved(id, body string) {
 	f.write("kanban/issues/"+id+"/library/reserved.json", body)
@@ -84,11 +85,15 @@ func TestReserved(t *testing.T) {
 	f.issue("S-0014", "review", "profile: claude")
 	f.report("S-0014")
 	at("S-0014")
+	// 14. 空の控え → 予約済みにせず、オーナー待ち
+	approve("S-0015", "merge: person")
+	f.reserved("S-0015", ``)
 	r := f.read()
 
-	want(t, r, "S-0001#1=merge", "S-0002=merge", "S-0003=merge", "S-0004=merge", "S-0006=merge", "S-0007=merge", "S-0007#1=decision", "S-0009=merge", "S-0012=merge")
-	if r.Slots != (Slots{Limit: 4, Working: 4, Waiting: 5, Reserved: 3, Free: 0}) {
-		t.Fatalf("slots = %+v, want working 4（S-0005・S-0011・S-0013・S-0014）, waiting 5（S-0002・S-0003・S-0004・S-0007・S-0008）, reserved 3（S-0001・S-0006・S-0012）, free 0", r.Slots)
+	want(t, r, "S-0001#1=merge", "S-0002=merge", "S-0003=merge", "S-0004=merge", "S-0015=merge", "S-0007#1=decision",
+		"S-0006=merge", "S-0007=merge", "S-0009=merge", "S-0012=merge")
+	if r.Slots != (Slots{Limit: 4, Working: 4, Waiting: 6, Reserved: 3, Free: 0}) {
+		t.Fatalf("slots = %+v, want working 4（S-0005・S-0011・S-0013・S-0014）, waiting 6（S-0002・S-0003・S-0004・S-0007・S-0008・S-0015）, reserved 3（S-0001・S-0006・S-0012）, free 0", r.Slots)
 	}
 	for id, w := range map[string]*Reservation{
 		"S-0001": {At: "2026-11-21T05:00:00Z", Waiting: "order"},
@@ -102,30 +107,42 @@ func TestReserved(t *testing.T) {
 			t.Errorf("%s の行の予約済み = %+v, want %+v", id, it, w)
 			continue
 		}
-		if !it.Call {
-			t.Errorf("%s の予約済みの行が呼んでいない（マージの依頼は call: true のまま）", id)
+		if it.Call {
+			t.Errorf("%s の予約済みの行が呼んでいる（予約済みのマージの依頼は call: false）", id)
 		}
 	}
 	if it := mergeOf(r, "S-0012"); it == nil || it.Since != "2026-11-21T05:05:00Z" {
 		t.Errorf("gate がまだ判定していない予約済みの行の since が予約の時刻でない: %+v", it)
 	}
-	for _, id := range []string{"S-0002", "S-0003", "S-0004"} {
-		if it := mergeOf(r, id); it == nil || it.Reserved != nil {
-			t.Errorf("%s の行に予約済みの印がある・行が無い: %+v", id, it)
+	for _, id := range []string{"S-0002", "S-0003", "S-0004", "S-0015"} {
+		if it := mergeOf(r, id); it == nil || it.Reserved != nil || !it.Call {
+			t.Errorf("%s の行に予約済みの印がある・行が無い・呼んでいない: %+v", id, it)
+		}
+	}
+	// 判断の問いの開いた予約済みの課題は、マージの行を呼ばなくても、判断の行は呼ぶ
+	for _, it := range r.Items {
+		if it.Question == "S-0007#1" && !it.Call {
+			t.Errorf("予約済みの課題の判断の行が呼んでいない: %+v", it)
 		}
 	}
 
 	out := Text(r)
 	for _, s := range []string{
-		"sample-site の枠: 上限 4、動いている 4、オーナー待ち 5、予約済み 3、空き 0",
+		"sample-site の枠: 上限 4、動いている 4、オーナー待ち 6、予約済み 3、空き 0",
 		"マージの依頼 S-0001#1（タイトル S-0001）",
 		"。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている",
 		"。予約済み（2026-11-21T05:02:00Z から）。main の検査が落ちていて待っている",
 		"。予約済み（2026-11-21T05:04:00Z から）。dispatcher の取り込みかマージを待っている",
+		"呼んでいるもの 5 件（行燈を灯す）\n",
+		"\n予約済み 5 件（行燈を灯さない。オーナーがマージを予約していて、手を待っていない）\nマージの依頼 S-0009（",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("人が読む出力に %q が無い:\n%s", s, out)
 		}
+	}
+	// 予約済みの行は予約済みの見出しの下にだけ出て、置いてあるものの見出しは出ない
+	if strings.Contains(out, "置いてあるもの") || strings.Index(out, "マージの依頼 S-0002（") > strings.Index(out, "\n予約済み 5 件") {
+		t.Errorf("予約済みの行が予約済みの見出しの下に分かれていない:\n%s", out)
 	}
 }
 

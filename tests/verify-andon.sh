@@ -2206,7 +2206,7 @@ EOF
   # 予約の控えを読まない andon を真似た偽の andon（waiting list の出力を書き換える。RESERVED_BREAK で崩す条件を選ぶ）で、
   # オーナー待ちの道を回す。今の andon では ow-reserved が ok になり、真似た andon ではその条件の行で落ちる
   sjp "$(dirname "$andon")" waiting
-  [ "$(grep -c '^ok   ow-reserved' <<<"$jout")" = 3 ] && ! grep -q '^FAIL ow-reserved' <<<"$jout" || die "waiting: 今の andon で ow-reserved が ok にならない（$jrc）: $jout"
+  [ "$(grep -c '^ok   ow-reserved' <<<"$jout")" = 4 ] && ! grep -q '^FAIL ow-reserved' <<<"$jout" || die "waiting: 今の andon で ow-reserved が ok にならない（$jrc）: $jout"
   cat >"$c/hm/andon" <<EOF
 #!/bin/bash
 if [ "\$1 \$2" = "waiting list" ]; then
@@ -2215,12 +2215,13 @@ if [ "\$1 \$2" = "waiting list" ]; then
     row) jq -c 'del(.items[]?.reserved)' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
     slots) jq -c '.slots.waiting += (.slots.reserved // 0) | .slots.reserved = 0' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
     text) sed -e 's/、予約済み [0-9]*//' -e 's/。予約済み（.*//' <<<"\$out" ;;
+    call) jq -c '(.items[]? | select(.reserved != null) | .call) = true' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out" ;;
   esac
   exit \$rc
 fi
 exec "$andon" "\$@"
 EOF
-  for brk in row slots text; do
+  for brk in row slots text call; do
     RESERVED_BREAK=$brk sjp "$c/hm" waiting
     case $brk in
       row) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: .*のマージの依頼の行に予約済み（時刻と order）が無い' <<<"$jout" \
@@ -2229,9 +2230,11 @@ EOF
         || die "waiting: 予約済みをオーナー待ちに数える andon で ow-reserved が落ちない（照らす条件 ow-reserved 2。$jrc）: $jout" ;;
       text) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-reserved: 人が読む出力の枠の行か' <<<"$jout" \
         || die "waiting: 人が読む出力に予約済みを書かない andon で ow-reserved が落ちない（照らす条件 ow-reserved 3。$jrc）: $jout" ;;
+      call) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: .*の予約済みの行が呼んでいるか、控えを消しても呼ぶ行に戻らない' <<<"$jout" \
+        || die "waiting: 予約済みの行で呼ぶ andon で ow-reserved が落ちない（照らす条件 ow-reserved 4。$jrc）: $jout" ;;
     esac
   done
-  ok "verify-andon: 予約の控えを行にも枠にも人が読む出力にも出さない andon を真似ると、ow-reserved はその条件の行で ok にならない"
+  ok "verify-andon: 予約の控えを行にも枠にも人が読む出力にも出さない andon と、予約済みの行で呼ぶ andon を真似ると、ow-reserved はその条件の行で ok にならない"
 
   scene
   # 見込み大を 120 分と数えていた前の andon を真似た偽の andon（metrics show の --json の estimate_minutes の 90 を 120 に書き換える）で、

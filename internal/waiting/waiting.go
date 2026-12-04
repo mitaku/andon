@@ -77,7 +77,7 @@ type Item struct {
 	Steps      string             `json:"steps,omitempty"`      // 手作業の行だけ: 依頼書（brief.md）の本文
 	Links      []string           `json:"links,omitempty"`      // 手作業の行だけ: 依頼書に出てくる http(s) の URL
 	Holds      []string           `json:"holds"`
-	// Call は行燈を灯すか（呼んでいる）。どの行にも出す（ADR-0062 決めたこと 4・6）
+	// Call は行燈を灯すか（呼んでいる）。どの行にも出す（ADR-0062 決めたこと 4・6）。予約済みのマージの依頼は偽（ADR-0068 決めたこと 13）
 	Call bool `json:"call"`
 	// Later は信じる印 later の理由の 1 行。置いておける課題の行（マージの依頼を除く）にだけ出す
 	Later string `json:"later,omitempty"`
@@ -392,11 +392,12 @@ func Placeable(raw ledger.Issue, rows []ledger.Row, cos string) bool {
 }
 
 // call は行が呼んでいるか（ADR-0062 決めたこと 4 の細部の 1〜6 を上から順に）。holds の相手は、相手の印と状態だけを読み、
-// 相手の行の call を読まない。today は config.yaml の timezone（無ければ UTC）の今日。
+// 相手の行の call を読まない。today は config.yaml の timezone（無ければ UTC）の今日。マージの依頼は、予約済み（reserved を持つ）なら
+// 呼ばない（ADR-0068 決めたこと 13 の 2026-12-05 の追記）。予約の控えが読めず予約済みにしなかった行は今までどおり呼ぶ。
 func call(it Item, t *issue, placeable map[string]bool, rows []ledger.Row, cos, today string) bool {
 	switch {
 	case it.Kind == "merge":
-		return true
+		return it.Reserved == nil
 	case it.Kind == "decision" && it.Question == "": // 問いも印 only_owner も無いオーナーの課題の行
 		return true
 	case t == nil || !placeable[it.ID]:

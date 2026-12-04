@@ -89,7 +89,7 @@
           "items": { "$ref": "#/$defs/id" }
         },
         "call": {
-          "description": "Whether the item calls the owner now (lights the lamp). false only when the item's issue can be left for later (an owner issue, or a todo or queued issue, whose mark later was last written by the Chief of Staff of that time with the current value), its later_until has not come, and every issue in holds can be left for later too. A merge item and the decision item of an owner issue with no question are always true. The command writes it on every item; it is not required so that inputs counted by an earlier version still pass (readers take an item without it by the old rule: merge and decision call, task does not).",
+          "description": "Whether the item calls the owner now (lights the lamp). false in two cases. A merge item with reserved (the owner has reserved the merge, so it waits on the dispatcher and GitHub, not on the owner; ADR-0068 decision 13) is false, and any other merge item is true. Any other item is false only when its issue can be left for later (an owner issue, or a todo or queued issue, whose mark later was last written by the Chief of Staff of that time with the current value), its later_until has not come, and every issue in holds can be left for later too. The decision item of an owner issue with no question is always true. The command writes it on every item; it is not required so that inputs counted by an earlier version still pass (readers take an item without it by the old rule: merge and decision call, task does not).",
           "type": "boolean"
         },
         "later": {
@@ -103,7 +103,7 @@
           "minLength": 1
         },
         "reserved": {
-          "description": "Merge items only: the owner has reserved the merge (GitHub auto-merge) and the dispatcher keeps the reservation note. The row stays, and the issue is counted in slots.reserved, not slots.waiting. Readers before this key do not read it.",
+          "description": "Merge items only: the owner has reserved the merge (GitHub auto-merge) and the dispatcher keeps the reservation note. The row stays with call false, and the issue is counted in slots.reserved, not slots.waiting. Readers before this key do not read it.",
           "type": "object",
           "required": ["at"],
           "additionalProperties": false,
