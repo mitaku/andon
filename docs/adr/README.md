@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.16 のときに作り直した 68 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.17 のときに作り直した 70 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -42,7 +42,7 @@ CHANGELOG の一番上が v0.0.16 のときに作り直した 68 本。それよ
 - [0028 実行の記録から skill とプロンプトを直し続けるループ（記録・振り返り・改善の PR）](0028-improvement-loop.md): 決定
 - [0029 工場の2つの面を言い分ける（セルは場所、Andon はしくみ）](0029-factory-place-and-mechanism.md): 決定
 - [0030 トリアージが誤って閉じた項目を拾う網](0030-triage-close-safety-net.md): 決定
-- [0031 Chief of Staff をセルに1人にする](0031-cell-chief-of-staff.md): 提案
+- [0031 Chief of Staff をセルに1人にする](0031-cell-chief-of-staff.md): 覆された
 - [0032 書き終えてから main に入るまでの時間を縮める](0032-shorten-time-to-merge.md): 決定
 - [0033 ADR の棚卸しと記述の整理](0033-adr-inventory-and-slimming.md): 決定
 - [0034 検査の仕分けから、テストより手前に足す道具と直す設計を決める](0034-prevention-before-tests.md): 決定
@@ -80,3 +80,5 @@ CHANGELOG の一番上が v0.0.16 のときに作り直した 68 本。それよ
 - [0066 成果が報告で PR が無くてもよい課題に、予約キー deliverable の値 report を足す](0066-deliverable-report.md): 決定
 - [0067 オーナーのマージを待つ PR の branch の上で、後ろの課題を起動する](0067-stacked-start.md): 決定
 - [0068 マージの予約を合図に、dispatcher が main を取り込ませてからマージする](0068-reserve-then-update.md): 決定
+- [0069 Chief of Staff はプロジェクトごとのままにし、プロジェクトが複数あるセルの穴を塞ぐ](0069-chief-of-staff-per-project.md): 決定
+- [0070 レビュアーのハーネスをセルごとに選べるようにし、agy（Gemini）のレビュアーを足す](0070-reviewer-harness-per-cell.md): 決定
