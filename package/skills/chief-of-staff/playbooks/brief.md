@@ -112,7 +112,7 @@ andon issue create "<タイトル>" --repo <host/owner/repo> --profile <名前> 
 |---|---|---|---|
 | `review`（Review） | `on` / `off` | `off` | independent-review の §1 の条件に当たれば `on`（外向きの面・新しい module・約500行超・オーナーの依頼。`AGENTS.md` の Chief of Staff の節で絞ってあればそれ）。`off` でも、PR の差分がレベル B・C なら gate はレビューを求める。差分がいつもレベル B・C になる雛形（`verify.md` の検証の課題など）は、依頼書の本文にそれを書く |
 | `must_fix`（Must fix） | `critical` / `major` / `minor` / `trivial` | `major` | オーナーが線を変えたときだけ |
-| `reviewer`（Reviewer） | `codex-review` / `claude-review` | `codex-review` | 実装と別ブランドにする。Codex が書く課題（profile `codex`）なら `claude-review` |
+| `reviewer`（Reviewer） | `codex-review` / `agy-review` / `claude-review` | 規則の値（`project.json` の `chief_of_staff.reviewers` の、担当と別ブランドの先頭。並びが無ければ `codex-review`。Codex が書く課題〈profile `codex`〉なら `claude-review`） | `review=on` なら `andon issue create` が規則の値を書くので、渡すのは既定と違うレビュアーに読ませたい課題だけ（independent-review の §2）。候補に無い値は `create` が断る（`start` は並びに無い別ブランドの値だけを断る） |
 | `review_rounds`（Review rounds） | 1 以上の数 | `2` | オーナーが変えたときだけ |
 | `merge`（Merge） | `auto` / `person` | `person` | `auto` は**委譲がこのプロジェクトのマージを任せているときだけ**（委譲の `merge` が無ければ `person`）。`auto` でも、マージするのは gate が approve し、変更のレベルが委譲の範囲の中のときだけ（委譲を広げることはできない）。オーナーが課題を名指しして `merge` を委譲したら（`andon delegation show` の「名指し」の行）、名指しされた課題は担当が `andon issue submit` を打つ前に `merge=auto` にする |
 | `deliverable`（Deliverable） | `pr` / `candidates` / `report` | `pr` | 調べる課題（成果が候補の一覧で PR が無い。上の雛形）のときだけ `candidates`（`deliverable=candidates` を渡す）。成果が報告で PR は無くてもよい課題（当てたあとの検証〈`verify.md`〉・点検のルーチンが足した課題〈`idle.md`〉・マージ後のレビュー・報告だけを求める repo のある課題）は `report`（`deliverable=report` を渡す）。直す課題には、直さずに返すかもしれなくても書かない。自分の端末で書いたときだけ効き、起き直しても打ち直さなくてよい。切ったあとで成果が報告になったと判断したら、片付ける前に書いてよい（ADR-0066 決めたこと 4・5・10） |

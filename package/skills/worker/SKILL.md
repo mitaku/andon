@@ -23,7 +23,7 @@ description: Chief of Staff が `andon issue start` で起動した担当とレ�
 
 起動の文（プロファイルのテンプレートの本文）も同じ線で書いてある。「ほかの担当・レビュアー・プロファイルは起動しない」は `hc run` で起動するエージェントと、`claude`・`codex` を command で打って起動するエージェントのこと。サブエージェントは、起動の文も「見るだけで書き換えず、ほかの担当を起動せず、結果を返したら終わるサブエージェントは起動してよい」と許している。見るだけとは、ファイルも remote（push・PR・`hc send`）も書き換えないこと。起動しないとは、`hc run`・`hc send`・`andon issue start` でほかのエージェントを動かさないこと。サブエージェントは裏で起動され、結果は通知で届く。裏で起動されることは許す線の外ではない。守るのは、結果が届くまで PR を出さず、push も `andon issue review-request` もしないことと、待つ間に worktree を書き換えないことと、結果を返したら終わることである。
 
-レビュアーとして起動されたら（依頼書が「<id> のレビュー」で、プロファイルが `codex-review`・`claude-review`）、§6 だけに従う。
+レビュアーとして起動されたら（依頼書が「<id> のレビュー」で、プロファイルが `codex-review`・`agy-review`・`claude-review`）、§6 だけに従う。
 
 ## 1. 最初に読む
 
@@ -38,7 +38,7 @@ description: Chief of Staff が `andon issue start` で起動した担当とレ�
    |---|---|---|---|
    | `review`（Review） | `on` / `off` | gate はオーナーへ回す | 独立レビューを自分の工程に入れるか（§4） |
    | `must_fix`（Must fix） | `critical` / `major` / `minor` / `trivial` | gate はオーナーへ回す | この重さ以上の指摘は自分で直す |
-   | `reviewer`（Reviewer） | `codex-review` / `claude-review` | 実装と別ブランド（Claude → `codex-review`、Codex → `claude-review`） | レビュアーのプロファイル。`review_request.reviewer` に書く |
+   | `reviewer`（Reviewer） | `codex-review` / `agy-review` / `claude-review` | 規則の値（プロジェクトの並びから担当と別ブランドの先頭。並びが無ければ Claude → `codex-review`、Codex → `claude-review`） | レビュアーのプロファイル。`review_request.reviewer` に書く |
    | `review_rounds`（Review rounds） | 1 以上の数（文字列） | `"2"` | レビューを頼める回数の上限。`review_request.limit` に書く |
    | `merge`（Merge） | `auto` / `person` | `person` | どの値でも担当はマージしない。PR を出して止まる |
    | `deliverable`（Deliverable） | `pr` / `candidates` / `report` | `pr` | 課題の型。`candidates` は調べる課題（成果は候補の一覧。PR は出さない。§2 の「調べる課題のとき」）。`report` は成果が報告で PR は無くてもよい課題（検証・点検・マージ後のレビュー）。直すものが無ければ PR を出さず、`andon issue report` のあと `kanban review <id>` で返す（`andon issue submit` は打たない）。依頼書が許す直しを出すなら PR の課題と同じ手順（§3・§4・§7）を通る。自分で書き換えない |

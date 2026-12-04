@@ -556,3 +556,119 @@ func TestParseRejectsNamed(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0070 受け入れ条件 4: chief_of_staff.reviewers の空の並び・知らない名前・claude-review・同じ名前の重なりは、読む口が理由の文を
+// 出して断る。schema は重なりを除く 3 つを断る。正しい並びは通り、書き直しても（andon delegation grant）そのまま残る。
+func TestParseProjectReviewers(t *testing.T) {
+	with := func(r string) []byte {
+		return []byte(`{"version": 1, "project": {"title": "Sample site", "prefix": "S"}, "repos": [], "chief_of_staff": {"parallel": 2, "reviewers": ` + r + `}}`)
+	}
+	for _, r := range []string{`["codex-review"]`, `["agy-review"]`, `["codex-review", "agy-review"]`, `["agy-review", "codex-review"]`} {
+		p, err := ParseProject(with(r), "sample-site")
+		if err != nil {
+			t.Fatalf("%s: %v", r, err)
+		}
+		var want []string
+		_ = json.Unmarshal([]byte(r), &want)
+		if !reflect.DeepEqual(p.ChiefOfStaff.Reviewers, want) {
+			t.Errorf("%s: 並びが %q", r, p.ChiefOfStaff.Reviewers)
+		}
+		out, err := contract.Encode(contract.SchemaProject, p)
+		var back Project
+		if err == nil {
+			err = json.Unmarshal(out, &back)
+		}
+		if err != nil || back.ChiefOfStaff == nil || !reflect.DeepEqual(back.ChiefOfStaff.Reviewers, want) {
+			t.Errorf("%s: 書き直すと並びが変わる: %s %v", r, out, err)
+		}
+	}
+	for _, c := range []struct {
+		name, r, why string
+		schema       bool // schema も断るか
+	}{
+		{"空の並び", `[]`, "chief_of_staff.reviewers が空の並び", true},
+		{"知らない名前", `["gemini-review"]`, `chief_of_staff.reviewers[0] の "gemini-review" がレビュアーのプロファイルでない（書けるのは codex-review・agy-review）`, true},
+		{"claude-review", `["agy-review", "claude-review"]`, "chief_of_staff.reviewers[1] に claude-review は書けない", true},
+		{"同じ名前の重なり", `["agy-review", "codex-review", "agy-review"]`, "chief_of_staff.reviewers に agy-review が 2 つある", false},
+	} {
+		_, err := ParseProject(with(c.r), "sample-site")
+		if err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s: 理由の文が違う: %v（want %q）", c.name, err, c.why)
+		}
+		if got := contract.SchemaProject.Check(with(c.r)) != nil; got != c.schema {
+			t.Errorf("%s: schema が断るか = %v、want %v", c.name, got, c.schema)
+		}
+	}
+	// 理由の照合が効いていること: 正しい並びの誤りの文は空
+	if _, err := ParseProject(with(`["agy-review"]`), "sample-site"); err != nil {
+		t.Errorf("正しい並びを断った: %v", err)
+	}
+	// 文字列の並びでない形は schema が断る
+	for _, r := range []string{`"agy-review"`, `null`, `[1]`} {
+		if _, err := ParseProject(with(r), "sample-site"); err == nil {
+			t.Errorf("%s: 通ってしまう", r)
+		}
+	}
+}
+
+// ADR-0070 受け入れ条件 4: Reviewers は、オーナーが commit した project.json の並びを返す。キーが無ければ ["codex-review"]。
+// project.json が読めない（HEAD に無い・壊れている・オーナーの commit でない）ときも ["codex-review"] として読み、理由を誤りで返す。
+func TestReviewers(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git が無い")
+	}
+	ws := t.TempDir()
+	run := func(env []string, args ...string) {
+		c := exec.Command("git", append([]string{"-C", ws}, args...)...)
+		c.Env = append(os.Environ(), append([]string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_COMMITTER_NAME=c", "GIT_COMMITTER_EMAIL=c@example.com"}, env...)...)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	owner := []string{"GIT_AUTHOR_NAME=o", "GIT_AUTHOR_EMAIL=owner@example.com"}
+	other := []string{"GIT_AUTHOR_NAME=x", "GIT_AUTHOR_EMAIL=agent@example.com"}
+	run(nil, "init", "-q")
+	os.WriteFile(filepath.Join(ws, "andon.toml"), []byte(`owner = "owner@example.com"`+"\n"), 0o644)
+	os.MkdirAll(filepath.Join(ws, "projects", "sample-site"), 0o755)
+	p := filepath.Join(ws, ProjectRel("sample-site"))
+	commit := func(env []string, body string) {
+		t.Helper()
+		os.WriteFile(p, []byte(body), 0o644)
+		run(env, "add", "-A")
+		run(env, "commit", "-qm", "p")
+	}
+	want := func(name string, wantList []string, why string) {
+		t.Helper()
+		got, err := Reviewers(ws, "sample-site")
+		if !reflect.DeepEqual(got, wantList) {
+			t.Errorf("%s: 並び %q、want %q", name, got, wantList)
+		}
+		switch {
+		case why == "" && err != nil:
+			t.Errorf("%s: 理由を出した: %v", name, err)
+		case why != "" && (err == nil || !strings.Contains(err.Error(), why)):
+			t.Errorf("%s: 理由が違う: %v（want %q）", name, err, why)
+		}
+	}
+	def := []string{"codex-review"}
+	want("HEAD に無い", def, "レビュアーの並びは既定の codex-review として読む（projects/sample-site/project.json がセルの repo の HEAD に無い）")
+	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": []}`)
+	want("chief_of_staff が無い", def, "")
+	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"parallel": 2}}`)
+	want("reviewers が無い", def, "")
+	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"reviewers": ["agy-review", "codex-review"]}}`)
+	want("並びがある", []string{"agy-review", "codex-review"}, "")
+	// 作業ツリーだけを書き換えても読まない（commit していない）
+	os.WriteFile(p, []byte(`{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"reviewers": ["codex-review"]}}`), 0o644)
+	want("commit していない", []string{"agy-review", "codex-review"}, "")
+	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"reviewers": []}}`)
+	want("壊れている（空の並び）", def, "chief_of_staff.reviewers が空の並び")
+	commit(owner, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"reviewers": ["agy-review"]}}`)
+	want("オーナーが直した", []string{"agy-review"}, "")
+	commit(other, `{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": [], "chief_of_staff": {"reviewers": ["codex-review"]}}`)
+	want("オーナーの commit でない", def, "owner でない")
+	// 返した既定の並びを書き換えても、次の読みの既定は変わらない
+	got, _ := Reviewers(ws, "sample-site")
+	got[0] = "agy-review"
+	want("既定の並びを書き換えた後", def, "owner でない")
+}

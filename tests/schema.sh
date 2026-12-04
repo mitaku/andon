@@ -426,6 +426,10 @@ fail|issue-keys|.review_rounds = 2|review_rounds が数（kanban set は文字�
 fail|issue-keys|.review_rounds = "0"|review_rounds が 0
 fail|issue-keys|.merge = "auto-merge"|merge が auto/person でない
 fail|issue-keys|.reviewer = "claude"|reviewer がレビュアーのプロファイルでない
+pass|issue-keys|.reviewer = "agy-review"|reviewer が agy-review（ADR-0070）
+pass|issue-keys|.reviewer = "codex-review"|reviewer が codex-review
+pass|issue-keys|.reviewer = "claude-review"|reviewer が claude-review
+fail|issue-keys|.reviewer = "gemini-review"|reviewer が知らないレビュアーのプロファイル
 pass|issue-keys|.deliverable = "candidates"|deliverable が candidates（調べる課題）
 pass|issue-keys|.deliverable = "report"|deliverable が report（成果が報告で PR は無くてもよい課題。ADR-0066）
 fail|issue-keys|.deliverable = "reports"|deliverable が pr/candidates/report でない（綴りの違う値）
@@ -506,6 +510,9 @@ fail|report|.review_request.round = 0|review_request.round が 0
 fail|report|.review_request += {"note": "x"}|review_request に知らないキー
 pass|report|.review_request.previous = .commit|再レビューの previous が sha
 fail|report|.review_request.previous = "HEAD~1"|previous が sha でも null でもない
+pass|report|.review_request.reviewer = "agy-review"|review_request.reviewer が agy-review（ADR-0070）
+pass|report|.review_request.reviewer = "claude-review"|review_request.reviewer が claude-review
+fail|report|.review_request.reviewer = "gemini-review"|review_request.reviewer が知らないレビュアーのプロファイル
 fail|report|del(.waived[0].reason)|waived に reason が無い
 fail|report|.waived[0].file = "../x"|waived の file が repo の外
 fail|report|.waived[0].file = "\u2028/../../outside"|waived の file の .. の段の前に U+2028
@@ -549,6 +556,8 @@ fail|notification|.kind = "answered" | .detail = {n: 1, kind: "users", answer: "
 fail|notification|.kind = "answered" | .detail = {n: 0, kind: "users", answer: "x"}|answered の n が 0
 pass|notification|.kind = "ready" | .detail = {title: "x"}|kind ready（routine 無し）
 pass|notification|.kind = "review-requested" | .detail = {round: 1, reviewer: "codex-review", reviewer_issue: "A-13"}|kind review-requested
+pass|notification|.kind = "review-requested" | .detail = {round: 1, reviewer: "agy-review", reviewer_issue: "A-13"}|review-requested のレビュアーが agy-review（ADR-0070）
+fail|notification|.kind = "review-requested" | .detail = {round: 1, reviewer: "gemini-review", reviewer_issue: "A-13"}|review-requested のレビュアーが知らないプロファイル
 pass|notification|.kind = "gate" | .detail = {decision: "fix", reasons: ["x"], record: "/x/gate/a.json"}|kind gate
 pass|notification|.kind = "gate" | .detail = {decision: "fix", reasons: ["x"], record: "/x/gate/a.json", no_agent: true}|kind gate（fix で担当がいない）
 fail|notification|.kind = "gate" | .detail = {decision: "approve", reasons: [], record: "/x/gate/a.json", no_agent: true}|gate の no_agent が fix でない
@@ -682,6 +691,14 @@ fail|project|.chief_of_staff.retro_every = 0|retro_every が 0
 pass|project|.chief_of_staff.idle_minutes = 0|idle_minutes が 0（空きを見ない）
 fail|project|.chief_of_staff.idle_minutes = -1|idle_minutes が負
 fail|project|.chief_of_staff.idle_minutes = "15"|idle_minutes が文字列
+pass|project|.chief_of_staff.reviewers = ["agy-review"]|reviewers が agy-review だけ（ADR-0070）
+pass|project|.chief_of_staff.reviewers = ["codex-review", "agy-review"]|reviewers が 2 つ（先頭が既定、後ろが付け替え先）
+pass|project|del(.chief_of_staff.reviewers)|reviewers が無い（codex-review として読む）
+fail|project|.chief_of_staff.reviewers = []|reviewers が空の並び
+fail|project|.chief_of_staff.reviewers = ["gemini-review"]|reviewers に知らない名前
+fail|project|.chief_of_staff.reviewers = ["claude-review"]|reviewers に claude-review（並びに書かなくても候補に入る）
+fail|project|.chief_of_staff.reviewers = "agy-review"|reviewers が配列でない
+pass|project|.chief_of_staff.reviewers = ["agy-review", "agy-review"]|reviewers の重なりは schema では通る（command が断る）
 fail|project|.chief_of_staff.triage_max_tasks = .chief_of_staff.triage_max_issues | del(.chief_of_staff.triage_max_issues)|古いキー triage_max_tasks（project/2 は triage_max_issues）
 fail|project|.delegation.version = 2|委譲: 知らない version
 pass|project|del(.otel)|otel が無い（送り、30 日と 10 GB で回す）
@@ -852,6 +869,8 @@ fail|launch|.session = "abc"|session が UUID でない
 fail|launch|.package.commit = "abc"|commit が 40 桁でない
 fail|launch|.package.source = "git"|package の source が知らない値
 fail|launch|.harness.name = "gemini"|知らないハーネス
+pass|launch|.harness.name = "agy"|ハーネスが agy（ADR-0070）
+pass|launch|.harness.name = "codex"|ハーネスが codex
 fail|launch|.external[0].kind = "agent"|external の kind が知らない値
 fail|launch|.terminal = ""|terminal が空
 fail|launch|.at = "2026-11-19"|at が時刻でない
@@ -873,6 +892,8 @@ fail|outcome|.gates[0].tier = "D"|知らないレベル
 fail|outcome|.reviewers = -1|reviewers が負
 fail|outcome|.worked_minutes = 1.5|worked_minutes が整数でない
 fail|outcome|.sessions[0].harness = "gemini"|知らないハーネス
+pass|outcome|.sessions[0].harness = "agy" | .sessions[0].session = null | .sessions[0].cost = null|ハーネスが agy（ADR-0070。会話の id もコストも取らない）
+pass|outcome|.sessions[0].harness = "codex"|ハーネスが codex
 fail|outcome|.sessions[0].session = ""|session が空
 fail|outcome|.sessions[0].cost.tokens.input = -1|トークンが負
 fail|outcome|.sessions[0].cost.tokens += {"dollars": 1}|ドルの欄を足す

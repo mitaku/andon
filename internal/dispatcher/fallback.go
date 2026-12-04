@@ -3,21 +3,24 @@ package dispatcher
 import (
 	"fmt"
 
+	"andon/internal/delegate"
 	"andon/internal/launch"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
 
-// レビュアーが使用量の上限で止まったときのフォールバック（dispatcher.md §2.8。decisions/2026-11-09-reviewer-allowance-fallback.md）。
+// レビュアーが使用量の上限で止まったときのフォールバック（dispatcher.md §2.8。decisions/2026-11-09-reviewer-allowance-fallback.md・
+// ADR-0070 決めたこと 8）。
 
-var otherReview = map[string]string{"codex-review": "claude-review", "claude-review": "codex-review"}
-
-func Fallback(impl, reviewer string) (string, bool) {
-	alt := otherReview[reviewer]
-	if alt == "" || ledger.Brand(alt) == ledger.Brand(impl) {
+// Fallback は、担当のプロファイル impl の課題のレビュアー stopped が使用量の上限で止まったときの付け替え先。候補の順（並び reviewers と
+// 担当のブランドで決まる。ledger.ReviewerCandidates）のうち stopped を除いた先頭で、無ければ false（Chief of Staff に知らせる）。
+// stopped がレビュアーのプロファイルでなければ付け替えない。付け替えは 1 回だけで、もう付け替えたかは呼び手（fallback）が
+// レビュアーの課題のキー fallback で見る。
+func Fallback(impl, stopped string, reviewers []string) (string, bool) {
+	if !ledger.IsReviewerProfile(stopped) {
 		return "", false
 	}
-	return alt, true
+	return ledger.FallbackReviewer(impl, stopped, reviewers)
 }
 
 func (p *project) fallback(t ledger.Issue, agent string) bool {
@@ -32,9 +35,15 @@ func (p *project) fallback(t ledger.Issue, agent string) bool {
 		p.logf("%s のレビュアー %s が使用量の上限で止まった。元の課題 %s が kanban に無いので起動し直さない", rev, agent, t.Str("parent"))
 		return false
 	}
-	to, ok := Fallback(parent.Str("profile"), from)
+	// もう付け替えたかは、付け替えたときに profile と同じ 1 回の書き込みで書いたキー fallback が在るかで見る。並び・reviewer・
+	// 担当の profile は途中で書き換えられるので、そこから導かない（並びの順を入れ替えた・reviewer を書き直した、で誤る）
+	if t.Str("fallback") != "" {
+		p.logf("%s のレビュアー %s（%s）が使用量の上限で止まった。もう付け替えた（%s）ので起動し直さない（知らせる）", rev, agent, from, t.Str("fallback"))
+		return false
+	}
+	to, ok := Fallback(parent.Str("profile"), from, p.reviewers())
 	if !ok {
-		p.logf("%s のレビュアー %s（%s）が使用量の上限で止まった。担当（%s）と別ブランドのプロファイルが残らないので起動し直さない（知らせる）", rev, agent, from, orNone(parent.Str("profile")))
+		p.logf("%s のレビュアー %s（%s）が使用量の上限で止まった。担当（%s）と別ブランドのプロファイルが候補に残らないので起動し直さない（知らせる）", rev, agent, from, orNone(parent.Str("profile")))
 		return false
 	}
 	for _, args := range [][]string{{"kill", agent}, {"rm", agent}} {
@@ -70,4 +79,26 @@ func (p *project) fallback(t ledger.Issue, agent string) bool {
 	}
 	p.logf("%s のレビュアーを %s で起動し直した: %s", rev, started.Address, why)
 	return true
+}
+
+// settings は課題 t の予約キー。reviewer が無い課題（review が off で差分がレベル B・C）だけ、プロジェクトの並びを読んで
+// 規則の値にする（ADR-0070 決めたこと 7。andon issue review-request も同じ）。
+func (p *project) settings(t ledger.Issue) ledger.Settings {
+	if ledger.IsReviewerProfile(t.Str("reviewer")) {
+		return ledger.SettingsOf(t)
+	}
+	return ledger.SettingsFor(t, p.reviewers())
+}
+
+// reviewers はプロジェクトのレビュアーの並び（delegate.Reviewers。ADR-0070 決めたこと 6）。巡ごとに 1 回だけ読む。
+// 読めなければ既定の並びで、理由をログに 1 行出す。
+func (p *project) reviewers() []string {
+	if p.revs == nil {
+		rs, err := delegate.Reviewers(p.c.WS, p.l.Slug)
+		if err != nil {
+			p.logf("%v", err)
+		}
+		p.revs = rs
+	}
+	return p.revs
 }

@@ -107,7 +107,7 @@
       "type": "object", "required": ["round", "reviewer", "reviewer_issue"], "additionalProperties": false,
       "properties": {
         "round": { "description": "As in review_request.", "type": "integer", "minimum": 1 },
-        "reviewer": { "description": "Reviewer profile.", "enum": ["codex-review", "claude-review"] },
+        "reviewer": { "description": "Reviewer profile.", "enum": ["codex-review", "agy-review", "claude-review"] },
         "reviewer_issue": { "description": "The reviewer's issue id.", "$ref": "#/$defs/id" }
       }
     },

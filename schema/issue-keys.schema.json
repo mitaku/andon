@@ -14,8 +14,8 @@
       "enum": ["critical", "major", "minor", "trivial"]
     },
     "reviewer": {
-      "description": "Reviewer profile. Default: the other brand than the implementing profile (Claude -> codex-review, Codex -> claude-review).",
-      "enum": ["codex-review", "claude-review"]
+      "description": "Reviewer profile. Default: the first candidate of the reviewer rule (project.json chief_of_staff.reviewers, without the implementing brand; claude-review first when the implementing profile is not Claude). Without the list: Claude -> codex-review, Codex -> claude-review.",
+      "enum": ["codex-review", "agy-review", "claude-review"]
     },
     "review_rounds": {
       "description": "Upper limit of review rounds, an integer of 1 or more written as a string (kanban set stores strings). Default: \"2\".",

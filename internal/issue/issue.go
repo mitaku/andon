@@ -49,6 +49,39 @@ type ctx struct {
 	l     *ledger.Ledger
 	id    string
 	issue ledger.Issue
+	// reviewers はプロジェクトのレビュアーの並び（reviewerList が 1 回だけ読む）。reviewersWhy は読めなかった理由（無ければ空）
+	reviewers    []string
+	reviewersWhy string
+}
+
+// reviewerList はプロジェクトのレビュアーの並び（delegate.Reviewers。ADR-0070 決めたこと 6）。project.json を読めなければ既定の並びで、
+// 理由を reviewersWhy に控える（打った command が tellReviewers で 1 行出す）。
+func (c *ctx) reviewerList() []string {
+	if c.reviewers == nil {
+		rs, err := delegate.Reviewers(delegate.Workspace(), c.l.Slug)
+		c.reviewers = rs
+		if err != nil {
+			c.reviewersWhy = err.Error()
+		}
+	}
+	return c.reviewers
+}
+
+// settings は課題の予約キー。reviewer が無い課題（review が off で差分がレベル B・C）だけ、プロジェクトの並びを読んで規則の値にする
+// （ADR-0070 決めたこと 7。dispatcher も同じ並びで起動する）。読めなかった理由は、値を使う所で tellReviewers が出す。
+func (c *ctx) settings() ledger.Settings {
+	if ledger.IsReviewerProfile(c.issue.Str("reviewer")) {
+		return ledger.SettingsOf(c.issue)
+	}
+	return ledger.SettingsFor(c.issue, c.reviewerList())
+}
+
+// tellReviewers は、並びを読めなかった理由があれば stderr に 1 行出す（1 回だけ）。
+func (c *ctx) tellReviewers(stderr io.Writer) {
+	if c.reviewersWhy != "" {
+		fmt.Fprintf(stderr, "andon issue: %s\n", c.reviewersWhy)
+		c.reviewersWhy = ""
+	}
 }
 
 func withIssue(id string, f func(*ctx) error) error {
@@ -165,7 +198,9 @@ func (c *ctx) previous() (*contract.Report, error) {
 }
 
 func (c *ctx) show(stdout io.Writer) error {
-	out := map[string]any{"id": c.id, "status": c.issue.Str("status"), "settings": ledger.SettingsOf(c.issue), "report": nil}
+	// reviewer の無い課題は並びから規則の値を出す。並びを読めない理由は出さない（show の出力を stderr ごと JSON として読む呼び手がある。
+	// 理由は値を使う create・start・review-request が出す）
+	out := map[string]any{"id": c.id, "status": c.issue.Str("status"), "settings": c.settings(), "report": nil}
 	prev, err := c.previous()
 	if err != nil {
 		return err
@@ -723,7 +758,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	s := ledger.SettingsOf(c.issue)
+	s := c.settings()
 	if s.Review == "" {
 		return fail("issue.yaml の review が on/off でない（%q）。レビューは頼めない（Chief of Staff に書いてもらう）", c.issue.Str("review"))
 	}
@@ -791,6 +826,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 	}
 	limit, _ := strconv.Atoi(s.ReviewRounds)
+	c.tellReviewers(stderr) // 規則の値を書くときだけ（断る道では値を使わない）
 	rr := &contract.ReviewRequest{Round: round, Limit: limit, Commit: head, Previous: previous, Reviewer: s.Reviewer, Extra: round > limit}
 	r := *prev
 	r.Commit, r.ReviewRequest = head, rr

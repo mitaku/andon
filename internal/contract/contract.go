@@ -22,6 +22,11 @@ var (
 	ctrlRe = regexp.MustCompile("[\x00-\x1f\x7f]")
 )
 
+// ReviewerProfiles はレビュアーのプロファイルの値（schema の reviewer の enum と同じ。contract.md §2・ADR-0070 決めたこと 19）。
+// ledger のハーネスの表（ledger.Harnesses の Reviewer）と同じ顔ぶれで、ledger の検査が突き合わせる（ledger が contract を読むので、
+// ここからは表を読めない）。
+var ReviewerProfiles = []string{"codex-review", "agy-review", "claude-review"}
+
 // IsSHA は40桁・小文字の commit か。
 func IsSHA(s string) bool { return shaRe.MatchString(s) }
 
@@ -372,8 +377,8 @@ func (r *Report) Check() error {
 			return errors.New("review_request.commit が40桁・小文字でない")
 		case q.Previous != nil && !IsSHA(*q.Previous):
 			return errors.New("review_request.previous が sha でも null でもない")
-		case q.Reviewer != "codex-review" && q.Reviewer != "claude-review":
-			return errors.New("review_request.reviewer が codex-review/claude-review でない")
+		case !slices.Contains(ReviewerProfiles, q.Reviewer):
+			return fmt.Errorf("review_request.reviewer が %s でない", strings.Join(ReviewerProfiles, "/"))
 		}
 	}
 	if e := r.Estimate; e != nil {

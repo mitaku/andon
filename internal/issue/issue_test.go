@@ -94,7 +94,7 @@ func newFixture(t *testing.T) *fixture {
 	git("commit", "-q", "--allow-empty", "-m", "x")
 	f.head = git("rev-parse", "HEAD")
 	f.prHead = f.head
-	f.task = map[string]any{"id": "T-0001", "status": "doing", "profile": "claude", "review": "on", "must_fix": "major", "worktree": f.wt}
+	f.task = map[string]any{"id": "T-0001", "status": "doing", "profile": "claude", "review": "on", "must_fix": "major", "reviewer": "codex-review", "worktree": f.wt}
 	f.reviewer = map[string]any{"id": "T-0002", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
 	f.report = `{"commit": "` + f.head + `", "pr": "https://github.com/example/app/pull/7"}`
 	f.findings = f.head
@@ -1531,5 +1531,29 @@ func TestReportSendsToTray(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("ANDON_WORKSPACE"), "files")); err == nil {
 		t.Error("files/ に写した")
+	}
+}
+
+// andon issue show: reviewer の無い課題の settings.reviewer は規則の値で、並びを読めない（project.json が HEAD に無い）ときは
+// 既定の codex-review を出す。show の出力を stderr ごと JSON として読む呼び手（tests/commands.sh）があるので、理由は出さない。
+func TestShowRuleReviewer(t *testing.T) {
+	f := newFixture(t)
+	show := func() (int, string, string) {
+		f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+		f.write("list.json", js([]any{f.task}))
+		f.write("kanban/log.jsonl", "")
+		var out, errb bytes.Buffer
+		rc := Main([]string{"show", "T-0001"}, strings.NewReader(""), &out, &errb)
+		return rc, out.String(), errb.String()
+	}
+	delete(f.task, "reviewer")
+	rc, out, errs := show()
+	var got struct{ Settings struct{ Reviewer string } }
+	if rc != 0 || json.Unmarshal([]byte(out), &got) != nil || got.Settings.Reviewer != "codex-review" || errs != "" {
+		t.Fatalf("reviewer の無い課題: rc=%d out=%q err=%q", rc, out, errs)
+	}
+	f.task["reviewer"] = "codex-review"
+	if rc, _, errs := show(); rc != 0 || errs != "" {
+		t.Fatalf("reviewer のある課題: rc=%d err=%q", rc, errs)
 	}
 }

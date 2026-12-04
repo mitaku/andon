@@ -41,7 +41,7 @@
         },
         "reviewer": {
           "description": "Reviewer profile.",
-          "enum": ["codex-review", "claude-review"]
+          "enum": ["codex-review", "agy-review", "claude-review"]
         },
         "extra": {
           "description": "true for a round beyond the limit; the Chief of Staff decides whether to start it.",

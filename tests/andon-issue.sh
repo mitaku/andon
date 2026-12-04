@@ -942,7 +942,7 @@ expect_fail '渡していない予約キーの値がある（- Acceptance: 9,10�
   --repo github.com/example/app --profile claude --brief - review=off estimate=small <<<$'# x\n\n## Settings\n- Review: off\n- Acceptance: 9,10\n- Deliverable: candidates ★調べる\n- Estimate: 小'
 "$andon" issue create 'Dry' --repo github.com/example/app --brief - review=on estimate=small --dry-run --json <<<'# Dry' > "$tmp/dry-create" || die 'create --dry-run が落ちた'
 [ "$(kanban list --all --json | jq length)" = "$n0" ] && [ "$(wc -l < kanban/log.jsonl)" = "$l0" ] || die "断ったか --dry-run なのに課題を足した: $(kanban list --all --json | jq -c '.[-1]')"
-jq -e '.dry_run and .keys == ["review=on", "estimate=small"] and (.brief | endswith("\n## Settings\n- Review: on ★\n- Estimate: 小\n"))' "$tmp/dry-create" >/dev/null \
+jq -e '.dry_run and .keys == ["review=on", "estimate=small", "reviewer=codex-review"] and (.brief | endswith("\n## Settings\n- Review: on ★\n- Reviewer: codex-review\n- Estimate: 小\n"))' "$tmp/dry-create" >/dev/null \
   || die "create --dry-run の中身: $(cat "$tmp/dry-create")"
 ok 'create: 知らない値（review=maybe・estimate=huge）・予約キーでないキー（who=person）・タイトルの抜け・空の依頼書・欄にだけある値は課題を足さずに終了コード 1。--dry-run は何も書かずに書く依頼書を出す（A9）'
 "$andon" issue create 'Create in one' --repo github.com/example/app --profile claude --brief - review=off estimate=small must_fix=major merge=person \
@@ -972,8 +972,10 @@ HC_TERMINAL_ID=t5 kanban set "$cr2" estimate=large merge=person >/dev/null
 ok 'create: 依頼書の Settings 欄を雛形の書き方で写し（estimate=medium は Estimate: 中、既定から変えた行に ★ と理由）、kanban set のあとの start が新しい値に書き直す（A10）'
 "$andon" issue create 'Needs keys' --repo github.com/example/app --profile claude --brief - review=on <<<'# x' > "$tmp/out" || die 'create が落ちた'
 cr3=$(sed -n 's/^andon issue create: \([A-Z]*-[0-9]*\)（Needs keys）を足した.*/\1/p' "$tmp/out")
-[ "$(tail -n 1 "$tmp/out")" = "andon issue create: 次: kanban set $cr3 'must_fix=<critical|major|minor|trivial>' 'reviewer=<codex-review|claude-review>' 'review_rounds=<1 以上の数>' 'merge=<auto|person>' 'estimate=<small|medium|large>' を打ってから andon issue start $cr3 --project demo" ] \
+[ "$(tail -n 1 "$tmp/out")" = "andon issue create: 次: kanban set $cr3 'must_fix=<critical|major|minor|trivial>' 'review_rounds=<1 以上の数>' 'merge=<auto|person>' 'estimate=<small|medium|large>' を打ってから andon issue start $cr3 --project demo" ] \
   || die "足りない予約キーを書く行が出ない: $(cat "$tmp/out")"
+# review=on で reviewer を渡さなければ、規則の値（並びが無ければ codex-review）を書く（ADR-0070 決めたこと 7）
+[ "$(field "$cr3" reviewer)" = codex-review ] || die "create が規則の値の reviewer を書かない: $(kanban show "$cr3" --json | jq -c .issue)"
 "$andon" issue create 'No profile' --brief - review=off estimate=small <<<'# x' > "$tmp/out" || die 'profile の無い create が落ちた'
 cr4=$(sed -n 's/^andon issue create: \([A-Z]*-[0-9]*\)（No profile）を足した.*/\1/p' "$tmp/out")
 [ "$(tail -n 1 "$tmp/out")" = "andon issue create: 次: kanban set $cr4 'profile=<名前>' を打ってから andon issue start $cr4 --project demo" ] || die "profile を書く行が出ない: $(cat "$tmp/out")"

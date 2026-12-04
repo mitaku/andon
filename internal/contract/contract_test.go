@@ -25,6 +25,15 @@ func TestParseReport(t *testing.T) {
 	if _, err := ParseReport([]byte(strings.Replace(good, `"pr"`, `"plan":[{"id":"p1","text":"schema に足す","done":true},{"id":"p2","text":"引き継ぐ","done":false}],"pr"`, 1))); err != nil {
 		t.Errorf("plan: %v", err)
 	}
+	// レビュアーのプロファイルは 3 つ（ADR-0070 決めたこと 19）
+	for _, r := range ReviewerProfiles {
+		if _, err := ParseReport([]byte(strings.Replace(good, "codex-review", r, 1))); err != nil {
+			t.Errorf("review_request.reviewer=%s: %v", r, err)
+		}
+	}
+	if _, err := ParseReport([]byte(strings.Replace(good, "codex-review", "gemini-review", 1))); err == nil || !strings.Contains(err.Error(), "codex-review/agy-review/claude-review") {
+		t.Errorf("知らないレビュアーの理由: %v", err)
+	}
 	gaps := `"gaps":[{"kind":"missing","where":"docs/operate.md","text":"順が書いていない"},{"kind":"wrong","where":"AGENTS.md","text":"一覧が 1 つ違う","proposal":"合わせる"},{"kind":"hard_to_find","where":"wiki/topics/tool-quirks.md","text":"遅れて見つけた"}],`
 	if _, err := ParseReport([]byte(strings.Replace(good, `"pr"`, gaps+`"pr"`, 1))); err != nil {
 		t.Errorf("gaps: %v", err)

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"andon/internal/contract"
 	"andon/internal/ledger/ledgertest"
 )
 
@@ -1026,5 +1027,32 @@ func TestQuestionOpenLeavesPlaceableOut(t *testing.T) {
 				t.Errorf("question open = %v, want %v", got, c.wantHours)
 			}
 		})
+	}
+}
+
+// ADR-0070 受け入れ条件 14: agy のレビュアーの課題は、計測でトークンの行を持たず、0 として数えられない。同じ cwd に Codex の
+// 記録があっても、Codex の数え方を通らない（出所はハーネスの表で決まる。agy は出所が無い）。
+func TestTokensSkipAgyReviewer(t *testing.T) {
+	o := fakeTokens(t, opts(fakeLedger(t)))
+	put(t, filepath.Join(o.Root, "kanban", "issues/S-0002-r1/issue.yaml"),
+		"id: S-0002-r1\ntitle: review\nstatus: done\nparent: S-0002\nprofile: agy-review\ncreated: \"2026-11-02T06:00:00Z\"\n")
+	res, err := Measure(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, x := range res.Tokens {
+		order = append(order, x.Issue+":"+x.Source)
+	}
+	if strings.Join(order, " ") != "S-0001:claude S-0002:claude S-0003:claude" {
+		t.Errorf("agy の課題にトークンの行がある: %v", order)
+	}
+	var b bytes.Buffer
+	Table(&b, res, columnsOrder(res))
+	if strings.Contains(b.String(), "S-0002-r1    ") {
+		t.Errorf("トークンの節に agy の課題の行がある:\n%s", b.String())
+	}
+	if _, err := contract.Encode(contract.SchemaMeasure, res); err != nil {
+		t.Errorf("schema を通らない: %v", err)
 	}
 }

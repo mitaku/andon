@@ -253,12 +253,12 @@ func TestUnsettled(t *testing.T) {
 		`{"at":"2026-11-01T00:00:00Z","by":"terminal:t5","id":"A-0001","change":{"review":"off","must_fix":"major"}}`,
 		`{"at":"2026-11-01T00:00:00Z","by":"terminal:t9","id":"A-0001","change":{"merge":"auto"}}`)), 0o644)
 	issue := Issue{"id": "A-0001", "review": "off", "must_fix": "major", "merge": "auto", "estimate": "medium"}
-	got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off"))
+	got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off", nil))
 	if want := []string{"estimate=medium"}; !slices.Equal(got, want) {
 		t.Errorf("Unsettled = %q, want %q", got, want)
 	}
 	delete(issue, "estimate")
-	if got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off")); !slices.Equal(got, []string{"estimate=medium"}) {
+	if got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off", nil)); !slices.Equal(got, []string{"estimate=medium"}) {
 		t.Errorf("無いキー: %q", got)
 	}
 }
@@ -331,11 +331,11 @@ func TestRewriteSettings(t *testing.T) {
 			if want == "" {
 				want = c.brief
 			}
-			got, changed := RewriteSettings(c.brief, c.issue, nil)
+			got, changed := RewriteSettings(c.brief, c.issue, nil, nil)
 			if got != want || changed != (want != c.brief) {
 				t.Errorf("changed=%v\n got %q\nwant %q", changed, got, want)
 			}
-			if again, ch := RewriteSettings(got, c.issue, nil); ch || again != got {
+			if again, ch := RewriteSettings(got, c.issue, nil, nil); ch || again != got {
 				t.Errorf("2回目で変わった: %q", again)
 			}
 		})
@@ -354,19 +354,19 @@ func TestRewriteSettingsMarks(t *testing.T) {
 		{"値の同じ行も理由つきに書き直す", "## Settings\n- Review: on\n- Must fix: minor ★前の理由\n- Merge: person\n- Estimate: 大\n",
 			"## Settings\n- Review: on ★新しい module\n- Must fix: minor ★細かい誤りも直す\n- Merge: person\n- Estimate: 大\n- Reviewer: codex-review\n- Review rounds: 2\n- Acceptance: 9,10\n"},
 	} {
-		got, _ := RewriteSettings(c.brief, issue, reasons)
+		got, _ := RewriteSettings(c.brief, issue, reasons, nil)
 		if got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
-		if again, ch := RewriteSettings(got, issue, reasons); ch {
+		if again, ch := RewriteSettings(got, issue, reasons, nil); ch {
 			t.Errorf("%s: 2回目で変わった: %q", c.name, again)
 		}
 	}
 	// Codex の担当の既定のレビュアーは claude-review なので印を付けず、codex-review に印を付ける
-	if got, _ := RewriteSettings("# x\n", Issue{"profile": "codex", "reviewer": "claude-review"}, nil); got != "# x\n\n## Settings\n- Reviewer: claude-review\n" {
+	if got, _ := RewriteSettings("# x\n", Issue{"profile": "codex", "reviewer": "claude-review"}, nil, nil); got != "# x\n\n## Settings\n- Reviewer: claude-review\n" {
 		t.Errorf("codex の既定のレビュアー: %q", got)
 	}
-	if got, _ := RewriteSettings("# x\n", Issue{"profile": "codex", "reviewer": "codex-review"}, nil); got != "# x\n\n## Settings\n- Reviewer: codex-review ★\n" {
+	if got, _ := RewriteSettings("# x\n", Issue{"profile": "codex", "reviewer": "codex-review"}, nil, nil); got != "# x\n\n## Settings\n- Reviewer: codex-review ★\n" {
 		t.Errorf("codex と同じブランドのレビュアー: %q", got)
 	}
 }
@@ -376,12 +376,12 @@ func TestRewriteSettingsMarks(t *testing.T) {
 func TestSettingsDropped(t *testing.T) {
 	brief := "# x\n\n```\n## Settings\n- Review: on\n```\n\n## Settings\n- Review: off\n- Merge: person\n- Deliverable: candidates ★調べる\n" +
 		"- Acceptance: 9,10\n- Estimate: 中\n- 横展開: 指された箇所だけ\n\n- Merge: auto\n"
-	got := SettingsDropped(brief, Issue{"profile": "claude", "estimate": "medium"})
+	got := SettingsDropped(brief, Issue{"profile": "claude", "estimate": "medium"}, nil)
 	want := []string{"- Review: off", "- Deliverable: candidates ★調べる", "- Acceptance: 9,10"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
-	if got := SettingsDropped(brief, Issue{"review": "off", "deliverable": "candidates", "acceptance": "9,10", "estimate": "small"}); !slices.Equal(got, []string(nil)) {
+	if got := SettingsDropped(brief, Issue{"review": "off", "deliverable": "candidates", "acceptance": "9,10", "estimate": "small"}, nil); !slices.Equal(got, []string(nil)) {
 		t.Errorf("全部のキーを渡したのに: %q", got)
 	}
 }

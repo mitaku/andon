@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"andon/internal/contract"
 	"andon/internal/pkgversion"
 )
 
@@ -84,10 +85,46 @@ func TestExternals(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Kind != "skill" {
 		t.Fatalf("codex は plugin を読まない: %+v %v", got, err)
 	}
+	// agy は Codex と同じく ~/.agents/skills だけを見る（ハーネスの表の ClaudeSkills。ADR-0070 決めたこと 9）
+	got, err = externals("agy")
+	if err != nil || len(got) != 1 || got[0].Kind != "skill" {
+		t.Fatalf("agy は plugin を読まない: %+v %v", got, err)
+	}
+	// 表に無いブランドは誤り（Codex の道を黙って通らない）
+	if got, err := externals("gemini"); err == nil || got != nil {
+		t.Fatalf("知らないブランドを読んだ: %+v %v", got, err)
+	}
 	empty := t.TempDir()
 	t.Setenv("HOME", empty)
 	if got, err := externals("claude"); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("置き場が無いのは空（null でない）: %+v %v", got, err)
+	}
+}
+
+// ADR-0070 受け入れ条件 14: agy のレビュアーの起動の記録のハーネスの名前は agy で、schema を通る。バージョンは agy --version の
+// 1 行目（打てなければ null）。Claude の memory の目録は読まない。
+func TestGatherAgy(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("ANDON_HOME", filepath.Join(tmp, "pkg"))
+	t.Setenv("ANDON_WORKSPACE", filepath.Join(tmp, "ws"))
+	bin := filepath.Join(tmp, "bin")
+	must(t, os.MkdirAll(bin, 0o755))
+	must(t, os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo 'agy 1.5.21'\n"), 0o755))
+	t.Setenv("PATH", bin)
+	cmd := "andon agy run --model gemini-4-neon --effort high"
+	r := Gather(Spec{Role: RoleReviewer, Launch: LaunchStart, Issue: "S-0001-r1", Profile: "agy-review", Template: "agy-review",
+		Command: &cmd, Brand: "agy"})
+	r.Terminal = "t60"
+	if r.Harness.Name != "agy" || r.Harness.Version == nil || *r.Harness.Version != "agy 1.5.21" || r.Session != nil || r.MemoryIndex != nil {
+		t.Fatalf("agy の起動の記録: %+v", r)
+	}
+	if r.External == nil || len(*r.External) != 0 {
+		t.Fatalf("external: %v", r.External)
+	}
+	if _, err := contract.Encode(contract.SchemaLaunch, r); err != nil {
+		t.Fatalf("agy の起動の記録が schema を通らない: %v", err)
 	}
 }
 

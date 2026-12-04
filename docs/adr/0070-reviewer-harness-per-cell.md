@@ -11,13 +11,13 @@
 |---|---|---|---|
 | 1 | 範囲はレビュアーだけ。プロジェクトごとに選び、Codex も agy も必須にしない | この ADR | 生きている |
 | 2 | agy の認証は Google アカウントのサインインだけにする | この ADR | まだ実装していない |
-| 3 | 3 つ目のブランドは `agy`、プロファイルは `agy-review` にする | この ADR | まだ実装していない |
+| 3 | 3 つ目のブランドは `agy`、プロファイルは `agy-review` にする | `internal/ledger/ledger.go` | 生きている（名前とハーネスの表の行。template は切る案 4 で足す） |
 | 4 | agy のレビュアーは Gemini のモデルに固定し、起動の直前に起動行を照らす | この ADR | まだ実装していない |
 | 5 | `agy-review` のモデルは Gemini 4 Neon、effort は上から 2 番目（`high`）にする | この ADR | まだ実装していない |
-| 6 | 既定のレビュアーは `project.json` の並びで決める | この ADR | まだ実装していない |
-| 7 | レビュアーの選び方を 1 つの規則にし、課題を足す command がその値を書く | この ADR | まだ実装していない |
-| 8 | 上限で止まったレビュアーの付け替え先を、候補の順から選ぶ。付け替えは 1 回だけ | この ADR | まだ実装していない |
-| 9 | ハーネスごとの違いを、コードの 1 つの表に集める | この ADR | まだ実装していない |
+| 6 | 既定のレビュアーは `project.json` の並びで決める | `internal/delegate/project.go`・`schema/project.schema.json` | 生きている |
+| 7 | レビュアーの選び方を 1 つの規則にし、課題を足す command がその値を書く | `internal/ledger/ledger.go`・`internal/issue/create.go`・`internal/issue/start.go` | 生きている |
+| 8 | 上限で止まったレビュアーの付け替え先を、候補の順から選ぶ。付け替えは 1 回だけ | `internal/dispatcher/fallback.go`・`docs/dispatcher.md` | 生きている |
+| 9 | ハーネスごとの違いを、コードの 1 つの表に集める | `internal/ledger/ledger.go` | 生きている（ブランド・頭・レビュアー・セッションの id・トークンの出所・skill の置き場の列。続きからの起動と画面の文の列は切る案 4 で足す） |
 | 10 | agy は image に入れ、バージョンと checksum を固定し、自動更新を止める | この ADR | まだ実装していない |
 | 11 | セルに keyring を 1 つ用意し、agy は葉 `andon agy run` を通して起動する | この ADR | まだ実装していない |
 | 12 | `agy-review` の起動行の形を決める | この ADR | まだ実装していない |
@@ -27,8 +27,8 @@
 | 16 | 見張りの流れは変えず、画面の文の見分けにハーネスを渡す | この ADR | まだ実装していない |
 | 17 | agy のレビュアーも続きから起動し、会話の id はフォルダから引く | この ADR | まだ実装していない |
 | 18 | agy のトークンとトレースは、最初のバージョンでは取らない | この ADR | まだ実装していない |
-| 19 | 約束の値に `agy-review` と `agy` を足す | この ADR | まだ実装していない |
-| 20 | README・運用の文書・skill の文を、選べる形に書き直す | この ADR | まだ実装していない |
+| 19 | 約束の値に `agy-review` と `agy` を足す | `schema/issue-keys.schema.json`・`schema/launch.schema.json`・`docs/contract.md` | 生きている |
+| 20 | README・運用の文書・skill の文を、選べる形に書き直す | この ADR | まだ実装していない（skill の選び方の文・dispatcher.md §2.8・reviewer.yaml は直した。README・運用の文書・葉は切る案 4） |
 | 21 | 実装の前にセルの本物で測り、通らなければこのテーマに戻す | この ADR | まだ実装していない |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

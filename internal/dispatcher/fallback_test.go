@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -49,23 +50,33 @@ func newFallback(t *testing.T, impl string) *retryFixture {
 		{"id": "S-7-r1", "parent": "S-7", "status": "doing", "agent": "t50", "profile": "codex-review", "title": "S-7 のレビュー（1 回目）"},
 	}
 	f.term("t50", "error", allowanceMsg, 0, false)
+	f.p.c.WS = filepath.Join(f.d, "workspace") // project.json の無いセル（並びは既定の codex-review）。テストの cwd の repo を読まない
 	return f
 }
 
 func TestFallbackRule(t *testing.T) {
+	both := []string{"codex-review", "agy-review"}
 	for _, c := range []struct {
-		impl, reviewer, want string
-		ok                   bool
+		impl, reviewer string
+		reviewers      []string
+		want           string
+		ok             bool
 	}{
-		{"claude", "codex-review", "", false},
-		{"sonnet", "codex-review", "", false},
-		{"codex", "codex-review", "claude-review", true},
-		{"codex", "claude-review", "", false},
-		{"claude", "claude-review", "codex-review", true},
-		{"codex", "reviewer", "", false},
+		{"claude", "codex-review", nil, "", false},
+		{"sonnet", "codex-review", nil, "", false},
+		{"codex", "codex-review", nil, "claude-review", true},
+		{"codex", "claude-review", nil, "", false},
+		{"claude", "claude-review", nil, "codex-review", true},
+		{"codex", "reviewer", nil, "", false},
+		// ADR-0070 受け入れ条件 6 の表
+		{"claude", "codex-review", both, "agy-review", true},
+		{"claude", "agy-review", both, "codex-review", true},
+		{"claude", "agy-review", []string{"agy-review"}, "", false},
+		{"codex", "claude-review", both, "agy-review", true},
+		{"sonnet", "codex-review", []string{"agy-review", "codex-review"}, "agy-review", true},
 	} {
-		if got, ok := Fallback(c.impl, c.reviewer); got != c.want || ok != c.ok {
-			t.Errorf("Fallback(%q, %q) = %q, %v; want %q, %v", c.impl, c.reviewer, got, ok, c.want, c.ok)
+		if got, ok := Fallback(c.impl, c.reviewer, c.reviewers); got != c.want || ok != c.ok {
+			t.Errorf("Fallback(%q, %q, %q) = %q, %v; want %q, %v", c.impl, c.reviewer, c.reviewers, got, ok, c.want, c.ok)
 		}
 	}
 	if v := Judge(Seen{Status: "error", Msg: allowanceMsg, StatusMs: 5}, nil, Resend{}, 5); !v.Allowance || v.Kind != "error" || v.Retry {
@@ -84,7 +95,7 @@ func TestFallbackKeepsBrand(t *testing.T) {
 	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
 		t.Fatalf("error を知らせていない: %q", k)
 	}
-	if !strings.Contains(f.log.String(), "別ブランドのプロファイルが残らない") {
+	if !strings.Contains(f.log.String(), "別ブランドのプロファイルが候補に残らない") {
 		t.Fatalf("ログに理由が無い: %s", f.log.String())
 	}
 }
@@ -137,5 +148,103 @@ func TestFallbackAgentNotRecorded(t *testing.T) {
 	}
 	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
 		t.Fatalf("起動し直せなかったのに知らせない: %q", k)
+	}
+}
+
+// withReviewers は、オーナーが commit した project.json の並びを reviewers にしたセルの repo を作り、dispatcher に読ませる
+// （ADR-0070 決めたこと 6）。reviewers が空なら chief_of_staff を書かない。
+func (f *retryFixture) withReviewers(reviewers ...string) {
+	f.t.Helper()
+	ws := filepath.Join(f.d, "workspace")
+	if err := os.MkdirAll(filepath.Join(ws, "projects", "sample-site"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	git := func(args ...string) {
+		c := exec.Command("git", append([]string{"-C", ws}, args...)...)
+		c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=o", "GIT_AUTHOR_EMAIL=owner@example.com", "GIT_COMMITTER_NAME=o", "GIT_COMMITTER_EMAIL=owner@example.com")
+		if out, err := c.CombinedOutput(); err != nil {
+			f.t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".git")); err != nil {
+		git("init", "-q")
+	}
+	cos := ""
+	if len(reviewers) > 0 {
+		b, _ := json.Marshal(reviewers)
+		cos = `, "chief_of_staff": {"reviewers": ` + string(b) + `}`
+	}
+	os.WriteFile(filepath.Join(ws, "andon.toml"), []byte("owner = \"owner@example.com\"\n"), 0o644)
+	os.WriteFile(filepath.Join(ws, "projects", "sample-site", "project.json"),
+		[]byte(`{"version": 1, "project": {"title": "S", "prefix": "S"}, "repos": []`+cos+`}`), 0o644)
+	git("add", "-A")
+	git("commit", "-q", "--allow-empty", "-m", "project")
+	f.p.c.WS = ws
+	f.p.revs = nil // 巡ごとに読み直す
+}
+
+// ADR-0070 受け入れ条件 6: Claude の担当で codex-review が止まり、並びが [codex-review, agy-review] なら agy-review で起動し直す。
+func TestFallbackToNextCandidate(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git が無い")
+	}
+	f := newFallback(t, "claude")
+	f.withReviewers("codex-review", "agy-review")
+	got := f.at(0, "")
+	want := []string{"kill t50", "rm t50", "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）"}
+	if len(got) < 5 || !slices.Equal(got[:3], want) {
+		t.Fatalf("起動し直しの手順が違う: %q", got)
+	}
+	if !strings.HasPrefix(got[3], "run run ") || !strings.Contains(got[3], " agy-review 課題 `sample-site/S-7-r1`。") || strings.Contains(got[3], "--label session=") {
+		t.Fatalf("hc run が違う（agy はセッションの id を決めない）: %q", got[3])
+	}
+	if last := got[len(got)-1]; last != "kanban set S-7-r1 agent=t60 session=" {
+		t.Fatalf("agent と session を替えていない: %q", last)
+	}
+	if len(f.p.st.Pending) != 0 {
+		t.Fatalf("起動し直したのに知らせた: %q", f.kinds())
+	}
+}
+
+// ADR-0070 受け入れ条件 7: 付け替えたあとのレビュアーがもう一度上限で止まると、付け替えずに知らせる。レビュアーが動いている間に
+// 並びの順を入れ替えても 1 回目の付け替えは起き、付け替えたあとに元の課題の reviewer を書き直しても 2 回目は起きない。
+func TestFallbackOnlyOnce(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git が無い")
+	}
+	t.Run("並びの順を入れ替えても 1 回目は起きる", func(t *testing.T) {
+		f := newFallback(t, "claude")
+		f.p.tasks[0]["reviewer"] = "codex-review"
+		f.withReviewers("agy-review", "codex-review") // 起動したときは [codex-review, agy-review] だった
+		got := f.at(0, "")
+		if len(got) < 3 || got[2] != "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）" {
+			t.Fatalf("1 回目の付け替えが起きない: %q", got)
+		}
+	})
+	for name, parentReviewer := range map[string]string{"付け替えたあと reviewer を書き直した": "agy-review", "reviewer はそのまま": "codex-review"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFallback(t, "claude")
+			f.withReviewers("codex-review", "agy-review")
+			f.p.tasks[0]["reviewer"] = parentReviewer
+			f.p.tasks[1]["profile"] = "agy-review"
+			f.p.tasks[1]["fallback"] = "codex-review → agy-review（使用量の上限で止まった。端末 t49）"
+			if got := f.at(0, ""); got != nil {
+				t.Fatalf("2 回目の付け替えをした: %q", got)
+			}
+			if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
+				t.Fatalf("知らせない: %q", k)
+			}
+			if !strings.Contains(f.log.String(), "もう付け替えた（codex-review → agy-review") {
+				t.Fatalf("ログに理由が無い: %s", f.log.String())
+			}
+		})
+	}
+	// 照合が効いていること: キー fallback が無ければ、同じ場面で付け替える
+	f := newFallback(t, "claude")
+	f.withReviewers("codex-review", "agy-review")
+	f.p.tasks[1]["profile"] = "agy-review"
+	if got := f.at(0, ""); len(got) < 3 || !strings.HasPrefix(got[2], "kanban set S-7-r1 profile=codex-review fallback=agy-review → codex-review") {
+		t.Fatalf("キーの無いレビュアーを付け替えない: %q", got)
 	}
 }

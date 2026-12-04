@@ -39,7 +39,7 @@ EOF
 - 1つの依頼に関係の無い仕事が2つあれば、課題も2つにする。順番があれば `--after <id>`（`queued` になり、前が done で `todo` に戻る）。
 - オーナーの判断とオーナーにしかできない手作業は、担当の課題にせずオーナーの課題にする（ask-one-by-one skill §3）。判断は、問いの JSON を `andon issue ask --new --now -` か `andon issue ask --new --later "<置いておく理由>" -` に渡し、課題と問いを1回で置く（前の課題のあとで go をもらう判断は `--after <id>`）。手作業は `kanban add "<何をしてほしいか>" --brief -`（依頼書に期限の目安）のあと、`kanban set <id> who=person only_owner="<オーナーにしかできない理由>"` で印を付け、置いておくなら同じ `kanban set` に `later="<理由>"` を足す。呼ぶか置いておくかは ask-one-by-one skill §3 の3つの基準で決め、迷ったら呼ぶ。
 - `andon issue create "<タイトル>" --repo <host/owner/repo> --profile <名前> [--after <id>] --brief - <予約キー>…`（予約キーと依頼書は `brief.md`）。`profile` は Andon のプロファイルの名前だけ（`hc templates` に出るもの:
-  `claude`・`claude-medium`・`sonnet`・`fable`・`codex`・`codex-review`・`claude-review`。`chief-of-staff`・`chief-engineer` は課題には書かない）。repo の無い課題は `--repo` を付けない（`issues/<id>/` で起動する）。
+  `claude`・`claude-medium`・`sonnet`・`fable`・`codex`・`codex-review`・`agy-review`・`claude-review`。`chief-of-staff`・`chief-engineer` は課題には書かない）。repo の無い課題は `--repo` を付けない（`issues/<id>/` で起動する）。
 - プロファイルの選び方（迷ったら `claude`）:
 
   | プロファイル | 使いどころ |
@@ -49,7 +49,7 @@ EOF
   | `sonnet` | 型が決まった小さい仕事（バージョンアップ・文書の小直し） |
   | `fable` | 深い設計。完了条件は設計文書の PR（オーナーと対話する設計は Chief Engineer） |
   | `codex` | 新しい独立した module（別ブランドの担い手） |
-  | `codex-review`・`claude-review` | レビュアー（`brief.md` の Reviewer。independent-review の §2） |
+  | `codex-review`・`agy-review`・`claude-review` | レビュアー（`brief.md` の Reviewer。independent-review の §2） |
 - 切るときに、その課題が触りそうな場所（ファイル・節）を依頼書の「解決すべき問題」（手がかりとして）「守ること」に書く。`start.md` の1で、動いている課題とぶつからないかを確かめる材料になる。
   ぶつかるものは `--after` で並べるか、1つの課題に束ねる。
 - 同じ ADR から 2 件以上を切るときは、切る前に、課題ごとに触る見込みの行を並べる。見るのは、その ADR の `## 決定の索引` の表（担当は実装した決定の行を同じ PR で直す）、同じ検査の範囲（`tests/words.sh` の名指しの引用など）、同じ表、同じ手引きの節。

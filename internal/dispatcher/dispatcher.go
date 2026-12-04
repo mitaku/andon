@@ -263,6 +263,7 @@ type project struct {
 	rows       []ledger.Row
 	rowsErr    error // log.jsonl を読み切れなかった・読めない行を飛ばした（無いのは除く）。照合を要る印（deliverable の report）を確かめられない
 	tasks      []ledger.Issue
+	revs       []string // プロジェクトのレビュアーの並び（reviewers が巡ごとに 1 回読む）
 }
 
 func (p *project) logf(format string, a ...any) {

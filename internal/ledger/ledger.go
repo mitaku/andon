@@ -495,17 +495,14 @@ func FiredBy(rows []Row, t Issue) string {
 // DefaultSettings は、command が足す担当の課題に書く予約キーの既定を、kanban set に渡す key=value の並びで返す
 // （トリアージと振り返りの apply が足した課題・ルーチンが足した課題。contract.md §2）。値は Chief of Staff の
 // playbooks/brief.md の表の既定（review は呼び手が決める）で、estimate は中。
-// reviewer と review_rounds は review が on のときだけ書き、reviewer は実装と別ブランドにする。off のときは書かない:
-// 書くと足した時点の profile で固定され、あとで Chief of Staff が profile を替えたとき同じブランドのレビュアーが起動される
-// （書かなければ SettingsOf が読むときの profile から選ぶ。andon issue start も off なら求めない）。
-func DefaultSettings(profile, review string) []string {
+// reviewer と review_rounds は review が on のときだけ書き、reviewer は規則の値（RuleReviewer。reviewers はプロジェクトの並び。
+// ADR-0070 決めたこと 7）にする。off のときは書かない: 書くと足した時点の profile で固定され、あとで Chief of Staff が profile を
+// 替えたとき同じブランドのレビュアーが起動される（書かなければ SettingsFor が読むときの profile から選ぶ。andon issue start も off なら求めない）。
+func DefaultSettings(profile, review string, reviewers []string) []string {
 	if review != "on" {
 		return []string{"review=" + review, "must_fix=major", "merge=person", "estimate=medium"}
 	}
-	reviewer := "codex-review"
-	if Brand(profile) == "codex" {
-		reviewer = "claude-review"
-	}
+	reviewer := RuleReviewer(profile, reviewers)
 	return []string{"review=on", "must_fix=major", "reviewer=" + reviewer, "review_rounds=2", "merge=person", "estimate=medium"}
 }
 
@@ -562,7 +559,7 @@ func SettingsCopy(keys []string) string {
 // あれば ★ に続けて添える（値の頭が同じ行も、印の無い行と、理由のあるキーの行は書き直す）。見込み（Estimate）と受け入れ条件（Acceptance）には
 // 既定が無いので印を付けない。課題があとから kanban set で予約キーを書き直しても、担当に渡る写しが正と食い違わないように、
 // andon issue create・start・resume が打つ。
-func RewriteSettings(brief string, t Issue, reasons map[string]string) (string, bool) {
+func RewriteSettings(brief string, t Issue, reasons map[string]string, reviewers []string) (string, bool) {
 	lines := strings.SplitAfter(brief, "\n")
 	var out strings.Builder
 	fence, found := "", false
@@ -590,7 +587,7 @@ func RewriteSettings(brief string, t Issue, reasons map[string]string) (string, 
 		if strings.HasSuffix(ln, "\r\n") {
 			eol = "\r\n"
 		}
-		block := settingsBlock(lines[i+1:end], t, eol, reasons)
+		block := settingsBlock(lines[i+1:end], t, eol, reasons, reviewers)
 		if len(block) > 0 && !strings.HasSuffix(ln, "\n") {
 			ln += eol
 		}
@@ -602,7 +599,7 @@ func RewriteSettings(brief string, t Issue, reasons map[string]string) (string, 
 		if strings.Contains(brief, "\r\n") {
 			eol = "\r\n"
 		}
-		if block := settingsBlock(nil, t, eol, reasons); len(block) > 0 {
+		if block := settingsBlock(nil, t, eol, reasons, reviewers); len(block) > 0 {
 			switch {
 			case brief == "" || strings.HasSuffix(brief, eol+eol):
 			case strings.HasSuffix(brief, eol):
@@ -618,7 +615,7 @@ func RewriteSettings(brief string, t Issue, reasons map[string]string) (string, 
 
 // SettingsDropped は、依頼書 brief の ## Settings の写しの行のうち、課題 t に無いキーの行で、RewriteSettings が値を
 // 書き換えるか消すもの（行のまま）を返す。andon issue create が、欄にだけ書いた値（渡し忘れた予約キー）を黙って捨てずに断るのに使う。
-func SettingsDropped(brief string, t Issue) []string {
+func SettingsDropped(brief string, t Issue, reviewers []string) []string {
 	byName := map[string]string{}
 	for k, n := range settingNames {
 		byName[strings.ToLower(n)] = k
@@ -646,7 +643,7 @@ func SettingsDropped(brief string, t Issue) []string {
 			if !ok || !known || t.Str(k) != "" {
 				continue
 			}
-			if f := strings.Fields(cur); len(f) == 0 || f[0] != settingsValue(t, k) {
+			if f := strings.Fields(cur); len(f) == 0 || f[0] != settingsValue(t, k, reviewers) {
 				out = append(out, trim)
 			}
 		default:
@@ -656,23 +653,23 @@ func SettingsDropped(brief string, t Issue) []string {
 	return out
 }
 
-// settingsValue は RewriteSettings が写しの行に書くキー k の値（無ければ空）。
-func settingsValue(t Issue, k string) string {
-	s := SettingsOf(t)
+// settingsValue は RewriteSettings が写しの行に書くキー k の値（無ければ空）。reviewers はプロジェクトの並び（reviewer の既定）。
+func settingsValue(t Issue, k string, reviewers []string) string {
+	s := SettingsFor(t, reviewers)
 	return map[string]string{"review": s.Review, "must_fix": s.MustFix, "reviewer": s.Reviewer, "review_rounds": s.ReviewRounds,
 		"merge": s.Merge, "deliverable": s.Deliverable, "acceptance": s.Acceptance, "estimate": copyValue("estimate", s.Estimate)}[k]
 }
 
-// settingDefault は印を付けるかを決める既定（playbooks/brief.md の表の既定の欄）。reviewer は実装と別ブランド。
-// 見込みと受け入れ条件は既定が無いので空（印を付けない）。
-func settingDefault(t Issue, k string) string {
+// settingDefault は印を付けるかを決める既定（playbooks/brief.md の表の既定の欄）。reviewer は規則の値（RuleReviewer。
+// reviewers はプロジェクトの並び）。見込みと受け入れ条件は既定が無いので空（印を付けない）。
+func settingDefault(t Issue, k string, reviewers []string) string {
 	switch k {
 	case "review":
 		return "off"
 	case "must_fix":
 		return "major"
 	case "reviewer":
-		return SettingsOf(Issue{"profile": t.Str("profile")}).Reviewer
+		return RuleReviewer(t.Str("profile"), reviewers)
 	case "review_rounds":
 		return "2"
 	case "merge":
@@ -683,17 +680,17 @@ func settingDefault(t Issue, k string) string {
 	return ""
 }
 
-// Marked は、予約キー k の値 v が写しで印 ★ の付く値（既定から変えた値）か。
-func Marked(t Issue, k, v string) bool {
-	d := settingDefault(t, k)
+// Marked は、予約キー k の値 v が写しで印 ★ の付く値（既定から変えた値）か。reviewers はプロジェクトの並び（reviewer の既定）。
+func Marked(t Issue, k, v string, reviewers []string) bool {
+	d := settingDefault(t, k, reviewers)
 	return d != "" && v != d
 }
 
-func settingsBlock(old []string, t Issue, eol string, reasons map[string]string) []string {
-	value := func(k string) string { return settingsValue(t, k) }
+func settingsBlock(old []string, t Issue, eol string, reasons map[string]string, reviewers []string) []string {
+	value := func(k string) string { return settingsValue(t, k, reviewers) }
 	row := func(k, v string) string {
 		ln := "- " + settingNames[k] + ": " + v
-		if Marked(t, k, v) {
+		if Marked(t, k, v, reviewers) {
 			ln += " ★" + reasons[k]
 		}
 		return ln + eol
@@ -724,7 +721,7 @@ func settingsBlock(old []string, t Issue, eol string, reasons map[string]string)
 		v := value(k)
 		switch f := strings.Fields(cur); {
 		case v == "":
-		case len(f) > 0 && f[0] == v && (!Marked(t, k, v) || (reasons[k] == "" && strings.Contains(cur, "★"))):
+		case len(f) > 0 && f[0] == v && (!Marked(t, k, v, reviewers) || (reasons[k] == "" && strings.Contains(cur, "★"))):
 			add(ln)
 		default:
 			add(row(k, v))
@@ -738,14 +735,116 @@ func settingsBlock(old []string, t Issue, eol string, reasons map[string]string)
 	return block
 }
 
-func Brand(profile string) string {
-	if strings.HasPrefix(profile, "codex") {
-		return "codex"
-	}
-	return "claude"
+// Harness はハーネスごとの違いの表の 1 行（ADR-0070 決めたこと 9）。ブランドを足すときは、この表に行を足し、
+// 行が指す用意（template・安全の網・見張りの文・続きからの起動）を揃える。
+type Harness struct {
+	Brand    string // ブランドの名前。ハーネスの実行ファイルの名前で、起動の記録の harness.name（contract.md §18）
+	Prefix   string // プロファイルの名前の頭。空の行は、ほかの行の頭に当たらないプロファイル全部のブランド
+	Reviewer string // このブランドのレビュアーのプロファイル
+	// Session は、セッションの id を起動のときに Andon が決めて渡すか（Claude 系）。決めないものは、続きから起動するときに記録から引く
+	// （ADR-0012 決めたこと 11）
+	Session bool
+	// Tokens は、計測のトークンの出所（schema/measure.schema.json の tokens[].source）。空なら数えず、計測にトークンの行を出さない
+	// （行が無いことが「記録なし」で、0 として数えない。ADR-0070 決めたこと 18）
+	Tokens string
+	// ClaudeSkills は、起動の記録が外から入る skill を探す置き場に、Claude Code の置き場（<claude>/skills と plugin）を含めるか
+	ClaudeSkills bool
 }
 
-func SettingsOf(t Issue) Settings {
+// Harnesses はハーネスの表。頭のある行を先に並べ、頭の空の行（Claude）を最後に置く。
+var Harnesses = []Harness{
+	{Brand: "codex", Prefix: "codex", Reviewer: "codex-review", Tokens: "codex"},
+	{Brand: "agy", Prefix: "agy", Reviewer: "agy-review"},
+	{Brand: "claude", Reviewer: "claude-review", Session: true, Tokens: "claude", ClaudeSkills: true},
+}
+
+// HarnessOf はプロファイルの名前のハーネスの行（頭が当たる最初の行。どれにも当たらなければ頭の空の行）。
+func HarnessOf(profile string) Harness {
+	for _, h := range Harnesses {
+		if h.Prefix == "" || strings.HasPrefix(profile, h.Prefix) {
+			return h
+		}
+	}
+	return Harnesses[len(Harnesses)-1]
+}
+
+// HarnessNamed はブランドの名前 brand の行。表に無ければ false（知らないブランドは呼び手が誤りにする）。
+func HarnessNamed(brand string) (Harness, bool) {
+	for _, h := range Harnesses {
+		if h.Brand == brand {
+			return h, true
+		}
+	}
+	return Harness{}, false
+}
+
+// Brand はプロファイルの名前のブランド（gate が「実装と別か」を照らす単位。contract.md §2）。
+func Brand(profile string) string { return HarnessOf(profile).Brand }
+
+// DefaultReviewers は、project.json の chief_of_staff.reviewers が無いときの並び（ADR-0070 決めたこと 6）。
+var DefaultReviewers = []string{"codex-review"}
+
+// IsReviewerProfile は p がレビュアーのプロファイル（表の Reviewer のどれか）か。
+func IsReviewerProfile(p string) bool {
+	return slices.ContainsFunc(Harnesses, func(h Harness) bool { return h.Reviewer == p })
+}
+
+// ReviewerProfiles はレビュアーのプロファイルを表の順に並べたもの。
+func ReviewerProfiles() []string {
+	out := make([]string, 0, len(Harnesses))
+	for _, h := range Harnesses {
+		out = append(out, h.Reviewer)
+	}
+	return out
+}
+
+// ReviewerCandidates は、担当のプロファイル impl の課題のレビュアーの候補を、選ぶ順に返す（ADR-0070 決めたこと 7）。
+// 担当が Claude なら並び reviewers の順。Claude でなければ claude-review が先で、そのあとに並びの順。どちらも担当と同じブランドと、
+// 重なりを除く。reviewers が nil なら DefaultReviewers（project.json に並びが無いか読めないとき）。
+func ReviewerCandidates(impl string, reviewers []string) []string {
+	if reviewers == nil {
+		reviewers = DefaultReviewers
+	}
+	brand := Brand(impl)
+	order := reviewers
+	if brand != "claude" {
+		order = append([]string{"claude-review"}, reviewers...)
+	}
+	var out []string
+	for _, r := range order {
+		if IsReviewerProfile(r) && Brand(r) != brand && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// RuleReviewer は規則の値: 候補の順の先頭（ADR-0070 決めたこと 7）。候補が無ければ空。
+func RuleReviewer(impl string, reviewers []string) string {
+	if c := ReviewerCandidates(impl, reviewers); len(c) > 0 {
+		return c[0]
+	}
+	return ""
+}
+
+// FallbackReviewer は、使用量の上限で止まったレビュアー stopped の付け替え先: 候補の順のうち stopped を除いた先頭
+// （ADR-0070 決めたこと 8）。無ければ false（Chief of Staff に知らせる）。もう付け替えたかは呼び手が見る。
+func FallbackReviewer(impl, stopped string, reviewers []string) (string, bool) {
+	for _, c := range ReviewerCandidates(impl, reviewers) {
+		if c != stopped {
+			return c, true
+		}
+	}
+	return "", false
+}
+
+// SettingsOf は課題 t の予約キーを、プロジェクトの並びが無いとき（DefaultReviewers）の既定で読む。reviewer の既定が要る
+// 読み手（レビュアーを起動する・頼む・Settings 欄を書く）は SettingsFor に並びを渡す。
+func SettingsOf(t Issue) Settings { return SettingsFor(t, nil) }
+
+// SettingsFor は課題 t の予約キーを読む。無いキーと知らない値は既定にする。reviewer は、値がレビュアーのプロファイルならそれを使い、
+// 無ければ規則の値（RuleReviewer。reviewers はプロジェクトの並び）にする（ADR-0070 決めたこと 7）。
+func SettingsFor(t Issue, reviewers []string) Settings {
 	s := Settings{ReviewRounds: "2", Merge: "person", Deliverable: "pr"}
 	if v := t.Str("review"); v == "on" || v == "off" {
 		s.Review = v
@@ -753,11 +852,10 @@ func SettingsOf(t Issue) Settings {
 	if v := t.Str("must_fix"); SeverityRank(v) >= 0 {
 		s.MustFix = v
 	}
-	switch v := t.Str("reviewer"); v {
-	case "codex-review", "claude-review":
+	if v := t.Str("reviewer"); IsReviewerProfile(v) {
 		s.Reviewer = v
-	default:
-		s.Reviewer = map[string]string{"claude": "codex-review", "codex": "claude-review"}[Brand(t.Str("profile"))]
+	} else {
+		s.Reviewer = RuleReviewer(t.Str("profile"), reviewers)
 	}
 	if v := t.Str("review_rounds"); v != "" && v[0] != '0' && strings.Trim(v, "0123456789") == "" {
 		s.ReviewRounds = v

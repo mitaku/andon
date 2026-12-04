@@ -299,6 +299,39 @@ func TestStartNotReviewer(t *testing.T) {
 				f.task["parent"] = c.parent
 			}
 			f.task["profile"] = c.profile
+			// Codex 系の担当の候補は claude-review だけ（ADR-0070 決めたこと 7）
+			f.set("t5", map[string]any{"reviewer": "claude-review"})
+			rc, out, errs := f.run()
+			if rc != 0 || !f.has("kanban start S-0007") {
+				t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+			}
+		})
+	}
+}
+
+// 担当と同じブランドの reviewer は、起動のときに断らない（ADR-0070 決めたこと 7 の「やらないこと」）。Claude の課題に
+// reviewer=codex-review を書いたあとで担当の profile を codex に替えた課題も、起動する（gate がそのレビューを数えないだけ）。
+// 並びに codex-review が無くても同じ。
+func TestStartKeepsSameBrandReviewer(t *testing.T) {
+	for _, c := range []struct {
+		name, profile, reviewer, list string
+	}{
+		{"Codex の担当に codex-review", "codex", "codex-review", ""},
+		{"Claude の担当に claude-review", "claude", "claude-review", ""},
+		{"並びに無い同じブランド", "codex", "codex-review", `["agy-review"]`},
+		{"sonnet の担当に claude-review", "sonnet", "claude-review", ""},
+		{"review が off で同じブランド", "claude", "claude-review", "off"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newStart(t)
+			t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"sonnet"},{"name":"codex"},{"name":"codex-review"}]}`)
+			if c.list == "off" {
+				f.set("t5", map[string]any{"review": "off"})
+			} else if c.list != "" {
+				f.project(`{"version":1,"project":{"title":"Sample site","prefix":"S"},"repos":["github.com/example/sample-site"],"chief_of_staff":{"reviewers":`+c.list+`}}`, "owner@example.com")
+			}
+			f.task["profile"] = c.profile
+			f.set("t5", map[string]any{"reviewer": c.reviewer})
 			rc, out, errs := f.run()
 			if rc != 0 || !f.has("kanban start S-0007") {
 				t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
@@ -403,7 +436,7 @@ func startRefusals(t *testing.T) []startRefusal {
 				os.WriteFile(filepath.Join(f.root, "kanban", "config.yaml"), []byte("version: 3\nrepos:\n  - github.com/example/sample-site\nchief_of_staff: t6\n"), 0o644)
 			}},
 		{"missing and untrusted", "無い・知らない値: must_fix・reviewer。最後に書いたのが今の Chief of Staff の端末（t5）でない: estimate。" +
-			"Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'must_fix=<critical|major|minor|trivial>' 'reviewer=<codex-review|claude-review>' estimate=large\n", false,
+			"Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'must_fix=<critical|major|minor|trivial>' 'reviewer=<codex-review>' estimate=large\n", false,
 			func(f *startFixture) {
 				f.unset("must_fix", "reviewer")
 				f.set("t42", map[string]any{"estimate": "large"})
@@ -412,10 +445,28 @@ func startRefusals(t *testing.T) []startRefusal {
 			f.set("t5", map[string]any{"review": "off"})
 			f.unset("must_fix", "reviewer", "review_rounds")
 		}},
-		{"review off with untrusted reviewer", "最後に書いたのが今の Chief of Staff の端末（t5）でない: reviewer。Chief of Staff の端末で打つ: kanban set S-0007 reviewer=claude-review\n", false,
+		{"review off with untrusted reviewer", "最後に書いたのが今の Chief of Staff の端末（t5）でない: reviewer。Chief of Staff の端末で打つ: kanban set S-0007 reviewer=codex-review\n", false,
 			func(f *startFixture) {
 				f.set("t5", map[string]any{"review": "off"})
-				f.set("t42", map[string]any{"reviewer": "claude-review"})
+				f.set("t42", map[string]any{"reviewer": "codex-review"})
+			}},
+		// 候補に無い reviewer は、照合が通っていても候補を並べて断る（ADR-0070 決めたこと 7）。担当と同じブランドは候補に入らない
+		// 並びに無い別ブランドの値は断る（Codex の担当に、並びに無い agy-review）
+		{"reviewer of another brand not in the list", "無い・知らない値: reviewer（agy-review が候補 claude-review に無い）。Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'reviewer=<claude-review>'\n", false,
+			func(f *startFixture) {
+				f.task["profile"] = "codex"
+				f.set("t5", map[string]any{"reviewer": "agy-review"})
+			}},
+		// 並びが agy-review だけのプロジェクトでは、codex-review の課題を候補を並べて断る（受け入れ条件 5）
+		{"reviewer not in the project list", "無い・知らない値: reviewer（codex-review が候補 agy-review に無い）。Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'reviewer=<agy-review>'\n", false,
+			func(f *startFixture) {
+				f.project(`{"version":1,"project":{"title":"Sample site","prefix":"S"},"repos":["github.com/example/sample-site"],"chief_of_staff":{"reviewers":["agy-review"]}}`, "owner@example.com")
+			}},
+		// reviewer が無いときの選択肢は、候補を選ぶ順に並べる
+		{"reviewer choices in the rule's order", "無い・知らない値: reviewer。Chief of Staff の端末で打つ（<…> は brief.md の表から値を選んで埋める）: kanban set S-0007 'reviewer=<agy-review|codex-review>'\n", false,
+			func(f *startFixture) {
+				f.project(`{"version":1,"project":{"title":"Sample site","prefix":"S"},"repos":["github.com/example/sample-site"],"chief_of_staff":{"reviewers":["agy-review","codex-review"]}}`, "owner@example.com")
+				f.unset("reviewer")
 			}},
 		{"review off with unknown review_rounds", "無い・知らない値: review_rounds。", false, func(f *startFixture) {
 			f.set("t5", map[string]any{"review": "off", "review_rounds": "0"})

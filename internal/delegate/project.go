@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"andon/internal/contract"
+	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
 
@@ -66,9 +67,12 @@ type ProjectInfo struct {
 
 // ChiefOfStaff は Chief of Staff の設定値（読むのは Chief of Staff。無いキーは skill の既定）。triage_max_issues は
 // andon triage apply、retro_every は dispatcher（件数のきっかけ）、idle_minutes は dispatcher（空きを見る間）も読む。
+// reviewers はレビュアーの並び（先頭が既定、後ろが上限で止まったときの付け替え先。ADR-0070 決めたこと 6）で、
+// レビュアーを選ぶ規則（ledger.ReviewerCandidates）の入力として command と dispatcher が Reviewers で読む。
 type ChiefOfStaff struct {
 	Parallel        *int     `json:"parallel,omitempty"`
 	ReviewWhen      []string `json:"review_when,omitempty"`
+	Reviewers       []string `json:"reviewers,omitempty"`
 	TriageMaxIssues *int     `json:"triage_max_issues,omitempty"`
 	RetroEvery      *int     `json:"retro_every,omitempty"`
 	IdleMinutes     *int     `json:"idle_minutes,omitempty"`
@@ -104,6 +108,10 @@ func LegacyRel(slug string) string { return filepath.Join("projects", slug, "del
 
 // ParseProject は project.json を読み、schema と command の決まりで確かめる（delegation があればその中身も Parse で）。
 func ParseProject(b []byte, slug string) (*Project, error) {
+	// レビュアーの並びは schema より先に確かめ、断る理由を言う（schema の断りは enum の値を並べるだけで、重なりは見ない）
+	if err := checkReviewers(b); err != nil {
+		return nil, err
+	}
 	var p Project
 	if err := contract.Decode(b, &p); err != nil {
 		return nil, err
@@ -179,6 +187,38 @@ func ParseProject(b []byte, slug string) (*Project, error) {
 	return &p, nil
 }
 
+// checkReviewers は project.json b の chief_of_staff.reviewers を確かめる（ADR-0070 決めたこと 6）。キーが無ければ通す。空の並び・
+// 知らない名前・claude-review（Claude はどのセルにもあるので、並びに書かなくても候補に入る）・同じ名前の重なりは断る。schema は
+// 重なりを除く3つを断る（検査器が重なりを見る書き方を知らない）。文字列の並びでない形は schema に任せる。
+func checkReviewers(b []byte) error {
+	var top struct {
+		ChiefOfStaff map[string]json.RawMessage `json:"chief_of_staff"`
+	}
+	if json.Unmarshal(b, &top) != nil {
+		return nil
+	}
+	v, ok := top.ChiefOfStaff["reviewers"]
+	var rs []string
+	if !ok || json.Unmarshal(v, &rs) != nil || rs == nil {
+		return nil
+	}
+	allowed := slices.DeleteFunc(ledger.ReviewerProfiles(), func(p string) bool { return p == "claude-review" })
+	if len(rs) == 0 {
+		return fmt.Errorf("chief_of_staff.reviewers が空の並び（書くなら %s から 1 つ以上。既定の codex-review にするならキーごと消す）", strings.Join(allowed, "・"))
+	}
+	for i, r := range rs {
+		switch {
+		case r == "claude-review":
+			return fmt.Errorf("chief_of_staff.reviewers[%d] に claude-review は書けない（Claude はどのセルにもあるので、並びに書かなくても候補に入る。書けるのは %s）", i, strings.Join(allowed, "・"))
+		case !slices.Contains(allowed, r):
+			return fmt.Errorf("chief_of_staff.reviewers[%d] の %q がレビュアーのプロファイルでない（書けるのは %s）", i, r, strings.Join(allowed, "・"))
+		case slices.Contains(rs[:i], r):
+			return fmt.Errorf("chief_of_staff.reviewers に %s が 2 つある", r)
+		}
+	}
+	return nil
+}
+
 // checkSignals は signals の各出所を確かめる。repo は repos か references の中のものに限る（ADR-0011 決めたこと 11）。
 func checkSignals(ss []Signal, repos, refs []string) error {
 	for i, s := range ss {
@@ -240,6 +280,23 @@ func ReadProject(ws, slug string) (*Project, error) {
 		return nil, fmt.Errorf("%s の形が違う: %v", ProjectRel(slug), err)
 	}
 	return p, nil
+}
+
+// Reviewers はプロジェクト slug のレビュアーの並び（chief_of_staff.reviewers。ADR-0070 決めたこと 6）を、ReadProject を通して読む。
+// キーが無ければ ledger.DefaultReviewers。project.json を読めない（HEAD に無い・オーナーの commit でない・形が違う）ときも
+// ledger.DefaultReviewers を返し、読めない理由を誤りで返す（読み手は止まらず、理由を 1 行出す）。
+func Reviewers(ws, slug string) ([]string, error) {
+	def := slices.Clone(ledger.DefaultReviewers)
+	p, err := ReadProject(ws, slug)
+	switch {
+	case errors.Is(err, ErrAbsent):
+		return def, fmt.Errorf("レビュアーの並びは既定の %s として読む（%s が%v）", strings.Join(ledger.DefaultReviewers, "・"), ProjectRel(slug), err)
+	case err != nil:
+		return def, fmt.Errorf("レビュアーの並びは既定の %s として読む（%v）", strings.Join(ledger.DefaultReviewers, "・"), err)
+	case p.ChiefOfStaff == nil || p.ChiefOfStaff.Reviewers == nil:
+		return def, nil
+	}
+	return p.ChiefOfStaff.Reviewers, nil
 }
 
 // ConfirmProjectAbsent は project.json がセルの repo の HEAD に無いと確かめる。言い切れなければ誤り。
