@@ -41,14 +41,14 @@ model/check --draft <フォルダ> [<モジュール>]
 | ファイル | 中身 |
 |---|---|
 | `IssueLife.tla` | 状態の変数と行動（コマンド・dispatcher・オーナーの動き・gate が決めたあとの変化）。行動ごとに写したコードの場所 |
-| `IssueRules.tla` | 規則 R1〜R25（`IssueLife` を読む。R7・R18・R20・R25 は文で書き、確かめるのは `reach.mjs`） |
+| `IssueRules.tla` | 規則 R1〜R26（`IssueLife` を読む。R7・R18・R20・R25・R26 は文で書き、確かめるのは `reach.mjs`） |
 | `IssueRules.cfg` | 検査器の設定（調べる規則の並び）と、`reach.mjs` が読む `\* REACH` の行 |
 | `reach.mjs` | 状態の図を読んで「行ける」の形の規則を確かめる（`check` が打つ。Node の標準だけ） |
 | `issue-map.txt` | 対応表: 行動とコマンドの対応と、「モデルの外」と名指しする `issue.yaml` の行 |
 | `conform.mjs` | 状態の図と `issue.yaml` を対応表で照らす（`check` が打つ。Node の標準だけ） |
 | `next.mjs` | 壊した見本の `BrokenNext` を本物の `Next` と比べる（`check` が打つ。Node の標準だけ） |
 | `expected.txt` | 調べるはずの規則・状態の数の控えと、見本ごとの落ちるはずの規則 |
-| `broken/` | 直す前の動きに戻した見本（A-0002・A-0003・A-0006 で直した動きと、ADR-0032 決めたこと 8 で直す review-request の守りと、submit が前の head の gate の問いを数えない守りと、gate が今の head で決めたときに前の head の問いを閉じる守り）と、守りを外した見本（ADR-0034 決めたこと 3 の、マージの直前の読み直しと、閉じた PR の聞き直し。ADR-0042 決めたこと 19 の、ペインの答えの通知と、開いている問いだけに書く守り。ADR-0056 決めたこと 17 の、止める口が印を黄にする守りと、マージの直前に止めを読み直す守り。ADR-0067 決めたこと 16 の、前の課題が main に入ったあとの判定のやり直しと、積んだ PR のマージの守りと、前の課題が終わったことの知らせ。ADR-0068 決めたこと 18 の、gate が緑を書く前に予約を外す守りと、やめる片付けが予約を外す守りと、dispatcher の取り込み。この 3 つは予約の写しの初めの状態で回す）。積む前からある見本は、前の課題の無い課題（`prev = "none"`）だけを見る（積んだ課題の動きは見本が壊したものに関わらず、状態の図が大きくなりすぎるため） |
+| `broken/` | 直す前の動きに戻した見本（A-0002・A-0003・A-0006 で直した動きと、ADR-0032 決めたこと 8 で直す review-request の守りと、submit が前の head の gate の問いを数えない守りと、gate が今の head で決めたときに前の head の問いを閉じる守り）と、守りを外した見本（ADR-0034 決めたこと 3 の、マージの直前の読み直しと、閉じた PR の聞き直し。ADR-0042 決めたこと 19 の、ペインの答えの通知と、開いている問いだけに書く守り。ADR-0056 決めたこと 17 の、止める口が印を黄にする守りと、マージの直前に止めを読み直す守り。ADR-0067 決めたこと 16 の、前の課題が main に入ったあとの判定のやり直しと、積んだ PR のマージの守りと、前の課題が終わったことの知らせ。ADR-0068 決めたこと 18 の、gate が緑を書く前に予約を外す守りと、やめる片付けが予約を外す守りと、dispatcher の取り込み。ADR-0068 決めたこと 5 の、ruleset を戻したあとの判定のやり直し〈どの判定でも回し直さない見本と、列で取り込みを待つ approve だけで回し直さない見本〉。この 5 つは予約の写しの初めの状態で回す）。積む前からある見本は、前の課題の無い課題（`prev = "none"`）だけを見る（積んだ課題の動きは見本が壊したものに関わらず、状態の図が大きくなりすぎるため） |
 | `check` | 入口 |
 | `package.json`・`package-lock.json` | 検査器のバージョン |
 
@@ -108,11 +108,12 @@ model/check --draft <フォルダ> [<モジュール>]
 | R22 `R22_NoGateQuestionAtAutoMerge` | dispatcher が自分でマージするとき、gate の問いは残っていない（前の head の問いは、gate が今の head で approve を決めたときに閉じている） |
 | R23 `R23_ReserveMergesOnlySeen` | ruleset が印を必須にしていれば、予約でマージされるのは、gate が通した head（か、その取り込み）をオーナーが見て入れた予約だけ（ADR-0068 決めたこと 18） |
 | R24 `R24_NoReserveAfterCancel` | やめた課題の PR に、予約は残らない |
-| R25 `R25_MergeWithoutRebase` | 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo で PR が遅れても、予約を受けた dispatcher が取り込ませ、gate が判定し直す（「行ける」の形） |
+| R25 `R25_MergeWithoutRebase` | 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo で PR が遅れても、予約を受けた dispatcher が取り込ませ、gate が判定し直す。オーナーが ruleset を戻す道は数えない（「行ける」の形） |
+| R26 `R26_RegateAfterRulesetRevert` | オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として古い base を見ずに決めた判定は、取り消しもマージもせず、だれの push も Chief of Staff の止めも担当へ返すことも借りずに、gate がいまの ruleset で判定し直した形まで行ける（ADR-0068 決めたこと 5。「行ける」の形） |
 
 ### 「行ける」の形の規則
 
-R7・R18・R20・R25 のほかの規則は「この状態のときはこうなっている」の形で、検査器が状態 1 つずつ確かめます（`INVARIANT`）。R7 の「どの状態からも、マージまで行ける道がある」は状態 1 つの式では書けません。検査器の時相の性質（`PROPERTY`）は「どの道を進んでも」の形なので、これも「行ける道がある」は言えません。そこで、検査器が書いた状態の図を `reach.mjs` が読み、初めの状態から届く状態のそれぞれから、マージした状態まで道があるかを辿ります。
+R7・R18・R20・R25・R26 のほかの規則は「この状態のときはこうなっている」の形で、検査器が状態 1 つずつ確かめます（`INVARIANT`）。R7 の「どの状態からも、マージまで行ける道がある」は状態 1 つの式では書けません。検査器の時相の性質（`PROPERTY`）は「どの道を進んでも」の形なので、これも「行ける道がある」は言えません。そこで、検査器が書いた状態の図を `reach.mjs` が読み、初めの状態から届く状態のそれぞれから、マージした状態まで道があるかを辿ります。
 
 R7 の取り消しは、Chief of Staff のやめる（`ChiefOfStaffCancels`）と、gate を待たずにオーナーが先にマージすること（`HumanMergesEarly`）です。オーナーのマージは同じ動きを 2 つの行動に分けてあり、gate が決めたあと（approve で `merge: person`・needs_human の問いにオーナーが答えた）のマージ（`HumanMergesDecided`）は道に数えます。破れていると、`reach.mjs` は行けない状態のうち初めから一番近いものと、そこまでの行動の並びを書きます。
 
@@ -136,11 +137,11 @@ gate が決めたあとに起きる 3 つの変化を、行動として入れて
 | `PRClosesOrReopens` | オーナーが PR をマージせずに閉じる・閉じた PR を開き直す。`andon issue settle` が聞き直して知る |
 | `MergeSettingChanges` | issue.yaml の `merge` か委譲の `merge` が変わる。モデルは 2 つを「任されている」の 1 つ（`mergeAuto`）にまとめた |
 
-gate の答えを捨てて回し直すのは、gate の 3 つの行動の始まりの 1 つ（`Regate`）にまとめました。コードでは、読み直しが通らない巡と、base が動いて `gh pr merge` が通らなかった巡は決めたことを書かずに終わり、次の巡で gate が決め直します。モデルはその 2 歩を 1 歩にしています。dispatcher が自分でマージする approve は、マージの直前に head と任されているかを読み直し、通ったときだけマージします（`DispatcherMerges`）。
+gate の答えを捨てて回し直すのは、gate の 3 つの行動の始まりの 1 つ（`Regate`）にまとめました。オーナーが ruleset を戻したあとの回し直し（`lost`）もここに入れました（下の「予約と取り込み」）。コードでは、読み直しが通らない巡と、base が動いて `gh pr merge` が通らなかった巡は決めたことを書かずに終わり、次の巡で gate が決め直します。モデルはその 2 歩を 1 歩にしています。dispatcher が自分でマージする approve は、マージの直前に head と任されているかを読み直し、通ったときだけマージします（`DispatcherMerges`）。
 
 ## 印と止め
 
-gate の印 `andon/gate`（`mark`）と、Chief of Staff の止め（`hold`。issue.yaml の予約キー）を入れてあります（ADR-0056 決めたこと 17）。`required` は repo の ruleset が印を必須にしているかで、初めにどちらかに決まり、途中で変わりません。`rel` は gate が今の head を渡した（approve か needs_human と判定した）か、`badMerge` は渡していない head か止めている間の PR がマージされたかです。
+gate の印 `andon/gate`（`mark`）と、Chief of Staff の止め（`hold`。issue.yaml の予約キー）を入れてあります（ADR-0056 決めたこと 17）。`required` は repo の ruleset が印を必須にしているかで、初めにどちらかに決まり、途中で変わりません（オーナーが ruleset を戻す動き〈下の「予約と取り込み」〉も、印の必須は変えません）。`rel` は gate が今の head を渡した（approve か needs_human と判定した）か、`badMerge` は渡していない head か止めている間の PR がマージされたかです。
 
 | 行動 | 中身 |
 |---|---|
@@ -157,7 +158,7 @@ gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`
 | 行動 | 中身 |
 |---|---|
 | `GateAsksHuman` | 前の head の問いを閉じてから、いまの head の問いを出す（`head`） |
-| `GateSaysFix`・`GateApproves`・`GateSaysBehind` | gate が今の head で決めたので、前の head の問いを閉じる（`old` から `none`。`GqAfterDecide`） |
+| `GateSaysFix`・`GateApproves`・`GateSaysBehind` | gate が今の head で決めたので、前の head の問いを閉じる（`old` から `none`。`GqAfterDecide`）。取り込みの head（`updated`）と、ruleset を戻したあとの回し直し（`lost`）では、いまの head の問いも閉じる |
 | `WorkerPushes`・`WorkerRebasesSamePatch`・`HeadMovesAfterGate`・`WorkerRestacks` | head が新しくなるので、いまの head の問いは前の head の問いになる（`head` から `old`。`GqAfterPush`） |
 | `WorkerTakesRebase` | gate が needs_human を決めたあと、Chief of Staff が担当へ rebase か直しを頼み、担当が `kanban start` で doing に戻る。問いは開いたまま残る |
 | `WorkerReady` | `andon issue submit` は前の head の問い（`old`）を数えず、いまの head の問い（`head`）があれば断る |
@@ -183,7 +184,7 @@ gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`
 
 ## 予約と取り込み
 
-仕組みが働く repo（ruleset が base の最新と印 `andon/gate` の両方を求め、マージの方式が rebase でない repo）で、オーナーが GitHub でマージを予約し、遅れた PR に dispatcher が main を取り込ませる動き（ADR-0068 決めたこと 18）を入れてあります。`works` は仕組みが働く repo か（初めに決まり、途中で変わらない）、`behind` は PR が既定の branch より遅れているか、`resv` はオーナーの予約（`none`・`seen`〈gate が通した head かその取り込みを見て入れた〉・`other`）、`updated` は今の head が gate の通した head に main を取り込んだだけで、gate がまだ判定し直していないか、`resvMerged` は予約で GitHub がマージしたかです。
+仕組みが働く repo（ruleset が base の最新と印 `andon/gate` の両方を求め、マージの方式が rebase でない repo）で、オーナーが GitHub でマージを予約し、遅れた PR に dispatcher が main を取り込ませる動き（ADR-0068 決めたこと 18）を入れてあります。`works` は仕組みが働く repo か（初めに決まり、オーナーが ruleset を戻すと働かない repo に変わる）、`behind` は PR が既定の branch より遅れているか、`resv` はオーナーの予約（`none`・`seen`〈gate が通した head かその取り込みを見て入れた〉・`other`）、`updated` は今の head が gate の通した head に main を取り込んだだけで、gate がまだ判定し直していないか、`resvMerged` は予約で GitHub がマージしたかです。`lost` は、いまの gate の判定（approve か needs_human）を仕組みが働く repo として古い base を見ずに決めたあとに、オーナーが ruleset を戻したかです。dispatcher が gate を回し直すまで真です。
 
 積んだ課題の動きと合わせると状態が検査器の扱える数を超えるので、モデルは 2 つの写しで調べます。積んだ課題の写し（`Spec`）は `works` を偽にして、予約と遅れの動きを起こしません。予約の写し（`ReserveSpec`。設定は `IssueRules.cfg` の `SPECIFICATION` だけを替えたもので、`check` が作る）は前の課題の無い課題（`prev = "none"`）だけを見て、`works` は真と偽の両方から始めます。規則はどちらの写しでも同じものを調べます。
 
@@ -194,8 +195,13 @@ gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`
 | `DispatcherDropsReserve` | dispatcher が、doing に戻った・止めている・差し戻した課題の予約を外す |
 | `DispatcherUpdates` | dispatcher が、予約のある遅れた PR か、dispatcher が自分でマージする approve（`merge: auto`）の遅れた PR の、gate が通した head に main を取り込ませる。報告とレビューと gate の問いは引き継ぎ、CI は走り直し、印は外れ、gate が回し直す（`Regate`） |
 | `ReserveMergesDecided`・`ReserveMergesEarly` | GitHub が予約どおりにマージする。gate が決めたあとと決める前に分ける（R25 は決める前のマージを道に数えない） |
+| `OwnerRevertsRuleset` | オーナーが ruleset を戻し、仕組みが働かない repo になる。review で approve か needs_human を決めたままなら `lost` にし、dispatcher が gate の問いを閉じて同じ head で回し直す（`Regate`。コードは `internal/issue/merge.go` の `guardLost`） |
 
 gate は初めて通す head に緑を書くとき、`seen` でない予約を外します（`GateApproves`・`GateAsksHuman`）。取り込みの head で前と同じ判定を決め直したときは外しません。取り込みでない head の動き（push・rebase・restack・gate のあとの動き）は、それまでの予約を `other` にします。取り込みの head で前と違う判定を決めると、報告の commit を指す gate の問いを閉じます。
+
+ruleset を戻す動きは、働く repo から働かない repo への 1 回だけを写しています。印の必須も外す戻し方は、状態の数を検査器が扱える大きさに収めるために入れていません（`required` は変えない）。働かない repo が働く repo に変わる動きは、そのあとの判定を今の守りで決めるので回し直す対象が無く、入れていません。dispatcher が ruleset を読み直すのは 1 分に 1 回です。読み直すまでの間は、`lost` が真の状態で表します。この間に、オーナーのマージと予約による GitHub のマージは起きえます。遅れ（`behind`）は戻したあとも残し、マージの行動は遅れを「仕組みが働く repo で遅れている」の形で見ます。遅れた PR で列に置いた approve（`merge: auto`）は、`gh pr merge` を打たずに決めたことを残すので、回し直すきっかけは取り込みか head の動きか ruleset を戻したことだけです（`Regate` のいつでも回し直せる approve から除く）。働かない repo では取り込みも打たれないので、ruleset を戻したあとはこの回し直しでしか動きません。
+
+ruleset が読めない（権限・404・形が違う）ときも、コードは働かない repo と読んで同じに回し直します（`gate.RepoReserveUpdate`）。モデルは戻した 1 回だけを写し、読みが揺れて回し直す動きは入れていません。gate が判定できずに決めた needs_human（記録に `reserve_update` が無い）は、コードでは回し直しませんが、モデルは `lost` に含めます。
 
 衝突する取り込み、列の中のほかの PR と main の検査が落ちている間の待ち、Chief Engineer の文書の PR、gate が予約を読んでから緑を書くまでの間、base の最新だけを求めて印を必須にしていない repo は、モデルの外です（ADR-0068 決めたこと 18 の細部。受け入れ条件の筋書きのテストで見る）。
 
