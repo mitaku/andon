@@ -240,7 +240,16 @@ func TestReady(t *testing.T) {
 			f.questions = `[{"id": "T-0001", "n": 1, "status": "answered"}]`
 		}, ""},
 		{"今の head についての gate の問いは止まる", func(f *fixture) { f.gateQuestion("gate", f.head) }, "T-0001#1（open）"},
-		{"どの head か読めない gate の問いは止まる", func(f *fixture) { f.gateQuestion("gate", "") }, "T-0001#1（open）"},
+		{"gate が判定できずに出した問い（どの head か読めない）は数えない", func(f *fixture) { f.gateQuestion("gate", "") }, ""},
+		{"gate が判定できずに出した問いに答えがあっても数えない", func(f *fixture) {
+			f.gateQuestion("gate", "")
+			f.questions = `[{"id": "T-0001", "n": 1, "status": "answered"}]`
+		}, ""},
+		{"gate の外の問いはどの head か読めなくても止まる", func(f *fixture) { f.gateQuestion("issue", "") }, "T-0001#1（open）"},
+		{"問いの JSON が読めない問いは止まる", func(f *fixture) {
+			f.gateQuestion("gate", "")
+			f.write("kanban/issues/T-0001/library/questions/1.json", "{")
+		}, "T-0001#1（open）"},
 		{"gate の外の問いは記録の行があっても止まる", func(f *fixture) { f.gateQuestion("issue", other) }, "T-0001#1（open）"},
 		{"前の head の gate の問いのほかに開いた問いがあれば止まる", func(f *fixture) {
 			f.gateQuestion("gate", other)
@@ -310,6 +319,7 @@ func TestReadyNamesOnlyStaleGateQuestions(t *testing.T) {
 				"options": []any{map[string]any{"label": "オーナーが PR を読んでマージする", "pick": true}, map[string]any{"label": "担当に直させる"}}}))
 			f.questions = `[{"id": "T-0001", "n": 1, "status": "open"}, {"id": "T-0001", "n": 2, "status": "received"}, {"id": "T-0001", "n": 3, "status": "answered"}]`
 		}, "review T-0001 --past T-0001#1,T-0001#3"},
+		{"gate が判定できずに出した問いも名指す", func(f *fixture) { f.gateQuestion("gate", "") }, "review T-0001 --past T-0001#1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

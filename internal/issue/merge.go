@@ -564,21 +564,79 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 		return
 	}
 	carried := carriedFrom(c.l.Library(c.id), head)
+	record := filepath.Join(c.l.Library(c.id), "gate", head+".json")
+	rows, logErr := c.l.ReadLog()
 	for _, q := range gateQs {
 		old := c.questionHead(q.N)
-		if old == "" || old == head || old == carried {
+		name := fmt.Sprintf("%s#%d", c.id, q.N)
+		if old == "" {
+			// gate が判定できずに出した問い（どの head の問いか読めない）は、課題が今の review の行に入るより前に出たもの（前の review の
+			// 行で出た問い）だけを閉じる。時刻は秒までしか無いので、kanban の履歴の行の順で見る。今の review の行のあとに出た問い
+			// （同じ行の gate が判定できなかった問い・マージのあとの片付けの失敗の問いなど）と、履歴を読めない問いは残す
+			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N) {
+				continue
+			}
+			why := fmt.Sprintf("gate が判定できずに出した問い。gate が今の head（%s）で決め直した（記録 %s）", short12(head), record)
+			if err := c.closeQuestion(name, q.Status, why); err != nil {
+				res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（次に打たれたときに閉じ直す）: %v", c.id, name, err))
+				continue
+			}
+			res.Log = append(res.Log, fmt.Sprintf("%s の gate が判定できずに出した問い %s を閉じた: %s", c.id, name, why))
+			continue
+		}
+		if old == head || old == carried {
 			// 今の head の記録が、この問いの head から取り込みの形で引き継いだ判定なら、今の問いとして残す（ADR-0068 決めたこと 8）
 			continue
 		}
-		name := fmt.Sprintf("%s#%d", c.id, q.N)
-		why := fmt.Sprintf("PR の head が動いた（%s → %s）。gate が今の head で決め直した（記録 %s）",
-			short12(old), short12(head), filepath.Join(c.l.Library(c.id), "gate", head+".json"))
+		why := fmt.Sprintf("PR の head が動いた（%s → %s）。gate が今の head で決め直した（記録 %s）", short12(old), short12(head), record)
 		if err := c.closeQuestion(name, q.Status, why); err != nil {
 			res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（次に打たれたときに閉じ直す）: %v", c.id, name, err))
 			continue
 		}
 		res.Log = append(res.Log, fmt.Sprintf("%s の前の head（%s）の gate の問い %s を閉じた: %s", c.id, short12(old), name, why))
 	}
+}
+
+// askedBeforeLastReview は、課題 id の問い n が出た行（status open）が、kanban の履歴で課題が最後に review に入った行より前か。
+// どちらかの行が無ければ偽（閉じない側に倒す）。
+func askedBeforeLastReview(rows []ledger.Row, id string, n int) bool {
+	asked, review := -1, -1
+	for i, r := range rows {
+		if ledger.CanonID(r.ID) != id {
+			continue
+		}
+		if q, ok := r.Change["question"].(float64); ok && int(q) == n && r.Change["status"] == "open" {
+			asked = i
+		} else if _, ok := r.Change["question"]; !ok && r.Change["status"] == "review" {
+			review = i
+		}
+	}
+	return asked >= 0 && review >= 0 && asked < review
+}
+
+// mergedGateHead は、dispatcher がマージした head（gate の記録の merged が true のもの）。その記録が課題の gate の記録のうち
+// 時刻のいちばん新しいもの（同じ時刻のほかの記録も、読めない記録も無い）のときだけ返す。マージのあとにほかの head を gate が
+// 判定していれば、その head の問いを前の head の問いと読まないよう空を返す（閉じ直さない側に倒す）。
+func (c *ctx) mergedGateHead() string {
+	files, _ := filepath.Glob(filepath.Join(c.l.Library(c.id), "gate", "*.json"))
+	var newest []gate.Record
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		var g gate.Record
+		if err != nil || json.Unmarshal(b, &g) != nil || !contract.IsSHA(g.Head) || filepath.Base(f) != g.Head+".json" || g.At == "" {
+			return ""
+		}
+		switch {
+		case len(newest) == 0 || g.At > newest[0].At:
+			newest = []gate.Record{g}
+		case g.At == newest[0].At:
+			newest = append(newest, g)
+		}
+	}
+	if len(newest) != 1 || !newest[0].Merged {
+		return ""
+	}
+	return newest[0].Head
 }
 
 // openGateQuestionAt は、head を指す gate の問い（from: gate）が受け取られずに開いているか。読めなければ偽（問いを出し直す側に倒す）。

@@ -1647,6 +1647,106 @@ EOF
   ok "verify-andon: gate の道は、gate の記録が 0 件（当てる前の記録だけの回を含む）でも gt-answer を読み、ok なら未確認の 3、落ちれば 1 で終わる"
 
   scene
+  # gate の gt-past: 担当の submit が越えた問い（kanban review --past の forced）は gate の問いだけで、review の行のあとに gate が判定した
+  # head の問いでない。本物の kanban の CLI で、担当 tw が doing のうちに dispatcher が出した問いを越えて review に入れ、そのあとの時刻で gate の記録を置く
+  psetup() { # psetup <問いの from> <問いの事実が指す head（空なら gate の記録の行を書かない）> [<review にする端末>]: kanban を作り直し、越えた review の行を置く
+    rm -rf "$g" && mkdir -p "$g" && (cd "$g" && "$kanban" init --prefix G >/dev/null) || die "gt-past の場面の kanban が作れない"
+    local id lib facts=[]
+    KANBAN_ROOT=$g HC_TERMINAL_ID=tc "$kanban" config set chief_of_staff=tc >/dev/null || die "gt-past の場面の Chief of Staff を書けない"
+    id=$(KANBAN_ROOT=$g HC_TERMINAL_ID=tc "$kanban" add "越えた問い")
+    lib=$g/kanban/issues/$id/library && mkdir -p "$lib/gate" "$lib/questions"
+    KANBAN_ROOT=$g HC_TERMINAL_ID=tw "$kanban" start "$id" >/dev/null && KANBAN_ROOT=$g HC_TERMINAL_ID=tw "$kanban" report "$id" <<<"## Report" >/dev/null \
+      && KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" ask "$id" - --kind line <<<"マージするか" >/dev/null || die "gt-past の場面の問いを出せない"
+    [ -z "$2" ] || facts="[\"gate の記録 $lib/gate/$2.json\"]"
+    echo "{\"from\": \"$1\", \"facts\": $facts}" >"$lib/questions/1.json"
+    KANBAN_ROOT=$g HC_TERMINAL_ID=${3:-tw} "$kanban" review "$id" --past "$id#1" >/dev/null || die "gt-past の場面の課題を問いを越えて review にできない"
+    # gate の記録は review の行の 1 分あと（PSAME が空でなければ review の行と同じ秒。順が分からない）
+    local rat
+    rat=$(jq -r --arg id "$id" 'select(.id == $id and .change.status == "review") | .at' "$g/kanban/log.jsonl" | sed -n '$p')
+    [ -n "${PSAME:-}" ] || rat=$(date -u -d "$rat 1 minute" +%Y-%m-%dT%H:%M:%SZ)
+    echo "{\"at\": \"$rat\", \"id\": \"$id\", \"pr\": \"https://github.com/example/sample-site/pull/7\", \"head\": \"$head\", \"tier\": \"C\", \"decision\": \"needs_human\", \"merged\": false, \"reasons\": [\"x\"]}" >"$lib/gate/$head.json"
+  }
+  pold=$(printf 'b%.0s' {1..40})
+  psetup gate "$pold"
+  journey gate
+  [ "$jrc" = 0 ] && grep -qF 'ok   gt-past' <<<"$jout" || die "gate: 担当の submit が前の head の gate の問いを越えたのに gt-past が ok でない（$jrc）: $jout"
+  psetup gate ""
+  journey gate
+  [ "$jrc" = 0 ] && grep -qF 'ok   gt-past' <<<"$jout" && grep -qF '問いの head 無し（判定できずに出した問い）' <<<"$jout" \
+    || die "gate: 担当の submit が gate の判定できずに出した問いを越えたのに gt-past が ok でない（$jrc）: $jout"
+  psetup chief-of-staff "$pold"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-past: 担当の submit が gate の外の問い' <<<"$jout" \
+    || die "gate: 担当の submit が gate の外の問いを越えたのに gt-past が落ちない（照らす条件 gt-past 1。$jrc）: $jout"
+  psetup gate "$head"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-past: 担当の submit が、review の行のあとに gate が判定した head' <<<"$jout" \
+    || die "gate: 担当の submit が今の head の gate の問いを越えたのに gt-past が落ちない（照らす条件 gt-past 2。$jrc）: $jout"
+  # 事実の行が相対パスの問い（gate.QuestionHead は読む）でも、今の head の問いと読んで落ちる
+  psetup gate "$head"
+  plib=$g/kanban/issues/G-0001/library
+  echo "{\"from\": \"gate\", \"facts\": [\"gate の記録 gate/$head.json\"]}" >"$plib/questions/1.json"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-past: 担当の submit が、review の行のあとに gate が判定した head' <<<"$jout" \
+    || die "gate: 担当の submit が相対パスの事実の今の head の問いを越えたのに gt-past が落ちない（照らす条件 gt-past 2。$jrc）: $jout"
+  # review の行のあとに gate の記録が無い（wait か判定できずに終わった）行は、今の head の問いを越えていても確かめられないので ok に数えない
+  psetup gate "$head"
+  rm -f "$plib/gate/$head.json"
+  journey gate
+  ! grep -q '^ok   gt-past' <<<"$jout" && grep -qF 'note gt-past: 当てたあとに担当の submit が問いを越えて review に入り、そのあと gate が判定した行が無い' <<<"$jout" \
+    || die "gate: review の行のあとに gate の記録が無いのに gt-past が ok を出した（照らす条件 gt-past 3。$jrc）: $jout"
+  # gate の記録が review の行と同じ秒（記録が行の前か後か分からない）なら、今の head の問いを越えていても確かめられないので ok に数えない
+  PSAME=1 psetup gate "$head"
+  journey gate
+  ! grep -q '^ok   gt-past' <<<"$jout" && grep -qF '記録が無いか順が分からない行 1 件' <<<"$jout" \
+    || die "gate: review の行と同じ秒の gate の記録しか無いのに gt-past が ok を出した（照らす条件 gt-past 4。$jrc）: $jout"
+  # Chief of Staff の端末の review の行（--force で越えた）は数えない。越えた行が無ければ note
+  psetup chief-of-staff "$head" tc
+  journey gate
+  [ "$jrc" = 0 ] && grep -qF 'note gt-past: 当てたあとに担当の submit が問いを越えて review に入り、そのあと gate が判定した行が無い' <<<"$jout" \
+    || die "gate: Chief of Staff の端末が越えた review の行しか無いのに、note gt-past を出さない（$jrc）: $jout"
+  ok "verify-andon: gate の gt-past は、担当の submit が越えた問いに gate の外の問いか今の head の問いがあると落ち、前の head の問いと判定できずに出した問いでは ok、記録が無いか順が分からない行では ok を出さない"
+
+  scene
+  # gate の gt-headless: dispatcher が「gate が判定できずに出した問い。…決め直した（記録 <パス>）」と答えて閉じた問いは、閉じた行より前に
+  # 課題が最後に review に入った行より前に出ていた。本物の kanban の CLI で、問いと review の行の順を決めて置き、dispatcher の端末として答えて受け取る
+  # （行は全部同じ秒になりうるので、前後は履歴の行の順でしか分からない）
+  hsetup() { # hsetup <before|after>: kanban を作り直し、review の行の前か後に出た判定できずに出した問いを閉じた形を置く
+    rm -rf "$g" && mkdir -p "$g" && (cd "$g" && "$kanban" init --prefix G >/dev/null) || die "gt-headless の場面の kanban が作れない"
+    local id lib
+    id=$(KANBAN_ROOT=$g HC_TERMINAL_ID=tc "$kanban" add "判定できずに出した問い")
+    lib=$g/kanban/issues/$id/library && mkdir -p "$lib/gate" "$lib/questions"
+    KANBAN_ROOT=$g HC_TERMINAL_ID=tw "$kanban" start "$id" >/dev/null && KANBAN_ROOT=$g HC_TERMINAL_ID=tw "$kanban" report "$id" <<<"## Report" >/dev/null \
+      || die "gt-headless の場面の課題を doing にできない"
+    if [ "$1" = before ]; then
+      KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" ask "$id" - --kind irreversible <<<"どう進めるか" >/dev/null || die "gt-headless の場面の問いを出せない"
+      KANBAN_ROOT=$g HC_TERMINAL_ID=tw "$kanban" review "$id" --past "$id#1" >/dev/null || die "gt-headless の場面の課題を review にできない"
+    else
+      KANBAN_ROOT=$g HC_TERMINAL_ID=tw "$kanban" review "$id" >/dev/null || die "gt-headless の場面の課題を review にできない"
+      KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" ask "$id" - --kind irreversible <<<"どう進めるか" >/dev/null || die "gt-headless の場面の問いを出せない"
+    fi
+    echo '{"from": "gate", "facts": ["andon issue gate: 終了コード 3"]}' >"$lib/questions/1.json"
+    echo "{\"at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"id\": \"$id\", \"pr\": \"https://github.com/example/sample-site/pull/7\", \"head\": \"$head\", \"tier\": \"C\", \"decision\": \"needs_human\", \"merged\": false, \"reasons\": [\"x\"]}" >"$lib/gate/$head.json"
+    KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" answer --decided-by machine -- "$id#1" "gate が判定できずに出した問い。gate が今の head（${head:0:12}）で決め直した（記録 $lib/gate/$head.json）" >/dev/null \
+      && KANBAN_ROOT=$g HC_TERMINAL_ID=dispatcher "$kanban" received "$id#1" >/dev/null || die "gt-headless の場面の問いを閉じられない"
+  }
+  hsetup before
+  journey gate
+  [ "$jrc" = 0 ] && grep -qF 'ok   gt-headless' <<<"$jout" || die "gate: review の行より前に出た判定できずに出した問いを閉じたのに gt-headless が ok でない（$jrc）: $jout"
+  # 問いの出た行が履歴に無い
+  hsetup before
+  jq -c 'select((.change.question == 1 and .change.status == "open") | not)' "$g/kanban/log.jsonl" >"$g/log.new" && mv "$g/log.new" "$g/kanban/log.jsonl" \
+    || die "gt-headless の場面の履歴から問いの出た行を消せない"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-headless: 判定できずに出した問い G-0001#1 の出た行が kanban の履歴に無い' <<<"$jout" \
+    || die "gate: 閉じた問いの出た行が履歴に無いのに gt-headless が落ちない（照らす条件 gt-headless 1。$jrc）: $jout"
+  hsetup after
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-headless: 判定できずに出した問い G-0001#1 は、課題が最後に review に入った行より前に出ていないのに閉じた' <<<"$jout" \
+    || die "gate: review の行のあとに出た問いを閉じたのに gt-headless が落ちない（照らす条件 gt-headless 2。$jrc）: $jout"
+  ok "verify-andon: gate の gt-headless は、判定できずに出した問いを課題が最後に review に入った行より前でないのに閉じたか、問いの出た行が履歴に無いと落ちる"
+
+  scene
   # dispatcher-news の dn-corrections: 手直しの記録を問いの印と照らす。本物の kanban の CLI で、印が machine の gate の問いの答え（前からの文の形に無い）と、
   # 印が owner の gate の問いの答え（前からの文の形）を置き、記録が印のとおりなら ok、machine の答えを載せるか owner の答えを落とすと落ちる
   dcp=$c/ws/projects/dc

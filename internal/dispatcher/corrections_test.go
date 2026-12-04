@@ -187,7 +187,7 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		// その1つは印 machine を付けて書く（ADR-0049 決めたこと 6）。印を外すと、この答えは印の無い答えに数えられる
 		calls["answer machine"] += strings.Count(src, `"answer", "--decided-by", "machine", "--", `)
 	}
-	if want := map[string]int{"closeQuestion": 3, "closeGateQuestions": 2, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
+	if want := map[string]int{"closeQuestion": 4, "closeGateQuestions": 2, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Errorf("gate の問いを閉じる書き手の数か印が変わった: %v（前は %v）。足した書き手の答えを machineGateAnswers に足し、印は machine で書く", calls, want)
 	}
 	sha := strings.Repeat("1", 40)
@@ -201,6 +201,11 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		t.Fatal("merge.go に前の head の gate の問いを閉じる答えが見つからない")
 	}
 	regated := fmt.Sprintf(f[1], sha[:12], strings.Repeat("2", 12), "/k/issues/S-0001/library/gate/"+sha+".json")
+	u := regexp.MustCompile(`why := fmt\.Sprintf\("(gate が判定できずに出した問い[^"]*)",`).FindStringSubmatch(read("merge.go"))
+	if u == nil {
+		t.Fatal("merge.go に gate が判定できずに出した問いを閉じる答えが見つからない")
+	}
+	unjudged := fmt.Sprintf(u[1], sha[:12], "/k/issues/S-0001/library/gate/"+sha+".json")
 	// head が動いて gate を回し直す前に閉じた答えは、前のバージョンの headMoved が書いた（今は書かない。ADR-0068 決めたこと 8）。
 	// 前のバージョンが書いた答えを読めることを見る
 	moved := fmt.Sprintf("PR の head が gate のあとに動いた（%s → %s）。gate が今の head で回し直す", sha[:12], strings.Repeat("2", 12))
@@ -217,12 +222,12 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		t.Fatal("merge.go に repo が働かない repo に変わって gate の問いを閉じる答えが見つからない")
 	}
 	lost := fmt.Sprintf(r[1], "ruleset が base の最新も印 andon/gate も求めていない")
-	for _, a := range []string{merged, regated, moved, held, lost} {
+	for _, a := range []string{merged, regated, unjudged, moved, held, lost} {
 		if !machineGateAnswer(a) {
 			t.Errorf("機械が閉じた答えを見分けない: %q", a)
 		}
 	}
-	for _, a := range []string{"オーナーが PR を読んでマージする", "担当に直させる（理由を Chief of Staff が返す）", merged + "。でも次からは直させる", "PR の head が動いた（前のはだめ）", "Chief of Staff が PR を止めた（理由の課題 S-0002）"} {
+	for _, a := range []string{"オーナーが PR を読んでマージする", "担当に直させる（理由を Chief of Staff が返す）", merged + "。でも次からは直させる", "PR の head が動いた（前のはだめ）", "gate が判定できずに出した問い。でもマージする", "Chief of Staff が PR を止めた（理由の課題 S-0002）"} {
 		if machineGateAnswer(a) {
 			t.Errorf("オーナーの答えを機械の答えと見分けた: %q", a)
 		}

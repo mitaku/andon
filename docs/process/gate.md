@@ -23,10 +23,10 @@ stateDiagram-v2
   state "片付けた" as s_finished
   [*] --> s_waiting: review に入った
   s_waiting --> [*]: PR を出さない課題だった（report.json に pr が無く、課題が報告の課題〈deliverable： report を書いた時点の Chief of Staff が書いた〉か、commit が既定の branch に入っている。gate を回さず fix も送らない。返ったことは collect が通知 report で届ける）
-  s_waiting --> s_approved: gate を回す（approve・merge auto・委譲の範囲内。前の head の gate の問いを閉じる。§7.2 #4）
-  s_waiting --> s_held: gate を回す（approve・merge person か委譲の外。前の head の gate の問いを閉じる。§7.2 #4）
-  s_waiting --> s_fix: gate を回す（fix。理由を担当へ hc send。前の head の gate の問いを閉じる。§7.2 #4）
-  s_waiting --> s_needs_human: gate を回す（needs_human。前の head の gate の問いを閉じてから、今の head の問いを出す。gate が判定できずに出す問いは head を読めないので、前の head の問いを閉じない。§7.2 #4）
+  s_waiting --> s_approved: gate を回す（approve・merge auto・委譲の範囲内。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じる。§7.2 #4）
+  s_waiting --> s_held: gate を回す（approve・merge person か委譲の外。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じる。§7.2 #4）
+  s_waiting --> s_fix: gate を回す（fix。理由を担当へ hc send。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じる。§7.2 #4）
+  s_waiting --> s_needs_human: gate を回す（needs_human。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じてから、今の head の問いを出す。gate が判定できずに出す問いは head を読めないので、前の head の問いを閉じない。§7.2 #4）
   s_waiting --> s_behind: gate を回す（behind。積んだ課題で、今なら approve か needs_human の判定。gate が判定できなかったときも。通知 gate を届け、問いは出さない。判定できたときは前の head の gate の問いを閉じる。§7.2 #4）
   s_waiting --> s_checks_pending: gate を回す（wait。PR の head の GitHub の checks が走っている・まだ1つも無い）
   s_checks_pending --> s_checks_pending: 同じ head の checks がまだ走っている・1つも無く github_checks_wait_minutes の内（GraphQL の checks だけを読み、REST を読む gate は回さない）
@@ -44,12 +44,12 @@ stateDiagram-v2
   s_approved --> s_stuck: 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）
   s_stuck --> [*]: merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）
   s_approved --> [*]: gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていた（オーナーのマージの見張りへ）
-  s_merged --> s_finished: マージして片付ける（finish は merge の中で打つ。§7.2 #5）
+  s_merged --> s_finished: マージして片付ける（finish は merge の中で打つ。マージの巡で閉じられなかった前の head の gate の問いは、finish が数える前に閉じ直す。§7.2 #5）
   s_held --> [*]: オーナーがマージするか決める
   s_held --> s_waiting: PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞く。その見回りで今の head の gate から）
   s_fix --> [*]: 担当が直して doing に戻った
   s_needs_human --> [*]: オーナーが答えた
-  s_needs_human --> [*]: 担当が doing に戻った（Chief of Staff が rebase か直しを頼み、担当が kanban start。gate の問いは開いたまま残る。担当の andon issue submit は前の head の問いを数えずに通し、次の review の行の gate が今の head で決めたとき〈wait と判定できないときを除く〉に merge が閉じる。gate が判定できずに出した問いは、どの head の問いか読めないので submit が数え、閉じない）
+  s_needs_human --> [*]: 担当が doing に戻った（Chief of Staff が rebase か直しを頼み、担当が kanban start。gate の問いは開いたまま残る。担当の andon issue submit は前の head の問いと gate が判定できずに出した問いを数えずに通し、次の review の行の gate が今の head で決めたとき〈wait と判定できないときを除く〉に merge が閉じる。判定できずに出した問いは、今の review の行に入るより前（kanban の履歴の行の順）に出たものを閉じる）
   s_needs_human --> s_waiting: PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞き、前の head の gate の問いを閉じる。その見回りで今の head の gate から）
   s_behind --> s_waiting: PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞く。その見回りで今の head の gate から）
   s_behind --> s_waiting: 前の課題が kanban で done になり、PR が open（同じ head で 1 回だけ。前の課題が main に入っていれば gate は載せ替えを頼む fix を、マージされずに終わっていれば 1 行目を替えた behind を決める。ADR-0067 決めたこと 12・14）
@@ -88,10 +88,10 @@ stateDiagram-v2
 |---|---|---|---|---|---|
 | （始まり・終わり） | `waiting` | review に入った | 機械 |  |  |
 | `waiting` | （始まり・終わり） | PR を出さない課題だった（report.json に pr が無く、課題が報告の課題〈deliverable: report を書いた時点の Chief of Staff が書いた〉か、commit が既定の branch に入っている。gate を回さず fix も送らない。返ったことは collect が通知 report で届ける） | 機械 | `andon issue merge` |  |
-| `waiting` | `approved` | gate を回す（approve・merge auto・委譲の範囲内。前の head の gate の問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
-| `waiting` | `held` | gate を回す（approve・merge person か委譲の外。前の head の gate の問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
-| `waiting` | `fix` | gate を回す（fix。理由を担当へ hc send。前の head の gate の問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
-| `waiting` | `needs-human` | gate を回す（needs_human。前の head の gate の問いを閉じてから、今の head の問いを出す。gate が判定できずに出す問いは head を読めないので、前の head の問いを閉じない。§7.2 #4） | 機械 | `andon issue merge` | はい |
+| `waiting` | `approved` | gate を回す（approve・merge auto・委譲の範囲内。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
+| `waiting` | `held` | gate を回す（approve・merge person か委譲の外。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
+| `waiting` | `fix` | gate を回す（fix。理由を担当へ hc send。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
+| `waiting` | `needs-human` | gate を回す（needs_human。前の head の gate の問いと、今の review の行に入るより前に gate が判定できずに出した問いを閉じてから、今の head の問いを出す。gate が判定できずに出す問いは head を読めないので、前の head の問いを閉じない。§7.2 #4） | 機械 | `andon issue merge` | はい |
 | `waiting` | `behind` | gate を回す（behind。積んだ課題で、今なら approve か needs_human の判定。gate が判定できなかったときも。通知 gate を届け、問いは出さない。判定できたときは前の head の gate の問いを閉じる。§7.2 #4） | 機械 | `andon issue merge` | はい |
 | `waiting` | `checks-pending` | gate を回す（wait。PR の head の GitHub の checks が走っている・まだ1つも無い） | 機械 | `andon issue merge` |  |
 | `checks-pending` | `checks-pending` | 同じ head の checks がまだ走っている・1つも無く github_checks_wait_minutes の内（GraphQL の checks だけを読み、REST を読む gate は回さない） | 機械 |  |  |
@@ -109,12 +109,12 @@ stateDiagram-v2
 | `approved` | `stuck` | 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25） | 機械 |  | はい |
 | `stuck` | （始まり・終わり） | merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける） | 機械 | `andon issue merge` |  |
 | `approved` | （始まり・終わり） | gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていた（オーナーのマージの見張りへ） | 機械 |  |  |
-| `merged` | `finished` | マージして片付ける（finish は merge の中で打つ。§7.2 #5） | 機械 | `andon issue merge` | はい |
+| `merged` | `finished` | マージして片付ける（finish は merge の中で打つ。マージの巡で閉じられなかった前の head の gate の問いは、finish が数える前に閉じ直す。§7.2 #5） | 機械 | `andon issue merge` | はい |
 | `held` | （始まり・終わり） | オーナーがマージするか決める | オーナー |  |  |
 | `held` | `waiting` | PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞く。その見回りで今の head の gate から） | 機械 | `andon issue merge` |  |
 | `fix` | （始まり・終わり） | 担当が直して doing に戻った | kanban の CLI | `kanban start` |  |
 | `needs-human` | （始まり・終わり） | オーナーが答えた | オーナー |  |  |
-| `needs-human` | （始まり・終わり） | 担当が doing に戻った（Chief of Staff が rebase か直しを頼み、担当が kanban start。gate の問いは開いたまま残る。担当の andon issue submit は前の head の問いを数えずに通し、次の review の行の gate が今の head で決めたとき〈wait と判定できないときを除く〉に merge が閉じる。gate が判定できずに出した問いは、どの head の問いか読めないので submit が数え、閉じない） | kanban の CLI | `kanban start` |  |
+| `needs-human` | （始まり・終わり） | 担当が doing に戻った（Chief of Staff が rebase か直しを頼み、担当が kanban start。gate の問いは開いたまま残る。担当の andon issue submit は前の head の問いと gate が判定できずに出した問いを数えずに通し、次の review の行の gate が今の head で決めたとき〈wait と判定できないときを除く〉に merge が閉じる。判定できずに出した問いは、今の review の行に入るより前（kanban の履歴の行の順）に出たものを閉じる） | kanban の CLI | `kanban start` |  |
 | `needs-human` | `waiting` | PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞き、前の head の gate の問いを閉じる。その見回りで今の head の gate から） | 機械 | `andon issue merge` |  |
 | `behind` | `waiting` | PR の head が判定した head から動いた（merge が課題ごとに1分に1回だけ聞く。その見回りで今の head の gate から） | 機械 | `andon issue merge` |  |
 | `behind` | `waiting` | 前の課題が kanban で done になり、PR が open（同じ head で 1 回だけ。前の課題が main に入っていれば gate は載せ替えを頼む fix を、マージされずに終わっていれば 1 行目を替えた behind を決める。ADR-0067 決めたこと 12・14） | 機械 | `andon issue merge` |  |
