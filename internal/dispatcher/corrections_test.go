@@ -156,7 +156,7 @@ func TestHumanCommits(t *testing.T) {
 }
 
 func TestCorrectionsLine(t *testing.T) {
-	got := line(Notification{Issue: "A-1", Kind: "corrections", Detail: map[string]any{"error": "2 回打って失敗: HTTP 502"}})
+	got := line(Notification{Issue: "A-1", Kind: "corrections", Detail: contract.CorrectionsDetail{Error: "2 回打って失敗: HTTP 502"}})
 	want := "A-1 corrections: オーナーの手直しを集められなかった（2 回打って失敗: HTTP 502）。corrections.json は書いていない"
 	if got != want {
 		t.Errorf("line =\n %s\nwant\n %s", got, want)

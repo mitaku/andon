@@ -81,18 +81,18 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 			r.OverLimit = limit
 		}
 		p.logf("%s のレビュアーを起動しない: %s", id, why)
-		p.notify(id, "report", map[string]any{"report": p.reportPath(id)})
+		p.notify(id, "report", contract.ReportDetail{Report: p.reportPath(id)})
 	case why != "":
 		r.Failed = why
 		r.Attempts++
 		p.logf("%s のレビュアーを起動しそこねた（%d 回目。次の見回りで続きから）: %s", id, r.Attempts, why)
 		if r.Attempts == retryReport {
-			p.notify(id, "report", map[string]any{"report": p.reportPath(id)})
+			p.notify(id, "report", contract.ReportDetail{Report: p.reportPath(id)})
 		}
 	default:
 		r.Started, r.Failed = true, ""
 		p.logf("%s のレビュー（%d 回目）を %s（%s）で起動した", id, r.Round, r.ReviewerIssue, r.Address)
-		p.notify(id, "review-requested", map[string]any{"round": r.Round, "reviewer": p.settings(t).Reviewer, "reviewer_issue": r.ReviewerIssue})
+		p.notify(id, "review-requested", contract.ReviewRequestedDetail{Round: r.Round, Reviewer: p.settings(t).Reviewer, ReviewerIssue: r.ReviewerIssue})
 	}
 	p.st.Reviewers[key] = r
 }
@@ -653,8 +653,8 @@ func (p *project) merge(t ledger.Issue) {
 		g := f
 		g.AutoMerge = n.Kind == "gate" && res.Auto
 		p.put(Notification{At: now(), Project: p.l.Slug, Issue: id, Kind: n.Kind, Detail: n.Detail}, g)
-		if n.Kind == "asked" {
-			p.markAsked(id, n.Detail["n"])
+		if d, ok := n.Detail.(contract.AskedDetail); ok && n.Kind == "asked" {
+			p.markAsked(id, d.N)
 		}
 	}
 }

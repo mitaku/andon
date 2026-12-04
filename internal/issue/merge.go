@@ -209,13 +209,13 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			if w.Prev != "" {
 				w.Prev, w.PrevFails = "", prevFails+1
 				if w.PrevFails == prevTries {
-					res.Notify = append(res.Notify, contract.Notice{Kind: "gate", Detail: map[string]any{"decision": "behind",
-						"reasons": []string{PrevUnreadReason(prev), "gate が判定できない: " + why}}})
+					res.Notify = append(res.Notify, contract.Notice{Kind: "gate", Detail: contract.GateDetail{Decision: "behind",
+						Reasons: []string{PrevUnreadReason(prev), "gate が判定できない: " + why}}})
 				}
 				return &w
 			}
 			res.Notify = append(res.Notify, contract.Notice{Kind: "gate",
-				Detail: map[string]any{"decision": "behind", "reasons": []string{gate.BehindReason(prev), "gate が判定できない: " + why}}})
+				Detail: contract.GateDetail{Decision: "behind", Reasons: []string{gate.BehindReason(prev), "gate が判定できない: " + why}}})
 			return &w
 		}
 		w.Decision, res.State = "needs_human", "needs_human"
@@ -237,7 +237,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		res.Auto = gr.Decision == "approve" && c.autoMerge(rows, gr.Delegation.OK)
 		if gr.CarriedFrom == "" {
 			res.Notify = append(res.Notify, contract.Notice{Kind: "gate",
-				Detail: map[string]any{"decision": gr.Decision, "reasons": nonNil(gr.Reasons), "record": record}})
+				Detail: contract.GateDetail{Decision: gr.Decision, Reasons: nonNil(gr.Reasons), Record: record}})
 		} else {
 			res.Log = append(res.Log, fmt.Sprintf("%s の gate は取り込みの形の head %s で前の判定（%s）を引き継いだ（報告の commit %s）。問いも知らせも足さない",
 				c.id, short12(gr.Head), gr.Decision, short12(gr.CarriedFrom)))
@@ -784,7 +784,7 @@ func (c *ctx) sendFix(gr gateResult, record string, res *contract.Merge) {
 	agent := c.issue.Str("agent")
 	if agent == "" {
 		res.Log = append(res.Log, fmt.Sprintf("%s の gate が fix だが担当（agent）がいない（Chief of Staff に届ける）", c.id))
-		c.markGate(res, "no_agent", true)
+		c.markGate(res, func(d *contract.GateDetail) { d.NoAgent = true })
 		return
 	}
 	msg := fmt.Sprintf("%s（%s）: gate が fix を返した。理由: %s。", c.id, short(c.issue.Str("title")), strings.Join(gr.Reasons, "／"))
@@ -804,18 +804,21 @@ func (c *ctx) sendFix(gr gateResult, record string, res *contract.Merge) {
 	// 先頭に送り手の印を置く（端末の外から送るので hc の包みが付かない。spawn.Mark）
 	if out, err := exec.Command("hc", "send", agent, spawn.Mark(spawn.FromGate, msg)).CombinedOutput(); err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の担当 %s に fix を送れない（Chief of Staff に届ける）: %v %s", c.id, agent, err, firstLine(string(out))))
-		c.markGate(res, "unsent", agent)
+		c.markGate(res, func(d *contract.GateDetail) { d.Unsent = agent })
 	}
 }
 
-func (c *ctx) markGate(res *contract.Merge, key string, v any) {
+func (c *ctx) markGate(res *contract.Merge, mark func(*contract.GateDetail)) {
 	for i := len(res.Notify) - 1; i >= 0; i-- {
 		if res.Notify[i].Kind == "gate" {
-			res.Notify[i].Detail[key] = v
+			if d, ok := res.Notify[i].Detail.(contract.GateDetail); ok {
+				mark(&d)
+				res.Notify[i].Detail = d
+			}
 			return
 		}
 	}
-	res.Notify = append(res.Notify, contract.Notice{Kind: "report", Detail: map[string]any{"report": filepath.Join(c.l.Dir, "issues", c.id, "report.md")}})
+	res.Notify = append(res.Notify, contract.Notice{Kind: "report", Detail: contract.ReportDetail{Report: filepath.Join(c.l.Dir, "issues", c.id, "report.md")}})
 }
 
 // approveNext は approve のあと、呼び手が merge の記録に何を書くか。
@@ -947,7 +950,7 @@ func (c *ctx) approve(rep *contract.Report, gr gateResult, record string, w *con
 			Facts: []string{why, "PR " + rep.PR}, From: "gate",
 			Options: []contract.Option{{Label: "Chief of Staff が理由を読んで andon issue finish する", Pick: ptr(true)}, {Label: "オーナーが片付ける"}}})
 	}
-	res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: map[string]any{"pr": rep.PR, "sha": view.MergeCommit.Oid}})
+	res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: contract.MergedDetail{PR: rep.PR, Sha: view.MergeCommit.Oid}})
 	return approveDone
 }
 
@@ -976,7 +979,7 @@ func (c *ctx) askGate(res *contract.Merge, q contract.Question) {
 	}
 	var n int
 	fmt.Sscan(m[1], &n) //nolint:errcheck // askedRe が 1 から始まる数字だけを取る
-	res.Notify = append(res.Notify, contract.Notice{Kind: "asked", Detail: map[string]any{"n": n, "kind": q.Kind, "question": q.Question}})
+	res.Notify = append(res.Notify, contract.Notice{Kind: "asked", Detail: contract.AskedDetail{N: n, Kind: q.Kind, Question: q.Question}})
 }
 
 // stillAuthorized はマージの直前に課題と履歴と委譲を読み直し、gate のときの認可がまだ効いているか。

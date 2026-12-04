@@ -146,7 +146,7 @@ func (c *ctx) settleOne(w contract.Settled, rec map[string]contract.Settled, res
 				break
 			}
 			if w.State != "CLOSED" {
-				res.Notify = append(res.Notify, contract.Notice{Kind: "closed", Detail: map[string]any{"pr": rep.PR}})
+				res.Notify = append(res.Notify, contract.Notice{Kind: "closed", Detail: contract.ClosedDetail{PR: rep.PR}})
 			}
 			w.State = state
 			res.State = "closed"
@@ -184,7 +184,7 @@ func (c *ctx) settleOne(w contract.Settled, rec map[string]contract.Settled, res
 		why := fmt.Sprintf("PR が既定の branch でない base（%s）にマージされた。main に入っていないので片付けない（Chief of Staff が、前の課題の PR にまとめて進めるかを決め、入ったら andon issue finish で片付ける）", w.Base)
 		res.State = "held"
 		if why != w.Held {
-			res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: map[string]any{"pr": w.PR, "sha": w.Sha, "by": "person", "held": why}})
+			res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: contract.MergedDetail{PR: w.PR, Sha: w.Sha, By: "person", Held: why}})
 			w.Held = why
 		}
 		return &w, nil
@@ -197,13 +197,13 @@ func (c *ctx) settleOne(w contract.Settled, rec map[string]contract.Settled, res
 	if why := c.closeAndFinish(w.PR, stderr); why != "" {
 		res.State = "held"
 		if why != readOld(w.Held) {
-			res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: map[string]any{"pr": w.PR, "sha": w.Sha, "by": "person", "held": why}})
+			res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: contract.MergedDetail{PR: w.PR, Sha: w.Sha, By: "person", Held: why}})
 			w.Held = why
 		}
 		return &w, nil
 	}
 	res.State = "finished"
-	res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: map[string]any{"pr": w.PR, "sha": w.Sha, "by": "person"}})
+	res.Notify = append(res.Notify, contract.Notice{Kind: "merged", Detail: contract.MergedDetail{PR: w.PR, Sha: w.Sha, By: "person"}})
 	return nil, nil
 }
 

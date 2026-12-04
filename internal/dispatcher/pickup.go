@@ -157,10 +157,10 @@ func (p *project) logRow(line []byte, by string, pos int64) bool {
 	}
 	switch {
 	case c["report"] == "write" || c["report"] == "append":
-		p.notify(id, "report", map[string]any{"report": p.reportPath(id)})
+		p.notify(id, "report", contract.ReportDetail{Report: p.reportPath(id)})
 	case c["question"] != nil && c["status"] == "open":
 		if r.By == ledger.DispatcherBy {
-			if k := askedKey(id, c["question"]); p.st.Asked[k] {
+			if k := askedKey(id, questionN(c["question"])); p.st.Asked[k] {
 				delete(p.st.Asked, k)
 				return true
 			}
@@ -175,15 +175,15 @@ func (p *project) logRow(line []byte, by string, pos int64) bool {
 	case c["status"] == "review":
 		rep, err := contract.ReadReport(filepath.Join(p.l.Library(id), "report.json"))
 		if err == nil && rep.PR != "" {
-			p.notify(id, "review", map[string]any{"report": p.reportPath(id), "pr": rep.PR})
+			p.notify(id, "review", contract.ReviewDetail{Report: p.reportPath(id), PR: rep.PR})
 		} else {
-			p.notify(id, "report", map[string]any{"report": p.reportPath(id)})
+			p.notify(id, "report", contract.ReportDetail{Report: p.reportPath(id)})
 		}
 	}
 	return true
 }
 
-func (p *project) markAsked(id string, n any) {
+func (p *project) markAsked(id string, n int) {
 	k := askedKey(id, n)
 	if k == "" {
 		return
@@ -194,29 +194,26 @@ func (p *project) markAsked(id string, n any) {
 	p.st.Asked[k] = true
 }
 
-func askedKey(id string, n any) string {
-	var i int
-	switch v := n.(type) {
-	case int:
-		i = v
-	case float64:
-		if v != float64(int(v)) {
-			return ""
-		}
-		i = int(v)
-	default:
+// askedKey は課題の問いの名前（<課題>#<n>）。n が 1 より小さければ空。
+func askedKey(id string, n int) string {
+	if n < 1 {
 		return ""
 	}
-	if i < 1 {
-		return ""
+	return id + "#" + strconv.Itoa(n)
+}
+
+// questionN は kanban の記録の行（JSON から読んだ map）の問いの番号。整数で 1 以上でなければ 0。
+func questionN(v any) int {
+	f, ok := v.(float64)
+	if !ok || f != float64(int(f)) || f < 1 {
+		return 0
 	}
-	return id + "#" + strconv.Itoa(i)
+	return int(f)
 }
 
 func (p *project) asked(id string, v any, pos int64) bool {
-	f, ok := v.(float64)
-	n := int(f)
-	if !ok || f != float64(n) || n < 1 {
+	n := questionN(v)
+	if n == 0 {
 		return true
 	}
 	b, err := os.ReadFile(filepath.Join(p.l.Library(id), "questions", strconv.Itoa(n)+".json"))
@@ -234,14 +231,13 @@ func (p *project) asked(id string, v any, pos int64) bool {
 		return true
 	}
 	p.st.LogHold = nil
-	p.notify(id, "asked", map[string]any{"n": n, "kind": q.Kind, "question": q.Question})
+	p.notify(id, "asked", contract.AskedDetail{N: n, Kind: q.Kind, Question: q.Question})
 	return true
 }
 
 func (p *project) answered(id string, v any, pos int64) bool {
-	f, ok := v.(float64)
-	n := int(f)
-	if !ok || f != float64(n) || n < 1 {
+	n := questionN(v)
+	if n == 0 {
 		return true
 	}
 	b, err := os.ReadFile(filepath.Join(p.l.Dir, "issues", id, "questions.yaml"))
@@ -273,7 +269,7 @@ func (p *project) answered(id string, v any, pos int64) bool {
 		p.logf("%s の問い %d の種類 %q が読めない（答えを知らせない）", id, n, kind)
 		return true
 	}
-	p.notify(id, "answered", map[string]any{"n": n, "kind": kind, "answer": qs[i].Answer})
+	p.notify(id, "answered", contract.AnsweredDetail{N: n, Kind: kind, Answer: qs[i].Answer})
 	return true
 }
 
@@ -307,18 +303,8 @@ func (p *project) readReady() {
 		if p.st.Ready == nil || slices.Contains(*p.st.Ready, id) {
 			continue
 		}
-		d := map[string]any{"title": t.Str("title")}
-		if r := t.Str("routine"); r != "" {
-			d["routine"] = r
-		}
 		gone, unsure := p.waitedGone(t)
-		if len(gone) > 0 {
-			d["abandoned"] = gone
-		}
-		if len(unsure) > 0 {
-			d["unchecked"] = unsure
-		}
-		p.notify(id, "ready", d)
+		p.notify(id, "ready", contract.ReadyDetail{Title: t.Str("title"), Routine: t.Str("routine"), Abandoned: gone, Unchecked: unsure})
 	}
 	p.st.Ready = &ids
 }
@@ -445,7 +431,7 @@ func moved(prev Moved, had bool, msg string, screen func() (string, error), nowM
 func Asking(rows []ledger.Row) map[string]bool {
 	last := map[string]string{}
 	for _, r := range rows {
-		k := askedKey(ledger.CanonID(r.ID), r.Change["question"])
+		k := askedKey(ledger.CanonID(r.ID), questionN(r.Change["question"]))
 		st, ok := r.Change["status"].(string)
 		if k == "" || !ok {
 			continue
@@ -557,7 +543,7 @@ func (p *project) watch(now time.Time, cos string) {
 			continue
 		}
 		if !p.st.Sent[k] && !p.first {
-			p.notify(id, v.Kind, map[string]any{"agent": agent, "status_ms": s.StatusMs})
+			p.notify(id, v.Kind, contract.TerminalDetail{Agent: agent, StatusMs: s.StatusMs})
 		}
 		sent[k] = true
 	}

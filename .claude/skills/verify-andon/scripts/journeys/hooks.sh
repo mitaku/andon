@@ -134,6 +134,47 @@ for c in 'git status' "grep -n 'pgrep -f' AGENTS.md"; do
   fi
 done
 
+# hk-old-news: 前のバージョンが書いた形の控え（detail を map で書いていたころの通知。見本は検証する commit の
+# internal/dispatcher/testdata/old-notifications.jsonl）を、当てた andon の Chief of Staff のフックが kind ごとの型で読み、
+# 前のバージョンが描いた <news> の文（同じ置き場の old-notifications.txt）と同じ行で届ける。控えの置き方は3つ:
+# 待ちの通知を Stop で届ける・前の turn に渡して確かめられていない通知を Stop で届け直す・待ちの通知を UserPromptSubmit で届ける。
+# 見本が無い commit では未確認
+td=$VERIFY_REPO/internal/dispatcher/testdata
+oldnews() { # oldnews <何で> <フック> <控えを作る jq の式（$ns が見本の配列）> <フックの入力>
+  mkdir -p "$HOME/.local/state/andon/dispatcher"
+  jq -s "$3" "$td/old-notifications.jsonl" >"$HOME/.local/state/andon/dispatcher/sample-site.json"
+  HC_TERMINAL_ID=tco step "hk-old-news: $1。前のバージョンの形の控えを持つ Chief of Staff のフック" "$2" <<<"$4"
+  # <news> の見出しと末尾の2行（NewsFoot と </news>）を除いた通知の行
+  local got want n raw
+  got=$(jq -r '.hookSpecificOutput.additionalContext // empty' "$tmp/step.out" 2>/dev/null | sed -n '/^<news project="sample-site">$/,/^<\/news>$/p' | sed '1d' | sed '$d' | sed '$d')
+  want=$(cat "$td/old-notifications.txt")
+  n=$(grep -c . <<<"$want")
+  # kind の型で読めなかった detail は、kind の文でなく「<id> <kind>: {…}」と JSON のまま描かれる
+  raw=$(grep -E '^[^ ]* [a-z-]+: [{]' <<<"$got" || true)
+  if [ -n "$raw" ]; then
+    fail "hk-old-news: $1。kind の型で読めず、detail の JSON のまま描いた通知がある"
+    sed 's/^/  | /' <<<"$raw"
+  elif [ "$got" = "$want" ]; then
+    ok "hk-old-news: $1。前のバージョンの形の通知 $n 件を、前のバージョンと同じ <news> の文で届けた"
+  else
+    fail "hk-old-news: $1。届けた <news> の文が、前のバージョンの文と違う（下の差分。< が当てた andon、> が前の文）"
+    diff <(printf '%s\n' "$got") <(printf '%s\n' "$want") | sed 's/^/  | /'
+  fi
+}
+if [ -s "$td/old-notifications.jsonl" ] && [ -s "$td/old-notifications.txt" ]; then
+  echo '{"state":"live","turn":3,"labels":{"role":"chief-of-staff","project":"sample-site"}}' >"$tmp/hc/tco.json"
+  oldnews "待ちの通知を Stop で届ける" "$stophook" '. as $ns | {reviewers: {}, pending: $ns}' \
+    '{"stop_hook_active":false,"session_id":"s-old","prompt_id":"p-old"}'
+  # 前の turn（p-prev）に渡して、その turn の終わりを見ていない通知は、別の turn の Stop で届け直す（drain の again）
+  oldnews "前の turn に渡した通知を Stop で届け直す" "$stophook" \
+    '. as $ns | {reviewers: {}, pending: [], hook: {terminal: "tco", via: "stop", session_id: "s-old", prompt_id: "p-prev", news: $ns}}' \
+    '{"stop_hook_active":false,"session_id":"s-old","prompt_id":"p-next"}'
+  oldnews "待ちの通知を UserPromptSubmit で届ける" "${VERIFY_PACKAGE:-/opt/andon}/hooks/user-prompt-submit" '. as $ns | {reviewers: {}, pending: $ns}' \
+    '{"session_id":"s-old","prompt_id":"p-prompt","prompt":"続けて"}'
+else
+  echo "note hk-old-news: 検証する commit に前のバージョンの通知の見本（$td/old-notifications.jsonl・.txt）が無い。hk-old-news は未確認"
+fi
+
 # hk-other-pass: 担当でも Chief of Staff でもない端末では、5本とも何も出さずに 0 で通す
 export HC_TERMINAL_ID=tx
 other=0

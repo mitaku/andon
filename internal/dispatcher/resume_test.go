@@ -101,7 +101,7 @@ func (f *resumeFixture) round() []string {
 func (f *resumeFixture) pending() []string {
 	var k []string
 	for _, n := range f.p.st.Pending {
-		k = append(k, n.Issue+":"+n.Kind+":"+n.Detail["agent"].(string))
+		k = append(k, n.Issue+":"+n.Kind+":"+jsonDetail(n.Detail)["agent"].(string))
 	}
 	return k
 }
@@ -154,7 +154,7 @@ func TestResumeOnceThenFinished(t *testing.T) {
 	if p := f.pending(); len(p) != 0 {
 		t.Fatalf("resume で起動したのに知らせた: %q", p)
 	}
-	if r := f.recorded(); len(r) != 1 || r[0].Issue != "S-7" || r[0].Detail["agent"] != "t43" || r[0].Detail["from"] != "t42" {
+	if r := f.recorded(); len(r) != 1 || r[0].Issue != "S-7" || jsonDetail(r[0].Detail)["agent"] != "t43" || jsonDetail(r[0].Detail)["from"] != "t42" {
 		t.Fatalf("記録だけの resumed が無い・形が違う: %+v", r)
 	}
 	if r := f.p.st.Resumed["S-7"]; r != (Resumed{From: "t42", Agent: "t43"}) {

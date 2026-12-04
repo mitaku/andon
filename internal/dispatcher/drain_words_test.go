@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"andon/internal/contract"
 )
 
 func wordsEnv(t *testing.T) {
@@ -105,7 +107,7 @@ func TestDrainOwnerWordsWithLockAndNews(t *testing.T) {
 		t.Fatalf("lock が取れないと言い換えを渡さない: %q", got)
 	}
 	st, _, _ := LoadState("demo")
-	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: "demo", Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: "demo", Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 	if err := st.Save("demo"); err != nil {
 		t.Fatal(err)
 	}

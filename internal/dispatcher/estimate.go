@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 )
 
@@ -66,16 +67,14 @@ func (p *project) estimate(now time.Time, cos string) {
 			continue
 		}
 		ratio := worked.Minutes() / float64(est)
-		detail := map[string]any{
-			"estimate":         v,
-			"estimate_minutes": est,
-			"worked_minutes":   int(worked.Minutes()),
-			"ratio":            math.Round(ratio*100) / 100,
-			"stage":            top,
-		}
 		_, from, _ := ledger.Stacked(p.rows, t, cos)
-		if s := signs(t.Str("worktree"), from, est, now); len(s) > 0 {
-			detail["sign"] = s
+		detail := contract.EstimateDetail{
+			Estimate:        v,
+			EstimateMinutes: est,
+			WorkedMinutes:   int(worked.Minutes()),
+			Ratio:           math.Round(ratio*100) / 100,
+			Stage:           top,
+			Sign:            signs(t.Str("worktree"), from, est, now),
 		}
 		p.notify(id, "estimate", detail)
 	}

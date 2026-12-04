@@ -3298,6 +3298,31 @@ EOF
   grep -qF 'FAIL hk-stop-bg: 自分の端末の作られた時刻が読めないときの裏の Bash なのに block が出ない' <<<"$jout" || die "hooks: 自分の端末の時刻が読めないのに裏の Bash を待つフックで hk-stop-bg が落ちない（照らす条件 hk-stop-bg 13。$jrc）: $jout"
   rm -f "$c/pkg/hooks/stop"
   ok "verify-andon: hooks の hk-stop-bg は、待つ4種のどれかを止めるフックと、終わったか数えない9種のどれかを通すフックでは ok にならない"
+
+  scene
+  # hk-old-news（hooks）: 段は当てたパッケージの hooks/stop と hooks/user-prompt-submit を Chief of Staff の端末から打ち、前のバージョンの形の控えから
+  # 届けた <news> の行を、前のバージョンの文（internal/dispatcher/testdata/old-notifications.txt）と照らす。偽のパッケージに、この木の andon の
+  # drain を呼ぶフックを置き、照らす条件ごとに1つだけ崩す
+  hkold() { # hkold <stop の本文> <user-prompt-submit の本文>
+    printf '#!/bin/sh\n%s\n' "$2" >"$c/pkg/hooks/user-prompt-submit"; chmod +x "$c/pkg/hooks/user-prompt-submit"
+    hkstop "$1"
+  }
+  hkdrain='andon dispatcher drain 2>/dev/null'
+  hkold "$hkdrain" 'andon dispatcher drain --context 2>/dev/null'
+  grep -qF 'ok   hk-old-news: 待ちの通知を Stop で届ける。前のバージョンの形の通知 33 件を' <<<"$jout" \
+    && grep -qF 'ok   hk-old-news: 前の turn に渡した通知を Stop で届け直す。前のバージョンの形の通知 33 件を' <<<"$jout" \
+    && grep -qF 'ok   hk-old-news: 待ちの通知を UserPromptSubmit で届ける。前のバージョンの形の通知 33 件を' <<<"$jout" \
+    && ! grep -q '^FAIL hk-old-news' <<<"$jout" || die "hooks: この木の drain を呼ぶフックで hk-old-news が3つとも ok にならない（$jrc）: $jout"
+  hkold "$hkdrain | jq -c '.hookSpecificOutput.additionalContext |= sub(\"S-0002 asked: 問い 1（line）\"; \"S-0002 asked: {n: 1, kind: line}\")'" 'andon dispatcher drain --context 2>/dev/null'
+  grep -qF 'FAIL hk-old-news: 待ちの通知を Stop で届ける。kind の型で読めず、detail の JSON のまま描いた通知がある' <<<"$jout" || die "hooks: 問いの通知を JSON のまま描くフックで hk-old-news が落ちない（照らす条件 hk-old-news 1。$jrc）: $jout"
+  hkold "$hkdrain | jq -c '.hookSpecificOutput.additionalContext |= sub(\"S-0002 asked: 問い 1（line）\"; \"S-0002 asked: 問い 1（users）\")'" 'andon dispatcher drain --context 2>/dev/null'
+  grep -qF 'FAIL hk-old-news: 待ちの通知を Stop で届ける。届けた <news> の文が、前のバージョンの文と違う' <<<"$jout" || die "hooks: 問いの種類を違えて描くフックで hk-old-news が落ちない（照らす条件 hk-old-news 2。$jrc）: $jout"
+  hkold "in=\$(cat); case \"\$in\" in *p-next*) exit 0 ;; esac; printf '%s' \"\$in\" | $hkdrain" 'andon dispatcher drain --context 2>/dev/null'
+  grep -qF 'FAIL hk-old-news: 前の turn に渡した通知を Stop で届け直す。届けた <news> の文が、前のバージョンの文と違う' <<<"$jout" || die "hooks: 前の turn の通知を届け直さないフックで hk-old-news が落ちない（照らす条件 hk-old-news 3。$jrc）: $jout"
+  hkold "$hkdrain" 'exit 0'
+  grep -qF 'FAIL hk-old-news: 待ちの通知を UserPromptSubmit で届ける。届けた <news> の文が、前のバージョンの文と違う' <<<"$jout" || die "hooks: UserPromptSubmit で届けないフックで hk-old-news が落ちない（照らす条件 hk-old-news 4。$jrc）: $jout"
+  rm -f "$c/pkg/hooks/stop" "$c/pkg/hooks/user-prompt-submit"
+  ok "verify-andon: hooks の hk-old-news は、detail を JSON のまま描く・文を違える・前の turn の通知を届け直さない・UserPromptSubmit で届けないフックでは ok にならない"
   trap - DEBUG
   live=true
   if [ -n "$only" ]; then

@@ -29,6 +29,12 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
   - 見るファイル: `package/hooks/pre-tool-use`
 - `hk-pre-pass` ふつうの Bash の呼び出しと、`'pgrep -f'` を引数の文字列に含むだけの呼び出しは、PreToolUse が何も出さずに通す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/pre-tool-use`
+- `hk-old-news` 前のバージョンが書いた形の控え（detail を map で書いていたころの通知。schema の kind を全部持つ見本）を、当てた andon の Chief of Staff の Stop フックが kind ごとの型で読み、前のバージョンが描いたのと同じ `<news>` の文で届ける。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/dispatcher/drain.go`、`internal/dispatcher/news.go`、`internal/dispatcher/state.go`、`internal/contract/detail.go`、`package/hooks/stop`
+  - 照らす条件 1: `internal/contract/detail.go` の `DecodeDetail`。前のバージョンが書いた detail を kind の型で読み、detail の JSON のまま描かない
+  - 照らす条件 2: `internal/dispatcher/news.go` の `line`。kind ごとの文を、前のバージョンが描いた文と同じに描く
+  - 照らす条件 3: `internal/dispatcher/drain.go` の `drain`。前の turn に渡して確かめられていない通知を、別の turn の Stop で届け直す
+  - 照らす条件 4: `internal/dispatcher/drain.go` の `drain`。待ちの通知を UserPromptSubmit（`--context`）でも同じ文で届ける
 - `hk-other-pass` ラベルの無い端末では5本とも何も出さずに 0 で通す。見る道: 検証の担当だけ。
   - 見るファイル: `package/hooks/`、`internal/dispatcher/drain.go`、`internal/dispatcher/wait.go`、`internal/dispatcher/rewake.go`、`internal/issue/stopcheck.go`
 - `hk-cos-news` turn 中の通知が、Chief of Staff の Stop で続きの turn として届く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -59,6 +65,7 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
 - **通す。** `kanban report` のあとに同じ hook を打つ。出力が空で、`ok   hk-stop-pass` が見えれば動いた。
 - **Bash の呼び出しを止める。** `/opt/andon/hooks/pre-tool-use` に、Claude Code と同じ形の `{"tool_name":"Bash","tool_input":{"command":"…"}}` を渡す。`pgrep -f` で待つループでは出力の `hookSpecificOutput.permissionDecision` が `deny` で、`ok   hk-pre-deny` が見えれば動いた。
 - **Bash の呼び出しを通す。** 同じ hook に `git status` と `grep -n 'pgrep -f' AGENTS.md` を渡す。どちらも出力が空で終了コード 0、`ok   hk-pre-pass` が見えれば動いた。
+- **前のバージョンの控えから届ける（`hk-old-news`）。** 検証する commit の `internal/dispatcher/testdata/old-notifications.jsonl`（前のバージョンが書いた形の通知）を切り離した控えの待ちに置き、偽の hc でラベル `role=chief-of-staff`・`project=sample-site` を持つ端末 `tco` から `/opt/andon/hooks/stop` を打つ。同じ見本を前の turn に渡して確かめられていない通知（控えの `hook.news`）に置いて別の turn の Stop で届け直す形と、待ちに置いて `/opt/andon/hooks/user-prompt-submit` で届ける形でも打つ。3つとも出力の `<news>` の通知の行が、同じ置き場の `old-notifications.txt`（前のバージョンが描いた文）と全部同じで、`ok   hk-old-news` の3行が見えれば動いた。違えば差分が出る。見本の無い commit では `note hk-old-news` が出て未確認になる。
 - **素通りする。** ラベルの無い端末 `tx` で5本を打つ。5本とも出力が空で終了コード 0、`ok   hk-other-pass` が見えれば動いた。
 - **Chief of Staff に届く（`hk-cos-news`）。** 検証の担当は報告の `## Next` に「試しの課題を1件起動し、Chief of Staff の長めの turn の間に報告させる」と書く。起動したあと `hc read <Chief of Staff の address>` で、turn の終わりに次の turn が自動で始まり `<news>` を読んだことを確かめる。
 - **待ち役と Esc（`hk-wait`・`hk-esc`）。** オーナーが見る。報告の `acceptance[]` に `manual` と書き、見る場所は `docs/operate.md` の「12. 実測する」の表。
@@ -70,6 +77,9 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
 - `internal/dispatcher/drain.go`
 - `internal/dispatcher/wait.go`
 - `internal/dispatcher/rewake.go`
+- `internal/dispatcher/news.go`
+- `internal/dispatcher/state.go`
+- `internal/contract/detail.go`
 - `internal/boot/`
 - `package/settings.json`
 

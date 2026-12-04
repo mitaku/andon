@@ -122,15 +122,15 @@ func TestLastReport(t *testing.T) {
 
 func TestStatePushReplacesSameEvent(t *testing.T) {
 	s := &State{Pending: []Notification{}}
-	s.Push(Notification{Issue: "D-1", Kind: "gate", Detail: map[string]any{"decision": "fix"}})
+	s.Push(Notification{Issue: "D-1", Kind: "gate", Detail: contract.GateDetail{Decision: "fix"}})
 	s.Push(Notification{Issue: "D-2", Kind: "gate"})
 	s.Push(Notification{Issue: "D-1", Kind: "review-requested"})
-	s.Push(Notification{Issue: "D-1", Kind: "gate", Detail: map[string]any{"decision": "approve"}})
+	s.Push(Notification{Issue: "D-1", Kind: "gate", Detail: contract.GateDetail{Decision: "approve"}})
 	if len(s.Pending) != 3 {
 		t.Fatalf("len = %d, want 3: %+v", len(s.Pending), s.Pending)
 	}
 	last := s.Pending[2]
-	if last.Issue != "D-1" || last.Kind != "gate" || last.Detail["decision"] != "approve" {
+	if last.Issue != "D-1" || last.Kind != "gate" || jsonDetail(last.Detail)["decision"] != "approve" {
 		t.Errorf("同じ task と kind が新しい1件に置き換わっていない: %+v", s.Pending)
 	}
 }

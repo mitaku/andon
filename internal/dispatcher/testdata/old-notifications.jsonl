@@ -1,0 +1,33 @@
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"report","detail":{"report":"/w/kanban/issues/S-0001/report.md"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"review","detail":{"pr":"https://github.com/example/app/pull/7","report":"/w/kanban/issues/S-0001/report.md"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"asked","detail":{"kind":"users","n":2,"question":"CSV だけでよいか"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"answered","detail":{"answer":"CSV だけ","kind":"users","n":2}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"ready","detail":{"title":"続き"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0003","kind":"ready","detail":{"abandoned":["S-0011","S-0012"],"routine":"nightly","title":"続き","unchecked":["S-0021"]}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"review-requested","detail":{"reviewer":"codex-review","reviewer_issue":"S-0001-r1","round":1}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"gate","detail":{"decision":"fix","reasons":["Must fix 以上が 1 件"],"record":"/w/kanban/issues/S-0001/library/gate/9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08.json","unsent":"t7"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"gate","detail":{"decision":"fix","no_agent":true,"reasons":["Must fix 以上が 1 件","checks が落ちた"],"record":"/w/kanban/issues/S-0001/library/gate/9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08.json"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0003","kind":"gate","detail":{"decision":"behind","reasons":["前の課題 S-0002 の PR がまだマージされていない","gate が判定できない: gh が落ちた"]}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0004","kind":"gate","detail":{"decision":"approve","reasons":[],"record":"/w/kanban/issues/S-0001/library/gate/9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08.json"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"merged","detail":{"pr":"https://github.com/example/app/pull/7","sha":"9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"merged","detail":{"by":"person","pr":"https://github.com/example/app/pull/7","sha":"9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0003","kind":"merged","detail":{"by":"person","held":"gate の外の問いが開いている: S-0003#1","pr":"https://github.com/example/app/pull/7","sha":"9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"closed","detail":{"pr":"https://github.com/example/app/pull/7"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"hold","detail":{"reason":"S-0002"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"impact","detail":{"error":"3 回打って失敗: exit status 1","pr":"https://github.com/example/app/pull/7"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"impact","detail":{"issues":[{"brief_refs":["docs/a.md"],"conflict":true,"issue":"S-0004","overlap":["internal/a.go","internal/b.go"]}],"pr":"https://github.com/example/app/pull/7","sha":"9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0003","kind":"impact","detail":{"issues":[{"brief_refs":[],"checks_moved":[".github/workflows/go.yml"],"conflict":false,"issue":"S-0005","overlap":[]},{"brief_refs":[],"checks_moved":[],"conflict":false,"error":"branch sample-site/S-0006 が読めない","issue":"S-0006","overlap":[]}],"pr":"https://github.com/example/app/pull/7","reserve_update":true,"sha":"9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"corrections","detail":{"error":"2 回打って失敗: HTTP 502"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"signal","detail":{"key":"github-ci:example/app:go","source":"github-ci","title":"go が main で落ちた","url":"https://github.com/example/app/actions/runs/1","weight":"now"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"signal","detail":{"key":"github-ci:example/app:tests","release":"9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08","source":"github-ci","title":"tests が main で落ちた","url":"https://github.com/example/app/actions/runs/2","weight":"later"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"stalled","detail":{"agent":"t9","status_ms":1794357000000}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"blocked","detail":{"agent":"t10","status_ms":1794357000000}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0003","kind":"error","detail":{"agent":"t11","status_ms":1794357000000}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0004","kind":"finished","detail":{"agent":"t12","status_ms":1794357000000}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"resumed","detail":{"agent":"t13","from":"t9"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0001","kind":"estimate","detail":{"estimate":"small","estimate_minutes":30,"ratio":1.03,"stage":1,"worked_minutes":31}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"estimate","detail":{"estimate":"medium","estimate_minutes":60,"ratio":2.5,"sign":["no-commit","large-diff"],"stage":2,"worked_minutes":150}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"memory","detail":{"count":120,"line":100}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"idle","detail":{"fired":["triage"],"free":2,"lint":3,"unstarted":["S-0001"]}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","kind":"version","detail":{"count":50,"line":50,"repo":"example.com/sample/site","tag":"v0.0.40"}}
+{"at":"2026-11-11T01:00:00Z","project":"sample-site","issue":"S-0002","kind":"asked","detail":{"kind":"line","n":1,"question":"本番のデータを消してよいか"}}

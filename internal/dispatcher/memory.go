@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"andon/internal/contract"
 	"andon/internal/triage"
 )
 
@@ -88,7 +89,7 @@ func (p *project) memory() {
 	}
 	p.memoryOver = &over
 	if over {
-		p.notify("", "memory", map[string]any{"count": len(files), "line": memoryLine})
+		p.notify("", "memory", contract.MemoryDetail{Count: len(files), Line: memoryLine})
 	}
 }
 

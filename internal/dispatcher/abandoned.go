@@ -141,17 +141,10 @@ func (p *project) mergedState(id string) string {
 	return mergedUnsure
 }
 
-func idList(v any) []string {
+func idList(ids []string) []string {
 	var out []string
-	switch x := v.(type) {
-	case []string:
-		for _, s := range x {
-			out = append(out, clean(s, 40))
-		}
-	case []any:
-		for _, s := range x {
-			out = append(out, clean(s, 40))
-		}
+	for _, s := range ids {
+		out = append(out, clean(s, 40))
 	}
 	return out
 }

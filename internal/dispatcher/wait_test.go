@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"andon/internal/contract"
 )
 
 func waitFixture(t *testing.T) *retryFixture {
@@ -33,7 +35,7 @@ func (f *retryFixture) pending(n int) {
 	f.t.Helper()
 	f.p.st.Pending = nil
 	for i := 0; i < n; i++ {
-		f.p.st.Pending = append(f.p.st.Pending, Notification{At: "2026-11-11T00:00:00Z", Project: "sample-site", Issue: fmt.Sprintf("S-%d", i+1), Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}})
+		f.p.st.Pending = append(f.p.st.Pending, Notification{At: "2026-11-11T00:00:00Z", Project: "sample-site", Issue: fmt.Sprintf("S-%d", i+1), Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}})
 	}
 	if f.p.st.Pending == nil {
 		f.p.st.Pending = []Notification{}
@@ -218,7 +220,7 @@ func TestPatrolDoesNotSendToChief(t *testing.T) {
 		t.Fatal("待ち役が起動しない")
 	}
 	f.cos("idle")
-	f.p.st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: "sample-site", Issue: "S-9", Kind: "report", Detail: map[string]any{"report": "/w/kanban/issues/X/report.md"}}}
+	f.p.st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: "sample-site", Issue: "S-9", Kind: "report", Detail: contract.ReportDetail{Report: "/w/kanban/issues/X/report.md"}}}
 	f.log.Reset()
 	f.p.unwaited("t1")
 	if strings.Contains(f.log.String(), "待ち役がいない") {
@@ -302,7 +304,7 @@ func TestPassLogsUnwaited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: "sample-site", Issue: "S-1", Kind: "report", Detail: map[string]any{"report": "/r.md"}}}
+	st.Pending = []Notification{{At: "2026-11-11T00:00:00Z", Project: "sample-site", Issue: "S-1", Kind: "report", Detail: contract.ReportDetail{Report: "/r.md"}}}
 	if err := st.Save("sample-site"); err != nil {
 		t.Fatal(err)
 	}

@@ -54,7 +54,7 @@ func TestAnsweredFromPane(t *testing.T) {
 
 	questions("answered", "open", "open")
 	got := pass(`{"at":"2026-11-21T00:01:00Z","by":"owner","id":"S-0030","change":{"question":1,"status":"answered"}}`)
-	if len(got) != 1 || got[0].Issue != "S-0030" || fmt.Sprint(got[0].Detail["n"]) != "1" || got[0].Detail["kind"] != "users" || got[0].Detail["answer"] != "CSV だけ" {
+	if len(got) != 1 || got[0].Issue != "S-0030" || fmt.Sprint(jsonDetail(got[0].Detail)["n"]) != "1" || jsonDetail(got[0].Detail)["kind"] != "users" || jsonDetail(got[0].Detail)["answer"] != "CSV だけ" {
 		t.Fatalf("ペインの答えの通知 = %+v（S-0030 の問い 1・users・「CSV だけ」の1件のはず）", got)
 	}
 	if _, err := contract.Encode(contract.SchemaNotification, got[0]); err != nil {
@@ -69,7 +69,7 @@ func TestAnsweredFromPane(t *testing.T) {
 		`{"at":"2026-11-21T00:02:00Z","by":"terminal:t51","id":"S-0030","change":{"question":2,"status":"answered"}}`,
 		`{"at":"2026-11-21T00:02:01Z","by":"terminal:dispatcher","id":"S-0030","change":{"question":3,"status":"answered"}}`,
 		`{"at":"2026-11-21T00:02:02Z","by":"terminal:t7","id":"S-0030","change":{"question":3,"status":"answered"}}`)
-	if len(got) != 1 || fmt.Sprint(got[0].Detail["n"]) != "1" {
+	if len(got) != 1 || fmt.Sprint(jsonDetail(got[0].Detail)["n"]) != "1" {
 		t.Fatalf("端末の中で書いた答えも通知にした: %+v（問い 1 の1件のまま）", got)
 	}
 
@@ -103,7 +103,7 @@ func TestAnsweredFromPane(t *testing.T) {
 		t.Fatalf("読めない questions.yaml から通知を積んだ: %+v", got)
 	}
 	questions("answered", "open", "open")
-	if got = pass(); len(got) != 1 || fmt.Sprint(got[0].Detail["n"]) != "1" {
+	if got = pass(); len(got) != 1 || fmt.Sprint(jsonDetail(got[0].Detail)["n"]) != "1" {
 		t.Fatalf("1回目に読めなかった答えを、次の巡で読めたのに積まない: %+v", got)
 	}
 	st, _, _ = LoadState(slug)

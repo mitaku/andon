@@ -74,7 +74,7 @@ func TestMemoryOncePerCell(t *testing.T) {
 			for _, n := range st.Pending {
 				if n.Kind == "memory" {
 					got[slug]++
-					if n.Issue != "" || fmt.Sprint(n.Detail["line"]) != fmt.Sprint(memoryLine) || fmt.Sprint(n.Detail["count"]) != fmt.Sprint(memoryLine+1) {
+					if n.Issue != "" || fmt.Sprint(jsonDetail(n.Detail)["line"]) != fmt.Sprint(memoryLine) || fmt.Sprint(jsonDetail(n.Detail)["count"]) != fmt.Sprint(memoryLine+1) {
 						t.Errorf("memory の形が違う: %+v", n)
 					}
 				}

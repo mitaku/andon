@@ -3,15 +3,17 @@ package dispatcher
 import (
 	"strings"
 	"testing"
+
+	"andon/internal/contract"
 )
 
 // 留守の間は積んだ数を置き換えの前の数で数え、asked は問いの n ごとに別に積む（ADR-0017 決めたこと 8 の (b)(d)）。
 func TestPushAwayCountsAndAskedPerN(t *testing.T) {
 	st := &State{Pending: []Notification{}, Away: &Away{Since: "2026-11-12T00:00:00Z"}}
-	st.Push(Notification{Issue: "A-0001", Kind: "asked", Detail: map[string]any{"n": 1}})
-	st.Push(Notification{Issue: "A-0001", Kind: "asked", Detail: map[string]any{"n": 2}})
-	st.Push(Notification{Issue: "A-0001", Kind: "asked", Detail: map[string]any{"n": float64(2)}})
-	st.Push(Notification{Issue: "A-0001", Kind: "report", Detail: map[string]any{}})
+	st.Push(Notification{Issue: "A-0001", Kind: "asked", Detail: contract.AskedDetail{N: 1}})
+	st.Push(Notification{Issue: "A-0001", Kind: "asked", Detail: contract.AskedDetail{N: 2}})
+	st.Push(Notification{Issue: "A-0001", Kind: "asked", Detail: contract.AskedDetail{N: 2}})
+	st.Push(Notification{Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{}})
 	if len(st.Pending) != 3 {
 		t.Errorf("待ちが %d 件（asked n=1・n=2・report の 3 件のはず）: %+v", len(st.Pending), st.Pending)
 	}
@@ -19,7 +21,7 @@ func TestPushAwayCountsAndAskedPerN(t *testing.T) {
 		t.Errorf("留守の数が %d（置き換えの前の 4 のはず）", st.Away.Count)
 	}
 	st.Away.Until = "2026-11-12T01:00:00Z"
-	st.Push(Notification{Issue: "A-0002", Kind: "report", Detail: map[string]any{}})
+	st.Push(Notification{Issue: "A-0002", Kind: "report", Detail: contract.ReportDetail{}})
 	if st.Away.Count != 4 {
 		t.Errorf("戻ったあとに積んだものを留守に数えた: %d", st.Away.Count)
 	}
@@ -57,7 +59,7 @@ func TestMarkAway(t *testing.T) {
 }
 
 func TestRenderAway(t *testing.T) {
-	ns := []Notification{{Issue: "A-0001", Kind: "report", Detail: map[string]any{"report": "r.md"}}}
+	ns := []Notification{{Issue: "A-0001", Kind: "report", Detail: contract.ReportDetail{Report: "r.md"}}}
 	got := RenderAway("demo", awayLine(&Away{Since: "2026-11-12T00:00:00Z", Until: "2026-11-12T00:10:00Z", Count: 3}), ns)
 	if !strings.HasPrefix(got, "<news project=\"demo\">\n留守の間（2026-11-12T00:00:00Z〜2026-11-12T00:10:00Z）に 3 件\nA-0001 report: ") {
 		t.Errorf("留守の1行が先頭に無い: %q", got)
@@ -79,7 +81,7 @@ func TestDrainAwayLineOnce(t *testing.T) {
 		t.Helper()
 		st, _, _ := LoadState(slug)
 		st.Hook = nil
-		st.Pending = []Notification{{At: "2026-11-12T00:05:00Z", Project: slug, Issue: issue, Kind: "report", Detail: map[string]any{"report": "/r.md"}}}
+		st.Pending = []Notification{{At: "2026-11-12T00:05:00Z", Project: slug, Issue: issue, Kind: "report", Detail: contract.ReportDetail{Report: "/r.md"}}}
 		st.Away = away
 		if err := st.Save(slug); err != nil {
 			t.Fatal(err)
@@ -95,7 +97,7 @@ func TestDrainAwayLineOnce(t *testing.T) {
 	}
 	st, _, _ := LoadState(slug)
 	st.Hook = nil
-	st.Pending = []Notification{{At: "2026-11-12T00:20:00Z", Project: slug, Issue: "A-0002", Kind: "report", Detail: map[string]any{"report": "/r2.md"}}}
+	st.Pending = []Notification{{At: "2026-11-12T00:20:00Z", Project: slug, Issue: "A-0002", Kind: "report", Detail: contract.ReportDetail{Report: "/r2.md"}}}
 	st.Save(slug)
 	out, err = drain(slug, false, hookInput{SessionID: "s1", PromptID: "p2"})
 	if err != nil || !strings.Contains(asContext(out), "A-0002 report") || strings.Contains(asContext(out), "留守") {

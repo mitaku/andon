@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"strings"
 
+	"andon/internal/contract"
 	"andon/internal/ledger"
 )
 
@@ -70,7 +71,7 @@ func (p *project) resumeGone(t ledger.Issue, agent string) bool {
 		return false
 	}
 	p.st.Resumed[id] = Resumed{From: agent, Agent: next}
-	p.notify(id, "resumed", map[string]any{"agent": next, "from": agent})
+	p.notify(id, "resumed", contract.ResumedDetail{Agent: next, From: agent})
 	if err := p.st.Save(p.l.Slug); err != nil {
 		p.logf("%s の resume の控えを保存できない（巡の最後にもう一度保存する）: %v", id, err)
 	}
