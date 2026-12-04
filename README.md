@@ -92,7 +92,7 @@ What is tracked and what is left out is in [ADR-0005](docs/adr/0005-cell-repo.md
 
 It is for one developer who already runs several coding agents in terminals and wants them to keep working while the developer is away, without giving up control of merges and irreversible operations. It is built for its author's own use first.
 
-You need a Linux or WSL host with Docker and bash. The cell image bundles the agent CLIs (Claude Code and Codex) and the terminal workspace herdr; you bring your own accounts for them.
+You need a Linux or WSL host with Docker and bash, and your own Claude Code account. For independent review you also need either a Codex or a Google account. The cell image bundles the agent CLIs and the terminal workspace herdr; you sign in to them with your own accounts.
 
 It does not suit team use, use as a hosted service, or use that needs a compatibility promise.
 

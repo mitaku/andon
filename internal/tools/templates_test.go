@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"andon/internal/agy"
 )
 
 // launchLines はプロファイル（package/templates/*.md）の command と resume の行を "<ファイル>: <行>" で返す。
@@ -35,14 +37,15 @@ func launchLines(t *testing.T) []string {
 // 注釈や別の command の env に書いても効かないので、env の語の並びの中にあることを見る。
 func passesToolsEnv(l string) bool {
 	return strings.Contains(l, "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false claude ") ||
-		strings.Contains(l, "env $(andon otel env --codex-env) $(andon tools env) codex ")
+		strings.Contains(l, "env $(andon otel env --codex-env) $(andon tools env) codex ") ||
+		strings.Contains(l, "env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy ")
 }
 
-// 受け入れ条件 6: package/templates/ の 17 行が、どれも $(andon tools env) を env に渡している。
+// 受け入れ条件 6: package/templates/ の 19 行（ADR-0063 の 17 行と、ADR-0070 の agy-review の 2 行）が、どれも $(andon tools env) を env に渡している。
 func TestTemplatesPassToolsEnv(t *testing.T) {
 	lines := launchLines(t)
-	if len(lines) != 17 {
-		t.Errorf("command・resume の行が %d 行（ADR-0063 は 17 行。足したなら同じ句を渡して数を直す）", len(lines))
+	if len(lines) != 19 {
+		t.Errorf("command・resume の行が %d 行（ADR-0063 の 17 行と ADR-0070 の 2 行で 19 行。足したなら同じ句を渡して数を直す）", len(lines))
 	}
 	for _, l := range lines {
 		if !passesToolsEnv(l) {
@@ -235,5 +238,38 @@ func TestWorkerTemplatesDropUnusedTools(t *testing.T) {
 	}
 	if n != 10 {
 		t.Errorf("担当とレビュアーの Claude Code の行が %d 行（10 行のはず。足したなら同じ旗を渡して数を直す）", n)
+	}
+}
+
+// ADR-0070 決めたこと 27 の 2 行（ADR の文から写した字。template と照らしの両方をこの字に当てる）。
+const (
+	agyCommand = "env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions"
+	agyResume  = `s=$(andon issue session); env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions --conversation "$s"`
+)
+
+// ADR-0070 受け入れ条件 9: package/templates/agy-review.md の起動行と続きから起動する行が、決めたこと 27 の 2 行と字で同じ。
+// 起動の直前の照らし（agy.CheckCommand・CheckResume）も、この 2 行を通す。
+func TestAgyReviewTemplateLines(t *testing.T) {
+	var got []string
+	for _, l := range launchLines(t) {
+		if rest, ok := strings.CutPrefix(l, "agy-review.md: "); ok {
+			got = append(got, rest)
+		}
+	}
+	want := []string{"command: " + agyCommand, "resume: " + agyResume}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("agy-review.md の行が決めたこと 27 と違う:\n got %q\nwant %q", got, want)
+	}
+	if err := agy.CheckCommand(agyCommand); err != nil {
+		t.Errorf("照らしが template の起動行を断る: %v", err)
+	}
+	if err := agy.CheckResume(agyResume); err != nil {
+		t.Errorf("照らしが template の続きから起動する行を断る: %v", err)
+	}
+	// 検査が当たる場合があること: 1 字でも違う行は、字の比較と照らしの両方に当たる
+	for _, broken := range []string{strings.Replace(agyCommand, "high", "max", 1), strings.Replace(agyCommand, " AGY_CLI_OSC7501=on", "", 1)} {
+		if broken == got[0][len("command: "):] || agy.CheckCommand(broken) == nil {
+			t.Errorf("違う行を通した: %s", broken)
+		}
 	}
 }

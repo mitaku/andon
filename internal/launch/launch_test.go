@@ -113,7 +113,7 @@ func TestGatherAgy(t *testing.T) {
 	must(t, os.MkdirAll(bin, 0o755))
 	must(t, os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo 'agy 1.5.21'\n"), 0o755))
 	t.Setenv("PATH", bin)
-	cmd := "andon agy run --model gemini-4-neon --effort high"
+	cmd := "env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions"
 	r := Gather(Spec{Role: RoleReviewer, Launch: LaunchStart, Issue: "S-0001-r1", Profile: "agy-review", Template: "agy-review",
 		Command: &cmd, Brand: "agy"})
 	r.Terminal = "t60"

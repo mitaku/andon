@@ -35,6 +35,10 @@ import (
 // プロファイルが --add-dir で渡すフォルダは Claude Code だけで信頼済みにする（addDirs。Codex のプロファイルは --add-dir を
 // 使わない）。足すのはそのフォルダだけで、親は足さない。
 
+// Trust は根を Claude Code・Codex で信頼済みにする。agy の根は boot だけが足す（trustAgy。ADR-0070 決めたこと 14）。
+// Trust はどのプロファイルの起動の直前にも打たれるので、ここで agy の設定に触ると、Codex と Claude の起動でも agy の設定を
+// 書く（受け入れ条件 20 は触らないことを求める）。agy の信頼は親から子へ効かないので、根を足し直しても agy のレビュアーには
+// 効かない。agy のレビュアーの作業フォルダは、起動する所が直前に足す（agy.Ready。決めたこと 28）。
 func Trust(e Env) error {
 	return errors.Join(trustClaude(e), trustCodex(e))
 }

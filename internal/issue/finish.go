@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"andon/internal/agy"
 	"andon/internal/contract"
 	"andon/internal/gate"
 	"andon/internal/ledger"
@@ -220,6 +221,17 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 		}
 	}
 	kept += note
+	// agy のレビュアーの作業フォルダを、agy の信頼の並びから除く（ADR-0070 決めたこと 28。並びが課題の数だけ伸びないように）。
+	// 除けなくても片付けは止めない（残っても害は無い）
+	if agyReviewer(c.issue) {
+		home, err := os.UserHomeDir()
+		if err == nil {
+			_, err = agy.Untrust(home, agy.Workspaces(filepath.Join(c.l.Dir, "issues", c.id))...)
+		}
+		if err != nil {
+			kept += fmt.Sprintf(" agy の信頼の並びから作業フォルダを除けなかった（片付けは続けた）: %v", err)
+		}
+	}
 	if _, err := c.l.Run("", "done", c.id); err != nil {
 		return err
 	}
@@ -463,4 +475,18 @@ func (c *ctx) dropFinishedReservation() (string, error) {
 		return note + fmt.Sprintf(" PR %s の予約を外した", rep.PR), nil
 	}
 	return note, nil
+}
+
+// agyReviewer は、課題がレビュアーの課題で、agy で起動したことがあるか。今の profile が agy のものか、使用量の上限で
+// 付け替えた課題（キー fallback。値は「<元の profile> → <先の profile>（…）」）の元の profile が agy のもの。付け替えたあとの
+// profile だけを見ると、agy で起動して信頼の並びに足したフォルダを除き漏らす。
+func agyReviewer(t ledger.Issue) bool {
+	if !strings.HasSuffix(t.Str("profile"), "-review") {
+		return false
+	}
+	if ledger.Brand(t.Str("profile")) == agy.Brand {
+		return true
+	}
+	from, _, ok := strings.Cut(t.Str("fallback"), " ")
+	return ok && ledger.Brand(from) == agy.Brand
 }

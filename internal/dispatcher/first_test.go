@@ -291,6 +291,7 @@ func TestFirstMessageLeftInInput(t *testing.T) {
 	}
 
 	f = newFirst(t)
+	f.p.tasks[0]["profile"] = "codex" // 入力欄の印はハーネスごと（Codex は ›。ADR-0070 決めたこと 16）
 	f.put("screen", "› 課題 `sample-site/S-7`。\n  依頼書は `x`。\n")
 	f.put("send-rc", "1")
 	if got := f.round(); len(got) != 1 || got[0] != "keys t42 enter" {
@@ -313,20 +314,30 @@ func TestFirstMessageLeftInInput(t *testing.T) {
 
 func TestLeftInInput(t *testing.T) {
 	first := "課題 `sample-site/S-7`。"
+	claude, codex, agy := ledger.HarnessOf("claude"), ledger.HarnessOf("codex-review"), ledger.HarnessOf("agy-review")
 	for _, c := range []struct {
 		name, screen string
+		h            ledger.Harness
 		want         bool
 	}{
-		{"Claude Code の入力欄に残っている", "────\n❯ 課題 `sample-site/S-7`。\n  依頼書は `b`。\n────\n", true},
-		{"Codex の入力欄に残っている", "› 課題 `sample-site/S-7`。\n  依頼書は `b`。\n\n  ⏎ send\n", true},
-		{"空の入力欄", "────\n❯ \n────\n", false},
-		{"サジェスト", "────\n❯ Try \"refactor <filepath>\"\n────\n", false},
-		{"Codex のサジェスト", "› Improve documentation in @filename\n", false},
-		{"ほかの課題の文", "❯ 課題 `sample-site/S-70`。\n", false},
-		{"上に写しがあり入力欄は空", "❯ 課題 `sample-site/S-7`。\n⏺ ok\n❯ \n", false},
-		{"印の無い画面", "課題 `sample-site/S-7`。\n", false},
+		{"Claude Code の入力欄に残っている", "────\n❯ 課題 `sample-site/S-7`。\n  依頼書は `b`。\n────\n", claude, true},
+		{"Codex の入力欄に残っている", "› 課題 `sample-site/S-7`。\n  依頼書は `b`。\n\n  ⏎ send\n", codex, true},
+		{"空の入力欄", "────\n❯ \n────\n", claude, false},
+		{"サジェスト", "────\n❯ Try \"refactor <filepath>\"\n────\n", claude, false},
+		{"Codex のサジェスト", "› Improve documentation in @filename\n", codex, false},
+		{"ほかの課題の文", "❯ 課題 `sample-site/S-70`。\n", claude, false},
+		{"上に写しがあり入力欄は空", "❯ 課題 `sample-site/S-7`。\n⏺ ok\n❯ \n", claude, false},
+		{"印の無い画面", "課題 `sample-site/S-7`。\n", claude, false},
+		// agy 1.5.21 の画面（実測）: 入力欄は行の頭の >。空の入力欄には薄い字の案内が出る
+		{"agy の入力欄に残っている", "──────\n> 課題 `sample-site/S-7`。\n  依頼書は `b`。\n──────\n? for shortcuts            Gemini 4 Neon · high\n", agy, true},
+		{"agy の空の入力欄", "──────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n──────\n? for shortcuts\n", agy, false},
+		{"agy の上に写しがあり入力欄は空", "> 課題 `sample-site/S-7`。\nok\n──────\n>\n──────\n? for shortcuts\n", agy, false},
+		// 印はハーネスごと: ほかのハーネスの印の行は入力欄と読まない
+		{"Claude Code の端末に Codex の印の行", "› 課題 `sample-site/S-7`。\n", claude, false},
+		{"agy の端末に Claude Code の印の行", "❯ 課題 `sample-site/S-7`。\n", agy, false},
+		{"印の無いハーネス", "❯ 課題 `sample-site/S-7`。\n", ledger.Harness{}, false},
 	} {
-		if got := LeftInInput(c.screen, first); got != c.want {
+		if got := LeftInInput(c.screen, first, c.h); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}

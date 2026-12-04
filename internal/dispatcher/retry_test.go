@@ -49,7 +49,7 @@ func newRetry(t *testing.T) *retryFixture {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"hc": retryHc, "claude": retryHarness, "codex": retryHarness} {
+	for name, body := range map[string]string{"hc": retryHc, "claude": retryHarness, "codex": retryHarness, "agy": retryHarness} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}

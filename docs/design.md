@@ -664,7 +664,7 @@ Andon を建てる担当（仮設の工場の担当も、セルフホストの�
 | **コンテナ** | **docker compose**（ホストは docker と bash だけ。クラウドも同じ compose） | 仮設と同じ | Kubernetes 等（1人の工場には重い） |
 | **CI と配布** | **GitHub Actions**。PR とマージごとに tests（image を焼いて検査するだけ）、tag で image を `ghcr.io/<owner>/andon:vX.Y.Z` と Go のバイナリ（4 target。deck の workflow と同じ形）。マージごとの `:<sha>` の push はやめた（2026-11-06。GHCR のストレージ枠。日々の試しはセルで checkout から焼く。decisions.md §18）。release の道具（goreleaser 等）は入れない | 仮設と deck の形をそのまま使える | — |
 | **バージョンアップ** | 入れていない（`renovate.json` は無い）。aqua・`FROM`・Go の依存のバージョンは、オーナーか課題で手で上げ、checksum で固定する（`image/aqua/aqua-checksums.json`） | 当初は仮設と同じ Renovate の予定だった | Renovate（導入するときはオーナーの go） |
-| **エージェントのハーネス** | **Claude Code**（既定。フックと managed settings）と **Codex CLI**（担当・レビュアー）。最初のバージョンの Chief of Staff・フックは Claude Code だけ（§6 問い12） | 仮設と同じ | — |
+| **エージェントのハーネス** | **Claude Code**（既定。フックと managed settings）と **Codex CLI**（担当・レビュアー）と **agy**（Antigravity CLI。独立レビューのレビュアーだけ。セルごとにプロジェクトの並びで選ぶ。[ADR-0070](adr/0070-reviewer-harness-per-cell.md)）。最初のバージョンの Chief of Staff・フックは Claude Code だけ（§6 問い12） | 仮設と同じ | — |
 | **文書** | Markdown ＋ Mermaid。schema の `description` と識別子は英語（§6 問い11） | GitHub でそのまま読める | — |
 
 決めないもの（今は要らない）: DB・MCP（kanban の形式が約束なので後ろだけ替えられる。§3.2 F7）、通知の口（最終形。クラウド常駐の後）、Web の画面（ボードは外部の部品）。

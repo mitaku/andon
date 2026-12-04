@@ -22,6 +22,7 @@ var unchecked = map[string]struct {
 	calls map[string]int
 	why   string
 }{
+	"internal/agy/agy.go":                      {map[string]int{"json.NewEncoder": 1}, "agy の設定（~/.gemini/antigravity-cli/settings.json。約束の外の、agy のファイル）"},
 	"internal/boot/boot.go":                    {map[string]int{"json.MarshalIndent": 2}, "boot の当て直しの控えと、Claude Code の settings.json（約束の外のファイル）"},
 	"internal/boot/trust.go":                   {map[string]int{"json.NewEncoder": 1}, "Claude Code・Codex の信頼の設定（約束の外のファイル）"},
 	"internal/delegate/cmd.go":                 {map[string]int{"contract.Marshal": 2}, "delegate show --json の出力（schema の無い見せる形）と、project.json の中の delegation（全体を Encode で照らす）"},
