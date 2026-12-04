@@ -77,14 +77,14 @@
 
   ```
   c=<検証する commit>
-  since=$(jq -r --arg c "$c" 'select(.commit == $c) | .switched_at // .applied_at' /opt/andon/applied.json)
+  since=$(jq -r --arg c "$c" 'select(($c | length) >= 7 and (.commit | startswith($c))) | .switched_at // .applied_at' /opt/andon/applied.json)
   s=$(date -d "${since:?検証する commit は今の commit でない。ログの行は未確認}" +%s) &&
   hc read dispatcher --lines 100000 \
     | grep -E '予約を外した|既定の branch を取り込ませた|必須の checks が落ちている|列で取り込みを待ち|列で取り込みからやり直す|をマージした' \
     | while IFS= read -r l; do t=$(date -d "${l%% *}" +%s 2>/dev/null) || continue; [ "$t" -ge "$s" ] && printf '%s\n' "$l"; done
   ```
 
-  検証する commit が今の commit でないか `applied.json` を読めなければ、`since` が空になり、行を出さずに理由を 1 行出して止まる（`date -d ""` は今日の 0 時を返して絞らなくなるので、空のまま進めない）。次に、予約のある課題の `projects/*/kanban/issues/*/library/reserved.json` を `jq -c .` で読む。取り込みを打った課題が列の順の一番前（`reserved.json` の `at` が一番早い）で、ほかの課題の `waiting` が `order` なら動いた。`merge: auto` の課題では、「列で取り込みを待ち」の行のあとに同じ課題の「既定の branch を取り込ませた」の行があり、そのあとに同じ課題の「の PR <URL> をマージした（<マージの commit>）」の行があって、その課題の gate の記録のうち `merged` が true のもの（`library/gate/<head>.json`）が `carried_from` を持てば、遅れた PR を取り込んでからマージした。閉じた PR の予約は外さない（GitHub が閉じたときに外す）ので、閉じた PR の課題に外した行が無いのは壊れではない。仕組みが働かない repo では「既定の branch を取り込ませた」の行が出ないのが正しい。そのときは、予約を外した行と `reserved.json` の `waiting` だけを証拠にし、取り込みの道は未確認と書く。通知の止めは、settle の記録（`~/.local/state/andon/dispatcher/<slug>.settle.json`）の `queue.waiting` と、Chief of Staff に届いた通知 `gate` の `reasons` を突き合わせて読む。取り込みの形の head の差し戻しの 1 文（`gt-carry`）は、担当の端末を `hc read <address>` で読むか、gate の問いの JSON（`library/questions/<n>.json`）の `facts` を `jq` で読む。
+  検証する commit は依頼書の `当てた commit:` の行のまま、7 字以上の先頭で渡してよい（`scripts/cell.sh` と同じに先頭で比べる）。検証する commit が今の commit でないか、7 字に足りないか、`applied.json` を読めなければ、`since` が空になり、行を出さずに理由を 1 行出して止まる（`date -d ""` は今日の 0 時を返して絞らなくなるので、空のまま進めない）。次に、予約のある課題の `projects/*/kanban/issues/*/library/reserved.json` を `jq -c .` で読む。取り込みを打った課題が列の順の一番前（`reserved.json` の `at` が一番早い）で、ほかの課題の `waiting` が `order` なら動いた。`merge: auto` の課題では、「列で取り込みを待ち」の行のあとに同じ課題の「既定の branch を取り込ませた」の行があり、そのあとに同じ課題の「の PR <URL> をマージした（<マージの commit>）」の行があって、その課題の gate の記録のうち `merged` が true のもの（`library/gate/<head>.json`）が `carried_from` を持てば、遅れた PR を取り込んでからマージした。閉じた PR の予約は外さない（GitHub が閉じたときに外す）ので、閉じた PR の課題に外した行が無いのは壊れではない。仕組みが働かない repo では「既定の branch を取り込ませた」の行が出ないのが正しい。そのときは、予約を外した行と `reserved.json` の `waiting` だけを証拠にし、取り込みの道は未確認と書く。通知の止めは、settle の記録（`~/.local/state/andon/dispatcher/<slug>.settle.json`）の `queue.waiting` と、Chief of Staff に届いた通知 `gate` の `reasons` を突き合わせて読む。取り込みの形の head の差し戻しの 1 文（`gt-carry`）は、担当の端末を `hc read <address>` で読むか、gate の問いの JSON（`library/questions/<n>.json`）の `facts` を `jq` で読む。
 
 ## 変えたら動かすパス
 
