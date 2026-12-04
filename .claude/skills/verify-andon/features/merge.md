@@ -39,7 +39,7 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 
 ## 落とし穴
 
-- 偽の `gh` は、読み直しの種類（マージのあとの `state,mergeCommit` と、`gh pr merge` の失敗のあとの `state,mergeCommit,headRefOid`）ごとに落とす回数を持つ。種類は欄の並びでなく目印の欄で決める（`mergeCommit` を持ち、`headRefOid` の有無で分け、`mergedAt`・`statusCheckRollup` を持つ読みは除く）ので、読みに欄を足しても回数はずれない。settle が打つ読み（`statusCheckRollup` を持つ）は落とさない。目印の欄を別の読みに足すと種類が変わり、読み直しの回数がずれる。
+- 偽の `gh` は、読み直しの種類（マージのあとの `state,mergeCommit` と、`gh pr merge` の失敗のあとの `state,mergeCommit,headRefOid`）ごとに落とす回数を持つ。種類は欄の並びでなく、求めた欄のうち目印の欄の組で決める（マージのあとの読み直しは `mergeCommit` だけ、失敗のあとの読み直しは `mergeCommit` と `headRefOid`）ので、目印でない欄を読みに足しても回数はずれない。settle が打つ読み（`statusCheckRollup` を持つ）は落とさない。目印の欄を読みに足すと種類が変わり、読み直しの回数がずれる。
 - 3回とも落ちる回は、読み直しの間に2秒ずつ待つので、巡が4秒ほど長くなる。止まったと読まない。
 - 切り離した場所の課題の worktree は、本物の clone の worktree でない。dispatcher がマージしたあとの finish は片付けに失敗し、「マージしたが片付けに失敗した」の問いが出る。道はこの問いを数えず、マージできなかった問い（「dispatcher がマージできなかった」）だけを数える。同じ巡の settle が、マージできなかった問いを「オーナーがマージした」と閉じることもあるので、問いの開閉でなく、出た問いの文で読む。
 - 当てたコードが直す前のもの（読み直しを打ち直さない）なら、3つとも FAIL になる。検証する commit が当たっているか、`andon version` の commit で確かめる。

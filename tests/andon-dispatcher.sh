@@ -46,26 +46,33 @@ cat > "$tmp/bin/gh" <<EOF
 d=$tmp/gh
 echo "\$*" >> \$d/calls   # 打ったもの（REST の回数を数える）
 # pr view は --json の欄と -q の式を並びに依らずに読み、答えの元から求めた欄だけを jq で切って返す（読みに欄を足しても台本を直さない。
-# 元に無い欄は null）。読みの種類（k）は欄の並びでなく目印の欄で決め、reads に「種類 PR」の行で足す。回数を数える読み（states・poll）と
-# 落とす読み（ghfail・viewfail など）は種類で見分ける。目印の欄を別の読みに足すと種類が変わるので、そのときは目印を見直す
+# 元に無い欄は null）。読みの種類（k）は、求めた欄のうち目印の欄（mergeCommit・headRefOid・statusCheckRollup・mergedAt・commits・isDraft・
+# baseRefName・headRefName・autoMergeRequest）の組で決め、reads に「種類 PR」の行で足す。目印でない欄は足しても種類が変わらない。
+# 回数を数える読み（states・poll）と落とす読み（ghfail・viewfail など）は種類で見分ける。目印の組がどの読みにも当たらなければ、
+# 前と同じに PR 7 の example/app は view.json で答え、ほかは 99 で落ちる。目印の欄を読みに足すと種類が変わるので、そのときは組を直す。
+# 答えの元（view.json など）を読めなければ落ちる
 if [ "\$1 \$2" = "pr view" ]; then
+  set -e
   f= q= p=
   for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
   has() { case ",\$f," in *",\$1,"*) ;; *) return 1 ;; esac; }   # has <欄>: --json がその欄を求めたか
+  sig=; for m in mergeCommit headRefOid statusCheckRollup mergedAt commits isDraft baseRefName headRefName autoMergeRequest; do ! has \$m || sig=\$sig,\$m; done
   t=\$3; [ "\$4" != --repo ] || t="\$3 \$5"   # 読む PR（番号と repo か、URL）
   k=
-  case "\$t" in
-    "7 example/"*)
-      if has mergeCommit; then
-        if has statusCheckRollup; then k=settle; elif has mergedAt; then k=outcome; elif has headRefOid; then k=reread; else k=remerge; fi
-      elif has commits; then k=corrections
-      elif has isDraft; then k=gate
-      elif has state && has headRefOid; then k=poll
-      else k=view; fi
-      case "\$k \$t" in settle*|reread*|remerge*|*" 7 example/app") ;; *) k= ;; esac ;;   # ほかの repo の PR 7 は読み直しと settle だけ
-    https://github.com/example/app/pull/7) if has mergeCommit; then k=impact; elif [ -n "\$q" ]; then k=view; fi ;;
-    "8 example/app") if has mergedAt; then k=outcome; elif has commits; then k=corrections; elif has baseRefName; then k=prev; fi ;;
-    https://github.com/example/app/pull/8) ! has mergeCommit || k=impact ;;
+  case "\$t:\${sig#,}" in
+    "7 example/"*:mergeCommit) k=remerge ;;
+    "7 example/"*:mergeCommit,headRefOid) k=reread ;;
+    "7 example/"*:mergeCommit,headRefOid,statusCheckRollup,baseRefName,headRefName,autoMergeRequest) k=settle ;;
+    "7 example/app:mergeCommit,mergedAt") k=outcome ;;
+    "7 example/app:commits") k=corrections ;;
+    "7 example/app:headRefOid,isDraft,baseRefName,headRefName") k=gate ;;
+    "7 example/app:headRefOid") if [ -n "\$q" ]; then k=view; else k=poll; fi ;;
+    "7 example/app:"*) k=view ;;   # 予約（autoMergeRequest）の読み・-q で1つの欄の読み・ほかの読み
+    "https://github.com/example/app/pull/7:mergeCommit"|"https://github.com/example/app/pull/8:mergeCommit") k=impact ;;
+    "https://github.com/example/app/pull/7:headRefOid"|"https://github.com/example/app/pull/7:headRefName") [ -z "\$q" ] || k=view ;;
+    "8 example/app:mergeCommit,mergedAt") k=outcome ;;
+    "8 example/app:commits") k=corrections ;;
+    "8 example/app:baseRefName") k=prev ;;
   esac
   [ -n "\$k" ] || { echo "unexpected gh \$*" >&2; exit 99; }
   echo "\$k \${t%% *}" >> \$d/reads
@@ -73,12 +80,16 @@ if [ "\$1 \$2" = "pr view" ]; then
     "gate 7") [ ! -f \$d/ghfail ] || { cat \$d/ghfail >&2; exit 1; }   # ghfail があれば、gate の最初の pr view がその文を stderr に出して落ちる
       v=\$(cat \$d/view.json) ;;
     "poll 7"|"view 7"|"view https://github.com/example/app/pull/7")   # 予約（autoMergeRequest）は auto の中身（予約の時刻）。無ければ null（gh は予約が無いときも null で答える）
-      if has autoMergeRequest; then v=\$(jq --arg t "\$(cat \$d/auto 2>/dev/null)" '. + {autoMergeRequest: (if \$t == "" then null else {enabledAt: \$t} end)}' \$d/view.json)
+      if [ "\${sig#,}" = autoMergeRequest ]; then   # 予約だけの読みは view.json に頼らない
+        v=\$(if [ -f \$d/auto ]; then jq -n --arg t "\$(cat \$d/auto)" '{autoMergeRequest: {enabledAt: \$t}}'; else echo '{"autoMergeRequest":null}'; fi)
       else v=\$(cat \$d/view.json); fi ;;
     "remerge 7"|"reread 7")   # dispatcher がマージしたあとの読み直し（remerge）と、andon issue settle と gh pr merge が失敗したあとの読み直し（reread）。
       echo x >> \$d/states    # 打った回数を states に（オーナーのマージを見る間隔）。viewfail（remerge）・rereadfail（reread）があれば1回だけ、その文を
       x=viewfail; [ "\$k" = remerge ] || x=rereadfail   # stderr に出して落ちる（一時の失敗）。closed があれば閉じた PR
       if [ -f \$d/\$x ]; then cat \$d/\$x >&2; rm \$d/\$x; exit 1
+      elif [ "\$k" = remerge ]; then   # remerge は前と同じに view.json に頼らない
+        if [ -f \$d/closed ]; then v='{"state":"CLOSED","mergeCommit":null}'
+        elif [ -f \$d/merged ]; then v=\$(jq -n --arg o "\$(cat \$d/merged)" '{state:"MERGED",mergeCommit:{oid:\$o}}'); else v='{"state":"OPEN","mergeCommit":null}'; fi
       elif [ -f \$d/closed ]; then v=\$(jq '. + {state:"CLOSED",mergeCommit:null}' \$d/view.json)
       elif [ -f \$d/merged ]; then v=\$(jq --arg o "\$(cat \$d/merged)" '. + {state:"MERGED",mergeCommit:{oid:\$o}}' \$d/view.json)
       else v=\$(jq '. + {state:"OPEN",mergeCommit:null}' \$d/view.json); fi ;;
@@ -111,7 +122,8 @@ if [ "\$1 \$2" = "pr view" ]; then
     "outcome 8") v='{"state":"CLOSED","mergeCommit":null,"mergedAt":null}' ;;   # 結果の記録（閉じられた PR）
     "impact https://github.com/example/app/pull/8") v='{"state":"CLOSED","mergeCommit":null}' ;;   # 前の課題の done のあとの影響（見ない）
   esac
-  printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' | if [ -n "\$q" ]; then jq -r "\$q"; else cat; fi
+  o=\$(printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])')   # 壊れた元なら落ちる
+  [ -z "\$o" ] || if [ -n "\$q" ]; then printf '%s\n' "\$o" | jq -r "\$q"; else printf '%s\n' "\$o"; fi
   exit
 fi
 case "\$*" in
@@ -251,7 +263,9 @@ gv=$(gh pr view 7 --repo example/app --json title,headRefOid,state)
 jq -e '. == {title: null, headRefOid: "h0", state: "OPEN"}' <<<"$gv" >/dev/null || die "偽の gh が求めた欄だけを答えない: $gv"
 gv=$(gh pr view https://github.com/example/app/pull/7 --json url,headRefName -q .headRefName)
 [ "$gv" = b0 ] || die "偽の gh が -q の式を当てない: $gv"
-for fs in url,mergeCommit,state headRefOid,mergeCommit,state,url mergeable,url,statusCheckRollup,state,mergeCommit,headRefOid headRefOid,url,state url,isDraft,state mergedAt,state,mergeCommit,url reviews,commits,url; do
+: > "$tmp/gh/reads"
+for fs in url,mergeCommit,state headRefOid,mergeCommit,state,url mergeable,url,autoMergeRequest,baseRefName,statusCheckRollup,state,headRefName,mergeCommit,headRefOid \
+    headRefOid,url,state body,url,baseRefName,headRefName,isDraft,headRefOid,state mergedAt,state,mergeCommit,url reviews,commits,url; do
   gh pr view 7 --repo example/app --json "$fs" >/dev/null || die "偽の gh が欄 $fs の読みに答えない"
 done
 [ "$(tr '\n' ' ' < "$tmp/gh/reads")" = "remerge 7 reread 7 settle 7 poll 7 gate 7 outcome 7 corrections 7 " ] && [ "$(wc -l < "$tmp/gh/states")" = 3 ] ||
@@ -259,9 +273,23 @@ done
 echo boom > "$tmp/gh/viewfail"
 r=0; gh pr view 7 --repo example/app --json url,mergeCommit,state >/dev/null 2>"$tmp/gh-err" || r=$?
 [ "$r" = 1 ] && grep -qx boom "$tmp/gh-err" && [ ! -e "$tmp/gh/viewfail" ] || die "偽の gh が欄を足した読み直しを viewfail で落とさない（終了コード $r）"
-r=0; gh pr view https://github.com/example/app/pull/7 --json state,headRefOid >/dev/null 2>&1 || r=$?
-[ "$r" = 99 ] || die "偽の gh が知らない読みを 99 で落とさない（終了コード $r）"
-rm -f "$tmp/gh/view.json" "$tmp/gh/states" "$tmp/gh-err"; : > "$tmp/gh/reads"; : > "$tmp/gh/calls"
+# 知らない読み（目印の組がどの読みにも当たらない）は、目印の欄の1つで別の読みに移らず 99 で落ちる。prev8fail も減らない
+echo 1 > "$tmp/gh/prev8fail"
+for c in 'https://github.com/example/app/pull/7 --json state,headRefOid' 'https://github.com/example/app/pull/7 --json state -q .state' \
+    'https://github.com/example/app/pull/7 --json baseRefOid -q .baseRefOid' 'https://github.com/example/app/pull/7 --json state,mergeCommit,headRefOid' \
+    '8 --repo example/app --json state,isDraft,headRefName,headRefOid,baseRefName' '8 --repo example/app --json state,baseRefName,isDraft' \
+    '7 --repo example/other --json state,commits'; do
+  r=0; read -ra ca <<<"$c"; gh pr view "${ca[@]}" >/dev/null 2>&1 || r=$?
+  [ "$r" = 99 ] || die "偽の gh が知らない読み（pr view $c）を 99 で落とさない（終了コード $r）"
+done
+[ "$(cat "$tmp/gh/prev8fail")" = 1 ] || die '偽の gh が知らない読みで prev8fail を減らした'
+echo '{"state":' > "$tmp/gh/view.json"   # 壊れた答えの元
+r=0; gh pr view 7 --repo example/app --json url,headRefOid,state >/dev/null 2>&1 || r=$?
+[ "$r" != 0 ] || die '偽の gh が壊れた view.json の読みを終了コード 0 で答えた'
+rm -f "$tmp/gh/view.json"
+r=0; gh pr view 7 --repo example/app --json state,isDraft,headRefName,headRefOid,baseRefName >/dev/null 2>&1 || r=$?
+[ "$r" != 0 ] || die '偽の gh が view.json の無い gate の読みを終了コード 0 で答えた'
+rm -f "$tmp/gh/states" "$tmp/gh/prev8fail" "$tmp/gh-err"; : > "$tmp/gh/reads"; : > "$tmp/gh/calls"
 ok '偽の gh は pr view の欄の並びと足した欄に依らずに答え、読みの種類で数え・落とす'
 echo "t5 chief-of-staff" > "$tmp/hc/live"
 echo '{"address":"t5","state":"live","status":{"state":"working"},"labels":{"role":"chief-of-staff","project":"demo"}}' > "$tmp/hc/term-t5.json"   # Chief of Staff の端末（無ければ cos() が書き直す）

@@ -205,9 +205,9 @@ git init -q -b main "$tmp/origin" && git -C "$tmp/origin" commit -q --allow-empt
 sha=$(git -C "$tmp/origin" rev-parse HEAD)
 cat >"$tmp/jbin/gh" <<EOF
 #!/bin/sh
-case "\$*" in   # pr view は求めた欄だけを切る（--json の欄の並びと足した欄に依らない。元に無い欄は null）
-  "pr view https://github.com/example/app/pull/1 --json "*) echo '{"state":"MERGED","mergeCommit":{"oid":"$sha"}}' |
-    jq -c --arg f "\$4" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' ;;
+case "\$*,\$#" in   # pr view は求めた欄だけを切る（--json の欄の並びと、mergeCommit を求めて -q の無い読みに足した欄に依らない。元に無い欄は null）
+  "pr view https://github.com/example/app/pull/1 --json "*mergeCommit*",5") echo '{"state":"MERGED","mergeCommit":{"oid":"$sha"}}' |
+    jq -c --arg f "\$5" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' ;;
   "api --paginate --slurp repos/example/app/pulls/1/files") echo '[[{"filename":"a.md"}]]' ;;
   *) echo "unexpected gh \$*" >&2; exit 99 ;;
 esac

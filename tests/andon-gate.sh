@@ -37,19 +37,23 @@ cat > "$tmp/bin/gh" <<EOF
 d=$tmp/gh
 echo "\$*" >> \$d/calls   # 呼ばれたことの控え（止めている課題で gate が GitHub を読まないことを見る）
 # pr view は --json の欄と -q の式を並びに依らずに読み、view.json から求めた欄だけを jq で切って返す（読みに欄を足しても台本を直さない。
-# 元に無い欄は null）。gh は予約（autoMergeRequest）が無いときも null で答える。nofield があれば予約の欄の無い答え
+# 元に無い欄は null）。gh は予約（autoMergeRequest）が無いときも null で答える。nofield があれば予約の欄の無い答え。
+# URL では -q で欄 headRefOid か headRefName を読むだけで、求めた欄のうち目印の欄（mergeCommit・headRefOid・headRefName・state・baseRefOid）が
+# その1つでなければ 99 で落ちる（目印でない欄は足してよい）。view.json を読めなければ落ちる
 if [ "\$1 \$2" = "pr view" ]; then
+  set -e
   f= q= p=
   for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
-  case "\$3 \$4 \$5" in
-    "7 --repo example/app") ;;
-    "https://github.com/example/app/pull/7 --json "*) [ -n "\$q" ] || { echo "unexpected gh \$*" >&2; exit 99; } ;;   # URL では -q で1つの欄を読むだけ
+  sig=; for m in mergeCommit headRefOid headRefName state baseRefOid; do case ",\$f," in *,\$m,*) sig=\$sig,\$m ;; esac; done
+  case "\$3 \$4 \$5:\${sig#,}:\$q" in
+    "7 --repo example/app:"*) ;;
+    "https://github.com/example/app/pull/7 --json "*:headRefOid:?*|"https://github.com/example/app/pull/7 --json "*:headRefName:?*) ;;
     *) echo "unexpected gh \$*" >&2; exit 99 ;;
   esac
-  printf '%s\n' "\$(jq '. + {autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json)" |
-    jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' |
-    if [ -f \$d/nofield ]; then jq -c 'del(.autoMergeRequest)'; else cat; fi |
-    if [ -n "\$q" ]; then jq -r "\$q"; else cat; fi
+  v=\$(jq '. + {autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json)
+  o=\$(printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])')
+  [ ! -f \$d/nofield ] || o=\$(printf '%s\n' "\$o" | jq -c 'del(.autoMergeRequest)')
+  if [ -n "\$q" ]; then printf '%s\n' "\$o" | jq -r "\$q"; else printf '%s\n' "\$o"; fi
   exit
 fi
 case "\$*" in

@@ -109,20 +109,26 @@ jq -c --arg id "$id" 'select(.id == $id and (.change | has("hold"))) | {by, chan
 # ---- dispatcher の巡（hd-dispatch-*）: 本物の andon dispatcher run --once を、偽のセルの repo（オーナーが条件表と委譲を commit）の
 # プロジェクトで回す。偽の gh を、gate とマージと読み直しの呼び出しを知るものに替える（事実は $tmp/dg/ のファイル）:
 #   PR の事実 view.json・checks（graphql）・ファイル files.json・差分 diff。印の書き込みは marks に、マージは merges に足して merged を置く。
-#   pr view は --json の欄と -q の式を並びに依らずに読み、求めた欄だけを切って返す（読みに欄を足しても偽の gh を直さない。元に無い欄は null）
+#   pr view は --json の欄と -q の式を並びに依らずに読み、求めた欄だけを切って返す（読みに欄を足しても偽の gh を直さない。元に無い欄は null）。
+#   読みの種類は、求めた欄のうち目印の欄（mergeCommit・headRefOid・statusCheckRollup・mergedAt・commits・isDraft・baseRefName・headRefName・
+#   autoMergeRequest）の組で決める（目印でない欄は足しても種類が変わらない）。URL の読みは impact（目印は mergeCommit）と -q で headRefOid か
+#   headRefName を読むものだけを知る（ほかは 99）。view.json を読めなければ落ちる
 d=$tmp/dg; mkdir -p "$d"
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
 echo "gh \$*" >>"$tmp/gh.calls"
 st() { if [ -f $d/merged ]; then echo MERGED; else echo OPEN; fi; }
 if [ "\$1 \$2" = "pr view" ]; then
+  set -e
   f= q= p=
   for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
-  case "\$3 \$4 \$5 ,\$f," in   # 読みの種類は欄の並びでなく目印の欄で決める
-    "7 --repo example/sample-site "*,mergeCommit,*|"7 --repo example/sample-site "*,commits,*) k=fact ;;   # 読み直し・settle・結果の記録・オーナーの手直し
-    "7 --repo example/sample-site "*) k=view ;;   # gate の読み・予約（autoMergeRequest）の読み・-q で1つの欄の読み
-    "https://github.com/example/sample-site/pull/7 --json "*,mergeCommit,*) k=impact ;;   # andon issue impact（マージの commit を見ない）
-    "https://github.com/example/sample-site/pull/7 --json "*) if [ -n "\$q" ]; then k=view; else k=; fi ;;
+  sig=; for m in mergeCommit headRefOid statusCheckRollup mergedAt commits isDraft baseRefName headRefName autoMergeRequest; do case ",\$f," in *,\$m,*) sig=\$sig,\$m ;; esac; done
+  case "\$3 \$4 \$5:\${sig#,}" in
+    "7 --repo example/sample-site:mergeCommit"|"7 --repo example/sample-site:mergeCommit,headRefOid"|"7 --repo example/sample-site:mergeCommit,mergedAt"|\
+    "7 --repo example/sample-site:mergeCommit,headRefOid,statusCheckRollup,baseRefName,headRefName,autoMergeRequest"|"7 --repo example/sample-site:commits") k=fact ;;   # 読み直し・settle・結果の記録・オーナーの手直し
+    "7 --repo example/sample-site:"*) k=view ;;   # gate の読み・予約（autoMergeRequest）の読み・-q で1つの欄の読み・ほかの読み
+    "https://github.com/example/sample-site/pull/7 --json "*:mergeCommit) k=impact ;;   # andon issue impact（マージの commit を見ない）
+    "https://github.com/example/sample-site/pull/7 --json "*:headRefOid|"https://github.com/example/sample-site/pull/7 --json "*:headRefName) if [ -n "\$q" ]; then k=view; else k=; fi ;;
     *) k= ;;
   esac
   [ -n "\$k" ] || { echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99; }
@@ -133,7 +139,8 @@ if [ "\$1 \$2" = "pr view" ]; then
          statusCheckRollup: (if \$m == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: (\$m | ascii_upcase)}] end),
          commits: [{oid: .headRefOid, messageHeadline: "x"}], comments: [], reviews: []}' $d/view.json) ;;
   esac
-  printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' | if [ -n "\$q" ]; then jq -r "\$q"; else cat; fi
+  o=\$(printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])')   # 壊れた元なら落ちる
+  if [ -n "\$q" ]; then printf '%s\n' "\$o" | jq -r "\$q"; else printf '%s\n' "\$o"; fi
   exit
 fi
 case "\$*" in
