@@ -3,6 +3,7 @@
 - 日付: 2026-12-02
 - 出典: ADR-0070（[adr/0070-reviewer-harness-per-cell.md](../adr/0070-reviewer-harness-per-cell.md)。Chief Engineer のテーマ。元はオーナーの発言 2026-12-02「codexのレビュアーをagy(gemini)にもできるようにしたいと考えています」と、同じ日にオーナーが選んだ範囲と認証の形）
 - 覆す: 次の 2 つの決定の一部。[2026-11-09-reviewer-allowance-fallback.md](2026-11-09-reviewer-allowance-fallback.md)（上限で止まったレビュアーの付け替え先を、2 つの対でなく `project.json` の並びから選ぶ。子課題のキー `fallback` は、値が在るかだけを dispatcher が読む。別ブランドが保てるときだけ付け替えること、付け替えは 1 回だけであること、予約キー `reviewer` を書き換えないことは残す）。[2026-11-23-commands-write-default-settings.md](2026-11-23-commands-write-default-settings.md)（command が書く既定の `reviewer` を、2 択でなく `project.json` の並びから引く。`review` が `on` のときに書くことは残す）
+- 覆された（一部。セルに keyring を 1 つ用意することと、agy を葉 `andon agy run` を通して起動すること）: [2026-12-02-adr-0070-agy-measured-amendments.md](2026-12-02-adr-0070-agy-measured-amendments.md)
 
 独立レビューのレビュアーを、Codex に固定せず、Claude 以外のハーネスからプロジェクトごとに選べるようにする。最初の 1 つとして、Google の Antigravity CLI（`agy`）で動かす Gemini のレビュアー `agy-review` を足す。範囲はレビュアーだけで、担当は Claude Code が主のままにする。Codex も agy もセルに必須にしない。
 
