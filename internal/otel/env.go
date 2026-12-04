@@ -160,7 +160,7 @@ func resourceAttrList(project, issue, role string) string {
 // codexLines は Codex（v0.166.0 の config.toml の [otel]）へ渡す -c の並び（ADR-0060 決めたこと 19）。
 // ログとトレースを受け口の道へ OTLP/HTTP の JSON で送らせ、span_attributes に決めたこと 6 の 3 つを載せる。
 // ツールの結果の写し（ログの codex.tool_result の output。既定で 2 KB まで）は送らせない（決めたこと 7・8。受け口も落とす）。
-// metrics_exporter は書かない（既定の利用統計には触らない）。template は $(…) を引用符なしで展開するので、
+// metrics_exporter は書かない（利用統計は boot とプロファイルが analytics.enabled=false で止める）。template は $(…) を引用符なしで展開するので、
 // 1 行は空白も glob の文字も持たない 1 語にする（値は形を確かめた後で、引用符・空白を含まない）。
 func codexLines(addr, project, issue, role string) []string {
 	attrs := `"andon.project"="` + project + `"`

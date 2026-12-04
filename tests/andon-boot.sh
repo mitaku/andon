@@ -79,7 +79,7 @@ grep -qF "\`$pkg/skills/worker/SKILL.md\`" "$home/.config/herdr-core/templates/c
 # 配布した起動・再開の引数は、信頼した repo の .codex/config.toml より強い層で記憶を止める。
 for p in codex codex-review codex-resume codex-review-resume; do
   value=$(sed -n 's/^command: //p' "$home/.config/herdr-core/templates/$p.md")
-  for key in features.memories memories.generate_memories memories.use_memories; do
+  for key in features.memories memories.generate_memories memories.use_memories analytics.enabled; do
     case " $value " in
       *" -c $key=false "*) pass "生成した $p が $key を無効化する" ;;
       *) fail "生成した $p に -c $key=false が無い" ;;

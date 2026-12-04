@@ -20,7 +20,7 @@ for p in codex codex-review; do
   f=package/templates/$p.md
   for field in command resume; do
     value=$(fm "$f" "$field")
-    for key in features.memories memories.generate_memories memories.use_memories; do
+    for key in features.memories memories.generate_memories memories.use_memories analytics.enabled; do
       case " $value " in
         *" -c $key=false "*) pass "プロファイル $p の $field が $key を無効化する" ;;
         *) fail "プロファイル $p の $field に -c $key=false が無い" ;;
