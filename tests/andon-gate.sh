@@ -38,16 +38,15 @@ d=$tmp/gh
 echo "\$*" >> \$d/calls   # 呼ばれたことの控え（止めている課題で gate が GitHub を読まないことを見る）
 # pr view は --json の欄と -q の式を並びに依らずに読み、view.json から求めた欄だけを jq で切って返す（読みに欄を足しても台本を直さない。
 # 元に無い欄は null）。gh は予約（autoMergeRequest）が無いときも null で答える。nofield があれば予約の欄の無い答え。
-# URL では -q で欄 headRefOid か headRefName を読むだけで、求めた欄のうち目印の欄（mergeCommit・headRefOid・headRefName・state・baseRefOid）が
-# その1つでなければ 99 で落ちる（目印でない欄は足してよい）。view.json を読めなければ落ちる
+# URL では -q で欄 headRefOid か headRefName を読むだけで、-q が無いか、そのどちらも求めなければ 99 で落ちる（ほかの欄は足してよい）。
+# view.json を読めなければ落ちる
 if [ "\$1 \$2" = "pr view" ]; then
   set -e
   f= q= p=
   for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
-  sig=; for m in mergeCommit headRefOid headRefName state baseRefOid; do case ",\$f," in *,\$m,*) sig=\$sig,\$m ;; esac; done
-  case "\$3 \$4 \$5:\${sig#,}:\$q" in
+  case "\$3 \$4 \$5:,\$f,:\$q" in
     "7 --repo example/app:"*) ;;
-    "https://github.com/example/app/pull/7 --json "*:headRefOid:?*|"https://github.com/example/app/pull/7 --json "*:headRefName:?*) ;;
+    "https://github.com/example/app/pull/7 --json "*,headRefOid,*:?*|"https://github.com/example/app/pull/7 --json "*,headRefName,*:?*) ;;
     *) echo "unexpected gh \$*" >&2; exit 99 ;;
   esac
   v=\$(jq '. + {autoMergeRequest: (.autoMergeRequest // null)}' \$d/view.json)

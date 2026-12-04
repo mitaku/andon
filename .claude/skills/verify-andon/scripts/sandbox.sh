@@ -5,7 +5,7 @@
 #     偽の hc: get <addr> --json は $tmp/hc/<addr>.json を返す（無ければ 1）。ls は $tmp/hc/ls.json を返す（無ければ何も出さない）。ほかは記録して 0。
 #     偽の gh: pr view <url> --json … -q … は、欄 headRefOid を $tmp/gh/head、欄 headRefName を $tmp/gh/branch（求めた欄のファイルが
 #       無ければ 1）、欄 state を OPEN で答える。--json の欄と -q の式は並びに依らずに読み、求めた欄だけを切る（読みに欄を足しても直さない）。
-#       知っている読みは、目印の欄（headRefOid・headRefName・state・mergeCommit・baseRefName・baseRefOid・isDraft）のうち1つだけを求めるもの。
+#       知っている読みは、-q の式を持ち、欄 headRefOid・headRefName・state のどれかを求めるもの（ほかの欄を足しても答え、元に無い欄は null）。
 #       PR のファイル（api --paginate --slurp repos/<owner>/<repo>/pulls/<n>/files）は $tmp/gh/files、
 #       差分（pr diff <n> --repo <owner>/<repo>）は $tmp/gh/diff（どちらも無ければ 1）。ほかは記録して 99。
 # 読んだあとに使えるもの: common.sh の分と $andon・$kanban・ledger_init <prefix>
@@ -33,9 +33,8 @@ case "\$*" in
 esac
 f= q= p=
 for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
-s=; for m in headRefOid headRefName state mergeCommit baseRefName baseRefOid isDraft; do case ",\$f," in *,\$m,*) s=\$s,\$m ;; esac; done   # 目印の欄の組
-case "\$1 \$2 \$4:\$s:\$q" in
-  "pr view --json:,headRefOid:"?*|"pr view --json:,headRefName:"?*|"pr view --json:,state:"?*) ;;
+case "\$1 \$2 \$4:,\$f,:\$q" in   # -q で読み、欄 headRefOid・headRefName・state のどれかを求める読みだけ
+  "pr view --json:"*,headRefOid,*:?*|"pr view --json:"*,headRefName,*:?*|"pr view --json:"*,state,*:?*) ;;
   *) echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99 ;;
 esac
 case ",\$f," in *,headRefOid,*) h=\$(cat "$tmp/gh/head") || exit 1 ;; esac

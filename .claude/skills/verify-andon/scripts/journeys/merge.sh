@@ -7,9 +7,9 @@
 #   読みの種類は欄の並びでなく目印の欄で決め、reads に1行ずつ足す。PR 7 は目印の欄を持つかで決める（mergeCommit と statusCheckRollup は
 #   settle、mergeCommit と mergedAt は結果の記録、ほかの mergeCommit は読み直し、commits は手直し、ほかは view.json）。2つの読み直しは欄では
 #   見分けられない（マージのあとの読みに headRefOid を足すと、失敗のあとの読みと同じ引数になる）ので、直前の gh pr merge が通ったか
-#   （lastmerge）で分ける（remerge: 通ったあとの読み直し。reread: 失敗したあとの読み直し）。URL の読みは、求めた欄のうち目印の欄
-#   （mergeCommit・headRefOid・statusCheckRollup・mergedAt・commits・isDraft・baseRefName・headRefName・autoMergeRequest）の組が impact
-#   （mergeCommit）か、-q で headRefOid か headRefName を読むものだけを知る（ほかは 99）。view.json を読めなければ落ちる。
+#   （lastmerge）で分ける（remerge: 通ったあとの読み直し。reread: 失敗したあとの読み直し）。URL の読みは、-q の無い mergeCommit の読み
+#   （impact）と、-q で headRefOid か headRefName を読むものだけを知る（ほかは 99）。どの読みも、ほかの読みの目印でない欄を足しても
+#   種類は変わらない。view.json を読めなければ落ちる。
 #   viewfail（数）があれば、マージのあとの読み直し（remerge）がその回数だけ 502 で落ちる。
 #   rereadfail（数）があれば、gh pr merge の失敗のあとの読み直し（reread）が同じに落ちる。
 #   race があれば、gh pr merge はオーナーが直前にマージしていた形で失敗する（merged を置いてから 1 で終わる）。
@@ -33,8 +33,8 @@ if [ "\$1 \$2" = "pr view" ]; then
     "7 --repo example/sample-site:"*mergeCommit*) if [ "\$(cat $d/lastmerge 2>/dev/null)" = ok ]; then k=remerge; else k=reread; fi ;;   # 直前の gh pr merge が通ったか
     "7 --repo example/sample-site:"*commits*) k=corrections ;;
     "7 --repo example/sample-site:"*) k=view ;;   # gate の読み・予約（autoMergeRequest）の読み・-q で1つの欄の読み・ほかの読み
-    "https://github.com/example/sample-site/pull/7 --json "*:mergeCommit) k=impact ;;
-    "https://github.com/example/sample-site/pull/7 --json "*:headRefOid|"https://github.com/example/sample-site/pull/7 --json "*:headRefName) if [ -n "\$q" ]; then k=view; else k=; fi ;;
+    "https://github.com/example/sample-site/pull/7 --json "*mergeCommit*) if [ -z "\$q" ]; then k=impact; else k=; fi ;;   # andon issue impact
+    "https://github.com/example/sample-site/pull/7 --json "*headRefOid*|"https://github.com/example/sample-site/pull/7 --json "*headRefName*) if [ -n "\$q" ]; then k=view; else k=; fi ;;
     *) k= ;;
   esac
   [ -n "\$k" ] || { echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99; }
