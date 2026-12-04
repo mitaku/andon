@@ -449,7 +449,7 @@ type ghPR struct {
 	MergedAt string `json:"mergedAt"`
 }
 
-// cachedGH は repo ごとに1回だけ GitHub を読む（andon metrics show を2回回し、revert も探すため）。
+// cachedGH は GH の呼び出しを repo ごとに1回にする（andon metrics show を2回回し、revert も探すため）。
 func (c *collector) cachedGH() func(string) ([]byte, error) {
 	type got struct {
 		b   []byte
