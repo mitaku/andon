@@ -66,15 +66,22 @@ func TestGenerateAgySettings(t *testing.T) {
 	}
 }
 
-// boot のあとに足した repo の根も、起動の直前の信頼（Trust）が agy に足す（Claude Code・Codex と同じ時）。
-func TestTrustAddsAgyRoots(t *testing.T) {
+// ADR-0070 受け入れ条件 20: 起動の直前の信頼（Trust）は、どのプロファイルの起動でも打たれるので agy の設定に触らない
+// （Codex と Claude の起動で agy の設定を作らない・書き換えない。壊れた agy の設定で誤りを返さない）。
+func TestTrustLeavesAgySettings(t *testing.T) {
 	f := newFixture(t)
 	if err := Trust(f.env()); err != nil {
 		t.Fatal(err)
 	}
-	ws, _ := filepath.EvalSymlinks(f.ws)
-	if trusted, _, _ := agyLists(t, f.home); !slices.Equal(trusted, []string{ws}) {
-		t.Errorf("Trust が agy に根を足さない: %v", trusted)
+	if _, err := os.Stat(agy.SettingsPath(f.home)); !os.IsNotExist(err) {
+		t.Fatalf("Trust が agy の設定を作った: %v", err)
+	}
+	put(t, agy.SettingsPath(f.home), `{"trustedWorkspaces"`)
+	if err := Trust(f.env()); err != nil {
+		t.Fatalf("壊れた agy の設定で Trust が誤りを返した: %v", err)
+	}
+	if s := read(t, agy.SettingsPath(f.home)); s != `{"trustedWorkspaces"` {
+		t.Errorf("Trust が agy の設定を書き換えた: %s", s)
 	}
 }
 

@@ -145,10 +145,14 @@ func finishReviewer(t *testing.T) (home, dir string) {
 }
 
 // runFinish は profile のレビュアーの課題 T-0001-r1 を finish で片付け、出力を返す。done にしなければ落ちる。
-func runFinish(t *testing.T, dir, profile string) string {
+// fallback は使用量の上限で付け替えた記録（キー fallback の値。空なら付け替えていない）。
+func runFinish(t *testing.T, dir, profile string, fallback ...string) string {
 	t.Helper()
 	l := &ledger.Ledger{Root: filepath.Dir(filepath.Dir(filepath.Dir(dir))), Slug: "x", Dir: filepath.Dir(filepath.Dir(dir))}
 	c := &ctx{l: l, id: "T-0001-r1", issue: ledger.Issue{"id": "T-0001-r1", "status": "review", "title": "t", "profile": profile, "parent": "T-0001"}}
+	if len(fallback) > 0 {
+		c.issue["fallback"] = fallback[0]
+	}
 	var out bytes.Buffer
 	if err := c.finish(&out); err != nil {
 		t.Fatalf("片付けに失敗した: %v（出力 %q）", err, out.String())
@@ -187,7 +191,31 @@ func TestFinishAgyReviewerUntrusts(t *testing.T) {
 		t.Fatalf("読めない設定を書き換えた: %s", b)
 	}
 
-	// Codex のレビュアー: agy の設定に触らない
+	// agy で起動し、使用量の上限で Codex に付け替えたレビュアー: 今の profile は codex-review でも、agy で起動したときに
+	// 足したフォルダを除く
+	home, dir = finishReviewer(t)
+	if _, err := agy.Trust(home, "/owner", dir); err != nil {
+		t.Fatal(err)
+	}
+	runFinish(t, dir, "codex-review", "agy-review → codex-review（使用量の上限で止まった。端末 t9）")
+	b, _ = os.ReadFile(agySettings(home))
+	m = nil
+	json.Unmarshal(b, &m)
+	if got, _ := m["trustedWorkspaces"].([]any); len(got) != 1 || got[0] != "/owner" {
+		t.Fatalf("agy から付け替えたレビュアーの片付けのあとの信頼の並び: %s", b)
+	}
+
+	// Codex のレビュアー（Claude から付け替えたものも）: agy の設定に触らない
+	home, dir = finishReviewer(t)
+	if _, err := agy.Trust(home, dir); err != nil {
+		t.Fatal(err)
+	}
+	before0, _ := os.Stat(agySettings(home))
+	time.Sleep(10 * time.Millisecond)
+	runFinish(t, dir, "codex-review", "claude-review → codex-review（使用量の上限で止まった。端末 t9）")
+	if after, _ := os.Stat(agySettings(home)); !after.ModTime().Equal(before0.ModTime()) {
+		t.Fatal("Claude から付け替えた Codex のレビュアーの片付けで agy の設定を書き換えた")
+	}
 	home, dir = finishReviewer(t)
 	if _, err := agy.Trust(home, dir); err != nil {
 		t.Fatal(err)

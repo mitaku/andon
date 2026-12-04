@@ -71,8 +71,8 @@ hook_only_cmds() { # hook_only_cmds <フック>: cmds の外のコマンド名�
 }
 # rules の forbidden を、直接の形（["gh", "pr", "merge"]）と wrapper の形（[[wrapper…], "gh", "pr", "merge"]）に分けて頭に開く。
 # 語の位置の選択肢（["pgrep", "pkill"] など）は全部の組み合わせに開く。wrapper の形は先頭が下の WRAP と同じ一覧のもの
-rule_heads() { # rule_heads <rules>: 「direct|wrapped<TAB>頭」を1行ずつ
-  python3 - "$1" <<'EOF'
+rule_heads() { # rule_heads <rules> [full]: 「direct|wrapped<TAB>頭」を1行ずつ。full なら wrapper の形を wrapper の語ごとに「<wrapper> <頭>」に開く
+  python3 - "$@" <<'EOF'
 import ast, itertools, re, sys
 WRAP = ["env", "command", "exec", "nohup", "nice", "sudo", "xargs"]
 text = open(sys.argv[1], encoding="utf-8").read()
@@ -86,7 +86,11 @@ for m in re.finditer(r'prefix_rule\((.*?)\n\)', text, re.S):
     kind = "wrapped" if p[0] == WRAP else "direct"
     rest = p[1:] if kind == "wrapped" else p
     for head in itertools.product(*[x if isinstance(x, list) else [x] for x in rest]):
-        print(kind + "\t" + " ".join(head))
+        if kind == "wrapped" and len(sys.argv) > 2 and sys.argv[2] == "full":
+            for w in WRAP:
+                print(kind + "\t" + w + " " + " ".join(head))
+        else:
+            print(kind + "\t" + " ".join(head))
 EOF
 }
 mkdir -p "$tmp/rules-bin"; ln -sf "$andon" "$tmp/rules-bin/andon"
@@ -128,13 +132,17 @@ gap=$(rules_gap "$tmp/rules-extra")
 grep -qxF 'Claude Code が断らない（direct）: pgrep -x' <<<"$gap" \
   && pass "Claude Code が断らない頭（pgrep -x）を足した rules は、突き合わせに名前つきで当たる（検査が見ている）" || fail "Claude Code が断らない頭を足した rules が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
 # agy の deny（package/agy-settings.json の permissions.deny。boot が ~/.gemini/antigravity-cli/settings.json に足す）も、
-# Claude Code が断る頭と同じ組（ADR-0070 決めたこと 13・受け入れ条件 12）。agy の規則は command(<頭>) の形で、
-# 引数が付いても断る（agy 1.5.21 で測った）。Codex の rules の wrapper の形（env gh pr merge など）は、agy では測っていないので持たない。
-# 3 か所を突き合わせる: Claude Code（settings の deny とフック）と Codex の rules の突き合わせは上、agy の一覧はここで同じ頭の組と比べる
-agy_gap() { # agy_gap <agy の設定>: Claude Code が断るのに agy に無い頭・Claude Code が断らないのに agy にある頭・形の違う行を1行ずつ
-  local heads h re='^command\([A-Za-z0-9 -]+\)$'
+# Claude Code が断る頭と、Codex の rules と同じ組（ADR-0070 決めたこと 13・受け入れ条件 12）。agy の規則は command(<頭>) の形で、
+# 引数が付いても断る（agy 1.5.21 で測った）。Codex の rules の wrapper の形（env gh pr merge など）も、wrapper の語ごとに 1 行で持つ
+# （agy で効くかは測っていない。当たらなくても害は無い）。
+# 3 か所を突き合わせる: Claude Code（settings の deny とフック）と Codex の rules の突き合わせは上、agy の一覧はここで、
+# Codex の rules を wrapper の語ごとに開いた組と比べ、直接の形は Claude Code の断る頭とも比べる
+agy_gap() { # agy_gap <agy の設定> [<rules>]: Codex の rules にあるのに agy に無い頭・agy にだけある頭・形の違う行を1行ずつ
+  local heads want h base re='^command\([A-Za-z0-9 -]+\)$' wre='^(env|command|exec|nohup|nice|sudo|xargs) (.*)$'
   if ! heads=$(jq -r '.permissions.deny[]' "$1" 2>/dev/null); then echo "permissions.deny を読めない"; return; fi
   [ -n "$heads" ] || { echo "permissions.deny が空"; return; }
+  want=$(rule_heads "${2:-package/codex.rules}" full | cut -f2 | sort -u)
+  [ -n "$want" ] || { echo "Codex の rules の頭を読めない"; return; }
   while IFS= read -r h; do
     [[ "$h" =~ $re ]] || echo "command(<頭>) の形でない: $h"
   done <<<"$heads"
@@ -142,16 +150,19 @@ agy_gap() { # agy_gap <agy の設定>: Claude Code が断るのに agy に無い
   while IFS= read -r h; do
     [ -n "$h" ] || continue
     grep -qxF "$h" <<<"$heads" || echo "agy に無い: $h"
-  done <<<"$(printf '%s\n%s\n' "$deny_heads" "$hook_heads")"
+  done <<<"$(printf '%s\n%s\n%s\n' "$deny_heads" "$hook_heads" "$want")"
   while IFS= read -r h; do
     [ -n "$h" ] || continue
-    grep -qxF "$h" <<<"$deny_heads" || hook_denies "$h" || echo "Claude Code が断らない: $h"
+    grep -qxF "$h" <<<"$want" && continue
+    base=$h
+    if [[ "$h" =~ $wre ]]; then base=${BASH_REMATCH[2]}; fi
+    if grep -qxF "$base" <<<"$deny_heads" || hook_denies "$base"; then echo "Codex の rules に無い: $h"; else echo "Claude Code が断らない: $h"; fi
   done <<<"$heads"
   [ "$(uniq -d <<<"$heads")" = "" ] || echo "同じ頭が2回ある: $(uniq -d <<<"$heads" | tr '\n' ' ')"
 }
 gap=$(agy_gap package/agy-settings.json)
 [ -n "$deny_heads" ] && [ -z "$gap" ] \
-  && pass "package/agy-settings.json の deny が Claude Code の断る頭（と Codex の rules の直接の形）と同じ組（$(jq '.permissions.deny | length' package/agy-settings.json) 行）" \
+  && pass "package/agy-settings.json の deny が Claude Code の断る頭と、Codex の rules（直接と wrapper の形）と同じ組（$(jq '.permissions.deny | length' package/agy-settings.json) 行）" \
   || fail "package/agy-settings.json と Claude Code の断る頭がずれる: $(tr '\n' ';' <<<"$gap")"
 # 検査が見ていることの確かめ: agy の一覧から gh pr merge の行を 1 行消した写しは「agy に無い」で、Claude Code が断らない頭（pgrep -x）を
 # 足した写しは「断らない」で、名前つきで当たる
@@ -159,6 +170,22 @@ jq '.permissions.deny -= ["command(gh pr merge)"]' package/agy-settings.json >"$
 gap=$(agy_gap "$tmp/agy-no-merge")
 grep -qxF 'agy に無い: gh pr merge' <<<"$gap" \
   && pass "agy の一覧から gh pr merge の行を消した写しは、突き合わせに名前つきで当たる（検査が見ている）" || fail "agy の一覧から 1 行消した写しが突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+jq '.permissions.deny -= ["command(xargs gh pr merge)"]' package/agy-settings.json >"$tmp/agy-no-wrap"
+gap=$(agy_gap "$tmp/agy-no-wrap")
+grep -qxF 'agy に無い: xargs gh pr merge' <<<"$gap" \
+  && pass "agy の一覧から wrapper の形（xargs gh pr merge）を消した写しは、突き合わせに名前つきで当たる（検査が見ている）" || fail "agy の一覧から wrapper の形を消した写しが突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+jq '.permissions.deny += ["command(timeout gh pr merge)"]' package/agy-settings.json >"$tmp/agy-other-wrap"
+gap=$(agy_gap "$tmp/agy-other-wrap")
+grep -qxF 'Claude Code が断らない: timeout gh pr merge' <<<"$gap" \
+  && pass "Codex の rules にも Claude Code のフックにも無い形（timeout gh pr merge）を足した agy の一覧は、突き合わせに名前つきで当たる（検査が見ている）" || fail "Codex の rules に無い形を足した agy の一覧が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+python3 - package/codex.rules >"$tmp/rules-no-pgrep-wrap" <<'EOF'
+import sys
+parts = open(sys.argv[1], encoding="utf-8").read().split("prefix_rule(\n")
+sys.stdout.write("prefix_rule(\n".join(p for i, p in enumerate(parts) if i == 0 or not ('"pgrep"' in p and '"xargs"' in p)))
+EOF
+gap=$(agy_gap package/agy-settings.json "$tmp/rules-no-pgrep-wrap")
+grep -qxF 'Codex の rules に無い: xargs pgrep -f' <<<"$gap" \
+  && pass "Codex の rules から pgrep の wrapper の形を外すと、agy の一覧の同じ形が名前つきで当たる（agy の一覧を rules と比べている）" || fail "rules から外した形が agy の突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
 jq '.permissions.deny += ["command(pgrep -x)"]' package/agy-settings.json >"$tmp/agy-extra"
 gap=$(agy_gap "$tmp/agy-extra")
 grep -qxF 'Claude Code が断らない: pgrep -x' <<<"$gap" \

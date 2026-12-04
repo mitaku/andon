@@ -84,7 +84,7 @@
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
   - `agy` を打ってサインインし、`ls ~/.gemini/antigravity-cli/antigravity-oauth-token` が在ることを見てから、もう一度作り直す。作り直したあとも同じファイルが在り、`agy models` がサインインの画面を出さずに一覧を出す。
 
-- **agy の設定を読む（`bt-agy`）。** 当てたあとに次を打つ。`jq -r '.permissions.deny[]' ~/.gemini/antigravity-cli/settings.json | sort` に、`jq -r '.permissions.deny[]' /opt/andon/agy-settings.json | sort` の行が全部あり（`comm -13` が何も出さない）、`jq -r '.trustedWorkspaces[]' ~/.gemini/antigravity-cli/settings.json` に `/workspace` の実体のパス（`readlink -f /workspace`）があり、`cmp ~/.gemini/AGENTS.md ~/.codex/AGENTS.md` が何も出さなければ動いた。当てる前の設定に自分で足したキー（`theme` など）があったなら、当てたあとも残ることを見る。boot の出力（`andon boot` を打ち直したときの行）に「agy の AGENTS.md … 上限 24000 バイトを超える」の 1 行が出たときは、`wc -c ~/.gemini/AGENTS.md` が 24000 を超えていることを確かめ、FAIL にしない（agy は上限を超えた分を読まないが、書くのは決めた振る舞い）。
+- **agy の設定を読む（`bt-agy`）。** 当てたあとに次を打つ。`jq -r '.permissions.deny[]' ~/.gemini/antigravity-cli/settings.json | sort` に、`jq -r '.permissions.deny[]' /opt/andon/agy-settings.json | sort` の行が全部あり（`comm -13` が何も出さない）、`jq -r '.trustedWorkspaces[]' ~/.gemini/antigravity-cli/settings.json` に `/workspace` の実体のパス（`readlink -f /workspace`）があり、`cmp ~/.gemini/AGENTS.md ~/.codex/AGENTS.md` が何も出さなければ動いた。当てたあとの boot の出力（`image/apply-main.sh apply` の出力か、`andon boot` を打ち直した出力）に「agy-review.md の command:」「agy-review.md の resume:」の行が無ければ、配った template の起動行は決めた形である（合わない行で 1 行出すことは、セルの template を壊さないと起こせないので `go test ./internal/boot/` の結果を写す）。当てる前の設定に自分で足したキー（`theme` など）があったなら、当てたあとも残ることを見る。boot の出力（`andon boot` を打ち直したときの行）に「agy の AGENTS.md … 上限 24000 バイトを超える」の 1 行が出たときは、`wc -c ~/.gemini/AGENTS.md` が 24000 を超えていることを確かめ、FAIL にしない（agy は上限を超えた分を読まないが、書くのは決めた振る舞い）。
 
 ## 変えたら動かすパス
 
