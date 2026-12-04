@@ -12,6 +12,8 @@
   - 見るファイル: `internal/boot/codex.go`、`internal/boot/trust.go`、`internal/boot/gitauthor.go`、`package/codex.rules`、`package/templates/`、`package/environment.md`、`package/writing.md`、`init/.dockerignore`、`init/.gitignore`、`init/AGENTS.local.md`、`init/Dockerfile.tmpl`、`init/andon.toml.tmpl`、`init/files/`、`init/gate.local.json`、`init/local/`、`init/projects/`、`init/wiki/`
 - `bt-entry` ホストの `bin/bootstrap`（薄い入口）が、打つたびにセルの image から本体を `.andon/bootstrap` に取り出して走らせる。分ける前の入口のまま上げると、`docker compose` が止まって入口を置き換える 1 行を出す。見る道: オーナーが見る。
   - 見るファイル: `init/bin/bootstrap`、`package/host/bootstrap`、`package/compose.yaml`
+- `bt-agy-image` セルを作り直すと、image の agy（Antigravity CLI）が固定したバージョンを返し、自動更新を止める変数がコンテナの環境と ssh のセッションの両方に在り、agy の 2 つの置き場（`~/.gemini` と `~/.config/antigravity`）が volume で andon の持ち物になる。もう一度作り直しても、置き場の中身が残る。見る道: オーナーが見る。
+  - 見るファイル: `internal/boot/owners.go`、`package/compose.yaml`
 - `bt-tray-deploy` ホストのセルの repo で `CLOUDFLARE_API_TOKEN=<トークン> bin/bootstrap tray-deploy` を打つと、セルの image から使い捨てのコンテナを起動して `andon tray deploy` を打ち、Cloudflare に3つの Worker を出して、一覧の面の URL と次の手を出す。トークンはセルにも repo にも残らない。見る道: オーナーが見る。
   - 見るファイル: `package/host/bootstrap`、`internal/tray/deploy.go`
 - `bt-codex-rules` boot が写した Codex の rules（`~/.codex/rules/andon.rules`）を `codex execpolicy check` で引くと、Claude Code が断る頭（`gh pr merge`・`pgrep -f`・`pkill -f`）は `forbidden` で、`-f` の無い `pgrep -x` は当たらない。codex が無ければ note で未確認。見る道: 検証の担当だけ。
@@ -74,6 +76,10 @@
 - **入口を見る（`bt-entry`）。** ホストで動くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。
   - その 1 行を打ったあと: `grep -x 'entry=[0-9]*' bin/bootstrap` が番号を出し、`bin/bootstrap rebuild` が作り直す。`cmp .andon/bootstrap <(docker run --rm andon-<slug>:local cat /opt/andon/host/bootstrap)` が何も出さない。そのあとの `bin/bootstrap host-install` で mod `waiting` が置かれる。
+- **agy の image と置き場を見る（`bt-agy-image`）。** image と compose は `image/apply-main.sh` では変わらず、セルを作り直して初めて効くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。
+  - 作り直したあと、セルのシェルで: `agy --version` が `image/aqua/aqua.yaml` の `google-antigravity/antigravity-cli@` のバージョンだけを出す。`echo "$AGY_CLI_DISABLE_AUTO_UPDATE"` が `true` を出す。ssh のセッション（Herdr App の端末か `ssh <セル>`）でも同じ。`stat -c %U:%a ~/.gemini ~/.config/antigravity` が `andon:` で始まり、`~/.config/antigravity` は `700`。`grep -E ' /opt/andon-home/(\.gemini|\.config/antigravity) ' /proc/self/mountinfo` が 2 行出す。
+  - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
+  - `agy` を打ってサインインし、`ls ~/.gemini/antigravity-cli/antigravity-oauth-token` が在ることを見てから、もう一度作り直す。作り直したあとも同じファイルが在り、`agy models` がサインインの画面を出さずに一覧を出す。
 
 ## 変えたら動かすパス
 
