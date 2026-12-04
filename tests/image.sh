@@ -561,6 +561,18 @@ dc exec -T dev bash -euc '
   grep -qF " $HOME/.config/andon/digest " /proc/self/mountinfo ||
     { echo "FAIL image: ダイジェストのトークンの置き場が volume でない" >&2; exit 1; }
   echo "ok   image: ダイジェストのトークンの置き場が volume で、andon の持ち物（mode 700）"
+  # agy（ADR-0070 受け入れ条件 16）: 固定したバージョンが入り、サインインと記録の 2 つの置き場が volume で andon の持ち物。
+  # ~/.config/antigravity は agy が作るときと同じ 0700
+  out=$(agy --version) || { echo "FAIL image: agy --version が落ちる（$out）" >&2; exit 1; }
+  test "$out" = 1.5.21 || { echo "FAIL image: agy --version が 1.5.21 でない（$out）" >&2; exit 1; }
+  test "$(stat -c %u:%g "$HOME/.gemini" "$HOME/.config/antigravity" | sort -u)" = 1000:1000 ||
+    { echo "FAIL image: agy の置き場が andon の持ち物でない" >&2; exit 1; }
+  test "$(stat -c %a "$HOME/.config/antigravity")" = 700 ||
+    { echo "FAIL image: ~/.config/antigravity の mode が 700 でない" >&2; exit 1; }
+  for d in .gemini .config/antigravity; do
+    grep -qF " $HOME/$d " /proc/self/mountinfo || { echo "FAIL image: ~/$d が volume でない" >&2; exit 1; }
+  done
+  echo "ok   image: agy --version が 1.5.21 で、~/.gemini と ~/.config/antigravity（mode 700）が volume で andon の持ち物"
   test -d /workspace/files
   # Codex の承認・sandbox・rules（docs/image.md の「Codex の承認と sandbox」）。モデルは呼ばない:
   # prompt-input は実効の設定から組んだ permissions の文を出す（承認 never・sandbox なし・network あり＝確認の画面を出さない）。
@@ -713,6 +725,15 @@ for k in $(sed -n 's/^SetEnv //p' image/sshd_config.d/andon.conf | tr ' ' '\n' |
     exit 1
   fi
 done
+# (a0a) agy の自動更新を止める変数（ADR-0070 決めたこと 24・受け入れ条件 16）は、ssh のセッションとコンテナの環境の両方で true。
+# 上の照合は SetEnv に在る変数しか比べないので、SetEnv と ENV の両方から落ちた形を拾えない。値をじかに見る
+for pair in "ssh:$ssh_env" "exec:$exec_env"; do
+  if ! grep -qx 'AGY_CLI_DISABLE_AUTO_UPDATE=true' <<<"${pair#*:}"; then
+    echo "FAIL image: ${pair%%:*} の環境の AGY_CLI_DISABLE_AUTO_UPDATE が true でない" >&2
+    exit 1
+  fi
+done
+echo 'ok   image: AGY_CLI_DISABLE_AUTO_UPDATE は ssh のセッションとコンテナの環境の両方で true'
 # (a0t) ssh のセッションとコンテナのシェルで、"$TMPDIR/<名前>" に書ける。TMPDIR が空だと / の直下を指し、andon には書けない。
 # 根拠の形（空の TMPDIR）で同じ打ち方が断られることを先に確かめる
 tmp_probe='[ -n "$TMPDIR" ] && f="$TMPDIR/andon-tmpdir-check.$$" && : >"$f" && rm -f "$f" && echo "$f"'
