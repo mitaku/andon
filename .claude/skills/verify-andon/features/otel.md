@@ -92,7 +92,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 - `go test ./internal/otel/`（受け口の受けて書く処理・片付け・`andon otel env` の出す並びと送らない場合・template の行が `andon otel env` を渡すこと・Codex の見本〈ソースから組んだ形〉の振り分けと落とす属性）
 - `go test ./internal/dispatcher/`（片付けが `project.json` の寿命と上限を読む）
 - `go test ./internal/delegate/`（`project.json` の `otel` の形）
-- `go test ./internal/trace/`（`andon issue trace` の段の導き方・起動への結び方・`--otlp` の 1 本のトレース・記録が無いときの 1 行。内訳の数え方。偽の kanban と偽の置き場で）
+- `go test ./internal/trace/`（`andon issue trace` の段の導き方・起動への結び方・`--otlp` の 1 本のトレース・記録が無いときの 1 行。内訳の数え方。偽の記録と偽の置き場で）
 - `go test ./internal/trace/` の `TestTraceCodexTurnIsPrompt`・`TestTraceCodexTurnOpen`（Codex の本物の記録の形を写した見本で、`turn/start` がプロンプト 1 つ分になり、一時のスレッドのターンが外に残り、ターンの途中は続いているになる）
 - `go test ./internal/dispatcher/` の `TestOutcomeBreakdown`（受け口に見本を POST した置き場から、結果の記録に内訳が入り、レビュアーの課題の分が親に入らず、記録の無い課題は `null`）
 - `go test ./internal/dispatcher/` の `TestOutcomeBreakdownKnowledge`（受け口に wiki のページと目録を読むツールの span を POST した置き場から、結果の記録の内訳に知識の読みが入り、wiki の外のファイルは数えない）
