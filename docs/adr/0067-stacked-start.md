@@ -11,7 +11,7 @@
 |---|---|---|---|
 | 1 | 後ろの課題を、前の課題のマージを待たずに起動できるようにし、扱うのは Stacked PR の仕組みだけにする | この ADR | まだ実装していない |
 | 2 | ADR-0042 決めたこと 11 の前半と、2026-11-03 の仮の決定「積み重ねた PR は採らない」を覆す | この ADR | まだ実装していない |
-| 3 | GitHub の Stacked PR の機能には、今は登録しない。Andon が、向き先を前の課題の branch にした PR で積む | この ADR | まだ実装していない |
+| 3 | GitHub の Stacked PR の機能には、今は登録しない。Andon が、向き先を前の課題の branch にした PR で積む | この ADR | 生きている（実測のあとの決め直しは 18） |
 | 4 | 積めるのは、待つ相手が 1 つだけ残り、その PR を gate が今の head で通している課題だけにする | `internal/waiting/stack.go`・`internal/issue/start.go` | 生きている |
 | 5 | `andon issue start` が、積める課題の branch を前の課題の PR の head から切り、予約キー 2 つに控える。kanban は、積んだ相手を待つ相手に数えない | `internal/issue/start.go`・`internal/spawn/spawn.go` | 生きている |
 | 6 | 積める課題を `andon waiting list --json` の `stackable` に出し、積む深さに上限を置かない | `internal/waiting/stack.go`・`internal/dispatcher/idle.go` | 生きている |
@@ -26,6 +26,7 @@
 | 15 | 既定の branch でない base にマージされた PR は、片付けずに Chief of Staff へ知らせる | `internal/issue/settle.go` | 生きている |
 | 16 | 課題の一生のモデルに、積んだ課題の動き 6 つと規則 7 本を足す | `model/IssueLife.tla` | 生きている |
 | 17 | Chief of Staff の手引きと担当の skill を、積む起動と載せ替えに合わせて直す | `package/skills/chief-of-staff/playbooks/start.md`・`package/skills/chief-of-staff/playbooks/finish.md`・`package/skills/chief-of-staff/playbooks/watch.md`・`package/skills/worker/SKILL.md`・`package/skills/independent-review/SKILL.md` | 生きている |
+| 18 | 実測のあとも、GitHub の Stacked PR の機能には登録しない | この ADR | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
@@ -228,6 +229,8 @@
     - `package/skills/worker/SKILL.md` の §3 に積んだ課題の PR の出し方を、§7 に載せ替えの手順を足す。「頼まれていない rebase はしない」は変えず、積んでいる間は前の課題の branch へも rebase しないと書き足す。
     - `package/skills/independent-review/SKILL.md` に、積んだ課題の差分の起点を足す（決めたこと 9）。
     - [design.md](../design.md)、[contract.md](../contract.md) の §2・§6・§7・§10・§25、[dispatcher.md](../dispatcher.md)、[ledger.md](../ledger.md)、`process/` の状態の定義を、決めたことに合わせる。
+
+18. **2026-12-05 決めたこと 3 を受けた決め直し。GitHub の Stacked PR の機能には登録しない（オーナーが決めた）。** 理由は捨てる前提の repo の実測で、stack に登録して下の PR をマージすると上の branch が全部書き直され、衝突したときは知らせが無いまま PR が衝突した状態で残った。
 
 ## 比べた案（構造）
 
