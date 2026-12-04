@@ -10,7 +10,7 @@ if "$andon" schema check gate package/gate.json >"$tmp/why" 2>&1; then
   pass "package/gate.json は gate.schema.json に合う"
 else fail "package/gate.json: $(head -1 "$tmp/why")"; fi
 jq -e 'has("repos") | not' package/gate.json >/dev/null && pass "package/gate.json に repos が無い（セルの gate.local.json へ）" || fail "package/gate.json に repos がある"
-for p in package/skills/ package/templates/ package/gate.json package/settings.json package/codex.rules package/writing.md; do
+for p in package/skills/ package/templates/ package/gate.json package/settings.json package/codex.rules package/agy-settings.json package/writing.md; do
   jq -e --arg p "${p%/}" '.tier_c_paths | map(rtrimstr("/**")) | index($p)' package/gate.json >/dev/null \
     && pass "ラインの変更 $p はレベル C" || fail "$p が tier_c_paths に無い"
 done
@@ -127,6 +127,46 @@ grep -qxF 'rules に無い（direct）: pgrep -f' <<<"$gap" && grep -qxF 'rules 
 gap=$(rules_gap "$tmp/rules-extra")
 grep -qxF 'Claude Code が断らない（direct）: pgrep -x' <<<"$gap" \
   && pass "Claude Code が断らない頭（pgrep -x）を足した rules は、突き合わせに名前つきで当たる（検査が見ている）" || fail "Claude Code が断らない頭を足した rules が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+# agy の deny（package/agy-settings.json の permissions.deny。boot が ~/.gemini/antigravity-cli/settings.json に足す）も、
+# Claude Code が断る頭と同じ組（ADR-0070 決めたこと 13・受け入れ条件 12）。agy の規則は command(<頭>) の形で、
+# 引数が付いても断る（agy 1.5.21 で測った）。Codex の rules の wrapper の形（env gh pr merge など）は、agy では測っていないので持たない。
+# 3 か所を突き合わせる: Claude Code（settings の deny とフック）と Codex の rules の突き合わせは上、agy の一覧はここで同じ頭の組と比べる
+agy_gap() { # agy_gap <agy の設定>: Claude Code が断るのに agy に無い頭・Claude Code が断らないのに agy にある頭・形の違う行を1行ずつ
+  local heads h re='^command\([A-Za-z0-9 -]+\)$'
+  if ! heads=$(jq -r '.permissions.deny[]' "$1" 2>/dev/null); then echo "permissions.deny を読めない"; return; fi
+  [ -n "$heads" ] || { echo "permissions.deny が空"; return; }
+  while IFS= read -r h; do
+    [[ "$h" =~ $re ]] || echo "command(<頭>) の形でない: $h"
+  done <<<"$heads"
+  heads=$(sed -E 's/^command\((.*)\)$/\1/' <<<"$heads" | sort)
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    grep -qxF "$h" <<<"$heads" || echo "agy に無い: $h"
+  done <<<"$(printf '%s\n%s\n' "$deny_heads" "$hook_heads")"
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    grep -qxF "$h" <<<"$deny_heads" || hook_denies "$h" || echo "Claude Code が断らない: $h"
+  done <<<"$heads"
+  [ "$(uniq -d <<<"$heads")" = "" ] || echo "同じ頭が2回ある: $(uniq -d <<<"$heads" | tr '\n' ' ')"
+}
+gap=$(agy_gap package/agy-settings.json)
+[ -n "$deny_heads" ] && [ -z "$gap" ] \
+  && pass "package/agy-settings.json の deny が Claude Code の断る頭（と Codex の rules の直接の形）と同じ組（$(jq '.permissions.deny | length' package/agy-settings.json) 行）" \
+  || fail "package/agy-settings.json と Claude Code の断る頭がずれる: $(tr '\n' ';' <<<"$gap")"
+# 検査が見ていることの確かめ: agy の一覧から gh pr merge の行を 1 行消した写しは「agy に無い」で、Claude Code が断らない頭（pgrep -x）を
+# 足した写しは「断らない」で、名前つきで当たる
+jq '.permissions.deny -= ["command(gh pr merge)"]' package/agy-settings.json >"$tmp/agy-no-merge"
+gap=$(agy_gap "$tmp/agy-no-merge")
+grep -qxF 'agy に無い: gh pr merge' <<<"$gap" \
+  && pass "agy の一覧から gh pr merge の行を消した写しは、突き合わせに名前つきで当たる（検査が見ている）" || fail "agy の一覧から 1 行消した写しが突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+jq '.permissions.deny += ["command(pgrep -x)"]' package/agy-settings.json >"$tmp/agy-extra"
+gap=$(agy_gap "$tmp/agy-extra")
+grep -qxF 'Claude Code が断らない: pgrep -x' <<<"$gap" \
+  && pass "Claude Code が断らない頭（pgrep -x）を足した agy の一覧は、突き合わせに名前つきで当たる（検査が見ている）" || fail "Claude Code が断らない頭を足した agy の一覧が突き合わせに当たらない: $(tr '\n' ';' <<<"$gap")"
+jq '.permissions.deny += ["Bash(gh pr merge:*)"]' package/agy-settings.json >"$tmp/agy-shape"
+gap=$(agy_gap "$tmp/agy-shape")
+grep -qxF 'command(<頭>) の形でない: Bash(gh pr merge:*)' <<<"$gap" \
+  && pass "command(<頭>) の形でない行を足した agy の一覧は、名前つきで当たる（検査が見ている）" || fail "形の違う行を足した agy の一覧が当たらない: $(tr '\n' ';' <<<"$gap")"
 only=$(hook_only_cmds package/hooks/pre-tool-use)
 [ -z "$only" ] && pass "フックが断るコマンドは cmds の行だけで決まる（name の行が cmds を使い、候補の pgrep・pkill・pidwait・killall・pidof の -f は cmds にあるものだけを断る）" \
   || fail "フックが断るコマンドが cmds の行とずれる（rules の突き合わせが見ない）: $(tr '\n' ';' <<<"$only")"

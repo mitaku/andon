@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"andon/internal/agy"
 	"andon/internal/contract"
 	"andon/internal/gate"
 	"andon/internal/ledger"
@@ -220,6 +221,17 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 		}
 	}
 	kept += note
+	// agy のレビュアーの作業フォルダを、agy の信頼の並びから除く（ADR-0070 決めたこと 28。並びが課題の数だけ伸びないように）。
+	// 除けなくても片付けは止めない（残っても害は無い）
+	if strings.HasSuffix(c.issue.Str("profile"), "-review") && ledger.Brand(c.issue.Str("profile")) == agy.Brand {
+		home, err := os.UserHomeDir()
+		if err == nil {
+			_, err = agy.Untrust(home, agy.Workspaces(filepath.Join(c.l.Dir, "issues", c.id))...)
+		}
+		if err != nil {
+			kept += fmt.Sprintf(" agy の信頼の並びから作業フォルダを除けなかった（片付けは続けた）: %v", err)
+		}
+	}
 	if _, err := c.l.Run("", "done", c.id); err != nil {
 		return err
 	}

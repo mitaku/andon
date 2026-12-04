@@ -35,8 +35,9 @@ import (
 // プロファイルが --add-dir で渡すフォルダは Claude Code だけで信頼済みにする（addDirs。Codex のプロファイルは --add-dir を
 // 使わない）。足すのはそのフォルダだけで、親は足さない。
 
+// Trust は根を Claude Code・Codex・agy で信頼済みにする（agy は ADR-0070 決めたこと 28。足す時は Claude Code・Codex と同じ）。
 func Trust(e Env) error {
-	return errors.Join(trustClaude(e), trustCodex(e))
+	return errors.Join(trustClaude(e), trustCodex(e), trustAgy(e))
 }
 
 // TrustFromOS は環境変数の Env で Trust する。andon issue start・andon design start が起動する直前に打つ

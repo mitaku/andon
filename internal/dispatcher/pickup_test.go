@@ -88,10 +88,20 @@ func TestJudge(t *testing.T) {
 		{"working 30分・画面も msg も20分動かない", Seen{Status: "working", StatusMs: min(30), Moved: min(20)}, none, Resend{}, Verdict{Kind: "stalled", Key: "working|" + itoa(min(30))}},
 		{"working 20分・進みを見たのは今（見回りの起点）", Seen{Status: "working", StatusMs: min(20), Moved: now}, none, Resend{}, Verdict{}},
 	}
+	codex := ledger.HarnessOf("codex")
 	for _, c := range cases {
-		if got := Judge(c.s, c.screen, c.r, now); got != c.want {
+		if got := Judge(c.s, codex, c.screen, c.r, now); got != c.want {
 			t.Errorf("%s: Judge = %+v, want %+v", c.name, got, c.want)
 		}
+	}
+	// ADR-0070 決めたこと 16: 画面の誤りの行は、ハーネスの表の印で読む。agy は誤りの行の形を測っていないので画面を読まず、
+	// msg の無い error はプロバイダの切断と見ずに知らせる。msg で見分けるのはハーネスによらない
+	agy := ledger.HarnessOf("agy-review")
+	if got := Judge(Seen{Status: "error", StatusMs: c1}, agy, none, Resend{Cut: c1, Since: min(1)}, now); got != (Verdict{Kind: "error", Key: "error|" + itoa(c1)}) {
+		t.Errorf("agy の msg の無い error: %+v", got)
+	}
+	if got := Judge(Seen{Status: "error", Msg: cut, StatusMs: c1}, agy, none, Resend{Cut: c1, Since: min(1)}, now); got != (Verdict{Retry: true}) {
+		t.Errorf("agy の msg の切断: %+v", got)
 	}
 }
 
@@ -160,9 +170,17 @@ func TestScreenCut(t *testing.T) {
 		"README.md: retries on 429 and 503 (high demand)\n› Ask Codex to do anything\n":                                            false,
 		"■ Selected model is at capacity. Please try a different model.\n■ unexpected status 401 Unauthorized\n":                   false,
 	} {
-		if got := ProviderError(ScreenCut(screen)); got != want {
+		if got := ProviderError(ScreenCut(screen, ledger.HarnessOf("codex-review"))); got != want {
 			t.Errorf("ProviderError(ScreenCut(%q)) = %v, want %v", screen, got, want)
 		}
+	}
+	// 印はハーネスの表から引く: 誤りの行の印の無いハーネス（agy）は、■ の行があっても読まない
+	busy := "› hello\n■ We’re currently experiencing high demand, which may cause temporary errors.\n"
+	if got := ScreenCut(busy, ledger.HarnessOf("agy-review")); got != "" {
+		t.Errorf("agy の画面の ■ の行を読んだ: %q", got)
+	}
+	if got := ScreenCut(busy, ledger.Harness{Cut: "!"}); got != "" {
+		t.Errorf("表の印でない ■ の行を読んだ: %q", got)
 	}
 }
 

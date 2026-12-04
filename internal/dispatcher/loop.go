@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/agy"
 	"andon/internal/contract"
 	"andon/internal/gate"
 	"andon/internal/launch"
@@ -327,7 +329,11 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		}
 		started, session, err := p.runReviewer(t, rev, title, s.Reviewer, launch.LaunchStart, r.Worktree)
 		if err != nil {
-			return fmt.Sprintf("hc run に失敗（%s は todo のまま。次の見回りで起動し直す）: %v", rev, err), false
+			what := "hc run に失敗"
+			if errors.As(err, new(notReady)) {
+				what = "hc run を打たない"
+			}
+			return fmt.Sprintf("%s（%s は todo のまま。次の見回りで起動し直す）: %v", what, rev, err), false
 		}
 		r.Address = started.Address
 		serr := p.startLedger(rev, r.Address, r.Worktree)
@@ -373,6 +379,14 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 // 起動できたら、起動の記録（contract.md §18）をレビュアーの課題の library/launches.jsonl に1行足す（how は start か fallback。
 // worktree は PR の head を読む detached worktree）。書けなくても起動は戻さない（ログに1行）。
 func (p *project) runReviewer(t ledger.Issue, rev, title, profile, how, worktree string) (started spawn.Started, session string, err error) {
+	cwd := filepath.Join(p.l.Dir, "issues", rev)
+	// agy のレビュアーは、起動の直前に template の行を照らし、作業フォルダを agy の信頼済みに足す（ADR-0070 決めたこと 4・28）。
+	// 合わない・足せないなら hc run を打たない（template が無いときと同じく、次の見回りで起動し直し、続けば知らせる）
+	if ledger.Brand(profile) == agy.Brand {
+		if err := agyReady(profile, cwd); err != nil {
+			return started, session, err
+		}
+	}
 	// --no-notify: 止まった・終わったは dispatcher が hc から拾う（contract.md §8）
 	args := []string{"run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", strings.ToLower(p.l.Slug + "-" + rev),
 		"--label", "project=" + p.l.Slug, "--label", "issue=" + rev, "--label", "title=" + title}
@@ -389,7 +403,7 @@ func (p *project) runReviewer(t ledger.Issue, rev, title, profile, how, worktree
 	if line := tools.Satisfy(worktree); line != "" {
 		p.logf("%s: %s", rev, line)
 	}
-	out, _, err := run("", nil, "hc", append(args, "--cwd", filepath.Join(p.l.Dir, "issues", rev), profile, p.reviewerFirst(rev))...)
+	out, _, err := run("", nil, "hc", append(args, "--cwd", cwd, profile, p.reviewerFirst(rev))...)
 	if err == nil && (json.Unmarshal([]byte(out), &started) != nil || started.Address == "") {
 		err = fmt.Errorf("hc run の出力が読めない: %q", strings.TrimSpace(out))
 	}
@@ -400,6 +414,31 @@ func (p *project) runReviewer(t ledger.Issue, rev, title, profile, how, worktree
 		}
 	}
 	return started, session, err
+}
+
+// notReady は、agy のレビュアーを起動する用意（起動行の照らし・信頼）ができず、hc run を打たなかったこと。
+type notReady struct{ err error }
+
+func (e notReady) Error() string { return e.err.Error() }
+func (e notReady) Unwrap() error { return e.err }
+
+// agyReady は agy のレビュアーの template（hc の置き場の今の行）を照らし、作業フォルダ cwd を agy の信頼済みに足す。
+func agyReady(profile, cwd string) error {
+	line, found, err := spawn.TemplateCommand(profile)
+	switch {
+	case err != nil:
+		return notReady{err}
+	case !found:
+		return notReady{fmt.Errorf("template %s が無い（andon boot が作る）", profile)}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return notReady{fmt.Errorf("HOME が無い: %v", err)}
+	}
+	if err := agy.Ready(home, profile, line, cwd); err != nil {
+		return notReady{err}
+	}
+	return nil
 }
 
 func (p *project) reviewerFirst(rev string) string {

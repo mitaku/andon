@@ -749,13 +749,22 @@ type Harness struct {
 	Tokens string
 	// ClaudeSkills は、起動の記録が外から入る skill を探す置き場に、Claude Code の置き場（<claude>/skills と plugin）を含めるか
 	ClaudeSkills bool
+	// Prompt は、端末の画面で入力欄の行の頭に出る印（dispatcher が、最初のメッセージが入力欄に残っているかを読む。
+	// ADR-0070 決めたこと 16）。空なら残っていないとみる
+	Prompt string
+	// Cut は、ターンを止めた誤りの行の頭の印（dispatcher が、status.msg が空のときに画面のこの行だけを読み、プロバイダに
+	// 切られたかを見分ける）。空なら画面を読まない（誤りの行の形を測っていないハーネス）
+	Cut string
 }
 
 // Harnesses はハーネスの表。頭のある行を先に並べ、頭の空の行（Claude）を最後に置く。
+// 画面の印は実測: Codex 0.166.0 の入力欄は ›、誤りの行は ■。agy 1.5.21 の入力欄は行の頭の >（誤りの行は控えていない）。
+// Claude Code の入力欄は ❯。Claude Code は error のとき status.msg に文を入れるので画面はほぼ読まないが、msg が空のときは
+// Codex と同じ ■ の行を読む（今までどおり）。
 var Harnesses = []Harness{
-	{Brand: "codex", Prefix: "codex", Reviewer: "codex-review", Tokens: "codex"},
-	{Brand: "agy", Prefix: "agy", Reviewer: "agy-review"},
-	{Brand: "claude", Reviewer: "claude-review", Session: true, Tokens: "claude", ClaudeSkills: true},
+	{Brand: "codex", Prefix: "codex", Reviewer: "codex-review", Tokens: "codex", Prompt: "›", Cut: "■"},
+	{Brand: "agy", Prefix: "agy", Reviewer: "agy-review", Prompt: ">"},
+	{Brand: "claude", Reviewer: "claude-review", Session: true, Tokens: "claude", ClaudeSkills: true, Prompt: "❯", Cut: "■"},
 }
 
 // HarnessOf はプロファイルの名前のハーネスの行（頭が当たる最初の行。どれにも当たらなければ頭の空の行）。

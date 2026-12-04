@@ -348,21 +348,25 @@ type Verdict struct {
 	Allowance bool
 }
 
-// ScreenCut は画面から、Codex がターンを止めたときに出すエラーの行（行頭が ■ の最後の行。実測 Codex 0.166.0）だけを返す。
-// 無ければ空。画面のほかの行（エージェントの出力・ファイルの中身）は、プロバイダの語を含んでいても見分けに使わない。
-func ScreenCut(screen string) string {
+// ScreenCut は画面から、ハーネス h がターンを止めたときに出すエラーの行（行頭が h.Cut の最後の行。Codex は ■。実測 Codex 0.166.0）
+// だけを返す。無ければ空。h.Cut が空（誤りの行の形を測っていないハーネス。agy）なら画面を読まずに空。
+// 画面のほかの行（エージェントの出力・ファイルの中身）は、プロバイダの語を含んでいても見分けに使わない。
+func ScreenCut(screen string, h ledger.Harness) string {
+	if h.Cut == "" {
+		return ""
+	}
 	lines := strings.Split(screen, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.TrimSpace(strings.ReplaceAll(lines[i], "\u00a0", " ")); strings.HasPrefix(l, "■") {
+		if l := strings.TrimSpace(strings.ReplaceAll(lines[i], "\u00a0", " ")); strings.HasPrefix(l, h.Cut) {
 			return l
 		}
 	}
 	return ""
 }
 
-// Judge は担当の様子 s から、知らせるか・続きを打つかを決める（dispatcher.md §2.3・§2.4）。
-// プロバイダに切られたかは status.msg で見分け、無ければ（Codex）screen の ■ の行（ScreenCut）を読む。screen は error で msg が無いときだけ読む。
-func Judge(s Seen, screen func() string, r Resend, nowMs int64) Verdict {
+// Judge は担当の様子 s から、知らせるか・続きを打つかを決める（dispatcher.md §2.3・§2.4）。h は担当のハーネス（課題の profile の行）。
+// プロバイダに切られたかは status.msg で見分け、無ければ（Codex）screen のエラーの行（ScreenCut）を読む。screen は error で msg が無いときだけ読む。
+func Judge(s Seen, h ledger.Harness, screen func() string, r Resend, nowMs int64) Verdict {
 	key := s.Status + "|" + strconv.FormatInt(s.StatusMs, 10)
 	age := time.Duration(nowMs-s.StatusMs) * time.Millisecond
 	switch {
@@ -372,8 +376,8 @@ func Judge(s Seen, screen func() string, r Resend, nowMs int64) Verdict {
 		return Verdict{Kind: "blocked", Key: key}
 	case s.Status == "error":
 		text := s.Msg
-		if text == "" {
-			text = ScreenCut(screen())
+		if text == "" && h.Cut != "" {
+			text = ScreenCut(screen(), h)
 		}
 		if s.Unsent || !ProviderError(text) {
 			return Verdict{Kind: "error", Key: key, Allowance: !s.Unsent && AllowanceError(text)}
@@ -511,7 +515,7 @@ func (p *project) watch(now time.Time, cos string) {
 			mv[rk], s.Moved = m, m.At
 		}
 		r = r.Saw(s, nowMs)
-		v := Judge(s, func() string { out, _ := hcOut("read", agent, "--lines", "40"); return out }, r, nowMs)
+		v := Judge(s, ledger.HarnessOf(t.Str("profile")), func() string { out, _ := hcOut("read", agent, "--lines", "40"); return out }, r, nowMs)
 		if v.Retry && !p.first {
 			if next, ok := p.countResend(rk, r, nowMs); ok {
 				r = next
@@ -602,7 +606,7 @@ func (p *project) chiefCut(cos string) {
 	text := c.Status.Msg
 	if text == "" {
 		out, _ := hcOut("read", cos, "--lines", "40")
-		text = ScreenCut(out)
+		text = ScreenCut(out, ledger.HarnessOf("chief-of-staff")) // Chief of Staff は Claude Code
 	}
 	if !ProviderError(text) {
 		return
@@ -643,7 +647,7 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 			p.logf("%s の担当 %s の入力欄を読めない（最初のメッセージは次の見回りで送る）: %v", id, agent, err)
 			return false
 		}
-		left := LeftInInput(screen, strings.SplitN(msg, "\n", 2)[0])
+		left := LeftInInput(screen, strings.SplitN(msg, "\n", 2)[0], ledger.HarnessOf(t.Str("profile")))
 		rk := id + "|" + agent
 		p.st.First[rk] = true
 		if err := p.st.Save(p.l.Slug); err != nil {
@@ -686,18 +690,18 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 	return false
 }
 
-// LeftInInput は画面（hc read）の入力欄の行に、最初のメッセージの1行目 first が残っているか。
-// 入力欄の行は、プロンプトの印（Claude Code の ❯、Codex の ›）で始まる最後の行（その上の同じ印の行は送った文の写し）。
+// LeftInInput は画面（hc read）の入力欄の行に、最初のメッセージの1行目 first が残っているか。h は端末のハーネス。
+// 入力欄の行は、プロンプトの印（h.Prompt。Claude Code の ❯、Codex の ›、agy の >）で始まる最後の行（その上の同じ印の行は送った文の写し）。
 // 入力欄の薄い字のサジェストは色が無いと文と見分けられないが、1行目（template の本文の1行目。本文が無ければ課題の slug と id の行）は
 // まだ会話に入っていない文なので、同じ行がサジェストに出ることはない。印の無い画面（読めない形）は残っていないとみる（今までどおり送る）。
-func LeftInInput(screen, first string) bool {
-	if first = strings.TrimSpace(first); first == "" {
+func LeftInInput(screen, first string, h ledger.Harness) bool {
+	if first = strings.TrimSpace(first); first == "" || h.Prompt == "" {
 		return false
 	}
 	lines := strings.Split(screen, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		l := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(l, "❯") || strings.HasPrefix(l, "›") {
+		if strings.HasPrefix(l, h.Prompt) {
 			return strings.Contains(l, first)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"andon/internal/agy"
 	"andon/internal/boot"
 	"andon/internal/chiefengineer"
 	"andon/internal/contract"
@@ -134,6 +135,16 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 		Command: p.command, Session: p.Session, Repo: p.Repo, RepoPath: p.Worktree, Brand: ledger.Brand(p.Profile)})
 	// 宣言を満たす: worktree の mise.toml の道具を、hc run の前に入れる（ADR-0063 決めたこと 6・7。満たせなくても起動は続ける）
 	tools.Warn(stderr, "andon issue", p.Worktree)
+	// agy のレビュアーは、起動の直前に template の行を照らし、作業フォルダを agy の信頼済みに足す（ADR-0070 決めたこと 4・28）
+	if ledger.Brand(p.Profile) == agy.Brand {
+		home, err := os.UserHomeDir()
+		if err == nil {
+			err = agy.Ready(home, p.Template, *p.command, p.Cwd)
+		}
+		if err != nil {
+			return fail("%v。hc run を打っていない。kanban は変えていない", err)
+		}
+	}
 	run, err := spawn.Run(p.Terminal, p.Labels, p.Cwd, p.Template, p.FirstMessage)
 	if err != nil {
 		return fail("%v。kanban は変えていない", err)

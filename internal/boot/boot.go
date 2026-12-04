@@ -156,6 +156,10 @@ func Generate(e Env) error {
 		{".claude.json", rescueClaudeJSON},
 		{"信頼（Claude Code）", trustClaude},
 		{"信頼（Codex）", trustCodex},
+		{"agy の AGENTS.md", genAgyAgents},
+		{"agy の deny", genAgyDeny},
+		{"信頼（agy）", trustAgy},
+		{"agy の template", checkAgyTemplate},
 	} {
 		if err := step.run(e); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", step.name, err))
@@ -531,9 +535,18 @@ func genClaudeMD(e Env) error {
 	return e.generate(filepath.Join(e.claudeDir(), "CLAUDE.md"), []byte(ClaudeMD(e.Package, e.Workspace)), 0o644)
 }
 
-// genCodexAgents は Codex の AGENTS.md を連結で生成する（Codex は @ で読まない）。無いものは飛ばす。
-// writing.md の中の /opt/andon（用語集のパス）はパッケージの置き場に置き換える（ADR-0013 決めたこと 15）。
+// genCodexAgents は Codex の AGENTS.md を連結で生成する（Codex は @ で読まない）。
 func genCodexAgents(e Env) error {
+	b, err := e.agentsText()
+	if err != nil {
+		return err
+	}
+	return e.generate(filepath.Join(e.Home, ".codex", "AGENTS.md"), b, 0o644)
+}
+
+// agentsText は @ で読まないハーネス（Codex・agy）のユーザーの指示: 環境メモと書き方とセルの指針の連結。無いものは飛ばす。
+// writing.md の中の /opt/andon（用語集のパス）はパッケージの置き場に置き換える（ADR-0013 決めたこと 15）。
+func (e Env) agentsText() ([]byte, error) {
 	var parts [][]byte
 	writing := filepath.Join(e.Package, "writing.md")
 	for _, p := range []string{filepath.Join(e.Package, "environment.md"), writing, filepath.Join(e.Workspace, "AGENTS.local.md")} {
@@ -541,11 +554,11 @@ func genCodexAgents(e Env) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {
-			return err
+			return nil, err
 		}
 		if p == writing {
 			if b, err = Template(b, e.Package); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if len(b) > 0 && b[len(b)-1] != '\n' {
@@ -553,7 +566,7 @@ func genCodexAgents(e Env) error {
 		}
 		parts = append(parts, b)
 	}
-	return e.generate(filepath.Join(e.Home, ".codex", "AGENTS.md"), bytes.Join(parts, []byte("\n")), 0o644)
+	return bytes.Join(parts, []byte("\n")), nil
 }
 
 // genSkills は ~/.agents/skills/andon-<name> → <pkg>/skills/<name> を張る（Codex など .agents/skills を読むハーネス向け。

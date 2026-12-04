@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,7 +23,9 @@ case $1 in
   send) printf 'send %s\n' "$2" >>"$d/log" ;;
   label) printf 'label %s\n' "${*:2}" >>"$d/log" ;;
   kill|rm) printf '%s %s\n' "$1" "$2" >>"$d/log" ;;
-  run) printf 'run %s\n' "$*" >>"$d/log"; echo '{"address":"t60","first_message":{"sent":true,"started":true}}' ;;
+  run) printf 'run %s\n' "$*" >>"$d/log"; cat "$HOME/.gemini/antigravity-cli/settings.json" >"$d/run-settings" 2>/dev/null
+       echo '{"address":"t60","first_message":{"sent":true,"started":true}}' ;;
+  templates) cat "$d/templates.json" 2>/dev/null || echo '{"templates":[]}' ;;
   *) echo "unexpected hc $1" >&2; exit 9 ;;
 esac
 `
@@ -79,10 +82,10 @@ func TestFallbackRule(t *testing.T) {
 			t.Errorf("Fallback(%q, %q, %q) = %q, %v; want %q, %v", c.impl, c.reviewer, c.reviewers, got, ok, c.want, c.ok)
 		}
 	}
-	if v := Judge(Seen{Status: "error", Msg: allowanceMsg, StatusMs: 5}, nil, Resend{}, 5); !v.Allowance || v.Kind != "error" || v.Retry {
+	if v := Judge(Seen{Status: "error", Msg: allowanceMsg, StatusMs: 5}, ledger.HarnessOf("codex-review"), nil, Resend{}, 5); !v.Allowance || v.Kind != "error" || v.Retry {
 		t.Errorf("使用量の上限の error: %+v", v)
 	}
-	if v := Judge(Seen{Status: "error", Msg: "Error: tool crashed", StatusMs: 5}, nil, Resend{}, 5); v.Allowance {
+	if v := Judge(Seen{Status: "error", Msg: "Error: tool crashed", StatusMs: 5}, ledger.HarnessOf("codex-review"), nil, Resend{}, 5); v.Allowance {
 		t.Errorf("ほかの error を使用量の上限とした: %+v", v)
 	}
 }
@@ -191,6 +194,7 @@ func TestFallbackToNextCandidate(t *testing.T) {
 	}
 	f := newFallback(t, "claude")
 	f.withReviewers("codex-review", "agy-review")
+	f.agyTemplate(agyLine)
 	got := f.at(0, "")
 	want := []string{"kill t50", "rm t50", "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）"}
 	if len(got) < 5 || !slices.Equal(got[:3], want) {
@@ -204,6 +208,48 @@ func TestFallbackToNextCandidate(t *testing.T) {
 	}
 	if len(f.p.st.Pending) != 0 {
 		t.Fatalf("起動し直したのに知らせた: %q", f.kinds())
+	}
+	// ADR-0070 受け入れ条件 20: 付け替えの起動も、hc run を打つ前にレビュアーの作業フォルダを agy の信頼済みに足す
+	b, err := os.ReadFile(filepath.Join(f.d, "run-settings"))
+	if err != nil || !strings.Contains(string(b), strconv.Quote(filepath.Join(f.p.l.Dir, "issues", "S-7-r1"))) {
+		t.Fatalf("hc run の時点で作業フォルダが信頼の並びに無い: %s %v", b, err)
+	}
+}
+
+// ADR-0070 受け入れ条件 10: 付け替え先の agy-review の template が決めた形でなければ、hc run を打たずに知らせる。
+func TestFallbackToAgyRefusesBadTemplate(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git が無い")
+	}
+	f := newFallback(t, "claude")
+	f.withReviewers("codex-review", "agy-review")
+	f.agyTemplate(strings.Replace(agyLine, "gemini-4-neon", "claude-opus-5-5", 1))
+	got := f.at(0, "")
+	for _, l := range got {
+		if strings.HasPrefix(l, "run ") {
+			t.Fatalf("合わない template で hc run を打った: %q", got)
+		}
+	}
+	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
+		t.Fatalf("起動できなかったのに知らせない: %q", k)
+	}
+	if !strings.Contains(f.log.String(), "決めた形でない") {
+		t.Fatalf("ログに理由が無い: %s", f.log.String())
+	}
+	if _, err := os.Stat(filepath.Join(f.d, "home", ".gemini", "antigravity-cli", "settings.json")); err == nil {
+		t.Fatal("合わない template で agy の設定を書いた")
+	}
+}
+
+// agyLine は ADR-0070 決めたこと 27 の agy-review の起動行。
+const agyLine = "env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions"
+
+// agyTemplate は偽の hc の template の置き場に、agy-review の起動行 line を置く。
+func (f *retryFixture) agyTemplate(line string) {
+	f.t.Helper()
+	b, _ := json.Marshal(map[string]any{"templates": []map[string]string{{"name": "agy-review", "command": line}}})
+	if err := os.WriteFile(filepath.Join(f.d, "templates.json"), b, 0o644); err != nil {
+		f.t.Fatal(err)
 	}
 }
 
