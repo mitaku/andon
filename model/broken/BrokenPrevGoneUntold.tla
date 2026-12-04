@@ -32,8 +32,8 @@ BrokenNext ==
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
     \/ BrokenGateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev
-    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly
-    \/ OwnerRevertsRuleset \/ Done
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ OwnerRevertsRuleset
+    \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 BrokenSpec == Init /\ [][BrokenNext]_vars
 

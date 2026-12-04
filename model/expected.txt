@@ -30,7 +30,7 @@ rule R26_RegateAfterRulesetRevert
 # states <本物のモデルの積んだ課題の写し（IssueRules.cfg。Spec）の状態の数（distinct states）>
 states 235124
 # states-reserve <本物のモデルの予約の写し（IssueRules.cfg の SPECIFICATION を ReserveSpec に替えたもの）の状態の数>
-states-reserve 125266
+states-reserve 157566
 # broken <壊した見本のモジュール（broken/ の下）> <落ちるはずの規則>
 broken BrokenFinish R3_CleanupIsWhole
 broken BrokenFixUnsent R2_FixReachesSomeone
@@ -51,3 +51,4 @@ broken BrokenGateKeepsReserve R23_ReserveMergesOnlySeen
 broken BrokenCancelKeepsReserve R24_NoReserveAfterCancel
 broken BrokenNoUpdate R25_MergeWithoutRebase
 broken BrokenNoRegateAfterRevert R26_RegateAfterRulesetRevert
+broken BrokenNoRegateQueuedAfterRevert R26_RegateAfterRulesetRevert

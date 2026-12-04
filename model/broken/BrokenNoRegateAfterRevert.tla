@@ -10,7 +10,7 @@ RegateWithoutRevert ==
     \/ ~lost
     \/ moved
     \/ updated
-    \/ (gate = "approve" /\ ~told)
+    \/ (gate = "approve" /\ ~told /\ ~behind)
 
 BrokenGateSaysFix == GateSaysFix /\ RegateWithoutRevert
 BrokenGateAsksHuman == GateAsksHuman /\ RegateWithoutRevert
@@ -32,8 +32,8 @@ BrokenNext ==
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
     \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
-    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly
-    \/ OwnerRevertsRuleset \/ Done
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ OwnerRevertsRuleset
+    \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 \* 予約と遅れの動きを持ち、前の課題を持たない写し（ReserveSpec と同じ初めの状態。ruleset を戻す動きは、仕組みが働く repo から始めないと起きない）
 BrokenInit == ReserveInit

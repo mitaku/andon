@@ -282,7 +282,9 @@ DispatcherResumes ==
 \*     mergeOne → headMoved）。report.json の commit が前の head のままなので、回し直した gate は fix を返す
 \*     （docs/dispatcher.md の「回し直す」の行）。dispatcher が自分でマージする approve なら、マージの直前の読み直し（approve の ChecksStill）
 \*   - dispatcher が自分でマージする approve（told が偽）で、マージの直前に読み直すと任されていない（approve の stillAuthorized）か、
-\*     gh pr merge が base の動きで通らなかった（approve の RetryMerge）。base はモデルに無いので、この approve はいつでも回し直せるとする
+\*     gh pr merge が base の動きで通らなかった（approve の RetryMerge）。base はモデルに無いので、この approve はいつでも回し直せるとする。
+\*     ただし遅れた PR（behind）の approve は除く。approve は gh pr merge を打たずに列に置き（approve の approveQueued）、決めたことを残すので、
+\*     そのあとは取り込み（updated）か head の動き（moved）か ruleset を戻したこと（lost）でしか回し直さない
 \*   - 仕組みが働く repo として古い base を見ずに決めた approve か needs_human（gate の記録の reserve_update）のあとに、オーナーが ruleset を
 \*     戻して働かない repo になった（lost。OwnerRevertsRuleset）。dispatcher が PR の head を聞く巡で ruleset を読み直し、gate の問いを全部閉じて、
 \*     同じ head で回し直す（internal/issue/merge.go mergeOne → guardLost。ADR-0068 決めたこと 5）。回し直した gate は古い base を今の守りで見る
@@ -292,7 +294,7 @@ Regate ==
     /\ gate \in {"approve", "human", "behind"}
     /\ \/ moved
        \/ updated
-       \/ (gate = "approve" /\ ~told)
+       \/ (gate = "approve" /\ ~told /\ ~behind)
        \/ (gate = "behind" /\ prev = "merged")
        \/ lost
 
@@ -401,6 +403,9 @@ DispatcherMerges ==
     \* 取り込んだ head は、gate が判定し直してからマージする（ADR-0068 決めたこと 9。取り込みで動いた head を merge の headMoved が拾って回し直す）。
     \* 仕組みが働く repo は印を必須にし（works => required）、取り込みで印が外れるので、印の条件だけでも R8 は成り立つ。コードの順をそのまま写す
     /\ ~updated
+    \* 遅れた PR で列に置いた approve は、ruleset を戻したあとも、gate が回し直すまでマージしない（列に置いた approve は gh pr merge を
+    \* 打たずに決めたことを残し、次にマージを打つのは回し直した gate の巡。internal/issue/merge.go approve・guardLost）
+    /\ ~(lost /\ behind)
     /\ UNCHANGED stackVars
     /\ status = "review" /\ gate = "approve" /\ ~told /\ pr = "open"
     /\ ~moved /\ mergeAuto /\ base = "main"
@@ -660,7 +665,7 @@ DispatcherUpdates ==
 \* gate が決めたあと（Decided）と、決める前（Early）の 2 つに分ける（R25 が決める前のマージを「マージまで行ける」の道に数えない）
 ReserveMerges ==
     /\ pr = "open" /\ resv # "none" /\ status \in {"doing", "review"} /\ base = "main"
-    /\ ~behind /\ ci = "passed" /\ (required => mark = "ok")
+    /\ ~(works /\ behind) /\ ci = "passed" /\ (required => mark = "ok")
     /\ pr' = "merged" /\ resvMerged' = TRUE
     /\ badMerge' = (badMerge \/ ~rel \/ hold)
     /\ UNCHANGED <<works, behind, resv, updated, lost>>
@@ -677,12 +682,15 @@ ReserveMergesEarly == ReserveMerges /\ ~(status = "review" /\ gate \in {"approve
 \* GitHub が遅れを断らなくなるので起きうる。
 \* 写さないもの: 印の必須も外す戻し方（required は途中で変えない。状態の数を検査器が扱える大きさに収めるため）と、
 \* 働かない repo が働く repo に変わる動き（その後の判定は今の守りで決めるので、回し直す対象が無い）。
-\* モデルは働かない repo の遅れを持たない（OtherPRMerges が works を求める）ので、遅れ（behind）も消す。予約と取り込みの形（updated）は残す
+\* 遅れ（behind）と予約と取り込みの形（updated）は残す。戻したあとは GitHub が遅れを断らないので、マージの行動は遅れを ~(works /\ behind) で見る。
+\* 遅れた PR で列に置いた approve（merge: auto）は、働かない repo では取り込みも打たれず（internal/issue/reserve.go updateFront）、この回し直しでしか動かない。
+\* 写さないもの（ほかに）: ruleset が読めない（権限・404・形が違う）ときも、コードは働かない repo と読んで同じに回し直す（gate.RepoReserveUpdate）。
+\* モデルは戻した 1 回だけを写す。gate が判定できずに決めた needs_human（記録に reserve_update が無い）は、コードでは回し直さないが、モデルは lost に含める
 OwnerRevertsRuleset ==
     /\ works /\ status # "done"
-    /\ works' = FALSE /\ behind' = FALSE
+    /\ works' = FALSE
     /\ lost' = (status = "review" /\ gate \in {"approve", "human"})
-    /\ UNCHANGED <<resv, updated, resvMerged>>
+    /\ UNCHANGED <<behind, resv, updated, resvMerged>>
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, stackVars>>
 
@@ -702,8 +710,8 @@ Next ==
     \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
     \/ ChiefOfStaffHolds \/ ChiefOfStaffUnholds \/ DispatcherAlignsMark
     \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
-    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ ReserveMergesDecided \/ ReserveMergesEarly
-    \/ OwnerRevertsRuleset \/ Done
+    \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ OwnerRevertsRuleset
+    \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
 Spec == Init /\ [][Next]_vars
 ReserveSpec == ReserveInit /\ [][Next]_vars
