@@ -17,7 +17,7 @@
 | 6 | 既定のレビュアーは `project.json` の並びで決める | `internal/delegate/project.go`・`schema/project.schema.json` | 生きている |
 | 7 | レビュアーの選び方を 1 つの規則にし、課題を足す command がその値を書く | `internal/ledger/ledger.go`・`internal/issue/create.go`・`internal/issue/start.go` | 生きている |
 | 8 | 上限で止まったレビュアーの付け替え先を、候補の順から選ぶ。付け替えは 1 回だけ | `internal/dispatcher/fallback.go`・`docs/dispatcher.md` | 生きている |
-| 9 | ハーネスごとの違いを、コードの 1 つの表に集める | `internal/ledger/ledger.go` | 生きている（ブランド・頭・レビュアー・セッションの id・トークンの出所・skill の置き場・入力欄の印・誤りの行の印の列。続きからの起動の列は、続きからの起動の課題で足す） |
+| 9 | ハーネスごとの違いを、コードの 1 つの表に集める | `internal/ledger/ledger.go` | 生きている（ブランド・頭・レビュアー・セッションの id・続きからの起動で会話の id を引く先・トークンの出所・skill の置き場・入力欄の印・誤りの行の印の列） |
 | 10 | agy は image に入れ、バージョンと checksum を固定し、自動更新を止める | `image/aqua/aqua.yaml`・`image/aqua/aqua-checksums.json`・`image/Dockerfile` | 生きている（変数の渡し方と大きさの数は、決めたこと 24・26 が改めた） |
 | 11 | セルに keyring を 1 つ用意し、agy は葉 `andon agy run` を通して起動する | この ADR | 覆された → この ADR の 23（keyring は 23、葉は 24、置き場と道具は 25） |
 | 12 | `agy-review` の起動行の形を決める | `package/templates/agy-review.md` | 生きている（行の形は、決めたこと 27 が改めた） |
@@ -25,7 +25,7 @@
 | 14 | 信頼の確認画面は、boot が前もって信頼済みにして出さない | `internal/boot/agy.go` | 生きている（boot は根を足す。根は子に効かないので、作業フォルダは決めたこと 28 のとおり起動の直前に足す） |
 | 15 | 指示は boot が agy の置き場に作り、skill は起動の文で読ませる | `internal/boot/agy.go`・`package/templates/agy-review.md` | 生きている（上限を超えたときの扱いは、決めたこと 30 が改めた） |
 | 16 | 見張りの流れは変えず、画面の文の見分けにハーネスを渡す | `internal/dispatcher/pickup.go`・`internal/ledger/ledger.go` | 生きている |
-| 17 | agy のレビュアーも続きから起動し、会話の id はフォルダから引く | この ADR | まだ実装していない（引く先は、決めたこと 29 が改めた） |
+| 17 | agy のレビュアーも続きから起動し、会話の id はフォルダから引く | `internal/issue/resume.go` | 生きている（引く先は、決めたこと 29 が改めた） |
 | 18 | agy のトークンとトレースは、最初のバージョンでは取らない | この ADR | まだ実装していない |
 | 19 | 約束の値に `agy-review` と `agy` を足す | `schema/issue-keys.schema.json`・`schema/launch.schema.json`・`docs/contract.md` | 生きている |
 | 20 | README・運用の文書・skill の文を、選べる形に書き直す | `README.ja.md`・`docs/operate.md`・`docs/image.md`・`docs/dispatcher.md` | 生きている（skill の選び方の文・dispatcher.md §2.8・reviewer.yaml は切る案 1 で、README・運用の文書・image.md・design.md §2.7・dispatcher.md §2.3 と §2.4 は切る案 4 で直した。直す文の一部は決めたこと 31 が改め、葉は決めたこと 24 がやめた） |
@@ -37,7 +37,7 @@
 | 26 | image に入れる agy は、測った 1.5.21 に固定する | `image/aqua/aqua.yaml` | 生きている（バージョンを上げるときに測り直すものの一覧は、image.md に書く。決めたこと 31） |
 | 27 | 起動行を測った値で決め、Orchestrator のモデルは起動の直前の照らしで断る | `internal/agy/agy.go`・`package/templates/agy-review.md` | 生きている |
 | 28 | 信頼の確認画面は、起動する直前にそのフォルダ自身を信頼済みに足して出さない | `internal/agy/agy.go`・`internal/dispatcher/loop.go`・`internal/issue/resume.go`・`internal/issue/finish.go` | 生きている |
-| 29 | agy の会話の id は、起動し直すときに agy の記録からフォルダで引く | この ADR | まだ実装していない |
+| 29 | agy の会話の id は、起動し直すときに agy の記録からフォルダで引く | `internal/agy/conversation.go`・`internal/issue/resume.go` | 生きている |
 | 30 | boot は、agy の指示のファイルが上限を超えても止まらず、理由を 1 行出す | `internal/boot/agy.go` | 生きている |
 | 31 | 運用の文書と image の文書と skill の直しを、測った結果に合わせる | `docs/operate.md`・`docs/image.md`・`package/skills/worker/SKILL.md` | 生きている |
 | 32 | 測っていない 6 点は、先に測る課題を挟まず、マージしたあとの検証でまとめて見る | この ADR | まだ実装していない |

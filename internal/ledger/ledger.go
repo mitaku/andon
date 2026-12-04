@@ -744,6 +744,10 @@ type Harness struct {
 	// Session は、セッションの id を起動のときに Andon が決めて渡すか（Claude 系）。決めないものは、続きから起動するときに記録から引く
 	// （ADR-0012 決めたこと 11）
 	Session bool
+	// Resume は、続きから起動するときに会話の id をどこから引くか（ADR-0070 決めたこと 9・29）。ResumeKanban は kanban の session
+	// （起動のときに決めた id）、ResumeCodex は Codex の記録、ResumeAgy は agy の記録で、どちらも作業フォルダで引く。
+	// 空なら続きから起動する口が無く、andon issue resume は誤りにする（--fresh で起動し直す）
+	Resume string
 	// Tokens は、計測のトークンの出所（schema/measure.schema.json の tokens[].source）。空なら数えず、計測にトークンの行を出さない
 	// （行が無いことが「記録なし」で、0 として数えない。ADR-0070 決めたこと 18）
 	Tokens string
@@ -762,10 +766,17 @@ type Harness struct {
 // Claude Code の入力欄は ❯。Claude Code は error のとき status.msg に文を入れるので画面はほぼ読まないが、msg が空のときは
 // Codex と同じ ■ の行を読む（今までどおり）。
 var Harnesses = []Harness{
-	{Brand: "codex", Prefix: "codex", Reviewer: "codex-review", Tokens: "codex", Prompt: "›", Cut: "■"},
-	{Brand: "agy", Prefix: "agy", Reviewer: "agy-review", Prompt: ">"},
-	{Brand: "claude", Reviewer: "claude-review", Session: true, Tokens: "claude", ClaudeSkills: true, Prompt: "❯", Cut: "■"},
+	{Brand: "codex", Prefix: "codex", Reviewer: "codex-review", Resume: ResumeCodex, Tokens: "codex", Prompt: "›", Cut: "■"},
+	{Brand: "agy", Prefix: "agy", Reviewer: "agy-review", Resume: ResumeAgy, Prompt: ">"},
+	{Brand: "claude", Reviewer: "claude-review", Session: true, Resume: ResumeKanban, Tokens: "claude", ClaudeSkills: true, Prompt: "❯", Cut: "■"},
 }
+
+// 続きから起動するときに会話の id を引く先（Harness.Resume の値）。
+const (
+	ResumeKanban = "kanban" // kanban の session（起動のときに Andon が決めて渡した id。記録が在るかだけ見る）
+	ResumeCodex  = "codex"  // Codex の記録（sessions/**/rollout-*.jsonl）から、作業フォルダが同じ最新の id
+	ResumeAgy    = "agy"    // agy の記録（cache/last_conversations.json）から、作業フォルダのキーの id
+)
 
 // HarnessOf はプロファイルの名前のハーネスの行（頭が当たる最初の行。どれにも当たらなければ頭の空の行）。
 func HarnessOf(profile string) Harness {
