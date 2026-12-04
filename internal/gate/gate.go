@@ -655,10 +655,10 @@ func written(path string, began time.Time) bool {
 // gate は既定ブランチでここが変わったあとの PR を、rebase して checks を回し直すまで通さない（StaleBaseReason）。
 // 検査の置き場の定義はここだけに置く（ほかの command も CheckPlaceFiles・IsCheckPlace で読む）。
 // Go の検査（*_test.go）も入れる: 既定ブランチに足した Go の検査は、それより前の base の PR が変えたコードを見ていない。
-// tray の検査（job tray が回す Workers の検査・ブラウザの検査・端から端の検査と、どれを回すかを決める設定）も入れる。
+// tray の検査（job tray が回す Workers の検査・ブラウザの検査・端から端の検査・イメージの tray の確かめと、どれを回すかを決める設定）も入れる。
 // package.json は job tray が打つ検査の command（scripts）を持つので入れる。tray のコードと bun.lock は検査の置き場でない。
 var CheckPlaces = []string{"tests/**", ".github/workflows/**", ".claude/skills/verify-andon/**", "**/*_test.go",
-	"tray/test/**", "tray/browser/**", "tray/scripts/e2e.mjs", "tray/vitest.config.ts", "tray/playwright.config.ts", "tray/package.json"}
+	"tray/test/**", "tray/browser/**", "tray/scripts/e2e.mjs", "tray/scripts/image-check.mjs", "tray/vitest.config.ts", "tray/playwright.config.ts", "tray/package.json"}
 
 func IsCheckPlace(path string) bool { return matchAny(CheckPlaces, path) }
 

@@ -162,7 +162,7 @@ func TestStaleBaseGoTests(t *testing.T) {
 // tray のコードと bun.lock は置き場に入れない。
 func TestStaleBaseTrayChecks(t *testing.T) {
 	moved := []string{"tray/test/list.test.ts", "tray/test/helpers.ts", "tray/browser/screens.spec.ts", "tray/scripts/e2e.mjs",
-		"tray/vitest.config.ts", "tray/playwright.config.ts", "tray/package.json"}
+		"tray/scripts/image-check.mjs", "tray/vitest.config.ts", "tray/playwright.config.ts", "tray/package.json"}
 	for _, p := range moved {
 		files, _, _, err := ParseCompare([]byte(`{"ahead_by": 1, "files": [{"filename": "` + p + `", "previous_filename": null}]}`))
 		if err != nil {

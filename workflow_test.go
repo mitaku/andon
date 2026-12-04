@@ -619,6 +619,8 @@ func trayProblems(wfs, tests map[string]string) []string {
 		"bun run build": 0, `ANDON_BIN="$RUNNER_TEMP/andon" bun run e2e`: 0, "bun run browser": 0,
 		// Cloudflare に出す設定を、トークン無しで wrangler に確かめさせる（ADR-0064 決めたこと 27）
 		"bun run deploy-check": 0,
+		// イメージの段 tray と image/apply-main.sh と同じ打ち方で組み、組み立ての道具が残らず画面を返すかを見る（ADR-0064 決めたこと 26）
+		"bun run image-check": 0,
 		// 端から端の検査の後半（セルの側）が打つ andon は、この checkout から焼く
 		`go build -trimpath -o "$RUNNER_TEMP/andon" ../cmd/andon`: 0,
 	}

@@ -8,6 +8,9 @@
   - 見るファイル: `internal/boot/boot.go`、`internal/boot/start.go`、`internal/boot/owners.go`、`image/apply-main.sh`
 - `bt-tray` 当てたあと、ローカルの tray（`andon tray serve`）の控え `~/.local/state/andon/tray/serve.json` があり、その pid のプロセスが当てたパッケージの `andon tray serve` で、最後に当てた時刻より後に起動し、一覧の面が `GET /` に 200 を返す。パッケージに tray が無ければ（Node かビルドした tray の無いイメージ）note で未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/start.go`、`internal/tray/serve.go`、`internal/tray/cmd.go`、`image/apply-main.sh`
+- `bt-tray-deps` 当てたあと、`/opt/andon/tray/node_modules` に `/opt/andon/tray/package.json` の devDependencies（組み立ての道具とテストの道具）が1つも無く、dependencies は全部ある。見る道: 検証の担当だけ。
+  - 見るファイル: `image/apply-main.sh`
+  - 手で読む: 道に足すと、当たる場合を tests/ のシェルに書くことになり、tests/ の下で tray を名指させない守り（`workflow_test.go`）に当たるので、道は持たない。同じ組み方は job tray の `bun run image-check` が CI で確かめる。手順は動かし方の「当てた tray の依存を読む」。
 - `bt-generated` boot が書いたファイルが、控え（`~/.local/state/andon/boot.json`）の sha256 のまま在る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/codex.go`、`internal/boot/trust.go`、`internal/boot/gitauthor.go`、`package/codex.rules`、`package/templates/`、`package/environment.md`、`package/writing.md`、`init/.dockerignore`、`init/.gitignore`、`init/AGENTS.local.md`、`init/Dockerfile.tmpl`、`init/andon.toml.tmpl`、`init/files/`、`init/gate.local.json`、`init/local/`、`init/projects/`、`init/wiki/`
 - `bt-entry` ホストの `bin/bootstrap`（薄い入口）が、打つたびにセルの image から本体を `.andon/bootstrap` に取り出して走らせる。分ける前の入口のまま上げると、`docker compose` が止まって入口を置き換える 1 行を出す。見る道: オーナーが見る。
@@ -63,6 +66,7 @@
 - **生成物を読む。** `bt-generated` の行に控えのファイルの数と、控えと違うものの数が出る。違うものが 0 で、`ok   bt-generated` が見えれば動いた。
 - **Cloudflare の tray を出す（`bt-tray-deploy`）。** ホストで動き、オーナーの Cloudflare のアカウントに触れるので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。`bin/bootstrap tray-deploy` の最後に `出した: 一覧の面 https://<一覧の面のホスト名>/ …` の行が出る。そのあと `projects/<slug>/` で打った `andon tray status` が `Cloudflare の tray のバージョン: …（届く）` を出す。手順は `docs/operate.md` §8 の Cloudflare の tray。
 - **ローカルの tray を読む。** `bt-tray` の行に控えの pid・実体・起動の時刻と、一覧の面の `GET /` の答えが出る。`ok   bt-tray` が見えれば、当てたパッケージで起動し直している。`note bt-tray` なら、パッケージに tray が無い。報告の `## Report` にそう書く。
+- **当てた tray の依存を読む（`bt-tray-deps`）。** 当てたあとに `cd /opt/andon/tray` で次を打つ。`for k in $(jq -r '.devDependencies | keys[]' package.json); do find node_modules -type d -path "*node_modules/$k" -print; done` が何も出さず（入れ子の node_modules も見る）、`for k in $(jq -r '.dependencies | keys[]' package.json); do [ -d "node_modules/$k" ] || echo "無い: $k"; done` も何も出さなければ動いた。`jq -r '.devDependencies | keys[]' package.json` に `vite` があることを先に見る（無ければ読む元が違う）。`du -sm node_modules` の大きさも報告に書く。tray の無いパッケージなら、報告の `## Report` にそう書く。
 - **Codex の rules を引く（`bt-codex-rules`）。** `bt-codex-rules` の行に、引いた形ごとの答え（`gh pr merge 1 → forbidden` など）が出る。`pgrep -f x` と `pkill -f x` が `forbidden`、`pgrep -x hc` が `[]` で、`ok   bt-codex-rules` が見えれば動いた。`note bt-codex-rules` なら、セルに codex が無い。報告の `## Report` にそう書く。
 - **配った先を読む。** `bt-managed` と `bt-skills` の行に、hook の置き場・managed settings の deny の行数・skill の symlink の先が出る。`ok   bt-managed` が見え、`bt-skills` に FAIL が無ければ動いた。
 

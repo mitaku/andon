@@ -314,13 +314,17 @@ apply() {
     && CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w" -o "$build/pkg/bin/andon" ./cmd/andon) \
     || die "go build に失敗した（何も入れ替えていない）"
   # ローカルの tray: image/Dockerfile の段 tray と同じ物を組む（ADR-0064 決めたこと 26）。tray/ の無い commit では組まない。
-  # ANDON_TRAY_OFF が 0 でない値なら組まない（tests/lib/isolate.sh が検査で tray を切る。tray の検査は tray の CI の job が回す）
+  # ANDON_TRAY_OFF が 0 でない値なら組まない（tests/lib/isolate.sh が検査で tray を切る。tray の検査は tray の CI の job が回す）。
+  # 段 tray と同じ順: 全部の依存を入れて組み、node_modules を消して本番の依存だけを入れ直す（組み立ての道具を持っていかない。
+  # --omit=peer の理由は image/Dockerfile の段 tray）。job tray の tray/scripts/image-check.mjs が、段 tray と同じ打ち方・順かを見る
   if [ -d "$build/src/tray" ] && { [ -z "${ANDON_TRAY_OFF:-}" ] || [ "$ANDON_TRAY_OFF" = 0 ]; }; then
     local bun
     bun=$(bunbin)
     (cd "$build/src/tray" \
-      && "$bun" install --frozen-lockfile --ignore-scripts --production >&2 \
+      && "$bun" install --frozen-lockfile --ignore-scripts >&2 \
       && "$bun" run build >&2 \
+      && rm -rf node_modules \
+      && "$bun" install --frozen-lockfile --ignore-scripts --production --omit=peer >&2 \
       && mkdir -p "$build/pkg/tray" \
       && cp -R dist public migrations scripts node_modules package.json bun.lock "$build/pkg/tray/") \
       || die "tray のビルドに失敗した（何も入れ替えていない）"
