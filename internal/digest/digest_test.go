@@ -491,6 +491,54 @@ func TestColors(t *testing.T) {
 	}
 }
 
+// ADR-0068 決めたこと 13 の 2026-12-05 の追記: 予約済みのマージの依頼（予約の控えのある review の課題）は呼ばない。冒頭の呼ばれている数・
+// 呼んでいるものの節・琥珀・短い文の並べる行に出ず、節 2 の予約済みの見出しの下と短い文の予約済みの数に出る。置いてあるものには数えない。
+func TestReservedMergeNotCalling(t *testing.T) {
+	f := newFake(t)
+	f.merged("S-0001", 1, "2026-11-21T08:00:00Z", sha1, true)
+	f.mergeWait("S-0010", 10, sha1, "マージを待つ")
+	f.mergeWait("S-0014", 14, sha2, "予約した")
+	f.lib("S-0014", "reserved.json", `{"at": "2026-11-21T05:00:00Z", "waiting": "order"}`)
+	in := f.collect("S-0100")
+	call := map[string]bool{}
+	for _, it := range in.Waiting.Items {
+		call[it.ID] = it.Call
+	}
+	if len(in.Waiting.Items) != 2 || !call["S-0010"] || call["S-0014"] {
+		t.Fatalf("検査の前提: 待っているもの %+v", in.Waiting.Items)
+	}
+	html := buildHTML(t, f, validText())
+	body := regexp.MustCompile(`(?s)<style>.*?</style>`).ReplaceAllString(html, "")
+	for _, want := range []string{`<div class="c-amber"><b>1</b><span>オーナーが呼ばれている</span>`, "オーナーを待っているもの（2 件）",
+		"呼んでいるもの（1 件）", "置いてあるもの（0 件）", "予約済み（1 件）"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("HTML に %q が無い", want)
+		}
+	}
+	if i, j := strings.Index(body, "呼んでいるもの（"), strings.Index(body, "予約済み（"); i < 0 || j < i ||
+		strings.Contains(body[i:j], "S-0014") || !strings.Contains(body[j:], "S-0014") {
+		t.Errorf("予約済みの行が予約済みの見出しの下に無い")
+	}
+	for _, r := range regexp.MustCompile(`(?s)<tr( class="([^"]*)")?>(.*?)</tr>`).FindAllStringSubmatch(body, -1) {
+		if strings.Contains(r[3], "S-0014") && r[2] == amber {
+			t.Errorf("予約済みの行に琥珀がある: %s", r[0])
+		}
+	}
+	saved, err := readInput(f.root, "S-0100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := Message(&Text{Headline: []string{"一。"}}, saved, newLoc(""), "http://files.cell.localhost:1355/x.html")
+	for _, want := range []string{"オーナーを呼んでいるもの: 1 件（マージの依頼 1・判断 0・手作業 0）", "置いてあるもの: 0 件\n", "予約済み: 1 件（全文に載せた）", "- マージの依頼 S-0010"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("短い文に %q が無い: %s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "S-0014") {
+		t.Errorf("短い文に予約済みの行が並んだ: %s", msg)
+	}
+}
+
 // ADR-0062 受け入れ条件 17: call の無い入力（前のバージョンが集めた input.json）は、落ちずに今までの数え方で組み立つ。
 // 冒頭の数と琥珀はマージの依頼と判断で、手作業は琥珀にせず、節 2 は分けない。
 func TestBuildReadsInputWithoutCall(t *testing.T) {
