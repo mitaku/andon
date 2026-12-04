@@ -165,6 +165,34 @@ echo "  | 足した課題: ${h:-無し}。案内の command: ${retype:-無し}"
   && "$kanban" show "$h" --json | jq -e --arg o "$ho" --arg w "$why" '.issue.who == "person" and .issue.only_owner == $o and .issue.later == $w' >/dev/null \
   && ok "tr-handset: 案内の kanban set を打つと、課題 $h が who: person と印 only_owner・later を持つ" \
   || fail "tr-handset: 案内の kanban set を打っても、who: person と印が揃わない"
+# 落ちた apply の記録は、課題を足す前に手作業の key を残している（次の collect が同じ key を出し直さず、2つ目の課題を足さない）
+hrec=$(ls "$tmp/project/kanban/library/triage/"*-"$t3".json 2>/dev/null | sed -n 1p)
+echo "  | 落ちた apply の記録: $( [ -n "$hrec" ] && jq -c '[.items[] | {key, decision, adding}]' "$hrec")"
+[ -n "$hrec" ] && jq -e --arg k "$k3" '[.items[] | select(.key == $k and .decision == "person")] | length == 1' "$hrec" >/dev/null \
+  && ok "tr-handset: 落ちた apply の記録に手作業の key が残り、次の collect がその key を出し直さない" \
+  || fail "tr-handset: 落ちた apply の記録に手作業の key が残らない"
+# 課題を足す前（kanban add）で落ちた apply の key は、記録に足している印が残っても、次の collect が出し直す（依頼書の出どころに
+# その key を持つ課題が無い。課題の無いまま仕分け済みにしない）。まだ仕分けていない問いを持つ担当の課題を1つ足して、その key で当てる
+w4=$("$kanban" add "$run の担当の課題 4" --profile claude)
+printf '## Report\n%s の作業\n## オーナーに聞くこと\n- %s の問い 4\n' "$run" "$run" | "$kanban" report "$w4" >/dev/null
+"$kanban" done "$w4" >/dev/null
+t4=$("$kanban" add "$run の課題を足せないトリアージ" --profile claude)
+mkdir -p "$(lib "$t4")"
+step "tr-handset: 課題を足せないトリアージの andon triage collect を打つ" "$andon" triage collect
+cp "$tmp/step.out" "$(lib "$t4")/items.json"
+k4=$(jq -r --arg t "$run の問い 4" '.items[] | select(.kind == "question" and (.text | endswith($t))) | .key' "$(lib "$t4")/items.json")
+jq --arg k "$k4" --arg q "$run の外のサービスの画面で通知を止める" '.items[0].key = $k | .items[0].question = $q' "$(lib "$t3")/decisions.json" >"$(lib "$t4")/decisions.json"
+mkdir -p "$tmp/addfail"
+printf '#!/bin/sh\n[ "$1" = add ] && exit 3\nexec "%s" "$@"\n' "$kanban" >"$tmp/addfail/kanban" && chmod +x "$tmp/addfail/kanban"
+n4=$("$kanban" list --json --all | jq length)
+step "tr-handset: kanban add の落ちる kanban で、Chief of Staff（tc）が手作業の判定を当てる" env PATH="$tmp/addfail:$PATH" "$andon" triage apply "$t4"
+arec=$(ls "$tmp/project/kanban/library/triage/"*-"$t4".json 2>/dev/null | sed -n 1p)
+echo "  | 足す前に落ちた apply の記録: $( [ -n "$arec" ] && jq -c '[.items[] | {key, decision, adding}]' "$arec")。課題 $n4 → $("$kanban" list --json --all | jq length)"
+step "tr-handset: 落ちた apply のあとに andon triage collect を打つ" "$andon" triage collect
+[ -n "$k4" ] && jq -e --arg k "$k4" '[.items[] | select(.key == $k)] | length == 1' "$tmp/step.out" >/dev/null \
+  && [ "$("$kanban" list --json --all | jq length)" = "$n4" ] \
+  && ok "tr-handset: 課題を足す前に落ちた apply の key を、次の collect が出し直し、課題も増やさない" \
+  || fail "tr-handset: 課題を足す前に落ちた apply の key を次の collect が出し直さないか、課題が増えた"
 
 # tr-memory-gone: プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集める。先に当てた kanban が memory を
 # 消すと、あとの kanban の apply は消えた memory の判定（課題を足す fix）を飛ばして残りを当て、飛ばした key を記録と要約に残す。

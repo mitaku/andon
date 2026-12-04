@@ -149,10 +149,13 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 		return err
 	}
 	for _, g := range applyGroups(items) {
-		// 課題を足す決定（fix・bundle）は、足す前に「足している」印（adding）と印を残した時刻（adding_at）を記録に残す。kanban add が
+		// 課題を足す決定（fix・bundle・person）は、足す前に「足している」印（adding）と印を残した時刻（adding_at）を記録に残す。kanban add が
 		// 返ったあと記録の前で止まっても、andon issue start が印（タイトルと、Chief of Staff の端末が足した課題か。足した行が無ければ、
-		// 課題が印より後に作られたか）からトリアージの課題と分かる（ledger.TriageMade）
-		adding := g[0].decision() == "fix" || g[0].decision() == "bundle"
+		// 課題が印より後に作られたか）からトリアージの課題と分かる（ledger.TriageMade。見るのは fix と bundle だけ）。
+		// person も記録に key が残るので、課題を足したあとに止まっても、次の collect がその key を出し直さず、同じ key からオーナーの課題を
+		// もう1つ足さない（手作業の person はタイトルの重なりも見ないので、出し直すと2つ目の課題になる）。足す前に止まった（落ちた・
+		// プロセスが終わった）key は、依頼書の出どころにその key を持つ課題が無いので、collect が出し直す（personAdded）
+		adding := g[0].decision() == "fix" || g[0].decision() == "bundle" || g[0].decision() == "person"
 		if adding {
 			at := time.Now().UTC().Format(time.RFC3339)
 			for _, it := range g {

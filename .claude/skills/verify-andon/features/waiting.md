@@ -8,6 +8,10 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/ledger/ask.go`、`internal/issue/leaves.go`、`cmd/kanban/questions.go`、`schema/question.schema.json`
 - `ow-same-title` 同じ問いでも親が違えば別のオーナーの課題になる。同じ親で打ち直すと、同じ問いの課題があると言って断り、課題を増やさない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/ledger/ask.go`
+- `ow-broken-same` 同じ親の同じ問いのオーナーの課題の問いの置き場（`questions.yaml`）が読めないと、`andon issue ask --new` は問いを 0 件と読まず、その課題を名指して問いを読めないと言って断り、課題を増やさず、その課題にも印や問いを書かない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/ask.go`
+  - 照らす条件 1: `internal/ledger/ask.go` の `Questions`。問いの置き場を読めない課題（`kanban show --json` の `questionsBroken`）は、数えずにその課題を名指して断る
+  - 照らす条件 2: `internal/ledger/ask.go` の `NewOwnerIssue`。同じ問いの課題の問いを読めずに断るとき、kanban に何も書かない
 - `ow-waiting` `andon waiting list --json` と人が読む出力に、足したオーナーの課題が答えられる判断の行として出る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`internal/waiting/open_unix.go`、`internal/waiting/open_other.go`、`schema/waiting.schema.json`
 - `ow-old-name` 名前を変える前の andon waiting --json（古いホストの部品が打つ形）は、`andon waiting list` に名前が変わったと1行で言って終了コード 2 で終わり、オーナー待ちを出さない。2語の古い名前（andon delegate show --json）・消えた名詞だけ（andon delegate）・子の無い1語の古い名前（andon measure --json）・名詞が生きている名詞だけの古い名前のフラグだけの形（andon dispatcher --once）・2語の古い名前で1語目が1語の葉のまま残るもの（andon version stamp unknown）と、機械が打つ2語の古い名前（andon signal delivered fp 1）と、役が打つ古い名前（andon gate S-0001・andon issue ready S-0001・andon publish x.md）も、新しい名前の1行で断る。見る道: 検証の担当だけ。
@@ -69,6 +73,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh waiting <検証する commit>` を打つ。切り離した kanban に親の課題を2つ作り、Chief of Staff の端末 `tc` として、同じ問いを親を変えて出す。
 - **オーナーの課題を足す。** `ow-ask-new` の行に `<id>#1` と、足した課題の `who`・`parent`・タイトルが出る。`ok   ow-ask-new` が見えれば動いた。
 - **取り違えない。** `ow-same-title` の行に、親の違う2つ目の課題の id と、同じ親で打ち直したときの「同じ問いのオーナーの課題 … がもうある」が出る。`ok   ow-same-title` が2行見えれば動いた。
+- **読めない問いの課題で断る。** `ow-broken-same` の行に、問いの置き場を壊した同じ問いの課題の id と、`andon issue ask --new` の断り（「課題 … の問いを読めない」）と、断る前後の kanban の課題の数と `log.jsonl` の行の数が出る。`ok   ow-broken-same` が2行見えれば動いた。
 - **呼ぶか置いておくかを言い切らせる。** `ow-ask-later` の行に、旗なしの断り（「呼ぶか置いておくかを言い切る」）、担当の端末 `tw` の `--later` の断り（「Chief of Staff の端末だけ」）、`--later --until` で足した課題の `andon waiting list --json` の行が出る。`ok   ow-ask-later` が3行見えれば動いた。
 - **オーナー待ちを読む。** `ow-waiting` の行に、`andon waiting list --json` の枠と判断の行、人が読む出力が出る。`ok   ow-waiting` が2行見えれば動いた。
 - **古い名前を断る。** `ow-old-name` の行に、andon waiting --json の終了コード 2 と「`andon waiting list` に名前が変わった」の1行が出る。`ok   ow-old-name` が10行見えれば動いた。

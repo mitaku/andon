@@ -2617,15 +2617,28 @@ EOF
   # 手作業の kanban set が落ちたとき、足した課題の id を言わない andon（断りの文から「課題 <id> は足した。」を消す）と、案内の command の
   # who=person を別の値に書き換える andon で、トリアージの道を回す。今の andon では tr-handset が ok になる
   sj triage
-  [ "$(grep -c '^ok   tr-handset' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-handset が 2 行 ok にならない: $jout"
+  [ "$(grep -c '^ok   tr-handset' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-handset が 4 行 ok にならない: $jout"
   mkdir -p "$c/handset"
-  hj() { # hj id|cmd: 手作業の kanban set が落ちたときの案内を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
+  hj() { # hj id|cmd|rec|keep: 手作業の kanban set か add が落ちたときの案内・記録・collect を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
     cat >"$c/handset/andon" <<EOF
 #!/bin/bash
+if [ "\$1 \$2" = "triage collect" ] && [ "$1" = keep ]; then
+  # 足している印だけが残った person の key も仕分け済みと読む andon を真似て、どれかの記録にある key を collect の出力から除く
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  done=\$(cat "\$KANBAN_ROOT"/kanban/library/triage/*.json 2>/dev/null | jq -s '[.[].items[]?.key]')
+  jq --argjson d "\${done:-[]}" '.items |= map(select(.key as \$k | \$d | index(\$k) | not))' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
 if [ "\$1 \$2" = "triage apply" ]; then
   rc=0; "$andon" "\$@" 2>"$c/handset/err" || rc=\$?
   if [ "\$rc" != 0 ] && grep -qF 'は足した。' "$c/handset/err"; then
-    if [ "$1" = id ]; then
+    if [ "$1" = rec ]; then
+      # 課題を足す前に person の key を記録へ残さない前の andon を真似て、落ちた apply の記録から person の項目を消す
+      for f in "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json; do
+        jq '.items = [.items[] | select(.decision != "person")]' "\$f" >"\$f.tmp" && mv "\$f.tmp" "\$f"
+      done
+      cat "$c/handset/err" >&2
+    elif [ "$1" = id ]; then
       sed 's/課題 [A-Z][A-Z]*-[0-9][0-9]* は足した。//' "$c/handset/err" >&2
     else
       sed 's/ who=person / who=nobody /g' "$c/handset/err" >&2
@@ -2646,7 +2659,46 @@ EOF
   hj cmd
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF 'who: person と印が揃わない' <<<"$jout" \
     || die "triage: 案内の kanban set が who=person を書かない andon で tr-handset が落ちない（照らす条件 tr-handset 2。$jrc）: $jout"
-  ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon を真似ると、tr-handset は ok にならない"
+  hj rec
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF '記録に手作業の key が残らない' <<<"$jout" \
+    || die "triage: 落ちた apply の記録に手作業の key を残さない andon で tr-handset が落ちない（照らす条件 tr-handset 3。$jrc）: $jout"
+  hj keep
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-handset:' <<<"$jout" && grep -qF '課題を足す前に落ちた apply の key を次の collect が出し直さない' <<<"$jout" \
+    || die "triage: 足している印だけが残った person の key も仕分け済みと読む andon で tr-handset が落ちない（照らす条件 tr-handset 4。$jrc）: $jout"
+  ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon と、落ちた apply の記録に手作業の key を残さない andon と、足している印だけが残った key を仕分け済みと読む andon を真似ると、tr-handset は ok にならない"
+
+  scene
+  # 同じ問いの課題の問いの置き場を読めないとき、問いを読めないと言わずに断る andon と、問い 0 件と読んで印を書いてから断る前の andon
+  # （壊した questions.yaml を持つ課題に who=person を書いてから本物を打つ）で、オーナー待ちの道を回す。今の andon では ow-broken-same が ok になる
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-broken-same' <<<"$jout")" = 2 ] || die "waiting: 今の andon で ow-broken-same が 2 行 ok にならない: $jout"
+  mkdir -p "$c/broken-same"
+  bsj() { # bsj msg|write: 問いを読めない同じ問いの課題での ask --new の断りか書き込みを崩す偽の andon で、オーナー待ちの道を回す → $jrc と $jout
+    cat >"$c/broken-same/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2 \${3:-}" = "issue ask --new" ]; then
+  if [ "$1" = write ]; then
+    for f in "\$KANBAN_ROOT"/kanban/issues/*/questions.yaml; do
+      if [ "\$(cat "\$f" 2>/dev/null)" = 'broken: true' ]; then kanban set "\$(basename "\$(dirname "\$f")")" who=person >/dev/null; fi
+    done
+    exec "$andon" "\$@"
+  fi
+  rc=0; "$andon" "\$@" 2>"$c/broken-same/err" || rc=\$?
+  sed 's/の問いを読めない/の問いを読めた/' "$c/broken-same/err" >&2
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/broken-same/andon"
+    sjp "$c/broken-same" waiting
+  }
+  bsj msg
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-broken-same:' <<<"$jout" && grep -qF '同じ問いの課題の問いを読めないと言って断らない' <<<"$jout" \
+    || die "waiting: 問いを読めないと言わずに断る andon で ow-broken-same が落ちない（照らす条件 ow-broken-same 1。$jrc）: $jout"
+  bsj write
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-broken-same:' <<<"$jout" && grep -qF '断った ask --new が kanban に書いた' <<<"$jout" \
+    || die "waiting: 問いを読めない課題に印を書いてから断る andon で ow-broken-same が落ちない（照らす条件 ow-broken-same 2。$jrc）: $jout"
+  ok "verify-andon: 問いを読めない同じ問いの課題で、問いを読めないと言わずに断る andon と、印を書いてから断る andon を真似ると、ow-broken-same は ok にならない"
 
   scene
   # ほかのトリアージが先に消した memory の判定で止まる前の andon（dry-run の出力に memory_skipped があれば、key が無いと言って断る）と、

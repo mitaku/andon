@@ -205,7 +205,9 @@ func (l *Ledger) RestoreQuestion(id string, q *contract.Question) (bool, error) 
 	return true, nil
 }
 
-// Questions は課題 id に置かれた問いの数（状態を問わない）。
+// Questions は課題 id に置かれた問いの数（状態を問わない）。問いの置き場を読めなければ（kanban show --json の questionsBroken）、
+// 数えずに誤りを返す。読めないと questions は null か読めた問いだけになり、0 件や少ない数と取り違えると、呼び手が問いを置こうとして
+// kanban ask に断られ、途中で止まる。
 func (l *Ledger) Questions(id string) (int, error) {
 	out, err := l.Run("", "show", id, "--json")
 	if err != nil {
@@ -213,9 +215,13 @@ func (l *Ledger) Questions(id string) (int, error) {
 	}
 	var v struct {
 		Questions []json.RawMessage `json:"questions"`
+		Broken    string            `json:"questionsBroken"`
 	}
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
 		return 0, fmt.Errorf("課題 %s が読めない", id)
+	}
+	if v.Broken != "" {
+		return 0, fmt.Errorf("課題 %s の問いを読めない（%s。その課題の questions.yaml を直してから打ち直す）", id, v.Broken)
 	}
 	return len(v.Questions), nil
 }
