@@ -22,7 +22,7 @@
   - 見るファイル: `internal/triage/apply.go`
 - `tr-old-shape` `later` の無い前の形の `person` は、Chief of Staff の端末でも `later` が無いと言って断り、課題も記録も増やさない。`person` の無い前の形の判定（`keep` だけ）は、印を書かないので担当の端末でも当たる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/decisions.go`、`internal/triage/apply.go`
-- `tr-guard` 判断の `person` が足すオーナーの課題と同じタイトルの片付いていない課題が、問いの置き場を読めない（`kanban show --json` の `questionsBroken`）か、`kanban ask` の断る問いの要素（mapping でない要素）を持つと、Chief of Staff の端末の apply は当てる前にその課題と理由を言って断り、課題も記録も増やさない。`kanban show --json` は mapping でない要素を飛ばして問いが無いと見せるので、当てる途中で問いを置けずに止まらないことを見る。見る道: 検証の担当だけ。
+- `tr-guard` 判断の `person` が足すオーナーの課題と同じタイトルの片付いていない課題が、問いの置き場を読めない（`kanban show --json` の `questionsBroken`）か、`kanban ask` の断る問いの要素（n の無い要素）を持つと、Chief of Staff の端末の apply は当てる前にその課題と理由を言って断り、課題も記録も増やさない。`kanban show --json` は mapping でない要素があれば `questionsBroken` に出し、n の無い要素は問いとして見せるので、当てる途中で問いを置けずに止まらないことを見る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いの置き場を読めなければ、その課題を名指して断る
   - 照らす条件 2: `internal/triage/apply.go` の `checkOwnerTitles`。同じタイトルの片付いていない課題の問いに `kanban ask` の断る要素があれば、その課題を名指して断る

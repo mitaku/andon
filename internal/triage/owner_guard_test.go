@@ -61,7 +61,8 @@ func TestCheckOwnerTitlesRefusesBrokenQuestions(t *testing.T) {
 		{"問いを持つ", list, `{"issue":{"id":"T-0200"},"questions":[{"n":1,"status":"open"}]}`, "",
 			"同じ問いのオーナーの課題 T-0200 がもう問いを持っている"},
 		{"問いを持たない", list, bare, "", ""},
-		// kanban show は mapping でない要素を飛ばして questions を空で返す。kanban ask はその要素で断るので、lint で見る
+		// n の無い要素は kanban show が questions に入れて返すが、kanban ask はその要素で断るので、lint で見る。mapping でない要素は
+		// 今の kanban show が questionsBroken に出すが、前のバージョンの kanban show は飛ばして questions を空で返したので、lint でも見る
 		{"kanban ask が断る要素がある", list, bare, `{"ok":false,"problems":["T-0200: questions.yaml entry 1 is not a mapping"]}`,
 			"同じ問いのオーナーの課題 T-0200 の問いの要素を kanban ask が断る（T-0200: questions.yaml entry 1 is not a mapping。"},
 		{"n の無い要素がある", list, bare, `{"ok":false,"problems":["T-0200: questions.yaml entry 2: n is not a whole number of 1 or more"]}`,

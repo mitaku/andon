@@ -577,11 +577,16 @@ func cmdShow(e env, a args) error {
 	o.set("report", report)
 	q, qerr := readQuestions(e.root, id)
 	if qerr == nil {
+		// An entry that is not a mapping makes kanban ask and received refuse the file. Skipping it would show
+		// the issue as having no questions, so the file is unreadable here too (kanban lint names every entry).
+		if i := slices.Index(q.items, nil); i >= 0 {
+			qerr = fail("%s/questions.yaml entry %d is not a mapping", id, i+1)
+		}
+	}
+	if qerr == nil {
 		all := []any{}
 		for _, d := range q.items {
-			if d != nil {
-				all = append(all, value(d.m))
-			}
+			all = append(all, value(d.m))
 		}
 		o.set("questions", all)
 	} else {

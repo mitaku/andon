@@ -753,8 +753,8 @@ echo 'ok apply: a decision whose owner issue already has a question is refused b
 jq --arg o "$bare" 'del(.items[0])' "kanban/issues/$td/library/decisions.json" > "$tmp/td"; cp "$tmp/td" "kanban/issues/$td/library/decisions.json"
 # 同じタイトルの課題の問いの置き場が読めなければ（kanban show の questions が null）、問いが無いと読まずに当てる前に断る。
 [ ! -e "kanban/issues/$bare/questions.yaml" ] || die "問いを持たない課題に問いの置き場が既にある: $bare"
-# 一覧でない形（mapping）と、YAML として読めない形の2つ
-for broken in 'a: b' ':'; do
+# 一覧でない形（mapping）と、YAML として読めない形と、一覧の中に mapping でない要素がある形
+for broken in 'a: b' ':' '- x' '- [a]' '- ~'; do
   printf '%s\n' "$broken" > "kanban/issues/$bare/questions.yaml"
   kanban show "$bare" --json | jq -e '.questions==null and (.questionsBroken|length>0)' >/dev/null || die "壊した問いの置き場（$broken）を kanban show が questionsBroken に出さない: $bare"
   snapshot > "$tmp/before"
@@ -764,11 +764,11 @@ for broken in 'a: b' ':'; do
   rm "kanban/issues/$bare/questions.yaml"
 done
 echo 'ok apply: a decision whose same-title owner issue has unreadable questions is refused before any write'
-# 問いの置き場が一覧として読めても、kanban ask が断る要素（mapping でない・n が無い）があれば、kanban show は要素を飛ばして
-# questions を空で返す。問いが無いと読まずに当てる前に断る。
-for entry in '- x' '- [a]' '- ~' '- {text: q}'; do
+# 問いの置き場が一覧として読めて要素がどれも mapping でも、kanban ask が断る要素（n が無い）があれば、kanban show は
+# その要素を questions に入れて返す。問いがもうあると読むか、lint で見て、当てる前に断る。
+for entry in '- {text: q}'; do
   printf '%s\n' "$entry" > "kanban/issues/$bare/questions.yaml"
-  kanban show "$bare" --json | jq -e '(.questionsBroken==null) and (.questions|length<=1)' >/dev/null || die "kanban show の形が想定と違う（$entry）: $bare"
+  kanban show "$bare" --json | jq -e '(.questionsBroken==null) and (.questions|length==1)' >/dev/null || die "kanban show の形が想定と違う（$entry）: $bare"
   snapshot > "$tmp/before"
   refused env HC_TERMINAL_ID=t50 "$script" triage apply "$td" && grep -qE "同じ問いのオーナーの課題 $bare (の問いの要素を kanban ask が断る|がもう問いを持っている)" "$tmp/err" || die "kanban ask が断る問いの要素（$entry）を持つ同じタイトルのオーナーの課題への person を断らない: $(cat "$tmp/err")"
   snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
