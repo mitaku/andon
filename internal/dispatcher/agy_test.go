@@ -58,6 +58,11 @@ func newAgyLaunch(t *testing.T, profile, line string) *agyLaunch {
 	t.Setenv("HOME", a.home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
+	// 起動の記録（launch.Gather）がセルの repo の memory の目録・状態の置き場・パッケージを読むので、どれも一時に向ける
+	// （AGENTS.md の検査の切り離し。tests/isolation が番兵の memory/MEMORY.md を読んだことで見つけた）
+	t.Setenv("ANDON_WORKSPACE", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", filepath.Join(a.home, ".local", "state"))
+	t.Setenv("ANDON_HOME", t.TempDir())
 	tpl := filepath.Join(t.TempDir(), "templates.json")
 	b, _ := json.Marshal(map[string]any{"templates": []map[string]string{{"name": "agy-review", "command": line}, {"name": "codex-review", "command": "codex"}}})
 	os.WriteFile(tpl, b, 0o644)
