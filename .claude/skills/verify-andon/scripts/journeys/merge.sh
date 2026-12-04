@@ -4,10 +4,12 @@
 # 偽の gh は gate とマージと読み直しの呼び出しを知る（事実は $tmp/dg/ のファイル）:
 #   PR の事実 view.json・checks（graphql）・ファイル files.json・差分 diff。印の書き込みは marks に、マージは merges に足して merged を置く。
 #   pr view は --json の欄と -q の式を並びに依らずに読み、求めた欄だけを切って返す（読みに欄を足しても偽の gh を直さない。元に無い欄は null）。
-#   読みの種類は、求めた欄のうち目印の欄（mergeCommit・headRefOid・statusCheckRollup・mergedAt・commits・isDraft・baseRefName・headRefName・
-#   autoMergeRequest）の組で決め、reads に1行ずつ足す（remerge: マージのあとの読み直し。目印は mergeCommit だけ。reread: gh pr merge の
-#   失敗のあとの読み直し。目印は mergeCommit と headRefOid）。目印でない欄は足しても種類が変わらない。PR 7 のほかの読みは前と同じに答え、
-#   URL の読みは impact（目印は mergeCommit）と -q で headRefOid か headRefName を読むものだけを知る（ほかは 99）。view.json を読めなければ落ちる。
+#   読みの種類は欄の並びでなく目印の欄で決め、reads に1行ずつ足す。PR 7 は目印の欄を持つかで決める（mergeCommit と statusCheckRollup は
+#   settle、mergeCommit と mergedAt は結果の記録、ほかの mergeCommit は読み直し、commits は手直し、ほかは view.json）。2つの読み直しは欄では
+#   見分けられない（マージのあとの読みに headRefOid を足すと、失敗のあとの読みと同じ引数になる）ので、直前の gh pr merge が通ったか
+#   （lastmerge）で分ける（remerge: 通ったあとの読み直し。reread: 失敗したあとの読み直し）。URL の読みは、求めた欄のうち目印の欄
+#   （mergeCommit・headRefOid・statusCheckRollup・mergedAt・commits・isDraft・baseRefName・headRefName・autoMergeRequest）の組が impact
+#   （mergeCommit）か、-q で headRefOid か headRefName を読むものだけを知る（ほかは 99）。view.json を読めなければ落ちる。
 #   viewfail（数）があれば、マージのあとの読み直し（remerge）がその回数だけ 502 で落ちる。
 #   rereadfail（数）があれば、gh pr merge の失敗のあとの読み直し（reread）が同じに落ちる。
 #   race があれば、gh pr merge はオーナーが直前にマージしていた形で失敗する（merged を置いてから 1 で終わる）。
@@ -26,11 +28,10 @@ if [ "\$1 \$2" = "pr view" ]; then
   for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
   sig=; for m in mergeCommit headRefOid statusCheckRollup mergedAt commits isDraft baseRefName headRefName autoMergeRequest; do case ",\$f," in *,\$m,*) sig=\$sig,\$m ;; esac; done
   case "\$3 \$4 \$5:\${sig#,}" in
-    "7 --repo example/sample-site:mergeCommit") k=remerge ;;
-    "7 --repo example/sample-site:mergeCommit,headRefOid") k=reread ;;
-    "7 --repo example/sample-site:mergeCommit,headRefOid,statusCheckRollup,baseRefName,headRefName,autoMergeRequest") k=settle ;;
-    "7 --repo example/sample-site:mergeCommit,mergedAt") k=outcome ;;
-    "7 --repo example/sample-site:commits") k=corrections ;;
+    "7 --repo example/sample-site:"*mergeCommit*statusCheckRollup*) k=settle ;;
+    "7 --repo example/sample-site:"*mergeCommit*mergedAt*) k=outcome ;;
+    "7 --repo example/sample-site:"*mergeCommit*) if [ "\$(cat $d/lastmerge 2>/dev/null)" = ok ]; then k=remerge; else k=reread; fi ;;   # 直前の gh pr merge が通ったか
+    "7 --repo example/sample-site:"*commits*) k=corrections ;;
     "7 --repo example/sample-site:"*) k=view ;;   # gate の読み・予約（autoMergeRequest）の読み・-q で1つの欄の読み・ほかの読み
     "https://github.com/example/sample-site/pull/7 --json "*:mergeCommit) k=impact ;;
     "https://github.com/example/sample-site/pull/7 --json "*:headRefOid|"https://github.com/example/sample-site/pull/7 --json "*:headRefName) if [ -n "\$q" ]; then k=view; else k=; fi ;;
@@ -62,7 +63,8 @@ case "\$*" in
   "api -X POST repos/example/sample-site/statuses/"*) printf '%s\n' "\$@" | sed -n 's/^state=//p' >>$d/marks ;;
   "pr comment 7 --repo example/sample-site --body "*) echo "https://github.com/example/sample-site/pull/7#issuecomment-1" ;;
   "pr merge 7 --repo example/sample-site "*) echo "\$*" >>$d/merges; touch $d/merged
-    if [ -f $d/race ]; then rm $d/race; echo "Pull request example/sample-site#7 was already merged" >&2; exit 1; fi ;;
+    if [ -f $d/race ]; then rm $d/race; echo fail >$d/lastmerge; echo "Pull request example/sample-site#7 was already merged" >&2; exit 1; fi
+    echo ok >$d/lastmerge ;;   # 通ったかを lastmerge に（pr view が2つの読み直しを分ける）
   *) echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99 ;;
 esac
 EOF
