@@ -913,7 +913,7 @@ repo の無い課題（`commit` を書かない）で、候補が無かったと
 | `profile`・`template` | プロファイルの名前と、走らせた hc の template（続きからは `<profile>-resume`） |
 | `command` | template の command（起動行。モデルと effort を含む）。起動の前に template があるかを確かめるときに `hc templates --json` から読んだもの。読めなければ `null` |
 | `terminal` | 起動した端末の address |
-| `session` | ハーネスのセッションの id。起動のときに決まらないもの（Codex の新しい起動と、template の `command` がラベル `session` を読まない Chief of Staff）は `null`。Chief of Staff は `andon open` が決めた id で、Claude Code の中で新しいセッションに移ると（`/clear` など）記録の id と違うセッションになる。片付けのあとにセッションログを引くのは、この全部の行（`issue.yaml` の `session` は起動し直しで上書きされる） |
+| `session` | ハーネスのセッションの id。起動のときに決まらないもの（Codex と agy の新しい起動と、template の `command` がラベル `session` を読まない Chief of Staff）は `null`。Chief of Staff は `andon open` が決めた id で、Claude Code の中で新しいセッションに移ると（`/clear` など）記録の id と違うセッションになる。片付けのあとにセッションログを引くのは、この全部の行（`issue.yaml` の `session` は起動し直しで上書きされる） |
 | `harness` | `name`（`claude`・`codex`・`agy`。プロファイルのブランド〈`internal/ledger` のハーネスの表〉）と `version`（`<name> --version` の1行目。打てなければ `null`） |
 | `package` | `andon version` の出力（パッケージの置き場の `root`・`commit`・`source`・`drift`・`reasons`） |
 | `workspace` | セルの repo（`ANDON_WORKSPACE`。既定 `/workspace`）の `commit`（HEAD）と `dirty`（`git status --porcelain` が空でない。git が無視するものは数えない）。git の checkout でなければ `null` |

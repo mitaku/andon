@@ -80,7 +80,7 @@
       "minLength": 1
     },
     "session": {
-      "description": "The harness session id when known at launch (Claude Code, and Codex when resuming); null otherwise.",
+      "description": "The harness session id when known at launch (Claude Code, and Codex or agy when resuming); null otherwise.",
       "anyOf": [
         {
           "type": "string",

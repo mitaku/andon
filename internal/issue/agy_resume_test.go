@@ -142,78 +142,121 @@ func TestResumeAgyConversation(t *testing.T) {
 }
 
 // ADR-0070 受け入れ条件 13: 引けないときは、どれも理由の文を出して 0 でない終了コードで止まり、hc run を打たず、kanban を
-// 変えない。agy の記録の中身と時刻は変わらない。
+// 変えない。agy の記録の中身と時刻は変わらない。理由の文は場合ごとに固有の部分まで照らし、ほかの場合の文に当たらないことも見る。
 func TestResumeAgyRefuses(t *testing.T) {
 	start := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
-	for _, c := range []struct {
+	cases := []struct {
 		name string
 		put  func(s *agyResumeScene)
-		why  string
+		why  func(s *agyResumeScene) string
 	}{
-		{"記録のファイルが無い", func(s *agyResumeScene) { s.conversation(agyConv, start.Add(time.Minute)) }, "の記録 "},
+		{"記録のファイルが無い", func(s *agyResumeScene) { s.conversation(agyConv, start.Add(time.Minute)) },
+			func(s *agyResumeScene) string {
+				return "agy の記録 " + agy.LastConversationsPath(s.home) + " が無い。"
+			}},
 		{"JSON として読めない", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `": "` + agyConv)
-		}, "JSON として読めない"},
+		}, func(*agyResumeScene) string {
+			return "が JSON として読めない（フォルダから会話の id への object でない）: unexpected end of JSON input"
+		}},
+		{"記録が空のファイル", func(s *agyResumeScene) {
+			s.conversation(agyConv, start.Add(time.Minute))
+			s.record("")
+		}, func(*agyResumeScene) string {
+			return "が JSON として読めない（フォルダから会話の id への object でない）: unexpected end of JSON input"
+		}},
+		{"記録がフォルダ", func(s *agyResumeScene) {
+			s.conversation(agyConv, start.Add(time.Minute))
+			os.MkdirAll(agy.LastConversationsPath(s.home), 0o700)
+		}, func(s *agyResumeScene) string {
+			return "agy の記録 " + agy.LastConversationsPath(s.home) + " を読めない: "
+		}},
 		{"JSON が object でない", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`["` + s.cwd + `", "` + agyConv + `"]`)
-		}, "JSON として読めない"},
+		}, func(*agyResumeScene) string {
+			return "が JSON として読めない（フォルダから会話の id への object でない）: json: cannot unmarshal array"
+		}},
 		{"作業フォルダのキーが無い", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"/elsewhere": "` + agyConv + `"}`)
-		}, "のキーが無い"},
+		}, func(s *agyResumeScene) string { return "に作業フォルダ " + s.cwd + " のキーが無い。" }},
 		{"名前の頭に当たるだけのキー", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `2": "` + agyConv + `", "` + filepath.Dir(s.cwd) + `": "` + agyConv + `"}`)
-		}, "のキーが無い"},
+		}, func(s *agyResumeScene) string { return "に作業フォルダ " + s.cwd + " のキーが無い。" }},
 		{"値が UUID の形でない", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `": "../../settings"}`)
-		}, "UUID の形でない"},
+		}, func(s *agyResumeScene) string {
+			return "のキー " + s.cwd + ` の値が UUID の形でない: "../../settings"`
+		}},
 		{"値が大文字の UUID", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `": "` + strings.ToUpper(agyConv) + `"}`)
-		}, "UUID の形でない"},
+		}, func(s *agyResumeScene) string {
+			return "のキー " + s.cwd + ` の値が UUID の形でない: "` + strings.ToUpper(agyConv) + `"`
+		}},
 		{"値が文字列でない", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `": null}`)
-		}, "UUID の形でない"},
+		}, func(s *agyResumeScene) string { return "のキー " + s.cwd + " の値が UUID の形でない: null" }},
 		{"会話の本体のファイルが無い", func(s *agyResumeScene) {
 			s.conversation(agyOther, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
-		}, "の本体のファイル"},
+		}, func(s *agyResumeScene) string {
+			return "の本体のファイル " + agy.ConversationPath(s.home, agyConv) + " が無い。"
+		}},
+		{"起動の記録が無い課題で本体のファイルが無い", func(s *agyResumeScene) {
+			// 起動の記録が無いと時刻の確かめを飛ばすが、本体が在るかは確かめる（無い id を渡すと agy は黙って新しい会話で動く）
+			os.Remove(s.launches)
+			s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
+		}, func(s *agyResumeScene) string {
+			return "の本体のファイル " + agy.ConversationPath(s.home, agyConv) + " が無い。"
+		}},
 		{"本体のファイルが最後の続きからでない起動より古い", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(-time.Minute))
 			s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
-		}, "より新しくない"},
+		}, func(*agyResumeScene) string {
+			return "最後に変わった時刻 " + start.Add(-time.Minute).UTC().Format(time.RFC3339) + " が、この課題の最後の続きからでない起動 " + start.UTC().Format(time.RFC3339) + " より新しくない（"
+		}},
 		{"本体のファイルが最後の続きからでない起動と同じ時刻", func(s *agyResumeScene) {
 			s.conversation(agyConv, start)
 			s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
-		}, "より新しくない"},
+		}, func(*agyResumeScene) string {
+			return "最後に変わった時刻 " + start.UTC().Format(time.RFC3339) + " が、この課題の最後の続きからでない起動 " + start.UTC().Format(time.RFC3339) + " より新しくない（"
+		}},
 		{"続きからの行の前の --fresh より古い", func(s *agyResumeScene) {
 			// start のあと会話が動き、--fresh で起動し直したが対がまだ書かれず、そのあと続きから起動した行が最後に在る
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.launch("fresh", start.Add(10*time.Minute))
 			s.launch("resume", start.Add(20*time.Minute))
 			s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
-		}, "より新しくない"},
+		}, func(*agyResumeScene) string {
+			return "の最後の続きからでない起動 " + start.Add(10*time.Minute).UTC().Format(time.RFC3339) + " より新しくない（"
+		}},
 		{"起動の記録が JSON でない", func(s *agyResumeScene) {
 			s.conversation(agyConv, start.Add(time.Minute))
 			s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
 			os.WriteFile(s.launches, []byte("{\"at\":\n"), 0o644)
-		}, "起動の記録を読めない"},
-	} {
+		}, func(*agyResumeScene) string { return "S-0007 の起動の記録を読めない: " }},
+	}
+	errs := make([]string, len(cases))
+	whys := make([]string, len(cases))
+	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := newAgyResumeScene(t, start)
 			c.put(s)
+			whys[i] = c.why(s)
 			before := s.snapshot()
 			rc, out, errb := s.resume()
+			errs[i] = errb
 			if rc == 0 || s.has("hc run") {
 				t.Fatalf("起動した: rc=%d out=%q calls=%q", rc, out, s.calls())
 			}
-			if !strings.Contains(errb, c.why) || !strings.Contains(errb, "続けられないので、オーナーの go で andon issue resume --fresh S-0007") {
-				t.Fatalf("理由の文が違う（%q が無い）: %q", c.why, errb)
+			if !strings.Contains(errb, whys[i]) || !strings.Contains(errb, "続けられないので、オーナーの go で andon issue resume --fresh S-0007") {
+				t.Fatalf("理由の文が違う（%q が無い）: %q", whys[i], errb)
 			}
 			if strings.Contains(errb, "Codex") || strings.Contains(errb, agyOther) {
 				t.Fatalf("Codex の記録を探しに行った: %q", errb)
@@ -226,16 +269,25 @@ func TestResumeAgyRefuses(t *testing.T) {
 			}
 		})
 	}
+	// 照らす文が、理由の違うほかの場合の文に当たらない（照らしが何も見ていなくても通る形でない）
+	for i := range cases {
+		for j := range cases {
+			if whys[i] != "" && whys[i] != whys[j] && strings.Contains(errs[j], whys[i]) {
+				t.Errorf("%s の照らす文 %q が、%s の理由の文に当たる: %q", cases[i].name, whys[i], cases[j].name, errs[j])
+			}
+		}
+	}
 }
 
-// 理由の文の照らしが、理由の合わない断りで落ちることを確かめる（照らしが何も見ていなくても通る形でない）。
-func TestResumeAgyRefusesReasonDiffers(t *testing.T) {
-	s := newAgyResumeScene(t, time.Now().Add(-time.Hour))
-	s.conversation(agyConv, time.Now())
-	s.record(`{"/elsewhere": "` + agyConv + `"}`)
-	_, _, errb := s.resume()
-	if strings.Contains(errb, "UUID の形でない") || strings.Contains(errb, "より新しくない") || !strings.Contains(errb, "のキーが無い") {
-		t.Fatalf("キーが無い記録の理由が、ほかの理由の文に当たる: %q", errb)
+// ADR-0070 決めたこと 29: 起動の記録が無い課題では、本体の時刻の確かめを飛ばして続きから起動する。
+func TestResumeAgyNoLaunchRecord(t *testing.T) {
+	s := newAgyResumeScene(t, time.Now())
+	os.Remove(s.launches)
+	s.conversation(agyConv, time.Now().Add(-48*time.Hour))
+	s.record(`{"` + s.cwd + `": "` + agyConv + `"}`)
+	rc, out, errb := s.resume()
+	if rc != 0 || !s.has("kanban set S-0007 agent=t42 session="+agyConv) {
+		t.Fatalf("起動の記録の無い課題で続きから起動しない: rc=%d out=%q err=%q calls=%q", rc, out, errb, s.calls())
 	}
 }
 
