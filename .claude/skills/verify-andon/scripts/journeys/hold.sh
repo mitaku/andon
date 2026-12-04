@@ -4,17 +4,18 @@
 # 後半は本物の andon dispatcher run --once を偽のセルの repo で回し、止めている間はマージしないこと（外すとマージする対照つき）と、
 # approve のあとに止めた判定を捨てることを通す。
 # 偽の gh は止める口が打つ2つの呼び出しだけを知るものに替える（sandbox.sh の偽の gh はこの2つを知らない）:
-#   pr view <n> --repo <owner>/<repo> --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable は $tmp/gh/view、
-#   api -X POST repos/<owner>/<repo>/statuses/<sha> … は記録して 0。ほかは記録して 99。
+#   settle の pr view <n> --repo <owner>/<repo> --json …（欄に statusCheckRollup と mergeCommit を持つ読み。欄の並びと足した欄に依らない）は
+#   $tmp/gh/view から求めた欄だけを切って返し（元に無い欄は null）、api -X POST repos/<owner>/<repo>/statuses/<sha> … は記録して 0。ほかは記録して 99。
 set -uo pipefail
 . "$(dirname "$0")/../sandbox.sh"
 
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
 echo "gh \$*" >>"$tmp/gh.calls"
-case "\$1 \$2" in
-  "pr view") [ "\$7" = state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable ] && exec cat "$tmp/gh/view" ;;
-  "api -X") [ "\$3" = POST ] && exit 0 ;;
+f= p=; for a; do [ "\$p" != --json ] || f=\$a; p=\$a; done   # --json の欄
+case "\$1 \$2 ,\$f," in
+  "pr view "*,statusCheckRollup,*) case ",\$f," in *,mergeCommit,*) exec jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' "$tmp/gh/view" ;; esac ;;
+  "api -X "*) [ "\$3" = POST ] && exit 0 ;;
 esac
 echo "偽の gh: 知らない呼び出し \$*" >&2
 exit 99
@@ -107,25 +108,36 @@ jq -c --arg id "$id" 'select(.id == $id and (.change | has("hold"))) | {by, chan
 
 # ---- dispatcher の巡（hd-dispatch-*）: 本物の andon dispatcher run --once を、偽のセルの repo（オーナーが条件表と委譲を commit）の
 # プロジェクトで回す。偽の gh を、gate とマージと読み直しの呼び出しを知るものに替える（事実は $tmp/dg/ のファイル）:
-#   PR の事実 view.json・checks（graphql）・ファイル files.json・差分 diff。印の書き込みは marks に、マージは merges に足して merged を置く
+#   PR の事実 view.json・checks（graphql）・ファイル files.json・差分 diff。印の書き込みは marks に、マージは merges に足して merged を置く。
+#   pr view は --json の欄と -q の式を並びに依らずに読み、求めた欄だけを切って返す（読みに欄を足しても偽の gh を直さない。元に無い欄は null）
 d=$tmp/dg; mkdir -p "$d"
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
 echo "gh \$*" >>"$tmp/gh.calls"
 st() { if [ -f $d/merged ]; then echo MERGED; else echo OPEN; fi; }
+if [ "\$1 \$2" = "pr view" ]; then
+  f= q= p=
+  for a; do case \$p in --json) f=\$a ;; -q|--jq) q=\$a ;; esac; p=\$a; done
+  case "\$3 \$4 \$5 ,\$f," in   # 読みの種類は欄の並びでなく目印の欄で決める
+    "7 --repo example/sample-site "*,mergeCommit,*|"7 --repo example/sample-site "*,commits,*) k=fact ;;   # 読み直し・settle・結果の記録・オーナーの手直し
+    "7 --repo example/sample-site "*) k=view ;;   # gate の読み・予約（autoMergeRequest）の読み・-q で1つの欄の読み
+    "https://github.com/example/sample-site/pull/7 --json "*,mergeCommit,*) k=impact ;;   # andon issue impact（マージの commit を見ない）
+    "https://github.com/example/sample-site/pull/7 --json "*) if [ -n "\$q" ]; then k=view; else k=; fi ;;
+    *) k= ;;
+  esac
+  [ -n "\$k" ] || { echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99; }
+  case \$k in   # 答えの元。gh は予約が無いときも null で答える
+    view) v=\$(jq '. + {autoMergeRequest: (.autoMergeRequest // null)}' $d/view.json) ;;
+    *) v=\$(jq --arg s "\$(st)" --arg m "\$(tail -1 $d/marks 2>/dev/null)" --arg k "\$k" '. + {state: \$s, autoMergeRequest: (.autoMergeRequest // null),
+         mergeCommit: (if \$s == "MERGED" and \$k != "impact" then {oid: .headRefOid} else null end), mergedAt: (if \$s == "MERGED" then "2026-01-01T00:00:00Z" else null end),
+         statusCheckRollup: (if \$m == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: (\$m | ascii_upcase)}] end),
+         commits: [{oid: .headRefOid, messageHeadline: "x"}], comments: [], reviews: []}' $d/view.json) ;;
+  esac
+  printf '%s\n' "\$v" | jq -c --arg f "\$f" '. as \$v | reduce (\$f | split(","))[] as \$k ({}; .[\$k] = \$v[\$k])' | if [ -n "\$q" ]; then jq -r "\$q"; else cat; fi
+  exit
+fi
 case "\$*" in
-  "pr view 7 --repo example/sample-site --json headRefOid -q .headRefOid"|"pr view https://github.com/example/sample-site/pull/7 --json headRefOid -q .headRefOid") jq -r .headRefOid $d/view.json ;;
-  "pr view https://github.com/example/sample-site/pull/7 --json headRefName -q .headRefName") jq -r .headRefName $d/view.json ;;   # andon issue report が pr の branch を照らす
-  "pr view 7 --repo example/sample-site --json state,mergeCommit"|"pr view 7 --repo example/sample-site --json state,mergeCommit,headRefOid"|"pr view 7 --repo example/sample-site --json state,mergeCommit,mergedAt")
-    jq --arg s "\$(st)" '{state: \$s, headRefOid, mergeCommit: (if \$s == "MERGED" then {oid: .headRefOid} else null end), mergedAt: (if \$s == "MERGED" then "2026-01-01T00:00:00Z" else null end)}' $d/view.json ;;
-  "pr view 7 --repo example/sample-site --json state,mergeCommit,headRefOid,statusCheckRollup,headRefName,isCrossRepository,baseRefName,autoMergeRequest,mergeable")
-    jq --arg s "\$(st)" --arg m "\$(tail -1 $d/marks 2>/dev/null)" '{state: \$s, headRefOid, headRefName, isCrossRepository, baseRefName, autoMergeRequest: (.autoMergeRequest // null), mergeCommit: (if \$s == "MERGED" then {oid: .headRefOid} else null end),
-      statusCheckRollup: (if \$m == "" then [] else [{__typename: "StatusContext", context: "andon/gate", state: (\$m | ascii_upcase)}] end)}' $d/view.json ;;
   "repo view example/sample-site --json defaultBranchRef -q .defaultBranchRef.name") echo main ;;   # settle がマージされた PR の base と比べる
-  "pr view 7 --repo example/sample-site --json state,commits,comments,reviews") jq --arg s "\$(st)" '{state: \$s, commits: [{oid: .headRefOid, messageHeadline: "x"}], comments: [], reviews: []}' $d/view.json ;;
-  "pr view https://github.com/example/sample-site/pull/7 --json state,mergeCommit") jq --arg s "\$(st)" '{state: \$s, mergeCommit: null}' $d/view.json ;;
-  "pr view 7 --repo example/sample-site --json autoMergeRequest") jq '{autoMergeRequest: (.autoMergeRequest // null)}' $d/view.json ;;   # gh は予約が無いときも null で答える
-  "pr view 7 --repo example/sample-site --json "*) cat $d/view.json ;;
   "api graphql "*) jq '{data: {viewer: {login: "verify-bot"}, repository: {defaultBranchRef: {name: "main"}, pullRequest: {headRefOid: .headRefOid,
       commits: {nodes: [{commit: {oid: .headRefOid, statusCheckRollup: {contexts: {pageInfo: {hasNextPage: false, endCursor: "1"},
         nodes: [{__typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS"}]}}}}]}}}}}' $d/view.json ;;
