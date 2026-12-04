@@ -22,8 +22,7 @@ refuse() { echo "tests/run: $1" >&2; exit 2; }
 # 渡した検査 → tests/<名前>.sh（tests/ の直下の普通のファイルで .sh のものだけ）。鍵を取る前に全部を確かめる
 files=()
 mode=all
-case "${1:-}" in
-  '') ;;
+[ "$#" -eq 0 ] || case $1 in # 全部は引数なしの回だけ（空の引数は下で断る）
   --changed)
     mode=changed
     [ "$#" -le 2 ] || refuse "--changed のあとに渡せるのは <base> の1つだけ（渡したもの: ${*:2}）"
@@ -38,6 +37,7 @@ case "${1:-}" in
     mode=files
     root=$(pwd -P)
     for a in "$@"; do
+      [ -n "$a" ] || refuse "空の引数は渡せない（全部は引数なしで回す）"
       case $a in -*) refuse "検査のファイルと $a は混ぜて渡せない（検査に引数は渡さない。--changed とも混ぜない）" ;; esac
       case $a in /*) p=$a ;; *) p=$caller/$a ;; esac
       [ -f "$p" ] || refuse "$a が無い（打った所 $caller から読む）"

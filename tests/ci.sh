@@ -430,7 +430,7 @@ EOF
 exec {held}>>"$r/lock"
 flock -n "$held" || die "run <file>: 前提が崩れた: 写しの鍵を取れない"
 echo "pid $$ $r" >"$r/lock"
-(cd "$r" && exec "${run[@]}" tests/y.sh) >"$r/c.out" 2>&1 <<<"keyboard" {held}>&- &
+(exec {held}>&- && cd "$r" && exec "${run[@]}" tests/y.sh) >"$r/c.out" 2>&1 <<<"keyboard" &
 pc=$!
 waitfor grep -qs '走っている。終わるまで待つ' "$r/c.out" || die "run <file>: ほかの回が鍵を持つのに待つ理由を出さない（鍵を取っていない）: $(cat "$r/c.out")"
 sleep 0.3
@@ -465,6 +465,10 @@ refused 'tests/run: --changed のあとの tests/y.sh は base（commit）とし
 refused 'tests/run: --changed のあとの nope が commit でない' --changed nope
 refused 'tests/run: --changed のあとに渡せるのは <base> の1つだけ' --changed HEAD tests/y.sh
 refused 'tests/run: tests/nope.sh が無い' tests/nope.sh
+# 空の引数は全部の回にも --changed にも読まない（前は先頭の空の引数で、渡した検査を捨てて全部を回した）
+refused 'tests/run: 空の引数は渡せない' ''
+refused 'tests/run: 空の引数は渡せない' '' tests/y.sh
+refused 'tests/run: 空の引数は渡せない' tests/y.sh ''
 refused 'tests/run: tests/lib/cpus.sh は検査でない' tests/lib/cpus.sh
 refused 'tests/run: tests/run は検査でない' tests/run
 refused 'tests/run: 検査のファイルと --changed は混ぜて渡せない' tests/y.sh --changed
