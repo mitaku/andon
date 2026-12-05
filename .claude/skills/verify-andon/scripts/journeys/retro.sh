@@ -217,6 +217,20 @@ else
   fail "rt-fix-copies: 守ることに、並べた所を直してよいことか、直し方は担当が決めることが無い"
 fi
 
+# rt-symlink: issue.yaml が kanban の外を指す symlink の課題は、andon retro collect が中身を読まず、飛ばした記録に名指して束ねない
+sl=$("$kanban" add "$run の外を指す issue.yaml の課題" --profile claude)
+"$kanban" done "$sl" >/dev/null
+slf=$tmp/project/kanban/issues/$sl/issue.yaml
+printf 'id: %s\ntitle: %s の外の中身\nstatus: done\nprofile: claude\n' "$sl" "$run" >"$tmp/outside-issue.yaml"
+mv "$slf" "$tmp/symlink-own.yaml" && ln -s "$tmp/outside-issue.yaml" "$slf"
+step "rt-symlink: issue.yaml が外を指す課題 $sl のある kanban で、担当の端末 tw が andon retro collect を打つ" env HC_TERMINAL_ID=tw "$andon" retro collect
+jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != ($s | split("/")[2]))' "$tmp/step.out" >/dev/null \
+  && ! grep -qF "$run の外の中身" "$tmp/step.out" \
+  && ok "rt-symlink: 外を指す issue.yaml の課題 $sl を読まず、飛ばした記録に名指して束ねない" \
+  || fail "rt-symlink: 外を指す issue.yaml の中身を束ねたか、飛ばした記録に名指さない"
+rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" || fail "rt-symlink: 課題 $sl の issue.yaml を戻せない"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

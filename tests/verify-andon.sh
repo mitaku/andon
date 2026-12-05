@@ -628,7 +628,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   [ "$got" = "dispatcher-news gate hold hooks report-ready stacked " ] || die "features.sh: internal/gate/ と package/hooks/ の差分で dispatcher-news gate hold hooks report-ready stacked にならない: $got"
   [ "$(feat "$c4..$c5")" = digest ] || die "features.sh: internal/digest/ の差分で digest だけにならない: $(feat "$c4..$c5" | tr '\n' ' ')"
   got=$(feat "$c5..$c6" | tr '\n' ' ')
-  [ "$got" = "digest dispatcher-news hold measure otel report-ready waiting worker-launch " ] || die "features.sh: internal/ledger/ask.go の差分で digest dispatcher-news hold measure otel report-ready waiting worker-launch にならない: $got"
+  [ "$got" = "digest dispatcher-news hold measure otel report-ready retro waiting worker-launch " ] || die "features.sh: internal/ledger/ask.go の差分で digest dispatcher-news hold measure otel report-ready retro waiting worker-launch にならない: $got"
   got=$(feat "$c6..$c7" | tr '\n' ' ')
   [[ " $got" == *" create "* ]] || die "features.sh: internal/spawn/ の差分で create を返さない: $got"
   got=$(feat "$c7..$c8" | tr '\n' ' ')
@@ -2699,6 +2699,42 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL ow-broken-same:' <<<"$jout" && grep -qF '断った ask --new が kanban に書いた' <<<"$jout" \
     || die "waiting: 問いを読めない課題に印を書いてから断る andon で ow-broken-same が落ちない（照らす条件 ow-broken-same 2。$jrc）: $jout"
   ok "verify-andon: 問いを読めない同じ問いの課題で、問いを読めないと言わずに断る andon と、印を書いてから断る andon を真似ると、ow-broken-same は ok にならない"
+
+  scene
+  # symlink の issue.yaml を辿って読む前の andon（打つたびに、symlink の issue.yaml を指す先の写しに置き換えてから本物を打つ）で、
+  # オーナー待ち・ダイジェスト・metrics・振り返りの道を回す。今の andon では ow-symlink・dg-symlink・ms-symlink・rt-symlink が ok になる
+  mkdir -p "$c/follow-link"
+  cat >"$c/follow-link/andon" <<EOF
+#!/bin/bash
+for f in "\$KANBAN_ROOT"/kanban/issues/*/issue.yaml; do
+  if [ -L "\$f" ]; then cp --remove-destination "\$(readlink -f "\$f")" "\$f"; fi
+done
+exec "$andon" "\$@"
+EOF
+  chmod +x "$c/follow-link/andon"
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-symlink' <<<"$jout")" = 1 ] || die "waiting: 今の andon で ow-symlink が ok にならない: $jout"
+  sjp "$c/follow-link" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-symlink:' <<<"$jout" && grep -qF '外を指す issue.yaml の中身を出したか、読めない課題として警告しない' <<<"$jout" \
+    || die "waiting: symlink の issue.yaml を辿って読む andon で ow-symlink が落ちない（照らす条件 ow-symlink 1。$jrc）: $jout"
+  sjp "$(dirname "$andon")" digest
+  [ "$(grep -c '^ok   dg-symlink' <<<"$jout")" = 1 ] || die "digest: 今の andon で dg-symlink が ok にならない: $jout"
+  sjp "$c/follow-link" digest
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-symlink:' <<<"$jout" && grep -qF '外を指す issue.yaml の中身を input.json に入れたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "digest: symlink の issue.yaml を辿って読む andon で dg-symlink が落ちない（照らす条件 dg-symlink 1。$jrc）: $jout"
+  sjp "$(dirname "$andon")" measure
+  [ "$(grep -c '^ok   ms-symlink' <<<"$jout")" = 2 ] || die "measure: 今の andon で ms-symlink が 2 行 ok にならない: $jout"
+  sjp "$c/follow-link" measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-symlink:' <<<"$jout" && grep -qF '外を指す issue.yaml の中身を数えたか、飛ばした記録に読めない（symbolic link）と出さない' <<<"$jout" \
+    || die "measure: symlink の issue.yaml を辿って読む andon で ms-symlink が落ちない（照らす条件 ms-symlink 1。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-symlink: andon issue trace が外を指す issue.yaml の中身で木を組んだか、読めない課題と言わない' <<<"$jout" \
+    || die "measure: symlink の issue.yaml を辿って読む andon で、ms-symlink の issue trace の段が落ちない（照らす条件 ms-symlink 2。$jrc）: $jout"
+  sjp "$(dirname "$andon")" retro
+  [ "$(grep -c '^ok   rt-symlink' <<<"$jout")" = 1 ] || die "retro: 今の andon で rt-symlink が ok にならない: $jout"
+  sjp "$c/follow-link" retro
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-symlink:' <<<"$jout" && grep -qF '外を指す issue.yaml の中身を束ねたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "retro: symlink の issue.yaml を辿って読む andon で rt-symlink が落ちない（照らす条件 rt-symlink 1。$jrc）: $jout"
+  ok "verify-andon: symlink の issue.yaml を辿って読む andon を真似ると、ow-symlink・dg-symlink・ms-symlink・rt-symlink は ok にならない"
 
   scene
   # ほかのトリアージが先に消した memory の判定で止まる前の andon（dry-run の出力に memory_skipped があれば、key が無いと言って断る）と、

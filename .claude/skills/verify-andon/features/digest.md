@@ -5,7 +5,10 @@
 ## 細かい機能
 
 - `dg-collect` 期間の記録が `library/digest/input.json` に集まり、期間に片付いた課題が入る。`andon digest collect --help` は `--project` の行を持ち、どこで打つかを言わない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/digest/collect.go`、`internal/digest/decided.go`、`internal/digest/digest.go`、`internal/redact/redact.go`、`internal/ledger/cron.go`、`internal/ledger/config.go`、`internal/measure/measure.go`、`internal/waiting/waiting.go`、`schema/digest-input.schema.json`
+  - 見るファイル: `internal/digest/collect.go`、`internal/ledger/issuefile.go`、`internal/digest/decided.go`、`internal/digest/digest.go`、`internal/redact/redact.go`、`internal/ledger/cron.go`、`internal/ledger/config.go`、`internal/measure/measure.go`、`internal/waiting/waiting.go`、`schema/digest-input.schema.json`
+- `dg-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon digest collect` が中身を読まず、`input.json` の飛ばした記録（`skipped`）にその `issue.yaml` を名指して数えない。外のファイルのタイトルは `input.json` に入らない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/digest/collect.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
+  - 照らす条件 1: `internal/digest/collect.go` の `readTasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して数えない
 - `dg-redact` 片付いた課題のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`input.json` で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。伏せた印を元の形に書き戻した `input.json` から組み立てても、`digest.html` と `message.txt` に2つの形が残らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/redact/redact.go`、`internal/digest/collect.go`、`internal/digest/build.go`
   - 照らす条件 1: `internal/redact/redact.go` の `Strings`。文字列を JSON に書き直す前の形で伏せるので、改行の直後のトークンを伏せる

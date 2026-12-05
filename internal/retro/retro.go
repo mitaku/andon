@@ -532,7 +532,7 @@ func (r *reader) tasks() []*task {
 			continue
 		}
 		path := filepath.Join(r.dir, "issues", e.Name(), "issue.yaml")
-		b, err := os.ReadFile(path)
+		b, err := ledger.ReadIssueFile(r.dir, e.Name())
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				r.skip(r.rel(path), "読めない")

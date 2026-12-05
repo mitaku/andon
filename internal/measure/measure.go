@@ -823,8 +823,18 @@ func (r *reader) config() ([]string, error) {
 // 飛ばした記録に相対パスと理由（絶対パスを含まない）を出して ok が false。
 func (r *reader) read(path string) ([]byte, bool) {
 	b, err := os.ReadFile(path)
+	return b, r.readOK(path, err)
+}
+
+// readIssue は issues/<id>/issue.yaml を読む。symlink は読まずに飛ばした記録に出す（ledger.ReadIssueFile）。
+func (r *reader) readIssue(id string) ([]byte, bool) {
+	b, err := ledger.ReadIssueFile(r.dir, id)
+	return b, r.readOK(filepath.Join(r.dir, "issues", id, "issue.yaml"), err)
+}
+
+func (r *reader) readOK(path string, err error) bool {
 	if err == nil {
-		return b, true
+		return true
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		why := "読み取りの誤り"
@@ -834,7 +844,7 @@ func (r *reader) read(path string) ([]byte, bool) {
 		}
 		r.skip(r.rel(path), 0, "読めない（%s）", why)
 	}
-	return nil, false
+	return false
 }
 
 // names はディレクトリの中の項目（名前順）。ディレクトリが無ければ空（まだ無い記録）。
@@ -927,7 +937,7 @@ func (r *reader) issues() []*issue {
 	var out []*issue
 	for _, id := range r.subdirs(filepath.Join(r.dir, "issues")) {
 		path := filepath.Join(r.dir, "issues", id, "issue.yaml")
-		b, ok := r.read(path)
+		b, ok := r.readIssue(id)
 		if !ok {
 			continue
 		}

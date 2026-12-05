@@ -182,6 +182,25 @@ same efficiency "$g3" "$g4" && ok "ms-behind: 効率の節の差し戻しの率�
 same profile "$g3" "$g4" && ok "ms-behind: プロファイルの節の差し戻しの率は、前の判定を引き継いだ記録（carried_from）を数えない" \
   || fail "ms-behind: プロファイルの節の差し戻しの率が、前の判定を引き継いだ記録（carried_from）を数える"
 
+# ms-symlink: issue.yaml が kanban の外を指す symlink の課題は、andon metrics show が中身を読まず、飛ばした記録に
+# 「読めない（symbolic link）」と出す。同じ課題の andon issue trace も、中身を出さずに読めない課題として終了コード 1 で終わる
+sl=$("$kanban" add "$run の外を指す issue.yaml の課題" --profile claude)
+"$kanban" done "$sl" >/dev/null
+slf=$tmp/project/kanban/issues/$sl/issue.yaml
+printf 'id: %s\ntitle: %s の外の中身\nstatus: done\nprofile: %s-outside\n' "$sl" "$run" "$run" >"$tmp/outside-issue.yaml"
+mv "$slf" "$tmp/symlink-own.yaml" && ln -s "$tmp/outside-issue.yaml" "$slf"
+step "ms-symlink: issue.yaml が外を指す課題 $sl のある kanban で andon metrics show --json を打つ" "$andon" metrics show --json
+jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s and .reason == "読めない（symbolic link）")' "$tmp/step.out" >/dev/null \
+  && ! grep -qF "$run-outside" "$tmp/step.out" \
+  && ok "ms-symlink: 外を指す issue.yaml の課題 $sl を読まず、飛ばした記録に読めない（symbolic link）と出す" \
+  || fail "ms-symlink: 外を指す issue.yaml の中身を数えたか、飛ばした記録に読めない（symbolic link）と出さない"
+trc=0; step "ms-symlink: 同じ課題 $sl を andon issue trace --json で読む" "$andon" issue trace "$sl" --json || trc=$?
+[ "$trc" = 1 ] && grep -qF "課題 $sl の issue.yaml が読めない" "$tmp/step.out" && ! grep -qF "$run の外の中身" "$tmp/step.out" \
+  && ok "ms-symlink: andon issue trace は外を指す issue.yaml の課題 $sl を読まず、読めない課題として終了コード 1 で終わる" \
+  || fail "ms-symlink: andon issue trace が外を指す issue.yaml の中身で木を組んだか、読めない課題と言わない（終了コード $trc）"
+rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" || fail "ms-symlink: 課題 $sl の issue.yaml を戻せない"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

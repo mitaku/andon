@@ -254,7 +254,7 @@ func (c *collector) readTasks() error {
 			continue
 		}
 		id := ledger.CanonID(e.Name())
-		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "issue.yaml"))
+		b, err := ledger.ReadIssueFile(c.l.Dir, e.Name())
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

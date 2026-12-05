@@ -149,8 +149,18 @@ func (r *reader) rel(path string) string {
 // read はファイルを読む。無ければ ok が false（まだ無い記録）。ほかの理由で読めなければ飛ばした記録にする。
 func (r *reader) read(path string) ([]byte, bool) {
 	b, err := os.ReadFile(path)
+	return b, r.readOK(path, err)
+}
+
+// readIssue は issues/<id>/issue.yaml を読む。symlink は読まずに飛ばした記録に出す（ledger.ReadIssueFile）。
+func (r *reader) readIssue(id string) ([]byte, bool) {
+	b, err := ledger.ReadIssueFile(r.dir, id)
+	return b, r.readOK(filepath.Join(r.dir, "issues", id, "issue.yaml"), err)
+}
+
+func (r *reader) readOK(path string, err error) bool {
 	if err == nil {
-		return b, true
+		return true
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		why := "読み取りの誤り"
@@ -160,7 +170,7 @@ func (r *reader) read(path string) ([]byte, bool) {
 		}
 		r.skip(path, 0, "読めない（%s）", why)
 	}
-	return nil, false
+	return false
 }
 
 // ファイルの読み方の結果。
@@ -226,7 +236,7 @@ type issueDoc struct {
 
 func (r *reader) issue(id string) (*issueDoc, bool) {
 	path := filepath.Join(r.dir, "issues", id, "issue.yaml")
-	b, ok := r.read(path)
+	b, ok := r.readIssue(id)
 	if !ok {
 		return nil, false
 	}
@@ -270,7 +280,7 @@ func (r *reader) reviewers(id string) []*issueDoc {
 
 // peek は issue.yaml を読む。読めなくても飛ばした記録にしない（ほかの課題の issue.yaml を見て回るだけなので）。
 func (r *reader) peek(id string) (*issueDoc, bool) {
-	b, err := os.ReadFile(filepath.Join(r.dir, "issues", id, "issue.yaml"))
+	b, err := ledger.ReadIssueFile(r.dir, id)
 	if err != nil {
 		return nil, false
 	}
@@ -297,7 +307,7 @@ func idLess(a, b string) bool {
 func Build(o Options, id string) (*Trace, error) {
 	r := &reader{o: o, dir: filepath.Join(o.Root, "kanban")}
 	id = ledger.CanonID(id)
-	if _, err := os.Stat(filepath.Join(r.dir, "issues", id, "issue.yaml")); err != nil {
+	if _, err := os.Lstat(filepath.Join(r.dir, "issues", id, "issue.yaml")); err != nil {
 		return nil, fmt.Errorf("課題 %s が無い（kanban/issues/%s/issue.yaml）", id, id)
 	}
 	doc, ok := r.issue(id)
