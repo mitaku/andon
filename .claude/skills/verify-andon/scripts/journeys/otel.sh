@@ -207,4 +207,4 @@ breakdown_check
 [ "$fails" = 0 ] || exit 1
 # 流れの本体（ot-trace）が未確認なら、最後の note を出したあと 3（未確認）で終える
 [ "$trace_unconfirmed" = false ] || trap 'exit 3' EXIT
-echo "note ot-restart（受け口を止めてから担当を起動する）はこの道では動かさない。features/otel.md の手順で、Chief of Staff の試しの課題で確かめる"
+echo "note ot-restart: 受け口を止めてから担当を起動する確かめは、この道では動かさない。features/otel.md の手順で、Chief of Staff の試しの課題で確かめる"

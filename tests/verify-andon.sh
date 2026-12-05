@@ -993,9 +993,16 @@ EOF
   }
   at='"at": "2026-01-01T00:02:00Z"'
   scene
+  # dn-delivered: 当てる前（00:00 より前）に届けた通知しか無ければ、ok にせず note dn-delivered を出して未確認の 3
+  echo '{"at": "2025-12-31T23:59:00Z", "project": "v", "acked": true, "news": [{"issue": "V-0001", "kind": "review"}]}' >"$c/state/andon/dispatcher/v.delivered.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 3 ] && ! grep -q '^ok   dn-delivered' <<<"$jout" && grep -qF 'note dn-delivered: 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 0 件）' <<<"$jout" \
+    || die "dispatcher-news: 当てる前に届けた通知しか無いのに、未確認の 3 で終わらないか、dn-delivered が ok か、note dn-delivered を出さない（照らす条件 dn-delivered 1。$jrc）: $jout"
+  rm -f "$c/state/andon/dispatcher/v.delivered.jsonl"
   echo "{$at, \"issue\": \"V-0001\", \"kind\": \"review\"}" >"$c/state/andon/dispatcher/v.recorded.jsonl"
   journey dispatcher-news
-  [ "$jrc" = 3 ] && ! grep -q '^ok   dn-delivered' <<<"$jout" || die "dispatcher-news: 記録だけの通知で終了コード $jrc（3 でない）か、dn-delivered が ok: $jout"
+  [ "$jrc" = 3 ] && ! grep -q '^ok   dn-delivered' <<<"$jout" && grep -qF 'note dn-delivered: 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 1 件）' <<<"$jout" \
+    || die "dispatcher-news: 記録だけの通知で終了コード $jrc（3 でない）か、dn-delivered が ok か、note dn-delivered を出さない（照らす条件 dn-delivered 2）: $jout"
   echo "{$at, \"project\": \"v\", \"acked\": true, \"news\": [{\"issue\": \"V-0001\", \"kind\": \"review\"}]}" >"$c/state/andon/dispatcher/v.delivered.jsonl"
   journey dispatcher-news
   [ "$jrc" = 0 ] || die "dispatcher-news: 届けた通知があるのに終了コード $jrc: $jout"
@@ -1031,8 +1038,27 @@ EOF
   # 名前を変える前の形（andon dispatcher）で動く dispatcher は、当てる前のバージョンが起動したまま。dn-live は落ちる
   echo "{\"state\": \"live\", \"argv\": [\"$c/pkg/bin/andon\", \"dispatcher\"], \"created_ms\": $ms, \"labels\": {}}" >"$c/dispatcher.json"
   journey dispatcher-news
-  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live' <<<"$jout" || die "dispatcher-news: 古い形 andon dispatcher の dispatcher で dn-live が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live:' <<<"$jout" && grep -qF '"dispatcher"],"created_ms":' <<<"$jout" \
+    || die "dispatcher-news: 古い形 andon dispatcher の dispatcher で dn-live が落ちない（照らす条件 dn-live 4。$jrc）: $jout"
   echo "{\"state\": \"live\", \"argv\": [\"$c/pkg/bin/andon\", \"dispatcher\", \"run\"], \"created_ms\": $ms, \"labels\": {}}" >"$c/dispatcher.json"
+  # dn-live: 照らす条件ごとに1つだけ崩した dispatcher の端末で、dn-live が落ちる。端末が無い（偽の hc の get dispatcher が 1 で終わる）回は、端末の行を出さない
+  mv "$c/dispatcher.json" "$c/dispatcher.ok"
+  journey dispatcher-news
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live: dispatcher が無いか' <<<"$jout" && ! grep -q '^  | {"state"' <<<"$jout" \
+    || die "dispatcher-news: dispatcher の端末が無いのに dn-live が落ちないか、端末の行を出す（照らす条件 dn-live 1。$jrc）: $jout"
+  jq -c '.state = "exited"' "$c/dispatcher.ok" >"$c/dispatcher.json"
+  journey dispatcher-news
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live:' <<<"$jout" && grep -qF '{"state":"exited"' <<<"$jout" \
+    || die "dispatcher-news: live でない dispatcher で dn-live が落ちない（照らす条件 dn-live 2。$jrc）: $jout"
+  jq -c '.argv[0] = "/usr/local/bin/andon"' "$c/dispatcher.ok" >"$c/dispatcher.json"
+  journey dispatcher-news
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live:' <<<"$jout" && grep -qF '"argv":["/usr/local/bin/andon","dispatcher","run"]' <<<"$jout" \
+    || die "dispatcher-news: 当てたパッケージの外の andon で動く dispatcher で dn-live が落ちない（照らす条件 dn-live 3。$jrc）: $jout"
+  jq -c ".created_ms = $(($(date -u -d 2025-12-31T23:59:00Z +%s) * 1000))" "$c/dispatcher.ok" >"$c/dispatcher.json"
+  journey dispatcher-news
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live:' <<<"$jout" && grep -qF '"created_ms":1767225540000' <<<"$jout" \
+    || die "dispatcher-news: 当てる前（23:59）に起動した dispatcher で dn-live が落ちない（照らす条件 dn-live 5。$jrc）: $jout"
+  mv "$c/dispatcher.ok" "$c/dispatcher.json"
   links worker retro; journey boot
   [ "$jrc" = 0 ] || die "boot: 揃った偽のセルで終了コード $jrc: $jout"
   grep -qF 'ok   bt-managed: managed settings の hook は全部' <<<"$jout" || die "boot: 揃った偽のセルで bt-managed が ok にならない: $jout"
@@ -1187,6 +1213,9 @@ EOF
   journey otel
   [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" && grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" \
     || die "otel: interaction のある課題と最初のターンの途中の課題があるのに、interaction のある課題を選んで ok にしない（$jrc）: $jout"
+  # ot-restart は見る道が Chief of Staff の試しで、道は受け口を止めて担当を起動する確かめを動かさない。ほかが揃って 0 で終わる回も ok にせず、手順へ回す note を出す
+  [ "$jrc" = 0 ] && ! grep -q '^ok   ot-restart' <<<"$jout" && grep -qF 'note ot-restart: 受け口を止めてから担当を起動する確かめは、この道では動かさない' <<<"$jout" \
+    || die "otel: 道が動かさない ot-restart を ok にするか、手順へ回す note ot-restart を出さない（照らす条件 ot-restart 1。$jrc）: $jout"
   # レビュアーの端末が死んでいた項目（gone）だけある T-0002 より、interaction のある T-0001 を選び、T-0002 の流れの端末が死んでいた段も照らす
   mkdir -p "$tkb/issues/T-0002-r1"; echo 'id: T-0002-r1' >"$tkb/issues/T-0002-r1/issue.yaml"
   echo '{"gone": {"T-0002-r1": [{"at": "2026-01-01T00:05:00Z"}]}}' >"$c/state/andon/dispatcher/t.json"
@@ -1507,6 +1536,25 @@ EOF
   [ "$jrc" = 0 ] || die "worker-launch: previous の無い記録で今当たっている commit を読めない（$jrc）: $jout"
   VERIFY_COMMIT=dead01 journey worker-launch
   [ "$jrc" = 3 ] || die "worker-launch: 記録に無い commit で終了コード $jrc（3 でない）: $jout"
+  # wl-record: 照らす条件ごとに1つだけ崩した起動の記録で、wl-record が ok にならない（beef02 を 00:10 に当てた間を読む）
+  cp "$lib/launches.jsonl" "$lib/launches.ok"
+  launch 2026-01-01T00:02:00Z c0ffee >"$lib/launches.jsonl"
+  journey worker-launch
+  [ "$jrc" = 3 ] && ! grep -q '^ok   wl-record' <<<"$jout" && grep -qF 'note wl-record: 当てたあとに担当もレビュアーも起動していない' <<<"$jout" \
+    || die "worker-launch: 当てる前の起動の記録しか無いのに、未確認の 3 で終わらないか、wl-record が ok か、note wl-record を出さない（照らす条件 wl-record 1。$jrc）: $jout"
+  launch 2026-01-01T00:12:00Z dead00 >"$lib/launches.jsonl"
+  journey worker-launch
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record: 当てた commit と違うパッケージか' <<<"$jout" && grep -qF '"package":{"commit":"dead00"' <<<"$jout" \
+    || die "worker-launch: 当てた commit と違うパッケージで起動した記録で wl-record が落ちない（照らす条件 wl-record 2。$jrc）: $jout"
+  launch 2026-01-01T00:12:00Z beef02 | jq -c '.package.root = "/usr/local/andon"' >"$lib/launches.jsonl"
+  journey worker-launch
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record: 当てた commit と違うパッケージか' <<<"$jout" && grep -qF '"root":"/usr/local/andon"' <<<"$jout" \
+    || die "worker-launch: 当てたパッケージの外の置き場で起動した記録で wl-record が落ちない（照らす条件 wl-record 3。$jrc）: $jout"
+  launch 2026-01-01T00:12:00Z beef02 | jq -c '.package.drift = true' >"$lib/launches.jsonl"
+  journey worker-launch
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record: 当てた commit と違うパッケージか' <<<"$jout" && grep -qF '"drift":true' <<<"$jout" \
+    || die "worker-launch: 食い違いのあるパッケージで起動した記録で wl-record が落ちない（照らす条件 wl-record 4。$jrc）: $jout"
+  mv "$lib/launches.ok" "$lib/launches.jsonl"
   ok "verify-andon: 記録を読む道は、検証する commit が当たっていた間を次に当てた時刻まで読み、前のバージョンの記録や記録に無い commit は未確認の 3 で終わる"
 
   scene
@@ -1732,15 +1780,19 @@ EOF
   gsetup gate "オーナーがマージした（https://github.com/example/sample-site/pull/7）"
   rm -f "$g0rec"
   journey gate
-  [ "$jrc" = 3 ] && grep -qF 'gt-record: 当てたあとの gate の記録 0 件' <<<"$jout" && grep -qF 'note 当てたあとに gate が回っていない' <<<"$jout" \
+  [ "$jrc" = 3 ] && grep -qF 'gt-record: 当てたあとの gate の記録 0 件' <<<"$jout" && grep -qF 'note gt-record: 当てたあとに gate が回っていない' <<<"$jout" \
     && grep -qF 'ok   gt-answer: dispatcher が閉じた問い 1 件' <<<"$jout" \
     || die "gate: gate の記録が 0 件の回に、dispatcher がオーナーのマージで閉じた gate の問いを gt-answer で読んで未確認の 3 で終わらない（$jrc）: $jout"
+  [ "$jrc" = 3 ] && ! grep -q '^ok   gt-route' <<<"$jout" && grep -qF 'note gt-record: 当てたあとに gate が回っていない。gt-record・gt-route は未確認' <<<"$jout" \
+    || die "gate: gate の記録が 0 件の回に、gt-route が ok か、gt-route を未確認と言う note gt-record を出さない（照らす条件 gt-route 4。$jrc）: $jout"
   # 当てた時刻（00:10）より前の記録しか無い回も、記録 0 件と読む
   gsetup gate "オーナーがマージした（https://github.com/example/sample-site/pull/7）"
   jq '.at = "2026-01-01T00:05:00Z"' "$g0rec" >"$g0rec.new" && mv "$g0rec.new" "$g0rec" || die "gt-answer の場面の gate の記録の時刻を書き換えられない"
   journey gate
   [ "$jrc" = 3 ] && grep -qF 'gt-record: 当てたあとの gate の記録 0 件' <<<"$jout" && grep -qF 'ok   gt-answer: dispatcher が閉じた問い 1 件' <<<"$jout" \
     || die "gate: 当てる前の gate の記録しか無い回に、gt-answer を読んで未確認の 3 で終わらない（$jrc）: $jout"
+  [ "$jrc" = 3 ] && ! grep -q '^ok   gt-record' <<<"$jout" && grep -qF 'note gt-record: 当てたあとに gate が回っていない。gt-record' <<<"$jout" \
+    || die "gate: 当てる前の gate の記録しか無い回に、gt-record が ok か、note gt-record を出さない（照らす条件 gt-record 9。$jrc）: $jout"
   # 記録 0 件でも、gt-answer が落ちれば 1（未確認の 3 で隠さない）
   gsetup chief-of-staff "Chief of Staff の問いを dispatcher が閉じた"
   rm -f "$g0rec"
@@ -1932,7 +1984,8 @@ EOF
   for st in todo doing done; do
     GST=$st gsetup "" "" behind "$why"
     journey gate
-    [ "$jrc" = 1 ] && grep -qF 'FAIL gt-route' <<<"$jout" && grep -qF "review でなく $st" <<<"$jout" || die "gate: 前の PR 待ちのままの課題が $st なのに gt-route が落ちない（$jrc）: $jout"
+    [ "$jrc" = 1 ] && grep -qF 'FAIL gt-route: 前の PR 待ち（behind）のままの課題' <<<"$jout" && grep -qF "review でなく $st" <<<"$jout" \
+      || die "gate: 前の PR 待ちのままの課題が $st なのに gt-route が落ちない（照らす条件 gt-route 1。$jrc）: $jout"
   done
   GST=cosdoing gsetup "" "" behind "$why"
   journey gate
@@ -2014,10 +2067,18 @@ EOF
   # behind の記録を名指す gate の問いがあれば gt-route が落ちる（behind は問いを出さない）。記録を名指さない gate の問いでは落ちない（当たる場合）
   gsetup gate "閉じた" behind "$why" "[\"gate の記録 <lib>/gate/$head.json\"]"
   journey gate
-  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-route' <<<"$jout" && grep -qF '名指す gate の問い' <<<"$jout" || die "gate: behind の記録を名指す問いで gt-route が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-route: 前の PR 待ち（behind）の記録' <<<"$jout" && grep -qF '名指す gate の問い' <<<"$jout" \
+    || die "gate: behind の記録を名指す問いで gt-route が落ちない（照らす条件 gt-route 2。$jrc）: $jout"
   GST=review gsetup gate "閉じた" behind "$why" '["gate の記録 /elsewhere/gate.json"]'
   journey gate
   [ "$jrc" = 0 ] && grep -qF 'ok   gt-route' <<<"$jout" || die "gate: behind の記録を名指さない問いで gt-route が落ちた（$jrc）: $jout"
+  # 記録の課題が kanban に無い（kanban show で今の status を読めない）と gt-route が落ちる
+  gsetup "" "" approve
+  jq -c '.id = "G-0099"' "$g/kanban/issues/G-0001/library/gate/$head.json" >"$c/gate-unread.json" \
+    && mv "$c/gate-unread.json" "$g/kanban/issues/G-0001/library/gate/$head.json" || die "gt-route の場面の gate の記録の課題を書き換えられない"
+  journey gate
+  [ "$jrc" = 1 ] && grep -qF 'FAIL gt-route: 課題 1 件の今の status を kanban show で読めない' <<<"$jout" \
+    || die "gate: 記録の課題の今の status を読めないのに gt-route が落ちない（照らす条件 gt-route 3。$jrc）: $jout"
   ok "verify-andon: gate の gt-record は、behind の記録（前の PR 待ちと、前の課題がマージされずに終わったもの）を形どおりと読み、知らない判定・知らないレベル・40 桁でない head・配列でない理由・理由の空や先頭の違う behind・マージした behind で、条件ごとの理由の文つきで落ちる。gt-route は behind の記録を名指す gate の問いで落ちる"
 
   scene
@@ -3609,7 +3670,7 @@ hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
 ms_breakdown ms_flow ms_question_later ms_readonly ms_table ms_tokens
-ot_applied ot_listen ot_restart
+ot_applied ot_listen
 ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_deploy ow_waiting
 rr_record rr_report rr_stacked
 rt_collect rt_later rt_not_cos rt_old_owner rt_patterns

@@ -100,7 +100,7 @@ wfails=$fails # wl-settings の失敗を wl-terminal の判定に数えない
 lines=$(since "$ws"/projects/*/kanban/issues/*/library/launches.jsonl)
 n=$(grep -c . <<<"$lines" || true)
 echo "-- wl-record: 当てたあとの起動の記録 $n 件"
-[ "$n" -gt 0 ] || { echo "note 当てたあとに担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
+[ "$n" -gt 0 ] || { echo "note wl-record: 当てたあとに担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
 jq -c '{at, issue, role, launch, profile, terminal, package: .package | {commit, source, drift}}' <<<"$lines" | sed 's/^/  | /'
 bad=$(jq -c --arg c "$a_commit" --arg p "$pkg" 'select(.package.commit != $c or .package.drift != false or .package.root != $p)' <<<"$lines")
 [ -z "$bad" ] && ok "wl-record: 当てたあとの起動 $n 件は、全部が当てた commit のパッケージ（$pkg・食い違い無し）で起動した" \

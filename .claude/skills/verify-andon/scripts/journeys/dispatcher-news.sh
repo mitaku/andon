@@ -136,7 +136,7 @@ fi
 # 記録だけの通知は Chief of Staff に届けていないので、届けた証拠にしない
 [ "$fails" = 0 ] || exit 1
 if [ "$nd" = 0 ]; then
-  echo "note 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 $nr 件）。dn-live は確かめたが、dn-delivered は未確認"
+  echo "note dn-delivered: 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 $nr 件）。dn-live は確かめたが、dn-delivered は未確認"
   exit 3
 fi
 ok "dn-delivered: 当てたあとに Chief of Staff へ通知を $nd 回届けた"

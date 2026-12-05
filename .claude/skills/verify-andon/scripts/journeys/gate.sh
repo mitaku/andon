@@ -27,7 +27,7 @@ echo "-- gt-record: 当てたあとの gate の記録 $n 件（読めない記�
 f0=$fails
 [ "${#broken[@]}" = 0 ] || fail "gt-record: 読めない gate の記録がある（JSON の object でないか、時刻 at が文字列でない）: ${broken[*]}"
 if [ "$n" = 0 ]; then
-  echo "note 当てたあとに gate が回っていない。gt-record・gt-route は未確認。次の課題が review に入ったあとで打ち直す"
+  echo "note gt-record: 当てたあとに gate が回っていない。gt-record・gt-route は未確認。次の課題が review に入ったあとで打ち直す"
 else
   jq -c '{at, id, pr, head: (.head | tostring)[0:12], tier, decision, merged, reasons: (.reasons | length), checks: .github_checks.state, review: .review.state}' <<<"$recs" | sed 's/^/  | /'
   # 条件ごとに、外れた記録を理由の文つきで落とす（features/gate.md の照らす条件の表の 1 行が 1 つの条件）。

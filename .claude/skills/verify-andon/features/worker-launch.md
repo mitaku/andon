@@ -6,6 +6,10 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - `wl-record` 当てたあとの起動の記録が、全部当てた commit のパッケージ（`/opt/andon`・食い違い無し）を指す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/start.go`、`internal/issue/resume.go`、`internal/issue/lock.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/fallback.go`、`internal/dispatcher/resume.go`、`internal/launch/launch.go`、`internal/pkgversion/pkgversion.go`、`internal/sessionlog/sessionlog.go`、`internal/ledger/triagemade.go`、`process/states/reviewer.yaml`
+  - 照らす条件 1: 地図の「当てたあとの起動の記録」。当てたあとの起動の記録が無ければ、ok にせず未確認にする
+  - 照らす条件 2: 地図の「当てた commit のパッケージ」。記録の `package.commit` が当てた commit でなければ落ちる
+  - 照らす条件 3: 地図の「`/opt/andon`」。記録の `package.root` が当てたパッケージの置き場でなければ落ちる
+  - 照らす条件 4: 地図の「食い違い無し」。記録の `package.drift` が false でなければ落ちる
 - `wl-terminal` 起動した端末のうち動いているものが、課題のラベル `issue=` を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/spawn/spawn.go`、`internal/spawn/term.go`、`process/states/worker.yaml`
 - `wl-resume` 当てたあとに `andon issue resume` で起動し直した端末（`launch` が `resume`）の最初のメッセージの最後の段落が、送り手の印 `[resume]` で始まる（オーナーの文と読まれない）。見る道: 検証の担当だけ。
