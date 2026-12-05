@@ -161,8 +161,37 @@ if grep -q '^reap_signal()' <<<"$reapdefs" && grep -q '^reap_started()' <<<"$rea
     else
       ok "片付けは、探したときと起動の時刻が同じプロセスには信号を送る"
     fi
+    # pidfd を使えないとき（python3 が無いか pidfd を持たない形を、落ちる偽の python3 で作る）は、数の PID に送らず、理由を1度出す
+    mkdir -p "$tmp/nopy"
+    printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/nopy/python3"
+    chmod +x "$tmp/nopy/python3"
+    bash -c 'while :; do sleep 1; done' "$tmp/outside/victim2" </dev/null >/dev/null 2>&1 &
+    victim2=$!
+    reap_started "$victim2"
+    reap_hits=("$victim2")
+    reap_start=([$victim2]=$REPLY)
+    reap_nopidfd=''
+    why=$( { PATH="$tmp/nopy:$PATH" reap_signal TERM; PATH="$tmp/nopy:$PATH" reap_signal TERM; } 2>&1 >/dev/null)
+    sleep 0.3
+    if kill -0 "$victim2" 2>/dev/null && [ "$(grep -c 'pidfd' <<<"$why")" = 1 ]; then
+      ok "片付けは、pidfd を使えなければ数の PID に信号を送らず、理由を1度だけ出す"
+    else
+      ng "片付けが、pidfd を使えないのに信号を送ったか、理由を1度だけ出さない（出力: $why）"
+    fi
   else
     ng "片付けの関数 reap_started が起動の時刻を読めない（$started）"
+  fi
+  # 信号を送る関数に、数の PID へ kill を打つ道が無い（照らしてから送るまでに PID が使い回されると、別のプロセスに届く）
+  numkill='(^|[;&|({[:space:]])kill[[:space:]]'
+  sigbody=$(declare -f reap_signal)
+  if [[ "kill -TERM 1" =~ $numkill ]] && [[ "x; kill \"-\$1\" \"\$p\"" =~ $numkill ]]; then
+    if [ -n "$sigbody" ] && ! [[ "$sigbody" =~ $numkill ]]; then
+      ok "片付けの信号を送る関数（reap_signal）に、数の PID へ kill を打つ道が無い"
+    else
+      ng "片付けの信号を送る関数（reap_signal）が、数の PID へ kill を打つ: $sigbody"
+    fi
+  else
+    ng "数の PID へ kill を打つ道を照らす式が、kill の行に当たらない（確かめが何も見ていない）"
   fi
 else
   ng "tests/isolation に片付けの関数（reap: ここから〜ここまで の間の reap_started・reap_signal）が無い"

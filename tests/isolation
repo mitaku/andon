@@ -30,7 +30,7 @@ set -euo pipefail
 # 止めるのは、その回の一時の置き場を cmdline・作業フォルダ・環境の値に持つプロセスだけで、自分と先祖は除く（セルのほかのプロセスは止めない）。
 # TERM を5秒送っても止まらなければ KILL を送り、10秒で諦めて残ったものを出し、終了コードを 0 にしない。止めたものは stderr に1行ずつ出す
 # （残したことに気づくように）。信号は、探したときと起動の時刻が同じプロセスにだけ送る（探してから送るまでに PID が別のプロセスに
-# 使い回されたら送らない。bash には pidfd が無いので、時刻を読んでから送るまでの間は残る）。
+# 使い回されたら送らない）。照らしてから送るまでの間に使い回されても届かないよう、python3 の pidfd で送る。
 # 探すのは /proc で、pgrep -f は使わない（自分の台本にも当たる）。ISOLATION_REAP_PROC は探す置き場を替える（tests/isolation-reap.sh が
 # 止められないプロセスを偽の置き場に置くためだけに使う）。
 # reap: ここから（tests/isolation-reap.sh がこの間を読んで、PID の使い回しを確かめる）
@@ -75,13 +75,42 @@ reap_scan() {
     reap_start[$p]=$REPLY
   done
 }
-# reap_signal <信号>: reap_hits のうち、探したときと起動の時刻が同じプロセスにだけ信号を送る
+# reap_signal <信号>: reap_hits のうち、探したときと起動の時刻が同じプロセスにだけ信号を送る。送るのは python3 の pidfd で、
+# 先に pidfd を開いてから起動の時刻を照らす。照らしたあとで元のプロセスが終わって PID が別のプロセスに使い回されても、pidfd は
+# 元のプロセスを指したままなので、信号は別のプロセスに届かない。pidfd を使えなければ送らず、1度だけ理由を出す
+# （数の PID に kill を打つ道は持たない。止めきれずに10秒で FAIL になる）
+reap_nopidfd=''
 reap_signal() {
   local p
-  for p in "${reap_hits[@]}"; do
-    reap_started "$p"
-    if [ -n "$REPLY" ] && [ "$REPLY" = "${reap_start[$p]:-}" ]; then kill "-$1" "$p" 2>/dev/null || true; fi
-  done
+  local -a pairs=()
+  for p in "${reap_hits[@]}"; do pairs+=("$p:${reap_start[$p]:-}"); done
+  [ "${#pairs[@]}" -gt 0 ] || return 0
+  if ! python3 - "$1" "$reap_proc" "${pairs[@]}" 2>/dev/null <<'PY'; then
+import os, signal, sys
+send, opener = signal.pidfd_send_signal, os.pidfd_open
+sig = getattr(signal, "SIG" + sys.argv[1])
+for pair in sys.argv[3:]:
+    pid, start = pair.split(":", 1)
+    try:
+        fd = opener(int(pid))
+    except (OSError, ValueError):
+        continue
+    try:
+        with open(sys.argv[2] + "/" + pid + "/stat") as f:
+            s = f.read()
+        fields = s[s.rindex(") ") + 2:].split()
+        if start and len(fields) > 19 and fields[19] == start:
+            send(fd, sig)
+    except (OSError, ValueError):
+        pass
+    finally:
+        os.close(fd)
+PY
+    if [ -z "$reap_nopidfd" ]; then
+      echo "片付け: python3 の pidfd（os.pidfd_open・signal.pidfd_send_signal）で信号を送れないので、送らない" >&2
+      reap_nopidfd=1
+    fi
+  fi
 }
 # reap: ここまで
 # reap <置き場>: その回の一時の置き場を持つプロセスを止める。10秒で止めきれなければ 1 を返す
