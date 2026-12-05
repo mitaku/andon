@@ -48,6 +48,7 @@ bun run typecheck
 bun run test      # Workers の検査（workerd の上）
 bun run build     # Workers を dist/workers に、画面を dist/public に作る
 bun run deploy-check   # デプロイの設定を wrangler に確かめさせる（Cloudflare には触れない）
+bun run image-check    # イメージの段 tray と image/apply-main.sh と同じ打ち方で一時の置き場に組み、組み立ての道具が残らず画面を返すかを見る
 bun run e2e       # ローカルの tray を一時の置き場に起動して、アップロードから既読までを通す
 bunx playwright install chromium && bun run browser   # 画面・開く形式・報告の面の sandbox をブラウザで確かめる
 ```

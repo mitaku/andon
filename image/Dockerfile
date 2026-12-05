@@ -20,13 +20,18 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # ローカルの tray（tray/。ADR-0064 決めたこと 26）をこの段でビルドする。bun のバージョンは mise.toml と揃える。
 # 持っていくのは、Worker の束（dist/）・画面のファイル（public/）・D1 の移行（migrations/）・起動の台本（scripts/）と、動かすのに要る
-# 依存（miniflare と workerd。bun.lock から入れ、install のスクリプトは走らせない）。動かすのは aqua の Node（andon tray serve）
+# 依存（miniflare と workerd、andon tray deploy の wrangler。bun.lock から入れ、install のスクリプトは走らせない）。動かすのは aqua の Node（andon tray serve）。
+# 組み立ての道具（vite と plugin。devDependencies）は全部の依存を入れて組んだあとに消し、本番の依存だけを入れ直す。
+# bun install --production は前に入れたものを消さないので、node_modules を消してから入れる。--omit=peer は任意の peer を入れない
+# （wrangler の依存が任意の peer に持つ vitest と、その peer の vite が入るのを止める）。image/apply-main.sh も同じ順で組む
 FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS tray
 WORKDIR /src/tray
 COPY tray/package.json tray/bun.lock ./
-RUN bun install --frozen-lockfile --ignore-scripts --production
+RUN bun install --frozen-lockfile --ignore-scripts
 COPY tray/ ./
 RUN bun run build \
+ && rm -rf node_modules \
+ && bun install --frozen-lockfile --ignore-scripts --production --omit=peer \
  && mkdir -p /out/tray \
  && cp -R dist public migrations scripts node_modules package.json bun.lock /out/tray/
 
