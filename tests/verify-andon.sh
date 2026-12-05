@@ -1428,6 +1428,13 @@ EOF
   # 数える記録が無いときの note は ot-records の名前で始める（drive.sh は ^note <名前>: の行をその細かい機能の理由に添える）
   grep -q '^note ot-records: 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い' <<<"$jout" \
     || die "otel: 数える記録が無いときの note が ot-records の名前で始まらない（$jrc）: $jout"
+  # Claude Code の起動記録が 0 件（T-0001・T-0002 の起動記録を退ける）のときの note も ot-records の名前で始め、未確認の 3 で終える
+  for i in T-0001 T-0002; do mv "$tkb/issues/$i/library/launches.jsonl" "$c/launches-$i.jsonl"; done
+  journey otel
+  for i in T-0001 T-0002; do mv "$c/launches-$i.jsonl" "$tkb/issues/$i/library/launches.jsonl"; done
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" \
+    && grep -q '^note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない' <<<"$jout" \
+    || die "otel: Claude Code の起動記録が 0 件のとき、ot-records の名前で始まる note を出して未確認の 3 で終わらない（$jrc）: $jout"
   # 前の起動の行（起動と同じ秒）と、起動より後の行が混じる課題 T-0002 だけを数え、前の起動の記録だけの T-0001 は数えない
   tns=1767225780500000000 traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
   { tns=1767225780500000000 traw claude_code.llm_request; traw claude_code.llm_request; } >"$to/T-0002/traces.jsonl"
