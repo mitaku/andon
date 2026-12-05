@@ -13,7 +13,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 照らす条件 1: `internal/ledger/ask.go` の `Questions`。問いの置き場を読めない課題（`kanban show --json` の `questionsBroken`）は、数えずにその課題を名指して断る
   - 照らす条件 2: `internal/ledger/ask.go` の `NewOwnerIssue`。同じ問いの課題の問いを読めずに断るとき、kanban に何も書かない
 - `ow-waiting` `andon waiting list --json` と人が読む出力に、足したオーナーの課題が答えられる判断の行として出る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`internal/waiting/open_unix.go`、`internal/waiting/open_other.go`、`schema/waiting.schema.json`
+  - 見るファイル: `internal/waiting/waiting.go`、`internal/ledger/issuefile.go`、`internal/waiting/cmd.go`、`internal/waiting/open_unix.go`、`internal/waiting/open_other.go`、`schema/waiting.schema.json`
 - `ow-old-name` 名前を変える前の andon waiting --json（古いホストの部品が打つ形）は、`andon waiting list` に名前が変わったと1行で言って終了コード 2 で終わり、オーナー待ちを出さない。2語の古い名前（andon delegate show --json）・消えた名詞だけ（andon delegate）・子の無い1語の古い名前（andon measure --json）・名詞が生きている名詞だけの古い名前のフラグだけの形（andon dispatcher --once）・2語の古い名前で1語目が1語の葉のまま残るもの（andon version stamp unknown）と、機械が打つ2語の古い名前（andon signal delivered fp 1）と、役が打つ古い名前（andon gate S-0001・andon issue ready S-0001・andon publish x.md）も、新しい名前の1行で断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/cli/cli.go`、`internal/cli/leaves.go`
 - `ow-slots` オーナー待ちの担当の課題が上限以上でも、動いている課題が上限より少なければ、`andon waiting list --json` の `slots.free` は上限から動いている課題の数を引いた正の数で、`slots` に `waiting_full` は無い。人が読む出力の枠の行にも、新しい課題を起動しないの文が無い。前の PR 待ちの課題の数え方は `ow-behind` が見る。見る道: 検証の担当だけ。

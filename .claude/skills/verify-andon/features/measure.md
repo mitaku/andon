@@ -5,7 +5,7 @@
 ## 細かい機能
 
 - `ms-flow` `--json` の流れの数（期間に片付いた数・期間の終わりの WIP）が、kanban の履歴どおりになる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/measure/measure.go`、`internal/measure/estimate.go`、`internal/ledger/worked.go`、`internal/ghpr/ghpr.go`、`schema/measure.schema.json`
+  - 見るファイル: `internal/measure/measure.go`、`internal/ledger/issuefile.go`、`internal/measure/estimate.go`、`internal/ledger/worked.go`、`internal/ghpr/ghpr.go`、`schema/measure.schema.json`
 - `ms-question-later` 問いが開いていた時間の平均（`flow.question_open`）は、置いておける課題（Chief of Staff が印 `later` を書いたオーナーの課題）の問いを入れない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/measure.go`、`internal/waiting/waiting.go`
 - `ms-tokens` 課題の担当のセッションの記録（Claude Code）から、トークンを入力・出力・キャッシュの読み書きに分けて数える。記録の無い課題は `null`。見る道: 検証の担当だけ。

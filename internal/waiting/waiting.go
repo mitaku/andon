@@ -212,7 +212,7 @@ func readIssues(dir string) ([]*issue, []string) {
 			continue
 		}
 		id := ledger.CanonID(e.Name())
-		b, err := os.ReadFile(filepath.Join(dir, "issues", e.Name(), "issue.yaml"))
+		b, err := ledger.ReadIssueFile(dir, e.Name())
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
