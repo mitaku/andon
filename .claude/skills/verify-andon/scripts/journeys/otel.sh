@@ -122,7 +122,7 @@ records_kind='fromjson? | .resourceSpans[0]? | objects
 lines=$(since "$ws"/projects/*/kanban/issues/*/library/launches.jsonl | jq -c 'select(.profile | test("codex") | not)')
 n=$(grep -c . <<<"$lines" || true)
 echo "-- ot-records: 当てたあとに Claude Code で起動した課題の起動 $n 件"
-[ "$n" -gt 0 ] || { echo "note 当てたあとに Claude Code の担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
+[ "$n" -gt 0 ] || { echo "note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
 seen=0 seenl=()
 prev=
 while IFS=$'\t' read -r kanban id at; do
@@ -142,7 +142,7 @@ while IFS=$'\t' read -r kanban id at; do
 done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
   since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex") | not) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
 [ "$fails" = 0 ] || exit 1
-[ "$seen" -gt 0 ] || { echo "note 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い（前の起動の記録と、次に当てたあとの記録は数えない）。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
+[ "$seen" -gt 0 ] || { echo "note ot-records: 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い（前の起動の記録と、次に当てたあとの記録は数えない）。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
 ok "ot-records: 当てたあとに起動した $seen 件の課題の記録に claude_code.llm_request と andon.issue・andon.role があり、user.email が無い"
 
 # ot-trace: ot-records が数えた課題から、置き場の記録に interaction のある課題を先に選び、当てたパッケージの andon issue trace --otlp を打つ（読むだけ）。
