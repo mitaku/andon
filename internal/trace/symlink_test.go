@@ -19,7 +19,7 @@ func TestTraceSymlinkIssueNotRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// レビュアーの課題は題を木に出さず、issue.yaml の parent と profile で木に入るかが決まる。
+	// レビュアーの課題はタイトルを木に出さず、issue.yaml の parent と profile で木に入るかが決まる。
 	// symlink の先の parent と profile で、木にレビューの段を入れない。
 	t.Run("レビュアーの課題", func(t *testing.T) {
 		f := newFixture(t, false)

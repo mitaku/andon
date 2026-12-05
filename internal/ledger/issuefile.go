@@ -49,7 +49,7 @@ func ReadIssueFile(kanban, name string) ([]byte, error) {
 
 var errReplaced = errors.New("replaced while reading")
 
-// beforeOpen は Lstat と Open の間に呼ぶ（検査が置き換わりを起こす口）。
+// beforeOpen は Lstat と Open の間に呼ぶ（検査がここでファイルを置き換える）。
 var beforeOpen = func(string) {}
 
 func readRegular(file string) ([]byte, error) {
