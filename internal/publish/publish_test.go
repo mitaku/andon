@@ -48,10 +48,10 @@ func TestPublishSendsToLocalTray(t *testing.T) {
 	}
 	got := f.Received()
 	if len(got) != 1 || got[0].Project != "sample-site" || got[0].Name != "2026-01-02-weekly" || got[0].Title != "週の報告" ||
-		got[0].Kind != "publish" || got[0].Type != "text/markdown; charset=utf-8" || got[0].Auth != "" {
+		got[0].Kind != "publish" || got[0].Type != "text/markdown; charset=utf-8" || got[0].Auth != "" || got[0].File != "review.md" {
 		t.Fatalf("送った物: %+v", got)
 	}
-	if url != f.URL+"/r/sample-site%2F2026-01-02-weekly" {
+	if url != f.Origin+"/r/sample-site%2F2026-01-02-weekly" {
 		t.Errorf("url = %q", url)
 	}
 	if m := filesIn(t, e.Workspace); len(m) != 0 {
@@ -153,6 +153,24 @@ func TestPublishFallsBackWhenTrayRefuses(t *testing.T) {
 }
 
 // 決めたこと 8: Cloudflare の tray に届けばその URL を出す。届かなければローカルの URL。
+// 形式から拡張子が決まらない csv・zip は application/octet-stream で上がるので、元のファイル名（拡張子つき）を添えて送る。
+// tray はその拡張子をダウンロード名に足す
+func TestPublishSendsFileName(t *testing.T) {
+	f := traytest.New(t)
+	traytest.Local(t, f)
+	e, _ := env(t)
+	for _, name := range []string{"data.csv", "bundle.zip"} {
+		src := writeTemp(t, name, "a,b\n")
+		if _, err := Publish(e, src, strings.TrimSuffix(name, filepath.Ext(name)), ""); err != nil {
+			t.Fatal(err)
+		}
+		got := f.Last(t)
+		if got.File != name || got.Type != "application/octet-stream" {
+			t.Errorf("%s: 送った物: File=%q Type=%q", name, got.File, got.Type)
+		}
+	}
+}
+
 func TestPublishPrefersRemote(t *testing.T) {
 	loc, cf := traytest.New(t), traytest.New(t)
 	traytest.Local(t, loc)
@@ -160,11 +178,11 @@ func TestPublishPrefersRemote(t *testing.T) {
 	e, _ := env(t)
 	src := writeTemp(t, "a.md", "# a\n")
 	url, err := Publish(e, src, "a", "")
-	if err != nil || !strings.HasPrefix(url, cf.URL) || len(loc.Received()) != 1 || cf.Received()[0].Auth != "Bearer tray_key000000000000" {
+	if err != nil || !strings.HasPrefix(url, cf.Origin) || len(loc.Received()) != 1 || cf.Received()[0].Auth != "Bearer tray_key000000000000" {
 		t.Fatalf("url=%q err=%v", url, err)
 	}
 	cf.Fail(500)
-	if url, _ := Publish(e, src, "a", ""); !strings.HasPrefix(url, loc.URL) {
+	if url, _ := Publish(e, src, "a", ""); !strings.HasPrefix(url, loc.Origin) {
 		t.Errorf("Cloudflare が落ちたときの url = %q", url)
 	}
 	// 選んでいないプロジェクトは Cloudflare へ送らない
@@ -254,9 +272,9 @@ func TestPublishSendsToCloudflareOnlyWhenProjectChose(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		want := loc.URL
+		want := loc.Origin
 		if p == "chosen" {
-			want = cf.URL
+			want = cf.Origin
 		}
 		if !strings.HasPrefix(url, want) {
 			t.Errorf("%s: url = %q（%s のはず）warn=%q", p, url, want, w.String())
@@ -274,7 +292,7 @@ func TestPublishSendsToCloudflareOnlyWhenProjectChose(t *testing.T) {
 	untrusted := traytest.CellRepo(t, "someone@example.com", map[string]string{"chosen": traytest.ProjectJSON("https://tray-up.example.com")})
 	var w bytes.Buffer
 	url, err := Publish(Env{Workspace: untrusted, Project: "chosen", Now: now, Warn: &w}, src, "b", "")
-	if err != nil || !strings.HasPrefix(url, loc.URL) || len(cf.Received()) != 1 || !strings.Contains(w.String(), "Cloudflare の tray の設定を読めない") {
+	if err != nil || !strings.HasPrefix(url, loc.Origin) || len(cf.Received()) != 1 || !strings.Contains(w.String(), "Cloudflare の tray の設定を読めない") {
 		t.Errorf("オーナーでない commit: url=%q err=%v 届いた=%d warn=%q", url, err, len(cf.Received()), w.String())
 	}
 }

@@ -343,7 +343,7 @@ func TestSendSlack(t *testing.T) {
 		u := "http://files.cell.localhost:1355/x.html"
 		f.lib("S-0100", "digest/sent.json", `{"issue": "S-0100", "since": "`+in.Since+`", "until": "`+in.Until+`", "destinations": [{"kind": "files", "at": "`+in.Until+`", "ok": true, "url": "`+u+`"}]}`)
 		got, err := Send(f.env, "S-0100")
-		if err != nil || !strings.HasPrefix(got, f.tray.URL) || len(s.calls()) != 3 {
+		if err != nil || !strings.HasPrefix(got, f.tray.Origin) || len(s.calls()) != 3 {
 			t.Errorf("files だけ済んだ記録から Slack へ送らない: %v %s", err, got)
 		}
 		if r := f.sent().Destinations[0]; r.URL != got {
@@ -433,7 +433,7 @@ func TestSendFails(t *testing.T) {
 			s.set(func(s *fakeSlack) { s.completeError = code })
 			var out, errb bytes.Buffer
 			rc := run([]string{"send", "S-0100"}, nil, &out, &errb, func() (Env, error) { return f.env, nil })
-			if rc != 1 || strings.Count(errb.String(), "\n") != 1 || !strings.Contains(errb.String(), "bot をチャンネル "+channel+" に招いて") || !strings.HasPrefix(out.String(), f.tray.URL) {
+			if rc != 1 || strings.Count(errb.String(), "\n") != 1 || !strings.Contains(errb.String(), "bot をチャンネル "+channel+" に招いて") || !strings.HasPrefix(out.String(), f.tray.Origin) {
 				t.Fatalf("rc=%d out=%q err=%q", rc, out.String(), errb.String())
 			}
 			if r := slackRow(f.sent()); r == nil || r.OK || !strings.Contains(r.Error, code) {
@@ -727,7 +727,7 @@ func TestSendSlackWithoutLocalTray(t *testing.T) {
 	// tray が戻ったあとの send は、files の行を tray の URL に置き直す。済んだ Slack へは送らない
 	traytest.Local(t, f.tray)
 	u, err := Send(f.env, "S-0100")
-	if err != nil || !strings.HasPrefix(u, f.tray.URL) {
+	if err != nil || !strings.HasPrefix(u, f.tray.Origin) {
 		t.Fatalf("戻ったあとの send: %q %v", u, err)
 	}
 	if r := f.sent().Destinations[0]; !r.OK || r.URL != u || r.Path != "" {

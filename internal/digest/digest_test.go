@@ -664,7 +664,7 @@ func TestSendNoDestination(t *testing.T) {
 			if page, _ := os.ReadFile(filepath.Join(dir(f.root, "S-0100"), htmlFile)); !bytes.Equal(got[0].Body, page) {
 				t.Error("組み立てた 1 枚と送った中身が違う")
 			}
-			if !strings.HasPrefix(url, f.tray.URL+"/r/") {
+			if !strings.HasPrefix(url, f.tray.Origin+"/r/") {
 				t.Errorf("URL %s", url)
 			}
 			if !strings.Contains(readMessage(t, f), "全文: "+url) {
@@ -740,7 +740,7 @@ func TestSendToRemoteTray(t *testing.T) {
 	buildHTML(t, f, validText())
 	cf.Fail(503)
 	local, err := Send(f.env, "S-0100")
-	if err == nil || !strings.Contains(err.Error(), "Cloudflare の tray に送れない") || !strings.HasPrefix(local, f.tray.URL) {
+	if err == nil || !strings.Contains(err.Error(), "Cloudflare の tray に送れない") || !strings.HasPrefix(local, f.tray.Origin) {
 		t.Fatalf("Cloudflare が落ちている send: %q %v", local, err)
 	}
 	s := f.sent()
@@ -751,7 +751,7 @@ func TestSendToRemoteTray(t *testing.T) {
 	cf.Fail(0)
 	n := len(f.tray.Received())
 	url, err := Send(f.env, "S-0100")
-	if err != nil || !strings.HasPrefix(url, cf.URL) {
+	if err != nil || !strings.HasPrefix(url, cf.Origin) {
 		t.Fatalf("送り直し: %q %v", url, err)
 	}
 	if len(f.tray.Received()) != n {
@@ -793,7 +793,7 @@ func TestSendRetry(t *testing.T) {
 	if _, err := Send(f.env, "S-0100"); err != nil {
 		t.Fatalf("送り直せない: %v", err)
 	}
-	if s, _ := readSent(filepath.Join(dir(f.root, "S-0100"), sentFile)); len(s.Destinations) != 1 || !s.Destinations[0].OK || !strings.HasPrefix(s.Destinations[0].URL, f.tray.URL) {
+	if s, _ := readSent(filepath.Join(dir(f.root, "S-0100"), sentFile)); len(s.Destinations) != 1 || !s.Destinations[0].OK || !strings.HasPrefix(s.Destinations[0].URL, f.tray.Origin) {
 		t.Errorf("送り直しの記録: %+v", s)
 	}
 }

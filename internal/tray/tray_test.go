@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,10 +19,11 @@ import (
 // sample はアップロードの約束の見本（tray/contract/upload-v1.json）。Workers の検査も同じファイルを読む（受け入れ条件 14）。
 type sample struct {
 	Request struct {
-		Method  string            `json:"method"`
-		Path    string            `json:"path"`
-		Headers map[string]string `json:"headers"`
-		Body    *string           `json:"body"`
+		Method   string            `json:"method"`
+		Path     string            `json:"path"`
+		Headers  map[string]string `json:"headers"`
+		Optional map[string]string `json:"optional_headers"`
+		Body     *string           `json:"body"`
 	} `json:"request"`
 	Response struct {
 		Status int            `json:"status"`
@@ -60,7 +62,7 @@ func contractProblems(raw map[string]any) []string {
 	}
 	r := Report{
 		Project: "andon", Name: "2026-11-27-週の報告", Title: "週の報告", Kind: KindPublish,
-		ContentType: "text/markdown; charset=utf-8", Body: []byte(*s.Request.Body),
+		ContentType: "text/markdown; charset=utf-8", Body: []byte(*s.Request.Body), File: "週の報告.md",
 	}
 	req, err := NewRequest("https://tray-up.example.com", "tray_samplekey0000000", r)
 	if err != nil {
@@ -76,14 +78,23 @@ func contractProblems(raw map[string]any) []string {
 	for k := range req.Header {
 		sent = append(sent, http.CanonicalHeaderKey(k))
 	}
+	// 送るのは要る欄と任意の欄の全部（今のセル）
 	var want []string
 	for k := range s.Request.Headers {
+		want = append(want, http.CanonicalHeaderKey(k))
+	}
+	for k := range s.Request.Optional {
 		want = append(want, http.CanonicalHeaderKey(k))
 	}
 	slices.Sort(sent)
 	slices.Sort(want)
 	if !slices.Equal(sent, want) {
 		bad("送るヘッダが %v（見本は %v）", sent, want)
+	}
+	for k, v := range s.Request.Optional {
+		if got := req.Header.Get(k); got != v {
+			bad("任意のヘッダ %s が %q（見本は %q）", k, got, v)
+		}
 	}
 	for k, v := range s.Request.Headers {
 		got := req.Header.Get(k)
@@ -141,6 +152,12 @@ func TestContractSample(t *testing.T) {
 	for h := range s.Request.Headers {
 		cases = append(cases, []string{"request", "headers", h})
 	}
+	if len(s.Request.Optional) == 0 {
+		t.Error("見本に optional_headers が無い")
+	}
+	for h := range s.Request.Optional {
+		cases = append(cases, []string{"request", "optional_headers", h})
+	}
 	for _, c := range cases {
 		if p := contractProblems(cut(c...)); len(p) == 0 {
 			t.Errorf("見本の %s を消しても通った", strings.Join(c, "."))
@@ -148,14 +165,16 @@ func TestContractSample(t *testing.T) {
 	}
 }
 
-// fakeTray は偽のアップロードの口。受けた要求を残し、名前ごとにバージョンを数える。
+// fakeTray は偽のアップロードの口。受けた要求を残し、名前ごとにバージョンを数える。答えの URL は宛先と違うオリジン（origin）で返す
+// （答えを使わずに宛先から URL を組み立てる実装を落とす）。
 type fakeTray struct {
-	mu   sync.Mutex
-	got  []got
-	ver  map[string]int
-	sum  map[string]string
-	fail int // 0 でなければこの状態で断る
-	srv  *httptest.Server
+	origin string
+	mu     sync.Mutex
+	got    []got
+	ver    map[string]int
+	sum    map[string]string
+	fail   int // 0 でなければこの状態で断る
+	srv    *httptest.Server
 }
 
 type got struct {
@@ -182,8 +201,13 @@ func newFake(t *testing.T) *fakeTray {
 			f.ver[r.URL.Path]++
 			f.sum[r.URL.Path] = r.Header.Get("X-Tray-Sha256")
 		}
-		fmt.Fprintf(w, `{"url":"%s/r/%x","version":%d,"bumped":%v,"later":"足した欄"}`, f.srv.URL, len(r.URL.Path), f.ver[r.URL.Path], bumped)
+		fmt.Fprintf(w, `{"url":"%s/r/%x","version":%d,"bumped":%v,"later":"足した欄"}`, f.origin, len(r.URL.Path), f.ver[r.URL.Path], bumped)
 	}))
+	u, err := url.Parse(f.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.origin = "https://list-" + u.Port() + ".tray.example.com"
 	t.Cleanup(f.srv.Close)
 	return f
 }
@@ -216,7 +240,7 @@ func TestSendLocalAndRemote(t *testing.T) {
 	if d.LocalErr != nil || d.Local == nil || d.Local.Version != 1 || !d.Local.Bumped || d.Remote != nil || d.RemoteErr != nil {
 		t.Fatalf("ローカルだけ: %+v", d)
 	}
-	if d.URL() != d.Local.URL {
+	if d.URL() != d.Local.URL || !strings.HasPrefix(d.URL(), loc.origin+"/r/") {
 		t.Errorf("URL = %q", d.URL())
 	}
 	g := loc.received()[0]
@@ -228,7 +252,7 @@ func TestSendLocalAndRemote(t *testing.T) {
 		t.Errorf("同じ中身: %+v", d)
 	}
 	d = Send(r, &Remote{Upload: cf.srv.URL, Key: "tray_key000000000000"})
-	if d.Remote == nil || d.URL() != d.Remote.URL || cf.received()[0].Auth != "Bearer tray_key000000000000" {
+	if d.Remote == nil || d.URL() != d.Remote.URL || !strings.HasPrefix(d.URL(), cf.origin+"/r/") || cf.received()[0].Auth != "Bearer tray_key000000000000" {
 		t.Errorf("Cloudflare: %+v %+v", d, cf.received())
 	}
 	// Cloudflare が落ちていれば、ローカルの URL に倒れる
@@ -273,6 +297,29 @@ func TestNewRequestRejectsNames(t *testing.T) {
 	}
 	if _, err := NewRequest("ftp://x", "", Report{Name: "a", Kind: KindPublish, ContentType: "text/plain"}); err == nil {
 		t.Error("ftp の宛先を受けた")
+	}
+}
+
+// 元のファイル名は任意の欄: 空なら送らず（前のバージョンのセルと同じ要求）、tray が断る名前なら送らずに要求を作る
+func TestNewRequestFile(t *testing.T) {
+	cases := []struct{ file, want string }{
+		{"data.csv", "data.csv"},
+		{"週報 (1).zip", "%E9%80%B1%E5%A0%B1%20%281%29.zip"},
+		{"", ""},
+		{"a\x01.csv", ""},
+		{strings.Repeat("あ", 67) + ".c", ""},
+		{string([]byte{0xff}) + ".csv", ""},
+		{"a/b.csv", ""},
+	}
+	for _, c := range cases {
+		req, err := NewRequest("http://127.0.0.1:1", "", Report{Name: "a", Kind: KindPublish, ContentType: "application/octet-stream", File: c.file})
+		if err != nil {
+			t.Fatalf("%q: %v", c.file, err)
+		}
+		_, has := req.Header["X-Tray-Filename"]
+		if got := req.Header.Get("X-Tray-Filename"); got != c.want || has != (c.want != "") {
+			t.Errorf("%q: X-Tray-Filename = %q（在る %v）、want %q", c.file, got, has, c.want)
+		}
 	}
 }
 
