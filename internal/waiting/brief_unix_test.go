@@ -3,6 +3,7 @@
 package waiting
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,8 +51,7 @@ func TestTaskBriefNotRegular(t *testing.T) {
 	}
 }
 
-// 普通のファイルと見たあとに FIFO へ差し替えられても止まらない: 開く口そのものが、FIFO を書き手を待たずに開いて断る
-// （開く前に見る形では、見てから開くまでの差し替えで開くところが止まる）。
+// 開く口そのものが、FIFO を書き手を待たずに開いて断る。見てから開くまでの差し替えは TestOpenRegularSwapped が見る。
 func TestOpenRegularFIFO(t *testing.T) {
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "brief.md")
@@ -82,5 +82,87 @@ func TestOpenRegularFIFO(t *testing.T) {
 	b, err := readBrief(plain)
 	if err != nil || string(b) != "手順\n" {
 		t.Fatalf("普通のファイルを読めない: %q %v", b, err)
+	}
+}
+
+// 普通のファイルと見たあとに FIFO へ差し替えられても止まらない。依頼書のパスの先を普通のファイルと FIFO の間で差し替え続けながら
+// 開き続ける。開いてから開いたものを見る今の形は止まらない。開く前に os.Stat で見てから os.Open する形は、見てから開くまでに
+// FIFO へ差し替わった回に、書き手を待って開くところで止まる。
+func TestOpenRegularSwapped(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain.md")
+	if err := os.WriteFile(plain, []byte("手順\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "brief.md")
+	if err := os.Symlink(plain, link); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	swapped := make(chan error, 1)
+	go func() {
+		next := filepath.Join(dir, "next")
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				swapped <- nil
+				return
+			default:
+			}
+			to := plain
+			if i%2 == 1 {
+				to = fifo
+			}
+			os.Remove(next) //nolint:errcheck // 前の回の残り。無くてよい
+			if err := os.Symlink(to, next); err != nil {
+				swapped <- err
+				return
+			}
+			if err := os.Rename(next, link); err != nil { // 差し替えは一度に起きる（開く側は先が無い回を見ない）
+				swapped <- err
+				return
+			}
+		}
+	}()
+	type result struct{ opened, refused int }
+	done := make(chan result, 1)
+	go func() {
+		var r result
+		for end := time.Now().Add(time.Second); time.Now().Before(end); {
+			fh, err := openRegular(link)
+			if err != nil {
+				r.refused++
+				continue
+			}
+			b, _ := io.ReadAll(fh)
+			fh.Close()
+			if string(b) != "手順\n" {
+				t.Errorf("普通のファイルとして返したものの中身 = %q", b)
+			}
+			r.opened++
+		}
+		done <- r
+	}()
+	select {
+	case r := <-done:
+		close(stop)
+		if err := <-swapped; err != nil {
+			t.Fatal(err)
+		}
+		// 差し替えが開く口の両方の道を通したこと（どちらかが 0 なら、差し替えの競合を何も見ていない）
+		if r.opened == 0 || r.refused == 0 {
+			t.Fatalf("開いた %d 回・断った %d 回。差し替えが両方の道を通していない", r.opened, r.refused)
+		}
+	case <-time.After(10 * time.Second):
+		close(stop)
+		// 止まった開く口を、書き手として開いて放す
+		if w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			w.Close()
+		}
+		t.Fatal("普通のファイルと見たあとに FIFO へ差し替わった依頼書を開くところで止まった")
 	}
 }
