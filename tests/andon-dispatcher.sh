@@ -561,8 +561,10 @@ jq -e --arg r "$rev" --arg b "$fork" 'select(.id == $r and .change.review_base =
 grep -qF "git diff $fork..$head" "$L/issues/$rev/brief.md" || die "積んだ課題のレビュアーの依頼書が分かれ目から読ませない: $(grep -n 差分 "$L/issues/$rev/brief.md")"
 if grep -qF "gh pr diff https://github.com/example/app/pull/7" "$L/issues/$rev/brief.md"; then die '積んだ課題のレビュアーの依頼書が gh pr diff を読ませた'; fi
 # 否定の確かめが当たる場合があることを同じ所で見る: 積んでいない課題（0e まで）の依頼書は gh pr diff を読ませる
+#   plain が空でも here-string は空行を1つ渡し、grep -qv はその空行を選んで通るので、残った依頼書のパスを $(…) で受けて空でないことを見る
 plain=$(grep -lF "gh pr diff https://github.com/example/app/pull/7" "$L"/issues/*-r1/brief.md || true)
-grep -qv "/$rev/" <<<"$plain" || die '積んでいない課題の依頼書にも gh pr diff が無い（否定の確かめが何も見ていない）'
+others=$(grep -v "/$rev/" <<<"$plain" || true)
+[ -n "$others" ] || die '積んでいない課題の依頼書にも gh pr diff が無い（否定の確かめが何も見ていない）'
 ok '積んだ課題のレビュアーを起動するとき、dispatcher が分かれ目を review_base に書き、依頼書に git diff <分かれ目>..<commit> で読むよう書く'
 
 # 0g. 前の PR 待ち（ADR-0067 決めたこと 8・受け入れ条件 15）: 積んだ課題の draft の PR（向き先は前の課題の branch）が review に入ると、
