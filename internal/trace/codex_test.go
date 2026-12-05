@@ -67,6 +67,15 @@ func TestTraceCodexTurnIsPrompt(t *testing.T) {
 	if p.Summary == nil || p.Summary.Spans != 6 {
 		t.Errorf("プロンプトの下にターンの span が全部入っていない: %+v", p.Summary)
 	}
+	// トークンは session_task.turn の codex.turn.token_usage.*（入力 4861135 のうちキャッシュ読み 4272000、出力 50098）。
+	// モデルの呼び出しには数えない。一時のスレッドのターンはトークンを持たないので、起動の数えもプロンプトと同じ
+	codexTok := Tokens{Input: 589135, Output: 50098, CacheRead: 4272000}
+	if p.Summary == nil || p.Summary.Tokens != codexTok || p.Summary.LLMRequests != 0 {
+		t.Errorf("プロンプトの数えに Codex のターンのトークンが無い: %+v", p.Summary)
+	}
+	if l.Summary == nil || l.Summary.Tokens != codexTok {
+		t.Errorf("起動の数えに Codex のターンのトークンが無い: %+v", l.Summary)
+	}
 	if kids := p.Children; len(kids) != 2 || kids[1].Name != "op.dispatch.turn_input" || len(kids[1].Children) != 1 || kids[1].Children[0].Name != "codex.turn_input" {
 		t.Errorf("プロンプトの下の親子が送り手のままでない: %+v", kids)
 	}
@@ -89,7 +98,7 @@ func TestTraceCodexTurnIsPrompt(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("終了コード %d: %s", code, errs)
 	}
-	if !strings.Contains(table, "2026-11-01 01:42:00  5m00s           プロンプト  span 6 個\n") {
+	if !strings.Contains(table, "2026-11-01 01:42:00  5m00s           プロンプト  span 6 個・トークン 入力 589135 出力 50098 キャッシュ読み 4272000 書き 0\n") {
 		t.Errorf("表に Codex のプロンプトの行が無い:\n%s", table)
 	}
 	if !strings.Contains(table, "プロンプトの外の span の根 3 個（--json で見る）  span 5 個") {
@@ -163,7 +172,32 @@ func codexTurnOpen(t *testing.T, drop string) {
 	if code != 0 {
 		t.Fatalf("終了コード %d: %s", code, errs)
 	}
-	if !strings.Contains(table, "2026-11-01 01:42:00  続いている      プロンプト  span 5 個\n") || !strings.Contains(table, "プロンプトの外の span の根 3 個（--json で見る）  span 5 個") {
+	// session_task.turn を抜いた回はトークンも無い
+	cell := "span 5 個・トークン 入力 589135 出力 50098 キャッシュ読み 4272000 書き 0"
+	if drop == "d54390fb7740639a" {
+		cell = "span 5 個"
+	}
+	if !strings.Contains(table, "2026-11-01 01:42:00  続いている      プロンプト  "+cell+"\n") || !strings.Contains(table, "プロンプトの外の span の根 3 個（--json で見る）  span 5 個") {
 		t.Errorf("表で閉じていないターンが続いているにならない:\n%s", table)
+	}
+}
+
+// Codex のターンのトークンは、入力からキャッシュの読みと書きを引いて分ける（internal/sessionlog の rollout と同じ）。
+// 引いて負になる入力は 0 にし、属性の無いキーは 0 と読む。
+func TestCodexTokens(t *testing.T) {
+	const p = "codex.turn.token_usage."
+	for _, c := range []struct {
+		attrs map[string]any
+		want  Tokens
+	}{
+		{map[string]any{p + "input_tokens": int64(100), p + "cached_input_tokens": int64(30), p + "cache_write_input_tokens": int64(20), p + "output_tokens": int64(7)},
+			Tokens{Input: 50, Output: 7, CacheRead: 30, CacheWrite: 20}},
+		{map[string]any{p + "input_tokens": int64(10), p + "cached_input_tokens": int64(30)}, Tokens{CacheRead: 30}},
+		{map[string]any{p + "output_tokens": int64(5)}, Tokens{Output: 5}},
+		{map[string]any{"input_tokens": int64(9), "output_tokens": int64(9)}, Tokens{}},
+	} {
+		if got := codexTokens(c.attrs); got != c.want {
+			t.Errorf("codexTokens(%v) = %+v, want %+v", c.attrs, got, c.want)
+		}
 	}
 }

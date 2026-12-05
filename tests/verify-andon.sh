@@ -1184,9 +1184,9 @@ EOF
   (cd "$c/oteld" && exec -a "$c/pkg/bin/andon" bash otel serve) >/dev/null 2>&1 &
   otpid=$!
   for _ in $(seq 50); do if [[ "$(tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null)" == *" otel serve "* ]]; then break; fi; sleep 0.1; done
-  # --json は課題ごとの木（$c/tjson/<課題>.json）があればそれを返す（ot-trace-codex）
-  printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") if [ -f "%s/tjson/$3.json" ]; then cat "%s/tjson/$3.json"; else echo %s; fi ;;\n*) exit 1 ;;\nesac\n' \
-    "$c" "$c" "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
+  # --json は課題ごとの木（$c/tjson/<課題>.json）があればそれを返し、旗の無い人が読む表は $c/tjson/<課題>.txt を返す（ot-trace-codex）
+  printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") if [ -f "%s/tjson/$3.json" ]; then cat "%s/tjson/$3.json"; else echo %s; fi ;;\n"issue trace ") cat "%s/tjson/$3.txt" ;;\n*) exit 1 ;;\nesac\n' \
+    "$c" "$c" "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" "$c" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
   for i in T-0001 T-0002; do
     mkdir -p "$tkb/issues/$i/library" "$to/$i"
     echo "{\"at\": \"2026-01-01T00:03:00Z\", \"role\": \"worker\", \"profile\": \"claude\", \"issue\": \"$i\"}" >"$tkb/issues/$i/library/launches.jsonl"
@@ -1334,6 +1334,61 @@ EOF
   journey otel
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace-codex: 課題 T-0001-r1 の andon issue trace --json に、下にターンの span の無いプロンプトが 1 ある' <<<"$jout" \
     || die "照らす条件 ot-trace-codex 2: 下にターンの span の無いプロンプトの木で落ちない（$jrc）: $jout"
+  # トークン: 打たれたプロンプトのターンと同じ trace の session_task.turn（同じ span の行は 1 つ。入力 100 のうちキャッシュ読み 30、出力 7 で、
+  # 4 種の和は 107）と、一時のスレッドのターンの session_task.turn（入力 50・出力 5。数えない）を置き、プロンプトのトークンの合計と照らす
+  tst() { # tst <trace の id> <span の id> <input> <cached> <output>: Codex のターンの span（session_task.turn）の行
+    jq -cn --arg t "$1" --arg i "$2" --arg in "$3" --arg ca "$4" --arg out "$5" '{resourceSpans: [{resource: {attributes: [{key: "andon.issue", value: {stringValue: "T-0001-r1"}}, {key: "andon.role", value: {stringValue: "reviewer"}}]},
+      scopeSpans: [{spans: [{traceId: $t, spanId: $i, parentSpanId: "x", name: "session_task.turn", startTimeUnixNano: "1767225840000000000",
+        attributes: [{key: "codex.turn.token_usage.input_tokens", value: {intValue: $in}}, {key: "codex.turn.token_usage.cached_input_tokens", value: {intValue: $ca}},
+          {key: "codex.turn.token_usage.output_tokens", value: {intValue: $out}}]}]}]}]}'
+  }
+  tjsont() { # tjsont <プロンプトのトークン> [-]: プロンプト 1 つ（下の span 5 つ）の木と人が読む表。トークンは入力に置き、ほかの 3 種は 0。
+    # - を渡すと、表のプロンプトの行にトークンを出さない
+    jq -cn --argjson n "$1" '{tree: {kind: "issue", children: [{kind: "launch", children: [{kind: "interaction", name: "turn/start", summary: {spans: 5, tokens: {input: $n, output: 0, cache_read: 0, cache_write: 0}}}]}]}}' >"$c/tjson/T-0001-r1.json"
+    local cell="span 5 個・トークン 入力 $1 出力 0 キャッシュ読み 0 書き 0"
+    [ "${2:-}" != - ] || cell="span 5 個"
+    printf '2026-01-01 00:03:00  2m00s       起動 start r1（reviewer・codex-review）  %s\n2026-01-01 00:04:00  1m00s         プロンプト  %s\n' "$cell" "$cell" >"$c/tjson/T-0001-r1.txt"
+  }
+  { tcx a1 6; tst ta1 b1 100 30 7; tst ta1 b1 100 30 7; tcx a2 temporary-structured-turn-1; tst ta2 b2 50 0 5; } >"$to/T-0001-r1/traces.jsonl"
+  tjsont 107
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace-codex: 課題 T-0001-r1 の Codex のターン 1 個が、プロンプト 1 つ分として下のターンの span とトークン 107 ごと' <<<"$jout" \
+    || die "ot-trace-codex: 打たれたプロンプトのターンのトークンと同じトークンの木を ok にしない（$jrc）: $jout"
+  # ot-breakdown-codex: 同じ課題の結果の記録の内訳の interactions を、記録の打たれたプロンプトのターンの数（1）と照らす。結果の記録が無いか、
+  # 当てる前に書いたものなら note
+  ! grep -q '^ok   ot-breakdown-codex' <<<"$jout" && grep -qF 'note ot-breakdown-codex: 課題 t/T-0001-r1 に、当てたあとに書いた結果の記録' <<<"$jout" \
+    || die "ot-breakdown-codex: 結果の記録の無い課題で、note にせず ok にする: $jout"
+  # 一時のスレッドのターンのトークンもプロンプトに数えた木（107 ＋ 55）は、記録のトークンと違うので落ちる
+  tjsont 162
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace-codex: 課題 T-0001-r1 の置き場の記録の打たれたプロンプトのターンのトークンが 107 なのに、andon issue trace --json のプロンプトのトークンが 162' <<<"$jout" \
+    || die "照らす条件 ot-trace-codex 3: プロンプトのトークンが記録のターンのトークンの和と違う木で落ちない（$jrc）: $jout"
+  # --json のトークンは合うが、人が読む表のプロンプトの行がトークンを出さない（起動の行だけが出す）
+  tjsont 107 -
+  printf '2026-01-01 00:03:00  2m00s       起動 start r1（reviewer・codex-review）  span 5 個・トークン 入力 107 出力 0 キャッシュ読み 0 書き 0\n' >>"$c/tjson/T-0001-r1.txt"
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace-codex: 課題 T-0001-r1 の置き場の記録の打たれたプロンプトのターンにトークン 107 があるのに、人が読む表' <<<"$jout" \
+    || die "照らす条件 ot-trace-codex 4: 記録のターンにトークンがあるのに、表のプロンプトの行がトークンを出さない表で落ちない（$jrc）: $jout"
+  tjsont 107
+  tout() { echo "{\"at\": \"$1\", \"breakdown\": {\"interactions\": $2}}" >"$tkb/issues/T-0001-r1/library/outcome.json"; }
+  tout 2025-12-31T23:59:00Z 1
+  journey otel
+  [ "$jrc" = 0 ] && ! grep -q '^ok   ot-breakdown-codex' <<<"$jout" && grep -qF 'note ot-breakdown-codex: 課題 t/T-0001-r1 に、当てたあとに書いた結果の記録' <<<"$jout" \
+    || die "ot-breakdown-codex: 当てる前に書いた結果の記録で、note にせず ok か FAIL にする（$jrc）: $jout"
+  tout 2026-01-01T00:10:00Z 1
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-breakdown-codex: 課題 T-0001-r1 の結果の記録の内訳の interactions が、Codex の打たれたプロンプトのターンの数 1 と同じ' <<<"$jout" \
+    || die "ot-breakdown-codex: 内訳の interactions が記録のターンの数と同じ結果の記録を ok にしない（$jrc）: $jout"
+  # 一時のスレッドのターンも数えた内訳（2）と、Codex のターンを数えない内訳（0）は落ちる
+  tout 2026-01-01T00:10:00Z 2
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-breakdown-codex: 課題 T-0001-r1 の置き場の記録に打たれたプロンプトのターンが 1 あるのに、結果の記録' <<<"$jout" \
+    || die "照らす条件 ot-breakdown-codex 1: 内訳の interactions が記録の打たれたプロンプトのターンの数より多い結果の記録で落ちない（$jrc）: $jout"
+  tout 2026-01-01T00:10:00Z 0
+  journey otel
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ot-breakdown-codex: 課題 T-0001-r1 の置き場の記録に打たれたプロンプトのターンが 1 あるのに、結果の記録' <<<"$jout" && grep -qF 'outcome.json の内訳の interactions が 0' <<<"$jout" \
+    || die "照らす条件 ot-breakdown-codex 1: Codex のターンを数えない内訳（interactions 0）の結果の記録で落ちない（$jrc）: $jout"
+  rm -f "$tkb/issues/T-0001-r1/library/outcome.json"
   # 一時のスレッドのターンしか無い: ok にも FAIL にもせず note
   tcx a2 temporary-structured-turn-1 >"$to/T-0001-r1/traces.jsonl"
   journey otel

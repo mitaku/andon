@@ -90,6 +90,8 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 		sessSeen = map[string]bool{} // span が運んだセッションの id
 		resRole  string
 		ntraces  int
+		ids      = map[string]bool{} // 置き場の span の全部（trace/span の id。Codex の turn/start が根かを見る）
+		claude   bool                // claude_code. の span が 1 つでもあったか（知識の読みを数えるか）
 	)
 	st := r.lines(filepath.Join(base, "traces.jsonl"), func(n int, b []byte) {
 		ntraces++
@@ -115,7 +117,12 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 							sessSeen[v] = true
 						}
 					}
-					if !strings.HasPrefix(x.Name, "claude_code.") || x.TraceID == "" || x.SpanID == "" {
+					if x.TraceID == "" || x.SpanID == "" {
+						continue
+					}
+					ids[x.TraceID+"/"+x.SpanID] = true
+					cc := strings.HasPrefix(x.Name, "claude_code.")
+					if !cc && x.Name != codexTurn {
 						continue
 					}
 					start, ok1 := lightNanos(x.Start)
@@ -124,6 +131,7 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 						continue
 					}
 					seen[x.TraceID+"/"+x.SpanID] = true
+					claude = claude || cc
 					code, _ := lightInt(x.Status.Code)
 					spans = append(spans, &span{trace: x.TraceID, id: x.SpanID, parent: x.Parent, name: x.Name,
 						start: start, end: end, attrs: attrs, status: int(code)})
@@ -137,8 +145,8 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 	if nlogs == 0 && ntraces == 0 {
 		return nil, nil
 	}
-	b := count(spans)
-	if len(spans) > 0 {
+	b := count(spans, ids)
+	if claude {
 		b.Knowledge = knowledge(spans, wiki)
 	}
 	b.Coverage.Sessions = len(sessions)
@@ -161,7 +169,7 @@ var sessionKeys = []string{"session.id", "gen_ai.conversation.id", "conversation
 
 // keptAttrs は内訳の数えに使う属性（ほかは持たない）。
 var keptAttrs = map[string]bool{
-	"session.id": true, "gen_ai.conversation.id": true, "conversation.id": true, "andon.role": true,
+	"session.id": true, "gen_ai.conversation.id": true, "conversation.id": true, "andon.role": true, "rpc.request_id": true,
 	"tool_name": true, "gen_ai.tool.name": true, "bash_argv0": true, "full_command": true, "success": true, "file_path": true,
 	"input_tokens": true, "output_tokens": true, "cache_read_tokens": true, "cache_creation_tokens": true,
 }
@@ -242,7 +250,10 @@ func lightNanos(raw json.RawMessage) (time.Time, bool) {
 }
 
 // count は span を数える。サブエージェントの span は親のセッションの span の下に入るので、同じ課題の数に入る。
-//   - interactions: claude_code.interaction の数（プロンプトの数）。
+// ids は置き場の span の全部（数えない span も。trace/span の id）。
+//   - interactions: claude_code.interaction の数と、Codex の打たれたプロンプトのターンの数（プロンプトの数）。Codex のターンは、
+//     根（親が無いか、親が自分か、親が置き場に無い）の turn/start のうち、端末が一時のスレッドで自分で打つターンでないもの（codexPrompt）。
+//     andon issue trace がプロンプト 1 つ分に区切る根と同じ。
 //   - llm_ms・tokens・errors.llm: claude_code.llm_request の全部（サブエージェントのものも）。
 //   - tool_ms: ほかのツールの下でない claude_code.tool の時間の合計（サブエージェントを走らせるツールの時間は、その中を含む）。
 //   - tools・errors.tool: claude_code.tool の全部。失敗は span の success が false か status が ERROR、または下の
@@ -250,7 +261,7 @@ func lightNanos(raw json.RawMessage) (time.Time, bool) {
 //   - blocked_ms: claude_code.tool.blocked_on_user の時間の合計（権限の確かめを待った時間）。
 //   - waits.ci_ms: Bash の全文が PR の checks を待つ command のツールと、hc run --bg で裏に回した checks の端末を
 //     hc wait で待ったツール（hcWaits）の時間を、重なりを1回にして合わせたもの。
-func count(spans []*span) *Breakdown {
+func count(spans []*span, ids map[string]bool) *Breakdown {
 	b := &Breakdown{Tools: []ToolUse{}}
 	byID := map[string]*span{}
 	for _, sp := range spans {
@@ -287,6 +298,10 @@ func count(spans []*span) *Breakdown {
 		switch sp.name {
 		case "claude_code.interaction":
 			b.Interactions++
+		case codexTurn:
+			if (sp.parent == "" || sp.parent == sp.id || !ids[sp.trace+"/"+sp.parent]) && codexPrompt(sp) {
+				b.Interactions++
+			}
 		case "claude_code.llm_request":
 			b.LLMMs += d
 			add(&b.Tokens.Input, intAttr(sp.attrs, "input_tokens"))

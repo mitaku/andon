@@ -324,3 +324,47 @@ func TestHcCommandParse(t *testing.T) {
 		t.Errorf("hcBind の桁: %v", got)
 	}
 }
+
+// 内訳の interactions は、Codex の打たれたプロンプトのターン（根の turn/start）も数える。一時のスレッドのターン
+// （rpc.request_id が temporary- で始まる）は外す。見本は Codex v0.166.0 のレビュアーの本物の記録の写し（testdata/codex-review.jsonl）。
+// Codex の記録はトークンと知識の読みを内訳に入れない（受け口は claude_code. の span だけをトークンに数える）。
+func TestBreakdownCodexPrompts(t *testing.T) {
+	dir := t.TempDir()
+	b, err := os.ReadFile(filepath.Join("testdata", "codex-review.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, "issues", "S-0001-r1", "traces.jsonl"), string(b))
+	r, err := BreakdownOf(dir, "S-0001-r1", nil, "reviewer", "")
+	if err != nil || r == nil {
+		t.Fatalf("内訳: %v %v", r, err)
+	}
+	if r.Interactions != 1 || r.Tokens != (Tokens{}) || r.Knowledge != nil || r.LLMMs != 0 || len(r.Tools) != 0 {
+		t.Errorf("Codex の内訳（プロンプト 1 つ・トークンと知識の読みは無し）: %s", breakdownJSON(t, r))
+	}
+
+	// 根かどうかは andon issue trace と同じ: 親が無いか、親が自分か、親が置き場に無い turn/start は根で、置き場の span の下の
+	// turn/start は根でない。Claude Code の interaction は今までどおり全部数える
+	const tr = "c43ee97f7dd8f491fa3848a4438c5d81"
+	spans := []spec{
+		{tr, "c1", "", "turn/start", "", "01:00:00", "01:00:01", map[string]any{"rpc.request_id": "6"}},
+		{tr, "c2", "ffffffffffffffff", "turn/start", "", "01:01:00", "01:01:01", map[string]any{"rpc.request_id": "7"}},
+		{tr, "c3", "c3", "turn/start", "", "01:02:00", "01:02:01", map[string]any{"rpc.request_id": "8"}},
+		{tr, "s1", "", "session_loop", "", "01:03:00", "01:03:01", nil},
+		{tr, "c4", "s1", "turn/start", "", "01:03:00", "01:03:01", map[string]any{"rpc.request_id": "9"}},
+		{tr, "c5", "", "turn/start", "", "01:04:00", "01:04:01", map[string]any{"rpc.request_id": "temporary-structured-turn-3cd0ca93"}},
+		{tr, "c6", "", "turn/start", "", "01:05:00", "01:05:01", nil},
+		{tr, "c1", "", "turn/start", "", "01:00:00", "01:00:01", map[string]any{"rpc.request_id": "6"}},
+		{tr, "i1", "", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil},
+		{tr, "i2", "i1", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil},
+	}
+	put(t, filepath.Join(dir, "issues", "S-0002", "traces.jsonl"), line(t, "S-0002", "worker", spans...))
+	w, err := BreakdownOf(dir, "S-0002", nil, "worker", "")
+	if err != nil || w == nil {
+		t.Fatalf("内訳: %v %v", w, err)
+	}
+	// c1（同じ span は 1 つ）・c2・c3・c6（rpc.request_id の無いターンは外さない）と、interaction 2 つ
+	if w.Interactions != 6 {
+		t.Errorf("根の turn/start と interaction の数が違う（6 のはず）: %s", breakdownJSON(t, w))
+	}
+}

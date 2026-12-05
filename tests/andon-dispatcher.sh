@@ -702,16 +702,17 @@ pending "$merged_id" impact | jq -e --arg h "$head" --arg o "$old0" '.detail.pr 
 emit <(pending "$merged_id" impact) notification-impact.json
 jq -e '(.impact // {}) | length == 0' "$state" >/dev/null || die "済んだ impact が控えに残った: $(jq -c .impact "$state")"
 [ "$(nsent)" = "$sent0" ] || die '影響を見て dispatcher が担当に hc send した（判断と依頼は Chief of Staff）'
-n0=$(jq '[.pending[] | select(.kind == "impact")] | length' "$state")
+# 同じ課題・同じ kind の通知は置き換わって数が変わらないので、消してから届かないことを見る
+jq --arg t "$merged_id" '.pending |= map(select(.issue != $t or .kind != "impact"))' "$state" > "$state.new" && mv "$state.new" "$state"
 dispatcher
-[ "$(jq '[.pending[] | select(.kind == "impact")] | length' "$state")" = "$n0" ] || die '同じマージの影響を二度知らせた'
+[ "$(pending "$merged_id" impact)" = null ] || die "同じマージの影響を二度知らせた: $(pending "$merged_id" impact)"
 ok 'マージで done になったら andon issue impact を1回打ち、ぶつかる・重なる・依頼書が指す動いている課題を通知 impact にする（担当には送らない）'
 # 1c. 影響を集められない（gh が落ちる）ときは次の見回りで打ち直し、3 回で諦めて Chief of Staff に error の impact を積む
 jq --arg m "$merged_id" '.impact = {($m): 0}' "$state" > "$state.new" && mv "$state.new" "$state"
 touch "$tmp/gh/impactfail"
 dispatcher; dispatcher
 jq -e --arg m "$merged_id" '.impact[$m] == 2' "$state" >/dev/null || die "失敗の回数を控えていない: $(jq -c .impact "$state")"
-pending "$merged_id" impact | jq -e 'has("detail") and (.detail | has("error") | not)' >/dev/null || die '3 回の前に諦めた'
+[ "$(pending "$merged_id" impact)" = null ] || die "3 回の前に諦めた: $(pending "$merged_id" impact)"
 dispatcher
 pending "$merged_id" impact | jq -e '.detail.pr == "https://github.com/example/app/pull/7" and (.detail.error | contains("3 回打って失敗")) and (.detail | has("issues") | not)' >/dev/null ||
     die "諦めたのに Chief of Staff に知らせない: $(pending "$merged_id" impact)"
@@ -930,7 +931,12 @@ ok 'needs_human の問いが開いたまま rebase した担当は、前の head
 pc=$(newtask 'needs_human のあとに main を取り込まれる' auto)
 to_gate "$pc" package/gate.json; old=$head
 [ "$(hv "$pc")" = "needs_human $old" ] && jq -e '.from == "gate"' "$L/issues/$pc/library/questions/1.json" >/dev/null || die "前提: needs_human の問いが無い: $(hv "$pc")"
-gates=$(jq --arg t "$pc" '[.pending[] | select(.issue == $t and .kind == "gate")] | length' "$state")
+# 通知 gate は判定で行き先が違う。needs_human は記録だけ（追記だけのファイル）なので行の数で見る。届ける判定は待ちに積まれ、同じ課題・同じ kind の
+# 通知は置き換わって数が変わらないので、待ちの通知 gate を消してから届かないことを見る
+ngate() { if [ -f "$recorded_log" ]; then jq -s --arg t "$1" '[.[] | select(.issue == $t and .kind == "gate")] | length' "$recorded_log"; else echo 0; fi; }
+recorded "$pc" gate | jq -e '.detail.decision == "needs_human"' >/dev/null || die "前提: needs_human の通知 gate が記録だけに無い: $(recorded "$pc" gate)"
+rgates=$(ngate "$pc")
+jq --arg t "$pc" '.pending |= map(select(.issue != $t or .kind != "gate"))' "$state" > "$state.new" && mv "$state.new" "$state"
 comments=$(grep -c '^comment$' "$tmp/gh/posted" || true)
 git clone -q "$tmp/origin" "$tmp/upd-$pc"   # GitHub の側（担当の worktree は取ってこない）
 echo m > "$tmp/upd-$pc/main-$pc.md"; git -C "$tmp/upd-$pc" add -A; git -C "$tmp/upd-$pc" commit -qm '別の PR'; git -C "$tmp/upd-$pc" push -q origin HEAD:main
@@ -945,7 +951,8 @@ jq -e --arg o "$old" '.carried_from == $o and .review.state == "current"' "$L/is
 kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")] | length == 1' >/dev/null ||
     die "取り込みの形の head で gate の問いを閉じた: $(kanban show "$pc" --json | jq -c .questions)"
 [ ! -e "$L/issues/$pc/library/questions/2.json" ] || die '取り込みの形の head で新しい問いを出した'
-[ "$(jq --arg t "$pc" '[.pending[] | select(.issue == $t and .kind == "gate")] | length' "$state")" = "$gates" ] || die "取り込みの形の head で Chief of Staff への通知 gate を積んだ: $(jq -c .pending "$state")"
+[ "$(pending "$pc" gate)" = null ] && [ "$(ngate "$pc")" = "$rgates" ] ||
+    die "取り込みの形の head で通知 gate を足した: 待ち $(pending "$pc" gate)・記録だけ $(recorded "$pc" gate)"
 [ "$(grep -c '^comment$' "$tmp/gh/posted" || true)" = "$comments" ] || die '取り込みの形の head で PR にコメントを書いた'
 grep -q "$pc の gate は取り込みの形の head ${head:0:12} で前の判定（needs_human）を引き継いだ" "$tmp/dispatcher.log" || die "引き継いだことをログに書いていない: $(grep "$pc" "$tmp/dispatcher.log")"
 "$andon" waiting list --project demo --json >"$tmp/wc.json" 2>"$tmp/wc.err" || die "andon waiting list が落ちた: $(cat "$tmp/wc.err")"
@@ -1459,8 +1466,10 @@ dispatcher
 pending "$hd" hold | jq -e --arg r "$hwhy" '.detail == {reason: $r}' >/dev/null || die "理由の課題が done になったのに知らせない: $(pending "$hd" hold)"
 holds() { jq --arg t "$hd" '[.pending[] | select(.issue == $t and .kind == "hold")] | length' "$state"; }
 [ "$(holds)" = 1 ] || die "知らせが1件でない: $(holds)"
+# 同じ課題・同じ kind の通知は置き換わって数が変わらないので、消してから届かないことを見る
+jq --arg t "$hd" '.pending |= map(select(.issue != $t or .kind != "hold"))' "$state" > "$state.new" && mv "$state.new" "$state"
 dispatcher
-[ "$(holds)" = 1 ] || die '理由の課題の done を2度知らせた'
+[ "$(holds)" = 0 ] || die "理由の課題の done を2度知らせた: $(pending "$hd" hold)"
 ok '止めた理由の課題が done になっても止めは外れず、止めが残っていれば Chief of Staff に1回だけ知らせる（ADR-0056 A6）'
 # 止めている間の巡が判定を捨てて問いを閉じたあと、merge の記録が消えてから外した → 止める前の判定を gate の記録から引き継がず、gate から回し直す
 kanban show "$hd" --json | jq -e '[.questions[] | select(.status != "received")] | length == 0' >/dev/null || die "前提: 止めている間に gate の問いを閉じていない: $(kanban show "$hd" --json | jq -c '.questions')"
@@ -1559,8 +1568,10 @@ pending "$sk" gate | jq -e --arg p "$pk" --arg r "$rec" '.detail.decision == "be
     die "前の課題がやめになった通知 gate が違う: $(pending "$sk" gate)"
 emit <(pending "$sk" gate) notification-gate-behind-gone.json
 [ ! -e "$L/issues/$sk/library/questions" ] && [ "$(restacks)" = 0 ] || die '前の課題がやめになったのに gate の問いを出した・載せ替えを頼んだ'
+# 同じ課題・同じ kind の通知は置き換わって数が変わらないので、消してから届かないことを見る
+jq --arg t "$sk" '.pending |= map(select(.issue != $t or .kind != "gate"))' "$state" > "$state.new" && mv "$state.new" "$state"
 dispatcher
-[ "$(gates)" = 1 ] && [ "$(regates)" = 1 ] || die "前の課題がやめになったことを同じ head で 2 回知らせた・回し直した: 通知 $(gates)・回し直し $(regates)"
+[ "$(gates)" = 0 ] && [ "$(regates)" = 1 ] || die "前の課題がやめになったことを同じ head で 2 回知らせた・回し直した: 通知 $(gates)・回し直し $(regates)"
 kanban show "$sk" --json | jq -e '.issue.status == "review"' >/dev/null || die '前の課題がやめになった積んだ課題が review でない'
 unstack; gh_reset
 ok '前の課題がマージされずに done になると、積んだ課題の gate の記録の理由が替わり、通知 gate が 1 回届く（問いも載せ替えの直しも出さない）'
