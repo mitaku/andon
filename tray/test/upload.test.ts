@@ -7,7 +7,8 @@ import { listAPI } from "../src/lib/list-api";
 import { viewFace } from "../src/lib/view-face";
 import { OLD_CONTENT_MS, uploadAPI } from "../src/lib/upload-api";
 import upload from "../src/upload";
-import { LIST_ORIGIN, listEnv, putKey, putRequest, UPLOAD_ORIGIN, uploadEnv, viewEnv } from "./helpers";
+import { signedURL } from "../src/lib/sign";
+import { LIST_ORIGIN, listEnv, putKey, putRequest, SIGNING_KEY, UPLOAD_ORIGIN, uploadEnv, VIEW_ORIGIN, viewEnv } from "./helpers";
 
 async function send(req: Request) {
   const res = await upload.fetch(req, uploadEnv());
@@ -25,7 +26,7 @@ describe("約束の見本", () => {
   it("見本の要求が通り、答えの欄が見本と同じ形", async () => {
     await putKey("c1", "tray_contractkey000000");
     const r = contract.request;
-    const headers = { ...r.headers, Authorization: "Bearer tray_contractkey000000" };
+    const headers = { ...r.headers, ...r.optional_headers, Authorization: "Bearer tray_contractkey000000" };
     const res = await upload.fetch(
       new Request(`${UPLOAD_ORIGIN}${r.path}`, { method: r.method, headers, body: r.body }),
       uploadEnv(),
@@ -40,14 +41,33 @@ describe("約束の見本", () => {
     expect(String(body.url)).toMatch(/^https:\/\/tray\.example\.com\/r\/[0-9a-f]{32}$/);
     const [row] = await rows("andon", "2026-11-27-週の報告");
     expect(row?.cell).toBe("c1");
+    // 任意の欄の元のファイル名は、D1 と中身の両方に残る
+    const file = decodeURIComponent(r.optional_headers["X-Tray-Filename"]);
+    const got = await env.DB.prepare("SELECT id, sha256, file FROM reports WHERE cell = 'c1'").first<{ id: string; sha256: string; file: string }>();
+    expect(got?.file).toBe(file);
+    expect((await env.BUCKET.head(`${got?.id}/${got?.sha256}`))?.customMetadata?.file).toBe(file);
   });
+
+  // 見本の任意の欄は、送らない前のバージョンのセルも通る（消しても 200 で、元のファイル名を持たない）
+  for (const field of Object.keys(contract.request.optional_headers)) {
+    it(`任意の欄 ${field} が無くても通る`, async () => {
+      await putKey("c1", "tray_contractkey000000");
+      const r = contract.request;
+      const headers: Record<string, string> = { ...r.headers, Authorization: "Bearer tray_contractkey000000" };
+      const res = await send(new Request(`${UPLOAD_ORIGIN}${r.path}`, { method: r.method, headers, body: r.body }));
+      expect(res.status).toBe(200);
+      const got = await env.DB.prepare("SELECT id, sha256, file FROM reports WHERE cell = 'c1'").first<{ id: string; sha256: string; file: string }>();
+      expect(got?.file).toBe("");
+      expect((await env.BUCKET.head(`${got?.id}/${got?.sha256}`))?.customMetadata).toEqual({ name: "2026-11-27-週の報告" });
+    });
+  }
 
   // 見本の要求の欄はどれも要る。1つ消すと断る（見本の欄を消すと、この検査が落ちる）
   for (const field of Object.keys(contract.request.headers).filter((h) => h !== "Authorization")) {
     it(`要求の欄 ${field} が無ければ断る`, async () => {
       await putKey("c1", "tray_contractkey000000");
       const r = contract.request;
-      const headers: Record<string, string> = { ...r.headers, Authorization: "Bearer tray_contractkey000000" };
+      const headers: Record<string, string> = { ...r.headers, ...r.optional_headers, Authorization: "Bearer tray_contractkey000000" };
       delete headers[field];
       const req = new Request(`${UPLOAD_ORIGIN}${r.path}`, { method: r.method, headers, body: r.body });
       // Request は本文から Content-Type を補うので、消したことを確かめる
@@ -205,15 +225,24 @@ describe("前の中身の掃除", () => {
 
   // 同じ報告への上げ直し A（中身 Z）と B（1日より前の中身 X へ戻すか、新しい中身 W）が重なる。B が割り込む所:
   //   list: A の掃除が一覧を読んだ直後。delete-before: A が R2 から消す直前（D1 を読んだあと）。delete-after: A が消した直後。
-  //   b-put: B が R2 に置いた直後で、D1 を切り替える前（そこで A が全部を済ませる）
-  // どの順でも、終わったとき D1 が指す中身が R2 に在る
-  const points = ["list", "delete-before", "delete-after", "b-put"] as const;
-  for (const back of ["X", "W"]) {
+  //   b-put: B が R2 に置いた直後で、D1 を切り替える前（そこで A が全部を済ませる）。
+  //   get: A の掃除が中身 X を読んだ直後（消す前。消す順によらず X の所で割り込む）
+  // どの順でも、終わったとき D1 が指す中身が R2 に在り、報告の名前と D1 が指す上げの元のファイル名を持つ。
+  // old: 中身 X を前のバージョンの口が置いた形（名前も元のファイル名も持たない）にしておく。掃除が名前の無い X を読んだあとに
+  // B が X を名前付きで置き直し、掃除が消して置き直すと、読んだ写しのままでは名前が消える
+  const points = ["list", "get", "delete-before", "delete-after", "b-put"] as const;
+  for (const old of [false, true]) for (const back of ["X", "W"]) {
     for (const point of points) {
-      it(`上げ直し（${back}）が掃除の ${point} に重なっても、D1 が指す中身は R2 に在る`, async () => {
+      it(`上げ直し（${back}）が掃除の ${point} に重なっても、D1 が指す中身は R2 に在る${old ? "（X は前のバージョンが名前なしで置いた）" : ""}`, async () => {
         const t = Date.now();
-        const name = `race-${back}-${point}`;
+        const name = `race-${back}-${point}${old ? "-old" : ""}`;
         const id = await at(name, "X", t);
+        const xKey = `${id}/${await sha256Hex("X")}`;
+        if (old) {
+          const k = xKey;
+          await env.BUCKET.put(k, "X", { httpMetadata: { contentType: "text/markdown; charset=utf-8" } });
+          expect((await env.BUCKET.head(k))?.customMetadata).toEqual({});
+        }
         await at(name, "Y", t + 60_000);
         const late = t + 2 * OLD_CONTENT_MS;
         let raced = false;
@@ -222,8 +251,8 @@ describe("前の中身の掃除", () => {
           raced = true;
           await run();
         };
-        const runB = hook(async () => uploadAPI(await putRequest({ name, body: back }), uploadEnv(), "c1", late));
-        const runA = hook(async () => uploadAPI(await putRequest({ name, body: "Z" }), uploadEnv(), "c1", late));
+        const runB = hook(async () => uploadAPI(await putRequest({ name, body: back, file: `${back}.csv` }), uploadEnv(), "c1", late));
+        const runA = hook(async () => uploadAPI(await putRequest({ name, body: "Z", file: "Z.csv" }), uploadEnv(), "c1", late));
         const proxied = (around: Record<string, (target: R2Bucket, args: unknown[]) => Promise<unknown>>) =>
           new Proxy(env.BUCKET, {
             get(target, prop) {
@@ -240,13 +269,18 @@ describe("前の中身の掃除", () => {
               return r;
             },
           });
-          await uploadAPI(await putRequest({ name, body: back }), { ...uploadEnv(), BUCKET: bucket }, "c1", late);
+          await uploadAPI(await putRequest({ name, body: back, file: `${back}.csv` }), { ...uploadEnv(), BUCKET: bucket }, "c1", late);
         } else {
           const bucket = proxied({
             list: async (target, args) => {
               const listed = await target.list(args[0] as R2ListOptions);
               if (point === "list") await runB();
               return listed;
+            },
+            get: async (target, args) => {
+              const got = await (target.get as (...a: unknown[]) => Promise<unknown>)(...args);
+              if (point === "get" && args[0] === xKey) await runB();
+              return got;
             },
             delete: async (target, args) => {
               if (point === "delete-before") await runB();
@@ -255,14 +289,16 @@ describe("前の中身の掃除", () => {
               return r;
             },
           });
-          await uploadAPI(await putRequest({ name, body: "Z" }), { ...uploadEnv(), BUCKET: bucket }, "c1", late);
+          await uploadAPI(await putRequest({ name, body: "Z", file: "Z.csv" }), { ...uploadEnv(), BUCKET: bucket }, "c1", late);
         }
         expect(raced, "割り込みが起きた").toBe(true);
         const row = await env.DB.prepare("SELECT sha256 FROM reports WHERE id = ?1").bind(id).first<{ sha256: string }>();
         const head = await env.BUCKET.head(`${id}/${row?.sha256}`);
         expect(head, "D1 が指す中身が R2 に在る").not.toBeNull();
-        // 掃除が置き直した中身も、ダウンロードのファイル名にする報告の名前を持つ
+        // 掃除が置き直した中身も、ダウンロードのファイル名にする報告の名前と、D1 が指す上げの元のファイル名を持つ
         expect(head?.customMetadata?.name, "D1 が指す中身が報告の名前を持つ").toBe(name);
+        const file = row?.sha256 === (await sha256Hex("Z")) ? "Z.csv" : `${back}.csv`;
+        expect(head?.customMetadata, "D1 が指す中身が名前と元のファイル名を持つ").toEqual({ name, file });
       });
     }
   }
@@ -304,6 +340,81 @@ describe("前の中身の掃除", () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { version: number }).version).toBe(2);
   });
+});
+
+// 元のファイル名（X-Tray-Filename）。application/octet-stream で上がる csv・zip も、ダウンロードの名前に拡張子が付く
+describe("元のファイル名", () => {
+  const stored = async (name: string) =>
+    env.DB.prepare("SELECT id, sha256, version, file FROM reports WHERE cell = 'c1' AND name = ?1")
+      .bind(name)
+      .first<{ id: string; sha256: string; version: number; file: string }>();
+  const download = async (name: string) => {
+    const row = await stored(name);
+    const res = await viewFace(new Request(await signedURL(VIEW_ORIGIN, `${row?.id}/${row?.sha256}`, SIGNING_KEY)), viewEnv());
+    return res.headers.get("Content-Disposition");
+  };
+
+  for (const [file, body] of [["data.csv", "a,b\n1,2\n"], ["bundle.zip", "PK\u0003\u0004"]] as const) {
+    it(`application/octet-stream で上がる ${file} のダウンロード名に拡張子が付く`, async () => {
+      const name = `2026-12-06-${file.split(".")[0]}`;
+      const res = await uploadAPI(await putRequest({ name, body, contentType: "application/octet-stream", file }), uploadEnv(), "c1");
+      expect(res.status).toBe(200);
+      const want = `${name}${file.slice(file.lastIndexOf("."))}`;
+      expect(await download(name)).toBe(`attachment; filename="${want}"; filename*=UTF-8''${want}`);
+    });
+  }
+
+  it("元のファイル名を送らない前のバージョンのセルの上げは今までどおり通り、拡張子を足さない", async () => {
+    const name = "2026-12-06-data";
+    const res = await uploadAPI(await putRequest({ name, body: "a,b", contentType: "application/octet-stream" }), uploadEnv(), "c1");
+    expect(res.status).toBe(200);
+    expect((await stored(name))?.file).toBe("");
+    expect(await download(name)).toBe(`attachment; filename="${name}"; filename*=UTF-8''${name}`);
+  });
+
+  it("同じ中身の出し直しは、送られた元のファイル名に替え、送らないセルの出し直しでは残す（バージョンは上げない）", async () => {
+    const name = "2026-12-06-again";
+    const put = async (file?: string, body = "a,b") =>
+      (await uploadAPI(await putRequest({ name, body, contentType: "application/octet-stream", file }), uploadEnv(), "c1")).json();
+    await put("again.csv");
+    expect(await put("again.tsv")).toMatchObject({ version: 1, bumped: false });
+    expect((await stored(name))?.file).toBe("again.tsv");
+    expect(await download(name)).toContain(`filename="${name}.tsv"`);
+    expect(await put()).toMatchObject({ version: 1, bumped: false });
+    expect((await stored(name))?.file).toBe("again.tsv");
+    expect(await download(name)).toContain(`filename="${name}.tsv"`);
+    // 送らないセルの新しい中身は、前の中身の元のファイル名を引き継がない
+    expect(await put(undefined, "c,d")).toMatchObject({ version: 2, bumped: true });
+    expect((await stored(name))?.file).toBe("");
+    expect(await download(name)).toBe(`attachment; filename="${name}"; filename*=UTF-8''${name}`);
+  });
+
+  it("R2 に無い中身を同じ中身の出し直しが置き直すとき、送らないセルなら D1 の元のファイル名を持たせる", async () => {
+    const name = "2026-12-06-heal";
+    await uploadAPI(await putRequest({ name, body: "a,b", contentType: "application/octet-stream", file: "heal.csv" }), uploadEnv(), "c1");
+    const row = await stored(name);
+    await env.BUCKET.delete(`${row?.id}/${row?.sha256}`);
+    await uploadAPI(await putRequest({ name, body: "a,b", contentType: "application/octet-stream" }), uploadEnv(), "c1");
+    expect((await env.BUCKET.head(`${row?.id}/${row?.sha256}`))?.customMetadata).toEqual({ name, file: "heal.csv" });
+  });
+
+  const bad: [string, string][] = [
+    ["空", ""],
+    ["%2F を含む", "a%2Fb.csv"],
+    ["制御文字", "a%0Ab.csv"],
+    ["解けない符号化", "a%E3%81.csv"],
+    ["200 バイトを超える", `${"%E3%81%82".repeat(67)}.c`],
+  ];
+  for (const [what, value] of bad) {
+    it(`読めない元のファイル名（${what}）を断る`, async () => {
+      const req = await putRequest({ name: "2026-12-06-bad", body: "x", contentType: "application/octet-stream" });
+      req.headers.set("X-Tray-Filename", value);
+      const res = await uploadAPI(req, uploadEnv(), "c1");
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("filename");
+      expect(await stored("2026-12-06-bad")).toBeNull();
+    });
+  }
 });
 
 describe("名前とヘッダ", () => {

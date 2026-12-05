@@ -52,3 +52,8 @@ export function objectKey(id: string, sha256: string): string {
 // NAME_META: R2 の中身に添える custom metadata のキー。値はアップロードの口が受けた報告の名前（解いたあとの値）で、
 // 報告の面がダウンロードのファイル名に使う。前のバージョンが置いた中身はこのキーを持たない
 export const NAME_META = "name";
+
+// FILE_META: R2 の中身に添える custom metadata のキー。値はセルが X-Tray-Filename で送った元のファイル名（拡張子つき）で、
+// 報告の面が、形式から拡張子が決まらない中身（application/octet-stream の csv・zip など）のファイル名に、その拡張子を足す。
+// 送らない前のバージョンのセルの中身と、前のバージョンの口が置いた中身はこのキーを持たない
+export const FILE_META = "file";
