@@ -2939,7 +2939,7 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない' <<<"$jout" \
     || die "report-ready: 前回の commit を updated で選ぶ andon で、rr-variants が落ちない（照らす条件 rr-variants 4。$jrc）: $jout"
-  # 変種の行の件数の上限を見ない andon を真似る: 桁のあふれる直した数を 1 件に書き換えてから頼む（2^64+1 があふれて 1 に読まれた形）
+  # 変種の行の件数が int に収まるかを見ない andon を真似る: 桁のあふれる直した数を 1 件に書き換えてから頼む（2^64+1 があふれて 1 に読まれた形）
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
 export ANDON_HOME="$root/package"
@@ -2949,8 +2949,8 @@ fi
 exec "$andon" "\$@"
 EOF
   sj report-ready
-  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 直した数が上限を超える頼み直しが通った' <<<"$jout" \
-    || die "report-ready: 変種の行の件数の上限を見ない andon で、rr-variants が落ちない（照らす条件 rr-variants 5。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 直した数が int に収まらない頼み直しが通った' <<<"$jout" \
+    || die "report-ready: 変種の行の件数が int に収まるかを見ない andon で、rr-variants が落ちない（照らす条件 rr-variants 5。$jrc）: $jout"
   # 送り先に届いた報告の URL を出さない andon を真似る: report の出力から URL の行を消す。行の頭の語は字をつないで作る
   # （そのまま書くと workflow_test.go の TestWorkflowTrayOnlyInTrayJob に当たる）
   w=t; w+=ray
