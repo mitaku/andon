@@ -1425,6 +1425,9 @@ EOF
   [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" \
     && grep -qF 't/T-0001: claude_code.llm_request を持つ行のうち、起動（2026-01-01T00:03:00Z）より後で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 0・次に当てた時刻（無し）より後の行 0・andon.issue か andon.role の無い行 0・' <<<"$jout" \
     || die "otel: モデルの呼び出しの無い記録だけの課題で、ot-records を ok にするか未確認の 3 で終わらない（照らす条件 ot-records 4。$jrc）: $jout"
+  # 数える記録が無いときの note は ot-records の名前で始める（drive.sh は ^note <名前>: の行をその細かい機能の理由に添える）
+  grep -q '^note ot-records: 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い' <<<"$jout" \
+    || die "otel: 数える記録が無いときの note が ot-records の名前で始まらない（$jrc）: $jout"
   # 前の起動の行（起動と同じ秒）と、起動より後の行が混じる課題 T-0002 だけを数え、前の起動の記録だけの T-0001 は数えない
   tns=1767225780500000000 traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
   { tns=1767225780500000000 traw claude_code.llm_request; traw claude_code.llm_request; } >"$to/T-0002/traces.jsonl"
@@ -2157,6 +2160,10 @@ EOF
     [ "$drc" = 1 ] && grep -q '^FAIL ot-' <<<"$dout" && grep -qF '終了コード 1（FAIL の行がある。道の終了コードは 3）' <<<"$dout" \
       || die "drive.sh: 道が FAIL を出して 3 で終わったのに、名指し「${a:-無し}」で 1 にしない（$drc）: $dout"
   done
+  # Claude Code の起動が無いと出す note は、名前で始まるので drive.sh が ot-records の結果の行に理由として添え、細かい機能を名指さない note に回さない
+  [ "$drc" = 1 ] && grep -qF '結果 ot-records 未確認（名指し）: note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない' <<<"$dout" \
+    && ! grep -qF '細かい機能を名指さない note:' <<<"$dout" \
+    || die "drive.sh: Claude Code の起動が無いときの note を、ot-records の結果の理由に添えないか、細かい機能を名指さない note に出す（$drc）: $dout"
   # 出力の写しが途中で切れる（tee が先頭の数行だけを書いて落ちる）: 後ろの FAIL を読めないまま、名指した ok で 0 にしない
   mkdir -p "$c/teebin"
   printf '#!/bin/sh\nf=$1; n=0\nwhile IFS= read -r l; do echo "$l"; n=$((n + 1)); [ "$n" -gt 3 ] || echo "$l" >>"$f"; done\nexit 1\n' >"$c/teebin/tee"; chmod +x "$c/teebin/tee"
