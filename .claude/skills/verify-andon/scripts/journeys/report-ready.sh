@@ -235,6 +235,12 @@ step "rr-variants: 当てた変種が直した数に届かない行の報告で 
   || { grep -q "当てた変種（1 件）が、$rid の指摘のうち直した数（2 件）より少ない" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
     && ok "rr-variants: 当てた変種が直した指摘の数に届かなければ、review-request は書かずに断る" \
     || fail "rr-variants: review-request の断る理由が「当てた変種が直した数より少ない」でないか、report.json を書いた"; }
+# 件数が上限を超える行も、書かずに断る（int の範囲を超える 2^64+1 は、桁あふれで直した 1 件と読まれて通っていた）
+step "rr-variants: 直した数が上限を超える行の報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。' \
+  && fail "rr-variants: 直した数が上限を超える頼み直しが通った" \
+  || { grep -q "変種:」の行の件数 18446744073709551617 は多すぎる" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
+    && ok "rr-variants: 変種の行の件数が上限を超えれば、review-request は書かずに断る" \
+    || fail "rr-variants: review-request の断る理由が「変種の行の件数が多すぎる」でないか、report.json を書いた"; }
 # 断るだけの andon でも ok にならないよう、前の回のレビューの課題を名指す行があれば頼めることも見る
 step "rr-variants: 前の回のレビューの課題を名指す変種の行を置いた報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。' \
   && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \

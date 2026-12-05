@@ -675,8 +675,17 @@ func TestVariantLine(t *testing.T) {
 		{"## Report\n<!--\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n-->\n", false, false},
 		// 足りない行と足りる行が並べば、足りる行を読む
 		{"## Report\n変種: T-0001-r1 の指摘のうち直した 2 件。当てた変種 1 件。\n変種: T-0001-r1 の指摘のうち直した 2 件。当てた変種 4 件。\n", true, true},
+		// 数は上限（maxPathsBranches）までで読む。int の範囲を超える数を桁あふれで小さい数に読んで通さない（2^64+1 は 1 に読まれていた）
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。\n", true, false},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 18446744073709551617 件。\n", true, false},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した １８４４６７４４０７３７０９５５１６１７ 件。当てた変種 １ 件。\n", true, false},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 201 件。当てた変種 201 件。\n", true, false},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 200 件。当てた変種 200 件。\n", true, true},
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 0001 件。当てた変種 00000000000000000000001 件。\n", true, true},
+		// 上限を超える行と足りる行が並べば、足りる行を読む
+		{"## Report\n変種: T-0001-r1 の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件。\n", true, true},
 	} {
-		found, enough, _, _ := variantLine(c.md, "T-0001-r1")
+		found, enough, _, _, _ := variantLine(c.md, "T-0001-r1")
 		if found != c.found || enough != c.enough {
 			t.Errorf("variantLine(%q) = %v, %v, want %v, %v", c.md, found, enough, c.found, c.enough)
 		}
@@ -697,6 +706,9 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 		{"前の回に major・行が古い回を名指す", "major", major, "", "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 2 件。\n", "前の回のレビュー T-0001-r2 に critical・major が返った"},
 		{"前の回に major・行がコードフェンスの中", "major", major, "## Report\n```\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件。\n```\n", "", "前の回のレビュー T-0001-r2 に critical・major が返った"},
 		{"前の回に major・変種が直した数に届かない", "major", major + "," + major, "## Report\n変種: T-0001-r2 の指摘のうち直した 2 件。当てた変種 1 件。\n", "", "当てた変種（1 件）が、T-0001-r2 の指摘のうち直した数（2 件）より少ない"},
+		// 桁あふれで直した 1 件と読まれて通っていた入力（2^64+1）。上限を超える数は読まずに断る
+		{"前の回に major・直した数が上限を超える", "major", major, "## Report\n変種: T-0001-r2 の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。\n", "", "報告の「変種:」の行の件数 18446744073709551617 は多すぎる（200 件まで）"},
+		{"前の回に major・変種の数が上限を超える", "major", major, "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 18446744073709551617 件。\n", "", "報告の「変種:」の行の件数 18446744073709551617 は多すぎる（200 件まで）"},
 		{"前の回に major・行がある", "major", major, ok, "", ""},
 		{"前の回に major・前の報告に行がある", "major", major, "", ok, ""},
 		{"前の回に minor だけ", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n直した。\n", "", ""},

@@ -29,12 +29,13 @@
   - 照らす条件 1: 地図の「1回目は反論の段の行が無ければ断ると言う」。help の文が1回目の反論の段の行を言う
   - 照らす条件 2: 地図の「検証の地図を持つ repo の1回目は検証の道の行も求めると言う」。help の文が地図を持つ repo の1回目の検証の道の行を言う
   - 照らす条件 3: 地図の「Must fix 以上の critical・major が返った頼み直しは変種の行を求めると言う」。help の文が頼み直しの変種の行を言う
-- `rr-variants` 前の回のレビュー（レビュアーの課題の `findings.json`）に Must fix 以上の critical・major が返ったあとの `review-request` は、報告の `## Report` の節に、前の回のレビューの課題を名指す変種の行（`変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件 …`。件数は数字で、V は N 以上。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。前の回が minor 以下だけなら求めない。前の回は、gate がレビューに数えるレビュアーの課題（Chief of Staff か dispatcher が足し、実装と別ブランドの `*-review`）から、回の番号（`<id>-rN` の N）で選ぶ。`review_request.previous` に書く前回の commit も、レビュアーの課題から回の番号で選び、番号が同じ（番号の無い課題どうし）なら `updated` の新しいほうを選ぶ。古い回に `kanban set` を打って `updated` が新しくなっても、前回はずれない。見る道: 検証の担当だけ。
+- `rr-variants` 前の回のレビュー（レビュアーの課題の `findings.json`）に Must fix 以上の critical・major が返ったあとの `review-request` は、報告の `## Report` の節に、前の回のレビューの課題を名指す変種の行（`変種: <前の回のレビューの課題> の指摘のうち直した N 件。当てた変種 V 件 …`。件数は数字で 200 件まで、V は N 以上。コードフェンス・4字下げのコードブロック・HTML の注釈の中は数えない）が無ければ、`report.json` も報告も書かずに断り、行があれば頼む。前の回が minor 以下だけなら求めない。前の回は、gate がレビューに数えるレビュアーの課題（Chief of Staff か dispatcher が足し、実装と別ブランドの `*-review`）から、回の番号（`<id>-rN` の N）で選ぶ。`review_request.previous` に書く前回の commit も、レビュアーの課題から回の番号で選び、番号が同じ（番号の無い課題どうし）なら `updated` の新しいほうを選ぶ。古い回に `kanban set` を打って `updated` が新しくなっても、前回はずれない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
   - 照らす条件 1: `internal/issue/issue.go` の `variantLine`。前の回のレビューの課題を名指す変種の行が無ければ、頼み直しを断る
   - 照らす条件 2: `internal/issue/issue.go` の `variantLine`。当てた変種が直した指摘の数に届かない行は、足りる行と数えない
   - 照らす条件 3: `internal/issue/issue.go` の `mustFixFindings`。前の回の指摘が minor だけなら、変種の行を求めない
   - 照らす条件 4: `internal/issue/issue.go` の `rounds`。古い回に `kanban set` を打って `updated` が新しくなっても、前回の commit は回の番号の大きい回のものを選ぶ
+  - 照らす条件 5: `internal/issue/issue.go` の `variantLine`。直した数か当てた変種の数が上限（200）を超えれば、桁があふれて小さい数に読まずに断る
 - `rr-paths` 検証の地図（`.claude/skills/verify-andon/features/README.md`）を commit に持つ repo の、gate がレビューを求める課題の1回目の `review-request` は、報告の `## Report` の節に、足した分岐の数の行（`検証の道: 足した分岐 N 件`。件数は数字）と、1 から N までの分岐ごとの行（`分岐 k: <何>。道: `<細かい機能>`` か `道: 打たない（<理由>）`）が無ければ、`report.json` も報告も書かずに断り、足りないもの（行の無い分岐の番号・数を超える分岐の番号・地図の「## 細かい機能」に無い名前・理由の無い「打たない」・道の無い行）を名指す。§7 の雛形の行を注釈ごと写しただけの行は数の行と読まない。地図の機能のファイルが読めなければ、地図が無いと取り違えずに断る。足した分岐の数と分岐の番号は 200 までで、超えれば断る。行が揃えば頼む。地図を持たない repo と2回目からは求めない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`package/skills/worker/`
   - 照らす条件 1: `internal/issue/issue.go` の `pathsProblem`。足した分岐の数の行が無ければ、1回目を断る
