@@ -1610,27 +1610,38 @@ EOF
   # wl-terminal: 起動した端末のうち動いているものが課題のラベル issue= を持つ。hc get の終了コード 3（not_found）だけを片付いた端末と読み、
   # ほかの失敗と JSON の object でない答えは未確認にする。今当たっている beef02（00:10 から）の起動 tbeef02（V-0002）を読む
   cp "$c/bin/hc" "$c/hc.keep"; cp "$lib/launches.jsonl" "$lib/launches.ok"
-  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tbeef02") cat "%s/twl.json" 2>/dev/null || exit 3 ;;\n"get tbad") exit 1 ;;\n"get tjunk") echo junk ;;\n"get tempty") exit 0 ;;\n"get tarray") echo "[]" ;;\n"get "*) exit 3 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
+  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tbeef02") cat "%s/twl.json" 2>/dev/null || exit 3 ;;\n"get tbad") exit 1 ;;\n"get tbad2") exit 2 ;;\n"get tjunk") echo junk ;;\n"get tempty") exit 0 ;;\n"get tarray") echo "[]" ;;\n"get "*) exit 3 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
   wllabel() { jq -cn --arg i "$1" '{state: "live", labels: {issue: $i, role: "worker"}}' >"$c/twl.json"; }
   wllabel V-0002; journey worker-launch
   [ "$jrc" = 0 ] && grep -qF 'ok   wl-terminal' <<<"$jout" || die "wl-terminal: 動いている端末のラベルが課題と合うのに ok でない（$jrc）: $jout"
   wllabel V-0099; journey worker-launch
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-terminal: tbeef02 のラベル issue= が V-0002 でない' <<<"$jout" && ! grep -q '^ok   wl-terminal' <<<"$jout" \
     || die "wl-terminal: 動いている端末のラベル issue= が違うのに落ちない（照らす条件 wl-terminal 1。$jrc）: $jout"
-  # 片付いた（not_found）端末は落ちとしない
+  # 片付いた（not_found）端末は落ちとしないが、ラベルを 1 件も比べていなければ ok にしない
   rm -f "$c/twl.json"; journey worker-launch
-  [ "$jrc" = 0 ] && grep -qF 'tbeef02（V-0002）は片付いている' <<<"$jout" && grep -qF 'ok   wl-terminal' <<<"$jout" \
-    || die "wl-terminal: 片付いた（not_found）端末で ok でない（$jrc）: $jout"
-  # not_found（終了コード 3）でない hc get の失敗と、JSON の object でない答え（JSON でない字・空・配列）は、片付いた端末と数えない。ほかの端末が合っていても未確認
+  [ "$jrc" = 0 ] && grep -qF 'tbeef02（V-0002）は片付いている' <<<"$jout" && grep -qF 'note wl-terminal: 端末のラベル issue= を 1 件も比べていない' <<<"$jout" \
+    && ! grep -q '^ok   wl-terminal' <<<"$jout" \
+    || die "wl-terminal: どの端末も片付いていてラベルを比べていないのに ok にするか、落ちる（照らす条件 wl-terminal 3。$jrc）: $jout"
+  # 片付いた端末が 2 つ（tbeef02・tgone）でも、比べていなければ ok にしない
+  { cat "$lib/launches.ok"; launch 2026-01-01T00:13:00Z beef02 | jq -c '.terminal = "tgone" | .launch = "start"'; } >"$lib/launches.jsonl"
+  journey worker-launch
+  grep -qF 'tgone（V-0002）は片付いている' <<<"$jout" && grep -qF 'note wl-terminal: 端末のラベル issue= を 1 件も比べていない' <<<"$jout" \
+    && ! grep -q '^ok   wl-terminal' <<<"$jout" \
+    || die "wl-terminal: 片付いた端末が 2 つでラベルを比べていないのに ok にする（照らす条件 wl-terminal 3。$jrc）: $jout"
+  # 比べた端末と片付いた端末が混じる回は ok
   wllabel V-0002
-  for bad in tbad tjunk tempty tarray; do
+  journey worker-launch
+  [ "$jrc" = 0 ] && grep -qF 'tgone（V-0002）は片付いている' <<<"$jout" && grep -qF 'ok   wl-terminal' <<<"$jout" \
+    || die "wl-terminal: 比べた端末と片付いた端末が混じる回が ok でない（$jrc）: $jout"
+  # not_found（終了コード 3）でない hc get の失敗（終了コード 1・2）と、JSON の object でない答え（JSON でない字・空・配列）は、片付いた端末と数えない。ほかの端末が合っていても未確認
+  for bad in tbad tbad2 tjunk tempty tarray; do
     { cat "$lib/launches.ok"; launch 2026-01-01T00:13:00Z beef02 | jq -c --arg t "$bad" '.terminal = $t | .launch = "start"'; } >"$lib/launches.jsonl"
     journey worker-launch
     grep -qF 'note wl-terminal: 端末が読めない起動がある' <<<"$jout" && grep -qF "（$bad）" <<<"$jout" && ! grep -q '^ok   wl-terminal' <<<"$jout" \
       || die "wl-terminal: 読めない端末（$bad）があるのに ok にする（照らす条件 wl-terminal 2。$jrc）: $jout"
   done
   mv "$lib/launches.ok" "$lib/launches.jsonl"; rm -f "$c/twl.json"; mv "$c/hc.keep" "$c/bin/hc"
-  ok "verify-andon: wl-terminal は、hc get の not_found だけを片付いた端末と読み、ほかの失敗と JSON の object でない答えでは ok にしない"
+  ok "verify-andon: wl-terminal は、hc get の not_found だけを片付いた端末と読み、ほかの失敗と JSON の object でない答えと、ラベルを 1 件も比べていない回では ok にしない"
 
   scene
   # dn-signal: release は通知の detail でだけ言う。届けた記録は detail を持たず、信号の記録（signals.json）は今の状態なので証拠にしない。

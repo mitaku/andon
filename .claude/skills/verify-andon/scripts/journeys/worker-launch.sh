@@ -107,8 +107,9 @@ bad=$(jq -c --arg c "$a_commit" --arg p "$pkg" 'select(.package.commit != $c or 
   || { fail "wl-record: 当てた commit と違うパッケージか、食い違いのあるパッケージで起動した"; sed 's/^/  | /' <<<"$bad"; }
 
 # wl-terminal: 起動した端末のうち今も動いているものが、記録の template と課題のラベルで立っている（読むだけ）。
-# hc get の終了コード 3 は not_found（片付いた端末）。ほかの失敗と JSON の object でない答えは読めていないので、片付いたと数えず未確認にする（wl-cos-session と同じ）
-wunread=
+# hc get の終了コード 3 は not_found（片付いた端末）。ほかの失敗と JSON の object でない答えは読めていないので、片付いたと数えず未確認にする。
+# ラベルを 1 件も比べていない（どの端末も片付いている）回も未確認にする（wl-cos-session と同じ）
+wunread= wcmp=0
 while IFS=$'\t' read -r addr issue; do
   [ -n "$addr" ] || continue
   hrc=0
@@ -120,12 +121,15 @@ while IFS=$'\t' read -r addr issue; do
     wunread="$wunread $addr"
     echo "  | $addr（$issue）は hc get が読めない（終了コード $hrc）"; continue
   fi
+  wcmp=$((wcmp + 1))
   echo "  | $addr（$issue）: $(jq -c '{state, labels: (.labels | {issue, role})}' <<<"$t")"
   [ "$(jq -r '.labels.issue // empty' <<<"$t")" = "$issue" ] || fail "wl-terminal: $addr のラベル issue= が $issue でない"
 done < <(jq -r '[.terminal, .issue] | @tsv' <<<"$lines" | sort -u)
 if [ "$fails" != "$wfails" ]; then :
 elif [ -n "$wunread" ]; then
   echo "note wl-terminal: 端末が読めない起動がある（${wunread# }）。wl-terminal は未確認。hc が答えるようになってから打ち直す"
+elif [ "$wcmp" = 0 ]; then
+  echo "note wl-terminal: 端末のラベル issue= を 1 件も比べていない（当てたあとに起動した端末がどれも片付いている）。wl-terminal は未確認。起動した担当かレビュアーの端末が動いている間に打ち直す"
 else
   ok "wl-terminal: 動いている端末は、起動した課題のラベルを持つ"
 fi
