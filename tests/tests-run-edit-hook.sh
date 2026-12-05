@@ -36,6 +36,13 @@ if [ -n "$hook_cmd" ] && [ -x "$h" ] && python3 -c 'import ast, sys; ast.parse(o
 else
   ng ".claude/settings.json に Edit・Write・MultiEdit・NotebookEdit の PreToolUse のフック（.claude/hooks/tests-run-edit）が無いか、フックが実行できない"
 fi
+# python3 でフックを読むとできるバイトコードの控え（.claude/hooks/__pycache__/）は git が数えない（git add -A で commit に紛れ込まない）。
+# 無視されないパスで当たらないことも見る（照らし方が何も見ていないことを避ける）
+if git check-ignore -q .claude/hooks/__pycache__/tests-run-edit.cpython-312.pyc && ! git check-ignore -q .claude/hooks/tests-run-edit; then
+  ok "python3 がフックを読んで書く .claude/hooks/__pycache__/ は .gitignore に当たり、フックそのものは当たらない"
+else
+  ng ".claude/hooks/__pycache__/ が .gitignore に当たらないか、フックそのものが当たる（python3 でフックを読むと .pyc が git status に出る）"
+fi
 
 # worktree の置き場。wt と wt-2 は名前の頭が同じ別の worktree、wt/nested は wt の中の入れ子の worktree（.git のファイル）
 mkdir -p "$tmp/wt/tests" "$tmp/wt-2" "$tmp/wt/nested" "$tmp/sp ace/wt"
