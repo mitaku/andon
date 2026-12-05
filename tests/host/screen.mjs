@@ -1486,7 +1486,13 @@ await check('kanban-board: 下のキーの案内は、Board では今までど�
   let focused = false;
   b.handle = { focus() {}, is_focused: () => focused };
   const keysOf = (view) => { b.view = view; return textIn(byId(draw(), 'wb-keys')).join(''); };
-  assert.equal(keysOf('board'), '', 'キーボードを持たない間に案内を出した');
+  // Every text on the screen, not only the line's: a hint left in another element or row shows too.
+  const WORDS = ['h/l', 'j/k', 'Enter', 'go to agent', 'Esc close'];
+  const leftIn = (view) => { b.view = view; const all = textIn(draw()).join('\n'); return WORDS.filter((w) => all.includes(w)); };
+  for (const view of ['board', 'list', 'flow', 'history']) {
+    assert.equal(keysOf(view), '', `${view} でキーボードを持たない間に案内を出した`);
+    assert.deepEqual(leftIn(view), [], `${view} でキーボードを持たない間に画面のどこかに案内を出した`);
+  }
   focused = true;
   const BOARD = 'h/l columns · j/k cards · Enter open · g go to agent · ';
   const REST = 'v board/list/flow/history · / filter · Esc close';
@@ -1496,12 +1502,11 @@ await check('kanban-board: 下のキーの案内は、Board では今までど�
     for (const view of ['list', 'flow', 'history']) {
       const keys = keysOf(view);
       assert.equal(keys, rest, `${view} の案内が効くキーだけでない（plant ${plant}）`);
-      // The same words the Board names for its own keys: none of them left in another view.
-      for (const word of ['h/l', 'j/k', 'Enter', 'g go to agent']) assert.ok(!keys.includes(word), `${view} の案内に ${word} が残った`);
+      // The words the Board names for its own keys: none of them anywhere on another view's screen.
+      assert.deepEqual(leftIn(view), ['Esc close'], `${view} の画面に Board のキーの案内が残った（plant ${plant}）`);
     }
-    // When it would be seen: the Board's words are found on the Board (the check above can fail).
-    b.view = 'board';
-    assert.ok(['h/l', 'j/k', 'Enter', 'g go to agent'].every((w) => keysOf('board').includes(w)), 'Board の案内に Board のキーが無い');
+    // When it would be seen: the same look finds every word on the Board (the check above can fail).
+    assert.deepEqual(leftIn('board'), WORDS, `Board の画面に Board のキーの案内が無い（plant ${plant}）`);
   }
   b.plant = null;
   await settle();
