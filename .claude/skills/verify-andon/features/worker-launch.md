@@ -10,8 +10,11 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 照らす条件 2: 地図の「当てた commit のパッケージ」。記録の `package.commit` が当てた commit でなければ落ちる
   - 照らす条件 3: 地図の「`/opt/andon`」。記録の `package.root` が当てたパッケージの置き場でなければ落ちる
   - 照らす条件 4: 地図の「食い違い無し」。記録の `package.drift` が false でなければ落ちる
-- `wl-terminal` 起動した端末のうち動いているものが、課題のラベル `issue=` を持つ。見る道: 検証の担当だけ。
+- `wl-terminal` 起動した端末のうち動いているものが、課題のラベル `issue=` を持つ。片付いた（`not_found`）のでなく読めない端末があれば未確認。端末のラベルを 1 件も比べていなければ未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/spawn/spawn.go`、`internal/spawn/term.go`、`process/states/worker.yaml`
+  - 照らす条件 1: 地図の「課題のラベル `issue=` を持つ」。動いている端末のラベル `issue=` が起動した課題でなければ落ちる
+  - 照らす条件 2: 地図の「読めない端末があれば未確認」。`hc get` が `not_found` でない失敗か JSON の object でない答えを返す端末があれば、ほかの端末が合っていても ok にしない
+  - 照らす条件 3: 地図の「端末のラベルを 1 件も比べていなければ未確認」。端末がどれも片付いていれば ok にしない
 - `wl-resume` 当てたあとに `andon issue resume` で起動し直した端末（`launch` が `resume`）の最初のメッセージの最後の段落が、送り手の印 `[resume]` で始まる（オーナーの文と読まれない）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/resume.go`、`internal/spawn/spawn.go`
 - `wl-review-brief` 当てたあとに dispatcher が起動したレビュアー（`role` が `reviewer`、`launch` が `start`）の課題の依頼書が、対象の repo の `REVIEW.md` を先に読む指示を持つ。見る道: 検証の担当だけ。
@@ -86,7 +89,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh worker-launch <検証する commit>` を打つ。セルの本物の `projects/*/kanban/issues/*/library/launches.jsonl` を読むだけで、何も起動しない。
 - **記録を読む。** `wl-record` の行に、当てたあとの起動が1行ずつ（課題・役・`package.commit`・`package.drift`）出る。全部の `package.commit` が当てた commit で、`ok   wl-record` が見えれば動いた。
-- **端末を読む。** `wl-terminal` の行に、動いている端末の `hc get` のラベルが出る。`ok   wl-terminal` が見えれば動いた。
+- **端末を読む。** `wl-terminal` の行に、動いている端末の `hc get` のラベルが出る。`ok   wl-terminal` が見えれば動いた。`note wl-terminal` が出れば、`hc get` が読めない端末があるか、どの端末も片付いていて未確認。
 - **レビュアーの kanban を読む（`wl-review-start`）。** 検証の担当は自分でレビュアーを起動しない。当てたあとに dispatcher が起動したレビュアー（`wl-record` の行で `role` が `reviewer`、`launch` が `start` の課題）ごとに、`kanban show <レビュアーの課題> --json` と `jq -c 'select(.id == "<レビュアーの課題>" and .change.status == "doing")' <kanban>/log.jsonl` を読む。`log.jsonl` に `change.agent` が起動の記録の `terminal` と同じ行があり、`issue.yaml` の `worktree` が `<slug>-<元の課題>-r<回>` で終わり、`branch` が無く、`repo` が元の課題の `kanban show <元の課題> --json` の `repo` と同じなら動いた。worktree はレビュアーの起動の前に dispatcher が書くので、`--worktree` で渡した worktree から読んだことの証拠になるのは `repo` だけ（dispatcher の cwd が案件の repo の checkout でなければ、足した課題の `repo` は空で、`kanban start` が渡した worktree の checkout から埋める）。`status` が `todo` のまま残るか、`branch` がある（dispatcher の cwd の checkout の branch を書いた）か、`repo` が空か元の課題と違えば壊れ。当てたあとにレビュアーが起動していなければ未確認と書き、報告の `## Next` に「`Review: on` の課題のレビューが起動したあとで読み直す」と書く。
 - **片付けたあとの端末を数える（`wl-finish-terminals`）。** 当てたあとに `andon issue finish` で片付いた課題（Chief of Staff の出力か dispatcher の端末のログ〈`hc read dispatcher`〉に片付けた行が出た課題）ごとに、`hc ls --all --json --label project=<slug> --label issue=<id>` を打つ。`terminals` が空の配列なら動いた。端末が残っていれば壊れ。当てたあとに片付けた課題が無ければ未確認と書き、報告の `## Next` に「試しの課題を片付けたあとで数え直す」と書く。
 - **レビュアーの依頼書を読む。** `wl-review-brief` の行に、当てたあとに起動したレビュアーの課題ごとに、依頼書に `REVIEW.md` を読む指示があるかが出る。`ok   wl-review-brief` が見えれば動いた。当てたあとにレビュアーが起動していなければ `note wl-review-brief` が出て、この細かい機能は未確認（ほかの行は確かめてある）。報告の `## Next` に「`Review: on` の課題のレビューが起動したあとで打ち直す」と書く。
@@ -256,4 +259,4 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `wl-resume` は `launch` が `resume` の起動だけを数える。`andon issue resume --fresh`（`launch` が `fresh`）の最初のメッセージは start と同じ形で印を付けないので、印が無いのは正しい。
 - Claude Code の画面は長い貼り付けを `[Pasted text #1 …]` に畳み、古い行は履歴から流れる。続きから起動すると、前の起動の印つきの文も画面に映る。画面の行は今回の起動の文と結び付けられないので、ok の証拠にも壊れの証拠にもしない。Codex の担当の `wl-resume` は未確認のまま残る。壊れと言えるのは、セッションの記録の最初のメッセージに印が無いときだけ。
 - 起動の直後のセッションの記録には、道具の結果と裏の作業の知らせ（`<task-notification>`）が user の行として最初のメッセージより先に入る。オーナーの印（`origin.kind` が `human`）の無い行を最初のメッセージと読まない。
-- 片付いた端末は `hc get` で取れない。`wl-terminal` は片付いたことを行に出すだけで、落ちとしない。
+- 片付いた端末は `hc get` で取れず、`hc get` は終了コード 3（`not_found`）で終わる。`wl-terminal` は片付いたことを行に出すだけで、落ちとしない。ほかの終了コードの失敗と JSON の object でない答えは片付いたと読まず、`note wl-terminal` を出して未確認にする。どの端末も片付いていてラベルを 1 件も比べていない回も、`note wl-terminal` を出して未確認にする。
