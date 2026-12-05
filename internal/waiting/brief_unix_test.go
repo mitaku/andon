@@ -117,7 +117,7 @@ func TestOpenRegularSwapped(t *testing.T) {
 			if i%2 == 1 {
 				to = fifo
 			}
-			os.Remove(next) //nolint:errcheck // 前の回の残り。無くてよい
+			os.Remove(next) // 前の回の残り。無くてよい
 			if err := os.Symlink(to, next); err != nil {
 				swapped <- err
 				return
