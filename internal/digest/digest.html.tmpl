@@ -95,6 +95,9 @@ td:first-child { white-space: nowrap; }
 {{if .Waiting}}{{template "waiting" .Waiting}}{{else}}<p>いま呼んでいるものは無い。</p>{{end}}
 <h3>置いてあるもの（{{len .Later}} 件）</h3>
 {{if .Later}}{{template "waiting" .Later}}{{else}}<p>いま置いてあるものは無い。</p>{{end}}
+{{if .Reserved}}<h3>予約済み（{{len .Reserved}} 件）</h3>
+<p class="muted">オーナーがマージを予約していて、手を待っていない。</p>
+{{template "waiting" .Reserved}}{{end}}
 {{else}}{{template "waiting" .Waiting}}{{end}}
 
 <h2>進んだこと</h2>

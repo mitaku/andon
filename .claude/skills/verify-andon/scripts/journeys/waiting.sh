@@ -247,11 +247,23 @@ jq -e --argjson b "${before:-null}" '$b != null
   and .slots.reserved == ($b.reserved // 0) + 1 and .slots.waiting == $b.waiting - 1 and .slots.working == $b.working' "$tmp/step.out" >/dev/null \
   && ok "ow-reserved: 枠は slots.waiting から slots.reserved に 1 移り、working は変わらない" \
   || fail "ow-reserved: 枠が slots.waiting から slots.reserved に移らないか、working が変わる"
+rcall=$(jq -c --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call]' "$tmp/step.out" 2>/dev/null)
 step "ow-reserved: andon waiting list を打つ（人が読む出力）" "$andon" waiting list
 grep -q '、予約済み 1、' "$tmp/step.out" && grep -qF '。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている' "$tmp/step.out" \
   && ok "ow-reserved: 人が読む出力の枠の行に「予約済み 1」、$sp の行に予約の時刻と待っているものが出る" \
   || fail "ow-reserved: 人が読む出力の枠の行か $sp の行に予約済みが出ない"
+under=$(sed -n '/^予約済み 1 件（行燈を灯さない。/{n;p;}' "$tmp/step.out") under=${under%%（*}
+echo "  予約済みの見出しの下の行: ${under:-無い}"
+[[ "$under" == "マージの依頼 $sp" || "$under" == "マージの依頼 $sp#"* ]] \
+  && ok "ow-reserved: 人が読む出力は $sp の行を、置いてあるものと分けて「予約済み 1 件」の見出しの下に出す" \
+  || fail "ow-reserved: 人が読む出力に予約済みの見出しが無いか、その下に $sp の行が無い"
 rm -f "$tmp/project/kanban/issues/$sp/library/reserved.json"
+# 予約済みの行は呼ばず（call: false）、控えが無くなると呼ぶ行に戻る（ADR-0068 決めたこと 13 の 2026-12-05 の追記）
+step "ow-reserved: 控えを消して andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
+echo "  $sp の行の call（控えの後 → 消した後）: $rcall → $(jq -c --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call]' "$tmp/step.out" 2>/dev/null)"
+[ "$rcall" = '[false]' ] && jq -e --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call] == [true]' "$tmp/step.out" >/dev/null \
+  && ok "ow-reserved: $sp の予約済みの行は呼ばず（call: false）、控えを消すと呼ぶ行に戻る" \
+  || fail "ow-reserved: $sp の予約済みの行が呼んでいるか、控えを消しても呼ぶ行に戻らない"
 
 # ow-behind: 前の PR 待ちの担当の課題（今の回の gate の記録が behind の review の課題と、今の回の記録がまだ無い信じられる積んだ review の課題）は、
 # slots.working にも slots.waiting にも数えず slots.behind に数え、items に行を足さない（ADR-0067 決めたこと 10）。internal/waiting/waiting.go の

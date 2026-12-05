@@ -26,7 +26,7 @@ The light means the person is called: something moves on only when you answer, m
 
 Red wins over amber. An unread reply is a mark, not a light. What is left for later doesn't light. There is no green.
 
-Which owner waits call you is andon's rule, not the inbox's: each item of `andon waiting list --json` says so in `call` (ADR-0062 decisions 6 and 7). An item with `call` counts when `call` is true, whatever its `kind`, and is left for later when it is false. An item without `call` (a cell whose andon is older than the field) is read by the rule from before: merges and decisions call, hand work doesn't.
+Which owner waits call you is andon's rule, not the inbox's: each item of `andon waiting list --json` says so in `call` (ADR-0062 decisions 6 and 7). An item with `call` counts when `call` is true, whatever its `kind`, and is left for later when it is false. A merge the owner has reserved (GitHub auto-merge) comes with `call` false and `reserved`: it doesn't call, and it isn't left for later either, so it isn't counted anywhere here (ADR-0068 decision 13). The waiting pane shows it under Reserved. An item without `call` (a cell whose andon is older than the field) is read by the rule from before: merges and decisions call, hand work doesn't.
 
 A row that needs you is lit in Andon's colors, the logo's rather than the theme's (ADR-0023): its badge is amber (`#F0A202`, dark text) when an answer moves it on (Permission, Question, Auth, Needs you, and Reply where waits can't be read), red (`#D8453B`, white text) when its turn failed (Failed). The Needs you heading and each waiting line have an amber dot. Nothing blinks; Herdr makes the sounds and notifications.
 
@@ -46,7 +46,7 @@ The lantern at the top of the column (the andon mod's brand, `../andon/`) shows 
 | `merge` | the merges on the ledger that call you |
 | `decision` | the decisions on the ledger that call you |
 | `task` | the hand work on the ledger that calls you |
-| `later` | the owner waits on the ledger left for later (not lit) |
+| `later` | the owner waits on the ledger left for later (not lit). A merge the owner has reserved isn't counted |
 | `reply` | the replies lit where waits can't be read |
 | `unread` | the unread marks (not lit) |
 | `unreadable` | the projects whose waits can't be read |

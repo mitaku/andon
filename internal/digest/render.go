@@ -59,6 +59,7 @@ type view struct {
 	DaysMax                                int
 	Waiting                                []waitRow // 節 2。分けるときは呼んでいる行だけ
 	Later                                  []waitRow // 節 2 の置いてある行（Split のときだけ）
+	Reserved                               []waitRow // 節 2 の予約済みの行（Split のときだけ。ADR-0068 決めたこと 13）
 	Split                                  bool      // 呼んでいる行と置いてある行を分けて描く（入力のどの行にも call がある）
 	WaitTotal                              int
 	Themes                                 []themeCard
@@ -316,6 +317,11 @@ func (rd renderer) waiting(v *view) {
 		}
 		row := waitRow{Kind: kindName[it.Kind], ID: it.ID, Title: it.Title, Since: loc.short(it.Since),
 			Wait: duration(hours[i]), PR: it.PR, Class: cls, Width: scale(hours[i], maxH, barW), Holds: len(it.Holds)}
+		if v.Split && !it.Call && it.Reserved != nil {
+			// 予約済みのマージの依頼は、オーナーがマージを予約していて手を待っていない（ADR-0068 決めたこと 13）。置いてあるものと分ける
+			v.Reserved = append(v.Reserved, row)
+			continue
+		}
 		if v.Split && !it.Call {
 			row.Later, row.Until = it.Later, it.LaterUntil
 			v.Later = append(v.Later, row)

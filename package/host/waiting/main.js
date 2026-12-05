@@ -2,6 +2,8 @@
 // The list is `andon waiting list --json` run in the cell (Andon's docs/contract.md §25): the command holds
 // the counting rule, and the mod only draws its output in its order (ADR-0042 decisions 12 and 14). What the
 // output leaves for later (`call` false) goes under a "Later" heading, answered the same way (ADR-0062 decision 8).
+// A merge the owner has reserved (`call` false with `reserved`) doesn't call either and goes under a "Reserved"
+// heading (ADR-0068 decision 13).
 // Its one way to write is `andon waiting answer` on a decision the output marks answerable, run only when
 // the person picks an option and then presses the answer button (decisions 17 and 18). The command checks
 // the question and writes the answer; the mod holds no rule of what may be answered.
@@ -46,7 +48,11 @@ function duration(ms) {
 const firstLine = (s) => String(s ?? "").trim().split("\n")[0].trim();
 
 // Whether the output left the row for later. A row without `call` (an andon older than the field) calls.
-export const isLater = (i) => i?.call === false;
+// A reserved merge that doesn't call isn't left for later: it is reserved (isReserved).
+export const isLater = (i) => i?.call === false && reservation(i) === null;
+// Whether the row is a reserved merge that doesn't call (ADR-0068 decision 13). A reserved merge from an andon
+// that still calls it (`call` true) stays with what calls you.
+export const isReserved = (i) => i?.call === false && reservation(i) !== null;
 
 // What a reserved merge waits for (the item's `reserved.waiting`, ADR-0068 decision 13). None: past the queue's wait limit.
 const RESERVED_WAITS = {
@@ -371,13 +377,17 @@ export default class Waiting extends View {
       if (!d.items.length) body.push(note("waiting-empty", "Nothing is waiting on you"));
       else {
         const now = Date.now();
-        // What calls you first, in the output's order; what is left for later under its heading, in its order.
-        const calling = d.items.filter((i) => !isLater(i)), later = d.items.filter(isLater);
+        // What calls you first, in the output's order; what is left for later under its heading, in its order;
+        // then the merges you have reserved under theirs.
+        const calling = d.items.filter((i) => !isLater(i) && !isReserved(i)), later = d.items.filter(isLater);
+        const reserved = d.items.filter(isReserved);
         const rows = calling.length ? calling.map((i) => this.row(t, i, now, chief))
           : [div().id("waiting-none-calling").px(8).py(6).text_size(12).text_color(t.dim).child("Nothing calls you now")];
-        if (later.length) rows.push(h_flex().id("waiting-later-heading").px(8).pt(10).pb(2).gap(6).flex_none().items_center()
-          .text_size(11).font_medium().text_color(t.dim).child(div().child("Later")).child(div().child(String(later.length))),
-        ...later.map((i) => this.row(t, i, now, chief)));
+        const heading = (id, text, n) => h_flex().id(id).px(8).pt(10).pb(2).gap(6).flex_none().items_center()
+          .text_size(11).font_medium().text_color(t.dim).child(div().child(text)).child(div().child(String(n)));
+        if (later.length) rows.push(heading("waiting-later-heading", "Later", later.length), ...later.map((i) => this.row(t, i, now, chief)));
+        if (reserved.length) rows.push(heading("waiting-reserved-heading", "Reserved", reserved.length),
+          ...reserved.map((i) => this.row(t, i, now, chief)));
         body.push(v_flex().id("waiting-list").flex_1().min_h(0).px(8).pb(14).gap(2).overflow_y_scrollbar().children(rows));
       }
     }

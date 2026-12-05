@@ -2503,4 +2503,82 @@ await check('inbox → plugin: 本物の mod が置いたバージョン 2 の�
   } finally { await d.done(); }
 });
 
+// Merges the owner has reserved (ADR-0068 decision 13, added 2026-12-05): andon gives them `call` false with `reserved`.
+const RESERVED_AT = { at: '2026-11-21T05:00:00Z', waiting: 'order' };
+const reservedRowIds = (tree) => walk(tree).map((n) => last(n, 'id'))
+  .filter((id) => /^waiting-row-|^waiting-(later|reserved)-heading$|^waiting-none-calling$/.test(id ?? ''));
+
+await check('waiting: call が偽の予約済みのマージの行は、Later でなく Reserved の見出しの下に描き、置いた理由の欄を出さない。call が真の予約済みの行（前の andon）は呼んでいる行に残る（ADR-0068 決めたこと 13）', async () => {
+  const merge = SAMPLE_WAITING.items[0];
+  const reserved = { ...merge, call: false, reserved: RESERVED_AT };
+  const items = [{ ...SAMPLE_WAITING.items[2], call: true }, LATER_WAITING.items[2], reserved];
+  const { v, draw } = await waitingPane(json({ ...SAMPLE_WAITING, items }));
+  let tree = draw();
+  assert.deepEqual(reservedRowIds(tree), ['waiting-row-S-0031', 'waiting-later-heading', 'waiting-row-S-0030-1', 'waiting-reserved-heading', 'waiting-row-S-0021'],
+    '呼んでいる行・置いた行・予約済みの行の順でない');
+  assert.deepEqual(textOf(byId(tree, 'waiting-later-heading')), ['Later', '1'], '予約済みの行を置いた行に数えた');
+  assert.deepEqual(textOf(byId(tree, 'waiting-reserved-heading')), ['Reserved', '1']);
+  v.toggle('S-0021');
+  tree = draw();
+  assert.ok(byId(tree, 'waiting-reserved-S-0021'), '開いた予約済みの行に予約の時刻が無い');
+  assert.ok(!byId(tree, 'waiting-later-S-0021'), '予約済みの行に置いた理由の欄が出た');
+  assert.ok(byId(tree, 'waiting-pr-S-0021'), '予約済みの行に PR のボタンが無い');
+  // Only a reserved merge: nothing calls you, then its heading.
+  const only = (await waitingPane(json({ ...SAMPLE_WAITING, items: [reserved] }))).draw();
+  assert.deepEqual(reservedRowIds(only), ['waiting-none-calling', 'waiting-reserved-heading', 'waiting-row-S-0021']);
+  // An andon from before the change still calls it: it stays with what calls you, marked Reserved.
+  const before = (await waitingPane(json({ ...SAMPLE_WAITING, items: [{ ...reserved, call: true }] }))).draw();
+  assert.deepEqual(reservedRowIds(before), ['waiting-row-S-0021'], '呼んでいる予約済みの行を呼んでいる行から外した');
+  assert.ok(byId(before, 'waiting-reserved-mark-S-0021'), '呼んでいる予約済みの行に印が無い');
+});
+
+await check('kanban-board: call が偽の予約済みのマージは琥珀の Merge でなく「Reserved」の印にし、課題を先に並べない。同じ課題の呼んでいる待ちが勝ち、置いた待ちには勝つ（ADR-0068 決めたこと 13）', async () => {
+  const out = (items) => ({ code: 0, stdout: JSON.stringify({ version: 1, at: '2026-11-21T10:00:00Z', project: 'sample-site', slots: {}, items }), stderr: '' });
+  const reading = async (items) => {
+    const ns = await load(`${HOST}/kanban-board`, { window: () => ({ platform: 'linux' }), exec: async () => out(items) });
+    return fromMod(await ns.readWaiting('/cell/projects/sample-site', null));
+  };
+  const item = (kind, id, call, extra = {}) => ({ kind, id, title: id, since: '2026-11-21T04:00:00Z', holds: [], call, ...extra });
+  const r = { reserved: RESERVED_AT };
+  assert.deepEqual(await reading([item('merge', 'S-0001', false, r), item('merge', 'S-0002', true, r), item('merge', 'S-0003', false, r), item('decision', 'S-0003', true),
+    item('decision', 'S-0004', false), item('merge', 'S-0004', false, r), item('merge', 'S-0005', false), item('decision', 'S-0006', false, r), item('reserved', 'S-0007', true)]),
+  new Map([['S-0001', 'reserved'], ['S-0002', 'merge'], ['S-0003', 'decision'], ['S-0004', 'reserved'], ['S-0005', 'later'], ['S-0006', 'later']]), '印の読み方');
+  const ui = recordingUi();
+  const ns = await load(`${HOST}/kanban-board`, { window: () => ({ platform: 'linux' }), theme: () => THEME,
+    focused: () => null, panes: () => [], spaces: () => [], agents: () => [], terminals: () => [], props: () => ({}) }, ui);
+  const b = new ns.default();
+  b.init({}, { focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { every() {}, after() {} }, spawn: () => {} });
+  b.where = { key: JSON.stringify([null, null]), cwd: null, on: null };
+  const ledger = ledgerOf('sample-site');
+  b.root = ledger.root; b.searched = true;
+  b.data = { ledgers: [ledger], tasks: TEN, columns: ledger.columns, unreadable: [] };
+  b.view = 'flow';
+  b.waits = new Map([['sample-site/S-0008', 'reserved']]);
+  const mark = byId(b.flowView(THEME), 'wb-wait-sample-site/S-0008');
+  assert.deepEqual(textOf(mark), ['Reserved'], '予約済みの印の名前');
+  assert.ok(!colors(mark).includes(AMBER), '予約済みの印を琥珀にした');
+  const top = (waits) => fromMod(ns.flowRows([ledger], TEN, waits).filter((x) => x.kind === 'task' && x.depth === 0).map((x) => x.task.id))[0];
+  const plainTop = top(new Map());
+  const other = TEN.find((x) => x.parent == null && x.id !== plainTop && x.status !== 'done');
+  assert.ok(other, '見本に先頭でない根の課題が無い（検査が何も見ていない）');
+  assert.equal(top(new Map([[other.key, 'merge']])), other.id, '呼んでいるマージの課題が先に来ない（予約済みを見る式が何も見ていない）');
+  assert.equal(top(new Map([[other.key, 'reserved']])), plainTop, '予約済みの課題が先に来た');
+});
+
+await check('inbox: call が偽の予約済みのマージは、件数の行にも灯りにも inbox.lamp の merge にも later にも数えない。予約していない呼ぶマージと並べても、数えるのはそれだけ（ADR-0068 決めたこと 13）', async () => {
+  const reserved = called('merge', 'S-0060', '2026-11-21T08:00:00Z', false, { reserved: RESERVED_AT });
+  const only = await inboxCell({ ...oneCell(), items: { 'sample-site': [reserved] } });
+  assert.equal((await only.look()).owed.length, 0, '予約済みのマージだけで件数の行が出た');
+  assert.deepEqual(lampOf(only.store), LAMP0, '予約済みのマージを数えた');
+  assert.equal(lit(only.store), null, '予約済みのマージだけで灯った');
+  const both = await inboxCell({ ...oneCell(), items: { 'sample-site': [reserved, CALLED[0], CALLED[3]] } });
+  await both.look();
+  assert.deepEqual(lampOf(both.store), { ...LAMP0, light: 'amber', merge: 1, later: 1 }, '予約済みのマージを merge か later に数えた');
+  assert.deepEqual(plain(textOf(byId(both.draw(), 'owed-cell/sample-site')).slice(0, 2)), ['sample-site', '1 to merge']);
+  // The same merge from an andon that still calls it is counted as before.
+  const before = await inboxCell({ ...oneCell(), items: { 'sample-site': [{ ...reserved, call: true }] } });
+  await before.look();
+  assert.deepEqual(lampOf(before.store), { ...LAMP0, light: 'amber', merge: 1 }, '呼ぶ予約済みのマージ（前の andon）を数えない');
+});
+
 if (failed) process.exit(1);

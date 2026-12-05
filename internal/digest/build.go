@@ -279,9 +279,15 @@ func Message(t *Text, in *Input, loc *Loc, url string) string {
 	}
 	count := []string{fmt.Sprintf("オーナーを待っているもの: %d 件（マージの依頼 %d・判断 %d・手作業 %d）",
 		len(in.Waiting.Items), counts["merge"], counts["decision"], counts["task"])}
+	reserved := 0
 	if !in.noCall {
 		listed, counts = nil, map[string]int{}
 		for _, it := range in.Waiting.Items {
+			if !it.Call && it.Reserved != nil {
+				// 予約済みのマージの依頼は置いてあるものと分けて数える（ADR-0068 決めたこと 13）
+				reserved++
+				continue
+			}
 			if !it.Call {
 				later++
 				continue
@@ -294,6 +300,9 @@ func Message(t *Text, in *Input, loc *Loc, url string) string {
 			fmt.Sprintf("置いてあるもの: %d 件", later)}
 		if later > 0 {
 			count[1] += "（全文に載せた）"
+		}
+		if reserved > 0 {
+			count = append(count, fmt.Sprintf("予約済み: %d 件（全文に載せた）", reserved))
 		}
 	}
 	var rows []string

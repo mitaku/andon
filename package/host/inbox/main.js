@@ -58,11 +58,14 @@ export const isCalling = (x) => (typeof x.call === "boolean" ? x.call : x.kind =
 // andon's refusal of a name it doesn't have (an older andon: "知らない", a newer one: "名前が変わった").
 const MISMATCH = /知らない|名前が変わった/;
 const VERSIONS_DIFFER = "the cell's andon and these host parts are different versions: reinstall the host parts";
-// Left for later: only what andon said doesn't call. An item without `call` is never left.
-const leftLater = (x) => x.call === false;
+// Left for later: only what andon said doesn't call. An item without `call` is never left. A merge the owner
+// has reserved (`reserved`) doesn't call either, but it isn't left for later: it isn't counted in `later`
+// (ADR-0068 decision 13).
+const leftLater = (x) => x.call === false && !x.reserved;
 
 // What `andon waiting list --json --project <slug>` printed, as [items, null] or [null, why it can't be
-// read]. Only `version`, `project` and each item's `kind`, `since` and `call` (when it is true or false) are read.
+// read]. Only `version`, `project` and each item's `kind`, `since`, `call` (when it is true or false) and
+// whether a merge has `reserved` are read.
 // Exit 2 with andon's "unknown" or "renamed" line: the cell's andon and these host parts are from different
 // versions (the arguments are fixed), and reinstalling the parts puts the cell's copy here (ADR-0053 decision 9).
 export function parseWaiting(r, project) {
@@ -81,7 +84,8 @@ export function parseWaiting(r, project) {
   if (out.project !== project) return [null, short(`andon waiting list answered for ${out.project}`)];
   if (!Array.isArray(out.items)) return [null, "andon waiting list printed no items"];
   return [out.items.map((x) => ({ kind: String(x?.kind ?? ""), since: String(x?.since ?? ""),
-    ...(typeof x?.call === "boolean" ? { call: x.call } : {}) })), null];
+    ...(typeof x?.call === "boolean" ? { call: x.call } : {}),
+    ...(x?.kind === "merge" && x?.reserved && typeof x.reserved === "object" ? { reserved: true } : {}) })), null];
 }
 
 // Whether what is put says the same, whenever it was put. Field by field: the App keeps its own order.
@@ -327,7 +331,9 @@ export default class Inbox extends View {
     const waits = (i) => i.section === "needs";
     // The projects with owner waits that call you: one line each, by project then machine. What is left
     // for later (`call` false) shows only in the waiting pane, counted in inbox.lamp's `later`
-    // (ADR-0062 decision 7). Without `call` (an older cell), hand work doesn't call (ADR-0043 decision 4).
+    // (ADR-0062 decision 7). A merge the owner has reserved (`call` false) shows only in the pane too, and
+    // isn't counted in `later` (ADR-0068 decision 13). Without `call` (an older cell), hand work doesn't call
+    // (ADR-0043 decision 4).
     const read = [...cosOf.values()].flatMap((p) => {
       const s = standing(p.machine, p.project);
       return s.mode === "read" ? [{ p, items: s.items.filter((x) => Object.hasOwn(ASKS, x.kind)) }] : [];
