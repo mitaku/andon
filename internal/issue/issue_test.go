@@ -800,6 +800,62 @@ func TestReviewRequestVariantsPlainReviewerIDs(t *testing.T) {
 	}
 }
 
+// review_request.previous（前回の commit）は、回の番号（<id>-rN の N）の大きいレビュアーの課題の commit を選び、
+// 番号が同じ（番号の無い課題どうし）なら updated の新しいほうを選ぶ。updated は古い回に kanban set を打っても進むので、
+// updated だけで選ぶと前回が古い回の commit にずれる。どの子課題を選ぶ元に入れるかは変えない（gate が数えない子課題も入る）。
+func TestReviewRequestPreviousByRound(t *testing.T) {
+	const c1, c2, c3 = "0000000000000000000000000000000000000002", "0000000000000000000000000000000000000003", other
+	type rev struct{ id, updated, commit, by string }
+	for _, c := range []struct {
+		name string
+		revs []rev
+		want string
+	}{
+		{"古い回の updated が新しい", []rev{{"T-0001-r1", "2026-11-07T00:00:00Z", c1, "terminal:t5"}, {"T-0001-r2", "2026-11-06T00:00:00Z", c2, "terminal:t5"}}, c2},
+		{"回の順と updated の順が同じ", []rev{{"T-0001-r1", "2026-11-05T00:00:00Z", c1, "terminal:t5"}, {"T-0001-r2", "2026-11-06T00:00:00Z", c2, "terminal:t5"}}, c2},
+		{"3回のうち真ん中の updated が一番新しい", []rev{{"T-0001-r1", "2026-11-05T00:00:00Z", c1, "terminal:t5"}, {"T-0001-r2", "2026-11-09T00:00:00Z", c2, "terminal:t5"}, {"T-0001-r3", "2026-11-06T00:00:00Z", c3, "terminal:t5"}}, c3},
+		{"番号の無い課題どうしは updated の新しいほう", []rev{{"T-0003", "2026-11-06T00:00:00Z", c2, "terminal:t5"}, {"T-0002", "2026-11-07T00:00:00Z", c1, "terminal:t5"}}, c1},
+		{"番号の無い課題より番号のある回", []rev{{"T-0001-r1", "2026-11-05T00:00:00Z", c2, "terminal:t5"}, {"T-0002", "2026-11-07T00:00:00Z", c1, "terminal:t5"}}, c2},
+		{"gate が数えない回も選ぶ元に入る", []rev{{"T-0001-r1", "2026-11-07T00:00:00Z", c1, "terminal:t5"}, {"T-0001-r2", "2026-11-06T00:00:00Z", c2, "terminal:t7"}}, c2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			list := []any{f.task}
+			log := ""
+			for _, r := range c.revs {
+				list = append(list, map[string]any{"id": r.id, "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": r.updated})
+				log += addedBy(t, r.by, r.id)
+				f.write("kanban/issues/"+r.id+"/library/findings.json", `{"commit": "`+r.commit+`", "findings": []}`)
+			}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js(list))
+			f.write("kanban/log.jsonl", log)
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			var out, errb bytes.Buffer
+			if rc := Main([]string{"review-request", "T-0001"}, strings.NewReader("## Report\n"), &out, &errb); rc != 0 {
+				t.Fatalf("rc=%d err=%q", rc, errb.String())
+			}
+			b, err := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r struct {
+				ReviewRequest *struct {
+					Round    int     `json:"round"`
+					Previous *string `json:"previous"`
+				} `json:"review_request"`
+			}
+			if err := json.Unmarshal(b, &r); err != nil || r.ReviewRequest == nil || r.ReviewRequest.Previous == nil {
+				t.Fatalf("report.json の review_request.previous を読めない: err=%v report=%s", err, b)
+			}
+			if got := *r.ReviewRequest.Previous; got != c.want {
+				t.Fatalf("previous = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
 func TestReviewRequestFollowsGateTier(t *testing.T) {
 	cases := []struct {
 		name   string

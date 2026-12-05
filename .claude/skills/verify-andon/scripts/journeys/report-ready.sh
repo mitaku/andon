@@ -246,10 +246,17 @@ mkdir -p "$tmp/project/kanban/issues/$rid2/library"
 echo '{"commit": "0000000000000000000000000000000000000002", "findings": [{"severity": "minor", "file": "internal/issue/issue.go", "line": 2}]}' \
   >"$tmp/project/kanban/issues/$rid2/library/findings.json"
 HC_TERMINAL_ID=tr "$kanban" start "$rid2" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid2" >/dev/null
+# 古い回（1 回目）に kanban set を打ち、updated を 2 回目より新しくする（時刻は DECK_NOW で先へ進める）。前回の commit は回の番号で選ぶので、
+# 3 回目の review_request.previous は 2 回目の commit のまま。updated で選ぶと 1 回目の commit にずれる
+DECK_NOW=2099-01-01T00:00:00Z HC_TERMINAL_ID=tc "$kanban" set "$rid" note=touched >/dev/null
 step "rr-variants: 前の回が minor だけのあと、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
   && jq -e '.review_request.round == 3' "$lib/report.json" >/dev/null \
   && ok "rr-variants: 前の回が minor だけなら、変種の行が無くても頼み直せる（review_request の回は 3）" \
   || fail "rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない"
+jq -e --arg u "$(HC_TERMINAL_ID=tc "$kanban" show "$rid" --json | jq -r '.issue.updated')" \
+  '.review_request.round == 3 and .review_request.previous == "0000000000000000000000000000000000000002" and $u == "2099-01-01T00:00:00Z"' "$lib/report.json" >/dev/null \
+  && ok "rr-variants: 古い回に kanban set を打って updated が新しくなっても、前回の commit は回の番号の大きい 2 回目のもの" \
+  || fail "rr-variants: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない（回の番号でなく updated で選んだ）"
 
 # rr-paths: 検証の地図を commit に持つ repo の1回目の review-request は、報告の ## Report に足した分岐の数の行と、1 から数までの
 # 分岐ごとの道（地図の細かい機能の名前か、理由つきの「打たない」）の行が無ければ書かずに断り、揃えば頼む。地図は別の worktree に
