@@ -78,6 +78,19 @@ case "$1" in
   test)
     printf '%s\n' "${PWD%/ws/.ghq/example.com/owner/andon}" >"$ISO_STATE/run"
     [ "${ISO_MODE:-}" = term ] && exit 0
+    if [ "${ISO_MODE:-}" = stuck ]; then
+      # 止められないプロセスを偽の /proc に置く。PID は pid_max（最大 4194304）を超えるので、本物のプロセスには当たらない。
+      # 環境の値だけがその回の置き場を指す。cmdline は、4194305 では開けず（無い）、4194306 では読んでも空（ファイルでない）
+      for p in 4194305 4194306; do
+        f=$ISO_STATE/proc/$p
+        mkdir -p "$f"
+        printf 'TMPDIR=%s\0' "$PWD/tests/.task-tmp" >"$f/environ"
+        printf '%s (stuck x) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n' "$p" >"$f/stat"
+        ln -s / "$f/cwd"
+      done
+      mkdir "$ISO_STATE/proc/4194306/cmdline"
+      exit 0
+    fi
     # 1つの探し方でしか見つからないように分ける（環境を空にする・作業フォルダを / にする）
     # cmdline だけが置き場を持つ: 出来事の形の 1 秒の sleep の loop
     env -i "$BASH" -c 'cd / && while :; do sleep 1; done' "$PWD/tests/leak-loop" </dev/null >/dev/null 2>&1 &
@@ -116,6 +129,43 @@ if [ "${#held[@]}" = 0 ]; then
   ok "探し方は、置き場の名前の頭だけが同じプロセスには当たらない"
 else
   ng "探し方が、置き場の名前の頭だけが同じプロセスに当たる:$held_desc"
+fi
+
+# 探してから信号を送るまでに PID が別のプロセスに使い回された形: tests/isolation の片付けの関数（「reap: ここから」から「ここまで」）を
+# 読み、探したときに控えた起動の時刻が今のプロセスと違えば送らず、同じなら送ることを見る
+reapdefs=$(sed -n '/^# reap: ここから/,/^# reap: ここまで/p' tests/isolation)
+if grep -q '^reap_signal()' <<<"$reapdefs" && grep -q '^reap_started()' <<<"$reapdefs"; then
+  eval "$reapdefs"
+  bash -c 'while :; do sleep 1; done' "$tmp/outside/victim" </dev/null >/dev/null 2>&1 &
+  victim=$!
+  reap_started "$victim"
+  started=$REPLY
+  if [[ "$started" =~ ^[0123456789]+$ ]]; then
+    reap_hits=("$victim")
+    reap_start=([$victim]=$((started + 1)))
+    reap_signal TERM
+    sleep 0.3
+    if kill -0 "$victim" 2>/dev/null; then
+      ok "片付けは、探したときと起動の時刻が違うプロセス（PID が使い回された形）に信号を送らない"
+    else
+      ng "片付けが、探したときと起動の時刻が違うプロセス（PID が使い回された形）に信号を送った"
+    fi
+    reap_start=([$victim]=$started)
+    reap_signal TERM
+    for i in $(seq 30); do
+      if ! kill -0 "$victim" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    if kill -0 "$victim" 2>/dev/null; then
+      ng "片付けが、探したときと起動の時刻が同じプロセスに信号を送らない（確かめの前提が崩れた）"
+    else
+      ok "片付けは、探したときと起動の時刻が同じプロセスには信号を送る"
+    fi
+  else
+    ng "片付けの関数 reap_started が起動の時刻を読めない（$started）"
+  fi
+else
+  ng "tests/isolation に片付けの関数（reap: ここから〜ここまで の間の reap_started・reap_signal）が無い"
 fi
 
 for mode in end term; do
@@ -222,6 +272,42 @@ if kill -0 "$control" 2>/dev/null; then
   ok "tests/isolation の片付けは、置き場の外のプロセス（この検査の loop）を止めない"
 else
   ng "tests/isolation の片付けが、置き場の外のプロセス（この検査の loop）を止めた"
+fi
+
+# 止められないプロセスが残る回: 偽の /proc（ISOLATION_REAP_PROC）に、cmdline を読めず環境の値だけがその回の置き場を指す、
+# 止められない PID を置く。片付けは cmdline を読めなくても環境の値で見つけ、10 秒で諦めて FAIL を出し、検査が通っていても 0 で終わらない
+st=$iso/state-stuck td=$iso/tmp-stuck
+mkdir -p "$st" "$td"
+rc=0
+ISO_MODE=stuck ISO_STATE=$st ISOLATION_REAP_PROC=$st/proc PATH="$iso/bin:$PATH" TMPDIR=$td bash "$isrc/tests/isolation" >"$st/log" 2>&1 || rc=$?
+run=$(cat "$st/run" 2>/dev/null || true)
+if grep -q 'atime が動かない' "$st/log"; then
+  echo "skip 止められないプロセスが残る回（atime が動かない置き場で、検査を回す段まで来ない）"
+elif [ ! -d "$st/proc/4194306/cmdline" ] || [ ! -f "$st/proc/4194305/environ" ] || [ -e "$st/proc/4194305/cmdline" ]; then
+  ng "偽の go test が止められないプロセスを偽の /proc に置かない: $(cat "$st/log")"
+else
+  if grep -qxF 'ok   番兵のファイルは読まれなかった' "$st/log" && [ "$rc" != 0 ]; then
+    ok "tests/isolation は、検査が通っても止められないプロセスが残れば 0 で終わらない（exit $rc）"
+  else
+    ng "tests/isolation が、止められないプロセスが残ったのに 0 で終わるか、検査を回し終えない（exit $rc）: $(cat "$st/log")"
+  fi
+  for c in "4194305:開けない" "4194306:読んでも空の"; do
+    if grep -qF "片付け: この回の一時の置き場を持つプロセスが残っていたので止める: pid ${c%%:*}" "$st/log"; then
+      ok "片付けは、cmdline を${c#*:}プロセスも、環境の値がその回の置き場を指せば見つける"
+    else
+      ng "片付けが、cmdline を${c#*:}プロセスを、環境の値がその回の置き場を指しても見つけない: $(cat "$st/log")"
+    fi
+  done
+  if grep -qxF 'FAIL 片付け: この回の一時の置き場を持つプロセスを10秒で止められなかった: 4194305 4194306' "$st/log"; then
+    ok "片付けは、止められないプロセスを 10 秒で諦めて FAIL の行に出す"
+  else
+    ng "片付けが、止められないプロセスを FAIL の行に出さない: $(cat "$st/log")"
+  fi
+  if [ -n "$run" ] && [ ! -e "$run" ]; then
+    ok "片付けは、止められないプロセスが残っても一時の置き場を消す"
+  else
+    ng "片付けが、止められないプロセスが残ったときに一時の置き場を消さない（控え: $run）"
+  fi
 fi
 
 exit "$fail"

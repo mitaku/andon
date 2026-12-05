@@ -27,8 +27,7 @@ underneath() {
     p=${p#/proc/}
     [ "$p" != "$$" ] || continue
     local -a args=() envs=()
-    mapfile -d '' -t args 2>/dev/null <"/proc/$p/cmdline" || continue
-    [ "${#args[@]}" -gt 0 ] || continue
+    mapfile -d '' -t args 2>/dev/null <"/proc/$p/cmdline" || args=()
     mapfile -d '' -t envs 2>/dev/null <"/proc/$p/environ" || envs=()
     w=$(readlink "/proc/$p/cwd" 2>/dev/null || true)
     hit=''

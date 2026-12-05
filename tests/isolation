@@ -28,31 +28,63 @@ set -euo pipefail
 # 片付けでは、置き場を消す前に、その回が起動して残ったプロセスを止める（reap）。検査が裏に起動したプロセスと、TERM・HUP で止められた
 # ときの前台の子（go test・run-tests.sh とその検査）は、この台本が終わると親が init に替わって残り、消えた置き場を見ながら回り続ける。
 # 止めるのは、その回の一時の置き場を cmdline・作業フォルダ・環境の値に持つプロセスだけで、自分と先祖は除く（セルのほかのプロセスは止めない）。
-# TERM を5秒送っても止まらなければ KILL を送り、10秒で諦めて残ったものを出す。止めたものは stderr に1行ずつ出す（残したことに気づくように）。
-# 探すのは /proc で、pgrep -f は使わない（自分の台本にも当たる）
+# TERM を5秒送っても止まらなければ KILL を送り、10秒で諦めて残ったものを出し、終了コードを 0 にしない。止めたものは stderr に1行ずつ出す
+# （残したことに気づくように）。信号は、探したときと起動の時刻が同じプロセスにだけ送る（探してから送るまでに PID が別のプロセスに
+# 使い回されたら送らない。bash には pidfd が無いので、時刻を読んでから送るまでの間は残る）。
+# 探すのは /proc で、pgrep -f は使わない（自分の台本にも当たる）。ISOLATION_REAP_PROC は探す置き場を替える（tests/isolation-reap.sh が
+# 止められないプロセスを偽の置き場に置くためだけに使う）。
+# reap: ここから（tests/isolation-reap.sh がこの間を読んで、PID の使い回しを確かめる）
+reap_proc=${ISOLATION_REAP_PROC:-/proc}
 reap_hits=()
 reap_keep=()
-# reap_scan <置き場>...: 置き場を持つ pid を reap_hits に入れる。子のシェルを作らない（子のシェルの cmdline は自分と同じで、置き場に当たる）
+declare -A reap_start=()
+# reap_started <pid>: 起動の時刻（stat の 22 番目の欄）を REPLY に入れる。読めなければ空。comm は空白と括弧を含みうるので、
+# 最後の ") " の後ろから数える。子のシェルを作らない
+reap_started() {
+  local s=''
+  local -a f=()
+  REPLY=''
+  read -r s 2>/dev/null <"$reap_proc/$1/stat" || [ -n "$s" ] || return 0
+  s=${s##*) }
+  read -r -a f <<<"$s"
+  REPLY=${f[19]:-}
+}
+# reap_scan <置き場>...: 置き場を持つ pid を reap_hits に入れ、起動の時刻を reap_start に控える。子のシェルを作らない（子のシェルの
+# cmdline は自分と同じで、置き場に当たる）。cmdline・環境・作業フォルダのどれかが読めなくても、読めたもので照らす
 reap_scan() {
   local p w s d hit
   local -A cwd=()
   reap_hits=()
-  while read -r p w; do cwd[${p#/proc/}]=$w; done < <(find /proc -mindepth 2 -maxdepth 2 -name cwd -printf '%h %l\n' 2>/dev/null || true)
-  for p in /proc/[0-9]*; do
-    p=${p#/proc/}
+  while read -r p w; do cwd[${p##*/}]=$w; done < <(find "$reap_proc" -mindepth 2 -maxdepth 2 -name cwd -printf '%h %l\n' 2>/dev/null || true)
+  for p in "$reap_proc"/[0-9]*; do
+    p=${p##*/}
     [[ " ${reap_keep[*]} " == *" $p "* ]] && continue
     local -a args=() envs=()
-    mapfile -d '' -t args 2>/dev/null <"/proc/$p/cmdline" || continue
-    [ "${#args[@]}" -gt 0 ] || continue # 終わったプロセス（zombie）とカーネルのもの
-    mapfile -d '' -t envs 2>/dev/null <"/proc/$p/environ" || envs=()
+    mapfile -d '' -t args 2>/dev/null <"$reap_proc/$p/cmdline" || args=()
+    mapfile -d '' -t envs 2>/dev/null <"$reap_proc/$p/environ" || envs=()
     hit=''
     for s in "${args[@]}" "${envs[@]}" "${cwd[$p]:-}"; do
-      for d in "$@"; do [[ "$s" == *"$d"/* || "$s" == *"$d" ]] && { hit=1; break 2; }; done
+      for d in "$@"; do
+        if [[ "$s" == *"$d"/* || "$s" == *"$d" ]]; then hit=1; break 2; fi
+      done
     done
-    [ -z "$hit" ] || reap_hits+=("$p")
+    [ -n "$hit" ] || continue
+    reap_started "$p"
+    [ -n "$REPLY" ] || continue # 探す間に終わった
+    reap_hits+=("$p")
+    reap_start[$p]=$REPLY
   done
 }
-# reap <置き場>: その回の一時の置き場を持つプロセスを止める
+# reap_signal <信号>: reap_hits のうち、探したときと起動の時刻が同じプロセスにだけ信号を送る
+reap_signal() {
+  local p
+  for p in "${reap_hits[@]}"; do
+    reap_started "$p"
+    if [ -n "$REPLY" ] && [ "$REPLY" = "${reap_start[$p]:-}" ]; then kill "-$1" "$p" 2>/dev/null || true; fi
+  done
+}
+# reap: ここまで
+# reap <置き場>: その回の一時の置き場を持つプロセスを止める。10秒で止めきれなければ 1 を返す
 reap() {
   local dir=$1 abs p q k v n=0 a
   local -a dirs=("$dir")
@@ -70,18 +102,26 @@ reap() {
   while reap_scan "${dirs[@]}"; [ "${#reap_hits[@]}" -gt 0 ]; do
     if [ "$n" = 0 ]; then
       for p in "${reap_hits[@]}"; do
-        a=$(tr '\0' ' ' 2>/dev/null <"/proc/$p/cmdline" || true)
+        a=$(tr '\0' ' ' 2>/dev/null <"$reap_proc/$p/cmdline" || true)
         echo "片付け: この回の一時の置き場を持つプロセスが残っていたので止める: pid $p ${a:0:200}" >&2
       done
     fi
     n=$((n + 1))
     if [ "$n" -gt 100 ]; then
       echo "FAIL 片付け: この回の一時の置き場を持つプロセスを10秒で止められなかった: ${reap_hits[*]}" >&2
-      return 0
+      return 1
     fi
-    if [ "$n" -le 50 ]; then kill -TERM "${reap_hits[@]}" 2>/dev/null || true; else kill -KILL "${reap_hits[@]}" 2>/dev/null || true; fi
+    if [ "$n" -le 50 ]; then reap_signal TERM; else reap_signal KILL; fi
     sleep 0.1
   done
+}
+# 片付けの trap（finish $?）。止めきれないプロセスが残ったら、検査が通っていても 0 で終わらない
+finish() {
+  local rc=$1
+  reap "$tmp" || { [ "$rc" != 0 ] || rc=1; }
+  chmod -R u+w "$tmp" 2>/dev/null || true
+  rm -rf "$tmp"
+  exit "$rc"
 }
 if [ "${1:-}" = --in-copy ]; then
   tmp=${2:-}
@@ -93,12 +133,12 @@ if [ "${1:-}" = --in-copy ]; then
     echo "FAIL --in-copy は、写す段が作った一時の置き場の中の tests/isolation からだけ打てる（手では打たない）" >&2
     exit 2
   fi
-  trap 'reap "$tmp" || true; chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+  trap 'finish $?' EXIT
   . "$tmp/tools" # 写す段が決めた道具の置き場（path・gocache・gomodcache）
 else
   src=$(cd "$(dirname "$0")/.." && pwd)
   tmp=$(mktemp -d)
-  trap 'reap "$tmp" || true; chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+  trap 'finish $?' EXIT
 
   # 道具は本物の置き場のまま使う（HOME を替える前に決める。go と node のキャッシュは番兵の外）。
   # mise があれば mise which を先に聞く。command -v が返すのは shim のことがあり、shim は番兵の HOME へ道具を入れ直す
