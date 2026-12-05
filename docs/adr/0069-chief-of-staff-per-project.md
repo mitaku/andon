@@ -116,8 +116,10 @@
    理由: プロジェクトが2つあるセルで起きるのは、同じ memory の二重の適用ではない。あとから適用する kanban が丸ごと止まり、`collect` からやり直しになることである（事実 12）。ルーチンの例はどの kanban も同じ時刻に回る（事実 11）ので、memory がある日は毎回起きる。先に適用した kanban が仕分けを済ませた memory は、あとの kanban が仕分ける必要が無い。その判定だけを飛ばせば、やり直しが要らなくなる。memory を拾う kanban を1つに絞る形は、その kanban がトリアージを回さないと memory が誰にも仕分けられずに残るので、採らない。
    細部:
    - 飛ばすのは、判定の key が `kind: memory` で、今の置き場に、同じ出どころ（ファイルの名前から作る `from`）の memory が無いものである。
+     訂正（2026-12-05。実装と照らして直した）: 消えたかは `from` でなく、ファイルの名前で照らす。`from` はファイルの名前の使えない字を `-` に替えて作るので、`a b.md` と `a-b.md` のような別のファイルが同じ `from` になる。`apply` が飛ばすのは、判定の key が `collect` の出力（`items.json`）の項目にあり、その項目の `file`（置き場のファイルの名前）が今の置き場に無いものである。`from` は、key とその項目が合うかを確かめるのに使う。`file` を持たない項目と、置き場がフォルダとして無いときは飛ばさない（`internal/triage/apply.go` の `skipGoneMemory`。細かい条件は [contract.md](../contract.md) §15 の「トリアージの読み方」）。
    - 同じ名前のファイルが在って中身が違うとき（`collect` のあとに書き換わった）は、今までどおり何も書かずに止まる。
    - 飛ばした判定では、課題を足さず、閉じず、記録の項目にも入れない。記録と、適用のあとの要約に、飛ばした key の一覧を「ほかのトリアージが先に仕分けた memory」として残す。記録の形に欄を足すので、`schema/` と [contract.md](../contract.md) も直す。
+     訂正（2026-12-05。実装と照らして直した）: トリアージの記録（`library/triage/*.json`）には `schema/` の schema が無い。記録の形の直しは [contract.md](../contract.md) だけで、欄 `memory_skipped` は §15 の「トリアージの読み方」に書いた。
    - `--dry-run` も同じに飛ばし、飛ばした key を出す。
    - 飛ばした結果、適用する判定が 0 件になっても、`apply` は通る。
    - 飛ばした memory の key を理由に引いているほかの判定（「memory の仕分けに任せた」で閉じた `remember` など）は、そのまま適用する。その memory は、先に適用した kanban が仕分けている。
@@ -244,6 +246,7 @@
 
 - S1. `andon project create` が接頭字の重なりを断る。`internal/create`、Usage と [commands.md](../commands.md)、[operate.md](../operate.md) §8。受け入れ条件 1〜4。依存なし。
 - S2. `andon triage apply` が、消えた memory の判定を飛ばす。`internal/triage`、記録の形（`schema/` と [contract.md](../contract.md)）、トリアージの skill の `memory` の項目の説明、検証の skill の機能の地図。受け入れ条件 5・6 と、8 のうち skill の分。依存なし。
+  訂正（2026-12-05）: 記録の形の直しは [contract.md](../contract.md) だけである。トリアージの記録に `schema/` の schema は無い（決めたこと 4 の細部の訂正）。
 - S3. `package/settings.json` の deny に根の `.claude/rules/` を足し、`tests/package.sh` の節で守る。Chief of Staff の skill に、根の `.claude/` とプロジェクトの `.claude/` の書き分けと commit の打ち方を足す。[ADR-0005](0005-cell-repo.md) 決めたこと 6 の細部に1行足す。受け入れ条件 7 と、8 のうち Chief of Staff の skill の分。依存なし。
 - S4. [operate.md](../operate.md) に、セルに1つのものとプロジェクトごとのものの表と 5 つの段落を書く。受け入れ条件 8 の残り。S1・S2・S3 のあと。
 - S5. 観察。価値の仮説を見る。S4 のあと。
