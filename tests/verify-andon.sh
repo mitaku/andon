@@ -2813,17 +2813,19 @@ EOF
     && grep -qF 'FAIL rr-acceptance' <<<"$jout" && grep -qF 'FAIL rr-ready:' <<<"$jout" \
     || die "report-ready: issue submit と issue gate を知らない andon で、rr-ready-refuse・rr-ready-report・rr-acceptance・rr-ready が落ちない（$jrc）: $jout"
   # 1回目の review-request に反論の段の行を求めない andon を真似る: 渡された報告の ## Report の直後に行を差し込んでから頼むので、
-  # 確かめが通り、行の無い報告でも頼めてしまう（report.json を書くか、別の理由で断る）
+  # 確かめが通り、行の無い報告でも頼めてしまう。道は本物の /opt/andon の条件表で差分のレベルを決めるので、後ろの偽の andon と同じに
+  # repo の package/ を渡す（渡さないと /opt/andon の無い CI では別の理由で断り、通ったことを照らせない）
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
+export ANDON_HOME="$root/package"
 if [ "\$1 \$2" = "issue review-request" ]; then
   shift 2; sed '/^## Report\$/a 反論: 自分で。疑い 0 件。' | "$andon" issue review-request "\$@"; exit
 fi
 exec "$andon" "\$@"
 EOF
   sj report-ready
-  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-rebuttal' <<<"$jout" \
-    || die "report-ready: 1回目の review-request に反論の段の行を求めない andon で、rr-rebuttal が落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-rebuttal: 報告の ## Report に反論の段の行が無いのに review-request が通った' <<<"$jout" \
+    || die "report-ready: 1回目の review-request に反論の段の行を求めない andon で、反論の段の行の無い報告が通らないか、rr-rebuttal が落ちない（$jrc）: $jout"
   # 前の回に major が返ったあとの頼み直しに変種の行を求めない andon を真似る: 渡された報告の ## Report の直後に、1 回目のレビュアーの
   # 課題（<id>-r1）を名指す行を差し込んでから頼むので、行の無い報告でも頼めてしまう。
   # 道は本物の /opt/andon の条件表で差分のレベルを決める。CI には /opt/andon が無いので、この3つの偽の andon は repo の package/ を渡す
