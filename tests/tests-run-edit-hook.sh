@@ -279,4 +279,119 @@ for i in $(seq 100); do [ -n "$(readlink "/proc/${holders[-1]}/fd/10" 2>/dev/nul
 pass "台本を持たない bash（bash -c）が worktree のファイルを exec 10< で開いている" "$tmp/none.lock" Edit "$tmp/wt/AGENTS.md"
 stop
 
+# tests/isolation を直に回す回。写す段は本体の台本で走るので断り、写し終えて写しの中の台本へ移ったあと（十数分の検査の間）は通す。
+# この repo の tests/isolation を偽の repo（tests/isolation と偽の tests/lib/run-tests.sh だけ）に置き、偽の mise・go・kanban で回す。
+# 偽の kanban は写す段の途中（番兵の kanban を作る所）で止まり、偽の run-tests.sh は検査を回す段で止まる。止まった所でフックに当てる。
+# 一時の置き場が作業ツリーの外の回と、中の回（写しも作業ツリーの中の、自分の .git を持つ入れ子の repo になる）の2つ
+want=tests/isolation
+iso=$tmp/iso
+isrc=$iso/src
+mkdir -p "$iso/bin" "$isrc/tests/lib"
+cp tests/isolation "$isrc/tests/isolation"
+cat >"$isrc/tests/lib/run-tests.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$ISO_STATE/args"
+: >"$ISO_STATE/testing"
+for i in $(seq 600); do [ -e "$ISO_STATE/go-on" ] && exit 0; sleep 0.1; done
+exit 1
+EOF
+git -C "$isrc" init -q
+git -C "$isrc" add -A
+git -C "$isrc" -c user.name=t -c user.email=t@example.com commit -qm base
+printf '#!/usr/bin/env bash\ncase "$1" in env) echo /nonexistent ;; esac\nexit 0\n' >"$iso/bin/go"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "which go" ] || exit 1\necho "$(dirname "$0")/go"\n' >"$iso/bin/mise"
+cat >"$iso/bin/kanban" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = init ] || exit 0
+: >"$ISO_STATE/copying"
+for i in $(seq 600); do [ -e "$ISO_STATE/copied" ] && exit 0; sleep 0.1; done
+exit 1
+EOF
+chmod +x "$iso/bin/go" "$iso/bin/mise" "$iso/bin/kanban"
+# waitfor <ファイル> <pid>: ファイルができるまで待つ。先にプロセスが終わるか、30 秒で 1
+waitfor() {
+  local i
+  for i in $(seq 300); do
+    [ -e "$1" ] && return 0
+    kill -0 "$2" 2>/dev/null || return 1
+    sleep 0.1
+  done
+  return 1
+}
+n=0
+for c in "外:$iso/tmp-out" "中:$isrc/.tmp"; do
+  n=$((n + 1))
+  where=${c%%:*} td=${c#*:} st=$iso/state-$n
+  mkdir -p "$td" "$st"
+  ISO_STATE=$st PATH="$iso/bin:$PATH" TMPDIR=$td bash "$isrc/tests/isolation" tests/x.sh >"$st/log" 2>&1 &
+  ipid=$!
+  holders+=("$ipid")
+  if ! waitfor "$st/copying" "$ipid"; then
+    ng "tests/isolation（一時の置き場は作業ツリーの$where）が写す段の途中の kanban まで来ない: $(cat "$st/log")"
+    stop
+    continue
+  fi
+  deny "tests/isolation が写している間（一時の置き場は作業ツリーの$where）の、本体の台本" "$tmp/none.lock" Edit "$isrc/tests/isolation"
+  deny "tests/isolation が写している間（一時の置き場は作業ツリーの$where）の、ほかのファイル" "$tmp/none.lock" Write "$isrc/AGENTS.md"
+  : >"$st/copied"
+  if ! waitfor "$st/testing" "$ipid"; then
+    wait "$ipid" 2>/dev/null || true
+    unset 'holders[-1]'
+    if grep -q 'atime が動かない' "$st/log"; then
+      echo "skip tests/isolation の写し終えたあと（一時の置き場は作業ツリーの$where。atime が動かない置き場で、検査を回す段まで来ない）"
+    else
+      ng "tests/isolation（一時の置き場は作業ツリーの$where）が写し終えたあと、検査を回す段まで来ない: $(cat "$st/log")"
+    fi
+    continue
+  fi
+  copies=("$td"/tmp.*/ws/.ghq/example.com/owner/andon)
+  pass "tests/isolation が写し終えて、写しの中の台本で検査を回している間（一時の置き場は作業ツリーの$where）の、本体の台本" "$tmp/none.lock" Edit "$isrc/tests/isolation"
+  pass "tests/isolation が写し終えて、写しの中の台本で検査を回している間（一時の置き場は作業ツリーの$where）の、ほかのファイル" "$tmp/none.lock" Write "$isrc/AGENTS.md"
+  # 通すのは、走る台本が写しの中へ移ったから（フックが見落としたからではない）。tests/isolation のプロセスは写しの中の台本を開いて走り、
+  # 写しの中への書き込みは断る（断る理由が名指すのは、写しの中で走る tests/isolation か偽の run-tests.sh のどちらか）
+  if [ "${#copies[@]}" = 1 ] && [ -d "${copies[0]}/.git" ]; then
+    if [ "$(readlink "/proc/$ipid/fd/255" 2>/dev/null || true)" = "$(cd "${copies[0]}" && pwd -P)/tests/isolation" ]; then
+      ok "tests/isolation のプロセスは、写し終えたあと写しの中の台本を開いて走る（一時の置き場は作業ツリーの$where）"
+    else
+      ng "tests/isolation のプロセスが、写し終えたあと写しの中の台本を開いて走らない（一時の置き場は作業ツリーの$where。fd 255: $(readlink "/proc/$ipid/fd/255" 2>/dev/null || true)）"
+    fi
+    want="台本 tests/"
+    deny "tests/isolation が写しの中の台本で検査を回している間（一時の置き場は作業ツリーの$where）の、写しの中の台本" "$tmp/none.lock" Edit "${copies[0]}/tests/isolation"
+    want=tests/isolation
+  else
+    ng "tests/isolation（一時の置き場は作業ツリーの$where）の repo の写しが1つに決まらない: ${copies[*]}"
+  fi
+  # 写しの中の台本へ移っても、渡した検査の名前は検査を回す段に届く
+  if [ "$(cat "$st/args" 2>/dev/null)" = tests/x.sh ]; then
+    ok "tests/isolation（一時の置き場は作業ツリーの$where）は写しの中の台本へ移っても、渡した検査（tests/x.sh）を検査を回す段へ渡す"
+  else
+    ng "tests/isolation（一時の置き場は作業ツリーの$where）が写しの中の台本へ移ったあと、渡した検査（tests/x.sh）を検査を回す段へ渡さない: $(cat "$st/args" 2>/dev/null)"
+  fi
+  : >"$st/go-on"
+  rc=0
+  wait "$ipid" || rc=$?
+  unset 'holders[-1]'
+  if [ "$rc" = 0 ] && grep -qxF 'ok   番兵のファイルは読まれなかった' "$st/log"; then
+    ok "tests/isolation（一時の置き場は作業ツリーの$where）は写しの中の台本へ移っても、番兵の突き合わせまで回して 0 で終わる"
+  else
+    ng "tests/isolation（一時の置き場は作業ツリーの$where）が写しの中の台本へ移ったあと、番兵の突き合わせまで回して 0 で終わらない（exit $rc）: $(cat "$st/log")"
+  fi
+  left=$(ls -A "$td")
+  if [ -z "$left" ]; then
+    ok "tests/isolation（一時の置き場は作業ツリーの$where）は写しの中の台本へ移っても、終わりに一時の置き場を片付ける"
+  else
+    ng "tests/isolation（一時の置き場は作業ツリーの$where）が写しの中の台本へ移ったあと、一時の置き場を残した: $left"
+  fi
+done
+# --in-copy は写す段が作った置き場の中の台本からだけ受け、渡された置き場を消さない
+mkdir -p "$iso/victim/ws"
+: >"$iso/victim/tools"
+rc=0
+out=$(bash "$isrc/tests/isolation" --in-copy "$iso/victim" 2>&1) || rc=$?
+if [ "$rc" = 2 ] && grep -qF 'FAIL --in-copy は、写す段が作った一時の置き場の中の tests/isolation からだけ打てる' <<<"$out" && [ -f "$iso/victim/tools" ]; then
+  ok "tests/isolation --in-copy を写しの外の台本で打つと、渡された置き場を消さずに 2 で断る"
+else
+  ng "tests/isolation --in-copy を写しの外の台本で打つと、2 で断らないか、渡された置き場を消す（exit $rc）: $out"
+fi
+
 exit "$fail"
