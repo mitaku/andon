@@ -930,13 +930,18 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, error) {
 	taken := 0
 	var last *string
 	var lastRev *lastReview
-	lastAt, revRound, revAt := "", -1, ""
+	lastRound, lastAt, revRound, revAt := -1, "", -1, ""
 	counted := c.countedReviewers()
 	for _, t := range tasks {
 		if t.Str("parent") != c.id || !strings.HasSuffix(t.Str("profile"), "-review") {
 			continue
 		}
-		if _, n, ok := ledger.SplitRound(t.Str("id")); ok && n > taken {
+		// n は回の番号（<id>-rN の N）。番号の無い課題は 0
+		n := 0
+		if _, k, ok := ledger.SplitRound(t.Str("id")); ok {
+			n = k
+		}
+		if n > taken {
 			taken = n
 		}
 		if st := t.Str("status"); st == "todo" || st == "doing" {
@@ -958,22 +963,19 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, error) {
 			return 0, nil, nil, fail("commit %s のレビューはもうある（%s）。andon issue submit へ進む", head[:12], t.Str("id"))
 		}
 		seen[f.Commit] = true
-		if at := t.Str("updated"); last == nil || at >= lastAt {
+		// 前回の commit と前の回のレビューは、回の番号で選び、番号が同じ（番号の無い課題どうし）なら updated で選ぶ。
+		// updated は古いレビュアーの課題に kanban set を打っても進むので、updated だけで選ぶと前回が古い回にずれる
+		at := t.Str("updated")
+		if n > lastRound || (n == lastRound && at >= lastAt) {
 			commit := f.Commit
-			last, lastAt = &commit, at
+			last, lastRound, lastAt = &commit, n, at
 		}
 		// 前の回のレビューは、gate がレビューに数えるレビュアーの課題（counted）から選ぶ。数えない子課題（担当が自分で足した・
-		// 実装と同じブランド）の minor を前の回に選ぶと、gate が数える前の回の major の変種を求めずに通す。
-		// 回の番号（<id>-rN の N）で選び、番号が同じ（番号の無い課題どうし）なら updated で選ぶ。
-		// updated は古いレビュアーの課題に kanban set を打っても進むので、updated だけで選ぶと前の回が古い回にずれる
+		// 実装と同じブランド）の minor を前の回に選ぶと、gate が数える前の回の major の変種を求めずに通す
 		if !counted(t) {
 			continue
 		}
-		n := 0
-		if _, k, ok := ledger.SplitRound(t.Str("id")); ok {
-			n = k
-		}
-		if at := t.Str("updated"); n > revRound || (n == revRound && at >= revAt) {
+		if n > revRound || (n == revRound && at >= revAt) {
 			revRound, revAt = n, at
 			lastRev = &lastReview{id: t.Str("id"), findings: f}
 		}

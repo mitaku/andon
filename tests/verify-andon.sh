@@ -2864,6 +2864,21 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない' <<<"$jout" \
     || die "report-ready: minor も直す重さに数える andon で、rr-variants が落ちない（照らす条件 rr-variants 3。$jrc）: $jout"
+  # 前回の commit を updated で選ぶ andon を真似る: 頼んだあと、report.json の previous を updated の一番新しい 1 回目の commit に書き換える
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+"$andon" "\$@"; rc=\$?
+if [ "\$1 \$2" = "issue review-request" ]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*/library/report.json; do
+    [ -e "\$f" ] && sed -i 's/"previous": "0000000000000000000000000000000000000002"/"previous": "0000000000000000000000000000000000000001"/' "\$f"
+  done
+fi
+exit \$rc
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない' <<<"$jout" \
+    || die "report-ready: 前回の commit を updated で選ぶ andon で、rr-variants が落ちない（照らす条件 rr-variants 4。$jrc）: $jout"
   # 送り先に届いた報告の URL を出さない andon を真似る: report の出力から URL の行を消す。行の頭の語は字をつないで作る
   # （そのまま書くと workflow_test.go の TestWorkflowTrayOnlyInTrayJob に当たる）
   w=t; w+=ray
