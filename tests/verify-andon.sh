@@ -1607,6 +1607,32 @@ EOF
   ok "verify-andon: wl-cos-session は、session がセッションの記録と端末のラベルに合うときだけ ok で、確かめる起動が無ければ ok にしない"
 
   scene
+  # wl-terminal: 起動した端末のうち動いているものが課題のラベル issue= を持つ。hc get の終了コード 3（not_found）だけを片付いた端末と読み、
+  # ほかの失敗と JSON の object でない答えは未確認にする。今当たっている beef02（00:10 から）の起動 tbeef02（V-0002）を読む
+  cp "$c/bin/hc" "$c/hc.keep"; cp "$lib/launches.jsonl" "$lib/launches.ok"
+  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tbeef02") cat "%s/twl.json" 2>/dev/null || exit 3 ;;\n"get tbad") exit 1 ;;\n"get tjunk") echo junk ;;\n"get tempty") exit 0 ;;\n"get tarray") echo "[]" ;;\n"get "*) exit 3 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
+  wllabel() { jq -cn --arg i "$1" '{state: "live", labels: {issue: $i, role: "worker"}}' >"$c/twl.json"; }
+  wllabel V-0002; journey worker-launch
+  [ "$jrc" = 0 ] && grep -qF 'ok   wl-terminal' <<<"$jout" || die "wl-terminal: 動いている端末のラベルが課題と合うのに ok でない（$jrc）: $jout"
+  wllabel V-0099; journey worker-launch
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-terminal: tbeef02 のラベル issue= が V-0002 でない' <<<"$jout" && ! grep -q '^ok   wl-terminal' <<<"$jout" \
+    || die "wl-terminal: 動いている端末のラベル issue= が違うのに落ちない（照らす条件 wl-terminal 1。$jrc）: $jout"
+  # 片付いた（not_found）端末は落ちとしない
+  rm -f "$c/twl.json"; journey worker-launch
+  [ "$jrc" = 0 ] && grep -qF 'tbeef02（V-0002）は片付いている' <<<"$jout" && grep -qF 'ok   wl-terminal' <<<"$jout" \
+    || die "wl-terminal: 片付いた（not_found）端末で ok でない（$jrc）: $jout"
+  # not_found（終了コード 3）でない hc get の失敗と、JSON の object でない答え（JSON でない字・空・配列）は、片付いた端末と数えない。ほかの端末が合っていても未確認
+  wllabel V-0002
+  for bad in tbad tjunk tempty tarray; do
+    { cat "$lib/launches.ok"; launch 2026-01-01T00:13:00Z beef02 | jq -c --arg t "$bad" '.terminal = $t | .launch = "start"'; } >"$lib/launches.jsonl"
+    journey worker-launch
+    grep -qF 'note wl-terminal: 端末が読めない起動がある' <<<"$jout" && grep -qF "（$bad）" <<<"$jout" && ! grep -q '^ok   wl-terminal' <<<"$jout" \
+      || die "wl-terminal: 読めない端末（$bad）があるのに ok にする（照らす条件 wl-terminal 2。$jrc）: $jout"
+  done
+  mv "$lib/launches.ok" "$lib/launches.jsonl"; rm -f "$c/twl.json"; mv "$c/hc.keep" "$c/bin/hc"
+  ok "verify-andon: wl-terminal は、hc get の not_found だけを片付いた端末と読み、ほかの失敗と JSON の object でない答えでは ok にしない"
+
+  scene
   # dn-signal: release は通知の detail でだけ言う。届けた記録は detail を持たず、信号の記録（signals.json）は今の状態なので証拠にしない。
   # 今当たっている beef02 の間（00:10 から）を読む。届けた通知 00:12 があるので、dn-delivered は 0 で終わる
   sha=0123456789abcdef0123456789abcdef01234567 d=$c/state/andon/dispatcher
@@ -3675,7 +3701,7 @@ ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_dep
 rr_record rr_report rr_stacked
 rt_collect rt_later rt_not_cos rt_old_owner rt_patterns
 tr_call tr_collect tr_later tr_not_cos tr_old_shape
-wl_review_brief wl_terminal
+wl_review_brief
 '
   # allow_of: 検査のシェル（stdin）の控えの名前を1行1つで出す。控えが無ければ何も出さない
   allow_of() { sed -n "/^  hits_allow='\$/,/^'\$/p" | grep -E '^[a-z0-9 _]+$' | tr ' _' '\n-' | grep . || true; }
