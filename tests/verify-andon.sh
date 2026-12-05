@@ -1311,6 +1311,81 @@ EOF
   [ "$jrc" = 0 ] && ! grep -q '^ok   ot-trace-codex' <<<"$jout" && grep -qF 'note ot-trace-codex: 当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン' <<<"$jout" \
     || die "ot-trace-codex: 一時のスレッドのターンしか無い記録で、note にせず ok か FAIL にする（$jrc）: $jout"
   rm -rf "$tkb/issues/T-0001-r1" "$to/T-0001-r1" "$c/tjson"
+  # ot-codex: Codex の担当 T-0003（当てたあとの 00:03:00 に codex で起動）の置き場の記録のうち、起動より後で次に当てた時刻より前の時刻を持ち、
+  # resource に andon.issue・andon.role のある行だけを数える。user.email と codex.tool_result の output は、数えない行も含めてファイルの全部を見る。
+  # 表の行の条件を 1 つずつ崩した記録では ok にしない
+  mkdir -p "$tkb/issues/T-0003/library" "$to/T-0003"
+  echo '{"at": "2026-01-01T00:03:00Z", "role": "worker", "profile": "codex", "issue": "T-0003"}' >"$tkb/issues/T-0003/library/launches.jsonl"
+  cxa='[{"key": "andon.issue", "value": {"stringValue": "T-0003"}}, {"key": "andon.role", "value": {"stringValue": "worker"}}]'
+  cxt() { # cxt <時刻（JSON の値）> [<resource の属性>] [<span の属性>]: Codex の traces.jsonl の行
+    jq -cn --argjson t "$1" --argjson a "${2:-$cxa}" --argjson r "${3:-[]}" '{resourceSpans: [{resource: {attributes: $a}, scopeSpans: [{spans: [{traceId: "c", spanId: "c1", name: "session_task.turn", startTimeUnixNano: $t, attributes: $r}]}]}]}'
+  }
+  cxg() { # cxg <時刻（JSON の値）> [<ログの属性>]: Codex の logs.jsonl の行（Codex のログは timeUnixNano を "0" で送り、時刻は observedTimeUnixNano にだけある）
+    jq -cn --argjson t "$1" --argjson a "$cxa" --argjson r "${2:-[]}" '{resourceLogs: [{resource: {attributes: $a}, scopeLogs: [{logRecords: [{timeUnixNano: "0", observedTimeUnixNano: $t, attributes: $r}]}]}]}'
+  }
+  cxt '"1767225840000000000"' >"$to/T-0003/traces.jsonl"; rm -f "$to/T-0003/logs.jsonl"
+  journey otel
+  grep -qF 'ok   ot-codex: 当てたあとに Codex で起動した課題の記録 1 本が課題に結ばれ' <<<"$jout" || die "otel: 起動より後の記録だけの Codex の課題で ot-codex を ok にしない（$jrc）: $jout"
+  # 前の起動の記録だけ（起動より前の文字列の時刻と、起動と同じ秒の数の時刻）
+  { cxt '"1767225720000000000"'; cxt 1767225780500000000; } >"$to/T-0003/traces.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 't/T-0003: Codex の traces.jsonl の、起動（2026-01-01T00:03:00Z）より後で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 2・' <<<"$jout" \
+    || die "otel: 前の起動の記録だけの Codex の課題で、ot-codex を ok にする（照らす条件 ot-codex 1。$jrc）: $jout"
+  # 前に当てた commit c0ffee（00:00〜00:30）を検証する: 次に当てた 00:30 より後の時刻だけの記録は数えない
+  # （traces は文字列の 00:40:00、logs は次に当てた時刻と同じ秒の数の 00:30:00.5 を observedTimeUnixNano にだけ持つ）
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  cxt '"1767228000000000000"' >"$to/T-0003/traces.jsonl"; cxg 1767227400500000000 >"$to/T-0003/logs.jsonl"
+  VERIFY_COMMIT=c0ffee journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" \
+    && grep -qF 't/T-0003: Codex の traces.jsonl の、起動（2026-01-01T00:03:00Z）より後で次に当てた時刻より前で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 0・次に当てた時刻（2026-01-01T00:30:00Z）より後の行 1・' <<<"$jout" \
+    && grep -qF 't/T-0003: Codex の logs.jsonl の、起動（2026-01-01T00:03:00Z）より後で次に当てた時刻より前で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 0・次に当てた時刻（2026-01-01T00:30:00Z）より後の行 1・' <<<"$jout" \
+    || die "otel: 次に当てたあとの記録だけの Codex の課題で、ot-codex を ok にする（照らす条件 ot-codex 2。$jrc）: $jout"
+  # 同じ間の記録（logs の 00:04:00）は、上の端があっても数える
+  cxg '"1767225840000000000"' >"$to/T-0003/logs.jsonl"
+  VERIFY_COMMIT=c0ffee journey otel
+  grep -qF 'ok   ot-codex: 当てたあとに Codex で起動した課題の記録 1 本が課題に結ばれ' <<<"$jout" || die "otel: 前に当てた commit を検証するとき、その間の Codex の記録を数えない（$jrc）: $jout"
+  # 次に当てたあとの行の codex.tool_result の output も、数えない行として見逃さない
+  { cxg '"1767225840000000000"'; cxg '"1767228000000000000"' '[{"key": "event.name", "value": {"stringValue": "codex.tool_result"}}, {"key": "output", "value": {"stringValue": "x"}}]'; } >"$to/T-0003/logs.jsonl"
+  VERIFY_COMMIT=c0ffee journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'FAIL ot-codex:' <<<"$jout" && grep -qF 'T-0003/logs.jsonl に codex.tool_result の output が残っている' <<<"$jout" \
+    || die "otel: 次に当てたあとの行に codex.tool_result の output が残る Codex の課題で、ot-codex が落ちない（照らす条件 ot-codex 6。$jrc）: $jout"
+  echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
+  # 壊れた行（途中で切れた JSON・JSON でない字）の後ろの行も、数える行と同じく output を見る（壊れた行で読むのをやめて ok にしない）
+  cxo='[{"key": "event.name", "value": {"stringValue": "codex.tool_result"}}, {"key": "output", "value": {"stringValue": "x"}}]'
+  { echo '{"resourceLogs": [{"resource":'; cxg '"1767225840000000000"'; cxg '"1767225840000000000"' "$cxo"; } >"$to/T-0003/logs.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'T-0003/logs.jsonl に codex.tool_result の output が残っている' <<<"$jout" \
+    || die "otel: 途中で切れた行の後ろに codex.tool_result の output が残る Codex の課題で、ot-codex が落ちない（$jrc）: $jout"
+  rm -f "$to/T-0003/logs.jsonl"
+  { echo x; cxt '"1767225840000000000"' "$cxa" "$cxo"; } >"$to/T-0003/traces.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'T-0003/traces.jsonl に codex.tool_result の output が残っている' <<<"$jout" \
+    || die "otel: JSON でない行の後ろの span に codex.tool_result の output が残る Codex の課題で、ot-codex が落ちない（$jrc）: $jout"
+  # 次に当てた時刻が読めない（date が読めない字。x は軍用のタイムゾーンとして読めてしまう）ときは、上の端が決まらないので ot-codex も ot-records も確かめず、未確認の 3 で終える
+  cxt '"1767225840000000000"' >"$to/T-0003/traces.jsonl"
+  printf '{"commit": "beef03", "applied_at": "2026-01-01T00:40:00Z",\n "previous": [{"commit": "beef02", "applied_at": "not-a-time"}, {"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-codex' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'note ot-codex: 次に当てた時刻 not-a-time が読めない' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めない記録で、ot-codex か ot-records を ok にするか未確認の 3 で終わらない（$jrc）: $jout"
+  echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
+  rm -f "$to/T-0003/logs.jsonl"
+  # resource に andon.role が無い
+  cxt '"1767225840000000000"' '[{"key": "andon.issue", "value": {"stringValue": "T-0003"}}]' >"$to/T-0003/traces.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 't/T-0003: Codex の traces.jsonl の、起動（2026-01-01T00:03:00Z）より後で andon.issue・andon.role を持つ行 0・起動より前か同じ秒の行 0・次に当てた時刻（無し）より後の行 0・andon.issue か andon.role の無い行 1・' <<<"$jout" \
+    || die "otel: andon.role の無い記録だけの Codex の課題で、ot-codex を ok にする（照らす条件 ot-codex 3。$jrc）: $jout"
+  # 起動より前の行の user.email も、数えない行として見逃さない
+  { cxt '"1767225840000000000"'; cxt '"1767225720000000000"' "$cxa" '[{"key": "user.email", "value": {"stringValue": "someone@example.com"}}]'; } >"$to/T-0003/traces.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'FAIL ot-codex:' <<<"$jout" && grep -qF 'T-0003/traces.jsonl に user.email が残っている' <<<"$jout" \
+    || die "otel: 起動より前の行に user.email が残る Codex の課題で、ot-codex が落ちない（照らす条件 ot-codex 5。$jrc）: $jout"
+  # Claude Code のプロファイルで起動した課題の記録は、Codex の形でも数えない
+  cxt '"1767225840000000000"' >"$to/T-0003/traces.jsonl"
+  echo '{"at": "2026-01-01T00:03:00Z", "role": "worker", "profile": "claude", "issue": "T-0003"}' >"$tkb/issues/T-0003/library/launches.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'note ot-codex: 当てたあとに Codex で起動した課題の記録が無い' <<<"$jout" \
+    || die "otel: Claude Code のプロファイルで起動した課題の記録で、ot-codex を ok にする（照らす条件 ot-codex 4。$jrc）: $jout"
+  rm -rf "$tkb/issues/T-0003" "$to/T-0003"
   traw claude_code.llm_request >"$to/T-0001/traces.jsonl"; totlp T-0001 t -
   # ot-records は、起動（00:03:00）より後で andon.issue・andon.role を持つ claude_code.llm_request の span の行だけを数える。
   # 表の行の条件を 1 つずつ崩した記録（T-0001・T-0002 の両方に同じ崩れ）では ok にせず、FAIL にもせず、未確認の 3 で終わる
@@ -3520,7 +3595,7 @@ hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
 ms_breakdown ms_flow ms_question_later ms_readonly ms_table ms_tokens
-ot_applied ot_codex ot_listen ot_restart
+ot_applied ot_listen ot_restart
 ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_deploy ow_waiting
 rr_record rr_report rr_stacked
 rt_collect rt_later rt_not_cos rt_old_owner rt_patterns
