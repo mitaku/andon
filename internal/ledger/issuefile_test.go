@@ -80,3 +80,101 @@ func TestReadIssueFile(t *testing.T) {
 		t.Errorf("issues が symlink: %q %v", b, err)
 	}
 }
+
+// kanban の CLI は issue.yaml を一時のファイルからの rename で書く。Lstat と Open の間に通常のファイルへ置き換わっても、
+// symlink と取り違えずに新しい中身を読む。symlink に置き換わったら読まない。
+func TestReadIssueFileReplaced(t *testing.T) {
+	kanban := filepath.Join(t.TempDir(), "kanban")
+	file := filepath.Join(kanban, "issues", "S-0001", "issue.yaml")
+	outside := filepath.Join(t.TempDir(), "outside.yaml")
+	for _, p := range []string{file, outside} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(outside, []byte("title: 外の中身\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { beforeOpen = func(string) {} })
+	put := func(body string) {
+		t.Helper()
+		beforeOpen = func(string) {}
+		_ = os.Remove(file) // 前の場面が置いた symlink を通して外へ書かない
+		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put("title: 古い\n")
+	n := 0
+	beforeOpen = func(p string) {
+		n++
+		if n == 1 {
+			tmp := p + ".tmp"
+			if err := os.WriteFile(tmp, []byte("title: 新しい\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if b, err := ReadIssueFile(kanban, "S-0001"); err != nil || string(b) != "title: 新しい\n" {
+		t.Errorf("rename で置き換わった通常のファイル: %q %v（読み直さずに断った）", b, err)
+	}
+
+	put("title: 古い\n")
+	beforeOpen = func(p string) {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := ReadIssueFile(kanban, "S-0001"); !errors.Is(err, ErrLink) || b != nil {
+		t.Errorf("symlink に置き換わった: %q %v", b, err)
+	}
+
+	// 変種: フォルダに置き換わった（通常のファイルでないと断る）・消えた（無い課題と同じ）
+	for _, c := range []struct {
+		name string
+		swap func(p string) error
+		want error
+	}{
+		{"フォルダ", func(p string) error {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return os.Mkdir(p, 0o755)
+		}, ErrNotFile},
+		{"消えた", os.Remove, fs.ErrNotExist},
+	} {
+		put("title: 古い\n")
+		beforeOpen = func(p string) {
+			if err := c.swap(p); err != nil {
+				t.Fatal(err)
+			}
+			beforeOpen = func(string) {}
+		}
+		if b, err := ReadIssueFile(kanban, "S-0001"); !errors.Is(err, c.want) || b != nil {
+			t.Errorf("%sに置き換わった: %q %v, want %v", c.name, b, err, c.want)
+		}
+		_ = os.RemoveAll(file)
+	}
+
+	// 読むたびに別の通常のファイルへ置き換わり続ける: 際限なく読み直さず、symlink とも言わずに断る
+	put("title: 古い\n")
+	beforeOpen = func(p string) {
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, []byte("title: 次々\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := ReadIssueFile(kanban, "S-0001"); err == nil || errors.Is(err, ErrLink) || b != nil {
+		t.Errorf("置き換わり続ける通常のファイル: %q %v", b, err)
+	}
+}

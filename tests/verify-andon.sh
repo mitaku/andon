@@ -2701,6 +2701,27 @@ EOF
   ok "verify-andon: 問いを読めない同じ問いの課題で、問いを読めないと言わずに断る andon と、印を書いてから断る andon を真似ると、ow-broken-same は ok にならない"
 
   scene
+  # symlink の issue.yaml を辿って読む前の andon（waiting list の前に、symlink の issue.yaml を指す先の写しに置き換えてから本物を打つ）で、
+  # オーナー待ちの道を回す。今の andon では ow-symlink が ok になる
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-symlink' <<<"$jout")" = 1 ] || die "waiting: 今の andon で ow-symlink が ok にならない: $jout"
+  mkdir -p "$c/follow-link"
+  cat >"$c/follow-link/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \${2:-}" = "waiting list" ]; then
+  for f in "\$KANBAN_ROOT"/kanban/issues/*/issue.yaml; do
+    if [ -L "\$f" ]; then cp --remove-destination "\$(readlink -f "\$f")" "\$f"; fi
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  chmod +x "$c/follow-link/andon"
+  sjp "$c/follow-link" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-symlink:' <<<"$jout" && grep -qF '外を指す issue.yaml の中身を出したか、読めない課題として警告しない' <<<"$jout" \
+    || die "waiting: symlink の issue.yaml を辿って読む andon で ow-symlink が落ちない（照らす条件 ow-symlink 1。$jrc）: $jout"
+  ok "verify-andon: symlink の issue.yaml を辿って読む andon を真似ると、ow-symlink は ok にならない"
+
+  scene
   # ほかのトリアージが先に消した memory の判定で止まる前の andon（dry-run の出力に memory_skipped があれば、key が無いと言って断る）と、
   # 飛ばした key を記録に残さない andon（当てたあと記録の memory_skipped を消す）と、書き換わった memory の判定も通す andon
   # （key が無いと断ったら 0 で返す）で、トリアージの道を回す。今の andon では tr-memory-gone が ok になる

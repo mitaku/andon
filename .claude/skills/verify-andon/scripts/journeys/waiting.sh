@@ -63,6 +63,18 @@ jq -e --arg a "$a" --arg b "$b" '[.items[] | select(.kind == "decision" and .ans
 step "ow-waiting: andon waiting list を打つ（人が読む出力）" "$andon" waiting list \
   && grep -qF "$a" "$tmp/step.out" && ok "ow-waiting: 人が読む出力にも $a が出る" || fail "ow-waiting: 人が読む出力に $a が無い"
 
+# ow-symlink: issue.yaml が kanban の外を指す symlink の課題は、andon waiting list が中身を読まず、読めない課題として警告して数えない。
+# 外のファイルはオーナーの課題の形にしてあり、辿って読めばオーナー待ちの行に出る
+sl=$("$kanban" add "$run の外を指す issue.yaml の課題" --profile claude)
+slf=$tmp/project/kanban/issues/$sl/issue.yaml
+printf 'id: %s\ntitle: %s の外の中身\nstatus: todo\nwho: person\n' "$sl" "$run" >"$tmp/outside-issue.yaml"
+mv "$slf" "$tmp/symlink-own.yaml" && ln -s "$tmp/outside-issue.yaml" "$slf"
+step "ow-symlink: issue.yaml が外を指す課題 $sl のある kanban で andon waiting list --json を打つ" "$andon" waiting list --json
+! grep -qF "$run の外の中身" "$tmp/step.out" && grep -qF "$sl の issue.yaml が読めない（数えない）" "$tmp/step.out" && grep -qF "\"$a\"" "$tmp/step.out" \
+  && ok "ow-symlink: 外を指す issue.yaml の課題 $sl を読まずに警告し、ほかのオーナーの課題 $a は出る" \
+  || fail "ow-symlink: 外を指す issue.yaml の中身を出したか、読めない課題として警告しない"
+rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" && "$kanban" done "$sl" >/dev/null || fail "ow-symlink: 課題 $sl を片付けられない"
+
 # ow-old-name: 名前を変える前の andon waiting --json（古いホストの部品が打つ形）は、新しい名前を1行で言って終了コード 2 で終わり、何も出さない
 rc=0; step "ow-old-name: 古い名前 andon waiting --json を打つ" "$andon" waiting --json || rc=$?
 [ "$rc" = 2 ] && [ "$(wc -l <"$tmp/step.out")" = 1 ] && grep -qF 'andon waiting list に名前が変わった' "$tmp/step.out" \

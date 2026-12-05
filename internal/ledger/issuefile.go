@@ -36,6 +36,23 @@ func ReadIssueFile(kanban, name string) ([]byte, error) {
 			return nil, &fs.PathError{Op: "read", Path: p, Err: ErrLink}
 		}
 	}
+	// kanban の CLI は issue.yaml を rename で書くので、Lstat と Open の間に別のファイルへ替わることがある。
+	// 替わっていたら Lstat から読み直す（symlink に替わっていれば次の Lstat が断る）
+	for range 3 {
+		b, err := readRegular(file)
+		if !errors.Is(err, errReplaced) {
+			return b, err
+		}
+	}
+	return nil, &fs.PathError{Op: "read", Path: file, Err: errReplaced}
+}
+
+var errReplaced = errors.New("replaced while reading")
+
+// beforeOpen は Lstat と Open の間に呼ぶ（検査が置き換わりを起こす口）。
+var beforeOpen = func(string) {}
+
+func readRegular(file string) ([]byte, error) {
 	fi, err := os.Lstat(file)
 	switch {
 	case err != nil:
@@ -45,16 +62,16 @@ func ReadIssueFile(kanban, name string) ([]byte, error) {
 	case !fi.Mode().IsRegular():
 		return nil, &fs.PathError{Op: "read", Path: file, Err: ErrNotFile}
 	}
+	beforeOpen(file)
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる誤りに打つ手が無い
-	// Lstat のあとに symlink か別のファイルに替わっていれば読まない
 	if now, err := f.Stat(); err != nil {
 		return nil, err
-	} else if !os.SameFile(fi, now) {
-		return nil, &fs.PathError{Op: "read", Path: file, Err: ErrLink}
+	} else if !os.SameFile(fi, now) || !now.Mode().IsRegular() { // 消えたファイルの inode を別のものが使い回すと SameFile は通る
+		return nil, errReplaced
 	}
 	return io.ReadAll(f)
 }
