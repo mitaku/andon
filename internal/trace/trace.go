@@ -197,6 +197,8 @@ func (r *reader) lines(path string, f func(n int, b []byte)) int {
 	}
 	defer fh.Close() //nolint:errcheck // 読むだけのファイル
 	s := bufio.NewScanner(fh)
+	// 上限は ledger.MaxLine（16 MiB）に寄せない。kanban の記録のほかにハーネスの生の記録（受け口の traces.jsonl・logs.jsonl）も読み、
+	// 寄せると上限が 64 MiB から 16 MiB に下がって、今は読める 16 MiB を超える行を読めずに飛ばすようになる。下げてよいかは確かめていない
 	s.Buffer(make([]byte, 64<<10), 64<<20)
 	n := 0
 	for s.Scan() {

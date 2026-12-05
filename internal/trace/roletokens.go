@@ -77,6 +77,7 @@ func eachLine(path string, f func(n int, b []byte)) error {
 	}
 	defer fh.Close() //nolint:errcheck // 読むだけのファイル
 	s := bufio.NewScanner(fh)
+	// 上限は ledger.MaxLine（16 MiB）に寄せない（trace.go の lines と同じ理由。受け口の生の記録を読み、寄せると上限が下がる）
 	s.Buffer(make([]byte, 64<<10), 64<<20)
 	n := 0
 	for s.Scan() {
