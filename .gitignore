@@ -5,3 +5,5 @@
 /tray/dist/
 /tray/test-results/
 /tray/playwright-report/
+# python3 がフック（.claude/hooks/ の python の台本など）を読んで書くバイトコードの控え
+__pycache__/

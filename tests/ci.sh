@@ -111,6 +111,8 @@ for t in tests/package.sh tests/schema.sh $emitters; do has "$got" "$t" || die "
 [ "$(pick tests/andon-gate.sh)" = "$(with tests/andon-gate.sh)" ] || die "触った test が無い"
 [ "$(pick tests/host/mod.mjs)" = "$(with tests/host.sh)" ] || die "tests/host/ で host.sh が無い: $(pick tests/host/mod.mjs)"
 [ "$(pick tests/package/01-names.sh)" = "$(with tests/package.sh)" ] || die "tests/package/ で package.sh が無い: $(pick tests/package/01-names.sh)"
+# tests/isolation は、写し終えると写しの中の台本へ移ることを、書き込みを断るフックの検査が回して見る
+[ "$(pick tests/isolation)" = "$(with tests/tests-run-edit-hook.sh)" ] || die "tests/isolation で tests-run-edit-hook.sh だけを足さない: $(pick tests/isolation)"
 # yomiyasu の許可の一覧だけ: 正と突き合わせる package.sh を足すだけ。image.sh と重い検査は選ばない
 got=$(pick .yomiyasu-words/allow.txt)
 [ "$got" = "$(with tests/package.sh)" ] || die ".yomiyasu-words/ の一覧だけで package.sh だけを足さない: $got"
