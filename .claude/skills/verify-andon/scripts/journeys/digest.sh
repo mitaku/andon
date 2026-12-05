@@ -42,6 +42,20 @@ grep -q '^プロジェクト: --project <slug>' "$tmp/step.out" && ! grep -q 'pr
   && ok "dg-collect: --help は --project の行を持ち、projects/<slug>/ で打つと言わない" \
   || fail "dg-collect: --help に --project の行が無いか、projects/<slug>/ で打つと言う"
 
+# dg-symlink: issue.yaml が kanban の外を指す symlink の課題は、digest collect が中身を読まず、飛ばした記録に名指して数えない。
+# 戻したあと集め直し、続く段は symlink の無い input.json を読む
+sl=$("$kanban" add "$run の外を指す issue.yaml の課題" --profile claude)
+slf=$tmp/project/kanban/issues/$sl/issue.yaml
+printf 'id: %s\ntitle: %s の外の中身\nstatus: done\n' "$sl" "$run" >"$tmp/outside-issue.yaml"
+mv "$slf" "$tmp/symlink-own.yaml" && ln -s "$tmp/outside-issue.yaml" "$slf"
+step "dg-symlink: issue.yaml が外を指す課題 $sl のある kanban で期間の記録を集める" "$andon" digest collect "$id"
+jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' "$d/input.json" 2>/dev/null | sed 's/^/  input.json の skipped: /'
+jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s)' "$d/input.json" >/dev/null && ! grep -qF "$run の外の中身" "$d/input.json" \
+  && ok "dg-symlink: 外を指す issue.yaml の課題 $sl を読まず、input.json の飛ばした記録に名指す" \
+  || fail "dg-symlink: 外を指す issue.yaml の中身を input.json に入れたか、飛ばした記録に名指さない"
+rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" && "$kanban" done "$sl" >/dev/null && "$andon" digest collect "$id" >/dev/null \
+  || fail "dg-symlink: 課題 $sl を戻して集め直せない"
+
 # dg-redact: collect は input.json で、タイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値を伏せる
 jq -c --arg d "$done_id" '.issues[] | select(.id == $d) | .title' "$d/input.json" 2>/dev/null | sed 's/^/  dg-redact の title: /'
 if [ -s "$d/input.json" ] && ! grep -qF "$tok" "$d/input.json" && grep -qF '[REDACTED:github]' "$d/input.json"; then

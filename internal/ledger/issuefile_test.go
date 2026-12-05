@@ -136,6 +136,74 @@ func TestReadIssueFileReplaced(t *testing.T) {
 		t.Errorf("symlink に置き換わった: %q %v", b, err)
 	}
 
+	// 課題のフォルダ（か issues）が、外の issue.yaml を持つフォルダへの symlink に置き換わった: 読み直しでも外の中身を返さない
+	outDir := filepath.Join(t.TempDir(), "outside-dir")
+	if err := os.MkdirAll(filepath.Join(outDir, "S-0001"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "S-0001", "issue.yaml"), []byte("title: 外の中身\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, dir, target string
+	}{
+		{"課題のフォルダ", filepath.Dir(file), filepath.Join(outDir, "S-0001")},
+		{"issues", filepath.Join(kanban, "issues"), outDir},
+		// 変種: kanban の中のほかの課題のフォルダへの symlink（os.Root は通すが、symlink として断る）
+		{"中のほかの課題への課題のフォルダ", filepath.Dir(file), filepath.Join(kanban, "issues", "S-0009")},
+	} {
+		if err := os.MkdirAll(filepath.Join(kanban, "issues", "S-0009"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(kanban, "issues", "S-0009", "issue.yaml"), []byte("title: 外の別の課題\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		put("title: 古い\n")
+		moved := c.dir + ".moved"
+		beforeOpen = func(string) {
+			if err := os.Rename(c.dir, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(c.target, c.dir); err != nil {
+				t.Fatal(err)
+			}
+			beforeOpen = func(string) {}
+		}
+		b, err := ReadIssueFile(kanban, "S-0001")
+		if strings.Contains(string(b), "外の") || err == nil {
+			t.Errorf("%sが外への symlink に置き換わった: %q %v", c.name, b, err)
+		}
+		if err := os.Remove(c.dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(moved, c.dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 変種: 課題のフォルダを kanban の外へ移し、そこへの symlink を置いた。開くファイルは確かめたものと同じ inode なので、
+	// 開いたあとに親のフォルダを確かめ直すことでだけ断れる
+	put("title: 古い\n")
+	away := filepath.Join(t.TempDir(), "away")
+	beforeOpen = func(string) {
+		if err := os.Rename(filepath.Dir(file), away); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(away, filepath.Dir(file)); err != nil {
+			t.Fatal(err)
+		}
+		beforeOpen = func(string) {}
+	}
+	if b, err := ReadIssueFile(kanban, "S-0001"); !errors.Is(err, ErrLink) || b != nil {
+		t.Errorf("課題のフォルダが外へ移って symlink になった: %q %v", b, err)
+	}
+	if err := os.Remove(filepath.Dir(file)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(away, filepath.Dir(file)); err != nil {
+		t.Fatal(err)
+	}
+
 	// 変種: フォルダに置き換わった（通常のファイルでないと断る）・消えた（無い課題と同じ）
 	for _, c := range []struct {
 		name string

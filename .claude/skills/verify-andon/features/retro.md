@@ -8,6 +8,9 @@
   - 見るファイル: `internal/retro/patterns.go`、`internal/retro/apply.go`、`internal/retro/retro.go`、`internal/retro/typed.go`、`internal/retro/questions.go`、`internal/retro/github.go`
 - `rt-collect` 振り返りの担当の端末が `andon retro collect` で集めた入力の全文の束に、結果の記録（`library/outcome.json`）の内訳 `breakdown` が wiki の読み（`knowledge`）ごと写り、期間の Chief of Staff のトークンが、ハーネスの役ごとの生の記録（`~/.local/state/andon/otel/<slug>/roles/chief-of-staff/<日付>.traces.jsonl`）から数えた日数と一緒に出る。形の違う内訳と読めない記録の行は飛ばした記録に出る。振り返りの課題が切った直しに、マージの前と後に片付いた担当の課題の数字（`fixes[].before_after`）が、どちらも 10 件あれば出て、足りなければ理由だけが出る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/numbers.go`、`internal/retro/retro.go`、`internal/ledger/issuefile.go`、`internal/trace/check.go`、`internal/trace/roletokens.go`、`schema/retro.schema.json`
+- `rt-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon retro collect` が中身を読まず、飛ばした記録にその `issue.yaml` を名指して束ねない。外のファイルのタイトルは出力に出ない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/retro/retro.go`、`internal/ledger/issuefile.go`
+  - 照らす条件 1: `internal/retro/retro.go` の `tasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して束ねない
 - `rt-behind` 前の PR 待ち（`behind`）の gate の記録を持つ担当の課題を含む期間でも `andon retro collect` が通り（出力が schema に合う）、束にその記録が写る。振り返りの課題が切った直しの、マージの後に片付いた担当の課題の数字（`fixes[].before_after.after.numbers.gate`）は、`behind` の記録と、載せ替えを頼む直し（`restack: true` の `fix`）の記録と、取り込みの形の head で前の判定を引き継いだ記録（`carried_from`）を数えず、印の無い `fix` は記録と `fix` に数える（ADR-0067 受け入れ条件 15・ADR-0068 決めたこと 8）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/numbers.go`、`internal/retro/retro.go`、`schema/retro.schema.json`
   - 照らす条件 1: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、前の PR 待ち（behind）の記録を数えない
