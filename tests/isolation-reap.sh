@@ -2,8 +2,10 @@
 # tests/isolation を回し終えたとき、その回の一時の置き場を持つプロセスが残らないこと（tests/isolation の片付け）。
 # 出来事: 親が init に替わった tests/isolation の写しが、消えた置き場を見ながら 1 秒の sleep を回し続けて、何時間も残った。
 # この repo の tests/isolation を偽の repo（tests/isolation と偽の tests/lib/run-tests.sh だけ）に置き、偽の mise・go・kanban で2回回す。
-#   - 終わりまで回す回: 偽の go test が裏にプロセスを残す（置き場を cmdline に持つ 1 秒の sleep の loop・作業フォルダだけが置き場の中の
-#     sleep・環境の値だけが置き場を指す sleep・TERM を無視する loop）。終わったあと、どれも残らないことを見る。
+#   - 終わりまで回す回: 偽の go test が裏にプロセスを残す（cmdline だけが置き場を持つ 1 秒の sleep の loop・作業フォルダだけが置き場の
+#     中の sleep・環境の値だけが置き場を指す sleep・TERM を無視する loop。探し方の1つずつでしか見つからないように分ける）。
+#     終わったあと、どれも残らないことを見る。置き場のすぐ外のプロセス（名前の頭だけが同じ置き場・同じ TMPDIR の下の兄弟の置き場・
+#     置き場の親を作業フォルダか環境の値に持つもの）を止めないことも見る。
 #   - 検査を回す段の途中で tests/isolation に TERM を送る回（親の検査の片付けや hc で止めた形）: 前台の子（偽の run-tests.sh の loop）と
 #     裏のプロセスが残らないことを見る。
 # 残ったかは、その回の一時の置き場を cmdline・作業フォルダ・環境の値に持つプロセスを /proc から探して見る。
@@ -76,11 +78,21 @@ case "$1" in
   test)
     printf '%s\n' "${PWD%/ws/.ghq/example.com/owner/andon}" >"$ISO_STATE/run"
     [ "${ISO_MODE:-}" = term ] && exit 0
-    bash -c 'while :; do sleep 1; done' "$PWD/tests/leak-loop" </dev/null >/dev/null 2>&1 &
-    bash -c 'exec sleep 300' </dev/null >/dev/null 2>&1 &
+    # 1つの探し方でしか見つからないように分ける（環境を空にする・作業フォルダを / にする）
+    # cmdline だけが置き場を持つ: 出来事の形の 1 秒の sleep の loop
+    env -i "$BASH" -c 'cd / && while :; do sleep 1; done' "$PWD/tests/leak-loop" </dev/null >/dev/null 2>&1 &
+    # 作業フォルダだけが置き場の中
+    env -i "$(command -v sleep)" 300 </dev/null >/dev/null 2>&1 &
+    # 環境の値だけが置き場を指す
     (cd / && exec sleep 301 </dev/null >/dev/null 2>&1) &
+    # TERM を無視する
     bash -c 'trap "" TERM; while :; do sleep 1; done' "$PWD/tests/stubborn" </dev/null >/dev/null 2>&1 &
-    : >"$ISO_STATE/leaked" ;;
+    : >"$ISO_STATE/leaked"
+    # 検査が置き場の外の見張りを起動するまで待つ
+    for i in $(seq 300); do
+      if [ -e "$ISO_STATE/go-on" ]; then break; fi
+      sleep 0.1
+    done ;;
 esac
 EOF
 printf '#!/usr/bin/env bash\n[ "$1 $2" = "which go" ] || exit 1\necho "$(dirname "$0")/go"\n' >"$iso/bin/mise"
@@ -126,6 +138,26 @@ for mode in end term; do
       continue
     fi
     kill -TERM "$ipid"
+  else
+    # 偽の go test が裏にプロセスを残したら、その回の置き場のすぐ外に見張りを起動してから先へ進ませる:
+    # 名前の頭だけが同じ置き場・同じ TMPDIR の下の兄弟の置き場・置き場の親を作業フォルダか環境の値に持つもの
+    for i in $(seq 300); do
+      if [ -e "$st/leaked" ] || ! kill -0 "$ipid" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    near=()
+    run=$(cat "$st/run" 2>/dev/null || true)
+    if [ -e "$st/leaked" ] && [ -n "$run" ]; then
+      bash -c 'while :; do sleep 1; done' "${run}x" </dev/null >/dev/null 2>&1 &
+      near+=("$!:名前の頭だけが同じ置き場（${run##*/}x）を cmdline に持つ")
+      bash -c 'while :; do sleep 1; done' "$td/tmp.sibling/x" </dev/null >/dev/null 2>&1 &
+      near+=("$!:同じ TMPDIR の下の兄弟の置き場を cmdline に持つ")
+      (cd "$td" && exec bash -c 'while :; do sleep 1; done' </dev/null >/dev/null 2>&1) &
+      near+=("$!:置き場の親（TMPDIR）を作業フォルダに持つ")
+      env NEAR="$td" bash -c 'while :; do sleep 1; done' </dev/null >/dev/null 2>&1 &
+      near+=("$!:置き場の親（TMPDIR）を環境の値に持つ")
+    fi
+    : >"$st/go-on"
   fi
   rc=0
   for i in $(seq 300); do kill -0 "$ipid" 2>/dev/null || break; sleep 0.1; done
@@ -149,7 +181,18 @@ for mode in end term; do
     else
       ng "tests/isolation が、裏にプロセスを残す検査を終わりまで回して 0 で終わらない（exit $rc）: $(cat "$st/log")"
     fi
-    what="終わりまで回したあと（裏に残したのは、置き場を cmdline に持つ 1 秒の sleep の loop・作業フォルダだけが置き場の中・環境の値だけが置き場を指す・TERM を無視する loop）"
+    what="終わりまで回したあと（裏に残したのは、cmdline だけが置き場を持つ 1 秒の sleep の loop・作業フォルダだけが置き場の中・環境の値だけが置き場を指す・TERM を無視する loop）"
+    if [ "${#near[@]}" = 4 ]; then
+      for c in "${near[@]}"; do
+        if kill -0 "${c%%:*}" 2>/dev/null; then
+          ok "tests/isolation の片付けは、置き場のすぐ外のプロセスを止めない: ${c#*:}"
+        else
+          ng "tests/isolation の片付けが、置き場のすぐ外のプロセスを止めた: ${c#*:}"
+        fi
+      done
+    else
+      ng "置き場のすぐ外の見張りを起動できない（偽の go test が裏にプロセスを残さないか、置き場を控えない）: $(cat "$st/log")"
+    fi
   else
     if [ "$rc" != 0 ]; then
       ok "tests/isolation は、検査を回す段の途中で TERM を受けると 0 でなく終わる（exit $rc）"
