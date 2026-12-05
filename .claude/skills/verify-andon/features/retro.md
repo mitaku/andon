@@ -75,6 +75,7 @@
 - `schema/retro.schema.json`
 - `internal/trace/check.go`
 - `internal/trace/roletokens.go`
+- `internal/ledger/issuefile.go`
 - `internal/redact/`
 
 ## 既に見ている検査

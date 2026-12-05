@@ -85,6 +85,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 - `image/apply-main.sh`
 - `internal/dispatcher/outcome.go`
 - `internal/ledger/worked.go`
+- `internal/ledger/issuefile.go`
 - `schema/outcome.schema.json`
 
 ## 既に見ている検査
