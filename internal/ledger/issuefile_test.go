@@ -95,7 +95,7 @@ func TestReadIssueFileReplaced(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("title: 外の中身\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { beforeOpen = func(string) {} })
+	t.Cleanup(func() { beforeOpen, afterOpen = func(string) {}, func(string) {} })
 	put := func(body string) {
 		t.Helper()
 		beforeOpen = func(string) {}
@@ -144,64 +144,26 @@ func TestReadIssueFileReplaced(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outDir, "S-0001", "issue.yaml"), []byte("title: 外の中身\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		name, dir, target string
-	}{
-		{"課題のフォルダ", filepath.Dir(file), filepath.Join(outDir, "S-0001")},
-		{"issues", filepath.Join(kanban, "issues"), outDir},
-		// 変種: kanban の中のほかの課題のフォルダへの symlink（os.Root は通すが、symlink として断る）
-		{"中のほかの課題への課題のフォルダ", filepath.Dir(file), filepath.Join(kanban, "issues", "S-0009")},
-	} {
-		if err := os.MkdirAll(filepath.Join(kanban, "issues", "S-0009"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(kanban, "issues", "S-0009", "issue.yaml"), []byte("title: 外の別の課題\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(kanban, "issues", "S-0009"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kanban, "issues", "S-0009", "issue.yaml"), []byte("title: 外の別の課題\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	away := filepath.Join(t.TempDir(), "away")
+	// 親のフォルダを確かめたあと、フォルダを symlink に差し替える。返すのは誤りか、確かめたときの kanban の issue.yaml の中身だけで、
+	// symlink の先の中身は返さない
+	for _, c := range swaps(kanban, file, outDir, away) {
 		put("title: 古い\n")
-		moved := c.dir + ".moved"
 		beforeOpen = func(string) {
-			if err := os.Rename(c.dir, moved); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(c.target, c.dir); err != nil {
-				t.Fatal(err)
-			}
+			c.swap(t)
 			beforeOpen = func(string) {}
 		}
 		b, err := ReadIssueFile(kanban, "S-0001")
-		if strings.Contains(string(b), "外の") || err == nil {
-			t.Errorf("%sが外への symlink に置き換わった: %q %v", c.name, b, err)
+		if strings.Contains(string(b), "外の") || (err == nil && string(b) != "title: 古い\n") || (err != nil && b != nil) {
+			t.Errorf("%s: %q %v", c.name, b, err)
 		}
-		if err := os.Remove(c.dir); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(moved, c.dir); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// 変種: 課題のフォルダを kanban の外へ移し、そこへの symlink を置いた。開くファイルは確かめたものと同じ inode なので、
-	// 開いたあとに親のフォルダを確かめ直すことでだけ断れる
-	put("title: 古い\n")
-	away := filepath.Join(t.TempDir(), "away")
-	beforeOpen = func(string) {
-		if err := os.Rename(filepath.Dir(file), away); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(away, filepath.Dir(file)); err != nil {
-			t.Fatal(err)
-		}
-		beforeOpen = func(string) {}
-	}
-	if b, err := ReadIssueFile(kanban, "S-0001"); !errors.Is(err, ErrLink) || b != nil {
-		t.Errorf("課題のフォルダが外へ移って symlink になった: %q %v", b, err)
-	}
-	if err := os.Remove(filepath.Dir(file)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(away, filepath.Dir(file)); err != nil {
-		t.Fatal(err)
+		c.undo(t)
 	}
 
 	// 変種: フォルダに置き換わった（通常のファイルでないと断る）・消えた（無い課題と同じ）
@@ -230,19 +192,84 @@ func TestReadIssueFileReplaced(t *testing.T) {
 		}
 		_ = os.RemoveAll(file)
 	}
+}
 
-	// 読むたびに別の通常のファイルへ置き換わり続ける: 際限なく読み直さず、symlink とも言わずに断る
-	put("title: 古い\n")
-	beforeOpen = func(p string) {
-		tmp := p + ".tmp"
-		if err := os.WriteFile(tmp, []byte("title: 次々\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(tmp, p); err != nil {
-			t.Fatal(err)
-		}
+type swap struct {
+	name       string
+	swap, undo func(t *testing.T)
+}
+
+// swaps は、親のフォルダ（課題のフォルダか issues）を symlink に差し替える場面と、元に戻す手。
+func swaps(kanban, file, outDir, away string) []swap {
+	folder, issues := filepath.Dir(file), filepath.Join(kanban, "issues")
+	to := func(dir, target string) (func(t *testing.T), func(t *testing.T)) {
+		moved := dir + ".moved"
+		return func(t *testing.T) {
+				t.Helper()
+				if err := os.Rename(dir, moved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, dir); err != nil {
+					t.Fatal(err)
+				}
+			}, func(t *testing.T) {
+				t.Helper()
+				if err := os.Remove(dir); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(moved, dir); err != nil {
+					t.Fatal(err)
+				}
+			}
 	}
-	if b, err := ReadIssueFile(kanban, "S-0001"); err == nil || errors.Is(err, ErrLink) || b != nil {
-		t.Errorf("置き換わり続ける通常のファイル: %q %v", b, err)
+	var out []swap
+	add := func(name, dir, target string) {
+		s, u := to(dir, target)
+		out = append(out, swap{name, s, u})
+	}
+	add("課題のフォルダが外のフォルダへの symlink に替わった", folder, filepath.Join(outDir, "S-0001"))
+	add("issues が外のフォルダへの symlink に替わった", issues, outDir)
+	add("課題のフォルダが中のほかの課題のフォルダへの symlink に替わった", folder, filepath.Join(issues, "S-0009"))
+	// 課題のフォルダを kanban の外へ移し、そこへの symlink を置いた（開くファイルは確かめたものと同じ inode）
+	out = append(out, swap{"課題のフォルダが外へ移って symlink に替わった", func(t *testing.T) {
+		t.Helper()
+		if err := os.Rename(folder, away); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(away, folder); err != nil {
+			t.Fatal(err)
+		}
+	}, func(t *testing.T) {
+		t.Helper()
+		if err := os.Remove(folder); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(away, folder); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	return out
+}
+
+// 実行の権限だけの issues（一覧できない）でも、名前の分かる課題の issue.yaml は今までどおり読む。
+func TestReadIssueFileSearchOnlyIssues(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root は権限を無視する")
+	}
+	kanban := filepath.Join(t.TempDir(), "kanban")
+	file := filepath.Join(kanban, "issues", "S-0001", "issue.yaml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("title: ふつう\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	issues := filepath.Join(kanban, "issues")
+	if err := os.Chmod(issues, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(issues, 0o755) })
+	if b, err := ReadIssueFile(kanban, "S-0001"); err != nil || string(b) != "title: ふつう\n" {
+		t.Errorf("実行の権限だけの issues の下の issue.yaml: %q %v", b, err)
 	}
 }

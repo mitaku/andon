@@ -15,7 +15,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - `ow-waiting` `andon waiting list --json` と人が読む出力に、足したオーナーの課題が答えられる判断の行として出る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/ledger/issuefile.go`、`internal/waiting/cmd.go`、`internal/waiting/open_unix.go`、`internal/waiting/open_other.go`、`schema/waiting.schema.json`
 - `ow-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon waiting list --json` が中身を読まず、その課題を名指して `issue.yaml` が読めない（数えない）と警告し、ほかのオーナーの課題は今までどおり出る。外のファイルをオーナーの課題の形にしても、オーナー待ちの行に出ない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/ledger/issuefile.go`、`internal/waiting/waiting.go`
+  - 見るファイル: `internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`、`internal/waiting/waiting.go`
   - 照らす条件 1: `internal/ledger/issuefile.go` の `ReadIssueFile`。`issue.yaml` が symlink なら、辿らずに誤りを返し、`andon waiting list` はその課題を読めない課題として警告して数えない
 - `ow-old-name` 名前を変える前の andon waiting --json（古いホストの部品が打つ形）は、`andon waiting list` に名前が変わったと1行で言って終了コード 2 で終わり、オーナー待ちを出さない。2語の古い名前（andon delegate show --json）・消えた名詞だけ（andon delegate）・子の無い1語の古い名前（andon measure --json）・名詞が生きている名詞だけの古い名前のフラグだけの形（andon dispatcher --once）・2語の古い名前で1語目が1語の葉のまま残るもの（andon version stamp unknown）と、機械が打つ2語の古い名前（andon signal delivered fp 1）と、役が打つ古い名前（andon gate S-0001・andon issue ready S-0001・andon publish x.md）も、新しい名前の1行で断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/cli/cli.go`、`internal/cli/leaves.go`
@@ -106,6 +106,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - `internal/ledger/ledger.go`
 - `internal/ledger/stacked.go`
 - `internal/ledger/issuefile.go`
+- `internal/ledger/issuefile_linux.go`
 - `internal/cli/cli.go`
 - `internal/cli/leaves.go`
 - `internal/cli/project.go`
