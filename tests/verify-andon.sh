@@ -4227,7 +4227,7 @@ EOS
     || die "7 から wl-settings の当たる場合を消した写しで、wl-settings を当たる場合の無いものと読まない"
   gaps=$(hit_gaps "$(hit_names "$skill" "$tmp/hits-a.sh" "$hits_ran")" "$allow" - '')
   grep -qxF 'wl-settings: 道が名指すのに、7 に当たる場合の確かめが無い' <<<"$gaps" || die "7 から wl-settings の当たる場合を消した写しで落ちない: $gaps"
-  sed "/'FAIL gt-record/d" tests/verify-andon.sh >"$tmp/hits-b.sh"
+  sed -e "/'FAIL gt-record/d" -e "/'^ok   gt-record'/d" tests/verify-andon.sh >"$tmp/hits-b.sh"
   grep -qxF 'HIT gt-record' <<<"$hits" && grep -qxF 'MISS gt-record' <<<"$(hit_names "$skill" "$tmp/hits-b.sh" "$hits_ran")" \
     || die "7 から gt-record の当たる場合を消した写しで、gt-record を当たる場合の無いものと読まない"
   # 数えない形（hd-hold）: 否定の grep の FAIL・二重引用符のパターン・if の文・行末の注釈・grep -c・[[ ]]・-e・|| true・受けの無い ! grep・-v・echo・
@@ -4281,7 +4281,7 @@ EOS
   for n in dn-delivered dn-idle dn-signal dn-corrections; do
     grep -qxF "MISS $n" <<<"$nb" || die "走らない分岐（if false・呼ばれない関数・while false・選ばれない case）の中の判定で $n を当たる場合と読む: $nb"
   done
-  grep -qxF "grep -qF 'FAIL gt-route' <<< \"\$jout\"" "$hits_ran" || die "7 で走った grep の控えに、走ったはずの gt-route の判定が無い"
+  grep -qxF "grep -qF 'FAIL gt-route: 前の PR 待ち（behind）の記録' <<< \"\$jout\"" "$hits_ran" || die "7 で走った grep の控えに、走ったはずの gt-route の判定が無い"
   for n in gt-skip wl-terminal gt-record; do
     grep -qxF "HIT $n" <<<"$nb" || die "数える形の写しで $n を当たる場合と読まない: $nb"
   done
