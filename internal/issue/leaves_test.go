@@ -49,7 +49,7 @@ func reviewRequestUsageProblems(usage string) []string {
 			out = append(out, "変種の行を、前の回に Must fix 以上の critical・major が返った頼み直しに求めると言わない: "+l)
 		}
 		md := "## Report\n" + strings.NewReplacer(" N 件", " 1 件", " V 件", " 1 件", "<前の回の課題>", "A-0001-r1").Replace(shape) + "\n"
-		if found, enough, _, _ := variantLine(md, "A-0001-r1"); !found || !enough {
+		if found, enough, _, _, _ := variantLine(md, "A-0001-r1"); !found || !enough {
 			out = append(out, "usage の変種の行の形を command が前の回のレビューを名指す変種の行と読まない: "+shape)
 		}
 	}

@@ -407,6 +407,20 @@ func smallCount(s string) (int, bool) {
 	return n, n <= maxPathsBranches
 }
 
+// fullCount は半角か全角の数字の並びを、int に収まる数として読む。収まらなければ false（桁あふれで小さい数に読まない）。
+// 変種の行の直した数と変種の数はこれで読む: 前の回の指摘の数（findings.json の配列）に上限は無く、足した分岐の上限
+// （maxPathsBranches）をかけると、201 件を直して変種を当てた正しい報告まで断る。
+func fullCount(s string) (int, bool) {
+	ascii := strings.Map(func(r rune) rune {
+		if r >= '０' && r <= '９' {
+			return r - ('０' - '0')
+		}
+		return r
+	}, s)
+	n, err := strconv.Atoi(ascii)
+	return n, err == nil && n >= 0
+}
+
 // fineFeatureRe は地図の機能のファイルの「## 細かい機能」の行（「- `<名前>` <説明>」）。
 var fineFeatureRe = regexp.MustCompile("^- `([^`]+)`")
 
@@ -457,9 +471,11 @@ func wideAtoi(s string) int {
 }
 
 // variantLine は、報告の「## Report」の節に、前の回のレビューの課題 review を名指す変種の行があるかを見る。
-// 返すのは、名指す行があるか・当てた変種が直した指摘の数に届く行があるか・届かない行の直した数と変種の数。
+// 返すのは、名指す行があるか・当てた変種が直した指摘の数に届く行があるか・届かない行の直した数と変種の数と、件数が int に
+// 収まらない行の件数の字（無ければ空）。件数は fullCount で読む: int の範囲を超える数を桁あふれで小さい数に読むと、
+// 「直した 18446744073709551617 件。当てた変種 1 件」が直した 1 件と読まれて通るため。収まらない行は届くと数えない。
 // 前の回より古い回の行（stdin なしで引き継いだ前の報告に残る行）は、別のレビューの課題を名指すので数えない。
-func variantLine(md, review string) (found, enough bool, fixed, variants int) {
+func variantLine(md, review string) (found, enough bool, fixed, variants int, big string) {
 	id := regexp.MustCompile(regexp.QuoteMeta(review) + `([^0-9]|$)`)
 	for _, line := range reportLines(md) {
 		m := variantRe.FindStringSubmatch(line)
@@ -467,12 +483,23 @@ func variantLine(md, review string) (found, enough bool, fixed, variants int) {
 			continue
 		}
 		found = true
-		fixed, variants = wideAtoi(m[1]), wideAtoi(m[2])
+		f, okF := fullCount(m[1])
+		v, okV := fullCount(m[2])
+		if !okF || !okV {
+			if big == "" {
+				big = m[1]
+				if okF {
+					big = m[2]
+				}
+			}
+			continue
+		}
+		fixed, variants = f, v
 		if variants >= fixed {
-			return true, true, fixed, variants
+			return true, true, fixed, variants, ""
 		}
 	}
-	return found, false, fixed, variants
+	return found, false, fixed, variants, big
 }
 
 // mustFixFindings は、レビューの指摘のうち、critical・major で、Must fix（must_fix）以上の重さのものの数。must_fix が読めなければ
@@ -818,9 +845,11 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	// （worker skill §4 の 4）。指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なっていた。
 	// 前の回に critical・major が無い頼み直し（rebase のあと・直すものの無い回のあと）は求めない
 	if last != nil && mustFixFindings(last.findings, s.MustFix) > 0 {
-		switch found, enough, fixed, variants := variantLine(md, last.id); {
+		switch found, enough, fixed, variants, big := variantLine(md, last.id); {
 		case !found:
 			return fail("前の回のレビュー %s に critical・major が返った。頼み直す前に、直した指摘ごとに同じ照合を通る変種を当てる（worker skill §4 の 4）。報告の ## Report に「変種: %s の指摘のうち直した N 件。当てた変種 V 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。変種を当てて andon issue report で行を書いてから打ち直す", last.id, last.id)
+		case !enough && big != "":
+			return fail("報告の「変種:」の行の件数 %s は多すぎる（数として読めない）。直した指摘の数と当てた変種の数を数え直し、andon issue report で行を書き直してから打ち直す", big)
 		case !enough:
 			return fail("報告の「変種:」の行の当てた変種（%d 件）が、%s の指摘のうち直した数（%d 件）より少ない。直した指摘ごとに変種を1件以上当て（worker skill §4 の 4）、andon issue report で行を書き直してから打ち直す", variants, last.id, fixed)
 		}

@@ -320,6 +320,7 @@ sub_descs() {
 }
 declare -A subsee=() oldsee=() subdesc=() # HEAD の地図・base の地図（base は下の本物の確かめで読む）・HEAD の地図の説明
 obj_env=() # 今の木（worktree_tree）を読む git に渡す環境。CI と今の木を作らない回は空
+now_tree=HEAD now_env=() # 3c が読んだ今の木と、それを読む git に渡す環境（8 の touched_names も同じ木を読む）。CI と今の木を作らない回は HEAD と空
 for name in $files; do
   while IFS=$'\t' read -r s e; do
     subsee[$s]="${subsee[$s]:+${subsee[$s]} }$e"
@@ -377,7 +378,7 @@ code_files() {
   code=$(cd "$root" && go run "$root/$skill/scripts/gocode.go" "$1" "$2" "$3" <<<"$gofiles") || die "scripts/gocode.go が $2..$3 の Go のファイルを読めない"
   { grep -vE '\.go$' <<<"$4" || true; grep -E '_test\.go$' <<<"$4" || true; echo "$code"; } | grep . || true
 }
-# worktree_tree <repo> <一時の置き場>: commit していない変更（index・作業ツリー・未追跡。.gitignore に当たるものは除く）を入れた今の木の
+# worktree_tree <repo> <一時の置き場>: commit していない変更（index・作業ツリー・未追跡。.gitignore に当たるものと入れ子の repo は除く）を入れた今の木の
 #   tree を出す。index は写しに、オブジェクトは一時の置き場の objects/ に書き、repo の index とオブジェクトを書き換えない。
 #   先に obj_env_for を同じ引数で呼ぶ（$(…) の中では配列を親へ返せないため）。出した tree を読む git（diff・show と scripts/gocode.go）にも
 #   obj_env の2つの変数を渡す
@@ -419,6 +420,12 @@ worktree_tree() {
       *) die "$1 で ${p#':(exclude,top,literal)'} が無視されているかを読めない（git check-ignore の終了コード $rc）" ;;
     esac
   done
+  # 入れ子の repo（ls-files -o が末尾の / で並べる行）は、写しの段（節 6 の repo の写し）と同じに外す。commit の無い入れ子の repo を
+  #   git add が読むと「does not have a commit checked out」で落ちる（一時ディレクトリの根の外に置かれたものも）
+  git -C "$1" ls-files -z -o --exclude-standard -- . "${add[@]}" >"$2/untracked" || die "$1 の未追跡のファイルを並べられない"
+  while IFS= read -r -d '' p; do
+    case $p in */) add+=(":(exclude,top,literal)${p%/}") ;; esac
+  done <"$2/untracked"
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${add[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
@@ -486,6 +493,18 @@ for c in 'tmproot/:tmproot:edited gone staged untracked ' 'tmproot/:tmproot/sub:
 done
 cp "$tmp/wt-exclude" "$wt/.git/info/exclude"
 rm -rf "$wt/tmproot"
+# 一時ディレクトリの根の外の入れ子の repo（commit の無いもの・commit のあるもの・下のフォルダの中のもの）は、写しの段（節 6 の repo の写し）と
+#   同じに数えない。commit の無い入れ子の repo を git add が読むと「does not have a commit checked out」で落ちる。隣の未追跡のファイルは数える
+git init -q "$wt/nest-empty" && echo x >"$wt/nest-empty/f"
+git init -q "$wt/nest-full" && echo x >"$wt/nest-full/f" && git -C "$wt/nest-full" add f \
+  && git -C "$wt/nest-full" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm n
+mkdir -p "$wt/nestdir" && git init -q "$wt/nestdir/inner" && echo x >"$wt/nestdir/inner/f" && echo x >"$wt/nestdir/kept"
+rc=0; GIT_INDEX_FILE=$tmp/wt-nest-index git -C "$wt" read-tree HEAD && GIT_INDEX_FILE=$tmp/wt-nest-index git -C "$wt" add -A -- . >/dev/null 2>&1 || rc=$?
+[ "$rc" != 0 ] || die "試しの repo で、commit の無い入れ子の repo を git add がそのまま読めた（自分の確かめが何も見ない）"
+wttree=$(TMPDIR=$tmp worktree_tree "$wt" "$tmp/wt-snap2")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone nestdir/kept staged untracked " ]] || die "今の木が、一時ディレクトリの根の外の入れ子の repo を数えるか、隣の nestdir/kept を数えない: $got"
+rm -rf "$wt/nest-empty" "$wt/nest-full" "$wt/nestdir"
 obj_env=()
 # 名指しの確かめが何も見ていないことを避ける（地図の写しは要らない。読んだ対で確かめる）
 gaps=$(named_gaps $'internal/issue/resume.go\ndocs/contract.md' '')
@@ -547,6 +566,7 @@ commit していない変更（$(tr '\n' ' ' <<<"$short" | sed 's/ $//')）も�
       fail "変更ごとの名指しが足りない（変えた振る舞いを通る細かい機能を commit の本文の「Verify-features: <名前>, …」の行で名指す。下に並べた細かい機能の名前を写すだけでは済まない。説明を読み、変えた振る舞いを通るものを選ぶ。通るものが無ければ、同じ変更で細かい機能を足すか手順を直す。features/README.md の「変更ごとの名指し」）:
 $gaps$pending"
     fi
+    now_tree=$now now_env=("${obj_env[@]}") # 8 の道を変えた細かい機能も、同じ今の木で数える（手元は commit していない道の変更も数える）
     obj_env=()
     ok "verify-andon: ${base:0:12}..$upto で変えたファイル $(grep -c . <<<"$changed") 件のうち、細かい機能の見るファイルに入るものは、どれもそれを見る細かい機能が名指されている"
   fi
@@ -873,6 +893,10 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   grep -qx ': bt-managed' "$rv/$skill/scripts/journeys/boot.sh" || die "repo の写しの bt-managed の道の行を変えられない（自分の確かめが何も見ない）"
   sed -i '/^- `bt-managed` /,/^- `/{/^  - 照らす条件 /d}' "$rv/$skill/features/boot.md"
   ! cmp -s "$skill/features/boot.md" "$rv/$skill/features/boot.md" || die "repo の写しの bt-managed の照らす条件の表を消せない（自分の確かめが何も見ない）"
+  # 手元の回（CI でない）は、commit する前の道の変更でも同じに落ちる（3c と同じ今の木で、道を変えた細かい機能を数える）
+  rc=0; out=$(CI= ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
+  [ "$rc" = 1 ] && grep -qF 'bt-managed: 道の行を変えたのに、控えに残る' <<<"$out" && grep -qF 'bt-managed: 道を変えたのに、地図に照らす条件の表が無い' <<<"$out" \
+    || die "道を変えた細かい機能を控えに残して表を消した変更を commit する前の repo の写しで、手元の --shape が名前つきで落ちない（rc $rc）: $out"
   rvgit commit -qam 'bt-managed の道を変える' || die "repo の写しの道の変更を commit できない"
   rc=0; out=$(ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
   [ "$rc" = 1 ] && grep -qF 'bt-managed: 道の行を変えたのに、控えに残る' <<<"$out" && grep -qF 'bt-managed: 道を変えたのに、地図に照らす条件の表が無い' <<<"$out" \
@@ -2915,6 +2939,18 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない' <<<"$jout" \
     || die "report-ready: 前回の commit を updated で選ぶ andon で、rr-variants が落ちない（照らす条件 rr-variants 4。$jrc）: $jout"
+  # 変種の行の件数が int に収まるかを見ない andon を真似る: 桁のあふれる直した数を 1 件に書き換えてから頼む（2^64+1 があふれて 1 に読まれた形）
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  sed 's/直した 18446744073709551617 件/直した 1 件/' | "$andon" "\$@"; exit
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 直した数が int に収まらない頼み直しが通った' <<<"$jout" \
+    || die "report-ready: 変種の行の件数が int に収まるかを見ない andon で、rr-variants が落ちない（照らす条件 rr-variants 5。$jrc）: $jout"
   # 送り先に届いた報告の URL を出さない andon を真似る: report の出力から URL の行を消す。行の頭の語は字をつないで作る
   # （そのまま書くと workflow_test.go の TestWorkflowTrayOnlyInTrayJob に当たる）
   w=t; w+=ray
@@ -3513,7 +3549,9 @@ wl_review_brief wl_terminal
       fi
     done < <(names_of "$1" | only_of 1)
   }
-  # touched_names <repo> <skill（repo からの相対）> <base>: base から HEAD までに <skill>/scripts/ の下で変えた道の細かい機能の名前を1行1つで出す。
+  # touched_names <repo> <skill（repo からの相対）> <base> [<今の木>]: base から今の木（省けば HEAD）までに <skill>/scripts/ の下で変えた道の
+  #   細かい機能の名前を1行1つで出す。手元の回は 3c と同じに、commit していない変更を入れた今の木（worktree_tree。読む git には now_env を
+  #   export して渡す）を渡し、commit していない道の変更も数える。CI は HEAD だけを見る（3c と同じ）。以下の「HEAD のファイル」は今の木のファイル。
   #   変えた所（diff の塊）ごとに、変えた行（足した行と消した行）のうち注釈と空の行を除いた行に出る名前と、HEAD のファイルで足した行の終わり
   #   （消しただけなら消した所のすぐ上）から上を辿って最初に名前の出る行の名前。その行が注釈（段の頭の注釈）なら、注釈の名前は数えず、変えた所の下で最初に名前の出る段・ok・fail の行
   #   （変えた行が確かめる段）の名前を数える。次の名前のある注釈か終わりまでに段・ok・fail の行が無ければ、注釈の名前を数える（どの細かい機能にも
@@ -3521,7 +3559,7 @@ wl_review_brief wl_terminal
   #   # で始まる行（書き出す偽の command の #! など）は注釈でないので数える。
   #   名前の出ない共通の部品（common.sh の step など）の変更は、どの細かい機能にも数えない
   touched_names() {
-    local names f l c d nc nd no code lines n_old n_new
+    local names f l c d nc nd no code lines n_old n_new now=${4:-HEAD} files
     local -A hdoc bdoc
     names=$(names_of "$1/$2")
     # has_name <行>: 行に細かい機能の名前が出るか
@@ -3550,10 +3588,16 @@ wl_review_brief wl_terminal
       done
       echo "${lines[i]}"
     }
+    # 分けて受ける（プロセス置換の中の失敗は止まらず、何も変えていないと読む）
+    files=$(git -C "$1" -c core.quotepath=off diff --name-only --no-renames "$3" "$now" -- "$2/scripts/") || die "$3 から $now までの $2/scripts/ の変更を読めない"
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       lines=() hdoc=() bdoc=()
-      [ ! -f "$1/$f" ] || mapfile -t lines <"$1/$f"
+      # HEAD のファイルは今の木から読む（作業ツリーのファイルを読むと、CI の HEAD だけの読みでも commit していない行の番号で辿る）
+      if git -C "$1" cat-file -e "$now:$f" 2>/dev/null; then
+        git -C "$1" show "$now:$f" >"$tmp/touched-file" || die "$now の $f を読めない"
+        mapfile -t lines <"$tmp/touched-file"
+      fi
       while read -r l; do hdoc[$l]=1; done < <(printf '%s\n' "${lines[@]}" | doc_lines)
       while read -r l; do bdoc[$l]=1; done < <(git -C "$1" show "$3:$f" 2>/dev/null | doc_lines)
       c= d= code=false
@@ -3569,9 +3613,9 @@ wl_review_brief wl_terminal
           note_in "${l:1}" "$n_new" h || { code=true; echo "${l:1}"; }
           n_new=$((n_new + 1))
         fi
-      done < <(git -C "$1" diff -U0 --no-renames "$3" HEAD -- "$f")
+      done < <(git -C "$1" diff -U0 --no-renames "$3" "$now" -- "$f")
       [ "$code" = false ] || owner "$c" "$d"
-    done < <(git -C "$1" -c core.quotepath=off diff --name-only --no-renames "$3" HEAD -- "$2/scripts/") | words_in | { grep -xF -f <(echo "$names") || true; } | sort -u
+    done <<<"$files" | words_in | { grep -xF -f <(echo "$names") || true; } | sort -u
   }
   # 正規表現は変数に置く（[[ =~ ]] にそのまま書いた # と \" は、tests/shell-and.sh の読み手が読めない）
   hunk_re='^@@ -([0-9]+)(,[0-9]+)? \+([0-9]+)(,([0-9]+))? @@' note_re='^[[:space:]]*(#|$)' stage_re='(^|[^A-Za-z0-9_-])(step|ok|fail) "'
@@ -3845,14 +3889,14 @@ wl_review_brief wl_terminal
 $cgaps"
     ok "verify-andon: 照らす条件の表は $(grep -c . <<<"$rows" || true) 行で、形が崩れていない"
     if [ "$self" = true ] && [ -n "${base:-}" ]; then
-      touched=$(touched_names "$root" "$skill" "$base")
+      touched=$(for v in "${now_env[@]}"; do export "${v?}"; done; touched_names "$root" "$skill" "$base" "$now_tree")
       mkdir -p "$tmp/base-tree"
       git archive "$base" "$skill/scripts" | tar -x -C "$tmp/base-tree" || die "比べる base $base の $skill/scripts を展開できない"
       tgaps=$(touched_gaps "$(tr ' _' '\n-' <<<"$hits_allow" | grep . || true)" "$touched" "$tmp/base-tree/$skill/scripts" "$skill/scripts"
         table_gaps "$rows" "$touched")
       [ -z "$tgaps" ] || fail "道を変えた細かい機能の控えか照らす条件の表が足りない（道を変えた細かい機能は、控え hits_allow から外し、地図に照らす条件の表を書き、7 に行ごとの当たる場合を書く。SKILL.md の 6）:
 $tgaps"
-      ok "verify-andon: ${base:0:12}..HEAD で道を変えた細かい機能 $(grep -c . <<<"$touched" || true) 件は、控えに残らず、照らす条件の表を持つ（名前を書けないものを除く）"
+      ok "verify-andon: ${base:0:12}..$upto で道を変えた細かい機能 $(grep -c . <<<"$touched" || true) 件は、控えに残らず、照らす条件の表を持つ（名前を書けないものを除く）"
     else
       echo "skip verify-andon: 道を変えた細かい機能の控えと照らす条件の表（写しの回か、比べる base が無い）"
     fi
@@ -3873,7 +3917,7 @@ $tgaps"
     git cat-file -e "$base:tests/verify-andon.sh" || die "比べる base $base に tests/verify-andon.sh が読めない"
     bt=$(git show "$base:tests/verify-andon.sh")
     base_allow=$(base_allow_of <<<"$bt")
-    touched=$(touched_names "$root" "$skill" "$base" | only_of 1)
+    touched=$(for v in "${now_env[@]}"; do export "${v?}"; done; touched_names "$root" "$skill" "$base" "$now_tree" | only_of 1)
     mkdir -p "$tmp/base-tree"
     git archive "$base" "$skill/scripts" | tar -x -C "$tmp/base-tree" || die "比べる base $base の $skill/scripts を展開できない"
     base_scripts=$tmp/base-tree/$skill/scripts
@@ -4150,11 +4194,24 @@ EOS
   grep -qxF '# two new' "$tr/s/scripts/journeys/x.sh" || die "場面の2つ目の here-doc の本文を変えられない（自分の確かめが何も見ない）"
   t=$(touched_names "$tr" s "$tb")
   [ "$t" = xx-g ] || die "1つの行に並んだ here-doc の2つ目の本文の # で始まる行を変えた道（xx-g）を数えない: $t"
+  # 手元の回は、commit していない道の変更（作業ツリーの行の変更・未追跡の道）も、3c と同じ今の木（worktree_tree）で数える。
+  # 今の木を渡さない読み（CI の HEAD だけの読み）は、commit していない変更を数えない
+  tb=$(git -C "$tr" rev-parse HEAD)
+  sed -i 's/^e=2$/e=3/' "$tr/s/scripts/journeys/x.sh" && printf '%s\n' '# xx-b: 足した道' 'ok "xx-b: 足した"' >"$tr/s/scripts/journeys/y.sh" \
+    || die "commit していない道の変更の場面が作れない"
+  grep -qxF 'e=3' "$tr/s/scripts/journeys/x.sh" || die "場面の xx-e の行を変えられない（自分の確かめが何も見ない）"
+  t=$(touched_names "$tr" s "$tb")
+  [ -z "$t" ] || die "今の木を渡さない読み（CI の HEAD だけ）で、commit していない道の変更を数える: $t"
+  obj_env_for "$tr" "$tmp/touch-now"
+  trnow=$(worktree_tree "$tr" "$tmp/touch-now")
+  t=$(for v in "${obj_env[@]}"; do export "${v?}"; done; touched_names "$tr" s "$tb" "$trnow")
+  obj_env=()
+  [ "$t" = $'xx-b\nxx-e' ] || die "今の木で、commit していない道の変更（作業ツリーの xx-e の行・未追跡の道の xx-b）を数えない: $t"
   # 本文の読み方の変種: 引用符つきの区切り・<<-（区切りの前のタブを外す）・空白を挟む << C を1つの行に並べ、<<- でない本文の
   # タブつきの区切りの形の行は本文に数え、here-string（<<<）は here-doc に数えない
   t=$(printf '%s\n' "cat <<'A' <<-\"B\" << C" '#a' 'A' '#b' $'\tB' $'\tC' '#c' 'C' '# after' 'grep -q x <<<"$y"' '# end' | doc_lines | tr '\n' ' ')
   [ "$t" = '2 4 6 7 ' ] || die "here-doc の本文の行を、引用符つき・<<-・空白を挟む区切りと here-string で読み違える: $t"
-  ok "verify-andon: 道を変えた細かい機能は、注釈の名前だけの直しを数えず、別の細かい機能を名指す注釈の下の判定の変更と注釈ごとの書き換えを段の名前だけに数え、段の行の無い段は注釈の名前に戻し、echo の行と here-doc の本文の # の行の変更は数える"
+  ok "verify-andon: 道を変えた細かい機能は、注釈の名前だけの直しを数えず、別の細かい機能を名指す注釈の下の判定の変更と注釈ごとの書き換えを段の名前だけに数え、段の行の無い段は注釈の名前に戻し、echo の行と here-doc の本文の # の行の変更は数え、手元は commit していない道の変更も今の木で数える"
   ok "verify-andon: 当たる場合の照らしは、7 から wl-settings・gt-record の当たる場合を消した写しで名前つきで落ち、判定でない形と二重引用符・if の文の FAIL と走らない分岐の中の判定を数えず、ok の出し方によらず照らし、名前の出ない行の変更も上の行の細かい機能に数え、控えの崩れと読めない base の控えを拾う"
 fi
 

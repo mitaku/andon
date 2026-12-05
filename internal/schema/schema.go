@@ -104,6 +104,8 @@ func batch(path string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	w := bufio.NewWriter(stdout)
 	sc := bufio.NewScanner(r)
+	// 上限は ledger.MaxLine と同じ値だが、ledger.MaxLine には寄せない。寄せると internal/schema が internal/ledger を import し、
+	// tests/schema.sh の見る部分（tests/lib/scope.sh の対応表）に internal/ledger が入って、ledger を変えるたびに重い検査が走る
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
