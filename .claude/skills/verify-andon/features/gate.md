@@ -14,8 +14,13 @@
   - 照らす条件 6: 地図の「`merged` が false」。behind の記録の `merged` が false でなければ落ちる
   - 照らす条件 7: `internal/gate/decide.go` の `Decide`。behind の記録の理由の 1 行目が名指す課題が、その課題の `stacked_on` に書いた課題（kanban の履歴）でなければ落ちる
   - 照らす条件 8: 地図の「読めない記録（JSON の object でないか、時刻 `at` が文字列でない）が当てたあとに書かれていれば落ちる」。読めない記録を黙って捨てない
+  - 照らす条件 9: 地図の「当てたあとの gate の記録」。当てる前の gate の記録しか無ければ、ok にせず未確認にする
 - `gt-route` 判定ごとに課題が動いた（`approve` はマージかオーナーへ、`fix` は `doing`、`needs_human` は問い、`behind` はマージも問いもせず `review` のまま通知 `gate` を Chief of Staff へ届ける）。手順は behind の記録を名指す gate の問い（facts の「gate の記録 <パス>」）があれば落ちる。前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる。最後に status を変えたのが Chief of Staff の端末（差し戻し・取り消し）なら落とさない。通知は届いたあと控えから消えるので、手順は読まない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/merge.go`、`internal/issue/finish.go`、`internal/issue/writeback.go`、`internal/dispatcher/route.go`、`internal/contract/merge.go`、`internal/delegate/delegate.go`、`process/states/gate.yaml`、`schema/notification.schema.json`
+  - 照らす条件 1: 地図の「前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる」。前の PR 待ちのままの課題が review でなく、最後に status を変えたのが Chief of Staff の端末でなければ落ちる
+  - 照らす条件 2: 地図の「behind の記録を名指す gate の問い」。behind の記録を名指す gate の問いがあれば落ちる
+  - 照らす条件 3: 地図の「判定ごとに課題が動いた」。記録の課題の今の status を kanban show で読めなければ落ちる
+  - 照らす条件 4: 地図の「判定ごとに課題が動いた」。当てたあとの gate の記録が無ければ、ok にせず未確認にする
 - `gt-answer` dispatcher が閉じた問いは gate の問い（`from: gate`）だけで、dispatcher が書いた答えは印が `machine`、「決め直した」の答えが名指す gate の記録が在る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`internal/dispatcher/humanmerge.go`、`internal/issue/merge.go`、`process/states/human-merge.yaml`、`process/states/gate.yaml`
 - `gt-past` 当てたあとに、担当の `andon issue submit` が受け取られていない問いを越えて `review` に入った（`kanban review <id> --past <id>#<n>,…`。kanban の履歴の `review` の行の `forced`）とき、越えた問いは gate の問い（`from: gate`）だけで、前の head の問い（事実の「gate の記録 <…>/gate/<head>.json」の行が、その行のあとに gate が判定した最初の記録の head と違う）か、gate が判定できずに出した問い（その行が無い）である。今の head の gate の問いは越えない。Chief of Staff の端末の `review` の行（`--force` で越えた）は数えない。その行のあとに gate の記録が無い行（gate が wait か判定できずに終わった）と、最初の記録の順が分からない行（記録の時刻が行と同じ秒か、最初の時刻の記録が 2 つ以上）は、今の head の問いかを確かめられないので ok に数えない。確かめた行が無ければ note を出す。見る道: 検証の担当だけ。
