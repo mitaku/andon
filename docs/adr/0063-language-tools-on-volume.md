@@ -189,7 +189,7 @@ volume は `package/compose.yaml` に足す。どのセルでも同じなので�
 追記（2026-12-03）: 今の動きは、上の理由と細部、冒頭の「モデル:」の段、「読んで分かった事実」にある「dispatcher が次の見回りで打ち直す」という説明と違う。gate が道具を入れられずに判定せずに返しても、dispatcher は次の見回りで gate を回し直さない。`andon issue merge`（`internal/issue/merge.go`）は、その回を「gate が判定できなかった」と読み、次のとおりに扱う。
 
 - ふつうの課題は `needs_human` にし、kind が `irreversible` の gate の問い（`from: gate`）を出す。問いの推奨案は「Chief of Staff が原因を直してから回し直す」である。判定した head を控えないので、PR の head が動いただけでは回し直さない。課題が `review` に入り直すと回し直す。
-- 積んだ課題は `behind`（前の PR 待ち）にし、問いは出さない。報告の commit を控えるので、PR の head が動くか止められると回し直す。前の課題が `done` になったときの扱いは [ADR-0067](0067-stacked-start.md) に従う。
+- 積んだ課題は `behind`（前の PR 待ち）にし、問いは出さない。報告の commit を判定した head として控える。PR の head がその commit から動いたら回し直すが、それは PR が open の間だけである（`HeadMoved`）。マージされた PR と閉じた PR は回し直さず、片付けの道に任せる。Chief of Staff が予約キー `hold` で止めたら、止めている間は gate を回さず、控えた判定を捨てる。止めを外したあとの見回りで、今の head から回し直す（`holdDecision`・`discardForHold`。[ADR-0056](0056-gate-required-before-merge.md) 決めたこと 9）。前の課題が `done` になったときの扱いは [ADR-0067](0067-stacked-start.md) に従う。
 - gate の失敗の文に `rate limit` が含まれる回は、gh の上限と同じに扱い、問いを出さずに待ってから回し直す。
 
 gate の動きと `process/` は変えていない。
