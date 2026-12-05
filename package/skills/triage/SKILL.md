@@ -67,7 +67,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 `git -C "$GHQ_ROOT/<repo>" show <commit>:<path>`・`git -C "$GHQ_ROOT/<repo>" log --oneline <commit> -- <path>`・`git ls-remote --heads`・
 `kanban show <id>`（同じ内容の課題が done か）・`git worktree list`・`hc ls --all --label project=<slug>`・docs の「決めたこと」の表（これも `<commit>` で読む）。
 「〜が決める」「オーナーが決める」の形の項目は、出どころの ADR を末尾の「決めたこと」まで `<commit>` で読み、決まっていれば 3 で閉じる。「決めたこと」には、あとから日付つきで足した項があり、途中だけを読むと決まったものを「まだ決まっていない」と誤る。
-当てたあとの検証待ちの項目（「次の検証の課題で打ち直す」の類）は、報告の文でなく、検証の課題が撮った記録を細かい機能の名前で grep して確かめる: `grep -H '^結果 <名前> ' ../*/library/runs/*.log`。drive.sh はこの結果の行を `結果 <名前> ok（名指し）` か `結果 <名前> ok（補い）` の形で出し、`未確認`・`FAIL`・`外で見る` は済んでいない。結果の行が無い前のバージョンの記録は、道の行 `ok   <名前>: …` があり、同じ記録の `FAIL` の行にその名前が無いことで読む。ok の記録は、同じファイルの `当てた記録:` の行の commit が待っていた変更を含むか（`git -C "$GHQ_ROOT/<repo>" merge-base --is-ancestor <変更の commit> <記録の commit>`）も確かめ、含まない古い記録は数えない。
+当てたあとの検証待ちの項目（「次の検証の課題で打ち直す」の類）は、報告の文でなく、検証の課題が撮った記録を細かい機能の名前で grep して確かめる: `grep -H '^結果 <名前> ' ../*/library/runs/*.log`。drive.sh はこの結果の行を `結果 <名前> ok（名指し）` か `結果 <名前> ok（補い）` の形で出し、`未確認`・`FAIL`・`外で見る` は済んでいない。結果の行が無い前のバージョンの記録は、道の行 `ok   <名前>: …` があり、同じ記録の `FAIL` の行にその名前が無いことで読む。数える記録は次をすべて満たすものだけで、確かめられない記録は数えない: `当てた記録:` の行の commit と、`検証する commit:` の行が commit を名指していればその commit が、どちらも待っていた変更を含む（`git -C "$GHQ_ROOT/<repo>" fetch origin` のあと `git -C "$GHQ_ROOT/<repo>" merge-base --is-ancestor <変更の commit> <記録の commit>` が終了コード 0）。`andon:` の行のパスが一時の置き場（scratchpad・`/tmp`）でない。同じ番号の `.json` の `truncated` が `false`。数える記録が複数あれば、`.json` の `finished_at` がいちばん新しい記録の結果で決める。
 
 | 順 | 条件 | decision |
 |---|---|---|

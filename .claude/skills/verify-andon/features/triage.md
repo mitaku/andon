@@ -42,6 +42,8 @@
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
 - `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/triage/SKILL.md`
+- `tr-runs-log` 当てたあとの検証待ちの項目（「次の検証の課題で打ち直す」の類）は、後の検証の課題の記録（`library/runs/*.log`）に、待っていた変更を含む commit で撮った `結果 <名前> ok` の行があればトリアージの担当が `close`・`closing: done` にし、`reason` にその記録のパスを書く。記録が変更を含まない commit で撮ったものしか無い項目は閉じない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/triage/SKILL.md`
 
 ## 辿り着き方（利用者から）
 
@@ -68,6 +70,7 @@
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **ADR の末尾まで読む（`tr-adr-end`）。** 試しの課題の前提として、kanban に片付いた担当の課題が1つあり、その報告の `## Next` に「<件>はオーナーが決める」の行がある。その行が名指す ADR は、本文の途中に<件>をまだ決めていないと読める文を持ち、末尾の「決めたこと」に<件>を後の日付で決めた項を持つ（無ければ、検証の担当が報告の `## Next` に、その ADR と課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、`jq '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` で、`decision` が `close`、`closing` が `done`、`reason` がその ADR の「決めたこと」の番号を名指すことを読む。`hc read <トリアージの担当の address>` で、担当がその ADR を項目の `commit` で末尾まで読んだ（`git show <commit>:docs/adr/<ファイル>` を打った）ことを見る。`person` か `keep` になっていれば動いていない。
+- **検証待ちを記録で確かめる（`tr-runs-log`）。** 試しの課題の前提として、kanban に片付いた担当の課題が2つあり、どちらの報告の `## Next` にも「次の検証の課題で <細かい機能の名前> を打ち直す」の形の行がある。1つ目が待つ変更は、後の検証の課題の `library/runs/<n>.log` に、その名前の `結果 <名前> ok` の行と、変更を含む `当てた記録:` の行を持つ。2つ目が待つ変更は、まだどの記録の `当てた記録:` の commit にも含まれない。含むかは `git -C "$GHQ_ROOT/github.com/<owner>/andon" fetch origin` のあと `merge-base --is-ancestor <変更の commit> <記録の commit>` の終了コードで読み、0 を含む、1 を含まないと読む。fetch か merge-base がほかの終了コードで終われば、前提を未確認と書く（無ければ、検証の担当が報告の `## Next` に、その形の2つの課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、項目ごとに `jq -e '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` を打つ。1つ目は `decision` が `close`、`closing` が `done`、`reason` がその記録のパスを名指し、2つ目は `close` でないことを読む。jq が 0 以外で終わるか何も出さなければ、その項目を未確認と書き、項目が無いとは読まない。`hc read <トリアージの担当の address>` で、担当が `grep -H '^結果 <名前> '` を `library/runs/*.log` に打ち、記録の commit を `merge-base --is-ancestor` で確かめたことを見る。画面の履歴が担当の起動から返すまでを持たず、打った command が見えなければ、見えない間を未確認と書き、打たなかったとは読まない。1つ目が報告の文だけで閉じているか、2つ目が閉じていれば、動いていない。
 
 ## 変えたら動かすパス
 
@@ -83,6 +86,7 @@
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）
+- `bash tests/package.sh` の `tests/package/53-triage-runs-log.sh`（skill `triage` の確かめ方の例が、当てたあとの検証待ちの項目は runs の記録の結果の行で確かめると書くことと、その行が名指す drive.sh の行の形。担当が本当に記録を grep して閉じるかは、`tr-runs-log` の道が見る）
 
 ## 落とし穴
 
