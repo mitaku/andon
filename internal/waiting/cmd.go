@@ -117,61 +117,79 @@ func Text(r Result) string {
 		b.WriteString("オーナー待ちは無い\n")
 		return b.String()
 	}
-	// 呼んでいる行と置いてある行を分けて出す（ADR-0062 決めたこと 6）。行は呼んでいるものが先に並んでいる
-	called, later := 0, 0
+	// 呼んでいる行と置いてある行と予約済みの行を分けて出す（ADR-0062 決めたこと 6・ADR-0068 決めたこと 13）。どれも出力の順のまま
+	var called, later, reserved []Item
 	for _, it := range r.Items {
-		if it.Call {
-			called++
-		} else {
-			later++
+		switch {
+		case it.Call:
+			called = append(called, it)
+		case it.Reserved != nil:
+			reserved = append(reserved, it)
+		default:
+			later = append(later, it)
 		}
 	}
-	if called > 0 {
-		fmt.Fprintf(&b, "呼んでいるもの %d 件（行燈を灯す）\n", called)
+	if len(called) > 0 {
+		fmt.Fprintf(&b, "呼んでいるもの %d 件（行燈を灯す）\n", len(called))
 	} else {
 		b.WriteString("呼んでいるものは無い\n")
 	}
-	kind := map[string]string{"merge": "マージの依頼", "decision": "判断", "task": "手作業"}
-	for i, it := range r.Items {
-		if !it.Call && (i == 0 || r.Items[i-1].Call) {
-			fmt.Fprintf(&b, "置いてあるもの %d 件（行燈を灯さない。いつでも答えられる）\n", later)
-		}
-		name := it.ID
-		if it.Question != "" {
-			name = it.Question
-		}
-		fmt.Fprintf(&b, "%s %s（%s）。%s から", kind[it.Kind], name, it.Title, it.Since)
-		if len(it.Holds) > 0 {
-			fmt.Fprintf(&b, "。後ろで %d 件が待つ（%s）", len(it.Holds), strings.Join(it.Holds, ", "))
-		}
-		if it.Ask != nil {
-			fmt.Fprintf(&b, "。問い: %s", it.Ask.Question)
-		} else if it.Reason != "" {
-			fmt.Fprintf(&b, "。理由: %s", it.Reason)
-		}
-		if it.Kind == "decision" && it.Question == "" {
-			// 問いの置かれていない判断の行は、直す 1 手を 2 つ並べる（ADR-0057 決めたこと 4）
-			fmt.Fprintf(&b, "。直す: 判断なら andon issue ask %s -、手作業なら kanban set %s only_owner=\"<理由>\"", it.ID, it.ID)
-		}
-		if it.PR != "" {
-			fmt.Fprintf(&b, "。PR %s", it.PR)
-		}
-		if it.Reserved != nil {
-			fmt.Fprintf(&b, "。予約済み（%s から）。%s", it.Reserved.At, reservedWaits[it.Reserved.Waiting])
-		}
-		if it.Steps != "" {
-			b.WriteString("。手順は依頼書にある（--json の steps）")
-		}
-		if len(it.Links) > 0 {
-			fmt.Fprintf(&b, "。リンク: %s", strings.Join(it.Links, " "))
-		}
-		if !it.Call && it.Later != "" {
-			fmt.Fprintf(&b, "。置いた理由: %s", it.Later)
-			if it.LaterUntil != "" {
-				fmt.Fprintf(&b, "。%s に呼ぶ", it.LaterUntil)
-			}
-		}
-		b.WriteString("\n")
+	for _, it := range called {
+		textRow(&b, it)
+	}
+	if len(later) > 0 {
+		fmt.Fprintf(&b, "置いてあるもの %d 件（行燈を灯さない。いつでも答えられる）\n", len(later))
+	}
+	for _, it := range later {
+		textRow(&b, it)
+	}
+	if len(reserved) > 0 {
+		fmt.Fprintf(&b, "予約済み %d 件（行燈を灯さない。オーナーがマージを予約していて、手を待っていない）\n", len(reserved))
+	}
+	for _, it := range reserved {
+		textRow(&b, it)
 	}
 	return b.String()
+}
+
+var kindName = map[string]string{"merge": "マージの依頼", "decision": "判断", "task": "手作業"}
+
+// textRow は人が読む出力の行 1 つ。
+func textRow(b *strings.Builder, it Item) {
+	name := it.ID
+	if it.Question != "" {
+		name = it.Question
+	}
+	fmt.Fprintf(b, "%s %s（%s）。%s から", kindName[it.Kind], name, it.Title, it.Since)
+	if len(it.Holds) > 0 {
+		fmt.Fprintf(b, "。後ろで %d 件が待つ（%s）", len(it.Holds), strings.Join(it.Holds, ", "))
+	}
+	if it.Ask != nil {
+		fmt.Fprintf(b, "。問い: %s", it.Ask.Question)
+	} else if it.Reason != "" {
+		fmt.Fprintf(b, "。理由: %s", it.Reason)
+	}
+	if it.Kind == "decision" && it.Question == "" {
+		// 問いの置かれていない判断の行は、直す 1 手を 2 つ並べる（ADR-0057 決めたこと 4）
+		fmt.Fprintf(b, "。直す: 判断なら andon issue ask %s -、手作業なら kanban set %s only_owner=\"<理由>\"", it.ID, it.ID)
+	}
+	if it.PR != "" {
+		fmt.Fprintf(b, "。PR %s", it.PR)
+	}
+	if it.Reserved != nil {
+		fmt.Fprintf(b, "。予約済み（%s から）。%s", it.Reserved.At, reservedWaits[it.Reserved.Waiting])
+	}
+	if it.Steps != "" {
+		b.WriteString("。手順は依頼書にある（--json の steps）")
+	}
+	if len(it.Links) > 0 {
+		fmt.Fprintf(b, "。リンク: %s", strings.Join(it.Links, " "))
+	}
+	if !it.Call && it.Later != "" {
+		fmt.Fprintf(b, "。置いた理由: %s", it.Later)
+		if it.LaterUntil != "" {
+			fmt.Fprintf(b, "。%s に呼ぶ", it.LaterUntil)
+		}
+	}
+	b.WriteString("\n")
 }

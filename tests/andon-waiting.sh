@@ -221,16 +221,17 @@ printf '%s\n' '{"at":"2026-11-21T04:00:00Z","by":"terminal:t2","id":"S-0001","ch
   '{"at":"2026-11-21T04:00:00Z","by":"terminal:t2","id":"S-0002","change":{"status":"review"}}' | put "$rk/log.jsonl"
 KANBAN_ROOT=$rp "$andon" waiting list --json >"$tmp/reserved.json"
 jq -e '.slots == {limit: 2, working: 1, waiting: 1, behind: 0, reserved: 1, free: 1}
-  and ([.items | sort_by(.id)[] | [.kind, .id, (.reserved // null)]] ==[["merge", "S-0001", {at: "2026-11-21T05:00:00Z", waiting: "order"}], ["merge", "S-0002", null]])' \
+  and ([.items | sort_by(.id)[] | [.kind, .id, (.reserved // null), .call]] ==[["merge", "S-0001", {at: "2026-11-21T05:00:00Z", waiting: "order"}, false], ["merge", "S-0002", null, true]])' \
   "$tmp/reserved.json" >/dev/null \
-  || die "予約済みの数え方か行が違う（reserved は S-0001、waiting は S-0002、working は S-0003）: $(jq -c '{slots, items: [.items[] | {id, reserved}]}' "$tmp/reserved.json")"
+  || die "予約済みの数え方か行か call が違う（reserved は S-0001 で呼ばない、waiting は S-0002 で呼ぶ、working は S-0003）: $(jq -c '{slots, items: [.items[] | {id, reserved, call}]}' "$tmp/reserved.json")"
 emit "$tmp/reserved.json" waiting-reserved.json
 KANBAN_ROOT=$rp "$andon" waiting list >"$tmp/reserved.text"
 grep -q '^reserved の枠: 上限 2、動いている 1、オーナー待ち 1、予約済み 1、空き 1$' "$tmp/reserved.text" \
   || die "予約済みの枠の行が違う: $(cat "$tmp/reserved.text")"
 grep -q '^マージの依頼 S-0001#1（予約した）。.*。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている$' "$tmp/reserved.text" \
   || die "予約済みの行が違う: $(cat "$tmp/reserved.text")"
-echo 'ok 予約済み: 予約の控えのある review の課題は、行を残して予約済みと待っているものを出し、reserved に数えて waiting にも working にも数えない'
+grep -q '^予約済み 1 件（行燈を灯さない。' "$tmp/reserved.text" || die "予約済みの見出しが無い: $(cat "$tmp/reserved.text")"
+echo 'ok 予約済み: 予約の控えのある review の課題は、行を残して予約済みと待っているものを出し、呼ばず（call: false）、reserved に数えて waiting にも working にも数えない'
 
 set +e
 "$andon" waiting list --project nothing >/dev/null 2>"$tmp/err"; rc=$?

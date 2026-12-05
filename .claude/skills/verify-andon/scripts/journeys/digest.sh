@@ -25,6 +25,16 @@ why="$run 急がない。答えを待つ仕事が無い"
 called=$(HC_TERMINAL_ID=tc "$andon" issue ask --new --now - <<<"$q" | sed -n 's/^\([A-Z]*-[0-9]*\)#1$/\1/p')
 placed=$(HC_TERMINAL_ID=tc "$andon" issue ask --new --later "$why" - <<<"${q/CSV だけにするか/並びを変えるか}" | sed -n 's/^\([A-Z]*-[0-9]*\)#1$/\1/p')
 echo "  | 呼ぶ判断: ${called:-無い}。置いておく判断: ${placed:-無い}"
+# オーナーがマージを予約した PR（dg-reserved）: review にいて、dispatcher が置く予約の控え（library/reserved.json）を手で置く
+rsv=$(HC_TERMINAL_ID=tc "$kanban" add "$run の予約した PR" --profile claude)
+if [ -n "$rsv" ] && HC_TERMINAL_ID=tc "$kanban" set "$rsv" status=doing >/dev/null && HC_TERMINAL_ID=tc "$kanban" set "$rsv" status=review >/dev/null; then
+  mkdir -p "$tmp/project/kanban/issues/$rsv/library"
+  printf '{"commit": "%s", "pr": "https://github.com/example/app/pull/7"}\n' 4444444444444444444444444444444444444444 >"$tmp/project/kanban/issues/$rsv/library/report.json"
+  printf '{"at": "2026-11-21T05:00:00Z", "waiting": "order"}\n' >"$tmp/project/kanban/issues/$rsv/library/reserved.json"
+else
+  rsv=
+fi
+echo "  | 予約した PR の課題: ${rsv:-無い}"
 id=$(HC_TERMINAL_ID=tc "$kanban" add "$run のダイジェスト" --profile claude)
 HC_TERMINAL_ID=tc "$kanban" set "$id" status=doing >/dev/null
 d=$tmp/project/kanban/issues/$id/library/digest
@@ -105,6 +115,22 @@ if [ -n "$called" ] && [ -n "$placed" ] && grep -qF '<div class="c-amber"><b>1</
   ok "dg-later: 呼ぶ $called は呼んでいるものに、置いた $placed は置いた理由つきで置いてあるものに分かれ、呼ばれている数と短い文の数は 1"
 else
   fail "dg-later: 節 2 が分かれないか、置いた判断が呼んでいるものに入ったか、数が違う"
+fi
+
+# dg-reserved: 予約した PR は呼ばない行（ADR-0068 決めたこと 13 の 2026-12-05 の追記）。節 2 の予約済みの見出しの下に描き、
+# 呼んでいるものにも置いてあるものにも入れない。短い文は予約済みの数の行を書き、行を並べない
+grep -E -o '<h3>予約済み（[0-9]+ 件）</h3>' "$d/digest.html" 2>/dev/null | sed 's/^/  | /'
+grep -E '^予約済み:' "$d/message.txt" 2>/dev/null | sed 's/^/  message.txt: /'
+seg=${html#*呼んでいるもの（} seg=${seg%%<h3>予約済み（*}
+if [ -n "$rsv" ] && grep -qF '<h3>予約済み（1 件）</h3>' <<<"$html" && [[ "${html#*<h3>予約済み（}" == *"$rsv"* ]] && [[ "$seg" != *"$rsv"* ]]; then
+  ok "dg-reserved: 予約した $rsv は、節 2 の予約済みの見出しの下にだけ描かれる"
+else
+  fail "dg-reserved: digest.html の節 2 に予約済みの見出しが無いか、予約した課題が呼んでいるものか置いてあるものに入った"
+fi
+if [ -n "$rsv" ] && grep -qF '予約済み: 1 件（全文に載せた）' <<<"$msg" && [[ "$msg" != *"$rsv"* ]]; then
+  ok "dg-reserved: message.txt は予約済みの数の行を書き、予約した $rsv を並べない"
+else
+  fail "dg-reserved: message.txt に予約済みの数の行が無いか、予約した課題が並んだ"
 fi
 
 # dg-send: 送り先の無い project.json では files/ だけに出し、置いたパスと sent.json を残す。
