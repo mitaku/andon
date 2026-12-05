@@ -60,7 +60,7 @@ fi
 # 持つ行だけ（同じ課題の前の起動の行で ok にしない）。起動の記録の時刻は秒までなので、起動と同じ秒の行は前の起動のものと
 # 見分けられず、数えない（次の秒の頭から数える。Codex は立ち上がりに 1 秒より長くかかる）。検証する commit のあとに別の commit を
 # 当てていれば、ot-records と同じく、その時刻（秒まで）より前の時刻を持つ行だけを数える（次に当てたあとに起動し直した記録で ok にしない）。
-# 個人の属性とツールの出力は、前の行も次に当てたあとの行も含めてファイルの全部を見る。
+# 個人の属性とツールの出力は、前の行も次に当てたあとの行も、壊れた行の後ろの行も含めてファイルの全部を見る。
 # codex_kind は、行ごとに、数える行（in）・resource に andon.issue か andon.role が無い行（noattr）・時刻がどれも起動より前か同じ秒の行（early）・
 # それ以外（次に当てた時刻より後。late）のどれかを出す。$t・$u はナノ秒で、$u が 0 なら上の端は無い。壊れた行は飛ばして数える。
 # Codex のログは timeUnixNano を "0" で送り、時刻は observedTimeUnixNano にだけある（v0.166.0）ので、それも読む。
@@ -88,7 +88,7 @@ while IFS=$'\t' read -r kanban id at; do
     kinds=$(jq -rR --argjson t "$((t + 1))000000000" --argjson u "$u" "$codex_kind" "$f" 2>/dev/null)
     tied=$(grep -cx in <<<"$kinds" || true) early=$(grep -cx early <<<"$kinds" || true) late=$(grep -cx late <<<"$kinds" || true) noattr=$(grep -cx noattr <<<"$kinds" || true)
     email=$(grep -c '"user.email"' "$f" || true)
-    output=$(jq -c '.. | objects | select(.attributes? and ((.attributes | map(select(.key == "event.name")) | .[0].value.stringValue) == "codex.tool_result" or .eventName? == "codex.tool_result")) | .attributes[] | select(.key == "output")' "$f" 2>/dev/null | grep -c . || true)
+    output=$(jq -cR 'fromjson? | .. | objects | select(.attributes? and ((.attributes | map(select(.key == "event.name")) | .[0].value.stringValue) == "codex.tool_result" or .eventName? == "codex.tool_result")) | .attributes[] | select(.key == "output")' "$f" 2>/dev/null | grep -c . || true)
     echo "  | $slug/$id: Codex の $kind.jsonl の、起動（$at）より後${a_until:+で次に当てた時刻より前}で andon.issue・andon.role を持つ行 $tied・起動より前か同じ秒の行 $early・次に当てた時刻（${a_until:-無し}）より後の行 $late・andon.issue か andon.role の無い行 $noattr・user.email を持つ行 $email・codex.tool_result の output $output"
     [ "$email" = 0 ] || fail "ot-codex: $f に user.email が残っている"
     [ "$output" = 0 ] || fail "ot-codex: $f に codex.tool_result の output が残っている"

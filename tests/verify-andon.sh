@@ -1326,6 +1326,24 @@ EOF
   ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'FAIL ot-codex:' <<<"$jout" && grep -qF 'T-0003/logs.jsonl に codex.tool_result の output が残っている' <<<"$jout" \
     || die "otel: 次に当てたあとの行に codex.tool_result の output が残る Codex の課題で、ot-codex が落ちない（照らす条件 ot-codex 6。$jrc）: $jout"
   echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
+  # 壊れた行（途中で切れた JSON・JSON でない字）の後ろの行も、数える行と同じく output を見る（壊れた行で読むのをやめて ok にしない）
+  cxo='[{"key": "event.name", "value": {"stringValue": "codex.tool_result"}}, {"key": "output", "value": {"stringValue": "x"}}]'
+  { echo '{"resourceLogs": [{"resource":'; cxg '"1767225840000000000"'; cxg '"1767225840000000000"' "$cxo"; } >"$to/T-0003/logs.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'T-0003/logs.jsonl に codex.tool_result の output が残っている' <<<"$jout" \
+    || die "otel: 途中で切れた行の後ろに codex.tool_result の output が残る Codex の課題で、ot-codex が落ちない（$jrc）: $jout"
+  rm -f "$to/T-0003/logs.jsonl"
+  { echo x; cxt '"1767225840000000000"' "$cxa" "$cxo"; } >"$to/T-0003/traces.jsonl"
+  journey otel
+  ! grep -q '^ok   ot-codex' <<<"$jout" && grep -qF 'T-0003/traces.jsonl に codex.tool_result の output が残っている' <<<"$jout" \
+    || die "otel: JSON でない行の後ろの span に codex.tool_result の output が残る Codex の課題で、ot-codex が落ちない（$jrc）: $jout"
+  # 次に当てた時刻が読めない（date が読めない字。x は軍用のタイムゾーンとして読めてしまう）ときは、上の端が決まらないので ot-codex も ot-records も確かめず、未確認の 3 で終える
+  cxt '"1767225840000000000"' >"$to/T-0003/traces.jsonl"
+  printf '{"commit": "beef03", "applied_at": "2026-01-01T00:40:00Z",\n "previous": [{"commit": "beef02", "applied_at": "not-a-time"}, {"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-codex' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'note ot-codex: 次に当てた時刻 not-a-time が読めない' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めない記録で、ot-codex か ot-records を ok にするか未確認の 3 で終わらない（$jrc）: $jout"
+  echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
   rm -f "$to/T-0003/logs.jsonl"
   # resource に andon.role が無い
   cxt '"1767225840000000000"' '[{"key": "andon.issue", "value": {"stringValue": "T-0003"}}]' >"$to/T-0003/traces.jsonl"
