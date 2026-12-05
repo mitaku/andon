@@ -38,6 +38,8 @@
   - 見るファイル: `package/skills/chief-of-staff/SKILL.md`、`package/skills/chief-engineer/SKILL.md`、`package/environment.md`
 - `bt-brief-rules` 当てたあと、Chief of Staff に、件数を1つ含み受け入れ条件のある ADR を指す試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）は、数と同じ所に出し方（打ったコマンドか、数えた記録の置き場と数え方）を1行で持ち、受け入れ条件を番号で指して文を写さない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/brief.md`
+- `bt-brief-launch` 当てたあと、Chief of Staff に、受け入れ条件に `claude -p` の応答の実測を含む試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）の完了条件は、その条件を `manual` と書くか、Chief of Staff かオーナーが PR のあとに測ると書いて測る command を1行で持つ。担当に `claude`・`codex` を起動させて測らせる書き方を持たない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/brief.md`
 - `bt-cut-serial` 当てたあと、Chief of Staff に、同じ ADR から試しの課題を3件切るよう頼む。2件はその ADR の `## 決定の索引` の隣り合う行を触り、1件は同じ表の離れた行だけを触る。足した課題のうち、隣り合う行を触る後の課題だけが前の課題を `after` に持って `queued` になり、離れた行だけを触る課題はほかの試しの課題を `after` に持たない。同じ3件を、done でない Chief Engineer の課題の文書から切らせたときは、1件目と3件目が Chief Engineer の課題だけを `after` に持ち、どれも文書の PR が入るまで `queued` のまま。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/cut.md`
 - `bt-start-serial` 当てたあと、Chief of Staff に、もう切った `todo` の試しの課題を、ぶつかるので別の試しの課題の後ろに並べるよう頼むと、後の課題は元の `after` を残したまま前の課題を `after` に足して `queued` になる。前の課題をもう `done` にしてから同じことを頼むと、後の課題は `queued` に残らず `todo` に戻る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
