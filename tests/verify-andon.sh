@@ -377,7 +377,7 @@ code_files() {
   code=$(cd "$root" && go run "$root/$skill/scripts/gocode.go" "$1" "$2" "$3" <<<"$gofiles") || die "scripts/gocode.go が $2..$3 の Go のファイルを読めない"
   { grep -vE '\.go$' <<<"$4" || true; grep -E '_test\.go$' <<<"$4" || true; echo "$code"; } | grep . || true
 }
-# worktree_tree <repo> <一時の置き場>: commit していない変更（index・作業ツリー・未追跡。.gitignore に当たるものは除く）を入れた今の木の
+# worktree_tree <repo> <一時の置き場>: commit していない変更（index・作業ツリー・未追跡。.gitignore に当たるものと入れ子の repo は除く）を入れた今の木の
 #   tree を出す。index は写しに、オブジェクトは一時の置き場の objects/ に書き、repo の index とオブジェクトを書き換えない。
 #   先に obj_env_for を同じ引数で呼ぶ（$(…) の中では配列を親へ返せないため）。出した tree を読む git（diff・show と scripts/gocode.go）にも
 #   obj_env の2つの変数を渡す
@@ -419,6 +419,12 @@ worktree_tree() {
       *) die "$1 で ${p#':(exclude,top,literal)'} が無視されているかを読めない（git check-ignore の終了コード $rc）" ;;
     esac
   done
+  # 入れ子の repo（ls-files -o が末尾の / で並べる行）は、写しの段（節 6 の repo の写し）と同じに外す。commit の無い入れ子の repo を
+  #   git add が読むと「does not have a commit checked out」で落ちる（一時ディレクトリの根の外に置かれたものも）
+  git -C "$1" ls-files -z -o --exclude-standard -- . "${add[@]}" >"$2/untracked" || die "$1 の未追跡のファイルを並べられない"
+  while IFS= read -r -d '' p; do
+    case $p in */) add+=(":(exclude,top,literal)${p%/}") ;; esac
+  done <"$2/untracked"
   if [ -f "$idx" ]; then cp "$idx" "$2/index"; else GIT_INDEX_FILE=$2/index git -C "$1" read-tree HEAD; fi
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" add -A -- . "${add[@]}" || die "$1 の commit していない変更を写しの index に入れられない"
   env GIT_INDEX_FILE="$2/index" "${obj_env[@]}" git -C "$1" write-tree || die "$1 の commit していない変更を入れた木を作れない"
@@ -486,6 +492,18 @@ for c in 'tmproot/:tmproot:edited gone staged untracked ' 'tmproot/:tmproot/sub:
 done
 cp "$tmp/wt-exclude" "$wt/.git/info/exclude"
 rm -rf "$wt/tmproot"
+# 一時ディレクトリの根の外の入れ子の repo（commit の無いもの・commit のあるもの・下のフォルダの中のもの）は、写しの段（節 6 の repo の写し）と
+#   同じに数えない。commit の無い入れ子の repo を git add が読むと「does not have a commit checked out」で落ちる。隣の未追跡のファイルは数える
+git init -q "$wt/nest-empty" && echo x >"$wt/nest-empty/f"
+git init -q "$wt/nest-full" && echo x >"$wt/nest-full/f" && git -C "$wt/nest-full" add f \
+  && git -C "$wt/nest-full" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm n
+mkdir -p "$wt/nestdir" && git init -q "$wt/nestdir/inner" && echo x >"$wt/nestdir/inner/f" && echo x >"$wt/nestdir/kept"
+rc=0; GIT_INDEX_FILE=$tmp/wt-nest-index git -C "$wt" read-tree HEAD && GIT_INDEX_FILE=$tmp/wt-nest-index git -C "$wt" add -A -- . >/dev/null 2>&1 || rc=$?
+[ "$rc" != 0 ] || die "試しの repo で、commit の無い入れ子の repo を git add がそのまま読めた（自分の確かめが何も見ない）"
+wttree=$(TMPDIR=$tmp worktree_tree "$wt" "$tmp/wt-snap2")
+got=$(env "${obj_env[@]}" git -C "$wt" diff --name-only --no-renames "$wtbase" "$wttree" | tr '\n' ' ')
+[[ "$got" == "edited gone nestdir/kept staged untracked " ]] || die "今の木が、一時ディレクトリの根の外の入れ子の repo を数えるか、隣の nestdir/kept を数えない: $got"
+rm -rf "$wt/nest-empty" "$wt/nest-full" "$wt/nestdir"
 obj_env=()
 # 名指しの確かめが何も見ていないことを避ける（地図の写しは要らない。読んだ対で確かめる）
 gaps=$(named_gaps $'internal/issue/resume.go\ndocs/contract.md' '')
