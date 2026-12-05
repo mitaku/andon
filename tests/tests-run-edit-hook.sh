@@ -17,9 +17,38 @@ h=.claude/hooks/tests-run-edit
 root=$PWD
 tmp=$(mktemp -d)
 holders=()
+# underneath: この検査の一時の置き場を cmdline・作業フォルダ・環境の値に持つプロセス（自分を除く）を under に入れる。
+# 子のシェルを作らずに探す（子のシェルは自分と同じ環境を持ち、置き場に当たる）
+under=()
+underneath() {
+  local p s w hit
+  under=()
+  for p in /proc/[0-9]*; do
+    p=${p#/proc/}
+    [ "$p" != "$$" ] || continue
+    local -a args=() envs=()
+    mapfile -d '' -t args 2>/dev/null <"/proc/$p/cmdline" || args=()
+    mapfile -d '' -t envs 2>/dev/null <"/proc/$p/environ" || envs=()
+    w=$(readlink "/proc/$p/cwd" 2>/dev/null || true)
+    hit=''
+    for s in "${args[@]}" "${envs[@]}" "$w"; do
+      if [[ "$s" == *"$tmp"/* || "$s" == *"$tmp" ]]; then hit=1; break; fi
+    done
+    [ -z "$hit" ] || under+=("$p")
+  done
+}
+# 片付けは holders のほかに、この検査の一時の置き場を持つプロセスも止める。偽の repo に置いた tests/isolation（写す段は
+# $tmp/iso/src/tests/isolation）とその子は holders の孫で、holders を止めても親が init に替わって残る（出来事: 写しの
+# tests/isolation が消えた置き場を見ながら何時間も残った）。TERM を2秒送っても止まらなければ KILL を送る
 cleanup() {
-  local p
+  local p i
   for p in "${holders[@]+"${holders[@]}"}"; do kill "$p" 2>/dev/null || true; done
+  for i in $(seq 40); do
+    underneath
+    [ "${#under[@]}" -gt 0 ] || break
+    if [ "$i" -le 20 ]; then kill -TERM "${under[@]}" 2>/dev/null || true; else kill -KILL "${under[@]}" 2>/dev/null || true; fi
+    sleep 0.1
+  done
   rm -rf "$tmp"
 }
 trap cleanup EXIT

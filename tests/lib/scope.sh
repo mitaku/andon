@@ -149,8 +149,10 @@ while IFS= read -r p; do
     # ADR の番号を取る command（ADR-0055 決めたこと 6）。検査ではないので名前に .sh を付けない。打つのは adr-new.sh
     tests/adr-new) run[tests/adr-new.sh]=1 ;;
     # 検査を並べて走らせる入口。鍵に書く控えの形は、書き込みを断るフックの検査（tests-run-edit-hook.sh）が写して読む。
-    # tests/isolation は写し終えると写しの中の台本へ移り、写したあとの書き込みをフックが断らないことを、同じ検査が回して見る
-    tests/run | tests/isolation) run[tests/tests-run-edit-hook.sh]=1 ;;
+    # tests/isolation は写し終えると写しの中の台本へ移り、写したあとの書き込みをフックが断らないことを、同じ検査が回して見る。
+    # 回し終えたときにその回の一時の置き場を持つプロセスを残さないことは isolation-reap.sh が見る
+    tests/run) run[tests/tests-run-edit-hook.sh]=1 ;;
+    tests/isolation) run[tests/tests-run-edit-hook.sh]=1 run[tests/isolation-reap.sh]=1 ;;
     # package.sh の節（1節1ファイル）。入口の tests/package.sh が順に読む
     tests/package/*) run[tests/package.sh]=1 ;;
     tests/host/*) run[tests/host.sh]=1 ;;
