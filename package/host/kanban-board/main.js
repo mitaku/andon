@@ -842,6 +842,12 @@ export default class KanbanBoard extends View {
     cx.stop_propagation(); cx.notify();
   }
 
+  // The keys named along the bottom: the Board's own (BOARD_KEYS) only on the Board, where they work.
+  keysHint() {
+    const board = this.view === "board" ? "h/l columns · j/k cards · Enter open · g go to agent · " : "";
+    return `${board}v board/list/flow/history${this.plant && this.root ? " · p this project/all" : ""} · / filter · Esc close`;
+  }
+
   mark(t, a) {
     if (!a || a.missing || !a.status) return null;
     if (a.status === "blocked") {
@@ -1110,7 +1116,7 @@ export default class KanbanBoard extends View {
       .when(Boolean(this.root || this.plant) && !this.lookError, (el) => el.child(this.band(t)))
       .when(unreadable.length > 0, (el) => el.child(div().px(14).py(4).text_size(11.5).text_color(t.blocked).child(`Unreadable: ${unreadable.join(", ")}`)))
       .child(h_flex().flex_1().min_h(0).child(body).when(Boolean(this.openKey), (el) => el.child(this.detailView(t, list, terms, tasksById))))
-      .when(keyboard, (el) => el.child(div().h(22).px(14).flex_none().flex().items_center().text_size(10.5).text_color(t.dim)
-        .child(`h/l columns · j/k cards · Enter open · g go to agent · v board/list/flow/history${this.plant && this.root ? " · p this project/all" : ""} · / filter · Esc close`)));
+      .when(keyboard, (el) => el.child(div().id("wb-keys").h(22).px(14).flex_none().flex().items_center().text_size(10.5).text_color(t.dim)
+        .child(this.keysHint())));
   }
 }

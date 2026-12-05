@@ -1479,6 +1479,34 @@ await check('kanban-board: List・Flow・History を出している間は、j・
   await settle();
 });
 
+await check('kanban-board: 下のキーの案内は、Board では今までどおり h/l・j/k・Enter・g を出し、それらが効かない List・Flow・History では出さない。v・p・/・Esc はどの表示でも出す。キーボードを持たない間は出さない', async () => {
+  const ledger = ledgerOf('sample-site');
+  const { b, show, draw, settle } = await boardAt(ledger.root);
+  show(ledger, [issueOf('sample-site', 'S-0001', { status: 'todo' })]);
+  let focused = false;
+  b.handle = { focus() {}, is_focused: () => focused };
+  const keysOf = (view) => { b.view = view; return textIn(byId(draw(), 'wb-keys')).join(''); };
+  assert.equal(keysOf('board'), '', 'キーボードを持たない間に案内を出した');
+  focused = true;
+  const BOARD = 'h/l columns · j/k cards · Enter open · g go to agent · ';
+  const REST = 'v board/list/flow/history · / filter · Esc close';
+  for (const [plant, rest] of [[null, REST], ['/srv/plant', REST.replace(' · / filter', ' · p this project/all · / filter')]]) {
+    b.plant = plant;
+    assert.equal(keysOf('board'), BOARD + rest, `Board の案内が変わった（plant ${plant}）`);
+    for (const view of ['list', 'flow', 'history']) {
+      const keys = keysOf(view);
+      assert.equal(keys, rest, `${view} の案内が効くキーだけでない（plant ${plant}）`);
+      // The same words the Board names for its own keys: none of them left in another view.
+      for (const word of ['h/l', 'j/k', 'Enter', 'g go to agent']) assert.ok(!keys.includes(word), `${view} の案内に ${word} が残った`);
+    }
+    // When it would be seen: the Board's words are found on the Board (the check above can fail).
+    b.view = 'board';
+    assert.ok(['h/l', 'j/k', 'Enter', 'g go to agent'].every((w) => keysOf('board').includes(w)), 'Board の案内に Board のキーが無い');
+  }
+  b.plant = null;
+  await settle();
+});
+
 // The board reading through `andon issue board` (ADR-0059 decisions 6, 8, 11, acceptance 10–11): the
 // sample of acceptance 7, the screen it gives, and a fake cell whose andon answers as `reply` says.
 const OLD_SAMPLE = {

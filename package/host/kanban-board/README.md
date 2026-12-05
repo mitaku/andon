@@ -32,7 +32,7 @@ It reads again as soon as anything under `kanban/` changes on this computer, and
 
 - Or keep it as a tab: `herdr-app do tab.new --name Board --mod kanban-board`.
 
-Keys while it has the keyboard: `h`/`l` columns, `j`/`k` cards, `Enter` open, `g` go to the agent, `v` board / list / flow / history, `p` this project / all projects, `/` filter, `Esc` close the detail, the filter, then the dialog.
+Keys while it has the keyboard: on the Board, `h`/`l` columns, `j`/`k` cards, `Enter` open, `g` go to the agent; in every view, `v` board / list / flow / history, `p` this project / all projects, `/` filter, `Esc` close the detail, the filter, then the dialog. The line along the bottom names only the keys that work in the view shown.
 
 ## What it runs
 
