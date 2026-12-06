@@ -343,28 +343,95 @@ func TestBreakdownCodexPrompts(t *testing.T) {
 		t.Errorf("Codex の内訳（プロンプト 1 つ・トークンと知識の読みは無し）: %s", breakdownJSON(t, r))
 	}
 
-	// 根かどうかは andon issue trace と同じ: 親が無いか、親が自分か、親が置き場に無い turn/start は根で、置き場の span の下の
-	// turn/start は根でない。Claude Code の interaction は今までどおり全部数える
-	const tr = "c43ee97f7dd8f491fa3848a4438c5d81"
-	spans := []spec{
-		{tr, "c1", "", "turn/start", "", "01:00:00", "01:00:01", map[string]any{"rpc.request_id": "6"}},
-		{tr, "c2", "ffffffffffffffff", "turn/start", "", "01:01:00", "01:01:01", map[string]any{"rpc.request_id": "7"}},
-		{tr, "c3", "c3", "turn/start", "", "01:02:00", "01:02:01", map[string]any{"rpc.request_id": "8"}},
-		{tr, "s1", "", "session_loop", "", "01:03:00", "01:03:01", nil},
-		{tr, "c4", "s1", "turn/start", "", "01:03:00", "01:03:01", map[string]any{"rpc.request_id": "9"}},
-		{tr, "c5", "", "turn/start", "", "01:04:00", "01:04:01", map[string]any{"rpc.request_id": "temporary-structured-turn-3cd0ca93"}},
-		{tr, "c6", "", "turn/start", "", "01:05:00", "01:05:01", nil},
-		{tr, "c1", "", "turn/start", "", "01:00:00", "01:00:01", map[string]any{"rpc.request_id": "6"}},
-		{tr, "i1", "", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil},
-		{tr, "i2", "i1", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil},
+	// 数えは andon issue trace の木と同じ: trace ごとに、根（親が無いか、親が自分か、親が置き場に無い）の打たれた turn/start が 1 つでもあれば
+	// プロンプト 1 つ（木は同じ trace の根を全部そのターンの下に入れる）。置き場の span の下の turn/start は根でない。
+	// どの形でも、内訳の数と木のプロンプト（根の interaction の turn/start）の数が揃うことを見る
+	const tA, tB, tC, tD = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddd"
+	rid := func(id string) map[string]any { return map[string]any{"rpc.request_id": id} }
+	for _, c := range []struct {
+		name  string
+		spans []spec
+		want  int
+	}{
+		{"別の trace の根（親が無い・親が置き場に無い・親が自分・rpc.request_id が無い）", []spec{
+			{tA, "c1", "", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tB, "c2", "ffffffffffffffff", "turn/start", "", "01:01:00", "01:01:01", rid("7")},
+			{tC, "c3", "c3", "turn/start", "", "01:02:00", "01:02:01", rid("8")},
+			{tD, "c6", "", "turn/start", "", "01:05:00", "01:05:01", nil}}, 4},
+		{"同じ trace の根 2 つ", []spec{
+			{tA, "c1", "", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tA, "c2", "", "turn/start", "", "01:01:00", "01:01:01", rid("7")}}, 1},
+		{"同じ trace の、親が置き場に無い根と親が無い根", []spec{
+			{tA, "c1", "", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tA, "c2", "ffffffffffffffff", "turn/start", "", "01:01:00", "01:01:01", rid("7")}}, 1},
+		{"置き場の span の下", []spec{
+			{tA, "s1", "", "session_loop", "", "01:03:00", "01:03:01", nil},
+			{tA, "c4", "s1", "turn/start", "", "01:03:00", "01:03:01", rid("9")}}, 0},
+		{"一時のスレッドのターンと同じ trace", []spec{
+			{tA, "c5", "", "turn/start", "", "01:04:00", "01:04:01", rid("temporary-structured-turn-3cd0ca93")},
+			{tA, "c1", "", "turn/start", "", "01:00:00", "01:00:01", rid("6")}}, 1},
+		{"一時のスレッドのターンだけ", []spec{
+			{tA, "c5", "", "turn/start", "", "01:04:00", "01:04:01", rid("temporary-structured-turn-3cd0ca93")}}, 0},
+		{"turn/start 同士の親子の輪（木は置き場の順で先の span を根にする）", []spec{
+			{tA, "c1", "c2", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tA, "c2", "c1", "turn/start", "", "01:01:00", "01:01:01", rid("7")}}, 1},
+		{"turn/start とほかの span の親子の輪で、turn/start が先", []spec{
+			{tA, "c1", "s1", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tA, "s1", "c1", "session_loop", "", "01:01:00", "01:01:01", nil}}, 1},
+		{"turn/start とほかの span の親子の輪で、ほかの span が先", []spec{
+			{tA, "s1", "c1", "session_loop", "", "01:01:00", "01:01:01", nil},
+			{tA, "c1", "s1", "turn/start", "", "01:00:00", "01:00:01", rid("6")}}, 0},
+		{"根から届く輪の下", []spec{
+			{tA, "s0", "", "session_loop", "", "01:00:00", "01:00:01", nil},
+			{tA, "c1", "s0", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tA, "s1", "c1", "run_turn", "", "01:00:00", "01:00:01", nil}}, 0},
+		{"同じ span の行 2 つ", []spec{
+			{tA, "c1", "", "turn/start", "", "01:00:00", "01:00:01", rid("6")},
+			{tA, "c1", "", "turn/start", "", "01:00:00", "01:00:01", rid("6")}}, 1},
+	} {
+		put(t, filepath.Join(dir, "issues", "S-0002", "traces.jsonl"), line(t, "S-0002", "reviewer", c.spans...))
+		w, err := BreakdownOf(dir, "S-0002", nil, "reviewer", "")
+		if err != nil || w == nil {
+			t.Fatalf("%s: 内訳: %v %v", c.name, w, err)
+		}
+		rd := &reader{}
+		sps, _ := rd.spans(filepath.Join(dir, "issues", "S-0002", "traces.jsonl"))
+		prompts := 0
+		for _, n := range tree(sps) {
+			if n.Kind == KindInteraction && n.Name == "turn/start" {
+				prompts++
+			}
+		}
+		if w.Interactions != c.want || prompts != c.want {
+			t.Errorf("%s: 内訳の interactions %d・木のプロンプト %d（%d のはず）", c.name, w.Interactions, prompts, c.want)
+		}
 	}
-	put(t, filepath.Join(dir, "issues", "S-0002", "traces.jsonl"), line(t, "S-0002", "worker", spans...))
-	w, err := BreakdownOf(dir, "S-0002", nil, "worker", "")
-	if err != nil || w == nil {
-		t.Fatalf("内訳: %v %v", w, err)
+	// 時刻の読めない親の下の turn/start: 木は親を落として turn/start を根にするので、内訳もプロンプト 1 つに数える
+	raw := line(t, "S-0002", "reviewer",
+		spec{tA, "s1", "", "session_loop", "", "01:03:00", "01:03:01", nil},
+		spec{tA, "c4", "s1", "turn/start", "", "01:03:00", "01:03:01", rid("9")})
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
 	}
-	// c1（同じ span は 1 つ）・c2・c3・c6（rpc.request_id の無いターンは外さない）と、interaction 2 つ
-	if w.Interactions != 6 {
-		t.Errorf("根の turn/start と interaction の数が違う（6 のはず）: %s", breakdownJSON(t, w))
+	for _, sp := range doc["resourceSpans"].([]any)[0].(map[string]any)["scopeSpans"].([]any)[0].(map[string]any)["spans"].([]any) {
+		if m := sp.(map[string]any); m["spanId"] == "s1" {
+			m["startTimeUnixNano"] = "x"
+		}
+	}
+	nb, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, "issues", "S-0002", "traces.jsonl"), string(nb)+"\n")
+	if w, err := BreakdownOf(dir, "S-0002", nil, "reviewer", ""); err != nil || w == nil || w.Interactions != 1 {
+		t.Errorf("時刻の読めない親の下の turn/start を根に数えない: %s %v", breakdownJSON(t, w), err)
+	}
+	// Claude Code の interaction は今までどおり全部数える（根でないものも）
+	put(t, filepath.Join(dir, "issues", "S-0003", "traces.jsonl"), line(t, "S-0003", "worker",
+		spec{tA, "i1", "", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil},
+		spec{tA, "i2", "i1", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil}))
+	if w, err := BreakdownOf(dir, "S-0003", nil, "worker", ""); err != nil || w == nil || w.Interactions != 2 {
+		t.Errorf("Claude Code の interaction の数えが変わった: %s %v", breakdownJSON(t, w), err)
 	}
 }

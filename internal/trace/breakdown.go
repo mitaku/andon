@@ -90,8 +90,8 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 		sessSeen = map[string]bool{} // span が運んだセッションの id
 		resRole  string
 		ntraces  int
-		ids      = map[string]bool{} // 置き場の span の全部（trace/span の id。Codex の turn/start が根かを見る）
-		claude   bool                // claude_code. の span が 1 つでもあったか（知識の読みを数えるか）
+		all      []turnNode // 置き場の span の全部（Codex のプロンプトの根を andon issue trace の木と同じに決める）
+		allSeen  = map[string]bool{}
 	)
 	st := r.lines(filepath.Join(base, "traces.jsonl"), func(n int, b []byte) {
 		ntraces++
@@ -120,18 +120,24 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 					if x.TraceID == "" || x.SpanID == "" {
 						continue
 					}
-					ids[x.TraceID+"/"+x.SpanID] = true
-					cc := strings.HasPrefix(x.Name, "claude_code.")
-					if !cc && x.Name != codexTurn {
-						continue
-					}
 					start, ok1 := lightNanos(x.Start)
 					end, ok2 := lightNanos(x.End)
+					// andon issue trace の木は時刻の読めない span を落とす（parseSpan）。親子の表も同じに落とす
+					if key := x.TraceID + "/" + x.SpanID; ok1 && ok2 && !allSeen[key] {
+						allSeen[key] = true
+						n := turnNode{key: key, trace: x.TraceID, prompt: x.Name == codexTurn && codexPrompt(&span{attrs: attrs})}
+						if x.Parent != "" && x.Parent != x.SpanID {
+							n.parent = x.TraceID + "/" + x.Parent
+						}
+						all = append(all, n)
+					}
+					if !strings.HasPrefix(x.Name, "claude_code.") {
+						continue
+					}
 					if !ok1 || !ok2 || seen[x.TraceID+"/"+x.SpanID] {
 						continue
 					}
 					seen[x.TraceID+"/"+x.SpanID] = true
-					claude = claude || cc
 					code, _ := lightInt(x.Status.Code)
 					spans = append(spans, &span{trace: x.TraceID, id: x.SpanID, parent: x.Parent, name: x.Name,
 						start: start, end: end, attrs: attrs, status: int(code)})
@@ -145,8 +151,9 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 	if nlogs == 0 && ntraces == 0 {
 		return nil, nil
 	}
-	b := count(spans, ids)
-	if claude {
+	b := count(spans)
+	b.Interactions += codexPrompts(all)
+	if len(spans) > 0 {
 		b.Knowledge = knowledge(spans, wiki)
 	}
 	b.Coverage.Sessions = len(sessions)
@@ -249,11 +256,62 @@ func lightNanos(raw json.RawMessage) (time.Time, bool) {
 	return time.Unix(0, n).UTC(), true
 }
 
+// turnNode は置き場の span 1 つの親子だけ（Codex のプロンプトの根を決める）。parent は親の trace/span の id（無いか自分なら ""）。
+type turnNode struct {
+	key, trace, parent string
+	prompt             bool // 打たれたプロンプトのターンの turn/start（codexPrompt）
+}
+
+// codexPrompts は Codex の打たれたプロンプトの数。andon issue trace の木（tree）と同じに根を決める: 親が無いか親が置き場に無い span を
+// 根にし、根から届かない span（親子の輪）は置き場の順に 1 つずつ根にする。根の打たれた turn/start を trace ごとに 1 つに数える
+// （tree は同じ trace の根をそのターンの下に入れ、プロンプト 1 つ分にする）。
+func codexPrompts(nodes []turnNode) int {
+	idx := make(map[string]int, len(nodes))
+	for i, n := range nodes {
+		idx[n.key] = i
+	}
+	children := map[int][]int{}
+	var roots []int
+	for i, n := range nodes {
+		if p, ok := idx[n.parent]; ok && n.parent != "" && p != i {
+			children[p] = append(children[p], i)
+			continue
+		}
+		roots = append(roots, i)
+	}
+	reached := make([]bool, len(nodes))
+	mark := func(i int) {
+		stack := []int{i}
+		for len(stack) > 0 {
+			j := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if reached[j] {
+				continue
+			}
+			reached[j] = true
+			stack = append(stack, children[j]...)
+		}
+	}
+	for _, r := range roots {
+		mark(r)
+	}
+	for i := range nodes {
+		if !reached[i] {
+			roots = append(roots, i)
+			mark(i)
+		}
+	}
+	traces := map[string]bool{}
+	for _, r := range roots {
+		if nodes[r].prompt {
+			traces[nodes[r].trace] = true
+		}
+	}
+	return len(traces)
+}
+
 // count は span を数える。サブエージェントの span は親のセッションの span の下に入るので、同じ課題の数に入る。
-// ids は置き場の span の全部（数えない span も。trace/span の id）。
-//   - interactions: claude_code.interaction の数と、Codex の打たれたプロンプトのターンの数（プロンプトの数）。Codex のターンは、
-//     根（親が無いか、親が自分か、親が置き場に無い）の turn/start のうち、端末が一時のスレッドで自分で打つターンでないもの（codexPrompt）。
-//     andon issue trace がプロンプト 1 つ分に区切る根と同じ。
+//   - interactions: claude_code.interaction の数（プロンプトの数）。Codex の打たれたプロンプトの数（codexPrompts）は BreakdownOf が足す。
 //   - llm_ms・tokens・errors.llm: claude_code.llm_request の全部（サブエージェントのものも）。
 //   - tool_ms: ほかのツールの下でない claude_code.tool の時間の合計（サブエージェントを走らせるツールの時間は、その中を含む）。
 //   - tools・errors.tool: claude_code.tool の全部。失敗は span の success が false か status が ERROR、または下の
@@ -261,7 +319,7 @@ func lightNanos(raw json.RawMessage) (time.Time, bool) {
 //   - blocked_ms: claude_code.tool.blocked_on_user の時間の合計（権限の確かめを待った時間）。
 //   - waits.ci_ms: Bash の全文が PR の checks を待つ command のツールと、hc run --bg で裏に回した checks の端末を
 //     hc wait で待ったツール（hcWaits）の時間を、重なりを1回にして合わせたもの。
-func count(spans []*span, ids map[string]bool) *Breakdown {
+func count(spans []*span) *Breakdown {
 	b := &Breakdown{Tools: []ToolUse{}}
 	byID := map[string]*span{}
 	for _, sp := range spans {
@@ -298,10 +356,6 @@ func count(spans []*span, ids map[string]bool) *Breakdown {
 		switch sp.name {
 		case "claude_code.interaction":
 			b.Interactions++
-		case codexTurn:
-			if (sp.parent == "" || sp.parent == sp.id || !ids[sp.trace+"/"+sp.parent]) && codexPrompt(sp) {
-				b.Interactions++
-			}
 		case "claude_code.llm_request":
 			b.LLMMs += d
 			add(&b.Tokens.Input, intAttr(sp.attrs, "input_tokens"))

@@ -176,7 +176,8 @@ done
 # （summary.spans が 2 以上）ことを見る（読むだけ）。そういう課題が無ければ note にして ok にしない。
 # トークン: 打たれたプロンプトのターンと同じ trace の session_task.turn の codex.turn.token_usage.*（同じ span は 1 つ）を、andon issue trace と同じに
 # 4 つに分けた和（入力からキャッシュの読み書きを引いて負なら 0、に出力と読みと書きを足す）が、出力のプロンプトの summary.tokens の 4 つの和の合計と同じことと、
-# 和が 0 でなければ人が読む表（andon issue trace <その課題>）のプロンプトの行の 1 つ以上がトークンを出すことを見る
+# 人が読む表（andon issue trace <その課題>）のプロンプトの行の 1 つ以上がトークンを出すことを見る。和が 0（ターンが終わっていない・属性の名前が変わった）なら、
+# トークンを確かめていないので note にして ok にしない
 cxtok() { # cxtok <traces.jsonl>: 打たれたプロンプトのターンの trace の session_task.turn のトークンの和
   jq -nR '[inputs | fromjson? | .resourceSpans[]?.scopeSpans[]?.spans[]? | objects
       | {t: .traceId, k: "\(.traceId)/\(.spanId)", n: .name, a: ((.attributes // []) | map({(.key): (.value.stringValue // .value.intValue)}) | add // {})}]
@@ -205,7 +206,7 @@ else
       | [length, (map(select((.summary.spans // 0) < 2)) | length), (map(.summary.tokens // {} | [.input, .output, .cache_read, .cache_write] | map(. // 0) | add) | add // 0)] | @tsv' 2>/dev/null) || true
   cxt=$(cxtok "$root/$cxslug/issues/$cxid/traces.jsonl") || cxt=
   # 人が読む表の Codex のプロンプトの行（プロンプトの名前は空なので「プロンプト」のあとに数えが続く）のうち、トークンを出す行の数
-  ntl=$(cd "$(dirname "$cxk")" && KANBAN_ROOT=$(dirname "$cxk") "$pkg/bin/andon" issue trace "$cxid" 2>/dev/null | grep -cE ' プロンプト  span [0-9]+ 個・トークン 入力 [0-9]+ 出力 ') || true
+  ntl=$(cd "$(dirname "$cxk")" && KANBAN_ROOT=$(dirname "$cxk") "$pkg/bin/andon" issue trace "$cxid" 2>/dev/null | grep -cE ' プロンプト  span [0-9]+ 個(・失敗 [0-9]+)?・トークン 入力 [0-9]+ 出力 ') || true
   echo "-- ot-trace-codex: $cxslug/$cxid の置き場の記録の打たれたプロンプトのターン $cxn・トークン ${cxt:-読めない}・andon issue trace --json のプロンプト（turn/start）${np:-読めない}・下にターンの span の無いもの ${nb:-?}・プロンプトのトークン ${nt:-?}"
   if [ "${np:-x}" != "$cxn" ]; then
     fail "ot-trace-codex: 課題 $cxid の置き場の記録に打たれたプロンプトのターンが $cxn あるのに、andon issue trace --json のプロンプトが ${np:-読めない}"
@@ -213,7 +214,9 @@ else
     fail "ot-trace-codex: 課題 $cxid の andon issue trace --json に、下にターンの span の無いプロンプトが ${nb:-?} ある"
   elif [ -z "$cxt" ] || [ "${nt:-x}" != "$cxt" ]; then
     fail "ot-trace-codex: 課題 $cxid の置き場の記録の打たれたプロンプトのターンのトークンが ${cxt:-読めない} なのに、andon issue trace --json のプロンプトのトークンが ${nt:-読めない}"
-  elif [ "$cxt" != 0 ] && [ "${ntl:-0}" = 0 ]; then
+  elif [ "$cxt" = 0 ]; then
+    echo "note ot-trace-codex: 課題 $cxid の Codex のターン $cxn 個はプロンプト 1 つ分として木に入るが、記録の打たれたプロンプトのターンにトークン（session_task.turn の codex.turn.token_usage.*）がまだ無い。トークンを数えることは確かめていない。ターンが終わってから打ち直す"
+  elif [ "${ntl:-0}" = 0 ]; then
     fail "ot-trace-codex: 課題 $cxid の置き場の記録の打たれたプロンプトのターンにトークン $cxt があるのに、人が読む表 andon issue trace $cxid のプロンプトの行にトークンが出ない"
   else
     ok "ot-trace-codex: 課題 $cxid の Codex のターン $cxn 個が、プロンプト 1 つ分として下のターンの span とトークン $cxt ごと木に入る"

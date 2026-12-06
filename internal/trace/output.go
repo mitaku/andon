@@ -169,12 +169,16 @@ func Table(w io.Writer, t *Trace) {
 }
 
 func (s Summary) String() string {
-	if s.LLMRequests == 0 && s.Tools == 0 && s.Errors == 0 {
-		if s.Tokens == (Tokens{}) {
-			return fmt.Sprintf("span %d 個", s.Spans)
-		}
+	if s.LLMRequests == 0 && s.Tools == 0 && s.Tokens != (Tokens{}) {
 		// Codex のターン（モデルの呼び出しとツールの span を持たず、ターンの span にトークンだけを持つ）
-		return fmt.Sprintf("span %d 個・%s", s.Spans, tokensText(s.Tokens))
+		out := fmt.Sprintf("span %d 個", s.Spans)
+		if s.Errors > 0 {
+			out += fmt.Sprintf("・失敗 %d", s.Errors)
+		}
+		return out + "・" + tokensText(s.Tokens)
+	}
+	if s.LLMRequests == 0 && s.Tools == 0 && s.Errors == 0 {
+		return fmt.Sprintf("span %d 個", s.Spans)
 	}
 	out := fmt.Sprintf("モデル %d 回・ツール %d 回", s.LLMRequests, s.Tools)
 	if s.Errors > 0 {

@@ -201,3 +201,24 @@ func TestCodexTokens(t *testing.T) {
 		}
 	}
 }
+
+// 表の数えの 1 行: モデルの呼び出しとツールを持たずトークンだけを持つ数え（Codex のターン）は、失敗があっても span とトークンの形で出す。
+// トークンの無い数えと、モデルの呼び出しかツールのある数え（Claude Code）の形は変わらない。
+func TestSummaryString(t *testing.T) {
+	tok := Tokens{Input: 1, Output: 2, CacheRead: 3}
+	for _, c := range []struct {
+		s    Summary
+		want string
+	}{
+		{Summary{Spans: 6, Tokens: tok}, "span 6 個・トークン 入力 1 出力 2 キャッシュ読み 3 書き 0"},
+		{Summary{Spans: 6, Errors: 1, Tokens: tok}, "span 6 個・失敗 1・トークン 入力 1 出力 2 キャッシュ読み 3 書き 0"},
+		{Summary{Spans: 6}, "span 6 個"},
+		{Summary{Spans: 6, Errors: 2}, "モデル 0 回・ツール 0 回・失敗 2・トークン 入力 0 出力 0 キャッシュ読み 0 書き 0"},
+		{Summary{Spans: 6, LLMRequests: 1, Tokens: tok}, "モデル 1 回・ツール 0 回・トークン 入力 1 出力 2 キャッシュ読み 3 書き 0"},
+		{Summary{Spans: 6, Tools: 1, Errors: 1}, "モデル 0 回・ツール 1 回・失敗 1・トークン 入力 0 出力 0 キャッシュ読み 0 書き 0"},
+	} {
+		if got := c.s.String(); got != c.want {
+			t.Errorf("%+v: %q（%q のはず）", c.s, got, c.want)
+		}
+	}
+}

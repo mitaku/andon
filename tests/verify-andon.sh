@@ -1322,8 +1322,9 @@ EOF
   { tcx a1 6; tcx a1 6; tcx a2 temporary-structured-turn-1; } >"$to/T-0001-r1/traces.jsonl"
   tjson 5
   journey otel
-  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace-codex: 課題 T-0001-r1 の Codex のターン 1 個が、プロンプト 1 つ分として' <<<"$jout" \
-    || die "ot-trace-codex: 打たれたプロンプトのターン 1 つと一時のスレッドのターンの記録で、プロンプト 1 つの木を ok にしない（$jrc）: $jout"
+  # 記録のターンにトークン（session_task.turn）がまだ無いので、プロンプトの数と下の span が合っても ok にせず note にする
+  [ "$jrc" = 0 ] && ! grep -q '^ok   ot-trace-codex' <<<"$jout" && grep -qF 'note ot-trace-codex: 課題 T-0001-r1 の Codex のターン 1 個はプロンプト 1 つ分として木に入るが、記録の打たれたプロンプトのターンにトークン' <<<"$jout" \
+    || die "照らす条件 ot-trace-codex 5: トークンの無い記録で、note にせず ok か FAIL にする（$jrc）: $jout"
   # 一時のスレッドのターンもプロンプトに数えた木（プロンプト 2 つ）は、記録の数と違うので落ちる
   tjson 5 3
   journey otel
@@ -1343,10 +1344,11 @@ EOF
           {key: "codex.turn.token_usage.output_tokens", value: {intValue: $out}}]}]}]}]}'
   }
   tjsont() { # tjsont <プロンプトのトークン> [-]: プロンプト 1 つ（下の span 5 つ）の木と人が読む表。トークンは入力に置き、ほかの 3 種は 0。
-    # - を渡すと、表のプロンプトの行にトークンを出さない
+    # - を渡すと、表のプロンプトの行にトークンを出さない。e を渡すと、失敗の span を持つプロンプトの行（失敗の数をトークンの前に出す）にする
     jq -cn --argjson n "$1" '{tree: {kind: "issue", children: [{kind: "launch", children: [{kind: "interaction", name: "turn/start", summary: {spans: 5, tokens: {input: $n, output: 0, cache_read: 0, cache_write: 0}}}]}]}}' >"$c/tjson/T-0001-r1.json"
     local cell="span 5 個・トークン 入力 $1 出力 0 キャッシュ読み 0 書き 0"
     [ "${2:-}" != - ] || cell="span 5 個"
+    [ "${2:-}" != e ] || cell="span 5 個・失敗 1・トークン 入力 $1 出力 0 キャッシュ読み 0 書き 0"
     printf '2026-01-01 00:03:00  2m00s       起動 start r1（reviewer・codex-review）  %s\n2026-01-01 00:04:00  1m00s         プロンプト  %s\n' "$cell" "$cell" >"$c/tjson/T-0001-r1.txt"
   }
   { tcx a1 6; tst ta1 b1 100 30 7; tst ta1 b1 100 30 7; tcx a2 temporary-structured-turn-1; tst ta2 b2 50 0 5; } >"$to/T-0001-r1/traces.jsonl"
@@ -1369,6 +1371,11 @@ EOF
   journey otel
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-trace-codex: 課題 T-0001-r1 の置き場の記録の打たれたプロンプトのターンにトークン 107 があるのに、人が読む表' <<<"$jout" \
     || die "照らす条件 ot-trace-codex 4: 記録のターンにトークンがあるのに、表のプロンプトの行がトークンを出さない表で落ちない（$jrc）: $jout"
+  # 失敗の span を持つプロンプトの行も、トークンを出す行に数える
+  tjsont 107 e
+  journey otel
+  [ "$jrc" = 0 ] && grep -qF 'ok   ot-trace-codex: 課題 T-0001-r1 の Codex のターン 1 個が、プロンプト 1 つ分として下のターンの span とトークン 107 ごと' <<<"$jout" \
+    || die "ot-trace-codex: 失敗の数を出すプロンプトの行がトークンを出しているのに ok にしない（$jrc）: $jout"
   tjsont 107
   tout() { echo "{\"at\": \"$1\", \"breakdown\": {\"interactions\": $2}}" >"$tkb/issues/T-0001-r1/library/outcome.json"; }
   tout 2025-12-31T23:59:00Z 1
