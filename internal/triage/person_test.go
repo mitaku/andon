@@ -133,7 +133,7 @@ func TestApplyPersonPlacesQuestionOrHandWorkMark(t *testing.T) {
 			if err := checkPersons([]item{c.it}); err != nil {
 				t.Fatalf("正しい形が断られた: %v", err)
 			}
-			id, _, err := l.applyGroup("T-0001", "2026-11-23", []item{c.it}, nil)
+			id, _, err := l.applyGroup("T-0001", "2026-11-23", []item{c.it}, nil, nil)
 			if err != nil || id != "T-0100" {
 				t.Fatalf("applyGroup = %q, %v", id, err)
 			}

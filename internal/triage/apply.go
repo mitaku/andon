@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,6 +154,14 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 	for k, v := range data {
 		result[k] = v
 	}
+	// 前のトリアージが課題を閉じる途中で止まって残した「不要」の行（記録の印 closing_issue）。当てる前に読むので、この回の記録は入らない
+	records, err := l.records()
+	if err != nil {
+		return err
+	}
+	stopped := stoppedNotes(records)
+	// 印は apply だけが書く。decisions.json から写した値は信じない
+	delete(result, "closing_issue")
 	var done []item
 	save := func() error {
 		result["items"] = toAny(done)
@@ -179,9 +188,23 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 				return err
 			}
 		}
-		newID, keys, err := l.applyGroup(id, date, g, past)
+		// 課題を閉じる決定は、報告に「不要」の行を足す前に、閉じる課題の key と足す行を印（closing_issue）として記録に残す。印は記録の
+		// items の外に置くので、collect は key を仕分け済みにせず、ダイジェストも閉じた数に数えない。足したあと kanban done の前で止まると、
+		// 課題は未担当の todo のまま残り、次の collect が同じ課題を出し直す。次の apply は、印の行がもう出どころの課題の報告に在れば、
+		// 足さずに kanban done だけを打つ（行が重ならない）。足す前に止まった印は、行が無いので足す
+		closing := g[0].closesIssue()
+		if closing {
+			result["closing_issue"] = obj{"key": g[0].key(), "note": closeNote(id, date, g[0])}
+			if err := save(); err != nil {
+				return err
+			}
+		}
+		newID, keys, err := l.applyGroup(id, date, g, past, stopped)
 		if err != nil {
 			return err
+		}
+		if closing {
+			delete(result, "closing_issue")
 		}
 		for _, it := range g {
 			delete(it, "adding")
@@ -228,7 +251,7 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 	if err := os.WriteFile(base+".md", []byte(md), 0o644); err != nil {
 		return err
 	}
-	_, err := io.WriteString(stdout, md)
+	_, err = io.WriteString(stdout, md)
 	return err
 }
 
@@ -507,15 +530,56 @@ func (l *ledger) lintProblems() ([]string, error) {
 	return v.Problems, nil
 }
 
-func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int) (string, []string, error) {
+// closeNote は、課題を閉じる決定が出どころの課題の報告に足す行。
+func closeNote(id, date string, it item) string {
+	return fmt.Sprintf("不要（%s・%s）: %s\n", id, date, it.str("reason"))
+}
+
+// stoppedNotes は、課題を閉じる途中で止まった記録の印（closing_issue）の「不要」の行を、出どころの課題の id ごとに返す。
+// key でなく課題の id で引く（止まった回のあとで課題のタイトルが変わると、key も変わる）。
+func stoppedNotes(records []record) map[string][]string {
+	got := map[string][]string{}
+	for _, r := range records {
+		if r.closing != nil {
+			src := r.closing.keyPart(1)
+			got[src] = append(got[src], r.closing.str("note"))
+		}
+	}
+	return got
+}
+
+// noted は、出どころの課題 src の報告に、止まった回が足した行（notes）のどれかがもう在るか。kanban report --append は、報告が在れば
+// 行の前に改行を足して末尾に足し、無ければ行だけを書く。報告が無ければ在らない。読めなければ、足したかを決められないので誤りを返す。
+func (l *ledger) noted(src string, notes []string) (bool, error) {
+	if len(notes) == 0 {
+		return false, nil
+	}
+	b, err := os.ReadFile(filepath.Join(l.dir, "issues", src, "report.md"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, fail("課題 %s の報告を読めない（前のトリアージが閉じる途中で止まった「不要」の行を照らせない）", src)
+	}
+	body := string(b)
+	return slices.ContainsFunc(notes, func(n string) bool {
+		return strings.HasPrefix(body, n) || strings.Contains(body, "\n"+n)
+	}), nil
+}
+
+func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int, stopped map[string][]string) (string, []string, error) {
 	first := g[0]
 	switch first.decision() {
 	case "close":
 		if first.closesIssue() {
 			src := first.keyPart(1)
-			note := fmt.Sprintf("不要（%s・%s）: %s\n", id, date, first.str("reason"))
-			if _, err := l.kanban(note, "report", src, "--append"); err != nil {
+			already, err := l.noted(src, stopped[src])
+			if err != nil {
 				return "", nil, err
+			}
+			if !already {
+				if _, err := l.kanban(closeNote(id, date, first), "report", src, "--append"); err != nil {
+					return "", nil, err
+				}
 			}
 			args := []string{"done", src}
 			if ns := past[src]; len(ns) > 0 {
