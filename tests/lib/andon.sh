@@ -1,5 +1,6 @@
 # tests/*.sh が source する: andon のバイナリを用意し、$andon に入れる。
 #   ANDON_BIN があればそれを使う（CI が先に焼いたもの）。ファイルの名前（と symlink の実体の名前）が andon でなければ落とす。
+#   symlink なら実体のパスを $andon にする。
 #   無ければ go build で一時ディレクトリに焼く。
 #   go が無ければ（mise があれば mise exec で）、どちらも無ければ skip して終わる（CI では落とす）。
 # 呼ぶ側は $tmp（後片付けする一時ディレクトリ）を先に作っておく。
@@ -28,4 +29,7 @@ if [ -n "${ANDON_BIN:-}" ]; then
     echo "FAIL ANDON_BIN のファイルの名前が andon でない: $andon（実体 ${andon_real:-読めない}）。dispatcher は名前が andon のときだけ見回るので、<フォルダ>/andon の名前で焼いて渡す" >&2
     exit 1
   fi
+  # $andon は実体のパスにする。dispatcher は自分を実体のパス（os.Executable）で起動し直すので、symlink のパスのままだと
+  # 起動の形を $andon と比べる場面が別の理由で落ちる
+  andon=$andon_real
 fi

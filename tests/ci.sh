@@ -605,6 +605,9 @@ cp "$ab/check/andon-check" "$ab/ok/andon"
 chmod +x "$ab/check/andon-check" "$ab/ok/andon"
 ln -s "$ab/check/andon-check" "$ab/link/andon"
 ln -s "$ab/ok/andon" "$ab/okl/andon"
+mkdir -p "$ab/okl2" "$ab/rel"
+ln -s "$ab/okl/andon" "$ab/okl2/andon" # symlink の symlink
+ln -s ../ok/andon "$ab/rel/andon"      # 行き先を相対で書いた symlink
 cat >"$ab/go/go" <<'EOF'
 #!/bin/sh
 # 偽の go: go build -o <out> ./cmd/andon の <out> に実行できるファイルを置く
@@ -628,10 +631,13 @@ grep -q '^andon=' "$ab/out" && die "andon.sh: 名前が andon でないのに \$
 lib ANDON_BIN="$ab/link/andon"
 [ "$(cat "$ab/st")" = 1 ] || die "andon.sh: andon の名前の symlink が andon-check の実体を指すのに 1 で落ちない（exit $(cat "$ab/st")）: $(cat "$ab/out")"
 grep -qF "$reason$ab/link/andon（実体 $(readlink -f "$ab/check/andon-check")）" "$ab/out" || die "andon.sh: symlink の実体の名前が andon でない理由の1行が無い: $(cat "$ab/out")"
-for bin in "$ab/ok/andon" "$ab/okl/andon"; do
+# $andon は symlink を辿った実体のパスにする。dispatcher は自分を実体のパスで起動し直すので、symlink のパスのままだと
+# 起動の形を $andon と比べる場面（andon-dispatcher.sh の「シェルに替わった dispatcher を片付けて起動し直さない」）が狙いと別の理由で落ちる
+real_ok=$(readlink -f "$ab/ok/andon")
+for bin in "$ab/ok/andon" "$ab/okl/andon" "$ab/okl2/andon" "$ab/rel/andon"; do
   lib ANDON_BIN="$bin"
   [ "$(cat "$ab/st")" = 0 ] || die "andon.sh: 名前が andon の $bin を渡すと落ちる（exit $(cat "$ab/st")）: $(cat "$ab/out")"
-  grep -qxF "andon=$bin" "$ab/out" || die "andon.sh: 名前が andon の $bin を \$andon にしない: $(cat "$ab/out")"
+  grep -qxF "andon=$real_ok" "$ab/out" || die "andon.sh: 名前が andon の $bin で、\$andon が実体のパス $real_ok でない: $(cat "$ab/out")"
   grep -qF "$reason" "$ab/out" && die "andon.sh: 名前が andon の $bin に名前の理由を出す: $(cat "$ab/out")"
 done
 lib -u ANDON_BIN PATH="$ab/go:$PATH"
