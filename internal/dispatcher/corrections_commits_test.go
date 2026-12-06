@@ -33,7 +33,7 @@ func TestCorrectionsDropsMergeAndEngineerCommits(t *testing.T) {
 	} {
 		writeLib(t, p, c.id, "report.json", `{"commit":"`+a+`","pr":"https://github.com/example/app/pull/`+c.n+`"}`)
 		tools.reply("kanban show "+c.id+" --json", `{"issue":{"id":"`+c.id+`","status":"done","profile":"`+c.profile+`"},"questions":[]}`)
-		tools.reply("gh pr view "+c.n+" --repo example/app --json state,commits,comments,reviews",
+		tools.view(c.n+" example/app", "corrections",
 			`{"state":"MERGED","commits":`+c.commits+`,"comments":[`+c.comments+`],"reviews":[]}`)
 		tools.reply("gh api --paginate --slurp repos/example/app/pulls/"+c.n+"/comments", `[[]]`)
 		p.st.Corrections.Add(c.id)

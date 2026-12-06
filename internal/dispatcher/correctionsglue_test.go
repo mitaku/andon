@@ -42,7 +42,7 @@ func TestCorrectionsWritesOncePerDone(t *testing.T) {
 	for _, c := range []struct{ id, n, extra string }{{"D-0001", "7", ""}, {"D-0002", "9", `,{"oid":"` + f + `","messageHeadline":"オーナーが直した"}`}} {
 		writeLib(t, p, c.id, "report.json", `{"commit":"`+a+`","pr":"https://github.com/example/app/pull/`+c.n+`"}`)
 		tools.reply("kanban show "+c.id+" --json", `{"issue":{"id":"`+c.id+`","status":"done","profile":"claude"},"questions":[]}`)
-		tools.reply("gh pr view "+c.n+" --repo example/app --json state,commits,comments,reviews", strings.Replace(pr, "%s", c.extra, 1))
+		tools.view(c.n+" example/app", "corrections", strings.Replace(pr, "%s", c.extra, 1))
 		tools.reply("gh api --paginate --slurp repos/example/app/pulls/"+c.n+"/comments", `[[]]`)
 	}
 	tools.reply("gh api repos/example/app/commits/"+f, `{"files":[{"filename":"docs/b.md"}]}`)
@@ -136,7 +136,7 @@ func TestCorrectionsGlueInline(t *testing.T) {
 	p := gluedProject(t, &log)
 	writeLib(t, p, "D-0012", "report.json", `{"commit":"`+sha+`","pr":"https://github.com/example/app/pull/7"}`)
 	tools.reply("kanban show D-0012 --json", `{"issue":{"id":"D-0012","status":"done","profile":"claude"},"questions":[]}`)
-	tools.reply("gh pr view 7 --repo example/app --json state,commits,comments,reviews",
+	tools.view("7 example/app", "corrections",
 		`{"state":"MERGED","commits":[{"oid":"`+sha+`","messageHeadline":"docs/a.md"}],"comments":[],"reviews":[]}`)
 	tools.reply("gh api --paginate --slurp repos/example/app/pulls/7/comments",
 		`[[{"user":{"login":"o","type":"User"},"body":"ここは kanban の語にする","created_at":"2026-11-09T01:00:00Z","path":"docs/a.md","line":1},`+
@@ -160,7 +160,7 @@ func TestCorrectionsGlueOverride(t *testing.T) {
 		`{"severity":"major","file":"docs/a.md","line":1,"reason":"オーナーがこのままでよいと言った"},`+
 		`{"severity":"minor","file":"docs/a.md","line":2,"reason":"軽い"}]}`)
 	tools.reply("kanban show D-0013 --json", `{"issue":{"id":"D-0013","status":"done","profile":"claude","must_fix":"major"},"questions":[]}`)
-	tools.reply("gh pr view 7 --repo example/app --json state,commits,comments,reviews",
+	tools.view("7 example/app", "corrections",
 		`{"state":"MERGED","commits":[{"oid":"`+sha+`","messageHeadline":"docs/a.md"}],"comments":[],"reviews":[]}`)
 	tools.reply("gh api --paginate --slurp repos/example/app/pulls/7/comments", `[[]]`)
 	p.st.Corrections.Add("D-0013")
