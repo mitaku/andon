@@ -9,15 +9,15 @@
 
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
-| 1 | 後ろの課題を、前の課題のマージを待たずに起動できるようにし、扱うのは Stacked PR の仕組みだけにする | この ADR | まだ実装していない |
-| 2 | ADR-0042 決めたこと 11 の前半と、2026-11-03 の仮の決定「積み重ねた PR は採らない」を覆す | この ADR | まだ実装していない |
+| 1 | 後ろの課題を、前の課題のマージを待たずに起動できるようにし、扱うのは Stacked PR の仕組みだけにする | `internal/waiting/stack.go`・`internal/issue/start.go` | 生きている |
+| 2 | ADR-0042 決めたこと 11 の前半と、2026-11-03 の仮の決定「積み重ねた PR は採らない」を覆す | `package/skills/chief-of-staff/playbooks/start.md`・`internal/issue/start.go` | 生きている |
 | 3 | GitHub の Stacked PR の機能には、今は登録しない。Andon が、向き先を前の課題の branch にした PR で積む | この ADR | 生きている（実測のあとの決め直しは 18） |
 | 4 | 積めるのは、待つ相手が 1 つだけ残り、その PR を gate が今の head で通している課題だけにする | `internal/waiting/stack.go`・`internal/issue/start.go` | 生きている |
 | 5 | `andon issue start` が、積める課題の branch を前の課題の PR の head から切り、予約キー 2 つに控える。kanban は、積んだ相手を待つ相手に数えない | `internal/issue/start.go`・`internal/spawn/spawn.go` | 生きている |
 | 6 | 積める課題を `andon waiting list --json` の `stackable` に出し、積む深さに上限を置かない | `internal/waiting/stack.go`・`internal/dispatcher/idle.go` | 生きている |
 | 7 | 積んだ PR は draft で出し、向き先を前の課題の branch にする。積んでいる間は、base が既定の branch でないことをオーナーへ回す理由にしない | `internal/gate/decide.go`・`internal/spawn/spawn.go`・`package/skills/worker/SKILL.md` | 生きている |
 | 8 | gate に判定 `behind`（前の PR 待ち）を足す。積んでいる間、gate は approve もオーナー待ちも決めない | `internal/gate/decide.go` | 生きている |
-| 9 | 積んでいる間の差分は、gate も照合もレビュアーも、分かれ目から数える。レビューが見た差分の起点は、レビュアーの課題に控える | この ADR | まだ実装していない |
+| 9 | 積んでいる間の差分は、gate も照合もレビュアーも、分かれ目から数える。レビューが見た差分の起点は、レビュアーの課題に控える | `internal/gate/stacked.go`・`internal/gate/review.go`・`internal/ledger/review.go`・`internal/ledger/stacked.go`・`internal/dispatcher/loop.go`・`internal/dispatcher/estimate.go` | 生きている |
 | 10 | 前の PR 待ちの課題は並行の枠に数えず、オーナー待ちにも数えない。数は `slots.behind` に出す | `internal/waiting/waiting.go` | 生きている |
 | 11 | 積んだ課題は、前の PR が動いても追わず、ほかの PR のマージでも rebase を頼まれない | `internal/contract/impact.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
 | 12 | 前の課題が main に入ったら、gate が積んだ課題の担当に載せ替えを頼む | `internal/gate/decide.go`・`internal/issue/merge.go` | 生きている |
