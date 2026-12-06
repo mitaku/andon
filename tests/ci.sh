@@ -593,3 +593,55 @@ else
     || die "isolation: CI で、まとめが全部の差分の group より前にある（ログの終わりに出ない）: $(outside)"
   ok "isolation: 番兵に数千のファイルを書かれても、フォルダごとの件数のまとめは $lines 行。小さな書き込みと読んだファイルも出し、全部の差分はファイル（CI では畳んだ group にも）に残す"
 fi
+
+# 5. andon.sh の ANDON_BIN の名前: dispatcher は自分の実体の名前が andon のときだけ見回る（internal/otel の IsAndon）。
+#    確かめ用に andon-check の名前で焼いて渡した形と、andon の名前の symlink が andon でない実体を指す形は、場面を回す前に
+#    理由の1行で落ちる。andon の名前のファイル・andon の実体を指す andon の名前の symlink・ANDON_BIN の無い回（偽の go が焼く）は
+#    今までどおり $andon を決める
+ab=$tmp/andon-bin
+mkdir -p "$ab/check" "$ab/ok" "$ab/link" "$ab/okl" "$ab/go" "$ab/t"
+printf '#!/bin/sh\nexit 0\n' >"$ab/check/andon-check"
+cp "$ab/check/andon-check" "$ab/ok/andon"
+chmod +x "$ab/check/andon-check" "$ab/ok/andon"
+ln -s "$ab/check/andon-check" "$ab/link/andon"
+ln -s "$ab/ok/andon" "$ab/okl/andon"
+mkdir -p "$ab/okl2" "$ab/rel"
+ln -s "$ab/okl/andon" "$ab/okl2/andon" # symlink の symlink
+ln -s ../ok/andon "$ab/rel/andon"      # 行き先を相対で書いた symlink
+cat >"$ab/go/go" <<'EOF'
+#!/bin/sh
+# 偽の go: go build -o <out> ./cmd/andon の <out> に実行できるファイルを置く
+while [ $# -gt 0 ]; do
+  if [ "$1" = -o ]; then mkdir -p "$(dirname "$2")" && printf '#!/bin/sh\n' >"$2" && chmod +x "$2"; fi
+  shift
+done
+EOF
+chmod +x "$ab/go/go"
+lib() { # lib <env の引数>...: その環境で tests/lib/andon.sh を読み、決まった $andon を出す。出力は $ab/out、終了コードは $ab/st
+  set +e
+  env "$@" bash -c 'tmp=$1; . "$2"; echo "andon=$andon"' _ "$ab/t" "$PWD/tests/lib/andon.sh" >"$ab/out" 2>&1 </dev/null
+  echo "$?" >"$ab/st"
+  set -e
+}
+reason='FAIL ANDON_BIN のファイルの名前が andon でない: '
+lib ANDON_BIN="$ab/check/andon-check"
+[ "$(cat "$ab/st")" = 1 ] || die "andon.sh: 名前が andon-check のファイルを ANDON_BIN に渡しても 1 で落ちない（exit $(cat "$ab/st")）: $(cat "$ab/out")"
+grep -qF "$reason$ab/check/andon-check（実体 " "$ab/out" || die "andon.sh: 名前が andon でない理由の1行が無い: $(cat "$ab/out")"
+grep -q '^andon=' "$ab/out" && die "andon.sh: 名前が andon でないのに \$andon を決めて先へ進む: $(cat "$ab/out")"
+lib ANDON_BIN="$ab/link/andon"
+[ "$(cat "$ab/st")" = 1 ] || die "andon.sh: andon の名前の symlink が andon-check の実体を指すのに 1 で落ちない（exit $(cat "$ab/st")）: $(cat "$ab/out")"
+grep -qF "$reason$ab/link/andon（実体 $(readlink -f "$ab/check/andon-check")）" "$ab/out" || die "andon.sh: symlink の実体の名前が andon でない理由の1行が無い: $(cat "$ab/out")"
+# $andon は symlink を辿った実体のパスにする。dispatcher は自分を実体のパスで起動し直すので、symlink のパスのままだと
+# 起動の形を $andon と比べる場面（andon-dispatcher.sh の「シェルに替わった dispatcher を片付けて起動し直さない」）が狙いと別の理由で落ちる
+real_ok=$(readlink -f "$ab/ok/andon")
+for bin in "$ab/ok/andon" "$ab/okl/andon" "$ab/okl2/andon" "$ab/rel/andon"; do
+  lib ANDON_BIN="$bin"
+  [ "$(cat "$ab/st")" = 0 ] || die "andon.sh: 名前が andon の $bin を渡すと落ちる（exit $(cat "$ab/st")）: $(cat "$ab/out")"
+  grep -qxF "andon=$real_ok" "$ab/out" || die "andon.sh: 名前が andon の $bin で、\$andon が実体のパス $real_ok でない: $(cat "$ab/out")"
+  grep -qF "$reason" "$ab/out" && die "andon.sh: 名前が andon の $bin に名前の理由を出す: $(cat "$ab/out")"
+done
+lib -u ANDON_BIN PATH="$ab/go:$PATH"
+[ "$(cat "$ab/st")" = 0 ] || die "andon.sh: ANDON_BIN の無い回が落ちる（exit $(cat "$ab/st")）: $(cat "$ab/out")"
+grep -qxF "andon=$ab/t/andon-bin/andon" "$ab/out" || die "andon.sh: ANDON_BIN の無い回が焼いた andon を \$andon にしない: $(cat "$ab/out")"
+grep -qF "$reason" "$ab/out" && die "andon.sh: ANDON_BIN の無い回に名前の理由を出す: $(cat "$ab/out")"
+ok "andon.sh: 名前（と symlink の実体の名前）が andon でない ANDON_BIN は理由の1行で落ち、andon の名前のものと ANDON_BIN の無い回は今までどおり"
