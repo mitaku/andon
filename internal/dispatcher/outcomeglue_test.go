@@ -34,9 +34,9 @@ func TestOutcomeWritesOncePerDone(t *testing.T) {
 	for id, n := range map[string]string{"D-0001": "7", "D-0003": "9", "D-0004": "8", "D-0006": "6"} {
 		writeFile(t, filepath.Join(p.l.Library(id), "report.json"), `{"commit":"`+head+`","pr":"https://github.com/example/app/pull/`+n+`"}`)
 	}
-	tools.reply("gh pr view 7 --repo example/app --json state,mergeCommit,mergedAt", `{"state":"MERGED","mergeCommit":{"oid":"`+merge+`"},"mergedAt":"2026-11-19T10:00:00Z"}`)
-	tools.reply("gh pr view 9 --repo example/app --json state,mergeCommit,mergedAt", `{"state":"OPEN","mergeCommit":null,"mergedAt":null}`)
-	tools.reply("gh pr view 8 --repo example/app --json state,mergeCommit,mergedAt", `{"state":"CLOSED","mergeCommit":null,"mergedAt":null}`)
+	tools.view("7 example/app", "outcome", `{"state":"MERGED","mergeCommit":{"oid":"`+merge+`"},"mergedAt":"2026-11-19T10:00:00Z"}`)
+	tools.view("9 example/app", "outcome", `{"state":"OPEN","mergeCommit":null,"mergedAt":null}`)
+	tools.view("8 example/app", "outcome", `{"state":"CLOSED","mergeCommit":null,"mergedAt":null}`)
 	writeFile(t, filepath.Join(p.l.Library("D-0001"), "gate", head+".json"), `{"head":"`+head+`","at":"2026-11-19T09:30:00Z","tier":"B","decision":"approve","reasons":[],"merged":true}`)
 	const s1 = "11111111-0000-4000-8000-000000000001"
 	writeFile(t, filepath.Join(p.l.Library("D-0001-r1"), "launches.jsonl"), `{"session":"`+s1+`","harness":{"name":"claude"},"repo":null}`+"\n")
@@ -94,7 +94,7 @@ func TestOutcomeWritesOncePerDone(t *testing.T) {
 	}
 	p.st.Outcomes.Add("D-0006")
 	p.st.Outcomes.Fail("D-0006", outcomeTries)
-	tools.reply("gh pr view 6 --repo example/app --json state,mergeCommit,mergedAt", `{"state":"OPEN","mergeCommit":null,"mergedAt":null}`)
+	tools.view("6 example/app", "outcome", `{"state":"OPEN","mergeCommit":null,"mergedAt":null}`)
 	p.outcomes()
 	if o := read("D-0006"); o["result"] != "open" || p.st.Outcomes != nil {
 		t.Errorf("次の見回りで打ち直していない: %v %v", o, p.st.Outcomes)

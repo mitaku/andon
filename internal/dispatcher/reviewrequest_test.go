@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestReviewRequestRestartsAfterEmptyReturn(t *testing.T) {
 	if !strings.Contains(log.String(), "D-0001 のレビュアー D-0001-r1 は commit 111111111111 の結果を残さずに返った。担当が頼み直したので、2 回目のレビュアーを起動し直す") {
 		t.Errorf("起動し直す理由がログに無い: %s", log.String())
 	}
-	if got := tools.calls(); !hasCall(got, "gh pr view https://github.com/example/app/pull/7 --json headRefOid") {
+	if got := tools.reads(); !slices.Contains(got, "view https://github.com/example/app/pull/7") {
 		t.Errorf("起動しに行っていない（PR の head を読んでいない）: %q", got)
 	}
 }

@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestReadyDiffAddsAbandoned(t *testing.T) {
 	}
 	writeLib(t, p, "W-0002", "report.json", `{"commit":"`+sha+`","pr":"https://github.com/example/app/pull/8"}`)
 	writeLib(t, p, "W-0003", "gate/"+sha+".json", `{"head":"`+sha+`","at":"2026-11-20T00:00:00Z","tier":"B","decision":"approve","reasons":[],"merged":true}`)
-	tools.reply("gh pr view 8 --repo example/app --json state,mergeCommit,mergedAt", `{"state":"CLOSED","mergeCommit":null,"mergedAt":null}`)
+	tools.view("8 example/app", "outcome", `{"state":"CLOSED","mergeCommit":null,"mergedAt":null}`)
 	tools.reply("kanban ready --json", `[{"id":"Q-0009","status":"todo","title":"前からある"}]`)
 	p.readReady()
 	if len(p.st.Pending) != 0 {
@@ -32,6 +33,7 @@ func TestReadyDiffAddsAbandoned(t *testing.T) {
 		`{"id":"Q-0002","status":"todo","title":"閉じた相手を待つ","after":["W-0002"]},`+
 		`{"id":"Q-0003","status":"todo","title":"マージした相手を待つ","after":["W-0003","W-0004"]}]`)
 	tools.calls()
+	tools.reads()
 	p.readReady()
 	got := map[string]string{}
 	for _, n := range p.st.Pending {
@@ -56,7 +58,7 @@ func TestReadyDiffAddsAbandoned(t *testing.T) {
 	if err := p.st.Save(p.l.Slug); err != nil {
 		t.Fatalf("積んだ通知が書く前の照合を通らない: %v", err)
 	}
-	if !hasCall(tools.calls(), "gh pr view 8 --repo example/app --json state,mergeCommit,mergedAt") {
+	if !slices.Contains(tools.reads(), "outcome 8 example/app") {
 		t.Error("閉じた PR の状態を gh に聞かない")
 	}
 	p.st.Pending = nil
