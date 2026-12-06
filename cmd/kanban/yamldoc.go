@@ -45,13 +45,23 @@ func parseDoc(data []byte) (*doc, error) {
 // document whose aliases add more is unreadable, as one that doesn't parse.
 const maxAliasGrowth = 64 << 10
 
-var errAliasGrowth = fmt.Errorf("aliases expand past %d bytes when opened", maxAliasGrowth)
+// maxDepth caps how deep a document nests as written. --json indents each line by its depth, so a deep
+// document grows as depth squared even without aliases; under the cap a node written in place grows by at most
+// 2*maxDepth bytes (what aliases open deeper counts in maxAliasGrowth). issue.yaml and questions.yaml nest a few
+// levels. A deeper document is unreadable.
+const maxDepth = 32
 
-// checkAliases walks n as value() opens it and fails once the nodes reached through aliases pass
-// maxAliasGrowth. Each such node counts as the line --json writes for it: its text, plus two bytes of
-// indent for each level it sits at once opened. The count bounds the walk, loops included.
+var (
+	errAliasGrowth = fmt.Errorf("aliases expand past %d bytes when opened", maxAliasGrowth)
+	errTooDeep     = fmt.Errorf("nests deeper than %d levels when opened", maxDepth)
+)
+
+// checkAliases walks n as value() opens it and fails once a node written in place sits deeper than maxDepth,
+// or once the nodes reached through aliases pass maxAliasGrowth. Each such node counts as the line --json writes for it: its
+// text, plus two bytes of indent for each level it sits at once opened. The count bounds the walk, loops included.
 func checkAliases(n *yaml.Node) error {
 	grown := 0
+	var failed error
 	var walk func(n *yaml.Node, depth int, viaAlias bool) bool
 	walk = func(n *yaml.Node, depth int, viaAlias bool) bool {
 		if n == nil {
@@ -60,8 +70,13 @@ func checkAliases(n *yaml.Node) error {
 		if n.Kind == yaml.AliasNode {
 			return walk(n.Alias, depth, true)
 		}
+		if !viaAlias && depth > maxDepth {
+			failed = errTooDeep
+			return false
+		}
 		if viaAlias {
 			if grown += 1 + len(n.Value) + 2*depth; grown > maxAliasGrowth {
+				failed = errAliasGrowth
 				return false
 			}
 		}
@@ -72,10 +87,8 @@ func checkAliases(n *yaml.Node) error {
 		}
 		return true
 	}
-	if !walk(n, 0, false) {
-		return errAliasGrowth
-	}
-	return nil
+	walk(n, 0, false)
+	return failed
 }
 
 func newDoc() *doc {

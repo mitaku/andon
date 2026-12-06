@@ -2,6 +2,7 @@ package triage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"andon/internal/contract"
+	"andon/internal/flock"
 	ledgercli "andon/internal/ledger"
 	"andon/internal/signal"
 )
@@ -35,6 +37,16 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	if err != nil {
 		return err
 	}
+	// memory はセルの全部の kanban が共有する。2つの apply が同時に走ると、どちらも memory が在るうちに読んで同じ memory を当て、
+	// 目録の書き直しもぶつかる。置き場の鍵を、memory を読む前から当て終えるまで持ち、あとの apply は先の apply が消した memory を
+	// 消えたものとして飛ばす（skipGoneMemory）。dry-run は何も書かないので取らない
+	if !dry && memoryPlace(l.memory) {
+		unlock, err := lockMemory(l)
+		if err != nil {
+			return fail("memory の鍵を取れない: %v", err)
+		}
+		defer unlock()
+	}
 	collected, err := readCollected(filepath.Join(l.dir, "issues", id, "library", "items.json"))
 	if err != nil {
 		return err
@@ -54,6 +66,7 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	if err != nil {
 		return fail("出どころを読めない")
 	}
+	afterInventory(l)
 	current := map[string]string{}
 	memoryPath := map[string]string{}
 	for _, it := range inventory {
@@ -220,6 +233,29 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 }
 
 const memoryChanged = "収集のあと書き換わったので消さずに残した（次のトリアージで拾い直す）"
+
+// memoryLock は、apply が memory を読む前から当て終えるまで持つ鍵（memory の置き場の直下。.md でないので項目にならない）。
+const memoryLock = ".triage.lock"
+
+// afterInventory は、apply が今の memory を読んだ直後に呼ぶ。検査が差し替えて、ほかの apply をこの間に走らせる。
+var afterInventory = func(*ledger) {}
+
+// memoryWaiting は、ほかの apply が memory の鍵を持っていて待つときに呼ぶ（待つ間を作る検査だけが差し替える）。
+var memoryWaiting = func() {}
+
+// lockMemory は memory の置き場の鍵を取る。ほかが持っていれば1行知らせて、外れるまで待つ。
+func lockMemory(l *ledger) (func(), error) {
+	path := filepath.Join(l.memory, memoryLock)
+	unlock, err := flock.TryLock(path)
+	if !errors.Is(err, flock.ErrBusy) {
+		return unlock, err
+	}
+	if l.stderr != nil {
+		fmt.Fprintln(l.stderr, "andon triage: ほかの andon triage apply が memory を当て終えるのを待つ（同じ memory を両方が当てないため）")
+	}
+	memoryWaiting()
+	return flock.Lock(path)
+}
 
 // memorySkipped は、飛ばした memory の判定の key の一覧を出す見出し（記録の memory_skipped と要約）。
 const memorySkipped = "ほかのトリアージが先に仕分けた memory"

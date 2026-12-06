@@ -395,7 +395,8 @@ step "rr-stacked: Chief of Staff の端末が書いた stacked_on の課題を k
   || fail "rr-stacked: kanban start が断ったか、status が doing でないか、after が消えた"
 jq -c --arg id "$sid" 'select(.id == $id and (.change.stacked_on or .change.status)) | {by, change}' "$tmp/project/kanban/log.jsonl" | sed 's/^/  log.jsonl: /'
 
-# rr-unreadable: kanban の外を指す issue.yaml と、alias を開くと膨らむ issue.yaml は、list --json --all と lint が読めない課題として
+# rr-unreadable: kanban の外を指す issue.yaml と、alias を開くと膨らむ issue.yaml と、alias なしで 32 段より深く入れ子にした issue.yaml は、
+# list --json --all と lint が読めない課題として
 # 並べ（空や 0 件と取り違えない）、ほかの課題は読む。show は symlink の report.md を断り、alias を開くと膨らむ questions.yaml を
 # questionsBroken に出す。mapping でない要素を持つ questions.yaml は、読めた問いを出したまま questionsBroken にその要素を名指す
 issues=$tmp/project/kanban/issues
@@ -415,6 +416,8 @@ ushow=$(HC_TERMINAL_ID=tc "$kanban" add "$run の report.md が外を指す課�
 ubrief=$(HC_TERMINAL_ID=tc "$kanban" add "$run の brief.md が外を指す課題" --profile claude)
 uq=$(HC_TERMINAL_ID=tc "$kanban" add "$run の questions.yaml が膨らむ課題" --profile claude)
 uqm=$(HC_TERMINAL_ID=tc "$kanban" add "$run の questions.yaml に mapping でない要素がある課題" --profile claude)
+udeep=$(HC_TERMINAL_ID=tc "$kanban" add "$run の issue.yaml が深い課題" --profile claude)
+uqd=$(HC_TERMINAL_ID=tc "$kanban" add "$run の questions.yaml が深い課題" --profile claude)
 printf 'title: outside\nstatus: todo\n' >"$tmp/outside.yaml"
 printf 'outside-report\n' >"$tmp/outside.md"
 rm -f "$issues/$ulink/issue.yaml" "$issues/$ugone/issue.yaml" "$issues/$ushow/report.md" "$issues/$ubrief/brief.md"
@@ -425,12 +428,16 @@ ln -s "$tmp/outside.md" "$issues/$ubrief/brief.md"
 { printf 'title: bomb\nstatus: todo\n'; bomb ''; } >"$issues/$ubomb/issue.yaml"
 { printf -- '- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: tw\n'; bomb '  '; } >"$issues/$uq/questions.yaml"
 printf -- '- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: tw\n- just a string\n' >"$issues/$uqm/questions.yaml"
+# alias の無い 40 段の入れ子（d の値が 2 段目なので、x は 42 段目）
+{ printf 'title: deep\nstatus: todo\ndeep: '; printf '[%.0s' {1..40}; printf x; printf ']%.0s' {1..40}; printf '\n'; } >"$issues/$udeep/issue.yaml"
+# 問いの notes に alias の無い 40 段の入れ子（notes の値が 3 段目なので、x は 43 段目）
+{ printf -- '- n: 1\n  text: q\n  status: open\n  kind: users\n  asked: 2026-12-01T00:00:00Z\n  askedBy: tw\n  deep: '; printf '[%.0s' {1..40}; printf x; printf ']%.0s' {1..40}; printf '\n'; } >"$issues/$uqd/questions.yaml"
 urc=0; ulist=$("$kanban" list --json --all 2>&1) || urc=$?
 echo "-- rr-unreadable: kanban list --json --all → 終了コード $urc・$(printf %s "$ulist" | wc -c) バイト"
-jq -c --arg a "$ulink" --arg b "$ubomb" --arg c "$ugone" '.[] | select(.id == $a or .id == $b or .id == $c)' <<<"$ulist" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
+jq -c --arg a "$ulink" --arg b "$ubomb" --arg c "$ugone" --arg d "$udeep" '.[] | select(.id == $a or .id == $b or .id == $c or .id == $d)' <<<"$ulist" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
 ulrc=0; ulint=$("$kanban" lint 2>&1) || ulrc=$?
 echo "-- rr-unreadable: kanban lint → 終了コード $ulrc"
-grep -e "$ulink" -e "$ubomb" -e "$ugone" <<<"$ulint" | cut -c1-200 | sed 's/^/  | /'
+grep -e "$ulink" -e "$ubomb" -e "$ugone" -e "$udeep" <<<"$ulint" | cut -c1-200 | sed 's/^/  | /'
 unread() { # unread <id> <理由の語>: list --json --all がその課題を理由つきの読めない課題として並べ、タイトルを出さず、lint も並べる
   [ "$urc" = 0 ] && [ "$ulrc" = 1 ] \
     && jq -e --arg u "$1" --arg w "$2" 'any(.[]; .id == $u and (.broken // "" | contains($w)) and .title == null)' <<<"$ulist" >/dev/null 2>&1 \
@@ -453,6 +460,11 @@ if unread "$ubomb" "aliases"; then
 else
   fail "rr-unreadable: alias を開くと膨らむ issue.yaml を開いたか、読めない課題として並べない"
 fi
+if unread "$udeep" "deeper than"; then
+  ok "rr-unreadable: alias なしで深く入れ子にした issue.yaml の課題を、list --json --all と lint が読めない課題として並べる"
+else
+  fail "rr-unreadable: alias なしで深く入れ子にした issue.yaml を開いたか、読めない課題として並べない"
+fi
 for u in "report.md $ushow" "brief.md $ubrief"; do
   set -- $u
   step "rr-unreadable: $1 が外を指す課題を kanban show する" "$kanban" show "$2" \
@@ -468,6 +480,14 @@ if [ "$uqrc" = 0 ] && jq -e '.questions == null and (.questionsBroken // "" | co
   ok "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が questionsBroken に出す"
 else
   fail "rr-unreadable: alias を開くと膨らむ questions.yaml を、show --json が開いたか questionsBroken に出さない"
+fi
+uqdrc=0; uqdout=$("$kanban" show "$uqd" --json 2>&1) || uqdrc=$?
+echo "-- rr-unreadable: kanban show $uqd --json → 終了コード $uqdrc・$(printf %s "$uqdout" | wc -c) バイト"
+jq -c '{questions, questionsBroken}' <<<"$uqdout" 2>/dev/null | cut -c1-200 | sed 's/^/  | /'
+if [ "$uqdrc" = 0 ] && jq -e '.questions == null and (.questionsBroken // "" | contains("deeper than"))' <<<"$uqdout" >/dev/null 2>&1; then
+  ok "rr-unreadable: alias なしで深く入れ子にした questions.yaml を、show --json が questionsBroken に出す"
+else
+  fail "rr-unreadable: alias なしで深く入れ子にした questions.yaml を、show --json が開いたか questionsBroken に出さない"
 fi
 uqmrc=0; uqmout=$("$kanban" show "$uqm" --json 2>&1) || uqmrc=$?
 echo "-- rr-unreadable: kanban show $uqm --json → 終了コード $uqmrc"
