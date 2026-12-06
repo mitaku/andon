@@ -90,6 +90,8 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 		sessSeen = map[string]bool{} // span が運んだセッションの id
 		resRole  string
 		ntraces  int
+		all      []turnNode // 置き場の span の全部（Codex のプロンプトの根を andon issue trace の木と同じに決める）
+		allSeen  = map[string]bool{}
 	)
 	st := r.lines(filepath.Join(base, "traces.jsonl"), func(n int, b []byte) {
 		ntraces++
@@ -115,11 +117,23 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 							sessSeen[v] = true
 						}
 					}
-					if !strings.HasPrefix(x.Name, "claude_code.") || x.TraceID == "" || x.SpanID == "" {
+					if x.TraceID == "" || x.SpanID == "" {
 						continue
 					}
 					start, ok1 := lightNanos(x.Start)
 					end, ok2 := lightNanos(x.End)
+					// andon issue trace の木は時刻の読めない span を落とす（parseSpan）。親子の表も同じに落とす
+					if key := x.TraceID + "/" + x.SpanID; ok1 && ok2 && !allSeen[key] {
+						allSeen[key] = true
+						n := turnNode{key: key, trace: x.TraceID, prompt: x.Name == codexTurn && codexPrompt(&span{attrs: attrs})}
+						if x.Parent != "" && x.Parent != x.SpanID {
+							n.parent = x.TraceID + "/" + x.Parent
+						}
+						all = append(all, n)
+					}
+					if !strings.HasPrefix(x.Name, "claude_code.") {
+						continue
+					}
 					if !ok1 || !ok2 || seen[x.TraceID+"/"+x.SpanID] {
 						continue
 					}
@@ -138,6 +152,7 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 		return nil, nil
 	}
 	b := count(spans)
+	b.Interactions += codexPrompts(all)
 	if len(spans) > 0 {
 		b.Knowledge = knowledge(spans, wiki)
 	}
@@ -161,7 +176,7 @@ var sessionKeys = []string{"session.id", "gen_ai.conversation.id", "conversation
 
 // keptAttrs は内訳の数えに使う属性（ほかは持たない）。
 var keptAttrs = map[string]bool{
-	"session.id": true, "gen_ai.conversation.id": true, "conversation.id": true, "andon.role": true,
+	"session.id": true, "gen_ai.conversation.id": true, "conversation.id": true, "andon.role": true, "rpc.request_id": true,
 	"tool_name": true, "gen_ai.tool.name": true, "bash_argv0": true, "full_command": true, "success": true, "file_path": true,
 	"input_tokens": true, "output_tokens": true, "cache_read_tokens": true, "cache_creation_tokens": true,
 }
@@ -241,8 +256,62 @@ func lightNanos(raw json.RawMessage) (time.Time, bool) {
 	return time.Unix(0, n).UTC(), true
 }
 
+// turnNode は置き場の span 1 つの親子だけ（Codex のプロンプトの根を決める）。parent は親の trace/span の id（無いか自分なら ""）。
+type turnNode struct {
+	key, trace, parent string
+	prompt             bool // 打たれたプロンプトのターンの turn/start（codexPrompt）
+}
+
+// codexPrompts は Codex の打たれたプロンプトの数。andon issue trace の木（tree）と同じに根を決める: 親が無いか親が置き場に無い span を
+// 根にし、根から届かない span（親子の輪）は置き場の順に 1 つずつ根にする。根の打たれた turn/start を trace ごとに 1 つに数える
+// （tree は同じ trace の根をそのターンの下に入れ、プロンプト 1 つ分にする）。
+func codexPrompts(nodes []turnNode) int {
+	idx := make(map[string]int, len(nodes))
+	for i, n := range nodes {
+		idx[n.key] = i
+	}
+	children := map[int][]int{}
+	var roots []int
+	for i, n := range nodes {
+		if p, ok := idx[n.parent]; ok && n.parent != "" && p != i {
+			children[p] = append(children[p], i)
+			continue
+		}
+		roots = append(roots, i)
+	}
+	reached := make([]bool, len(nodes))
+	mark := func(i int) {
+		stack := []int{i}
+		for len(stack) > 0 {
+			j := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if reached[j] {
+				continue
+			}
+			reached[j] = true
+			stack = append(stack, children[j]...)
+		}
+	}
+	for _, r := range roots {
+		mark(r)
+	}
+	for i := range nodes {
+		if !reached[i] {
+			roots = append(roots, i)
+			mark(i)
+		}
+	}
+	traces := map[string]bool{}
+	for _, r := range roots {
+		if nodes[r].prompt {
+			traces[nodes[r].trace] = true
+		}
+	}
+	return len(traces)
+}
+
 // count は span を数える。サブエージェントの span は親のセッションの span の下に入るので、同じ課題の数に入る。
-//   - interactions: claude_code.interaction の数（プロンプトの数）。
+//   - interactions: claude_code.interaction の数（プロンプトの数）。Codex の打たれたプロンプトの数（codexPrompts）は BreakdownOf が足す。
 //   - llm_ms・tokens・errors.llm: claude_code.llm_request の全部（サブエージェントのものも）。
 //   - tool_ms: ほかのツールの下でない claude_code.tool の時間の合計（サブエージェントを走らせるツールの時間は、その中を含む）。
 //   - tools・errors.tool: claude_code.tool の全部。失敗は span の success が false か status が ERROR、または下の

@@ -169,6 +169,14 @@ func Table(w io.Writer, t *Trace) {
 }
 
 func (s Summary) String() string {
+	if s.LLMRequests == 0 && s.Tools == 0 && s.Tokens != (Tokens{}) {
+		// Codex のターン（モデルの呼び出しとツールの span を持たず、ターンの span にトークンだけを持つ）
+		out := fmt.Sprintf("span %d 個", s.Spans)
+		if s.Errors > 0 {
+			out += fmt.Sprintf("・失敗 %d", s.Errors)
+		}
+		return out + "・" + tokensText(s.Tokens)
+	}
 	if s.LLMRequests == 0 && s.Tools == 0 && s.Errors == 0 {
 		return fmt.Sprintf("span %d 個", s.Spans)
 	}
@@ -176,7 +184,11 @@ func (s Summary) String() string {
 	if s.Errors > 0 {
 		out += fmt.Sprintf("・失敗 %d", s.Errors)
 	}
-	return out + fmt.Sprintf("・トークン 入力 %d 出力 %d キャッシュ読み %d 書き %d", s.Tokens.Input, s.Tokens.Output, s.Tokens.CacheRead, s.Tokens.CacheWrite)
+	return out + "・" + tokensText(s.Tokens)
+}
+
+func tokensText(t Tokens) string {
+	return fmt.Sprintf("トークン 入力 %d 出力 %d キャッシュ読み %d 書き %d", t.Input, t.Output, t.CacheRead, t.CacheWrite)
 }
 
 // pad は表示の幅で右を埋める（全角の文字は 2 桁に数える）。

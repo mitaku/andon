@@ -358,7 +358,7 @@
           }
         },
         "interactions": {
-          "description": "claude_code.interaction spans (one per prompt).",
+          "description": "Prompts: claude_code.interaction spans, plus Codex prompted turns (root turn/start spans whose rpc.request_id does not start with temporary-, one per trace, as andon issue trace splits them).",
           "type": "integer",
           "minimum": 0
         },

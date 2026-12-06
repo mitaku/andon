@@ -52,6 +52,9 @@ func kindOf(sp *span) string {
 	return KindSpan
 }
 
+// codexTurnTask は Codex のターン 1 つの間の span の名前。属性 codex.turn.token_usage.* にそのターンのトークンを持つ。
+const codexTurnTask = "session_task.turn"
+
 // codexPrompt は Codex の turn/start がプロンプト 1 つ分か。Codex の端末が一時のスレッドで自分で打つターン
 // （rpc.request_id が temporary- で始まる。Codex v0.166.0 の記録で、起動ごとに 1 回）は、打たれたプロンプトでないので外す。
 func codexPrompt(sp *span) bool {
@@ -425,6 +428,9 @@ func (s *Summary) count(n *Node) {
 	case KindTool:
 		s.Tools++
 	}
+	if sp.name == codexTurnTask {
+		s.Tokens.add(codexTokens(sp.attrs))
+	}
 	if ok, has := sp.attrs["success"].(bool); (has && !ok) || sp.status == 2 {
 		s.Errors++
 	}
@@ -435,10 +441,27 @@ func (s *Summary) add(o Summary) {
 	s.LLMRequests += o.LLMRequests
 	s.Tools += o.Tools
 	s.Errors += o.Errors
-	s.Tokens.Input += o.Tokens.Input
-	s.Tokens.Output += o.Tokens.Output
-	s.Tokens.CacheRead += o.Tokens.CacheRead
-	s.Tokens.CacheWrite += o.Tokens.CacheWrite
+	s.Tokens.add(o.Tokens)
+}
+
+func (t *Tokens) add(o Tokens) {
+	t.Input += o.Input
+	t.Output += o.Output
+	t.CacheRead += o.CacheRead
+	t.CacheWrite += o.CacheWrite
+}
+
+// codexTokens は Codex のターンの span の codex.turn.token_usage.* を、Claude Code と同じ 4 つに分ける
+// （internal/sessionlog の rollout と同じ数え方）。input はキャッシュを読み書きしなかった入力で、Codex の input_tokens から
+// cached_input_tokens と cache_write_input_tokens を引く（負なら 0）。output は推論の出力を含む。
+func codexTokens(attrs map[string]any) Tokens {
+	const p = "codex.turn.token_usage."
+	read, write := intAttr(attrs, p+"cached_input_tokens"), intAttr(attrs, p+"cache_write_input_tokens")
+	in := intAttr(attrs, p+"input_tokens") - read - write
+	if in < 0 {
+		in = 0
+	}
+	return Tokens{Input: in, Output: intAttr(attrs, p+"output_tokens"), CacheRead: read, CacheWrite: write}
 }
 
 func intAttr(attrs map[string]any, k string) int64 {

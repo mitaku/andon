@@ -735,6 +735,7 @@ andon issue trace A-0012 --otlp >/tmp/A-0012.otlp.jsonl   # 閲覧器に読ま�
 
 - **通ったら見えるもの**: 表の最後に、課題ごとに `ハーネスの記録: <id> span N 件` が出る。受け口が止まっていた・送らない設定だった課題や、寿命で記録が消えた課題は、段だけが出て `ハーネスの記録が無い: <id>（置き場に issues/<id>/traces.jsonl が無い）` の 1 行が出る（終了コードは 0）。ファイルはあるが span が 1 つも無いときは `ハーネスの記録が 0 件`、権限などで読めないときは `ハーネスの記録が読めない` と出し、無いのと分ける。
 - **プロンプト 1 つ分の区切り**: Claude Code は根の span `claude_code.interaction` を、Codex はターンの根の span `turn/start` を、プロンプト 1 つ分として表の 1 行に出す。Codex の `turn/start` は要求を受けた間だけの span なので、表の長さはその下のターンの span の最後の終わりまでにする。ターンの span のうち親がまだ届いていないもの（ターンの途中か、端末が落ちて閉じなかったターン）があれば、そのプロンプトの長さは `続いている` と出る。Codex の端末が一時のスレッドで自分で打つターン（`rpc.request_id` が `temporary-` で始まる）と、ターンの外の根（`session_loop` など）は、プロンプトに数えず `プロンプトの外の span の根 N 個` の 1 行にまとめる。
+- **トークン**: Claude Code はモデルの呼び出し（`claude_code.llm_request`）ごとのトークンを、Codex はターンの span（`session_task.turn`）の `codex.turn.token_usage.*` を、起動とプロンプト 1 つ分の数えに足す。Codex の入力は、`input_tokens` からキャッシュの読み（`cached_input_tokens`）と書き（`cache_write_input_tokens`）を引いた残りで、出力は推論の出力を含む。Codex のプロンプトの行はモデルの呼び出しとツールを数えないので、`span N 個・トークン 入力 … 出力 … キャッシュ読み … 書き …` と出る。
 - **閲覧器で開く**: 閲覧器は常設しない（決めたこと 22）。見たいときだけ、端末の閲覧器 `otel-tui` をセルの `local/aqua.yaml` に足して入れる（`packages:` に `- name: ymtdzzz/otel-tui@<バージョン>` を書き、`aqua update-checksum -a` と `aqua i`）。`--otlp` の出力を `--from-json-file` で読ませる。otel-tui は既定で 4318 にも listen して受け口とぶつかるので、ポートを替えて `127.0.0.1` に限る:
 
   ```bash
