@@ -135,7 +135,13 @@ func (c *ctx) start(stdout, stderr io.Writer, dry, asJSON bool) error {
 	}
 	c.appendLaunch(stderr, rec, run.Address)
 
-	if _, err := spawn.OutputIn(p.Cwd, []string{"KANBAN_ROOT=" + c.l.Root, "HC_TERMINAL_ID=" + run.Address}, "", "kanban", "start", id); err != nil {
+	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）。
+	// repo の無い課題は cwd が checkout でないので旗を付けない
+	startArgs := []string{"start", id}
+	if p.Worktree != "" {
+		startArgs = append(startArgs, "--worktree", p.Worktree)
+	}
+	if _, err := spawn.OutputIn(p.Cwd, []string{"KANBAN_ROOT=" + c.l.Root, "HC_TERMINAL_ID=" + run.Address}, "", "kanban", startArgs...); err != nil {
 		return fail("kanban start %s に失敗: %v（端末 %s は起きている。kanban start は担当が打てばよい）", id, err, run.Address)
 	}
 	if p.Session != "" {

@@ -184,7 +184,7 @@ func TestStartsChiefEngineer(t *testing.T) {
 		"kanban set S-7 branch=sample-site/S-7-billing worktree=" + f.wt() + " |",
 		"hc run --json --bg --outlive-parent --no-notify --name sample-site-s-7 --label role=chief-engineer --label project=sample-site --label issue=S-7 --label title=Billing の設計 --label herdr.space=andon-sample-site --label herdr.tab=andon-sample-site-S-7 --label session=",
 		"依頼書は `" + f.root + "/kanban/issues/S-7/brief.md`。",
-		"kanban start S-7 | HC_TERMINAL_ID=t42 KANBAN_ROOT=" + f.root,
+		"kanban start S-7 --worktree " + f.wt() + " | HC_TERMINAL_ID=t42 KANBAN_ROOT=" + f.root,
 		"start-cwd " + f.wt(),
 		"kanban set S-7 session=",
 	}
@@ -453,7 +453,7 @@ func TestFirstMessageNotSent(t *testing.T) {
 		!strings.Contains(errs, "急ぐときだけ手で: hc send t42 '役目の1文目。\n役目の2文目。\n\n課題 `sample-site/S-7`。") || !strings.Contains(errs, "（App では sample-site / CE S-7 タイトル）") ||
 		!strings.HasSuffix(errs, "`。'\n") || // 手で送る行は案内の最後（貼ったときに後ろの文を拾わない）
 		!f.has("hc label t42 first_message.sent=false") ||
-		!f.has("kanban start S-7 | HC_TERMINAL_ID=t42") || f.has("hc attach") {
+		!f.has("kanban start S-7 --worktree "+f.wt()+" | HC_TERMINAL_ID=t42") || f.has("hc attach") {
 		t.Errorf("rc=%d out=%q err=%q", rc, out, errs)
 	}
 }

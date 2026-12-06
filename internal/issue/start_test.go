@@ -235,7 +235,7 @@ func TestStart(t *testing.T) {
 		"kanban set S-0007 branch=sample-site/S-0007-add-the-button worktree=" + f.wt(),
 		"hc run --json --bg --outlive-parent --no-notify --name sample-site-s-0007 --label project=sample-site --label issue=S-0007 --label title=Add the button --label herdr.space=andon-sample-site-S-0007 --label herdr.tab=andon-sample-site-S-0007 --label session=",
 		"依頼書は `" + brief + "`。",
-		"kanban start S-0007 | HC_TERMINAL_ID=t42 KANBAN_ROOT=" + f.root,
+		"kanban start S-0007 --worktree " + f.wt() + " | HC_TERMINAL_ID=t42 KANBAN_ROOT=" + f.root,
 		"start-cwd " + f.wt(),
 		"kanban set S-0007 session=",
 	}
@@ -279,7 +279,8 @@ func TestStartWithoutRepo(t *testing.T) {
 	if rc != 0 || errs != "" || !strings.Contains(out, "cwd "+cwd) || strings.Contains(out, "branch") {
 		t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
 	}
-	if f.has("kanban set S-0007 branch") || !f.has("start-cwd "+cwd) || !f.has("kanban set S-0007 session=") ||
+	// repo の無い課題は cwd が checkout でないので、kanban start に --worktree を付けない
+	if f.has("kanban set S-0007 branch") || !f.has("kanban start S-0007 | ") || strings.Contains(strings.Join(f.calls(), "\n"), "--worktree") || !f.has("start-cwd "+cwd) || !f.has("kanban set S-0007 session=") ||
 		!f.has("hc run --json --bg --outlive-parent --no-notify --name sample-site-s-0007 --label project=sample-site --label issue=S-0007 --label title=Add the button --label herdr.space=andon-sample-site-S-0007 --label herdr.tab=andon-sample-site-S-0007 --label session=") {
 		t.Errorf("calls=%q", f.calls())
 	}
@@ -769,7 +770,7 @@ func TestStartFirstMessageNotSent(t *testing.T) {
 	if !f.has("hc label t42 first_message.sent=false") {
 		t.Errorf("ラベルを付けていない: calls=%q", f.calls())
 	}
-	if !f.has("kanban start S-0007 | HC_TERMINAL_ID=t42") {
+	if !f.has("kanban start S-0007 --worktree "+f.wt()+" | HC_TERMINAL_ID=t42") {
 		t.Errorf("calls=%q", f.calls())
 	}
 	if _, err := os.Stat(f.wt()); err != nil {

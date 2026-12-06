@@ -188,7 +188,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "andon design start: 起動の記録を書けない（起動は続ける）: %v\n", err)
 	}
 
-	if _, err := spawn.OutputIn(cwd, append(env, "HC_TERMINAL_ID="+run.Address), "", cli, "start", id); err != nil {
+	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）
+	if _, err := spawn.OutputIn(cwd, append(env, "HC_TERMINAL_ID="+run.Address), "", cli, "start", id, "--worktree", wt.Path); err != nil {
 		return die("%s start %s に失敗: %v（端末 %s は起きている）", cli, id, err, run.Address)
 	}
 	if _, err := output(env, "", cli, "set", id, "session="+session); err != nil {
