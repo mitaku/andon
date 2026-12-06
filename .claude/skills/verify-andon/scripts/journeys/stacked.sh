@@ -79,7 +79,7 @@ heldat() {
 # isworker <課題> <profile> <who>: 担当の課題か（internal/waiting の worker と同じ。レビュアーの課題〈id が「-r<回>」で終わるか
 # profile が -review で終わる〉・Chief Engineer の課題・オーナーの課題でない）
 isworker() { [[ ! "$1" =~ ^.+-r0*[123456789][0123456789]*$ ]] && [[ "$2" != *-review ]] && [ "$2" != chief-engineer ] && [ "$3" != person ]; }
-declare -A tf=() tl=() # 積んだ時点の課題の欄の値と、読めない（積んだあとにだけ書き換えた）欄
+declare -A tf=() tl=() # sk-launch が照らす、積んだ時点の課題の欄の値と、読めない（積んだあとにだけ書き換えた）欄
 n=0
 for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
