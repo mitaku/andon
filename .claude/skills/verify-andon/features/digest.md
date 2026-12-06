@@ -63,15 +63,20 @@
 - **確かめを断る。** `dg-check-refuse` の行に「送り先の設定が無いので何も送らない」が出る。`ok   dg-check-refuse` が見えれば動いた。
 - **Slack を見る（`dg-slack`）。** オーナーが送り先を書いたプロジェクトで、次のダイジェストのあとにチャンネルを見る。報告の `acceptance[]` に `manual` と書き、見る場所（チャンネルとダイジェストの課題）を `evidence` に書く。
 - **片付く。** 最後に `ok   片付けた` が出る。
-- **当てる前にブランチの tray で回す（`dg-tray`・`dg-tray-old`・`dg-tray-remote`）。** `tray/` か tray の道を変えた担当が、PR を出す前に自分のブランチの tray で3つの細かい機能を回す手順。当てたあとの検証の課題の証拠にはしない（検証の課題は当てた本物を動かす）。下の囲みを worktree の根で打つ。1行目から4行目で、`/opt/andon` の項目を symlink で並べ、`tray` だけをブランチで組んだ tray（`dist`・`migrations`・`scripts`・`public`・`package.json`・`node_modules`）にした置き場を作る。組み方は `image/Dockerfile` の段 tray と同じ順にする。5行目でブランチの andon を build する。最後の行で、その置き場を `VERIFY_PACKAGE` に、ブランチの andon を `PATH` の先頭に置いて `drive.sh` を打つ。`<検証する commit>` はブランチの HEAD、`<名指した細かい機能>` は `dg-tray` にする。道は `VERIFY_PACKAGE` の置き場の `tray/scripts/serve.mjs` を `andon tray serve` で起動する（`ANDON_HOME` をその置き場に向ける）ので、動くのはブランチの tray である。`ok   dg-tray` が1行、`ok   dg-tray-old` が2行、`ok   dg-tray-remote` が1行見え、最後に `結果 dg-tray ok（名指し）` が出れば、ブランチの tray で動いた。`tray/src` を変えたら1行目から打ち直す（`dist` は組んだときの中身のまま）。
+- **当てる前にブランチの tray で回す（`dg-tray`・`dg-tray-old`・`dg-tray-remote`）。** `tray/` か tray の道を変えた担当が、PR を出す前に自分のブランチの tray で3つの細かい機能を回す手順。当てたあとの検証の課題の証拠にはしない（検証の課題は当てた本物を動かす）。変更を commit してから、下の囲みを worktree の中で丸ごと打つ。囲みは `set -euo pipefail` のサブシェルで、途中の command が失敗するとそこで止まり、`drive.sh` を打たずに 0 でない終了コードで終わる。4行目と5行目で、HEAD の `tray/` を一時の置き場に展開し、`image/Dockerfile` の段 tray と同じ順で組む。worktree の中では組まないので、前に組んだ `dist` や commit していない変更は混ざらない。6行目と7行目で、`/opt/andon` の項目を symlink で並べ、`tray` だけを組んだ tray（`dist`・`migrations`・`scripts`・`public`・`package.json`・`bun.lock`・`node_modules`）にした置き場を作る。8行目でブランチの andon を build する。9行目で、その置き場を `VERIFY_PACKAGE` に、ブランチの andon を `PATH` の先頭に置いて `drive.sh` を打つ。`<検証する commit>` はブランチの HEAD、`<名指した細かい機能>` は `dg-tray` にする。道は `VERIFY_PACKAGE` の置き場の `tray/scripts/serve.mjs` を `andon tray serve` で起動する（`ANDON_HOME` をその置き場に向ける）ので、動くのはブランチの tray である。一時の置き場は終わると消える。
+  動いた証拠は4つで、全部が揃ったときだけ動いたと書く。囲みの終了コードが 0 であること、`drive.sh` の頭の `andon:` の行が一時の置き場の `bin/andon` を指すこと、`ok   dg-tray` が1行・`ok   dg-tray-old` が2行・`ok   dg-tray-remote` が1行見えること、最後に `結果 dg-tray ok（名指し）` が出ることである。`andon:` の行が `/usr/local/bin/andon` を指すなら、ブランチの andon でなくセルの andon で動いたので、動いたと書かない。囲みが `drive.sh` の出力の前に止まったら、止まる直前の command の出力（`bun run build` か `go build` の誤り）を読み、直して commit してから打ち直す。
 
 ```
-w=$(git rev-parse --show-toplevel) p=$(mktemp -d)
-(cd "$w/tray" && bun install --frozen-lockfile --ignore-scripts && bun run build && rm -rf node_modules && bun install --frozen-lockfile --ignore-scripts --production --omit=peer)
-mkdir -p "$p/pkg/tray" "$p/bin"; for f in /opt/andon/*; do [ "${f##*/}" = tray ] || ln -s "$f" "$p/pkg/${f##*/}"; done
-for f in dist migrations scripts public package.json node_modules; do ln -s "$w/tray/$f" "$p/pkg/tray/$f"; done
-(cd "$w" && mise exec -- go build -o "$p/bin/andon" ./cmd/andon)
+(
+set -euo pipefail; shopt -s dotglob
+w=$(git rev-parse --show-toplevel) p=$(mktemp -d); trap 'rm -rf "$p"' EXIT
+mkdir -p "$p/src" "$p/pkg/tray" "$p/bin"; git -C "$w" archive HEAD tray | tar -x -C "$p/src"
+cd "$p/src/tray"; bun install --frozen-lockfile --ignore-scripts; bun run build; rm -rf node_modules; bun install --frozen-lockfile --ignore-scripts --production --omit=peer
+for f in /opt/andon/*; do [ "${f##*/}" = tray ] || ln -s "$f" "$p/pkg/${f##*/}"; done
+for f in dist migrations scripts public package.json bun.lock node_modules; do ln -s "$p/src/tray/$f" "$p/pkg/tray/$f"; done
+cd "$w"; mise exec -- go build -o "$p/bin/andon" ./cmd/andon
 PATH="$p/bin:$PATH" VERIFY_PACKAGE="$p/pkg" bash .claude/skills/verify-andon/scripts/drive.sh digest <検証する commit> <名指した細かい機能>
+)
 ```
 
 ## 変えたら動かすパス
@@ -107,5 +112,5 @@ PATH="$p/bin:$PATH" VERIFY_PACKAGE="$p/pkg" bash .claude/skills/verify-andon/scr
 - `dg-tray` の一覧の面は空いている番号で起動する（切り離したセルの repo の `.env` に `TRAY_PORT=0`）。セルの本物の tray が既定の番号を持っているため。
 - `dg-tray` の URL のホスト名とポートは、セルの名前と `.env` の `PORTLESS_PORT` から決まる。URL がオーナーの手元で開けるかは見ない。
 - ダイジェストの期間は前に送ったダイジェストの `sent.json` から決まる。切り離した kanban には前のダイジェストが無いので、期間は 24 時間前から今まで。
-- 名前に語 tray を含む細かい機能（`dg-tray` の形）は、新しく足せない。`tests/` の下に語 tray を書くと、`go test ./...` の `workflow_test.go` の `TestWorkflowTrayOnlyInTrayJob` が「tray を名指す（振り分けの道具の外）」で落ちる。そのため `tests/verify-andon.sh` の 7 に当たる場合を書けない。控え `hits_allow` に名前を足すと、「base の控えに無い名前を、控えに足した」で落ちる。足した回は、付けずに回す `tests/verify-andon.sh` と、その名前を名指す `--only` が、「当たる場合の確かめが足りない」の `<名前>: 道が名指すのに、7 に当たる場合の確かめが無い` の行で落ちる。`--shape` と、ほかの名前を名指す `--only` は当たる場合を見ないので通る。
+- 名前に語 tray を含む細かい機能（`dg-tray` の形）は、道（`scripts/` の下）が名前を出す形では新しく足せない。`tests/` の下に語 tray を書くと、`go test ./...` の `workflow_test.go` の `TestWorkflowTrayOnlyInTrayJob` が「tray を名指す（振り分けの道具の外）」で落ちる。そのため `tests/verify-andon.sh` の 7 に当たる場合を書けない。控え `hits_allow` に名前を足すと、「base の控えに無い名前を、控えに足した」で落ちる。足した回は、付けずに回す `tests/verify-andon.sh` と、その名前を名指す `--only` が、「当たる場合の確かめが足りない」の `<名前>: 道が名指すのに、7 に当たる場合の確かめが無い` の行で落ちる。`--shape` と、ほかの名前を名指す `--only` は当たる場合を見ないので通る。道を持たない形なら足せる。検査が当たる場合を求めるのは、名前が `scripts/` の下に語として出る細かい機能だけだからである。手本は boot の `bt-tray-deps` で、`手で読む:` の行を持ち、道は名前を出さない。
 - tray を本物で動かす判定を足すときは、新しい細かい機能に分けず、`dg-tray`・`dg-tray-old`・`dg-tray-remote` の段に足す。この3つは控えに残ったまま道を変えてよい（`tests/verify-andon.sh` の 8 の `unnameable`）。ただし、その名前の段・`ok`・`fail` の行と段の `"$andon"` の呼び出しの数のどれかを base より減らすと、`--shape` でも「名前を書けない細かい機能の道で、段・ok・fail の行か段の andon の呼び出しが減った」で落ちる。足した判定は、当てたあとの検証の課題が道を回して見る。当てる前に見るなら、動かし方の「当てる前にブランチの tray で回す」で回す。
