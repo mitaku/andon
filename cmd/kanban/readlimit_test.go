@@ -129,12 +129,17 @@ func TestTooDeepIsUnreadable(t *testing.T) {
 		"anchor": "title: deep\nstatus: todo\nd: &a " + strings.Repeat("[", maxDepth) + "x" + strings.Repeat("]", maxDepth) + "\nr: *a\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			// The deep one is the third issue: the second, read as before, stands beside it
 			root := newLedger(t)
 			kanban(t, root, "add", "Second")
-			os.WriteFile(taskFile(root, "W-0002"), []byte(text), 0o644)
-			assertUnreadable(t, root, "W-0002", "deeper than")
-			kanbanFails(t, root, "", "set", "W-0002", "title=x")
-			assertUnchanged(t, taskFile(root, "W-0002"), text)
+			kanban(t, root, "add", "Third")
+			os.WriteFile(taskFile(root, "W-0003"), []byte(text), 0o644)
+			assertUnreadable(t, root, "W-0003", "deeper than")
+			if r := listed(t, root)["W-0002"]; r == nil || r["title"] != "Second" || r["broken"] != nil {
+				t.Fatalf("list --json --all row W-0002 = %v; want it read", r)
+			}
+			kanbanFails(t, root, "", "set", "W-0003", "title=x")
+			assertUnchanged(t, taskFile(root, "W-0003"), text)
 		})
 	}
 	// At maxDepth the document is read as before.
