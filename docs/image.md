@@ -187,6 +187,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | どれでも | `public.sh`・`public-selftest.sh`・`smoke.sh`・`ci.sh`・`words.sh`・`words-selftest.sh`・`agents-md.sh`・`verify-andon.sh`・`shell-and.sh`・`shell-sigpipe.sh`・`readme.sh`（安く全体を見るもの） |
 | `docs/`・root の人用の文書（`AGENTS.md`・`README.md` など）・Go のテストだけ | `verify-andon.sh` は地図の形だけを見る（`--shape` と同じ。数秒で終わる）。目次・機能の地図・見るファイルの名指し・手順が名指す command の実在は見て、偽のセルの道と当たる場合は回さない。地図の深い段はこれらを読まないので、main で通った結果と同じになる。`tests/run --changed` が、`verify-andon.sh` の比べる base（`ANDON_VERIFY_BASE` か `origin/main` との分かれ目）からの変えたものを `tests/lib/scope.sh --verify` で分けて決め、`ANDON_VERIFY_SHAPE=1` を渡す。`<base>` を狭めて渡しても、判定は狭めない。地図・道・見るファイル・コード・`tests/` が1つでも混ざれば全部を回す。CI は今までどおり全部を回す |
 | `docs/contract.md` | `schema.sh`・`package.sh` を足す（例を schema と、§4 の行を skill と突き合わせる） |
+| root の `REVIEW.md` | `package.sh` を足す（節 29 が項目の文と番号を、worker skill と検証の地図の目次に突き合わせる） |
 | `docs/ledger.md`・`tests/kanban/`・消した（動かした）`docs/` の文書 | `kanban.sh` を足す |
 | `tests/host/` | `host.sh` を足す |
 | `tests/package/` | `package.sh` を足す（`package.sh` の節。入口の `tests/package.sh` が順に読む） |
