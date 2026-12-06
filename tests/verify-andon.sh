@@ -3540,6 +3540,10 @@ EOF
     || die "report-ready: mapping でない問いの要素を黙って飛ばす kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 6。$jrc）: $jout"
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: mapping でない要素を持つ questions.yaml を、show の文の出力が問いの数の行で名指さない' <<<"$jout" \
     || die "report-ready: mapping でない問いの要素を文の出力で名指さない kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 7。$jrc）: $jout"
+  # 深さを見ない前の kanban を真似る: 深い入れ子の行を消すと、list --json --all と lint はその課題を読む
+  kpre 'if grep -q "^deep: \[\[\[" "$f/issue.yaml" 2>/dev/null; then sed -i "/^deep: /d" "$f/issue.yaml"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias なしで深く入れ子にした issue.yaml を開いたか、読めない課題として並べない' <<<"$jout" \
+    || die "report-ready: 深い入れ子の issue.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 8。$jrc）: $jout"
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない。1回目の review-request に反論の段の行を求めない andon では rr-rebuttal も ok にならない"
