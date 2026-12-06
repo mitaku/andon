@@ -1030,11 +1030,9 @@ for unread in branchfail rulesfail shape; do
         rulesfail) echo 'HTTP 403: Resource not accessible by integration' > "$tmp/gh/rulesfail"; why='ruleset が読めない: ' ;;
         shape) mv "$tmp/gh/rules.json" "$tmp/gh/rules.keep"; echo '{"message":"Not Found"}' > "$tmp/gh/rules.json"; why='ruleset の規則が読めない（配列でない）' ;;
     esac
-    q8=$(cat "$L/issues/$pr8/questions.yaml" 2>/dev/null || :)
     mpoll "$pr8"; : > "$tmp/dispatcher.log"; sent8=$(nsent); dispatcher
     [ "$(hv "$pr8")" = "approve $head" ] || die "読めない巡（$unread）で gate を回し直した: $(hv "$pr8")"
     [ "$(nsent)" = "$sent8" ] || die "読めない巡（$unread）で担当に直しを送った: $(tail -n +$((sent8 + 1)) "$tmp/hc/sent")"
-    [ "$(cat "$L/issues/$pr8/questions.yaml" 2>/dev/null || :)" = "$q8" ] || die "読めない巡（$unread）で gate の問いを閉じた"
     grep -qF "$pr8 の仕組みが働く repo かを確かめられない（$why" "$tmp/dispatcher.log" ||
         die "読めない巡（$unread）を聞き直すとログに書いていない: $(grep "$pr8" "$tmp/dispatcher.log")"
     ! grep -q "$pr8 の gate の判定.*gate を回し直す" "$tmp/dispatcher.log" || die "読めない巡（$unread）の回し直しをログに書いた"

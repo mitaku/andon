@@ -100,6 +100,7 @@
    捨てた案: 条件表にキーを足す案は、上の食い違いが起きる。base の最新を求めるだけの repo でも働かせる案は、上の理由で、判定し直しの前にマージされる。読んだ値をしばらく使い回す案は、オーナーが設定を戻した直後に、gate の守りも GitHub の守りも無い時間ができる。
    細部: 読む口は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` で、`required_status_checks` の規則の `strict_required_status_checks_policy` と、必須の check の名前に `andon/gate` が在るかを見る。古い形の branch protection は読まない。gate は判定のたびに読み、dispatcher は巡ごとに repo につき 1 回読む。base の最新だけを求めて印を必須にしていない repo は、今のまま動く。gate は古い base を差し戻し、担当が取り直す。`rebase` を外すのは、取り込みの merge commit を含む branch を GitHub が rebase でマージできるかが分からないからである。
    追記（2026-12-04）: 上の細部の「dispatcher は巡ごとに repo につき 1 回読む」は、実装の形と違う。実装は読んだ値を repo ごとにまとめず、要る課題がそれぞれ読む。読む所は 3 つある。1 つ目は、gate の記録に `reserve_update` がある判定を持つ `review` の課題の回し直し（`internal/issue/merge.go` の `guardLost`）で、課題ごとに 1 分に 1 回読む。2 つ目は、列の先頭として取り込みを打つ番の課題（`internal/issue/reserve.go` の `updateFront`）で、打つ前に読む。3 つ目は、片付いた課題の影響を集める `andon issue impact` である。gate が判定のたびに読むことと、読んだ値を使い回さないことは変えない。
+   追記（2026-12-06）: 上の「ruleset が読めないときは、働かない repo として扱う」は、gate の判定と `andon issue impact` の事実だけに残す。dispatcher の回し直し（`internal/issue/merge.go` の `guardLost`）は、既定の branch か ruleset が読めない（権限・404・形が違う・規則が 100 件以上）巡を、働かない repo に変わったと読まない。回し直さず、gate の問いも閉じず、次に聞く巡（1 分後）で聞き直す。読みが揺れるたびに、同じ head で gate を回し直して担当へ返すことになるからである。読めて働かない repo に変わったときは、今までどおり回し直す。gh の上限のときと、PR が open でないときに回し直さないことも変えない。読めない状態が続く間は、回し直しは起きず、dispatcher のログに課題ごとに 1 分に 1 行だけが出る。
 
 5. **2026-11-27 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない（Chief Engineer が決めた）。**
    働かない repo では、gate の守りも手引きの表も今のままにする。
