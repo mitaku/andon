@@ -938,6 +938,12 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
 fi
 
 # 7. 記録を読む道: 偽のセルで、証拠が足りないときに 0 で終わらない（本物の /opt/andon・HOME・hc には触らない）
+# 7 の場面は検査全体と同じ名前空間で走る。場面の変数（ループの変数・一時の値）に、検査全体の設定と状態の名前を使わない。
+#   上書きすると、後の場面・8・終わりの案内が誤った値を読む（場面のループの変数を only にすると --only の名前を上書きし、--only の回が表 0 行で ok を出す）。
+#   使わない名前: 頭の引数の読みで決める skill・self・deep・only・only_given・live、root・usage・tmp・andon・verify_base・fails・okfails・failed、
+#   3c で置き 8 が読む base（比べる base。空にすると 8 が控えの減り方と変えた道を見ずに飛ばす）・upto・now・now_tree・now_env・obj_env、
+#   7 で置き後の場面が読む hits_ran・hits_trap・scenes・scenes_live・c（偽のセルの置き場。場面はその下に書くだけで、c を置き直さない）・at・
+#   kanban・kanban_root（tests/lib/kanban.sh を読んだ場面が置く）
 # 8 が当たる場合に数えるのは、7 で本当に走った判定だけ。走った grep -q をそのままの字面で $hits_ran に控える（関数の中と if false の中は控えない）。
 # 照らす条件の行を名指す文は、その文の行で走った判定だけを数えるので、行の番号を添えた控えも $hits_ran.lines に書く
 # --only の回は、場面の頭に scene を置き、名指した細かい機能の名前が出ない場面（live が false）の判定を控えない
