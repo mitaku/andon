@@ -157,3 +157,24 @@ func TestRecordsRefuseBrokenClosingMark(t *testing.T) {
 		}
 	}
 }
+
+// 止まった回の印があるのに出どころの課題の報告を読めなければ、行が在るかを決められないので、足さずに誤りを返す
+// （無いと読むと、止まった回の行を足し直す）。印が無ければ報告を読まない。報告が無ければ在らない。
+func TestNotedRefusesUnreadableReport(t *testing.T) {
+	dir := t.TempDir()
+	l := &ledger{root: dir, slug: "sample-site", dir: filepath.Join(dir, "kanban")}
+	report := filepath.Join(l.dir, "issues", "T-0001", "report.md")
+	notes := []string{"不要（T-0002・2026-11-23）: もう要らない\n"}
+	if got, err := l.noted("T-0001", notes); err != nil || got {
+		t.Fatalf("報告が無いのに在ると読むか断る: %v %v", got, err)
+	}
+	if err := os.MkdirAll(report, 0o755); err != nil { // 報告の場所にフォルダを置いて読めなくする
+		t.Fatal(err)
+	}
+	if got, err := l.noted("T-0001", nil); err != nil || got {
+		t.Errorf("印が無いのに報告を読んで断る: %v %v", got, err)
+	}
+	if _, err := l.noted("T-0001", notes); err == nil || !strings.Contains(err.Error(), "課題 T-0001 の報告を読めない") {
+		t.Errorf("読めない報告で断らない: %v", err)
+	}
+}
