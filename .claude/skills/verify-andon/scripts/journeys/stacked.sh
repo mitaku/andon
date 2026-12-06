@@ -19,25 +19,35 @@ declare -A cnt=() # 細かい機能ごとに、その段を通った課題の数
 pass() { local s=$1; shift; echo "  | ok $s: $*"; cnt[$s]=$((${cnt[$s]:-0} + 1)); }
 # ghj <置き場> <path…>: gh api を読み、失敗すれば 1（エラーの 1 行目は $tmp/gh.err）
 ghj() { "$gh" api -H "$ghv" "$@" 2>"$tmp/gh.err"; }
-# yv <issue.yaml> <欄>: issue.yaml の欄の今の値（kanban が書く `欄: 値` の形。引用符を外す）。並び（after）は、流れの形 `[a, b]` も
-# 字下げした `- a` の行も「,」でつないで出す。ファイルか欄が無ければ空
+# yv <issue.yaml> <欄>: issue.yaml の欄の今の値（kanban が書く `欄: 値` の形）。引用符と行末の注釈（空白のあとの #）を外す。
+# 並び（after）は、流れの形 `[a, b]` も字下げした `- a` の行も「,」でつないで出し、並びでない値は of と同じく無いものと読む。
+# ファイルか欄が無ければ空
 yv() {
   local f=$1 key=$2 v line out=
   [ -f "$f" ] || return 0
+  # yvs <値>: 1 つの値の引用符と行末の注釈を外す
+  yvs() {
+    local x=$1
+    case $x in
+      \"*) x=${x#\"}; x=${x%%\"*} ;;
+      \'*) x=${x#\'}; x=${x%%\'*} ;;
+      *) x=${x%%[[:space:]]#*}; x=${x%"${x##*[![:space:]]}"} ;;
+    esac
+    printf '%s' "$x"
+  }
   v=$(sed -n "s/^$key:[[:space:]]*//p" "$f" | sed -n 1p)
   v=${v%"${v##*[![:space:]]}"}
+  [ "${v:0:1}" != "#" ] || v= # 欄の行に注釈だけ
   if [ -z "$v" ] && grep -q "^$key:" "$f"; then # 字下げした並びの行
     while IFS= read -r line; do
-      line=${line#*- } line=${line%"${line##*[![:space:]]}"} line=${line#\"} line=${line%\"}
-      out+=${out:+,}$line
+      line=${line#*- }
+      out+=${out:+,}$(yvs "$line")
     done < <(sed -n "/^$key:/,/^[^[:space:]-]/{/^[[:space:]]*- /p}" "$f")
     echo "$out"; return 0
   fi
   case $v in
-    \[*\]) v=${v#[} v=${v%]}; tr -d ' "'"'" <<<"$v" ;;
-    \"*\") v=${v#\"}; echo "${v%\"}" ;;
-    \'*\') v=${v#\'}; echo "${v%\'}" ;;
-    *) echo "$v" ;;
+    \[*) v=${v#[} v=${v%%]*}; tr -d ' "'"'" <<<"$v" ;;
+    *) if [ "$key" != after ]; then yvs "$v"; echo; fi ;;
   esac
 }
 # thenv <kanban> <課題> <欄> <積んだ行>: 積んだ行の時点の課題の欄の値（internal/waiting/stack.go の of が読む issue.yaml の欄）を出す。

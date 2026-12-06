@@ -3740,6 +3740,9 @@ EOF
   sk_base; echo 'who: person' >>"$sk/issues/S-0001/issue.yaml"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 は積んだとき担当の課題でない（profile claude・who person' <<<"$jout" \
     || die "stacked: オーナーの課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 13。$jrc）: $jout"
+  sk_base; echo 'who: "person" # 行末の注釈' >>"$sk/issues/S-0001/issue.yaml"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 は積んだとき担当の課題でない（profile claude・who person。' <<<"$jout" \
+    || die "stacked: 引用符と行末の注釈つきの who のオーナーの課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 13。$jrc）: $jout"
   # 積んだ課題に repo が無い
   sk_base; skyaml S-0002 '/^repo: /d'; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 に積んだとき repo が無い' <<<"$jout" \
@@ -3776,6 +3779,13 @@ EOF
   sk_base; skyaml S-0002 '/^after: /d'; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 0 つ（無し' <<<"$jout" \
     || die "stacked: after の相手の無い課題を積んで sk-launch が落ちない（照らす条件 sk-launch 19。$jrc）: $jout"
+  # 並びでない after は、of と同じく相手が無いものと読む
+  sk_base; skyaml S-0002 's/^after: .*/after: S-0001/'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 0 つ（無し。' <<<"$jout" \
+    || die "stacked: 並びでない after の課題を積んで sk-launch が落ちない（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; skyaml S-0002 's/^after: .*/after: [S-0001] # 行末の注釈/'; skj
+  [ "$jrc" = 0 ] && grep -qF '積んだ時点の after の相手のうち done でないもの: S-0001' <<<"$jout" \
+    || die "stacked: 行末の注釈つきの after の並びを読めない（$jrc）: $jout"
   sk_base; skyaml S-0002 's/^after: .*/after:\n  - S-0001\n  - "S-0004"/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: todo\n' >"$sk/issues/S-0004/issue.yaml"
   skpre "$(skrow 01:40 tcos S-0004 '{"status": "done"}')"; skj
   [ "$jrc" = 0 ] && grep -qF '積んだ時点の after の相手のうち done でないもの: S-0001' <<<"$jout" \
