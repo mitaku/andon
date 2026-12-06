@@ -3779,6 +3779,20 @@ EOF
   sk_base; skyaml S-0002 '/^after: /d'; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 0 つ（無し' <<<"$jout" \
     || die "stacked: after の相手の無い課題を積んで sk-launch が落ちない（照らす条件 sk-launch 19。$jrc）: $jout"
+  # 済んだと読むのは kanban の最後の列（of の stackView.done）。最後の列が shipped なら、done の相手も残りに数える
+  sk_base; printf 'columns:\n  - todo\n  - queued\n  - doing\n  - review\n  - done\n  - shipped\n' >>"$sk/config.yaml"
+  skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: done\n' >"$sk/issues/S-0004/issue.yaml"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち shipped でないものが 2 つ（S-0001 S-0004' <<<"$jout" \
+    || die "stacked: 最後の列が shipped の kanban で、done の after の相手を済んだと読む（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; echo 'columns: [todo, queued, doing, review, done, shipped]' >>"$sk/config.yaml"
+  skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: todo\n' >"$sk/issues/S-0004/issue.yaml"
+  skpre "$(skrow 01:40 tcos S-0004 '{"status": "done"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち shipped でないものが 2 つ（S-0001 S-0004' <<<"$jout" \
+    || die "stacked: 最後の列が shipped の kanban（流れの形の columns）で、積んだ行より前の履歴で done にした after の相手を済んだと読む（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; echo 'columns: [todo, queued, doing, review, done, shipped]' >>"$sk/config.yaml"
+  skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: shipped\n' >"$sk/issues/S-0004/issue.yaml"; skj
+  [ "$jrc" = 0 ] && grep -qF '積んだ時点の after の相手のうち shipped でないもの: S-0001' <<<"$jout" \
+    || die "stacked: 最後の列が shipped の kanban で、shipped の after の相手を残りに数える（$jrc）: $jout"
   # 並びでない after は、of と同じく相手が無いものと読む
   sk_base; skyaml S-0002 's/^after: .*/after: S-0001/'; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 0 つ（無し。' <<<"$jout" \

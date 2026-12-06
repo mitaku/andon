@@ -94,6 +94,8 @@ n=0
 for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
   cur=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
+  # sk-launch が after の相手を済んだと読む列: kanban の最後の列（internal/waiting の stackView.done と同じ。columns が無ければ done）
+  kdone=$(yv "$k/config.yaml" columns) kdone=${kdone##*,} kdone=${kdone:-done}
   rows=$(jq -c -n '[inputs] | to_entries[] | .value + {row: (.key + 1)}' "$k/log.jsonl" 2>/dev/null)
   # 積んで起動した行: stacked_on に値を書いた行で、検証する commit が当たっていた間のもの
   while IFS=$'\t' read -r id prev base lrow lat by; do
@@ -189,8 +191,8 @@ for k in "$ws"/projects/*/kanban; do
     if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pcommit" = "$base" ] && [ -z "$ppr" ]; then
       fail "sk-launch: $id を積んだ前の課題 $prev の報告（report.json）に PR が無い（積めるのは報告に PR のある前の課題の上だけ）"
     fi
-    # after の相手ごとに、積んだ時点で kanban に在り（作った行が積んだ行より後でない）、status が done か。積んだ行より後にだけ status を
-    # 書き換えた相手は、作ったときの status（todo か queued）のままで done でない
+    # after の相手ごとに、積んだ時点で kanban に在り（作った行が積んだ行より後でない）、status が kanban の最後の列（$kdone）か。
+    # 積んだ行より後にだけ status を書き換えた相手は、作ったときの status（最初の列か queued）のままで済んでいない
     if [ -z "${tl[$id after]:-}" ]; then
       left=()
       IFS=, read -ra aft <<<"${tf[$id after]:-}"
@@ -201,11 +203,11 @@ for k in "$ws"/projects/*/kanban; do
           w=$(thenv "$k" "$a" status "$lrow")
           [ "${w:0:1}" != = ] || ast=${w:1}
         fi
-        [ "$ast" = done ] || left+=("$a")
+        [ "$ast" = "$kdone" ] || left+=("$a")
       done
-      echo "  | 積んだ時点の after の相手のうち done でないもの: ${left[*]:-無し}"
+      echo "  | 積んだ時点の after の相手のうち $kdone でないもの: ${left[*]:-無し}"
       if [ "${#left[@]}" != 1 ]; then
-        fail "sk-launch: $id を積んだとき、after の相手のうち done でないものが ${#left[@]} つ（${left[*]:-無し}。積めるのは 1 つだけ残る課題）"
+        fail "sk-launch: $id を積んだとき、after の相手のうち $kdone でないものが ${#left[@]} つ（${left[*]:-無し}。積めるのは 1 つだけ残る課題）"
       elif [ "${left[0]}" != "$prev" ]; then
         fail "sk-launch: $id を積んだとき、after の残る 1 つ ${left[0]} が stacked_on の前の課題 $prev でない"
       fi
