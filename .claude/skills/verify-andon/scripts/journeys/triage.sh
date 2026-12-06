@@ -199,6 +199,10 @@ step "tr-handset: 落ちた apply のあとに andon triage collect を打つ" "
 # 消えずに書き換わった memory の判定は、今までどおり何も書かずに断る。ほかの apply が memory の鍵を持つ間は、待ってから当てる。
 # もう 1 つの kanban は $tmp/other（接頭字 W）
 mem=$ANDON_WORKSPACE/memory
+# ここまでの apply は memory の置き場が無いセルで打った。置き場が無ければ鍵を取らないので、置き場も鍵も作らない
+[ ! -e "$mem" ] \
+  && ok "tr-memory-gone: memory の置き場が無いセルの apply は、置き場も鍵も作らない" \
+  || fail "tr-memory-gone: memory の置き場が無いセルの apply が、置き場か鍵を作った"
 mkdir -p "$mem" "$tmp/other"
 printf '%s の先に仕分ける学び\n' "$run" >"$mem/verify-gone.md"
 left="$run のあとの kanban だけが仕分ける学び"
@@ -241,6 +245,14 @@ jq -c '{items: [.items[].key], memory_skipped}' "$tmp/step.out.dry" 2>/dev/null 
 flock "$mem/.triage.lock" sh -c 'sleep 2; : >"$1"' sh "$tmp/released" &
 lp=$!
 sleep 0.5
+# dry-run は何も書かないので鍵を取らず、持ち手が鍵を外す前に終える
+step "tr-memory-gone: memory の鍵をほかが持つ間に、あとの kanban（tc）が dry-run で読む" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to" --dry-run
+drc=$?
+dreleased=no
+[ -e "$tmp/released" ] && dreleased=yes
+[ "$drc" = 0 ] && [ "$dreleased" = no ] && ! grep -qF 'memory を当て終えるのを待つ' "$tmp/step.out" \
+  && ok "tr-memory-gone: dry-run は memory の鍵をほかが持つ間も待たずに読む" \
+  || fail "tr-memory-gone: dry-run が memory の鍵を待った（終了コード $drc・鍵が外れてから終えた: $dreleased）"
 step "tr-memory-gone: memory の鍵をほかが持つ間に、あとの kanban（tc）が当てる" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to"
 arc=$?
 released=no

@@ -3020,7 +3020,7 @@ EOF
   # 飛ばした key を記録に残さない andon（当てたあと記録の memory_skipped を消す）と、書き換わった memory の判定も通す andon
   # （key が無いと断ったら 0 で返す）で、トリアージの道を回す。今の andon では tr-memory-gone が ok になる
   sj triage
-  [ "$(grep -c '^ok   tr-memory-gone' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-memory-gone が 4 行 ok にならない: $jout"
+  [ "$(grep -c '^ok   tr-memory-gone' <<<"$jout")" = 6 ] || die "triage: 今の andon で tr-memory-gone が 6 行 ok にならない: $jout"
   mkdir -p "$c/memgone"
   mj() { # mj stop|norec|pass: 消えた memory か書き換わった memory の扱いを崩す偽の andon で、トリアージの道を回す → $jrc と $jout
     cat >"$c/memgone/andon" <<EOF
@@ -3032,6 +3032,9 @@ if [ "\$1 \$2" = "triage apply" ]; then
   fi
   # nolock: memory の鍵を見ない前の andon を真似る。持ち手の鍵のファイルを消すと、本物は別のファイルで鍵を取り、待たない
   if [ "$1" = nolock ] && [ "\${3:-}" != --dry-run ] && [ "\${4:-}" != --dry-run ]; then rm -f "\$ANDON_WORKSPACE/memory/.triage.lock"; fi
+  # drylock: dry-run も鍵を取る andon を真似る。mkmem: 置き場が無くても置き場を作って鍵を取る andon を真似る
+  if [ "$1" = drylock ] && [ "\${4:-}" = --dry-run ] && [ -d "\$ANDON_WORKSPACE/memory" ]; then flock "\$ANDON_WORKSPACE/memory/.triage.lock" true; fi
+  if [ "$1" = mkmem ]; then mkdir -p "\$ANDON_WORKSPACE/memory"; fi
   rc=0; "$andon" "\$@" 2>"$c/memgone/err" || rc=\$?
   cat "$c/memgone/err" >&2
   if [ "$1" = norec ] && [ "\$rc" = 0 ]; then
@@ -3061,7 +3064,13 @@ EOF
   mj nolock
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: memory の鍵をほかが持つ間に、待つと知らせないか、外れる前に当て終えた' <<<"$jout" \
     || die "triage: memory の鍵を見ない andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 4。$jrc）: $jout"
-  ok "verify-andon: 先に消えた memory の判定で止まる andon と、飛ばした key を記録に残さない andon と、書き換わった memory の判定を通す andon と、memory の鍵を見ない andon を真似ると、tr-memory-gone は ok にならない"
+  mj drylock
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: dry-run が memory の鍵を待った' <<<"$jout" \
+    || die "triage: dry-run も memory の鍵を取る andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 5。$jrc）: $jout"
+  mj mkmem
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: memory の置き場が無いセルの apply が、置き場か鍵を作った' <<<"$jout" \
+    || die "triage: 置き場が無くても memory の置き場を作る andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 6。$jrc）: $jout"
+  ok "verify-andon: 先に消えた memory の判定で止まる andon と、飛ばした key を記録に残さない andon と、書き換わった memory の判定を通す andon と、memory の鍵を見ない andon と、dry-run も鍵を取る andon と、置き場を作る andon を真似ると、tr-memory-gone は ok にならない"
 
   scene
   # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、
@@ -3549,6 +3558,9 @@ EOF
   kpre 'if grep -q "^deep: \[\[\[" "$f/issue.yaml" 2>/dev/null; then sed -i "/^deep: /d" "$f/issue.yaml"; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias なしで深く入れ子にした issue.yaml を開いたか、読めない課題として並べない' <<<"$jout" \
     || die "report-ready: 深い入れ子の issue.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 8。$jrc）: $jout"
+  kpre 'if grep -q "^  deep: \[\[\[" "$f/questions.yaml" 2>/dev/null; then sed -i "/^  deep: /d" "$f/questions.yaml"; fi'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-unreadable: alias なしで深く入れ子にした questions.yaml を、show --json が開いたか questionsBroken に出さない' <<<"$jout" \
+    || die "report-ready: 深い入れ子の questions.yaml を読む kanban で、rr-unreadable が落ちない（照らす条件 rr-unreadable 9。$jrc）: $jout"
   # digest の file publish を打つ細かい機能は、パッケージの一覧の面を起動して確かめる。tests/ の下の検査はそれを走らせない
   # （workflow_test.go の TestWorkflowTrayOnlyInTrayJob）ので、ここでは回さない（8 の unnameable）
   ok "verify-andon: 役が打つ葉の名前を変える前の andon を真似ると、ow-json・hd-gate-wait・hd-worker・rr-ready-*・rr-acceptance は ok にならない。1回目の review-request に反論の段の行を求めない andon では rr-rebuttal も ok にならない"
