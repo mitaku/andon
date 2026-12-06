@@ -178,7 +178,9 @@ while IFS= read -r p; do
     # tray（ADR-0064）。tests/*.sh は読まず、job tray が回す。いつもの分だけ
     tray/*) ;;
     # Go のテスト（go test ./... が見る）・人用の文書は、いつもの分だけ
-    cmd/*_test.go | internal/*_test.go | docs/* | tests/* | README.md | README.ja.md | AGENTS.md | REVIEW.md | SECURITY.md | LICENSE) ;;
+    # REVIEW.md は package.sh の節 29 が項目（検証の道・照らす条件の表の行の広さ）の文と番号を skill と地図の目次に突き合わせる
+    REVIEW.md) run[tests/package.sh]=1 ;;
+    cmd/*_test.go | internal/*_test.go | docs/* | tests/* | README.md | README.ja.md | AGENTS.md | SECURITY.md | LICENSE) ;;
     # コード・andon に埋め込むもの・image に入るもの。重い検査は上の表で足した分だけ
     cmd/* | internal/* | package/* | schema/* | init/* | image/* | embed.go) light=true ;;
     # go.mod・go.sum・mise.toml・.dockerignore・.github/・model/ とまだ無いパス
