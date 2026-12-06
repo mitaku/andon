@@ -684,8 +684,8 @@ ReserveMergesEarly == ReserveMerges /\ ~(status = "review" /\ gate \in {"approve
 \* 働かない repo が働く repo に変わる動き（その後の判定は今の守りで決めるので、回し直す対象が無い）。
 \* 遅れ（behind）と予約と取り込みの形（updated）は残す。戻したあとは GitHub が遅れを断らないので、マージの行動は遅れを ~(works /\ behind) で見る。
 \* 遅れた PR で列に置いた approve（merge: auto）は、働かない repo では取り込みも打たれず（internal/issue/reserve.go updateFront）、この回し直しでしか動かない。
-\* 写さないもの（ほかに）: ruleset が読めない（権限・404・形が違う）ときも、コードは働かない repo と読んで同じに回し直す（gate.RepoReserveUpdate）。
-\* モデルは戻した 1 回だけを写す。gate が判定できずに決めた needs_human（記録に reserve_update が無い）は、コードでは回し直さないが、モデルは lost に含める
+\* 写さないもの（ほかに）: 既定の branch か ruleset が読めない（権限・404・形が違う）巡は、コードは働かない repo に変わったと読まず、
+\* 回し直さずに次の巡で聞き直す（gate.RepoReserve の Read。internal/issue/merge.go RulesetLost）。読めない巡は何も変えないので写さない。gate が判定できずに決めた needs_human（記録に reserve_update が無い）は、コードでは回し直さないが、モデルは lost に含める
 OwnerRevertsRuleset ==
     /\ works /\ status # "done"
     /\ works' = FALSE

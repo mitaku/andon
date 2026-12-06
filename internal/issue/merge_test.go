@@ -223,6 +223,130 @@ func TestReserveGuarded(t *testing.T) {
 	}
 }
 
+// guardLost は、既定の branch と ruleset を読めて働かない repo に変わったときだけ回し直す。読めない巡（権限・404・形が違う）は
+// 働かない repo と読まず、回し直さない（gate.RepoReserve の Read が偽）。
+func TestRulesetLost(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		rs   gate.Reserve
+		want bool
+	}{
+		{"読めて働かない（オーナーが ruleset を戻した）", gate.Reserve{Read: true, Why: "ruleset が base の最新も印 andon/gate も求めていない"}, true},
+		{"読めて働く", gate.Reserve{Read: true, Works: true}, false},
+		{"ruleset が読めない", gate.Reserve{Why: "ruleset が読めない: HTTP 404"}, false},
+		{"既定の branch が読めない", gate.Reserve{Why: "既定の branch が読めない"}, false},
+	} {
+		if got := RulesetLost(c.rs); got != c.want {
+			t.Errorf("%s: RulesetLost = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// guardLost を、偽の gh と偽の kanban で通す。既定の branch か ruleset が読めない巡（権限・404・形が違う）は、働かない repo に
+// 変わったと読まず、gate の問いを閉じず、PR も聞かずに偽を返す（次に聞く巡で聞き直す）。読めて働かない repo に変わったときは、
+// gate の問いを閉じて真を返す（同じ head で gate を回し直す）。読めて働くときは回し直さない。
+func TestGuardLostUnreadRuleset(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh が無い")
+	}
+	pkg, err := filepath.Abs(filepath.Join("..", "..", "package"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	works := `[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"tests"},{"context":"andon/gate"}]}}]`
+	cases := []struct {
+		name, branch, rules string
+		lost                bool
+		log                 string // ログに出る行の一部
+	}{
+		{"既定の branch が 404", "fail:HTTP 404: Not Found", works, false, "の仕組みが働く repo かを確かめられない（既定の branch が読めない: "},
+		{"既定の branch が空", "", works, false, "の仕組みが働く repo かを確かめられない（既定の branch が読めない。"},
+		{"ruleset が権限で読めない", "main", "fail:HTTP 403: Resource not accessible by integration", false, "の仕組みが働く repo かを確かめられない（ruleset が読めない: "},
+		{"ruleset が配列でない", "main", `{"message":"Not Found"}`, false, "の仕組みが働く repo かを確かめられない（ruleset の規則が読めない（配列でない）"},
+		{"読めて働く", "main", works, false, ""},
+		{"読めて働かない repo に変わった", "main", `[]`, true, "repo が働かない repo に変わった（ruleset が base の最新も印 andon/gate も求めていない）。gate を回し直す"},
+	}
+	sha := strings.Repeat("a", 40)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("HOME", dir)
+			t.Setenv("ANDON_WORKSPACE", dir)
+			t.Setenv("ANDON_HOME", pkg)
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("FAKE", dir)
+			for name, v := range map[string]string{"branch": c.branch, "rules": c.rules} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(v), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gh := `#!/bin/sh
+echo "gh $*" >> "$FAKE/calls"
+answer() { v=$(cat "$FAKE/$1"); case "$v" in fail:*) echo "${v#fail:}" >&2; exit 1 ;; esac; printf '%s\n' "$v"; }
+case "$*" in
+  "api repos/example/app --jq .default_branch") answer branch ;;
+  "api repos/example/app/rules/branches/main?per_page=100") answer rules ;;
+  "pr view 7 --repo example/app --json state,headRefOid") echo '{"state":"OPEN","headRefOid":"` + sha + `"}' ;;
+  *) echo "unexpected gh $*" >&2; exit 99 ;;
+esac
+`
+			kanban := `#!/bin/sh
+echo "kanban $*" >> "$FAKE/calls"
+case "$1" in
+  questions) echo '[{"id":"T-0001","n":1,"status":"open"}]' ;;
+esac
+`
+			bin := filepath.Join(dir, "bin")
+			if err := os.Mkdir(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]string{"gh": gh, "kanban": kanban} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			l := &ledger.Ledger{Root: dir, Slug: "demo", Dir: filepath.Join(dir, "kanban")}
+			lib := l.Library("T-0001")
+			for p, v := range map[string]string{
+				filepath.Join(lib, "gate", sha+".json"):   `{"head":"` + sha + `","decision":"approve","reserve_update":true,"base_ahead":0}`,
+				filepath.Join(lib, "questions", "1.json"): `{"from":"gate"}`,
+			} {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(v), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cx := &ctx{l: l, id: "T-0001", issue: ledger.Issue{"id": "T-0001", "repo": "github.com/example/app"}}
+			w := contract.Merging{Decision: "approve", Sha: sha}
+			rep := &contract.Report{PR: "https://github.com/example/app/pull/7"}
+			var res contract.Merge
+			got := cx.guardLost(&w, rep, &res, true)
+			b, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			calls, log := string(b), strings.Join(res.Log, "\n")
+			if got != c.lost {
+				t.Fatalf("guardLost = %v, want %v。ログ: %s。呼び出し: %s", got, c.lost, log, calls)
+			}
+			if c.log != "" && !strings.Contains(log, c.log) {
+				t.Fatalf("ログに %q が無い: %s", c.log, log)
+			}
+			closed := strings.Contains(calls, "kanban answer --decided-by machine -- T-0001#1 ")
+			if closed != c.lost {
+				t.Fatalf("gate の問いを閉じたか = %v, want %v。呼び出し: %s", closed, c.lost, calls)
+			}
+			if asked := strings.Contains(calls, "gh pr view"); asked != c.lost {
+				t.Fatalf("PR を聞いたか = %v, want %v。呼び出し: %s", asked, c.lost, calls)
+			}
+			if res.State != "" {
+				t.Fatalf("res.State = %q（上限でないのに rate-limited にした）", res.State)
+			}
+		})
+	}
+}
+
 func TestHeadMoved(t *testing.T) {
 	h1, h2 := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	m := func(decision, merged string) contract.Merging {

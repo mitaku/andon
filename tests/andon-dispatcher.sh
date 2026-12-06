@@ -153,8 +153,10 @@ case "\$*" in
   "pr diff 7 --repo example/app") cat \$d/diff ;;
   "api repos/example/app/compare/"*)   # gate の古い base: compare.json が無ければ、既定ブランチは PR の分かれ目から進んでいない
     if [ -f \$d/compare.json ]; then cat \$d/compare.json; else echo '{"ahead_by":0,"files":[]}'; fi ;;
-  "api repos/example/app --jq .default_branch") echo main ;;
-  "api repos/example/app/rules/branches/main?per_page=100") if [ -f \$d/rules.json ]; then cat \$d/rules.json; else echo '[]'; fi ;;   # 既定の branch の ruleset の規則（ADR-0068）
+  "api repos/example/app --jq .default_branch")   # branchfail があれば、その文を stderr に出して落ちる（既定の branch が読めない）
+    if [ -f \$d/branchfail ]; then cat \$d/branchfail >&2; exit 1; fi; echo main ;;
+  "api repos/example/app/rules/branches/main?per_page=100")   # 既定の branch の ruleset の規則（ADR-0068）。rulesfail があれば、その文を stderr に出して落ちる
+    if [ -f \$d/rulesfail ]; then cat \$d/rulesfail >&2; exit 1; elif [ -f \$d/rules.json ]; then cat \$d/rules.json; else echo '[]'; fi ;;
   "api -X POST repos/example/app/statuses/"*) echo "status \$*" >> \$d/posted   # 書いた印は head ごとに marks/<sha>（settle の読みが返す）
     [ ! -f \$d/statusfail ] || { echo "HTTP 502" >&2; exit 1; }
     sha=\${4##*/}; mkdir -p \$d/marks; printf '%s\n' "\$@" | sed -n 's/^state=//p' > \$d/marks/\$sha ;;
@@ -1020,6 +1022,23 @@ echo '{"ahead_by":3,"files":[{"filename":"tests/x.sh","previous_filename":null}]
 mpoll "$pr8"; : > "$tmp/dispatcher.log"; dispatcher
 [ "$(hv "$pr8")" = "approve $head" ] || die "ruleset が今のままなのに回し直した: $(hv "$pr8")"
 ! grep -q "$pr8 の gate の判定.*働かない repo に変わった" "$tmp/dispatcher.log" || die "働く repo のまま回し直しをログに書いた"
+# 既定の branch か ruleset が読めない巡（権限・404・形が違う）は、働かない repo に変わったと読まず、回し直さない（次に聞く巡で聞き直す）。
+# 読みが揺れるたびに同じ head で gate を回し直さない
+for unread in branchfail rulesfail shape; do
+    case $unread in
+        branchfail) echo 'HTTP 404: Not Found (https://api.github.com/repos/example/app)' > "$tmp/gh/branchfail"; why='既定の branch が読めない: ' ;;
+        rulesfail) echo 'HTTP 403: Resource not accessible by integration' > "$tmp/gh/rulesfail"; why='ruleset が読めない: ' ;;
+        shape) mv "$tmp/gh/rules.json" "$tmp/gh/rules.keep"; echo '{"message":"Not Found"}' > "$tmp/gh/rules.json"; why='ruleset の規則が読めない（配列でない）' ;;
+    esac
+    mpoll "$pr8"; : > "$tmp/dispatcher.log"; sent8=$(nsent); dispatcher
+    [ "$(hv "$pr8")" = "approve $head" ] || die "読めない巡（$unread）で gate を回し直した: $(hv "$pr8")"
+    [ "$(nsent)" = "$sent8" ] || die "読めない巡（$unread）で担当に直しを送った: $(tail -n +$((sent8 + 1)) "$tmp/hc/sent")"
+    grep -qF "$pr8 の仕組みが働く repo かを確かめられない（$why" "$tmp/dispatcher.log" ||
+        die "読めない巡（$unread）を聞き直すとログに書いていない: $(grep "$pr8" "$tmp/dispatcher.log")"
+    ! grep -q "$pr8 の gate の判定.*gate を回し直す" "$tmp/dispatcher.log" || die "読めない巡（$unread）の回し直しをログに書いた"
+    rm -f "$tmp/gh/branchfail" "$tmp/gh/rulesfail"
+    if [ -f "$tmp/gh/rules.keep" ]; then mv "$tmp/gh/rules.keep" "$tmp/gh/rules.json"; fi
+done
 rm "$tmp/gh/rules.json"   # オーナーが ruleset を戻した
 # PR が open でない（閉じた・マージされた）間は回し直さない（担当に直しを送らない。片付けの道に任せる）
 jq '.state = "CLOSED"' "$tmp/gh/view.json" > "$tmp/gh/view.new" && mv "$tmp/gh/view.new" "$tmp/gh/view.json"
