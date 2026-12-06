@@ -36,6 +36,12 @@
 #            誤りを戻した木の記録用。5・6 と 8 の自分の確かめは回さない）。7 の名指さない場面も、状態を書く行は走らせ（後の場面が前の場面の残した状態に
 #            頼るため）、道を回す呼び出しと判定だけを止める（scene）。ほかの細かい機能の当たる場合と照らす条件は見ないので、PR を出す前は付けずに全部を回す
 #   --skill: 6 の写しを見るときだけ。andon は tests/lib/andon.sh が用意し、写しの回にも渡す
+# 7 を並べる: 7 の場面は、この検査の時間のほとんどを占める（場面ごとに道を丸ごと回す）。付けずに回す回と --only の回は、7 を
+#   ANDON_VERIFY_JOBS 本（既定は tests/lib/cpus.sh の数で、4 まで。1 なら並べずにこのプロセスで回す）の子のプロセスに分けて、5・6 と並べて回す。
+#   子は自分の偽のセルで 7 を頭から通り、場面の頭（scene）で、まだどの子も取っていない場面だけを取って道を回す（取らない場面は --only の
+#   名指さない場面と同じに、状態を書く行だけを走らせる）。早く空いた子が次の場面を取るので、長い場面を回す子を待たずに先へ進む。
+#   子は場面ごとの出力と走った判定の控えを置き場に書き、親は全部の子を待ってから、出力を場面の順に出し、控えをつないで 8 に渡す。
+#   落ちた場面があっても、ほかの場面は回し終えてから、落ちた場面の FAIL の行を並べて止まる
 set -euo pipefail
 # 標準入力を閉じる。7 の偽の古い andon（review-request の報告を sed で書き換えるものなど）は、道が help を読む呼び出しでも
 # 標準入力を読むので、端末から直に回すと端末の入力を待って止まる。tests/run と CI は標準入力を閉じて回すので、直に回す回も同じにする
@@ -52,6 +58,20 @@ while [ $# -gt 0 ]; do
     *) echo "$usage（知らない引数: $1）" >&2; exit 2 ;;
   esac
 done
+# 7 を並べる数（vjobs）と、子のプロセスのときの番号（vshard）と置き場（vshards）。ANDON_VERIFY_SHARD・ANDON_VERIFY_SHARDS は親が子に渡すだけ
+vjobs=${ANDON_VERIFY_JOBS:-} vshard=${ANDON_VERIFY_SHARD:-} vshards=${ANDON_VERIFY_SHARDS:-} vpids=()
+if [ -z "$vjobs" ]; then
+  vjobs=$(bash "$(dirname "$0")/lib/cpus.sh" 2>/dev/null || echo 1)
+  if ! [[ "$vjobs" =~ ^[123456789][0123456789]*$ ]]; then vjobs=1; fi
+  if [ "$vjobs" -gt 4 ]; then vjobs=4; fi
+elif ! [[ "$vjobs" =~ ^[123456789][0123456789]*$ ]]; then
+  echo "$usage（ANDON_VERIFY_JOBS は 1 以上の数: $vjobs）" >&2; exit 2
+fi
+if [ -n "$vshard" ]; then
+  # 子は、場面の出力を置き場の場面ごとのファイルに書く。場面の外の出力（1〜4 と 7 の支度）は置き場のログに書き、親は子が落ちたときだけ読む
+  [[ "$vshard" =~ ^[123456789][0123456789]*$ ]] && [ -d "$vshards/claims" ] || { echo "FAIL verify-andon: 7 の子の番号 $vshard か置き場 $vshards が読めない" >&2; exit 1; }
+  exec >"$vshards/log-$vshard" 2>&1
+fi
 # tests/run --changed は、変えたものが地図の深い段の読まないもの（文書・Go のテスト）だけなら ANDON_VERIFY_SHAPE=1 を渡す（tests/lib/scope.sh --verify）。
 # 引数なしの回だけ --shape と同じにする（--only・--skill は名指した回のまま）
 if [ "${ANDON_VERIFY_SHAPE:-}" = 1 ] && [ "$self" = true ] && [ "$only_given" = false ] && [ "$deep" = true ]; then
@@ -120,8 +140,16 @@ finish() {
   fi
   exit 0
 }
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# 子の一時の置き場は親の置き場（vshards）の下に置き、親が片付ける
+if [ -n "$vshard" ]; then tmp=$(mktemp -d "$vshards/tmp-$vshard.XXXXXX"); else tmp=$(mktemp -d); fi
+# vstop: 走っている 7 の子を、子が起動した道ごと止める（子は setsid で自分のプロセスグループを持つ）。親が 5・6 で止まったときに子を残さない
+vstop() {
+  local p
+  for p in "${vpids[@]}"; do kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true; done
+  for p in "${vpids[@]}"; do wait "$p" 2>/dev/null || true; done
+  vpids=()
+}
+trap 'vstop; rm -rf "$tmp"' EXIT
 verify_base=${ANDON_VERIFY_BASE:-} # 3c の比べる base（tests/lib/andon.sh が環境を切り離す前に読む）
 . tests/lib/andon.sh
 . tests/lib/andon-refs.sh
@@ -624,7 +652,23 @@ if [ "$self" = true ] && [ "$deep" = true ]; then
   # 5 の試しの repo と 7 の偽のセルの repo の commit の書き手
   export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 fi
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
+# 7 の子を起動する（頭の「7 を並べる」）。子は同じ引数（--only）で走り、5・6・8 を回さない。親は 5・6 を回してから、7 の位置で子を待つ。
+#   子が場面を取る印（claims/<場面の番号>）は mkdir で作り、作れた子だけがその場面を回す
+vstart=$EPOCHREALTIME
+if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$vshard" ] && [ "$vjobs" -gt 1 ]; then
+  vshards=$tmp/shards
+  mkdir -p "$vshards/claims" "$vshards/out"
+  vsid=(); if command -v setsid >/dev/null; then vsid=(setsid); fi
+  for ((vk = 1; vk <= vjobs; vk++)); do
+    if [ -n "$only" ]; then
+      ANDON_VERIFY_SHARD=$vk ANDON_VERIFY_SHARDS=$vshards "${vsid[@]}" bash "$0" --only "$(paste -sd, - <<<"$only")" &
+    else
+      ANDON_VERIFY_SHARD=$vk ANDON_VERIFY_SHARDS=$vshards "${vsid[@]}" bash "$0" &
+    fi
+    vpids+=("$!")
+  done
+fi
+if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then
   repo=$tmp/repo
   git init -q "$repo"
   put() { mkdir -p "$repo/$(dirname "$1")" && echo "$2" >"$repo/$1" && git -C "$repo" add -A && git -C "$repo" commit -qm "$1" && git -C "$repo" rev-parse HEAD; }
@@ -732,7 +776,7 @@ fi
 # 5b. features.sh は Go のファイルを package の単位で読む。地図の行から共通の部品（ledger・spawn・delegate）や同じ package の
 #     呼び出し元（merge.go・settle.go）が漏れても、地図が名指す package と同じ package か、それが repo の中で推移的に import する
 #     package の差分なら、その機能を出す。地図の写しから過去に漏れた行を消し、go.mod と import を持つ試しの repo で確かめる
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
+if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then
   mrepo=$tmp/mod
   git init -q "$mrepo"
   mput() { mkdir -p "$mrepo/$(dirname "$1")" && printf '%s\n' "$2" >"$mrepo/$1" && git -C "$mrepo" add -A && git -C "$mrepo" commit -qm "$1" && git -C "$mrepo" rev-parse HEAD; }
@@ -787,7 +831,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
 fi
 
 # 6. 自分の確かめ: 写しを壊すと落ちる（上の確かめが何も見ていないことを避ける）
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
+if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then
   broke() { local want=$1 rc=0 err; shift; err=$(bash "$0" --skill "$@" 2>&1 >/dev/null) || rc=$?; [ "$rc" = 1 ] && grep -qF -- "$want" <<<"$err" || die "壊した写しで落ちない（want: $want, rc $rc）: $err"; }
   cp -r "$skill" "$tmp/a" && rm "$tmp/a/features/gate.md"
   broke '目次の表と features/*.md が食い違う' "$tmp/a"
@@ -925,46 +969,89 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ]; then
   # 地図の誤りの件数の行で終わったこと（die で止まっていないこと）を見る。8 の数は内側が 0 で終わったときだけ見る
   # 否定の grep が当たる場合があること: ほかの場面（dn-signal）の ok の文がこの検査のシェルに在る
   grep -qE '^  ok "verify-andon: dn-signal は、通知の detail に載った release' "$0" || die "dn-signal の場面の ok の文が読めない（--only の否定の grep が何も見ない）"
-  rc=0; out=$(bash "$0" --only gt-answer,dn-corrections 2>&1) || rc=$?
+  # 内側の回は 7 を 2 本の子に分けて回す（外側の子と並べて走るので、本数を絞る。分けて回す道を --only でも通す）
+  rc=0; out=$(ANDON_VERIFY_JOBS=2 bash "$0" --only gt-answer,dn-corrections 2>&1) || rc=$?
   { { [ "$rc" = 0 ] && grep -qF '7 に当たる場合を持つものは 2 件で、ほかは前からの控え 0 件（--only で名指した分）' <<<"$out" \
     && grep -qF '照らす条件の表は 2 行で' <<<"$out"; } || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
     && grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" && grep -qF 'ok   verify-andon: dispatcher-news の dn-corrections は、印が' <<<"$out" \
     && grep -qF '名指した細かい機能（dn-corrections gt-answer）の名前が出ない' <<<"$out" \
+    && grep -qE '^ok   verify-andon: 7 の場面 [0-9]+ 個（回したのは [0-9]+ 個）を子 2 本に分け' <<<"$out" \
     && ! grep -qF 'ok   verify-andon: dn-signal は' <<<"$out" && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" \
     || die "--only gt-answer,dn-corrections が、その場面だけを回して 8 を名指した分だけ見て、0 か地図の誤りの 1 で終わらない（rc $rc）: $out"
+  # 7 を並べる道: 並べない回（ANDON_VERIFY_JOBS=1）は子を起動せず、このプロセスで同じ場面を回す。子が場面で落ちたら、親はほかの場面を
+  #   回し終えてから、落ちた場面の FAIL の行と落ちた子を出して 1 で落ちる（子の落ちを呑まない）。試しに落とすのは gt-answer が出る最初の場面で、
+  #   その次の場面（gt-answer が出る2つ目）の ok は別の子が回して出す。ANDON_VERIFY_JOBS が数でなければ使い方の誤り 2 で断る
+  vfail=$(awk '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ k++ } s && k && /gt-answer/{ print k; exit }' "$0")
+  [ -n "$vfail" ] || die "7 の gt-answer の場面の番号が読めない（子の落ちの確かめが何も見ない）"
+  grep -qE '^  ok "verify-andon: gate の道は、gate の記録が 0 件' "$0" || die "gt-answer の2つ目の場面の ok の文が読めない（子の落ちの確かめが何も見ない）"
+  rc=0; out=$(ANDON_VERIFY_JOBS=1 bash "$0" --only gt-answer 2>&1) || rc=$?
+  { [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
+    && grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" && grep -qF 'ok   verify-andon: gate の道は、gate の記録が 0 件' <<<"$out" \
+    && ! grep -qF '本に分け' <<<"$out" || die "並べない回（ANDON_VERIFY_JOBS=1）の --only gt-answer が、子を起動せずに gt-answer の場面を回さない（rc $rc）: $out"
+  rc=0; out=$(ANDON_VERIFY_JOBS=2 ANDON_VERIFY_FAIL_SCENE=$vfail bash "$0" --only gt-answer 2>&1) || rc=$?
+  [ "$rc" = 1 ] && grep -qxF "FAIL verify-andon: 試しに落とす場面 $vfail（6 の自分の確かめ）" <<<"$out" \
+    && grep -qE '^FAIL verify-andon: 7 の子 2 本のうち、子 [12]（終了コード 1）が落ちた' <<<"$out" \
+    && grep -qF 'ok   verify-andon: gate の道は、gate の記録が 0 件' <<<"$out" && ! grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" \
+    || die "7 の子が場面 $vfail で落ちたのに、親がほかの場面を回し終えて、落ちた場面と子を出して 1 で落ちない（rc $rc）: $out"
+  rc=0; out=$(ANDON_VERIFY_JOBS=x bash "$0" --only gt-answer 2>&1) || rc=$?
+  [ "$rc" = 2 ] && grep -qF 'ANDON_VERIFY_JOBS は 1 以上の数: x' <<<"$out" || die "ANDON_VERIFY_JOBS が数でないのに使い方の誤り 2 で断らない（rc $rc）: $out"
   rc=0; out=$(bash "$0" --only gt-answer,gt-nosuch 2>&1) || rc=$?
   [ "$rc" = 2 ] && grep -qF '細かい機能が地図に無い: gt-nosuch' <<<"$out" || die "--only が地図に無い細かい機能を使い方の誤り 2 で断らない（rc $rc）: $out"
   rc=0; out=$(bash "$0" --only , 2>&1) || rc=$?
   [ "$rc" = 2 ] && grep -qF '細かい機能の名前が無い' <<<"$out" || die "--only に名前が無いのに使い方の誤り 2 で断らない（rc $rc）: $out"
-  ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--shape は控えの道を変えて表を消した repo の写しを名前つきで落とし、直す決まりの置き場と --only の案内を出す。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る"
+  ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--shape は控えの道を変えて表を消した repo の写しを名前つきで落とし、直す決まりの置き場と --only の案内を出す。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る。7 は子に分けても分けなくても同じ場面を回し、子が場面で落ちると親も落ちる"
   ok "verify-andon: 地図のファイルを消す・無い command を名指す・無いパスを書く・設定を外す・drive.sh の commit を省ける書き方にする・足したファイルを見るファイルに名指さない・地図の外に package を置く・見るファイルの書き方を誤ると、この検査が落ちる"
 fi
 
 # 7. 記録を読む道: 偽のセルで、証拠が足りないときに 0 で終わらない（本物の /opt/andon・HOME・hc には触らない）
 # 7 の場面は検査全体と同じ名前空間で走る。場面の変数（ループの変数・一時の値）に、検査全体の設定と状態の名前を使わない。
 #   上書きすると、後の場面・8・終わりの案内が誤った値を読む（場面のループの変数を only にすると --only の名前を上書きし、--only の回が表 0 行で ok を出す）。
-#   使わない名前: 頭の引数の読みで決める skill・self・deep・only・only_given・live、root・usage・tmp・andon・verify_base・fails・okfails・failed、
+#   使わない名前: 頭の引数の読みで決める skill・self・deep・only・only_given・live、7 を並べる vjobs・vshard・vshards・vpids・vstart、
+#   root・usage・tmp・andon・verify_base・fails・okfails・failed、
 #   3c で置き 8 が読む base（比べる base。空にすると 8 が控えの減り方と変えた道を見ずに飛ばす）・upto・now・now_tree・now_env・obj_env、
 #   7 で置き後の場面が読む hits_ran・hits_trap・scenes・scenes_live・c（偽のセルの置き場。場面はその下に書くだけで、c を置き直さない）・at・
 #   kanban・kanban_root（tests/lib/kanban.sh を読んだ場面が置く）
 # 8 が当たる場合に数えるのは、7 で本当に走った判定だけ。走った grep -q をそのままの字面で $hits_ran に控える（関数の中と if false の中は控えない）。
 # 照らす条件の行を名指す文は、その文の行で走った判定だけを数えるので、行の番号を添えた控えも $hits_ran.lines に書く
 # --only の回は、場面の頭に scene を置き、名指した細かい機能の名前が出ない場面（live が false）の判定を控えない
+# 7 の子は、控えを置き場の hits-<子の番号> に書く。親は全部の子を待ってから、子の控えをつないで $hits_ran に置く（8 は親の $hits_ran を読む）
 hits_ran=$tmp/hits-ran
+if [ -n "$vshard" ]; then hits_ran=$vshards/hits-$vshard; fi
 hits_trap='[ "$live" = false ] || case $BASH_COMMAND in grep\ -q*) printf "%s\n" "$BASH_COMMAND" >>"$hits_ran"; printf "%s %s\n" "$LINENO" "$BASH_COMMAND" >>"$hits_ran.lines" ;; esac'
-if [ "$self" = true ] && [ "$deep" = true ]; then
+scenes=0 scenes_live=0
+# 7 の場面を回すのは、子か、並べない回（ANDON_VERIFY_JOBS=1）の親。並べる回の親は、7 の位置（下の vcollect）で子を待つ
+if [ "$self" = true ] && [ "$deep" = true ] && { [ -n "$vshard" ] || [ "${#vpids[@]}" = 0 ]; }; then
   # scene: 7 の場面の頭に置く（場面は、次の scene の行か 7 の終わりの trap - DEBUG の行の前まで）。--only の回は、場面の行に名指した細かい機能の名前が
   #   語として出なければ、その場面を回さない（live=false）。回さない場面も状態を書く行は走らせる（後の場面が前の場面の残した状態に頼るため）。
   #   道を回す呼び出し（journey・sjp・drive・bcheck）は何もせず、ok と die は何もせず、判定は控えない。--only でなければ、どの場面も回す
-  scenes=0 scenes_live=0
+  #   7 の子は、回す場面のうち、まだどの子も取っていない場面（置き場の claims/<場面の番号> を mkdir で作れた場面）だけを回し、出力をその場面の
+  #   out/<場面の番号>.out・.err に書く。ほかの子が取った場面は、名指さない場面と同じに回さない（出力は捨てる）。
+  #   そのため全部の回でも、場面は前の場面の道の結果（$jout・$dout など）に頼らない（前の場面は状態を書く行だけで通ったことがある）
+  #   子は 1〜4 の地図の誤りを親に任せる（親が同じものを見る）ので、7 の頭で数えた誤りを捨てる（場面の ok を誤りのあとの ok として落とさない）
+  #   子のログも 7 の頭で書き直し、親が落ちた子に添えるログを 7 の分だけにする
+  if [ -n "$vshard" ]; then
+    fails=0 okfails=0 failed=
+    exec >"$vshards/log-$vshard" 2>&1
+  fi
   scene() {
     scenes=$((scenes + 1)) live=true
-    [ -n "$only" ] || return 0
-    local from=${BASH_LINENO[0]}
-    if [ -z "$(awk -v s="$from" 'NR > s && (/^  scene$/ || /^  trap - DEBUG$/) { exit } NR >= s' tests/verify-andon.sh | words_in | grep -xF -f <(printf '%s\n' "$only") || true)" ]; then
-      live=false
+    if [ -n "$only" ]; then
+      local from=${BASH_LINENO[0]}
+      if [ -z "$(awk -v s="$from" 'NR > s && (/^  scene$/ || /^  trap - DEBUG$/) { exit } NR >= s' tests/verify-andon.sh | words_in | grep -xF -f <(printf '%s\n' "$only") || true)" ]; then
+        live=false
+      else
+        scenes_live=$((scenes_live + 1))
+      fi
+    fi
+    [ -n "$vshard" ] || return 0
+    if [ "$live" = true ] && mkdir "$vshards/claims/$scenes" 2>/dev/null; then
+      echo "$vshard" >"$vshards/claims/$scenes/by"
+      exec >"$vshards/out/$scenes.out" 2>"$vshards/out/$scenes.err"
+      # 6 の自分の確かめだけが使う: ANDON_VERIFY_FAIL_SCENE の番号の場面を取った子は、その場面で落ちる（親が子の落ちを呑まないことの確かめ）
+      if [ "${ANDON_VERIFY_FAIL_SCENE:-}" = "$scenes" ]; then die "試しに落とす場面 $scenes（6 の自分の確かめ）"; fi
     else
-      scenes_live=$((scenes_live + 1))
+      live=false
+      exec >/dev/null 2>&1
     fi
   }
   trap "$hits_trap" DEBUG
@@ -3978,9 +4065,55 @@ EOF
   ok "verify-andon: hooks の hk-old-news は、detail を JSON のまま描く・文を違える・前の turn の通知を届け直さない・UserPromptSubmit で届けないフックでは ok にならない"
   trap - DEBUG
   live=true
-  if [ -n "$only" ]; then
-    echo "skip verify-andon: 7 の場面 $scenes 個のうち、名指した細かい機能（$(tr '\n' ' ' <<<"$only" | sed 's/ $//')）の名前が出ない $((scenes - scenes_live)) 個は道を回さなかった（--only）"
+  # 子は、通った場面の数を置き場に書いて終わる（5・6・8 は親が回す）
+  if [ -n "$vshard" ]; then
+    exec >>"$vshards/log-$vshard" 2>&1
+    echo "$scenes" >"$vshards/scenes-$vshard"
+    exit 0
   fi
+fi
+# vcollect: 並べる回の親は、7 の子を全部待ち、場面の出力を場面の順に出し、子の控えをつないで 8 に渡す。子が落ちたら（落ちた場面の die か、
+#   場面の外の誤り）、ほかの子が回し終えた場面の出力も出してから、落ちた子のログを添えて止まる
+if [ "${#vpids[@]}" -gt 0 ]; then
+  vbad=
+  for vk in "${!vpids[@]}"; do
+    rc=0; wait "${vpids[$vk]}" || rc=$?
+    if [ "$rc" != 0 ]; then vbad+="${vbad:+・}子 $((vk + 1))（終了コード $rc）"; fi
+  done
+  vpids=()
+  # 終わった子は、どれも同じ場面の数を通る（場面の数は子によらない）
+  vn=$(for ((vk = 1; vk <= vjobs; vk++)); do cat "$vshards/scenes-$vk" 2>/dev/null || true; done | sort -u)
+  if [ "$(grep -c . <<<"$vn" || true)" -gt 1 ]; then die "7 の子が通った場面の数が子ごとに違う: $(tr '\n' ' ' <<<"$vn")"; fi
+  if [ -n "$vn" ]; then scenes=$vn; else scenes=$(find "$vshards/claims" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -n | sed -n '$p'); scenes=${scenes:-0}; fi
+  scenes_live=0 vby=
+  for ((vk = 1; vk <= scenes; vk++)); do
+    if [ -d "$vshards/claims/$vk" ]; then
+      scenes_live=$((scenes_live + 1))
+      vby+=$(cat "$vshards/claims/$vk/by" 2>/dev/null || echo '?')$'\n'
+    fi
+    if [ -f "$vshards/out/$vk.out" ]; then cat "$vshards/out/$vk.out"; fi
+    if [ -f "$vshards/out/$vk.err" ]; then cat "$vshards/out/$vk.err" >&2; fi
+  done
+  if [ -n "$vbad" ]; then
+    for ((vk = 1; vk <= vjobs; vk++)); do
+      if [ -s "$vshards/log-$vk" ]; then sed "s/^/  | 子 $vk: /" "$vshards/log-$vk" >&2; fi
+    done
+    die "7 の子 $vjobs 本のうち、${vbad}が落ちた（落ちた場面の FAIL の行は上に並べた。場面の外で落ちた子は、そのログを「| 子 <番号>」の行に添えた）"
+  fi
+  # どの子も通った場面の数を書いたので、--only でない回は場面を全部、どれかの子が回した
+  if [ -z "$only" ] && [ "$scenes_live" != "$scenes" ]; then die "7 の場面 $scenes 個のうち、どの子も回さなかった場面がある（回したのは $scenes_live 個）"; fi
+  for ((vk = 1; vk <= vjobs; vk++)); do
+    cat "$vshards/hits-$vk" 2>/dev/null || true
+  done >"$hits_ran"
+  for ((vk = 1; vk <= vjobs; vk++)); do
+    cat "$vshards/hits-$vk.lines" 2>/dev/null || true
+  done >"$hits_ran.lines"
+  vsec=$(awk -v a="$vstart" -v b="$EPOCHREALTIME" 'BEGIN { printf "%d", b - a }')
+  vper=$(for ((vk = 1; vk <= vjobs; vk++)); do grep -cx "$vk" <<<"$vby" || true; done | paste -sd/ -)
+  ok "verify-andon: 7 の場面 $scenes 個（回したのは $scenes_live 個）を子 $vjobs 本に分け、どの場面も1つの子だけが回した（子ごとに回した場面の数 $vper）。子を起動してから全部の子が終わるまで $vsec 秒"
+fi
+if [ "$self" = true ] && [ "$deep" = true ] && [ -n "$only" ]; then
+  echo "skip verify-andon: 7 の場面 $scenes 個のうち、名指した細かい機能（$(tr '\n' ' ' <<<"$only" | sed 's/ $//')）の名前が出ない $((scenes - scenes_live)) 個は道を回さなかった（--only）"
 fi
 
 # 8. 当たる場合の確かめ: 道が名指す細かい機能は、7 の偽のセルで、証拠が足りないか中身の違う記録では ok にならないことの確かめ（当たる場合）を
