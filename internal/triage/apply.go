@@ -433,6 +433,7 @@ func (l *ledger) preflight(id string, items []item) (map[string]string, map[stri
 	return repos, past, nil
 }
 
+// checkOwnerTitles は、判断の person が足すオーナーの課題と同じタイトルの片付いていない課題が、問いを持つか問いを読めないかを見る。
 // 持っていれば、andon issue ask --new と同じ関数は同じ問いを 2 つ足さないよう断るので、当てる途中で止まらないよう先に断る。
 // 問いを持たない同じタイトルの課題は、その関数が足し直さずに問いを置くので通す。
 func (l *ledger) checkOwnerTitles(items []item) error {
@@ -478,8 +479,11 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		if len(show.Questions) > 0 {
 			return fail("同じ問いのオーナーの課題 %s がもう問いを持っている（その課題を仕分けるか、question を変える）: %s", t.ID, key)
 		}
-		// kanban show は n の無い要素を questions に入れて返すが、kanban ask はその要素で断る。kanban lint で見る。mapping でない要素は
-		// 今の kanban show が questionsBroken に出すが、前のバージョンの kanban show は飛ばして questions を空で返したので、lint でも見る。
+		// 今の kanban show では、kanban lint が問いの要素に出す問題は、どれも上の questionsBroken か questions に現れるので、ここには
+		// 届かない（TestCheckOwnerTitlesCoversLintEntryProblems）。届くのは、mapping でない要素を飛ばして questions を空で返し、
+		// questionsBroken を出さない前のバージョンの kanban show と組んだときである。image/apply-main.sh は andon の置き場を
+		// 入れ替えてから kanban を入れ替えるので、その間に新しい andon と前のバージョンの kanban が組む。その組でも、kanban ask が
+		// 断る要素を問い 0 件と読まないよう、lint で見る。
 		if lint == nil {
 			if lint, err = l.lintProblems(); err != nil {
 				return err

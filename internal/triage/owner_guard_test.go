@@ -1,6 +1,8 @@
 package triage
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"andon/internal/ledger/ledgertest"
 )
 
 // fakeGuardKanban は list・show・lint・add・set を受ける偽の kanban の CLI。list は FAKE_LIST、show は FAKE_SHOW、lint は FAKE_LINT の
@@ -61,8 +65,12 @@ func TestCheckOwnerTitlesRefusesBrokenQuestions(t *testing.T) {
 		{"問いを持つ", list, `{"issue":{"id":"T-0200"},"questions":[{"n":1,"status":"open"}]}`, "",
 			"同じ問いのオーナーの課題 T-0200 がもう問いを持っている"},
 		{"問いを持たない", list, bare, "", ""},
-		// n の無い要素は kanban show が questions に入れて返すが、kanban ask はその要素で断るので、lint で見る。mapping でない要素は
-		// 今の kanban show が questionsBroken に出すが、前のバージョンの kanban show は飛ばして questions を空で返したので、lint でも見る
+		// 今の kanban show の形: mapping でない要素は questionsBroken に名指し、n の無い要素は questions に入れる。lint は打たない
+		{"mapping でない要素を questionsBroken が名指す", list, `{"issue":{"id":"T-0200"},"questions":[],"questionsBroken":"T-0200/questions.yaml entry 1 is not a mapping"}`, "",
+			"同じ問いのオーナーの課題 T-0200 の問いを読めない（T-0200/questions.yaml entry 1 is not a mapping。"},
+		{"n の無い要素を questions に入れる", list, `{"issue":{"id":"T-0200"},"questions":[{"status":"open"}]}`, "",
+			"同じ問いのオーナーの課題 T-0200 がもう問いを持っている"},
+		// 前のバージョンの kanban show の形: mapping でない要素を飛ばして questions を空で返し、questionsBroken を出さない。lint で見る
 		{"kanban ask が断る要素がある", list, bare, `{"ok":false,"problems":["T-0200: questions.yaml entry 1 is not a mapping"]}`,
 			"同じ問いのオーナーの課題 T-0200 の問いの要素を kanban ask が断る（T-0200: questions.yaml entry 1 is not a mapping。"},
 		{"n の無い要素がある", list, bare, `{"ok":false,"problems":["T-0200: questions.yaml entry 2: n is not a whole number of 1 or more"]}`,
@@ -154,6 +162,131 @@ func TestAddHandWorkGuidesRetypingSetWhenSetFails(t *testing.T) {
 			}
 			if args := strings.Split(strings.TrimSuffix(string(got), "\x00"), "\x00"); !slices.Equal(args, c.args) {
 				t.Errorf("案内の command をシェルで読んだ引数:\n%q\nwant\n%q", args, c.args)
+			}
+		})
+	}
+}
+
+// oldShowKanban は本物の kanban を包む CLI。KANBAN_OLD_SHOW が空でなければ、show --json の出力から mapping でない要素を名指す
+// questionsBroken を消し、前のバージョンの kanban show（その要素を飛ばして questions を返し、questionsBroken を出さない）を真似る。
+// KANBAN_NO_LINT が空でなければ、lint を終了コード 97 で断る（lint を打たずに断ることを見る）。
+const oldShowKanban = `#!/usr/bin/env bash
+if [ "$1" = lint ] && [ -n "$KANBAN_NO_LINT" ]; then echo "lint を打った" >&2; exit 97; fi
+if [ "$1" = show ] && [ -n "$KANBAN_OLD_SHOW" ]; then
+  out=$("$KANBAN_REAL" "$@") || exit $?
+  jq 'if (.questionsBroken // "") | test("is not a mapping$") then del(.questionsBroken) else . end' <<<"$out"
+  exit
+fi
+exec "$KANBAN_REAL" "$@"
+`
+
+// 本物の kanban で、kanban lint --json が問いの要素に出す問題（「<id>: questions.yaml entry N …」）を持つ同じタイトルの課題を、
+// checkOwnerTitles が断ることを見る。今の kanban show では、lint の要素の問題は mapping でない要素（show は questionsBroken に
+// 名指す）か mapping の要素（show は questions に入れる）からしか出ないので、lint を打たずに断る。show が要素を黙って飛ばすように
+// 変わると、ここが落ちる。前のバージョンの kanban show（andon の置き場を入れ替えてから kanban を入れ替えるまでの間に組む）でも、
+// lint の道で断る。lint の道を消すと、前のバージョンの mapping でない要素だけの形が落ちる。
+func TestCheckOwnerTitlesCoversLintEntryProblems(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("jq が無い")
+	}
+	real := filepath.Join(ledgertest.Kanban(t), "kanban")
+	bin := filepath.Join(t.TempDir(), "kanban")
+	if err := os.WriteFile(bin, []byte(oldShowKanban), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KANBAN_REAL", real)
+	key := "demo:T-5:question:" + strings.Repeat("0", 40)
+	decision := item{"key": key, "decision": "person", "kind": "promise", "question": "外へ公開するか", "options": []any{"公開する", "公開しない"}, "reason": "外との約束", "later": false}
+	good := "- {n: 1, text: 公開するか, status: open, asked: \"2026-11-01T00:00:00Z\"}\n"
+	setup := func(t *testing.T, body string) (*ledger, string) {
+		t.Helper()
+		root := filepath.Join(t.TempDir(), "demo")
+		l := &ledger{cli: bin, root: root, slug: "demo", dir: filepath.Join(root, "kanban"), now: time.Now()}
+		if _, err := l.kanban("", "init", "--root", root, "--prefix", "T"); err != nil {
+			t.Fatal(err)
+		}
+		id, err := l.kanban("", "add", "外へ公開するか"+ownerSuffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != "" {
+			if err := os.WriteFile(filepath.Join(l.dir, "issues", id, "questions.yaml"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return l, id
+	}
+	for _, c := range []struct {
+		name, yaml string
+		onlyLint   bool // 前のバージョンの show では questions が空になり、lint の道でだけ断る形
+	}{
+		{"文字列の要素", "- x\n", true},
+		{"一覧の要素", "- [a, b]\n", true},
+		{"null の要素", "- null\n", true},
+		{"空の mapping", "- {}\n", false},
+		{"n の無い要素", "- {text: 公開するか, status: open, asked: \"2026-11-01T00:00:00Z\"}\n", false},
+		{"n が 0 の要素", "- {n: 0, text: 公開するか, status: open, asked: \"2026-11-01T00:00:00Z\"}\n", false},
+		{"n が文字の要素", "- {n: x, text: 公開するか, status: open}\n", false},
+		{"n が小数の要素", "- {n: 1.5, text: 公開するか, status: open}\n", false},
+		{"n の無い要素の status が壊れている", "- {text: 公開するか, status: bogus}\n", false},
+		{"読める問いの後の文字列の要素", good + "- x\n", false},
+		{"文字列の要素の後の読める問い", "- x\n" + good, false},
+		{"文字列への alias の要素", "- &s x\n- *s\n", true},
+	} {
+		for _, old := range []bool{false, true} {
+			name := c.name + "／今の kanban show"
+			if old {
+				name = c.name + "／前のバージョンの kanban show"
+			}
+			t.Run(name, func(t *testing.T) {
+				l, id := setup(t, c.yaml)
+				// この形は、lint の道が拾う形である（kanban lint がこの課題の問いの要素に問題を出す）
+				lint := exec.Command(real, "lint", "--json")
+				lint.Env = append(os.Environ(), "KANBAN_ROOT="+l.root)
+				out, _ := lint.Output() // 問題があると終了コード 1
+				var v struct {
+					Problems []string `json:"problems"`
+				}
+				if err := json.Unmarshal(out, &v); err != nil {
+					t.Fatalf("kanban lint --json を読めない: %v\n%s", err, out)
+				}
+				if !slices.ContainsFunc(v.Problems, func(p string) bool { return strings.HasPrefix(p, id+": questions.yaml entry ") }) {
+					t.Fatalf("kanban lint が %s の問いの要素に問題を出さない（形が確かめになっていない）: %q", id, v.Problems)
+				}
+				if old {
+					t.Setenv("KANBAN_OLD_SHOW", "1")
+					// 真似た show が、questionsBroken を出さないこと（真似が効いていること）
+					out, err := l.kanban("", "show", id, "--json")
+					if err != nil || strings.Contains(out, "questionsBroken") {
+						t.Fatalf("前のバージョンの kanban show を真似られない: %v\n%s", err, out)
+					}
+				} else {
+					t.Setenv("KANBAN_NO_LINT", "1")
+				}
+				err := l.checkOwnerTitles([]item{decision})
+				if err == nil {
+					t.Fatalf("kanban lint が問いの要素に問題を出す課題 %s があるのに通った: %q", id, v.Problems)
+				}
+				want := []string{"同じ問いのオーナーの課題 " + id + " の問いを読めない（", "同じ問いのオーナーの課題 " + id + " がもう問いを持っている"}
+				if old && c.onlyLint {
+					want = []string{"同じ問いのオーナーの課題 " + id + " の問いの要素を kanban ask が断る（" + id + ": questions.yaml entry "}
+				}
+				if !slices.ContainsFunc(want, func(w string) bool { return strings.Contains(err.Error(), w) }) {
+					t.Fatalf("断る理由が違う: %v\nwant どれか %q", err, want)
+				}
+			})
+		}
+	}
+
+	// 当たる場合: 問いの置き場が無い同じタイトルの課題は、今の show でも前のバージョンの show でも通る（いつも断る確かめでない）
+	for _, old := range []bool{false, true} {
+		t.Run(fmt.Sprintf("問いの置き場が無い／前のバージョン %v", old), func(t *testing.T) {
+			l, _ := setup(t, "")
+			if old {
+				t.Setenv("KANBAN_OLD_SHOW", "1")
+			}
+			if err := l.checkOwnerTitles([]item{decision}); err != nil {
+				t.Fatalf("問いを持たない同じタイトルの課題で断った: %v", err)
 			}
 		})
 	}
