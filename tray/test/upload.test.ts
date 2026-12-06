@@ -398,6 +398,127 @@ describe("元のファイル名", () => {
     expect((await env.BUCKET.head(`${row?.id}/${row?.sha256}`))?.customMetadata).toEqual({ name, file: "heal.csv" });
   });
 
+  // 重なりの順は R2 の put の直前に割り込んで決める。直す前は、割り込まれた側が D1 を読んだときの古い元のファイル名を
+  // 最後に R2 へ書き、D1 と R2 がずれた
+  // gone: 中身が R2 に無い（重なった掃除が消した）ところへ、2つの出し直しが重なる
+  for (const gone of [false, true]) it(`同じ中身を別の元のファイル名で重ねて出し直しても、最後は D1 と R2 の元のファイル名が揃う${gone ? "（中身が R2 に無い）" : ""}`, async () => {
+    const name = `2026-12-06-race-file${gone ? "-gone" : ""}`;
+    const put = async (file: string, e = uploadEnv()) =>
+      uploadAPI(await putRequest({ name, body: "a,b", contentType: "application/octet-stream", file }), e, "c1");
+    await put("first.csv");
+    if (gone) {
+      const r = await stored(name);
+      await env.BUCKET.delete(`${r?.id}/${r?.sha256}`);
+    }
+    let raced = false;
+    const bucket = new Proxy(env.BUCKET, {
+      get(target, prop) {
+        if (prop === "put") {
+          return async (...args: unknown[]) => {
+            if (!raced) {
+              raced = true;
+              await put("b.zip");
+            }
+            return (target.put as (...a: unknown[]) => Promise<unknown>)(...args);
+          };
+        }
+        return Reflect.get(target, prop).bind(target);
+      },
+    });
+    await put("a.csv", { ...uploadEnv(), BUCKET: bucket });
+    expect(raced, "割り込みが起きた").toBe(true);
+    const row = await stored(name);
+    const head = await env.BUCKET.head(`${row?.id}/${row?.sha256}`);
+    expect(head?.customMetadata, "R2 の元のファイル名が D1 と同じ").toEqual({ name, file: row?.file });
+    expect(row?.file).toBe("b.zip");
+    expect(await download(name)).toContain(`filename="${name}.zip"`);
+  });
+
+  // 同じ新しい中身の上げ（バージョンを上げる）が2つ重なる。A が R2 に置いてから D1 を切り替えるまでの間に、B が別の元のファイル名で
+  // 全部を済ませる。直す前は、A が切り替えたあと R2 に在るかだけを見て、D1 は A・R2 は B の元のファイル名のまま残った
+  it("同じ新しい中身の上げが別の元のファイル名で重なっても、最後は D1 と R2 の元のファイル名が揃う", async () => {
+    const name = "2026-12-06-race-bump";
+    const put = async (file: string, e = uploadEnv()) =>
+      uploadAPI(await putRequest({ name, body: "W", contentType: "application/octet-stream", file }), e, "c1");
+    await uploadAPI(await putRequest({ name, body: "V", contentType: "application/octet-stream", file: "v.csv" }), uploadEnv(), "c1");
+    let raced = false;
+    const bucket = new Proxy(env.BUCKET, {
+      get(target, prop) {
+        if (prop === "put") {
+          return async (...args: unknown[]) => {
+            const r = await (target.put as (...a: unknown[]) => Promise<unknown>)(...args);
+            if (!raced) {
+              raced = true;
+              await put("w2.tsv");
+            }
+            return r;
+          };
+        }
+        return Reflect.get(target, prop).bind(target);
+      },
+    });
+    await put("w.csv", { ...uploadEnv(), BUCKET: bucket });
+    expect(raced, "割り込みが起きた").toBe(true);
+    const row = await stored(name);
+    expect(row?.sha256).toBe(await sha256Hex("W"));
+    expect((await env.BUCKET.head(`${row?.id}/${row?.sha256}`))?.customMetadata, "R2 の元のファイル名が D1 と同じ").toEqual({ name, file: row?.file });
+  });
+
+  it("掃除が D1 を読んだあとに、同じ中身の出し直しが元のファイル名を替えても、最後は D1 と R2 が揃う", async () => {
+    const name = "2026-12-06-race-drop";
+    const t = Date.now();
+    const late = t + 2 * OLD_CONTENT_MS;
+    const put = async (body: string, file: string, now: number, e = uploadEnv()) =>
+      uploadAPI(await putRequest({ name, body, contentType: "application/octet-stream", file }), e, "c1", now);
+    await put("X", "X.csv", t);
+    await put("Y", "Y.csv", t + 60_000);
+    const id = (await stored(name))?.id;
+    const xKey = `${id}/${await sha256Hex("X")}`;
+    // 掃除が X を読んだ直後に X へ戻す上げ直し（D1 は X を指す）。掃除が X を消したあと、置き直す直前に同じ中身の出し直しが
+    // 元のファイル名を替える
+    let back = false;
+    let deleted = false;
+    let renamed = false;
+    const call = (target: R2Bucket, prop: string, args: unknown[]) =>
+      (Reflect.get(target, prop) as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+    const bucket = new Proxy(env.BUCKET, {
+      get(target, prop) {
+        if (prop === "get") {
+          return async (...args: unknown[]) => {
+            const r = await call(target, "get", args);
+            if (args[0] === xKey && !back) {
+              back = true;
+              await put("X", "X.csv", late);
+            }
+            return r;
+          };
+        }
+        if (prop === "delete") {
+          return async (...args: unknown[]) => {
+            const r = await call(target, "delete", args);
+            if (args[0] === xKey) deleted = true;
+            return r;
+          };
+        }
+        if (prop === "put") {
+          return async (...args: unknown[]) => {
+            if (deleted && args[0] === xKey && !renamed) {
+              renamed = true;
+              await put("X", "X2.tsv", late);
+            }
+            return call(target, "put", args);
+          };
+        }
+        return Reflect.get(target, prop).bind(target);
+      },
+    });
+    await put("Z", "Z.csv", late, { ...uploadEnv(), BUCKET: bucket });
+    expect([back, deleted, renamed], "割り込みが起きた").toEqual([true, true, true]);
+    const row = await stored(name);
+    expect([row?.sha256, row?.file]).toEqual([await sha256Hex("X"), "X2.tsv"]);
+    expect((await env.BUCKET.head(xKey))?.customMetadata, "R2 の元のファイル名が D1 と同じ").toEqual({ name, file: "X2.tsv" });
+  });
+
   const bad: [string, string][] = [
     ["空", ""],
     ["%2F を含む", "a%2Fb.csv"],
