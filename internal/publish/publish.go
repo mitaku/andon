@@ -135,7 +135,7 @@ func Publish(env Env, file, slug, title string) (string, error) {
 		warn(env, "Cloudflare の tray の設定を読めないので、ローカルの tray にだけ送る: %v", err)
 		remote = nil
 	}
-	d := tray.Send(tray.Report{Project: project, Name: name, Title: title, Kind: tray.KindPublish, ContentType: ct, Body: body}, remote)
+	d := tray.Send(tray.Report{Project: project, Name: name, Title: title, Kind: tray.KindPublish, ContentType: ct, Body: body, File: base}, remote)
 	for _, w := range d.Warnings() {
 		warn(env, "%s", w)
 	}

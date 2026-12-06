@@ -155,7 +155,7 @@ step "dg-check-refuse: 送り先の無いまま確かめを打つ" "$andon" dige
 # 一覧の面は 0 番（空いている番号）で起動する（セルの本物の tray が既定の番号を持っている）。データは切り離した HOME の下
 pkg=${VERIFY_PACKAGE:-/opt/andon}
 if [ ! -f "$pkg/tray/scripts/serve.mjs" ]; then
-  echo "note dg-tray: $pkg/tray が無い（tray を入れていないパッケージ）。tray へ送る道は確かめていない"
+  echo "note dg-tray: $pkg/tray が無い（tray を入れていないパッケージ）。tray へ送る道とダウンロード名の拡張子は確かめていない"
   echo "note dg-tray-old: $pkg/tray が無い（tray を入れていないパッケージ）。出し直しの掃除は確かめていない"
   echo "note dg-tray-remote: $pkg/tray が無い（tray を入れていないパッケージ）。project.json の tray の読み方は確かめていない"
 else
@@ -206,7 +206,8 @@ else
     else
       fail "dg-tray-old: 出し直したあと、今の中身か前の中身が読めない"
     fi
-    # r2 keys <prefix> は置いた順にキーを出し、r2 age <key> <時間> はそのキーの置いた時刻を今からその時間前にする
+    # r2 keys <prefix> は置いた順にキーを出し、r2 age <key> <時間> はそのキーの置いた時刻を今からその時間前にする。
+    # r2 del <key> はそのキーの中身を R2 から消す（dg-tray の、R2 に無い中身を置き直す確かめ）
     r2db=$(find "$HOME/.local/state/andon/tray/data/r2/miniflare-R2BucketObject" -name '*.sqlite' ! -name metadata.sqlite 2>/dev/null | sed -n 1p)
     r2() {
       node -e '
@@ -215,6 +216,7 @@ else
         const d = new DatabaseSync(db);
         if (op === "keys") for (const r of d.prepare("SELECT key FROM _mf_objects WHERE key LIKE ? ORDER BY uploaded, key").all(a + "%")) console.log(r.key);
         else if (op === "age") d.prepare("UPDATE _mf_objects SET uploaded = ? WHERE key = ?").run(Date.now() - Number(h) * 3600e3, a);
+        else if (op === "del") d.prepare("DELETE FROM _mf_objects WHERE key = ?").run(a);
       ' "$r2db" "$@"
     }
     echo "dg-tray-old の確かめ 3" >"$tmp/tray-check.md"
@@ -237,6 +239,57 @@ else
       fi
     else
       fail "dg-tray-old: 出し直した3つの中身か、ほかの報告の中身が R2 に無い"
+    fi
+    # dg-tray（ダウンロード名の拡張子）: 形式から拡張子が決まらない csv（application/octet-stream で上がる）を publish すると、andon は元のファイル名を
+    # X-Tray-Filename で送り、報告の面のダウンロード名に .csv が付く。続けてアップロードの口を直に打つ。元のファイル名を送らない
+    # 前のバージョンのセルの、同じ中身の出し直しは付いた拡張子を残し、元のファイル名を替えた同じ中身の出し直しは拡張子を替える。
+    # R2 から消した中身は、送らない同じ中身の出し直しが D1 の元のファイル名で置き直し、送らない新しい中身は拡張子を持たない。
+    # 読めない元のファイル名は 400 で断る。形式から拡張子が決まる
+    # 中身（application/json）は、元のファイル名の拡張子（.geojson）でなく形式の拡張子（.json）を足す。
+    # 制御文字を含む名前のファイルの publish は、元のファイル名を送らずに出す（拡張子は付かない）
+    # view_disposition <署名付き URL>: 報告の面の Content-Disposition を読む
+    view_disposition() { local hp=${1#http://}; hp=${hp%%/*}; curl -s -o /dev/null -D - -H "Host: $hp" "$lst${1#http://"$hp"}" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Dd]isposition: //p'; }
+    printf 'a,b\n1,2\n' >"$tmp/data.csv"
+    step "dg-tray: csv を publish" env ANDON_TRAY_OFF=0 "$andon" file publish "$tmp/data.csv" tray-csv
+    fu=$(grep -m1 '^http' "$tmp/step.out")
+    cd1=$(view_disposition "$(open_report "${fu##*/r/}")")
+    up=$(jq -r '.upload // empty' "$ctl" 2>/dev/null)
+    # up_put <名前> <本文> [<元のファイル名を符号化した値>]: アップロードの口へ、鍵なし（ローカルの tray）で形式 ut（既定は
+    # application/octet-stream）の中身を PUT し、本文と状態（最後の行）を出す。3つ目を省くと X-Tray-Filename を送らない（前のバージョンのセルの形）。
+    # disp_of <up_put の出力>: 答えの報告を開き、報告の面の Content-Disposition を出す
+    up_put() {
+      local h=(-H "Content-Type: ${ut:-application/octet-stream}" -H "X-Tray-Kind: publish" -H "X-Tray-Title: $1"
+        -H "X-Tray-Sha256: $(printf '%s' "$2" | sha256sum | cut -d' ' -f1)")
+      [ $# -ge 3 ] && h+=(-H "X-Tray-Filename: $3")
+      curl -s -w '\n%{http_code}' -X PUT "${h[@]}" --data-binary "$2" "$up/v1/reports/-/$1"
+    }
+    disp_of() { local u; u=$(sed -n 1p <<<"$1" | jq -r '.url // empty' 2>/dev/null); view_disposition "$(open_report "${u##*/r/}")"; }
+    r1=$(up_put verify-file 'x,y' old.csv) r2=$(up_put verify-file 'x,y') r3=$(up_put verify-bad 'x,y' 'a%2Fb.csv')
+    vid=$(sed -n 1p <<<"$r2" | jq -r '.url // empty' 2>/dev/null) vid=${vid##*/r/}
+    cd2=$(view_disposition "$(open_report "$vid")")
+    r5=$(up_put verify-file 'x,y' new.tsv); cd5=$(disp_of "$r5")
+    xk="$vid/$(printf '%s' 'x,y' | sha256sum | cut -d' ' -f1)"
+    r2 del "$xk"; xgone=$(r2 keys "$vid/" | grep -cxF "$xk")
+    r7=$(up_put verify-file 'x,y'); cd7=$(disp_of "$r7")
+    r6=$(up_put verify-file 'p,q'); cd6=$(disp_of "$r6")
+    r4=$(ut=application/json up_put verify-geo '{}' geo.geojson)
+    gid=$(sed -n 1p <<<"$r4" | jq -r '.url // empty' 2>/dev/null) gid=${gid##*/r/}
+    cd4=$(view_disposition "$(open_report "$gid")")
+    cf="$tmp/ctl$(printf '\001').csv"
+    printf 'a,b\n' >"$cf"
+    step "dg-tray: 制御文字を含む名前の csv を publish" env ANDON_TRAY_OFF=0 "$andon" file publish "$cf" tray-ctl
+    cu=$(grep -m1 '^http' "$tmp/step.out")
+    cd3=$(view_disposition "$(open_report "${cu##*/r/}")")
+    echo "  | csv: ${cd1:-読めない}。送らない出し直し: $(tr '\n' ' ' <<<"$r2")→ ${cd2:-読めない}。元のファイル名を替えた出し直し: ${cd5:-読めない}。R2 から消したあとの送らない出し直し（消したあとに残ったキー ${xgone:-?} 個）: $(tail -1 <<<"$r7") ${cd7:-読めない}。送らない新しい中身: ${cd6:-読めない}。読めない元のファイル名: $(tail -1 <<<"$r3")。形式が決まる中身: ${cd4:-読めない}。制御文字の名前: ${cd3:-読めない}"
+    if [[ "$cd1" == 'attachment; filename="'*'-tray-csv.csv"; '* ]] && [ "$(tail -1 <<<"$r1")" = 200 ] && [ "$(tail -1 <<<"$r2")" = 200 ] \
+      && sed -n 1p <<<"$r2" | jq -e '.bumped == false' >/dev/null && [[ "$cd2" == 'attachment; filename="verify-file.csv"; '* ]] \
+      && [[ "$cd5" == 'attachment; filename="verify-file.tsv"; '* ]] && [ "$xgone" = 0 ] && [ "$(tail -1 <<<"$r7")" = 200 ] && [[ "$cd7" == 'attachment; filename="verify-file.tsv"; '* ]] \
+      && [[ "$cd6" == 'attachment; filename="verify-file"; '* ]] \
+      && [ "$(tail -1 <<<"$r3")" = 400 ] && [[ "$cd4" == 'attachment; filename="verify-geo.json"; '* ]] \
+      && [[ "$cd3" == 'attachment; filename="'*'-tray-ctl"; '* ]]; then
+      ok "dg-tray: csv のダウンロード名に .csv が付き、同じ中身の出し直しは送られた元のファイル名に替え、送らなければ D1 の値を残して R2 に無い中身も置き直し、送らない新しい中身は拡張子を持たず、読めない元のファイル名は断り、形式から決まる拡張子が先で、制御文字の名前は送らずに出す"
+    else
+      fail "dg-tray: csv のダウンロード名の拡張子が違うか、読めない元のファイル名を受けたか、制御文字の名前で出せない"
     fi
     # dg-tray-remote: owner の commit で project.json に tray を書くと、そのプロジェクトは Cloudflare の tray へ送ると読む。
     # 鍵を置かないので Cloudflare へは何も出ず、publish はローカルの tray に倒れて理由を出す。owner でない commit の tray は読まない

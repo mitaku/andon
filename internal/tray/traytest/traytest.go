@@ -23,17 +23,21 @@ import (
 // Got は偽の口が受けた1件。
 type Got struct {
 	Project, Name, Kind, Title, Type, Auth string
+	File                                   string // X-Tray-Filename を解いた値（送らなければ空）
 	Body                                   []byte
 }
 
 // Fake は偽のアップロードの口。名前ごとにバージョンを数え、同じ中身ではバージョンを上げない（tray の upload-api.ts と同じ）。
+// 答えの URL は、宛先（URL）とも控えの ListOrigin とも違うオリジン（Origin）で返す。本物の tray も、開く URL は一覧の面の
+// オリジンで、アップロードの口と違う。答えを使わずに宛先から URL を組み立てる実装は、Origin で照らす検査で落ちる
 type Fake struct {
-	URL  string
-	mu   sync.Mutex
-	got  []Got
-	ver  map[string]int
-	sum  map[string]string
-	fail int
+	URL    string // 宛先（アップロードの口）
+	Origin string // 答えの URL のオリジン
+	mu     sync.Mutex
+	got    []Got
+	ver    map[string]int
+	sum    map[string]string
+	fail   int
 }
 
 // New は偽の口を立てる。検査の終わりに閉じる。
@@ -43,6 +47,12 @@ func New(t testing.TB) *Fake {
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	f.URL = srv.URL
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 偽の口ごとに違うオリジン（ローカルと Cloudflare の偽の口を取り違える実装も落ちる）
+	f.Origin = "https://list-" + u.Port() + ".tray.example.com"
 	return f
 }
 
@@ -61,8 +71,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title, _ := url.PathUnescape(r.Header.Get("X-Tray-Title"))
+	file, _ := url.PathUnescape(r.Header.Get("X-Tray-Filename"))
 	f.got = append(f.got, Got{Project: seg[2], Name: seg[3], Kind: r.Header.Get("X-Tray-Kind"), Title: title,
-		Type: r.Header.Get("Content-Type"), Auth: r.Header.Get("Authorization"), Body: b})
+		Type: r.Header.Get("Content-Type"), Auth: r.Header.Get("Authorization"), File: file, Body: b})
 	if f.fail != 0 {
 		w.WriteHeader(f.fail)
 		fmt.Fprint(w, `{"error":"down","message":"落ちている"}`)
@@ -75,7 +86,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.ver[key]++
 		f.sum[key] = hex.EncodeToString(sum[:])
 	}
-	fmt.Fprintf(w, `{"url":"%s/r/%s","version":%d,"bumped":%v}`, f.URL, url.PathEscape(key), f.ver[key], bumped)
+	fmt.Fprintf(w, `{"url":"%s/r/%s","version":%d,"bumped":%v}`, f.Origin, url.PathEscape(key), f.ver[key], bumped)
 }
 
 func splitPath(p string) []string {

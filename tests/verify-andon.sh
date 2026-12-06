@@ -3241,6 +3241,20 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-report-url: 送り先に届かないのに、報告の URL の行を出したか、理由を出さない' <<<"$jout" \
     || die "report-ready: 送り先に届かなくても URL の行を出す andon で、rr-report-url が落ちない（照らす条件 rr-report-url 2。$jrc）: $jout"
+  # 送り先の答えを使わずに宛先から URL を組み立てる andon を真似る: URL の行のオリジンを、控えの宛先（upload）に替える
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue report" ]; then
+  out=\$("$andon" "\$@" 2>&1); rc=\$?
+  up=\$(sed -n 's/.*"upload":"\\([^"]*\\)".*/\\1/p' "\$HOME/.local/state/andon/$w/serve.json" 2>/dev/null)
+  sed "s#^\\($w に送った: \\)[a-z]*://[^/]*#\\1\$up#" <<<"\$out"; exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-report-url: 送り先の答えと違う URL を出す' <<<"$jout" \
+    || die "report-ready: 答えを使わずに宛先から URL を組み立てる andon で、rr-report-url が落ちない（照らす条件 rr-report-url 3。$jrc）: $jout"
   # rr-start-worktree の当たる場合: 本物の andon と、kanban start --worktree の一部を崩した偽の kanban を置いて回す。
   # kstart <置き場> <checkout でないとき> <checkout のとき>: 偽の kanban を置く。2つ目と3つ目の引数は、--worktree の置き場が
   # checkout でないとき・checkout のときにする形（pass は本物に渡す、drop は --worktree を落として打った所で読ませる、write は

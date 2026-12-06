@@ -1562,13 +1562,13 @@ func TestReportSendsToTray(t *testing.T) {
 	if rc, e := run("report", "T-0001"); rc != 0 || e != "" {
 		t.Fatalf("report: rc=%d err=%q", rc, e)
 	}
-	if !strings.HasSuffix(stdout, sent(cf.URL)) || strings.Contains(stdout, loc.URL) {
+	if !strings.HasSuffix(stdout, sent(cf.Origin)) || strings.Contains(stdout, loc.Origin) {
 		t.Errorf("report の stdout に Cloudflare の tray の URL が無い: %q", stdout)
 	}
 	if rc, e := run("review-request", "T-0001"); rc != 0 || e != "" {
 		t.Fatalf("review-request: rc=%d err=%q", rc, e)
 	}
-	if !strings.HasSuffix(stdout, sent(cf.URL)) {
+	if !strings.HasSuffix(stdout, sent(cf.Origin)) {
 		t.Errorf("review-request の stdout に tray の URL が無い: %q", stdout)
 	}
 	got := loc.Received()
@@ -1594,7 +1594,7 @@ func TestReportSendsToTray(t *testing.T) {
 	if rc, e := run("report", "T-0001"); rc != 0 || !strings.Contains(e, "Cloudflare の tray に送れない") {
 		t.Fatalf("Cloudflare に届かないとき: rc=%d err=%q", rc, e)
 	}
-	if !strings.HasSuffix(stdout, sent(loc.URL)) {
+	if !strings.HasSuffix(stdout, sent(loc.Origin)) {
 		t.Errorf("Cloudflare に届かないときの stdout にローカルの tray の URL が無い: %q", stdout)
 	}
 	// 届かなくても報告は成り立つ（終了コード 0、理由は stderr、files/ に写さない）。URL の行は出さない

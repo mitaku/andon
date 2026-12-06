@@ -51,8 +51,15 @@ const DOWNLOAD_EXT = new Map<string, string>(Object.entries({
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
 }));
 
-// downloadName: 報告の名前に、形式から決まる拡張子が末尾に無ければ足す（大文字と小文字は区別しない）
-export function downloadName(name: string, contentType: string): string {
-  const ext = DOWNLOAD_EXT.get(baseType(contentType));
-  return ext && !name.toLowerCase().endsWith(ext) ? name + ext : name;
+// fileExt: 元のファイル名の拡張子（"." と英数字 1〜16 字）。拡張子の無い名前・"." で始まるだけの名前（.env）は空
+export function fileExt(file: string): string {
+  const m = /\.[A-Za-z0-9]{1,16}$/.exec(file);
+  return m && m.index > 0 ? m[0] : "";
+}
+
+// downloadName: 報告の名前に拡張子が末尾に無ければ足す（大文字と小文字は区別しない）。拡張子は形式から決まるもの、
+// 決まらなければ（application/octet-stream など）セルが送った元のファイル名（file）のもの。どちらも無ければ足さない
+export function downloadName(name: string, contentType: string, file?: string): string {
+  const ext = DOWNLOAD_EXT.get(baseType(contentType)) ?? fileExt(file ?? "");
+  return ext && !name.toLowerCase().endsWith(ext.toLowerCase()) ? name + ext : name;
 }

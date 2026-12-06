@@ -55,6 +55,9 @@ type Report struct {
 	Kind        string
 	ContentType string
 	Body        []byte
+	// File は元のファイル名（拡張子つき）。空でなく名前と同じ線で受けられるときだけ X-Tray-Filename で送る（約束の optional_headers）。
+	// tray は、形式から拡張子が決まらない中身（application/octet-stream の csv・zip など）のダウンロード名に、その拡張子を足す
+	File string
 }
 
 // Answer はアップロードの口の答え（約束の response.body）。欄は足すだけで変わるので、知らない欄は読み捨てる。
@@ -224,6 +227,10 @@ func NewRequest(base, key string, r Report) (*http.Request, error) {
 	req.Header.Set("X-Tray-Kind", r.Kind)
 	req.Header.Set("X-Tray-Title", url.PathEscape(cleanTitle(r.Title, r.Name)))
 	req.Header.Set("X-Tray-Sha256", hex.EncodeToString(sum[:]))
+	// 元のファイル名は任意の欄。tray が断る名前（制御文字・200 バイトを超える）なら送らずに出す（出す手を止めない）
+	if r.File != "" && checkName("ファイル名", r.File) == nil {
+		req.Header.Set("X-Tray-Filename", url.PathEscape(r.File))
+	}
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}

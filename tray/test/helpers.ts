@@ -28,6 +28,8 @@ export interface PutOptions {
   kind?: string;
   title?: string;
   contentType?: string;
+  // 元のファイル名（X-Tray-Filename）。省くと送らない（前のバージョンのセル）
+  file?: string;
 }
 
 // putRequest: アップロードの口への要求を作る（名前とタイトルはパーセントで符号化する）
@@ -39,6 +41,7 @@ export async function putRequest(o: PutOptions): Promise<Request> {
     "X-Tray-Sha256": await sha256Hex(o.body),
   };
   if (o.key) headers.Authorization = `Bearer ${o.key}`;
+  if (o.file !== undefined) headers["X-Tray-Filename"] = encodeURIComponent(o.file);
   const path = `/v1/reports/${encodeURIComponent(o.project ?? "andon")}/${encodeURIComponent(o.name)}`;
   return new Request(`${UPLOAD_ORIGIN}${path}`, { method: "PUT", headers, body: o.body });
 }

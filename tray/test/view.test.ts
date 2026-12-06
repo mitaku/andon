@@ -162,6 +162,39 @@ describe("形式", () => {
     }
   });
 
+  // 形式から拡張子が決まらない中身（application/octet-stream で上がる csv・zip など）は、セルが送った元のファイル名の拡張子を足す
+  it("形式から拡張子が決まらなければ、元のファイル名の拡張子を足す", async () => {
+    const cases: [string, string, string | undefined, string][] = [
+      ["2026-12-06-data", "application/octet-stream", "data.csv", "2026-12-06-data.csv"],
+      ["2026-12-06-bundle", "application/octet-stream", "bundle.zip", "2026-12-06-bundle.zip"],
+      ["2026-12-06-a", "application/octet-stream", "a.tar.gz", "2026-12-06-a.gz"],
+      ["2026-12-06-表", "application/octet-stream", "表.CSV", "2026-12-06-表.CSV"],
+      ["data.csv", "application/octet-stream", "DATA.CSV", "data.csv"],
+      ["2026-12-06-env", "application/octet-stream", ".env", "2026-12-06-env"],
+      ["2026-12-06-noext", "application/octet-stream", "noext", "2026-12-06-noext"],
+      ["2026-12-06-dot", "application/octet-stream", "dot.", "2026-12-06-dot"],
+      ["2026-12-06-sign", "application/octet-stream", "a.c-v", "2026-12-06-sign"],
+      ["2026-12-06-long", "application/octet-stream", `a.${"x".repeat(17)}`, "2026-12-06-long"],
+      ["2026-12-06-blob", "application/octet-stream", undefined, "2026-12-06-blob"],
+      // 形式から決まる拡張子が先（元のファイル名の拡張子と違っても）
+      ["2026-12-06-geo", "application/json", "geo.geojson", "2026-12-06-geo.json"],
+    ];
+    for (const [i, [name, type, file, want]] of cases.entries()) {
+      const id = `${"8".repeat(32)}/${i.toString(16).repeat(64)}`;
+      await env.BUCKET.put(id, "x", { httpMetadata: { contentType: type }, customMetadata: file === undefined ? { name } : { name, file } });
+      const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+      const got = res.headers.get("Content-Disposition") ?? "";
+      expect(got.endsWith(`; filename*=UTF-8''${encodeURIComponent(want)}`), `${name} ${type} ${file}: ${got}`).toBe(true);
+    }
+  });
+
+  it("元のファイル名だけを持つ中身（報告の名前が無い）は、ファイル名を付けない", async () => {
+    const id = `${"7".repeat(32)}/${"7".repeat(64)}`;
+    await env.BUCKET.put(id, "x", { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { file: "data.csv" } });
+    const res = await get(await signedURL(VIEW_ORIGIN, id, SIGNING_KEY));
+    expect(res.headers.get("Content-Disposition")).toBe("attachment");
+  });
+
   it("開く形式は、報告の名前を持っていてもダウンロードにしない", async () => {
     const id = `${"f".repeat(32)}/${"5".repeat(64)}`;
     await env.BUCKET.put(id, "<p>x</p>", { httpMetadata: { contentType: "text/html" }, customMetadata: { name: "x" } });

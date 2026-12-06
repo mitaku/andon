@@ -140,6 +140,8 @@ step "rr-carry: andon issue report の help を読む" "$andon" issue report --h
 
 # rr-report-url: 報告が tray に届けば、報告の URL を出力の1行（tray に送った: <URL>）に出す。届かなければ、URL の行を出さずに理由を出す。
 # 偽のローカルの tray（PUT に答えるだけの python の HTTP の口）を 127.0.0.1 の空いた番号に立て、控え（serve.json）でそこを指す。
+# 偽の tray は、宛先（127.0.0.1）と違うオリジンの URL（tans）で答える。出す URL が答えと同じかを見て、答えを使わずに宛先から
+# URL を組み立てる andon を落とす
 # 切り離した道は tray へ送るのを切ってあるので（ANDON_TRAY_OFF）、この段の report だけ送りを入れる
 tctl=$HOME/.local/state/andon/tray/serve.json
 mkdir -p "${tctl%/*}"
@@ -148,7 +150,7 @@ import http.server, json, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_PUT(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        b = json.dumps({"url": "http://127.0.0.1:%d/r/%s" % (self.server.server_port, "a" * 32), "version": 1, "bumped": True}).encode()
+        b = json.dumps({"url": "https://list.example.com/r/%s" % ("a" * 32), "version": 1, "bumped": True}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b)))
@@ -168,10 +170,18 @@ printf '{"list":"http://127.0.0.1:%s","upload":"http://127.0.0.1:%s"}\n' "$tport
 step "rr-report-url: tray が受ける間に報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
 $run の検証の報告"; src=$?
 turl=$(sed -n 's/^tray に送った: //p' "$tmp/step.out")
-if [ "$src" = 0 ] && [ -n "$tport" ] && [[ "$turl" == "http://127.0.0.1:$tport/r/"* ]]; then
+tans="https://list.example.com/r/$(printf 'a%.0s' {1..32})"
+if [ "$src" = 0 ] && [ -n "$tport" ] && [ -n "$turl" ]; then
   ok "rr-report-url: tray に届けば、報告の URL を出力の1行に出す"
 else
   fail "rr-report-url: 送り先に届いたのに、報告の URL の行を出さない"
+fi
+if [ -n "$turl" ]; then
+  if [[ "$turl" == "$tans" ]]; then
+    ok "rr-report-url: 出す URL は、送り先の答えの URL そのもの"
+  else
+    fail "rr-report-url: 送り先の答えと違う URL を出す（$turl。答えは $tans）"
+  fi
 fi
 kill "$tpid" 2>/dev/null; wait "$tpid" 2>/dev/null
 step "rr-report-url: tray が止まったあとに報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
