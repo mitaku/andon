@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -433,6 +432,7 @@ func (l *ledger) preflight(id string, items []item) (map[string]string, map[stri
 	return repos, past, nil
 }
 
+// checkOwnerTitles は、判断の person が足すオーナーの課題と同じタイトルの片付いていない課題が、問いを持つか問いを読めないかを見る。
 // 持っていれば、andon issue ask --new と同じ関数は同じ問いを 2 つ足さないよう断るので、当てる途中で止まらないよう先に断る。
 // 問いを持たない同じタイトルの課題は、その関数が足し直さずに問いを置くので通す。
 func (l *ledger) checkOwnerTitles(items []item) error {
@@ -453,7 +453,6 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 	if err := json.Unmarshal([]byte(out), &issues); err != nil {
 		return fail("kanban を読めない")
 	}
-	var lint []string
 	for _, t := range issues {
 		key, ok := titles[t.Title]
 		if !ok || t.Status == "done" {
@@ -475,36 +474,13 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		if show.Broken != "" {
 			return fail("同じ問いのオーナーの課題 %s の問いを読めない（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, show.Broken, key)
 		}
+		// n の無い要素や status の壊れた要素も、mapping なら kanban show は questions に入れて返すので、ここで断る。kanban lint が
+		// 問いの要素に出す問題は、どれも questionsBroken かこの questions に現れる（TestCheckOwnerTitlesCoversLintEntryProblems）。
 		if len(show.Questions) > 0 {
 			return fail("同じ問いのオーナーの課題 %s がもう問いを持っている（その課題を仕分けるか、question を変える）: %s", t.ID, key)
 		}
-		// kanban show は n の無い要素を questions に入れて返すが、kanban ask はその要素で断る。kanban lint で見る。mapping でない要素は
-		// 今の kanban show が questionsBroken に出すが、前のバージョンの kanban show は飛ばして questions を空で返したので、lint でも見る。
-		if lint == nil {
-			if lint, err = l.lintProblems(); err != nil {
-				return err
-			}
-		}
-		if i := slices.IndexFunc(lint, func(p string) bool { return strings.HasPrefix(p, t.ID+": questions.yaml entry ") }); i >= 0 {
-			return fail("同じ問いのオーナーの課題 %s の問いの要素を kanban ask が断る（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, lint[i], key)
-		}
 	}
 	return nil
-}
-
-// lintProblems は kanban lint --json の problems を返す。lint は問題があると終了コード 1 で終わるので、出力が読めれば通す。
-func (l *ledger) lintProblems() ([]string, error) {
-	c := exec.Command(l.cli, "lint", "--json")
-	c.Env = append(os.Environ(), "KANBAN_ROOT="+l.root)
-	c.Stderr = os.Stderr
-	out, _ := c.Output() // 終了コード 1 でも出力を読む。読めなければ下で断る
-	var v struct {
-		Problems []string `json:"problems"`
-	}
-	if err := json.Unmarshal(out, &v); err != nil || v.Problems == nil {
-		return nil, fail("kanban を読めない（kanban lint --json）")
-	}
-	return v.Problems, nil
 }
 
 func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int) (string, []string, error) {

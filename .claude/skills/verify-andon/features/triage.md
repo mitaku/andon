@@ -66,7 +66,7 @@
 - **前の形を読む。** `tr-old-shape` の行に、`later` の無い `person` の断り（「person に later が無い」）と、`keep` だけの判定を `tw` で当てた記録の表が出る。`ok   tr-old-shape` が2行見えれば動いた。
 - **続けて keep を数える。** `tr-kept` の行に、`keep` だけの判定を当てたあとの `andon triage collect` の 3 つの `question` の項目と、その `kept` が出る。`ok   tr-kept` が2行見えれば動いた。
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
-- **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（「の問いを読めない」と「の問いの要素を kanban ask が断る」）が出る。`ok   tr-guard` が3行見えれば動いた。
+- **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（どちらも「の問いを読めない」。2つ目は要素の `entry 1 is not a mapping` を名指す）が出る。`ok   tr-guard` が3行見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
 - **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command と、落ちた apply の記録の項目（key・決定・足している印）が出る。続けてまだ仕分けていない問いを1つ足し、`kanban add` だけを落とす偽の kanban で当てた apply の記録の項目と前後の課題の数、そのあとの `andon triage collect` が出る。`ok   tr-handset` が4行見えれば動いた。
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。あとの kanban の apply は、memory の鍵を2秒持つ偽の持ち手の間に打ち、`ほかの andon triage apply が memory を当て終えるのを待つ` の1行を出して、持ち手が鍵を外したあとに終える。同じ持ち手の間に打つ `--dry-run` は待たずに終える。memory の置き場を作る前に、それまでの apply が置き場を作っていないことも見る。`ok   tr-memory-gone` が6行見えれば動いた。
