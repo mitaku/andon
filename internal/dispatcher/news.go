@@ -101,12 +101,10 @@ func line(n Notification) string {
 				}
 				s += "（" + strings.Join(parts, "; ") + "）"
 			}
-			// 記録の無い gate（behind）は、前の文の形（無い値を fmt が <nil> と描き、clean が < > を空白にした「 nil 」）のまま描く
-			rec := clean(d.Record, 200)
-			if d.Record == "" {
-				rec = " nil "
+			// 記録の無い gate（behind）は「記録」を描かない
+			if d.Record != "" {
+				s += " 記録 " + clean(d.Record, 200)
 			}
-			s += " 記録 " + rec
 			if d.Unsent != "" {
 				s += "。担当 " + clean(d.Unsent, 40) + " に送れなかった（端末が無い）"
 			}

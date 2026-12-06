@@ -28,6 +28,7 @@ func jsonDetail(d contract.Detail) map[string]any {
 // 前のバージョン（detail が map[string]any のころ）が書いた控えの通知を、kind ごとの型で読む。
 // testdata/old-notifications.jsonl は前のコードが書く形の行（前のコードで読んで書き戻すと同じバイトになる）で、
 // testdata/old-notifications.txt は前のコードがその行から描いた <news> の文。どちらも前の木で作って確かめた。
+// 文の例外は記録の無い gate（behind）の行だけで、前のコードが描いた「記録  nil 」を落とした形にしてある。
 func TestOldStateDetails(t *testing.T) {
 	src, err := os.ReadFile("testdata/old-notifications.jsonl")
 	if err != nil {

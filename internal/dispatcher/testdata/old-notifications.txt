@@ -7,7 +7,7 @@ S-0003 ready: 「続き」（ルーチン nightly）。待つ相手 S-0011、S-0
 S-0001 review-requested: 1 回目のレビュアー S-0001-r1（codex-review）を起動した
 S-0001 gate: fix（Must fix 以上が 1 件） 記録 /w/kanban/issues/S-0001/library/gate/9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08.json。担当 t7 に送れなかった（端末が無い）
 S-0002 gate: fix（Must fix 以上が 1 件; checks が落ちた） 記録 /w/kanban/issues/S-0001/library/gate/9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08.json。担当（agent）がいないので送っていない
-S-0003 gate: behind（前の課題 S-0002 の PR がまだマージされていない; gate が判定できない: gh が落ちた） 記録  nil 
+S-0003 gate: behind（前の課題 S-0002 の PR がまだマージされていない; gate が判定できない: gh が落ちた）
 S-0004 gate: approve 記録 /w/kanban/issues/S-0001/library/gate/9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08.json
 S-0001 merged: https://github.com/example/app/pull/7 をマージして片付けた（9c4e1b0d7a3f）
 S-0002 merged: https://github.com/example/app/pull/7 はオーナーがマージした（9c4e1b0d7a3f）。gate の問いを閉じて片付けた

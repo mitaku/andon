@@ -399,6 +399,22 @@ func TestLineGateNoAgent(t *testing.T) {
 	}
 }
 
+// 記録の無い gate（behind）は「記録」を描かない。記録のある gate の文は変えない（TestLineGateUnsent・TestLineGateNoAgent）。
+func TestLineGateNoRecord(t *testing.T) {
+	d := contract.GateDetail{Decision: "behind", Reasons: []string{"前の課題 D-0000 の PR がまだ main に入っていない"}}
+	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: behind（前の課題 D-0000 の PR がまだ main に入っていない）" {
+		t.Fatalf("記録の無い gate の行: %q", got)
+	}
+	d.Reasons = nil
+	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: behind" {
+		t.Fatalf("理由も記録も無い gate の行: %q", got)
+	}
+	d.Unsent = "t7"
+	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: behind。担当 t7 に送れなかった（端末が無い）" {
+		t.Fatalf("記録の無い gate の、送れなかった担当の行: %q", got)
+	}
+}
+
 func TestMergeDeliversUnsentFix(t *testing.T) {
 	for _, c := range []struct {
 		name, mark, log string
