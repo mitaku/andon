@@ -770,7 +770,7 @@ func TestStartFirstMessageNotSent(t *testing.T) {
 	if !f.has("hc label t42 first_message.sent=false") {
 		t.Errorf("ラベルを付けていない: calls=%q", f.calls())
 	}
-	if !f.has("kanban start S-0007 --worktree "+f.wt()+" | HC_TERMINAL_ID=t42") {
+	if !f.has("kanban start S-0007 --worktree " + f.wt() + " | HC_TERMINAL_ID=t42") {
 		t.Errorf("calls=%q", f.calls())
 	}
 	if _, err := os.Stat(f.wt()); err != nil {

@@ -136,7 +136,7 @@ func (c *ctx) start(stdout, stderr io.Writer, dry, asJSON bool) error {
 	c.appendLaunch(stderr, rec, run.Address)
 
 	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）。
-	// repo の無い課題は cwd が checkout でないので旗を付けない
+	// repo の無い課題は作った worktree が無いので旗を付けない（cwd の issues/<id> を含むセルの repo の branch と根が書かれ、finish が消す）
 	startArgs := []string{"start", id}
 	if p.Worktree != "" {
 		startArgs = append(startArgs, "--worktree", p.Worktree)
