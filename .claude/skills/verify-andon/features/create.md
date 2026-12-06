@@ -17,7 +17,7 @@
   - 見るファイル: `internal/open/open.go`
 - `cr-exists-refuse` 在る slug は断り、`projects/<slug>` の中身を変えない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/create/create.go`
-- `cr-prefix-refuse` セルのほかのプロジェクトと同じ接頭字は、相手の slug と `--prefix` を出して終了コード 1 で断り、`projects/<slug>` を作らず、repo も取りに行かない（ADR-0069 決めたこと 3）。端末でなく既定の接頭字が重なっても断る。相手は `project.json` だけのプロジェクトも含み、`prefix` の行の無い `config.yaml` は `W` と読む。読めない相手のファイルがあれば、その名前を出して断る。ほかの `andon project create` が確かめから書き終えるまでの鍵を持つ間は、1行知らせて待つ。`--help` は同じ接頭字なら止まると言う。`andon help --all` の `project create` の行は接頭字が重なれば断ると言う。見る道: 検証の担当だけ。
+- `cr-prefix-refuse` セルのほかのプロジェクトと同じ接頭字は、相手の slug と `--prefix` を出して終了コード 1 で断り、`projects/<slug>` を作らず、repo も取りに行かない（ADR-0069 決めたこと 3）。端末でなく既定の接頭字が重なっても断る。相手は `project.json` だけのプロジェクトも含み、`prefix` の行の無い `config.yaml` は `W` と読む。読めない相手のファイルがあれば、その名前を出して断る。ほかの `andon project create` が確かめから書き終えるまでの鍵を持つ間は、1行知らせて、作らずに待ち、鍵が外れたら確かめ直して、鍵を持ったまま作る。`--help` は同じ接頭字なら止まると言う。`andon help --all` の `project create` の行は接頭字が重なれば断ると言う。見る道: 検証の担当だけ。
   - 見るファイル: `internal/create/create.go`、`internal/cli/leaves.go`
   - 照らす条件 1: `internal/create/create.go` の `Main`。`--prefix` で渡した接頭字が重なれば、終了コード 1 で何も作らずに止める
   - 照らす条件 2: `internal/create/create.go` の `errTaken`。断りの行に、相手の slug と `--prefix` を出す
@@ -28,7 +28,12 @@
   - 照らす条件 7: `internal/create/create.go` の `readTaken`。読めない相手のファイルがあれば、その名前を出して断る
   - 照らす条件 8: 地図の「`--help` は同じ接頭字なら止まると言う」。葉の使い方に出る
   - 照らす条件 9: 地図の「`andon help --all` の `project create` の行は接頭字が重なれば断ると言う」。葉の一覧に出る
-  - 照らす条件 10: `internal/create/create.go` の `lockCreate`。ほかの `andon project create` が鍵を持つ間は、1行知らせて待つ
+  - 照らす条件 10: `internal/create/create.go` の `lockCreate`。ほかの `andon project create` が鍵を持つ間は、鍵の前で待つ（待ちの行を 10 回見る間に、終わらず鍵の前を離れない）
+  - 照らす条件 11: `internal/create/create.go` の `Main`。鍵を待つ間は `projects/<slug>` を作らない
+  - 照らす条件 12: `internal/create/create.go` の `Main`。鍵が外れたら、終了コード 0 で作る
+  - 照らす条件 13: `internal/create/create.go` の `lockCreate`。鍵が外れる前に、待つことを1行知らせる
+  - 照らす条件 14: `internal/create/create.go` の `Main`。鍵を取ったまま作る（`ghq get` の間と、`kanban init` が `config.yaml` を書き終えるまで鍵を持つ）
+  - 照らす条件 15: `internal/create/create.go` の `Main`。鍵が外れたら確かめ直し、待つ間にできた同じ接頭字の相手と重ねずに断る
 - `cr-ask` 端末で引数を省くと、slug・repos・接頭字・タイトルを既定値つきで1つずつ聞く。ほかのプロジェクトと重なる接頭字の答えは受けずに聞き直し、重なる既定は示さない。見る道: オーナーが見る。
   - 見るファイル: `internal/spawn/tty_linux.go`
 
@@ -48,7 +53,7 @@
 - **立てる。** `cr-create` の行に作ったファイルの一覧と `project.json` が出る。そのあとに `kanban add` が返した `VC-0001` と、偽の `hc` に届いた `hc run --bg … --name dispatcher … dispatcher run` が出る。`ok   cr-create` が3行見えれば動いた。
 - **一覧を読む。** `cr-list` の行に、立てたプロジェクトの slug の1行が出る。`ok   cr-list` が見えれば動いた。
 - **在る slug で断られる。** `cr-exists-refuse` の行に「projects/<slug> が既にある」が出る。`ok   cr-exists-refuse` が見えれば動いた。
-- **同じ接頭字で断られる。** `cr-prefix-refuse` の行に、立てたプロジェクトと同じ接頭字 `VC` を別の slug で打った終了コード 1 と「projects/<slug> が使っている」「--prefix」が出る。続けて、既定の接頭字が `VC` になる slug・`project.json` だけの相手・`prefix` の行の無い kanban・壊れた `config.yaml` の相手で断られる。鍵を持たれている間に打つと待ってから作り、`--help` と `andon help --all` が重なれば断ると言う。`ok   cr-prefix-refuse` が8行見えれば動いた。
+- **同じ接頭字で断られる。** `cr-prefix-refuse` の行に、立てたプロジェクトと同じ接頭字 `VC` を別の slug で打った終了コード 1 と「projects/<slug> が使っている」「--prefix」が出る。続けて、既定の接頭字が `VC` になる slug・`project.json` だけの相手・`prefix` の行の無い kanban・壊れた `config.yaml` の相手で断られる。鍵を持たれている間に打つと待ってから作り、待つ間に同じ接頭字の相手ができれば鍵が外れてから断る。`--help` と `andon help --all` が重なれば断ると言う。`ok   cr-prefix-refuse` が9行見えれば動いた。
 - **聞かれる（`cr-ask`）。** オーナーが次にプロジェクトを立てるとき、端末で引数を省いて打ち、聞かれる順と既定値を見る。ほかのプロジェクトと同じ接頭字を答えると、理由を1行出して聞き直されることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（オーナーの端末）を `evidence` に書く。
 - **片付く。** 最後に `ok   片付けた` が出る。
 

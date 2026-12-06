@@ -2399,9 +2399,9 @@ EOF
 
   scene
   # 接頭字の重なりを1つの条件だけ見落とす andon を真似る（ADR-0069 決めたこと 3）: 本物の andon を包み、条件ごとの slug（道の段が打つ名前）の
-  # ときだけ断らずに作るか、断りの文や順を崩すか、鍵を待たずに作る。今の andon では cr-prefix-refuse が8行 ok になり、真似た andon では条件ごとの理由で落ちる
+  # ときだけ断らずに作るか、断りの文や順を崩すか、鍵を正しく待たずに作る。今の andon では cr-prefix-refuse が9行 ok になり、真似た andon では条件ごとの理由で落ちる
   sjp "$(dirname "$andon")" create
-  [ "$(grep -c '^ok   cr-prefix-refuse' <<<"$jout")" = 8 ] && ! grep -q '^FAIL cr-prefix-refuse' <<<"$jout" || die "create: 今の andon で cr-prefix-refuse が8行 ok にならない（$jrc）: $jout"
+  [ "$(grep -c '^ok   cr-prefix-refuse' <<<"$jout")" = 9 ] && ! grep -q '^FAIL cr-prefix-refuse' <<<"$jout" || die "create: 今の andon で cr-prefix-refuse が9行 ok にならない（$jrc）: $jout"
   mkdir -p "$c/pr"
   prefix_andon() { # prefix_andon <包みの頭の行>: 本物の andon を包む偽の andon を $c/pr に置き、切り離した道 create を回す
     printf '#!/bin/bash\n%s\nexec %q "$@"\n' "$1" "$andon" >"$c/pr/andon"
@@ -2436,9 +2436,47 @@ EOF
   prefix_andon "[ \"\$1 \${2:-}\" = 'help --all' ] && { $(printf %q "$andon") help --all | sed 's/。接頭字がほかのプロジェクトと重なれば断る//'; exit 0; }"
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: andon help --all の project create の行に' <<<"$jout" \
     || die "create: 葉の一覧に重なりを書かない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 9。$jrc）: $jout"
+  # 鍵の場面は、待ったかを経った秒で見ず、/proc/locks の待ちの行・待つ間に作っていないこと・作る間に鍵を持つ行で見る。鍵を待たずに
+  # 作る andon・少しだけ待って諦める andon・先に作ってから鍵を待つ andon・知らせて待つが作らない andon・知らせずに待つ andon・
+  # 待ち終わってから知らせる andon・鍵の外れを待つだけで鍵を持たずに作る andon・外れたあとに確かめ直さずに作る andon を真似る
+  lkwait='flock "${XDG_STATE_HOME:-$HOME/.local/state}/andon/project-create.lock" true'
+  lknote="echo 'andon project create: ほかの andon project create が終わるのを待つ' >&2"
+  lkmake='mkdir -p "$ANDON_WORKSPACE/projects/$3/kanban"; : >"$ANDON_WORKSPACE/projects/$3/kanban/config.yaml"; exit 0'
   prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $made ;; esac"
-  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない' <<<"$jout" \
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない（待ちの行が出ないまま andon が終わった）' <<<"$jout" \
     || die "create: ほかの andon project create の鍵を待たない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 10。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) flock -w 0.3 \"\${XDG_STATE_HOME:-\$HOME/.local/state}/andon/project-create.lock\" true || exit 1 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない' <<<"$jout" \
+    || die "create: 鍵を少しだけ待って諦める andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 10。$jrc）: $jout"
+  # 本物の andon は鍵の前にも在る slug を断るので、真似は作ってから自分で鍵を待つ
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) mkdir -p \"\$ANDON_WORKSPACE/projects/\$3\"; $lkwait; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間に projects/' <<<"$jout" \
+    || die "create: 先に作ってから鍵を待つ andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 11。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵が外れたあとに作らない' <<<"$jout" \
+    || die "create: 知らせて鍵を待つが、外れても作らない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 12。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lkwait ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間に、待つことを知らせる1行を出さない' <<<"$jout" \
+    || die "create: 知らせずに鍵を待つ andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 13。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lkwait; $lknote ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間に、待つことを知らせる1行を出さない' <<<"$jout" \
+    || die "create: 待ち終わってから知らせる andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 13。$jrc）: $jout"
+  # 鍵を持たずに作る真似も、本物と同じく ghq get を打ってから作る（$7 は --repo の値）
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; ghq get \"\$7\" || exit 1; $lkmake ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たずに作った' <<<"$jout" \
+    || die "create: 鍵の外れを待つだけで、鍵を持たずに作る andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 14。$jrc）: $jout"
+  # clone の間だけ鍵を持ち、放してから kanban init で config.yaml を書く andon（$5 は --prefix の値）
+  lklock='flock "${XDG_STATE_HOME:-$HOME/.local/state}/andon/project-create.lock"'
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; $lklock ghq get \"\$7\" || exit 1; mkdir -p \"\$ANDON_WORKSPACE/projects/\$3\"; kanban init --root \"\$ANDON_WORKSPACE/projects/\$3\" --prefix \"\$5\" >/dev/null || exit 1; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たずに作った（kanban init が config.yaml を書き終えたとき' <<<"$jout" \
+    || die "create: clone のあと鍵を放してから config.yaml を書く andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 14。$jrc）: $jout"
+  # 鍵を持ったまま、kanban init を打たずに config.yaml を書く andon
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; $lklock sh -c 'ghq get \"\$1\" && mkdir -p \"\$2/kanban\" && : >\"\$2/kanban/config.yaml\"' _ \"\$7\" \"\$ANDON_WORKSPACE/projects/\$3\" || exit 1; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たずに作った（ghq get のあと、kanban init を打たないまま' <<<"$jout" \
+    || die "create: kanban init を打たずに config.yaml を書く andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 14。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-relk) $lknote; $lkwait; $lkmake ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間にできた同じ接頭字 RK の相手を確かめ直さない' <<<"$jout" \
+    || die "create: 鍵が外れたあとに確かめ直さずに作る andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 15。$jrc）: $jout"
   ok "verify-andon: 接頭字の重なりを条件ごとに1つだけ見落とす andon を真似ると、cr-prefix-refuse はその条件の理由で ok にならない"
 
   scene
