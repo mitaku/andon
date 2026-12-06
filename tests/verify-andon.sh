@@ -2994,6 +2994,59 @@ EOF
   ok "verify-andon: kanban set が落ちたとき、足した課題の id を言わない andon と、案内の command が who=person を書かない andon と、落ちた apply の記録に手作業の key を残さない andon と、足している印だけが残った key を仕分け済みと読む andon を真似ると、tr-handset は ok にならない"
 
   scene
+  # 課題を閉じる途中で止まった close の key も仕分け済みと読む andon（collect の出力から、記録の項目か印にある key を除く）と、
+  # 止まった回の印の行を照らさずに「不要」の行を足し直す andon（apply の前に、印の行を報告に無い文に書き換える。印は残るので collect は
+  # key を出し直し、apply は閉じる。外れるのは行の照らしだけ）と、kanban の鍵を見ない andon（持ち手の鍵のファイルを消す。本物は別の
+  # ファイルで鍵を取り、待たない）と、閉じ終えた課題の印を残す andon（apply の前の印を、当てたあと戻す）で、トリアージの道を回す。
+  # 今の andon では tr-close-stop が ok になる
+  sj triage
+  [ "$(grep -c '^ok   tr-close-stop' <<<"$jout")" = 5 ] || die "triage: 今の andon で tr-close-stop が 5 行 ok にならない: $jout"
+  mkdir -p "$c/closestop"
+  zj() { # zj keep|note|nolock|keepmark: 止まった close の扱いを崩す偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/closestop/andon" <<EOF
+#!/bin/bash
+marks=\$KANBAN_ROOT/kanban/library/triage/closing
+if [ "\$1 \$2" = "triage collect" ] && [ "$1" = keep ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  done=\$(cat "\$KANBAN_ROOT"/kanban/library/triage/*.json "\$marks"/*.json 2>/dev/null | jq -s '[.[] | (.items[]?.key), (.key // empty)]')
+  jq --argjson d "\${done:-[]}" '.items |= map(select(.key as \$k | \$d | index(\$k) | not))' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+if [ "\$1 \$2" = "triage apply" ] && [ "\${3:-}" != --dry-run ] && [ "\${4:-}" != --dry-run ]; then
+  if [ "$1" = note ]; then
+    for f in "\$marks"/*.json; do
+      if [ -f "\$f" ]; then jq '.note = "書き換えた行\n"' "\$f" >"\$f.tmp" && mv "\$f.tmp" "\$f"; fi
+    done
+  fi
+  if [ "$1" = nolock ]; then rm -f "\$KANBAN_ROOT/kanban/.triage-apply.lock"; fi
+  if [ "$1" = keepmark ] && [ -d "\$marks" ]; then
+    rm -rf "$c/closestop/marks" && cp -r "\$marks" "$c/closestop/marks"
+    rc=0; "$andon" "\$@" || rc=\$?
+    cp "$c/closestop/marks"/* "\$marks"/ 2>/dev/null
+    exit \$rc
+  fi
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/closestop/andon"
+    sjp "$c/closestop" triage
+  }
+  zj keep
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-close-stop:' <<<"$jout" && grep -qF '閉じる途中で落ちた apply の key を、次の collect が出し直さない' <<<"$jout" \
+    || die "triage: 閉じる途中で止まった close の key も仕分け済みと読む andon で tr-close-stop が落ちない（照らす条件 tr-close-stop 1。$jrc）: $jout"
+  zj note
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-close-stop:' <<<"$jout" && grep -qF '「不要」の行が 1 つでない（止まった回の行を足し直した）' <<<"$jout" \
+    && grep -qF 'ok   tr-close-stop: 次のトリアージの apply が、止まった回に閉じ損ねた課題' <<<"$jout" \
+    || die "triage: 止まった回の印の行を照らさずに「不要」の行を足し直す andon で、tr-close-stop が課題を閉じたうえで行の重なりで落ちない（照らす条件 tr-close-stop 2。$jrc）: $jout"
+  zj nolock
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-close-stop: 同じ kanban の鍵をほかが持つ間に、待つと知らせないか、外れる前に当て終えた' <<<"$jout" \
+    || die "triage: kanban の鍵を見ない andon で tr-close-stop が落ちない（照らす条件 tr-close-stop 3。$jrc）: $jout"
+  zj keepmark
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-close-stop: 閉じ終えた課題の印が残る' <<<"$jout" \
+    || die "triage: 閉じ終えた課題の印を残す andon で tr-close-stop が落ちない（照らす条件 tr-close-stop 4。$jrc）: $jout"
+  ok "verify-andon: 閉じる途中で止まった close の key を仕分け済みと読む andon と、止まった回の「不要」の行を足し直す andon と、kanban の鍵を見ない andon と、閉じ終えた課題の印を残す andon を真似ると、tr-close-stop は ok にならない"
+
+  scene
   # 同じ問いの課題の問いの置き場を読めないとき、問いを読めないと言わずに断る andon と、問い 0 件と読んで印を書いてから断る前の andon
   # （壊した questions.yaml を持つ課題に who=person を書いてから本物を打つ）で、オーナー待ちの道を回す。今の andon では ow-broken-same が ok になる
   sjp "$(dirname "$andon")" waiting

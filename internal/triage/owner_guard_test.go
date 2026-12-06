@@ -144,7 +144,7 @@ func TestAddHandWorkGuidesRetypingSetWhenSetFails(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			l, _ := guardLedger(t)
 			t.Setenv("FAKE_SET_FAIL", "1")
-			id, _, err := l.applyGroup("T-0001", "2026-11-23", []item{c.it}, nil)
+			id, _, err := l.applyGroup("T-0001", "2026-11-23", []item{c.it}, nil, nil)
 			if err == nil || id != "" {
 				t.Fatalf("applyGroup = %q, %v（set が落ちたのに通った）", id, err)
 			}

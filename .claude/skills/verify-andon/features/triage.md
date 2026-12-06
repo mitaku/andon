@@ -33,6 +33,12 @@
   - 照らす条件 2: `internal/triage/apply.go` の `addHandWork`。案内の `kanban set` の command を打つと、課題が `who: person` と印を持つ
   - 照らす条件 3: `internal/triage/apply.go` の `applyItems`。`person` の課題を足す前に、その key を足している印と一緒に記録へ残す
   - 照らす条件 4: `internal/triage/collect.go` の `personAdded`。足している印だけが残った `person` の key は、依頼書の出どころにその key を持つ課題が無ければ、collect が出し直す
+- `tr-close-stop` 未担当の課題を閉じる `close` を当てるとき、報告に「不要」の行を足したあと `kanban done` が落ちると、apply は落ち、閉じる課題の key と足した行を、記録の外の印（記録の置き場の下の `closing/`）に残す。次の collect は、まだ閉じていない課題の key を出し直し、次のトリアージの apply は止まった回の「不要」の行を足し直さずに課題を `done` にして、閉じ終えた課題の印を消す。同じ kanban のほかの apply が鍵（kanban のフォルダの `.triage-apply.lock`）を持つ間に打った apply は、待つと1行知らせ、鍵が外れるまで待ってから当てる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/apply.go`、`internal/triage/collect.go`
+  - 照らす条件 1: `internal/triage/collect.go` の `collectFrom`。閉じる途中で止まった apply の key は記録の項目に入らないので、課題が閉じていなければ collect が出し直す
+  - 照らす条件 2: `internal/triage/apply.go` の `applyGroup`。止まった回の印の「不要」の行がもう出どころの課題の報告に在れば、次の apply は行を足さずに課題を `done` にする
+  - 照らす条件 3: `internal/triage/apply.go` の `lockApply`。同じ kanban のほかの apply が鍵を持つ間は、1行知らせて外れるまで待つ
+  - 照らす条件 4: `internal/triage/apply.go` の `removeClosingMarks`。閉じ終えた課題の印は、この回のものも止まった回のものも消す
 - `tr-memory-gone` プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集め、先に当てた kanban がその memory を消すと、あとの kanban の apply は消えた memory の判定を飛ばして課題を足さず、残った判定を当てる。飛ばした key は、記録と `--dry-run` の出力の `memory_skipped` と、要約の「ほかのトリアージが先に仕分けた memory」に残る。消えずに書き換わった memory の判定は、今までどおり課題も記録も増やさずに断る。ほかの apply が memory の置き場の鍵（`.triage.lock`）を持つ間に打った apply は、待つと1行知らせ、鍵が外れるまで待ってから当てる。`--dry-run` は鍵を取らずに待たず、memory の置き場が無いセルの apply は置き場も鍵も作らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/apply.go` の `skipGoneMemory`。collect の項目のファイルが今の置き場に無い判定は飛ばし、残りを当てる
