@@ -53,8 +53,6 @@ type record struct {
 	path      string
 	collected time.Time // その回の collect を打った時刻。読めなければゼロ
 	items     []item
-	// closing は、課題を閉じる途中で止まった apply が残した印（記録の closing_issue。閉じる課題の key と、報告に足す「不要」の行）。無ければ nil
-	closing item
 }
 
 func (l *ledger) records() ([]record, error) {
@@ -91,13 +89,6 @@ func (l *ledger) records() ([]record, error) {
 				return nil, fail("記録を読めない: %s", p)
 			}
 			r.items = append(r.items, item(it))
-		}
-		if c, present := o["closing_issue"]; present {
-			ci, ok := c.(obj)
-			if !ok || item(ci).str("note") == "" || item(ci).keyPart(1) == "" {
-				return nil, fail("記録を読めない（closing_issue）: %s", p)
-			}
-			r.closing = item(ci)
 		}
 		got = append(got, r)
 	}

@@ -41,6 +41,15 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	// memory はセルの全部の kanban が共有する。2つの apply が同時に走ると、どちらも memory が在るうちに読んで同じ memory を当て、
 	// 目録の書き直しもぶつかる。置き場の鍵を、memory を読む前から当て終えるまで持ち、あとの apply は先の apply が消した memory を
 	// 消えたものとして飛ばす（skipGoneMemory）。dry-run は何も書かないので取らない
+	// 同じ kanban の2つの apply が同時に同じ課題を閉じると、どちらも相手の印を読む前に報告へ「不要」の行を足す。kanban ごとの鍵を、
+	// 記録を読む前から当て終えるまで持つ。あとの apply は先の apply の記録を読むので、閉じ終えた課題を閉じに来ない。dry-run は取らない
+	if !dry {
+		unlock, err := lockApply(l)
+		if err != nil {
+			return fail("トリアージの鍵を取れない: %v", err)
+		}
+		defer unlock()
+	}
 	if !dry && memoryPlace(l.memory) {
 		unlock, err := lockMemory(l)
 		if err != nil {
@@ -154,14 +163,11 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 	for k, v := range data {
 		result[k] = v
 	}
-	// 前のトリアージが課題を閉じる途中で止まって残した「不要」の行（記録の印 closing_issue）。当てる前に読むので、この回の記録は入らない
-	records, err := l.records()
+	// 前のトリアージが課題を閉じる途中で止まって残した印（閉じる課題の key と「不要」の行）。当てる前に読むので、この回の印は入らない
+	stopped, err := l.closingMarks()
 	if err != nil {
 		return err
 	}
-	stopped := stoppedNotes(records)
-	// 印は apply だけが書く。decisions.json から写した値は信じない
-	delete(result, "closing_issue")
 	var done []item
 	save := func() error {
 		result["items"] = toAny(done)
@@ -188,23 +194,19 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 				return err
 			}
 		}
-		// 課題を閉じる決定は、報告に「不要」の行を足す前に、閉じる課題の key と足す行を印（closing_issue）として記録に残す。印は記録の
-		// items の外に置くので、collect は key を仕分け済みにせず、ダイジェストも閉じた数に数えない。足したあと kanban done の前で止まると、
-		// 課題は未担当の todo のまま残り、次の collect が同じ課題を出し直す。次の apply は、印の行がもう出どころの課題の報告に在れば、
-		// 足さずに kanban done だけを打つ（行が重ならない）。足す前に止まった印は、行が無いので足す
+		// 課題を閉じる決定は、報告に「不要」の行を足す前に、閉じる課題の key と足す行を印として残す。印は記録の外（closing/ の下の
+		// 1件1ファイル）に置くので、記録の読み手（collect・ダイジェスト・andon issue start）は変わらず、collect は key を仕分け済みにしない。
+		// 足したあと kanban done の前で止まると、課題は未担当の todo のまま残り、次の collect が同じ課題を出し直す。次の apply は、印の行が
+		// もう出どころの課題の報告に在れば、足さずに kanban done だけを打つ（行が重ならない）。足す前に止まった印は、行が無いので足す
 		closing := g[0].closesIssue()
 		if closing {
-			result["closing_issue"] = obj{"key": g[0].key(), "note": closeNote(id, date, g[0])}
-			if err := save(); err != nil {
+			if err := l.writeClosingMark(id, date, g[0]); err != nil {
 				return err
 			}
 		}
-		newID, keys, err := l.applyGroup(id, date, g, past, stopped)
+		newID, keys, err := l.applyGroup(id, date, g, past, stopped[g[0].keyPart(1)])
 		if err != nil {
 			return err
-		}
-		if closing {
-			delete(result, "closing_issue")
 		}
 		for _, it := range g {
 			delete(it, "adding")
@@ -218,6 +220,12 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 		}
 		if err := save(); err != nil {
 			return err
+		}
+		// 閉じ終えた課題の印は、この回のものも止まった回のものも消す（残すと、課題を開き直して別の理由で閉じたとき、古い行を理由に新しい行を足さない）
+		if closing {
+			if err := l.removeClosingMarks(id, date, stopped[g[0].keyPart(1)]); err != nil {
+				return err
+			}
 		}
 		// 予約キーは、足した課題を記録に残してから書く。ここで止まっても、andon issue start が記録から
 		// トリアージの足した課題と分かり、無いキーを既定で書いて起動する（打ち直しは記録済みで断るので要らない）
@@ -262,6 +270,27 @@ const memoryLock = ".triage.lock"
 
 // afterInventory は、apply が今の memory を読んだ直後に呼ぶ。検査が差し替えて、ほかの apply をこの間に走らせる。
 var afterInventory = func(*ledger) {}
+
+// applyLock は、同じ kanban の apply が当てる間に持つ鍵（kanban のフォルダの直下。kanban の CLI の .lock と並ぶ）。
+// 記録の置き場には置かない（断った apply が置き場を作らないため）。
+const applyLock = ".triage-apply.lock"
+
+// applyWaiting は、同じ kanban のほかの apply が鍵を持っていて待つときに呼ぶ（待つ間を作る検査だけが差し替える）。
+var applyWaiting = func() {}
+
+// lockApply は kanban のトリアージの鍵を取る。ほかが持っていれば1行知らせて、外れるまで待つ。
+func lockApply(l *ledger) (func(), error) {
+	path := filepath.Join(l.dir, applyLock)
+	unlock, err := flock.TryLock(path)
+	if !errors.Is(err, flock.ErrBusy) {
+		return unlock, err
+	}
+	if l.stderr != nil {
+		fmt.Fprintln(l.stderr, "andon triage: 同じ kanban のほかの andon triage apply が当て終えるのを待つ（同じ課題を両方が閉じないため）")
+	}
+	applyWaiting()
+	return flock.Lock(path)
+}
 
 // memoryWaiting は、ほかの apply が memory の鍵を持っていて待つときに呼ぶ（待つ間を作る検査だけが差し替える）。
 var memoryWaiting = func() {}
@@ -535,23 +564,74 @@ func closeNote(id, date string, it item) string {
 	return fmt.Sprintf("不要（%s・%s）: %s\n", id, date, it.str("reason"))
 }
 
-// stoppedNotes は、課題を閉じる途中で止まった記録の印（closing_issue）の「不要」の行を、出どころの課題の id ごとに返す。
-// key でなく課題の id で引く（止まった回のあとで課題のタイトルが変わると、key も変わる）。
-func stoppedNotes(records []record) map[string][]string {
-	got := map[string][]string{}
-	for _, r := range records {
-		if r.closing != nil {
-			src := r.closing.keyPart(1)
-			got[src] = append(got[src], r.closing.str("note"))
-		}
-	}
-	return got
+// closingDir は、課題を閉じる途中の印の置き場（記録の置き場の下のフォルダ。記録の読み手は置き場の直下の .json だけを読む）。
+func closingDir(l *ledger) string { return filepath.Join(l.dir, "library", "triage", "closing") }
+
+// closingMark は、課題を閉じる途中で止まったトリアージの印（置き場のファイルと、報告に足す「不要」の行）。
+type closingMark struct {
+	path, note string
 }
 
-// noted は、出どころの課題 src の報告に、止まった回が足した行（notes）のどれかがもう在るか。kanban report --append は、報告が在れば
+func closingMarkPath(l *ledger, id, date string) string {
+	return filepath.Join(closingDir(l), date+"-"+id+".json")
+}
+
+// writeClosingMark は、報告に「不要」の行を足す前に、閉じる課題の key と足す行を印に残す。
+func (l *ledger) writeClosingMark(id, date string, it item) error {
+	if err := os.MkdirAll(closingDir(l), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(closingMarkPath(l, id, date), marshalJSON(obj{"key": it.key(), "note": closeNote(id, date, it)}), 0o644)
+}
+
+// closingMarks は、置き場の印を出どころの課題の id ごとに返す。key でなく課題の id で引く（止まった回のあとで課題のタイトルが変わると、
+// key も変わる）。置き場が無ければ印は無い。置き場か印を読めなければ、止まった回の行を照らせないので誤りを返す。
+func (l *ledger) closingMarks() (map[string][]closingMark, error) {
+	got := map[string][]closingMark{}
+	ents, err := os.ReadDir(closingDir(l))
+	if errors.Is(err, fs.ErrNotExist) {
+		return got, nil
+	} else if err != nil {
+		return nil, fail("課題を閉じる途中の印の置き場を読めない: %v", err)
+	}
+	for _, e := range ents {
+		p := filepath.Join(closingDir(l), e.Name())
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		var v any
+		b, err := os.ReadFile(p)
+		if err == nil {
+			v, err = decode(b)
+		}
+		o, ok := v.(obj)
+		if err != nil || !ok || !e.Type().IsRegular() || !keyRe.MatchString(item(o).key()) || item(o).str("note") == "" {
+			return nil, fail("課題を閉じる途中の印を読めない: %s", p)
+		}
+		src := item(o).keyPart(1)
+		got[src] = append(got[src], closingMark{path: p, note: item(o).str("note")})
+	}
+	return got, nil
+}
+
+// removeClosingMarks は、課題を閉じ終えたあと、この回の印と、同じ課題について止まった回の印を消す。
+func (l *ledger) removeClosingMarks(id, date string, stopped []closingMark) error {
+	paths := []string{closingMarkPath(l, id, date)}
+	for _, m := range stopped {
+		paths = append(paths, m.path)
+	}
+	for _, p := range paths {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fail("閉じ終えた課題の印を消せない: %s", p)
+		}
+	}
+	return nil
+}
+
+// noted は、出どころの課題 src の報告に、止まった回が足した行（印 stopped の行）のどれかがもう在るか。kanban report --append は、報告が在れば
 // 行の前に改行を足して末尾に足し、無ければ行だけを書く。報告が無ければ在らない。読めなければ、足したかを決められないので誤りを返す。
-func (l *ledger) noted(src string, notes []string) (bool, error) {
-	if len(notes) == 0 {
+func (l *ledger) noted(src string, stopped []closingMark) (bool, error) {
+	if len(stopped) == 0 {
 		return false, nil
 	}
 	b, err := os.ReadFile(filepath.Join(l.dir, "issues", src, "report.md"))
@@ -561,18 +641,18 @@ func (l *ledger) noted(src string, notes []string) (bool, error) {
 		return false, fail("課題 %s の報告を読めない（前のトリアージが閉じる途中で止まった「不要」の行を照らせない）", src)
 	}
 	body := string(b)
-	return slices.ContainsFunc(notes, func(n string) bool {
-		return strings.HasPrefix(body, n) || strings.Contains(body, "\n"+n)
+	return slices.ContainsFunc(stopped, func(m closingMark) bool {
+		return strings.HasPrefix(body, m.note) || strings.Contains(body, "\n"+m.note)
 	}), nil
 }
 
-func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int, stopped map[string][]string) (string, []string, error) {
+func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int, stopped []closingMark) (string, []string, error) {
 	first := g[0]
 	switch first.decision() {
 	case "close":
 		if first.closesIssue() {
 			src := first.keyPart(1)
-			already, err := l.noted(src, stopped[src])
+			already, err := l.noted(src, stopped)
 			if err != nil {
 				return "", nil, err
 			}

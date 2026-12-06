@@ -109,62 +109,13 @@ func TestApplyCloseNotNotedTwiceAfterAnyStop(t *testing.T) {
 	}
 }
 
-// 閉じる途中の印 closing_issue は apply だけが書く。decisions.json の上の段の同じ名前の値は記録に写さない（写すと、次の apply が
-// その行を止まった回の行と読み、報告に在る別の行を理由に「不要」の行を足さずに閉じる）。close の無い回でも写さない。
-func TestApplyDropsForgedClosingMark(t *testing.T) {
-	dir := t.TempDir()
-	l := &ledger{cli: filepath.Join(dir, "nokanban"), root: dir, slug: "sample-site", dir: filepath.Join(dir, "kanban"), now: time.Now()}
-	base := filepath.Join(l.dir, "library", "triage", "2026-11-23-T-0002")
-	key := itemKey("sample-site", "T-0001", "next", "- あとで見る")
-	data := obj{"goal": "未担当を減らす", "closing_issue": obj{"key": itemKey("sample-site", "T-0001", "issue", "x"), "note": "不要（T-0009・2026-11-01）: 偽\n"}}
-	if err := l.applyItems("T-0002", "2026-11-23", base, data, []item{{"key": key, "decision": "keep", "reason": "次回"}}, nil, nil, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(base + ".json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), key) {
-		t.Fatalf("記録に keep の項目が無い（読む記録を誤っている）:\n%s", b)
-	}
-	if strings.Contains(string(b), "closing_issue") {
-		t.Errorf("decisions.json の偽の印を記録に写した:\n%s", b)
-	}
-	records, err := l.records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := stoppedNotes(records); len(got) != 0 {
-		t.Errorf("偽の印を止まった回の行と読む: %v", got)
-	}
-}
-
-// 記録の印 closing_issue が object でない・行が空・key から課題の id を読めない記録は、読めない記録として断る（印が無いと読むと、
-// 止まった回の行を照らさずに足し直す）。
-func TestRecordsRefuseBrokenClosingMark(t *testing.T) {
-	for _, mark := range []string{`"x"`, `{"key": "sample-site:T-0001:issue:` + strings.Repeat("0", 40) + `"}`, `{"note": "不要\n"}`, `null`} {
-		dir := t.TempDir()
-		l := &ledger{root: dir, slug: "sample-site", dir: filepath.Join(dir, "kanban")}
-		p := filepath.Join(l.dir, "library", "triage", "2026-11-23-T-0002.json")
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(`{"items": [], "closing_issue": `+mark+`}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := l.records(); err == nil || !strings.Contains(err.Error(), "closing_issue") {
-			t.Errorf("印 %s の記録を断らない: %v", mark, err)
-		}
-	}
-}
-
 // 止まった回の印があるのに出どころの課題の報告を読めなければ、行が在るかを決められないので、足さずに誤りを返す
 // （無いと読むと、止まった回の行を足し直す）。印が無ければ報告を読まない。報告が無ければ在らない。
 func TestNotedRefusesUnreadableReport(t *testing.T) {
 	dir := t.TempDir()
 	l := &ledger{root: dir, slug: "sample-site", dir: filepath.Join(dir, "kanban")}
 	report := filepath.Join(l.dir, "issues", "T-0001", "report.md")
-	notes := []string{"不要（T-0002・2026-11-23）: もう要らない\n"}
+	notes := []closingMark{{path: "x", note: "不要（T-0002・2026-11-23）: もう要らない\n"}}
 	if got, err := l.noted("T-0001", notes); err != nil || got {
 		t.Fatalf("報告が無いのに在ると読むか断る: %v %v", got, err)
 	}

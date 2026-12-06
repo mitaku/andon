@@ -195,8 +195,8 @@ step "tr-handset: 落ちた apply のあとに andon triage collect を打つ" "
   || fail "tr-handset: 課題を足す前に落ちた apply の key を次の collect が出し直さないか、課題が増えた"
 
 # tr-close-stop: 未担当の課題を閉じる close で、報告に「不要」の行を足したあと kanban done が落ちると、apply は落ちる。落ちた apply の記録は
-# 閉じる課題の key と足した行を、項目の外の印 closing_issue に残す。次の collect は、まだ閉じていない課題の key を出し直し、次のトリアージの apply は行を足し直さずに
-# 課題を閉じる。done だけを落とす偽の kanban を PATH の先頭に置く
+# 閉じる課題の key と足した行を、記録の外の印（記録の置き場の下の closing/）に残す。次の collect は、まだ閉じていない課題の key を出し直し、次のトリアージの apply は行を足し直さずに
+# 課題を閉じ、閉じ終えた課題の印を消す。同じ kanban のほかの apply が鍵を持つ間は待つ。done だけを落とす偽の kanban を PATH の先頭に置く
 cz=$("$kanban" add "$run の要らない課題")
 t5=$("$kanban" add "$run の閉じる途中で止まるトリアージ" --profile claude) t6=$("$kanban" add "$run の閉じ直すトリアージ" --profile claude)
 mkdir -p "$(lib "$t5")" "$(lib "$t6")"
@@ -211,14 +211,26 @@ mkdir -p "$tmp/donefail"
 printf '#!/bin/sh\n[ "$1" = done ] && exit 3\nexec "%s" "$@"\n' "$kanban" >"$tmp/donefail/kanban" && chmod +x "$tmp/donefail/kanban"
 step "tr-close-stop: kanban done の落ちる kanban で、Chief of Staff（tc）が課題を閉じる判定を当てる" env PATH="$tmp/donefail:$PATH" "$andon" triage apply "$t5"
 zrec=$(ls "$tmp/project/kanban/library/triage/"*-"$t5".json 2>/dev/null | sed -n 1p)
-echo "  | 落ちた apply の記録: $( [ -n "$zrec" ] && jq -c '{items: [.items[] | {key, decision}], closing_issue}' "$zrec")"
+zmark=$tmp/project/kanban/library/triage/closing
+echo "  | 落ちた apply の記録: $( [ -n "$zrec" ] && jq -c '[.items[] | {key, decision}]' "$zrec")。印: $(cat "$zmark"/*.json 2>/dev/null | jq -c '{key, note}')"
 step "tr-close-stop: 落ちた apply のあとに andon triage collect を打つ" "$andon" triage collect --limit 1000
 cp "$tmp/step.out" "$(lib "$t6")/items.json"
 [ -n "$kz" ] && jq -e --arg k "$kz" '[.items[] | select(.key == $k)] | length == 1' "$(lib "$t6")/items.json" >/dev/null \
   && ok "tr-close-stop: 「不要」の行を足したあと kanban done で落ちた apply の key を、課題 $cz が閉じていないので次の collect が出し直す" \
   || fail "tr-close-stop: 閉じる途中で落ちた apply の key を、次の collect が出し直さない"
 "$andon" triage verdict "$t6" "$kz" ok >/dev/null || fail "tr-close-stop: Chief of Staff（tc）が $t6 の閉じてよいを書けない"
-step "tr-close-stop: 次のトリアージで、Chief of Staff（tc）が同じ課題を閉じる判定を当てる" "$andon" triage apply "$t6"
+# 次の apply は、同じ kanban のほかの apply が鍵を持つ間は待つ。鍵を持つ側は flock で真似、鍵を外す直前に印のファイルを置く
+flock "$tmp/project/kanban/.triage-apply.lock" sh -c 'sleep 2; : >"$1"' sh "$tmp/zreleased" &
+zp=$!
+sleep 0.5
+step "tr-close-stop: kanban の鍵をほかが持つ間に、次のトリアージで Chief of Staff（tc）が同じ課題を閉じる判定を当てる" "$andon" triage apply "$t6"
+zrc=$?
+zrel=no
+[ -e "$tmp/zreleased" ] && zrel=yes
+wait "$zp"
+[ "$zrc" = 0 ] && grep -qF '同じ kanban のほかの andon triage apply が当て終えるのを待つ' "$tmp/step.out" && [ "$zrel" = yes ] \
+  && ok "tr-close-stop: 同じ kanban の鍵をほかの apply が持つ間は、1行知らせて、外れるまで待ってから当てる" \
+  || fail "tr-close-stop: 同じ kanban の鍵をほかが持つ間に、待つと知らせないか、外れる前に当て終えた（終了コード $zrc・鍵が外れてから終えた: $zrel）"
 zn=$(grep -c '^不要（' "$tmp/project/kanban/issues/$cz/report.md" 2>/dev/null)
 zs=$("$kanban" show "$cz" --json | jq -r .issue.status)
 echo "  | 課題 $cz: $zs。報告の「不要」の行: ${zn:-0}"
@@ -228,6 +240,10 @@ echo "  | 課題 $cz: $zs。報告の「不要」の行: ${zn:-0}"
 [ "$zn" = 1 ] \
   && ok "tr-close-stop: 次のトリアージの apply は、止まった回の「不要」の行を足し直さず、課題 $cz の報告の「不要」の行は 1 つ" \
   || fail "tr-close-stop: 閉じ直した課題の報告の「不要」の行が 1 つでない（止まった回の行を足し直した）"
+echo "  | 閉じたあとの印: $(ls "$zmark" 2>/dev/null | tr '\n' ' ')"
+[ "$zs" = done ] && [ -d "$zmark" ] && [ -z "$(ls -A "$zmark")" ] \
+  && ok "tr-close-stop: 閉じ終えた課題 $cz の印を、止まった回のものも消す" \
+  || fail "tr-close-stop: 閉じ終えた課題の印が残る"
 
 # tr-memory-gone: プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集める。先に当てた kanban が memory を
 # 消すと、あとの kanban の apply は消えた memory の判定（課題を足す fix）を飛ばして残りを当て、飛ばした key を記録と要約に残す。
