@@ -129,6 +129,47 @@ func TestApplyCloseConcurrentNotedOnce(t *testing.T) {
 	}
 }
 
+// 同じ kanban の2つの apply が並んでも、別々の課題を閉じるなら、あとの apply は鍵を待ってから自分の課題を閉じる（鍵で断らない）。
+func TestApplyCloseConcurrentOtherIssue(t *testing.T) {
+	l, key := closeKanban(t)
+	if _, err := l.kanban("", "add", "別の要らない課題"); err != nil {
+		t.Fatal(err)
+	}
+	other := itemKey("sample-site", "T-0004", "issue", "別の要らない課題")
+	prepClose(t, l, "T-0002", key, "もう要らない")
+	prepClose(t, l, "T-0003", other, "これも要らない")
+	waited := make(chan struct{}, 1)
+	second := make(chan error, 1)
+	var started atomic.Bool
+	defer func(f func(*ledger), w func()) { afterInventory, applyWaiting = f, w }(afterInventory, applyWaiting)
+	applyWaiting = func() { waited <- struct{}{} }
+	afterInventory = func(*ledger) {
+		if started.Swap(true) {
+			return
+		}
+		go func() { second <- runApply(l, "T-0003", 100, false, time.Now(), io.Discard) }()
+		select {
+		case <-waited:
+		case err := <-second:
+			second <- err
+			t.Error("あとの apply が、先の apply が当て終えるのを待たずに終えた")
+		case <-time.After(30 * time.Second):
+			t.Error("あとの apply が鍵を待たない")
+		}
+	}
+	if err := runApply(l, "T-0002", 100, false, time.Now(), io.Discard); err != nil {
+		t.Fatalf("先の apply が落ちた: %v", err)
+	}
+	if err := <-second; err != nil {
+		t.Fatalf("鍵を待ったあとの apply が、別の課題を閉じずに落ちた: %v", err)
+	}
+	for _, id := range []string{"T-0001", "T-0004"} {
+		if got := notedLines(t, l, id); len(got) != 1 || issueStatus(t, l, id) != "done" {
+			t.Errorf("課題 %s の「不要」の行が 1 つでないか、done でない（%s）: %v", id, issueStatus(t, l, id), got)
+		}
+	}
+}
+
 // 止まった回のあと閉じ直した課題を、開き直して別の理由で閉じると、新しい「不要」の行も報告に残る（閉じ終えた課題の印は消す。残すと、
 // 古い行を理由に新しい行を足さない）。閉じた key は記録で仕分け済みになるので、開き直した課題はタイトルを変えて新しい key で出る。
 func TestApplyCloseAfterReopenNotesNewReason(t *testing.T) {
@@ -165,21 +206,36 @@ func TestApplyCloseAfterReopenNotesNewReason(t *testing.T) {
 }
 
 // 前のバージョンの apply は decisions.json の上の段のキーを記録に写した。上の段に closing_issue を持つ前の記録があっても、
-// 記録と印を読めて、collect が続く（印は記録の外に置くので、記録の上の段のキーは読まない）。
+// 記録と印を読めて、collect が続き、その値を止まった回の印と読まない（印は記録の外に置くので、記録の上の段のキーは読まない）。
+// 変種: 値が文字列・null・数・形の崩れた object・印の形をした object（報告に在る行を指す）。
 func TestOldRecordClosingIssueKeyIgnored(t *testing.T) {
-	l, key := closeKanban(t)
-	p := filepath.Join(l.dir, "library", "triage", "2026-11-01-T-0008.json")
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(`{"goal": "g", "closing_issue": "metadata", "items": []}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := collectedKeys(t, l); !strings.Contains(strings.Join(got, " "), key) {
-		t.Errorf("前の記録があると collect が閉じる課題の key を出さない: %v", got)
-	}
-	if marks, err := l.closingMarks(); err != nil || len(marks) != 0 {
-		t.Errorf("前の記録の上の段のキーを印と読む: %v %v", marks, err)
+	note := "不要（T-0008・2026-11-01）: 前の値\n"
+	for _, v := range []string{`"metadata"`, `null`, `3`, `{"key": "x"}`, `{"key": "sample-site:T-0001:issue:` + strings.Repeat("0", 40) + `", "note": "` + strings.TrimSuffix(note, "\n") + `\n"}`} {
+		l, key := closeKanban(t)
+		p := filepath.Join(l.dir, "library", "triage", "2026-11-01-T-0008.json")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(`{"goal": "g", "closing_issue": `+v+`, "items": []}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := collectedKeys(t, l); !strings.Contains(strings.Join(got, " "), key) {
+			t.Errorf("上の段に %s を持つ前の記録があると、collect が閉じる課題の key を出さない: %v", v, got)
+		}
+		if marks, err := l.closingMarks(); err != nil || len(marks) != 0 {
+			t.Errorf("前の記録の上の段の %s を印と読む: %v %v", v, marks, err)
+		}
+		// 報告に同じ行が在っても、前の記録の値を理由に行を足さずに閉じない
+		if _, err := l.kanban(note, "report", "T-0001"); err != nil {
+			t.Fatal(err)
+		}
+		prepClose(t, l, "T-0002", key, "もう要らない")
+		if err := runApply(l, "T-0002", 100, false, time.Now(), io.Discard); err != nil {
+			t.Fatalf("上の段に %s を持つ前の記録があると apply が落ちる: %v", v, err)
+		}
+		if got := notedLines(t, l, "T-0001"); len(got) != 2 {
+			t.Errorf("上の段に %s を持つ前の記録を印と読み、行を足さない: %v", v, got)
+		}
 	}
 }
 

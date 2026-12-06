@@ -136,7 +136,9 @@ jq --arg todo "$todo" --arg person "$person" --arg lib "$lib" '
 jq -e '[.items[]|select(.commit)] | length>=6' "$file" >/dev/null
 # Put bundle first so max-issues 2 must create one bundle and one fix.
 jq '.items |= sort_by(if .decision=="bundle" then 0 else 1 end)' "$file" > "$tmp/sorted"; cp "$tmp/sorted" "$file"
-snapshot() { find kanban -type f -exec sha1sum {} + | sort; }
+# apply の鍵（.triage-apply.lock）は、断る apply も記録を読む前に取るので、中身の無いファイルとして作られる。kanban の CLI の .lock と
+# 同じく鍵のためのファイルで、課題と記録ではないので比べない
+snapshot() { find kanban -type f ! -name .triage-apply.lock -exec sha1sum {} + | sort; }
 snapshot > "$tmp/before"
 "$script" triage apply "$triage" --max-issues 2 --dry-run > "$tmp/plan"
 snapshot > "$tmp/after"
