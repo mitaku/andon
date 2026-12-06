@@ -3645,6 +3645,12 @@ EOF
       skrow 08:00 tx S-0002 '{"status": "review"}'
       echo '{"at": "2026-01-01T00:04:00Z", "by": "andon", "config": {"chief_of_staff": "tcos2"}}'; } >"$sk/log.jsonl"
     echo 'chief_of_staff: tcos2' >"$sk/config.yaml"
+    # 課題の欄（kanban add は repo・profile・after を履歴に書かないので issue.yaml にだけある）。積んだ課題は前の課題 S-0001 を after で待つ
+    printf 'id: S-0001\nstatus: done\nrepo: github.com/o/r\nprofile: claude\n' >"$sk/issues/S-0001/issue.yaml"
+    for i in S-0002 S-0003; do
+      mkdir -p "$sk/issues/$i"; printf 'id: %s\nstatus: review\nrepo: github.com/o/r\nafter: [S-0001]\nprofile: claude\n' "$i" >"$sk/issues/$i/issue.yaml"
+    done
+    rm -rf "$sk/issues/S-0004"
     rm -f "$sk/issues/S-0002/library/gate"/*.json "$sk/issues/S-0001/library/gate"/*.json
     skpgate 01:30 needs_human false # 前の課題の今の review の回の gate が、積んだ head（stacked_base）を通した
     echo "{\"commit\": \"$skbase\", \"pr\": \"https://github.com/o/r/pull/8\"}" >"$sk/issues/S-0001/library/report.json" # 前の課題の報告の commit
@@ -3711,6 +3717,109 @@ EOF
   sk_base; sed -i '/"2026-01-01T00:02:05Z"/d' "$sk/log.jsonl"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 の積んだ行のあとの status が doing でなく review' <<<"$jout" \
     || die "stacked: 積んだあとに doing に入っていない課題で sk-launch が落ちない（照らす条件 sk-launch 11。$jrc）: $jout"
+  # internal/waiting/stack.go の of の残りの分岐。積んだ時点の課題の欄は、積んだ行より前の履歴の行か、無ければ issue.yaml で読む。
+  # skpre <row>: 積んだ行（02:00）の直前に履歴の行を差し込む。skyaml <課題> <sed の式>: その課題の issue.yaml を書き換える
+  skpre() { sed -i "/\"2026-01-01T00:02:00Z\"/i $1" "$sk/log.jsonl"; }
+  skyaml() { sed -i "$2" "$sk/issues/$1/issue.yaml"; }
+  # 全部そろった記録の積んだ時点の欄が、道の出力に出る（読めたことの確かめ）
+  sk_base; skj
+  [ "$jrc" = 0 ] && grep -qF '積んだ時点の欄: S-0002 の repo github.com/o/r・profile claude・who 無し・after S-0001。前の課題 S-0001 の repo github.com/o/r・profile claude・who 無し' <<<"$jout" \
+    && grep -qF '積んだ時点の after の相手のうち done でないもの: S-0001' <<<"$jout" \
+    || die "stacked: 全部そろった記録で、積んだ時点の課題の欄を読めないか 0 にならない（$jrc）: $jout"
+  # 積んだ課題が担当の課題でない（レビュアーの profile・オーナーの課題・Chief Engineer の課題）
+  sk_base; skyaml S-0002 's/^profile: claude$/profile: codex-review/'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 は積んだとき担当の課題でない（profile codex-review' <<<"$jout" \
+    || die "stacked: レビュアーの profile の課題を積んで sk-launch が落ちない（照らす条件 sk-launch 12。$jrc）: $jout"
+  sk_base; skpre "$(skrow 01:40 tcos S-0002 '{"who": "person"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 は積んだとき担当の課題でない（profile claude・who person' <<<"$jout" \
+    || die "stacked: 積んだ行より前の履歴でオーナーの課題にした課題を積んで sk-launch が落ちない（照らす条件 sk-launch 12。$jrc）: $jout"
+  sk_base; skpre "$(skrow 01:40 tcos S-0002 '{"profile": "chief-engineer"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 は積んだとき担当の課題でない（profile chief-engineer' <<<"$jout" \
+    || die "stacked: 積んだ行より前の履歴で Chief Engineer の課題にした課題を積んで sk-launch が落ちない（照らす条件 sk-launch 12。$jrc）: $jout"
+  # 前の課題が担当の課題でない（issue.yaml の who がオーナー）
+  sk_base; echo 'who: person' >>"$sk/issues/S-0001/issue.yaml"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 は積んだとき担当の課題でない（profile claude・who person' <<<"$jout" \
+    || die "stacked: オーナーの課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 13。$jrc）: $jout"
+  sk_base; echo 'who: "person" # 行末の注釈' >>"$sk/issues/S-0001/issue.yaml"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 は積んだとき担当の課題でない（profile claude・who person。' <<<"$jout" \
+    || die "stacked: 引用符と行末の注釈つきの who のオーナーの課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 13。$jrc）: $jout"
+  # 積んだ課題に repo が無い
+  sk_base; skyaml S-0002 '/^repo: /d'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 に積んだとき repo が無い' <<<"$jout" \
+    || die "stacked: repo の無い課題を積んで sk-launch が落ちない（照らす条件 sk-launch 14。$jrc）: $jout"
+  # 前の課題の repo が積んだ課題の repo と違う（issue.yaml）と、積んだ行より前の履歴で書き換えた
+  sk_base; skyaml S-0001 's|^repo: .*|repo: github.com/o/other|'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 の repo（github.com/o/other）が S-0002 の repo（github.com/o/r）と違う' <<<"$jout" \
+    || die "stacked: 別の repo の課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 15。$jrc）: $jout"
+  sk_base; skpre "$(skrow 01:40 tcos S-0001 '{"repo": "github.com/o/third"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 の repo（github.com/o/third）が S-0002 の repo（github.com/o/r）と違う' <<<"$jout" \
+    || die "stacked: 積んだ行より前の履歴で別の repo にした課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 15。$jrc）: $jout"
+  # 積んだ課題が積んだとき止められていた。担当が自分で消した hold も止めたまま。その時点の Chief of Staff が消せば止めていない
+  sk_base; skpre "$(skrow 01:40 tcos S-0002 '{"hold": "S-0009"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 は積んだとき止められていた（hold S-0009）' <<<"$jout" \
+    || die "stacked: 止められていた課題を積んで sk-launch が落ちない（照らす条件 sk-launch 16。$jrc）: $jout"
+  sk_base; skpre "$(skrow 01:30 tw S-0002 '{"agent": "tw"}')"; skpre "$(skrow 01:40 tcos S-0002 '{"hold": "S-0009"}')"; skpre "$(skrow 01:50 tw S-0002 '{"hold": ""}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 は積んだとき止められていた（hold S-0009）' <<<"$jout" \
+    || die "stacked: 担当が自分で hold を消した課題を積んで sk-launch が落ちない（照らす条件 sk-launch 16。$jrc）: $jout"
+  sk_base; skpre "$(skrow 01:30 tw S-0002 '{"agent": "tw"}')"; skpre "$(skrow 01:40 tcos S-0002 '{"hold": "S-0009"}')"; skpre "$(skrow 01:50 tcos S-0002 '{"hold": ""}')"; skj
+  [ "$jrc" = 0 ] && grep -qF 'ok   sk-launch: 積んだ課題 1 件とも通った' <<<"$jout" \
+    || die "stacked: その時点の Chief of Staff が hold を消した課題を積んだのに sk-launch が通らない（$jrc）: $jout"
+  # 前の課題が積んだとき止められていた
+  sk_base; skpre "$(skrow 01:40 tcos S-0001 '{"hold": "S-0009"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: 前の課題 S-0001 が積んだとき止められていた（hold S-0009）' <<<"$jout" \
+    || die "stacked: 止められていた前の課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 17。$jrc）: $jout"
+  # 前の課題の報告に PR が無い（報告の commit は積んだ head と同じ）
+  sk_base; echo "{\"commit\": \"$skbase\"}" >"$sk/issues/S-0001/library/report.json"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだ前の課題 S-0001 の報告（report.json）に PR が無い' <<<"$jout" \
+    || die "stacked: 報告に PR の無い前の課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 18。$jrc）: $jout"
+  # after の相手のうち done でないものが 1 つでない（kanban に無い相手・相手が無い）。done の相手は数えない
+  sk_base; skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 2 つ（S-0001 S-0004' <<<"$jout" \
+    || die "stacked: after の相手が 2 つ残る課題を積んで sk-launch が落ちない（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; skyaml S-0002 '/^after: /d'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 0 つ（無し' <<<"$jout" \
+    || die "stacked: after の相手の無い課題を積んで sk-launch が落ちない（照らす条件 sk-launch 19。$jrc）: $jout"
+  # 済んだと読むのは kanban の最後の列（of の stackView.done）。最後の列が shipped なら、done の相手も残りに数える
+  sk_base; printf 'columns:\n  - todo\n  - queued\n  - doing\n  - review\n  - done\n  - shipped\n' >>"$sk/config.yaml"
+  skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: done\n' >"$sk/issues/S-0004/issue.yaml"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち shipped でないものが 2 つ（S-0001 S-0004' <<<"$jout" \
+    || die "stacked: 最後の列が shipped の kanban で、done の after の相手を済んだと読む（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; echo 'columns: [todo, queued, doing, review, done, shipped]' >>"$sk/config.yaml"
+  skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: todo\n' >"$sk/issues/S-0004/issue.yaml"
+  skpre "$(skrow 01:40 tcos S-0004 '{"status": "done"}')"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち shipped でないものが 2 つ（S-0001 S-0004' <<<"$jout" \
+    || die "stacked: 最後の列が shipped の kanban（流れの形の columns）で、積んだ行より前の履歴で done にした after の相手を済んだと読む（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; echo 'columns: [todo, queued, doing, review, done, shipped]' >>"$sk/config.yaml"
+  skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: shipped\n' >"$sk/issues/S-0004/issue.yaml"; skj
+  [ "$jrc" = 0 ] && grep -qF '積んだ時点の after の相手のうち shipped でないもの: S-0001' <<<"$jout" \
+    || die "stacked: 最後の列が shipped の kanban で、shipped の after の相手を残りに数える（$jrc）: $jout"
+  # 並びでない after は、of と同じく相手が無いものと読む
+  sk_base; skyaml S-0002 's/^after: .*/after: S-0001/'; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 0 つ（無し。' <<<"$jout" \
+    || die "stacked: 並びでない after の課題を積んで sk-launch が落ちない（照らす条件 sk-launch 19。$jrc）: $jout"
+  sk_base; skyaml S-0002 's/^after: .*/after: [S-0001] # 行末の注釈/'; skj
+  [ "$jrc" = 0 ] && grep -qF '積んだ時点の after の相手のうち done でないもの: S-0001' <<<"$jout" \
+    || die "stacked: 行末の注釈つきの after の並びを読めない（$jrc）: $jout"
+  sk_base; skyaml S-0002 's/^after: .*/after:\n  - S-0001\n  - "S-0004"/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: todo\n' >"$sk/issues/S-0004/issue.yaml"
+  skpre "$(skrow 01:40 tcos S-0004 '{"status": "done"}')"; skj
+  [ "$jrc" = 0 ] && grep -qF '積んだ時点の after の相手のうち done でないもの: S-0001' <<<"$jout" \
+    || die "stacked: 積んだ時点で done の after の相手を残りに数える（$jrc）: $jout"
+  sk_base; skyaml S-0002 's/^after: .*/after: [S-0001, S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: done\n' >"$sk/issues/S-0004/issue.yaml"
+  skrow 03:10 tcos S-0004 '{"add": "積んだあとに作った課題"}' >>"$sk/log.jsonl"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の相手のうち done でないものが 2 つ（S-0001 S-0004' <<<"$jout" \
+    || die "stacked: 積んだあとに作った after の相手を、積んだ時点で在ったと読む（照らす条件 sk-launch 19。$jrc）: $jout"
+  # after の残る 1 つが stacked_on の前の課題でない
+  sk_base; skyaml S-0002 's/^after: .*/after: [S-0004]/'; mkdir -p "$sk/issues/S-0004"; printf 'id: S-0004\nstatus: doing\n' >"$sk/issues/S-0004/issue.yaml"; skj
+  [ "$jrc" = 1 ] && grep -qF 'FAIL sk-launch: S-0002 を積んだとき、after の残る 1 つ S-0004 が stacked_on の前の課題 S-0001 でない' <<<"$jout" \
+    || die "stacked: after の残る 1 つと違う課題の上に積んで sk-launch が落ちない（照らす条件 sk-launch 20。$jrc）: $jout"
+  # 積んだあとにだけ書き換えた欄は、積んだ時点が読めないので未確認（after を積んだあとに書き換えた）
+  sk_base; skrow 03:10 tcos S-0002 '{"after": ["S-0004"]}' >>"$sk/log.jsonl"; skj
+  [ "$jrc" = 3 ] && ! grep -q '^ok   sk-launch' <<<"$jout" && grep -qF 'note sk-launch: S-0002 を積んだ時点の課題の欄が読めない（積んだあとに書き換えた行だけがある: S-0002 の after（2026-01-01T00:03:10Z）' <<<"$jout" \
+    || die "stacked: 積んだあとにだけ書き換えた課題の欄で sk-launch が ok になるか、3 で終わらない（照らす条件 sk-launch 21。$jrc）: $jout"
+  # 積んだ行より前に書いた行があれば、積んだあとの書き換えは読まない（積んだ時点の値で照らして通る）
+  sk_base; skpre "$(skrow 01:40 tcos S-0002 '{"after": ["S-0001"]}')"; skrow 03:10 tcos S-0002 '{"after": ["S-0004"]}' >>"$sk/log.jsonl"; skj
+  [ "$jrc" = 0 ] && grep -qF 'ok   sk-launch: 積んだ課題 1 件とも通った' <<<"$jout" \
+    || die "stacked: 積んだ行より前の履歴に after がある課題を、積んだあとの書き換えで読む（$jrc）: $jout"
   sk_base; { echo '['; skst 03:30 pending "$skbehind"; echo ','; skst 04:00 success 'メンテナーの確認を待っています'; echo ']'; } >"$c/sk-st.json"; skj
   [ "$jrc" = 1 ] && grep -qF 'FAIL sk-behind' <<<"$jout" || die "stacked: 前の課題が main に入る前の緑の印で sk-behind が落ちない（$jrc）: $jout"
   sk_base; { echo '['; skst 03:30 pending 'メンテナーの確認を待っています'; echo ']'; } >"$c/sk-st.json"; skj
