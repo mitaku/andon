@@ -37,6 +37,9 @@
 #            頼るため）、道を回す呼び出しと判定だけを止める（scene）。ほかの細かい機能の当たる場合と照らす条件は見ないので、PR を出す前は付けずに全部を回す
 #   --skill: 6 の写しを見るときだけ。andon は tests/lib/andon.sh が用意し、写しの回にも渡す
 set -euo pipefail
+# 標準入力を閉じる。7 の偽の古い andon（review-request の報告を sed で書き換えるものなど）は、道が help を読む呼び出しでも
+# 標準入力を読むので、端末から直に回すと端末の入力を待って止まる。tests/run と CI は標準入力を閉じて回すので、直に回す回も同じにする
+exec </dev/null
 cd "$(dirname "$0")/.."
 root=$PWD
 skill=.claude/skills/verify-andon self=true deep=true only= only_given=false live=true
