@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// startRecord は kanban start が id に書いたもの: issue.yaml（updated を除く）と、log.jsonl のその id の最後の行（at を除く）。
+// startRecord は kanban start が id に書いたもの: issue.yaml（created と updated を除く）と、log.jsonl のその id の最後の行（at を除く）。
 func startRecord(t *testing.T, root, id string) string {
 	t.Helper()
 	y, err := os.ReadFile(taskFile(root, id))
@@ -29,9 +29,9 @@ func startRecord(t *testing.T, root, id string) string {
 	if row == "" {
 		t.Fatalf("log.jsonl に %s の行が無い:\n%s", id, l)
 	}
-	updated := regexp.MustCompile(`(?m)^updated: .*$`)
+	stamp := regexp.MustCompile(`(?m)^(created|updated): .*$`)
 	at := regexp.MustCompile(`"at":"[^"]*"`)
-	return updated.ReplaceAllString(string(y), "updated: -") + "\n" + at.ReplaceAllString(row, `"at":"-"`)
+	return stamp.ReplaceAllString(string(y), "$1: -") + "\n" + at.ReplaceAllString(row, `"at":"-"`)
 }
 
 // TestStartWorktreeWritesWhatTheCheckoutWrites: kanban start --worktree <dir> を別の所で打っても、<dir> で打った
@@ -60,7 +60,10 @@ func TestStartWorktreeWritesWhatTheCheckoutWrites(t *testing.T) {
 
 	t.Setenv("HC_TERMINAL_ID", "t9")
 	ledgers := map[string]string{}
+	// 2 つの kanban の作成が秒をまたぐ形をいつも作る（created・updated・log の at が違っても、比べる値は同じ）
+	clocks := map[string]string{"cwd": "2026-12-06T05:27:59Z", "flag": "2026-12-06T05:28:00Z"}
 	for _, how := range []string{"cwd", "flag"} {
+		t.Setenv("DECK_NOW", clocks[how])
 		root := filepath.Join(base, how)
 		if err := os.MkdirAll(root, 0o755); err != nil {
 			t.Fatal(err)
@@ -84,6 +87,14 @@ func TestStartWorktreeWritesWhatTheCheckoutWrites(t *testing.T) {
 		got := startRecord(t, ledgers["flag"], id)
 		if got != want {
 			t.Errorf("%s: --worktree で書いた値が、worktree で打った start と違う:\n--worktree:\n%s\ncwd:\n%s", id, got, want)
+		}
+	}
+	// 秒をまたぐ入力になっていること: 2 つの kanban の issue.yaml の created が違う
+	for _, id := range []string{"W-0001", "W-0001-r1"} {
+		for how, c := range clocks {
+			if y, err := os.ReadFile(taskFile(ledgers[how], id)); err != nil || !strings.Contains(string(y), `created: "`+c+`"`) {
+				t.Errorf("%s の %s の created が %s でない（秒をまたぐ入力になっていない）: %v\n%s", how, id, c, err, y)
+			}
 		}
 	}
 	// 比べる元が読めていること: 担当の課題は branch と worktree と repo を、レビュアーの課題は worktree を書いている
