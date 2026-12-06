@@ -3020,7 +3020,7 @@ EOF
   # 飛ばした key を記録に残さない andon（当てたあと記録の memory_skipped を消す）と、書き換わった memory の判定も通す andon
   # （key が無いと断ったら 0 で返す）で、トリアージの道を回す。今の andon では tr-memory-gone が ok になる
   sj triage
-  [ "$(grep -c '^ok   tr-memory-gone' <<<"$jout")" = 3 ] || die "triage: 今の andon で tr-memory-gone が 3 行 ok にならない: $jout"
+  [ "$(grep -c '^ok   tr-memory-gone' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-memory-gone が 4 行 ok にならない: $jout"
   mkdir -p "$c/memgone"
   mj() { # mj stop|norec|pass: 消えた memory か書き換わった memory の扱いを崩す偽の andon で、トリアージの道を回す → $jrc と $jout
     cat >"$c/memgone/andon" <<EOF
@@ -3030,6 +3030,8 @@ if [ "\$1 \$2" = "triage apply" ]; then
     echo "andon triage: key が収集項目・記録に無い、または close 対象が現在の未担当項目でない" >&2
     exit 1
   fi
+  # nolock: memory の鍵を見ない前の andon を真似る。持ち手の鍵のファイルを消すと、本物は別のファイルで鍵を取り、待たない
+  if [ "$1" = nolock ] && [ "\${3:-}" != --dry-run ] && [ "\${4:-}" != --dry-run ]; then rm -f "\$ANDON_WORKSPACE/memory/.triage.lock"; fi
   rc=0; "$andon" "\$@" 2>"$c/memgone/err" || rc=\$?
   cat "$c/memgone/err" >&2
   if [ "$1" = norec ] && [ "\$rc" = 0 ]; then
@@ -3056,7 +3058,10 @@ EOF
   mj pass
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: 書き換わった memory の判定を当てた' <<<"$jout" \
     || die "triage: 書き換わった memory の判定を通す andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 3。$jrc）: $jout"
-  ok "verify-andon: 先に消えた memory の判定で止まる andon と、飛ばした key を記録に残さない andon と、書き換わった memory の判定を通す andon を真似ると、tr-memory-gone は ok にならない"
+  mj nolock
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-memory-gone: memory の鍵をほかが持つ間に、待つと知らせないか、外れる前に当て終えた' <<<"$jout" \
+    || die "triage: memory の鍵を見ない andon で tr-memory-gone が落ちない（照らす条件 tr-memory-gone 4。$jrc）: $jout"
+  ok "verify-andon: 先に消えた memory の判定で止まる andon と、飛ばした key を記録に残さない andon と、書き換わった memory の判定を通す andon と、memory の鍵を見ない andon を真似ると、tr-memory-gone は ok にならない"
 
   scene
   # JSON に書き直したあとにだけ秘密の形を当てていた前の andon を真似た偽の andon（葉を打ったあと、伏せた印を元の秘密に書き戻す）で、

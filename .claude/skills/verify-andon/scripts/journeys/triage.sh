@@ -196,7 +196,8 @@ step "tr-handset: 落ちた apply のあとに andon triage collect を打つ" "
 
 # tr-memory-gone: プロジェクトが 2 つあるセルで、2 つの kanban のトリアージが同じ memory を集める。先に当てた kanban が memory を
 # 消すと、あとの kanban の apply は消えた memory の判定（課題を足す fix）を飛ばして残りを当て、飛ばした key を記録と要約に残す。
-# 消えずに書き換わった memory の判定は、今までどおり何も書かずに断る。もう 1 つの kanban は $tmp/other（接頭字 W）
+# 消えずに書き換わった memory の判定は、今までどおり何も書かずに断る。ほかの apply が memory の鍵を持つ間は、待ってから当てる。
+# もう 1 つの kanban は $tmp/other（接頭字 W）
 mem=$ANDON_WORKSPACE/memory
 mkdir -p "$mem" "$tmp/other"
 printf '%s の先に仕分ける学び\n' "$run" >"$mem/verify-gone.md"
@@ -235,7 +236,19 @@ printf '%s\n' "$left" >"$mem/verify-left.md"
 step "tr-memory-gone: あとの kanban（tc）が dry-run で読む" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to" --dry-run
 cp "$tmp/step.out" "$tmp/step.out.dry"
 jq -c '{items: [.items[].key], memory_skipped}' "$tmp/step.out.dry" 2>/dev/null | sed 's/^/  dry-run: /'
-step "tr-memory-gone: あとの kanban（tc）が当てる" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to"
+# 先の apply が memory の鍵を持つ間は、あとの apply は1行知らせて、外れるまで待ってから当てる。鍵を持つ側は flock で真似、
+# 鍵を外す直前に印のファイルを置く。待たない apply は、印が置かれる前に終わる
+flock "$mem/.triage.lock" sh -c 'sleep 2; : >"$1"' sh "$tmp/released" &
+lp=$!
+sleep 0.5
+step "tr-memory-gone: memory の鍵をほかが持つ間に、あとの kanban（tc）が当てる" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to"
+arc=$?
+released=no
+[ -e "$tmp/released" ] && released=yes
+wait "$lp"
+[ "$arc" = 0 ] && grep -qF 'ほかの andon triage apply が memory を当て終えるのを待つ' "$tmp/step.out" && [ "$released" = yes ] \
+  && ok "tr-memory-gone: memory の鍵をほかの apply が持つ間は、1行知らせて、外れるまで待ってから当てる" \
+  || fail "tr-memory-gone: memory の鍵をほかが持つ間に、待つと知らせないか、外れる前に当て終えた（終了コード $arc・鍵が外れてから終えた: $released）"
 orec=$(ls "$ok_/kanban/library/triage/"*-"$to".json 2>/dev/null | sed -n 1p)
 echo "  | あとの kanban の記録: $([ -n "$orec" ] && jq -c '{items: [.items[] | {key, decision, created_issue}], memory_skipped}' "$orec")"
 [ -n "$og" ] && [ -n "$orec" ] && jq -e --arg l "$ol" '[.items[].key] == [$l]' "$orec" >/dev/null && [ "$(ocount)" = "$on0" ] && [ ! -e "$mem/verify-left.md" ] \
