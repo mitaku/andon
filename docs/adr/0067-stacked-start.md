@@ -17,7 +17,7 @@
 | 6 | 積める課題を `andon waiting list --json` の `stackable` に出し、積む深さに上限を置かない | `internal/waiting/stack.go`・`internal/dispatcher/idle.go` | 生きている |
 | 7 | 積んだ PR は draft で出し、向き先を前の課題の branch にする。積んでいる間は、base が既定の branch でないことをオーナーへ回す理由にしない | `internal/gate/decide.go`・`internal/spawn/spawn.go`・`package/skills/worker/SKILL.md` | 生きている |
 | 8 | gate に判定 `behind`（前の PR 待ち）を足す。積んでいる間、gate は approve もオーナー待ちも決めない | `internal/gate/decide.go` | 生きている |
-| 9 | 積んでいる間の差分は、gate も照合もレビュアーも、分かれ目から数える。レビューが見た差分の起点は、レビュアーの課題に控える | `internal/gate/stacked.go`・`internal/gate/review.go`・`internal/ledger/review.go`・`internal/ledger/stacked.go`・`internal/dispatcher/loop.go`・`internal/dispatcher/estimate.go` | 生きている |
+| 9 | 積んでいる間の差分は、gate も照合もレビュアーも、分かれ目から数える。レビューが見た差分の起点は、レビュアーの課題に控える | `internal/gate/gate.go`・`internal/gate/stacked.go`・`internal/gate/review.go`・`internal/ledger/review.go`・`internal/ledger/stacked.go`・`internal/dispatcher/loop.go`・`internal/dispatcher/estimate.go` | 生きている |
 | 10 | 前の PR 待ちの課題は並行の枠に数えず、オーナー待ちにも数えない。数は `slots.behind` に出す | `internal/waiting/waiting.go` | 生きている |
 | 11 | 積んだ課題は、前の PR が動いても追わず、ほかの PR のマージでも rebase を頼まれない | `internal/contract/impact.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
 | 12 | 前の課題が main に入ったら、gate が積んだ課題の担当に載せ替えを頼む | `internal/gate/decide.go`・`internal/issue/merge.go` | 生きている |
