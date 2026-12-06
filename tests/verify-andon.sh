@@ -2465,6 +2465,15 @@ EOF
   prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; ghq get \"\$7\" || exit 1; $lkmake ;; esac"
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たずに作った' <<<"$jout" \
     || die "create: 鍵の外れを待つだけで、鍵を持たずに作る andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 14。$jrc）: $jout"
+  # clone の間だけ鍵を持ち、放してから kanban init で config.yaml を書く andon（$5 は --prefix の値）
+  lklock='flock "${XDG_STATE_HOME:-$HOME/.local/state}/andon/project-create.lock"'
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; $lklock ghq get \"\$7\" || exit 1; mkdir -p \"\$ANDON_WORKSPACE/projects/\$3\"; kanban init --root \"\$ANDON_WORKSPACE/projects/\$3\" --prefix \"\$5\" >/dev/null || exit 1; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たずに作った（kanban init が config.yaml を書き終えたとき' <<<"$jout" \
+    || die "create: clone のあと鍵を放してから config.yaml を書く andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 14。$jrc）: $jout"
+  # 鍵を持ったまま、kanban init を打たずに config.yaml を書く andon
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lknote; $lkwait; $lklock sh -c 'ghq get \"\$1\" && mkdir -p \"\$2/kanban\" && : >\"\$2/kanban/config.yaml\"' _ \"\$7\" \"\$ANDON_WORKSPACE/projects/\$3\" || exit 1; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たずに作った（ghq get のあと、kanban init を打たないまま' <<<"$jout" \
+    || die "create: kanban init を打たずに config.yaml を書く andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 14。$jrc）: $jout"
   prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-relk) $lknote; $lkwait; $lkmake ;; esac"
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間にできた同じ接頭字 RK の相手を確かめ直さない' <<<"$jout" \
     || die "create: 鍵が外れたあとに確かめ直さずに作る andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 15。$jrc）: $jout"

@@ -32,7 +32,7 @@
   - 照らす条件 11: `internal/create/create.go` の `Main`。鍵を待つ間は `projects/<slug>` を作らない
   - 照らす条件 12: `internal/create/create.go` の `Main`。鍵が外れたら、終了コード 0 で作る
   - 照らす条件 13: `internal/create/create.go` の `lockCreate`。鍵が外れる前に、待つことを1行知らせる
-  - 照らす条件 14: `internal/create/create.go` の `Main`。鍵を取ったまま作る（作る途中の `ghq get` の間も鍵を持つ）
+  - 照らす条件 14: `internal/create/create.go` の `Main`。鍵を取ったまま作る（`ghq get` の間と、`kanban init` が `config.yaml` を書き終えるまで鍵を持つ）
   - 照らす条件 15: `internal/create/create.go` の `Main`。鍵が外れたら確かめ直し、待つ間にできた同じ接頭字の相手と重ねずに断る
 - `cr-ask` 端末で引数を省くと、slug・repos・接頭字・タイトルを既定値つきで1つずつ聞く。ほかのプロジェクトと重なる接頭字の答えは受けずに聞き直し、重なる既定は示さない。見る道: オーナーが見る。
   - 見るファイル: `internal/spawn/tty_linux.go`

@@ -205,8 +205,10 @@ lock_judge() {
   [ -z "$bad" ]
 }
 
-# 作る回: clone の無い repo を渡し、偽の ghq get を合図まで止める。ghq get は鍵の中（確かめ直しのあと、kanban を書く前）で打つので、
-# 止めている間に andon（かその子孫）が鍵を持つ行が /proc/locks に在るかを見る（鍵の外れを待つだけで、鍵を持たずに作る andon を通さない）
+# 作る回: clone の無い repo を渡し、偽の ghq get と偽の kanban init を合図まで止める。どちらも鍵の中（確かめ直しのあと）で打つので、
+# 止めている間に andon（かその子孫）が鍵を持つ行が /proc/locks に在るかを見る。kanban init は config.yaml（ほかの andon project create が
+# 接頭字を読む所）を書き終えてから止める。鍵の外れを待つだけで鍵を持たずに作る andon も、clone のあと config.yaml を書く前に鍵を放す
+# andon も通さない
 mkdir -p "$tmp/lockghq"
 cat >"$tmp/lockghq/ghq" <<EOF
 #!/bin/sh
@@ -216,21 +218,43 @@ cat >"$tmp/lockghq/ghq" <<EOF
 i=0; while [ ! -e "$tmp/ghq.go" ]; do i=\$((i + 1)); [ "\$i" -le 3000 ] || exit 1; sleep 0.1; done
 git init -q "$GHQ_ROOT/\$2"
 EOF
-chmod +x "$tmp/lockghq/ghq"
-rm -f "$tmp/ghq.held" "$tmp/ghq.go"
+cat >"$tmp/lockghq/kanban" <<EOF
+#!/bin/sh
+# 偽の kanban: 本物を打ち、init のときだけ、書き終えた印を置いて合図まで止まる（上限 300 秒）
+"$kanban" "\$@" || exit \$?
+[ "\$1" = init ] || exit 0
+: >"$tmp/kinit.held"
+i=0; while [ ! -e "$tmp/kinit.go" ]; do i=\$((i + 1)); [ "\$i" -le 3000 ] || exit 1; sleep 0.1; done
+EOF
+chmod +x "$tmp/lockghq/ghq" "$tmp/lockghq/kanban"
+rm -f "$tmp/ghq.held" "$tmp/ghq.go" "$tmp/kinit.held" "$tmp/kinit.go"
+# stalled <印>: 印が置かれるか andon が終わるまで待つ（上限 60 秒）。印が在れば 0
+stalled() {
+  for _ in $(seq 600); do
+    if [ -e "$1" ] || ! alive "$ap"; then break; fi
+    sleep 0.1
+  done
+  [ -e "$1" ]
+}
 lpath="$tmp/lockghq:$PATH"
 if lock_hold; then
   lock_wait "鍵を持たれている間に、重ならない接頭字 LK で打つ" "$slug-lock" LK --repo github.com/example/lock-repo
   lock_release
   lnolock=
-  if [ -z "$lmiss$lmade$lquiet" ]; then
-    for _ in $(seq 600); do
-      if [ -e "$tmp/ghq.held" ] || ! alive "$ap"; then break; fi
-      sleep 0.1
-    done
-    if [ -e "$tmp/ghq.held" ] && ! holding_now "$ino" "$ap"; then lnolock='ghq get の間に、andon が鍵を持つ行が /proc/locks に無い'; fi
+  if [ -z "$lmiss$lmade$lquiet" ] && stalled "$tmp/ghq.held"; then
+    if ! holding_now "$ino" "$ap"; then
+      lnolock='ghq get の間に、andon が鍵を持つ行が /proc/locks に無い'
+    else
+      : >"$tmp/ghq.go"
+      if ! stalled "$tmp/kinit.held"; then
+        lnolock='ghq get のあと、kanban init を打たないまま andon が終わった'
+      elif ! holding_now "$ino" "$ap"; then
+        lnolock='kanban init が config.yaml を書き終えたとき、andon が鍵を持つ行が /proc/locks に無い'
+      fi
+    fi
   fi
   : >"$tmp/ghq.go"
+  : >"$tmp/kinit.go"
   lock_end
   if lock_judge "$slug-lock"; then
     pf=
