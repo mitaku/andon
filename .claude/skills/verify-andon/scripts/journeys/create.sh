@@ -99,20 +99,93 @@ rc=$?
   && ok "cr-prefix-refuse: 読めない相手の config.yaml の名前を出して断る" \
   || fail "cr-prefix-refuse: 読めない相手のファイルの名前を出して断らない（終了コード $rc）"
 rm -rf "$pr/broken" "$pr/$slug-b"
-# 確かめから書き終えるまでは、ほかの andon project create と1つずつ。鍵を持たれている間に打つと、1行知らせて外れるまで待つ
+# 確かめから書き終えるまでは、ほかの andon project create と1つずつ。鍵を持たれている間に打つと、1行知らせて外れるまで待つ。
+# 待ったかは経った秒で見ない（tests/andon-issue.sh の lock_wait_run と同じ形）。鍵を持つ側は鍵を取った印を置き、放す合図まで持つ
+# （上限 300 秒）。andon が /proc/locks に鍵を待って止まる行（「->」の行）を出すまで待ち（上限 60 秒）、待ちの行をさらに 10 回見るまで
+# （0.1 秒おき）、andon が生きていて projects/$slug-lock をまだ作っていないことを見てから放す。待ちの行は正しく待つ命令でも一瞬消える
+# （待ちの途中でシグナルを受けるとカーネルが外して入れ直す）ので、続けて 50 回消えたときだけ鍵の前から離れたと読む。
+# 放したあとに、andon が 0 で終わって作ったことと、待つことを知らせる1行を出したことを見る
 lock=${XDG_STATE_HOME:-$HOME/.local/state}/andon/project-create.lock
 mkdir -p "$(dirname "$lock")"
-flock "$lock" sleep 2 &
+alive() { local s; s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1; s=${s##*) }; [ "${s%% *}" != Z ]; }
+# descends <pid> <祖先の pid>: pid が祖先そのものか、その子孫か（$andon が包みのスクリプトでもよい）
+descends() {
+  local p=$1 s
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+    [ "$p" != "$2" ] || return 0
+    s=$(cat "/proc/$p/stat" 2>/dev/null) || return 1
+    s=${s##*) }; s=${s#* }; p=${s%% *}
+  done
+  return 1
+}
+# waiting_now <inode> <pid>: いま /proc/locks に、inode を待って止まっている FLOCK の行（「->」の行）があり、その pid が pid
+# そのものかその子孫か。プロセスの名前や開いた fd では見ない（鍵を一度だけ試して放したプロセスも同じ名前と fd を持てる）
+waiting_now() {
+  local arrow kind pid id
+  while read -r _ arrow kind _ _ pid id _; do
+    if [ "$arrow $kind" = '-> FLOCK' ] && [ "${id##*:}" = "$1" ] && descends "$pid" "$2"; then return 0; fi
+  done </proc/locks
+  return 1
+}
+rm -f "$tmp/lock.held" "$tmp/lock.release"
+flock "$lock" sh -c ': >"$1"; i=0; while [ ! -e "$2" ]; do i=$((i + 1)); [ "$i" -le 3000 ] || exit 1; sleep 0.1; done' \
+  _ "$tmp/lock.held" "$tmp/lock.release" &
 lp=$!
-sleep 0.5
-t0=$(date +%s)
-step "cr-prefix-refuse: 鍵を持たれている間に、重ならない接頭字 LK で打つ" env HC_TERMINAL_ID=to "$andon" project create "$slug-lock" --prefix LK </dev/null
-rc=$?
-t1=$(date +%s)
-wait "$lp"
-[ "$rc" = 0 ] && grep -qF 'ほかの andon project create が終わるのを待つ' "$tmp/step.out" && [ $((t1 - t0)) -ge 1 ] \
-  && ok "cr-prefix-refuse: ほかの andon project create が鍵を持つ間は、1行知らせて待ってから作る" \
-  || fail "cr-prefix-refuse: 鍵を持たれている間に待たない（終了コード $rc・$((t1 - t0)) 秒）"
+for _ in $(seq 300); do
+  if [ -e "$tmp/lock.held" ] || ! alive "$lp"; then break; fi
+  sleep 0.1
+done
+if [ ! -e "$tmp/lock.held" ]; then
+  kill "$lp" 2>/dev/null
+  fail "cr-prefix-refuse: 鍵を持つ側が $lock の鍵を 30 秒で取らない（道の前提が崩れた）"
+else
+  ino=$(stat -c %i "$lock")
+  echo "-- cr-prefix-refuse: 鍵を持たれている間に、重ならない接頭字 LK で打つ（裏で起動し、鍵を待つのを /proc/locks で見る）"
+  echo "\$ env HC_TERMINAL_ID=to $andon project create $slug-lock --prefix LK"
+  env HC_TERMINAL_ID=to "$andon" project create "$slug-lock" --prefix LK </dev/null >"$tmp/lock.out" 2>&1 &
+  ap=$!
+  lmiss= lmade= waited= seen=0 gone=0
+  for _ in $(seq 600); do
+    if waiting_now "$ino" "$ap"; then waited=1; break; fi
+    alive "$ap" || break
+    sleep 0.1
+  done
+  if [ -z "$waited" ]; then
+    if alive "$ap"; then lmiss='60 秒経っても待ちの行が出ない'; else lmiss='待ちの行が出ないまま andon が終わった'; fi
+  fi
+  while [ -z "$lmiss$lmade" ] && [ "$seen" -lt 10 ]; do
+    if ! alive "$ap"; then
+      lmiss="andon が鍵を待ったまま終わった（待ちの行を $seen 回見たあと）"
+    elif [ -e "$pr/$slug-lock" ]; then
+      lmade="待ちの行を $seen 回見たあと"
+    elif waiting_now "$ino" "$ap"; then
+      seen=$((seen + 1)) gone=0
+    else
+      gone=$((gone + 1))
+      [ "$gone" -lt 50 ] || lmiss='andon が鍵の前から離れた（待ちの行が続けて 50 回無い）'
+    fi
+    sleep 0.1
+  done
+  if [ -n "$lmiss$lmade" ]; then
+    pkill -P "$ap" 2>/dev/null
+    kill "$ap" 2>/dev/null
+  fi
+  echo "  | 放す前に、待ちの行を $seen 回見た"
+  : >"$tmp/lock.release"
+  wait "$lp"; lrc=$?
+  wait "$ap"; rc=$?
+  sed 's/^/  | /' "$tmp/lock.out"
+  echo "  終了コード $rc"
+  pf=
+  [ -z "$lmiss" ] || { fail "cr-prefix-refuse: 鍵を持たれている間に待たない（$lmiss）"; pf=1; }
+  [ -z "$lmade" ] || { fail "cr-prefix-refuse: 鍵を待つ間に projects/$slug-lock を作った（$lmade）"; pf=1; }
+  if [ -z "$pf" ]; then
+    [ "$rc" = 0 ] && [ -f "$pr/$slug-lock/kanban/config.yaml" ] || { fail "cr-prefix-refuse: 鍵が外れたあとに作らない（終了コード $rc）"; pf=1; }
+    grep -qF 'ほかの andon project create が終わるのを待つ' "$tmp/lock.out" || { fail "cr-prefix-refuse: 鍵を待つ間に、待つことを知らせる1行を出さない"; pf=1; }
+  fi
+  [ "$lrc" = 0 ] || { fail "cr-prefix-refuse: 鍵を持つ側が、放す合図の前に上限で抜けた（終了コード $lrc）"; pf=1; }
+  [ -n "$pf" ] || ok "cr-prefix-refuse: ほかの andon project create が鍵を持つ間は、1行知らせて作らずに待ち、鍵が外れてから作る"
+fi
 
 # 断ることは、葉の使い方（--help）と葉の一覧（andon help --all）にも出る
 step "cr-prefix-refuse: andon project create --help を打つ" "$andon" project create --help

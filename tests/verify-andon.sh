@@ -2436,9 +2436,25 @@ EOF
   prefix_andon "[ \"\$1 \${2:-}\" = 'help --all' ] && { $(printf %q "$andon") help --all | sed 's/。接頭字がほかのプロジェクトと重なれば断る//'; exit 0; }"
   [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: andon help --all の project create の行に' <<<"$jout" \
     || die "create: 葉の一覧に重なりを書かない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 9。$jrc）: $jout"
+  # 鍵の場面は、待ったかを経った秒で見ず、/proc/locks の待ちの行と、待つ間に作っていないことで見る。鍵を待たずに作る andon・少しだけ
+  # 待って諦める andon・先に作ってから鍵を待つ andon・知らせて待つが作らない andon・知らせずに待つ andon を真似る
+  lkwait='flock "${XDG_STATE_HOME:-$HOME/.local/state}/andon/project-create.lock" true'
   prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $made ;; esac"
-  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない' <<<"$jout" \
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない（待ちの行が出ないまま andon が終わった）' <<<"$jout" \
     || die "create: ほかの andon project create の鍵を待たない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 10。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) flock -w 0.3 \"\${XDG_STATE_HOME:-\$HOME/.local/state}/andon/project-create.lock\" true || exit 1 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を持たれている間に待たない' <<<"$jout" \
+    || die "create: 鍵を少しだけ待って諦める andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 10。$jrc）: $jout"
+  # 本物の andon は鍵の前にも在る slug を断るので、真似は作ってから自分で鍵を待つ
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) mkdir -p \"\$ANDON_WORKSPACE/projects/\$3\"; $lkwait; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間に projects/' <<<"$jout" \
+    || die "create: 先に作ってから鍵を待つ andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 11。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) echo 'andon project create: ほかの andon project create が終わるのを待つ' >&2; $lkwait; exit 0 ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵が外れたあとに作らない' <<<"$jout" \
+    || die "create: 知らせて鍵を待つが、外れても作らない andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 12。$jrc）: $jout"
+  prefix_andon "case \"\$1 \$2 \$3\" in 'project create '*-lock) $lkwait ;; esac"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL cr-prefix-refuse: 鍵を待つ間に、待つことを知らせる1行を出さない' <<<"$jout" \
+    || die "create: 知らせずに鍵を待つ andon で cr-prefix-refuse が落ちない（照らす条件 cr-prefix-refuse 13。$jrc）: $jout"
   ok "verify-andon: 接頭字の重なりを条件ごとに1つだけ見落とす andon を真似ると、cr-prefix-refuse はその条件の理由で ok にならない"
 
   scene
