@@ -4,7 +4,7 @@
 
 ## 細かい機能
 
-- `sk-launch` 当てたあとに、その行の時点の Chief of Staff の端末（kanban の履歴の config の行で辿る。Chief of Staff は起き直すと替わる）が `stacked_on` を書いた行（積んで起動した行）があり、`stacked_base` が 40 桁の commit で、そのとき前の課題が `review`（オーナーのマージ待ち）にいて、`stacked_base` が前の課題の報告（`report.json`）の commit と同じで（積んだあとに前の課題が `doing` に戻っていれば、報告は書き直されて積んだ時点が読めないので未確認）、前の課題の今の review の回の gate が通した head で（その head の gate の記録が前の課題が最後に `review` に入った行より後で、判定が `approve`・`needs_human`・`behind`、`merged` が false。`internal/waiting/stack.go` と同じ条件。その記録が積んだあとに書き直されていれば、積んだ時点の判定が読めないので未確認）、その行のあとで課題が `doing` に入った。前の課題の最後の gate の判定も並べる。見る道: 検証の担当だけ。
+- `sk-launch` 当てたあとに、その行の時点の Chief of Staff の端末（kanban の履歴の config の行で辿る。Chief of Staff は起き直すと替わる）が `stacked_on` を書いた行（積んで起動した行）があり、`stacked_base` が 40 桁の commit で、そのとき前の課題が `review`（オーナーのマージ待ち）にいて、`stacked_base` が前の課題の報告（`report.json`）の commit と同じで（積んだあとに前の課題が `doing` に戻っていれば、報告は書き直されて積んだ時点が読めないので未確認）、前の課題の今の review の回の gate が通した head で（その head の gate の記録が前の課題が最後に `review` に入った行より後で、判定が `approve`・`needs_human`・`behind`、`merged` が false。`internal/waiting/stack.go` と同じ条件。その記録が積んだあとに書き直されていれば、積んだ時点の判定が読めないので未確認）、積んだ時点で、積んだ課題と前の課題がどちらも担当の課題で、積んだ課題に repo があって前の課題の repo と同じで、どちらも止められておらず（`hold`。`ledger.HoldOf` と同じ読み方）、前の課題の報告に PR があり、積んだ課題の `after` の相手のうち `done` でないものが前の課題 1 つだけで（積んだ時点の課題の欄は、積んだ行より前にその欄を書いた kanban の履歴の行か、無ければ `issue.yaml` で読む。`kanban add` は repo・profile・after を履歴に書かない。積んだあとにだけ書き換えた欄は積んだ時点が読めないので未確認）、その行のあとで課題が `doing` に入った。前の課題の最後の gate の判定も並べる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/start.go`、`internal/waiting/stack.go`、`package/skills/chief-of-staff/playbooks/start.md`
   - 照らす条件 1: 地図の「その行の時点の Chief of Staff の端末」。`stacked_on` を書いた行の書き手が、その行の時点の Chief of Staff の端末でなければ落ちる
   - 照らす条件 2: 地図の「`stacked_base` が 40 桁の commit」。`stacked_base` が 40 桁の commit でなければ落ちる
@@ -17,6 +17,16 @@
   - 照らす条件 9: 地図の「`merged` が false」。記録の `merged` が true なら落ちる
   - 照らす条件 10: 地図の「積んだ時点の判定が読めないので未確認」。その head の gate の記録が積んだあとに書き直されていれば、落とさず未確認にする
   - 照らす条件 11: 地図の「その行のあとで課題が `doing` に入った」。積んだ行の次の status が `doing` でなければ落ちる
+  - 照らす条件 12: `internal/waiting/stack.go` の `of`。積んだ課題が、積んだ時点で担当の課題（レビュアーの課題・Chief Engineer の課題・オーナーの課題でない）でなければ落ちる
+  - 照らす条件 13: `internal/waiting/stack.go` の `of`。前の課題が、積んだ時点で担当の課題でなければ落ちる
+  - 照らす条件 14: `internal/waiting/stack.go` の `of`。積んだ課題に、積んだ時点で repo が無ければ落ちる
+  - 照らす条件 15: `internal/waiting/stack.go` の `of`。前の課題の repo が、積んだ時点で積んだ課題の repo と違えば落ちる
+  - 照らす条件 16: `internal/waiting/stack.go` の `of`。積んだ課題が、積んだ時点で止められていれば（`hold`。担当が自分で消した `hold` も止めたまま）落ちる
+  - 照らす条件 17: `internal/waiting/stack.go` の `of`。前の課題が、積んだ時点で止められていれば落ちる
+  - 照らす条件 18: `internal/waiting/stack.go` の `of`。前の課題の報告（`report.json`）に PR が無ければ落ちる
+  - 照らす条件 19: `internal/waiting/stack.go` の `of`。積んだ時点で、積んだ課題の `after` の相手のうち `done` でないもの（kanban に無い相手を含む）が 1 つでなければ落ちる
+  - 照らす条件 20: `internal/waiting/stack.go` の `of`。その残る 1 つが `stacked_on` の前の課題でなければ落ちる
+  - 照らす条件 21: 地図の「積んだあとにだけ書き換えた欄は積んだ時点が読めないので未確認」。積んだ行より前に書いた行が無く、積んだあとにだけ書き換えた課題の欄があれば、落とさず未確認にする
 - `sk-behind` 前の課題が `done` になる前に積んだ課題が受けた gate は `behind` か `fix` だけで、`behind` が 1 回以上ある。gate の記録（理由の 1 行目が「前の課題 <前の id> の PR がまだ main に入っていない」で `merged` が false）か、PR の head ごとの印 `andon/gate` の履歴（`gh api repos/<owner>/<repo>/commits/<head>/statuses` の黄 `pending` で説明文が「andon gate: 前の PR のマージを待っている」）で見る。前の PR 待ちの gate の記録は、同じ head の載せ替えの fix に上書きされ、通知も記録に残らない（dispatcher は届けるだけ）ので、載せ替えのあとは印の履歴だけが証拠になる。前の課題が入る前の緑 `success` の印も落とす。見る道: 検証の担当だけ。
   - 見るファイル: `internal/gate/stacked.go`、`internal/gate/decide.go`
 - `sk-restack` 前の課題が `done` になったあと、積んだ課題の gate が、理由の 1 行目「前の課題 <前の id> が main に入った。andon issue restack で載せ替える」の `fix` を `restack: true` で返した。前の課題がマージされずに終わった回と、gate の前に担当が自分で載せ替えた回は、この道を通らないので未確認。見る道: 検証の担当だけ。

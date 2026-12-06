@@ -19,6 +19,67 @@ declare -A cnt=() # 細かい機能ごとに、その段を通った課題の数
 pass() { local s=$1; shift; echo "  | ok $s: $*"; cnt[$s]=$((${cnt[$s]:-0} + 1)); }
 # ghj <置き場> <path…>: gh api を読み、失敗すれば 1（エラーの 1 行目は $tmp/gh.err）
 ghj() { "$gh" api -H "$ghv" "$@" 2>"$tmp/gh.err"; }
+# yv <issue.yaml> <欄>: issue.yaml の欄の今の値（kanban が書く `欄: 値` の形。引用符を外す）。並び（after）は、流れの形 `[a, b]` も
+# 字下げした `- a` の行も「,」でつないで出す。ファイルか欄が無ければ空
+yv() {
+  local f=$1 key=$2 v line out=
+  [ -f "$f" ] || return 0
+  v=$(sed -n "s/^$key:[[:space:]]*//p" "$f" | sed -n 1p)
+  v=${v%"${v##*[![:space:]]}"}
+  if [ -z "$v" ] && grep -q "^$key:" "$f"; then # 字下げした並びの行
+    while IFS= read -r line; do
+      line=${line#*- } line=${line%"${line##*[![:space:]]}"} line=${line#\"} line=${line%\"}
+      out+=${out:+,}$line
+    done < <(sed -n "/^$key:/,/^[^[:space:]-]/{/^[[:space:]]*- /p}" "$f")
+    echo "$out"; return 0
+  fi
+  case $v in
+    \[*\]) v=${v#[} v=${v%]}; tr -d ' "'"'" <<<"$v" ;;
+    \"*\") v=${v#\"}; echo "${v%\"}" ;;
+    \'*\') v=${v#\'}; echo "${v%\'}" ;;
+    *) echo "$v" ;;
+  esac
+}
+# thenv <kanban> <課題> <欄> <積んだ行>: 積んだ行の時点の課題の欄の値（internal/waiting/stack.go の of が読む issue.yaml の欄）を出す。
+# 積んだ行より前にその欄を書いた履歴の行があれば、その最後の値（並びは「,」でつなぐ）。無ければ issue.yaml の今の値（kanban add は
+# repo・profile・after を履歴に書かないので、作ったときの値は issue.yaml にしか無い）。積んだ行より後にだけ欄を書いた行があれば、
+# 積んだ時点の値が読めない。値は「=<値>」、読めなければ「?<書き換えた行の時刻>」の形で出す
+thenv() {
+  local w
+  w=$(jq -rs --arg i "$2" --arg key "$3" --argjson r "$4" '[.[] | select(.id == $i and (.change | type) == "object" and (.change | has($key)))]
+    | (map(select(.row < $r)) | last) as $b
+    | if $b != null then "=" + ($b.change[$key] | if type == "array" then map(tostring) | join(",") elif . == null then "" else tostring end)
+      elif length > 0 then "?" + .[0].at else "" end' <<<"$rows")
+  [ -n "$w" ] || w="=$(yv "$1/issues/$2/issue.yaml" "$3")"
+  echo "$w"
+}
+# heldat <kanban> <課題> <積んだ行> <その時点の Chief of Staff>: 積んだ行の時点で課題が止められていたか（ledger.HoldOf と同じ読み方を、
+# 積んだ行より前の履歴で）。止めていれば理由の課題の id を出す。hold の最後の値が空でなければ止めている。空でも、最後に hold を変えた
+# 行の書き手が、その課題かその子の課題（issue.yaml の parent がその課題のもの）の担当の端末（積んだ行より前の履歴で agent に書かれた
+# 端末。その時点の Chief of Staff を除く）なら、消す前の値で止めている（担当が消しても止めは外れない）
+heldat() {
+  local f kids=
+  for f in "$1"/issues/*/issue.yaml; do
+    if [ "$(yv "$f" parent)" = "$2" ]; then kids+=$(basename "${f%/issue.yaml}")$'\n'; fi
+  done
+  jq -rs --arg i "$2" --argjson r "$3" --arg cos "$4" --arg kids "$kids" '
+    ([$i] + ($kids | split("\n") | map(select(. != "")))) as $mine
+    | [.[] | select(.id == $i and .row < $r and (.change | type) == "object" and (.change | has("hold")))] as $h
+    | ($h | map(.change.hold | if type == "string" then . else "" end)) as $v
+    | ($h | last | .by // "" | tostring) as $w
+    | if ($h | length) == 0 then empty
+      elif $v[-1] != "" then $v[-1]
+      elif ($v | length) < 2 or $v[-2] == "" or ($w | startswith("terminal:") | not) then empty
+      else ($w | ltrimstr("terminal:")) as $by
+        | if $by == "" or $by == $cos then empty
+          elif any(.[]; .row < $r and (.id | IN($mine[])) and (.change | type) == "object" and .change.agent == $by) then $v[-2]
+          else empty end
+      end' <<<"$rows"
+}
+# isworker <課題> <profile> <who>: 担当の課題か（internal/waiting の worker と同じ。レビュアーの課題〈id が「-r<回>」で終わるか
+# profile が -review で終わる〉・Chief Engineer の課題・オーナーの課題でない）
+isworker() { [[ ! "$1" =~ ^.+-r0*[123456789][0123456789]*$ ]] && [[ "$2" != *-review ]] && [ "$2" != chief-engineer ] && [ "$3" != person ]; }
+declare -A tf=() tl=() # 積んだ時点の課題の欄の値と、読めない（積んだあとにだけ書き換えた）欄
 n=0
 for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
@@ -84,6 +145,59 @@ for k in "$ws"/projects/*/kanban; do
         elif [ "$bmg" = true ] || { [ "$bdec" != approve ] && [ "$bdec" != needs_human ] && [ "$bdec" != behind ]; }; then
           fail "sk-launch: $id の stacked_base ${base:0:12} の前の課題 $prev の gate が $bdec・merged $bmg（積めるのは approve・needs_human・behind でマージしていないとき）"
         fi
+      fi
+    fi
+    # internal/waiting/stack.go の of の残りの分岐を、積んだ行の時点の課題の欄（履歴か issue.yaml。thenv）で照らす: 両方が担当の課題、
+    # 積んだ課題に repo があって前の課題と同じ、どちらも止められていない、前の課題の報告に PR がある、積んだ課題の after の相手のうち
+    # done でないものが前の課題 1 つだけ。積んだあとにだけ書き換えた欄は、積んだ時点が読めないので未確認
+    tf=() tl=() late=
+    for q in "$id repo" "$id profile" "$id who" "$id after" "$prev repo" "$prev profile" "$prev who"; do
+      w=$(thenv "$k" "${q% *}" "${q#* }" "$lrow")
+      if [ "${w:0:1}" = = ]; then tf[$q]=${w:1}; else tl[$q]=1 late+="${late:+、}${q% *} の ${q#* }（${w:1}）"; fi
+    done
+    echo "  | 積んだ時点の欄: $id の repo ${tf[$id repo]:-無し}・profile ${tf[$id profile]:-無し}・who ${tf[$id who]:-無し}・after ${tf[$id after]:-無し}。前の課題 $prev の repo ${tf[$prev repo]:-無し}・profile ${tf[$prev profile]:-無し}・who ${tf[$prev who]:-無し}"
+    if [ -n "$late" ]; then
+      echo "note sk-launch: $id を積んだ時点の課題の欄が読めない（積んだあとに書き換えた行だけがある: $late）"; hold=1
+    fi
+    if [ -z "${tl[$id profile]:-}${tl[$id who]:-}" ] && ! isworker "$id" "${tf[$id profile]:-}" "${tf[$id who]:-}"; then
+      fail "sk-launch: $id は積んだとき担当の課題でない（profile ${tf[$id profile]:-無し}・who ${tf[$id who]:-無し}。積めるのは担当の課題だけ）"
+    fi
+    if [ -z "${tl[$prev profile]:-}${tl[$prev who]:-}" ] && ! isworker "$prev" "${tf[$prev profile]:-}" "${tf[$prev who]:-}"; then
+      fail "sk-launch: 前の課題 $prev は積んだとき担当の課題でない（profile ${tf[$prev profile]:-無し}・who ${tf[$prev who]:-無し}。積めるのは担当の課題の上だけ）"
+    fi
+    if [ -z "${tl[$id repo]:-}" ] && [ -z "${tf[$id repo]:-}" ]; then
+      fail "sk-launch: $id に積んだとき repo が無い（積めるのは repo のある課題だけ）"
+    elif [ -z "${tl[$id repo]:-}${tl[$prev repo]:-}" ] && [ "${tf[$prev repo]:-}" != "${tf[$id repo]:-}" ]; then
+      fail "sk-launch: 前の課題 $prev の repo（${tf[$prev repo]:-無し}）が $id の repo（${tf[$id repo]:-}）と違う（積めるのは同じ repo の課題の上だけ）"
+    fi
+    why=$(heldat "$k" "$id" "$lrow" "$cos")
+    [ -z "$why" ] || fail "sk-launch: $id は積んだとき止められていた（hold $why）"
+    why=$(heldat "$k" "$prev" "$lrow" "$cos")
+    [ -z "$why" ] || fail "sk-launch: 前の課題 $prev が積んだとき止められていた（hold $why）"
+    # 報告の pr は andon issue report が引き継ぐので、今の報告に無ければ積んだ時点にも無い（報告の commit が違う回は上の段が見る）
+    ppr=$(jq -r '.pr // ""' "$k/issues/$prev/library/report.json" 2>/dev/null)
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pcommit" = "$base" ] && [ -z "$ppr" ]; then
+      fail "sk-launch: $id を積んだ前の課題 $prev の報告（report.json）に PR が無い（積めるのは報告に PR のある前の課題の上だけ）"
+    fi
+    # after の相手ごとに、積んだ時点で kanban に在り（作った行が積んだ行より後でない）、status が done か。積んだ行より後にだけ status を
+    # 書き換えた相手は、作ったときの status（todo か queued）のままで done でない
+    if [ -z "${tl[$id after]:-}" ]; then
+      left=()
+      IFS=, read -ra aft <<<"${tf[$id after]:-}"
+      for a in "${aft[@]}"; do
+        [ -n "$a" ] || continue
+        ast=
+        if [ -f "$k/issues/$a/issue.yaml" ] && [ -z "$(jq -c --arg a "$a" --argjson r "$lrow" 'select(.id == $a and .row > $r and (.change | type) == "object" and (.change | has("add")))' <<<"$rows")" ]; then
+          w=$(thenv "$k" "$a" status "$lrow")
+          [ "${w:0:1}" != = ] || ast=${w:1}
+        fi
+        [ "$ast" = done ] || left+=("$a")
+      done
+      echo "  | 積んだ時点の after の相手のうち done でないもの: ${left[*]:-無し}"
+      if [ "${#left[@]}" != 1 ]; then
+        fail "sk-launch: $id を積んだとき、after の相手のうち done でないものが ${#left[@]} つ（${left[*]:-無し}。積めるのは 1 つだけ残る課題）"
+      elif [ "${left[0]}" != "$prev" ]; then
+        fail "sk-launch: $id を積んだとき、after の残る 1 つ ${left[0]} が stacked_on の前の課題 $prev でない"
       fi
     fi
     [ "${doing%% *}" = doing ] || fail "sk-launch: $id の積んだ行のあとの status が doing でなく ${doing:-無し}（起動されていない）"
