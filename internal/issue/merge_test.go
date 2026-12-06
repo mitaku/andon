@@ -223,6 +223,25 @@ func TestReserveGuarded(t *testing.T) {
 	}
 }
 
+// guardLost は、既定の branch と ruleset を読めて働かない repo に変わったときだけ回し直す。読めない巡（権限・404・形が違う）は
+// 働かない repo と読まず、回し直さない（gate.RepoReserve の Read が偽）。
+func TestRulesetLost(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		rs   gate.Reserve
+		want bool
+	}{
+		{"読めて働かない（オーナーが ruleset を戻した）", gate.Reserve{Read: true, Why: "ruleset が base の最新も印 andon/gate も求めていない"}, true},
+		{"読めて働く", gate.Reserve{Read: true, Works: true}, false},
+		{"ruleset が読めない", gate.Reserve{Why: "ruleset が読めない: HTTP 404"}, false},
+		{"既定の branch が読めない", gate.Reserve{Why: "既定の branch が読めない"}, false},
+	} {
+		if got := RulesetLost(c.rs); got != c.want {
+			t.Errorf("%s: RulesetLost = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestHeadMoved(t *testing.T) {
 	h1, h2 := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	m := func(decision, merged string) contract.Merging {

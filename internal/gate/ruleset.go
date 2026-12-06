@@ -11,7 +11,8 @@ import (
 // 仕組みが働く repo（ADR-0068 決めたこと 4）: 既定の branch の ruleset が、base の最新（strict_required_status_checks_policy）と
 // 印 andon/gate の両方を必須の check として求め、条件表のマージの方式が rebase でない repo。そこでは遅れた PR のマージを GitHub が断り、
 // 取り込んだ head を gate が判定し直すまで GitHub がマージしないので、gate は古い base を差し戻しの理由にしない（決めたこと 5）。
-// 条件表にキーは足さず、gate と dispatcher が GitHub から毎回読む。読めないときは働かない repo として扱う。
+// 条件表にキーは足さず、gate と dispatcher が GitHub から毎回読む。gate の判定は、読めないときを働かない repo として扱う。
+// dispatcher の回し直し（internal/issue/merge.go の guardLost）は、読めない巡を働かない repo と読まず、次の巡で聞き直す。
 
 // rulesPerPage は ruleset の規則を 1 ページで読む数。これだけ返れば、規則が切れているかもしれない（読めないとして扱う）。
 const rulesPerPage = 100
@@ -24,7 +25,7 @@ type Rules struct {
 }
 
 // ParseRules は rules/branches の応答を読む（純粋関数）。配列でない・規則の数が 1 ページの上限に届いた（切れているかもしれない）・
-// required_status_checks の規則の parameters が読めないときは誤り（呼び手は働かない repo として扱う）。
+// required_status_checks の規則の parameters が読めないときは誤り（呼び手は読めないとして扱う。ReadReserve の Read が偽）。
 func ParseRules(b []byte) (Rules, error) {
 	var rules []struct {
 		Type       string          `json:"type"`
@@ -75,46 +76,67 @@ func ReserveUpdate(r Rules, merge string) (works bool, why string) {
 	return true, ""
 }
 
-// ReadReserveUpdate は、repo slug（owner/repo）の既定の branch の ruleset を GitHub から読み、仕組みが働く repo かを返す。
-// 読めない（権限・404・形が違う）ときは働かない repo として false と理由を返す（ADR-0068 決めたこと 4）。誤りを返すのは gh の上限
-// （rate limit）だけで、呼び手は判定せずに次の巡で読み直す（上限の間に働かない repo と読んで担当へ差し戻さない）。
+// Reserve は、仕組みが働く repo かを GitHub から読んだ結果。
+type Reserve struct {
+	Works    bool     // 仕組みが働く repo
+	Read     bool     // 既定の branch と ruleset の規則を読めた。偽なら Works も偽で、Why は読めない理由
+	Why      string   // 働かないときの理由の 1 行
+	Required []string // 必須の check の名前（読めたときだけ）
+}
+
+// ReadReserve は、repo slug（owner/repo）の既定の branch の ruleset を GitHub から読み、仕組みが働く repo かを返す。
+// 読めない（権限・404・形が違う・規則が 1 ページの上限に届いた）ときは Read が偽の結果を返す（誤りではない）。誤りを返すのは
+// gh の上限（rate limit）だけで、呼び手は判定せずに次の巡で読み直す（上限の間に働かない repo と読んで担当へ差し戻さない）。
+func ReadReserve(slug, branch, merge string) (Reserve, error) {
+	b, err := gh("api", "repos/"+slug+"/rules/branches/"+url.PathEscape(branch)+fmt.Sprintf("?per_page=%d", rulesPerPage))
+	if err != nil {
+		if RateLimited(err) {
+			return Reserve{}, err
+		}
+		return Reserve{Why: "ruleset が読めない: " + firstLine(err.Error())}, nil
+	}
+	r, err := ParseRules(b)
+	if err != nil {
+		return Reserve{Why: err.Error()}, nil
+	}
+	works, why := ReserveUpdate(r, merge)
+	return Reserve{Works: works, Read: true, Why: why, Required: r.Required}, nil
+}
+
+// RepoReserve は、既定の branch の名前を GitHub から読んでから ReadReserve する（既定の branch をまだ読んでいない呼び手。
+// dispatcher の回し直しと andon issue impact）。既定の branch が読めないときも Read が偽の結果を返す。
+func RepoReserve(slug, merge string) (Reserve, error) {
+	b, err := gh("api", "repos/"+slug, "--jq", ".default_branch")
+	if err != nil {
+		if RateLimited(err) {
+			return Reserve{}, err
+		}
+		return Reserve{Why: "既定の branch が読めない: " + firstLine(err.Error())}, nil
+	}
+	branch := strings.TrimSpace(string(b))
+	if branch == "" {
+		return Reserve{Why: "既定の branch が読めない"}, nil
+	}
+	return ReadReserve(slug, branch, merge)
+}
+
+// ReadReserveUpdate は ReadReserve の、読めないときを働かない repo として false と理由で返す形（gate の判定。ADR-0068 決めたこと 4）。
 func ReadReserveUpdate(slug, branch, merge string) (bool, string, error) {
-	works, why, _, err := ReadReserveRules(slug, branch, merge)
-	return works, why, err
+	r, err := ReadReserve(slug, branch, merge)
+	return r.Works, r.Why, err
 }
 
 // ReadReserveRules は ReadReserveUpdate に、必須の check の名前を足して返す（列が既定の branch の先頭の checks を読む。ADR-0068 決めたこと 7）。
 func ReadReserveRules(slug, branch, merge string) (bool, string, []string, error) {
-	b, err := gh("api", "repos/"+slug+"/rules/branches/"+url.PathEscape(branch)+fmt.Sprintf("?per_page=%d", rulesPerPage))
-	if err != nil {
-		if RateLimited(err) {
-			return false, "", nil, err
-		}
-		return false, "ruleset が読めない: " + firstLine(err.Error()), nil, nil
-	}
-	r, err := ParseRules(b)
-	if err != nil {
-		return false, err.Error(), nil, nil
-	}
-	works, why := ReserveUpdate(r, merge)
-	return works, why, r.Required, nil
+	r, err := ReadReserve(slug, branch, merge)
+	return r.Works, r.Why, r.Required, err
 }
 
-// RepoReserveUpdate は、既定の branch の名前を GitHub から読んでから ReadReserveUpdate する（既定の branch をまだ読んでいない呼び手。
-// dispatcher の回し直しと andon issue impact）。既定の branch が読めないときも働かない repo として扱う。
+// RepoReserveUpdate は RepoReserve の、読めないときを働かない repo として false と理由で返す形（andon issue impact の reserve_update）。
+// 読めないことと働かないことを分けたい呼び手（dispatcher の回し直し）は RepoReserve を読む。
 func RepoReserveUpdate(slug, merge string) (bool, string, error) {
-	b, err := gh("api", "repos/"+slug, "--jq", ".default_branch")
-	if err != nil {
-		if RateLimited(err) {
-			return false, "", err
-		}
-		return false, "既定の branch が読めない: " + firstLine(err.Error()), nil
-	}
-	branch := strings.TrimSpace(string(b))
-	if branch == "" {
-		return false, "既定の branch が読めない", nil
-	}
-	return ReadReserveUpdate(slug, branch, merge)
+	r, err := RepoReserve(slug, merge)
+	return r.Works, r.Why, err
 }
 
 // RateLimited は gh の誤りが上限（rate limit）によるものか。

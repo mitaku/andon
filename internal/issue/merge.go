@@ -445,8 +445,9 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 // guardLost は、仕組みが働く repo として古い base を見ずに通した判定（approve・needs_human。記録に reserve_update）の
 // あとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて
 // true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。gate が古い base を今の守りで見る）。
-// GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけで、ruleset が読めなければ働かない repo と読む。gh の上限のときと、
-// PR が open でない（マージされた・閉じた）ときは回し直さない。
+// GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけ。既定の branch か ruleset が読めない（権限・404・形が違う）巡は、
+// 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。gh の上限のときと、PR が open でない（マージされた・閉じた）ときも
+// 回し直さない。
 func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool) bool {
 	if !due || (w.Decision != "approve" && w.Decision != "needs_human") || w.Merged != "" || !contract.IsSHA(w.Sha) {
 		return false
@@ -466,15 +467,19 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 		res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（条件表が読めない。次に聞く巡で聞き直す）: %v", c.id, err))
 		return false
 	}
-	works, why, err := gate.RepoReserveUpdate(owner+"/"+name, table.Repos[repo].Merge)
+	rs, err := gate.RepoReserve(owner+"/"+name, table.Repos[repo].Merge)
 	if err != nil {
 		res.State = "rate-limited"
 		res.Log = append(res.Log, fmt.Sprintf("%s の ruleset が読めない（次に聞く巡で聞き直す）: %v", c.id, err))
 		return false
 	}
-	if works {
+	if !RulesetLost(rs) {
+		if !rs.Read {
+			res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（%s。働かない repo に変わったと読まず、次に聞く巡で聞き直す）", c.id, rs.Why))
+		}
 		return false
 	}
+	why := rs.Why
 	// open でない PR（オーナーがマージした・閉じた）は回し直さない。片付けの道（settle）に任せ、担当に直しを送らない
 	// （headMoved と同じく、回し直すのは open の PR だけ）
 	open, err := c.prOpen(rep)
@@ -492,6 +497,13 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 		c.id, w.Decision, aheadText(g.BaseAhead), why))
 	c.closeGateQuestions(fmt.Sprintf("repo が仕組みの働かない repo に変わった（%s）。gate が古い base を見て回し直す", why), res)
 	return true
+}
+
+// RulesetLost は、GitHub から読んだ結果 rs から、repo が仕組みの働かない repo に変わったと読むか（純粋関数。guardLost）。
+// 既定の branch と ruleset を読めて（Read）働かないときだけ真。読めない（権限・404・形が違う）巡は偽で、回し直さずに次に聞く巡で
+// 聞き直す（読みが揺れるたびに同じ head で gate を回し直さない）。
+func RulesetLost(rs gate.Reserve) bool {
+	return rs.Read && !rs.Works
 }
 
 // ReserveGuarded は、gate の記録 g が、仕組みが働く repo として古い base を見ずに決めたものか（純粋関数）。
