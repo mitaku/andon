@@ -2915,7 +2915,7 @@ if [ "\$1 \$2" = "triage apply" ]; then
     echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
   elif [ "\$rc" != 0 ] && [ "$1" = elem ] && grep -qF 'is not a mapping' "$c/guard/err"; then
     echo "andon triage: オーナーの課題を足したが問いを置けなかった" >&2
-  elif [ "\$rc" != 0 ] && [ "$1" = rec ] && grep -qF 'の問いを読めない（' "$c/guard/err"; then
+  elif [ "\$rc" != 0 ] && [ "$1" = rec ] && grep -qE 'の問いを読めない（|の問いの要素を kanban ask が断る' "$c/guard/err"; then
     cat "$c/guard/err" >&2
     mkdir -p "\$KANBAN_ROOT/kanban/library/triage" && echo '{}' >"\$KANBAN_ROOT/kanban/library/triage/guard-\$3-\$RANDOM.json"
   else

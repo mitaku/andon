@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -453,6 +454,7 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 	if err := json.Unmarshal([]byte(out), &issues); err != nil {
 		return fail("kanban を読めない")
 	}
+	var lint []string
 	for _, t := range issues {
 		key, ok := titles[t.Title]
 		if !ok || t.Status == "done" {
@@ -474,13 +476,39 @@ func (l *ledger) checkOwnerTitles(items []item) error {
 		if show.Broken != "" {
 			return fail("同じ問いのオーナーの課題 %s の問いを読めない（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, show.Broken, key)
 		}
-		// n の無い要素や status の壊れた要素も、mapping なら kanban show は questions に入れて返すので、ここで断る。kanban lint が
-		// 問いの要素に出す問題は、どれも questionsBroken かこの questions に現れる（TestCheckOwnerTitlesCoversLintEntryProblems）。
 		if len(show.Questions) > 0 {
 			return fail("同じ問いのオーナーの課題 %s がもう問いを持っている（その課題を仕分けるか、question を変える）: %s", t.ID, key)
 		}
+		// 今の kanban show では、kanban lint が問いの要素に出す問題は、どれも上の questionsBroken か questions に現れるので、ここには
+		// 届かない（TestCheckOwnerTitlesCoversLintEntryProblems）。届くのは、mapping でない要素を飛ばして questions を空で返し、
+		// questionsBroken を出さない前のバージョンの kanban show と組んだときである。image/apply-main.sh は andon の置き場を
+		// 入れ替えてから kanban を入れ替えるので、その間に新しい andon と前のバージョンの kanban が組む。その組でも、kanban ask が
+		// 断る要素を問い 0 件と読まないよう、lint で見る。
+		if lint == nil {
+			if lint, err = l.lintProblems(); err != nil {
+				return err
+			}
+		}
+		if i := slices.IndexFunc(lint, func(p string) bool { return strings.HasPrefix(p, t.ID+": questions.yaml entry ") }); i >= 0 {
+			return fail("同じ問いのオーナーの課題 %s の問いの要素を kanban ask が断る（%s。その課題の問いの置き場を直すか、question を変える）: %s", t.ID, lint[i], key)
+		}
 	}
 	return nil
+}
+
+// lintProblems は kanban lint --json の problems を返す。lint は問題があると終了コード 1 で終わるので、出力が読めれば通す。
+func (l *ledger) lintProblems() ([]string, error) {
+	c := exec.Command(l.cli, "lint", "--json")
+	c.Env = append(os.Environ(), "KANBAN_ROOT="+l.root)
+	c.Stderr = os.Stderr
+	out, _ := c.Output() // 終了コード 1 でも出力を読む。読めなければ下で断る
+	var v struct {
+		Problems []string `json:"problems"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil || v.Problems == nil {
+		return nil, fail("kanban を読めない（kanban lint --json）")
+	}
+	return v.Problems, nil
 }
 
 func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int) (string, []string, error) {

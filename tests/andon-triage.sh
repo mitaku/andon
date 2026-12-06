@@ -768,7 +768,7 @@ for broken in 'a: b' ':' '- x' '- [a]' '- ~'; do
 done
 echo 'ok apply: a decision whose same-title owner issue has unreadable questions is refused before any write'
 # 問いの置き場が一覧として読めて要素がどれも mapping でも、kanban ask が断る要素（n が無い）があれば、kanban show は
-# その要素を questions に入れて返す。問いがもうあると読んで、当てる前に断る。
+# その要素を questions に入れて返す。問いがもうあると読んで、当てる前に断る（lint で見る道は internal/triage の Go の検査が見る）。
 for entry in '- {text: q}'; do
   printf '%s\n' "$entry" > "kanban/issues/$bare/questions.yaml"
   kanban show "$bare" --json | jq -e '(.questionsBroken==null) and (.questions|length==1)' >/dev/null || die "kanban show の形が想定と違う（$entry）: $bare"
