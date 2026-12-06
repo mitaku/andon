@@ -52,6 +52,8 @@
 | 起動の口を足すときは、Go の検査が `hc` の呼び出しの並びを固定しているので、`hc` を余分に呼ぶと `internal/issue`・`chiefengineer`・`chiefofstaff` の検査が落ちる。 | `go test ./...`。`internal/issue` などの検査が `hc` の呼び出しの並びを固定している。 |
 | `tests/schema.sh` に新しい schema を足すときは、`schema_of`・`expected`・`$id`・必須の表・`NESTED`・3b の値・`LOOSE`・`EMIT` の8か所を触る。 | `tests/schema.sh`。`schema/` の顔ぶれと `expected`、`$id` のバージョンを突き合わせるので、触り忘れの一部で落ちる。 |
 | `\|` で割る表（`IFS='\|'` で読むもの）は、表ごとに `\|` を書ける欄が違うので、足す前に表の上の注釈と `read` の行で読み方を確かめる。`tests/schema.sh` の 3b の表は式を最後の `\|` の手前までとして読むので、jq の式の中の `\|` はそのまま書いてよい。`LOOSE`・`NESTED` などの前の欄から順に割る表は、jq の式に `\|` を書かず、`+=` や `del()` で書く。 | `tests/schema.sh`。式が割れて 3b や `LOOSE` の検査が落ちることがある。割れても落ちるとは限らず、書き方は見ない。 |
+| jq の正規表現（`test`・`capture`・`sub` など）の `$` は、文字列の末尾の改行の手前でも当たる（`"ab\n" \| test("^ab$")` は true）。文字列全体を固定するなら `^`・`$` でなく `\A` と `\z` を使う（jq の文字列の中では `"\\A[0-9a-f]{40}\\z"` と書く。手本は `.claude/skills/verify-andon/scripts/journeys/gate.sh` の `rcheck` の head の照らし）。 | 無し。書き方の決まりで、見るものが無い。 |
+| jq で `$par \| has(.c)` と書くと、`.c` は今の入力でなく pipe の左の `$par` から読まれる（`until` の条件のように、今の入力の欄を `$par` に照らすとき）。今の入力の欄は `.c as $c \| $par \| has($c)` と先に束ねてから照らす。 | 無し。書き方の決まりで、見るものが無い。 |
 | dispatcher の控え（State）の項目を足す・消す・別の記録に移すときは、`cmd/kanban/dispatcherstate.go` の写しと `process/states/` の record か positions も揃える。 | `go test ./...` の `TestDispatcherStateShape`（`cmd/kanban/dispatcherstate_test.go`）と `TestStateFieldsInProcess`（`internal/dispatcher/process_test.go`）。 |
 | `tests/*.sh` で `kanban add` する課題には `--repo` を付ける。`kanban init --repo` の値は課題に引き継がれず、課題の repo が空になる。 | 無し。付け忘れても落ちるとは限らず、見るものが無い。 |
 | シェルの検査で文字列を比べるときは `[[ "$a" == "$b" ]]` と右辺も引用符で包む。包まないと右辺が glob に読まれて、違う文字列が一致したり、一致すべきものが落ちたりする。 | 無し。書き方の決まりで、見るものが無い。 |
