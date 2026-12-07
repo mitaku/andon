@@ -287,9 +287,9 @@ func TestSummary(t *testing.T) {
 	}
 	items = append(items, item{"key": "demo:T-6:person:" + strings.Repeat("0", 40), "decision": "person", "reason": "r",
 		"question": "実機で確かめる（今週中）", "only_owner": "実機はオーナーの手元にだけある", "created_issue": "T-20"})
-	got := summary("demo", "2026-01-02", "ゴール", items, nil)
+	got := summary("demo", "2026-01-02", "ゴール", items, nil, 12, 9)
 	want := "線引きを見直す\n\n# トリアージ demo 2026-01-02（ゴール: ゴール）\n" +
-		"閉じた 2 ・ 直す 1（うち束ね 0） ・ オーナーへ 5（判断 4・手作業 1・unsure 4） ・ 次回 1 ・ 読めない 1\n" +
+		"閉じた 2 ・ 直す 1（うち束ね 0） ・ オーナーへ 5（判断 4・手作業 1・unsure 4） ・ 次回 1 ・ 読めない 1 ・ 集めに出ていた 12 ・ 未処理 9\n" +
 		"\n## 閉じた（判断の閉じと課題の閉じ。Chief of Staff が読んだ）\n| 出どころ | 項目 | 閉じ方 | 理由 |\n|---|---|---|---|\n" +
 		"| demo:T-4:remember:0000000000000000000000000000000000000004 | 学び | one-off | その場限り |\n" +
 		"\n## 閉じた（根拠の閉じ）\n| 出どころ | 項目 | 閉じ方 | 理由 |\n|---|---|---|---|\n" +
@@ -311,15 +311,15 @@ func TestSummary(t *testing.T) {
 		t.Errorf("覆したものが無いのに覆した表がある:\n%s", got)
 	}
 	items[2]["overturned"] = obj{"closing": "one-off", "reason": "前の理由"}
-	if got := summary("demo", "d", "g", items, nil); !strings.Contains(got, "| "+k2+" | "+k2+" | one-off: 前の理由 | fix |\n") {
+	if got := summary("demo", "d", "g", items, nil, 0, 0); !strings.Contains(got, "| "+k2+" | "+k2+" | one-off: 前の理由 | fix |\n") {
 		t.Errorf("覆した表が無い:\n%s", got)
 	}
-	if s := summary("demo", "d", "g", nil, nil); !strings.HasPrefix(s, "\n# トリアージ") {
+	if s := summary("demo", "d", "g", nil, nil, 0, 0); !strings.HasPrefix(s, "\n# トリアージ") {
 		t.Errorf("unsure が無ければ先頭は空行: %q", s)
 	}
 	// unsure が 3 件なら「線引きを見直す」を出さない。種類を決めた判断と手作業は数えない。
 	items[5]["unsure"] = false
-	if s := summary("demo", "d", "g", items, nil); !strings.HasPrefix(s, "\n# トリアージ") || !strings.Contains(s, "オーナーへ 5（判断 4・手作業 1・unsure 3）") {
+	if s := summary("demo", "d", "g", items, nil, 0, 0); !strings.HasPrefix(s, "\n# トリアージ") || !strings.Contains(s, "オーナーへ 5（判断 4・手作業 1・unsure 3）") {
 		t.Errorf("unsure が 3 件なら先頭は空行で、内訳は 3:\n%s", s)
 	}
 }

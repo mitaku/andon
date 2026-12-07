@@ -3132,6 +3132,43 @@ EOF
   ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
 
   scene
+  # 記録の total・unsorted を誤る andon（当てたあとの記録を式で書き換える）と、要約の数の行に 2 つの数を出さない andon（要約から消す）で、
+  # トリアージの道を回す。今の andon では tr-counts が 4 行 ok になり、真似た andon では落ちる
+  tj triage
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-counts' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-counts が 4 行 ok にならない（$jrc）: $jout"
+  mkdir -p "$c/counts"
+  cj() { # cj <記録の jq の式> <要約の sed の式>: 当てたあとの記録と要約を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/counts/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage apply" ] && [ "\${4:-}" != --dry-run ]; then
+  rc=0; "$andon" "\$@" || rc=\$?
+  for r in "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json; do
+    [ -f "\$r" ] || continue
+    jq '$1' "\$r" >"\$r.x" && mv "\$r.x" "\$r"
+    sed -i '$2' "\${r%.json}.md"
+  done
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/counts/andon"
+    sjp "$c/counts" triage
+  }
+  cj '.total += 1' 's/^//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 記録の total が items.json の項目の数でない' <<<"$jout" \
+    || die "triage: 記録の total を items.json の項目の数にしない andon で tr-counts が落ちない（照らす条件 tr-counts 1。$jrc）: $jout"
+  cj '.unsorted = .total' 's/^//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 記録の unsorted が kept を持たない項目の数でない' <<<"$jout" \
+    || die "triage: kept を持つ項目も未処理に数える andon で tr-counts が落ちない（照らす条件 tr-counts 2。$jrc）: $jout"
+  cj '.unsorted = 9999' 's/^//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 記録の数が decisions.json に書いた値のまま' <<<"$jout" \
+    || die "triage: decisions.json に書いた数を記録に残す andon で tr-counts が落ちない（照らす条件 tr-counts 3。$jrc）: $jout"
+  cj '.' 's/集めに出ていた [0-9]*.*未処理 [0-9]*$//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 要約の数の行の末尾に 2 つの数が無い' <<<"$jout" \
+    || die "triage: 要約の数の行に 2 つの数を出さない andon で tr-counts が落ちない（照らす条件 tr-counts 4。$jrc）: $jout"
+  ok "verify-andon: 記録の total・unsorted を誤るか decisions.json の値のまま残す andon と、要約に 2 つの数を出さない andon を真似ると、tr-counts は ok にならない"
+
+  scene
   # 上限を超えた理由の行に全件の数を出さない前の andon（stderr を前の文に書き換える）と、理由の行の --limit で打ち直しても
   # 全件を出さない andon（--limit が 1 でない回の items から 1 件落とす）で、トリアージの道を回す。今の andon では tr-limit が ok になる
   mkdir -p "$c/limit"
