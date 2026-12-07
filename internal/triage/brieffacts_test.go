@@ -31,6 +31,9 @@ type factsFixture struct {
 	head   string
 	keys   []string
 	report time.Time
+	dir    string                                   // 課題の repo の checkout
+	git    func(date string, args ...string) string // checkout で git を打つ（作者と commit の時刻は date）
+	write  func(name, body string)                  // checkout にファイルを書く
 }
 
 const factsRepo = "github.com/example/sample-site"
@@ -114,7 +117,7 @@ func newFactsFixture(t *testing.T, next []string) *factsFixture {
 	for _, ln := range next {
 		keys = append(keys, itemKey("sample-site", id, "next", ln))
 	}
-	return &factsFixture{l: l, repo: factsRepo, head: head, keys: keys, report: at}
+	return &factsFixture{l: l, repo: factsRepo, head: head, keys: keys, report: at, dir: dir, git: git, write: write}
 }
 
 // place は、collect の出力（commits は課題の repo の HEAD）と、keys を briefs の依頼の fix にする判定を、トリアージの課題 T-0002 に置く。
@@ -254,5 +257,104 @@ func TestApplyBriefFactsSayWhenUnchecked(t *testing.T) {
 	}
 	if want := "apply は依頼の文が名指すパスを確かめられなかった（git ls-tree: "; !strings.Contains(dry.String(), want) {
 		t.Errorf("checkout が無いとき、dry-run に %q が無い:\n%s", want, dry.String())
+	}
+}
+
+// fixOf は、出どころの key の項目を、brief の依頼の fix にする。
+func (f *factsFixture) fixOf(key, brief string) []item {
+	return []item{{"key": key, "decision": "fix", "issue": obj{"repo": f.repo, "brief": brief}}}
+}
+
+// merge の方式の repo では、直しの commit が出どころの報告より前に枝で作られ、報告より後に merge commit で既定の branch に入る。
+// 既定の branch に入った時刻（merge commit）で読み、merge commit を「より後に変わった」に並べる。タイトルが「Merge pull request #<出どころ自身の PR>」の
+// merge commit は数えない。
+func TestBriefFactsReadMergeCommitsByMergeTime(t *testing.T) {
+	f := newFactsFixture(t, []string{"- 直す"})
+	f.git("2026-12-06T07:00:00Z", "switch", "-q", "-c", "fix-b", "HEAD~3")
+	f.write("docs/c.md", "枝\n")
+	f.git("2026-12-05T09:00:00Z", "add", ".")
+	f.git("2026-12-05T09:00:00Z", "commit", "-q", "-m", "枝で c を直す")
+	f.git("2026-12-05T09:00:00Z", "switch", "-q", "-c", "own", "HEAD~1")
+	f.write("cmd/kanban/new.go", "自身\n")
+	f.git("2026-12-05T09:30:00Z", "add", ".")
+	f.git("2026-12-05T09:30:00Z", "commit", "-q", "-m", "出どころ自身の枝")
+	f.git("2026-12-06T07:00:00Z", "switch", "-q", "main")
+	f.git("2026-12-06T07:00:00Z", "merge", "-q", "--no-ff", "-m", "Merge pull request #870 from example/fix-b", "fix-b")
+	f.git("2026-12-06T07:10:00Z", "merge", "-q", "--no-ff", "-m", "Merge pull request #853 from example/own", "own")
+	head := f.git("2026-12-06T07:10:00Z", "rev-parse", "HEAD")
+	merge := f.git("2026-12-06T07:10:00Z", "rev-parse", "HEAD^1")
+	got := f.l.briefFacts(f.fixOf(f.keys[0], "docs/c.md と cmd/kanban/new.go を直す"), map[string]string{f.repo: head}, nil)[f.keys[0]]
+	want := "- 出どころ T-0004 の報告（2026-12-05T14:42:40Z）より後に変わった: docs/c.md（" + merge[:8] + " 2026-12-06 Merge pull request #870 from example/fix-b）"
+	if len(got) != 2 || got[1] != want {
+		t.Errorf("merge commit で入った直しを並べない:\ngot  %q\nwant 2 行目 %q", got, want)
+	}
+}
+
+// 出どころの報告（report.md）を読めないか、report.json が壊れているときは、後の変更を確かめられなかったと書き、ほかの事実の行は残す。
+// report.md が無く report.json だけがある出どころ（申告の項目）は、report.json を書いた時刻で読む。
+func TestBriefFactsSaySourceUnreadable(t *testing.T) {
+	brief := "cmd/kanban/start_worktree_test.go と tests/docs を直す"
+	later := "より後に変わった: cmd/kanban/start_worktree_test.go（"
+	t.Run("report.json が壊れている", func(t *testing.T) {
+		f := newFactsFixture(t, []string{"- 直す"})
+		if err := os.WriteFile(filepath.Join(f.l.dir, "issues", "T-0004", "library", "report.json"), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := f.l.briefFacts(f.fixOf(f.keys[0], brief), map[string]string{f.repo: f.head}, nil)[f.keys[0]]
+		if len(got) != 3 || got[1] != "- 無い: tests/docs" || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（出どころ T-0004 の report.json を読めない") {
+			t.Errorf("壊れた report.json を PR 無しと読んだ:\n%q", got)
+		}
+	})
+	t.Run("report.md が無く report.json がある", func(t *testing.T) {
+		f := newFactsFixture(t, []string{"- 直す"})
+		if err := os.Remove(filepath.Join(f.l.dir, "issues", "T-0004", "report.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(f.l.dir, "issues", "T-0004", "library", "report.json"), f.report, f.report); err != nil {
+			t.Fatal(err)
+		}
+		got := f.l.briefFacts(f.fixOf(f.keys[0], brief), map[string]string{f.repo: f.head}, nil)[f.keys[0]]
+		if len(got) != 3 || !strings.Contains(got[2], later) {
+			t.Errorf("report.md の無い出どころの後の変更を確かめない:\n%q", got)
+		}
+	})
+	t.Run("report.md を読めない", func(t *testing.T) {
+		f := newFactsFixture(t, []string{"- 直す"})
+		issue := filepath.Join(f.l.dir, "issues", "T-0004")
+		if err := os.Chmod(issue, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(issue, 0o755) })
+		if _, err := os.Stat(filepath.Join(issue, "report.md")); err == nil {
+			t.Skip("権限を外しても読める（root で走っている）")
+		}
+		got := f.l.briefFacts(f.fixOf(f.keys[0], brief), map[string]string{f.repo: f.head}, nil)[f.keys[0]]
+		if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（") {
+			t.Errorf("読めない report.md を報告の無い出どころと読んだ:\n%q", got)
+		}
+	})
+}
+
+// memory の出どころは、memory のファイルの時刻で読む。
+func TestBriefFactsReadMemoryTime(t *testing.T) {
+	f := newFactsFixture(t, []string{"- 直す"})
+	mem := filepath.Join(t.TempDir(), "verify-facts.md")
+	if err := os.WriteFile(mem, []byte("学び\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(mem, f.report, f.report); err != nil {
+		t.Fatal(err)
+	}
+	key := itemKey("sample-site", "verify-facts", "memory", "学び")
+	got := f.l.briefFacts(f.fixOf(key, "cmd/kanban/start_worktree_test.go を直す"), map[string]string{f.repo: f.head}, map[string]string{key: mem})[key]
+	want := "- 出どころの memory verify-facts.md（2026-12-05T14:42:40Z）より後に変わった: cmd/kanban/start_worktree_test.go（" + f.head[:8] + " 2026-12-06 比べるテストで created も伏せる (#868)）"
+	if len(got) != 2 || got[1] != want {
+		t.Errorf("memory の時刻で後の変更を読まない:\ngot  %q\nwant 2 行目 %q", got, want)
+	}
+	// 変種: memory のファイルを読めなければ、時刻が無いと読まず、確かめられなかったと書く
+	gone := map[string]string{key: filepath.Join(t.TempDir(), "verify-facts.md")}
+	got = f.l.briefFacts(f.fixOf(key, "cmd/kanban/start_worktree_test.go と tests/docs を直す"), map[string]string{f.repo: f.head}, gone)[key]
+	if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（出どころの memory verify-facts.md を読めない") {
+		t.Errorf("読めない memory を時刻の無い出どころと読んだ:\n%q", got)
 	}
 }

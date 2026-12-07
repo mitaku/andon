@@ -3528,10 +3528,10 @@ EOF
   ok "verify-andon: 記録の total・unsorted を誤るか decisions.json の値のまま残す andon と、要約の末尾か dry-run の出力に 2 つの数を出さない andon と、items の欄の無い items.json を断らない andon を真似ると、tr-counts は ok にならない"
 
   scene
-  # 足した課題の依頼書から事実の行（無い・根からは無い・より後に変わった）を 1 種類ずつ消す andon と、dry-run の出力から brief_facts を
-  # 落とす andon で、トリアージの道を回す。今の andon では tr-brief-facts が 4 行 ok になり、真似た andon では落ちる
+  # 足した課題の依頼書から事実の行を 1 種類ずつ消すか、数えない commit を足す andon と、dry-run の出力から brief_facts を落とす andon で、
+  # トリアージの道を回す。今の andon では tr-brief-facts が 9 行 ok になり、真似た andon では落ちる
   tj triage
-  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-brief-facts' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-brief-facts が 4 行 ok にならない（$jrc）: $jout"
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-brief-facts' <<<"$jout")" = 9 ] || die "triage: 今の andon で tr-brief-facts が 9 行 ok にならない（$jrc）: $jout"
   mkdir -p "$c/facts"
   bj() { # bj <依頼書の sed の式> [dry-run の出力の jq の式]: 当てたあとに kanban の依頼書を書き換え、dry-run の出力を書き換える偽の andon で、
     # トリアージの道を回す → $jrc と $jout
@@ -3561,13 +3561,32 @@ EOF
   bj '/^- 根からは無い: /d'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: 根からのパスでない名指しの依頼書に「根からは無い」の行が無い' <<<"$jout" \
     || die "triage: 根からは無いパスを依頼書に載せない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 2。$jrc）: $jout"
-  bj '/より後に変わった: /d'
+  bj '/(#868)）$/d'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: 出どころの報告より後に変えたファイルを名指した依頼書に「より後に変わった」の行が無い' <<<"$jout" \
     || die "triage: 出どころの後に変えた commit を依頼書に載せない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 3。$jrc）: $jout"
+  # 報告より前の commit も並べる andon（「より後に変わった」の行に、報告より前の commit を足す）
+  bj 's/(#868)）$/(#868)、00000000 2026-12-01 はじめ）/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: 出どころの報告より後に変えたファイルを名指した依頼書に「より後に変わった」の行が無い' <<<"$jout" \
+    || die "triage: 出どころの報告より前の commit も並べる andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 3。$jrc）: $jout"
   bj 's/^//' 'del(.brief_facts)'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: dry-run の brief_facts が、fix の key ごとに確かめた事実の行を並べない' <<<"$jout" \
     || die "triage: dry-run の出力に brief_facts を出さない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 4。$jrc）: $jout"
-  ok "verify-andon: 足した課題の依頼書に無いパス・根からは無いパス・出どころの後に変わったパスの行を載せない andon と、dry-run の出力に brief_facts を出さない andon を真似ると、tr-brief-facts は ok にならない"
+  bj '/Merge pull request #870/d'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: merge commit で入った直しを「より後に変わった」に並べない' <<<"$jout" \
+    || die "triage: merge commit で入った直しを依頼書に載せない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 5。$jrc）: $jout"
+  bj 's/(#868)）$/(#868)、00000000 2026-12-05 出どころ自身の直し (#853)）/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: 出どころ自身の PR の commit を「より後に変わった」に並べた' <<<"$jout" \
+    || die "triage: 出どころ自身の PR の commit も並べる andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 6。$jrc）: $jout"
+  bj '/確かめられなかった（collect の記録に/d'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: collect の記録に main の無い repo の依頼書に、確かめられなかった行が無い' <<<"$jout" \
+    || die "triage: main の無い repo で確かめられなかったと書かない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 7。$jrc）: $jout"
+  bj '/^- 出どころより後の変更は確かめられなかった/d'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: report.json の壊れた出どころの依頼書に、後の変更を確かめられなかった行が無い' <<<"$jout" \
+    || die "triage: 読めない出どころで確かめられなかったと書かない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 8。$jrc）: $jout"
+  bj '/^- 出どころの memory /d'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: memory の出どころの依頼書に「より後に変わった」の行が無い' <<<"$jout" \
+    || die "triage: memory の時刻で後の変更を読まない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 9。$jrc）: $jout"
+  ok "verify-andon: 足した課題の依頼書に事実の行を載せないか数えない commit を並べる andon と、dry-run の出力に brief_facts を出さない andon を真似ると、tr-brief-facts は ok にならない"
 
   scene
   # 上限を超えた理由の行に全件の数を出さない前の andon（stderr を前の文に書き換える）と、理由の行の --limit で打ち直しても

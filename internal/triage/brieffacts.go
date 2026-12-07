@@ -1,7 +1,9 @@
 package triage
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -85,47 +87,62 @@ func readTree(dir, commit string) (repoTree, error) {
 }
 
 // sourceTime は、出どころの項目が書かれた時刻と、その言い方と、出どころの課題自身の PR の番号（無ければ 0）を返す。
-// kanban の課題の行は報告（report.md）を最後に書いた時刻、memory はファイルの時刻。時刻が無い出どころ（担当の無い
-// 課題・オーナーの判断待ち・信号）は、ゼロの時刻を返し、あとの commit を照らさない。
-func (l *ledger) sourceTime(it item, memoryPath map[string]string) (time.Time, string, int) {
+// kanban の課題の行は報告（report.md）を最後に書いた時刻で、report.md が無く report.json だけがある出どころ（申告の項目）は
+// report.json を書いた時刻、memory はファイルの時刻。時刻が無い出どころ（担当の無い課題・オーナーの判断待ち・信号・どちらの報告も
+// 無い課題）は、ゼロの時刻を返し、あとの commit を照らさない。報告か report.json か memory が在るのに読めなければ誤りを返す
+// （読めないことを「時刻が無い」「PR が無い」と読まない）。
+func (l *ledger) sourceTime(it item, memoryPath map[string]string) (time.Time, string, int, error) {
 	from := it.keyPart(1)
 	switch it.keyPart(2) {
 	case "signal", "issue", "person":
-		return time.Time{}, "", 0
+		return time.Time{}, "", 0, nil
 	case "memory":
 		p := memoryPath[it.key()]
 		if p == "" {
-			return time.Time{}, "", 0
+			return time.Time{}, "", 0, nil
 		}
 		st, err := os.Stat(p)
 		if err != nil {
-			return time.Time{}, "", 0
+			return time.Time{}, "", 0, fmt.Errorf("出どころの memory %s を読めない: %v", filepath.Base(p), err)
 		}
 		at := st.ModTime().UTC()
-		return at, fmt.Sprintf("出どころの memory %s（%s）", filepath.Base(p), at.Format(time.RFC3339)), 0
+		return at, fmt.Sprintf("出どころの memory %s（%s）", filepath.Base(p), at.Format(time.RFC3339)), 0, nil
 	}
 	if !idRe.MatchString(from) {
-		return time.Time{}, "", 0
+		return time.Time{}, "", 0, nil
 	}
-	st, err := os.Stat(filepath.Join(l.dir, "issues", from, "report.md"))
+	report, js := filepath.Join(l.dir, "issues", from, "report.md"), filepath.Join(l.dir, "issues", from, "library", "report.json")
+	st, err := os.Stat(report)
+	if errors.Is(err, fs.ErrNotExist) {
+		st, err = os.Stat(js)
+		if errors.Is(err, fs.ErrNotExist) {
+			return time.Time{}, "", 0, nil
+		}
+	}
 	if err != nil {
-		return time.Time{}, "", 0
+		return time.Time{}, "", 0, fmt.Errorf("出どころ %s の報告を読めない: %v", from, err)
 	}
 	at := st.ModTime().UTC()
 	pr := 0
 	// 出どころの課題自身の PR は、報告のあとにマージされて名指したファイルを変えるのがふつうなので数えない
-	if r, err := contract.ReadReport(filepath.Join(l.dir, "issues", from, "library", "report.json")); err == nil {
+	r, err := contract.ReadReport(js)
+	switch {
+	case err == nil:
 		if _, _, n, ok := contract.ParsePR(r.PR); ok {
 			pr, _ = strconv.Atoi(n) // ParsePR が数字だけを切り出すので読めないことは無い
 		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return time.Time{}, "", 0, fmt.Errorf("出どころ %s の report.json を読めない（出どころ自身の PR を見分けられない）: %v", from, err)
 	}
-	return at, fmt.Sprintf("出どころ %s の報告（%s）", from, at.Format(time.RFC3339)), pr
+	return at, fmt.Sprintf("出どころ %s の報告（%s）", from, at.Format(time.RFC3339)), pr, nil
 }
 
-// laterCommits は、commit から辿れる commit のうち、since より後に作られ、paths のどれかを変えたものを、パスごとに
-// 「<短い hash> <日付> <タイトル>」の行で返す。タイトルの末尾が (#skipPR) の commit（出どころの課題自身の PR）は数えない。
+// laterCommits は、commit から既定の branch を最初の親で辿り、since より後に既定の branch に入り、paths のどれかを変えた commit を、
+// パスごとに「<短い hash> <日付> <タイトル>」の行で返す。merge commit は最初の親との差で読む（merge の方式の repo では、
+// 枝の commit が出どころより前に作られても、既定の branch に入った merge commit の時刻で数える）。
+// タイトルの末尾が (#skipPR) か、先頭が「Merge pull request #skipPR 」の commit（出どころの課題自身の PR）は数えない。
 func laterCommits(dir, commit string, since time.Time, skipPR int, paths []string) (map[string][]string, error) {
-	args := append([]string{"log", "--no-renames", "--name-only", "--format=%x1e%H%x1f%cI%x1f%s",
+	args := append([]string{"log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "--format=%x1e%H%x1f%cI%x1f%s",
 		"--since=" + since.UTC().Format(time.RFC3339), commit, "--"}, paths...)
 	out, err := gitIn(dir, args...)
 	if err != nil {
@@ -142,7 +159,7 @@ func laterCommits(dir, commit string, since time.Time, skipPR int, paths []strin
 		if err != nil || !at.After(since) {
 			continue
 		}
-		if skipPR > 0 && strings.HasSuffix(head[2], fmt.Sprintf("(#%d)", skipPR)) {
+		if skipPR > 0 && (strings.HasSuffix(head[2], fmt.Sprintf("(#%d)", skipPR)) || strings.HasPrefix(head[2], fmt.Sprintf("Merge pull request #%d ", skipPR))) {
 			continue
 		}
 		line := head[0][:min(8, len(head[0]))] + " " + at.Format("2006-01-02") + " " + head[2]
@@ -219,22 +236,24 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 				}
 			}
 		}
-		if at, label, pr := l.sourceTime(it, memoryPath); !at.IsZero() && len(present) > 0 {
-			later, err := laterCommits(dir, commit, at, pr, present)
-			if err != nil {
-				cant(visible(err.Error()))
+		// 後の変更を確かめられないときは、そのことを 1 行で書き、ほかの事実の行は残す
+		at, label, pr, err := l.sourceTime(it, memoryPath)
+		var later map[string][]string
+		if err == nil && !at.IsZero() && len(present) > 0 {
+			later, err = laterCommits(dir, commit, at, pr, present)
+		}
+		if err != nil {
+			lines = append(lines, "- 出どころより後の変更は確かめられなかった（"+visible(err.Error())+"）")
+		}
+		for _, p := range present {
+			cs := later[p]
+			if len(cs) == 0 {
 				continue
 			}
-			for _, p := range present {
-				cs := later[p]
-				if len(cs) == 0 {
-					continue
-				}
-				if len(cs) > briefFactsShown {
-					cs = append(cs[:briefFactsShown], fmt.Sprintf("ほか %d 件", len(cs)-briefFactsShown))
-				}
-				lines = append(lines, "- "+label+"より後に変わった: "+p+"（"+strings.Join(cs, "、")+"）")
+			if len(cs) > briefFactsShown {
+				cs = append(cs[:briefFactsShown], fmt.Sprintf("ほか %d 件", len(cs)-briefFactsShown))
 			}
+			lines = append(lines, "- "+label+"より後に変わった: "+p+"（"+strings.Join(cs, "、")+"）")
 		}
 		if len(lines) > 0 {
 			head := fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, commit[:min(12, len(commit))])

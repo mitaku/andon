@@ -473,70 +473,117 @@ qline=$(grep -o '仕分けていない項目 [0-9]* 件' "$tmp/step.out" | sed -
   || fail "tr-idle-quiet: 空きのトリアージを撃った回の数え（${qline:-撃っていない}）が、仕分けていない項目 50 件でない"
 
 # tr-brief-facts: apply は、fix が切る依頼書の文が名指すパスを、collect が取った課題の repo の既定の branch の commit で確かめ、
-# 無いパス・根からは無いパス・出どころの報告より後に変えた commit のあるパスを、足した課題の依頼書と dry-run の brief_facts に載せる。
+# 無いパス・根からは無いパス・出どころより後に既定の branch で変わったパスを、足した課題の依頼書と dry-run の brief_facts に載せる。
+# 出どころの時刻は、課題の行なら報告を最後に書いた時刻、memory ならファイルの時刻。merge commit は既定の branch に入った時刻で数え、
+# 出どころ自身の PR（report.json の pr）は数えない。確かめられないときはそう書く。
 # 課題の repo の checkout は一時の GHQ_ROOT に置き、origin は手元の bare の写し（collect の fetch が外へ出ない）。既定の branch は trunk
-# （main と決め打ちしない）。出どころの報告の時刻は、報告を書いたあとに 2026-12-05T14:42:40Z へ戻す。kanban は $tmp/facts（接頭字 F）
+# （main と決め打ちしない）。出どころの報告と memory の時刻は、書いたあとに 2026-12-05T14:42:40Z へ戻す。kanban は $tmp/facts（接頭字 F）
 export GHQ_ROOT=$tmp/ghq
-frepo=github.com/example/sample-site
-fco=$GHQ_ROOT/$frepo
+frepo=github.com/example/sample-site fother=github.com/example/other-site
+fco=$GHQ_ROOT/$frepo fat=2026-12-05T14:42:40Z
 fgit() { GIT_AUTHOR_DATE=$1 GIT_COMMITTER_DATE=$1 git -C "$fco" "${@:2}"; }
 fbase=(tests/words.sh cmd/kanban/start_worktree_test.go .claude/skills/verify-andon/features/README.md docs/a.md)
+# 報告より前に枝で作り、報告より後に merge commit で入る直し（docs/c.md）と、報告より後の出どころ自身の PR（#853）と、ほかの PR（#868）
 mkdir -p "$fco" && git init -q -b trunk "$fco" \
   && for f in "${fbase[@]}"; do mkdir -p "$fco/$(dirname "$f")" && echo 1 >"$fco/$f"; done \
   && fgit 2026-12-01T00:00:00Z add . && fgit 2026-12-01T00:00:00Z commit -qm はじめ \
+  && fgit 2026-12-04T00:00:00Z switch -q -c fix-c && echo 1 >"$fco/docs/c.md" && fgit 2026-12-04T00:00:00Z add . \
+  && fgit 2026-12-04T00:00:00Z commit -qm '枝で c を足す' && fgit 2026-12-04T00:00:00Z switch -q trunk \
+  && echo 2 >"$fco/docs/a.md" && fgit 2026-12-05T20:00:00Z commit -qam '出どころ自身の直し (#853)' \
   && echo 2 >"$fco/cmd/kanban/start_worktree_test.go" && fgit 2026-12-06T06:15:14Z commit -qam '比べるテストを直す (#868)' \
+  && f868=$(git -C "$fco" rev-parse HEAD) \
+  && fgit 2026-12-06T08:00:00Z merge -q --no-ff -m 'Merge pull request #870 from example/fix-c' fix-c \
   && git clone -q --bare "$fco" "$tmp/facts-origin.git" && git -C "$fco" remote add origin "$tmp/facts-origin.git" \
   || fail "tr-brief-facts: 課題の repo の checkout を作れない"
 fhead=$(git -C "$fco" rev-parse HEAD)
 fk() { KANBAN_ROOT=$tmp/facts "$kanban" "$@"; }
-fk init --root "$tmp/facts" --prefix F --repo "$frepo" >/dev/null && HC_TERMINAL_ID=tc fk config set chief_of_staff=tc >/dev/null \
+fk init --root "$tmp/facts" --prefix F --repo "$frepo" --repo "$fother" >/dev/null && HC_TERMINAL_ID=tc fk config set chief_of_staff=tc >/dev/null \
   || fail "tr-brief-facts: kanban を作れない"
+# 出どころ fw は report.json の pr に自身の PR（#853）を持つ。fw2 は report.json が壊れていて、自身の PR を見分けられない
 fw=$(fk add "$run の出どころ" --repo "$frepo" --profile claude)
-printf '## Report\n直した\n## Next\n- 無い検査を通す\n- 手引きに足す\n- 揺れるテストを直す\n' | fk report "$fw" >/dev/null
-fk done "$fw" >/dev/null
-touch -d 2026-12-05T14:42:40Z "$tmp/facts/kanban/issues/$fw/report.md" || fail "tr-brief-facts: 出どころの報告の時刻を戻せない"
+fw2=$(fk add "$run の report.json の壊れた出どころ" --repo "$frepo" --profile claude)
+printf '## Report\n直した\n## Next\n- 無い検査を通す\n- 手引きに足す\n- 揺れるテストを直す\n- 別の repo を直す\n' | fk report "$fw" >/dev/null
+printf '## Report\n直した\n## Next\n- 壊れた報告の頼み\n' | fk report "$fw2" >/dev/null
+for i in "$fw" "$fw2"; do fk done "$i" >/dev/null; mkdir -p "$tmp/facts/kanban/issues/$i/library"; done
+printf '{"commit":"%s","pr":"https://github.com/example/sample-site/pull/853"}\n' "$fhead" >"$tmp/facts/kanban/issues/$fw/library/report.json"
+printf '{\n' >"$tmp/facts/kanban/issues/$fw2/library/report.json"
+touch -d "$fat" "$tmp/facts/kanban/issues/$fw/report.md" "$tmp/facts/kanban/issues/$fw2/report.md" || fail "tr-brief-facts: 出どころの報告の時刻を戻せない"
+# memory の出どころ。時刻を戻し、collect の項目の from（verify-facts）で引く
+printf '%s の依頼書の学び\n' "$run" >"$mem/verify-facts.md" && touch -d "$fat" "$mem/verify-facts.md" || fail "tr-brief-facts: memory を置けない"
 ft=$(fk add "$run の依頼書を確かめるトリアージ" --profile claude)
 flib=$tmp/facts/kanban/issues/$ft/library
 mkdir -p "$flib"
 step "tr-brief-facts: andon triage collect を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage collect --limit 1000
 cp "$tmp/step.out" "$flib/items.json"
-fb1="出どころ: $fw の Next。tests/words.sh と tests/docs を通す。"
-fb2="出どころ: $fw の Next。手引き（features/README.md の偽の command を置く節）に1行足す。"
-fb3="出どころ: $fw の Next。cmd/kanban/start_worktree_test.go の揺れを直す。"
-jq --arg f "$fw" --arg r "$frepo" --arg b1 "$fb1" --arg b2 "$fb2" --arg b3 "$fb3" '
-  def it($t): first(.items[] | select(.from == $f and .kind == "next" and .text == $t));
-  def fix($t; $n; $b): it($t) | {key, commit, decision: "fix", reason: "直せる", issue: {title: "依頼書の確かめ \($n)", repo: $r, profile: "claude", review: "off", brief: $b}};
-  {goal: "検証", collected: "2026-12-07T00:00:00Z", items: [fix("- 無い検査を通す"; 1; $b1), fix("- 手引きに足す"; 2; $b2), fix("- 揺れるテストを直す"; 3; $b3)]}' \
-  "$flib/items.json" >"$flib/decisions.json" 2>/dev/null || fail "tr-brief-facts: collect の項目から判定を作れない"
-fkeys=($(jq -r '.items[].key' "$flib/decisions.json" 2>/dev/null))
+fb=("出どころ: $fw の Next。tests/words.sh と tests/docs を通す。"
+  "出どころ: $fw の Next。手引き（features/README.md の偽の command を置く節）に1行足す。"
+  "出どころ: $fw の Next。cmd/kanban/start_worktree_test.go の揺れを直す。docs/a.md と docs/c.md も見る。"
+  "出どころ: $fw の Next。別の repo の tests/docs を通す。"
+  "出どころ: $fw2 の Next。cmd/kanban/start_worktree_test.go を直し、tests/docs を通す。"
+  "出どころ: memory。cmd/kanban/start_worktree_test.go を直す。")
+jq --arg f "$fw" --arg f2 "$fw2" --arg r "$frepo" --arg o "$fother" --args '
+  def it($from; $kind; $t): first(.items[] | select(.from == $from and .kind == $kind and ($t == "" or .text == $t)));
+  def fix($i; $repo): {decision: "fix", reason: "直せる", issue: {title: "依頼書の確かめ \($i + 1)", repo: $repo, profile: "claude", review: "off", brief: $ARGS.positional[$i]}};
+  {goal: "検証", collected: "2026-12-07T00:00:00Z", items: [
+    (it($f; "next"; "- 無い検査を通す") | {key, commit}) + fix(0; $r),
+    (it($f; "next"; "- 手引きに足す") | {key, commit}) + fix(1; $r),
+    (it($f; "next"; "- 揺れるテストを直す") | {key, commit}) + fix(2; $r),
+    (it($f; "next"; "- 別の repo を直す") | {key, commit}) + fix(3; $o),
+    (it($f2; "next"; "- 壊れた報告の頼み") | {key, commit}) + fix(4; $r),
+    (it("verify-facts"; "memory"; "") | {key}) + fix(5; $r)]}' "${fb[@]}" \
+  <"$flib/items.json" >"$flib/decisions.json" 2>/dev/null || fail "tr-brief-facts: collect の項目から判定を作れない"
+fkeys=($(jq -r '.items[] | .key // "無い"' "$flib/decisions.json" 2>/dev/null))
+fhd="apply が $frepo の既定の branch（${fhead:0:12}）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:"
 fl1='- 無い: tests/docs'
 fl2='- 根からは無い: features/README.md（同じ名前で終わるパス: .claude/skills/verify-andon/features/README.md）'
-fl3="- 出どころ $fw の報告（2026-12-05T14:42:40Z）より後に変わった: cmd/kanban/start_worktree_test.go（${fhead:0:8} 2026-12-06 比べるテストを直す (#868)）"
-step "tr-brief-facts: Chief of Staff（tc）が andon triage apply --dry-run を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft" --dry-run
+fl3="- 出どころ $fw の報告（$fat）より後に変わった: cmd/kanban/start_worktree_test.go（${f868:0:8} 2026-12-06 比べるテストを直す (#868)）"
+fl5="- 出どころ $fw の報告（$fat）より後に変わった: docs/c.md（${fhead:0:8} 2026-12-06 Merge pull request #870 from example/fix-c）"
+fl7="apply は依頼の文が名指すパスを確かめられなかった（collect の記録に $fother の main が無い）。着手の前に実物と照らす"
+fl8="- 出どころより後の変更は確かめられなかった（出どころ $fw2 の report.json を読めない"
+fl9="- 出どころの memory verify-facts.md（$fat）より後に変わった: cmd/kanban/start_worktree_test.go（${f868:0:8} 2026-12-06 比べるテストを直す (#868)）"
+step "tr-brief-facts: Chief of Staff（tc）が andon triage apply --dry-run を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft" --dry-run --max-issues 10
 jq -c '.brief_facts' "$tmp/step.out" 2>/dev/null | sed 's/^/  brief_facts: /'
-[ "${#fkeys[@]}" = 3 ] && jq -e --arg k1 "${fkeys[0]}" --arg k2 "${fkeys[1]}" --arg k3 "${fkeys[2]}" --arg l1 "$fl1" --arg l2 "$fl2" --arg l3 "$fl3" '
-  [.brief_facts[]? | {key, last: .facts[-1]}] == [{key: $k1, last: $l1}, {key: $k2, last: $l2}, {key: $k3, last: $l3}]' "$tmp/step.out" >/dev/null \
-  && ok "tr-brief-facts: dry-run の brief_facts が、3 つの fix の key ごとに、確かめた事実の行を並べる" \
+[ "${#fkeys[@]}" = 6 ] && jq -e --args '[.brief_facts[]? | .key] == $ARGS.positional' "${fkeys[@]}" <"$tmp/step.out" >/dev/null \
+  && jq -e --arg l1 "$fl1" --arg l2 "$fl2" --arg l5 "$fl5" --arg l7 "$fl7" --arg l8 "$fl8" --arg l9 "$fl9" '[.brief_facts[]?.facts[-1]] as $f
+    | $f[0] == $l1 and $f[1] == $l2 and $f[2] == $l5 and $f[3] == $l7 and ($f[4] | startswith($l8)) and $f[5] == $l9' "$tmp/step.out" >/dev/null \
+  && ok "tr-brief-facts: dry-run の brief_facts が、6 つの fix の key ごとに、確かめた事実の行を並べる" \
   || fail "tr-brief-facts: dry-run の brief_facts が、fix の key ごとに確かめた事実の行を並べない"
-step "tr-brief-facts: Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft"
+step "tr-brief-facts: Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft" --max-issues 10
 frec=$(ls "$tmp/facts/kanban/library/triage/"*-"$ft".json 2>/dev/null | sed -n 1p)
 fbrief() { # fbrief <判定の番号>: その判定が足した課題の依頼書
   local id
   id=$([ -n "$frec" ] && jq -r --arg k "${fkeys[$1]:-}" '.items[] | select(.key == $k) | .created_issue // empty' "$frec")
   [ -n "$id" ] && cat "$tmp/facts/kanban/issues/$id/brief.md"
 }
-fbs=("$(fbrief 0)" "$(fbrief 1)" "$(fbrief 2)")
-for n in 0 1 2; do grep -E '^(apply |- )' <<<"${fbs[$n]}" | sed "s/^/  | 依頼書 $((n + 1)): /"; done
-fhd="apply が $frepo の既定の branch（${fhead:0:12}）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:"
+fbs=()
+for n in 0 1 2 3 4 5; do
+  fbs[n]=$(fbrief "$n")
+  grep -E '^(apply |- 無い|- 根から|- 出どころ)' <<<"${fbs[$n]}" | sed "s/^/  | 依頼書 $((n + 1)): /"
+done
 grep -qxF -e "$fl1" <<<"${fbs[0]}" && grep -qxF -e "$fhd" <<<"${fbs[0]}" && ! grep -qF 'tests/words.sh（' <<<"${fbs[0]}" \
-  && ok "tr-brief-facts: 既定の branch に無いパスを名指した依頼書に、確かめた commit と「無い」の行が載る" \
+  && ok "tr-brief-facts: 既定の branch に無いパスを名指した依頼書に、確かめた commit と「無い」の行が載り、在って変わっていないパスは載らない" \
   || fail "tr-brief-facts: 既定の branch に無いパスを名指した依頼書に「無い」の行が無い"
 grep -qxF -e "$fl2" <<<"${fbs[1]}" \
   && ok "tr-brief-facts: 根からのパスでない名指しの依頼書に、同じ名前で終わるパスを添えた「根からは無い」の行が載る" \
   || fail "tr-brief-facts: 根からのパスでない名指しの依頼書に「根からは無い」の行が無い"
 grep -qxF -e "$fl3" <<<"${fbs[2]}" \
-  && ok "tr-brief-facts: 出どころの報告より後に変えたファイルを名指した依頼書に、その commit を添えた「より後に変わった」の行が載る" \
+  && ok "tr-brief-facts: 出どころの報告より後に変えたファイルを名指した依頼書に、その commit だけを添えた「より後に変わった」の行が載る" \
   || fail "tr-brief-facts: 出どころの報告より後に変えたファイルを名指した依頼書に「より後に変わった」の行が無い"
+grep -qxF -e "$fl5" <<<"${fbs[2]}" \
+  && ok "tr-brief-facts: 報告より前に枝で作り報告より後に merge commit で入った直しを、merge commit の時刻で「より後に変わった」に並べる" \
+  || fail "tr-brief-facts: merge commit で入った直しを「より後に変わった」に並べない"
+[ -n "${fbs[2]}" ] && ! grep -qF '(#853)' <<<"${fbs[2]}" \
+  && ok "tr-brief-facts: 出どころ自身の PR（#853）の commit は「より後に変わった」に並べない" \
+  || fail "tr-brief-facts: 出どころ自身の PR の commit を「より後に変わった」に並べた"
+grep -qxF -e "$fl7" <<<"${fbs[3]}" \
+  && ok "tr-brief-facts: collect の記録に main の無い repo の依頼書に、確かめられなかったと 1 行で書く" \
+  || fail "tr-brief-facts: collect の記録に main の無い repo の依頼書に、確かめられなかった行が無い"
+grep -qF -e "$fl8" <<<"${fbs[4]}" && grep -qxF -e "$fl1" <<<"${fbs[4]}" \
+  && ok "tr-brief-facts: report.json の壊れた出どころの依頼書に、後の変更を確かめられなかったと書き、「無い」の行は残す" \
+  || fail "tr-brief-facts: report.json の壊れた出どころの依頼書に、後の変更を確かめられなかった行が無い"
+grep -qxF -e "$fl9" <<<"${fbs[5]}" \
+  && ok "tr-brief-facts: memory の出どころは memory の時刻で読み、その後に変えた commit を「より後に変わった」に並べる" \
+  || fail "tr-brief-facts: memory の出どころの依頼書に「より後に変わった」の行が無い"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
