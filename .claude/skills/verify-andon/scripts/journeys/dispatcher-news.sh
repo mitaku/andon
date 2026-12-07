@@ -60,44 +60,17 @@ fi
 echo "-- dn-idle: 空きで撃てるルーチン（名前・idle_hours・paused・片付いていない課題は今の状態。足した課題だけ検証する間）"
 # yval <欄> <ファイル>: 頭の欄の値（YAML と同じく、前に空白のある # から後を注釈として外す）。欄が無ければ何も出さず 1
 yval() { grep -q "^$1:" "$2" || return 1; sed -n "s/^$1:[[:space:]]*//p" "$2" | sed -n 1p | sed -E 's/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//'; }
-# ydec <生の値>: issue.yaml の頭の欄の値を、dispatcher（ledger.Issue の Str）と同じく YAML の文字列として $yv に読む。一重引用符は '' を戻し、
-# 二重引用符は \" と \\ を戻す。引用符の外は、前に空白のある # から後を注釈として外す。null・~・空は文字列でないので空
-ydec() {
-  local v=$1 sq="^'(([^']|'')*)'" dq='^"(([^"\\]|\\.)*)"'
-  if [[ "$v" =~ $sq ]]; then
-    v=${BASH_REMATCH[1]}; yv=${v//\'\'/\'}
-  elif [[ "$v" =~ $dq ]]; then
-    v=${BASH_REMATCH[1]}; v=${v//\\\\/$'\x1e'}; v=${v//\\\"/\"}; yv=${v//$'\x1e'/\\}
-  else
-    v=${v%%[[:space:]]#*}; [[ "$v" != '#'* ]] || v=
-    v=${v%"${v##*[![:space:]]}"}
-    case $v in '' | '~' | null | Null | NULL) yv= ;; *) yv=$v ;; esac
-  fi
-}
 can=0 hrs=0
 for k in "$ws"/projects/*/kanban; do
-  # 片付いていない課題（status が done でない）を「id、routine、トリアージの課題なら 1」の並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）。トリアージの課題の見分けは
-  # dispatcher の triageOpen と同じ internal/triage の IsTriageIssue（ADR-0071 決めたこと 3）: ルーチン triage が足した課題か、タイトルが
-  # 「トリアージ」で始まり、repo を持たず、オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」か古い「（人の判断待ち）」）でない課題
-  opens=
-  declare -A yf=()
-  # 欄の行を grep で1度に読み、課題ごとに最初の行だけを取る（yval と同じ）
-  while IFS= read -r l; do
-    id=${l%%/issue.yaml:*}; id=${id##*/} l=${l#*/issue.yaml:}
-    key="$id ${l%%:*}" v=${l#*:}
-    [ -z "${yf[$key]+x}" ] || continue
-    ydec "${v#"${v%%[![:space:]]*}"}"; yf[$key]=$yv
-  done < <(grep -HE '^(status|routine|title|repo|who):' "$k"/issues/*/issue.yaml 2>/dev/null)
-  for f in "$k"/issues/*/issue.yaml; do
-    [ -f "$f" ] || continue
-    id=${f%/issue.yaml}; id=${id##*/}
-    [ "${yf[$id status]:-}" != done ] || continue
-    t=${yf[$id title]:-} tri=0
-    if [ "${yf[$id routine]:-}" = triage ] || { [ -z "${yf[$id repo]:-}" ] && [[ "$t" == "トリアージ"* ]] && [ "${yf[$id who]:-}" != person ] \
-      && [[ "$t" != *"（オーナーの判断待ち）" && "$t" != *"（人の判断待ち）" ]]; }; then tri=1; fi
-    opens+="$id"$'\x1f'"${yf[$id routine]:-}"$'\x1f'"$tri"$'\n'
-  done
-  unset yf
+  # 片付いていない課題（status が done でない）を「id、routine、トリアージの課題なら 1」の並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）。
+  # dispatcher と同じく kanban list --all --json から読み、文字列でない欄は空と読む（ledger.Issue の Str）。トリアージの課題の見分けは dispatcher の
+  # triageOpen と同じ internal/triage の IsTriageIssue（ADR-0071 決めたこと 3）: ルーチン triage が足した課題か、タイトルが「トリアージ」で始まり、
+  # repo を持たず、オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」か古い「（人の判断待ち）」）でない課題。
+  # 読めなければ片付いていない課題を決められないので、その kanban のルーチンは open=[?] と出し、撃てるに数えない
+  opens=$(KANBAN_ROOT=${k%/kanban} kanban list --all --json 2>/dev/null | jq -r 'def s($k): (.[$k] | if type == "string" then . else "" end);
+    .[] | select(s("status") != "done")
+    | [s("id"), s("routine"), (if s("routine") == "triage" or (s("repo") == "" and (s("title") | startswith("トリアージ")) and s("who") != "person"
+        and ((s("title") | endswith("（オーナーの判断待ち）") or endswith("（人の判断待ち）")) | not)) then "1" else "0" end)] | join("\u001f")') || opens='?'
   for r in "$k"/routines/*.yaml; do
     [ -f "$r" ] || continue
     n=${r##*/}; n=${n%.yaml}
@@ -108,10 +81,12 @@ for k in "$ws"/projects/*/kanban; do
     pz=1; if ! pv=$(yval paused "$r"); then pz=0; else case $pv in false | False | FALSE) pz=0 ;; esac; fi
     # 片付いていない課題: dispatcher は、トリアージにはトリアージの課題の見分け（triageOpen）を、ほかのルーチンには routine の欄（routineOpen）を使う
     open=
-    while IFS=$'\x1f' read -r id ro tri; do
-      [ -n "$id" ] || continue
-      if [ "$ro" = "$n" ] || { [ "$n" = triage ] && [ "$tri" = 1 ]; }; then open+="$id "; fi
-    done <<<"$opens"
+    if [ "$opens" = '?' ]; then open='? '; else
+      while IFS=$'\x1f' read -r id ro tri; do
+        [ -n "$id" ] || continue
+        if [ "$ro" = "$n" ] || { [ "$n" = triage ] && [ "$tri" = 1 ]; }; then open+="$id "; fi
+      done <<<"$opens"
+    fi
     fired=$(dsince "$k/log.jsonl" | jq -r --arg n "$n" 'select(.routine == $n and .fired != null) | "\(.fired)@\(.at)"' 2>/dev/null | tr '\n' ' ')
     s=${k%/kanban}; echo "  | ${s##*/}: $n idle_hours=${h:--}$([ "$hv" = 1 ] || echo '（1 以上の整数でないので撃たない）') paused=$([ "$pz" = 0 ] && echo false || echo true) open=[${open% }] fired=[${fired% }]"
     [ "$hv" = 1 ] && [ "$pz" = 0 ] && [ -z "$open" ] && can=$((can + 1))
