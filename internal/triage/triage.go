@@ -199,6 +199,8 @@ type ledger struct {
 	reviewers    []string
 	reviewersWhy error     // 並びを読めなかった理由（読めたかキーが無ければ nil）。並びを使う課題を足すときに 1 回だけ出す
 	stderr       io.Writer // 理由の行の出し先（apply のときだけ）
+	// facts は apply が起動する課題の依頼の文について確かめた事実の行（key ごと。briefFacts）。依頼書に載せる
+	facts map[string][]string
 }
 
 // tellReviewers は、並びを読めなかった理由を 1 回だけ出す（並びを使わない apply では出さない）。

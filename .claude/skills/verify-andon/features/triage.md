@@ -86,6 +86,22 @@
   - 見るファイル: `internal/triage/unsorted.go`
   - 照らす条件 1: `internal/triage/unsorted.go` の `unsorted`。トリアージの課題の報告の Next と見送りの行を数えない
   - 照らす条件 2: `internal/triage/unsorted.go` の `unsorted`。レビュアーの子課題の読めない報告を数えない
+- `tr-brief-facts` `andon triage apply` は、`fix` と `bundle` が切る依頼書の文が名指すパス（`/` を含む語）を、`library/items.json` の `commits` にある課題の repo の既定の branch の commit で確かめる。その commit に無いパスは「無い」の行（根の直下に無い名前で始まり、同じ名前で終わるパスも無ければ、そう添える）、根からは無く同じ名前で終わるパスがあれば、その数を添えた「根からは無い」の行（repo のファイルの名前は写さない）、出どころより後に既定の branch でそのパスを変えた commit があれば「より後に変わった」の行（commit は短い hash と日付と PR の番号で指し、タイトルは写さない）を、確かめた commit の行と一緒に、足した課題の依頼書の「守ること」の下に載せ、`--dry-run` の出力の `brief_facts` にも key ごとに出す。出どころの時刻は、課題の行なら報告を最後に書いた時刻、memory ならファイルの時刻。merge commit は既定の branch に入った時刻で数え、出どころ自身の PR（`report.json` の `pr`）は数えない。`commits` にその repo が無いときと、checkout を読めないときと、出どころの `report.json` を読めないときは、確かめられなかったと書く。報告の無い申告の出どころは `report.json` の時刻で読む。断らずに当てる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/brieffacts.go`、`internal/triage/apply.go`、`internal/triage/triage.go`
+  - 照らす条件 1: `internal/triage/brieffacts.go` の `briefFacts`。名指したパスが既定の branch の commit に無く、根の直下の名前で始まると、「無い」の行を依頼書に載せる
+  - 照らす条件 2: `internal/triage/brieffacts.go` の `briefFacts`。名指したパスが根からは無く、同じ名前で終わるパスがあると、その数を添えた「根からは無い」の行を依頼書に載せる
+  - 照らす条件 3: `internal/triage/brieffacts.go` の `laterCommits`。名指したパスを出どころの報告より後に変えた commit があると、報告より前の commit を除き、その commit を添えた「より後に変わった」の行を依頼書に載せる
+  - 照らす条件 4: `internal/triage/apply.go` の `runApply`。`--dry-run` の出力の `brief_facts` に、同じ事実の行を key ごとに出す
+  - 照らす条件 5: `internal/triage/brieffacts.go` の `laterCommits`。報告より前に枝で作り、報告より後に merge commit で既定の branch に入った直しは、merge commit を「より後に変わった」に並べる
+  - 照らす条件 6: `internal/triage/brieffacts.go` の `laterCommits`。出どころの `report.json` の `pr` の PR の commit は、タイトルの末尾が `(#<番号>)` の commit も、`Merge pull request #<番号> ` で始まる merge commit も「より後に変わった」に並べない
+  - 照らす条件 7: `internal/triage/brieffacts.go` の `briefFacts`。`library/items.json` の `commits` に課題の repo の main が無いと、確かめられなかったと 1 行で書く
+  - 照らす条件 8: `internal/triage/brieffacts.go` の `sourceTime`。出どころの `report.json` を読めないと、後の変更を確かめられなかったと書き、ほかの事実の行は残す
+  - 照らす条件 9: `internal/triage/brieffacts.go` の `sourceTime`。memory の出どころは memory のファイルの時刻で読み、その後に変えた commit を「より後に変わった」に並べる
+  - 照らす条件 10: `internal/triage/brieffacts.go` の `briefFacts`。`library/items.json` の `commits` に main が在っても、課題の repo の checkout を読めないと、確かめられなかったと 1 行で書く
+  - 照らす条件 11: `internal/triage/brieffacts.go` の `sourceTime`。報告（`report.md`）が無く `report.json` だけがある出どころ（申告の項目）は、`report.json` を書いた時刻で読み、その後に変えた commit を「より後に変わった」に並べる
+  - 照らす条件 12: `internal/triage/brieffacts.go` の `briefFacts`。名指したパスが根の直下に無い名前で始まり、同じ名前で終わるパスも無いと、根の直下にも無いと添えた「無い」の行を依頼書に載せる
+  - 照らす条件 13: `internal/triage/brieffacts.go` の `laterCommits`。commit のタイトルを依頼書に写さず、commit は短い hash と日付と PR の番号で指す
+  - 照らす条件 14: `internal/triage/brieffacts.go` の `briefFacts`。repo のファイルの名前（外の人が付けたもので、字が ASCII だけの名前も）を、同じ名前で終わるパスとして依頼書に写さず、数で書く
 - `tr-report` PR の無いトリアージの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon triage apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
 - `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -118,6 +134,7 @@
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。あとの kanban の apply は、memory の鍵を2秒持つ偽の持ち手の間に打ち、`ほかの andon triage apply が memory を当て終えるのを待つ` の1行を出して、持ち手が鍵を外したあとに終える。同じ持ち手の間に打つ `--dry-run` は待たずに終える。memory の置き場を作る前に、それまでの apply が置き場を作っていないことも見る。`ok   tr-memory-gone` が6行見えれば動いた。
 - **除く行を出さない。** `tr-quiet` の行に、除く行を持つ報告を置いたあとの `andon triage collect` の出力と、課題ごとの項目が出る。続く `tr-quiet` の行に、除いた行の前のバージョンの key を閉じる判定で打った `andon triage apply --dry-run` が出る。`ok   tr-quiet` が見えれば動いた。
 - **空きの線の数え。** `tr-idle-quiet` の行に、セルの repo の下のプロジェクト qi の collect の項目と、前の回の空きの控えを置いて 1 巡回した `andon dispatcher run --once` のログ（「仕分けていない項目 50 件」で triage のルーチンを撃った行）が出る。`ok   tr-idle-quiet` が見えれば動いた。
+- **依頼書の名指しを確かめる。** `tr-brief-facts` の行に、一時の `GHQ_ROOT` に置いた課題の repo（既定の branch は `trunk`。報告より前に枝で作った直しの merge commit・出どころ自身の PR の squash の commit と merge commit・ほかの PR を持つ）の kanban の `andon triage collect` と、8 つの `fix`（出どころの報告の行・`report.json` の壊れた出どころ・main の無い repo・checkout の無い repo・memory の出どころ・報告の無い申告の出どころ）の `--dry-run` の `brief_facts` と、当てたあとに足した課題の依頼書の事実の行が出る。`ok   tr-brief-facts` が14行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **ADR の末尾まで読む（`tr-adr-end`）。** 試しの課題の前提として、kanban に片付いた担当の課題が1つあり、その報告の `## Next` に「<件>はオーナーが決める」の行がある。その行が名指す ADR は、本文の途中に<件>をまだ決めていないと読める文を持ち、末尾の「決めたこと」に<件>を後の日付で決めた項を持つ（無ければ、検証の担当が報告の `## Next` に、その ADR と課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、`jq '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` で、`decision` が `close`、`closing` が `done`、`reason` がその ADR の「決めたこと」の番号を名指すことを読む。`hc read <トリアージの担当の address>` で、担当がその ADR を項目の `commit` で末尾まで読んだ（`git show <commit>:docs/adr/<ファイル>` を打った）ことを見る。`person` か `keep` になっていれば動いていない。
@@ -133,7 +150,7 @@
 ## 既に見ている検査
 
 - `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行・記録の `total`・`unsorted` と、2 つの欄の無い前の記録を `andon triage collect` と `andon digest collect` が読むこと）
-- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行は出ずに元の項目が次の回に出ることは `kept_test.go`、記録の `total`・`unsorted` と要約の数の行と、2 つの欄の無い前の記録を集めと空きの線の数えが読むことは `counts_test.go`、仕分けても何も変わらない 4 種類の行を集めの出力と空きの線の数えから除き、apply の照合には残すことは `quiet_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
+- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行は出ずに元の項目が次の回に出ることは `kept_test.go`、記録の `total`・`unsorted` と要約の数の行と、2 つの欄の無い前の記録を集めと空きの線の数えが読むことは `counts_test.go`、依頼書の文が名指すパスの事実の行（無い・根からは無い・出どころの後に変わった・merge commit の時刻・出どころ自身の PR と報告より前の commit を数えない・memory の時刻・確かめられないとき）は `brieffacts_test.go`、仕分けても何も変わらない 4 種類の行を集めの出力と空きの線の数えから除き、apply の照合には残すことは `quiet_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）

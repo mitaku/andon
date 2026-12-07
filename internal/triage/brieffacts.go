@@ -1,0 +1,284 @@
+package triage
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"andon/internal/contract"
+	"andon/internal/spawn"
+)
+
+// 依頼の文が名指すパスを、collect が取った既定の branch の commit で確かめ、事実の行を依頼書に載せる。
+// トリアージの fix が切った依頼書が、今の repo に無いパスを名指すか、出どころの項目のあとにもう直ったものを
+// 直すよう頼むと、担当は着手してから依頼書と実物の差を確かめ直すことになる。apply は断らず（新しく足すファイルを
+// 名指す依頼もある）、担当の起動の前に見えるよう、依頼書と --dry-run の出力に事実を書く。
+// 見分けるのはパスの形の語だけで、節の見出しや関数の名前は見ない。
+
+// briefFactsShown は、1 つのパスについて並べる出どころのあとの commit の数。
+const briefFactsShown = 3
+
+// prNumRe は、commit のタイトルから PR の番号を切り出す（末尾の (#<番号>) と、先頭の Merge pull request #<番号> ）。
+var prNumRe = regexp.MustCompile(`\(#([0-9]+)\)$|^Merge pull request #([0-9]+) `)
+
+// prNum は、commit のタイトルが指す PR の番号（無ければ空）。タイトルのほかの文は外の人の文なので、依頼書には番号だけを写す。
+func prNum(subject string) string {
+	m := prNumRe.FindStringSubmatch(subject)
+	if m == nil {
+		return ""
+	}
+	return m[1] + m[2]
+}
+
+// pathRunRe は、依頼の文からパスの候補を切り出す字の並び（: と # は行番号と節の印を切るために含める）。
+var pathRunRe = regexp.MustCompile(`[A-Za-z0-9_.~$*?{}\[\]:@#/+-]+`)
+
+// briefPaths は、依頼の文が名指すパスの形の語を、出た順に重ねずに返す。
+// URL・絶対パス・ホームや変数や glob を含む語・/ を含まない語は、repo の中のパスとして照らせないので除く。
+// 行番号（:12）と節の印（#…）と、末尾の /、.、/... は落とし、先頭の ./ も落とす。
+func briefPaths(text string) []string {
+	var got []string
+	for _, tok := range pathRunRe.FindAllString(text, -1) {
+		if strings.Contains(tok, "://") {
+			continue
+		}
+		if i := strings.IndexAny(tok, ":#"); i >= 0 {
+			tok = tok[:i]
+		}
+		if strings.ContainsAny(tok, "~$*?{}[]@") {
+			continue
+		}
+		tok = strings.TrimSuffix(tok, "/...")
+		tok = strings.TrimRight(tok, "/.")
+		for strings.HasPrefix(tok, "./") {
+			tok = tok[2:]
+		}
+		if !strings.Contains(tok, "/") || strings.HasPrefix(tok, "/") || slices.ContainsFunc(strings.Split(tok, "/"), func(s string) bool {
+			return s == "" || s == "." || s == ".."
+		}) {
+			continue
+		}
+		if !slices.Contains(got, tok) {
+			got = append(got, tok)
+		}
+	}
+	return got
+}
+
+// repoTree は、ある commit の木のパス（ファイルとフォルダ）と、根の直下の名前。
+type repoTree struct {
+	have map[string]bool
+	top  map[string]bool
+	list []string
+}
+
+func readTree(dir, commit string) (repoTree, error) {
+	out, err := gitIn(dir, "ls-tree", "-r", "-t", "--name-only", "-z", commit)
+	if err != nil {
+		return repoTree{}, err
+	}
+	t := repoTree{have: map[string]bool{}, top: map[string]bool{}}
+	for _, p := range strings.Split(out, "\x00") {
+		if p == "" {
+			continue
+		}
+		t.have[p] = true
+		t.list = append(t.list, p)
+		if !strings.Contains(p, "/") {
+			t.top[p] = true
+		}
+	}
+	return t, nil
+}
+
+// sourceTime は、出どころの項目が書かれた時刻と、その言い方と、出どころの課題自身の PR の番号（無ければ 0）を返す。
+// kanban の課題の行は報告（report.md）を最後に書いた時刻で、report.md が無く report.json だけがある出どころ（申告の項目）は
+// report.json を書いた時刻、memory はファイルの時刻。時刻が無い出どころ（担当の無い課題・オーナーの判断待ち・信号・どちらの報告も
+// 無い課題）は、ゼロの時刻を返し、あとの commit を照らさない。報告か report.json か memory が在るのに読めなければ誤りを返す
+// （読めないことを「時刻が無い」「PR が無い」と読まない）。
+func (l *ledger) sourceTime(it item, memoryPath map[string]string) (time.Time, string, int, error) {
+	from := it.keyPart(1)
+	switch it.keyPart(2) {
+	case "signal", "issue", "person":
+		return time.Time{}, "", 0, nil
+	case "memory":
+		p := memoryPath[it.key()]
+		if p == "" {
+			return time.Time{}, "", 0, nil
+		}
+		st, err := os.Stat(p)
+		if err != nil {
+			return time.Time{}, "", 0, fmt.Errorf("出どころの memory %s を読めない: %v", filepath.Base(p), err)
+		}
+		at := st.ModTime().UTC()
+		return at, fmt.Sprintf("出どころの memory %s（%s）", filepath.Base(p), at.Format(time.RFC3339)), 0, nil
+	}
+	if !idRe.MatchString(from) {
+		return time.Time{}, "", 0, nil
+	}
+	report, js := filepath.Join(l.dir, "issues", from, "report.md"), filepath.Join(l.dir, "issues", from, "library", "report.json")
+	st, err := os.Stat(report)
+	if errors.Is(err, fs.ErrNotExist) {
+		st, err = os.Stat(js)
+		if errors.Is(err, fs.ErrNotExist) {
+			return time.Time{}, "", 0, nil
+		}
+	}
+	if err != nil {
+		return time.Time{}, "", 0, fmt.Errorf("出どころ %s の報告を読めない: %v", from, err)
+	}
+	at := st.ModTime().UTC()
+	pr := 0
+	// 出どころの課題自身の PR は、報告のあとにマージされて名指したファイルを変えるのがふつうなので数えない
+	r, err := contract.ReadReport(js)
+	switch {
+	case err == nil:
+		if _, _, n, ok := contract.ParsePR(r.PR); ok {
+			pr, _ = strconv.Atoi(n) // ParsePR が数字だけを切り出すので読めないことは無い
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return time.Time{}, "", 0, fmt.Errorf("出どころ %s の report.json を読めない（出どころ自身の PR を見分けられない）: %v", from, err)
+	}
+	return at, fmt.Sprintf("出どころ %s の報告（%s）", from, at.Format(time.RFC3339)), pr, nil
+}
+
+// laterCommits は、commit から既定の branch を最初の親で辿り、since より後に既定の branch に入り、paths のどれかを変えた commit を、
+// パスごとに「<短い hash> <日付>」（タイトルが PR を指せば「 #<番号>」を足す）の行で返す。タイトルは外の人の文なので写さない。merge commit は最初の親との差で読む（merge の方式の repo では、
+// 枝の commit が出どころより前に作られても、既定の branch に入った merge commit の時刻で数える）。
+// タイトルの末尾が (#skipPR) か、先頭が「Merge pull request #skipPR 」の commit（出どころの課題自身の PR）は数えない。
+func laterCommits(dir, commit string, since time.Time, skipPR int, paths []string) (map[string][]string, error) {
+	args := append([]string{"log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "--format=%x1e%H%x1f%cI%x1f%s",
+		"--since=" + since.UTC().Format(time.RFC3339), commit, "--"}, paths...)
+	out, err := gitIn(dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	got := map[string][]string{}
+	for _, chunk := range strings.Split(out, "\x1e") {
+		lines := strings.Split(strings.TrimSpace(chunk), "\n")
+		head := strings.Split(lines[0], "\x1f")
+		if len(head) != 3 {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, head[1])
+		if err != nil || !at.After(since) {
+			continue
+		}
+		n := prNum(head[2])
+		if skipPR > 0 && n == strconv.Itoa(skipPR) {
+			continue
+		}
+		line := head[0][:min(8, len(head[0]))] + " " + at.Format("2006-01-02")
+		if n != "" {
+			line += " #" + n
+		}
+		for _, p := range paths {
+			if slices.ContainsFunc(lines[1:], func(f string) bool { return f == p || strings.HasPrefix(f, p+"/") }) && !slices.Contains(got[p], line) {
+				got[p] = append(got[p], line)
+			}
+		}
+	}
+	return got, nil
+}
+
+// briefFacts は、fix と bundle の項目ごとに、依頼の文が名指すパスを、collect が取った課題の repo の既定の branch の
+// commit で確かめた事実の行を返す（無ければ key が無い）。行は依頼書と --dry-run の出力に載る。
+// 確かめられないとき（collect の記録にその repo の main が無い・checkout や commit を読めない）は、そのことを 1 行で書く。
+func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath map[string]string) map[string][]string {
+	facts := map[string][]string{}
+	trees := map[string]repoTree{}
+	troubles := map[string]string{}
+	for _, it := range items {
+		if d := it.decision(); d != "fix" && d != "bundle" {
+			continue
+		}
+		paths := briefPaths(it.issueStr("brief"))
+		if len(paths) == 0 {
+			continue
+		}
+		repo := it.issueStr("repo")
+		commit := commits[repo]
+		cant := func(why string) {
+			facts[it.key()] = []string{fmt.Sprintf("apply は依頼の文が名指すパスを確かめられなかった（%s）。着手の前に実物と照らす", why)}
+		}
+		if commit == "" {
+			cant("collect の記録に " + repo + " の main が無い")
+			continue
+		}
+		dir, err := spawn.RepoPath(repo)
+		if err != nil {
+			cant(err.Error())
+			continue
+		}
+		tree, read := trees[repo]
+		if !read {
+			if why, bad := troubles[repo]; bad {
+				cant(why)
+				continue
+			}
+			if tree, err = readTree(dir, commit); err != nil {
+				troubles[repo] = visible(err.Error())
+				cant(troubles[repo])
+				continue
+			}
+			trees[repo] = tree
+		}
+		var lines, present []string
+		for _, p := range paths {
+			switch {
+			case tree.have[p]:
+				present = append(present, p)
+			case tree.top[strings.Split(p, "/")[0]]:
+				lines = append(lines, "- 無い: "+p)
+			default:
+				// 同じ名前で終わるパスは、数だけ書く。repo のファイルの名前は外の人が付けたもので（字が ASCII でも）、依頼書に写すと
+				// 担当が指示として読むおそれがあるので、名前は写さない（探し方はトリアージの skill に書く）
+				all := 0
+				for _, e := range tree.list {
+					if strings.HasSuffix(e, "/"+p) {
+						all++
+					}
+				}
+				if all == 0 {
+					lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
+				} else {
+					lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
+				}
+			}
+		}
+		// 後の変更を確かめられないときは、そのことを 1 行で書き、ほかの事実の行は残す
+		at, label, pr, err := l.sourceTime(it, memoryPath)
+		var later map[string][]string
+		if err == nil && !at.IsZero() && len(present) > 0 {
+			later, err = laterCommits(dir, commit, at, pr, present)
+		}
+		if err != nil {
+			lines = append(lines, "- 出どころより後の変更は確かめられなかった（"+visible(err.Error())+"）")
+		}
+		for _, p := range present {
+			cs := later[p]
+			if len(cs) == 0 {
+				continue
+			}
+			if len(cs) > briefFactsShown {
+				cs = append(cs[:briefFactsShown], fmt.Sprintf("ほか %d 件", len(cs)-briefFactsShown))
+			}
+			lines = append(lines, "- "+label+"より後に変わった: "+p+"（"+strings.Join(cs, "、")+"）")
+		}
+		if len(lines) > 0 {
+			head := fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, short(commit))
+			facts[it.key()] = append([]string{head}, lines...)
+		}
+	}
+	return facts
+}
+
+// short は、commit の先頭の 12 字。
+func short(commit string) string { return commit[:min(12, len(commit))] }
