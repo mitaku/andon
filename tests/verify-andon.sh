@@ -847,7 +847,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   broke 'drive.sh を検証する commit なしで名指す' "$tmp/f"
   # 見るファイル（3b）: 製品の変更がファイルを足して細かい機能に名指さない・地図の外に package を足す・Go の置き場を丸ごと名指す・
   # 見るファイルの行を落とす・同じ機能の変えたら動かすパスの外を名指す
-  cp -r "$skill" "$tmp/g" && sed -i 's/`internal\/dispatcher\/idle\.go`、//' "$tmp/g/features/dispatcher-news.md"
+  cp -r "$skill" "$tmp/g" && sed -i -E 's/`internal\/dispatcher\/idle\.go`(、)?//g' "$tmp/g/features/dispatcher-news.md"
   ! grep -qF 'internal/dispatcher/idle.go' "$tmp/g/features/dispatcher-news.md" || die "写し g から idle.go の名指しを外せない（自分の確かめが何も見ない）"
   broke 'internal/dispatcher/idle.go が、どの細かい機能の見るファイルにも無い' "$tmp/g"
   cp -r "$skill" "$tmp/h" && sed -i '/^- `internal\/schema\/`/d' "$tmp/h/features/README.md"
@@ -2208,6 +2208,75 @@ EOF
   printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x"}\n' >"$c/pkg/applied.json"
   rm -rf "$dpp"
   ok "verify-andon: dispatcher-news の dn-corrections は、検証する間に書いた手直しの記録だけを、種類ごとの数と human_commits の数つきで出す"
+  scene
+  # dispatcher-news の dn-owner-triage: 当てた 00:10 のあと 00:20 にトリアージを撃った履歴と、00:05 に作った課題 O-0001 を置く。
+  # タイトルが「トリアージ」で始まり repo を持たない片付いていないオーナーの課題があるあいだに空きで撃った回だけを ok にし、照らす条件ごとに1つだけ崩すと ok にしない
+  otk=$c/ws/projects/ot/kanban
+  # otset <画面の行の slug と id（- なら行を置かない）> <O-0001 の issue.yaml の行…>: 偽の kanban と dispatcher の画面（偽の hc の read）を置き直して
+  # dispatcher-news を回す。撃った時刻は otfat、片付いた時刻は otdone（あれば）。画面の行は空きの段（idle.go の fire）の形で、末尾に空白を足す
+  otset() {
+    rm -rf "$c/ws/projects/ot" && mkdir -p "$otk/issues/O-0001" || die "dn-owner-triage の場面の kanban が作れない"
+    if [ "$1" = - ]; then
+      printf '2026-01-01T00:20:00Z andon dispatcher: ot: O-0001 を見た\n' >"$c/screen"
+    else
+      printf '2026-01-01T00:20:00Z andon dispatcher: %s: 枠が 2 つ空いたままなので、triage のルーチンを撃った（仕分けていない項目 80 件。線 50 件）: triage: added %s  \n' "${1% *}" "${1#* }" >"$c/screen"
+    fi
+    shift
+    printf '%s\n' "$@" >"$otk/issues/O-0001/issue.yaml"
+    {
+      echo '{"at": "2026-01-01T00:05:00Z", "by": "t", "id": "O-0001", "change": {"add": "x"}}'
+      [ -z "$otdone" ] || echo "{\"at\": \"$otdone\", \"by\": \"t\", \"id\": \"O-0001\", \"change\": {\"status\": \"done\"}}"
+      echo "{\"at\": \"$otfat\", \"by\": \"routine:triage\", \"routine\": \"triage\", \"fired\": \"O-0002\"}"
+    } >"$otk/log.jsonl"
+    journey dispatcher-news
+  }
+  otfat=2026-01-01T00:20:00Z otdone=
+  otbase=('id: O-0001' 'status: todo' 'created: "2026-01-01T00:05:00Z"')
+  otset 'ot O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
+  grep -qF 'ok   dn-owner-triage: タイトルが「トリアージ」で始まり repo を持たない、片付いていないオーナーの課題があるあいだに、空きでトリアージを 1 回撃った' <<<"$jout" \
+    && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 0 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 [O-0001]' <<<"$jout" \
+    || die "dispatcher-news: 片付いていないオーナーの課題があるあいだに空きで撃ったのに、dn-owner-triage が ok にならない（$jrc）: $jout"
+  otset 'ot O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか（オーナーの判断待ち）"'
+  grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 0 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 [O-0001]' <<<"$jout" \
+    || die "dispatcher-news: who が無くタイトルの末尾がオーナーの判断待ちの課題を、dn-owner-triage がオーナーの課題に数えない（$jrc）: $jout"
+  otset 'ot O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか"'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 0 件・オーナーの課題でない 1 件・片付いていないオーナーの課題 []' <<<"$jout" \
+    || die "dispatcher-news: オーナーの課題でない課題のあいだに撃った回で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 1。$jrc）: $jout"
+  otset 'ot O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person' 'repo: github.com/example/sample-site'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 1 件・撃つ前に片付いた 0 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 []' <<<"$jout" \
+    || die "dispatcher-news: repo を持つオーナーの課題のあいだに撃った回で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 2。$jrc）: $jout"
+  otset 'ot O-0002' "${otbase[@]}" 'title: "手順を変えるか（トリアージ）"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 0 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 []' <<<"$jout" \
+    || die "dispatcher-news: タイトルが「トリアージ」で始まらないオーナーの課題のあいだに撃った回で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 3。$jrc）: $jout"
+  otdone=2026-01-01T00:15:00Z
+  otset 'ot O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 1 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 []' <<<"$jout" \
+    || die "dispatcher-news: 撃つ前に片付いたオーナーの課題で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 4。$jrc）: $jout"
+  # 履歴に片付いた行が無くても、今 done で撃ったあとに状態の移りが無ければ、撃つ前に片付いたと読む（欠けた履歴を片付いていないと読まない）
+  otdone=
+  otset 'ot O-0002' 'id: O-0001' 'status: done' 'created: "2026-01-01T00:05:00Z"' 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 1 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 []' <<<"$jout" \
+    || die "dispatcher-news: 履歴に片付いた行が無い今 done のオーナーの課題を、dn-owner-triage が片付いていないと読む（$jrc）: $jout"
+  otfat=2026-01-01T00:08:00Z
+  otset 'ot O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF 'note dn-owner-triage: 当てたあとに撃ったトリアージ 0 回のうち' <<<"$jout" \
+    || die "dispatcher-news: 当てる前に撃った回で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 5。$jrc）: $jout"
+  # 手で kanban routine run triage を打った回（画面に空きの段の行が無い）
+  otfat=2026-01-01T00:20:00Z
+  otset - "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: dispatcher の画面に空きで撃った行が無い（手で打ったか、schedule で撃ったか、画面の履歴に無い）ので、空きで撃ったと数えない' <<<"$jout" \
+    || die "dispatcher-news: 画面に空きの段の行が無い（手で打った）回で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 6。$jrc）: $jout"
+  # 画面の空きの段の行が、別の課題（id が前に一致する O-00021）か別の kanban（ox）で足した行
+  otset 'ot O-00021' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: dispatcher の画面に空きで撃った行が無い' <<<"$jout" \
+    && grep -qF 'note dn-owner-triage: 当てたあとに撃ったトリアージ 1 回のうち' <<<"$jout" \
+    || die "dispatcher-news: 画面の空きの段の行が別の課題を足した行なのに、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 7。$jrc）: $jout"
+  otset 'ox O-0002' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: dispatcher の画面に空きで撃った行が無い' <<<"$jout" \
+    || die "dispatcher-news: 画面の空きの段の行が別の kanban で足した行なのに、dn-owner-triage が ok になる（$jrc）: $jout"
+  rm -rf "$c/ws/projects/ot"
+  rm -f "$c/screen"
+  ok "verify-andon: dispatcher-news の dn-owner-triage は、片付いていないオーナーの課題があるあいだに空きで撃った回だけを ok にする"
   scene
   # gt-record は、積んだ課題の前の PR 待ち（behind。ADR-0067 決めたこと 8）の記録を形の違う記録と読まない。知らない判定では落ちる（当たる場合）
   why='["前の課題 G-0009 の PR がまだ main に入っていない", "base が既定ブランチでない"]'

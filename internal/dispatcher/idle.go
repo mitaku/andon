@@ -25,7 +25,7 @@ import (
 // idleEvery は空きを見る間の既定（分。project.json の chief_of_staff.idle_minutes。0 は見ない。ADR-0047 決めたこと 4・16）。
 const idleEvery = 15
 
-const triageRoutine = "triage"
+const triageRoutine = triage.Routine
 
 // Idle は空きを見た前の回の結果と、知らせたもの（控えの idle。ADR-0047 決めたこと 4・11・12）。
 type Idle struct {
@@ -297,14 +297,14 @@ func (p *project) routineOpen(name string) bool {
 	return false
 }
 
-// triageOpen は片付いていないトリアージの課題があるか（同時に1つ。ADR-0047 決めたこと 5 の細部）。ルーチンが足したものと、
-// Chief of Staff が臨時に足したもの（タイトルが「トリアージ」で始まり、repo を持たない）を数える。
+// triageOpen は片付いていないトリアージの課題があるか（同時に1つ。ADR-0047 決めたこと 5 の細部）。見分けは
+// triage.IsTriageIssue（ADR-0071 決めたこと 3）。ルーチンが足したものと、Chief of Staff が臨時に足したもの（タイトルが
+// 「トリアージ」で始まり、repo を持たない）を数え、オーナーの課題は数えない。
 func (p *project) triageOpen() bool {
-	if p.routineOpen(triageRoutine) {
-		return true
-	}
 	for _, t := range p.tasks {
-		if t.Str("status") != "done" && t.Str("repo") == "" && strings.HasPrefix(t.Str("title"), "トリアージ") {
+		if t.Str("status") != "done" && triage.IsTriageIssue(triage.IssueFields{
+			Routine: t.Str("routine"), Title: t.Str("title"), Repo: t.Str("repo"), Who: t.Str("who"),
+		}) {
 			return true
 		}
 	}
