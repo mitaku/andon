@@ -36,8 +36,15 @@ func TestHeldAfterDecisionReadsGateRecord(t *testing.T) {
 		{At: "2026-11-20T09:00:00Z", ID: "T-0001", Change: map[string]any{"status": "review"}},
 		{At: "2026-11-20T09:30:00Z", ID: "T-0001", Change: map[string]any{"hold": "T-0009"}},
 	}
-	if reason, held := c.heldAfterDecision(rows, 1, sha); !held || reason != "T-0009" {
-		t.Errorf("gate の記録が無いのに判定を捨てない: %q %v", reason, held)
+	if reason, held := c.heldAfterDecision(rows, 1, sha, ""); !held || reason != "T-0009" {
+		t.Errorf("gate の記録も polled も無いのに判定を捨てない: %q %v", reason, held)
+	}
+	// gate の記録が無ければ、merge の記録の polled を判定の時刻として読む
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:31:00Z"); held {
+		t.Error("gate の記録が無く、polled より前の止めで判定を捨てた")
+	}
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:30:00Z"); !held {
+		t.Error("gate の記録が無く、polled と同じ秒の止めで判定を捨てない")
 	}
 	dir := filepath.Join(c.l.Library(c.id), "gate")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -46,10 +53,14 @@ func TestHeldAfterDecisionReadsGateRecord(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, sha+".json"), []byte(`{"at":"2026-11-20T10:00:00Z"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, held := c.heldAfterDecision(rows, 1, sha); held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, ""); held {
 		t.Error("判定より前の止めで判定を捨てた")
 	}
-	if reason, held := c.heldAfterDecision(rows[:1], 1, sha); held || reason != "" {
+	// gate の記録が読めれば、polled（記録の時刻より後に進む）ではなく記録の時刻で読む
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:00:00Z"); held {
+		t.Error("gate の記録があるのに polled で読んだ")
+	}
+	if reason, held := c.heldAfterDecision(rows[:1], 1, sha, ""); held || reason != "" {
 		t.Errorf("止めが無いのに捨てた: %q", reason)
 	}
 }

@@ -116,7 +116,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		return &w
 	}
 	if w.Row == row && RegateWatched(w) {
-		if reason, ok := c.heldAfterDecision(rows, row, w.Sha); ok {
+		if reason, ok := c.heldAfterDecision(rows, row, w.Sha, w.Polled); ok {
 			c.discardForHold(&w, reason, res)
 		}
 	}
@@ -125,7 +125,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		w = contract.Merging{Row: row}
 		if fresh {
 			if g := c.gatedSince(rep.Commit, rows[row-1].At); g != nil {
-				_, held := c.heldAfterDecision(rows, row, g.Head)
+				_, held := c.heldAfterDecision(rows, row, g.Head, "")
 				switch {
 				case held && g.Decision != "fix":
 				case g.Decision != "approve" || c.decidedApprove(rows, row, g):
@@ -361,12 +361,20 @@ func (c *ctx) discardForHold(w *contract.Merging, reason string, res *contract.M
 	*w = contract.Merging{Row: w.Row}
 }
 
-func (c *ctx) heldAfterDecision(rows []ledger.Row, row int, sha string) (string, bool) {
+// heldAfterDecision は、今の review の行のあとに書いた最後の止めが、sha の gate の判定を捨てる止めか。判定の時刻は gate の記録の at で読む。
+// 記録が無いか読めなければ、merge の記録の polled（判定を決めた巡に書き、そのあとは PR の head を聞いた巡に進む。判定より前にならない）
+// で読む。積んだ課題で gate が判定できずに決めた behind は記録が無く、止めを外したあとに決めても、捨てる側に倒すと巡ごとに
+// 判定を捨てて gate を回し直し、behind を知らせ直す。
+func (c *ctx) heldAfterDecision(rows []ledger.Row, row int, sha, polled string) (string, bool) {
 	reason, heldAt, ok := ledger.LastHoldSet(rows, c.id, row)
 	if !ok {
 		return "", false
 	}
-	return reason, holdDiscardsDecision(heldAt, c.gateDecidedAt(sha))
+	decidedAt := c.gateDecidedAt(sha)
+	if decidedAt == "" {
+		decidedAt = polled
+	}
+	return reason, holdDiscardsDecision(heldAt, decidedAt)
 }
 
 func (c *ctx) gateDecidedAt(sha string) string {
