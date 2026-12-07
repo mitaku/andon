@@ -81,6 +81,7 @@
   - 照らす条件 22: `internal/triage/collect.go` の `tableRow`。字下げした表の行は出さない
   - 照らす条件 23: `internal/triage/collect.go` の `reportLines`。表のすぐ下の箇条書きは、前の見送りの続きにしない
   - 照らす条件 24: `internal/triage/collect.go` の `reportLines`。Next・Remember・オーナーに聞くことの節の表の行は出す
+  - 照らす条件 25: `internal/triage/collect.go` の `reportLines`。For AGENTS.md: を含む表のすぐ下の箇条書きは、前の見送りの続きにしない
 - `tr-idle-quiet` 空きのトリアージを撃つ線の数え（仕分けていない項目）は、`andon triage collect` が出さない行を数えない。ふつうの項目が 50 件で、除く行がほかにあるとき、dispatcher は「仕分けていない項目 50 件」で空きのトリアージを撃つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/unsorted.go`
   - 照らす条件 1: `internal/triage/unsorted.go` の `unsorted`。トリアージの課題の報告の Next と見送りの行を数えない

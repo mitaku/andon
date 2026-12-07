@@ -386,7 +386,8 @@ qa=$("$kanban" add "除く行を当てるトリアージ" --profile claude)
 printf '## Report\n仕分けた（除く行）\n見送り: 除く行のトリアージの見送り\n## Next\n- 除く行のトリアージの頼み\n## Remember\n- 除く行のトリアージの学び\n\n- 見送った項目の学び（除く行）\n' | "$kanban" report "$qt" >/dev/null
 printf '%s\n' '## Report' 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。' '- 除く行の下の箇条' '' \
   '見送り: 除く行の表の前の見送り（a | b）' '| close | 除く行の表 | 見送り: 除く行の表の見送り |' '- 除く行の表の下の箇条' '' \
-  '| close | 除く行の表 | For AGENTS.md: 除く行の表の決まり |' '  | close | 除く行の字下げした表 | 見送り: 除く行の字下げの見送り |' \
+  '見送り: 除く行の表の前の見送り 2' '| close | 除く行の表 | For AGENTS.md: 除く行の表の決まり |' '- 除く行の表の下の箇条 2' '' \
+  '  | close | 除く行の字下げした表 | 見送り: 除く行の字下げの見送り |' \
   'For AGENTS.md: 除く行の Report の決まり（x | y）' '' \
   '見送った指摘は 0 件（除く行の重なり）。' '見送りは無いが、除く行の 1 件は次の課題へ見送った。' '見送りは無いと判断したが、除く行の 1 件は残した。' \
   '## Next' '- 無し' '- 無し（除く行の続き）' '- 除く行の担当の頼み' '見送った指摘は 0 件（除く行の重なり）。' '| 除く行の Next の表 | 見送り |' \
@@ -420,6 +421,7 @@ qhas "$qw" agents 'For AGENTS.md: 除く行の Report の決まり（x | y）' |
 qhas "$qw" waived '見送り: 除く行の表の前の見送り（a | b）' || fail "tr-quiet: 表の外の、| を含む見送りの行が出ない"
 ! qhas "$qw" waived '  | close | 除く行の字下げした表 | 見送り: 除く行の字下げの見送り |' || fail "tr-quiet: 字下げした表の行が出た"
 ! qhas "$qw" waived '- 除く行の表の下の箇条' || fail "tr-quiet: 表のすぐ下の箇条書きが見送りに出た"
+! qhas "$qw" waived '- 除く行の表の下の箇条 2' || fail "tr-quiet: For AGENTS.md: を含む表のすぐ下の箇条書きが見送りに出た"
 qhas "$qw" waived '| 除く行の Next の表 | 見送り |' && qhas "$qw" waived '| 除く行の問いの表 | 見送り |' \
   && qhas "$qw" agents '| For AGENTS.md: 除く行の Remember の表 |' || fail "tr-quiet: Next・Remember・オーナーに聞くことの節の表の行が出ない"
 # 前のバージョンの collect が出していた key（<slug>:<出どころ>:<kind>:<本文の sha1>）で、除いた行を閉じる判定を apply --dry-run に渡す

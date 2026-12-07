@@ -3325,6 +3325,9 @@ EOF
   qj add '除く行の担当の課題' waived '- 除く行の表の下の箇条'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 表のすぐ下の箇条書きが見送りに出た' <<<"$jout" \
     || die "triage: 表のすぐ下の箇条書きを見送りに出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 23。$jrc）: $jout"
+  qj add '除く行の担当の課題' waived '- 除く行の表の下の箇条 2'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: For AGENTS.md: を含む表のすぐ下の箇条書きが見送りに出た' <<<"$jout" \
+    || die "triage: For AGENTS.md: を含む表のすぐ下の箇条書きを見送りに出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 25。$jrc）: $jout"
   qj drop '除く行の担当の課題' agents '| For AGENTS.md: 除く行の Remember の表 |'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: Next・Remember・オーナーに聞くことの節の表の行が出ない' <<<"$jout" \
     || die "triage: Remember の節の表の行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 24。$jrc）: $jout"
