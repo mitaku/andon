@@ -95,7 +95,7 @@ for k in "$ws"/projects/*/kanban; do
   sc=${sc//\"/}
   # 課題の状態の移り（問いの状態の行を除く）を「id 時刻 状態」で1度だけ読む
   moves=$(jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' "$k/log.jsonl" 2>/dev/null)
-  # タイトルが「トリアージ」で始まる課題を、id・作った時刻・repo・who・タイトルの並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）
+  # タイトルが「トリアージ」で始まる課題を、id・作った時刻・repo・who・今の状態・タイトルの並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）
   cands=
   while IFS= read -r f; do
     t=$(yval title "$f") || continue
@@ -105,7 +105,8 @@ for k in "$ws"/projects/*/kanban; do
     cr=$(yval created "$f") || cr=
     r=$(yval repo "$f") || r=
     w=$(yval who "$f") || w=
-    cands+="$id"$'\x1f'"${cr//[\"\']/}"$'\x1f'"${r//[\"\']/}"$'\x1f'"${w//[\"\']/}"$'\x1f'"$t"$'\n'
+    st=$(yval status "$f") || st=
+    cands+="$id"$'\x1f'"${cr//[\"\']/}"$'\x1f'"${r//[\"\']/}"$'\x1f'"${w//[\"\']/}"$'\x1f'"${st//[\"\']/}"$'\x1f'"$t"$'\n'
   done < <(grep -lE "^title:[[:space:]]*[\"']?トリアージ" "$k"/issues/*/issue.yaml 2>/dev/null)
   while IFS= read -r ft; do
     [ -n "$ft" ] || continue
@@ -125,12 +126,13 @@ for k in "$ws"/projects/*/kanban; do
       fi
     fi
     nrepo=0 ndone=0 nother=0 owners=
-    while IFS=$'\x1f' read -r id cr r w t; do
+    while IFS=$'\x1f' read -r id cr r w st t; do
       [ -n "$id" ] && [ -n "$cr" ] && [[ "$cr" < "$fat" ]] || continue
-      last=$(awk -v id="$id" -v at="$fat" '$1 == id && $2 <= at { s = $3 } END { print s }' <<<"$moves")
+      # 撃った時刻までの最後の状態の移りと、そのあとの移りの数。履歴に移りが無くても今 done なら、撃つ前に片付いたと読む（欠けた履歴を片付いていないと読まない）
+      read -r last later <<<"$(awk -v id="$id" -v at="$fat" '$1 == id && $2 <= at { s = $3 } $1 == id && $2 > at { n++ } END { print (s == "" ? "-" : s), n + 0 }' <<<"$moves")"
       if [ -n "$r" ]; then
         nrepo=$((nrepo + 1))
-      elif [ "$last" = done ]; then
+      elif [ "$last" = done ] || { [ "$st" = done ] && [ "$later" = 0 ]; }; then
         ndone=$((ndone + 1))
       elif [ "$w" != person ] && [[ "$t" != *"（オーナーの判断待ち）" ]] && [[ "$t" != *"（人の判断待ち）" ]]; then
         nother=$((nother + 1))

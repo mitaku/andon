@@ -2247,7 +2247,12 @@ EOF
   otset '7 9 * * *' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
   ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 1 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 []' <<<"$jout" \
     || die "dispatcher-news: 撃つ前に片付いたオーナーの課題で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 4。$jrc）: $jout"
-  otdone= otfat=2026-01-01T00:08:00Z
+  # 履歴に片付いた行が無くても、今 done で撃ったあとに状態の移りが無ければ、撃つ前に片付いたと読む（欠けた履歴を片付いていないと読まない）
+  otdone=
+  otset '7 9 * * *' 'id: O-0001' 'status: done' 'created: "2026-01-01T00:05:00Z"' 'title: "トリアージの手順を変えるか"' 'who: person'
+  ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF '| ot O-0002@2026-01-01T00:20:00Z: repo を持つ 0 件・撃つ前に片付いた 1 件・オーナーの課題でない 0 件・片付いていないオーナーの課題 []' <<<"$jout" \
+    || die "dispatcher-news: 履歴に片付いた行が無い今 done のオーナーの課題を、dn-owner-triage が片付いていないと読む（$jrc）: $jout"
+  otfat=2026-01-01T00:08:00Z
   otset '7 9 * * *' "${otbase[@]}" 'title: "トリアージの手順を変えるか"' 'who: person'
   ! grep -q '^ok   dn-owner-triage' <<<"$jout" && grep -qF 'note dn-owner-triage: 当てたあとに撃ったトリアージ 0 回のうち' <<<"$jout" \
     || die "dispatcher-news: 当てる前に撃った回で、dn-owner-triage が ok になる（照らす条件 dn-owner-triage 5。$jrc）: $jout"
