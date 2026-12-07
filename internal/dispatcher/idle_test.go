@@ -102,6 +102,15 @@ func TestIdleFiresTriage(t *testing.T) {
 		{name: "臨時のトリアージが残っている", unsorted: 80, tasks: []ledger.Issue{{"id": "T-0002", "title": "トリアージ: memory を減らす", "status": "todo"}}},
 		{name: "トリアージで始まる直す課題は数えない", unsorted: 80, fire: true, tasks: []ledger.Issue{{"id": "T-0003", "title": "トリアージの集めを直す", "status": "doing", "repo": "github.com/example/app"}}},
 		{name: "片付いたトリアージは数えない", unsorted: 80, fire: true, tasks: []ledger.Issue{{"id": "T-0004", "title": "トリアージ", "status": "done", "routine": "triage"}}},
+		// ADR-0071 受け入れ条件 2: トリアージがオーナーへ回した判断は、問いの文をタイトルにしたオーナーの課題になる。
+		// 問いが「トリアージ」で始まり repo を持たなくても、片付いていないトリアージに数えない。同じ形の担当の課題は数える。
+		{name: "トリアージで始まるオーナーの課題は数えない", unsorted: 80, fire: true, tasks: []ledger.Issue{{"id": "T-0005", "title": "トリアージの fix の見込みの付け方を見直すか（オーナーの判断待ち）", "status": "todo", "who": "person"}}},
+		{name: "末尾の無いオーナーの課題も数えない", unsorted: 80, fire: true, tasks: []ledger.Issue{{"id": "T-0006", "title": "トリアージの手順を変えるか", "status": "doing", "who": "person"}}},
+		{name: "同じ形の担当の課題は数える", unsorted: 80, tasks: []ledger.Issue{{"id": "T-0007", "title": "トリアージの手順を変えるか", "status": "doing"}}},
+		{name: "オーナーの課題とトリアージが並ぶと撃たない", unsorted: 80, tasks: []ledger.Issue{
+			{"id": "T-0008", "title": "トリアージの手順を変えるか", "status": "todo", "who": "person"},
+			{"id": "T-0009", "title": "トリアージ", "status": "doing", "routine": "triage"},
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newIdleRig(t)
