@@ -373,7 +373,7 @@ echo "  | あとの kanban の記録: $([ -n "$orec" ] && jq -c '{items: [.items
   && ok "tr-memory-gone: 飛ばした key を、記録と dry-run の memory_skipped と、要約の「ほかのトリアージが先に仕分けた memory」に残す" \
   || fail "tr-memory-gone: 飛ばした key を記録と dry-run と要約に残さない"
 
-# tr-quiet: 仕分けても何も変わらない 4 種類の行は、andon triage collect が出さない（ADR-0071 決めたこと 2・4・5・6）。
+# tr-quiet: 仕分けても何も変わらない 5 種類の行は、andon triage collect が出さない（1〜4 は ADR-0071 決めたこと 2・4・5・6。5 は表の行）。
 # 出さない行も apply が照らす一覧には残り、前に集めた key の判定を apply --dry-run は断らない（決めたこと 7）。
 # 本文は印（除く行）を持ち、run を含めない（7 の当たる場合が、偽の andon で同じ本文の項目を足し引きする）
 qf0=$fails
@@ -385,9 +385,14 @@ qn=$("$kanban" add "除く行の報告の無い担当の課題" --profile claude
 qa=$("$kanban" add "除く行を当てるトリアージ" --profile claude)
 printf '## Report\n仕分けた（除く行）\n見送り: 除く行のトリアージの見送り\n## Next\n- 除く行のトリアージの頼み\n## Remember\n- 除く行のトリアージの学び\n\n- 見送った項目の学び（除く行）\n' | "$kanban" report "$qt" >/dev/null
 printf '%s\n' '## Report' 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。' '- 除く行の下の箇条' '' \
+  '見送り: 除く行の表の前の見送り（a | b）' '| close | 除く行の表 | 見送り: 除く行の表の見送り |' '- 除く行の表の下の箇条' '' \
+  '見送り: 除く行の表の前の見送り 2' '| close | 除く行の表 | For AGENTS.md: 除く行の表の決まり |' '- 除く行の表の下の箇条 2' '' \
+  '  | close | 除く行の字下げした表 | 見送り: 除く行の字下げの見送り |' \
+  'For AGENTS.md: 除く行の Report の決まり（x | y）' '' \
   '見送った指摘は 0 件（除く行の重なり）。' '見送りは無いが、除く行の 1 件は次の課題へ見送った。' '見送りは無いと判断したが、除く行の 1 件は残した。' \
-  '## Next' '- 無し' '- 無し（除く行の続き）' '- 除く行の担当の頼み' '見送った指摘は 0 件（除く行の重なり）。' \
-  '## オーナーに聞くこと' '- 見送りは無い（除く行の問いの前）。' '- 除く行の問い' | "$kanban" report "$qw" >/dev/null
+  '## Next' '- 無し' '- 無し（除く行の続き）' '- 除く行の担当の頼み' '見送った指摘は 0 件（除く行の重なり）。' '| 除く行の Next の表 | 見送り |' \
+  '## オーナーに聞くこと' '- 見送りは無い（除く行の問いの前）。' '- 除く行の問い' '| 除く行の問いの表 | 見送り |' \
+  '## Remember' '| For AGENTS.md: 除く行の Remember の表 |' | "$kanban" report "$qw" >/dev/null
 for i in "$qr" "$qp" "$qn" "$qw" "$qt"; do "$kanban" done "$i" >/dev/null; done
 step "tr-quiet: 除く行を持つ報告を置いて andon triage collect を打つ" "$andon" triage collect --limit 1000
 qitems() { jq -c --arg f "$1" '[.items[] | select(.from == $f) | .kind + " " + .text] | sort' "$tmp/step.out" 2>/dev/null; }
@@ -410,12 +415,22 @@ qhas "$qw" next '- 除く行の担当の頼み' || fail "tr-quiet: 担当の課�
 qhas "$qt" waived '- 見送った項目の学び（除く行）' || fail "tr-quiet: トリアージの課題の報告の Remember の節の見送りの行が出ない"
 qhas "$qw" waived '- 除く行の問い' || fail "tr-quiet: オーナーに聞くことの節で、見送りが無いと書いた行の下の問いが出ない"
 qhas "$qw" waived '見送りは無いと判断したが、除く行の 1 件は残した。' || fail "tr-quiet: 見送りが無いと言い切らない行が出ない"
+! qhas "$qw" waived '| close | 除く行の表 | 見送り: 除く行の表の見送り |' || fail "tr-quiet: 見送りを含む表の行が出た"
+! qhas "$qw" agents '| close | 除く行の表 | For AGENTS.md: 除く行の表の決まり |' || fail "tr-quiet: For AGENTS.md: を含む表の行が出た"
+qhas "$qw" agents 'For AGENTS.md: 除く行の Report の決まり（x | y）' || fail "tr-quiet: 表の外の For AGENTS.md: の行が出ない"
+qhas "$qw" waived '見送り: 除く行の表の前の見送り（a | b）' || fail "tr-quiet: 表の外の、| を含む見送りの行が出ない"
+! qhas "$qw" waived '  | close | 除く行の字下げした表 | 見送り: 除く行の字下げの見送り |' || fail "tr-quiet: 字下げした表の行が出た"
+! qhas "$qw" waived '- 除く行の表の下の箇条' || fail "tr-quiet: 表のすぐ下の箇条書きが見送りに出た"
+! qhas "$qw" waived '- 除く行の表の下の箇条 2' || fail "tr-quiet: For AGENTS.md: を含む表のすぐ下の箇条書きが見送りに出た"
+qhas "$qw" waived '| 除く行の Next の表 | 見送り |' && qhas "$qw" waived '| 除く行の問いの表 | 見送り |' \
+  && qhas "$qw" agents '| For AGENTS.md: 除く行の Remember の表 |' || fail "tr-quiet: Next・Remember・オーナーに聞くことの節の表の行が出ない"
 # 前のバージョンの collect が出していた key（<slug>:<出どころ>:<kind>:<本文の sha1>）で、除いた行を閉じる判定を apply --dry-run に渡す
 qslug=$(jq -r '.items[0].key // empty' "$tmp/step.out" | cut -d: -f1)
 qkey() { echo "$qslug:$1:$2:$(printf '%s' "$3" | sha1sum | cut -d' ' -f1)"; }
 qkeys=("$(qkey "$qt" next '- 除く行のトリアージの頼み')" "$(qkey "$qt" waived '見送り: 除く行のトリアージの見送り')"
   "$(qkey "$qr" unreadable '報告が無い・読めない、または見出しが無い')"
-  "$(qkey "$qw" waived 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。')" "$(qkey "$qw" next '- 無し')")
+  "$(qkey "$qw" waived 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。')" "$(qkey "$qw" next '- 無し')"
+  "$(qkey "$qw" waived '| close | 除く行の表 | 見送り: 除く行の表の見送り |')" "$(qkey "$qw" agents '| close | 除く行の表 | For AGENTS.md: 除く行の表の決まり |')")
 mkdir -p "$(lib "$qa")"
 jq -n '{commits: {}, items: [$ARGS.positional[] | {key: ., kind: (split(":")[2]), from: (split(":")[1]), text: "前のバージョン"}]}' --args "${qkeys[@]}" >"$(lib "$qa")/items.json"
 jq -n '{goal: "検証", collected: "2026-12-06T00:00:00Z", items: [$ARGS.positional[] | {key: ., decision: "close", closing: "done", reason: "済み: 確かめた"}]}' --args "${qkeys[@]}" >"$(lib "$qa")/decisions.json"
@@ -423,7 +438,7 @@ step "tr-quiet: 除いた行の前のバージョンの key を閉じる判定�
   || fail "tr-quiet: 除いた行の前のバージョンの key の判定を apply --dry-run が断った"
 [ -n "$qslug" ] && [ "$(jq -r '[.items[]?.key] | length' "$tmp/step.out" 2>/dev/null)" = "${#qkeys[@]}" ] \
   || fail "tr-quiet: apply --dry-run の出力に、除いた行の key の判定が並ばない"
-[ "$fails" = "$qf0" ] && ok "tr-quiet: 4 種類の行を collect が出さず、ほかの行は出し、除いた行の前のバージョンの key の判定を apply --dry-run が受ける"
+[ "$fails" = "$qf0" ] && ok "tr-quiet: 5 種類の行を collect が出さず、ほかの行は出し、除いた行の前のバージョンの key の判定を apply --dry-run が受ける"
 
 # tr-idle-quiet: 空きのトリアージを撃つ線の数え（仕分けていない項目）は、collect が出さない 4 種類の行を数えない（ADR-0071 決めたこと 10）。
 # セルの repo の下のプロジェクト qi に、ふつうの項目 50 件（担当の無い todo 49 件とトリアージの課題の Remember 1 行）と、除く行
