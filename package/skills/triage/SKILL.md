@@ -238,6 +238,9 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 andon triage apply <自分の id> --dry-run | jq .review   # 終了コード 0 が完了条件。1 なら stderr の理由を直す
 ```
 
+- `--dry-run` の出力の `brief_facts` は、`fix`／`bundle` の `brief` が名指すパス（`/` を含む語）を、`apply` が `commits` のその repo の commit で確かめた事実の行（`key` と `facts`）。同じ行が、足す課題の依頼書にも載る。
+  行のある項目は、`<commit>` で確かめ直してから返す。「無い」「根からは無い」は、今のパスに書き直すか、新しく足すパスならそう `brief` に書く。
+  「より後に変わった」は、その commit を `git show` で読み、項目がもう直っていれば `close`・`closing: done`「済み: <commit>」にする。直っていなければ、その commit を `brief` に書いて残す。
 - `--dry-run` の出力の `review` は、Chief of Staff が読む表（判断の閉じと、`issue`・`person` を閉じる判定。`key`・`kind`・`from`・`text`・`closing`・`reason`・`verdict`）。
   Chief of Staff の判定はまだ無くてよい（`verdict: none`）。判定が無いと断るのは `--dry-run` 無しの `apply` だけ。
 
