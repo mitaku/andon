@@ -1201,7 +1201,7 @@ EOF
   bcheck() { # bcheck → 出力を $bout に（FAIL があっても止まらない。回さない場面では何もしない）
     bout=
     [ "$live" = true ] || return 0
-    bout=$(env PATH="$c/bin:$PATH" HOME="$c/home" XDG_STATE_HOME="$c/state" ANDON_WORKSPACE="$c/ws" VERIFY_PACKAGE="$c/pkg" \
+    bout=$(env PATH="$c/bin:$PATH" HOME="$c/home" XDG_STATE_HOME="$c/state" ANDON_WORKSPACE="$c/ws" VERIFY_PACKAGE="$c/pkg" VERIFY_COMMIT="${bcommit:-}" \
       VERIFY_TMP="$c" VERIFY_RUN=verify-selftest bash -c '. "$1/cell.sh" >/dev/null; . "$1/breakdown.sh"; breakdown_check' _ "$skill/scripts" 2>&1) || true
   }
   bdone() { echo '{"at": "2026-01-01T00:04:00Z", "by": "terminal:t1", "id": "B-0001", "change": {"status": "doing"}}' >"$bk/log.jsonl"
@@ -1265,8 +1265,52 @@ EOF
   grep -q '^FAIL ot-breakdown: .*記録があるのに、内訳が null' <<<"$bout" || die "ot-breakdown: 置き場に記録があるのに null の内訳で落ちない（照らす条件 ot-breakdown 3）: $bout"
   echo '{"at": "2026-01-01T00:10:00Z", "sessions": []}' >"$bl/outcome.json"; bcheck
   grep -q '^FAIL ot-breakdown: .*breakdown のキーが無い' <<<"$bout" || die "ot-breakdown: breakdown のキーの無い結果の記録で落ちない（照らす条件 ot-breakdown 1）: $bout"
+  # 結果の記録は dispatcher が切り替わった時刻で両端を切る: c0ffee を 00:00 に当てて 00:01 に dispatcher が切り替わり、
+  # beef02 を 00:20 に当てて 00:25 に次の dispatcher に切り替わった。c0ffee を検証する（起動 00:03・done 00:09 は当てた間の中）
+  bapplied=$(cat "$c/pkg/applied.json")
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:20:00Z", "image_commit": "x", "switched_at": "2026-01-01T00:25:00Z",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z", "switched_at": "2026-01-01T00:01:00Z"}]}\n' >"$c/pkg/applied.json"
+  bcommit=c0ffee
+  bat() { if [ "$1" = - ]; then jq 'del(.at)' "$bl/outcome.json" >"$bl/o.tmp"; else jq --arg t "$1" '.at = $t' "$bl/outcome.json" >"$bl/o.tmp"; fi && mv "$bl/o.tmp" "$bl/outcome.json"; }
+  bout_of 100 102; bat 2026-01-01T00:22:00Z; bcheck   # 次に当てたあと、次の dispatcher に切り替わる前は、検証する dispatcher が書いた
+  grep -qF 'ok   ot-breakdown: 当てたあとに片付いた担当の課題 1 件' <<<"$bout" || die "ot-breakdown: 次に当てた時刻のあと、次の dispatcher に切り替わる前に書いた結果の記録を読まない: $bout"
+  bout_of 100 102; bat 2026-01-01T00:01:00Z; bcheck   # 切り替わった時刻ちょうどは読む
+  grep -qF 'ok   ot-breakdown: 当てたあとに片付いた担当の課題 1 件' <<<"$bout" || die "ot-breakdown: dispatcher が切り替わった時刻ちょうどに書いた結果の記録を読まない: $bout"
+  bout_of 100 102; bat 2026-01-01T00:30:00Z; bcheck
+  ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -qF 'note ot-breakdown: b/B-0001 の結果の記録は 2026-01-01T00:30:00Z に書かれ、次の dispatcher に切り替わった 2026-01-01T00:25:00Z から後' <<<"$bout" \
+    || die "ot-breakdown: 次の dispatcher に切り替わったあとに書いた結果の記録を読む（照らす条件 ot-breakdown 5）: $bout"
+  bout_of 100 102; bat 2026-01-01T00:25:00Z; bcheck   # 次の dispatcher に切り替わった時刻ちょうどは読まない
+  if grep -q '^ok   ot-breakdown' <<<"$bout"; then die "ot-breakdown: 次の dispatcher に切り替わった時刻ちょうどに書いた結果の記録を読む: $bout"; fi
+  bout_of 200 100; bat 2026-01-01T00:30:00Z; bcheck   # 次の dispatcher が書いた記録の内訳が合わなくても落とさない
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 次の dispatcher に切り替わったあとに書いた結果の記録の内訳で落ちる: $bout"; fi
+  bout_of 100 102; bat 2026-01-01T00:00:30Z; bcheck
+  ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -qF 'note ot-breakdown: b/B-0001 の結果の記録は 2026-01-01T00:00:30Z に書かれ、dispatcher が切り替わった 2026-01-01T00:01:00Z より前' <<<"$bout" \
+    || die "ot-breakdown: 当てたあと、dispatcher が切り替わる前に書いた結果の記録を読む（照らす条件 ot-breakdown 4）: $bout"
+  bout_of 200 100; bat 2026-01-01T00:00:30Z; bcheck   # 前の dispatcher が書いた記録の内訳が合わなくても落とさない
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: dispatcher が切り替わる前に書いた結果の記録の内訳で落ちる: $bout"; fi
+  bout_of 200 100; bat -; bcheck   # at の無い記録は、どの dispatcher が書いたか決まらない
+  ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -qF 'note ot-breakdown: b/B-0001 の結果の記録' <<<"$bout" && grep -qF 'の at が読めない' <<<"$bout" \
+    || die "ot-breakdown: at の無い結果の記録で note を出さない: $bout"
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: at の無い結果の記録で落ちる: $bout"; fi
+  # 間の外の記録は、キー・null の内訳・知識の読み・CI 待ちのどの判定にも数えない（間の判定をほかの判定のあとへずらした道も落とす）
+  for bt in 2026-01-01T00:30:00Z 2026-01-01T00:00:30Z; do
+    echo "{\"at\": \"$bt\", \"sessions\": []}" >"$bl/outcome.json"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 間の外（$bt）に書いた breakdown のキーの無い結果の記録で落ちる: $bout"; fi
+    bout_of null 100; bat "$bt"; echo '{"resourceSpans": []}' >"$btr"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 間の外（$bt）に書いた null の内訳を、置き場の記録と比べて落ちる: $bout"; fi
+    rm -f "$btr"
+    bout_of 100 102 '{"index_reads": 1, "pages": [{"path": "topics/tool-quirks.md", "reads": 2}]}'; bat "$bt"; bcheck
+    if grep -q '^ok   ot-knowledge' <<<"$bout"; then die "ot-knowledge: 間の外（$bt）に書いた結果の記録の読んだページで ok にする: $bout"; fi
+    bout_of 100 102 -; bat "$bt"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-knowledge: 間の外（$bt）に書いた knowledge のキーの無い結果の記録で落ちる: $bout"; fi
+    bci s1; bout_ci 1000; bat "$bt"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-ciwait: 間の外（$bt）に書いた結果の記録の CI 待ちで落ちる: $bout"; fi
+    bout_ci 181000; bat "$bt"; bcheck
+    if grep -q '^ok   ot-ciwait' <<<"$bout"; then die "ot-ciwait: 間の外（$bt）に書いた結果の記録の CI 待ちで ok にする: $bout"; fi
+    rm -f "$btr"
+  done
+  echo "$bapplied" >"$c/pkg/applied.json"; bcommit=
   rm -rf "$c/ws/projects/b" "$c/state/andon/otel/b"   # 後の場面が偽の課題を拾わない
-  ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、入れば ok"
+  ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、dispatcher が切り替わった間の外に書いた結果の記録は読まずに note、入れば ok"
   ok "verify-andon: ot-ciwait は、裏に回した checks を hc wait で待った時間より内訳の CI 待ちが短いと落ち、入れば ok、そういう記録が無いか別のセッションの待ちなら note"
 
   scene
