@@ -144,6 +144,68 @@ else
   fail "ow-history-match: --match=-h を検索と読まなかった"
 fi
 
+# ow-board-rename: kanban の CLI が rename で issue.yaml を書き換え続ける間も、andon issue board はその課題を読めない課題に
+# せず、rename した中身を読む。issue.yaml が外を指す symlink の課題は symbolic link の読めない課題にし、外の中身を出さない。
+# rename は別の inode のファイル2つを交互に置く（同じ inode を置き直すと、確かめたものと開いたものが同じに見えて競合にならない）。
+# 確かめてから開き直して照らす読み方は、この入力で数回に1回、rename の課題を symbolic link と取り違える
+br=$("$kanban" add "$run の rename され続ける課題" --profile claude)
+bs=$("$kanban" add "$run の外を指す issue.yaml の課題（ボード）" --profile claude)
+brf=$tmp/project/kanban/issues/$br/issue.yaml bsf=$tmp/project/kanban/issues/$bs/issue.yaml
+printf 'id: %s\ntitle: %s の外の中身（ボード）\nstatus: todo\n' "$bs" "$run" >"$tmp/outside-board.yaml"
+mv "$bsf" "$tmp/board-own.yaml" && ln -s "$tmp/outside-board.yaml" "$bsf"
+cat >"$tmp/renamer.py" <<'EOF'
+import os, sys, time
+f, d = sys.argv[1], sys.argv[2]
+with open(f, "rb") as h:
+    body = h.read()
+srcs, swap = [os.path.join(d, "rename.a"), os.path.join(d, "rename.b")], os.path.join(d, "rename.swap")
+for s in srcs:
+    with open(s, "wb") as h:
+        h.write(body)
+open(os.path.join(d, "rename.started"), "w").close()
+n, end = 0, time.time() + 120
+while not os.path.exists(os.path.join(d, "rename.stop")) and time.time() < end:
+    try:
+        os.unlink(swap)
+    except FileNotFoundError:
+        pass
+    os.link(srcs[n % 2], swap)
+    os.rename(swap, f)
+    n += 1
+print(n)
+EOF
+python3 "$tmp/renamer.py" "$brf" "$tmp" >"$tmp/rename.count" 2>&1 &
+rp=$!
+for _ in $(seq 100); do [ -e "$tmp/rename.started" ] && break; sleep 0.1; done
+bsince=$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)
+runs=0 bad=0 symbad=0 leak=0 badout=
+for _ in $(seq 60); do
+  runs=$((runs + 1))
+  bout=$("$andon" issue board --json --since "$bsince" 2>&1) || { bad=$((bad + 1)); badout=${badout:-$bout}; continue; }
+  jq -e --arg id "$br" --arg t "$run の rename され続ける課題" '[.issues[] | select(.id == $id)] | length == 1 and (.[0] | (has("broken") | not) and .title == $t)' <<<"$bout" >/dev/null \
+    || { bad=$((bad + 1)); badout=${badout:-$bout}; }
+  jq -e --arg id "$bs" '[.issues[] | select(.id == $id)] | length == 1 and .[0].broken == "symbolic link"' <<<"$bout" >/dev/null || symbad=$((symbad + 1))
+  if grep -qF "$run の外の中身（ボード）" <<<"$bout"; then leak=$((leak + 1)); fi
+done
+touch "$tmp/rename.stop"
+wait "$rp"
+renames=$(cat "$tmp/rename.count")
+echo "  | rename $renames 回の間に andon issue board --json --since $bsince を $runs 回打った。$br が読めない課題か別の中身 $bad 回、$bs が symbolic link でない $symbad 回、外の中身が出た $leak 回"
+if [ -n "$badout" ]; then sed -n '1,40s/^/  | /p' <<<"$badout"; fi
+step "ow-board-rename: rename を止めたあとに andon issue board --json を打つ" "$andon" issue board --json --since "$bsince" >/dev/null
+if ! [[ "$renames" =~ ^[0123456789]+$ ]] || [ "$renames" -lt 1000 ]; then
+  fail "ow-board-rename: rename を打てなかった（$renames）"
+elif [ "$bad" = 0 ]; then
+  ok "ow-board-rename: rename され続ける課題 $br を、$runs 回とも読めない課題にせず、rename した中身で読む"
+else
+  fail "ow-board-rename: rename の間に読めない課題になった（$bad / $runs 回）"
+fi
+rm -f "$bsf" && mv "$tmp/board-own.yaml" "$bsf" && "$kanban" done "$br" >/dev/null && "$kanban" done "$bs" >/dev/null || fail "ow-board-rename: 課題 $br・$bs を片付けられない"
+[ "$symbad" = 0 ] && ok "ow-board-rename: 外を指す issue.yaml の課題 $bs は、$runs 回とも symbolic link の読めない課題になる" \
+  || fail "ow-board-rename: symlink の課題を symbolic link の読めない課題にしない（$symbad / $runs 回）"
+[ "$leak" = 0 ] && ok "ow-board-rename: symlink の先の中身は $runs 回とも出力に出ない" \
+  || fail "ow-board-rename: symlink の先の中身が出力に出た（$leak / $runs 回）"
+
 # ow-later: Chief of Staff が印 later を書いたオーナーの課題は、呼ばずに置いてある行になる。日（later_until）が来るか、
 # 印を担当の端末が書き直すと、また呼ぶ
 row_of() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, call, later, later_until}' "$tmp/step.out" 2>/dev/null; }
