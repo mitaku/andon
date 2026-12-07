@@ -3132,6 +3132,69 @@ EOF
   ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
 
   scene
+  # 記録の total・unsorted を誤る andon（当てたあとの記録を式で書き換える）と、要約の数の行に 2 つの数を出さない andon（要約から消す）と、
+  # dry-run の出力から 2 つの数を落とすか誤る andon で、トリアージの道を回す。今の andon では tr-counts が 6 行 ok になり、真似た andon では落ちる。
+  # items の欄の無い items.json を断らない andon（その apply を何もせず終了コード 0 で終える）でも回す
+  tj triage
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-counts' <<<"$jout")" = 6 ] || die "triage: 今の andon で tr-counts が 6 行 ok にならない（$jrc）: $jout"
+  mkdir -p "$c/counts"
+  cj() { # cj <記録の jq の式> <要約の sed の式> [dry-run の出力の jq の式] [accept]: 当てたあとの記録と要約と、dry-run の出力を書き換える偽の andon で、
+    # トリアージの道を回す → $jrc と $jout。accept を渡すと、items の欄の無い items.json の apply を断らずに終了コード 0 で終える
+    cat >"$c/counts/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage apply" ] && [ "${4:-}" = accept ] && ! jq -e 'has("items")' "\$KANBAN_ROOT/kanban/issues/\$3/library/items.json" >/dev/null 2>&1; then
+  exit 0
+fi
+if [ "\$1 \$2" = "triage apply" ] && [ "\${4:-}" = --dry-run ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  jq '${3:-.}' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+if [ "\$1 \$2" = "triage apply" ]; then
+  rc=0; "$andon" "\$@" || rc=\$?
+  for r in "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json; do
+    [ -f "\$r" ] || continue
+    jq '$1' "\$r" >"\$r.x" && mv "\$r.x" "\$r"
+    sed -i '$2' "\${r%.json}.md"
+  done
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/counts/andon"
+    sjp "$c/counts" triage
+  }
+  cj '.total += 1' 's/^//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 記録の total が items.json の項目の数でない' <<<"$jout" \
+    || die "triage: 記録の total を items.json の項目の数にしない andon で tr-counts が落ちない（照らす条件 tr-counts 1。$jrc）: $jout"
+  cj '.unsorted = .total' 's/^//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 記録の unsorted が kept を持たない項目の数でない' <<<"$jout" \
+    || die "triage: kept を持つ項目も未処理に数える andon で tr-counts が落ちない（照らす条件 tr-counts 2。$jrc）: $jout"
+  cj '.unsorted = 9999' 's/^//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 記録の数が decisions.json に書いた値のまま' <<<"$jout" \
+    || die "triage: decisions.json に書いた数を記録に残す andon で tr-counts が落ちない（照らす条件 tr-counts 3。$jrc）: $jout"
+  cj '.' 's/集めに出ていた [0-9]*.*未処理 [0-9]*$//'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 要約の数の行の末尾に 2 つの数が無い' <<<"$jout" \
+    || die "triage: 要約の数の行に 2 つの数を出さない andon で tr-counts が落ちない（照らす条件 tr-counts 4。$jrc）: $jout"
+  # 末尾に字が続く形（未処理の数の後ろに桁か字を足す）も、数の行の末尾に 2 つの数が無いと読む
+  cj '.' 's/未処理 [0-9]*$/&0/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 要約の数の行の末尾に 2 つの数が無い' <<<"$jout" \
+    || die "triage: 要約の未処理の数の後ろに桁を足す andon で tr-counts が落ちない（照らす条件 tr-counts 4。$jrc）: $jout"
+  cj '.' 's/未処理 [0-9]*$/&（ほか）/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: 要約の数の行の末尾に 2 つの数が無い' <<<"$jout" \
+    || die "triage: 要約の数の行で 2 つの数の後ろに字を続ける andon で tr-counts が落ちない（照らす条件 tr-counts 4。$jrc）: $jout"
+  cj '.' 's/^//' 'del(.total, .unsorted)'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: dry-run の出力の total・unsorted が items.json から数えた数でない' <<<"$jout" \
+    || die "triage: dry-run の出力に 2 つの数を出さない andon で tr-counts が落ちない（照らす条件 tr-counts 5。$jrc）: $jout"
+  cj '.' 's/^//' '.unsorted = .total'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: dry-run の出力の total・unsorted が items.json から数えた数でない' <<<"$jout" \
+    || die "triage: dry-run の出力の未処理に kept を持つ項目も数える andon で tr-counts が落ちない（照らす条件 tr-counts 5。$jrc）: $jout"
+  cj '.' 's/^//' '.' accept
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: items の欄の無い items.json を断らない' <<<"$jout" \
+    || die "triage: items の欄の無い items.json を断らない andon で tr-counts が落ちない（照らす条件 tr-counts 6。$jrc）: $jout"
+  ok "verify-andon: 記録の total・unsorted を誤るか decisions.json の値のまま残す andon と、要約の末尾か dry-run の出力に 2 つの数を出さない andon と、items の欄の無い items.json を断らない andon を真似ると、tr-counts は ok にならない"
+
+  scene
   # 上限を超えた理由の行に全件の数を出さない前の andon（stderr を前の文に書き換える）と、理由の行の --limit で打ち直しても
   # 全件を出さない andon（--limit が 1 でない回の items から 1 件落とす）で、トリアージの道を回す。今の andon では tr-limit が ok になる
   mkdir -p "$c/limit"

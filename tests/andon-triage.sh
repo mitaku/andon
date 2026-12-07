@@ -313,6 +313,46 @@ set +e
 set -e
 [[ $rc == 1 ]]
 echo 'ok repeated apply refused'
+# 記録に、集めに出ていた項目の数（total）と未処理の数（unsorted）を残し、要約の数の行の末尾にも出す（ADR-0071 決めたこと 12・受け入れ条件 8）。
+# 1 回目の記録は前の回の無い items.json から当てたので、どの項目も kept を持たず、2 つの数は同じになる
+n1=$(jq '.items|length' "kanban/issues/$triage/library/items.json")
+[[ $n1 -gt 0 ]] || die "1 回目の items.json の項目の数を読めない"
+jq -e --argjson n "$n1" '.total==$n and .unsorted==$n' "$record" >/dev/null || die "1 回目の記録の total・unsorted が items.json の $n1 件でない: $(jq -c '{total,unsorted}' "$record")"
+grep -qxF "閉じた 3 ・ 直す 2（うち束ね 1） ・ オーナーへ 3（判断 3・手作業 0・unsure 0） ・ 次回 3 ・ 読めない 1 ・ 集めに出ていた $n1 ・ 未処理 $n1" "$tmp/summary" || die "1 回目の要約の数の行の末尾に 2 つの数 $n1 が無い: $(grep '^閉じた' "$tmp/summary")"
+# 2 回目は、前の回が keep にした項目（kept を持つ）を含む items.json から当てる。kept を持つ項目は total に入り、unsorted に入らない。
+# decisions.json に同じ名前の欄を書いても、items.json から数え直した値で置き換える
+counted=$(kanban add counted)
+mkdir -p "kanban/issues/$counted/library"
+ci=kanban/issues/$counted/library/items.json
+"$script" triage collect --limit 100 > "$ci"
+total=$(jq '.items|length' "$ci") unsorted=$(jq '[.items[]|select(has("kept")|not)]|length' "$ci")
+[[ $unsorted -gt 0 && $total -gt $unsorted ]] || die "2 回目の items.json に kept を持つ項目と持たない項目が揃わない（全 $total 件・kept の無い $unsorted 件）"
+jq '{goal:"数を残す",collected:"2026-11-03T00:00:00Z",total:1,unsorted:"偽り",items:[.items[]|select(has("kept"))|{key,commit,decision:"keep",reason:"次回に見る"}][0:1]}' \
+    "$ci" > "kanban/issues/$counted/library/decisions.json"
+"$script" triage apply "$counted" > "$tmp/counted.md"
+crec=$(ls kanban/library/triage/*-"$counted".json)
+jq -e --argjson t "$total" --argjson u "$unsorted" '.total==$t and .unsorted==$u' "$crec" >/dev/null \
+    || die "2 回目の記録の total・unsorted が $total・$unsorted でない: $(jq -c '{total,unsorted}' "$crec")"
+for f in "$tmp/counted.md" "${crec%.json}.md"; do
+    grep -qxF "閉じた 0 ・ 直す 0（うち束ね 0） ・ オーナーへ 0（判断 0・手作業 0・unsure 0） ・ 次回 1 ・ 読めない 0 ・ 集めに出ていた $total ・ 未処理 $unsorted" "$f" || die "2 回目の要約 $f の数の行の末尾に $total・$unsorted が無い: $(grep '^閉じた' "$f")"
+done
+echo "ok apply: the record keeps total ($total) and unsorted ($unsorted) from items.json, and the summary line ends with them"
+# 2 つの欄の無い前の記録があっても、andon triage collect と andon digest collect は通る。2 回目の記録から 2 つの欄を消して前の記録にし、
+# トリアージの課題を片付けて、ダイジェストの期間に入れる。digest collect の GitHub の読みは空の一覧を返す偽の gh で受ける
+jq 'del(.total, .unsorted)' "$crec" > "$tmp/old-record" && cp "$tmp/old-record" "$crec"
+jq -e 'has("total") or has("unsorted") | not' "$crec" >/dev/null || die "前の記録の形にできない"
+kanban done "$counted" >/dev/null
+collect "$tmp/old-shape" --limit 100 || die "2 つの欄の無い前の記録があると andon triage collect が落ちる"
+jq -e --slurpfile r "$crec" '[.[].key] as $k | all($r[0].items[]; .key as $x | $k | index($x) != null)' "$tmp/old-shape" >/dev/null \
+    || die "前の記録が keep にした項目が、andon triage collect に出ない"
+mkdir -p "$tmp/dgh"
+printf '#!/bin/sh\necho "[]"\n' > "$tmp/dgh/gh" && chmod +x "$tmp/dgh/gh"
+dg=$(kanban add 'デイリーダイジェスト')
+PATH="$tmp/dgh:$PATH" "$script" digest collect "$dg" > "$tmp/digest.out" 2>&1 || die "2 つの欄の無い前の記録があると andon digest collect が落ちる: $(cat "$tmp/digest.out")"
+jq -e --arg c "$counted" '[.decided.triage[]|select(.issue==$c)] | length==1' "kanban/issues/$dg/library/digest/input.json" >/dev/null \
+    || die "andon digest collect が前の記録を読まない: $(jq -c .decided "kanban/issues/$dg/library/digest/input.json")"
+kanban done "$dg" >/dev/null
+echo 'ok an earlier record without total and unsorted still reads in andon triage collect and andon digest collect'
 # Recorded keys can be revisited, but text still comes from the original source.
 revisit=$(kanban add revisit)
 mkdir -p "kanban/issues/$revisit/library"

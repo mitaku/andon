@@ -61,6 +61,8 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	if err != nil {
 		return err
 	}
+	// 記録に、集めに出ていた項目の数と未処理の数を残す（ADR-0071 決めたこと 12）。decisions.json に同じ名前の欄があっても、items.json から数え直した値で置き換える
+	data["total"], data["unsorted"] = collectedCounts(collected)
 	// 受けるのは、今回集めた key か、記録にある key（Chief of Staff が見直すとき）だけ。
 	// 課題を閉じるのは今の未担当の候補だけ（古い記録に載っていたことを理由に閉じない）。
 	// 記録と信号は1回だけ読み、集めるのと照らすのに同じものを使う。
@@ -255,7 +257,9 @@ func (l *ledger) applyItems(id, date, base string, data obj, items []item, past 
 			}
 		}
 	}
-	md := summary(l.slug, date, result["goal"], done, skippedKeys(data))
+	total, _ := result["total"].(int)
+	unsorted, _ := result["unsorted"].(int)
+	md := summary(l.slug, date, result["goal"], done, skippedKeys(data), total, unsorted)
 	if err := os.WriteFile(base+".md", []byte(md), 0o644); err != nil {
 		return err
 	}
@@ -388,6 +392,17 @@ func sourceText(key string, inventory []Item, historical []item) any {
 	return key
 }
 
+// collectedCounts は、担当が置いた items.json の項目の数（total）と、そのうち kept を持たない項目の数（unsorted）を返す（ADR-0071 決めたこと 12）。
+// kept を持たない項目は、前までの記録で次回に回していない項目で、空きのトリアージを撃つ線（Unsorted）が数えるものと同じ。
+func collectedCounts(c Collected) (total, unsorted int) {
+	for _, it := range c.Items {
+		if it.Kept == 0 {
+			unsorted++
+		}
+	}
+	return len(c.Items), unsorted
+}
+
 // 前の形（項目の配列）と、commits の無いもの・形の合わない commit は断る（照らせない判定を通さない）。
 func readCollected(path string) (Collected, error) {
 	b, err := os.ReadFile(path)
@@ -395,7 +410,9 @@ func readCollected(path string) (Collected, error) {
 		return Collected{}, fail("library/items.json が無い（andon triage collect > library/items.json で collect の出力を置く）")
 	}
 	var got Collected
-	if err := json.Unmarshal(b, &got); err != nil || got.Commits == nil {
+	// items の欄の無いものも断る。数えられないものを 0 件と記録に書かない（ADR-0071 決めたこと 12）。項目が 0 件の collect は null を出すので、null は通す
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &got); err != nil || got.Commits == nil || json.Unmarshal(b, &keys) != nil || keys["items"] == nil {
 		return Collected{}, fail("library/items.json を読めない（今の andon triage collect の出力のまま置く）")
 	}
 	for repo, c := range got.Commits {
@@ -864,7 +881,8 @@ func row(cells ...any) string {
 	return "| " + strings.Join(parts, " | ") + " |\n"
 }
 
-func summary(slug, date string, goal any, items []item, skipped []string) string {
+// summary は人が読む要約。数の行の末尾に、集めに出ていた項目の数（total）と未処理の数（unsorted）を出す（ADR-0071 決めたこと 12）。
+func summary(slug, date string, goal any, items []item, skipped []string, total, unsorted int) string {
 	count := func(f func(item) bool) int {
 		n := 0
 		for _, it := range items {
@@ -904,10 +922,10 @@ func summary(slug, date string, goal any, items []item, skipped []string) string
 	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "# トリアージ %s %s（ゴール: %s）\n", slug, date, cell(goal))
-	fmt.Fprintf(&b, "閉じた %d ・ 直す %d（うち束ね %d） ・ オーナーへ %d（判断 %d・手作業 %d・unsure %d） ・ 次回 %d ・ 読めない %d\n",
+	fmt.Fprintf(&b, "閉じた %d ・ 直す %d（うち束ね %d） ・ オーナーへ %d（判断 %d・手作業 %d・unsure %d） ・ 次回 %d ・ 読めない %d ・ 集めに出ていた %d ・ 未処理 %d\n",
 		count(is("close")), created("fix", "bundle"), created("bundle"),
 		count(person), count(person)-count(hand), count(hand), count(unsure), count(is("keep")),
-		count(func(it item) bool { return it.keyPart(2) == "unreadable" }))
+		count(func(it item) bool { return it.keyPart(2) == "unreadable" }), total, unsorted)
 	// 閉じたものは、Chief of Staff が読んだもの（判断の閉じと、課題を閉じる判定）を先に、根拠の閉じを後に出す（ADR-0030 決めたこと 5 の 5）。
 	b.WriteString("\n## 閉じた（判断の閉じと課題の閉じ。Chief of Staff が読んだ）\n| 出どころ | 項目 | 閉じ方 | 理由 |\n|---|---|---|---|\n")
 	for _, it := range items {

@@ -14,6 +14,14 @@
   - 見るファイル: `internal/triage/collect.go`
   - 照らす条件 1: `internal/triage/collect.go` の `withKept`。前の記録が keep にした key の項目は、kept に回の数を持つ
   - 照らす条件 2: `internal/triage/collect.go` の `withKept`。どの記録も keep にしていない key の項目は、kept を持たない
+- `tr-counts` `andon triage apply` は、記録（`library/triage/<日付>-<id>.json`）に、担当が置いた `library/items.json` の項目の数を `total`、そのうち `kept` を持たない項目の数を `unsorted` で書き、要約の数の行の末尾に「集めに出ていた」「未処理」の 2 つの数を出す。`--dry-run` の出力も同じ 2 つの数を持つ。`items` の欄の無い `items.json` は、数えられないので 0 件と書かずに断る。`decisions.json` に同じ名前の欄があっても、`items.json` から数え直す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/apply.go`
+  - 照らす条件 1: `internal/triage/apply.go` の `collectedCounts`。記録の total は items.json の項目の数
+  - 照らす条件 2: `internal/triage/apply.go` の `collectedCounts`。記録の unsorted は kept を持たない項目の数
+  - 照らす条件 3: `internal/triage/apply.go` の `runApply`。decisions.json に書いた total・unsorted は使わず、items.json から数え直す
+  - 照らす条件 4: `internal/triage/apply.go` の `summary`。要約の数の行の末尾に、同じ 2 つの数を出す
+  - 照らす条件 5: `internal/triage/apply.go` の `runApply`。`--dry-run` の出力にも、同じ 2 つの数を出す
+  - 照らす条件 6: `internal/triage/apply.go` の `readCollected`。`items` の欄の無い items.json は、読めないと言って断り、記録を置かない
 - `tr-later` Chief of Staff の端末の apply は、`later` に理由のある判断と手作業の `person` を、印 `later`（と `later_until`）を持つオーナーの課題にし、`andon waiting list --json` でその行が `call: false` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`、`internal/triage/verdict.go`
 - `tr-call` `later` が `false` の判断は、印を持たないオーナーの課題になり、`andon waiting list --json` でその行が `call: true` になる。見る道: 検証の担当だけ。
@@ -94,6 +102,7 @@
 - **上限を超える。** `tr-limit` の行に、`--limit 1` の `andon triage collect` の終了コード 4 と理由の行（全件の数と `--limit`）、その `--limit` で打ち直した出力が出る。`ok   tr-limit` が2行見えれば動いた。
 - **前の形を読む。** `tr-old-shape` の行に、`later` の無い `person` の断り（「person に later が無い」）と、`keep` だけの判定を `tw` で当てた記録の表が出る。`ok   tr-old-shape` が2行見えれば動いた。
 - **続けて keep を数える。** `tr-kept` の行に、`keep` だけの判定を当てたあとの `andon triage collect` の 3 つの `question` の項目と、その `kept` が出る。`ok   tr-kept` が2行見えれば動いた。
+- **数を残す。** `tr-counts` の行に、前の回で `keep` にした項目を含む `items.json` の全件の数と `kept` の無い数、`items` の欄を消した `items.json` で当てた apply の断り（「library/items.json を読めない」）、当てる前の `andon triage apply --dry-run` の出力、`keep` だけの判定を当てた記録の `total`・`unsorted`、要約の数の行が出る。`ok   tr-counts` が6行見えれば動いた。
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
 - **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（どちらも「の問いを読めない」。2つ目は要素の `entry 1 is not a mapping` を名指す）が出る。`ok   tr-guard` が3行見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
@@ -115,8 +124,8 @@
 
 ## 既に見ている検査
 
-- `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行）
-- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行は出ずに元の項目が次の回に出ることは `kept_test.go`、仕分けても何も変わらない 4 種類の行を集めの出力と空きの線の数えから除き、apply の照合には残すことは `quiet_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
+- `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行・記録の `total`・`unsorted` と、2 つの欄の無い前の記録を `andon triage collect` と `andon digest collect` が読むこと）
+- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行は出ずに元の項目が次の回に出ることは `kept_test.go`、記録の `total`・`unsorted` と要約の数の行と、2 つの欄の無い前の記録を集めと空きの線の数えが読むことは `counts_test.go`、仕分けても何も変わらない 4 種類の行を集めの出力と空きの線の数えから除き、apply の照合には残すことは `quiet_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）

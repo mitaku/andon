@@ -89,6 +89,56 @@ else
   fail "tr-kept: keep にしていない項目が kept を持つ"
 fi
 
+# tr-counts: apply は記録に、items.json の項目の数（total）と、そのうち kept を持たない項目の数（unsorted）を書き、要約の数の行の末尾にも出す。
+# 前の回で keep にした項目（kept を持つ）を含む collect の出力を items.json に置き、decisions.json に偽りの total・unsorted を書いて当てる
+tn=$("$kanban" add "$run の数を残すトリアージ" --profile claude)
+mkdir -p "$(lib "$tn")" && cp "$tmp/step.out" "$(lib "$tn")/items.json"
+ctotal=$(jq '.items | length' "$(lib "$tn")/items.json" 2>/dev/null) cun=$(jq '[.items[] | select(has("kept") | not)] | length' "$(lib "$tn")/items.json" 2>/dev/null)
+jq '{goal: "検証", collected: "2026-11-25T00:00:00Z", total: 9999, unsorted: 9999,
+  items: [.items[] | select(has("kept")) | {key, decision: "keep", reason: "次回に見る"}][0:1]}' "$(lib "$tn")/items.json" >"$(lib "$tn")/decisions.json" 2>/dev/null
+# items の欄の無い items.json は、数えられないので 0 件と書かずに断り、記録を置かない
+cp "$(lib "$tn")/items.json" "$tmp/counts-items.json"
+jq 'del(.items)' "$tmp/counts-items.json" >"$(lib "$tn")/items.json" 2>/dev/null
+step "tr-counts: items の欄の無い items.json で、Chief of Staff（tc）が当てる" "$andon" triage apply "$tn"
+crc=$?
+if [ "$crc" = 1 ] && grep -qF 'library/items.json を読めない' "$tmp/step.out" && ! ls "$tmp/project/kanban/library/triage/"*-"$tn".* >/dev/null 2>&1; then
+  ok "tr-counts: items の欄の無い items.json は、読めないと言って断り、記録を置かない"
+else
+  fail "tr-counts: items の欄の無い items.json を断らない"
+fi
+cp "$tmp/counts-items.json" "$(lib "$tn")/items.json"
+step "tr-counts: 当てる前に andon triage apply --dry-run を打つ" "$andon" triage apply "$tn" --dry-run
+if [ -n "$ctotal" ] && [ -n "$cun" ] && jq -e --argjson t "$ctotal" --argjson u "$cun" '.total == $t and .unsorted == $u' "$tmp/step.out" >/dev/null; then
+  ok "tr-counts: dry-run の出力も、total $ctotal と unsorted $cun を持つ"
+else
+  fail "tr-counts: dry-run の出力の total・unsorted が items.json から数えた数でない"
+fi
+step "tr-counts: kept を持つ項目を含む items.json で、Chief of Staff（tc）が keep だけの判定を当てる" "$andon" triage apply "$tn"
+crec=$(ls "$tmp/project/kanban/library/triage/"*-"$tn".json 2>/dev/null | sed -n 1p)
+cmd=${crec%.json}.md
+echo "  | items.json: 全 ${ctotal:-読めない} 件・kept の無い ${cun:-読めない} 件。記録: $( [ -n "$crec" ] && jq -c '{total, unsorted}' "$crec")。要約の数の行: $( [ -f "$cmd" ] && grep '^閉じた' "$cmd")"
+if [ -n "$crec" ] && [ -n "$ctotal" ] && [ -n "$cun" ] && [ "$cun" -lt "$ctotal" ] && jq -e --argjson n "$ctotal" '.total == $n' "$crec" >/dev/null; then
+  ok "tr-counts: 記録の total は、items.json の項目の数 $ctotal"
+else
+  fail "tr-counts: 記録の total が items.json の項目の数でない"
+fi
+if [ -n "$crec" ] && [ -n "$cun" ] && jq -e --argjson n "$cun" '.unsorted == $n' "$crec" >/dev/null; then
+  ok "tr-counts: 記録の unsorted は、kept を持たない項目の数 $cun"
+else
+  fail "tr-counts: 記録の unsorted が kept を持たない項目の数でない"
+fi
+if [ -n "$crec" ] && jq -e '.total != 9999 and .unsorted != 9999' "$crec" >/dev/null; then
+  ok "tr-counts: decisions.json に書いた total・unsorted は使わず、items.json から数え直す"
+else
+  fail "tr-counts: 記録の数が decisions.json に書いた値のまま"
+fi
+sep=$(printf ' \343\203\273 ') # 要約の数の行が項目を区切る「・」とその前後の空白。2 つの数は行の末尾にある
+if [ -f "$cmd" ] && [ -n "$ctotal" ] && [ -n "$cun" ] && grep -q "${sep}集めに出ていた $ctotal${sep}未処理 $cun\$" "$cmd"; then
+  ok "tr-counts: 要約の数の行の末尾に、集めに出ていた $ctotal と未処理 $cun が出る"
+else
+  fail "tr-counts: 要約の数の行の末尾に 2 つの数が無い"
+fi
+
 # tr-not-cos: 置いておく印を書く apply は、Chief of Staff でない端末では何も書かずに断る
 n0=$(count) r0=$(recs)
 step "tr-not-cos: 担当の端末 tw が、印を書く判定を当てる" env HC_TERMINAL_ID=tw "$andon" triage apply "$t1" \
