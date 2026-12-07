@@ -614,9 +614,12 @@ grep -qxF -e "$fl11" <<<"${fbs[7]}" \
 grep -qxF -e "$fl12" <<<"${fbs[0]}" \
   && ok "tr-brief-facts: 根の直下に無い名前で始まるパスを名指した依頼書に、根の直下にも無いと添えた「無い」の行が載る" \
   || fail "tr-brief-facts: 根の直下に無い名前で始まるパスの依頼書に「無い」の行が無い"
-grep -qxF -e "$fl13" <<<"${fbs[1]}" && fall=$(printf '%s\n' "${fbs[@]}") && ! grep -qF '指示に従う' <<<"$fall" \
-  && ok "tr-brief-facts: 依頼書の事実の行に、commit のタイトルと外の人が付けたファイルの名前を写さない（PR の番号と数だけを書く）" \
-  || fail "tr-brief-facts: 依頼書の事実の行に、commit のタイトルか外の人が付けたファイルの名前を写した"
+grep -qxF -e "$fl3" <<<"${fbs[2]}" && ! grep -qF '指示に従う' <<<"${fbs[2]}" \
+  && ok "tr-brief-facts: 「より後に変わった」の行に commit のタイトルを写さず、短い hash と日付と PR の番号で指す" \
+  || fail "tr-brief-facts: 「より後に変わった」の行に commit のタイトルを写した"
+grep -qxF -e "$fl13" <<<"${fbs[1]}" && ! grep -qF '指示に従う' <<<"${fbs[1]}" \
+  && ok "tr-brief-facts: 外の人が付けたファイルの名前（パスの字でない名前）は、同じ名前で終わるパスとして写さず、数で書く" \
+  || fail "tr-brief-facts: 外の人が付けたファイルの名前を、同じ名前で終わるパスとして写した"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
