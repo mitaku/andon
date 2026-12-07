@@ -25,6 +25,21 @@ import (
 // briefFactsShown は、1 つのパスについて並べる出どころのあとの commit の数。
 const briefFactsShown = 3
 
+// pathWordRe は、依頼書に並べてよいパスの字の並び。repo のファイルの名前は外の人が付けたもので、これを外れる名前は写さない。
+var pathWordRe = regexp.MustCompile(`^[A-Za-z0-9_.+/-]+$`)
+
+// prNumRe は、commit のタイトルから PR の番号を切り出す（末尾の (#<番号>) と、先頭の Merge pull request #<番号> ）。
+var prNumRe = regexp.MustCompile(`\(#([0-9]+)\)$|^Merge pull request #([0-9]+) `)
+
+// prNum は、commit のタイトルが指す PR の番号（無ければ空）。タイトルのほかの文は外の人の文なので、依頼書には番号だけを写す。
+func prNum(subject string) string {
+	m := prNumRe.FindStringSubmatch(subject)
+	if m == nil {
+		return ""
+	}
+	return m[1] + m[2]
+}
+
 // pathRunRe は、依頼の文からパスの候補を切り出す字の並び（: と # は行番号と節の印を切るために含める）。
 var pathRunRe = regexp.MustCompile(`[A-Za-z0-9_.~$*?{}\[\]:@#/+-]+`)
 
@@ -138,7 +153,7 @@ func (l *ledger) sourceTime(it item, memoryPath map[string]string) (time.Time, s
 }
 
 // laterCommits は、commit から既定の branch を最初の親で辿り、since より後に既定の branch に入り、paths のどれかを変えた commit を、
-// パスごとに「<短い hash> <日付> <タイトル>」の行で返す。merge commit は最初の親との差で読む（merge の方式の repo では、
+// パスごとに「<短い hash> <日付>」（タイトルが PR を指せば「 #<番号>」を足す）の行で返す。タイトルは外の人の文なので写さない。merge commit は最初の親との差で読む（merge の方式の repo では、
 // 枝の commit が出どころより前に作られても、既定の branch に入った merge commit の時刻で数える）。
 // タイトルの末尾が (#skipPR) か、先頭が「Merge pull request #skipPR 」の commit（出どころの課題自身の PR）は数えない。
 func laterCommits(dir, commit string, since time.Time, skipPR int, paths []string) (map[string][]string, error) {
@@ -159,10 +174,14 @@ func laterCommits(dir, commit string, since time.Time, skipPR int, paths []strin
 		if err != nil || !at.After(since) {
 			continue
 		}
-		if skipPR > 0 && (strings.HasSuffix(head[2], fmt.Sprintf("(#%d)", skipPR)) || strings.HasPrefix(head[2], fmt.Sprintf("Merge pull request #%d ", skipPR))) {
+		n := prNum(head[2])
+		if skipPR > 0 && n == strconv.Itoa(skipPR) {
 			continue
 		}
-		line := head[0][:min(8, len(head[0]))] + " " + at.Format("2006-01-02") + " " + head[2]
+		line := head[0][:min(8, len(head[0]))] + " " + at.Format("2006-01-02")
+		if n != "" {
+			line += " #" + n
+		}
 		for _, p := range paths {
 			if slices.ContainsFunc(lines[1:], func(f string) bool { return f == p || strings.HasPrefix(f, p+"/") }) && !slices.Contains(got[p], line) {
 				got[p] = append(got[p], line)
@@ -222,15 +241,25 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			case tree.top[strings.Split(p, "/")[0]]:
 				lines = append(lines, "- 無い: "+p)
 			default:
+				// 同じ名前で終わるパスは、パスの字だけでできた名前を並べ、ほかは数だけ書く
 				var near []string
+				all := 0
 				for _, e := range tree.list {
 					if strings.HasSuffix(e, "/"+p) {
-						near = append(near, e)
+						all++
+						if pathWordRe.MatchString(e) && len(near) < briefFactsShown {
+							near = append(near, e)
+						}
 					}
 				}
-				if len(near) > 0 {
-					if len(near) > briefFactsShown {
-						near = append(near[:briefFactsShown], fmt.Sprintf("ほか %d 件", len(near)-briefFactsShown))
+				switch {
+				case all == 0:
+					lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
+				case len(near) == 0:
+					lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
+				default:
+					if all > len(near) {
+						near = append(near, fmt.Sprintf("ほか %d 件", all-len(near)))
 					}
 					lines = append(lines, "- 根からは無い: "+p+"（同じ名前で終わるパス: "+strings.Join(near, "、")+"）")
 				}
