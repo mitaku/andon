@@ -3529,9 +3529,9 @@ EOF
 
   scene
   # 足した課題の依頼書から事実の行を 1 種類ずつ消すか、数えない commit を足す andon と、dry-run の出力から brief_facts を落とす andon で、
-  # トリアージの道を回す。今の andon では tr-brief-facts が 9 行 ok になり、真似た andon では落ちる
+  # トリアージの道を回す。今の andon では tr-brief-facts が 11 行 ok になり、真似た andon では落ちる
   tj triage
-  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-brief-facts' <<<"$jout")" = 9 ] || die "triage: 今の andon で tr-brief-facts が 9 行 ok にならない（$jrc）: $jout"
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-brief-facts' <<<"$jout")" = 11 ] || die "triage: 今の andon で tr-brief-facts が 11 行 ok にならない（$jrc）: $jout"
   mkdir -p "$c/facts"
   bj() { # bj <依頼書の sed の式> [dry-run の出力の jq の式]: 当てたあとに kanban の依頼書を書き換え、dry-run の出力を書き換える偽の andon で、
     # トリアージの道を回す → $jrc と $jout
@@ -3577,6 +3577,9 @@ EOF
   bj 's/(#868)）$/(#868)、00000000 2026-12-05 出どころ自身の直し (#853)）/'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: 出どころ自身の PR の commit を「より後に変わった」に並べた' <<<"$jout" \
     || die "triage: 出どころ自身の PR の commit も並べる andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 6。$jrc）: $jout"
+  bj 's/(#868)）$/(#868)、00000000 2026-12-06 Merge pull request #853 from example-own）/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: 出どころ自身の PR の commit を「より後に変わった」に並べた' <<<"$jout" \
+    || die "triage: 出どころ自身の PR の merge commit も並べる andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 6。$jrc）: $jout"
   bj '/確かめられなかった（collect の記録に/d'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: collect の記録に main の無い repo の依頼書に、確かめられなかった行が無い' <<<"$jout" \
     || die "triage: main の無い repo で確かめられなかったと書かない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 7。$jrc）: $jout"
@@ -3586,6 +3589,12 @@ EOF
   bj '/^- 出どころの memory /d'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: memory の出どころの依頼書に「より後に変わった」の行が無い' <<<"$jout" \
     || die "triage: memory の時刻で後の変更を読まない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 9。$jrc）: $jout"
+  bj '/確かめられなかった（git ls-tree: /d'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: checkout を読めない repo の依頼書に、確かめられなかった行が無い' <<<"$jout" \
+    || die "triage: checkout を読めない repo で確かめられなかったと書かない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 10。$jrc）: $jout"
+  bj '/の申告。/,${/より後に変わった/d}'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-brief-facts: report.md の無い出どころの依頼書に「より後に変わった」の行が無い' <<<"$jout" \
+    || die "triage: 報告の無い申告の出どころで後の変更を読まない andon で tr-brief-facts が落ちない（照らす条件 tr-brief-facts 11。$jrc）: $jout"
   ok "verify-andon: 足した課題の依頼書に事実の行を載せないか数えない commit を並べる andon と、dry-run の出力に brief_facts を出さない andon を真似ると、tr-brief-facts は ok にならない"
 
   scene
