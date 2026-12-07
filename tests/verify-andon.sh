@@ -13,6 +13,9 @@
 #   4. 手順が名指す command の実在（andon の葉は andon help --all の表と照らす。tests/lib/andon-refs.sh で、tests/commands.sh と同じ読み方。
 #      scripts/・tests/ の名前・repo のパス）
 #      手順が drive.sh を名指すときは、いつも検証する commit を添える（省ける書き方を残さない）
+#      4b. 手作業の手順の読む段（ファイルや記録を読む command の出力で動いたかを決める段）を地図から取り出し、値を出所でない所
+#          （同じファイルの別の行・別のキー・細かい機能の説明の行）にだけ置いた入力で動いたの形を出さないことを打って見る。
+#          base から変えた手作業の手順の箇条が読む段を持つのに当たる場合が無いと、細かい機能の名前で落ちる。--shape でも回す
 #   5. scripts/features.sh: 当たる範囲で機能の名前、当たらない範囲（文書・Go のテスト・Go のコメントだけ）で何も出さず 0
 #   6. 自分の確かめ: 地図のファイルを1つ消すか、無い command を名指した写しで、この検査が落ちる。別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて落ちる。
 #      --shape は 5〜7 を回さず、写しでも照らす条件の表の形まで並べる。--only は 7 の名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る。
@@ -645,6 +648,208 @@ for s in features.sh doctor.sh drive.sh; do [ -x "$skill/scripts/$s" ] || fail "
 for s in "$skill"/scripts/journeys/*.sh; do [ -x "$s" ] || fail "$s が実行できない"; done
 [ "$n" -gt 10 ] || die "名指しの確かめが $n 件しか見ていない（読み方が壊れている）"
 ok "verify-andon: 手順が名指す command・スクリプト・パス $n 件が在り、スクリプトは bash として読める"
+
+# 4b. 手作業の手順の読む段（features/README.md の「手作業の手順の書き方」）。手作業の手順は道が結果を出さないので、7・8 の当たる場合では
+#   誤った入力を落とせない。手順の段のうち、ファイルや記録を読む command の出力で動いたを決める段（読む段）を地図の手順の箇条から取り出し、
+#   出所に値のある入力で動いたの形を出すことと、値を出所でない所（同じファイルの別の行・別のキー・細かい機能の説明の行）にだけ置いた入力で
+#   動いたの形を出さないことを打って見る（読む段の当たる場合）。段を書き換えて頭が変わったときも、その細かい機能の名前で落ちる。
+#   base から変えた手作業の手順の箇条が読む段を持つのに、当たる場合がその細かい機能を名指さないと落ちる（manual_gaps）。
+#   手順の文が細かい機能の説明の行で動いたと決める（同じ文に「説明の行」か「定義の行」と「動いた」がある）と落ちる。
+#   読む段の当たる場合は --shape でも回す（一時の置き場のファイルと git を読むだけで、数秒で終わる）
+# hand_head <機能のファイル> <細かい機能>: 「手で読む:」の行が指す動かし方の見出し（無ければ空）
+hand_head() {
+  sed -n '/^## 細かい機能$/,/^## /p' "$1" | awk -v n="- \`$2\` " 'index($0, n) == 1 { on = 1; next } /^- / { on = 0 } on' \
+    | sed -n 's/^  - 手で読む: .*。手順は動かし方の「\([^」]*\)」。$/\1/p'
+}
+# bullet_of <機能のファイル> <細かい機能> [<見出し>]: 動かし方の箇条のうち、太字の頭が `<細かい機能>` を持つか <見出し>（ で始まるものを、
+#   字下げした続きの行ごと出す（ファイルが無ければ空）
+bullet_of() {
+  [ -f "$1" ] || return 0
+  sed -n '/^## 動かし方$/,/^## /p' "$1" | awk -v n="\`$2\`" -v h="${3:-}" '
+    /^- \*\*/ { s = substr($0, 5); e = index(s, "**"); lead = (e > 0) ? substr(s, 1, e - 1) : s
+      on = (index(lead, n) > 0 || (h != "" && index(lead, h "（") == 1)); if (on) print; next }
+    /^  / { if (on) print; next }
+    { on = 0 }'
+}
+# has_read <箇条>: 箇条の `` の段に、ファイルや記録を読む command（grep・jq・awk・sed・python3・cmp・comm・stat・find・diff・wc・git grep など）があるか
+has_read() {
+  local spans
+  spans=$(grep -oE '`[^`]+`' <<<"$1" || true)
+  grep -qE '(^`|[|;&( ]|\$\()(git (grep|show|log|diff)|grep|jq|awk|sed|python3|cmp|comm|stat|find|diff|wc)( |`)' <<<"$spans"
+}
+# manual_names <機能のファイル>: 手作業の手順を持つ細かい機能（見る道が検証の担当だけでないか、「手で読む:」の行を持つ）を1行1つで出す
+manual_names() {
+  sed -n '/^## 細かい機能$/,/^## /p' "$1" | awk '
+    function flush() { if (n != "" && m) print n }
+    /^- `/ { flush(); split($0, a, "`"); n = a[2]; m = ($0 !~ /見る道: 検証の担当だけ。$/) }
+    /^  - 手で読む: / { m = 1 }
+    END { flush() }'
+}
+# manual_gaps <今の地図の features> <base の地図の features>: base から変えた手作業の手順の箇条が読む段を持つのに、読む段の当たる場合
+#   （rcase）が名指さない細かい機能を1行ずつ出す。箇条の無い細かい機能（太字の頭で名指さない手順）は見ない
+manual_gaps() {
+  local f sn hh nb bb
+  for f in "$1"/*.md; do
+    [ "${f##*/}" != README.md ] || continue
+    while IFS= read -r sn; do
+      [ -n "$sn" ] || continue
+      hh=$(hand_head "$f" "$sn")
+      nb=$(bullet_of "$f" "$sn" "$hh")
+      bb=$(bullet_of "$2/${f##*/}" "$sn" "$hh")
+      if [ -n "$nb" ] && [ "$nb" != "$bb" ] && has_read "$nb" && [ -z "${rcase[$sn]:-}" ]; then echo "$sn"; fi
+    done < <(manual_names "$f")
+  done
+}
+# rs_dir: 当たる場合ごとの一時の置き場（$(…) の中で呼ぶので、数を変数に持たず mktemp で分ける）
+rs_dir() { mkdir -p "$tmp/rs" && mktemp -d "$tmp/rs/XXXXXX"; }
+# read_step <機能> <細かい機能> <頭>: 細かい機能の手順の箇条から、<頭> で始まる `` の段を1つ出す（無ければ空）
+read_step() {
+  local f=$skill/features/$1.md b spans
+  b=$(bullet_of "$f" "$2" "$(hand_head "$f" "$2")")
+  spans=$(grep -oE '`[^`]+`' <<<"$b" | sed 's/^`//; s/`$//' || true)
+  awk -v p="$3" '!d && index($0, p) == 1 { print; d = 1 }' <<<"$spans"
+}
+declare -A rcase=()
+rs_cases=0
+
+# bt-codex-analytics: 出所は 4 つのプロファイルの frontmatter の command: の行。本文や別のキーに同じ文字列があっても、command: に無ければ動いたと読まない
+rcase[bt-codex-analytics]=1
+ca_head='for p in codex codex-resume codex-review codex-review-resume; do'
+ca_step=$(read_step boot bt-codex-analytics "$ca_head")
+# ca_try <command: の行> [<frontmatter のほかの行> [<本文の行>]]: 一時の HOME の 4 つのプロファイルに同じ形を置いて段を打ち、出力を出す
+ca_try() {
+  local h p
+  h=$(rs_dir)/home
+  mkdir -p "$h/.config/herdr-core/templates"
+  for p in codex codex-resume codex-review codex-review-resume; do
+    { echo '---'; echo "name: $p"; echo "$1"; if [ -n "${2:-}" ]; then echo "$2"; fi; echo '---'; echo; echo "${3:-本文}"; } >"$h/.config/herdr-core/templates/$p.md"
+  done
+  HOME=$h bash -c "$ca_step" 2>&1 || true
+}
+# ca_check: 読む段（ca_step）を当たる場合で打ち、誤りを1行ずつ出す
+ca_check() {
+  local o c what l1 l2 l3
+  o=$(ca_try 'command: codex --yolo -c analytics.enabled=false')
+  [ "$(grep -c '^ok ' <<<"$o" || true)" = 4 ] || echo "bt-codex-analytics: 読む段が、4 つの command: の行が -c analytics.enabled=false を持つ入力で 4 行とも ok を出さない（段の読み方が壊れている）: $o"
+  for c in "本文の行|command: codex --yolo||command: codex --yolo -c analytics.enabled=false" \
+    "別のキー|command: codex --yolo|resume: codex -c analytics.enabled=false resume|" \
+    "後ろの値|command: codex -c analytics.enabled=false -c analytics.enabled=true||"; do
+    IFS='|' read -r what l1 l2 l3 <<<"$c"
+    o=$(ca_try "$l1" "$l2" "$l3")
+    [ "$(grep -c '^ok ' <<<"$o" || true)" = 0 ] || echo "bt-codex-analytics: 読む段が、command: の行に -c analytics.enabled=false が無く$what にだけある入力でも ok を出す（値を出所の command: の行から切り出して読む。features/README.md の「手作業の手順の書き方」）: $o"
+  done
+}
+if [ -z "$ca_step" ]; then
+  fail "bt-codex-analytics: 読む段が無い。動かし方の箇条に「$ca_head」で始まる段（4 つのプロファイルの command: の行だけを読んで、行ごとに ok か 無い を出す段）を置く（features/README.md の「手作業の手順の書き方」。段を書き換えたら tests/verify-andon.sh の 4b の当たる場合も直す）"
+else
+  while IFS= read -r l; do
+    if [ -n "$l" ]; then fail "$l"; fi
+  done <<<"$(ca_check)"
+  rs_cases=$((rs_cases + 4))
+fi
+
+# bt-brief-skill: 出所は origin/main の地図と道の全部（細かい機能の説明の行・道の行を含む）。説明の行や道の行にだけ日報の見出しがある入力、
+#   手元の checkout が origin/main より古い入力でも、見出しに触れる所が無いと読まない（終了コード 1 を出さない）
+rcase[bt-brief-skill]=1
+bs_head="git grep -n -F -e '感じた''こと'"
+bs_step=$(read_step boot bt-brief-skill "$bs_head")
+bs_self=$(bullet_of "$skill/features/boot.md" bt-brief-skill)
+# bs_try <origin/main の地図に足す行> <origin/main の道に足す行> <手元にだけ足す地図の行> [old]: 一時の repo で段を打ち、終了コードを出す。
+#   old なら、手元の checkout を origin/main の1つ前（見出しの無い木）に置く
+bs_try() {
+  local r g rc=0
+  r=$(rs_dir)/repo
+  g=(git -C "$r" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false)
+  mkdir -p "$r/.claude/skills/verify-andon/features" "$r/.claude/skills/verify-andon/scripts/journeys"
+  "${g[@]}" init -q
+  printf '%s\n' '# boot' '' '## 細かい機能' '' '- `bt-x` 当てたあと、boot が走る。見る道: 検証の担当だけ。' '' '## 動かし方' '' "$bs_self" >"$r/.claude/skills/verify-andon/features/boot.md"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "ok   bt-x"' >"$r/.claude/skills/verify-andon/scripts/journeys/boot.sh"
+  "${g[@]}" add -A && "${g[@]}" commit -qm base || die "bt-brief-skill: 当たる場合の一時の repo に commit できない"
+  if [ -n "$1" ]; then echo "$1" >>"$r/.claude/skills/verify-andon/features/boot.md"; fi
+  if [ -n "$2" ]; then echo "$2" >>"$r/.claude/skills/verify-andon/scripts/journeys/boot.sh"; fi
+  "${g[@]}" commit -qam main --allow-empty || die "bt-brief-skill: 当たる場合の一時の repo に commit できない"
+  "${g[@]}" update-ref refs/remotes/origin/main HEAD
+  if [ "${4:-}" = old ]; then "${g[@]}" checkout -q HEAD~1; fi
+  if [ -n "$3" ]; then echo "$3" >>"$r/.claude/skills/verify-andon/features/boot.md"; fi
+  (cd "$r" && bash -c "$bs_step" >/dev/null 2>&1) || rc=$?
+  echo "$rc"
+}
+# bs_check: 読む段（bs_step）を当たる場合で打ち、誤りを1行ずつ出す
+bs_check() {
+  local rc c what l1 l2 l3 j='- `bt-journal` 当てたあと、日報の見出し（感じたこと）を読む。見る道: 検証の担当だけ。'
+  rc=$(bs_try '' '' '')
+  [ "$rc" = 1 ] || echo "bt-brief-skill: 読む段が、地図にも道にも日報の見出しが無い入力（段の文そのものを含む）で終了コード $rc を出す（1 でない。段の読み方が壊れているか、段の文が自分に当たる）"
+  for c in "細かい機能の説明の行|$j||" "道の行||grep -q '改善できそうなこと' \"\$j\"|" "手元より新しい origin/main の説明の行|$j||old"; do
+    IFS='|' read -r what l1 l2 l3 <<<"$c"
+    rc=$(bs_try "$l1" "$l2" '' "$l3")
+    [ "$rc" = 0 ] || echo "bt-brief-skill: 読む段が、日報の見出しが origin/main の$what にだけある入力で終了コード $rc を出す（0 でないと、見出しを打つ細かい機能は無いと読める。出所の地図と道を origin/main で全部読む。features/README.md の「手作業の手順の書き方」）"
+  done
+  rc=$(bs_try '' '' "$j")
+  [ "$rc" = 1 ] || echo "bt-brief-skill: 読む段が、日報の見出しが手元の checkout にだけあり origin/main に無い入力で終了コード $rc を出す（origin/main を名指して読まない）"
+}
+if [ -z "$bs_step" ]; then
+  fail "bt-brief-skill: 読む段が無い。動かし方の箇条に「$bs_head」で始まる段（origin/main の地図と道の全部から日報の見出しを探す段）を置く。細かい機能の説明の行の文で動いたと決めない（features/README.md の「手作業の手順の書き方」。段を書き換えたら tests/verify-andon.sh の 4b の当たる場合も直す）"
+else
+  while IFS= read -r l; do
+    if [ -n "$l" ]; then fail "$l"; fi
+  done <<<"$(bs_check)"
+  rs_cases=$((rs_cases + 5))
+fi
+
+# 説明の行の文で動いたと決める文。同じ文に説明の行（定義の行）と動いたがあり、動いたを打ち消さない文を落とす
+# desc_judge <機能のファイル>: 動かし方の文のうち、説明の行で動いたと決める文を1行ずつ出す
+desc_judge() { sed -n '/^## 動かし方$/,/^## /p' "$1" | sed 's/。/。\n/g' | grep -E '説明の行|定義の行|説明の1文|説明の文' | grep '動いた' | grep -vE '動いた(と|とは)(書かない|読まない|決めない)' || true; }
+printf '%s\n' '## 動かし方' '' '- **読む（`bt-x`）。** 名前ごとに定義の行を読む。終了コード 0 なら、出た定義の行の文が日報の見出しを読むと書いていれば動いた。説明の行だけでは動いたと書かない。' '' '## 変えたら動かすパス' >"$tmp/desc.md"
+[ "$(desc_judge "$tmp/desc.md")" = '終了コード 0 なら、出た定義の行の文が日報の見出しを読むと書いていれば動いた。' ] || die "4b の自分の確かめ: 説明の行で動いたと決める文を、その文だけとして拾わない: $(desc_judge "$tmp/desc.md")"
+for f in "$skill"/features/*.md; do
+  [ "${f##*/}" != README.md ] || continue
+  bad=$(desc_judge "$f")
+  while IFS= read -r l; do
+    if [ -n "$l" ]; then fail "${f##*/} の手作業の手順が、細かい機能の説明の行の文で動いたと決める（説明の行は出所でない。その細かい機能の道か手順を読む。features/README.md の「手作業の手順の書き方」）: $l"; fi
+  done <<<"$bad"
+done
+
+# base から変えた手作業の手順の読む段に、当たる場合が要る
+if [ "$self" = true ] && [ -n "${base:-}" ]; then
+  mkdir -p "$tmp/basemap"
+  while IFS= read -r p; do
+    if [ -n "$p" ]; then git show "$base:$p" >"$tmp/basemap/${p##*/}"; fi
+  done < <(git ls-tree --name-only "$base" "$skill/features/" | grep '\.md$' || true)
+  mgaps=$(manual_gaps "$skill/features" "$tmp/basemap")
+  while IFS= read -r sn; do
+    if [ -n "$sn" ]; then fail "$sn: ${base:0:12} から手作業の手順の箇条を変え、箇条がファイルや記録を読む段を持つのに、tests/verify-andon.sh の 4b に読む段の当たる場合が無い（値を出所でない所にだけ置いた入力で動いたの形を出さないことを打って見る。features/README.md の「手作業の手順の書き方」）"; fi
+  done <<<"$mgaps"
+fi
+# 自分の確かめ: 根拠の出来事を写して段を崩すと、当たる場合が落ちる。command: の行でなくファイル全体を読む段・最後でなく最初の値を読む段・
+#   origin/main を名指さない段・地図の features だけを読む段（道の行を読まない）
+if [ -n "$ca_step" ] && [ -n "$bs_step" ]; then
+  keep_ca=$ca_step keep_bs=$bs_step
+  # 崩した段も、出所に値のある入力では動いたの形を出す（段の読み方の壊れでなく、値を出所でない所で読む誤りとして落ちる）
+  for e in "s/awk '[^']*' /cat /" 's|/^command: /{print}|{print}|' 's/| tail -n1)/| sed -n 1p)/'; do
+    ca_step=$(sed "$e" <<<"$keep_ca")
+    [ "$ca_step" != "$keep_ca" ] || die "4b の自分の確かめ: bt-codex-analytics の段を「$e」で崩せない（段の形が変わった）"
+    msgs=$(ca_check)
+    if [ -z "$msgs" ] || grep -qF '段の読み方が壊れている' <<<"$msgs"; then die "4b の自分の確かめ: bt-codex-analytics の段を「$e」で崩した写しを、値を出所でない所で読む誤りとして落とさない: $msgs"; fi
+  done
+  for e in 's/ origin\/main / /' 's/ -- \.claude\/skills\/verify-andon$/ -- .claude\/skills\/verify-andon\/features/'; do
+    bs_step=$(sed "$e" <<<"$keep_bs")
+    [ "$bs_step" != "$keep_bs" ] || die "4b の自分の確かめ: bt-brief-skill の段を「$e」で崩せない（段の形が変わった）"
+    msgs=$(bs_check)
+    if [ -z "$msgs" ] || grep -qF '段の読み方が壊れている' <<<"$msgs"; then die "4b の自分の確かめ: bt-brief-skill の段を「$e」で崩した写しを、値を出所でない所で読む誤りとして落とさない: $msgs"; fi
+  done
+  ca_step=$keep_ca bs_step=$keep_bs
+fi
+# 自分の確かめ: 手作業の手順の箇条に読む段を足した写しは名前で並び、変えない写し・当たる場合のある細かい機能・道の細かい機能は並ばない
+mkdir -p "$tmp/mg/base" "$tmp/mg/now"
+cp "$skill"/features/*.md "$tmp/mg/base/" && cp "$skill"/features/*.md "$tmp/mg/now/" || die "4b の自分の確かめの写しを作れない"
+[ -z "$(manual_gaps "$tmp/mg/now" "$tmp/mg/base")" ] || die "4b: 変えない地図の写しで、読む段の当たる場合が無い細かい機能を並べる"
+sed -i '/^- \*\*依頼書の数の書き方を読む（`bt-brief-rules`）。\*\*/s/$/ 先に `grep -c x \/opt\/andon\/y.md` を打つ。/' "$tmp/mg/now/boot.md"
+sed -i '/^- \*\*Codex の利用の統計を読む（`bt-codex-analytics`）。\*\*/s/$/ 先に `grep -c x \/opt\/andon\/y.md` を打つ。/' "$tmp/mg/now/boot.md"
+sed -i '/^- \*\*走ったことを読む。\*\*/s/$/ 先に `grep -c x \/opt\/andon\/y.md` を打つ。/' "$tmp/mg/now/boot.md"
+[ "$(manual_gaps "$tmp/mg/now" "$tmp/mg/base")" = bt-brief-rules ] || die "4b: 手作業の手順の箇条に読む段を足した写しで、当たる場合の無い細かい機能だけを並べない: $(manual_gaps "$tmp/mg/now" "$tmp/mg/base" | tr '\n' ' ')"
+cp "$skill/features/boot.md" "$tmp/mg/now/boot.md" && sed -i '/^- \*\*依頼書の数の書き方を読む（`bt-brief-rules`）。\*\*/s/$/ 返事を `hc read` で読む。/' "$tmp/mg/now/boot.md" || die "4b の自分の確かめの写しを作れない"
+[ -z "$(manual_gaps "$tmp/mg/now" "$tmp/mg/base")" ] || die "4b: 読む段の無い直しで、当たる場合を求める"
+ok "verify-andon: 手作業の手順の読む段の当たる場合 $rs_cases 件で、値を出所でない所にだけ置いた入力は動いたの形を出さず、説明の行で動いたと決める文が無い"
 
 # 5. features.sh: 当たる範囲・当たらない範囲（文書・Go のテストだけ）。drive.sh は知らない機能を 2 で断る
 # 5〜7 は --shape のとき回さない（地図の形だけを見る回は、偽のセルの道を待たない）。5・6 は --only のときも回さない
