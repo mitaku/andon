@@ -116,7 +116,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		return &w
 	}
 	if w.Row == row && RegateWatched(w) {
-		if reason, ok := c.heldAfterDecision(rows, row, w.Sha); ok {
+		if reason, ok := c.heldAfterDecision(rows, row, w.Sha, w.Polled, now); ok {
 			c.discardForHold(&w, reason, res)
 		}
 	}
@@ -125,7 +125,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		w = contract.Merging{Row: row}
 		if fresh {
 			if g := c.gatedSince(rep.Commit, rows[row-1].At); g != nil {
-				_, held := c.heldAfterDecision(rows, row, g.Head)
+				_, held := c.heldAfterDecision(rows, row, g.Head, "", now)
 				switch {
 				case held && g.Decision != "fix":
 				case g.Decision != "approve" || c.decidedApprove(rows, row, g):
@@ -361,12 +361,36 @@ func (c *ctx) discardForHold(w *contract.Merging, reason string, res *contract.M
 	*w = contract.Merging{Row: w.Row}
 }
 
-func (c *ctx) heldAfterDecision(rows []ledger.Row, row int, sha string) (string, bool) {
+// heldAfterDecision は、今の review の行のあとに書いた最後の止めが、sha の gate の判定を捨てる止めか。判定の時刻は、gate の記録の at と
+// merge の記録の polled（判定を決めた巡の初めに書き、そのあとは PR の head を聞いた巡に進む）の遅いほうで読む。片方が無いか読めなければ
+// もう片方で読む。積んだ課題で gate が判定できずに決めた behind は記録を書かないので、同じ head の記録が無いか、前の判定の記録が
+// 残っている（at が今の判定より前）。記録だけで読むと、止めを外したあとに決めた behind も巡ごとに捨てて gate を回し直し、behind を
+// 知らせ直す。polled は止めを読んだ巡より後に進まないので、遅いほうで読んでも、判定のあとに止めて外した巡を捨て漏らさない。
+// now より後の polled（時計が戻った・書き換えた）は、止めを読んだ巡より後かもしれないので読まない。
+func (c *ctx) heldAfterDecision(rows []ledger.Row, row int, sha, polled string, now time.Time) (string, bool) {
 	reason, heldAt, ok := ledger.LastHoldSet(rows, c.id, row)
 	if !ok {
 		return "", false
 	}
-	return reason, holdDiscardsDecision(heldAt, c.gateDecidedAt(sha))
+	if p, err := time.Parse(time.RFC3339, polled); err == nil && p.After(now) {
+		polled = ""
+	}
+	return reason, holdDiscardsDecision(heldAt, later(c.gateDecidedAt(sha), polled))
+}
+
+// later は、RFC 3339 の2つの時刻のうち遅いほう。片方が読めなければもう片方を、両方読めなければ空を返す。
+func later(a, b string) string {
+	ta, ea := time.Parse(time.RFC3339, a)
+	tb, eb := time.Parse(time.RFC3339, b)
+	switch {
+	case ea != nil && eb != nil:
+		return ""
+	case ea != nil:
+		return b
+	case eb != nil || !tb.After(ta):
+		return a
+	}
+	return b
 }
 
 func (c *ctx) gateDecidedAt(sha string) string {
