@@ -83,17 +83,24 @@ done
 # 当てたあとにトリアージを撃った kanban の履歴の fired の行ごとに、タイトルが「トリアージ」で始まり、その時刻より前に作った課題を、
 # repo を持つ・撃つ前に片付いた・オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」）でない・片付いていないオーナーの課題、に数えて出す。
 # 古い末尾の課題はオーナーの課題でないと数える（狭く読んで未確認に倒れるだけで、ok にはならない）。
-# 履歴の fired は空きと schedule の別を持たないので、schedule が毎日の「分 時 * * *」なら、その時刻（config.yaml の timezone）から 30 分の内の
-# fired は schedule と読んで数えない。ほかの形の schedule は分けられないので数えない。撃つかは枠の空きと未処理の数次第なので、撃たなくても未確認
+# 履歴の fired は空き・schedule・手で打った kanban routine run の別を持たないので、dispatcher の画面（hc read dispatcher）に、空きの段が出す
+# 「<slug>: 枠が N つ空いたままなので、triage のルーチンを撃った（…）: triage: added <id>」の行がある回だけを空きで撃ったと数える（idle.go の fire）。
+# 画面は当てたあとに起動し直した dispatcher のもので、前の commit を検証するときや履歴から消えた回・画面の幅で折り返した回は行が当たらず、数えない。撃たなくても未確認
 echo "-- dn-owner-triage: 当てたあとに撃ったトリアージごとの、タイトルが「トリアージ」で始まり撃つ前に作った課題"
-otwhen=0 otfire=0 otre='^([0123456789]+) ([0123456789]+) [*] [*] [*]$'
+otwhen=0 otfire=0
+otscr=$(hc read dispatcher --lines 100000 2>/dev/null) || otscr=
+# otidle <slug> <id>: 画面に、空きの段がその kanban でその課題を足した行があるか（行の末尾の空白は外す。画面の幅で折り返した行は当たらず、数えない）
+otidle() {
+  local l
+  while IFS= read -r l; do
+    l=${l%"${l##*[![:space:]]}"}
+    [[ "$l" == *" andon dispatcher: $1: 枠が "*" つ空いたままなので、triage のルーチンを撃った（"*"）: triage: added $2" ]] && return 0
+  done <<<"$otscr"
+  return 1
+}
 for k in "$ws"/projects/*/kanban; do
   [ -d "$k" ] || continue
   s=${k%/kanban}; s=${s##*/}
-  tz=$(yval timezone "$k/config.yaml" 2>/dev/null) || tz=
-  tz=${tz//\"/}; [ -n "$tz" ] || tz=UTC
-  sc=$(yval schedule "$k/routines/triage.yaml" 2>/dev/null) || sc=
-  sc=${sc//\"/}
   # 課題の状態の移り（問いの状態の行を除く）を「id 時刻 状態」で1度だけ読む
   moves=$(jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' "$k/log.jsonl" 2>/dev/null)
   # タイトルが「トリアージ」で始まる課題を、id・作った時刻・repo・who・今の状態・タイトルの並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）
@@ -113,18 +120,9 @@ for k in "$ws"/projects/*/kanban; do
     [ -n "$ft" ] || continue
     fat=${ft#* } fid=${ft%% *}
     otwhen=$((otwhen + 1))
-    if [ -n "$sc" ]; then
-      if [[ "$sc" =~ $otre ]]; then
-        sm=$((10#${BASH_REMATCH[1]} + 10#${BASH_REMATCH[2]} * 60))
-        read -r lh lm <<<"$(TZ="$tz" date -d "$fat" '+%H %M')"
-        if [ $(((10#$lh * 60 + 10#$lm - sm + 1440) % 1440)) -lt 30 ]; then
-          echo "  | $s $fid@$fat: schedule（$sc。$tz）の時刻から 30 分の内なので、空きで撃ったと数えない"
-          continue
-        fi
-      else
-        echo "  | $s $fid@$fat: schedule（$sc）が毎日の「分 時 * * *」でないので、空きで撃ったかを分けられず数えない"
-        continue
-      fi
+    if ! otidle "$s" "$fid"; then
+      echo "  | $s $fid@$fat: dispatcher の画面に空きで撃った行が無い（手で打ったか、schedule で撃ったか、画面の履歴に無い）ので、空きで撃ったと数えない"
+      continue
     fi
     nrepo=0 ndone=0 nother=0 owners=
     while IFS=$'\x1f' read -r id cr r w st t; do
