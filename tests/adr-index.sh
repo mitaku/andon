@@ -460,9 +460,10 @@ setup; sed -i '/^## 決定の索引$/,/^## /{/^## 決定の索引$/d;/^## /!d}' 
 setup; sed -i 's/| 覆された → この ADR の 22 |$/| 覆された。 |/' "$tmp/r/$a02"; expect fail '覆したところを消した写しで落ちる' '索引の 21 の「今」が覆されたのに、どこが覆したかを'
 setup; sed -i '0,/| 覆された → ADR-0003（/s//| 覆された → ADR-9999（/' "$tmp/r/$a02"; expect fail '在りえない ADR を覆した先に書いた写しで落ちる' '索引の 1 を覆した ADR-9999 が、在る別の ADR でない'
 
-# ADR を足す: 0041 を 9998 に写して 1 行目の番号を替える（索引と状態行は 0041 のまま正しい）。記録が無ければ落ち、
+# ADR を足す: 0041 を 9998 に写して 1 行目の番号を替える（索引と状態行は 0041 のまま正しい。価値の仮説 5 の 2026-12-08 の
+# 訂正の行は、写しでは記録の無い改めになるので除く。下の 2 日にまたがる写しも同じ）。記録が無ければ落ち、
 # 記録を足せば、docs/adr/README.md にも README.md にも触らずに通る（ADR-0055 受け入れ条件 2）
-setup; sed '1s/^# ADR-0041: /# ADR-9998: /' "$a41" >"$tmp/r/docs/adr/9998-no-record.md"
+setup; sed '1s/^# ADR-0041: /# ADR-9998: /; /^   訂正（2026-12-08 のオーナーの決定/d' "$a41" >"$tmp/r/docs/adr/9998-no-record.md"
 expect fail '決定の記録の無い ADR を足した写しで落ちる' 'docs/adr/9998-no-record.md: 決定の記録'
 echo '# 足した ADR の決定の記録' >"$tmp/r/docs/decisions/2026-01-01-adr-9998-no-record.md"
 expect ok 'ADR と決定の記録だけを足し、一覧に触らない写しは通る'
@@ -471,7 +472,18 @@ verify 'その写しの README.md は元のまま' cmp -s README.md "$tmp/r/READ
 setup; sed -i '/^## 14\. /,/^## 15\. /{/](adr\/0002-/d}' "$tmp/r/docs/decisions.md"; expect fail 'decisions.md §14 の行を消した写しで落ちる（§14 の外の行は数えない）' 'docs/adr/0002-herdr-spaces.md: 決定の記録'
 setup; sed -i '/^## 14\. /,/^## 15\. /s/](adr\/0002-herdr-spaces\.md)/](adr\/0002-no-such-title.md)/' "$tmp/r/docs/decisions.md"
 expect fail 'decisions.md §14 の行のリンクを番号だけ合う在りえない名前にした写しで落ちる' 'docs/adr/0002-herdr-spaces.md: 決定の記録'
-setup; rm "$tmp/r/$d41"; expect fail 'docs/decisions/ の記録を消した写しで落ちる' "$a41: 決定の記録"
+setup; rm "$tmp/r"/docs/decisions/*-adr-0041-*.md; expect fail 'docs/decisions/ の ADR-0041 の記録をすべて消した写しで落ちる' "$a41: 決定の記録"
+
+# 「決めたこと」の外の行のオーナーの決定: ADR-0041 の価値の仮説 5 の訂正の行（2026-12-08 のオーナーの決定）は、その日付の
+# 記録を消した写し・記録の日付を変えた写し・記録から ADR の名指しを消した写しで落ちる
+r41=docs/decisions/2026-12-08-adr-0041-c-share-excludes-size-and-runtime.md
+l41=$(grep -n '^   訂正（2026-12-08 のオーナーの決定' "$a41" | sed -n '1s/:.*//p')
+if [ ! -f "$r41" ] || [ -z "$l41" ]; then echo "FAIL 自己確認の前提: $a41 の価値の仮説 5 の訂正の行か $r41 が無い"; exit 1; fi
+setup; rm "$tmp/r/$r41"; expect fail 'ADR-0041 の訂正の行の記録を消した写しで落ちる' "$a41: $l41 行目のオーナーの決定 は 2026-12-08 に足した決定なのに"
+setup; mv "$tmp/r/$r41" "$tmp/r/docs/decisions/2026-12-09-adr-0041-c-share-excludes-size-and-runtime.md"
+expect fail 'ADR-0041 の訂正の行の記録の日付を変えた写しで落ちる' "$a41: $l41 行目のオーナーの決定 は 2026-12-08 に足した決定なのに"
+setup; sed -i 's/ADR-0041//g; s/adr\/0041-//g' "$tmp/r/$r41"; mv "$tmp/r/$r41" "$tmp/r/docs/decisions/2026-12-08-c-share-excludes-size-and-runtime.md"
+expect fail 'ADR-0041 の訂正の行の記録から ADR の名指しを消した写しで落ちる' "$a41: $l41 行目のオーナーの決定 は 2026-12-08 に足した決定なのに"
 
 # 日付つきで足した決定の記録（2026-11-30 から）: その日に足した ADR の改め 3 件と design.md のオーナーの決定 1 件は、記録を
 # 1 件ずつ消した写しで、その決定を名指して落ちる。日付の違う記録・ADR を名指さない記録・続きの行や見出しにだけ日付を書いた改め・
@@ -579,7 +591,7 @@ expect ok 'design.md の先の予定の日付とコードフェンスの中の�
 setup; put '```\n# 2026-12-05 から数える\n```'; expect ok '「決めたこと」の中のコードフェンスの注釈の行は見出しに読まない'
 setup; amend '25. **足した改め。**\n    理由: 2026-12-20 に見直す。'; expect ok '日付の無い項の続きの行の先の予定は求めない'
 grep -q '^1\. \*\*2026-11-21 ' "$a41" || { echo "FAIL 自己確認の前提: $a41 の決めたこと 1 が 2026-11-21 でない"; exit 1; }
-setup; sed '1s/^# ADR-0041: /# ADR-9998: /; s/^- 状態: \*\*決定（[0-9-]*）/- 状態: **決定（2026-12-03）/; s/^1\. \*\*2026-11-21 /1. **2026-12-03 /' "$a41" >"$tmp/r/docs/adr/9998-two-days.md"
+setup; sed '1s/^# ADR-0041: /# ADR-9998: /; s/^- 状態: \*\*決定（[0-9-]*）/- 状態: **決定（2026-12-03）/; s/^1\. \*\*2026-11-21 /1. **2026-12-03 /; /^   訂正（2026-12-08 のオーナーの決定/d' "$a41" >"$tmp/r/docs/adr/9998-two-days.md"
 printf '# 足した ADR\n' >"$tmp/r/docs/decisions/2026-12-02-adr-9998-two-days.md"
 expect ok '2 日にまたがって書いた新しい ADR は、状態行の決定の日までの項に記録を足さなくても通る'
 sed -i 's/^- 状態: \*\*決定（2026-12-03）/- 状態: **決定（2026-12-02）/' "$tmp/r/docs/adr/9998-two-days.md"
