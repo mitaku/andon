@@ -219,9 +219,17 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 		// 絞ると、地図の変更が範囲の外に読めて、担当が範囲を広げて止まるか、1回目のレビューで検証の道か範囲の指摘が返った
 		switch has, err := hasVerifyMap(t.Str("repo")); {
 		case err != nil:
-			fmt.Fprintf(stderr, "andon issue create: repo %s の検証の地図（%s）を読めない（続ける。依頼書に「検証の地図:」の行を足していない。地図を持つ repo なら行を依頼書に写す）: %v\n", t.Str("repo"), verifyMapDir, err)
+			fmt.Fprintf(stderr, "andon issue create: repo %s の検証の地図（%s）を読めない（続ける。依頼書に「検証の地図:」の行を足していない。地図を持つ repo なら、足した課題の brief.md の末尾に次の行を写す: %s）: %v\n", t.Str("repo"), verifyMapDir, verifyMapLine, err)
 		case has:
-			text = withVerifyMapLine(text)
+			if with := withVerifyMapLine(text); with != text {
+				// kanban add は --brief <ファイル> ならそのファイルを読むので、行を足した依頼書を stdin で渡す（元のファイルは変えない）
+				text = with
+				for i := 0; i+1 < len(p.Add) && p.Add[i] != "--"; i++ {
+					if p.Add[i] == "--brief" {
+						p.Add[i+1] = "-"
+					}
+				}
+			}
 		}
 	}
 	p.slug = l.Slug
@@ -322,8 +330,10 @@ func (p *createPlan) print(w io.Writer) {
 }
 
 // verifyMapLine は、検証の地図を持つ repo の担当の課題の依頼書に andon issue create が足す行（playbooks/brief.md の欄の読み方の6つ目）。
-const verifyMapLine = "検証の地図: この repo は検証の地図（`" + verifyMapDir + "/`）を持つ。変えた振る舞いを打つ細かい機能を地図に足すか直すこと" +
-	"（見るファイル・照らす条件の表・`.claude/skills/verify-andon/scripts/` の道・`tests/verify-andon.sh` の当たる場合・「地図が覆わないもの」の行）は、" +
+// 行に repo のファイルのパスや名前を書かない（地図の置き場の名前も、symlink と補完のファイルの名前に当たる）。マージのあとの影響（BriefRefs）は、マージした PR のファイルのパスか名前が依頼書に
+// あると課題を「影響あり」に数えるので、地図の道や検査の名前を書くと、それに触れたマージのたびに担当の課題を止めさせる。
+const verifyMapLine = "検証の地図: この repo は検証の地図（検証の skill の、細かい機能と見る道の置き場）を持つ。変えた振る舞いを打つ細かい機能を地図に足すか直すこと" +
+	"（見るファイル・照らす条件の表・道の台本・当たる場合の検査・「地図が覆わないもの」の行）は、" +
 	"守ることが範囲を狭く書いていても、この課題の範囲の中。担当は範囲の問いを出さずに地図を足し、レビュアーは地図の変更を範囲の外と指さない。"
 
 // hasVerifyMap は、repo の checkout（GHQ_ROOT の下）の既定の branch（refs/remotes/origin/HEAD。無ければ HEAD）の木が、検証の地図

@@ -4,17 +4,23 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// mapKanban は createKanban と同じ偽物で、add が受けた依頼書（stdin）を $FAKE_ROOT/added に残す。
+// mapKanban は createKanban と同じ偽物で、add が受けた依頼書を $FAKE_ROOT/added に残す。本物の kanban add と同じく、
+// --brief - なら stdin を、--brief <ファイル> ならそのファイルを読む。
 const mapKanban = `#!/usr/bin/env bash
 printf 'kanban %s\n' "$*" >>"$LOG"
 case $1 in
   root) echo "$FAKE_ROOT" ;;
-  add) cat >"$FAKE_ROOT/added"; echo S-0008 ;;
+  add)
+    b=''
+    while [ $# -gt 0 ]; do [ "$1" = --brief ] && b=$2; shift; done
+    if [ "$b" = - ]; then cat >"$FAKE_ROOT/added"; elif [ -n "$b" ]; then cat -- "$b" >"$FAKE_ROOT/added"; fi
+    echo S-0008 ;;
   set) echo "$2 updated" ;;
   show) cat "$FAKE_ROOT/show-$2.json" ;;
   *) echo "unexpected kanban $1" >&2; exit 9 ;;
@@ -44,10 +50,11 @@ func (f *startFixture) createMap(stdin string, args ...string) (rc int, added, b
 	return rc, string(b), plan.Brief, errb.String()
 }
 
-func countLine(text, line string) int {
+// countMapLine は text の中の verifyMapLine と同じ行の数。
+func countMapLine(text string) int {
 	n := 0
 	for _, l := range strings.Split(text, "\n") {
-		if l == line {
+		if l == verifyMapLine {
 			n++
 		}
 	}
@@ -85,7 +92,7 @@ func TestCreateAddsVerifyMapLine(t *testing.T) {
 	// origin の既定の branch が地図を持てば、範囲を絞った守ることの依頼書に1つ足す（--dry-run の写しも同じ）
 	gitT(t, f.repoDir, "push", "-q", "origin", "HEAD:main")
 	gitT(t, f.repoDir, "fetch", "-q", "origin")
-	rc, added, brief, errs = f.createMap(mapBrief, base...)
+	rc, added, _, errs = f.createMap(mapBrief, base...)
 	if rc != 0 || errs != "" || added != mapBrief+"\n"+verifyMapLine+"\n" {
 		t.Fatalf("地図を持つ repo の依頼書に行を足さない: rc=%d err=%q added=%q", rc, errs, added)
 	}
@@ -93,7 +100,7 @@ func TestCreateAddsVerifyMapLine(t *testing.T) {
 		t.Fatalf("行が範囲の中と読ませない: %q", verifyMapLine)
 	}
 	rc, added, brief, errs = f.createMap(mapBrief, append(base, "--dry-run")...)
-	if rc != 0 || errs != "" || added != "" || countLine(brief, verifyMapLine) != 1 {
+	if rc != 0 || errs != "" || added != "" || countMapLine(brief) != 1 {
 		t.Fatalf("--dry-run の依頼書: rc=%d err=%q added=%q brief=%q", rc, errs, added, brief)
 	}
 	// 末尾に改行の無い依頼書・Settings 欄のある依頼書でも1つ。同じ行を既に持つ依頼書には足さない
@@ -104,9 +111,27 @@ func TestCreateAddsVerifyMapLine(t *testing.T) {
 		mapBrief + verifyMapLine + "\r\n",
 	} {
 		rc, added, _, errs := f.createMap(in, base...)
-		if rc != 0 || errs != "" || countLine(strings.ReplaceAll(added, "\r", ""), verifyMapLine) != 1 {
+		if rc != 0 || errs != "" || countMapLine(strings.ReplaceAll(added, "\r", "")) != 1 {
 			t.Errorf("%q: 行が1つでない: rc=%d err=%q added=%q", in, rc, errs, added)
 		}
+	}
+
+	// --brief <ファイル> で渡した依頼書にも足す（kanban add はファイルを読むので、足した依頼書を stdin で渡し直す）。元のファイルは変えない
+	bf := filepath.Join(t.TempDir(), "brief.md")
+	os.WriteFile(bf, []byte(mapBrief), 0o644)
+	fileArgs := []string{"Fix the reader", "--repo", repo, "--profile", "claude", "--brief", bf, "review=on", "estimate=medium"}
+	if rc, added, _, errs := f.createMap("", fileArgs...); rc != 0 || errs != "" || added != mapBrief+"\n"+verifyMapLine+"\n" {
+		t.Errorf("--brief <ファイル>: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	if b, _ := os.ReadFile(bf); string(b) != mapBrief {
+		t.Errorf("--brief <ファイル> の元のファイルを書き換えた: %q", b)
+	}
+	os.WriteFile(bf, []byte(mapBrief+verifyMapLine+"\n"), 0o644)
+	if rc, added, _, errs := f.createMap("", fileArgs...); rc != 0 || errs != "" || countMapLine(added) != 1 {
+		t.Errorf("行を持つ --brief <ファイル>: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	if rc, _, brief, errs := f.createMap("", append(fileArgs, "--dry-run")...); rc != 0 || errs != "" || countMapLine(brief) != 1 {
+		t.Errorf("行を持つ --brief <ファイル> の --dry-run: rc=%d err=%q brief=%q", rc, errs, brief)
 	}
 
 	// Chief Engineer とレビュアーの課題・repo の無い課題・依頼書を渡さない課題には足さない
@@ -125,7 +150,27 @@ func TestCreateAddsVerifyMapLine(t *testing.T) {
 
 	// checkout が無い repo は読めないので、理由を1行出して足さずに課題を足す（「地図が無い」と黙って取り違えない）
 	rc, added, _, errs = f.createMap(mapBrief, "Fix the reader", "--repo", "github.com/example/none", "--profile", "claude", "--brief", "-", "review=on", "estimate=medium")
-	if rc != 0 || added != mapBrief || !strings.HasPrefix(errs, "andon issue create: repo github.com/example/none の検証の地図（"+verifyMapDir+"）を読めない（続ける。") || strings.Count(errs, "\n") != 1 {
+	if rc != 0 || added != mapBrief || !strings.HasPrefix(errs, "andon issue create: repo github.com/example/none の検証の地図（"+verifyMapDir+"）を読めない（続ける。") || strings.Count(errs, "\n") != 1 || !strings.Contains(errs, "足した課題の brief.md の末尾に次の行を写す: "+verifyMapLine+"）") {
 		t.Fatalf("読めない checkout: rc=%d err=%q added=%q", rc, errs, added)
+	}
+}
+
+// 足す行は、repo のどのファイルのパスも名前も含まない。含むと、そのファイルに触れたマージのたびに、マージのあとの影響（BriefRefs）が
+// 地図を持つ repo の担当の課題を全部「影響あり」に数え、Chief of Staff に止めさせる。
+func TestVerifyMapLineRefersNoFile(t *testing.T) {
+	out, err := exec.Command("git", "-C", filepath.Join("..", ".."), "ls-files").Output()
+	if err != nil {
+		t.Skipf("repo のファイルを読めない: %v", err)
+	}
+	files := strings.Fields(string(out))
+	if len(files) < 100 || !strings.Contains(string(out), "internal/issue/create.go\n") {
+		t.Fatalf("repo のファイルの一覧が読めていない（%d 件）", len(files))
+	}
+	if got := BriefRefs(verifyMapLine, files); len(got) > 0 {
+		t.Fatalf("行が repo のファイルを名指す（マージのたびに影響ありに数える）: %v", got)
+	}
+	// 検査が当たる場合: 前の形の行（道と検査の名前を書いた行）は当たる
+	if got := BriefRefs(verifyMapLine+"（`tests/verify-andon.sh` の当たる場合）", files); len(got) == 0 {
+		t.Fatal("ファイルの名前を書いた行でも当たらない（検査が見ていない）")
 	}
 }
