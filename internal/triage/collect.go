@@ -663,7 +663,7 @@ func tableRow(ln string) bool { return strings.HasPrefix(strings.TrimLeft(ln, " 
 // Remember の節の「計画との差:」の行は拾わない（ADR-0030 決めたこと 5 の 2。振り返りと measure は別に読む）。
 // 見送ったものは無いと言う行とその下の箇条書き、本文が「無し」だけの行は、種類と本文を変えずに印を付けて返す
 // （key を変えない。ADR-0071 決めたこと 7）。`## Next`・`## Remember`・オーナーに聞くことの節の見送りの行には印を付けない（決めたこと 5 の細部）。
-// 同じ 3 つの節の外の表の行は、「見送」か「For AGENTS.md:」を含んでも、同じく種類と本文を変えずに印を付ける。表の行は見送りの続きを始めない。
+// 同じ 3 つの節の外の表の行は、「見送」か「For AGENTS.md:」を含んでも、同じく種類と本文を変えずに印を付ける。表の行は見送りの続きを始めず、前の続きも切る。
 func reportLines(body []byte) []reportLine {
 	var got []reportLine
 	section, waived, quietRun := "", false, false
@@ -685,6 +685,9 @@ func reportLines(body []byte) []reportLine {
 		switch {
 		case strings.Contains(ln, "For AGENTS.md:"):
 			kind, quiet = "agents", table
+			if table {
+				waived = false // 表の行は前の見送りの続きを切る（表の下の箇条書きを見送りにしない）
+			}
 		case table && strings.Contains(ln, "見送"):
 			kind, quiet, waived = "waived", true, false
 		case strings.Contains(ln, "見送"):
