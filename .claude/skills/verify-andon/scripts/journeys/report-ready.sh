@@ -251,7 +251,16 @@ step "rr-variants: 直した数が int に収まらない行の報告で review-
   || { grep -q "変種:」の行の件数 18446744073709551617 は多すぎる" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
     && ok "rr-variants: 変種の行の件数が int に収まらなければ、review-request は書かずに断る" \
     || fail "rr-variants: review-request の断る理由が「変種の行の件数が多すぎる」でないか、report.json を書いた"; }
-# 断るだけの andon でも ok にならないよう、前の回のレビューの課題を名指す行があれば頼めることも見る
+# 変種の行を求めるのは、前の回の指摘が Must fix 以上のときだけ（worker skill §4 の 4 の残し方）。Must fix が critical なら、前の回の
+# major だけでは変種の行を求めない。Chief of Staff の端末が must_fix を critical に書き、変種の行の無い報告で頼めることを見てから戻す
+HC_TERMINAL_ID=tc "$kanban" set "$id" must_fix=critical >/dev/null
+step "rr-variants: Must fix が critical で前の回が major だけのとき、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
+  && ok "rr-variants: Must fix が critical なら、前の回が major だけでも変種の行を求めずに頼み直せる（review_request の回は 2）" \
+  || fail "rr-variants: Must fix が critical で前の回が major だけなのに、変種の行の無い頼み直しを断ったか、review_request の回が 2 でない"
+HC_TERMINAL_ID=tc "$kanban" set "$id" must_fix=major >/dev/null
+# 断るだけの andon でも ok にならないよう、前の回のレビューの課題を名指す行があれば頼めることも見る。報告に「当て直し:」の行は置かない
+# （command は当て直しの行を見ない。worker skill §4 の 4 の残し方）
 step "rr-variants: 前の回のレビューの課題を名指す変種の行を置いた報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。' \
   && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
   && ok "rr-variants: 前の回のレビューの課題を名指す変種の行があれば、頼み直せる（review_request の回は 2）" \

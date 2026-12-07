@@ -415,7 +415,7 @@ rebuttal_sum=on
 # §4 の 3 から 5 の手前までと、§7 の「当て直し:」「変種:」の雛形の行の控え。決めた文を部分文字列で見るだけでは、箇条を任意にする・
 # 但し書きで抜け道を足す・3 の振り分けを緩める写しが通るので、丸ごと比べる。変えたら、意図した変更かを読んでから、
 # variant_miss が出す値をここに写す。variant_sum=off のときは控えを比べない（写しの検査で、ほかの判定が当たることを見るため）。
-variant_want_sum=ca97fa9341549cbaa71a18e89c76cb0988ccf3639ed7061dd49ef0d5945dd4a9
+variant_want_sum=f2ccb7b56f3901577adc46b54147f58e2b45b4e1b97c697d0e55872c4e415a23
 variant_sum=on
 # variant_miss <worker SKILL.md>: 足りないものを1行で出す（空なら合っている）
 variant_miss() {
@@ -433,7 +433,7 @@ variant_miss() {
     grep -qF -- "$n" <<<"$fix" || m="$m [直した指摘の変種: 「$n」]"
   done
   keep=$(grep '^   - \*\*残し方\*\*:' <<<"$step")
-  for n in '報告の `## Report` に `当て直し:` の行と `変種:` の行を書く（§7 の書式）' '`当て直し:` の行には、指摘ごとに条件の入力と今の結果を書く' '名指すのは前の回のレビューの課題' '当てた変種の数は直した指摘の数より少なくしない' '前の回のレビューの課題を名指す行が無いと、`andon issue review-request` は頼み直しを断る' '`変種:` の行は、前の回のレビューが critical・major を返していない頼み直し（minor だけの回のあとの rebase など）では求めない' '`当て直し:` の行は、前の回に Must fix 以上の指摘が返ったら、minor だけの回のあとでも書く'; do
+  for n in '報告の `## Report` に `当て直し:` の行と `変種:` の行を書く（§7 の書式）' '`当て直し:` の行には、指摘ごとに条件の入力と今の結果を書く' '名指すのは前の回のレビューの課題' '当てた変種の数は直した指摘の数より少なくしない' '前の回に Must fix 以上の critical・major が返ったあと、前の回のレビューの課題を名指す `変種:` の行が無いと、`andon issue review-request` は頼み直しを断る' '`当て直し:` の行は command が見ず、無くても頼み直しを断らないので、担当が自分で守る' '`変種:` の行は、前の回のレビューが critical・major を返していない頼み直し（minor だけの回のあとの rebase など）では求めない' '`当て直し:` の行は、前の回に Must fix 以上の指摘が返ったら、minor だけの回のあとでも書く'; do
     grep -qF -- "$n" <<<"$keep" || m="$m [残し方: 「$n」]"
   done
   # 4 の続きの行は3つの箇条だけ（別の箇条や続きの行で、当て直さずに・変種を当てずに頼み直してよい道を足す写しを落とす）
@@ -528,6 +528,13 @@ sed '/^   - \*\*指摘の当て直し\*\*/a\     急ぐときは、当て直さ�
 [ -n "$(variant_miss "$tmp/worker.md")" ] || miss="$miss [続きの行に当て直さない道を足した]"
 grep -v '^当て直し: <' "$w" >"$tmp/worker.md"
 [ -n "$(variant_miss "$tmp/worker.md")" ] || miss="$miss [§7 の当て直しの行を消した]"
+# 根拠の出来事: 残し方の「名指す行が無いと断る」が、command が見ない「当て直し:」の行も断ると読めた（command が見るのは「変種:」の行だけ）
+sed '/^   - \*\*残し方\*\*/s/前の回に Must fix 以上の critical・major が返ったあと、前の回のレビューの課題を名指す `変種:` の行が無いと/前の回のレビューの課題を名指す行が無いと/' "$w" >"$tmp/worker.md"
+! cmp -s "$w" "$tmp/worker.md" || miss="$miss [写し「断る行を変種の行と言わない」が当たらない]"
+[ -n "$(variant_miss "$tmp/worker.md")" ] || miss="$miss [断る行を変種の行と言わない形に戻した]"
+sed '/^   - \*\*残し方\*\*/s/`当て直し:` の行は command が見ず、無くても頼み直しを断らないので、担当が自分で守る。//' "$w" >"$tmp/worker.md"
+! cmp -s "$w" "$tmp/worker.md" || miss="$miss [写し「当て直しの行は担当が守る」が当たらない]"
+[ -n "$(variant_miss "$tmp/worker.md")" ] || miss="$miss [当て直しの行を command が見ないことを消した]"
 sed 's/^当て直し: <前の回のレビューの課題> の Must fix 以上の指摘 N 件を今の HEAD に当て直し、結果が変わった M 件（<指摘ごとに、条件の入力と今の結果>）。/当て直し: 直した M 件。/' "$w" >"$tmp/worker.md"
 [ -n "$(variant_miss "$tmp/worker.md")" ] || miss="$miss [§7 の当て直しの行から条件の入力と今の結果を消した]"
 sed '/^   - \*\*指摘の当て直し\*\*/s/Must fix 以上の指摘（`preexisting: true` の指摘と、3 で見送りに回した軽い指摘を除く）ごとに、/指摘ごとに、/' "$w" >"$tmp/worker.md"

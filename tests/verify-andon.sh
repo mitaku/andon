@@ -3397,6 +3397,19 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない' <<<"$jout" \
     || die "report-ready: minor も直す重さに数える andon で、rr-variants が落ちない（照らす条件 rr-variants 3。$jrc）: $jout"
+  # Must fix の設定を見ずに major を変種の行を求める重さに数える andon を真似る: 頼む前に、切り離した kanban のレビュアーの指摘の
+  # major を critical に書き換える（Must fix が critical の課題でも、前の回の指摘が Must fix 以上に数えられる）
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*/library/findings.json; do [ -f "\$f" ] && sed -i 's/"major"/"critical"/' "\$f"; done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: Must fix が critical で前の回が major だけなのに、変種の行の無い頼み直しを断ったか' <<<"$jout" \
+    || die "report-ready: Must fix の設定を見ずに major を数える andon で、rr-variants が落ちない（照らす条件 rr-variants 8。$jrc）: $jout"
   # 前回の commit を updated で選ぶ andon を真似る: 頼んだあと、report.json の previous を updated の一番新しい 1 回目の commit に書き換える
   cat >"$c/old/andon" <<EOF
 #!/bin/bash
