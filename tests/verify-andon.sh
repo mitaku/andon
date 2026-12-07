@@ -3321,6 +3321,24 @@ EOF
   ok "verify-andon: 書き直したあとの JSON にだけ秘密の形を当てる andon と、伏せたページのパスに .md を付け直さない andon と、予約済みのマージを分けて出さない andon を真似ると、dg-redact・rt-redact・dg-reserved は ok にならない"
 
   scene
+  # rename の間に課題を読めない課題と取り違える andon・symlink の課題を symbolic link の読めない課題にしない andon・symlink の先の
+  # 中身を出す andon を真似た偽の andon（issue board の出力を sed で書き換える）で、オーナー待ちの道を回す。今の andon では
+  # ow-board-rename が ok になり、真似た andon ではその条件の行で落ちる
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-board-rename' <<<"$jout")" = 3 ] && ! grep -q '^FAIL ow-board-rename' <<<"$jout" \
+    || die "waiting: 今の andon で ow-board-rename が ok にならない（$jrc）: $jout"
+  redsj waiting "issue board" 's/"title": "verify-selftest の rename され続ける課題"/"broken": "symbolic link"/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-board-rename: rename の間に読めない課題になった' <<<"$jout" \
+    || die "waiting: rename の間に課題を読めない課題と取り違える andon で ow-board-rename が落ちない（照らす条件 ow-board-rename 1。$jrc）: $jout"
+  redsj waiting "issue board" 's/"broken": "symbolic link"/"broken": "not a file"/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-board-rename: symlink の課題を symbolic link の読めない課題にしない' <<<"$jout" \
+    || die "waiting: symlink の課題を symbolic link の読めない課題にしない andon で ow-board-rename が落ちない（照らす条件 ow-board-rename 2。$jrc）: $jout"
+  redsj waiting "issue board" 's/"broken": "symbolic link"/"broken": "symbolic link", "title": "verify-selftest の外の中身（ボード）"/'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-board-rename: symlink の先の中身が出力に出た' <<<"$jout" \
+    || die "waiting: symlink の先の中身を出す andon で ow-board-rename が落ちない（照らす条件 ow-board-rename 3。$jrc）: $jout"
+  ok "verify-andon: rename の間に読めない課題と取り違える andon と、symlink の課題を symbolic link にしない andon と、symlink の先の中身を出す andon を真似ると、ow-board-rename は ok にならない"
+
+  scene
   # 役が打つ葉の名前を変える前の andon（ADR-0053 切る案 4）を真似た偽の andon で、切り離した道を回す。issue gate・issue submit・
   # file publish を知らず、古い名前（gate・issue ready・publish）で動く
   cat >"$c/old/andon" <<EOF

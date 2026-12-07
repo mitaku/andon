@@ -147,8 +147,19 @@ func readIssue(issuesDir string, e fs.DirEntry) *issue {
 		t.broken = fmt.Sprintf("larger than %d bytes", MaxFile)
 		return t
 	}
-	b, err := readLimited(file, fi)
-	if err != nil {
+	beforeRead(file)
+	b, err := readLimited(filepath.Dir(issuesDir), id)
+	switch {
+	case errors.Is(err, ledger.ErrLink):
+		t.broken = "symbolic link"
+		return t
+	case errors.Is(err, ledger.ErrNotFile):
+		t.broken = "not a file"
+		return t
+	case errors.Is(err, fs.ErrNotExist):
+		t.broken = "no issue " + id
+		return t
+	case err != nil:
 		t.broken = firstLine(err.Error())
 		return t
 	}
@@ -165,17 +176,22 @@ func readIssue(issuesDir string, e fs.DirEntry) *issue {
 	return t
 }
 
-// readLimited は file を読む。Lstat（fi）のあとに symlink や別のファイルに替わっていれば読まず、大きくなっていても MaxFile を超えて読まない。
-func readLimited(file string, fi fs.FileInfo) ([]byte, error) {
-	f, err := os.Open(file)
+// beforeRead は Lstat で確かめたあと issue.yaml を開く前に呼ぶ（検査がここでファイルやフォルダを置き換える）。
+var beforeRead = func(string) {}
+
+// readLimited は kanban（kanban/ のフォルダ）の issues/<id>/issue.yaml を ledger.OpenIssueFile の守りで開いて読む。開いた
+// あとのものだけを見るので、Lstat のあとに kanban の CLI が rename で別のファイルに替えても、開いたときの中身を読む。
+// symlink に替わっていれば ledger.ErrLink で断り、大きくなっていても MaxFile を超えて読まない。
+func readLimited(kanban, id string) ([]byte, error) {
+	f, err := ledger.OpenIssueFile(kanban, id)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる誤りに打つ手が無い
 	if now, err := f.Stat(); err != nil {
 		return nil, err
-	} else if !os.SameFile(fi, now) {
-		return nil, errors.New("symbolic link")
+	} else if now.Size() > MaxFile {
+		return nil, fmt.Errorf("larger than %d bytes", MaxFile)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
 	if err != nil {

@@ -50,6 +50,11 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/cli/cli.go`、`internal/board/cmd.go`
   - 照らす条件 1: `internal/cli/cli.go` の `leafWantsHelp`。`--match` の次の語は、-h や --help でも help の旗と読まない
   - 照らす条件 2: `internal/board/cmd.go` の `HistoryMain`。`--match=<値>` の形を、- で始まる値でも検索の値として読む
+- `ow-board-rename` kanban の CLI と同じく rename で `issue.yaml` を書き換え続ける間も、`andon issue board --json` はその課題を読めない課題（`broken`）にせず、rename した中身を読む。`issue.yaml` が kanban の外を指す symlink の課題は `symbolic link` の読めない課題になり、外のファイルの中身は出力に出ない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/board/board.go`、`internal/board/cmd.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
+  - 照らす条件 1: `internal/board/board.go` の `readLimited`。確かめたあと開くまでに rename で替わった `issue.yaml` を、開いたときの中身で読み、読めない課題にしない
+  - 照らす条件 2: `internal/board/board.go` の `readIssue`。`issue.yaml` が symlink の課題は `symbolic link` の読めない課題にする
+  - 照らす条件 3: 地図の「外のファイルの中身は出力に出ない」。symlink の先の中身を出力に出さない
 - `ow-later` Chief of Staff が `kanban set <id> later=<理由>` を書いたオーナーの課題は、`andon waiting list --json` で `call: false` と理由を持ち、呼んでいる行の後に並ぶ。人が読む出力は「置いてあるもの N 件」の見出しの下に置いた理由つきで出す。`later_until` の日が先なら置いたまま、来たらまた呼ぶ。担当の端末が書き直した印は信じない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/waiting/waiting.go`、`internal/waiting/cmd.go`、`internal/ledger/ledger.go`、`schema/issue-keys.schema.json`
 - `ow-ask-later` `andon issue ask --new` は、`--now` か `--later "<理由>"` のどちらも無ければ理由を言って断る。Chief of Staff の端末の `--later --until <日>` は課題に `later` と `later_until` を書き、`andon waiting list --json` でその行が `call: false` になる。担当の端末の `--later` は断る。どの断りでも課題は増えない。見る道: 検証の担当だけ。
@@ -91,6 +96,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **予約済みを読む。** `ow-reserved` の行に、`ow-stackable` の積む先の課題（`review`・gate の approve）に予約の控えを置く前と後の `slots` と、その課題の行（`kind`・`reserved`）が出る。行が予約済み（`2026-11-21T05:00:00Z`・`order`）を持てば `ok   ow-reserved` が1行、`reserved` が 1 増えて `waiting` が 1 減り、`working` が変わらなければもう1行、人が読む出力の枠の行に「予約済み 1」と行に予約の時刻があればもう1行、「予約済み 1 件」の見出しのすぐ下にその課題の行があればもう1行見える。続けて控えを消して打ち、その課題の行の `call` が控えの後に偽で、消した後に真に戻れば、もう1行見える。
 - **前の PR 待ちを数える（`ow-behind`）。** `ow-reserved` のあとに、担当の端末 `tw5`・`tw8`・`tw6`・`tw7` で担当の課題を 1 つずつ `review` に入れて報告（`report.json`）を置き、動かすたびに `andon waiting list --json` を打つ。1 つ目は今の時刻の `behind` の記録を置き、`doing` に戻し、`review` に入れ直して記録を前の回にする。2 つ目は報告の commit と違う head の `behind` の記録を置き、報告を消して報告の commit の `behind` の記録を置く。3 つ目は Chief of Staff（`tc`）が積む印（`stacked_on`・`stacked_base`）を書き、`stacked_base` を commit でない値に、`stacked_on` を課題自身にし、戻してから今の回の `fix` の記録を置く。4 つ目は Chief of Staff が積む印を書き、担当の端末 `tw7` が `stacked_base` を書き直し、Chief of Staff が戻し、`tw7` が `stacked_on` を書き直す。`ow-behind` の行に、18 回の枠（`working`・`waiting`・`behind`）と行の課題が出る。前の PR 待ちに数える所で `working` が 1 減って `behind` が 1 増え、数えない所で戻るか変わらず、`waiting` がどこでも変わらず、`ok   ow-behind` が 12 行見えれば動いた。
 - **検索の値が - で始まる。** `ow-history-match` の行に、`andon issue history --json --match -h`・`--match --help`・`--match=-h` の出力と終了コードが出る。どれも `issues[]` を持つ JSON で、使い方の文でなければ、`ok   ow-history-match` が2行見えれば動いた。
+- **rename の間もボードが読む（`ow-board-rename`）。** `ow-board-rename` の行に、rename した回数と、その間に打った `andon issue board --json` の回数と、rename される課題が読めない課題になった回数・symlink の課題が `symbolic link` でなかった回数・外の中身が出た回数が出る。rename を止めたあとの出力も出る。`ok   ow-board-rename` が3行見えれば動いた。
 - **置いておく。** `ow-later` の行に、印を書いたあとの `andon waiting list --json` の行（`call`・`later`・`later_until`）が出る。印を書いた課題が置いてある行になり、先の日では置いたまま、来た日ではまた呼び、担当の端末 `tw` が書き直した印では呼ぶ。`ok   ow-later` が5行見えれば動いた。
 - **どこで打っても読む。** `ow-anywhere` の行に、一時のセル（プロジェクト2つと1つ）で打った `andon waiting list` と `kanban list` の出力と終了コードが出る。2つのセルの根の `--project` で枠の行の頭がそのプロジェクトの slug になり、1つのセルの根と下のフォルダで省いても同じになり、2つのセルの根で省くと終了コード 2 と2つの slug が出れば、`ok   ow-anywhere` が6行見えれば動いた。続く `ow-anywhere` の行に、`andon delegation show` を2つのセルの根の `--project x`・1つのセルの notes・kanban の無い `projects/z/notes` で打った出力が出て、それぞれ x・solo・z の行なら `ok   ow-anywhere` が1行見える。続く行に、後ろに `--project x` を置いた `andon signal mark-delivered` の終了コード 1 と「記録に無い信号」が出て、`ok   ow-anywhere` が1行見える。続く `ow-anywhere` の行に、`andon retro collect`・`signal collect`・`design start` の `--help` の `プロジェクト:` の行と、`kanban --help` の根の探し方の最後の段が出る。`ok   ow-anywhere` があと2行見えれば動いた。
 - **パネルを見る（`ow-pane`）。** 本物のオーナーの課題がオーナー待ちにある間に、オーナーが Herdr App のパネルで見る。`package/host/waiting/` を変えたときは、mod を置き直したあと、オーナー待ちの数が `andon waiting list --json` の `slots.limit` 以上ある project でパネルを開き、枠の行に「full」が無く、待ちが上限より少ない project と同じ色であることも見る。オーナーが予約した PR（dispatcher が予約の控えを置いた課題）があれば、その行が「Later」でなく「Reserved」の見出しの下にあり、2行目に「· Reserved」があり、開くと「Reserved」の下に「Since <時刻>: <待っているもの>」が出ることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のオーナー待ちのパネル）と、見た枠の行の文と予約済みの行の文を `evidence` に書く。
@@ -102,6 +108,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 
 - `internal/waiting/`
 - `internal/board/cmd.go`
+- `internal/board/board.go`
 - `internal/ledger/ask.go`
 - `internal/issue/leaves.go`
 - `cmd/kanban/questions.go`
@@ -131,6 +138,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - `go test ./internal/cli/` の `TestRetiredNames`（古い名前ごとに、終了コード 2・新しい名前の1行・葉を実行しないこと）
 - `bash tests/commands.sh` のどこで打っても動くの段（プロジェクトを読む葉の全部の `--project` と、決まらないときの終了コード 2）と `go test ./internal/cli/` の `TestProjectUndecided`・`TestProjectFlag`・`TestProjectOmitted`
 - `bash tests/commands.sh` の A6 の段（JSON を出せる葉の全部を `--json` で打ち、`jq -e .` で読む）と、`go test ./internal/cli/` の `TestJSONLeaves`・`TestExitsInHelp`・`TestExitsMatchCode`
+- `go test ./internal/board/`（ボードの読み口。確かめたあと開く前に rename・symlink への差し替え・フォルダの差し替え・大きいファイルへの rename・消すを打つ `TestRead` で始まる検査）
 - `go test ./internal/waiting/`（マージの依頼・判断・手作業の数え方と枠。置いておく印と呼ぶ日は `later_test.go`）と `go test ./internal/ledger/`
 
 ## 落とし穴
@@ -143,3 +151,4 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - 置いておけるのは、オーナーの課題か、状態が `todo` か `queued` の課題だけ。マージの依頼と、`doing`・`review` の担当の課題の行は、印があっても呼ぶ。
 - 印 `later` は、その行の時点の Chief of Staff の端末が最後に書いたときだけ信じる。道は `HC_TERMINAL_ID=tc` で書き、担当は `tw` で書く。
 - トリアージと振り返りの apply が足すオーナーの課題は、この道を通らない。`triage` の `tr-later` と `retro` の `rt-later` が見る。
+- `ow-board-rename` の rename の競合は確かめてから開くまでの短い間にだけ起きるので、確かめてから開き直して照らす読み方でも、60 回の読みで1回も取り違えないことがある（セルでは 60 回のうち 10 回ほど取り違えた）。ok は、取り違えなかった証拠であって、競合を必ず打った証拠ではない。rename の回数が 1000 回に届かなければ、道は打てなかったとして落とす。

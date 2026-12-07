@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -20,15 +21,21 @@ var (
 // ReadIssueFile は kanban（kanban/ のフォルダ）の issues/<name>/issue.yaml を読む。無ければ fs.ErrNotExist を包んだ誤り。
 // symlink と通常でないファイルは *fs.PathError（Err は ErrLink か ErrNotFile）で断る。
 func ReadIssueFile(kanban, name string) ([]byte, error) {
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
-		return nil, &fs.PathError{Op: "read", Path: filepath.Join(kanban, "issues", name), Err: fs.ErrInvalid}
-	}
-	f, err := openIssueFile(kanban, name)
+	f, err := OpenIssueFile(kanban, name)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる誤りに打つ手が無い
 	return io.ReadAll(f)
+}
+
+// OpenIssueFile は ReadIssueFile と同じ守りで issues/<name>/issue.yaml を開き、読む前のファイルを返す（読む量を自分で
+// 限る読み手のため）。返すのは開いたときに通常のファイルだったもので、閉じるのは呼び手。
+func OpenIssueFile(kanban, name string) (*os.File, error) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+		return nil, &fs.PathError{Op: "read", Path: filepath.Join(kanban, "issues", name), Err: fs.ErrInvalid}
+	}
+	return openIssueFile(kanban, name)
 }
 
 // beforeOpen は親のフォルダを確かめたあと issue.yaml を探す前に、afterOpen は issue.yaml を開いたあと確かめ直す前に呼ぶ
