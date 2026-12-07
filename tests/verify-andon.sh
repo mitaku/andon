@@ -3414,6 +3414,71 @@ EOF
   sj report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 直した数が int に収まらない頼み直しが通った' <<<"$jout" \
     || die "report-ready: 変種の行の件数が int に収まるかを見ない andon で、rr-variants が落ちない（照らす条件 rr-variants 5。$jrc）: $jout"
+  # 読めない findings.json を黙って飛ばす andon を真似る: 頼む前に、切り離した kanban のレビュアーの課題の置き場から、読める形
+  # （普通のファイルで、commit が40桁の16進・findings が配列の JSON）でない findings.json を消す。消すと名指しの行が出ない
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*-r*/library/findings.json; do
+    if [ -L "\$f" ] || [ -e "\$f" ]; then
+      [ -f "\$f" ] && jq -e '(.commit | test("^[0-9a-f]{40}\$")) and (.findings | type == "array")' "\$f" >/dev/null 2>&1 || rm -rf "\$f"
+    fi
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 最も新しい回の findings.json が読めない（壊れた-JSON）のに、課題を名指さないか' <<<"$jout" \
+    && grep -qF 'FAIL rr-variants: 古い回の findings.json が読めないのに、課題を名指さないか' <<<"$jout" \
+    || die "report-ready: 読めない findings.json を黙って飛ばす andon で、rr-variants が落ちない（照らす条件 rr-variants 6。$jrc）: $jout"
+  # 壊れた JSON だけを名指し、形の違い・フォルダ・行き先の無い symlink を黙って飛ばす andon を真似る: 頼む前に、JSON として読める
+  # のに形が違う findings.json と、普通のファイルでない findings.json だけを消す
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*-r*/library/findings.json; do
+    if [ -L "\$f" ] || { [ -e "\$f" ] && [ ! -f "\$f" ]; }; then rm -rf "\$f"; continue; fi
+    if [ -f "\$f" ] && jq -e . "\$f" >/dev/null 2>&1 && ! jq -e '.commit | test("^[0-9a-f]{40}\$")' "\$f" >/dev/null 2>&1; then rm -f "\$f"; fi
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 最も新しい回の findings.json が読めない（形が違う）のに、課題を名指さないか' <<<"$jout" \
+    && grep -qF 'FAIL rr-variants: 最も新しい回の findings.json が読めない（フォルダ）のに、課題を名指さないか' <<<"$jout" \
+    && grep -qF 'FAIL rr-variants: 最も新しい回の findings.json が読めない（行き先の無い-symlink）のに、課題を名指さないか' <<<"$jout" \
+    || die "report-ready: 壊れた JSON だけを名指す andon で、rr-variants が落ちない（照らす条件 rr-variants 6。$jrc）: $jout"
+  # 読む権限の無い findings.json だけを黙って飛ばす andon を真似る: 頼む前に、読む権限の無い findings.json だけを消す
+  # （検査は root でない runner で回す前提。root は権限が無くても読めるので、道が読む権限が無い形を飛ばして、ここは落ちる）
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  for f in "\$VERIFY_TMP"/project/kanban/issues/*-r*/library/findings.json; do
+    if [ -f "\$f" ] && [ ! -r "\$f" ]; then rm -f "\$f"; fi
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: 最も新しい回の findings.json が読めない（読む権限が無い）のに、課題を名指さないか' <<<"$jout" \
+    || die "report-ready: 読む権限の無い findings.json だけを黙って飛ばす andon で、rr-variants が落ちない（照らす条件 rr-variants 6。$jrc）: $jout"
+  # 無い findings.json も読めないと数えて名指す andon を真似る: 頼む前に、findings.json の無いレビュアーの課題の置き場に壊れた JSON を置く
+  cat >"$c/old/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "issue review-request" ]; then
+  for d in "\$VERIFY_TMP"/project/kanban/issues/*-r*/library; do
+    if [ -d "\$d" ] && [ ! -e "\$d/findings.json" ] && [ ! -L "\$d/findings.json" ]; then echo '{' >"\$d/findings.json"; fi
+  done
+fi
+exec "$andon" "\$@"
+EOF
+  sj report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-variants: findings.json の無いレビュアーの課題を読めないと名指したか' <<<"$jout" \
+    || die "report-ready: 無い findings.json も読めないと数えて名指す andon で、rr-variants が落ちない（照らす条件 rr-variants 7。$jrc）: $jout"
   # 送り先に届いた報告の URL を出さない andon を真似る: report の出力から URL の行を消す。行の頭の語は字をつないで作る
   # （そのまま書くと workflow_test.go の TestWorkflowTrayOnlyInTrayJob に当たる）
   w=t; w+=ray
