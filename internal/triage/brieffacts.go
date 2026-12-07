@@ -25,9 +25,6 @@ import (
 // briefFactsShown は、1 つのパスについて並べる出どころのあとの commit の数。
 const briefFactsShown = 3
 
-// pathWordRe は、依頼書に並べてよいパスの字の並び。repo のファイルの名前は外の人が付けたもので、これを外れる名前は写さない。
-var pathWordRe = regexp.MustCompile(`^[A-Za-z0-9_.+/-]+$`)
-
 // prNumRe は、commit のタイトルから PR の番号を切り出す（末尾の (#<番号>) と、先頭の Merge pull request #<番号> ）。
 var prNumRe = regexp.MustCompile(`\(#([0-9]+)\)$|^Merge pull request #([0-9]+) `)
 
@@ -241,27 +238,18 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			case tree.top[strings.Split(p, "/")[0]]:
 				lines = append(lines, "- 無い: "+p)
 			default:
-				// 同じ名前で終わるパスは、パスの字だけでできた名前を並べ、ほかは数だけ書く
-				var near []string
+				// 同じ名前で終わるパスは、数だけ書く。repo のファイルの名前は外の人が付けたもので（字が ASCII でも）、依頼書に写すと
+				// 担当が指示として読むおそれがあるので、名前は写さない（探し方はトリアージの skill に書く）
 				all := 0
 				for _, e := range tree.list {
 					if strings.HasSuffix(e, "/"+p) {
 						all++
-						if pathWordRe.MatchString(e) && len(near) < briefFactsShown {
-							near = append(near, e)
-						}
 					}
 				}
-				switch {
-				case all == 0:
+				if all == 0 {
 					lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
-				case len(near) == 0:
+				} else {
 					lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
-				default:
-					if all > len(near) {
-						near = append(near, fmt.Sprintf("ほか %d 件", all-len(near)))
-					}
-					lines = append(lines, "- 根からは無い: "+p+"（同じ名前で終わるパス: "+strings.Join(near, "、")+"）")
 				}
 			}
 		}
@@ -285,9 +273,12 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			lines = append(lines, "- "+label+"より後に変わった: "+p+"（"+strings.Join(cs, "、")+"）")
 		}
 		if len(lines) > 0 {
-			head := fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, commit[:min(12, len(commit))])
+			head := fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, short(commit))
 			facts[it.key()] = append([]string{head}, lines...)
 		}
 	}
 	return facts
 }
+
+// short は、commit の先頭の 12 字。
+func short(commit string) string { return commit[:min(12, len(commit))] }
