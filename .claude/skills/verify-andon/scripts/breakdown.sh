@@ -1,10 +1,11 @@
 # breakdown.sh: journeys/otel.sh が cell.sh のあとに source する。結果の記録の内訳を比べる breakdown_check を持つ（ot-breakdown。ADR-0060 受け入れ条件 16）。
 # 読むだけ。何も書かない・何も起動しない。tests/verify-andon.sh が偽のセルで直に呼んで、判定を確かめる。
-# 使うもの: cell.sh の $ws・$a_at・since・ok・fail・$fails。BREAKDOWN_GRACE（秒。既定 600）は、done から結果の記録を待つ間。
+# 使うもの: cell.sh の $ws・$d_at・$d_until・since・ok・fail・$fails。BREAKDOWN_GRACE（秒。既定 600）は、done から結果の記録を待つ間。
 #
 # 当てたあとに Claude Code の担当として起動した課題ごとに:
 #   - まだ done でなければ数えない。
 #   - done から BREAKDOWN_GRACE を過ぎても outcome.json が無ければ fail（dispatcher が結果の記録を書けていない）。過ぎていなければ note。
+#   - outcome.json の at が、dispatcher が切り替わった時刻 $d_at より前か、次の dispatcher に切り替わった時刻 $d_until から後なら note（別の dispatcher が書いた）。at が読めなくても note。
 #   - outcome.json に breakdown のキーが無ければ fail（当てた dispatcher が書いていない）。
 #   - breakdown が null なのに課題の置き場の traces.jsonl に行があれば fail（記録があるのに数えていない）。行が無ければ note（受け口が止まっていた）。
 #   - 内訳のトークンの合計（4 種の和）が sessions[].cost のトークンの合計の上下 5% に入らなければ fail、入れば ok に数える。
@@ -65,7 +66,19 @@ breakdown_check() {
       continue
     fi
     oat=$(jq -r '.at // ""' "$o" 2>/dev/null) || oat=
-    if [[ "$oat" < "$a_at" ]]; then continue; fi
+    # 結果の記録は dispatcher が書くので、dispatcher が切り替わった時刻で両端を切る（前の dispatcher・次の dispatcher が書いた記録は読まない）
+    if [ -z "$oat" ]; then
+      echo "note ot-breakdown: $slug/$id の結果の記録 $o の at が読めない（どの dispatcher が書いたか決まらない）。比べていない"
+      continue
+    fi
+    if [[ "$oat" < "$d_at" ]]; then
+      echo "note ot-breakdown: $slug/$id の結果の記録は $oat に書かれ、dispatcher が切り替わった $d_at より前（前の dispatcher が書いた）。比べていない"
+      continue
+    fi
+    if [ -n "$d_until" ] && ! [[ "$oat" < "$d_until" ]]; then
+      echo "note ot-breakdown: $slug/$id の結果の記録は $oat に書かれ、次の dispatcher に切り替わった $d_until から後（次の dispatcher が書いた）。比べていない"
+      continue
+    fi
     if [ "$(jq -r 'has("breakdown")' "$o" 2>/dev/null)" != true ]; then
       fail "ot-breakdown: $o に breakdown のキーが無い（当てた dispatcher が書いていない）"
       continue
