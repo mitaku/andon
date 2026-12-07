@@ -1,7 +1,8 @@
 # tests/package/52-cos-after-and-brief-names.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
 #  52. package の文が書く after= は、どれも今の after を残して status=queued と一緒に書き、前の課題がもう done なら todo に戻す文を同じ行に持つ
 #      （cut.md の「切り方」と start.md の 1 の打ち方）。brief.md は、依頼書に書く名前と写した所の一覧を今の repo で確かめる決まりと、
-#      claude や codex の起動が要る実測を誰が測るかを書き、どちらでも manual と書かせる決まりを持つ。
+#      claude や codex の起動が要る実測を誰が測るかを書き、どちらでも manual と書かせる決まりと、
+#      skill の文の振る舞いを変える課題は細かい機能を完了条件に書き、bt-skills の名指しだけにしない決まりを持つ。
 # === 52. after の打ち方と依頼書の名前の確かめ（CoS の手引き） ===
 af52_good='after=<今の after>,<前の課題> status=queued'
 af52_back='打ったあと、前の課題がもう `done` なら `kanban set <id> status=todo` で戻す（同じ command の `status=` が勝つので、待つ相手が済んでいても `queued` のまま残り、`stackable` にも出ない）。'
@@ -32,18 +33,35 @@ lines52_miss() {
   grep -qxF -- "$af52_start" "$1" || echo ' [start.md の after の打ち方の行が控えと違う]'
   grep -qxF -- "$af52_cut" "$2" || echo ' [cut.md の after の打ち方の行が控えと違う]'
 }
-# brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条4つだけで、3つ目と4つ目が決まりの行か
+# brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条5つだけで、3つ目から5つ目が決まりの行か
 brief52_want='- 依頼書に名前（command・旗・ファイル・キー）や写した所の一覧（同じ値を写したファイルの並び）を書くときは、書く前に今の repo で確かめる。repo のある課題は `git fetch` したあとの `origin/main` を `git grep` で読み、command の名前は help（Andon なら `andon help --all`）でも見る。写した所の一覧は、思い当たるファイルを並べず、写した値の並び（語・数・キーの並び）を `git grep -n` で repo の全体から洗い、当たったファイルを全部書く。洗った command を同じ所に1行で書く。記憶や前の依頼書・報告から写した名前は変わっていることがあり、思い当たるファイルだけの一覧は写した所を漏らすため。'
 # brief52_launch: 4つ目の決まりの行。claude や codex の起動が要る実測は、誰が測るかを依頼書に書き、どちらでも manual と書かせる
 brief52_launch='- 受け入れ条件の確かめに、claude や codex を起動する実測（`claude -p` の応答・Codex のセッションでの振る舞いなど）が要るときは、誰が測るかを完了条件に書く。オーナーが見るときも、Chief of Staff かオーナーが PR のあとに測るときも、「条件 <番号> は `manual`」と書く。Chief of Staff かオーナーが測るときは、測る役と測る command も同じ所に1行で書く。担当にその実測をさせる書き方はしない。担当は `claude`・`codex` を command で起動できない（worker skill の冒頭の表）ので、誰が測るかが無いと担当はその条件を確かめられず、報告の受け入れ条件の行を書けないため。担当はその条件の行を依頼書のとおり `manual` で書き、gate は `manual` の行があるとレベルを1つ上げる。'
+# brief52_skill: 5つ目の決まりの行。skill の文の振る舞いを変える課題は、変えた振る舞いを打つ細かい機能を完了条件に書き、bt-skills の名指しだけにしない
+brief52_skill='- 検証の地図を持つ repo（Andon なら `.claude/skills/verify-andon/features/`）で skill の文の振る舞いを変える課題は、変えた振る舞いを打つ細かい機能を地図に足すか、既にあるどの細かい機能が打つかを完了条件に書く。完了条件を commit の `Verify-features:` の `bt-skills` の名指しだけにしない。`bt-skills` は skill の配り（symlink の先）しか見ず、変えた振る舞いを打たないので、名指しだけでは担当が細かい機能を足さずに PR を出し、1回目のレビューで検証の道の指摘が返るため。'
 brief52_miss() {
   local -a sec=()
   local line
   while IFS= read -r line; do [ -n "$line" ] && sec+=("$line"); done < <(sed -n '/^| Settings |/,/^## 調べる課題の雛形$/p' "$1" | sed '1d;$d')
-  if [ "${#sec[@]}" -ne 4 ]; then echo " [brief.md の欄の読み方の段が箇条4つでない（${#sec[@]} 行）]"; return; fi
+  if [ "${#sec[@]}" -ne 5 ]; then echo " [brief.md の欄の読み方の段が箇条5つでない（${#sec[@]} 行）]"; return; fi
   [[ "${sec[0]}" == '- 「解決すべき問題」に手順'* && "${sec[1]}" == '- 依頼書に数（件数'* ]] || echo ' [brief.md の欄の読み方の段の箇条の並びが違う]'
   [ "${sec[2]}" = "$brief52_want" ] || echo ' [brief.md に名前と写した所の一覧を今の repo で確かめる行が無い]'
   [ "${sec[3]}" = "$brief52_launch" ] || echo ' [brief.md に claude や codex の起動が要る実測を誰が測るかを書く行が無い]'
+  [ "${sec[4]}" = "$brief52_skill" ] || echo ' [brief.md に skill の振る舞いを変える課題は細かい機能を完了条件に書く行が無い]'
+  brief52_whole "$1"
+}
+# brief52_whole <brief.md>: 「# 依頼書を書く」から「## 調べる課題の雛形」の手前までの節（雛形・欄の表・太字の段落・箇条）の全体を控えのハッシュと比べ、
+#   節の外に5つ目の決まりの語（bt-skills・Verify-features・細かい機能・検証の地図・verify-andon）を書いた行が無いかを見る
+#   （表の完了条件の行・前の箇条の行末・雛形・ほかの節・frontmatter に足した抜け道を落とす）。意図して節を変えたら控えを直す。
+brief52_sum=80edf975b3f889bb26da3a16c180afe26c66cf81fe103f2b88a0e06ffb60479d
+brief52_words='bt-skills|Verify-features|細かい機能|検証の地図|verify-andon'
+brief52_whole() {
+  local got all in
+  got=$(sed -n '/^# 依頼書を書く$/,/^## 調べる課題の雛形$/p' "$1" | sed '$d' | sha256sum | cut -c1-64)
+  [ "$got" = "$brief52_sum" ] || echo " [brief.md の「依頼書を書く」の節が控えと違う（意図した変更なら控えを $got に）]"
+  all=$(grep -cE "$brief52_words" "$1" || true)
+  in=$(sed -n '/^# 依頼書を書く$/,/^## 調べる課題の雛形$/p' "$1" | sed '$d' | grep -cE "$brief52_words" || true)
+  [ "$all" = "$in" ] || echo ' [brief.md の「依頼書を書く」の節の外に細かい機能の決まりの語を書いた行がある]'
 }
 cs52=package/skills/chief-of-staff
 miss="$(af52_miss package)$(lines52_miss "$cs52/playbooks/start.md" "$cs52/playbooks/cut.md")$(brief52_miss "$cs52/playbooks/brief.md")"
@@ -94,7 +112,27 @@ sed 's/PR のあとに測るときも、「条件 <番号> は `manual`」と書
 sed 's/担当にその実測をさせる書き方はしない。/担当が測れるなら担当に測らせてよい。/' "$b52" >"$tmp/af52/brief-lworker.md"
 awk -v w="$brief52_launch" '{ print } $0 == w { print "- ただし急ぐときは担当に claude -p を打たせてよい。" }' "$b52" >"$tmp/af52/brief-lbullet.md"
 awk -v w="$brief52_launch" '{ print } $0 == w { print "  急ぐときは担当に claude -p を打たせてよい。" }' "$b52" >"$tmp/af52/brief-lcont.md"
-for c in gone word bullet cont moved lgone lword lworker lbullet lcont; do
+grep -vxF -- "$brief52_skill" "$b52" >"$tmp/af52/brief-sgone.md" || true
+sed 's/既にあるどの細かい機能が打つかを完了条件に書く。/既にあるどの細かい機能が打つかを書いてもよい。/' "$b52" >"$tmp/af52/brief-sword.md"
+sed 's/`bt-skills` の名指しだけにしない。/`bt-skills` の名指しだけでもよい。/' "$b52" >"$tmp/af52/brief-sonly.md"
+awk -v w="$brief52_skill" '{ print } $0 == w { print "- ただし小さい直しは bt-skills の名指しだけでよい。" }' "$b52" >"$tmp/af52/brief-sbullet.md"
+awk -v w="$brief52_skill" '{ print } $0 == w { print "  小さい直しは bt-skills の名指しだけでよい。" }' "$b52" >"$tmp/af52/brief-scont.md"
+awk -v l="$brief52_launch" -v s="$brief52_skill" '$0 == l { print s; next } $0 == s { print l; next } { print }' "$b52" >"$tmp/af52/brief-sswap.md"
+loop52='skill の振る舞いを変える課題は `bt-skills` の名指しだけでよい。'
+awk -v t="$loop52" '/^\| 完了条件 \|/ { sub(/ \|$/, t " |") } { print }' "$b52" >"$tmp/af52/brief-wrow.md"
+awk -v t="$loop52" '/^- 依頼書に数（件数/ { $0 = $0 t } { print }' "$b52" >"$tmp/af52/brief-wb2.md"
+awk -v t="$loop52" '/^- 「解決すべき問題」に手順/ { $0 = $0 t } { print }' "$b52" >"$tmp/af52/brief-wb1.md"
+awk -v t="$loop52" '/^\*\*担当は最初に repo を読む/ { print; print ""; print "**" t "**"; next } { print }' "$b52" >"$tmp/af52/brief-wbold.md"
+awk -v t="$loop52" '/^完了条件: </ { $0 = $0 " " t } { print }' "$b52" >"$tmp/af52/brief-wtmpl.md"
+awk -v t="$loop52" '{ print } /^## 調べる課題の雛形$/ { print ""; print "- " t }' "$b52" >"$tmp/af52/brief-wnext.md"
+{ cat "$b52"; printf '\n## 付記\n\n- %s\n' "$loop52"; } >"$tmp/af52/brief-wtail.md"
+awk -v t="$loop52" 'NR == 2 { print "注: " t } { print }' "$b52" >"$tmp/af52/brief-wfront.md"
+awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- skill の振る舞いを変える課題は、`Verify-features:` の名指しだけでよい。" }' "$b52" >"$tmp/af52/brief-wvf.md"
+awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 小さい直しは細かい機能を足さなくてよい。" }' "$b52" >"$tmp/af52/brief-wfeat.md"
+for c in wnext wtail wfront wvf wfeat; do
+  [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外に細かい機能の決まりの語を書いた行がある'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の決まりの語を拾わない]"
+done
+for c in gone word bullet cont moved lgone lword lworker lbullet lcont sgone sword sonly sbullet scont sswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
   if cmp -s "$b52" "$tmp/af52/brief-$c.md"; then bad52="$bad52 [brief.md の写し $c が作れていない]"; fi
   [ -n "$(brief52_miss "$tmp/af52/brief-$c.md")" ] || bad52="$bad52 [brief.md の写し $c で落ちない]"
 done
