@@ -63,6 +63,10 @@
   - 照らす条件 12: `internal/triage/collect.go` の `collectFrom`。同じ本文の見送りの行が Next の節にもあれば出す
   - 照らす条件 13: `internal/triage/collect.go` の `collectFrom`。トリアージでない課題の報告の Next の行は出す
   - 照らす条件 14: `internal/triage/apply.go` の `runApply`。除いた行の前の版の key の判定を、dry-run は断らない
+- `tr-idle-quiet` 空きのトリアージを撃つ線の数え（仕分けていない項目）は、`andon triage collect` が出さない 4 種類の行を数えない。ふつうの項目が 50 件で、除く行がほかにあるとき、dispatcher は「仕分けていない項目 50 件」で空きのトリアージを撃つ。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/unsorted.go`
+  - 照らす条件 1: `internal/triage/unsorted.go` の `unsorted`。トリアージの課題の報告の Next と見送りの行を数えない
+  - 照らす条件 2: `internal/triage/unsorted.go` の `unsorted`。レビュアーの子課題の読めない報告を数えない
 - `tr-report` PR の無いトリアージの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon triage apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
 - `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -93,6 +97,7 @@
 - **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command と、落ちた apply の記録の項目（key・決定・足している印）が出る。続けてまだ仕分けていない問いを1つ足し、`kanban add` だけを落とす偽の kanban で当てた apply の記録の項目と前後の課題の数、そのあとの `andon triage collect` が出る。`ok   tr-handset` が4行見えれば動いた。
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。あとの kanban の apply は、memory の鍵を2秒持つ偽の持ち手の間に打ち、`ほかの andon triage apply が memory を当て終えるのを待つ` の1行を出して、持ち手が鍵を外したあとに終える。同じ持ち手の間に打つ `--dry-run` は待たずに終える。memory の置き場を作る前に、それまでの apply が置き場を作っていないことも見る。`ok   tr-memory-gone` が6行見えれば動いた。
 - **除く行を出さない。** `tr-quiet` の行に、除く行を持つ報告を置いたあとの `andon triage collect` の出力と、課題ごとの項目が出る。続く `tr-quiet` の行に、除いた行の前の版の key を閉じる判定で打った `andon triage apply --dry-run` が出る。`ok   tr-quiet` が見えれば動いた。
+- **空きの線の数え。** `tr-idle-quiet` の行に、セルの repo の下のプロジェクト qi の collect の項目と、前の回の空きの控えを置いて 1 巡回した `andon dispatcher run --once` のログ（「仕分けていない項目 50 件」で triage のルーチンを撃った行）が出る。`ok   tr-idle-quiet` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **ADR の末尾まで読む（`tr-adr-end`）。** 試しの課題の前提として、kanban に片付いた担当の課題が1つあり、その報告の `## Next` に「<件>はオーナーが決める」の行がある。その行が名指す ADR は、本文の途中に<件>をまだ決めていないと読める文を持ち、末尾の「決めたこと」に<件>を後の日付で決めた項を持つ（無ければ、検証の担当が報告の `## Next` に、その ADR と課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、`jq '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` で、`decision` が `close`、`closing` が `done`、`reason` がその ADR の「決めたこと」の番号を名指すことを読む。`hc read <トリアージの担当の address>` で、担当がその ADR を項目の `commit` で末尾まで読んだ（`git show <commit>:docs/adr/<ファイル>` を打った）ことを見る。`person` か `keep` になっていれば動いていない。
@@ -121,4 +126,4 @@
 - apply の記録は `kanban/library/triage/` に `.json` と `.md` を 1 つずつ置く。記録の数は `.json` で数える。
 - `later` の無い前の形の `person` が断られるのは、ADR-0062 決めたこと 10 のとおりの振る舞いで、壊れではない。前の形のうち `person` を持たない判定だけが、そのまま当たる。
 - `andon version` の `commit` は `/opt/andon/applied.json` を読む。別のバイナリを `PATH` の先頭に置いて動かしても、記録の頭の `andon:` の行の `commit` は当てた commit のままで、どのバイナリで動かしたかはパスで見る。
-- dispatcher がトリアージのルーチンを撃つところ（`internal/triage/unsorted.go` で数える）は、この道を通らない。`dispatcher-news` の `dn-idle` が見る。
+- dispatcher がトリアージのルーチンを撃つところの数え（`internal/triage/unsorted.go`）は、`tr-idle-quiet` が切り離したプロジェクトで 1 巡だけ回して見る。セルの本物の空きの段は `dispatcher-news` の `dn-idle` が見る。

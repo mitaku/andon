@@ -2582,6 +2582,9 @@ EOF
       bash "$skill/scripts/journeys/$2.sh" 2>&1) || jrc=$?
   }
   sj() { sjp "$c/old" "$1"; } # sj <道>: 名前を変える前の andon（$c/old）で、切り離した道を回す
+  # tj <道>: 今の andon を素通しする置き場（$c/now）で、切り離した道を回す（道が dispatcher run を打つときは、名前を変える前の andon では回らない）
+  mkdir -p "$c/now" && printf '#!/bin/bash\nexec %q "$@"\n' "$andon" >"$c/now/andon" && chmod +x "$c/now/andon"
+  tj() { sjp "$c/now" "$1"; }
   sj waiting
   [ "$jrc" = 1 ] && grep -qF 'FAIL ow-old-name' <<<"$jout" && grep -qF 'FAIL ow-anywhere' <<<"$jout" \
     || die "waiting: 古い名前で動き signal mark-delivered を知らない andon で、ow-old-name か ow-anywhere が落ちない（$jrc）: $jout"
@@ -3103,7 +3106,7 @@ EOF
   scene
   # 前の記録の keep を数えない andon（triage collect の出力から kept を消す）と、keep にしていない項目にも kept を付ける andon で、
   # トリアージの道を回す。今の andon では tr-kept が ok になり、真似た andon では落ちる
-  sj triage
+  tj triage
   [ "$jrc" = 0 ] && grep -q '^ok   tr-kept' <<<"$jout" || die "triage: 今の andon で tr-kept が ok にならない（$jrc）: $jout"
   [ "$(grep -c '^ok   tr-limit' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-limit が 2 行 ok にならない: $jout"
   mkdir -p "$c/kept"
@@ -3166,7 +3169,7 @@ EOF
   # 仕分けても何も変わらない行を collect の出力に足す前の andon と、出すべき行を落とす andon と、除いた行の key の判定を
   # dry-run で断る andon で、トリアージの道を回す。今の andon では tr-quiet が ok になり、真似た andon では落ちる。
   # 足し引きは tr-quiet の課題（タイトルで引く）が kanban に在る回だけにする（前の段の collect の出力は変えない）
-  sj triage
+  tj triage
   [ "$jrc" = 0 ] && grep -q '^ok   tr-quiet' <<<"$jout" || die "triage: 今の andon で tr-quiet が ok にならない（$jrc）: $jout"
   mkdir -p "$c/quiet"
   qj() { # qj add|drop <課題のタイトル> <kind> <本文> | qj refuse: collect の出力に項目を足すか落とすか、apply --dry-run を断る偽の andon で、トリアージの道を回す → $jrc と $jout
@@ -3233,6 +3236,34 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 除いた行の前の版の key の判定を apply --dry-run が断った' <<<"$jout" \
     || die "triage: 除いた行の前の版の key の判定を dry-run で断る andon で tr-quiet が落ちない（照らす条件 tr-quiet 14。$jrc）: $jout"
   ok "verify-andon: 除く行を出す andon と、出すべき行を落とす andon と、除いた行の key の判定を断る andon を真似ると、tr-quiet は ok にならない"
+
+  scene
+  # 空きの線の数えが除く行も数える andon を、kanban list の答えを書き換える偽の kanban で真似る（数えは andon の中なので、
+  # 除く行の出どころをトリアージの課題・レビュアーの子課題と見分けさせない）。今の andon では tr-idle-quiet が ok になる
+  tj triage
+  [ "$jrc" = 0 ] && grep -q '^ok   tr-idle-quiet' <<<"$jout" || die "triage: 今の andon で tr-idle-quiet が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/idleq"
+  iqj() { # iqj <kanban list の答えに当てる jq の式>: 答えを式で書き換える偽の kanban を PATH の先頭に置き、トリアージの道を回す → $jrc と $jout
+    cat >"$c/idleq/kanban" <<EOF
+#!/bin/bash
+if [ "\$1 \$2 \$3" = "list --all --json" ]; then
+  rc=0; out=\$("$kanban" "\$@") || rc=\$?
+  jq -c '$1' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+exec "$kanban" "\$@"
+EOF
+    chmod +x "$c/idleq/kanban"
+    cp "$c/now/andon" "$c/idleq/andon"
+    sjp "$c/idleq" triage
+  }
+  iqj 'map(if .title == "トリアージ: 空きの数えの前の回" then .title = "空きの数えの前の回" else . end)'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-idle-quiet: 空きのトリアージを撃った回の数え（仕分けていない項目 54 件）' <<<"$jout" \
+    || die "triage: トリアージの課題の Next と見送りの行も数える andon で tr-idle-quiet が落ちない（照らす条件 tr-idle-quiet 1。$jrc）: $jout"
+  iqj 'map(if .title == "空きの数えのレビュー" then .profile = "claude" else . end)'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-idle-quiet: 空きのトリアージを撃った回の数え（仕分けていない項目 51 件）' <<<"$jout" \
+    || die "triage: レビュアーの子課題の読めない報告も数える andon で tr-idle-quiet が落ちない（照らす条件 tr-idle-quiet 2。$jrc）: $jout"
+  ok "verify-andon: 空きの線の数えでトリアージの課題の Next と見送りの行か、レビュアーの子課題の読めない報告を数える andon を真似ると、tr-idle-quiet は ok にならない"
 
   scene
   # 同じタイトルの課題の問いの置き場を見ずに当てる途中で止まる前の andon（読めない置き場か、kanban ask の断る要素の断りの文を、途中で

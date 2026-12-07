@@ -371,6 +371,38 @@ step "tr-quiet: 除いた行の前の版の key を閉じる判定で andon tria
   || fail "tr-quiet: apply --dry-run の出力に、除いた行の key の判定が並ばない"
 [ "$fails" = "$qf0" ] && ok "tr-quiet: 4 種類の行を collect が出さず、ほかの行は出し、除いた行の前の版の key の判定を apply --dry-run が受ける"
 
+# tr-idle-quiet: 空きのトリアージを撃つ線の数え（仕分けていない項目）は、collect が出さない 4 種類の行を数えない（ADR-0071 決めたこと 10）。
+# セルの repo の下のプロジェクト qi に、ふつうの項目 50 件（担当の無い todo 49 件とトリアージの課題の Remember 1 行）と、除く行
+# （トリアージの課題の Next 3 行と見送り 1 行・レビュアーの子課題の読めない報告・担当の課題の見送りが無いと書いた行とその下の箇条書きと
+# 本文が「無し」だけの行）を置く。前の回の空きの控え（16 分前・枠が空いていた）を置いて dispatcher を 1 巡回し、撃った回の数えを読む
+ws=${ANDON_WORKSPACE:?}
+git init -q "$ws" && printf 'owner = "owner@example.com"\n' >"$ws/andon.toml" && mkdir -p "$ws/projects/qi" \
+  && echo '{"version": 1, "project": {"title": "Quiet", "prefix": "Q"}, "repos": []}' >"$ws/projects/qi/project.json" \
+  && git -C "$ws" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$ws" commit -qm plant \
+  || fail "tr-idle-quiet: セルの repo のプロジェクト qi を作れない"
+qik() { KANBAN_ROOT=$ws/projects/qi "$kanban" "$@"; }
+qik init --root "$ws/projects/qi" --prefix Q >/dev/null && HC_TERMINAL_ID=tc qik config set chief_of_staff=tc >/dev/null \
+  || fail "tr-idle-quiet: プロジェクト qi の kanban を作れない"
+echo '{"address":"tc","state":"live","status":{"state":"working"},"labels":{"role":"chief-of-staff","project":"qi"}}' >"$tmp/hc/tc.json"
+mkdir -p "$ws/projects/qi/kanban/routines"
+printf 'title: "トリアージ（空きの数え）"\nprofile: sonnet\nbrief: |\n  検証\nschedule: "0 9 * * 1"\nopen: 1\n' >"$ws/projects/qi/kanban/routines/triage.yaml"
+for i in $(seq 1 49); do qik add "数える課題 $i" >/dev/null; done
+qit=$(qik add "トリアージ: 空きの数えの前の回" --profile claude)
+qir=$(qik add "空きの数えのレビュー" --profile codex-review)
+qiw=$(qik add "空きの数えの担当の課題" --profile claude)
+printf '## Report\n見送り: 前の回の見送り\n## Next\n- 頼み 1\n- 頼み 2\n- 頼み 3\n## Remember\n- 前の回の学び\n' | qik report "$qit" >/dev/null
+printf '## Report\n見送りは無い。\n- 下の箇条\n## Next\n- 無し\n' | qik report "$qiw" >/dev/null
+for i in "$qit" "$qir" "$qiw"; do qik done "$i" >/dev/null; done
+qist=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher
+mkdir -p "$qist" && jq -n --arg at "$(date -u -d '-16 min' +%Y-%m-%dT%H:%M:%SZ)" '{idle: {at: $at, free: true}}' >"$qist/qi.json"
+step "tr-idle-quiet: プロジェクト qi の andon triage collect を打つ" env KANBAN_ROOT="$ws/projects/qi" "$andon" triage collect --limit 1000 >/dev/null
+echo "  | collect の項目: $(jq -c '[.items[] | .from + " " + .kind]' "$tmp/step.out" 2>/dev/null)"
+step "tr-idle-quiet: 前の回の空きの控えを置いて dispatcher を 1 巡回す" "$andon" dispatcher run --once --project qi
+qline=$(grep -o '仕分けていない項目 [0-9]* 件' "$tmp/step.out" | sed -n 1p)
+[ "$qline" = '仕分けていない項目 50 件' ] && qik list --all --json | jq -e '[.[] | select(.routine == "triage")] | length == 1' >/dev/null \
+  && ok "tr-idle-quiet: 空きのトリアージを撃つ線の数えは、除く 4 種類の行を数えず、仕分けていない項目 50 件で撃つ" \
+  || fail "tr-idle-quiet: 空きのトリアージを撃った回の数え（${qline:-撃っていない}）が、仕分けていない項目 50 件でない"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

@@ -146,7 +146,6 @@ Verify-features: wl-resume, wl-record
 - `package/lib/`（statusline と schema の検査器）。利用者が動かす道が無い。statusline は Claude Code が画面に出すだけで、検査器は `tests/schema.sh` と `go test ./internal/contract/` が CI で見ている。セルの本物で動かして増える証拠が無い。
 - `package/host/andon/`・`package/host/andon-up`・`package/host/cloud-init.yaml`・`package/host/context-header/`・`package/host/files-plus/`・`package/host/herdr-config.toml`・`package/host/inbox/`・`package/host/kanban-board/`・`package/host/layouts/`・`package/host/ssh_config`・`package/host/streamdeck/`・`package/host/waiting/`（ホスト用の雛形、Herdr App の mod、Stream Deck の plugin。入口の本体 `package/host/bootstrap` は boot の `bt-entry`）。セルの外のオーナーの手元で動き、セルの中の検証の担当は動かせない。画面は、変えた PR でオーナーが見る。
 - `package/bin/`。焼いた andon を置く場所で、repo には空の印しか無い。
-- `internal/triage/unsorted.go`（トリアージの溜まった数）。dispatcher がトリアージのルーチンを撃つかを決める数え方で、`triage` の道は通らない。撃つところは `dispatcher-news` の `dn-idle` が見る。`go test ./internal/triage/` が見ている。
 - `internal/plantinit/`（`andon cell init`）。新しいセルの repo を作る口で、動いているセルの検証の道には出てこない。`tests/andon-init.sh` が見ている。
 - `internal/schema/`（`andon schema check`）。schema の検査器を包む口で、`tests/schema.sh` が見ている。
 - `internal/ledger/issuefile_other.go`（Linux 以外の issue.yaml の読み口）。Andon のセルは Linux で動き、セルの道は Linux の読み口（`internal/ledger/issuefile_linux.go`。`ow-symlink` などが見る）だけを通る。Linux 以外では `cmd/kanban` のクロスビルドが package を読むだけで、この関数は呼ばない。CI の go の job の kanban のクロスビルドがコンパイルを見ている。
