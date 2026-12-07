@@ -410,7 +410,9 @@ func readCollected(path string) (Collected, error) {
 		return Collected{}, fail("library/items.json が無い（andon triage collect > library/items.json で collect の出力を置く）")
 	}
 	var got Collected
-	if err := json.Unmarshal(b, &got); err != nil || got.Commits == nil {
+	// items の欄の無いものも断る。数えられないものを 0 件と記録に書かない（ADR-0071 決めたこと 12）。項目が 0 件の collect は null を出すので、null は通す
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &got); err != nil || got.Commits == nil || json.Unmarshal(b, &keys) != nil || keys["items"] == nil {
 		return Collected{}, fail("library/items.json を読めない（今の andon triage collect の出力のまま置く）")
 	}
 	for repo, c := range got.Commits {

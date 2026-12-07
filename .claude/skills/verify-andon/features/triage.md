@@ -14,12 +14,13 @@
   - 見るファイル: `internal/triage/collect.go`
   - 照らす条件 1: `internal/triage/collect.go` の `withKept`。前の記録が keep にした key の項目は、kept に回の数を持つ
   - 照らす条件 2: `internal/triage/collect.go` の `withKept`。どの記録も keep にしていない key の項目は、kept を持たない
-- `tr-counts` `andon triage apply` は、記録（`library/triage/<日付>-<id>.json`）に、担当が置いた `library/items.json` の項目の数を `total`、そのうち `kept` を持たない項目の数を `unsorted` で書き、要約の数の行の末尾に「集めに出ていた」「未処理」の 2 つの数を出す。`decisions.json` に同じ名前の欄があっても、`items.json` から数え直す。見る道: 検証の担当だけ。
+- `tr-counts` `andon triage apply` は、記録（`library/triage/<日付>-<id>.json`）に、担当が置いた `library/items.json` の項目の数を `total`、そのうち `kept` を持たない項目の数を `unsorted` で書き、要約の数の行の末尾に「集めに出ていた」「未処理」の 2 つの数を出す。`--dry-run` の出力も同じ 2 つの数を持つ。`decisions.json` に同じ名前の欄があっても、`items.json` から数え直す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/apply.go` の `collectedCounts`。記録の total は items.json の項目の数
   - 照らす条件 2: `internal/triage/apply.go` の `collectedCounts`。記録の unsorted は kept を持たない項目の数
   - 照らす条件 3: `internal/triage/apply.go` の `runApply`。decisions.json に書いた total・unsorted は使わず、items.json から数え直す
   - 照らす条件 4: `internal/triage/apply.go` の `summary`。要約の数の行の末尾に、同じ 2 つの数を出す
+  - 照らす条件 5: `internal/triage/apply.go` の `runApply`。`--dry-run` の出力にも、同じ 2 つの数を出す
 - `tr-later` Chief of Staff の端末の apply は、`later` に理由のある判断と手作業の `person` を、印 `later`（と `later_until`）を持つオーナーの課題にし、`andon waiting list --json` でその行が `call: false` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`、`internal/triage/verdict.go`
 - `tr-call` `later` が `false` の判断は、印を持たないオーナーの課題になり、`andon waiting list --json` でその行が `call: true` になる。見る道: 検証の担当だけ。
@@ -100,7 +101,7 @@
 - **上限を超える。** `tr-limit` の行に、`--limit 1` の `andon triage collect` の終了コード 4 と理由の行（全件の数と `--limit`）、その `--limit` で打ち直した出力が出る。`ok   tr-limit` が2行見えれば動いた。
 - **前の形を読む。** `tr-old-shape` の行に、`later` の無い `person` の断り（「person に later が無い」）と、`keep` だけの判定を `tw` で当てた記録の表が出る。`ok   tr-old-shape` が2行見えれば動いた。
 - **続けて keep を数える。** `tr-kept` の行に、`keep` だけの判定を当てたあとの `andon triage collect` の 3 つの `question` の項目と、その `kept` が出る。`ok   tr-kept` が2行見えれば動いた。
-- **数を残す。** `tr-counts` の行に、前の回で `keep` にした項目を含む `items.json` の全件の数と `kept` の無い数、`keep` だけの判定を当てた記録の `total`・`unsorted`、要約の数の行が出る。`ok   tr-counts` が4行見えれば動いた。
+- **数を残す。** `tr-counts` の行に、前の回で `keep` にした項目を含む `items.json` の全件の数と `kept` の無い数、当てる前の `andon triage apply --dry-run` の出力、`keep` だけの判定を当てた記録の `total`・`unsorted`、要約の数の行が出る。`ok   tr-counts` が5行見えれば動いた。
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
 - **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（どちらも「の問いを読めない」。2つ目は要素の `entry 1 is not a mapping` を名指す）が出る。`ok   tr-guard` が3行見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。

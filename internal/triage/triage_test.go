@@ -231,6 +231,11 @@ func TestReadCollected(t *testing.T) {
 		"前の形":         `[{"key":"k","kind":"next","from":"T-1","repo":"r","text":"t","age_days":0}]`,
 		"commits が無い": `{"items":[]}`,
 		"commit の形":   `{"commits":{"example.invalid/me/app":"HEAD"},"items":[]}`,
+		// items の欄が無いと、記録の total・unsorted を 0 と書いてしまう（ADR-0071 決めたこと 12）
+		"items が無い":             `{"commits":{}}`,
+		"items が無い（commits あり）": `{"commits":{"example.invalid/me/app":"` + sha1a + `"}}`,
+		"items が配列でない":          `{"commits":{},"items":{}}`,
+		"items が文字列":            `{"commits":{},"items":"x"}`,
 	} {
 		p := dir + "/" + name
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -244,6 +249,11 @@ func TestReadCollected(t *testing.T) {
 	_ = os.WriteFile(p, []byte(`{"commits":{"example.invalid/me/app":"`+sha1a+`"},"items":[]}`), 0o644)
 	if got, err := readCollected(p); err != nil || got.Commits["example.invalid/me/app"] != sha1a {
 		t.Errorf("今の形が読めない: %v %v", got, err)
+	}
+	// 項目が 0 件の collect は items を null で出す。0 件として読む
+	_ = os.WriteFile(p, []byte(`{"commits":{},"items":null}`), 0o644)
+	if got, err := readCollected(p); err != nil || len(got.Items) != 0 {
+		t.Errorf("items が null の collect の出力が読めない: %v %v", got, err)
 	}
 }
 
