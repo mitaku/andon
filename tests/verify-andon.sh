@@ -3233,8 +3233,17 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 担当の課題の報告の Next の行が出ない' <<<"$jout" \
     || die "triage: トリアージでない課題の報告の Next の行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 13。$jrc）: $jout"
   qj refuse
-  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 除いた行の前の版の key の判定を apply --dry-run が断った' <<<"$jout" \
-    || die "triage: 除いた行の前の版の key の判定を dry-run で断る andon で tr-quiet が落ちない（照らす条件 tr-quiet 14。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 除いた行の前のバージョンの key の判定を apply --dry-run が断った' <<<"$jout" \
+    || die "triage: 除いた行の前のバージョンの key の判定を dry-run で断る andon で tr-quiet が落ちない（照らす条件 tr-quiet 14。$jrc）: $jout"
+  qj drop 'トリアージ: 除く行を確かめる' waived '- 見送った項目の学び（除く行）'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: トリアージの課題の報告の Remember の節の見送りの行が出ない' <<<"$jout" \
+    || die "triage: トリアージの課題の Remember の節の見送りの行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 15。$jrc）: $jout"
+  qj drop '除く行の担当の課題' waived '- 除く行の問い'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: オーナーに聞くことの節で、見送りが無いと書いた行の下の問いが出ない' <<<"$jout" \
+    || die "triage: オーナーに聞くことの節の見送りが無いと書いた行の下の問いを落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 16。$jrc）: $jout"
+  qj drop '除く行の担当の課題' waived '見送りは無いと判断したが、除く行の 1 件は残した。'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 見送りが無いと言い切らない行が出ない' <<<"$jout" \
+    || die "triage: 見送りが無いと言い切らない行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 17。$jrc）: $jout"
   ok "verify-andon: 除く行を出す andon と、出すべき行を落とす andon と、除いた行の key の判定を断る andon を真似ると、tr-quiet は ok にならない"
 
   scene

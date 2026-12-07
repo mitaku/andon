@@ -417,7 +417,7 @@ func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item,
 		}
 		for _, ln := range reportLines(body) {
 			// トリアージの課題の報告の Next と見送りは、Chief of Staff が適用のターンに読む行（ADR-0071 決めたこと 2）。
-			quiet := ln.quiet || triageIssue && (ln.kind == "next" || ln.kind == "waived")
+			quiet := ln.quiet || triageIssue && (ln.kind == "next" || ln.kind == "waived" && !ln.keeps)
 			emitAs(ln.kind, ln.text, quiet)
 		}
 	}
@@ -551,13 +551,16 @@ func splitLines(body []byte) []string {
 type reportLine struct {
 	kind, text string
 	quiet      bool
+	// keeps は、行が今までどおり項目に残す節（Remember とオーナーに聞くこと）にあるか。トリアージの課題の見送りの行も、
+	// この節では落とさない（ADR-0071 決めたこと 2 は Remember を拾う。問いの続きを見送りの続きとして落とさない）。
+	keeps bool
 }
 
 var (
 	bulletRe = regexp.MustCompile(`^\s*[-*]`)
 	// noWaivedRe は、見送ったものは無いと言う形の「見送」（ADR-0071 決めたこと 5 の細部）。行の中の「見送」の位置から当てる。
-	// 0 のあとに数字が続く形（「見送り 05」）は noWaived が外す。
-	noWaivedRe = regexp.MustCompile(`^見送(?:り|った(?:もの|指摘|件数)?)[\s　]*[はも]?[\s　]*(?:無し|なし|無い|ない|ありません|無かった|なかった|0(?:[\s　]*件)?)`)
+	// 値のあとは行の終わりか、句読点・括弧・空白で言い切る形だけを当てる（「見送りは無いと判断したが…」「見送り 0.5 件」は当てない）。
+	noWaivedRe = regexp.MustCompile(`^見送(?:り|った(?:もの|指摘|件数)?)[\s　]*[はも]?[\s　]*(?:無し|なし|無い|ない|ありません|無かった|なかった|0(?:[\s　]*件)?)(?:$|[\s　。、，,（(）)」』：:；;])`)
 	// planDiffRe は Remember の節の「計画との差:」の行（worker skill の報告の書式で担当が必ず書く行。箇条書きでも）。
 	planDiffRe = regexp.MustCompile(`^\s*(?:[-*]\s*)?計画との差:`)
 )
@@ -624,19 +627,23 @@ func noWaived(ln string) bool {
 			return found
 		}
 		rest = rest[i:]
-		m := noWaivedRe.FindString(rest)
-		if m == "" {
+		if !noWaivedRe.MatchString(rest) {
 			return false
-		}
-		if strings.HasSuffix(m, "0") {
-			if next := strings.TrimPrefix(rest, m); next != "" && strings.IndexAny(next[:1], "0123456789.") == 0 {
-				return false
-			}
 		}
 		found = true
 		rest = rest[len("見送"):]
 	}
 }
+
+// questionSection は、オーナーに聞くことの節の見出しか（古い見出しも。ADR-0036 決めたこと 6）。
+func questionSection(s string) bool {
+	return s == "人に聞くこと" || s == "オーナーに聞くこと"
+}
+
+// keepSection は、見送りが無いと書いた行の決まりと、トリアージの課題の見送りの行を落とす決まりを当てない節か
+// （ADR-0071 決めたこと 5 の細部の Remember と、同じ行や続きの行に次の問いが書かれうるオーナーに聞くこと）。Next は
+// 見送りが無いと書いた行を落とさないが、トリアージの課題では行ごと落とす（決めたこと 2）ので、ここに入れない。
+func keepSection(s string) bool { return s == "Remember" || questionSection(s) }
 
 // nothingWords は、それだけでは何も言わない行の本文（ADR-0071 決めたこと 6）。
 var nothingWords = map[string]bool{"無し": true, "なし": true, "特に無し": true, "特になし": true}
@@ -652,7 +659,7 @@ func nothingLine(ln string) bool {
 
 // Remember の節の「計画との差:」の行は拾わない（ADR-0030 決めたこと 5 の 2。振り返りと measure は別に読む）。
 // 見送ったものは無いと言う行とその下の箇条書き、本文が「無し」だけの行は、種類と本文を変えずに印を付けて返す
-// （key を変えない。ADR-0071 決めたこと 7）。`## Next` と `## Remember` の節の見送りの行には印を付けない（決めたこと 5 の細部）。
+// （key を変えない。ADR-0071 決めたこと 7）。`## Next`・`## Remember`・オーナーに聞くことの節の見送りの行には印を付けない（決めたこと 5 の細部）。
 func reportLines(body []byte) []reportLine {
 	var got []reportLine
 	section, waived, quietRun := "", false, false
@@ -674,7 +681,7 @@ func reportLines(body []byte) []reportLine {
 			kind = "agents"
 		case strings.Contains(ln, "見送"):
 			kind, waived = "waived", true
-			quietRun = section != "Next" && section != "Remember" && noWaived(ln)
+			quietRun = !keepSection(section) && section != "Next" && noWaived(ln)
 			quiet = quietRun
 		case waived && bulletRe.MatchString(ln):
 			kind, quiet = "waived", quietRun
@@ -685,12 +692,12 @@ func reportLines(body []byte) []reportLine {
 				kind = "next"
 			case "Remember":
 				kind = "remember"
-			case "人に聞くこと", "オーナーに聞くこと": // 古い見出しも読む（ADR-0036 決めたこと 6）
+			case "人に聞くこと", "オーナーに聞くこと": // 古い見出しも読む（ADR-0036 決めたこと 6。questionSection と同じ）
 				kind = "question"
 			}
 		}
 		if kind != "" {
-			got = append(got, reportLine{kind, ln, quiet || nothingLine(ln)})
+			got = append(got, reportLine{kind, ln, quiet || nothingLine(ln), keepSection(section)})
 		}
 	}
 	return got

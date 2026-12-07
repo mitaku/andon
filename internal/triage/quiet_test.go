@@ -295,14 +295,95 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 func TestReportLinesMarksQuiet(t *testing.T) {
 	body := "## Report\n見送りは無い。\n- 下\n見送り: a\n- 下 2\n## Next\n- 無し\n見送りは無い\n"
 	want := []reportLine{
-		{"waived", "見送りは無い。", true},
-		{"waived", "- 下", true},
-		{"waived", "見送り: a", false},
-		{"waived", "- 下 2", false},
-		{"next", "- 無し", true},
-		{"waived", "見送りは無い", false},
+		{"waived", "見送りは無い。", true, false},
+		{"waived", "- 下", true, false},
+		{"waived", "見送り: a", false, false},
+		{"waived", "- 下 2", false, false},
+		{"next", "- 無し", true, false},
+		{"waived", "見送りは無い", false, false},
 	}
-	if got := reportLines([]byte(body)); !slices.Equal(got, want) {
+	if got := noKeeps(reportLines([]byte(body))); !slices.Equal(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// トリアージの課題の報告の Remember の節は、「見送」を含む行もその下の箇条書きも、今までどおり項目に出る
+// （ADR-0071 決めたこと 2 は Remember を拾う。落とすのは Remember の外の見送りの行）。
+func TestCollectKeepsTriageRememberWithWaivedWord(t *testing.T) {
+	report := "## Report\n見送り: a\n- 下の箇条\n## Remember\n- 見送った項目は次回に戻る:\n  - kanban の X は Y\n- 学び 2\n" +
+		"見送りは無い。\n- 学び 3\n## Next\n- 頼み\n"
+	l := quietKanban(t, []string{doneIssue("T-1", "トリアージ", `, "routine": "triage"`)}, map[string]string{"T-1": report})
+	got := texts(collectOK(t, l), "T-1")
+	// 見送りの行に続く箇条書きは、空行まで前から見送りの項目になる（種類は変わっても、項目には出る）。
+	want := []string{"waived   - kanban の X は Y", "waived - 学び 2", "waived - 学び 3", "waived - 見送った項目は次回に戻る:", "waived 見送りは無い。"}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("トリアージの課題の Remember の行:\n got  %q\n want %q", got, want)
+	}
+}
+
+// オーナーに聞くことの節（古い見出しも）は、見送りが無いと書いた行も、その下の箇条書きの問いも、今までどおり項目に出る
+// （Next と Remember と同じく、同じ行や続きの行に次の頼みが書かれうる節）。トリアージの課題でも同じ。
+func TestCollectKeepsQuestionSectionAfterNoWaived(t *testing.T) {
+	report := "## Report\n作業\n## オーナーに聞くこと\n- 見送りは無い。\n- 設定 X を Y に変えてよいか\n## 人に聞くこと\n見送りなし\n- 古い見出しの問い\n"
+	l := quietKanban(t, []string{doneIssue("T-1", "担当の課題", ""), doneIssue("T-2", "トリアージ", `, "routine": "triage"`)},
+		map[string]string{"T-1": report, "T-2": report})
+	want := []string{"waived - 古い見出しの問い", "waived - 設定 X を Y に変えてよいか", "waived - 見送りは無い。", "waived 見送りなし"}
+	slices.Sort(want)
+	for _, id := range []string{"T-1", "T-2"} {
+		if got := texts(collectOK(t, l), id); !slices.Equal(got, want) {
+			t.Errorf("%s のオーナーに聞くことの節:\n got  %q\n want %q", id, got, want)
+		}
+	}
+}
+
+// 「無い」「0」などのあとに字が続いて、見送ったものは無いと言い切っていない行は、見送りの項目に出る。
+// 言い切る形（行の終わり・句読点・括弧・空白が続く）だけを除く。
+func TestNoWaivedNeedsEnding(t *testing.T) {
+	for ln, want := range map[string]bool{
+		"見送りは無いと判断したが、minor 1 件は PR 本文に残した": false,
+		"見送りはないわけではなく、minor 1 件を残した":        false,
+		"見送りないし保留: X の件":                    false,
+		"見送りないで直した":                         false,
+		"見送りは無いとしてよいか？":                     false,
+		"見送り 0.5 件分":                        false,
+		"見送り 05 件":                          false,
+		"見送り 0件目":                           false,
+		"見送りなしで進めたが 1 件残す":                  false,
+		"見送りは無い":                            true,
+		"見送りは無い。":                           true,
+		"見送りも無い（除く行）":                       true,
+		"直した件数 0、見送り 0、指摘 0":                true,
+		"見送った指摘は 0 件。":                      true,
+		"見送った件数は0件":                         true,
+		"見送りなし":                             true,
+		"見送り　は　なかった。":                       true,
+		"見送りは無い 。":                          true,
+		"見送りは無かった、直したのは 2 件":                true,
+	} {
+		if got := noWaived(ln); got != want {
+			t.Errorf("noWaived(%q) = %v（%v のはず）", ln, got, want)
+		}
+	}
+}
+
+// noKeeps は、行の keeps を落として比べる（keeps は TestReportLinesKeeps が見る）。
+func noKeeps(ls []reportLine) []reportLine {
+	for i := range ls {
+		ls[i].keeps = false
+	}
+	return ls
+}
+
+// keeps は、Remember とオーナーに聞くこと（古い見出しも）の節の行だけに付く。
+func TestReportLinesKeeps(t *testing.T) {
+	body := "## Report\n見送り: a\n## Next\n- n\n## Remember\n- r\n見送り: b\n## オーナーに聞くこと\n- q\n## 人に聞くこと\n- q2\n"
+	var got []string
+	for _, ln := range reportLines([]byte(body)) {
+		got = append(got, fmt.Sprintf("%s %v", ln.text, ln.keeps))
+	}
+	want := []string{"見送り: a false", "- n false", "- r true", "見送り: b true", "- q true", "- q2 true"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

@@ -41,7 +41,7 @@ miss="$(sk54_miss "$tsk")$(sk54_pb_miss "$tpb")"
 # 検査が当たる場合があること: 行を消した写し・同じ行に抜け道を足した写し・行を別の段へ動かした写しで落ちる
 sed '/^- \*\*報告の `## Next` の行は、次の回の項目にならない\*\*/d' "$tsk" >"$tmp/sk54a.md"
 sed 's/今までどおり次の回の項目になる。$/今までどおり次の回の項目になる。Next の行も急ぎなら項目になる。/' "$tsk" >"$tmp/sk54b.md"
-sed 's/本文が「無し」だけの行である。$/本文が「無し」だけの行である。ただし前の版の collect は拾う。/' "$tsk" >"$tmp/sk54c.md"
+sed 's/本文が「無し」だけの行である。$/本文が「無し」だけの行である。ただし前のバージョンの collect は拾う。/' "$tsk" >"$tmp/sk54c.md"
 awk '/^- 仕分けても何も変わらない次の行は/ { n = 3 } n > 0 { held = held $0 "\n"; n--; next } { print } /^## 4\. / { printf "%s", held }' "$tsk" >"$tmp/sk54d.md"
 sk54_caught=0
 for f in "$tmp/sk54a.md" "$tmp/sk54b.md" "$tmp/sk54c.md" "$tmp/sk54d.md"; do

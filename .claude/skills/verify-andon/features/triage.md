@@ -47,7 +47,7 @@
   - 照らす条件 4: `internal/triage/apply.go` の `lockMemory`。ほかが memory の置き場の鍵を持つ間は、1行知らせて外れるまで待つ
   - 照らす条件 5: `internal/triage/apply.go` の `runApply`。`--dry-run` は memory の鍵を取らない
   - 照らす条件 6: `internal/triage/apply.go` の `runApply`。memory の置き場がフォルダとして無ければ鍵を取らず、置き場を作らない
-- `tr-quiet` 仕分けても何も変わらない 4 種類の行（トリアージの課題の報告の Next と見送りの行・レビュアーの子課題の読めない報告・見送りが無いと書いた行とその下の箇条書き・本文が「無し」だけの行）は、`andon triage collect` の項目に出ない。トリアージの課題の報告の Remember の行・担当の課題の読めない報告・別の形の見送りを含む行・「無し」のあとに字が続く行・トリアージでない課題の Next の行は今までどおり出る。除いた行の前の版の key の判定を、`andon triage apply --dry-run` は断らない。見る道: 検証の担当だけ。
+- `tr-quiet` 仕分けても何も変わらない 4 種類の行（トリアージの課題の報告の Next と見送りの行・レビュアーの子課題の読めない報告・見送りが無いと書いた行とその下の箇条書き・本文が「無し」だけの行）は、`andon triage collect` の項目に出ない。トリアージの課題の報告の Remember の行・担当の課題の読めない報告・別の形の見送りを含む行・「無し」のあとに字が続く行・トリアージでない課題の Next の行は今までどおり出る。除いた行の前のバージョンの key の判定を、`andon triage apply --dry-run` は断らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/collect.go`、`internal/triage/apply.go`
   - 照らす条件 1: `internal/triage/collect.go` の `collectFrom`。トリアージの課題の報告の Next の行は出さない
   - 照らす条件 2: `internal/triage/collect.go` の `collectFrom`。トリアージの課題の報告の見送りの行は出さない
@@ -62,7 +62,10 @@
   - 照らす条件 11: `internal/triage/collect.go` の `nothingLine`。「無し」のあとに字が続く行は出す
   - 照らす条件 12: `internal/triage/collect.go` の `collectFrom`。同じ本文の見送りの行が Next の節にもあれば出す
   - 照らす条件 13: `internal/triage/collect.go` の `collectFrom`。トリアージでない課題の報告の Next の行は出す
-  - 照らす条件 14: `internal/triage/apply.go` の `runApply`。除いた行の前の版の key の判定を、dry-run は断らない
+  - 照らす条件 14: `internal/triage/apply.go` の `runApply`。除いた行の前のバージョンの key の判定を、dry-run は断らない
+  - 照らす条件 15: `internal/triage/collect.go` の `collectFrom`。トリアージの課題の報告の Remember の節の見送りの行は出す
+  - 照らす条件 16: `internal/triage/collect.go` の `keepSection`。オーナーに聞くことの節で、見送りが無いと書いた行の下の問いは出す
+  - 照らす条件 17: `internal/triage/collect.go` の `noWaived`。「無い」などのあとに字が続き、見送りが無いと言い切らない行は出す
 - `tr-idle-quiet` 空きのトリアージを撃つ線の数え（仕分けていない項目）は、`andon triage collect` が出さない 4 種類の行を数えない。ふつうの項目が 50 件で、除く行がほかにあるとき、dispatcher は「仕分けていない項目 50 件」で空きのトリアージを撃つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/unsorted.go`
   - 照らす条件 1: `internal/triage/unsorted.go` の `unsorted`。トリアージの課題の報告の Next と見送りの行を数えない
@@ -96,7 +99,7 @@
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
 - **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command と、落ちた apply の記録の項目（key・決定・足している印）が出る。続けてまだ仕分けていない問いを1つ足し、`kanban add` だけを落とす偽の kanban で当てた apply の記録の項目と前後の課題の数、そのあとの `andon triage collect` が出る。`ok   tr-handset` が4行見えれば動いた。
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。あとの kanban の apply は、memory の鍵を2秒持つ偽の持ち手の間に打ち、`ほかの andon triage apply が memory を当て終えるのを待つ` の1行を出して、持ち手が鍵を外したあとに終える。同じ持ち手の間に打つ `--dry-run` は待たずに終える。memory の置き場を作る前に、それまでの apply が置き場を作っていないことも見る。`ok   tr-memory-gone` が6行見えれば動いた。
-- **除く行を出さない。** `tr-quiet` の行に、除く行を持つ報告を置いたあとの `andon triage collect` の出力と、課題ごとの項目が出る。続く `tr-quiet` の行に、除いた行の前の版の key を閉じる判定で打った `andon triage apply --dry-run` が出る。`ok   tr-quiet` が見えれば動いた。
+- **除く行を出さない。** `tr-quiet` の行に、除く行を持つ報告を置いたあとの `andon triage collect` の出力と、課題ごとの項目が出る。続く `tr-quiet` の行に、除いた行の前のバージョンの key を閉じる判定で打った `andon triage apply --dry-run` が出る。`ok   tr-quiet` が見えれば動いた。
 - **空きの線の数え。** `tr-idle-quiet` の行に、セルの repo の下のプロジェクト qi の collect の項目と、前の回の空きの控えを置いて 1 巡回した `andon dispatcher run --once` のログ（「仕分けていない項目 50 件」で triage のルーチンを撃った行）が出る。`ok   tr-idle-quiet` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
