@@ -32,7 +32,7 @@ func IsTriageIssue(f IssueFields) bool {
 
 // Unsorted は、仕分けていない項目の数（ADR-0047 決めたこと 7）。dispatcher が、空きのトリアージを撃つかをこの数で決める。
 // 数えるのは andon triage collect が出す項目（上限で切らず、伏せる時間の中の keep も含めた全部）のうち、前までの記録で
-// 次回に回した（keep）項目を除いたもの。root はプロジェクトの根（kanban/ の親）。読むだけで、kanban にもリポジトリにも書かない。
+// 次回に回した（keep）項目と、仕分けても何も変わらない行（collect も出さない。ADR-0071 決めたこと 10）を除いたもの。root はプロジェクトの根（kanban/ の親）。読むだけで、kanban にもリポジトリにも書かない。
 func Unsorted(root string, now time.Time) (int, error) {
 	l, err := ledgerAt(ledgercli.CLI, root, now)
 	if err != nil {
@@ -64,7 +64,8 @@ func (l *ledger) unsorted() (int, error) {
 	}
 	n := 0
 	for _, it := range items {
-		if !kept[it.Key] {
+		// 仕分けても何も変わらない行は数えない（ADR-0071 決めたこと 10）。
+		if !kept[it.Key] && !it.quiet {
 			n++
 		}
 	}

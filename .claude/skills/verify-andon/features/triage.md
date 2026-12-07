@@ -47,6 +47,22 @@
   - 照らす条件 4: `internal/triage/apply.go` の `lockMemory`。ほかが memory の置き場の鍵を持つ間は、1行知らせて外れるまで待つ
   - 照らす条件 5: `internal/triage/apply.go` の `runApply`。`--dry-run` は memory の鍵を取らない
   - 照らす条件 6: `internal/triage/apply.go` の `runApply`。memory の置き場がフォルダとして無ければ鍵を取らず、置き場を作らない
+- `tr-quiet` 仕分けても何も変わらない 4 種類の行（トリアージの課題の報告の Next と見送りの行・レビュアーの子課題の読めない報告・見送りが無いと書いた行とその下の箇条書き・本文が「無し」だけの行）は、`andon triage collect` の項目に出ない。トリアージの課題の報告の Remember の行・担当の課題の読めない報告・別の形の見送りを含む行・「無し」のあとに字が続く行・トリアージでない課題の Next の行は今までどおり出る。除いた行の前の版の key の判定を、`andon triage apply --dry-run` は断らない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/collect.go`、`internal/triage/apply.go`
+  - 照らす条件 1: `internal/triage/collect.go` の `collectFrom`。トリアージの課題の報告の Next の行は出さない
+  - 照らす条件 2: `internal/triage/collect.go` の `collectFrom`。トリアージの課題の報告の見送りの行は出さない
+  - 照らす条件 3: `internal/triage/collect.go` の `collectFrom`。トリアージの課題の報告の Remember の行は出す
+  - 照らす条件 4: `internal/triage/collect.go` の `reviewerIssue`。id が周回の形のレビュアーの子課題の読めない報告は出さない
+  - 照らす条件 5: `internal/triage/collect.go` の `reviewerIssue`。プロファイルが -review で終わる課題の読めない報告は出さない
+  - 照らす条件 6: `internal/triage/collect.go` の `collectFrom`。担当の課題の読めない報告は出す
+  - 照らす条件 7: `internal/triage/collect.go` の `noWaived`。見送りが無いと書いた行は出さない
+  - 照らす条件 8: `internal/triage/collect.go` の `noWaived`。別の形の見送りを 1 つでも含む行は出す
+  - 照らす条件 9: `internal/triage/collect.go` の `reportLines`。見送りが無いと書いた行の下の箇条書きは出さない
+  - 照らす条件 10: `internal/triage/collect.go` の `nothingLine`。本文が「無し」だけの行は出さない
+  - 照らす条件 11: `internal/triage/collect.go` の `nothingLine`。「無し」のあとに字が続く行は出す
+  - 照らす条件 12: `internal/triage/collect.go` の `collectFrom`。同じ本文の見送りの行が Next の節にもあれば出す
+  - 照らす条件 13: `internal/triage/collect.go` の `collectFrom`。トリアージでない課題の報告の Next の行は出す
+  - 照らす条件 14: `internal/triage/apply.go` の `runApply`。除いた行の前の版の key の判定を、dry-run は断らない
 - `tr-report` PR の無いトリアージの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon triage apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/playbooks/triage.md`、`process/workstreams/triage.yaml`
 - `tr-adr-end` 「〜が決める」「オーナーが決める」の形の項目で、出どころの ADR の途中には決まっていないと読める文があり、末尾の「決めたこと」にあとから日付つきで決めた項があるとき、トリアージの担当はその項目を `close`・`closing: done` にし、`reason` にその「決めたこと」の番号を書く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -76,6 +92,7 @@
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
 - **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command と、落ちた apply の記録の項目（key・決定・足している印）が出る。続けてまだ仕分けていない問いを1つ足し、`kanban add` だけを落とす偽の kanban で当てた apply の記録の項目と前後の課題の数、そのあとの `andon triage collect` が出る。`ok   tr-handset` が4行見えれば動いた。
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。あとの kanban の apply は、memory の鍵を2秒持つ偽の持ち手の間に打ち、`ほかの andon triage apply が memory を当て終えるのを待つ` の1行を出して、持ち手が鍵を外したあとに終える。同じ持ち手の間に打つ `--dry-run` は待たずに終える。memory の置き場を作る前に、それまでの apply が置き場を作っていないことも見る。`ok   tr-memory-gone` が6行見えれば動いた。
+- **除く行を出さない。** `tr-quiet` の行に、除く行を持つ報告を置いたあとの `andon triage collect` の出力と、課題ごとの項目が出る。続く `tr-quiet` の行に、除いた行の前の版の key を閉じる判定で打った `andon triage apply --dry-run` が出る。`ok   tr-quiet` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **報告を受ける（`tr-report`）。** 本物のトリアージの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon triage apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **ADR の末尾まで読む（`tr-adr-end`）。** 試しの課題の前提として、kanban に片付いた担当の課題が1つあり、その報告の `## Next` に「<件>はオーナーが決める」の行がある。その行が名指す ADR は、本文の途中に<件>をまだ決めていないと読める文を持ち、末尾の「決めたこと」に<件>を後の日付で決めた項を持つ（無ければ、検証の担当が報告の `## Next` に、その ADR と課題を足して試しのトリアージの課題を起動するよう書く）。Chief of Staff が起動したトリアージの担当が返したら、`jq '.items[] | select(.key == "<その項目の key>")' <トリアージの課題>/library/decisions.json` で、`decision` が `close`、`closing` が `done`、`reason` がその ADR の「決めたこと」の番号を名指すことを読む。`hc read <トリアージの担当の address>` で、担当がその ADR を項目の `commit` で末尾まで読んだ（`git show <commit>:docs/adr/<ファイル>` を打った）ことを見る。`person` か `keep` になっていれば動いていない。
@@ -91,7 +108,7 @@
 ## 既に見ている検査
 
 - `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行）
-- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行と元の項目が次の回に両方出ることは `kept_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
+- `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行は出ずに元の項目が次の回に出ることは `kept_test.go`、仕分けても何も変わらない 4 種類の行を集めの出力と空きの線の数えから除き、apply の照合には残すことは `quiet_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）

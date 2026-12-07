@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"andon/internal/contract"
+	ledgercli "andon/internal/ledger"
 	"andon/internal/signal"
 	"andon/internal/spawn"
 )
@@ -49,6 +50,9 @@ type Item struct {
 	// apply はこれで、集めたあとにそのファイルが置き場から消えたかを照らす（ADR-0069 決めたこと 4）。
 	File string `json:"file,omitempty"`
 	path string // kind: memory の項目のファイル（apply が消す）
+	// quiet は、仕分けても何も変わらない行の印（ADR-0071 決めたこと 2・4・5・6）。collect の出力と空きの線の数え
+	// （unsorted）は印の付いた項目を落とし、apply の照合は落とさない（決めたこと 7）。出力には出さない。
+	quiet bool
 }
 
 type PriorGap struct {
@@ -68,6 +72,8 @@ type ledgerIssue struct {
 	Worktree  string   `json:"worktree"`
 	Links     []string `json:"links"`
 	NotBefore string   `json:"not_before"`
+	Routine   string   `json:"routine"`
+	Profile   string   `json:"profile"`
 }
 
 // personSuffix は、オーナーの判断待ちの課題のタイトルの古い末尾（バージョンを上げる前の kanban に残る）。
@@ -216,7 +222,12 @@ func (l *ledger) listFrom(records []record, signals []signal.Record) ([]Item, er
 	if err != nil {
 		return nil, err
 	}
-	return prioritize(withKept(withoutHeld(items, records, l.now), records)), nil
+	return prioritize(withKept(withoutHeld(withoutQuiet(items), records, l.now), records)), nil
+}
+
+// withoutQuiet は、仕分けても何も変わらない行の項目を除く（ADR-0071 決めたこと 7）。除いた行の閉じた記録は作らない。
+func withoutQuiet(items []Item) []Item {
+	return slices.DeleteFunc(items, func(it Item) bool { return it.quiet })
 }
 
 // withKept は、前までの記録がその key を keep にした回の数を項目に書く。1つの記録は 1 回と数える。
@@ -351,16 +362,22 @@ func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item,
 			return nil, fail("kanban の id が不正")
 		}
 		age := ageDays(t.Created, l.now)
-		emit := func(kind, text string) {
+		// 同じ key が印の付く行と付かない行の両方から来たら、印を付けない（どちらかの行が中身を持つ）。
+		emitAs := func(kind, text string, quiet bool) {
 			k := itemKey(l.slug, t.ID, kind, text)
 			if seen[k] {
 				return
 			}
-			if _, dup := byKey[k]; !dup {
-				byKey[k] = Item{Key: k, Kind: kind, From: t.ID, Repo: t.Repo, Text: text, AgeDays: age}
+			if it, dup := byKey[k]; !dup {
+				byKey[k] = Item{Key: k, Kind: kind, From: t.ID, Repo: t.Repo, Text: text, AgeDays: age, quiet: quiet}
+			} else if it.quiet && !quiet {
+				it.quiet = false
+				byKey[k] = it
 			}
 		}
+		emit := func(kind, text string) { emitAs(kind, text, false) }
 		person := t.Who == "person" || personTitle(t.Title)
+		triageIssue := IsTriageIssue(IssueFields{Routine: t.Routine, Title: t.Title, Repo: t.Repo, Who: t.Who})
 		// not_before が未来の課題は、見る日まで出さない（閉じられないように。ADR-0011 決めたこと 7）。
 		if (t.Status == "todo" || t.Status == "queued") && !notYet(t.NotBefore, l.tz, l.now) {
 			if person {
@@ -392,13 +409,16 @@ func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item,
 		body, err := os.ReadFile(filepath.Join(l.dir, "issues", t.ID, "report.md"))
 		if err != nil || !hasHeading(body) {
 			// オーナーの課題は報告を書かないのがふつう。読む中身が無いので項目にしない（ADR-0030 決めたこと 5 の 2）。
+			// レビュアーの子課題は、成果の行き先が担当の工程なので、印を付ける（ADR-0071 決めたこと 4）。
 			if !person {
-				emit("unreadable", "報告が無い・読めない、または見出しが無い")
+				emitAs("unreadable", "報告が無い・読めない、または見出しが無い", reviewerIssue(t))
 			}
 			continue
 		}
 		for _, ln := range reportLines(body) {
-			emit(ln.kind, ln.text)
+			// トリアージの課題の報告の Next と見送りは、Chief of Staff が適用のターンに読む行（ADR-0071 決めたこと 2）。
+			quiet := ln.quiet || triageIssue && (ln.kind == "next" || ln.kind == "waived")
+			emitAs(ln.kind, ln.text, quiet)
 		}
 	}
 	mem, err := l.memoryItems()
@@ -504,6 +524,12 @@ func (l *ledger) leftover(t ledgerIssue, terms map[string]bool) bool {
 	return terms[t.ID]
 }
 
+// reviewerIssue は、レビュアーの子課題か（andon waiting と同じ線。id が周回の形か、プロファイルが -review で終わる）。
+func reviewerIssue(t ledgerIssue) bool {
+	_, _, round := ledgercli.SplitRound(t.ID)
+	return round || strings.HasSuffix(t.Profile, "-review")
+}
+
 func hasHeading(body []byte) bool {
 	for _, ln := range splitLines(body) {
 		if strings.HasPrefix(ln, "## ") {
@@ -521,10 +547,17 @@ func splitLines(body []byte) []string {
 	return strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
 }
 
-type reportLine struct{ kind, text string }
+// reportLine は報告の 1 行。quiet は、仕分けても何も変わらない行の印（ADR-0071 決めたこと 5・6。Item の quiet）。
+type reportLine struct {
+	kind, text string
+	quiet      bool
+}
 
 var (
 	bulletRe = regexp.MustCompile(`^\s*[-*]`)
+	// noWaivedRe は、見送ったものは無いと言う形の「見送」（ADR-0071 決めたこと 5 の細部）。行の中の「見送」の位置から当てる。
+	// 0 のあとに数字が続く形（「見送り 05」）は noWaived が外す。
+	noWaivedRe = regexp.MustCompile(`^見送(?:り|った(?:もの|指摘|件数)?)[\s　]*[はも]?[\s　]*(?:無し|なし|無い|ない|ありません|無かった|なかった|0(?:[\s　]*件)?)`)
 	// planDiffRe は Remember の節の「計画との差:」の行（worker skill の報告の書式で担当が必ず書く行。箇条書きでも）。
 	planDiffRe = regexp.MustCompile(`^\s*(?:[-*]\s*)?計画との差:`)
 )
@@ -582,10 +615,47 @@ func priorGaps(gaps map[string][]contract.Gap, id, where string) []PriorGap {
 	return got
 }
 
+// noWaived は、行の中の「見送」の全部が、見送ったものは無いと言う形か（ADR-0071 決めたこと 5）。1 つでも別の形があれば偽。
+func noWaived(ln string) bool {
+	found := false
+	for rest := ln; ; {
+		i := strings.Index(rest, "見送")
+		if i < 0 {
+			return found
+		}
+		rest = rest[i:]
+		m := noWaivedRe.FindString(rest)
+		if m == "" {
+			return false
+		}
+		if strings.HasSuffix(m, "0") {
+			if next := strings.TrimPrefix(rest, m); next != "" && strings.IndexAny(next[:1], "0123456789.") == 0 {
+				return false
+			}
+		}
+		found = true
+		rest = rest[len("見送"):]
+	}
+}
+
+// nothingWords は、それだけでは何も言わない行の本文（ADR-0071 決めたこと 6）。
+var nothingWords = map[string]bool{"無し": true, "なし": true, "特に無し": true, "特になし": true}
+
+// nothingLine は、行頭の箇条書きの印と前後の空白を除いた本文が「無し」だけ（句点が付いてもよい）の行か。
+func nothingLine(ln string) bool {
+	body := strings.TrimFunc(ln, unicode.IsSpace)
+	if loc := bulletRe.FindStringIndex(body); loc != nil {
+		body = strings.TrimFunc(body[loc[1]:], unicode.IsSpace)
+	}
+	return nothingWords[strings.TrimSuffix(body, "。")]
+}
+
 // Remember の節の「計画との差:」の行は拾わない（ADR-0030 決めたこと 5 の 2。振り返りと measure は別に読む）。
+// 見送ったものは無いと言う行とその下の箇条書き、本文が「無し」だけの行は、種類と本文を変えずに印を付けて返す
+// （key を変えない。ADR-0071 決めたこと 7）。`## Next` と `## Remember` の節の見送りの行には印を付けない（決めたこと 5 の細部）。
 func reportLines(body []byte) []reportLine {
 	var got []reportLine
-	section, waived := "", false
+	section, waived, quietRun := "", false, false
 	for _, ln := range splitLines(body) {
 		if rest, ok := strings.CutPrefix(ln, "## "); ok {
 			section, waived = rest, false
@@ -598,14 +668,16 @@ func reportLines(body []byte) []reportLine {
 			waived = false
 			continue
 		}
-		kind := ""
+		kind, quiet := "", false
 		switch {
 		case strings.Contains(ln, "For AGENTS.md:"):
 			kind = "agents"
 		case strings.Contains(ln, "見送"):
 			kind, waived = "waived", true
+			quietRun = section != "Next" && section != "Remember" && noWaived(ln)
+			quiet = quietRun
 		case waived && bulletRe.MatchString(ln):
-			kind = "waived"
+			kind, quiet = "waived", quietRun
 		case !strings.HasPrefix(ln, "#"):
 			waived = false
 			switch section {
@@ -618,7 +690,7 @@ func reportLines(body []byte) []reportLine {
 			}
 		}
 		if kind != "" {
-			got = append(got, reportLine{kind, ln})
+			got = append(got, reportLine{kind, ln, quiet || nothingLine(ln)})
 		}
 	}
 	return got

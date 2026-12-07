@@ -3163,6 +3163,78 @@ EOF
   ok "verify-andon: 理由の行に全件の数を出さない andon と、その --limit で打ち直しても全件を出さない andon を真似ると、tr-limit は ok にならない"
 
   scene
+  # 仕分けても何も変わらない行を collect の出力に足す前の andon と、出すべき行を落とす andon と、除いた行の key の判定を
+  # dry-run で断る andon で、トリアージの道を回す。今の andon では tr-quiet が ok になり、真似た andon では落ちる。
+  # 足し引きは tr-quiet の課題（タイトルで引く）が kanban に在る回だけにする（前の段の collect の出力は変えない）
+  sj triage
+  [ "$jrc" = 0 ] && grep -q '^ok   tr-quiet' <<<"$jout" || die "triage: 今の andon で tr-quiet が ok にならない（$jrc）: $jout"
+  mkdir -p "$c/quiet"
+  qj() { # qj add|drop <課題のタイトル> <kind> <本文> | qj refuse: collect の出力に項目を足すか落とすか、apply --dry-run を断る偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/quiet/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage collect" ] && [ "$1" != refuse ]; then
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  ids=\$("$kanban" list --all --json 2>/dev/null || echo '[]')
+  jq -c --argjson ids "\$ids" --arg op "$1" --arg t "${2:-}" --arg k "${3:-}" --arg x "${4:-}" '
+    ([\$ids[] | select(.title == \$t) | .id][0]) as \$f
+    | if \$f == null then . elif \$op == "add" then .items += [{key: ("x:" + \$f + ":" + \$k + ":" + \$x), kind: \$k, from: \$f, text: \$x, age_days: 0}]
+      else .items |= map(select(.from != \$f or .kind != \$k or .text != \$x)) end' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
+  exit \$rc
+fi
+if [ "$1" = refuse ] && [ "\$1 \$2" = "triage apply" ] && [ "\${4:-}" = --dry-run ]; then
+  echo "andon triage: key が収集項目・記録に無い、または close 対象が現在の未担当項目でない" >&2
+  exit 1
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/quiet/andon"
+    sjp "$c/quiet" triage
+  }
+  qj add 'トリアージ: 除く行を確かめる' next '- 除く行のトリアージの頼み'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: トリアージの課題の報告の Next の行が出た' <<<"$jout" \
+    || die "triage: トリアージの課題の報告の Next の行を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 1。$jrc）: $jout"
+  qj add 'トリアージ: 除く行を確かめる' waived '見送り: 除く行のトリアージの見送り'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: トリアージの課題の報告の見送りの行が出た' <<<"$jout" \
+    || die "triage: トリアージの課題の報告の見送りの行を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 2。$jrc）: $jout"
+  qj drop 'トリアージ: 除く行を確かめる' remember '- 除く行のトリアージの学び'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: トリアージの課題の報告の Remember の行が出ない' <<<"$jout" \
+    || die "triage: トリアージの課題の報告の Remember の行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 3。$jrc）: $jout"
+  qj add '除く行のレビュー（周回）' unreadable '報告が無い・読めない、または見出しが無い'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: id が周回の形のレビュアーの子課題の読めない報告が出た' <<<"$jout" \
+    || die "triage: id が周回の形のレビュアーの子課題の読めない報告を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 4。$jrc）: $jout"
+  qj add '除く行のレビュー（プロファイル）' unreadable '報告が無い・読めない、または見出しが無い'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: プロファイルが -review で終わるレビュアーの子課題の読めない報告が出た' <<<"$jout" \
+    || die "triage: プロファイルが -review で終わる課題の読めない報告を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 5。$jrc）: $jout"
+  qj drop '除く行の報告の無い担当の課題' unreadable '報告が無い・読めない、または見出しが無い'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 担当の課題の読めない報告が出ない' <<<"$jout" \
+    || die "triage: 担当の課題の読めない報告を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 6。$jrc）: $jout"
+  qj add '除く行の担当の課題' waived 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 見送りが無いと書いた行が出た' <<<"$jout" \
+    || die "triage: 見送りが無いと書いた行を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 7。$jrc）: $jout"
+  qj drop '除く行の担当の課題' waived '見送りは無いが、除く行の 1 件は次の課題へ見送った。'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 別の形の見送りを含む行が出ない' <<<"$jout" \
+    || die "triage: 別の形の見送りを含む行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 8。$jrc）: $jout"
+  qj add '除く行の担当の課題' waived '- 除く行の下の箇条'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 見送りが無いと書いた行の下の箇条書きが出た' <<<"$jout" \
+    || die "triage: 見送りが無いと書いた行の下の箇条書きを出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 9。$jrc）: $jout"
+  qj add '除く行の担当の課題' next '- 無し'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 本文が「無し」だけの行が出た' <<<"$jout" \
+    || die "triage: 本文が「無し」だけの行を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 10。$jrc）: $jout"
+  qj drop '除く行の担当の課題' next '- 無し（除く行の続き）'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 「無し」のあとに字が続く行が出ない' <<<"$jout" \
+    || die "triage: 「無し」のあとに字が続く行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 11。$jrc）: $jout"
+  qj drop '除く行の担当の課題' waived '見送った指摘は 0 件（除く行の重なり）。'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: Next の節にもある同じ本文の見送りの行が出ない' <<<"$jout" \
+    || die "triage: Next の節にもある同じ本文の見送りの行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 12。$jrc）: $jout"
+  qj drop '除く行の担当の課題' next '- 除く行の担当の頼み'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 担当の課題の報告の Next の行が出ない' <<<"$jout" \
+    || die "triage: トリアージでない課題の報告の Next の行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 13。$jrc）: $jout"
+  qj refuse
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 除いた行の前の版の key の判定を apply --dry-run が断った' <<<"$jout" \
+    || die "triage: 除いた行の前の版の key の判定を dry-run で断る andon で tr-quiet が落ちない（照らす条件 tr-quiet 14。$jrc）: $jout"
+  ok "verify-andon: 除く行を出す andon と、出すべき行を落とす andon と、除いた行の key の判定を断る andon を真似ると、tr-quiet は ok にならない"
+
+  scene
   # 同じタイトルの課題の問いの置き場を見ずに当てる途中で止まる前の andon（読めない置き場か、kanban ask の断る要素の断りの文を、途中で
   # 止まった文に書き換える）と、断る前に記録を置いてしまう andon（断ったら記録の置き場に .json を 1 つ置く）で、トリアージの道を回す。
   # 今の andon では tr-guard が ok になる
