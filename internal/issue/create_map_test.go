@@ -1,0 +1,131 @@
+package issue
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// mapKanban は createKanban と同じ偽物で、add が受けた依頼書（stdin）を $FAKE_ROOT/added に残す。
+const mapKanban = `#!/usr/bin/env bash
+printf 'kanban %s\n' "$*" >>"$LOG"
+case $1 in
+  root) echo "$FAKE_ROOT" ;;
+  add) cat >"$FAKE_ROOT/added"; echo S-0008 ;;
+  set) echo "$2 updated" ;;
+  show) cat "$FAKE_ROOT/show-$2.json" ;;
+  *) echo "unexpected kanban $1" >&2; exit 9 ;;
+esac
+`
+
+// mapBrief は、範囲を直す所だけに絞った依頼書（守ることが1つの置き場だけを範囲に書き、地図を名指さない）。
+const mapBrief = "# board の読み口が rename 直後のファイルを symlink と取り違える\n" +
+	"解決すべき問題: 読み口が rename の瞬間を symlink と取り違える。\n" +
+	"完了条件: (1) rename 直後のファイルを取り違えない。(2) rename を挟む入力で落ちる検査を足す。\n" +
+	"守ること: 範囲は internal/board。読み手の他の包みは広げない。\n"
+
+// createMap は andon issue create を打ち、kanban add が受けた依頼書と、--json の出力の依頼書を返す（足さなかったら added は空）。
+func (f *startFixture) createMap(stdin string, args ...string) (rc int, added, brief, errs string) {
+	f.t.Helper()
+	os.Remove(f.log)
+	os.Remove(filepath.Join(f.root, "added"))
+	var out, errb bytes.Buffer
+	rc = Create(append(args, "--json"), strings.NewReader(stdin), &out, &errb)
+	b, _ := os.ReadFile(filepath.Join(f.root, "added"))
+	var plan struct{ Brief string }
+	if rc == 0 {
+		if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+			f.t.Fatalf("--json が読めない: %v %q", err, out.String())
+		}
+	}
+	return rc, string(b), plan.Brief, errb.String()
+}
+
+func countLine(text, line string) int {
+	n := 0
+	for _, l := range strings.Split(text, "\n") {
+		if l == line {
+			n++
+		}
+	}
+	return n
+}
+
+// 検証の地図を持つ repo の担当の課題は、依頼書の守ることが範囲を直す所だけに絞っていても、andon issue create が依頼書に
+// 「検証の地図:」の行を1つ足し、地図に細かい機能を足すことを範囲の中と読ませる。地図を読むのは origin の既定の branch の木で、
+// 地図を持たない repo・Chief Engineer とレビュアーの課題・repo の無い課題には足さない。checkout が読めなければ理由を1行出して足さずに続ける。
+func TestCreateAddsVerifyMapLine(t *testing.T) {
+	f := newCreate(t)
+	if err := os.WriteFile(filepath.Join(f.plant, "bin", "kanban"), []byte(mapKanban), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := "github.com/example/sample-site"
+	base := []string{"Fix the reader", "--repo", repo, "--profile", "claude", "--brief", "-", "review=on", "estimate=medium"}
+
+	// 地図を持たない repo には足さず、何も言わない
+	rc, added, brief, errs := f.createMap(mapBrief, base...)
+	if rc != 0 || errs != "" || strings.Contains(added, "検証の地図:") || strings.Contains(brief, "検証の地図:") {
+		t.Fatalf("地図の無い repo: rc=%d err=%q added=%q", rc, errs, added)
+	}
+
+	// 手元の HEAD にだけ地図があり、origin の既定の branch の木に無ければ足さない
+	readme := filepath.Join(f.repoDir, verifyMapDir, "README.md")
+	os.MkdirAll(filepath.Dir(readme), 0o755)
+	os.WriteFile(readme, []byte("# 地図\n"), 0o644)
+	gitT(t, f.repoDir, "add", ".")
+	gitT(t, f.repoDir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "map")
+	gitT(t, f.repoDir, "remote", "set-head", "origin", "main")
+	if rc, added, _, errs := f.createMap(mapBrief, base...); rc != 0 || errs != "" || strings.Contains(added, "検証の地図:") {
+		t.Fatalf("origin の既定の branch に地図が無いのに足した: rc=%d err=%q added=%q", rc, errs, added)
+	}
+
+	// origin の既定の branch が地図を持てば、範囲を絞った守ることの依頼書に1つ足す（--dry-run の写しも同じ）
+	gitT(t, f.repoDir, "push", "-q", "origin", "HEAD:main")
+	gitT(t, f.repoDir, "fetch", "-q", "origin")
+	rc, added, brief, errs = f.createMap(mapBrief, base...)
+	if rc != 0 || errs != "" || added != mapBrief+"\n"+verifyMapLine+"\n" {
+		t.Fatalf("地図を持つ repo の依頼書に行を足さない: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	if !strings.Contains(verifyMapLine, "守ることが範囲を狭く書いていても、この課題の範囲の中") || !strings.Contains(verifyMapLine, "レビュアーは地図の変更を範囲の外と指さない") {
+		t.Fatalf("行が範囲の中と読ませない: %q", verifyMapLine)
+	}
+	rc, added, brief, errs = f.createMap(mapBrief, append(base, "--dry-run")...)
+	if rc != 0 || errs != "" || added != "" || countLine(brief, verifyMapLine) != 1 {
+		t.Fatalf("--dry-run の依頼書: rc=%d err=%q added=%q brief=%q", rc, errs, added, brief)
+	}
+	// 末尾に改行の無い依頼書・Settings 欄のある依頼書でも1つ。同じ行を既に持つ依頼書には足さない
+	for _, in := range []string{
+		strings.TrimSuffix(mapBrief, "\n"),
+		mapBrief + "\n## Settings\n- Review: on\n- Estimate: 中\n\n頼まれていない稀なケースのために設計しない。\n",
+		mapBrief + verifyMapLine + "\n",
+		mapBrief + verifyMapLine + "\r\n",
+	} {
+		rc, added, _, errs := f.createMap(in, base...)
+		if rc != 0 || errs != "" || countLine(strings.ReplaceAll(added, "\r", ""), verifyMapLine) != 1 {
+			t.Errorf("%q: 行が1つでない: rc=%d err=%q added=%q", in, rc, errs, added)
+		}
+	}
+
+	// Chief Engineer とレビュアーの課題・repo の無い課題・依頼書を渡さない課題には足さない
+	for _, args := range [][]string{
+		{"Fix the reader", "--repo", repo, "--profile", "chief-engineer", "--brief", "-", "review=on", "estimate=medium"},
+		{"Fix the reader", "--repo", repo, "--profile", "codex-review", "--brief", "-"},
+		{"Fix the reader", "--profile", "claude", "--brief", "-", "review=on", "estimate=medium"},
+	} {
+		if rc, added, _, errs := f.createMap(mapBrief, args...); rc != 0 || errs != "" || strings.Contains(added, "検証の地図:") {
+			t.Errorf("%q: 足さない課題に足した: rc=%d err=%q added=%q", args, rc, errs, added)
+		}
+	}
+	if rc, _, _, errs := f.createMap("", "Fix the reader", "--repo", repo, "--profile", "claude", "review=on", "estimate=medium"); rc != 0 || errs != "" {
+		t.Errorf("依頼書の無い課題: rc=%d err=%q", rc, errs)
+	}
+
+	// checkout が無い repo は読めないので、理由を1行出して足さずに課題を足す（「地図が無い」と黙って取り違えない）
+	rc, added, _, errs = f.createMap(mapBrief, "Fix the reader", "--repo", "github.com/example/none", "--profile", "claude", "--brief", "-", "review=on", "estimate=medium")
+	if rc != 0 || added != mapBrief || !strings.HasPrefix(errs, "andon issue create: repo github.com/example/none の検証の地図（"+verifyMapDir+"）を読めない（続ける。") || strings.Count(errs, "\n") != 1 {
+		t.Fatalf("読めない checkout: rc=%d err=%q added=%q", rc, errs, added)
+	}
+}

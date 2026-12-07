@@ -21,6 +21,8 @@ const CreateUsage = "usage: andon issue create \"<タイトル>\" [kanban add �
 	"予約キー: review・must_fix・reviewer・review_rounds・merge・deliverable・estimate・acceptance（値は contract.md §2）。\n" +
 	"予約キーでないキーか知らない値があれば、何も足さずに終了コード 1。\n" +
 	"--reason は既定から変えたキーの理由で、Settings 欄の行の ★ に続けて書く。\n" +
+	"--repo の checkout の既定の branch が検証の地図（.claude/skills/verify-andon/features/README.md）を持てば、担当の課題の依頼書の末尾に\n" +
+	"「検証の地図:」の行（地図に細かい機能を足すことは範囲の中）を足す。checkout が読めなければ理由を1行出して足さずに続ける。\n" +
 	"--dry-run は何も書かずに、足す課題・書くキー・依頼書を出す。--json は出すものを JSON にする。\n" +
 	"足したら id と、次に打つ andon issue start <id> を出す。\n"
 
@@ -212,6 +214,16 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 			return fmt.Errorf("依頼書の ## Settings 欄に、渡していない予約キーの値がある（%s）。key=value で渡すか、欄から消す。何も足していない", strings.Join(d, "・"))
 		}
 	}
+	if brief != "" && !settingsKept(t.Str("profile")) && t.Str("repo") != "" {
+		// 検証の地図を持つ repo の担当の課題は、地図に細かい機能を足すことが範囲の中だと依頼書に書く。守ることが範囲を直す所だけに
+		// 絞ると、地図の変更が範囲の外に読めて、担当が範囲を広げて止まるか、1回目のレビューで検証の道か範囲の指摘が返った
+		switch has, err := hasVerifyMap(t.Str("repo")); {
+		case err != nil:
+			fmt.Fprintf(stderr, "andon issue create: repo %s の検証の地図（%s）を読めない（続ける。依頼書に「検証の地図:」の行を足していない。地図を持つ repo なら行を依頼書に写す）: %v\n", t.Str("repo"), verifyMapDir, err)
+		case has:
+			text = withVerifyMapLine(text)
+		}
+	}
 	p.slug = l.Slug
 	if p.DryRun {
 		if brief != "" && !settingsKept(t.Str("profile")) {
@@ -307,4 +319,40 @@ func (p *createPlan) print(w io.Writer) {
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "andon issue create: 次: %s\n", p.Next)
+}
+
+// verifyMapLine は、検証の地図を持つ repo の担当の課題の依頼書に andon issue create が足す行（playbooks/brief.md の欄の読み方の6つ目）。
+const verifyMapLine = "検証の地図: この repo は検証の地図（`" + verifyMapDir + "/`）を持つ。変えた振る舞いを打つ細かい機能を地図に足すか直すこと" +
+	"（見るファイル・照らす条件の表・`.claude/skills/verify-andon/scripts/` の道・`tests/verify-andon.sh` の当たる場合・「地図が覆わないもの」の行）は、" +
+	"守ることが範囲を狭く書いていても、この課題の範囲の中。担当は範囲の問いを出さずに地図を足し、レビュアーは地図の変更を範囲の外と指さない。"
+
+// hasVerifyMap は、repo の checkout（GHQ_ROOT の下）の既定の branch（refs/remotes/origin/HEAD。無ければ HEAD）の木が、検証の地図
+// （verifyMapDir の README.md）を持つか。checkout や木が読めなければ誤りを返す（読めない地図を「地図が無い」と取り違えない）。
+func hasVerifyMap(repo string) (bool, error) {
+	dir, err := repoDirOf(repo)
+	if err != nil {
+		return false, err
+	}
+	ref := "refs/remotes/origin/HEAD"
+	if _, err := git(dir, "rev-parse", "--verify", "-q", ref+"^{commit}"); err != nil {
+		ref = "HEAD"
+	}
+	out, err := git(dir, "ls-tree", "--name-only", ref, "--", verifyMapDir+"/README.md")
+	if err != nil {
+		return false, err
+	}
+	return out == verifyMapDir+"/README.md", nil
+}
+
+// withVerifyMapLine は、依頼書の末尾に verifyMapLine を足す。同じ行が既にあれば足さない（打ち直しや写しで2行にしない）。
+func withVerifyMapLine(text string) string {
+	for _, ln := range strings.Split(text, "\n") {
+		if strings.TrimRight(ln, " \t\r") == verifyMapLine {
+			return text
+		}
+	}
+	if !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return text + "\n" + verifyMapLine + "\n"
 }
