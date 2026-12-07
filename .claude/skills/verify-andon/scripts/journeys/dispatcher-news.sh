@@ -79,6 +79,75 @@ done
 [ "$hrs" -gt 0 ] || echo "note dn-idle: idle_hours（1 以上の整数）を持つルーチンが kanban に無い。空きで idle_hours のルーチンを撃つところは未確認"
 [ "$can" -gt 0 ] || echo "note dn-idle: 空きで撃てるルーチンが無い（どれも paused か、片付いていない課題を持つ）。空きでルーチンを撃つところは未確認"
 
+# 片付いていないオーナーの課題のあいだに、空きでトリアージを撃ったか（ADR-0071 決めたこと 3。見分けは internal/triage の IsTriageIssue）。
+# 当てたあとにトリアージを撃った kanban の履歴の fired の行ごとに、タイトルが「トリアージ」で始まり、その時刻より前に作った課題を、
+# repo を持つ・撃つ前に片付いた・オーナーの課題（who が person か、タイトルの末尾がオーナーの判断待ち）でない・片付いていないオーナーの課題、に数えて出す。
+# 履歴の fired は空きと schedule の別を持たないので、schedule が毎日の「分 時 * * *」なら、その時刻（config.yaml の timezone）から 30 分の内の
+# fired は schedule と読んで数えない。ほかの形の schedule は分けられないので数えない。撃つかは枠の空きと未処理の数次第なので、撃たなくても未確認
+echo "-- dn-owner-triage: 当てたあとに撃ったトリアージごとの、タイトルが「トリアージ」で始まり撃つ前に作った課題"
+otwhen=0 otfire=0 otre='^([0123456789]+) ([0123456789]+) [*] [*] [*]$'
+for k in "$ws"/projects/*/kanban; do
+  [ -d "$k" ] || continue
+  s=${k%/kanban}; s=${s##*/}
+  tz=$(yval timezone "$k/config.yaml" 2>/dev/null) || tz=
+  tz=${tz//\"/}; [ -n "$tz" ] || tz=UTC
+  sc=$(yval schedule "$k/routines/triage.yaml" 2>/dev/null) || sc=
+  sc=${sc//\"/}
+  # 課題の状態の移り（問いの状態の行を除く）を「id 時刻 状態」で1度だけ読む
+  moves=$(jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' "$k/log.jsonl" 2>/dev/null)
+  # タイトルが「トリアージ」で始まる課題を、id・作った時刻・repo・who・タイトルの並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）
+  cands=
+  while IFS= read -r f; do
+    t=$(yval title "$f") || continue
+    t=${t#[\"\']}; t=${t%[\"\']}
+    [[ "$t" == "トリアージ"* ]] || continue
+    id=${f%/issue.yaml}; id=${id##*/}
+    cr=$(yval created "$f") || cr=
+    r=$(yval repo "$f") || r=
+    w=$(yval who "$f") || w=
+    cands+="$id"$'\x1f'"${cr//[\"\']/}"$'\x1f'"${r//[\"\']/}"$'\x1f'"${w//[\"\']/}"$'\x1f'"$t"$'\n'
+  done < <(grep -lE "^title:[[:space:]]*[\"']?トリアージ" "$k"/issues/*/issue.yaml 2>/dev/null)
+  while IFS= read -r ft; do
+    [ -n "$ft" ] || continue
+    fat=${ft#* } fid=${ft%% *}
+    otwhen=$((otwhen + 1))
+    if [ -n "$sc" ]; then
+      if [[ "$sc" =~ $otre ]]; then
+        sm=$((10#${BASH_REMATCH[1]} + 10#${BASH_REMATCH[2]} * 60))
+        read -r lh lm <<<"$(TZ="$tz" date -d "$fat" '+%H %M')"
+        if [ $(((10#$lh * 60 + 10#$lm - sm + 1440) % 1440)) -lt 30 ]; then
+          echo "  | $s $fid@$fat: schedule（$sc。$tz）の時刻から 30 分の内なので、空きで撃ったと数えない"
+          continue
+        fi
+      else
+        echo "  | $s $fid@$fat: schedule（$sc）が毎日の「分 時 * * *」でないので、空きで撃ったかを分けられず数えない"
+        continue
+      fi
+    fi
+    nrepo=0 ndone=0 nother=0 owners=
+    while IFS=$'\x1f' read -r id cr r w t; do
+      [ -n "$id" ] && [ -n "$cr" ] && [[ "$cr" < "$fat" ]] || continue
+      last=$(awk -v id="$id" -v at="$fat" '$1 == id && $2 <= at { s = $3 } END { print s }' <<<"$moves")
+      if [ -n "$r" ]; then
+        nrepo=$((nrepo + 1))
+      elif [ "$last" = done ]; then
+        ndone=$((ndone + 1))
+      elif [ "$w" != person ] && [[ "$t" != *"（オーナーの判断待ち）" ]] && [[ "$t" != *"（人の判断待ち）" ]]; then
+        nother=$((nother + 1))
+      else
+        owners="$owners $id"
+      fi
+    done <<<"$cands"
+    echo "  | $s $fid@$fat: repo を持つ $nrepo 件・撃つ前に片付いた $ndone 件・オーナーの課題でない $nother 件・片付いていないオーナーの課題 [${owners# }]"
+    [ -z "$owners" ] || otfire=$((otfire + 1))
+  done < <(dsince "$k/log.jsonl" | jq -r 'select(.routine == "triage" and .fired != null) | "\(.fired) \(.at)"' 2>/dev/null)
+done
+if [ "$otfire" -gt 0 ]; then
+  ok "dn-owner-triage: タイトルが「トリアージ」で始まり repo を持たない、片付いていないオーナーの課題があるあいだに、空きでトリアージを $otfire 回撃った"
+else
+  echo "note dn-owner-triage: 当てたあとに撃ったトリアージ $otwhen 回のうち、片付いていないオーナーの課題があるあいだに空きで撃った回が無い（片付いていないオーナーの課題をトリアージに数えないことは未確認）"
+fi
+
 # dn-corrections: 当てたあとに片付いた課題の手直しの記録（library/corrections.json。書き手は dispatcher だけ）。片付く課題が無ければ書かれないので、無くても壊れではない
 echo "-- dn-corrections: 当てたあとに dispatcher が書いた手直しの記録"
 nc=0 cm=0 co=0 f0=$fails
