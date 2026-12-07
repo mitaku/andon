@@ -3,7 +3,9 @@
 #      §7 の --data の項の例は片付けでない頼みで、報告の書式の ## Next の行に、片付けは dispatcher か Chief of Staff がするので
 #      書かない文がある。2 つの行は丸ごと控えと比べ、§7 の報告の書式の見出しの並びと ## Next の段の行の数も控えと比べる。
 #      抜け道を別の所に足した写しも落とすため、skill の全体で「andon issue finish」を含む行・"next" を含む行・「片付」を
-#      含む行を控えと丸ごと比べる。「片付」と Next（next）を同じ行に持つ行が無いことと、「片付けも書く」が無いことも見る。
+#      含む行を控えと丸ごと比べる。語を変えた頼み（片づける・後始末・andon の無い finish・一重引用符や大文字の next・
+#      kanban done・マージされたら）も落とすため、それらの語を含む行の全体のハッシュも控えと比べる。
+#      「片付」と Next（next）を同じ行に持つ行が無いことと、「片付けも書く」が無いことも見る。
 #      崩した写し（前の例に戻す・書かない文を消す・同じ行に抜け道を足す・Next の段に行を足す・続きの行や別の箇条や §7 の前に
 #      片付けの例を足す・JSON の空白を変える・command を書かずに片付けを頼む・見出しを足す）で落ちることも確かめる。
 # === 54. 担当の skill の Next の例に片付けが無い ===
@@ -35,6 +37,9 @@ Chief of Staff には dispatcher の通知が `report` の kind で届く（`rev
 マージは dispatcher（`merge: auto`）かオーナーがする。片付け（`andon issue finish`）は dispatcher（オーナーがマージした PR も見回りで拾う）か Chief of Staff がする。
 MD
 )
+# 片付けにかかわる語（大文字と小文字を区別しない）と、skill の全体でそれを含む行（今は 22 行）のハッシュ
+wn54_words='片付|片づ|後始末|finish|kanban done|next|マージ(後|のあと|され)'
+wn54_words_sum=946558d5ac368910962a99bf8583cccedc7cbabaa8425bdbd15649f57529f3f4
 wn54_miss() {
   local m='' s7 data blk n heads got
   s7=$(sed -n '/^## 7\. /,$p' "$1")
@@ -58,6 +63,10 @@ wn54_miss() {
   got=$(grep -F '片付' "$1" || true)
   [ "$got" = "$wn54_tidy" ] || m="$m [片付を含む行が控えと違う]"
   ! grep -qiF 'next' <<<"$got" || m="$m [片付と Next を同じ行に持つ行がある]"
+  # 語を変えた頼み（片づける・後始末・andon の無い finish・一重引用符や大文字の next・kanban done・マージされたら）も、
+  # 当たる行の全体のハッシュを控えと比べて落とす
+  got=$(grep -iE "$wn54_words" "$1" | sha256sum | cut -d' ' -f1)
+  [ "$got" = "$wn54_words_sum" ] || m="$m [片付けにかかわる語を含む行が控えと違う。意図した変更なら控えを $got に]"
   ! grep -qF '片付けも書く' "$1" || m="$m [片付けも書く がある]"
   echo "$m"
 }
@@ -94,5 +103,12 @@ wn54_broken before-7-prose '/^### 日報/i - 報告の最後の行に「マー�
 wn54_broken no-command-next '/^- `plan`: /i - 例 {"next": [{"to": "chief-of-staff", "text": "マージ後に S-0012 を片付ける"}]}' '["next" を含む行が控えと違う]'
 # §7 の前に置く
 wn54_broken before-7 '/^## 7\. /i 例 {"next":[{"to":"chief-of-staff","text":"マージ後に andon issue finish S-1"}]}' '[andon issue finish を含む行が控えと違う]'
+# 語を変えた頼み: ひらがなの片づける・andon の無い finish・一重引用符の next・後始末・大文字の Next の JSON・kanban done
+wn54_broken hira '/^- `plan`: /i - 報告の Next の例: 「PR #12 がマージされたら S-0012 を片づける」' '[片付けにかかわる語を含む行が控えと違う'
+wn54_broken hira-json '/^- `plan`: /i - 例 {"Next": [{"to": "chief-of-staff", "text": "マージされたら S-0012 を片づける"}]}' '[片付けにかかわる語を含む行が控えと違う'
+wn54_broken finish-only '/^- `plan`: /i - 例: ## Next に「PR がマージされたら issue finish S-0012 を打つ」と書く。' '[片付けにかかわる語を含む行が控えと違う'
+wn54_broken next-single "/^- \`plan\`: /i - 例 {'next': [{'to': 'chief-of-staff', 'text': 'マージされたら後始末を頼む'}]}" '[片付けにかかわる語を含む行が控えと違う'
+wn54_broken cleanup '/^- `plan`: /i - Next の例: 「PR #12 がマージされたら worktree と branch を消す（後始末）」' '[片付けにかかわる語を含む行が控えと違う'
+wn54_broken kanban-done '/^- `plan`: /i - 例: 報告の最後に「kanban done S-0012 を打つ」と書く。' '[片付けにかかわる語を含む行が控えと違う'
 # ## Next の直後に見出しの形の行を足す
 wn54_broken heading '/^## Next$/a ## 片付け            ← マージ後に andon issue finish <id> を Chief of Staff へ頼む行を書く' '[§7 の報告の書式の見出しの並びが控えと違う'
