@@ -96,6 +96,17 @@ mkdir -p "$(lib "$tn")" && cp "$tmp/step.out" "$(lib "$tn")/items.json"
 ctotal=$(jq '.items | length' "$(lib "$tn")/items.json" 2>/dev/null) cun=$(jq '[.items[] | select(has("kept") | not)] | length' "$(lib "$tn")/items.json" 2>/dev/null)
 jq '{goal: "検証", collected: "2026-11-25T00:00:00Z", total: 9999, unsorted: 9999,
   items: [.items[] | select(has("kept")) | {key, decision: "keep", reason: "次回に見る"}][0:1]}' "$(lib "$tn")/items.json" >"$(lib "$tn")/decisions.json" 2>/dev/null
+# items の欄の無い items.json は、数えられないので 0 件と書かずに断り、記録を置かない
+cp "$(lib "$tn")/items.json" "$tmp/counts-items.json"
+jq 'del(.items)' "$tmp/counts-items.json" >"$(lib "$tn")/items.json" 2>/dev/null
+step "tr-counts: items の欄の無い items.json で、Chief of Staff（tc）が当てる" "$andon" triage apply "$tn"
+crc=$?
+if [ "$crc" = 1 ] && grep -qF 'library/items.json を読めない' "$tmp/step.out" && ! ls "$tmp/project/kanban/library/triage/"*-"$tn".* >/dev/null 2>&1; then
+  ok "tr-counts: items の欄の無い items.json は、読めないと言って断り、記録を置かない"
+else
+  fail "tr-counts: items の欄の無い items.json を断らない"
+fi
+cp "$tmp/counts-items.json" "$(lib "$tn")/items.json"
 step "tr-counts: 当てる前に andon triage apply --dry-run を打つ" "$andon" triage apply "$tn" --dry-run
 if [ -n "$ctotal" ] && [ -n "$cun" ] && jq -e --argjson t "$ctotal" --argjson u "$cun" '.total == $t and .unsorted == $u' "$tmp/step.out" >/dev/null; then
   ok "tr-counts: dry-run の出力も、total $ctotal と unsorted $cun を持つ"

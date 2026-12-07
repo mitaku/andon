@@ -3133,13 +3133,18 @@ EOF
 
   scene
   # 記録の total・unsorted を誤る andon（当てたあとの記録を式で書き換える）と、要約の数の行に 2 つの数を出さない andon（要約から消す）と、
-  # dry-run の出力から 2 つの数を落とすか誤る andon で、トリアージの道を回す。今の andon では tr-counts が 5 行 ok になり、真似た andon では落ちる
+  # dry-run の出力から 2 つの数を落とすか誤る andon で、トリアージの道を回す。今の andon では tr-counts が 6 行 ok になり、真似た andon では落ちる。
+  # items の欄の無い items.json を断らない andon（その apply を何もせず終了コード 0 で終える）でも回す
   tj triage
-  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-counts' <<<"$jout")" = 5 ] || die "triage: 今の andon で tr-counts が 5 行 ok にならない（$jrc）: $jout"
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-counts' <<<"$jout")" = 6 ] || die "triage: 今の andon で tr-counts が 6 行 ok にならない（$jrc）: $jout"
   mkdir -p "$c/counts"
-  cj() { # cj <記録の jq の式> <要約の sed の式> [dry-run の出力の jq の式]: 当てたあとの記録と要約と、dry-run の出力を書き換える偽の andon で、トリアージの道を回す → $jrc と $jout
+  cj() { # cj <記録の jq の式> <要約の sed の式> [dry-run の出力の jq の式] [accept]: 当てたあとの記録と要約と、dry-run の出力を書き換える偽の andon で、
+    # トリアージの道を回す → $jrc と $jout。accept を渡すと、items の欄の無い items.json の apply を断らずに終了コード 0 で終える
     cat >"$c/counts/andon" <<EOF
 #!/bin/bash
+if [ "\$1 \$2" = "triage apply" ] && [ "${4:-}" = accept ] && ! jq -e 'has("items")' "\$KANBAN_ROOT/kanban/issues/\$3/library/items.json" >/dev/null 2>&1; then
+  exit 0
+fi
 if [ "\$1 \$2" = "triage apply" ] && [ "\${4:-}" = --dry-run ]; then
   rc=0; out=\$("$andon" "\$@") || rc=\$?
   jq '${3:-.}' <<<"\$out" 2>/dev/null || printf '%s\n' "\$out"
@@ -3184,7 +3189,10 @@ EOF
   cj '.' 's/^//' '.unsorted = .total'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: dry-run の出力の total・unsorted が items.json から数えた数でない' <<<"$jout" \
     || die "triage: dry-run の出力の未処理に kept を持つ項目も数える andon で tr-counts が落ちない（照らす条件 tr-counts 5。$jrc）: $jout"
-  ok "verify-andon: 記録の total・unsorted を誤るか decisions.json の値のまま残す andon と、要約の末尾か dry-run の出力に 2 つの数を出さない andon を真似ると、tr-counts は ok にならない"
+  cj '.' 's/^//' '.' accept
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-counts: items の欄の無い items.json を断らない' <<<"$jout" \
+    || die "triage: items の欄の無い items.json を断らない andon で tr-counts が落ちない（照らす条件 tr-counts 6。$jrc）: $jout"
+  ok "verify-andon: 記録の total・unsorted を誤るか decisions.json の値のまま残す andon と、要約の末尾か dry-run の出力に 2 つの数を出さない andon と、items の欄の無い items.json を断らない andon を真似ると、tr-counts は ok にならない"
 
   scene
   # 上限を超えた理由の行に全件の数を出さない前の andon（stderr を前の文に書き換える）と、理由の行の --limit で打ち直しても
