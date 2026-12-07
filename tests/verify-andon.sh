@@ -2596,7 +2596,8 @@ EOF
   scene
   # hd-dispatch-behind の当たる場合: 積んだ課題で gate が判定できずに決めた behind の判定の時刻を、merge の記録の polled で読まない andon を、
   # 同じ head の gate の記録の形ごとに真似る。dispatcher の巡の前に、behind の merge の記録のうち、報告の commit の gate の記録が形 <how> の
-  # ものから polled を消す包みを置く（none は記録が無い・broken は読めない・stale は読める。消した巡は判定の時刻を記録だけで読む）
+  # ものから polled を消す包みを置く（none は記録が無い・broken は読めない・stale は読める。消した巡は判定の時刻を記録だけで読む）。
+  # future は、今より後の polled を読む andon を真似る: polled が今より後で記録が読めれば、記録の at を polled に書き換える
   # nopolled <置き場> <how>: 包みの andon を置く
   nopolled() {
     mkdir -p "$1"
@@ -2612,6 +2613,12 @@ if [ "\$1 \$2" = "dispatcher run" ]; then
         none) [ ! -e "\$g" ] ;;
         broken) [ -e "\$g" ] && ! jq -e . "\$g" >/dev/null 2>&1 ;;
         stale) jq -e . "\$g" >/dev/null 2>&1 ;;
+        future)
+          p=\$(jq -r --arg i "\$i" '.[\$i].polled' "\$m")
+          if [[ "\$p" > "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" ]] && jq -e . "\$g" >/dev/null 2>&1; then
+            jq --arg p "\$p" '.at = \$p' "\$g" >"\$g.new" && mv "\$g.new" "\$g"
+          fi
+          continue ;;
       esac || continue
       jq --arg i "\$i" 'del(.[\$i].polled)' "\$m" >"\$m.new" && mv "\$m.new" "\$m"
     done
@@ -2633,7 +2640,11 @@ EOF
   sjp "$c/np-stale" hold
   [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-behind: 同じ head に止めより前の gate の記録が残ると、止めを外したあとに決めた behind を捨てて回し直した（behind の通知 1 件）' <<<"$jout" \
     || die "hold: 古い記録の残る head の behind の判定の時刻を記録だけで読む andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 3。$jrc）: $jout"
-  ok "verify-andon: 記録の無い behind の判定の時刻を polled で読まない andon を、同じ head の gate の記録の形（無い・読めない・古い）ごとに真似ると、hd-dispatch-behind は ok にならない"
+  nopolled "$c/np-future" future
+  sjp "$c/np-future" hold
+  [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-behind: 今より後の polled を判定の時刻に読み、止めより前の判定を捨てない（behind の通知 0 件）' <<<"$jout" \
+    || die "hold: 今より後の polled を判定の時刻に読む andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 4。$jrc）: $jout"
+  ok "verify-andon: 記録の無い behind の判定の時刻を polled で読まない andon を同じ head の gate の記録の形（無い・読めない・古い）ごとに真似ても、今より後の polled を読む andon を真似ても、hd-dispatch-behind は ok にならない"
 
   scene
   # 渡された実行ファイルの名前を見ない andon を真似る: 道が写す andon を、中で本物の andon を打つ包みにする。写しの名前が andon でなくても、

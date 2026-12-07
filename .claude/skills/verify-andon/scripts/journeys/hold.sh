@@ -275,6 +275,13 @@ sround "4 巡目（止めより前の gate の記録）"
 [ "$drc" = 0 ] && patrolled && ! grep -qF "$s の gate が判定できない" "$dlog" && ! grep -qF "$s は gate の判定（behind）のあとに止められた" "$dlog" && [ "$sn" = 0 ] \
   && ok "hd-dispatch-behind: 同じ head に止めより前の gate の記録が残っていても、止めを外したあとに決めた behind を捨てない" \
   || fail "hd-dispatch-behind: 同じ head に止めより前の gate の記録が残ると、止めを外したあとに決めた behind を捨てて回し直した（behind の通知 $sn 件）"
+# 今より後の polled（時計が戻った・書き換えた）は読まない: 止めより前の記録の時刻で読むので、5 巡目は判定を捨てて 1 回だけ回し直す
+smerge=${dstate%.json}.merge.json
+jq --arg t "$s" '.[$t].polled = "2999-01-01T00:00:00Z"' "$smerge" >"$smerge.new" && mv "$smerge.new" "$smerge" || fail "前提: $s の polled を書き換えられない"
+sround "5 巡目（今より後の polled）"
+[ "$drc" = 0 ] && patrolled && grep -qF "$s は gate の判定（behind）のあとに止められた" "$dlog" && grep -qF "$s の gate が判定できない" "$dlog" && [ "$sn" = 1 ] \
+  && ok "hd-dispatch-behind: 今より後の polled は読まず、止めより前の記録の時刻で読んで判定を捨て、gate を回し直す" \
+  || fail "hd-dispatch-behind: 今より後の polled を判定の時刻に読み、止めより前の判定を捨てない（behind の通知 $sn 件）"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件"
