@@ -19,7 +19,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
   - 見るファイル: `internal/dispatcher/idle.go`、`internal/dispatcher/retro.go`、`cmd/kanban/routines.go`、`process/states/idle.yaml`
 - `dn-owner-triage` 当てたあとに dispatcher が、タイトルが「トリアージ」で始まり repo を持たない片付いていないオーナーの課題があるあいだに、空きでトリアージのルーチンを撃った（オーナーの課題を片付いていないトリアージに数えない。ADR-0071 決めたこと 3）。kanban の履歴の fired は空きと schedule の別を持たないので、毎日の schedule の時刻から 30 分の内に撃ったものは、空きで撃ったと数えない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/idle.go`
-  - 照らす条件 1: `internal/triage/unsorted.go` の `IsTriageIssue`。who が person でなく、タイトルの末尾がオーナーの判断待ちでもない課題は、オーナーの課題に数えない
+  - 照らす条件 1: `internal/triage/unsorted.go` の `IsTriageIssue`。who が person でなく、タイトルの末尾が「（オーナーの判断待ち）」でもない課題は、オーナーの課題に数えない
   - 照らす条件 2: `internal/triage/unsorted.go` の `IsTriageIssue`。repo を持つ課題は数えない
   - 照らす条件 3: `internal/triage/unsorted.go` の `IsTriageIssue`。タイトルが「トリアージ」で始まらない課題は数えない
   - 照らす条件 4: 地図の「片付いていないオーナーの課題があるあいだに」。撃つ前に片付いた課題は数えない

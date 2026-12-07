@@ -81,7 +81,8 @@ done
 
 # 片付いていないオーナーの課題のあいだに、空きでトリアージを撃ったか（ADR-0071 決めたこと 3。見分けは internal/triage の IsTriageIssue）。
 # 当てたあとにトリアージを撃った kanban の履歴の fired の行ごとに、タイトルが「トリアージ」で始まり、その時刻より前に作った課題を、
-# repo を持つ・撃つ前に片付いた・オーナーの課題（who が person か、タイトルの末尾がオーナーの判断待ち）でない・片付いていないオーナーの課題、に数えて出す。
+# repo を持つ・撃つ前に片付いた・オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」）でない・片付いていないオーナーの課題、に数えて出す。
+# 古い末尾の課題はオーナーの課題でないと数える（狭く読んで未確認に倒れるだけで、ok にはならない）。
 # 履歴の fired は空きと schedule の別を持たないので、schedule が毎日の「分 時 * * *」なら、その時刻（config.yaml の timezone）から 30 分の内の
 # fired は schedule と読んで数えない。ほかの形の schedule は分けられないので数えない。撃つかは枠の空きと未処理の数次第なので、撃たなくても未確認
 echo "-- dn-owner-triage: 当てたあとに撃ったトリアージごとの、タイトルが「トリアージ」で始まり撃つ前に作った課題"
@@ -134,7 +135,7 @@ for k in "$ws"/projects/*/kanban; do
         nrepo=$((nrepo + 1))
       elif [ "$last" = done ] || { [ "$st" = done ] && [ "$later" = 0 ]; }; then
         ndone=$((ndone + 1))
-      elif [ "$w" != person ] && [[ "$t" != *"（オーナーの判断待ち）" ]] && [[ "$t" != *"（人の判断待ち）" ]]; then
+      elif [ "$w" != person ] && [[ "$t" != *"（オーナーの判断待ち）" ]]; then
         nother=$((nother + 1))
       else
         owners="$owners $id"

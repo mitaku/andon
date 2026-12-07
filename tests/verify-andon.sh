@@ -847,7 +847,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   broke 'drive.sh を検証する commit なしで名指す' "$tmp/f"
   # 見るファイル（3b）: 製品の変更がファイルを足して細かい機能に名指さない・地図の外に package を足す・Go の置き場を丸ごと名指す・
   # 見るファイルの行を落とす・同じ機能の変えたら動かすパスの外を名指す
-  cp -r "$skill" "$tmp/g" && sed -i 's/`internal\/dispatcher\/idle\.go`、//' "$tmp/g/features/dispatcher-news.md"
+  cp -r "$skill" "$tmp/g" && sed -i -E 's/`internal\/dispatcher\/idle\.go`(、)?//g' "$tmp/g/features/dispatcher-news.md"
   ! grep -qF 'internal/dispatcher/idle.go' "$tmp/g/features/dispatcher-news.md" || die "写し g から idle.go の名指しを外せない（自分の確かめが何も見ない）"
   broke 'internal/dispatcher/idle.go が、どの細かい機能の見るファイルにも無い' "$tmp/g"
   cp -r "$skill" "$tmp/h" && sed -i '/^- `internal\/schema\/`/d' "$tmp/h/features/README.md"
