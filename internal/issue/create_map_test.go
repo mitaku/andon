@@ -155,6 +155,57 @@ func TestCreateAddsVerifyMapLine(t *testing.T) {
 	}
 }
 
+// 地図の有無は、origin に既定の branch を聞いて取り直した木で決める。fetch していない checkout（origin の追跡が地図の無い古い commit
+// のまま）でも、origin の既定の branch に地図があれば足す。origin に聞けなければ、地図が無いと読まずに写す行を添えて理由を1行出す。
+func TestCreateVerifyMapFreshOrigin(t *testing.T) {
+	g := newCreate(t)
+	if err := os.WriteFile(filepath.Join(g.plant, "bin", "kanban"), []byte(mapKanban), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"Fix the reader", "--repo", "github.com/example/sample-site", "--profile", "claude", "--brief", "-", "review=on", "estimate=medium"}
+	other := filepath.Join(t.TempDir(), "other")
+	origin := strings.TrimSpace(gitOut(t, g.repoDir, "remote", "get-url", "origin"))
+	gitT(t, "", "clone", "-q", origin, other)
+	os.MkdirAll(filepath.Join(other, verifyMapDir), 0o755)
+	os.WriteFile(filepath.Join(other, verifyMapDir, "README.md"), []byte("# 地図\n"), 0o644)
+	gitT(t, other, "add", ".")
+	gitT(t, other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "map")
+	gitT(t, other, "push", "-q", "origin", "HEAD:main")
+	if rc, added, _, errs := g.createMap(mapBrief, base...); rc != 0 || errs != "" || added != mapBrief+"\n"+verifyMapLine+"\n" {
+		t.Errorf("fetch していない checkout: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	// 変種: origin/HEAD を古い commit のまま持つ checkout でも足す。origin で地図を消せば、手元の追跡に地図が残っていても足さない
+	gitT(t, g.repoDir, "fetch", "-q", "origin")
+	gitT(t, g.repoDir, "remote", "set-head", "origin", "main")
+	gitT(t, other, "rm", "-q", "-r", ".claude")
+	gitT(t, other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "drop map")
+	gitT(t, other, "push", "-q", "origin", "HEAD:main")
+	if rc, added, _, errs := g.createMap(mapBrief, base...); rc != 0 || errs != "" || added != mapBrief {
+		t.Errorf("origin で地図を消した repo（手元の追跡には地図が残る）: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	gitT(t, other, "-c", "user.name=t", "-c", "user.email=t@example.com", "revert", "--no-edit", "HEAD")
+	gitT(t, other, "push", "-q", "origin", "HEAD:main")
+	if rc, added, _, errs := g.createMap(mapBrief, base...); rc != 0 || errs != "" || added != mapBrief+"\n"+verifyMapLine+"\n" {
+		t.Errorf("origin/HEAD を古い commit のまま持つ checkout: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	// 変種: 既定の branch が main でない repo では、その branch の木を読む（main に地図が無くても trunk にあれば足す）
+	gitT(t, other, "push", "-q", "origin", "HEAD:trunk")
+	gitT(t, other, "rm", "-q", "-r", ".claude")
+	gitT(t, other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "drop map on main")
+	gitT(t, other, "push", "-q", "origin", "HEAD:main")
+	gitT(t, "", "--git-dir", origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+	if rc, added, _, errs := g.createMap(mapBrief, base...); rc != 0 || errs != "" || added != mapBrief+"\n"+verifyMapLine+"\n" {
+		t.Errorf("既定の branch が trunk の repo: rc=%d err=%q added=%q", rc, errs, added)
+	}
+
+	// origin に既定の branch を聞けない（origin が無い）checkout は、地図が無いと読まず、写す行を添えて理由を1行出す
+	gitT(t, g.repoDir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	if rc, added, _, errs := g.createMap(mapBrief, base...); rc != 0 || added != mapBrief || !strings.Contains(errs, "を読めない（続ける。") || !strings.Contains(errs, "次の行を写す: "+verifyMapLine) || strings.Count(errs, "\n") != 1 {
+		t.Errorf("origin を読めない checkout: rc=%d err=%q added=%q", rc, errs, added)
+	}
+
+}
+
 // 足す行は、repo のどのファイルのパスも名前も含まない。含むと、そのファイルに触れたマージのたびに、マージのあとの影響（BriefRefs）が
 // 地図を持つ repo の担当の課題を全部「影響あり」に数え、Chief of Staff に止めさせる。
 func TestVerifyMapLineRefersNoFile(t *testing.T) {

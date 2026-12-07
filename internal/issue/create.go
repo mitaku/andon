@@ -21,7 +21,7 @@ const CreateUsage = "usage: andon issue create \"<タイトル>\" [kanban add �
 	"予約キー: review・must_fix・reviewer・review_rounds・merge・deliverable・estimate・acceptance（値は contract.md §2）。\n" +
 	"予約キーでないキーか知らない値があれば、何も足さずに終了コード 1。\n" +
 	"--reason は既定から変えたキーの理由で、Settings 欄の行の ★ に続けて書く。\n" +
-	"--repo の checkout の既定の branch が検証の地図（.claude/skills/verify-andon/features/README.md）を持てば、担当の課題の依頼書の末尾に\n" +
+	"--repo の checkout で origin から取り直した既定の branch が検証の地図（.claude/skills/verify-andon/features/README.md）を持てば、担当の課題の依頼書の末尾に\n" +
 	"「検証の地図:」の行（地図に細かい機能を足すことは範囲の中）を足す。checkout が読めなければ理由を1行出して足さずに続ける。\n" +
 	"--dry-run は何も書かずに、足す課題・書くキー・依頼書を出す。--json は出すものを JSON にする。\n" +
 	"足したら id と、次に打つ andon issue start <id> を出す。\n"
@@ -336,18 +336,19 @@ const verifyMapLine = "検証の地図: この repo は検証の地図（検証�
 	"（見るファイル・照らす条件の表・道の台本・当たる場合の検査・「地図が覆わないもの」の行）は、" +
 	"守ることが範囲を狭く書いていても、この課題の範囲の中。担当は範囲の問いを出さずに地図を足し、レビュアーは地図の変更を範囲の外と指さない。"
 
-// hasVerifyMap は、repo の checkout（GHQ_ROOT の下）の既定の branch（refs/remotes/origin/HEAD。無ければ HEAD）の木が、検証の地図
-// （verifyMapDir の README.md）を持つか。checkout や木が読めなければ誤りを返す（読めない地図を「地図が無い」と取り違えない）。
+// hasVerifyMap は、repo の checkout（GHQ_ROOT の下）から origin に既定の branch を聞いて取り直し（finish と同じ defaultBranch）、
+// その木が検証の地図（verifyMapDir の README.md）を持つか。fetch していない checkout の古い追跡の木で「地図が無い」と読まない。
+// checkout が無い・origin に聞けない・取り直せない・木が読めなければ誤りを返す（読めない地図を「地図が無い」と取り違えない）。
 func hasVerifyMap(repo string) (bool, error) {
 	dir, err := repoDirOf(repo)
 	if err != nil {
 		return false, err
 	}
-	ref := "refs/remotes/origin/HEAD"
-	if _, err := git(dir, "rev-parse", "--verify", "-q", ref+"^{commit}"); err != nil {
-		ref = "HEAD"
+	def := defaultBranch(dir)
+	if def == "" {
+		return false, fmt.Errorf("%s で origin の既定の branch を聞いて取り直せない", dir)
 	}
-	out, err := git(dir, "ls-tree", "--name-only", ref, "--", verifyMapDir+"/README.md")
+	out, err := git(dir, "ls-tree", "--name-only", "refs/remotes/origin/"+def, "--", verifyMapDir+"/README.md")
 	if err != nil {
 		return false, err
 	}
