@@ -58,10 +58,31 @@ func TestHeldAfterDecisionReadsGateRecord(t *testing.T) {
 	}
 	// gate の記録が読めれば、polled（記録の時刻より後に進む）ではなく記録の時刻で読む
 	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:00:00Z"); held {
-		t.Error("gate の記録があるのに polled で読んだ")
+		t.Error("gate の記録の時刻より前の polled で読んだ")
+	}
+	// 記録が止めより前（同じ head の前の判定の記録が残る）でも、polled が止めより後なら捨てない
+	if err := os.WriteFile(filepath.Join(dir, sha+".json"), []byte(`{"at":"2026-11-20T09:10:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:31:00Z"); held {
+		t.Error("止めより前の古い記録の時刻で読み、polled を見なかった")
+	}
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:20:00Z"); !held {
+		t.Error("記録も polled も止めより前なのに捨てない")
 	}
 	if reason, held := c.heldAfterDecision(rows[:1], 1, sha, ""); held || reason != "" {
 		t.Errorf("止めが無いのに捨てた: %q", reason)
+	}
+}
+
+func TestLater(t *testing.T) {
+	const a, b = "2026-11-20T09:00:00Z", "2026-11-20T10:00:00Z"
+	for _, c := range []struct{ x, y, want string }{
+		{a, b, b}, {b, a, b}, {a, a, a}, {"", b, b}, {a, "", a}, {"yesterday", b, b}, {a, "yesterday", a}, {"", "", ""},
+	} {
+		if got := later(c.x, c.y); got != c.want {
+			t.Errorf("later(%q, %q) = %q, want %q", c.x, c.y, got, c.want)
+		}
 	}
 }
 

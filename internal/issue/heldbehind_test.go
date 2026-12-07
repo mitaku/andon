@@ -19,8 +19,9 @@ import (
 // stacked_base を書いた）を review に入れる。条件表（gate.json）を置かないので、gate は終了コード 3 で判定できず、merge は積んだ課題として
 // 記録の無い behind を決める。gh は答えない（PR の head は読めない巡として進む）。
 type heldBehindFixture struct {
-	t *testing.T
-	l *ledger.Ledger
+	t       *testing.T
+	l       *ledger.Ledger
+	planted string // gateRecord で置いた記録の中身（gate は書かないので、場面の終わりまで変わらない）
 }
 
 func newHeldBehindFixture(t *testing.T) *heldBehindFixture {
@@ -76,6 +77,45 @@ func (f *heldBehindFixture) run(args ...string) {
 	if out, err := f.l.Run("", args...); err != nil {
 		f.t.Fatalf("kanban %v: %v %s", args, err, out)
 	}
+}
+
+// gateRecord は、報告の commit の gate の記録として body を置く。
+func (f *heldBehindFixture) gateRecord(body string) {
+	f.t.Helper()
+	p := filepath.Join(f.l.Library("T-0002"), "gate", strings.Repeat("c", 40)+".json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	f.planted = body
+}
+
+// gateRecords は、gate の記録の置き場の中身（報告の commit の記録だけを読み、ほかのファイルがあれば名前を足す）。
+func (f *heldBehindFixture) gateRecords() string {
+	f.t.Helper()
+	dir := filepath.Join(f.l.Library("T-0002"), "gate")
+	es, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return ""
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	out := ""
+	for _, e := range es {
+		if e.Name() != strings.Repeat("c", 40)+".json" {
+			out += "+" + e.Name()
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		out = string(b) + out
+	}
+	return out
 }
 
 // holdAndUnhold は、Chief of Staff が clock に止め、同じ秒に外す（dispatcher は止めている間を見ない）。
@@ -161,6 +201,24 @@ func TestStackedBehindWithoutRecordAfterUnhold(t *testing.T) {
 			{"10:01:30", "", false, 0}, // PR の head を聞く巡（gh は答えない）を越えても
 			{"10:01:40", "", false, 0},
 		}},
+		// gate が同じ head（報告の commit）を前に判定した記録が残っていても（積む前の approve・GitHub が一時に読めずに落ちる前の判定）、
+		// 記録の時刻は今の behind の判定の時刻でないので、merge の記録の polled より前の止めでは捨てない
+		{"同じ head の前の判定の記録が残っていても回し直さない", func(f *heldBehindFixture) {
+			f.gateRecord(`{"head":"` + strings.Repeat("c", 40) + `","at":"2026-11-20T09:10:00Z","decision":"approve","merged":false}`)
+			f.holdAndUnhold("09:30:00")
+		}, nil, []step{
+			{"10:00:00", "", true, 1},
+			{"10:00:10", "", false, 0},
+			{"10:00:20", "", false, 0},
+		}},
+		{"同じ head の読めない記録が残っていても回し直さない", func(f *heldBehindFixture) {
+			f.gateRecord(`{broken`)
+			f.holdAndUnhold("09:30:00")
+		}, nil, []step{
+			{"10:00:00", "", true, 1},
+			{"10:00:10", "", false, 0},
+			{"10:00:20", "", false, 0},
+		}},
 		{"判定のあとに止めて外したら 1 回だけ回し直す", nil, nil, []step{
 			{"10:00:00", "", true, 1},
 			{"10:00:10", "10:00:05", true, 1},
@@ -215,8 +273,8 @@ func TestStackedBehindWithoutRecordAfterUnhold(t *testing.T) {
 					c.after(f)
 				}
 			}
-			if _, err := os.Stat(filepath.Join(f.l.Library("T-0002"), "gate")); !os.IsNotExist(err) {
-				t.Fatalf("gate の記録が書かれた（記録の無い behind の場面になっていない）: %v", err)
+			if got := f.gateRecords(); got != f.planted {
+				t.Fatalf("gate の記録が変わった（記録の無い behind の場面になっていない）: %q（置いたのは %q）", got, f.planted)
 			}
 		})
 	}
