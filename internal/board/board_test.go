@@ -624,3 +624,125 @@ func TestText(t *testing.T) {
 		t.Fatalf("text = %q", lines)
 	}
 }
+
+// issueWith は beforeRead（Lstat で確かめたあと開く前）で swap を 1 回打って Board を読み、S-0001 の出力を返す。
+func issueWith(t *testing.T, f *fake, swap func(file string)) map[string]any {
+	t.Helper()
+	ran := false
+	beforeRead = func(file string) {
+		if !ran && filepath.Base(filepath.Dir(file)) == "S-0001" {
+			ran = true
+			swap(file)
+		}
+	}
+	t.Cleanup(func() { beforeRead = func(string) {} })
+	res, err := Board(f.root, since, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		t.Fatal("差し替えが打たれていない（検査が何も見ていない）")
+	}
+	for _, it := range res.Issues {
+		if it["id"] == "S-0001" {
+			return it
+		}
+	}
+	t.Fatal("S-0001 が出ない")
+	return nil
+}
+
+// renameOver は body を書いた一時ファイルを file へ rename する（kanban の CLI の書き方と同じ）。
+func renameOver(t *testing.T, file, body string) {
+	t.Helper()
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Lstat のあとに kanban の CLI が rename で issue.yaml を書き換えても、symlink と取り違えず、開いたときの中身を読む。
+func TestReadRenamedIssueFile(t *testing.T) {
+	f := newFake(t)
+	f.issue("S-0001", "todo", fresh)
+	it := issueWith(t, f, func(file string) {
+		renameOver(t, file, fmt.Sprintf("id: S-0001\ntitle: 新しい\nstatus: doing\nupdated: \"%s\"\n", fresh))
+	})
+	if it["broken"] != nil || it["title"] != "新しい" || it["status"] != "doing" {
+		t.Fatalf("rename のあとの課題 = %v（rename した中身を読む）", it)
+	}
+}
+
+// Lstat のあとに issue.yaml が外への symlink に替わっても、辿らずに symbolic link で断る。
+func TestReadSwappedToSymlink(t *testing.T) {
+	f := newFake(t)
+	f.issue("S-0001", "todo", fresh)
+	f.write("outside/issue.yaml", "title: "+marker+"\nstatus: doing\n")
+	out := filepath.Join(f.root, "outside/issue.yaml")
+	it := issueWith(t, f, func(file string) {
+		tmp := file + ".tmp"
+		if err := os.Symlink(out, tmp); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, file); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if it["broken"] != "symbolic link" || len(it) != 2 {
+		t.Fatalf("symlink に替わった課題 = %v", it)
+	}
+	if naive, _ := naiveRead(filepath.Join(f.root, "kanban/issues/S-0001/issue.yaml")); !bytes.Contains(naive, []byte(marker)) {
+		t.Fatal("守りを外した読み方でも目印が出ない（検査が何も見ていない）")
+	}
+}
+
+// Lstat のあとに課題のフォルダが外のフォルダへの symlink に替わっても、外の issue.yaml を読まない。
+func TestReadFolderSwappedToSymlink(t *testing.T) {
+	f := newFake(t)
+	f.issue("S-0001", "todo", fresh)
+	f.write("outside/S-0001/issue.yaml", "title: "+marker+"\nstatus: doing\n")
+	it := issueWith(t, f, func(file string) {
+		folder := filepath.Dir(file)
+		if err := os.Rename(folder, filepath.Join(f.root, "away")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(f.root, "outside/S-0001"), folder); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if it["broken"] != "symbolic link" || len(it) != 2 {
+		t.Fatalf("フォルダが symlink に替わった課題 = %v", it)
+	}
+	if naive, _ := naiveRead(filepath.Join(f.root, "kanban/issues/S-0001/issue.yaml")); !bytes.Contains(naive, []byte(marker)) {
+		t.Fatal("守りを外した読み方でも目印が出ない（検査が何も見ていない）")
+	}
+}
+
+// Lstat のあとに rename で MaxFile を超える issue.yaml に替わっても、読まずに断る。
+func TestReadRenamedToLarge(t *testing.T) {
+	f := newFake(t)
+	f.issue("S-0001", "todo", fresh)
+	it := issueWith(t, f, func(file string) {
+		renameOver(t, file, "title: "+marker+"\nstatus: doing\nnote: "+strings.Repeat("x", MaxFile)+"\n")
+	})
+	if it["broken"] != fmt.Sprintf("larger than %d bytes", MaxFile) || len(it) != 2 {
+		t.Fatalf("大きく替わった課題 = %v", it)
+	}
+}
+
+// Lstat のあとに issue.yaml が消えたら、Lstat で無かったときと同じに断る。
+func TestReadRemovedIssueFile(t *testing.T) {
+	f := newFake(t)
+	f.issue("S-0001", "todo", fresh)
+	it := issueWith(t, f, func(file string) {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if it["broken"] != "no issue S-0001" || len(it) != 2 {
+		t.Fatalf("消えた課題 = %v", it)
+	}
+}
