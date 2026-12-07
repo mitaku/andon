@@ -1291,6 +1291,23 @@ EOF
   ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -qF 'note ot-breakdown: b/B-0001 の結果の記録' <<<"$bout" && grep -qF 'の at が読めない' <<<"$bout" \
     || die "ot-breakdown: at の無い結果の記録で note を出さない: $bout"
   if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: at の無い結果の記録で落ちる: $bout"; fi
+  # 間の外の記録は、キー・null の内訳・知識の読み・CI 待ちのどの判定にも数えない（間の判定をほかの判定のあとへずらした道も落とす）
+  for bt in 2026-01-01T00:30:00Z 2026-01-01T00:00:30Z; do
+    echo "{\"at\": \"$bt\", \"sessions\": []}" >"$bl/outcome.json"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 間の外（$bt）に書いた breakdown のキーの無い結果の記録で落ちる: $bout"; fi
+    bout_of null 100; bat "$bt"; echo '{"resourceSpans": []}' >"$btr"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 間の外（$bt）に書いた null の内訳を、置き場の記録と比べて落ちる: $bout"; fi
+    rm -f "$btr"
+    bout_of 100 102 '{"index_reads": 1, "pages": [{"path": "topics/tool-quirks.md", "reads": 2}]}'; bat "$bt"; bcheck
+    if grep -q '^ok   ot-knowledge' <<<"$bout"; then die "ot-knowledge: 間の外（$bt）に書いた結果の記録の読んだページで ok にする: $bout"; fi
+    bout_of 100 102 -; bat "$bt"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-knowledge: 間の外（$bt）に書いた knowledge のキーの無い結果の記録で落ちる: $bout"; fi
+    bci s1; bout_ci 1000; bat "$bt"; bcheck
+    if grep -q '^FAIL' <<<"$bout"; then die "ot-ciwait: 間の外（$bt）に書いた結果の記録の CI 待ちで落ちる: $bout"; fi
+    bout_ci 181000; bat "$bt"; bcheck
+    if grep -q '^ok   ot-ciwait' <<<"$bout"; then die "ot-ciwait: 間の外（$bt）に書いた結果の記録の CI 待ちで ok にする: $bout"; fi
+    rm -f "$btr"
+  done
   echo "$bapplied" >"$c/pkg/applied.json"; bcommit=
   rm -rf "$c/ws/projects/b" "$c/state/andon/otel/b"   # 後の場面が偽の課題を拾わない
   ok "verify-andon: ot-breakdown は、done から時間の経った課題の結果の記録が無い・置き場に記録があるのに内訳が null・キーが無い・上下 5% に入らないと落ち、片付いていないか記録が無ければ note、dispatcher が切り替わった間の外に書いた結果の記録は読まずに note、入れば ok"
