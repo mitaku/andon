@@ -2594,6 +2594,26 @@ EOF
   ok "verify-andon: 名前を変える前の andon を真似ると、ow-old-name・ow-anywhere・hd-unhold・hd-dispatch-*・cr-create は ok にならない"
 
   scene
+  # hd-dispatch-behind の当たる場合: 積んだ課題で gate が判定できずに決めた behind（gate の記録が無い）の判定の時刻を、merge の記録の polled で
+  # 読まない andon を真似る。dispatcher の巡の前に、behind の merge の記録から polled を消す包みを置く（止めを外したあとに決めた behind も、
+  # 判定の時刻が読めないので巡ごとに捨てて gate を回し直す）
+  mkdir -p "$c/nopolled"
+  cat >"$c/nopolled/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+if [ "\$1 \$2" = "dispatcher run" ]; then
+  m=\${XDG_STATE_HOME:-\$HOME/.local/state}/andon/dispatcher/hd.merge.json
+  if [ -f "\$m" ]; then jq 'map_values(if .decision == "behind" then del(.polled) else . end)' "\$m" >"\$m.new" && mv "\$m.new" "\$m"; fi
+fi
+exec "$andon" "\$@"
+EOF
+  chmod +x "$c/nopolled/andon"
+  sjp "$c/nopolled" hold
+  [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-behind: 止めを外したあとに決めた記録の無い behind を、次の巡で捨てて gate を回し直したか、知らせ直した（behind の通知 1 件）' <<<"$jout" \
+    || die "hold: 記録の無い behind の判定の時刻を merge の記録の polled で読まない andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 1。$jrc）: $jout"
+  ok "verify-andon: 記録の無い behind の判定の時刻を polled で読まない andon を真似ると、hd-dispatch-behind は ok にならない"
+
+  scene
   # 渡された実行ファイルの名前を見ない andon を真似る: 道が写す andon を、中で本物の andon を打つ包みにする。写しの名前が andon でなくても、
   # 包みは名前が andon の本物を打つので dispatcher を起動しようとする。今の andon では cr-not-andon が ok になり、真似た andon では落ちる
   sjp "$(dirname "$andon")" create

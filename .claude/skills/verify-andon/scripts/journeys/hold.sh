@@ -2,7 +2,7 @@
 # PR を止める（features/hold.md）。切り離した kanban で、担当が報告した PR を Chief of Staff が止め（andon issue hold）、
 # 止めている間 gate が待つこと、担当が hold を消しても止まったままのこと、Chief of Staff が外す（andon issue unhold）ことを通す。
 # 後半は本物の andon dispatcher run --once を偽のセルの repo で回し、止めている間はマージしないこと（外すとマージする対照つき）と、
-# approve のあとに止めた判定を捨てることを通す。
+# approve のあとに止めた判定を捨てることと、止めを外したあとに積んだ課題が決めた記録の無い behind を捨てないことを通す。
 # 偽の gh は止める口が打つ2つの呼び出しだけを知るものに替える（sandbox.sh の偽の gh はこの2つを知らない）:
 #   settle の pr view <n> --repo <owner>/<repo> --json …（欄に statusCheckRollup と mergeCommit を持つ読み。欄の並びと足した欄に依らない）は
 #   $tmp/gh/view から求めた欄だけを切って返し（元に無い欄は null）、api -X POST repos/<owner>/<repo>/statuses/<sha> … は記録して 0。ほかは記録して 99。
@@ -228,6 +228,32 @@ sed 's/^/  | /' "$dlog"
 [ "$drc" = 0 ] && patrolled && grep -qF "$p は gate の判定（approve）のあとに止められた" "$dlog" && [ ! -s "$d/merges" ] \
   && ok "hd-dispatch-discard: approve のあとに止めた $p の判定を dispatcher が捨て、merge: auto にしてもマージしない" \
   || fail "hd-dispatch-discard: approve のあとに止めた判定を捨てないか、マージした"
+
+# 積んだ課題を Chief of Staff が止めて外してから回す。前の課題に branch が無いので gate は判定できず、最初の巡は記録の無い behind を
+# 決めて知らせる。次の巡は、止めより後に決めた behind を捨てず、gate を回し直さず、behind を知らせ直さない。止めと外しは巡より
+# 1 分前の時刻で書く（同じ秒の止めは判定を捨てる側に読むため）。控え（dispatcher の pending）の behind の通知は巡ごとに数える
+s=$(mkpr "積んだ PR" person) || fail "前提: 積む課題を ready まで進められない"
+sprev=$(HC_TERMINAL_ID=tc "$kanban" add "$run の前の課題（branch が無い）") && [ -n "$sprev" ] || fail "前提: 前の課題を切れない"
+HC_TERMINAL_ID=tc "$kanban" set "$s" "stacked_on=$sprev" "stacked_base=$(git -C "$tmp/wt-$s" rev-parse HEAD)" >/dev/null || fail "前提: $s を積めない"
+hat=$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)
+DECK_NOW=$hat HC_TERMINAL_ID=tc "$andon" issue hold "$s" "$dwhy" >/dev/null && DECK_NOW=$hat HC_TERMINAL_ID=tc "$andon" issue unhold "$s" >/dev/null \
+  || fail "前提: $s を止めて外せない"
+dstate=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher/hd.json
+sbehinds() { jq --arg t "$s" '[.pending[] | select(.issue == $t and .kind == "gate" and .detail.decision == "behind" and (.detail | has("record") | not))] | length' "$dstate"; }
+dispatch; drc=$?
+echo "-- hd-dispatch-behind: 止めて外した積んだ $s の 1 巡目（終了コード $drc）"
+sed 's/^/  | /' "$dlog"
+s1=$(sbehinds)
+[ "$drc" = 0 ] && patrolled && grep -qF "$s の gate が判定できない" "$dlog" && [ "$s1" = 1 ] && ! gated "$s" \
+  || fail "前提: 止めて外した積んだ $s で、gate が判定できずに記録の無い behind を 1 件知らせる巡にならない（behind の通知 $s1 件）"
+jq --arg t "$s" '.pending |= map(select(.issue != $t))' "$dstate" >"$dstate.new" && mv "$dstate.new" "$dstate"   # Chief of Staff に届いたことにする
+dispatch; drc=$?
+echo "-- hd-dispatch-behind: 2 巡目（終了コード $drc）"
+sed 's/^/  | /' "$dlog"
+s2=$(sbehinds)
+[ "$drc" = 0 ] && patrolled && ! grep -qF "$s の gate が判定できない" "$dlog" && ! grep -qF "$s は gate の判定（behind）のあとに止められた" "$dlog" && [ "$s2" = 0 ] \
+  && ok "hd-dispatch-behind: 止めを外したあとに決めた記録の無い behind を、次の巡で捨てず、gate を回し直さず、知らせ直さない" \
+  || fail "hd-dispatch-behind: 止めを外したあとに決めた記録の無い behind を、次の巡で捨てて gate を回し直したか、知らせ直した（behind の通知 $s2 件）"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件"

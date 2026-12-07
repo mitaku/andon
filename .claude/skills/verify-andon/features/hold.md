@@ -21,6 +21,9 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
   - 見るファイル: `internal/issue/merge.go`
 - `hd-dispatch-discard` gate が approve を決めたあとに止めると、次の巡で dispatcher が判定を捨て、`merge: auto` に変えてもマージしない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/hold.go`、`internal/issue/settle.go`
+- `hd-dispatch-behind` 積んだ課題を止めて外したあとの巡で、gate が判定できずに記録の無い `behind` を決めると、次の巡は判定を捨てず、gate を回し直さず、`behind` を知らせ直さない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/issue/merge.go`
+  - 照らす条件 1: `internal/issue/merge.go` の `heldAfterDecision`。gate の記録が無ければ、判定の時刻を merge の記録の `polled` で読み、`polled` より前の止めでは判定を捨てない
 
 ## 辿り着き方（利用者から）
 
@@ -44,6 +47,7 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
   - `hd-dispatch-hold`: `merge: auto` の課題を止めてから回す。巡の出力と偽の `gh` への呼び出しが出る。gate の記録が無く、`gh pr merge` が呼ばれず、課題が review のままで、`ok   hd-dispatch-hold` が見えれば動いた。
   - `hd-dispatch-release`: 止めを外してまた回す。dispatcher の「PR … をマージした」の行・`gh pr merge … --match-head-commit <sha>`・gate の記録（`approve`・レベル A）が出て、`ok   hd-dispatch-release` が見えれば、止めがマージを止めていた。
   - `hd-dispatch-discard`: `merge: person` の課題で gate に approve を決めさせてから止め、`merge: auto` に書き換えて回す。dispatcher の「… は gate の判定（approve）のあとに止められた。判定を捨てて gate の問いを閉じる」の行が出て、`gh pr merge` が呼ばれず、`ok   hd-dispatch-discard` が見えれば動いた。
+  - `hd-dispatch-behind`: Chief of Staff が課題を、branch の無い前の課題の上に積み（`stacked_on`・`stacked_base`）、巡より 1 分前の時刻（`DECK_NOW`）で止めて外してから 2 巡回す。1 巡目に「… の gate が判定できない」の行と、dispatcher の控えの記録の無い `behind` の通知 1 件が出る。2 巡目にその行も「… は gate の判定（behind）のあとに止められた」の行も出ず、通知が 0 件で、`ok   hd-dispatch-behind` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 
 ## 変えたら動かすパス
