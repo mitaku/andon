@@ -2403,11 +2403,21 @@ EOF
   scene
   drive worker-launch "$new" "wl-record gt-route"
   [ "$drc" = 0 ] && grep -qF '別の機能の gt-route は数えない' <<<"$dout" || die "drive.sh: 別の機能の細かい機能を名指しに数える（$drc）: $dout"
-  # 名指しが別の機能か外で見るものだけ: 決める細かい機能が無く、補いの wl-resume の未確認で 3 にしない（Verify-features: wl-first-turn の範囲の形）
-  drive worker-launch "$new" gt-route
-  [ "$drc" = 0 ] && grep -qF 'drive.sh で確かめるものがこの機能に無い' <<<"$dout" || die "drive.sh: 名指しが別の機能のものだけなのに、補いの未確認で 0 でない（$drc）: $dout"
-  drive worker-launch "$new" wl-first-turn
-  [ "$drc" = 0 ] && grep -q '^結果 wl-resume 未確認（補い）' <<<"$dout" || die "drive.sh: 名指しが外で見る wl-first-turn だけなのに、補いの未確認で 0 でない（$drc）: $dout"
+  # 名指しが別の機能か外で見るものだけ: この機能で決める細かい機能が無いので、名指しが無いときと同じに道の終了コードのまま。
+  # 0 にすると、SKILL.md の 1 の 5 のとおり名指しを全機能に渡したとき、道が 3（wl-resume が未確認）で終わった機能を動いたと報告する
+  for a in gt-route wl-first-turn gt-route,wl-first-turn; do
+    drive worker-launch "$new" "$a"
+    [ "$drc" = 3 ] && grep -qF '名指しが無いときと同じに道の終了コードのまま。道の終了コードは 3' <<<"$dout" && grep -q '^結果 wl-resume 未確認（補い）' <<<"$dout" \
+      || die "drive.sh: 名指しが別の機能か外で見るもの（$a）だけなのに、道の終了コード 3 を返さない（$drc）: $dout"
+  done
+  # 道が 0 で終われば、別の機能か外で見るものだけの名指しでも 0（名指しで 3 にしない）
+  launch 2026-01-01T00:12:00Z "$new" >"$lib/launches.jsonl" # resume の起動がある: wl-resume も ok
+  for a in gt-route wl-first-turn; do
+    drive worker-launch "$new" "$a"
+    [ "$drc" = 0 ] && grep -qF '名指しが無いときと同じに道の終了コードのまま。道の終了コードは 0' <<<"$dout" \
+      || die "drive.sh: 道が 0 で終わったのに、名指しが別の機能か外で見るもの（$a）だけで 0 を返さない（$drc）: $dout"
+  done
+  launch 2026-01-01T00:12:00Z "$new" | jq -c '.launch = "start"' >"$lib/launches.jsonl" # 後の場面のために resume の起動の無い形へ戻す
   # 見る道が drive.sh の外（Chief of Staff の試し）の細かい機能は、名指しても終了コードに数えない（数えると、いつも 3 になる）
   drive worker-launch "$new" wl-record,wl-first-turn
   [ "$drc" = 0 ] && grep -q '^結果 wl-first-turn 外で見る（名指し）' <<<"$dout" || die "drive.sh: drive.sh の外で見る wl-first-turn を名指しの終了コードに数える（$drc）: $dout"
