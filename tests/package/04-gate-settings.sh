@@ -32,6 +32,12 @@ jq -e '.attribution == false and (has("includeCoAuthoredBy") | not)' package/set
 # ENABLE_TOOL_SEARCH は managed settings の env の1か所（Claude Code の起動のしかたによらず届く。A-0204）
 jq -e '.env.ENABLE_TOOL_SEARCH == "auto"' package/settings.json >/dev/null && ! grep -q ENABLE_TOOL_SEARCH image/Dockerfile image/sshd_config.d/andon.conf \
   && pass "ENABLE_TOOL_SEARCH は settings の env だけに置く" || fail "ENABLE_TOOL_SEARCH が settings の env に無いか、image の ENV・sshd の SetEnv に残る"
+# Claude Code の利用の統計とエラー報告を外へ送らない。managed settings の env に置くと、起動のしかたによらず届く。
+# 値は文字列の "1"。数の 1 や "true" は Claude Code の文書の書き方でないので通さない
+for v in DISABLE_TELEMETRY DISABLE_ERROR_REPORTING; do
+  jq -e --arg v "$v" '.env[$v] == "1"' package/settings.json >/dev/null \
+    && pass "settings の env が $v=1 で Claude Code の送信を止める" || fail "settings の env に $v が \"1\" で無い（Claude Code が送る既定のまま）"
+done
 # ADR-0020 受け入れ条件 2: auto memory を入れ、置き場は /workspace/memory。env で止めない。
 # 置き場の .md は Claude Code が自分で書き込みを許すので、allow に足さない（A-0144 の実測 (c)）
 jq -e '.autoMemoryEnabled == true and .autoMemoryDirectory == "/workspace/memory" and ((.env // {}) | has("CLAUDE_CODE_DISABLE_AUTO_MEMORY") | not)' package/settings.json >/dev/null \
