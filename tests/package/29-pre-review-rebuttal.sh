@@ -558,7 +558,7 @@ variant_sum=on
 rebuttal_manual='- **手作業の手順の疑い**: 差分が検証の地図の手作業の手順（道が結果を出さず、検証の担当かオーナーが手で読む手順。Andon の repo では `.claude/skills/verify-andon/features/README.md` の「手作業の手順の書き方」）を足すか変えるときは、反論役に手順の段ごとを次の3つの入力でも壊させる。読めない入力（手順の command が 0 以外で終わる・出力が空）、欠けた記録（読む履歴や記録が、検証する期間の一部しか無い）、古い checkout（手元の checkout が `origin/main` より古い）。返った疑いは、手順の command をその入力で打って確かめる（偽の command を `PATH` の先頭に置く・記録を消した一時の置き場・古い commit で切った一時の worktree）。疑いが返らなかった入力も、手順の command をその入力で1回ずつ打って確かめる（手順がその入力を読まないなら、読まない理由を書く）。その入力でも手順が「動いた」と読めれば、未確認か止まると読める形に手順を直し、同じ入力で打ち直して確かめる。手順は落ちる検査に書けないが、この疑いは書けないことを理由に捨てない。打った入力で手順が未確認か止まると読めた疑いだけを捨てる。'
 # 目次の節（見出しの行から次の見出しの手前まで）の控え。どの行に「動いた」と読んでよい道を足しても落とすため、丸ごと比べる。
 # 節を変えたら、意図した変更かを読んでから、manual_miss が出す値をここに写す。manual_sum=off のときは控えを比べない。
-manual_want_sum=5ac3418f5dd8a93cd8a476fad2eee0a8c8aef19ce8344ed98ec32d3ec9ea5582
+manual_want_sum=d74a4ee92888bfc15aaafac143d61df6203017b2aa97e705ec7ca178b1dd919e
 manual_sum=on
 # manual_miss <worker SKILL.md> <地図の目次>: 足りないものを1行で出す（空なら合っている）
 manual_miss() {

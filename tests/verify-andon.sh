@@ -697,7 +697,7 @@ prose_cmds() {
     fence { if ($0 ~ /^ *```/) fence = 0; next }
     /^ *```/ { fence = 1; next }
     { s = $0; gsub(/``([^`]|`[^`])+``/, " ", s); gsub(/`[^`]+`/, " ", s); print s }' <<<"$1" \
-    | grep -oE "(^|[^A-Za-z0-9_./-])(git +grep|e?grep|rg|jq|yq|awk|sed|python3?|perl|node|cat|head|tail|wc|cmp|comm|stat|find|diff) +(-|[~/.\$'\"])[^ ]*" || true
+    | grep -oE "(^|[^A-Za-z0-9_./-])(git( |　)+grep|e?grep|rg|jq|yq|awk|sed|python3?|perl|node|cat|head|tail|wc|cmp|comm|stat|find|diff)( |　)+[A-Za-z0-9_~/.\$'\"-][^ ]*" || true
 }
 # has_read <段>: 段に、ファイルや記録を読む command（grep・jq・awk・sed・python・perl・cat・head・cmp・stat・git grep・while read・< の読み込みなど）があるか
 read_re='(^|[^A-Za-z0-9_.-])(/usr/bin/|/bin/)?(git +(grep|show|log|diff|cat-file|ls-files|ls-tree)|e?grep|rg|jq|yq|tomlq|awk|gawk|mawk|sed|python3?|perl|node|ruby|cmp|comm|stat|find|diff|wc|cat|head|tail|cut|sort|uniq|readlink)([^A-Za-z0-9_-]|$)|read +-r|(^|[^<])< *[~/$"]'
@@ -861,17 +861,19 @@ bs_check() {
 rs_case boot bt-brief-skill "git grep -n -F -e '感じた''こと'" bs_check \
   's/ origin\/main / /' 's/ -- \.claude\/skills\/verify-andon$/ -- .claude\/skills\/verify-andon\/features/'
 
-# 説明の行の文で動いたと決める文を落とす。動いたの判定（動いた・ok と書く など）のある文が、その文か同じ箇条の1つ前の文で説明の行
-#   （定義の行・細かい機能の行・名前の行など）を読むなら拾う。「説明文」は GitHub の印の説明文（gate.md・hold.md）を指すので語に入れない。判定を打ち消す句（動いたと書かない・動いたと読めない など）は、句だけを外してから見る
+# 説明の行の文で動いたと決める文を落とす。同じ箇条（字下げした続きと空行のあとの続きを含む）で、説明の行（定義の行・細かい機能の行・
+#   名前の行など）を読む文より後か同じ文に、動いたの判定（動いた・ok と書く など）があれば拾う（間に文を挟んでも拾う）。
+#   説明の行を読まない・使わないと言う文は、読む文に数えない。読む文は、説明の行の中身を読む言い方（を読む・の文・が…と書いて など）の文だけで、
+#   差分が細かい機能の行に当たるかを言う文（worker-launch.md の手作業の手順の確かめ）は数えない。「説明文」は GitHub の印の説明文（gate.md・hold.md）を指すので語に入れない。判定を打ち消す句（動いたと書かない・動いたと読めない など）は、句だけを外してから見る
 # desc_judge <機能のファイル>: 動かし方の文のうち、説明の行で動いたと決める文を1行ずつ出す
 desc_judge() {
   sed -n '/^## 動かし方$/,/^## /p' "$1" | sed 's/。/。\n/g' \
     | sed -E 's/(動いた|ok|通った)(と|とは)(書かない|読まない|決めない|読めない|言わない|書けない|言えない|数えない)//g' \
-    | awk '/^- / { pd = 0 }
-      { d = ($0 ~ /説明の行|定義の行|説明の1文|説明の文|細かい機能の行|名前の行/)
+    | awk '/^- / || /^## / { md = 0 }
+      { d = ($0 ~ /(説明の行|定義の行|説明の1文|説明の文|細かい機能の行|名前の行)(を読|を引|を見|の文|(が|に).*(書いて|書く|言っ|言う|うた|ある))/) && ($0 !~ /読まない|使わない|見ない|頼らない|数えない|証拠にしない/)
         j = ($0 ~ /動いた|ok と書く|ok と読む|ok と言う|通ったと書く/) }
-      j && (d || pd) { print }
-      { pd = d }'
+      d { md = 1 }
+      j && md { print }'
 }
 # 自分の確かめ: 根拠の出来事の文と、その変種（2文に分ける・後ろに打ち消しを足す・語を言い換える・判定の語を言い換える）を拾い、
 #   打ち消しだけの文は拾わない
@@ -880,11 +882,18 @@ for s in '名前ごとに定義の行を読む。終了コード 0 なら、出�
   '`grep -n bt-x f.md` で説明の行を読む。日報の見出しを読むと書いていれば動いた。' \
   '出た説明の行が日報の見出しを読むと書いていれば動いた、書いていなければ動いたと書かない。' \
   '出た細かい機能の行が日報の見出しを読むと書いていれば動いた。' \
-  '出た説明の行が日報の見出しを読むと書いていれば ok と書く。'; do
+  '出た説明の行が日報の見出しを読むと書いていれば ok と書く。' \
+  '名前の行を読む。確認の順を決める。そこに対象名があれば動いた。' \
+  '定義の行を読む。手順を決める。結果を見る。そこに名前があれば ok と書く。' \
+  $'説明の行を読む。\n  - 順を決める。名前があれば動いた。' \
+  $'説明の行を読む。\n\n  順を決める。名前があれば動いた。'; do
   printf '%s\n' '## 動かし方' '' "- **読む（\`bt-x\`）。** $s" '' '## 変えたら動かすパス' >"$tmp/desc.md"
-  [ -n "$(desc_judge "$tmp/desc.md")" ] || miss="$miss [拾わない: $s]"
+  [ -n "$(desc_judge "$tmp/desc.md")" ] || miss="$miss [拾わない: ${s//$'\n'/⏎}]"
 done
-for s in '説明の行だけでは動いたと読めない。' '説明の行の文で動いたと決めない。名前が在るだけでは動いたと書かない。' '依頼書を読み、完了条件が細かい機能を足すと書いていれば動いた。'; do
+for s in '説明の行だけでは動いたと読めない。' '説明の行の文で動いたと決めない。名前が在るだけでは動いたと書かない。' '依頼書を読み、完了条件が細かい機能を足すと書いていれば動いた。' \
+  '依頼書が足すと書いていれば動いた。既にある機能を挙げていれば、その機能の説明の行や名前が何を言っていても FAIL と書く。' \
+  '説明の行は読まない。依頼書を読む。足すと書いていれば動いた。' \
+  $'名前の行を読む。\n- **別の手順（`bt-y`）。** 依頼書が足すと書いていれば動いた。'; do
   printf '%s\n' '## 動かし方' '' "- **読む（\`bt-x\`）。** $s" '' '## 変えたら動かすパス' >"$tmp/desc.md"
   [ -z "$(desc_judge "$tmp/desc.md")" ] || miss="$miss [誤って拾う: $s]"
 done
@@ -946,6 +955,14 @@ for c in "${br}s/\$/ 先に \`grep -c x \/opt\/andon\/y.md\` を打つ。/|bt-br
   "${br}s/\$/ \`yq .x \/opt\/andon\/y.yaml\` を読む。/|bt-brief-rules" \
   "${br}s/\$/ \`\/usr\/bin\/grep -c x \/opt\/andon\/y.md\` を読む。/|bt-brief-rules" \
   "${br}s/\$/ \`rg -c x \/opt\/andon\/y.md\` を読む。/|bt-brief-rules" \
+  "${br}s/\$/ guide.md を grep TODO guide.md で読む。/|bt-brief-rules" \
+  "${br}s/\$/ guide.md を cat guide.md で読む。/|bt-brief-rules" \
+  "${br}s/\$/ 記録を jq .decision r.json で読む。/|bt-brief-rules" \
+  "${br}s/\$/ 地図を git grep TODO origin\/main で読む。/|bt-brief-rules" \
+  "${br}s/\$/ 記録を python3 read.py で読む。/|bt-brief-rules" \
+  "${br}s/\$/ guide.md を grep　TODO guide.md で読む。/|bt-brief-rules" \
+  "${br}s/\$/\n  grep TODO guide.md で読む。/|bt-brief-rules" \
+  "${br}s/\$/ 出力を grep で絞る。/|" \
   "/^- \*\*Codex の利用の統計を読む（\`bt-codex-analytics\`）。\*\*/s/\$/ \`grep -c analytics.enabled=false ~\/.config\/herdr-core\/templates\/codex.md\` が 1 以上なら動いた。/|bt-codex-analytics" \
   "/^- \*\*走ったことを読む。\*\*/s/\$/ 先に \`grep -c x \/opt\/andon\/y.md\` を打つ。/|" \
   "${br}s/\$/ 返事を \`hc read <address>\` で読む。/|" \
