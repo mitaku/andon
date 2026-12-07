@@ -11,6 +11,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/dispatcher"
+	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/ledger/ledgertest"
 )
@@ -289,6 +290,34 @@ func TestStackedBehindWithoutRecordAfterUnhold(t *testing.T) {
 			}
 			if got := f.gateRecords(); got != f.planted {
 				t.Fatalf("gate の記録が変わった（記録の無い behind の場面になっていない）: %q（置いたのは %q）", got, f.planted)
+			}
+		})
+	}
+}
+
+// 印を揃える道（markFacts）は gate の記録の判定を印に使う。同じ head に前の判定の記録（approve・needs_human）が残り、止めて外したあと
+// gate が判定できずに記録の無い behind を決めた巡では、記録は今の回の判定でないので、記録の判定から印を書かない。
+// 止めを merge の記録の polled（今の回の判定の巡）と比べると止めより後に決めたと読み、古い記録の approve から緑に戻してしまう。
+func TestMarkFactsIgnoresOldRecordAfterUnhold(t *testing.T) {
+	for _, old := range []string{"approve", "needs_human"} {
+		t.Run(old, func(t *testing.T) {
+			f := newHeldBehindFixture(t)
+			head := strings.Repeat("c", 40)
+			f.gateRecord(`{"head":"` + head + `","at":"2026-11-20T09:10:00Z","decision":"` + old + `","reasons":[],"merged":false}`)
+			f.holdAndUnhold("09:30:00")
+			if _, gated := f.round("10:00:00"); !gated || f.mergeRecord().Decision != "behind" || f.mergeRecord().Polled == "" {
+				t.Fatalf("前提: 記録の無い behind を決めた巡にならない: %+v", f.mergeRecord())
+			}
+			is, err := f.l.Show("T-0002")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := &ctx{l: f.l, id: "T-0002", issue: is}
+			if c.decidedThisRound(head) {
+				t.Errorf("止めより前の %s の記録を、今の回の判定として読んだ", old)
+			}
+			if got := c.markFacts(head, gate.Mark{}); got.Decision != "" {
+				t.Errorf("止めより前の %s の記録の判定 %q を印に使う", old, got.Decision)
 			}
 		})
 	}
