@@ -2594,24 +2594,46 @@ EOF
   ok "verify-andon: 名前を変える前の andon を真似ると、ow-old-name・ow-anywhere・hd-unhold・hd-dispatch-*・cr-create は ok にならない"
 
   scene
-  # hd-dispatch-behind の当たる場合: 積んだ課題で gate が判定できずに決めた behind（gate の記録が無い）の判定の時刻を、merge の記録の polled で
-  # 読まない andon を真似る。dispatcher の巡の前に、behind の merge の記録から polled を消す包みを置く（止めを外したあとに決めた behind も、
-  # 判定の時刻が読めないので巡ごとに捨てて gate を回し直す）
-  mkdir -p "$c/nopolled"
-  cat >"$c/nopolled/andon" <<EOF
+  # hd-dispatch-behind の当たる場合: 積んだ課題で gate が判定できずに決めた behind の判定の時刻を、merge の記録の polled で読まない andon を、
+  # 同じ head の gate の記録の形ごとに真似る。dispatcher の巡の前に、behind の merge の記録のうち、報告の commit の gate の記録が形 <how> の
+  # ものから polled を消す包みを置く（none は記録が無い・broken は読めない・stale は読める。消した巡は判定の時刻を記録だけで読む）
+  # nopolled <置き場> <how>: 包みの andon を置く
+  nopolled() {
+    mkdir -p "$1"
+    cat >"$1/andon" <<EOF
 #!/bin/bash
 export ANDON_HOME="$root/package"
 if [ "\$1 \$2" = "dispatcher run" ]; then
   m=\${XDG_STATE_HOME:-\$HOME/.local/state}/andon/dispatcher/hd.merge.json
-  if [ -f "\$m" ]; then jq 'map_values(if .decision == "behind" then del(.polled) else . end)' "\$m" >"\$m.new" && mv "\$m.new" "\$m"; fi
+  if [ -f "\$m" ]; then
+    for i in \$(jq -r 'to_entries[] | select(.value.decision == "behind" and .value.polled != null) | .key' "\$m"); do
+      g=\$KANBAN_ROOT/kanban/issues/\$i/library/gate/\$(jq -r --arg i "\$i" '.[\$i].sha' "\$m").json
+      case $2 in
+        none) [ ! -e "\$g" ] ;;
+        broken) [ -e "\$g" ] && ! jq -e . "\$g" >/dev/null 2>&1 ;;
+        stale) jq -e . "\$g" >/dev/null 2>&1 ;;
+      esac || continue
+      jq --arg i "\$i" 'del(.[\$i].polled)' "\$m" >"\$m.new" && mv "\$m.new" "\$m"
+    done
+  fi
 fi
 exec "$andon" "\$@"
 EOF
-  chmod +x "$c/nopolled/andon"
-  sjp "$c/nopolled" hold
+    chmod +x "$1/andon"
+  }
+  nopolled "$c/np-none" none
+  sjp "$c/np-none" hold
   [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-behind: 止めを外したあとに決めた記録の無い behind を、次の巡で捨てて gate を回し直したか、知らせ直した（behind の通知 1 件）' <<<"$jout" \
-    || die "hold: 記録の無い behind の判定の時刻を merge の記録の polled で読まない andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 1。$jrc）: $jout"
-  ok "verify-andon: 記録の無い behind の判定の時刻を polled で読まない andon を真似ると、hd-dispatch-behind は ok にならない"
+    || die "hold: 記録の無い head の behind の判定の時刻を merge の記録の polled で読まない andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 1。$jrc）: $jout"
+  nopolled "$c/np-broken" broken
+  sjp "$c/np-broken" hold
+  [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-behind: 同じ head に読めない gate の記録が残ると、止めを外したあとに決めた behind を捨てて回し直した（behind の通知 1 件）' <<<"$jout" \
+    || die "hold: 読めない記録の残る head の behind の判定の時刻を polled で読まない andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 2。$jrc）: $jout"
+  nopolled "$c/np-stale" stale
+  sjp "$c/np-stale" hold
+  [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-behind: 同じ head に止めより前の gate の記録が残ると、止めを外したあとに決めた behind を捨てて回し直した（behind の通知 1 件）' <<<"$jout" \
+    || die "hold: 古い記録の残る head の behind の判定の時刻を記録だけで読む andon で、hd-dispatch-behind が落ちない（照らす条件 hd-dispatch-behind 3。$jrc）: $jout"
+  ok "verify-andon: 記録の無い behind の判定の時刻を polled で読まない andon を、同じ head の gate の記録の形（無い・読めない・古い）ごとに真似ると、hd-dispatch-behind は ok にならない"
 
   scene
   # 渡された実行ファイルの名前を見ない andon を真似る: 道が写す andon を、中で本物の andon を打つ包みにする。写しの名前が andon でなくても、

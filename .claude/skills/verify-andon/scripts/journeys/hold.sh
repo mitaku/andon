@@ -254,6 +254,27 @@ s2=$(sbehinds)
 [ "$drc" = 0 ] && patrolled && ! grep -qF "$s の gate が判定できない" "$dlog" && ! grep -qF "$s は gate の判定（behind）のあとに止められた" "$dlog" && [ "$s2" = 0 ] \
   && ok "hd-dispatch-behind: 止めを外したあとに決めた記録の無い behind を、次の巡で捨てず、gate を回し直さず、知らせ直さない" \
   || fail "hd-dispatch-behind: 止めを外したあとに決めた記録の無い behind を、次の巡で捨てて gate を回し直したか、知らせ直した（behind の通知 $s2 件）"
+# 同じ head の gate の記録が残っていても同じ（gate は判定できない巡に記録を書かない）。3 巡目は読めない記録を、4 巡目は止めより前の
+# 時刻の記録（積む前に gate が同じ head を approve した形）を、報告の commit の記録として置いて回す
+srec=$KANBAN_ROOT/kanban/issues/$s/library/gate/$(git -C "$tmp/wt-$s" rev-parse HEAD).json
+sround() { # sround <巡の名前>: 控えの通知を消してから巡を回し、出力を写す → 終了コードを $drc に、behind の通知の数を $sn に
+  jq --arg t "$s" '.pending |= map(select(.issue != $t))' "$dstate" >"$dstate.new" && mv "$dstate.new" "$dstate"
+  dispatch; drc=$?
+  echo "-- hd-dispatch-behind: $1（終了コード $drc）"
+  sed 's/^/  | /' "$dlog"
+  sn=$(sbehinds)
+}
+mkdir -p "${srec%/*}" && echo '{broken' >"$srec" || fail "前提: $s の読めない gate の記録を置けない"
+sround "3 巡目（読めない gate の記録）"
+[ "$drc" = 0 ] && patrolled && ! grep -qF "$s の gate が判定できない" "$dlog" && ! grep -qF "$s は gate の判定（behind）のあとに止められた" "$dlog" && [ "$sn" = 0 ] \
+  && ok "hd-dispatch-behind: 同じ head に読めない gate の記録が残っていても、止めを外したあとに決めた behind を捨てない" \
+  || fail "hd-dispatch-behind: 同じ head に読めない gate の記録が残ると、止めを外したあとに決めた behind を捨てて回し直した（behind の通知 $sn 件）"
+jq -n --arg h "$(git -C "$tmp/wt-$s" rev-parse HEAD)" --arg a "$(date -u -d '-2 min' +%Y-%m-%dT%H:%M:%SZ)" \
+  '{head: $h, at: $a, decision: "approve", reasons: [], merged: false}' >"$srec" || fail "前提: $s の古い gate の記録を置けない"
+sround "4 巡目（止めより前の gate の記録）"
+[ "$drc" = 0 ] && patrolled && ! grep -qF "$s の gate が判定できない" "$dlog" && ! grep -qF "$s は gate の判定（behind）のあとに止められた" "$dlog" && [ "$sn" = 0 ] \
+  && ok "hd-dispatch-behind: 同じ head に止めより前の gate の記録が残っていても、止めを外したあとに決めた behind を捨てない" \
+  || fail "hd-dispatch-behind: 同じ head に止めより前の gate の記録が残ると、止めを外したあとに決めた behind を捨てて回し直した（behind の通知 $sn 件）"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件"
