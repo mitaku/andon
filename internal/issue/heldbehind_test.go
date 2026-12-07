@@ -164,6 +164,20 @@ func behinds(res contract.Merge) int {
 	return n
 }
 
+// setPolled は、merge の記録の T-0002 の行の polled を書き換える（最初の巡が書いていなければ落ちる）。
+func (f *heldBehindFixture) setPolled(v string) {
+	f.t.Helper()
+	w := f.mergeRecord()
+	if w.Polled == "" {
+		f.t.Fatal("最初の巡が polled を書いていない（この場面は何も見ていない）")
+	}
+	w.Polled = v
+	b, _ := json.Marshal(map[string]contract.Merging{"T-0002": w})
+	if err := os.WriteFile(dispatcher.MergePath(f.l.Slug), b, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 // mergeRecord は、merge の記録の T-0002 の行。
 func (f *heldBehindFixture) mergeRecord() contract.Merging {
 	f.t.Helper()
@@ -219,6 +233,14 @@ func TestStackedBehindWithoutRecordAfterUnhold(t *testing.T) {
 			{"10:00:10", "", false, 0},
 			{"10:00:20", "", false, 0},
 		}},
+		// 今より後の polled（時計が戻った・書き換えた）は読まない: 判定の時刻が読めないので 1 回だけ捨てて回し直す
+		{"今より後の polled は読まずに 1 回だけ回し直す", func(f *heldBehindFixture) { f.holdAndUnhold("09:30:00") }, func(f *heldBehindFixture) {
+			f.setPolled("2999-01-01T00:00:00Z")
+		}, []step{
+			{"10:00:00", "", true, 1},
+			{"10:00:10", "", true, 1},
+			{"10:00:20", "", false, 0},
+		}},
 		{"判定のあとに止めて外したら 1 回だけ回し直す", nil, nil, []step{
 			{"10:00:00", "", true, 1},
 			{"10:00:10", "10:00:05", true, 1},
@@ -233,15 +255,7 @@ func TestStackedBehindWithoutRecordAfterUnhold(t *testing.T) {
 		}},
 		// 前のバージョンの merge の記録（polled が無い）は、判定の時刻を読めないので 1 回だけ捨てて回し直し、そのあとは polled で読む
 		{"polled の無い記録は 1 回だけ回し直す", func(f *heldBehindFixture) { f.holdAndUnhold("09:30:00") }, func(f *heldBehindFixture) {
-			w := f.mergeRecord()
-			if w.Polled == "" {
-				f.t.Fatal("最初の巡が polled を書いていない（この場面は何も見ていない）")
-			}
-			w.Polled = ""
-			b, _ := json.Marshal(map[string]contract.Merging{"T-0002": w})
-			if err := os.WriteFile(dispatcher.MergePath(f.l.Slug), b, 0o644); err != nil {
-				f.t.Fatal(err)
-			}
+			f.setPolled("")
 		}, []step{
 			{"10:00:00", "", true, 1},
 			{"10:00:10", "", true, 1},

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"andon/internal/gate"
 	"andon/internal/ledger"
@@ -32,18 +33,19 @@ func TestHeldAfterDecisionReadsGateRecord(t *testing.T) {
 	root := t.TempDir()
 	c := &ctx{l: ledger.At(root), id: "T-0001"}
 	const sha = "0123456789abcdef0123456789abcdef01234567"
+	now := time.Date(2026, 11, 20, 11, 0, 0, 0, time.UTC)
 	rows := []ledger.Row{
 		{At: "2026-11-20T09:00:00Z", ID: "T-0001", Change: map[string]any{"status": "review"}},
 		{At: "2026-11-20T09:30:00Z", ID: "T-0001", Change: map[string]any{"hold": "T-0009"}},
 	}
-	if reason, held := c.heldAfterDecision(rows, 1, sha, ""); !held || reason != "T-0009" {
+	if reason, held := c.heldAfterDecision(rows, 1, sha, "", now); !held || reason != "T-0009" {
 		t.Errorf("gate の記録も polled も無いのに判定を捨てない: %q %v", reason, held)
 	}
 	// gate の記録が無ければ、merge の記録の polled を判定の時刻として読む
-	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:31:00Z"); held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:31:00Z", now); held {
 		t.Error("gate の記録が無く、polled より前の止めで判定を捨てた")
 	}
-	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:30:00Z"); !held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:30:00Z", now); !held {
 		t.Error("gate の記録が無く、polled と同じ秒の止めで判定を捨てない")
 	}
 	dir := filepath.Join(c.l.Library(c.id), "gate")
@@ -53,24 +55,31 @@ func TestHeldAfterDecisionReadsGateRecord(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, sha+".json"), []byte(`{"at":"2026-11-20T10:00:00Z"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, held := c.heldAfterDecision(rows, 1, sha, ""); held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, "", now); held {
 		t.Error("判定より前の止めで判定を捨てた")
 	}
 	// gate の記録が読めれば、polled（記録の時刻より後に進む）ではなく記録の時刻で読む
-	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:00:00Z"); held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:00:00Z", now); held {
 		t.Error("gate の記録の時刻より前の polled で読んだ")
 	}
 	// 記録が止めより前（同じ head の前の判定の記録が残る）でも、polled が止めより後なら捨てない
 	if err := os.WriteFile(filepath.Join(dir, sha+".json"), []byte(`{"at":"2026-11-20T09:10:00Z"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:31:00Z"); held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:31:00Z", now); held {
 		t.Error("止めより前の古い記録の時刻で読み、polled を見なかった")
 	}
-	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:20:00Z"); !held {
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T09:20:00Z", now); !held {
 		t.Error("記録も polled も止めより前なのに捨てない")
 	}
-	if reason, held := c.heldAfterDecision(rows[:1], 1, sha, ""); held || reason != "" {
+	// 今より後の polled（時計が戻った・書き換えた）は読まない
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T11:00:01Z", now); !held {
+		t.Error("今より後の polled で読み、止めより前の古い記録の判定を捨てない")
+	}
+	if _, held := c.heldAfterDecision(rows, 1, sha, "2026-11-20T11:00:00Z", now); held {
+		t.Error("今と同じ秒の polled を読まない")
+	}
+	if reason, held := c.heldAfterDecision(rows[:1], 1, sha, "", now); held || reason != "" {
 		t.Errorf("止めが無いのに捨てた: %q", reason)
 	}
 }

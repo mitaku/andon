@@ -386,7 +386,7 @@ func (c *ctx) decidedThisRound(head string) bool {
 		return false
 	}
 	// 判定のあとに止めて、dispatcher が見る前に外した: その判定は merge が捨てて回し直すので、印に使わない（ADR-0056 決めたこと 9）
-	_, heldAfter := c.heldAfterDecision(rows, row, head, w.Polled)
+	_, heldAfter := c.heldAfterDecision(rows, row, head, w.Polled, time.Now())
 	return !heldAfter
 }
 
