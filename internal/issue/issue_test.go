@@ -877,6 +877,135 @@ func TestReviewRequestPreviousByRound(t *testing.T) {
 	}
 }
 
+// 在るのに読めないレビュアーの findings.json（壊れた JSON・形が違う・フォルダ・行き先の無い symlink・読む権限が無い）は、
+// 黙って飛ばさず、課題の id と理由を stderr に名指し、報告の ## レビュー依頼 の行にも書いて頼む（回の前回と前の回のレビューには数えない）。
+// 頼み直しは断らない: dispatcher は読めない findings.json を結果を残さずに返ったと数え、担当の頼み直しでレビュアーを起動し直す。
+// 無い findings.json（結果を残さずに返ったレビュアー）は今までどおり名指さずに飛ばす。
+// 動いているレビュアー・HEAD のレビューがもうある、で断るときは理由の1行だけを出し、読めない課題を名指さない。
+func TestReviewRequestNamesUnreadableFindings(t *testing.T) {
+	const c1, c2 = "0000000000000000000000000000000000000002", other
+	ok := func(commit string) string { return `{"commit": "` + commit + `", "findings": []}` }
+	for _, c := range []struct {
+		name, r1, r2, r2status, refuse, named, why, previous string
+	}{
+		{"前の回が壊れた JSON", ok(c1), `{"commit": "` + c2 + `", "findings": [`, "review", "", "T-0001-r2", "", c1},
+		{"前の回の commit が40桁でない", ok(c1), `{"commit": "abc", "findings": []}`, "review", "", "T-0001-r2", "T-0001-r2（commit が40桁・小文字でない）", c1},
+		{"前の回の findings が無いキー", ok(c1), `{"commit": "` + c2 + `"}`, "review", "", "T-0001-r2", "T-0001-r2（findings が無い）", c1},
+		{"前の回に知らないキー", ok(c1), `{"commit": "` + c2 + `", "findings": [], "note": "x"}`, "review", "", "T-0001-r2", "", c1},
+		{"前の回の指摘の line が 0", ok(c1), `{"commit": "` + c2 + `", "findings": [{"severity": "major", "file": "a.go", "line": 0}]}`, "review", "", "T-0001-r2", "", c1},
+		{"前の回が空のファイル", ok(c1), "", "review", "", "T-0001-r2", "", c1},
+		{"前の回の findings.json がフォルダ", ok(c1), "<dir>", "review", "", "T-0001-r2", "", c1},
+		{"前の回の findings.json が行き先の無い symlink", ok(c1), "<dangling>", "review", "", "T-0001-r2", "", c1},
+		{"前の回の findings.json を読む権限が無い", ok(c1), "<noperm>", "review", "", "T-0001-r2", "", c1},
+		{"古い回が壊れた JSON", "{", ok(c2), "review", "", "T-0001-r1", "", c2},
+		{"2つとも読めない", "{", "{", "done", "", "T-0001-r1・T-0001-r2", "", ""},
+		// 読めない findings.json に依らない断りは、理由の1行だけを出す
+		{"動いているレビュアーの断り", "{", "<none>", "doing", "レビュアー T-0001-r2 がまだ動いている", "", "", ""},
+		{"HEAD のレビューがもうあるの断り", "{", "<head>", "review", "のレビューはもうある（T-0001-r2）", "", "", ""},
+		// 今までどおり名指さずに頼める
+		{"前の回の findings.json が無い（結果を残さずに返った）", ok(c1), "<none>", "review", "", "", "", c1},
+		{"前の回のフォルダごと無い", ok(c1), "<nolib>", "review", "", "", "", c1},
+		{"2つとも読める", ok(c1), ok(c2), "review", "", "", "", c2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			r1 := map[string]any{"id": "T-0001-r1", "parent": "T-0001", "status": "done", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
+			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": c.r2status, "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task, r1, r2}))
+			f.write("kanban/log.jsonl", addedBy(t, "terminal:t5", "T-0001-r1", "T-0001-r2"))
+			f.write("kanban/issues/T-0001-r1/library/findings.json", c.r1)
+			lib := filepath.Join(f.root, "kanban/issues/T-0001-r2/library")
+			fp := filepath.Join(lib, "findings.json")
+			switch c.r2 {
+			case "<none>":
+				f.write("kanban/issues/T-0001-r2/brief.md", "x\n")
+				if err := os.MkdirAll(lib, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			case "<nolib>":
+			case "<head>":
+				f.write("kanban/issues/T-0001-r2/library/findings.json", ok(f.head))
+			case "<dir>":
+				if err := os.MkdirAll(fp, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			case "<dangling>":
+				if err := os.MkdirAll(lib, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(lib, "missing.json"), fp); err != nil {
+					t.Fatal(err)
+				}
+			case "<noperm>":
+				if os.Geteuid() == 0 {
+					t.Skip("root は読む権限が無くても読める")
+				}
+				f.write("kanban/issues/T-0001-r2/library/findings.json", ok(c2))
+				if err := os.Chmod(fp, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(fp, 0o644) })
+			default:
+				f.write("kanban/issues/T-0001-r2/library/findings.json", c.r2)
+			}
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader("## Report\n"), &out, &errb)
+			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
+			md, _ := os.ReadFile(filepath.Join(f.root, "reported-T-0001"))
+			_, reported := os.Stat(filepath.Join(f.root, "reported-T-0001"))
+			if c.refuse != "" {
+				if rc != 1 || !strings.Contains(errb.String(), c.refuse) || strings.Contains(errb.String(), "findings.json が読めない") {
+					t.Fatalf("want rc 1 with %q only, got rc=%d err=%q", c.refuse, rc, errb.String())
+				}
+				if reported == nil || string(report) != f.report {
+					t.Fatalf("断ったのに書いた: reported=%v report=%s", reported == nil, report)
+				}
+				return
+			}
+			var r struct {
+				ReviewRequest *struct {
+					Round    int     `json:"round"`
+					Previous *string `json:"previous"`
+				} `json:"review_request"`
+			}
+			if rc != 0 || reported != nil || json.Unmarshal(report, &r) != nil || r.ReviewRequest == nil {
+				t.Fatalf("rc=%d reported=%v err=%q report=%s", rc, reported == nil, errb.String(), report)
+			}
+			prev := ""
+			if r.ReviewRequest.Previous != nil {
+				prev = *r.ReviewRequest.Previous
+			}
+			if r.ReviewRequest.Round != 3 || prev != c.previous {
+				t.Fatalf("round=%d previous=%q, want 3 と %q", r.ReviewRequest.Round, prev, c.previous)
+			}
+			if c.named == "" {
+				if strings.Contains(errb.String(), "findings.json が読めない") || strings.Contains(string(md), "findings.json が読めない") {
+					t.Fatalf("読めない findings.json が無いのに名指した: err=%q md=%q", errb.String(), md)
+				}
+				return
+			}
+			first, _, _ := strings.Cut(c.named, "・")
+			if !strings.Contains(errb.String(), "レビュアーの課題の library/findings.json が読めない: "+first+"（") {
+				t.Fatalf("stderr が読めない findings.json の課題 %s を名指さない: %q", first, errb.String())
+			}
+			for _, id := range strings.Split(c.named, "・") {
+				if !strings.Contains(errb.String(), id+"（") {
+					t.Fatalf("stderr が読めない findings.json の課題 %s を名指さない: %q", id, errb.String())
+				}
+			}
+			if c.why != "" && !strings.Contains(errb.String(), c.why) {
+				t.Fatalf("stderr が理由 %q を書かない: %q", c.why, errb.String())
+			}
+			if !strings.Contains(string(md), "。findings.json が読めない "+c.named+" は数えない") {
+				t.Fatalf("## レビュー依頼 の行が読めない課題 %s を名指さない: %q", c.named, md)
+			}
+		})
+	}
+}
+
 func TestReviewRequestFollowsGateTier(t *testing.T) {
 	cases := []struct {
 		name   string

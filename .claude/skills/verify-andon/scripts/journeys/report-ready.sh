@@ -273,6 +273,58 @@ jq -e --arg u "$(HC_TERMINAL_ID=tc "$kanban" show "$rid" --json | jq -r '.issue.
   '.review_request.round == 3 and .review_request.previous == "0000000000000000000000000000000000000002" and $u == "2099-01-01T00:00:00Z"' "$lib/report.json" >/dev/null \
   && ok "rr-variants: 古い回に kanban set を打って updated が新しくなっても、前回の commit は回の番号の大きい 2 回目のもの" \
   || fail "rr-variants: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない（回の番号でなく updated で選んだ）"
+# 在るのに読めないレビュアーの findings.json は、どの回のものでも、黙って飛ばさず課題を名指して頼む（回の前回と前の回のレビューには
+# 数えない）。頼み直しは断らない: dispatcher は読めない findings.json を結果を残さずに返ったと数え、担当の頼み直しでレビュアーを
+# 起動し直す。読めない形は ReadFindings の誤りの種類ごとに作る（壊れた JSON・形が違う・フォルダ・行き先の無い symlink・読む権限が無い。
+# root は権限が無くても読めるので、root で回すときは読む権限が無い形を飛ばして skip の行を出す）。
+# 無い findings.json（結果を残さずに返ったレビュアー）は今までどおり名指さずに飛ばす
+rid3=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（3 回目）" --parent "$id" --profile codex-review --round 3)
+lib3=$tmp/project/kanban/issues/$rid3/library
+mkdir -p "$lib3"
+HC_TERMINAL_ID=tr "$kanban" start "$rid3" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid3" >/dev/null
+rmd=$tmp/project/kanban/issues/$id/report.md
+for form in 壊れた-JSON 形が違う フォルダ 行き先の無い-symlink 読む権限が無い; do
+  rm -rf "$lib3/findings.json"
+  if [ "$form" = 読む権限が無い ] && [ "$(id -u)" = 0 ]; then echo "skip rr-variants: root は読む権限が無くても読めるので、読む権限が無い形は打たない"; continue; fi
+  case $form in
+    壊れた-JSON) echo '{"commit": "0000000000000000000000000000000000000003", "findings": [' >"$lib3/findings.json" ;;
+    形が違う) echo '{"commit": "abc", "findings": []}' >"$lib3/findings.json" ;;
+    フォルダ) mkdir "$lib3/findings.json" ;;
+    行き先の無い-symlink) ln -s "$lib3/missing.json" "$lib3/findings.json" ;;
+    読む権限が無い) echo '{"commit": "0000000000000000000000000000000000000003", "findings": []}' >"$lib3/findings.json" && chmod 000 "$lib3/findings.json" ;;
+  esac
+  step "rr-variants: 3 回目のレビュアーの findings.json が読めない（$form）まま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+    && grep -q "レビュアーの課題の library/findings.json が読めない: $rid3（" "$tmp/step.out" \
+    && grep -q "findings.json が読めない $rid3 は数えない" "$rmd" \
+    && jq -e '.review_request.round == 4 and .review_request.previous == "0000000000000000000000000000000000000002"' "$lib/report.json" >/dev/null \
+    && ok "rr-variants: 最も新しい回の findings.json が読めない（$form）と、課題を名指して頼み直せる（回は 4、前回は 2 回目の commit）" \
+    || fail "rr-variants: 最も新しい回の findings.json が読めない（$form）のに、課題を名指さないか、頼み直しを断ったか、回か前回が違う"
+done
+# 形が違うときは理由も名指す
+rm -rf "$lib3/findings.json"; echo '{"commit": "abc", "findings": []}' >"$lib3/findings.json"
+step "rr-variants: 3 回目のレビュアーの findings.json の commit が40桁でないまま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  && grep -q "読めない: $rid3（commit が40桁・小文字でない）" "$tmp/step.out" \
+  && ok "rr-variants: 読めない findings.json は、課題とともに読めない理由も名指す" \
+  || fail "rr-variants: 読めない findings.json の理由（commit が40桁・小文字でない）を名指さない"
+# 古い回（1 回目）の findings.json が読めなくても名指す。前回は読める最も新しい回（2 回目）のまま
+rm -rf "$lib3/findings.json"
+cp "$tmp/project/kanban/issues/$rid/library/findings.json" "$tmp/findings.r1"
+echo '{' >"$tmp/project/kanban/issues/$rid/library/findings.json"
+step "rr-variants: 1 回目のレビュアーの findings.json が壊れたまま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  && grep -q "レビュアーの課題の library/findings.json が読めない: $rid（" "$tmp/step.out" \
+  && jq -e '.review_request.round == 4 and .review_request.previous == "0000000000000000000000000000000000000002"' "$lib/report.json" >/dev/null \
+  && ok "rr-variants: 古い回の findings.json が読めなくても、課題を名指して頼み直せる（前回は 2 回目の commit）" \
+  || fail "rr-variants: 古い回の findings.json が読めないのに、課題を名指さないか、頼み直しを断ったか、前回が 2 回目の commit でない"
+cp "$tmp/findings.r1" "$tmp/project/kanban/issues/$rid/library/findings.json"
+# 無い findings.json（結果を残さずに返ったレビュアー）は名指さずに頼める
+step "rr-variants: 3 回目のレビュアーが findings.json を残さずに返ったあと review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  && ! grep -q "findings.json が読めない" "$tmp/step.out" \
+  && jq -e '.review_request.round == 4 and .review_request.previous == "0000000000000000000000000000000000000002"' "$lib/report.json" >/dev/null \
+  && ok "rr-variants: findings.json の無いレビュアーの課題は名指さずに飛ばして頼み直せる（回は 4、前回は 2 回目の commit）" \
+  || fail "rr-variants: findings.json の無いレビュアーの課題を読めないと名指したか、頼み直しを断ったか、回か前回が違う"
+# 当たる場合があることの確かめ: 名指しの文の grep は、名指しのある出力に当たる
+grep -q "findings.json が読めない" <<<"レビュアーの課題の library/findings.json が読めない: x（y）" \
+  || fail "rr-variants: 名指しの文の grep が、名指しのある出力に当たらない"
 
 # rr-paths: 検証の地図を commit に持つ repo の1回目の review-request は、報告の ## Report に足した分岐の数の行と、1 から数までの
 # 分岐ごとの道（地図の細かい機能の名前か、理由つきの「打たない」）の行が無ければ書かずに断り、揃えば頼む。地図は別の worktree に
