@@ -3307,6 +3307,15 @@ EOF
   qj drop '除く行の担当の課題' waived '見送りは無いと判断したが、除く行の 1 件は残した。'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 見送りが無いと言い切らない行が出ない' <<<"$jout" \
     || die "triage: 見送りが無いと言い切らない行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 17。$jrc）: $jout"
+  qj add '除く行の担当の課題' waived '| close | 除く行の表 | 見送り: 除く行の表の見送り |'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 見送りを含む表の行が出た' <<<"$jout" \
+    || die "triage: 見送りを含む表の行を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 18。$jrc）: $jout"
+  qj add '除く行の担当の課題' agents '| close | 除く行の表 | For AGENTS.md: 除く行の表の決まり |'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: For AGENTS.md: を含む表の行が出た' <<<"$jout" \
+    || die "triage: For AGENTS.md: を含む表の行を出す andon で tr-quiet が落ちない（照らす条件 tr-quiet 19。$jrc）: $jout"
+  qj drop '除く行の担当の課題' agents 'For AGENTS.md: 除く行の表の外の決まり'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-quiet: 表の外の For AGENTS.md: の行が出ない' <<<"$jout" \
+    || die "triage: 表の外の For AGENTS.md: の行を落とす andon で tr-quiet が落ちない（照らす条件 tr-quiet 20。$jrc）: $jout"
   ok "verify-andon: 除く行を出す andon と、出すべき行を落とす andon と、除いた行の key の判定を断る andon を真似ると、tr-quiet は ok にならない"
 
   scene

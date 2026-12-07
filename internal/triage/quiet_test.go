@@ -186,6 +186,54 @@ func TestCollectSkipsNoWaivedAndNothingLines(t *testing.T) {
 	}
 }
 
+// 表の行（先頭の空白を除いて | で始まる行）は、「見送」か「For AGENTS.md:」を含んでも項目にならない。前のトリアージの報告の
+// 要約表と、振り返りや調べる課題の表の行が、見送りと For AGENTS.md の項目に拾われていた。表の外の見送りの行とその下の箇条書き、
+// 表の外の For AGENTS.md: の行は今までどおり出る。Next・Remember・オーナーに聞くことの節の表の行は、今までどおり出る。
+func TestCollectSkipsTableRows(t *testing.T) {
+	report := "## Report\n仕分けた。\n\n" +
+		"| decision | 出どころ | 項目（短く） | 閉じ方 | 理由 |\n|---|---|---|---|---|\n" +
+		"| close | A-0001 waived | 見送り: minor tests/x.sh:10 | wont-happen | 起きない |\n" +
+		"| close | A-0002 agents | For AGENTS.md: 表の行の決まり | done | 済み |\n" +
+		"  | close | A-0003 waived | 字下げした表の行の見送り | gone | 対象が無い |\n" +
+		"| p4 | 古い base | design・gate（見送り） | drop |\n" +
+		"- 表のすぐ下の箇条書き\n\n" +
+		"見送り: minor tests/y.sh:3 の書き方\n- 見送りの下の箇条書き\n\n" +
+		"## Next\n| 見送りの表 | Next の節 |\n" +
+		"## Remember\n- 学び\n| 見送りの表 | Remember の節 |\nFor AGENTS.md: 表の外の決まり\n"
+	l := quietKanban(t, []string{
+		doneIssue("T-1", "トリアージ", `, "routine": "triage"`),
+		doneIssue("T-2", "振り返り（直近 7 日の記録から繰り返しを拾う）", ""),
+	}, map[string]string{"T-1": report, "T-2": report})
+	items := collectOK(t, l)
+	// トリアージの課題は、Next の節の行と Report の節の見送りの行を前から出さない（ADR-0071 決めたこと 2）。
+	want := map[string][]string{
+		"T-1": {"agents For AGENTS.md: 表の外の決まり", "remember - 学び", "waived | 見送りの表 | Remember の節 |"},
+		"T-2": {"agents For AGENTS.md: 表の外の決まり", "remember - 学び", "waived - 見送りの下の箇条書き",
+			"waived | 見送りの表 | Next の節 |", "waived | 見送りの表 | Remember の節 |", "waived 見送り: minor tests/y.sh:3 の書き方"},
+	}
+	for id, w := range want {
+		slices.Sort(w)
+		if got := texts(items, id); !slices.Equal(got, w) {
+			t.Errorf("%s の項目:\n got  %q\n want %q", id, got, w)
+		}
+	}
+}
+
+// 表の行は、種類と本文を変えずに印を付ける（key を変えない）。表の行は見送りの続きを始めず、表のすぐ下の箇条書きは見送りにしない。
+func TestReportLinesMarksTableRows(t *testing.T) {
+	body := "## Report\n| a | 見送り |\n- 下\n|For AGENTS.md: b|\n\t| c | 見送った |\n見送り: d\n- 下 2\n"
+	want := []reportLine{
+		{"waived", "| a | 見送り |", true, false},
+		{"agents", "|For AGENTS.md: b|", true, false},
+		{"waived", "\t| c | 見送った |", true, false},
+		{"waived", "見送り: d", false, false},
+		{"waived", "- 下 2", false, false},
+	}
+	if got := noKeeps(reportLines([]byte(body))); !slices.Equal(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
 // 空きの線の数え（Unsorted）は、collect が出さない行を数えない。除かれない項目が 49 件で、除く行が 10 件あるとき 49
 // （ADR-0071 決めたこと 10・受け入れ条件 6）。
 func TestUnsortedSkipsQuietLines(t *testing.T) {
@@ -193,8 +241,8 @@ func TestUnsortedSkipsQuietLines(t *testing.T) {
 	for i := 1; i <= 49; i++ {
 		issues = append(issues, fmt.Sprintf(`{"id": "T-%d", "title": "課題 %d", "status": "todo", "created": "2026-12-01T00:00:00Z"}`, i, i))
 	}
-	// 除く行は 10 件: トリアージの課題の Next 3 件と見送り 1 件、見送りが無いと書いた行とその下の箇条 2 件、
-	// 本文が「無し」だけの行 2 件、レビュアーの子課題の読めない報告 2 件。
+	// 除く行は 12 件: トリアージの課題の Next 3 件と見送り 1 件、見送りが無いと書いた行とその下の箇条 2 件、
+	// 本文が「無し」だけの行 2 件、レビュアーの子課題の読めない報告 2 件、見送りと For AGENTS.md: を含む表の行 2 件。
 	issues = append(issues,
 		doneIssue("T-100", "トリアージ", `, "routine": "triage"`),
 		doneIssue("T-101", "担当の課題", ""),
@@ -202,7 +250,7 @@ func TestUnsortedSkipsQuietLines(t *testing.T) {
 		doneIssue("T-102", "T-101 のレビュー", `, "profile": "codex-review"`))
 	l := quietKanban(t, issues, map[string]string{
 		"T-100": "## Report\n見送り: a\n## Next\n- a\n- b\n- c\n",
-		"T-101": "## Report\n見送りは無い。\n- 下の箇条\n## Next\n- 無し\n## Remember\nなし。\n",
+		"T-101": "## Report\n見送りは無い。\n- 下の箇条\n| a | 見送り |\n| For AGENTS.md: b |\n## Next\n- 無し\n## Remember\nなし。\n",
 	})
 	if got := len(collectOK(t, l)); got != 49 {
 		t.Errorf("collect の項目 %d 件（49 のはず）", got)
@@ -223,8 +271,8 @@ func TestUnsortedSkipsQuietLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inv) != 59 {
-		t.Errorf("apply が照らす項目 %d 件（49 + 除く 10 = 59 のはず）", len(inv))
+	if len(inv) != 61 {
+		t.Errorf("apply が照らす項目 %d 件（49 + 除く 12 = 61 のはず）", len(inv))
 	}
 }
 
@@ -238,7 +286,7 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 		`{"id": "T-9", "title": "トリアージ", "status": "doing", "routine": "triage", "created": "2026-12-01T00:00:00Z"}`,
 	}, map[string]string{
 		"T-1": "## Report\n見送り: a\n## Next\n- 頼み\n",
-		"T-2": "## Report\n見送りは無い。\n- 下の箇条\n## Next\n- 無し\n",
+		"T-2": "## Report\n見送りは無い。\n- 下の箇条\n| close | 見送り: 表 |\n| For AGENTS.md: 表 |\n## Next\n- 無し\n",
 	})
 	// 直す前の collect が出していた key。種類と本文から、今と同じ形で組む。
 	keys := []string{
@@ -246,6 +294,8 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 		itemKey("demo", "T-1", "next", "- 頼み"),
 		itemKey("demo", "T-2", "waived", "見送りは無い。"),
 		itemKey("demo", "T-2", "waived", "- 下の箇条"),
+		itemKey("demo", "T-2", "waived", "| close | 見送り: 表 |"),
+		itemKey("demo", "T-2", "agents", "| For AGENTS.md: 表 |"),
 		itemKey("demo", "T-2", "next", "- 無し"),
 		itemKey("demo", "T-2-r1", "unreadable", "報告が無い・読めない、または見出しが無い"),
 	}

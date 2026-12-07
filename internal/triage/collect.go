@@ -657,9 +657,13 @@ func nothingLine(ln string) bool {
 	return nothingWords[strings.TrimSuffix(body, "。")]
 }
 
+// tableRow は Markdown の表の行（先頭の空白を除いて | で始まる行）か。
+func tableRow(ln string) bool { return strings.HasPrefix(strings.TrimLeft(ln, " \t"), "|") }
+
 // Remember の節の「計画との差:」の行は拾わない（ADR-0030 決めたこと 5 の 2。振り返りと measure は別に読む）。
 // 見送ったものは無いと言う行とその下の箇条書き、本文が「無し」だけの行は、種類と本文を変えずに印を付けて返す
 // （key を変えない。ADR-0071 決めたこと 7）。`## Next`・`## Remember`・オーナーに聞くことの節の見送りの行には印を付けない（決めたこと 5 の細部）。
+// 同じ 3 つの節の外の表の行は、「見送」か「For AGENTS.md:」を含んでも、同じく種類と本文を変えずに印を付ける。表の行は見送りの続きを始めない。
 func reportLines(body []byte) []reportLine {
 	var got []reportLine
 	section, waived, quietRun := "", false, false
@@ -676,9 +680,13 @@ func reportLines(body []byte) []reportLine {
 			continue
 		}
 		kind, quiet := "", false
+		// 表の行は、前のトリアージの報告の要約表や振り返りの表の写しで、見送りの行でも For AGENTS.md の行でもない。
+		table := tableRow(ln) && !keepSection(section) && section != "Next"
 		switch {
 		case strings.Contains(ln, "For AGENTS.md:"):
-			kind = "agents"
+			kind, quiet = "agents", table
+		case table && strings.Contains(ln, "見送"):
+			kind, quiet, waived = "waived", true, false
 		case strings.Contains(ln, "見送"):
 			kind, waived = "waived", true
 			quietRun = !keepSection(section) && section != "Next" && noWaived(ln)
