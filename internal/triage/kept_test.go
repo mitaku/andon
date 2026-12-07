@@ -82,10 +82,9 @@ func TestCollectCountsEarlierKeeps(t *testing.T) {
 	}
 }
 
-// 前のトリアージが Next の先頭に書いた「2 回続けて keep」の行は、次の回に next の項目として出る。その text は行頭の
-// 「- 」を残したまま（skill §3 はそれを除いて見分ける）で、元の項目も自分の key で kept を持ってまた出る（skill §3 は
-// 行を閉じて元の項目の仕分けに任せる）。
-func TestCollectShowsRepeatedKeepLineAndItsOrigin(t *testing.T) {
+// 前のトリアージが Next の先頭に書いた「2 回続けて keep」の行は、トリアージの課題の報告の Next の行なので、次の回の
+// 項目に出ない（ADR-0071 決めたこと 2）。元の項目は自分の key で kept を持ってまた出る。
+func TestCollectSkipsRepeatedKeepLineButShowsItsOrigin(t *testing.T) {
 	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	t.Setenv("PATH", filepath.Join(dir, "nobin"))
@@ -133,12 +132,7 @@ func TestCollectShowsRepeatedKeepLineAndItsOrigin(t *testing.T) {
 	if gotOrigin == nil || gotOrigin.Key != key || gotOrigin.Kept != 1 {
 		t.Errorf("元の項目が key %s と kept 1 で出ない: %+v（%+v）", key, gotOrigin, items)
 	}
-	if gotLine == nil || gotLine.Kind != "next" || gotLine.Kept != 0 {
-		t.Fatalf("「2 回続けて keep」の行が kept の無い next の項目として出ない: %+v（%+v）", gotLine, items)
-	}
-	// skill §3 の見分け方: text は「- 」で始まり、それを除くと「2 回続けて keep」で始まる。行の中に元の key がある
-	if !strings.HasPrefix(gotLine.Text, "- ") || !strings.HasPrefix(strings.TrimPrefix(gotLine.Text, "- "), "2 回続けて keep") ||
-		!strings.Contains(gotLine.Text, key) {
-		t.Errorf("行の text が skill の見分け方に合わない: %q", gotLine.Text)
+	if gotLine != nil {
+		t.Errorf("トリアージの課題の報告の「2 回続けて keep」の行が項目に出た: %+v", gotLine)
 	}
 }

@@ -28,23 +28,23 @@ func TestReportLines(t *testing.T) {
 		"## 人に聞くこと\n" +
 		"- 問い"
 	want := []reportLine{
-		{"waived", "見送り（minor）:"},
-		{"waived", "- a の修正"},
-		{"waived", "* b の修正"},
-		{"next", "- 次"},
-		{"remember", "- 学び\r"},
-		{"agents", "For AGENTS.md: 規則"},
-		{"question", "- 問い"},
+		{"waived", "見送り（minor）:", false, false},
+		{"waived", "- a の修正", false, false},
+		{"waived", "* b の修正", false, false},
+		{"next", "- 次", false, false},
+		{"remember", "- 学び\r", false, false},
+		{"agents", "For AGENTS.md: 規則", false, false},
+		{"question", "- 問い", false, false},
 	}
-	if got := reportLines([]byte(body)); !reflect.DeepEqual(got, want) {
-		t.Errorf("got  %q\nwant %q", got, want)
+	if got := noKeeps(reportLines([]byte(body))); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 	if hasHeading([]byte("見出しなし\n#  二つ目\n")) || !hasHeading([]byte("x\n## a\n")) {
 		t.Error("hasHeading")
 	}
 	// skill が書く新しい見出しも、古い見出しと同じに拾う（ADR-0036 決めたこと 6）
-	if got := reportLines([]byte("## オーナーに聞くこと\n- 新しい問い\n")); !reflect.DeepEqual(got, []reportLine{{"question", "- 新しい問い"}}) {
-		t.Errorf("新しい見出し: got %q", got)
+	if got := noKeeps(reportLines([]byte("## オーナーに聞くこと\n- 新しい問い\n"))); !reflect.DeepEqual(got, []reportLine{{"question", "- 新しい問い", false, false}}) {
+		t.Errorf("新しい見出し: got %+v", got)
 	}
 }
 
@@ -73,12 +73,12 @@ func TestReportLinesSkipsPlanDiff(t *testing.T) {
 		"## Next\n" +
 		"- 計画との差: Next の節では拾う"
 	want := []reportLine{
-		{"remember", "- 学び"},
-		{"remember", "- 学び 2"},
-		{"next", "- 計画との差: Next の節では拾う"},
+		{"remember", "- 学び", false, false},
+		{"remember", "- 学び 2", false, false},
+		{"next", "- 計画との差: Next の節では拾う", false, false},
 	}
-	if got := reportLines([]byte(body)); !reflect.DeepEqual(got, want) {
-		t.Errorf("got  %q\nwant %q", got, want)
+	if got := noKeeps(reportLines([]byte(body))); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 }
 

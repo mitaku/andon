@@ -323,6 +323,90 @@ echo "  | あとの kanban の記録: $([ -n "$orec" ] && jq -c '{items: [.items
   && ok "tr-memory-gone: 飛ばした key を、記録と dry-run の memory_skipped と、要約の「ほかのトリアージが先に仕分けた memory」に残す" \
   || fail "tr-memory-gone: 飛ばした key を記録と dry-run と要約に残さない"
 
+# tr-quiet: 仕分けても何も変わらない 4 種類の行は、andon triage collect が出さない（ADR-0071 決めたこと 2・4・5・6）。
+# 出さない行も apply が照らす一覧には残り、前に集めた key の判定を apply --dry-run は断らない（決めたこと 7）。
+# 本文は印（除く行）を持ち、run を含めない（7 の当たる場合が、偽の andon で同じ本文の項目を足し引きする）
+qf0=$fails
+qt=$("$kanban" add "トリアージ: 除く行を確かめる" --profile claude)
+qw=$("$kanban" add "除く行の担当の課題" --profile claude)
+qr=$("$kanban" add "除く行のレビュー（周回）" --profile codex-review --parent "$qw" --round 1)
+qp=$("$kanban" add "除く行のレビュー（プロファイル）" --profile agy-review)
+qn=$("$kanban" add "除く行の報告の無い担当の課題" --profile claude)
+qa=$("$kanban" add "除く行を当てるトリアージ" --profile claude)
+printf '## Report\n仕分けた（除く行）\n見送り: 除く行のトリアージの見送り\n## Next\n- 除く行のトリアージの頼み\n## Remember\n- 除く行のトリアージの学び\n\n- 見送った項目の学び（除く行）\n' | "$kanban" report "$qt" >/dev/null
+printf '%s\n' '## Report' 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。' '- 除く行の下の箇条' '' \
+  '見送った指摘は 0 件（除く行の重なり）。' '見送りは無いが、除く行の 1 件は次の課題へ見送った。' '見送りは無いと判断したが、除く行の 1 件は残した。' \
+  '## Next' '- 無し' '- 無し（除く行の続き）' '- 除く行の担当の頼み' '見送った指摘は 0 件（除く行の重なり）。' \
+  '## オーナーに聞くこと' '- 見送りは無い（除く行の問いの前）。' '- 除く行の問い' | "$kanban" report "$qw" >/dev/null
+for i in "$qr" "$qp" "$qn" "$qw" "$qt"; do "$kanban" done "$i" >/dev/null; done
+step "tr-quiet: 除く行を持つ報告を置いて andon triage collect を打つ" "$andon" triage collect --limit 1000
+qitems() { jq -c --arg f "$1" '[.items[] | select(.from == $f) | .kind + " " + .text] | sort' "$tmp/step.out" 2>/dev/null; }
+for i in "$qt" "$qw" "$qr" "$qp" "$qn"; do echo "  | $i: $(qitems "$i")"; done
+qhas() { jq -e --arg f "$1" --arg k "$2" --arg t "$3" 'any(.items[]; .from == $f and .kind == $k and .text == $t)' "$tmp/step.out" >/dev/null; }
+qnone() { jq -e --arg f "$1" --arg k "$2" '.items | type == "array" and all(.[]; .from != $f or .kind != $k)' "$tmp/step.out" >/dev/null; }
+qnone "$qt" next || fail "tr-quiet: トリアージの課題の報告の Next の行が出た"
+! qhas "$qt" waived '見送り: 除く行のトリアージの見送り' || fail "tr-quiet: トリアージの課題の報告の見送りの行が出た"
+qhas "$qt" remember '- 除く行のトリアージの学び' || fail "tr-quiet: トリアージの課題の報告の Remember の行が出ない"
+qnone "$qr" unreadable || fail "tr-quiet: id が周回の形のレビュアーの子課題の読めない報告が出た"
+qnone "$qp" unreadable || fail "tr-quiet: プロファイルが -review で終わるレビュアーの子課題の読めない報告が出た"
+qhas "$qn" unreadable '報告が無い・読めない、または見出しが無い' || fail "tr-quiet: 担当の課題の読めない報告が出ない"
+! qhas "$qw" waived 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。' || fail "tr-quiet: 見送りが無いと書いた行が出た"
+qhas "$qw" waived '見送りは無いが、除く行の 1 件は次の課題へ見送った。' || fail "tr-quiet: 別の形の見送りを含む行が出ない"
+! qhas "$qw" waived '- 除く行の下の箇条' || fail "tr-quiet: 見送りが無いと書いた行の下の箇条書きが出た"
+! qhas "$qw" next '- 無し' || fail "tr-quiet: 本文が「無し」だけの行が出た"
+qhas "$qw" next '- 無し（除く行の続き）' || fail "tr-quiet: 「無し」のあとに字が続く行が出ない"
+qhas "$qw" waived '見送った指摘は 0 件（除く行の重なり）。' || fail "tr-quiet: Next の節にもある同じ本文の見送りの行が出ない"
+qhas "$qw" next '- 除く行の担当の頼み' || fail "tr-quiet: 担当の課題の報告の Next の行が出ない"
+qhas "$qt" waived '- 見送った項目の学び（除く行）' || fail "tr-quiet: トリアージの課題の報告の Remember の節の見送りの行が出ない"
+qhas "$qw" waived '- 除く行の問い' || fail "tr-quiet: オーナーに聞くことの節で、見送りが無いと書いた行の下の問いが出ない"
+qhas "$qw" waived '見送りは無いと判断したが、除く行の 1 件は残した。' || fail "tr-quiet: 見送りが無いと言い切らない行が出ない"
+# 前のバージョンの collect が出していた key（<slug>:<出どころ>:<kind>:<本文の sha1>）で、除いた行を閉じる判定を apply --dry-run に渡す
+qslug=$(jq -r '.items[0].key // empty' "$tmp/step.out" | cut -d: -f1)
+qkey() { echo "$qslug:$1:$2:$(printf '%s' "$3" | sha1sum | cut -d' ' -f1)"; }
+qkeys=("$(qkey "$qt" next '- 除く行のトリアージの頼み')" "$(qkey "$qt" waived '見送り: 除く行のトリアージの見送り')"
+  "$(qkey "$qr" unreadable '報告が無い・読めない、または見出しが無い')"
+  "$(qkey "$qw" waived 'レビュー: 1 回。指摘 0 件で、直したものも見送りも無い（除く行）。')" "$(qkey "$qw" next '- 無し')")
+mkdir -p "$(lib "$qa")"
+jq -n '{commits: {}, items: [$ARGS.positional[] | {key: ., kind: (split(":")[2]), from: (split(":")[1]), text: "前のバージョン"}]}' --args "${qkeys[@]}" >"$(lib "$qa")/items.json"
+jq -n '{goal: "検証", collected: "2026-12-06T00:00:00Z", items: [$ARGS.positional[] | {key: ., decision: "close", closing: "done", reason: "済み: 確かめた"}]}' --args "${qkeys[@]}" >"$(lib "$qa")/decisions.json"
+step "tr-quiet: 除いた行の前のバージョンの key を閉じる判定で andon triage apply --dry-run を打つ" "$andon" triage apply "$qa" --dry-run \
+  || fail "tr-quiet: 除いた行の前のバージョンの key の判定を apply --dry-run が断った"
+[ -n "$qslug" ] && [ "$(jq -r '[.items[]?.key] | length' "$tmp/step.out" 2>/dev/null)" = "${#qkeys[@]}" ] \
+  || fail "tr-quiet: apply --dry-run の出力に、除いた行の key の判定が並ばない"
+[ "$fails" = "$qf0" ] && ok "tr-quiet: 4 種類の行を collect が出さず、ほかの行は出し、除いた行の前のバージョンの key の判定を apply --dry-run が受ける"
+
+# tr-idle-quiet: 空きのトリアージを撃つ線の数え（仕分けていない項目）は、collect が出さない 4 種類の行を数えない（ADR-0071 決めたこと 10）。
+# セルの repo の下のプロジェクト qi に、ふつうの項目 50 件（担当の無い todo 49 件とトリアージの課題の Remember 1 行）と、除く行
+# （トリアージの課題の Next 3 行と見送り 1 行・レビュアーの子課題の読めない報告・担当の課題の見送りが無いと書いた行とその下の箇条書きと
+# 本文が「無し」だけの行）を置く。前の回の空きの控え（16 分前・枠が空いていた）を置いて dispatcher を 1 巡回し、撃った回の数えを読む
+ws=${ANDON_WORKSPACE:?}
+git init -q "$ws" && printf 'owner = "owner@example.com"\n' >"$ws/andon.toml" && mkdir -p "$ws/projects/qi" \
+  && echo '{"version": 1, "project": {"title": "Quiet", "prefix": "Q"}, "repos": []}' >"$ws/projects/qi/project.json" \
+  && git -C "$ws" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$ws" commit -qm plant \
+  || fail "tr-idle-quiet: セルの repo のプロジェクト qi を作れない"
+qik() { KANBAN_ROOT=$ws/projects/qi "$kanban" "$@"; }
+qik init --root "$ws/projects/qi" --prefix Q >/dev/null && HC_TERMINAL_ID=tc qik config set chief_of_staff=tc >/dev/null \
+  || fail "tr-idle-quiet: プロジェクト qi の kanban を作れない"
+echo '{"address":"tc","state":"live","status":{"state":"working"},"labels":{"role":"chief-of-staff","project":"qi"}}' >"$tmp/hc/tc.json"
+mkdir -p "$ws/projects/qi/kanban/routines"
+printf 'title: "トリアージ（空きの数え）"\nprofile: sonnet\nbrief: |\n  検証\nschedule: "0 9 * * 1"\nopen: 1\n' >"$ws/projects/qi/kanban/routines/triage.yaml"
+for i in $(seq 1 49); do qik add "数える課題 $i" >/dev/null; done
+qit=$(qik add "トリアージ: 空きの数えの前の回" --profile claude)
+qir=$(qik add "空きの数えのレビュー" --profile codex-review)
+qiw=$(qik add "空きの数えの担当の課題" --profile claude)
+printf '## Report\n見送り: 前の回の見送り\n## Next\n- 頼み 1\n- 頼み 2\n- 頼み 3\n## Remember\n- 前の回の学び\n' | qik report "$qit" >/dev/null
+printf '## Report\n見送りは無い。\n- 下の箇条\n## Next\n- 無し\n' | qik report "$qiw" >/dev/null
+for i in "$qit" "$qir" "$qiw"; do qik done "$i" >/dev/null; done
+qist=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher
+mkdir -p "$qist" && jq -n --arg at "$(date -u -d '-16 min' +%Y-%m-%dT%H:%M:%SZ)" '{idle: {at: $at, free: true}}' >"$qist/qi.json"
+step "tr-idle-quiet: プロジェクト qi の andon triage collect を打つ" env KANBAN_ROOT="$ws/projects/qi" "$andon" triage collect --limit 1000 >/dev/null
+echo "  | collect の項目: $(jq -c '[.items[] | .from + " " + .kind]' "$tmp/step.out" 2>/dev/null)"
+step "tr-idle-quiet: 前の回の空きの控えを置いて dispatcher を 1 巡回す" "$andon" dispatcher run --once --project qi
+qline=$(grep -o '仕分けていない項目 [0-9]* 件' "$tmp/step.out" | sed -n 1p)
+[ "$qline" = '仕分けていない項目 50 件' ] && qik list --all --json | jq -e '[.[] | select(.routine == "triage")] | length == 1' >/dev/null \
+  && ok "tr-idle-quiet: 空きのトリアージを撃つ線の数えは、除く 4 種類の行を数えず、仕分けていない項目 50 件で撃つ" \
+  || fail "tr-idle-quiet: 空きのトリアージを撃った回の数え（${qline:-撃っていない}）が、仕分けていない項目 50 件でない"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"
