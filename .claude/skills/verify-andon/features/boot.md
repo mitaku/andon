@@ -30,7 +30,7 @@
 - `bt-agy` 当てたあと、boot が書いた agy の設定（`~/.gemini/antigravity-cli/settings.json`）の `permissions.deny` が、当てたパッケージの `agy-settings.json` の deny を全部持ち、`trustedWorkspaces` がセルの repo の根を持つ。`~/.gemini/AGENTS.md` が `~/.codex/AGENTS.md` と同じ中身。前からあるほかのキー・フォルダ・規則が残る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/agy.go`、`internal/boot/boot.go`、`internal/boot/trust.go`、`internal/agy/agy.go`、`package/agy-settings.json`
   - 手で読む: セルの HOME の agy の設定を読むだけで、道は持たない。手順は動かし方の「agy の設定を読む」。
-- `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持ち、env の `DISABLE_TELEMETRY` と `DISABLE_ERROR_REPORTING` が `"1"` で Claude Code の利用の統計とエラー報告の送信を止める。見る道: 検証の担当だけ。
+- `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ。env の `DISABLE_TELEMETRY` と `DISABLE_ERROR_REPORTING` が `"1"` で Claude Code の利用の統計とエラー報告の送信を止める。見る道: 検証の担当だけ。
   - 見るファイル: `package/settings.json`
   - 照らす条件 1: 地図の「hook が `/opt/andon/hooks` を指し」。hook が当てたパッケージの hooks の外を指せば拒む
   - 照らす条件 2: 地図の「deny が当てたパッケージの `settings.json` と同じ」。当てた deny がパッケージの deny と違えば拒む
