@@ -885,6 +885,37 @@ bs_check() {
 rs_case boot bt-brief-skill "git grep -n -F -e '感じた''こと'" bs_check \
   's/ origin\/main / /' 's/ -- \.claude\/skills\/verify-andon$/ -- .claude\/skills\/verify-andon\/features/'
 
+# bt-host-install: 出所は結果の写し（.andon/host-install.txt）の行頭の「時刻:」「package の commit:」「入れ替えた /」の行。
+#   数の行（「数: …、入れ替えた 1、…」）や、ほかの行の中の「時刻:」は出所でない。写しが無い・空・前の回の写しなら未確認にする
+# hx_try <結果の写しの中身（無ければ写しを置かない）> <控えた時刻>: 一時の置き場に写しを置き、段の置き場と控えた時刻を差し替えて打ち、出力を出す
+hx_try() {
+  local d step
+  d=$(rs_dir)
+  if [ -n "$1" ]; then printf '%s\n' "$1" >"$d/host-install.txt"; fi
+  step=${RS_STEP//\/workspace\/.andon\/host-install.txt/$d\/host-install.txt}
+  step=${step//"'<打つ前に控えた時刻>'"/"'$2'"}
+  [ "$step" != "$RS_STEP" ] || echo "hx_try: 段の置き場か控えた時刻の印を差し替えられない"
+  bash -c "$step" 2>&1 || true
+}
+# hx_check: 読む段（RS_STEP）を当たる場合で打ち、誤りを1行ずつ出す
+hx_check() {
+  local o c what body since=2026-12-08T12:00:00Z
+  local head=$'# bin/bootstrap host-install の結果\n時刻: 2026-12-08T13:00:00Z\npackage の commit: 0123456789abcdef0123456789abcdef01234567\nrebuild から: いいえ'
+  o=$(hx_try "$head"$'\n数: 置いた 0、入れ替えた 1、同じ 0、残した 0、戻した 0\n入れ替えた /h/.config/herdr-app/mods/inbox' "$since")
+  grep -qE '^ok   bt-host-install: 入れ替えた [0-9]+$' <<<"$o" || echo "bt-host-install: 読む段が、この回の時刻・commit・入れ替えたの行を持つ写しで ok を出さない（段の読み方が壊れている）: $o"
+  for c in "数の行と理由|$head"$'\n数: 置いた 0、入れ替えた 1、同じ 0、残した 1、戻した 0\n残した /h/x（入れ替えたあとに手が入った）' \
+    "前の回の時刻の行のあとのほかの行の時刻|"$'# x\n時刻: 2026-12-01T00:00:00Z\npackage の commit: 0123456789abcdef0123456789abcdef01234567\n入れ替えた /h/x\n前の回の時刻: 2099-01-01T00:00:00Z' \
+    "commit の行の無い写し|"$'時刻: 2026-12-08T13:00:00Z\n入れ替えた /h/x\n残した /h/y（package の commit: 0123456789abcdef0123456789abcdef01234567）' \
+    "写しが無い（読めない）|" "空の写し|"$'\n'; do
+    what=${c%%|*} body=${c#*|}
+    o=$(hx_try "$body" "$since")
+    if grep -q '^ok ' <<<"$o"; then echo "bt-host-install: 読む段が、$what の入力でも ok を出す（値を出所の行頭から切り出して読む。features/README.md の「手作業の手順の書き方」）: $o"; fi
+  done
+}
+# 崩す式: 入れ替えたの行を行頭で照らさない（数の行も数える）・時刻の行を行頭で照らさない（ほかの行の時刻を読む）
+rs_case boot bt-host-install "since='<打つ前に控えた時刻>'" hx_check \
+  's|/^入れ替えた \\//|/入れ替えた/|' 's|/^時刻: /{|/時刻: /{|'
+
 # 説明の行の文で動いたと決める文を落とす。同じ箇条（字下げした続きと空行のあとの続きを含む）で、説明の行（定義の行・細かい機能の行・
 #   名前の行など）を読む文より後か同じ文に、動いたの判定（動いた・ok と書く など）があれば拾う（間に文を挟んでも拾う）。
 #   説明の行を読まない・使わないと言う文は、読む文に数えない。読む文は、説明の行の中身を読む言い方（を読む・の文・が…と書いて など）の文だけで、

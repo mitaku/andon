@@ -237,7 +237,8 @@ rebuild_from() {
   tag=andon:local-${rev:0:12}
   case "$rev" in *-dirty) tag=$tag-dirty ;; esac
   echo "[$project] $co（commit: $rev）から $tag を焼く"
-  if [ -n "$ct" ]; then
+  # 時刻を受けない前のバージョンの build.sh（引数は 3 つまで）には渡さない（rebuild --from で前のバージョンへ戻せるように）
+  if [ -n "$ct" ] && grep -q 'ANDON_COMMIT_TIME' "$co/image/build.sh"; then
     run bash "$co/image/build.sh" "$co" "$tag" "$rev" "$ct"
   else
     run bash "$co/image/build.sh" "$co" "$tag" "$rev"
@@ -317,7 +318,7 @@ is_wsl() {
 #   parts/<置き先の絶対パス>/placed  置いたセル（cell=）・package の commit（commit=）・その時刻（time=。UNIX 時刻の秒）
 #   cells/<セルの repo の根>/places  覚えた App と plugin の置き場（1 行 1 つ。手で直してよい）
 #   backup/<打った時刻>.<6 字>/<置き先の絶対パス>  入れ替える前のもの（host-install は消さない）
-hi_replace=0 hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
+hi_replace=0 hi_lock='' hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
 hi_placed=0 hi_swapped=0 hi_same=0 hi_kept=0 hi_reverted=0
 hi_results=() hi_unchecked=()
 
@@ -348,19 +349,23 @@ same() {
   return 0
 }
 
-# newer <控えの placed>: 控えの部品を、この package で入れ替えてよいか。同じセルが置いたものは新しい古いによらずよい。
-# 別のセルが置いたものは、この package の commit の時刻が控えより新しいときだけ。時刻の無いものはいちばん古いと読む
+# newer <控えの placed>: 控えの部品を、この package で入れ替えてよいか（0 はよい、1 は新しいバージョンのセルが置いた、
+# 2 は控えが無いか読めない）。同じセルが置いたものは新しい古いによらずよい。別のセルが置いたものは、この package の
+# commit の時刻が控えより新しいときだけ。時刻の無いものはいちばん古いと読む。控えを読めないときは、誰が置いたか分からないので入れ替えない
 newer() {
   local line cell='' t=''
-  if [ -f "$1" ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
-      case $line in
-        cell=*) cell=${line#cell=} ;;
-        time=*) t=${line#time=} ;;
-      esac
-    done <"$1"
+  if [ ! -f "$1" ] || [ ! -r "$1" ]; then return 2; fi
+  # 読む途中で落ちたら（読めない）、読めた所までで決めない
+  if ! { while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      cell=*) cell=${line#cell=} ;;
+      time=*) t=${line#time=} ;;
+    esac
+  done <"$1"; } 2>/dev/null; then
+    return 2
   fi
-  hi_who=${cell:-分からない}
+  if [ -z "$cell" ]; then return 2; fi
+  hi_who=$cell
   if [ -n "$cell" ] && [ "$cell" = "$hi_cell" ]; then return 0; fi
   case "$t" in '' | *[!0-9]*) t=-1 ;; esac
   if [ -z "$hi_time" ]; then return 1; fi
@@ -388,8 +393,10 @@ keep() {
 # remember <新しい中身> <置き先>: 置いたときの写しと、置いたセル・package の commit とその時刻を控える
 remember() {
   local rec=$hi_state/parts$2
-  if ! { mkdir -p "$rec" && rm -rf "$rec/copy.new" && cp -R "$1" "$rec/copy.new" && rm -rf "$rec/copy" && mv "$rec/copy.new" "$rec/copy" &&
-    printf 'cell=%s\ncommit=%s\ntime=%s\n' "$hi_cell" "$hi_commit" "$hi_time" >"$rec/placed.new" && mv "$rec/placed.new" "$rec/placed"; }; then
+  # 控え（placed）を先に、写しを後に書く。途中で落ちても、写しが無い（次は残す）か古い写しと違う（次は残す）の安全な側に倒れる
+  if ! { mkdir -p "$rec" && rm -rf "$rec/copy" &&
+    printf 'cell=%s\ncommit=%s\ntime=%s\n' "$hi_cell" "$hi_commit" "$hi_time" >"$rec/placed.new" && mv "$rec/placed.new" "$rec/placed" &&
+    rm -rf "$rec/copy.new" && cp -R "$1" "$rec/copy.new" && mv "$rec/copy.new" "$rec/copy"; }; then
     echo "! $2 の写しを $rec に残せなかった（次に打つとき、手が入ったか分からないので残す）"
   fi
 }
@@ -428,8 +435,13 @@ put() {
       keep "$to" "置いてから手が入っている（残した。入れ替えるなら host-install --replace）"
       return 0
     fi
-    if ! newer "$rec/placed"; then
+    if newer "$rec/placed"; then
+      :
+    elif [ "$?" = 1 ]; then
       keep "$to" "新しいバージョンのセル（$hi_who）が置いたものなので触らない"
+      return 0
+    else
+      keep "$to" "置いたときの控え（$rec/placed）が無いか読めない（誰が置いたか分からないので残した。入れ替えるなら host-install --replace）"
       return 0
     fi
   fi
@@ -521,6 +533,37 @@ put() {
   result 入れ替えた "$to"
 }
 
+# host_lock: 同じ手元で host-install を 2 本同時に走らせない（比べてから入れ替えるまでと、写しと控えの書き込みを 1 本ずつにする）。
+# 鍵は状態の置き場の lock フォルダ（mkdir は在れば失敗する）。中の pid が生きていなければ、落ちた回の残りとして取り直す。
+# 待つのは ANDON_HOST_LOCK_WAIT 秒（既定 600）まで
+host_lock() {
+  local lock=$hi_state/lock waited=0 limit=${ANDON_HOST_LOCK_WAIT:-600} pid
+  case "$limit" in '' | *[!0-9]*) limit=600 ;; esac
+  mkdir -p "$hi_state" || die "状態の置き場 $hi_state を作れない"
+  while ! mkdir "$lock" 2>/dev/null; do
+    pid=''
+    if [ -f "$lock/pid" ]; then IFS= read -r pid <"$lock/pid" || pid=''; fi
+    case "$pid" in
+      '' | *[!0-9]*) ;;
+      *)
+        if ! kill -0 "$pid" 2>/dev/null; then
+          echo "! 前に落ちた host-install（pid $pid）の鍵 $lock を外す"
+          rm -rf "$lock"
+          continue
+        fi
+        ;;
+    esac
+    if [ "$waited" -ge "$limit" ]; then
+      die "別の host-install（pid ${pid:-分からない}）が動いている。終わってから打ち直す（鍵 $lock。その host-install がもう無いなら、鍵のフォルダを消す）"
+    fi
+    if [ "$waited" = 0 ]; then echo "別の host-install（pid ${pid:-分からない}）が終わるのを待つ（鍵 $lock）"; fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "$$" >"$lock/pid"
+  hi_lock=$lock
+}
+
 # recorded <鍵>: このセルの覚えた置き場（cells/<根>/places の 鍵=値 の最後の行）。無ければ空
 recorded() {
   local line v=''
@@ -590,7 +633,7 @@ host_install() {
   local bin=${ANDON_HOST_BIN:-$HOME/.local/bin}
   local src
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'rm -rf "$tmp"; if [ -n "$hi_lock" ]; then rm -rf "$hi_lock"; fi' EXIT
   if [ -n "${ANDON_IMAGE_ROOT:-}" ]; then
     src=$ANDON_IMAGE_ROOT/opt/andon/host # 偽のイメージは読むだけ（--dry-run でも中身を見て比べられる）
     vjson=$ANDON_IMAGE_ROOT/opt/andon/version.json
@@ -623,6 +666,7 @@ host_install() {
   echo "App の置き場: $app_home（$app_from）"
   if [ -n "$deck" ]; then echo "Stream Deck の plugin の置き場: $deck（$deck_from）"; fi
   if [ "$dry" = 0 ]; then
+    host_lock
     # このセルが使った置き場を覚える（環境変数で渡せば書き換わる）。この控えがあることが、このセルで host-install を打った印
     local places=$hi_state/cells$hi_cell/places
     if ! {

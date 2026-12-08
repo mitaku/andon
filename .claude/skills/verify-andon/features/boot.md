@@ -100,11 +100,14 @@
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。
   - その 1 行を打ったあと: `grep -x 'entry=[0-9]*' bin/bootstrap` が番号を出し、`bin/bootstrap rebuild` が作り直す。`cmp .andon/bootstrap <(docker run --rm andon-<slug>:local cat /opt/andon/host/bootstrap)` が何も出さない。そのあとの `bin/bootstrap host-install` で mod `waiting` が置かれる。
 - **手元の部品の入れ替えを見る（`bt-host-install`）。** ホストで動き、オーナーの手元の App と Stream Deck に置くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
-  - 打つ前に、セルの repo で `date -u +%Y-%m-%dT%H:%M:%SZ` を打って時刻を控える。手を入れて残したい部品があれば、1 つ選んで中身を控える（例 `cp <App の設定フォルダ>/layouts/andon.json "${TMPDIR:-/tmp}/layout-before.json"`）。
-  - `bin/bootstrap host-install` を打つ。終了コードが 0 でなければ、出た理由の 1 行を写して未確認と書く。出力に `App の置き場: <置き場>（…）` の行が無ければ、置き場を読めなかったので未確認と書く。
-  - 出力の最後のほうに `置いた N、入れ替えた M、同じ S、残した K、戻した R` の 1 行が出る。入れ替えた部品ごとに `~ <置き先>（入れ替えた）` の行と、`退避先: <フォルダ>` の 1 行が出る。`ls "<退避先>/<置き先>"` が前の中身を出せば、退避した。退避先の行が無いのに入れ替えたの数が 0 でなければ FAIL と書く。
-  - 控えた部品は、`cmp` が何も出さず、出力にその置き先の `! <置き先> は置いてから手が入っている（残した。…）` の行が出れば、残した。
-  - セルの中で `cat /workspace/.andon/host-install.txt` を打つ。終了コードが 0 でないか出力が空なら未確認と書く。`時刻:` の行が控えた時刻より前なら、この回の結果でない（前の回の写しが残っている）ので未確認と書く。`package の commit:` の行が、ホストで打った `docker run --rm andon-<slug>:local cat /opt/andon/version.json` の `commit` と同じで、部品ごとの行が出力の行と合えば動いた。
+  - 打つ前に、ホストで `date -u +%Y-%m-%dT%H:%M:%SZ` を打って時刻を控える。
+  - `bin/bootstrap host-install` を打つ。終了コードが 0 でなければ、出た理由の 1 行を写して未確認と書く。出力に `App の置き場:` で始まる行が無ければ、置き場を決められなかったので未確認と書く。
+  - 入れ替えた部品ごとに `~ <置き先>（入れ替えた）` の行が出て、`退避先:` で始まる 1 行が出る。`ls -A` にその行のフォルダと置き先をつないだパスを渡して、前の中身が出れば退避した。入れ替えた行があるのに退避先の行が無ければ FAIL と書く。手を入れていた部品は、`! <置き先> は置いてから手が入っている（残した。…）` の行が出る。
+  - セルの中で次を打つ。控えた時刻を `since` に入れる。結果の写しの `時刻:` の行がその時刻より前（前の回の写しが残っている）か、写しが無い・空・読めないときは、`未確認` の行を出して 1 で終わる。`ok   bt-host-install` の行が出て 0 で終われば、この回の結果に、image の package の commit と、入れ替えたの行がある。
+  ```bash
+  since='<打つ前に控えた時刻>'
+  awk -v since="$since" '/^時刻: /{t=$0; sub(/^時刻: /, "", t)} /^package の commit: /{s=$0; sub(/^package の commit: /, "", s); if (s ~ /^[0-9a-f]+$/ && length(s) == 40) c=1} /^入れ替えた \//{n++} END{if (t != "" && t >= since && c && n > 0) print "ok   bt-host-install: 入れ替えた " n; else {print "未確認 bt-host-install: 時刻 " t; exit 1}}' /workspace/.andon/host-install.txt
+  ```
 - **agy の image と置き場を見る（`bt-agy-image`）。** image と compose は `image/apply-main.sh` では変わらず、セルを作り直して初めて効くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。
   - 作り直したあと、セルのシェルで: `agy --version` が `image/aqua/aqua.yaml` の `google-antigravity/antigravity-cli@` のバージョンだけを出す。`echo "$AGY_CLI_DISABLE_AUTO_UPDATE"` が `true` を出す。ssh のセッション（Herdr App の端末か `ssh <セル>`）でも同じ。`stat -c %U:%a ~/.gemini ~/.config/antigravity` が `andon:` で始まり、`~/.config/antigravity` は `700`。`grep -E ' /opt/andon-home/(\.gemini|\.config/antigravity) ' /proc/self/mountinfo` が 2 行出す。
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
