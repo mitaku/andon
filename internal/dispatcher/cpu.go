@@ -453,9 +453,9 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 	return out
 }
 
-// cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、旗（- で始まる）とそのすぐ後の語
-// （旗の値でありうる）と値の組（= を含む）を飛ばし、パスや短い語の形（argShape）を 2 つまで。
-// それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。
+// cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、頭から旗（- で始まる）か
+// 値の組（= を含む）の手前までのうち、パスや短い語の形（argShape）を 2 つまで。旗が値を取るかは見分けられないので、
+// 旗・値の組・それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。
 func cmdOf(pid int) (string, []string) {
 	dir := filepath.Join(cpuProcRoot, strconv.Itoa(pid))
 	b, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
@@ -466,23 +466,8 @@ func cmdOf(pid int) (string, []string) {
 	}
 	cmd := safeWord(filepath.Base(argv[0]))
 	var args []string
-	skip := false
 	for _, a := range argv[1:] {
-		if len(args) == 2 {
-			break
-		}
-		if skip {
-			skip = false
-			continue
-		}
-		if strings.HasPrefix(a, "-") {
-			skip = !strings.Contains(a, "=") && a != "--"
-			continue
-		}
-		if strings.Contains(a, "=") {
-			continue
-		}
-		if !argShape(a) {
+		if len(args) == 2 || strings.HasPrefix(a, "-") || strings.Contains(a, "=") || !argShape(a) {
 			break
 		}
 		args = append(args, a)
