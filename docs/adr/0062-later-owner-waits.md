@@ -9,7 +9,7 @@
 
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
-| 1 | 範囲は、3 種のオーナー待ちの灯し方、問いを置く口の線、今ある分の移し方までにする | この ADR | まだ実装していない |
+| 1 | 範囲は、3 種のオーナー待ちの灯し方、問いを置く口の線、今ある分の移し方までにする | この ADR | 生きている |
 | 2 | 灯りの 5 種は変えず、オーナー待ちを「呼んでいる」と「置いてある」に分け、行燈は呼んでいるものだけで灯す | `package/host/inbox/main.js`・`package/host/waiting/main.js`・`internal/digest/render.go`・`internal/waiting/waiting.go` | 生きている |
 | 3 | 置いておけるのは、担当が動かしていない課題の判断と手作業で、Chief of Staff が印 `later` を書いたものにする | `internal/waiting/waiting.go`・`internal/ledger/ledger.go`・`docs/contract.md` §2 | 生きている |
 | 4 | 印があっても、日付が来たか、置いておけない課題を後ろで止めていれば呼ぶ | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 生きている |
@@ -23,7 +23,7 @@
 | 12 | Chief of Staff は、置いてあるオーナー待ちを返事で聞かず、オーナーの一言で印を付け外す | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/start.md` | 生きている |
 | 13 | トリアージが拾う Andon の skill とパッケージの直しは、オーナーへの問いにせず、直す課題に切るか「1 件目」で閉じる | `package/skills/triage/SKILL.md`・`internal/triage/decisions.go`・`package/skills/chief-of-staff/playbooks/triage.md` | 生きている |
 | 14 | オーナーの決定を覆す直しと、種類を決めきれない判断と、文書の開いている問いは、問いのまま置く | `package/skills/triage/SKILL.md` | 生きている |
-| 15 | 今あるオーナー待ちは、Chief of Staff が仕分けの一覧を作り、オーナーの go を 1 回もらって当てる | この ADR | まだ実装していない |
+| 15 | 今あるオーナー待ちは、Chief of Staff が仕分けの一覧を作り、オーナーの go を 1 回もらって当てる | この ADR | 役目を終えた（今あるオーナー待ちに置いておく印を当てた） |
 | 16 | セルの外へ届く通知を足すときは、行燈と同じ線で絞る。リモートコントロールは次のテーマにする | この ADR | 生きている |
 | 17 | 印を付け外すのは Chief of Staff だけにし、ペインのボタンと、段の多い優先度と、日付で必ず戻す決まりは作らない | この ADR | 生きている |
 

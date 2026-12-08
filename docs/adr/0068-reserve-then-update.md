@@ -25,7 +25,7 @@
 | 14 | 担当の skill と Chief of Staff の手引きを、取り込みに合わせて直す | `package/skills/worker/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
 | 15 | 積んだ課題の載せ替えは、ADR-0067 決めたこと 13 のとおり担当の口のままにする | `internal/issue/restack.go` | 生きている |
 | 16 | 実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する | この ADR | 役目を終えた（2026-11-30 に捨てる前提の repo で実測し、設計が頼る 4 点が成り立った） |
-| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | まだ実装していない（2026-12-04 に読んだ main の ruleset は、base の最新も印 andon/gate も求めていない） |
+| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | 役目を終えた（2026-12-08 に ruleset を切り替えた。auto-merge は切っていない） |
 | 18 | 課題の一生のモデルに、予約と取り込みの動き 6 つと規則 3 本を足す | `model/IssueLife.tla`・`model/IssueRules.tla` | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

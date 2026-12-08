@@ -10,7 +10,7 @@
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
 | 1 | 範囲はレビュアーだけ。プロジェクトごとに選び、Codex も agy も必須にしない | この ADR | 生きている |
-| 2 | agy の認証は Google アカウントのサインインだけにする | この ADR | まだ実装していない（資格情報の置き場は、決めたこと 23 が改めた） |
+| 2 | agy の認証は Google アカウントのサインインだけにする | `docs/operate.md` | 生きている（資格情報の置き場は、決めたこと 23 が改めた） |
 | 3 | 3 つ目のブランドは `agy`、プロファイルは `agy-review` にする | `internal/ledger/ledger.go`・`package/templates/agy-review.md` | 生きている |
 | 4 | agy のレビュアーは Gemini のモデルに固定し、起動の直前に起動行を照らす | `internal/agy/agy.go` | 生きている（照らす形は、決めたこと 27 が改めた） |
 | 5 | `agy-review` のモデルは Gemini 4 Neon、effort は上から 2 番目（`high`）にする | `package/templates/agy-review.md` | 生きている |
@@ -26,12 +26,12 @@
 | 15 | 指示は boot が agy の置き場に作り、skill は起動の文で読ませる | `internal/boot/agy.go`・`package/templates/agy-review.md` | 生きている（上限を超えたときの扱いは、決めたこと 30 が改めた） |
 | 16 | 見張りの流れは変えず、画面の文の見分けにハーネスを渡す | `internal/dispatcher/pickup.go`・`internal/ledger/ledger.go` | 生きている |
 | 17 | agy のレビュアーも続きから起動し、会話の id はフォルダから引く | `internal/issue/resume.go` | 生きている（引く先は、決めたこと 29 が改めた） |
-| 18 | agy のトークンとトレースは、最初のバージョンでは取らない | この ADR | まだ実装していない |
+| 18 | agy のトークンとトレースは、最初のバージョンでは取らない | `internal/ledger/ledger.go` | 生きている |
 | 19 | 約束の値に `agy-review` と `agy` を足す | `schema/issue-keys.schema.json`・`schema/launch.schema.json`・`docs/contract.md` | 生きている |
 | 20 | README・運用の文書・skill の文を、選べる形に書き直す | `README.ja.md`・`docs/operate.md`・`docs/image.md`・`docs/dispatcher.md` | 生きている（skill の選び方の文・dispatcher.md §2.8・reviewer.yaml は切る案 1 で、README・運用の文書・image.md・design.md §2.7・dispatcher.md §2.3 と §2.4 は切る案 4 で直した。直す文の一部は決めたこと 31 が改め、葉は決めたこと 24 がやめた） |
 | 21 | 実装の前にセルの本物で測り、通らなければこのテーマに戻す | この ADR | 役目を終えた（2026-12-02 に測り終えた。結果は「測って分かった事実」、決め直しは決めたこと 22〜32） |
 | 22 | 測った結果で崩れた所だけを直し、範囲と名前と規則と価値の仮説は変えない | この ADR | 生きている |
-| 23 | 認証の形は変えず、資格情報は agy が置くファイルのままにして、keyring を用意しない | この ADR | まだ実装していない |
+| 23 | 認証の形は変えず、資格情報は agy が置くファイルのままにして、keyring を用意しない | `package/compose.yaml` | 生きている |
 | 24 | 葉は作らず、agy に渡す変数は起動行に書き、自動更新を止める変数は image にも置く | `package/templates/agy-review.md`・`image/Dockerfile`・`image/sshd_config.d/andon.conf` | 生きている |
 | 25 | agy の 2 つの置き場を volume にし、D-Bus と keyring の道具は image に入れない | `package/compose.yaml`・`internal/boot/owners.go`・`image/Dockerfile` | 生きている |
 | 26 | image に入れる agy は、測った 1.5.21 に固定する | `image/aqua/aqua.yaml` | 生きている（バージョンを上げるときに測り直すものの一覧は、image.md に書く。決めたこと 31） |

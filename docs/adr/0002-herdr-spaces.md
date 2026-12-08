@@ -25,7 +25,7 @@
 | 15 | 名前は同梱の App の mod が端末のラベルから付ける | `package/host/andon/main.js` | 生きている |
 | 16 | Space と tab の名前の規則（`CoS`・`CE <id> <タイトル>`・`<id> <タイトル>`）を決める | `package/host/andon/main.js` | 生きている（作業側の Space 名は ADR-0003 が替えた） |
 | 17 | オーナーに端末を指す言い方を「Space 名 / tab 名」にする | `internal/chiefofstaff/chiefofstaff.go` | 生きている |
-| 18 | Chief of Staff と Chief Engineer のアイコンを役ごとに変える | この ADR | まだ実装していない（App の tab のアイコンを決める `programs.json` の項目が repo に無い） |
+| 18 | Chief of Staff と Chief Engineer のアイコンを役ごとに変える | `package/host/inbox/main.js` | 生きている（アイコンは programs.json の項目でなく、inbox の mod が描く） |
 | 19 | `--on <machine>` の同じラベルは、作業側を別マシンに出す課題へ回す | `internal/issue/start.go` | まだ実装していない（machine 付きの課題はまだ起動せずに止まる） |
 | 20 | mod の置き場は `HERDR_APP_HOME` から順に選ぶ | `init/bin/bootstrap` | 生きている |
 | 21 | 伝令を App に出す置き場を kanban の数で決める | この ADR | 覆された → この ADR の 22 |

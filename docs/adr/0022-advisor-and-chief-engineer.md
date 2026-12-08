@@ -14,7 +14,7 @@
 | 3 | 入れ方は Chief of Staff のプロファイルの起動行に `--advisor fable` を足す | `package/templates/chief-of-staff.md` | 生きている |
 | 4 | skill に、振り分けに迷うときと 2 回差し戻すときは advisor に相談する、の 1 行を足す | `package/skills/chief-of-staff/playbooks/cut.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 生きている |
 | 5 | 効いたかは、オーナーの目視で 2026-11-27 に見る | この ADR | まだ実装していない |
-| 6 | 試験運用として入れ、見る日に続ける・止める・広げるを決める | `docs/design.md` | まだ実装していない |
+| 6 | 試験運用として入れ、見る日に続ける・止める・広げるを決める | `docs/design.md` | 生きている（試験運用として入れた。見る日に続けるかを決めた記録はまだ無い） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

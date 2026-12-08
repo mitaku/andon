@@ -11,7 +11,7 @@
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
 | 1 | 範囲は、担当の PR と、Chief of Staff が止めた PR | この ADR | 生きている |
-| 2 | `andon/gate` を main の必須の check にする。印は 1 つのまま | この ADR | まだ実装していない |
+| 2 | `andon/gate` を main の必須の check にする。印は 1 つのまま | `docs/operate.md`・`docs/contract.md` §7 | 生きている（2026-12-08 に main の ruleset の必須の check にした） |
 | 3 | 通したときとオーナー待ちは緑、差し戻しは赤、止めている間は黄、判定の前は印を書かない | `docs/contract.md` §7・`internal/gate/mark.go` | 生きている |
 | 4 | gate は、オーナーがマージする変更かどうかを、検査とレビューのあとに見る | `docs/contract.md` §7・`internal/gate/decide.go` | 生きている |
 | 5 | dispatcher は、PR を読むたびに印をあるべき形に揃える | `docs/contract.md` §7・`docs/dispatcher.md` §2.7・`internal/issue/settle.go` | 生きている |
@@ -23,9 +23,9 @@
 | 11 | オーナー待ちの一覧は、止めた PR をマージの依頼に出さず、止めている問いの後ろに数える | `docs/contract.md` §25・`internal/waiting/waiting.go` | 生きている |
 | 12 | dispatcher のマージが必須の check で断られたら、次の巡で打ち直す | `docs/dispatcher.md` §5・`internal/issue/merge.go` | 生きている |
 | 13 | gate は、衝突を `mergeable` の欄でも読む | `docs/contract.md` §7・`internal/gate/gate.go` | 生きている |
-| 14 | 抜け道は作らない。ruleset の越えてよい相手は空のままにする | この ADR | まだ実装していない |
+| 14 | 抜け道は作らない。ruleset の越えてよい相手は空のままにする | `docs/operate.md` | 生きている |
 | 15 | repo の GitHub の auto-merge を切る | この ADR | 覆された → ADR-0068（auto-merge は有効のままにし、判定の前の予約は gate と dispatcher が外す） |
-| 16 | 切り替えは、実装を当て、印が揃ったのを確かめてから、オーナーが設定を変える | この ADR | まだ実装していない。切り替えの手のうち auto-merge を切る手は、覆された → ADR-0068 |
+| 16 | 切り替えは、実装を当て、印が揃ったのを確かめてから、オーナーが設定を変える | この ADR | 役目を終えた（2026-12-08 に切り替えた）。切り替えの手のうち auto-merge を切る手は、覆された → ADR-0068 |
 | 17 | モデルに、印と止めの状態と、規則を 3 本足す | `model/IssueLife.tla`・`model/IssueRules.tla`・`model/README.md` | 生きている |
 | 18 | 印の決まりの正は `docs/contract.md`。設定と外し方は `docs/operate.md` に書く | `docs/contract.md` §7・`docs/operate.md` §10 | 生きている。auto-merge を切る手順は、覆された → ADR-0068。外すときと戻すときは base の最新と一緒にする（ADR-0073 決めたこと 3） |
 
