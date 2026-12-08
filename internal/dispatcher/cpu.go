@@ -511,7 +511,7 @@ func pruneCPU(dir string, at time.Time) {
 			continue
 		}
 		if day < cut {
-			_ = os.Remove(filepath.Join(dir, e.Name())) //nolint:errcheck // 消せなければ次の記録で消し直す
+			_ = os.Remove(filepath.Join(dir, e.Name())) // 消せなければ次の記録で消し直す
 		}
 	}
 }
