@@ -1260,8 +1260,16 @@ scope_of() {
       done
     done < <(sed -nE 's/^@@ -[0-9]+(,[0-9]+)? \+([0-9]+)(,([0-9]+))? @@.*/\2 \4/p' <<<"$hunks" | awk '{ print $1, ($2 == "" ? 1 : $2) }')
     if [ -n "$kmin" ]; then for ((k = kmin; k < ${#scl[@]}; k++)); do sel+=("$k"); done; fi
-    # 消した行（--- の見出しを除く - の行）に出る細かい機能の名前
-    sed -n '/^---/d; s/^-//p' <<<"$hunks" | words_in | grep -xF -f <(printf '%s\n' "$names") | LC_ALL=C sort -u | sed 's/^/name /' || true
+    # 消した行のうち、base の木で 7 の場面の中（最初の場面の頭から trap - DEBUG の前まで）にあった行に出る細かい機能の名前
+    #   （base に無いファイルなら消した行は無い。ほかの段で消した行の名前は選ばない）
+    if git -C "$repo" cat-file -e "$b:tests/verify-andon.sh" 2>/dev/null; then
+      p=$(git -C "$repo" show "$b:tests/verify-andon.sh") || die "tests/verify-andon.sh を $b から読めない（$repo）"
+      read -r first last < <(awk '/^# 7\. / && !a { a = NR } /^# 8\. / && !b { b = NR } a && !b && !s && /^  scene$/ { s = NR } a && !b && /^  trap - DEBUG$/ { t = NR } END { print s + 0, t + 0 }' <<<"$p")
+      if [ "$first" = 0 ] || [ "$last" = 0 ]; then echo "all tests/verify-andon.sh（$b の木の 7 の場面の区切りが読めない）"; return 0; fi
+      # 塊の頭（@@ -a,b …）で base の行の番号を a に置き、- の行ごとに進める（頭より前のファイルの見出しの行は番号 0 で、範囲に入らない）
+      awk -v s="$first" -v t="$last" '/^@@ / { split($2, h, ","); n = substr(h[1], 2) + 0; next } /^-/ { if (n >= s && n < t) print substr($0, 2); n++ }' <<<"$hunks" \
+        | words_in | { grep -xF -f <(printf '%s\n' "$names") || true; } | LC_ALL=C sort -u | sed 's/^/name /'
+    fi
   fi
   if [ -n "$journeys" ]; then
     # 道を呼ぶ語: 道の名前と、その語を本体に持つ 7 の関数の名前（関数を呼ぶ関数も、語が増えなくなるまでたどる）。
@@ -1701,6 +1709,10 @@ if [ "$selfcheck" = true ]; then
   grep -q '^all tests/verify-andon.sh の 7 の土台か 8' <<<"$sc" || scmiss+=" [8 の変更で全部にしない: $(paste -sd'/' - <<<"$sc")]"
   sc_try sed -i '1a : x' tests/verify-andon.sh
   [ "$sc" = self ] || scmiss+=" [7 より前の変更で self だけでなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  # 7 より前（6）で細かい機能の名前を含む行を消しても、その名前は選ばない（消した行の名前は 7 の場面の中の行だけから拾う）
+  grep -q '^  s6job nosuch all bash "\$0" --only gt-answer,gt-nosuch$' "$rv/tests/verify-andon.sh" || die "repo の写しの 6 に gt-answer を名指す行が無い（消した行の確かめが何も見ない）"
+  sc_try sed -i '/^  s6job nosuch all bash "\$0" --only gt-answer,gt-nosuch$/d' tests/verify-andon.sh
+  [ "$sc" = self ] || scmiss+=" [6 で gt-answer を名指す行を消して self だけでなく「$(paste -sd'/' - <<<"$sc")」を出す]"
   sc_try sh -c "echo ': x' >>$skill/scripts/journeys/gate.sh"
   # 道 gate.sh の変更: gate の細かい機能は全部選ぶ（その道を呼ぶ場面の名前も足すので、等しいかでなく含むかを見る）
   [ -z "$(comm -23 <(tr ' ' '\n' <<<"$gsubs") <(sed -n 's/^name //p' <<<"$sc" | LC_ALL=C sort -u))" ] && grep -qx self <<<"$sc" && ! grep -q '^all ' <<<"$sc" \
