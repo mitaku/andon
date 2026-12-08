@@ -5224,6 +5224,9 @@ EOF
   tkj 'if [ "$2" = close ] && [ -z "$(kanban show "$3" --json | jq -r ".issue.batch // empty")" ]; then echo "残りの行: 0"; exit 0; fi' :
   [ "$jrc" = 1 ] && grep -qF 'FAIL tk-close: 束でない課題か、持ち越した行を済みにした' <<<"$jout" \
     || die "task: 束でない課題を済みにする andon で tk-close が落ちない（照らす条件 tk-close 5。$jrc）: $jout"
+  tkj 'if [ "$2" = close ]; then sed -i "/^{\$/d" "$KANBAN_ROOT/kanban/issues/$3/library/batch.jsonl" 2>/dev/null; fi' :
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-close: 束でない課題か、持ち越した行を済みにした' <<<"$jout" && grep -qF -- '-- tk-close: 記録に読めない行がある束' <<<"$jout" && ! grep -qF '形に合わない' <<<"$jout" \
+    || die "task: 記録の読めない行を飛ばす andon で tk-close が落ちない（照らす条件 tk-close 5。$jrc）: $jout"
   tkj 'f=; pre=0; if [ "$2" = close ] && [ "$#" = 4 ] && [ "$4" = 1 ]; then f=$KANBAN_ROOT/kanban/issues/$3/library/batch.jsonl; pre=$(grep -c "\"event\":\"close\",\"n\":1," "$f"); fi' \
     'if [ "$rc" = 0 ] && [ "$pre" != 0 ]; then grep "\"event\":\"close\",\"n\":1," "$f" | tail -1 >>"$f"; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tk-close: 済んだ行をもう 1 回済みにすると、記録が変わるか残りの行の数を出さない' <<<"$jout" \

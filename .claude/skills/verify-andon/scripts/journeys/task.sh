@@ -213,10 +213,18 @@ echo "  | 記録:"; record "$b1" | sed 's/^/  |   /'
   && ok "tk-close: 元の束 $b1 の記録に、足した・持ち越した・済んだの 3 種の行が残る" \
   || fail "tk-close: 記録に済んだ行が残らない"
 n0=$(count); bsum=$(record "$b1" | md5sum)
-refused "tk-close: 束でない課題 $t1 の行を済みにする" "課題 $t1 は束でない" "$andon" task close "$t1" 1 \
+# 記録に読めない行がある束は、足した行を足していないと読んで重ねないよう、黙って飛ばさずに断る（読めない行は確かめたあと消す）
+brc=1; b2sum=$(record "$b2" | md5sum)
+if [ -n "$b2" ]; then
+  printf '{\n' >>"$tmp/project/kanban/issues/$b2/library/batch.jsonl"
+  refused "tk-close: 記録に読めない行がある束 $b2 の行を済みにする" "束 $b2 の記録の" "$andon" task close "$b2" 1 && brc=0
+  sed -i '/^{$/d' "$tmp/project/kanban/issues/$b2/library/batch.jsonl"
+fi
+[ "$brc" = 0 ] && [ "$(record "$b2" | md5sum)" = "$b2sum" ] \
+  && refused "tk-close: 束でない課題 $t1 の行を済みにする" "課題 $t1 は束でない" "$andon" task close "$t1" 1 \
   && refused "tk-close: 持ち越した行 2 を元の束で済みにする" "束 $b1 の行 2 は $b2 へ持ち越した" "$andon" task close "$b1" 2 \
   && [ "$(record "$b1" | md5sum)" = "$bsum" ] \
-  && ok "tk-close: 束でない課題と、持ち越した行は、理由を 1 行出して断り、記録を変えない" \
+  && ok "tk-close: 記録に読めない行がある束と、束でない課題と、持ち越した行は、理由を 1 行出して断り、記録を変えない" \
   || fail "tk-close: 束でない課題か、持ち越した行を済みにした"
 step "tk-close: 済んだ行 1 をもう 1 回済みにする（打ち直し）" "$andon" task close "$b1" 1
 [ "$(cat "$tmp/step.out")" = '残りの行: 0' ] && [ "$(record "$b1" | md5sum)" = "$bsum" ] \

@@ -31,13 +31,13 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
   - 照らす条件 2: `internal/task/task.go` の `Call`。持ち越した行は、元の行の足した日時と鍵のまま先の束に足す
   - 照らす条件 3: `internal/task/task.go` の `ensurePlaced`。持ち越す先は呼んだ束を除いた置いてある束で、そのあとの行もそこへ足す
   - 照らす条件 4: `internal/task/task.go` の `Call`。途中で止まっても、打ち直すと持ち越しを重ねずに続きから進む
-- `tk-close` `andon task close <束> 1` は、残りの行の数を出し、束の依頼書から済んだ行を外し、記録に足した・持ち越した・済んだの 3 種の行を残す。`--bad` の行は、おかしかった行として記録に残る。束でない課題と持ち越した行は断り、済んだ行をもう 1 回済みにしても記録を変えない。見る道: 検証の担当だけ。
+- `tk-close` `andon task close <束> 1` は、残りの行の数を出し、束の依頼書から済んだ行を外し、記録に足した・持ち越した・済んだの 3 種の行を残す。`--bad` の行は、おかしかった行として記録に残る。束でない課題と、記録に読めない行がある束と、持ち越した行は断り、済んだ行をもう 1 回済みにしても記録を変えない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/task/task.go`、`internal/task/cmd.go`
   - 照らす条件 1: `internal/task/cmd.go` の `CloseMain`。済みにしたあと、残りの行の数を出す
   - 照らす条件 2: `internal/task/task.go` の `Close`。依頼書を記録から作り直し、済んだ行を開いている行から外す
   - 照らす条件 3: `internal/task/task.go` の `Close`。記録に済んだ行（`close`）を足す
   - 照らす条件 4: `internal/task/task.go` の `Close`。`--bad` の行は、`result` が `bad` の済んだ行として記録に足す
-  - 照らす条件 5: `internal/task/task.go` の `Close`。束でない課題（`batchOf` で読む）と持ち越した行は断り、済んだ行をもう 1 回済みにしても記録に足さない
+  - 照らす条件 5: `internal/task/task.go` の `Close`。束でない課題（`batchOf` で読む）と、記録に読めない行がある束（`Read` で読む）と、持ち越した行は断り、済んだ行をもう 1 回済みにしても記録に足さない
 
 ## 辿り着き方（利用者から）
 
