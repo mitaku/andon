@@ -1548,6 +1548,21 @@ EOF
   [ "$jrc" = 0 ] && grep -q '^ok   dn-version: 当てたあとに前のタグからの変更を数えた控えが 1 件。通知 version を届けた回は 0 回$' <<<"$jout" \
     || die "dispatcher-news: 当てたあとに数えた控えで dn-version が ok にならない（$jrc）: $jout"
   rm -f "$c/state/andon/dispatcher/v.merge.json"
+  # dn-cpu: セルの CPU の使い方の記録（<state>/andon/cpu/<日>.jsonl）のうち、当てたあと（00:00 から）の行で、前の行からの差を持つ行だけを証拠にする
+  mkdir -p "$c/state/andon/cpu"
+  echo '{"at": "2025-12-31T23:59:00Z", "secs": 300, "cgroup": {"usage_usec": 9}, "delta": {"usage_usec": 1}}' >"$c/state/andon/cpu/2025-12-31.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-cpu' <<<"$jout" && grep -qF 'note dn-cpu: 当てたあとの記録が無い' <<<"$jout" \
+    || die "dispatcher-news: 当てる前に書いた行だけで dn-cpu が ok になる（照らす条件 dn-cpu 1。$jrc）: $jout"
+  echo '{"at": "2026-01-01T00:04:00Z", "baseline": true, "cgroup": {"usage_usec": 10}}' >"$c/state/andon/cpu/2026-01-01.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-cpu' <<<"$jout" && grep -qF 'note dn-cpu: 当てたあとの行が baseline だけ' <<<"$jout" \
+    || die "dispatcher-news: 差を出す元の無い行だけで dn-cpu が ok になる（照らす条件 dn-cpu 2。$jrc）: $jout"
+  echo '{"at": "2026-01-01T00:09:00Z", "secs": 300, "cgroup": {"usage_usec": 30}, "delta": {"usage_usec": 20}, "issues": {"-": 20}, "top": []}' >>"$c/state/andon/cpu/2026-01-01.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -q '^ok   dn-cpu: 当てたあとにセルの CPU の使い方を記録した行が 2 行（前の行からの差を持つ行 1 行）$' <<<"$jout" \
+    || die "dispatcher-news: 当てたあとに差を持つ行で dn-cpu が ok にならない（$jrc）: $jout"
+  rm -rf "$c/state/andon/cpu"
   rm -f "$c/state/andon/dispatcher/v.json"; printf '%s\n' "$dnsave" >"$c/state/andon/dispatcher/v.delivered.jsonl"
   # 名前を変える前の形（andon dispatcher）で動く dispatcher は、当てる前のバージョンが起動したまま。dn-live は落ちる
   echo "{\"state\": \"live\", \"argv\": [\"$c/pkg/bin/andon\", \"dispatcher\"], \"created_ms\": $ms, \"labels\": {}}" >"$c/dispatcher.json"

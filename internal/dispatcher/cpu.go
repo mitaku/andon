@@ -1,0 +1,517 @@
+package dispatcher
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// セルの CPU の使い方の記録（docs/dispatcher.md §2.16・§7.2 #33）。巡の終わりにセルで 1 回、前の記録から cpuEvery たっていれば、
+// cgroup の cpu.stat と、前の記録からの間に CPU を使ったプロセスを cpuDir() の日ごとの jsonl に 1 行足す。記録するだけで、
+// 上限も起動も変えない。読めない・書けないときはログに 1 行（同じ理由は繰り返さない）で、巡は止めない。
+const (
+	cpuEvery = 5 * time.Minute
+	cpuKeep  = 14    // 日ごとのファイルを残す日数。1 週間分を読めるよう、2 週間残す
+	cpuTop   = 10    // 1 行に書くプロセスの上位の数
+	cpuTick  = 10000 // /proc の時間の単位（USER_HZ。Linux では 100 で、1 tick が 10000 マイクロ秒）
+)
+
+// 検査が偽の置き場に差し替える
+var (
+	cpuProcRoot  = "/proc"
+	cpuCgroupDir = "/sys/fs/cgroup"
+)
+
+func cpuDir() string {
+	return filepath.Join(filepath.Dir(filepath.Dir(StatePath("x"))), "cpu")
+}
+
+// cpuLast は前の記録（cpuDir()/.last.json）。差を出すための元で、プロセスは pid と起動の時刻の組で引く。
+type cpuLast struct {
+	At     time.Time          `json:"at"`
+	Usage  int64              `json:"usage_usec"`
+	Cgroup map[string]int64   `json:"cgroup"`
+	Procs  map[string]cpuSeen `json:"procs"`
+}
+
+type cpuSeen struct {
+	PPID  int   `json:"ppid"`
+	Ticks int64 `json:"ticks"` // utime+stime+cutime+cstime（自分と、待ち終えた子の分）
+}
+
+// CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
+// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直して累計が戻った）で、delta・issues・top を持たない。
+type CPULine struct {
+	At         string           `json:"at"`
+	Secs       int64            `json:"secs,omitempty"`
+	Baseline   bool             `json:"baseline,omitempty"`
+	LimitCPUs  float64          `json:"limit_cpus,omitempty"`
+	Cgroup     map[string]int64 `json:"cgroup"`
+	Delta      map[string]int64 `json:"delta,omitempty"`
+	Issues     map[string]int64 `json:"issues,omitempty"`
+	Top        []CPUProc        `json:"top,omitempty"`
+	Unassigned *int64           `json:"unassigned_usec,omitempty"`
+}
+
+// CPUProc は間に CPU を使ったプロセス 1 つ。args は引数の頭（パスや短い語だけ。秘密になりうる形は書かない）。
+type CPUProc struct {
+	PID   int      `json:"pid"`
+	PPID  int      `json:"ppid"`
+	Cmd   string   `json:"cmd"`
+	Args  []string `json:"args,omitempty"`
+	Issue string   `json:"issue,omitempty"`
+	Start string   `json:"start,omitempty"`
+	Usec  int64    `json:"usec"`
+}
+
+type cpuProcInfo struct {
+	pid, ppid int
+	key       string
+	ticks     int64
+	start     int64 // 起動の時刻（ホストの起動からの tick）
+}
+
+// cpu は巡の終わりの記録の段。失敗はログに 1 行で、巡は止めない。
+func (c *Dispatcher) cpu(at time.Time) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.cpuLog(fmt.Sprintf("止まった: %v", r))
+		}
+	}()
+	wrote, err := RecordCPU(cpuDir(), at)
+	if err != nil {
+		c.cpuLog(err.Error())
+		return
+	}
+	if wrote {
+		c.cpuLogged = ""
+	}
+}
+
+func (c *Dispatcher) cpuLog(reason string) {
+	if c.cpuLogged == reason {
+		return
+	}
+	c.cpuLogged = reason
+	c.logIn(time.Local, "セルの CPU の使い方を記録できない（巡は続ける。次の巡で記録し直す）: %s", reason)
+}
+
+// RecordCPU は前の記録から cpuEvery たっていれば 1 行足し、残す日数を過ぎたファイルを消す。足したら true。
+func RecordCPU(dir string, at time.Time) (bool, error) {
+	at = at.UTC()
+	last, lastErr := readCPULast(dir)
+	if lastErr == nil && last != nil && at.Sub(last.At) < cpuEvery && !at.Before(last.At) {
+		return false, nil
+	}
+	stat, err := readCgroupStat(filepath.Join(cpuCgroupDir, "cpu.stat"))
+	if err != nil {
+		return false, err
+	}
+	procs, err := readProcs()
+	if err != nil {
+		return false, err
+	}
+	line := CPULine{At: at.Format(time.RFC3339), Cgroup: stat, LimitCPUs: readCPUMax(filepath.Join(cpuCgroupDir, "cpu.max"))}
+	usage := stat["usage_usec"]
+	if lastErr != nil || last == nil || usage < last.Usage || !at.After(last.At) {
+		line.Baseline = true
+	} else {
+		fillDelta(&line, last, procs, at)
+	}
+	next := cpuLast{At: at, Usage: usage, Cgroup: stat, Procs: map[string]cpuSeen{}}
+	for _, p := range procs {
+		next.Procs[p.key] = cpuSeen{PPID: p.ppid, Ticks: p.ticks}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, err
+	}
+	// 先に前の記録を書き換えてから行を足す。間で落ちると行が 1 つ欠けるだけで、同じ間を 2 度数えない
+	if err := writeCPULast(dir, next); err != nil {
+		return false, err
+	}
+	b, err := json.Marshal(line)
+	if err != nil {
+		return false, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, at.Format("2006-01-02")+".jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false, err
+	}
+	_, werr := f.Write(append(b, '\n'))
+	cerr := f.Close()
+	if werr != nil {
+		return false, werr
+	}
+	if cerr != nil {
+		return false, cerr
+	}
+	pruneCPU(dir, at)
+	if lastErr != nil {
+		return true, fmt.Errorf("前の記録が読めないので差を出さずに書いた: %v", lastErr)
+	}
+	return true, nil
+}
+
+// fillDelta は前の記録からの差を行に書く。プロセスの分は attribute で分け、cgroup の差からプロセスの分の和を引いた残りは
+// unassigned_usec（近似の誤り。負にもなる）に書く。
+func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) {
+	line.Secs = int64(at.Sub(last.At).Round(time.Second) / time.Second)
+	line.Delta = map[string]int64{}
+	for k, v := range line.Cgroup {
+		if p, ok := last.Cgroup[k]; ok {
+			line.Delta[k] = v - p
+		}
+	}
+	used := attribute(last.Procs, procs)
+	issues := issueOf(procs)
+	line.Issues = map[string]int64{}
+	var sum int64
+	var top []CPUProc
+	for i, p := range procs {
+		if used[i] <= 0 {
+			continue
+		}
+		usec := used[i] * cpuTick
+		sum += usec
+		is := issues[p.pid]
+		key := is
+		if key == "" {
+			key = "-"
+		}
+		line.Issues[key] += usec
+		top = append(top, CPUProc{PID: p.pid, PPID: p.ppid, Issue: is, Usec: usec, Start: p.startAt()})
+	}
+	sort.SliceStable(top, func(a, b int) bool {
+		if top[a].Usec != top[b].Usec {
+			return top[a].Usec > top[b].Usec
+		}
+		return top[a].PID < top[b].PID
+	})
+	if len(top) > cpuTop {
+		top = top[:cpuTop]
+	}
+	for i := range top {
+		top[i].Cmd, top[i].Args = cmdOf(top[i].PID)
+	}
+	line.Top = top
+	rest := line.Delta["usage_usec"] - sum
+	line.Unassigned = &rest
+}
+
+// attribute はプロセスごとに、前の記録からの間に使った tick を返す（procs と同じ並び）。自分と待ち終えた子の時間の増え
+// （新しいプロセスは全部）から、間に消えたプロセスの前の記録の分を引く。消えたプロセスの時間は、刈り取った祖先の cutime・cstime に
+// 移るので、引かないと 2 度数える。引く先は前の記録の親をたどった、今も生きている一番近い祖先で、たどれなければ刈り取り役の pid 1。
+// 間に親が替わったプロセスは正しく分けられず、近似になる。負になったプロセスは 0 と数える（呼び手が飛ばす）。
+func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
+	now := map[string]bool{}
+	byPID := map[int]int{}
+	used := make([]int64, len(procs))
+	for i, p := range procs {
+		now[p.key] = true
+		byPID[p.pid] = i
+		used[i] = p.ticks
+		if prev, ok := last[p.key]; ok {
+			used[i] = p.ticks - prev.Ticks
+		}
+	}
+	gone := map[int]cpuSeen{}
+	for k, prev := range last {
+		if now[k] {
+			continue
+		}
+		if pid, err := strconv.Atoi(strings.SplitN(k, ":", 2)[0]); err == nil {
+			gone[pid] = prev
+		}
+	}
+	for _, prev := range gone {
+		pid := prev.PPID
+		// 消えたプロセスの pid が別のプロセスに使い直されていても、消えた方として親をたどる
+		for depth := 0; depth < 64; depth++ {
+			g, ok := gone[pid]
+			if !ok || g.PPID == pid {
+				break
+			}
+			pid = g.PPID
+		}
+		i, ok := byPID[pid]
+		if _, dead := gone[pid]; dead || !ok {
+			i, ok = byPID[1]
+		}
+		if ok {
+			used[i] -= prev.Ticks
+		}
+	}
+	return used
+}
+
+var cpuBoot = func() (time.Time, error) {
+	b, err := os.ReadFile(filepath.Join(cpuProcRoot, "stat"))
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "btime "); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return time.Unix(n, 0).UTC(), nil
+		}
+	}
+	return time.Time{}, errors.New("btime が無い")
+}
+
+func (p cpuProcInfo) startAt() string {
+	boot, err := cpuBoot()
+	if err != nil {
+		return ""
+	}
+	return boot.Add(time.Duration(p.start) * (time.Second / 100)).Format(time.RFC3339)
+}
+
+func readCgroupStat(path string) (map[string]int64, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	stat := map[string]int64{}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) != 2 {
+			continue
+		}
+		n, err := strconv.ParseInt(f[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		stat[f[0]] = n
+	}
+	if _, ok := stat["usage_usec"]; !ok {
+		return nil, errors.New(path + " に usage_usec が無い")
+	}
+	return stat, nil
+}
+
+// readCPUMax は cpu.max（「<quota> <period>」）からコア数の上限を出す。上限が無い（max）か読めなければ 0。
+func readCPUMax(path string) float64 {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 2 {
+		return 0
+	}
+	q, err1 := strconv.ParseFloat(f[0], 64)
+	p, err2 := strconv.ParseFloat(f[1], 64)
+	if err1 != nil || err2 != nil || p <= 0 {
+		return 0
+	}
+	return q / p
+}
+
+func readProcs() ([]cpuProcInfo, error) {
+	ents, err := os.ReadDir(cpuProcRoot)
+	if err != nil {
+		return nil, err
+	}
+	var procs []cpuProcInfo
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 0 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(cpuProcRoot, e.Name(), "stat"))
+		if err != nil {
+			continue // 読む間に消えた
+		}
+		p, ok := parseProcStat(pid, b)
+		if ok {
+			procs = append(procs, p)
+		}
+	}
+	sort.Slice(procs, func(a, b int) bool { return procs[a].pid < procs[b].pid })
+	return procs, nil
+}
+
+// parseProcStat は /proc/<pid>/stat を読む。名前は括弧の中で空白や括弧を含みうるので、最後の「)」の後ろから数える。
+func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
+	i := bytes.LastIndexByte(b, ')')
+	if i < 0 {
+		return cpuProcInfo{}, false
+	}
+	f := strings.Fields(string(b[i+1:]))
+	// f[0] は state（3 番目の欄）。ppid は 4、utime・stime・cutime・cstime は 14〜17、starttime は 22
+	if len(f) < 20 {
+		return cpuProcInfo{}, false
+	}
+	num := func(k int) int64 {
+		n, _ := strconv.ParseInt(f[k], 10, 64)
+		return n
+	}
+	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), start: num(19)}
+	p.key = strconv.Itoa(pid) + ":" + strconv.FormatInt(p.start, 10)
+	return p, true
+}
+
+// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<slug>/<名前>-<id>）と、レビュアーの課題の置き場（kanban/issues/<id>）。
+var (
+	cpuWorktree = regexp.MustCompile(`/\.worktrees/[^/]+/[^/]*-([A-Z]+-[0-9]+)(/|$)`)
+	cpuIssueDir = regexp.MustCompile(`/kanban/issues/([A-Z]+-[0-9]+)(/|$)`)
+)
+
+func issueOfCwd(cwd string) string {
+	if m := cpuWorktree.FindStringSubmatch(cwd); m != nil {
+		return m[1]
+	}
+	if m := cpuIssueDir.FindStringSubmatch(cwd); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// issueOf は課題の印をプロセスごとに決める。自分の作業フォルダに無ければ親をたどる（循環と深さは 64 段で切る）。
+func issueOf(procs []cpuProcInfo) map[int]string {
+	ppid := map[int]int{}
+	for _, p := range procs {
+		ppid[p.pid] = p.ppid
+	}
+	own := map[int]string{}
+	got := map[int]bool{}
+	cwdIssue := func(pid int) string {
+		if !got[pid] {
+			got[pid] = true
+			if cwd, err := os.Readlink(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "cwd")); err == nil {
+				own[pid] = issueOfCwd(cwd)
+			}
+		}
+		return own[pid]
+	}
+	out := map[int]string{}
+	for _, p := range procs {
+		pid := p.pid
+		for depth := 0; depth < 64 && pid > 0; depth++ {
+			if is := cwdIssue(pid); is != "" {
+				out[p.pid] = is
+				break
+			}
+			next, ok := ppid[pid]
+			if !ok || next == pid {
+				break
+			}
+			pid = next
+		}
+	}
+	return out
+}
+
+// cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、旗（- で始まる）と
+// 値の組（= を含む）を飛ばし、パスや短い語の形（英数字と ._/+- だけで 80 字まで。20 字からは / か . を含むもの）を 2 つまで。
+// それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。
+func cmdOf(pid int) (string, []string) {
+	dir := filepath.Join(cpuProcRoot, strconv.Itoa(pid))
+	b, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
+	argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
+	if len(b) == 0 || argv[0] == "" {
+		comm, _ := os.ReadFile(filepath.Join(dir, "comm"))
+		return safeWord(strings.TrimSpace(string(comm))), nil
+	}
+	cmd := safeWord(filepath.Base(argv[0]))
+	var args []string
+	for _, a := range argv[1:] {
+		if len(args) == 2 {
+			break
+		}
+		if strings.HasPrefix(a, "-") || strings.Contains(a, "=") {
+			continue
+		}
+		if !argShape(a) {
+			break
+		}
+		args = append(args, a)
+	}
+	return cmd, args
+}
+
+var cpuArgChars = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
+
+func argShape(a string) bool {
+	if len(a) > 80 || !cpuArgChars.MatchString(a) {
+		return false
+	}
+	return len(a) < 20 || strings.ContainsAny(a, "/.")
+}
+
+// safeWord はコマンドの名前を 40 字までの、英数字と ._+- と空白だけの形にする（ほかの字は _ に替える）。
+func safeWord(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if b.Len() >= 40 {
+			break
+		}
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("._+- ", r):
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+func readCPULast(dir string) (*cpuLast, error) {
+	b, err := os.ReadFile(filepath.Join(dir, ".last.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var l cpuLast
+	if err := json.Unmarshal(b, &l); err != nil || l.At.IsZero() || l.Cgroup == nil {
+		return nil, errors.New(filepath.Join(dir, ".last.json") + " の形が読めない")
+	}
+	return &l, nil
+}
+
+func writeCPULast(dir string, l cpuLast) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, ".last.json")
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// pruneCPU は日の名前（YYYY-MM-DD.jsonl）が cpuKeep 日より前のファイルを消す。ほかの名前のファイルには触らない。
+func pruneCPU(dir string, at time.Time) {
+	cut := at.AddDate(0, 0, -cpuKeep).Format("2006-01-02")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		day, ok := strings.CutSuffix(e.Name(), ".jsonl")
+		if !ok || e.IsDir() {
+			continue
+		}
+		if _, err := time.Parse("2006-01-02", day); err != nil {
+			continue
+		}
+		if day < cut {
+			_ = os.Remove(filepath.Join(dir, e.Name())) //nolint:errcheck // 消せなければ次の記録で消し直す
+		}
+	}
+}
