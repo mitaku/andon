@@ -19,7 +19,7 @@
 | 9 | mod `inbox` に、待っているものを順に開く command `inbox.call` を足す | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 生きている |
 | 10 | plugin は npm の依存を持たず、Stream Deck の WebSocket の約束を直接話す | `package/host/streamdeck/andon.lamp.sdPlugin/lamp.js`・`package/host/streamdeck/andon.lamp.sdPlugin/manifest.json` | 生きている |
 | 11 | plugin の名前は `andon.lamp` にし、`package/host/streamdeck/` に置く | `package/host/streamdeck/andon.lamp.sdPlugin/manifest.json`・`package/host/streamdeck/andon.lamp.sdPlugin/README.md` | 生きている |
-| 12 | `host-install` は、置き場を指定されたときだけ plugin を置く | `package/host/bootstrap`・`docs/operate.md` | 生きている |
+| 12 | `host-install` は、置き場を指定されたときだけ plugin を置く | `package/host/bootstrap`・`docs/operate.md` | 生きている。「今あるフォルダは上書きしない」は ADR-0074 決めたこと 2 が、置き場の指定の仕方は同じ ADR の決めたこと 7 が改めた |
 | 13 | 設定の画面は作らず、App の置き場と実行ファイルは環境変数で替える | `package/host/streamdeck/andon.lamp.sdPlugin/app.js`・`package/host/streamdeck/andon.lamp.sdPlugin/README.md` | 生きている |
 | 14 | `inbox.lamp` の形は Andon の約束に足さず、mod と plugin をつないだ検査で守る | `package/host/inbox/README.md`・`tests/host/screen.mjs` | 生きている |
 | 15 | herdr-core の API から、動いている役の端末の数を出す 2 つ目のキーを足す | `package/host/streamdeck/andon.lamp.sdPlugin/working.js`・`package/host/streamdeck/andon.lamp.sdPlugin/lamp.js`・`package/host/streamdeck/andon.lamp.sdPlugin/manifest.json` | 生きている |
@@ -179,6 +179,7 @@
     - フォルダの README に、何を読み、何を起動するかを書く。mod の README と同じ形にする。
 12. **2026-11-22 `host-install` は、置き場を指定されたときだけ plugin を置く（Chief Engineer が決めた）。** 環境変数 `STREAMDECK_PLUGINS` に Stream Deck の plugin の置き場が入っているとき、`bin/bootstrap host-install` は、そこへ `andon.lamp.sdPlugin` を写す。今あるフォルダは上書きしない。入っていないときは、置かずに、置き方を 1 行で案内する。
     理由: Stream Deck を持たない利用者には要らない。mod と同じ口で置けば、手順が 1 つで済む（事実 14）。
+    → 2026-12-08 に、[ADR-0074](0074-owner-hand-work-batched.md) 決めたこと 2 が「今あるフォルダは上書きしない」を改め、決めたこと 7 が、指定された置き場を `host-install` が手元のマシンに覚える形にした。
     細部:
     - WSL では、Windows の置き場を `wslpath` で変えて渡す。置く前に Stream Deck のアプリを終え、置いたあとに起動する。そのあと、アクション「Lamp」をキーに置く。
     - 新しいバージョンに置き直すときは、mod と同じに、前のフォルダを退避してから打ち直す。

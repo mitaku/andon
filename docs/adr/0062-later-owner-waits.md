@@ -18,14 +18,14 @@
 | 7 | mod `inbox` は `call` で数え、`call` の無い行は今の規則で読み、`inbox.lamp` はバージョン 2 にする | `package/host/inbox/main.js`・`package/host/inbox/README.md`・`package/host/streamdeck/andon.lamp.sdPlugin/key.js` | 生きている |
 | 8 | ペインは、置いてある行を見出しの下に分けて出し、同じ口で答えられるようにする | `package/host/waiting/main.js`・`package/host/kanban-board/main.js` | 生きている |
 | 9 | ダイジェストと `andon measure` は、呼んでいるものと置いてあるものを分けて数える | `internal/digest/render.go`・`internal/digest/build.go`・`internal/digest/digest.html.tmpl`・`internal/measure/measure.go`・`docs/contract.md` §13・§26 | 生きている |
-| 10 | 判断を作る口は、呼ぶか置いておくかを言い切らないと断る | `internal/issue/leaves.go`・`internal/ledger/ask.go`・`internal/triage/decisions.go`・`internal/triage/apply.go`・`internal/retro/apply.go`・`package/skills/ask-one-by-one/SKILL.md`・`package/skills/triage/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 生きている |
+| 10 | 判断を作る口は、呼ぶか置いておくかを言い切らないと断る | `internal/issue/leaves.go`・`internal/ledger/ask.go`・`internal/triage/decisions.go`・`internal/triage/apply.go`・`internal/retro/apply.go`・`package/skills/ask-one-by-one/SKILL.md`・`package/skills/triage/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 生きている。細部の「Chief of Staff が手で作る手作業は `kanban set`」は、ADR-0074 決めたこと 12 が改めた |
 | 11 | 置いておく基準は 3 つで、迷ったら呼ぶ | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/triage/SKILL.md` | 生きている |
 | 12 | Chief of Staff は、置いてあるオーナー待ちを返事で聞かず、オーナーの一言で印を付け外す | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/start.md` | 生きている |
 | 13 | トリアージが拾う Andon の skill とパッケージの直しは、オーナーへの問いにせず、直す課題に切るか「1 件目」で閉じる | `package/skills/triage/SKILL.md`・`internal/triage/decisions.go`・`package/skills/chief-of-staff/playbooks/triage.md` | 生きている |
 | 14 | オーナーの決定を覆す直しと、種類を決めきれない判断と、文書の開いている問いは、問いのまま置く | `package/skills/triage/SKILL.md` | 生きている |
 | 15 | 今あるオーナー待ちは、Chief of Staff が仕分けの一覧を作り、オーナーの go を 1 回もらって当てる | この ADR | 役目を終えた（今あるオーナー待ちに置いておく印を当てた） |
 | 16 | セルの外へ届く通知を足すときは、行燈と同じ線で絞る。リモートコントロールは次のテーマにする | この ADR | 生きている |
-| 17 | 印を付け外すのは Chief of Staff だけにし、ペインのボタンと、段の多い優先度と、日付で必ず戻す決まりは作らない | この ADR | 生きている |
+| 17 | 印を付け外すのは Chief of Staff だけにし、ペインのボタンと、段の多い優先度と、日付で必ず戻す決まりは作らない | この ADR | 生きている。「日付で必ず戻す決まりは作らない」は、手作業についてだけ ADR-0074 決めたこと 13 が改めた |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
@@ -151,6 +151,7 @@
     - 印を書く command は、打った端末が今の Chief of Staff でなければ、何も足さずに断る（`andon triage verdict` と同じ確かめ）。印を書かない `--now` と、`later` が `false` の項目は、今までどおりだれが打っても通る。信じられない印が黙って書かれることを防ぐ。
     - 今ある `andon issue ask <id> -` は変えない。担当と Chief Engineer が自分の課題に置く問いは、課題が動いているので、いつも呼ぶ（決めたこと 3）。
     - Chief of Staff が手で作る手作業は、今の `kanban set <id> who=person only_owner="<理由>"` に、置いておくなら `later="<理由>"` を足す。
+      → 2026-12-08 に、[ADR-0074](0074-owner-hand-work-batched.md) 決めたこと 12 が改めた。手作業は command `andon task create` で作る。
     - 振り返りの apply が足す「Andon へ伝えるか」の課題は、command が決まった理由の印 `later` を書く。直しの提案で、答えを待って止まる仕事が無いからである。
     捨てた案: 旗を任意にし、無ければ呼ぶ（上の理由）／`--now` にも理由を求める（置いておくほうが楽になり、急ぐものまで置かれる）。
 11. **2026-11-24 置いておくのは、次の 3 つを全部満たすときだけにし、迷ったら呼ぶ（Chief Engineer が決めた）。** 1 つ目は、答えが出なくても、動いている課題が止まらないことである。2 つ目は、後ろで待つ課題が無いか、あっても続きの手順や観察で、それも急がないことである。3 つ目は、期限が無いか、先にあることである。期限が先にあるものは、`later_until` に、答えが要る日の前の日を書く。この基準は、skill `ask-one-by-one` と skill `triage` に同じ文で書く。
@@ -186,6 +187,7 @@
 17. **2026-11-24 印を付け外すのは Chief of Staff だけにし、ペインのボタンと、段の多い優先度と、日付で必ず戻す決まりは作らない（Chief Engineer が決めた）。**
     理由: オーナーは Chief of Staff に一言で頼める（決めたこと 12）。ペインに書く口を足すと、mod が呼ぶ command と、その書き手を信じる線が増える。使ってみて、一言で頼むのが手間だと分かったら足す。
     細部: 置いてあるものが溜まったまま古くなることには、日付で灯し直す仕組みを足さない。数といちばん古いものは、ペインとダイジェストで読む。観察で見る（価値の仮説 6）。
+    → 2026-12-08 に、[ADR-0074](0074-owner-hand-work-batched.md) 決めたこと 13 が、手作業についてだけ改めた。置いておく手作業は束に足し、束でない手作業は、呼び戻す日が無ければ置かない。判断は変えない。
 
 ## やらないこと（範囲の外。理由）
 

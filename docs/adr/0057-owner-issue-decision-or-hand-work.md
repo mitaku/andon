@@ -16,7 +16,7 @@
 | 5 | オーナーの課題の判断の行は、前の課題が片付いてから出す。日付では隠さない | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 生きている |
 | 6 | `andon waiting` の出力の形とバージョンは変えず、mod は変えない | `schema/waiting.schema.json`・`tests/host/screen.mjs` | 生きている |
 | 7 | `andon issue ask --new` を足し、オーナーの課題と問いを 1 回で置く | `internal/ledger/ask.go`・`internal/issue/leaves.go`・`process/states/issue.yaml`・`docs/contract.md` §5・`package/skills/ask-one-by-one/SKILL.md` | 生きている。`--now` か `--later` のどちらかを必ず受ける（ADR-0062 決めたこと 10） |
-| 8 | 手作業の課題は、今の command のまま、印を足して作る | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 生きている |
+| 8 | 手作業の課題は、今の command のまま、印を足して作る | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 覆された → ADR-0074（決めたこと 12。手作業を作る口を command `andon task` にする。実装が入るまでは今の作り方のまま） |
 | 9 | トリアージの apply は、判断を問いにして置き、手作業に印を付ける | `internal/triage/apply.go`・`internal/triage/decisions.go`・`package/skills/triage/SKILL.md`・`docs/contract.md` §15 のトリアージの読み方 | 生きている |
 | 10 | トリアージの種類に `line` を足し、「判断がつかない」は印 `unsure` に替える | `internal/triage/decisions.go`・`internal/triage/apply.go` の要約・`package/skills/triage/SKILL.md`・`package/skills/chief-of-staff/playbooks/triage.md` | 生きている |
 | 11 | 振り返りの apply が足すオーナーの課題も、問いにして置く | `internal/retro/apply.go`・`docs/contract.md` §21 | 生きている |
@@ -120,6 +120,7 @@ Chief of Staff がオーナーに判断を求めても、kanban に問いが置�
 8. **2026-11-23 手作業の課題は、今の command のまま、印を足して作る（Chief Engineer が決めた）。** `kanban add "<何をしてほしいか>" --brief -` のあと、`kanban set <id> who=person only_owner="<理由>"` を打つ。タイトルに「（オーナーの判断待ち）」は付けない。依頼書には、期限の目安を書く。
    理由: 手作業には問いの JSON が無く、2 つの command で足りる。印を付け忘れても、決めたこと 4 で灯るので気づける。
    細部: [ADR-0053](0053-command-system.md) 決めたこと 18 の `andon issue create` が入ったら、`only_owner` を予約キーとして受けるかは、その実装の課題が決める。
+   → 2026-12-08 に、[ADR-0074](0074-owner-hand-work-batched.md) 決めたこと 12 が覆した。手作業を作る口は command `andon task create` にし、依頼書の型を決める。
 9. **2026-11-23 トリアージの apply は、判断を問いにして置き、手作業に印を付ける（Chief Engineer が決めた。範囲はオーナーが決めた）。** `decisions.json` の `person` の項目は、次のどちらかの形にする。どちらでもない項目があれば、apply は kanban に手を入れずに断る。
 
    | 形 | 要るキー | apply がすること |

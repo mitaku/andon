@@ -156,6 +156,7 @@ type Dispatcher struct {
 	idleLogged    map[string]string
 	OtelPrune     func(project string, now time.Time, limits func() otel.Limits) (ran bool, removed int, err error)
 	pruneLogged   map[string]string
+	cpuLogged     string // セルの CPU の使い方を記録できなかった理由の最後の1行（cpu.go）
 }
 
 func cosDown(cos string) (reason, unsure string) {
@@ -250,6 +251,12 @@ func (c *Dispatcher) Pass(only string) bool {
 		}
 		busy = busy || b
 	}
+	// セルの CPU の使い方の記録（プロジェクトでなくセルに 1 つ。dispatcher.md §2.16）。失敗はログに 1 行で、巡は止めない
+	at := time.Now
+	if c.Now != nil {
+		at = c.Now
+	}
+	c.cpu(at())
 	return busy
 }
 
