@@ -81,7 +81,7 @@ jq -e '.permissions.deny | index("Edit(//workspace/.claude/rules/**)") != null' 
 # Claude Code のエラー報告を外へ送らない。env の DISABLE_ERROR_REPORTING が文字列の "1" でなければ落とす
 jq -e '.env.DISABLE_ERROR_REPORTING == "1"' "$managed" >/dev/null 2>&1 || bad="$bad [env の DISABLE_ERROR_REPORTING が 1 でない]"
 # 機能のフラグの取得を止める env（利用の統計を止める DISABLE_TELEMETRY を含む）があれば、Chief of Staff の advisor が黙って効かなくなるので落とす。読めなくても落とす
-jq -e '(.env // {}) | [has("DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS")] | any | not' "$managed" >/dev/null 2>&1 \
+jq -e '(.env // {}) | [has("DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_GROWTHBOOK")] | any | not' "$managed" >/dev/null 2>&1 \
   || bad="$bad [env が機能のフラグの取得を止める]"
 echo "-- bt-managed: managed settings の deny $(jq '.permissions.deny | length' "$managed" 2>/dev/null || echo 読めない) 行、env $(jq -c '.env' "$managed" 2>/dev/null || echo 読めない)"
 if [ -z "$bad" ]; then ok "bt-managed: managed settings の hook は全部 $pkg/hooks を指し、deny は当てたパッケージと同じで根の .claude/rules/ を断り、env がエラー報告を止めて機能のフラグは止めない"

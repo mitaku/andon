@@ -1596,8 +1596,8 @@ EOF
   jq '.env.DISABLE_ERROR_REPORTING = 1' "$c/managed.ok" >"$c/managed.json"; journey boot
   [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env の DISABLE_ERROR_REPORTING が 1 でない]' <<<"$jout" \
     || die "boot: env の DISABLE_ERROR_REPORTING が文字列の 1 でないのに bt-managed が落ちない（照らす条件 bt-managed 4。$jrc）: $jout"
-  # 照らす条件 5: 機能のフラグの取得を止める変数のどれかがあれば、値が "0" でも落ちる（Claude Code は空でない値なら止める）
-  for v in DISABLE_TELEMETRY DO_NOT_TRACK CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_DISABLE_FEATURE_FLAGS; do
+  # 照らす条件 5: 機能のフラグの取得を止める変数のどれかがあれば、値によらず（"0" でも）落ちる
+  for v in DISABLE_TELEMETRY DO_NOT_TRACK CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_DISABLE_FEATURE_FLAGS DISABLE_GROWTHBOOK; do
     jq --arg v "$v" '.env[$v] = "0"' "$c/managed.ok" >"$c/managed.json"; journey boot
     [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env が機能のフラグの取得を止める]' <<<"$jout" \
       || die "boot: env に $v があるのに bt-managed が落ちない（照らす条件 bt-managed 5。$jrc）: $jout"
