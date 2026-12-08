@@ -40,6 +40,7 @@ const help = `kanban: a project's work ledger in kanban/ (format 3; one folder p
   kanban review <id> | kanban done <id> [--force | --past <id>#<n>,…]  both refuse an issue with questions
                                             not received; --past moves past only the questions it names
   kanban report <id> [--append] < file      write report.md
+  kanban brief <id> < file                  rewrite brief.md (logged, unlike the brief kanban add writes in place)
   kanban ask <id> "<text>"|- [--kind k]     ask the person a question (k: business, users, promise, irreversible, line;
                                             scope asks the Chief of Staff which candidates to fix)
   kanban questions [--open] [--json]        open and answered questions, oldest first
@@ -71,9 +72,9 @@ var version = "dev"
 var (
 	listKeys  = map[string]bool{"after": true, "links": true}
 	fixedKeys = map[string]bool{"id": true, "created": true}
-	// logKeys are the change keys only kanban writes in log.jsonl (add, report, the questions, done --force,
+	// logKeys are the change keys only kanban writes in log.jsonl (add, report, brief, the questions, done --force,
 	// done freeing queued). kanban set refuses them, so every line it logs fits schema/ledger/log.v3.
-	logKeys   = map[string]bool{"add": true, "report": true, "question": true, "forced": true, "freedBy": true}
+	logKeys   = map[string]bool{"add": true, "report": true, "brief": true, "question": true, "forced": true, "freedBy": true}
 	boolFlags = map[string]bool{"json": true, "append": true, "force": true, "all": true, "open": true, "help": true}
 )
 
@@ -140,7 +141,7 @@ var commands map[string]command
 func init() {
 	commands = map[string]command{
 		"init": cmdInit, "add": cmdAdd, "list": cmdList, "ready": cmdReady, "show": cmdShow,
-		"start": cmdStart, "set": cmdSet, "review": cmdReview, "done": cmdDone, "report": cmdReport,
+		"start": cmdStart, "set": cmdSet, "review": cmdReview, "done": cmdDone, "report": cmdReport, "brief": cmdBrief,
 		"lint": cmdLint, "tick": cmdTick, "routine": cmdRoutine, "config": cmdConfig,
 		"ask": cmdAsk, "questions": cmdQuestions, "answer": cmdAnswer, "received": cmdReceived, "migrate": cmdMigrate, "root": func(e env, _ args) error { e.println(e.root); return nil },
 	}
@@ -1011,6 +1012,43 @@ func cmdReport(e env, a args) error {
 		return err
 	}
 	e.println(fmt.Sprintf("%s/report.md %s", id, map[bool]string{true: "appended", false: "written"}[appending]))
+	return nil
+}
+
+// cmdBrief rewrites brief.md with stdin and logs {"brief": "write"}. An issue's brief is otherwise only written by
+// kanban add, so a rewrite that went around kanban left no line in log.jsonl.
+func cmdBrief(e env, a args) error {
+	id, err := need(a, "kanban brief <id> < file")
+	if err != nil {
+		return err
+	}
+	if _, err := readTask(e.root, id); err != nil {
+		return err
+	}
+	text, err := readInput(e, "-")
+	if err != nil {
+		return err
+	}
+	err = withLock(e.root, lockWait, func() error {
+		dir, err := taskPath(e.root, id)
+		if err != nil {
+			return err
+		}
+		file := filepath.Join(dir, "brief.md")
+		if err := checkNoLink(file, true); err != nil {
+			return err
+		}
+		if err := writeAtomic(file, []byte(text)); err != nil {
+			return err
+		}
+		change := &omap{}
+		change.set("brief", "write")
+		return appendLog(e.root, id, change)
+	})
+	if err != nil {
+		return err
+	}
+	e.println(id + "/brief.md written")
 	return nil
 }
 
