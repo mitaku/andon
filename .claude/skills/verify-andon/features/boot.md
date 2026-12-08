@@ -100,6 +100,7 @@
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。
   - その 1 行を打ったあと: `grep -x 'entry=[0-9]*' bin/bootstrap` が番号を出し、`bin/bootstrap rebuild` が作り直す。`cmp .andon/bootstrap <(docker run --rm andon-<slug>:local cat /opt/andon/host/bootstrap)` が何も出さない。そのあとの `bin/bootstrap host-install` で mod `waiting` が置かれる。
 - **手元の部品の入れ替えを見る（`bt-host-install`）。** ホストで動き、オーナーの手元の App と Stream Deck に置くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
+  - 見るのは、前の回の `host-install` が写しを残したあとに package が変わった回である。初めて打つ回は写しが無いので入れ替えず（雛形と同じ部品は写しを取り直し、違う部品は残す）、下の段は未確認を出す。その回は、次に当てたあとに打ち直して見る。
   - 打つ前に、ホストで `date -u +%Y-%m-%dT%H:%M:%SZ` を打って時刻を控える。
   - `bin/bootstrap host-install` を打つ。終了コードが 0 でなければ、出た理由の 1 行を写して未確認と書く。出力に `App の置き場:` で始まる行が無ければ、置き場を決められなかったので未確認と書く。
   - 入れ替えた部品ごとに `~ <置き先>（入れ替えた）` の行が出て、`退避先:` で始まる 1 行が出る。`ls -A` にその行のフォルダと置き先をつないだパスを渡して、前の中身が出れば退避した。入れ替えた行があるのに退避先の行が無ければ FAIL と書く。手を入れていた部品は、`! <置き先> は置いてから手が入っている（残した。…）` の行が出る。
