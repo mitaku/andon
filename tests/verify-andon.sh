@@ -45,7 +45,8 @@
 #   子は自分の偽のセルで 7 を頭から通り、場面の頭（scene）で、まだどの子も取っていない場面だけを取って道を回す（取らない場面は --only の
 #   名指さない場面と同じに、状態を書く行だけを走らせる）。早く空いた子が次の場面を取るので、長い場面を回す子を待たずに先へ進む。
 #   子は場面ごとの出力と走った判定の控えを置き場に書き、親は全部の子を待ってから、出力を場面の順に出し、控えをつないで 8 に渡す。
-#   落ちた場面があっても、ほかの場面は回し終えてから、落ちた場面の FAIL の行を並べて止まる
+#   落ちた場面があっても、ほかの場面は回し終えてから、落ちた場面の FAIL の行を並べて止まる。
+#   子は setsid で自分のプロセスグループを持つ。親が止まると（tests/run を回す端末を hc kill で止めたときなど）、子は見張りで自分のグループを止める
 set -euo pipefail
 # 標準入力を閉じる。7 の偽の古い andon（review-request の報告を sed で書き換えるものなど）は、道が help を読む呼び出しでも
 # 標準入力を読むので、端末から直に回すと端末の入力を待って止まる。tests/run と CI は標準入力を閉じて回すので、直に回す回も同じにする
@@ -62,7 +63,7 @@ while [ $# -gt 0 ]; do
     *) echo "$usage（知らない引数: $1）" >&2; exit 2 ;;
   esac
 done
-# 7 を並べる数（vjobs）と、子のプロセスのときの番号（vshard）と置き場（vshards）。ANDON_VERIFY_SHARD・ANDON_VERIFY_SHARDS は親が子に渡すだけ
+# 7 を並べる数（vjobs）と、子のプロセスのときの番号（vshard）と置き場（vshards）。ANDON_VERIFY_SHARD・ANDON_VERIFY_SHARDS・ANDON_VERIFY_PARENT（親の pid）は親が子に渡すだけ
 vjobs=${ANDON_VERIFY_JOBS:-} vshard=${ANDON_VERIFY_SHARD:-} vshards=${ANDON_VERIFY_SHARDS:-} vpids=()
 if [ -z "$vjobs" ]; then
   vjobs=$(bash "$(dirname "$0")/lib/cpus.sh" 2>/dev/null || echo 1)
@@ -75,6 +76,28 @@ if [ -n "$vshard" ]; then
   # 子は、場面の出力を置き場の場面ごとのファイルに書く。場面の外の出力（1〜4 と 7 の支度）は置き場のログに書き、親は子が落ちたときだけ読む
   [[ "$vshard" =~ ^[123456789][0123456789]*$ ]] && [ -d "$vshards/claims" ] || { echo "FAIL verify-andon: 7 の子の番号 $vshard か置き場 $vshards が読めない" >&2; exit 1; }
   exec >"$vshards/log-$vshard" 2>&1
+  # 子は setsid で自分のプロセスグループを持つので、端末を止める合図は子に届かないことがある（hc kill は端末のグループへ HUP・TERM・KILL を
+  #   0.5 秒おきに送る。親の EXIT の trap の vstop は TERM か KILL で途中で断たれる）。子は裏に見張り（vwatch_body）を置き、親
+  #   （ANDON_VERIFY_PARENT）か自分が居なくなる（/proc に無いかゾンビになる）と、自分のグループ（自分と自分が起動した道）を TERM、
+  #   2 秒後に KILL で止める。見張りは合図を見ずに親の有無だけを見るので、親がどの合図で止まっても効く。止めるのは自分のグループだけで、
+  #   同じ worktree で別に回している回には触らない。見張りは bash -c で起動し、台本を開かない（.claude/hooks/tests-run-edit は
+  #   台本を開いたシェルを走っている回と数える）。setsid が無く親のグループに居る子と /proc の無い所では置かない（端末の合図が親と同じに届く）
+  vwatch_body='trap "" HUP TERM INT
+alive() { local s st; read -r s 2>/dev/null <"/proc/$1/stat" || return 1; read -r st _ <<<"${s##*) }"; [ "$st" != Z ]; }
+while alive "$1" && alive "$2"; do sleep 1; done
+kill -TERM -- "-$1" 2>/dev/null
+sleep 2
+kill -KILL -- "-$1" 2>/dev/null'
+  #   自分のグループを持つ子は、ANDON_VERIFY_PARENT が自分の親の pid（PPID）でなければ落ちる（親の起動の行が pid を渡し損ねると、
+  #   見張りが黙って親を見なくなるため。親が子の起動より先に止まったときも PPID が変わって落ちるが、親が居ないので落ちてよい）
+  vparent=${ANDON_VERIFY_PARENT:-}
+  if read -r vstat 2>/dev/null <"/proc/$$/stat"; then
+    read -r _ _ vpgid _ <<<"${vstat##*) }"
+    if [ "$vpgid" = "$$" ]; then
+      if [ "$vparent" != "$PPID" ]; then echo "FAIL verify-andon: 7 の子の ANDON_VERIFY_PARENT（${vparent:-無し}）が親の pid $PPID でない（見張りが親を見られない）"; exit 1; fi
+      bash -c "$vwatch_body" verify-andon-watch "$$" "$vparent" </dev/null &
+    fi
+  fi
 fi
 # tests/run --changed は、変えたものが地図の深い段の読まないもの（文書・Go のテスト）だけなら ANDON_VERIFY_SHAPE=1 を渡す（tests/lib/scope.sh --verify）。
 # 引数なしの回だけ --shape と同じにする（--only・--skill は名指した回のまま）
@@ -146,7 +169,8 @@ finish() {
 }
 # 子の一時の置き場は親の置き場（vshards）の下に置き、親が片付ける
 if [ -n "$vshard" ]; then tmp=$(mktemp -d "$vshards/tmp-$vshard.XXXXXX"); else tmp=$(mktemp -d); fi
-# vstop: 走っている 7 の子を、子が起動した道ごと止める（子は setsid で自分のプロセスグループを持つ）。親が 5・6 で止まったときに子を残さない
+# vstop: 走っている 7 の子を、子が起動した道ごと止める（子は setsid で自分のプロセスグループを持つ）。親が 5・6 で止まったときに子を残さない。
+#   親が外から止められて vstop が走らないか途中で断たれたときは、子の見張り（頭の vwatch_body）が子のグループを止める
 vstop() {
   local p
   for p in "${vpids[@]}"; do kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true; done
@@ -994,9 +1018,9 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$vshard" ] && [ "$vjobs" -g
   vsid=(); if command -v setsid >/dev/null; then vsid=(setsid); fi
   for ((vk = 1; vk <= vjobs; vk++)); do
     if [ -n "$only" ]; then
-      ANDON_VERIFY_SHARD=$vk ANDON_VERIFY_SHARDS=$vshards "${vsid[@]}" bash "$0" --only "$(paste -sd, - <<<"$only")" &
+      ANDON_VERIFY_SHARD=$vk ANDON_VERIFY_SHARDS=$vshards ANDON_VERIFY_PARENT=$$ "${vsid[@]}" bash "$0" --only "$(paste -sd, - <<<"$only")" &
     else
-      ANDON_VERIFY_SHARD=$vk ANDON_VERIFY_SHARDS=$vshards "${vsid[@]}" bash "$0" &
+      ANDON_VERIFY_SHARD=$vk ANDON_VERIFY_SHARDS=$vshards ANDON_VERIFY_PARENT=$$ "${vsid[@]}" bash "$0" &
     fi
     vpids+=("$!")
   done
@@ -1334,6 +1358,62 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   [ "$rc" = 2 ] && grep -qF '細かい機能の名前が無い' <<<"$out" || die "--only に名前が無いのに使い方の誤り 2 で断らない（rc $rc）: $out"
   ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--shape は控えの道を変えて表を消した repo の写しを名前つきで落とし、直す決まりの置き場と --only の案内を出す。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る。7 は子に分けても分けなくても同じ場面を回し、子が場面で落ちると親も落ちる"
   ok "verify-andon: 地図のファイルを消す・無い command を名指す・無いパスを書く・設定を外す・drive.sh の commit を省ける書き方にする・足したファイルを見るファイルに名指さない・地図の外に package を置く・見るファイルの書き方を誤ると、この検査が落ちる"
+fi
+# 6 の続き（7 の子の見張り）: 端末を hc kill で止めたときと同じ合図（親のグループへ HUP、0.5 秒後に TERM、0.5 秒後に KILL）で親を止めると、
+#   setsid で自分のグループを持つ子には合図が届かない。子が見張りで自分のグループ（子と子が起動した道）を止め、同じ worktree で別に回している回
+#   （別のグループ）は止めないことを見る。試しの親は、本物の親と同じ形（setsid bash "$0" を ANDON_VERIFY_SHARD・ANDON_VERIFY_SHARDS・
+#   ANDON_VERIFY_PARENT つきで起動する）で子を1本起動する。試しの親も別のグループを持つ（合図をグループに送っても、この検査は止まらない）。
+#   試しの子の PATH の先頭には、HUP と TERM を受けない偽の awk（子が 1 で最初に打つ外の command）を置き、子がそれを待つ間に親を止める。
+#   見張りが子の pid だけを止める・見張りが自分の TERM で止まって KILL まで届かない、と偽の awk が残るので落ちる。
+#   ANDON_VERIFY_PARENT を渡さずに起動した自分のグループを持つ子は、見張りを置かずに走り出さず、理由を出して 1 で落ちることも見る
+#   （親の起動の行が pid を渡し損ねた形。本物の起動の行は、上の ANDON_VERIFY_JOBS=2 の --only の回が通る）
+if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ] && command -v setsid >/dev/null && [ -r "/proc/$$/stat" ]; then
+  vw=$tmp/vwatch
+  mkdir -p "$vw/claims" "$vw/bin" "$vw/nop/claims" || die "7 の子の見張りの確かめの置き場を作れない"
+  printf '#!/usr/bin/env bash\ntrap "" HUP TERM\nexec sleep 60\n' >"$vw/bin/awk" && chmod +x "$vw/bin/awk" || die "7 の子の見張りの確かめの偽の awk を置けない"
+  # vw_left <pgid>: そのグループに残るプロセス（ゾンビを除く）を1行ずつ（pid と args）
+  vw_left() { ps -eo pgid=,stat=,pid=,args= | awk -v g="$1" '$1 == g && $2 !~ /^Z/ { $1 = ""; $2 = ""; print substr($0, 3) }'; }
+  # 試しの親と別の回は $(…) の中で裏に起動する（この検査のジョブにしない。合図で止めたときにシェルが Hangup の行を出さない）
+  vwother=$(setsid bash -c 'exec sleep 60' </dev/null >/dev/null 2>&1 & echo "$!")
+  vwparent=$(setsid bash -c 'PATH=$1/bin:$PATH ANDON_VERIFY_SHARD=1 ANDON_VERIFY_SHARDS=$1 ANDON_VERIFY_PARENT=$$ setsid bash "$2" </dev/null & echo "$!" >"$1/child"; exec sleep 60' \
+    _ "$vw" "$0" </dev/null >/dev/null 2>&1 & echo "$!")
+  vwchild= vwgot=
+  for ((vwi = 0; vwi < 150; vwi++)); do
+    vwchild=$(cat "$vw/child" 2>/dev/null || true)
+    if [ -n "$vwchild" ] && grep -qx '[0-9]* sleep 60' <<<"$(vw_left "$vwchild")"; then break; fi
+    sleep 0.1
+  done
+  vwnow=$(if [ -n "$vwchild" ]; then vw_left "$vwchild"; fi)
+  # 見張りの有無はここで見ない（子は見張りを置いてから awk を打つ。見張りの無い子は、下の親を止めたあとに残って落ちる）
+  if ! grep -qx '[0-9]* sleep 60' <<<"$vwnow"; then
+    vwgot="試しの子 ${vwchild:-無し} が、偽の awk を待つ形にならない: $(paste -sd'/' - <<<"$vwnow")。ログ: $(cat "$vw/log-1" 2>/dev/null || true)"
+  else
+    kill -HUP -- "-$vwparent" 2>/dev/null || true
+    sleep 0.5
+    kill -TERM -- "-$vwparent" 2>/dev/null || true
+    sleep 0.5
+    kill -KILL -- "-$vwparent" 2>/dev/null || true
+    for ((vwi = 0; vwi < 150; vwi++)); do if [ -z "$(vw_left "$vwchild")" ]; then break; fi; sleep 0.1; done
+    vwrest=$(vw_left "$vwchild")
+    if [ -n "$vwrest" ]; then vwgot="試しの親を止めて 15 秒たっても、子のグループ $vwchild が残る: $(paste -sd'/' - <<<"$vwrest")"; fi
+    if ! kill -0 "$vwother" 2>/dev/null; then vwgot+="${vwgot:+。}同じ worktree で別に回している回（別のグループ $vwother）まで止まった"; fi
+  fi
+  if [ -n "$vwchild" ]; then kill -KILL -- "-$vwchild" 2>/dev/null || true; fi
+  kill -KILL -- "-$vwparent" "-$vwother" 2>/dev/null || true
+  # 親の pid を渡さない子（自分のグループを持つ）。この検査のジョブで起動し、終わるまで 20 秒待つ
+  env -u ANDON_VERIFY_PARENT ANDON_VERIFY_SHARD=1 ANDON_VERIFY_SHARDS="$vw/nop" setsid bash "$0" </dev/null >/dev/null 2>&1 &
+  vwnop=$!
+  for ((vwi = 0; vwi < 200; vwi++)); do if ! kill -0 "$vwnop" 2>/dev/null; then break; fi; sleep 0.1; done
+  if kill -0 "$vwnop" 2>/dev/null; then
+    kill -KILL -- "-$vwnop" 2>/dev/null || true
+    vwgot+="${vwgot:+。}ANDON_VERIFY_PARENT を渡さない子が 20 秒たっても走り続ける（見張りを置かずに走り出す）"
+  fi
+  rc=0; { wait "$vwnop" || rc=$?; } 2>/dev/null
+  if [ "$rc" != 1 ] || ! grep -qF '7 の子の ANDON_VERIFY_PARENT（無し）が親の pid' "$vw/nop/log-1" 2>/dev/null; then
+    vwgot+="${vwgot:+。}ANDON_VERIFY_PARENT を渡さない子が、理由を出して 1 で落ちない（終了コード $rc。ログ: $(cat "$vw/nop/log-1" 2>/dev/null || true)）"
+  fi
+  [ -z "$vwgot" ] || die "7 の子の見張り: $vwgot"
+  ok "verify-andon: 7 の子は、親が hc kill と同じ合図（グループへ HUP・TERM・KILL）で止まると、見張りで自分のグループを TERM を受けない子孫まで止め、同じ worktree の別のグループの回は止めない。親の pid を渡されない子は走り出さずに 1 で落ちる"
 fi
 
 # 7. 記録を読む道: 偽のセルで、証拠が足りないときに 0 で終わらない（本物の /opt/andon・HOME・hc には触らない）
