@@ -3,6 +3,7 @@
 - 日付: 2026-11-23
 - 出典: ADR-0057（[adr/0057-owner-issue-decision-or-hand-work.md](../adr/0057-owner-issue-decision-or-hand-work.md)。Chief Engineer の課題。元はオーナーの 2026-11-23 の指摘で、判断を待つ課題が行燈に出ていなかったこと）
 - 覆す: [ADR-0043](../adr/0043-lamp-lights-on-owner-waits.md) 決めたこと 4 の「受け入れること」のうち、種類を決められなかった判断が手作業に入って灯らないこと（一部）。[ADR-0042](../adr/0042-owner-waits-do-not-stop-the-line.md) 決めたこと 8 の判断と手作業の定義（一部）と、「やらないこと」のうち、オーナーの課題を切る手順を 1 つの command にまとめないこと。[ADR-0053](../adr/0053-command-system.md) の「やらないこと」のうち、同じ 1 行。
+- 覆された（一部。決めたこと 8 だけ）: [2026-12-08-adr-0074-owner-hand-work-batched.md](2026-12-08-adr-0074-owner-hand-work-batched.md)
 
 オーナーに判断を求める課題が、kanban に問いの無いまま残り、行燈が灯らないことがあった。96 時間に作られたオーナーの課題 40 件のうち 36 件が問いを持たずに作られ、26 件は判断だった。オーナーの課題を、問いを持つ判断と、予約キー `only_owner` の印を持つ手作業の 2 つの形だけにする。問いも印も無いオーナーの課題は、`andon waiting` が判断として数え、行燈が灯る。オーナーの課題と問いは、`andon issue ask --new` の 1 回で置く。トリアージと振り返りの apply は、判断を問いにして置く。出力の形と mod は変えない。
 
