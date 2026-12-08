@@ -326,6 +326,17 @@ r=0; gh pr view 7 --repo example/app --json state,isDraft,headRefName,headRefOid
 [ "$r" != 0 ] || die '偽の gh が view.json の無い gate の読みを終了コード 0 で答えた'
 rm -f "$tmp/gh/states" "$tmp/gh/prev8fail" "$tmp/gh-err"; : > "$tmp/gh/reads"; : > "$tmp/gh/calls"
 ok '偽の gh は pr view の欄の並びと足した欄に依らずに答え、読みの種類で数え・落とす'
+# 検査の git は、commit・fetch のあとに裏で自動の保守（git maintenance run --auto・git gc --auto）を走らせない（tests/lib/isolate.sh）。
+# 裏の gc が打つ git worktree prune は、andon が作りかけの worktree（gate の一時 worktree・レビュアーの detached worktree）の置き場を
+# 消し、worktree add が「locked を書けない」で落ちる。場面は、loose の object の数と裏の gc が走り出す時刻しだいで、まれに落ちていた。
+# 当たる場合として、isolate.sh の設定を外した commit は保守を走らせることも見る
+git init -q "$tmp/gm"
+GIT_TRACE="$tmp/gm.trace" git -C "$tmp/gm" commit -q --allow-empty -m x
+! grep -qE 'run_command: git (maintenance run|gc) --auto' "$tmp/gm.trace" || die "検査の git が commit のあとに自動の保守を走らせる: $(grep -E 'run_command: git (maintenance run|gc) --auto' "$tmp/gm.trace")"
+(unset GIT_CONFIG_COUNT; GIT_TRACE="$tmp/gm.trace2" git -C "$tmp/gm" commit -q --allow-empty -m y)
+grep -qE 'run_command: git (maintenance run|gc) --auto' "$tmp/gm.trace2" || die '当たる場合: isolate.sh の設定を外した commit が自動の保守を走らせない（保守を見分ける照らしが何も見ていない）'
+rm -rf "$tmp/gm" "$tmp/gm.trace" "$tmp/gm.trace2"
+ok '検査の git は commit のあとに裏で自動の保守（worktree prune を打つ git gc --auto）を走らせない（作りかけの worktree を消さない）'
 echo "t5 chief-of-staff" > "$tmp/hc/live"
 echo '{"address":"t5","state":"live","status":{"state":"working"},"labels":{"role":"chief-of-staff","project":"demo"}}' > "$tmp/hc/term-t5.json"   # Chief of Staff の端末（無ければ cos() が書き直す）
 # dispatcher の端末（Chief of Staff のフックの drain が中身を確かめる。terminal.go）。中身は andon dispatcher run
