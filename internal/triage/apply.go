@@ -776,11 +776,9 @@ func (l *ledger) addDecision(it item) (string, error) {
 // addHandWork は手作業の person を、andon task create と同じ関数で、印 only_owner を持つオーナーの課題にするか、束に 1 行足す
 // （ADR-0057 決めたこと 8・9、ADR-0074 決めたこと 11・12）。依頼書は決めたこと 12 の型で、出どころと出どころの鍵は項目の key。
 // 束でない項目のタイトルは question のままで「（オーナーの判断待ち）」を付けない。置いておく項目は、同じ kanban set で印 later と
-// later_until も書く（ADR-0062 決めたこと 10）。束の行は、同じ鍵の行がどれかの束にあれば足さない（止まったあとの次のトリアージで重ならない）。
+// later_until も書く（ADR-0062 決めたこと 10）。束の行は、同じ鍵の行が片付いていない束で開いていれば足さない（止まったあとの次のトリアージで重ならない）。
 func (l *ledger) addHandWork(it item) (string, error) {
-	see, _ := it["see"].(bool)
-	w := task.Work{Text: it.str("question"), OnlyOwner: it.str("only_owner"), From: it.key(), Key: it.key(), Steps: it.str("steps"),
-		Check: it.str("check"), Due: it.str("due"), See: see, Batch: it.batch(), Mark: it.mark()}
+	w := it.taskWork()
 	if err := w.Validate(); err != nil {
 		return "", fail("手作業の person の形が違う（%v）: %s", err, it.key())
 	}

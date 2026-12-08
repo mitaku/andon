@@ -42,7 +42,7 @@ type Work struct {
 	Text      string      // してほしいこと（1 行）。束でない手作業のタイトルにもなる
 	OnlyOwner string      // オーナーにしかできない理由（1 行）
 	From      string      // 出どころ（課題・PR・トリアージの key など。1 行）
-	Key       string      // 出どころの鍵（束の行を 2 度足さない。省くと Text）
+	Key       string      // 出どころの鍵（束の行を 2 度足さない。省くと key() の既定）
 	Steps     string      // 手順の正（operate.md の節・検証の地図の手作業の項・ADR の受け入れ条件）
 	Check     string      // 済んだかの確かめ（読むだけの command と、済んだと読む出力。見えなければ「無し」）
 	Due       string      // 期限の目安
@@ -105,10 +105,14 @@ func (w Work) Validate() error {
 	return nil
 }
 
-// key は行を 2 度足さないための鍵（省けばしてほしいことの文）。
+// key は行を 2 度足さないための鍵。省けば、出どころがあれば「<出どころ>: <してほしいこと>」、無ければしてほしいことの文
+// （出どころの違う同じ文の手作業を 1 行にまとめない）。
 func (w Work) key() string {
-	if w.Key != "" {
+	switch {
+	case w.Key != "":
 		return w.Key
+	case w.From != "":
+		return w.From + ": " + w.Text
 	}
 	return w.Text
 }
@@ -174,7 +178,7 @@ func Create(l *ledger.Ledger, w Work, now time.Time, resume bool) (Result, error
 }
 
 // addTask は束でない手作業を足す: kanban add のあと、1 つの kanban set で who・only_owner と印を書く。
-// resume なら、同じタイトルで束でない片付いていない課題が who: person を持たなければ（add のあと set の前に止まった回）、その課題に
+// resume なら、同じタイトルで依頼書もこの手作業の型と同じ、束でない片付いていない課題が who: person を持たなければ（add のあと set の前に止まった回）、その課題に
 // set だけを打ち、持っていれば（でき上がった回）、何も書かずにその課題を返す。
 func addTask(l *ledger.Ledger, w Work, resume bool) (Result, error) {
 	var id string
@@ -183,8 +187,13 @@ func addTask(l *ledger.Ledger, w Work, resume bool) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
+		brief := Brief(w)
 		for _, t := range issues {
 			if t.Str("title") != w.Text || t.Str("status") == "done" || t.Str("batch") != "" {
+				continue
+			}
+			// 同じタイトルでも、依頼書がこの手作業の型でない課題（担当の課題・判断の課題）は、打ち直しの相手にしない
+			if old, err := os.ReadFile(filepath.Join(l.Dir, "issues", t.Str("id"), "brief.md")); err != nil || string(old) != brief {
 				continue
 			}
 			if t.Str("who") == "person" && t.Str("only_owner") != "" {
@@ -276,7 +285,7 @@ func ensurePlaced(l *ledger.Ledger, batch, except string) (string, bool, error) 
 	return id, true, nil
 }
 
-// addRow は、置いてある束に行を 1 つ足す（無ければ作る）。同じ鍵の行がどれかの束にあれば足さず、依頼書だけを記録から作り直す。
+// addRow は、置いてある束に行を 1 つ足す（無ければ作る）。同じ鍵の行が片付いていない束で開いていれば足さず、依頼書だけを記録から作り直す。
 // 依頼書は行を記録に足す前に、足したあとの記録から書く。依頼書のあと記録の前に止まっても、記録に鍵が無いので、打ち直し（トリアージなら
 // 次の collect が key を出し直す）が同じ番号で行を足し、依頼書と揃う。記録に足したあと依頼書の前に止まる順は作らない（トリアージの
 // 次の collect は、記録に鍵のある行を出し直さないので、依頼書が古いまま残る）。
@@ -312,18 +321,19 @@ func addRow(l *ledger.Ledger, w Work, now time.Time) (Result, error) {
 	return Result{ID: id, N: r.N, Added: true, Made: made}, nil
 }
 
-// findKey は、鍵 key の行（持ち越していない足した行）を持つ束を探す。持ち越した行は先の束で数える。
+// findKey は、鍵 key の開いている行を持つ片付いていない束を探す。持ち越した行は先の束で数える。
 func findKey(l *ledger.Ledger, issues []ledger.Issue, key string) (string, int, error) {
 	for _, t := range issues {
-		if t.Str("batch") == "" {
+		if t.Str("batch") == "" || t.Str("status") == "done" {
 			continue
 		}
 		rows, err := Read(l, t.Str("id"))
 		if err != nil {
 			return "", 0, err
 		}
+		// 開いている行だけを見る。済んだ行と片付いた束の行は、同じ手作業がまた要ることを止めない
 		for _, line := range Lines(rows) {
-			if line.Key == key && line.State != "carried" {
+			if line.Key == key && line.State == "open" {
 				return t.Str("id"), line.N, nil
 			}
 		}

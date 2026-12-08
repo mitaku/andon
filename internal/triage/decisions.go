@@ -274,11 +274,22 @@ func checkPersons(items []item) error {
 			if it["options"] != nil || it.unsure() {
 				return fail("手作業の person に options・unsure は付けない: %s", k)
 			}
+			// 当てるときと同じ形の確かめ（CR など）を当てる前にも通す。当てる途中で断ると、前の項目だけが当たり、記録済みで打ち直せない
+			if err := it.taskWork().Validate(); err != nil {
+				return fail("手作業の person の形が違う（%v）: %s", err, k)
+			}
 		default:
 			return fail("person に kind も only_owner も無い（判断なら kind・options、手作業なら only_owner を書く）: %s", k)
 		}
 	}
 	return nil
+}
+
+// taskWork は手作業の person を andon task create と同じ Work にする。出どころと出どころの鍵は項目の key。
+func (i item) taskWork() task.Work {
+	see, _ := i["see"].(bool)
+	return task.Work{Text: i.str("question"), OnlyOwner: i.str("only_owner"), From: i.key(), Key: i.key(), Steps: i.str("steps"),
+		Check: i.str("check"), Due: i.str("due"), See: see, Batch: i.batch(), Mark: i.mark()}
 }
 
 // batch は手作業の person の束の名前（無ければ空）。checkPersons を通ったあとに読む。

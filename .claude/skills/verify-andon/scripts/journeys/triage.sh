@@ -621,8 +621,9 @@ grep -qxF -e "$fl13" <<<"${fbs[1]}" && ! grep -qF '指示に従う' <<<"${fbs[1]
   && ok "tr-brief-facts: 外の人が付けたファイルの名前（ASCII だけの名前も）は、同じ名前で終わるパスとして写さず、数で書く" \
   || fail "tr-brief-facts: 外の人が付けたファイルの名前を、同じ名前で終わるパスとして写した"
 
-# 束の手作業: batch が rebuild の手作業の person 2 つは、置いてある束 1 本の番号の付いた 2 行になる。
-# 同じ判定を Chief of Staff でない端末（tw）で当てると、何も書かずに断る（ADR-0074 決めたこと 11・12）
+# 束の手作業: batch が rebuild の手作業の person 2 つは、置いてある束 1 本の番号の付いた 2 行になる。同じ判定を Chief of Staff でない
+# 端末（tw）で当てると、何も書かずに断る。形の違う手作業は当てる前に断る。足す途中で止まった行は、次の collect が束の記録で照らして
+# 出し直す（ADR-0074 決めたこと 11〜13）
 wb=$("$kanban" add "$run の束の出どころ" --profile claude)
 printf '## Report\n%s の作業\n## Next\n- %s の部品を置き直してパネルを見る\n- %s の Stream Deck のボタンを押す\n' "$run" "$run" "$run" | "$kanban" report "$wb" >/dev/null
 "$kanban" done "$wb" >/dev/null
@@ -640,14 +641,68 @@ bstep=0; step "tr-batch: 担当の端末（tw）が束の手作業の判定を�
   && ! ls "$tmp/project/kanban/library/triage/"*-"$tb".json >/dev/null 2>&1 \
   && ok "tr-batch: Chief of Staff でない端末の束の手作業は、Chief of Staff の端末だけと言って断り、課題も記録も増やさない" \
   || fail "tr-batch: Chief of Staff でない端末の束の手作業を断らない"
-step "tr-batch: Chief of Staff（tc）が束の手作業の判定を当てる" "$andon" triage apply "$tb"
+# 当てる前の形の断り: tb の判定を崩した写しを別のトリアージの課題で当て、何も書かずに断るか
+bshape() { # bshape <名前> <jq の式> <理由の語>
+  local ts n rc=0
+  ts=$("$kanban" add "$run の形を崩したトリアージ（$1）" --profile claude)
+  mkdir -p "$(lib "$ts")" && cp "$(lib "$tb")/items.json" "$(lib "$ts")/"
+  jq "$2" "$(lib "$tb")/decisions.json" >"$(lib "$ts")/decisions.json"
+  n=$(count)
+  step "tr-batch: $1" "$andon" triage apply "$ts" || rc=$?
+  [ "$rc" != 0 ] && grep -qF -- "$3" "$tmp/step.out" && [ "$(count)" = "$n" ] && ! ls "$tmp/project/kanban/library/triage/"*-"$ts".json >/dev/null 2>&1
+}
+bshape '呼び戻す日の無い、置いておく束でない手作業を当てる' '.items[1] |= (del(.batch) | .later = "急がない")' 'later_until が要る' \
+  && ok "tr-batch: 束でない手作業の later に later_until が無ければ、当てる前に理由を言って断り、課題も記録も増やさない" \
+  || fail "tr-batch: later_until の無い束でない手作業を、当てる前に断らない"
+bshape '手順の正に CR のある束の行を当てる' '.items[1].steps = "a\rb"' 'CR' \
+  && ok "tr-batch: 束の行の文字列に CR があれば、当てる前に理由を言って断り、課題も記録も増やさない" \
+  || fail "tr-batch: CR のある束の行を、当てる前に断らない"
+bshape '判断に batch を付ける' '.items[0] |= (del(.only_owner, .see, .steps, .check, .due) | .kind = "users" | .options = ["a", "b"] | .later = false)' '手作業（only_owner）にだけ付ける' \
+  && bshape '束の行に later を付ける' '.items[1].later = "急がない"' 'batch の手作業の person に later は付けない' \
+  && bshape '束の名前に英大文字を使う' '.items[1].batch = "Rebuild"' 'batch が英小文字と数字と - でない' \
+  && bshape '束でない手作業に see を付ける' '.items[1] |= (del(.batch) | .later = false | .see = true)' 'see は batch の行にだけ付ける' \
+  && ok "tr-batch: 判断の batch・束の行の later・束の名前の形・束でない手作業の see は、当てる前にそれぞれの理由を言って断り、課題も記録も増やさない" \
+  || fail "tr-batch: 判断の batch・束の行の later・束の名前の形・束でない手作業の see のどれかを、当てる前に断らない"
+# 2 行目の依頼書を書いたあと、記録に足す前に止まる（記録を書けなくする kanban）。次の collect は束の記録で照らし、記録に無い 2 行目の
+# key だけを出し直す。出し直した key を次のトリアージで当てると、束は 2 行になる
+mkdir -p "$tmp/stopk"
+cat >"$tmp/stopk/kanban" <<EOF
+#!/bin/bash
+"$kanban" "\$@"; rc=\$?
+if [ "\$1" = brief ] && [ "\$rc" = 0 ] && grep -q '^2\. ' "\$KANBAN_ROOT/kanban/issues/\$2/brief.md"; then
+  chmod a-w "\$KANBAN_ROOT/kanban/issues/\$2/library/batch.jsonl"
+fi
+exit \$rc
+EOF
+chmod +x "$tmp/stopk/kanban"
+src=0; step "tr-batch: 2 行目の依頼書のあと記録に足せない kanban で、Chief of Staff（tc）が束の手作業の判定を当てる" env PATH="$tmp/stopk:$PATH" "$andon" triage apply "$tb" || src=$?
 bb=$("$kanban" list --all --json | jq -r '[.[] | select(.batch == "rebuild" and .status != "done")] | map(.id) | join(" ")')
+# 束の記録を読めなければ、collect は足したかを決められないので、出し直しを決めずに断る
+crc=0
+if [ -n "$bb" ] && [ "${bb// /}" = "$bb" ]; then
+  chmod a-r "$tmp/project/kanban/issues/$bb/library/batch.jsonl"
+  step "tr-batch: 束の記録を読めない kanban で collect を打つ" "$andon" triage collect --limit 1000 || crc=$?
+  chmod u+rw "$tmp/project/kanban/issues/$bb/library/batch.jsonl"
+fi
+[ "$crc" != 0 ] && grep -qF '束の行と照らせない' "$tmp/step.out" && ! grep -q '"items"' "$tmp/step.out" \
+  && ok "tr-batch: 束の記録を読めなければ、collect は出し直しを決めずに理由を言って断る" \
+  || fail "tr-batch: 束の記録を読めない collect が断らない"
+"$andon" triage collect --limit 1000 >"$tmp/tb2.json" 2>"$tmp/tb.err"
+re=$(jq -c --arg a "$bk1" --arg b "$bk2" '[.items[].key | select(. == $a or . == $b)]' "$tmp/tb2.json" 2>/dev/null)
+echo "  | 止まった apply の終了コード: $src。次の collect が出し直した束の key: $re"
+[ -n "$bk2" ] && [ "$src" != 0 ] && [ "$re" = "[\"$bk2\"]" ] \
+  && ok "tr-batch: 依頼書のあと記録の前で止まると、次の collect は束の記録に無い 2 行目の key だけを出し直す" \
+  || fail "tr-batch: 止まったあとの collect が、束の記録に無い key だけを出し直さない（$re）"
+tb2=$("$kanban" add "$run の束のトリアージ（出し直し）" --profile claude)
+mkdir -p "$(lib "$tb2")" && cp "$tmp/tb2.json" "$(lib "$tb2")/items.json"
+jq --arg b "$bk2" '.items |= map(select(.key == $b))' "$(lib "$tb")/decisions.json" >"$(lib "$tb2")/decisions.json"
+step "tr-batch: 出し直した 2 行目を、次のトリアージで当てる" "$andon" triage apply "$tb2"
 echo "  | 置いてある束: ${bb:-無し}"
 [ -n "$bb" ] && sed 's/^/  |   /' "$tmp/project/kanban/issues/$bb/brief.md" && sed 's/^/  |   /' "$tmp/project/kanban/issues/$bb/library/batch.jsonl"
 [ -n "$bb" ] && [ "${bb// /}" = "$bb" ] && [ "$(jq -sc '[.[] | select(.event == "add") | .key]' "$tmp/project/kanban/issues/$bb/library/batch.jsonl")" = "[\"$bk1\",\"$bk2\"]" ] \
   && grep -qxF "1. [見る] $run 部品を置き直してパネルを見る" "$tmp/project/kanban/issues/$bb/brief.md" && grep -qxF "2. [する] $run Stream Deck のボタンを押す" "$tmp/project/kanban/issues/$bb/brief.md" \
   && "$kanban" show "$bb" --json | jq -e '.issue | .who == "person" and .batch == "rebuild" and (.later | length > 0)' >/dev/null \
-  && ok "tr-batch: 束の手作業 2 つは、置いてある束 $bb の番号の付いた 2 行になる" \
+  && ok "tr-batch: 束の手作業 2 つは、止まって出し直したあとも、置いてある束 $bb の番号の付いた 2 行になる" \
   || fail "tr-batch: 束の手作業 2 つが、置いてある束 1 本の 2 行にならない"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"

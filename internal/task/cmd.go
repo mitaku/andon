@@ -21,7 +21,7 @@ const (
 		"オーナーの手作業（who: person と印 only_owner を持つ課題）を 1 本作る。依頼書は、してほしいこと・オーナーにしかできない理由・\n" +
 		"出どころ・期限の目安・手順の正・済んだかの確かめ・済んだら Chief of Staff に言うこと、の順に command が書く。\n" +
 		"--batch は、名前の置いてある束に 1 行足す（無ければ作る。rebuild はセルを作り直したあとに呼ぶ束）。--see は「見る」の行。\n" +
-		"同じ出どころの鍵（--key。省くとしてほしいことの文）の行がどれかの束にあれば足さない。<束>#<行の番号> を出す。\n" +
+		"同じ出どころの鍵（--key。省くと「<出どころ>: <してほしいこと>」か、出どころも無ければしてほしいことの文）の行が、片付いていない束で開いていれば足さない。<束>#<行の番号> を出す。\n" +
 		"束でないときは --now（呼ぶ）か --later と --until（置いておく理由と呼び戻す日）のどちらかを必ず付け、足した課題の id を出す。\n" +
 		"--batch と --later は Chief of Staff の端末だけが打てる。どれかに当たれば理由を 1 行出し、何も足さない。\n"
 	CallUsage = "usage: andon task call <束> [--carry <番号,…>]\n" +
@@ -110,10 +110,10 @@ func CreateMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	switch {
 	case batch && (now0 || later || until):
 		return refuse(stderr, "create", "--batch の行に --now・--later・--until は付けない（束が置いておく）")
-	case !batch && now0 == later:
-		return refuse(stderr, "create", "束でない手作業は、呼ぶか置いておくかを言い切る: --now か --later \"<理由>\" --until <YYYY-MM-DD> のどちらか 1 つを付ける")
 	case until && !later:
 		return refuse(stderr, "create", "--until は --later と一緒のときだけ付ける")
+	case !batch && now0 == later:
+		return refuse(stderr, "create", "束でない手作業は、呼ぶか置いておくかを言い切る: --now か --later \"<理由>\" --until <YYYY-MM-DD> のどちらか 1 つを付ける")
 	}
 	if err := w.Validate(); err != nil {
 		return refuse(stderr, "create", err.Error())

@@ -227,6 +227,89 @@ func TestSameKeyNotAddedTwice(t *testing.T) {
 	}
 }
 
+// 打ち直しの相手にするのは、依頼書がこの手作業の型の課題だけ。同じタイトルの担当の課題・判断の課題・別の理由の手作業を
+// 手作業に書き換えず、新しい課題を作る（相手の課題の予約キーと依頼書は変えない）。
+func TestCreateTaskResumeSkipsOtherIssues(t *testing.T) {
+	w := Work{Text: "README を直す", OnlyOwner: "repo の設定はオーナーだけが変えられる"}
+	for name, setup := range map[string]func(t *testing.T, f *ledgertest.Fault, l *ledger.Ledger){
+		"担当の課題": func(t *testing.T, f *ledgertest.Fault, l *ledger.Ledger) {},
+		"判断の課題": func(t *testing.T, f *ledgertest.Fault, l *ledger.Ledger) {
+			f.Kanban(l.Root, "", nil, "set", "T-0001", "who=person")
+		},
+		"別の理由の手作業": func(t *testing.T, f *ledgertest.Fault, l *ledger.Ledger) {
+			f.Kanban(l.Root, "", nil, "set", "T-0001", "who=person", "only_owner=別の理由")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := ledgertest.NewFault(t)
+			l := faultLedger(t, f)
+			f.Kanban(l.Root, "担当の依頼書\n", nil, "add", "--brief", "-", "--", w.Text)
+			setup(t, f, l)
+			before, _ := l.Show("T-0001")
+			r, err := Create(l, w, at0, true)
+			if err != nil || !r.Added || r.ID == "T-0001" {
+				t.Fatalf("同じタイトルの課題を打ち直しの相手にした: %+v %v", r, err)
+			}
+			after, _ := l.Show("T-0001")
+			brief, _ := os.ReadFile(filepath.Join(l.Dir, "issues", "T-0001", "brief.md"))
+			if after.Str("who") != before.Str("who") || after.Str("only_owner") != before.Str("only_owner") || string(brief) != "担当の依頼書\n" {
+				t.Errorf("同じタイトルの課題を書き換えた: who=%q only_owner=%q 依頼書=%q", after.Str("who"), after.Str("only_owner"), brief)
+			}
+		})
+	}
+}
+
+// 鍵を省いた束の行は、出どころが違えば同じ文でも別の行になる（出どころの違う確かめを 1 行にまとめて取りこぼさない）。
+// 出どころも同じなら 1 行のまま。
+func TestDefaultKeyIncludesFrom(t *testing.T) {
+	f := ledgertest.NewFault(t)
+	l := faultLedger(t, f)
+	w := Work{Text: "部品を置き直してパネルを見る", OnlyOwner: "手元の画面はオーナーにだけ見える", Batch: Rebuild, See: true}
+	var got []string
+	for _, from := range []string{"PR 920", "PR 925", "PR 925"} {
+		w.From = from
+		r, err := Create(l, w, at0, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s#%d %v", r.ID, r.N, r.Added))
+	}
+	if want := []string{"T-0001#1 true", "T-0001#2 true", "T-0001#2 false"}; !slices.Equal(got, want) {
+		t.Errorf("出どころの違う同じ文の行: %v、want %v", got, want)
+	}
+}
+
+// 済んだ行と片付いた束の行の鍵は、同じ手作業がまた要ることを止めない（次の作り直しで、同じ文の確かめをまた足せる）。
+// 開いている行の鍵は、今までどおり足さない。
+func TestClosedRowKeyAddsAgain(t *testing.T) {
+	for _, done := range []bool{false, true} {
+		t.Run(fmt.Sprintf("束を片付けた=%v", done), func(t *testing.T) {
+			f := ledgertest.NewFault(t)
+			l := faultLedger(t, f)
+			a, err := Create(l, rowWork("部品を置き直して画面を見る", "k1"), at0, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r, err := Create(l, rowWork("部品を置き直して画面を見る", "k1"), at0, true); err != nil || r.Added {
+				t.Fatalf("開いている行の鍵で足した: %+v %v", r, err)
+			}
+			if _, err := Call(l, a.ID, nil, at0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Close(l, a.ID, []int{1}, nil, at0); err != nil {
+				t.Fatal(err)
+			}
+			if done {
+				f.Kanban(l.Root, "", nil, "done", a.ID)
+			}
+			r, err := Create(l, rowWork("部品を置き直して画面を見る", "k1"), at0, true)
+			if err != nil || !r.Added || r.ID == a.ID {
+				t.Errorf("済んだ行と同じ鍵の行を、置いてある束に足さなかった: %+v %v", r, err)
+			}
+		})
+	}
+}
+
 // 記録の読めない行・形の違う行は、黙って飛ばさずに誤り（飛ばすと、足した行を足していないと読んで重ねる）。
 func TestReadRefusesBrokenRecord(t *testing.T) {
 	for name, body := range map[string]string{

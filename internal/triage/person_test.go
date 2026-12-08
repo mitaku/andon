@@ -345,4 +345,13 @@ func TestCheckPersons(t *testing.T) {
 			t.Errorf("%s が通った", name)
 		}
 	}
+	// 束の行に CR があると、当てる途中の andon task の確かめで断られ、前の項目だけが当たって打ち直せない。当てる前に同じ確かめで断る
+	// （欄ごとに。CR は改行でないので、1 行の確かめは通る）
+	for _, f := range []string{"question", "only_owner", "steps", "check", "due"} {
+		it := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "rebuild"}
+		it[f] = "a\rb"
+		if err := checkPersons([]item{it}); err == nil || !strings.Contains(err.Error(), "CR") {
+			t.Errorf("束の行の %s の CR が当てる前に断られない: %v", f, err)
+		}
+	}
 }
