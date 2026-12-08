@@ -6,6 +6,7 @@
 - 覆された（一部。渡すものと観点の数）: [2026-11-25-rebuttal-review-md-six-viewpoints.md](2026-11-25-rebuttal-review-md-six-viewpoints.md)
 - 覆された（一部。検証の道の疑いの扱いだけ）: [2026-11-26-rebuttal-verify-path-doubt-kept.md](2026-11-26-rebuttal-verify-path-doubt-kept.md)
 - 覆された（一部。書けない疑いを捨てる扱いと、直した疑いの変種）: [2026-11-27-rebuttal-variants-and-drop-after-test.md](2026-11-27-rebuttal-variants-and-drop-after-test.md)
+- 覆された（一部。反論役が major 以上の疑いだけを返すこと）: [2026-12-07-adr-0072-rebuttal-doubts-not-filtered-by-severity.md](2026-12-07-adr-0072-rebuttal-doubts-not-filtered-by-severity.md)
 
 worker skill §4 に、`Review: on` の課題で1回目の `andon issue review-request` の前（PR を出す前）に通す反論の段を置く。
 
