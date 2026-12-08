@@ -11,6 +11,12 @@
 #   - 報告を集めて読む場所へ送るのを切る（ANDON_TRAY_OFF。ADR-0064 決めたこと 15）。andon file publish と andon digest send は
 #     送らずに files/ へ写し、andon issue report は kanban にだけ書く。セルで動いている本物の送り先に検査の報告を届けない。
 #     image/apply-main.sh もその場所を組まない（組む道具は検査の環境に無いことがあり、その検査は別の CI の job が回す）。
+#   - git が commit・fetch・merge のあとに裏で走らせる自動の保守（git maintenance run --auto と、その中の git gc --auto）を切る
+#     （maintenance.auto=false・gc.auto=0）。裏の gc は git worktree prune を打つ。prune は、git worktree add が作りかけの置き場
+#     （.git/worktrees/<名前>/ に gitdir と locked がまだ無い）を壊れた worktree と読んで消すので、検査と andon の worktree add が
+#     「.git/worktrees/<名前>/locked を書けない」で落ちる。いつ起きるかは loose の object の数と、裏の gc が走り出す時刻で決まる。
+#     検査が GIT_CONFIG_GLOBAL を一時に向けても効くよう、環境変数の設定（GIT_CONFIG_COUNT）で渡す。前からある設定の後ろに足し、
+#     2度 source しても足し直さない。
 # 呼ぶ側は $tmp（後片付けする一時ディレクトリ。mktemp -d）を先に作っておく。
 ceiling=$(cd "$(dirname "$tmp")/.." && pwd -P)
 case ":${GIT_CEILING_DIRECTORIES:-}:" in
@@ -19,3 +25,16 @@ case ":${GIT_CEILING_DIRECTORIES:-}:" in
 esac
 unset KANBAN_ROOT CLAUDE_CONFIG_DIR CODEX_HOME ANDON_HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE
 export ANDON_WORKSPACE="$tmp/.isolate/workspace" GHQ_ROOT="$tmp/.isolate/ghq" ANDON_TRAY_OFF=1
+isolate_gn=${GIT_CONFIG_COUNT:-0}
+case $isolate_gn in '' | *[!0123456789]*) isolate_gn=0 ;; esac
+isolate_gi=0 isolate_gq=
+while [ "$isolate_gi" -lt "$isolate_gn" ]; do
+  isolate_gk=GIT_CONFIG_KEY_$isolate_gi
+  [ "${!isolate_gk:-}" != maintenance.auto ] || isolate_gq=1
+  isolate_gi=$((isolate_gi + 1))
+done
+if [ -z "$isolate_gq" ]; then
+  export "GIT_CONFIG_KEY_$isolate_gn=maintenance.auto" "GIT_CONFIG_VALUE_$isolate_gn=false" \
+    "GIT_CONFIG_KEY_$((isolate_gn + 1))=gc.auto" "GIT_CONFIG_VALUE_$((isolate_gn + 1))=0" GIT_CONFIG_COUNT=$((isolate_gn + 2))
+fi
+unset isolate_gn isolate_gi isolate_gq isolate_gk
