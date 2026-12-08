@@ -23,6 +23,7 @@ import (
 	ledgercli "andon/internal/ledger"
 	"andon/internal/signal"
 	"andon/internal/spawn"
+	"andon/internal/task"
 )
 
 // Item は集めた1項目。key は <slug>:<出どころの id>:<kind>:<本文の sha1>。
@@ -74,6 +75,7 @@ type ledgerIssue struct {
 	NotBefore string   `json:"not_before"`
 	Routine   string   `json:"routine"`
 	Profile   string   `json:"profile"`
+	Batch     string   `json:"batch"`
 }
 
 // personSuffix は、オーナーの判断待ちの課題のタイトルの古い末尾（バージョンを上げる前の kanban に残る）。
@@ -268,7 +270,7 @@ func withoutHeld(items []Item, records []record, now time.Time) []Item {
 }
 
 // personAdded は、トリアージの apply が person の課題を足す途中で止まった項目（pending。記録に足している印だけが残る）のうち、
-// 課題を足したものの key を返す。足したかは、依頼書の「出どころ: 」の行の先頭の key で決める（手作業は addHandWork が、判断は
+// 課題を足したもの（束の手作業は、束に行を足したもの）の key を返す。足したかは、依頼書の「出どころ: 」の行の先頭の key で決める（手作業は addHandWork が、判断は
 // andon issue ask --new と同じ関数が、出どころの key を先頭に書く）。タイトルと作った時刻では、同じタイトルの別の課題と見分けられない。
 // 足していない key は collect が出し直す（課題の無いまま仕分け済みにしない）。読むのは印より後（秒で切り捨て）に作った課題の
 // 依頼書だけで、依頼書が無い課題は飛ばし、在るのに読めなければ、足したかを決められないので誤りを返す。
@@ -285,8 +287,30 @@ func (l *ledger) personAdded(issues []ledgerIssue, pending []item) (map[string]b
 	}
 	since = since.Truncate(time.Second)
 	added := map[string]bool{}
+	// 束の行（batch の手作業）は、作った時刻によらず、束の課題の記録（library/batch.jsonl）の出どころの鍵で決める。前からある置いてある束に
+	// 足した行は、印より前に作った課題に入る（ADR-0074 決めたこと 11）。記録を読めなければ、足したかを決められないので誤りを返す
+	var batches []ledgercli.Issue
+	for _, t := range issues {
+		if t.Batch != "" {
+			if !idRe.MatchString(t.ID) {
+				return nil, fail("kanban の id が不正")
+			}
+			batches = append(batches, ledgercli.Issue{"id": t.ID, "batch": t.Batch})
+		}
+	}
+	keys, err := task.Keys(ledgercli.At(l.root), batches)
+	if err != nil {
+		return nil, fail("%v（トリアージが足す途中で止まった person の項目を、束の行と照らせない）", err)
+	}
+	for k := range keys {
+		added[k] = true
+	}
 	for _, t := range issues {
 		if made, err := time.Parse(time.RFC3339, t.Created); err == nil && made.Before(since) {
+			continue
+		}
+		// 束の依頼書は行を記録に足す前に書く（internal/task の addRow）ので、束の行を足したかは上の記録だけで決め、依頼書を読まない
+		if t.Batch != "" {
 			continue
 		}
 		if !idRe.MatchString(t.ID) {

@@ -5122,6 +5122,107 @@ EOF
   grep -qF 'FAIL hk-old-news: 待ちの通知を UserPromptSubmit で届ける。届けた <news> の文が、前のバージョンの文と違う' <<<"$jout" || die "hooks: UserPromptSubmit で届けないフックで hk-old-news が落ちない（照らす条件 hk-old-news 4。$jrc）: $jout"
   rm -f "$c/pkg/hooks/stop" "$c/pkg/hooks/user-prompt-submit"
   ok "verify-andon: hooks の hk-old-news は、detail を JSON のまま描く・文を違える・前の turn の通知を届け直さない・UserPromptSubmit で届けないフックでは ok にならない"
+
+  scene
+  # オーナーの手作業（task）: 今の andon では tk- の細かい機能が全部 ok になる。照らす条件ごとに、andon task の葉の前（引数を書き換える）か
+  # あと（kanban と記録と依頼書を書き換える・出力を書き換える）に、その条件だけを崩す文を差し込む偽の andon で回す
+  mkdir -p "$c/tk"
+  tkj() { # tkj <葉の前に打つ文> <葉のあとに打つ文>: 文を差し込む偽の andon で、手作業の道を回す → $jrc と $jout
+    cat >"$c/tk/andon" <<EOF
+#!/bin/bash
+if [ "\$1" = task ]; then
+  $1
+  rc=0; out=\$("$andon" "\$@") || rc=\$?
+  $2
+  [ -z "\$out" ] || printf '%s\n' "\$out"
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/tk/andon"
+    sjp "$c/tk" task
+  }
+  tkj : :
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tk-' <<<"$jout")" = 16 ] || die "task: 今の andon で tk- の ok が 16 行にならない（$jrc）: $jout"
+  tkj : '[ "$2" = create ] && [[ " $* " == *" --now "* ]] && kanban set "$out" who= >/dev/null 2>&1'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-create: 作った課題が who: person と only_owner を持たない' <<<"$jout" \
+    || die "task: who: person を書かない andon で tk-create が落ちない（照らす条件 tk-create 1。$jrc）: $jout"
+  tkj : '[ "$2" = create ] && [[ " $* " == *" --now "* ]] && sed -i "/^期限の目安: /d" "$KANBAN_ROOT/kanban/issues/$out/brief.md"'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-create: 依頼書が決めたこと 12 の型の順でない' <<<"$jout" \
+    || die "task: 依頼書に期限の目安の行を書かない andon で tk-create が落ちない（照らす条件 tk-create 2。$jrc）: $jout"
+  tkj : '[ "$2" = create ] && [[ " $* " == *" --now "* ]] && HC_TERMINAL_ID=tc kanban set "$out" later=x later_until=2999-12-31 >/dev/null 2>&1'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-create: 作った課題が waiting の手作業の行に出ない' <<<"$jout" \
+    || die "task: --now の手作業に置いておく印を書く andon で tk-create が落ちない（照らす条件 tk-create 3。$jrc）: $jout"
+  tkj 'if [ "$2" = create ] && [[ " $* " != *" --now "* && " $* " != *" --later "* && " $* " != *" --batch "* ]]; then set -- "$@" --now; fi' :
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-refuse: --now も --later も無い手作業を断らない' <<<"$jout" \
+    || die "task: 呼ぶか置くかの無い手作業を呼ぶ手作業として作る andon で tk-refuse が落ちない（照らす条件 tk-refuse 1。$jrc）: $jout"
+  tkj 'if [ "$2" = create ] && [[ " $* " == *" --later "* && " $* " != *" --until "* ]]; then set -- "$@" --until 2999-12-31; fi' :
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-refuse: 呼び戻す日の無い --later を断らない' <<<"$jout" \
+    || die "task: 呼び戻す日の無い --later を通す andon で tk-refuse が落ちない（照らす条件 tk-refuse 2。$jrc）: $jout"
+  tkj 'export HC_TERMINAL_ID=tc' :
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-refuse: Chief of Staff でない端末の --batch を断らない' <<<"$jout" \
+    || die "task: 端末を見ずに束に足す andon で tk-refuse が落ちない（照らす条件 tk-refuse 3。$jrc）: $jout"
+  tkj 'hid=; if [[ " $* " == *" --batch "* ]]; then hid=$(kanban list --all --json | jq -r ".[] | select(.batch == \"rebuild\") | .id"); for i in $hid; do HC_TERMINAL_ID=tc kanban set "$i" batch=hidden >/dev/null 2>&1; done; fi' \
+    'for i in $hid; do HC_TERMINAL_ID=tc kanban set "$i" batch=rebuild >/dev/null 2>&1; done'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-batch: 束が 1 本でないか、行の番号が 1 と 2 でない' <<<"$jout" \
+    || die "task: 置いてある束を見ずに束を作る andon で tk-batch が落ちない（照らす条件 tk-batch 1。$jrc）: $jout"
+  tkj : '[[ "$out" == *"#"* ]] && sed -i -E "/^[0-9]+\. /d" "$KANBAN_ROOT/kanban/issues/${out%#*}/brief.md"'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-batch: 束の依頼書に番号の付いた行が 2 行無い' <<<"$jout" \
+    || die "task: 束の依頼書に行を並べない andon で tk-batch が落ちない（照らす条件 tk-batch 2。$jrc）: $jout"
+  tkj : '[[ "$out" == *"#1" ]] && HC_TERMINAL_ID=tc kanban set "${out%#*}" later= >/dev/null 2>&1'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-batch: waiting の手作業の行が 1 つ増えて置いてある、になっていない' <<<"$jout" \
+    || die "task: 置いておく印の無い束を作る andon で tk-batch が落ちない（照らす条件 tk-batch 3。$jrc）: $jout"
+  tkj 'a=(); p=; for x in "$@"; do if [ "$p" = --key ]; then x="$x-$RANDOM"; fi; a+=("$x"); p=$x; done; set -- "${a[@]}"' :
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-batch: 同じ鍵で行が増えた' <<<"$jout" \
+    || die "task: 同じ鍵の行を見ずに足す andon で tk-batch が落ちない（照らす条件 tk-batch 4。$jrc）: $jout"
+  tkj : '[ "$2" = call ] && HC_TERMINAL_ID=tc kanban set "$3" later=x >/dev/null 2>&1'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-call: 呼んだ束に置いておく印が残る' <<<"$jout" \
+    || die "task: 呼んだ束の印を外さない andon で tk-call が落ちない（照らす条件 tk-call 1。$jrc）: $jout"
+  tkj : '[ "$2" = call ] && sed -i -E "/carried_from/s/\"at\":\"[^\"]*\"/\"at\":\"2000-01-01T00:00:00Z\"/" "$KANBAN_ROOT"/kanban/issues/*/library/batch.jsonl'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-call: 持ち越した行が元の足した日時と鍵のまま新しい束に無い' <<<"$jout" \
+    || die "task: 持ち越した行の日時を変える andon で tk-call が落ちない（照らす条件 tk-call 2。$jrc）: $jout"
+  tkj : '[ "$2" = call ] && for i in $(kanban list --all --json | jq -r --arg b "$3" ".[] | select(.batch == \"rebuild\" and .id != \$b) | .id"); do HC_TERMINAL_ID=tc kanban set "$i" later= >/dev/null 2>&1; done'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-call: 呼んだあとの行が新しい束に足されない' <<<"$jout" \
+    || die "task: 持ち越す先を置いてある束にしない andon で tk-call が落ちない（照らす条件 tk-call 3。$jrc）: $jout"
+  tkj : '[ "$2" = close ] && out=${out/残りの行: 0/残りの行: 1}'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-close: 残りの行の数を出さない' <<<"$jout" \
+    || die "task: 残りの行の数を誤る andon で tk-close が落ちない（照らす条件 tk-close 1。$jrc）: $jout"
+  tkj : '[ "$2" = close ] && sed -i "s/^無し\$/1. [見る] 残った行/" "$KANBAN_ROOT/kanban/issues/$3/brief.md"'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-close: 済みにした行が依頼書に開いている行として残る' <<<"$jout" \
+    || die "task: 済んだ行を依頼書に残す andon で tk-close が落ちない（照らす条件 tk-close 2。$jrc）: $jout"
+  tkj : '[ "$2" = close ] && sed -i "/\"event\":\"close\"/d" "$KANBAN_ROOT/kanban/issues/$3/library/batch.jsonl"'
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-close: 記録に済んだ行が残らない' <<<"$jout" \
+    || die "task: 済んだ行を記録に足さない andon で tk-close が落ちない（照らす条件 tk-close 3。$jrc）: $jout"
+  ok "verify-andon: オーナーの手作業の道（task）は、照らす条件ごとに 1 つだけ崩した andon では、その細かい機能が ok にならない"
+
+  scene
+  # tr-batch（triage）: 束の手作業の判定を、端末を見ずに当てる andon と、当てたあと束の予約キー batch を消す andon で、トリアージの道を回す
+  mkdir -p "$c/trb"
+  trbj() { # trbj cos|unbatch: 束の手作業の当て方を崩す偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/trb/andon" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "triage apply" ]; then
+  if [ "$1" = cos ]; then export HC_TERMINAL_ID=tc; fi
+  rc=0; "$andon" "\$@" || rc=\$?
+  if [ "$1" = unbatch ] && [ "\$rc" = 0 ]; then
+    for i in \$(kanban list --all --json | jq -r '.[] | select(.batch == "rebuild") | .id'); do HC_TERMINAL_ID=tc kanban set "\$i" batch= >/dev/null 2>&1; done
+  fi
+  exit \$rc
+fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/trb/andon"
+    sjp "$c/trb" triage
+  }
+  tj triage
+  [ "$(grep -c '^ok   tr-batch' <<<"$jout")" = 2 ] || die "triage: 今の andon で tr-batch が 2 行 ok にならない: $jout"
+  trbj cos
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-batch: Chief of Staff でない端末の束の手作業を断らない' <<<"$jout" \
+    || die "triage: 端末を見ずに束の手作業を当てる andon で tr-batch が落ちない（照らす条件 tr-batch 1。$jrc）: $jout"
+  trbj unbatch
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-batch: 束の手作業 2 つが、置いてある束 1 本の 2 行にならない' <<<"$jout" \
+    || die "triage: 束の手作業を束の行にしない andon で tr-batch が落ちない（照らす条件 tr-batch 2。$jrc）: $jout"
+  ok "verify-andon: 端末を見ずに束の手作業を当てる andon と、束の手作業を束の行にしない andon を真似ると、tr-batch は ok にならない"
   trap - DEBUG
   live=true
   # 子は、通った場面の数を置き場に書いて終わる（5・6・8 は親が回す）

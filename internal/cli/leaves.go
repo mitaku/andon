@@ -22,6 +22,7 @@ import (
 	"andon/internal/retro"
 	"andon/internal/schema"
 	"andon/internal/signal"
+	"andon/internal/task"
 	"andon/internal/tools"
 	"andon/internal/trace"
 	"andon/internal/tray"
@@ -169,6 +170,13 @@ var leaves = []leaf{
 		usage: dispatcher.NewsUsage, examples: []string{"news ack"}, writes: true, run: dispatcher.NewsAck},
 	{name: "file publish", who: []who{role}, about: "生成したファイルを tray へ出し、オーナーに渡す URL を1行返す",
 		usage: publish.Usage, examples: []string{"file publish report.html weekly", "file publish notes.md --title 週の報告"}, writes: true, project: true, optional: true, run: publish.Main},
+	{name: "task create", who: []who{role}, about: "オーナーの手作業を 1 本作るか、置いてある束に 1 行足す",
+		usage: task.CreateUsage, examples: []string{`task create "部品を置き直して画面を見る" --only-owner "手元の画面はオーナーにだけ見える" --batch rebuild --see`},
+		writes: true, project: true, run: task.CreateMain},
+	{name: "task call", who: []who{role}, about: "束の置いておく印を外して呼び、まだ見られない行を置いてある束へ持ち越す",
+		usage: task.CallUsage, examples: []string{"task call S-0040 --carry 2"}, writes: true, project: true, run: task.CallMain},
+	{name: "task close", who: []who{role}, about: "束の行を済みにし、開いている行の数を出す",
+		usage: task.CloseUsage, examples: []string{"task close S-0040 1,3 --bad 2"}, writes: true, project: true, run: task.CloseMain},
 	{name: "triage collect", who: []who{role}, about: "kanban の溜まったものと repo ごとの最新の main を JSON に集める",
 		usage: triage.CollectUsage, examples: []string{"triage collect --limit 50"},
 		exits: []exit{{4, "項目が上限を超えた"}}, project: true, json: jsonAlways, run: triage.Collect},

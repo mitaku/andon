@@ -36,6 +36,8 @@ func guardLedger(t *testing.T) (*ledger, string) {
 	if err := os.WriteFile(cli, []byte(fakeGuardKanban), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// 手作業は andon task create と同じ関数（internal/task）が PATH の kanban を打つので、偽の CLI を PATH の先頭にも置く
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	logf := filepath.Join(dir, "log")
 	if err := os.WriteFile(logf, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -136,9 +138,9 @@ func TestAddHandWorkGuidesRetypingSetWhenSetFails(t *testing.T) {
 			// CR をそのまま出すと、貼ったとき端末が Enter に読んで途中で打ってしまう
 			name: "制御文字を含む印",
 			it: item{"key": key, "decision": "person", "only_owner": "鍵は\rオーナーの手元", "question": "実機で表示を確かめる", "reason": "目視が完了条件",
-				"later": "急がない\x01 \\ 'x'"},
-			want: `kanban set T-0100 who=person $'only_owner=鍵は\rオーナーの手元' $'later=急がない\x01 \\ \'x\'' を打ち直して`,
-			args: []string{"set", "T-0100", "who=person", "only_owner=鍵は\rオーナーの手元", "later=急がない\x01 \\ 'x'"},
+				"later": "急がない\x01 \\ 'x'", "later_until": "2026-12-01"},
+			want: `kanban set T-0100 who=person $'only_owner=鍵は\rオーナーの手元' $'later=急がない\x01 \\ \'x\'' later_until=2026-12-01 を打ち直して`,
+			args: []string{"set", "T-0100", "who=person", "only_owner=鍵は\rオーナーの手元", "later=急がない\x01 \\ 'x'", "later_until=2026-12-01"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

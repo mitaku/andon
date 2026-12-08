@@ -1,6 +1,6 @@
 # トリアージ
 
-トリアージの担当は、kanban に溜まったもの（報告の Next・Remember・オーナーに聞くことなど）を `andon triage collect` で集め、項目ごとの判定を `library/decisions.json` に書く。Chief of Staff は `andon triage apply <id>` で判定を kanban に当てる。オーナーへ回す判定（`person`）は、急がないなら置いておく理由の 1 行を、呼ぶなら `false` を、キー `later` に必ず持つ。理由のある判定は、オーナーの課題に印 `later`（と `later_until`）を書いて足し、`andon waiting list` で呼ばずに置いてある行になる。`false` の判定は印を持たず、呼ぶ行になる。印を書く apply は Chief of Staff の端末でだけ通り、`later` の無い前の形の `person` は何も書かずに断る。
+トリアージの担当は、kanban に溜まったもの（報告の Next・Remember・オーナーに聞くことなど）を `andon triage collect` で集め、項目ごとの判定を `library/decisions.json` に書く。Chief of Staff は `andon triage apply <id>` で判定を kanban に当てる。オーナーへ回す判定（`person`）は、急がないなら置いておく理由の 1 行を、呼ぶなら `false` を、キー `later` に必ず持つ。理由のある判定は、オーナーの課題に印 `later`（と `later_until`）を書いて足し、`andon waiting list` で呼ばずに置いてある行になる。`false` の判定は印を持たず、呼ぶ行になる。印を書く apply は Chief of Staff の端末でだけ通り、`later` の無い前の形の `person` は何も書かずに断る。手作業の `person` は `andon task create` と同じ関数で作り、`batch` のある手作業は置いてある束の 1 行になる。束でない手作業の `later` に理由があれば、`later_until` も要る。
 
 ## 細かい機能
 
@@ -24,6 +24,10 @@
   - 照らす条件 6: `internal/triage/apply.go` の `readCollected`。`items` の欄の無い items.json は、読めないと言って断り、記録を置かない
 - `tr-later` Chief of Staff の端末の apply は、`later` に理由のある判断と手作業の `person` を、印 `later`（と `later_until`）を持つオーナーの課題にし、`andon waiting list --json` でその行が `call: false` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`、`internal/triage/verdict.go`
+- `tr-batch` `batch` が `rebuild` の手作業の `person` 2 つを Chief of Staff の端末で当てると、置いてある束 1 本の番号の付いた 2 行になる。同じ判定を Chief of Staff でない端末で当てると、Chief of Staff の端末だけと言って断り、課題も記録も増やさない。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`
+  - 照らす条件 1: `internal/triage/apply.go` の `runApply`。`batch` のある手作業を Chief of Staff でない端末で当てると断り、課題も記録も増やさない
+  - 照らす条件 2: `internal/triage/apply.go` の `addHandWork`。`batch` のある手作業は、置いてある束の番号の付いた行にする
 - `tr-call` `later` が `false` の判断は、印を持たないオーナーの課題になり、`andon waiting list --json` でその行が `call: true` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`、`internal/triage/triage.go`
 - `tr-not-cos` 印を書く判定を Chief of Staff でない端末で当てると、Chief of Staff の端末だけと言って断り、課題も記録も増やさない。見る道: 検証の担当だけ。
@@ -130,6 +134,7 @@
 - **Chief of Staff でない端末を断る。** `tr-not-cos` の行に、`tw` の apply の断り（「later で置いておく印を書くのは Chief of Staff の端末だけ」）が出る。`ok   tr-not-cos` が見えれば動いた。
 - **同じタイトルの壊れた課題を断る。** `tr-guard` の行に、同じタイトルの課題の `kanban show --json` の `questions` と `questionsBroken` と、`tc` の apply の2つの断り（どちらも「の問いを読めない」。2つ目は要素の `entry 1 is not a mapping` を名指す）が出る。`ok   tr-guard` が3行見えれば動いた。
 - **置いておく・呼ぶ。** `tr-later`・`tr-call` の行に、`tc` の apply の記録の表と、足したオーナーの課題の `who`・`only_owner`・`later`・`later_until` と、`andon waiting list --json` の行（`kind`・`call`・`later`）が出る。`ok   tr-later` が2行と `ok   tr-call` が1行見えれば動いた。
+- **束に足す。** `tr-batch` の行に、`tw` の apply の断り（「batch で束に足すのは Chief of Staff の端末だけ」）と、`tc` の apply の要約と、置いてある束の依頼書と記録が出る。`ok   tr-batch` が2行見えれば動いた。
 - **印を書けない手作業を案内する。** `tr-handset` の行に、`kanban set` だけを落とす偽の kanban で当てた apply の断りと、そこから読んだ足した課題と案内の command と、落ちた apply の記録の項目（key・決定・足している印）が出る。続けてまだ仕分けていない問いを1つ足し、`kanban add` だけを落とす偽の kanban で当てた apply の記録の項目と前後の課題の数、そのあとの `andon triage collect` が出る。`ok   tr-handset` が4行見えれば動いた。
 - **先に消えた memory を飛ばす。** `tr-memory-gone` の行に、2 つの kanban の collect が拾った memory の key と、あとの kanban の apply の断り（書き換わった memory）・dry-run・記録（`memory_skipped`）が出る。あとの kanban の apply は、memory の鍵を2秒持つ偽の持ち手の間に打ち、`ほかの andon triage apply が memory を当て終えるのを待つ` の1行を出して、持ち手が鍵を外したあとに終える。同じ持ち手の間に打つ `--dry-run` は待たずに終える。memory の置き場を作る前に、それまでの apply が置き場を作っていないことも見る。`ok   tr-memory-gone` が6行見えれば動いた。
 - **除く行を出さない。** `tr-quiet` の行に、除く行を持つ報告を置いたあとの `andon triage collect` の出力と、課題ごとの項目が出る。続く `tr-quiet` の行に、除いた行の前のバージョンの key を閉じる判定で打った `andon triage apply --dry-run` が出る。`ok   tr-quiet` が見えれば動いた。

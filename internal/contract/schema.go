@@ -21,6 +21,7 @@ import (
 type Schema string
 
 const (
+	SchemaBatch        Schema = "batch"
 	SchemaCandidates   Schema = "candidates"
 	SchemaCorrections  Schema = "corrections"
 	SchemaDelivered    Schema = "delivered"
@@ -46,7 +47,7 @@ const (
 )
 
 // Schemas は schema/ の直下の全部（テストが、埋め込んだ顔ぶれと突き合わせる）。
-var Schemas = []Schema{SchemaCandidates, SchemaCorrections, SchemaDelivered, SchemaDigest, SchemaDigestInput, SchemaDigestSent, SchemaFindings, SchemaGate, SchemaIssueBoard, SchemaIssueKeys,
+var Schemas = []Schema{SchemaBatch, SchemaCandidates, SchemaCorrections, SchemaDelivered, SchemaDigest, SchemaDigestInput, SchemaDigestSent, SchemaFindings, SchemaGate, SchemaIssueBoard, SchemaIssueKeys,
 	SchemaLaunch, SchemaMeasure, SchemaNotification, SchemaOutcome, SchemaPatterns, SchemaProject, SchemaQuestion,
 	SchemaReport, SchemaRetro, SchemaRun, SchemaSignal, SchemaWaiting}
 
