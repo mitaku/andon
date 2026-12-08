@@ -142,6 +142,13 @@
 | 同梱の受け口の見本 `internal/otel/testdata/traces.json` の Read の span には `file_path` が無い。パスを数える検査は、span を組んで受け口に送る。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | kanban に順に書く道（kanban の CLI の書く command を続けて打つ道）を足すか変えたら、`ledgertest.Fault` の `Converge` で、止める所ごとに打ち直して止めなかった回と同じ記録と課題に揃う検査を足す。打ち直しを断る道は `After` で、止まった直後の形を見る。 | 無し。道ごとの検査の有無を見るものが無い。使い方の手本は `internal/issue/fault_test.go`（打ち直して揃う）と `internal/triage/fault_test.go`（`After`）。 |
 | `tests/` の下のファイルに、語 tray と bun を書かない。語 bun と bunx は、行の末尾か、空白か `"` が続く形がどのファイルでも落ちる。語 tray を名指してよいのは `tests/ci.sh`・`tests/lib/scope.sh`・`tests/lib/image-scope.sh`・`tests/isolation`・`tests/andon-init.sh` の 5 つだけで、その 5 つでも tray を含む行に `cd`・`node`・`npm`・`npx`・`scripts/`・`node_modules` を書かない。隠れた置き場と `node_modules` の下は見ない。 | `go test ./...` の `workflow_test.go`（`TestWorkflowTrayOnlyInTrayJob` の `trayProblems`）。 |
+| `tests/host/screen.mjs` の kanban-board の検査で表示を消したことを見るときは、id の要素（`byId`）だけでなく `textIn(draw())` で画面の全体の文を見る。id の無い要素に残った文は、id の要素だけを見ると素通りする。 | 無し。検査の書き方の決まりで、見るものが無い。 |
+| `tests/package/29-pre-review-rebuttal.sh` の控えが覆う範囲は、sed の範囲の終わりの行を `sed '$d'` で落とす。`tests/package/36-worker-start-text.sh` の `start_head_sum` は終わりの行を落とさず、worker skill の「## 1.」の見出しの行まで覆う。同じ節の終わりでも控えごとに範囲が違うので、見出しの行を変える前に、どちらの控えが覆うかを見る。 | `tests/package/29-pre-review-rebuttal.sh` と `tests/package/36-worker-start-text.sh`。覆う範囲の中を変えると、控えのハッシュが違って落ちる。範囲の端の違いそのものは見ない。 |
+| tray の重なりの検査（`tray/test/upload.test.ts`）で、消す直前に割り込む場面は、狙った中身を読んだ直後（`get`）に割り込む。消す順によらず、その中身の所で割り込みが起きて順が決まる。 | 無し。検査の書き方の決まりで、見るものが無い。割り込みが起きたかは各検査の `raced` が見る。 |
+| verify-andon に、名前に tray を含む新しい細かい機能は作れない。名前を `tests/` の下に書けず、`tests/verify-andon.sh` の控え（`bt_tray`・`dg_tray` など）は `-` を `_` に直して書く。tray を本物で動かす確かめは、前からある `dg-tray`・`dg-tray-old` の段（`.claude/skills/verify-andon/features/digest.md`）に足す。 | `go test ./...` の `workflow_test.go`（`TestWorkflowTrayOnlyInTrayJob`）。`tests/` の下に tray を書いた名前を足すと落ちる。 |
+| dispatcher の検査で通知を出さないことを見るときは、先に `internal/dispatcher/route.go` の `RouteOf` で、その通知の行き先（`Deliver`・`Wait`・`Record`）を確かめる。待ちに積まれる kind は、消してから見る。記録だけの kind は、`<slug>.recorded.jsonl` の行の数で見る（gate の `needs_human` は記録だけ）。 | 無し。検査の書き方の決まりで、見るものが無い。置き換わることは `go test ./...` の `internal/dispatcher` が見る。 |
+| 誤りを入れた andon を、環境変数 `ANDON_BUG` で誤りの種類を切り替える 1 本にして、一時の worktree で焼くと、誤りの種類ごとの検査を並べて回せる。`ANDON_BIN` に渡すバイナリの名前は andon にする（dispatcher が動かない）。 | `tests/lib/andon.sh`。`ANDON_BIN` のファイルの名前が andon でないと、場面を回す前に落とす。`ANDON_BUG` の切り替えは見ない。 |
+| `internal/trace` の `andon issue trace` の木は、同じ trace の根の turn の記録と start の記録を 1 つのプロンプトにまとめ、親子の輪を置き場の順に切る。木の数を別の場所で数えるときは、木の根の決め方（`internal/trace/harness.go` の `tree`）をなぞる。 | 無し。数え方の決まりで、別の場所の数えが木と合うかを見る検査は無い。 |
 
 ## 約束と文書
 
