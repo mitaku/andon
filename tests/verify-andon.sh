@@ -1558,9 +1558,16 @@ EOF
   journey dispatcher-news
   [ "$jrc" = 0 ] && ! grep -q '^ok   dn-cpu' <<<"$jout" && grep -qF 'note dn-cpu: 当てたあとの行が baseline だけ' <<<"$jout" \
     || die "dispatcher-news: 差を出す元の無い行だけで dn-cpu が ok になる（照らす条件 dn-cpu 2。$jrc）: $jout"
-  echo '{"at": "2026-01-01T00:09:00Z", "secs": 300, "cgroup": {"usage_usec": 30}, "delta": {"usage_usec": 20}, "issues": {"-": 20}, "top": []}' >>"$c/state/andon/cpu/2026-01-01.jsonl"
+  echo '{"at": "2026-01-01T00:09:00Z", "secs": 300, "cgroup": {"usage_usec": 30}, "delta": {"usage_usec": 20}, "issues": {"-": 20}, "cmds": {"bash": 20}, "top": []}' >>"$c/state/andon/cpu/2026-01-01.jsonl"
   journey dispatcher-news
-  [ "$jrc" = 0 ] && grep -q '^ok   dn-cpu: 当てたあとにセルの CPU の使い方を記録した行が 2 行（前の行からの差を持つ行 1 行）$' <<<"$jout" \
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-cpu' <<<"$jout" && grep -qF 'note dn-cpu: 当てたあとの差を持つ行に、課題ごと・コマンドの頭ごとの和か上位のプロセスが無い' <<<"$jout" \
+    || die "dispatcher-news: 上位のプロセスの無い行で dn-cpu が ok になる（照らす条件 dn-cpu 3。$jrc）: $jout"
+  echo '{"at": "2026-01-01T00:14:00Z", "secs": 300, "cgroup": {"usage_usec": 50}, "delta": {"usage_usec": 20}, "issues": {"-": 20}, "cmds": {}, "top": [{"pid": 7, "cmd": "bash", "usec": 20}]}' >>"$c/state/andon/cpu/2026-01-01.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-cpu' <<<"$jout" || die "dispatcher-news: コマンドの頭ごとの和が空の行で dn-cpu が ok になる（$jrc）: $jout"
+  echo '{"at": "2026-01-01T00:19:00Z", "secs": 300, "cgroup": {"usage_usec": 70}, "delta": {"usage_usec": 20}, "issues": {"-": 20}, "cmds": {"bash": 20}, "top": [{"pid": 7, "cmd": "bash", "usec": 20}]}' >>"$c/state/andon/cpu/2026-01-01.jsonl"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && grep -q '^ok   dn-cpu: 当てたあとにセルの CPU の使い方を記録した行が 4 行（前の行からの差とプロセスごとの分を持つ行 1 行）$' <<<"$jout" \
     || die "dispatcher-news: 当てたあとに差を持つ行で dn-cpu が ok にならない（$jrc）: $jout"
   rm -rf "$c/state/andon/cpu"
   rm -f "$c/state/andon/dispatcher/v.json"; printf '%s\n' "$dnsave" >"$c/state/andon/dispatcher/v.delivered.jsonl"

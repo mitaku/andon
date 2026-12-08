@@ -30,10 +30,11 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - `dn-version` 当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え、控え（`<slug>.json` の `version`）に repo ごとの数えた時刻・タグ・数・知らせた段を残した。前のタグからの数が線の倍に達した repo には、通知 `version` を届ける。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/version.go`、`internal/dispatcher/state.go`、`process/states/version.yaml`
   - 照らす条件 1: 地図の「当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え」。控えの数えた時刻が当てたあとでなければ ok にしない
-- `dn-cpu` 当てたあとに dispatcher が巡の終わりにセルの CPU の使い方を測り、記録（`~/.local/state/andon/cpu/<日>.jsonl`）に前の行からの差を持つ行を足した。見る道: 検証の担当だけ。
+- `dn-cpu` 当てたあとに dispatcher が巡の終わりにセルの CPU の使い方を測り、記録（`~/.local/state/andon/cpu/<日>.jsonl`）に前の行からの差を持つ行を足した。その行は課題ごとの和・コマンドの頭ごとの和・上位のプロセスを持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/cpu.go`
   - 照らす条件 1: 地図の「当てたあとに」。当てる前に書いた行しか無ければ ok にしない
   - 照らす条件 2: 地図の「前の行からの差を持つ行」。差を出す元の無い行（`baseline`）しか無ければ ok にしない
+  - 照らす条件 3: 地図の「課題ごとの和・コマンドの頭ごとの和・上位のプロセスを持つ」。差を持つ行でも、`issues`・`cmds`・`top` のどれかが空なら ok にしない
 - `dn-impact-stacked` 当てたあとに課題がマージされたとき、`andon issue impact` の出力で積んだ課題の行に `stacked_on` が出て、通知 `impact` は積んだ課題をぶつかり・重なり・検査の置き場の動きでは載せず、積んだ相手でない課題のマージが依頼書の指すファイルを変えたときだけ載せる（ADR-0067 決めたこと 11）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`package/skills/chief-of-staff/playbooks/finish.md`
   - 手で読む: マージの時点で積んだ課題があったかと、Chief of Staff の画面を読む。手順は動かし方の「積んだ課題の影響を読む」。

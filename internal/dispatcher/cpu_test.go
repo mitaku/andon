@@ -120,6 +120,7 @@ func TestRecordCPUBaselineThenDelta(t *testing.T) {
 	f.set(100, 1, 50, 100, 0, wt, "/usr/bin/claude", "--model", "opus")
 	f.set(200, 100, 60, 10, 0, wt+"/internal", "bash", "tests/verify-andon.sh")
 	f.set(300, 1, 70, 7, 0, "/workspace/projects/andon/kanban/issues/A-0008", "codex")
+	f.set(500, 1, 90, 0, 0, wt+"-r2", "bash", "tests/run")
 	if ok, err := RecordCPU(dir, t0); !ok || err != nil {
 		t.Fatalf("初めの記録を書かない: %v %v", ok, err)
 	}
@@ -130,6 +131,7 @@ func TestRecordCPUBaselineThenDelta(t *testing.T) {
 	f.set(100, 1, 50, 150, 0, wt, "/usr/bin/claude", "--model", "opus")          // +50
 	f.set(200, 100, 60, 110, 0, wt+"/internal", "bash", "tests/verify-andon.sh") // +100
 	f.set(400, 200, 80, 30, 0, "", "go", "test", "./...")                        // 新しい。課題は親から
+	f.set(500, 1, 90, 20, 0, wt+"-r2/internal", "bash", "tests/run")             // レビュアーの見る worktree
 	if ok, err := RecordCPU(dir, t0.Add(5*time.Minute)); !ok || err != nil {
 		t.Fatalf("5 分たっても書かない: %v %v", ok, err)
 	}
@@ -147,13 +149,19 @@ func TestRecordCPUBaselineThenDelta(t *testing.T) {
 	if l.Delta["usage_usec"] != 3_000_000 || l.Delta["system_usec"] != 2_000_000 || l.Delta["nr_throttled"] != 15 {
 		t.Errorf("cgroup の差が違う: %v", l.Delta)
 	}
+	if got := l.Issues["A-0007-r2"]; got != 20*cpuTick {
+		t.Errorf("レビュアーの見る worktree を課題と回にしない: %v", l.Issues)
+	}
+	if l.Cmds["bash tests/verify-andon.sh"] != 100*cpuTick || l.Cmds["go test ./..."] != 30*cpuTick || l.Cmds["claude"] != 50*cpuTick {
+		t.Errorf("コマンドの頭ごとの和が違う: %v", l.Cmds)
+	}
 	if got := l.Issues["A-0007"]; got != (50+100+30)*cpuTick {
 		t.Errorf("課題 A-0007 の和が %d: %v", got, l.Issues)
 	}
 	if _, ok := l.Issues["A-0008"]; ok {
 		t.Errorf("使っていない課題を書いた: %v", l.Issues)
 	}
-	if l.Unassigned == nil || *l.Unassigned != 3_000_000-180*cpuTick {
+	if l.Unassigned == nil || *l.Unassigned != 3_000_000-200*cpuTick {
 		t.Errorf("unassigned_usec が違う: %v", l.Unassigned)
 	}
 	p := topOf(l, 200)
@@ -241,10 +249,16 @@ func TestRecordCPUArgsHead(t *testing.T) {
 		cmd  string
 		args string
 	}{
-		{[]string{"/usr/bin/bash", "tests/verify-andon.sh", "--only", "x"}, "bash", "tests/verify-andon.sh x"},
+		{[]string{"/usr/bin/bash", "tests/verify-andon.sh", "--only", "x"}, "bash", "tests/verify-andon.sh"},
+		{[]string{"go", "test", "-count=1", "./internal/..."}, "go", "test ./internal/..."},
 		{[]string{"gh", "auth", "login", "--with-token"}, "gh", "auth login"},
+		{[]string{"sshpass", "-p", "hunter2", "ssh", "host"}, "sshpass", "ssh host"},
+		{[]string{"redis-server", "--requirepass", "s3cret"}, "redis-server", ""},
+		{[]string{"tool", "key", "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY"}, "tool", "key"},
+		{[]string{"python3", "/tmp/x/renamer.py"}, "python3", "/tmp/x/renamer.py"},
+		{[]string{"bash", ".claude/skills/verify-andon/scripts/journeys/waiting.sh"}, "bash", ".claude/skills/verify-andon/scripts/journeys/waiting.sh"},
 		{[]string{"curl", "-H", "Authorization: Bearer abc", "https://example.com"}, "curl", ""},
-		{[]string{"echo", "ghp_0123456789abcdefghijklmnopqrstuvwxyz"}, "echo", ""},
+		{[]string{"echo", "gh" + "p_" + strings.Repeat("a1", 18)}, "echo", ""},
 		{[]string{"env", "TOKEN=secret", "make"}, "env", "make"},
 		{[]string{"sh", "-c", "export A=1; run"}, "sh", ""},
 		{[]string{"python3", "/tmp/" + strings.Repeat("a", 90) + ".py"}, "python3", ""},
@@ -280,20 +294,26 @@ func TestRecordCPUBaselineWhenReset(t *testing.T) {
 	if ok, err := RecordCPU(dir, t0.Add(5*time.Minute)); !ok || err != nil {
 		t.Fatalf("累計が戻った回を書かない: %v %v", ok, err)
 	}
+	// 累計が前より大きくても、pid 1 が替われば（起動の時刻が違う）コンテナが起き直した
+	f.set(1, 0, 2, 0, 0, "/", "init")
+	f.cg(9_000_000, 0, 0)
+	if ok, err := RecordCPU(dir, t0.Add(10*time.Minute)); !ok || err != nil {
+		t.Fatalf("pid 1 が替わった回を書かない: %v %v", ok, err)
+	}
 	f.write(filepath.Join(dir, ".last.json"), "{")
-	ok, err := RecordCPU(dir, t0.Add(10*time.Minute))
+	ok, err := RecordCPU(dir, t0.Add(15*time.Minute))
 	if !ok || err == nil || !strings.Contains(err.Error(), "前の記録が読めない") {
 		t.Fatalf("壊れた前の記録で、baseline を書いて知らせない: %v %v", ok, err)
 	}
 	ls := cpuLines(t, dir)
-	if len(ls) != 3 || !ls[1].Baseline || !ls[2].Baseline || ls[1].Delta != nil {
-		t.Fatalf("累計が戻った回と壊れた記録の回が baseline でない: %+v", ls)
+	if len(ls) != 4 || !ls[1].Baseline || !ls[2].Baseline || !ls[3].Baseline || ls[2].Delta != nil {
+		t.Fatalf("累計が戻った回・pid 1 が替わった回・壊れた記録の回が baseline でない: %+v", ls)
 	}
-	if ok, err := RecordCPU(dir, t0.Add(15*time.Minute)); !ok || err != nil {
+	if ok, err := RecordCPU(dir, t0.Add(20*time.Minute)); !ok || err != nil {
 		t.Fatalf("壊れた記録を書き直したあとも差を出せない: %v %v", ok, err)
 	}
-	if ls := cpuLines(t, dir); ls[3].Baseline {
-		t.Errorf("書き直したあとの回が baseline: %+v", ls[3])
+	if ls := cpuLines(t, dir); ls[4].Baseline {
+		t.Errorf("書き直したあとの回が baseline: %+v", ls[4])
 	}
 }
 
@@ -348,5 +368,41 @@ func TestPassCPUFailureKeepsGoing(t *testing.T) {
 	c.Pass("")
 	if n := strings.Count(logb.String(), "セルの CPU の使い方を記録できない"); n != 2 {
 		t.Errorf("記録できたあとの失敗をログに出さない: %d 行:\n%s", n, logb.String())
+	}
+}
+
+// コマンドの頭は多い順に 30 個まで残し、ほかは "-" に足す（和は変わらない）。
+func TestTopCmdsFoldsRest(t *testing.T) {
+	cmds := map[string]int64{"-": 5}
+	var all int64 = 5
+	for i := 0; i < 40; i++ {
+		cmds[fmt.Sprintf("bash tests/t%02d.sh", i)] = int64(100 + i)
+		all += int64(100 + i)
+	}
+	got := topCmds(cmds)
+	var sum int64
+	for _, v := range got {
+		sum += v
+	}
+	if len(got) != cpuCmds+1 || sum != all || got["bash tests/t39.sh"] != 139 || got["bash tests/t09.sh"] != 0 || got["-"] != 5+100+101+102+103+104+105+106+107+108+109 {
+		t.Errorf("束ね方が違う（%d 個・和 %d）: %v", len(got), sum, got)
+	}
+}
+
+// レビュアーの見る worktree は回が 2 桁でも、その下のフォルダでも、課題と回になる。担当の worktree の名前に似た別の名前は当てない。
+func TestIssueOfCwd(t *testing.T) {
+	for cwd, want := range map[string]string{
+		"/workspace/.worktrees/andon/andon-A-0007":               "A-0007",
+		"/workspace/.worktrees/andon/andon-A-0007/internal/x":    "A-0007",
+		"/workspace/.worktrees/andon/andon-A-0007-r12":           "A-0007-r12",
+		"/workspace/.worktrees/andon/andon-A-0007-r3/tests":      "A-0007-r3",
+		"/workspace/.worktrees/andon/andon-A-0007-old":           "",
+		"/workspace/projects/andon/kanban/issues/A-0009":         "A-0009",
+		"/workspace/projects/andon/kanban/issues/A-0009/library": "A-0009",
+		"/workspace/projects/andon":                              "",
+	} {
+		if got := issueOfCwd(cwd); got != want {
+			t.Errorf("%s: %q（%q のはず）", cwd, got, want)
+		}
 	}
 }

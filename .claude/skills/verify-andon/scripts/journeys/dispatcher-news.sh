@@ -60,10 +60,15 @@ cpudir=${XDG_STATE_HOME:-$HOME/.local/state}/andon/cpu
 cpulines=$(dsince "$cpudir"/*.jsonl)
 cpun=$(grep -c . <<<"$cpulines" || true)
 cpudelta=$(jq -c 'select(.baseline != true and (.delta | type) == "object")' <<<"$cpulines" 2>/dev/null | grep -c . || true)
+# プロセスの分け方を通った行: 課題ごとの和（issues）・コマンドの頭ごとの和（cmds）・上位のプロセス（top）がどれも空でない
+cpuprocs=$(jq -c 'select(.baseline != true and (.delta | type) == "object" and (.issues | type) == "object" and (.issues | length) > 0
+  and (.cmds | type) == "object" and (.cmds | length) > 0 and (.top | type) == "array" and (.top | length) > 0)' <<<"$cpulines" 2>/dev/null | grep -c . || true)
 echo "-- dn-cpu: 当てたあとの記録 $cpun 行（前の行からの差を持つ行 $cpudelta 行）"
-jq -c '{at, secs, baseline, usage_usec: .delta.usage_usec, issues, top: [.top[]? | "\(.cmd) \(.args // [] | join(" ")) \(.issue // "-") \(.usec)"][:3]}' <<<"$cpulines" 2>/dev/null | tail -3 | sed 's/^/  | /'
-if [ "$cpudelta" -gt 0 ]; then
-  ok "dn-cpu: 当てたあとにセルの CPU の使い方を記録した行が $cpun 行（前の行からの差を持つ行 $cpudelta 行）"
+jq -c '{at, secs, baseline, usage_usec: .delta.usage_usec, issues, cmds: (.cmds // {} | to_entries | sort_by(-.value) | .[:3] | from_entries), top: [.top[]? | "\(.cmd) \(.args // [] | join(" ")) \(.issue // "-") \(.usec)"][:3]}' <<<"$cpulines" 2>/dev/null | tail -3 | sed 's/^/  | /'
+if [ "$cpuprocs" -gt 0 ]; then
+  ok "dn-cpu: 当てたあとにセルの CPU の使い方を記録した行が $cpun 行（前の行からの差とプロセスごとの分を持つ行 $cpuprocs 行）"
+elif [ "$cpudelta" -gt 0 ]; then
+  echo "note dn-cpu: 当てたあとの差を持つ行に、課題ごと・コマンドの頭ごとの和か上位のプロセスが無い（/proc を読めていない）。dn-cpu は未確認"
 elif [ "$cpun" -gt 0 ]; then
   echo "note dn-cpu: 当てたあとの行が baseline だけ（差を出す元が無かった。次の記録を待つ）。dn-cpu は未確認"
 else

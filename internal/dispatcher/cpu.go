@@ -21,6 +21,7 @@ const (
 	cpuEvery = 5 * time.Minute
 	cpuKeep  = 14    // 日ごとのファイルを残す日数。1 週間分を読めるよう、2 週間残す
 	cpuTop   = 10    // 1 行に書くプロセスの上位の数
+	cpuCmds  = 30    // 1 行に書くコマンドの頭の数。ほかは "-" に足す
 	cpuTick  = 10000 // /proc の時間の単位（USER_HZ。Linux では 100 で、1 tick が 10000 マイクロ秒）
 )
 
@@ -37,6 +38,7 @@ func cpuDir() string {
 // cpuLast は前の記録（cpuDir()/.last.json）。差を出すための元で、プロセスは pid と起動の時刻の組で引く。
 type cpuLast struct {
 	At     time.Time          `json:"at"`
+	Init   string             `json:"init"` // pid 1 の pid と起動の時刻。替わればコンテナが起き直した
 	Usage  int64              `json:"usage_usec"`
 	Cgroup map[string]int64   `json:"cgroup"`
 	Procs  map[string]cpuSeen `json:"procs"`
@@ -57,6 +59,7 @@ type CPULine struct {
 	Cgroup     map[string]int64 `json:"cgroup"`
 	Delta      map[string]int64 `json:"delta,omitempty"`
 	Issues     map[string]int64 `json:"issues,omitempty"`
+	Cmds       map[string]int64 `json:"cmds,omitempty"`
 	Top        []CPUProc        `json:"top,omitempty"`
 	Unassigned *int64           `json:"unassigned_usec,omitempty"`
 }
@@ -121,12 +124,19 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	}
 	line := CPULine{At: at.Format(time.RFC3339), Cgroup: stat, LimitCPUs: readCPUMax(filepath.Join(cpuCgroupDir, "cpu.max"))}
 	usage := stat["usage_usec"]
-	if lastErr != nil || last == nil || usage < last.Usage || !at.After(last.At) {
+	init := ""
+	for _, p := range procs {
+		if p.pid == 1 {
+			init = p.key
+		}
+	}
+	// 累計が戻ったか pid 1 が替わったら、コンテナが起き直した（累計が前より大きくても、前の記録との差に意味が無い）
+	if lastErr != nil || last == nil || usage < last.Usage || last.Init != init || !at.After(last.At) {
 		line.Baseline = true
 	} else {
 		fillDelta(&line, last, procs, at)
 	}
-	next := cpuLast{At: at, Usage: usage, Cgroup: stat, Procs: map[string]cpuSeen{}}
+	next := cpuLast{At: at, Init: init, Usage: usage, Cgroup: stat, Procs: map[string]cpuSeen{}}
 	for _, p := range procs {
 		next.Procs[p.key] = cpuSeen{PPID: p.ppid, Ticks: p.ticks}
 	}
@@ -173,6 +183,7 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 	used := attribute(last.Procs, procs)
 	issues := issueOf(procs)
 	line.Issues = map[string]int64{}
+	cmds := map[string]int64{}
 	var sum int64
 	var top []CPUProc
 	for i, p := range procs {
@@ -187,7 +198,9 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 			key = "-"
 		}
 		line.Issues[key] += usec
-		top = append(top, CPUProc{PID: p.pid, PPID: p.ppid, Issue: is, Usec: usec, Start: p.startAt()})
+		cmd, args := cmdOf(p.pid)
+		cmds[strings.TrimSpace(cmd+" "+strings.Join(args, " "))] += usec
+		top = append(top, CPUProc{PID: p.pid, PPID: p.ppid, Cmd: cmd, Args: args, Issue: is, Usec: usec, Start: p.startAt()})
 	}
 	sort.SliceStable(top, func(a, b int) bool {
 		if top[a].Usec != top[b].Usec {
@@ -198,12 +211,38 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 	if len(top) > cpuTop {
 		top = top[:cpuTop]
 	}
-	for i := range top {
-		top[i].Cmd, top[i].Args = cmdOf(top[i].PID)
-	}
 	line.Top = top
+	line.Cmds = topCmds(cmds)
 	rest := line.Delta["usage_usec"] - sum
 	line.Unassigned = &rest
+}
+
+// topCmds はコマンドの頭ごとの和のうち、多い順に cpuCmds 個を残し、ほかを "-" に足す（間の中で終わった検査の時間は待った親の頭に入る）。
+func topCmds(cmds map[string]int64) map[string]int64 {
+	keys := make([]string, 0, len(cmds))
+	for k := range cmds {
+		if k != "-" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if cmds[keys[a]] != cmds[keys[b]] {
+			return cmds[keys[a]] > cmds[keys[b]]
+		}
+		return keys[a] < keys[b]
+	})
+	out := map[string]int64{}
+	for i, k := range keys {
+		if i < cpuCmds {
+			out[k] = cmds[k]
+		} else {
+			out["-"] += cmds[k]
+		}
+	}
+	if v, ok := cmds["-"]; ok {
+		out["-"] += v
+	}
+	return out
 }
 
 // attribute はプロセスごとに、前の記録からの間に使った tick を返す（procs と同じ並び）。自分と待ち終えた子の時間の増え
@@ -363,8 +402,9 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 }
 
 // 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<slug>/<名前>-<id>）と、レビュアーの課題の置き場（kanban/issues/<id>）。
+// レビュアーが見る PR の head の worktree（<名前>-<id>-r<回>）は、見られる課題の番号と回（<id>-r<回>）にする。
 var (
-	cpuWorktree = regexp.MustCompile(`/\.worktrees/[^/]+/[^/]*-([A-Z]+-[0-9]+)(/|$)`)
+	cpuWorktree = regexp.MustCompile(`/\.worktrees/[^/]+/[^/]*-([A-Z]+-[0-9]+(-r[0-9]+)?)(/|$)`)
 	cpuIssueDir = regexp.MustCompile(`/kanban/issues/([A-Z]+-[0-9]+)(/|$)`)
 )
 
@@ -413,8 +453,8 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 	return out
 }
 
-// cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、旗（- で始まる）と
-// 値の組（= を含む）を飛ばし、パスや短い語の形（英数字と ._/+- だけで 80 字まで。20 字からは / か . を含むもの）を 2 つまで。
+// cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、旗（- で始まる）とそのすぐ後の語
+// （旗の値でありうる）と値の組（= を含む）を飛ばし、パスや短い語の形（argShape）を 2 つまで。
 // それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。
 func cmdOf(pid int) (string, []string) {
 	dir := filepath.Join(cpuProcRoot, strconv.Itoa(pid))
@@ -426,11 +466,20 @@ func cmdOf(pid int) (string, []string) {
 	}
 	cmd := safeWord(filepath.Base(argv[0]))
 	var args []string
+	skip := false
 	for _, a := range argv[1:] {
 		if len(args) == 2 {
 			break
 		}
-		if strings.HasPrefix(a, "-") || strings.Contains(a, "=") {
+		if skip {
+			skip = false
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			skip = !strings.Contains(a, "=") && a != "--"
+			continue
+		}
+		if strings.Contains(a, "=") {
 			continue
 		}
 		if !argShape(a) {
@@ -443,11 +492,13 @@ func cmdOf(pid int) (string, []string) {
 
 var cpuArgChars = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
 
+// argShape は書いてよい引数の形: 英数字と ._/+- だけで 80 字まで。20 字からは、/ か . で始まるか、最後の名前に . を含む
+// （ファイルのパス）ものだけ。鍵のような長い語は / を含んでも書かない。
 func argShape(a string) bool {
 	if len(a) > 80 || !cpuArgChars.MatchString(a) {
 		return false
 	}
-	return len(a) < 20 || strings.ContainsAny(a, "/.")
+	return len(a) < 20 || strings.HasPrefix(a, "/") || strings.HasPrefix(a, ".") || strings.Contains(filepath.Base(a), ".")
 }
 
 // safeWord はコマンドの名前を 40 字までの、英数字と ._+- と空白だけの形にする（ほかの字は _ に替える）。
