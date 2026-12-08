@@ -62,6 +62,15 @@ echo "-- dn-idle: 空きで撃てるルーチン（名前・idle_hours・paused�
 yval() { grep -q "^$1:" "$2" || return 1; sed -n "s/^$1:[[:space:]]*//p" "$2" | sed -n 1p | sed -E 's/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//'; }
 can=0 hrs=0
 for k in "$ws"/projects/*/kanban; do
+  # 片付いていない課題（status が done でない）を「id、routine、トリアージの課題なら 1」の並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）。
+  # dispatcher と同じく kanban list --all --json から読み、文字列でない欄は空と読む（ledger.Issue の Str）。トリアージの課題の見分けは dispatcher の
+  # triageOpen と同じ internal/triage の IsTriageIssue（ADR-0071 決めたこと 3）: ルーチン triage が足した課題か、タイトルが「トリアージ」で始まり、
+  # repo を持たず、オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」か古い「（人の判断待ち）」）でない課題。
+  # 読めなければ片付いていない課題を決められないので、その kanban のルーチンは open=[?] と出し、撃てるに数えない
+  opens=$(KANBAN_ROOT=${k%/kanban} kanban list --all --json 2>/dev/null | jq -r 'def s($k): (.[$k] | if type == "string" then . else "" end);
+    .[] | select(s("status") != "done")
+    | [s("id"), s("routine"), (if s("routine") == "triage" or (s("repo") == "" and (s("title") | startswith("トリアージ")) and s("who") != "person"
+        and ((s("title") | endswith("（オーナーの判断待ち）") or endswith("（人の判断待ち）")) | not)) then "1" else "0" end)] | join("\u001f")') || opens='?'
   for r in "$k"/routines/*.yaml; do
     [ -f "$r" ] || continue
     n=${r##*/}; n=${n%.yaml}
@@ -70,7 +79,14 @@ for k in "$ws"/projects/*/kanban; do
     case $n in triage | retro) hv=1 ;; *) [ -n "$h" ] || continue; [ "$hv" = 0 ] || hrs=$((hrs + 1)) ;; esac
     # dispatcher（routineOn）が撃つのは paused が無いか、真偽値の false のときだけ。true・引用符の文字列・空・null は撃たない
     pz=1; if ! pv=$(yval paused "$r"); then pz=0; else case $pv in false | False | FALSE) pz=0 ;; esac; fi
-    open=$(grep -l -x "routine: $n" "$k"/issues/*/issue.yaml 2>/dev/null | xargs -r grep -L -x 'status: done' | sed 's#.*/issues/\([^/]*\)/issue.yaml#\1#' | tr '\n' ' ')
+    # 片付いていない課題: dispatcher は、トリアージにはトリアージの課題の見分け（triageOpen）を、ほかのルーチンには routine の欄（routineOpen）を使う
+    open=
+    if [ "$opens" = '?' ]; then open='? '; else
+      while IFS=$'\x1f' read -r id ro tri; do
+        [ -n "$id" ] || continue
+        if [ "$ro" = "$n" ] || { [ "$n" = triage ] && [ "$tri" = 1 ]; }; then open+="$id "; fi
+      done <<<"$opens"
+    fi
     fired=$(dsince "$k/log.jsonl" | jq -r --arg n "$n" 'select(.routine == $n and .fired != null) | "\(.fired)@\(.at)"' 2>/dev/null | tr '\n' ' ')
     s=${k%/kanban}; echo "  | ${s##*/}: $n idle_hours=${h:--}$([ "$hv" = 1 ] || echo '（1 以上の整数でないので撃たない）') paused=$([ "$pz" = 0 ] && echo false || echo true) open=[${open% }] fired=[${fired% }]"
     [ "$hv" = 1 ] && [ "$pz" = 0 ] && [ -z "$open" ] && can=$((can + 1))

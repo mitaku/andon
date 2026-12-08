@@ -1451,6 +1451,11 @@ EOF
   journey dispatcher-news
   [ "$jrc" = 0 ] && grep -q '^ok   dn-idle: .*控えが 1 件。通知 idle を届けた回は 2 回$' <<<"$jout" \
     || die "dispatcher-news: idle の束を2つ届けた（1つに idle が2つ）のに、通知 idle を届けた回が 2 回にならない（$jrc）: $jout"
+  # 当てる前（00:00 より前）に枠の空きを見た控えだけなら ok にしない（前のパッケージが見た）
+  echo '{"idle": {"at": "2025-12-31T23:59:00Z", "free": true, "ready": []}}' >"$c/state/andon/dispatcher/v.json"
+  journey dispatcher-news
+  [ "$jrc" = 0 ] && ! grep -q '^ok   dn-idle' <<<"$jout" && grep -qF 'note dn-idle: 当てたあとに枠の空きを見た控えが無い' <<<"$jout" \
+    || die "dispatcher-news: 当てる前に枠の空きを見た控えだけで dn-idle が ok になる（照らす条件 dn-idle 1。$jrc）: $jout"
   # dn-version: 控え（<slug>.json の version）の数えた時刻が当てたあと（00:00 から）の repo だけを数えた証拠にする。
   # 当てる前の時刻だけなら ok にしない（前のパッケージが数えた）。version が数でない記録（merge の記録の version: 1）は読み飛ばす
   echo '{"version": {"example.com/sample/site": {"at": "2025-12-31T23:59:00Z", "tag": "v0.0.15", "count": 119, "told": 2}}}' >"$c/state/andon/dispatcher/v.json"
@@ -2220,7 +2225,10 @@ EOF
   # dn-idle の paused: 道はルーチンの paused を dispatcher（internal/dispatcher/idle.go の routineOn）と同じに読む。dispatcher が撃つのは、
   # paused が無いか YAML の真偽値の false（注釈は外す）のときだけ。注釈つきの true・引用符の文字列・True・null・no は撃たない。
   # 撃たないなら行は paused=true で、撃てるルーチンが無いので note を出す。撃つなら paused=false で、その note を出さない
-  pzk=$c/ws/projects/pz/kanban; mkdir -p "$pzk/routines" "$pzk/issues" || die "paused の場面の kanban が作れない"
+  # 道は片付いていない課題を dispatcher と同じく kanban list で読むので、本物の kanban の CLI で kanban を作る（ここから後の場面も $kanban を使う）
+  . tests/lib/kanban.sh
+  pzk=$c/ws/projects/pz/kanban; mkdir -p "${pzk%/kanban}" && (cd "${pzk%/kanban}" && "$kanban" init --prefix P >/dev/null) && mkdir -p "$pzk/routines" \
+    || die "paused の場面の kanban が作れない"
   pzr() { printf 'title: 夜の点検\nidle_hours: 6\n%s\n' "$1" >"$pzk/routines/nightly.yaml"; journey dispatcher-news; }
   for v in 'paused: true # 注釈' 'paused: "false"' 'paused: True' "paused: 'false'" 'paused: TRUE' 'paused: ~' 'paused:' 'paused: no' 'paused: false#x'; do
     pzr "$v"
@@ -2234,6 +2242,56 @@ EOF
   done
   rm -rf "${pzk%/kanban}"
   ok "verify-andon: dn-idle の段は、ルーチンの paused を dispatcher と同じに読み、注釈つきの true・引用符の \"false\"・True では撃たず、注釈つきの false では撃つ"
+
+  scene
+  # dn-idle の片付いていない課題: dispatcher は、片付いていないトリアージの課題があるあいだトリアージのルーチンを撃たない（internal/dispatcher/idle.go の
+  # triageOpen）。見分けは internal/triage の IsTriageIssue（ADR-0071 決めたこと 3）で、ルーチンが足した課題に加え、タイトルが「トリアージ」で始まり、
+  # repo を持たず、オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」か古い「（人の判断待ち）」）でない課題
+  # （Chief of Staff が臨時に足したもの）も数える。道は課題の欄を dispatcher と同じく kanban list から読む（引用符・改行を含むタイトル・壊れた issue.yaml）。
+  # ほかのルーチン（retro）は routine の欄だけで数える（routineOpen）。routine の欄だけで数える道は、臨時の課題を open に出さずに落ちる
+  tik=$c/ws/projects/ti/kanban; mkdir -p "${tik%/kanban}" && (cd "${tik%/kanban}" && "$kanban" init --prefix T >/dev/null) && mkdir -p "$tik/routines" \
+    || die "片付いていない課題の場面の kanban が作れない"
+  printf 'title: トリアージ\n' >"$tik/routines/triage.yaml"
+  printf 'title: 振り返り\npaused: true\n' >"$tik/routines/retro.yaml"
+  tiss() { mkdir -p "$tik/issues/$1" && printf '%s\n' "id: $1" "${@:2}" >"$tik/issues/$1/issue.yaml"; }
+  tiadd() { KANBAN_ROOT=${tik%/kanban} HC_TERMINAL_ID=tc "$kanban" add "$1"; } # tiadd <タイトル>: kanban の CLI が書く形で課題を足し、id を出す
+  # 臨時のトリアージの課題（routine の欄が無い）は triage の open に出て、撃てるルーチンが無くなる。retro の open には出ない
+  tiss T-0009 "title: 'トリアージ: 前回の残りを古い順に仕分ける'" 'status: doing'
+  journey dispatcher-news
+  grep -qF 'ti: triage idle_hours=- paused=false open=[T-0009] fired=[]' <<<"$jout" && grep -qF 'ti: retro idle_hours=- paused=true open=[] fired=[]' <<<"$jout" \
+    && grep -qF 'note dn-idle: 空きで撃てるルーチンが無い' <<<"$jout" \
+    || die "dn-idle: Chief of Staff が臨時に足したトリアージの課題を、片付いていないトリアージの課題に数えない（$jrc）: $jout"
+  rm -rf "$tik/issues/T-0009"
+  # 数えない課題: repo を持つ・who が person・新旧の末尾・引用符の中に # のある末尾・全角の空白のあとに # のある末尾（kanban は引用符で包まない）・
+  # 片付いた（引用符つきの done も）・「トリアージ」で始まらない・壊れた issue.yaml（kanban list は id だけを返し、dispatcher は数えない）
+  tiss T-0001 "title: トリアージの集めの上限を直す" 'repo: github.com/example/sample-site' 'status: doing'
+  tiss T-0002 "title: トリアージで閉じた項目を戻すか" 'who: person' 'status: todo'
+  tiss T-0003 "title: 'トリアージ: 手順を足すか（オーナーの判断待ち）'" 'status: todo'
+  tiss T-0004 "title: トリアージ　古い問い（人の判断待ち）" 'status: todo'
+  tiss T-0005 "title: 'トリアージ #3 を残すか（オーナーの判断待ち）'" 'status: todo'
+  tiss T-0006 "title: 'トリアージ: 前回の残り'" "status: 'done'"
+  tiss T-0007 "title: 'トリアージ（既定のゴール: kanban の未処理を 0 にする）'" 'routine: triage' 'status: done # 片付いた'
+  tiss T-0008 "title: 夜のトリアージ" 'status: doing'
+  tiss T-0010 "title: トリアージ: 壊れ" 'status: doing'
+  tiadd 'トリアージ　#3 を残すか（オーナーの判断待ち）' >/dev/null || die "全角の空白のあとに # のある課題を足せない"
+  journey dispatcher-news
+  grep -qF 'ti: triage idle_hours=- paused=false open=[] fired=[]' <<<"$jout" && grep -qF 'ti: retro idle_hours=- paused=true open=[] fired=[]' <<<"$jout" \
+    || die "dn-idle: トリアージの課題でない課題か片付いた課題を、片付いていないトリアージの課題に数える（$jrc）: $jout"
+  # 二重引用符のタイトル・repo が空の文字列・引用符つきの routine・改行を含むタイトル（kanban は |- のブロックで書く）も、dispatcher と同じに読む
+  tiss T-0020 'title: "トリアージ: \"臨時\" の仕分け"' "repo: ''" 'status: todo'
+  tiss T-0021 'title: 夜の仕分け' 'routine: "triage"' 'status: doing'
+  tinl=$(tiadd $'トリアージ: 前回の残り\n古い順に') || die "改行を含むタイトルの課題を足せない"
+  grep -qx 'title: |-' "$tik/issues/$tinl/issue.yaml" || die "kanban が改行を含むタイトルを |- のブロックで書かない（場面が改行の読みを見ない）: $(cat "$tik/issues/$tinl/issue.yaml")"
+  journey dispatcher-news
+  grep -qF "ti: triage idle_hours=- paused=false open=[T-0020 T-0021 $tinl] fired=[]" <<<"$jout" \
+    || die "dn-idle: 引用符で包んだタイトル・repo・routine か改行を含むタイトルを、dispatcher と違えて読む（$jrc）: $jout"
+  # kanban を読めなければ（config.yaml が無い）、片付いていない課題を決められないので open=[?] と出し、撃てるに数えない
+  rm -rf "$tik/issues/T-0020" "$tik/issues/T-0021" "$tik/issues/$tinl" "$tik/config.yaml"
+  journey dispatcher-news
+  grep -qF 'ti: triage idle_hours=- paused=false open=[?] fired=[]' <<<"$jout" && grep -qF 'note dn-idle: 空きで撃てるルーチンが無い' <<<"$jout" \
+    || die "dn-idle: kanban を読めないのに、片付いていない課題が無い（撃てる）と読む（$jrc）: $jout"
+  rm -rf "${tik%/kanban}"
+  ok "verify-andon: dn-idle の段は、トリアージの片付いていない課題を dispatcher と同じ見分けで数え、臨時に足したトリアージの課題も数え、repo を持つ課題・オーナーの課題・片付いた課題は数えない"
 
   scene
   # wl-resume: resume で起動した端末の最初のメッセージの最後の段落が [resume] で始まるか。今当たっている beef02（00:10 から）の間の起動 1 件を差し替えて見る
@@ -2298,8 +2356,8 @@ EOF
 
   scene
   # gate の gt-answer: dispatcher が閉じた問いは gate の問いだけで、「決め直した」の答えが名指す gate の記録が在る。
-  # 偽のセルに本物の kanban の CLI で kanban を作り、dispatcher の端末として問いを出して答えて受け取る（今の時刻なので、上の beef02 の間に入る）
-  . tests/lib/kanban.sh
+  # 偽のセルに本物の kanban の CLI で kanban を作り、dispatcher の端末として問いを出して答えて受け取る（今の時刻なので、上の beef02 の間に入る）。
+  # kanban の CLI は dn-idle の paused の場面で用意した
   g=$c/ws/projects/g head=$(printf 'a%.0s' {1..40})
   gsetup() { # gsetup <問いの from> <答え> [<記録の判定>] [<記録の理由の JSON>] [<問いの facts の JSON>]: kanban を作り直し、gate の記録 1 つと、dispatcher が閉じた問い 1 つを置く（from が空なら問いを置かない）
     rm -rf "$g" && mkdir -p "$g" && (cd "$g" && "$kanban" init --prefix G >/dev/null) || die "gt-answer の場面の kanban が作れない"

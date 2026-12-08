@@ -68,7 +68,8 @@ echo "ok   words: ADR-0013 決めたこと 4 の「今」の語が repo に出�
 # 前に数字も「外の」「読む」のような語も無い形を禁じる。前の数字が日付（2026-11-05 人が）か番号（A5 人の）の終わりなら当たり、名札の「（2026-11-12 人）」も当たる。役を指さない「人」（外の人・読む人・1人・個人・人が読む・人向け・
 # 人と AI が読む・人の名前）は通る。範囲は替え終えた場所だけで、替えるたびに role_paths に足す。
 # 例外: このファイルと tests/words-selftest.sh（落ちる例）・
-#   古い語を読む所（internal/triage と tests/andon-triage.sh の「人に聞くこと」「（人の判断待ち）」、internal/retro と
+#   古い語を読む所（internal/triage と tests/andon-triage.sh の「人に聞くこと」「（人の判断待ち）」、トリアージの課題の見分けを写す検証の dn-idle
+#   〈.claude/skills/verify-andon/scripts/journeys/dispatcher-news.sh と tests/verify-andon.sh〉の「（人の判断待ち）」、internal/retro と
 #   tests/andon-retro.sh の前のバージョンの答え「人がマージした」。ADR-0036 決めたこと 6）・
 #   古い文に当たることを確かめる行（tests/andon-gate.sh の役の語の検査・tests/package/06-skill-commands.sh の古い文）・
 #   docs/design.md の引用（§0 のビジョンの写し・freee の KPI「人の介在率」・pstack の「人を待たない」。ADR-0036 決めたこと 5）・
@@ -94,6 +95,8 @@ hits=""
   | grep -v -e '^tests/words\.sh:' -e '^tests/words-selftest\.sh:' \
     -e '^internal/triage/[^:]*:[0-9]*:.*\(人に聞くこと\|（人の判断待ち）\)' \
     -e '^tests/andon-triage\.sh:[0-9]*:.*\(人に聞くこと\|（人の判断待ち）\)' \
+    -e '^\.claude/skills/verify-andon/scripts/journeys/dispatcher-news\.sh:[0-9]*:.*（人の判断待ち）' \
+    -e '^tests/verify-andon\.sh:[0-9]*:.*（人の判断待ち）' \
     -e '^internal/retro/[^:]*:[0-9]*:.*人がマージした' -e '^tests/andon-retro\.sh:[0-9]*:.*人がマージした' \
     -e '^tests/andon-gate\.sh:[0-9]*:.*古い見出しに当たらない' \
     -e "^tests/package/06-skill-commands\.sh:[0-9]*:.*\(old_cos=\|old_docs=\|<<<'\)" \
