@@ -15,8 +15,8 @@
 #     （maintenance.auto=false・gc.auto=0）。裏の gc は git worktree prune を打つ。prune は、git worktree add が作りかけの置き場
 #     （.git/worktrees/<名前>/ に gitdir と locked がまだ無い）を壊れた worktree と読んで消すので、検査と andon の worktree add が
 #     「.git/worktrees/<名前>/locked を書けない」で落ちる。いつ起きるかは loose の object の数と、裏の gc が走り出す時刻で決まる。
-#     検査が GIT_CONFIG_GLOBAL を一時に向けても効くよう、環境変数の設定（GIT_CONFIG_COUNT）で渡す。前からある設定の後ろに足し、
-#     2度 source しても足し直さない。
+#     検査が GIT_CONFIG_GLOBAL を一時に向けても効くよう、環境変数の設定（GIT_CONFIG_COUNT）で渡す。受け継いだ設定の後ろに足すので、
+#     受け継いだ maintenance.auto・gc.auto より勝つ。末尾の2つがもうこの組なら（2度 source した）足し直さない。
 # 呼ぶ側は $tmp（後片付けする一時ディレクトリ。mktemp -d）を先に作っておく。
 ceiling=$(cd "$(dirname "$tmp")/.." && pwd -P)
 case ":${GIT_CEILING_DIRECTORIES:-}:" in
@@ -27,14 +27,15 @@ unset KANBAN_ROOT CLAUDE_CONFIG_DIR CODEX_HOME ANDON_HOME XDG_STATE_HOME XDG_CON
 export ANDON_WORKSPACE="$tmp/.isolate/workspace" GHQ_ROOT="$tmp/.isolate/ghq" ANDON_TRAY_OFF=1
 isolate_gn=${GIT_CONFIG_COUNT:-0}
 case $isolate_gn in '' | *[!0123456789]*) isolate_gn=0 ;; esac
-isolate_gi=0 isolate_gq=
-while [ "$isolate_gi" -lt "$isolate_gn" ]; do
-  isolate_gk=GIT_CONFIG_KEY_$isolate_gi
-  [ "${!isolate_gk:-}" != maintenance.auto ] || isolate_gq=1
-  isolate_gi=$((isolate_gi + 1))
-done
+isolate_gq=   # 末尾の 2 つがこの組なら、もう足してある（後ろの設定が勝つので、受け継いだ maintenance.auto・gc.auto より前には置かない）
+if [ "$isolate_gn" -ge 2 ]; then
+  isolate_g0=$((isolate_gn - 2)) isolate_g1=$((isolate_gn - 1))
+  isolate_gk0=GIT_CONFIG_KEY_$isolate_g0 isolate_gv0=GIT_CONFIG_VALUE_$isolate_g0
+  isolate_gk1=GIT_CONFIG_KEY_$isolate_g1 isolate_gv1=GIT_CONFIG_VALUE_$isolate_g1
+  [ "${!isolate_gk0:-}=${!isolate_gv0:-} ${!isolate_gk1:-}=${!isolate_gv1:-}" != "maintenance.auto=false gc.auto=0" ] || isolate_gq=1
+fi
 if [ -z "$isolate_gq" ]; then
   export "GIT_CONFIG_KEY_$isolate_gn=maintenance.auto" "GIT_CONFIG_VALUE_$isolate_gn=false" \
     "GIT_CONFIG_KEY_$((isolate_gn + 1))=gc.auto" "GIT_CONFIG_VALUE_$((isolate_gn + 1))=0" GIT_CONFIG_COUNT=$((isolate_gn + 2))
 fi
-unset isolate_gn isolate_gi isolate_gq isolate_gk
+unset isolate_gn isolate_gq isolate_g0 isolate_g1 isolate_gk0 isolate_gv0 isolate_gk1 isolate_gv1
