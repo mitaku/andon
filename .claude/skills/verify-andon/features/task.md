@@ -66,6 +66,8 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
 - `cmd/kanban/main.go`
 - `internal/cli/leaves.go`
 - `internal/contract/schema.go`
+- `internal/ledger/libfile.go`
+- `internal/ledger/libfile_linux.go`
 
 ## 既に見ている検査
 
