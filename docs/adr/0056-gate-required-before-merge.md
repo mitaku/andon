@@ -27,7 +27,7 @@
 | 15 | repo の GitHub の auto-merge を切る | この ADR | 覆された → ADR-0068（auto-merge は有効のままにし、判定の前の予約は gate と dispatcher が外す） |
 | 16 | 切り替えは、実装を当て、印が揃ったのを確かめてから、オーナーが設定を変える | この ADR | まだ実装していない。切り替えの手のうち auto-merge を切る手は、覆された → ADR-0068 |
 | 17 | モデルに、印と止めの状態と、規則を 3 本足す | `model/IssueLife.tla`・`model/IssueRules.tla`・`model/README.md` | 生きている |
-| 18 | 印の決まりの正は `docs/contract.md`。設定と外し方は `docs/operate.md` に書く | この ADR | まだ実装していない |
+| 18 | 印の決まりの正は `docs/contract.md`。設定と外し方は `docs/operate.md` に書く | `docs/contract.md` §7・`docs/operate.md` §10 | 生きている。auto-merge を切る手順は、覆された → ADR-0068。外すときと戻すときは base の最新と一緒にする（ADR-0073 決めたこと 3） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

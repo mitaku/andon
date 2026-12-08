@@ -713,6 +713,58 @@ git -C ~/src/home-cell log -1 --format='%ae' -- projects/andon/project.json gate
 - **通ったら見えるもの**: 下の「§5.1 の確かめ方」の対応表。
 - **落ちたら見る所**: `andon issue start` が終了コード 3（`最初のメッセージが届いていない`。信頼の画面など）— kanban はもう `doing`。画面が止まっていれば App のその tab（か `hc read <address>`）で答える。最初のメッセージは**dispatcher が次の見回りで送り直す**（端末のラベル `first_message.sent=false`。[dispatcher.md](dispatcher.md) §5）。急ぐときだけ、出た `hc send` を手で打つ（打てば dispatcher は送らない）。信頼の画面そのものは出ないはず（boot と `andon issue start` が repo の根を信頼済みにする。7）。担当が最初の turn で動き出さない（`kanban start` は `andon issue start` が打ってあるので、担当は打たない）— ADR-0001 の S4（下）。PR が出ない・checks が落ちる — `gh pr checks`。`review-request` を拾わない — `hc read dispatcher`・`~/.local/state/andon/dispatcher/<slug>.json`。gate が `needs_human` — kanban の問い（`kanban questions`、`from: gate`）と `issues/<id>/library/gate/<head sha>.json` の `reasons`。マージされない — 条件表の `repos.<repo>.merge`。
 
+### main の ruleset に base の最新と印 `andon/gate` を求めさせる（入れる・外す・戻す）
+
+main より遅れた PR を、マージの時に dispatcher が GitHub に取り込ませ、gate が判定し直してからマージする形（[ADR-0068](adr/0068-reserve-then-update.md)）は、既定の branch の ruleset が「base の最新」と必須の check `andon/gate` の両方を求める repo でだけ働く（同 決めたこと 4）。働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない。gate と dispatcher は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` を毎回読んで働くかを決めるので、条件表に足すキーは無い。条件表のその repo のマージの方式（`merge`）が `rebase` だと働かない。
+
+- ruleset を変えるのはオーナーである。Andon は GitHub の設定を書き換えない（[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 16、ADR-0068 決めたこと 17）。
+- 2 つは、入れるときも外すときも戻すときも一緒にする（[ADR-0073](adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3）。印の行だけを外すと base の最新だけが残る。そうなると gate は古い base を差し戻す守りに戻るのに、dispatcher は遅れた PR を取り込まずにマージを打ち、GitHub に断られる。
+- repo の GitHub の auto-merge は切らない。オーナーが遅れた PR のマージを予約する口に使う（ADR-0068 決めたこと 3）。
+- ruleset の越えてよい相手（Bypass list）は空のままにする（ADR-0056 決めたこと 14）。印が無くてもマージしたいとき（Andon の外の PR・Andon が止まっていて印を書けないとき）は、下の「外す」で 2 つを外し、済んだら「戻す」。
+
+**入れる前に確かめること**（Chief of Staff）: 開いている PR の今の commit に、印が揃っていること（ADR-0056 決めたこと 16）。gate が通した PR とオーナー待ちと判定した PR は緑（`success`）、差し戻した PR と担当が直している PR は赤（`failure`）、止めている PR は黄（`pending`）、判定の前の PR は印が無い（`null`）。判定済みなのに緑でない PR があれば、入れるのを待つ。入れると、その PR は印が緑になるまでマージできない。
+
+```bash
+repo=<owner>/<repo>
+gh pr list --repo "$repo" --state open --limit 100 --json number,headRefOid --jq '.[]|"\(.number) \(.headRefOid)"' |
+while read -r n h; do
+  printf '%s %s\n' "$n" "$(gh api "repos/$repo/commits/$h/statuses?per_page=100" --jq '[.[]|select(.context=="andon/gate")][0]|"\(.state) \(.description)"')"
+done
+```
+
+1 行が PR 1 本で、PR の番号・印の色・説明文の順に出る。課題の状態（`kanban show <id>`）と gate の記録（`issues/<id>/library/gate/<head>.json` の `decision`）に照らす。
+
+**入れる**（オーナー）: 画面なら、`https://github.com/<owner>/<repo>/settings/rules` で ruleset `main` を開く。「Require status checks to pass」の下で「Require branches to be up to date before merging」に印を入れ、「Add checks」で `andon/gate` を足す。今ある必須の check（`tests`・`go`）は残し、Bypass list は空のまま「Save changes」を押す。command なら次のとおり。
+
+```bash
+repo=<owner>/<repo>
+id=$(gh api "repos/$repo/rulesets" --jq '.[]|select(.name=="main")|.id')
+gh api "repos/$repo/rulesets/$id" >"${TMPDIR:-/tmp}/ruleset-before.json"     # 変える前の控え
+jq '{name,target,enforcement,conditions,bypass_actors,rules:[.rules[]|if .type=="required_status_checks" then .parameters.strict_required_status_checks_policy=true | .parameters.required_status_checks|=(map(select(.context!="andon/gate"))+[{context:"andon/gate"}]) else . end]}' \
+  "${TMPDIR:-/tmp}/ruleset-before.json" >"${TMPDIR:-/tmp}/ruleset-on.json"
+gh api -X PUT "repos/$repo/rulesets/$id" --input "${TMPDIR:-/tmp}/ruleset-on.json"
+```
+
+**外す**（オーナー）: 2 つを一緒に外す。画面なら、同じ ruleset で「Require branches to be up to date before merging」の印を外し、必須の check から `andon/gate` を消して「Save changes」を押す。command なら、「入れる」の `repo=`・`id=`・控えの 3 行を打ってから次を打つ。
+
+```bash
+jq '{name,target,enforcement,conditions,bypass_actors,rules:[.rules[]|if .type=="required_status_checks" then .parameters.strict_required_status_checks_policy=false | .parameters.required_status_checks|=map(select(.context!="andon/gate")) else . end]}' \
+  "${TMPDIR:-/tmp}/ruleset-before.json" >"${TMPDIR:-/tmp}/ruleset-off.json"
+gh api -X PUT "repos/$repo/rulesets/$id" --input "${TMPDIR:-/tmp}/ruleset-off.json"
+```
+
+外す前に、オーナーの判断待ちの一覧（`andon waiting list`）で「予約済み」の PR を見る。予約が残っていると、2 つを外した時点で、必須の check（`tests`・`go`）が通っている予約の PR を GitHub がマージしうる。gate が判定し直す前に入れたくない PR は、外す前に予約を外す（`gh pr merge <n> --disable-auto`）。外したあと、dispatcher は取り込みを前提に通した判定を次の巡で gate に回し直させ、gate は古い base の守りに戻る（`internal/issue/merge.go` の `guardLost`）。
+
+**戻す**（オーナー）: 2 つを一緒に戻す。手は「入れる」と同じで、入れる前に確かめることも同じである。
+
+- **通ったら見えるもの**: 次の command で、`strict_required_status_checks_policy` が `true`（外したあとは `false`）で、必須の check に `andon/gate` が在る（外したあとは無い）。入れたあとに gate が判定した課題の記録（`issues/<id>/library/gate/<head>.json`）に `"reserve_update": true` が出る。判定の前の PR では、マージの欄が `andon/gate` を待つと出て押せない。
+
+  ```bash
+  gh api "repos/<owner>/<repo>/rules/branches/main" --jq '.[]|select(.type=="required_status_checks")|.parameters'
+  ```
+
+- **落ちたら見る所**: `gh api -X PUT` が 403・404 — ruleset を変えられるのは repo の管理者だけである。オーナーのアカウントで打つ。gate の記録に `reserve_update` が出ない — 上の command で 2 つが揃っているかと、条件表の `merge` が `rebase` でないかを見る。
+
 ## 11. dispatcher の確かめ
 
 ```bash
