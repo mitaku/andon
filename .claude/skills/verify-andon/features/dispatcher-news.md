@@ -30,6 +30,11 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - `dn-version` 当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え、控え（`<slug>.json` の `version`）に repo ごとの数えた時刻・タグ・数・知らせた段を残した。前のタグからの数が線の倍に達した repo には、通知 `version` を届ける。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/version.go`、`internal/dispatcher/state.go`、`process/states/version.yaml`
   - 照らす条件 1: 地図の「当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え」。控えの数えた時刻が当てたあとでなければ ok にしない
+- `dn-cpu` 当てたあとに dispatcher が巡の終わりにセルの CPU の使い方を測り、記録（`~/.local/state/andon/cpu/<日>.jsonl`）に前の行からの差を持つ行を足した。その行は課題ごとの和・コマンドの頭ごとの和・上位のプロセスを持つ。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/dispatcher/cpu.go`
+  - 照らす条件 1: 地図の「当てたあとに」。当てる前に書いた行しか無ければ ok にしない
+  - 照らす条件 2: 地図の「前の行からの差を持つ行」。差を出す元の無い行（`baseline`）しか無ければ ok にしない
+  - 照らす条件 3: 地図の「課題ごとの和・コマンドの頭ごとの和・上位のプロセスを持つ」。差を持つ行でも、`issues`・`cmds`・`top` のどれかが空なら ok にしない
 - `dn-impact-stacked` 当てたあとに課題がマージされたとき、`andon issue impact` の出力で積んだ課題の行に `stacked_on` が出て、通知 `impact` は積んだ課題をぶつかり・重なり・検査の置き場の動きでは載せず、積んだ相手でない課題のマージが依頼書の指すファイルを変えたときだけ載せる（ADR-0067 決めたこと 11）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`package/skills/chief-of-staff/playbooks/finish.md`
   - 手で読む: マージの時点で積んだ課題があったかと、Chief of Staff の画面を読む。手順は動かし方の「積んだ課題の影響を読む」。
@@ -127,6 +132,7 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 - 信号の記録（`<slug>.signals.json`）の `release` を、通知に載った証拠にしない。信号の記録は今の状態で、通知の中身でも、検証する commit が当たっていた間の状態でもない。届けた通知 signal に `release` が載ることは `tests/andon-dispatcher-signal.sh` と `go test ./internal/dispatcher/` が見ている。
 - 空きで撃つのは、`paused` でなく、片付いていない課題を持たないルーチンだけ。dispatcher は `paused` が無いか真偽値の false のときだけ撃ち、`true`・引用符の文字列・空の値では撃たない。道も YAML と同じく注釈（前に空白のある `#` から後）を外して読む。`idle_hours` はルーチンのファイルに Andon が読む欄で、1 以上の整数でない値は欄が無いものとして扱う。書いたルーチンが kanban に無ければ、`idle_hours` で撃つところは見られない。履歴の `fired` の行は、空きで撃ったか `schedule` で撃ったかを区別しない。どちらで撃ったかは dispatcher の端末のログ（`hc read dispatcher`）の行で読む。
 - dispatcher は巡ごとにハーネスの生の記録の片付け（`internal/dispatcher/otel.go`・`internal/otel/prune.go`）を呼ぶ。片付けは置き場（`~/.local/state/andon/otel/<slug>/`）が無ければ何もせず、失敗してもログに1行書くだけで巡を止めない。`dn-live` が見るのは、当てた dispatcher が片付けを含む巡を回し続けていることだけで、記録を消したことは見ない。消したかは dispatcher の端末のログ（`hc read dispatcher`）の「ハーネスの生の記録を N 本消した」の行と、置き場の `.pruned` の時刻で読む。受け口（`andon otel serve`。boot と役の起動が起動する。機能の地図の `otel`）がまだ何も書いていないセルでは置き場ができず、その行も `.pruned` も現れない。そのときは片付けを未確認と書く。寿命と上限は `project.json` の `otel` から読むので、消えた本数は既定の 30 日と 10 GB と違うことがある。`internal/otel/otel.go` の受け口の本体（属性を落とす・秘密を伏せる・書く）も `dn-live` では動かないので、その部分を変えた差分で `dn-live` が ok でも、受け口を確かめたとは書かない。消し方と受け口は `go test ./internal/otel/` が見ている。
+- セルの CPU の使い方の記録は、dispatcher が前の記録から 5 分たった巡の終わりに 1 行足す。当てたあと dispatcher が起き直すと、最初の行は前のパッケージの記録を元に差を出すか、元が無ければ `baseline` になる。`dn-cpu` は当てたあと 5 分と見回り 1 回分を待ってから読む。`/sys/fs/cgroup/cpu.stat` が無いセル（cgroup v2 でないもの）では行が書かれず、dispatcher の端末のログ（`hc read dispatcher`）に「セルの CPU の使い方を記録できない」の行が出るので、`dn-cpu` は未確認と書く。プロセスの分け方・引数の頭の形・古いファイルの片付けは `go test ./internal/dispatcher/` の `TestRecordCPU` で始まる検査が見ている。`dn-cpu` が見るのは、当てた dispatcher が差を持つ行を書いたことだけである。
 - 通知 `idle` は課題を持たない。`dn-delivered` の行では課題が `-` になる。
 - 通知 `answered`・`hold` を渡したターンも届けた記録に1行残り、`dn-delivered` の行に `<課題> answered`・`<課題> hold` と出る。記録が持てる種類は `schema/delivered.schema.json` の一覧で、通知の一覧とのずれは `go test ./internal/contract/` が見ている。当てたあとにこの2つを渡したターンが無ければ、行に出ないことは壊れではない。
 - 次の commit が当たると dispatcher は起動し直し、枠の空きの見回りは最初の回からやり直しになる。次を当てる前に、撃つところ（通知 `idle`・ルーチンの履歴）を撮っておく。起動し直しから `idle_minutes` が過ぎる前に次が当たると、撃つところは見られず、dn-idle の撃つところは未確認と書く。
