@@ -2398,31 +2398,68 @@ EOF
   [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: 最後の段落が [resume] で始まるのに ok でない（$jrc）: $jout"
   wl "$(launch 2026-01-01T00:12:00Z beef02 | jq -c '.launch = "start"')" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"
   [ "$jrc" = 3 ] && grep -qF 'note wl-resume' <<<"$jout" || die "wl-resume: resume の起動が無いのに未確認の 3 で終わらない（$jrc）: $jout"
+  # note wl-resume は、wl-terminal を確かめた回だけ「wl-terminal は確かめた」と書く。偽の hc の get tbeef02 は終了コード 1 で、wl-terminal は読めない端末で未確認
+  grep -qF 'note wl-terminal: 端末が読めない起動がある' <<<"$jout" && grep -qF 'wl-record は確かめたが、wl-terminal は上の note wl-terminal のとおり未確認で、wl-resume も未確認' <<<"$jout" \
+    && ! grep -qF 'wl-terminal は確かめた' <<<"$jout" \
+    || die "wl-resume: wl-terminal が読めない端末で未確認の回に、note wl-resume が wl-terminal を確かめたと書く（$jrc）: $jout"
+  cp "$c/bin/hc" "$c/hc.keep"
+  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tbeef02") cat "%s/twl.json" 2>/dev/null || exit 3 ;;\n"read "*) cat "%s/screen" 2>/dev/null; exit 0 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
+  journey worker-launch # 端末が片付いている（get が not_found）: wl-terminal はラベルを 1 件も比べず未確認
+  [ "$jrc" = 3 ] && grep -qF 'note wl-terminal: 端末のラベル issue= を 1 件も比べていない' <<<"$jout" \
+    && grep -qF 'wl-record は確かめたが、wl-terminal は上の note wl-terminal のとおり未確認で、wl-resume も未確認' <<<"$jout" && ! grep -qF 'wl-terminal は確かめた' <<<"$jout" \
+    || die "wl-resume: wl-terminal がラベルを比べず未確認の回に、note wl-resume が wl-terminal を確かめたと書く（$jrc）: $jout"
+  jq -cn '{state: "live", labels: {issue: "V-0002", role: "worker"}}' >"$c/twl.json"
+  journey worker-launch # 端末が動いていてラベルが合う: wl-terminal は ok
+  [ "$jrc" = 3 ] && grep -qF 'ok   wl-terminal' <<<"$jout" && grep -qF 'wl-record と wl-terminal は確かめたが、wl-resume は未確認' <<<"$jout" \
+    || die "wl-resume: wl-terminal が ok の回に、note wl-resume が wl-terminal を確かめたと書かない（$jrc）: $jout"
+  rm -f "$c/twl.json"; mv "$c/hc.keep" "$c/bin/hc"
   wl "$(launch 2026-01-01T00:12:00Z beef02 | jq -c '.launch = "fresh"')" "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002`。依頼書は x')"
-  [ "$jrc" = 3 ] && grep -qF 'resume の起動 0 件' <<<"$jout" || die "wl-resume: --fresh の起動を resume に数える（$jrc）: $jout"
+  [ "$jrc" = 3 ] && grep -qF 'resume の起動 0 件' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
+    || die "wl-resume: --fresh の起動を resume に数える（照らす条件 wl-resume 1。$jrc）: $jout"
   # 印の無い文・resume なのに start の形の文は壊れ。印が文の頭にある文は、製品（spawn.Marked・振り返りの machineText）と同じく印つきと読む
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg" | sed 's/\[resume\] //')")"
-  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume' <<<"$jout" || die "wl-resume: 最後の段落に印が無いのに落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '課題 `v/V-0002` の続き。セルが起き直した。worktree は同じ場所に戻した。' <<<"$jout" \
+    || die "wl-resume: 最後の段落に印が無いのに落ちない（照らす条件 wl-resume 9。$jrc）: $jout"
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf 'Andon の担当として働く。\n\n課題 `v/V-0002`。\n依頼書は x')")"
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume' <<<"$jout" || die "wl-resume: resume の最初のメッセージが start の形なのに落ちない（$jrc）: $jout"
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf '[resume] 課題 `v/V-0002` の続き。セルが起き直した。\n\n足した段落。')")"
   [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: 印が文の頭にあるのに ok でない（製品の判定と食い違う）（$jrc）: $jout"
+  # 印は文の頭か最後の段落の頭だけで数える（製品の machineText）。間の段落の頭の印は数えない
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf 'Andon の担当として働く。\n\n[resume] 課題 `v/V-0002` の続き。\n\n間の段落のあとの最後の段落。')")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '間の段落のあとの最後の段落。' <<<"$jout" \
+    || die "wl-resume: 間の段落の頭の印を印つきと読む（照らす条件 wl-resume 8。$jrc）: $jout"
   # 起動の直後に入る裏の作業の知らせ（origin.kind が task-notification）と道具の結果は、最初のメッセージに数えない
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:02.000Z '<task-notification>x</task-notification>' | jq -c '.origin.kind = "task-notification"')" \
     "$(umsg 2026-01-01T00:12:03.000Z x | jq -c 'del(.origin) | .message.content = [{type: "tool_result", content: "y"}]')" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"
   [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: 起動の直後の知らせや道具の結果を最初のメッセージと読む（$jrc）: $jout"
+  # 印つきの文でも、オーナーの印の無い文（知らせ）・isMeta・isSidechain の文は最初のメッセージにしない。そのあとの、オーナーの印のある印の無い文で落ちる
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:02.000Z "$(printf "$rmsg")" | jq -c '.origin.kind = "task-notification"')" \
+    "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002` の続き。知らせのあとのオーナーの文。')"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '知らせのあとのオーナーの文。' <<<"$jout" \
+    || die "wl-resume: オーナーの印の無い印つきの知らせを最初のメッセージにした（照らす条件 wl-resume 5。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:02.000Z "$(printf "$rmsg")" | jq -c '.isMeta = true')" \
+    "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002` の続き。isMeta のあとのオーナーの文。')"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF 'isMeta のあとのオーナーの文。' <<<"$jout" \
+    || die "wl-resume: isMeta の印つきの文を最初のメッセージにした（照らす条件 wl-resume 6。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:02.000Z "$(printf "$rmsg")" | jq -c '.isSidechain = true')" \
+    "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002` の続き。isSidechain のあとのオーナーの文。')"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF 'isSidechain のあとのオーナーの文。' <<<"$jout" \
+    || die "wl-resume: isSidechain の印つきの文を最初のメッセージにした（照らす条件 wl-resume 7。$jrc）: $jout"
   # 同じ課題の次の起動のあとの文を、この起動の証拠にしない（次の起動の前に文が無ければ未確認）
   wl "$(launch 2026-01-01T00:12:00Z beef02; launch 2026-01-01T00:13:00Z beef02 | jq -c '.launch = "start" | .session = "other"')" "$(umsg 2026-01-01T00:13:05.000Z "$(printf "$rmsg")")"
-  [ "$jrc" = 3 ] && grep -qF 'note wl-resume' <<<"$jout" || die "wl-resume: 次の起動のあとの印つきの文を前の起動の証拠にした（$jrc）: $jout"
+  [ "$jrc" = 3 ] && grep -qF '起動から 2026-01-01T00:13:00Z までの user の文が無い' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
+    || die "wl-resume: 次の起動のあとの印つきの文を前の起動の証拠にした（照らす条件 wl-resume 3。$jrc）: $jout"
   # 前に当てた commit を見るときは、次に当てた時刻のあとの文を証拠にしない（c0ffee は 00:00 から 00:10 まで）
   printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
   echo "$(launch 2026-01-01T00:02:00Z c0ffee)" >"$lib/launches.jsonl"; umsg 2026-01-01T00:11:00.000Z "$(printf "$rmsg")" >"$sess"
   VERIFY_COMMIT=c0ffee journey worker-launch
-  [ "$jrc" = 3 ] && grep -qF 'note wl-resume' <<<"$jout" || die "wl-resume: 次に当てた時刻のあとの文を前の commit の証拠にした（$jrc）: $jout"
+  [ "$jrc" = 3 ] && grep -qF '起動から 2026-01-01T00:10:00Z までの user の文が無い' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
+    || die "wl-resume: 次に当てた時刻のあとの文を前の commit の証拠にした（照らす条件 wl-resume 4。$jrc）: $jout"
   printf '{"commit": "beef02", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x"}\n' >"$c/pkg/applied.json"
   # 起動の前の文（前に印の付いた resume）を、この起動の証拠にしない。起動のあとの印の無い文で落ちる
-  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:11:59.000Z "$(printf "$rmsg")")" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg" | sed 's/\[resume\] //')")"
-  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume' <<<"$jout" || die "wl-resume: 起動の前の文を証拠にした（$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:11:59.000Z "$(printf "$rmsg")")" "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002` の続き。起動のあとの文に印が無い。')"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '起動のあとの文に印が無い。' <<<"$jout" \
+    || die "wl-resume: 起動の前の文を証拠にした（照らす条件 wl-resume 2。$jrc）: $jout"
   # content が道具の結果と同じ配列の形でも読む
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")" | jq -c '.message.content = [{type: "text", text: .message.content}]')"
   [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: content が配列の形の文を読まない（$jrc）: $jout"
@@ -2433,8 +2470,8 @@ EOF
   wl "$(launch 2026-01-01T00:12:00Z beef02 | jq -c '.harness.name = "codex" | .session = null')"
   rm -f "$c/screen"
   # 画面に前の起動の印つきの行だけが残り、今回の最初のメッセージが届いていなくても、画面だけでは今回の起動の文と分けられない。ok にせず未確認の 3
-  [ "$jrc" = 3 ] && grep -qF '画面の続きの行は全部印 [resume] つきだが' <<<"$jout" && ! grep -qF 'ok   wl-resume' <<<"$jout" \
-    || die "wl-resume: 画面の印つきの行だけで ok にした（前の起動の印を今回の証拠にする）（$jrc）: $jout"
+  [ "$jrc" = 3 ] && grep -qF '画面の続きの行は全部印 [resume] つきだが' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
+    || die "wl-resume: 画面の印つきの行だけで ok にした（前の起動の印を今回の証拠にする）（照らす条件 wl-resume 11。$jrc）: $jout"
   # 画面は前の起動の印つきの文も映す。印の無い続きの行が1つでもあれば ok にしない（壊れとも言えないので未確認）
   printf '› [resume] 課題 `v/V-0002` の続き。セルが起き直した。\n…\n› 課題 `v/V-0002` の続き。セルが起き直した。\n' >"$c/screen"
   wl "$(launch 2026-01-01T00:12:00Z beef02 | jq -c '.harness.name = "codex" | .session = null')"
@@ -2442,11 +2479,12 @@ EOF
   [ "$jrc" = 3 ] && grep -qF '画面に印の無い続きの行がある' <<<"$jout" || die "wl-resume: 画面に印の無い続きの行があるのに未確認の 3 で終わらない（$jrc）: $jout"
   # Claude Code の担当はセッションの記録で決める。画面に前の起動の印つきの行があっても、記録の印の無い文で落ちる
   printf '› [resume] 課題 `v/V-0002` の続き。セルが起き直した。\n' >"$c/screen"
-  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg" | sed 's/\[resume\] //')")"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002` の続き。画面には前の起動の印がある。')"
   rm -f "$c/screen"
-  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume' <<<"$jout" || die "wl-resume: 画面の前の起動の印で、記録の印の無い文を ok にした（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '画面には前の起動の印がある。' <<<"$jout" \
+    || die "wl-resume: 画面の前の起動の印で、記録の印の無い文を ok にした（照らす条件 wl-resume 10。$jrc）: $jout"
   { umsg 2026-01-01T00:02:05.000Z "$(printf "$rmsg")"; umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")"; } >"$sess"
-  ok "verify-andon: wl-resume は、resume の起動のあとの最初のオーナーの印の文の頭にも最後の段落の頭にも [resume] が無いと落ち、知らせ・次の起動や次に当てたあとの文・画面の前の起動の印を証拠にせず、確かめられなければ未確認の 3 で終わる"
+  ok "verify-andon: wl-resume は、resume の起動のあとの最初のオーナーの印の文の頭にも最後の段落の頭にも [resume] が無いと落ち、知らせ・次の起動や次に当てたあとの文・画面の前の起動の印を証拠にせず、確かめられなければ未確認の 3 で終わり、その note は wl-terminal を確かめた回だけ確かめたと書く"
 
   scene
   # gate の gt-answer: dispatcher が閉じた問いは gate の問いだけで、「決め直した」の答えが名指す gate の記録が在る。
