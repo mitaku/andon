@@ -54,6 +54,27 @@ else
   echo "note dn-version: 当てたあとに数えた控えが無い（kanban の repos にタグを持つ repo が無いか、dispatcher がまだ数えていないか、数えられない理由が dispatcher のログ〈hc read dispatcher の「前のタグからの変更を数えられない」〉にある）。dn-version は未確認"
 fi
 
+# dn-cpu: 当てたあとに dispatcher が書いたセルの CPU の使い方の記録（<state>/andon/cpu/<日>.jsonl）。前の行からの差（delta）を持つ行だけを
+# 証拠にする。baseline の行は差を出す元が無かった回で、プロセスの分け方を通っていない。当てる前の行は前のパッケージが書いた
+cpudir=${XDG_STATE_HOME:-$HOME/.local/state}/andon/cpu
+cpulines=$(dsince "$cpudir"/*.jsonl)
+cpun=$(grep -c . <<<"$cpulines" || true)
+cpudelta=$(jq -c 'select(.baseline != true and (.delta | type) == "object")' <<<"$cpulines" 2>/dev/null | grep -c . || true)
+# プロセスの分け方を通った行: 課題ごとの和（issues）・コマンドの頭ごとの和（cmds）・上位のプロセス（top）がどれも空でない
+cpuprocs=$(jq -c 'select(.baseline != true and (.delta | type) == "object" and (.issues | type) == "object" and (.issues | length) > 0
+  and (.cmds | type) == "object" and (.cmds | length) > 0 and (.top | type) == "array" and (.top | length) > 0)' <<<"$cpulines" 2>/dev/null | grep -c . || true)
+echo "-- dn-cpu: 当てたあとの記録 $cpun 行（前の行からの差を持つ行 $cpudelta 行）"
+jq -c '{at, secs, baseline, usage_usec: .delta.usage_usec, issues, cmds: (.cmds // {} | to_entries | sort_by(-.value) | .[:3] | from_entries), top: [.top[]? | "\(.cmd) \(.args // [] | join(" ")) \(.issue // "-") \(.usec)"][:3]}' <<<"$cpulines" 2>/dev/null | tail -3 | sed 's/^/  | /'
+if [ "$cpuprocs" -gt 0 ]; then
+  ok "dn-cpu: 当てたあとにセルの CPU の使い方を記録した行が $cpun 行（前の行からの差とプロセスごとの分を持つ行 $cpuprocs 行）"
+elif [ "$cpudelta" -gt 0 ]; then
+  echo "note dn-cpu: 当てたあとの差を持つ行に、課題ごと・コマンドの頭ごとの和か上位のプロセスが無い（/proc を読めていない）。dn-cpu は未確認"
+elif [ "$cpun" -gt 0 ]; then
+  echo "note dn-cpu: 当てたあとの行が baseline だけ（差を出す元が無かった。次の記録を待つ）。dn-cpu は未確認"
+else
+  echo "note dn-cpu: 当てたあとの記録が無い（dispatcher がまだ 5 分たった巡を回していないか、記録できない理由が dispatcher のログ〈hc read dispatcher の「セルの CPU の使い方を記録できない」〉にある）。dn-cpu は未確認"
+fi
+
 # 空きで撃てるルーチン: 名前・idle_hours（空きで撃つのはトリアージ・振り返りと、これが 1 以上の整数のルーチン。Andon はほかの値を欄が無いものとして扱う）・
 # paused・片付いていない課題・検証する間に足した課題。paused のルーチンと、課題が片付かずに残っているルーチンは空きでも撃たないので、
 # 撃てるものが無ければ撃つところは見られない。履歴の fired は dispatcher の空きと schedule の別を持たない

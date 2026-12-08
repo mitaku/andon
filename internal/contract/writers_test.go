@@ -27,6 +27,7 @@ var unchecked = map[string]struct {
 	"internal/boot/trust.go":                   {map[string]int{"json.NewEncoder": 1}, "Claude Code・Codex の信頼の設定（約束の外のファイル）"},
 	"internal/delegate/cmd.go":                 {map[string]int{"contract.Marshal": 2}, "delegate show --json の出力（schema の無い見せる形）と、project.json の中の delegation（全体を Encode で照らす）"},
 	"internal/delegate/delegate.go":            {map[string]int{"json.Marshal": 1}, "委譲の値を1つ読み直して確かめる途中の形（書かない）"},
+	"internal/dispatcher/cpu.go":               {map[string]int{"json.Marshal": 2}, "セルの CPU の使い方の記録の行と前の記録（セルの中だけで読む、schema の無い測りの記録。dispatcher.md §2.16）"},
 	"internal/dispatcher/drain.go":             {map[string]int{"json.Marshal": 1, "json.NewEncoder": 1}, "フックの出力（Claude Code への hookSpecificOutput）と、Stop の控え（schema の無い控え）"},
 	"internal/dispatcher/memory.go":            {map[string]int{"json.Marshal": 1}, "memory の件数の控え（schema の無い控え）"},
 	"internal/dispatcher/rewake.go":            {map[string]int{"json.Marshal": 1}, "切られたターンを起動した回数の控え（schema の無い控え）"},
