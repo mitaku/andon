@@ -435,6 +435,35 @@ sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_HOST_LOCK_WAIT=1 bash bin/
 [ "$r" = 1 ] && grep -q '別の host-install（pid 分からない）が動いている。.*鍵のフォルダを消す' "$tmp/err" && [ -d "$lock" ] && is_from "$H/.config/herdr-app/mods/inbox" a \
   && pass "pid の無い鍵は外さず、待ちきれなければ部品を置く前に止まり、鍵の消し方を言う" || fail "鍵（pid 無し）: rc=$r $(cat "$tmp/out" "$tmp/err")"
 rm -rf "$lock"
+# 落ちた回の鍵を 2 本が同時に外そうとしても、外すのは 1 本だけ。後の 1 本が落ちた pid を読んだ直後に、先の 1 本が鍵を外して取り直すと
+# （検査だけが使う差し込み口 ANDON_HOST_TEST_HOOK の lock-dead で作る）、後の 1 本はその新しい鍵を外さずに待つ
+dead=$(bash -c 'echo $$')
+mkdir -p "$lock"
+echo "$dead" >"$lock/pid"
+sleep 60 &
+live=$!
+cat >"$tmp/steal-hook" <<SH
+#!/bin/bash
+if [ "\$1" = lock-dead ]; then rm -rf "$lock"; mkdir "$lock"; echo "$live" >"$lock/pid"; fi
+exit 0
+SH
+chmod 755 "$tmp/steal-hook"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_HOST_LOCK_WAIT=1 ANDON_HOST_TEST_HOOK="$tmp/steal-hook" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+lp=$(cat "$lock/pid" 2>/dev/null)
+kill "$live" 2>/dev/null
+wait "$live" 2>/dev/null
+[ "$r" = 1 ] && [ "$lp" = "$live" ] && grep -q "別の host-install（pid $live）が動いている" "$tmp/err" && ! grep -q '前に落ちた host-install' "$tmp/out" \
+  && grep -qxF "別の host-install（pid $live）が終わるのを待つ（鍵 $lock）" "$tmp/out" && [ ! -e "$lock/stealing" ] && is_from "$H/.config/herdr-app/mods/inbox" a \
+  && pass "落ちた回の鍵を外す間に別の 1 本が鍵を取り直すと、その新しい鍵は外さずに待ち、部品を置く前に止まる" || fail "鍵（外す取り合い）: rc=$r pid=$lp 鍵の中=$(ls -A "$lock" | tr '\n' ' ') $(cat "$tmp/out" "$tmp/err")"
+rm -rf "$lock"
+# 鍵を外す途中で落ちた回（落ちた pid の鍵の中に stealing が残る）は、ほかの回が外さず、待ちきれなければ鍵の消し方を言って止まる
+mkdir -p "$lock/stealing"
+echo "$dead" >"$lock/pid"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_HOST_LOCK_WAIT=1 bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 1 ] && [ "$(cat "$lock/pid")" = "$dead" ] && [ -d "$lock/stealing" ] && grep -q "別の host-install（pid $dead）が動いている。.*鍵のフォルダを消す" "$tmp/err" \
+  && ! grep -q '前に落ちた host-install' "$tmp/out" && is_from "$H/.config/herdr-app/mods/inbox" a \
+  && pass "鍵を外す途中で落ちた回の鍵は、ほかの回が外さず、部品を置く前に止まって鍵の消し方を言う" || fail "鍵（外す途中で落ちた）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+rm -rf "$lock"
 
 # 受け入れ条件 6: ある mod で落ちる偽の herdr-app を置いて打つと、その mod は入れ替える前の中身に戻り、理由が 1 行出て、ほかの mod は入れ替わる
 mkdir -p "$tmp/hpath"
@@ -461,6 +490,74 @@ sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" PATH="$tmp/path:$tmp/hpath" HERD
 sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" PATH="$tmp/path:$tmp/hpath" HERDR_APP_LOG="$tmp/herdr-app.log" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && grep -qxF "check $H/.config/herdr-app/mods/inbox" "$tmp/herdr-app.log" && is_from "$H/.config/herdr-app/mods/inbox" a \
   && pass "herdr-app check で戻した mod は、手が入ったと読まず、次に打つと入れ替えを試し直す" || fail "戻した mod の次の回: rc=$r $(cat "$tmp/out" "$tmp/herdr-app.log")"
+
+# 名前の付け替えの間で落ちた回（前のものを作業のフォルダへ移した直後・新しいものを置いた直後・herdr-app check で戻す途中）のあと、
+# 次の回は置き先を欠かさず、前のものを置き先か退避先に残し、作業のフォルダを残さない。落ちる所は、検査だけが使う差し込み口
+# ANDON_HOST_TEST_HOOK で作る（その所で host-install を kill -9 する。終わりの trap は走らない）
+cat >"$tmp/crash-hook" <<'SH'
+#!/bin/bash
+case "$1 $2" in
+  "$CRASH_AT $CRASH_TO") kill -9 "$PPID" ;;
+esac
+exit 0
+SH
+chmod 755 "$tmp/crash-hook"
+# crash <HOME> <image の名前> <落ちる所> <置き先> [PATH に足すフォルダ]
+crash() {
+  sandbox HOME="$1" ANDON_IMAGE_ROOT="$tmp/img-$2" STREAMDECK_PLUGINS="$1/deck" PATH="$tmp/path${5:+:$5}" HERDR_APP_LOG="$tmp/herdr-app.log" \
+    ANDON_HOST_TEST_HOOK="$tmp/crash-hook" CRASH_AT="$3" CRASH_TO="$4" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"
+}
+# staging <フォルダ>: 残っている作業のフォルダを 1 行ずつ出す
+staging() {
+  local d
+  for d in "$1"/.andon-host.*; do
+    if [ -d "$d" ]; then echo "$d"; fi
+  done
+}
+H=$tmp/rpcrash1 m=$tmp/rpcrash1/.config/herdr-app/mods/inbox
+hi "$H" a
+crash "$H" b swap "$m"; r1=$?
+left=$(staging "$H/.config/herdr-app")
+if [ "$r1" = 137 ] && [ ! -e "$m" ] && [ -n "$left" ] && diff -r "$left/old" "$(src_of "$m" a)" >/dev/null 2>&1; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+hi "$H" b; r=$?
+bk=$(backup_of)
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" b && [ -n "$bk" ] && diff -r "$bk$m" "$(src_of "$m" a)" >/dev/null \
+  && grep -qxF "! 前の回が途中で落ちた $m を、入れ替える前のものに戻した" "$tmp/out" && grep -qxF "$(swap_line "$m")" "$tmp/out" \
+  && [ -z "$(staging "$H/.config/herdr-app")" ] \
+  && pass "前のものを脇へ移した直後に落ちた回のあと、次の回は前のものを置き先に戻してから入れ替え、前のものは退避先に残る" || fail "付け替えの間（脇へ移した直後）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+H=$tmp/rpcrash2 m=$tmp/rpcrash2/.config/herdr-app/mods/inbox
+hi "$H" a
+crash "$H" b swapped "$m"; r1=$?
+left=$(staging "$H/.config/herdr-app")
+if [ "$r1" = 137 ] && is_from "$m" b && [ -n "$left" ] && diff -r "$left/old" "$(src_of "$m" a)" >/dev/null 2>&1; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+hi "$H" b; r=$?
+bk=$(backup_of)
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" b && [ -n "$bk" ] && diff -r "$bk$m" "$(src_of "$m" a)" >/dev/null \
+  && grep -qxF "! 前の回が途中で落ちた $m の前のものを、退避先へ移した" "$tmp/out" && grep -qxF "= $m" "$tmp/out" \
+  && [ -z "$(staging "$H/.config/herdr-app")" ] \
+  && pass "新しいものを置いた直後に落ちた回のあと、次の回は前のものを退避先へ移し、置いたものは同じと読む" || fail "付け替えの間（置いた直後）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+H=$tmp/rpcrash3 m=$tmp/rpcrash3/.config/herdr-app/mods/inbox
+hi "$H" a
+crash "$H" b revert "$m" "$tmp/hpath"; r1=$?
+left=$(staging "$H/.config/herdr-app")
+if [ "$r1" = 137 ] && [ ! -e "$m" ] && [ -n "$left" ] && diff -r "$left/old" "$(src_of "$m" a)" >/dev/null 2>&1; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" STREAMDECK_PLUGINS="$H/deck" PATH="$tmp/path:$tmp/hpath" HERDR_APP_LOG="$tmp/herdr-app.log" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" a \
+  && grep -qxF "! 前の回が途中で落ちた $m を、入れ替える前のものに戻した" "$tmp/out" \
+  && grep -qxF "! $m は herdr-app check で落ちたので、入れ替える前のものに戻した: inbox: main.js が読めない" "$tmp/out" \
+  && [ -z "$(staging "$H/.config/herdr-app")" ] \
+  && pass "herdr-app check で戻す途中に落ちた回のあと、次の回は前のものを置き先に戻し、入れ替えを試し直す" || fail "付け替えの間（戻す途中）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+# 単独のファイル（herdr の設定）でも、脇へ移した直後に落ちた回のあと、次の回が戻してから入れ替える
+H=$tmp/rpcrash4 m=$tmp/rpcrash4/.config/herdr/config.toml
+hi "$H" a
+crash "$H" b swap "$m"; r1=$?
+left=$(staging "$H/.config")
+if [ "$r1" = 137 ] && [ ! -e "$m" ] && [ -n "$left" ] && cmp -s "$left/old" "$(src_of "$m" a)"; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+hi "$H" b; r=$?
+bk=$(backup_of)
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" b && [ -n "$bk" ] && cmp -s "$bk$m" "$(src_of "$m" a)" \
+  && grep -qxF "! 前の回が途中で落ちた $m を、入れ替える前のものに戻した" "$tmp/out" && [ -z "$(staging "$H/.config")" ] \
+  && pass "単独のファイルを脇へ移した直後に落ちた回のあとも、次の回は戻してから入れ替える" || fail "付け替えの間（ファイル）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
 
 # 受け入れ条件 7: 空白を含む置き場を環境変数で渡して打ったあと、環境変数無しで打ち直すと同じ置き場に置き、使う置き場が 1 行で出る。
 # WSL の印のある偽のマシンでも止まらない。セルの .env と .andon/ に別の置き場を書いても、そこへは置かない

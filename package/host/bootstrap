@@ -409,12 +409,50 @@ backup_dir() {
   fi
 }
 
+# hi_hook <所> [<値>…]: 検査だけが使う差し込み口。ANDON_HOST_TEST_HOOK があれば、決めた所でその command を打つ
+# （tests/andon-init.sh が、鍵を外す取り合いと、名前の付け替えの間で落ちた回を作る）。ふだんは何もしない
+hi_hook() {
+  if [ -n "${ANDON_HOST_TEST_HOOK:-}" ]; then "$ANDON_HOST_TEST_HOOK" "$@" || true; fi
+}
+
+# recover <置き先>: 前の回が名前の付け替えの間で落ちて残した作業のフォルダ（置き先の親の親の .andon-host.*。中の to に置き先を書く）を片付ける。
+# 前のもの（old）が残っていれば、置き先が無いなら置き先へ戻し、在るなら退避先へ移す。置き先を欠いたまま次の回へ進まない
+recover() {
+  local to=$1 gp st m
+  gp=${to%/*}
+  gp=${gp%/*}
+  gp=${gp:-/}
+  for st in "$gp"/.andon-host.*; do
+    if [ ! -d "$st" ] || [ -L "$st" ] || [ ! -f "$st/to" ]; then continue; fi
+    m=''
+    IFS= read -r m <"$st/to" || true
+    if [ "$m" != "$to" ]; then continue; fi
+    if [ -e "$st/old" ] || [ -L "$st/old" ]; then
+      if [ ! -e "$to" ] && [ ! -L "$to" ]; then
+        if ! mv "$st/old" "$to"; then
+          echo "! 前の回が途中で落ちた $to を戻せなかった（入れ替える前のものは $st/old にある）"
+          continue
+        fi
+        echo "! 前の回が途中で落ちた $to を、入れ替える前のものに戻した"
+      else
+        if ! { backup_dir && mkdir -p "$hi_backup${to%/*}" && mv "$st/old" "$hi_backup$to"; }; then
+          echo "! 前の回が途中で落ちた $to の前のものを退避先へ移せなかった（$st/old に残した）"
+          continue
+        fi
+        echo "! 前の回が途中で落ちた $to の前のものを、退避先へ移した"
+      fi
+    fi
+    rm -rf "$st"
+  done
+}
+
 # put <新しい中身> <置き先（絶対パス）> <種類> [<mode>]
 # 種類は file（mode で置く）・mod（App の mod。入れ替えたら herdr-app check）・plugin（Stream Deck の plugin）。
 # 無ければ置く。あれば、同じなら控えるだけ。違えば、置いたままで（写しと同じで）入れ替えてよいものか、--replace なら入れ替える
 put() {
   local new=$1 to=$2 kind=$3 mode=${4:-644}
   local rec=$hi_state/parts$2 p=${2%/*} base=${2##*/} gp st out
+  if [ "$dry" = 0 ]; then recover "$to"; fi
   if [ ! -e "$to" ] && [ ! -L "$to" ]; then
     if [ "$dry" = 1 ]; then
       if [ "$kind" = file ]; then echo "+ install -m $mode $to"; else echo "+ cp -R $new $to"; fi
@@ -452,7 +490,9 @@ put() {
   # 新しいものは置き場の外（置き先の親の親。mods/ と Plugins/ の中でなく、同じファイルシステムの上）で作り終えてから入れ替える
   gp=${p%/*}
   gp=${gp:-/}
-  if ! mkdir -p "$p" || ! st=$(mktemp -d "$gp/.andon-host.XXXXXX"); then
+  # 作業のフォルダには置き先を書いておく（付け替えの間で落ちたら、次の回の recover がこれで見つけて片付ける）
+  if ! mkdir -p "$p" || ! st=$(mktemp -d "$gp/.andon-host.XXXXXX") || ! { printf '%s\n' "$to" >"$st/to"; } 2>/dev/null; then
+    if [ -n "${st:-}" ]; then rm -rf "$st"; fi
     echo "! $to を置けなかった（$gp に作業のフォルダを作れない）"
     result 残した "$to" "作業のフォルダを作れない"
     return 0
@@ -482,6 +522,7 @@ put() {
       fi
       return 0
     fi
+    hi_hook swap "$to"
   fi
   # 移す先は親のフォルダで言う（$to を名指すと、その間に出来ていたフォルダの中へ入ってしまう）
   if ! mv "$st/new/$base" "$p/"; then
@@ -504,12 +545,13 @@ put() {
     result 置いた "$to"
     return 0
   fi
+  hi_hook swapped "$to"
   # 入れ替えた mod は herdr-app check で確かめ、落ちたら入れ替える前のものに戻す（ADR-0074 決めたこと 4）
   if [ "$kind" = mod ]; then
     if command -v herdr-app >/dev/null 2>&1; then
       if ! out=$(herdr-app check "$to" 2>&1); then
         out=$(printf '%s\n' "$out" | sed -n '/[^[:space:]]/{p;q;}')
-        if ! { mv "$to" "$st/bad" && mv "$st/old" "$to"; }; then
+        if ! { mv "$to" "$st/bad" && hi_hook revert "$to" && mv "$st/old" "$to"; }; then
           echo "! $to を戻せなかった（入れ替える前のものは $st/old にある）"
           result 戻した "$to" "herdr-app check で落ちたが、戻せなかった（前のものは $st/old）"
           return 0
@@ -533,6 +575,13 @@ put() {
   result 入れ替えた "$to"
 }
 
+# lock_pid <鍵のフォルダ>: 鍵を持つ host-install の pid（無い・読めなければ空）
+lock_pid() {
+  local v=''
+  if [ -f "$1/pid" ]; then IFS= read -r v <"$1/pid" 2>/dev/null || v=''; fi
+  printf '%s' "$v"
+}
+
 # host_lock: 同じ手元で host-install を 2 本同時に走らせない（比べてから入れ替えるまでと、写しと控えの書き込みを 1 本ずつにする）。
 # 鍵は状態の置き場の lock フォルダ（mkdir は在れば失敗する）。中の pid が生きていなければ、落ちた回の残りとして取り直す。
 # 待つのは ANDON_HOST_LOCK_WAIT 秒（既定 600）まで
@@ -541,15 +590,23 @@ host_lock() {
   case "$limit" in '' | *[!0-9]*) limit=600 ;; esac
   mkdir -p "$hi_state" || die "状態の置き場 $hi_state を作れない"
   while ! mkdir "$lock" 2>/dev/null; do
-    pid=''
-    if [ -f "$lock/pid" ]; then IFS= read -r pid <"$lock/pid" || pid=''; fi
+    pid=$(lock_pid "$lock")
     case "$pid" in
       '' | *[!0-9]*) ;;
       *)
         if ! kill -0 "$pid" 2>/dev/null; then
-          echo "! 前に落ちた host-install（pid $pid）の鍵 $lock を外す"
-          rm -rf "$lock"
-          continue
+          hi_hook lock-dead "$pid"
+          # 外すのは 1 本だけにする。鍵のフォルダの中に stealing を作れた 1 本が pid を読み直し、まだ同じ落ちた pid のときだけ、
+          # 鍵のフォルダを脇へ移して消す。読んだあとに別の 1 本が鍵を取り直していれば、その鍵の中に作った stealing を消して待つ
+          if mkdir "$lock/stealing" 2>/dev/null; then
+            if [ "$(lock_pid "$lock")" = "$pid" ] && mv "$lock" "$hi_state/lock.gone.$$" 2>/dev/null; then
+              echo "! 前に落ちた host-install（pid $pid）の鍵 $lock を外す"
+              rm -rf "$hi_state/lock.gone.$$"
+              continue
+            fi
+            rm -rf "$lock/stealing"
+          fi
+          pid=$(lock_pid "$lock")
         fi
         ;;
     esac
