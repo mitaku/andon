@@ -284,10 +284,10 @@ func TestGuardLostUnreadRuleset(t *testing.T) {
 			gh := `#!/bin/sh
 echo "gh $*" >> "$FAKE/calls"
 answer() { v=$(cat "$FAKE/$1"); case "$v" in fail:*) echo "${v#fail:}" >&2; exit 1 ;; esac; printf '%s\n' "$v"; }
-case "$*" in
+` + prViewFn + `case "$*" in
   "api repos/example/app --jq .default_branch") answer branch ;;
   "api repos/example/app/rules/branches/main?per_page=100") answer rules ;;
-  "pr view 7 --repo example/app --json state,headRefOid") echo '{"state":"OPEN","headRefOid":"` + sha + `"}' ;;
+  "pr view "*) pr_view '7 example/app' headRefOid mergeCommit '{"state":"OPEN","headRefOid":"` + sha + `"}' "$@" ;;
   *) echo "unexpected gh $*" >&2; exit 99 ;;
 esac
 `

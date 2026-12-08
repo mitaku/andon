@@ -60,7 +60,7 @@ func TestStackedReviewRange(t *testing.T) {
 	head := git("rev-parse", "HEAD")
 
 	bin := t.TempDir()
-	gh := "#!/bin/sh\n[ \"$*\" = 'pr view https://github.com/example/app/pull/7 --json baseRefOid -q .baseRefOid' ] || exit 9\necho " + mainTip + "\n"
+	gh := prViewGh("", "https://github.com/example/app/pull/7", "baseRefOid", "", `{"baseRefOid":"`+mainTip+`"}`)
 	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o755); err != nil {
 		t.Fatal(err)
 	}
