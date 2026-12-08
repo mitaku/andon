@@ -32,12 +32,20 @@ jq -e '.attribution == false and (has("includeCoAuthoredBy") | not)' package/set
 # ENABLE_TOOL_SEARCH は managed settings の env の1か所（Claude Code の起動のしかたによらず届く。A-0204）
 jq -e '.env.ENABLE_TOOL_SEARCH == "auto"' package/settings.json >/dev/null && ! grep -q ENABLE_TOOL_SEARCH image/Dockerfile image/sshd_config.d/andon.conf \
   && pass "ENABLE_TOOL_SEARCH は settings の env だけに置く" || fail "ENABLE_TOOL_SEARCH が settings の env に無いか、image の ENV・sshd の SetEnv に残る"
-# Claude Code の利用の統計とエラー報告を外へ送らない。managed settings の env に置くと、起動のしかたによらず届く。
+# Claude Code のエラー報告を外へ送らない。managed settings の env に置くと、起動のしかたによらず届く。
 # 値は文字列の "1"。数の 1 や "true" は Claude Code の文書の書き方でないので通さない
-for v in DISABLE_TELEMETRY DISABLE_ERROR_REPORTING; do
-  jq -e --arg v "$v" '.env[$v] == "1"' package/settings.json >/dev/null \
-    && pass "settings の env が $v=1 で Claude Code の送信を止める" || fail "settings の env に $v が \"1\" で無い（Claude Code が送る既定のまま）"
+jq -e '.env.DISABLE_ERROR_REPORTING == "1"' package/settings.json >/dev/null \
+  && pass "settings の env が DISABLE_ERROR_REPORTING=1 で Claude Code のエラー報告を止める" || fail "settings の env に DISABLE_ERROR_REPORTING が \"1\" で無い（Claude Code がエラー報告を送る既定のまま）"
+# 機能のフラグの取得を止める env は置かない。止めると Chief of Staff の advisor（ADR-0022）が黙って効かなくなる（Claude Code の文書の advisor の Requirements）。
+# 利用の統計を止める DISABLE_TELEMETRY も取得を止めるので、ここに入る
+flag_off='(.env // {}) | [has("DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS")] | any'
+for v in DISABLE_TELEMETRY DO_NOT_TRACK CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_DISABLE_FEATURE_FLAGS; do
+  jq --arg v "$v" '.env[$v] = "1"' package/settings.json >"$tmp/flag-off.json"
+  jq -e "$flag_off" "$tmp/flag-off.json" >/dev/null \
+    && pass "自己確認: env に $v を足した settings の写しを、機能のフラグを止める形と見分ける" || fail "自己確認: env に $v を足した settings の写しを見分けない（下の検査が何も見ない）"
 done
+jq -e "$flag_off | not" package/settings.json >/dev/null \
+  && pass "settings の env が機能のフラグの取得を止めない（advisor が効く。ADR-0022）" || fail "settings の env が機能のフラグの取得を止める（DISABLE_TELEMETRY など。Chief of Staff の advisor が効かなくなる）"
 # ADR-0020 受け入れ条件 2: auto memory を入れ、置き場は /workspace/memory。env で止めない。
 # 置き場の .md は Claude Code が自分で書き込みを許すので、allow に足さない（A-0144 の実測 (c)）
 jq -e '.autoMemoryEnabled == true and .autoMemoryDirectory == "/workspace/memory" and ((.env // {}) | has("CLAUDE_CODE_DISABLE_AUTO_MEMORY") | not)' package/settings.json >/dev/null \

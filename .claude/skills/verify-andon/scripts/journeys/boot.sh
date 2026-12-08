@@ -72,17 +72,19 @@ else
 fi
 
 # bt-managed: managed settings が当てたパッケージの hook を指し、deny が当てたパッケージの settings.json と同じで、
-# セルの根の .claude/rules/ を断る行を持ち、env が利用の統計とエラー報告の送信を止める（ADR-0069 決めたこと 7）。どちらかが読めなければ落とす
+# セルの根の .claude/rules/ を断る行を持ち、env がエラー報告の送信を止め、機能のフラグの取得は止めない（ADR-0069 決めたこと 7・ADR-0022）。どちらかが読めなければ落とす
 bad=
 jq -e --arg h "$pkg/hooks/" '[.hooks[][].hooks[]?.command] | length > 0 and all(startswith($h))' "$managed" >/dev/null 2>&1 || bad="$bad [hook が $pkg/hooks を指さない]"
 jq -e -n --slurpfile m "$managed" --slurpfile p "$pkg/settings.json" '($p[0].permissions.deny | type) == "array" and $m[0].permissions.deny == $p[0].permissions.deny' >/dev/null 2>&1 \
   || bad="$bad [deny が $pkg/settings.json と違うか読めない]"
 jq -e '.permissions.deny | index("Edit(//workspace/.claude/rules/**)") != null' "$managed" >/dev/null 2>&1 || bad="$bad [deny に根の .claude/rules/ を断る行が無い]"
-# Claude Code の利用の統計とエラー報告を外へ送らない。env の2つが文字列の "1" でなければ落とす
-jq -e '.env.DISABLE_TELEMETRY == "1" and .env.DISABLE_ERROR_REPORTING == "1"' "$managed" >/dev/null 2>&1 \
-  || bad="$bad [env に DISABLE_TELEMETRY と DISABLE_ERROR_REPORTING の 1 が揃わない]"
-echo "-- bt-managed: managed settings の deny $(jq '.permissions.deny | length' "$managed" 2>/dev/null || echo 読めない) 行、env $(jq -c '.env | {DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING}' "$managed" 2>/dev/null || echo 読めない)"
-if [ -z "$bad" ]; then ok "bt-managed: managed settings の hook は全部 $pkg/hooks を指し、deny は当てたパッケージと同じで根の .claude/rules/ を断り、env が送信を止める"
+# Claude Code のエラー報告を外へ送らない。env の DISABLE_ERROR_REPORTING が文字列の "1" でなければ落とす
+jq -e '.env.DISABLE_ERROR_REPORTING == "1"' "$managed" >/dev/null 2>&1 || bad="$bad [env の DISABLE_ERROR_REPORTING が 1 でない]"
+# 機能のフラグの取得を止める env（利用の統計を止める DISABLE_TELEMETRY を含む）があれば、Chief of Staff の advisor が黙って効かなくなるので落とす。読めなくても落とす
+jq -e '(.env // {}) | [has("DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS")] | any | not' "$managed" >/dev/null 2>&1 \
+  || bad="$bad [env が機能のフラグの取得を止める]"
+echo "-- bt-managed: managed settings の deny $(jq '.permissions.deny | length' "$managed" 2>/dev/null || echo 読めない) 行、env $(jq -c '.env' "$managed" 2>/dev/null || echo 読めない)"
+if [ -z "$bad" ]; then ok "bt-managed: managed settings の hook は全部 $pkg/hooks を指し、deny は当てたパッケージと同じで根の .claude/rules/ を断り、env がエラー報告を止めて機能のフラグは止めない"
 else fail "bt-managed: managed settings が当てたパッケージと合わない:$bad"; fi
 
 # bt-skills: パッケージの skill（<pkg>/skills/<名>/SKILL.md）ごとに、~/.agents/skills/andon-<名> の symlink がその置き場を指す。

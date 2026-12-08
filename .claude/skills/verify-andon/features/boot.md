@@ -30,12 +30,13 @@
 - `bt-agy` 当てたあと、boot が書いた agy の設定（`~/.gemini/antigravity-cli/settings.json`）の `permissions.deny` が、当てたパッケージの `agy-settings.json` の deny を全部持ち、`trustedWorkspaces` がセルの repo の根を持つ。`~/.gemini/AGENTS.md` が `~/.codex/AGENTS.md` と同じ中身。前からあるほかのキー・フォルダ・規則が残る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/agy.go`、`internal/boot/boot.go`、`internal/boot/trust.go`、`internal/agy/agy.go`、`package/agy-settings.json`
   - 手で読む: セルの HOME の agy の設定を読むだけで、道は持たない。手順は動かし方の「agy の設定を読む」。
-- `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ。env の `DISABLE_TELEMETRY` と `DISABLE_ERROR_REPORTING` が `"1"` で Claude Code の利用の統計とエラー報告の送信を止める。見る道: 検証の担当だけ。
+- `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ。env の `DISABLE_ERROR_REPORTING` が `"1"` で Claude Code のエラー報告の送信を止め、env に機能のフラグの取得を止める変数（`DISABLE_TELEMETRY`・`DO_NOT_TRACK`・`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`・`CLAUDE_CODE_DISABLE_FEATURE_FLAGS`）が無い。見る道: 検証の担当だけ。
   - 見るファイル: `package/settings.json`
   - 照らす条件 1: 地図の「hook が `/opt/andon/hooks` を指し」。hook が当てたパッケージの hooks の外を指せば拒む
   - 照らす条件 2: 地図の「deny が当てたパッケージの `settings.json` と同じ」。当てた deny がパッケージの deny と違えば拒む
   - 照らす条件 3: 地図の「セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ」。deny に根の rules を断る行が無ければ、パッケージと同じでも拒む
-  - 照らす条件 4: 地図の「env の `DISABLE_TELEMETRY` と `DISABLE_ERROR_REPORTING` が `"1"`」。どちらかが無いか `"1"` でなければ拒む
+  - 照らす条件 4: 地図の「env の `DISABLE_ERROR_REPORTING` が `"1"`」。無いか `"1"` でなければ拒む
+  - 照らす条件 5: 地図の「env に機能のフラグの取得を止める変数」。4つのどれかが env にあれば、値によらず拒む（Chief of Staff の advisor が効かなくなる）
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/extskills.go`、`package/skills/`、`package/gh-skills.txt`
 - `bt-tray-rules` 当てたあと、Chief of Staff に3行を超える報告（試しの課題の片付けの報告など）を頼むと、返事は `andon file publish` が出した tray の URL と要る判断だけで、`andon tray status` の上がった枚数が1つ増える（ADR-0064 決めたこと 13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -78,7 +79,7 @@
 - **ローカルの tray を読む。** `bt-tray` の行に控えの pid・実体・起動の時刻と、一覧の面の `GET /` の答えが出る。`ok   bt-tray` が見えれば、当てたパッケージで起動し直している。`note bt-tray` なら、パッケージに tray が無い。報告の `## Report` にそう書く。
 - **当てた tray の依存を読む（`bt-tray-deps`）。** 当てたあとに `cd /opt/andon/tray` で次を打つ。`for k in $(jq -r '.devDependencies | keys[]' package.json); do find node_modules -type d -path "*node_modules/$k" -print; done` が何も出さず（入れ子の node_modules も見る）、`for k in $(jq -r '.dependencies | keys[]' package.json); do [ -d "node_modules/$k" ] || echo "無い: $k"; done` も何も出さなければ動いた。`jq -r '.devDependencies | keys[]' package.json` に `vite` があることを先に見る（無ければ読む元が違う）。`du -sm node_modules` の大きさも報告に書く。tray の無いパッケージなら、報告の `## Report` にそう書く。
 - **Codex の rules を引く（`bt-codex-rules`）。** `bt-codex-rules` の行に、引いた形ごとの答え（`gh pr merge 1 → forbidden` など）が出る。`pgrep -f x` と `pkill -f x` が `forbidden`、`pgrep -x hc` が `[]` で、`ok   bt-codex-rules` が見えれば動いた。`note bt-codex-rules` なら、セルに codex が無い。報告の `## Report` にそう書く。
-- **配った先を読む。** `bt-managed` と `bt-skills` の行に、hook の置き場・managed settings の deny の行数と env の `DISABLE_TELEMETRY`・`DISABLE_ERROR_REPORTING`・skill の symlink の先が出る。`ok   bt-managed` が見え、`bt-skills` に FAIL が無ければ動いた。
+- **配った先を読む。** `bt-managed` と `bt-skills` の行に、hook の置き場・managed settings の deny の行数と env・skill の symlink の先が出る。`ok   bt-managed` が見え、`bt-skills` に FAIL が無ければ動いた。
 
 - **報告の出し方を読む（`bt-tray-rules`）。** 当てる前と後で `andon tray status` の「上がった」の枚数を控える。Chief of Staff に、試しの課題の片付けを表つきで報告するよう頼み、返事を `hc read` で読む。返事が3行以下で `http://tray.` で始まる URL を持ち、枚数が1つ増えていれば動いた。表を返事に貼ったなら FAIL と書く。
 

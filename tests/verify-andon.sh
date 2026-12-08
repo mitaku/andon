@@ -1492,7 +1492,7 @@ EOF
   codex_rules() { mkdir -p "$c/home/.codex/rules"; printf '%s\n' "$@" >"$c/home/.codex/rules/andon.rules"; }
   codex_rules "gh pr merge 1" "pgrep -f x" "pkill -f x" "env pkill --full x"
   echo '{"permissions": {"deny": ["Bash(gh pr merge:*)", "Edit(//workspace/.claude/rules/**)"]}}' >"$c/pkg/settings.json"
-  echo "{\"env\": {\"DISABLE_TELEMETRY\": \"1\", \"DISABLE_ERROR_REPORTING\": \"1\"}, \"permissions\": {\"deny\": [\"Bash(gh pr merge:*)\", \"Edit(//workspace/.claude/rules/**)\"]}, \"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
+  echo "{\"env\": {\"ENABLE_TOOL_SEARCH\": \"auto\", \"DISABLE_ERROR_REPORTING\": \"1\"},\"permissions\": {\"deny\": [\"Bash(gh pr merge:*)\", \"Edit(//workspace/.claude/rules/**)\"]}, \"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
   links() { rm -f "$c/home/.agents/skills"/andon-*; for n in "$@"; do ln -s "$c/pkg/skills/$n" "$c/home/.agents/skills/andon-$n"; done; }
   journey() { # journey <道> → 終了コードを $jrc に、出力を $jout に（回さない場面では何もしない）
     jrc=0 jout=
@@ -1589,13 +1589,19 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [deny に根の .claude/rules/ を断る行が無い]' <<<"$jout" \
     || die "boot: パッケージも当てた deny も根の rules の行を持たないのに bt-managed が落ちない（照らす条件 bt-managed 3。$jrc）: $jout"
   cp "$c/pkg/settings.ok" "$c/pkg/settings.json"
-  # 照らす条件 4: env の片方が無い形と、値が文字列の "1" でない形（数の 1）のどちらでも落ちる
+  # 照らす条件 4: DISABLE_ERROR_REPORTING が無い形と、値が文字列の "1" でない形（数の 1）のどちらでも落ちる
   jq 'del(.env.DISABLE_ERROR_REPORTING)' "$c/managed.ok" >"$c/managed.json"; journey boot
-  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env に DISABLE_TELEMETRY と DISABLE_ERROR_REPORTING の 1 が揃わない]' <<<"$jout" \
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env の DISABLE_ERROR_REPORTING が 1 でない]' <<<"$jout" \
     || die "boot: env に DISABLE_ERROR_REPORTING が無いのに bt-managed が落ちない（照らす条件 bt-managed 4。$jrc）: $jout"
-  jq '.env.DISABLE_TELEMETRY = 1' "$c/managed.ok" >"$c/managed.json"; journey boot
-  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env に DISABLE_TELEMETRY と DISABLE_ERROR_REPORTING の 1 が揃わない]' <<<"$jout" \
-    || die "boot: env の DISABLE_TELEMETRY が文字列の 1 でないのに bt-managed が落ちない（照らす条件 bt-managed 4。$jrc）: $jout"
+  jq '.env.DISABLE_ERROR_REPORTING = 1' "$c/managed.ok" >"$c/managed.json"; journey boot
+  [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env の DISABLE_ERROR_REPORTING が 1 でない]' <<<"$jout" \
+    || die "boot: env の DISABLE_ERROR_REPORTING が文字列の 1 でないのに bt-managed が落ちない（照らす条件 bt-managed 4。$jrc）: $jout"
+  # 照らす条件 5: 機能のフラグの取得を止める変数のどれかがあれば、値が "0" でも落ちる（Claude Code は空でない値なら止める）
+  for v in DISABLE_TELEMETRY DO_NOT_TRACK CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_DISABLE_FEATURE_FLAGS; do
+    jq --arg v "$v" '.env[$v] = "0"' "$c/managed.ok" >"$c/managed.json"; journey boot
+    [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [env が機能のフラグの取得を止める]' <<<"$jout" \
+      || die "boot: env に $v があるのに bt-managed が落ちない（照らす条件 bt-managed 5。$jrc）: $jout"
+  done
   cp "$c/managed.ok" "$c/managed.json"; echo '{' >"$c/pkg/settings.json"; journey boot
   [ "$jrc" = 1 ] && grep -qF 'と違うか読めない]' <<<"$jout" || die "boot: パッケージの settings.json が読めないのに bt-managed が落ちない（$jrc）: $jout"
   cp "$c/pkg/settings.ok" "$c/pkg/settings.json"
