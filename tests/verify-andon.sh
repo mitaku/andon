@@ -2428,6 +2428,30 @@ EOF
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf 'Andon の担当として働く。\n\n[resume] 課題 `v/V-0002` の続き。\n\n間の段落のあとの最後の段落。')")"
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '間の段落のあとの最後の段落。' <<<"$jout" \
     || die "wl-resume: 間の段落の頭の印を印つきと読む（照らす条件 wl-resume 8。$jrc）: $jout"
+  # 印の前の空白は、製品（spawn.Marked・retro の pastedOpen）と同じく ASCII の空白だけを外す。全角の空白・NBSP・垂直タブ・改ページの後ろの印は数えない
+  # （文の両端だけは製品も strings.TrimSpace で Unicode の空白を外す）。文は jq で組む（\u の字を locale によらず作る）
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"Andon の担当として働く。\n\n　[resume] 課題 の続き。全角の空白のあとの印。"')")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '全角の空白のあとの印。' <<<"$jout" \
+    || die "wl-resume: 最後の段落の全角の空白のあとの印を印つきと読む（照らす条件 wl-resume 12。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"Andon の担当として働く。\n\n [resume] 課題 の続き。NBSP のあとの印。"')")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF 'NBSP のあとの印。' <<<"$jout" \
+    || die "wl-resume: 最後の段落の NBSP のあとの印を印つきと読む（照らす条件 wl-resume 12。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"Andon の担当として働く。\n\n\u000b[resume] 課題 の続き。垂直タブのあとの印。"')")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '垂直タブのあとの印。' <<<"$jout" \
+    || die "wl-resume: 最後の段落の垂直タブのあとの印を印つきと読む（照らす条件 wl-resume 12。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"Andon の担当として働く。\n\n\u000c[resume] 課題 の続き。改ページのあとの印。"')")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '改ページのあとの印。' <<<"$jout" \
+    || die "wl-resume: 最後の段落の改ページのあとの印を印つきと読む（照らす条件 wl-resume 12。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"<pasted_content id=\"x\"> [resume] 包みと NBSP のあとの印。</pasted_content id=\"x\">"')")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-resume:' <<<"$jout" && grep -qF '包みと NBSP のあとの印。' <<<"$jout" \
+    || die "wl-resume: 貼った文の包みの直後の NBSP のあとの印を印つきと読む（照らす条件 wl-resume 12。$jrc）: $jout"
+  # 製品が外す空白（最後の段落の頭のタブ・包みの直後の改行・文の頭の全角の空白〈TrimSpace〉）のあとの印は印つき
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"Andon の担当として働く。\n\n\t[resume] 課題 の続き。"')")"
+  [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: 最後の段落の頭のタブのあとの印を印つきと読まない（製品の判定と食い違う）（$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"<pasted_content id=\"x\">\n[resume] 課題 の続き。\n</pasted_content id=\"x\">"')")"
+  [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: 包みの直後の改行のあとの印を印つきと読まない（製品の判定と食い違う）（$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:05.000Z "$(jq -rn '"　[resume] 課題 の続き。"')")"
+  [ "$jrc" = 0 ] && grep -qF 'ok   wl-resume' <<<"$jout" || die "wl-resume: 文の頭の全角の空白のあとの印を印つきと読まない（製品の判定と食い違う）（$jrc）: $jout"
   # 起動の直後に入る裏の作業の知らせ（origin.kind が task-notification）と道具の結果は、最初のメッセージに数えない
   wl "$(launch 2026-01-01T00:12:00Z beef02)" "$(umsg 2026-01-01T00:12:02.000Z '<task-notification>x</task-notification>' | jq -c '.origin.kind = "task-notification"')" \
     "$(umsg 2026-01-01T00:12:03.000Z x | jq -c 'del(.origin) | .message.content = [{type: "tool_result", content: "y"}]')" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"

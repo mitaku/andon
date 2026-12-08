@@ -185,8 +185,10 @@ while IFS=$'\x1f' read -r at issue addr harness session; do
       echo "  | $addr（$issue・$at）: セッションの記録 $f に、起動から ${up:-今} までの user の文が無い。未確認"
       continue
     fi
-    if jq -e 'sub("^\\s+"; "") | sub("\\s+$"; "") | sub("^<pasted_content[^>]*>\\s*"; "") | sub("\\s*</pasted_content[^>]*>$"; "")
-        | startswith("[resume] ") or (split("\n\n") | last | sub("^\\s+"; "") | startswith("[resume] "))' <<<"$msg" >/dev/null; then
+    # 外す空白は製品と同じにする。文の両端は strings.TrimSpace（Unicode の空白。jq の \s）、包みの前後は Go の正規表現の \s（[\t\n\f\r ]）、
+    # 印の前は spawn.Marked の TrimLeft（空白・タブ・改行・復帰）。jq の \s は全角の空白や NBSP も外すので、包みと印の前には使わない
+    if jq -e 'sub("^\\s+"; "") | sub("\\s+$"; "") | sub("^<pasted_content[^>]*>[\t\n\f\r ]*"; "") | sub("[\t\n\f\r ]*</pasted_content[^>]*>$"; "")
+        | (sub("^[ \t\r\n]+"; "") | startswith("[resume] ")) or (split("\n\n") | last | sub("^[ \t\r\n]+"; "") | startswith("[resume] "))' <<<"$msg" >/dev/null; then
       echo "  | $addr（$issue・$at）: セッションの記録の最初のメッセージに印 [resume] がある"; echo x >>"$conf"
     else
       fail "wl-resume: $addr（$issue・$at）の最初のメッセージの頭にも最後の段落の頭にも [resume] が無い: $(jq -r 'sub("\\s*</pasted_content[^>]*>\\s*$"; "") | split("\n\n") | last | .[0:80]' <<<"$msg")"

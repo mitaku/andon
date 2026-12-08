@@ -28,6 +28,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 照らす条件 9: 地図の「送り手の印 `[resume]` で始まる」。最初のメッセージの頭にも最後の段落の頭にも印が無ければ落ちる
   - 照らす条件 10: 地図の「Claude Code のセッションの記録から読む」。セッションの記録の文で決め、画面に前の起動の印つきの行があっても、記録の印の無い文を ok にしない
   - 照らす条件 11: 地図の「画面だけでは確かめたことにしない」。セッションの記録が読めないとき、画面の続きの行が全部印つきでも ok にしない
+  - 照らす条件 12: `internal/spawn/spawn.go` の `Marked`。印の前は製品が外す空白だけを外す（最後の段落の頭は空白・タブ・改行・復帰、貼った文の包みの直後は Go の正規表現の `\s`、文の両端は `strings.TrimSpace`）。全角の空白・NBSP・垂直タブ・改ページが最後の段落の頭と印の間にあれば、印つきと読まない
 - `wl-review-brief` 当てたあとに dispatcher が起動したレビュアー（`role` が `reviewer`、`launch` が `start`）の課題の依頼書が、対象の repo の `REVIEW.md` を先に読む指示を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/loop.go`
 - `wl-review-start` 当てたあとに dispatcher が起動したレビュアーの課題が、レビュアーの端末の名前で `doing` に入る。kanban の `worktree` は PR の head の detached worktree（`<slug>-<元の課題>-r<回>`）のままで、`branch` を持たず、`repo` は元の課題の `repo` と同じ（dispatcher は `kanban start` に detached worktree を `--worktree` で渡し、自分の cwd の checkout を読ませない）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
