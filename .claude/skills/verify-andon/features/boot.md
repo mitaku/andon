@@ -17,6 +17,8 @@
   - 見るファイル: `init/bin/bootstrap`、`package/host/bootstrap`、`package/compose.yaml`
 - `bt-agy-image` セルを作り直すと、image の agy（Antigravity CLI）が固定したバージョンを返し、自動更新を止める変数がコンテナの環境と ssh のセッションの両方に在り、agy の 2 つの置き場（`~/.gemini` と `~/.config/antigravity`）が volume で andon の持ち物になる。もう一度作り直しても、置き場の中身が残る。見る道: オーナーが見る。
   - 見るファイル: `internal/boot/owners.go`、`package/compose.yaml`
+- `bt-host-install` ホストのセルの repo で `bin/bootstrap host-install` を打つと、セルの image から取り出した手元の部品（andon-up・herdr の設定・ssh config・cloud-init の雛形・App の mod とレイアウト・Stream Deck の plugin）のうち、前に置いたままの部品は新しい中身に入れ替え（前のものは状態の置き場の退避先へ移す）、手が入った部品と置いたときの写しが無く雛形と違う部品は残す。`--replace` を付けると、それらも退避して入れ替える。別のセルが新しい package で置いた部品は、古い package で戻さない。使う置き場と、部品ごとの結果を 1 行ずつ出し、結果の写しをセルの repo の `.andon/host-install.txt` に書く。見る道: オーナーが見る。
+  - 見るファイル: `package/host/bootstrap`
 - `bt-tray-deploy` ホストのセルの repo で `CLOUDFLARE_API_TOKEN=<トークン> bin/bootstrap tray-deploy` を打つと、セルの image から使い捨てのコンテナを起動して `andon tray deploy` を打ち、Cloudflare に3つの Worker を出して、一覧の面の URL と次の手を出す。トークンはセルにも repo にも残らない。見る道: オーナーが見る。
   - 見るファイル: `package/host/bootstrap`、`internal/tray/deploy.go`
 - `bt-codex-rules` boot が写した Codex の rules（`~/.codex/rules/andon.rules`）を `codex execpolicy check` で引くと、Claude Code が断る頭（`gh pr merge`・`pgrep -f`・`pkill -f`）は `forbidden` で、`-f` の無い `pgrep -x` は当たらない。codex が無ければ note で未確認。見る道: 検証の担当だけ。
@@ -97,6 +99,12 @@
 - **入口を見る（`bt-entry`）。** ホストで動くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。
   - その 1 行を打ったあと: `grep -x 'entry=[0-9]*' bin/bootstrap` が番号を出し、`bin/bootstrap rebuild` が作り直す。`cmp .andon/bootstrap <(docker run --rm andon-<slug>:local cat /opt/andon/host/bootstrap)` が何も出さない。そのあとの `bin/bootstrap host-install` で mod `waiting` が置かれる。
+- **手元の部品の入れ替えを見る（`bt-host-install`）。** ホストで動き、オーナーの手元の App と Stream Deck に置くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
+  - 打つ前に、セルの repo で `date -u +%Y-%m-%dT%H:%M:%SZ` を打って時刻を控える。手を入れて残したい部品があれば、1 つ選んで中身を控える（例 `cp <App の設定フォルダ>/layouts/andon.json "${TMPDIR:-/tmp}/layout-before.json"`）。
+  - `bin/bootstrap host-install` を打つ。終了コードが 0 でなければ、出た理由の 1 行を写して未確認と書く。出力に `App の置き場: <置き場>（…）` の行が無ければ、置き場を読めなかったので未確認と書く。
+  - 出力の最後のほうに `置いた N、入れ替えた M、同じ S、残した K、戻した R` の 1 行が出る。入れ替えた部品ごとに `~ <置き先>（入れ替えた）` の行と、`退避先: <フォルダ>` の 1 行が出る。`ls "<退避先>/<置き先>"` が前の中身を出せば、退避した。退避先の行が無いのに入れ替えたの数が 0 でなければ FAIL と書く。
+  - 控えた部品は、`cmp` が何も出さず、出力にその置き先の `! <置き先> は置いてから手が入っている（残した。…）` の行が出れば、残した。
+  - セルの中で `cat /workspace/.andon/host-install.txt` を打つ。終了コードが 0 でないか出力が空なら未確認と書く。`時刻:` の行が控えた時刻より前なら、この回の結果でない（前の回の写しが残っている）ので未確認と書く。`package の commit:` の行が、ホストで打った `docker run --rm andon-<slug>:local cat /opt/andon/version.json` の `commit` と同じで、部品ごとの行が出力の行と合えば動いた。
 - **agy の image と置き場を見る（`bt-agy-image`）。** image と compose は `image/apply-main.sh` では変わらず、セルを作り直して初めて効くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。
   - 作り直したあと、セルのシェルで: `agy --version` が `image/aqua/aqua.yaml` の `google-antigravity/antigravity-cli@` のバージョンだけを出す。`echo "$AGY_CLI_DISABLE_AUTO_UPDATE"` が `true` を出す。ssh のセッション（Herdr App の端末か `ssh <セル>`）でも同じ。`stat -c %U:%a ~/.gemini ~/.config/antigravity` が `andon:` で始まり、`~/.config/antigravity` は `700`。`grep -E ' /opt/andon-home/(\.gemini|\.config/antigravity) ' /proc/self/mountinfo` が 2 行出す。
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
@@ -145,6 +153,7 @@
 - `go test ./internal/tray/`（serve の控えの書き方と読み方・`andon tray status` の出し方）
 - tray の CI の job の e2e（セルの側。偽のセルで boot を打ち、ローカルの tray が起動し、files サーバが無いこと）
 - `tests/andon-init.sh`（`bt-entry`。偽の docker で、入口が本体を取り出す順・焼く回数・名指しの本体・入口の控え）
+- `tests/andon-init.sh`（`bt-host-install`。偽の image と偽の HOME で、置いたままの部品の入れ替えと退避・手が入った部品と写しの無い部品を残すこと・`--replace`・別のセルの古い package で戻さないこと・偽の `herdr-app` で落ちた mod を戻すこと・置き場の控え・結果の写し・偽の docker で image から取り出すこと）
 - `tests/image.sh`（`bt-entry`。docker のある CI で、薄い入口から起動し、分ける前の入口の `docker compose` が止まって置き換えの 1 行を出す）
 
 ## 落とし穴

@@ -343,6 +343,16 @@ if [ "$(jq -r .commit <<<"$ver")" != "$wantc" ] || [ "$(jq -r .source <<<"$ver")
   echo "FAIL image: andon version が焼いた commit（$want・食い違い $drift）を返さない: $ver" >&2
   exit 1
 fi
+# version.json に commit の時刻を焼く（ADR-0074 決めたこと 4。host-install が別のセルの置いた部品と新しい古いを比べる）
+if [ "$want" != unknown ]; then
+  wantt=$(git log -1 --format=%ct HEAD)
+  vj=$(docker run --rm --network none andon:test cat /opt/andon/version.json)
+  gott=$(jq -r .commit_time <<<"$vj")
+  if [ "$gott" != "$wantt" ]; then
+    echo "FAIL image: /opt/andon/version.json の commit_time が checkout の commit の時刻（$wantt）でない: $gott" >&2
+    exit 1
+  fi
+fi
 # seccomp はセルの compose（package/compose.yaml）と同じ unconfined。Chromium の sandbox は user namespace を作り、docker の既定の seccomp はそれを拒む
 docker run --rm --network none --security-opt seccomp=unconfined andon:test bash -euc '
   test "$(id -un):$(id -u):$(id -g)" = andon:1000:1000

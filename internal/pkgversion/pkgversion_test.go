@@ -223,10 +223,37 @@ func TestMain_(t *testing.T) {
 	if rc := Main([]string{"bogus"}, strings.NewReader(""), &out, &errb); rc != 2 || !strings.HasPrefix(errb.String(), "usage: andon version") {
 		t.Errorf("bogus: rc=%d err=%q", rc, errb.String())
 	}
-	for _, args := range [][]string{nil, {"unknown", "extra"}} {
+	for _, args := range [][]string{nil, {"unknown", "1765190000", "extra"}, {"unknown", "extra"}, {c1, "0"}, {c1, "-5"}, {c1, "017"}, {c1, ""}} {
 		errb.Reset()
-		if rc := StampMain(args, strings.NewReader(""), &out, &errb); rc != 2 || !strings.HasPrefix(errb.String(), "usage: andon package stamp") {
+		if rc := StampMain(args, strings.NewReader(""), &out, &errb); rc != 2 || !strings.Contains(errb.String(), "usage: andon package stamp") {
 			t.Errorf("stamp %v: rc=%d err=%q", args, rc, errb.String())
 		}
+	}
+}
+
+// commit の時刻（ADR-0074 決めたこと 4）: 渡せば version.json の commit_time に書き、渡さなければ欄を書かない
+func TestStampCommitTime(t *testing.T) {
+	root := pkg(t)
+	t.Setenv("ANDON_HOME", root)
+	var out, errb bytes.Buffer
+	if rc := StampMain([]string{c1, "1765190000"}, strings.NewReader(""), &out, &errb); rc != 0 {
+		t.Fatalf("stamp: rc=%d err=%s", rc, errb.String())
+	}
+	b, err := os.ReadFile(filepath.Join(root, "version.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "\n  \"commit_time\": 1765190000\n") {
+		t.Errorf("commit_time が 1 行で無い: %s", b)
+	}
+	check(t, "時刻つきで焼いた", Read(root), c1, "image", "false")
+	if rc := StampMain([]string{c1}, strings.NewReader(""), &out, &errb); rc != 0 {
+		t.Fatalf("stamp: rc=%d err=%s", rc, errb.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "version.json")); err != nil || strings.Contains(string(b), "commit_time") {
+		t.Errorf("時刻を渡さないのに commit_time がある: %s %v", b, err)
+	}
+	if err := StampAt(root, c1, new(int64)); err == nil {
+		t.Error("時刻 0 を受けた")
 	}
 }

@@ -248,10 +248,45 @@ mise が入れた言語の道具（go・golangci-lint・node など）と shims 
 bin/bootstrap host-install
 ```
 
-`andon-up`（PC を起動したあとに全セルを起動する）を `~/.local/bin` に、herdr の設定を `~/.config/herdr/`、ssh config を `~/.ssh/config.d/andon-home.conf` に、cloud-init の雛形を `.andon/` に、Herdr App の mod とレイアウト `andon` を App の設定フォルダに（下の「Herdr App の mod とレイアウト」）置く。`STREAMDECK_PLUGINS` を指定したときは、Stream Deck の plugin もそこに置く（下の「Stream Deck に行燈のキーを置く」）。**今あるファイルは上書きしない**。最後に、App のレイアウトを `andon` に切り替える1手を案内する。
+`andon-up`（PC を起動したあとに全セルを起動する）を `~/.local/bin` に、herdr の設定を `~/.config/herdr/`、ssh config を `~/.ssh/config.d/andon-home.conf` に、cloud-init の雛形を `.andon/` に、Herdr App の mod とレイアウト `andon` を App の設定フォルダに（下の「Herdr App の mod とレイアウト」）置く。`STREAMDECK_PLUGINS` を指定したときは、Stream Deck の plugin もそこに置く（下の「Stream Deck に行燈のキーを置く」）。部品はセルの image から取り出す（動いているセルの `/opt/andon` からは取らない）。最後に、App のレイアウトを `andon` に切り替える1手を案内する。
 
-- **通ったら見えるもの**: `+ <path>`（新しく置いた）か `= <path>`（同じ）。違うものは `! <path> はすでにあり、雛形と違う`（触らない。入れ替えるなら退避してから打ち直す）。`~/.ssh/config` に `Include config.d/*` が無ければ、足す1行を案内する。
-- **落ちたら見る所**: `.env の SSH_PORT・PORTLESS_PORT は数字だけ`。`andon-up` が見つからない — `~/.local/bin` が PATH にあるか。WSL で `HERDR_APP_HOME` が未指定なら、ほかのホストの道具も置く前に止まる。下の手順で App の設定フォルダを指定して打ち直す。`STREAMDECK_PLUGINS は絶対パスで指定する` — Windows のパスは `wslpath` に通す。
+今ある部品は、置いたときの写しと比べて扱う（[ADR-0074](adr/0074-owner-hand-work-batched.md) 決めたこと 2〜7）。
+
+- 前に `host-install` が置いたまま（写しと同じ）の部品は、新しい中身に入れ替える。前のものは手元の状態の置き場の退避先へ移し、`host-install` は消さない。
+- 手が入った部品（写しと違う）と、写しが無く雛形と違う部品（この決まりより前に置いた部品）は残す。`bin/bootstrap host-install --replace` と打つと、それらも退避して入れ替える。
+- 別のセルが置いた部品は、打ったセルの package の commit の時刻が、置いたときの控えより新しいときだけ入れ替える（古いバージョンのセルが、新しいバージョンのセルの置いた部品を戻さない）。同じセルが置いた部品は、新しい古いによらず入れ替える。`--replace` はこの決まりも越える。
+- `herdr-app` を打てるマシンでは、入れ替えた mod ごとに `herdr-app check` を打ち、落ちた mod は入れ替える前のものに戻す。打てないマシンでは、確かめる mod を並べて案内する。
+- `keys.json`・`settings.json` は触らない。
+
+置き場（`HERDR_APP_HOME`・`STREAMDECK_PLUGINS`）は、環境変数で渡すとセルごとに覚え、次からは渡さなくてもその置き場を使う。セルの `.env` と `.andon/` は、どこへ置くかの判断に読まない。
+
+- **通ったら見えるもの**: 使う置き場の行（`App の置き場: <置き場>（環境変数 HERDR_APP_HOME｜控え <ファイル>｜既定）`）。部品ごとに `+ <path>`（新しく置いた）・`= <path>`（同じ）・`~ <path>（入れ替えた）`・`! <path> は…（残した。…）`。退避したときは `退避先: <フォルダ>` の 1 行。終わりに `置いた N、入れ替えた M、同じ S、残した K、戻した R` の 1 行。`~/.ssh/config` に `Include config.d/*` が無ければ、足す1行を案内する。
+- **落ちたら見る所**: `.env の SSH_PORT・PORTLESS_PORT は数字だけ`。`andon-up` が見つからない — `~/.local/bin` が PATH にあるか。WSL で `HERDR_APP_HOME` が未指定で控えも無ければ、ほかのホストの道具も置く前に止まる。下の手順で App の設定フォルダを指定して打ち直す（一度渡せば覚える）。`STREAMDECK_PLUGINS は絶対パスで指定する` — Windows のパスは `wslpath` に通す。`! <path> は動かせない（Stream Deck を終えてから打ち直す）` — Stream Deck のアプリが plugin のファイルを掴んでいる。
+
+### 手元の状態の置き場と、結果の写し
+
+`host-install` は、手元のマシンの `${XDG_STATE_HOME:-~/.local/state}/andon/host/` に次を持つ。どれもオーナーの手元のもので、セルの repo には置かない。
+
+| パス | 中身 |
+|---|---|
+| `parts/<置き先の絶対パス>/copy` | 置いたときの写し（ファイルかフォルダ）。今あるものがこれと同じなら「置いたまま」と読む |
+| `parts/<置き先の絶対パス>/placed` | 置いたセル（`cell=<セルの repo の根>`）・package の commit（`commit=`）・その時刻（`time=`。UNIX 時刻の秒。image を焼くとき `/opt/andon/version.json` の `commit_time` に入る） |
+| `cells/<セルの repo の根>/places` | 覚えた置き場。1 行に `HERDR_APP_HOME=<パス>` か `STREAMDECK_PLUGINS=<パス>` を 1 つ。手で直してよい |
+| `backup/<打った時刻>.<6 字>/<置き先の絶対パス>` | 入れ替える前のもの。`host-install` は消さない |
+
+打つたびに、結果の写しをセルの repo の `.andon/host-install.txt` に書き換える。セルの中の役（Chief of Staff・トリアージの担当）が、部品が置き直されたかをオーナーに聞かずに確かめるためのもので、`host-install` はこのファイルを読まない。形は次のとおり。
+
+```text
+# bin/bootstrap host-install の結果（…）
+時刻: 2026-12-08T13:00:00Z
+package の commit: <image の /opt/andon/version.json の commit。無ければ「分からない」>
+rebuild から: いいえ
+数: 置いた 0、入れ替えた 10、同じ 2、残した 1、戻した 0
+入れ替えた /home/<user>/.config/herdr-app/mods/inbox
+残した /home/<user>/.config/herdr/config.toml（置いてから手が入っている（…））
+```
+
+部品の行は `<結果> <置き先>` で、結果は「置いた」「同じ」「入れ替えた」「残した」「戻した」のどれか。残した・戻した行は、括弧に理由を持つ。
 
 ### 前に作ったセルの入口を置き換える
 
