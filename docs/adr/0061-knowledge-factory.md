@@ -9,7 +9,7 @@
 
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
-| 1 | 範囲は、申告の口、直す流れ、問いの繰り返しを拾う規則、届ける口、数え方までにする | この ADR | まだ実装していない |
+| 1 | 範囲は、申告の口、直す流れ、問いの繰り返しを拾う規則、届ける口、数え方までにする | この ADR | 生きている |
 | 2 | 申告は報告の欄にし、専用の command と記録は足さない | `schema/report.schema.json`・`internal/issue/issue.go`・[contract.md](../contract.md) §4 | 生きている |
 | 3 | 申告の種類は、無かった、誤っていた、辿り着くのが遅れた、の 3 つにする | `schema/report.schema.json` | 生きている |
 | 4 | 申告を書くのは担当と Chief Engineer で、レビュアーと Chief of Staff は書かない | `package/skills/worker/SKILL.md`・`package/skills/chief-engineer/SKILL.md` | 生きている |
