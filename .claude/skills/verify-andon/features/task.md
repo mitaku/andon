@@ -17,14 +17,15 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
   - 照らす条件 1: `internal/task/cmd.go` の `CreateMain`。束でないのに `--now` も `--later` も無い・`--until` だけ・束の行に `--now`・`--later`・`--until` を付けた打ち方は断る
   - 照らす条件 2: `internal/task/task.go` の `Validate`。束でない手作業の `--later` に `--until` が無い・`-` で始まる文・束の名前の形・呼び戻す日の形・束の行の CR・束でない「見る」は断る
   - 照らす条件 3: `internal/task/cmd.go` の `chiefOfStaff`。置いておく印を書くか外す打ち方（`--batch`・`--later`・`andon task call`）は、`config.yaml` の `chief_of_staff` と同じ端末だけが打てる。`chief_of_staff` が無ければ、`HC_TERMINAL_ID` が空でも断る
-- `tk-batch` `--batch rebuild` を違う出どころの鍵で 2 回打つと、`batch` が `rebuild` の課題は 1 本で、依頼書に番号の付いた行が 2 行あり、waiting の手作業の行は 1 つ増えるだけでその行は置いてある。同じ鍵でもう 1 回打っても行は増えない。呼んだ束で開いている行の鍵でも足さず、済んだ行の鍵では足す。鍵を省いた行は、出どころが違えば同じ文でも別の行になる。束を作る途中で止まった create は、打ち直すと束を 2 本にしない。置いてある束が 2 本以上あれば、どれにも足さずに断る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/task/task.go`、`internal/task/cmd.go`、`cmd/kanban/main.go`、`internal/contract/schema.go`
+- `tk-batch` `--batch rebuild` を違う出どころの鍵で 2 回打つと、`batch` が `rebuild` の課題は 1 本で、依頼書に番号の付いた行が 2 行あり、waiting の手作業の行は 1 つ増えるだけでその行は置いてある。同じ鍵でもう 1 回打っても行は増えない。呼んだ束で開いている行の鍵でも足さず、済んだ行の鍵では足す。鍵を省いた行は、出どころが違えば同じ文でも別の行になる。束を作る途中で止まった create は、打ち直すと束を 2 本にしない。置いてある束が 2 本以上あれば、どれにも足さずに断る。束の記録が kanban の外への symlink なら、外に記録を作らずに断る。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/task/task.go`、`internal/task/cmd.go`、`cmd/kanban/main.go`、`internal/contract/schema.go`、`internal/ledger/libfile.go`、`internal/ledger/libfile_linux.go`
   - 照らす条件 1: `internal/task/task.go` の `placed`。同じ `batch` の置いてある束があれば、新しい束を作らずにそこへ足す。2 本以上あれば断る
   - 照らす条件 2: `internal/task/task.go` の `render`。依頼書は開いている行を番号つきで並べる（`kanban brief` で書き直す）
   - 照らす条件 3: `internal/task/task.go` の `ensurePlaced`。束は置いておく印（`later`）を持ち、waiting の置いてある行になる
   - 照らす条件 4: `internal/task/task.go` の `findKey`。同じ出どころの鍵の行が、片付いていない束（置いてある束でなくても）で開いていれば行を足さない。済んだ行の鍵では足す
   - 照らす条件 5: `internal/task/task.go` の `key`。`--key` を省いた行の鍵は、出どころとしてほしいことの文で、出どころが違えば同じ文でも別の行になる
   - 照らす条件 6: `internal/task/task.go` の `placed`。束を作る途中（`kanban set` の前）で止まった課題を拾って続きから作り、束を 2 本にしない
+  - 照らす条件 7: `internal/task/task.go` の `Read`。束の記録・library・課題のフォルダのどれかが symlink なら、辿らずに断り、kanban の外を読まず書かない
 - `tk-call` `andon task call <束> --carry 2` は、束の置いておく印を外して呼ぶ行にし、元の束は行 1 だけを持ち、新しい置いてある束が行 2 を元の足した日時と鍵のまま持つ。そのあとの `--batch rebuild` の行は新しい束に足される。途中で止まった call は、打ち直すと持ち越しを重ねずに続きから進む。見る道: 検証の担当だけ。
   - 見るファイル: `internal/task/task.go`、`internal/task/cmd.go`
   - 照らす条件 1: `internal/task/task.go` の `Call`。呼んだ束の `later` と `later_until` を消す
@@ -55,7 +56,7 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh task <検証する commit>` を打つ。切り離した kanban に、Chief of Staff の端末 `tc` で手作業を作る。
 - **束でない手作業を作る。** `tk-create` の行に、`--now` で作った課題の `who`・`only_owner`、依頼書、`andon waiting list --json` の行が出る。`ok   tk-create` が7行見えれば動いた。
 - **断る。** `tk-refuse` の行に、断る打ち方ごとの理由の 1 行が出る。`ok   tk-refuse` が7行見えれば動いた。
-- **束に足す。** `tk-batch` の行に、束の依頼書と記録、waiting の行が出る。`ok   tk-batch` が9行見えれば動いた。
+- **束に足す。** `tk-batch` の行に、束の依頼書と記録、waiting の行が出る。`ok   tk-batch` が10行見えれば動いた。
 - **呼んで持ち越す。** `tk-call` の行に、呼んだ束の印と、新しい束の記録が出る。`ok   tk-call` が4行見えれば動いた。
 - **済みにする。** `tk-close` の行に、残りの行の数と、元の束の依頼書と記録が出る。`ok   tk-close` が6行見えれば動いた。
 

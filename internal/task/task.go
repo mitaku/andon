@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -365,11 +366,17 @@ func RecordPath(l *ledger.Ledger, id string) string {
 }
 
 // Read は束の記録を読む。無ければ空。読めない行があれば誤り（行を飛ばすと、足した行を足していないと読んで重ねる）。
+// 課題のフォルダ・library・記録のどれかが symlink か、記録が通常のファイルでなければ読まずに誤り（kanban の外を読まない）。
 func Read(l *ledger.Ledger, id string) ([]Row, error) {
-	b, err := os.ReadFile(RecordPath(l, id))
+	f, err := ledger.OpenLibraryFile(l.Dir, id, RecordFile, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
+		return nil, fmt.Errorf("束 %s の記録を読めない: %v", id, err)
+	}
+	defer f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる誤りに打つ手が無い
+	b, err := io.ReadAll(f)
+	if err != nil {
 		return nil, fmt.Errorf("束 %s の記録を読めない: %v", id, err)
 	}
 	return Parse(b, id)
@@ -401,21 +408,31 @@ func Parse(b []byte, id string) ([]Row, error) {
 }
 
 // appendRow は記録に 1 行足す（書く前に schema と照らす）。前の行が改行で終わっていなければ（足す途中で止まった回）、改行を足してから書く。
+// 書くのは ledger.OpenLibraryFile で開いた記録だけで、課題のフォルダ・library・記録のどれかが symlink なら書かずに誤り
+// （kanban の外に書かない）。
 func appendRow(l *ledger.Ledger, id string, r Row) error {
 	b, err := contract.EncodeLine(contract.SchemaBatch, r)
 	if err != nil {
 		return err
 	}
-	p := RecordPath(l, id)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	if old, err := os.ReadFile(p); err == nil && len(old) > 0 && old[len(old)-1] != '\n' {
-		b = append([]byte("\n"), b...)
-	}
-	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := ledger.OpenLibraryFile(l.Dir, id, RecordFile, true)
 	if err != nil {
+		return fmt.Errorf("束 %s の記録に書けない: %v", id, err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close() //nolint:errcheck // 先の失敗を返す
 		return err
+	}
+	if fi.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, fi.Size()-1); err != nil {
+			f.Close() //nolint:errcheck // 先の失敗を返す
+			return err
+		}
+		if last[0] != '\n' {
+			b = append([]byte("\n"), b...)
+		}
 	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
 		f.Close() //nolint:errcheck // 先の失敗を返す

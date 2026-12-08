@@ -5143,7 +5143,7 @@ EOF
     sjp "$c/tk" task
   }
   tkj : :
-  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tk-' <<<"$jout")" = 33 ] || die "task: 今の andon で tk- の ok が 33 行にならない（$jrc）: $jout"
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tk-' <<<"$jout")" = 34 ] || die "task: 今の andon で tk- の ok が 34 行にならない（$jrc）: $jout"
   tkj : '[ "$2" = create ] && [[ " $* " == *" --now "* ]] && kanban set "$out" who= >/dev/null 2>&1'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tk-create: 作った課題が who: person と only_owner を持たない' <<<"$jout" \
     || die "task: who: person を書かない andon で tk-create が落ちない（照らす条件 tk-create 1。$jrc）: $jout"
@@ -5243,6 +5243,9 @@ EOF
   tkj 'if [[ " $* " == *" --key pr-240 "* ]]; then for i in $(kanban list --all --json | jq -r "[.[] | select(.batch == \"rebuild\" and (.later // \"\") != \"\" and .status != \"done\") | .id] | .[:-1][]"); do HC_TERMINAL_ID=tc kanban set "$i" later= >/dev/null 2>&1; done; fi' :
   [ "$jrc" = 1 ] && grep -qF 'FAIL tk-batch: 置いてある束が 2 本以上ある kanban で足した' <<<"$jout" \
     || die "task: 置いてある束が 2 本以上でも 1 本に足す andon で tk-batch が落ちない（照らす条件 tk-batch 1。$jrc）: $jout"
+  tkj 'if [[ " $* " == *" --key pr-250 "* ]]; then for f in "$KANBAN_ROOT"/kanban/issues/*/library/batch.jsonl; do if [ -L "$f" ]; then echo "{}" >"$(readlink "$f")"; echo "x#9"; exit 0; fi; done; fi' :
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tk-batch: 束の記録が kanban の外への symlink でも足すか、外に記録を作った' <<<"$jout" \
+    || die "task: 束の記録の symlink を辿って外に書く andon で tk-batch が落ちない（照らす条件 tk-batch 7。$jrc）: $jout"
   tkj : 'if [ "$2" = call ] && [ "$rc" = 0 ]; then f=$KANBAN_ROOT/kanban/issues/$3/library/batch.jsonl; if tail -1 "$f" | grep -q "\"event\":\"carry\""; then tail -1 "$f" >>"$f"; fi; fi'
   [ "$jrc" = 1 ] && grep -qF 'FAIL tk-call: 止まった call を打ち直すと、持ち越した行が重なる' <<<"$jout" \
     || die "task: 打ち直しで持ち越しを重ねる andon で tk-call が落ちない（照らす条件 tk-call 4。$jrc）: $jout"

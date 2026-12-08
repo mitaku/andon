@@ -240,6 +240,17 @@ echo "  | 記録:"; record "$b2" | sed 's/^/  |   /'
 [ -n "$b2" ] && [ "$(record "$b2" | jq -sc '[.[] | select(.event == "close") | {n, result}]')" = '[{"n":3,"result":"bad"}]' ] && [ "$(cat "$tmp/step.out")" = '残りの行: 2' ] \
   && ok "tk-close: --bad の行は、記録に result が bad の済んだ行を足し、残りの行の数（2）を出す" \
   || fail "tk-close: --bad の行が、おかしかった行として記録に残らない"
+# 置いてある束 $b2 の記録を kanban の外の無いファイルへの symlink に替えても、束に足す create は外に記録を作らずに断る（確かめたあと元へ戻す）
+lrc=1; n0=$(count)
+if [ -n "$b2" ]; then
+  lib2="$tmp/project/kanban/issues/$b2/library"
+  mv "$lib2/batch.jsonl" "$tmp/b2.batch.jsonl" && ln -s "$tmp/outside.jsonl" "$lib2/batch.jsonl"
+  refused "tk-batch: 束 $b2 の記録を kanban の外への symlink に替えて、束に足す" "束 $b2 の記録" cos "$andon" task create "$run 外へ書かせる" --only-owner 'x' --batch rebuild --key pr-250 && lrc=0
+  rm -f "$lib2/batch.jsonl" && mv "$tmp/b2.batch.jsonl" "$lib2/batch.jsonl"
+fi
+[ "$lrc" = 0 ] && [ ! -e "$tmp/outside.jsonl" ] \
+  && ok "tk-batch: 束の記録が kanban の外への symlink なら、外に記録を作らずに理由を言って断る" \
+  || fail "tk-batch: 束の記録が kanban の外への symlink でも足すか、外に記録を作った"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
