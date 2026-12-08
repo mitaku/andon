@@ -32,6 +32,35 @@ jq -e '.attribution == false and (has("includeCoAuthoredBy") | not)' package/set
 # ENABLE_TOOL_SEARCH は managed settings の env の1か所（Claude Code の起動のしかたによらず届く。A-0204）
 jq -e '.env.ENABLE_TOOL_SEARCH == "auto"' package/settings.json >/dev/null && ! grep -q ENABLE_TOOL_SEARCH image/Dockerfile image/sshd_config.d/andon.conf \
   && pass "ENABLE_TOOL_SEARCH は settings の env だけに置く" || fail "ENABLE_TOOL_SEARCH が settings の env に無いか、image の ENV・sshd の SetEnv に残る"
+# Claude Code のエラー報告を外へ送らない。managed settings の env に置くと、起動のしかたによらず届く。
+# 値は文字列の "1"。数の 1 や "true" は Claude Code の文書の書き方でないので通さない
+jq -e '.env.DISABLE_ERROR_REPORTING == "1"' package/settings.json >/dev/null \
+  && pass "settings の env が DISABLE_ERROR_REPORTING=1 で Claude Code のエラー報告を止める" || fail "settings の env に DISABLE_ERROR_REPORTING が \"1\" で無い（Claude Code がエラー報告を送る既定のまま）"
+# 機能のフラグの取得を止める env は置かない。止めると Chief of Staff の advisor（ADR-0022）が黙って効かなくなる（Claude Code の文書の advisor の Requirements）。
+# 利用の統計を止める DISABLE_TELEMETRY も取得を止めるので、ここに入る。DISABLE_GROWTHBOOK は CLAUDE_CODE_DISABLE_FEATURE_FLAGS の旧名で、今も効く。
+# 値によらず、名前があれば落とす（docs/decisions/2026-12-08-claude-code-error-reporting-off.md）
+flag_vars=(DISABLE_TELEMETRY DO_NOT_TRACK CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_DISABLE_FEATURE_FLAGS DISABLE_GROWTHBOOK)
+flag_off='(.env // {}) as $e | $ARGS.positional | any(. as $v | $e | has($v))'
+# 役の端末に env を渡すほかの置き場: image の ENV・sshd の SetEnv・compose の environment・プロファイルの起動の行・andon otel env の出力
+flag_files=(image/Dockerfile image/sshd_config.d/andon.conf package/compose.yaml package/templates/*.md internal/otel/env.go)
+flag_re="(^|[^A-Za-z0-9_])($(IFS='|'; echo "${flag_vars[*]}"))([^A-Za-z0-9_]|\$)"
+for v in "${flag_vars[@]}"; do
+  jq --arg v "$v" '.env[$v] = "0"' package/settings.json >"$tmp/flag-off.json"
+  jq -e "$flag_off" "$tmp/flag-off.json" --args "${flag_vars[@]}" >/dev/null \
+    && pass "自己確認: env に $v を足した settings の写しを、機能のフラグを止める形と見分ける" || fail "自己確認: env に $v を足した settings の写しを見分けない（下の検査が何も見ない）"
+  { cat image/Dockerfile; echo "ENV $v=1"; } >"$tmp/flag-off.Dockerfile"
+  grep -qE "$flag_re" "$tmp/flag-off.Dockerfile" \
+    && pass "自己確認: ENV $v=1 を足した Dockerfile の写しに当たる" || fail "自己確認: ENV $v=1 を足した Dockerfile の写しに当たらない（下の検査が何も見ない）"
+done
+jq -e "$flag_off | not" package/settings.json --args "${flag_vars[@]}" >/dev/null \
+  && pass "settings の env が機能のフラグの取得を止めない（advisor が効く。ADR-0022）" || fail "settings の env が機能のフラグの取得を止める（DISABLE_TELEMETRY など。Chief of Staff の advisor が効かなくなる）"
+# grep は当たれば 0、当たらなければ 1、置き場が無いか読めなければ 2。2 を「当たらない」と読まない
+flag_rc=0; hits=$(grep -nE "$flag_re" "${flag_files[@]}" 2>&1) || flag_rc=$?
+case $flag_rc in
+  1) pass "image の ENV・sshd の SetEnv・compose・プロファイル・andon otel env が機能のフラグの取得を止める env を渡さない" ;;
+  0) fail "役の端末に env を渡す置き場が機能のフラグの取得を止める（Chief of Staff の advisor が効かなくなる）: $hits" ;;
+  *) fail "機能のフラグを止める env を探す置き場を読めない（${flag_files[*]}）: $hits" ;;
+esac
 # ADR-0020 受け入れ条件 2: auto memory を入れ、置き場は /workspace/memory。env で止めない。
 # 置き場の .md は Claude Code が自分で書き込みを許すので、allow に足さない（A-0144 の実測 (c)）
 jq -e '.autoMemoryEnabled == true and .autoMemoryDirectory == "/workspace/memory" and ((.env // {}) | has("CLAUDE_CODE_DISABLE_AUTO_MEMORY") | not)' package/settings.json >/dev/null \

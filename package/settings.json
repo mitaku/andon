@@ -1,6 +1,7 @@
 {
   "env": {
-    "ENABLE_TOOL_SEARCH": "auto"
+    "ENABLE_TOOL_SEARCH": "auto",
+    "DISABLE_ERROR_REPORTING": "1"
   },
   "attribution": false,
   "autoMemoryEnabled": true,
