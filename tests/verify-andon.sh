@@ -1221,7 +1221,10 @@ scope_of() {
       go.mod | go.sum | mise.toml | embed.go | schema/* | init/* | process/states/issue.yaml | */testdata/*) echo "all $p" ;;
       "$sk"/scripts/journeys/*.sh) echo self; feat_subs "$(basename "$p" .sh)"; journeys+=" $(basename "$p" .sh)" ;;
       "$sk"/features/README.md) echo self ;;
-      "$sk"/features/*.md) echo self; feat_subs "$(basename "$p" .md)" ;;
+      "$sk"/features/*.md)
+        echo self; feat_subs "$(basename "$p" .md)"
+        # 地図を消した機能は名前を引けないので、その機能の道を呼ぶ場面で選ぶ（道を変えたときと同じ）
+        if [ ! -f "$repo/$p" ]; then journeys+=" $(basename "$p" .md)"; fi ;;
       "$sk"/scripts/*) echo self; echo "all $p" ;;
       "$sk"/*) echo self ;;
       *)
@@ -1695,6 +1698,15 @@ if [ "$selfcheck" = true ]; then
   [ "$(sc_names)" = "$sv" ] && ! grep -q '^all \|^self$' <<<"$sc" || scmiss+=" [見るファイル idle.go の変更で「$sv」だけでなく「$(paste -sd'/' - <<<"$sc")」を出す]"
   sc_try sed -i "$((scl + 1))i\\  : x" tests/verify-andon.sh
   [ "$(sc_names)" = "$sce" ] && grep -qx self <<<"$sc" && ! grep -q '^all ' <<<"$sc" || scmiss+=" [7 の最後の場面に足した行で「$sce」と self でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  # 打つ人の git の設定（色をいつも付ける・ファイルの見出しの印を外す）でも、変えた所の行の番号を読む
+  sed -i "$((scl + 1))i\\  : x" "$rv/tests/verify-andon.sh" || die "repo の写しの 7 の最後の場面を変えられない"
+  sc=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=color.diff GIT_CONFIG_VALUE_0=always GIT_CONFIG_KEY_1=diff.noprefix GIT_CONFIG_VALUE_1=true scope_of "$rv" "$skill" "$rvhead") \
+    || die "repo の写しで scope_of が落ちた（git の色の設定）"
+  rvgit checkout -q -- . || die "repo の写しの今の木を戻せない"
+  [ "$(sc_names)" = "$sce" ] || scmiss+=" [git の設定で色を付けると、7 の最後の場面に足した行で「$sce」でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  # 地図を消した機能は、その機能の道を呼ぶ場面で選ぶ（名前を引けないので、消したことだけでは何も選ばない誤りを見る）
+  sc_try rm "$skill/features/hold.md"
+  [ -n "$(grep -v '^self$' <<<"$sc")" ] || scmiss+=" [地図 hold.md を消して、hold の道を呼ぶ場面を選ばない: $(paste -sd'/' - <<<"$sc")]"
   sc_try sed -i "$((scm + 1))i\\  : x" tests/verify-andon.sh
   [ "$(sc_names)" = "$scem" ] && ! grep -q '^all ' <<<"$sc" || scmiss+=" [7 の最後から2つ目の場面に足した行で、後ろの場面までの「$scem」でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
   sc_try sed -i "$((scm + 1))d" tests/verify-andon.sh
