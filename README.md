@@ -120,6 +120,7 @@ Most documents are written in Japanese; English is added only where needed.
 |---|---|
 | [docs/design.md](docs/design.md) | What Andon is, its vocabulary, the repo layout and tool choices (the main design document) |
 | [docs/vision.md](docs/vision.md) | Vision, mission and values on one page, with a figure of the line's steps, roles and mechanisms |
+| [docs/roadmap.md](docs/roadmap.md) | What v0.1.0 means, the conditions for cutting it, and the order of aims until then (a direction, not a promise; Japanese) |
 | [docs/contract.md](docs/contract.md), [schema/](schema/) | Machine-readable contracts (kanban keys, findings, reports, questions, notifications, gate, delegation). `schema/` is the source of truth |
 | [docs/operate.md](docs/operate.md) | How to set up a cell and run one issue |
 | [docs/commands.md](docs/commands.md) | Every `andon` command, with who runs it |
