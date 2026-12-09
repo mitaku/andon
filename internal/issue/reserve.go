@@ -175,15 +175,18 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 		es = append(es, entryOf(id, *s.Queue))
 		mainFailing = mainFailing || s.Queue.Main
 	}
-	// 仕組みが働く repo か（ADR-0068 決めたこと 4）を読む。働かない repo では GitHub が遅れた PR も順を待たずにマージするので、
-	// 取り込みを打たず、列の待ちも出さない。読めない（権限・404・形が違う）ときは gate と同じく働かない repo と読む。条件表が読めない・
-	// gh の上限のときは決めずに、待ちは今までどおり出し、取り込みは打たない（次の読みで読み直す）
+	// 仕組みが働く repo か（ADR-0068 決めたこと 4）を読む。読めて働かない repo では、dispatcher が取り込みを打たないので、
+	// 取り込みを打たず、列の待ちも出さない。条件表・既定の branch・ruleset が読めない（gh の上限・5xx・権限・404・形が違う）読みは
+	// 働かない repo と決めない（一時の失敗で待ちを消すと、列の待ちで止めている approve の通知が届いてしまう。guardLost と同じ倒し方）。
+	// 待ちは今までどおり出し、取り込みは打たない（次の読みで読み直す）
 	works, known := true, false
 	var rules gate.Reserve
 	if terr != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
 	} else if r, err := gate.ReadReserve(slug, v.Base, merge); err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に ruleset が読めない（次の読みで読み直す）: %v", c.id, err))
+	} else if !r.Read {
+		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に、仕組みが働く repo かを確かめられない（%s。次の読みで読み直す）", c.id, r.Why))
 	} else {
 		rules, works, known = r, r.Works, true
 	}

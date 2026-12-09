@@ -1680,7 +1680,9 @@ case "\$*" in
     for f in "$q"/*.auto; do [ -f "\$f" ] || continue; n=\${f##*/}; jq -n --argjson n "\${n%.auto}" --arg t "\$(cat "\$f")" '{number: \$n, autoMergeRequest: {enabledAt: \$t}}'; done | jq -s . ;;
   "api repos/example/app/compare/"*) h=\${2#repos/example/app/compare/}; h=\${h%%...*}
     if [ -f "$q/behind-\$h" ]; then echo '{"ahead_by": 2}'; else echo '{"ahead_by": 0}'; fi ;;
-  "api repos/example/app/rules/branches/main?per_page=100") cat "$q/rules.json" ;;
+  "api repos/example/app/rules/branches/main?per_page=100")   # rulesfail があれば、その文を stderr に出して落ちる
+    [ ! -f "$q/rulesfail" ] || { cat "$q/rulesfail" >&2; exit 1; }
+    cat "$q/rules.json" ;;
   "api repos/example/app/commits/main/check-runs?per_page=100 "*)
     if [ -f "$q/mainfail" ]; then c=failure; else c=success; fi
     jq -n --arg c "\$c" '{check_runs: [{id: 1, name: "go", status: "completed", conclusion: \$c}]}' ;;
@@ -1845,6 +1847,22 @@ done
 jq -e --arg a "$q101" --arg b "$q102" '[.[$a].queue, .[$b].queue] | all(. != null and (has("waiting") | not))' "$qsettled" >/dev/null ||
     die "働かない repo の settle の記録に列の待ちがある: $(jq -c --arg a "$q101" --arg b "$q102" '[.[$a].queue, .[$b].queue]' "$qsettled")"
 jq '.[0].parameters.strict_required_status_checks_policy = true' "$q/rules.json" > "$q/rules.new" && mv "$q/rules.new" "$q/rules.json"
+# ruleset が一時的に読めない（GitHub の 502・gh の上限・壊れた答え）読みは、働かない repo と決めない。待ちは今までどおり書き
+# （働く repo として順を出す）、取り込みは打たない。読めるようになった次の読みで先に予約した 1 本に打つ
+cp "$q/rules.json" "$q/rules.keep"
+for how in 502 limit broken; do
+    rm -f "$q/rulesfail"; cp "$q/rules.keep" "$q/rules.json"
+    case $how in
+        502) echo 'HTTP 502: Bad Gateway' > "$q/rulesfail" ;;
+        limit) echo 'API rate limit exceeded for user' > "$q/rulesfail" ;;
+        broken) echo '{' > "$q/rules.json" ;;
+    esac
+    qpass1 "$q102" "$q101"
+    [ "$(nupd)" = "$n" ] || die "ruleset が読めない読み（$how）で取り込みを打った: $(grep update-branch "$q/calls")"
+    [ "$(waiting_of "$q101")" = checks ] && [ "$(waiting_of "$q102")" = order ] ||
+        die "ruleset が読めない読み（$how）で列の待ちを消した: $(waiting_of "$q101") $(waiting_of "$q102")"
+done
+rm -f "$q/rulesfail"; mv "$q/rules.keep" "$q/rules.json"
 qpass1 "$q102" "$q101"
 [ "$(nupd)" = $((n + 1)) ] && grep -qx "api -X PUT repos/example/app/pulls/101/update-branch -f expected_head_sha=$(cat "$q/101.head")" "$q/calls" ||
     die "働く repo に戻したあと先に予約した PR に取り込みを打たない: $(grep update-branch "$q/calls")"

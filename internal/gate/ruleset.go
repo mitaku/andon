@@ -126,12 +126,6 @@ func ReadReserveUpdate(slug, branch, merge string) (bool, string, error) {
 	return r.Works, r.Why, err
 }
 
-// ReadReserveRules は ReadReserveUpdate に、必須の check の名前を足して返す（列が既定の branch の先頭の checks を読む。ADR-0068 決めたこと 7）。
-func ReadReserveRules(slug, branch, merge string) (bool, string, []string, error) {
-	r, err := ReadReserve(slug, branch, merge)
-	return r.Works, r.Why, r.Required, err
-}
-
 // RepoReserveUpdate は RepoReserve の、読めないときを働かない repo として false と理由で返す形（andon issue impact の reserve_update）。
 // 読めないことと働かないことを分けたい呼び手（dispatcher の回し直し）は RepoReserve を読む。
 func RepoReserveUpdate(slug, merge string) (bool, string, error) {
