@@ -342,7 +342,7 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 			// （あとで担当の profile を替えた課題。gate がそのレビューを数えないだけ。決めたこと 7 の「やらないこと」）
 			missing = append(missing, k+"（"+v+" が候補 "+strings.Join(candidates, "・")+" に無い）")
 			args = append(args, "'"+k+"="+choices(k, candidates)+"'")
-		case v == defaults[k] && !c.l.Trusted(rows, c.issue, k):
+		case rewritable(k, v, defaults[k]) && !c.l.Trusted(rows, c.issue, k):
 			p.Fill = append(p.Fill, k+"="+v)
 		case !c.l.Trusted(rows, c.issue, k):
 			untrusted = append(untrusted, k)
@@ -371,19 +371,34 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 	return fail("%s: kanban set %s %s", msg, c.id, strings.Join(args, " "))
 }
 
+// rewritable は、照合の外れた予約キーの値 v を、Chief of Staff の端末の書き込みとして書き直してよいかを返す。既定 def と同じ値は
+// 書き直す。merge だけは、既定が委譲で auto になっても、書き直すのは person（オーナーのマージ）だけにする。Chief of Staff でない
+// 端末が書いた auto を信じる値にせず、前のバージョンが書いた person は今までどおり断らずに書き直す（ADR-0075 決めたこと 7）
+func rewritable(k, v, def string) bool {
+	if k == "merge" && def != "" {
+		return v == "person"
+	}
+	return v == def
+}
+
 // defaultsForMachineAddedIssue は、ルーチンかトリアージが足した課題を Chief of Staff の端末で起動するときに埋める既定と、
 // 埋めたあとの課題を返す。ルーチンの課題は dispatcher が足すので Chief of Staff の書いた値を持てず、トリアージの課題は
 // 予約キーを書く前に止まりうる。reviewers はプロジェクトのレビュアーの並び（reviewer の既定）。source は足したもの（どちらでもなければ空）。埋めないときは defaults が空で、filled は課題のまま。
 func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos string, reviewers []string) (source string, defaults map[string]string, filled ledger.Issue) {
 	defaults, filled = map[string]string{}, c.issue
-	made := "off"
+	made, triage := "off", false
 	if r := ledger.FiredBy(rows, c.issue); r != "" {
 		source = "ルーチン " + r
 	} else if t, review := c.l.TriageMade(rows, c.issue); t != "" {
-		source, made = "トリアージ "+t, review
+		source, made, triage = "トリアージ "+t, review, true
 	}
 	if source == "" || cos == "" || os.Getenv("HC_TERMINAL_ID") != cos {
 		return source, defaults, filled
+	}
+	// merge は、トリアージの直しの課題なら apply と同じく委譲に合わせ、ルーチンの課題は person（ADR-0075 決めたこと 7）
+	merge := "person"
+	if triage {
+		merge = delegate.FixMerge(delegate.Workspace(), c.l.Slug)
 	}
 	review := c.issue.Str("review")
 	if review != "on" && review != "off" {
@@ -393,7 +408,7 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 	for k, v := range c.issue {
 		filled[k] = v
 	}
-	for _, kv := range ledger.DefaultSettings(profile, review, reviewers) {
+	for _, kv := range ledger.DefaultSettings(profile, review, merge, reviewers) {
 		k, v, _ := strings.Cut(kv, "=")
 		defaults[k] = v
 		if c.issue.Str(k) == "" {

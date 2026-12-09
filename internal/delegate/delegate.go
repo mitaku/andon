@@ -412,6 +412,16 @@ func Read(ws, slug, today string) Result {
 	return FromFile(f, today)
 }
 
+// FixMerge は直しの課題（トリアージと振り返りの apply が足す担当の課題）の merge の既定（ADR-0075 決めたこと 7）。
+// プロジェクト全体の委譲に merge（A・B・C）があれば auto、無い・信じられなければ person。auto でも、マージするのは
+// gate が approve し、レベルが委譲の範囲の中のときだけ（レベル C の線は変えない）。名指しの grant は読まない。
+func FixMerge(ws, slug string) string {
+	if Read(ws, slug, time.Now().UTC().Format("2006-01-02")).Merge() == "none" {
+		return "person"
+	}
+	return "auto"
+}
+
 // FromFile は信じられる委譲 f を、読み手が受け取る形にする（Read の後半。検査は f の形を Parse で作って使う）。
 func FromFile(f *File, today string) Result {
 	r := Result{Project: f.Project, Trusted: true, Preset: f.Preset, Effective: f.Effective(today), Grants: []Grant{}}

@@ -709,12 +709,16 @@ func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int, st
 		}
 	case "fix", "bundle":
 		// 予約キーは呼び手が記録のあとに書く（打つのは Chief of Staff の端末なので、andon issue start と gate の履歴の照合が通る）。
-		// 値は束の review と既定（ledger.DefaultSettings）。依頼書の Settings はその写し
+		// 値は束の review と既定（ledger.DefaultSettings。merge は委譲に合わせる。ADR-0075 決めたこと 7）。依頼書の Settings はその写し
 		profile := first.issueStr("profile")
 		if groupReview(g) == "on" {
 			l.tellReviewers()
 		}
-		keys := ledgercli.DefaultSettings(profile, groupReview(g), l.reviewers)
+		merge := l.fixMerge
+		if merge == "" {
+			merge = "person"
+		}
+		keys := ledgercli.DefaultSettings(profile, groupReview(g), merge, l.reviewers)
 		newID, err := l.kanban(groupBrief(g, keys, l.facts), "add", first.issueStr("title"), "--repo", first.issueStr("repo"), "--profile", profile, "--brief", "-")
 		if err != nil {
 			return "", nil, err

@@ -494,16 +494,17 @@ func FiredBy(rows []Row, t Issue) string {
 
 // DefaultSettings は、command が足す担当の課題に書く予約キーの既定を、kanban set に渡す key=value の並びで返す
 // （トリアージと振り返りの apply が足した課題・ルーチンが足した課題。contract.md §2）。値は Chief of Staff の
-// playbooks/brief.md の表の既定（review は呼び手が決める）で、estimate は中。
+// playbooks/brief.md の表の既定（review と merge は呼び手が決める）で、estimate は中。merge は、直しの課題（2 つの apply が足す課題と、
+// その書き込みの途中で止まった課題）なら delegate.FixMerge（委譲に merge があれば auto。ADR-0075 決めたこと 7）、ルーチンの課題は person。
 // reviewer と review_rounds は review が on のときだけ書き、reviewer は規則の値（RuleReviewer。reviewers はプロジェクトの並び。
 // ADR-0070 決めたこと 7）にする。off のときは書かない: 書くと足した時点の profile で固定され、あとで Chief of Staff が profile を
 // 替えたとき同じブランドのレビュアーが起動される（書かなければ SettingsFor が読むときの profile から選ぶ。andon issue start も off なら求めない）。
-func DefaultSettings(profile, review string, reviewers []string) []string {
+func DefaultSettings(profile, review, merge string, reviewers []string) []string {
 	if review != "on" {
-		return []string{"review=" + review, "must_fix=major", "merge=person", "estimate=medium"}
+		return []string{"review=" + review, "must_fix=major", "merge=" + merge, "estimate=medium"}
 	}
 	reviewer := RuleReviewer(profile, reviewers)
-	return []string{"review=on", "must_fix=major", "reviewer=" + reviewer, "review_rounds=2", "merge=person", "estimate=medium"}
+	return []string{"review=on", "must_fix=major", "reviewer=" + reviewer, "review_rounds=2", "merge=" + merge, "estimate=medium"}
 }
 
 // Unsettled は、既定（DefaultSettings の key=value の並び）のうち、課題 t に書き直すものを返す: キーが無いか、

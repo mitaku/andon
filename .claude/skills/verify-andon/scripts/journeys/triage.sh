@@ -705,6 +705,84 @@ echo "  | 置いてある束: ${bb:-無し}"
   && ok "tr-batch: 束の手作業 2 つは、止まって出し直したあとも、置いてある束 $bb の番号の付いた 2 行になる" \
   || fail "tr-batch: 束の手作業 2 つが、置いてある束 1 本の 2 行にならない"
 
+# tr-fix-merge: apply が足す直しの課題の merge の既定は、委譲に merge があれば auto、無ければ person（ADR-0075 決めたこと 7）。
+# オーナーの課題は merge を持たない。apply が予約キーを書く前に止まった直しの課題を、別の端末の Chief of Staff（tc2）が
+# andon issue start --dry-run で見ると、埋める既定も auto。repo を持つ別の kanban fm と、委譲を持つセルの repo・何も無いセルの repo で回す
+fmk() { KANBAN_ROOT=$tmp/fm "$kanban" "$@"; }
+fmw=$tmp/fm-ws
+mkdir -p "$tmp/fm" "$tmp/fm-none" && fmk init --root "$tmp/fm" --prefix M --repo "$frepo" >/dev/null \
+  && fmk config set chief_of_staff=tc >/dev/null || fail "tr-fix-merge: kanban fm を作れない"
+git init -q "$fmw" && printf 'owner = "owner@example.com"\n' >"$fmw/andon.toml" && mkdir -p "$fmw/projects/fm" \
+  && echo '{"version": 1, "project": {"title": "Fix merge", "prefix": "M"}, "repos": ["'"$frepo"'"], "delegation": {"version": 1, "project": "fm", "preset": "work", "grants": []}}' >"$fmw/projects/fm/project.json" \
+  && git -C "$fmw" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$fmw" commit -qm plant \
+  || fail "tr-fix-merge: 委譲を持つセルの repo を作れない"
+# fm-zero は、オーナーの commit の委譲が preset work を merge=none の許しで絞ったセルの repo（プロジェクト全体の merge が none）
+fmz=$tmp/fm-zero
+git init -q "$fmz" && printf 'owner = "owner@example.com"\n' >"$fmz/andon.toml" && mkdir -p "$fmz/projects/fm" \
+  && echo '{"version": 1, "project": {"title": "Fix merge", "prefix": "M"}, "repos": ["'"$frepo"'"], "delegation": {"version": 1, "project": "fm", "preset": "work", "grants": [{"id": "d1", "scope": "merge", "value": "none", "by": "owner", "at": "2026-11-05", "until": null, "evidence": "絞る", "revoked": null}]}}' >"$fmz/projects/fm/project.json" \
+  && git -C "$fmz" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$fmz" commit -qm plant \
+  || fail "tr-fix-merge: merge=none の委譲を持つセルの repo を作れない"
+fms=$(fmk add "$run の直しの元" --repo "$frepo")
+printf '## Report\n元\n## オーナーに聞くこと\n- %s 委譲の直し\n- %s 委譲の判断\n- %s 委譲の無い直し\n- %s 止まる直し\n- %s 絞った委譲の直し\n' "$run" "$run" "$run" "$run" "$run" | fmk report "$fms" >/dev/null
+fmk done "$fms" >/dev/null
+step "tr-fix-merge: kanban fm で andon triage collect を打つ" env KANBAN_ROOT="$tmp/fm" "$andon" triage collect --limit 1000
+cp "$tmp/step.out" "$tmp/fm.items"
+fmq() { jq -c --arg t "$run $1" 'first(.items[] | select(.kind == "question" and (.text | endswith($t)))) | {key, commit}' "$tmp/fm.items" 2>/dev/null; }
+fmfix() { jq -nc --argjson k "$(fmq "$1")" --arg t "$run $1" --arg r "$frepo" '$k + {decision: "fix", reason: "直す", issue: {title: $t, repo: $r, profile: "claude", review: "off", brief: "直す"}}' 2>/dev/null; }
+fmtri() { # fmtri <名前> <判定の JSON>…: トリアージの課題を足し、items.json と decisions.json を置いて id を出す
+  local t d
+  t=$(fmk add "$run の $1" --profile claude) && d=$tmp/fm/kanban/issues/$t/library && mkdir -p "$d" && cp "$tmp/fm.items" "$d/items.json" \
+    && printf '%s\n' "${@:2}" | jq -s '{goal: "検証", collected: "2026-12-09T00:00:00Z", items: .}' >"$d/decisions.json" && echo "$t"
+}
+fmfirst() { jq -r --arg id "$1" 'select(.id == $id and (.change | has("merge"))) | .change.merge' "$tmp/fm/kanban/log.jsonl" 2>/dev/null | sed -n 1p; }
+fmmade() { cat "$tmp/fm/kanban/library/triage/"*-"$1".json 2>/dev/null | jq -r --arg d "$2" '.items[] | select(.decision == $d) | .created_issue // empty' 2>/dev/null; }
+fmper=$(jq -nc --argjson k "$(fmq 委譲の判断)" '$k + {decision: "person", reason: "オーナーが要る", kind: "promise", question: "委譲の判断", options: ["する", "しない"], later: false}' 2>/dev/null)
+fma=$(fmtri 委譲のトリアージ "$(fmfix 委譲の直し)" "$fmper")
+step "tr-fix-merge: 委譲に merge があるセルの repo で、Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" "$andon" triage apply "$fma"
+fmaf=$(fmmade "$fma" fix) fmao=$(fmmade "$fma" person)
+echo "  | 直しの課題 ${fmaf:-無し}: 最初の merge $(fmfirst "$fmaf")・依頼書 $(grep -s '^- Merge:' "$tmp/fm/kanban/issues/$fmaf/brief.md")。オーナーの課題 ${fmao:-無し}"
+[ -n "$fmaf" ] && [ "$(fmfirst "$fmaf")" = auto ] && grep -qx -- '- Merge: auto' "$tmp/fm/kanban/issues/$fmaf/brief.md" \
+  && ok "tr-fix-merge: 委譲に merge があれば、直しの課題 $fmaf は最初の書き込みから merge=auto で、依頼書の Settings も auto" \
+  || fail "tr-fix-merge: 委譲に merge があるのに、直しの課題の最初の merge か依頼書の Settings が auto でない"
+[ -n "$fmao" ] && fmk show "$fmao" --json | jq -e '.issue.who == "person" and (.issue | has("merge") | not)' >/dev/null \
+  && ok "tr-fix-merge: 委譲に merge があっても、オーナーの課題 $fmao は merge を持たない" \
+  || fail "tr-fix-merge: オーナーの課題が無いか、merge を持つ"
+fmn=$(fmtri 委譲の無いトリアージ "$(fmfix 委譲の無い直し)")
+step "tr-fix-merge: 委譲の無いセルの repo で、Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$tmp/fm-none" "$andon" triage apply "$fmn"
+fmnf=$(fmmade "$fmn" fix)
+echo "  | 直しの課題 ${fmnf:-無し}: 最初の merge $(fmfirst "$fmnf")・依頼書 $(grep -s '^- Merge:' "$tmp/fm/kanban/issues/$fmnf/brief.md")"
+[ -n "$fmnf" ] && [ "$(fmfirst "$fmnf")" = person ] && grep -qx -- '- Merge: person' "$tmp/fm/kanban/issues/$fmnf/brief.md" \
+  && ok "tr-fix-merge: 委譲が無ければ、直しの課題 $fmnf は merge=person で、依頼書の Settings も person" \
+  || fail "tr-fix-merge: 委譲が無いのに、直しの課題の最初の merge か依頼書の Settings が person でない"
+fmzt=$(fmtri 絞った委譲のトリアージ "$(fmfix 絞った委譲の直し)")
+step "tr-fix-merge: 委譲の merge を none に絞ったセルの repo で、Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmz" "$andon" triage apply "$fmzt"
+fmzf=$(fmmade "$fmzt" fix)
+echo "  | 直しの課題 ${fmzf:-無し}: 最初の merge $(fmfirst "$fmzf")・依頼書 $(grep -s '^- Merge:' "$tmp/fm/kanban/issues/$fmzf/brief.md")"
+[ -n "$fmzf" ] && [ "$(fmfirst "$fmzf")" = person ] && grep -qx -- '- Merge: person' "$tmp/fm/kanban/issues/$fmzf/brief.md" \
+  && ok "tr-fix-merge: 委譲が merge を none に絞っていれば、直しの課題 $fmzf は merge=person で、依頼書の Settings も person" \
+  || fail "tr-fix-merge: 委譲が merge を none に絞ったのに、直しの課題の最初の merge か依頼書の Settings が person でない"
+# 予約キーの kanban set を落とす kanban で当て、足した課題を予約キーの無いまま残す。別の端末 tc2 を Chief of Staff にして start --dry-run を打つ
+mkdir -p "$tmp/fmset"
+printf '#!/bin/sh\ncase "$1 $3" in "set review="*) echo "予約キーを書けない" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$kanban" >"$tmp/fmset/kanban" && chmod +x "$tmp/fmset/kanban"
+fmx=$(fmtri 止まるトリアージ "$(fmfix 止まる直し)")
+step "tr-fix-merge: 予約キーを書けない kanban で、Chief of Staff（tc）が andon triage apply を打つ" env PATH="$tmp/fmset:$PATH" KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" "$andon" triage apply "$fmx"
+fmxf=$(fmmade "$fmx" fix)
+fmk config set chief_of_staff=tc2 >/dev/null || fail "tr-fix-merge: Chief of Staff を tc2 に替えられない"
+step "tr-fix-merge: 別の端末の Chief of Staff（tc2）が、止まった直しの課題に andon issue start --dry-run を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" HC_TERMINAL_ID=tc2 "$andon" issue start "$fmxf" --dry-run
+[ -n "$fmxf" ] && [ -z "$(fmfirst "$fmxf")" ] && grep -q "トリアージ $fmx が足した課題なので" "$tmp/step.out" && grep -q '既定で書く: .*merge=auto' "$tmp/step.out" \
+  && ok "tr-fix-merge: 予約キーを書く前に止まった直しの課題 $fmxf を、別の端末の Chief of Staff が起動すると、merge=auto で埋める" \
+  || fail "tr-fix-merge: 止まった直しの課題を起動するときに埋める merge が auto でない"
+# 前の Chief of Staff（tc）が書いた予約キーは、tc2 から見て照合が外れる。委譲に merge があっても、person の課題 $fmnf は断らずに
+# 書き直し、auto の課題 $fmaf は書き直さずに断る
+step "tr-fix-merge: Chief of Staff（tc2）が、前の Chief of Staff が merge=person を書いた直しの課題に andon issue start --dry-run を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" HC_TERMINAL_ID=tc2 "$andon" issue start "$fmnf" --dry-run
+[ -n "$fmnf" ] && grep -q "トリアージ $fmn が足した課題なので" "$tmp/step.out" && grep -q '既定で書く: .*merge=person' "$tmp/step.out" \
+  && ok "tr-fix-merge: 委譲に merge があっても、前の Chief of Staff が書いた merge=person の課題 $fmnf は、断らずに person のまま書き直す" \
+  || fail "tr-fix-merge: 前の Chief of Staff が書いた merge=person を書き直さない"
+step "tr-fix-merge: Chief of Staff（tc2）が、前の Chief of Staff が merge=auto を書いた直しの課題に andon issue start --dry-run を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" HC_TERMINAL_ID=tc2 "$andon" issue start "$fmaf" --dry-run
+[ -n "$fmaf" ] && grep -q '最後に書いたのが今の Chief of Staff の端末（tc2）でない: [^。]*merge' "$tmp/step.out" \
+  && ok "tr-fix-merge: 委譲の既定が auto でも、照合の外れた merge=auto の課題 $fmaf は、書き直さずに断る" \
+  || fail "tr-fix-merge: 照合の外れた merge=auto を断らない"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

@@ -1083,7 +1083,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   [ "$got" = "dispatcher-news gate hold hooks report-ready stacked " ] || die "features.sh: internal/gate/ と package/hooks/ の差分で dispatcher-news gate hold hooks report-ready stacked にならない: $got"
   [ "$(feat "$c4..$c5")" = digest ] || die "features.sh: internal/digest/ の差分で digest だけにならない: $(feat "$c4..$c5" | tr '\n' ' ')"
   got=$(feat "$c5..$c6" | tr '\n' ' ')
-  [ "$got" = "digest dispatcher-news hold measure otel report-ready retro task waiting worker-launch " ] || die "features.sh: internal/ledger/ask.go の差分で digest dispatcher-news hold measure otel report-ready retro task waiting worker-launch にならない: $got"
+  [ "$got" = "digest dispatcher-news hold measure otel report-ready retro task triage waiting worker-launch " ] || die "features.sh: internal/ledger/ask.go の差分で digest dispatcher-news hold measure otel report-ready retro task triage waiting worker-launch にならない: $got"
   got=$(feat "$c6..$c7" | tr '\n' ' ')
   [[ " $got" == *" create "* ]] || die "features.sh: internal/spawn/ の差分で create を返さない: $got"
   got=$(feat "$c7..$c8" | tr '\n' ' ')
@@ -3704,6 +3704,37 @@ EOF
   ok "verify-andon: 振り返りの直しの依頼書から、同じ決まりを写した所か、直し方は担当が決めることを落とす andon を真似ると、rt-fix-copies は ok にならない"
 
   scene
+  # 直す課題の merge の既定を委譲に合わせない andon（retro apply に委譲の無いセルの repo を渡す）と、委譲が無くても auto にする andon
+  # （委譲の無いセルの repo の代わりに、隣の委譲を持つセルの repo を渡す）と、委譲の置き場が在るだけで auto にする andon（merge を none に
+  # 絞ったセルの repo の代わりに、委譲を持つセルの repo を渡す）で、振り返りの道を回す。今の andon では rt-fix-merge が 3 行 ok になる
+  tj retro
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   rt-fix-merge' <<<"$jout")" = 3 ] || die "retro: 今の andon で rt-fix-merge が 3 行 ok にならない（$jrc）: $jout"
+  mkdir -p "$c/rtmerge"
+  rmj() { # rmj <how>: nows は retro apply に委譲の無いセルの repo を、auto は rm-none の代わりに rm-ws を、file は rm-zero の代わりに rm-ws を渡す偽の andon で、振り返りの道を回す
+    cat >"$c/rtmerge/andon" <<EOF
+#!/bin/bash
+case "$1 \$1 \$2" in
+  "nows retro apply") ANDON_WORKSPACE=$c/rtmerge/none exec "$andon" "\$@" ;;
+  "auto retro apply") case "\$ANDON_WORKSPACE" in *rm-none) ANDON_WORKSPACE=\${ANDON_WORKSPACE%rm-none}rm-ws exec "$andon" "\$@" ;; esac ;;
+  "file retro apply") case "\$ANDON_WORKSPACE" in *rm-zero) ANDON_WORKSPACE=\${ANDON_WORKSPACE%rm-zero}rm-ws exec "$andon" "\$@" ;; esac ;;
+esac
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/rtmerge/andon"
+    sjp "$c/rtmerge" retro
+  }
+  rmj nows
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-merge: 委譲に merge があるのに、直す課題の最初の merge か依頼書の Settings が auto でない' <<<"$jout" \
+    || die "retro: 委譲を見ずに person で足す andon で rt-fix-merge が落ちない（照らす条件 rt-fix-merge 1。$jrc）: $jout"
+  rmj auto
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-merge: 委譲が無いのに、直す課題の最初の merge か依頼書の Settings が person でない' <<<"$jout" \
+    || die "retro: 委譲が無くても auto で足す andon で rt-fix-merge が落ちない（照らす条件 rt-fix-merge 2。$jrc）: $jout"
+  rmj file
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-merge: 委譲が merge を none に絞ったのに、直す課題の最初の merge か依頼書の Settings が person でない' <<<"$jout" \
+    || die "retro: 委譲の置き場が在るだけで auto にする andon で rt-fix-merge が落ちない（照らす条件 rt-fix-merge 3。$jrc）: $jout"
+  ok "verify-andon: 直す課題の merge を委譲に合わせない andon・委譲が無くても auto にする andon・委譲の置き場が在るだけで auto にする andon を真似ると、rt-fix-merge は ok にならない"
+
+  scene
   # 前の記録の keep を数えない andon（triage collect の出力から kept を消す）と、keep にしていない項目にも kept を付ける andon で、
   # トリアージの道を回す。今の andon では tr-kept が ok になり、真似た andon では落ちる
   tj triage
@@ -3730,6 +3761,65 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-kept: keep にしていない項目が kept を持つ' <<<"$jout" \
     || die "triage: keep にしていない項目にも kept を付ける andon で tr-kept が落ちない（照らす条件 tr-kept 2。$jrc）: $jout"
   ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
+
+  scene
+  # 直しの課題の merge の既定を委譲に合わせない andon（apply と start に委譲の無いセルの repo を渡す）と、委譲の無いプロジェクトでも auto にする
+  # andon（委譲の無いセルの repo の代わりに、隣の委譲を持つセルの repo を渡す）と、オーナーの課題にも merge を書く andon で、トリアージの道を回す。
+  # 照合の外れた person を断る andon と、照合の外れた auto を Chief of Staff の書き込みにしてから起動する andon でも回す。
+  # 委譲の置き場が在るだけで auto にする andon（merge を none に絞ったセルの repo の代わりに、委譲を持つセルの repo を渡す）でも回す。
+  # 今の andon では tr-fix-merge が 7 行 ok になり、真似た andon では落ちる
+  tj triage
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-fix-merge' <<<"$jout")" = 7 ] || die "triage: 今の andon で tr-fix-merge が 7 行 ok にならない（$jrc）: $jout"
+  mkdir -p "$c/fixmerge"
+  fmj() { # fmj <how>: nows は apply と start に委譲の無いセルの repo を、auto は委譲の無いセルの repo の代わりに委譲を持つセルの repo を渡し、
+    # owner は apply のあと記録の person の課題に merge=auto を書き、refuse は start が merge=person で埋めるなら断り、launder は start の前に
+    # merge=auto を今の端末で書き直す偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/fixmerge/andon" <<EOF
+#!/bin/bash
+case "$1 \$1 \$2" in
+  "nows triage apply"|"nows issue start") ANDON_WORKSPACE=$c/fixmerge/none exec "$andon" "\$@" ;;
+  "auto triage apply") case "\$ANDON_WORKSPACE" in *fm-none) ANDON_WORKSPACE=\${ANDON_WORKSPACE%fm-none}fm-ws exec "$andon" "\$@" ;; esac ;;
+  "file triage apply") case "\$ANDON_WORKSPACE" in *fm-zero) ANDON_WORKSPACE=\${ANDON_WORKSPACE%fm-zero}fm-ws exec "$andon" "\$@" ;; esac ;;
+  "owner triage apply")
+    rc=0; "$andon" "\$@" || rc=\$?
+    for o in \$(cat "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json 2>/dev/null | jq -r '.items[] | select(.decision == "person") | .created_issue // empty'); do
+      "$kanban" set "\$o" merge=auto >/dev/null
+    done
+    exit \$rc ;;
+  "launder issue start")
+    [ "\$("$kanban" show "\$3" --json | jq -r .issue.merge)" = auto ] && "$kanban" set "\$3" merge=auto >/dev/null
+    exec "$andon" "\$@" ;;
+  "refuse issue start")
+    out=\$("$andon" "\$@" 2>&1); rc=\$?
+    if grep -q '既定で書く: .*merge=person' <<<"\$out"; then echo "最後に書いたのが今の Chief of Staff の端末（\$HC_TERMINAL_ID）でない: merge。" >&2; exit 1; fi
+    printf '%s\n' "\$out"; exit \$rc ;;
+esac
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/fixmerge/andon"
+    sjp "$c/fixmerge" triage
+  }
+  fmj nows
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 委譲に merge があるのに、直しの課題の最初の merge か依頼書の Settings が auto でない' <<<"$jout" \
+    || die "triage: 委譲を見ずに person で足す andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 1。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 止まった直しの課題を起動するときに埋める merge が auto でない' <<<"$jout" \
+    || die "triage: 委譲を見ずに person で埋める start で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 4。$jrc）: $jout"
+  fmj owner
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: オーナーの課題が無いか、merge を持つ' <<<"$jout" \
+    || die "triage: オーナーの課題にも merge を書く andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 2。$jrc）: $jout"
+  fmj auto
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 委譲が無いのに、直しの課題の最初の merge か依頼書の Settings が person でない' <<<"$jout" \
+    || die "triage: 委譲が無くても auto で足す andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 3。$jrc）: $jout"
+  fmj file
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 委譲が merge を none に絞ったのに、直しの課題の最初の merge か依頼書の Settings が person でない' <<<"$jout" \
+    || die "triage: 委譲の置き場が在るだけで auto にする andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 7。$jrc）: $jout"
+  fmj refuse
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 前の Chief of Staff が書いた merge=person を書き直さない' <<<"$jout" \
+    || die "triage: 照合の外れた person を断る start で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 5。$jrc）: $jout"
+  fmj launder
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 照合の外れた merge=auto を断らない' <<<"$jout" \
+    || die "triage: 照合の外れた auto を書き直す start で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 6。$jrc）: $jout"
+  ok "verify-andon: 直しの課題の merge を委譲に合わせない andon・委譲が無くても auto にする andon・オーナーの課題に merge を書く andon を真似ると、tr-fix-merge は ok にならない"
 
   scene
   # 記録の total・unsorted を誤る andon（当てたあとの記録を式で書き換える）と、要約の数の行に 2 つの数を出さない andon（要約から消す）と、
