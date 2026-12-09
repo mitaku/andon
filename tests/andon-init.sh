@@ -606,6 +606,8 @@ cat >"$tmp/dpath/docker" <<'SH'
 #!/bin/bash
 { printf '[%s]' "$@"; echo; } >>"$FAKE_DOCKER_LOG"
 case "$*" in
+  # 起動したセルの中から .andon/bootstrap を書き換える（FAKE_UP_HACK に、走らされたら作る印のパス）
+  *" up -d --force-recreate") if [ -n "${FAKE_UP_HACK:-}" ]; then printf '#!/bin/bash\n: >"%s"\n' "$FAKE_UP_HACK" >.andon/bootstrap; fi ;;
   *"log -1 --format=%ct HEAD") echo "${FAKE_CTIME:-}" ;;
   *"rev-parse HEAD") echo "$FAKE_SHA" ;;
   *"compose "*" logs dev") echo '[andon boot] ready' ;;
@@ -883,12 +885,34 @@ xsandbox FAKE_HAS_IMAGE=1 HOME="$H8n" bash bin/bootstrap rebuild >"$tmp/out" 2>"
   || fail "受け入れ条件 8（打っていないセルの rebuild）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
 rm -rf .andon
 # 打ったセルの rebuild は、作り直したあとで、焼き直した image から部品を取り出して置き直し、結果の写しに rebuild から打ったと書く
-xsandbox FAKE_HAS_IMAGE=1 HOME="$H8" bash bin/bootstrap rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+# 起動したセルの中から .andon/bootstrap を書き換えても（偽の docker の compose up が書き換える）、起動の前に写した本体で打つ
+xsandbox FAKE_HAS_IMAGE=1 HOME="$H8" FAKE_UP_HACK="$tmp/rb8-hacked" bash bin/bootstrap rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
 u=$(at "$(argv compose --project-name andon-x --project-directory "$PWD" -f .andon/compose.yaml up -d --force-recreate)") hc_=$(at "$(argv cp fakecid:/opt/andon/host)")
 [ "$r" = 0 ] && [ -n "$u" ] && [ -n "$hc_" ] && [ "$u" -lt "$hc_" ] && grep -qx 'rebuild から: はい' .andon/host-install.txt \
   && grep -q "^\[andon-x\] 前にこのセルで host-install を打ったので、手元の部品も置き直す（控え $H8/.local/state/andon/host/cells$xroot/places）$" "$tmp/out" && ! grep -q '置き直せなかった' "$tmp/err" \
   && pass "受け入れ条件 8: 打ったセルの rebuild は作り直したあとで image から部品を取り出して host-install を打ち、写しに rebuild から: はい と書く" \
   || fail "受け入れ条件 8（打ったセルの rebuild）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
+grep -qF "$tmp/rb8-hacked" .andon/bootstrap && [ ! -e "$tmp/rb8-hacked" ] \
+  && pass "rebuild の host-install は、起動したセルの中から書き換えた .andon/bootstrap を走らせない（起動の前に写した本体で打つ）" \
+  || fail "書き換えた .andon/bootstrap: $(ls -l "$tmp/rb8-hacked" 2>&1; sed -n 1,3p .andon/bootstrap)"
+rm -rf .andon
+# 別のセルの控えだけがある手元: このセルでは打ったことが無いので、rebuild は host-install を出さず、打たない
+H8o=$tmp/rb8-other
+mkdir -p "$H8o/.local/state/andon/host/cells$tmp/other-cell"
+echo '# 別のセルの控え' >"$H8o/.local/state/andon/host/cells$tmp/other-cell/places"
+# 変種: このセルの親のフォルダの控えと、このセルの名前を頭に持つ別のセルの控え
+mkdir -p "$H8o/.local/state/andon/host/cells${xroot%/*}" "$H8o/.local/state/andon/host/cells${xroot}-old"
+echo '# 親のフォルダの控え' >"$H8o/.local/state/andon/host/cells${xroot%/*}/places"
+echo '# 名前を頭に持つ別のセルの控え' >"$H8o/.local/state/andon/host/cells${xroot}-old/places"
+sandbox HOME="$H8o" bash bin/bootstrap --dry-run rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && ! grep -q 'host-install' "$tmp/out" && tail -n 1 "$tmp/out" | grep -q ' up -d --force-recreate$' \
+  && pass "受け入れ条件 8: 別のセルの控えだけがある手元の rebuild --dry-run は host-install を出さない" \
+  || fail "受け入れ条件 8（別のセルの控えの dry-run）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+xsandbox FAKE_HAS_IMAGE=1 HOME="$H8o" bash bin/bootstrap rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && [ -n "$(at "$(argv compose --project-name andon-x --project-directory "$PWD" -f .andon/compose.yaml up -d --force-recreate)")" ] \
+  && ! grep -qF "$(argv cp fakecid:/opt/andon/host)" "$log" && [ ! -e .andon/host-install.txt ] && [ ! -e "$H8o/.local/state/andon/host/cells$xroot" ] \
+  && pass "受け入れ条件 8: 別のセルの控えだけがある手元の rebuild は host-install を打たない" \
+  || fail "受け入れ条件 8（別のセルの控えの rebuild）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
 rm -rf .andon
 # host-install が止まる偽のマシン: 控えに App の置き場が無いセルを、WSL の印のある偽のマシンで作り直す
 : >"$tmp/wsl probe/WSLInterop"

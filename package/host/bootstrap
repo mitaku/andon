@@ -665,10 +665,11 @@ state_dir() {
 
 # rebuild_host_install: 作り直したあと、前にこのセルで host-install を打っていれば、続けて打つ（ADR-0074 決めたこと 8）。
 # 打ったかは、手元の状態の置き場にこのセルの置き場の控え（cells/<根>/places）が在るかで見る。セルの repo の .andon/ は読まない
-# （決めたこと 6）。打つのは、いま走っている本体（_recreate は焼き直した image から取り出した本体で走る）。別のプロセスで打つので、
-# host-install が止まっても（WSL で置き場が無いなど）rebuild は失敗にせず、理由を 1 行出して 0 で終える
+# （決めたこと 6）。打つのは、いま走っている本体（_recreate は焼き直した image から取り出した本体で走る）の写し <本体の写し> で、
+# _recreate がセルを起動する前に repo の外へ写したもの（起動したセルの中から .andon/bootstrap を書き換えられても、それを走らせない）。
+# 別のプロセスで打つので、host-install が止まっても（WSL で置き場が無いなど）rebuild は失敗にせず、理由を 1 行出して 0 で終える
 rebuild_host_install() {
-  local places
+  local body=$1 places
   places=$(state_dir)/cells$(pwd -P)/places
   if [ ! -f "$places" ]; then return 0; fi
   if [ "$dry" = 1 ]; then
@@ -676,7 +677,7 @@ rebuild_host_install() {
     return 0
   fi
   echo "[$project] 前にこのセルで host-install を打ったので、手元の部品も置き直す（控え $places）"
-  if ! bash "$self" _rebuild-host-install; then
+  if ! bash "$body" _rebuild-host-install; then
     echo "! [$project] 作り直しは済んだが、手元の部品を置き直せなかった（理由は上の ✗ の行。直してから bin/bootstrap host-install を打つ）" >&2
   fi
   return 0
@@ -856,8 +857,15 @@ case "${1:-}" in
     require_docker
     require_owner
     compose_file
+    # 起動する前に、自分を repo の外へ写す（rebuild_host_install が走らせる）
+    body_copy=''
+    if [ "$dry" = 0 ]; then
+      body_copy=$(mktemp)
+      trap 'rm -f "$body_copy"' EXIT
+      cp "$self" "$body_copy"
+    fi
     dc up -d --force-recreate
-    rebuild_host_install
+    rebuild_host_install "$body_copy"
     ;;
   # rebuild_host_install が打つ host-install（結果の写しに rebuild から打ったと書く。help に出さない）
   _rebuild-host-install)

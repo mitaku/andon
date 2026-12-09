@@ -123,6 +123,8 @@
   since='<打つ前に控えた時刻>'
   awk -v since="$since" '/^時刻: /{t=$0; sub(/^時刻: /, "", t)} /^rebuild から: はい$/{b=1} END{if (t != "" && t >= since && b) print "ok   bt-rebuild-host-install"; else {print "未確認 bt-rebuild-host-install: 時刻 " t; exit 1}}' /workspace/.andon/host-install.txt
   ```
+  - 打ったことの無いセルでは打たないことも見る。ホストのセルの repo で `XDG_STATE_HOME="$(mktemp -d)" bin/bootstrap rebuild` を打つ（空の状態の置き場なので、このセルの控えが無い）。終了コードが 0 でなければ未確認と書く。0 で、出力に `前にこのセルで host-install を打ったので` の行も `host-install` の部品の行（`App の置き場:` で始まる行）も無ければ動いた。どちらかが出たら FAIL と書く。
+  - 止まっても 0 で終わることも見る。`HERDR_APP_HOME` を環境変数に置かずに、ホストのセルの repo で `s=$(mktemp -d); p=$(mktemp -d); mkdir -p "$s/andon/host/cells$(pwd -P)"; echo '# 置き場の無い控え' >"$s/andon/host/cells$(pwd -P)/places"; : >"$p/WSLInterop"; XDG_STATE_HOME="$s" ANDON_WSL_PROBE="$p" bin/bootstrap rebuild; echo "終了コード $?"` を打つ（App の置き場の無い控えを、WSL の印のある偽のマシンで使う）。`終了コード 0` が出て、`✗ WSL では App の置き場を HERDR_APP_HOME に指定する` の行と `作り直しは済んだが、手元の部品を置き直せなかった` の行が 1 つずつ出れば動いた。`終了コード` が 0 でなく、`置き直せなかった` の行が出ていれば FAIL と書く。`置き直せなかった` の行が無く 0 でなく終わったら、作り直しそのものが止まったので未確認と書く。
 - **agy の image と置き場を見る（`bt-agy-image`）。** image と compose は `image/apply-main.sh` では変わらず、セルを作り直して初めて効くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。
   - 作り直したあと、セルのシェルで: `agy --version` が `image/aqua/aqua.yaml` の `google-antigravity/antigravity-cli@` のバージョンだけを出す。`echo "$AGY_CLI_DISABLE_AUTO_UPDATE"` が `true` を出す。ssh のセッション（Herdr App の端末か `ssh <セル>`）でも同じ。`stat -c %U:%a ~/.gemini ~/.config/antigravity` が `andon:` で始まり、`~/.config/antigravity` は `700`。`grep -E ' /opt/andon-home/(\.gemini|\.config/antigravity) ' /proc/self/mountinfo` が 2 行出す。
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
