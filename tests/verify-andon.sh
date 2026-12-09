@@ -3704,6 +3704,32 @@ EOF
   ok "verify-andon: 振り返りの直しの依頼書から、同じ決まりを写した所か、直し方は担当が決めることを落とす andon を真似ると、rt-fix-copies は ok にならない"
 
   scene
+  # 直す課題の merge の既定を委譲に合わせない andon（retro apply に委譲の無いセルの repo を渡す）と、委譲が無くても auto にする andon
+  # （委譲の無いセルの repo の代わりに、隣の委譲を持つセルの repo を渡す）で、振り返りの道を回す。今の andon では rt-fix-merge が 2 行 ok になる
+  tj retro
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   rt-fix-merge' <<<"$jout")" = 2 ] || die "retro: 今の andon で rt-fix-merge が 2 行 ok にならない（$jrc）: $jout"
+  mkdir -p "$c/rtmerge"
+  rmj() { # rmj <how>: nows は retro apply に委譲の無いセルの repo を、auto は rm-none の代わりに rm-ws を渡す偽の andon で、振り返りの道を回す
+    cat >"$c/rtmerge/andon" <<EOF
+#!/bin/bash
+case "$1 \$1 \$2" in
+  "nows retro apply") ANDON_WORKSPACE=$c/rtmerge/none exec "$andon" "\$@" ;;
+  "auto retro apply") case "\$ANDON_WORKSPACE" in *rm-none) ANDON_WORKSPACE=\${ANDON_WORKSPACE%rm-none}rm-ws exec "$andon" "\$@" ;; esac ;;
+esac
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/rtmerge/andon"
+    sjp "$c/rtmerge" retro
+  }
+  rmj nows
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-merge: 委譲に merge があるのに、直す課題の最初の merge か依頼書の Settings が auto でない' <<<"$jout" \
+    || die "retro: 委譲を見ずに person で足す andon で rt-fix-merge が落ちない（照らす条件 rt-fix-merge 1。$jrc）: $jout"
+  rmj auto
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-fix-merge: 委譲が無いのに、直す課題の最初の merge か依頼書の Settings が person でない' <<<"$jout" \
+    || die "retro: 委譲が無くても auto で足す andon で rt-fix-merge が落ちない（照らす条件 rt-fix-merge 2。$jrc）: $jout"
+  ok "verify-andon: 直す課題の merge を委譲に合わせない andon と、委譲が無くても auto にする andon を真似ると、rt-fix-merge は ok にならない"
+
+  scene
   # 前の記録の keep を数えない andon（triage collect の出力から kept を消す）と、keep にしていない項目にも kept を付ける andon で、
   # トリアージの道を回す。今の andon では tr-kept が ok になり、真似た andon では落ちる
   tj triage

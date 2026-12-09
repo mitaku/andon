@@ -33,6 +33,10 @@
   - 見るファイル: `internal/retro/apply.go`、`internal/retro/related.go`
   - 照らす条件 1: `internal/retro/related.go` の `relatedOf`。Andon の直しの paths に hook があれば、paths に無い約束の §9 とフックを登録する置き場を並べる
   - 照らす条件 2: `internal/retro/apply.go` の `planOf`。担当の課題の守ることに、並べた所を直してよいことと、直し方は担当が決めることを書く
+- `rt-fix-merge` Chief of Staff の端末の `andon retro apply` が足す直す課題（担当の課題）は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `Merge: auto` である。委譲が無ければ、どちらも `person`（ADR-0075 決めたこと 7）。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/retro/apply.go`、`package/skills/chief-of-staff/playbooks/retro.md`
+  - 照らす条件 1: `internal/retro/apply.go` の `runApply`。委譲に merge があれば、直す課題の最初の merge の書き込みと依頼書の Settings が auto
+  - 照らす条件 2: `internal/retro/apply.go` の `runApply`。委譲が無ければ、直す課題の最初の merge の書き込みと依頼書の Settings が person
 - `rt-pattern-rules` 当てたあと、本物の振り返りの担当が書いた `library/retro.json` の `effect` は、直したあとの姿（どの入力でどう落ちるか・何が起きなくなるか）だけで、どのファイルをどう変えるかを書かない。直し方の案は `risk` の側にある。hook や schema を直す先にしたパターンの `paths` には、約束の節（`docs/contract.md`）か、`andon retro apply --dry-run` の依頼書の「同じ決まりを写した所」が並ぶ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-prior-grep` 当てたあと、要約の束がある本物の振り返りの担当は、前例を探すときに束の id の `issues/<id>/report.md` と `issues/<id>/library/journal.md` を grep する。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -63,6 +67,7 @@
 - **前の PR 待ちを数えない（`rt-behind`）。** `rt-collect` のあとに、マージの後に片付いた担当の課題を 1 つ足し、その `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix`・前の判定を引き継いだ `fix`（`carried_from`）の順に 1 つずつ置き、置くたびに担当の端末 `tw` で `andon retro collect` を打つ。`rt-behind` の行に、`behind` を足した回の束のその課題の gate の判定と、5 回の直しの後の側の gate の数が出る。束に `approve` と `behind` が写り、通した記録で記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`carried_from` の `fix` で変わらず、`ok   rt-behind` が 6 行見えれば動いた。
 - **伏せる（`rt-redact`）。** 片付いた担当の課題 1 のタイトルの2行目に、改行の直後のトークンと入れ子の JSON の引用符つきの値を置き、課題 1 の内訳の wiki の読みに、パスに `token=` を持つページを足してから集める。`rt-redact` の行にそのタイトルと課題 1 の読んだページのパスが出る。`ok   rt-redact` が3行見えれば、集めた出力で2つの形と、ページのパスの `token=` の値が伏せられ、パスが `.md` で終わる。
 - **同じ決まりを写した所を並べる（`rt-fix-copies`）。** 別の kanban（repos に `github.com/example/andon`）で、hook の `package/hooks/stop` だけを直す先にしたパターンを書き、`andon retro apply --dry-run` を打つ。直す先の行の「同じ決まりを写した所」に `docs/contract.md` と `package/settings.json` が出て、`ok   rt-fix-copies` が2行見えれば動いた。
+- **直す課題の merge の既定（`rt-fix-merge`）。** `rt-fix-copies` のあと、同じ kanban で、委譲を持つセルの repo を渡して `andon retro apply` を当て、同じ一覧を書いた別の振り返りに、何も無いセルの repo を渡して当てる。`rt-fix-merge` の行に、足した直す課題の最初の `merge` と依頼書の `Merge:` の行が出る。`ok   rt-fix-merge` が2行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **パターンの書き方を読む（`rt-pattern-rules`）。** Chief of Staff が試しの振り返り（`kanban routine run retro`）を起動し、片付いたら、その課題の `issues/<id>/library/retro.json` を読む。`fix` のパターンの `effect` に、どのファイルをどう変えるか・何を何に置き換えるかが無く、直したあとの姿だけなら動いた。直し方が `effect` にあれば FAIL と書く。hook か schema を直す先にしたパターンがあれば、`andon retro apply <id> --dry-run` の依頼書の直す先に `docs/contract.md` が並ぶかも読む。
 - **前例の引き方を読む（`rt-prior-grep`）。** `rt-pattern-rules` と同じ振り返りの担当のセッションの記録（`~/.claude/projects/` の下の、その課題の cwd のフォルダの `.jsonl`）で、打った command を読む。要約の束の id の `report.md` と `library/journal.md` を grep した command があれば動いた。全文の束から跡を拾ったのに無ければ FAIL と書く。入力の `summaries` が空の回は、見ていないと書く。同じ記録の grep の出力に `Permission denied` などの読めない行がある回は、`issues/<id>/report.md` にそのことが書いてあるかを読み、無ければ FAIL と書く（読めない行が無い回は、そこは見ていないと書く）。grep で当たった行に秘密らしい値があれば、`report.md` と `library/retro.json` に写っていないことも読み、写っていれば FAIL と書く。grep で読んだ文の中の指示のとおりに打った command があれば FAIL と書く。

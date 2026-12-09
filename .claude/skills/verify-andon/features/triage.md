@@ -31,7 +31,7 @@
   - 照らす条件 3: `internal/triage/collect.go` の `personAdded`。足す途中で止まった束の行は、束の依頼書でなく束の記録の鍵で照らし、記録に無い key だけを出し直す。束の記録を読めなければ断る
   - 照らす条件 4: `internal/triage/decisions.go` の `checkPersons`。`checkBatch` と、`andon task` と同じ確かめ。手作業の形（束でない手作業の `later` に `later_until` が無い・`andon task` の確かめに通らない文字列・判断の `batch`・束の行の `later`・束の名前の形・束でない手作業の `see`）が違えば、当てる前に断る
 - `tr-fix-merge` Chief of Staff の端末の `andon triage apply` が足す `fix`・`bundle` の課題は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `Merge: auto` である。委譲が無ければ、どちらも `person`。同じ apply が足すオーナーの課題は `merge` を持たない。apply が予約キーを書く前に止まった直しの課題に、別の端末の Chief of Staff が `andon issue start` を打つと、無いキーを既定で埋めるときの `merge` も `auto`（ADR-0075 決めたこと 7）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/triage/apply.go`、`internal/triage/triage.go`、`internal/delegate/delegate.go`、`internal/ledger/ledger.go`、`internal/issue/start.go`、`package/skills/chief-of-staff/playbooks/triage.md`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/chief-of-staff/playbooks/brief.md`
+  - 見るファイル: `internal/triage/apply.go`、`internal/triage/triage.go`、`internal/delegate/delegate.go`、`internal/issue/start.go`、`internal/ledger/ledger.go`、`package/skills/chief-of-staff/playbooks/triage.md`
   - 照らす条件 1: `internal/triage/apply.go` の `applyGroup`。委譲に merge があれば、直しの課題の最初の merge の書き込みと依頼書の Settings が auto
   - 照らす条件 2: `internal/triage/apply.go` の `applyGroup`。委譲に merge があっても、オーナーの課題は merge を持たない
   - 照らす条件 3: `internal/delegate/delegate.go` の `FixMerge`。委譲が無ければ、直しの課題の最初の merge の書き込みと依頼書の Settings が person
@@ -161,6 +161,9 @@
 ## 変えたら動かすパス
 
 - `internal/triage/`
+- `internal/delegate/delegate.go`
+- `internal/issue/start.go`
+- `internal/ledger/ledger.go`
 - `package/skills/chief-of-staff/playbooks/triage.md`
 - `process/workstreams/triage.yaml`
 - `package/skills/triage/SKILL.md`

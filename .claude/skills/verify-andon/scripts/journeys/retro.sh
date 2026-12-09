@@ -217,6 +217,32 @@ else
   fail "rt-fix-copies: 守ることに、並べた所を直してよいことか、直し方は担当が決めることが無い"
 fi
 
+# rt-fix-merge: 同じ kanban で apply を当てる。委譲に merge があるセルの repo で当てた直す課題は、履歴の最初の merge と依頼書の Settings が
+# auto。同じ一覧を別の振り返り（cr2）に置き、委譲の無いセルの repo で当てた直す課題は person（ADR-0075 決めたこと 7）
+rmw=$tmp/rm-ws
+mkdir -p "$tmp/rm-none" && git init -q "$rmw" && printf 'owner = "owner@example.com"\n' >"$rmw/andon.toml" && mkdir -p "$rmw/projects/copies" \
+  && echo '{"version": 1, "project": {"title": "Copies", "prefix": "C"}, "repos": [], "delegation": {"version": 1, "project": "copies", "preset": "work", "grants": []}}' >"$rmw/projects/copies/project.json" \
+  && git -C "$rmw" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$rmw" commit -qm plant \
+  || fail "rt-fix-merge: 委譲を持つセルの repo を作れない"
+rmfirst() { jq -r --arg id "$1" 'select(.id == $id and (.change | has("merge"))) | .change.merge' "$tmp/copies/kanban/log.jsonl" 2>/dev/null | sed -n 1p; }
+rmmade() { jq -r '.issues[] | select(.who == "worker") | .issue' "$tmp/copies/kanban/issues/$1/library/retro-applied.json" 2>/dev/null; }
+step "rt-fix-merge: 委譲に merge があるセルの repo で、Chief of Staff（tc）が andon retro apply を打つ" ck env ANDON_WORKSPACE="$rmw" "$andon" retro apply "$cr"
+rma=$(rmmade "$cr")
+echo "  | 直す課題 ${rma:-無し}: 最初の merge $(rmfirst "$rma")・依頼書 $(grep -s '^- Merge:' "$tmp/copies/kanban/issues/$rma/brief.md")"
+[ -n "$rma" ] && [ "$(rmfirst "$rma")" = auto ] && grep -qx -- '- Merge: auto' "$tmp/copies/kanban/issues/$rma/brief.md" \
+  && ok "rt-fix-merge: 委譲に merge があれば、直す課題 $rma は最初の書き込みから merge=auto で、依頼書の Settings も auto" \
+  || fail "rt-fix-merge: 委譲に merge があるのに、直す課題の最初の merge か依頼書の Settings が auto でない"
+cr2=$(ck "$kanban" add "$run の振り返り C2" --profile claude)
+ck "$kanban" set "$cr2" routine=retro >/dev/null
+ck env HC_TERMINAL_ID=tw "$kanban" start "$cr2" >/dev/null
+step "rt-fix-merge: 担当の端末 tw が、振り返り C2 に同じ一覧を書く" ck env HC_TERMINAL_ID=tw "$andon" retro patterns "$cr2" - <"$tmp/copies.json"
+step "rt-fix-merge: 委譲の無いセルの repo で、Chief of Staff（tc）が andon retro apply を打つ" ck env ANDON_WORKSPACE="$tmp/rm-none" "$andon" retro apply "$cr2"
+rmn=$(rmmade "$cr2")
+echo "  | 直す課題 ${rmn:-無し}: 最初の merge $(rmfirst "$rmn")・依頼書 $(grep -s '^- Merge:' "$tmp/copies/kanban/issues/$rmn/brief.md")"
+[ -n "$rmn" ] && [ "$(rmfirst "$rmn")" = person ] && grep -qx -- '- Merge: person' "$tmp/copies/kanban/issues/$rmn/brief.md" \
+  && ok "rt-fix-merge: 委譲が無ければ、直す課題 $rmn は merge=person で、依頼書の Settings も person" \
+  || fail "rt-fix-merge: 委譲が無いのに、直す課題の最初の merge か依頼書の Settings が person でない"
+
 # rt-symlink: issue.yaml が kanban の外を指す symlink の課題は、andon retro collect が中身を読まず、飛ばした記録に名指して束ねない
 sl=$("$kanban" add "$run の外を指す issue.yaml の課題" --profile claude)
 "$kanban" done "$sl" >/dev/null
