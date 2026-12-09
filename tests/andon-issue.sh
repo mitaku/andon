@@ -1825,6 +1825,33 @@ jq -e --arg a "$q91" --arg b "$q92" '.[$a].queue.waiting == "checks" and .[$b].q
     die "列の待ちが違う: $(jq -c --arg a "$q91" --arg b "$q92" '[.[$a].queue, .[$b].queue]' "$qsettled")"
 for i in "$q91" "$q92"; do as t5 kanban done "$i" >/dev/null; done
 ok 'settle: dispatcher が自分でマージする approve の PR も列に入り、先に approve した PR に取り込みを打ち、後に予約した PR は順を待つ（決めたこと 7・受け入れ条件 16）'
+# 仕組みが働かない repo（ruleset が base の最新を求めず、印 andon/gate は必須）: GitHub は遅れた PR も順を待たずにマージするので、
+# 予約した遅れた PR が 2 本あっても取り込みを打たず、予約の控えにも settle の記録にも列の待ちを書かない。同じ 2 本を、ruleset が
+# base の最新を求める形に戻すと、今までどおり先に予約した 1 本に打ち、控えに checks と order を書く
+jq '.[0].parameters.strict_required_status_checks_policy = false' "$q/rules.json" > "$q/rules.new" && mv "$q/rules.new" "$q/rules.json"
+jq -e '.[0].parameters | (.strict_required_status_checks_policy == false) and (any(.required_status_checks[]; .context == "andon/gate"))' "$q/rules.json" >/dev/null ||
+    die "働かない repo の ruleset の形が違う: $(cat "$q/rules.json")"
+q101=$(qissue '働かない repo で先に予約した PR' 101); q102=$(qissue '働かない repo で後に予約した PR' 102)
+echo 2026-12-01T07:00:00Z > "$q/101.auto"; echo 2026-12-01T07:10:00Z > "$q/102.auto"
+for n in 101 102; do touch "$q/behind-$(cat "$q/$n.head")"; done
+qpass "$q101" 101; qpass "$q102" 102; n=$(nupd); nr=$(grep -c "rules/branches" "$q/calls" || true)
+qpass1 "$q102" "$q101" "$q102" "$q101"
+[ "$(nupd)" = "$n" ] || die "働かない repo の予約した遅れた PR に取り込みを打った: $(grep update-branch "$q/calls")"
+[ "$(grep -c "rules/branches" "$q/calls" || true)" -gt "$nr" ] || die "働かない repo かを ruleset で読んでいない"
+for i in "$q101" "$q102"; do
+    jq -e '.at and (has("waiting") | not)' "kanban/issues/$i/library/reserved.json" >/dev/null ||
+        die "働かない repo の予約の控えに列の待ちがある・控えが無い: $i $(cat "kanban/issues/$i/library/reserved.json" 2>&1)"
+done
+jq -e --arg a "$q101" --arg b "$q102" '[.[$a].queue, .[$b].queue] | all(. != null and (has("waiting") | not))' "$qsettled" >/dev/null ||
+    die "働かない repo の settle の記録に列の待ちがある: $(jq -c --arg a "$q101" --arg b "$q102" '[.[$a].queue, .[$b].queue]' "$qsettled")"
+jq '.[0].parameters.strict_required_status_checks_policy = true' "$q/rules.json" > "$q/rules.new" && mv "$q/rules.new" "$q/rules.json"
+qpass1 "$q102" "$q101"
+[ "$(nupd)" = $((n + 1)) ] && grep -qx "api -X PUT repos/example/app/pulls/101/update-branch -f expected_head_sha=$(cat "$q/101.head")" "$q/calls" ||
+    die "働く repo に戻したあと先に予約した PR に取り込みを打たない: $(grep update-branch "$q/calls")"
+[ "$(waiting_of "$q101")" = checks ] && [ "$(waiting_of "$q102")" = order ] ||
+    die "働く repo に戻したあとの予約の控えが違う: $(waiting_of "$q101") $(waiting_of "$q102")"
+for i in "$q101" "$q102"; do as t5 kanban done "$i" >/dev/null; done
+ok 'settle: base の最新を求めず印は必須の repo では、予約した遅れた PR に取り込みを打たず、列の待ちを書かない。base の最新を求める形では今までどおり打って待ちを書く'
 # 受け入れ条件 11: マージせずにやめる andon issue finish は、PR の予約を外す呼び出しを打ち、予約の控えを消す
 q81=$(qissue 'やめる PR' 81); echo 2026-12-01T05:00:00Z > "$q/81.auto"; echo '{"at": "2026-12-01T05:00:00Z"}' > "kanban/issues/$q81/library/reserved.json"
 "$andon" issue finish "$q81" > "$q/finish" || die "予約のある課題を finish できない: $(cat "$q/finish")"

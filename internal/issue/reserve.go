@@ -175,15 +175,27 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 		es = append(es, entryOf(id, *s.Queue))
 		mainFailing = mainFailing || s.Queue.Main
 	}
+	// 仕組みが働く repo か（ADR-0068 決めたこと 4）を読む。働かない repo では GitHub が遅れた PR も順を待たずにマージするので、
+	// 取り込みを打たず、列の待ちも出さない。読めない（権限・404・形が違う）ときは gate と同じく働かない repo と読む。条件表が読めない・
+	// gh の上限のときは決めずに、待ちは今までどおり出し、取り込みは打たない（次の読みで読み直す）
+	works, known := true, false
+	var rules gate.Reserve
+	if terr != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
+	} else if r, err := gate.ReadReserve(slug, v.Base, merge); err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に ruleset が読めない（次の読みで読み直す）: %v", c.id, err))
+	} else {
+		rules, works, known = r, r.Works, true
+	}
 	// 列に初めて見えた読みでは打たない。巡は課題を 1 つずつ読むので、同じ巡でまだ読んでいない、順が前の PR を知らないまま打ちうる。
 	// 1 分に 1 回の読みが 1 周すれば、同じ repo の列の全部を知ってから打てる（ADR-0068 決めたこと 7 の「順が一番前の 1 本」）
-	next, _ := gate.QueueNext(es, false, now, limit)
-	if next == c.id && prev != nil {
+	next, _ := gate.QueueNext(es, works, false, now, limit)
+	if next == c.id && prev != nil && known {
 		unread := func() (string, error) { return c.unreadEarlier(slug, number, q.Order, others, rows) }
-		mainFailing = c.updateFront(slug, number, v, &q, merge, terr, unread, res, now)
+		mainFailing = c.updateFront(slug, number, v, &q, rules.Required, unread, res, now)
 	}
 	es[0] = entryOf(c.id, q)
-	_, waiting := gate.QueueNext(es, mainFailing, now, limit)
+	_, waiting := gate.QueueNext(es, works, mainFailing, now, limit)
 	q.Waiting = waiting[c.id]
 	w.Queue = &q
 }
@@ -256,22 +268,9 @@ func entryOf(id string, q contract.Queued) gate.QueueEntry {
 	return gate.QueueEntry{ID: id, Order: q.Order, Head: q.Head, Behind: q.Behind, Conflict: q.Conflict, Ready: q.Ready, Updated: q.Updated, From: q.From}
 }
 
-// updateFront は、列の先頭として取り込みを打つ番の課題で、仕組みが働く repo かと既定の branch の先頭の必須の checks を読み、
-// 落ちていなければ取り込みを打つ（ADR-0068 決めたこと 6・7）。必須の checks が落ちていれば真を返す（取り込まない）。
-func (c *ctx) updateFront(slug, number string, v prView, q *contract.Queued, merge string, terr error, unread func() (string, error), res *contract.Settle, now time.Time) bool {
-	if terr != nil {
-		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
-		return false
-	}
-	works, _, required, err := gate.ReadReserveRules(slug, v.Base, merge)
-	if err != nil {
-		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に ruleset が読めない（次の読みで読み直す）: %v", c.id, err))
-		return false
-	}
-	if !works {
-		// 働かない repo は遅れたままマージできるので、取り込まない（理由は gate の記録と影響の事実が出す）
-		return false
-	}
+// updateFront は、仕組みが働く repo（呼び手が ruleset を読んで決めた）の列の先頭として取り込みを打つ番の課題で、既定の branch の先頭の
+// 必須の checks（required）を読み、落ちていなければ取り込みを打つ（ADR-0068 決めたこと 6・7）。必須の checks が落ちていれば真を返す（取り込まない）。
+func (c *ctx) updateFront(slug, number string, v prView, q *contract.Queued, required []string, unread func() (string, error), res *contract.Settle, now time.Time) bool {
 	failing, err := gate.MainFailing(slug, v.Base, required)
 	if err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s に取り込みを打つ前に、既定の branch の先頭の checks が読めない（次の読みで読み直す）: %v", c.id, err))
