@@ -118,6 +118,7 @@ bin/bootstrap host-install                  # ホストの andon-up・ssh config
 |---|---|
 | [docs/design.md](docs/design.md) | Andon とは何か・語彙・repo の構成と道具の選定（設計の本体） |
 | [docs/vision.md](docs/vision.md) | ビジョン・ミッション・バリューの 1 枚と、工程・役・仕組みの図 |
+| [docs/roadmap.md](docs/roadmap.md) | v0.1.0 の意味と切る条件と、そこまでの狙いの順（約束ではなく向き） |
 | [docs/contract.md](docs/contract.md)・[schema/](schema/) | 機械向けの約束（kanban の項目・指摘・報告・問い・通知・gate・委譲）。正は `schema/` |
 | [docs/operate.md](docs/operate.md) | セルを立てて課題を 1 本流す手順 |
 | [docs/commands.md](docs/commands.md) | andon のコマンドの全部と、誰が打つか |
