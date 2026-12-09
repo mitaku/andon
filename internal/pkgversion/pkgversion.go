@@ -4,7 +4,9 @@
 // 印は2つ。どちらも置き場の直下にあり、中身には数えない:
 //
 //	version.json  焼いたときの印（image の build と image/apply-main.sh が andon package stamp で書く）。
-//	              {"commit": <40桁か null>, "dirty": <焼いた checkout に commit していない変更があったか>, "digest": "sha256:…"}
+//	              {"commit": <40桁か null>, "dirty": <焼いた checkout に commit していない変更があったか>, "digest": "sha256:…",
+//	               "commit_time": <commit の時刻。UNIX 時刻の秒。焼く側が渡したときだけ>}
+//	              commit_time は bin/bootstrap host-install が、別のセルの置いた手元の部品と新しい古いを比べるのに読む（ADR-0074 決めたこと 4）
 //	applied.json  当て直しの記録（ADR-0027。image/apply-main.sh が書く）。あれば commit はこちらを読む
 //
 // digest は置き場の全部のファイル（記録の2つと python の __pycache__ を除く）の、パス・実行の印・中身の sha256 を
@@ -22,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -34,17 +37,28 @@ const Usage = "usage: andon version\n" +
 	"  reasons  drift が true か null のときの理由\n" +
 	"焼いたときの印は andon package stamp が書く。\n"
 
-const StampUsage = "usage: andon package stamp <revision>\n" +
+const StampUsage = "usage: andon package stamp <revision> [<commit time>]\n" +
 	"焼くとき（image の build・image/apply-main.sh）だけ打つ。置き場（ANDON_HOME。既定 /opt/andon）の中身を数えて version.json を書く。\n" +
-	"<revision> は 40 桁の commit（汚れた checkout なら末尾に -dirty）か unknown。\n"
+	"<revision> は 40 桁の commit（汚れた checkout なら末尾に -dirty）か unknown。\n" +
+	"<commit time> はその commit の時刻（UNIX 時刻の秒）。渡せば version.json の commit_time に書く。\n"
 
 func StampMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
+	if len(args) < 1 || len(args) > 2 {
 		fmt.Fprint(stderr, StampUsage)
 		return 2
 	}
+	var at *int64
+	if len(args) == 2 {
+		t, ok := parseCommitTime(args[1])
+		if !ok {
+			fmt.Fprintf(stderr, "✗ commit の時刻 %q は UNIX 時刻の秒（正の整数）でない\n", args[1])
+			fmt.Fprint(stderr, StampUsage)
+			return 2
+		}
+		at = &t
+	}
 	root := Home()
-	if err := Stamp(root, args[0]); err != nil {
+	if err := StampAt(root, args[0], at); err != nil {
 		fmt.Fprintln(stderr, "✗", err)
 		return 1
 	}
@@ -61,9 +75,10 @@ type Info struct {
 }
 
 type stamp struct {
-	Commit *string `json:"commit"`
-	Dirty  bool    `json:"dirty"`
-	Digest string  `json:"digest"`
+	Commit     *string `json:"commit"`
+	Dirty      bool    `json:"dirty"`
+	Digest     string  `json:"digest"`
+	CommitTime *int64  `json:"commit_time,omitempty"`
 }
 
 const (
@@ -74,7 +89,17 @@ const (
 var (
 	commitRe   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	revisionRe = regexp.MustCompile(`^([0-9a-f]{40})(-dirty)?$`)
+	timeRe     = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
+
+// parseCommitTime は commit の時刻（UNIX 時刻の秒。先頭の 0 と符号を持たない正の整数）を読む。
+func parseCommitTime(s string) (int64, bool) {
+	if !timeRe.MatchString(s) {
+		return 0, false
+	}
+	t, err := strconv.ParseInt(s, 10, 64)
+	return t, err == nil
+}
 
 // Home はパッケージの置き場（ANDON_HOME。無ければ /opt/andon）。
 func Home() string {
@@ -85,8 +110,14 @@ func Home() string {
 }
 
 // Stamp は root の中身を数え、revision（40 桁の commit〈末尾に -dirty も可〉か unknown）と一緒に version.json を書く。
-func Stamp(root, revision string) error {
-	s := stamp{}
+func Stamp(root, revision string) error { return StampAt(root, revision, nil) }
+
+// StampAt は Stamp に、commit の時刻（UNIX 時刻の秒。nil なら書かない）を足して書く。
+func StampAt(root, revision string, commitTime *int64) error {
+	if commitTime != nil && *commitTime <= 0 {
+		return fmt.Errorf("commit の時刻 %d は正でない", *commitTime)
+	}
+	s := stamp{CommitTime: commitTime}
 	if revision != "unknown" {
 		m := revisionRe.FindStringSubmatch(revision)
 		if m == nil {

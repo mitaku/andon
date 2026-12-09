@@ -14,7 +14,8 @@ fail() { echo "FAIL $1" >&2; fails=$((fails + 1)); }
 img=$tmp/image home=$tmp/home
 mkdir -p "$img/opt" "$home" "$tmp/path"
 cp -R "$andon_root/package" "$img/opt/andon"
-for t in bash cat cmp cp dirname grep head install mkdir mktemp mv printf rm sed tail; do
+# date は host-install が退避先の名前と結果の写しの時刻に、sleep は鍵を待つのに使う（ADR-0074 決めたこと 4・9）
+for t in bash cat cmp cp date dirname grep head install mkdir mktemp mv printf rm sed sleep tail; do
   ln -s "$(command -v "$t")" "$tmp/path/$t"
 done
 # 偽の stat: bin/bootstrap が見るセルの repo のオーナー（stat -c %u）。既定は 1000、FAKE_OWNER で変える
@@ -156,8 +157,10 @@ echo '// personal' >"$app/mods/inbox/main.js"
 rm "$app/mods/kanban-board/mod.json"
 sandbox bash bin/bootstrap host-install >"$tmp/out" 2>&1
 grep -qx '{"personal": true}' "$app/layouts/andon.json" && grep -qx '// personal' "$app/mods/inbox/main.js" && [ ! -e "$app/mods/kanban-board/mod.json" ] \
-  && grep -q "layouts/andon.json はすでにあり" "$tmp/out" && grep -q "mods/inbox はすでにある" "$tmp/out" \
-  && pass "host-install は今あるレイアウトと画面の mod（編集済み・不完全でも）を上書きしない" || fail "レイアウトか画面の mod を上書きした: $(cat "$tmp/out")"
+  && grep -qxF "! $app/layouts/andon.json は置いてから手が入っている（残した。入れ替えるなら host-install --replace）" "$tmp/out" \
+  && grep -qxF "! $app/mods/inbox は置いてから手が入っている（残した。入れ替えるなら host-install --replace）" "$tmp/out" \
+  && grep -qxF "! $app/mods/kanban-board は置いてから手が入っている（残した。入れ替えるなら host-install --replace）" "$tmp/out" \
+  && pass "host-install は手が入ったレイアウトと画面の mod（編集済み・不完全でも）を残し、残したと 1 行ずつ出す" || fail "レイアウトか画面の mod を上書きした: $(cat "$tmp/out")"
 grep -q 'layout.switch --name andon' "$tmp/out" && pass "host-install はレイアウトを andon に切り替える1手を出す" || fail "切り替えの案内が無い: $(cat "$tmp/out")"
 echo '// personal' >"$mod/main.js"
 rm "$mod/mod.json"
@@ -190,12 +193,12 @@ sandbox HOME="$tmp/deck-home" STREAMDECK_PLUGINS="$deck/" bash bin/bootstrap hos
 echo '// personal' >"$lamp/plugin.js"
 rm "$lamp/manifest.json"
 sandbox HOME="$tmp/deck-home" STREAMDECK_PLUGINS="$deck" bash bin/bootstrap host-install >"$tmp/out" 2>&1; r=$?
-[ "$r" = 0 ] && grep -qxF "! $lamp はすでにある（触らない）" "$tmp/out" && grep -qx '// personal' "$lamp/plugin.js" && [ ! -e "$lamp/manifest.json" ] \
+[ "$r" = 0 ] && grep -qxF "! $lamp は置いてから手が入っている（残した。入れ替えるなら host-install --replace）" "$tmp/out" && grep -qx '// personal' "$lamp/plugin.js" && [ ! -e "$lamp/manifest.json" ] \
   && pass "2回目は今ある plugin に触らない（編集済み・不完全でも）" || fail "plugin に触った: rc=$r $(cat "$tmp/out")"
 rm -r "$lamp"
 ln -s "$tmp/missing-plugin" "$lamp"
 sandbox HOME="$tmp/deck-home" STREAMDECK_PLUGINS="$deck" bash bin/bootstrap host-install >"$tmp/out" 2>&1; r=$?
-[ "$r" = 0 ] && [ -L "$lamp" ] && [ ! -e "$tmp/missing-plugin" ] && grep -qF "はすでにある（触らない）" "$tmp/out" \
+[ "$r" = 0 ] && [ -L "$lamp" ] && [ ! -e "$tmp/missing-plugin" ] && grep -qxF "! $lamp は置いてから手が入っている（残した。入れ替えるなら host-install --replace）" "$tmp/out" \
   && pass "リンク切れの plugin も触らない" || fail "plugin のリンクを変更した: rc=$r"
 n=0
 for unset_as in STREAMDECK_UNUSED= STREAMDECK_PLUGINS=; do
@@ -227,6 +230,359 @@ sandbox bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 1 ] && grep -q '数字だけ' "$tmp/err" && pass "host-install は数字でない番号で止まる" || fail "番号の検査: rc=$r $(cat "$tmp/out" "$tmp/err")"
 rm .env
 
+# 手元の部品の入れ替え（ADR-0074 決めたこと 2〜7・9。受け入れ条件の番号は ADR の番号）。偽の image を印ごとに作り、偽の HOME に置く。
+# mkimage <名前> <印> <commit> [<commit の時刻>]: package/ の写しの部品（単独のファイル・mod・レイアウト・plugin）の末尾に印を足し、
+# image/build.sh が焼く形の version.json を置く（時刻を省くと commit_time を書かない）
+mkimage() {
+  local d=$tmp/img-$1 m
+  rm -rf "$d"
+  mkdir -p "$d/opt"
+  cp -R "$img/opt/andon" "$d/opt/andon"
+  printf '# %s\n' "$2" >>"$d/opt/andon/host/andon-up"
+  printf '# %s\n' "$2" >>"$d/opt/andon/host/herdr-config.toml"
+  for m in andon inbox kanban-board context-header files-plus waiting; do printf '// %s\n' "$2" >>"$d/opt/andon/host/$m/main.js"; done
+  # 印ごとに違う名前のファイルを足す（image ごとにファイルの顔ぶれが違う。前の image のファイルが入れ替えたあとに残れば diff -r で落ちる）
+  printf '%s\n' "$2" >"$d/opt/andon/host/inbox/mark-$2.txt"
+  printf '%s\n' "$2" >"$d/opt/andon/host/streamdeck/andon.lamp.sdPlugin/mark-$2.txt"
+  printf '<!-- %s -->\n' "$2" >>"$d/opt/andon/host/layouts/andon.svg"
+  printf '// %s\n' "$2" >>"$d/opt/andon/host/streamdeck/andon.lamp.sdPlugin/plugin.js"
+  {
+    printf '{\n  "commit": "%s",\n  "dirty": false,\n  "digest": "sha256:%064d"' "$3" 0
+    if [ -n "${4:-}" ]; then printf ',\n  "commit_time": %s' "$4"; fi
+    printf '\n}\n'
+  } >"$d/opt/andon/version.json"
+}
+ca=$(printf '%040x' 10) cb=$(printf '%040x' 11) cn=$(printf '%040x' 12) co_=$(printf '%040x' 13) ct_=$(printf '%040x' 14)
+mkimage a A "$ca" 1765000100
+mkimage b B "$cb" 1765000200
+# hi <HOME> <image の名前> [host-install の引数…]: 偽の HOME に、STREAMDECK_PLUGINS を <HOME>/deck にして打つ
+hi() {
+  local h=$1 i=$2
+  shift 2
+  sandbox HOME="$h" ANDON_IMAGE_ROOT="$tmp/img-$i" STREAMDECK_PLUGINS="$h/deck" bash bin/bootstrap host-install "$@" >"$tmp/out" 2>"$tmp/err"
+}
+# 部品の置き先（偽の HOME の中）と、image の中の元
+part_paths() { printf '%s\n' "$1/.config/herdr/config.toml" "$1/.config/herdr-app/mods/inbox" "$1/.config/herdr-app/mods/kanban-board" "$1/.config/herdr-app/layouts/andon.svg" "$1/deck/andon.lamp.sdPlugin"; }
+src_of() {
+  local i=$tmp/img-$2/opt/andon/host
+  case $1 in
+    */config.toml) echo "$i/herdr-config.toml" ;;
+    */mods/*) echo "$i/${1##*/}" ;;
+    */layouts/andon.svg) echo "$i/layouts/andon.svg" ;;
+    */andon.lamp.sdPlugin) echo "$i/streamdeck/andon.lamp.sdPlugin" ;;
+  esac
+}
+# is_from <置き先> <image の名前>: 置き先の中身が、その image の元と同じか（フォルダは中の全部）
+is_from() { diff -r "$1" "$(src_of "$1" "$2")" >/dev/null 2>&1; }
+swap_line() { echo "~ $1（入れ替えた）"; }
+kept_line() { echo "! $1 は置いてから手が入っている（残した。入れ替えるなら host-install --replace）"; }
+nocopy_line() { echo "! $1 は置いたときの写しが無く、雛形と違う（手が入ったか分からないので残した。入れ替えるなら host-install --replace）"; }
+backup_of() { sed -n 's/^退避先: \(.*\)（入れ替える前のもの。host-install は消さない）$/\1/p' "$tmp/out"; }
+
+# 受け入れ条件 1: 置いたあと雛形を変えて打ち直すと、手を入れていない部品が新しくなり、入れ替えたと 1 行ずつ出て、退避先に前の中身がある
+H=$tmp/rp1
+hi "$H" a; r1=$?
+# 入れ替えは、置き場の外で作り終えた新しいフォルダと名前を付け替え、前のものは退避先へ移す（写して消すのでも、上から写すのでもない）。
+# 移したものは inode が変わらず、新しいフォルダは別の inode になる
+ino() { ls -di "$1" | sed 's/^ *\([0-9]*\).*/\1/'; }
+ino_dir=$(ino "$H/.config/herdr-app/mods/inbox") ino_file=$(ino "$H/.config/herdr-app/mods/inbox/main.js")
+hi "$H" b; r=$?
+bk=$(backup_of)
+if [ -n "$bk" ] && [ "$(ino "$bk$H/.config/herdr-app/mods/inbox/main.js")" = "$ino_file" ] && [ "$(ino "$H/.config/herdr-app/mods/inbox")" != "$ino_dir" ] \
+  && [ ! -e "$H/.config/herdr-app/mods/inbox/mark-A.txt" ] && [ -f "$H/.config/herdr-app/mods/inbox/mark-B.txt" ]; then
+  pass "受け入れ条件 1: 入れ替えた mod は新しいフォルダで、前のフォルダは退避先へ移したもの（前の image にだけあったファイルは残らない）"
+else
+  fail "受け入れ条件 1: 入れ替えが名前の付け替えでない（inode $ino_dir/$ino_file → $(ino "$H/.config/herdr-app/mods/inbox") / 退避先 $bk）: $(ls -A "$H/.config/herdr-app/mods/inbox")"
+fi
+ok=1
+while IFS= read -r p; do
+  is_from "$p" b && grep -qxF "$(swap_line "$p")" "$tmp/out" && [ -n "$bk" ] && diff -r "$bk$p" "$(src_of "$p" a)" >/dev/null || { ok=0; echo "  入れ替わらない: $p" >&2; }
+done < <(part_paths "$H")
+# 数: 入れ替えたのは andon-up・herdr の設定・mod 6 つ・レイアウトの svg・plugin。同じは ssh config とレイアウトの json。
+# 残したのはセルの repo の .andon/cloud-init.yaml（上の検査が埋めた。この HOME の写しが無い）
+[ "$r1" = 0 ] && [ "$r" = 0 ] && [ "$ok" = 1 ] && grep -qx '置いた 0、入れ替えた 10、同じ 2、残した 1、戻した 0' "$tmp/out" \
+  && [ "$(ls -A "$H/.config/herdr-app")" = "$(printf 'layouts\nmods')" ] && [ "$(ls -A "$H/deck")" = andon.lamp.sdPlugin ] \
+  && grep -qxF "  $H/.config/herdr-app/mods/inbox" "$tmp/out" \
+  && pass "受け入れ条件 1: 手を入れていない部品（単独のファイル・mod・レイアウト・plugin）は新しい中身になり、入れ替えたと 1 行ずつ出て、退避先に前の中身がある（mods/ と Plugins/ に作業の残りが無い。herdr-app が無ければ確かめる mod を並べる）" \
+  || fail "受け入れ条件 1: rc=$r1/$r 退避先=$bk $(cat "$tmp/out" "$tmp/err")"
+# 受け入れ条件 9: 結果の写しをセルの repo の .andon/ に書く（時刻・package の commit・部品ごとの結果の行）
+res=.andon/host-install.txt
+[ -f "$res" ] && grep -qE '^時刻: 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$res" && grep -qxF "package の commit: $cb" "$res" \
+  && grep -qxF "入れ替えた $H/.config/herdr-app/mods/inbox" "$res" && grep -qxF "同じ $H/.ssh/config.d/andon-x.conf" "$res" && grep -qx 'rebuild から: いいえ' "$res" \
+  && pass "受け入れ条件 9: host-install のあと、.andon/host-install.txt に時刻・package の commit・部品ごとの結果の行がある" || fail "受け入れ条件 9: $(cat "$res" 2>&1)"
+
+# 受け入れ条件 2: 置いた部品に 1 文字足してから雛形を変えて打ち直すと、その部品は変わらず残したと 1 行出る。ほかは入れ替わる
+H=$tmp/rp2
+hi "$H" a
+printf x >>"$H/.config/herdr-app/mods/inbox/main.js"
+printf x >>"$H/.config/herdr/config.toml"
+cp "$H/.config/herdr-app/mods/inbox/main.js" "$tmp/rp2-inbox"
+cp "$H/.config/herdr/config.toml" "$tmp/rp2-config"
+hi "$H" b; r=$?
+[ "$r" = 0 ] && cmp -s "$H/.config/herdr-app/mods/inbox/main.js" "$tmp/rp2-inbox" && cmp -s "$H/.config/herdr/config.toml" "$tmp/rp2-config" \
+  && grep -qxF "$(kept_line "$H/.config/herdr-app/mods/inbox")" "$tmp/out" && grep -qxF "$(kept_line "$H/.config/herdr/config.toml")" "$tmp/out" \
+  && is_from "$H/.config/herdr-app/mods/kanban-board" b && is_from "$H/.config/herdr-app/layouts/andon.svg" b && is_from "$H/deck/andon.lamp.sdPlugin" b \
+  && pass "受け入れ条件 2: 1 文字足した部品（mod と単独のファイル）は中身が変わらず残したと 1 行出て、ほかは入れ替わる" || fail "受け入れ条件 2: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# 受け入れ条件 4（写しのある手が入った部品）: --replace は退避して入れ替える
+hi "$H" b --replace; r=$?
+bk=$(backup_of)
+[ "$r" = 0 ] && is_from "$H/.config/herdr-app/mods/inbox" b && is_from "$H/.config/herdr/config.toml" b \
+  && cmp -s "$bk$H/.config/herdr-app/mods/inbox/main.js" "$tmp/rp2-inbox" && cmp -s "$bk$H/.config/herdr/config.toml" "$tmp/rp2-config" \
+  && grep -qxF "$(swap_line "$H/.config/herdr-app/mods/inbox")" "$tmp/out" \
+  && pass "受け入れ条件 4: --replace は手を入れた部品も退避して入れ替える" || fail "受け入れ条件 4（手が入った）: rc=$r 退避先=$bk $(cat "$tmp/out" "$tmp/err")"
+
+# 受け入れ条件 3: 写しの無い部品が雛形と同じなら写しが出来て、次に雛形が変われば入れ替わる
+H=$tmp/rp3
+hi "$H" a
+rm -rf "$H/.local/state"
+hi "$H" a; r1=$?
+hi "$H" b; r=$?
+ok=1
+while IFS= read -r p; do is_from "$p" b || ok=0; done < <(part_paths "$H")
+[ "$r1" = 0 ] && [ "$r" = 0 ] && [ "$ok" = 1 ] && [ -d "$H/.local/state/andon/host/parts$H/.config/herdr-app/mods/inbox/copy" ] \
+  && pass "受け入れ条件 3: 写しが無く雛形と同じ部品は、打ち直すと写しが出来て、次に雛形が変われば入れ替わる" || fail "受け入れ条件 3（同じ）: rc=$r1/$r $(cat "$tmp/out" "$tmp/err")"
+# 写しが無く雛形と違う部品は、打ち直しても中身が変わらない
+H=$tmp/rp3b
+hi "$H" a
+rm -rf "$H/.local/state"
+hi "$H" b; r=$?
+ok=1
+while IFS= read -r p; do
+  is_from "$p" a && grep -qxF "$(nocopy_line "$p")" "$tmp/out" || { ok=0; echo "  変わった: $p" >&2; }
+done < <(part_paths "$H")
+[ "$r" = 0 ] && [ "$ok" = 1 ] && [ ! -d "$H/.local/state/andon/host/backup" ] \
+  && pass "受け入れ条件 3: 写しが無く雛形と違う部品は、打ち直しても中身が変わらず、残したと 1 行ずつ出る" || fail "受け入れ条件 3（違う）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# 受け入れ条件 4（写しの無い部品）: --replace は退避して入れ替え、写しを作る
+hi "$H" b --replace; r=$?
+bk=$(backup_of)
+ok=1
+while IFS= read -r p; do
+  is_from "$p" b && diff -r "$bk$p" "$(src_of "$p" a)" >/dev/null || { ok=0; echo "  入れ替わらない: $p" >&2; }
+done < <(part_paths "$H")
+[ "$r" = 0 ] && [ "$ok" = 1 ] && [ -d "$H/.local/state/andon/host/parts$H/.config/herdr-app/mods/inbox/copy" ] \
+  && pass "受け入れ条件 4: --replace は写しの無い部品も退避して入れ替える" || fail "受け入れ条件 4（写し無し）: rc=$r 退避先=$bk $(cat "$tmp/out" "$tmp/err")"
+sandbox HOME="$tmp/rp4-bad" ANDON_IMAGE_ROOT="$tmp/img-a" bash bin/bootstrap host-install --bogus >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 1 ] && grep -q 'host-install の引数は --replace だけ' "$tmp/err" && [ ! -e "$tmp/rp4-bad" ] \
+  && pass "host-install の知らない引数は書く前に止まる" || fail "host-install --bogus: rc=$r $(cat "$tmp/err")"
+
+# 受け入れ条件 5: 別のセルの根から、控えより古い時刻の package（と時刻を持たない package）で打つと入れ替わらず、理由が 1 行で出る。
+# 同じセルの根から打つと、古い時刻の package でも入れ替わる
+mkimage new N "$cn" 1765000300
+mkimage old O "$co_" 1765000100
+mkimage notime T "$ct_"
+(cd "$tmp" && "$andon" cell init y --image example.com/andon:test --owner dev@example.com >/dev/null 2>&1) || fail "andon cell init y"
+xroot=$(pwd -P)
+H=$tmp/rp5
+hi "$H" new
+newer_line() { echo "! $1 は新しいバージョンのセル（$xroot）が置いたものなので触らない"; }
+for i in old notime; do
+  (cd "$tmp/y-cell" && hi "$H" "$i"); r=$?
+  ok=1
+  while IFS= read -r p; do
+    is_from "$p" new && grep -qxF "$(newer_line "$p")" "$tmp/out" || { ok=0; echo "  入れ替わった: $p" >&2; }
+  done < <(part_paths "$H")
+  [ "$r" = 0 ] && [ "$ok" = 1 ] \
+    && pass "受け入れ条件 5: 別のセルの根から $i の package で打つと、新しい package の部品は入れ替わらず、理由が 1 行ずつ出る" || fail "受け入れ条件 5（$i）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+done
+hi "$H" old; r=$?
+ok=1
+while IFS= read -r p; do is_from "$p" old || ok=0; done < <(part_paths "$H")
+[ "$r" = 0 ] && [ "$ok" = 1 ] && pass "受け入れ条件 5: 同じセルの根から打つと、古い時刻の package でも入れ替わる" || fail "受け入れ条件 5（同じセル）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+(cd "$tmp/y-cell" && hi "$H" new); r=$?
+ok=1
+while IFS= read -r p; do is_from "$p" new || ok=0; done < <(part_paths "$H")
+[ "$r" = 0 ] && [ "$ok" = 1 ] && pass "別のセルの根からでも、控えより新しい時刻の package なら入れ替わる" || fail "新しい package（別のセル）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# 置いたときの控え（placed）が無いか読めないなら、誰が置いたか分からないので残す（古い package で入れ替えない）。写しは残っている
+parts5=$H/.local/state/andon/host/parts
+rm "$parts5$H/.config/herdr-app/mods/inbox/placed"
+chmod 000 "$parts5$H/.config/herdr-app/mods/waiting/placed"
+: >"$parts5$H/.config/herdr-app/mods/files-plus/placed"
+hi "$H" old; r=$?
+chmod 644 "$parts5$H/.config/herdr-app/mods/waiting/placed"
+ok=1
+for m in inbox waiting files-plus; do
+  is_from "$H/.config/herdr-app/mods/$m" new \
+    && grep -qxF "! $H/.config/herdr-app/mods/$m は置いたときの控え（$parts5$H/.config/herdr-app/mods/$m/placed）が無いか読めない（誰が置いたか分からないので残した。入れ替えるなら host-install --replace）" "$tmp/out" \
+    || { ok=0; echo "  入れ替わったか理由が無い: $m" >&2; }
+done
+yroot=$(cd "$tmp/y-cell" && pwd -P)
+[ "$r" = 0 ] && [ "$ok" = 1 ] && is_from "$H/.config/herdr-app/mods/kanban-board" new \
+  && grep -qxF "! $H/.config/herdr-app/mods/kanban-board は新しいバージョンのセル（$yroot）が置いたものなので触らない" "$tmp/out" \
+  && pass "置いたときの控えが無い・読めない・空の部品は、古い package で入れ替えず、理由が 1 行ずつ出る" || fail "読めない控え: rc=$r $(cat "$tmp/out" "$tmp/err")"
+
+# 同じ手元で host-install を 2 本同時に走らせない（状態の置き場の鍵）。動いている host-install の鍵があれば待ち、待ちきれなければ書く前に止まる。
+# 落ちた host-install の鍵（pid が生きていない）は外して進む
+H=$tmp/rplock
+lock=$H/.local/state/andon/host/lock
+mkdir -p "$lock"
+sleep 60 &
+live=$!
+echo "$live" >"$lock/pid"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-a" ANDON_HOST_LOCK_WAIT=1 bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+kill "$live" 2>/dev/null
+wait "$live" 2>/dev/null
+[ "$r" = 1 ] && grep -q "別の host-install（pid $live）が動いている" "$tmp/err" && grep -qF "別の host-install（pid $live）が終わるのを待つ" "$tmp/out" \
+  && [ ! -e "$H/.config/herdr-app" ] && [ "$(cat "$lock/pid")" = "$live" ] \
+  && pass "動いている host-install の鍵があれば待ち、待ちきれなければ部品を置く前に止まって、鍵を残す" || fail "鍵（動いている）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+dead=$(bash -c 'echo $$')
+echo "$dead" >"$lock/pid"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-a" ANDON_HOST_LOCK_WAIT=1 bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && grep -qxF "! 前に落ちた host-install（pid $dead）の鍵 $lock を外す" "$tmp/out" && is_from "$H/.config/herdr-app/mods/inbox" a && [ ! -e "$lock" ] \
+  && pass "落ちた host-install の鍵は外して進み、終わったら自分の鍵を外す" || fail "鍵（落ちた）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# pid の無い鍵（鍵を取った直後に落ちた）は、生きているかを決められないので外さず、待ちきれなければ消し方を言って止まる
+mkdir -p "$lock"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_HOST_LOCK_WAIT=1 bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 1 ] && grep -q '別の host-install（pid 分からない）が動いている。.*鍵のフォルダを消す' "$tmp/err" && [ -d "$lock" ] && is_from "$H/.config/herdr-app/mods/inbox" a \
+  && pass "pid の無い鍵は外さず、待ちきれなければ部品を置く前に止まり、鍵の消し方を言う" || fail "鍵（pid 無し）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+rm -rf "$lock"
+# 落ちた回の鍵を 2 本が同時に外そうとしても、外すのは 1 本だけ。後の 1 本が落ちた pid を読んだ直後に、先の 1 本が鍵を外して取り直すと
+# （検査だけが使う差し込み口 ANDON_HOST_TEST_HOOK の lock-dead で作る）、後の 1 本はその新しい鍵を外さずに待つ
+dead=$(bash -c 'echo $$')
+mkdir -p "$lock"
+echo "$dead" >"$lock/pid"
+sleep 60 &
+live=$!
+cat >"$tmp/steal-hook" <<SH
+#!/bin/bash
+if [ "\$1" = lock-dead ]; then rm -rf "$lock"; mkdir "$lock"; echo "$live" >"$lock/pid"; fi
+exit 0
+SH
+chmod 755 "$tmp/steal-hook"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_HOST_LOCK_WAIT=1 ANDON_HOST_TEST_HOOK="$tmp/steal-hook" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+lp=$(cat "$lock/pid" 2>/dev/null)
+kill "$live" 2>/dev/null
+wait "$live" 2>/dev/null
+[ "$r" = 1 ] && [ "$lp" = "$live" ] && grep -q "別の host-install（pid $live）が動いている" "$tmp/err" && ! grep -q '前に落ちた host-install' "$tmp/out" \
+  && grep -qxF "別の host-install（pid $live）が終わるのを待つ（鍵 $lock）" "$tmp/out" && [ ! -e "$lock/stealing" ] && is_from "$H/.config/herdr-app/mods/inbox" a \
+  && pass "落ちた回の鍵を外す間に別の 1 本が鍵を取り直すと、その新しい鍵は外さずに待ち、部品を置く前に止まる" || fail "鍵（外す取り合い）: rc=$r pid=$lp 鍵の中=$(ls -A "$lock" | tr '\n' ' ') $(cat "$tmp/out" "$tmp/err")"
+rm -rf "$lock"
+# 鍵を外す途中で落ちた回（落ちた pid の鍵の中に stealing が残る）は、ほかの回が外さず、待ちきれなければ鍵の消し方を言って止まる
+mkdir -p "$lock/stealing"
+echo "$dead" >"$lock/pid"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_HOST_LOCK_WAIT=1 bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 1 ] && [ "$(cat "$lock/pid")" = "$dead" ] && [ -d "$lock/stealing" ] && grep -q "別の host-install（pid $dead）が動いている。.*鍵のフォルダを消す" "$tmp/err" \
+  && ! grep -q '前に落ちた host-install' "$tmp/out" && is_from "$H/.config/herdr-app/mods/inbox" a \
+  && pass "鍵を外す途中で落ちた回の鍵は、ほかの回が外さず、部品を置く前に止まって鍵の消し方を言う" || fail "鍵（外す途中で落ちた）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+rm -rf "$lock"
+
+# 受け入れ条件 6: ある mod で落ちる偽の herdr-app を置いて打つと、その mod は入れ替える前の中身に戻り、理由が 1 行出て、ほかの mod は入れ替わる
+mkdir -p "$tmp/hpath"
+cat >"$tmp/hpath/herdr-app" <<'SH'
+#!/bin/bash
+printf '%s\n' "$*" >>"$HERDR_APP_LOG"
+case "$1 $2" in
+  "check "*/mods/inbox) echo "inbox: main.js が読めない"; exit 1 ;;
+esac
+exit 0
+SH
+chmod 755 "$tmp/hpath/herdr-app"
+H=$tmp/rp6
+hi "$H" a
+: >"$tmp/herdr-app.log"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" PATH="$tmp/path:$tmp/hpath" HERDR_APP_LOG="$tmp/herdr-app.log" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && is_from "$H/.config/herdr-app/mods/inbox" a && is_from "$H/.config/herdr-app/mods/kanban-board" b && is_from "$H/.config/herdr-app/mods/waiting" b \
+  && grep -qxF "! $H/.config/herdr-app/mods/inbox は herdr-app check で落ちたので、入れ替える前のものに戻した: inbox: main.js が読めない" "$tmp/out" \
+  && grep -qxF "check $H/.config/herdr-app/mods/kanban-board" "$tmp/herdr-app.log" && [ "$(grep -c '^check ' "$tmp/herdr-app.log")" = 6 ] \
+  && [ "$(ls -A "$H/.config/herdr-app")" = "$(printf 'layouts\nmods')" ] && ! grep -q 'herdr-app check <mod>' "$tmp/out" \
+  && pass "受け入れ条件 6: herdr-app check で落ちた mod は入れ替える前の中身に戻り、理由が 1 行出て、ほかの mod は入れ替わる" || fail "受け入れ条件 6: rc=$r $(cat "$tmp/out" "$tmp/err" "$tmp/herdr-app.log")"
+# 戻した mod は次も入れ替えを試す（写しは入れ替える前のまま）
+: >"$tmp/herdr-app.log"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" PATH="$tmp/path:$tmp/hpath" HERDR_APP_LOG="$tmp/herdr-app.log" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && grep -qxF "check $H/.config/herdr-app/mods/inbox" "$tmp/herdr-app.log" && is_from "$H/.config/herdr-app/mods/inbox" a \
+  && pass "herdr-app check で戻した mod は、手が入ったと読まず、次に打つと入れ替えを試し直す" || fail "戻した mod の次の回: rc=$r $(cat "$tmp/out" "$tmp/herdr-app.log")"
+
+# 名前の付け替えの間で落ちた回（前のものを作業のフォルダへ移した直後・新しいものを置いた直後・herdr-app check で戻す途中）のあと、
+# 次の回は置き先を欠かさず、前のものを置き先か退避先に残し、作業のフォルダを残さない。落ちる所は、検査だけが使う差し込み口
+# ANDON_HOST_TEST_HOOK で作る（その所で host-install を kill -9 する。終わりの trap は走らない）
+cat >"$tmp/crash-hook" <<'SH'
+#!/bin/bash
+case "$1 $2" in
+  "$CRASH_AT $CRASH_TO") kill -9 "$PPID" ;;
+esac
+exit 0
+SH
+chmod 755 "$tmp/crash-hook"
+# crash <HOME> <image の名前> <落ちる所> <置き先> [PATH に足すフォルダ]
+crash() {
+  sandbox HOME="$1" ANDON_IMAGE_ROOT="$tmp/img-$2" STREAMDECK_PLUGINS="$1/deck" PATH="$tmp/path${5:+:$5}" HERDR_APP_LOG="$tmp/herdr-app.log" \
+    ANDON_HOST_TEST_HOOK="$tmp/crash-hook" CRASH_AT="$3" CRASH_TO="$4" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"
+}
+# staging <フォルダ>: 残っている作業のフォルダを 1 行ずつ出す
+staging() {
+  local d
+  for d in "$1"/.andon-host.*; do
+    if [ -d "$d" ]; then echo "$d"; fi
+  done
+}
+H=$tmp/rpcrash1 m=$tmp/rpcrash1/.config/herdr-app/mods/inbox
+hi "$H" a
+crash "$H" b swap "$m"; r1=$?
+left=$(staging "$H/.config/herdr-app")
+if [ "$r1" = 137 ] && [ ! -e "$m" ] && [ -n "$left" ] && diff -r "$left/old" "$(src_of "$m" a)" >/dev/null 2>&1; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+hi "$H" b; r=$?
+bk=$(backup_of)
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" b && [ -n "$bk" ] && diff -r "$bk$m" "$(src_of "$m" a)" >/dev/null \
+  && grep -qxF "! 前の回が途中で落ちた $m を、入れ替える前のものに戻した" "$tmp/out" && grep -qxF "$(swap_line "$m")" "$tmp/out" \
+  && [ -z "$(staging "$H/.config/herdr-app")" ] \
+  && pass "前のものを脇へ移した直後に落ちた回のあと、次の回は前のものを置き先に戻してから入れ替え、前のものは退避先に残る" || fail "付け替えの間（脇へ移した直後）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+H=$tmp/rpcrash2 m=$tmp/rpcrash2/.config/herdr-app/mods/inbox
+hi "$H" a
+crash "$H" b swapped "$m"; r1=$?
+left=$(staging "$H/.config/herdr-app")
+if [ "$r1" = 137 ] && is_from "$m" b && [ -n "$left" ] && diff -r "$left/old" "$(src_of "$m" a)" >/dev/null 2>&1; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+hi "$H" b; r=$?
+bk=$(backup_of)
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" b && [ -n "$bk" ] && diff -r "$bk$m" "$(src_of "$m" a)" >/dev/null \
+  && grep -qxF "! 前の回が途中で落ちた $m の前のものを、退避先へ移した" "$tmp/out" && grep -qxF "= $m" "$tmp/out" \
+  && [ -z "$(staging "$H/.config/herdr-app")" ] \
+  && pass "新しいものを置いた直後に落ちた回のあと、次の回は前のものを退避先へ移し、置いたものは同じと読む" || fail "付け替えの間（置いた直後）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+H=$tmp/rpcrash3 m=$tmp/rpcrash3/.config/herdr-app/mods/inbox
+hi "$H" a
+crash "$H" b revert "$m" "$tmp/hpath"; r1=$?
+left=$(staging "$H/.config/herdr-app")
+if [ "$r1" = 137 ] && [ ! -e "$m" ] && [ -n "$left" ] && diff -r "$left/old" "$(src_of "$m" a)" >/dev/null 2>&1; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" STREAMDECK_PLUGINS="$H/deck" PATH="$tmp/path:$tmp/hpath" HERDR_APP_LOG="$tmp/herdr-app.log" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" a \
+  && grep -qxF "! 前の回が途中で落ちた $m を、入れ替える前のものに戻した" "$tmp/out" \
+  && grep -qxF "! $m は herdr-app check で落ちたので、入れ替える前のものに戻した: inbox: main.js が読めない" "$tmp/out" \
+  && [ -z "$(staging "$H/.config/herdr-app")" ] \
+  && pass "herdr-app check で戻す途中に落ちた回のあと、次の回は前のものを置き先に戻し、入れ替えを試し直す" || fail "付け替えの間（戻す途中）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+# 単独のファイル（herdr の設定）でも、脇へ移した直後に落ちた回のあと、次の回が戻してから入れ替える
+H=$tmp/rpcrash4 m=$tmp/rpcrash4/.config/herdr/config.toml
+hi "$H" a
+crash "$H" b swap "$m"; r1=$?
+left=$(staging "$H/.config")
+if [ "$r1" = 137 ] && [ ! -e "$m" ] && [ -n "$left" ] && cmp -s "$left/old" "$(src_of "$m" a)"; then c1=ok; else c1="落ちた形が違う: rc=$r1 left=$left"; fi
+hi "$H" b; r=$?
+bk=$(backup_of)
+[ "$c1" = ok ] && [ "$r" = 0 ] && is_from "$m" b && [ -n "$bk" ] && cmp -s "$bk$m" "$(src_of "$m" a)" \
+  && grep -qxF "! 前の回が途中で落ちた $m を、入れ替える前のものに戻した" "$tmp/out" && [ -z "$(staging "$H/.config")" ] \
+  && pass "単独のファイルを脇へ移した直後に落ちた回のあとも、次の回は戻してから入れ替える" || fail "付け替えの間（ファイル）: $c1 rc=$r $(cat "$tmp/out" "$tmp/err")"
+
+# 受け入れ条件 7: 空白を含む置き場を環境変数で渡して打ったあと、環境変数無しで打ち直すと同じ置き場に置き、使う置き場が 1 行で出る。
+# WSL の印のある偽のマシンでも止まらない。セルの .env と .andon/ に別の置き場を書いても、そこへは置かない
+H=$tmp/rp7 app7="$tmp/rp7 app/herdr app" deck7="$tmp/rp7 deck/Plugins"
+mkdir -p "$tmp/rp7-wsl"
+: >"$tmp/rp7-wsl/WSLInterop"
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-a" ANDON_WSL_PROBE="$tmp/rp7-wsl" HERDR_APP_HOME="$app7" STREAMDECK_PLUGINS="$deck7" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r1=$?
+grep -qxF "App の置き場: $app7（環境変数 HERDR_APP_HOME）" "$tmp/out" && grep -qxF "Stream Deck の plugin の置き場: $deck7（環境変数 STREAMDECK_PLUGINS）" "$tmp/out" || r1="$r1 置き場の行が無い"
+printf 'HERDR_APP_HOME=%s\nSTREAMDECK_PLUGINS=%s\n' "$tmp/rp7-env-app" "$tmp/rp7-env-deck" >.env
+printf 'HERDR_APP_HOME=%s\nSTREAMDECK_PLUGINS=%s\n' "$tmp/rp7-andon-app" "$tmp/rp7-andon-deck" >.andon/places
+cp .andon/places .andon/host-install.places
+sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_WSL_PROBE="$tmp/rp7-wsl" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+places7=$H/.local/state/andon/host/cells$xroot/places
+[ "$r1" = 0 ] && [ "$r" = 0 ] && is_from "$app7/mods/inbox" b && diff -r "$deck7/andon.lamp.sdPlugin" "$tmp/img-b/opt/andon/host/streamdeck/andon.lamp.sdPlugin" >/dev/null \
+  && grep -qxF "App の置き場: $app7（控え $places7）" "$tmp/out" && grep -qxF "Stream Deck の plugin の置き場: $deck7（控え $places7）" "$tmp/out" \
+  && [ ! -e "$tmp/rp7-env-app" ] && [ ! -e "$tmp/rp7-env-deck" ] && [ ! -e "$tmp/rp7-andon-app" ] && [ ! -e "$tmp/rp7-andon-deck" ] && [ ! -e "$H/.config/herdr-app" ] \
+  && grep -qxF "HERDR_APP_HOME=$app7" "$places7" \
+  && pass "受け入れ条件 7: 環境変数で渡した空白を含む置き場を覚え、環境変数無しの WSL でも同じ置き場に置いて 1 行で出す（.env と .andon/ の置き場は使わない）" \
+  || fail "受け入れ条件 7: rc=$r1/$r $(cat "$tmp/out" "$tmp/err")"
+rm -f .env .andon/places .andon/host-install.places
+# 控えの無いセルでは、今までどおり WSL は書く前に止まる（別のセルの控えは使わない）
+(cd "$tmp/y-cell" && sandbox HOME="$H" ANDON_IMAGE_ROOT="$tmp/img-b" ANDON_WSL_PROBE="$tmp/rp7-wsl" bash bin/bootstrap host-install) >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 1 ] && grep -q HERDR_APP_HOME "$tmp/err" && [ ! -e "$H/.local/state/andon/host/cells$(cd "$tmp/y-cell" && pwd -P)" ] \
+  && pass "置き場の控えはセルごとで、控えの無いセルの WSL は書く前に止まる" || fail "別のセルの控え: rc=$r $(cat "$tmp/out" "$tmp/err")"
+
 # セルの repo のオーナーが uid 1000 でなければ、起動する前に止まって回り道を出す（down・status・host-install は止めない）
 for sub in "" up herdr sh rebuild; do
   sandbox FAKE_OWNER=1001 bash bin/bootstrap --dry-run $sub >"$tmp/out" 2>"$tmp/err"; r=$?
@@ -242,13 +598,15 @@ mkdir -p "$co/image" "$tmp/dpath"
 cp "$andon_root/image/build.sh" "$andon_root/image/Dockerfile" "$co/image/"
 git -C "$co" init -q && git -C "$co" add . && git -C "$co" -c user.name=t -c user.email=t@example.com commit -qm init
 sha=$(git -C "$co" rev-parse HEAD)
+ct=$(git -C "$co" log -1 --format=%ct HEAD) # commit の時刻。base image の version.json に焼く（ADR-0074 決めたこと 4）
 cp -P "$tmp/path/"* "$tmp/dpath/"
 for t in git env seq; do ln -s "$(command -v "$t")" "$tmp/dpath/$t"; done
-# 偽の docker: 1回の呼び出しを1行に、argv を1つずつ [ ] で囲んで記録する（空白を含む引数の境界も比べる）。git は FAKE_SHA を答え、image inspect は FAKE_REVISION を答える
+# 偽の docker: 1回の呼び出しを1行に、argv を1つずつ [ ] で囲んで記録する（空白を含む引数の境界も比べる）。git は FAKE_SHA と FAKE_CTIME を答え、image inspect は FAKE_REVISION を答える
 cat >"$tmp/dpath/docker" <<'SH'
 #!/bin/bash
 { printf '[%s]' "$@"; echo; } >>"$FAKE_DOCKER_LOG"
 case "$*" in
+  *"log -1 --format=%ct HEAD") echo "${FAKE_CTIME:-}" ;;
   *"rev-parse HEAD") echo "$FAKE_SHA" ;;
   *"compose "*" logs dev") echo '[andon boot] ready' ;;
   "history "*) # 履歴（新しい段が上）: andon-x:local は FAKE_IMAGE_HISTORY、ほか（FROM）は FAKE_FROM_HISTORY。空なら手元に無い
@@ -268,16 +626,16 @@ SH
 chmod 755 "$tmp/dpath/docker"
 log=$tmp/docker.log
 argv() { printf '[%s]' "$@"; }
-dsandbox() { : >"$log"; rm -f "$log.image"; env -i PATH="$tmp/dpath" HOME="$home" GIT_CEILING_DIRECTORIES="$GIT_CEILING_DIRECTORIES" ANDON_IMAGE_ROOT="$img" FAKE_DOCKER_LOG="$log" FAKE_SHA="$sha" "$@"; }
+dsandbox() { : >"$log"; rm -f "$log.image"; env -i PATH="$tmp/dpath" HOME="$home" GIT_CEILING_DIRECTORIES="$GIT_CEILING_DIRECTORIES" ANDON_IMAGE_ROOT="$img" FAKE_DOCKER_LOG="$log" FAKE_SHA="$sha" FAKE_CTIME="$ct" "$@"; }
 cp Dockerfile "$tmp/Dockerfile.orig"
 tag=andon:local-${sha:0:12}
 
 dsandbox bash bin/bootstrap --dry-run rebuild --from "$co" >"$tmp/out" 2>"$tmp/err"; r=$?
-[ "$r" = 0 ] && grep -qxF "+ bash $co/image/build.sh $co $tag $sha" "$tmp/out" && cmp -s Dockerfile "$tmp/Dockerfile.orig" && [ ! -s "$log" ] \
+[ "$r" = 0 ] && grep -qxF "+ bash $co/image/build.sh $co $tag $sha $ct" "$tmp/out" && cmp -s Dockerfile "$tmp/Dockerfile.orig" && [ ! -s "$log" ] \
   && pass "rebuild --from --dry-run は image/build.sh を出すだけ（FROM も docker も触らない）" || fail "rebuild --from --dry-run: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
 
 dsandbox bash bin/bootstrap rebuild --from "$co" >"$tmp/out" 2>"$tmp/err"; r=$?
-want_build=$(argv build --file "$co/image/Dockerfile" --build-arg "ANDON_REVISION=$sha" --build-arg "ANDON_VERSION=${sha:0:12}" --tag "$tag" "$co")
+want_build=$(argv build --file "$co/image/Dockerfile" --build-arg "ANDON_REVISION=$sha" --build-arg "ANDON_VERSION=${sha:0:12}" --build-arg "ANDON_COMMIT_TIME=$ct" --tag "$tag" "$co")
 mapfile -t calls <"$log"
 [ "$r" = 0 ] && [ "${calls[1]:-}" = "$want_build" ] \
   && pass "rebuild --from は image/build.sh で checkout から $tag を焼く" || fail "rebuild --from の base: rc=$r $(cat "$tmp/err" "$log")"
@@ -316,7 +674,7 @@ dsandbox FAKE_REVISION=x FAKE_IMAGE_HISTORY="$cell" bash bin/bootstrap up >"$tmp
 
 echo x >"$co/new-file"
 dsandbox bash bin/bootstrap rebuild --from "$co" >"$tmp/out" 2>&1
-grep -qF -- "$(argv --build-arg "ANDON_REVISION=$sha-dirty" --build-arg "ANDON_VERSION=${sha:0:12}-dirty" --tag "$tag-dirty" "$co")" "$log" && [ "$(head -n 1 Dockerfile)" = "FROM $tag-dirty" ] \
+grep -qF -- "$(argv --build-arg "ANDON_REVISION=$sha-dirty" --build-arg "ANDON_VERSION=${sha:0:12}-dirty" --build-arg "ANDON_COMMIT_TIME=$ct" --tag "$tag-dirty" "$co")" "$log" && [ "$(head -n 1 Dockerfile)" = "FROM $tag-dirty" ] \
   && pass "汚れた checkout は -dirty の tag で焼く" || fail "dirty: $(cat "$tmp/out" "$log")"
 rm "$co/new-file"
 
@@ -325,7 +683,9 @@ rm "$tmp/dpath/git"
 cp "$tmp/Dockerfile.orig" Dockerfile
 dsandbox bash bin/bootstrap rebuild --from "$co" >"$tmp/out" 2>&1; r=$?
 grep -qF "$(argv run --rm --network none -v "$co:/src:ro" example.com/andon:test git -c 'safe.directory=*' -C /src rev-parse HEAD)" "$log" && [ "$(head -n 1 Dockerfile)" = "FROM $tag" ] \
-  && pass "ホストに git が無ければ docker の中の git で commit を読む" || fail "git 無し: rc=$r $(cat "$tmp/out" "$log")"
+  && grep -qF "$(argv run --rm --network none -v "$co:/src:ro" example.com/andon:test git -c 'safe.directory=*' -C /src log -1 --format=%ct HEAD)" "$log" \
+  && grep -qF -- "$(argv --build-arg "ANDON_COMMIT_TIME=$ct" --tag "$tag" "$co")" "$log" \
+  && pass "ホストに git が無ければ docker の中の git で commit とその時刻を読む" || fail "git 無し: rc=$r $(cat "$tmp/out" "$log")"
 
 # checkout の path: 空白を含む・相対・git でない
 ln -s "$(command -v git)" "$tmp/dpath/git"
@@ -334,13 +694,31 @@ cp -R "$co" "$sp"
 cp "$tmp/Dockerfile.orig" Dockerfile
 dsandbox bash bin/bootstrap rebuild --from "$sp" >"$tmp/out" 2>"$tmp/err"; r=$?
 mapfile -t calls <"$log"
-[ "$r" = 0 ] && [ "${calls[1]:-}" = "$(argv build --file "$sp/image/Dockerfile" --build-arg "ANDON_REVISION=$sha" --build-arg "ANDON_VERSION=${sha:0:12}" --tag "$tag" "$sp")" ] && [ "$(head -n 1 Dockerfile)" = "FROM $tag" ] \
+[ "$r" = 0 ] && [ "${calls[1]:-}" = "$(argv build --file "$sp/image/Dockerfile" --build-arg "ANDON_REVISION=$sha" --build-arg "ANDON_VERSION=${sha:0:12}" --build-arg "ANDON_COMMIT_TIME=$ct" --tag "$tag" "$sp")" ] && [ "$(head -n 1 Dockerfile)" = "FROM $tag" ] \
   && pass "空白を含む checkout の path でも焼ける" || fail "空白の path: rc=$r $(cat "$tmp/err" "$log")"
 cp "$tmp/Dockerfile.orig" Dockerfile
 dsandbox bash bin/bootstrap rebuild --from ../co >"$tmp/out" 2>"$tmp/err"; r=$?
 mapfile -t calls <"$log"
 [ "$r" = 0 ] && [ "${calls[1]:-}" = "$want_build" ] \
   && pass "相対の checkout の path は絶対にして渡す" || fail "相対の path: rc=$r $(cat "$tmp/err" "$log")"
+# 前のバージョンの checkout（build.sh が commit の時刻を受けず、引数は 3 つまで）へも rebuild --from で戻れる（時刻を渡さない）
+old=$tmp/co-old
+mkdir -p "$old/image"
+cp "$co/image/Dockerfile" "$old/image/"
+printf '%s\n' '#!/usr/bin/env bash' '# 前のバージョンの image/build.sh <checkout> <tag> [<revision>]' '[ "$#" -ge 2 ] && [ "$#" -le 3 ] || exit 2' 'echo "old build.sh: $*"' >"$old/image/build.sh"
+git -C "$old" init -q && git -C "$old" add . && git -C "$old" -c user.name=t -c user.email=t@example.com commit -qm old
+osha=$(git -C "$old" rev-parse HEAD)
+cp "$tmp/Dockerfile.orig" Dockerfile
+dsandbox FAKE_SHA="$osha" bash bin/bootstrap rebuild --from "$old" >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && grep -qxF "old build.sh: $old andon:local-${osha:0:12} $osha" "$tmp/out" && [ "$(head -n 1 Dockerfile)" = "FROM andon:local-${osha:0:12}" ] \
+  && pass "commit の時刻を受けない前のバージョンの build.sh には時刻を渡さず、rebuild --from で焼ける" || fail "前の build.sh: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# ホストに git が無く、docker の中の git で時刻を読んだときも、前のバージョンの build.sh には渡さない
+rm "$tmp/dpath/git"
+cp "$tmp/Dockerfile.orig" Dockerfile
+dsandbox FAKE_SHA="$osha" bash bin/bootstrap rebuild --from "$old" >"$tmp/out" 2>"$tmp/err"; r=$?
+ln -s "$(command -v git)" "$tmp/dpath/git"
+[ "$r" = 0 ] && grep -qxF "old build.sh: $old andon:local-${osha:0:12} $osha" "$tmp/out" && grep -qF -- '[log][-1][--format=%ct][HEAD]' "$log" \
+  && pass "git の無いホストでも、前のバージョンの build.sh には時刻を渡さない" || fail "前の build.sh（git 無し）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
 mkdir -p "$tmp/nogit/image" && cp "$co/image/build.sh" "$co/image/Dockerfile" "$tmp/nogit/image/"
 cp "$tmp/Dockerfile.orig" Dockerfile
 dsandbox bash bin/bootstrap rebuild --from "$tmp/nogit" >"$tmp/out" 2>"$tmp/err"; r=$?
@@ -481,6 +859,23 @@ xsandbox FAKE_HAS_IMAGE=1 FAKE_IMAGE="$tmp/nobody-image" bash bin/bootstrap --he
 env -i PATH="$tmp/path" HOME="$home" bash bin/bootstrap --help >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && grep -q '本体を読めない: docker に繋がらない' "$tmp/out" \
   && pass "docker の無いホストの --help は案内を出して rc 0" || fail "docker 無しの --help: rc=$r $(cat "$tmp/out" "$tmp/err")"
+rm -rf .andon
+# 受け入れ条件 10（ADR-0074 決めたこと 6）: 部品と version.json は docker create した image から取り出す。動いているセル（compose の
+# exec・cp）からは取らないので、動いているセルの /opt/andon/host を変えても（ここでは image b の中身にしても）、置くものは image a のまま
+mkdir -p "$tmp/running/opt"
+cp -R "$tmp/img-b/opt/andon" "$tmp/running/opt/andon"
+H=$tmp/rp10
+xsandbox FAKE_HAS_IMAGE=1 FAKE_IMAGE="$tmp/img-a" FAKE_RUNNING="$tmp/running" HOME="$H" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r=$?
+ok=1
+while IFS= read -r p; do
+  case $p in */deck/*) continue ;; esac
+  is_from "$p" a || { ok=0; echo "  image の中身でない: $p" >&2; }
+done < <(part_paths "$H")
+c=$(at "$(argv create andon-x:local)")
+[ "$r" = 0 ] && [ "$ok" = 1 ] && [ -n "$c" ] && grep -qE '^\[cp\]\[fakecid:/opt/andon/host\]\[[^]]*/host\]$' "$log" && grep -qE '^\[cp\]\[fakecid:/opt/andon/version\.json\]\[' "$log" \
+  && ! grep -qE '^\[(compose|exec)\]' "$log" && grep -qxF "package の commit: $ca" .andon/host-install.txt \
+  && pass "受け入れ条件 10: host-install は部品と version.json を docker create した image から取り出し、動いているセルの /opt/andon/host を読まない" \
+  || fail "受け入れ条件 10: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
 rm -rf .andon
 
 # 受け入れ条件 12: 薄い入口の中身の控え（ハッシュ）と番号。中身が変わって控えが前のままなら落ちる（ADR-0048 決めたこと 12）

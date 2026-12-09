@@ -11,7 +11,10 @@
 #   bin/bootstrap rebuild        イメージを作り直して入れ替える（Dockerfile の FROM を上げたあと）
 #   bin/bootstrap rebuild --from <andon の checkout>
 #                                その checkout から base image（andon:local-<短い SHA>）を焼き、FROM をそれにして入れ替える
-#   bin/bootstrap host-install   ホストの道具（andon-up・ssh config・herdr の設定・App mod・Stream Deck の plugin）を置く
+#   bin/bootstrap host-install   ホストの道具（andon-up・ssh config・herdr の設定・App mod・Stream Deck の plugin）を置く。
+#                                前に置いたままの部品は新しいものに入れ替え（前のものは退避する）、手が入った部品は残す
+#   bin/bootstrap host-install --replace
+#                                手が入った部品と、置いたときの写しが無い部品も、退避して入れ替える
 #   bin/bootstrap tray-deploy    Cloudflare の tray を出す（セルの repo の tray-deploy.json を読む。Cloudflare のトークンは
 #                                この1回だけ CLOUDFLARE_API_TOKEN に渡す。セルには置かない。docs/operate.md の Cloudflare の tray の手順）
 #   bin/bootstrap --dry-run …    docker を打たずに、打つものを出す
@@ -207,17 +210,39 @@ revision() {
   echo "$rev"
 }
 
+# commit_time <andon の checkout>: HEAD の commit の時刻（UNIX 時刻の秒）。読めなければ空（image/build.sh が git で読み直すか、時刻を焼かない）。
+# image/build.sh が /opt/andon/version.json に焼き、host-install が別のセルの置いた部品と新しい古いを比べる（ADR-0074 決めたこと 4）
+commit_time() {
+  local co=$1 t=''
+  if command -v git >/dev/null 2>&1; then
+    t=$(git -C "$co" log -1 --format=%ct HEAD 2>/dev/null) || t=''
+  elif [ "$dry" = 1 ]; then
+    run docker run --rm --network none -v "$co:/src:ro" "$from" git -C /src log -1 --format=%ct HEAD >&2
+    return 0
+  else
+    t=$(docker run --rm --network none -v "$co:/src:ro" "$from" git -c safe.directory='*' -C /src log -1 --format=%ct HEAD 2>/dev/null) || t=''
+  fi
+  case "$t" in '' | *[!0-9]* | 0*) t='' ;; esac
+  printf '%s' "$t"
+}
+
 # rebuild_from <andon の checkout>: image/build.sh で base image を焼き、Dockerfile の FROM をそれにして入れ替える
 rebuild_from() {
-  local co=$1 rev tag line done=0
+  local co=$1 rev tag line done=0 ct
   [ -n "$co" ] || die "rebuild --from に andon の checkout を渡す（例: bin/bootstrap rebuild --from .ghq/github.com/<owner>/andon）"
   [ -f "$co/image/build.sh" ] || die "$co/image/build.sh が無い（andon の checkout を渡す。image/build.sh の無い古いバージョンからは焼けない）"
   co=$(cd "$co" && pwd)
   rev=$(revision "$co") || exit 1
+  ct=$(commit_time "$co")
   tag=andon:local-${rev:0:12}
   case "$rev" in *-dirty) tag=$tag-dirty ;; esac
   echo "[$project] $co（commit: $rev）から $tag を焼く"
-  run bash "$co/image/build.sh" "$co" "$tag" "$rev"
+  # 時刻を受けない前のバージョンの build.sh（引数は 3 つまで）には渡さない（rebuild --from で前のバージョンへ戻せるように）
+  if [ -n "$ct" ] && grep -q 'ANDON_COMMIT_TIME' "$co/image/build.sh"; then
+    run bash "$co/image/build.sh" "$co" "$tag" "$rev" "$ct"
+  else
+    run bash "$co/image/build.sh" "$co" "$tag" "$rev"
+  fi
   echo "[$project] Dockerfile の FROM: $from → $tag（GHCR のバージョンへ戻すなら、FROM を書き戻して bin/bootstrap rebuild）"
   if [ "$dry" = 1 ]; then
     echo "+ Dockerfile の最初の FROM を 'FROM $tag' にする"
@@ -285,61 +310,409 @@ is_wsl() {
   return 1
 }
 
-# install_streamdeck は、Stream Deck の plugin を STREAMDECK_PLUGINS に置く（場所は推測しない）。今あるものは触らない。
-install_streamdeck() {
-  local name=andon.lamp.sdPlugin plugins=${STREAMDECK_PLUGINS:-}
-  local from=$1/streamdeck/$name to part
-  if [ -z "$plugins" ]; then
-    echo "Stream Deck の plugin は置いていない: 使うなら plugin の置き場を STREAMDECK_PLUGINS に指定して打ち直す（docs/operate.md の host-install を参照）"
-    return 0
+# 手元の部品（ADR-0074 決めたこと 2〜7・9）。host-install は、前に自分で置いたままの部品を新しいものに入れ替え、
+# 手が入った部品は残す。手が入ったかは、置いたときの写し（手元の状態の置き場）と比べて見分ける。
+# 置くか・どこへ置くか・入れ替えるかの判断に、セルの中から書けるファイル（セルの repo の .andon/・.env）を読まない。
+# 状態の置き場: ${XDG_STATE_HOME:-~/.local/state}/andon/host/
+#   parts/<置き先の絶対パス>/copy    置いたときの写し（ファイルかフォルダ）
+#   parts/<置き先の絶対パス>/placed  置いたセル（cell=）・package の commit（commit=）・その時刻（time=。UNIX 時刻の秒）
+#   cells/<セルの repo の根>/places  覚えた App と plugin の置き場（1 行 1 つ。手で直してよい）
+#   backup/<打った時刻>.<6 字>/<置き先の絶対パス>  入れ替える前のもの（host-install は消さない）
+hi_replace=0 hi_lock='' hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
+hi_placed=0 hi_swapped=0 hi_same=0 hi_kept=0 hi_reverted=0
+hi_results=() hi_unchecked=()
+
+# same <a> <b>: 中身が同じか。フォルダは中の全部（隠れたものも）の名前と中身で比べる。symlink はいつも違うと読む
+same() {
+  local a=$1 b=$2 x i
+  local -a la lb
+  if [ -L "$a" ] || [ -L "$b" ]; then return 1; fi
+  if [ -f "$a" ] && [ -f "$b" ]; then
+    cmp -s "$a" "$b"
+    return
   fi
-  to=${plugins%/}/$name
-  if [ -e "$to" ] || [ -L "$to" ]; then
-    echo "! $to はすでにある（触らない）"
-  elif [ ! -d "$from" ]; then
-    echo "! このイメージに Stream Deck の plugin が無い（置かない。イメージを新しくして打ち直す）"
-  elif [ "$dry" = 1 ]; then
-    echo "+ cp -R $from $to"
-  else
-    mkdir -p "$plugins"
-    # 写している途中の形を、Stream Deck が読む名前で残さない
-    part=$(mktemp -d "${plugins%/}/.andon-lamp.XXXXXX")
-    # 移す先は親のフォルダで言う（$to を名指すと、その間に出来ていたフォルダの中へ入ってしまう）
-    if ! { cp -R "$from" "$part/" && mv "$part/$name" "${plugins%/}/"; }; then
-      rm -rf "$part"
-      die "$to に置けなかった"
-    fi
-    rm -rf "$part"
-    echo "+ $to"
+  if [ ! -d "$a" ] || [ ! -d "$b" ]; then return 1; fi
+  la=() lb=()
+  for x in "$a"/* "$a"/.*; do
+    case ${x##*/} in . | ..) continue ;; esac
+    if [ -e "$x" ] || [ -L "$x" ]; then la+=("${x##*/}"); fi
+  done
+  for x in "$b"/* "$b"/.*; do
+    case ${x##*/} in . | ..) continue ;; esac
+    if [ -e "$x" ] || [ -L "$x" ]; then lb+=("${x##*/}"); fi
+  done
+  [ "${#la[@]}" = "${#lb[@]}" ] || return 1
+  for ((i = 0; i < ${#la[@]}; i++)); do
+    [ "${la[$i]}" = "${lb[$i]}" ] || return 1
+    same "$a/${la[$i]}" "$b/${la[$i]}" || return 1
+  done
+  return 0
+}
+
+# newer <控えの placed>: 控えの部品を、この package で入れ替えてよいか（0 はよい、1 は新しいバージョンのセルが置いた、
+# 2 は控えが無いか読めない）。同じセルが置いたものは新しい古いによらずよい。別のセルが置いたものは、この package の
+# commit の時刻が控えより新しいときだけ。時刻の無いものはいちばん古いと読む。控えを読めないときは、誰が置いたか分からないので入れ替えない
+newer() {
+  local line cell='' t=''
+  if [ ! -f "$1" ] || [ ! -r "$1" ]; then return 2; fi
+  # 読む途中で落ちたら（読めない）、読めた所までで決めない
+  if ! { while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      cell=*) cell=${line#cell=} ;;
+      time=*) t=${line#time=} ;;
+    esac
+  done <"$1"; } 2>/dev/null; then
+    return 2
+  fi
+  if [ -z "$cell" ]; then return 2; fi
+  hi_who=$cell
+  if [ -n "$cell" ] && [ "$cell" = "$hi_cell" ]; then return 0; fi
+  case "$t" in '' | *[!0-9]*) t=-1 ;; esac
+  if [ -z "$hi_time" ]; then return 1; fi
+  [ "$hi_time" -gt "$t" ]
+}
+
+# result <結果> <置き先> [<理由>]: 結果の写し（.andon/host-install.txt）の行に足して数える
+result() {
+  hi_results+=("$1 $2${3:+（$3）}")
+  case $1 in
+    置いた) hi_placed=$((hi_placed + 1)) ;;
+    入れ替えた) hi_swapped=$((hi_swapped + 1)) ;;
+    同じ) hi_same=$((hi_same + 1)) ;;
+    残した) hi_kept=$((hi_kept + 1)) ;;
+    戻した) hi_reverted=$((hi_reverted + 1)) ;;
+  esac
+}
+
+# keep <置き先> <理由>: 触らずに残したと 1 行出す
+keep() {
+  echo "! $1 は$2"
+  result 残した "$1" "$2"
+}
+
+# remember <新しい中身> <置き先>: 置いたときの写しと、置いたセル・package の commit とその時刻を控える
+remember() {
+  local rec=$hi_state/parts$2
+  # 控え（placed）を先に、写しを後に書く。途中で落ちても、写しが無い（次は残す）か古い写しと違う（次は残す）の安全な側に倒れる
+  if ! { mkdir -p "$rec" && rm -rf "$rec/copy" &&
+    printf 'cell=%s\ncommit=%s\ntime=%s\n' "$hi_cell" "$hi_commit" "$hi_time" >"$rec/placed.new" && mv "$rec/placed.new" "$rec/placed" &&
+    rm -rf "$rec/copy.new" && cp -R "$1" "$rec/copy.new" && mv "$rec/copy.new" "$rec/copy"; }; then
+    echo "! $2 の写しを $rec に残せなかった（次に打つとき、手が入ったか分からないので残す）"
   fi
 }
 
-# host_install は、イメージの /opt/andon/host/ からホストの置き場へ写す。今あるファイルは上書きしない。
-host_install() {
-  local app_home
-  if [ -n "${HERDR_APP_HOME:-}" ]; then
-    app_home=$HERDR_APP_HOME
-  elif is_wsl; then
-    die 'WSL では App の置き場を HERDR_APP_HOME に指定する（Windows の App なら Windows 側の設定フォルダを wslpath で変換する。docs/operate.md の host-install を参照）'
-  else
-    app_home=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app
+# backup_dir: 打った回の退避先（初めて退避するときに作る）
+backup_dir() {
+  if [ -z "$hi_backup" ]; then
+    mkdir -p "$hi_state/backup" || return 1
+    hi_backup=$(mktemp -d "$hi_state/backup/$(date -u +%Y%m%dT%H%M%SZ).XXXXXX") || { hi_backup=''; return 1; }
   fi
-  case "${STREAMDECK_PLUGINS:-}" in
+}
+
+# hi_hook <所> [<値>…]: 検査だけが使う差し込み口。ANDON_HOST_TEST_HOOK があれば、決めた所でその command を打つ
+# （tests/andon-init.sh が、鍵を外す取り合いと、名前の付け替えの間で落ちた回を作る）。ふだんは何もしない
+hi_hook() {
+  if [ -n "${ANDON_HOST_TEST_HOOK:-}" ]; then "$ANDON_HOST_TEST_HOOK" "$@" || true; fi
+}
+
+# recover <置き先>: 前の回が名前の付け替えの間で落ちて残した作業のフォルダ（置き先の親の親の .andon-host.*。中の to に置き先を書く）を片付ける。
+# 前のもの（old）が残っていれば、置き先が無いなら置き先へ戻し、在るなら退避先へ移す。置き先を欠いたまま次の回へ進まない
+recover() {
+  local to=$1 gp st m
+  gp=${to%/*}
+  gp=${gp%/*}
+  gp=${gp:-/}
+  for st in "$gp"/.andon-host.*; do
+    if [ ! -d "$st" ] || [ -L "$st" ] || [ ! -f "$st/to" ]; then continue; fi
+    m=''
+    IFS= read -r m <"$st/to" || true
+    if [ "$m" != "$to" ]; then continue; fi
+    if [ -e "$st/old" ] || [ -L "$st/old" ]; then
+      if [ ! -e "$to" ] && [ ! -L "$to" ]; then
+        if ! mv "$st/old" "$to"; then
+          echo "! 前の回が途中で落ちた $to を戻せなかった（入れ替える前のものは $st/old にある）"
+          continue
+        fi
+        echo "! 前の回が途中で落ちた $to を、入れ替える前のものに戻した"
+      else
+        if ! { backup_dir && mkdir -p "$hi_backup${to%/*}" && mv "$st/old" "$hi_backup$to"; }; then
+          echo "! 前の回が途中で落ちた $to の前のものを退避先へ移せなかった（$st/old に残した）"
+          continue
+        fi
+        echo "! 前の回が途中で落ちた $to の前のものを、退避先へ移した"
+      fi
+    fi
+    rm -rf "$st"
+  done
+}
+
+# put <新しい中身> <置き先（絶対パス）> <種類> [<mode>]
+# 種類は file（mode で置く）・mod（App の mod。入れ替えたら herdr-app check）・plugin（Stream Deck の plugin）。
+# 無ければ置く。あれば、同じなら控えるだけ。違えば、置いたままで（写しと同じで）入れ替えてよいものか、--replace なら入れ替える
+put() {
+  local new=$1 to=$2 kind=$3 mode=${4:-644}
+  local rec=$hi_state/parts$2 p=${2%/*} base=${2##*/} gp st out
+  if [ "$dry" = 0 ]; then recover "$to"; fi
+  if [ ! -e "$to" ] && [ ! -L "$to" ]; then
+    if [ "$dry" = 1 ]; then
+      if [ "$kind" = file ]; then echo "+ install -m $mode $to"; else echo "+ cp -R $new $to"; fi
+      return 0
+    fi
+  elif same "$to" "$new"; then
+    echo "= $to"
+    result 同じ "$to"
+    # 写しが無いか古ければ、今の中身を写しにする（次に雛形が変われば入れ替わる。ADR-0074 決めたこと 3）
+    if [ "$dry" = 0 ] && ! same "$rec/copy" "$new"; then remember "$new" "$to"; fi
+    return 0
+  elif [ "$hi_replace" = 0 ]; then
+    if [ ! -e "$rec/copy" ] && [ ! -L "$rec/copy" ]; then
+      keep "$to" "置いたときの写しが無く、雛形と違う（手が入ったか分からないので残した。入れ替えるなら host-install --replace）"
+      return 0
+    fi
+    if ! same "$to" "$rec/copy"; then
+      keep "$to" "置いてから手が入っている（残した。入れ替えるなら host-install --replace）"
+      return 0
+    fi
+    if newer "$rec/placed"; then
+      :
+    elif [ "$?" = 1 ]; then
+      keep "$to" "新しいバージョンのセル（$hi_who）が置いたものなので触らない"
+      return 0
+    else
+      keep "$to" "置いたときの控え（$rec/placed）が無いか読めない（誰が置いたか分からないので残した。入れ替えるなら host-install --replace）"
+      return 0
+    fi
+  fi
+  if [ "$dry" = 1 ]; then
+    echo "~ $to（入れ替える。前のものは退避する）"
+    return 0
+  fi
+  # 新しいものは置き場の外（置き先の親の親。mods/ と Plugins/ の中でなく、同じファイルシステムの上）で作り終えてから入れ替える
+  gp=${p%/*}
+  gp=${gp:-/}
+  # 作業のフォルダには置き先を書いておく（付け替えの間で落ちたら、次の回の recover がこれで見つけて片付ける）
+  if ! mkdir -p "$p" || ! st=$(mktemp -d "$gp/.andon-host.XXXXXX") || ! { printf '%s\n' "$to" >"$st/to"; } 2>/dev/null; then
+    if [ -n "${st:-}" ]; then rm -rf "$st"; fi
+    echo "! $to を置けなかった（$gp に作業のフォルダを作れない）"
+    result 残した "$to" "作業のフォルダを作れない"
+    return 0
+  fi
+  mkdir "$st/new"
+  if [ "$kind" = file ]; then
+    out=$(install -m "$mode" "$new" "$st/new/$base" 2>&1) || out="! $out"
+  else
+    out=$(cp -R "$new" "$st/new/$base" 2>&1) || out="! $out"
+  fi
+  case $out in
+    '!'*)
+      rm -rf "$st"
+      echo "! $to を置けなかった（新しいものを作れない: ${out#! }）"
+      result 残した "$to" "新しいものを作れない"
+      return 0
+      ;;
+  esac
+  if [ -e "$to" ] || [ -L "$to" ]; then
+    # 今あるものを脇へ移す（同じファイルシステムの中の名前の付け替え。動かせなければ何も変えない）
+    if ! mv "$to" "$st/old" 2>/dev/null; then
+      rm -rf "$st"
+      if [ "$kind" = plugin ]; then
+        keep "$to" "動かせない（Stream Deck を終えてから打ち直す）"
+      else
+        keep "$to" "動かせない（使っているアプリを終えてから打ち直す）"
+      fi
+      return 0
+    fi
+    hi_hook swap "$to"
+  fi
+  # 移す先は親のフォルダで言う（$to を名指すと、その間に出来ていたフォルダの中へ入ってしまう）
+  if ! mv "$st/new/$base" "$p/"; then
+    if [ -e "$st/old" ] || [ -L "$st/old" ]; then
+      if ! mv "$st/old" "$to"; then
+        echo "! $to を置けず、前のものも戻せなかった（前のものは $st/old にある）"
+        result 残した "$to" "置けず、前のものは $st/old"
+        return 0
+      fi
+    fi
+    rm -rf "$st"
+    echo "! $to を置けなかった（前のものに戻した）"
+    result 残した "$to" "置けなかった"
+    return 0
+  fi
+  if [ ! -e "$st/old" ] && [ ! -L "$st/old" ]; then
+    rm -rf "$st"
+    remember "$new" "$to"
+    echo "+ $to"
+    result 置いた "$to"
+    return 0
+  fi
+  hi_hook swapped "$to"
+  # 入れ替えた mod は herdr-app check で確かめ、落ちたら入れ替える前のものに戻す（ADR-0074 決めたこと 4）
+  if [ "$kind" = mod ]; then
+    if command -v herdr-app >/dev/null 2>&1; then
+      if ! out=$(herdr-app check "$to" 2>&1); then
+        out=$(printf '%s\n' "$out" | sed -n '/[^[:space:]]/{p;q;}')
+        if ! { mv "$to" "$st/bad" && hi_hook revert "$to" && mv "$st/old" "$to"; }; then
+          echo "! $to を戻せなかった（入れ替える前のものは $st/old にある）"
+          result 戻した "$to" "herdr-app check で落ちたが、戻せなかった（前のものは $st/old）"
+          return 0
+        fi
+        rm -rf "$st"
+        echo "! $to は herdr-app check で落ちたので、入れ替える前のものに戻した: ${out:-理由は出なかった}"
+        result 戻した "$to" "herdr-app check で落ちた: ${out:-理由は出なかった}"
+        return 0
+      fi
+    else
+      hi_unchecked+=("$to")
+    fi
+  fi
+  if backup_dir && mkdir -p "$hi_backup${to%/*}" && mv "$st/old" "$hi_backup$to"; then
+    rm -rf "$st"
+  else
+    echo "! $to の前のものを退避先へ移せなかった（$st/old に残した）"
+  fi
+  remember "$new" "$to"
+  echo "~ $to（入れ替えた）"
+  result 入れ替えた "$to"
+}
+
+# lock_pid <鍵のフォルダ>: 鍵を持つ host-install の pid（無い・読めなければ空）
+lock_pid() {
+  local v=''
+  if [ -f "$1/pid" ]; then IFS= read -r v <"$1/pid" 2>/dev/null || v=''; fi
+  printf '%s' "$v"
+}
+
+# host_lock: 同じ手元で host-install を 2 本同時に走らせない（比べてから入れ替えるまでと、写しと控えの書き込みを 1 本ずつにする）。
+# 鍵は状態の置き場の lock フォルダ（mkdir は在れば失敗する）。中の pid が生きていなければ、落ちた回の残りとして取り直す。
+# 待つのは ANDON_HOST_LOCK_WAIT 秒（既定 600）まで
+host_lock() {
+  local lock=$hi_state/lock waited=0 limit=${ANDON_HOST_LOCK_WAIT:-600} pid
+  case "$limit" in '' | *[!0-9]*) limit=600 ;; esac
+  mkdir -p "$hi_state" || die "状態の置き場 $hi_state を作れない"
+  while ! mkdir "$lock" 2>/dev/null; do
+    pid=$(lock_pid "$lock")
+    case "$pid" in
+      '' | *[!0-9]*) ;;
+      *)
+        if ! kill -0 "$pid" 2>/dev/null; then
+          hi_hook lock-dead "$pid"
+          # 外すのは 1 本だけにする。鍵のフォルダの中に stealing を作れた 1 本が pid を読み直し、まだ同じ落ちた pid のときだけ、
+          # 鍵のフォルダを脇へ移して消す。読んだあとに別の 1 本が鍵を取り直していれば、その鍵の中に作った stealing を消して待つ
+          if mkdir "$lock/stealing" 2>/dev/null; then
+            if [ "$(lock_pid "$lock")" = "$pid" ] && mv "$lock" "$hi_state/lock.gone.$$" 2>/dev/null; then
+              echo "! 前に落ちた host-install（pid $pid）の鍵 $lock を外す"
+              rm -rf "$hi_state/lock.gone.$$"
+              continue
+            fi
+            rm -rf "$lock/stealing"
+          fi
+          pid=$(lock_pid "$lock")
+        fi
+        ;;
+    esac
+    if [ "$waited" -ge "$limit" ]; then
+      die "別の host-install（pid ${pid:-分からない}）が動いている。終わってから打ち直す（鍵 $lock。その host-install がもう無いなら、鍵のフォルダを消す）"
+    fi
+    if [ "$waited" = 0 ]; then echo "別の host-install（pid ${pid:-分からない}）が終わるのを待つ（鍵 $lock）"; fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "$$" >"$lock/pid"
+  hi_lock=$lock
+}
+
+# recorded <鍵>: このセルの覚えた置き場（cells/<根>/places の 鍵=値 の最後の行）。無ければ空
+recorded() {
+  local line v=''
+  if [ -f "$hi_state/cells$hi_cell/places" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      case $line in "$1="*) v=${line#"$1="} ;; esac
+    done <"$hi_state/cells$hi_cell/places"
+  fi
+  printf '%s' "$v"
+}
+
+# write_result: 結果の写しをセルの repo の .andon/host-install.txt に書く（ADR-0074 決めたこと 9）。
+# セルの中の役が読むためのもので、host-install はこのファイルを読まない
+write_result() {
+  local part
+  if ! { mkdir -p .andon && part=$(mktemp .andon/host-install.txt.XXXXXX); }; then
+    echo "! 結果の写しを .andon/host-install.txt に書けなかった"
+    return 0
+  fi
+  if {
+    echo "# bin/bootstrap host-install の結果（打つたびに書き換える。セルの中の役が読む。host-install はこのファイルを読まない）"
+    echo "時刻: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "package の commit: ${hi_commit:-分からない}"
+    echo "rebuild から: いいえ"
+    echo "数: 置いた $hi_placed、入れ替えた $hi_swapped、同じ $hi_same、残した $hi_kept、戻した $hi_reverted"
+    if [ "${#hi_results[@]}" -gt 0 ]; then printf '%s\n' "${hi_results[@]}"; fi
+  } >"$part" && mv "$part" .andon/host-install.txt; then
+    return 0
+  fi
+  rm -f "$part"
+  echo "! 結果の写しを .andon/host-install.txt に書けなかった"
+}
+
+# host_install [--replace]: イメージの /opt/andon/host/ から手元の置き場へ置く
+host_install() {
+  local app_home app_from deck deck_from vjson=''
+  case "${1:-}" in
+    '') ;;
+    --replace) hi_replace=1 ;;
+    *) die "host-install の引数は --replace だけ（いま: '$1'）" ;;
+  esac
+  case "${XDG_STATE_HOME:-}" in
+    /*) hi_state=$XDG_STATE_HOME/andon/host ;;
+    *) hi_state=$HOME/.local/state/andon/host ;;
+  esac
+  hi_cell=$(pwd -P)
+  # 置き場は、環境変数があればそれ、無ければこのセルの控え（ADR-0074 決めたこと 7）。セルの .env と .andon/ は読まない
+  if [ -n "${HERDR_APP_HOME:-}" ]; then
+    app_home=$HERDR_APP_HOME app_from='環境変数 HERDR_APP_HOME'
+  elif app_home=$(recorded HERDR_APP_HOME) && [ -n "$app_home" ]; then
+    app_from="控え $hi_state/cells$hi_cell/places"
+  elif is_wsl; then
+    die 'WSL では App の置き場を HERDR_APP_HOME に指定する（Windows の App なら Windows 側の設定フォルダを wslpath で変換する。一度渡せば覚える。docs/operate.md の host-install を参照）'
+  else
+    app_home=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app app_from=既定
+  fi
+  if [ -n "${STREAMDECK_PLUGINS:-}" ]; then
+    deck=$STREAMDECK_PLUGINS deck_from='環境変数 STREAMDECK_PLUGINS'
+  else
+    deck=$(recorded STREAMDECK_PLUGINS)
+    deck_from="控え $hi_state/cells$hi_cell/places"
+  fi
+  case "$deck" in
     '' | /*) ;;
-    *) die "STREAMDECK_PLUGINS は絶対パスで指定する（Windows のパスは wslpath で変換する。docs/operate.md の host-install を参照）" ;;
+    *) die "STREAMDECK_PLUGINS は絶対パスで指定する（いま: '$deck'。$deck_from。Windows のパスは wslpath で変換する。docs/operate.md の host-install を参照）" ;;
   esac
   local bin=${ANDON_HOST_BIN:-$HOME/.local/bin}
   local src
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'rm -rf "$tmp"; if [ -n "$hi_lock" ]; then rm -rf "$hi_lock"; fi' EXIT
   if [ -n "${ANDON_IMAGE_ROOT:-}" ]; then
     src=$ANDON_IMAGE_ROOT/opt/andon/host # 偽のイメージは読むだけ（--dry-run でも中身を見て比べられる）
+    vjson=$ANDON_IMAGE_ROOT/opt/andon/version.json
   elif [ "$dry" = 1 ]; then
     extract host "$tmp/host" # 打つものを出すだけ。中身が無いので、ここで終わる
     return 0
   else
-    extract host "$tmp/host"
-    src=$tmp/host
+    # 部品は image から取り出す（動いているセルの /opt/andon からは取らない。ADR-0074 決めたこと 6）
+    local cid
+    cid=$(docker create "$image")
+    if ! docker cp "$cid:/opt/andon/host" "$tmp/host" >/dev/null; then
+      docker rm "$cid" >/dev/null
+      die "$image から手元の部品（/opt/andon/host）を取り出せない"
+    fi
+    docker cp "$cid:/opt/andon/version.json" "$tmp/version.json" >/dev/null 2>&1 || true
+    docker rm "$cid" >/dev/null
+    src=$tmp/host vjson=$tmp/version.json
+  fi
+  # image の package の commit とその時刻（image/build.sh が焼く。時刻の無い package はいちばん古いと読む）
+  if [ -f "$vjson" ]; then
+    hi_commit=$(sed -n 's/^[[:space:]]*"commit":[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' "$vjson" | head -n 1)
+    hi_time=$(sed -n 's/^[[:space:]]*"commit_time":[[:space:]]*\([1-9][0-9]*\).*/\1/p' "$vjson" | head -n 1)
   fi
   local ssh_port portless_port
   ssh_port=$(dotenv SSH_PORT 2222)
@@ -347,29 +720,45 @@ host_install() {
   case "$ssh_port$portless_port" in
     *[!0-9]*) die ".env の SSH_PORT・PORTLESS_PORT は数字だけ（いま: '$ssh_port' '$portless_port'）" ;;
   esac
+  echo "App の置き場: $app_home（$app_from）"
+  if [ -n "$deck" ]; then echo "Stream Deck の plugin の置き場: $deck（$deck_from）"; fi
+  if [ "$dry" = 0 ]; then
+    host_lock
+    # このセルが使った置き場を覚える（環境変数で渡せば書き換わる）。この控えがあることが、このセルで host-install を打った印
+    local places=$hi_state/cells$hi_cell/places
+    if ! {
+      mkdir -p "${places%/*}" && {
+        echo "# bin/bootstrap host-install が覚えた置き場（セル $hi_cell）。1 行に 鍵=値 を 1 つ。手で直してよい。環境変数で渡すと書き換わる"
+        if [ "$app_from" != 既定 ]; then printf 'HERDR_APP_HOME=%s\n' "$app_home"; fi
+        if [ -n "$deck" ]; then printf 'STREAMDECK_PLUGINS=%s\n' "$deck"; fi
+      } >"$places.new" && mv "$places.new" "$places"
+    }; then
+      echo "! 置き場を $places に覚えられなかった（次も環境変数で渡す）"
+    fi
+  fi
   sed -e "s/<slug>/$slug/g" -e "s/<ssh-port>/$ssh_port/g" -e "s/<portless-port>/$portless_port/g" \
     "$src/ssh_config" >"$tmp/ssh_config" # 一時ディレクトリ（セルの repo と HOME の外）
-  place "$src/andon-up" "$bin/andon-up" 755
-  place "$src/herdr-config.toml" "$HOME/.config/herdr/config.toml" 644
-  place "$tmp/ssh_config" "$HOME/.ssh/config.d/$project.conf" 600
-  place "$src/cloud-init.yaml" .andon/cloud-init.yaml 644
-  # App の mod（名前付けの andon と、画面の mod）とレイアウト。mod はディレクトリで1つ: 不完全でも今あるものは触らない。
-  local name mod
+  case "$bin" in /*) ;; *) bin=$root/$bin ;; esac
+  put "$src/andon-up" "$bin/andon-up" file 755
+  put "$src/herdr-config.toml" "$HOME/.config/herdr/config.toml" file 644
+  put "$tmp/ssh_config" "$HOME/.ssh/config.d/$project.conf" file 600
+  put "$src/cloud-init.yaml" "$root/.andon/cloud-init.yaml" file 644
+  # App の mod（名前付けの andon と、画面の mod）とレイアウト。mod はフォルダで 1 つ（中の全部で比べる）
+  local name
   for name in andon inbox kanban-board context-header files-plus waiting; do
-    mod="$app_home/mods/$name"
-    if [ -e "$mod" ] || [ -L "$mod" ]; then
-      echo "! $mod はすでにある（触らない）"
-    elif [ "$dry" = 1 ]; then
-      echo "+ cp -R $src/$name $mod"
-    else
-      mkdir -p "${mod%/*}"
-      cp -R "$src/$name" "$mod"
-      echo "+ $mod"
-    fi
+    put "$src/$name" "$app_home/mods/$name" mod
   done
-  place "$src/layouts/andon.json" "$app_home/layouts/andon.json" 644
-  place "$src/layouts/andon.svg" "$app_home/layouts/andon.svg" 644
-  install_streamdeck "$src"
+  put "$src/layouts/andon.json" "$app_home/layouts/andon.json" file 644
+  put "$src/layouts/andon.svg" "$app_home/layouts/andon.svg" file 644
+  install_streamdeck "$src" "$deck"
+  if [ "$dry" = 1 ]; then return 0; fi
+  if [ -n "$hi_backup" ]; then echo "退避先: $hi_backup（入れ替える前のもの。host-install は消さない）"; fi
+  if [ "${#hi_unchecked[@]}" -gt 0 ]; then
+    echo "入れ替えた mod を確かめる: App のあるマシンで、次の mod ごとに herdr-app check <mod> を打つ（このマシンに herdr-app が無い）:"
+    printf '  %s\n' "${hi_unchecked[@]}"
+  fi
+  echo "置いた $hi_placed、入れ替えた $hi_swapped、同じ $hi_same、残した $hi_kept、戻した $hi_reverted"
+  write_result
   echo "App のレイアウトを andon に切り替える: App のあるマシンで herdr-app do layout.switch --name andon（keys.json・settings.json はオーナーのもの。各 mod の README の断片を足す）"
   echo "cloud-init の雛形: .andon/cloud-init.yaml（クラウドの VM にセルを立てるとき、<…> を埋めて渡す）"
   if ! grep -qs '^Include config\.d/\*' "$HOME/.ssh/config"; then
@@ -377,22 +766,19 @@ host_install() {
   fi
 }
 
-# place <元> <先> <mode>: 先が無ければ置く。あれば違いだけ知らせて触らない。
-place() {
-  if [ -e "$2" ]; then
-    if cmp -s "$1" "$2"; then
-      echo "= $2"
-    else
-      echo "! $2 はすでにあり、雛形と違う（触らない。入れ替えるなら退避してから打ち直す）"
-    fi
+# install_streamdeck <部品> <plugin の置き場>: Stream Deck の plugin を置く（場所は推測しない）
+install_streamdeck() {
+  local name=andon.lamp.sdPlugin plugins=$2
+  local from=$1/streamdeck/$name
+  if [ -z "$plugins" ]; then
+    echo "Stream Deck の plugin は置いていない: 使うなら plugin の置き場を STREAMDECK_PLUGINS に指定して打ち直す（一度渡せば覚える。docs/operate.md の host-install を参照）"
     return 0
   fi
-  if [ "$dry" = 1 ]; then
-    echo "+ install -m $3 $2"
+  if [ ! -d "$from" ]; then
+    echo "! このイメージに Stream Deck の plugin が無い（置かない。イメージを新しくして打ち直す）"
     return 0
   fi
-  install -D -m "$3" "$1" "$2"
-  echo "+ $2"
+  put "$from" "${plugins%/}/$name" plugin
 }
 
 # .env の key の値（最後の行）。無ければ既定。
@@ -448,11 +834,16 @@ case "${1:-}" in
     dc up -d --force-recreate
     ;;
   host-install)
+    [ "$#" -le 2 ] || die "host-install の引数は --replace だけ（いま: '${*:2}'）"
+    case "${2:-}" in
+      '' | --replace) ;;
+      *) die "host-install の引数は --replace だけ（いま: '$2'）" ;;
+    esac
     if [ -z "${ANDON_IMAGE_ROOT:-}" ]; then
       require_docker
       ensure_image
     fi
-    host_install
+    host_install "${2:-}"
     ;;
   # Cloudflare の tray のデプロイ（ADR-0064 決めたこと 27）。セルのコンテナではなく、使い捨てのコンテナで andon tray deploy を打つ。
   # トークンはホストの環境変数から -e で名前だけ渡す（打つものに値を出さない）。設定のファイルは読むだけで載せる
