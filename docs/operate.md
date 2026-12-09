@@ -755,8 +755,10 @@ git -C ~/src/home-cell log -1 --format='%ae' -- projects/andon/project.json gate
 
 main より遅れた PR を、マージの時に dispatcher が GitHub に取り込ませ、gate が判定し直してからマージする形（[ADR-0068](adr/0068-reserve-then-update.md)）は、既定の branch の ruleset が「base の最新」と必須の check `andon/gate` の両方を求める repo でだけ働く（同 決めたこと 4）。働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない。gate と dispatcher は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` を毎回読んで働くかを決めるので、条件表に足すキーは無い。条件表のその repo のマージの方式（`merge`）が `rebase` だと働かない。
 
+andon の repo の main の ruleset は、2026-12-08 から base の最新を求めない（オーナーが外した。必須の check は `tests`・`go`・`andon/gate` のまま。[decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)）。この形では仕組みが働かない。dispatcher は予約した遅れた PR に取り込みを打たず、GitHub は必須の 3 つが今の head で通った PR を、遅れたままでも予約のとおりにマージする。gate は古い base を差し戻す守りに戻る。
+
 - ruleset を変えるのはオーナーである。Andon は GitHub の設定を書き換えない（[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 16、ADR-0068 決めたこと 17）。
-- 2 つは、入れるときも外すときも戻すときも一緒にする（[ADR-0073](adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3）。印の行だけを外すと base の最新だけが残る。そうなると gate は古い base を差し戻す守りに戻るのに、dispatcher は遅れた PR を取り込まずにマージを打ち、GitHub に断られる。
+- 入れるときと戻すときは 2 つを一緒にする。外すときは、2 つを一緒に外すか、base の最新だけを外して印を残す（[ADR-0073](adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3 の 2026-12-08 の追記）。印の行だけを外して base の最新を残す形にはしない。そうなると gate は古い base を差し戻す守りに戻るのに、dispatcher は遅れた PR を取り込まずにマージを打ち、GitHub に断られる。
 - repo の GitHub の auto-merge は切らない。オーナーが遅れた PR のマージを予約する口に使う（ADR-0068 決めたこと 3）。
 - ruleset の越えてよい相手（Bypass list）は空のままにする（ADR-0056 決めたこと 14）。印が無くてもマージしたいとき（Andon の外の PR・Andon が止まっていて印を書けないとき）は、下の「外す」で 2 つを外し、済んだら「戻す」。
 
@@ -783,7 +785,7 @@ jq '{name,target,enforcement,conditions,bypass_actors,rules:[.rules[]|if .type==
 gh api -X PUT "repos/$repo/rulesets/$id" --input "${TMPDIR:-/tmp}/ruleset-on.json"
 ```
 
-**外す**（オーナー）: 2 つを一緒に外す。画面なら、同じ ruleset で「Require branches to be up to date before merging」の印を外し、必須の check から `andon/gate` を消して「Save changes」を押す。command なら、「入れる」の `repo=`・`id=`・控えの 3 行を打ってから次を打つ。
+**外す**（オーナー）: 2 つを一緒に外すか、base の最新だけを外す。画面なら、同じ ruleset で「Require branches to be up to date before merging」の印を外し、必須の check から `andon/gate` を消して「Save changes」を押す。command なら、「入れる」の `repo=`・`id=`・控えの 3 行を打ってから次を打つ。
 
 ```bash
 jq '{name,target,enforcement,conditions,bypass_actors,rules:[.rules[]|if .type=="required_status_checks" then .parameters.strict_required_status_checks_policy=false | .parameters.required_status_checks|=map(select(.context!="andon/gate")) else . end]}' \
@@ -791,11 +793,13 @@ jq '{name,target,enforcement,conditions,bypass_actors,rules:[.rules[]|if .type==
 gh api -X PUT "repos/$repo/rulesets/$id" --input "${TMPDIR:-/tmp}/ruleset-off.json"
 ```
 
-外す前に、オーナーの判断待ちの一覧（`andon waiting list`）で「予約済み」の PR を見る。予約が残っていると、2 つを外した時点で、必須の check（`tests`・`go`）が通っている予約の PR を GitHub がマージしうる。gate が判定し直す前に入れたくない PR は、外す前に予約を外す（`gh pr merge <n> --disable-auto`）。外したあと、dispatcher は取り込みを前提に通した判定を次の巡で gate に回し直させ、gate は古い base の守りに戻る（`internal/issue/merge.go` の `guardLost`）。
+base の最新だけを外して印を残すときは、画面なら「Require branches to be up to date before merging」の印だけを外す。command なら、上の jq の式から `| .parameters.required_status_checks|=map(select(.context!="andon/gate"))` を除いて打つ。
+
+外す前に、オーナーの判断待ちの一覧（`andon waiting list`）で「予約済み」の PR を見る。予約が残っていると、外した時点で、必須の check が通っている予約の PR を GitHub がマージしうる。2 つを外したときの必須の check は `tests`・`go`、base の最新だけを外したときは `tests`・`go`・`andon/gate` である。gate が判定し直す前に入れたくない PR は、外す前に予約を外す（`gh pr merge <n> --disable-auto`）。外したあと、dispatcher は取り込みを前提に通した判定を次の巡で gate に回し直させ、gate は古い base の守りに戻る（`internal/issue/merge.go` の `guardLost`）。
 
 **戻す**（オーナー）: 2 つを一緒に戻す。手は「入れる」と同じで、入れる前に確かめることも同じである。
 
-- **通ったら見えるもの**: 次の command で、`strict_required_status_checks_policy` が `true`（外したあとは `false`）で、必須の check に `andon/gate` が在る（外したあとは無い）。入れたあとに gate が判定した課題の記録（`issues/<id>/library/gate/<head>.json`）に `"reserve_update": true` が出る。判定の前の PR では、マージの欄が `andon/gate` を待つと出て押せない。
+- **通ったら見えるもの**: 次の command で、`strict_required_status_checks_policy` が `true`（外したあとは `false`）で、必須の check に `andon/gate` が在る（2 つを外したあとは無い。base の最新だけを外したあとは在る）。入れたあとに gate が判定した課題の記録（`issues/<id>/library/gate/<head>.json`）に `"reserve_update": true` が出る。判定の前の PR では、マージの欄が `andon/gate` を待つと出て押せない。
 
   ```bash
   gh api "repos/<owner>/<repo>/rules/branches/main" --jq '.[]|select(.type=="required_status_checks")|.parameters'
@@ -903,6 +907,6 @@ andon issue trace A-0012 --otlp >/tmp/A-0012.otlp.jsonl   # 閲覧器に読ま�
    v0.1.0 を切る前に、v0.0.x の間だけと決めた決定を見直す（[ADR-0039](adr/0039-retro-scale-with-flow.md) 決めたこと 15。skill の自動マージと、振り返りが自分自身を直せること。[ADR-0041](adr/0041-delegation-cap-out-of-command.md) 決めたこと 11。Andon を開発するセルの条件表で、`AGENTS.md`・`package/environment.md`・`package/writing.md`・テンプレート・モデルの規則と控えと対応表を B に下げた上書き。[タグを Chief of Staff が打つ決定](decisions/2026-11-22-v0-0-x-tag-by-chief-of-staff.md)。決め直すのはオーナー）。
 3. **annotated tag**: v0.0.x の間は、Andon を開発するセルの Chief of Staff が打つ（[決定](decisions/2026-11-22-v0-0-x-tag-by-chief-of-staff.md)）。v0.1.0 からの打ち手は、2 の見直しでオーナーが決める。答えを受けるまで v0.1.0 のタグは打たない。
    1. 節の PR のマージ commit が `origin/main` にあり、その commit の main の `go`・`model`・`tests` の 3 つが通ったことを確かめる（`gh run list --branch main --commit <commit の 40 桁>`）。
-   2. `git log --oneline <前のタグ>..<commit の 40 桁>` を節と突き合わせる。main の ruleset は base の最新を求めるので、節の PR はマージの前に main の先を取り込み、節を書いたあとに入った PR が混ざる。節に無い PR があればタグを打たず、節に足す PR を先に入れて、そのマージ commit で 1 からやり直す。
+   2. `git log --oneline <前のタグ>..<commit の 40 桁>` を節と突き合わせる。main の ruleset は base の最新を求めない（2026-12-08 から）ので、節の PR は base が古いままでもマージでき、節を書いたあとに入った PR が混ざる。節に無い PR があればタグを打たず、節に足す PR を先に入れて、そのマージ commit で 1 からやり直す。
    3. `git tag -a vX.Y.Z -m "vX.Y.Z: <一行>" <commit の 40 桁>` を打ち、`git push origin refs/tags/vX.Y.Z` でその名前だけを push する。既にあるタグは動かさない・消さない。
    4. tag の push で動く release の job が GHCR に image を出す（[image.md](image.md) の「CI と配布」）。job の終わりまで見て、結果をオーナーに知らせる。
