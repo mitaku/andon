@@ -153,4 +153,60 @@ grep -q "waits for $prev" "$tmp/st.err" || die "stacked_on の無い課題の断
 ok "stacked_on の無い課題は、前の課題が done でない間、review から kanban start で戻るのを今までどおり断られる"
 cd "$OLDPWD"
 
+# 9. 狙いの行（ADR-0075 決めたこと 14・受け入れ条件 1〜4）: kanban phase add / set / rm が config.yaml の phases を1行ずつ書き、
+#    phases に無い id を課題に書くことを断る
+ph=$tmp/phase
+mkdir -p "$ph"
+cd "$ph"
+"$kanban" init --prefix P >/dev/null
+cfg=kanban/config.yaml
+# phases の行を「id|title」の並びで読む（kanban phase は1行を「  - id: …」「    title: …」の2行で書く）
+rows() { sed -n '/^phases:/,/^[^ ]/{s/^  - id: //p;s/^    title: /|/p;}' "$cfg" | paste -sd ' ' | sed 's/ |/|/g; s/ /,/g'; }
+phase_of() { "$kanban" show "$1" --json | jq -r '.issue.phase // "-"'; }
+# 受け入れ条件 1: 末尾に足す。同じ id は断り、理由の1行が id を名指す
+"$kanban" phase add z "前からある行" >/dev/null
+"$kanban" phase add a "t" >/dev/null
+[ "$(rows)" = "z|前からある行,a|t" ] || die "phase add a のあと、phases の末尾が id: a・title: t でない: $(cat "$cfg")"
+before=$(cat "$cfg")
+if "$kanban" phase add a "t" >/dev/null 2>"$tmp/ph.err"; then die "同じ id の phase add が通った"; fi
+[ "$(wc -l <"$tmp/ph.err")" = 1 ] && grep -q 'phase a is already' "$tmp/ph.err" || die "同じ id の phase add の理由が、id を名指す1行でない: $(cat "$tmp/ph.err")"
+[ "$(cat "$cfg")" = "$before" ] || die "断った phase add が config.yaml を書いた"
+ok "受け入れ条件 1: kanban phase add a \"t\" が phases の末尾に id: a・title: t を足し、2回目は id を名指す1行で断る"
+# 受け入れ条件 2: title を直し、並びは変わらない。無い id は断る
+"$kanban" phase set a title="u" >/dev/null
+[ "$(rows)" = "z|前からある行,a|u" ] || die "phase set a のあと、title か並びが違う: $(cat "$cfg")"
+before=$(cat "$cfg")
+if "$kanban" phase set nope title="u" >/dev/null 2>"$tmp/ph.err"; then die "無い id の phase set が通った"; fi
+grep -q 'phase nope is not in config.yaml phases' "$tmp/ph.err" || die "無い id の phase set の理由: $(cat "$tmp/ph.err")"
+[ "$(cat "$cfg")" = "$before" ] || die "断った phase set が config.yaml を書いた"
+ok "受け入れ条件 2: kanban phase set a title=\"u\" が title を u にし、並びを変えない。無い id は断る"
+# 受け入れ条件 4: phases に無い id は add も set も断り、課題を作らず書き換えない。ある id は通り、phase= は欄を消す
+if "$kanban" add "x" --phase nope >/dev/null 2>"$tmp/ph.err"; then die "kanban add --phase nope が通った"; fi
+grep -q 'phase nope is not in config.yaml phases' "$tmp/ph.err" || die "kanban add --phase nope の理由: $(cat "$tmp/ph.err")"
+[ -z "$(ls kanban/issues)" ] || die "断った kanban add --phase nope が課題を作った: $(ls kanban/issues)"
+id=$("$kanban" add "x" --phase a)
+[ "$(phase_of "$id")" = a ] || die "kanban add --phase a が phase: a を書かない"
+before=$(cat "kanban/issues/$id/issue.yaml")
+if "$kanban" set "$id" phase=nope >/dev/null 2>"$tmp/ph.err"; then die "kanban set phase=nope が通った"; fi
+grep -q 'phase nope is not in config.yaml phases' "$tmp/ph.err" || die "kanban set phase=nope の理由: $(cat "$tmp/ph.err")"
+[ "$(cat "kanban/issues/$id/issue.yaml")" = "$before" ] || die "断った kanban set phase=nope が issue.yaml を書き換えた"
+"$kanban" set "$id" phase=z >/dev/null
+[ "$(phase_of "$id")" = z ] && grep -qx 'phase: z' "kanban/issues/$id/issue.yaml" || die "kanban set phase=z が phase: z を書かない"
+"$kanban" set "$id" phase= >/dev/null
+[ "$(phase_of "$id")" = - ] && ! grep -q '^phase:' "kanban/issues/$id/issue.yaml" || die "kanban set phase= が欄を消さない"
+ok "受け入れ条件 4: phases に無い id は kanban add --phase も kanban set phase= も断って何も書かず、ある id は通り、phase= は欄を消す"
+# 受け入れ条件 3: その id を持つ課題があれば、片付いた課題でも断り、理由の1行が課題の数を言う。無ければ通る
+"$kanban" set "$id" phase=a >/dev/null
+"$kanban" done "$id" >/dev/null
+before=$(cat "$cfg")
+if "$kanban" phase rm a >/dev/null 2>"$tmp/ph.err"; then die "片付いた課題が phase: a を持つのに phase rm a が通った"; fi
+[ "$(wc -l <"$tmp/ph.err")" = 1 ] && grep -q 'phase a is the phase of 1 issue ' "$tmp/ph.err" || die "phase rm a の理由が、課題の数を言う1行でない: $(cat "$tmp/ph.err")"
+[ "$(cat "$cfg")" = "$before" ] || die "断った phase rm が config.yaml を書いた"
+"$kanban" set "$id" phase= >/dev/null
+"$kanban" phase rm a >/dev/null || die "その id を持つ課題が無いのに phase rm a が断った"
+[ "$(rows)" = "z|前からある行" ] || die "phase rm a のあと、phases が z だけでない: $(cat "$cfg")"
+"$kanban" lint >/dev/null || die "phase の口で書いた kanban を lint が受けない"
+ok "受け入れ条件 3: kanban phase rm a は phase: a の片付いた課題があると課題の数を言う1行で断り、無ければ行を消す"
+cd "$OLDPWD"
+
 echo "kanban: $pass ok"

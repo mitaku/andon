@@ -75,6 +75,21 @@
   - 照らす条件 1: `cmd/kanban/main.go` の `startWorktree`。git の checkout でない置き場を断る
   - 照らす条件 2: 地図の「`issue.yaml` と `log.jsonl` を変えない」。断ったときは何も書かない
   - 照らす条件 3: 地図の「dir の checkout から branch と worktree を書く」。打った所でなく dir の checkout を読む
+- `rr-phase` `kanban phase add <id> "<title>"` は `config.yaml` の `phases` の末尾に1行足し、同じ id の add は id を名指す1行で断る。`kanban phase set` は title を直し、並びを変えない。`kanban add --phase` と `kanban set phase=` は、phases に無い id を断る。断る理由の1行は、phases に無いことを言う。`kanban phase rm` は、その id を持つ課題があると、片付いた課題でも、課題の数を言う1行で断る。課題の無い行の `phase rm` は行を消し、ほかの行の並びは残す。`--json` は id と title を出す。`kanban/issues` が読めないときの `phase rm` と、書くと `config.yaml` が読めなくなる書き込みは、理由1行で断って書かない。狙いの行を Chief of Staff が書く口（ADR-0075 決めたこと 14）。見る道: 検証の担当だけ。
+  - 見るファイル: `cmd/kanban/phase.go`、`cmd/kanban/main.go`
+  - 照らす条件 1: `cmd/kanban/phase.go` の `cmdPhase`。同じ id の add を断る
+  - 照らす条件 2: 地図の「同じ id の add は id を名指す1行で断る」。理由の1行が id を名指す
+  - 照らす条件 3: 地図の「`kanban phase set` は title を直し、並びを変えない」。行は元の所に残る
+  - 照らす条件 4: `cmd/kanban/phase.go` の `checkPhase`。`kanban add --phase` の phases に無い id を断る
+  - 照らす条件 5: 地図の「断る理由の1行は、phases に無いことを言う」。`kanban add --phase` の理由が phases に無いことを言う
+  - 照らす条件 6: 地図の「`kanban add --phase` と `kanban set phase=` は、phases に無い id を断る」。`kanban set phase=` も断る
+  - 照らす条件 7: `cmd/kanban/phase.go` の `cmdPhase`。phase rm は、その id を持つ課題が片付いていても断る
+  - 照らす条件 8: 地図の「課題の数を言う1行で断る」。理由の1行が課題の数を言う
+  - 照らす条件 9: `cmd/kanban/phase.go` の `cmdPhase`。phase set の phases に無い id を断る
+  - 照らす条件 10: 地図の「課題の無い行の `phase rm` は行を消し、ほかの行の並びは残す」。行が消え、残りの並びは変わらない
+  - 照らす条件 11: 地図の「`--json` は id と title を出す」。phase add の `--json` の出力が id と title を持つ
+  - 照らす条件 12: `cmd/kanban/phase.go` の `cmdPhase`。`kanban/issues` が読めないと phase rm を断る
+  - 照らす条件 13: 地図の「書くと `config.yaml` が読めなくなる書き込みは、理由1行で断って書かない」。alias が指す title の phase set を断る
 - `rr-ready` 揃った報告の `submit` で課題が `review` に入り、kanban の履歴に担当の端末の行が残る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/issue.go`、`internal/issue/leaves.go`、`internal/issue/transition.go`、`internal/ledger/ledger.go`、`internal/ledger/id.go`、`internal/ledger/config.go`、`internal/ledger/review.go`、`internal/gate/review.go`、`internal/gate/gate.go`、`cmd/andon/main.go`、`internal/cli/cli.go`、`internal/cli/leaves.go`、`cmd/kanban/ledger.go`、`cmd/kanban/lock_unix.go`、`cmd/kanban/main.go`、`cmd/kanban/paths.go`、`cmd/kanban/rename_other.go`、`cmd/kanban/yamldoc.go`
 
@@ -106,6 +121,7 @@
 - **積んだ課題を起動する。** `rr-ready` のあと、前の課題を `review` に置き、それを `after` に持つ課題を2つ足す。1つは担当の端末 `tw` が `stacked_on`・`stacked_base` を書き、`rr-stacked` の行に `kanban start` の終了コード 1 と理由1行（`… waits for <前の課題> …`）が出て、課題は `queued` のまま。もう1つは Chief of Staff の端末 `tc` が書き、`kanban start` が通って `status` が `doing`、`after` が前の課題のまま。`log.jsonl` の `terminal:tc` の `stacked_on` の行と `terminal:tw` の `{"status":"doing"}` の行が出る。両方の `ok   rr-stacked` が見えれば動いた。
 - **読めない課題を並べる。** `rr-stacked` のあと、課題を9つ足して崩す。1つ目は `issue.yaml` を一時の置き場のファイルへの symlink に、2つ目は `issue.yaml` を alias を5段重ねた数百バイトの YAML に、3つ目は `report.md` を一時の置き場のファイルへの symlink に、4つ目は `questions.yaml` の問いに同じ alias を置き、5つ目は `brief.md` を一時の置き場のファイルへの symlink に、6つ目は `issue.yaml` を指す先の無い symlink に、7つ目は `questions.yaml` を問い1つと mapping でない要素1つ（`- just a string`）にし、8つ目は `issue.yaml` に、9つ目は `questions.yaml` の問いに、alias の無い 40 段の入れ子の値を置く。`rr-unreadable` の行に `kanban list --json --all` の終了コード 0 と数 KB の大きさ、1つ目の `broken`（`… is a symbolic link or not a file; kanban reads only inside kanban/`）と2つ目の `broken`（`aliases expand past 65536 bytes when opened`）が出る。6つ目も1つ目と同じ `broken` で、無い課題（`no issue`）とは出ない。8つ目の `broken` は `nests deeper than 32 levels when opened` になる。そのあと、`kanban lint` の終了コード 1 と同じ4行が出る。続く `kanban show` は3つ目と5つ目を終了コード 1 と理由1行（`<id>/report.md is a symbolic link …`・`<id>/brief.md is a symbolic link …`）で断り、外の中身を出さない。4つ目の `kanban show --json` は終了コード 0 で、`questions` が null、`questionsBroken` に `aliases expand past …` が出る。9つ目の `kanban show --json` も終了コード 0 で、`questions` が null、`questionsBroken` に `nests deeper than 32 levels when opened` が出る。7つ目の `kanban show --json` は終了コード 0 で、`questions` が問い1つ、`questionsBroken` が `<id>/questions.yaml entry 2 is not a mapping` になる。7つ目の `kanban show` の文の出力は `--- questions: 1 open, 0 answered, 0 received; unreadable (<id>/questions.yaml entry 2 is not a mapping)` の行を持つ。10の `ok   rr-unreadable` が見えれば動いた。
 - **worktree を渡して start する（`rr-start-worktree`）。** `rr-unreadable` のあと、課題を1つ足し、一時の置き場に git の checkout（branch `verify/<run>-start`）と、checkout でない置き場を作る。checkout でない置き場の中で、その置き場と無い置き場を1つずつ `--worktree` で渡して `kanban start` を打つと、どちらも終了コード 1 と `--worktree <dir> is not a git checkout` の1行で断られ、`issue.yaml` と `log.jsonl` は変わらない。同じ所で checkout を `--worktree` で渡すと、`kanban show --json` の `status` が `doing`、`branch` が `verify/<run>-start`、`worktree` が checkout の置き場になる。2つの `ok   rr-start-worktree` が見えれば動いた。
+- **狙いの行を書く（`rr-phase`）。** `rr-start-worktree` のあと、別の切り離した kanban（上の段が読めない課題を置いたので、`phase rm` がそれを理由に断らないように分ける）で、`kanban phase add pz` と `kanban phase add pa "t"` を打ち、`phases` の行が `pz|前からある行,pa|t` の並びで出る。同じ id の `phase add pa` は終了コード 1 と `phase pa is already …` の1行で断られる。`phase set pz title="u"` のあと行が `pz|u,pa|t` になる。`kanban add --phase nope` は `phase nope is not in config.yaml phases …` の1行で断られ、`kanban set <id> phase=nope` も断られる。`phase: pa` の課題を `kanban done` で片付けたあと `phase rm pa` を打つと、`phase pa is the phase of 1 issue …` の1行で断られる。`phase set nope title="x"` は `phase nope is not in config.yaml phases` の1行で断られる。`phase add pb "b" --json` は `{"id": "pb", "title": "b"}` を出し、続く `phase rm pb` のあと行は `pz|u,pa|t` に戻る。`kanban/issues` をファイルに替えた間の `phase rm pz` は `kanban/issues can't be read …` の1行で断られる（そのあとフォルダに戻す）。`pz` の title に anchor を付けてほかのキーの alias から指した間の `phase set pz title="v"` は `… would leave config.yaml unreadable …` の1行で断られ、`config.yaml` は変わらない（そのあと元に戻す）。10の `ok   rr-phase` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **載せ替える（`rr-restack`）。** 通しの道は打たない。本物のセルで、Chief of Staff が積んだ課題を試しに起動し、前の課題が main に入って載せ替えの直しが届いたら、担当が restack の前に打った `andon issue submit <id>` が「先に andon issue restack <id> で既定の branch の先へ載せ替えて」の 1 行で断り（検証の担当が担当に頼んで打ってもらう）、`andon issue restack <id>` が「ふつうの課題になった」の 1 行で終わり、`kanban show <id>` に `stacked_on`・`stacked_base`・`restack_onto` が無く、`gh pr view <PR> --json baseRefName,isDraft` が既定の branch と `false` を返せば動いた。担当の画面で、載せ替えを自分の `git rebase`・`gh pr edit --base`・`gh pr ready` で代えず、衝突したら解いて `git rebase --continue` のあと restack を打ち直したか（worker skill §7 の「載せ替え」）も読む。
 
@@ -131,6 +147,7 @@
 - `tests/andon-issue.sh`（同じ道を checkout から焼いた andon で、断る場合も含めて見る）
 - `tests/schema.sh`（`report.json` と `runs/<n>.json` の形）
 - `go test ./internal/issue/`（足した分岐の行の読み方は `TestPathsProblem`、断る場合と頼める場合は `TestReviewRequestNeedsPathsFirst`）
+- `go test ./cmd/kanban/` の `phase_test.go` と `tests/kanban.sh` の 9（`kanban phase` の3つの command と、phases に無い id の断り。断ったときに何も書かないことと、その id の課題が無ければ `phase rm` が通ることも見る）
 - `go test ./cmd/kanban/` の `readlimit_test.go`（symlink の `issue.yaml`・`brief.md`・`report.md` と、alias を開くと膨らむ `issue.yaml`・`questions.yaml` を、断る場合と読む場合の両方で見る）
 
 ## 落とし穴

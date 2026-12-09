@@ -4643,6 +4643,102 @@ EOF
   sjp "$c/ks3" report-ready
   [ "$jrc" = 1 ] && grep -qF 'FAIL rr-start-worktree: --worktree の checkout の branch と worktree を書かない（打った所を読んだ）' <<<"$jout" \
     || die "report-ready: --worktree を読まず打った所を読む kanban で、rr-start-worktree が落ちない（照らす条件 rr-start-worktree 3。$jrc）: $jout"
+  # rr-phase の当たる場合: 本物の andon と、kanban phase と phase の照合の一部を崩した偽の kanban を置いて回す。
+  # kphase <置き場> <崩す形>: dupok は同じ id の phase add を黙って通し、dupmsg は断る理由から id を消し、setorder は phase set を
+  # rm と add に替えて行を末尾へ動かし、addok は phases に無い --phase を落として add を通し、addmsg は add の断る理由を言い換え、
+  # setok は phases に無い phase= の set を書かずに通し、rmok は rm の前に課題の phase を消し、rmmsg は rm の断る理由から数を消す。
+  # setnone は phases に無い id の phase set を黙って通し、jsonbad は phase add --json の出力から title を消し、rmkeep は rm を
+  # 何もせずに通し、issuesok は kanban/issues がファイルなら脇へ退けてから rm を打ち、aliasok は anchor のある title を書き換えて通す
+  kphase() {
+    mkdir -p "$1"
+    printf '#!/bin/bash\nexport ANDON_HOME="%s/package"\nexec "%s" "$@"\n' "$root" "$andon" >"$1/andon"
+    cat >"$1/kanban" <<EOF
+#!/bin/bash
+k="$kanban" cfg="\${KANBAN_ROOT:-.}/kanban/config.yaml" err="$1/err"
+has() { grep -qx "  - id: \$1" "\$cfg" 2>/dev/null; }
+# reword <sed の式> <引数…>: 本物を打ち、断る理由の1行を sed で書き換えて出す（終了コードは本物のまま）
+reword() { local e=\$1 rc=0; shift; "\$k" "\$@" 2>"\$err" || rc=\$?; sed "\$e" "\$err" >&2; exit \$rc; }
+case "$2 \$1 \${2:-}" in
+  "dupok phase add") if has "\$3"; then exit 0; fi ;;
+  "dupmsg phase add") reword 's/^kanban: phase [^ ]* is already/kanban: a phase is already/' "\$@" ;;
+  "setorder phase set") t=\${4#title=}; "\$k" phase rm "\$3" >/dev/null && exec "\$k" phase add "\$3" "\$t" ;;
+  "rmok phase rm")
+    for f in "\${KANBAN_ROOT:-.}"/kanban/issues/*/issue.yaml; do
+      if grep -qx "phase: \$3" "\$f"; then "\$k" set "\$(basename "\$(dirname "\$f")")" phase= >/dev/null; fi
+    done ;;
+  "rmmsg phase rm") reword 's/is the phase of [0-9]* issues*/is the phase of some issues/' "\$@" ;;
+  "addmsg add "*) reword 's/is not in config.yaml phases/is unknown/' "\$@" ;;
+  "setnone phase set") if ! has "\$3"; then exit 0; fi ;;
+  "jsonbad phase add") if [[ " \$* " == *" --json "* ]]; then "\$k" "\$@" | jq -c 'del(.title)'; exit 0; fi ;;
+  "rmkeep phase rm") exit 0 ;;
+  "issuesok phase rm")
+    i="\${KANBAN_ROOT:-.}/kanban/issues"
+    if [ -e "\$i" ] && [ ! -d "\$i" ]; then mv "\$i" "\$i.x"; rc=0; "\$k" "\$@" || rc=\$?; mv "\$i.x" "\$i"; exit \$rc; fi ;;
+  "aliasok phase set") if grep -q '&pzt' "\$cfg"; then sed -i 's/&pzt u/v/' "\$cfg"; exit 0; fi ;;
+esac
+if [ "$2" = addok ] && [ "\$1" = add ]; then
+  args=() p=
+  while [ \$# -gt 0 ]; do if [ "\$1" = --phase ]; then p=\$2; shift 2; else args+=("\$1"); shift; fi; done
+  if [ -n "\$p" ] && ! has "\$p"; then exec "\$k" "\${args[@]}"; fi
+  exec "\$k" "\${args[@]}" \${p:+--phase "\$p"}
+fi
+if [ "$2" = setok ] && [ "\$1" = set ] && [[ "\${3:-}" == phase=* ]] && [ -n "\${3#phase=}" ] && ! has "\${3#phase=}"; then exit 0; fi
+exec "\$k" "\$@"
+EOF
+    chmod +x "$1/andon" "$1/kanban"
+  }
+  kphase "$c/kp1" dupok
+  sjp "$c/kp1" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: 同じ id の phase add が通った' <<<"$jout" \
+    || die "report-ready: 同じ id の phase add を断らない kanban で、rr-phase が落ちない（照らす条件 rr-phase 1。$jrc）: $jout"
+  kphase "$c/kp2" dupmsg
+  sjp "$c/kp2" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: 同じ id の phase add の理由の1行が id を名指さない' <<<"$jout" \
+    || die "report-ready: 同じ id の phase add の理由が id を名指さない kanban で、rr-phase が落ちない（照らす条件 rr-phase 2。$jrc）: $jout"
+  kphase "$c/kp3" setorder
+  sjp "$c/kp3" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phase set のあと、title が直らないか並びが変わった' <<<"$jout" \
+    || die "report-ready: phase set で行を末尾へ動かす kanban で、rr-phase が落ちない（照らす条件 rr-phase 3。$jrc）: $jout"
+  kphase "$c/kp4" addok
+  sjp "$c/kp4" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phases に無い id の kanban add --phase が通った' <<<"$jout" \
+    || die "report-ready: phases に無い id の add --phase を通す kanban で、rr-phase が落ちない（照らす条件 rr-phase 4。$jrc）: $jout"
+  kphase "$c/kp5" addmsg
+  sjp "$c/kp5" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: kanban add --phase nope の理由が phases に無いことでない' <<<"$jout" \
+    || die "report-ready: add --phase の断る理由が phases に無いことを言わない kanban で、rr-phase が落ちない（照らす条件 rr-phase 5。$jrc）: $jout"
+  kphase "$c/kp6" setok
+  sjp "$c/kp6" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phases に無い id の kanban set phase= が通った' <<<"$jout" \
+    || die "report-ready: phases に無い id の set phase= を通す kanban で、rr-phase が落ちない（照らす条件 rr-phase 6。$jrc）: $jout"
+  kphase "$c/kp7" rmok
+  sjp "$c/kp7" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: 片付いた課題が phase: pa を持つのに phase rm pa が通った' <<<"$jout" \
+    || die "report-ready: 片付いた課題の phase を見ずに rm する kanban で、rr-phase が落ちない（照らす条件 rr-phase 7。$jrc）: $jout"
+  kphase "$c/kp8" rmmsg
+  sjp "$c/kp8" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phase rm pa の理由の1行が課題の数を言わない' <<<"$jout" \
+    || die "report-ready: rm の断る理由が課題の数を言わない kanban で、rr-phase が落ちない（照らす条件 rr-phase 8。$jrc）: $jout"
+  kphase "$c/kp9" setnone
+  sjp "$c/kp9" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phases に無い id の phase set が通った' <<<"$jout" \
+    || die "report-ready: phases に無い id の phase set を通す kanban で、rr-phase が落ちない（照らす条件 rr-phase 9。$jrc）: $jout"
+  kphase "$c/kp10" rmkeep
+  sjp "$c/kp10" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phase rm pb のあと、行が残るかほかの行が動いた' <<<"$jout" \
+    || die "report-ready: phase rm で行を消さない kanban で、rr-phase が落ちない（照らす条件 rr-phase 10。$jrc）: $jout"
+  kphase "$c/kp11" jsonbad
+  sjp "$c/kp11" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: phase add --json が id と title を出さない' <<<"$jout" \
+    || die "report-ready: phase add --json が title を出さない kanban で、rr-phase が落ちない（照らす条件 rr-phase 11。$jrc）: $jout"
+  kphase "$c/kp12" issuesok
+  sjp "$c/kp12" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: kanban/issues が読めないのに phase rm pz が通った' <<<"$jout" \
+    || die "report-ready: kanban/issues が読めなくても rm を通す kanban で、rr-phase が落ちない（照らす条件 rr-phase 12。$jrc）: $jout"
+  kphase "$c/kp13" aliasok
+  sjp "$c/kp13" report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-phase: alias が指す行の phase set が通った' <<<"$jout" \
+    || die "report-ready: alias の行き先を消す phase set を通す kanban で、rr-phase が落ちない（照らす条件 rr-phase 13。$jrc）: $jout"
   # 地図を持つ repo の1回目に足した分岐の数の行を求めない andon を真似る: 渡された報告の ## Report の直後に 0 件の行を差し込んでから頼む
   cat >"$c/old/andon" <<EOF
 #!/bin/bash

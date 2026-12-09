@@ -107,6 +107,7 @@ func TestWhatKanbanWritesFitsTheSchemas(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "t3")
 	kanban(t, t.TempDir(), "init", "--root", root, "--prefix", "FD", "--repo", "github.com/x/app")
 	kanban(t, root, "add", "Epic")
+	kanban(t, root, "phase", "add", "P1", "First phase")
 	kanban(t, root, "add", "Work", "--parent", "FD-0001", "--phase", "P1", "--profile", "opus", "--repo", "github.com/x/app")
 	kanban(t, root, "add", "Later", "--after", "FD-0002")
 	kanban(t, root, "set", "FD-0002", "links=https://a.example,docs/x.md", "branch=work/2", "worktree=~/wt/2")

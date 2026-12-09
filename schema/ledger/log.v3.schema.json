@@ -97,7 +97,7 @@
         "at": { "description": "When it changed.", "$ref": "#/$defs/at" },
         "by": { "description": "Who changed it.", "$ref": "#/$defs/by" },
         "config": {
-          "description": "The config.yaml keys that changed, with their new value (null for a removed key).",
+          "description": "The config.yaml keys that changed, with their new value (null for a removed key). kanban phase writes phases.<id>: the row's title, or null when kanban phase rm took the row away.",
           "type": "object",
           "additionalProperties": { "type": ["string", "null"] }
         }

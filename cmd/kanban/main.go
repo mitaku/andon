@@ -52,6 +52,9 @@ const help = `kanban: a project's work ledger in kanban/ (format 3; one folder p
   kanban routine list [--json]              routines: trigger, last and next time, issues not done
   kanban routine run <name>                 fire a routine now (open and paused still apply)
   kanban config set chief_of_staff=<address>   set config.yaml chief_of_staff (empty value removes it)
+  kanban phase add <id> "<title>"           add a row at the end of config.yaml phases (refuses an id already there)
+  kanban phase set <id> title="<title>"     change a phase's title; the order stays
+  kanban phase rm <id>                      take a row away (refuses while any issue, done ones too, has that phase)
   kanban migrate [--root dir]               move a .flightdeck/ ledger to kanban/ (ids to <prefix>-0001; once; it stays format 2)
   kanban root                               print the ledger's root
   kanban --version                          print kanban's version
@@ -63,7 +66,8 @@ whose config.yaml lists this worktree's repository in repos (looked for above it
 only projects/<slug>/ with a kanban in the nearest folder above that has any.
 repo is filled in from the current checkout when it matches one of repos.
 After --, every word is a word, not a flag: kanban add -- "--title that starts with --". --help prints this.
-add, start, set, review, done, ask, answer, received, config set and routine run also take --json
+add and set refuse a phase that config.yaml phases has no row for; an empty value is no phase.
+add, start, set, review, done, ask, answer, received, config set, phase and routine run also take --json
 (what they wrote, as JSON).`
 
 // version is set at build time (-ldflags "-X main.version=…"); a plain go build says dev.
@@ -142,7 +146,7 @@ func init() {
 	commands = map[string]command{
 		"init": cmdInit, "add": cmdAdd, "list": cmdList, "ready": cmdReady, "show": cmdShow,
 		"start": cmdStart, "set": cmdSet, "review": cmdReview, "done": cmdDone, "report": cmdReport, "brief": cmdBrief,
-		"lint": cmdLint, "tick": cmdTick, "routine": cmdRoutine, "config": cmdConfig,
+		"lint": cmdLint, "tick": cmdTick, "routine": cmdRoutine, "config": cmdConfig, "phase": cmdPhase,
 		"ask": cmdAsk, "questions": cmdQuestions, "answer": cmdAnswer, "received": cmdReceived, "migrate": cmdMigrate, "root": func(e env, _ args) error { e.println(e.root); return nil },
 	}
 }
@@ -345,6 +349,9 @@ func cmdAdd(e env, a args) error {
 		}
 		if !cfg.hasColumn(status) {
 			return fail("status must be one of %s", strings.Join(cfg.columns, ", "))
+		}
+		if err := checkPhase(e.root, a.flags["phase"]); err != nil {
+			return err
 		}
 		fields := map[string]string{"repo": repo, "parent": parent, "phase": a.flags["phase"], "profile": a.flags["profile"]}
 		if t, err = newTask(e.root, cfg, id, title, fields, after, status, brief); err != nil {
@@ -752,6 +759,11 @@ func cmdSet(e env, a args) error {
 			}
 			if k == "status" && !cfg.hasColumn(v) {
 				return fail("status must be one of %s", strings.Join(cfg.columns, ", "))
+			}
+			if k == "phase" {
+				if err := checkPhase(e.root, v); err != nil {
+					return err
+				}
 			}
 			switch {
 			case v == "":
