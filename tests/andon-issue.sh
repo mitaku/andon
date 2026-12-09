@@ -1680,7 +1680,9 @@ case "\$*" in
     for f in "$q"/*.auto; do [ -f "\$f" ] || continue; n=\${f##*/}; jq -n --argjson n "\${n%.auto}" --arg t "\$(cat "\$f")" '{number: \$n, autoMergeRequest: {enabledAt: \$t}}'; done | jq -s . ;;
   "api repos/example/app/compare/"*) h=\${2#repos/example/app/compare/}; h=\${h%%...*}
     if [ -f "$q/behind-\$h" ]; then echo '{"ahead_by": 2}'; else echo '{"ahead_by": 0}'; fi ;;
-  "api repos/example/app/rules/branches/main?per_page=100") cat "$q/rules.json" ;;
+  "api repos/example/app/rules/branches/main?per_page=100")   # rulesfail があれば、その文を stderr に出して落ちる
+    [ ! -f "$q/rulesfail" ] || { cat "$q/rulesfail" >&2; exit 1; }
+    cat "$q/rules.json" ;;
   "api repos/example/app/commits/main/check-runs?per_page=100 "*)
     if [ -f "$q/mainfail" ]; then c=failure; else c=success; fi
     jq -n --arg c "\$c" '{check_runs: [{id: 1, name: "go", status: "completed", conclusion: \$c}]}' ;;
@@ -1825,6 +1827,66 @@ jq -e --arg a "$q91" --arg b "$q92" '.[$a].queue.waiting == "checks" and .[$b].q
     die "列の待ちが違う: $(jq -c --arg a "$q91" --arg b "$q92" '[.[$a].queue, .[$b].queue]' "$qsettled")"
 for i in "$q91" "$q92"; do as t5 kanban done "$i" >/dev/null; done
 ok 'settle: dispatcher が自分でマージする approve の PR も列に入り、先に approve した PR に取り込みを打ち、後に予約した PR は順を待つ（決めたこと 7・受け入れ条件 16）'
+# 仕組みが働かない repo（ruleset が base の最新を求めず、印 andon/gate は必須）: GitHub は遅れた PR も順を待たずにマージするので、
+# 予約した遅れた PR が 2 本あっても取り込みを打たず、予約の控えにも settle の記録にも列の待ちを書かない。同じ 2 本を、ruleset が
+# base の最新を求める形に戻すと、今までどおり先に予約した 1 本に打ち、控えに checks と order を書く
+jq '.[0].parameters.strict_required_status_checks_policy = false' "$q/rules.json" > "$q/rules.new" && mv "$q/rules.new" "$q/rules.json"
+jq -e '.[0].parameters | (.strict_required_status_checks_policy == false) and (any(.required_status_checks[]; .context == "andon/gate"))' "$q/rules.json" >/dev/null ||
+    die "働かない repo の ruleset の形が違う: $(cat "$q/rules.json")"
+q101=$(qissue '働かない repo で先に予約した PR' 101); q102=$(qissue '働かない repo で後に予約した PR' 102)
+echo 2026-12-01T07:00:00Z > "$q/101.auto"; echo 2026-12-01T07:10:00Z > "$q/102.auto"
+for n in 101 102; do touch "$q/behind-$(cat "$q/$n.head")"; done
+qpass "$q101" 101; qpass "$q102" 102; n=$(nupd); nr=$(grep -c "rules/branches" "$q/calls" || true)
+qpass1 "$q102" "$q101" "$q102" "$q101"
+[ "$(nupd)" = "$n" ] || die "働かない repo の予約した遅れた PR に取り込みを打った: $(grep update-branch "$q/calls")"
+# ruleset は、同じ repo の列の 4 回の読みで 1 回だけ読む（ほかの読みは settle の記録の rules を使い回す）
+[ "$(grep -c "rules/branches" "$q/calls" || true)" = $((nr + 1)) ] ||
+    die "同じ repo の列の読みが ruleset を使い回さない: $((nr + 1)) 回のはずが $(grep -c "rules/branches" "$q/calls")"
+for i in "$q101" "$q102"; do
+    jq -e '.at and (has("waiting") | not)' "kanban/issues/$i/library/reserved.json" >/dev/null ||
+        die "働かない repo の予約の控えに列の待ちがある・控えが無い: $i $(cat "kanban/issues/$i/library/reserved.json" 2>&1)"
+done
+jq -e --arg a "$q101" --arg b "$q102" '[.[$a].queue, .[$b].queue] | all(. != null and (has("waiting") | not) and .rules == "none")' "$qsettled" >/dev/null ||
+    die "働かない repo の settle の記録に列の待ちがある・rules が none でない: $(jq -c --arg a "$q101" --arg b "$q102" '[.[$a].queue, .[$b].queue]' "$qsettled")"
+qstale() { # 使い回す ruleset の読みを古くして、次の読みで ruleset を読み直させる
+    jq 'map_values(if .queue then .queue.rules_at = "2000-01-01T00:00:00Z" else . end)' "$qsettled" > "$qsettled.new" && mv "$qsettled.new" "$qsettled"
+}
+jq '.[0].parameters.strict_required_status_checks_policy = true' "$q/rules.json" > "$q/rules.new" && mv "$q/rules.new" "$q/rules.json"
+cp "$q/rules.json" "$q/rules.keep"
+qfail() { # qfail <502|limit|broken>: ruleset の読みを一時的に読めなくする
+    rm -f "$q/rulesfail"; cp "$q/rules.keep" "$q/rules.json"
+    case $1 in
+        502) echo 'HTTP 502: Bad Gateway' > "$q/rulesfail" ;;
+        limit) echo 'API rate limit exceeded for user' > "$q/rulesfail" ;;
+        broken) echo '{' > "$q/rules.json" ;;
+    esac
+}
+# ruleset が一時的に読めない（GitHub の 502・gh の上限・壊れた答え）読みは、働く・働かないを決めない。取り込みは打たず、前の読みの
+# 待ちをそのまま残す（働かない repo として待ちが無かった 2 本は、無いまま）
+for how in 502 limit broken; do
+    qfail "$how"; qstale
+    qpass1 "$q102" "$q101"
+    [ "$(nupd)" = "$n" ] || die "ruleset が読めない読み（$how）で取り込みを打った: $(grep update-branch "$q/calls")"
+    [ "$(waiting_of "$q101")" = "" ] && [ "$(waiting_of "$q102")" = "" ] ||
+        die "ruleset が読めない読み（$how）で前の読みの待ちを変えた: $(waiting_of "$q101") $(waiting_of "$q102")"
+done
+rm -f "$q/rulesfail"; cp "$q/rules.keep" "$q/rules.json"; qstale
+qpass1 "$q102" "$q101"
+[ "$(nupd)" = $((n + 1)) ] && grep -qx "api -X PUT repos/example/app/pulls/101/update-branch -f expected_head_sha=$(cat "$q/101.head")" "$q/calls" ||
+    die "働く repo に戻したあと先に予約した PR に取り込みを打たない: $(grep update-branch "$q/calls")"
+[ "$(waiting_of "$q101")" = checks ] && [ "$(waiting_of "$q102")" = order ] ||
+    die "働く repo に戻したあとの予約の控えが違う: $(waiting_of "$q101") $(waiting_of "$q102")"
+# 働く repo で待ちを書いたあとに ruleset が一時的に読めなくなっても、待ちを消さず（approve の通知の止めを外さない）、打ち直さない
+for how in 502 limit broken; do
+    qfail "$how"; qstale
+    qpass1 "$q102" "$q101"
+    [ "$(nupd)" = $((n + 1)) ] || die "働く repo で ruleset が読めない読み（$how）で取り込みを打った: $(grep update-branch "$q/calls")"
+    [ "$(waiting_of "$q101")" = checks ] && [ "$(waiting_of "$q102")" = order ] ||
+        die "働く repo で ruleset が読めない読み（$how）で列の待ちを消した: $(waiting_of "$q101") $(waiting_of "$q102")"
+done
+rm -f "$q/rulesfail"; mv "$q/rules.keep" "$q/rules.json"
+for i in "$q101" "$q102"; do as t5 kanban done "$i" >/dev/null; done
+ok 'settle: base の最新を求めず印は必須の repo では、予約した遅れた PR に取り込みを打たず、列の待ちを書かない。base の最新を求める形では今までどおり打って待ちを書く'
 # 受け入れ条件 11: マージせずにやめる andon issue finish は、PR の予約を外す呼び出しを打ち、予約の控えを消す
 q81=$(qissue 'やめる PR' 81); echo 2026-12-01T05:00:00Z > "$q/81.auto"; echo '{"at": "2026-12-01T05:00:00Z"}' > "kanban/issues/$q81/library/reserved.json"
 "$andon" issue finish "$q81" > "$q/finish" || die "予約のある課題を finish できない: $(cat "$q/finish")"

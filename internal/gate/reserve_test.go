@@ -169,10 +169,53 @@ func TestQueueNext(t *testing.T) {
 			"", map[string]string{"A": WaitChecks}},
 		{"空の列", nil, false, "", map[string]string{}},
 	} {
-		next, waiting := QueueNext(c.es, c.main, now, 30)
+		next, waiting := QueueNext(c.es, true, c.main, now, 30)
 		if next != c.next || !reflect.DeepEqual(waiting, c.waiting) {
 			t.Errorf("%s: QueueNext = %q %v, want %q %v", c.name, next, waiting, c.next, c.waiting)
 		}
+	}
+}
+
+// 仕組みが働かない repo（ruleset が base の最新を求めない）では、GitHub が順を待たずにマージするので、列の待ちを出さず、だれにも打たない。
+// 衝突だけは働かない repo でもマージを止めるので出す。同じ列を働く repo で渡すと、今までどおり先頭に打って順の待ちを出す。
+func TestQueueNextWithoutUpdate(t *testing.T) {
+	now, _ := time.Parse(time.RFC3339, "2026-12-01T03:00:00Z")
+	head := "1111111111111111111111111111111111111111"
+	es := []QueueEntry{
+		{ID: "A", Order: "2026-12-01T02:00:00Z", Head: head, Behind: true, Ready: true},
+		{ID: "B", Order: "2026-12-01T02:10:00Z", Head: head, Behind: true, Ready: true},
+		{ID: "C", Order: "2026-12-01T02:50:00Z", Head: head, Ready: true},
+		{ID: "D", Order: "2026-12-01T02:30:00Z", Head: head, Behind: true, Ready: true, Conflict: true},
+		{ID: "E", Order: "2026-12-01T02:40:00Z", Head: "2222222222222222222222222222222222222222", Updated: "2026-12-01T02:55:00Z", From: head},
+	}
+	for _, c := range []struct {
+		name    string
+		works   bool
+		main    bool
+		next    string
+		waiting map[string]string
+	}{
+		{"働かない repo は待ちを出さず打たない", false, false, "",
+			map[string]string{"A": "", "B": "", "C": "", "D": WaitConflict, "E": ""}},
+		{"働かない repo は main の検査が落ちていても main の待ちを出さない", false, true, "",
+			map[string]string{"A": "", "B": "", "C": "", "D": WaitConflict, "E": ""}},
+		{"働く repo は今までどおり", true, false, "",
+			map[string]string{"A": WaitOrder, "B": WaitOrder, "C": WaitChecks, "D": WaitConflict, "E": WaitChecks}},
+		{"働く repo で main の検査が落ちている", true, true, "",
+			map[string]string{"A": WaitOrder, "B": WaitOrder, "C": WaitChecks, "D": WaitConflict, "E": WaitChecks}},
+	} {
+		next, waiting := QueueNext(es, c.works, c.main, now, 30)
+		if next != c.next || !reflect.DeepEqual(waiting, c.waiting) {
+			t.Errorf("%s: QueueNext = %q %v, want %q %v", c.name, next, waiting, c.next, c.waiting)
+		}
+	}
+	// 検査中の PR が無い働く repo では先頭に打つ（働かない repo との違いが打つかどうかにも出る）
+	es2 := es[:2]
+	if next, waiting := QueueNext(es2, true, false, now, 30); next != "A" || waiting["A"] != WaitChecks || waiting["B"] != WaitOrder {
+		t.Errorf("働く repo: QueueNext = %q %v, want A に打ち B は順の待ち", next, waiting)
+	}
+	if next, waiting := QueueNext(es2, false, false, now, 30); next != "" || waiting["A"] != "" || waiting["B"] != "" {
+		t.Errorf("働かない repo: QueueNext = %q %v, want だれにも打たず待ちなし", next, waiting)
 	}
 }
 

@@ -173,7 +173,20 @@ type QueueEntry struct {
 // 打ったあと head がまだ動いていない）があれば、だれにも打たない。ただし、それが取り込み（無ければ列に入った時刻）から待つ上限 limit 分を
 // 過ぎていれば待たずに次へ進む。衝突している PR は飛ばす。mainFailing（既定の branch の先頭の必須の checks が落ちている）の間は打たない。
 // 打つのは、順が一番前の、遅れていて衝突していず Ready の 1 本。
-func QueueNext(es []QueueEntry, mainFailing bool, now time.Time, limit int) (string, map[string]string) {
+// works が偽（仕組みが働かない repo）なら、dispatcher は取り込みを打たないので、だれにも打たず、列の待ち（order・checks・main）を出さない。
+// ruleset が base の最新を求めない repo では、GitHub が遅れた PR も順を待たずにマージする。衝突（conflict）は取り込みと関わらずマージを
+// 止めるので出す。
+func QueueNext(es []QueueEntry, works, mainFailing bool, now time.Time, limit int) (string, map[string]string) {
+	if !works {
+		waiting := map[string]string{}
+		for _, e := range es {
+			waiting[e.ID] = ""
+			if e.Conflict {
+				waiting[e.ID] = WaitConflict
+			}
+		}
+		return "", waiting
+	}
 	es = append([]QueueEntry{}, es...)
 	sort.SliceStable(es, func(i, j int) bool {
 		if es[i].Order != es[j].Order {
