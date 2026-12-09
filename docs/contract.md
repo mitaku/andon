@@ -1176,7 +1176,7 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 | どれも | `by` | 書いた端末（`terminal:<HC_TERMINAL_ID>`。dispatcher は `terminal:dispatcher`）。端末の外では利用者の名前、それも無ければ `unknown`。ルーチンの行は `routine:<名前>` |
 | 課題 | `id` | 課題の id。4 桁に揃える前の行は短い id（`S-5`）のまま。読み手は 4 桁に揃えて読む |
 | 課題 | `change` | 変えたキーと新しい値（文字列・文字列の並び・消したキーは `null`）。`kanban set` はどのキーもこの形で書く。ほかに、`add`（`kanban add` のタイトル）・`report`（`write` か `append`）・`question`（問いの番号。`status` は `open`・`answered`・`received`）・`forced`（`--force` か `--past` で越えた問いの番号。`status` と一緒）・`freedBy`（`kanban done` で `queued` から出した課題。`status` と一緒） |
-| config | `config` | `kanban config set` が変えたキーと新しい値（消したら `null`）。2026-11-06 より前の行は `coordinator` |
+| config | `config` | `kanban config set` が変えたキーと新しい値（消したら `null`）。2026-11-06 より前の行は `coordinator`。`kanban phase` は `phases.<id>` に行の `title` を書き、`kanban phase rm` で消した行は `null` |
 | ルーチン | `routine`・`fired`・`skipped` | ルーチンの名前と、足した課題の id（`fired`）か足さなかった理由（`skipped`。`paused`・`open`）。どちらか一方 |
 | 移した | `migrate` | `kanban migrate` が移した元のフォルダの名前（`from`）と、改めた id（`ids`。古い id → 新しい id） |
 

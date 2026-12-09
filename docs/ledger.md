@@ -28,6 +28,7 @@ JSON Schemas for editors and checks: [config.v3.schema.json](../schema/ledger/co
 | 2026-11-10 | `issue.yaml` `not_before` (a date; `kanban ready` holds the issue back until then) | [`issue.yaml`](#issuesidissueyaml), [Status rules](#status-rules) |
 | 2026-11-10 | `issue.yaml` `session` (the agent's harness session id) | [`issue.yaml`](#issuesidissueyaml) |
 | 2026-11-23 | `questions.yaml` `decidedBy` (`kanban answer --decided-by`: who decided the answer) | [Questions](#issuesidquestionsyaml) |
+| 2026-12-09 | `kanban phase add` / `set` / `rm`, which write `phases` a row at a time and log `{"config": {"phases.<id>": …}}`; `kanban add --phase` and `kanban set phase=` refuse an id that `phases` has no row for ([ADR-0075](adr/0075-aims-until-v0-1-0.md) decision 14) | [`config.yaml`](#configyaml), [`log.jsonl`](#logjsonl) |
 
 A board that reads the files itself and does not know `not_before` will show such an issue as ready before its day (it ignores a key it doesn't know, as above). The person who keeps such a board should be told once; `kanban ready` is the one place that holds the issue back.
 
@@ -103,9 +104,15 @@ chief_of_staff: t2              # optional; the Chief of Staff's terminal
 | `title` | string | the slug | A name to show. |
 | `prefix` | string | `W` | Prefix of new issue ids. Ids are unique within a ledger only. |
 | `columns` | list of strings | `[todo, queued, doing, review, done]` | The statuses, in board order. **The last one means done.** |
-| `phases` | list of `{id, title}` | `[]` | Ordered stages, for timeline views. |
+| `phases` | list of `{id, title}` | `[]` | Ordered stages, for timeline views. Written with `kanban phase` (below), not by hand. |
 | `repos` | list of strings | `[]` | The project's repositories as `<host>/<owner>/<repo>`, the path ghq gives them. A checkout matches an entry when the path of its main checkout ends with `/<host>/<owner>/<repo>` (compared with `/` separators; without regard to case on Windows). |
 | `chief_of_staff` | string | — | The terminal of the project's Chief of Staff: its herdr-core address on the ledger's own machine (`t2`). The address changes each time the Chief of Staff is started again; it sets it with `kanban config set chief_of_staff=<address>`, which writes under the lock and keeps comments and key order. |
+
+`phases` is written a row at a time, under the lock, keeping comments and key order ([ADR-0075](adr/0075-aims-until-v0-1-0.md) decision 14). There is no command to change the order:
+
+- `kanban phase add <id> "<title>"` adds a row at the end. It refuses an id already there. The id has no spaces at either end, no comma and no line break; the title is not empty.
+- `kanban phase set <id> title="<title>"` changes the title; the row stays where it is. It refuses an id that isn't there.
+- `kanban phase rm <id>` takes the row away. It refuses while any issue has that `phase`, done ones too, and says how many; it also refuses while an issue can't be read. It is for a row added by mistake: a phase that is over keeps its row.
 
 ## `issues/<id>/issue.yaml`
 
@@ -118,7 +125,7 @@ chief_of_staff: t2              # optional; the Chief of Staff's terminal
 | `status` | string | One of `columns`. A value not in `columns` is shown in the first column. |
 | `repo` | string | One of `repos`: the repository the issue works in. |
 | `parent` | string | Id of the issue this is part of (an epic). |
-| `phase` | string | Id from `phases`. |
+| `phase` | string | Id from `phases`. `kanban add --phase` and `kanban set phase=` refuse an id that `phases` has no row for; an empty value is no phase. A `phase` written before 2026-12-09 or by hand may name no row: `kanban lint` doesn't look. |
 | `after` | list of strings | Ids in this ledger that must be done first. |
 | `profile` | string | The yard's profile for the agent (`opus`, `codex`, `reviewer`, …). The yard defines profiles; the ledger only keeps the name. |
 | `who` | string | `person`: a person's issue (a decision to make, or work only a person can do). Absent: an agent's issue. Views may show a person's issues apart. |
@@ -278,7 +285,7 @@ One JSON object per line, appended; each line fits [log.v3.schema.json](../schem
 {"at":"2026-11-02T10:03:00Z","by":"terminal:t3","id":"FD-0012","change":{"status":"doing","agent":"t3"}}
 ```
 
-`by` is `terminal:<$HC_TERMINAL_ID>` when run in a herdr-core terminal, else the user name. `change` holds the keys that changed (`null` for a removed key), or `{"add": "<title>"}` for a new issue, or `{"report": "write" | "append"}`, or `{"brief": "write"}` for `kanban brief`. A routine's firing logs `{"routine": "<name>", "fired": "<id added>"}` or `{"routine": "<name>", "skipped": "open" | "paused"}` (with no `id`), and `by` is `routine:<name>`. Questions log `{"question": <n>, "status": "open" | "answered" | "received"}` with the issue's `id` (the text and answer are in `questions.yaml`, not in the log); `kanban done --force` past one logs `{"status": "<last column>", "forced": [<n>, …]}`, and `kanban review --force` logs `{"status": "review", "forced": [<n>, …]}`; with `--past`, `forced` holds the named questions it moved past. An issue moved out of `queued` by `kanban done` logs `{"status": "<first column>", "freedBy": "<id>"}`. One moved out by `kanban set <id> after=…` logs the status in the same line as the `after` change: `{"after": [<ids>] | null, "status": "<first column>"}`. `kanban config set` logs `{"config": {"chief_of_staff": "<address>" | null}}` (with no `id`; lines from before 2026-11-06 say `coordinator`). `kanban migrate` logs `{"migrate": {"from": ".flightdeck", "ids": {…}}}` (with no `id`). `kanban set` refuses the keys `add`, `report`, `brief`, `question`, `forced` and `freedBy`, which only these commands write, so a line it logs can't take their shape.
+`by` is `terminal:<$HC_TERMINAL_ID>` when run in a herdr-core terminal, else the user name. `change` holds the keys that changed (`null` for a removed key), or `{"add": "<title>"}` for a new issue, or `{"report": "write" | "append"}`, or `{"brief": "write"}` for `kanban brief`. A routine's firing logs `{"routine": "<name>", "fired": "<id added>"}` or `{"routine": "<name>", "skipped": "open" | "paused"}` (with no `id`), and `by` is `routine:<name>`. Questions log `{"question": <n>, "status": "open" | "answered" | "received"}` with the issue's `id` (the text and answer are in `questions.yaml`, not in the log); `kanban done --force` past one logs `{"status": "<last column>", "forced": [<n>, …]}`, and `kanban review --force` logs `{"status": "review", "forced": [<n>, …]}`; with `--past`, `forced` holds the named questions it moved past. An issue moved out of `queued` by `kanban done` logs `{"status": "<first column>", "freedBy": "<id>"}`. One moved out by `kanban set <id> after=…` logs the status in the same line as the `after` change: `{"after": [<ids>] | null, "status": "<first column>"}`. `kanban config set` logs `{"config": {"chief_of_staff": "<address>" | null}}` (with no `id`; lines from before 2026-11-06 say `coordinator`). `kanban phase add` and `set` log `{"config": {"phases.<id>": "<title>"}}`, and `kanban phase rm` logs `{"config": {"phases.<id>": null}}` (with no `id`). `kanban migrate` logs `{"migrate": {"from": ".flightdeck", "ids": {…}}}` (with no `id`). `kanban set` refuses the keys `add`, `report`, `brief`, `question`, `forced` and `freedBy`, which only these commands write, so a line it logs can't take their shape.
 
 ## Writing
 

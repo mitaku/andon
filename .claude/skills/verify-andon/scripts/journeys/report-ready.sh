@@ -598,6 +598,52 @@ else
   fail "rr-start-worktree: --worktree の checkout の branch と worktree を書かない（打った所を読んだ）"
 fi
 
+# rr-phase: kanban phase add / set / rm が config.yaml の phases を1行ずつ書き、phases に無い id を課題に書くことを断る
+# （ADR-0075 決めたこと 14）。上の段が読めない課題を置いた kanban では phase rm が断るので、別の切り離した kanban で打つ。
+# 行は「id|title」の並びで読む
+pk=$tmp/phase
+mkdir -p "$pk" && "$kanban" init --root "$pk" --prefix PH >/dev/null
+pkb() { env KANBAN_ROOT="$pk" "$kanban" "$@"; }
+cfg=$pk/kanban/config.yaml
+prows() { sed -n '/^phases:/,/^[^ ]/{s/^  - id: //p;s/^    title: /|/p;}' "$cfg" | paste -sd ' ' | sed 's/ |/|/g; s/ /,/g'; }
+pkb phase add pz "前からある行" >/dev/null
+pkb phase add pa "t" >/dev/null
+echo "-- rr-phase: phase add pz・pa のあとの phases: $(prows)"
+if step "rr-phase: 同じ id で phase add をもう1回打つ" pkb phase add pa "t"; then
+  fail "rr-phase: 同じ id の phase add が通った"
+elif ! grep -qF 'phase pa is already' "$tmp/step.out"; then
+  fail "rr-phase: 同じ id の phase add の理由の1行が id を名指さない"
+else
+  ok "rr-phase: 同じ id の phase add は、id を名指す1行で断る"
+fi
+step "rr-phase: phase set pz の title を直す" pkb phase set pz title="u" >/dev/null
+if [ "$(prows)" = "pz|u,pa|t" ]; then
+  ok "rr-phase: phase set は title を直し、並びを変えない"
+else
+  fail "rr-phase: phase set のあと、title が直らないか並びが変わった（$(prows)）"
+fi
+pid=$(pkb add "$run の phase" --phase pa 2>/dev/null)
+if step "rr-phase: phases に無い id で kanban add --phase を打つ" pkb add "$run の無い phase" --phase nope; then
+  fail "rr-phase: phases に無い id の kanban add --phase が通った"
+elif ! grep -qF 'phase nope is not in config.yaml phases' "$tmp/step.out"; then
+  fail "rr-phase: kanban add --phase nope の理由が phases に無いことでない"
+else
+  ok "rr-phase: phases に無い id の kanban add --phase は、理由1行で断る"
+fi
+if step "rr-phase: phases に無い id で kanban set phase= を打つ" pkb set "$pid" phase=nope; then
+  fail "rr-phase: phases に無い id の kanban set phase= が通った"
+else
+  ok "rr-phase: phases に無い id の kanban set phase= は断る"
+fi
+pkb done "$pid" >/dev/null
+if step "rr-phase: 片付いた課題が phase: pa を持つ間に phase rm pa を打つ" pkb phase rm pa; then
+  fail "rr-phase: 片付いた課題が phase: pa を持つのに phase rm pa が通った"
+elif ! grep -qF 'phase pa is the phase of 1 issue ' "$tmp/step.out"; then
+  fail "rr-phase: phase rm pa の理由の1行が課題の数を言わない"
+else
+  ok "rr-phase: phase rm は、その id を持つ課題が片付いていても、課題の数を言う1行で断る"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

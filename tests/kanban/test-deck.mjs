@@ -108,6 +108,8 @@ try {
   // The lock is an OS lock on an empty file; the file stays, the lock goes with the process.
   const lockFile = join(root, "kanban", ".lock");
   check("lock is a file, not a leftover folder", !existsSync(lockFile) || statSync(lockFile).isFile());
+  // An issue's phase must be a row of config.yaml phases (ADR-0075 decision 14): add the rows the sets below name.
+  check("phase add P1 and P2", ["P1", "P2"].every((p) => run(["phase", "add", p, `Phase ${p}`]).code === 0));
   check("a write after the parallel adds gets the lock", run(["set", "W-0004", "phase=P1"]).code === 0);
 
   // A person's comments and key order in task.yaml survive set, start and done.

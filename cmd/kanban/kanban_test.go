@@ -151,6 +151,7 @@ func TestCommandsKeepAPersonsComments(t *testing.T) {
 	data, _ := os.ReadFile(file)
 	os.WriteFile(file, []byte("# by hand\n"+strings.Replace(string(data), "status: queued", "status: queued # waits for W-0001", 1)), 0o644)
 
+	kanban(t, root, "phase", "add", "P1", "First phase")
 	kanban(t, root, "set", "W-0002", "phase=P1")
 	kanban(t, root, "done", "W-0001")
 	kanban(t, root, "start", "W-0002")
@@ -369,6 +370,7 @@ func TestRepoAndProfile(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "t3")
 	kanban(t, t.TempDir(), "init", "--root", root, "--repo", "github.com/x/app")
 	kanbanFails(t, root, "", "add", "x", "--repo", "github.com/x/other")
+	kanban(t, root, "phase", "add", "P1", "First phase")
 	kanban(t, root, "add", "Work", "--repo", "github.com/x/app", "--profile", "opus", "--phase", "P1")
 	kanban(t, root, "start", "W-0001")
 	got, _ := os.ReadFile(taskFile(root, "W-0001"))
