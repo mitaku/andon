@@ -135,3 +135,84 @@ func TestPhaseConfigShapes(t *testing.T) {
 		t.Errorf("phase add with no phases key:\n%s", got)
 	}
 }
+
+// kanban phase rm takes away the row it names, not the last one, and keeps the others in order.
+func TestPhaseRmKeepsTheOtherRows(t *testing.T) {
+	root := newLedger(t)
+	for _, id := range []string{"z", "a", "b"} {
+		kanban(t, root, "phase", "add", id, "T"+id)
+	}
+	kanban(t, root, "phase", "rm", "a")
+	if cfg := configText(t, root); !strings.Contains(cfg, "phases:\n  - id: z\n    title: Tz\n  - id: b\n    title: Tb\n") {
+		t.Errorf("phase rm a of z, a, b:\n%s", cfg)
+	}
+	kanban(t, root, "phase", "rm", "z")
+	if cfg := configText(t, root); !strings.Contains(cfg, "phases:\n  - id: b\n    title: Tb\n") || strings.Contains(cfg, "id: z") {
+		t.Errorf("phase rm z of z, b:\n%s", cfg)
+	}
+}
+
+// kanban phase rm can't count the issues when issues/ or an issue's folder can't be read, so it refuses.
+func TestPhaseRmRefusesWhatItCantRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder without the read bit")
+	}
+	for _, name := range []string{"issues", "issues/W-0002"} {
+		t.Run(name, func(t *testing.T) {
+			root := newLedger(t)
+			kanban(t, root, "phase", "add", "a", "t")
+			kanban(t, root, "add", "x", "--phase", "a")
+			dir := filepath.Join(root, "kanban", name)
+			os.Chmod(dir, 0o000)
+			defer os.Chmod(dir, 0o755)
+			before := configText(t, root)
+			msg := kanbanFails(t, root, "", "phase", "rm", "a")
+			if !strings.Contains(msg, "can't") {
+				t.Errorf("phase rm a with %s unreadable: %q", name, msg)
+			}
+			if configText(t, root) != before {
+				t.Errorf("phase rm a with %s unreadable changed config.yaml", name)
+			}
+		})
+	}
+}
+
+// A write that would leave an alias without its anchor is refused, and config.yaml stays readable.
+func TestPhaseKeepsConfigReadable(t *testing.T) {
+	for name, c := range map[string]struct {
+		phases, extra string
+		argv          []string
+	}{
+		"rm an anchored row":           {"phases:\n  - &a {id: P1, title: one}\n  - {id: P2, title: two}\n", "note: *a\n", []string{"phase", "rm", "P1"}},
+		"rm an anchored row in a list": {"phases: [&a {id: P1, title: one}, *a]\n", "", []string{"phase", "rm", "P1"}},
+		"rm a row with an anchored id": {"phases:\n  - {id: &i P1, title: one}\n", "note: *i\n", []string{"phase", "rm", "P1"}},
+		"set an anchored title":        {"phases:\n  - {id: P1, title: &t one}\n", "note: *t\n", []string{"phase", "set", "P1", "title=two"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newLedger(t)
+			file := filepath.Join(root, "kanban", "config.yaml")
+			cfg := strings.Replace(configText(t, root), "phases: []\n", c.phases, 1) + c.extra
+			os.WriteFile(file, []byte(cfg), 0o644)
+			kanban(t, root, "list")
+			kanbanFails(t, root, "", c.argv...)
+			if configText(t, root) != cfg {
+				t.Errorf("a refused write changed config.yaml:\n%s", configText(t, root))
+			}
+			kanban(t, root, "list")
+		})
+	}
+}
+
+// issues/ that is a file, not a folder, can't be counted either; issues/ that isn't there holds no issue.
+func TestPhaseRmIssuesNotAFolder(t *testing.T) {
+	root := newLedger(t)
+	kanban(t, root, "phase", "add", "a", "t")
+	dir := filepath.Join(root, "kanban", "issues")
+	os.RemoveAll(dir)
+	os.WriteFile(dir, []byte("x\n"), 0o644)
+	if msg := kanbanFails(t, root, "", "phase", "rm", "a"); !strings.Contains(msg, "kanban/issues can't be read") {
+		t.Errorf("phase rm a with issues/ a file: %q", msg)
+	}
+	os.Remove(dir)
+	kanban(t, root, "phase", "rm", "a")
+}

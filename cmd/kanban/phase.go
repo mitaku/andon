@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -128,6 +129,10 @@ func cmdPhase(e env, a args) error {
 			if row == nil {
 				return fail("phase %s is not in config.yaml phases", id)
 			}
+			// allTasks reads an unreadable issues/ as no issues; that would let rm take away a row issues still have.
+			if _, err := os.ReadDir(issuesDir(e.root)); err != nil && !os.IsNotExist(err) {
+				return fail("kanban/issues can't be read (%s), so kanban can't tell whether an issue is in phase %s", err, id)
+			}
 			n := 0
 			for _, t := range allTasks(e.root) {
 				if t.broken != "" {
@@ -147,7 +152,12 @@ func cmdPhase(e env, a args) error {
 				}
 			}
 		}
-		if err := writeAtomic(file, d.encode()); err != nil {
+		// An alias elsewhere may point at an anchor in what changed; written, config.yaml would no longer parse.
+		out := d.encode()
+		if _, err := parseDoc(out); err != nil {
+			return fail("kanban phase %s %s would leave config.yaml unreadable (%s); an alias points into the row, so change it by hand", verb, id, firstLine(err.Error()))
+		}
+		if err := writeAtomic(file, out); err != nil {
 			return err
 		}
 		change := &omap{}

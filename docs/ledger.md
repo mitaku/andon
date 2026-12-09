@@ -112,7 +112,9 @@ chief_of_staff: t2              # optional; the Chief of Staff's terminal
 
 - `kanban phase add <id> "<title>"` adds a row at the end. It refuses an id already there. The id has no spaces at either end, no comma and no line break; the title is not empty.
 - `kanban phase set <id> title="<title>"` changes the title; the row stays where it is. It refuses an id that isn't there.
-- `kanban phase rm <id>` takes the row away. It refuses while any issue has that `phase`, done ones too, and says how many; it also refuses while an issue can't be read. It is for a row added by mistake: a phase that is over keeps its row.
+- `kanban phase rm <id>` takes the row away. It refuses while any issue has that `phase`, done ones too, and says how many; it also refuses while `issues/` or an issue can't be read. It is for a row added by mistake: a phase that is over keeps its row.
+
+All three refuse a change that would leave `config.yaml` unreadable: an alias elsewhere in it that points into the row (`*a` for an anchor `&a` in the row). Such a row is changed by hand.
 
 ## `issues/<id>/issue.yaml`
 
