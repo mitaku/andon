@@ -282,16 +282,20 @@ export function flowRows(ledgers, tasks, waits, { all = false, folded = new Set(
   const openBelow = memo((x) => (kids.get(x.key) ?? []).some((k) => !done(k) || openBelow(k)));
   const shown = (x) => !done(x) || openBelow(x) || Boolean(parentOf(x) && openBelow(parentOf(x)));
   const calling = (x) => waits.has(x.key) && !QUIET.has(waits.get(x.key));
-  const holdsWait = memo((x) => calling(x) || (kids.get(x.key) ?? []).some((k) => shown(k) && holdsWait(k)));
-  const holdsWork = memo((x) => (!done(x) && (x.status === "doing" || x.status === "review")) || (kids.get(x.key) ?? []).some((k) => shown(k) && holdsWork(k)));
-  const rank = (xs) => (xs.some(holdsWait) ? 0 : xs.some(holdsWork) ? 1 : 2);
-  const order = (a, b) => rank([a]) - rank([b]) || stage(a) - stage(b) || num(a.id) - num(b.id) || String(a.id).localeCompare(String(b.id));
+  // The order within a level, counting the issues under each one that `counts` keeps.
+  const orderOf = (counts) => {
+    const holdsWait = memo((x) => calling(x) || (kids.get(x.key) ?? []).some((k) => counts(k) && holdsWait(k)));
+    const holdsWork = memo((x) => (!done(x) && (x.status === "doing" || x.status === "review")) || (kids.get(x.key) ?? []).some((k) => counts(k) && holdsWork(k)));
+    const rank = (xs) => (xs.some(holdsWait) ? 0 : xs.some(holdsWork) ? 1 : 2);
+    return { rank, order: (a, b) => rank([a]) - rank([b]) || stage(a) - stage(b) || num(a.id) - num(b.id) || String(a.id).localeCompare(String(b.id)) };
+  };
+  const { rank, order } = orderOf(shown);
   const rows = [];
-  // In a ledger with phases, `part` says which issues a milestone shows (`inside`) and which
-  // milestone an issue belongs to (`home`); a parent shown under another milestone than its own, as
-  // the heading of its issues there, gets a row key of its own.
+  // In a ledger with phases, `part` says which issues a milestone shows (`inside`), in what order,
+  // and which milestone an issue belongs to (`home`); a parent shown under another milestone than its
+  // own, as the heading of its issues there, gets a row key of its own.
   const addTask = (x, depth, part = null) => {
-    const under = (kids.get(x.key) ?? []).filter((k) => shown(k) && (!part || part.inside.has(k.key))).sort(order);
+    const under = (kids.get(x.key) ?? []).filter((k) => shown(k) && (!part || part.inside.has(k.key))).sort(part ? part.order : order);
     const key = !part || part.home(x) === part.id ? `task:${x.key}` : `task:${x.key}@${part.id}`;
     rows.push({ key, kind: "task", depth, task: x, stage: stage(x), faded: done(x), wait: waits.get(x.key) ?? null, foldable: under.length > 0, folded: folded.has(key) });
     if (!folded.has(key)) for (const k of under) addTask(k, depth + 1, part);
@@ -302,7 +306,7 @@ export function flowRows(ledgers, tasks, waits, { all = false, folded = new Set(
     rows.push({ key, kind: "milestone", depth, label, foldable: true, folded: folded.has(key) });
     if (folded.has(key)) return;
     const roots = shownTasks.filter((x) => x.root === l.root && !parentOf(x) && part.inside.has(x.key));
-    for (const x of roots.sort(order)) addTask(x, depth + 1, part);
+    for (const x of roots.sort(part.order)) addTask(x, depth + 1, part);
   };
   // The phase an issue goes by: its own, or else the nearest parent's, over every issue (a filter
   // doesn't move an issue to another milestone). A loop of parents ends the walk.
@@ -326,14 +330,17 @@ export function flowRows(ledgers, tasks, waits, { all = false, folded = new Set(
     if (!l.phases.length) { for (const x of [...roots].sort(order)) addTask(x, depth); continue; }
     const ids = new Set(l.phases.map((p) => p.id));
     const home = (x) => (ids.has(phaseOf(x)) ? phaseOf(x) : "");
-    // What a milestone shows: its issues that are shown, and the parents above them.
+    // What a milestone shows: its issues, open or done next to or above an open one of the same
+    // milestone, and the parents above them.
     const part = (id) => {
+      const openBelowIn = memoOf((x) => (kids.get(x.key) ?? []).some((k) => (!done(k) && home(k) === id) || openBelowIn(k)));
+      const shownIn = (x) => !done(x) || openBelowIn(x) || Boolean(parentOf(x) && openBelowIn(parentOf(x)));
       const inside = new Set();
       for (const x of shownTasks) {
-        if (x.root !== l.root || !shown(x) || home(x) !== id) continue;
+        if (x.root !== l.root || home(x) !== id || !shownIn(x)) continue;
         for (let y = x; y && !inside.has(y.key); y = parentOf(y)) inside.add(y.key);
       }
-      return { id, home, inside };
+      return { id, home, inside, order: orderOf((k) => inside.has(k.key)).order };
     };
     const hasRoot = (p) => shownTasks.some((x) => x.root === l.root && !parentOf(x) && p.inside.has(x.key));
     for (const p of l.phases) {

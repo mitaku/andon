@@ -1210,6 +1210,55 @@ await check('kanban-board: Flow は課題を自分の phase の段に、phase �
   assert.deepEqual(flowShape(flowRows([ledgerOf('road')], tasks, new Map())), [
     'R-0001@1', '  R-0002@1', '  R-0003@1', '    R-0004@1', '    R-0005@1', 'R-0006@1', '  R-0007@1', '  R-0008@1',
   ], 'phases の無いプロジェクトの木が変わった');
+  // Within a milestone, the order counts only what shows there: an owner wait under another
+  // milestone doesn't put a parent first.
+  const ranked = [
+    issueOf('road', 'R-0001', { status: 'todo', phase: 'b' }),
+    issueOf('road', 'R-0002', { status: 'todo', parent: 'R-0001', phase: 'a' }),
+    issueOf('road', 'R-0003', { status: 'todo', phase: 'b' }),
+    issueOf('road', 'R-0004', { status: 'doing', parent: 'R-0003' }),
+  ];
+  assert.deepEqual(flowShape(flowRows([road], ranked, new Map([['road/R-0002', 'merge']]))), [
+    '[milestone] Aim A', '  R-0001@1', '    R-0002@1 merge',
+    '[milestone] Aim B', '  R-0003@1', '    R-0004@1', '  R-0001@1',
+  ], 'ほかの段の子の印で段の中の並びが決まった');
+  // A done parent shows under its own milestone only while an issue there is open: a milestone
+  // whose issues are all done doesn't stay.
+  const doneRoot = [
+    issueOf('road', 'R-0001', { status: 'done', phase: 'a' }),
+    issueOf('road', 'R-0002', { status: 'todo', parent: 'R-0001', phase: 'b' }),
+    issueOf('road', 'R-0003', { status: 'done', parent: 'R-0001' }),
+  ];
+  assert.deepEqual(flowShape(flowRows([road], doneRoot, new Map())), [
+    '[milestone] Aim B', '  R-0001@1 faded', '    R-0002@1',
+  ], '済んだ課題だけの段が出た');
+  // Variants: work in progress under another milestone doesn't put a parent first either; a done
+  // chain two deep doesn't keep its milestone; an open issue of the milestone below an issue of
+  // another one does keep it.
+  const working = [
+    issueOf('road', 'R-0001', { status: 'todo', phase: 'b' }),
+    issueOf('road', 'R-0002', { status: 'doing', parent: 'R-0001', phase: 'a' }),
+    issueOf('road', 'R-0003', { status: 'todo', phase: 'b', after: ['R-0001'] }),
+    issueOf('road', 'R-0004', { status: 'todo', phase: 'b' }),
+    issueOf('road', 'R-0005', { status: 'doing', parent: 'R-0004' }),
+  ];
+  assert.deepEqual(flowShape(flowRows([road], working, new Map())).slice(3), ['[milestone] Aim B', '  R-0004@1', '    R-0005@1', '  R-0001@1', '  R-0003@2'],
+    'ほかの段の作業中の子で段の中の並びが決まった');
+  const doneChain = [
+    issueOf('road', 'R-0001', { status: 'done', phase: 'a' }),
+    issueOf('road', 'R-0002', { status: 'done', parent: 'R-0001' }),
+    issueOf('road', 'R-0003', { status: 'todo', parent: 'R-0002', phase: 'b' }),
+  ];
+  assert.deepEqual(flowShape(flowRows([road], doneChain, new Map())), ['[milestone] Aim B', '  R-0001@1 faded', '    R-0002@1 faded', '      R-0003@1'],
+    '済んだ鎖だけの段が出た');
+  const between = [
+    issueOf('road', 'R-0001', { status: 'done', phase: 'a' }),
+    issueOf('road', 'R-0002', { status: 'todo', parent: 'R-0001', phase: 'b' }),
+    issueOf('road', 'R-0003', { status: 'todo', parent: 'R-0002', phase: 'a' }),
+  ];
+  assert.deepEqual(flowShape(flowRows([road], between, new Map())),
+    ['[milestone] Aim A', '  R-0001@1 faded', '    R-0002@1', '      R-0003@1', '[milestone] Aim B', '  R-0001@1 faded', '    R-0002@1'],
+    'ほかの段の課題の下にある開いた課題の段が出ない');
   // A loop of parents doesn't hang the walk.
   const loop = [issueOf('road', 'R-0001', { status: 'todo', parent: 'R-0002' }), issueOf('road', 'R-0002', { status: 'todo', parent: 'R-0001' })];
   assert.deepEqual(flowShape(flowRows([road], loop, new Map())), [], '親の輪で行が出た');
