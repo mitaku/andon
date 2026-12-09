@@ -916,6 +916,26 @@ hx_check() {
 rs_case boot bt-host-install "since='<打つ前に控えた時刻>'" hx_check \
   's|/^入れ替えた \\//|/入れ替えた/|' 's|/^時刻: /{|/時刻: /{|'
 
+# bt-rebuild-host-install: 出所は結果の写し（.andon/host-install.txt）の行頭の「時刻:」と、行の全体が「rebuild から: はい」の行。
+#   ほかの行の中の「rebuild から: はい」や「時刻:」は出所でない。写しが無い・空・前の回の写し・rebuild から打っていない写しなら未確認にする
+# rx_check: 読む段（RS_STEP）を当たる場合で打ち、誤りを1行ずつ出す（打ち方は hx_try と同じ）
+rx_check() {
+  local o c what body since=2026-12-08T12:00:00Z
+  local head=$'# bin/bootstrap host-install の結果\n時刻: 2026-12-08T13:00:00Z\npackage の commit: 0123456789abcdef0123456789abcdef01234567'
+  o=$(hx_try "$head"$'\nrebuild から: はい\n入れ替えた /h/x' "$since")
+  grep -qxF 'ok   bt-rebuild-host-install' <<<"$o" || echo "bt-rebuild-host-install: 読む段が、この回の時刻と rebuild から: はい の行を持つ写しで ok を出さない（段の読み方が壊れている）: $o"
+  for c in "rebuild から打っていない写しのほかの行の文|$head"$'\nrebuild から: いいえ\n残した /h/x（前の rebuild から: はい）' \
+    "前の回の時刻の行のあとのほかの行の時刻|"$'# x\n時刻: 2026-12-01T00:00:00Z\nrebuild から: はい\n前の回の時刻: 2099-01-01T00:00:00Z' \
+    "写しが無い（読めない）|" "空の写し|"$'\n'; do
+    what=${c%%|*} body=${c#*|}
+    o=$(hx_try "$body" "$since")
+    if grep -q '^ok ' <<<"$o"; then echo "bt-rebuild-host-install: 読む段が、$what の入力でも ok を出す（値を出所の行頭から切り出して読む。features/README.md の「手作業の手順の書き方」）: $o"; fi
+  done
+}
+# 崩す式: rebuild から: はい の行を行の全体で照らさない（ほかの行の文を読む）・時刻の行を行頭で照らさない（ほかの行の時刻を読む）
+rs_case boot bt-rebuild-host-install "since='<打つ前に控えた時刻>'" rx_check \
+  's|/^rebuild から: はい$/|/rebuild から: はい/|' 's|/^時刻: /{|/時刻: /{|'
+
 # 説明の行の文で動いたと決める文を落とす。同じ箇条（字下げした続きと空行のあとの続きを含む）で、説明の行（定義の行・細かい機能の行・
 #   名前の行など）を読む文より後か同じ文に、動いたの判定（動いた・ok と書く など）があれば拾う（間に文を挟んでも拾う）。
 #   説明の行を読まない・使わないと言う文は、読む文に数えない。読む文は、説明の行の中身を読む言い方（を読む・の文・が…と書いて など）の文だけで、

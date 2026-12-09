@@ -848,6 +848,58 @@ for args in rebuild "rebuild --from $co"; do
 done
 sandbox bash bin/bootstrap --help >"$tmp/out2" 2>&1
 ! grep -q _recreate "$tmp/out2" && grep -q '_recreate)' "$body" && pass "_recreate は help に出ない" || fail "_recreate が help に出る"
+# ADR-0074 受け入れ条件 8（決めたこと 6・8）: host-install を打ったことのあるセル（手元の状態の置き場にこのセルの控えがある）では、
+# rebuild の終わりに host-install を打つ。打ったことの無いセルでは、セルの repo の .andon/ に写しを手で置いても打たない。
+# host-install が止まる偽のマシン（WSL で置き場の控えが無い）でも、rebuild は 0 で終わり、理由が 1 行出る
+rm -rf .andon
+H8=$tmp/rb8 H8n=$tmp/rb8-never H8w=$tmp/rb8-wsl
+xroot=$(pwd -P)
+sandbox HOME="$H8" bash bin/bootstrap host-install >"$tmp/out" 2>"$tmp/err"; r1=$?
+sandbox HOME="$H8w" bash bin/bootstrap host-install >/dev/null 2>&1; r2=$?
+[ "$r1" = 0 ] && [ "$r2" = 0 ] && [ -f "$H8/.local/state/andon/host/cells$xroot/places" ] && ! grep -q '^HERDR_APP_HOME=' "$H8w/.local/state/andon/host/cells$xroot/places" \
+  && pass "rebuild の前に、2 つの偽の HOME で host-install を打って控えを作る" || fail "控えを作る host-install: rc=$r1 $r2 $(cat "$tmp/out" "$tmp/err")"
+cp .andon/host-install.txt "$tmp/rb8-result"
+rm -rf .andon
+hstate() { find "$1" -printf '%y %p\n' | sort; find "$1" -type f -exec sha256sum {} + | sort; }
+hstate "$H8" >"$tmp/h0"
+sandbox HOME="$H8" bash bin/bootstrap --dry-run rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+hstate "$H8" >"$tmp/h1"
+[ "$r" = 0 ] && [ "$(tail -n 1 "$tmp/out")" = "+ bash $body _rebuild-host-install" ] && tail -n 2 "$tmp/out" | sed -n 1p | grep -q ' up -d --force-recreate$' \
+  && cmp -s "$tmp/h0" "$tmp/h1" && [ ! -e .andon/host-install.txt ] \
+  && pass "受け入れ条件 8: host-install を打ったことのあるセルの rebuild --dry-run は、打つものの終わりに host-install を出す（状態の置き場に書かない）" \
+  || fail "受け入れ条件 8（打ったセル）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# 打ったことの無いセル: .andon/ に結果の写しと置き場を手で置いても、rebuild は host-install を出さず、打たない
+mkdir .andon
+cp "$tmp/rb8-result" .andon/host-install.txt
+printf 'HERDR_APP_HOME=%s\n' "$tmp/rb8-planted-app" | tee .andon/places >.andon/host-install.places
+sandbox HOME="$H8n" bash bin/bootstrap --dry-run rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && ! grep -q 'host-install' "$tmp/out" && tail -n 1 "$tmp/out" | grep -q ' up -d --force-recreate$' && [ ! -e "$H8n" ] \
+  && pass "受け入れ条件 8: 打ったことの無いセルの rebuild --dry-run は、.andon/ に写しを手で置いても host-install を出さない" \
+  || fail "受け入れ条件 8（打っていないセルの dry-run）: rc=$r $(cat "$tmp/out" "$tmp/err")"
+xsandbox FAKE_HAS_IMAGE=1 HOME="$H8n" bash bin/bootstrap rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+[ "$r" = 0 ] && [ -n "$(at "$(argv compose --project-name andon-x --project-directory "$PWD" -f .andon/compose.yaml up -d --force-recreate)")" ] \
+  && ! grep -qF "$(argv cp fakecid:/opt/andon/host)" "$log" && cmp -s .andon/host-install.txt "$tmp/rb8-result" && [ ! -e "$tmp/rb8-planted-app" ] && [ ! -e "$H8n" ] \
+  && pass "受け入れ条件 8: 打ったことの無いセルの rebuild は作り直すだけで、host-install を打たない（.andon/ の写しも置き場も読まない）" \
+  || fail "受け入れ条件 8（打っていないセルの rebuild）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
+rm -rf .andon
+# 打ったセルの rebuild は、作り直したあとで、焼き直した image から部品を取り出して置き直し、結果の写しに rebuild から打ったと書く
+xsandbox FAKE_HAS_IMAGE=1 HOME="$H8" bash bin/bootstrap rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+u=$(at "$(argv compose --project-name andon-x --project-directory "$PWD" -f .andon/compose.yaml up -d --force-recreate)") hc_=$(at "$(argv cp fakecid:/opt/andon/host)")
+[ "$r" = 0 ] && [ -n "$u" ] && [ -n "$hc_" ] && [ "$u" -lt "$hc_" ] && grep -qx 'rebuild から: はい' .andon/host-install.txt \
+  && grep -q "^\[andon-x\] 前にこのセルで host-install を打ったので、手元の部品も置き直す（控え $H8/.local/state/andon/host/cells$xroot/places）$" "$tmp/out" && ! grep -q '置き直せなかった' "$tmp/err" \
+  && pass "受け入れ条件 8: 打ったセルの rebuild は作り直したあとで image から部品を取り出して host-install を打ち、写しに rebuild から: はい と書く" \
+  || fail "受け入れ条件 8（打ったセルの rebuild）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
+rm -rf .andon
+# host-install が止まる偽のマシン: 控えに App の置き場が無いセルを、WSL の印のある偽のマシンで作り直す
+: >"$tmp/wsl probe/WSLInterop"
+xsandbox FAKE_HAS_IMAGE=1 HOME="$H8w" ANDON_WSL_PROBE="$tmp/wsl probe" bash bin/bootstrap rebuild >"$tmp/out" 2>"$tmp/err"; r=$?
+rm "$tmp/wsl probe/WSLInterop"
+u=$(at "$(argv compose --project-name andon-x --project-directory "$PWD" -f .andon/compose.yaml up -d --force-recreate)")
+[ "$r" = 0 ] && [ -n "$u" ] && [ "$(grep -c '^✗' "$tmp/err")" = 1 ] && grep -q '^✗ WSL では App の置き場を HERDR_APP_HOME に指定する' "$tmp/err" \
+  && [ "$(grep -c '置き直せなかった' "$tmp/err")" = 1 ] && [ ! -e .andon/host-install.txt ] \
+  && pass "受け入れ条件 8: host-install が止まる偽のマシンでも rebuild は 0 で終わり、止まった理由が 1 行出る" \
+  || fail "受け入れ条件 8（止まるマシン）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
+rm -rf .andon
 # 受け入れ条件 7: image が無い・docker に繋がらないときの --help は、焼かずに短い案内を出して 0 で終わる
 rm -rf .andon
 xsandbox bash bin/bootstrap --help >"$tmp/out" 2>"$tmp/err"; r=$?
