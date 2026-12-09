@@ -283,8 +283,8 @@ func TestReviewSpanAcrossRebase(t *testing.T) {
 
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
-	gh := "#!/bin/sh\necho \"$*\" >> " + calls + "\n[ -f " + filepath.Join(bin, "ghfail") + " ] && exit 1\n" +
-		"[ \"$*\" = 'pr view https://github.com/example/app/pull/7 --json baseRefOid -q .baseRefOid' ] || exit 9\necho " + newBase + "\n"
+	gh := prViewGh("echo \"$*\" >> "+calls+"\n[ -f "+filepath.Join(bin, "ghfail")+" ] && exit 1\n",
+		"https://github.com/example/app/pull/7", "base", `{"baseRefOid":"`+newBase+`"}`)
 	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o755); err != nil {
 		t.Fatal(err)
 	}
