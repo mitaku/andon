@@ -755,12 +755,12 @@ git -C ~/src/home-cell log -1 --format='%ae' -- projects/andon/project.json gate
 
 main より遅れた PR を、マージの時に dispatcher が GitHub に取り込ませ、gate が判定し直してからマージする形（[ADR-0068](adr/0068-reserve-then-update.md)）は、既定の branch の ruleset が「base の最新」と必須の check `andon/gate` の両方を求める repo でだけ働く（同 決めたこと 4）。働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない。gate と dispatcher は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` を毎回読んで働くかを決めるので、条件表に足すキーは無い。条件表のその repo のマージの方式（`merge`）が `rebase` だと働かない。
 
-andon の repo の main の ruleset は、2026-12-08 から base の最新を求めない（オーナーが外した。必須の check は `tests`・`go`・`andon/gate` のまま。[decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)）。この形では仕組みが働かない。dispatcher は予約した遅れた PR に取り込みを打たず、GitHub は必須の 3 つが今の head で通った PR を、遅れたままでも予約のとおりにマージする。gate は古い base を差し戻す守りに戻る。
+andon の repo の main の ruleset は、2026-12-08 から base の最新を求めない（オーナーが外した。必須の check は `tests`・`go`・`andon/gate` のまま。[decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)）。この形では仕組みが働かない。dispatcher は予約した遅れた PR に取り込みを打たず、GitHub は必須の 3 つが今の head で通った PR を、遅れたままでも予約のとおりにマージする。ただしコードは変えていないので、gate は古い base を差し戻す守りに戻る。PR の分かれ目より後に main で検査の置き場が変わったとき、main の変更が多くて読み切れないとき、PR 自身が検査の置き場を変えていて main が 1 commit でも進んだときに、gate は `fix` で担当へ返し、予約も外れる（`internal/gate/decide.go` の `Decide`）。オーナーの言葉「最新じゃなくてもいいような気がするんだよね（コンフリクトしてないなら」とは向きが逆で、この守りをどうするかはまだ決めていない。
 
 - ruleset を変えるのはオーナーである。Andon は GitHub の設定を書き換えない（[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 16、ADR-0068 決めたこと 17）。
 - 入れるときと戻すときは 2 つを一緒にする。外すときは、2 つを一緒に外すか、base の最新だけを外して印を残す（[ADR-0073](adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3 の 2026-12-08 の追記）。印の行だけを外して base の最新を残す形にはしない。そうなると gate は古い base を差し戻す守りに戻るのに、dispatcher は遅れた PR を取り込まずにマージを打ち、GitHub に断られる。
 - repo の GitHub の auto-merge は切らない。オーナーが遅れた PR のマージを予約する口に使う（ADR-0068 決めたこと 3）。
-- ruleset の越えてよい相手（Bypass list）は空のままにする（ADR-0056 決めたこと 14）。印が無くてもマージしたいとき（Andon の外の PR・Andon が止まっていて印を書けないとき）は、下の「外す」で 2 つを外し、済んだら「戻す」。
+- ruleset の越えてよい相手（Bypass list）は空のままにする（ADR-0056 決めたこと 14）。印が無くてもマージしたいとき（Andon の外の PR・Andon が止まっていて印を書けないとき）は、下の「外す」で印を外し（2 つを持つ形なら 2 つとも）、済んだら「戻す」で外す前の形に戻す。
 
 **入れる前に確かめること**（Chief of Staff）: 開いている PR の今の commit に、印が揃っていること（ADR-0056 決めたこと 16）。gate が通した PR とオーナー待ちと判定した PR は緑（`success`）、差し戻した PR と担当が直している PR は赤（`failure`）、止めている PR は黄（`pending`）、判定の前の PR は印が無い（`null`）。判定済みなのに緑でない PR があれば、入れるのを待つ。入れると、その PR は印が緑になるまでマージできない。
 
@@ -797,7 +797,7 @@ base の最新だけを外して印を残すときは、画面なら「Require b
 
 外す前に、オーナーの判断待ちの一覧（`andon waiting list`）で「予約済み」の PR を見る。予約が残っていると、外した時点で、必須の check が通っている予約の PR を GitHub がマージしうる。2 つを外したときの必須の check は `tests`・`go`、base の最新だけを外したときは `tests`・`go`・`andon/gate` である。gate が判定し直す前に入れたくない PR は、外す前に予約を外す（`gh pr merge <n> --disable-auto`）。外したあと、dispatcher は取り込みを前提に通した判定を次の巡で gate に回し直させ、gate は古い base の守りに戻る（`internal/issue/merge.go` の `guardLost`）。
 
-**戻す**（オーナー）: 2 つを一緒に戻す。手は「入れる」と同じで、入れる前に確かめることも同じである。
+**戻す**（オーナー）: 外す前の形に戻す。2 つを持つ形へ戻すときは、手は「入れる」と同じで、入れる前に確かめることも同じである。印だけを持つ形（andon の repo の今の形）へ戻すときは、「入れる」の jq の式を使わない（base の最新が入り直し、仕組みが働き直す）。外す前の控えをそのまま戻す: `jq '{name,target,enforcement,conditions,bypass_actors,rules}' "${TMPDIR:-/tmp}/ruleset-before.json" | gh api -X PUT "repos/$repo/rulesets/$id" --input -`。入れる前に確かめることは同じである。
 
 - **通ったら見えるもの**: 次の command で、`strict_required_status_checks_policy` が `true`（外したあとは `false`）で、必須の check に `andon/gate` が在る（2 つを外したあとは無い。base の最新だけを外したあとは在る）。入れたあとに gate が判定した課題の記録（`issues/<id>/library/gate/<head>.json`）に `"reserve_update": true` が出る。判定の前の PR では、マージの欄が `andon/gate` を待つと出て押せない。
 

@@ -86,7 +86,7 @@
    main の ruleset に、base の最新を求める設定を入れる。遅れた PR は、GitHub がマージを断る。オーナーは、遅れた PR では「Enable auto-merge」を押す。main に追いついている PR は、今と同じボタンですぐ入る。予約を見た dispatcher が、GitHub の API で main を PR の branch に取り込ませる。検査が新しい head で回り、gate が判定し直して緑の印を書くと、GitHub がマージする。マージするのは今と同じくオーナーで、dispatcher はオーナーの PR をマージしない。
    理由: 守りがオーナーのマージに届かないのは、オーナーが押してから main に入るまでの間に、だれも割り込めないからである（事実 6）。押すことを合図に変えれば、合図のあとの 1 回で取り込める。GitHub が断る形にすれば、続けて押しても古い base のまま入らない。
    捨てた案: 今のボタンのまま、main が動くたびに dispatcher がマージ待ちの PR 全部に main を取り込ませる案は、続けてマージするときに 1 本ごとに検査の 5 分から 7 分を待つことになり、PR の head と検査が main の動くたびに動く。予約を合図にして担当が 1 回だけ rebase する案は、担当の動く回数がマージ 1 本につき 1 回残る（1 回約 8 分。事実 8）。
-   追記（2026-12-08）: andon の repo では、オーナーが 2026-12-08 に main の ruleset から base の最新を外した。必須の `tests`・`go`・`andon/gate` は残した。上の「main の ruleset に、base の最新を求める設定を入れる」は、andon の repo では改められた。仕組みは働かず（決めたこと 4）、遅れた PR は取り込まれないまま、必須の 3 つが今の head で通れば GitHub が予約のとおりにマージする。止める条件に当たったことがきっかけである（価値の仮説 6 の追記）。仕組みのコードと、両方を求める repo で働くことは変えない。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
+   追記（2026-12-08）: andon の repo では、オーナーが 2026-12-08 に main の ruleset から base の最新を外した。必須の `tests`・`go`・`andon/gate` は残した。上の「main の ruleset に、base の最新を求める設定を入れる」は、andon の repo では改められた。仕組みは働かず（決めたこと 4）、遅れた PR は取り込まれない。gate が通して必須の 3 つが今の head で揃えば、GitHub が遅れたまま予約のとおりにマージする。gate は古い base の守りに戻るので、検査の置き場が動いた遅れた PR は差し戻され、予約も外れる（決めたこと 17 の追記）。止める条件に当たったことがきっかけである（価値の仮説 6 の追記）。仕組みのコードと、両方を求める repo で働くことは変えない。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
 
 3. **2026-11-27 [ADR-0056](0056-gate-required-before-merge.md) 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする（オーナーが決めた）。**
    決めたこと 15 が防ごうとした「判定の前の予約でマージされること」は、auto-merge を切る代わりに、決めたこと 10 と 11 の守りで防ぐ。同じ ADR の決めたこと 2（印を必須にする）と 14（抜け道を作らない）は生きている。
@@ -191,7 +191,7 @@
 17. **2026-11-27 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない（Chief Engineer が決めた）。**
     オーナーは、main の ruleset で base の最新を求める設定を入れ、[ADR-0056](0056-gate-required-before-merge.md) 決めたこと 16 のとおり印 `andon/gate` を必須に足す。2 つは同じ時に入れる。同じ決めたこと 16 の手のうち、auto-merge を切る手は行わない。
     理由: 戻す手が、base の最新を求める設定を外すことの 1 つで済む。外せば、gate の古い base の守りと Chief of Staff の頼みが、そのまま戻る（決めたこと 4・5）。
-    追記（2026-12-08）: 予約からマージまでの中央値が 30 分を超え（価値の仮説 6 の追記）、オーナーは 2026-12-08 に、上の戻す手のとおり base の最新だけを外した。印 `andon/gate` は必須のまま残し、auto-merge も切っていない。gate の古い base の守りと、Chief of Staff の衝突の無い rebase の頼みが戻る。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
+    追記（2026-12-08）: 予約からマージまでの中央値が 30 分を超え（価値の仮説 6 の追記）、オーナーは 2026-12-08 に、上の戻す手のとおり base の最新だけを外した。印 `andon/gate` は必須のまま残し、auto-merge も切っていない。コードは変えていないので、gate の古い base の守りと、Chief of Staff の衝突の無い rebase の頼みが戻る。これはオーナーが選んだものではなく、オーナーの言葉「最新じゃなくてもいいような気がするんだよね（コンフリクトしてないなら」とは向きが逆である。守りをどうするかは決めていない。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
 
 ### モデル
 
