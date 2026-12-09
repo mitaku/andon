@@ -758,7 +758,7 @@ main より遅れた PR を、マージの時に dispatcher が GitHub に取り
 andon の repo の main の ruleset は、2026-12-08 から base の最新を求めない（オーナーが外した。必須の check は `tests`・`go`・`andon/gate` のまま。[decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)）。この形では仕組みが働かない。dispatcher は予約した遅れた PR に取り込みを打たず、GitHub は必須の 3 つが今の head で通った PR を、遅れたままでも予約のとおりにマージする。ただしコードは変えていないので、gate は古い base を差し戻す守りに戻る。PR の分かれ目より後に main で検査の置き場が変わったとき、main の変更が多くて読み切れないとき、PR 自身が検査の置き場を変えていて main が 1 commit でも進んだときに、gate は `fix` で担当へ返し、予約も外れる（`internal/gate/decide.go` の `Decide`）。オーナーの言葉「最新じゃなくてもいいような気がするんだよね（コンフリクトしてないなら」とは向きが逆で、この守りをどうするかはまだ決めていない。
 
 - ruleset を変えるのはオーナーである。Andon は GitHub の設定を書き換えない（[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 16、ADR-0068 決めたこと 17）。
-- 入れるときと戻すときは 2 つを一緒にする。外すときは、2 つを一緒に外すか、base の最新だけを外して印を残す（[ADR-0073](adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3 の 2026-12-08 の追記）。印の行だけを外して base の最新を残す形にはしない。そうなると gate は古い base を差し戻す守りに戻るのに、dispatcher は遅れた PR を取り込まずにマージを打ち、GitHub に断られる。
+- 入れるときは 2 つを一緒にする。戻すときは外す前の形に戻す。外すときは、2 つを一緒に外すか、base の最新だけを外して印を残す（[ADR-0073](adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3 の 2026-12-08 の追記）。印の行だけを外して base の最新を残す形にはしない。そうなると gate は古い base を差し戻す守りに戻るのに、dispatcher は遅れた PR を取り込まずにマージを打ち、GitHub に断られる。
 - repo の GitHub の auto-merge は切らない。オーナーが遅れた PR のマージを予約する口に使う（ADR-0068 決めたこと 3）。
 - ruleset の越えてよい相手（Bypass list）は空のままにする（ADR-0056 決めたこと 14）。印が無くてもマージしたいとき（Andon の外の PR・Andon が止まっていて印を書けないとき）は、下の「外す」で印を外し（2 つを持つ形なら 2 つとも）、済んだら「戻す」で外す前の形に戻す。
 
