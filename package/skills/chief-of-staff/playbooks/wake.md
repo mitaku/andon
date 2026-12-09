@@ -34,10 +34,21 @@
 オーナーはセルを作り直したあと、`andon open` で自分を起動し直す。束（予約キー `batch` を持つオーナーの手作業）は、その時に呼ぶ。
 
 1. `kanban list --json` から、予約キー `batch` が `rebuild` で、印 `later` を持つ `todo` の課題（置いてある束）を探す。無ければここで終わる。あれば `kanban show <束>` で依頼書の開いている行を読む。
-2. image の元の commit を読む。当てた控え `/opt/andon/applied.json` の `image_commit` を使い、控えが無ければ `/opt/andon/version.json` の `commit` を使う。`andon version` の commit は当てた commit なので使わない。
-3. 行ごとに、見られるかを決める。出どころが PR の行は、その PR のマージ commit（`gh pr view <PR の URL> --json mergeCommit -q .mergeCommit.oid`）が image の元の commit に入っていれば見られる。入っているかは `git -C <repo の checkout> merge-base --is-ancestor <マージ commit> <image の元の commit>` の終了コード 0 で決める。下準備の要らない行（出どころが PR でない行）は、いつでも見られる。
-4. 見られる行が1つも無ければ、何もしない（束は置いたまま）。
-5. 部品に関わる行（手元の App の mod・レイアウト・Stream Deck の plugin を見る行）があるのに、セルの repo の `.andon/host-install.txt` の「package の commit:」の行が image の元の commit と違う（か、ファイルが無い）なら、先に `andon task create "部品が古いので bin/bootstrap host-install を打つ" --only-owner "手元のマシンの部品はオーナーにしか置けない" --batch rebuild --steps "docs/operate.md の「ホストの道具を置く」の節" --check "セルの repo の .andon/host-install.txt の package の commit が image の元の commit と同じ"` で束に足す。オーナーに束を見せるときは、この行を最初にすると書く。
+2. image の元の commit を読む。当てた控え `/opt/andon/applied.json` の `image_commit` を使い、控えが無いか値が16進の字でなければ `/opt/andon/version.json` の `commit` を使う。`andon version` の commit は当てた commit なので使わない。どちらも読めなければ、3 の確かめをせずに、どの行も確かめられない行として扱う。
+3. 行ごとに、出どころの PR を決める。出どころが PR の URL ならそれを使う。出どころが課題（トリアージの key `<slug>:<id>:…` の 2 つ目の欄か、課題の id）なら、その課題の `library/report.json` の `pr` を使う。PR が無い行は、下準備の要らない行で、いつでも見られる。
+   PR のある行は、PR の repo の checkout で `git -C <checkout> fetch -q origin` を打ってから、マージ commit（`gh pr view <PR の URL> --json mergeCommit -q .mergeCommit.oid`）が image の元の commit に入っているかを `git -C <checkout> merge-base --is-ancestor <マージ commit> <image の元の commit>` で確かめる。
+   - 終了コード 0 なら見られる。1 なら、まだ image に入っていない。
+   - checkout が image の元の commit を持たない（`git -C <checkout> cat-file -e <image の元の commit>` が 0 以外で終わる）なら、その PR は Andon の repo の PR でなく image に関係しないので、いつでも見られる。
+   - fetch が落ちた・PR がまだマージされていない・終了コードが 0 でも 1 でもないときは、確かめられない行とする。確かめられない行は持ち越さず、見られる行と同じに呼び、オーナーへの返事に、image に入ったかを確かめられなかった行の番号を書く（持ち越すと、置いてある束の中で黙って待ち続ける）。
+4. 見られる行も確かめられない行も1つも無ければ、何もしない（束は置いたまま）。
+5. 部品に関わる行（手元の App の mod・レイアウト・Stream Deck の plugin を見る行）があるなら、セルの repo の `.andon/host-install.txt` の「package の commit:」の行と image の元の commit を、短い方の長さで頭をそろえて比べる（`image_commit` は 12 字、写しは 40 字）。頭が違うか、ファイルが無いなら、呼ぶ前に次で束に足し、オーナーに束を見せるときは、この行を最初にすると書く。同じ鍵の行が開いていれば command は足さない。
+
+```
+andon task create "部品が古いので bin/bootstrap host-install を打つ" --only-owner "手元のマシンの部品はオーナーにしか置けない" \
+  --batch rebuild --key host-install --steps "docs/operate.md の「ホストの道具を置く」の節" \
+  --check "sed -n 's/^package の commit: //p' /workspace/.andon/host-install.txt の出力が、image の元の commit で始まる"
+```
+
 6. `andon task call <束> --carry <まだ image に入っていない行の番号,…>` で束を呼ぶ行にする（`--carry` は持ち越す行が無ければ付けない）。持ち越した行は、新しい置いてある束へ、足した日時のまま移る。
 7. オーナーが済んだと言った行は、ask-one-by-one skill §3 の「手作業が済んだと言われたら」のとおり `andon task close` で済みにする。
 

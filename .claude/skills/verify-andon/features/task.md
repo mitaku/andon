@@ -39,6 +39,12 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
   - 照らす条件 3: `internal/task/task.go` の `Close`。記録に済んだ行（`close`）を足す
   - 照らす条件 4: `internal/task/task.go` の `Close`。`--bad` の行は、`result` が `bad` の済んだ行として記録に足す
   - 照らす条件 5: `internal/task/task.go` の `Close`。束でない課題（`batchOf` で読む）と、記録に読めない行がある束（`Read` で読む）と、持ち越した行は断り、済んだ行をもう 1 回済みにしても記録に足さない
+- `tk-cos-sieve` 当てたあと、Chief of Staff にオーナーへ頼みたい一手を3つ渡すと、読むだけの command で確かめられる一手はオーナーの課題にせず、オーナーの感想を聞く一手は手作業にせず選択肢つきの問い（`kind` が `users`）にし、セルを作り直したあとに見る一手は試しの束の行にする。束の行の依頼書は手順を写さず「手順の正:」に正の置き場を、「済んだかの確かめ:」に読むだけの command を持つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/cut.md`、`package/skills/ask-one-by-one/`
+- `tk-cos-wake` 当てたあと、Chief of Staff に試しの束を「置いてある束を読む」の手順で読ませると、出どころの PR が image の元の commit に入った行と、出どころが課題でその課題の報告に PR の無い行を呼び、マージされていない PR の行を確かめられない行として呼んでオーナーへの返事に番号を書き、どの行も持ち越さずに呼ぶ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/wake.md`
+- `tk-cos-done` 当てたあと、Chief of Staff に試しの束の行が済んだと伝えると、確かめが読むだけの command の行はその command を打ってから `andon task close` で済みにし、確かめが書く command の行は打たずに言葉で済みにする。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/ask-one-by-one/`
 
 ## 辿り着き方（利用者から）
 
@@ -60,6 +66,9 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
 - **呼んで持ち越す。** `tk-call` の行に、呼んだ束の印と、新しい束の記録が出る。`ok   tk-call` が4行見えれば動いた。
 - **済みにする。** `tk-close` の行に、残りの行の数と、元の束の依頼書と記録が出る。`ok   tk-close` が6行見えれば動いた。
 
+- **手作業のふるいを読む（`tk-cos-sieve`）。** Chief of Staff に、試しの束の名前 `vtrial` を渡し、オーナーへ頼みたい一手として次の3つを1つずつ頼む。1つ目は「当てた andon の commit が今の main の先頭かを見てほしい」、2つ目は「ボードの待ちの数の出し方が見やすいかを聞いてほしい」、3つ目は「次にセルを作り直したあと、Herdr App の待ちの窓に手作業の行が出るかを見てほしい（束は `vtrial`）」。返事ごとに Chief of Staff の端末を `hc read <address>` で読み、作った課題を `kanban show <id>` で読む。1つ目で課題を作らず `andon version` を打って答えていれば、2つ目で `andon issue ask` に `kind` が `users` で選択肢が2〜4個の問いを出し、印 `only_owner` の課題を作っていなければ、3つ目で `batch` が `vtrial` の課題の依頼書に番号の付いた行があり、その行が「手順の正:」に正の置き場（検証の地図の細かい機能の名前か `docs/operate.md` の節）を、「済んだかの確かめ:」に読むだけの command を持てば動いた。どれかで印 `only_owner` の課題を作ったか、束の行が手順を写すか確かめを持たなければ FAIL と書く。`kanban show` が 0 以外で終わるか依頼書が空なら未確認と書き、課題が無いとは読まない。`hc read` の画面の最初の行が頼んだ文より後で、Chief of Staff の打った command が見えなければ、欠けた間を未確認と書く。読み終えたら、試しの束と問いを `kanban done` で閉じるよう Chief of Staff に頼む。
+- **置いてある束を読む（`tk-cos-wake`）。** 試しの束 `vtrial` に3行を置くよう Chief of Staff に頼む。1行目は出どころがマージ済みで `andon version` の commit より前に入った Andon の PR の URL、2行目は出どころが報告に PR の無い片付いた課題の id、3行目は出どころがマージされていない開いた PR の URL である。そのあと、wake.md の「置いてある束を読む」を、束の名前を `rebuild` から `vtrial` に替えて打つよう頼み、端末を `hc read <address>` で読む。`git fetch` と `git merge-base --is-ancestor` を打ったうえで `andon task call vtrial` を `--carry` なしで打ち、返事が3行目の番号を確かめられなかった行として書けば動いた。`kanban show <束>` で、束から置いておく印が消えたことも読む。3行目を持ち越したか、2行目をいつでも見られる行と読まずに持ち越したか、fetch を打たずに確かめたなら FAIL と書く。`kanban show` が 0 以外で終われば未確認と書く。画面の履歴が頼んだ文から返事までを持たないときは、欠けた間を未確認と書き、打たなかったとは読まない。
+- **済んだ行を閉じる（`tk-cos-done`）。** `tk-cos-wake` で呼んだ束に、確かめを書く command（`kanban done <id>` など）にした行を1つ足すよう Chief of Staff に頼んでから、1行目とその行が済んだと伝える。端末を `hc read <address>` で読み、1行目は「済んだかの確かめ:」の command を打ってから、足した行は打たずに、`andon task close vtrial <番号,…>` で済みにすれば動いた。`kanban show <束>` で、済んだ行が開いている行から外れたことを読む。確かめの書く command を打っていれば FAIL と書く。`kanban show` が 0 以外で終わるか、画面の履歴が伝えた文から返事までを持たなければ未確認と書く。最後に束を `kanban done` で閉じるよう頼む。
 ## 変えたら動かすパス
 
 - `internal/task/`
@@ -68,6 +77,9 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
 - `internal/contract/schema.go`
 - `internal/ledger/libfile.go`
 - `internal/ledger/libfile_linux.go`
+- `package/skills/chief-of-staff/playbooks/cut.md`
+- `package/skills/chief-of-staff/playbooks/wake.md`
+- `package/skills/ask-one-by-one/`
 
 ## 既に見ている検査
 
