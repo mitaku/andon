@@ -759,6 +759,16 @@ step "tr-fix-merge: 別の端末の Chief of Staff（tc2）が、止まった直
 [ -n "$fmxf" ] && [ -z "$(fmfirst "$fmxf")" ] && grep -q "トリアージ $fmx が足した課題なので" "$tmp/step.out" && grep -q '既定で書く: .*merge=auto' "$tmp/step.out" \
   && ok "tr-fix-merge: 予約キーを書く前に止まった直しの課題 $fmxf を、別の端末の Chief of Staff が起動すると、merge=auto で埋める" \
   || fail "tr-fix-merge: 止まった直しの課題を起動するときに埋める merge が auto でない"
+# 前の Chief of Staff（tc）が書いた予約キーは、tc2 から見て照合が外れる。委譲に merge があっても、person の課題 $fmnf は断らずに
+# 書き直し、auto の課題 $fmaf は書き直さずに断る
+step "tr-fix-merge: Chief of Staff（tc2）が、前の Chief of Staff が merge=person を書いた直しの課題に andon issue start --dry-run を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" HC_TERMINAL_ID=tc2 "$andon" issue start "$fmnf" --dry-run
+[ -n "$fmnf" ] && grep -q "トリアージ $fmn が足した課題なので" "$tmp/step.out" && grep -q '既定で書く: .*merge=person' "$tmp/step.out" \
+  && ok "tr-fix-merge: 委譲に merge があっても、前の Chief of Staff が書いた merge=person の課題 $fmnf は、断らずに person のまま書き直す" \
+  || fail "tr-fix-merge: 前の Chief of Staff が書いた merge=person を書き直さない"
+step "tr-fix-merge: Chief of Staff（tc2）が、前の Chief of Staff が merge=auto を書いた直しの課題に andon issue start --dry-run を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" HC_TERMINAL_ID=tc2 "$andon" issue start "$fmaf" --dry-run
+[ -n "$fmaf" ] && grep -q '最後に書いたのが今の Chief of Staff の端末（tc2）でない: [^。]*merge' "$tmp/step.out" \
+  && ok "tr-fix-merge: 委譲の既定が auto でも、照合の外れた merge=auto の課題 $fmaf は、書き直さずに断る" \
+  || fail "tr-fix-merge: 照合の外れた merge=auto を断らない"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
