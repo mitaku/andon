@@ -716,8 +716,14 @@ git init -q "$fmw" && printf 'owner = "owner@example.com"\n' >"$fmw/andon.toml" 
   && echo '{"version": 1, "project": {"title": "Fix merge", "prefix": "M"}, "repos": ["'"$frepo"'"], "delegation": {"version": 1, "project": "fm", "preset": "work", "grants": []}}' >"$fmw/projects/fm/project.json" \
   && git -C "$fmw" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$fmw" commit -qm plant \
   || fail "tr-fix-merge: 委譲を持つセルの repo を作れない"
+# fm-zero は、オーナーの commit の委譲が preset work を merge=none の許しで絞ったセルの repo（プロジェクト全体の merge が none）
+fmz=$tmp/fm-zero
+git init -q "$fmz" && printf 'owner = "owner@example.com"\n' >"$fmz/andon.toml" && mkdir -p "$fmz/projects/fm" \
+  && echo '{"version": 1, "project": {"title": "Fix merge", "prefix": "M"}, "repos": ["'"$frepo"'"], "delegation": {"version": 1, "project": "fm", "preset": "work", "grants": [{"id": "d1", "scope": "merge", "value": "none", "by": "owner", "at": "2026-11-05", "until": null, "evidence": "絞る", "revoked": null}]}}' >"$fmz/projects/fm/project.json" \
+  && git -C "$fmz" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$fmz" commit -qm plant \
+  || fail "tr-fix-merge: merge=none の委譲を持つセルの repo を作れない"
 fms=$(fmk add "$run の直しの元" --repo "$frepo")
-printf '## Report\n元\n## オーナーに聞くこと\n- %s 委譲の直し\n- %s 委譲の判断\n- %s 委譲の無い直し\n- %s 止まる直し\n' "$run" "$run" "$run" "$run" | fmk report "$fms" >/dev/null
+printf '## Report\n元\n## オーナーに聞くこと\n- %s 委譲の直し\n- %s 委譲の判断\n- %s 委譲の無い直し\n- %s 止まる直し\n- %s 絞った委譲の直し\n' "$run" "$run" "$run" "$run" "$run" | fmk report "$fms" >/dev/null
 fmk done "$fms" >/dev/null
 step "tr-fix-merge: kanban fm で andon triage collect を打つ" env KANBAN_ROOT="$tmp/fm" "$andon" triage collect --limit 1000
 cp "$tmp/step.out" "$tmp/fm.items"
@@ -748,6 +754,13 @@ echo "  | 直しの課題 ${fmnf:-無し}: 最初の merge $(fmfirst "$fmnf")・
 [ -n "$fmnf" ] && [ "$(fmfirst "$fmnf")" = person ] && grep -qx -- '- Merge: person' "$tmp/fm/kanban/issues/$fmnf/brief.md" \
   && ok "tr-fix-merge: 委譲が無ければ、直しの課題 $fmnf は merge=person で、依頼書の Settings も person" \
   || fail "tr-fix-merge: 委譲が無いのに、直しの課題の最初の merge か依頼書の Settings が person でない"
+fmzt=$(fmtri 絞った委譲のトリアージ "$(fmfix 絞った委譲の直し)")
+step "tr-fix-merge: 委譲の merge を none に絞ったセルの repo で、Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmz" "$andon" triage apply "$fmzt"
+fmzf=$(fmmade "$fmzt" fix)
+echo "  | 直しの課題 ${fmzf:-無し}: 最初の merge $(fmfirst "$fmzf")・依頼書 $(grep -s '^- Merge:' "$tmp/fm/kanban/issues/$fmzf/brief.md")"
+[ -n "$fmzf" ] && [ "$(fmfirst "$fmzf")" = person ] && grep -qx -- '- Merge: person' "$tmp/fm/kanban/issues/$fmzf/brief.md" \
+  && ok "tr-fix-merge: 委譲が merge を none に絞っていれば、直しの課題 $fmzf は merge=person で、依頼書の Settings も person" \
+  || fail "tr-fix-merge: 委譲が merge を none に絞ったのに、直しの課題の最初の merge か依頼書の Settings が person でない"
 # 予約キーの kanban set を落とす kanban で当て、足した課題を予約キーの無いまま残す。別の端末 tc2 を Chief of Staff にして start --dry-run を打つ
 mkdir -p "$tmp/fmset"
 printf '#!/bin/sh\ncase "$1 $3" in "set review="*) echo "予約キーを書けない" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$kanban" >"$tmp/fmset/kanban" && chmod +x "$tmp/fmset/kanban"

@@ -242,6 +242,22 @@ echo "  | 直す課題 ${rmn:-無し}: 最初の merge $(rmfirst "$rmn")・依�
 [ -n "$rmn" ] && [ "$(rmfirst "$rmn")" = person ] && grep -qx -- '- Merge: person' "$tmp/copies/kanban/issues/$rmn/brief.md" \
   && ok "rt-fix-merge: 委譲が無ければ、直す課題 $rmn は merge=person で、依頼書の Settings も person" \
   || fail "rt-fix-merge: 委譲が無いのに、直す課題の最初の merge か依頼書の Settings が person でない"
+# rm-zero は、オーナーの commit の委譲が preset work を merge=none の許しで絞ったセルの repo。3 つ目の振り返り（cr3）に同じ一覧を置いて当てる
+rmz=$tmp/rm-zero
+git init -q "$rmz" && printf 'owner = "owner@example.com"\n' >"$rmz/andon.toml" && mkdir -p "$rmz/projects/copies" \
+  && echo '{"version": 1, "project": {"title": "Copies", "prefix": "C"}, "repos": [], "delegation": {"version": 1, "project": "copies", "preset": "work", "grants": [{"id": "d1", "scope": "merge", "value": "none", "by": "owner", "at": "2026-11-05", "until": null, "evidence": "絞る", "revoked": null}]}}' >"$rmz/projects/copies/project.json" \
+  && git -C "$rmz" add andon.toml projects && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$rmz" commit -qm plant \
+  || fail "rt-fix-merge: merge=none の委譲を持つセルの repo を作れない"
+cr3=$(ck "$kanban" add "$run の振り返り C3" --profile claude)
+ck "$kanban" set "$cr3" routine=retro >/dev/null
+ck env HC_TERMINAL_ID=tw "$kanban" start "$cr3" >/dev/null
+step "rt-fix-merge: 担当の端末 tw が、振り返り C3 に同じ一覧を書く" ck env HC_TERMINAL_ID=tw "$andon" retro patterns "$cr3" - <"$tmp/copies.json"
+step "rt-fix-merge: 委譲の merge を none に絞ったセルの repo で、Chief of Staff（tc）が andon retro apply を打つ" ck env ANDON_WORKSPACE="$rmz" "$andon" retro apply "$cr3"
+rmzi=$(rmmade "$cr3")
+echo "  | 直す課題 ${rmzi:-無し}: 最初の merge $(rmfirst "$rmzi")・依頼書 $(grep -s '^- Merge:' "$tmp/copies/kanban/issues/$rmzi/brief.md")"
+[ -n "$rmzi" ] && [ "$(rmfirst "$rmzi")" = person ] && grep -qx -- '- Merge: person' "$tmp/copies/kanban/issues/$rmzi/brief.md" \
+  && ok "rt-fix-merge: 委譲が merge を none に絞っていれば、直す課題 $rmzi は merge=person で、依頼書の Settings も person" \
+  || fail "rt-fix-merge: 委譲が merge を none に絞ったのに、直す課題の最初の merge か依頼書の Settings が person でない"
 
 # rt-symlink: issue.yaml が kanban の外を指す symlink の課題は、andon retro collect が中身を読まず、飛ばした記録に名指して束ねない
 sl=$("$kanban" add "$run の外を指す issue.yaml の課題" --profile claude)

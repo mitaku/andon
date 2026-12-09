@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +44,12 @@ func TestFixMerge(t *testing.T) {
 		{"preset merge C", "owner@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "hobby", "grants": []}`), "auto"},
 		{"merge narrowed to none", "owner@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "work", "grants": [` + noneGrant + `]}`), "person"},
 		{"only a named grant", "owner@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "work", "grants": [` + noneGrant + `, ` + named + `]}`), "person"},
+		// none に絞った許しの変種: 期限が過ぎた・取り消した許しは効かず、preset の merge に戻る
+		{"none grant expired", "owner@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "work", "grants": [` +
+			strings.Replace(noneGrant, `"until": null`, `"until": "2026-11-06"`, 1) + `]}`), "auto"},
+		{"none grant revoked", "owner@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "work", "grants": [` +
+			strings.Replace(noneGrant, `"revoked": null`, `"revoked": {"at": "2026-11-06", "by": "owner", "reason": "戻す"}`, 1) + `]}`), "auto"},
+		{"none grant over preset C", "owner@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "hobby", "grants": [` + noneGrant + `]}`), "person"},
 		{"not the owner", "agent@example.com", projectOf(`{"version": 1, "project": "sample-site", "preset": "work", "grants": []}`), "person"},
 	} {
 		commit(c.email, c.body)
