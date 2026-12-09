@@ -32,7 +32,7 @@
       "not": { "enum": [".", ".."] }
     },
     "issueLine": {
-      "description": "A change to one issue: kanban add, start, set, review, done, report and the questions.",
+      "description": "A change to one issue: kanban add, start, set, review, done, report, brief and the questions.",
       "type": "object",
       "required": ["at", "by", "id", "change"],
       "properties": {
@@ -44,11 +44,12 @@
       "additionalProperties": false
     },
     "change": {
-      "description": "The keys that changed, with their new value (null for a removed key); kanban set writes any key so. Besides issue.yaml keys: add for a new issue, report for kanban report, question for a question's status, forced for the questions kanban done or review --force (or --past, only those it names) moved past, freedBy for an issue moved out of queued by kanban done.",
+      "description": "The keys that changed, with their new value (null for a removed key); kanban set writes any key so. Besides issue.yaml keys: add for a new issue, report for kanban report, brief for kanban brief, question for a question's status, forced for the questions kanban done or review --force (or --past, only those it names) moved past, freedBy for an issue moved out of queued by kanban done.",
       "type": "object",
       "properties": {
         "add": { "description": "A new issue's title (kanban add).", "type": "string" },
         "report": { "description": "kanban report wrote report.md, or appended to it (--append).", "type": "string", "enum": ["write", "append"] },
+        "brief": { "description": "kanban brief rewrote brief.md.", "type": "string", "enum": ["write"] },
         "question": { "description": "The number of the question whose status changed (with status).", "type": "integer", "minimum": 1 },
         "status": { "description": "The issue's new status (a column, null when removed), or with question the question's new status.", "type": ["string", "null"] },
         "forced": {

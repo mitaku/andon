@@ -17,6 +17,7 @@ import (
 	"andon/internal/flock"
 	ledgercli "andon/internal/ledger"
 	"andon/internal/signal"
+	"andon/internal/task"
 )
 
 func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdout io.Writer) error {
@@ -151,10 +152,17 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 		return err
 	}
 	// 置いておく印を信じるのは Chief of Staff の端末が書いたときだけ。ほかの端末の印は黙って書かず、何も書かずに断る（ADR-0062 決めたこと 10）。
+	// 束に足す手作業も、置いてある束が無ければ印を書いて作るので、同じ確かめを通る（ADR-0074 決めたこと 12 の細部）。
 	if i := slices.IndexFunc(items, func(it item) bool { return it.decision() == "person" && it.mark().Later != "" }); i >= 0 {
 		cos := ledgercli.At(l.root).ChiefOfStaff()
 		if me := os.Getenv("HC_TERMINAL_ID"); cos == "" || me != cos {
 			return fail("later で置いておく印を書くのは Chief of Staff の端末だけ（config.yaml の chief_of_staff: %q・HC_TERMINAL_ID: %q）: %s", cos, me, items[i].key())
+		}
+	}
+	if i := slices.IndexFunc(items, func(it item) bool { return it.decision() == "person" && it.batch() != "" }); i >= 0 {
+		cos := ledgercli.At(l.root).ChiefOfStaff()
+		if me := os.Getenv("HC_TERMINAL_ID"); cos == "" || me != cos {
+			return fail("batch で束に足すのは Chief of Staff の端末だけ（束を作るときに置いておく印を書く。config.yaml の chief_of_staff: %q・HC_TERMINAL_ID: %q）: %s", cos, me, items[i].key())
 		}
 	}
 
@@ -765,34 +773,33 @@ func (l *ledger) addDecision(it item) (string, error) {
 	return newID, err
 }
 
-// addHandWork は手作業の person を、印 only_owner を持つオーナーの課題にする（ADR-0057 決めたこと 8・9）。
-// 置いておく項目は、同じ kanban set で印 later と later_until も書く（ADR-0062 決めたこと 10）。
-// タイトルは question のままで「（オーナーの判断待ち）」を付けない。
+// addHandWork は手作業の person を、andon task create と同じ関数で、印 only_owner を持つオーナーの課題にするか、束に 1 行足す
+// （ADR-0057 決めたこと 8・9、ADR-0074 決めたこと 11・12）。依頼書は決めたこと 12 の型で、出どころと出どころの鍵は項目の key。
+// 束でない項目のタイトルは question のままで「（オーナーの判断待ち）」を付けない。置いておく項目は、同じ kanban set で印 later と
+// later_until も書く（ADR-0062 決めたこと 10）。束の行は、同じ鍵の行が片付いていない束で開いていれば足さない（止まったあとの次のトリアージで重ならない）。
 func (l *ledger) addHandWork(it item) (string, error) {
-	brief := "出どころ: " + it.key() +
-		"\nオーナーにしかできない理由: " + it.str("only_owner") +
-		"\nしてほしいこと: " + it.str("question") +
-		"\n理由: " + it.str("reason") + "\n"
-	newID, err := l.kanban(brief, "add", it.str("question"), "--brief", "-")
-	if err != nil {
+	w := it.taskWork()
+	if err := w.Validate(); err != nil {
+		return "", fail("手作業の person の形が違う（%v）: %s", err, it.key())
+	}
+	r, err := task.Create(ledgercli.At(l.root), w, time.Now(), false)
+	if err == nil {
+		return r.ID, nil
+	}
+	if w.Batch != "" || r.ID == "" {
+		// 束の行は、足す途中で止まっても、次の collect が束の記録の鍵で照らし、足していない key だけを出し直す（personAdded）
 		return "", err
 	}
-	args := []string{"set", newID, "who=person", "only_owner=" + it.str("only_owner")}
-	if m := it.mark(); m.Later != "" {
-		args = append(args, "later="+m.Later)
-		if m.Until != "" {
-			args = append(args, "later_until="+m.Until)
-		}
+	// トリアージの apply は打ち直せない（記録が先に置かれる）。足した課題は who: person を持たないので、印は手で書き直す。
+	args := []string{"set", r.ID, "who=person", "only_owner=" + w.OnlyOwner}
+	if m := w.Mark; m.Later != "" {
+		args = append(args, "later="+m.Later, "later_until="+m.Until)
 	}
-	if _, err := l.kanban("", args...); err != nil {
-		// トリアージの apply は打ち直せない（記録が先に置かれる）。足した課題は who: person を持たないので、印は手で書き直す。
-		quoted := make([]string, len(args))
-		for i, a := range args {
-			quoted[i] = shellArg(a)
-		}
-		return "", fail("%s（課題 %s は足した。トリアージの apply は打ち直さず、kanban %s を打ち直して who: person と印を書く）", visible(err.Error()), newID, strings.Join(quoted, " "))
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = shellArg(a)
 	}
-	return newID, nil
+	return "", fail("%s（課題 %s は足した。トリアージの apply は打ち直さず、kanban %s を打ち直して who: person と印を書く）", visible(errors.Unwrap(err).Error()), r.ID, strings.Join(quoted, " "))
 }
 
 // shellArg は案内に出す command の引数を、そのまま貼って打てる形にする（空白や記号を含めば単引用符で包む）。

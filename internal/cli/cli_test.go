@@ -372,20 +372,23 @@ func TestPassesArgsToLeaf(t *testing.T) {
 	}
 }
 
-// ADR-0008 決めたこと 7: andon task は別名を持たない。知らないコマンドとして止まり、一覧と issue の一覧に task が出ない。
+// ADR-0008 決めたこと 7: andon task は andon issue の別名を持たない。andon task は ADR-0074 決めたこと 12 の手作業の名詞で、
+// issue の動詞（start・show）は知らないコマンドとして止まり、issue の一覧に task が出ない。
 func TestNoTaskCommand(t *testing.T) {
 	stubLeaves(t)
-	for _, args := range [][]string{{"task"}, {"task", "start", "X-1"}, {"task", "--help"}} {
-		if rc, out, errs := run(args...); rc != 2 || out != "" || !strings.Contains(errs, "知らないコマンド: task") {
+	for _, args := range [][]string{{"task", "start", "X-1"}, {"task", "show", "X-1"}, {"task", "ask", "X-1", "-"}} {
+		if rc, out, errs := run(args...); rc != 2 || out != "" || !strings.Contains(errs, "知らないコマンド: task "+args[1]) {
 			t.Errorf("%v: rc=%d out=%q err=%q", args, rc, out, errs)
 		}
 	}
-	_, help, _ := run("help", "--all")
 	_, issue, _ := run("issue", "--help")
-	for name, s := range map[string]string{"help --all": help, "issue --help": issue} {
-		if regexp.MustCompile(`(?i)\btask`).MatchString(s) {
-			t.Errorf("%s に task が出る:\n%s", name, s)
-		}
+	if regexp.MustCompile(`(?i)\btask`).MatchString(issue) {
+		t.Errorf("issue --help に task が出る:\n%s", issue)
+	}
+	// andon task の動詞は、手作業の 3 つだけ
+	_, help, _ := run("task", "--help")
+	if got := regexp.MustCompile(`(?m)^  task (\S+)`).FindAllStringSubmatch(help, -1); len(got) != 3 || got[0][1] != "create" || got[1][1] != "call" || got[2][1] != "close" {
+		t.Errorf("andon task の動詞が create・call・close でない:\n%s", help)
 	}
 }
 

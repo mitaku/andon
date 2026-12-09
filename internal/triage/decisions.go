@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	ledgercli "andon/internal/ledger"
+	"andon/internal/task"
 )
 
 // obj は知らないキーもそのまま記録へ運ぶ。
@@ -239,10 +240,19 @@ func checkPersons(items []item) error {
 				return fail("person の unsure は true か false: %s", k)
 			}
 		}
-		if err := checkLater(it); err != nil {
+		kind, owner := it["kind"], it["only_owner"]
+		if err := checkBatch(it, owner != nil); err != nil {
 			return err
 		}
-		kind, owner := it["kind"], it["only_owner"]
+		if it.batch() == "" {
+			if err := checkLater(it); err != nil {
+				return err
+			}
+			// 束でない手作業を置いておくなら、呼び戻す日が要る。日付の無い「置いておく」は束に足す（ADR-0074 決めたこと 13）
+			if owner != nil && it.mark().Later != "" && it.str("later_until") == "" {
+				return fail("束でない手作業の person を later で置いておくなら later_until が要る（日付の無い「置いておく」は batch で束に足す）: %s", k)
+			}
+		}
 		switch {
 		case kind != nil && owner != nil:
 			return fail("person に kind と only_owner の両方がある（判断か手作業のどちらか 1 つ）: %s", k)
@@ -264,8 +274,65 @@ func checkPersons(items []item) error {
 			if it["options"] != nil || it.unsure() {
 				return fail("手作業の person に options・unsure は付けない: %s", k)
 			}
+			// 当てるときと同じ形の確かめ（CR など）を当てる前にも通す。当てる途中で断ると、前の項目だけが当たり、記録済みで打ち直せない
+			if err := it.taskWork().Validate(); err != nil {
+				return fail("手作業の person の形が違う（%v）: %s", err, k)
+			}
 		default:
 			return fail("person に kind も only_owner も無い（判断なら kind・options、手作業なら only_owner を書く）: %s", k)
+		}
+	}
+	return nil
+}
+
+// taskWork は手作業の person を andon task create と同じ Work にする。出どころと出どころの鍵は項目の key。
+func (i item) taskWork() task.Work {
+	see, _ := i["see"].(bool)
+	return task.Work{Text: i.str("question"), OnlyOwner: i.str("only_owner"), From: i.key(), Key: i.key(), Steps: i.str("steps"),
+		Check: i.str("check"), Due: i.str("due"), See: see, Batch: i.batch(), Mark: i.mark()}
+}
+
+// batch は手作業の person の束の名前（無ければ空）。checkPersons を通ったあとに読む。
+func (i item) batch() string { return i.str("batch") }
+
+// handFields は手作業の person だけが持てる、束と依頼書の欄（ADR-0074 決めたこと 12）。see は束の行の「見る」。
+var handFields = []string{"batch", "steps", "check", "due", "see"}
+
+// checkBatch は手作業の欄（batch・steps・check・due・see）を確かめる。判断には付けない。束の行は置いてある束に足すので、
+// later・later_until を付けない（束が置いておく）。see は束の行にだけ、bool で付ける。
+func checkBatch(it item, hand bool) error {
+	k := it.key()
+	for _, f := range handFields {
+		v, ok := it[f]
+		if !ok || v == nil {
+			continue
+		}
+		if !hand {
+			return fail("person の %s は手作業（only_owner）にだけ付ける: %s", f, k)
+		}
+		if f == "see" {
+			if _, isBool := v.(bool); !isBool {
+				return fail("手作業の person の see は true か false: %s", k)
+			}
+			continue
+		}
+		if !oneLine(v) {
+			return fail("手作業の person の %s が 1 行でない: %s", f, k)
+		}
+	}
+	b, present := it["batch"]
+	if !present || b == nil {
+		if it["see"] == true {
+			return fail("手作業の person の see は batch の行にだけ付ける: %s", k)
+		}
+		return nil
+	}
+	if !task.BatchRe.MatchString(it.batch()) {
+		return fail("手作業の person の batch が英小文字と数字と - でない: %s", k)
+	}
+	for _, f := range []string{"later", "later_until"} {
+		if _, ok := it[f]; ok {
+			return fail("batch の手作業の person に %s は付けない（束が置いておく）: %s", f, k)
 		}
 	}
 	return nil

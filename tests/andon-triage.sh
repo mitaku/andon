@@ -830,4 +830,86 @@ kanban show "$bare" --json | jq -e '.questions|length==1 and .[0].status=="open"
     || die "later が文字列の判断が置いてある行にならない: $("$script" waiting list --json)"
 jq -e --arg b "$bare" '.items[0].created_issue==$b' kanban/library/triage/*-"$td".json >/dev/null
 echo 'ok apply: a decision whose owner issue has no question yet places the question on it without adding an issue'
+
+# ADR-0074 受け入れ条件 14: batch が rebuild の手作業 2 つは、前からある置いてある束に 2 行足す。束は 1 本のまま。
+# 1 つ目の行を足した所で止めて（kanban brief の 2 回目で落ちる kanban を前に置く）、次のトリアージで打ち直しても、行は 2 行のまま。
+# batch の無い手作業は、今までどおり 1 本の課題で、依頼書は決めたこと 12 の型
+src14=$(kanban add '部品の直し')
+kanban report "$src14" <<'REPORT'
+## Report
+直した
+## Next
+- 部品を置き直して待ちのパネルを見る
+- Stream Deck のボタンを押して確かめる
+- 実機で表示を確かめる
+REPORT
+kanban done "$src14" >/dev/null
+pre14=$(HC_TERMINAL_ID=t50 "$script" task create '前からある行' --only-owner '手元にだけある' --batch rebuild --key pre-14)
+pb=${pre14%#*}
+[[ $(kanban list --all --json | jq '[.[] | select(.batch == "rebuild" and .status != "done")] | length') == 1 ]] || die "前提: 置いてある束が 1 本でない"
+# sorter14 <名前> <出力>: トリアージの課題を足し、collect を置き、src14 の項目の key を名前で引けるようにする
+sorter14() {
+    local s; s=$(kanban add "$1"); mkdir -p "kanban/issues/$s/library"
+    collect "$2" --limit 1000; cp "$2.raw" "kanban/issues/$s/library/items.json"; echo "$s"
+}
+key14() { jq -r --arg f "$src14" --arg t "$2" '.[] | select(.from == $f and .kind == "next" and (.text | contains($t))) | .key' "$1"; }
+hand14() { # hand14 <key> <してほしいこと> [batch]
+    jq -nc --arg k "$1" --arg q "$2" --arg b "${3:-}" '{key: $k, decision: "person", reason: "オーナーにしかできない", question: $q,
+        only_owner: "手元の画面はオーナーにだけ見える", steps: "operate.md の「新しいバージョンに置き直す」", check: "無し", due: "次の作り直し"}
+        + (if $b == "" then {later: false} else {batch: $b, see: true} end)'
+}
+s14=$(sorter14 sorter14 "$tmp/c14")
+k1=$(key14 "$tmp/c14" 'パネルを見る'); k2=$(key14 "$tmp/c14" 'Stream Deck'); k3=$(key14 "$tmp/c14" '実機で')
+[[ -n $k1 && -n $k2 && -n $k3 ]] || die "前提: collect に src14 の Next の項目が無い: $(jq -c --arg f "$src14" '[.[] | select(.from == $f)]' "$tmp/c14")"
+jq -n --argjson a "$(hand14 "$k1" '部品を置き直して待ちのパネルを見る' rebuild)" --argjson b "$(hand14 "$k2" 'Stream Deck のボタンを押して確かめる' rebuild)" \
+    --argjson c "$(hand14 "$k3" '実機で表示を確かめる')" '{goal: "手作業を束ねる", collected: "2026-12-08T00:00:00Z", items: [$a, $b, $c]}' > "kanban/issues/$s14/library/decisions.json"
+# 束に足すのは Chief of Staff の端末だけ。ほかの端末は何も書かずに断る
+snapshot > "$tmp/before"
+refused env HC_TERMINAL_ID=t99 "$script" triage apply "$s14" && grep -q 'batch で束に足すのは Chief of Staff の端末だけ' "$tmp/err" \
+    || die "Chief of Staff でない端末の batch を断らない: $(cat "$tmp/err")"
+snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after" || die "batch を断ったのに kanban が変わった"
+echo 'ok apply: batch hand work from a terminal that is not the Chief of Staff is refused before any write (ADR-0074 decision 12)'
+# kanban brief の 2 回目で落ちる kanban（1 つ目の行の依頼書と記録を書いたあと、2 つ目の行の依頼書の前で止まる）
+real_kanban=$(command -v kanban)
+mkdir -p "$tmp/stop14"
+cat > "$tmp/stop14/kanban" <<STOP
+#!/bin/sh
+if [ "\$1" = brief ]; then
+    n=\$(cat "$tmp/stop14/n" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" > "$tmp/stop14/n"
+    if [ "\$n" -ge 2 ]; then echo 'kanban: stopped (test)' >&2; exit 1; fi
+fi
+exec "$real_kanban" "\$@"
+STOP
+chmod +x "$tmp/stop14/kanban"
+refused env PATH="$tmp/stop14:$PATH" HC_TERMINAL_ID=t50 "$script" triage apply "$s14" || die "止めた apply が終了コード 1 で終わらない: $(cat "$tmp/err")"
+[[ $(cat "$tmp/stop14/n") == 2 ]] || die "前提: kanban brief の 2 回目で止まっていない（$(cat "$tmp/stop14/n")）"
+rows14() { jq -s '[.[] | select(.event == "add")] | length' "kanban/issues/$pb/library/batch.jsonl"; }
+[[ $(rows14) == 2 ]] || die "止めた所が 1 つ目の行を足した所でない: $(cat "kanban/issues/$pb/library/batch.jsonl")"
+# 次のトリアージ: collect は足した k1 を出さず、足していない k2 と k3 を出し直す。出し直した項目を同じ判定で当てる
+r14=$(sorter14 sorter14-2 "$tmp/c14b")
+keys14=$(jq -r --arg f "$src14" '[.[] | select(.from == $f) | .key] | sort | join(" ")' "$tmp/c14b")
+[[ $keys14 == "$(tr ' ' '\n' <<<"$k2 $k3" | sort | paste -sd' ')" ]] || die "止めたあとの collect が出し直す項目が違う: $keys14"
+jq -n --argjson b "$(hand14 "$k2" 'Stream Deck のボタンを押して確かめる' rebuild)" --argjson c "$(hand14 "$k3" '実機で表示を確かめる')" \
+    '{goal: "手作業を束ねる", collected: "2026-12-08T00:00:00Z", items: [$b, $c]}' > "kanban/issues/$r14/library/decisions.json"
+HC_TERMINAL_ID=t50 "$script" triage apply "$r14" >/dev/null
+[[ $(kanban list --all --json | jq '[.[] | select(.batch == "rebuild")] | length') == 1 ]] || die "束が 1 本でない: $(kanban list --all --json | jq -c '[.[] | select(.batch)]')"
+[[ $(rows14) == 3 ]] || die "前からある行と足した 2 行の 3 行でない: $(cat "kanban/issues/$pb/library/batch.jsonl")"
+jq -se --arg a "$k1" --arg b "$k2" '[.[] | select(.event == "add") | .key] == ["pre-14", $a, $b]' "kanban/issues/$pb/library/batch.jsonl" >/dev/null \
+    || die "束の行の鍵が違う: $(cat "kanban/issues/$pb/library/batch.jsonl")"
+grep -q '^2\. \[見る\] 部品を置き直して待ちのパネルを見る$' "kanban/issues/$pb/brief.md" && grep -q '^3\. \[見る\] Stream Deck のボタンを押して確かめる$' "kanban/issues/$pb/brief.md" \
+    || die "束の依頼書に足した 2 行が無い: $(cat "kanban/issues/$pb/brief.md")"
+echo 'ok apply: two batch: rebuild hand work items add 2 rows to the placed batch; stopped after the first row and retried by the next triage, the rows stay 2 (ADR-0074 AC 14)'
+# batch の無い手作業は 1 本の課題で、依頼書は決めたこと 12 の型
+h14=$(jq -r --arg k "$k3" '.items[] | select(.key == $k) | .created_issue' kanban/library/triage/*-"$r14".json)
+kanban show "$h14" --json | jq -e '.issue | .who == "person" and .only_owner == "手元の画面はオーナーにだけ見える" and .title == "実機で表示を確かめる" and (has("batch") | not)' >/dev/null \
+    || die "batch の無い手作業が 1 本の課題でない: $(kanban show "$h14" --json | jq -c .issue)"
+want14="してほしいこと: 実機で表示を確かめる
+オーナーにしかできない理由: 手元の画面はオーナーにだけ見える
+出どころ: $k3
+期限の目安: 次の作り直し
+手順の正: operate.md の「新しいバージョンに置き直す」
+済んだかの確かめ: 無し
+済んだら Chief of Staff に言う。"
+[[ "$(cat "kanban/issues/$h14/brief.md")" == "$want14" ]] || die "batch の無い手作業の依頼書が決めたこと 12 の型でない: $(cat "kanban/issues/$h14/brief.md")"
+echo 'ok apply: a hand work item without batch is one issue whose brief has the type of ADR-0074 decision 12 (AC 14)'
 echo 'all passed'

@@ -629,6 +629,85 @@ as t5 kanban done "$pre2" >/dev/null
 as t5 kanban done "$wq" >/dev/null
 ok 'ask: queued の担当の課題には今までどおり問いを置かない（受け入れ条件 9）'
 
+# andon task: オーナーの手作業を作る・束に行を足す・束を呼ぶ・行を済みにする（ADR-0074 決めたこと 11・12・13。受け入れ条件 11・12・13）。
+# Chief of Staff は t5。作った課題は場面の終わりで kanban done する（後ろの場面の数を変えない）
+task_ids=()
+tw() { "$andon" waiting list --json; }
+# 11: 束でない手作業は who: person・only_owner・決めたこと 12 の型の依頼書で、waiting の手作業の行に出る
+out=$(as t5 "$andon" task create '実機で表示を確かめる' --only-owner '実機はオーナーの手元にだけある' --now --from 'PR 210（表示の直し）' \
+    --key 'pr-210' --steps 'operate.md の「表示を確かめる」' --check '無し' --due '今週')
+[[ "$out" =~ ^T-[0-9]+$ ]] || die "task create: 出力が課題の id でない: $out"
+tk=$out; task_ids+=("$tk")
+kanban show "$tk" --json | jq -e '.issue | .who == "person" and .only_owner == "実機はオーナーの手元にだけある" and .title == "実機で表示を確かめる" and (has("later") or has("batch") | not)' >/dev/null \
+  || die "task create: who・only_owner・タイトルでないか、印がある: $(kanban show "$tk" --json | jq -c .issue)"
+want=$'してほしいこと: 実機で表示を確かめる\nオーナーにしかできない理由: 実機はオーナーの手元にだけある\n出どころ: PR 210（表示の直し）\n出どころの鍵: pr-210\n期限の目安: 今週\n手順の正: operate.md の「表示を確かめる」\n済んだかの確かめ: 無し\n済んだら Chief of Staff に言う。'
+[ "$(cat "kanban/issues/$tk/brief.md")" = "$want" ] || die "task create: 依頼書が決めたこと 12 の型の順でない: $(cat "kanban/issues/$tk/brief.md")"
+tw | jq -e --arg id "$tk" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "task" and .[0].call == true and .[0].reason == "実機はオーナーの手元にだけある"' >/dev/null \
+  || die "task create: waiting の手作業の行に出ない: $(tw | jq -c .items)"
+ok 'task create: 束でない手作業は who: person と only_owner を持ち、依頼書が決めたこと 12 の型の順で、waiting list の kind が task の行に出る（受け入れ条件 11）'
+n3=$(count)
+# 形の誤りは使い方の誤り（終了コード 2）、端末の誤りは終了コード 1
+refuse '呼ぶか置いておくかを言い切る: --now か --later' as t5 "$andon" task create '断られる手作業 1' --only-owner '理由'
+refuse '呼び戻す日（YYYY-MM-DD）が要る' as t5 "$andon" task create '断られる手作業 2' --only-owner '理由' --later '急がない'
+[ "$(wc -l < "$tmp/err")" = 1 ] || die "task create: 断る理由が 1 行でない: $(cat "$tmp/err")"
+expect_fail '--later を打てるのは Chief of Staff の端末だけ' as t7 "$andon" task create '断られる手作業 3' --only-owner '理由' --later '急がない' --until 2099-12-31
+expect_fail '--batch を打てるのは Chief of Staff の端末だけ' as t7 "$andon" task create '断られる手作業 4' --only-owner '理由' --batch rebuild
+expect_fail '--later を打てるのは Chief of Staff の端末だけ' env -u HC_TERMINAL_ID "$andon" task create '断られる手作業 5' --only-owner '理由' --later '急がない' --until 2099-12-31
+[ "$(wc -l < "$tmp/err")" = 1 ] || die "task create: 断る理由が 1 行でない: $(cat "$tmp/err")"
+[ "$(count)" = "$n3" ] || die "task create: 断った打ち方で課題が増えた（$n3 → $(count)）"
+kanban list --all --json | jq -e '[.[] | select(.title | startswith("断られる手作業") or startswith("まとめて行う手作業"))] | length == 0' >/dev/null || die 'task create: 断った打ち方の課題か束がある'
+ok 'task create: 束でないのに --now も --later も無い・--later に --until が無い・Chief of Staff でない端末（端末の外も）の --later と --batch は、理由を 1 行出して断り、課題の数が変わらない（受け入れ条件 11）'
+# 断る理由の照らしが当たる場合: 別の理由で断られた打ち方（--until だけ）は、--later の理由の文で照らすと落ちる
+rc=0; as t5 "$andon" task create '断られる手作業 6' --only-owner '理由' --until 2099-12-31 >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" != 0 ] && grep -q -- '--until は --later と一緒のときだけ' "$tmp/err" || die "task create: --until だけが断られない: $(cat "$tmp/err")"
+if grep -q -- '呼び戻す日（YYYY-MM-DD）が要る' "$tmp/err"; then die '断る理由の照らしが、別の理由の断りにも当たる'; fi
+ok 'task create: 断る理由の照らしは、別の理由（--until だけ）の断りに当たらない'
+# 12: 違う鍵で 2 回 → 束は 1 本・番号の付いた行 2 行・waiting の手作業の行は 1 つ増えて置いてある。同じ鍵では行が増えない
+w0=$(tw | jq '[.items[] | select(.kind == "task")] | length')
+r1=$(as t5 "$andon" task create 'Herdr App の部品を置き直して、待ちのパネルを見る' --only-owner '手元の画面はオーナーにだけ見える' --batch rebuild --see \
+    --from 'PR 220（パネル）' --key pr-220 --steps 'operate.md の「新しいバージョンに置き直す」' --check '無し' --due '次の作り直し')
+b1=${r1%#*}; task_ids+=("$b1")
+[[ "$r1" == "$b1#1" ]] || die "task create --batch: 出力が <束>#1 でない: $r1"
+r2=$(as t5 "$andon" task create 'Stream Deck のボタンを押して確かめる' --only-owner 'Stream Deck はオーナーの手元にだけある' --batch rebuild --key pr-221)
+[[ "$r2" == "$b1#2" ]] || die "task create --batch: 2 行目が同じ束の行 2 でない: $r2"
+[ "$(kanban list --all --json | jq '[.[] | select(.batch == "rebuild")] | length')" = 1 ] || die 'task create --batch: batch が rebuild の課題が 1 本でない'
+kanban show "$b1" --json | jq -e '.issue | .who == "person" and .batch == "rebuild" and (.only_owner | length > 0) and .later == "セルを作り直したあとにまとめて行う"' >/dev/null \
+  || die "task create --batch: 束の印が違う: $(kanban show "$b1" --json | jq -c .issue)"
+grep -q '^1\. \[見る\] Herdr App の部品を置き直して、待ちのパネルを見る$' "kanban/issues/$b1/brief.md" && grep -q '^2\. \[する\] Stream Deck のボタンを押して確かめる$' "kanban/issues/$b1/brief.md" \
+  || die "task create --batch: 依頼書に番号の付いた行が 2 行無い: $(cat "kanban/issues/$b1/brief.md")"
+tw | jq -e --arg id "$b1" --argjson w0 "$w0" '([.items[] | select(.kind == "task")] | length == $w0 + 1) and ([.items[] | select(.id == $id)] | length == 1 and .[0].call == false)' >/dev/null \
+  || die "task create --batch: waiting の手作業の行が 1 つ増えて置いてある、になっていない: $(tw | jq -c .items)"
+r3=$(as t5 "$andon" task create 'Stream Deck のボタンを押す（言い直し）' --only-owner 'x' --batch rebuild --key pr-221 2>"$tmp/err")
+[[ "$r3" == "$b1#2" ]] || die "task create --batch: 同じ鍵で別の行を足した: $r3"
+grep -q '同じ出どころの鍵の行' "$tmp/err" || die "task create --batch: 同じ鍵のときの 1 行が無い: $(cat "$tmp/err")"
+[ "$(grep -c '"event":"add"' "kanban/issues/$b1/library/batch.jsonl")" = 2 ] || die 'task create --batch: 同じ鍵で記録に行が増えた'
+ok 'task create --batch: 違う鍵で 2 回打つと束は 1 本で依頼書に番号の付いた行が 2 行、waiting の手作業の行は 1 つ増えて置いてある。同じ鍵ではもう 1 回打っても行が増えない（受け入れ条件 12）'
+# 13: call --carry 2 → 元の束は呼ぶ行で行 1 だけ、新しい束が行 2 を元の日時のまま持つ。そのあとの行は新しい束に足す。close 1 で元の束の開いた行が無い
+at2=$(jq -r 'select(.event == "add" and .n == 2) | .at' "kanban/issues/$b1/library/batch.jsonl")
+out=$(as t5 "$andon" task call "$b1" --carry 2)
+b2=$(kanban list --all --json | jq -r --arg b "$b1" '[.[] | select(.batch == "rebuild" and .id != $b)] | .[0].id')
+task_ids+=("$b2")
+[[ "$out" == *"$b1 を呼んだ。持ち越した先: $b2"* ]] || die "task call: 出力が違う: $out"
+kanban show "$b1" --json | jq -e '.issue | (has("later") or has("later_until")) | not' >/dev/null || die 'task call: 元の束に置いておく印が残る'
+tw | jq -e --arg a "$b1" --arg b "$b2" '([.items[] | select(.id == $a) | .call] == [true]) and ([.items[] | select(.id == $b) | .call] == [false])' >/dev/null \
+  || die "task call: 元の束が呼ぶ行・新しい束が置いてある行でない: $(tw | jq -c .items)"
+grep -q '^1\. ' "kanban/issues/$b1/brief.md" && ! grep -q '^2\. ' "kanban/issues/$b1/brief.md" || die "task call: 元の束の依頼書が行 1 だけでない: $(cat "kanban/issues/$b1/brief.md")"
+jq -se --arg at "$at2" --arg from "$b1#2" 'length == 1 and .[0].n == 1 and .[0].key == "pr-221" and .[0].at == $at and .[0].carried_from == $from' "kanban/issues/$b2/library/batch.jsonl" >/dev/null \
+  || die "task call: 新しい束が行 2 を元の日時と鍵のまま持たない: $(cat "kanban/issues/$b2/library/batch.jsonl")"
+r4=$(as t5 "$andon" task create 'plugin を置き直す' --only-owner 'x' --batch rebuild --key pr-230)
+[[ "$r4" == "$b2#2" ]] || die "task create --batch: 呼んだあとの行が新しい束に足されない: $r4"
+out=$("$andon" task close "$b1" 1)
+[[ "$out" == '残りの行: 0' ]] || die "task close: 残りの行の数が違う: $out"
+grep -q '^開いている行:$' "kanban/issues/$b1/brief.md" && grep -q '^無し$' <<<"$(grep -A1 '^開いている行:$' "kanban/issues/$b1/brief.md")" \
+  || die "task close: 元の束の依頼書に開いている行が残る: $(cat "kanban/issues/$b1/brief.md")"
+jq -se '[.[].event] == ["add", "add", "carry", "close"]' "kanban/issues/$b1/library/batch.jsonl" >/dev/null \
+  || die "task close: 元の束の記録に足した・持ち越した・済んだの 3 種の行が無い: $(cat "kanban/issues/$b1/library/batch.jsonl")"
+emit "kanban/issues/$b1/library/batch.jsonl" batch.jsonl
+expect_fail 'task call を打てるのは Chief of Staff の端末だけ' as t7 "$andon" task call "$b2"
+kanban show "$b2" --json | jq -e '.issue.later == "セルを作り直したあとにまとめて行う"' >/dev/null || die 'task call: Chief of Staff でない端末で印が外れた'
+ok 'task call --carry 2: 元の束は呼ぶ行で行 1 だけ、新しい置いてある束が行 2 を元の日時のまま持ち、そのあとの行は新しい束に足る。close 1 で元の束の依頼書に開いた行が無く、記録に足した・持ち越した・済んだが残る。Chief of Staff でない端末の call は断る（受け入れ条件 13）'
+for t in "${task_ids[@]}"; do as t5 kanban done "$t" >/dev/null; done
+
 # 候補・範囲の問い・調べる課題の ready（ADR-0006 決めたこと 2・3・4・7。受け入れ条件 2）。worktree は別に切る
 git init -q "$tmp/wt2"
 commit2() { echo "$1" > "$tmp/wt2/f"; git -C "$tmp/wt2" add f; git -C "$tmp/wt2" commit -qm "$1"; git -C "$tmp/wt2" rev-parse HEAD; }

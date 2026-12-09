@@ -103,7 +103,7 @@ func TestApplyPersonPlacesQuestionOrHandWorkMark(t *testing.T) {
 			name: "手作業",
 			it:   item{"key": key, "decision": "person", "only_owner": "実機はオーナーの手元にだけある", "question": "実機で表示を確かめる（今週中）", "reason": "目視が完了条件", "later": false},
 			log: []string{
-				"add add 実機で表示を確かめる（今週中） --brief -",
+				"add add --brief - -- 実機で表示を確かめる（今週中）",
 				"set T-0100 who=person only_owner=実機はオーナーの手元にだけある",
 			},
 		},
@@ -121,10 +121,10 @@ func TestApplyPersonPlacesQuestionOrHandWorkMark(t *testing.T) {
 		{
 			name: "置いておく手作業",
 			it: item{"key": key, "decision": "person", "only_owner": "実機はオーナーの手元にだけある", "question": "実機で表示を確かめる", "reason": "目視が完了条件",
-				"later": "急がない"},
+				"later": "急がない", "later_until": "2026-12-01"},
 			log: []string{
-				"add add 実機で表示を確かめる --brief -",
-				"set T-0100 who=person only_owner=実機はオーナーの手元にだけある later=急がない",
+				"add add --brief - -- 実機で表示を確かめる",
+				"set T-0100 who=person only_owner=実機はオーナーの手元にだけある later=急がない later_until=2026-12-01",
 			},
 		},
 	} {
@@ -289,7 +289,10 @@ func TestCheckPersons(t *testing.T) {
 	hand := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "実機", "later": false}
 	handNullOptions := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "実機", "options": nil, "kind": nil, "later": false}
 	handLater := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "実機", "later": "急がない", "later_until": "2026-12-01"}
-	for _, it := range []item{decision(nil), decision(map[string]any{"kind": "line"}), decision(map[string]any{"unsure": true}), hand, handNullOptions, handLater,
+	handBatch := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "実機", "batch": "rebuild", "see": true,
+		"steps": "operate.md の節", "check": "無し", "due": "次の作り直し"}
+	handFieldsNoBatch := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "実機", "later": false, "steps": "s", "check": "c", "due": "d"}
+	for _, it := range []item{decision(nil), decision(map[string]any{"kind": "line"}), decision(map[string]any{"unsure": true}), hand, handNullOptions, handLater, handBatch, handFieldsNoBatch,
 		decision(map[string]any{"later": "急がない"}), decision(map[string]any{"later": "急がない", "later_until": nil})} {
 		if err := checkPersons([]item{it}); err != nil {
 			t.Errorf("%v が断られた: %v", it, err)
@@ -326,9 +329,29 @@ func TestCheckPersons(t *testing.T) {
 		"later_until が false と一緒": decision(map[string]any{"later_until": "2026-12-01"}),
 		"later_until の形が違う":       decision(map[string]any{"later": "急がない", "later_until": "2026-12-1"}),
 		"later_until が数":          decision(map[string]any{"later": "急がない", "later_until": 20261201}),
+		// ADR-0074 決めたこと 12・13: 束でない手作業の日付の無い「置いておく」、束の行の印、判断の束、形の違う束の欄
+		"手作業の later に later_until が無い": {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "later": "急がない"},
+		"束の手作業に later":                 {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "rebuild", "later": false},
+		"束の手作業に later_until":           {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "rebuild", "later_until": "2026-12-01"},
+		"判断に batch":                    decision(map[string]any{"batch": "rebuild"}),
+		"判断に steps":                    decision(map[string]any{"steps": "s"}),
+		"batch が大文字":                   {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "Rebuild"},
+		"batch が数":                     {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": 1},
+		"束でない手作業に see":                 {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "later": false, "see": true},
+		"see が文字列":                     {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "rebuild", "see": "yes"},
+		"steps が 2 行":                  {"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "rebuild", "steps": "a\nb"},
 	} {
 		if err := checkPersons([]item{it}); err == nil {
 			t.Errorf("%s が通った", name)
+		}
+	}
+	// 束の行に CR があると、当てる途中の andon task の確かめで断られ、前の項目だけが当たって打ち直せない。当てる前に同じ確かめで断る
+	// （欄ごとに。CR は改行でないので、1 行の確かめは通る）
+	for _, f := range []string{"question", "only_owner", "steps", "check", "due"} {
+		it := item{"key": key, "decision": "person", "question": "q", "reason": "r", "only_owner": "x", "batch": "rebuild"}
+		it[f] = "a\rb"
+		if err := checkPersons([]item{it}); err == nil || !strings.Contains(err.Error(), "CR") {
+			t.Errorf("束の行の %s の CR が当てる前に断られない: %v", f, err)
 		}
 	}
 }

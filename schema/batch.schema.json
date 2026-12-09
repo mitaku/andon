@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://andon.example.com/schema/batch/1",
+  "title": "Batch record line",
+  "description": "One line of kanban/issues/<id>/library/batch.jsonl: the record of a batch, an owner issue with the reserved key batch that gathers the owner's hand work to do at one time (ADR-0074 decision 11). Written only by andon task (create, call, close) and andon triage apply through the same functions, appended only and never removed. The batch's brief.md is rebuilt from it. Three events: add (a row was added, or carried in from another batch), carry (the row moved to another batch) and close (the row is done). Only these keys.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/add"
+    },
+    {
+      "$ref": "#/$defs/carry"
+    },
+    {
+      "$ref": "#/$defs/close"
+    }
+  ],
+  "$defs": {
+    "add": {
+      "description": "A row was added. A row carried in from another batch keeps its at and key and names the row it came from (carried_from).",
+      "type": "object",
+      "required": [
+        "event",
+        "n",
+        "at",
+        "do",
+        "text",
+        "only_owner",
+        "key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "description": "Which event the line records.",
+          "const": "add"
+        },
+        "n": {
+          "description": "The row's number in this batch, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "description": "When the row was first added, UTC (kept when carried).",
+          "$ref": "#/$defs/time"
+        },
+        "do": {
+          "description": "do: the owner does it. see: the owner looks at it.",
+          "enum": [
+            "do",
+            "see"
+          ]
+        },
+        "text": {
+          "description": "What the owner is asked to do, one line.",
+          "$ref": "#/$defs/line"
+        },
+        "only_owner": {
+          "description": "Why only the owner can do it, one line.",
+          "$ref": "#/$defs/line"
+        },
+        "from": {
+          "description": "Where it came from (an issue, a pull request, a triage key), one line.",
+          "$ref": "#/$defs/line"
+        },
+        "key": {
+          "description": "The key of where it came from. A row with the same key is not added twice.",
+          "$ref": "#/$defs/line"
+        },
+        "steps": {
+          "description": "Where the steps are written (a section of operate.md, a manual item of the verification map, an acceptance condition of an ADR), one line.",
+          "$ref": "#/$defs/line"
+        },
+        "check": {
+          "description": "How to see that it is done: a read-only command and the output that says so, or none, one line.",
+          "$ref": "#/$defs/line"
+        },
+        "due": {
+          "description": "A rough deadline, one line.",
+          "$ref": "#/$defs/line"
+        },
+        "carried_from": {
+          "description": "The row this one was carried from, <id>#<n>.",
+          "type": "string",
+          "pattern": "^[^/\\\\:#]+#[1-9][0-9]*$"
+        }
+      }
+    },
+    "carry": {
+      "description": "The row was carried to another batch (andon task call --carry).",
+      "type": "object",
+      "required": [
+        "event",
+        "n",
+        "at",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "description": "Which event the line records.",
+          "const": "carry"
+        },
+        "n": {
+          "description": "The row's number in this batch, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "description": "When it was carried, UTC.",
+          "$ref": "#/$defs/time"
+        },
+        "to": {
+          "description": "The batch it was carried to.",
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "close": {
+      "description": "The row is done (andon task close).",
+      "type": "object",
+      "required": [
+        "event",
+        "n",
+        "at",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "description": "Which event the line records.",
+          "const": "close"
+        },
+        "n": {
+          "description": "The row's number in this batch, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "description": "When it was closed, UTC.",
+          "$ref": "#/$defs/time"
+        },
+        "result": {
+          "description": "ok: it went well. bad: something was wrong (the Chief of Staff cuts an issue to fix it).",
+          "enum": [
+            "ok",
+            "bad"
+          ]
+        }
+      }
+    },
+    "line": {
+      "description": "A non-empty line of text (no CR or LF).",
+      "type": "string",
+      "pattern": "^[^\\r\\n]*[^\\r\\n \\t][^\\r\\n]*$"
+    },
+    "time": {
+      "description": "UTC time, YYYY-MM-DDTHH:MM:SSZ, a real calendar date and time.",
+      "type": "string",
+      "pattern": "^(?:(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29|[0-9]{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8])))T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
+    },
+    "id": {
+      "description": "A ledger issue id: no /, \\ or :, and not . or ...",
+      "type": "string",
+      "pattern": "^[^/\\\\:]+$",
+      "not": {
+        "enum": [
+          ".",
+          ".."
+        ]
+      }
+    }
+  }
+}

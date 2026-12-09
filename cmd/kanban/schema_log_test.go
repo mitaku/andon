@@ -65,6 +65,7 @@ func TestLogAndReadyFitTheLedgerSchemas(t *testing.T) {
 	kanban(t, root, "start", "W-0002")
 	kanbanIn(t, root, "done so far\n", "report", "W-0002")
 	kanbanIn(t, root, "and more\n", "report", "W-0002", "--append")
+	kanbanIn(t, root, "rewritten\n", "brief", "W-0002")
 	kanban(t, root, "ask", "W-0002", "one", "--kind", "irreversible")
 	kanban(t, root, "ask", "W-0002", "two")
 	kanban(t, root, "answer", "W-0002#1", "yes")
@@ -98,6 +99,7 @@ func TestLogAndReadyFitTheLedgerSchemas(t *testing.T) {
 		"change not_before session who",
 		"change agent branch status",
 		"change report",
+		"change brief",
 		"change question status",
 		"change forced status",
 		"change status",
@@ -141,7 +143,7 @@ func TestLogAndReadyFitTheLedgerSchemas(t *testing.T) {
 	}
 }
 
-// kanban set は log の予約キー（add・report・question・forced・freedBy）を断り、行も issue.yaml も書かない。
+// kanban set は log の予約キー（add・report・brief・question・forced・freedBy）を断り、行も issue.yaml も書かない。
 // 断らなければ、change に question だけ（status 無し）などの schema/ledger/log.v3 に合わない行ができる。
 func TestSetRefusesLogKeys(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "root")
@@ -151,7 +153,7 @@ func TestSetRefusesLogKeys(t *testing.T) {
 	kanban(t, root, "add", "Work")
 	log := filepath.Join(root, "kanban", "log.jsonl")
 	before, yaml := readFile(t, log), readFile(t, taskFile(root, "W-0001"))
-	for _, k := range []string{"add", "report", "question", "forced", "freedBy"} {
+	for _, k := range []string{"add", "report", "brief", "question", "forced", "freedBy"} {
 		for _, v := range []string{"x", ""} {
 			msg := kanbanFails(t, root, "", "set", "W-0001", "title=Other", k+"="+v)
 			if !strings.Contains(msg, k+" is a log.jsonl key") {

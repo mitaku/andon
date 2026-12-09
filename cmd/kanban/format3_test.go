@@ -71,7 +71,7 @@ func TestFormat2StopsEveryCommand(t *testing.T) {
 	argv := map[string][]string{
 		"init": {"--root", root}, "add": {"x"}, "list": {"--all"}, "ready": nil, "show": {"A-0001"},
 		"start": {"A-0002"}, "set": {"A-0002", "title=y"}, "review": {"A-0002"}, "done": {"A-0002"},
-		"report": {"A-0002"}, "lint": nil, "tick": nil, "routine": {"list"}, "config": {"set", "chief_of_staff=t9"},
+		"report": {"A-0002"}, "brief": {"A-0002"}, "lint": nil, "tick": nil, "routine": {"list"}, "config": {"set", "chief_of_staff=t9"},
 		"ask": {"A-0002", "why?"}, "questions": nil, "answer": {"A-0002#1", "this"}, "received": {"A-0002#1"},
 		"migrate": {"--root", root}, "root": nil,
 	}
