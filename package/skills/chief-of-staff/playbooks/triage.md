@@ -19,7 +19,7 @@ kanban に溜まったもの（報告の Next・見送り・Remember・For AGENT
 3. **報告が届いたら**: 通知は `<id> report`（PR の無い課題なので `review` の通知は来ない。報告を書いたときと `review` に入ったときの2度届きうる）。課題が `doing` のままなら待つ。`review` に入っていれば、報告の要約表と `issues/<id>/library/decisions.json` を読み、`andon triage apply <id> --dry-run` を打つ。
    報告の `## Next` の自分宛ての行は、このターンで読む。このターンで済ませられない頼みは、課題に切る。次の回には出ない（`andon triage collect` はトリアージの課題の報告の Next を拾わない。ADR-0071 決めたこと 2）。
    閉じる理由が読めない・オーナーへのものが ask-one-by-one §1 の線に合わない・判断の推奨案と選択肢がオーナーがペインで答えられるほど具体でない・`person` の `later`（置いておく理由か、呼ぶ `false`）が置いておく基準（triage skill §3。ask-one-by-one §3 と同じ文）に合わない、なら担当に `hc send` で戻す。迷うものは呼ぶ（`false`）に直させる。
-   報告の「andon task close <束> <番号,…>（… で済み）」の行は、その行の確かめの command を自分でも打って済んでいるのを見てから、`andon task close` で済みにする（ADR-0074 決めたこと 15。確かめが読むだけの command でなければ打たない。行が無くなった束は `kanban done`）。
+   報告の「andon task close <束> <番号,…>（… で済み）」の行は、その行の確かめの command を自分でも打って済んでいるのを見てから、`andon task close` で済みにする（ADR-0074 決めたこと 15。確かめが読むだけの command でなければ〈`;`・`&&`・`|`・`$(`・`>` を含む command も〉打たない。行が無くなった束は `kanban done`）。
    手作業の `person`（`only_owner`）は、triage skill §3 の「手作業のふるい」を通っているかを見る（ADR-0074 決めたこと 10・14・16）。機械で確かめられるものをオーナーへ回している・感想か記憶を聞くものを手作業にしている（`kind: users` の判断にする）・下準備が要るか急がないものを `batch` の無い1本にしている・`steps` が手順の正を指さずに手順を写している・`check` が無い、のどれかなら担当に戻す。
    Andon の skill とパッケージの直し（`remember`・`next`・`memory` の項目）は、オーナーの決定を覆すもの・オーナーの持ち物を変えるもの・権限か秘密か信頼の境界を弱めるもの（`person` のまま）のほかは、オーナーへの問いでなく直す課題か「1 件目」になっているかを見る（ADR-0062 決めたこと 13・14）。
    **判断の閉じと課題の閉じを1件ずつ読む**: `--dry-run` の出力の `review`（`andon triage apply <id> --dry-run | jq .review`）は、担当の判断だけで閉じる項目（起きない・その場限り・当てはまらない・読んだ・1 件目）と、kanban の課題（担当の無い課題・オーナーの判断待ち）を閉じる項目。

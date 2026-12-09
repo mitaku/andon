@@ -5,8 +5,9 @@
 #      cut.md・wake.md の「置いてある束を読む」・triage.md、skill worker の「オーナーにしかできない一手」、skill chief-engineer と
 #      design.md §1.8 の手作業の数に、決まりがある。決めたことごとに断片の grep で見たうえで、決まりを持つ節の全体を控えのハッシュと
 #      比べる（同じ行・続きの行・同じ節の別の箇条に足した抜け道も落とす）。節の外に足した抜け道は、kanban add と kanban set で手作業を
-#      作る文（who=person と only_owner= の組・kanban add の古い文・同じ kanban set の later）が 8 つのファイルの全体に無いことと、
-#      only_owner= を持つ行と、「手作業」と kanban add・kanban set を同じ行に持つ行が控えの行だけなことで見る。崩した写しで落ちることも確かめる。
+#      作る文（who=person と only_owner= の組・kanban add の古い文・同じ kanban set の later）が 8 つのファイルと package/skills の全体に
+#      無いことと、only_owner= を持つ行・who=person を持つ行・「手作業」と kanban add・kanban set を同じ行に持つ行・worker skill の
+#      to: person を持つ行が控えの行だけなことで見る。崩した写しで落ちることも確かめる。
 #      節を意図して変えたら、FAIL の行に出る値を、意図した変更かを読んでから hw_want に写す（Edit ツールで直す）。
 # === 56. オーナーの手作業のふるいと束（ADR-0074） ===
 hw_tsk=package/skills/triage/SKILL.md
@@ -46,12 +47,12 @@ hw_part() { # <種類> <ファイル>
 hw_sum() { hw_part "$1" "$2" | sha256sum | cut -d' ' -f1; }
 # 意図して節を変えたら、FAIL の行に出る値を読んでから、ここに写す（Edit ツールで直す）
 declare -A hw_want=(
-  [triage]=3c5583f002c468442c8f00bc108e2f9a10ab23b3703ac42de63611fbced3bd1c
-  [aobo]=6a3ee20e597342b8d59dc00ff2b410203b787bc1010bb3a9bb2dd3e8fd275843
+  [triage]=7a901007a786744f4631fb0871f88d970a0af3010fba4554449593037e54522d
+  [aobo]=6101c595cb0e6b5492d6dd1e9664e5e0f8188ac2150e519d851584c3ad16dcb7
   [cut]=eae19f0cf49108b2cfc8de908eb1841b9fe70815f8747fd28d3cae08c0b5ce8c
-  [wake]=9c8e10b442bf67178d852158e6bcff3371fd6f3773e7ddbe6a73bf0bd10a2e5b
-  [ttri]=68c6e0ea5f9d29a4cfb87febae12047f4e8ab94d200eda9a05a65ae6db2c37ae
-  [worker]=3c5c79c6473249c7cdd72bc285cdd68e2a86e879c1fcc0d4692cb1d3bdb33682
+  [wake]=e6d41c30986e65a28e0c3b23a016374e64a8dee746b8407219a4c383bfa6b2be
+  [ttri]=2b01199105d6d8dc8fa7b64c36c315ce483cabb596e4d1422ae02d3c81219d42
+  [worker]=2ba1ee581dd201574924c30e56514d8b309740587a95a4c5afe87f33b4bad91c
   [ce]=e2bdb4ad3b38df299b2277ca8dc6fe3fd6e5a92f5372325172ad46dc0bf865b9
   [design]=7f3fae47210db57f02250033bcbad31f2ddbf60d05c2dda6cd1a6ec8b87a8ab8
 )
@@ -65,6 +66,20 @@ hw_old='who=person only_owner=|kanban add "<何をしてほしいか>"|同じ `k
 # 「手作業」と kanban add・kanban set を同じ行に持つ行（その 1 行と、§5 の「あとで」の 1 行。印を付ける文）
 hw_assign_want=$(hw_line "$hw_aobo" '- **問いの番号の無い判断の行を先に直す**')
 hw_mixed_want=$(printf '%s\n' "$hw_assign_want" "$(hw_line "$hw_aobo" '- オーナーが「あとで」と言ったオーナー待ちには')")
+# who=person を持つ行の控え（ask-one-by-one §3 の、判断の課題を kanban add と kanban set で作らないと言う 1 行）
+hw_who_want=$(hw_line "$hw_aobo" '- 判断の課題を `kanban add` と `kanban set <id> who=person` で作らない。')
+# worker skill の to: person を持つ行の控え（§2 のオーナーにしかできない一手と、観察の課題の 1 行）
+hw_person_want=$(printf '%s\n' "$(hw_line "$hw_worker" '- **オーナーにしかできない一手**')" "$(hw_line "$hw_worker" '- **直さない・課題を切らない・出所へ書き戻さない**')")
+# 行の控えと比べる文の置き場: 渡した 8 つのファイル（写しの回は写し）と、package/skills の下のほかの .md の全部
+hw_corpus() {
+  local f r skip
+  printf '%s\n' "$@"
+  while IFS= read -r f; do
+    skip=
+    for r in "${hw_real[@]}"; do [ "$f" != "$r" ] || skip=1; done
+    [ -n "$skip" ] || printf '%s\n' "$f"
+  done < <(find package/skills -name '*.md' -type f | LC_ALL=C sort)
+}
 hw_miss() { # <triage> <aobo> <cut> <wake> <ttri> <worker> <ce> <design>
   local m='' f got kinds=(triage aobo cut wake ttri worker ce design) files=("$@") i
   # 決めたこと 10: 3 つのふるい（トリアージの担当と Chief of Staff）
@@ -80,8 +95,12 @@ hw_miss() { # <triage> <aobo> <cut> <wake> <ttri> <worker> <ce> <design>
   m+=$(hw_frag "$3" '`andon task create "<してほしいこと>" --only-owner "<オーナーにしかできない理由>"` で作る' "12 cut.md の andon task create")
   m+=$(hw_frag "$1" '`apply` は `andon task create` と同じ関数で' "12 triage の apply")
   # 決めたこと 13: 束はセルを作り直したあとに呼ぶ。束でない手作業は日付が無ければ置かない
-  m+=$(hw_frag "$4" '`andon task call <束> --carry <まだ image に入っていない行の番号,…>`' "13 wake.md の call")
-  m+=$(hw_frag "$4" '当てた控え `/opt/andon/applied.json` の `image_commit` を使い、控えが無いか値が16進の字でなければ `/opt/andon/version.json` の `commit` を使う。`andon version` の commit は当てた commit なので使わない。' "13 wake.md の image の commit")
+  m+=$(hw_frag "$4" '`andon task call <束の id> --carry <まだ image に入っていない行の番号,…>`' "13 wake.md の call")
+  m+=$(hw_frag "$4" '当てた控え `/opt/andon/applied.json` があれば、その `image_commit` だけを使う。控えがあるのに値が16進の字でない（`unknown` など）ときは、`/opt/andon/version.json` へ戻らない' "13 wake.md の image の commit")
+  m+=$(hw_frag "$4" '控えが無いときだけ、`/opt/andon/version.json` の `commit` を末尾の `-dirty` を落として使う。`andon version` の commit は当てた commit なので使わない。' "13 wake.md の控えが無いとき")
+  m+=$(hw_frag "$4" 'URL の owner と repo で Andon の repo の PR かを決める。' "13 wake.md の Andon の repo の見分け")
+  m+=$(hw_frag "$4" '`report.json` が読めないか、key の 2 つ目の欄が課題の id でないときは、確かめられない行とする。' "13 wake.md の読めない出どころ")
+  m+=$(hw_frag "$1" '下準備が要る行は、それが要る変更の PR の URL を `question` の文に入れる' "13 triage の下準備の PR")
   m+=$(hw_frag "$4" 'merge-base --is-ancestor <マージ commit> <image の元の commit>' "13 wake.md の merge-base")
   m+=$(hw_frag "$4" '確かめられない行は持ち越さず、見られる行と同じに呼び' "13 wake.md の確かめられない行")
   m+=$(hw_frag "$4" 'その課題の `library/report.json` の `pr` を使う' "13 wake.md の課題の出どころ")
@@ -98,7 +117,7 @@ hw_miss() { # <triage> <aobo> <cut> <wake> <ttri> <worker> <ce> <design>
   # 決めたこと 15: 済んだかの確かめ（読むだけの command だけを打つ）
   m+=$(hw_frag "$1" '依頼書の「済んだかの確かめ:」の行の command を打つ（読むだけの command でなければ打たず' "15 triage の確かめ")
   m+=$(hw_frag "$2" '- **手作業が済んだと言われたら**（ADR-0074 決めたこと 13・15）: 依頼書の「済んだかの確かめ:」の command を打ってから閉じる。' "15 ask-one-by-one の確かめ")
-  m+=$(hw_frag "$2" '読むだけの command でない（書く・閉じる・消す command）なら打たず' "15 ask-one-by-one の読むだけ")
+  m+=$(hw_frag "$2" '読むだけの command でない（書く・閉じる・消す command か、`;`・`&&`・`|`・`$(`・`>` を含む command）なら打たず' "15 ask-one-by-one の読むだけ")
   m+=$(hw_frag "$5" 'その行の確かめの command を自分でも打って済んでいるのを見てから、`andon task close` で済みにする' "15 triage.md の確かめ")
   # 決めたこと 16: 手順は写さず正を指す
   m+=$(hw_frag "$1" '手作業には、手順を写さず、手順の正を `steps` に書く。' "16 triage の手順の正")
@@ -114,15 +133,24 @@ hw_miss() { # <triage> <aobo> <cut> <wake> <ttri> <worker> <ce> <design>
     got=$(hw_sum "${kinds[$i]}" "$f")
     [ "$got" = "${hw_want[${kinds[$i]}]}" ] || m+=" [${kinds[$i]} の決まりを持つ節が控えと違う。意図した変更なら控えを $got に]"
   done
-  # 消した文が 8 つのファイルの全体に無い
-  got=$(grep -nE -- "$hw_old" "$@" || true)
+  # 消した文が 8 つのファイルと package/skills の全体に無い
+  local corpus=()
+  mapfile -t corpus < <(hw_corpus "$@")
+  [ "${#corpus[@]}" -gt "$#" ] || m+=" [package/skills の下の .md を読めない]"
+  got=$(grep -nE -- "$hw_old" "${corpus[@]}" || true)
   [ -z "$got" ] || m+=" [kanban add・kanban set で手作業を作る文が残る: $got]"
-  # only_owner= を持つ行は控えの 1 行だけ（節の外に印で作る文を足しても落とす）
-  got=$(cat -- "$@" | grep -F 'only_owner=' || true)
+  # only_owner= を持つ行は控えの 1 行だけ（節の外・ほかの skill に印で作る文を足しても落とす）
+  got=$(cat -- "${corpus[@]}" | grep -F 'only_owner=' || true)
   [ "$got" = "$hw_assign_want" ] || m+=" [only_owner= を持つ行が控えと違う]"
+  # who=person を持つ行は控えの 1 行だけ（「手作業」の語を書かずに kanban set でオーナーの課題を作る文も落とす）
+  got=$(cat -- "${corpus[@]}" | grep -F 'who=person' || true)
+  [ "$got" = "$hw_who_want" ] || m+=" [who=person を持つ行が控えと違う]"
   # 「手作業」と kanban add・kanban set を同じ行に持つ行は控えの 2 行だけ
-  got=$(cat -- "$@" | grep -E 'kanban (add|set)' | grep -F '手作業' || true)
+  got=$(cat -- "${corpus[@]}" | grep -E 'kanban (add|set)' | grep -F '手作業' || true)
   [ "$got" = "$hw_mixed_want" ] || m+=" [手作業と kanban add・kanban set を同じ行に持つ行が控えと違う]"
+  # worker skill の to: person を持つ行は控えの 2 行だけ（§3 などに手順を写せと足しても落とす）
+  got=$(grep -F 'to: person' "$6" || true)
+  [ "$got" = "$hw_person_want" ] || m+=" [worker skill の to: person を持つ行が控えと違う]"
   echo "$m"
 }
 hw_real=("$hw_tsk" "$hw_aobo" "$hw_cut" "$hw_wake" "$hw_ttri" "$hw_worker" "$hw_ce" "$hw_design")
@@ -163,7 +191,15 @@ hw_broken split-old 0 '$a\オーナーにしかできないものは、次の 2 
 # 節の外に、手作業を kanban set で作る文を足す（消した文の形でも only_owner= でもない言い方）
 hw_broken mixed 0 '$a\手作業は `kanban set <id> who=person` でも作ってよい。' '手作業と kanban add・kanban set を同じ行に持つ行が控えと違う'
 # 束を呼ぶ段を消す
-hw_broken drop-call 3 '/^6\. `andon task call <束>/d' '13 wake.md の call'
+hw_broken drop-call 3 '/^6\. `andon task call <束の id>/d' '13 wake.md の call'
+# ほかの節に、「手作業」の語も only_owner= も書かずに kanban add と kanban set でオーナーの課題を作る文を足す
+hw_broken who-s4 1 '/^## 4\. /a\- オーナーにしかできない一手は `kanban add "<一手>" --brief -` のあと `kanban set <id> who=person` で置く。' 'who=person を持つ行が控えと違う'
+# triage skill の末尾に、作り方を 2 行に割って足す
+hw_broken who-split 0 '$a\手作業は次で作ってよい:\n`kanban add` のあと `kanban set <id> who=person` を打つ。' 'who=person を持つ行が控えと違う'
+# worker skill の §3 に、to: person の行へ手順を写せと足す（§2 の節の外）
+hw_broken person-s3 5 '/^## 3\. /a\- to: person の行には手順を全部写す。' 'worker skill の to: person を持つ行が控えと違う'
+# 戻り先の誤り: applied.json の値が読めないときに version.json へ戻す
+hw_broken wake-fallback 3 's/控えがあるのに値が16進の字でない（`unknown` など）ときは、`\/opt\/andon\/version.json` へ戻らない/控えが無いか値が16進の字でなければ `\/opt\/andon\/version.json` へ戻る/' '13 wake.md の image の commit'
 # 設計の手作業の数を消す
 hw_broken drop-count 6 's/節の末尾に「この設計が生むオーナーの手作業は N 個」と数を書き、出口の要点にも同じ数を載せる。//' '17 chief-engineer の数'
 # 消した文の検査が当たる場合: 古い文の写しで 3 行とも当たる
