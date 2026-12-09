@@ -3732,6 +3732,45 @@ EOF
   ok "verify-andon: 前の記録の keep を数えない andon と、keep にしていない項目にも kept を付ける andon を真似ると、tr-kept は ok にならない"
 
   scene
+  # 直しの課題の merge の既定を委譲に合わせない andon（apply と start に委譲の無いセルの repo を渡す）と、委譲の無いプロジェクトでも auto にする
+  # andon（委譲の無いセルの repo の代わりに、隣の委譲を持つセルの repo を渡す）と、オーナーの課題にも merge を書く andon で、トリアージの道を回す。
+  # 今の andon では tr-fix-merge が 4 行 ok になり、真似た andon では落ちる
+  tj triage
+  [ "$jrc" = 0 ] && [ "$(grep -c '^ok   tr-fix-merge' <<<"$jout")" = 4 ] || die "triage: 今の andon で tr-fix-merge が 4 行 ok にならない（$jrc）: $jout"
+  mkdir -p "$c/fixmerge"
+  fmj() { # fmj <how>: nows は apply と start に委譲の無いセルの repo を、auto は委譲の無いセルの repo の代わりに委譲を持つセルの repo を渡し、
+    # owner は apply のあと記録の person の課題に merge=auto を書く偽の andon で、トリアージの道を回す → $jrc と $jout
+    cat >"$c/fixmerge/andon" <<EOF
+#!/bin/bash
+case "$1 \$1 \$2" in
+  "nows triage apply"|"nows issue start") ANDON_WORKSPACE=$c/fixmerge/none exec "$andon" "\$@" ;;
+  "auto triage apply") case "\$ANDON_WORKSPACE" in *fm-none) ANDON_WORKSPACE=\${ANDON_WORKSPACE%fm-none}fm-ws exec "$andon" "\$@" ;; esac ;;
+  "owner triage apply")
+    rc=0; "$andon" "\$@" || rc=\$?
+    for o in \$(cat "\$KANBAN_ROOT"/kanban/library/triage/*-"\$3".json 2>/dev/null | jq -r '.items[] | select(.decision == "person") | .created_issue // empty'); do
+      "$kanban" set "\$o" merge=auto >/dev/null
+    done
+    exit \$rc ;;
+esac
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/fixmerge/andon"
+    sjp "$c/fixmerge" triage
+  }
+  fmj nows
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 委譲に merge があるのに、直しの課題の最初の merge か依頼書の Settings が auto でない' <<<"$jout" \
+    || die "triage: 委譲を見ずに person で足す andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 1。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 止まった直しの課題を起動するときに埋める merge が auto でない' <<<"$jout" \
+    || die "triage: 委譲を見ずに person で埋める start で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 4。$jrc）: $jout"
+  fmj owner
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: オーナーの課題が無いか、merge を持つ' <<<"$jout" \
+    || die "triage: オーナーの課題にも merge を書く andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 2。$jrc）: $jout"
+  fmj auto
+  [ "$jrc" = 1 ] && grep -qF 'FAIL tr-fix-merge: 委譲が無いのに、直しの課題の最初の merge か依頼書の Settings が person でない' <<<"$jout" \
+    || die "triage: 委譲が無くても auto で足す andon で tr-fix-merge が落ちない（照らす条件 tr-fix-merge 3。$jrc）: $jout"
+  ok "verify-andon: 直しの課題の merge を委譲に合わせない andon・委譲が無くても auto にする andon・オーナーの課題に merge を書く andon を真似ると、tr-fix-merge は ok にならない"
+
+  scene
   # 記録の total・unsorted を誤る andon（当てたあとの記録を式で書き換える）と、要約の数の行に 2 つの数を出さない andon（要約から消す）と、
   # dry-run の出力から 2 つの数を落とすか誤る andon で、トリアージの道を回す。今の andon では tr-counts が 6 行 ok になり、真似た andon では落ちる。
   # items の欄の無い items.json を断らない andon（その apply を何もせず終了コード 0 で終える）でも回す

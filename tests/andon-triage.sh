@@ -298,6 +298,9 @@ for issue in $created; do
     done
     review=$(kanban show "$issue" --json | jq -r .issue.review)
     grep -qx -- "- Review: $review" "kanban/issues/$issue/brief.md" && grep -qx -- '- Estimate: 中' "kanban/issues/$issue/brief.md" || die "$issue の依頼書に Review: $review か Estimate: 中 の行が無い"
+    # 委譲の無いプロジェクトでは、履歴の最初の merge も依頼書の Settings も person（ADR-0075 受け入れ条件 5）
+    first=$(jq -r --arg id "$issue" 'select(.id==$id and (.change|has("merge"))) | .change.merge' kanban/log.jsonl | sed -n 1p)
+    [[ "$first" == person ]] && grep -qx -- '- Merge: person' "kanban/issues/$issue/brief.md" || die "委譲の無いプロジェクトで $issue の最初の merge か依頼書が person でない: $first"
 done
 echo 'ok apply: fix and bundle issues carry the reserved keys written by the Chief of Staff terminal'
 collect "$tmp/again" --limit 100
@@ -713,6 +716,37 @@ HC_TERMINAL_ID=t50 "$script" triage apply "$stop" >/dev/null 2>&1; rc=$?
 set -e
 [[ $rc == 1 && $(kanban list --all --json | jq '[.[]|select(.title=="止まる直し")]|length') == 1 ]]
 echo 'ok apply: an issue added before its reserved keys fail to be written stays in the record; a rerun adds no second issue'
+# ADR-0075 受け入れ条件 5: 委譲に merge があるプロジェクトでは、apply が足す直しの課題の履歴の最初の merge と依頼書の Settings が auto。
+# オーナーの課題は merge を持たないまま（委譲の無いプロジェクトの person は、上の「fix and bundle issues carry the reserved keys」が見る）。
+# 委譲は、この apply だけに渡す別のセルの repo に置く（ほかの場面の ANDON_WORKSPACE の memory を変えない）
+dws=$tmp/ws-merge
+mkdir -p "$dws/projects/demo"
+git -C "$dws" init -q
+printf 'owner = "owner@example.com"\n' > "$dws/andon.toml"
+printf '{"version": 1, "project": {"title": "Demo", "prefix": "T"}, "repos": [], "delegation": {"version": 1, "project": "demo", "preset": "work", "grants": []}}\n' > "$dws/projects/demo/project.json"
+git -C "$dws" add -A
+git -C "$dws" -c user.name=o -c user.email=owner@example.com commit -q -m project
+dsrc=$(kanban add '委譲の元' --repo example.invalid/me/app)
+printf '## オーナーに聞くこと\n- 委譲の直しの問い\n- 委譲の判断の問い\n' | kanban report "$dsrc"; kanban done "$dsrc" >/dev/null
+dmt=$(kanban add 'delegated merge')
+dml=kanban/issues/$dmt/library
+mkdir -p "$dml"
+"$script" triage collect --limit 1000 > "$dml/items.json"
+jq '{goal:"委譲",collected:"2026-11-20T00:00:00Z",items:[
+   (.items[]|select(.kind=="question" and .text=="- 委譲の直しの問い")|{key,commit,decision:"fix",reason:"直す",issue:{title:"委譲の直し",repo:"example.invalid/me/app",profile:"claude",review:"off",brief:"直す"}}),
+   (.items[]|select(.kind=="question" and .text=="- 委譲の判断の問い")|{key,commit,decision:"person",reason:"オーナーが必要",question:"委譲の判断",kind:"promise",options:["確認する","確認しない"],later:false})]}' \
+  "$dml/items.json" > "$dml/decisions.json"
+jq -e '.items|length==2' "$dml/decisions.json" >/dev/null || die "委譲の場面の決定が 2 件にならない: $(jq -c . "$dml/decisions.json")"
+ANDON_WORKSPACE=$dws HC_TERMINAL_ID=t50 "$script" triage apply "$dmt" >/dev/null
+drec=$(ls kanban/library/triage/*-"$dmt".json)
+dfix=$(jq -r '.items[]|select(.decision=="fix").created_issue' "$drec")
+down=$(jq -r '.items[]|select(.decision=="person").created_issue' "$drec")
+[[ -n $dfix && -n $down ]] || die "委譲の場面の課題を記録から辿れない: $(jq -c .items "$drec")"
+dfirst=$(jq -r --arg id "$dfix" 'select(.id==$id and (.change|has("merge"))) | .change.merge' kanban/log.jsonl | sed -n 1p)
+[[ "$dfirst" == auto ]] || die "委譲に merge があるのに、直しの課題 $dfix の履歴の最初の merge が auto でない: $dfirst"
+grep -qx -- '- Merge: auto' "kanban/issues/$dfix/brief.md" || die "直しの課題 $dfix の依頼書の Settings が Merge: auto でない: $(grep Merge "kanban/issues/$dfix/brief.md")"
+kanban show "$down" --json | jq -e '.issue.who=="person" and (.issue|has("merge")|not)' >/dev/null || die "オーナーの課題 $down の merge が変わった: $(kanban show "$down" --json | jq -c .issue)"
+echo 'ok apply: with merge delegated, the fix issue is first written with merge=auto and its brief says so; the owner issue carries no merge (ADR-0075 AC 5)'
 # kanban add が返った直後、足した課題を記録に書く前に apply が止まっても（ここでは add のあと apply を kill する）、
 # 記録には足す前の印（adding）とタイトルが残る（andon issue start が印とタイトルからトリアージの課題と分かる）。打ち直しは課題を重ねて足さない。
 cut=$(kanban add cut)

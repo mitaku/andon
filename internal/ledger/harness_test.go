@@ -104,17 +104,17 @@ func TestRuleReviewer(t *testing.T) {
 // ADR-0070 受け入れ条件 5: 並びが ["agy-review"] のプロジェクトでは、DefaultSettings が書く reviewer も agy-review。
 // off のときは書かない。写しの印 ★ は規則の値からの違いに付く。
 func TestDefaultSettingsReviewer(t *testing.T) {
-	got := DefaultSettings("claude", "on", []string{"agy-review"})
+	got := DefaultSettings("claude", "on", "person", []string{"agy-review"})
 	if !slices.Contains(got, "reviewer=agy-review") {
 		t.Errorf("DefaultSettings の reviewer が agy-review でない: %q", got)
 	}
-	if got := DefaultSettings("claude", "on", nil); !slices.Contains(got, "reviewer=codex-review") {
+	if got := DefaultSettings("claude", "on", "person", nil); !slices.Contains(got, "reviewer=codex-review") {
 		t.Errorf("並びが無いときの reviewer が codex-review でない: %q", got)
 	}
-	if got := DefaultSettings("codex", "on", []string{"agy-review"}); !slices.Contains(got, "reviewer=claude-review") {
+	if got := DefaultSettings("codex", "on", "person", []string{"agy-review"}); !slices.Contains(got, "reviewer=claude-review") {
 		t.Errorf("Codex の担当の reviewer が claude-review でない: %q", got)
 	}
-	if got := DefaultSettings("claude", "off", []string{"agy-review"}); slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, "reviewer=") }) {
+	if got := DefaultSettings("claude", "off", "person", []string{"agy-review"}); slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, "reviewer=") }) {
 		t.Errorf("off なのに reviewer を書いた: %q", got)
 	}
 	agy := []string{"agy-review"}

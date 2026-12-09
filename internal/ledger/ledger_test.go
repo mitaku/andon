@@ -253,12 +253,12 @@ func TestUnsettled(t *testing.T) {
 		`{"at":"2026-11-01T00:00:00Z","by":"terminal:t5","id":"A-0001","change":{"review":"off","must_fix":"major"}}`,
 		`{"at":"2026-11-01T00:00:00Z","by":"terminal:t9","id":"A-0001","change":{"merge":"auto"}}`)), 0o644)
 	issue := Issue{"id": "A-0001", "review": "off", "must_fix": "major", "merge": "auto", "estimate": "medium"}
-	got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off", nil))
+	got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off", "person", nil))
 	if want := []string{"estimate=medium"}; !slices.Equal(got, want) {
 		t.Errorf("Unsettled = %q, want %q", got, want)
 	}
 	delete(issue, "estimate")
-	if got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off", nil)); !slices.Equal(got, []string{"estimate=medium"}) {
+	if got := l.Unsettled(l.Log(), issue, DefaultSettings("claude", "off", "person", nil)); !slices.Equal(got, []string{"estimate=medium"}) {
 		t.Errorf("無いキー: %q", got)
 	}
 }

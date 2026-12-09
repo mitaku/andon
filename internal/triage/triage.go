@@ -131,6 +131,7 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 	if err == nil && cmd == "apply" {
 		// 足す課題の reviewer の既定（ADR-0070 決めたこと 7）。読めなくても既定の並びで続け、並びを使う課題を足すときに理由を 1 行出す
 		l.reviewers, l.reviewersWhy = delegate.Reviewers(delegate.Workspace(), l.slug)
+		l.fixMerge = delegate.FixMerge(delegate.Workspace(), l.slug)
 		l.stderr = stderr
 	}
 	if err == nil {
@@ -199,6 +200,9 @@ type ledger struct {
 	reviewers    []string
 	reviewersWhy error     // 並びを読めなかった理由（読めたかキーが無ければ nil）。並びを使う課題を足すときに 1 回だけ出す
 	stderr       io.Writer // 理由の行の出し先（apply のときだけ）
+	// fixMerge は apply が足す直しの課題の merge の既定（delegate.FixMerge。委譲に merge があれば auto、無ければ person）。
+	// 空なら person（委譲を読まずに作った ledger）
+	fixMerge string
 	// facts は apply が起動する課題の依頼の文について確かめた事実の行（key ごと。briefFacts）。依頼書に載せる
 	facts map[string][]string
 }

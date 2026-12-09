@@ -190,6 +190,12 @@ f2=$(jq -r '[.issues[] | select(.who == "worker") | .issue] | join("・")' "$rec
 grep -q "直す課題 4 件（$f2）・オーナーの課題 1 件（$person）・捨てた 1 件" "$tmp/apply.out" || die "当てた行: $(cat "$tmp/apply.out")"
 ! grep -q '上限' "$tmp/ok" "$tmp/apply.out" || die "上限の理由の行が出た: $(cat "$tmp/ok" "$tmp/apply.out")"
 echo 'ok 16: fix ごとに直す課題が1件足され（fix 5 件なら 5 件、一覧の順に）、依頼書に要約・根拠・直す先・期待する効果・リスク。drop は理由つきで記録に残る'
+# 委譲の無いプロジェクトでは、直す課題の履歴の最初の merge と依頼書の Settings は person（ADR-0075 受け入れ条件 6）
+for w in $(jq -r '.issues[] | select(.who == "worker") | .issue' "$rec"); do
+  first=$(jq -r --arg id "$w" 'select(.id == $id and (.change | has("merge"))) | .change.merge' "$k/log.jsonl" | sed -n 1p)
+  [ "$first" = person ] && grep -qx -- '- Merge: person' "$k/issues/$w/brief.md" || die "委譲の無いプロジェクトで直す課題 $w の最初の merge か依頼書が person でない: $first"
+done
+echo 'ok ADR-0075 受け入れ条件 6: 委譲の無いプロジェクトでは、直す課題の merge は person'
 
 kanban show "$person" --json >"$tmp/person.json"
 jq -e '.issue.who == "person" and .issue.parent == "S-0020" and (.issue.repo // "") == "" and (.issue.title | startswith("Andon へ伝えるか: "))' "$tmp/person.json" >/dev/null \
@@ -207,6 +213,30 @@ rc=0; "$andon" retro apply S-0020 >/dev/null 2>"$tmp/err" || rc=$?
 [ "$rc" = 1 ] && grep -q '当て済み' "$tmp/err" && [ "$(kanban list --all --json | jq '[.[] | select(.parent == "S-0020")] | length')" = 5 ] \
   || die "当て直した（rc=$rc）: $(cat "$tmp/err")"
 echo 'ok 当て済みの振り返りは当て直さない'
+
+# ADR-0075 受け入れ条件 6: 委譲に merge があるプロジェクトでは、直す課題（担当の課題）の履歴の最初の merge と依頼書の Settings が auto。
+# オーナーの課題は merge を持たないまま。同じ一覧を別の振り返り S-0021 に置き、委譲を持つ別のセルの repo を、この apply だけに渡す
+dws=$tmp/ws-merge
+mkdir -p "$dws/projects/sample-site"
+git -C "$dws" init -q
+printf 'owner = "owner@example.com"\n' >"$dws/andon.toml"
+printf '{"version": 1, "project": {"title": "Sample site", "prefix": "S"}, "repos": [], "delegation": {"version": 1, "project": "sample-site", "preset": "work", "grants": []}}\n' >"$dws/projects/sample-site/project.json"
+git -C "$dws" add -A
+git -C "$dws" -c user.name=o -c user.email=owner@example.com commit -q -m project
+yaml S-0021 'status: doing\nprofile: claude\nroutine: retro\nagent: t9\n'
+jq '.retro = "S-0021"' "$tmp/good.json" >"$k/issues/S-0021/library/retro.json"
+ANDON_WORKSPACE=$dws HC_TERMINAL_ID=t50 "$andon" retro apply S-0021 >/dev/null 2>"$tmp/err" || die "委譲のあるプロジェクトで当てられない: $(cat "$tmp/err")"
+drec=$k/issues/S-0021/library/retro-applied.json
+dw=$(jq -r '[.issues[] | select(.who == "worker") | .issue] | join(" ")' "$drec")
+dp=$(jq -r '.issues[] | select(.who == "person") | .issue' "$drec")
+[ "$(wc -w <<<"$dw")" = 4 ] && [ -n "$dp" ] || die "委譲の場面の課題を記録から辿れない: $(jq -c .issues "$drec")"
+for w in $dw; do
+  first=$(jq -r --arg id "$w" 'select(.id == $id and (.change | has("merge"))) | .change.merge' "$k/log.jsonl" | sed -n 1p)
+  [ "$first" = auto ] || die "委譲に merge があるのに、直す課題 $w の履歴の最初の merge が auto でない: $first"
+  grep -qx -- '- Merge: auto' "$k/issues/$w/brief.md" || die "直す課題 $w の依頼書の Settings が Merge: auto でない: $(grep Merge "$k/issues/$w/brief.md")"
+done
+kanban show "$dp" --json | jq -e '.issue.who == "person" and (.issue | has("merge") | not)' >/dev/null || die "オーナーの課題 $dp の merge が変わった: $(kanban show "$dp" --json | jq -c .issue)"
+echo 'ok ADR-0075 受け入れ条件 6: 委譲に merge があるプロジェクトでは、直す課題の merge は auto で、オーナーの課題は merge を持たない'
 
 # 20: ルーチンの例は kanban の形式に通り、毎日撃たれ、手で撃て、paused で止まる
 ex=$here/package/skills/retro/assets/retro.yaml

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"andon/internal/contract"
+	"andon/internal/delegate"
 	"andon/internal/flock"
 	"andon/internal/ledger"
 	"andon/internal/otel"
@@ -178,7 +179,8 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 		_, err := stdout.Write(contract.Marshal(out))
 		return err
 	}
-	return applyPlans(l, id, plans, dropped, rec, stdout)
+	// 直す課題の merge の既定は委譲に合わせる（ADR-0075 決めたこと 7）。読むのはここだけで、検査は applyPlans に値を渡す
+	return applyPlans(l, id, plans, dropped, rec, delegate.FixMerge(delegate.Workspace(), l.Slug), stdout)
 }
 
 func loadApplied(l *ledger.Ledger, id string) (Applied, error) {
@@ -196,7 +198,8 @@ func loadApplied(l *ledger.Ledger, id string) (Applied, error) {
 	return rec, nil
 }
 
-func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, rec Applied, stdout io.Writer) error {
+// fixMerge は担当の課題に書く merge の既定（delegate.FixMerge）。
+func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, rec Applied, fixMerge string, stdout io.Writer) error {
 	// オーナーの課題には置いておく印を書く。印を信じるのは Chief of Staff の端末が書いたときだけなので、
 	// まだ足していないオーナーの課題があれば、打った端末を確かめてから何かを書く（ADR-0062 決めたこと 10）。
 	if slices.ContainsFunc(plans, func(pl plan) bool {
@@ -213,7 +216,7 @@ func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, re
 	if err := save(); err != nil {
 		return err
 	}
-	if err := addPlans(l, id, plans, &rec, save); err != nil {
+	if err := addPlans(l, id, plans, &rec, fixMerge, save); err != nil {
 		return err
 	}
 	rec.Complete = true
@@ -233,7 +236,7 @@ func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, re
 	return nil
 }
 
-func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, save func() error) error {
+func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, fixMerge string, save func() error) error {
 	var left []plan
 	for _, pl := range plans {
 		if !slices.ContainsFunc(rec.Issues, func(a AppliedIssue) bool { return a.Pattern == pl.Pattern }) {
@@ -259,7 +262,7 @@ func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, save func
 				break
 			}
 		}
-		keys := ledger.DefaultSettings("", "off", nil)
+		keys := ledger.DefaultSettings("", "off", fixMerge, nil)
 		added := newID == ""
 		if pl.Who == "person" {
 			// オーナーの課題は andon issue ask --new と同じ関数で、課題と問いを置く（ADR-0057 決めたこと 11）。

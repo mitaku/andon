@@ -44,7 +44,7 @@ func (r *retroFault) run() error {
 	if err != nil {
 		return err
 	}
-	return applyPlans(r.l, faultRetro, r.plans, []Dropped{{Pattern: "p3", Reason: "一度きり"}}, rec, io.Discard)
+	return applyPlans(r.l, faultRetro, r.plans, []Dropped{{Pattern: "p3", Reason: "一度きり"}}, rec, "person", io.Discard)
 }
 
 func (r *retroFault) record(t *testing.T) Applied {

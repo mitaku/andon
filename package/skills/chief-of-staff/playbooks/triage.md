@@ -33,7 +33,7 @@ kanban に溜まったもの（報告の Next・見送り・Remember・For AGENT
    `review` の全部に「閉じてよい」が揃うまで `apply` は kanban に手を入れずに断る（覆したものが残っていても断る）。終了コード 1 は理由を読み、判定が足りなければ 3 に戻り、ほかは担当に戻す。
    閉じるオーナーの課題に、答えられてまだ受け取られていない問いがあると、`apply` は何も書かずに断る。答えを受け取ってから（ask-one-by-one §3）、担当にその項目を仕分け直させる。
    要約は `library/triage/<日付>-<id>.md`、記録は同じ名前の `.json`。適用したら `andon issue finish <id>`（PR の無い課題。端末を片付けて done にする）。
-5. **続ける**: `apply` が足した fix／bundle の課題は、予約キーを既定（`review` は決定の値・`merge=person`・`estimate=medium` など）で持って足される。既定から変えるものだけ書き直し（`review=on` の課題の profile を替えたら、`reviewer` も新しい担当の候補〈independent-review の §2〉に書き直す）、オーナーに聞かずに `start.md` の手順で起動する（枠〈`andon waiting list` の `slots.free`〉の中で。残りは次の周回）。
+5. **続ける**: `apply` が足した fix／bundle の課題は、予約キーを既定（`review` は決定の値・`merge` は委譲に `merge` があれば `auto`、無ければ `person`・`estimate=medium` など）で持って足される。既定から変えるものだけ書き直し（`review=on` の課題の profile を替えたら、`reviewer` も新しい担当の候補〈independent-review の §2〉に書き直す）、オーナーに聞かずに `start.md` の手順で起動する（枠〈`andon waiting list` の `slots.free`〉の中で。残りは次の周回）。
    報告の `## Next` の「〜の Chief of Staff へ委譲」は規約10の形で渡す（下）。`keep`「片付け待ち」は `finish.md` の手順で `andon issue finish`。
    申告の項目（`kind: gap`）で `close`「wiki へ: <ページ>」のものは、記録の本文を言葉のまま `wiki/raw/gaps/<日付>-<短い名>.md` に写して ingest し、申告が名指したページを直す（`wiki.md`。古い行は上書きせず、末尾に覆された行を足す）。
    memory の項目（`kind: memory`）で `close`「wiki へ: <タイトル>」のものは、記録（`library/triage/<日付>-<id>.json`）の本文を言葉のまま `wiki/raw/memory/<日付>-<短い名>.md` に写して ingest する（`wiki.md`）。repo 行きは `apply` が足した課題が運ぶ。memory のファイルと目録の行は `apply` が消す（自分で消さない）。

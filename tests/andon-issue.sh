@@ -2225,6 +2225,33 @@ expect_fail "前の課題の branch origin/stack-prev の先（" "$andon" issue 
 nothing_left "$sn7" stack-gh
 gh_restore
 ok 'start: 前の課題の PR が open でない・PR の今の head が gate の通した commit と違う・origin の branch の先が違う（取り直して見る）ときも断り、何も残さない'
+# ADR-0075 受け入れ条件 7: トリアージの apply が課題を足したあと、予約キーを書く前に止まった（予約キーの kanban set が落ちる）。
+# そのあと別の端末の Chief of Staff（t8）が andon issue start を打つと、断られずに起動し、委譲に merge があれば merge=auto で埋める
+jq '.delegation = {version: 1, project: "demo", preset: "work", grants: []}' "$tmp/plant/projects/demo/project.json" > "$tmp/p.json" && cp "$tmp/p.json" "$tmp/plant/projects/demo/project.json"
+GIT_AUTHOR_EMAIL=owner@example.com git -C "$tmp/plant" commit -qam 'delegation: merge B'
+tsrc=$(kanban add '止まる直しの元' --repo github.com/example/app)
+printf '## オーナーに聞くこと\n- 止まる直しの問い\n' | kanban report "$tsrc" >/dev/null
+kanban done "$tsrc" >/dev/null
+ttr=$(kanban add 'トリアージ: 止まる')
+mkdir -p "kanban/issues/$ttr/library"
+"$andon" triage collect --limit 1000 > "kanban/issues/$ttr/library/items.json"
+jq '{goal:"止まる",collected:"2026-11-20T00:00:00Z",items:[.items[]|select(.kind=="question" and .text=="- 止まる直しの問い")
+  |{key,commit,decision:"fix",reason:"直す",issue:{title:"Delegated stop",repo:"github.com/example/app",profile:"claude",review:"off",brief:"# Delegated stop"}}]}' \
+  "kanban/issues/$ttr/library/items.json" > "kanban/issues/$ttr/library/decisions.json"
+jq -e '.items|length==1' "kanban/issues/$ttr/library/decisions.json" >/dev/null || die "止まる直しの決定を作れない: $(jq -c '[.items[]|select(.kind=="question")]' "kanban/issues/$ttr/library/items.json")"
+mkdir -p "$tmp/failset"
+printf '#!/bin/sh\ncase "$1 $3" in "set review="*) echo "予約キーを書けない" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$kanban" > "$tmp/failset/kanban"
+chmod +x "$tmp/failset/kanban"
+expect_fail '予約キーを書けない' env PATH="$tmp/failset:$PATH" HC_TERMINAL_ID=t5 "$andon" triage apply "$ttr"
+tmade=$(jq -r '.items[0].created_issue // empty' kanban/library/triage/*-"$ttr".json)
+[ -n "$tmade" ] && [ -z "$(field "$tmade" merge)$(field "$tmade" review)" ] || die "止まった直しの課題が記録に無いか、予約キーを持つ: $tmade"
+kanban config set chief_of_staff=t8 >/dev/null
+HC_TERMINAL_ID=t8 "$andon" issue start "$tmade" > "$tmp/out" 2>&1 || die "別の端末の Chief of Staff が止まった直しの課題を起動できない: $(cat "$tmp/out")"
+[ "$(field "$tmade" status)" = doing ] && [ "$(field "$tmade" merge)" = auto ] || die "止まった直しの課題の merge が auto でない: $(kanban show "$tmade" --json | jq -c .issue)"
+jq -e --arg id "$tmade" 'select(.id == $id and (.change | has("merge"))) | .change.merge == "auto" and .by == "terminal:t8"' kanban/log.jsonl >/dev/null \
+  || die "止まった直しの課題の merge を書いたのが t8 の auto でない: $(jq -c --arg id "$tmade" 'select(.id == $id)' kanban/log.jsonl)"
+kanban config set chief_of_staff=t5 >/dev/null
+ok 'start: 予約キーを書く前に止まったトリアージの直しの課題を、別の端末の Chief of Staff が起動すると、委譲に merge があれば merge=auto で埋める（ADR-0075 受け入れ条件 7）'
 
 [ -z "$gh_open" ] || die "場面「$gh_open」が gh_restore で終わらないまま検査が終わった（偽の gh を初めの形に戻していない）"
 echo "all passed ($pass)"

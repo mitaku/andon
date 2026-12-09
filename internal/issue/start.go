@@ -376,14 +376,19 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 // 予約キーを書く前に止まりうる。reviewers はプロジェクトのレビュアーの並び（reviewer の既定）。source は足したもの（どちらでもなければ空）。埋めないときは defaults が空で、filled は課題のまま。
 func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos string, reviewers []string) (source string, defaults map[string]string, filled ledger.Issue) {
 	defaults, filled = map[string]string{}, c.issue
-	made := "off"
+	made, triage := "off", false
 	if r := ledger.FiredBy(rows, c.issue); r != "" {
 		source = "ルーチン " + r
 	} else if t, review := c.l.TriageMade(rows, c.issue); t != "" {
-		source, made = "トリアージ "+t, review
+		source, made, triage = "トリアージ "+t, review, true
 	}
 	if source == "" || cos == "" || os.Getenv("HC_TERMINAL_ID") != cos {
 		return source, defaults, filled
+	}
+	// merge は、トリアージの直しの課題なら apply と同じく委譲に合わせ、ルーチンの課題は person（ADR-0075 決めたこと 7）
+	merge := "person"
+	if triage {
+		merge = delegate.FixMerge(delegate.Workspace(), c.l.Slug)
 	}
 	review := c.issue.Str("review")
 	if review != "on" && review != "off" {
@@ -393,7 +398,7 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 	for k, v := range c.issue {
 		filled[k] = v
 	}
-	for _, kv := range ledger.DefaultSettings(profile, review, reviewers) {
+	for _, kv := range ledger.DefaultSettings(profile, review, merge, reviewers) {
 		k, v, _ := strings.Cut(kv, "=")
 		defaults[k] = v
 		if c.issue.Str(k) == "" {
