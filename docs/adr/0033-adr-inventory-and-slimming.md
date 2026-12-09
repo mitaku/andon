@@ -11,7 +11,7 @@
 | 2 | 畳む 6 本は 1 本 1 PR にし、レビュアーが照らして自動でマージする | この ADR | 役目を終えた |
 | 3 | これからの ADR は、実装が済んだら索引の行だけを直す | `package/skills/chief-engineer/SKILL.md`・`package/skills/worker/SKILL.md`・`docs/design.md` | 生きている |
 | 4 | 新しい ADR は索引を必ず置き、決定の文と細部を書き分ける（仮） | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` | 生きている |
-| 5 | 索引は 4 列の表で、「今」は 4 つの語で書く（仮） | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` | 生きている |
+| 5 | 索引は 4 列の表で、「今」は 4 つの語で書く（仮） | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` | 生きている（ADR-0077 決めたこと 3 が、列を 5 つにする。実装が済むまでは 4 列のまま） |
 | 6 | 索引がずれないことを検査で守る | `tests/adr-index.sh` | 覆された → ADR-0055（README の ADR の一覧の状態を状態行と突き合わせる部分。索引と「今の正」のパスの確かめは生きている） |
 | 7 | README の状態のずれと ADR-0016 の冒頭を、索引と一緒に直す（仮） | `README.md`・`docs/adr/0016-cell-wiki-llm-wiki.md` | 役目を終えた |
 
