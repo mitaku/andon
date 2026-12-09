@@ -125,13 +125,14 @@ while IFS=$'\t' read -r addr issue; do
   echo "  | $addr（$issue）: $(jq -c '{state, labels: (.labels | {issue, role})}' <<<"$t")"
   [ "$(jq -r '.labels.issue // empty' <<<"$t")" = "$issue" ] || fail "wl-terminal: $addr のラベル issue= が $issue でない"
 done < <(jq -r '[.terminal, .issue] | @tsv' <<<"$lines" | sort -u)
+wterm= # wl-terminal を確かめた（ok）か。wl-resume の note が、確かめていない wl-terminal を確かめたと書かないために控える
 if [ "$fails" != "$wfails" ]; then :
 elif [ -n "$wunread" ]; then
   echo "note wl-terminal: 端末が読めない起動がある（${wunread# }）。wl-terminal は未確認。hc が答えるようになってから打ち直す"
 elif [ "$wcmp" = 0 ]; then
   echo "note wl-terminal: 端末のラベル issue= を 1 件も比べていない（当てたあとに起動した端末がどれも片付いている）。wl-terminal は未確認。起動した担当かレビュアーの端末が動いている間に打ち直す"
 else
-  ok "wl-terminal: 動いている端末は、起動した課題のラベルを持つ"
+  ok "wl-terminal: 動いている端末は、起動した課題のラベルを持つ"; wterm=ok
 fi
 
 # wl-review-brief: 当てたあとに dispatcher が起動したレビュアーの課題の依頼書が、対象の repo の REVIEW.md を先に読む指示を持つ（読むだけ）。
@@ -184,8 +185,10 @@ while IFS=$'\x1f' read -r at issue addr harness session; do
       echo "  | $addr（$issue・$at）: セッションの記録 $f に、起動から ${up:-今} までの user の文が無い。未確認"
       continue
     fi
-    if jq -e 'sub("^\\s+"; "") | sub("\\s+$"; "") | sub("^<pasted_content[^>]*>\\s*"; "") | sub("\\s*</pasted_content[^>]*>$"; "")
-        | startswith("[resume] ") or (split("\n\n") | last | sub("^\\s+"; "") | startswith("[resume] "))' <<<"$msg" >/dev/null; then
+    # 外す空白は製品と同じにする。文の両端は strings.TrimSpace（Unicode の空白。jq の \s）、包みの前後は Go の正規表現の \s（[\t\n\f\r ]）、
+    # 印の前は spawn.Marked の TrimLeft（空白・タブ・改行・復帰）。jq の \s は全角の空白や NBSP も外すので、包みと印の前には使わない
+    if jq -e 'sub("^\\s+"; "") | sub("\\s+$"; "") | sub("^<pasted_content[^>]*>[\t\n\f\r ]*"; "") | sub("[\t\n\f\r ]*</pasted_content[^>]*>$"; "")
+        | (sub("^[ \t\r\n]+"; "") | startswith("[resume] ")) or (split("\n\n") | last | sub("^[ \t\r\n]+"; "") | startswith("[resume] "))' <<<"$msg" >/dev/null; then
       echo "  | $addr（$issue・$at）: セッションの記録の最初のメッセージに印 [resume] がある"; echo x >>"$conf"
     else
       fail "wl-resume: $addr（$issue・$at）の最初のメッセージの頭にも最後の段落の頭にも [resume] が無い: $(jq -r 'sub("\\s*</pasted_content[^>]*>\\s*$"; "") | split("\n\n") | last | .[0:80]' <<<"$msg")"
@@ -205,7 +208,10 @@ done < <(jq -r '[.at, .issue, .terminal, (.harness.name // ""), (.session // "")
 nconf=$(grep -c . "$conf" || true)
 [ "$fails" = 0 ] || exit 1
 if [ "$nconf" = 0 ]; then
-  echo "note wl-resume: 当てたあとの resume の起動を、画面でもセッションの記録でも確かめられなかった（起動 $nres 件）。wl-record と wl-terminal は確かめたが、wl-resume は未確認。Chief of Staff が andon issue resume で担当を起動し直したあとで打ち直す"
+  # ここに来るのは落ちが無いときだけで、wl-record は ok。wl-terminal は未確認（上の note wl-terminal）のこともあるので、控えた結果で書き分ける
+  if [ "$wterm" = ok ]; then checked="wl-record と wl-terminal は確かめたが、wl-resume は未確認"
+  else checked="wl-record は確かめたが、wl-terminal は上の note wl-terminal のとおり未確認で、wl-resume も未確認"; fi
+  echo "note wl-resume: 当てたあとの resume の起動を、画面でもセッションの記録でも確かめられなかった（起動 $nres 件）。$checked。Chief of Staff が andon issue resume で担当を起動し直したあとで打ち直す"
   exit 3
 fi
 ok "wl-resume: 当てたあとの resume の起動 $nconf 件は、最初のメッセージに印 [resume] がある（確かめられなかったもの $((nres - nconf)) 件）"
