@@ -78,7 +78,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 | 2 | **対象が無い**: 言う PR が MERGED／branch が消えた／ファイル・関数が無い／「オーナーが PR #n をマージする」で PR が MERGED／「andon issue finish」で worktree も端末も無い | `close`・`closing: gone`「対象が無い: <確かめ方>」 |
 | 3 | **済んでいる**: 同じ内容の課題が done／リポジトリの文書に既に入っている（`git grep`）／docs の「決めたこと」で決まっている | `close`・`closing: done`「済み: <どこで>」 |
 | 4 | **起きない**（見送りの項目だけ）: 見送りの `trivial`（起きる条件を示せない）／`minor` のうち、起きる条件がその repo に無い | `close`・`closing: wont-happen`「起きない: <理由>」 |
-| 5 | **オーナーにしかできない**: 実機・別のセル・外部サービスの UI（Revoke・支払い・プランの変更）・オーナーの目視が完了条件 | `person` の手作業（`only_owner` にオーナーにしかできない理由を1行。`question` にしてほしいことと期限の目安。`kind` と `options` を付けない） |
+| 5 | **オーナーにしかできない**: 実機・別のセル・外部サービスの UI（Revoke・支払い・プランの変更）・オーナーの目視・オーナーの感想か記憶が完了条件。決める前に、下の「手作業のふるい」を 1 から順に当てる | ふるいの 1 は `close`・`fix`・`keep`、2 は `person` の判断（`kind: users`）、3 は束の行（`batch` を持つ `person` の手作業）。どれにも当たらなければ `person` の手作業（`only_owner` にオーナーにしかできない理由を1行。`question` にしてほしいこと。`steps`・`check`・`due` も書く。`kind` と `options` を付けない） |
 | 6 | **灯りがつく決断**（呼び出し＝事業〔何を作るか〕・利用者＝使い勝手の好み・約束＝ほかの人や外部への約束と公開。定位置停止＝不可逆〔消す・本番・push 先・権限・秘密〕。ラインの変更）、または gate のレベル C（ラインそのものの変更・信頼境界・権限・秘密・1000 行超）。Andon の skill とパッケージの直しは除く（下の「Andon の skill とパッケージの直し」の表） | `person` の判断（`kind: business\|users\|promise\|irreversible\|line`。`options` に選択肢を2つ以上、先頭に推奨案。ラインの変更と、レベル C で4つのどれにも当たらないものは `line`） |
 | 7 | **直せて、束ねられる**: 8 の条件を満たし、同じ repo で各々が小さい（目安 50 行以下）ものが、今回の項目に 3 つ以上ある | `bundle`（同じ `bundle` 名。1課題1 PR、commit は意図ごと） |
 | 8 | **直せる**: 完了条件が 1〜3 行で書け、差分が 1 repo に収まり、レベル A か B、可逆（Andon の skill とパッケージの直しは、レベル C でも下の表で `fix`） | `fix`（`issue` を付ける。§4） |
@@ -87,6 +87,13 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 
 種類ごとの決まり:
 
+- **手作業のふるい**（判定表の 5 に当たった項目。ADR-0074 決めたこと 10・13・14・16）: 手作業にする前に、次の 3 つを順に当て、最初に当たったもので決める。
+  1. **機械で確かめられるか**: 担当の検査・当てたあとの検証・読むだけの command で確かめられるものは、オーナーへ回さない。自分で確かめて済んでいれば `close`・`closing: done`、済んでいなければ確かめる担当の課題（`fix`）にし、確かめるのに待つものがあれば `keep` にする。
+  2. **オーナーの感想か記憶を聞くものか**: 手作業にせず、`person` の判断にする。`kind` は `users`、`options` は答えを 2 つから 4 つに分けたもので、先頭はその問いを使う仮説が当たったときの答えにする（先頭は推奨案でない）。`reason` に「先頭の選択肢は推奨案でなく、仮説が当たったときの答え」と書く。置いておくなら、`later_until` をその答えを使う観察の見る日の前の日にする。
+  3. **置いておけるか**: 下準備が要るもの（セルの作り直し・手元の部品の置き直し）と、急がないもの（§3 の置いておく基準の 3 つを満たすもの）は、`batch` に束の名前を書いて束に 1 行足す（§4）。束の名前は、次にセルを作り直したあとに見るものなら `rebuild` にする。
+  どれにも当たらないもの（急ぐもの・後ろで課題を止めるもの・日付の決まったもの）だけを、`batch` の無い 1 本の手作業にする。後ろで課題を止める手作業（観察の課題が待つものなど）は束に入れない（束に入れると、束の全体がすぐ呼ばれる）。束でない手作業を置いておけるのは、呼び戻す日（`later_until`）を書けるときだけである。
+  - 手作業には、手順を写さず、手順の正を `steps` に書く。正は `docs/operate.md` の節・検証の地図の手作業の項・ADR の受け入れ条件の番号のどれかで、`steps` にはその場所と、その項目に固有の値だけを書く。正がまだ無い手順は手作業にせず、正を書く `fix` にする。その `brief` には、正を書いたら報告にオーナー宛ての行（手順の正と済んだかの確かめ）を書くことを入れる。次の回のトリアージが、その行を手作業にする。
+  - `check` には、済んだかを確かめる読むだけの command と、済んだと読む出力を 1 行で書く。セルの中から見えない手作業（画面の目視など）は「無し」と書く。`due` には期限の目安を書く。
 - **「オーナーが PR #n をマージする」**: PR が open なら `close` ではなく `keep`（「待つ: PR #n のマージ」）。MERGED なら 2 で `close`。
 - **`leftover`**: PR が MERGED（repo の無い課題は done）なら `keep`「片付け待ち: andon issue finish <id>」。片付けるのは Chief of Staff で、片付けば次回は出ない。
   MERGED でない・commit していない変更があるなら 6 の `irreversible`（消してよいかはオーナー）。
@@ -156,6 +163,8 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 - **`issue`**（担当の無い todo／queued）と **`person`**（オーナーの判断待ち）を `close` できるのは、今も担当が無い todo／queued のときだけ（`apply` が確かめる）。閉じ方は根拠の閉じだけで、Chief of Staff の「閉じてよい」が要る（§3 の閉じ方の表の下）。
   `person` はオーナーにしか決められないと一度仕分けたものなので、オーナーが答えた・問いの元が消えた、という根拠が無ければ閉じない。`close` すると `apply` がその報告の末尾に理由を足して done にする。
   閉じる課題の開いている問いは、`apply` が読んだ番号だけを越えて閉じる。答えられてまだ受け取られていない問いがあれば、`apply` は kanban に何も書かずに断る（閉じるとオーナーの答えを捨てる。Chief of Staff が受け取ってから仕分け直す）。
+- **開いている手作業の確かめ**（`person` の項目のうち、印 `only_owner` を持つ課題。ADR-0074 決めたこと 15）: 読むたびに、依頼書の「済んだかの確かめ:」の行の command を打つ。出力が済んだと読める形なら `close`・`closing: done`「済み: <打った command> の出力が <何>」にする（閉じるのは今までどおり Chief of Staff の「閉じてよい」のあと）。確かめが「無し」の手作業と、済んでいない手作業は、今までどおり表に当てる。
+  束（予約キー `batch` を持つ課題）は `close` にしない。依頼書の開いている行ごとに確かめを打ち、済んでいる行があれば、報告の `## Next` に「Chief of Staff: andon task close <束> <番号,…>（<打った command> の出力で済み）」を 1 行書き、束の項目は `keep` にする。行を済みにするのは Chief of Staff の `andon task close` である。
 
 ### 閉じ方（`closing`）と、閉じられる項目
 
@@ -205,7 +214,11 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
     {"key": "collect が返した key", "decision": "person", "kind": "promise", "reason": "レベル A をオーナーが見ずに入れる線",
      "question": "レベル A の PR を検収と検査だけでマージしてよいか", "options": ["よい。危ない面はレベル B・C で絞っている", "よくない。オーナーが読む"], "later": false},
     {"key": "collect が返した key", "decision": "person", "only_owner": "支払いの画面はオーナーのアカウントにだけある", "reason": "プランの変更が完了条件",
-     "question": "外部サービスのプランを上げる（今週中）", "later": "今週中に済めばよく、待つ課題が無い", "later_until": "2026-11-13"},
+     "question": "外部サービスのプランを上げる（今週中）", "later": "今週中に済めばよく、待つ課題が無い", "later_until": "2026-11-13",
+     "steps": "docs/operate.md の「プランを変える」の節", "check": "無し", "due": "2026-11-14"},
+    {"key": "collect が返した key", "decision": "person", "only_owner": "手元の画面はオーナーにだけ見える", "reason": "部品の置き直しのあとの目視が完了条件",
+     "question": "オーナー待ちのパネルで置いてある行が灰色で出るかを見る", "batch": "rebuild", "see": true,
+     "steps": "検証の地図の手作業の項 ow-pane", "check": "無し"},
     {"key": "collect が返した key", "decision": "keep", "reason": "待つ: S-0004 のマージ"}
   ]
 }
@@ -227,8 +240,9 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
   - 判断（6・10）: `kind` は `business`／`users`／`promise`／`irreversible`／`line`。`options` は1行の文字列を2つ以上並べ、先頭を推奨案にする（推奨案が無いと思っても、いちばんよいと考える案を先頭に書く）。前の形の `pick` は断られる。
     `apply` は `andon issue ask --new` と同じ関数で、オーナーの課題（タイトルは `question` に「（オーナーの判断待ち）」を付けたもの）と問いを置く。同じ `question` の判断を2つ書かない。同じタイトルの片付いていない課題がもう問いを持っていれば `apply` が断るので、その課題（`person` の項目）を仕分ける。問いの `from` は `chief-of-staff`、`facts` の先頭は出どころの `key`、`reason` は項目の `reason`。
   - 種類を決めきれなかった判断（10）は、いちばん近い `kind` にし、`"unsure": true` を付ける。`apply` は問いの `facts` に「トリアージは種類を決めきれなかった: <reason>」を足すので、`reason` に何が分からないかを書く。
-  - 手作業（5）: `only_owner` にオーナーにしかできない理由を1行で書く。`kind`・`options`・`unsure` は付けない。`apply` は `question` をタイトルにしたオーナーの課題を足し、`who: person` と `only_owner` を書く。
-  - 判断も手作業も、`later` を必ず書く（§3 の置いておく基準）。置いておくなら理由の1行、呼ぶなら `false`（`true` は使わない）。期限が先にあるものは、`later_until` に答えが要る日の前の日を `YYYY-MM-DD` で足す（`later` が理由のときだけ）。
+  - 手作業（5）: `only_owner` にオーナーにしかできない理由を1行で書く。`kind`・`options`・`unsure` は付けない。`apply` は `andon task create` と同じ関数で、`question` をしてほしいことにしたオーナーの課題を足し、`who: person` と `only_owner` を書く。依頼書は、してほしいこと・オーナーにしかできない理由・出どころ（項目の `key`）・期限の目安（`due`）・手順の正（`steps`）・済んだかの確かめ（`check`）の順に `apply` が書く。`steps`・`check`・`due` は1行で、書き方は §3 の「手作業のふるい」。
+  - 束の行（ふるいの 3）: `batch` に束の名前（英小文字と数字と `-`。次にセルを作り直したあとに見るものは `rebuild`）を書く。`apply` は課題を足さずに、同じ名前の置いてある束に 1 行足す（無ければ束を作る）。画面を見る行は `"see": true` を足す（`see` は束の行にだけ付ける）。束の行には `later`・`later_until` を書かない（束が置いておく）。同じ `key` の行は 2 度足されない。
+  - 判断も手作業も、`later` を必ず書く（§3 の置いておく基準）。置いておくなら理由の1行、呼ぶなら `false`（`true` は使わない）。束の行（`batch`）だけは `later` を書かない。束でない手作業を置いておくなら `later_until` も書く（日付の無い「置いておく」は `batch` で束に足す。`later_until` が無ければ `apply` が断る）。期限が先にあるものは、`later_until` に答えが要る日の前の日を `YYYY-MM-DD` で足す（`later` が理由のときだけ）。
     `later` が無い・形が違う項目があれば、`apply` は kanban に手を入れずに断る。`later` が理由の項目は、`apply` が課題に印 `later`・`later_until` を書く（印を書けるのは Chief of Staff の端末で打った `apply` だけ）。
 - `fix`／`bundle` が上限（既定 3。bundle は 1 つで数える）を超えた分は、`apply` が `keep`「次回（起動する上限）」に落とす。並べる順（先に書いたものが残る）＝優先の順。
 

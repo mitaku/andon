@@ -18,14 +18,14 @@
 | 7 | App と plugin の置き場は、`host-install` が手元のマシンに覚える | `package/host/bootstrap` | 生きている |
 | 8 | `rebuild` は、前に `host-install` を打ったセルでは、終わりに `host-install` を打つ | この ADR | まだ実装していない |
 | 9 | `host-install` は結果の写しをセルの repo の `.andon/` に書き、セルの中の役が読めるようにする | `package/host/bootstrap`・`docs/operate.md` | 生きている |
-| 10 | 手作業の課題を切る前に、3 つのふるいを順に当てる | この ADR | まだ実装していない |
-| 11 | 置いておく手作業は 1 本の束にまとめ、行の記録を束の課題に残す | この ADR | まだ実装していない |
-| 12 | 手作業を作る・呼ぶ・行を済みにする口を、command `andon task` の 3 つの葉にする | この ADR | まだ実装していない |
-| 13 | 束は、セルを作り直したあとに Chief of Staff が呼ぶ。束でない手作業は、日付が無ければ置かない | この ADR | まだ実装していない |
-| 14 | 感想や記憶を聞くものは、手作業にせず、選択肢つきの問いにする | この ADR | まだ実装していない |
-| 15 | 済んだかは、依頼書の確かめの command で、トリアージの担当と Chief of Staff が確かめる | この ADR | まだ実装していない |
-| 16 | 手順は依頼書に写さず、手順の正を指す | この ADR | まだ実装していない |
-| 17 | 設計の時に、その設計が生むオーナーの手作業を数えて文書に書く | この ADR | まだ実装していない |
+| 10 | 手作業の課題を切る前に、3 つのふるいを順に当てる | `package/skills/triage/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 生きている |
+| 11 | 置いておく手作業は 1 本の束にまとめ、行の記録を束の課題に残す | `internal/task/task.go`・`schema/batch.schema.json` | 生きている |
+| 12 | 手作業を作る・呼ぶ・行を済みにする口を、command `andon task` の 3 つの葉にする | `internal/task/task.go`・`package/skills/ask-one-by-one/SKILL.md` | 生きている |
+| 13 | 束は、セルを作り直したあとに Chief of Staff が呼ぶ。束でない手作業は、日付が無ければ置かない | `package/skills/chief-of-staff/playbooks/wake.md`・`internal/task/task.go` | 生きている |
+| 14 | 感想や記憶を聞くものは、手作業にせず、選択肢つきの問いにする | `package/skills/triage/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md` | 生きている |
+| 15 | 済んだかは、依頼書の確かめの command で、トリアージの担当と Chief of Staff が確かめる | `package/skills/triage/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md` | 生きている |
+| 16 | 手順は依頼書に写さず、手順の正を指す | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/worker/SKILL.md` | 生きている |
+| 17 | 設計の時に、その設計が生むオーナーの手作業を数えて文書に書く | `package/skills/chief-engineer/SKILL.md`・[design.md](../design.md) §1.8 | 生きている |
 | 18 | 上げるときの文書を、入れ替えの形に合わせる | この ADR | まだ実装していない |
 | 19 | 担当がセルの中で Herdr App を起動して画面を確かめる形は、今は入れない | この ADR | 生きている |
 

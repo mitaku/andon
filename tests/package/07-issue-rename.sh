@@ -8,9 +8,16 @@ grep -q '^\*\*課題\*\*（issue）:' "$g" && grep -q '^\*\*作業\*\*（task）
 # 「タスク」は「避ける」の行と仮設の語の表の行にしか無い
 left=$(grep -n 'タスク' "$g" | grep -v '^[0-9]*:_避ける_' | grep -v '^[0-9]*:| タスク' || true)
 [ -z "$left" ] && pass "glossary の「タスク」は「避ける」の行と仮設の語の表にしか無い" || fail "glossary に「タスク」が残る: $left"
-# skill 7本と template 8本に「タスク」と andon task・旧欄名・旧キーが無い（glossary は上で見た）
-left=$(grep -rnE 'タスク|andon task|to: task|from: task|max-tasks|created_task|task\.yaml|kanban/tasks' package/skills package/templates --exclude-dir=glossary || true)
-[ -z "$left" ] && pass "skill と template に「タスク」・andon task・旧キーが無い" || fail "旧語が残る: $left"
+# skill 7本と template 8本に「タスク」と andon task・旧欄名・旧キーが無い（glossary は上で見た）。
+# andon task は ADR-0074 でオーナーの手作業の command になったので、その 3 つの葉（create・call・close）だけは書いてよい
+left=$(grep -rnE 'タスク|to: task|from: task|max-tasks|created_task|task\.yaml|kanban/tasks' package/skills package/templates --exclude-dir=glossary || true)
+old_task() { grep -rnoE 'andon task( [^ `]+)?' "$@" | grep -vE ':andon task (create|call|close)$' || true; }
+left+=$(old_task package/skills package/templates --exclude-dir=glossary)
+[ -z "$left" ] && pass "skill と template に「タスク」・葉の無い andon task・旧キーが無い" || fail "旧語が残る: $left"
+# 検査が当たる場合があること: 葉の無い andon task と、知らない葉の andon task を置いた写しで 2 行とも当たり、3 つの葉の行には当たらない
+printf '%s\n' '課題は `andon task start <id>` で起動する' '課題の一覧は andon task' 'andon task create "x" --now' 'andon task call S-0001' 'andon task close S-0001 1' >"$tmp/old-task.md"
+[ "$(old_task "$tmp/old-task.md" | grep -c '')" = 2 ] && pass "葉の無い andon task の検査は、古い語の写しで 2 行とも当たり、3 つの葉に当たらない" \
+  || fail "葉の無い andon task の検査が、古い語の写しで 2 行に当たらないか 3 つの葉に当たる"
 sed -n '/^# <id> <タイトル>$/,/^```$/p' "$pb/brief.md" | sed -n '2p' | grep -q '^解決すべき問題:' \
   && ! grep -q '^やること:' <<<"$cosall" && pass "chief-of-staff の brief.md の雛形の最初の欄が 解決すべき問題: で、やること: が無い" || fail "chief-of-staff の雛形の最初の欄が 解決すべき問題: でない"
 grep -q '解決すべき問題' package/skills/triage/SKILL.md && ! grep -q 'やること' package/skills/triage/SKILL.md package/skills/triage/assets/triage.yaml \
