@@ -695,6 +695,32 @@ func TestStartFillsTriageSettings(t *testing.T) {
 			t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
 		}
 	})
+	// 委譲に merge があっても、前の Chief of Staff の端末が書いた merge=person（前のバージョンの apply の値）は、照合の外れとして断らず書き直す
+	t.Run("delegated merge rewrites untrusted person", func(t *testing.T) {
+		f := newStart(t)
+		f.project(delegated, "owner@example.com")
+		f.unset("review", "must_fix", "reviewer", "review_rounds", "estimate")
+		f.set("t5", map[string]any{"merge": "person"})
+		record(f, "S-0007", "off")
+		os.WriteFile(filepath.Join(f.root, "kanban", "config.yaml"), []byte("version: 3\nrepos:\n  - github.com/example/sample-site\nchief_of_staff: t6\n"), 0o644)
+		t.Setenv("HC_TERMINAL_ID", "t6")
+		want := "kanban set S-0007 review=off must_fix=major merge=person estimate=medium | HC_TERMINAL_ID=t6"
+		if rc, out, errs := f.run(); rc != 0 || !f.has(want) {
+			t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+		}
+	})
+	// 委譲の既定が auto でも、照合の外れた merge=auto は書き直さずに断る（Chief of Staff でない端末の auto を信じる値にしない）
+	t.Run("delegated merge refuses untrusted auto", func(t *testing.T) {
+		f := newStart(t)
+		f.project(delegated, "owner@example.com")
+		f.unset("review", "must_fix", "reviewer", "review_rounds", "estimate")
+		f.set("t42", map[string]any{"merge": "auto"})
+		record(f, "S-0007", "off")
+		rc, _, errs := f.run()
+		if rc != 1 || !strings.Contains(errs, "でない: merge。") || f.has("kanban set") {
+			t.Errorf("rc=%d err=%q calls=%q", rc, errs, f.calls())
+		}
+	})
 	t.Run("added before recorded", func(t *testing.T) {
 		f := newStart(t)
 		f.unset("review", "must_fix", "reviewer", "review_rounds", "merge", "estimate")
