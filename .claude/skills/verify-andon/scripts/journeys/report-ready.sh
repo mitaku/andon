@@ -643,6 +643,49 @@ elif ! grep -qF 'phase pa is the phase of 1 issue ' "$tmp/step.out"; then
 else
   ok "rr-phase: phase rm は、その id を持つ課題が片付いていても、課題の数を言う1行で断る"
 fi
+if step "rr-phase: phases に無い id で phase set を打つ" pkb phase set nope title="x"; then
+  fail "rr-phase: phases に無い id の phase set が通った"
+elif ! grep -qF 'phase nope is not in config.yaml phases' "$tmp/step.out"; then
+  fail "rr-phase: phase set nope の理由が phases に無いことでない"
+else
+  ok "rr-phase: phases に無い id の phase set は、phases に無いことを言う1行で断る"
+fi
+pj=$(pkb phase add pb "b" --json 2>/dev/null)
+echo "-- rr-phase: phase add pb --json の出力: $pj"
+if jq -e '.id == "pb" and .title == "b"' <<<"$pj" >/dev/null 2>&1; then
+  ok "rr-phase: phase add --json は id と title を出す"
+else
+  fail "rr-phase: phase add --json が id と title を出さない（$pj）"
+fi
+step "rr-phase: 課題の無い行 pb に phase rm を打つ" pkb phase rm pb >/dev/null
+if [ "$(prows)" = "pz|u,pa|t" ]; then
+  ok "rr-phase: 課題の無い行の phase rm は行を消し、ほかの行の並びは残す"
+else
+  fail "rr-phase: phase rm pb のあと、行が残るかほかの行が動いた（$(prows)）"
+fi
+# kanban/issues をフォルダでなくファイルに替えて読めなくし、終わったら戻す
+mv "$pk/kanban/issues" "$pk/kanban/issues.keep" && printf 'x\n' >"$pk/kanban/issues"
+if step "rr-phase: kanban/issues が読めない間に phase rm pz を打つ" pkb phase rm pz; then
+  fail "rr-phase: kanban/issues が読めないのに phase rm pz が通った"
+elif ! grep -qF "kanban/issues can't be read" "$tmp/step.out"; then
+  fail "rr-phase: phase rm pz の理由が kanban/issues を読めないことでない"
+else
+  ok "rr-phase: kanban/issues が読めないと、phase rm は読めないことを言う1行で断る"
+fi
+rm -f "$pk/kanban/issues" && mv "$pk/kanban/issues.keep" "$pk/kanban/issues"
+# pz の title に anchor を付け、ほかのキーの alias から指す。title を書き換えると alias の行き先が消える
+cp "$cfg" "$tmp/phase-cfg"
+sed -i 's/^    title: u$/    title: \&pzt u/' "$cfg" && printf 'note: *pzt\n' >>"$cfg" && cp "$cfg" "$tmp/phase-alias"
+if step "rr-phase: alias が指す title の行に phase set pz を打つ" pkb phase set pz title="v"; then
+  fail "rr-phase: alias が指す行の phase set が通った"
+elif ! grep -qF 'would leave config.yaml unreadable' "$tmp/step.out"; then
+  fail "rr-phase: alias が指す行の phase set の理由が、config.yaml が読めなくなることでない"
+elif ! cmp -s "$cfg" "$tmp/phase-alias"; then
+  fail "rr-phase: 断った phase set が config.yaml を書き換えた"
+else
+  ok "rr-phase: 書くと config.yaml が読めなくなる phase set は、理由1行で断って書かない"
+fi
+cp "$tmp/phase-cfg" "$cfg"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
