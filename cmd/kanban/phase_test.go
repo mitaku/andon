@@ -216,3 +216,30 @@ func TestPhaseRmIssuesNotAFolder(t *testing.T) {
 	os.Remove(dir)
 	kanban(t, root, "phase", "rm", "a")
 }
+
+// issues/ that is a symbolic link whose target isn't there (or never resolves) is not "no issues":
+// the target may come back holding issues in the phase.
+func TestPhaseRmIssuesDanglingLink(t *testing.T) {
+	for name, link := range map[string]func(dir string) string{
+		"to nothing":           func(dir string) string { return filepath.Join(filepath.Dir(dir), "gone") },
+		"to a link to nothing": func(dir string) string { mid := dir + ".mid"; os.Symlink(dir+".gone", mid); return mid },
+		"to itself":            func(dir string) string { return dir },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newLedger(t)
+			kanban(t, root, "phase", "add", "a", "t")
+			dir := filepath.Join(root, "kanban", "issues")
+			os.RemoveAll(dir)
+			if err := os.Symlink(link(dir), dir); err != nil {
+				t.Fatal(err)
+			}
+			before := configText(t, root)
+			if msg := kanbanFails(t, root, "", "phase", "rm", "a"); !strings.Contains(msg, "kanban/issues can't be read") {
+				t.Errorf("phase rm a with issues/ a link %s: %q", name, msg)
+			}
+			if configText(t, root) != before {
+				t.Errorf("a refused rm changed config.yaml:\n%s", configText(t, root))
+			}
+		})
+	}
+}

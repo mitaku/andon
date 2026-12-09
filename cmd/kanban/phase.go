@@ -130,8 +130,13 @@ func cmdPhase(e env, a args) error {
 				return fail("phase %s is not in config.yaml phases", id)
 			}
 			// allTasks reads an unreadable issues/ as no issues; that would let rm take away a row issues still have.
-			if _, err := os.ReadDir(issuesDir(e.root)); err != nil && !os.IsNotExist(err) {
-				return fail("kanban/issues can't be read (%s), so kanban can't tell whether an issue is in phase %s", err, id)
+			// Only an issues/ that is not there at all holds no issue: Lstat first, so a link whose target is gone
+			// (ReadDir says "not exist" for it) is refused like any other issues/ kanban can't read.
+			dir := issuesDir(e.root)
+			if _, err := os.Lstat(dir); err == nil || !os.IsNotExist(err) {
+				if _, err := os.ReadDir(dir); err != nil {
+					return fail("kanban/issues can't be read (%s), so kanban can't tell whether an issue is in phase %s", err, id)
+				}
 			}
 			n := 0
 			for _, t := range allTasks(e.root) {
