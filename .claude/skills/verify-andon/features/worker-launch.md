@@ -90,6 +90,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `wl-carry-pull` 当てたあと、取り込みの形の head（gate が `library/gate/<head>.seen` を控えた head）を gate が `fix` で返した課題で、担当が直しの commit より前に `git pull --ff-only` で branch の先を受け、push が断られず、直して push した次の head の祖先にその取り込みの head が在る（worker skill §7。ADR-0068 決めたこと 14）。見る道: 検証の担当だけ。
   - 見るファイル: `package/skills/worker/`
   - 手で読む: `git fetch` で clone に書き、担当のセッションの記録で command の順を読み分けるので、読むだけの道は判定しない。手順は動かし方の「取り込みのあとの直しを読む」。
+- `wl-person-line` 当てたあと、オーナーが手元の画面で見ないと済んだと言えない試しの課題を担当が返すと、報告の `## Next` の `to: person` の行は、手順を写さずに手順の正を名指し、済んだかの確かめ（読むだけの command か「確かめは無し」）と、下準備が要ることと、それが要る変更の PR の URL を同じ行に持つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/worker/`
 
 ## 辿り着き方（利用者から）
 
@@ -216,6 +218,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   積めない課題に打った画面があれば、理由の1行（「積んでも起動できない: …」「Chief of Staff の端末（…）だけ」など）が出て、`kanban show` の `branch`・`worktree`・`stacked_on` が空のままかも読む。当てたあとに積む起動が1つも無ければ未確認と書き、報告の `## Next` に「次に積む起動を打ったとき wl-stacked を読む」と書く。
 
 - **取り込みのあとの直しを読む（`wl-carry-pull`）。** 当てた時刻より後に、`projects/*/kanban/issues/*/library/gate/<head>.seen` があり、同じ `<head>` の記録 `library/gate/<head>.json` の `decision` が `fix` の課題を探す。その課題の後の記録のうち、`<head>` と違う head（担当が直して push した head）ごとに、課題の worktree か repo で `git fetch origin <その head>` のあと `git merge-base --is-ancestor <head> <その head>` を打つ。終了コード 1（取り込みが消えている）なら壊れと書く。終了コード 0 でも、push が断られてから受け直した担当と見分けられないので、担当のセッションの記録（読み方は `wl-rebuttal-wait`）を読む。差し戻しが届いた行のあとで、`jq -c 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == "Bash" and ((.input.command // "") | test("git pull --ff-only|git commit|git push"))) | {n: input_line_number, cmd: (.input.command | .[0:120])}'` で並べ、最初の `git commit` より前に `git pull --ff-only` があり、`git push` の `tool_result` に `rejected` も `non-fast-forward` も無ければ動いた。どれかが欠ければ壊れと書く。仕組みが働く repo への切り替え（ADR-0068 決めたこと 17）の前は、取り込みが起きないので未確認と書く。
+
+- **オーナーへの一手の行を読む（`wl-person-line`）。** Chief of Staff に、待ちの窓の行の文を1語直す試しの課題（直したあと、オーナーが手元の App で窓を見ないと済んだと言えない課題）を切って起動するよう頼む。担当が返したら、`kanban show <id>` で報告の `## Next` を読む。`to: person` の行が、手順を写さずに手順の正（検証の地図の細かい機能の名前か `docs/operate.md` の節）を名指し、済んだかの確かめ（読むだけの command か「確かめは無し」）と、下準備（手元の部品の置き直し）が要ることと、その試しの課題の PR の URL を同じ行に持てば動いた。`to: person` の行が手順を並べているか、確かめか PR の URL が無ければ FAIL と書く。`kanban show` が 0 以外で終わるか報告が空なら未確認と書き、行が無いとは読まない。読み終えたら、試しの課題を `kanban done` で閉じるよう頼む。
 
 - **agy のレビュアーの信頼を読む（`wl-agy-review`）。** 検証に使うプロジェクト（`project.json` の `chief_of_staff.reviewers` に `agy-review` があるもの）で、Chief of Staff に `review=on reviewer=agy-review` の試しの課題を起動してもらい、担当が `andon issue review-request` を打つのを待つ。dispatcher がレビュアーを起動したら、`jq -r '.trustedWorkspaces[]' ~/.gemini/antigravity-cli/settings.json` にレビュアーの課題のフォルダ（`kanban show <レビュアーの課題> --json` の `worktree` でなく、`<kanban>/issues/<レビュアーの課題>`）があり、レビュアーの端末を `hc read <address>` で読んで、信頼を聞くダイアログ（`Do you trust`）で止まっていなければ動いた。レビュアーの課題を `andon issue finish` で片付けたあと、同じ `jq` にそのフォルダが無ければ片付けも動いた。続けて次を見る。
   1. レビュアーの端末が `working` に入り（`hc get <address> --json` の `status`）、端末のラベルに `first_message.sent=false` が残っていなければ、最初のメッセージが届いた。dispatcher のログに「Enter だけ押した」の行があれば、agy の入力欄の印で残りを読めた証拠として報告に写す。

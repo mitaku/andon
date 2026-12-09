@@ -19,9 +19,10 @@ grep -qF '**置いておくのは、次の3つを全部満たすときだけに�
   && grep -qxF '3. 期限が無いか、先にある。期限が先にあるものは、`later_until` に答えが要る日の前の日を書く。' <<<"$l3" \
   && pass "ADR-0062 A18: ask-one-by-one §3 は置いておく基準の 3 つと「迷ったら呼ぶ」を書く" \
   || fail "ADR-0062 A18: ask-one-by-one §3 に置いておく基準が無い"
-grep -qF '置いておくなら同じ `kanban set` に `later="<理由>"` を足す（印の無い手作業は呼ぶ）' <<<"$l3" \
-  && pass "ADR-0062 A18: ask-one-by-one §3 は手作業を置いておくときの印 later を書く" \
-  || fail "ADR-0062 A18: ask-one-by-one §3 に手作業の印 later が無い"
+# 手作業を置いておく形は ADR-0074 決めたこと 12・13 が改めた（andon task create の --later と --until。日付の無い「置いておく」は束）
+grep -qF '束でない手作業は `--now`（呼ぶ）か `--later "<置いておく理由>" --until <YYYY-MM-DD>`（置いておく）のどちらかを必ず付ける' <<<"$l3" \
+  && pass "ADR-0062 A18: ask-one-by-one §3 は手作業を呼ぶか置いておくか（andon task create の --now・--later と --until）を書く" \
+  || fail "ADR-0062 A18: ask-one-by-one §3 に手作業を置いておくときの --later と --until が無い"
 grep -qF '置いてあるオーナー待ち（`call` が偽）は返事で聞かない' <<<"$l2" && grep -qF '呼んでいるものだけを数える' <<<"$l2" \
   && grep -qF '出すのは呼んでいる行（`call` が真）だけ' <<<"$l3" \
   && pass "ADR-0062 A18: ask-one-by-one §2・§3 は呼んでいるものだけを返事で聞き、「あと何問」も呼んでいるものだけで数える" \

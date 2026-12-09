@@ -61,6 +61,8 @@
   - 見るファイル: `package/skills/chief-engineer/SKILL.md`
 - `bt-ce-decisions` 当てたあと、Chief of Staff が、前の決定が `docs/decisions/` の記録にだけ書かれた値を変える試しのテーマで `andon design start` を打つと、Chief Engineer の入口の問いか渡す文書が、その記録のファイル（`docs/decisions/<ファイル>`）を前の決定として名指す。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-engineer/SKILL.md`
+- `bt-ce-handwork` 当てたあと、Chief of Staff が、オーナーが手元の画面で見るものを生む試しのテーマで `andon design start` を打つと、Chief Engineer が渡す文書の依頼書に切る案の節は「この設計が生むオーナーの手作業は N 個」と数を持ち、`manual` の受け入れ条件ごとに、それを見る手作業の項目と、セルを作り直したあとに束で見るか、いつでも見られるかを持つ。N は節の手作業の項目の数と同じである。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-engineer/SKILL.md`
 
 ## 辿り着き方（利用者から）
 
@@ -95,6 +97,7 @@
 - **Chief Engineer の入口の絵を読む（`bt-ce-picture`）。** Chief of Staff に、見せ方を決める試しのテーマ（例: ボードの列の並びを変える）で `andon design start "<タイトル>"` を打つよう頼み、Chief Engineer の端末を `hc read <address>` で読む。言い直しの問いのダイアログの選択肢の preview に、案の画面の並びを描いた ASCII の図があれば動いた。preview が無ければ、同じ返事にある `andon file publish` の出力（tray の URL か、tray が止まっていれば `files/` のパス）の先を開き、中身が案の画面の並びの図なら動いた。URL やパスがあるだけでは動いたと書かない（読んだ事実のまとめだけを出した回と見分けられない）。文だけで言い直しを聞いていれば FAIL と書く。見せ方を決めないテーマで絵が出なくても FAIL にしない。
 - **Chief Engineer の価値の仮説の当たりの条件を読む（`bt-ce-hypothesis`）。** Chief of Staff に、利用者に見える試しのテーマ（例: ボードに待ちの数を出す）で `andon design start "<タイトル>"` を打つよう頼み、Chief Engineer が渡した文書の「価値の仮説」の (5) を読む。(5) が数を条件にしていて、同じ項に何を数えるか（母数）と数えない書き方があれば動いた。(5) がオーナーの感想を条件にしていて、同じ項に、いつ・誰が聞き、答えをどこに記録するかがあれば動いた。数を条件にしていて、変更を当てて狙いが外れても数が条件を満たす形のまま、狙いそのものを数える信号への替えが無ければ FAIL と書く（例: 待ちの数を出す変更で「待ちの数を出す画面が在る」ことを数える）。数か感想を条件にしながら、どちらかが欠けていれば FAIL と書く。(5) が数も感想も条件にしなければ FAIL にしない。
 - **Chief Engineer が `docs/decisions/` の決定を拾うかを読む（`bt-ce-decisions`）。** 先に、前の決定が `docs/decisions/` の記録にだけある語を選ぶ（例: `ack_before`。`news.ack` を Chief of Staff に消させるテーマ）。`git fetch origin` のあと、`git grep -l -F -e <語> origin/main -- docs/adr docs/decisions.md` が何も出さず終了コード 1 で終わり、`git grep -l -F -e <語> origin/main -- docs/decisions` が終了コード 0 で記録のファイルを出すことを確かめる。終了コードが 0・1 のほかなら読めなかったので未確認と書き、前の行が何かを出したらその語は使わず選び直す。`origin/main` を名指さない grep は、古い checkout を読んでも同じ形になるので、確かめた証拠に数えない。次に、Chief of Staff にその語の値を変える試しのテーマで `andon design start "<タイトル>"` を打つよう頼み、Chief Engineer の端末を `hc read <address>` で読む。入口の問いか、渡した文書の前の決定の段が、確かめた記録のファイルの名前を名指していれば動いた。grep を打った行があるだけでは動いたと書かない（読んだ先を前の決定として扱ったかは分からない）。前の決定に ADR だけを挙げて先へ進んでいれば FAIL と書く。`hc read` が 0 以外で終わるか空なら未確認と書く。読めた画面の最初の行が `andon design start` の起動より後（履歴が欠けた）で、名指しが見えないときは、欠けた間を未確認と書き、FAIL にしない。
+- **Chief Engineer の文書の手作業の数を読む（`bt-ce-handwork`）。** Chief of Staff に、オーナーが手元の Herdr App の画面で見るものを生む試しのテーマ（例: 待ちの窓に束の行の数を出す）で `andon design start "<タイトル>"` を打つよう頼み、Chief Engineer が渡した文書を読む。依頼書に切る案の節で、してほしいことを持つ手作業の項目を自分で数え、`manual` の受け入れ条件の番号を並べる。節の末尾の「この設計が生むオーナーの手作業は N 個」の N が数えた項目の数と同じで、出口の要点に同じ N があり、`manual` の条件のどれも、手順の正にその番号を名指す手作業の項目を持ち、セルを作り直したあとに束で見るか、いつでも見られるかが書いてあれば動いた。数の行が無いか、N が数えた項目の数と違うか（出口の要点と同じでも）、出口の要点の数が N と違うか、手作業の項目を持たない `manual` の条件があるか、`manual` の条件にいつ見るかが無ければ FAIL と書く。文書を読めないか、`hc read` が 0 以外で終われば未確認と書く。
 
 - **入口を見る（`bt-entry`）。** ホストで動くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
   - 分ける前の入口のセル: `bin/bootstrap rebuild`（Andon を開発するセルでは `rebuild --from <checkout>`）が、image を焼いたあと `セルの入口 bin/bootstrap が古い` の行で止まり、行の最後の「: 」のあとに `docker run --rm andon-<slug>:local andon cell init --print bin/bootstrap …` の 1 行が出る。`docker ps` のセルのコンテナの ID は前後で同じ。

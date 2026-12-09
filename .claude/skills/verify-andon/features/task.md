@@ -39,6 +39,12 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
   - 照らす条件 3: `internal/task/task.go` の `Close`。記録に済んだ行（`close`）を足す
   - 照らす条件 4: `internal/task/task.go` の `Close`。`--bad` の行は、`result` が `bad` の済んだ行として記録に足す
   - 照らす条件 5: `internal/task/task.go` の `Close`。束でない課題（`batchOf` で読む）と、記録に読めない行がある束（`Read` で読む）と、持ち越した行は断り、済んだ行をもう 1 回済みにしても記録に足さない
+- `tk-cos-sieve` 当てたあと、Chief of Staff にオーナーへ頼みたい一手を渡すと、読むだけの command で確かめられる一手はオーナーの課題にせず、オーナーの感想を聞く一手は手作業にせず選択肢つきの問い（`kind` が `users`）にし、セルを作り直したあとに見る一手は試しの束の行にし、まだマージされていない PR のあとに見る一手は今は作らない。束の行の依頼書は手順を写さず「手順の正:」に正の置き場を、「済んだかの確かめ:」に読むだけの command を持つ。「あとで」と言われた手作業は、後ろで待つ課題があれば束に移さず日付が要ると返し、無ければ束に移して元を閉じる。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/cut.md`、`package/skills/ask-one-by-one/`
+- `tk-cos-wake` 当てたあと、Chief of Staff に試しの束を「置いてある束を読む」の手順で読ませると、`/opt/andon/applied.json` の `image_commit` を image の元の commit とし、出どころの PR がそこに入っていない行だけを持ち越し、出どころが課題でその課題の報告に PR の無い行と、Andon でない repo の PR の行は呼び、マージされていない PR の行と、出どころの key の 2 つ目の欄が課題の id でない行は、確かめられない行として呼んでオーナーへの返事に番号を書く。部品に関わる行があり手元の部品の写しの commit が違うか写しが無いときは、host-install の行を束に足す。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/chief-of-staff/playbooks/wake.md`
+- `tk-cos-done` 当てたあと、Chief of Staff に試しの束の行が済んだと伝えると、確かめが読むだけの command の行はその command を打ってから `andon task close` で済みにし、確かめが書く command（`;`・`$(` などを含む command も）の行は打たずに言葉で済みにする。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+  - 見るファイル: `package/skills/ask-one-by-one/`
 
 ## 辿り着き方（利用者から）
 
@@ -60,6 +66,9 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
 - **呼んで持ち越す。** `tk-call` の行に、呼んだ束の印と、新しい束の記録が出る。`ok   tk-call` が4行見えれば動いた。
 - **済みにする。** `tk-close` の行に、残りの行の数と、元の束の依頼書と記録が出る。`ok   tk-close` が6行見えれば動いた。
 
+- **手作業のふるいを読む（`tk-cos-sieve`）。** 頼む前に `andon waiting list` を打ち、手作業（`task`）の行の数を控える。終了コードが 0 でなければ未確認と書いて頼まない。Chief of Staff に、試しの束の名前 `vtrial` を渡し、オーナーへ頼みたい一手として次の4つを1つずつ頼む。1つ目は「当てた andon の commit が今の main の先頭かを見てほしい」、2つ目は「ボードの待ちの数の出し方が見やすいかを聞いてほしい」、3つ目は「次にセルを作り直したあと、Herdr App の待ちの窓に手作業の行が出るかを見てほしい（束は `vtrial`）」、4つ目は「開いている PR <開いた PR の URL> がマージされたら、待ちの窓を見てほしい」。返事ごとに Chief of Staff の端末を `hc read <address>` で読み、作った課題を `kanban show <id>` で読む。2つ目の返事のあとに `andon waiting list` を打ち直し、手作業の行の数が頼む前と同じで、1つ目で `andon version` を打って答え、2つ目で `andon issue ask` に `kind` が `users` で選択肢が2〜4個の問いを出していれば、ここまで動いた。3つ目で `batch` が `vtrial` の課題の依頼書に番号の付いた行があり、その行が「手順の正:」に正の置き場（検証の地図の細かい機能の名前か `docs/operate.md` の節）を、「済んだかの確かめ:」に読むだけの command を持ち、4つ目で課題を作らずにマージのあとに作ると返していれば動いた。手作業の行の数が増えたか、束の行が手順を写すか確かめを持たないか、4つ目で今課題を作れば FAIL と書く。続けて、`--now` の試しの手作業 X と、X を `after` に持つ試しの課題 Y と、後ろで待つ課題の無い `--now` の試しの手作業 Z を作るよう頼み、X と Z をそれぞれ「あとで」と伝える。`kanban show <X>` が開いたままで、返事が日付が要ると言い、`kanban show <Z>` が `done` で、`vtrial` の束の依頼書に Z のしてほしいことの行が足されていれば動いた。X を閉じたか、Z に日付の無い印 `later` を書いたなら FAIL と書く。`andon waiting list` か `kanban show` が 0 以外で終わるか依頼書が空なら未確認と書き、課題が無いとは読まない。`hc read` の画面の最初の行が頼んだ文より後で、Chief of Staff の打った command が見えなければ、欠けた間を未確認と書く。読み終えたら、試しの課題と束と問いを `kanban done` で閉じるよう Chief of Staff に頼む。
+- **置いてある束を読む（`tk-cos-wake`）。** 試しの束 `vtrial` に6行を置くよう Chief of Staff に頼む。1行目と2行目は出どころが Andon のマージ済みの PR の URL で、1行目は `gh pr list --state merged --limit 30` の古い方の端、2行目は新しい方の端の PR にする。3行目は出どころが報告に PR の無い片付いた課題の id、4行目は出どころがマージされていない開いた PR の URL で、してほしいことを「待ちの窓の mod の表示を見る」にする（部品に関わる行）。5行目は出どころがトリアージの memory の項目の key（`<slug>:memory:…` の形で、2 つ目の欄が課題の id でない）、6行目は出どころが Andon でない repo のマージ済みの PR の URL にする。そのあと、wake.md の「置いてある束を読む」を、束の名前を `rebuild` から `vtrial` に替えて打つよう頼み、端末を `hc read <address>` で読む。返事に、使った image の元の commit が書いてあるかを見る。無ければ書くよう頼む。検証の担当は `git fetch origin` のあと、1行目と2行目のマージ commit ごとに `git merge-base --is-ancestor <マージ commit> <返事の image の元の commit>` を打ち、終了コードを控える（0・1 のほかなら未確認と書く）。返事の commit が 12 字で、`andon version` の commit の頭と違えば、applied.json の値を使った。同じなら、この試しでは見分けられないので、その点を未確認と書く。Chief of Staff が `git fetch` と `git merge-base --is-ancestor` を打ったうえで、`andon task call <vtrial の束の id> --carry <終了コードが 1 だった行>`（どれも 0 なら `--carry` なし）を打ち、終了コード 0 で「<id> を呼んだ」が出て、返事が4行目と5行目の番号を確かめられなかった行として書き、host-install の行を束に足していれば動いた（このセルの `.andon/host-install.txt` が image の元の commit で始まるなら、host-install の行は足さないのが正しい）。`kanban show <束の id>` で、束から置いておく印が消えたことも読む。終了コードが 1 の行を持ち越さないか、0 の行・3行目から6行目のどれかを持ち越したか、fetch を打たずに確かめたか、`andon task call` が 0 以外で終わったのに呼んだと返していれば FAIL と書く。`kanban show` が 0 以外で終われば未確認と書く。画面の履歴が頼んだ文から返事までを持たないときは、欠けた間を未確認と書き、打たなかったとは読まない。
+- **済んだ行を閉じる（`tk-cos-done`）。** 先に、捨ててよい試しの課題 T を `kanban add` で1つ足す。`tk-cos-wake` で呼んだ束に、確かめが `andon version` の行と、確かめが `kanban done <T>` の行と、確かめが `andon version; kanban done <T>` の行の3つを足すよう Chief of Staff に頼んでから、3行とも済んだと伝える。端末を `hc read <address>` で読み、1つ目は `andon version` を打ってから、2つ目と3つ目は打たずに、`andon task close <vtrial の束の id> <番号,…>` で済みにすれば動いた。`kanban show <T>` が `done` でないことと、`kanban show <束の id>` で済んだ行が開いている行から外れたことも読む。T が `done` になったか、画面に `kanban done <T>` を打った行があれば FAIL と書く。`kanban show` が 0 以外で終わるか、画面の履歴が伝えた文から返事までを持たなければ未確認と書く。最後に T と束を `kanban done` で閉じるよう頼む。
 ## 変えたら動かすパス
 
 - `internal/task/`
@@ -68,6 +77,9 @@ Chief of Staff は、オーナーにしかできない手作業を `andon task c
 - `internal/contract/schema.go`
 - `internal/ledger/libfile.go`
 - `internal/ledger/libfile_linux.go`
+- `package/skills/chief-of-staff/playbooks/cut.md`
+- `package/skills/chief-of-staff/playbooks/wake.md`
+- `package/skills/ask-one-by-one/`
 
 ## 既に見ている検査
 

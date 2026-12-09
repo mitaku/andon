@@ -19,6 +19,8 @@ kanban に溜まったもの（報告の Next・見送り・Remember・For AGENT
 3. **報告が届いたら**: 通知は `<id> report`（PR の無い課題なので `review` の通知は来ない。報告を書いたときと `review` に入ったときの2度届きうる）。課題が `doing` のままなら待つ。`review` に入っていれば、報告の要約表と `issues/<id>/library/decisions.json` を読み、`andon triage apply <id> --dry-run` を打つ。
    報告の `## Next` の自分宛ての行は、このターンで読む。このターンで済ませられない頼みは、課題に切る。次の回には出ない（`andon triage collect` はトリアージの課題の報告の Next を拾わない。ADR-0071 決めたこと 2）。
    閉じる理由が読めない・オーナーへのものが ask-one-by-one §1 の線に合わない・判断の推奨案と選択肢がオーナーがペインで答えられるほど具体でない・`person` の `later`（置いておく理由か、呼ぶ `false`）が置いておく基準（triage skill §3。ask-one-by-one §3 と同じ文）に合わない、なら担当に `hc send` で戻す。迷うものは呼ぶ（`false`）に直させる。
+   報告の「andon task close <束> <番号,…>（… で済み）」の行は、その行の確かめの command を自分でも打って済んでいるのを見てから、`andon task close` で済みにする（ADR-0074 決めたこと 15。確かめが読むだけの command でなければ〈`;`・`&&`・`|`・`$(`・`>` を含む command も〉打たない。行が無くなった束は `kanban done`）。
+   手作業の `person`（`only_owner`）は、triage skill §3 の「手作業のふるい」を通っているかを見る（ADR-0074 決めたこと 10・14・16）。機械で確かめられるものをオーナーへ回している・感想か記憶を聞くものを手作業にしている（`kind: users` の判断にする）・下準備が要るか急がないものを `batch` の無い1本にしている・`steps` が手順の正を指さずに手順を写している・`check` が無い、のどれかなら担当に戻す。
    Andon の skill とパッケージの直し（`remember`・`next`・`memory` の項目）は、オーナーの決定を覆すもの・オーナーの持ち物を変えるもの・権限か秘密か信頼の境界を弱めるもの（`person` のまま）のほかは、オーナーへの問いでなく直す課題か「1 件目」になっているかを見る（ADR-0062 決めたこと 13・14）。
    **判断の閉じと課題の閉じを1件ずつ読む**: `--dry-run` の出力の `review`（`andon triage apply <id> --dry-run | jq .review`）は、担当の判断だけで閉じる項目（起きない・その場限り・当てはまらない・読んだ・1 件目）と、kanban の課題（担当の無い課題・オーナーの判断待ち）を閉じる項目。
    1件ずつ、本文と出どころ（`from` の課題の報告・memory の本文・課題の依頼書）を読み、項目の `commit` の repo も読んで、閉じて失われるものが無いかを自分で見立てる。
@@ -37,7 +39,7 @@ kanban に溜まったもの（報告の Next・見送り・Remember・For AGENT
    memory の項目（`kind: memory`）で `close`「wiki へ: <タイトル>」のものは、記録（`library/triage/<日付>-<id>.json`）の本文を言葉のまま `wiki/raw/memory/<日付>-<短い名>.md` に写して ingest する（`wiki.md`）。repo 行きは `apply` が足した課題が運ぶ。memory のファイルと目録の行は `apply` が消す（自分で消さない）。
 6. **オーナーへ**: 知らせる（オーナーがいるターンならその返事で、いなければ `herdr notification show "<slug> のトリアージで a 件を閉じた。b 件を直す課題にし、c 件をオーナーへ回した。要約は library/triage/…"`。TUI が動いているときだけ効く。無ければ kanban の問いとボードで足りる）。
    空きで dispatcher が撃った回は、回のたびに通知を出さず、オーナーがいるターンの返事に 1 文にまとめて添える（`idle.md` の「オーナーへ」）。
-   オーナーの課題は ask-one-by-one skill §3 と同じ形で足される。判断は `apply` が問いの JSON（`from: chief-of-staff`、`facts` の先頭が出どころ）にして `andon issue ask --new` と同じ関数で置くので、オーナーはペインから選択肢で答えられる。手作業は印 `only_owner` を持つ課題になる。判断も手作業も、`later` が `false` なら呼んでいる行になって行燈を灯し、`later` に理由があれば印 `later` を持つ置いてある行になって灯らない（返事で聞かない。ask-one-by-one §5）。答えの受け取りは ask-one-by-one §3 のとおり。要約に問いを並べない。要約の「閉じた」は、自分が読んだもの（判断の閉じと課題の閉じ）が先、根拠の閉じが後に出る。
+   オーナーの課題は ask-one-by-one skill §3 と同じ形で足される。判断は `apply` が問いの JSON（`from: chief-of-staff`、`facts` の先頭が出どころ）にして `andon issue ask --new` と同じ関数で置くので、オーナーはペインから選択肢で答えられる。手作業は `andon task create` と同じ関数で、印 `only_owner` を持つ課題になる。`batch` を持つ手作業は、課題を足さずに置いてある束へ1行足される（束は、セルを作り直したあと `wake.md` の「置いてある束を読む」で呼ぶ）。判断も手作業も、`later` が `false` なら呼んでいる行になって行燈を灯し、`later` に理由があれば印 `later` を持つ置いてある行になって灯らない（返事で聞かない。ask-one-by-one §5）。答えの受け取りは ask-one-by-one §3 のとおり。要約に問いを並べない。要約の「閉じた」は、自分が読んだもの（判断の閉じと課題の閉じ）が先、根拠の閉じが後に出る。
    閉じたものはあとからも戻せる（戻す＝次のトリアージの依頼書に「<key> を fix に」と書く）。
 7. **止める**: ルーチンの `paused: true` はオーナーが書く。要約の先頭に「線引きを見直す」が出たら（種類を決めきれなかった判断〈`unsure`〉が 3 を超えた）、オーナーに伝える。
 

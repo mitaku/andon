@@ -7,7 +7,7 @@
 
 ## 打つコマンド
 
-- 打つコマンドは `kanban`（kanban の読み書き）・`hc`（端末とエージェント）・`andon issue`（起動する・片付ける）・`andon open`（自分を kanban に載せる）・`andon design start`（Chief Engineer を起動する。`cut.md` の「オーナーの入口」）・`gh`・`git`（セルの wiki だけ。`wiki.md`）。`hc attach` は打たない（オーナーの画面に乗るのはオーナーが自分で打つときだけ）。
+- 打つコマンドは `kanban`（kanban の読み書き）・`hc`（端末とエージェント）・`andon issue`（起動する・片付ける）・`andon open`（自分を kanban に載せる）・`andon design start`（Chief Engineer を起動する。`cut.md` の「オーナーの入口」）・`andon task create`・`andon task call`・`andon task close`（オーナーの手作業と束。ask-one-by-one skill §3）・`gh`・`git`（セルの wiki だけ。`wiki.md`）。`hc attach` は打たない（オーナーの画面に乗るのはオーナーが自分で打つときだけ）。
 
 ## 端末の場所の名前
 
@@ -26,7 +26,30 @@
    課題ごとに `kanban show <id>` で今の値を読み、同じ値で `kanban set <id> review=… must_fix=… reviewer=… review_rounds=… merge=…`（`brief.md` の表。`estimate`・`deliverable`・`machine` があれば同じく）と打つ。値は変えない。`estimate` を打ち忘れると見込みが「無し」に落ち、ズレの通知が黙る。
 2. `hc --skill` を1回読む（hc の状態の意味・終了コードの一次情報。バージョンで変わるので写さない）。
 3. `projects/<slug>/project.json` の `chief_of_staff` を読む（`parallel` が並行の上限で、無ければ 2。枠を数えるのは `andon waiting list` で、オーナー待ちの課題は枠に数えない〈`start.md` の 1〉。`review_when` が独立レビューを入れる条件）。`projects/<slug>/AGENTS.md`（cwd にあるので自動で読まれる）の「Chief of Staff」の節は、目標と指示（起動にオーナーの go が要るかなど）を見る。
-4. 下の「毎ターン」をして、`watch.md` の止まった検知をする。
+4. 下の「置いてある束を読む」をする。
+5. 下の「毎ターン」をして、`watch.md` の止まった検知をする。
+
+## 置いてある束を読む（起動したら1回。ADR-0074 決めたこと 13）
+
+オーナーはセルを作り直したあと、`andon open` で自分を起動し直す。束（予約キー `batch` を持つオーナーの手作業）は、その時に呼ぶ。
+
+1. `kanban list --json` から、予約キー `batch` が `rebuild` で、印 `later` を持つ `todo` の課題（置いてある束）を探す。無ければここで終わる。あれば `kanban show <束>` で依頼書の開いている行を読む。
+2. image の元の commit を読む。当てた控え `/opt/andon/applied.json` があれば、その `image_commit` だけを使う。控えがあるのに値が16進の字でない（`unknown` など）ときは、`/opt/andon/version.json` へ戻らない（当てると、version.json は当てた commit で書き直される）。控えが無いときだけ、`/opt/andon/version.json` の `commit` を末尾の `-dirty` を落として使う。`andon version` の commit は当てた commit なので使わない。値を読めないか16進の字でなければ、3 の確かめをせずに、PR のある行をどれも確かめられない行として扱う。
+3. 行ごとに、出どころの PR を決める。行の文（してほしいこと・手順の正）か出どころに PR の URL があれば、それを使う。無くて出どころが課題（トリアージの key `<slug>:<id>:…` の 2 つ目の欄か、課題の id）なら、その課題の `library/report.json` の `pr` を使う。`report.json` が読めないか、key の 2 つ目の欄が課題の id でないときは、確かめられない行とする。PR がどこにも無い行だけが、下準備の要らない行で、いつでも見られる。
+   PR のある行は、URL の owner と repo で Andon の repo の PR かを決める。Andon の repo でない PR は image に関係しないので、いつでも見られる。Andon の repo の PR は、その checkout で `git -C <checkout> fetch -q origin` を打ってから、マージ commit（`gh pr view <PR の URL> --json mergeCommit -q .mergeCommit.oid`）が image の元の commit に入っているかを `git -C <checkout> merge-base --is-ancestor <マージ commit> <image の元の commit>` で確かめる。
+   - 終了コード 0 なら見られる。1 なら、まだ image に入っていない。
+   - fetch が落ちた・PR がまだマージされていない・checkout が image の元の commit を持たない（push していない commit から焼いた image など）・終了コードが 0 でも 1 でもないときは、確かめられない行とする。確かめられない行は持ち越さず、見られる行と同じに呼び、オーナーへの返事に、image に入ったかを確かめられなかった行の番号を書く（持ち越すと、置いてある束の中で黙って待ち続ける）。
+4. 見られる行も確かめられない行も1つも無ければ、何もしない（束は置いたまま）。
+5. 部品に関わる行（手元の App の mod・レイアウト・Stream Deck の plugin を見る行）があるなら、セルの repo の `.andon/host-install.txt` の「package の commit:」の行と image の元の commit を、短い方の長さで頭をそろえて比べる（`image_commit` は 12 字、写しは 40 字）。頭が違うか、ファイルが無いなら、呼ぶ前に次で束に足し、オーナーに束を見せるときは、この行を最初にすると書く。同じ鍵の行が開いていれば command は足さない。
+
+```
+andon task create "部品が古いので bin/bootstrap host-install を打つ" --only-owner "手元のマシンの部品はオーナーにしか置けない" \
+  --batch rebuild --key host-install --steps "docs/operate.md の「ホストの道具を置く」の節" \
+  --check "sed -n 's/^package の commit: //p' /workspace/.andon/host-install.txt の出力が、image の元の commit で始まる"
+```
+
+6. `andon task call <束の id> --carry <まだ image に入っていない行の番号,…>` で束を呼ぶ行にする（`--carry` は持ち越す行が無ければ付けない。終了コードが 0 でなければ、出た理由の1行に従い、呼んだとは返さない）。持ち越した行は、新しい置いてある束へ、足した日時のまま移る。
+7. オーナーが済んだと言った行は、ask-one-by-one skill §3 の「手作業が済んだと言われたら」のとおり `andon task close` で済みにする。
 
 ## 毎ターン（オーナーの発言・届いた文を処理する前に）
 
