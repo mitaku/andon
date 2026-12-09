@@ -10,12 +10,12 @@
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
 | 1 | 衝突の無い取り直しの 2 種類を、担当を呼ばない形にする。衝突を解く取り直しは担当のままにする | `internal/gate/decide.go`・`internal/issue/reserve.go` | 生きている |
-| 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている |
+| 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、働かない。決めたこと 2 の追記） |
 | 3 | ADR-0056 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする | `internal/gate/reserve.go`・`internal/issue/settle.go` | 生きている |
 | 4 | 仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけにする。gate と dispatcher は、それを GitHub から毎回読む | `internal/gate/ruleset.go` | 生きている |
 | 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
 | 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている |
-| 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | `internal/issue/reserve.go`・`internal/issue/settle.go` | 生きている |
+| 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | `internal/issue/reserve.go`・`internal/issue/settle.go` | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、列は取り込みを打たない。決めたこと 7 の追記） |
 | 8 | 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す | `internal/gate/carry.go`・`docs/contract.md` | 生きている |
 | 9 | dispatcher が自分でマージする PR も、遅れていれば取り込み、判定し直してからマージする | `internal/issue/merge.go`・`internal/issue/reserve.go`・`docs/dispatcher.md` | 生きている |
 | 10 | gate は、初めて通す head に緑の印を書く前に、PR の予約を外す | `internal/gate/reserve.go`・`internal/gate/gate.go` | 生きている |
@@ -25,7 +25,7 @@
 | 14 | 担当の skill と Chief of Staff の手引きを、取り込みに合わせて直す | `package/skills/worker/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
 | 15 | 積んだ課題の載せ替えは、ADR-0067 決めたこと 13 のとおり担当の口のままにする | `internal/issue/restack.go` | 生きている |
 | 16 | 実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する | この ADR | 役目を終えた（2026-11-30 に捨てる前提の repo で実測し、設計が頼る 4 点が成り立った） |
-| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | 役目を終えた（2026-12-08 に ruleset を切り替えた。auto-merge は切っていない） |
+| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | 役目を終えた（2026-12-08 に ruleset を切り替えた。auto-merge は切っていない。同じ日に止める条件に当たり、base の最新だけを外した。決めたこと 17 の追記） |
 | 18 | 課題の一生のモデルに、予約と取り込みの動き 6 つと規則 3 本を足す | `model/IssueLife.tla`・`model/IssueRules.tla` | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
@@ -86,6 +86,7 @@
    main の ruleset に、base の最新を求める設定を入れる。遅れた PR は、GitHub がマージを断る。オーナーは、遅れた PR では「Enable auto-merge」を押す。main に追いついている PR は、今と同じボタンですぐ入る。予約を見た dispatcher が、GitHub の API で main を PR の branch に取り込ませる。検査が新しい head で回り、gate が判定し直して緑の印を書くと、GitHub がマージする。マージするのは今と同じくオーナーで、dispatcher はオーナーの PR をマージしない。
    理由: 守りがオーナーのマージに届かないのは、オーナーが押してから main に入るまでの間に、だれも割り込めないからである（事実 6）。押すことを合図に変えれば、合図のあとの 1 回で取り込める。GitHub が断る形にすれば、続けて押しても古い base のまま入らない。
    捨てた案: 今のボタンのまま、main が動くたびに dispatcher がマージ待ちの PR 全部に main を取り込ませる案は、続けてマージするときに 1 本ごとに検査の 5 分から 7 分を待つことになり、PR の head と検査が main の動くたびに動く。予約を合図にして担当が 1 回だけ rebase する案は、担当の動く回数がマージ 1 本につき 1 回残る（1 回約 8 分。事実 8）。
+   追記（2026-12-08）: andon の repo では、オーナーが 2026-12-08 に main の ruleset から base の最新を外した。必須の `tests`・`go`・`andon/gate` は残した。上の「main の ruleset に、base の最新を求める設定を入れる」は、andon の repo では改められた。仕組みは働かず（決めたこと 4）、遅れた PR は取り込まれない。gate が通して必須の 3 つが今の head で揃えば、GitHub が遅れたまま予約のとおりにマージする。gate は古い base の守りに戻るので、検査の置き場が動いた遅れた PR は差し戻され、予約も外れる（決めたこと 17 の追記）。止める条件に当たったことがきっかけである（価値の仮説 6 の追記）。仕組みのコードと、両方を求める repo で働くことは変えない。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
 
 3. **2026-11-27 [ADR-0056](0056-gate-required-before-merge.md) 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする（オーナーが決めた）。**
    決めたこと 15 が防ごうとした「判定の前の予約でマージされること」は、auto-merge を切る代わりに、決めたこと 10 と 11 の守りで防ぐ。同じ ADR の決めたこと 2（印を必須にする）と 14（抜け道を作らない）は生きている。
@@ -122,6 +123,7 @@
    細部: 列は控えを持たない。dispatcher が巡のたびに、1 分に 1 回の PR の読みと gate の記録から組み直す。1 つのセルの中では巡が順に動くので（事実 11）、取り込みは 1 本ずつ打てる。遅れは、既定の branch の先頭の commit が PR の head の祖先かで読む。GitHub の `mergeStateStatus` は、理由が重なったときの出方が文書に無いので、頼らない。衝突している PR は取り込めないので、飛ばして次へ進む。衝突は、今と同じく Chief of Staff が担当に rebase を頼む。取り込んだ PR の検査が条件表の待つ上限（30 分）を過ぎても終わらなければ、その PR を待たずに次へ進む。続けて予約した PR は、1 本につき検査 1 回分（事実 8）ずつ順に入る。
    細部（main の検査が落ちている間）: 既定の branch の先頭の commit で必須の checks が落ちている間は、取り込みを打たない。取り込めば、関係の無い PR が順に落ちて担当へ返るからである。この間、予約した PR の行には「main の検査が落ちていて待っている」と出す（決めたこと 13）。approve のまま待つ課題の今ある通知（事実 19）は、列で順を待っているだけの課題には出さず、main の検査が落ちて止まっているときは、その理由を添えて出す。main を直す PR が遅れているときは、オーナーが画面の「Update branch」を押すか、担当が rebase する。だれが取り込んでも、決めたこと 8 の形なら同じに扱う。
    捨てた案: 2 本目より後ろを先に取り込んでおく案は、上の理由で検査が増える。何本かを合わせて 1 回で検査する案は、merge queue が無いとできない（事実 13）。
+   追記（2026-12-08）: andon の repo では、オーナーが 2026-12-08 に base の最新を外したので、列は取り込みを打たない。`internal/issue/reserve.go` の `updateFront` は、働かない repo では打たずに返る。予約した PR は列の順を待たず、必須の checks と印が揃ったものから GitHub がマージする。列はコードの上では巡ごとに組み直され、予約済みの行の待っているものは、順が一番前の 1 本が検査、ほかが順番待ちと出る（`internal/gate/reserve.go` の `QueueNext`）。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
 
 8. **2026-11-27 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す（Chief Engineer が決めた）。**
    取り込みの形とは、次の 4 つを全部満たす head である。親が 2 つの merge commit である。親の一方が、報告の commit か、そこから同じ形でつながる head である。もう一方が、既定の branch の commit である。その merge commit の中身が、2 つの親を git が自動で合わせた結果と同じである。4 つ目で、衝突を手で解いた merge と、合わせる時に中身を書き足した merge を外す。だれが取り込んでも、形が合えば同じに扱う。オーナーが画面の「Update branch」を押したときも同じである。
@@ -189,6 +191,7 @@
 17. **2026-11-27 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない（Chief Engineer が決めた）。**
     オーナーは、main の ruleset で base の最新を求める設定を入れ、[ADR-0056](0056-gate-required-before-merge.md) 決めたこと 16 のとおり印 `andon/gate` を必須に足す。2 つは同じ時に入れる。同じ決めたこと 16 の手のうち、auto-merge を切る手は行わない。
     理由: 戻す手が、base の最新を求める設定を外すことの 1 つで済む。外せば、gate の古い base の守りと Chief of Staff の頼みが、そのまま戻る（決めたこと 4・5）。
+    追記（2026-12-08）: 予約からマージまでの中央値が 30 分を超え（価値の仮説 6 の追記）、オーナーは 2026-12-08 に、上の戻す手のとおり base の最新だけを外した。印 `andon/gate` は必須のまま残し、auto-merge も切っていない。コードは変えていないので、gate の古い base の守りと、Chief of Staff の衝突の無い rebase の頼みが戻る。これはオーナーが選んだものではなく、オーナーの言葉「最新じゃなくてもいいような気がするんだよね（コンフリクトしてないなら」とは向きが逆である。守りをどうするかは決めていない。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
 
 ### モデル
 
@@ -286,6 +289,7 @@
 4. **誰が要るか。** オーナー。main の ruleset を切り替え、遅れた PR を予約で押す。
 5. **効いたとどう分かるか。** 切り替えの日から見る日までの間、担当の衝突の無い取り直しが、5 日あたり 10 回以下になる（今は 51 回）。オーナーがマージした PR のうち、古い base のまま入ったものが 0 本になる（今は 27 本のうち 13 本）。予約からマージまでの中央値が 10 分以下である。
 6. **何があれば止めるか。** 取り込んだあとの検査が落ちて担当へ返る PR が、取り込んだ PR の 5 本に 1 本を超える。または、予約からマージまでの中央値が 30 分を超える。または、gate が通す前に入った予約でマージされた PR が 1 本でも出る。どのときも、オーナーが base の最新を求める設定を外して元の守りに戻し（決めたこと 17）、次の手をオーナーと決める。
+   追記（2026-12-08）: 2 つ目の条件に当たった。オーナーが 2026-12-08 の 12:45Z ごろに続けて予約した遅れた PR 4 本のうち、最初の 3 本の予約からマージまでは 32 分・55 分・76 分だった。#917 の 32 分のうち 29 分 25 秒は、取り込んだ head の `tests` の job だった。1 本目を見届けた時点で、ほかの 2 つの条件には当たっていなかった（取り込んだあとに担当へ返った PR と、gate が通す前の予約でマージされた PR は、どちらも 0 本）。オーナーは同じ日に base の最新だけを外した。記録は [decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](../decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)。
 
 ## 依頼書に切る案（縦に薄く・依存だけ。切るのは Chief of Staff）
 
