@@ -29,6 +29,10 @@ type Queued struct {
 	From     string `json:"from,omitempty"`     // 取り込みを打った時の head
 	Main     bool   `json:"main,omitempty"`     // 列の先頭として既定の branch の先頭を読み、必須の checks が落ちていた
 	Waiting  string `json:"waiting,omitempty"`  // 列で待っているもの（order・checks・main・conflict。待つ上限を過ぎたら空。仕組みが働かない repo では conflict のほかは空）
+	// Rules と RulesAt は、同じ repo の列のどれかの読みが既定の branch の ruleset を読めた最後の結果（works・none）と時刻。
+	// 同じ repo の列の読みは、これが新しい間は ruleset を読み直さずに使い回す（GitHub の呼び出しの上限を列の本数で食わない）
+	Rules   string `json:"rules,omitempty"`
+	RulesAt string `json:"rules_at,omitempty"`
 }
 
 // Reserved は予約の控え（issues/<id>/library/reserved.json。ADR-0068 決めたこと 13）。書くのは dispatcher（andon issue settle）だけで、

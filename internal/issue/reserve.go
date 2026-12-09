@@ -175,32 +175,105 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 		es = append(es, entryOf(id, *s.Queue))
 		mainFailing = mainFailing || s.Queue.Main
 	}
-	// 仕組みが働く repo か（ADR-0068 決めたこと 4）を読む。読めて働かない repo では、dispatcher が取り込みを打たないので、
-	// 取り込みを打たず、列の待ちも出さない。条件表・既定の branch・ruleset が読めない（gh の上限・5xx・権限・404・形が違う）読みは
-	// 働かない repo と決めない（一時の失敗で待ちを消すと、列の待ちで止めている approve の通知が届いてしまう。guardLost と同じ倒し方）。
-	// 待ちは今までどおり出し、取り込みは打たない（次の読みで読み直す）
-	works, known := true, false
-	var rules gate.Reserve
-	if terr != nil {
-		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
-	} else if r, err := gate.ReadReserve(slug, v.Base, merge); err != nil {
-		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に ruleset が読めない（次の読みで読み直す）: %v", c.id, err))
-	} else if !r.Read {
-		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に、仕組みが働く repo かを確かめられない（%s。次の読みで読み直す）", c.id, r.Why))
-	} else {
-		rules, works, known = r, r.Works, true
+	// 仕組みが働く repo か（ADR-0068 決めたこと 4）。読めて働かない repo では、dispatcher が取り込みを打たないので、取り込みを打たず、
+	// 列の待ちも出さない。同じ repo の列のどれかが rulesFresh の内に読んだ結果があれば使い回す（列の本数ぶん GitHub に聞かない）
+	works, known := false, false
+	if r, at, ok := freshRules(prev, others, slug, now); ok {
+		works, known = r == "works", true
+		q.Rules, q.RulesAt = r, at
+	} else if rs, ok := c.readRules(slug, v.Base, merge, terr, res); ok {
+		works, known = rs.Works, true
+		q.Rules, q.RulesAt = rulesWord(rs.Works), now.UTC().Format(time.RFC3339)
+	}
+	if !known {
+		// 条件表・既定の branch・ruleset が読めない（gh の上限・5xx・権限・404・形が違う）。働かない repo と決めない（一時の失敗で
+		// 待ちを消すと、列の待ちで止めている approve の通知が届いてしまう。guardLost と同じ倒し方）。取り込みは打たず、前の読みの待ちを
+		// そのまま残す。初めて列に見えた読みなら、働く repo として待ちを出す（次の読みで読み直す）
+		if prev != nil {
+			q.Waiting = prev.Waiting
+		} else {
+			_, waiting := gate.QueueNext(es, true, mainFailing, now, limit)
+			q.Waiting = waiting[c.id]
+		}
+		w.Queue = &q
+		return
 	}
 	// 列に初めて見えた読みでは打たない。巡は課題を 1 つずつ読むので、同じ巡でまだ読んでいない、順が前の PR を知らないまま打ちうる。
 	// 1 分に 1 回の読みが 1 周すれば、同じ repo の列の全部を知ってから打てる（ADR-0068 決めたこと 7 の「順が一番前の 1 本」）
 	next, _ := gate.QueueNext(es, works, false, now, limit)
-	if next == c.id && prev != nil && known {
-		unread := func() (string, error) { return c.unreadEarlier(slug, number, q.Order, others, rows) }
-		mainFailing = c.updateFront(slug, number, v, &q, rules.Required, unread, res, now)
+	if next == c.id && prev != nil {
+		// 打つ番の 1 本は、使い回さずに今の ruleset を読み直す（必須の check の名前も要る。前と同じく、打つ番の間だけ毎分 1 回）
+		// 読めなければ打たない。待ちは使い回した結果のまま
+		if rs, ok := c.readRules(slug, v.Base, merge, terr, res); ok {
+			works = rs.Works
+			q.Rules, q.RulesAt = rulesWord(rs.Works), now.UTC().Format(time.RFC3339)
+			if works {
+				unread := func() (string, error) { return c.unreadEarlier(slug, number, q.Order, others, rows) }
+				mainFailing = c.updateFront(slug, number, v, &q, rs.Required, unread, res, now)
+			}
+		}
 	}
 	es[0] = entryOf(c.id, q)
 	_, waiting := gate.QueueNext(es, works, mainFailing, now, limit)
 	q.Waiting = waiting[c.id]
 	w.Queue = &q
+}
+
+// rulesFresh は、列の読みが ruleset の読みを使い回す長さ。これより古ければ読み直す。repo が働く・働かないに変わっても、
+// 表示と取り込みが追いつくのはこの長さの内（打つ番の 1 本は毎回読み直すので、働かない repo に変わったときは次の読みで打たない）。
+var rulesFresh = 5 * time.Minute
+
+func rulesWord(works bool) string {
+	if works {
+		return "works"
+	}
+	return "none"
+}
+
+// freshRules は、この課題の前の読み（prev）と、同じ repo の列のほかの課題の記録から、rulesFresh の内に ruleset を読めた一番新しい結果を
+// 返す（純粋関数）。時刻が読めない・先の時刻・知らない値の記録は使わない。
+func freshRules(prev *contract.Queued, others map[string]contract.Settled, slug string, now time.Time) (string, string, bool) {
+	var best time.Time
+	word, at := "", ""
+	take := func(q *contract.Queued) {
+		if q == nil || (q.Rules != "works" && q.Rules != "none") {
+			return
+		}
+		t, err := time.Parse(time.RFC3339, q.RulesAt)
+		if err != nil || t.After(now) || now.Sub(t) >= rulesFresh || !t.After(best) {
+			return
+		}
+		best, word, at = t, q.Rules, q.RulesAt
+	}
+	take(prev)
+	for _, s := range others {
+		if s.State != "" {
+			continue
+		}
+		if o, n, _, ok := contract.ParsePR(s.PR); !ok || o+"/"+n != slug {
+			continue
+		}
+		take(s.Queue)
+	}
+	return word, at, word != ""
+}
+
+// readRules は既定の branch の ruleset を読む。読めなければ（条件表が読めない・gh の上限・5xx・権限・404・形が違う）理由をログに書いて偽を返す。
+func (c *ctx) readRules(slug, base, merge string, terr error, res *contract.Settle) (gate.Reserve, bool) {
+	if terr != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に条件表が読めない（次の読みで読み直す）: %v", c.id, terr))
+		return gate.Reserve{}, false
+	}
+	r, err := gate.ReadReserve(slug, base, merge)
+	if err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に ruleset が読めない（次の読みで読み直す）: %v", c.id, err))
+		return gate.Reserve{}, false
+	}
+	if !r.Read {
+		res.Log = append(res.Log, fmt.Sprintf("%s の列を決める前に、仕組みが働く repo かを確かめられない（%s。次の読みで読み直す）", c.id, r.Why))
+		return gate.Reserve{}, false
+	}
+	return r, true
 }
 
 // unreadEarlier は、同じ repo のほかの課題のうち、この課題（順 order）より先に列に入ったのに、入ったあとの読みがまだ無いものを 1 つ返す
