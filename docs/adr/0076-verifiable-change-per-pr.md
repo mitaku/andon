@@ -189,6 +189,8 @@
 1. **gate が、行数だけを理由に PR をオーナーへ回さなくなる。** 触る場所: `package/gate.json`、`internal/gate/gate.go` の条件表を読む所と `internal/gate` の検査、`docs/contract.md` §7 の条件表の例と説明、レベル C の中身に「1000 行超」と書く skill の文（`package/skills/ask-one-by-one/SKILL.md` と `package/skills/triage/SKILL.md`）、この ADR の決定の索引の 11 の行。依る相手: 無し（main から出す）。証拠: 受け入れ条件 3。見込み: 小。オーナーがマージするパス: 含む（`package/gate.json`）。gate のコードは条件表の変更と一緒でないと検査が通らず、skill の文は数行なので、分けない。
 2. **Chief Engineer の文書の切る案が PR の計画の形になり、Chief of Staff がその 1 件を 1 つの課題にする。** 触る場所: `package/skills/chief-engineer/SKILL.md` の「文書の形」と骨格、`docs/design.md` §1.8、`package/skills/chief-of-staff/playbooks/cut.md` の「Chief Engineer の文書を受けたら」、`tests/package/` の新しい節、この ADR の決定の索引の 5 から 10 の行。依る相手: 無し（main から出す。1 とは、決定の索引の隣り合う行を触るので、Chief of Staff の並べ方の決まりで順に並ぶ）。証拠: 受け入れ条件 1・2。見込み: 中。オーナーがマージするパス: 含まない（Andon を開発しているセルでは、条件表の上書きで skill はレベル B である）。書く側と読む側の文を別々に入れると、間の文書が戻されるので、分けない。
 
+この設計が生むオーナーの手作業は 0 個である。1 の PR は条件表を触るので、今までどおりオーナーのマージに回る。
+
 ## 開いている問い（残った問い。決断の種類つき）
 
 無し。
