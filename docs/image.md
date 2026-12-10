@@ -185,7 +185,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 
 **`verify-andon.sh` の場面。** 2026-12-08 に数えた全部の回の中身は、偽のセルの場面（7）が子 4 本の和で約 3,300 秒、自分の確かめ（6）が親の1本で約 1,170 秒、ほかの段が合わせて約 100 秒だった（セルで子 4 本。CI の tests の job では 851〜1,010 秒で、job の大半を占めた）。7 の場面 53 個のうち、重い 7 個（偽の andon で道を何度も回す場面）が約 2,000 秒を占める。そこで、場面を回す時を分ける。2026-12-10 には、重い場面を道を回すごとの区切りに分けた。CPU を 4 つに絞った手元の回で、waiting を変えた PR の形は 571 秒が 321 秒に、triage を変えた PR の形は 349 秒が 232 秒になった。前は、どちらの形も1つの場面（waiting の道を 14 回回す場面と、triage の道を 17 回回す場面）を1本の子が抱え、ほかの子は先に終わって待っていた。
 
-- **PR の CI**（tests の job が `ANDON_VERIFY_CHANGED=1` を渡す）: 比べる base から変えたものに関係する場面だけを回す（`--only` と同じに選び、8 も名指した分だけ見る）。選ぶ場面は次のとおり。
+- **PR の CI**（tests の job と、検査の土台を変えていない PR の isolation の job が `ANDON_VERIFY_CHANGED=1` を渡す）: 比べる base から変えたものに関係する場面だけを回す（`--only` と同じに選び、8 も名指した分だけ見る）。選ぶ場面は次のとおり。
   - 細かい機能の見るファイルを変えたら、その細かい機能の名前が出る場面。
   - 地図（`features/<機能>.md`）を変えたら、その機能の細かい機能。
   - 道（`scripts/journeys/<機能>.sh`）を変えたら、その機能の細かい機能と、その道を呼ぶ場面。呼ぶ場面は、道の名前か、道の名前を本体に持つ 7 の関数の名前が出る場面である。
@@ -253,6 +253,10 @@ andon issue が使う Go の package は、`cmd/andon`・`cmd/kanban`・`interna
 | `tests/<x>.sh` | その `tests/<x>.sh`（`schema.sh` なら出力を読む11本も） |
 | Go（`cmd/`・`internal/`・root の `*.go`・`go.mod`・`go.sum`） | `smoke.sh`（`go test ./...` の隔離を見る。数分） |
 | それ以外（文書・`package/` のほか・`schema/`・`image/`・`model/`・`tray/`・`mise.toml` など） | 回さない |
+
+番兵の中の `verify-andon.sh` は、検査の土台を変えた PR では全部の場面を回す。番兵の作り方や検査の環境が変わると、どの場面の隔離も変わりうるためである。ほかの PR では、tests の job と同じ base と `ANDON_VERIFY_CHANGED=1` を渡し、変えたものに関係する場面だけを回す（上の「`verify-andon.sh` の場面」）。どちらにするかは `tests/lib/scope.sh --isolation-verify` が同じ差分から決め、選び方は `tests/ci.sh` が確かめる。3c が base から PR の commit の本文を読むので、job isolation も履歴を全部取る。
+
+2026-12-10 に直近の PR の run 60 回を数えると、job isolation が `verify-andon.sh` を回した 28 回は平均 1,130 秒かかり、そのうち `verify-andon.sh` が平均 1,027 秒を占めた（全部の場面 57 個を子 4 本で回していた）。回さなかった回は、選ぶ検査があれば平均 133 秒、無ければ十数秒だった。場面を変えたものに関係する分に絞る前は、`tests/` を変えた PR では job isolation が PR の検査の時間を決めていた。絞ったことで番兵の中で回さなくなる場面の隔離は、Go の変更で `verify-andon.sh` を番兵の中で回さないのと同じく、週1回の点検が見る。
 
 `image.sh` は docker が要るので番兵の中では回さない（tests の job が回す）。main の push では回さない。main で隔離が壊れていないかは、Andon を開発するセルの週1回の点検 `check-isolation`（[ADR-0047](adr/0047-idle-slots-run-upkeep.md) 決めたこと 18）が全部を回して見る。
 

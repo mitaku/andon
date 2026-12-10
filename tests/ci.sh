@@ -224,6 +224,23 @@ for p in docs/image.md README.md README.ja.md AGENTS.md tests/README.md package/
 done
 [ -z "$(iso)" ] || die "変更が無いのに偽のセルの検査を選ぶ"
 ( set -o pipefail; { echo tests/isolation; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --isolation >/dev/null ) || die "--isolation が途中で抜けて前のコマンドが落ちる"
+# --isolation-verify: 検査の土台（--isolation が全部を選ぶパス）では all（verify-andon.sh の全部の場面）、ほかは changed（tests の job と同じ選び方）
+isov() { printf '%s\n' "$@" | bash tests/lib/scope.sh --isolation-verify; }
+for p in tests/lib/isolate.sh tests/lib/kanban.sh tests/lib/andon.sh tests/lib/andon-refs.sh tests/lib/run-tests.sh tests/isolation .github/workflows/tests.yml; do
+  [ "$(isov "$p")" = all ] || die "検査の土台 $p で verify-andon.sh の全部の場面にならない: $(isov "$p")"
+  [ "$(isov docs/image.md "$p" tests/verify-andon.sh)" = all ] || die "検査の土台 $p をほかと混ぜると全部の場面にならない: $(isov docs/image.md "$p" tests/verify-andon.sh)"
+done
+for p in tests/verify-andon.sh .claude/skills/verify-andon/features/waiting.md internal/issue/issue.go tests/andon-gate.sh tests/host/screen.mjs docs/image.md \
+  tests/lib/scope.sh tests/lib/docs-scope.sh tests/lib/image-scope.sh tests/lib/pty-probe.py; do
+  [ "$(isov "$p")" = changed ] || die "$p で verify-andon.sh を変えたものに関係する場面だけにしない: $(isov "$p")"
+done
+[ "$(isov)" = changed ] || die "変更が無いのに verify-andon.sh を changed にしない: $(isov)"
+# 全部の場面になる変更は、--isolation が全部の検査を選ぶ変更と同じ
+for p in tests/lib/isolate.sh tests/isolation tests/lib/scope.sh tests/verify-andon.sh internal/issue/issue.go docs/image.md; do
+  if [ "$(wc -w <<<"$(iso "$p")")" -eq $((n_all - 1)) ]; then want=all; else want=changed; fi
+  [ "$(isov "$p")" = "$want" ] || die "$p で --isolation-verify（$(isov "$p")）が --isolation の全部の選び方と食い違う"
+done
+( set -o pipefail; { echo tests/isolation; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --isolation-verify >/dev/null ) || die "--isolation-verify が途中で抜けて前のコマンドが落ちる"
 # job isolation が PR で、選んだ検査を tests/isolation に渡す
 # 行ごと比べる（注釈にした行・|| true を付けた行・step の if は当たらない）
 job=$(sed -n '/^  isolation:$/,/^  [a-z][a-z-]*:$/p' .github/workflows/tests.yml)
@@ -248,7 +265,29 @@ after=$(sed -n '/^          tests\/isolation "\${tests\[@\]}"$/,/^      - /p' <<
 [ -z "$after" ] || die "tests/isolation を打つ行の後ろに行がある（終了コードを消しうる）: $after"
 grep -qxF '        id: scope' <<<"$job" && grep -qxF '          if [ -s "$RUNNER_TEMP/isolation" ]; then' <<<"$job" \
   && grep -qxF '            echo "run=true" >>"$GITHUB_OUTPUT"' <<<"$job" || die "選ぶ step が、一覧が空でないとき run=true を出さない"
+# verify-andon.sh の場面: 選ぶ step が --isolation-verify の答えが changed のときだけ、tests の job と同じ base と ANDON_VERIFY_CHANGED=1 を渡す。
+#   3c が base から PR の commit の本文を読むので、履歴を全部取る
+grep -qxF '          fetch-depth: 0' <<<"$job" || die "job isolation が履歴を全部取らない（verify-andon.sh の 3c が PR の commit を読めない）"
+grep -qE '^[[:space:]]*fetch-depth: [1-9]' <<<'          fetch-depth: 2' || die "浅く取る形を見る grep が、浅く取る行に当たらない"
+grep -qE '^[[:space:]]*fetch-depth: [1-9]' <<<"$job" && die "job isolation が浅く取る: $(grep -E 'fetch-depth' <<<"$job")"
+grep -qxF '          verify=$(git diff --name-only --no-renames HEAD^1 HEAD | bash tests/lib/scope.sh --isolation-verify)' <<<"$job" \
+  || die "job isolation が verify-andon.sh の場面を scope.sh --isolation-verify で決めない"
+[ "$(grep -cE '^[[:space:]]*verify=' <<<"$job")" = 1 ] || die "job isolation が verify を2度以上書く（--isolation-verify の答えを上書きしうる）: $(grep -E '^[[:space:]]*verify=' <<<"$job")"
+[ "$(grep -cE '^[[:space:]]*verify=' <<<$'          verify=$(x)\n          verify=changed')" = 2 ] || die "verify を書く行を数える grep が、上書きの行に当たらない"
+# job の外（workflow の頭の env など）で ANDON_VERIFY_CHANGED を渡すと、job isolation の全部に効く。渡すのは tests の job と isolation の分岐の2か所だけ
+[ "$(grep -c 'ANDON_VERIFY_CHANGED=1' .github/workflows/tests.yml)" = 2 ] && [ "$(grep -c 'ANDON_VERIFY_CHANGED' .github/workflows/tests.yml)" = 2 ] \
+  || die "tests.yml が ANDON_VERIFY_CHANGED を tests の job と isolation の分岐の2か所の外でも渡す: $(grep -n 'ANDON_VERIFY_CHANGED' .github/workflows/tests.yml)"
+vblk=$(sed -n '/^          if \[ "\$verify" = changed \]; then$/,/^          fi$/p' <<<"$job")
+[ "$(grep -c . <<<"$vblk")" -ge 4 ] || die "job isolation に verify が changed のときの分岐が無い"
+grep -qxF '            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"' <<<"$vblk" \
+  && grep -qxF '            echo "ANDON_VERIFY_CHANGED=1" >>"$GITHUB_ENV"' <<<"$vblk" \
+  || die "job isolation が changed のとき ANDON_VERIFY_BASE と ANDON_VERIFY_CHANGED=1 を渡さない: $vblk"
+# 分岐の外（土台を変えた回）で ANDON_VERIFY_CHANGED を渡すと、土台を変えても場面を絞る
+[ "$(grep -c 'ANDON_VERIFY_CHANGED' <<<"$job")" = "$(grep -c 'ANDON_VERIFY_CHANGED' <<<"$vblk")" ] || die "job isolation が changed の分岐の外で ANDON_VERIFY_CHANGED を渡す"
+grep -qE '^[[:space:]]*(env:|ANDON_VERIFY)' <<<$'      - name: tests/isolation\n        env:\n          ANDON_VERIFY_CHANGED: 1' || die "step が自分で渡す形を見る grep が、その形に当たらない"
+grep -qE '^[[:space:]]*(env:|ANDON_VERIFY)' <<<"$(sed -n '/^      - name: tests\/isolation$/,$p' <<<"$job")" && die "tests/isolation を打つ step が ANDON_VERIFY_* を自分で渡す"
 ok "scope --isolation: 検査の土台では全部、tests/ の検査と置き場ではその検査、Go では smoke.sh を、job isolation が tests/isolation で回す"
+ok "scope --isolation-verify: job isolation は、検査の土台では verify-andon.sh の全部の場面を、ほかは tests の job と同じ base で変えたものに関係する場面だけを回す"
 
 # 1e. scope --verify（tests/run --changed が verify-andon.sh を地図の形だけで回すか）: 文書と Go のテストだけなら shape、
 #     地図・道・地図が見るファイル・コード・tests/・知らないパスが1つでも混ざれば full
