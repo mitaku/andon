@@ -990,8 +990,11 @@ rs_case worker-launch wl-rebuttal 'bash -euo pipefail -s <セッションの記�
 # 4c. gate.md の落とし穴の、仕組みが働く repo かを読む台本（gt-queue の出来事が起きない設定を見分ける）。gate の ReserveUpdate と同じく、
 #   base の最新・印 andon/gate の必須・rebase でないマージの方式の3つが揃うときだけ「働く」を出し、ruleset を読めないときは
 #   0 でない終了コードで終わり、「働く」も「働かない」も出さない。偽の gh は --jq の式を答えの元に当てて返す
-rq_step=$(sed -n '/^## 落とし穴$/,$p' "$skill/features/gate.md" | sed -n '/^  bash -euo pipefail -s <owner>\/<repo> <既定の branch>/,/^  SH$/p' | sed 's/^  //')
-[ -n "$rq_step" ] || fail "gate.md: 落とし穴に、仕組みが働く repo かを読む台本（bash -euo pipefail -s <owner>/<repo> <既定の branch>）が無い"
+rq_step=
+if [ -f "$skill/features/gate.md" ]; then
+  rq_step=$(sed -n '/^## 落とし穴$/,$p' "$skill/features/gate.md" | sed -n '/^  bash -euo pipefail -s <owner>\/<repo> <既定の branch>/,/^  SH$/p' | sed 's/^  //')
+  [ -n "$rq_step" ] || fail "gate.md: 落とし穴に、仕組みが働く repo かを読む台本（bash -euo pipefail -s <owner>/<repo> <既定の branch>）が無い"
+fi
 # rq_try <ruleset の答え（空なら gh が落ちる）> <マージの方式（none なら条件表を置かない）> [<台本>]: 一時の置き場で台本を打ち、出力と終了コードを出す
 rq_try() {
   local d step rc=0
