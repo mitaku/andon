@@ -51,10 +51,11 @@ ciwait_ms() {
 # side_tokens <traces.jsonl>: 会話の記録に残らない裏の呼び出しのトークンの合計（4 種の和）。無いか読めなければ 0。
 # claude_code.llm_request の span（trace と span の id で1回。内訳と同じ）のうち、query_source_safe があって、本筋（repl_main_thread）
 # でもサブエージェントの会話（agent. で始まる）でもないもの。query_source_safe の無い span は会話の呼び出しに数える（引かない）。
+# JSON でない行は、その行だけを飛ばす（内訳の BreakdownOf と同じ）。
 side_tokens() {
   local n
-  n=$(jq -s '
-    [.[] | .resourceSpans[]? | .scopeSpans[]?.spans[]? | select(.name == "claude_code.llm_request" and (.traceId // "") != "" and (.spanId // "") != "")
+  n=$(jq -nR '
+    [inputs | fromjson? | .resourceSpans[]? | .scopeSpans[]?.spans[]? | select(.name == "claude_code.llm_request" and (.traceId // "") != "" and (.spanId // "") != "")
         | (.attributes // []) as $a
         | {k: [.traceId, .spanId],
            q: ([$a[] | select(.key == "query_source_safe") | .value.stringValue][0] // null),

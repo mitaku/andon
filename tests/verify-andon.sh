@@ -1767,6 +1767,10 @@ EOF
   echo '{"resourceSpans": [' >"$btr"   # 読めない置き場の記録は引かない
   bout_of 200 100; bcheck
   grep -q '^FAIL ot-breakdown: .*裏の呼び出しのトークン 0 を引いた' <<<"$bout" || die "ot-breakdown: 読めない置き場の記録で裏の呼び出しを引く: $bout"
+  bside "$(bllm s3 prompt_suggestion 100)"; sed -i '1i {"resourceSpans": [' "$btr"   # 壊れた行はその行だけを飛ばす（内訳と同じ）
+  bout_of 200 100; bcheck
+  grep -qF 'ok   ot-breakdown: 当てたあとに片付いた担当の課題 1 件' <<<"$bout" || die "ot-breakdown: 置き場の記録に壊れた行が1行あると、ok にならない: $bout"
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 置き場の記録に壊れた行が1行あると、ほかの行の裏の呼び出しを引かずに落ちる: $bout"; fi
   rm -f "$btr"
   bout_of null 100; bcheck
   grep -qF 'note ot-breakdown: b/B-0001 は置き場に記録が無く' <<<"$bout" || die "ot-breakdown: 置き場に記録の無い null の内訳で note を出さない: $bout"
