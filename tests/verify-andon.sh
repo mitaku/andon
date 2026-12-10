@@ -3075,6 +3075,17 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record:' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
     && grep -qF 'note wl-resume: 当てたあとの resume の起動を、画面でもセッションの記録でも確かめられなかった（起動 0 件）。wl-record は上の FAIL のとおり落ちていて、wl-resume は未確認' <<<"$jout" \
     || die "wl-resume: wl-record が落ちた回に、resume の起動が無いのに note wl-resume を出さないか、wl-record を確かめたと書く（照らす条件 wl-resume 13。$jrc）: $jout"
+  # wl-record が落ちた回も、wl-terminal は自分の段の結果（偽の hc の get は 1 で、読めない端末の note）を出す。落ちた数の合計で黙らない
+  grep -qF 'note wl-terminal: 端末が読めない起動がある' <<<"$jout" || die "wl-terminal: wl-record が落ちた回に、自分の段の note を出さずに黙る（$jrc）: $jout"
+  # wl-terminal が落ちた回（ラベル issue= が違う）も、note wl-resume は wl-terminal が落ちたと書く
+  cp "$c/bin/hc" "$c/hc.keep"
+  printf '#!/bin/sh\ncase "$1 $2" in\n"get dispatcher") cat "%s/dispatcher.json" ;;\n"get tbeef02") cat "%s/twl.json" 2>/dev/null || exit 3 ;;\n"read "*) cat "%s/screen" 2>/dev/null; exit 0 ;;\n*) exit 1 ;;\nesac\n' "$c" "$c" "$c" >"$c/bin/hc"; chmod +x "$c/bin/hc"
+  jq -cn '{state: "live", labels: {issue: "V-9999", role: "worker"}}' >"$c/twl.json"
+  wl "$(launch 2026-01-01T00:12:00Z beef02 | jq -c '.launch = "start"')" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"
+  rm -f "$c/twl.json"; mv "$c/hc.keep" "$c/bin/hc"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-terminal:' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
+    && grep -qF 'wl-record は確かめたが、wl-terminal は上の FAIL のとおり落ちていて、wl-resume は未確認' <<<"$jout" \
+    || die "wl-resume: wl-terminal が落ちた回に、note wl-resume を出さないか、wl-terminal を確かめたと書く（照らす条件 wl-resume 14。$jrc）: $jout"
   wl "$(launch 2026-01-01T00:12:00Z c0ffee)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"
   [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record:' <<<"$jout" && grep -qF 'ok   wl-resume: 当てたあとの resume の起動 1 件は' <<<"$jout" \
     || die "wl-resume: wl-record が落ちた回に、印のある resume の起動を ok にしない（$jrc）: $jout"
@@ -3757,11 +3768,11 @@ EOF
   launch 2026-01-01T00:12:00Z "$old" | jq -c --arg a 2026-01-01T00:12:00Z '.launch = "start" | .at = $a' >"$lib/launches.jsonl"
   drive worker-launch "$new" wl-terminal
   [ "$drc" = 1 ] && grep -qx '結果 wl-record FAIL（補い）' <<<"$dout" || die "drive.sh: 名指さない wl-record が FAIL なのに 1 で終わらない（$drc）: $dout"
-  # 未確認の行には名前を含む note が添う。道が出した note（wl-resume）はそのまま添え、道が名前の行を出さなかった細かい機能（wl-record が落ちると
-  # 黙る wl-terminal）には、drive.sh が道の終了コードを書いた note を添える
-  [ "$drc" = 1 ] && grep -qF '結果 wl-terminal 未確認（名指し）: note wl-terminal: 道は wl-terminal の ok・FAIL・note の行を出さずに終了コード 1 で終わった' <<<"$dout" \
-    && grep -qF '結果 wl-resume 未確認（補い）: note wl-resume: 当てたあとの resume の起動を' <<<"$dout" \
-    || die "drive.sh: wl-record が落ちた回の未確認の wl-terminal か wl-resume の結果の行に、名前を含む note が添わない（$drc）: $dout"
+  # 未確認の行には名前を含む note が添う。wl-record が落ちた回も、wl-resume は道が出した note を添え、wl-terminal は自分の段の結果を出す
+  # （drive.sh の補いの note にならない）
+  [ "$drc" = 1 ] && grep -qF '結果 wl-resume 未確認（補い）: note wl-resume: 当てたあとの resume の起動を' <<<"$dout" \
+    && grep -qE '^結果 wl-terminal (ok|FAIL|未確認（名指し）: note wl-terminal: 端末)' <<<"$dout" && ! grep -qF 'note wl-terminal: 道は wl-terminal の' <<<"$dout" \
+    || die "drive.sh: wl-record が落ちた回の wl-resume の結果の行に道の note が添わないか、wl-terminal が自分の段の結果を出さない（$drc）: $dout"
   # 道が FAIL を出したあと 3 で終わる（otel は受け口が無いと FAIL を出し、Claude Code の起動が無いと 3 で抜ける）: 壊れを未確認にせず 1
   for a in "" ot-restart gt-route ot-records; do
     drive otel "$new" ${a:+"$a"}

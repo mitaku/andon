@@ -105,7 +105,7 @@ jq -c '{at, issue, role, launch, profile, terminal, package: .package | {commit,
 bad=$(jq -c --arg c "$a_commit" --arg p "$pkg" 'select(.package.commit != $c or .package.drift != false or .package.root != $p)' <<<"$lines")
 wrec= # wl-record を確かめた（ok）か。wl-resume の note が、落ちた wl-record を確かめたと書かないために控える
 [ -z "$bad" ] && { ok "wl-record: 当てたあとの起動 $n 件は、全部が当てた commit のパッケージ（$pkg・食い違い無し）で起動した"; wrec=ok; } \
-  || { fail "wl-record: 当てた commit と違うパッケージか、食い違いのあるパッケージで起動した"; sed 's/^/  | /' <<<"$bad"; }
+  || { fail "wl-record: 当てた commit と違うパッケージか、食い違いのあるパッケージで起動した"; wfails=$((wfails + 1)); sed 's/^/  | /' <<<"$bad"; } # wl-record の失敗も wl-terminal の判定に数えない
 
 # wl-terminal: 起動した端末のうち今も動いているものが、記録の template と課題のラベルで立っている（読むだけ）。
 # hc get の終了コード 3 は not_found（片付いた端末）。ほかの失敗と JSON の object でない答えは読めていないので、片付いたと数えず未確認にする。
