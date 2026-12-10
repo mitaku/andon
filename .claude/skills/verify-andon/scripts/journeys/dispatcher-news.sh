@@ -7,11 +7,12 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher
 # dn-live: dispatcher が当てた andon の andon dispatcher run で、最後に当てたあとに起動して動いている（今の状態なので、検証する commit でなく
 # 最後に当てた時刻と比べる）。名前を変える前の形 andon dispatcher なら、当てる前のバージョンが起動したまま
 d=$(hc get dispatcher --json 2>/dev/null) || d=
+dlive= # dn-live を確かめた（ok）か。dn-delivered の note が、落ちた dn-live を確かめたと書かないために控える
 echo "-- dn-live: hc get dispatcher --json"
 [ -n "$d" ] && jq -c '{state, argv, created_ms, labels: (.labels | {role})}' <<<"$d" | sed 's/^/  | /'
 if [ -n "$d" ] && [ "$(jq -r .state <<<"$d")" = live ] && [ "$(jq -r '.argv[0]' <<<"$d")" = "$pkg/bin/andon" ] \
   && [ "$(jq -c '.argv[1:]' <<<"$d")" = '["dispatcher","run"]' ] && [ "$(jq -r '.created_ms // 0' <<<"$d")" -ge "$now_ms" ]; then
-  ok "dn-live: dispatcher は $pkg/bin/andon dispatcher run で、当てたあとに起動して live"
+  ok "dn-live: dispatcher は $pkg/bin/andon dispatcher run で、当てたあとに起動して live"; dlive=ok
 else
   fail "dn-live: dispatcher が無いか、live でないか、andon dispatcher run でないか、当てる前から動いている"
 fi
@@ -241,9 +242,13 @@ else
   echo "note dn-signal: 当てたあとの通知 signal は $((nsd + nsr)) 件あるが、detail を読める通知に release が無い（届けた記録は detail を持たず、記録だけの通知は release を載せていない）。release が載ったかは未確認"
 fi
 # 記録だけの通知は Chief of Staff に届けていないので、届けた証拠にしない
-[ "$fails" = 0 ] || exit 1
+# ほかの細かい機能が落ちた回も、dn-delivered の ok か note を出してから 1 で終える（未確認の行に理由が添うように）
 if [ "$nd" = 0 ]; then
-  echo "note dn-delivered: 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 $nr 件）。dn-live は確かめたが、dn-delivered は未確認"
-  exit 3
+  if [ "$dlive" = ok ]; then dchecked="dn-live は確かめたが、dn-delivered は未確認"
+  else dchecked="dn-live は上の FAIL のとおり落ちていて、dn-delivered は未確認"; fi
+  echo "note dn-delivered: 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 $nr 件）。$dchecked"
+else
+  ok "dn-delivered: 当てたあとに Chief of Staff へ通知を $nd 回届けた"
 fi
-ok "dn-delivered: 当てたあとに Chief of Staff へ通知を $nd 回届けた"
+[ "$fails" = 0 ] || exit 1
+[ "$nd" != 0 ] || exit 3

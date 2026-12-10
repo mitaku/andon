@@ -15,7 +15,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 照らす条件 1: 地図の「課題のラベル `issue=` を持つ」。動いている端末のラベル `issue=` が起動した課題でなければ落ちる
   - 照らす条件 2: 地図の「読めない端末があれば未確認」。`hc get` が `not_found` でない失敗か JSON の object でない答えを返す端末があれば、ほかの端末が合っていても ok にしない
   - 照らす条件 3: 地図の「端末のラベルを 1 件も比べていなければ未確認」。端末がどれも片付いていれば ok にしない
-- `wl-resume` 当てたあとに `andon issue resume` で起動し直した端末（`launch` が `resume`）の最初のメッセージの最後の段落が、送り手の印 `[resume]` で始まる（オーナーの文と読まれない）。最初のメッセージは、起動の `at` から、同じ課題の次の起動か次に当てた時刻の前までの、最初のオーナーの印の user の文で、Claude Code のセッションの記録から読む。画面だけでは確かめたことにしない。見る道: 検証の担当だけ。
+- `wl-resume` 当てたあとに `andon issue resume` で起動し直した端末（`launch` が `resume`）の最初のメッセージの最後の段落が、送り手の印 `[resume]` で始まる（オーナーの文と読まれない）。最初のメッセージは、起動の `at` から、同じ課題の次の起動か次に当てた時刻の前までの、最初のオーナーの印の user の文で、Claude Code のセッションの記録から読む。画面だけでは確かめたことにしない。ほかの細かい機能が落ちた回も、確かめられなければ `note` を出して未確認にし、`wl-record` か `wl-terminal` が落ちていればそれを名指す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/resume.go`、`internal/spawn/spawn.go`
   - 照らす条件 1: 地図の「`launch` が `resume`」。`launch` が `resume` でない起動（`--fresh` の `fresh`）を、resume の起動に数えない
   - 照らす条件 2: 地図の「起動の `at` から」。起動の `at` より前の文を、その起動の最初のメッセージにしない
@@ -29,6 +29,8 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   - 照らす条件 10: 地図の「Claude Code のセッションの記録から読む」。セッションの記録の文で決め、画面に前の起動の印つきの行があっても、記録の印の無い文を ok にしない
   - 照らす条件 11: 地図の「画面だけでは確かめたことにしない」。セッションの記録が読めないとき、画面の続きの行が全部印つきでも ok にしない
   - 照らす条件 12: `internal/spawn/spawn.go` の `Marked`。印の前は製品が外す空白だけを外す（最後の段落の頭は空白・タブ・改行・復帰、貼った文の包みの直後は Go の正規表現の `\s`、文の両端は `strings.TrimSpace`）。全角の空白・NBSP・垂直タブ・改ページが最後の段落の頭と印の間にあれば、印つきと読まない
+  - 照らす条件 13: 地図の「`wl-record` か `wl-terminal` が落ちていればそれを名指す」。`wl-record` が落ちた回も、resume の起動を確かめられなければ ok にせず、`note wl-resume` に `wl-record` が落ちたと書く
+  - 照らす条件 14: 地図の「`wl-record` か `wl-terminal` が落ちていればそれを名指す」。`wl-terminal` が落ちた回も、resume の起動を確かめられなければ ok にせず、`note wl-resume` に `wl-terminal` が落ちたと書く
 - `wl-review-brief` 当てたあとに dispatcher が起動したレビュアー（`role` が `reviewer`、`launch` が `start`）の課題の依頼書が、対象の repo の `REVIEW.md` を先に読む指示を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/loop.go`
 - `wl-review-start` 当てたあとに dispatcher が起動したレビュアーの課題が、レビュアーの端末の名前で `doing` に入る。kanban の `worktree` は PR の head の detached worktree（`<slug>-<元の課題>-r<回>`）のままで、`branch` を持たず、`repo` は元の課題の `repo` と同じ（dispatcher は `kanban start` に detached worktree を `--worktree` で渡し、自分の cwd の checkout を読ませない）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。

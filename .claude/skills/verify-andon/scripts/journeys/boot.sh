@@ -89,6 +89,7 @@ else fail "bt-managed: managed settings が当てたパッケージと合わな�
 
 # bt-skills: パッケージの skill（<pkg>/skills/<名>/SKILL.md）ごとに、~/.agents/skills/andon-<名> の symlink がその置き場を指す。
 # 余分な andon-* の symlink がパッケージの外を指していても落とす
+kfails=$fails # ほかの細かい機能の失敗を bt-skills の判定に数えない（ok を出さずに黙ると、未確認の行に理由が添わない）
 want=$(find "$pkg/skills" -mindepth 2 -maxdepth 2 -name SKILL.md -printf '%h\n' 2>/dev/null | sort)
 echo "-- bt-skills: パッケージの skill $(grep -c . <<<"$want" || true) 本"
 [ -n "$want" ] || fail "bt-skills: $pkg/skills に SKILL.md を持つ skill が無い"
@@ -103,5 +104,5 @@ while IFS= read -r l; do
   [ -n "$l" ] || continue
   case "$(readlink -f "$l")" in "$(readlink -f "$pkg/skills")"/*) ;; *) fail "bt-skills: $l がパッケージの外（$(readlink "$l")）を指す" ;; esac
 done < <(find "$HOME/.agents/skills" -maxdepth 1 -name 'andon-*' -type l 2>/dev/null)
-[ "$fails" = 0 ] && ok "bt-skills: パッケージの skill ごとに andon-<名> の symlink が置き場を指す"
+[ "$fails" = "$kfails" ] && ok "bt-skills: パッケージの skill ごとに andon-<名> の symlink が置き場を指す"
 [ "$fails" = 0 ]

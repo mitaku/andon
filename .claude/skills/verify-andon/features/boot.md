@@ -43,6 +43,9 @@
   - 照らす条件 5: 地図の「env に機能のフラグの取得を止める変数」。5つのどれかが env にあれば、値によらず拒む（Chief of Staff の advisor が効かなくなる）
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/extskills.go`、`package/skills/`、`package/gh-skills.txt`
+  - 照らす条件 1: 地図の「symlink がその置き場を指す」。skill の `andon-<名>` の symlink が無ければ落ちる
+  - 照らす条件 2: 地図の「その置き場を指す」。`andon-<名>` の symlink がパッケージの skill の置き場でない所を指せば落ちる
+  - 照らす条件 3: 地図の「パッケージの外を指す `andon-*`」。パッケージに無い名前の `andon-*` がパッケージの外を指せば落ちる
 - `bt-tray-rules` 当てたあと、Chief of Staff に3行を超える報告（試しの課題の片付けの報告など）を頼むと、返事は `andon file publish` が出した tray の URL と要る判断だけで、`andon tray status` の上がった枚数が1つ増える（ADR-0064 決めたこと 13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `package/skills/chief-of-staff/SKILL.md`、`package/skills/chief-engineer/SKILL.md`、`package/environment.md`
 - `bt-brief-rules` 当てたあと、Chief of Staff に、件数を1つ含み受け入れ条件のある ADR を指す試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）は、数と同じ所に出し方（打ったコマンドか、数えた記録の置き場と数え方）を1行で持ち、受け入れ条件を番号で指して文を写さない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
