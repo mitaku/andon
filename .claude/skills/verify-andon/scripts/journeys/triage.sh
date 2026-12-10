@@ -728,7 +728,9 @@ fmk done "$fms" >/dev/null
 step "tr-fix-merge: kanban fm で andon triage collect を打つ" env KANBAN_ROOT="$tmp/fm" "$andon" triage collect --limit 1000
 cp "$tmp/step.out" "$tmp/fm.items"
 fmq() { jq -c --arg t "$run $1" 'first(.items[] | select(.kind == "question" and (.text | endswith($t)))) | {key, commit}' "$tmp/fm.items" 2>/dev/null; }
-fmfix() { jq -nc --argjson k "$(fmq "$1")" --arg t "$run $1" --arg r "$frepo" '$k + {decision: "fix", reason: "直す", issue: {title: $t, repo: $r, profile: "claude", review: "off", brief: "直す"}}' 2>/dev/null; }
+fmfix() { # fmfix <問いの末尾> [review]: 直しの判定の JSON（review は既定 off）
+  jq -nc --argjson k "$(fmq "$1")" --arg t "$run $1" --arg r "$frepo" --arg rv "${2:-off}" '$k + {decision: "fix", reason: "直す", issue: {title: $t, repo: $r, profile: "claude", review: $rv, brief: "直す"}}' 2>/dev/null
+}
 fmtri() { # fmtri <名前> <判定の JSON>…: トリアージの課題を足し、items.json と decisions.json を置いて id を出す
   local t d
   t=$(fmk add "$run の $1" --profile claude) && d=$tmp/fm/kanban/issues/$t/library && mkdir -p "$d" && cp "$tmp/fm.items" "$d/items.json" \
@@ -737,13 +739,19 @@ fmtri() { # fmtri <名前> <判定の JSON>…: トリアージの課題を足�
 fmfirst() { jq -r --arg id "$1" 'select(.id == $id and (.change | has("merge"))) | .change.merge' "$tmp/fm/kanban/log.jsonl" 2>/dev/null | sed -n 1p; }
 fmmade() { cat "$tmp/fm/kanban/library/triage/"*-"$1".json 2>/dev/null | jq -r --arg d "$2" '.items[] | select(.decision == $d) | .created_issue // empty' 2>/dev/null; }
 fmper=$(jq -nc --argjson k "$(fmq 委譲の判断)" '$k + {decision: "person", reason: "オーナーが要る", kind: "promise", question: "委譲の判断", options: ["する", "しない"], later: false}' 2>/dev/null)
-fma=$(fmtri 委譲のトリアージ "$(fmfix 委譲の直し)" "$fmper")
+fma=$(fmtri 委譲のトリアージ "$(fmfix 委譲の直し on)" "$fmper")
 step "tr-fix-merge: 委譲に merge があるセルの repo で、Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" "$andon" triage apply "$fma"
 fmaf=$(fmmade "$fma" fix) fmao=$(fmmade "$fma" person)
 echo "  | 直しの課題 ${fmaf:-無し}: 最初の merge $(fmfirst "$fmaf")・依頼書 $(grep -s '^- Merge:' "$tmp/fm/kanban/issues/$fmaf/brief.md")。オーナーの課題 ${fmao:-無し}"
 [ -n "$fmaf" ] && [ "$(fmfirst "$fmaf")" = auto ] && grep -qx -- '- Merge: auto ★' "$tmp/fm/kanban/issues/$fmaf/brief.md" \
   && ok "tr-fix-merge: 委譲に merge があれば、直しの課題 $fmaf は最初の書き込みから merge=auto で、依頼書の Settings も auto" \
   || fail "tr-fix-merge: 委譲に merge があるのに、直しの課題の最初の merge か依頼書の Settings が auto でない"
+# review=on の直しの課題の依頼書は、andon issue create と同じに既定から変えた行（Review・Merge）に ★ が付き、
+# 同じ Chief of Staff（tc）が打つ andon issue start --dry-run は欄を書き直さない
+step "tr-fix-merge: Chief of Staff（tc）が、apply が足した review=on の直しの課題に andon issue start --dry-run を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" HC_TERMINAL_ID=tc "$andon" issue start "$fmaf" --dry-run
+[ -n "$fmaf" ] && grep -qx -- '- Review: on ★' "$tmp/fm/kanban/issues/$fmaf/brief.md" && grep -q '写しは予約キーと合っている' "$tmp/step.out" \
+  && ok "tr-fix-merge: review=on の直しの課題 $fmaf の依頼書は Review: on ★ で、start --dry-run が欄を書き直さない" \
+  || fail "tr-fix-merge: review=on の直しの課題の依頼書に Review: on ★ が無いか、start --dry-run が欄を書き直す"
 [ -n "$fmao" ] && fmk show "$fmao" --json | jq -e '.issue.who == "person" and (.issue | has("merge") | not)' >/dev/null \
   && ok "tr-fix-merge: 委譲に merge があっても、オーナーの課題 $fmao は merge を持たない" \
   || fail "tr-fix-merge: オーナーの課題が無いか、merge を持つ"
