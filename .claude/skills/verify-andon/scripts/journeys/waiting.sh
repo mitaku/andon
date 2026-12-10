@@ -352,8 +352,8 @@ moved() { # moved <前> <後> <working の差> <behind の差>: 枠が差のと�
     '.working == $p.working + $w and .behind == $p.behind + $b and .waiting == $p.waiting' <<<"$2" >/dev/null
 }
 bhd=2222222222222222222222222222222222222222 bho=3333333333333333333333333333333333333333
-# 時刻は待たずに渡す。課題は過去の時刻 bt0 に review に入れ（kanban の DECK_NOW）、gate の記録はそれより後の時刻を書く。
-# 記録を前の回にする入れ直しは今の時刻で打つので、記録の時刻より後になる
+# 時刻は待たずに渡す。課題は過去の時刻 bt0 に review に入れ（kanban の DECK_NOW）、gate の記録はその 1 秒後の bt1（2 つ目は bt2）を書く。
+# 記録を前の回にする入れ直しは、記録の 1 秒後の bt2 に打つ（時刻を秒より粗く比べる誤りも、前の回の記録を見分けられずに落ちる）
 bt0=2026-11-21T06:00:00Z bt1=2026-11-21T06:00:01Z bt2=2026-11-21T06:00:02Z
 breview() { # breview <課題> <担当の端末>: 担当の端末で時刻 bt0 に review に入れ、報告（report.json。commit は $bhd）を置く
   env DECK_NOW="$bt0" HC_TERMINAL_ID="$2" "$kanban" start "$1" >/dev/null && env DECK_NOW="$bt0" HC_TERMINAL_ID="$2" "$kanban" review "$1" >/dev/null \
@@ -377,7 +377,7 @@ bput "$ba" "$bhd" behind "$bt1"
 b1=$(bslots "$ba に今の回の behind の記録を置いて打つ")
 env HC_TERMINAL_ID=tw5 "$kanban" start "$ba" >/dev/null || fail "ow-behind: $ba を doing に戻せない"
 b2=$(bslots "$ba を doing に戻して打つ")
-env HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
+env DECK_NOW="$bt2" HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
 b3=$(bslots "$ba を review に入れ直し、behind の記録を前の回にして打つ")
 # 読む記録で決まる課題 bc: 報告の commit と違う head の behind の記録 → 報告を消して報告の commit の behind の記録
 bc=$("$kanban" add "$run の別の head の記録を持つ課題" --profile claude --repo github.com/example/app)

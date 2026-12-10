@@ -4235,7 +4235,8 @@ if [ "$1 $2" = "waiting list" ] && [ -n "${KANBAN_ROOT:-}" ] && [ -n "${OW_BREAK
       (if $b == "head" or $commit == "" then $gates | sort_by([(.v.at | tostring), .f]) | last
        else $gates | map(select(.rest == "gate/\($commit).json")) | first end) as $rec |
       if $b == "fixfirst" and stacked($t; $b; $L) then true
-      elif $rec != null and ($b == "old" or (($rec.v.at | tostring) < $since | not)) then
+      elif $rec != null and ($b == "old" or (($rec.v.at | tostring) < $since | not)
+        or ($b == "minute" and (($rec.v.at | tostring)[0:16] < $since[0:16] | not))) then
         if $b == "now" then false else $rec.v.decision == "behind" end
       elif $b == "stacked" then false
       else stacked($t; $b; $L) end end end end;
@@ -4262,7 +4263,7 @@ EOF
   OW_BREAK=none sjp "$c/owb" waiting
   [ "$(grep -c '^ok   ow-behind' <<<"$jout")" = 12 ] && ! grep -q '^FAIL ow-behind' <<<"$jout" \
     || die "waiting: 偽の andon の写した数え方（崩さない none）で ow-behind が ok にならない。写した数え方が本物と違う（$jrc）: $jout"
-  for brk in now item status old head report stacked sha self fixfirst base-trust on-trust; do
+  for brk in now item status old minute head report stacked sha self fixfirst base-trust on-trust; do
     OW_BREAK=$brk sjp "$c/owb" waiting
     case $brk in
       now) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 今の回の behind の記録の課題を slots.behind に数えないか、working から外さないか、オーナー待ちに数える' <<<"$jout" \
@@ -4273,6 +4274,9 @@ EOF
         || die "waiting: review にいない課題を数える andon で ow-behind が落ちない（照らす条件 ow-behind 3。$jrc）: $jout" ;;
       old) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 前の回の behind の記録で slots.behind に数える' <<<"$jout" \
         || die "waiting: 前の回の behind の記録を数える andon で ow-behind が落ちない（照らす条件 ow-behind 4。$jrc）: $jout" ;;
+      # 時刻を分で切って比べる andon。記録と入れ直しが 1 秒差でないと、前の回の記録を見分けられずに ok になる
+      minute) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 前の回の behind の記録で slots.behind に数える' <<<"$jout" \
+        || die "waiting: 時刻を分で切って比べる andon で ow-behind が落ちない（照らす条件 ow-behind 4。$jrc）: $jout" ;;
       head) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 報告の commit と違う head の behind の記録で slots.behind に数える' <<<"$jout" \
         || die "waiting: 最新の記録を読む andon で ow-behind が落ちない（照らす条件 ow-behind 5。$jrc）: $jout" ;;
       report) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 報告の無い課題を behind の記録で slots.behind に数える' <<<"$jout" \
