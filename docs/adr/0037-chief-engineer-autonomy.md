@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 1 | Chief Engineer は案を作り込んでから持っていき、オーナーと話すのは入口と出口の 2 回にする | `package/skills/chief-engineer/SKILL.md` の「骨格」 | 生きている |
 | 2 | オーナーに聞くのは線に当たる 7 種の決定だけで、どちらとも読める決定は Chief Engineer が決める | `package/skills/chief-engineer/SKILL.md` の「オーナーに聞く線」 | 生きている |
-| 3 | 「決めたこと」の各行に、誰が決めたかを書く | `package/skills/chief-engineer/SKILL.md` の「文書の形」 | 生きている |
+| 3 | 「決めたこと」の各行に、誰が決めたかを書く | `package/skills/chief-engineer/SKILL.md` の「文書の形」 | 生きている（索引の列を増やさないとした所だけ、ADR-0077 決めたこと 3 が覆す。実装が済むまでは 4 列のまま） |
 | 4 | 入口では言い直しと前提を 1 問に束ね、続けて範囲を聞く | `package/skills/chief-engineer/SKILL.md` の「骨格」の 2・3 | 生きている |
 | 5 | 真ん中では構造の案も Chief Engineer が選び、聞いてよいのは事実で決まらない不明点だけにする | `package/skills/chief-engineer/SKILL.md` の「骨格」の 4〜6 | 生きている |
 | 6 | 出口では要点を見せ、線の中の決定を 1 問ずつ聞き、最後の確かめを取る | `package/skills/chief-engineer/SKILL.md` の「骨格」の 7 | 生きている |
