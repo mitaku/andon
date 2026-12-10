@@ -31,7 +31,7 @@ case $1 in
   show) cat "$FAKE_ROOT/show-$2.json" ;;
   set) if [ -n "${FAKE_SET_APPEND:-}" ] && [ ! -e "$FAKE_ROOT/appended" ]; then printf '%s' "$FAKE_SET_APPEND" >>"$FAKE_ROOT/kanban/issues/$2/brief.md"; : >"$FAKE_ROOT/appended"; fi; echo "$2 updated" ;;
   ready) cat "$FAKE_ROOT/ready.json" ;;
-  start) printf 'start-cwd %s\n' "$PWD" >>"$LOG"; echo "$2 doing" ;;
+  start) printf 'start-cwd %s top=%s\n' "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null)" >>"$LOG"; echo "$2 doing" ;;
   *) echo "unexpected kanban $1" >&2; exit 9 ;;
 esac
 `
@@ -240,6 +240,10 @@ func TestStart(t *testing.T) {
 		"kanban set S-0007 session=",
 	}
 	calls := f.calls()
+	// repo のある課題の kanban start は、作った worktree の checkout を git が見つける（根を探すのを止めるのは repo の無い課題だけ）
+	if wt, _ := filepath.EvalSymlinks(f.wt()); !slices.Contains(calls, "start-cwd "+f.wt()+" top="+wt) {
+		t.Errorf("kanban start の git が作った worktree を見つけない: %q", calls)
+	}
 	// Claude 系は Andon が決めたセッションの id をラベルで渡し、同じ id を kanban の session に書く（ADR-0012 決めたこと 11）
 	if len(calls) == len(want) {
 		m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd ` + regexp.QuoteMeta(f.wt()) + ` claude 課題`).FindStringSubmatch(calls[6])
@@ -279,7 +283,14 @@ func TestStartWithoutRepo(t *testing.T) {
 	if rc != 0 || errs != "" || !strings.Contains(out, "cwd "+cwd) || strings.Contains(out, "branch") {
 		t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
 	}
-	// repo の無い課題は cwd が checkout でないので、kanban start に --worktree を付けない
+	// repo の無い課題は作った worktree が無いので、kanban start に --worktree を付けない。cwd の issues/<id> はセルの repo の中にあるが、
+	// kanban start の git はそこから上へ探さず、セルの repo の branch と根を課題に書かない
+	if top := gitOut(t, cwd, "rev-parse", "--show-toplevel"); top == "" {
+		t.Fatalf("土台: issues/<id> がセルの repo の中にない")
+	}
+	if !slices.Contains(f.calls(), "start-cwd "+cwd+" top=") {
+		t.Errorf("kanban start の git が cwd からセルの repo を見つける: %q", f.calls())
+	}
 	if f.has("kanban set S-0007 branch") || !f.has("kanban start S-0007 | ") || strings.Contains(strings.Join(f.calls(), "\n"), "--worktree") || !f.has("start-cwd "+cwd) || !f.has("kanban set S-0007 session=") ||
 		!f.has("hc run --json --bg --outlive-parent --no-notify --name sample-site-s-0007 --label project=sample-site --label issue=S-0007 --label title=Add the button --label herdr.space=andon-sample-site-S-0007 --label herdr.tab=andon-sample-site-S-0007 --label session=") {
 		t.Errorf("calls=%q", f.calls())

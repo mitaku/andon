@@ -136,12 +136,17 @@ func (c *ctx) start(stdout, stderr io.Writer, dry, asJSON bool) error {
 	c.appendLaunch(stderr, rec, run.Address)
 
 	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）。
-	// repo の無い課題は作った worktree が無いので旗を付けない（cwd の issues/<id> を含むセルの repo の branch と根が書かれ、finish が消す）
+	// repo の無い課題は作った worktree が無いので旗を付けず、kanban の git が cwd の issues/<id> から上へ探さないようにする。
+	// 探すと issues/<id> を含むセルの repo の branch と根を課題の branch・worktree に書き、読み手（見積もりの印・振り返りの
+	// セッションの持ち主・andon issue record の走る所）がセルの repo を課題の worktree と読む
 	startArgs := []string{"start", id}
+	env := []string{"KANBAN_ROOT=" + c.l.Root, "HC_TERMINAL_ID=" + run.Address}
 	if p.Worktree != "" {
 		startArgs = append(startArgs, "--worktree", p.Worktree)
+	} else if ceiling, err := filepath.Abs(filepath.Dir(p.Cwd)); err == nil {
+		env = append(env, "GIT_CEILING_DIRECTORIES="+ceiling)
 	}
-	if _, err := spawn.OutputIn(p.Cwd, []string{"KANBAN_ROOT=" + c.l.Root, "HC_TERMINAL_ID=" + run.Address}, "", "kanban", startArgs...); err != nil {
+	if _, err := spawn.OutputIn(p.Cwd, env, "", "kanban", startArgs...); err != nil {
 		return fail("kanban start %s に失敗: %v（端末 %s は起きている。kanban start は担当が打てばよい）", id, err, run.Address)
 	}
 	if p.Session != "" {
