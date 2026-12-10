@@ -25,7 +25,7 @@ import (
 const recordLimit = 1 << 20
 
 func (c *ctx) record(stdout io.Writer, expect string, argv []string) error {
-	dir := c.issue.Path("worktree")
+	dir := c.issue.Worktree()
 	if dir == "" {
 		dir = "."
 	}

@@ -621,3 +621,25 @@ func TestTrustedThen(t *testing.T) {
 		}
 	}
 }
+
+// Worktree は repo のある課題だけ worktree を返す。repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が
+// 書いたセルの repo の根で、課題の worktree でない
+func TestIssueWorktree(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
+	for _, c := range []struct {
+		name string
+		t    Issue
+		want string
+	}{
+		{"repo のある課題", Issue{"repo": "github.com/example/sample-site", "worktree": "/w/a"}, "/w/a"},
+		{"repo のある課題の ~ のパス", Issue{"repo": "github.com/example/sample-site", "worktree": "~/w/a"}, "/home/u/w/a"},
+		{"repo の無い課題", Issue{"worktree": "/workspace"}, ""},
+		{"repo が空の課題", Issue{"repo": "", "worktree": "/workspace"}, ""},
+		{"repo が文字列でない課題", Issue{"repo": nil, "worktree": "/workspace"}, ""},
+		{"worktree の無い課題", Issue{"repo": "github.com/example/sample-site"}, ""},
+	} {
+		if got := c.t.Worktree(); got != c.want {
+			t.Errorf("%s: %q（want %q）", c.name, got, c.want)
+		}
+	}
+}

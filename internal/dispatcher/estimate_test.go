@@ -35,7 +35,7 @@ func newEstimate(t *testing.T) *estimateFixture {
 	st.ensure()
 	f := &estimateFixture{t: t, t0: time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)}
 	f.p = &project{c: &Dispatcher{Log: os.Stderr}, l: ledger.At(root), st: st}
-	f.p.tasks = []ledger.Issue{{"id": "S-7", "status": "doing", "agent": "t7", "profile": "claude", "estimate": "small"}}
+	f.p.tasks = []ledger.Issue{{"id": "S-7", "status": "doing", "agent": "t7", "profile": "claude", "estimate": "small", "repo": "github.com/example/sample-site"}}
 	f.row(0, "t5", map[string]any{"estimate": "small"})
 	f.row(0, "t5", map[string]any{"status": "doing"})
 	return f
@@ -298,6 +298,21 @@ func TestEstimateSign(t *testing.T) {
 	f.p.tasks[0]["worktree"] = f.worktree(-1, map[string]int{"main.go": 10})
 	if stage, sign := f.signOf(31); stage != 1 || !reflect.DeepEqual(sign, []any{"no-commit"}) {
 		t.Fatalf("commit 無し: 段 %d sign %v", stage, sign)
+	}
+
+	// repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
+	// その commit と差分で兆しを出さない（セルの repo の古い commit で no-commit、大きい差分で large-diff と出していた）
+	for _, repo := range []any{nil, ""} {
+		f = newEstimate(t)
+		f.p.tasks[0]["worktree"] = f.worktree(-1, map[string]int{"main.go": 900})
+		if repo == nil {
+			delete(f.p.tasks[0], "repo")
+		} else {
+			f.p.tasks[0]["repo"] = repo
+		}
+		if stage, sign := f.signOf(31); stage != 1 || sign != nil {
+			t.Fatalf("repo の無い課題（repo=%v）: 段 %d sign %v", repo, stage, sign)
+		}
 	}
 
 	f = newEstimate(t)

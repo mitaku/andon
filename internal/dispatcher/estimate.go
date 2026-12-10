@@ -74,7 +74,7 @@ func (p *project) estimate(now time.Time, cos string) {
 			WorkedMinutes:   int(worked.Minutes()),
 			Ratio:           math.Round(ratio*100) / 100,
 			Stage:           top,
-			Sign:            signs(t.Str("worktree"), from, est, now),
+			Sign:            signs(t.Worktree(), from, est, now),
 		}
 		p.notify(id, "estimate", detail)
 	}
