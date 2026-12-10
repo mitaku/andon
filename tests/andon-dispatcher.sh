@@ -15,7 +15,7 @@ export ANDON_HOME="$andon_root/package" ANDON_WORKSPACE="$tmp/plant" GHQ_ROOT="$
 unset KANBAN_ROOT HC_TERMINAL_ID
 mkdir -p "$HOME" "$tmp/bin" "$tmp/gh" "$tmp/hc"
 pass=0
-ok() { gh_settled "$1"; echo "ok   $1"; pass=$((pass + 1)); }
+ok() { gh_settled "$1"; [ ! -f "${parked:-}" ] || [ -z "$(park_used)" ] || die "$1: 退けた課題 $(park_used | tr '\n' ' ')に後の場面が報告を書いた（park の所を直す）"; echo "ok   $1"; pass=$((pass + 1)); }
 die() { # 落ちたら、dispatcher のログの末尾・控えのレビュアー・kanban の一覧も stderr に出す。一時領域は終わると消えるので、
     # CI でまれにしか落ちない揺れは、ここで出したものしか手がかりが残らない（dispatcher が起動を見送った理由はログにだけ書かれる）
     echo "FAIL $1" >&2
@@ -383,6 +383,26 @@ freeze() {
 pending() { jq -c --arg t "$1" --arg k "$2" '[.pending[] | select(.issue == $t and .kind == $k)] | last' "$state"; }
 recorded_log=$tmp/state/andon/dispatcher/demo.recorded.jsonl   # 記録だけの通知（ADR-0010 決めたこと 2）
 recorded() { if [ -f "$recorded_log" ]; then jq -cs --arg t "$1" --arg k "$2" '[.[] | select(.issue == $t and .kind == $k)] | last' "$recorded_log"; else echo null; fi; }
+# 前の節の課題を退ける。dispatcher は巡ごとに、report.json のある doing・review の課題の数だけ andon issue merge・settle を子に起動する。
+# 場面は課題を doing・review のまま残すので、節が進むと巡が 1 秒を超え、検査の時間の大半が前の節の課題の子になっていた（時計は
+# freeze が止めるので、その子は何もしない）。park は、節の頭で doing・review の課題の report.json を report.json.parked へ移し、
+# dispatcher にその課題を飛ばさせる。status は変えないので、並行の数・待ちの一覧・done の行から集める影響と結果は変わらない。
+# 引数の課題（次の節が続けて使う $id）は退けない。退けた課題に後の場面が報告を書き直すと、ok が場面の名前で落とす（退けた所が誤り）
+parked=$tmp/parked
+park() {
+    local t keep
+    for t in $(kanban list --all --json | jq -r '.[] | select(.status == "doing" or .status == "review") | .id'); do
+        for keep; do [ "$t" != "$keep" ] || continue 2; done
+        [ -f "$L/issues/$t/library/report.json" ] || continue
+        mv "$L/issues/$t/library/report.json" "$L/issues/$t/library/report.json.parked"
+        echo "$t" >> "$parked"
+    done
+}
+park_used() { # 退けた課題のうち、退けたあとに report.json を書かれたもの（後の場面が使った）を出す
+    local t
+    [ -f "$parked" ] || return 0
+    while read -r t; do [ ! -e "$L/issues/$t/library/report.json" ] || echo "$t"; done < "$parked"
+}
 
 # ほかの andon dispatcher が .dispatcher.lock を持っていれば、巡を回さずに 0 で終わる（dispatcher.md §7.2 #1）
 mkdir -p "$tmp/state/andon/dispatcher"
@@ -851,6 +871,12 @@ pending "$id" gate | jq -e '.detail.decision == "approve"' >/dev/null || die '�
 [ ! -e "$tmp/gh/merged" ] && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die 'merge: person なのにマージした'
 ok 'merge: person は approve でもマージせず、通知 `gate` で止まる（オーナーがマージする）'
 
+park "$id"   # 前の節の課題を退ける（4 の $id は 6 が片付ける）
+# 自分の確かめ: park が課題を退け、退けた課題に report.json が戻ると park_used が出す（ok の守りが何も見ずに通らない）
+t=$(sed -n 1p "$parked"); [ -n "$t" ] && [ "$t" != "$id" ] || die "park が前の節の課題を退けていない: ${t:-無し}"
+cp "$L/issues/$t/library/report.json.parked" "$L/issues/$t/library/report.json"
+[ "$(park_used)" = "$t" ] || die "park_used が報告を書き直した課題を出さない: $(park_used)"
+rm "$L/issues/$t/library/report.json"
 # 4a. gate が approve か needs_human を決めたあと、review のうちに PR に push された（head が動いた）。merge は決めたあとも、
 #     課題ごとに1分に1回だけ PR の head を聞き、判定した head と違えば前の head の gate の問いを閉じて、今の head で gate を回し直す。
 #     report.json の commit は前の head のままなので、回し直した gate は fix を返して担当へ送る。gate の見ていない head はマージしない（dispatcher.md §5 の P6a）
@@ -1070,6 +1096,7 @@ mpoll "$pr8"; n=$(polls); dispatcher
 rm "$tmp/gh/compare.json"
 ok '仕組みが働く repo で通した課題は、通したあとに main が検査の置き場を変えていると、repo が働かない repo に変わると次の巡で gate が回し直されて担当へ返る（今のままの間は回し直さない）'
 
+park "$id"
 # 4b. オーナーが GitHub でマージした（merge: person・needs_human）。dispatcher は review の課題の PR を1分に1回だけ見て、MERGED なら
 #     gate の問い（from: gate。重なったものも）を「オーナーがマージした」と閉じ、andon issue finish し、通知 merged（by: person）を積む。
 #     次の巡で影響（impact）とオーナーの手直し（corrections）も dispatcher がマージしたときと同じ道で拾う。dispatcher.md §2.7
@@ -1374,6 +1401,7 @@ dispatcher
 rm -f "$tmp/gh/merged"
 ok 'Chief Engineer の文書の PR をオーナーがマージしたら、gate を回さずに review の課題を片付け、通知 merged（by: person）を届ける。doing の間は片付けない'
 
+park "$id"
 # 4i. ADR-0056 A6（揃える場面）: dispatcher は PR を読むたびに（settle の 1 分に 1 回の読み）、開いている PR の head の印を課題の状態に揃える。
 #     オーナー待ちに残った前のバージョンの赤は緑に、判定のあと doing に戻った課題の緑は赤に、Chief Engineer の文書の PR は緑に。
 #     判定の無い head・閉じた PR には書かない。揃っていれば書かない（ADR-0056 決めたこと 3・5・6）
@@ -1512,6 +1540,7 @@ ok '止めて判定を捨てたあとに merge の記録が消えても、外し
 HC_TERMINAL_ID=t5 kanban done "$hd" --force >/dev/null; sed -i "/^t7 $hd\$/d" "$tmp/hc/live"
 jq --arg t "$hd" '.pending |= map(select(.issue != $t))' "$state" > "$state.new" && mv "$state.new" "$state"
 
+park "$id"
 # 4k. 積んだ課題の前の課題が done になったら（ADR-0067 決めたこと 12・14）。前の課題の PR は PR 8（$tmp/gh/prev8.json）。
 #     stack_on <前の課題> <タイトル>: 前の課題の上に積んだ課題 $sk を作り、draft の PR（向き先は前の課題の branch）で review まで進め、
 #     gate が behind（前の PR 待ち）を決めたことを確かめる。prev <タイトル>: PR 8 を報告に持つ前の課題 $pk を足す
@@ -1686,6 +1715,7 @@ rm -f "$tmp/gh/merged"; sed -i "/^t7 $ob\$/d" "$tmp/hc/live"
 jq --arg t "$ob" '.pending |= map(select(.issue != $t))' "$state" > "$state.new" && mv "$state.new" "$state"
 ok '前のバージョンが書いた MERGED の記録も、片付ける前に PR の向き先を比べ直し、既定の branch でない base なら片付けない'
 
+park "$id"
 # 5. 上限を超えた回（extra）は起動しない（Chief of Staff が決める）
 HC_TERMINAL_ID=t5 kanban set "$id" review_rounds=1 >/dev/null
 restart "$id"
@@ -1877,6 +1907,7 @@ grep -q 'repo の本体の checkout' <<<"$out" || die "止まった理由が本�
 kanban show "$id" --json | jq -e '.issue.status != "done"' >/dev/null || die '止まったのに done にした'
 ok 'andon issue finish は kanban の worktree が repo の本体の checkout なら、消さずに止まる'
 
+park "$id"
 # 7. 最初のメッセージが届かなければ（送れなかった・送ったが動き出さなかった）、端末にラベル first_message.sent=false を付けて
 #    起動したことにし、次の見回りで1回だけ送り直す（担当と同じ。dispatcher.md §5）。課題も端末も二つにしない
 for first in '{"sent":false,"reason":"t9 is still starting: its output has not settled"}' '{"sent":true,"started":false,"turn":1}'; do
@@ -1944,6 +1975,7 @@ dispatcher
 [ "$(grep -c "^status .*$head" "$tmp/gh/posted")" = 2 ] || die 'gate を回し直していない'
 ok 'gate のあと merge: person に変わったら gh pr merge を打たず、次の見回りで gate から回し直す（approve でも person なので止まる）'
 
+park "$id"
 # 9b. GitHub の checks が走っている間は待ち（マージしない・オーナーに回さない・控えに書かない）。通れば次の見回りでマージ
 id=$(newtask 'CI を待つ' auto)
 work "$id" docs/a.md
@@ -2328,6 +2360,13 @@ ok 'base の動きでない gh pr merge の失敗（衝突・head の動き・50
 # 遅い機械を写す: 前の場面までの課題の見張りの時刻を、実際の2分前にする（負荷が高いと、9e から 9f までに1分を超え、dispatcher はこう読む）。
 # 時計が止まっていなければ、approve・needs_human のまま残った前の場面の課題の PR を聞き直し、head が動いたので gate を回し直す。
 # その gate の書き込みが 9f の hook を先に使うと、9f の gate は checks の走り直しを見ずに終わる（揺れの元）
+# 前提: 時計の確かめが何かを見るように、merge の記録に見張りの時刻を持ち、dispatcher が巡で回す（report.json のある）review の
+# 前の場面の課題が要る。9f の前では park しない（退けると、時計が止まっていなくても聞き直す課題が無く、確かめが空振りする）
+watched=0
+for t in $(kanban list --all --json | jq -r '.[] | select(.status == "review") | .id'); do
+    if [ -f "$L/issues/$t/library/report.json" ] && jq -e --arg t "$t" '.[$t].polled' "$mergerec" >/dev/null; then watched=$((watched + 1)); fi
+done
+[ "$watched" -ge 1 ] || die '9f の前提: 見張りの時刻を持ち dispatcher が回す前の場面の review の課題が無い（時計の確かめが何も見ない）'
 ago=$(date -u -d '-2 min' +%Y-%m-%dT%H:%M:%SZ)
 jq --arg a "$ago" 'map_values(if .polled then .polled = $a else . end)' "$mergerec" > "$mergerec.new" && mv "$mergerec.new" "$mergerec"
 jq --arg a "$ago" 'map_values(if .at then .at = $a else . end)' "$settled" > "$settled.new" && mv "$settled.new" "$settled"
@@ -2394,6 +2433,7 @@ event() { # event <タイトル>: dispatcher が通知 report を積む出来事
 }
 sent() { cat "$tmp/hc/sent" 2>/dev/null | grep -c '^t5	'; }
 
+park "$id"
 # 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）
 cos working 3
 id=$(event 'ターンの中の通知')
