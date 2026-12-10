@@ -936,8 +936,8 @@ rx_check() {
 rs_case boot bt-rebuild-host-install "since='<打つ前に控えた時刻>'" rx_check \
   's|/^rebuild から: はい$/|/rebuild から: はい/|' 's|/^時刻: /{|/時刻: /{|'
 
-# wl-rebuttal: 出所は、最初の andon issue review-request より前の Agent の呼び出しの input.prompt。Bash の command・review-request の
-#   あとの Agent・Agent の description・道具の結果にだけ REVIEW.md があっても、review を true と出さない。頼みの字面（この差分を壊せ）では選ばない
+# wl-rebuttal: 出所は、記録の全部の Agent の呼び出しの input.prompt。Bash の command・Agent の description・道具の結果にだけ
+#   REVIEW.md があっても、review を true と出さない。頼みの字面（この差分を壊せ）でも、review-request の位置でも選ばない
 # rb_try <記録の行>...: 一時の置き場に記録を置き、段の記録の印を差し替えて打ち、出力を出す（行が無ければ記録を置かない）
 rb_try() {
   local d step
@@ -965,14 +965,27 @@ rb_check() {
     if grep -qF '"review":true' <<<"$o"; then echo "wl-rebuttal: 読む段が、REVIEW.md が$what にだけある入力でも review を true と出す（値を出所の review-request より前の Agent の prompt から切り出して読む。features/README.md の「手作業の手順の書き方」）: $o"; fi
   }
   rb_no 'Bash の command' "$(rb_use c1 Bash '{"command":"cat /r/REVIEW.md"}')" "$plain" "$req"
-  rb_no 'review-request のあとの Agent' "$plain" "$req" "$(rb_use a2 Agent '{"prompt":"read /r/REVIEW.md"}')"
   rb_no 'Agent の description' "$(rb_use a1 Agent '{"prompt":"Try to break this diff.","description":"REVIEW.md"}')" "$req"
   rb_no '道具の結果' "$plain" '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"see /r/REVIEW.md"}]}}' "$req"
   rb_no '記録の無い所（記録が無い）'
+  # rb_all <何のあとか> <記録の行>...: review-request の名前が出る Bash（文字列に出るだけ・断られた試し打ち・本物の頼み）のあとの
+  #   反論の段の呼び出しも、REVIEW.md のある a1 と無い a2 の両方を並べる（区切りで見逃すと、壊れた a2 を読まずに動いたになる）
+  rb_all() {
+    what=$1
+    shift
+    o=$(rb_try "$@")
+    grep -qF '"id":"a1","review":true' <<<"$o" && grep -qF '"id":"a2","review":false' <<<"$o" \
+      || echo "wl-rebuttal: 読む段が、$what のあとの Agent の呼び出しを並べない（review-request の名前で区切らず、記録の Agent の呼び出しを全部並べる）: $o"
+  }
+  local bad
+  bad=$(rb_use a2 Agent '{"prompt":"Try to break this diff."}')
+  rb_all '文字列に review-request の名前が出るだけの Bash' "$(rb_use c1 Bash '{"command":"grep -n \"andon issue review-request\" SKILL.md"}')" "$ask" "$bad" "$req"
+  rb_all '断られた review-request の試し打ち' "$req" "$ask" "$bad" "$req"
+  rb_all '本物の review-request（PR を出したあとの反論の段）' "$ask" "$req" "$bad"
 }
-# 崩す式: review-request のあとの呼び出しも読む・prompt でなく input 全体を読む
+# 崩す式: prompt でなく input 全体（description を含む）を読む
 rs_case worker-launch wl-rebuttal 'bash -euo pipefail -s <セッションの記録>' rb_check \
-  's/(\$first == 0 or input_line_number < \$first)/true/' 's/review: ((\.input\.prompt \/\/ "") | test/review: ((.input | tostring) | test/'
+  's/review: ((\.input\.prompt \/\/ "") | test/review: ((.input | tostring) | test/'
 
 # 説明の行の文で動いたと決める文を落とす。同じ箇条（字下げした続きと空行のあとの続きを含む）で、説明の行（定義の行・細かい機能の行・
 #   名前の行など）を読む文より後か同じ文に、動いたの判定（動いた・ok と書く など）があれば拾う（間に文を挟んでも拾う）。
