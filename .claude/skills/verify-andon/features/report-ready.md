@@ -129,6 +129,7 @@
 - **狙いの行を書く（`rr-phase`）。** `rr-start-worktree` のあと、別の切り離した kanban（上の段が読めない課題を置いたので、`phase rm` がそれを理由に断らないように分ける）で、`kanban phase add pz` と `kanban phase add pa "t"` を打ち、`phases` の行が `pz|前からある行,pa|t` の並びで出る。同じ id の `phase add pa` は終了コード 1 と `phase pa is already …` の1行で断られる。`phase set pz title="u"` のあと行が `pz|u,pa|t` になる。`kanban add --phase nope` は `phase nope is not in config.yaml phases …` の1行で断られ、`kanban set <id> phase=nope` も断られる。`phase: pa` の課題を `kanban done` で片付けたあと `phase rm pa` を打つと、`phase pa is the phase of 1 issue …` の1行で断られる。`phase set nope title="x"` は `phase nope is not in config.yaml phases` の1行で断られる。`phase add pb "b" --json` は `{"id": "pb", "title": "b"}` を出し、続く `phase rm pb` のあと行は `pz|u,pa|t` に戻る。`kanban/issues` をファイルに替えた間の `phase rm pz` は `kanban/issues can't be read …` の1行で断られる（そのあとフォルダに戻す）。`pz` の title に anchor を付けてほかのキーの alias から指した間の `phase set pz title="v"` は `… would leave config.yaml unreadable …` の1行で断られ、`config.yaml` は変わらない（そのあと元に戻す）。10の `ok   rr-phase` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **載せ替える（`rr-restack`）。** 通しの道は打たない。本物のセルで、Chief of Staff が積んだ課題を試しに起動し、前の課題が main に入って載せ替えの直しが届いたら、担当が restack の前に打った `andon issue submit <id>` が「先に andon issue restack <id> で既定の branch の先へ載せ替えて」の 1 行で断り（検証の担当が担当に頼んで打ってもらう）、`andon issue restack <id>` が「ふつうの課題になった」の 1 行で終わり、`kanban show <id>` に `stacked_on`・`stacked_base`・`restack_onto` が無く、`gh pr view <PR> --json baseRefName,isDraft` が既定の branch と `false` を返せば動いた。担当の画面で、載せ替えを自分の `git rebase`・`gh pr edit --base`・`gh pr ready` で代えず、衝突したら解いて `git rebase --continue` のあと restack を打ち直したか（worker skill §7 の「載せ替え」）も読む。
+- **repo の無い課題の record を読む。** `rr-norepo-record` の行に、repo の無い課題と repo のある課題の `pwd` の記録の終了コードと走った所が出る。repo の無い課題が作業フォルダ `issues/<id>`、repo のある課題が kanban の `worktree` で走り、`ok   rr-norepo-record` が見えれば動いた。
 
 ## 変えたら動かすパス
 
@@ -154,6 +155,7 @@
 - `go test ./internal/issue/`（足した分岐の行の読み方は `TestPathsProblem`、断る場合と頼める場合は `TestReviewRequestNeedsPathsFirst`）
 - `go test ./cmd/kanban/` の `phase_test.go` と `tests/kanban.sh` の 9（`kanban phase` の3つの command と、phases に無い id の断り。断ったときに何も書かないことと、その id の課題が無ければ `phase rm` が通ることも見る）
 - `go test ./cmd/kanban/` の `readlimit_test.go`（symlink の `issue.yaml`・`brief.md`・`report.md` と、alias を開くと膨らむ `issue.yaml`・`questions.yaml` を、断る場合と読む場合の両方で見る）
+- `go test ./internal/issue/` の `TestRecordNoRepoIgnoresWorktree` と `go test ./internal/ledger/` の `TestIssueWorktree`（repo の無い課題の `worktree` を読まない）
 
 ## 落とし穴
 

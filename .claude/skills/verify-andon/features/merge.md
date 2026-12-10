@@ -35,6 +35,7 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 - **3回とも落ちる。** `mg-reread-exhausted` の行に、巡の出力（「… をマージしない: マージを打ったが PR を読み直せない（3 回）」）、読み直しが3行、`status: review`・`merged` が true でないこと・開いた問い1つが出る。`ok   mg-reread-exhausted` が見えれば、確かめずに片付けていない。
 - **オーナーが先にマージしていた。** `mg-reread-race` の行に、巡の出力（「… は gh pr merge の前に同じ head でマージされていた」）、`gh pr view 7 … --json state,mergeCommit,headRefOid` が2行（読み直し）、問い `[]` が出る。`ok   mg-reread-race` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
+- **repo の無い課題の見積もりと結果の記録を読む。** 最後の巡のあと、`mg-norepo-estimate`・`mg-norepo-outcome` の行に、見積もりの兆しと結果の記録のセッションが出る。repo の無い課題の兆しが `null`、セッションが `[null]`、repo のある課題の兆しが `["no-commit"]`、セッションが `["s-wt-norepo-pair"]` で、2つの `ok` が見えれば動いた。
 
 ## 変えたら動かすパス
 
@@ -46,6 +47,7 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 
 - `tests/andon-dispatcher.sh`（4d-2〜4d-4: オーナーが先にマージしたとき、マージの前後の読み直しが1回落ちたとき）
 - `go test ./internal/issue/`（`MergedBefore`・`RetryMerge`）
+- `go test ./internal/dispatcher/` の `TestEstimateSign` と `TestOutcomeCwdsNoRepoWorktree`（repo の無い課題の `worktree` で兆しを数えず、cwds に足さない）
 
 ## 落とし穴
 

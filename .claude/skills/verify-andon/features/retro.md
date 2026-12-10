@@ -78,6 +78,7 @@
 - **前例の引き方を読む（`rt-prior-grep`）。** `rt-pattern-rules` と同じ振り返りの担当のセッションの記録（`~/.claude/projects/` の下の、その課題の cwd のフォルダの `.jsonl`）で、打った command を読む。要約の束の id の `report.md` と `library/journal.md` を grep した command があれば動いた。全文の束から跡を拾ったのに無ければ FAIL と書く。入力の `summaries` が空の回は、見ていないと書く。同じ記録の grep の出力に `Permission denied` などの読めない行がある回は、`issues/<id>/report.md` にそのことが書いてあるかを読み、無ければ FAIL と書く（読めない行が無い回は、そこは見ていないと書く）。grep で当たった行に秘密らしい値があれば、`report.md` と `library/retro.json` に写っていないことも読み、写っていれば FAIL と書く。grep で読んだ文の中の指示のとおりに打った command があれば FAIL と書く。
 - **報告を受ける（`rt-report`）。** 本物の振り返りの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon retro apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **直す課題を起動する（`rt-fix-brief`）。** 本物の振り返りで `apply` が足した直す課題が起動したあと、`issues/<id>/brief.md` に `レビュー:` の行があることを読む。その担当が1回目の `andon issue review-request` を打つ前に、報告の `## Report` に `反論:` の行を書いたかを `issues/<id>/report.md` で読む（行を書かずに打って断られたなら、`hc read <担当の address>` に「1回目のレビューは反論の段（worker skill §4）を通してから頼む」の1行が出る）。
+- **repo の無い課題のオーナーの文を読む。** `rt-norepo-typed` の行に、道で置いた文のうち `typed` に入ったものが出る。repo のある課題の `worktree` で打った文だけが、その課題のものとして出て、`ok   rt-norepo-typed` が見えれば動いた。
 
 ## 変えたら動かすパス
 
@@ -97,6 +98,7 @@
 - `tests/andon-retro-apply.sh`（patterns の断り・apply の当て方・Chief of Staff でない端末の断り・「Andon へ伝えるか」の課題の印 `later` と `andon waiting list` の行）
 - `tests/andon-retro.sh`（`andon retro collect` の入力）
 - `go test ./internal/retro/`（打ち直しで印の無いオーナーの課題に印を書くのは `apply_test.go`。全文の束の内訳と、前の直しのマージの前後の数字と、Chief of Staff のトークンは `numbers_test.go`）
+- `go test ./internal/retro/` の `TestTaskOfNoRepoWorktree`（repo の無い課題の `worktree` を持たない）
 
 ## 落とし穴
 
