@@ -229,7 +229,7 @@ rmmade() { jq -r '.issues[] | select(.who == "worker") | .issue' "$tmp/copies/ka
 step "rt-fix-merge: 委譲に merge があるセルの repo で、Chief of Staff（tc）が andon retro apply を打つ" ck env ANDON_WORKSPACE="$rmw" "$andon" retro apply "$cr"
 rma=$(rmmade "$cr")
 echo "  | 直す課題 ${rma:-無し}: 最初の merge $(rmfirst "$rma")・依頼書 $(grep -s '^- Merge:' "$tmp/copies/kanban/issues/$rma/brief.md")"
-[ -n "$rma" ] && [ "$(rmfirst "$rma")" = auto ] && grep -qx -- '- Merge: auto' "$tmp/copies/kanban/issues/$rma/brief.md" \
+[ -n "$rma" ] && [ "$(rmfirst "$rma")" = auto ] && grep -qx -- '- Merge: auto ★' "$tmp/copies/kanban/issues/$rma/brief.md" \
   && ok "rt-fix-merge: 委譲に merge があれば、直す課題 $rma は最初の書き込みから merge=auto で、依頼書の Settings も auto" \
   || fail "rt-fix-merge: 委譲に merge があるのに、直す課題の最初の merge か依頼書の Settings が auto でない"
 cr2=$(ck "$kanban" add "$run の振り返り C2" --profile claude)

@@ -30,15 +30,16 @@
   - 照らす条件 2: `internal/triage/apply.go` の `addHandWork`。`batch` のある手作業は、置いてある束の番号の付いた行にする
   - 照らす条件 3: `internal/triage/collect.go` の `personAdded`。足す途中で止まった束の行は、束の依頼書でなく束の記録の鍵で照らし、記録に無い key だけを出し直す。束の記録を読めなければ断る
   - 照らす条件 4: `internal/triage/decisions.go` の `checkPersons`。`checkBatch` と、`andon task` と同じ確かめ。手作業の形（束でない手作業の `later` に `later_until` が無い・`andon task` の確かめに通らない文字列・判断の `batch`・束の行の `later`・束の名前の形・束でない手作業の `see`）が違えば、当てる前に断る
-- `tr-fix-merge` Chief of Staff の端末の `andon triage apply` が足す `fix`・`bundle` の課題は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `Merge: auto` である。委譲が無いか、委譲が `merge` を `none` に絞っていれば、どちらも `person`。同じ apply が足すオーナーの課題は `merge` を持たない。apply が予約キーを書く前に止まった直しの課題に、別の端末の Chief of Staff が `andon issue start` を打つと、無いキーを既定で埋めるときの `merge` も `auto`（ADR-0075 決めたこと 7）。照合の外れた `merge` を書き直すのは `person` だけで、照合の外れた `auto` は、委譲の既定が `auto` でも断る。見る道: 検証の担当だけ。
+- `tr-fix-merge` Chief of Staff の端末の `andon triage apply` が足す `fix`・`bundle` の課題は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `andon issue create` と同じに既定から変えた印の付いた `Merge: auto ★` である。review=on の直しの課題は Review の行にも ★ が付き、同じ Chief of Staff が打つ `andon issue start --dry-run` は欄を書き直さない。委譲が無いか、委譲が `merge` を `none` に絞っていれば、どちらも `person`。同じ apply が足すオーナーの課題は `merge` を持たない。apply が予約キーを書く前に止まった直しの課題に、別の端末の Chief of Staff が `andon issue start` を打つと、無いキーを既定で埋めるときの `merge` も `auto`（ADR-0075 決めたこと 7）。照合の外れた `merge` を書き直すのは `person` だけで、照合の外れた `auto` は、委譲の既定が `auto` でも断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/triage.go`、`internal/delegate/delegate.go`、`internal/issue/start.go`、`internal/ledger/ledger.go`、`package/skills/chief-of-staff/playbooks/triage.md`
-  - 照らす条件 1: `internal/triage/apply.go` の `applyGroup`。委譲に merge があれば、直しの課題の最初の merge の書き込みと依頼書の Settings が auto
+  - 照らす条件 1: `internal/triage/apply.go` の `applyGroup`。委譲に merge があれば、直しの課題の最初の merge の書き込みと依頼書の Settings が auto（印 ★ つき）
   - 照らす条件 2: `internal/triage/apply.go` の `applyGroup`。委譲に merge があっても、オーナーの課題は merge を持たない
   - 照らす条件 3: `internal/delegate/delegate.go` の `FixMerge`。委譲が無ければ、直しの課題の最初の merge の書き込みと依頼書の Settings が person
   - 照らす条件 4: `internal/issue/start.go` の `defaultsForMachineAddedIssue`。予約キーを書く前に止まった直しの課題を、別の端末の Chief of Staff が起動すると、merge=auto で埋める
   - 照らす条件 5: `internal/issue/start.go` の `rewritable`。委譲に merge があっても、前の Chief of Staff が書いた merge=person の課題は、断らずに person のまま書き直す
   - 照らす条件 6: `internal/issue/start.go` の `rewritable`。委譲の既定が auto でも、照合の外れた merge=auto の課題は、書き直さずに断る
   - 照らす条件 7: `internal/delegate/delegate.go` の `FixMerge`。オーナーの commit の委譲が merge を none に絞っていれば（委譲の置き場はあっても）、直しの課題の最初の merge の書き込みと依頼書の Settings が person
+  - 照らす条件 8: `internal/ledger/ledger.go` の `SettingsCopy`。review=on の直しの課題の依頼書は Review の行にも印 ★ が付き、同じ Chief of Staff が打つ andon issue start --dry-run が欄を書き直さない
 - `tr-call` `later` が `false` の判断は、印を持たないオーナーの課題になり、`andon waiting list --json` でその行が `call: true` になる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/apply.go`、`internal/triage/decisions.go`、`internal/triage/triage.go`
 - `tr-not-cos` 印を書く判定を Chief of Staff でない端末で当てると、Chief of Staff の端末だけと言って断り、課題も記録も増やさない。見る道: 検証の担当だけ。

@@ -540,14 +540,19 @@ func copyValue(k, v string) string {
 
 // SettingsCopy は予約キー（DefaultSettings の key=value の並び）を、依頼書の ## Settings の写しにする
 // （行の名前と見込みの段の名は playbooks/brief.md の表）。正は issue.yaml で、これは人が読む写し。
-func SettingsCopy(keys []string) string {
-	var b strings.Builder
-	b.WriteString("## Settings\n")
+// 行は RewriteSettings が見出しの無い依頼書に足す行と同じ（settingOrder の順で、既定から変えた行に ★）。profile は課題の
+// プロファイル、reviewers はプロジェクトのレビュアーの並びで、どちらも reviewer の既定（印を付けるか）を決める。
+// andon issue start が起動の前に欄を書き直さないように、トリアージと振り返りの apply が足す課題の依頼書もこれで書く。
+func SettingsCopy(keys []string, profile string, reviewers []string) string {
+	t := Issue{}
+	if profile != "" {
+		t["profile"] = profile
+	}
 	for _, kv := range keys {
 		k, v, _ := strings.Cut(kv, "=")
-		b.WriteString("- " + settingNames[k] + ": " + copyValue(k, v) + "\n")
+		t[k] = v
 	}
-	return b.String()
+	return "## Settings\n" + strings.Join(settingsBlock(nil, t, "\n", nil, reviewers), "")
 }
 
 // RewriteSettings は依頼書 brief の ## Settings の写しを、課題 t の予約キー（正）に合わせて書き直す。書き換えたかを返す。

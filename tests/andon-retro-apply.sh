@@ -233,8 +233,19 @@ dp=$(jq -r '.issues[] | select(.who == "person") | .issue' "$drec")
 for w in $dw; do
   first=$(jq -r --arg id "$w" 'select(.id == $id and (.change | has("merge"))) | .change.merge' "$k/log.jsonl" | sed -n 1p)
   [ "$first" = auto ] || die "委譲に merge があるのに、直す課題 $w の履歴の最初の merge が auto でない: $first"
-  grep -qx -- '- Merge: auto' "$k/issues/$w/brief.md" || die "直す課題 $w の依頼書の Settings が Merge: auto でない: $(grep Merge "$k/issues/$w/brief.md")"
+  grep -qx -- '- Merge: auto ★' "$k/issues/$w/brief.md" || die "直す課題 $w の依頼書の Settings が Merge: auto ★ でない: $(grep Merge "$k/issues/$w/brief.md")"
 done
+# 依頼書の Settings 欄は andon issue create と同じに既定から変えた行に ★ を付けるので、andon issue start --dry-run は欄を書き直さない。
+# 起動の確かめを通すため、Chief of Staff（t50）がプロファイルを書き、セルの repo の repos に案件の repo を足し、その clone を置く
+w1=$(sed -n 1p <<<"${dw// /$'\n'}")
+HC_TERMINAL_ID=t50 kanban set "$w1" profile=claude >/dev/null
+jq '.repos = ["github.com/example/sample-site"]' "$dws/projects/sample-site/project.json" >"$tmp/p.json" && cp "$tmp/p.json" "$dws/projects/sample-site/project.json"
+git -C "$dws" -c user.name=o -c user.email=owner@example.com commit -qam repos
+git init -q "$tmp/ghq/github.com/example/sample-site"
+[ "$(kanban show "$w1" --json | jq -r .issue.repo)" = github.com/example/sample-site ] || die "直す課題 $w1 の repo が案件の repo でない: $(kanban show "$w1" --json | jq -c .issue)"
+GHQ_ROOT=$tmp/ghq ANDON_WORKSPACE=$dws HC_TERMINAL_ID=t50 "$andon" issue start "$w1" --dry-run --json >"$tmp/dry" 2>"$tmp/err" || die "直す課題 $w1 の dry-run が落ちた: $(cat "$tmp/err")"
+jq -e --rawfile b "$k/issues/$w1/brief.md" '.brief == $b and ([.checks[] | select(.name == "copy") | .detail] == ["依頼書の ## Settings の写しは予約キーと合っている"])' "$tmp/dry" >/dev/null \
+  || die "start --dry-run が振り返りの直す課題の欄を書き直す: $(jq -c '{brief, checks: [.checks[] | select(.name == "copy")]}' "$tmp/dry")"
 kanban show "$dp" --json | jq -e '.issue.who == "person" and (.issue | has("merge") | not)' >/dev/null || die "オーナーの課題 $dp の merge が変わった: $(kanban show "$dp" --json | jq -c .issue)"
 echo 'ok ADR-0075 受け入れ条件 6: 委譲に merge があるプロジェクトでは、直す課題の merge は auto で、オーナーの課題は merge を持たない'
 

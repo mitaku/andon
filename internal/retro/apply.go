@@ -274,7 +274,7 @@ func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, fixMerge 
 			if pl.Repo != "" {
 				args = append(args, "--repo", pl.Repo)
 			}
-			if newID, err = l.Run(pl.Brief+"\n"+ledger.SettingsCopy(keys), append(args, "--brief", "-")...); err != nil {
+			if newID, err = l.Run(pl.Brief+"\n"+ledger.SettingsCopy(keys, "", nil), append(args, "--brief", "-")...); err != nil {
 				return err
 			}
 		}

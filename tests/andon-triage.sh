@@ -296,7 +296,9 @@ for issue in $created; do
         last=$(jq -r --arg id "$issue" --arg k "$k" 'select(.id==$id and (.change|has($k))) | .by' kanban/log.jsonl | sed -n '$p')
         [[ "$last" == "terminal:t50" ]] || { echo "$issue の $k を最後に書いたのが $last" >&2; exit 1; }
     done
+    # 既定（off）から変えた review=on の行には、andon issue create と同じに ★ が付く
     review=$(kanban show "$issue" --json | jq -r .issue.review)
+    [[ "$review" == on ]] && review="on ★"
     grep -qx -- "- Review: $review" "kanban/issues/$issue/brief.md" && grep -qx -- '- Estimate: 中' "kanban/issues/$issue/brief.md" || die "$issue の依頼書に Review: $review か Estimate: 中 の行が無い"
     # 委譲の無いプロジェクトでは、履歴の最初の merge も依頼書の Settings も person（ADR-0075 受け入れ条件 5）
     first=$(jq -r --arg id "$issue" 'select(.id==$id and (.change|has("merge"))) | .change.merge' kanban/log.jsonl | sed -n 1p)
@@ -744,7 +746,7 @@ down=$(jq -r '.items[]|select(.decision=="person").created_issue' "$drec")
 [[ -n $dfix && -n $down ]] || die "委譲の場面の課題を記録から辿れない: $(jq -c .items "$drec")"
 dfirst=$(jq -r --arg id "$dfix" 'select(.id==$id and (.change|has("merge"))) | .change.merge' kanban/log.jsonl | sed -n 1p)
 [[ "$dfirst" == auto ]] || die "委譲に merge があるのに、直しの課題 $dfix の履歴の最初の merge が auto でない: $dfirst"
-grep -qx -- '- Merge: auto' "kanban/issues/$dfix/brief.md" || die "直しの課題 $dfix の依頼書の Settings が Merge: auto でない: $(grep Merge "kanban/issues/$dfix/brief.md")"
+grep -qx -- '- Merge: auto ★' "kanban/issues/$dfix/brief.md" || die "直しの課題 $dfix の依頼書の Settings が Merge: auto ★ でない: $(grep Merge "kanban/issues/$dfix/brief.md")"
 kanban show "$down" --json | jq -e '.issue.who=="person" and (.issue|has("merge")|not)' >/dev/null || die "オーナーの課題 $down の merge が変わった: $(kanban show "$down" --json | jq -c .issue)"
 echo 'ok apply: with merge delegated, the fix issue is first written with merge=auto and its brief says so; the owner issue carries no merge (ADR-0075 AC 5)'
 # kanban add が返った直後、足した課題を記録に書く前に apply が止まっても（ここでは add のあと apply を kill する）、
