@@ -8,7 +8,8 @@
 #   bin/bootstrap down           止める（volume は残る）
 #   bin/bootstrap logs           起動の記録を追う
 #   bin/bootstrap status         状態を見る（FROM の image と、その元の commit も出す）
-#   bin/bootstrap rebuild        イメージを作り直して入れ替える（Dockerfile の FROM を上げたあと）
+#   bin/bootstrap rebuild        イメージを作り直して入れ替える（Dockerfile の FROM を上げたあと）。前にこのセルで host-install を
+#                                打っていれば、終わりに焼き直した image の本体で host-install も打つ（止まっても rebuild は 0 で終える）
 #   bin/bootstrap rebuild --from <andon の checkout>
 #                                その checkout から base image（andon:local-<短い SHA>）を焼き、FROM をそれにして入れ替える
 #   bin/bootstrap host-install   ホストの道具（andon-up・ssh config・herdr の設定・App mod・Stream Deck の plugin）を置く。
@@ -318,7 +319,7 @@ is_wsl() {
 #   parts/<置き先の絶対パス>/placed  置いたセル（cell=）・package の commit（commit=）・その時刻（time=。UNIX 時刻の秒）
 #   cells/<セルの repo の根>/places  覚えた App と plugin の置き場（1 行 1 つ。手で直してよい）
 #   backup/<打った時刻>.<6 字>/<置き先の絶対パス>  入れ替える前のもの（host-install は消さない）
-hi_replace=0 hi_lock='' hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
+hi_replace=0 hi_rebuild=0 hi_lock='' hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
 hi_placed=0 hi_swapped=0 hi_same=0 hi_kept=0 hi_reverted=0
 hi_results=() hi_unchecked=()
 
@@ -644,7 +645,7 @@ write_result() {
     echo "# bin/bootstrap host-install の結果（打つたびに書き換える。セルの中の役が読む。host-install はこのファイルを読まない）"
     echo "時刻: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "package の commit: ${hi_commit:-分からない}"
-    echo "rebuild から: いいえ"
+    if [ "$hi_rebuild" = 1 ]; then echo "rebuild から: はい"; else echo "rebuild から: いいえ"; fi
     echo "数: 置いた $hi_placed、入れ替えた $hi_swapped、同じ $hi_same、残した $hi_kept、戻した $hi_reverted"
     if [ "${#hi_results[@]}" -gt 0 ]; then printf '%s\n' "${hi_results[@]}"; fi
   } >"$part" && mv "$part" .andon/host-install.txt; then
@@ -652,6 +653,34 @@ write_result() {
   fi
   rm -f "$part"
   echo "! 結果の写しを .andon/host-install.txt に書けなかった"
+}
+
+# state_dir: 手元の状態の置き場（${XDG_STATE_HOME:-~/.local/state}/andon/host）
+state_dir() {
+  case "${XDG_STATE_HOME:-}" in
+    /*) printf '%s\n' "$XDG_STATE_HOME/andon/host" ;;
+    *) printf '%s\n' "$HOME/.local/state/andon/host" ;;
+  esac
+}
+
+# rebuild_host_install: 作り直したあと、前にこのセルで host-install を打っていれば、続けて打つ（ADR-0074 決めたこと 8）。
+# 打ったかは、手元の状態の置き場にこのセルの置き場の控え（cells/<根>/places）が在るかで見る。セルの repo の .andon/ は読まない
+# （決めたこと 6）。打つのは、いま走っている本体（_recreate は焼き直した image から取り出した本体で走る）の写し <本体の写し> で、
+# _recreate がセルを起動する前に repo の外へ写したもの（起動したセルの中から .andon/bootstrap を書き換えられても、それを走らせない）。
+# 別のプロセスで打つので、host-install が止まっても（WSL で置き場が無いなど）rebuild は失敗にせず、理由を 1 行出して 0 で終える
+rebuild_host_install() {
+  local body=$1 places
+  places=$(state_dir)/cells$(pwd -P)/places
+  if [ ! -f "$places" ]; then return 0; fi
+  if [ "$dry" = 1 ]; then
+    run bash "$self" _rebuild-host-install
+    return 0
+  fi
+  echo "[$project] 前にこのセルで host-install を打ったので、手元の部品も置き直す（控え $places）"
+  if ! bash "$body" _rebuild-host-install; then
+    echo "! [$project] 作り直しは済んだが、手元の部品を置き直せなかった（理由は上の ✗ の行。直してから bin/bootstrap host-install を打つ）" >&2
+  fi
+  return 0
 }
 
 # host_install [--replace]: イメージの /opt/andon/host/ から手元の置き場へ置く
@@ -662,10 +691,7 @@ host_install() {
     --replace) hi_replace=1 ;;
     *) die "host-install の引数は --replace だけ（いま: '$1'）" ;;
   esac
-  case "${XDG_STATE_HOME:-}" in
-    /*) hi_state=$XDG_STATE_HOME/andon/host ;;
-    *) hi_state=$HOME/.local/state/andon/host ;;
-  esac
+  hi_state=$(state_dir)
   hi_cell=$(pwd -P)
   # 置き場は、環境変数があればそれ、無ければこのセルの控え（ADR-0074 決めたこと 7）。セルの .env と .andon/ は読まない
   if [ -n "${HERDR_APP_HOME:-}" ]; then
@@ -831,7 +857,24 @@ case "${1:-}" in
     require_docker
     require_owner
     compose_file
+    # 起動する前に、自分を repo の外へ写す（rebuild_host_install が走らせる）
+    body_copy=''
+    if [ "$dry" = 0 ]; then
+      body_copy=$(mktemp)
+      trap 'rm -f "$body_copy"' EXIT
+      cp "$self" "$body_copy"
+    fi
     dc up -d --force-recreate
+    rebuild_host_install "$body_copy"
+    ;;
+  # rebuild_host_install が打つ host-install（結果の写しに rebuild から打ったと書く。help に出さない）
+  _rebuild-host-install)
+    hi_rebuild=1
+    if [ -z "${ANDON_IMAGE_ROOT:-}" ]; then
+      require_docker
+      ensure_image
+    fi
+    host_install
     ;;
   host-install)
     [ "$#" -le 2 ] || die "host-install の引数は --replace だけ（いま: '${*:2}'）"

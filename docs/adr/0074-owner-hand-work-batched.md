@@ -16,7 +16,7 @@
 | 5 | 手が入った部品と写しの無い部品は、`--replace` を付けたときだけ退避して入れ替える | `package/host/bootstrap` | 生きている。CHANGELOG の「上げるときにすること」はまだ書いていない |
 | 6 | 部品は今までどおり image から取り出し、何をどこへ置くかの判断にセルの中から書けるファイルを使わない | `package/host/bootstrap` | 生きている |
 | 7 | App と plugin の置き場は、`host-install` が手元のマシンに覚える | `package/host/bootstrap` | 生きている |
-| 8 | `rebuild` は、前に `host-install` を打ったセルでは、終わりに `host-install` を打つ | この ADR | まだ実装していない |
+| 8 | `rebuild` は、前に `host-install` を打ったセルでは、終わりに `host-install` を打つ | `package/host/bootstrap` | 生きている |
 | 9 | `host-install` は結果の写しをセルの repo の `.andon/` に書き、セルの中の役が読めるようにする | `package/host/bootstrap`・`docs/operate.md` | 生きている |
 | 10 | 手作業の課題を切る前に、3 つのふるいを順に当てる | `package/skills/triage/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 生きている |
 | 11 | 置いておく手作業は 1 本の束にまとめ、行の記録を束の課題に残す | `internal/task/task.go`・`schema/batch.schema.json` | 生きている |

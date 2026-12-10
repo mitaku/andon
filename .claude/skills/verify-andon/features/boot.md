@@ -19,6 +19,8 @@
   - 見るファイル: `internal/boot/owners.go`、`package/compose.yaml`
 - `bt-host-install` ホストのセルの repo で `bin/bootstrap host-install` を打つと、セルの image から取り出した手元の部品（andon-up・herdr の設定・ssh config・cloud-init の雛形・App の mod とレイアウト・Stream Deck の plugin）のうち、前に置いたままの部品は新しい中身に入れ替え（前のものは状態の置き場の退避先へ移す）、手が入った部品と置いたときの写しが無く雛形と違う部品は残す。`--replace` を付けると、それらも退避して入れ替える。別のセルが新しい package で置いた部品は、古い package で戻さない。使う置き場と、部品ごとの結果を 1 行ずつ出し、結果の写しをセルの repo の `.andon/host-install.txt` に書く。見る道: オーナーが見る。
   - 見るファイル: `package/host/bootstrap`
+- `bt-rebuild-host-install` 前に `bin/bootstrap host-install` を打ったセル（手元の状態の置き場に、そのセルの置き場の控えがある）で `bin/bootstrap rebuild` を打つと、作り直したあとで、焼き直した image の本体が続けて `host-install` を打ち、結果の写し `.andon/host-install.txt` に `rebuild から: はい` と書く。打ったことの無いセルでは打たない。`host-install` が止まっても、`rebuild` は理由を出して 0 で終わる。見る道: オーナーが見る。
+  - 見るファイル: `package/host/bootstrap`
 - `bt-tray-deploy` ホストのセルの repo で `CLOUDFLARE_API_TOKEN=<トークン> bin/bootstrap tray-deploy` を打つと、セルの image から使い捨てのコンテナを起動して `andon tray deploy` を打ち、Cloudflare に3つの Worker を出して、一覧の面の URL と次の手を出す。トークンはセルにも repo にも残らない。見る道: オーナーが見る。
   - 見るファイル: `package/host/bootstrap`、`internal/tray/deploy.go`
 - `bt-codex-rules` boot が写した Codex の rules（`~/.codex/rules/andon.rules`）を `codex execpolicy check` で引くと、Claude Code が断る頭（`gh pr merge`・`pgrep -f`・`pkill -f`）は `forbidden` で、`-f` の無い `pgrep -x` は当たらない。codex が無ければ note で未確認。見る道: 検証の担当だけ。
@@ -112,6 +114,17 @@
   since='<打つ前に控えた時刻>'
   awk -v since="$since" '/^時刻: /{t=$0; sub(/^時刻: /, "", t)} /^package の commit: /{s=$0; sub(/^package の commit: /, "", s); if (s ~ /^[0-9a-f]+$/ && length(s) == 40) c=1} /^入れ替えた \//{n++} END{if (t != "" && t >= since && c && n > 0) print "ok   bt-host-install: 入れ替えた " n; else {print "未確認 bt-host-install: 時刻 " t; exit 1}}' /workspace/.andon/host-install.txt
   ```
+- **作り直しのあとの置き直しを見る（`bt-rebuild-host-install`）。** ホストで動き、オーナーの手元に置くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーがセルのホストで見る次の証拠を `evidence` に書く。
+  - 見るのは、前に `bin/bootstrap host-install` を打ったセルである。打ったことの無いセルでは置き直さないので、下の段は未確認を出す。
+  - 打つ前に、ホストで `date -u +%Y-%m-%dT%H:%M:%SZ` を打って時刻を控える。
+  - `bin/bootstrap rebuild` を打つ。終了コードが 0 でなければ、作り直しが止まったので、出た理由の 1 行を写して未確認と書く。出力に `前にこのセルで host-install を打ったので、手元の部品も置き直す` の行が無ければ、このセルの控えが無いので未確認と書く。`作り直しは済んだが、手元の部品を置き直せなかった` の行が出たら、その上の `✗` の行を写して FAIL と書かない（止まっても 0 で終えるのが決めた振る舞い。理由を直して `bin/bootstrap host-install` を打つ）。
+  - セルの中で次を打つ。控えた時刻を `since` に入れる。結果の写しの `時刻:` の行がその時刻より前（前の回の写しが残っている）か、写しが無い・空・読めないときは、`未確認` の行を出して 1 で終わる。`ok   bt-rebuild-host-install` の行が出て 0 で終われば、この回の写しは `rebuild` から打った `host-install` のものである。
+  ```bash
+  since='<打つ前に控えた時刻>'
+  awk -v since="$since" '/^時刻: /{t=$0; sub(/^時刻: /, "", t)} /^rebuild から: はい$/{b=1} END{if (t != "" && t >= since && b) print "ok   bt-rebuild-host-install"; else {print "未確認 bt-rebuild-host-install: 時刻 " t; exit 1}}' /workspace/.andon/host-install.txt
+  ```
+  - 打ったことの無いセルでは打たないことも見る。ホストのセルの repo で `XDG_STATE_HOME="$(mktemp -d)" bin/bootstrap rebuild` を打つ（空の状態の置き場なので、このセルの控えが無い）。終了コードが 0 でなければ未確認と書く。0 で、出力に `前にこのセルで host-install を打ったので` の行も `host-install` の部品の行（`App の置き場:` で始まる行）も無ければ動いた。どちらかが出たら FAIL と書く。
+  - 止まっても 0 で終わることも見る。`HERDR_APP_HOME` を環境変数に置かずに、ホストのセルの repo で `s=$(mktemp -d); p=$(mktemp -d); mkdir -p "$s/andon/host/cells$(pwd -P)"; echo '# 置き場の無い控え' >"$s/andon/host/cells$(pwd -P)/places"; : >"$p/WSLInterop"; XDG_STATE_HOME="$s" ANDON_WSL_PROBE="$p" bin/bootstrap rebuild; echo "終了コード $?"` を打つ（App の置き場の無い控えを、WSL の印のある偽のマシンで使う）。`終了コード 0` が出て、`✗ WSL では App の置き場を HERDR_APP_HOME に指定する` の行と `作り直しは済んだが、手元の部品を置き直せなかった` の行が 1 つずつ出れば動いた。`終了コード` が 0 でなく、`置き直せなかった` の行が出ていれば FAIL と書く。`置き直せなかった` の行が無く 0 でなく終わったら、作り直しそのものが止まったので未確認と書く。
 - **agy の image と置き場を見る（`bt-agy-image`）。** image と compose は `image/apply-main.sh` では変わらず、セルを作り直して初めて効くので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。
   - 作り直したあと、セルのシェルで: `agy --version` が `image/aqua/aqua.yaml` の `google-antigravity/antigravity-cli@` のバージョンだけを出す。`echo "$AGY_CLI_DISABLE_AUTO_UPDATE"` が `true` を出す。ssh のセッション（Herdr App の端末か `ssh <セル>`）でも同じ。`stat -c %U:%a ~/.gemini ~/.config/antigravity` が `andon:` で始まり、`~/.config/antigravity` は `700`。`grep -E ' /opt/andon-home/(\.gemini|\.config/antigravity) ' /proc/self/mountinfo` が 2 行出す。
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
@@ -160,6 +173,7 @@
 - `go test ./internal/tray/`（serve の控えの書き方と読み方・`andon tray status` の出し方）
 - tray の CI の job の e2e（セルの側。偽のセルで boot を打ち、ローカルの tray が起動し、files サーバが無いこと）
 - `tests/andon-init.sh`（`bt-entry`。偽の docker で、入口が本体を取り出す順・焼く回数・名指しの本体・入口の控え）
+- `tests/andon-init.sh`（`bt-rebuild-host-install`。偽の image と偽の HOME と偽の docker で、控えのあるセルの `rebuild` が作り直したあとに `host-install` を打つこと・`--dry-run` の打つものの終わりに出ること・控えの無いセルでは `.andon/` に写しを置いても打たないこと・WSL の偽のマシンで止まっても 0 で終わること）
 - `tests/andon-init.sh`（`bt-host-install`。偽の image と偽の HOME で、置いたままの部品の入れ替えと退避・手が入った部品と写しの無い部品を残すこと・`--replace`・別のセルの古い package で戻さないこと・偽の `herdr-app` で落ちた mod を戻すこと・置き場の控え・結果の写し・偽の docker で image から取り出すこと）
 - `tests/image.sh`（`bt-entry`。docker のある CI で、薄い入口から起動し、分ける前の入口の `docker compose` が止まって置き換えの 1 行を出す）
 
