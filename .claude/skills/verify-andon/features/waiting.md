@@ -69,6 +69,8 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
   - 見るファイル: `internal/board/cmd.go`
 - `ow-reserved-quiet` オーナーが予約した PR（dispatcher が予約の控えを置いた課題）は、Herdr App の行燈（inbox の灯りと件数の行）を灯さず、ボード（`package/host/kanban-board/`）の Flow では琥珀の「Merge」でなく、灯らない色の「Reserved」の印を出す（ADR-0068 決めたこと 13 の 2026-12-05 の追記）。見る道: オーナーが見る。
   - 見るファイル: `internal/waiting/waiting.go`
+- `ow-flow-phase` Herdr App のボード（`package/host/kanban-board/`）の Flow は、`phases` のあるプロジェクトで、課題を自分の `phase` のマイルストンの段に出し、`phase` の無い課題をいちばん近い親の `phase` の段に出す。親の見出しは、子の出る段ごとに子の上に出る。どの親にも `phase` が無い課題は「No milestone」に出る。`phases` の無いプロジェクトにはマイルストンの段が出ない（ADR-0075 決めたこと 15）。見る道: オーナーが見る。
+  - 見るファイル: `internal/board/cmd.go`
 
 ## 辿り着き方（利用者から）
 
@@ -102,6 +104,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **パネルを見る（`ow-pane`）。** 本物のオーナーの課題がオーナー待ちにある間に、オーナーが Herdr App のパネルで見る。`package/host/waiting/` を変えたときは、mod を置き直したあと、オーナー待ちの数が `andon waiting list --json` の `slots.limit` 以上ある project でパネルを開き、枠の行に「full」が無く、待ちが上限より少ない project と同じ色であることも見る。オーナーが予約した PR（dispatcher が予約の控えを置いた課題）があれば、その行が「Later」でなく「Reserved」の見出しの下にあり、2行目に「· Reserved」があり、開くと「Reserved」の下に「Since <時刻>: <待っているもの>」が出ることも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のオーナー待ちのパネル）と、見た枠の行の文と予約済みの行の文を `evidence` に書く。
 - **予約済みで灯らないことを見る（`ow-reserved-quiet`）。** `package/host/inbox/` か `package/host/kanban-board/` を変えたときは、mod を置き直したあと、オーナーが PR のマージを予約した（GitHub の自動マージ）課題が `review` にいて、`andon waiting list --json` でその行が `reserved` を持ち `call` が偽の間に見る。inbox の件数の行と行燈がその PR を数えず、ほかに呼ぶものが無ければ灯らないこと、ボードの Flow でその課題の印が琥珀の「Merge」でなく灯らない色の「Reserved」であることを見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App の inbox とボードの Flow）と、見た印の文を `evidence` に書く。
 - **ボードのキーを見る（`ow-board-keys`）。** `package/host/kanban-board/` を変えたときは、mod を置き直したあと、課題のあるプロジェクトでボードを開き、Board で j と l でカードを選ぶ。v で List・Flow・History に替えるたびに j・k・h・l・Enter・g を打ち、課題の詳細が開かず、担当の端末に移らないことを見る。v で替えるたびに、画面の下のキーの案内も見る。Board の案内は「h/l columns · j/k cards · Enter open · g go to agent」で始まり、List・Flow・History の案内は「v board/list/flow/history」で始まって h/l・j/k・Enter・g を出さず、どの表示でも「/ filter · Esc close」で終わる。案内はボードがキーボードを持つ間だけ出るので、出ていなければ、ボードの中のカードや行やボタンの無い所を1度クリックしてから見る（カードや行を押すと詳細が開く）。それでも出なければ、案内は未確認と書く。v で Board に戻り、選択が替える前のカードのままであることと、j と Enter が今までどおり効くことを見る。ボードは選択を列と行の番号で持つので、見ている間に kanban の課題が動くと、別のカードを指すことがある。課題の動かない間に見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のボード）と、Board に戻ったときに選ばれていた課題と、Board・List・Flow・History で見た案内の文を `evidence` に書く。
+- **マイルストンの段を見る（`ow-flow-phase`）。** `package/host/kanban-board/` を変えたときは、mod を置き直したあと、`phases` に行があり、親と違う `phase` を持つ子の課題と、`phase` の無い子の課題が開いているプロジェクトでボードを開き、v で Flow に替えて見る。課題の `phase` は、行を押して開く詳細の Phase の欄で読む。親と違う `phase` を持つ子が、自分の `phase` の段に親の見出しの下で出て、同じ親が親の `phase` の段にも出ること、`phase` の無い子が親の段に出ることを見る。Flow に「Nothing open.」が出るか、ボードが読めない旨を出したときは、読めなかったと書いて未確認にし、段が無いとは読まない。見るのは今の画面だけで、過去の記録は読まない。子が親の段にしか出ず、置き直しが済んだかを確かめられないときは、古い mod を見ている恐れがあるので未確認と書く。そのような課題が無いときも、未確認と書く。`phases` の無いプロジェクトがあれば、そこにマイルストンの段が出ないことも見る。報告の `acceptance[]` に `manual` と書き、見る場所（Herdr App のボードの Flow）と、見た段の名前と、その下に出た課題の番号を `evidence` に書く。
 - **片付く。** 最後に `ok   片付けた` が出る。
 
 ## 変えたら動かすパス

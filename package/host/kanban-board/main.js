@@ -282,21 +282,40 @@ export function flowRows(ledgers, tasks, waits, { all = false, folded = new Set(
   const openBelow = memo((x) => (kids.get(x.key) ?? []).some((k) => !done(k) || openBelow(k)));
   const shown = (x) => !done(x) || openBelow(x) || Boolean(parentOf(x) && openBelow(parentOf(x)));
   const calling = (x) => waits.has(x.key) && !QUIET.has(waits.get(x.key));
-  const holdsWait = memo((x) => calling(x) || (kids.get(x.key) ?? []).some((k) => shown(k) && holdsWait(k)));
-  const holdsWork = memo((x) => (!done(x) && (x.status === "doing" || x.status === "review")) || (kids.get(x.key) ?? []).some((k) => shown(k) && holdsWork(k)));
-  const rank = (xs) => (xs.some(holdsWait) ? 0 : xs.some(holdsWork) ? 1 : 2);
-  const order = (a, b) => rank([a]) - rank([b]) || stage(a) - stage(b) || num(a.id) - num(b.id) || String(a.id).localeCompare(String(b.id));
+  // The order within a level, counting the issues under each one that `counts` keeps.
+  const orderOf = (counts) => {
+    const holdsWait = memo((x) => calling(x) || (kids.get(x.key) ?? []).some((k) => counts(k) && holdsWait(k)));
+    const holdsWork = memo((x) => (!done(x) && (x.status === "doing" || x.status === "review")) || (kids.get(x.key) ?? []).some((k) => counts(k) && holdsWork(k)));
+    const rank = (xs) => (xs.some(holdsWait) ? 0 : xs.some(holdsWork) ? 1 : 2);
+    return { rank, order: (a, b) => rank([a]) - rank([b]) || stage(a) - stage(b) || num(a.id) - num(b.id) || String(a.id).localeCompare(String(b.id)) };
+  };
+  const { rank, order } = orderOf(shown);
   const rows = [];
-  const addTask = (x, depth) => {
-    const under = (kids.get(x.key) ?? []).filter(shown).sort(order);
-    const key = `task:${x.key}`;
+  // In a ledger with phases, `part` says which issues a milestone shows (`inside`), in what order,
+  // and which milestone an issue belongs to (`home`); a parent shown under another milestone than its
+  // own, as the heading of its issues there, gets a row key of its own.
+  const addTask = (x, depth, part = null) => {
+    const under = (kids.get(x.key) ?? []).filter((k) => shown(k) && (!part || part.inside.has(k.key))).sort(part ? part.order : order);
+    const key = !part || part.home(x) === part.id ? `task:${x.key}` : `task:${x.key}@${part.id}`;
     rows.push({ key, kind: "task", depth, task: x, stage: stage(x), faded: done(x), wait: waits.get(x.key) ?? null, foldable: under.length > 0, folded: folded.has(key) });
-    if (!folded.has(key)) for (const k of under) addTask(k, depth + 1);
+    if (!folded.has(key)) for (const k of under) addTask(k, depth + 1, part);
   };
-  const group = (key, kind, label, depth, roots) => {
-    rows.push({ key, kind, depth, label, foldable: true, folded: folded.has(key) });
-    if (!folded.has(key)) for (const x of [...roots].sort(order)) addTask(x, depth + 1);
+  // A milestone (ADR-0075 decision 15): the issues whose own phase, or else the nearest parent's, is
+  // this one, under the parents above them.
+  const group = (key, label, depth, l, part) => {
+    rows.push({ key, kind: "milestone", depth, label, foldable: true, folded: folded.has(key) });
+    if (folded.has(key)) return;
+    const roots = shownTasks.filter((x) => x.root === l.root && !parentOf(x) && part.inside.has(x.key));
+    for (const x of roots.sort(part.order)) addTask(x, depth + 1, part);
   };
+  // The phase an issue goes by: its own, or else the nearest parent's, over every issue (a filter
+  // doesn't move an issue to another milestone). A loop of parents ends the walk.
+  const phaseOf = memo((x) => {
+    for (let y = x, seen = new Set(); y && !seen.has(y.key); seen.add(y.key), y = y.parent == null ? null : everyKey.get(`${y.slug}/${y.parent}`)) {
+      if (String(y.phase ?? "") !== "") return String(y.phase);
+    }
+    return "";
+  });
   const projects = ledgers.map((l) => ({ l, roots: shownTasks.filter((x) => x.root === l.root && !parentOf(x) && shown(x)) }))
     .filter((p) => p.roots.length)
     .sort((a, b) => rank(a.roots) - rank(b.roots) || String(a.l.slug).localeCompare(String(b.l.slug)));
@@ -310,12 +329,26 @@ export function flowRows(ledgers, tasks, waits, { all = false, folded = new Set(
     }
     if (!l.phases.length) { for (const x of [...roots].sort(order)) addTask(x, depth); continue; }
     const ids = new Set(l.phases.map((p) => p.id));
+    const home = (x) => (ids.has(phaseOf(x)) ? phaseOf(x) : "");
+    // What a milestone shows: its issues, open or done next to or above an open one of the same
+    // milestone, and the parents above them.
+    const part = (id) => {
+      const openBelowIn = memoOf((x) => (kids.get(x.key) ?? []).some((k) => (!done(k) && home(k) === id) || openBelowIn(k)));
+      const shownIn = (x) => !done(x) || openBelowIn(x) || Boolean(parentOf(x) && openBelowIn(parentOf(x)));
+      const inside = new Set();
+      for (const x of shownTasks) {
+        if (x.root !== l.root || home(x) !== id || !shownIn(x)) continue;
+        for (let y = x; y && !inside.has(y.key); y = parentOf(y)) inside.add(y.key);
+      }
+      return { id, home, inside, order: orderOf((k) => inside.has(k.key)).order };
+    };
+    const hasRoot = (p) => shownTasks.some((x) => x.root === l.root && !parentOf(x) && p.inside.has(x.key));
     for (const p of l.phases) {
-      const inPhase = roots.filter((x) => String(x.phase ?? "") === p.id);
-      if (inPhase.length) group(`milestone:${l.slug}/${p.id}`, "milestone", p.title, depth, inPhase);
+      const inPhase = part(p.id);
+      if (hasRoot(inPhase)) group(`milestone:${l.slug}/${p.id}`, p.title, depth, l, inPhase);
     }
-    const none = roots.filter((x) => !ids.has(String(x.phase ?? "")));
-    if (none.length) group(`milestone:${l.slug}/`, "milestone", "No milestone", depth, none);
+    const none = part("");
+    if (hasRoot(none)) group(`milestone:${l.slug}/`, "No milestone", depth, l, none);
   }
   return rows;
 }
@@ -1008,9 +1041,9 @@ export default class KanbanBoard extends View {
       const x = r.task, c = r.faded ? t.dim : tone[x.status] ?? t.dim;
       return h_flex().flex_none().gap(6).items_center()
         .child(div().w((r.stage - 1) * STAGE_W).flex_none())
-        .child(div().id(`wb-bar-${x.key}`).w(STAGE_W - 8).h(18).flex_none().flex().items_center().px(6).rounded(5)
+        .child(div().id(`wb-bar-${r.key.slice(5)}`).w(STAGE_W - 8).h(18).flex_none().flex().items_center().px(6).rounded(5)
           .bg(alpha(c, "2e")).border(1).border_color(c).text_size(10.5).text_color(t.foreground).child(div().min_w(0).truncate().child(label(x.status))))
-        .when(Boolean(r.wait), (el) => el.child(div().id(`wb-wait-${x.key}`).flex_none().px(5).h(16).flex().items_center().rounded(4)
+        .when(Boolean(r.wait), (el) => el.child(div().id(`wb-wait-${r.key.slice(5)}`).flex_none().px(5).h(16).flex().items_center().rounded(4)
           .bg(QUIET.has(r.wait) ? t.raised : AMBER).text_size(10).font_semibold().text_color(QUIET.has(r.wait) ? t.muted : "#000000")
           .child(WAIT_LABEL[r.wait])))
         .when(Boolean(x.not_before) && !r.faded, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`from ${x.not_before}`)));
