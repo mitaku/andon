@@ -137,8 +137,9 @@ func (c *ctx) start(stdout, stderr io.Writer, dry, asJSON bool) error {
 
 	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）。
 	// repo の無い課題は作った worktree が無いので旗を付けず、kanban の git が cwd の issues/<id> から上へ探さないようにする。
-	// 探すと issues/<id> を含むセルの repo の branch と根を課題の branch・worktree に書き、読み手（見積もりの印・振り返りの
-	// セッションの持ち主・andon issue record の走る所）がセルの repo を課題の worktree と読む
+	// 探すと issues/<id> を含むセルの repo の branch と根を課題の branch・worktree に書き、読み手（見積もりの兆し・
+	// andon issue record の走る所・セッションを課題に数える cwd）がセルの repo を課題の worktree と読む。
+	// 担当が自分で打つ kanban start（直しを受けて doing に戻すとき）は今も書き、andon issue finish が消す
 	startArgs := []string{"start", id}
 	env := []string{"KANBAN_ROOT=" + c.l.Root, "HC_TERMINAL_ID=" + run.Address}
 	if p.Worktree != "" {
