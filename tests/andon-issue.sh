@@ -2252,6 +2252,26 @@ jq -e --arg id "$tmade" 'select(.id == $id and (.change | has("merge"))) | .chan
   || die "止まった直しの課題の merge を書いたのが t8 の auto でない: $(jq -c --arg id "$tmade" 'select(.id == $id)' kanban/log.jsonl)"
 kanban config set chief_of_staff=t5 >/dev/null
 ok 'start: 予約キーを書く前に止まったトリアージの直しの課題を、別の端末の Chief of Staff が起動すると、委譲に merge があれば merge=auto で埋める（ADR-0075 受け入れ条件 7）'
+# トリアージの apply が足す直しの課題の依頼書の Settings 欄は、andon issue create と同じに既定から変えた行に ★ を付けるので、
+# andon issue start --dry-run は欄を書き直さない（依頼書のまま渡す）
+tsrc=$(kanban add '印の直しの元' --repo github.com/example/app)
+printf '## オーナーに聞くこと\n- 印の直しの問い\n' | kanban report "$tsrc" >/dev/null
+kanban done "$tsrc" >/dev/null
+ttr=$(kanban add 'トリアージ: 印')
+mkdir -p "kanban/issues/$ttr/library"
+"$andon" triage collect --limit 1000 > "kanban/issues/$ttr/library/items.json"
+jq '{goal:"印",collected:"2026-11-20T00:00:00Z",items:[.items[]|select(.kind=="question" and .text=="- 印の直しの問い")
+  |{key,commit,decision:"fix",reason:"直す",issue:{title:"Delegated mark",repo:"github.com/example/app",profile:"claude",review:"on",brief:"# Delegated mark"}}]}' \
+  "kanban/issues/$ttr/library/items.json" > "kanban/issues/$ttr/library/decisions.json"
+HC_TERMINAL_ID=t5 "$andon" triage apply "$ttr" > "$tmp/out" 2>&1 || die "印の直しのトリアージを当てられない: $(cat "$tmp/out")"
+tmade=$(jq -r '.items[0].created_issue // empty' kanban/library/triage/*-"$ttr".json)
+[ -n "$tmade" ] && [ "$(field "$tmade" merge)" = auto ] && [ "$(field "$tmade" review)" = on ] || die "印の直しの課題が無いか、merge=auto・review=on でない: $tmade"
+grep -qx -- '- Merge: auto ★' "kanban/issues/$tmade/brief.md" && grep -qx -- '- Review: on ★' "kanban/issues/$tmade/brief.md" \
+  || die "直しの課題 $tmade の依頼書の Settings に ★ が無い: $(cat "kanban/issues/$tmade/brief.md")"
+HC_TERMINAL_ID=t5 "$andon" issue start "$tmade" --dry-run --json > "$tmp/dry" 2>"$tmp/err" || die "印の直しの課題の dry-run が落ちた: $(cat "$tmp/err")"
+jq -e --rawfile b "kanban/issues/$tmade/brief.md" '.brief == $b and ([.checks[] | select(.name == "copy") | .detail] == ["依頼書の ## Settings の写しは予約キーと合っている"])' "$tmp/dry" >/dev/null \
+  || die "start --dry-run がトリアージの直しの課題の欄を書き直す: $(jq -c '{brief, checks: [.checks[] | select(.name == "copy")]}' "$tmp/dry")"
+ok 'start: トリアージの apply が足した直しの課題の依頼書は、既定から変えた行に ★ があり、start --dry-run が欄を書き直さない'
 
 [ -z "$gh_open" ] || die "場面「$gh_open」が gh_restore で終わらないまま検査が終わった（偽の gh を初めの形に戻していない）"
 echo "all passed ($pass)"

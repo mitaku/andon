@@ -741,7 +741,7 @@ fma=$(fmtri 委譲のトリアージ "$(fmfix 委譲の直し)" "$fmper")
 step "tr-fix-merge: 委譲に merge があるセルの repo で、Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/fm" ANDON_WORKSPACE="$fmw" "$andon" triage apply "$fma"
 fmaf=$(fmmade "$fma" fix) fmao=$(fmmade "$fma" person)
 echo "  | 直しの課題 ${fmaf:-無し}: 最初の merge $(fmfirst "$fmaf")・依頼書 $(grep -s '^- Merge:' "$tmp/fm/kanban/issues/$fmaf/brief.md")。オーナーの課題 ${fmao:-無し}"
-[ -n "$fmaf" ] && [ "$(fmfirst "$fmaf")" = auto ] && grep -qx -- '- Merge: auto' "$tmp/fm/kanban/issues/$fmaf/brief.md" \
+[ -n "$fmaf" ] && [ "$(fmfirst "$fmaf")" = auto ] && grep -qx -- '- Merge: auto ★' "$tmp/fm/kanban/issues/$fmaf/brief.md" \
   && ok "tr-fix-merge: 委譲に merge があれば、直しの課題 $fmaf は最初の書き込みから merge=auto で、依頼書の Settings も auto" \
   || fail "tr-fix-merge: 委譲に merge があるのに、直しの課題の最初の merge か依頼書の Settings が auto でない"
 [ -n "$fmao" ] && fmk show "$fmao" --json | jq -e '.issue.who == "person" and (.issue | has("merge") | not)' >/dev/null \

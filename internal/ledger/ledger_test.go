@@ -263,6 +263,44 @@ func TestUnsettled(t *testing.T) {
 	}
 }
 
+// トリアージと振り返りの apply が書く写しは、andon issue create が見出しの無い依頼書に足す欄と同じで、andon issue start が書き直さない
+func TestSettingsCopyMatchesRewrite(t *testing.T) {
+	reviewers := []string{"codex-review", "claude-review"}
+	for _, c := range []struct {
+		name, profile string
+		keys          []string
+		want          string
+	}{
+		{"直しの課題の merge=auto に印", "claude", DefaultSettings("claude", "off", "auto", reviewers),
+			"## Settings\n- Review: off\n- Must fix: major\n- Merge: auto ★\n- Estimate: 中\n"},
+		{"review=on にも印を付け、規則の reviewer には付けない", "claude", DefaultSettings("claude", "on", "person", reviewers),
+			"## Settings\n- Review: on ★\n- Reviewer: codex-review\n- Must fix: major\n- Review rounds: 2\n- Merge: person\n- Estimate: 中\n"},
+		{"規則と違う reviewer に印", "claude", []string{"review=on", "reviewer=claude-review"},
+			"## Settings\n- Review: on ★\n- Reviewer: claude-review ★\n"},
+		{"プロファイルの無い振り返りの直す課題", "", DefaultSettings("", "off", "auto", nil),
+			"## Settings\n- Review: off\n- Must fix: major\n- Merge: auto ★\n- Estimate: 中\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := SettingsCopy(c.keys, c.profile, reviewers)
+			if got != c.want {
+				t.Errorf("SettingsCopy\n got %q\nwant %q", got, c.want)
+			}
+			issue := Issue{"profile": c.profile}
+			for _, kv := range c.keys {
+				k, v, _ := strings.Cut(kv, "=")
+				issue[k] = v
+			}
+			const head = "# タイトル\n完了条件: 押せる\n"
+			if created, _ := RewriteSettings(head, issue, nil, reviewers); created != head+"\n"+got {
+				t.Errorf("create の欄と違う\n got %q\nwant %q", head+"\n"+got, created)
+			}
+			if again, ch := RewriteSettings(head+"\n"+got, issue, nil, reviewers); ch {
+				t.Errorf("start が書き直す: %q", again)
+			}
+		})
+	}
+}
+
 func TestRewriteSettings(t *testing.T) {
 	const tail = "\n頼まれていない稀なケースのために設計しない。\n\n## 追記（2026-11-23）\n- Review: off のままにしない\n"
 	for _, c := range []struct {

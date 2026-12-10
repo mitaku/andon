@@ -33,9 +33,9 @@
   - 見るファイル: `internal/retro/apply.go`、`internal/retro/related.go`
   - 照らす条件 1: `internal/retro/related.go` の `relatedOf`。Andon の直しの paths に hook があれば、paths に無い約束の §9 とフックを登録する置き場を並べる
   - 照らす条件 2: `internal/retro/apply.go` の `planOf`。担当の課題の守ることに、並べた所を直してよいことと、直し方は担当が決めることを書く
-- `rt-fix-merge` Chief of Staff の端末の `andon retro apply` が足す直す課題（担当の課題）は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `Merge: auto` である。委譲が無いか、委譲が `merge` を `none` に絞っていれば、どちらも `person`（ADR-0075 決めたこと 7）。見る道: 検証の担当だけ。
+- `rt-fix-merge` Chief of Staff の端末の `andon retro apply` が足す直す課題（担当の課題）は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `andon issue create` と同じに既定から変えた印の付いた `Merge: auto ★` である。委譲が無いか、委譲が `merge` を `none` に絞っていれば、どちらも `person`（ADR-0075 決めたこと 7）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/apply.go`、`package/skills/chief-of-staff/playbooks/retro.md`
-  - 照らす条件 1: `internal/retro/apply.go` の `runApply`。委譲に merge があれば、直す課題の最初の merge の書き込みと依頼書の Settings が auto
+  - 照らす条件 1: `internal/retro/apply.go` の `runApply`。委譲に merge があれば、直す課題の最初の merge の書き込みと依頼書の Settings が auto（印 ★ つき）
   - 照らす条件 2: `internal/retro/apply.go` の `runApply`。委譲が無ければ、直す課題の最初の merge の書き込みと依頼書の Settings が person
   - 照らす条件 3: `internal/retro/apply.go` の `runApply`。オーナーの commit の委譲が merge を none に絞っていれば（委譲の置き場はあっても）、直す課題の最初の merge の書き込みと依頼書の Settings が person
 - `rt-pattern-rules` 当てたあと、本物の振り返りの担当が書いた `library/retro.json` の `effect` は、直したあとの姿（どの入力でどう落ちるか・何が起きなくなるか）だけで、どのファイルをどう変えるかを書かない。直し方の案は `risk` の側にある。hook や schema を直す先にしたパターンの `paths` には、約束の節（`docs/contract.md`）か、`andon retro apply --dry-run` の依頼書の「同じ決まりを写した所」が並ぶ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
