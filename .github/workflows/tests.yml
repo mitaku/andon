@@ -31,6 +31,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             # tests/verify-andon.sh の 3c（変更ごとの細かい機能の名指し）が比べる base
             echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"
+            # tests/verify-andon.sh は、その base から変えたものに関係する偽のセルの場面だけを回す（docs/image.md の「verify-andon.sh の場面」）。
+            # 全部の場面は main の push とタグの回が回す
+            echo "ANDON_VERIFY_CHANGED=1" >>"$GITHUB_ENV"
             # rename は元と先の両方を出す（image に入るものを外へ動かしても飛ばさない）
             git diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed"
             image=$(bash tests/lib/image-scope.sh <"$RUNNER_TEMP/changed")

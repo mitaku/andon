@@ -131,6 +131,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 - **並べる**: `tests/lib/run-tests.sh` が `tests/*.sh` を runner の CPU 数だけ並べて走らせる。出力は1本ごとに受けて、終わった順に1本ずつまとめて出す（混ざらない）。ただし `tests/image.sh` だけは溜めずに、1行ごとに「[tests/image.sh] 」を付けて流す（job が上限で打ち切られても、どこまで進んだかがログに残る）。tests の job の上限は45分。最後に1本ごとの秒の表を、ログと job の summary に出す。release の job も同じものを打つ。長い `tests/image.sh` と `tests/andon-dispatcher.sh` を先に起動する。`tests/schema.sh` は command の出力を schema に通すのに、写す側の検査（`andon-dispatcher.sh` など11本）が同じ回で写したものを読む。写す側が全部終わってから最後に起動し、回し直さない（[ADR-0032](adr/0032-shorten-time-to-merge.md) 決めたこと 2。前は自分の中で11本をもう一度走らせ、102〜220 秒かかっていた）。
 - **image に関係しない PR では `tests/image.sh` を飛ばす**（下の表）。
 - **文書だけの PR では、文書を読む検査だけを走らせる**（下の「文書だけの PR」）。go の job もこれに従う。
+- **PR では、`tests/verify-andon.sh` の偽のセルの場面を、変えたものに関係する分だけ回す**（下の「`verify-andon.sh` の場面」）。全部は main の push とタグの回が回す。
 
 **image の build の cache は使わない。** buildx の GitHub Actions cache（`type=gha`、`mode=max`）を試したが、Go だけを変えた PR で `tests/image.sh` が 224 秒から 307 秒に延びた。約 1 GiB の層を cache から取り込む時間と、docker-container の builder から docker へ渡す `--load`（約 70 秒）が、build で浮く時間を上回る。cache を持たないので、release の job が PR の書いたものを読む心配も無い。
 
@@ -182,12 +183,28 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 
 `verify-andon.sh` は「どれでも」の行に入るが、全部の回のほとんどは偽のセルで道を回す段で、安くはない。この段の場面は、`ANDON_VERIFY_JOBS` 本（既定はコンテナの CPU の数で、4 まで）の子のプロセスに分けて並べて回す。並べる前は、セルの全部の回が 25〜32 分かかった。CI の tests の job でも 12 分ほどかかり、いちばん長い検査だった。並べてからは、セルで 10 分ほどで終わる。いちばん長い場面より短くはならないので、本数を増やしても縮み方は頭打ちになる。並べずに回すときは `ANDON_VERIFY_JOBS=1` を渡す（場面の分け方と、場面を書くときの決まりは `.claude/skills/verify-andon/features/README.md`）。
 
+**`verify-andon.sh` の場面。** 2026-12-08 に数えた全部の回の中身は、偽のセルの場面（7）が子 4 本の和で約 3,300 秒、自分の確かめ（6）が親の1本で約 1,170 秒、ほかの段が合わせて約 100 秒だった（セルで子 4 本。CI の tests の job では 851〜1,010 秒で、job の大半を占めた）。7 の場面 53 個のうち、重い 7 個（偽の andon で道を何度も回す場面）が約 2,000 秒を占める。そこで、場面を回す時を分ける。
+
+- **PR の CI**（tests の job が `ANDON_VERIFY_CHANGED=1` を渡す）: 比べる base から変えたものに関係する場面だけを回す（`--only` と同じに選び、8 も名指した分だけ見る）。選ぶ場面は次のとおり。
+  - 細かい機能の見るファイルを変えたら、その細かい機能の名前が出る場面。
+  - 地図（`features/<機能>.md`）を変えたら、その機能の細かい機能。
+  - 道（`scripts/journeys/<機能>.sh`）を変えたら、その機能の細かい機能と、その道を呼ぶ場面。呼ぶ場面は、道の名前か、道の名前を本体に持つ 7 の関数の名前が出る場面である。
+  - 7 の場面を変えたら、変えた最初の場面から最後の場面まで。後ろの場面は前の場面で定義した関数と残した状態に頼るためで、最後に足した場面ならその場面だけになる。消した行に出る細かい機能も選ぶ。
+  - 選んだ場面に細かい機能の名前が出なければ全部を回す。7 の土台（最初の場面の前と最後の場面のあと。8 を含む）・道の共通の部品・道が読む `tests/lib/` の `andon.sh`・`isolate.sh`・`kanban.sh`・`go.mod`・`go.sum`・`mise.toml`・andon が埋め込むもの（`embed.go`・`schema/`・`init/`・`process/states/issue.yaml`）・`testdata/` を変えたときも全部を回す。
+  - どれにも当たらなければ 7 を回さない。自分の確かめ（5・6）は、`verify-andon.sh`・検証の skill・それが読む `tests/lib/` を変えたときだけ回す。
+
+  落ちても PR では見つからないのは、見るファイルに名指していない道の通り道（多くの道が通る共通のコードなど）と、地図が覆わないものを変えた場合である。それで落ちる場面は main の回で見つかる。Go のファイルを package と import で道に結ぶ `scripts/features.sh` で選ぶと、`internal/` のどのファイルでもほぼ全部の機能に当たり、PR の回が縮まないので使わない。
+- **main の push とタグ**: 全部を回す。
+- **手元**: `tests/run --changed` は今までどおり（文書と Go のテストだけなら地図の形だけ、ほかは全部）。範囲を絞って回すときは `ANDON_VERIFY_CHANGED=1` を渡す。比べる base は `ANDON_VERIFY_BASE` か `origin/main` との分かれ目。
+
+6 の写しの回（写しや名指しを変えてこの検査を打つ回、30 本ほど）は互いに独立なので、`ANDON_VERIFY_JOBS` 本ずつ裏で並べて回す。4b の自分の確かめは、base と中身が同じ地図のファイルを読まない（1 つのファイルだけを変えた写しで何十回も打つので、前は 1〜4 の時間のほとんどを占めた）。
+
 重い検査は、その検査が見る部分を変えたときだけ手元で回す（[ADR-0032](adr/0032-shorten-time-to-merge.md) 決めたこと 4）。コードを変えたら、重い検査を除く全部と、変えたパスを見る重い検査を走らせる。知らないパスでは、重い検査を含む全部を走らせる。
 
 | 変えたもの | 走らせる `tests/*.sh` |
 |---|---|
 | どれでも | `public.sh`・`public-selftest.sh`・`smoke.sh`・`ci.sh`・`words.sh`・`words-selftest.sh`・`agents-md.sh`・`verify-andon.sh`・`shell-and.sh`・`shell-sigpipe.sh`・`readme.sh`（安く全体を見るもの） |
-| `docs/`・root の人用の文書（`AGENTS.md`・`README.md` など）・Go のテストだけ | `verify-andon.sh` は地図の形だけを見る（`--shape` と同じ。数秒で終わる）。目次・機能の地図・見るファイルの名指し・手順が名指す command の実在は見て、偽のセルの道と当たる場合は回さない。地図の深い段はこれらを読まないので、main で通った結果と同じになる。`tests/run --changed` が、`verify-andon.sh` の比べる base（`ANDON_VERIFY_BASE` か `origin/main` との分かれ目）からの変えたものを `tests/lib/scope.sh --verify` で分けて決め、`ANDON_VERIFY_SHAPE=1` を渡す。`<base>` を狭めて渡しても、判定は狭めない。地図・道・見るファイル・コード・`tests/` が1つでも混ざれば全部を回す。CI は今までどおり全部を回す |
+| `docs/`・root の人用の文書（`AGENTS.md`・`README.md` など）・Go のテストだけ | `verify-andon.sh` は地図の形だけを見る（`--shape` と同じ。数秒で終わる）。目次・機能の地図・見るファイルの名指し・手順が名指す command の実在は見て、偽のセルの道と当たる場合は回さない。地図の深い段はこれらを読まないので、main で通った結果と同じになる。`tests/run --changed` が、`verify-andon.sh` の比べる base（`ANDON_VERIFY_BASE` か `origin/main` との分かれ目）からの変えたものを `tests/lib/scope.sh --verify` で分けて決め、`ANDON_VERIFY_SHAPE=1` を渡す。`<base>` を狭めて渡しても、判定は狭めない。地図・道・見るファイル・コード・`tests/` が1つでも混ざれば全部を回す。CI は、文書だけの PR では文書を読む検査だけを回し、ほかの PR では変えたものに関係する場面だけを回す（上の「`verify-andon.sh` の場面」） |
 | `docs/contract.md` | `schema.sh`・`package.sh` を足す（例を schema と、§4 の行を skill と突き合わせる） |
 | root の `REVIEW.md` | `package.sh` を足す（節 29 が項目の文と番号を、worker skill と検証の地図の目次に突き合わせる） |
 | `docs/ledger.md`・`tests/kanban/`・消した（動かした）`docs/` の文書 | `kanban.sh` を足す |

@@ -40,7 +40,10 @@
 #            誤りを戻した木の記録用。5・6 と 8 の自分の確かめは回さない）。7 の名指さない場面も、状態を書く行は走らせ（後の場面が前の場面の残した状態に
 #            頼るため）、道を回す呼び出しと判定だけを止める（scene）。ほかの細かい機能の当たる場合と照らす条件は見ないので、PR を出す前は付けずに全部を回す
 #   --skill: 6 の写しを見るときだけ。andon は tests/lib/andon.sh が用意し、写しの回にも渡す
-# 7 を並べる: 7 の場面は、この検査の時間のほとんどを占める（場面ごとに道を丸ごと回す）。付けずに回す回と --only の回は、7 を
+#   環境の ANDON_VERIFY_CHANGED=1（引数なしの回だけ。CI の PR の tests の job が渡す）: 比べる base（3c と同じ）から変えたものに関係する場面だけを
+#            回す（5 の前の scope_of。--only と同じに場面を選び、8 も名指した分だけ見る）。7 の土台・道の共通の部品などを変えたら全部、関係する場面が
+#            無ければ 7 と 8 の当たる場合を回さない。5・6 は、この検査・検証の skill・それが読む tests/lib/ を変えたときだけ回す。全部は main の回が回す
+# 7 を並べる:7 の場面は、この検査の時間のほとんどを占める（場面ごとに道を丸ごと回す）。付けずに回す回と --only の回は、7 を
 #   ANDON_VERIFY_JOBS 本（既定は tests/lib/cpus.sh の数で、4 まで。1 なら並べずにこのプロセスで回す）の子のプロセスに分けて、5・6 と並べて回す。
 #   子は自分の偽のセルで 7 を頭から通り、場面の頭（scene）で、まだどの子も取っていない場面だけを取って道を回す（取らない場面は --only の
 #   名指さない場面と同じに、状態を書く行だけを走らせる）。早く空いた子が次の場面を取るので、長い場面を回す子を待たずに先へ進む。
@@ -177,8 +180,19 @@ vstop() {
   for p in "${vpids[@]}"; do wait "$p" 2>/dev/null || true; done
   vpids=()
 }
-trap 'vstop; rm -rf "$tmp"' EXIT
+# s6stop: 6 の写しの回を裏で回している xargs（s6pid）を、回ごと止める（xargs は setsid で自分のグループを持つ）。親が 6 で止まったときに回を残さない
+s6pid=
+s6stop() {
+  if [ -z "$s6pid" ]; then return 0; fi
+  kill -TERM -- "-$s6pid" 2>/dev/null || kill -TERM "$s6pid" 2>/dev/null || true
+  wait "$s6pid" 2>/dev/null || true
+  s6pid=
+}
+trap 'vstop; s6stop; rm -rf "$tmp"' EXIT
 verify_base=${ANDON_VERIFY_BASE:-} # 3c の比べる base（tests/lib/andon.sh が環境を切り離す前に読む）
+# 変えたものに関係する場面だけを回すか（5 の前の scope_of の段）。6 の写しの回と 7 の子には渡さない（渡すと、名指した回し方の代わりに範囲を選び直す）
+verify_changed=${ANDON_VERIFY_CHANGED:-}
+unset ANDON_VERIFY_CHANGED
 . tests/lib/andon.sh
 . tests/lib/andon-refs.sh
 export ANDON_BIN=$andon # 6 の写しの回が焼き直さない
@@ -736,11 +750,14 @@ manual_names() {
 }
 # manual_gaps <今の地図の features> <base の地図の features>: base から変えた手作業の手順の箇条の、base の箇条に無い読む段のうち、
 #   当たる場合に登録した段の頭（rhead の「<細かい機能>|<頭>」）で始まらないものを「<細かい機能>|段|<段>」で、段の外の文に足した
-#   読む command を「<細かい機能>|文|<command>」で1行ずつ出す
+#   読む command を「<細かい機能>|文|<command>」で1行ずつ出す。
+#   base と中身が同じファイルは、どの箇条も base と同じ（下の nb = bb）なので読まない（4b の自分の確かめは 1 つのファイルだけを変えた写しで
+#   何十回も打つので、全部のファイルの細かい機能ごとに箇条を引き直すと、この検査の 1〜4 の時間のほとんどを占める）
 manual_gaps() {
   local f sn hh nb bb sp k hit
   for f in "$1"/*.md; do
     [ "${f##*/}" != README.md ] || continue
+    if cmp -s "$f" "$2/${f##*/}"; then continue; fi
     while IFS= read -r sn; do
       [ -n "$sn" ] || continue
       hh=$(hand_head "$f" "$sn")
@@ -767,6 +784,8 @@ manual_nobullet() {
   local f sn
   for f in "$1"/*.md; do
     [ "${f##*/}" != README.md ] || continue
+    # base と中身が同じファイルは、どの細かい機能の行も base と同じ（下の sub_line が等しい）なので読まない（manual_gaps と同じ）
+    if cmp -s "$f" "$2/${f##*/}"; then continue; fi
     while IFS= read -r sn; do
       if [ -z "$sn" ] || [ -n "$(bullet_of "$f" "$sn" "$(hand_head "$f" "$sn")")" ]; then continue; fi
       if [ "$(sub_line "$f" "$sn")" != "$(sub_line "$2/${f##*/}" "$sn")" ]; then echo "$sn|${f##*/}"; fi
@@ -1161,9 +1180,158 @@ r=$(manual_nobullet "$tmp/mg/now" "$tmp/mg/base" | paste -sd' ' -)
 [ -z "$miss" ] || die "4b の自分の確かめ: base から変えた手作業の手順の読む段の拾い方:$miss"
 ok "verify-andon: 手作業の手順の読む段 $rs_cases 件は、値を出所でない所にだけ置いた入力で動いたの形を出さず（崩した写しは落ちる）、base から変えた読む段は当たる場合を持ち、説明の行で動いたと決める文が無い"
 
+# 変えたものに関係する場面だけを回す回（環境の ANDON_VERIFY_CHANGED=1。CI の PR の tests の job が渡す。main の push とタグの回は渡さず、全部を回す）。
+#   比べる base（3c と同じ）から今の木までに変えたものから、7 で回す細かい機能（--only と同じに、名前が出る場面だけを回し、8 を名指した分だけ見る）と、
+#   5・6（この検査と地図の自分の確かめ）を回すかを決める（scope_of）。1〜4 はいつも回す。全部を回すのは、全部の場面に効くものを変えたときだけ。
+#   引数（--only・--shape・--skill）を渡した回と、比べる base の無い回は、この環境を見ない
+selfcheck=false # 5・6 を回すか
+if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then selfcheck=true; fi
+# scope_of <repo> <skill（repo からの相対）> <base>: base から今の木（commit していない変更と未追跡のファイルも数える）までに変えたものを読み、
+#   「all <理由>」（全部の場面を回す）・「name <細かい機能>」（その名前が出る場面を回す）・「self」（5・6 を回す）を1行ずつ出す。読み方:
+#   - 全部: tests/verify-andon.sh の 7 の土台（7 の頭から最初の場面の前までと、最後の場面のあとから終わりまで。8 を含む。注釈の行も数える）・
+#     道の共通の部品（scripts/ の下の journeys/ でないもの）・道とこの検査が読む tests/lib/ の andon.sh・isolate.sh・kanban.sh・go.mod・go.sum・mise.toml・
+#     andon が埋め込むのに見るファイルに名指さないもの（embed.go・schema/・init/・process/states/issue.yaml）・道や場面が読む testdata/
+#   - tests/verify-andon.sh の 7 の場面の中: 変えた最初の場面から最後の場面まで（後ろの場面は、前の場面で定義した関数と残した状態に頼る）。
+#     消しただけの所は、すぐ上とすぐ下の行の場面。消した行（書き換えた行の元の側）に出る細かい機能の名前も足す（場面から消えた判定の 8 を見る）
+#   - 道（scripts/journeys/<機能>.sh）: その機能の細かい機能と、その道を呼ぶ場面（場面の中に <機能> の語か、<機能> の語を本体に持つ場面の関数の名前が出る）
+#   - 地図（features/<機能>.md）: その機能の細かい機能
+#   - 細かい機能の見るファイルに入るファイル（3b の inpart で読む）: その細かい機能
+#   - 選んだ場面は、場面に出る細かい機能の名前で回す（名前の出ない場面を選んだら全部）
+#   - ほか（文書・ほかの検査・地図が覆わないもの）: 何も回さない。見るファイルに名指していない道の通り道（多くの道が通る共通のコードなど）と
+#     地図が覆わないものの変更で落ちる場面は、main の全部の回で見つかる
+#   5・6 は、tests/verify-andon.sh・検証の skill の置き場・tests/lib/ の andon.sh・isolate.sh・kanban.sh・andon-refs.sh・cpus.sh を変えたときだけ回す
+#   git が読めなければ落ちる（読めないまま何も回さない回にしない）
+scope_of() {
+  local repo=$1 sk=$2 b=$3 pairs changed hunks p e f lines first last s7 s8 tdbg c d x k kmin toks journeys names
+  local -a scl=() sel=()
+  changed=$(git -C "$repo" -c core.quotepath=off diff --no-color --no-ext-diff --name-only --no-renames "$b" --) || die "変えたものを $b から読めない（$repo）"
+  p=$(git -C "$repo" -c core.quotepath=off ls-files -o --exclude-standard) || die "未追跡のファイルを読めない（$repo）"
+  changed=$(printf '%s\n%s\n' "$changed" "$p" | LC_ALL=C sort -u)
+  pairs=$(for f in "$repo/$sk"/features/*.md; do [ "${f##*/}" = README.md ] || see_pairs <"$f"; done)
+  [ -n "$pairs" ] || die "$repo/$sk の地図から見るファイルが読めない（変えたものに関係する場面を選べない）"
+  # feat_subs <機能>: 地図のその機能の細かい機能を「name <名前>」で出す（地図のファイルが無ければ何も出さない）
+  feat_subs() { [ -f "$repo/$sk/features/$1.md" ] || return 0; sed -n '/^## 細かい機能$/,/^## /p' "$repo/$sk/features/$1.md" | sed -n 's/^- `\([^`]*\)`.*/name \1/p'; }
+  journeys=
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case $p in
+      tests/verify-andon.sh) echo self ;;
+      tests/lib/andon.sh | tests/lib/isolate.sh | tests/lib/kanban.sh) echo self; echo "all $p" ;;
+      tests/lib/andon-refs.sh | tests/lib/cpus.sh) echo self ;;
+      go.mod | go.sum | mise.toml | embed.go | schema/* | init/* | process/states/issue.yaml | */testdata/*) echo "all $p" ;;
+      "$sk"/scripts/journeys/*.sh) echo self; feat_subs "$(basename "$p" .sh)"; journeys+=" $(basename "$p" .sh)" ;;
+      "$sk"/features/README.md) echo self ;;
+      "$sk"/features/*.md)
+        echo self; feat_subs "$(basename "$p" .md)"
+        # 地図を消した機能は名前を引けないので、その機能の道を呼ぶ場面で選ぶ（道を変えたときと同じ）
+        if [ ! -f "$repo/$p" ]; then journeys+=" $(basename "$p" .md)"; fi ;;
+      "$sk"/scripts/*) echo self; echo "all $p" ;;
+      "$sk"/*) echo self ;;
+      *)
+        while IFS=$'\t' read -r k e; do
+          if [ -n "$e" ] && inpart "$e" "$p"; then echo "name $k"; fi
+        done <<<"$pairs" ;;
+    esac
+  done <<<"$changed"
+  f=$repo/tests/verify-andon.sh
+  if [ ! -f "$f" ]; then
+    if [ -n "$journeys" ] || grep -qx 'tests/verify-andon.sh' <<<"$changed"; then echo "all tests/verify-andon.sh が無い（7 の場面を読めない）"; fi
+    return 0
+  fi
+  # 7 の頭（s7）・場面の頭（scl）・7 の終わりの trap - DEBUG（tdbg）の行の番号
+  read -r s7 s8 tdbg < <(awk '/^# 7\. / && !a { a = NR } /^# 8\. / && !b { b = NR } a && !b && /^  trap - DEBUG$/ { t = NR } END { print a + 0, b + 0, t + 0 }' "$f")
+  mapfile -t scl < <(awk -v a="$s7" -v t="$tdbg" 'NR > a && NR < t && /^  scene$/ { print NR }' "$f")
+  if [ "$s7" = 0 ] || [ "$s8" = 0 ] || [ "$tdbg" = 0 ] || [ "${#scl[@]}" = 0 ]; then echo "all tests/verify-andon.sh（7 の場面の区切りが読めない）"; return 0; fi
+  names=$(names_of "$repo/$sk")
+  # scene_text <k>: k 番目（0 から）の場面の行
+  scene_text() { local l; if [ $(($1 + 1)) -lt "${#scl[@]}" ]; then l=$((scl[$1 + 1] - 1)); else l=$((tdbg - 1)); fi; sed -n "${scl[$1]},${l}p" "$f"; }
+  if grep -qx 'tests/verify-andon.sh' <<<"$changed"; then
+    hunks=$(git -C "$repo" diff --no-color --no-ext-diff -U0 --no-renames "$b" -- tests/verify-andon.sh) || die "tests/verify-andon.sh の変えた所を $b から読めない（$repo）"
+    kmin=
+    # 変えた所（diff の塊）ごとに、今の木の行の範囲（+c,d。d が 0 なら消しただけで、c はすぐ上の行）
+    while read -r c d; do
+      if [ "$d" = 0 ]; then first=$c last=$((c + 1)); else first=$c last=$((c + d - 1)); fi
+      for ((x = first; x <= last; x++)); do
+        if [ "$x" -lt "$s7" ]; then continue; fi
+        if [ "$x" -lt "${scl[0]}" ] || [ "$x" -ge "$tdbg" ]; then echo "all tests/verify-andon.sh の 7 の土台か 8（$x 行）"; return 0; fi
+        for ((k = ${#scl[@]} - 1; k >= 0; k--)); do
+          if [ "$x" -ge "${scl[k]}" ]; then
+            if [ -z "$kmin" ] || [ "$k" -lt "$kmin" ]; then kmin=$k; fi
+            break
+          fi
+        done
+      done
+    done < <(sed -nE 's/^@@ -[0-9]+(,[0-9]+)? \+([0-9]+)(,([0-9]+))? @@.*/\2 \4/p' <<<"$hunks" | awk '{ print $1, ($2 == "" ? 1 : $2) }')
+    if [ -n "$kmin" ]; then for ((k = kmin; k < ${#scl[@]}; k++)); do sel+=("$k"); done; fi
+    # 消した行のうち、base の木で 7 の場面の中（最初の場面の頭から trap - DEBUG の前まで）にあった行に出る細かい機能の名前
+    #   （base に無いファイルなら消した行は無い。ほかの段で消した行の名前は選ばない）
+    if git -C "$repo" cat-file -e "$b:tests/verify-andon.sh" 2>/dev/null; then
+      p=$(git -C "$repo" show "$b:tests/verify-andon.sh") || die "tests/verify-andon.sh を $b から読めない（$repo）"
+      read -r first last < <(awk '/^# 7\. / && !a { a = NR } /^# 8\. / && !b { b = NR } a && !b && !s && /^  scene$/ { s = NR } a && !b && /^  trap - DEBUG$/ { t = NR } END { print s + 0, t + 0 }' <<<"$p")
+      if [ "$first" = 0 ] || [ "$last" = 0 ]; then echo "all tests/verify-andon.sh（$b の木の 7 の場面の区切りが読めない）"; return 0; fi
+      # 塊の頭（@@ -a,b …）で base の行の番号を a に置き、- の行ごとに進める（頭より前のファイルの見出しの行は番号 0 で、範囲に入らない）
+      awk -v s="$first" -v t="$last" '/^@@ / { split($2, h, ","); n = substr(h[1], 2) + 0; next } /^-/ { if (n >= s && n < t) print substr($0, 2); n++ }' <<<"$hunks" \
+        | words_in | { grep -xF -f <(printf '%s\n' "$names") || true; } | LC_ALL=C sort -u | sed 's/^/name /'
+    fi
+  fi
+  if [ -n "$journeys" ]; then
+    # 道を呼ぶ語: 道の名前と、その語を本体に持つ 7 の関数の名前（関数を呼ぶ関数も、語が増えなくなるまでたどる）。
+    #   関数は 7 の土台と場面の中のもの。本体は、定義の行（字下げ 2 の「名前() {」）から、字下げ 2 の「}」・次の定義・次の場面の頭までと広めに読む
+    #   （広く読むほど多く選ぶ）
+    toks=$journeys
+    for ((x = 0; x < 8; x++)); do
+      p=$(sed -n "${s7},$((tdbg - 1))p" "$f" | awk -v toks="$toks" '
+        BEGIN { n = split(toks, t, " "); for (i = 1; i <= n; i++) re = re (re == "" ? "" : "|") t[i]; re = "(^|[^A-Za-z0-9_-])(" re ")([^A-Za-z0-9_-]|$)" }
+        /^  [a-z_][a-z0-9_]*\(\) *\{/ { if (fn != "" && hit) print fn; fn = $0; sub(/^  /, "", fn); sub(/\(.*/, "", fn); hit = 0; body = $0; sub(/^[^{]*\{/, "", body); if (body ~ re) hit = 1; next }
+        /^  }/ || /^  scene$/ { if (fn != "" && hit) print fn; fn = ""; next }
+        fn != "" && $0 ~ re { hit = 1 }
+        END { if (fn != "" && hit) print fn }' | LC_ALL=C sort -u | paste -sd' ' -)
+      p=$(tr ' ' '\n' <<<"$toks $p" | grep . | LC_ALL=C sort -u | paste -sd' ' -)
+      if [ "$p" = "$(tr ' ' '\n' <<<"$toks" | grep . | LC_ALL=C sort -u | paste -sd' ' -)" ]; then break; fi
+      toks=$p
+    done
+    for ((k = 0; k < ${#scl[@]}; k++)); do
+      if scene_text "$k" | awk -v toks="$toks" 'BEGIN { n = split(toks, t, " "); for (i = 1; i <= n; i++) re = re (re == "" ? "" : "|") t[i]; re = "(^|[^A-Za-z0-9_-])(" re ")([^A-Za-z0-9_-]|$)" } $0 ~ re { f = 1; exit } END { exit !f }'; then sel+=("$k"); fi
+    done
+  fi
+  for k in $(printf '%s\n' "${sel[@]}" | grep . | sort -nu || true); do
+    lines=$(scene_text "$k" | words_in | grep -xF -f <(printf '%s\n' "$names") | LC_ALL=C sort -u || true)
+    if [ -z "$lines" ]; then echo "all tests/verify-andon.sh の 7 の $((k + 1)) 番目の場面（${scl[k]} 行。細かい機能の名前が出ない）"; return 0; fi
+    sed 's/^/name /' <<<"$lines"
+  done
+}
+# scope_apply <scope_of の出力> <base>: 選んだ範囲を回し方に当てる（only・deep・selfcheck を書き換え、理由の行を出す）。
+#   all の行があれば何も変えない（全部を回す）。名前があれば --only と同じ only にする。名前が無ければ 7 と 8 の当たる場合を回さない（deep=false）。
+#   self の行が無ければ 5・6 を回さない
+scope_apply() {
+  local why
+  why=$(sed -n 's/^all //p' <<<"$1" | sed -n 1p)
+  if [ -n "$why" ]; then
+    echo "skip verify-andon: 変えたものに関係する場面だけを回す回だが、全部の場面に効くもの（$why）を変えたので全部を回す"
+    return 0
+  fi
+  if ! grep -qx self <<<"$1"; then selfcheck=false; fi
+  only=$(sed -n 's/^name //p' <<<"$1" | LC_ALL=C sort -u)
+  if [ -z "$only" ]; then
+    deep=false
+    echo "skip verify-andon: 変えたものに関係する場面が無い（${2:0:12} から変えたものは、道・地図・7 の場面・細かい機能の見るファイルに当たらない）。7 と 8 の当たる場合は回さない。全部は main の回が回す"
+  else
+    echo "skip verify-andon: 変えたものに関係する場面だけを回す（${2:0:12} から変えたものが当たる細かい機能 $(grep -c . <<<"$only") 件: $(paste -sd' ' - <<<"$only")）。全部は main の回が回す"
+  fi
+  if [ "$selfcheck" = false ]; then echo "skip verify-andon: 5・6 の自分の確かめ（この検査と検証の skill と、それが読む tests/lib/ を変えていない）"; fi
+}
+if [ "${verify_changed:-}" = 1 ] && [ "$selfcheck" = true ] && [ "$only_given" = false ]; then
+  if [ -z "${base:-}" ]; then
+    echo "skip verify-andon: 変えたものに関係する場面だけを回す回だが、比べる base が無いので全部を回す"
+  else
+    scope=$(scope_of "$root" "$skill" "$base") || die "変えたものに関係する場面を選べない（上の行）"
+    scope_apply "$scope" "$base"
+  fi
+fi
+
 # 5. features.sh: 当たる範囲・当たらない範囲（文書・Go のテストだけ）。drive.sh は知らない機能を 2 で断る
-# 5〜7 は --shape のとき回さない（地図の形だけを見る回は、偽のセルの道を待たない）。5・6 は --only のときも回さない
-if [ "$self" = true ] && [ "$deep" = true ]; then
+# 5〜7 は --shape のとき回さない（地図の形だけを見る回は、偽のセルの道を待たない）。5・6 は --only のときも回さない（selfcheck）
+if [ "$self" = true ] && { [ "$deep" = true ] || [ "$selfcheck" = true ]; }; then
   # 5 の試しの repo と 7 の偽のセルの repo の commit の書き手
   export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 fi
@@ -1183,7 +1351,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$vshard" ] && [ "$vjobs" -g
     vpids+=("$!")
   done
 fi
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then
+if [ "$selfcheck" = true ]; then
   repo=$tmp/repo
   git init -q "$repo"
   put() { mkdir -p "$repo/$(dirname "$1")" && echo "$2" >"$repo/$1" && git -C "$repo" add -A && git -C "$repo" commit -qm "$1" && git -C "$repo" rev-parse HEAD; }
@@ -1291,7 +1459,7 @@ fi
 # 5b. features.sh は Go のファイルを package の単位で読む。地図の行から共通の部品（ledger・spawn・delegate）や同じ package の
 #     呼び出し元（merge.go・settle.go）が漏れても、地図が名指す package と同じ package か、それが repo の中で推移的に import する
 #     package の差分なら、その機能を出す。地図の写しから過去に漏れた行を消し、go.mod と import を持つ試しの repo で確かめる
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then
+if [ "$selfcheck" = true ]; then
   mrepo=$tmp/mod
   git init -q "$mrepo"
   mput() { mkdir -p "$mrepo/$(dirname "$1")" && printf '%s\n' "$2" >"$mrepo/$1" && git -C "$mrepo" add -A && git -C "$mrepo" commit -qm "$1" && git -C "$mrepo" rev-parse HEAD; }
@@ -1346,8 +1514,43 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
 fi
 
 # 6. 自分の確かめ: 写しを壊すと落ちる（上の確かめが何も見ていないことを避ける）
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ]; then
-  broke() { local want=$1 rc=0 err; shift; err=$(bash "$0" --skill "$@" 2>&1 >/dev/null) || rc=$?; [ "$rc" = 1 ] && grep -qF -- "$want" <<<"$err" || die "壊した写しで落ちない（want: $want, rc $rc）: $err"; }
+#   写しや名指しを変えてこの検査を打つ回（s6job）は互いに独立なので、先に全部を積み、vjobs 本ずつ裏で並べて回す（s6go。7 の子と同じ数）。
+#   裏で回す間に repo の写しの回（順に commit を積むので並べない）を回し、全部が終わるのを待ってから（s6wait）、積んだ順に結果を確かめる。
+#   回ごとに確かめる中身は並べる前と同じ（出力の受け方も、標準エラーだけ〈err〉か両方〈all〉かを回ごとに $(…) と同じにする）
+if [ "$selfcheck" = true ]; then
+  s6=$tmp/s6
+  mkdir -p "$s6" && : >"$s6/list" || die "6 の写しの回の置き場を作れない"
+  # s6job <名前> <err|all> <command…>: 回を1つ積む。打つ所は repo の根で、標準入力は閉じる。出力は回の名前の .out、終了コードは .rc に置く
+  s6job() {
+    local n=$1 how=$2; shift 2
+    { printf 'cd %q || exit 99\n' "$root"; printf '%q ' "$@"; if [ "$how" = err ]; then echo '2>&1 >/dev/null'; else echo '2>&1'; fi; } >"$s6/$n.sh" \
+      && echo "$n" >>"$s6/list" || die "6 の写しの回 $n を積めない"
+  }
+  # s6res <名前>: 回の終了コードを $rc に、出力を $out に読む（回らなかったら止まる）
+  s6res() {
+    rc=$(cat "$s6/$1.rc" 2>/dev/null) && [ -n "$rc" ] || die "6 の写しの回 $1 の終了コードが無い（回らなかった）: $(cat "$s6/$1.out" 2>/dev/null || true)"
+    out=$(cat "$s6/$1.out")
+  }
+  # broke <want> <写し>: 写しを --skill で打つ回を積み、確かめを s6broke に控える（落ちることと want の行は s6wait のあとで見る）
+  s6broke=()
+  broke() { local want=$1; shift; s6job "broke-$((${#s6broke[@]} + 1))" err bash "$0" --skill "$@"; s6broke+=("$want"); }
+  # 重い回（7 を回す --only）を先に積む（xargs は積んだ順に取るので、長い回を後ろに残さない）。確かめは下の s6wait のあと
+  # --only は、7 のうち名指した細かい機能の名前が出る場面だけで道を回し、5 とほかの場面の ok を出さず、8 を名指した分だけ見る。
+  # 照らす条件の表を持つ dn-corrections（2 行）も名指し、表の行を名指した分に絞ることも見る。
+  # 内側の回は 7 を 2 本の子に分けて回す（外側の子と並べて走るので、本数を絞る。分けて回す道を --only でも通す）
+  s6job only2 all env ANDON_VERIFY_JOBS=2 bash "$0" --only gt-answer,dn-corrections
+  # 7 を並べる道: 並べない回（ANDON_VERIFY_JOBS=1）は子を起動せず、このプロセスで同じ場面を回す。子が場面で落ちたら、親はほかの場面を
+  #   回し終えてから、落ちた場面の FAIL の行と落ちた子を出して 1 で落ちる（子の落ちを呑まない）。試しに落とすのは gt-answer が出る最初の場面で、
+  #   その次の場面（gt-answer が出る2つ目）の ok は別の子が回して出す。ANDON_VERIFY_JOBS が数でなければ使い方の誤り 2 で断る
+  vfail=$(awk '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ k++ } s && k && /gt-answer/{ print k; exit }' "$0")
+  [ -n "$vfail" ] || die "7 の gt-answer の場面の番号が読めない（子の落ちの確かめが何も見ない）"
+  s6job onlyfail all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_FAIL_SCENE="$vfail" bash "$0" --only gt-answer
+  s6job only1 all env ANDON_VERIFY_JOBS=1 bash "$0" --only gt-answer
+  s6job jobsx all env ANDON_VERIFY_JOBS=x bash "$0" --only gt-answer
+  s6job nosuch all bash "$0" --only gt-answer,gt-nosuch
+  s6job comma all bash "$0" --only ,
+  # --shape は本物の地図でも 5〜7 を回さずに終わる（確かめは下）
+  s6job shape all bash "$0" --shape
   cp -r "$skill" "$tmp/a" && rm "$tmp/a/features/gate.md"
   broke '目次の表と features/*.md が食い違う' "$tmp/a"
   cp -r "$skill" "$tmp/b" && printf '\n`andon no-such-command`\n' >>"$tmp/b/SKILL.md"
@@ -1403,25 +1606,13 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   #   件数は、終わりの件数の行が FAIL の行（件数の行を除く）の数と同じか（本物の地図に誤りがあると写しにも写るので、2 と決め打ちしない）
   cp -r "$skill" "$tmp/o" && sed -i '/^- `gt-record` /s/見る道: 検証の担当だけ。$/見る道: 誰か。/' "$tmp/o/features/gate.md" && printf '\n`tests/no-such.sh`\n' >>"$tmp/o/SKILL.md"
   grep -qF '見る道: 誰か。' "$tmp/o/features/gate.md" || die "写し o の見る道を崩せない（自分の確かめが何も見ない）"
-  rc=0; err=$(bash "$0" --skill "$tmp/o" 2>&1 >/dev/null) || rc=$?
-  nf=$(grep -c '^FAIL verify-andon: ' <<<"$err" || true)
-  [ "$rc" = 1 ] && grep -qF 'features/gate.md の細かい機能に、見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$err" \
-    && grep -qF '手順が名指す tests/no-such.sh が repo に無い' <<<"$err" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$err" \
-    || die "別々の段の誤りを2つ入れた写しで、2つとも並べて件数つきで落ちない（rc $rc）: $err"
+  s6job o err bash "$0" --skill "$tmp/o"
   cp -r "$tmp/o" "$tmp/p" && sed -i 's/`internal\/ledger\/worked\.go` の `EstimateMinutes`。/`internal\/ledger\/worked.go` の `EstimateMinutez`。/' "$tmp/p/features/measure.md"
   grep -qF '`EstimateMinutez`' "$tmp/p/features/measure.md" || die "写し p の照らす条件の出所を崩せない（自分の確かめが何も見ない）"
-  rc=0; out=$(bash "$0" --shape --skill "$tmp/p" 2>&1) || rc=$?
-  nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
-  [ "$rc" = 1 ] && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
-    && grep -qF '見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
-    && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" || die "--shape の写しで、照らす条件の表の崩れとほかの段の誤りを並べて落ちない（rc $rc）: $out"
-  # 写し p の回は写し（--skill）なので、落ちたら直す決まりの置き場と --shape の案内を出し、--skill と一緒に使えない --only の案内は出さない
-  # （--only の行が出る場合は、下の repo の写しの回が確かめる）
-  [ "$rc" = 1 ] && grep -qF 'next verify-andon: 直す決まりは '"$tmp/p"'/SKILL.md の 6 と' <<<"$out" \
-    && grep -qF 'next verify-andon: 直す途中は bash tests/verify-andon.sh --shape で' <<<"$out" \
-    && ! grep -qF 'next verify-andon: 落ちた細かい機能は' <<<"$out" || die "写し p の --shape が、落ちたあとに直す決まりの置き場と --shape の案内を出さないか、--only の案内を出す（rc $rc）: $out"
+  s6job p all bash "$0" --shape --skill "$tmp/p"
   # 読む一覧そのものが空になる地図の誤り（「地図が覆わないもの」の行・目次の表の行・手順の drive.sh の名指しを全部消す）でも止まらず、
-  # 後ろの段の照らす条件の表の崩れまで並べる
+  # 後ろの段の照らす条件の表の崩れまで並べる（確かめは下）
+  s6q=()
   for cut in 'outside@@/^## 地図が覆わないもの$/,/^## /{/^- `/d}@@features/README.md@@目次の「地図が覆わないもの」に置き場の行が読めない' \
     'table@@/^| [^|]* | \[[a-z0-9-]*\.md\](\.\/[a-z0-9-]*\.md)/d@@features/README.md@@目次の表に機能の行が無い' \
     'drive@@s/scripts\/drive\.sh/scripts\/drv.sh/g@@SKILL.md features/*.md@@手順が drive.sh を名指す所が 0 件しか読めない'; do
@@ -1429,12 +1620,13 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
     cp -r "$skill" "$tmp/q-$q" && (cd "$tmp/q-$q" && sed -i "$ex" $at) || die "写し q-$q を崩せない"
     ! cmp -s <(cd "$skill" && cat $at) <(cd "$tmp/q-$q" && cat $at) || die "写し q-$q の $at を崩せない（自分の確かめが何も見ない）"
     sed -i 's/`internal\/ledger\/worked\.go` の `EstimateMinutes`。/`internal\/ledger\/worked.go` の `EstimateMinutez`。/' "$tmp/q-$q/features/measure.md"
-    rc=0; out=$(bash "$0" --shape --skill "$tmp/q-$q" 2>&1) || rc=$?
-    nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
-    [ "$rc" = 1 ] && grep -qF "$want" <<<"$out" && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
-      && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
-      || die "写し q-$q（$want）で止まり、照らす条件の表の崩れまで並べない（rc $rc）: $out"
+    s6job "q-$q" all bash "$0" --shape --skill "$tmp/q-$q"
+    s6q+=("$q@$want")
   done
+  # 積んだ回を裏で回す。setsid で回ごとのグループを持たせ、止まるとき（s6stop）にグループごと止める
+  s6sid=(); if command -v setsid >/dev/null; then s6sid=(setsid); fi
+  "${s6sid[@]}" xargs -P "$vjobs" -I{} bash -c 'rc=0; bash "$1/$2.sh" </dev/null >"$1/$2.out" 2>&1 || rc=$?; echo "$rc" >"$1/$2.rc"' _ "$s6" {} <"$s6/list" &
+  s6pid=$!
   # --shape は、道を変えた細かい機能の控えと照らす条件の表を、7 を回さずに見る。repo の写し（tracked と未追跡のファイル）を一時の git に置き、
   # 前からの細かい機能 bt-managed を控えに残したまま道の行を変え、照らす条件の表を消した commit（地図の誤りで tests/run が落ちてから決まりを
   # 知った出来事の形）で、名前つきで落ち、直す決まりの置き場と --only bt-managed の案内を出す。控えから外して表を戻した commit では落ちない。
@@ -1470,11 +1662,157 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   rc=0; out=$(ANDON_VERIFY_BASE=$rvbase ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" --shape 2>&1) || rc=$?
   grep -qF '道を変えた細かい機能 1 件は、控えに残らず、照らす条件の表を持つ' <<<"$out" && ! grep -qF 'bt-managed: 道' <<<"$out" \
     && ! grep -qE -- '--only ([a-z0-9-]+,)*bt-managed[, ]' <<<"$out" || die "控えから外して表を戻した repo の写しで、--shape が道を変えた bt-managed を通さない（rc $rc）: $out"
+  # 変えたものに関係する場面だけを回す回の選び方（scope_of）: repo の写しの今の木を1か所ずつ変え、選ぶ細かい機能・全部を回す理由・5・6 を見る。
+  #   変えた所は毎回戻す（commit していない変更と未追跡のファイルを数えることも見る）
+  rvhead=$(rvgit rev-parse HEAD)
+  # sc_try <変える command…>: 写しの今の木を変えて scope_of を打ち、結果を $sc に置き、今の木を戻す
+  sc_try() {
+    (cd "$rv" && "$@") || die "repo の写しの今の木を変えられない: $*"
+    sc=$(scope_of "$rv" "$skill" "$rvhead") || die "repo の写しで scope_of が落ちた（$*）"
+    rvgit checkout -q -- . && rvgit clean -qfd || die "repo の写しの今の木を戻せない"
+  }
+  # sc_names: $sc の細かい機能の名前を空白でつないで出す
+  sc_names() { sed -n 's/^name //p' <<<"$sc" | LC_ALL=C sort -u | paste -sd' ' -; }
+  # 最後の場面の頭（scl）と、その1つ前の場面の頭（scm）。sc_from <行>: その行から 7 の終わり（trap - DEBUG）までに出る細かい機能の名前
+  read -r scm scl < <(awk '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ m = l; l = NR } END { print m + 0, l + 0 }' "$rv/tests/verify-andon.sh")
+  [ "$scm" -gt 0 ] && [ "$scl" -gt "$scm" ] || die "repo の写しの 7 で最後の2つの場面の頭が読めない（scope_of の確かめが何も見ない）"
+  sc_from() { awk -v s="$1" 'NR > s && /^  trap - DEBUG$/ { exit } NR >= s' "$rv/tests/verify-andon.sh" | words_in | { grep -xF -f <(names_of "$skill") || true; } | LC_ALL=C sort -u | paste -sd' ' -; }
+  sce=$(sc_from "$scl") scem=$(sc_from "$scm")
+  scmo=$(awk -v s="$scm" -v e="$scl" 'NR >= s && NR < e' "$rv/tests/verify-andon.sh" | words_in | { grep -xF -f <(names_of "$skill") || true; } | LC_ALL=C sort -u | paste -sd' ' -)
+  # 最後の場面にだけ出る名前があること（前の場面を変えたときに後ろの場面まで選ぶかの確かめが、前の場面だけを選ぶ誤りを見分けるため）
+  [ -n "$sce" ] && [ -n "$scmo" ] && [ "$scem" != "$scmo" ] || die "repo の写しの最後の2つの場面の名前が読めない、か最後の場面にだけ出る名前が無い（scope_of の確かめが何も見ない）: $scmo / $sce"
+  # 最後の場面に出る名前 1 つ（scz）を、その場面から全部消す（消した行の名前を選ぶかの確かめ）。前の場面には出ない名前を選ぶ
+  scz=$(comm -23 <(tr ' ' '\n' <<<"$sce") <(tr ' ' '\n' <<<"$scmo") | sed -n 1p)
+  [ -n "$scz" ] || die "repo の写しの最後の場面にだけ出る名前が読めない（消した行の確かめが何も見ない）"
+  # idle.go を見るファイルにそのまま名指す細かい機能（地図の全部の機能から。置き場〈<dir>/〉での名指しは Go のファイルを持たない置き場だけなので、idle.go には当たらない）
+  sv=$(for f in "$skill"/features/*.md; do [ "${f##*/}" = README.md ] || sed -n '/^## 細かい機能$/,/^## /p' "$f"; done \
+    | awk '/^- `/ { split($0, a, "`"); n = a[2] } /^  - 見るファイル: .*`internal\/dispatcher\/idle\.go`/ { print n }' | LC_ALL=C sort -u | paste -sd' ' -)
+  [ -n "$sv" ] || die "地図で internal/dispatcher/idle.go を見る細かい機能が読めない（scope_of の確かめが何も見ない）"
+  gsubs=$(sed -n '/^## 細かい機能$/,/^## /p' "$skill/features/gate.md" | sed -n 's/^- `\([^`]*\)`.*/\1/p' | LC_ALL=C sort -u | paste -sd' ' -)
+  scmiss=
+  sc_try true
+  [ -z "$sc" ] || scmiss+=" [変えない木で「$(paste -sd'/' - <<<"$sc")」を出す]"
+  sc_try sh -c 'echo x >>docs/image.md'
+  [ -z "$sc" ] || scmiss+=" [文書だけの変更で「$(paste -sd'/' - <<<"$sc")」を出す]"
+  sc_try sh -c 'echo "// x" >>internal/dispatcher/idle.go'
+  [ "$(sc_names)" = "$sv" ] && ! grep -q '^all \|^self$' <<<"$sc" || scmiss+=" [見るファイル idle.go の変更で「$sv」だけでなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  sc_try sed -i "$((scl + 1))i\\  : x" tests/verify-andon.sh
+  [ "$(sc_names)" = "$sce" ] && grep -qx self <<<"$sc" && ! grep -q '^all ' <<<"$sc" || scmiss+=" [7 の最後の場面に足した行で「$sce」と self でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  # 打つ人の git の設定（色をいつも付ける・ファイルの見出しの印を外す）でも、変えた所の行の番号を読む
+  sed -i "$((scl + 1))i\\  : x" "$rv/tests/verify-andon.sh" || die "repo の写しの 7 の最後の場面を変えられない"
+  sc=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=color.diff GIT_CONFIG_VALUE_0=always GIT_CONFIG_KEY_1=diff.noprefix GIT_CONFIG_VALUE_1=true scope_of "$rv" "$skill" "$rvhead") \
+    || die "repo の写しで scope_of が落ちた（git の色の設定）"
+  rvgit checkout -q -- . || die "repo の写しの今の木を戻せない"
+  [ "$(sc_names)" = "$sce" ] || scmiss+=" [git の設定で色を付けると、7 の最後の場面に足した行で「$sce」でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  # 地図を消した機能は、その機能の道を呼ぶ場面で選ぶ（名前を引けないので、消したことだけでは何も選ばない誤りを見る）
+  sc_try rm "$skill/features/hold.md"
+  [ -n "$(grep -v '^self$' <<<"$sc")" ] || scmiss+=" [地図 hold.md を消して、hold の道を呼ぶ場面を選ばない: $(paste -sd'/' - <<<"$sc")]"
+  sc_try sed -i "$((scm + 1))i\\  : x" tests/verify-andon.sh
+  [ "$(sc_names)" = "$scem" ] && ! grep -q '^all ' <<<"$sc" || scmiss+=" [7 の最後から2つ目の場面に足した行で、後ろの場面までの「$scem」でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  sc_try sed -i "$((scm + 1))d" tests/verify-andon.sh
+  [ "$(sc_names)" = "$scem" ] && ! grep -q '^all ' <<<"$sc" || scmiss+=" [7 の最後から2つ目の場面の行を消しただけで「$scem」でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  sc_try sed -i "$scl,/^  trap - DEBUG\$/s/$scz/zz-none/g" tests/verify-andon.sh
+  [[ " $(sc_names) " == *" $scz "* ]] || scmiss+=" [7 の最後の場面から消した名前 $scz を選ばない: $(paste -sd'/' - <<<"$sc")]"
+  sc_try sed -i '/^  trap - DEBUG$/i\  scene\n  : x' tests/verify-andon.sh
+  grep -q '^all tests/verify-andon.sh の 7 の [0-9]* 番目の場面（[0-9]* 行。細かい機能の名前が出ない）$' <<<"$sc" || scmiss+=" [名前の出ない場面を足して全部にしない: $(paste -sd'/' - <<<"$sc")]"
+  sc_try sed -i '/^  trap "\$hits_trap" DEBUG$/a\  : x' tests/verify-andon.sh
+  grep -q '^all tests/verify-andon.sh の 7 の土台か 8' <<<"$sc" || scmiss+=" [7 の土台（最初の場面の前）の変更で全部にしない: $(paste -sd'/' - <<<"$sc")]"
+  sc_try sed -i '$a : x' tests/verify-andon.sh
+  grep -q '^all tests/verify-andon.sh の 7 の土台か 8' <<<"$sc" || scmiss+=" [8 の変更で全部にしない: $(paste -sd'/' - <<<"$sc")]"
+  sc_try sed -i '1a : x' tests/verify-andon.sh
+  [ "$sc" = self ] || scmiss+=" [7 より前の変更で self だけでなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  # 7 より前（6）で細かい機能の名前を含む行を消しても、その名前は選ばない（消した行の名前は 7 の場面の中の行だけから拾う）
+  grep -q '^  s6job nosuch all bash "\$0" --only gt-answer,gt-nosuch$' "$rv/tests/verify-andon.sh" || die "repo の写しの 6 に gt-answer を名指す行が無い（消した行の確かめが何も見ない）"
+  sc_try sed -i '/^  s6job nosuch all bash "\$0" --only gt-answer,gt-nosuch$/d' tests/verify-andon.sh
+  [ "$sc" = self ] || scmiss+=" [6 で gt-answer を名指す行を消して self だけでなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  sc_try sh -c "echo ': x' >>$skill/scripts/journeys/gate.sh"
+  # 道 gate.sh の変更: gate の細かい機能は全部選ぶ（その道を呼ぶ場面の名前も足すので、等しいかでなく含むかを見る）
+  [ -z "$(comm -23 <(tr ' ' '\n' <<<"$gsubs") <(sed -n 's/^name //p' <<<"$sc" | LC_ALL=C sort -u))" ] && grep -qx self <<<"$sc" && ! grep -q '^all ' <<<"$sc" \
+    || scmiss+=" [道 gate.sh の変更で gate の細かい機能の全部と self を出さない: $(paste -sd'/' - <<<"$sc")]"
+  sc_try sh -c "echo x >>$skill/features/gate.md"
+  [ "$(sc_names)" = "$gsubs" ] && grep -qx self <<<"$sc" && ! grep -q '^all ' <<<"$sc" || scmiss+=" [地図 gate.md の変更で gate の細かい機能と self でなく「$(paste -sd'/' - <<<"$sc")」を出す]"
+  for p in tests/lib/isolate.sh tests/lib/andon.sh tests/lib/kanban.sh go.mod mise.toml embed.go schema/gate.schema.json process/states/issue.yaml \
+    internal/dispatcher/testdata/zz-new.txt "$skill/scripts/new.sh"; do
+    sc_try sh -c 'case $1 in */*) mkdir -p "${1%/*}" ;; esac && echo ": x" >>"$1"' _ "$p"
+    grep -qx "all $p" <<<"$sc" || scmiss+=" [全部の場面に効く $p の変更で全部にしない: $(paste -sd'/' - <<<"$sc")]"
+  done
+  # 道を変えたら、その道を呼ぶ場面も選ぶ: 道の名前の語が出る場面（worker-launch。その場面のどれかに名前が出なければ全部）と、
+  #   場面で定義した関数を通して呼ぶ場面（写しに、hold の道を包む関数を定義する場面と呼ぶ場面を足して commit し、そこからの変更で見る）
+  scw= scwn=false scwc=0
+  while read -r p; do
+    e=$(awk -v s="$p" 'NR > s && (/^  scene$/ || /^  trap - DEBUG$/) { print NR - 1; exit }' "$rv/tests/verify-andon.sh")
+    x=$(sed -n "$p,${e}p" "$rv/tests/verify-andon.sh")
+    if ! grep -qE '(^|[^A-Za-z0-9_-])worker-launch([^A-Za-z0-9_-]|$)' <<<"$x"; then continue; fi
+    x=$(words_in <<<"$x" | { grep -xF -f <(names_of "$skill") || true; } | LC_ALL=C sort -u | paste -sd' ' -)
+    if [ -z "$x" ]; then scwn=true; fi
+    scw+=" $x" scwc=$((scwc + 1))
+  done < <(awk '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ print NR }' "$rv/tests/verify-andon.sh")
+  [ "$scwc" -gt 0 ] || die "repo の写しの 7 で道 worker-launch を呼ぶ場面が読めない（道を呼ぶ場面の確かめが何も見ない）"
+  sc_try sh -c "echo ': x' >>$skill/scripts/journeys/worker-launch.sh"
+  if [ "$scwn" = true ]; then
+    grep -q '^all tests/verify-andon.sh の 7 の [0-9]* 番目の場面（[0-9]* 行。細かい機能の名前が出ない）$' <<<"$sc" || scmiss+=" [道 worker-launch.sh の変更で、その道を呼ぶ名前の出ない場面を選んで全部にしない: $(paste -sd'/' - <<<"$sc")]"
+  else
+    for x in $scw; do [[ " $(sc_names) " == *" $x "* ]] || scmiss+=" [道 worker-launch.sh の変更で、その道を呼ぶ場面の名前 $x を選ばない]"; done
+  fi
+  (cd "$rv" && sed -i '/^  trap - DEBUG$/i\  scene\n  zzw() { : x; journey hold; }\n  : gt-answer\n  scene\n  zzw\n  : dn-idle' tests/verify-andon.sh) && rvgit commit -qam zzw || die "repo の写しに道を包む関数の場面を足せない"
+  (cd "$rv" && echo ': x' >>"$skill/scripts/journeys/hold.sh") || die "repo の写しの道 hold.sh を変えられない"
+  sc=$(scope_of "$rv" "$skill" "$(rvgit rev-parse HEAD)") || die "repo の写しで scope_of が落ちた（道 hold.sh）"
+  rvgit reset -q --hard "$rvhead" || die "repo の写しを戻せない"
+  [[ " $(sc_names) " == *" gt-answer "* && " $(sc_names) " == *" dn-idle "* ]] && ! grep -q '^all ' <<<"$sc" \
+    || scmiss+=" [道 hold.sh の変更で、道を包む関数を定義する場面（gt-answer）と呼ぶ場面（dn-idle）を選ばない: $(paste -sd'/' - <<<"$sc")]"
+  [ -z "$scmiss" ] || die "変えたものに関係する場面の選び方（scope_of）:$scmiss"
+  # 選んだ範囲の当て方（scope_apply）: all があれば何も変えず、名前があれば only に、名前が無ければ 7 を回さず、self が無ければ 5・6 を回さない
+  for c in 'all x@name gt-answer@self||true|true' 'name gt-answer@name dn-idle@self|dn-idle gt-answer|true|true' 'name gt-answer|gt-answer|true|false' \
+    '||false|false' 'self||false|true'; do
+    IFS='|' read -r in want_only want_deep want_self <<<"$c"
+    got=$(only= deep=true selfcheck=true; scope_apply "$(tr '@' '\n' <<<"$in")" "$rvhead" >/dev/null; printf '%s|%s|%s' "$(paste -sd' ' - <<<"$only")" "$deep" "$selfcheck")
+    [ "$got" = "$want_only|$want_deep|$want_self" ] || scmiss+=" [「$in」を当てて「$want_only|$want_deep|$want_self」でなく「$got」になる]"
+  done
+  [ -z "$scmiss" ] || die "選んだ範囲の当て方（scope_apply）:$scmiss"
+  # 回し方の全体: ANDON_VERIFY_CHANGED=1 の回は、関係する場面が無ければ 7 と 5・6 を回さず、理由の行を出す
+  echo x >>"$rv/docs/image.md"
+  rc=0; out=$(ANDON_VERIFY_BASE=$rvhead ANDON_VERIFY_CHANGED=1 ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" 2>&1) || rc=$?
+  rvgit checkout -q -- . || die "repo の写しの今の木を戻せない"
+  { [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
+    && grep -qF 'skip verify-andon: 変えたものに関係する場面が無い' <<<"$out" && grep -qF 'skip verify-andon: 5・6 の自分の確かめ' <<<"$out" \
+    && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" && ! grep -q '^ok   verify-andon: 7 の場面' <<<"$out" \
+    || die "ANDON_VERIFY_CHANGED=1 の回が、文書だけの変更で 7 と 5・6 を回さずに終わらない（rc $rc）: $out"
+  # 裏で回した写しの回を待ち、積んだ順に確かめる
+  rc=0; wait "$s6pid" || rc=$?
+  s6pid=
+  [ "$rc" = 0 ] || die "6 の写しの回を回す xargs が $rc で終わった"
+  for ((s6k = 1; s6k <= ${#s6broke[@]}; s6k++)); do
+    s6res "broke-$s6k"
+    [ "$rc" = 1 ] && grep -qF -- "${s6broke[s6k - 1]}" <<<"$out" || die "壊した写しで落ちない（want: ${s6broke[s6k - 1]}, rc $rc）: $out"
+  done
+  s6res o
+  nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
+  [ "$rc" = 1 ] && grep -qF 'features/gate.md の細かい機能に、見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" \
+    && grep -qF '手順が名指す tests/no-such.sh が repo に無い' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
+    || die "別々の段の誤りを2つ入れた写しで、2つとも並べて件数つきで落ちない（rc $rc）: $out"
+  s6res p
+  nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
+  [ "$rc" = 1 ] && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
+    && grep -qF '見る道（3つのどれか）の無い行がある: - `gt-record`' <<<"$out" && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
+    && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" || die "--shape の写しで、照らす条件の表の崩れとほかの段の誤りを並べて落ちない（rc $rc）: $out"
+  # 写し p の回は写し（--skill）なので、落ちたら直す決まりの置き場と --shape の案内を出し、--skill と一緒に使えない --only の案内は出さない
+  # （--only の行が出る場合は、上の repo の写しの回が確かめる）
+  [ "$rc" = 1 ] && grep -qF 'next verify-andon: 直す決まりは '"$tmp/p"'/SKILL.md の 6 と' <<<"$out" \
+    && grep -qF 'next verify-andon: 直す途中は bash tests/verify-andon.sh --shape で' <<<"$out" \
+    && ! grep -qF 'next verify-andon: 落ちた細かい機能は' <<<"$out" || die "写し p の --shape が、落ちたあとに直す決まりの置き場と --shape の案内を出さないか、--only の案内を出す（rc $rc）: $out"
+  for s6k in "${s6q[@]}"; do
+    q=${s6k%%@*} want=${s6k#*@}
+    s6res "q-$q"
+    nf=$(grep -c '^FAIL verify-andon: ' <<<"$out" || true)
+    [ "$rc" = 1 ] && grep -qF "$want" <<<"$out" && grep -qF '出所の internal/ledger/worked.go に関数 EstimateMinutez が無い' <<<"$out" \
+      && grep -qxF "FAIL verify-andon: 地図の誤りが $((nf - 1)) 件（上の FAIL の行に1件ずつ並べた）" <<<"$out" \
+      || die "写し q-$q（$want）で止まり、照らす条件の表の崩れまで並べない（rc $rc）: $out"
+  done
   # --shape は本物の地図でも 5〜7 を回さずに終わる（features.sh の確かめも偽のセルの道も出さない）。誤りの無い回は案内を出さない
   # 否定の grep が当たる場合があること: 5 の ok の文がこの検査のシェルに在る（地図に誤りがあると 5 の ok は出ないので、出力では確かめない）。
   # 案内の行は、上の写しの落ちた回で出ることを確かめた
   grep -qE '^  ok "verify-andon: features\.sh は当たる範囲で' "$0" || die "5 の ok の文が読めない（--shape の否定の grep が何も見ない）"
-  rc=0; out=$(bash "$0" --shape 2>&1) || rc=$?
+  s6res shape
   { [ "$rc" = 0 ] || [ "$rc" = 1 ]; } && grep -qF 'skip verify-andon: 5〜7 の偽のセルの道' <<<"$out" \
     && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" || die "--shape が 5〜7 を回さずに終わらない（rc $rc）: $out"
   if [ "$rc" = 0 ]; then ! grep -qF 'next verify-andon:' <<<"$out" || die "--shape が誤りの無い回で案内の行を出す: $out"; fi
@@ -1484,8 +1822,8 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
   # 地図の誤りの件数の行で終わったこと（die で止まっていないこと）を見る。8 の数は内側が 0 で終わったときだけ見る
   # 否定の grep が当たる場合があること: ほかの場面（dn-signal）の ok の文がこの検査のシェルに在る
   grep -qE '^  ok "verify-andon: dn-signal は、通知の detail に載った release' "$0" || die "dn-signal の場面の ok の文が読めない（--only の否定の grep が何も見ない）"
-  # 内側の回は 7 を 2 本の子に分けて回す（外側の子と並べて走るので、本数を絞る。分けて回す道を --only でも通す）
-  rc=0; out=$(ANDON_VERIFY_JOBS=2 bash "$0" --only gt-answer,dn-corrections 2>&1) || rc=$?
+  # 内側の回は 7 を 2 本の子に分けて回した（上の only2）
+  s6res only2
   { { [ "$rc" = 0 ] && grep -qF '7 に当たる場合を持つものは 2 件で、ほかは前からの控え 0 件（--only で名指した分）' <<<"$out" \
     && grep -qF '照らす条件の表は 2 行で' <<<"$out"; } || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
     && grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" && grep -qF 'ok   verify-andon: dispatcher-news の dn-corrections は、印が' <<<"$out" \
@@ -1493,26 +1831,22 @@ if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" 
     && grep -qE '^ok   verify-andon: 7 の場面 [0-9]+ 個（回したのは [0-9]+ 個）を子 2 本に分け' <<<"$out" \
     && ! grep -qF 'ok   verify-andon: dn-signal は' <<<"$out" && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" \
     || die "--only gt-answer,dn-corrections が、その場面だけを回して 8 を名指した分だけ見て、0 か地図の誤りの 1 で終わらない（rc $rc）: $out"
-  # 7 を並べる道: 並べない回（ANDON_VERIFY_JOBS=1）は子を起動せず、このプロセスで同じ場面を回す。子が場面で落ちたら、親はほかの場面を
-  #   回し終えてから、落ちた場面の FAIL の行と落ちた子を出して 1 で落ちる（子の落ちを呑まない）。試しに落とすのは gt-answer が出る最初の場面で、
-  #   その次の場面（gt-answer が出る2つ目）の ok は別の子が回して出す。ANDON_VERIFY_JOBS が数でなければ使い方の誤り 2 で断る
-  vfail=$(awk '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ k++ } s && k && /gt-answer/{ print k; exit }' "$0")
-  [ -n "$vfail" ] || die "7 の gt-answer の場面の番号が読めない（子の落ちの確かめが何も見ない）"
+  # 7 を並べる道（上の only1・onlyfail・jobsx）: 並べない回は子を起動せずに同じ場面を回し、子が場面で落ちたら親も落ち、数でない本数は断る
   grep -qE '^  ok "verify-andon: gate の道は、gate の記録が 0 件' "$0" || die "gt-answer の2つ目の場面の ok の文が読めない（子の落ちの確かめが何も見ない）"
-  rc=0; out=$(ANDON_VERIFY_JOBS=1 bash "$0" --only gt-answer 2>&1) || rc=$?
+  s6res only1
   { [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
     && grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" && grep -qF 'ok   verify-andon: gate の道は、gate の記録が 0 件' <<<"$out" \
     && ! grep -qF '本に分け' <<<"$out" || die "並べない回（ANDON_VERIFY_JOBS=1）の --only gt-answer が、子を起動せずに gt-answer の場面を回さない（rc $rc）: $out"
-  rc=0; out=$(ANDON_VERIFY_JOBS=2 ANDON_VERIFY_FAIL_SCENE=$vfail bash "$0" --only gt-answer 2>&1) || rc=$?
+  s6res onlyfail
   [ "$rc" = 1 ] && grep -qxF "FAIL verify-andon: 試しに落とす場面 $vfail（6 の自分の確かめ）" <<<"$out" \
     && grep -qE '^FAIL verify-andon: 7 の子 2 本のうち、子 [12]（終了コード 1）が落ちた' <<<"$out" \
     && grep -qF 'ok   verify-andon: gate の道は、gate の記録が 0 件' <<<"$out" && ! grep -qF 'ok   verify-andon: gate の gt-answer は' <<<"$out" \
     || die "7 の子が場面 $vfail で落ちたのに、親がほかの場面を回し終えて、落ちた場面と子を出して 1 で落ちない（rc $rc）: $out"
-  rc=0; out=$(ANDON_VERIFY_JOBS=x bash "$0" --only gt-answer 2>&1) || rc=$?
+  s6res jobsx
   [ "$rc" = 2 ] && grep -qF 'ANDON_VERIFY_JOBS は 1 以上の数: x' <<<"$out" || die "ANDON_VERIFY_JOBS が数でないのに使い方の誤り 2 で断らない（rc $rc）: $out"
-  rc=0; out=$(bash "$0" --only gt-answer,gt-nosuch 2>&1) || rc=$?
+  s6res nosuch
   [ "$rc" = 2 ] && grep -qF '細かい機能が地図に無い: gt-nosuch' <<<"$out" || die "--only が地図に無い細かい機能を使い方の誤り 2 で断らない（rc $rc）: $out"
-  rc=0; out=$(bash "$0" --only , 2>&1) || rc=$?
+  s6res comma
   [ "$rc" = 2 ] && grep -qF '細かい機能の名前が無い' <<<"$out" || die "--only に名前が無いのに使い方の誤り 2 で断らない（rc $rc）: $out"
   ok "verify-andon: 別々の段の誤りを2つ入れた写しで、1回の実行が2つとも並べて件数つきで落ち、--shape は照らす条件の表の形まで並べて 5〜7 を回さない。--shape は控えの道を変えて表を消した repo の写しを名前つきで落とし、直す決まりの置き場と --only の案内を出す。--only は名指した細かい機能の場面だけを回し、地図に無い名前を 2 で断る。7 は子に分けても分けなくても同じ場面を回し、子が場面で落ちると親も落ちる"
   ok "verify-andon: 地図のファイルを消す・無い command を名指す・無いパスを書く・設定を外す・drive.sh の commit を省ける書き方にする・足したファイルを見るファイルに名指さない・地図の外に package を置く・見るファイルの書き方を誤ると、この検査が落ちる"
@@ -1525,7 +1859,7 @@ fi
 #   見張りが子の pid だけを止める・見張りが自分の TERM で止まって KILL まで届かない、と偽の awk が残るので落ちる。
 #   ANDON_VERIFY_PARENT を渡さずに起動した自分のグループを持つ子は、見張りを置かずに走り出さず、理由を出して 1 で落ちることも見る
 #   （親の起動の行が pid を渡し損ねた形。本物の起動の行は、上の ANDON_VERIFY_JOBS=2 の --only の回が通る）
-if [ "$self" = true ] && [ "$deep" = true ] && [ -z "$only" ] && [ -z "$vshard" ] && command -v setsid >/dev/null && [ -r "/proc/$$/stat" ]; then
+if [ "$selfcheck" = true ] && command -v setsid >/dev/null && [ -r "/proc/$$/stat" ]; then
   vw=$tmp/vwatch
   mkdir -p "$vw/claims" "$vw/bin" "$vw/nop/claims" || die "7 の子の見張りの確かめの置き場を作れない"
   printf '#!/usr/bin/env bash\ntrap "" HUP TERM\nexec sleep 60\n' >"$vw/bin/awk" && chmod +x "$vw/bin/awk" || die "7 の子の見張りの確かめの偽の awk を置けない"
