@@ -8,7 +8,10 @@
 #   - outcome.json の at が、dispatcher が切り替わった時刻 $d_at より前か、次の dispatcher に切り替わった時刻 $d_until から後なら note（別の dispatcher が書いた）。at が読めなくても note。
 #   - outcome.json に breakdown のキーが無ければ fail（当てた dispatcher が書いていない）。
 #   - breakdown が null なのに課題の置き場の traces.jsonl に行があれば fail（記録があるのに数えていない）。行が無ければ note（受け口が止まっていた）。
-#   - 内訳のトークンの合計（4 種の和）が sessions[].cost のトークンの合計の上下 5% に入らなければ fail、入れば ok に数える。
+#   - 内訳のトークンの合計（4 種の和）から、課題の置き場の traces.jsonl の裏の呼び出しのトークン（side_tokens）を引いた数が、
+#     sessions[].cost のトークンの合計の上下 5% に入らなければ fail、入れば ok に数える。内訳は claude_code.llm_request の全部を数え、
+#     セッションの記録は会話の記録（本筋とサブエージェントの .jsonl）に残る呼び出しだけを数えるので、会話の記録に残らない裏の
+#     呼び出し（プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。
 #   - 内訳が null でなければ、知識の読み breakdown.knowledge（ot-knowledge。ADR-0061 受け入れ条件 13）を見る。キーが無ければ fail
 #     （当てた dispatcher が数えていない）。読んだページがあれば、その課題を ok に数える。ページが空なのに課題の置き場の
 #     traces.jsonl が wiki のページ（<ANDON_WORKSPACE>/wiki/ の entities・topics・sources の下の .md）を名指していれば fail（数えていない）。
@@ -45,8 +48,25 @@ ciwait_ms() {
       | max // 0' "$1" 2>/dev/null || echo 0
 }
 
+# side_tokens <traces.jsonl>: 会話の記録に残らない裏の呼び出しのトークンの合計（4 種の和）。無いか読めなければ 0。
+# claude_code.llm_request の span（trace と span の id で1回。内訳と同じ）のうち、query_source_safe があって、本筋（repl_main_thread）
+# でもサブエージェントの会話（agent. で始まる）でもないもの。query_source_safe の無い span は会話の呼び出しに数える（引かない）。
+side_tokens() {
+  local n
+  n=$(jq -s '
+    [.[] | .resourceSpans[]? | .scopeSpans[]?.spans[]? | select(.name == "claude_code.llm_request" and (.traceId // "") != "" and (.spanId // "") != "")
+        | (.attributes // []) as $a
+        | {k: [.traceId, .spanId],
+           q: ([$a[] | select(.key == "query_source_safe") | .value.stringValue][0] // null),
+           t: ([$a[] | select(.key | IN("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"))
+                | .value | (.intValue // .doubleValue // .stringValue // 0) | tonumber? // 0] | add // 0)}]
+      | unique_by(.k)
+      | [.[] | select(.q != null and .q != "repl_main_thread" and (.q | startswith("agent.") | not)) | .t] | add // 0' "$1" 2>/dev/null) || n=0
+  echo "$n"
+}
+
 breakdown_check() {
-  local root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel grace=${BREAKDOWN_GRACE:-600} now kanban id slug o oat done_at bsum ssum tr kpages kraw ciw ci
+  local root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel grace=${BREAKDOWN_GRACE:-600} now kanban id slug o oat done_at bsum ssum tr kpages kraw ciw ci side
   local nb=0 ndone=0 bpairs=() nk=0 kread=() nciw=()
   now=$(date -u +%s)
   while IFS=$'\t' read -r kanban id; do
@@ -125,15 +145,17 @@ breakdown_check() {
       continue
     fi
     nb=$((nb + 1))
-    if awk -v b="$bsum" -v s="$ssum" 'BEGIN { d = (b - s) / s; if (d < 0) d = -d; exit !(d <= 0.05) }'; then
+    side=$(side_tokens "$tr")
+    echo "  | $slug/$id: 置き場の記録の、会話の記録に残らない裏の呼び出しのトークン ${side:-0}"
+    if awk -v b="$bsum" -v x="${side:-0}" -v s="$ssum" 'BEGIN { d = (b - x - s) / s; if (d < 0) d = -d; exit !(d <= 0.05) }'; then
       bpairs+=("$id")
     else
-      fail "ot-breakdown: $slug/$id の内訳のトークン $bsum がセッションの記録のトークン $ssum の上下 5% に入らない。端末を片付けるときに最後の分が送られ切っていないかを調べる"
+      fail "ot-breakdown: $slug/$id の内訳のトークン $bsum から裏の呼び出しのトークン ${side:-0} を引いた数が、セッションの記録のトークン $ssum の上下 5% に入らない。端末を片付けるときに最後の分が送られ切っていないかを調べる"
     fi
   done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
     since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.role == "worker" and ((.profile // "") | test("codex") | not)) | [$k, .issue] | @tsv'; done | sort -u)
   if [ "$nb" -gt 0 ]; then
-    ok "ot-breakdown: 当てたあとに片付いた担当の課題 $nb 件の結果の記録に内訳があり、トークンの合計がセッションの記録の上下 5% に入る（${bpairs[*]}）"
+    ok "ot-breakdown: 当てたあとに片付いた担当の課題 $nb 件の結果の記録に内訳があり、トークンの合計から裏の呼び出しの分を引いた数がセッションの記録の上下 5% に入る（${bpairs[*]}）"
   elif [ "$ndone" = 0 ]; then
     echo "note ot-breakdown: 当てたあとに起動した Claude Code の担当の課題が、まだ片付いていない。Chief of Staff に試しの課題を 1 件片付けてもらってから打ち直す"
   else
