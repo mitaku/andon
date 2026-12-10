@@ -193,7 +193,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
   - 選んだ場面に細かい機能の名前が出なければ全部を回す。7 の土台（最初の場面の前と最後の場面のあと。8 を含む）・道の共通の部品・道が読む `tests/lib/` の `andon.sh`・`isolate.sh`・`kanban.sh`・`go.mod`・`go.sum`・`mise.toml`・andon が埋め込むもの（`embed.go`・`schema/`・`init/`・`process/states/issue.yaml`）・`testdata/` を変えたときも全部を回す。
   - どれにも当たらなければ 7 を回さない。自分の確かめ（5・6）は、`verify-andon.sh`・検証の skill・それが読む `tests/lib/` を変えたときだけ回す。
 
-  落ちても PR では見つからないのは、見るファイルに名指していない道の通り道（多くの道が通る共通のコードなど）と、地図が覆わないものを変えた場合である。それで落ちる場面は main の回で見つかる。Go のファイルを package と import で道に結ぶ `scripts/features.sh` で選ぶと、`internal/` のどのファイルでもほぼ全部の機能に当たり、PR の回が縮まないので使わない。
+  落ちても PR では見つからないのは、見るファイルに名指していない道の通り道（多くの道が通る共通のコードなど）と、地図が覆わないものを変えた場合である。それで落ちる場面は main の回で見つかる。Go のファイルを package と import で道に結ぶ `scripts/features.sh` で選ぶと、`internal/` のどのファイルでもほぼ全部の機能に当たり、PR の回が縮まないので使わない。この形はオーナーが 2026-12-09 に認めた。採らなかった案とその数は [decisions/2026-12-09-pr-verify-scenes-by-watched-files.md](decisions/2026-12-09-pr-verify-scenes-by-watched-files.md) にある。
 - **main の push とタグ**: 全部を回す。
 - **手元**: `tests/run --changed` は今までどおり（文書と Go のテストだけなら地図の形だけ、ほかは全部）。範囲を絞って回すときは `ANDON_VERIFY_CHANGED=1` を渡す。比べる base は `ANDON_VERIFY_BASE` か `origin/main` との分かれ目。
 
