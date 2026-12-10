@@ -2291,6 +2291,18 @@ EOF
   rm -f "$btr"
   bout_of 200 100; bcheck
   grep -q '^FAIL ot-breakdown: .*の上下 5% に入らない' <<<"$bout" || die "ot-breakdown: 上下 5% に入らない内訳で落ちない（照らす条件 ot-breakdown 2）: $bout"
+  ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -q '^FAIL ot-breakdown: b/B-0001 の内訳のトークン 200 から' <<<"$bout" \
+    || die "ot-breakdown: 上下 5% に入った課題が 0 件なのに ok の行を出す（照らす条件 ot-breakdown 8）: $bout"
+  # 2 件を比べて 1 件だけ入る: ok の行の件数は、比べた課題の数（2）でなく入った課題の数（1）
+  b2l=$bk/issues/B-0002/library; b2tr=$c/state/andon/otel/b/issues/B-0002/traces.jsonl
+  mkdir -p "$b2l" "$(dirname "$b2tr")"; : >"$b2tr"
+  echo '{"at": "2026-01-01T00:03:00Z", "role": "worker", "profile": "claude", "issue": "B-0002"}' >"$b2l/launches.jsonl"
+  bout_of 100 102; cp "$bl/outcome.json" "$b2l/outcome.json"; bout_of 200 100
+  echo '{"at": "2026-01-01T00:09:00Z", "by": "terminal:t1", "id": "B-0002", "change": {"status": "done"}}' >>"$bk/log.jsonl"
+  bcheck
+  grep -qF 'ok   ot-breakdown: 当てたあとに片付いた担当の課題 1 件' <<<"$bout" && grep -qF '入る（B-0002）' <<<"$bout" \
+    && grep -q '^FAIL ot-breakdown: b/B-0001 の内訳のトークン 200 から' <<<"$bout" || die "ot-breakdown: 2 件のうち 1 件だけ入るのに、ok の行の件数が入った課題の数でない: $bout"
+  rm -rf "$bk/issues/B-0002" "$(dirname "$b2tr")"; bdone done; bout_of 200 100
   # 内訳はモデルの呼び出しの全部を数え、セッションの記録は会話の記録に残る呼び出し（本筋とサブエージェント）だけを数える。
   # 置き場の記録の裏の呼び出し（プロンプトの提案・サブエージェントの要約など）の分を内訳から引いてから比べる
   bllm() { # bllm <trace と span の id> <query_source_safe（- で属性を書かない）> <トークン> → claude_code.llm_request の span 1 つ
