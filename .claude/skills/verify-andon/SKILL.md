@@ -69,7 +69,7 @@ andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts
 - 証拠は `andon issue record` の記録（`library/runs/<n>.json` と `<n>.log`）。`<n>.log` に `drive.sh` の出力そのもの（打った command・終了コード・出力・結果の状態・片付けの確かめ）が入る。
 - 記録は commit していない変更の無い worktree で撮る（`dirty` が false）。地図を直したら、commit してから撮り直す。
 - 報告の `acceptance[]` に、機能ごとに1行を書き、`run` に記録の番号を入れる。依頼書が受け入れ条件の番号を名指していれば、その `id` で書く。
-- 地図の「見る道」が「Chief of Staff が試しの課題を起動し、検証の担当が画面を読む」の細かい機能は、`hc read <address>` で読んだ行を `evidence` に写す。「オーナーが見る」の細かい機能は `manual` と書き、見る場所を `evidence` に書く。
+- 地図の「見る道」が「Chief of Staff が試しの課題を起動し、検証の担当が画面を読む」の細かい機能は、`hc read <address>` で読んだ行を `evidence` に写す。試しの課題を頼む前に、当てたあとに始まった本物の担当と Chief of Staff のセッションの記録を読み、出来事が無ければ、その機能が変わっていない前の窓の出来事を読む（順と、セッションと前の窓を数える条件は `features/README.md` の「見る道」）。読めたものは試しの課題を頼まない。「オーナーが見る」の細かい機能は `manual` と書き、見る場所を `evidence` に書く。
 - 証拠の基準: 利用者と同じ道を通す（内部の関数や検査のための口を使わない）。操作と結果の両方を残す。kanban に書く機能は、書いたあとに別の口で読み直す。mock（偽の `hc`・`gh`）は、本物の端末と GitHub に届かないための境界だけに置く。
 
 ## 5. 片付ける
