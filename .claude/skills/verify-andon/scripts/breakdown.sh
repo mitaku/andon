@@ -12,6 +12,7 @@
 #     sessions[].cost のトークンの合計の上下 5% に入らなければ fail、入れば ok に数える。内訳は claude_code.llm_request の全部を数え、
 #     セッションの記録は会話の記録（本筋とサブエージェントの .jsonl）に残る呼び出しだけを数えるので、会話の記録に残らない裏の
 #     呼び出し（プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。
+#     置き場の記録が無いか開けなければ、引く数が決まらないので note（比べない。読めないものを裏の呼び出し 0 と取り違えない）。
 #   - 内訳が null でなければ、知識の読み breakdown.knowledge（ot-knowledge。ADR-0061 受け入れ条件 13）を見る。キーが無ければ fail
 #     （当てた dispatcher が数えていない）。読んだページがあれば、その課題を ok に数える。ページが空なのに課題の置き場の
 #     traces.jsonl が wiki のページ（<ANDON_WORKSPACE>/wiki/ の entities・topics・sources の下の .md）を名指していれば fail（数えていない）。
@@ -48,7 +49,7 @@ ciwait_ms() {
       | max // 0' "$1" 2>/dev/null || echo 0
 }
 
-# side_tokens <traces.jsonl>: 会話の記録に残らない裏の呼び出しのトークンの合計（4 種の和）。無いか読めなければ 0。
+# side_tokens <traces.jsonl>: 会話の記録に残らない裏の呼び出しのトークンの合計（4 種の和）。置き場の記録が無いか開けなければ、何も出さずに 1 で返る（0 と取り違えない）。
 # claude_code.llm_request の span（trace と span の id で1回。内訳と同じ）のうち、query_source_safe があって、本筋（repl_main_thread）
 # でもサブエージェントの会話（agent. で始まる）でもないもの。query_source_safe の無い span は会話の呼び出しに数える（引かない）。
 # JSON でない行は、その行だけを飛ばす（内訳の BreakdownOf と同じ）。
@@ -62,7 +63,8 @@ side_tokens() {
            t: ([$a[] | select(.key | IN("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"))
                 | .value | (.intValue // .doubleValue // .stringValue // 0) | tonumber? // 0] | add // 0)}]
       | unique_by(.k)
-      | [.[] | select(.q != null and .q != "repl_main_thread" and (.q | startswith("agent.") | not)) | .t] | add // 0' "$1" 2>/dev/null) || n=0
+      | [.[] | select(.q != null and .q != "repl_main_thread" and (.q | startswith("agent.") | not)) | .t] | add // 0' 2>/dev/null <"$1") || return 1
+  [[ "$n" =~ ^[0123456789]+$ ]] || return 1
   echo "$n"
 }
 
@@ -145,13 +147,16 @@ breakdown_check() {
       echo "note ot-breakdown: $slug/$id はセッションの記録のトークンが無い（セッションの記録が読めない）。比べていない"
       continue
     fi
+    if ! side=$(side_tokens "$tr"); then
+      echo "note ot-breakdown: $slug/$id は置き場の記録 $tr が無いか読めず、内訳から引く裏の呼び出しのトークンが決まらない。比べていない"
+      continue
+    fi
     nb=$((nb + 1))
-    side=$(side_tokens "$tr")
-    echo "  | $slug/$id: 置き場の記録の、会話の記録に残らない裏の呼び出しのトークン ${side:-0}"
-    if awk -v b="$bsum" -v x="${side:-0}" -v s="$ssum" 'BEGIN { d = (b - x - s) / s; if (d < 0) d = -d; exit !(d <= 0.05) }'; then
+    echo "  | $slug/$id: 置き場の記録の、会話の記録に残らない裏の呼び出しのトークン $side"
+    if awk -v b="$bsum" -v x="$side" -v s="$ssum" 'BEGIN { d = (b - x - s) / s; if (d < 0) d = -d; exit !(d <= 0.05) }'; then
       bpairs+=("$id")
     else
-      fail "ot-breakdown: $slug/$id の内訳のトークン $bsum から裏の呼び出しのトークン ${side:-0} を引いた数が、セッションの記録のトークン $ssum の上下 5% に入らない。端末を片付けるときに最後の分が送られ切っていないかを調べる"
+      fail "ot-breakdown: $slug/$id の内訳のトークン $bsum から裏の呼び出しのトークン $side を引いた数が、セッションの記録のトークン $ssum の上下 5% に入らない。端末を片付けるときに最後の分が送られ切っていないかを調べる"
     fi
   done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
     since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.role == "worker" and ((.profile // "") | test("codex") | not)) | [$k, .issue] | @tsv'; done | sort -u)

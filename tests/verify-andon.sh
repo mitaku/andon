@@ -1695,6 +1695,7 @@ EOF
   bout_of() { # bout_of <内訳のトークン（JSON か null）> <セッションのトークン> [<知識の読み（JSON。省くと {"index_reads": 1, "pages": []}。- でキーを書かない）>]
     local k=${3:-'{"index_reads": 1, "pages": []}'}
     if [ "$k" = - ]; then k=; else k=", \"knowledge\": $k"; fi
+    [ -e "$btr" ] || : >"$btr"   # 置き場の記録が無ければ空で置く（無い記録は ot-breakdown が比べない。比べない場面は書いたあとに消す）
     echo "{\"at\": \"2026-01-01T00:10:00Z\", \"breakdown\": $( [ "$1" = null ] && echo null || echo "{\"tokens\": {\"input\": $1, \"output\": 0, \"cache_read\": 0, \"cache_write\": 0}$k}"), \"sessions\": [{\"cost\": {\"tokens\": {\"input\": $2, \"output\": 0, \"cache_read\": 0, \"cache_write\": 0}}}]}" >"$bl/outcome.json"; }
   bdone doing; bcheck
   grep -qF 'note ot-breakdown: 当てたあとに起動した Claude Code の担当の課題が、まだ片付いていない' <<<"$bout" || die "ot-breakdown: 片付いていない課題で、まだ片付いていない note を出さない: $bout"
@@ -1771,6 +1772,13 @@ EOF
   bout_of 200 100; bcheck
   grep -qF 'ok   ot-breakdown: 当てたあとに片付いた担当の課題 1 件' <<<"$bout" || die "ot-breakdown: 置き場の記録に壊れた行が1行あると、ok にならない: $bout"
   if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 置き場の記録に壊れた行が1行あると、ほかの行の裏の呼び出しを引かずに落ちる: $bout"; fi
+  # 置き場の記録が無いか開けなければ、引く数が決まらないので比べない（裏の呼び出し 0 と読んで、引く前の数で ok にしない）
+  rm -f "$btr"; bout_of 100 102; rm -f "$btr"; bcheck
+  ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -qF 'note ot-breakdown: b/B-0001 は置き場の記録' <<<"$bout" || die "ot-breakdown: 置き場の記録が無いのに、裏の呼び出しを 0 と読んで比べる（照らす条件 ot-breakdown 7）: $bout"
+  if grep -q '^FAIL' <<<"$bout"; then die "ot-breakdown: 置き場の記録が無い課題で落ちる: $bout"; fi
+  mkdir "$btr"; bcheck   # 開けない置き場の記録（フォルダ）も同じ
+  ! grep -q '^ok   ot-breakdown' <<<"$bout" && grep -qF 'が無いか読めず、内訳から引く裏の呼び出しのトークンが決まらない' <<<"$bout" || die "ot-breakdown: 開けない置き場の記録を、裏の呼び出し 0 と読んで比べる: $bout"
+  rmdir "$btr"
   rm -f "$btr"
   bout_of null 100; bcheck
   grep -qF 'note ot-breakdown: b/B-0001 は置き場に記録が無く' <<<"$bout" || die "ot-breakdown: 置き場に記録の無い null の内訳で note を出さない: $bout"

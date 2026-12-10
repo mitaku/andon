@@ -49,7 +49,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 - `ot-breakdown-codex` `ot-trace-codex` が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（`library/outcome.json`）があれば、内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ。一時のスレッドのターンは数えない。そういう課題か結果の記録が無ければ note を出して未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`
   - 照らす条件 1: 地図の「内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ」。結果の記録の内訳の interactions が記録の打たれたプロンプトのターンの数と違えば落ちる
-- `ot-breakdown` 当てたあとに当てた dispatcher が書いた（dispatcher が切り替わった時刻から、次の dispatcher に切り替わる時刻まで）、Claude Code の担当の課題の結果の記録（`library/outcome.json`）に `breakdown` があり、そのトークンの合計（4 種の和）から、課題の置き場の記録（`traces.jsonl`）の会話の記録に残らない裏の呼び出しのトークンを引いた数が、同じ記録の `sessions[].cost` のトークンの合計の上下 5% に入る。内訳はモデルの呼び出しの全部を数え、セッションの記録は会話の記録（本筋とサブエージェント）に残る呼び出しだけを数えるので、裏の呼び出し（`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの。プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。見る道: 検証の担当だけ。
+- `ot-breakdown` 当てたあとに当てた dispatcher が書いた（dispatcher が切り替わった時刻から、次の dispatcher に切り替わる時刻まで）、Claude Code の担当の課題の結果の記録（`library/outcome.json`）に `breakdown` があり、そのトークンの合計（4 種の和）から、課題の置き場の記録（`traces.jsonl`）の会話の記録に残らない裏の呼び出しのトークンを引いた数が、同じ記録の `sessions[].cost` のトークンの合計の上下 5% に入る。内訳はモデルの呼び出しの全部を数え、セッションの記録は会話の記録（本筋とサブエージェント）に残る呼び出しだけを数えるので、裏の呼び出し（`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの。プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。置き場の記録が無いか開けなければ比べない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`internal/ledger/worked.go`、`schema/outcome.schema.json`
   - 照らす条件 1: 地図の「`library/outcome.json`）に `breakdown` があり」。結果の記録に内訳のキーがある
   - 照らす条件 2: 地図の「`sessions[].cost` のトークンの合計の上下 5% に入る」。内訳のトークンの合計から裏の呼び出しの分を引いた数がセッションの記録のトークンの合計の上下 5% に入る
@@ -57,6 +57,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 照らす条件 4: 地図の「dispatcher が切り替わった時刻から」。切り替わる前に前の dispatcher が書いた結果の記録を読まない
   - 照らす条件 5: 地図の「次の dispatcher に切り替わる時刻まで」。次の dispatcher に切り替わったあとに書いた結果の記録を読まない
   - 照らす条件 6: 地図の「`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの」。本筋とサブエージェントの会話の呼び出しは、裏の呼び出しとして内訳から引かない
+  - 照らす条件 7: 地図の「置き場の記録が無いか開けなければ比べない」。置き場の記録を読めないときに、裏の呼び出しを 0 と読んで引く前の数で ok にしない
 - `ot-knowledge` `ot-breakdown` が読んだ結果の記録のうち、内訳にモデルの呼び出しの記録がある課題ごとに、内訳に知識の読み `knowledge` のキーがある。そのうち 1 件以上に、読んだ wiki のページ（`pages`）がある（ADR-0061 受け入れ条件 13 の前半）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/knowledge.go`、`internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`schema/outcome.schema.json`
   - 照らす条件 1: 地図の「内訳に知識の読み `knowledge` のキーがある」。内訳にモデルの呼び出しの記録があれば、knowledge のキーがある
