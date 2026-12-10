@@ -159,6 +159,56 @@ show mg-reread-race "$c"
   && ok "mg-reread-race: gh pr merge の失敗のあとの読み直しが1回落ちても問いにせず、2回目で MERGED と同じ head を確かめてオーナーのマージの道へ渡した" \
   || fail "mg-reread-race: 読み直しが1回落ちただけで問いにしたか、読み直していないか、オーナーのマージの道へ渡していない"
 
+# repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
+# dispatcher の巡は、その根を見積もりの兆しにも結果の記録のセッションにも使わない。repo のある課題は worktree を使う（比べの前提）。
+# 根と worktree は、見込み（小 30 分）より古い commit だけを持つ repo にする（読めば兆し no-commit が出る）。Codex の rollout の cwd もそこに置く
+nrwt=$tmp/cell-root nywt=$tmp/wt-norepo-pair
+for w in "$nrwt" "$nywt"; do git init -q "$w" && GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git -C "$w" commit -q --allow-empty -m old; done
+mkdir -p "$HOME/.codex/sessions/2026/12/01"
+for w in "$nrwt" "$nywt"; do printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s-${w##*/}\",\"cwd\":\"$w\"}}" >"$HOME/.codex/sessions/2026/12/01/rollout-${w##*/}.jsonl"; done
+echo '{"address":"tw","state":"live","status":{"state":"working"},"labels":{"project":"mg"}}' >"$tmp/hc/tw.json"
+past=$(date -u -d '-3 hour' +%FT%TZ)
+nradd() { # nradd <タイトル> <profile> <worktree> [<repo>]: 3 時間前に担当 tw が kanban start した課題を足し、worktree と branch を書く（repo があれば repo も）
+  local i
+  i=$(DECK_NOW=$past HC_TERMINAL_ID=tc "$kanban" add "$1" --profile "$2") || return 1
+  DECK_NOW=$past HC_TERMINAL_ID=tc "$kanban" set "$i" estimate=small agent=tw >/dev/null && DECK_NOW=$past HC_TERMINAL_ID=tw "$kanban" start "$i" >/dev/null \
+    && HC_TERMINAL_ID=tc "$kanban" set "$i" "worktree=$3" branch=main ${4:+"repo=$4"} >/dev/null && echo "$i"
+}
+en=$(nradd "repo の無い課題（見積もり）" claude "$nrwt") ey=$(nradd "repo のある課題（見積もり）" claude "$nywt" github.com/example/sample-site)
+on=$(nradd "repo の無い Codex の課題（結果の記録）" codex "$nrwt") oy=$(nradd "repo のある Codex の課題（結果の記録）" codex "$nywt" github.com/example/sample-site)
+for i in $on $oy; do
+  mkdir -p "$KANBAN_ROOT/kanban/issues/$i/library"
+  echo '{"role":"worker","session":null,"harness":{"name":"codex"},"repo":null}' >"$KANBAN_ROOT/kanban/issues/$i/library/launches.jsonl"
+  HC_TERMINAL_ID=tc "$kanban" done "$i" >/dev/null
+done
+dispatch; drc=$?
+dispatch || drc=$?
+st=$HOME/.local/state/andon/dispatcher/mg.json
+sign() { jq -c --arg i "$1" '[.pending[]? | select(.kind == "estimate" and .issue == $i) | .detail.sign] | last' "$st" 2>/dev/null; }
+told() { jq -e --arg i "$1" 'any(.pending[]?; .kind == "estimate" and .issue == $i)' "$st" >/dev/null 2>&1; } # 見積もりの通知が積まれた
+sess() { jq -c '[.sessions[]?.session]' "$KANBAN_ROOT/kanban/issues/$1/library/outcome.json" 2>/dev/null; }
+echo "-- mg-norepo-estimate・mg-norepo-outcome: andon dispatcher run --once を2回（終了コード $drc）"
+echo "  | 見積もりの兆し: repo の無い $en ${en:+$(sign "$en")}・repo のある $ey ${ey:+$(sign "$ey")}"
+echo "  | 結果の記録のセッション: repo の無い $on ${on:+$(sess "$on")}・repo のある $oy ${oy:+$(sess "$oy")}"
+if [ "$drc" != 0 ] || [ -z "$en" ] || [ -z "$ey" ] || ! told "$en" || ! told "$ey"; then
+  fail "mg-norepo-estimate: 課題を足せないか、巡が落ちたか、見積もりの通知が無い"
+elif [ "$(sign "$en")" != null ]; then
+  fail "mg-norepo-estimate: repo の無い課題の見積もりの兆しを、kanban の worktree（セルの repo の根）の git で数えた"
+elif [ "$(sign "$ey")" != '["no-commit"]' ]; then
+  fail "mg-norepo-estimate: repo のある課題の見積もりの兆しを、kanban の worktree の git で数えない"
+else
+  ok "mg-norepo-estimate: repo の無い課題の見積もりの兆しは kanban の worktree を読まずに付かず、repo のある課題は worktree の古い commit で no-commit が付く"
+fi
+if [ "$drc" != 0 ] || [ -z "$on" ] || [ -z "$oy" ] || [ -z "$(sess "$on")" ] || [ -z "$(sess "$oy")" ]; then
+  fail "mg-norepo-outcome: 課題を足せないか、巡が落ちたか、結果の記録が無い"
+elif [ "$(sess "$on")" != '[null]' ]; then
+  fail "mg-norepo-outcome: repo の無い課題の結果の記録に、kanban の worktree（セルの repo の根）の rollout のセッションを数えた"
+elif [ "$(sess "$oy")" != '["s-wt-norepo-pair"]' ]; then
+  fail "mg-norepo-outcome: repo のある課題の結果の記録に、kanban の worktree の rollout のセッションを数えない"
+else
+  ok "mg-norepo-outcome: repo の無い課題の結果の記録は kanban の worktree の rollout を数えず、repo のある課題は worktree の rollout のセッションを数える"
+fi
+
 touch "$tmp/hc.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件"
 [ "$fails" = 0 ]

@@ -201,6 +201,32 @@ trc=0; step "ms-symlink: 同じ課題 $sl を andon issue trace --json で読む
   || fail "ms-symlink: andon issue trace が外を指す issue.yaml の中身で木を組んだか、読めない課題と言わない（終了コード $trc）"
 rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" || fail "ms-symlink: 課題 $sl の issue.yaml を戻せない"
 
+# repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
+# Codex の課題のトークンは cwd が課題の cwd の rollout から数えるので、repo の無い課題はその根の rollout（根で動いたほかのセッション）を
+# 数えない。repo のある課題は worktree の rollout を数える（比べの前提）
+mn=$(HC_TERMINAL_ID=tc "$kanban" add "$run の repo の無い Codex の課題" --profile codex)
+my=$(HC_TERMINAL_ID=tc "$kanban" add "$run の repo のある Codex の課題" --profile codex)
+mnwt=$tmp/cell-root mywt=$tmp/wt-norepo-pair
+mkdir -p "$mnwt" "$mywt" "$HOME/.codex/sessions/2026/12/01"
+HC_TERMINAL_ID=tc "$kanban" set "$mn" status=doing "worktree=$mnwt" branch=main >/dev/null
+HC_TERMINAL_ID=tc "$kanban" set "$my" status=doing "worktree=$mywt" repo=github.com/example/sample-site branch=verify/pair >/dev/null
+for w in "$mnwt" "$mywt"; do
+  printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s-${w##*/}\",\"cwd\":\"$w\"}}" \
+    '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":70,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":8}}}}' \
+    >"$HOME/.codex/sessions/2026/12/01/rollout-${w##*/}.jsonl"
+done
+step "ms-norepo-tokens: repo の無い Codex の課題 $mn と repo のある Codex の課題 $my で andon metrics show --json を打つ" "$andon" metrics show --json
+jq -c --arg n "$mn" --arg y "$my" '.tokens[] | select(.issue == $n or .issue == $y)' "$tmp/step.out" 2>/dev/null | sed 's/^/  tokens: /'
+if ! jq -e --arg n "$mn" --arg y "$my" 'any(.tokens[]; .issue == $n) and any(.tokens[]; .issue == $y)' "$tmp/step.out" >/dev/null; then
+  fail "ms-norepo-tokens: 出力が読めないか、課題 $mn・$my の行が無い"
+elif ! jq -e --arg n "$mn" 'any(.tokens[]; .issue == $n and .usage == null)' "$tmp/step.out" >/dev/null; then
+  fail "ms-norepo-tokens: repo の無い課題が、kanban の worktree（セルの repo の根）の rollout を数えた"
+elif ! jq -e --arg y "$my" 'any(.tokens[]; .issue == $y and .usage != null and .usage.output == 8)' "$tmp/step.out" >/dev/null; then
+  fail "ms-norepo-tokens: repo のある課題が、kanban の worktree の rollout を数えない"
+else
+  ok "ms-norepo-tokens: repo の無い Codex の課題は kanban の worktree の rollout を数えず（null）、repo のある課題は worktree の rollout を数える"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

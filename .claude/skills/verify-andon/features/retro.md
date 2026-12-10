@@ -11,6 +11,10 @@
 - `rt-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon retro collect` が中身を読まず、飛ばした記録にその `issue.yaml` を名指して束ねない。外のファイルのタイトルは出力に出ない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/retro.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
   - 照らす条件 1: `internal/retro/retro.go` の `tasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して束ねない
+- `rt-norepo-typed` `andon retro collect` のオーナーの文（`typed`）は、repo の無い課題の kanban の `worktree`（担当が旗を付けずに打った `kanban start` が書いたセルの repo の根）を cwd に持つセッションの文を、その課題のものと数えない。repo のある課題は `worktree` を cwd に持つセッションの文をその課題のものと数える。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/retro/retro.go`、`internal/retro/typed.go`、`internal/ledger/ledger.go`
+  - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
+  - 照らす条件 2: `internal/ledger/ledger.go` の `Worktree`。課題に repo があれば、kanban の `worktree` を返す
 - `rt-behind` 前の PR 待ち（`behind`）の gate の記録を持つ担当の課題を含む期間でも `andon retro collect` が通り（出力が schema に合う）、束にその記録が写る。振り返りの課題が切った直しの、マージの後に片付いた担当の課題の数字（`fixes[].before_after.after.numbers.gate`）は、`behind` の記録と、載せ替えを頼む直し（`restack: true` の `fix`）の記録と、取り込みの形の head で前の判定を引き継いだ記録（`carried_from`）を数えず、印の無い `fix` は記録と `fix` に数える（ADR-0067 受け入れ条件 15・ADR-0068 決めたこと 8）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/numbers.go`、`internal/retro/retro.go`、`schema/retro.schema.json`
   - 照らす条件 1: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、前の PR 待ち（behind）の記録を数えない

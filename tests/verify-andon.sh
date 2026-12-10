@@ -6285,6 +6285,68 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'FAIL tr-batch: CR のある束の行を、当てる前に断らない' <<<"$jout" \
     || die "triage: CR のある束の行を通す andon で tr-batch が落ちない（照らす条件 tr-batch 4。$jrc）: $jout"
   ok "verify-andon: 端末を見ずに当てる・束の行にしない・止まった行を出し直さない・形の違う手作業を通す andon を真似ると、tr-batch は ok にならない"
+
+  scene
+  # repo の無い課題の worktree（担当が旗を付けずに打った kanban start が書いたセルの repo の根）を読む読み手を、打つ前に kanban の課題を
+  # 書き換える偽の andon で真似る。repo: repo の無い課題に repo を書いてから打つ（repo を見ずに worktree を読む andon）。drop: repo のある
+  # 課題の worktree を消してから打つ（worktree を読まない andon）。cwd: andon issue record を / で打つ（打った所で走らせない andon）。
+  # symlink の issue.yaml は書き換えない（外の中身を書かない）
+  mkdir -p "$c/nrw"
+  nrwj() { # nrwj repo|drop|cwd <道>: 崩した偽の andon で道を回す → $jrc と $jout
+    cat >"$c/nrw/andon" <<EOF
+#!/bin/bash
+for f in "\${KANBAN_ROOT:-/nonexistent}"/kanban/issues/*/issue.yaml; do
+  if [ ! -f "\$f" ] || [ -L "\$f" ]; then continue; fi
+  if [ "$1" = repo ] && ! grep -q '^repo:' "\$f"; then echo 'repo: github.com/example/sample-site' >>"\$f"; fi
+  if [ "$1" = drop ] && grep -q '^repo:' "\$f"; then sed -i '/^worktree:/d' "\$f"; fi
+done
+if [ "$1" = cwd ] && [ "\$1 \$2" = "issue record" ]; then cd /; fi
+exec "$andon" "\$@"
+EOF
+    chmod +x "$c/nrw/andon"
+    sjp "$c/nrw" "$2"
+  }
+  tj report-ready
+  grep -q '^ok   rr-norepo-record' <<<"$jout" || die "report-ready: 今の andon で rr-norepo-record が ok にならない: $jout"
+  nrwj repo report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-norepo-record: repo の無い課題の command が、kanban の worktree（セルの repo の根）で走った' <<<"$jout" \
+    || die "report-ready: repo を見ずに worktree を読む andon で rr-norepo-record が落ちない（照らす条件 rr-norepo-record 1。$jrc）: $jout"
+  nrwj drop report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-norepo-record: repo のある課題の command が、kanban の worktree で走らない' <<<"$jout" \
+    || die "report-ready: worktree を読まない andon で rr-norepo-record が落ちない（照らす条件 rr-norepo-record 2。$jrc）: $jout"
+  nrwj cwd report-ready
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rr-norepo-record: repo の無い課題の command が、打った所（issues/<id>）で走らない' <<<"$jout" \
+    || die "report-ready: record を打った所で走らせない andon で rr-norepo-record が落ちない（照らす条件 rr-norepo-record 3。$jrc）: $jout"
+  tj measure
+  grep -q '^ok   ms-norepo-tokens' <<<"$jout" || die "measure: 今の andon で ms-norepo-tokens が ok にならない: $jout"
+  nrwj repo measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-norepo-tokens: repo の無い課題が、kanban の worktree（セルの repo の根）の rollout を数えた' <<<"$jout" \
+    || die "measure: repo を見ずに worktree を読む andon で ms-norepo-tokens が落ちない（照らす条件 ms-norepo-tokens 1。$jrc）: $jout"
+  nrwj drop measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-norepo-tokens: repo のある課題が、kanban の worktree の rollout を数えない' <<<"$jout" \
+    || die "measure: worktree を読まない andon で ms-norepo-tokens が落ちない（照らす条件 ms-norepo-tokens 2。$jrc）: $jout"
+  tj retro
+  grep -q '^ok   rt-norepo-typed' <<<"$jout" || die "retro: 今の andon で rt-norepo-typed が ok にならない: $jout"
+  nrwj repo retro
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-norepo-typed: kanban の worktree（セルの repo の根）を cwd に持つ文を、repo の無い課題' <<<"$jout" \
+    || die "retro: repo を見ずに worktree を読む andon で rt-norepo-typed が落ちない（照らす条件 rt-norepo-typed 1。$jrc）: $jout"
+  nrwj drop retro
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-norepo-typed: repo のある課題' <<<"$jout" && grep -qF 'の worktree を cwd に持つ文を、その課題のものと数えない' <<<"$jout" \
+    || die "retro: worktree を読まない andon で rt-norepo-typed が落ちない（照らす条件 rt-norepo-typed 2。$jrc）: $jout"
+  tj merge
+  grep -q '^ok   mg-norepo-estimate' <<<"$jout" && grep -q '^ok   mg-norepo-outcome' <<<"$jout" \
+    || die "merge: 今の andon で mg-norepo-estimate か mg-norepo-outcome が ok にならない: $jout"
+  nrwj repo merge
+  [ "$jrc" = 1 ] && grep -qF 'FAIL mg-norepo-estimate: repo の無い課題の見積もりの兆しを、kanban の worktree（セルの repo の根）の git で数えた' <<<"$jout" \
+    || die "merge: repo を見ずに worktree を読む andon で mg-norepo-estimate が落ちない（照らす条件 mg-norepo-estimate 1。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL mg-norepo-outcome: repo の無い課題の結果の記録に、kanban の worktree（セルの repo の根）の rollout のセッションを数えた' <<<"$jout" \
+    || die "merge: repo を見ずに worktree を読む andon で mg-norepo-outcome が落ちない（照らす条件 mg-norepo-outcome 1。$jrc）: $jout"
+  nrwj drop merge
+  [ "$jrc" = 1 ] && grep -qF 'FAIL mg-norepo-estimate: repo のある課題の見積もりの兆しを、kanban の worktree の git で数えない' <<<"$jout" \
+    || die "merge: worktree を読まない andon で mg-norepo-estimate が落ちない（照らす条件 mg-norepo-estimate 2。$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL mg-norepo-outcome: repo のある課題の結果の記録に、kanban の worktree の rollout のセッションを数えない' <<<"$jout" \
+    || die "merge: worktree を読まない andon で mg-norepo-outcome が落ちない（照らす条件 mg-norepo-outcome 2。$jrc）: $jout"
+  ok "verify-andon: repo の無い課題の worktree を読む・repo のある課題の worktree を読まない・record を打った所で走らせない andon を真似ると、rr-norepo-record・ms-norepo-tokens・rt-norepo-typed・mg-norepo-estimate・mg-norepo-outcome は ok にならない"
   trap - DEBUG
   live=true
   if [ -n "$vshard" ]; then exec >>"$vshards/log-$vshard" 2>&1; fi

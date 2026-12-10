@@ -6,6 +6,11 @@
 
 - `rr-record` 走らせた記録 `runs/<n>.json` と出力 `runs/<n>.log` が残り、commit と commit していない変更の有無を持つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/record.go`、`internal/contract/runs.go`、`schema/run.schema.json`
+- `rr-norepo-record` repo の無い課題の kanban の `worktree` は、担当が旗を付けずに打った `kanban start` が書いたセルの repo の根で、課題の worktree でない。`andon issue record` は、repo の無い課題の command をその根でなく打った所（作業フォルダ `issues/<id>`）で走らせ、repo のある課題の command は kanban の `worktree` で走らせる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/issue/record.go`、`internal/ledger/ledger.go`
+  - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
+  - 照らす条件 2: `internal/ledger/ledger.go` の `Worktree`。課題に repo があれば、kanban の `worktree` を返す
+  - 照らす条件 3: `internal/issue/record.go` の `record`。`Worktree` が空なら、command を打った所で走らせる
 - `rr-ready-refuse` 報告の無い `submit` は断り、課題は `doing` のまま。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/transition.go`、`internal/process/process.go`、`process/states/issue.yaml`
 - `rr-report` 報告が `report.json`（commit は HEAD・`pr`・`acceptance[].run`）と `report.md` になる。PR の branch が課題の `branch` と違えば（ほかの課題の PR）、`report --pr` は書かずに断り、前の報告から引き継ぐ pr なら外す。人が読む報告に見出し「## Report」の行が無ければ（本文が消えて PR の行だけが残ったもの）、`report` も、前の報告を引き継ぐ `review-request` も、書かずに断る。見る道: 検証の担当だけ。
