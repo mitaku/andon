@@ -4193,60 +4193,67 @@ EOF
 if [ "$1 $2" = "waiting list" ] && [ -n "${KANBAN_ROOT:-}" ] && [ -n "${OW_BREAK:-}" ]; then
   rc=0; out=$("$real" "$@") || rc=$?
   k=$KANBAN_ROOT/kanban
-  # 課題ごとに、最後に review に入った時刻と、積む印の2つのキーを最後に書いた端末を履歴から読む
-  log=$(jq -sc '{review: (map(select(.change.status? == "review")) | map({(.id): .at}) | add // {}),
-    on: (map(select(.change.stacked_on? != null)) | map({(.id): .by}) | add // {}),
-    base: (map(select(.change.stacked_base? != null)) | map({(.id): .by}) | add // {})}' "$k/log.jsonl" 2>/dev/null) || log='{}'
-  # judge <id> <崩す条件>: 課題を前の PR 待ちに数えるなら 0。崩す条件が空なら本物と同じ数え方
-  judge() {
-    local id=$1 b=$2 d=$k/issues/$1 st since commit rec on base
-    st=$(sed -n 's/^status: //p' "$d/issue.yaml")
-    if [ "$st" != review ] && [ "$b" != status ]; then return 1; fi
-    since=$(jq -r --arg id "$id" '.review[$id] // ""' <<<"$log")
-    if [ -z "$since" ]; then return 1; fi
-    commit=$(jq -r '.commit // ""' "$d/library/report.json" 2>/dev/null)
-    if [ -z "$commit" ] && [ "$b" != report ]; then return 1; fi
-    rec=
-    if [ "$b" = head ] || [ -z "$commit" ]; then
-      rec=$(for f in "$d"/library/gate/*.json; do [ -f "$f" ] && jq -r --arg f "$f" '"\(.at) \($f)"' "$f"; done | sort | sed -n '$s/^[^ ]* //p')
-    elif [ -f "$d/library/gate/$commit.json" ]; then
-      rec=$d/library/gate/$commit.json
-    fi
-    on=$(sed -n 's/^stacked_on: //p' "$d/issue.yaml" | tr -d '"') base=$(sed -n 's/^stacked_base: //p' "$d/issue.yaml" | tr -d '"')
-    stacked() {
-      if [ -z "$on" ] || [ -z "$base" ]; then return 1; fi
-      if [ "$on" = "$id" ] && [ "$b" != self ]; then return 1; fi
-      if ! [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$b" != sha ]; then return 1; fi
-      if [ "$(jq -r --arg id "$id" '.on[$id] // ""' <<<"$log")" != terminal:tc ] && [ "$b" != on-trust ]; then return 1; fi
-      if [ "$(jq -r --arg id "$id" '.base[$id] // ""' <<<"$log")" != terminal:tc ] && [ "$b" != base-trust ]; then return 1; fi
-      return 0
-    }
-    if [ "$b" = fixfirst ] && stacked; then return 0; fi
-    if [ -n "$rec" ] && { [ "$b" = old ] || [[ ! "$(jq -r .at "$rec")" < "$since" ]]; }; then
-      if [ "$b" = now ]; then return 1; fi
-      [ "$(jq -r .decision "$rec")" = behind ]
-      return
-    fi
-    if [ "$b" = stacked ]; then return 1; fi
-    stacked
-  }
-  rows=$(jq -c '[.items[]?.id]' <<<"$out" 2>/dev/null) || rows='[]'
-  delta=0 add='[]'
+  # 数える課題（オーナーの課題でない review・doing の課題）の issue.yaml を bash で読み、状態と積む印の2つのキーを jq に引数で渡す。
+  # 報告と gate の記録は jq が読むファイルに渡す。jq は課題の数によらず 1 回だけ起動する（課題ごとに起動すると道の時間の多くを占めた）
+  args=() files=()
+  shopt -s nullglob
   for d in "$k"/issues/*/; do
-    id=$(basename "$d")
-    if grep -q '^who: person' "$d/issue.yaml" 2>/dev/null; then continue; fi
-    case $(sed -n 's/^status: //p' "$d/issue.yaml" 2>/dev/null) in review | doing) ;; *) continue ;; esac
-    # 行を持つ課題（オーナー待ち・予約済み）は、本物が前の PR 待ちより先に数える
-    if jq -e --arg id "$id" 'index($id) != null' <<<"$rows" >/dev/null; then continue; fi
-    if judge "$id" ""; then good=1; else good=0; fi
-    if [ "$OW_BREAK" = item ]; then
-      if [ "$good" = 1 ]; then add=$(jq -c --arg id "$id" '. + [{kind: "merge", id: $id}]' <<<"$add"); fi
-      continue
-    fi
-    if judge "$id" "$OW_BREAK"; then bad=1; else bad=0; fi
-    delta=$((delta + bad - good))
+    d=${d%/} st= who= on= base=
+    [ -f "$d/issue.yaml" ] || continue
+    while IFS= read -r l || [ -n "$l" ]; do
+      case $l in
+        "status: "*) st=${l#status: } ;;
+        "who: person"*) who=person ;;
+        "stacked_on: "*) on=${l#stacked_on: } on=${on//\"/} ;;
+        "stacked_base: "*) base=${l#stacked_base: } base=${base//\"/} ;;
+      esac
+    done <"$d/issue.yaml"
+    if [ "$who" = person ]; then continue; fi
+    case $st in review | doing) ;; *) continue ;; esac
+    args+=("${d##*/}" "$st" "$on" "$base")
+    if [ -f "$d/library/report.json" ]; then files+=("$d/library/report.json"); fi
+    files+=("$d"/library/gate/*.json)
   done
-  jq -c --argjson d "$delta" --argjson add "$add" '.slots.behind += $d | .slots.working -= $d | .items += $add' <<<"$out" 2>/dev/null || printf '%s\n' "$out"
+  shopt -u nullglob
+  # judge($t; $b): 課題を前の PR 待ちに数えるか。崩す条件 $b が空なら本物と同じ数え方。$L は履歴から読んだ、課題ごとの最後に review に入った時刻と、
+  # 積む印の2つのキーを最後に書いた端末。$F は報告と gate の記録（課題と、library の下のパス）。どれかのファイルか出力が JSON でなければ、出力を書き換えない
+  jq -nc --argjson out "$out" --slurpfile log "$k/log.jsonl" --arg brk "$OW_BREAK" '
+    def stacked($t; $b; $L):
+      if $t.on == "" or $t.base == "" then false
+      elif $t.on == $t.id and $b != "self" then false
+      elif ($t.base | test("\\A[0-9a-f]{40}\\z") | not) and $b != "sha" then false
+      elif ($L.on[$t.id] // "") != "terminal:tc" and $b != "on-trust" then false
+      elif ($L.base[$t.id] // "") != "terminal:tc" and $b != "base-trust" then false
+      else true end;
+    def judge($t; $b; $L; $F):
+      if $t.st != "review" and $b != "status" then false else
+      ($L.review[$t.id] // "") as $since |
+      if $since == "" then false else
+      ([$F[] | select(.id == $t.id and .rest == "report.json") | .v.commit // ""] | first // "") as $commit |
+      if $commit == "" and $b != "report" then false else
+      [$F[] | select(.id == $t.id and (.rest | startswith("gate/")))] as $gates |
+      (if $b == "head" or $commit == "" then $gates | sort_by([(.v.at | tostring), .f]) | last
+       else $gates | map(select(.rest == "gate/\($commit).json")) | first end) as $rec |
+      if $b == "fixfirst" and stacked($t; $b; $L) then true
+      elif $rec != null and ($b == "old" or (($rec.v.at | tostring) < $since | not)
+        or ($b == "minute" and (($rec.v.at | tostring)[0:16] < $since[0:16] | not))) then
+        if $b == "now" then false else $rec.v.decision == "behind" end
+      elif $b == "stacked" then false
+      else stacked($t; $b; $L) end end end end;
+    ($log | {review: (map(select(.change.status? == "review")) | map({(.id): .at}) | add // {}),
+      on: (map(select(.change.stacked_on? != null)) | map({(.id): .by}) | add // {}),
+      base: (map(select(.change.stacked_base? != null)) | map({(.id): .by}) | add // {})}) as $L
+    | [inputs | {v: ., f: input_filename} + (input_filename | capture(".*/issues/(?<id>[^/]+)/library/(?<rest>.+)$"))] as $F
+    | [$out.items[]?.id] as $rows
+    # 行を持つ課題（オーナー待ち・予約済み）は、本物が前の PR 待ちより先に数える
+    | [$ARGS.positional | range(0; length; 4) as $i | .[$i:$i + 4] | {id: .[0], st: .[1], on: .[2], base: .[3]}
+       | select(.id as $i | $rows | index($i) == null)]
+    | reduce .[] as $t ({d: 0, add: []};
+        (if judge($t; ""; $L; $F) then 1 else 0 end) as $good
+        | if $brk == "item" then (if $good == 1 then .add += [{kind: "merge", id: $t.id}] else . end)
+          else .d += (if judge($t; $brk; $L; $F) then 1 else 0 end) - $good end)
+    | . as $r | $out | .slots.behind += $r.d | .slots.working -= $r.d | .items += $r.add' \
+    "${files[@]}" --args "${args[@]}" </dev/null 2>/dev/null || printf '%s\n' "$out"
   exit $rc
 fi
 exec "$real" "$@"
@@ -4256,7 +4263,7 @@ EOF
   OW_BREAK=none sjp "$c/owb" waiting
   [ "$(grep -c '^ok   ow-behind' <<<"$jout")" = 12 ] && ! grep -q '^FAIL ow-behind' <<<"$jout" \
     || die "waiting: 偽の andon の写した数え方（崩さない none）で ow-behind が ok にならない。写した数え方が本物と違う（$jrc）: $jout"
-  for brk in now item status old head report stacked sha self fixfirst base-trust on-trust; do
+  for brk in now item status old minute head report stacked sha self fixfirst base-trust on-trust; do
     OW_BREAK=$brk sjp "$c/owb" waiting
     case $brk in
       now) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 今の回の behind の記録の課題を slots.behind に数えないか、working から外さないか、オーナー待ちに数える' <<<"$jout" \
@@ -4267,6 +4274,9 @@ EOF
         || die "waiting: review にいない課題を数える andon で ow-behind が落ちない（照らす条件 ow-behind 3。$jrc）: $jout" ;;
       old) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 前の回の behind の記録で slots.behind に数える' <<<"$jout" \
         || die "waiting: 前の回の behind の記録を数える andon で ow-behind が落ちない（照らす条件 ow-behind 4。$jrc）: $jout" ;;
+      # 時刻を分で切って比べる andon。記録と入れ直しが 1 秒差でないと、前の回の記録を見分けられずに ok になる
+      minute) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 前の回の behind の記録で slots.behind に数える' <<<"$jout" \
+        || die "waiting: 時刻を分で切って比べる andon で ow-behind が落ちない（照らす条件 ow-behind 4。$jrc）: $jout" ;;
       head) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 報告の commit と違う head の behind の記録で slots.behind に数える' <<<"$jout" \
         || die "waiting: 最新の記録を読む andon で ow-behind が落ちない（照らす条件 ow-behind 5。$jrc）: $jout" ;;
       report) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 報告の無い課題を behind の記録で slots.behind に数える' <<<"$jout" \
