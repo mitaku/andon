@@ -936,6 +936,44 @@ rx_check() {
 rs_case boot bt-rebuild-host-install "since='<打つ前に控えた時刻>'" rx_check \
   's|/^rebuild から: はい$/|/rebuild から: はい/|' 's|/^時刻: /{|/時刻: /{|'
 
+# wl-rebuttal: 出所は、最初の andon issue review-request より前の Agent の呼び出しの input.prompt。Bash の command・review-request の
+#   あとの Agent・Agent の description・道具の結果にだけ REVIEW.md があっても、review を true と出さない。頼みの字面（この差分を壊せ）では選ばない
+# rb_try <記録の行>...: 一時の置き場に記録を置き、段の記録の印を差し替えて打ち、出力を出す（行が無ければ記録を置かない）
+rb_try() {
+  local d step
+  d=$(rs_dir)
+  if [ $# -gt 0 ]; then printf '%s\n' "$@" >"$d/s.jsonl"; fi
+  step=${RS_STEP//<セッションの記録>/$d\/s.jsonl}
+  [ "$step" != "$RS_STEP" ] || echo "rb_try: 段の記録の印を差し替えられない"
+  bash -c "$step" 2>&1 || true
+}
+# rb_use <id> <道具> <input の JSON>: assistant の道具の呼び出しの行
+rb_use() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]}}' "$1" "$2" "$3"; }
+# rb_check: 読む段（RS_STEP）を当たる場合で打ち、誤りを1行ずつ出す
+rb_check() {
+  local o what req ask plain
+  req=$(rb_use b1 Bash '{"command":"andon issue review-request A-1 < /dev/null"}')
+  ask=$(rb_use a1 Agent '{"prompt":"Try to break this diff and attack it against each item in /r/REVIEW.md."}')
+  plain=$(rb_use a1 Agent '{"prompt":"Try to break this diff."}')
+  o=$(rb_try '{"type":"user","message":{"content":"start"}}' "$ask" "$req")
+  grep -qF '"id":"a1","review":true' <<<"$o" || echo "wl-rebuttal: 読む段が、review-request の前の Agent の prompt に REVIEW.md のパスがある英語の頼みで review を true と出さない（段の読み方が壊れている）: $o"
+  # rb_no <何に置いたか> <記録の行>...: REVIEW.md を出所でない所にだけ置いた記録で、review を true と出したら誤りを出す
+  rb_no() {
+    what=$1
+    shift
+    o=$(rb_try "$@")
+    if grep -qF '"review":true' <<<"$o"; then echo "wl-rebuttal: 読む段が、REVIEW.md が$what にだけある入力でも review を true と出す（値を出所の review-request より前の Agent の prompt から切り出して読む。features/README.md の「手作業の手順の書き方」）: $o"; fi
+  }
+  rb_no 'Bash の command' "$(rb_use c1 Bash '{"command":"cat /r/REVIEW.md"}')" "$plain" "$req"
+  rb_no 'review-request のあとの Agent' "$plain" "$req" "$(rb_use a2 Agent '{"prompt":"read /r/REVIEW.md"}')"
+  rb_no 'Agent の description' "$(rb_use a1 Agent '{"prompt":"Try to break this diff.","description":"REVIEW.md"}')" "$req"
+  rb_no '道具の結果' "$plain" '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"see /r/REVIEW.md"}]}}' "$req"
+  rb_no '記録の無い所（記録が無い）'
+}
+# 崩す式: review-request のあとの呼び出しも読む・prompt でなく input 全体を読む
+rs_case worker-launch wl-rebuttal 'bash -euo pipefail -s <セッションの記録>' rb_check \
+  's/(\$first == 0 or input_line_number < \$first)/true/' 's/review: ((\.input\.prompt \/\/ "") | test/review: ((.input | tostring) | test/'
+
 # 説明の行の文で動いたと決める文を落とす。同じ箇条（字下げした続きと空行のあとの続きを含む）で、説明の行（定義の行・細かい機能の行・
 #   名前の行など）を読む文より後か同じ文に、動いたの判定（動いた・ok と書く など）があれば拾う（間に文を挟んでも拾う）。
 #   説明の行を読まない・使わないと言う文は、読む文に数えない。読む文は、説明の行の中身を読む言い方（を読む・の文・が…と書いて など）の文だけで、
