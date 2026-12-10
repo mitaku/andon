@@ -3,6 +3,7 @@
 - 日付: 2026-11-26
 - 出典: 反論の段の扱いを足した変更 https://github.com/mitaku/andon/pull/654
 - 覆す: [2026-11-22-worker-pre-review-rebuttal.md](2026-11-22-worker-pre-review-rebuttal.md) の「書けない疑いは捨て、直さない」のうち、当てたあとの検証の道の疑いの所だけ。ほかの疑いの扱いは変えない。
+- 覆された: [2026-12-09-adr-0078-worker-does-not-grow-verify-map.md](2026-12-09-adr-0078-worker-does-not-grow-verify-map.md)
 
 反論役が、`REVIEW.md` の項目のうち、変えた振る舞いを当てたあとの検証の道が通るか（Andon の repo では項目 10）から出した疑いは、落ちる検査に書けない。担当はこの疑いを捨てない。
 
