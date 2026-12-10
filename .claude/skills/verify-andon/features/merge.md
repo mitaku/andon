@@ -11,11 +11,11 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 - `mg-reread-race` オーナーが先にマージしていて `gh pr merge` が失敗し、そのあとの読み直しが1回落ちても問いにせず、読み直して `MERGED` と同じ head を確かめ、オーナーのマージの道へ渡す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/merge.go`
 - `mg-norepo-estimate` dispatcher の巡が見込みを超えた課題に積む通知 `estimate` の詰まりの兆し（`sign`）は、repo の無い課題では kanban の `worktree`（担当が旗を付けずに打った `kanban start` が書いたセルの repo の根）の git で数えず、付かない。repo のある課題は `worktree` の git で数え、見込みより古い commit なら `no-commit` が付く。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/estimate.go`、`internal/ledger/ledger.go`
+  - 見るファイル: `internal/dispatcher/estimate.go`
   - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
   - 照らす条件 2: `internal/ledger/ledger.go` の `Worktree`。課題に repo があれば、kanban の `worktree` を返す
 - `mg-norepo-outcome` dispatcher の巡が片付いた Codex の課題に書く結果の記録（`library/outcome.json`）のセッションは、repo の無い課題では kanban の `worktree`（セルの repo の根）を cwd に持つ rollout を数えない。repo のある課題は `worktree` を cwd に持つ rollout のセッションを数える。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/outcome.go`、`internal/ledger/ledger.go`
+  - 見るファイル: `internal/dispatcher/outcome.go`
   - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
   - 照らす条件 2: `internal/ledger/ledger.go` の `Worktree`。課題に repo があれば、kanban の `worktree` を返す
 
@@ -39,6 +39,8 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 ## 変えたら動かすパス
 
 - `internal/issue/merge.go`
+- `internal/dispatcher/estimate.go`
+- `internal/dispatcher/outcome.go`
 
 ## 既に見ている検査
 
