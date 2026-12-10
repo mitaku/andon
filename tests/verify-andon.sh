@@ -987,6 +987,59 @@ rb_check() {
 rs_case worker-launch wl-rebuttal 'bash -euo pipefail -s <セッションの記録>' rb_check \
   's/review: ((\.input\.prompt \/\/ "") | test/review: ((.input | tostring) | test/'
 
+# 4c. gate.md の落とし穴の、仕組みが働く repo かを読む台本（gt-queue の出来事が起きない設定を見分ける）。gate の ReserveUpdate と同じく、
+#   base の最新・印 andon/gate の必須・rebase でないマージの方式の3つが揃うときだけ「働く」を出し、ruleset を読めないときは
+#   0 でない終了コードで終わり、「働く」も「働かない」も出さない。偽の gh は --jq の式を答えの元に当てて返す
+rq_step=$(sed -n '/^## 落とし穴$/,$p' "$skill/features/gate.md" | sed -n '/^  bash -euo pipefail -s <owner>\/<repo> <既定の branch>/,/^  SH$/p' | sed 's/^  //')
+[ -n "$rq_step" ] || fail "gate.md: 落とし穴に、仕組みが働く repo かを読む台本（bash -euo pipefail -s <owner>/<repo> <既定の branch>）が無い"
+# rq_try <ruleset の答え（空なら gh が落ちる）> <マージの方式（none なら条件表を置かない）> [<台本>]: 一時の置き場で台本を打ち、出力と終了コードを出す
+rq_try() {
+  local d step rc=0
+  d=$(mktemp -d "$tmp/rq.XXXXXX")
+  mkdir -p "$d/bin"
+  printf '%s\n' "$1" >"$d/rules.json"
+  # 偽の gh: api の --jq の式を答えの元に当てる。答えの元が空なら落ちる
+  printf '%s\n' '#!/usr/bin/env bash' 'q=' 'while [ $# -gt 0 ]; do if [ "$1" = --jq ]; then q=$2; shift; fi; shift; done' \
+    "[ -s '$d/rules.json' ] && [ \"\$(cat '$d/rules.json')\" != '' ] || { echo 'HTTP 404' >&2; exit 1; }" \
+    "jq -c \"\$q\" '$d/rules.json'" >"$d/bin/gh"
+  chmod +x "$d/bin/gh"
+  if [ "$2" != none ]; then printf '{"repos":{"github.com/o/r":{"merge":"%s"}}}\n' "$2" >"$d/gate.local.json"; fi
+  step=${3:-$rq_step}
+  step=${step//\/workspace\/gate.local.json/$d\/gate.local.json}
+  step=${step//<owner>\/<repo> <既定の branch>/o\/r main}
+  PATH="$d/bin:$PATH" bash -c "$step" 2>/dev/null || rc=$?
+  echo "rc=$rc"
+}
+rq_rule() { printf '[{"type":"deletion"},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":%s,"required_status_checks":[{"context":"tests"}%s]}}]' "$1" "$2"; }
+# rq_miss <台本>: gate と違う読み方を1件ずつ出す
+rq_miss() {
+  local o c want rules merge what gate=',{"context":"andon/gate"}'
+  for c in "働く|$(rq_rule true "$gate")|squash|3つが揃う" "働く|$(rq_rule true "$gate")|none|条件表が無い（既定のマージの方式）" \
+    "働かない|$(rq_rule true '')|squash|base の最新だけを求める（印 andon/gate を必須にしない）" \
+    "働かない|$(rq_rule true "$gate")|rebase|マージの方式が rebase" \
+    "働かない|$(rq_rule false "$gate")|squash|印だけを求める（base の最新を求めない）" \
+    "働かない|[]|squash|ruleset の規則が無い" \
+    "読めない||squash|gh が落ちる" "読めない|{\"message\":\"Not Found\"}|squash|規則の配列でない答え"; do
+    IFS='|' read -r want rules merge what <<<"$c"
+    o=$(rq_try "$rules" "$merge" "$1")
+    case $want in
+      働く) grep -q '^働く$' <<<"$o" || echo "[$what で「働く」を出さない: ${o//$'\n'/ }]" ;;
+      働かない) grep -q '^働かない' <<<"$o" || echo "[$what で「働かない」を出さない: ${o//$'\n'/ }]" ;;
+      読めない) if grep -q '^働' <<<"$o" || grep -q '^rc=0$' <<<"$o"; then echo "[$what で終了コード 0 か「働く」「働かない」を出す（読めない ruleset を設定と読む）: ${o//$'\n'/ }]"; fi ;;
+    esac
+  done
+}
+if [ -n "$rq_step" ]; then
+  miss=$(rq_miss "$rq_step")
+  if [ -n "$miss" ]; then fail "gate.md: 落とし穴の、仕組みが働く repo かを読む台本が gate の ReserveUpdate と違う: $miss"; else ok "verify-andon: gate.md の落とし穴の、仕組みが働く repo かを読む台本は、gate と同じ3つで決め、読めない ruleset を設定のせいと読まない"; fi
+  # 自分の確かめ: base の最新だけを見る形・rebase を見ない形・ruleset の答えを読まずに決める形に崩した台本は落ちる
+  for e in 's/if .strict and .gate and/if .strict and/' 's/ and \$m != "rebase"//' "s/ --jq .*\$/ --jq '{strict: true, gate: true}')/"; do
+    bad=$(sed "$e" <<<"$rq_step")
+    [ "$bad" != "$rq_step" ] || die "4c の自分の確かめ: 台本を「$e」で崩せない（台本の形が変わった。崩す式も直す）"
+    [ -n "$(rq_miss "$bad")" ] || die "4c の自分の確かめ: 台本を「$e」で崩した写しを、gate と違う読み方として落とさない"
+  done
+fi
+
 # 説明の行の文で動いたと決める文を落とす。同じ箇条（字下げした続きと空行のあとの続きを含む）で、説明の行（定義の行・細かい機能の行・
 #   名前の行など）を読む文より後か同じ文に、動いたの判定（動いた・ok と書く など）があれば拾う（間に文を挟んでも拾う）。
 #   説明の行を読まない・使わないと言う文は、読む文に数えない。読む文は、説明の行の中身を読む言い方（を読む・の文・が…と書いて など）の文だけで、
