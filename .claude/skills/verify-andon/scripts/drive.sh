@@ -82,6 +82,8 @@ while read -r s; do
     hand=$(sed -n '/^## 細かい機能$/,/^## /p' "$scripts/../features/$1.md" | awk -v h="- \`$s\` " '/^- /{on = index($0, h) == 1} on && sub(/^  - 手で読む: /, "")')
     if [ -n "$hand" ]; then notes="note $s: 手で読む（道は読まない）。$hand"
     else notes=$(grep '^note ' "$out" | word "$s" || true); fi
+    # 道がその名前の ok・FAIL・note の行を出さずに終わった（前の段の FAIL で止まった・前提の note で抜けた）ときも、未確認の行に理由を添える
+    [ -n "$notes" ] || notes="note $s: 道は $s の ok・FAIL・note の行を出さずに終了コード $rc で終わった。$s は確かめていない（止まった理由は上の FAIL の行か、細かい機能を名指さない note）"
   fi
   echo "結果 $s $st（$tag）$([ -z "$notes" ] || echo ": $(sed -n 1p <<<"$notes")")"
   [ "$(grep -c . <<<"$notes")" -le 1 ] || sed 1d <<<"$notes" | sed 's/^/  | /'

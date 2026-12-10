@@ -11,10 +11,11 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
   - 照らす条件 3: 地図の「当てた andon」。端末の argv の先頭が当てたパッケージの `bin/andon` でなければ落ちる
   - 照らす条件 4: 地図の「`/opt/andon/bin/andon dispatcher run`」。argv の残りが `dispatcher run` でなければ落ちる。名前を変える前の `andon dispatcher` も落ちる
   - 照らす条件 5: 地図の「当てたあとに起動して」。端末を起動した時刻（`created_ms`）が最後に当てた時刻より前なら落ちる
-- `dn-delivered` 当てたあとに Chief of Staff へ通知を届けた記録がある。見る道: 検証の担当だけ。
+- `dn-delivered` 当てたあとに Chief of Staff へ通知を届けた記録がある。届けた記録が無ければ、`dn-live` が落ちた回も `note` に落ちたと書いて未確認にする。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/deliver.go`、`internal/dispatcher/delivered.go`、`internal/dispatcher/route.go`、`internal/dispatcher/abandoned.go`、`internal/dispatcher/estimate.go`、`internal/dispatcher/impact.go`、`internal/dispatcher/memory.go`、`internal/issue/impact.go`、`internal/contract/impact.go`、`internal/contract/detail.go`、`schema/notification.schema.json`、`schema/delivered.schema.json`、`process/states/delivery.yaml`、`process/states/estimate.yaml`、`process/states/memory.yaml`
   - 照らす条件 1: 地図の「当てたあとに」。当てる前に届けた通知の記録しか無ければ、ok にせず未確認にする
   - 照らす条件 2: 地図の「Chief of Staff へ通知を届けた記録」。記録だけの通知（`<slug>.recorded.jsonl`）しか無ければ、ok にせず未確認にする
+  - 照らす条件 3: 地図の「`dn-live` が落ちた回も `note` に落ちたと書いて未確認にする」。`dn-live` が落ちた回も、届けた通知が無ければ ok にせず、`note dn-delivered` に `dn-live` が落ちたと書く
 - `dn-idle` 当てたあとに dispatcher が枠の空きを見て、控え（`<slug>.json` の `idle`）に結果を残した。2回続けて枠が空いていれば、トリアージと振り返りのルーチンを線の上で、`idle_hours` を持つルーチンを時間の上で撃ち、通知 `idle` を届ける。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/idle.go`、`internal/dispatcher/retro.go`、`cmd/kanban/routines.go`、`process/states/idle.yaml`
   - 照らす条件 1: 地図の「当てたあとに dispatcher が枠の空きを見て」。控えの見た時刻（`idle.at`）が当てたあとでなければ ok にしない

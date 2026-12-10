@@ -103,7 +103,8 @@ echo "-- wl-record: 当てたあとの起動の記録 $n 件"
 [ "$n" -gt 0 ] || { echo "note wl-record: 当てたあとに担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
 jq -c '{at, issue, role, launch, profile, terminal, package: .package | {commit, source, drift}}' <<<"$lines" | sed 's/^/  | /'
 bad=$(jq -c --arg c "$a_commit" --arg p "$pkg" 'select(.package.commit != $c or .package.drift != false or .package.root != $p)' <<<"$lines")
-[ -z "$bad" ] && ok "wl-record: 当てたあとの起動 $n 件は、全部が当てた commit のパッケージ（$pkg・食い違い無し）で起動した" \
+wrec= # wl-record を確かめた（ok）か。wl-resume の note が、落ちた wl-record を確かめたと書かないために控える
+[ -z "$bad" ] && { ok "wl-record: 当てたあとの起動 $n 件は、全部が当てた commit のパッケージ（$pkg・食い違い無し）で起動した"; wrec=ok; } \
   || { fail "wl-record: 当てた commit と違うパッケージか、食い違いのあるパッケージで起動した"; sed 's/^/  | /' <<<"$bad"; }
 
 # wl-terminal: 起動した端末のうち今も動いているものが、記録の template と課題のラベルで立っている（読むだけ）。
@@ -125,8 +126,8 @@ while IFS=$'\t' read -r addr issue; do
   echo "  | $addr（$issue）: $(jq -c '{state, labels: (.labels | {issue, role})}' <<<"$t")"
   [ "$(jq -r '.labels.issue // empty' <<<"$t")" = "$issue" ] || fail "wl-terminal: $addr のラベル issue= が $issue でない"
 done < <(jq -r '[.terminal, .issue] | @tsv' <<<"$lines" | sort -u)
-wterm= # wl-terminal を確かめた（ok）か。wl-resume の note が、確かめていない wl-terminal を確かめたと書かないために控える
-if [ "$fails" != "$wfails" ]; then :
+wterm= # wl-terminal を確かめた（ok）か落ちた（fail）か。wl-resume の note が、確かめていない wl-terminal を確かめたと書かないために控える
+if [ "$fails" != "$wfails" ]; then wterm=fail
 elif [ -n "$wunread" ]; then
   echo "note wl-terminal: 端末が読めない起動がある（${wunread# }）。wl-terminal は未確認。hc が答えるようになってから打ち直す"
 elif [ "$wcmp" = 0 ]; then
@@ -168,6 +169,7 @@ res=$(jq -c 'select(.launch == "resume")' <<<"$lines")
 nres=$(grep -c . <<<"$res" || true)
 echo "-- wl-resume: 当てたあとの resume の起動 $nres 件"
 conf=$(mktemp "$tmp/wl-resume.XXXXXX")
+rfails=$fails # ほかの細かい機能の失敗を wl-resume の判定に数えない（落ちた回も、wl-resume の ok か note を出してから 1 で終える）
 cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 while IFS=$'\x1f' read -r at issue addr harness session; do
   [ -n "$at" ] || continue
@@ -206,12 +208,16 @@ while IFS=$'\x1f' read -r at issue addr harness session; do
   fi
 done < <(jq -r '[.at, .issue, .terminal, (.harness.name // ""), (.session // "")] | join("\u001f")' <<<"$res")
 nconf=$(grep -c . "$conf" || true)
-[ "$fails" = 0 ] || exit 1
-if [ "$nconf" = 0 ]; then
-  # ここに来るのは落ちが無いときだけで、wl-record は ok。wl-terminal は未確認（上の note wl-terminal）のこともあるので、控えた結果で書き分ける
-  if [ "$wterm" = ok ]; then checked="wl-record と wl-terminal は確かめたが、wl-resume は未確認"
+if [ "$fails" != "$rfails" ]; then : # wl-resume の FAIL の行が理由
+elif [ "$nconf" = 0 ]; then
+  # wl-record・wl-terminal の結果は控えた値で書き分ける（ほかの細かい機能が落ちた回もここに来る）
+  if [ "$wrec" != ok ]; then checked="wl-record は上の FAIL のとおり落ちていて、wl-resume は未確認"
+  elif [ "$wterm" = ok ]; then checked="wl-record と wl-terminal は確かめたが、wl-resume は未確認"
+  elif [ "$wterm" = fail ]; then checked="wl-record は確かめたが、wl-terminal は上の FAIL のとおり落ちていて、wl-resume は未確認"
   else checked="wl-record は確かめたが、wl-terminal は上の note wl-terminal のとおり未確認で、wl-resume も未確認"; fi
   echo "note wl-resume: 当てたあとの resume の起動を、画面でもセッションの記録でも確かめられなかった（起動 $nres 件）。$checked。Chief of Staff が andon issue resume で担当を起動し直したあとで打ち直す"
-  exit 3
+else
+  ok "wl-resume: 当てたあとの resume の起動 $nconf 件は、最初のメッセージに印 [resume] がある（確かめられなかったもの $((nres - nconf)) 件）"
 fi
-ok "wl-resume: 当てたあとの resume の起動 $nconf 件は、最初のメッセージに印 [resume] がある（確かめられなかったもの $((nres - nconf)) 件）"
+[ "$fails" = 0 ] || exit 1
+[ "$nconf" != 0 ] || exit 3

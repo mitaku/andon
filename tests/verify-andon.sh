@@ -2089,6 +2089,11 @@ EOF
   journey dispatcher-news
   [ "$jrc" = 3 ] && ! grep -q '^ok   dn-delivered' <<<"$jout" && grep -qF 'note dn-delivered: 当てたあとに Chief of Staff へ届けた通知がまだ無い（記録だけの通知 1 件）' <<<"$jout" \
     || die "dispatcher-news: 記録だけの通知で終了コード $jrc（3 でない）か、dn-delivered が ok か、note dn-delivered を出さない（照らす条件 dn-delivered 2）: $jout"
+  # dn-live が落ちた回も、dn-delivered は note を出してから 1 で終える（前は落ちた数を見て note の前で抜け、未確認の行に理由が添わなかった）
+  mv "$c/dispatcher.json" "$c/dispatcher.keep"; journey dispatcher-news; mv "$c/dispatcher.keep" "$c/dispatcher.json"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dn-live:' <<<"$jout" && ! grep -q '^ok   dn-delivered' <<<"$jout" \
+    && grep -qF 'note dn-delivered: ' <<<"$jout" && grep -qF '件）。dn-live は上の FAIL のとおり落ちていて、dn-delivered は未確認' <<<"$jout" \
+    || die "dispatcher-news: dn-live が落ちた回に、届けた通知が無いのに note dn-delivered を出さないか、dn-live を確かめたと書く（照らす条件 dn-delivered 3。$jrc）: $jout"
   echo "{$at, \"project\": \"v\", \"acked\": true, \"news\": [{\"issue\": \"V-0001\", \"kind\": \"review\"}]}" >"$c/state/andon/dispatcher/v.delivered.jsonl"
   journey dispatcher-news
   [ "$jrc" = 0 ] || die "dispatcher-news: 届けた通知があるのに終了コード $jrc: $jout"
@@ -2180,6 +2185,8 @@ EOF
   jq --arg h "$c/other/stop" '.hooks.Stop[0].hooks[0].command = $h' "$c/managed.ok" >"$c/managed.json"; journey boot
   [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [hook が' <<<"$jout" \
     || die "boot: hook がパッケージの外を指す managed settings で bt-managed が落ちない（照らす条件 bt-managed 1。$jrc）: $jout"
+  # ほかの細かい機能（bt-managed）が落ちた回も、bt-skills は自分の判定で ok を出す（前は落ちた数の合計を見て黙り、未確認の行に理由が添わなかった）
+  grep -qF 'ok   bt-skills: ' <<<"$jout" || die "boot: bt-managed が落ちた回に、symlink の合う bt-skills の ok を出さない（$jrc）: $jout"
   jq '.permissions.deny -= ["Bash(gh pr merge:*)"]' "$c/managed.ok" >"$c/managed.json"; journey boot
   [ "$jrc" = 1 ] && grep -qF 'FAIL bt-managed: managed settings が当てたパッケージと合わない: [deny が' <<<"$jout" \
     || die "boot: 当てた deny がパッケージと違うのに bt-managed が落ちない（照らす条件 bt-managed 2。$jrc）: $jout"
@@ -2205,11 +2212,11 @@ EOF
   [ "$jrc" = 1 ] && grep -qF 'と違うか読めない]' <<<"$jout" || die "boot: パッケージの settings.json が読めないのに bt-managed が落ちない（$jrc）: $jout"
   cp "$c/pkg/settings.ok" "$c/pkg/settings.json"
   links; journey boot
-  [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-worker が' <<<"$jout" || die "boot: ~/.agents/skills の andon-* が無いのに落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-worker が' <<<"$jout" || die "boot: ~/.agents/skills の andon-* が無いのに落ちない（照らす条件 bt-skills 1。$jrc）: $jout"
   links worker; ln -s "$c/ws" "$c/home/.agents/skills/andon-retro"; journey boot
-  [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-retro が' <<<"$jout" || die "boot: andon-retro がパッケージの外を指すのに落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-retro が' <<<"$jout" || die "boot: andon-retro がパッケージの外を指すのに落ちない（照らす条件 bt-skills 2。$jrc）: $jout"
   links worker retro; ln -s "$c/ws" "$c/home/.agents/skills/andon-extra"; journey boot
-  [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-extra がパッケージの外' <<<"$jout" || die "boot: 余分な andon-extra がパッケージの外を指すのに落ちない（$jrc）: $jout"
+  [ "$jrc" = 1 ] && grep -q '^FAIL bt-skills: .*andon-extra がパッケージの外' <<<"$jout" || die "boot: 余分な andon-extra がパッケージの外を指すのに落ちない（照らす条件 bt-skills 3。$jrc）: $jout"
   # bt-codex-rules: 照らす条件ごとに1つだけ崩した rules で、ok にならない
   links worker retro
   codex_rules "pgrep -f x" "pkill -f x" "env pkill --full x"; journey boot
@@ -3062,6 +3069,15 @@ EOF
   [ "$jrc" = 3 ] && grep -qF 'ok   wl-terminal' <<<"$jout" && grep -qF 'wl-record と wl-terminal は確かめたが、wl-resume は未確認' <<<"$jout" \
     || die "wl-resume: wl-terminal が ok の回に、note wl-resume が wl-terminal を確かめたと書かない（$jrc）: $jout"
   rm -f "$c/twl.json"; mv "$c/hc.keep" "$c/bin/hc"
+  # ほかの細かい機能（wl-record）が落ちた回も、wl-resume は note か ok を出してから 1 で終える。前は落ちた数を見て note の前で抜け、
+  # drive.sh の「結果 wl-resume 未確認」の行に理由が添わなかった。c0ffee の起動の記録を beef02 の間（00:10 から）に置いて wl-record を落とす
+  wl "$(launch 2026-01-01T00:12:00Z c0ffee | jq -c '.launch = "start"')" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record:' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
+    && grep -qF 'note wl-resume: 当てたあとの resume の起動を、画面でもセッションの記録でも確かめられなかった（起動 0 件）。wl-record は上の FAIL のとおり落ちていて、wl-resume は未確認' <<<"$jout" \
+    || die "wl-resume: wl-record が落ちた回に、resume の起動が無いのに note wl-resume を出さないか、wl-record を確かめたと書く（照らす条件 wl-resume 13。$jrc）: $jout"
+  wl "$(launch 2026-01-01T00:12:00Z c0ffee)" "$(umsg 2026-01-01T00:12:05.000Z "$(printf "$rmsg")")"
+  [ "$jrc" = 1 ] && grep -qF 'FAIL wl-record:' <<<"$jout" && grep -qF 'ok   wl-resume: 当てたあとの resume の起動 1 件は' <<<"$jout" \
+    || die "wl-resume: wl-record が落ちた回に、印のある resume の起動を ok にしない（$jrc）: $jout"
   wl "$(launch 2026-01-01T00:12:00Z beef02 | jq -c '.launch = "fresh"')" "$(umsg 2026-01-01T00:12:05.000Z '課題 `v/V-0002`。依頼書は x')"
   [ "$jrc" = 3 ] && grep -qF 'resume の起動 0 件' <<<"$jout" && ! grep -q '^ok   wl-resume' <<<"$jout" \
     || die "wl-resume: --fresh の起動を resume に数える（照らす条件 wl-resume 1。$jrc）: $jout"
@@ -3741,6 +3757,11 @@ EOF
   launch 2026-01-01T00:12:00Z "$old" | jq -c --arg a 2026-01-01T00:12:00Z '.launch = "start" | .at = $a' >"$lib/launches.jsonl"
   drive worker-launch "$new" wl-terminal
   [ "$drc" = 1 ] && grep -qx '結果 wl-record FAIL（補い）' <<<"$dout" || die "drive.sh: 名指さない wl-record が FAIL なのに 1 で終わらない（$drc）: $dout"
+  # 未確認の行には名前を含む note が添う。道が出した note（wl-resume）はそのまま添え、道が名前の行を出さなかった細かい機能（wl-record が落ちると
+  # 黙る wl-terminal）には、drive.sh が道の終了コードを書いた note を添える
+  [ "$drc" = 1 ] && grep -qF '結果 wl-terminal 未確認（名指し）: note wl-terminal: 道は wl-terminal の ok・FAIL・note の行を出さずに終了コード 1 で終わった' <<<"$dout" \
+    && grep -qF '結果 wl-resume 未確認（補い）: note wl-resume: 当てたあとの resume の起動を' <<<"$dout" \
+    || die "drive.sh: wl-record が落ちた回の未確認の wl-terminal か wl-resume の結果の行に、名前を含む note が添わない（$drc）: $dout"
   # 道が FAIL を出したあと 3 で終わる（otel は受け口が無いと FAIL を出し、Claude Code の起動が無いと 3 で抜ける）: 壊れを未確認にせず 1
   for a in "" ot-restart gt-route ot-records; do
     drive otel "$new" ${a:+"$a"}
@@ -3751,6 +3772,9 @@ EOF
   [ "$drc" = 1 ] && grep -qF '結果 ot-records 未確認（名指し）: note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない' <<<"$dout" \
     && ! grep -qF '細かい機能を名指さない note:' <<<"$dout" \
     || die "drive.sh: Claude Code の起動が無いときの note を、ot-records の結果の理由に添えないか、細かい機能を名指さない note に出す（$drc）: $dout"
+  # 道が ot-records の前提で 3 で抜けると、後ろの段（ot-breakdown）は行を出さない。drive.sh は、その未確認の行にも名前を含む note を添える
+  [ "$drc" = 1 ] && grep -qF '結果 ot-breakdown 未確認（補い）: note ot-breakdown: 道は ot-breakdown の ok・FAIL・note の行を出さずに終了コード 3 で終わった' <<<"$dout" \
+    || die "drive.sh: 道が前の段で抜けて行を出さなかった ot-breakdown の未確認の行に、名前を含む note を添えない（$drc）: $dout"
   # 出力の写しが途中で切れる（tee が先頭の数行だけを書いて落ちる）: 後ろの FAIL を読めないまま、名指した ok で 0 にしない
   mkdir -p "$c/teebin"
   printf '#!/bin/sh\nf=$1; n=0\nwhile IFS= read -r l; do echo "$l"; n=$((n + 1)); [ "$n" -gt 3 ] || echo "$l" >>"$f"; done\nexit 1\n' >"$c/teebin/tee"; chmod +x "$c/teebin/tee"
