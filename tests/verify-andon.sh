@@ -3789,9 +3789,45 @@ EOF
     esac
     jrc=0 jout=
     [ "$live" = true ] || return 0
+    if [ "$1" = "$(dirname "$andon")" ]; then sjr "$@"; return 0; fi
     jout=$(env PATH="$1:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
       bash "$skill/scripts/journeys/$2.sh" 2>&1) || jrc=$?
   }
+  # sjr <本物の andon の置き場> <道>: sjp が本物の andon の置き場で道を回すときに呼ぶ。同じ道を本物の andon で回す場面はいくつもある
+  #   （waiting は場面 29・34・47・48・50 が、今の andon で ok になることを見るために回す）。切り離した道は新しい一時の置き場で回り、
+  #   偽のセル $c の状態を読まないので、引数と環境が同じなら結果も同じになる。そこで、1 回目の結果（出力と終了コード）を控えて、
+  #   同じ鍵（sjr_key）の 2 回目からは控えを読む。控えは並べる回では子の間で共有する置き場（$vshards/sjr）に置き、鍵ごとの鍵ファイルを
+  #   flock で取って、1 本の子だけが回す（ほかの子は回し終えるのを待って読む）。控えは書き終えてから mv で置くので、回す途中で止まった子の
+  #   書きかけは読まれず、次に取った子が回し直す。道の子のプロセスには flock の fd を渡さない（道が裏に残したプロセスが鍵を持ち続けないため）
+  sjr() {
+    local d=${vshards:-$tmp}/sjr k
+    k=$(sjr_key "$@")
+    mkdir -p "$d"
+    {
+      flock 9
+      if ! [ -f "$d/$k.rc" ]; then
+        local rc=0 out
+        out=$(exec 9>&-; env PATH="$1:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
+          bash "$skill/scripts/journeys/$2.sh" 2>&1) || rc=$?
+        printf '%s' "$out" >"$d/$k.out.$$" && mv "$d/$k.out.$$" "$d/$k.out"
+        echo "$rc" >"$d/$k.rc.$$" && mv "$d/$k.rc.$$" "$d/$k.rc"
+      fi
+    } 9>"$d/$k.lock"
+    jout=$(cat "$d/$k.out") jrc=$(cat "$d/$k.rc")
+  }
+  # sjr_key <置き場> <道>: 控えの鍵。引数と、道に渡る環境（呼び手が前に置いた変数を含む）の写し。子ごとに違う一時の置き場（$tmp）は
+  #   印に置き換え、子の番号（ANDON_VERIFY_SHARD）は外す（子の間で同じ鍵にする）。ほかが 1 つでも違えば別の鍵になり、回し直す
+  sjr_key() {
+    local e
+    e=$(printf '%s\n' "$@"; env -u ANDON_VERIFY_SHARD | LC_ALL=C sort)
+    printf '%s' "${e//"$tmp"/<tmp>}" | sha256sum | cut -c1-32
+  }
+  # 鍵の自分の確かめ: 同じ呼び方は同じ鍵、前に変数を置くか道を替えると別の鍵、子の番号だけ違うと同じ鍵
+  sjr_k0=$(sjr_key "$(dirname "$andon")" waiting)
+  [ "$(sjr_key "$(dirname "$andon")" waiting)" = "$sjr_k0" ] || die "sjr_key: 同じ呼び方の鍵が違う"
+  [ "$(OW_BREAK=none sjr_key "$(dirname "$andon")" waiting)" != "$sjr_k0" ] || die "sjr_key: 前に変数を置いた呼び方が同じ鍵になる"
+  [ "$(sjr_key "$(dirname "$andon")" digest)" != "$sjr_k0" ] || die "sjr_key: 道を替えた呼び方が同じ鍵になる"
+  [ "$(ANDON_VERIFY_SHARD=99 sjr_key "$(dirname "$andon")" waiting)" = "$sjr_k0" ] || die "sjr_key: 子の番号だけ違う呼び方が別の鍵になる"
   sj() { sjp "$c/old" "$1"; } # sj <道>: 名前を変える前の andon（$c/old）で、切り離した道を回す
   # tj <道>: 今の andon を素通しする置き場（$c/now）で、切り離した道を回す（道が dispatcher run を打つときは、名前を変える前の andon では回らない）
   mkdir -p "$c/now" && printf '#!/bin/bash\nexec %q "$@"\n' "$andon" >"$c/now/andon" && chmod +x "$c/now/andon"
