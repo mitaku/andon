@@ -10,6 +10,69 @@
 
 （まだ無い）
 
+## v0.0.18 — 2026-12-10
+
+狙い「main が動いても PR を取り直さず、PR の検査が 6 分以内に終わる」（[ADR-0073](docs/adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3）の切る条件が済まないまま、オーナーが 2026-12-10 に今の main で切ると決めたバージョン。前のタグから 101 本の PR が入っている。狙いは v0.0.19 へ繰り下げ、その先の狙いも 1 つずつ繰り下げた（[docs/roadmap.md](docs/roadmap.md)、[ADR-0075](docs/adr/0075-aims-until-v0-1-0.md) 決めたこと 9）。残っている条件は次の 2 つである。
+
+- **PR の検査の時間**: PR の `tests` の job は、2026-12-08 から 12-10 に成功した 60 回で、中央値 19.1 分、最長 33.3 分だった（目安は中央値 6 分以内）。PR の回の `tests/verify-andon.sh` を、変えたものに関係する場面だけに縮める直し（#913）はこのバージョンの最後に入り、効き目はまだ数えていない。
+- **取り直しを無くす仕組み**: オーナーは 2026-12-08 に、main の ruleset から base の最新だけを外し、印 `andon/gate` は必須のまま残した（[決定の記録](docs/decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)）。この外し方で、切る条件の「ruleset の切り替えと、本物の PR での確かめが済み」をどう読むかは、まだ決めていない。
+
+切る条件のうち、[docs/operate.md](docs/operate.md) の ruleset の手順（#910・#922）と、上げるときの置き直しと目視の一覧（下の「上げるときにすること」の host-install の項）は済んでいる。
+
+ほかに、v0.1.0 までの狙いの順と置き場（ADR-0075）、オーナーの手作業を手を動かす時にまとめる形（[ADR-0074](docs/adr/0074-owner-hand-work-batched.md)）と、手元の部品を `host-install` が入れ替える形が入った。**kanban の形式（3）と、前からある schema のバージョンは変わらない**。`package/compose.yaml` は変わらない。image と `package/host/` の mod `inbox`・`kanban-board`・`waiting` と `bootstrap` の本体が変わったので、セルを作り直して、`host-install --replace` を 1 回打つ。
+
+### 変わったこと
+
+- **v0.1.0 までの狙いを置く**（[ADR-0073](docs/adr/0073-aims-for-v0-0-18-and-19.md) は #909、[ADR-0075](docs/adr/0075-aims-until-v0-1-0.md) は #924）: バージョンごとに「これができるようになる」狙いを先に置き、切る条件が済むか、前のタグから PR が 150 本に達したら、Chief of Staff がオーナーに聞かずに切る。v0.1.0 は自走の区切りとし、そこまでの狙いの順と切る条件の正を [docs/roadmap.md](docs/roadmap.md) の 1 枚にした。狙いを kanban に付けるため、kanban の CLI に `kanban phase add`・`set`・`rm` を足し、`phases` に無い段を課題に書くことを断る（#929）。ボードの Flow のマイルストンの段は、親の無い課題だけでなく、課題自身の `phase` で分ける（#930）。
+- **直しの課題のマージの既定を委譲に合わせる**（ADR-0075 決めたこと 7）: 委譲がマージを任せているプロジェクトでは、トリアージと振り返りの `apply` が足す直しの課題の `merge` が `auto` で作られる（#932）。これまでは `person` で作られ、Chief of Staff が書き直さなかった回はオーナーのマージに回っていた。
+- **オーナーの手作業を、手を動かす時にまとめる**（[ADR-0074](docs/adr/0074-owner-hand-work-batched.md)。ADR は #914）: オーナーにしかできない手作業は `andon task create` で、決まった形の依頼書で作る。今すぐ呼ぶか、理由と日付つきで置いておくかを言い切らないと断る。作り直しのあとにする手作業は `--batch rebuild` で 1 本の束に足し、`andon task call` で呼び、`andon task close` で行を済みにする（#921）。kanban の CLI に依頼書を書き直す `kanban brief` を足した。skill と手引きに、手作業のふるい、束、済んだかの確かめ、手順の正を書いた（#925）。
+- **手元の部品を `host-install` が入れ替える**（ADR-0074）: `host-install` は、置いたときの写しを手元の状態の置き場に持ち、前に自分で置いたままの部品を、退避してから新しい中身に入れ替える。オーナーが手を入れた部品と、写しの無い部品は残し、`--replace` のときだけ入れ替える。結果の写しをセルの repo の `.andon/host-install.txt` に書く（#920）。前に `host-install` を打ったセルでは、`rebuild` が終わりに `host-install` も打つ（#923）。[docs/operate.md](docs/operate.md) の「バージョンを上げるとき」の節はまだ前の退避の手順のままで、書き直しは ADR-0074 決めたこと 18 の残りである。
+- **予約したマージでオーナーを呼ばない**: オーナーが GitHub の自動マージを予約した PR の行は、`andon waiting list` で呼ばない行（`call` が `false`）になり、行燈を灯さない。オーナー待ちのパネルとボードでは「Reserved」と出る（#837）。main の ruleset が base の最新を求めない repo では、予約した行に列の待ちを出さず、dispatcher は取り込みを打たない（#931）。ruleset を読めない巡では、gate の判定を回し直さない（#871）。main の ruleset の切り替えと外し方と戻し方を [docs/operate.md](docs/operate.md) に書いた（#910・#915・#922）。
+- **ADR**: 頼みごとを確かめられる変更に分け、PR 1 本ごとに課題を持たせる（[ADR-0076](docs/adr/0076-verifiable-change-per-pr.md)。#926）。ADR の決定に守るものを名指し、索引のずれを検査で落とす（[ADR-0077](docs/adr/0077-decisions-name-their-guards.md)。#927）。製品の PR は検証の地図に道を足さず、当てたあとの検証の担当が足す形に戻す（[ADR-0078](docs/adr/0078-worker-does-not-grow-verify-map.md)。#928。それを手引きに当てたのが #934）。トリアージが自分で増やす行を集めない（[ADR-0071](docs/adr/0071-triage-skips-self-made-lines.md)。#891）。反論役は重さで絞らずに疑いを返す（[ADR-0072](docs/adr/0072-rebuttal-doubts-not-filtered-by-severity.md)。#892）。
+- **セルの CPU の記録**: dispatcher が 5 分ごとに、セルの CPU の使い方を、課題ごと・プロセスの上位ごとに `~/.local/state/andon/cpu/<日>.jsonl` に記録する。14 日で消える（#912）。並行の上限を見直す材料である（ADR-0075 決めたこと 8）。
+- **agy のレビュアーの続きからの起動**: 止まった agy のレビュアーを `andon issue resume` で起動し直すと、agy の記録から引いた前の会話の続きから起動する（#835。[ADR-0070](docs/adr/0070-reviewer-harness-per-cell.md) 決めたこと 17・29）。測っていない点をマージしたあとの検証でまとめて見る決定（同 決めたこと 32）は、まだ済んでいない。
+- **外へ送らない**: 役の Claude Code はエラー報告を外へ送らない（managed settings の env。#907）。Codex の利用の統計は、boot が `~/.codex/config.toml` で止め、プロファイル `codex`・`codex-review` の起動の行でも止める（#839）。
+- **ボード**: 下のキーの案内を、表示ごとに効くキーだけにする（#860）。
+- **トークンの内訳と trace**: Codex のターンを内訳と `andon issue trace` の数えに入れる（#863）。内訳をセッションの記録と比べる前に、会話の記録に残らない裏の呼び出しの分を引く（#933）。
+- **tray**: image の tray から組み立ての道具を除き、本番の依存だけを残す（#836・#881）。報告のダウンロードの名前に元の拡張子を付ける（#864）。
+- **トリアージと担当とレビュー**: トリアージの集めが、仕分けても変わらない行と報告の表の行を拾わない（#898・#902）。記録に集めた数と未処理の数を残す（#900）。`apply` が、依頼書の名指すパスを既定の branch で確かめた事実を依頼書に載せる（#903）。トリアージの課題の見分けからオーナーの課題を外す（#896）。反論の段に、パスや PID を確かめてから使う間の差し替えの観点を足し（#859）、検証の地図の手作業の手順も壊させる（#840）。`review-request` は、前回の commit を回の番号で選び（#844）、読めない `findings.json` を課題を名指して断る（#885）。
+- **Andon を開発する人向けの整理**: `AGENTS.md` の作法（#842・#850・#862・#869・#874・#882・#884・#886・#916 ほか）、検証の skill の機能の地図と `tests/verify-andon.sh`（#845・#853・#854・#856・#858・#861・#865・#867・#870・#877・#880・#887・#893・#904・#905・#906・#913・#918 ほか）、検査の土台（#841・#843・#851・#855・#872・#873・#878・#908・#919 ほか）、ADR の決定の索引を実物に合わせる直し（#883・#911）。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **`merge: auto` の `review` の課題が片付いてから上げる**: 下で Chief of Staff を起動し直すとアドレスが変わる。予約キーを書き直す前に gate が回った課題は自動でマージされず、オーナーの判断待ちになる。
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.18 に上げて `bin/bootstrap rebuild` を打つ。image は、tray の依存の入れ方（#836）と、手元の部品の新しい古いを比べる package の commit の時刻（#920）が変わった。`image/apply-main.sh` で当てたセルにも image の変更は当たらないので、`rebuild` が要る。`package/compose.yaml` は変わらない。
+- **host-install（雛形が変わった。上げたあとに 1 回だけ `--replace` で打つ）**: v0.0.18 の `host-install` は、置いたときの写しと比べて部品を入れ替える。v0.0.17 までに置いた部品には写しが無いので、ふつうに打つと変わった部品は「残した」になる。上げたあとに 1 回だけ `--replace` を付けて打つと、今ある部品を手元の状態の置き場の退避先（`${XDG_STATE_HOME:-~/.local/state}/andon/host/backup/`）へ移してから入れ替え、写しを持つ。次のバージョンからは、`rebuild` が終わりに `host-install` を打つので、この手は要らない（[ADR-0074](docs/adr/0074-owner-hand-work-batched.md) 決めたこと 5）。
+
+  | 置かれるもの | 変わったこと | 入れ替えたあとに見ること |
+  |---|---|---|
+  | mod `waiting` | 予約した PR の行を、見出し「Reserved」の下に分けて並べ、呼ぶ行に数えない（`main.js`。#837） | 予約した PR があれば、その行が「Reserved」の下に出る |
+  | mod `inbox` | 予約した PR の行を、呼ぶ数にも置いてある数（`later`）にも数えない（`main.js`・README。#837） | 予約した PR だけが残っているとき、呼ぶ数が 0 になる |
+  | mod `kanban-board` | 予約した PR の課題に「Reserved」を出す（#837）。下のキーの案内を表示ごとに効くキーだけにする（#860）。Flow のマイルストンの段を課題自身の `phase` で分ける（#930）（`main.js`・README・RECIPE） | Board・List・Flow・History を切り替え、下のキーの案内が表示ごとに変わる。`phases` を置いたプロジェクトでは、Flow の段に課題が自分の `phase` で出る |
+
+  `andon-up`・herdr の設定・ssh config・cloud-init の雛形・レイアウト `andon`・mod `andon`・`context-header`・`files-plus`・Stream Deck の plugin は変わらない。`--replace` は、手を入れた部品（`andon-up`・herdr の設定・ssh config・`layouts/andon.json` など）も退避して入れ替える。手で足した設定があれば、退避先から写し直す。App のあるマシンで、セルの repo から次を打つ。WSL＋Windows の App なら、先に `export HERDR_APP_HOME="$(wslpath 'C:\Users\<user>\.config\herdr-app')"` を打つ。Stream Deck の plugin を置いているなら、`STREAMDECK_PLUGINS` も渡す（一度渡せば覚える）。
+
+  ```bash
+  bin/bootstrap host-install --replace   # 部品ごとに ~（入れ替えた）・=（同じ）が出て、退避先の 1 行が出る
+  cat .andon/host-install.txt            # 結果の写し。「入れ替えた」の行に mod の inbox・kanban-board・waiting がある
+  ```
+
+  `herdr-app` を打てるマシンでは、入れ替えた mod ごとに `herdr-app check` が打たれ、落ちた mod は入れ替える前のものに戻る。打てないマシンでは、案内された mod ごとに `herdr-app check "$app/mods/<名前>"` を打つ。打ち終えたら、上の表の「入れ替えたあとに見ること」を Herdr App で見る。
+- **Chief of Staff と担当を起動し直す**: skill・テンプレート・`package/settings.json` の変更は、動いている役に効かない。Chief of Staff（と動いている担当）を `hc kill` し、`andon open` で起動し直す。dispatcher は boot が起動し直す。Chief of Staff のアドレスが変わるので、Chief of Staff は開いている課題の予約キーを同じ値で書き直す。セルの `templates.local/` に `codex`・`codex-review` と同じ名前のプロファイルを置いているなら、`command:` と `resume:` の行に `-c analytics.enabled=false` を写す（#839）。
+- **Andon を開発するセルでは、Chief of Staff が kanban の `phases` を置く**: 狙いを kanban に付けるのは Chief of Staff で、`kanban phase add <id> "<title>"` で [docs/roadmap.md](docs/roadmap.md) の狙いを写す（ADR-0075 決めたこと 12）。`title` の番号は、このバージョンで 1 つずつ繰り下がった。
+- **互換**: kanban の形式（3）は変わらず、kanban のための手作業は無い。kanban の記録（`log.jsonl`）に、`kanban brief` が書く `brief` の行と、`kanban phase` が書く `phases.<id>` の行が増えた。`schema/` で変わったのは次のとおりで、前からある schema のバージョンは変わらない。
+  - 束の記録の `batch`（`schema/batch.schema.json`。課題の `library/batch.jsonl`）が増えた。
+  - `waiting`（`andon waiting list --json`）の予約した行の `call` が `false` になる。予約した行を呼ぶ行として数えるものを自作していれば直す。
+  - `launch`・`outcome`・`retro`・kanban の記録の schema は、説明の文だけが変わった。
+
+### 直したこと
+
+- **kanban の読み**: `andon waiting`・`digest collect`・`measure`・`issue trace`・`retro collect` が、symlink の `issue.yaml` を辿って kanban の外のファイルを課題として出していた。辿らずに断る（#846）。深い入れ子の YAML を読めない扱いにし、`kanban start` が打った所に依らないようにした（#866）。ボードが、書き換えの直後の `issue.yaml` を symlink と取り違えて読めない課題として出していた（#890）。
+- **dispatcher**: 止めを外したあとに積んだ PR の、記録の無い behind を巡ごとに捨てて知らせ直していた（#895）。
+- **トリアージの apply**: 課題を閉じる途中で止まった次の回が「不要」の行を足し直していた（#876）。同時に打った apply が混ざりえた（#866）。person の打ち直しと問いの読みを直した（#832）。
+
 ## v0.0.17 — 2026-12-04
 
 独立レビューのレビュアーをプロジェクトごとに選べるようにし、3 つ目のレビュアー agy（Gemini）を足したバージョン（ADR-0070）。image に agy を固定して入れ、サインインの置き場を volume にし、dispatcher が agy のレビュアーを起動できるところまで入った。ただし、続きからの起動と、測っていない点のマージ後の検証が残っていて、agy のレビュアーはまだ並びに書かない（下の「上げるときにすること」）。ほかに、Chief of Staff をプロジェクトごとのままにする決定（ADR-0069）、前のタグから PR がたまったらバージョンを上げるかを Chief of Staff に知らせる通知 `version`、役の Claude Code が使わないコネクタと組み込みの道具を読まない形、役のシェルの `TMPDIR` が入った。**kanban の形式（3）と、どの schema のバージョンも変わらない**。`package/compose.yaml` に volume `gemini` と `antigravity` が増えた。`package/host/` で変わったのは mod `kanban-board` だけである。`project.json` の新しい欄 `chief_of_staff.reviewers` は v0.0.16 が読めないので、戻す順がある。

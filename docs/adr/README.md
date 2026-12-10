@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.17 のときに作り直した 70 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.18 のときに作り直した 78 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -82,3 +82,11 @@ CHANGELOG の一番上が v0.0.17 のときに作り直した 70 本。それよ
 - [0068 マージの予約を合図に、dispatcher が main を取り込ませてからマージする](0068-reserve-then-update.md): 決定
 - [0069 Chief of Staff はプロジェクトごとのままにし、プロジェクトが複数あるセルの穴を塞ぐ](0069-chief-of-staff-per-project.md): 決定
 - [0070 レビュアーのハーネスをセルごとに選べるようにし、agy（Gemini）のレビュアーを足す](0070-reviewer-harness-per-cell.md): 決定
+- [0071 トリアージが自分で増やす行を集めず、空きのトリアージの撤退の線を改める](0071-triage-skips-self-made-lines.md): 決定
+- [0072 反論役は重さで絞らずに疑いを返し、担当は返った点を全部疑いに数える](0072-rebuttal-doubts-not-filtered-by-severity.md): 決定
+- [0073 v0.0.18 と v0.0.19 に狙いを置く。取り直しと検査の待ちを減らし、オーナーが離れていても進む土台を置く](0073-aims-for-v0-0-18-and-19.md): 決定
+- [0074 オーナーの手作業を、手を動かす時にまとめる。手元の部品は host-install が入れ替える](0074-owner-hand-work-batched.md): 決定
+- [0075 v0.1.0 を自走の区切りにし、そこまでの狙いを順に置く。狙いは 1 つ切れるたびに次を具体にし、kanban の phase に付ける](0075-aims-until-v0-1-0.md): 決定
+- [0076 頼みごとを確かめられる変更に分け、PR 1 本ごとに課題を持たせる](0076-verifiable-change-per-pr.md): 決定
+- [0077 ADR の決定に守るものを名指し、索引のずれを検査で落とす](0077-decisions-name-their-guards.md): 決定
+- [0078 製品の PR は検証の地図に道を足さず、当てたあとの検証の担当が足す形に戻す。担当 1 本を軽くし、決まりが積もらない歯止めを置く](0078-worker-does-not-grow-verify-map.md): 決定
