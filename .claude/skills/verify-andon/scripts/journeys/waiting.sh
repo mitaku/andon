@@ -352,14 +352,17 @@ moved() { # moved <前> <後> <working の差> <behind の差>: 枠が差のと�
     '.working == $p.working + $w and .behind == $p.behind + $b and .waiting == $p.waiting' <<<"$2" >/dev/null
 }
 bhd=2222222222222222222222222222222222222222 bho=3333333333333333333333333333333333333333
-breview() { # breview <課題> <担当の端末>: 担当の端末で review に入れ、報告（report.json。commit は $bhd）を置く
-  env HC_TERMINAL_ID="$2" "$kanban" start "$1" >/dev/null && env HC_TERMINAL_ID="$2" "$kanban" review "$1" >/dev/null \
+# 時刻は待たずに渡す。課題は過去の時刻 bt0 に review に入れ（kanban の DECK_NOW）、gate の記録はそれより後の時刻を書く。
+# 記録を前の回にする入れ直しは今の時刻で打つので、記録の時刻より後になる
+bt0=2026-11-21T06:00:00Z bt1=2026-11-21T06:00:01Z bt2=2026-11-21T06:00:02Z
+breview() { # breview <課題> <担当の端末>: 担当の端末で時刻 bt0 に review に入れ、報告（report.json。commit は $bhd）を置く
+  env DECK_NOW="$bt0" HC_TERMINAL_ID="$2" "$kanban" start "$1" >/dev/null && env DECK_NOW="$bt0" HC_TERMINAL_ID="$2" "$kanban" review "$1" >/dev/null \
     && mkdir -p "$tmp/project/kanban/issues/$1/library/gate" \
     && jq -n --arg c "$bhd" '{commit: $c, pr: "https://github.com/example/app/pull/9"}' >"$tmp/project/kanban/issues/$1/library/report.json" \
     || fail "ow-behind: $1 を review に入れられない"
 }
-bput() { # bput <課題> <head> <decision>: 今の時刻の gate の記録を置く
-  jq -n --arg h "$2" --arg d "$3" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{head: $h, at: $at, decision: $d, reasons: ["前の課題 V-0001 の PR がまだ main に入っていない"], merged: false}' \
+bput() { # bput <課題> <head> <decision> <時刻>: その時刻の gate の記録を置く
+  jq -n --arg h "$2" --arg d "$3" --arg at "$4" '{head: $h, at: $at, decision: $d, reasons: ["前の課題 V-0001 の PR がまだ main に入っていない"], merged: false}' \
     >"$tmp/project/kanban/issues/$1/library/gate/$2.json"
 }
 bset() { # bset <端末> <課題> <key=value>…: 端末で予約キーを書く
@@ -370,19 +373,19 @@ bset() { # bset <端末> <課題> <key=value>…: 端末で予約キーを書く
 ba=$("$kanban" add "$run の前の PR 待ちの課題" --profile claude --repo github.com/example/app)
 breview "$ba" tw5
 b0=$(bslots "$ba を記録の無い review に入れて打つ")
-sleep 1; bput "$ba" "$bhd" behind
+bput "$ba" "$bhd" behind "$bt1"
 b1=$(bslots "$ba に今の回の behind の記録を置いて打つ")
 env HC_TERMINAL_ID=tw5 "$kanban" start "$ba" >/dev/null || fail "ow-behind: $ba を doing に戻せない"
 b2=$(bslots "$ba を doing に戻して打つ")
-sleep 1; env HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
+env HC_TERMINAL_ID=tw5 "$kanban" review "$ba" >/dev/null || fail "ow-behind: $ba を review に入れ直せない"
 b3=$(bslots "$ba を review に入れ直し、behind の記録を前の回にして打つ")
 # 読む記録で決まる課題 bc: 報告の commit と違う head の behind の記録 → 報告を消して報告の commit の behind の記録
 bc=$("$kanban" add "$run の別の head の記録を持つ課題" --profile claude --repo github.com/example/app)
 breview "$bc" tw8
 b4=$(bslots "$bc を記録の無い review に入れて打つ")
-sleep 1; bput "$bc" "$bho" behind
+bput "$bc" "$bho" behind "$bt1"
 b5=$(bslots "$bc に報告の commit と違う head の behind の記録を置いて打つ")
-rm -f "$tmp/project/kanban/issues/$bc/library/report.json"; bput "$bc" "$bhd" behind
+rm -f "$tmp/project/kanban/issues/$bc/library/report.json"; bput "$bc" "$bhd" behind "$bt2"
 b6=$(bslots "$bc の報告を消し、behind の記録を置いて打つ")
 # 積んだ課題 bs: Chief of Staff（tc）が積む印を書く → base を commit でない値に → on を自分に → 戻して今の回の fix の記録を置く
 bs=$("$kanban" add "$run の積んだ課題" --profile claude --repo github.com/example/app)
@@ -396,7 +399,7 @@ bset tc "$bs" "stacked_base=$bhd" "stacked_on=$bs"
 b10=$(bslots "Chief of Staff が $bs の stacked_on を $bs 自身にして打つ")
 bset tc "$bs" "stacked_on=$sp"
 b11=$(bslots "Chief of Staff が $bs の stacked_on を $sp に戻して打つ")
-sleep 1; bput "$bs" "$bhd" fix
+bput "$bs" "$bhd" fix "$bt1"
 b12=$(bslots "$bs に今の回の fix の記録を置いて打つ")
 # 積む印の書き手で決まる課題 bt: Chief of Staff が書く → 担当の端末が stacked_base を書き直す → Chief of Staff が戻す → 担当の端末が stacked_on を書き直す
 bt=$("$kanban" add "$run の担当が積む印を書き直した課題" --profile claude --repo github.com/example/app)
