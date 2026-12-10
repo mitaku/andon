@@ -1550,55 +1550,16 @@ if [ "$selfcheck" = true ]; then
   # その場面の区切りの数（場面の頭から次の場面の頭までの part の行）
   vfparts=$(awk -v n="$vfail" '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ k++ } s && k == n && /^  part$/{ p++ } END { print p + 0 }' "$0")
   [ "$vfparts" -ge 2 ] || die "7 の gt-answer の場面 $vfail の区切りが 2 つ無い（$vfparts。区切りの落ちの確かめが何も見ない）"
-  # 区切りの前提: sjp（呼ぶごとに区切る。sj・tj と、それを本体に持つ関数も）を呼んだ場面は、そのあとで偽のセル $c に書く道（journey・drive・
-  #   bcheck と、それを本体に持つ関数）を回さない。区切りを取った子は前の区切りの道を回していないので、$c に書く道の結果が変わる。
-  #   part_gaps <ファイル>: 7 の場面のうち、その形の行を「<行の番号>: <行>」で出す（関数の本体は2回読み、関数を呼ぶ関数もたどる。定義の行は数えない）
-  part_gaps() {
-    awk '
-      function words(l, set,   n, a, i) { n = split(l, a, /[^A-Za-z0-9_]+/); for (i = 1; i <= n; i++) if (a[i] in set) return 1; return 0 }
-      NR == FNR {
-        if (/^# 7\. /) s = 1
-        if (/^# 8\. /) s = 0
-        if (!s) next
-        if (match($0, /^  [a-z_][a-z0-9_]*\(\) *\{/)) {
-          fn = substr($0, 3); sub(/\(.*/, "", fn); body[fn] = substr($0, RLENGTH + 1); sub(/ #.*/, "", body[fn])
-          if ($0 ~ /\}[ ;]*(#.*)?$/ && $0 !~ /\{[ ]*(#.*)?$/) fn = ""
-          next
-        }
-        if (fn != "" && /^  \}/) { fn = ""; next }
-        if (fn != "" && $0 !~ /^[ \t]*#/) body[fn] = body[fn] "\n" $0
-        next
-      }
-      FNR == 1 {
-        split("journey drive bcheck", a, " "); for (i in a) wr[a[i]] = 1
-        split("sjp sj tj", a, " "); for (i in a) pt[a[i]] = 1
-        for (ch = 1; ch; ) { ch = 0; for (f in body) { if (!(f in wr) && words(body[f], wr)) { wr[f] = 1; ch = 1 } if (!(f in pt) && words(body[f], pt)) { pt[f] = 1; ch = 1 } } }
-        s = 0
-      }
-      /^# 7\. / { s = 1 }
-      /^# 8\. / || /^  trap - DEBUG$/ { s = 0 }
-      !s { next }
-      /^  scene$/ { seen = 0; next }
-      /^  [a-z_][a-z0-9_]*\(\) *\{/ { if ($0 !~ /\}[ ;]*(#.*)?$/ || $0 ~ /\{[ ]*(#.*)?$/) indef = 1; next }
-      indef { if (/^  \}/) indef = 0; next }
-      { code = $0; sub(/ #.*/, "", code); if (code ~ /^[ \t]*#/) next; if (seen && words(code, wr)) print FNR ": " $0; if (words(code, pt)) seen = 1 }' "$1" "$1"
-  }
-  pg=$(part_gaps "$0") || die "7 の場面の区切りの前提を読めない"
-  [ -z "$pg" ] || die "7 の場面が、区切りを置く sjp のあとで偽のセルに書く道を回す（区切りを取った子は前の区切りを回していないので結果が変わる。道を sjp より前に置くか場面を分ける）: $pg"
-  # 当たる場合: 最初の tj triage のあとに journey を直に呼ぶ写し・&& の後ろで呼ぶ写し・$(…) の中で drive を呼ぶ写しと、journey を本体に持つ関数を
-  #   呼ぶ写しは当たり、tj の前に置いた写しは当たらない
-  pgn=$(grep -n '^  tj triage$' "$0" | sed -n '1s/:.*//p')
-  [ -n "$pgn" ] || die "7 の tj triage の行が読めない（区切りの前提の確かめが何も見ない）"
-  pgi=0
-  for pgl in '  journey boot' '  [ -n "$c" ] && journey boot' '  x=$(drive y)'; do
-    pgi=$((pgi + 1))
-    awk -v n="$pgn" -v l="$pgl" '{ print } NR == n { print l }' "$0" >"$tmp/pg$pgi.sh"
-    grep -qxF "$((pgn + 1)): $pgl" <<<"$(part_gaps "$tmp/pg$pgi.sh")" || die "区切りの前提の確かめが、sjp のあとの「$pgl」に当たらない"
-  done
-  awk -v n="$pgn" 'NR == n { print "  pgw() { journey boot; }" } { print } NR == n { print "  pgw" }' "$0" >"$tmp/pgw.sh"
-  awk -v n="$pgn" 'NR == n { print "  journey boot" } { print }' "$0" >"$tmp/pgb.sh"
-  grep -qx "$((pgn + 2)):   pgw" <<<"$(part_gaps "$tmp/pgw.sh")" && [ -z "$(part_gaps "$tmp/pgb.sh")" ] \
-    || die "区切りの前提の確かめが、sjp のあとの journey を本体に持つ関数の呼び出しに当たらないか、sjp の前の journey に当たる"
+  # 区切りの前提（7 の終わりで、回さない場面も通して見る）: sjp の区切りのあとで偽のセルに書く道を回す場面があると落ちる。試しに道を回すのは、
+  #   sjp を呼ぶ最初の場面の最初の区切り（ANDON_VERIFY_SJP_WRITER）。子によって区切りの通る所か数が違っても親が落ちる（ANDON_VERIFY_PART_FORK・
+  #   ANDON_VERIFY_PART_DROP）。子が全部区切りで落ちても、落ちた区切りの FAIL の行を出す（ANDON_VERIFY_FAIL_SCENE に区切りを2つ並べる）
+  vsjps=$(awk '/^# 7\. /{ s = 1 } /^# 8\. /{ exit } s && /^  scene$/{ k++ } s && k && /^ *([A-Z_]+=[^ ]+ )?(sjp|sj|tj) /{ print k; exit }' "$0")
+  [ -n "$vsjps" ] || die "7 の sjp を呼ぶ場面の番号が読めない（区切りの前提の確かめが何も見ない）"
+  s6job onlywr all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_SJP_WRITER="$vsjps.1" bash "$0" --only gt-answer
+  s6job onlywr1 all env ANDON_VERIFY_JOBS=1 ANDON_VERIFY_SJP_WRITER="$vsjps.1 sub" bash "$0" --only gt-answer
+  s6job onlyfork all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_PART_FORK="$vfail.2" bash "$0" --only gt-answer
+  s6job onlydrop all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_PART_DROP="$vfail.2" bash "$0" --only gt-answer
+  s6job onlyfail2 all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_FAIL_SCENE="$vfail.2 $vfail.3" bash "$0" --only gt-answer
   s6job onlyfail all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_FAIL_SCENE="$vfail.$vfparts" bash "$0" --only gt-answer
   s6job onlyskip all env ANDON_VERIFY_JOBS=2 ANDON_VERIFY_SKIP_PART="$vfail.1" bash "$0" --only gt-answer
   s6job only1 all env ANDON_VERIFY_JOBS=1 bash "$0" --only gt-answer
@@ -1906,6 +1867,26 @@ if [ "$selfcheck" = true ]; then
   [ "$rc" = 1 ] && grep -qF "FAIL verify-andon: 7 の回した場面のうち、どの子も回さなかった区切りがある（<場面>.<区切り>: $vfail.1）" <<<"$out" \
     && ! grep -qE '^FAIL verify-andon: 7 の子 2 本のうち' <<<"$out" \
     || die "7 の場面 $vfail の区切り 1 をどの子も回さなかったのに、親がその区切りを名指して 1 で落ちない（rc $rc）: $out"
+  # sjp の区切りのあとで偽のセルに書く道を回すと、回さない場面でも 7 の終わりで、場面と区切りと道を名指して落ちる
+  s6res onlywr
+  [ "$rc" = 1 ] && grep -qE "^FAIL verify-andon: 7 の場面が、sjp の区切りのあとで偽のセルに書く道を回す（<場面>\.<区切り>:<道>@<行>: $vsjps\.1:journey@[0-9]+）" <<<"$out" \
+    || die "sjp を呼ぶ場面 $vsjps の区切り 1 のあとで journey を回したのに、7 の終わりでその区切りと道を名指して 1 で落ちない（rc $rc）: $out"
+  # 並べない回で、$(…) の中で回した書く道も落とす
+  s6res onlywr1
+  [ "$rc" = 1 ] && grep -qE "^FAIL verify-andon: 7 の場面が、sjp の区切りのあとで偽のセルに書く道を回す（<場面>\.<区切り>:<道>@<行>: $vsjps\.1:bcheck@[0-9]+）" <<<"$out" \
+    || die "並べない回で、sjp を呼ぶ場面 $vsjps の区切り 1 のあとで \$(…) の中で bcheck を回したのに、7 の終わりでその区切りと道を名指して 1 で落ちない（rc $rc）: $out"
+  # 子によって同じ番号の区切りの通る所が違うと（道の結果で分かれる枝の中の sjp）、親が落ちる。区切りの数が子によって違っても落ちる
+  s6res onlyfork
+  [ "$rc" = 1 ] && grep -qF "FAIL verify-andon: 7 の区切りの通る所が子ごとに違う（<場面>.<区切り>: $vfail.2）" <<<"$out" \
+    || die "7 の子によって場面 $vfail の区切り 2 の通る所が違うのに、親がその区切りを名指して 1 で落ちない（rc $rc）: $out"
+  s6res onlydrop
+  [ "$rc" = 1 ] && grep -qE '^FAIL verify-andon: 7 の子 1 が通った区切りの数（[0-9]+）が、子を合わせた区切りの数（[0-9]+）と違う' <<<"$out" \
+    || die "7 の子 1 が場面 $vfail の区切り 2 を通らなかったのに、親が区切りの数の違いで 1 で落ちない（rc $rc）: $out"
+  # 子が全部区切りで落ちて、どの子も区切りの控えを残さなくても、親は落ちた区切りの FAIL の行を出す
+  s6res onlyfail2
+  [ "$rc" = 1 ] && grep -qxF "FAIL verify-andon: 試しに落とす場面 $vfail.2（6 の自分の確かめ）" <<<"$out" \
+    && grep -qxF "FAIL verify-andon: 試しに落とす場面 $vfail.3（6 の自分の確かめ）" <<<"$out" \
+    || die "7 の子が2本とも場面 $vfail の区切りで落ちたのに、親が落ちた区切りの FAIL の行を2つとも出して 1 で落ちない（rc $rc）: $out"
   s6res jobsx
   [ "$rc" = 2 ] && grep -qF 'ANDON_VERIFY_JOBS は 1 以上の数: x' <<<"$out" || die "ANDON_VERIFY_JOBS が数でないのに使い方の誤り 2 で断らない（rc $rc）: $out"
   s6res nosuch
@@ -1976,7 +1957,7 @@ fi
 # 7 の場面は検査全体と同じ名前空間で走る。場面の変数（ループの変数・一時の値）に、検査全体の設定と状態の名前を使わない。
 #   上書きすると、後の場面・8・終わりの案内が誤った値を読む（場面のループの変数を only にすると --only の名前を上書きし、--only の回が表 0 行で ok を出す）。
 #   使わない名前: 頭の引数の読みで決める skill・self・deep・only・only_given・live、7 を並べる vjobs・vshard・vshards・vpids・vstart・
-#   vpart・vnamed・vparts（場面の中の区切り）・vk・vp、
+#   vpart・vnamed・vparts・vsjp・vsjpw・vpsig（場面の中の区切り）、
 #   root・usage・tmp・andon・verify_base・fails・okfails・failed、
 #   3c で置き 8 が読む base（比べる base。空にすると 8 が控えの減り方と変えた道を見ずに飛ばす）・upto・now・now_tree・now_env・obj_env、
 #   7 で置き後の場面が読む hits_ran・hits_trap・scenes・scenes_live・c（偽のセルの置き場。場面はその下に書くだけで、c を置き直さない）・at・
@@ -1988,7 +1969,13 @@ fi
 hits_ran=$tmp/hits-ran
 if [ -n "$vshard" ]; then hits_ran=$vshards/hits-$vshard; fi
 hits_trap='[ "$live" = false ] || case $BASH_COMMAND in grep\ -q*) printf "%s\n" "$BASH_COMMAND" >>"$hits_ran"; printf "%s %s\n" "$LINENO" "$BASH_COMMAND" >>"$hits_ran.lines" ;; esac'
-scenes=0 scenes_live=0 vpart=0 vnamed=true vparts=()
+scenes=0 scenes_live=0 vpart=0 vnamed=true vparts=() vsjp=0 vsjpw= vpsig=
+# vwrote_die <控え>: sjp の区切りのあとで偽のセルに書く道を回した控え（7 の vwrote）があれば落ちる（並べない回は 7 の終わりで、並べる回は親が呼ぶ）
+vwrote_die() {
+  if [ -n "$1" ]; then
+    die "7 の場面が、sjp の区切りのあとで偽のセルに書く道を回す（<場面>.<区切り>:<道>@<行>:$1）。区切りを取った子は前の区切りの道を回していないので結果が変わる。道を最初の sjp より前に置くか、道の要る状態を作り直す所に引数の無い part を置く"
+  fi
+}
 # 7 の場面を回すのは、子か、並べない回（ANDON_VERIFY_JOBS=1）の親。並べる回の親は、7 の位置（下の vcollect）で子を待つ
 if [ "$self" = true ] && [ "$deep" = true ] && { [ -n "$vshard" ] || [ "${#vpids[@]}" = 0 ]; }; then
   # scene: 7 の場面の頭に置く（場面は、次の scene の行か 7 の終わりの trap - DEBUG の行の前まで）。--only の回は、場面の行に名指した細かい機能の名前が
@@ -2004,7 +1991,7 @@ if [ "$self" = true ] && [ "$deep" = true ] && { [ -n "$vshard" ] || [ "${#vpids
     exec >"$vshards/log-$vshard" 2>&1
   fi
   scene() {
-    scenes=$((scenes + 1)) live=true vpart=0
+    scenes=$((scenes + 1)) live=true vpart=0 vsjp=0
     if [ -n "$only" ]; then
       local from=${BASH_LINENO[0]}
       if [ -z "$(awk -v s="$from" 'NR > s && (/^  scene$/ || /^  trap - DEBUG$/) { exit } NR >= s' tests/verify-andon.sh | words_in | grep -xF -f <(printf '%s\n' "$only") || true)" ]; then
@@ -2022,12 +2009,24 @@ if [ "$self" = true ] && [ "$deep" = true ] && { [ -n "$vshard" ] || [ "${#vpids
   #   ほかの子は状態を書く行だけを走らせて先へ進むので、1つの場面の変種を空いた子が並べて回す。並べない回（子の無い回）は何もしない（場面のまま回す）。
   #   --only の回は、場面が名指されたとき（vnamed）だけ取る。区切りは場面を増やさない（scope_of と --only が場面を選ぶ単位は場面のまま）。
   #   区切りの後ろは、区切りの前の道の結果（$jout・$jrc など）と道の書いたものに頼らない（区切りの前を回していない子が取ることがある）
+  #   part sjp <sjp の引数…> は sjp が置く区切りで、そのあと同じ場面で偽のセル $c に書く道（journey・drive・bcheck）を回すと、7 の終わりで落ちる
+  #   （vwrote。$c に書く道の結果は、区切りの前の道を回したかで変わる）。引数の無い part は、そのあとの道が要る状態を自分で作り直す所に置く。
+  #   区切りごとに、呼んだ行の並びと引数（一時の置き場を外す）を署名として控える（vpsig）。親は子ごとの署名を照らし、道の結果で分かれる枝の中の
+  #   sjp のように、同じ番号の区切りが子によって別の所を指す形で落ちる
   part() {
-    vpart=$((vpart + 1))
+    vpart=$((vpart + 1)) vsjp=0
+    if [ "${1:-}" = sjp ]; then vsjp=1; shift; fi
+    # 6 の自分の確かめだけが使う: 子 1 は、ANDON_VERIFY_PART_FORK の印の区切りを別の所で通ったと控え、ANDON_VERIFY_PART_DROP の印の区切りを控えない
+    #   （親が、区切りの通る所と数の子ごとの違いを素通りしないことの確かめ）
+    local vs="$scenes.$vpart ${BASH_LINENO[*]} ${*//"$tmp"/}"
+    if [ "${vshard:-}" = 1 ] && [ "${ANDON_VERIFY_PART_FORK:-}" = "$scenes.$vpart" ]; then vs+=" fork"; fi
+    if [ "${vshard:-}" != 1 ] || [ "${ANDON_VERIFY_PART_DROP:-}" != "$scenes.$vpart" ]; then vpsig+="$vs"$'\n'; fi
     [ -n "$vshard" ] || return 0
-    vparts[$scenes]=$vpart live=$vnamed
+    live=$vnamed
     vclaim "$scenes.$vpart"
   }
+  # vwrote <道>: 偽のセル $c に書く道の頭で呼ぶ（回さない場面でも）。sjp の区切りのあとなら控える（$(…) や pipe の中で呼んでも残るよう、ファイルに足す）
+  vwrote() { if [ "$vsjp" = 1 ]; then echo "$scenes.$vpart:$1@${BASH_LINENO[1]}" >>"$tmp/vwrote"; fi; }
   # vclaim <印>: まだどの子も取っていない印なら取って、出力をその印の置き場に向ける。取れなければ回さない（live=false）
   vclaim() {
     # 6 の自分の確かめだけが使う: ANDON_VERIFY_SKIP_PART の印は、どの子も取らない（親が取られなかった区切りを数え漏らさないことの確かめ）
@@ -2037,7 +2036,8 @@ if [ "$self" = true ] && [ "$deep" = true ] && { [ -n "$vshard" ] || [ "${#vpids
       exec >"$vshards/out/$1.out" 2>"$vshards/out/$1.err"
       # 6 の自分の確かめだけが使う: ANDON_VERIFY_FAIL_SCENE の印（場面の番号か、<場面の番号>.<区切りの番号>）を取った子は、そこで落ちる
       #   （親が子の落ちを呑まないことの確かめ）
-      if [ "${ANDON_VERIFY_FAIL_SCENE:-}" = "$1" ]; then die "試しに落とす場面 $1（6 の自分の確かめ）"; fi
+      #   印は空白で区切って並べられる
+      case " ${ANDON_VERIFY_FAIL_SCENE:-} " in *" $1 "*) die "試しに落とす場面 $1（6 の自分の確かめ）" ;; esac
     else
       live=false
       exec >/dev/null 2>&1
@@ -2071,6 +2071,7 @@ EOF
   echo "{\"env\": {\"ENABLE_TOOL_SEARCH\": \"auto\", \"DISABLE_ERROR_REPORTING\": \"1\"},\"permissions\": {\"deny\": [\"Bash(gh pr merge:*)\", \"Edit(//workspace/.claude/rules/**)\"]}, \"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"$c/pkg/hooks/stop\"}]}]}}" >"$c/managed.json"
   links() { rm -f "$c/home/.agents/skills"/andon-*; for n in "$@"; do ln -s "$c/pkg/skills/$n" "$c/home/.agents/skills/andon-$n"; done; }
   journey() { # journey <道> → 終了コードを $jrc に、出力を $jout に（回さない場面では何もしない）
+    vwrote journey
     jrc=0 jout=
     [ "$live" = true ] || return 0
     jout=$(env PATH="$c/bin:$PATH" HOME="$c/home" XDG_STATE_HOME="$c/state" ANDON_WORKSPACE="$c/ws" VERIFY_PACKAGE="$c/pkg" CLAUDE_CONFIG_DIR="$c/claude" \
@@ -2229,6 +2230,7 @@ EOF
   mkdir -p "$bl" "$(dirname "$btr")"
   echo '{"at": "2026-01-01T00:03:00Z", "role": "worker", "profile": "claude", "issue": "B-0001"}' >"$bl/launches.jsonl"
   bcheck() { # bcheck → 出力を $bout に（FAIL があっても止まらない。回さない場面では何もしない）
+    vwrote bcheck
     bout=
     [ "$live" = true ] || return 0
     bout=$(env PATH="$c/bin:$PATH" HOME="$c/home" XDG_STATE_HOME="$c/state" ANDON_WORKSPACE="$c/ws" VERIFY_PACKAGE="$c/pkg" VERIFY_COMMIT="${bcommit:-}" \
@@ -3632,6 +3634,7 @@ EOF
   printf '{"commit": "%s", "applied_at": "2026-01-01T00:10:00Z", "image_commit": "x",\n "previous": [{"commit": "%s", "applied_at": "2026-01-01T00:00:00Z"}]}\n' "$new" "$old" >"$c/pkg/applied.json"
   { launch 2026-01-01T00:02:00Z "$old"; launch 2026-01-01T00:12:00Z "$new"; } >"$lib/launches.jsonl"
   drive() { # drive <引数…> → 終了コードを $drc に、出力（標準エラーも）を $dout に（回さない場面では何もしない）
+    vwrote drive
     drc=0 dout=
     [ "$live" = true ] || return 0
     dout=$(env PATH="$c/bin:$PATH" HOME="$c/home" XDG_STATE_HOME="$c/state" ANDON_WORKSPACE="$c/ws" VERIFY_PACKAGE="$c/pkg" CLAUDE_CONFIG_DIR="$c/claude" TMPDIR="$c" \
@@ -3764,8 +3767,14 @@ EOF
   sjp() { # sjp <偽の andon の置き場> <道>: 置き場を PATH の先頭に置き、切り離した道を回す → 終了コードを $jrc に、出力を $jout に（回さない場面では何もしない）
     # 呼ぶごとに場面の中の区切り（part）を置く。重い場面は偽の andon を替えてこの道を何度も回すので、変種ごとに空いた 7 の子が並べて回す。
     #   切り離した道は呼ぶごとに新しい一時の置き場で回り、場面は $jout・$jrc を次の sjp より後ろで読まない。sjp を呼ぶ場面は、最初の sjp より
-    #   後ろで journey・drive・bcheck を回さない（その道は偽のセル $c に書くので、区切りの前の分を回していない子が取ると結果が変わる）
-    part
+    #   後ろで journey・drive・bcheck を回さない（その道は偽のセル $c に書くので、区切りの前の分を回していない子が取ると結果が変わる。7 の終わりで落ちる）
+    part sjp "$@"
+    # 6 の自分の確かめだけが使う: ANDON_VERIFY_SJP_WRITER の印（<場面>.<区切り>）の sjp のあとで、偽のセルに書く道を回す（7 の終わりで落ちることの確かめ）
+    #   印に「 sub」を添えると、$(…) の中で bcheck を回す（控えがサブシェルの中で消えないことの確かめ）
+    case "${ANDON_VERIFY_SJP_WRITER:-}" in
+      "$scenes.$vpart") journey dispatcher-news ;;
+      "$scenes.$vpart sub") : "$(bcheck)" ;;
+    esac
     jrc=0 jout=
     [ "$live" = true ] || return 0
     jout=$(env PATH="$1:$(dirname "$kanban"):$PATH" VERIFY_REPO="$root" VERIFY_TMP="$(mktemp -d "$c/sj.XXXXXX")" VERIFY_RUN=verify-selftest \
@@ -3999,7 +4008,7 @@ fi
 exec "$andon" "\$@"
 EOF
   for brk in row slots text call heading; do
-RESERVED_BREAK=$brk sjp "$c/hm" waiting
+    RESERVED_BREAK=$brk sjp "$c/hm" waiting
     case $brk in
       row) [ "$jrc" = 1 ] && grep -q '^FAIL ow-reserved: .*のマージの依頼の行に予約済み（時刻と order）が無い' <<<"$jout" \
         || die "waiting: 行に予約済みを出さない andon で ow-reserved が落ちない（照らす条件 ow-reserved 1。$jrc）: $jout" ;;
@@ -4236,7 +4245,7 @@ EOF
   [ "$(grep -c '^ok   ow-behind' <<<"$jout")" = 12 ] && ! grep -q '^FAIL ow-behind' <<<"$jout" \
     || die "waiting: 偽の andon の写した数え方（崩さない none）で ow-behind が ok にならない。写した数え方が本物と違う（$jrc）: $jout"
   for brk in now item status old head report stacked sha self fixfirst base-trust on-trust; do
-OW_BREAK=$brk sjp "$c/owb" waiting
+    OW_BREAK=$brk sjp "$c/owb" waiting
     case $brk in
       now) [ "$jrc" = 1 ] && grep -qF 'FAIL ow-behind: 今の回の behind の記録の課題を slots.behind に数えないか、working から外さないか、オーナー待ちに数える' <<<"$jout" \
         || die "waiting: 今の回の behind の記録の課題を動いている課題に数える andon で ow-behind が落ちない（照らす条件 ow-behind 1。$jrc）: $jout" ;;
@@ -6175,10 +6184,15 @@ EOF
   ok "verify-andon: 端末を見ずに当てる・束の行にしない・止まった行を出し直さない・形の違う手作業を通す andon を真似ると、tr-batch は ok にならない"
   trap - DEBUG
   live=true
-  # 子は、通った場面の数と、場面ごとの区切りの数（「<場面の番号> <区切りの数>」の行）を置き場に書いて終わる（5・6・8 は親が回す）
+  if [ -n "$vshard" ]; then exec >>"$vshards/log-$vshard" 2>&1; fi
+  # sjp の区切りのあとで偽のセルに書く道を回した場面があれば落ちる（どの子も、回さない場面も通るので、取った子によらず見つかる。並べる回は親が落ちる）
+  vsjpw=$(if [ -f "$tmp/vwrote" ]; then LC_ALL=C sort -u "$tmp/vwrote" | sed 's/^/ /' | tr -d '\n'; fi)
+  if [ -z "$vshard" ]; then vwrote_die "$vsjpw"; fi
+  # 子は、通った場面の数と、区切りごとの署名（「<場面>.<区切り> <呼んだ行の並びと引数>」の行）と、sjp の区切りのあとで回した書く道を置き場に書いて
+  #   終わる（5・6・8 は親が回す）
   if [ -n "$vshard" ]; then
-    exec >>"$vshards/log-$vshard" 2>&1
-    for vk in "${!vparts[@]}"; do echo "$vk ${vparts[$vk]}"; done >"$vshards/parts-$vshard"
+    printf '%s' "$vpsig" >"$vshards/parts-$vshard"
+    printf '%s' "$vsjpw" >"$vshards/wrote-$vshard"
     echo "$scenes" >"$vshards/scenes-$vshard"
     exit 0
   fi
@@ -6196,11 +6210,13 @@ if [ "${#vpids[@]}" -gt 0 ]; then
   vn=$(for ((vk = 1; vk <= vjobs; vk++)); do cat "$vshards/scenes-$vk" 2>/dev/null || true; done | sort -u)
   if [ "$(grep -c . <<<"$vn" || true)" -gt 1 ]; then die "7 の子が通った場面の数が子ごとに違う: $(tr '\n' ' ' <<<"$vn")"; fi
   if [ -n "$vn" ]; then scenes=$vn; else scenes=$(find "$vshards/claims" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sed 's/\..*//' | sort -n | sed -n '$p'); scenes=${scenes:-0}; fi
-  # 場面ごとの区切りの数（終わった子は、どれも同じ数を通る）
-  vpn=$(for ((vk = 1; vk <= vjobs; vk++)); do cat "$vshards/parts-$vk" 2>/dev/null || true; done | sort -u)
-  if [ -n "$(awk '{ n[$1]++ } END { for (s in n) if (n[s] > 1) print s }' <<<"$vpn")" ]; then die "7 の子が通った場面の区切りの数が子ごとに違う: $(tr '\n' ' ' <<<"$vpn")"; fi
+  # 場面ごとの区切りの数: 終わった子の署名と、子が取った区切りの印（子が全部落ちて署名が無くても、取った区切りの出力を出す）の大きいほう
+  vpn=$(for ((vk = 1; vk <= vjobs; vk++)); do cat "$vshards/parts-$vk" 2>/dev/null || true; done | LC_ALL=C sort -u)
   vparts=()
-  while read -r vk vp; do if [ -n "$vk" ]; then vparts[$vk]=$vp; fi; done <<<"$vpn"
+  while read -r vk; do
+    vp=${vk#*.} vk=${vk%%.*}
+    if [ "$vp" -gt "${vparts[$vk]:-0}" ]; then vparts[$vk]=$vp; fi
+  done < <({ sed -n 's/^\([0-9]*\.[0-9]*\) .*/\1/p' <<<"$vpn"; find "$vshards/claims" -mindepth 1 -maxdepth 1 -type d -name '*.*' -printf '%f\n'; } | grep -x '[0-9]*\.[0-9]*' || true)
   # 場面の出力を場面の順に、場面の中は区切りの順に出す。取った印（場面と区切り）は、取った子ごとに数える
   scenes_live=0 vby= vpall=0 vplive=0 vpmiss=
   for ((vk = 1; vk <= scenes; vk++)); do
@@ -6230,6 +6246,17 @@ if [ "${#vpids[@]}" -gt 0 ]; then
   fi
   # どの子も通った場面の数を書いたので、--only でない回は場面を全部、どれかの子が回した
   if [ -z "$only" ] && [ "$scenes_live" != "$scenes" ]; then die "7 の場面 $scenes 個のうち、どの子も回さなかった場面がある（回したのは $scenes_live 個）"; fi
+  vwrote_die "$(for ((vk = 1; vk <= vjobs; vk++)); do cat "$vshards/wrote-$vk" 2>/dev/null || true; done | tr ' ' '\n' | LC_ALL=C sort -u | sed '/^$/d; s/^/ /' | tr -d '\n')"
+  # 終わった子は、どれも同じ区切りを同じ所（呼んだ行の並びと引数）で通る。同じ番号の区切りが子によって別の所を指すと（道の結果で分かれる枝の中の
+  #   sjp など）、先に取った子の枝だけが回り、ほかの枝の判定が黙って回らないので落ちる
+  vpd=$(sed -n 's/^\([0-9]*\.[0-9]*\) .*/\1/p' <<<"$vpn" | uniq -d)
+  if [ -n "$vpd" ]; then die "7 の区切りの通る所が子ごとに違う（<場面>.<区切り>: $(paste -sd' ' - <<<"$vpd")）。区切りを置く sjp を、道の結果で分かれる枝の中に置かない: $(grep -F -f <(sed 's/$/ /' <<<"$vpd") <<<"$vpn" | sed -n 1,4p)"; fi
+  vpc=$(grep -c . <<<"$vpn" || true)
+  for ((vk = 1; vk <= vjobs; vk++)); do
+    if [ -f "$vshards/parts-$vk" ] && [ "$(grep -c . "$vshards/parts-$vk" || true)" != "$vpc" ]; then
+      die "7 の子 $vk が通った区切りの数（$(grep -c . "$vshards/parts-$vk" || true)）が、子を合わせた区切りの数（$vpc）と違う"
+    fi
+  done
   # 回した場面の区切りは、どれもどれかの子が回した（--only でも、名指した場面の区切りは全部回す）
   if [ -n "$vpmiss" ]; then die "7 の回した場面のうち、どの子も回さなかった区切りがある（<場面>.<区切り>:$vpmiss）"; fi
   for ((vk = 1; vk <= vjobs; vk++)); do
