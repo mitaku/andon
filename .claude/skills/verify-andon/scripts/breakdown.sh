@@ -20,7 +20,7 @@
 #     裏に回した checks（gh pr checks・gh run watch）の Bash のすぐ次の、同じセッションの Bash が hc wait で新しい宛先を名指して
 #     待った時間（ciwait_ms。結び方が 1 通りに決まる所の最も長いもの）が 1 秒以上なら、ci_ms がそれ以上でなければ fail
 #     （裏の checks の待ちを数えていない）。
-# 比べた課題があれば ok、片付いた課題が無いか比べられなければ note（未確認）。ot-knowledge は、ページを読んだ課題があれば ok、
+# 上下 5% に入った課題があれば ok（件数は入った課題の数）、比べた課題がどれも入らなければ FAIL の行だけ、片付いた課題が無いか比べられなければ note（未確認）。ot-knowledge は、ページを読んだ課題があれば ok、
 # 無ければ note（wiki のページを読んだ担当の課題を Chief of Staff に 1 件片付けてもらってから打ち直す）。ot-ciwait は、比べた課題が
 # あれば ok、無ければ note（PR を出して checks を裏で待った担当の課題を片付けてもらってから打ち直す）。
 #
@@ -160,8 +160,11 @@ breakdown_check() {
     fi
   done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
     since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.role == "worker" and ((.profile // "") | test("codex") | not)) | [$k, .issue] | @tsv'; done | sort -u)
-  if [ "$nb" -gt 0 ]; then
-    ok "ot-breakdown: 当てたあとに片付いた担当の課題 $nb 件の結果の記録に内訳があり、トークンの合計から裏の呼び出しの分を引いた数がセッションの記録の上下 5% に入る（${bpairs[*]}）"
+  # ok の行は上下 5% に入った課題があるときだけ出し、件数はその数にする（比べて入らなかった課題は上の FAIL の行が結果）
+  if [ "${#bpairs[@]}" -gt 0 ]; then
+    ok "ot-breakdown: 当てたあとに片付いた担当の課題 ${#bpairs[@]} 件の結果の記録に内訳があり、トークンの合計から裏の呼び出しの分を引いた数がセッションの記録の上下 5% に入る（${bpairs[*]}）"
+  elif [ "$nb" -gt 0 ]; then
+    : # 比べた課題はどれも上下 5% に入らなかった（上の FAIL の行）
   elif [ "$ndone" = 0 ]; then
     echo "note ot-breakdown: 当てたあとに起動した Claude Code の担当の課題が、まだ片付いていない。Chief of Staff に試しの課題を 1 件片付けてもらってから打ち直す"
   else
