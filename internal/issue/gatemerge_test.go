@@ -338,7 +338,8 @@ func TestGateClosesOldHeadQuestionAfterRebase(t *testing.T) {
 	}
 	// 閉じ損ねた前の head の問い（事実の行は 2026-11-20 までの語。ADR-0040 決めたこと 7）
 	f.kanban("dispatcher", "", "ask", pb, "マージするか", "--kind", "line")
-	old3, _ := json.Marshal(contract.Question{Kind: "line", Question: "マージするか", Facts: []string{"ゲートの記録 " + filepath.Join(f.l.Library(pb), "gate", old+".json")},
+	oldFact := "ゲートの記録 " + filepath.Join(f.l.Library(pb), "gate", old+".json") // 古い語を読む（ADR-0040 決めたこと 7）
+	old3, _ := json.Marshal(contract.Question{Kind: "line", Question: "マージするか", Facts: []string{oldFact},
 		Options: []contract.Option{{Label: "オーナーが PR を読んでマージする", Pick: ptr(true)}, {Label: "担当に直させる"}}, From: "gate"})
 	f.write(filepath.Join(f.l.Library(pb), "questions", "3.json"), string(old3))
 	f.kanban("t5", "", "answer", pb+"#3", "オーナーの答え")

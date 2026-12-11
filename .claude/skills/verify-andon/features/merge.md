@@ -45,7 +45,8 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 
 ## 既に見ている検査
 
-- `tests/andon-dispatcher.sh`（4d-2〜4d-4: オーナーが先にマージしたとき、マージの前後の読み直しが1回落ちたとき）
+- `tests/andon-dispatcher.sh`（4d-3〜4d-4: マージの前後の読み直しが1回落ちたとき）
+- `go test ./internal/issue/` の `TestGateOwnerMergedFirst`（オーナーが先にマージしたとき）
 - `go test ./internal/issue/`（`MergedBefore`・`RetryMerge`）
 - `go test ./internal/dispatcher/` の `TestEstimateSign` と `TestOutcomeCwdsNoRepoWorktree`（repo の無い課題の `worktree` で兆しを数えず、cwds に足さない）
 

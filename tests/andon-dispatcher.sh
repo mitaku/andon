@@ -795,91 +795,37 @@ emit <(pending "$id" corrections) notification-corrections.json
 rm "$tmp/gh/prcfail"
 ok 'gh が落ちたら書かずに次の見回りで1回だけ打ち直し、それも落ちたら書かずに Chief of Staff に通知 corrections を積む'
 
-# 2. fix は担当へ hc send（Must fix が残る）
-id=$(newtask '説明を足す' auto)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-dispatcher
-rev=$(kanban list --all --json | jq -r --arg p "$id" '.[] | select(.parent == $p) | .id')
-review_by "$rev" '[{"severity":"major","file":"docs/a.md","line":1}]'
-as_worker "$id" submit
-dispatcher
-grep -q "^t7	\[gate\] $id（説明を足す）: gate が fix を返した。理由: Must fix 以上が 1 件" "$tmp/hc/sent" || die "fix が担当に届いていない: $(cat "$tmp/hc/sent" 2>/dev/null)"
-[ ! -e "$tmp/gh/merged" ] && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die 'fix なのにマージした・片付けた'
-recorded "$id" gate | jq -e '.detail.decision == "fix"' >/dev/null && [ "$(pending "$id" gate)" = null ] || die 'gate: fix を記録だけにしていない'
-dispatcher
-[ "$(grep -c "	\[gate\] $id（" "$tmp/hc/sent")" = 1 ] || die '同じ review 入りで二度 gate を回した'
-ok 'fix は理由を担当（issue.yaml の agent）へ hc send し、同じ review 入りでは二度回さない'
-
-# 3. needs_human は問い（from: gate）。レベル C は委譲 merge B の外
-restart "$id"
-work "$id" package/gate.json
-as_worker "$id" report
-as_worker "$id" review-request
-dispatcher
-rev=$(kanban list --all --json | jq -r --arg p "$id" '[.[] | select(.parent == $p)] | last | .id')
-[ "$rev" = "$id-r2" ] || die "2 回目のレビュアーの課題の id が $id-r2 でない: $rev"
-kanban list --all --json | jq -e '[.[].id | select(test("^D-[0-9]+$")) | ltrimstr("D-") | tonumber] | sort == [range(1; length + 1)]' >/dev/null &&
-  kanban list --all --json | jq -e 'all(.[]; (.id | test("^D-[0-9]{4}(-r[1-9][0-9]*)?$")) and ((.id | test("-r")) == (.profile == "codex-review")))' >/dev/null ||
-    die "レビュアーの課題が通し番号を使った・id の形が違う: $(kanban list --all --json | jq -c 'map([.id, .profile])')"
-review_by "$rev" '[]'
-as_worker "$id" submit
-dispatcher
-q=$L/issues/$id/library/questions/1.json
-jq -e '.from == "gate" and .kind == "line" and (.facts | any(contains("delegation: merge=B < tier C"))) and .options[0].pick == true' "$q" >/dev/null || die "問いが無い・形が違う: $(cat "$q" 2>/dev/null)"
-kanban questions --json 2>/dev/null | jq -e --arg t "$id" 'any(.[]; .id == $t)' >/dev/null || { kq=$(kanban questions) && grep -q "$id" <<<"$kq"; } || die 'kanban に問いが無い'
-pending "$id" asked | jq -e '.detail.n == 1 and .detail.kind == "line"' >/dev/null || die '通知 asked が無い'
-[ ! -e "$tmp/gh/merged" ] || die 'needs_human なのにマージした'
-emit "$q" question-gate.json
-emit <(pending "$id" asked) notification-asked.json
-ok 'needs_human は問い（from: gate・kind line）を kanban に出し、マージしない'
-ok 'レビュアーの課題の id は <親>-r<回>（1 回目 r1・2 回目 r2）で、通し番号を使わない'
-
-# 3b. andon issue merge は2回打っても同じ結果（同じ review 入りでは gate も問いも通知も1回だけ）。
-#     記録が無くなっても、その review 入りのあとの gate の記録を引き継ぎ、問いを出し直さない（ADR-0017 受け入れ条件 7）
+# gate とマージの節（2・3・3b・4・4a・4b・4d-2・4h・9・9b・9c・9e・10）は、本物の kanban・git・gate と偽の gh・hc で andon issue merge・
+# settle を打つ Go のテスト（internal/issue/gatemerge_test.go。土台は gateflow_test.go）へ移した（ADR-0034 決めたこと 9・12）。
+# ここに残すのは、後の節が使う道具と課題の準備だけ。
 mrun() { freeze; HC_TERMINAL_ID=dispatcher "$andon" issue merge "$1"; }
 lost_merge_record() { # lost_merge_record <id>: merge の記録を消してその課題に andon issue merge を打ち、ほかの課題の記録は戻す（あとの場面の数に入れない）
-    # dispatcher の巡では、記録を作り直すのは最初に打つ課題なので、場面の課題に直に打つ（下の 3b と同じ）
+    # dispatcher の巡では、記録を作り直すのは最初に打つ課題なので、場面の課題に直に打つ
     cp "$mergerec" "$tmp/merge.bak"
     rm "$mergerec"
     mrun "$1" > "$tmp/merge.out"
     jq -s --arg t "$1" '(.[0] | del(.[$t])) + .[1]' "$tmp/merge.bak" "$mergerec" > "$tmp/merge.new" && mv "$tmp/merge.new" "$mergerec"
 }
-posted=$(grep -c '^status' "$tmp/gh/posted")
-mrun "$id" | jq -e --arg t "$id" '.issue == $t and .state == "skip" and .notify == []' >/dev/null || die "2 回目の merge が何かをした: $(mrun "$id")"
-jq -e --arg t "$id" '.[$t].decision == "needs_human" and .[$t].row > 0' "$mergerec" >/dev/null || die "merge の記録に決めたことが無い: $(cat "$mergerec")"
-cp "$mergerec" "$tmp/merge.bak"
-rm "$mergerec"
-mrun "$id" | jq -e '.state == "skip" and .notify == []' >/dev/null || die '記録が無くなったら、gate の記録を引き継がずに回し直した'
-jq -e --arg t "$id" '.[$t].decision == "needs_human"' "$mergerec" >/dev/null || die "gate の記録から決めたことを引き継いでいない: $(cat "$mergerec")"
-[ ! -e "$L/issues/$id/library/questions/2.json" ] && [ "$(grep -c '^status' "$tmp/gh/posted")" = "$posted" ] || die '2 回目の merge で問い・PR への書き込みを出し直した'
-cp "$tmp/merge.bak" "$mergerec"
-ok 'andon issue merge を2回打っても、同じ review 入りでは gate・問い・通知は1回だけ。記録が無くなっても、gate の記録を引き継いで問いを出し直さない'
 
-# 4. merge: person は approve でも止まる（通知 `gate` だけ）
+# 5・6 が使う課題: merge: person で 1 回目のレビューを通し、gate が approve を決めて review にいる（オーナーのマージを待つ）
 id=$(newtask 'オーナーがマージする' person)
 work "$id" docs/a.md
 as_worker "$id" report --pr https://github.com/example/app/pull/7
 as_worker "$id" review-request
 dispatcher
-rev=$(kanban list --all --json | jq -r --arg p "$id" '.[] | select(.parent == $p) | .id')
-review_by "$rev" '[]'
+review_by "$(kanban list --all --json | jq -r --arg p "$id" '.[] | select(.parent == $p) | .id')" '[]'
 as_worker "$id" submit
 dispatcher
-pending "$id" gate | jq -e '.detail.decision == "approve"' >/dev/null || die '通知 `gate` が無い'
-[ ! -e "$tmp/gh/merged" ] && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die 'merge: person なのにマージした'
-ok 'merge: person は approve でもマージせず、通知 `gate` で止まる（オーナーがマージする）'
+jq -e --arg t "$id" '.[$t].decision == "approve"' "$mergerec" >/dev/null && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null ||
+    die "5・6 の前提: merge: person の課題が approve で review にいない: $(jq -c --arg t "$id" '.[$t]' "$mergerec")"
 
-park "$id"   # 前の節の課題を退ける（4 の $id は 6 が片付ける）
+park "$id"   # 前の節の課題を退ける（この $id は 5・6 が使う）
 # 自分の確かめ: park が課題を退け、退けた課題に report.json が戻ると park_used が出す（ok の守りが何も見ずに通らない）
 t=$(sed -n 1p "$parked"); [ -n "$t" ] && [ "$t" != "$id" ] || die "park が前の節の課題を退けていない: ${t:-無し}"
 cp "$L/issues/$t/library/report.json.parked" "$L/issues/$t/library/report.json"
 [ "$(park_used)" = "$t" ] || die "park_used が報告を書き直した課題を出さない: $(park_used)"
 rm "$L/issues/$t/library/report.json"
-# 4a. gate が approve か needs_human を決めたあと、review のうちに PR に push された（head が動いた）。merge は決めたあとも、
-#     課題ごとに1分に1回だけ PR の head を聞き、判定した head と違えば前の head の gate の問いを閉じて、今の head で gate を回し直す。
-#     report.json の commit は前の head のままなので、回し直した gate は fix を返して担当へ送る。gate の見ていない head はマージしない（dispatcher.md §5 の P6a）
+# 後の節が使う道具（節 4a は Go のテストへ移した）
 mpoll() { # mpoll <id>: その課題だけ、次の merge で PR の head を聞かせる（ほかの課題の polled は先へ送り、聞かせない）
     jq --arg t "$1" --arg d "$due" 'with_entries(if .value.polled then .value.polled = (if .key == $t then $d else "2999-01-01T00:00:00Z" end) else . end)' "$mergerec" > "$mergerec.new" && mv "$mergerec.new" "$mergerec"
 }
@@ -894,251 +840,14 @@ to_gate() { # to_gate <id> <path>: 担当が commit・PR・レビュー（指摘
     as_worker "$1" submit
     dispatcher
 }
-# merge: person の approve（オーナーのマージを待つ間）
-pa=$(newtask 'approve のあとに push される' person)
-to_gate "$pa" docs/a.md; old=$head
-[ "$(hv "$pa")" = "approve $old" ] || die "前提: gate が approve を決めていない: $(hv "$pa")"
-jq -e --arg t "$pa" '.[$t].polled | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")' "$mergerec" >/dev/null || die "決めたときに polled を書いていない: $(cat "$mergerec")"
-work "$pa" docs/z.md   # 担当かオーナーが review のうちに push した（checks は通る）
-n=$(polls)
-mrun "$pa" | jq -e '.state == "skip" and .notify == []' >/dev/null || die '1分たたないうちに回し直した'
-[ "$(polls)" = "$n" ] && [ "$(hv "$pa")" = "approve $old" ] || die "1分たたないうちに PR の head を GitHub に聞いた: $(( $(polls) - n )) 回"
-mpoll "$pa"; : > "$tmp/dispatcher.log"; dispatcher
-[ "$(polls)" = $((n + 1)) ] || die "PR の head を聞いた回数が1回でない: $(( $(polls) - n )) 回"
-grep -q "$pa の PR https://github.com/example/app/pull/7 の head が gate の判定（approve）のあとに動いた（${old:0:12} → ${head:0:12}）。gate を回し直す" "$tmp/dispatcher.log" ||
-    die "回し直しをログに書いていない: $(grep "$pa" "$tmp/dispatcher.log")"
-[ "$(hv "$pa")" = "fix $head" ] && [ -e "$L/issues/$pa/library/gate/$head.json" ] || die "今の head で gate を回し直していない: $(hv "$pa")"
-grep -q "^t7	\[gate\] $pa（.*）: gate が fix を返した。理由: .*report.json の commit が PR の head と違う" "$tmp/hc/sent" || die "回し直した gate の fix が担当に届いていない: $(grep "$pa" "$tmp/hc/sent")"
-mpoll "$pa"; n=$(polls); dispatcher
-[ "$(polls)" = "$n" ] || die 'fix を決めたあとも PR の head を聞いた（担当が ready し直す）'
-ok 'merge: person の approve のあとに PR の head が動いたら、1分に1回だけ聞いて気づき、今の head で gate を回し直す（report.json と違うので fix を担当へ）'
-# merge: auto の needs_human（gate の問いが開いている）
-pn=$(newtask 'needs_human のあとに push される' auto)
-to_gate "$pn" package/gate.json; old=$head
-q=$L/issues/$pn/library/questions/1.json
-[ "$(hv "$pn")" = "needs_human $old" ] && jq -e '.from == "gate"' "$q" >/dev/null || die "前提: needs_human の問いが無い: $(hv "$pn")"
-merges=$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)
-work "$pn" docs/z.md
-mpoll "$pn"; : > "$tmp/dispatcher.log"; dispatcher
-[ "$(hv "$pn")" = "fix $head" ] || die "needs_human のあとに head が動いても回し直していない: $(hv "$pn")"
-kanban questions --json | jq -e --arg t "$pn" 'all(.[]; .id != $t)' >/dev/null || die "前の head の gate の問いが閉じていない: $(kanban questions --json | jq -c --arg t "$pn" 'map(select(.id == $t))')"
-# 問いは head が動いたのを見た時でなく、gate が今の head で決めた時に閉じる（取り込みの形の head なら引き継いで閉じない。ADR-0068 決めたこと 8）
-grep -q "PR の head が動いた（${old:0:12} → ${head:0:12}）。gate が今の head で決め直した" "$L/issues/$pn/questions.yaml" || die "gate の問いに head が動いたことを答えていない: $(cat "$L/issues/$pn/questions.yaml")"
-[ ! -e "$L/issues/$pn/library/questions/2.json" ] || die '回し直した gate が fix なのに問いを出した'
-[ "$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)" = "$merges" ] && [ ! -e "$tmp/gh/merged" ] || die 'merge: auto の課題を gate の見ていない head でマージした'
-ok 'merge: auto の needs_human のあとに PR の head が動いたら、前の head の gate の問いを閉じて回し直し、見ていない head はマージしない'
-# needs_human の問いが開いたまま、Chief of Staff が rebase を頼み、担当が doing に戻って新しい head を出した（review の外で head が動いた）。
-# ready は前の head についての gate の問いを数えずに review にし、gate が今の head で決めたときにその問いを閉じる（答えに前と今の head）
-pb=$(newtask 'needs_human のあとに rebase する' auto)
-to_gate "$pb" package/gate.json; old=$head
-[ "$(hv "$pb")" = "needs_human $old" ] && jq -e '.from == "gate"' "$L/issues/$pb/library/questions/1.json" >/dev/null || die "前提: needs_human の問いが無い: $(hv "$pb")"
-restart "$pb"
-work "$pb" package/gate.json
-as_worker "$pb" report --pr https://github.com/example/app/pull/7
-as_worker "$pb" review-request
-dispatcher
-review_by "$(kanban list --all --json | jq -r --arg p "$pb" '[.[] | select(.parent == $p)] | last | .id')" '[]'
-as_worker "$pb" submit || die 'rebase のあとの ready が、前の head についての gate の問いで断った'
-kanban show "$pb" --json | jq -e '.issue.status == "review"' >/dev/null || die 'rebase のあとの ready が review にしていない'
-dispatcher
-[ "$(hv "$pb")" = "needs_human $head" ] || die "今の head で gate を回していない: $(hv "$pb")"
-kanban show "$pb" --json | jq -e '.questions[0].status == "received"' >/dev/null || die "前の head の gate の問いが閉じていない: $(kanban show "$pb" --json | jq -c '.questions')"
-grep -q "PR の head が動いた（${old:0:12} → ${head:0:12}）。gate が今の head で決め直した" "$L/issues/$pb/questions.yaml" || die '前の head の gate の問いに、閉じた理由を答えていない'
-# 事実の行の頭の語は andon issue gate が決める（RecordFact）。ここは今の head の記録を指す「gate の記録 <パス>」の行があることを見る
-jq -e --arg p "$L/issues/$pb/library/gate/$head.json" '.from == "gate" and (.facts | any(startswith("gate の記録 ") and endswith(" " + $p)))' "$L/issues/$pb/library/questions/2.json" >/dev/null ||
-    die '今の head の gate の問いを出していない'
-kanban show "$pb" --json | jq -e '.questions[1].status == "open"' >/dev/null || die '今の head の gate の問いまで閉じた'
-jq -se --arg t "$pb" '[.[] | select(.id == $t and .change.status == "review")] | last | .change.forced == [1]' "$L/log.jsonl" >/dev/null ||
-    die 'ready が数えずに押し切った問いの番号を log.jsonl に残していない'
-# gate が決めたときに閉じ損ねた前の head の問い（閉じる前にオーナーが答えた）は、merge が次に打たれたときに、オーナーの答えを残して受け取る
-HC_TERMINAL_ID=dispatcher kanban ask "$pb" 'マージするか' --kind line >/dev/null
-# 事実の行は 2026-11-20 までの語で書いた古い問いの形（読む側は古い語も受ける。ADR-0040 決めたこと 7）
-jq -n --arg r "ゲートの記録 $L/issues/$pb/library/gate/$old.json" '{kind: "line", question: "マージするか", facts: [$r],
-  options: [{label: "オーナーが PR を読んでマージする", pick: true}, {label: "担当に直させる"}], from: "gate"}' > "$L/issues/$pb/library/questions/3.json"
-HC_TERMINAL_ID=t5 kanban answer "$pb#3" 'オーナーの答え' >/dev/null
-mrun "$pb" >/dev/null
-kanban show "$pb" --json | jq -e '.questions[2] | .status == "received" and .answer == "オーナーの答え"' >/dev/null ||
-    die "閉じ損ねた前の head の問いを、次の merge で閉じ直していない: $(kanban show "$pb" --json | jq -c '.questions[2]')"
-kanban show "$pb" --json | jq -e '.questions[1].status == "open"' >/dev/null || die '閉じ直すときに今の head の gate の問いまで閉じた'
-# 後の検査の見回りがこの課題の PR の head を聞かないよう、fix で終える（needs_human のままだと1分ごとに聞き直す）
-work "$pb" docs/z.md; mpoll "$pb"; dispatcher
-[ "$(hv "$pb")" = "fix $head" ] || die "後始末: fix で終わっていない: $(hv "$pb")"
-ok 'needs_human の問いが開いたまま rebase した担当は、前の head の問いを数えずに ready でき、gate が今の head で決めたときにその問いを閉じる'
-# ADR-0068 受け入れ条件 6: needs_human の問いが開いたまま、GitHub の側で PR の branch に main が取り込まれた（取り込みの形の head）。
-# merge は head が動いたのに気づいて gate を回し直し、gate は前と同じ needs_human を引き継ぐ（記録に carried_from）。gate の問いは
-# 報告の commit を指したまま閉じず、新しい問いも、Chief of Staff への通知も、PR へのコメントも出ない。判断待ちの一覧に行が残る
-pc=$(newtask 'needs_human のあとに main を取り込まれる' auto)
-to_gate "$pc" package/gate.json; old=$head
-[ "$(hv "$pc")" = "needs_human $old" ] && jq -e '.from == "gate"' "$L/issues/$pc/library/questions/1.json" >/dev/null || die "前提: needs_human の問いが無い: $(hv "$pc")"
-# 通知 gate は判定で行き先が違う。needs_human は記録だけ（追記だけのファイル）なので行の数で見る。届ける判定は待ちに積まれ、同じ課題・同じ kind の
-# 通知は置き換わって数が変わらないので、待ちの通知 gate を消してから届かないことを見る
-ngate() { if [ -f "$recorded_log" ]; then jq -s --arg t "$1" '[.[] | select(.issue == $t and .kind == "gate")] | length' "$recorded_log"; else echo 0; fi; }
-recorded "$pc" gate | jq -e '.detail.decision == "needs_human"' >/dev/null || die "前提: needs_human の通知 gate が記録だけに無い: $(recorded "$pc" gate)"
-rgates=$(ngate "$pc")
-jq --arg t "$pc" '.pending |= map(select(.issue != $t or .kind != "gate"))' "$state" > "$state.new" && mv "$state.new" "$state"
-comments=$(grep -c '^comment$' "$tmp/gh/posted" || true)
-git clone -q "$tmp/origin" "$tmp/upd-$pc"   # GitHub の側（担当の worktree は取ってこない）
-echo m > "$tmp/upd-$pc/main-$pc.md"; git -C "$tmp/upd-$pc" add -A; git -C "$tmp/upd-$pc" commit -qm '別の PR'; git -C "$tmp/upd-$pc" push -q origin HEAD:main
-git -C "$tmp/upd-$pc" checkout -q -b pr "origin/demo/$pc"; git -C "$tmp/upd-$pc" merge -q --no-edit main; git -C "$tmp/upd-$pc" push -q origin "HEAD:demo/$pc"
-head=$(git -C "$tmp/upd-$pc" rev-parse HEAD); rm -rf "$tmp/upd-$pc"
-gh_scene '取り込みの形の head'
-jq --arg h "$head" '.headRefOid = $h' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
-mpoll "$pc"; : > "$tmp/dispatcher.log"; dispatcher
-[ "$(hv "$pc")" = "needs_human $head" ] || die "取り込みの形の head で gate を回し直していない: $(hv "$pc")"
-jq -e --arg o "$old" '.carried_from == $o and .review.state == "current"' "$L/issues/$pc/library/gate/$head.json" >/dev/null ||
-    die "取り込みの形の head で前の判定とレビューを引き継いでいない: $(jq -c '{carried_from, review, reasons}' "$L/issues/$pc/library/gate/$head.json")"
-kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")] | length == 1' >/dev/null ||
-    die "取り込みの形の head で gate の問いを閉じた: $(kanban show "$pc" --json | jq -c .questions)"
-[ ! -e "$L/issues/$pc/library/questions/2.json" ] || die '取り込みの形の head で新しい問いを出した'
-[ "$(pending "$pc" gate)" = null ] && [ "$(ngate "$pc")" = "$rgates" ] ||
-    die "取り込みの形の head で通知 gate を足した: 待ち $(pending "$pc" gate)・記録だけ $(recorded "$pc" gate)"
-[ "$(grep -c '^comment$' "$tmp/gh/posted" || true)" = "$comments" ] || die '取り込みの形の head で PR にコメントを書いた'
-grep -q "$pc の gate は取り込みの形の head ${head:0:12} で前の判定（needs_human）を引き継いだ" "$tmp/dispatcher.log" || die "引き継いだことをログに書いていない: $(grep "$pc" "$tmp/dispatcher.log")"
-"$andon" waiting list --project demo --json >"$tmp/wc.json" 2>"$tmp/wc.err" || die "andon waiting list が落ちた: $(cat "$tmp/wc.err")"
-jq -e --arg t "$pc" 'any(.items[]; .id == $t and .question == "\($t)#1")' "$tmp/wc.json" >/dev/null || die "判断待ちの一覧から行が消えた: $(jq -c '[.items[] | {kind, id, question}]' "$tmp/wc.json")"
-# 引き継いだあとに止めて外すと、止めで閉じた問いの代わりに、同じ head で問いを出し直す（引き継いだ判定でも、問いが 1 つも無い
-# needs_human にしない）
-pcwhy=$(HC_TERMINAL_ID=t5 kanban add '取り込んだ課題を止めた理由' --profile claude --repo github.com/example/app)
-HC_TERMINAL_ID=t5 "$andon" issue hold "$pc" "$pcwhy" >/dev/null || die '止める口が落ちた'
-mpoll "$pc"; dispatcher
-kanban show "$pc" --json | jq -e '.questions[0].status == "received"' >/dev/null || die "止めたのに引き継いだ gate の問いを閉じない: $(kanban show "$pc" --json | jq -c .questions)"
-HC_TERMINAL_ID=t5 "$andon" issue unhold "$pc" >/dev/null
-mpoll "$pc"; dispatcher
-[ "$(hv "$pc")" = "needs_human $head" ] || die "外したあと同じ head で回し直していない: $(hv "$pc")"
-kanban show "$pc" --json | jq -e '[.questions[] | select(.status != "received")] | length == 1' >/dev/null ||
-    die "止めを外したあと、引き継いだ判定で問いを出し直さない（問いの無い needs_human）: $(kanban show "$pc" --json | jq -c .questions)"
-jq -e '.from == "gate"' "$L/issues/$pc/library/questions/2.json" >/dev/null || die '出し直した問いが gate の問いでない'
-jq -e --arg o "$old" '.carried_from == $o' "$L/issues/$pc/library/gate/$head.json" >/dev/null ||
-    die "前提: 外したあとの gate が判定を引き継いでいない（引き継いだ判定で問いを出し直すかを見ていない）: $(jq -c '{carried_from, reasons}' "$L/issues/$pc/library/gate/$head.json")"
-# 受け入れ条件 7 のふつうの commit: 形に合わないので、前の問いを閉じて差し戻す（後の検査の見回りがこの PR の head を聞かないよう、fix で終える）
-git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$pc" pull -q --ff-only origin "demo/$pc"   # 担当が取り込みを受けてから足す
-work "$pc" docs/z.md; gh_reset; mpoll "$pc"; dispatcher
-[ "$(hv "$pc")" = "fix $head" ] || die "ふつうの commit で差し戻していない: $(hv "$pc")"
-kanban show "$pc" --json | jq -e 'all(.questions[]; .status == "received")' >/dev/null || die "ふつうの commit で前の問いを閉じていない: $(kanban show "$pc" --json | jq -c .questions)"
-HC_TERMINAL_ID=t5 kanban done "$pcwhy" >/dev/null
-ok 'needs_human のあとに main を取り込まれた head は、gate が前の判定とレビューを引き継ぎ、問いを閉じず・出し直さず・通知もコメントも足さず、判断待ちの一覧に残す。止めて外すと問いを出し直す。ふつうの commit は問いを閉じて差し戻す（ADR-0068 受け入れ条件 6・7）'
-# ADR-0068 受け入れ条件 9: 取り込んだ head で checks が落ちると、gate が差し戻し、担当へ届く文に git pull --ff-only の 1 文が入る。
-# 担当が取り込みを受けて直したあとの gate の問いに、予約のあとに検査が落ちたことの 1 文が入る
-pd=$(newtask '取り込んだ head の検査が落ちる' person)
-to_gate "$pd" package/gate.json; old=$head
-[ "$(hv "$pd")" = "needs_human $old" ] || die "前提: needs_human を決めていない: $(hv "$pd")"
-jq -e '.facts | index("予約のあと、main を取り込んだ検査が落ちたので担当が直した") | not' "$L/issues/$pd/library/questions/1.json" >/dev/null || die '取り込みの無い課題の問いに予約のあとの 1 文がある'
-git clone -q "$tmp/origin" "$tmp/upd-$pd"   # GitHub の側で main を取り込む
-echo m > "$tmp/upd-$pd/main-$pd.md"; git -C "$tmp/upd-$pd" add -A; git -C "$tmp/upd-$pd" commit -qm '別の PR'; git -C "$tmp/upd-$pd" push -q origin HEAD:main
-git -C "$tmp/upd-$pd" checkout -q -b pr "origin/demo/$pd"; git -C "$tmp/upd-$pd" merge -q --no-edit main; git -C "$tmp/upd-$pd" push -q origin "HEAD:demo/$pd"
-head=$(git -C "$tmp/upd-$pd" rev-parse HEAD); rm -rf "$tmp/upd-$pd"
-gh_scene '取り込んだ head の検査が落ちる'
-jq --arg h "$head" '.headRefOid = $h' "$tmp/gh/view.json" > "$tmp/view.new" && mv "$tmp/view.new" "$tmp/gh/view.json"
-checks COMPLETED FAILURE
-mpoll "$pd"; dispatcher
-[ "$(hv "$pd")" = "fix $head" ] || die "取り込んだ head の checks が落ちても差し戻していない: $(hv "$pd")"
-grep -q "^t7	\[gate\] $pd（.*）: gate が fix を返した。.*直す前に git pull --ff-only で branch の先を受ける。" "$tmp/hc/sent" ||
-    die "取り込んだ head の差し戻しの文に git pull --ff-only の 1 文が無い: $(grep "$pd" "$tmp/hc/sent")"
-checks COMPLETED SUCCESS
-restart "$pd"
-git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$pd" pull -q --ff-only origin "demo/$pd"   # 担当が取り込みを受けてから直す
-to_gate "$pd" package/gate.json
-[ "$(hv "$pd")" = "needs_human $head" ] || die "直したあと needs_human を決めていない: $(hv "$pd")"
-qn=$(ls "$L/issues/$pd/library/questions" | sort -n | tail -n 1)
-jq -e '.from == "gate" and .facts[0] == "予約のあと、main を取り込んだ検査が落ちたので担当が直した"' "$L/issues/$pd/library/questions/$qn" >/dev/null ||
-    die "直したあとの gate の問いに予約のあとの 1 文が無い: $(cat "$L/issues/$pd/library/questions/$qn")"
-work "$pd" docs/z.md; gh_reset; mpoll "$pd"; dispatcher   # 後の検査の見回りがこの PR の head を聞かないよう、fix で終える
-[ "$(hv "$pd")" = "fix $head" ] || die "後始末: fix で終わっていない: $(hv "$pd")"
-ok '取り込んだ head の checks が落ちると担当へ返し、文に git pull --ff-only の 1 文が入る。直したあとの gate の問いに予約のあとに検査が落ちた 1 文が入る（ADR-0068 受け入れ条件 9）'
-# ADR-0068 受け入れ条件 3: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した review の課題は、
-# 通した時に既定ブランチが進んでいなくても（base_ahead が 0）、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が回し直される
-# （古い base を今の守りで見て、担当へ返す）。ruleset が今のままの間と、回し直したあとは回し直さない
-jq -n '[{type: "required_status_checks", parameters: {strict_required_status_checks_policy: true,
-  required_status_checks: [{context: "tests"}, {context: "go"}, {context: "andon/gate"}]}}]' > "$tmp/gh/rules.json"
-pr8=$(newtask '働く repo で古い base のまま通る' person)
-to_gate "$pr8" docs/a.md
-[ "$(hv "$pr8")" = "approve $head" ] || die "前提: 働く repo で gate が approve を決めていない: $(hv "$pr8")"
-jq -e '.reserve_update == true and .base_ahead == 0' "$L/issues/$pr8/library/gate/$head.json" >/dev/null || die "前提: 記録に reserve_update・base_ahead が無い: $(cat "$L/issues/$pr8/library/gate/$head.json")"
-# 通したあとに main が検査の置き場を変えた（働く repo の間は Chief of Staff が rebase を頼まないので、PR は古い base のまま残る）
-echo '{"ahead_by":3,"files":[{"filename":"tests/x.sh","previous_filename":null}]}' > "$tmp/gh/compare.json"
-mpoll "$pr8"; : > "$tmp/dispatcher.log"; dispatcher
-[ "$(hv "$pr8")" = "approve $head" ] || die "ruleset が今のままなのに回し直した: $(hv "$pr8")"
-! grep -q "$pr8 の gate の判定.*働かない repo に変わった" "$tmp/dispatcher.log" || die "働く repo のまま回し直しをログに書いた"
-# 既定の branch か ruleset が読めない巡（権限・404・形が違う）は、働かない repo に変わったと読まず、回し直さない（次に聞く巡で聞き直す）。
-# 読みが揺れるたびに同じ head で gate を回し直さない
-for unread in branchfail rulesfail shape; do
-    case $unread in
-        branchfail) echo 'HTTP 404: Not Found (https://api.github.com/repos/example/app)' > "$tmp/gh/branchfail"; why='既定の branch が読めない: ' ;;
-        rulesfail) echo 'HTTP 403: Resource not accessible by integration' > "$tmp/gh/rulesfail"; why='ruleset が読めない: ' ;;
-        shape) mv "$tmp/gh/rules.json" "$tmp/gh/rules.keep"; echo '{"message":"Not Found"}' > "$tmp/gh/rules.json"; why='ruleset の規則が読めない（配列でない）' ;;
-    esac
-    mpoll "$pr8"; : > "$tmp/dispatcher.log"; sent8=$(nsent); dispatcher
-    [ "$(hv "$pr8")" = "approve $head" ] || die "読めない巡（$unread）で gate を回し直した: $(hv "$pr8")"
-    [ "$(nsent)" = "$sent8" ] || die "読めない巡（$unread）で担当に直しを送った: $(tail -n +$((sent8 + 1)) "$tmp/hc/sent")"
-    grep -qF "$pr8 の仕組みが働く repo かを確かめられない（$why" "$tmp/dispatcher.log" ||
-        die "読めない巡（$unread）を聞き直すとログに書いていない: $(grep "$pr8" "$tmp/dispatcher.log")"
-    ! grep -q "$pr8 の gate の判定.*gate を回し直す" "$tmp/dispatcher.log" || die "読めない巡（$unread）の回し直しをログに書いた"
-    rm -f "$tmp/gh/branchfail" "$tmp/gh/rulesfail"
-    if [ -f "$tmp/gh/rules.keep" ]; then mv "$tmp/gh/rules.keep" "$tmp/gh/rules.json"; fi
-done
-rm "$tmp/gh/rules.json"   # オーナーが ruleset を戻した
-# PR が open でない（閉じた・マージされた）間は回し直さない（担当に直しを送らない。片付けの道に任せる）
-jq '.state = "CLOSED"' "$tmp/gh/view.json" > "$tmp/gh/view.new" && mv "$tmp/gh/view.new" "$tmp/gh/view.json"
-mpoll "$pr8"; : > "$tmp/dispatcher.log"; sent8=$(nsent); dispatcher
-[ "$(hv "$pr8")" = "approve $head" ] || die "閉じた PR の gate を回し直した: $(hv "$pr8")"
-[ "$(nsent)" = "$sent8" ] || die "閉じた PR の担当に直しを送った: $(tail -n +$((sent8 + 1)) "$tmp/hc/sent")"
-! grep -q "$pr8 の gate の判定.*gate を回し直す" "$tmp/dispatcher.log" || die '閉じた PR の回し直しをログに書いた'
-jq '.state = "OPEN"' "$tmp/gh/view.json" > "$tmp/gh/view.new" && mv "$tmp/gh/view.new" "$tmp/gh/view.json"
-mpoll "$pr8"; : > "$tmp/dispatcher.log"; dispatcher
-grep -q "$pr8 の gate の判定（approve）は、仕組みが働く repo として古い base を見ずに決めた（既定ブランチは分かれ目から進んでいなかった）が、repo が働かない repo に変わった（ruleset が base の最新も印 andon/gate も求めていない）。gate を回し直す" "$tmp/dispatcher.log" ||
-    die "回し直しをログに書いていない: $(grep "$pr8" "$tmp/dispatcher.log")"
-[ "$(hv "$pr8")" = "fix $head" ] || die "働かない repo に変わっても回し直していない: $(hv "$pr8")"
-jq -e '(has("reserve_update") | not) and .base_ahead == 3 and (.reasons[0] | startswith("base が古い: "))' "$L/issues/$pr8/library/gate/$head.json" >/dev/null ||
-    die "回し直した gate が古い base を返していない: $(jq -c '{reasons, reserve_update, base_ahead}' "$L/issues/$pr8/library/gate/$head.json")"
-grep -q "^t7	\[gate\] $pr8（.*）: gate が fix を返した。理由: base が古い" "$tmp/hc/sent" || die "回し直した gate の fix が担当に届いていない: $(grep "$pr8" "$tmp/hc/sent")"
-mpoll "$pr8"; n=$(polls); dispatcher
-[ "$(polls)" = "$n" ] && [ "$(hv "$pr8")" = "fix $head" ] || die '回し直して fix を決めたあとも PR を聞いた'
-rm "$tmp/gh/compare.json"
-ok '仕組みが働く repo で通した課題は、通したあとに main が検査の置き場を変えていると、repo が働かない repo に変わると次の巡で gate が回し直されて担当へ返る（今のままの間は回し直さない）'
 
 park "$id"
-# 4b. オーナーが GitHub でマージした（merge: person・needs_human）。dispatcher は review の課題の PR を1分に1回だけ見て、MERGED なら
-#     gate の問い（from: gate。重なったものも）を「オーナーがマージした」と閉じ、andon issue finish し、通知 merged（by: person）を積む。
-#     次の巡で影響（impact）とオーナーの手直し（corrections）も dispatcher がマージしたときと同じ道で拾う。dispatcher.md §2.7
+# 後の節が使う道具（節 4b は Go のテストへ移した）
 watch_due() { # watch_due <id>: その課題だけ、次の見回りで GitHub に聞く（ほかの review の課題は聞かない）
     [ -f "$settled" ] || return 0
     jq --arg t "$1" --arg d "$due" 'with_entries(.value.at = (if .key == $t then $d else "2999-01-01T00:00:00Z" end))' "$settled" > "$settled.new" && mv "$settled.new" "$settled"
 }
 person_merges() { git -C "$tmp/origin" update-ref refs/heads/main "$head"; echo "$head" > "$tmp/gh/merged"; }
-hm=$(newtask 'オーナーがマージする課題' person)
-work "$hm" package/gate.json
-as_worker "$hm" report --pr https://github.com/example/app/pull/7
-as_worker "$hm" review-request
-dispatcher
-review_by "$(kanban list --all --json | jq -r --arg p "$hm" '[.[] | select(.parent == $p)] | last | .id')" '[]'
-as_worker "$hm" submit
-dispatcher
-jq -e '.from == "gate"' "$L/issues/$hm/library/questions/1.json" >/dev/null || die '前提: needs_human の問いが無い'
-HC_TERMINAL_ID=dispatcher "$andon" issue ask "$hm" - >/dev/null <<<'{"kind":"irreversible","question":"重なった gate の問い","options":[{"label":"オーナーが見る","pick":true},{"label":"x"}],"from":"gate"}'
-HC_TERMINAL_ID=t5 kanban answer "$hm#2" 'オーナーが見る' >/dev/null   # answered のまま（received でない）
-n=$(wc -l < "$tmp/gh/states")
-watch_due "$hm"; dispatcher; dispatcher
-[ "$(wc -l < "$tmp/gh/states")" = $((n + 1)) ] || die "1分たたないうちに同じ PR を GitHub に聞き直した: $(( $(wc -l < "$tmp/gh/states") - n )) 回"
-kanban show "$hm" --json | jq -e '.issue.status == "review"' >/dev/null || die 'OPEN の PR の課題を片付けた'
-merges=$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)
-person_merges
-sed -i '/^t5 /d' "$tmp/hc/live"   # オーナーのマージは Chief of Staff の留守でも拾う（ADR-0017 決めたこと 8）
-watch_due "$hm"; dispatcher
-echo "t5 chief-of-staff" >> "$tmp/hc/live"
-kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "留守の間にオーナーがマージしたのに片付けない: $(tail -3 "$tmp/dispatcher.log")"
-kanban questions --json | jq -e --arg t "$hm" 'all(.[]; .id != $t)' >/dev/null || die "gate の問いが閉じていない: $(kanban questions --json | jq -c --arg t "$hm" 'map(select(.id == $t))')"
-grep -q 'オーナーがマージした（https://github.com/example/app/pull/7）' "$L/issues/$hm/questions.yaml" || die 'gate の問いに「オーナーがマージした」と記録していない'
-recorded "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null && [ "$(pending "$hm" merged)" = null ] ||
-    die "通知 merged（by: person）を記録だけにしていない: $(recorded "$hm" merged)"
-[ "$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)" = "$merges" ] || die 'オーナーがマージする課題に gh pr merge を打った'
-jq -e --arg t "$hm" 'has($t) | not' "$settled" >/dev/null || die '片付けたあとも settle の記録に残った'
-jq -e 'has("watch") | not' "$state" >/dev/null || die 'dispatcher の控えにオーナーのマージの項目がある（settle の記録に持つ）'
-emit <(recorded "$hm" merged) notification-merged-person.json
-dispatcher
-jq -e --arg t "$hm" '((.impact // {}) | has($t) | not) and ((.corrections // {}) | has($t) | not)' "$state" >/dev/null || die "オーナーのマージのあと impact・corrections を拾っていない: $(jq -c '{impact, corrections}' "$state")"
-[ -e "$(cj "$hm")" ] || die 'オーナーのマージのあと corrections.json を書いていない'
-gh_reset
-ok 'オーナーが GitHub でマージしたら（Chief of Staff の留守でも）、次の見回りで gate の問い（重なったものも）を閉じて finish し、通知 merged（by: person）・impact・corrections を同じ道で回す。PR は1分に1回だけ見る'
 
 # 4c. オーナーがマージしたが、gate の外の問い（担当の ask）が開いている → 片付けずに知らせる（1回）。問いが閉じたら次の巡で片付ける
 hm=$(newtask '問いが残る課題' person)
@@ -1198,30 +907,6 @@ jq -e --arg t "$hm" 'has($t) | not' "$settled" >/dev/null || die "片付けた�
 rm -f "$tmp/gh/merged"   # 後の節は PR 7 を OPEN から使う
 ok 'PR がマージされずに閉じたら片付けず、通知 closed を閉じるたびに1回積む。閉じた PR も1分に1回聞き直し、開き直してマージしたら片付ける'
 
-# 4d-2. merge: auto の課題を、dispatcher の gh pr merge の直前にオーナーが同じ head でマージした → gh pr merge は失敗するが、
-#     読み直して MERGED・head が gate と同じなら問い（irreversible の誤報）を出さず、オーナーがマージしたときの道（§2.7）で片付ける
-hm=$(newtask 'オーナーが先にマージする' auto)
-work "$hm" docs/a.md
-as_worker "$hm" report --pr https://github.com/example/app/pull/7
-as_worker "$hm" review-request
-dispatcher
-review_by "$hm-r1" '[]'
-as_worker "$hm" submit
-touch "$tmp/gh/race"; watch_due "$hm"   # doing のうちに聞いた分は待たせない（ほかの課題は聞かない）
-merges=$(wc -l < "$tmp/gh/merges"); n=$(wc -l < "$tmp/gh/states")
-dispatcher
-[ "$(wc -l < "$tmp/gh/merges")" = $((merges + 1)) ] || die '前提: gh pr merge を打っていない'
-kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "オーナーが先にマージしたのに片付けない: $(tail -3 "$tmp/dispatcher.log")"
-! grep -q " $hm をマージしない" "$tmp/dispatcher.log" && [ "$(pending "$hm" asked)" = null ] && [ "$(recorded "$hm" asked)" = null ] || die "オーナーが先にマージしただけで問いを出した: $(grep "$hm" "$tmp/dispatcher.log" | tail -3)"
-jq -e '.decision == "approve" and (.merged // false) == false' "$L/issues/$hm/library/gate/$head.json" >/dev/null || die "オーナーのマージなのに gate の記録に merged を書いた: $(cat "$L/issues/$hm/library/gate/$head.json")"
-recorded "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を記録していない: $(recorded "$hm" merged)"
-jq -e --arg t "$hm" '[.pending[] | select(.issue == $t and (.kind == "asked" or .kind == "merged"))] == []' "$state" >/dev/null && jq -e --arg t "$hm" '(.[$t].approved // "") == ""' "$mergerec" >/dev/null ||
-    die "問い・merged を待ちに積んだ・approve の待ちを残した: $(jq -c .pending "$state") $(cat "$mergerec")"
-jq -e --arg t "$hm" 'has($t) | not' "$settled" >/dev/null || die "片付けたあとも settle の記録に残った: $(cat "$settled")"
-[ "$(wc -l < "$tmp/gh/states")" = $((n + 2)) ] || die "読み直しと settle のほかに同じ PR を聞いた: $(( $(wc -l < "$tmp/gh/states") - n )) 回"
-gh_reset
-ok 'merge: auto でもオーナーが先に同じ head でマージしていれば、gh pr merge の失敗を問いにせず §2.7 の道で片付ける（gate の記録の merged は書かない）'
-
 # 4d-3. merge: auto の gh pr merge は通ったが、そのあとの読み直し（gh pr view --json state,mergeCommit）が一時に落ちた →
 #     問い（「MERGED にならない」の誤報）を出さず、読み直して MERGED を確かめ、dispatcher がマージしたときの道で片付ける
 hm=$(newtask 'マージのあとの読み直しが一時に落ちる' auto)
@@ -1258,6 +943,7 @@ dispatcher
     die "gh pr merge の失敗のあとの読み直しが一時に落ちただけで問いを出した: $(grep "$hm" "$tmp/dispatcher.log" | tail -3)"
 kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "読み直しが一時に落ちたあと片付けない: $(grep "$hm" "$tmp/dispatcher.log" | tail -3)"
 recorded "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を記録していない: $(recorded "$hm" merged)"
+emit <(recorded "$hm" merged) notification-merged-person.json
 gh_reset
 ok 'gh pr merge の失敗のあとの読み直しが一時に落ちても、読み直して MERGED・同じ head を確かめ、問いにせず §2.7 の道で片付ける'
 
@@ -1371,36 +1057,6 @@ jq -e --arg t "$hm" 'has($t) | not' "$settled" >/dev/null || die "片付けた�
 rm -f "$tmp/gh/merged"
 ok 'doing のうちにオーナーがマージした PR も、review のときと同じ道で片付ける（done・端末・worktree）。問い・commit していない変更があれば片付けず、理由ごとに1回だけ知らせる'
 
-# 4h. Chief Engineer の課題（profile chief-engineer）の文書の PR をオーナーがマージした → gate は回さず、review にいれば settle で片付け、
-#     通知 merged（by: person）を届ける（CE の課題に impact は回らない）。doing の間（オーナーと話している）は PR を読んで印を揃えるだけで、
-#     片付けない（マージされたことは記録し、review に入ったら GitHub に聞き直さずに片付ける）。dispatcher.md §2.7・ADR-0056 決めたこと 6
-ce=$(HC_TERMINAL_ID=t5 kanban add '設計を文書にする' --profile chief-engineer --repo github.com/example/app)
-cwt=$ANDON_WORKSPACE/.worktrees/app/demo-$ce
-git -C "$app" fetch -q origin
-git -C "$app" worktree add -q -b "demo/$ce" "$cwt" origin/main
-HC_TERMINAL_ID=t5 kanban set "$ce" "branch=demo/$ce" "worktree=$cwt" >/dev/null   # andon design start の代わり
-(cd "$cwt" && HC_TERMINAL_ID=t7 kanban start "$ce" >/dev/null); echo "t7 $ce" >> "$tmp/hc/live"
-work "$ce" docs/adr/0001-design.md
-as_worker "$ce" report --pr https://github.com/example/app/pull/7
-person_merges
-n=$(wc -l < "$tmp/gh/states"); watch_due "$ce"; dispatcher
-kanban show "$ce" --json | jq -e '.issue.status == "doing"' >/dev/null && [ "$(pending "$ce" merged)" = null ] || die 'doing の Chief Engineer の課題の PR を片付けた・知らせた'
-[ "$(wc -l < "$tmp/gh/states")" = $((n + 1)) ] && jq -e --arg t "$ce" '.[$t].state == "MERGED"' "$settled" >/dev/null || die "doing の Chief Engineer の課題の PR を読まない・マージを記録しない: $(jq -c --arg t "$ce" '.[$t]' "$settled" 2>/dev/null)"
-(cd "$cwt" && HC_TERMINAL_ID=t7 kanban review "$ce" >/dev/null)
-merges=$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)
-dispatcher
-kanban show "$ce" --json | jq -e '.issue.status == "done"' >/dev/null || die "オーナーがマージした Chief Engineer の文書の PR を片付けない: $(grep "$ce" "$tmp/dispatcher.log" | tail -3)"
-[ ! -e "$cwt" ] && ! grep -q "^t7 $ce\$" "$tmp/hc/live" || die 'Chief Engineer の課題を done にしたが worktree・端末が残った'
-pending "$ce" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null ||
-    die "通知 merged（by: person）を Chief of Staff に届けない: $(pending "$ce" merged) $(recorded "$ce" merged)"
-[ "$(recorded "$ce" merged)" = null ] || die 'Chief Engineer の merged を記録だけにした'
-[ ! -e "$L/issues/$ce/library/gate" ] && [ "$(cat "$tmp/gh/merges" 2>/dev/null | wc -l)" = "$merges" ] || die 'Chief Engineer の課題に gate を回した・gh pr merge を打った'
-jq --arg t "$ce" '.pending |= map(select(.issue != $t))' "$state" > "$state.new" && mv "$state.new" "$state"
-dispatcher
-[ "$(pending "$ce" merged)" = null ] || die '片付けた Chief Engineer の課題をまた知らせた'
-rm -f "$tmp/gh/merged"
-ok 'Chief Engineer の文書の PR をオーナーがマージしたら、gate を回さずに review の課題を片付け、通知 merged（by: person）を届ける。doing の間は片付けない'
-
 park "$id"
 # 4i. ADR-0056 A6（揃える場面）: dispatcher は PR を読むたびに（settle の 1 分に 1 回の読み）、開いている PR の head の印を課題の状態に揃える。
 #     オーナー待ちに残った前のバージョンの赤は緑に、判定のあと doing に戻った課題の緑は赤に、Chief Engineer の文書の PR は緑に。
@@ -1416,6 +1072,9 @@ review_by "$(kanban list --all --json | jq -r --arg p "$al" '[.[] | select(.pare
 as_worker "$al" submit
 dispatcher
 jq -e '.from == "gate"' "$L/issues/$al/library/questions/1.json" >/dev/null || die '前提: needs_human の問いが無い'
+pending "$al" asked | jq -e '.detail.n == 1' >/dev/null || die "前提: needs_human の問いの通知 asked が無い: $(pending "$al" asked)"
+emit "$L/issues/$al/library/questions/1.json" question-gate.json
+emit <(pending "$al" asked) notification-asked.json
 lastmark "$head" | grep -q 'state=success .*description=andon gate: メンテナーの判断が要る変更です（自動でマージしてよい範囲を超える変更） -f target_url=https://' ||
     die "gate がオーナー待ちに緑の印（コメントへのリンクつき）を書かない: $(lastmark "$head")"
 # 前のバージョンが書いた赤（オーナー待ちなのに failure）が残っている → 次に読んだとき緑に直す
@@ -1958,74 +1617,18 @@ dispatcher
 ! grep '^run ' "$tmp/hc/log" | tail -n 1 | grep -q 'herdr\.' || die "担当の端末のラベルが読めないのに herdr.space・herdr.tab を付けた: $(grep ^run "$tmp/hc/log" | tail -n 1)"
 ok 'fetch の一時の失敗は控えで成功と分け、次の見回りで起動する（担当の端末のラベルが読めなければ herdr.space・herdr.tab を付けない）'
 
-# 9. gate のあと Chief of Staff が merge: person に変えたら、マージせず次の見回りで gate から回し直す
+# 節 9・9b・9c は Go のテスト（internal/issue/gatemerge_test.go）へ移した。gate_through は後の節が使う
 gate_through() { # gate_through <id>: レビュアーが指摘なしで返し、担当が ready まで
     local rev; rev=$(kanban list --all --json | jq -r --arg p "$1" '[.[] | select(.parent == $p)] | last | .id')
     review_by "$rev" '[]'
     as_worker "$1" submit
 }
+# 8 の課題は、オーナーのマージを待つ review に置いて終える（doing のまま残すと後の節の数がずれる）
+HC_TERMINAL_ID=t5 kanban set "$id" merge=person >/dev/null
 gate_through "$id"
-merges=$(wc -l < "$tmp/gh/merges")
-echo "cd $PWD && HC_TERMINAL_ID=t5 kanban set $id merge=person >/dev/null" > "$tmp/gh/hook"
 dispatcher
-[ "$(wc -l < "$tmp/gh/merges")" = "$merges" ] || die 'gate のあと merge: person に変えたのにマージした'
-grep -q "$id をいまはマージしない.*予約キーが gate のあとに変わった" "$tmp/dispatcher.log" || die '止めた理由がログに無い'
-dispatcher
-[ "$(wc -l < "$tmp/gh/merges")" = "$merges" ] && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die '回し直しでマージした'
-[ "$(grep -c "^status .*$head" "$tmp/gh/posted")" = 2 ] || die 'gate を回し直していない'
-ok 'gate のあと merge: person に変わったら gh pr merge を打たず、次の見回りで gate から回し直す（approve でも person なので止まる）'
-
+kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die "8 の課題の後始末: review に置けていない: $(kanban show "$id" --json | jq -c .issue)"
 park "$id"
-# 9b. GitHub の checks が走っている間は待ち（マージしない・オーナーに回さない・控えに書かない）。通れば次の見回りでマージ
-id=$(newtask 'CI を待つ' auto)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-dispatcher
-checks IN_PROGRESS
-gate_through "$id"
-merges=$(wc -l < "$tmp/gh/merges")
-rest() { grep -cE '^api --paginate --slurp repos/[^ ]+/pulls/[0-9]+/files$|^pr diff |^api user|^api repos/[^/ ]+/[^/ ]+ |^api repos/[^/ ]+/[^/ ]+/compare/' "$tmp/gh/calls" || true; }   # gate が読む REST
-: > "$tmp/gh/calls"
-dispatcher
-[ "$(rest)" = 3 ] || die "gate の1回で読む REST が files・diff・compare の3回でない: $(cat "$tmp/gh/calls")"
-: > "$tmp/gh/calls"
-dispatcher
-dispatcher
-[ "$(rest)" = 0 ] && grep -q '^api graphql ' "$tmp/gh/calls" || die "checks が走っている間の見回りで REST を読んだ・checks を読んでいない: $(cat "$tmp/gh/calls")"
-[ "$(wc -l < "$tmp/gh/merges")" = "$merges" ] && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die 'checks が走っているのにマージした'
-[ "$(grep -c "$id の gate は GitHub の checks を待つ: GitHub の checks がまだ走っている: test" "$tmp/dispatcher.log")" = 1 ] &&
-    [ "$(grep -c "$id は GitHub の checks を待つ（gate は回さない）" "$tmp/dispatcher.log")" = 2 ] || die 'wait のあと checks が走っている間も gate を回し直した'
-
-[ ! -e "$L/issues/$id/library/questions" ] && [ ! -e "$L/issues/$id/library/gate" ] || die 'wait で問い・gate の記録を書いた'
-checks COMPLETED SUCCESS
-dispatcher
-[ "$(wc -l < "$tmp/gh/merges")" = "$((merges + 1))" ] && kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null || die 'checks が通ったのにマージしない'
-gh_reset
-ok 'GitHub の checks が走っている間は gate が wait。merge の記録に決めたことを書かず問いも出さず、同じ head の checks が走っている間は gate を回さず（REST 0 回）、通ればマージする'
-
-# 9c. checks が1つも無い（none）間も、review から github_checks_wait_minutes を過ぎるまでは gate を回さない（REST 0 回）。過ぎたら gate の needs_human
-id=$(newtask 'CI がまだ付かない' auto)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-dispatcher
-echo '[]' > "$tmp/gh/rollup.json"
-gate_through "$id"
-: > "$tmp/gh/calls"
-dispatcher
-[ "$(rest)" = 3 ] && grep -q "$id の gate は GitHub の checks を待つ: GitHub の checks がまだ1つも無い" "$tmp/dispatcher.log" || die "none の wait で gate を回していない: $(cat "$tmp/gh/calls")"
-: > "$tmp/gh/calls"
-dispatcher
-dispatcher
-[ "$(rest)" = 0 ] && [ "$(grep -c "$id は GitHub の checks を待つ（gate は回さない）" "$tmp/dispatcher.log")" = 2 ] || die "checks が1つも無い間の見回りで REST を読んだ: $(cat "$tmp/gh/calls")"
-cp "$L/log.jsonl" "$tmp/log.bak"   # review に入った時刻を昔にする（同じ長さの時刻なので読んだ位置はずれない）
-jq -c --arg id "$id" 'if .id == $id and .change.status == "review" then .at = "2020-01-01T00:00:00Z" else . end' "$tmp/log.bak" > "$L/log.jsonl"
-dispatcher
-q=$L/issues/$id/library/questions/1.json
-jq -e '.from == "gate" and (.facts | any(contains("1つも無いまま")))' "$q" >/dev/null || die "待ち時間を過ぎた none で gate の needs_human の問いが出ない: $(cat "$q" 2>/dev/null)"
-checks COMPLETED SUCCESS
-ok 'GitHub の checks が1つも無い間も、github_checks_wait_minutes を過ぎるまでは gate を回さず（REST 0 回）、過ぎたら gate が needs_human を返して問いになる'
 
 # 9d. gate が gh の上限（rate limit）で落ちたら、問いにせず merge の記録に決めたことも書かず、gh api rate_limit の reset まで gate を回さない
 id=$(newtask 'gh の上限' auto)
@@ -2081,23 +1684,6 @@ dispatcher
 kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null && jq -e '(.gh_wait // 0) == 0' "$state" >/dev/null || die 'secondary rate limit が明けてもマージしない・gh_wait が残る'
 gh_reset
 ok 'secondary rate limit（Retry-After は読めない）は1分から待ち、続けて上限で落ちるたびに2分・4分と延ばし、明ければ回し直して待ちを戻す'
-
-# 9e. rate limit 以外で gate が落ちた（終了コード 3）なら、今どおり needs_human の問い
-id=$(newtask 'gh が落ちる' auto)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-dispatcher
-gate_through "$id"
-printf 'HTTP 502: Bad Gateway\n' > "$tmp/gh/ghfail"
-dispatcher
-rm "$tmp/gh/ghfail"
-jq -e '.from == "gate" and (.question | contains("判定できなかった"))' "$L/issues/$id/library/questions/1.json" >/dev/null &&
-    jq -e '(.gh_reset // "") == ""' "$state" >/dev/null || die "rate limit でない終了コード 3 が needs_human の問いにならない: $(cat "$L/issues/$id/library/questions/1.json" 2>/dev/null)"
-# ADR-0056 A7: 印が無いとオーナーもマージできないので、先頭（推奨）は「原因を直して回し直す」
-jq -e '.options[0].pick == true and (.options[0].label | contains("原因を直してから回し直す")) and (.options[1].label | contains("オーナーが PR を読んで"))' "$L/issues/$id/library/questions/1.json" >/dev/null ||
-    die "gate が判定できない問いの先頭が原因を直して回し直すでない: $(jq -c .options "$L/issues/$id/library/questions/1.json")"
-ok 'rate limit でない gh の失敗で gate が落ちたら、今どおり needs_human の問いにする（上限の控えは付けない。先頭は原因を直して回し直す）'
 
 # 9e-2. ほかの PR のマージと重なって gh pr merge が「Base branch was modified」で失敗した → 問いにせず、次の巡で gate から照合し直して打ち直す
 basemod='GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)'
@@ -2396,22 +1982,6 @@ grep -q "^t7	\[gate\] $id（CI が走り直す）: gate が fix を返した。�
 [ "$(wc -l < "$tmp/gh/merges")" = "$merges" ] || die '回し直しでマージした'
 gh_reset
 ok 'マージの直前に PR の head と GitHub の checks を読み直し、checks が変わった・head が動いたら打たない（回し直した gate が担当へ fix）'
-
-# 10. gate のあとオーナーが委譲の merge を取り消したら、マージしない（回し直した gate は needs_human）
-id=$(newtask '委譲が取り消される' auto)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-dispatcher
-gate_through "$id"
-echo "cd $tmp/plant/projects/demo && env -u HC_TERMINAL_ID GIT_AUTHOR_NAME=o GIT_AUTHOR_EMAIL=owner@example.com $andon delegation narrow merge none --evidence x >$tmp/hook.out 2>&1" > "$tmp/gh/hook"
-dispatcher
-[ "$(wc -l < "$tmp/gh/merges")" = "$merges" ] || die 'gate のあと委譲を取り消したのにマージした'
-grep -q "$id をいまはマージしない.*委譲の merge が gate のあとに変わった（B → none）" "$tmp/dispatcher.log" || die '止めた理由がログに無い'
-dispatcher
-jq -e '.from == "gate" and (.facts | any(contains("delegation: merge=none")))' "$L/issues/$id/library/questions/1.json" >/dev/null || die '回し直した gate の needs_human が問いになっていない'
-[ "$(wc -l < "$tmp/gh/merges")" = "$merges" ] || die 'マージした'
-ok 'gate のあと委譲の merge が取り消されたら gh pr merge を打たず、回し直した gate の needs_human を問いにする'
 
 # === フックで届ける・止める（P6b。dispatcher.md §3・§4、contract.md §9）===
 # フックは package/hooks/ を Claude Code と同じに打つ（stdin にフックの入力の JSON、HC_TERMINAL_ID は自分の端末）
