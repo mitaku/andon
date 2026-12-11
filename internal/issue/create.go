@@ -22,7 +22,8 @@ const CreateUsage = "usage: andon issue create \"<タイトル>\" [kanban add �
 	"予約キーでないキーか知らない値があれば、何も足さずに終了コード 1。\n" +
 	"--reason は既定から変えたキーの理由で、Settings 欄の行の ★ に続けて書く。\n" +
 	"--repo の checkout で origin から取り直した既定の branch が検証の地図（.claude/skills/verify-andon/features/README.md）を持てば、担当の課題の依頼書の末尾に\n" +
-	"「検証の地図:」の行（地図に細かい機能を足すことは範囲の中）を足す。checkout が読めなければ理由を1行出して足さずに続ける。\n" +
+	"「検証の地図:」の行（地図に細かい機能を足すことは範囲の中）を足す。決定の記録の置き場（docs/decisions/）を持てば、「決定の記録:」の行\n" +
+	"（決定を足すか変える差分に記録を足すことは範囲の中）を足す。checkout が読めなければ理由を1行出して足さずに続ける。\n" +
 	"--dry-run は何も書かずに、足す課題・書くキー・依頼書を出す。--json は出すものを JSON にする。\n" +
 	"足したら id と、次に打つ andon issue start <id> を出す。\n"
 
@@ -216,12 +217,21 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 	}
 	if brief != "" && !settingsKept(t.Str("profile")) && t.Str("repo") != "" {
 		// 検証の地図を持つ repo の担当の課題は、地図に細かい機能を足すことが範囲の中だと依頼書に書く。守ることが範囲を直す所だけに
-		// 絞ると、地図の変更が範囲の外に読めて、担当が範囲を広げて止まるか、1回目のレビューで検証の道か範囲の指摘が返った
-		switch has, err := hasVerifyMap(t.Str("repo")); {
+		// 絞ると、地図の変更が範囲の外に読めて、担当が範囲を広げて止まるか、1回目のレビューで検証の道か範囲の指摘が返った。
+		// 決定の記録の置き場を持つ repo も同じで、守ることや依頼書が指した書く形に従った担当が記録を足さず、1回目のレビューで
+		// 決定の記録が無いと返るか、反論の段で範囲の外と読んで捨てた
+		switch marks, err := repoMarks(t.Str("repo")); {
 		case err != nil:
-			fmt.Fprintf(stderr, "andon issue create: repo %s の検証の地図（%s）を読めない（続ける。依頼書に「検証の地図:」の行を足していない。地図を持つ repo なら、足した課題の brief.md の末尾に次の行を写す: %s）: %v\n", t.Str("repo"), verifyMapDir, verifyMapLine, err)
-		case has:
-			if with := withVerifyMapLine(text); with != text {
+			fmt.Fprintf(stderr, "andon issue create: repo %s の検証の地図（%s）と決定の記録の置き場（%s）を読めない（続ける。依頼書に「検証の地図:」と「決定の記録:」の行を足していない。地図を持つ repo なら、足した課題の brief.md の末尾に次の行を写す: %s 記録の置き場を持つ repo なら、次の行も写す: %s）: %v\n", t.Str("repo"), verifyMapDir, decisionsDir, verifyMapLine, decisionsLine, err)
+		default:
+			with := text
+			if marks.verifyMap {
+				with = withBriefLine(with, verifyMapLine)
+			}
+			if marks.decisions {
+				with = withBriefLine(with, decisionsLine)
+			}
+			if with != text {
 				// kanban add は --brief <ファイル> ならそのファイルを読むので、行を足した依頼書を stdin で渡す（元のファイルは変えない）
 				text = with
 				for i := 0; i+1 < len(p.Add) && p.Add[i] != "--"; i++ {
@@ -336,34 +346,72 @@ const verifyMapLine = "検証の地図: この repo は検証の地図（検証�
 	"（見るファイル・照らす条件の表・道の台本・当たる場合の検査・「地図が覆わないもの」の行）は、" +
 	"守ることが範囲を狭く書いていても、この課題の範囲の中。担当は範囲の問いを出さずに地図を足し、レビュアーは地図の変更を範囲の外と指さない。"
 
-// hasVerifyMap は、repo の checkout（GHQ_ROOT の下）から origin に既定の branch を聞いて取り直し（finish と同じ defaultBranch）、
-// その木が検証の地図（verifyMapDir の README.md）を持つか。fetch していない checkout の古い追跡の木で「地図が無い」と読まない。
-// checkout が無い・origin に聞けない・取り直せない・木が読めなければ誤りを返す（読めない地図を「地図が無い」と取り違えない）。
-func hasVerifyMap(repo string) (bool, error) {
+// decisionsDir は決定の記録の置き場（1件1ファイル）。この置き場を持つ repo の担当の課題に、andon issue create が decisionsLine を足す。
+const decisionsDir = "docs/decisions"
+
+// decisionsLine は、決定の記録の置き場を持つ repo の担当の課題の依頼書に andon issue create が足す行（playbooks/brief.md の欄の読み方の7つ目）。
+// 守ることが範囲を狭く書くか、依頼書が直す所や書く形（行末への追記など）を指すと、決定を変える差分に記録を足すことが範囲の外に読めた。
+// 担当は依頼書に従って記録を足さず、1回目のレビューで決定の記録が無いと返るか、反論の段で範囲の外と読んで捨てた。
+// verifyMapLine と同じく、行に repo のファイルの名前を書かない（マージのあとの影響の照らし BriefRefs に当たる）。置き場の名前は書くが、
+// 同じ名前のファイルは無い（TestBriefLinesReferNoFile が見る）。
+const decisionsLine = "決定の記録: この repo は決定の記録の置き場（" + decisionsDir + "/）を持つ。" +
+	"差分が決定（決まり・約束・設計の選択で、skill や手引きの文だけの決まりも含む）を足すか変えるなら、その記録を置き場に足すことは、" +
+	"守ることが範囲を狭く書いていても、依頼書が直す所や書く形を指していても、この課題の範囲の中。書き方（覆すときの印も）は repo の文書に従う。" +
+	"担当は範囲の問いを出さずに記録を足し、レビュアーは記録の追加を範囲の外と指さない。"
+
+// briefMarks は、依頼書に行を足すかを決める、repo の origin の既定の branch の木の印。
+type briefMarks struct {
+	verifyMap bool // 検証の地図（verifyMapDir の README.md）を持つ
+	decisions bool // 決定の記録の置き場（decisionsDir のフォルダ）を持つ
+}
+
+// repoMarks は、repo の checkout（GHQ_ROOT の下）から origin に既定の branch を聞いて取り直し（finish と同じ defaultBranch）、
+// その木が検証の地図と決定の記録の置き場を持つか。fetch していない checkout の古い追跡の木で「無い」と読まない。
+// checkout が無い・origin に聞けない・取り直せない・木が読めなければ誤りを返す（読めない木を「無い」と取り違えない）。
+func repoMarks(repo string) (briefMarks, error) {
 	dir, err := repoDirOf(repo)
 	if err != nil {
-		return false, err
+		return briefMarks{}, err
 	}
 	def := defaultBranch(dir)
 	if def == "" {
-		return false, fmt.Errorf("%s で origin の既定の branch を聞いて取り直せない", dir)
+		return briefMarks{}, fmt.Errorf("%s で origin の既定の branch を聞いて取り直せない", dir)
 	}
-	out, err := git(dir, "ls-tree", "--name-only", "refs/remotes/origin/"+def, "--", verifyMapDir+"/README.md")
+	mapPath := verifyMapDir + "/README.md"
+	// フォルダの名前で聞くと、ls-tree はフォルダの中でなくフォルダそのものの行（種類つき）を出す。種類で同じ名前のファイルと見分ける
+	out, err := git(dir, "ls-tree", "refs/remotes/origin/"+def, "--", mapPath, decisionsDir)
 	if err != nil {
-		return false, err
+		return briefMarks{}, err
 	}
-	return out == verifyMapDir+"/README.md", nil
+	var m briefMarks
+	for _, ln := range strings.Split(out, "\n") {
+		meta, name, ok := strings.Cut(ln, "\t")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(meta)
+		if len(f) != 3 {
+			continue
+		}
+		switch {
+		case name == mapPath && f[1] == "blob":
+			m.verifyMap = true
+		case name == decisionsDir && f[1] == "tree":
+			m.decisions = true
+		}
+	}
+	return m, nil
 }
 
-// withVerifyMapLine は、依頼書の末尾に verifyMapLine を足す。同じ行が既にあれば足さない（打ち直しや写しで2行にしない）。
-func withVerifyMapLine(text string) string {
+// withBriefLine は、依頼書の末尾に line を足す。同じ行が既にあれば足さない（打ち直しや写しで2行にしない）。
+func withBriefLine(text, line string) string {
 	for _, ln := range strings.Split(text, "\n") {
-		if strings.TrimRight(ln, " \t\r") == verifyMapLine {
+		if strings.TrimRight(ln, " \t\r") == line {
 			return text
 		}
 	}
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	return text + "\n" + verifyMapLine + "\n"
+	return text + "\n" + line + "\n"
 }
