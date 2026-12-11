@@ -36,3 +36,30 @@ func TestCollectTooDeepIsUnreadable(t *testing.T) {
 		}
 	}
 }
+
+// 上限より深いルーチンの定義と、開くと上限を超えて膨らむ alias を持つルーチンの定義は、kanban の CLI（readDoc）と同じに
+// 読めないものとして飛ばした記録に出し、タイトルを入力に出さない。上限ちょうどの定義は今までどおり出る。
+func TestCollectRoutineOverCapIsUnreadable(t *testing.T) {
+	f := newFake(t)
+	f.issue("S-0040", "doing")
+	at := strings.Repeat("[", ledger.MaxDepth-2) + "x" + strings.Repeat("]", ledger.MaxDepth-2)
+	big := "\"" + strings.Repeat("0", 20000) + "\""
+	f.write("kanban/routines/at-cap.yaml", "title: ちょうどのルーチン\nschedule: \"0 6 * * *\"\nd: "+at+"\n")
+	f.write("kanban/routines/deep.yaml", "title: 深いルーチン\nschedule: \"0 6 * * *\"\nd: "+deep+"\n")
+	f.write("kanban/routines/bomb.yaml", "title: 膨らむルーチン\nschedule: \"0 6 * * *\"\ns: &s "+big+"\nr: [*s, *s, *s, *s]\n")
+	in := f.collect("S-0100")
+	out := string(contract.Marshal(in))
+	for _, s := range []string{"深いルーチン", "膨らむルーチン"} {
+		if strings.Contains(out, s) {
+			t.Errorf("上限を超えるルーチンのタイトル %q が入力に出た", s)
+		}
+	}
+	for _, src := range []string{"kanban/routines/deep.yaml", "kanban/routines/bomb.yaml"} {
+		if !hasSkip(in, src, "読めない") {
+			t.Errorf("%s を飛ばした記録が無い: %+v", src, in.Skipped)
+		}
+	}
+	if len(in.Next.Routines) != 1 || in.Next.Routines[0].Title != "ちょうどのルーチン" {
+		t.Fatalf("上限ちょうどのルーチンだけが出るはず: %+v", in.Next.Routines)
+	}
+}

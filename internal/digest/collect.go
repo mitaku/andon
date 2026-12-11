@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"andon/internal/contract"
 	"andon/internal/ledger"
 	"andon/internal/measure"
@@ -777,7 +775,7 @@ func (c *collector) next(now time.Time, tz string) Next {
 			Paused   bool   `yaml:"paused"`
 		}
 		b, err := os.ReadFile(f)
-		if err != nil || yaml.Unmarshal(b, &r) != nil {
+		if err != nil || ledger.DecodeYAML(b, &r) != nil {
 			c.skip(c.rel(f), "読めない")
 			continue
 		}

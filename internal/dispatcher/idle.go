@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/ledger"
@@ -252,7 +250,7 @@ func (p *project) idleHoursOf(name string) (int, bool) {
 		return 0, false
 	}
 	var r map[string]any
-	if yaml.Unmarshal(b, &r) != nil {
+	if ledger.DecodeYAML(b, &r) != nil {
 		return 0, false
 	}
 	v, ok := r["idle_hours"]
@@ -392,7 +390,7 @@ func routineOn(dir, name string) bool {
 		return false
 	}
 	var r map[string]any
-	if yaml.Unmarshal(b, &r) != nil || r == nil {
+	if ledger.DecodeYAML(b, &r) != nil || r == nil {
 		return false
 	}
 	v, ok := r["paused"]

@@ -225,9 +225,16 @@ func TestIdleFiresRetro(t *testing.T) {
 	}
 }
 
+// nested は k 段の括弧に入れた値。mapping の値（深さ 2。文書 0・mapping 1）に置くと、中の値は深さ 2+k にある。
+func nested(k int) string { return strings.Repeat("[", k) + "x" + strings.Repeat("]", k) }
+
+// bigAliasYAML は 2 万字の文字列を alias で 4 回開く行。yaml.v3 は読み通すが、ledger.MaxAliasGrowth を超える。
+var bigAliasYAML = "s: &s \"" + strings.Repeat("0", 20000) + "\"\nr: [*s, *s, *s, *s]\n"
+
 // 受け入れ条件 4: idle_hours: 24 のルーチンは、最後に課題を足してから 24 時間以上で、空いているときに撃たれる。23 時間では撃たれない。
 // 撃ち損ねの行だけが新しいときは撃たれる。1 度も足していなければ撃たれる。値が 1 以上の整数でないルーチンは撃たれず、ログに 1 行が出る
 // （同じ理由が続く間は 1 行）。idle_hours の無いルーチン・paused・課題が残っているルーチンは撃たれない。
+// kanban の CLI が readDoc の上限で断るルーチン（上限より深い・alias が上限を超えて膨らむ）は、読めないものとして撃たれない。
 func TestIdleFiresHoursRoutine(t *testing.T) {
 	fired := func(ago time.Duration) ledger.Row {
 		at := time.Date(2026, 11, 23, 0, 15, 0, 0, time.UTC).Add(-ago).Format(time.RFC3339)
@@ -259,6 +266,9 @@ func TestIdleFiresHoursRoutine(t *testing.T) {
 		{name: "paused", extra: "idle_hours: 24\npaused: true\n"},
 		{name: "課題が残っている", extra: "idle_hours: 24\n", tasks: []ledger.Issue{{"id": "S-0700", "title": "点検", "status": "todo", "routine": "check"}}},
 		{name: "片付いた課題は数えない", extra: "idle_hours: 24\n", tasks: []ledger.Issue{{"id": "S-0700", "title": "点検", "status": "done", "routine": "check"}}, fire: true},
+		{name: "上限ちょうどの深さ", extra: "idle_hours: 24\nd: " + nested(ledger.MaxDepth-2) + "\n", fire: true},
+		{name: "上限より深い", extra: "idle_hours: 24\nd: " + nested(ledger.MaxDepth-1) + "\n"},
+		{name: "alias が上限を超えて膨らむ", extra: "idle_hours: 24\n" + bigAliasYAML},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newIdleRig(t)

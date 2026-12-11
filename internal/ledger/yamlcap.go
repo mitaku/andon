@@ -7,7 +7,8 @@ import (
 )
 
 // kanban のファイルを読む上限。kanban の CLI（cmd/kanban）と、issue.yaml・questions.yaml を直に読む読み手
-// （waiting・digest・measure・trace・retro・board・dispatcher）が同じ上限で読み、同じ文書を読めないものとして扱う。
+// （waiting・digest・measure・trace・retro・board・dispatcher）と、ルーチンの定義を直に読む読み手（digest・dispatcher）と、
+// config.yaml の読み手 ReadConfig が同じ上限で読み、同じ文書を読めないものとして扱う。
 
 // MaxAliasGrowth caps what aliases add to a document when it is opened in full (kanban list --json and
 // show --json write each alias out as the value it names, one line per node, indented by its depth). Nested
@@ -62,7 +63,7 @@ func CheckYAML(n *yaml.Node) error {
 }
 
 // DecodeYAML は yaml.Unmarshal(b, v) と同じに読むが、CheckYAML の上限を超える文書は v に触れずに誤りを返す。
-// issue.yaml・questions.yaml を kanban の CLI を通さずに読む読み手は、これで読む。空の文書は yaml.Unmarshal と同じに v に触れない。
+// issue.yaml・questions.yaml・ルーチンの定義を kanban の CLI を通さずに読む読み手は、これで読む。空の文書は yaml.Unmarshal と同じに v に触れない。
 func DecodeYAML(b []byte, v any) error {
 	var n yaml.Node
 	if err := yaml.Unmarshal(b, &n); err != nil {

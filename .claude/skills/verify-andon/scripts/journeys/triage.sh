@@ -472,6 +472,41 @@ qline=$(grep -o '仕分けていない項目 [0-9]* 件' "$tmp/step.out" | sed -
   && ok "tr-idle-quiet: 空きのトリアージを撃つ線の数えは、除く 4 種類の行を数えず、仕分けていない項目 50 件で撃つ" \
   || fail "tr-idle-quiet: 空きのトリアージを撃った回の数え（${qline:-撃っていない}）が、仕分けていない項目 50 件でない"
 
+# tr-idle-deep: kanban の CLI が readDoc の上限（32 段）で断るルーチンの定義は、dispatcher も読めないものとして空きで撃たない。
+# セルの repo の下のプロジェクト qd に、担当の無い todo 50 件と、ルーチン 3 つを置く: 32 段より深い行を足した triage.yaml（線の上でも撃たない）・
+# 深い行を足した idle_hours: 1 の deepcheck.yaml（撃たない）・ふつうの idle_hours: 1 の okcheck.yaml（撃つ。dispatcher が空きを見た対照）。
+# bombcheck と deepcheck は okcheck より名前が前なので、深いルーチンを読み通す andon は、okcheck より先にトリアージと deepcheck を撃とうとして
+# kanban routine run に断られ、断られた回も枠を使うので okcheck を撃たない。枠が多く空いても、撃とうとした行がログに残る
+mkdir -p "$ws/projects/qd" \
+  && echo '{"version": 1, "project": {"title": "Deep", "prefix": "D"}, "repos": []}' >"$ws/projects/qd/project.json" \
+  && git -C "$ws" add projects/qd/project.json && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$ws" commit -qm plant-qd \
+  || fail "tr-idle-deep: セルの repo のプロジェクト qd を作れない"
+qdk() { KANBAN_ROOT=$ws/projects/qd "$kanban" "$@"; }
+qdk init --root "$ws/projects/qd" --prefix D >/dev/null && HC_TERMINAL_ID=td qdk config set chief_of_staff=td >/dev/null \
+  || fail "tr-idle-deep: プロジェクト qd の kanban を作れない"
+echo '{"address":"td","state":"live","status":{"state":"working"},"labels":{"role":"chief-of-staff","project":"qd"}}' >"$tmp/hc/td.json"
+qdeep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+mkdir -p "$ws/projects/qd/kanban/routines"
+printf 'title: "トリアージ（深い）"\nprofile: sonnet\nbrief: |\n  検証\nschedule: "0 9 * * 1"\nopen: 1\ndeep: %s\n' "$qdeep" >"$ws/projects/qd/kanban/routines/triage.yaml"
+printf 'title: 深い点検\nprofile: sonnet\nbrief: |\n  検証\nschedule: "0 0 1 1 *"\nidle_hours: 1\ndeep: %s\n' "$qdeep" >"$ws/projects/qd/kanban/routines/deepcheck.yaml"
+printf 'title: ふつうの点検\nprofile: sonnet\nbrief: |\n  検証\nschedule: "0 0 1 1 *"\nidle_hours: 1\n' >"$ws/projects/qd/kanban/routines/okcheck.yaml"
+# alias を開くと 64 KiB を超えて膨らむ idle_hours: 1 の bombcheck.yaml（撃たない。深さは上限の内）
+printf 'title: 膨らむ点検\nprofile: sonnet\nbrief: |\n  検証\nschedule: "0 0 1 1 *"\nidle_hours: 1\ns: &s "%s"\nr: [*s, *s, *s, *s]\n' "$(printf '%.0s0' $(seq 20000))" >"$ws/projects/qd/kanban/routines/bombcheck.yaml"
+for i in $(seq 1 50); do qdk add "数える課題 $i" >/dev/null; done
+mkdir -p "$qist" && jq -n --arg at "$(date -u -d '-16 min' +%Y-%m-%dT%H:%M:%SZ)" '{idle: {at: $at, free: true}}' >"$qist/qd.json"
+step "tr-idle-deep: 深いルーチンの定義を置いたプロジェクト qd で dispatcher を 1 巡回す" "$andon" dispatcher run --once --project qd
+qdlog=$(cat "$tmp/step.out" 2>/dev/null)
+qdr=$(qdk list --all --json | jq -c '[.[] | .routine // empty]')
+echo "  | 足された課題のルーチン: ${qdr:-読めない}"
+# 枠が多く空いていると、深いルーチンを撃とうとして断られても okcheck は撃たれるので、撃とうとした行が dispatcher のログに無いことも見る
+qdtry='(triage|deepcheck|bombcheck) のルーチンを撃った|kanban routine run (triage|deepcheck|bombcheck) が通らない'
+grep -E "$qdtry" <<<"$qdlog" | sed 's/^/  | 深いルーチンを撃とうとした行: /'
+if [ "$qdr" = '["okcheck"]' ] && ! grep -qE "$qdtry" <<<"$qdlog"; then
+  ok "tr-idle-deep: 32 段より深い triage.yaml と deepcheck.yaml と、alias で膨らむ bombcheck.yaml を撃とうとせず、ふつうの okcheck.yaml だけを空きで撃つ"
+else
+  fail "tr-idle-deep: 撃ったルーチン（${qdr:-読めない}）が okcheck だけでないか、深いルーチンを撃とうとした（読み通して kanban routine run に断られたか、空きを見ていない）"
+fi
+
 # tr-brief-facts: apply は、fix が切る依頼書の文が名指すパスを、collect が取った課題の repo の既定の branch の commit で確かめ、
 # 無いパス・根からは無いパス・出どころより後に既定の branch で変わったパスを、足した課題の依頼書と dry-run の brief_facts に載せる。
 # 出どころの時刻は、課題の行なら報告を最後に書いた時刻、memory ならファイルの時刻。merge commit は既定の branch に入った時刻で数え、

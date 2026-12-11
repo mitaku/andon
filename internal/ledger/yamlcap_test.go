@@ -3,6 +3,8 @@ package ledger
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -114,5 +116,45 @@ func TestDecodeYAMLReadsAsUnmarshal(t *testing.T) {
 	}
 	if err := DecodeYAML([]byte("a: [\n"), &s); err == nil {
 		t.Fatal("YAML でない文書を誤りにしない")
+	}
+}
+
+// config.yaml も、kanban の CLI（kanban config set・phase の readDoc）と同じ上限で読む。上限より深い・alias が上限を超えて
+// 膨らむ config.yaml は ReadConfig が読めないものにする（BOM の付いたものも）。上限ちょうどのものは今までどおり読む。
+func TestReadConfigRefusesOverCap(t *testing.T) {
+	head := "version: 3\nprefix: S\nchief_of_staff: t1\n"
+	for name, c := range map[string]struct {
+		text string
+		want error
+	}{
+		"at the cap":   {head + "d: " + strings.Repeat("[", MaxDepth-2) + "x" + strings.Repeat("]", MaxDepth-2) + "\n", nil},
+		"one past":     {head + "d: " + strings.Repeat("[", MaxDepth-1) + "x" + strings.Repeat("]", MaxDepth-1) + "\n", ErrTooDeep},
+		"block":        {head + "d:\n" + blockDeep(MaxDepth-1), ErrTooDeep},
+		"big alias":    {head + bigAlias[len("title: big\n"):], ErrAliasGrowth},
+		"selfloop":     {head + "repos: &a [*a]\n", ErrAliasGrowth},
+		"bom one past": {"\xef\xbb\xbf" + head + "d: " + strings.Repeat("[", MaxDepth-1) + "x" + strings.Repeat("]", MaxDepth-1) + "\n", ErrTooDeep},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if c.want != nil {
+				var n yaml.Node
+				if err := yaml.Unmarshal([]byte(strings.TrimPrefix(c.text, "\xef\xbb\xbf")), &n); err != nil {
+					t.Fatalf("yaml.Unmarshal で読めない（検査の前提）: %v", err)
+				}
+			}
+			cfg, err := ReadConfig(dir)
+			if !errors.Is(err, c.want) { // errors.Is(nil, nil) は真
+				t.Fatalf("ReadConfig = %v, want %v", err, c.want)
+			}
+			if c.want == nil && (cfg.Prefix != "S" || cfg.ChiefOfStaff != "t1" || !cfg.VersionIs(3)) {
+				t.Fatalf("上限ちょうどの config.yaml を読めない: %+v", cfg)
+			}
+			if c.want != nil && (cfg.Prefix != "" || cfg.ChiefOfStaff != "") {
+				t.Fatalf("断った config.yaml の値を返した: %+v", cfg)
+			}
+		})
 	}
 }

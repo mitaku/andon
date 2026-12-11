@@ -716,6 +716,41 @@ else
 fi
 cp "$tmp/phase-cfg" "$cfg"
 
+# rr-root-unread: KANBAN_ROOT なしで repo の checkout から打つ kanban は、projects/ の下で repos がその repo を持つプロジェクトに書く。
+# 隣のプロジェクトの config.yaml が読めない（32 段より深い・YAML でない・kanban/ を探索できない）なら、隣を外して残りを唯一と取り違えず、読めない config.yaml を
+# 名指して断り、何も書かない。対照として、隣が読めてほかの repo を持つ間は、checkout から打った add がプロジェクト a に書く
+ry=$tmp/rootyard app=$tmp/rootyard/.ghq/github.com/example/root-app
+mkdir -p "$app" && git init -q "$app" \
+  && "$kanban" init --root "$ry/projects/a" --prefix RA --repo github.com/example/root-app >/dev/null \
+  && "$kanban" init --root "$ry/projects/b" --prefix RB --repo github.com/example/other-app >/dev/null \
+  || fail "rr-root-unread: 2 つのプロジェクトと repo の checkout を作れない"
+rka() { (cd "$app" && env -u KANBAN_ROOT "$kanban" "$@"); }
+rcount() { find "$ry/projects/$1/kanban/issues" -name issue.yaml 2>/dev/null | wc -l; }
+step "rr-root-unread: 隣が読めるとき、KANBAN_ROOT なしで checkout から kanban add を打つ" rka add "$run の対照"
+[ "$(rcount a)" = 1 ] && [ "$(rcount b)" = 0 ] || fail "rr-root-unread: 隣が読める対照で、add がプロジェクト a に書かない（root 探しを通っていない）"
+rdeep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+for rcase in deep broken locked; do
+  case $rcase in
+    deep) printf 'version: 3\nprefix: RB\nrepos: [github.com/example/root-app]\ndeep: %s\n' "$rdeep" >"$ry/projects/b/kanban/config.yaml"; rwhy='deeper than 32' ;;
+    broken) printf 'version: 3\nprefix: RB\nrepos: [github.com/example/root-app\n' >"$ry/projects/b/kanban/config.yaml"; rwhy='cannot be read' ;;
+    # 探索できない kanban/（root でない利用者だけで止まる。root は権限を越えて読むので、その回は飛ばす）
+    locked) [ "$(id -u)" != 0 ] || { echo "note rr-root-unread: root で走っているので、探索できない kanban/ の段は未確認"; continue; }
+      printf 'version: 3\nprefix: RB\nrepos: [github.com/example/root-app]\n' >"$ry/projects/b/kanban/config.yaml"; chmod 000 "$ry/projects/b/kanban"; rwhy='permission denied' ;;
+  esac
+  na=$(rcount a)
+  rstep=0; step "rr-root-unread: 隣の config.yaml が読めない（$rcase）とき、KANBAN_ROOT なしで checkout から kanban add を打つ" rka add "$run の取り違え" || rstep=$?
+  [ "$rcase" != locked ] || chmod 755 "$ry/projects/b/kanban"
+  if [ "$rstep" = 0 ]; then
+    fail "rr-root-unread: 隣の config.yaml が読めない（$rcase）のに add が通った"
+  elif ! grep -qF 'projects/b/kanban/config.yaml' "$tmp/step.out" || ! grep -qF "$rwhy" "$tmp/step.out" || ! grep -qF KANBAN_ROOT "$tmp/step.out"; then
+    fail "rr-root-unread: 断った理由が、読めない隣の config.yaml（$rcase）を名指さない"
+  elif [ "$(rcount a)" != "$na" ] || [ "$(rcount b)" != 0 ]; then
+    fail "rr-root-unread: 断った add が課題を書いた（$rcase）"
+  else
+    ok "rr-root-unread: 隣の config.yaml が読めない（$rcase）なら、add は隣を外して a に書かず、読めない config.yaml を名指して断る"
+  fi
+done
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

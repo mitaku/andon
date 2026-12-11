@@ -87,6 +87,41 @@ jq -e --arg s "kanban/issues/$dgq/questions.yaml" 'any(.skipped[]; .source == $s
   || fail "dg-deep: 深い questions.yaml の答えを input.json に入れたか、飛ばした記録に名指さない"
 sed -i '/^ *deep: \[/d' "$dgif" && rm -f "$dgqf" && "$kanban" done "$dgq" >/dev/null && "$andon" digest collect "$id" >/dev/null \
   || fail "dg-deep: 課題 $dgi・$dgq を戻して集め直せない"
+# dg-deep のルーチンの定義: 32 段より深い行を足したルーチン dgdeep と、alias を開くと 64 KiB を超えて膨らむルーチン dgbomb は、
+# kanban の CLI（kanban lint）が読めないと言い、digest collect もタイトルを読まず、飛ばした記録に名指す。消したあと集め直す
+dgr=$tmp/project/kanban/routines/dgdeep.yaml dgb=$tmp/project/kanban/routines/dgbomb.yaml
+mkdir -p "${dgr%/*}" && printf 'title: %s の深いルーチン\nprofile: claude\nbrief: |\n  検証\nschedule: "0 6 * * *"\ndeep: %s\n' "$run" "$deep" >"$dgr" \
+  && printf 'title: %s の膨らむルーチン\nprofile: claude\nbrief: |\n  検証\nschedule: "0 6 * * *"\ns: &s "%s"\nr: [*s, *s, *s, *s]\n' "$run" "$(printf '%.0s0' $(seq 20000))" >"$dgb" \
+  || fail "dg-deep: 上限を超えるルーチンの定義を置けない"
+step "dg-deep: 上限を超えるルーチンの定義 dgdeep と dgbomb のある kanban で期間の記録を集める" "$andon" digest collect "$id"
+jq -c '[.skipped[] | select(.source | contains("routines/"))]' "$d/input.json" 2>/dev/null | sed 's/^/  input.json の skipped: /'
+lint=$("$kanban" lint 2>&1)
+grep -E 'dgdeep|dgbomb' <<<"$lint" | sed 's/^/  kanban lint: /'
+# dgskip <名前> <lint の理由>: input.json が飛ばした記録にそのルーチンを名指し、kanban lint がその理由で読めないと言う
+dgskip() { jq -e --arg s "kanban/routines/$1.yaml" '[.skipped[] | select(.source == $s and (.reason | contains("読めない")))] | length == 1' "$d/input.json" >/dev/null && grep -q "$1.*$2" <<<"$lint"; }
+if dgskip dgdeep 'deeper than 32' && ! grep -qF "$run の深いルーチン" "$d/input.json"; then
+  ok "dg-deep: kanban lint が読めないと言う深いルーチンの定義 dgdeep を、digest collect も読まず、input.json の飛ばした記録に名指す"
+else
+  fail "dg-deep: 深いルーチンの定義のタイトルを input.json に入れたか、飛ばした記録に名指さないか、kanban lint が読めないと言わない"
+fi
+if dgskip dgbomb 'aliases expand past' && ! grep -qF "$run の膨らむルーチン" "$d/input.json"; then
+  ok "dg-deep: kanban lint が読めないと言う alias で膨らむルーチンの定義 dgbomb を、digest collect も読まず、input.json の飛ばした記録に名指す"
+else
+  fail "dg-deep: alias で膨らむルーチンの定義のタイトルを input.json に入れたか、飛ばした記録に名指さないか、kanban lint が読めないと言わない"
+fi
+rm -f "$dgr" "$dgb" && "$andon" digest collect "$id" >/dev/null || fail "dg-deep: ルーチン dgdeep と dgbomb を消して集め直せない"
+# dg-deep の config.yaml: 32 段より深い行を足した config.yaml は、kanban の CLI（kanban list）も digest collect も読めないと言って止まる。戻したあと集め直す
+dgc=$tmp/project/kanban/config.yaml
+cp "$dgc" "$tmp/config-own.yaml" && echo "deep: $deep" >>"$dgc" || fail "dg-deep: config.yaml に深い行を足せない"
+step "dg-deep: 深い config.yaml の kanban で期間の記録を集める" "$andon" digest collect "$id"
+dgcrc=$? dgcout=$(cat "$tmp/step.out" 2>/dev/null)
+klist=$("$kanban" list 2>&1); klrc=$?
+echo "  | digest collect（終了コード $dgcrc）: $(grep -F config.yaml <<<"$dgcout" | sed -n 1p)"
+echo "  | kanban list（終了コード $klrc）: $(sed -n 1p <<<"$klist")"
+[ "$dgcrc" != 0 ] && grep -q 'config.yaml.*deeper than 32' <<<"$dgcout" && [ "$klrc" != 0 ] && grep -q 'deeper than 32' <<<"$klist" \
+  && ok "dg-deep: 深い config.yaml は、kanban list と同じに digest collect も読めないと言って止まる" \
+  || fail "dg-deep: 深い config.yaml を digest collect か kanban list が読み通した（または読めない理由が深さでない）"
+cp "$tmp/config-own.yaml" "$dgc" && "$andon" digest collect "$id" >/dev/null || fail "dg-deep: config.yaml を戻して集め直せない"
 
 # dg-redact: collect は input.json で、タイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値を伏せる
 jq -c --arg d "$done_id" '.issues[] | select(.id == $d) | .title' "$d/input.json" 2>/dev/null | sed 's/^/  dg-redact の title: /'
