@@ -82,7 +82,7 @@ func TestReapScopesStopsOnlyTheTerminalsProcesses(t *testing.T) {
 	owner := startProc(t, root, []string{"HC_SCOPE="}, "sleep", "303")
 	far := startProc(t, elsewhere, []string{"HC_SCOPE=" + scope + "-far"}, "sleep", "304")
 
-	stopped, failed, left := reapScopes([]string{"", scope}, []string{root})
+	stopped, failed, left, _ := reapScopes([]string{"", scope}, []string{root})
 	if got, want := pids(stopped), []int{server.Process.Pid, stubborn.Process.Pid}; !sameSet(got, want) {
 		t.Fatalf("止めたプロセス %v、want %v", got, want)
 	}
@@ -98,11 +98,11 @@ func TestReapScopesStopsOnlyTheTerminalsProcesses(t *testing.T) {
 	if !alive(other) || !alive(owner) || !alive(far) {
 		t.Fatal("ほかの端末かオーナーのプロセスを止めた")
 	}
-	if n := reapNote(stopped, failed, left); !strings.Contains(n, "止めた: pid ") || !strings.Contains(n, "止めずに残した: pid ") || !strings.Contains(n, "sleep 302") {
+	if n := reapNote(stopped, failed, left, false); !strings.Contains(n, "止めた: pid ") || !strings.Contains(n, "止めずに残した: pid ") || !strings.Contains(n, "sleep 302") {
 		t.Fatalf("出力の文: %s", n)
 	}
 	// HC_SCOPE が読めない（端末が生きていなかった）ときは何も止めず、worktree で動くものの名前だけを返す
-	stopped, _, left = reapScopes([]string{""}, []string{root})
+	stopped, _, left, _ = reapScopes([]string{""}, []string{root})
 	if len(stopped) != 0 || !sameSet(pids(left), []int{other.Process.Pid, owner.Process.Pid}) {
 		t.Fatalf("HC_SCOPE が無いのに止めたか、残したものが違う: %v %v", stopped, left)
 	}
@@ -129,7 +129,7 @@ func TestReapScopesDropsProcessThatEndsAfterRead(t *testing.T) {
 			}
 		}
 	}
-	stopped, failed, _ := reapScopes([]string{scope}, nil)
+	stopped, failed, _, _ := reapScopes([]string{scope}, nil)
 	if slices.Contains(pids(stopped), gone.Process.Pid) || slices.Contains(pids(failed), gone.Process.Pid) {
 		t.Fatalf("読んだあとに終わったプロセスを持った: %v %v", stopped, failed)
 	}
@@ -186,4 +186,73 @@ func sameSet(a, b []int) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(a, b)
+}
+
+// scopeAlive は、HC_SCOPE が scope の生きているプロセスの pid を返す。
+func scopeAlive(t *testing.T, scope string) []int {
+	t.Helper()
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []int
+	for _, e := range ents {
+		var pid int
+		if _, err := fmt.Sscan(e.Name(), &pid); err != nil {
+			continue
+		}
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+		if err != nil || envOf(b)["HC_SCOPE"] != scope {
+			continue
+		}
+		if st, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+			i := strings.LastIndexByte(string(st), ')')
+			if i >= 0 && !strings.HasPrefix(strings.TrimSpace(string(st[i+1:])), "Z") {
+				out = append(out, pid)
+			}
+		}
+	}
+	return out
+}
+
+// 再起動の輪（TERM を無視する監督役が、止まったサーバーを起動し直す形）: TERM でサーバーが止まり、KILL を待つ間に監督役が
+// 新しいサーバーを起動しても、読み直して止める。同じ印のプロセスは1つも残らない。
+func TestReapScopesStopsRespawnedProcess(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 が無い")
+	}
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	scope := testScope(t)
+	// サーバーは TERM を既定に戻してから sleep になる（監督役が無視する TERM を引き継がない）
+	server := `python3 -c 'import signal,os; signal.signal(signal.SIGTERM, signal.SIG_DFL); os.execvp("sleep", ["sleep", "310"])'`
+	loop := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope}, "sh", "-c", `trap "" TERM; while :; do `+server+`; done`)
+	for i := 0; i < 400 && len(scopeAlive(t, scope)) < 2; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := len(scopeAlive(t, scope)); n < 2 {
+		t.Fatalf("監督役とサーバーが起きない（%d 個）", n)
+	}
+	stopped, failed, _, unread := reapScopes([]string{scope}, nil)
+	if left := scopeAlive(t, scope); len(left) != 0 || unread || len(failed) != 0 {
+		t.Fatalf("同じ印のプロセスが残った: %v（止めた %v、止められなかった %v）", left, stopped, failed)
+	}
+	if !slices.Contains(pids(stopped), loop.Process.Pid) || len(stopped) < 3 {
+		t.Fatalf("監督役と、起き直したサーバーを止めていない: %v", stopped)
+	}
+}
+
+// /proc を一覧できないときは、何も無かったとは読まず unread を返し、出力にそう書く。
+func TestReapScopesUnreadableProc(t *testing.T) {
+	old := procDir
+	procDir = filepath.Join(t.TempDir(), "none")
+	t.Cleanup(func() { procDir = old })
+	stopped, failed, left, unread := reapScopes([]string{"x"}, nil)
+	if !unread || len(stopped)+len(failed)+len(left) != 0 {
+		t.Fatalf("unread=%v %v %v %v", unread, stopped, failed, left)
+	}
+	if n := reapNote(nil, nil, nil, true); !strings.Contains(n, "/proc）を読めず") {
+		t.Fatalf("出力の文: %s", n)
+	}
 }

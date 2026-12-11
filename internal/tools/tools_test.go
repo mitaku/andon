@@ -132,3 +132,26 @@ func TestEnvFor(t *testing.T) {
 		t.Errorf("EnvFor = %q", got)
 	}
 }
+
+// 手放した mise install は、打った端末の印 HC_SCOPE を引き継がない（andon issue finish が端末の残したプロセスとして止めない）。
+func TestInstallDropsTerminalScope(t *testing.T) {
+	bin, envlog := t.TempDir(), filepath.Join(t.TempDir(), "env")
+	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte("#!/bin/sh\nenv >"+envlog+"\necho 'all tools are installed'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HC_SCOPE", "scope-of-terminal")
+	t.Setenv("HC_TERMINAL_ID", "t9")
+	root := t.TempDir()
+	toolstest.Manifest(t, root)
+	if _, err := Install(root); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(envlog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "HC_SCOPE=") || !strings.Contains(string(b), "HC_TERMINAL_ID=t9") {
+		t.Fatalf("mise install の環境:\n%s", b)
+	}
+}

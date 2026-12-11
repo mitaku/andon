@@ -15,7 +15,8 @@ import (
 // 端末に結びつく印は、端末の program の環境にある HC_SCOPE（hc が端末ごとに付ける、端末の中で起動したプロセスが引き継ぐ値）で、
 // 止める前に端末の pid の環境から読む。HC_SCOPE が同じで、同じユーザーのプロセスだけを止める。端末の番号（HC_TERMINAL_ID）は
 // 別の core（検査が起動する core など）でも同じ値になりうるので使わない。worktree か課題のフォルダを cwd にしていても、
-// 端末に結びつかないプロセス（オーナーのシェルなど）は止めず、出力に名前だけを残す。
+// 端末に結びつかないプロセス（オーナーのシェルなど）は止めず、出力に名前だけを残す。端末から手放すセル全体の常駐
+// （受け口・tray・portless）と mise install は、起動するときに HC_SCOPE を外すので止めない（otel.WithoutScope）。
 
 // reapWait は、止める合図を送ってから終わりを待つ長さ（TERM と KILL のそれぞれ）。検査が差し替える。
 var reapWait = 3 * time.Second
@@ -78,7 +79,7 @@ func cmdOf(b []byte) string {
 }
 
 // reapNote は、片付けの出力に足す文。何も無ければ空。
-func reapNote(stopped, failed, left []proc) string {
+func reapNote(stopped, failed, left []proc, unread bool) string {
 	list := func(ps []proc) string {
 		var s []string
 		for _, p := range ps {
@@ -87,6 +88,9 @@ func reapNote(stopped, failed, left []proc) string {
 		return strings.Join(s, "、")
 	}
 	note := ""
+	if unread {
+		note += " プロセスの一覧（/proc）を読めず、端末が残したプロセスを確かめられなかった。"
+	}
 	if len(stopped) > 0 {
 		note += " 端末が残したプロセスを止めた: " + list(stopped) + "。"
 	}

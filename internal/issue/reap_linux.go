@@ -5,6 +5,7 @@ package issue
 import (
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,9 +115,14 @@ func ancestors() map[int]bool {
 	return skip
 }
 
-// reapScopes は、HC_SCOPE が scopes のどれかで、同じユーザーのプロセスを止める（TERM、待って KILL）。
-// 止めないプロセスのうち、cwd が roots の下のものは left に返す。
-func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc) {
+// reapRounds は、止めたあと /proc を読み直す回数の上限。止めている間に同じ印で起き直したプロセス（再起動の輪が起動した
+// 新しいサーバーなど）も止める。
+const reapRounds = 5
+
+// reapScopes は、HC_SCOPE が scopes のどれかで、同じユーザーのプロセスを止める（TERM、待って KILL）。止めたあと /proc を
+// 読み直し、同じ印のプロセスが無くなるまで reapRounds 回まで繰り返す。止めないプロセスのうち、cwd が roots の下のものは left に返す。
+// /proc を一覧できなければ unread（何も無かったとは読まない）。
+func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc, unread bool) {
 	want := map[string]bool{}
 	for _, s := range scopes {
 		if s != "" {
@@ -124,14 +130,49 @@ func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc) 
 		}
 	}
 	if len(want) == 0 && len(roots) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, false
 	}
+	skip := ancestors()
+	for round := 0; ; round++ {
+		targets, l, ok := scanScopes(want, roots, skip)
+		if !ok {
+			return stopped, failed, left, true
+		}
+		left = l
+		if len(targets) == 0 {
+			return stopped, failed, left, false
+		}
+		if round == reapRounds {
+			// 上限まで止めても同じ印のプロセスが起き直す: 止めずに名前を出す
+			for _, h := range targets {
+				failed = append(failed, proc{h.pid, h.cmd})
+				unix.Close(h.fd) //nolint:errcheck // 止めないプロセスの fd で、閉じる誤りに打つ手が無い
+			}
+			return stopped, failed, left, false
+		}
+		alive := signalAndWait(targets, unix.SIGTERM)
+		alive = signalAndWait(alive, unix.SIGKILL)
+		for _, h := range targets {
+			if slices.Contains(alive, h) {
+				failed = append(failed, proc{h.pid, h.cmd})
+				// 止められなかったものは次の回で数え直さない
+				skip[h.pid] = true
+			} else {
+				stopped = append(stopped, proc{h.pid, h.cmd})
+			}
+			unix.Close(h.fd) //nolint:errcheck // 止め終えたプロセスの fd で、閉じる誤りに打つ手が無い
+		}
+	}
+}
+
+// scanScopes は /proc を1回読み、止める先（HC_SCOPE が want のどれかで同じユーザーのもの。pidfd で持つ）と、
+// 止めずに残す worktree のプロセスを返す。/proc を一覧できなければ ok が false。
+func scanScopes(want map[string]bool, roots []string, skip map[int]bool) (targets []*held, left []proc, ok bool) {
 	ents, err := os.ReadDir(procDir)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, false
 	}
-	skip, uid := ancestors(), uint32(os.Getuid())
-	var targets []*held
+	uid := uint32(os.Getuid())
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil || pid <= 0 || skip[pid] {
@@ -150,21 +191,7 @@ func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc) 
 		}
 		unix.Close(h.fd) //nolint:errcheck // 止めないプロセスの fd で、閉じる誤りに打つ手が無い
 	}
-	alive := signalAndWait(targets, unix.SIGTERM)
-	alive = signalAndWait(alive, unix.SIGKILL)
-	for _, h := range targets {
-		dead := true
-		for _, a := range alive {
-			dead = dead && a != h
-		}
-		if dead {
-			stopped = append(stopped, proc{h.pid, h.cmd})
-		} else {
-			failed = append(failed, proc{h.pid, h.cmd})
-		}
-		unix.Close(h.fd) //nolint:errcheck // 止め終えたプロセスの fd で、閉じる誤りに打つ手が無い
-	}
-	return stopped, failed, left
+	return targets, left, true
 }
 
 // signalAndWait は、持ったプロセスに pidfd で合図を送り、reapWait まで終わりを待って、まだ生きているものを返す。

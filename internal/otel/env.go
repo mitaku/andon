@@ -252,6 +252,19 @@ func startServe() error {
 // 打たせると、引数を無視して検査を全部走らせ直し、その検査がまた受け口を起動して、process が際限なく増える。
 func IsAndon(bin string) bool { return filepath.Base(bin) == "andon" }
 
+// WithoutScope は env から HC_SCOPE（hc が端末ごとに付け、端末の中で起動したプロセスが引き継ぐ印）を外す。
+// セル全体の常駐（受け口・tray・portless）を課題の端末から手放して起動するときに使う。外さないと、常駐がその端末の印を持ち、
+// andon issue finish が端末の残したプロセスとして止める。
+func WithoutScope(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "HC_SCOPE=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // Detach は bin の otel serve を新しいセッションで起動して手放す（boot と andon otel env が使う）。出力は log に足す。
 // bin が andon のバイナリでなければ起動しない（IsAndon）。
 func Detach(bin, log string) error {
@@ -264,6 +277,7 @@ func Detach(bin, log string) error {
 	}
 	defer out.Close() //nolint:errcheck // 子は自分の写しで書くので、親の写しを閉じる失敗は出力に効かない
 	cmd := exec.Command(bin, "otel", "serve")
+	cmd.Env = WithoutScope(os.Environ())
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

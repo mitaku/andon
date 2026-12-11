@@ -325,3 +325,29 @@ func TestDetachOnlyAndon(t *testing.T) {
 		}
 	}
 }
+
+// 手放した受け口は、打った端末の印 HC_SCOPE を引き継がない（andon issue finish が端末の残したプロセスとして止めない）。
+func TestDetachDropsTerminalScope(t *testing.T) {
+	dir := t.TempDir()
+	envlog := filepath.Join(dir, "env")
+	bin := filepath.Join(dir, "andon")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nenv >"+envlog+".tmp && mv "+envlog+".tmp "+envlog+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HC_SCOPE", "scope-of-terminal")
+	t.Setenv("HC_TERMINAL_ID", "t9")
+	if err := Detach(bin, filepath.Join(dir, "log")); err != nil {
+		t.Fatal(err)
+	}
+	var b []byte
+	for i := 0; i < 400; i++ {
+		if got, err := os.ReadFile(envlog); err == nil {
+			b = got
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if b == nil || strings.Contains(string(b), "HC_SCOPE=") || !strings.Contains(string(b), "HC_TERMINAL_ID=t9") {
+		t.Fatalf("受け口の環境:\n%s", b)
+	}
+}

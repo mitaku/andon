@@ -6,4 +6,6 @@ package issue
 func procEnv(int) (map[string]string, bool) { return nil, false }
 
 // reapScopes（Linux 以外）は何も止めない。
-func reapScopes([]string, []string) (stopped, failed, left []proc) { return nil, nil, nil }
+func reapScopes([]string, []string) (stopped, failed, left []proc, unread bool) {
+	return nil, nil, nil, false
+}
