@@ -44,17 +44,19 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 照らす条件 10: 地図の「`report.json` に申告（`gaps`）のある課題」。その課題の `andon issue trace <id> --json` に段 `gaps` が無ければ落ちる
   - 照らす条件 11: 地図の「ほかの span はどれも親を辿るとその span に届き」。親が出力に無いか、親を辿ると循環するか、spanId の無い span があれば落ちる
   - 照らす条件 12: 地図の「`ot-records` が数えた課題が無ければ」。ok にせず、`ot-records` が数えた課題が無いことを理由に書いた note を出す
-- `ot-trace-codex` 当てたあとに Codex のプロファイルで起動した課題のうち、置き場の記録（`traces.jsonl`）に打たれたプロンプトのターン（`turn/start` の span のうち `rpc.request_id` が `temporary-` で始まらないもの）のある最初の課題で、当てたパッケージの `andon issue trace <id> --json` に記録のターンと同じ数のプロンプト 1 つ分（kind `interaction`・名前 `turn/start`）が出て、どれも下にターンの span を持つ（`summary.spans` が 2 以上）。プロンプトのトークン（`summary.tokens` の 4 種の和）の合計が、記録の打たれたプロンプトのターンと同じ trace の `session_task.turn` の `codex.turn.token_usage.*` の和と同じで、人が読む表（`andon issue trace <id>`）のプロンプトの行の 1 つ以上がトークンを出す。Codex の端末が一時のスレッドで自分で打つターンはプロンプトに数えない。そういう課題が無いか、記録のターンのトークンの和が 0 なら note を出して未確認。見る道: 検証の担当だけ。
+- `ot-trace-codex` 当てたあとに Codex のプロファイルで起動した課題のうち、置き場の記録（`traces.jsonl`）に打たれたプロンプトのターン（`turn/start` の span のうち `rpc.request_id` が `temporary-` で始まらないもの）のある最初の課題で、当てたパッケージの `andon issue trace <id> --json` に記録のターンと同じ数のプロンプト 1 つ分（kind `interaction`・名前 `turn/start`）が出て、どれも下にターンの span を持つ（`summary.spans` が 2 以上）。プロンプトのトークン（`summary.tokens` の 4 種の和）の合計が、記録の打たれたプロンプトのターンと同じ trace の `session_task.turn` の `codex.turn.token_usage.*` の和と同じで、人が読む表（`andon issue trace <id>`）のプロンプトの行の 1 つ以上がトークンを出す。Codex の端末が一時のスレッドで自分で打つターンはプロンプトに数えない。そういう課題が無いか、記録のターンのトークンの和が 0 なら note を出して未確認。次に当てた時刻か次の dispatcher に切り替わった時刻が読めなければ、起動を当てた間で絞れないので、数えずに note を出して未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/harness.go`、`internal/trace/output.go`
   - 照らす条件 1: 地図の「記録のターンと同じ数のプロンプト 1 つ分」。出力のプロンプトの数が記録の打たれたプロンプトのターンの数と違えば落ちる（一時のスレッドのターンをプロンプトに数えても落ちる）
   - 照らす条件 2: 地図の「どれも下にターンの span を持つ（`summary.spans` が 2 以上）」。下にターンの span の無いプロンプトがあれば落ちる
   - 照らす条件 3: 地図の「プロンプトのトークン（`summary.tokens` の 4 種の和）の合計が」。出力のプロンプトのトークンの合計が、記録の打たれたプロンプトのターンの `session_task.turn` のトークンの和と違えば落ちる
   - 照らす条件 4: 地図の「人が読む表（`andon issue trace <id>`）のプロンプトの行の 1 つ以上がトークンを出す」。記録のターンにトークンがあるのに、表のプロンプトの行のどれにもトークンが出なければ落ちる
   - 照らす条件 5: 地図の「記録のターンのトークンの和が 0 なら note を出して未確認」。トークンの無い記録では、ok にせず note を出す
-- `ot-breakdown-codex` `ot-trace-codex` が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（`library/outcome.json`）があれば、内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ。一時のスレッドのターンは数えない。そういう課題か結果の記録が無ければ note を出して未確認。見る道: 検証の担当だけ。
+  - 照らす条件 6: 地図の「次に当てた時刻か次の dispatcher に切り替わった時刻が読めなければ」。上の端の無いまま起動を数えて ok にせず、読めない時刻を理由に書いた note を出す
+- `ot-breakdown-codex` `ot-trace-codex` が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（`library/outcome.json`）があれば、内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ。一時のスレッドのターンは数えない。そういう課題か結果の記録が無ければ note を出して未確認。次に当てた時刻か次の dispatcher に切り替わった時刻が読めなければ、数えずに note を出して未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`
   - 照らす条件 1: 地図の「内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ」。結果の記録の内訳の interactions が記録の打たれたプロンプトのターンの数と違えば落ちる
-- `ot-breakdown` 当てたあとに当てた dispatcher が書いた（dispatcher が切り替わった時刻から、次の dispatcher に切り替わる時刻まで）、Claude Code の担当の課題の結果の記録（`library/outcome.json`）に `breakdown` があり、そのトークンの合計（4 種の和）から、課題の置き場の記録（`traces.jsonl`）の会話の記録に残らない裏の呼び出しのトークンを引いた数が、同じ記録の `sessions[].cost` のトークンの合計の上下 5% に入る。内訳はモデルの呼び出しの全部を数え、セッションの記録は会話の記録（本筋とサブエージェント）に残る呼び出しだけを数えるので、裏の呼び出し（`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの。プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。置き場の記録が無いか開けなければ比べない。`ok   ot-breakdown` の行は、上下 5% に入った課題が 1 件以上あるときだけ出て、件数はその課題の数になる。見る道: 検証の担当だけ。
+  - 照らす条件 2: 地図の「次に当てた時刻か次の dispatcher に切り替わった時刻が読めなければ、数えずに note を出して未確認」。上の端の無いまま結果の記録を読んで ok にせず、読めない時刻を理由に書いた note を出す
+- `ot-breakdown` 当てたあとに当てた dispatcher が書いた（dispatcher が切り替わった時刻から、次の dispatcher に切り替わる時刻まで）、Claude Code の担当の課題の結果の記録（`library/outcome.json`）に `breakdown` があり、そのトークンの合計（4 種の和）から、課題の置き場の記録（`traces.jsonl`）の会話の記録に残らない裏の呼び出しのトークンを引いた数が、同じ記録の `sessions[].cost` のトークンの合計の上下 5% に入る。内訳はモデルの呼び出しの全部を数え、セッションの記録は会話の記録（本筋とサブエージェント）に残る呼び出しだけを数えるので、裏の呼び出し（`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの。プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。置き場の記録が無いか開けなければ比べない。`ok   ot-breakdown` の行は、上下 5% に入った課題が 1 件以上あるときだけ出て、件数はその課題の数になる。次に当てた時刻か次の dispatcher に切り替わった時刻が読めなければ、結果の記録を読む間の上の端が決まらないので、比べずに note を出して未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`internal/ledger/worked.go`、`schema/outcome.schema.json`
   - 照らす条件 1: 地図の「`library/outcome.json`）に `breakdown` があり」。結果の記録に内訳のキーがある
   - 照らす条件 2: 地図の「`sessions[].cost` のトークンの合計の上下 5% に入る」。内訳のトークンの合計から裏の呼び出しの分を引いた数がセッションの記録のトークンの合計の上下 5% に入る
@@ -64,6 +66,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
   - 照らす条件 6: 地図の「`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの」。本筋とサブエージェントの会話の呼び出しは、裏の呼び出しとして内訳から引かない
   - 照らす条件 7: 地図の「置き場の記録が無いか開けなければ比べない」。置き場の記録を読めないときに、裏の呼び出しを 0 と読んで引く前の数で ok にしない
   - 照らす条件 8: 地図の「`ok   ot-breakdown` の行は、上下 5% に入った課題が 1 件以上あるときだけ出て」。比べた課題がどれも上下 5% に入らなければ ok の行を出さない
+  - 照らす条件 9: 地図の「次に当てた時刻か次の dispatcher に切り替わった時刻が読めなければ、結果の記録を読む間の上の端が決まらない」。上の端の無いまま結果の記録を比べて ok にせず、読めない時刻を理由に書いた note を出す
 - `ot-knowledge` `ot-breakdown` が読んだ結果の記録のうち、内訳にモデルの呼び出しの記録がある課題ごとに、内訳に知識の読み `knowledge` のキーがある。そのうち 1 件以上に、読んだ wiki のページ（`pages`）がある（ADR-0061 受け入れ条件 13 の前半）。見る道: 検証の担当だけ。
   - 見るファイル: `internal/trace/knowledge.go`、`internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`schema/outcome.schema.json`
   - 照らす条件 1: 地図の「内訳に知識の読み `knowledge` のキーがある」。内訳にモデルの呼び出しの記録があれば、knowledge のキーがある
@@ -128,6 +131,7 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 - `ot-records` と `ot-codex` は、起動より後の時刻（span の `startTimeUnixNano`。Codex のログは `observedTimeUnixNano` も）の行だけを数える。同じ課題の前の起動の記録だけが置き場に残っていても数えず、`ot-records` は未確認に、`ot-codex` は記録が無いの `note` になる。起動の記録の時刻は秒までなので、起動と同じ秒の行も数えない。前に当てた commit を検証するときは、次に当てた時刻より後の時刻だけを持つ行も数えない（次に当てたあとに起動し直した記録は、次の commit の記録）。`user.email` と `codex.tool_result` の `output` は、前の行も次に当てたあとの行も含めてファイルの全部を見る。
 - Claude Code は interaction の span（`claude_code.interaction`）をターンの終わりに送る。モデルの呼び出し（`claude_code.llm_request`）はターンの途中から届くので、最初のターンの途中の課題は `ot-records` に数えられても、置き場の記録に interaction がまだ無い。数えた課題のどれもがそうなら、`ot-trace` は未確認になる。壊れに数えない。
 - `ot-records` は Codex の起動を数えない（Codex は `ot-codex` が読む）。Codex の送る中身は、`codex-review` で起動したレビュアーをセルで動かして確かめた（記録が課題に結ばれ、`user.email` と `codex.tool_result` の `output` を持つ行が無い）。Codex のバージョンが上がると送る中身が変わりうるので、バージョンを上げたあとは `ot-codex` を読み直す。Codex の記録が無いことは、`ot-codex` の `note` として報告に書き、壊れには数えない。
+- 当てた記録の次に当てた時刻か次の dispatcher に切り替わった時刻が読めない（日時の形でない）と、検証する間の上の端が決まらない。道は時刻を字の順で比べるので、上の端の無いまま次の commit の記録まで数えないよう、時刻の間で絞る段（`ot-codex`・`ot-records`・`ot-trace-codex`・`ot-breakdown-codex`・`ot-breakdown`・`ot-knowledge`・`ot-ciwait`）は数えずに読めない時刻を書いた `note` を出し、道は 3（未確認）で終わる。`ot-records` が数えないので `ot-trace` も未確認になる。当てた記録（`/opt/andon/applied.json`）を読み、壊れた時刻を報告に書く。
 - `project.json` の `otel.enabled` が `false` のプロジェクトでは、記録が無いのが正しい。読む前に `project.json` を見る。
 - 受け口を止めると、止めている間の記録は欠ける。`ot-restart` を確かめたら、受け口が listen していることを最後にもう一度確かめる。
 - `image/apply-main.sh apply` は受け口を止めて当てたパッケージで起動し直す（`ot-applied`）。それより前のバージョンの道具で当てたときや、起動し直しに失敗したときは、受け口が当てる前から動き続ける。検証する commit を当てる前から動く受け口は、その commit の `internal/otel/` の変更（落とす属性など）を持たない。`ot-listen` の下に受け口の起動の時刻と実体が出て、当てる前から動いていれば `note ot-listen` が出る。そのときの `ot-codex`・`ot-records` の落とした・残ったの判定は、`ok` も `FAIL` も前のコードの受け口の結果で、検証する commit の受けて書く処理は未確認になる。受け口の実体の commit（当てた記録の `previous` で、受け口の起動より前に当てた一番新しい commit）と検証する commit の間で `git log <受け口の commit>..<検証する commit> -- internal/otel/` が空なら、受けて書く処理は同じなので、判定はそのまま検証する commit の結果として書く。空でなければ未確認と書き、`FAIL` は前のコードの結果と書き分けて、受け口を起動し直す課題を `## Next` で Chief of Staff に頼む。受け口が当てた時刻より後に起動していても、それより前の記録は別の受け口が書いたので、同じく書き分ける（`note ot-listen` が出る）。
