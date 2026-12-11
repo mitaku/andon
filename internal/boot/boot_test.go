@@ -891,3 +891,93 @@ func TestHerdrCoreLinkKeepsAppCoreSwappedIn(t *testing.T) {
 		})
 	}
 }
+
+// 前の boot が繋ぎ直す途中（App の実ファイルを退けた直後）で落ちても、次の boot が App の実ファイルを失わない。
+func TestHerdrCoreLinkRecoversStranded(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		core     string // 次の boot が見る herdr-core: none か seed
+		stranded string // 退けた名前に残ったもの: app（0.1.30）か broken（--version が通らない）か link（symlink）
+		wantCore string // app（実ファイルが戻る）か copy か seed
+		wantLeft bool   // 退けた名前が残るか
+	}{
+		{"無い・App の実ファイルが残った", "none", "app", "app", false},
+		{"種への symlink・App の実ファイルが残った", "seed", "app", "copy", false},
+		{"種への symlink・読めない実ファイルが残った", "seed", "broken", "seed", true},
+		{"無い・symlink が残った", "none", "link", "seed", false},
+		{"戻したあと消す前に落ちた（同じ実ファイルが 2 つの名前）", "applink", "app", "app", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			seed := filepath.Join(f.root, "aqua", "pkgs", "herdr-core")
+			herdrCoreFake(t, seed, "0.1.17")
+			aqua := filepath.Join(f.root, "bin", "aqua")
+			put(t, aqua, "#!/bin/sh\necho "+seed+"\n")
+			if err := os.Chmod(aqua, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			e := f.env()
+			e.LookPath = func(n string) (string, error) {
+				if n == "aqua" {
+					return aqua, nil
+				}
+				return "", errors.New("無い")
+			}
+			bin := filepath.Join(f.home, ".local", "bin")
+			core := filepath.Join(bin, "herdr-core")
+			cp := dispatcher.HerdrCoreCopy(f.home)
+			mustMkdir(t, bin)
+			if c.core == "seed" {
+				if err := os.Symlink(seed, core); err != nil {
+					t.Fatal(err)
+				}
+			}
+			left := filepath.Join(bin, ".herdr-core.old.4242")
+			switch c.stranded {
+			case "app":
+				herdrCoreFake(t, left, "0.1.30")
+				if c.core == "applink" {
+					if err := os.Link(left, core); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case "broken":
+				herdrCoreFake(t, left, "")
+			case "link":
+				if err := os.Symlink(seed, left); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := linkHerdrCore(e); err != nil {
+				t.Fatal(err)
+			}
+			switch c.wantCore {
+			case "app":
+				st, err := os.Lstat(core)
+				if err != nil || !st.Mode().IsRegular() {
+					t.Fatalf("App の実ファイルが戻らない: %v %v", st, err)
+				}
+				if v, ok := dispatcher.HerdrCoreVersion(core); !ok || dispatcher.VersionString(v) != "0.1.30" {
+					t.Fatalf("戻ったものが違う: %v", v)
+				}
+				if v, ok := dispatcher.HerdrCoreVersion(cp); !ok || dispatcher.VersionString(v) != "0.1.30" {
+					t.Fatalf("戻した実ファイルを写さない: %v %v", v, ok)
+				}
+			case "copy":
+				if got, _ := os.Readlink(core); got != cp {
+					t.Fatalf("herdr-core → %q（写しへ繋がない）", got)
+				}
+				if v, ok := dispatcher.HerdrCoreVersion(cp); !ok || dispatcher.VersionString(v) != "0.1.30" {
+					t.Fatalf("残った実ファイルを写さない: %v %v", v, ok)
+				}
+			case "seed":
+				if got, _ := os.Readlink(core); got != seed {
+					t.Fatalf("herdr-core → %q（種へ繋がない）", got)
+				}
+			}
+			if _, err := os.Lstat(left); (err == nil) != c.wantLeft {
+				t.Fatalf("退けた名前が残るか: %v（want %v）", err == nil, c.wantLeft)
+			}
+		})
+	}
+}

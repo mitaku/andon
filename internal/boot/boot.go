@@ -715,6 +715,7 @@ func linkClaude(e Env) error {
 func linkHerdrCore(e Env) error {
 	bin := filepath.Join(e.Home, ".local", "bin")
 	core := filepath.Join(bin, "herdr-core")
+	recoverHerdrCore(e, core)
 	if st, err := os.Lstat(core); err != nil || st.Mode()&fs.ModeSymlink != 0 {
 		aqua, ok := e.has("aqua")
 		if !ok {
@@ -749,6 +750,39 @@ func linkHerdrCore(e Env) error {
 		return e.symlink("herdr-core", filepath.Join(bin, "hc"))
 	}
 	return nil
+}
+
+// recoverHerdrCore は、前の boot が繋ぎ直す途中で落ちて残した名前（.herdr-core.old.<pid>・.herdr-core.new.<pid>）を片付ける。
+// 退けた名前に実ファイルが残っていれば、App がその間に置いたもの。core が無ければ上書きしない link(2) で元へ戻し、
+// core が在れば写しの置き場へ写してから消す（写しが種より新しければ、このあと写しへ繋ぐ）。写せなければ消さずに残す。
+// symlink の残りは消す。
+func recoverHerdrCore(e Env, core string) {
+	olds, _ := filepath.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.old.*"))
+	news, _ := filepath.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.new.*"))
+	left := append(olds, news...)
+	for _, p := range left {
+		st, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		if !st.Mode().IsRegular() {
+			if st.Mode()&fs.ModeSymlink != 0 {
+				os.Remove(p) //nolint:errcheck // 前の回の symlink の残り。消せなくても次の回が消す
+			}
+			continue
+		}
+		if err := os.Link(p, core); err == nil {
+			os.Remove(p) //nolint:errcheck // 元へ戻した。退けた名前は要らない
+			e.logf("herdr-core: 前の boot が退けたまま落ちた %s を %s へ戻した", p, core)
+			continue
+		}
+		if _, err := dispatcher.KeepHerdrCoreFrom(e.Home, p); err != nil {
+			e.logf("herdr-core: 前の boot が退けたまま落ちた %s を写せないので残す: %v", p, err)
+			continue
+		}
+		os.Remove(p) //nolint:errcheck // 写しの置き場へ写した
+		e.logf("herdr-core: 前の boot が退けたまま落ちた %s を写しの置き場へ写した", p)
+	}
 }
 
 // herdrCoreStep は検査が差し替えを打つ口。"chosen" は繋ぐ先を決めて置き換えに入る直前、"moved" は前のものを退けた直後。

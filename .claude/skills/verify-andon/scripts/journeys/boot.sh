@@ -24,14 +24,14 @@ hfake() { # hfake <パス> <バージョン。broken なら --version が 1 で�
   chmod 755 "$1"
 }
 hbox=$(mktemp -d "${VERIFY_TMP:-${TMPDIR:-/tmp}}/bt-herdr-core.XXXXXX")
-# hboot <名前> <前の ~/.local/bin/herdr-core: seed か app か brokenapp か none> <写しのバージョン。- なら無い>: 一時の HOME で andon boot を打ち、繋ぎ先を出す
+# hboot <名前> <前の ~/.local/bin/herdr-core: seed か app か brokenapp か stranded（前の boot が退けたまま落ちた App の実ファイル）か none> <写しのバージョン。- なら無い>: 一時の HOME で andon boot を打ち、繋ぎ先を出す
 hboot() {
   local d=$hbox/$1 h=$hbox/$1/home
   mkdir -p "$h/.local/bin" "$d/path" "$d/ws" "$d/tools"
   hfake "$d/seed/herdr-core" 0.1.17
   printf '#!/bin/sh\necho %s\n' "$d/seed/herdr-core" >"$d/path/aqua" && chmod 755 "$d/path/aqua"
   ln -s "$pkg/bin/andon" "$d/path/andon"
-  case $2 in seed) ln -s "$d/seed/herdr-core" "$h/.local/bin/herdr-core" ;; app) hfake "$h/.local/bin/herdr-core" 0.1.30 ;; brokenapp) hfake "$h/.local/bin/herdr-core" broken ;; esac
+  case $2 in seed) ln -s "$d/seed/herdr-core" "$h/.local/bin/herdr-core" ;; app) hfake "$h/.local/bin/herdr-core" 0.1.30 ;; brokenapp) hfake "$h/.local/bin/herdr-core" broken ;; stranded) hfake "$h/.local/bin/.herdr-core.old.1" 0.1.30 ;; esac
   [ "$3" = - ] || hfake "$h/.local/state/andon/herdr-core/herdr-core" "$3"
   env -i PATH="$d/path:/usr/bin:/bin" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude" ANDON_TOOLS="$d/tools" ANDON_HOME="$pkg" \
     ANDON_WORKSPACE="$d/ws" ANDON_MANAGED_SETTINGS="$d/managed-settings.json" "$pkg/bin/andon" boot >"$d/out" 2>&1
@@ -59,6 +59,8 @@ if [ -x "$pkg/bin/andon" ]; then
   grep -q 'herdr-core を写せない' "$hbox/brokenapp/out" || fail "bt-herdr-core: --version が通らない App の実ファイルで、写せない理由を出さない"
   [ -f "$hbox/brokenapp/home/.local/bin/herdr-core" ] && [ ! -L "$hbox/brokenapp/home/.local/bin/herdr-core" ] || fail "bt-herdr-core: --version が通らない App の実ファイルを書き換えた"
   hboot app app -; hcheck app app
+  hboot stranded stranded -; hcheck stranded app
+  [ -e "$hbox/stranded/home/.local/bin/.herdr-core.old.1" ] && fail "bt-herdr-core: 前の boot が退けた名前が残った"
 else
   fail "bt-herdr-core: $pkg/bin/andon が無い"
 fi
@@ -84,7 +86,7 @@ elif [ -f "$hcore" ]; then
 else
   fail "bt-herdr-core: 今のセルの $hcore が無い"
 fi
-[ "$fails" = "$hfails" ] && ok "bt-herdr-core: 一時の HOME の 7 つの場合で boot が写しと種の新しいほうへ繋ぎ、App の実ファイルを写し、今のセルも同じ形"
+[ "$fails" = "$hfails" ] && ok "bt-herdr-core: 一時の HOME の 8 つの場合で boot が写しと種の新しいほうへ繋ぎ、App の実ファイルを写し、今のセルも同じ形"
 
 # bt-tray: ローカルの tray（andon tray serve）の控えの pid が、当てたパッケージの serve で、最後に当てた時刻より後に起動し、一覧の面が答える。
 # パッケージに tray が無ければ（Node かビルドした tray の無いイメージ）boot は起動しないので、note にして確かめない

@@ -77,7 +77,11 @@ func VersionString(v [3]int) string {
 // 一時のファイルに書き、--version が通ることを確かめてから名前を替える。App のファイルには触らない。
 // 写したら、写したもののバージョン（x.y.z）を返す。写さなかったら空。
 func KeepHerdrCore(home string) (string, error) {
-	src := HerdrCoreBin(home)
+	return KeepHerdrCoreFrom(home, HerdrCoreBin(home))
+}
+
+// KeepHerdrCoreFrom は src（App が置いた herdr-core か、boot が繋ぎ直す途中で退けて残ったもの）を写しの置き場へ写す。形は KeepHerdrCore と同じ。
+func KeepHerdrCoreFrom(home, src string) (string, error) {
 	f, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
