@@ -964,6 +964,9 @@ func nameOK(v string) bool {
 	return true
 }
 
+// reviewers は、課題 t の review か done の子の課題のうち、レビューに数えるもの（作成が dispatcher か Chief of Staff で、
+// profile が実装と別ブランドの *-review）を古い順に返す。2つ目の戻り値は、数えない子のうちレビュアーに見えるもの（profile が *-review）で、
+// 理由の文に名指す。担当の子の課題（profile が *-review でない）はどちらにも入れない。
 func (l *Ledger) reviewers(rows []Row, tasks []Issue, t Issue) ([]string, []string) {
 	cos := l.ChiefOfStaff()
 	creator := map[string]string{}
@@ -985,8 +988,8 @@ func (l *Ledger) reviewers(rows []Row, tasks []Issue, t Issue) ([]string, []stri
 		by := creator[c.Str("id")]
 		if (by == DispatcherBy || cos != "" && by == "terminal:"+cos) && strings.HasSuffix(p, "-review") && Brand(p) != brand {
 			picked = append(picked, c)
-		} else {
-			others = append(others, c.Str("id"))
+		} else if strings.HasSuffix(p, "-review") {
+			others = append(others, c.Str("id")) // レビュアーに見える子だけを名指す（担当の子の課題はレビューに見えないので名指さない）
 		}
 	}
 	sort.SliceStable(picked, func(i, j int) bool {

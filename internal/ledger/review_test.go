@@ -341,3 +341,35 @@ func TestCheckReviewWhileStacked(t *testing.T) {
 		})
 	}
 }
+
+// 親にレビューが無いとき、理由の文はレビュアーに見える子（profile が *-review）だけを数えないレビューとして名指し、担当の子の課題は名指さない。
+func TestCheckReviewReasonNamesOnlyReviewerChildren(t *testing.T) {
+	const head = "1111111111111111111111111111111111111111"
+	l := At(t.TempDir())
+	os.MkdirAll(l.Dir, 0o755)
+	os.WriteFile(filepath.Join(l.Dir, "config.yaml"), []byte("version: 3\nchief_of_staff: t5\n"), 0o644)
+	task := Issue{"id": "D-0001", "status": "doing", "profile": "claude"}
+	worker := func(status string) Issue {
+		return Issue{"id": "D-0002", "status": status, "profile": "claude-medium", "parent": "D-0001"}
+	}
+	rev := Issue{"id": "D-0001-r1", "status": "done", "profile": "codex-review", "parent": "D-0001"}
+	rows := []Row{{ID: "D-0002", By: "terminal:t5", Change: map[string]any{"add": "x"}},
+		{ID: "D-0001-r1", By: "terminal:t9", Change: map[string]any{"add": "x"}}}
+	for _, c := range []struct {
+		name  string
+		tasks []Issue
+		want  string
+	}{
+		{"担当の子が review", []Issue{task, worker("review")}, "レビューが無い（Chief of Staff にレビューを頼む）"},
+		{"担当の子が done", []Issue{task, worker("done")}, "レビューが無い（Chief of Staff にレビューを頼む）"},
+		{"担当の子と担当の端末が足したレビュアーの子", []Issue{task, worker("done"), rev},
+			"子課題 D-0001-r1 はレビューに数えない（作成が Chief of Staff・dispatcher でない、または profile が実装と別ブランドの *-review でない）。Chief of Staff に頼み直す"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := l.CheckReview(rows, c.tasks, task, head, "major", nil, nil)
+			if r.State != "missing" || r.Reason != c.want {
+				t.Errorf("state %q reason %q, want missing %q", r.State, r.Reason, c.want)
+			}
+		})
+	}
+}
