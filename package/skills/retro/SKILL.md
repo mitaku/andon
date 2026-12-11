@@ -126,11 +126,11 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
 - **前の決定の捨てた案を照らす。** 直しが担当かレビュアーか Chief of Staff の手順を足すときは、直しの課題にする前に、その決まりを決めた ADR と決定の記録を探す。直す先が skill の文でも、検査でも、command の守りでも、同じに照らす。直す先のパスと決まりの語を1行に1つずつ一時の置き場のファイル（`/tmp/retro-<自分の id>-words.txt`）に書き、直す先の repo の既定の branch の木で探す:
 
   ```
-  r="$(ghq root)/<直す先の repo>"; git -C "$r" fetch -q origin
-  git -C "$r" grep -l -F -f /tmp/retro-<自分の id>-words.txt origin/HEAD -- docs/adr docs/decisions
+  r="$(ghq root)/<直す先の repo>"
+  git -C "$r" fetch -q origin && git -C "$r" grep -l -F -f /tmp/retro-<自分の id>-words.txt origin/HEAD -- docs/adr docs/decisions
   ```
 
-  語のファイルが空のまま打たない（空なら grep は何も探さずに 1 で終わる）。当たった ADR の「捨てた案」と「やらないこと」を読む。直しが捨てた案の形か、やらないと決めた形なら、オーナーが前に決めたことを覆す直しなので、直しの課題にしない。そのパターンは `decision: drop` にして、`reason` に当たった ADR と番号を書く。報告の `## Next` に `to: person` で1行（どのパターンが、どの ADR のどの捨てた案に当たるか）書く。grep が 0 と 1 のほかで終わったら、照らせなかったと報告に書き、当たらなかったことにしない。
+  語のファイルが空のまま打たない（空なら grep は何も探さずに 1 で終わる）。fetch が 0 以外で終わったら、古い `origin/HEAD` には後から入った ADR が無いので、grep の結果を使わず、照らせなかったと報告に書く。当たった ADR の「捨てた案」と「やらないこと」を読む。直しが捨てた案の形か、やらないと決めた形なら、オーナーが前に決めたことを覆す直しなので、直しの課題にしない。そのパターンは `decision: drop` にして、`reason` に当たった ADR と番号を書く。報告の `## Next` に `to: person` で1行（どのパターンが、どの ADR のどの捨てた案に当たるか）書く。grep が 0 と 1 のほかで終わったら、照らせなかったと報告に書き、当たらなかったことにしない。
 - **担当 1 本の重さの数を比べる。** 毎回、集めた期間（collect の出力の `until` の日付〈UTC〉で終わる、collect に渡した `--days` の日数。既定 7）と、その直前の同じ日数の期間で、今ある `andon metrics show` を2回打つ:
 
   ```
@@ -138,7 +138,7 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
   andon metrics show --since <前の期間の初日> --until <前の期間の終わりの日> --json > /tmp/retro-<自分の id>-before.json
   ```
 
-  `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。探すのは、fetch した既定の branch の履歴（`git -C "$r" log origin/HEAD --since <今の期間の初日>`）である。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
+  `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。探すのは、fetch した既定の branch の、今の期間の中の履歴である（`git -C "$r" fetch -q origin && git -C "$r" log origin/HEAD --since '<今の期間の初日> 00:00:00 +0000' --until '<今の期間の終わりの日> 23:59:59 +0000'`。日付だけを渡すと git は時刻を今の時刻で補い、期間の端の commit を落とすか、期間の外の commit を拾う）。fetch が 0 以外で終わったら、元を探せなかったと報告に書く。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
 - 担当の工程に決まりを足す直しは、`risk` に、どの課題に毎回掛かるかと、1 課題に足す手数を書く。
 - **振り返り自身**（`package/skills/retro`・`internal/retro`）も直す先にできる。ほかの直す先と同じに5段で決め、`skill`・`text` なら `not_upstream` が要る（無いと command が断る）。
 - セルの設定・依頼書の切り方・プロファイルの選び方・委譲は直す先にしない（オーナーの持ち物）。気づいたら報告の `## Next` に `to: person` で1行。
