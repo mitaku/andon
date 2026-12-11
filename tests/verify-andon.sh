@@ -82,6 +82,9 @@ journeys=$(find "$skill/scripts/journeys" -maxdepth 1 -name '*.sh' -printf '%f\n
 ok "verify-andon: 目次の表・features/*.md・scripts/journeys/*.sh が1対1（$(wc -w <<<"$files") 機能）"
 
 # 3. 節の形
+# 消した行と節（ADR-0080 決めたこと 5・6）: 箇条の「見るファイル:」「照らす条件」と、深さに依らない見出し
+old_line='^[[:space:]]*[-*][[:space:]]+(\*\*)?(見るファイル|照らす条件)'
+old_head='^#+[[:space:]]*(変えたら動かすパス|地図が覆わないもの|変更ごとの名指し|照らす条件の表)'
 want='細かい機能
 辿り着き方（利用者から）
 動かし方
@@ -123,12 +126,12 @@ for name in $files; do
     /^  - 手で読む: / { h = $0; sub(/^  - 手で読む: /, "", h) }
     END { flush() }')
   # 差分から機能を引く仕組みの行は戻さない（ADR-0080 決めたこと 5・6）
-  old=$(grep -nE '^ *- (見るファイル:|照らす条件)' "$f" || true)
-  if [ -n "$old" ]; then fail "$f に「見るファイル:」か「照らす条件」で始まる行がある（ADR-0080 決めたこと 5・6 で消した）: $(sed -n 1p <<<"$old")"; fi
+  # 字下げ（空白・タブ）と箇条の印（- と *）と太字の書き方に依らず、見出しは深さに依らずに見る
+  old=$(grep -nE "$old_line|$old_head" "$f" || true)
+  if [ -n "$old" ]; then fail "$f に「見るファイル:」か「照らす条件」で始まる行か、消した節の見出しがある（ADR-0080 決めたこと 5・6 で消した）: $(sed -n 1p <<<"$old")"; fi
 done
-for h in '地図が覆わないもの' '変更ごとの名指し' '照らす条件の表'; do
-  if grep -qxF "## $h" "$idx"; then fail "目次に「## $h」の節がある（ADR-0080 決めたこと 5・6 で消した）"; fi
-done
+old=$(grep -nE "$old_line|$old_head" "$idx" || true)
+if [ -n "$old" ]; then fail "目次に消した節の見出しか「見るファイル:」「照らす条件」で始まる行がある（ADR-0080 決めたこと 5・6 で消した）: $(sed -n 1p <<<"$old")"; fi
 ok "verify-andon: 機能のファイルは5つの節をこの順に持ち、地図に差分から機能を引く仕組みの行と節が無い"
 
 # 4. 手順が名指す command の実在
@@ -202,17 +205,33 @@ if [ "$self" = true ]; then
   [ "$(grep -cE '^  - (見るファイル:|照らす条件)' "$b2/features/hold.md")" = 2 ] || die "2つ目の写しの hold.md に消した行を入れられない（細かい機能の行が無い）"
   rc=0; out=$(bash "$root/tests/verify-andon.sh" --skill "$b2" 2>&1) || rc=$?
   [ "$rc" = 1 ] || die "消した行と節を戻した写しで、終了コードが 1 でない（$rc）: $out"
-  for want in "FAIL verify-andon: $b2/features/hold.md に「見るファイル:」か「照らす条件」で始まる行がある" \
-    'FAIL verify-andon: 目次に「## 地図が覆わないもの」の節がある'; do
+  for want in "FAIL verify-andon: $b2/features/hold.md に「見るファイル:」か「照らす条件」で始まる行か、消した節の見出しがある" \
+    'FAIL verify-andon: 目次に消した節の見出しか「見るファイル:」「照らす条件」で始まる行がある'; do
     grep -qF -- "$want" <<<"$out" || die "消した行と節を戻した写しで「$want」の行が出ない: $out"
   done
-  # 照らす条件の行だけを戻した写しも落ちる（見るファイルの行だけを見ていないこと）
-  b3=$tmp/broken3
-  cp -r "$skill" "$b3" && sed -i '/^- `hd-unhold` /a\  - 照らす条件 1: `internal/issue/hold.go` の `unhold`' "$b3/features/hold.md" || die "3つ目の写しが作れない"
-  rc=0; out=$(bash "$root/tests/verify-andon.sh" --skill "$b3" 2>&1) || rc=$?
-  [ "$rc" = 1 ] && grep -qF -- "$b3/features/hold.md に「見るファイル:」か「照らす条件」で始まる行がある" <<<"$out" \
-    || die "照らす条件の行だけを戻した写しで落ちない（$rc）: $out"
-  ok "verify-andon: 「見るファイル:」「照らす条件」の行と「地図が覆わないもの」の節を戻した写しは、それぞれの FAIL の行を出して 1 で落ちる"
+  # 1つの書き方だけを戻した写しも、それぞれ落ちる（片方の語・字下げ・箇条の印・太字・見出しの深さと語の続きに依らない）。
+  # 欄は <ファイル>|<足す行>（\t はタブ）
+  n3=0
+  while IFS='|' read -r vf vl; do
+    n3=$((n3 + 1)); b3=$tmp/broken3-$n3
+    cp -r "$skill" "$b3" && printf "\n$vl\n" >>"$b3/features/$vf" || die "写し $n3 が作れない"
+    rc=0; out=$(bash "$root/tests/verify-andon.sh" --skill "$b3" 2>&1) || rc=$?
+    if [ "$vf" = README.md ]; then want='目次に消した節の見出しか'; else want="$b3/features/$vf に「見るファイル:」か「照らす条件」"; fi
+    [ "$rc" = 1 ] && grep -qF -- "$want" <<<"$out" || die "写し $n3（$vf に「$vl」）で落ちない（$rc）: $out"
+  done <<'V'
+hold.md|  - 見るファイル: `internal/issue/hold.go`
+hold.md|  - 照らす条件 1: `internal/issue/hold.go` の `unhold`
+hold.md|\t- 見るファイル: `internal/issue/hold.go`
+hold.md|  * 見るファイル: `internal/issue/hold.go`
+hold.md|  - **照らす条件 1**: `internal/issue/hold.go`
+hold.md|### 変えたら動かすパス
+README.md|## 地図が覆わないもの（mod）
+README.md|### 変更ごとの名指し
+README.md|## 照らす条件の表
+README.md|- 見るファイル: `internal/issue/hold.go`
+V
+  [ "$n3" = 10 ] || die "1つの書き方だけを戻した写しが $n3 本しか読めない"
+  ok "verify-andon: 「見るファイル:」「照らす条件」の行と消した節を戻した写しは、書き方に依らず、それぞれの FAIL の行を出して 1 で落ちる（$n3 本）"
 fi
 
 finish
