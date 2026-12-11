@@ -549,6 +549,17 @@ rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run" --changed HEA
 grep -qF 'verify-andon.sh は地図の形だけ' "$vo/out" && die "run --changed: 地図の側が混ざるのに地図の形だけの行を出す: $(cat "$vo/out")"
 rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run"
 [ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run（全部）: 外から渡った値で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
+# ASCII の外の字を含む地図の側のパス（git が引用符で包む形）も地図の側に数える。commit した変更と未追跡のファイルの両方で見る
+gv0() { git -C "$v" -c user.name=t -c user.email=t@example.com "$@"; }
+gv0 checkout -q -- tests/verify-andon.sh
+echo '# x' >"$v/tests/lib/日.sh"
+rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: 未追跡の tests/lib/日.sh を地図の側と読まずに地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
+gv0 add tests/lib/日.sh && gv0 commit -qm lib
+rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
+[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: commit した tests/lib/日.sh を地図の側と読まずに地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
+gv0 reset -q --hard HEAD~1
+echo '# x' >>"$v/tests/verify-andon.sh"
 # 判定は verify-andon.sh が比べる base（ANDON_VERIFY_BASE か origin/main との分かれ目）からの変えたもので決める。
 # <base> を狭めて渡しても（枝で地図の側を commit したあと、文書だけを直して --changed HEAD）、深い段を飛ばさない
 gv() { git -C "$v" -c user.name=t -c user.email=t@example.com "$@"; }
