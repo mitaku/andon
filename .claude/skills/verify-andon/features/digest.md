@@ -42,6 +42,8 @@
   - 見るファイル: `internal/digest/send.go`
 - `dg-slack` 送り先の Slack のチャンネルに、`digest.html` と `message.txt` の文が届く。見る道: オーナーが見る。
   - 見るファイル: `internal/digest/slack.go`
+- `dg-page-title` tray の一覧の面で報告を開くと、ページの title（ブラウザのタブの名前と、ページを保存したときのファイル名）がその報告のタイトルになり、帯の戻る口で一覧へ戻ると「tray」に戻る。ローカルの tray と Cloudflare の tray の両方で同じ。見る道: オーナーが見る。
+  - 見るファイル: `tray/web/src/pages/report.tsx`
 
 ## 辿り着き方（利用者から）
 
@@ -69,6 +71,7 @@
 - **Cloudflare の tray を選ぶ。** `dg-tray-remote` の行に、`tray` を書いたあとの `andon tray status` と `andon file publish` の出力、owner でない commit のあとの `andon tray status` の出力が出る。`ok   dg-tray-remote` が見えれば、当てたパッケージが `project.json` の `tray` を owner の commit のときだけ読む。Cloudflare へは送らない（鍵を置かず、ホスト名は引けない `.invalid`）。
 - **確かめを断る。** `dg-check-refuse` の行に「送り先の設定が無いので何も送らない」が出る。`ok   dg-check-refuse` が見えれば動いた。
 - **Slack を見る（`dg-slack`）。** オーナーが送り先を書いたプロジェクトで、次のダイジェストのあとにチャンネルを見る。報告の `acceptance[]` に `manual` と書き、見る場所（チャンネルとダイジェストの課題）を `evidence` に書く。
+- **ページの title を見る（`dg-page-title`）。** 当てたあと、オーナーがローカルの tray の一覧の面を開き、タイトルの分かっている報告（`andon file publish --title` で出したものなど）を開いて、ブラウザのタブの名前がそのタイトルであることを見る。帯の「← 一覧」で戻り、タブの名前が「tray」に戻ることも見る。無い報告の URL（一覧の面の `/r/0`）を開くと「開けない」が出て、タブの名前が「tray」のままであることも見る。Cloudflare の tray は、オーナーが `tray/` を含むバージョンをデプロイしたあとに同じに見る。デプロイの前は Cloudflare の側を未確認と書く。報告が開けず「開けない」と出たときと、タブの名前が「tray」のままのときは、動いたと読まず、開いた報告と見えた名前を書く。報告の `acceptance[]` に `manual` と書き、見る場所（ローカルか Cloudflare の tray と、開いた報告のタイトル）と、見えたタブの名前を `evidence` に書く。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **当てる前にブランチの tray で回す（`dg-tray`・`dg-tray-old`・`dg-tray-remote`）。** `tray/` か tray の道を変えた担当が、PR を出す前に自分のブランチの tray で3つの細かい機能を回す手順。当てたあとの検証の課題の証拠にはしない（検証の課題は当てた本物を動かす）。変更を commit してから、下の囲みを worktree の中で丸ごと打つ。囲みは `set -euo pipefail` のサブシェルで、途中の command が失敗するとそこで止まり、`drive.sh` を打たずに 0 でない終了コードで終わる。4行目と5行目で、HEAD の `tray/` を一時の置き場に展開し、`image/Dockerfile` の段 tray と同じ順で組む。worktree の中では組まないので、前に組んだ `dist` や commit していない変更は混ざらない。6行目と7行目で、`/opt/andon` の項目を symlink で並べ、`tray` だけを組んだ tray（`dist`・`migrations`・`scripts`・`public`・`package.json`・`bun.lock`・`node_modules`）にした置き場を作る。8行目でブランチの andon を build する。9行目で、その置き場を `VERIFY_PACKAGE` に、ブランチの andon を `PATH` の先頭に置いて `drive.sh` を打つ。`<検証する commit>` はブランチの HEAD、`<名指した細かい機能>` は `dg-tray` にする。道は `VERIFY_PACKAGE` の置き場の `tray/scripts/serve.mjs` を `andon tray serve` で起動する（`ANDON_HOME` をその置き場に向ける）ので、動くのはブランチの tray である。一時の置き場は終わると消える。
   動いた証拠は4つで、全部が揃ったときだけ動いたと書く。囲みの終了コードが 0 であること、`drive.sh` の頭の `andon:` の行が一時の置き場の `bin/andon` を指すこと、`ok   dg-tray` が2行・`ok   dg-tray-old` が2行・`ok   dg-tray-remote` が1行見えること（ok の行の数は、上の「tray へ送る」「出し直す」「ダウンロード名の拡張子を見る」「Cloudflare の tray を選ぶ」の合計）、最後に `結果 dg-tray ok（名指し）` が出ることである。`andon:` の行が `/usr/local/bin/andon` を指すなら、ブランチの andon でなくセルの andon で動いたので、動いたと書かない。囲みが `drive.sh` の出力の前に止まったら、止まる直前の command の出力（`bun run build` か `go build` の誤り）を読み、直して commit してから打ち直す。
@@ -105,12 +108,14 @@ PATH="$p/bin:$PATH" VERIFY_PACKAGE="$p/pkg" bash .claude/skills/verify-andon/scr
 - `tray/src/lib/view-face.ts`
 - `tray/src/lib/formats.ts`
 - `tray/migrations/0002_file.sql`
+- `tray/web/src/pages/report.tsx`
 
 ## 既に見ている検査
 
 - `go test ./internal/digest/` の `TestCollectTooDeepIsUnreadable`（深い `issue.yaml`・`questions.yaml` を飛ばした記録に出す）
 - `tests/andon-digest.sh`（collect・build・send で files/ に HTML ができること、送り先の設定が無ければ送らないこと）
 - `go test ./internal/digest/`（送る中身と順は `slack_test.go` が偽のサーバで見る）
+- `tray/browser/screens.spec.ts`（ローカルの tray で報告を開くと title が報告のタイトルになり、一覧へ戻ると「tray」に戻ること。CI の job `tray` が回す）
 
 ## 落とし穴
 

@@ -38,11 +38,14 @@ test("一覧はセルとプロジェクトでまとめて新しい順に並べ�
   await page.getByRole("option", { name: "cell-a / proj-b" }).click();
   await expect(page.locator("section h2")).toHaveText(["cell-a / proj-b"]);
 
-  // 開いて、帯の戻る口で戻る。開いた報告は未読から消える
+  // 開いて、帯の戻る口で戻る。開いた報告は未読から消える。開いている間のページの title は報告のタイトルで、戻ると一覧の title
+  await expect(page).toHaveTitle("tray");
   await page.getByRole("link", { name: /b1/ }).click();
   await expect(page.frameLocator("iframe").locator("p")).toHaveText("b1");
+  await expect(page).toHaveTitle("b1");
   await page.getByRole("link", { name: /一覧/ }).click();
   await expect(page).toHaveURL(`${tray.list_origin}/`);
+  await expect(page).toHaveTitle("tray");
   await expect(page.locator("section h2")).toHaveText(["cell-a / proj-a"]);
 
   // 30日には既読で残り、未読の印が無い。30日から開いたときは、戻る口が30日へ戻る
@@ -58,6 +61,11 @@ test("一覧はセルとプロジェクトでまとめて新しい順に並べ�
   // 古い報告は、最後に上がってから30日を過ぎた報告だけ（ここでは無い）
   await page.getByRole("link", { name: "古い報告", exact: true }).click();
   await expect(page.getByText("古い報告は無い。")).toBeVisible();
+
+  // 開けない報告では、ページの title を変えない
+  await page.goto(`${tray.list_origin}/r/0`);
+  await expect(page.getByText(/開けない/)).toBeVisible();
+  await expect(page).toHaveTitle("tray");
 });
 
 test("セルの画面で鍵を1度だけ見せ、失効と作り直しができ、直近7日の枚数を出す", async ({ page }) => {
