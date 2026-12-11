@@ -68,6 +68,45 @@ oget=$(grep -c '^hc get td --json' "$tmp/hc.calls")
   && ok "dt-arm: --once の回と、ラベルが role=dispatcher でない端末の回は、合図を書かない" \
   || fail "dt-arm: 出さない回に合図を書いたか、端末のラベルを読んでいない（--once ${once:-読めない} 件・別の役 ${other:-読めない} 件・hc get td $oget 回）"
 
+# 出さない回（続き）: 鍵が無い・hc の端末の外は、端末のラベルも読まない。読む口が無いので、起動して 2 秒たっても合図が無いことを見る
+quiet() {
+  local what=$1; shift
+  : >"$tmp/hc.calls"; rm -f "$tmp/tty.log" "$tmp/pid"
+  echo "-- $what"
+  env "$@" DT_ANDON="$andon" DT_PID="$tmp/pid" \
+    script -qfec 'echo $$ >"$DT_PID"; exec "$DT_ANDON" dispatcher run' "$tmp/tty.log" </dev/null >/dev/null 2>&1 &
+  local sp=$!
+  sleep 2
+  [ -s "$tmp/pid" ] && kill "$(cat "$tmp/pid")" 2>/dev/null
+  wait "$sp" 2>/dev/null
+  echo "  端末に書いた合図 $(grep -c $'\x1b]7577;' "$tmp/tty.log" 2>/dev/null) 件・hc get td $(grep -c '^hc get td' "$tmp/hc.calls") 回"
+}
+echo '{"state":"live","labels":{"role":"dispatcher"}}' >"$tmp/hc/td.json"
+quiet "dt-arm: 鍵の無い端末（herdr-core が古い）" HC_TERMINAL_ID=td OSC7577_TOKEN=
+nokey=$(grep -c $'\x1b]7577;' "$tmp/tty.log" 2>/dev/null); nokeyget=$(grep -c '^hc get td' "$tmp/hc.calls")
+quiet "dt-arm: hc の端末の外" HC_TERMINAL_ID= OSC7577_TOKEN="$key"
+noterm=$(grep -c $'\x1b]7577;' "$tmp/tty.log" 2>/dev/null); notermget=$(grep -c '^hc get td' "$tmp/hc.calls")
+[ "${nokey:-x}" = 0 ] && [ "$nokeyget" = 0 ] && [ "${noterm:-x}" = 0 ] && [ "$notermget" = 0 ] \
+  && ok "dt-arm: 鍵の無い端末と hc の端末の外では、ラベルも読まず合図も書かない" \
+  || fail "dt-arm: 鍵の無い端末か hc の端末の外で、合図を書いたかラベルを読んだ（鍵 ${nokey:-読めない} 件・${nokeyget} 回、外 ${noterm:-読めない} 件・${notermget} 回）"
+# 書けない回: herdr-core が受け取らない長さの合図（セルの repo のパスが 9000 字で、作業フォルダの欄が 8192 バイトを超える）と、
+# 端末の無い起動（pty の外）。どちらも合図を書かず、stderr に理由を1行出して見回りを続ける。
+# --project は葉がプロジェクトの在るかを先に確かめるので、長い値では Main に届かない。セルの repo のパスは確かめない
+long=/$(printf 'a%.0s' $(seq 1 9000))
+ANDON_WORKSPACE=$long arm "dt-arm: セルの repo のパスが 9000 字（列が 8192 バイトを超える）" dispatcher "$key"
+toolong=$(grep -c $'\x1b]7577;' "$tmp/tty.log" 2>/dev/null)
+grep -q '再開の合図を出せなかった.*上限' "$tmp/tty.log" && tlline=1 || tlline=0
+: >"$tmp/hc.calls"
+HC_TERMINAL_ID=td OSC7577_TOKEN=$key setsid "$andon" dispatcher run >"$tmp/nopty.out" 2>&1 </dev/null &
+np=$!
+for i in $(seq 1 50); do grep -q '^hc get td' "$tmp/hc.calls" && { sleep 1; break; }; sleep 0.1; done
+kill "$np" 2>/dev/null; wait "$np" 2>/dev/null
+echo "-- dt-arm: 端末の無い起動（setsid・出力はファイル）"
+sed 's/^/  | /' "$tmp/nopty.out"
+[ "${toolong:-x}" = 0 ] && [ "$tlline" = 1 ] && ! grep -q $'\x1b]7577;' "$tmp/nopty.out" && grep -q '再開の合図を出せなかった.*端末が無い' "$tmp/nopty.out" \
+  && ok "dt-arm: 長すぎる合図と端末の無い起動では、合図を書かず、出せなかった理由を1行出す" \
+  || fail "dt-arm: 書けない回に合図を書いたか、理由の行が無い（長い合図 ${toolong:-読めない} 件・理由 $tlline）"
+
 # dt-resume-wait: 担当の Stop フックは、dispatcher の端末の前に再開の途中のもの（名前もシェルの引数つきのシェル・再開の helper）が
 # 出ていれば、始まって 30 秒を過ぎるまで片付けない。過ぎていれば片付けて起動し直す。引数の無いシェルはすぐ片付ける。
 # 始まった時刻が読めない（無い pid）ときと、シェルを直に指す shebang の台本（名前は台本の名前）は触らない
