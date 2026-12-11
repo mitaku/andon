@@ -14,10 +14,47 @@ echo "-- bt-ran: dispatcher の端末の起動 $( [ "$ms" -gt 0 ] && date -u -d 
   || fail "bt-ran: dispatcher が当てる前から動いている（apply-main.sh の boot の打ち直しが通っていない）"
 
 # bt-herdr-core: App が置いた herdr-core（実ファイル）は、boot と dispatcher の見回りが volume の写しの置き場へ写す。
-# symlink なら boot が繋いだもので、写しと種（aqua の herdr-core）のうち --version が新しいほうを指す（同じ・無い・読めなければ種）。今の状態を読む
+# symlink か無いなら boot が、写しと種（aqua の herdr-core）のうち --version が新しいほうへ繋ぐ（同じ・無い・読めなければ種）。写しは消さない。
+# 前半は、当てたパッケージの andon boot を一時の HOME で打って入力を作る（偽の種・偽の写し・偽の App の実ファイル。本物の HOME に触らない）。後半は今のセルの状態を読む
+hfails=$fails
+hver() { [ -f "$1" ] && [ -x "$1" ] || return 1; local o; o=$("$1" --version 2>/dev/null) || return 1; [[ "$o" =~ ([0123456789]+\.[0123456789]+\.[0123456789]+) ]] || return 1; echo "${BASH_REMATCH[1]}"; }
+hfake() { mkdir -p "$(dirname "$1")" && printf '#!/bin/sh\necho "hc %s"\n' "$2" >"$1" && chmod 755 "$1"; }
+hbox=$(mktemp -d "${VERIFY_TMP:-${TMPDIR:-/tmp}}/bt-herdr-core.XXXXXX")
+# hboot <名前> <前の ~/.local/bin/herdr-core: seed か app か none> <写しのバージョン。- なら無い>: 一時の HOME で andon boot を打ち、繋ぎ先を出す
+hboot() {
+  local d=$hbox/$1 h=$hbox/$1/home
+  mkdir -p "$h/.local/bin" "$d/path" "$d/ws" "$d/tools"
+  hfake "$d/seed/herdr-core" 0.1.17
+  printf '#!/bin/sh\necho %s\n' "$d/seed/herdr-core" >"$d/path/aqua" && chmod 755 "$d/path/aqua"
+  ln -s "$pkg/bin/andon" "$d/path/andon"
+  case $2 in seed) ln -s "$d/seed/herdr-core" "$h/.local/bin/herdr-core" ;; app) hfake "$h/.local/bin/herdr-core" 0.1.30 ;; esac
+  [ "$3" = - ] || hfake "$h/.local/state/andon/herdr-core/herdr-core" "$3"
+  env -i PATH="$d/path:/usr/bin:/bin" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude" ANDON_TOOLS="$d/tools" ANDON_HOME="$pkg" \
+    ANDON_WORKSPACE="$d/ws" ANDON_MANAGED_SETTINGS="$d/managed-settings.json" "$pkg/bin/andon" boot >"$d/out" 2>&1
+  echo "  | $1: 終了コード $?・$(grep -m1 -o 'herdr-core: 写し[^"]*' "$d/out" || echo 'どちらへ繋いだかの行が無い')"
+}
+hcheck() { # hcheck <名前> <want: copy か seed か app>
+  local h=$hbox/$1/home core cp
+  core=$h/.local/bin/herdr-core cp=$h/.local/state/andon/herdr-core/herdr-core
+  case $2 in
+    copy) [ "$(readlink "$core")" = "$cp" ] && [ "$(hver "$cp")" ] || fail "bt-herdr-core: $1 で写しへ繋がない（$(readlink "$core" || echo 実ファイルか無い)）" ;;
+    seed) [ "$(readlink "$core")" = "$hbox/$1/seed/herdr-core" ] || fail "bt-herdr-core: $1 で種へ繋がない（$(readlink "$core" || echo 実ファイルか無い)）" ;;
+    app) [ -f "$core" ] && [ ! -L "$core" ] && cmp -s "$core" "$cp" || fail "bt-herdr-core: $1 で App の実ファイルを残して写しへ同じ中身を置かない" ;;
+  esac
+}
+if [ -x "$pkg/bin/andon" ]; then
+  echo "-- bt-herdr-core: 一時の HOME で $pkg/bin/andon boot を打つ（種 0.1.17）"
+  hboot newer seed 0.1.23; hcheck newer copy
+  hboot older seed 0.1.9; hcheck older seed
+  [ "$(hver "$hbox/older/home/.local/state/andon/herdr-core/herdr-core")" = 0.1.9 ] || fail "bt-herdr-core: 種へ繋ぐときに写しを消した"
+  hboot none none -; hcheck none seed
+  hboot app app -; hcheck app app
+else
+  fail "bt-herdr-core: $pkg/bin/andon が無い"
+fi
+rm -rf "$hbox"
 hcore=$HOME/.local/bin/herdr-core
 hcopy=$HOME/.local/state/andon/herdr-core/herdr-core
-hver() { [ -f "$1" ] && [ -x "$1" ] || return 1; local o; o=$("$1" --version 2>/dev/null) || return 1; [[ "$o" =~ ([0123456789]+\.[0123456789]+\.[0123456789]+) ]] || return 1; echo "${BASH_REMATCH[1]}"; }
 cv=$(hver "$hcopy") || cv=
 if [ -L "$hcore" ]; then
   htarget=$(readlink "$hcore")
@@ -25,18 +62,19 @@ if [ -L "$hcore" ]; then
   sv=$(hver "$hseed") || sv=
   hwant=$hseed
   if [ -n "$cv" ] && [ -n "$sv" ] && [ "$cv" != "$sv" ] && [ "$(printf '%s\n' "$sv" "$cv" | sort -V | tail -n1)" = "$cv" ]; then hwant=$hcopy; fi
-  echo "-- bt-herdr-core: symlink → $htarget・写し ${cv:-無いか読めない}・種 ${sv:-読めない}（$hseed）"
-  if [ -n "$hseed" ] && [ "$htarget" = "$hwant" ]; then ok "bt-herdr-core: herdr-core は写しと種のうち新しいほう（$hwant）を指す"
-  else fail "bt-herdr-core: herdr-core が $htarget を指す。写しと種の新しいほう（${hwant:-種が引けない}）でない"; fi
+  echo "-- bt-herdr-core: 今のセルは symlink → $htarget・写し ${cv:-無いか読めない}・種 ${sv:-読めない}（$hseed）"
+  [ -n "$hseed" ] && [ "$htarget" = "$hwant" ] || fail "bt-herdr-core: 今のセルの herdr-core が $htarget を指す。写しと種の新しいほう（${hwant:-種が引けない}）でない"
 elif [ -f "$hcore" ]; then
   hage=$(($(date +%s) - $(stat -c %Y "$hcore" 2>/dev/null || echo 0)))
-  echo "-- bt-herdr-core: App が置いた実ファイル（$(hver "$hcore" || echo 読めない)・$hage 秒前に置いた）・写し ${cv:-無いか読めない}"
-  if cmp -s "$hcore" "$hcopy"; then ok "bt-herdr-core: App が置いた herdr-core と同じ中身の写しが $hcopy にある"
-  elif [ "$hage" -lt 120 ]; then echo "note bt-herdr-core: App が 2 分以内に置いたので、見回りがまだ写していないことがある。1 分おいて打ち直す"
-  else fail "bt-herdr-core: App が置いた herdr-core の写しが $hcopy に無いか、中身が違う"; fi
+  echo "-- bt-herdr-core: 今のセルは App が置いた実ファイル（$(hver "$hcore" || echo 読めない)・$hage 秒前に置いた）・写し ${cv:-無いか読めない}"
+  if ! cmp -s "$hcore" "$hcopy"; then
+    if [ "$hage" -lt 120 ]; then echo "note bt-herdr-core: App が 2 分以内に置いたので、見回りがまだ写していないことがある。1 分おいて打ち直す"
+    else fail "bt-herdr-core: 今のセルの App が置いた herdr-core の写しが $hcopy に無いか、中身が違う"; fi
+  fi
 else
-  fail "bt-herdr-core: $hcore が無い"
+  fail "bt-herdr-core: 今のセルの $hcore が無い"
 fi
+[ "$fails" = "$hfails" ] && ok "bt-herdr-core: 一時の HOME の 4 つの場合で boot が写しと種の新しいほうへ繋ぎ、App の実ファイルを写し、今のセルも同じ形"
 
 # bt-tray: ローカルの tray（andon tray serve）の控えの pid が、当てたパッケージの serve で、最後に当てた時刻より後に起動し、一覧の面が答える。
 # パッケージに tray が無ければ（Node かビルドした tray の無いイメージ）boot は起動しないので、note にして確かめない

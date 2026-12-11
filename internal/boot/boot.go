@@ -734,7 +734,7 @@ func linkHerdrCore(e Env) error {
 			line += "。動いている herdr-core は、次に起動し直すまで前のバージョン（" + prev + "）のまま"
 		}
 		e.logf("%s", line)
-		if err := e.symlink(target, core); err != nil {
+		if err := replaceHerdrCoreLink(e, core, target); err != nil {
 			return err
 		}
 	} else if st.Mode().IsRegular() {
@@ -748,6 +748,77 @@ func linkHerdrCore(e Env) error {
 	if _, err := os.Stat(filepath.Join(bin, "hc")); err != nil {
 		return e.symlink("herdr-core", filepath.Join(bin, "hc"))
 	}
+	return nil
+}
+
+// herdrCoreStep は検査が差し替えを打つ口。"chosen" は繋ぐ先を決めて置き換えに入る直前、"moved" は前のものを退けた直後。
+var herdrCoreStep = func(string) {}
+
+// replaceHerdrCoreLink は core を target への symlink に置き換える。Lstat で symlink か無いと見てから置き換えるまでに、
+// App の Update HC が実ファイルを置くことがある。確かめ直しでは間が残るので、前のものを自分の名前へ rename で退けて持ち、
+// 持ったものが symlink（か無い）なときだけ、新しい symlink を link(2) で置く（置き場に何か在れば EEXIST で断られ、上書きしない）。
+// 退けたものが実ファイルなら、link(2) で元の名前へ戻して繋がない（その間に App がまた置いていれば、そちらを残す）。
+func replaceHerdrCoreLink(e Env, core, target string) error {
+	if cur, err := os.Readlink(core); err == nil && cur == target {
+		return nil
+	}
+	herdrCoreStep("chosen")
+	dir := filepath.Dir(core)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	pid := strconv.Itoa(os.Getpid())
+	old := filepath.Join(dir, ".herdr-core.old."+pid)
+	os.Remove(old) //nolint:errcheck // 前に落ちた回の残り。無ければ何もしない
+	moved := false
+	if err := os.Rename(core, old); err == nil {
+		moved = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	herdrCoreStep("moved")
+	if moved {
+		st, err := os.Lstat(old)
+		if err != nil {
+			return err
+		}
+		if st.Mode()&fs.ModeSymlink == 0 {
+			// 退ける前に App が置いたもの。元へ戻し、繋がない
+			if st.IsDir() {
+				err = os.Rename(old, core)
+			} else if err = os.Link(old, core); err == nil || errors.Is(err, fs.ErrExist) {
+				err = os.Remove(old)
+			}
+			if err != nil {
+				return fmt.Errorf("退けた %s を戻せない（%s に在る）: %w", core, old, err)
+			}
+			e.logf("herdr-core: 繋ぎ直す間に App が %s を置いたので、繋がずに残す", core)
+			return nil
+		}
+	}
+	tmp := filepath.Join(dir, ".herdr-core.new."+pid)
+	os.Remove(tmp) //nolint:errcheck // 前に落ちた回の残り
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	defer os.Remove(tmp) //nolint:errcheck // 置いたあとの片付け
+	if err := os.Link(tmp, core); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			if moved {
+				os.Remove(old) //nolint:errcheck // 前の symlink は要らない
+			}
+			e.logf("herdr-core: 繋ぎ直す間に App が %s を置いたので、繋がずに残す", core)
+			return nil
+		}
+		if moved && os.Link(old, core) == nil {
+			os.Remove(old) //nolint:errcheck // 置けなかったので前の symlink を戻した（上書きしない link(2)）。戻せなくても次の boot が繋ぐ
+		}
+		return err
+	}
+	if moved {
+		os.Remove(old) //nolint:errcheck // 前の symlink の片付け
+	}
+	e.logf("リンク: %s → %s", core, target)
 	return nil
 }
 

@@ -75,7 +75,7 @@ func VersionString(v [3]int) string {
 // 無い・symlink・実ファイルでないなら何もしない。写しと大きさも更新の時刻も同じなら写さない。
 // 開いた fd の中身を写すので、確かめてから読むまでに symlink へ差し替えられても、確かめたものだけを写す。
 // 一時のファイルに書き、--version が通ることを確かめてから名前を替える。App のファイルには触らない。
-// 写したら、写した版（x.y.z）を返す。写さなかったら空。
+// 写したら、写したもののバージョン（x.y.z）を返す。写さなかったら空。
 func KeepHerdrCore(home string) (string, error) {
 	src := HerdrCoreBin(home)
 	f, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

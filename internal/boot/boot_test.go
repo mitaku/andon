@@ -818,3 +818,76 @@ func TestHerdrCoreLinkKeepsAppCore(t *testing.T) {
 		t.Fatal("App のファイルを symlink にした")
 	}
 }
+
+// boot が symlink か無いと見てから繋ぎ直すまでに、App の Update HC が実ファイルを置いても、それを消さない。
+// 差し替えは、置き換えに入る直前（chosen）と前のものを退けた直後（moved）の両方で打つ。前が symlink の場合と無い場合。
+func TestHerdrCoreLinkKeepsAppCoreSwappedIn(t *testing.T) {
+	for _, c := range []struct {
+		name, stage string
+		before      bool // 前に種への symlink があるか（無ければ無い）
+	}{
+		{"symlink・置き換えの直前", "chosen", true},
+		{"symlink・退けた直後", "moved", true},
+		{"無い・置き換えの直前", "chosen", false},
+		{"無い・退けた直後", "moved", false},
+		{"symlink・両方で置く（後のものを残す）", "both", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			seed := filepath.Join(f.root, "aqua", "pkgs", "herdr-core")
+			herdrCoreFake(t, seed, "0.1.17")
+			aqua := filepath.Join(f.root, "bin", "aqua")
+			put(t, aqua, "#!/bin/sh\necho "+seed+"\n")
+			if err := os.Chmod(aqua, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			e := f.env()
+			e.LookPath = func(n string) (string, error) {
+				if n == "aqua" {
+					return aqua, nil
+				}
+				return "", errors.New("無い")
+			}
+			// 写しを新しくして、繋ぐ先を今の symlink と違うものにする（置き換えに入らせる）
+			herdrCoreFake(t, dispatcher.HerdrCoreCopy(f.home), "0.1.23")
+			bin := filepath.Join(f.home, ".local", "bin")
+			core := filepath.Join(bin, "herdr-core")
+			mustMkdir(t, bin)
+			if c.before {
+				if err := os.Symlink(seed, core); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app := "#!/bin/sh\necho 'hc 0.1.30'\n"
+			herdrCoreStep = func(stage string) {
+				if stage != c.stage && c.stage != "both" {
+					return
+				}
+				if c.stage == "both" && stage == "moved" {
+					app = "#!/bin/sh\necho 'hc 0.1.31'\n"
+				}
+				// App の Update HC: 一時のファイルから mv で置く
+				tmp := filepath.Join(bin, ".app-tmp")
+				put(t, tmp, app)
+				if err := os.Rename(tmp, core); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { herdrCoreStep = func(string) {} })
+			if err := linkHerdrCore(e); err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Lstat(core)
+			if err != nil || !st.Mode().IsRegular() {
+				t.Fatalf("App が置いたものが実ファイルで残らない: %v %v", st, err)
+			}
+			if b, _ := os.ReadFile(core); string(b) != app {
+				t.Fatalf("App が置いたものを書き換えた: %q", b)
+			}
+			left, _ := filepath.Glob(filepath.Join(bin, ".herdr-core.*"))
+			if len(left) != 0 {
+				t.Fatalf("一時の名前が残った: %v", left)
+			}
+		})
+	}
+}
