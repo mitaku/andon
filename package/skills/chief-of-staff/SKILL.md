@@ -41,7 +41,7 @@ description: kanban と hc で動くプロジェクトの Chief of Staff が読�
 | 通知 `idle`（枠が空いたまま） | `idle.md` |
 | gate がオーナーを要する・approve で止まった・上限を超えた回・差し戻し | `gate.md` |
 | 片付け・マージのあとの影響 | `finish.md` |
-| 点検か検証の課題の報告が届いた・当てた変更の機能を名指して確かめる | `verify.md` |
+| マージした変更をセルへ当てた（当てたあとの確かめを求める受け入れ条件があるか）・点検か検証の課題の報告が届いた | `verify.md` |
 | トリアージ | `triage.md` |
 | 振り返り | `retro.md` |
 | ダイジェスト | `digest.md` |
