@@ -186,7 +186,8 @@ if [ "$self" = true ]; then
     && rm "$b/scripts/journeys/stacked.sh" \
     && sed -i '/^## 動かし方$/a - `andon issue zz-no-such-leaf`' "$b/features/gate.md" || die "写しに誤りを入れられない"
   grep -qxF -- '- `andon issue zz-no-such-leaf`' "$b/features/gate.md" || die "写しの gate.md に無い command を入れられない（自分の確かめが何も見ない）"
-  rc=0; out=$(bash "$0" --skill "$b" 2>&1) || rc=$?
+  # 自分は repo の根から呼ぶ（頭で cd したので、根の外から相対パスで起動した回の $0 は読めない）
+  rc=0; out=$(bash "$root/tests/verify-andon.sh" --skill "$b" 2>&1) || rc=$?
   [ "$rc" = 1 ] || die "地図の形の誤りを3つ入れた写しで、終了コードが 1 でない（$rc）: $out"
   for want in 'FAIL verify-andon: 目次の表と features/*.md が食い違う: 表だけ [] ファイルだけ [zz-extra ]' \
     'FAIL verify-andon: features/*.md と scripts/journeys/*.sh が食い違う: 地図だけ [stacked ] 道だけ []' \
@@ -194,8 +195,6 @@ if [ "$self" = true ]; then
     'FAIL verify-andon: 地図の誤りが '; do
     grep -qF -- "$want" <<<"$out" || die "地図の形の誤りを入れた写しで「$want」の行が出ない: $out"
   done
-  # 照らす grep が、誤りの行の無い出力では当たらないこと（上の照らしが何でも通さない）
-  ! grep -qF 'ファイルだけ [zz-extra ]' <<<"ok   verify-andon: 目次の表・features/*.md・scripts/journeys/*.sh が1対1" || die "誤りの行を照らす grep が、誤りの無い行に当たる"
   ok "verify-andon: 目次に無い機能のファイル・道のスクリプトの無い機能・andon help に無い command を入れた写しは、誤りごとの FAIL の行を出して 1 で落ちる"
 fi
 

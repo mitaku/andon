@@ -175,7 +175,7 @@ while IFS= read -r p; do
     # tray（ADR-0064）。tests/*.sh は読まず、job tray が回す。いつもの分だけ
     tray/*) ;;
     # Go のテスト（go test ./... が見る）・人用の文書は、いつもの分だけ
-    # REVIEW.md は package.sh の節 29 が項目（検証の道・照らす条件の表の行の広さ）の文と番号を skill と地図の目次に突き合わせる
+    # REVIEW.md は package.sh の節 29 が項目（検証の道）の文と番号を skill と地図の目次に突き合わせる
     REVIEW.md) run[tests/package.sh]=1 ;;
     cmd/*_test.go | internal/*_test.go | docs/* | tests/* | README.md | README.ja.md | AGENTS.md | SECURITY.md | LICENSE) ;;
     # コード・andon に埋め込むもの・image に入るもの。重い検査は上の表で足した分だけ
