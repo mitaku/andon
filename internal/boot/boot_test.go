@@ -708,3 +708,113 @@ func TestGenerateDropsConnectorsFromLocal(t *testing.T) {
 }
 
 func must(b []byte, _ []string) []byte { return b }
+
+// herdrCoreFake は --version に「hc <v>」を返す（v が空なら 1 で終わる）herdr-core の偽物を置く。
+func herdrCoreFake(t *testing.T, path, v string) {
+	t.Helper()
+	body := "#!/bin/sh\necho 'hc " + v + "'\n"
+	if v == "" {
+		body = "#!/bin/sh\nexit 1\n"
+	}
+	mustMkdir(t, filepath.Dir(path))
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 受け入れ条件 13: 写しが種より新しいときだけ写しへ繋ぎ、同じ・古い・無い・--version が通らないときは種へ繋ぐ。
+// どの場合も写しを消さない（ADR-0082 決めたこと 16）。
+func TestHerdrCoreLinkChoosesNewer(t *testing.T) {
+	for _, c := range []struct {
+		name, copyV string // copyV が "-" なら写しは無い、"" なら --version が通らない
+		wantCopy    bool
+	}{
+		{"写しが新しい", "0.1.23", true},
+		{"同じ", "0.1.17", false},
+		{"写しが古い", "0.1.9", false},
+		{"写しが無い", "-", false},
+		{"写しの --version が通らない", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			seed := filepath.Join(f.root, "aqua", "pkgs", "herdr-core")
+			herdrCoreFake(t, seed, "0.1.17")
+			aqua := filepath.Join(f.root, "bin", "aqua")
+			put(t, aqua, "#!/bin/sh\necho "+seed+"\n")
+			if err := os.Chmod(aqua, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			e := f.env()
+			e.LookPath = func(n string) (string, error) {
+				if n == "aqua" {
+					return aqua, nil
+				}
+				return "", errors.New("無い")
+			}
+			cp := dispatcher.HerdrCoreCopy(f.home)
+			if c.copyV != "-" {
+				herdrCoreFake(t, cp, c.copyV)
+			}
+			core := filepath.Join(f.home, ".local", "bin", "herdr-core")
+			// 作り直したあとは image の種への symlink か無い。前の種へ繋いだ形から始める
+			mustMkdir(t, filepath.Dir(core))
+			if err := os.Symlink(seed, core); err != nil {
+				t.Fatal(err)
+			}
+			if err := linkHerdrCore(e); err != nil {
+				t.Fatal(err)
+			}
+			want := seed
+			if c.wantCopy {
+				want = cp
+			}
+			if got, _ := os.Readlink(core); got != want {
+				t.Fatalf("herdr-core → %q（want %q）", got, want)
+			}
+			if _, err := os.Stat(cp); (err == nil) != (c.copyV != "-") {
+				t.Fatalf("写しを消したか、symlink のときに写した: %v", err)
+			}
+			if !strings.Contains(f.log.String(), "herdr-core: 写し ") || !strings.Contains(f.log.String(), "種 0.1.17") {
+				t.Fatalf("どちらへ繋いだかの行が無い: %q", f.log.String())
+			}
+			if c.wantCopy && !strings.Contains(f.log.String(), "前のバージョン（"+seed+"）のまま") {
+				t.Fatalf("繋ぎ直したことを出さない: %q", f.log.String())
+			}
+		})
+	}
+}
+
+// 受け入れ条件 12（boot の側）: 実ファイルなら触らずに写しの置き場に同じ中身を置く。--version が通らないものは置かない。
+// symlink のときは写さない。
+func TestHerdrCoreLinkKeepsAppCore(t *testing.T) {
+	f := newFixture(t)
+	e := f.env()
+	core := filepath.Join(f.home, ".local", "bin", "herdr-core")
+	cp := dispatcher.HerdrCoreCopy(f.home)
+
+	herdrCoreFake(t, core, "")
+	if err := linkHerdrCore(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(cp); err == nil {
+		t.Fatal("--version が通らないものを置いた")
+	}
+	if !strings.Contains(f.log.String(), "herdr-core を写せない") {
+		t.Fatalf("写せない理由を出さない: %q", f.log.String())
+	}
+
+	herdrCoreFake(t, core, "0.1.23")
+	before, _ := os.ReadFile(core)
+	if err := linkHerdrCore(e); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(cp); !bytes.Equal(got, before) {
+		t.Fatalf("写しの中身が違う: %q", got)
+	}
+	if got, _ := os.ReadFile(core); !bytes.Equal(got, before) {
+		t.Fatal("App のファイルを書き換えた")
+	}
+	if st, _ := os.Lstat(core); !st.Mode().IsRegular() {
+		t.Fatal("App のファイルを symlink にした")
+	}
+}

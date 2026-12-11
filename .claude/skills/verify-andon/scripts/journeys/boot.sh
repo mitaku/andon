@@ -13,6 +13,31 @@ echo "-- bt-ran: dispatcher の端末の起動 $( [ "$ms" -gt 0 ] && date -u -d 
 [ "$ms" -ge "$now_ms" ] && ok "bt-ran: boot が最後に当てたあとに走り、dispatcher を起動した" \
   || fail "bt-ran: dispatcher が当てる前から動いている（apply-main.sh の boot の打ち直しが通っていない）"
 
+# bt-herdr-core: App が置いた herdr-core（実ファイル）は、boot と dispatcher の見回りが volume の写しの置き場へ写す。
+# symlink なら boot が繋いだもので、写しと種（aqua の herdr-core）のうち --version が新しいほうを指す（同じ・無い・読めなければ種）。今の状態を読む
+hcore=$HOME/.local/bin/herdr-core
+hcopy=$HOME/.local/state/andon/herdr-core/herdr-core
+hver() { [ -f "$1" ] && [ -x "$1" ] || return 1; local o; o=$("$1" --version 2>/dev/null) || return 1; [[ "$o" =~ ([0123456789]+\.[0123456789]+\.[0123456789]+) ]] || return 1; echo "${BASH_REMATCH[1]}"; }
+cv=$(hver "$hcopy") || cv=
+if [ -L "$hcore" ]; then
+  htarget=$(readlink "$hcore")
+  hseed=$(aqua which herdr-core 2>/dev/null) || hseed=
+  sv=$(hver "$hseed") || sv=
+  hwant=$hseed
+  if [ -n "$cv" ] && [ -n "$sv" ] && [ "$cv" != "$sv" ] && [ "$(printf '%s\n' "$sv" "$cv" | sort -V | tail -n1)" = "$cv" ]; then hwant=$hcopy; fi
+  echo "-- bt-herdr-core: symlink → $htarget・写し ${cv:-無いか読めない}・種 ${sv:-読めない}（$hseed）"
+  if [ -n "$hseed" ] && [ "$htarget" = "$hwant" ]; then ok "bt-herdr-core: herdr-core は写しと種のうち新しいほう（$hwant）を指す"
+  else fail "bt-herdr-core: herdr-core が $htarget を指す。写しと種の新しいほう（${hwant:-種が引けない}）でない"; fi
+elif [ -f "$hcore" ]; then
+  hage=$(($(date +%s) - $(stat -c %Y "$hcore" 2>/dev/null || echo 0)))
+  echo "-- bt-herdr-core: App が置いた実ファイル（$(hver "$hcore" || echo 読めない)・$hage 秒前に置いた）・写し ${cv:-無いか読めない}"
+  if cmp -s "$hcore" "$hcopy"; then ok "bt-herdr-core: App が置いた herdr-core と同じ中身の写しが $hcopy にある"
+  elif [ "$hage" -lt 120 ]; then echo "note bt-herdr-core: App が 2 分以内に置いたので、見回りがまだ写していないことがある。1 分おいて打ち直す"
+  else fail "bt-herdr-core: App が置いた herdr-core の写しが $hcopy に無いか、中身が違う"; fi
+else
+  fail "bt-herdr-core: $hcore が無い"
+fi
+
 # bt-tray: ローカルの tray（andon tray serve）の控えの pid が、当てたパッケージの serve で、最後に当てた時刻より後に起動し、一覧の面が答える。
 # パッケージに tray が無ければ（Node かビルドした tray の無いイメージ）boot は起動しないので、note にして確かめない
 if [ ! -f "$pkg/tray/scripts/serve.mjs" ]; then

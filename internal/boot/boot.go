@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/dispatcher"
 	"andon/internal/flock"
 )
 
@@ -705,8 +706,11 @@ func linkClaude(e Env) error {
 }
 
 // linkHerdrCore は herdr-core（hc）を ~/.local/bin に揃える。正は ~/.local/bin/herdr-core で、Herdr App が
-// Add Machine・Update HC でここに置き、差し替える（バージョンは App が決める）。無いか symlink なら image の種（aqua）へ繋ぐ。
-// 実ファイルは App の持ち物なので触らない。hc は無いときだけ herdr-core への相対 symlink にする（差し替えに付いていく）。
+// Add Machine・Update HC でここに置き、差し替える（バージョンは App が決める）。
+// 実ファイルは App の持ち物なので触らず、作り直しで消えない置き場（~/.local/state/andon/herdr-core/herdr-core）へ写す。
+// 無いか symlink なら（作り直したあと）、写しと image の種（aqua）の --version を比べ、写しが新しいときだけ写しへ、
+// そうでなければ種へ繋ぐ。写しは消さない（ADR-0082 決めたこと 14〜16）。
+// hc は無いときだけ herdr-core への相対 symlink にする（差し替えに付いていく）。
 // ~/.local/bin は PATH で aqua より先なので、dispatcher を起動する hc も、それが起動する core も同じ herdr-core になる。
 func linkHerdrCore(e Env) error {
 	bin := filepath.Join(e.Home, ".local", "bin")
@@ -724,14 +728,51 @@ func linkHerdrCore(e Env) error {
 		if seed == "" || seed == core {
 			return nil
 		}
-		if err := e.symlink(seed, core); err != nil {
+		target, line := chooseHerdrCore(e.Home, seed)
+		prev, _ := os.Readlink(core)
+		if prev != "" && prev != target {
+			line += "。動いている herdr-core は、次に起動し直すまで前のバージョン（" + prev + "）のまま"
+		}
+		e.logf("%s", line)
+		if err := e.symlink(target, core); err != nil {
 			return err
+		}
+	} else if st.Mode().IsRegular() {
+		// 写せなくても boot は止めない（dispatcher の見回りが次に写し直す）。理由を 1 行出す
+		if v, err := dispatcher.KeepHerdrCore(e.Home); err != nil {
+			e.logf("herdr-core を写せない: %v", err)
+		} else if v != "" {
+			e.logf("herdr-core: App が置いた %s を %s へ写した", v, dispatcher.HerdrCoreCopy(e.Home))
 		}
 	}
 	if _, err := os.Stat(filepath.Join(bin, "hc")); err != nil {
 		return e.symlink("herdr-core", filepath.Join(bin, "hc"))
 	}
 	return nil
+}
+
+// chooseHerdrCore は写しと種のうち繋ぐ先と、どちらへ繋いだかと 2 つのバージョンの 1 行を返す。
+// 写しが無い・--version が通らない・出力が読めないとき（種も同じ）は種。写しは種より新しいときだけ。
+func chooseHerdrCore(home, seed string) (string, string) {
+	cp := dispatcher.HerdrCoreCopy(home)
+	sv, sok := dispatcher.HerdrCoreVersion(seed)
+	seedStr := "読めない"
+	if sok {
+		seedStr = dispatcher.VersionString(sv)
+	}
+	copyStr := "無い"
+	cv, cok := [3]int{}, false
+	if st, err := os.Stat(cp); err == nil && st.Mode().IsRegular() {
+		cv, cok = dispatcher.HerdrCoreVersion(cp)
+		copyStr = "読めない"
+		if cok {
+			copyStr = dispatcher.VersionString(cv)
+		}
+	}
+	if sok && cok && dispatcher.HerdrCoreNewer(cv, sv) {
+		return cp, fmt.Sprintf("herdr-core: 写し %s が種 %s より新しいので写しへ繋ぐ", copyStr, seedStr)
+	}
+	return seed, fmt.Sprintf("herdr-core: 写し %s・種 %s なので種へ繋ぐ", copyStr, seedStr)
 }
 
 func versionLess(a, b string) bool {

@@ -13,6 +13,8 @@
   - 手で読む: 道に足すと、当たる場合を tests/ のシェルに書くことになり、tests/ の下で tray を名指させない守り（`workflow_test.go`）に当たるので、道は持たない。同じ組み方は job tray の `bun run image-check` が CI で確かめる。手順は動かし方の「当てた tray の依存を読む」。
 - `bt-generated` boot が書いたファイルが、控え（`~/.local/state/andon/boot.json`）の sha256 のまま在る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/codex.go`、`internal/boot/trust.go`、`internal/boot/gitauthor.go`、`package/codex.rules`、`package/templates/`、`package/environment.md`、`package/writing.md`、`init/.dockerignore`、`init/.gitignore`、`init/AGENTS.local.md`、`init/Dockerfile.tmpl`、`init/andon.toml.tmpl`、`init/files/`、`init/gate.local.json`、`init/local/`、`init/projects/`、`init/wiki/`
+- `bt-herdr-core` 今の `~/.local/bin/herdr-core` が、App が置いた実ファイルなら、写しの置き場 `~/.local/state/andon/herdr-core/herdr-core` に同じ中身がある。symlink なら、写しと image の種のうち `--version` が新しいほうを指す（同じか、写しが無いか読めなければ種）。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/boot/boot.go`、`internal/dispatcher/herdrcore.go`、`internal/dispatcher/dispatcher.go`
 - `bt-entry` ホストの `bin/bootstrap`（薄い入口）が、打つたびにセルの image から本体を `.andon/bootstrap` に取り出して走らせる。分ける前の入口のまま上げると、`docker compose` が止まって入口を置き換える 1 行を出す。見る道: オーナーが見る。
   - 見るファイル: `init/bin/bootstrap`、`package/host/bootstrap`、`package/compose.yaml`
 - `bt-agy-image` セルを作り直すと、image の agy（Antigravity CLI）が固定したバージョンを返し、自動更新を止める変数がコンテナの環境と ssh のセッションの両方に在り、agy の 2 つの置き場（`~/.gemini` と `~/.config/antigravity`）が volume で andon の持ち物になる。もう一度作り直しても、置き場の中身が残る。見る道: オーナーが見る。
@@ -83,6 +85,7 @@
 
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh boot <検証する commit>` を打つ。生成物と控えを読むだけで、boot は打たない。
 - **走ったことを読む。** `bt-ran` の行に dispatcher の端末の起動の時刻が出る。当てた時刻より後で、`ok   bt-ran` が見えれば動いた。
+- **herdr-core の繋ぎ先と写しを読む（`bt-herdr-core`）。** `bt-herdr-core` の行に、`~/.local/bin/herdr-core` の形（実ファイルか symlink の先）と、写しと種のバージョンが出る。`ok   bt-herdr-core` が見えれば動いた。App が差し替えた直後（2 分以内）で写しがまだ同じでなければ note になるので、1 分おいて打ち直す。App が置いた herdr-core を作り直しで保つこと（作り直したあとの `hc --version`）は、オーナーがセルを作り直したあとに見る。
 - **生成物を読む。** `bt-generated` の行に控えのファイルの数と、控えと違うものの数が出る。違うものが 0 で、`ok   bt-generated` が見えれば動いた。
 - **Cloudflare の tray を出す（`bt-tray-deploy`）。** ホストで動き、オーナーの Cloudflare のアカウントに触れるので、検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。`bin/bootstrap tray-deploy` の最後に `出した: 一覧の面 https://<一覧の面のホスト名>/ …` の行が出る。そのあと `projects/<slug>/` で打った `andon tray status` が `Cloudflare の tray のバージョン: …（届く）` を出す。手順は `docs/operate.md` §8 の Cloudflare の tray。
 - **ローカルの tray を読む。** `bt-tray` の行に控えの pid・実体・起動の時刻と、一覧の面の `GET /` の答えが出る。`ok   bt-tray` が見えれば、当てたパッケージで起動し直している。`note bt-tray` なら、パッケージに tray が無い。報告の `## Report` にそう書く。
@@ -140,6 +143,8 @@
 
 - `internal/boot/`
 - `internal/agy/agy.go`
+- `internal/dispatcher/herdrcore.go`
+- `internal/dispatcher/dispatcher.go`
 - `package/agy-settings.json`
 - `internal/tray/serve.go`
 - `internal/tray/cmd.go`
@@ -170,6 +175,7 @@
 
 - `tests/andon-boot.sh`（偽の HOME・偽のパッケージで2回打ち、2回目で何も変わらないこと）
 - `tests/apply-main.sh`（当てて、焼いた andon の help・version を打つ）
+- `go test ./internal/boot/ ./internal/dispatcher/`（`bt-herdr-core`。偽の herdr-core で、実ファイルを写すこと・`--version` が通らないものを置かないこと・symlink では写さないこと・写しと種の新しいほうへ繋ぐ 5 つの場合・写しを消さないこと）
 - `go test ./internal/boot/ ./internal/agy/`（`bt-agy`。agy の設定に deny と根を足し、ほかのキーを残し、2 回目は書かない。読めない設定は書き換えない。`~/.gemini/AGENTS.md` の上限の行。合わない agy-review の template の行）
 - `bash tests/package.sh`（`bt-agy`。`package/agy-settings.json` の deny が Claude Code の断る頭と同じ組）
 - `go test ./internal/boot/`（ローカルの tray の段は、偽のパッケージと控えで、名前を付けること・付けそこねを出すこと・起動しない場合）
