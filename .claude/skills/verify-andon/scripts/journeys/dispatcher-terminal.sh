@@ -185,7 +185,8 @@ cat >"$bt/path/hc" <<EOF
 PATH=/usr/bin:/bin
 echo "hc \$*" >>"$bt/calls"
 if [ "\$1 \$2 \$3" = "get dispatcher --json" ]; then
-  if [ -e "$bt/switch" ]; then cat "$bt/after"; else cat "$bt/before"; fi
+  if [ -e "$bt/switch" ]; then cat "$bt/after"; elif [ -e "$bt/gap" ]; then cat "$bt/none"
+  elif [ -s "$bt/young" ]; then sed "s/PID/\$(cat "$bt/young")/" "$bt/before.tmpl"; else cat "$bt/before"; fi
   exit 0
 fi
 [ "\$1" = get ] && exit 1
@@ -209,14 +210,17 @@ sleep 300 &
 young=$!
 echo "{\"address\":\"t1\",\"state\":\"live\",\"argv\":[\"/bin/bash\"],\"labels\":{\"role\":\"dispatcher\"},\"foreground\":${helper//PID/$young}}" >"$bt/before"
 echo '{"address":"t1","state":"live","argv":["/bin/bash"],"labels":{"role":"dispatcher","herdr.space":"andon-demo","herdr.tab":"andon-demo-dispatcher"},"foreground":{"name":"andon","pid":1,"argv":["/opt/andon/bin/andon","dispatcher","run"]}}' >"$bt/after"
-rm -f "$bt/switch"
-( sleep 4; touch "$bt/switch" ) &
-boot "dt-boot-wait: 再開の途中が 4 秒あとに andon dispatcher run に替わる"
-if ! moved && [ "$took" -ge 4 ] && grep -q 'すでに動いている' "$bt/out"; then
-  ok "dt-boot-wait: boot は再開の途中を読み直し、andon dispatcher run に替わったら端末に触らない（$took 秒待った）"
+echo '{"address":"t1","state":"live","argv":["/bin/bash"],"labels":{"role":"dispatcher"},"foreground":null}' >"$bt/none"
+rm -f "$bt/switch" "$bt/gap" "$bt/young"
+# 2 秒あとから前に何も出ない間が 5 秒（boot の前に出ているものを待つ長さを越える）続き、7 秒あとに替わる
+( sleep 2; touch "$bt/gap"; sleep 5; touch "$bt/switch" ) &
+boot "dt-boot-wait: 再開の途中が、前に何も出ない間を挟んで 7 秒あとに andon dispatcher run に替わる"
+if ! moved && [ "$took" -ge 7 ] && grep -q 'すでに動いている' "$bt/out"; then
+  ok "dt-boot-wait: boot は再開の途中を、前に何も出ない間も読み直し、andon dispatcher run に替わったら端末に触らない（$took 秒待った）"
 else
-  fail "dt-boot-wait: 替わる再開の途中を boot が片付けたか、待たなかった（$took 秒）"
+  fail "dt-boot-wait: 替わる再開の途中を boot が片付けたか、待たなかったか、何も出ない間で諦めた（$took 秒）"
 fi
+rm -f "$bt/switch" "$bt/gap"
 kill "$young" 2>/dev/null; wait "$young" 2>/dev/null
 sleep 300 &
 young=$!
@@ -230,5 +234,17 @@ else
   fail "dt-boot-wait: 替わらない再開の途中を、30 秒待ってから片付けて起動し直さない（$took 秒・$calls）"
 fi
 kill "$young" 2>/dev/null; wait "$young" 2>/dev/null
+# 再開のプロセスが 10 秒ごとに入れ替わり、いつも若く読まれる → boot は上限（30 秒と前に出ているものを待つ 5 秒）で止まり、触らない
+printf '%s' "{\"address\":\"t1\",\"state\":\"live\",\"argv\":[\"/bin/bash\"],\"labels\":{\"role\":\"dispatcher\"},\"foreground\":$helper}" >"$bt/before.tmpl"
+( while [ ! -e "$bt/stop" ]; do sleep 10 & echo $! >"$bt/young.new"; mv "$bt/young.new" "$bt/young"; wait $!; done ) &
+cyc=$!
+for i in $(seq 1 50); do [ -s "$bt/young" ] && break; sleep 0.1; done
+boot "dt-boot-wait: 再開のプロセスが 10 秒ごとに入れ替わり続ける"
+touch "$bt/stop"; kill "$(cat "$bt/young" 2>/dev/null)" 2>/dev/null; wait "$cyc" 2>/dev/null
+if ! moved && [ "$took" -ge 30 ] && [ "$took" -le 45 ] && grep -q '待ちの上限を過ぎたので触らなかった' "$bt/out"; then
+  ok "dt-boot-wait: 再開のプロセスが入れ替わり続けても、boot は上限で読み直しをやめ、端末に触らずに理由を1行出す（$took 秒）"
+else
+  fail "dt-boot-wait: 入れ替わり続ける再開の途中で、boot が上限で止まらないか、片付けたか、理由の行が無い（$took 秒）"
+fi
 
 [ "$fails" = 0 ]

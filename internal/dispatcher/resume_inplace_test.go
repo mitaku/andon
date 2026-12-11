@@ -240,3 +240,23 @@ func TestEnsureLeavesShebangScriptAlone(t *testing.T) {
 		t.Fatalf("shebang の台本で始まった時刻を読んだ: %v", *read)
 	}
 }
+
+// boot の読み直しは、再開のプロセスが入れ替わって若く読まれ続けても、ResumeGrace と wait の和で止まり、
+// 触らずに ErrResuming を返す（いつまでも待たない）
+func TestEnsureFromBootCapsResumeWait(t *testing.T) {
+	d, _ := newEnsure(t)
+	old, oldAge := ResumeGrace, procAge
+	ResumeGrace = 200 * time.Millisecond
+	procAge = func(int) (time.Duration, error) { return 0, nil }
+	t.Cleanup(func() { ResumeGrace, procAge = old, oldAge })
+	putTerm(t, filepath.Join(d, "term"), fgResumeHelper)
+	begin := time.Now()
+	did, err := EnsureFromBoot("/opt/andon/bin/andon", "/srv/plant", 100*time.Millisecond)
+	took := time.Since(begin)
+	if !errors.Is(err, ErrResuming) || did != "" || took < 300*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("上限で止まらない: %q %v（%v）", did, err, took)
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, "log")); len(b) != 0 {
+		t.Fatalf("上限で止まったのに hc を打った: %q", b)
+	}
+}
