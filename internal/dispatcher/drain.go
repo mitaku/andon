@@ -406,7 +406,8 @@ func EnsureFromHook(who string) {
 	if err != nil {
 		return
 	}
-	if did, err := Ensure(self, delegate.Workspace(), 0); errors.Is(err, ErrBusy) {
+	if did, err := Ensure(self, delegate.Workspace(), 0); errors.Is(err, ErrBusy) || errors.Is(err, ErrResuming) {
+		// ほかが確かめている・その場の再開の途中（ターンを止めて待たない。次に打たれた回に任せる）
 		return
 	} else if errors.Is(err, ErrNotAndon) {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", who, err)

@@ -23,6 +23,20 @@ func BareShell(argv []string) bool {
 	return len(argv) == 1 && Shells[strings.TrimPrefix(filepath.Base(argv[0]), "-")]
 }
 
+// Resuming は argv が herdr-core の再開の途中に前に出るものか（ADR-0082 決めたこと 5）。herdr-core 0.1.23 は、
+// 再開の合図を出した端末を、シェルの起動の指定（bash -lic '<台本>' … など）で起動し、そのシェルが再開の helper
+// （<herdr-core> __resume <ファイル> …）に替わり、helper が合図の command に替わる。前の2つを再開の途中と読む。
+// 引数の無いシェル（素のシェルに戻った端末）は含めない。
+func Resuming(argv []string) bool {
+	switch {
+	case len(argv) >= 3 && argv[1] == "__resume":
+		return true
+	case len(argv) >= 2 && Shells[strings.TrimPrefix(filepath.Base(argv[0]), "-")]:
+		return true
+	}
+	return false
+}
+
 type Term struct {
 	Address    string            `json:"address"`
 	Name       string            `json:"name"`

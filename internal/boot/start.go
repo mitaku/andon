@@ -345,12 +345,16 @@ func isOldDispatcher(argv []string) bool {
 }
 
 // --keep なので core が起き直すと中身がシェルに替わる。core の起き直しは boot を通らないので、Chief of Staff と担当のフックも同じ確かめを打つ。
+// herdr-core 0.1.23 からは、dispatcher の再開の合図で同じ端末のまま戻る。その途中を片付けないよう、boot は再開の途中なら
+// 30 秒を過ぎるまで読み直してから決める（dispatcher.EnsureFromBoot。ADR-0082 決めたこと 5）。
 func startDispatcher(e Env) error {
 	if _, ok := e.has("hc"); !ok {
 		return nil
 	}
-	did, err := dispatcher.Ensure(filepath.Join(e.Package, "bin", "andon"), e.Workspace, dispatcherWait)
+	did, err := dispatcher.EnsureFromBoot(filepath.Join(e.Package, "bin", "andon"), e.Workspace, dispatcherWait)
 	switch {
+	case errors.Is(err, dispatcher.ErrResuming):
+		did = fmt.Sprintf("%v。待ちの上限を過ぎたので触らなかった（Chief of Staff と担当のフックが続ける）", err)
 	case errors.Is(err, dispatcher.ErrBusy):
 		did = "dispatcher の端末はほかが確かめている（boot は確かめなかった。Chief of Staff と担当のフックが続ける）"
 	case errors.Is(err, dispatcher.ErrUnsure):

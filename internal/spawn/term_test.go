@@ -25,6 +25,33 @@ func TestBareShell(t *testing.T) {
 	}
 }
 
+func TestResuming(t *testing.T) {
+	// herdr-core 0.1.23 の resume_shell が組む形（first は exec で helper に替わる。そうでなければ helper を子に回す）
+	for _, argv := range [][]string{
+		{"/bin/bash", "-lic", `exec "$1" __resume "$2" --first`, "/bin/bash", "/opt/andon-home/.local/bin/herdr-core", "/s/resume-1-ab.json"},
+		{"bash", "-ic", `"$1" __resume "$2"; exec "$0" -i`, "bash", "/h/herdr-core", "/s/r.json"},
+		{"/bin/sh", "-c", `exec "$1" __resume "$2" --first`, "sh", "/h/herdr-core", "/s/r.json"},
+		{"/opt/andon-home/.local/bin/herdr-core", "__resume", "/s/resume-1-ab.json", "--first"},
+		{"/h/herdr-core", "__resume", "/s/r.json"},
+	} {
+		if !Resuming(argv) {
+			t.Errorf("再開の途中と読まない: %q", argv)
+		}
+	}
+	for _, argv := range [][]string{
+		nil,
+		{"/bin/bash"},
+		{"-bash"},
+		{"/opt/andon/bin/andon", "dispatcher", "run"},
+		{"vim", "x"},
+		{"/h/herdr-core", "__resume"},
+	} {
+		if Resuming(argv) {
+			t.Errorf("再開の途中と読んだ: %q", argv)
+		}
+	}
+}
+
 func TestKind(t *testing.T) {
 	fg := func(argv ...string) *struct {
 		Argv []string `json:"argv"`

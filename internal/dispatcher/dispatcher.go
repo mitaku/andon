@@ -108,6 +108,10 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 	defer unlock()
+	// 鍵を取った常駐の回だけ、再開の合図を出す（ADR-0082 決めたこと 4）。鍵が取れずに終わる 2 本目は出さない
+	if !once {
+		armResume(only, stderr)
+	}
 	userHome, _ := os.UserHomeDir()
 	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome}
 	for {

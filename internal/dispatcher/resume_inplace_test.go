@@ -1,0 +1,228 @@
+package dispatcher
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"andon/internal/spawn"
+)
+
+// ADR-0082 受け入れ条件 3: dispatcher の端末を確かめる側は、前に出ているものが引数つきのシェルか再開の helper で、
+// 始まって 30 秒以内なら hc kill を打たない。30 秒を過ぎていれば片付けて起動し直す。引数の無いシェルは今までどおり片付ける。
+
+const (
+	fgResumeShell  = `{"name":"bash","pid":4242,"argv":["/bin/bash","-lic","exec \"$1\" __resume \"$2\" --first","/bin/bash","/h/herdr-core","/s/resume-1-ab.json"]}`
+	fgResumeHelper = `{"name":"herdr-core","pid":4242,"argv":["/h/herdr-core","__resume","/s/resume-1-ab.json","--first"]}`
+	fgBareShell    = `{"name":"bash","pid":4242,"argv":["/bin/bash"]}`
+)
+
+var respawnCalls = []string{"keep t1 --off", "kill t1", "rm t1", "run --bg --no-parent --no-notify --keep --name dispatcher --label role=dispatcher --label herdr.space=andon-testplant-plant --label herdr.tab=andon-testplant-dispatcher --cwd /srv/plant -- /opt/andon/bin/andon dispatcher run"}
+
+// fakeAge は procAge を差し替える。pid ごとの年齢を返し、読んだ pid を控える。
+func fakeAge(t *testing.T, age time.Duration, err error) *[]int {
+	t.Helper()
+	var read []int
+	old := procAge
+	procAge = func(pid int) (time.Duration, error) { read = append(read, pid); return age, err }
+	t.Cleanup(func() { procAge = old })
+	return &read
+}
+
+func TestEnsureLeavesResumeAlone(t *testing.T) {
+	for _, fg := range []string{fgResumeShell, fgResumeHelper} {
+		d, round := newEnsure(t)
+		read := fakeAge(t, 5*time.Second, nil)
+		putTerm(t, filepath.Join(d, "term"), fg)
+		did, calls, err := round()
+		if !errors.Is(err, ErrResuming) || did != "" || calls != nil {
+			t.Fatalf("再開の途中（%s）を触った: %q %q %v", fg, did, calls, err)
+		}
+		if len(*read) != 1 || (*read)[0] != 4242 {
+			t.Fatalf("前に出ているプロセスの pid で始まった時刻を読んでいない: %v", *read)
+		}
+	}
+}
+
+func TestEnsureDiscardsStaleResume(t *testing.T) {
+	for _, fg := range []string{fgResumeShell, fgResumeHelper} {
+		d, round := newEnsure(t)
+		fakeAge(t, ResumeGrace, nil)
+		putTerm(t, filepath.Join(d, "term"), fg)
+		did, calls, err := round()
+		if err != nil || !strings.Contains(did, "再開が止まっていた") || strings.Join(calls, "\n") != strings.Join(respawnCalls, "\n") {
+			t.Fatalf("30 秒を過ぎた再開（%s）: %q %q %v", fg, did, calls, err)
+		}
+	}
+}
+
+func TestEnsureBareShellStillRestarts(t *testing.T) {
+	d, round := newEnsure(t)
+	read := fakeAge(t, time.Second, nil)
+	putTerm(t, filepath.Join(d, "term"), fgBareShell)
+	did, calls, err := round()
+	if err != nil || !strings.Contains(did, "シェルに替わっていた") || strings.Join(calls, "\n") != strings.Join(respawnCalls, "\n") {
+		t.Fatalf("引数の無いシェル: %q %q %v", did, calls, err)
+	}
+	if len(*read) != 0 {
+		t.Fatalf("引数の無いシェルで始まった時刻を読んだ（待たずに片付ける）: %v", *read)
+	}
+}
+
+func TestEnsureResumeAgeUnreadable(t *testing.T) {
+	d, round := newEnsure(t)
+	fakeAge(t, 0, errors.New("no such process"))
+	putTerm(t, filepath.Join(d, "term"), fgResumeHelper)
+	if did, calls, err := round(); !errors.Is(err, ErrUnsure) || did != "" || calls != nil {
+		t.Fatalf("始まった時刻が読めないのに触った: %q %q %v", did, calls, err)
+	}
+}
+
+// boot からの回（EnsureFromBoot）は、30 秒を過ぎるまで読み直す。その間に andon dispatcher run に替われば何もせず、
+// 替わらなければ片付けて起動し直す。
+func TestEnsureFromBootWaitsForResume(t *testing.T) {
+	// 前に出ているプロセスは、検査が始まったときに始まったとみる
+	boot := func(t *testing.T) (d string, started time.Time) {
+		d, _ = newEnsure(t)
+		old, oldAge := ResumeGrace, procAge
+		ResumeGrace = 200 * time.Millisecond
+		started = time.Now()
+		procAge = func(int) (time.Duration, error) { return time.Since(started), nil }
+		t.Cleanup(func() { ResumeGrace, procAge = old, oldAge })
+		return d, started
+	}
+	run := func(d string) (string, []string, error) {
+		did, err := EnsureFromBoot("/opt/andon/bin/andon", "/srv/plant", 0)
+		b, _ := os.ReadFile(filepath.Join(d, "log"))
+		var calls []string
+		if s := strings.TrimSpace(string(b)); s != "" {
+			calls = strings.Split(s, "\n")
+		}
+		return did, calls, err
+	}
+
+	// 3 回目の読みで andon dispatcher run に替わる → 何もしない
+	t.Run("替わる", func(t *testing.T) {
+		d, _ := boot(t)
+		putTerm(t, filepath.Join(d, "term"), fgResumeShell)
+		putTerm(t, filepath.Join(d, "term.2"), fgResumeHelper)
+		putTerm(t, filepath.Join(d, "term.3"), fgDispatcher)
+		did, calls, err := run(d)
+		if err != nil || did != "" || calls != nil {
+			t.Fatalf("再開が済んだのに触った: %q %q %v", did, calls, err)
+		}
+	})
+	// 替わらないまま 30 秒（ここでは 200ms）を過ぎる → 片付けて起動し直す
+	t.Run("止まる", func(t *testing.T) {
+		d, started := boot(t)
+		putTerm(t, filepath.Join(d, "term"), fgResumeHelper)
+		did, calls, err := run(d)
+		if err != nil || !strings.Contains(did, "再開が止まっていた") || strings.Join(calls, "\n") != strings.Join(respawnCalls, "\n") {
+			t.Fatalf("止まった再開: %q %q %v", did, calls, err)
+		}
+		if time.Since(started) < ResumeGrace {
+			t.Fatal("30 秒を待たずに片付けた")
+		}
+		if b, _ := os.ReadFile(filepath.Join(d, "gets")); strings.TrimSpace(string(b)) == "1" {
+			t.Fatal("読み直していない")
+		}
+	})
+	// 再開の途中に前に何も出ない間があっても、待ちの中なら読み直す
+	t.Run("途中で取れない", func(t *testing.T) {
+		d, _ := boot(t)
+		putTerm(t, filepath.Join(d, "term"), fgResumeShell)
+		putTerm(t, filepath.Join(d, "term.2"), "null")
+		putTerm(t, filepath.Join(d, "term.4"), fgDispatcher)
+		did, calls, err := run(d)
+		if err != nil || did != "" || calls != nil {
+			t.Fatalf("途中で取れない間を挟んで済んだ再開: %q %q %v", did, calls, err)
+		}
+	})
+}
+
+const armHc = `#!/usr/bin/env bash
+d=$FAKE_HC
+case $1 in
+  get) echo "$*" >>"$d/log"; cat "$d/self" ;;
+  *) echo "unexpected hc $1" >&2; exit 9 ;;
+esac
+`
+
+// ADR-0082 受け入れ条件 2: andon dispatcher run は、鍵を取ったあと、自分の端末のラベルが role=dispatcher のときだけ
+// 合図を出す（Main は --once の回で armResume を呼ばない）。
+func TestArmResume(t *testing.T) {
+	d := t.TempDir()
+	bin := filepath.Join(d, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte(armHc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_HC", d)
+	t.Setenv("ANDON_WORKSPACE", "/srv/plant")
+	tty := filepath.Join(d, "tty")
+	restore := spawn.SetResumeTTYForTest(tty)
+	t.Cleanup(restore)
+	oldPid, oldHead := armPid, armHead
+	armPid, armHead = func() int { return 77 }, func() string { return "/opt/andon/bin/andon" }
+	t.Cleanup(func() { armPid, armHead = oldPid, oldHead })
+	self := func(role string) {
+		if err := os.WriteFile(filepath.Join(d, "self"), []byte(`{"state":"live","labels":{"role":"`+role+`"}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(tty, nil, 0o644)
+	}
+	written := func() string { b, _ := os.ReadFile(tty); return string(b) }
+
+	t.Setenv("HC_TERMINAL_ID", "t9")
+	t.Setenv(spawn.ResumeToken, "tok")
+	self("dispatcher")
+	if !armResume("", io.Discard) {
+		t.Fatal("role=dispatcher の端末で合図を出さない")
+	}
+	s := written()
+	// command は /opt/andon/bin/andon dispatcher run、作業フォルダはセルの repo
+	if !strings.HasPrefix(s, "\x1b]7577;pid=77:") || !strings.Contains(s, ":argv=L29wdC9hbmRvbi9iaW4vYW5kb24=,ZGlzcGF0Y2hlcg==,cnVu:cwd=L3Nydi9wbGFudA==:mac=") {
+		t.Fatalf("合図の中身が違う: %q", s)
+	}
+	self("dispatcher")
+	armResume("demo", io.Discard)
+	if !strings.Contains(written(), ",cnVu,LS1wcm9qZWN0,ZGVtbw==:cwd=") {
+		t.Fatalf("--project の回の command に --project が無い: %q", written())
+	}
+
+	for name, set := range map[string]func(){
+		"ラベルが別の役":       func() { self("chief-of-staff") },
+		"hc の端末の外":      func() { self("dispatcher"); t.Setenv("HC_TERMINAL_ID", "") },
+		"鍵が無い（古い core）": func() { self("dispatcher"); t.Setenv(spawn.ResumeToken, "") },
+	} {
+		t.Setenv("HC_TERMINAL_ID", "t9")
+		t.Setenv(spawn.ResumeToken, "tok")
+		set()
+		if armResume("", io.Discard) || written() != "" {
+			t.Fatalf("%s: 合図を出した: %q", name, written())
+		}
+	}
+}
+
+// Main は鍵を取ったあと、--once でないときだけ armResume を呼ぶ（呼ぶ所を字面で照らす。Main は andon のバイナリでないと
+// 鍵の前で終わるので、検査のバイナリでは通せない）。
+func TestMainArmsAfterLockUnlessOnce(t *testing.T) {
+	b, err := os.ReadFile("dispatcher.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	lock := strings.Index(s, "flock.TryLock(SingletonLock())")
+	arm := strings.Index(s, "\tif !once {\n\t\tarmResume(only, stderr)\n\t}")
+	pass := strings.Index(s, "c.Pass(only)")
+	if lock < 0 || arm < 0 || pass < 0 || lock >= arm || arm >= pass || strings.Count(s, "armResume(") != 1 {
+		t.Fatalf("Main が鍵のあと・見回りの前に、--once でないときだけ armResume を呼ばない（lock %d・arm %d・pass %d）", lock, arm, pass)
+	}
+}
