@@ -21,10 +21,12 @@ case $1 in
     argv='["sh","-c","claude"]'; [ -e "$d/argv" ] && argv=$(cat "$d/argv")
     printf '{"state":"live","status":{"state":"%s"},"status_ms":%s,"turn":0,"labels":%s,"argv":%s,"foreground":%s}\n' "$(cat "$d/status" 2>/dev/null || echo idle)" "$(date +%s%3N)" "$labels" "$argv" "$fg" ;;
   send) printf 'send %s %s\n' "$2" "$(printf '%s' "$3" | tr '\n' '|')" >>"$d/log"
+    [ -e "$d/send-hang" ] && exec sleep 30
     [ -e "$d/send-rc" ] && exit "$(cat "$d/send-rc")"; exit 0 ;;
   read) [ -e "$d/read-rc" ] && exit "$(cat "$d/read-rc")"
     if [ -e "$d/screen" ]; then cat "$d/screen"; else printf '────\n❯ \n────\n'; fi ;;
   keys) printf 'keys %s\n' "${*:2}" >>"$d/log"
+    [ -e "$d/send-hang" ] && exec sleep 30
     [ -e "$d/send-rc" ] && exit "$(cat "$d/send-rc")"; exit 0 ;;
   label) printf 'label %s\n' "${*:2}" >>"$d/log"
     [ -e "$d/label-rc" ] && exit "$(cat "$d/label-rc")"; rm -f "$d/unsent" ;;
@@ -423,5 +425,100 @@ func TestFirstMessageResentGuide(t *testing.T) {
 				t.Errorf("%s（指針のファイル %v）: 指針の行 %v: %q", c.name, file, has, got[0])
 			}
 		}
+	}
+}
+
+// hc send が待ちの長さで返らない（オーナーの下書きを待ち切って打った直後に止めた。herdr-core 0.1.20 の draft_wait）。
+// 打ったか分からないので、次の見回りで送り直さず、ラベルだけ外す（二重に送らない）。再開しても送り直さない。
+// 入力欄に残った文へ Enter だけ押す hc keys が返らないときも同じ。
+func TestFirstMessageSendTimesOut(t *testing.T) {
+	for _, screen := range []string{"", "\n────\n❯ 課題 `sample-site/S-7`。\n────\n"} {
+		f := newFirst(t)
+		old := firstSendWait
+		firstSendWait = func() time.Duration { return time.Second }
+		t.Cleanup(func() { firstSendWait = old })
+		if screen != "" {
+			f.put("screen", screen)
+		}
+		f.put("send-hang", "")
+		got := f.round()
+		if len(got) != 1 || (!strings.HasPrefix(got[0], "send t42 ") && got[0] != "keys t42 enter") {
+			t.Fatalf("1回目: %q", got)
+		}
+		if !f.p.st.First["S-7|t42"] {
+			t.Fatal("返らなかった送りを、控えの送りかけから消した（次の見回りで二重に送る）")
+		}
+		if !strings.Contains(f.log.String(), "届いたか分からないので送り直さない") {
+			t.Errorf("返らなかったことがログに無い: %s", f.log.String())
+		}
+		f.rm("send-hang")
+		st, _, err := LoadState("sample-site")
+		if err != nil || !st.First["S-7|t42"] {
+			t.Fatalf("控えに送りかけが保存されていない: %v", err)
+		}
+		f.p.st = st
+		if got := f.round(); len(got) != 1 || got[0] != "label t42 first_message.sent=" {
+			t.Fatalf("2回目は送り直さずラベルを外すだけのはず: %q", got)
+		}
+		if got := f.round(); got != nil {
+			t.Fatalf("片付いたあとに打った: %q", got)
+		}
+	}
+}
+
+// 最初のメッセージの送り直しの待ちは、hc の設定の draft_wait に余裕を足した長さ。draft_wait を長くした設定でも、
+// 下書きの待ちの前に hc を止めない（止めると届かないまま送らない側に倒れる）。読めない設定は hc と同じく既定で待つ。
+func TestFirstSendWaitFollowsDraftWait(t *testing.T) {
+	for _, c := range []struct {
+		name, config, env string
+		want              time.Duration
+	}{
+		{"設定が無い", "", "", 2 * time.Minute},
+		{"draft_wait を 180 秒", "draft_wait = 180\n", "", 4 * time.Minute},
+		{"小数", "draft_wait = 0.5\n", "", time.Minute + 500*time.Millisecond},
+		{"0 は待たない", "draft_wait = 0\n", "", time.Minute},
+		{"負は 0", "draft_wait = -5\n", "", time.Minute},
+		{"上限で頭を打つ", "draft_wait = 3600\n", "", 10 * time.Minute},
+		{"nan は既定", "draft_wait = nan\n", "", 2 * time.Minute},
+		{"inf は既定", "draft_wait = inf\n", "", 2 * time.Minute},
+		{"大きすぎる値は既定", "draft_wait = 1e100\n", "", 2 * time.Minute},
+		{"文字列は既定", "draft_wait = \"180\"\n", "", 2 * time.Minute},
+		{"壊れた設定は既定", "draft_wait = = 3\n", "", 2 * time.Minute},
+		{"ほかの設定だけ", "notes_quiet = 5\n", "", 2 * time.Minute},
+		{"整数も読む", "notes = true\ndraft_wait = 30\n", "", 90 * time.Second},
+		{"既定は HC_DRAFT_MS", "", "5000", time.Minute + 5*time.Second},
+		{"設定は HC_DRAFT_MS に勝つ", "draft_wait = 30\n", "5000", 90 * time.Second},
+		{"読めない HC_DRAFT_MS は 60 秒", "", "x", 2 * time.Minute},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", d)
+			t.Setenv("HC_DRAFT_MS", c.env)
+			if c.config != "" {
+				if err := os.MkdirAll(filepath.Join(d, "herdr-core"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(d, "herdr-core", "config.toml"), []byte(c.config), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := firstSendWait(); got != c.want {
+				t.Errorf("firstSendWait() = %s, want %s", got, c.want)
+			}
+		})
+	}
+	// XDG_CONFIG_HOME が無ければ ~/.config を読む
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HC_DRAFT_MS", "")
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".config", "herdr-core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config", "herdr-core", "config.toml"), []byte("draft_wait = 180\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstSendWait(); got != 4*time.Minute {
+		t.Errorf("~/.config の設定を読まない: %s", got)
 	}
 }
