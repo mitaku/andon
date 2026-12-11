@@ -36,6 +36,7 @@ func TestResuming(t *testing.T) {
 		{"sh", []string{"/bin/sh", "-c", `exec "$1" __resume "$2" --first`, "sh", "/h/herdr-core", "/s/r.json"}},
 		{"herdr-core", []string{"/opt/andon-home/.local/bin/herdr-core", "__resume", "/s/resume-1-ab.json", "--first"}},
 		{"herdr-core", []string{"/h/herdr-core", "__resume", "/s/r.json"}},
+		{"hc", []string{"/opt/andon-home/.local/bin/hc", "__resume", "/s/r.json", "--first"}},
 	} {
 		if !Resuming(c.name, c.argv) {
 			t.Errorf("再開の途中と読まない: %s %q", c.name, c.argv)
@@ -54,6 +55,10 @@ func TestResuming(t *testing.T) {
 		// シェルを直に指す shebang の台本（#!/bin/bash の ./tests/run）。argv の頭はシェルでも、名前は台本の名前
 		{"run", []string{"/bin/bash", "./tests/run"}},
 		{"deploy", []string{"/bin/sh", "/srv/deploy", "--now"}},
+		// 2 語目が __resume のほかのプログラム（argv の頭か名前が herdr-core でない）
+		{"backup", []string{"/opt/bin/backup", "__resume", "/tmp/job"}},
+		{"herdr-core", []string{"/opt/bin/backup", "__resume", "/tmp/job"}},
+		{"backup", []string{"/x/herdr-core", "__resume", "/tmp/job"}},
 		// 名前が取れないときも、シェルの起動の指定と読まない
 		{"", []string{"/bin/bash", "-lic", "x"}},
 	} {

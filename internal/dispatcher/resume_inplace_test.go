@@ -260,3 +260,57 @@ func TestEnsureFromBootCapsResumeWait(t *testing.T) {
 		t.Fatalf("上限で止まったのに hc を打った: %q", b)
 	}
 }
+
+// レビューの指摘 1: boot が再開の途中を見たあと、待ちの期限まで前に何も出ないままなら、止まった再開として起動し直す。
+// 変種: 前が helper のときと、引数つきのシェルのとき。最初から何も出ない端末は、今までどおり確かめられなかったで触らない
+func TestEnsureFromBootRestartsWhenResumeVanishes(t *testing.T) {
+	for _, fg := range []string{fgResumeHelper, fgResumeShell} {
+		d, _ := newEnsure(t)
+		old, oldAge := ResumeGrace, procAge
+		ResumeGrace = 200 * time.Millisecond
+		started := time.Now()
+		procAge = func(int) (time.Duration, error) { return time.Since(started), nil }
+		t.Cleanup(func() { ResumeGrace, procAge = old, oldAge })
+		putTerm(t, filepath.Join(d, "term"), fg)
+		putTerm(t, filepath.Join(d, "term.2"), "null")
+		os.Remove(filepath.Join(d, "log"))
+		did, err := EnsureFromBoot("/opt/andon/bin/andon", "/srv/plant", 50*time.Millisecond)
+		b, _ := os.ReadFile(filepath.Join(d, "log"))
+		if err != nil || !strings.Contains(did, "前に何も出ない") || strings.TrimSpace(string(b)) != strings.Join(respawnCalls, "\n") {
+			t.Fatalf("再開の途中のあと何も出ない（%s）: %q %q %v", fg, did, b, err)
+		}
+		if time.Since(started) < ResumeGrace {
+			t.Fatalf("再開の期限を待たずに片付けた（%s）", fg)
+		}
+	}
+	// 最初から何も出ない端末は、待っても今までどおり ErrUnsure で触らない
+	d, _ := newEnsure(t)
+	putTerm(t, filepath.Join(d, "term"), "null")
+	os.Remove(filepath.Join(d, "log"))
+	if did, err := EnsureFromBoot("/opt/andon/bin/andon", "/srv/plant", 50*time.Millisecond); !errors.Is(err, ErrUnsure) || did != "" {
+		t.Fatalf("最初から何も出ない: %q %v", did, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, "log")); len(b) != 0 {
+		t.Fatalf("最初から何も出ない端末に hc を打った: %q", b)
+	}
+}
+
+// レビューの指摘 2: 2 語目が __resume でも、argv の頭と名前が herdr-core（か hc）でなければ helper と読まず、触らない
+func TestEnsureLeavesOtherResumeArgAlone(t *testing.T) {
+	for _, fg := range []string{
+		`{"name":"backup","pid":4242,"argv":["/opt/bin/backup","__resume","/tmp/job"]}`,
+		`{"name":"herdr-core","pid":4242,"argv":["/opt/bin/backup","__resume","/tmp/job"]}`,
+		`{"name":"backup","pid":4242,"argv":["/x/herdr-core","__resume","/tmp/job"]}`,
+	} {
+		d, round := newEnsure(t)
+		read := fakeAge(t, time.Hour, nil)
+		putTerm(t, filepath.Join(d, "term"), fg)
+		did, calls, err := round()
+		if err == nil || errors.Is(err, ErrResuming) || did != "" || calls != nil || !strings.Contains(err.Error(), "触らない") {
+			t.Fatalf("別のプログラム（%s）を片付けたか、再開の途中と読んだ: %q %q %v", fg, did, calls, err)
+		}
+		if len(*read) != 0 {
+			t.Fatalf("別のプログラム（%s）で始まった時刻を読んだ", fg)
+		}
+	}
+}

@@ -133,6 +133,11 @@ func ensureTerm(andon, cwd string, wait time.Duration, waiting func(), waitResum
 				t, gone, err = getDispatcher()
 				continue
 			}
+			// boot が再開の途中を見たあと、待ちの期限まで前に何も出ないままなら、止まった再開と見る。
+			// 触らずに帰ると、フックも前に何も出ない端末を起動し直さないので、dispatcher が戻らない
+			if !resumeEnd.IsZero() {
+				stale = fmt.Sprintf("再開の途中のあと、始まって %s を過ぎても前に何も出ない", ResumeGrace)
+			}
 			break
 		}
 		if !spawn.Resuming(t.Foreground.Name, t.Foreground.Argv) {
@@ -162,8 +167,6 @@ func ensureTerm(andon, cwd string, wait time.Duration, waiting func(), waitResum
 			return "", err
 		}
 		return "dispatcher を起動した", nil
-	case t.Foreground == nil:
-		return "", fmt.Errorf("%w（%s は %v 待っても前に出ているものが取れない）", ErrUnsure, t.Address, wait)
 	case stale != "":
 		if t.Address == "" {
 			return "", fmt.Errorf("hc get %s に address が無い", Name)
@@ -172,6 +175,8 @@ func ensureTerm(andon, cwd string, wait time.Duration, waiting func(), waitResum
 			return "", err
 		}
 		return fmt.Sprintf("dispatcher の端末（%s）のその場の再開が止まっていた（%s）ので、片付けて起動し直した", t.Address, stale), nil
+	case t.Foreground == nil:
+		return "", fmt.Errorf("%w（%s は %v 待っても前に出ているものが取れない）", ErrUnsure, t.Address, wait)
 	case IsDispatcher(t.Foreground.Argv):
 		space, tab := Place(cwd)
 		if t.Labels["herdr.space"] == space && t.Labels["herdr.tab"] == tab {

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"golang.org/x/sys/unix"
 )
 
 // 再開の合図（herdr-core 0.1.23 の OSC 7577。ADR-0082 決めたこと 3）。端末の中のプログラムが、端末を失ったあとに
@@ -108,7 +106,7 @@ func ArmResume(pid int, argv []string, cwd string) error {
 	if err != nil {
 		return err
 	}
-	if f, err := os.OpenFile(resumeTTY, os.O_WRONLY|unix.O_NOCTTY, 0); err == nil {
+	if f, err := os.OpenFile(resumeTTY, os.O_WRONLY|noCTTY, 0); err == nil {
 		_, werr := f.Write(sig)
 		cerr := f.Close()
 		if werr != nil {

@@ -152,7 +152,12 @@ hook "dt-resume-wait: 始まった時刻の読めない再開の途中（無い 
   && ok "dt-resume-wait: 前に出ている再開の途中のプロセスの始まった時刻が読めなければ、確かめられなかったと1行出して触らない" \
   || fail "dt-resume-wait: 始まった時刻の読めない再開の途中を片付けたか、理由の行が無い"
 script='{"name":"run","pid":PID,"argv":["/bin/bash","./tests/run"]}'
+other='{"name":"backup","pid":PID,"argv":["/opt/bin/backup","__resume","/tmp/job"]}'
 if [ -n "$old" ]; then
+  hook "dt-resume-wait: 2 語目が __resume のほかのプログラム（名前は backup。pid 1 の古いプロセス）" "$other" 1
+  ! touched && grep -q '触らない' "$tmp/step.out" \
+    && ok "dt-resume-wait: 2 語目が __resume でも、argv の頭と名前が herdr-core でないプログラムは helper と読まず、30 秒を過ぎても触らない" \
+    || fail "dt-resume-wait: 2 語目が __resume のほかのプログラムを片付けたか、触らない理由の行が無い"
   hook "dt-resume-wait: シェルを直に指す shebang の台本（名前は run。pid 1 の古いプロセス）" "$script" 1
   ! touched && grep -q '触らない' "$tmp/step.out" \
     && ok "dt-resume-wait: シェルを直に指す shebang の台本は、argv の頭がシェルでも再開の途中と読まず、30 秒を過ぎても触らない" \
@@ -234,6 +239,21 @@ else
   fail "dt-boot-wait: 替わらない再開の途中を、30 秒待ってから片付けて起動し直さない（$took 秒・$calls）"
 fi
 kill "$young" 2>/dev/null; wait "$young" 2>/dev/null
+# 再開の途中のあと前に何も出ないまま 30 秒を過ぎる → 止まった再開として片付けて起動し直す
+sleep 300 &
+young=$!
+echo "{\"address\":\"t1\",\"state\":\"live\",\"argv\":[\"/bin/bash\"],\"labels\":{\"role\":\"dispatcher\"},\"foreground\":${helper//PID/$young}}" >"$bt/before"
+rm -f "$bt/switch" "$bt/gap" "$bt/young"
+( sleep 2; touch "$bt/gap" ) &
+boot "dt-boot-wait: 再開の途中のあと、前に何も出ないまま"
+calls=$(grep -E '^hc (keep|kill|rm) |^hc run .*--name dispatcher' "$bt/calls" | cut -d' ' -f2-3 | tr '\n' ' ')
+if [ "$calls" = "keep t1 kill t1 rm t1 run --bg " ] && [ "$took" -ge 25 ] && grep -q '前に何も出ない' "$bt/out"; then
+  ok "dt-boot-wait: 再開の途中のあと前に何も出ないまま 30 秒を過ぎたら、boot は止まった再開として片付けて起動し直す（$took 秒）"
+else
+  fail "dt-boot-wait: 再開の途中のあと前に何も出ない端末を、30 秒のあとに片付けて起動し直さない（$took 秒・$calls）"
+fi
+kill "$young" 2>/dev/null; wait "$young" 2>/dev/null
+rm -f "$bt/gap"
 # 再開のプロセスが 10 秒ごとに入れ替わり、いつも若く読まれる → boot は上限（30 秒と前に出ているものを待つ 5 秒）で止まり、触らない
 printf '%s' "{\"address\":\"t1\",\"state\":\"live\",\"argv\":[\"/bin/bash\"],\"labels\":{\"role\":\"dispatcher\"},\"foreground\":$helper}" >"$bt/before.tmpl"
 ( while [ ! -e "$bt/stop" ]; do sleep 10 & echo $! >"$bt/young.new"; mv "$bt/young.new" "$bt/young"; wait $!; done ) &
