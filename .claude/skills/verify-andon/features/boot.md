@@ -48,7 +48,7 @@
   - 照らす条件 1: `internal/boot/boot.go` の `linkAquaTools`。`aqua which` が実行できるファイルを答えるのに、`~/.local/bin/<道具>` が無ければ落ちる
   - 照らす条件 2: 地図の「その答えを指す symlink である」。リンクの先が `aqua which` の答えと違えば落ちる
   - 照らす条件 3: `internal/boot/boot.go` の `aquaWhich`。答えが実行できるファイルでないのに、`~/.local/bin/<道具>` に symlink が残れば落ちる
-  - 照らす条件 4: 地図の「symlink でない実ファイルなら」。boot は触らないので ok にしない
+  - 照らす条件 4: 地図の「symlink でない実ファイルか」。boot は触らないので ok にしない
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/extskills.go`、`package/skills/`、`package/gh-skills.txt`
   - 照らす条件 1: 地図の「symlink がその置き場を指す」。skill の `andon-<名>` の symlink が無ければ落ちる
