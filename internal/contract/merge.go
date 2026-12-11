@@ -17,6 +17,9 @@ type Merging struct {
 	Prev string `json:"prev,omitempty"`
 	// PrevFails は、前の課題が done になってからの回し直しで gate が判定できなかった回数（3 回までは知らせずに次の巡で回し直す）
 	PrevFails int `json:"prev_fails,omitempty"`
+	// RulesUnread は、仕組みが働く repo として決めた approve・needs_human のあと、回し直しの守り（guardLost）が既定の branch か
+	// ruleset を続けて読めなかった巡の数（読めたら 0 に戻す）。rulesUnreadTries 回目に 1 回だけ Chief of Staff へ知らせる
+	RulesUnread int `json:"rules_unread,omitempty"`
 }
 
 // Merge は andon issue merge の出力（docs/contract.md の「gate のあとのマージと片付け」）。Notify を待ちに積むのは dispatcher。

@@ -2,7 +2,7 @@
 
 > このファイルは `andon process render` が [`process/states/gate.yaml`](../../process/states/gate.yaml) から作ったもの。直すときは YAML を直して作り直す（手で直さない）。
 
-出所: dispatcher.md §5（P6a）・§3.2・contract.md §7・ADR-0010 決めたこと 1・ADR-0017 決めたこと 4 の (5)・5・6。andon issue merge の記録（<slug>.merge.json。書き手は merge だけ）の 1 件（課題ごと。review に入った log.jsonl の行を Row に持つ）が Decision・Merged・Wait・Approved で状態を持つ（Retries は base が動いたか必須の check で断られたマージを打ち直した回数。Polled は approve・needs_human・behind を決めたあと PR の head を最後に聞いた時刻）。dispatcher は review の課題ごとに merge を打ち、返った通知を積むだけ。gh の上限の待ちは kanban ごとなので dispatcher の控えに残す
+出所: dispatcher.md §5（P6a）・§3.2・contract.md §7・ADR-0010 決めたこと 1・ADR-0017 決めたこと 4 の (5)・5・6。andon issue merge の記録（<slug>.merge.json。書き手は merge だけ）の 1 件（課題ごと。review に入った log.jsonl の行を Row に持つ）が Decision・Merged・Wait・Approved で状態を持つ（Retries は base が動いたか必須の check で断られたマージを打ち直した回数。Polled は approve・needs_human・behind を決めたあと PR の head を最後に聞いた時刻。RulesUnread は仕組みが働く repo として決めた approve・needs_human のあと、回し直しの守りが既定の branch か ruleset を続けて読めなかった巡の数で、読めたら 0 に戻し、10 回目に通知 `gate`〈ruleset_unread〉を 1 回だけ Chief of Staff へ届ける。ADR-0068 決めたこと 4 の 2026-12-06 と 2026-12-12 の追記）。dispatcher は review の課題ごとに merge を打ち、返った通知を積むだけ。gh の上限の待ちは kanban ごとなので dispatcher の控えに残す
 
 ## 図
 
@@ -80,7 +80,7 @@ stateDiagram-v2
 | `merged` | マージした | `merge:Merged` |
 | `finished` | 片付けた |  |
 
-状態でない項目（拾う位置とデータ）: `merge:Sha`・`merge:Decision`・`merge:Retries`・`merge:Polled`
+状態でない項目（拾う位置とデータ）: `merge:Sha`・`merge:Decision`・`merge:Retries`・`merge:Polled`・`merge:RulesUnread`
 
 ## 移り方
 

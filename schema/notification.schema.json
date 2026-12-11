@@ -119,12 +119,14 @@
         "reasons": { "description": "As in the gate record.", "type": "array", "items": { "type": "string" } },
         "record": { "description": "Path of the gate record.", "$ref": "#/$defs/path" },
         "unsent": { "description": "Only with decision fix: the worker's address the reasons could not be sent to (its terminal is gone). The notification is then delivered to the Chief of Staff.", "type": "string", "minLength": 1 },
-        "no_agent": { "description": "Only with decision fix: the issue has no worker (agent is empty), so the reasons were sent to no one. The notification is then delivered to the Chief of Staff.", "const": true }
+        "no_agent": { "description": "Only with decision fix: the issue has no worker (agent is empty), so the reasons were sent to no one. The notification is then delivered to the Chief of Staff.", "const": true },
+        "ruleset_unread": { "description": "Only with decision approve or needs_human: after a decision made for a repository where the reserve-then-update mechanism works, the dispatcher could not read the default branch or its ruleset for 10 polls in a row, so a revert of the ruleset would not trigger a re-run of the gate. Sent once per run of failed reads. The notification is then delivered to the Chief of Staff.", "const": true }
       },
       "allOf": [
         { "if": { "properties": { "decision": { "enum": ["approve", "fix", "needs_human"] } } }, "then": { "required": ["record"] } },
         { "if": { "required": ["unsent"] }, "then": { "properties": { "decision": { "const": "fix" } } } },
-        { "if": { "required": ["no_agent"] }, "then": { "properties": { "decision": { "const": "fix" } }, "not": { "required": ["unsent"] } } }
+        { "if": { "required": ["no_agent"] }, "then": { "properties": { "decision": { "const": "fix" } }, "not": { "required": ["unsent"] } } },
+        { "if": { "required": ["ruleset_unread"] }, "then": { "properties": { "decision": { "enum": ["approve", "needs_human"] } } } }
       ]
     },
     "merged": {

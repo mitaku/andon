@@ -111,6 +111,9 @@ func line(n Notification) string {
 			if d.NoAgent {
 				s += "。担当（agent）がいないので送っていない"
 			}
+			if d.RulesetUnread {
+				s += "。仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが止まっている"
+			}
 			return s
 		}
 	case contract.MergedDetail:

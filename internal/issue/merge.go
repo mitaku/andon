@@ -470,7 +470,8 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 // あとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて
 // true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。gate が古い base を今の守りで見る）。
 // GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけ。既定の branch か ruleset が読めない（権限・404・形が違う）巡は、
-// 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。gh の上限のときと、PR が open でない（マージされた・閉じた）ときも
+// 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。続けて読めない巡を w.RulesUnread に数え、rulesUnreadTries 回目に
+// 1 回だけ通知 gate（ruleset_unread）を積む（読めたら 0 に戻す）。gh の上限のときと、PR が open でない（マージされた・閉じた）ときも
 // 回し直さない。
 func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool) bool {
 	if !due || (w.Decision != "approve" && w.Decision != "needs_human") || w.Merged != "" || !contract.IsSHA(w.Sha) {
@@ -497,10 +498,20 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 		res.Log = append(res.Log, fmt.Sprintf("%s の ruleset が読めない（次に聞く巡で聞き直す）: %v", c.id, err))
 		return false
 	}
-	if !RulesetLost(rs) {
-		if !rs.Read {
-			res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（%s。働かない repo に変わったと読まず、次に聞く巡で聞き直す）", c.id, rs.Why))
+	if !rs.Read {
+		// 続けて読めない巡を数え、rulesUnreadTries 回目に 1 回だけ Chief of Staff へ知らせる（読めない間は回し直しの守りが
+		// 止まっているので、黙って続けない）。そのあとも 1 分に 1 回聞き直し、読めたら数え直す
+		w.RulesUnread++
+		res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（%s。働かない repo に変わったと読まず、次に聞く巡で聞き直す。続けて %d 回目）", c.id, rs.Why, w.RulesUnread))
+		if w.RulesUnread == rulesUnreadTries {
+			record := filepath.Join(c.l.Library(c.id), "gate", w.Sha+".json")
+			res.Notify = append(res.Notify, contract.Notice{Kind: "gate", Detail: contract.GateDetail{Decision: w.Decision,
+				Reasons: append([]string{RulesUnreadReason(rs.Why)}, g.Reasons...), Record: record, RulesetUnread: true}})
 		}
+		return false
+	}
+	w.RulesUnread = 0
+	if !RulesetLost(rs) {
 		return false
 	}
 	why := rs.Why
@@ -521,6 +532,16 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 		c.id, w.Decision, aheadText(g.BaseAhead), why))
 	c.closeGateQuestions(fmt.Sprintf("repo が仕組みの働かない repo に変わった（%s）。gate が古い base を見て回し直す", why), res)
 	return true
+}
+
+// rulesUnreadTries は、回し直しの守り（guardLost）が既定の branch か ruleset を続けて読めない巡の数の上限（1 分に 1 回聞くので約 10 分）。
+// この回数目に 1 回だけ Chief of Staff へ通知 gate（ruleset_unread）を届ける。一時の失敗（5xx・接続の切れ）で知らせないよう、
+// 読めたら数え直す（ADR-0068 決めたこと 5 の追記）。
+const rulesUnreadTries = 10
+
+// RulesUnreadReason は、続けて読めないときに Chief of Staff へ知らせる理由の 1 行目。
+func RulesUnreadReason(why string) string {
+	return fmt.Sprintf("仕組みが働く repo かを %d 回続けて読めない: %s", rulesUnreadTries, why)
 }
 
 // RulesetLost は、GitHub から読んだ結果 rs から、repo が仕組みの働かない repo に変わったと読むか（純粋関数。guardLost）。

@@ -34,6 +34,9 @@ func TestRouteOf(t *testing.T) {
 		{"gate needs_human", "gate", g("needs_human"), Facts{}, Record},
 		{"gate approve（マージしない）", "gate", g("approve"), Facts{}, Deliver},
 		{"gate approve（merge: auto）", "gate", g("approve"), Facts{AutoMerge: true}, Wait},
+		{"gate needs_human（ruleset を続けて読めない）", "gate", contract.GateDetail{Decision: "needs_human", RulesetUnread: true}, Facts{}, Deliver},
+		{"gate approve（ruleset を続けて読めない）", "gate", contract.GateDetail{Decision: "approve", RulesetUnread: true}, Facts{}, Deliver},
+		{"gate approve（merge: auto で ruleset を続けて読めない）", "gate", contract.GateDetail{Decision: "approve", RulesetUnread: true}, Facts{AutoMerge: true}, Deliver},
 		{"merged", "merged", contract.MergedDetail{PR: "x"}, Facts{}, Record},
 		{"merged（オーナー・片付けた）", "merged", contract.MergedDetail{By: "person"}, Facts{}, Record},
 		{"merged（片付けていない）", "merged", contract.MergedDetail{By: "person", Held: "x"}, Facts{}, Deliver},
@@ -399,6 +402,13 @@ func TestLineGateNoAgent(t *testing.T) {
 	}
 }
 
+func TestLineGateRulesetUnread(t *testing.T) {
+	d := contract.GateDetail{Decision: "needs_human", Reasons: []string{"仕組みが働く repo かを 10 回続けて読めない: x"}, Record: "/r.json", RulesetUnread: true}
+	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: needs_human（仕組みが働く repo かを 10 回続けて読めない: x） 記録 /r.json。仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが止まっている" {
+		t.Fatalf("回し直しが止まっていることを書かない: %q", got)
+	}
+}
+
 // 記録の無い gate（behind）は「記録」を描かない。記録のある gate の文は変えない（TestLineGateUnsent・TestLineGateNoAgent）。
 func TestLineGateNoRecord(t *testing.T) {
 	d := contract.GateDetail{Decision: "behind", Reasons: []string{"前の課題 D-0000 の PR がまだ main に入っていない"}}
@@ -442,6 +452,39 @@ func TestMergeDeliversUnsentFix(t *testing.T) {
 		}
 		if c.log != "" && !strings.Contains(log.String(), c.log) {
 			t.Errorf("%s: merge のログの行を写さない: %s", c.name, log.String())
+		}
+	}
+}
+
+// TestMergeDeliversRulesetUnread は、merge が積んだ ruleset_unread の通知 gate を、needs_human でも merge: auto の approve でも
+// Chief of Staff への待ちに積み、書く前の schema の照合を通すことを見る（無ければ今までどおり記録だけ）。
+func TestMergeDeliversRulesetUnread(t *testing.T) {
+	for _, c := range []struct {
+		name, decision, mark string
+		auto, deliver        bool
+	}{
+		{"needs_human", "needs_human", ``, false, false},
+		{"needs_human で ruleset を続けて読めない", "needs_human", `,"ruleset_unread":true`, false, true},
+		{"merge: auto の approve", "approve", ``, true, false},
+		{"merge: auto の approve で ruleset を続けて読めない", "approve", `,"ruleset_unread":true`, true, true},
+	} {
+		p := routeProject(t)
+		andon := filepath.Join(t.TempDir(), "andon")
+		auto := "false"
+		if c.auto {
+			auto = "true"
+		}
+		out := `{"issue":"D-0001","state":"` + c.decision + `","auto":` + auto + `,"log":[],"notify":[{"kind":"gate","detail":{"decision":"` + c.decision + `","reasons":["仕組みが働く repo かを 10 回続けて読めない: x"],"record":"/r.json"` + c.mark + `}}]}`
+		os.WriteFile(andon, []byte("#!/bin/sh\n[ \"$*\" = 'issue merge D-0001' ] || exit 9\ncat <<'EOF'\n"+out+"\nEOF\n"), 0o755)
+		p.c.Andon = andon
+		p.merge(p.tasks[0])
+		pending := len(p.st.Pending) == 1 && p.st.Pending[0].Kind == "gate" && jsonDetail(p.st.Pending[0].Detail)["ruleset_unread"] == true
+		rec := recorded(t)
+		if c.deliver && (!pending || len(rec) != 0) || !c.deliver && (len(p.st.Pending) != 0 || len(rec) != 1) {
+			t.Errorf("%s: 待ち %+v、記録 %+v", c.name, p.st.Pending, rec)
+		}
+		if err := p.st.Save(p.l.Slug); err != nil {
+			t.Errorf("%s: 積んだ通知が書く前の照合を通らない: %v", c.name, err)
 		}
 	}
 }

@@ -47,9 +47,12 @@ func RouteOf(n Notification, f Facts) Route {
 			}
 			return Record
 		case "needs_human":
+			if d.RulesetUnread {
+				return Deliver // 問いはオーナーへ出ているが、回し直しの守りが止まっていることは Chief of Staff しか直せない
+			}
 			return Record
 		case "approve":
-			if f.AutoMerge {
+			if f.AutoMerge && !d.RulesetUnread {
 				return Wait
 			}
 		}

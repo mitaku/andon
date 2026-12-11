@@ -564,6 +564,11 @@ pass|notification|.kind = "gate" | .detail = {decision: "fix", reasons: ["x"], r
 fail|notification|.kind = "gate" | .detail = {decision: "approve", reasons: [], record: "/x/gate/a.json", no_agent: true}|gate の no_agent が fix でない
 fail|notification|.kind = "gate" | .detail = {decision: "fix", reasons: ["x"], record: "/x/gate/a.json", no_agent: false}|gate の no_agent が true でない
 fail|notification|.kind = "gate" | .detail = {decision: "fix", reasons: ["x"], record: "/x/gate/a.json", no_agent: true, unsent: "t7"}|gate に no_agent と unsent が一緒
+pass|notification|.kind = "gate" | .detail = {decision: "needs_human", reasons: ["x"], record: "/x/gate/a.json", ruleset_unread: true}|kind gate（needs_human のあと ruleset を続けて読めない）
+pass|notification|.kind = "gate" | .detail = {decision: "approve", reasons: ["x"], record: "/x/gate/a.json", ruleset_unread: true}|kind gate（approve のあと ruleset を続けて読めない）
+fail|notification|.kind = "gate" | .detail = {decision: "fix", reasons: ["x"], record: "/x/gate/a.json", ruleset_unread: true}|gate の ruleset_unread が approve・needs_human でない
+fail|notification|.kind = "gate" | .detail = {decision: "behind", reasons: ["x"], ruleset_unread: true}|gate の ruleset_unread が behind
+fail|notification|.kind = "gate" | .detail = {decision: "approve", reasons: ["x"], record: "/x/gate/a.json", ruleset_unread: false}|gate の ruleset_unread が true でない
 pass|notification|.kind = "merged" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"}|kind merged
 pass|notification|.kind = "merged" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", by: "person"}|kind merged（オーナーがマージした）
 pass|notification|.kind = "merged" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", by: "person", held: "x"}|kind merged（オーナーがマージしたが片付けていない）
