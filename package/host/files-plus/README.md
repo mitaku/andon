@@ -41,7 +41,7 @@ Meant for documents written for people (a page an agent made to put a decision i
 
 ## What it runs
 
-Herdr's own calls are as in herdr-app 0.1.21 (`exec` of `sh` to list folders, or PowerShell on this computer with Windows and on another machine without `sh`; `git rev-parse` / `git status`, one scan per repository shared by the panels and none while the window isn't focused; `readTextFile`, `watchFolder`). files-plus adds, only when an image is clicked:
+Herdr's own calls are as in herdr-app 0.1.21 (`exec` of `sh` to list folders, or PowerShell on this computer with Windows and on another machine without `sh`; `git rev-parse` / `git status`, one scan per repository shared by the panels and none while the window isn't focused, except one when the panel opens or moves to another folder; `readTextFile`, `watchFolder`). files-plus adds, only when an image is clicked:
 
 | Call | Where |
 |---|---|

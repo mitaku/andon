@@ -553,7 +553,7 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
 async function filesPane({ on = null, noSh = false, here = { active: true }, ui = NO_UI, bare = false, platform = 'linux', wsl = false } = {}) {
   const calls = [];
   const ns = await load(`${HOST}/files-plus`, {
-    spaces: () => [{ id: 's1', active: true, machine: on, folder: '/r' }], panes: () => [{ pane: 'p1', cwd: '/r' }],
+    spaces: () => [{ id: 's1', active: true, machine: on, folder: here.cwd ?? '/r' }], panes: () => [{ pane: 'p1', cwd: here.cwd ?? '/r' }],
     focused: () => ({ pane: 'p1' }), theme: () => THEME, settings: () => ({ font_family: 'mono', font_size: 12, wsl }),
     window: () => ({ platform, active: here.active }), props: () => (bare ? { bare: true } : null), appHome: () => '/nowhere',
     watchFolder: () => Object.assign(new Promise(() => {}), { cancel() {} }),
@@ -564,7 +564,7 @@ async function filesPane({ on = null, noSh = false, here = { active: true }, ui 
         return { code: 0, stdout: 'd\0docs\0f\0a.txt\0', stderr: '' };
       }
       if (cmd === 'powershell') return { code: 0, stdout: JSON.stringify([{ name: 'docs', dir: true }, { name: 'a.txt', dir: false }]), stderr: '' };
-      if (cmd === 'git' && a[0] === 'rev-parse') return { code: 0, stdout: '/r\n', stderr: '' };
+      if (cmd === 'git' && a[0] === 'rev-parse') return { code: 0, stdout: `${opts.cwd}\n`, stderr: '' };
       if (cmd === 'git') return { code: 0, stdout: ' M a.txt\0', stderr: '' };
       return { code: 1, stdout: '', stderr: `unexpected ${cmd}` };
     },
@@ -631,6 +631,36 @@ await check('files-plus: 同じ repo の git status は、パネルが2つでも
   a.refresh(cx);
   await settle(a);
   assert.equal(statuses().length, 2, 'ウィンドウが前にあっても git status を打たない');
+});
+
+await check('files-plus: ウィンドウが裏の間は、Herdr の Files と同じく、パネルを開いたときとフォルダを替えたときの 1 回だけ git status を打ち、その後の読み直しと見回りでは打たない', async () => {
+  const here = { active: false };
+  const { statuses, open, settle, cx } = await filesPane({ here });
+  const a = await open();
+  assert.equal(statuses().length, 1, `開いたときに git status を ${statuses().length} 回打った（Herdr の Files は 1 回）`);
+  // The look-around after the panel is due, and a refresh asked for: no git while in the back.
+  a.context.pollAt = 0;
+  a.refreshIfDue(cx);
+  await settle(a);
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 1, '裏にある間の見回りか読み直しで git status を打った');
+  // The window goes to the back during the 25 ms before the scan: that scan is not run.
+  here.active = true;
+  a.refresh(cx);
+  here.active = false;
+  await settle(a);
+  assert.equal(statuses().length, 1, '走査の前に裏になったのに git status を打った');
+  // Moving to another folder in the back: one scan for the new folder, then none.
+  here.cwd = '/s';
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 2, '裏でフォルダを替えたときに 1 回打たない');
+  assert.equal(a.root, '/s', '替えたフォルダを読んでいない');
+  assert.equal(fromMod(a.marks)['/s/a.txt'], 'M', '替えたフォルダに印が付かない');
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 2, 'フォルダを替えたあと、裏の読み直しで git status を打った');
 });
 
 await check('files-plus: props の bare で、枠と角の丸みを外し、見出しを低くする（App 0.1.19 の埋め込み）。プレビューのボタンは残る', async () => {
