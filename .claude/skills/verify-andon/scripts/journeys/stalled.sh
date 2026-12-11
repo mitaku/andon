@@ -111,4 +111,26 @@ else
     fail "st-first-timeout: 返らない巡の hc send $sent 回（want 1）・${waited} 秒（want 110 以上）・次の巡の hc send $again 回（want 0）・ラベルを外す $unlabel 回（want 1）・ログの行"
   fi
 fi
+
+# st-first-draft-wait: 待つ長さは hc の設定の draft_wait に 1 分を足した長さ。draft_wait = 30 の設定を置くと、返らない hc send を 90 秒で止める
+# （設定を読まなければ 2 分）。設定はこの場面の終わりで消す
+echo "-- st-first-draft-wait: hc の設定の draft_wait = 30 で、返らない hc send を 90 秒で止める"
+hcconf=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/config.toml
+mkdir -p "${hcconf%/*}" && printf 'draft_wait = 30\n' >"$hcconf"
+if ! scene st5 claude-medium || ! first st5; then
+  fail "st-first-draft-wait: 前提（プロジェクト・課題・最初の巡）を作れない"
+else
+  : >"$tmp/hc.calls"
+  t0=$(date +%s)
+  first st5 hang
+  waited=$(($(date +%s) - t0)) sent=$(sends)
+  echo "  | 返らない巡: hc send $sent 回・${waited} 秒で戻った"
+  grep -F '届いたか分からないので送り直さない' "$tmp/st5.first.log" | sed 's/^/  | log: /'
+  if [ "$sent" = 1 ] && [ "$waited" -ge 85 ] && [ "$waited" -lt 110 ] && grep -qF 'が 1m30s で返らなかった' "$tmp/st5.first.log"; then
+    ok "st-first-draft-wait: draft_wait = 30 の設定で、返らない hc send を 90 秒で止めた"
+  else
+    fail "st-first-draft-wait: hc send $sent 回（want 1）・${waited} 秒（want 85 以上 110 未満）・ログの「1m30s で返らなかった」"
+  fi
+fi
+rm -f "$hcconf"
 [ "$fails" = 0 ] || exit 1

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/BurntSushi/toml"
 
 	"andon/internal/contract"
 	"andon/internal/ledger"
@@ -660,7 +663,8 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 		if left {
 			args = []string{"keys", agent, "enter"}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), firstSendWait)
+		wait := firstSendWait()
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "hc", args...)
 		cmd.Env = withoutTerminal()
@@ -669,7 +673,7 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 				// 待ちきれずに hc を止めた。hc はオーナーの下書きを待つ間に止められれば打たずにやめるが、打ち始めたあとは止められても
 				// 打ち終える（herdr-core 0.1.20 からの draft_wait）。届いたか分からないので、落ちたときと同じく送らない側に倒れる:
 				// 控えの「送りかけ」を残し、次の見回りでラベルだけ外す（届いていなければ担当は idle のまま stalled で届く）
-				p.logf("%s の担当 %s への最初のメッセージの hc %s が %s で返らなかった。届いたか分からないので送り直さない（届いていなければ stalled で知らせる）", id, agent, args[0], firstSendWait)
+				p.logf("%s の担当 %s への最初のメッセージの hc %s が %s で返らなかった。届いたか分からないので送り直さない（届いていなければ stalled で知らせる）", id, agent, args[0], wait)
 				return true
 			}
 			delete(p.st.First, rk)
@@ -697,9 +701,52 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 }
 
 // firstSendWait は sendFirst が hc send（と hc keys）の返りを待つ長さ。hc send はオーナーの打ちかけの下書きを、最後のキーから最大
-// draft_wait（既定 60 秒。herdr-core 0.1.20 から）待ってから打ち、打ったあと動き出すかを数秒見る。この長さで止めると、
-// 下書きを待ち切って打った直後に止めることがあり、届いたか分からなくなる。下書きの待ちと打つ前後の待ちより長くとる（検査が縮める）
-var firstSendWait = 2 * time.Minute
+// draft_wait（herdr-core 0.1.20 から。hc の設定の draft_wait、無ければ既定 60 秒）待ってから打ち、打ったあと動き出すかを数秒見る。
+// draft_wait より短く止めると、下書きを待つ間に止めて届かないか、待ち切って打った直後に止めて届いたか分からなくなる。
+// draft_wait に firstSendMargin を足した長さにし、firstSendCap で頭を打つ（見回りを長く止めない。検査が差し替える）
+var firstSendWait = func() time.Duration { return min(draftWait()+firstSendMargin, firstSendCap) }
+
+const (
+	firstSendMargin = time.Minute      // 下書きの待ちのあと、静けさ（3 秒）・打つ・動き出すかを見る（5 秒）までより長い
+	firstSendCap    = 10 * time.Minute // これより長い draft_wait は止めて送らない側に倒す（届かなければ stalled で知らせる）
+	draftWaitDef    = time.Minute      // hc の draft_wait の既定
+)
+
+// draftWait は hc が下書きを待つ長さ draft_wait を、hc と同じ置き場の設定（$XDG_CONFIG_HOME か ~/.config の
+// herdr-core/config.toml）から読む。無い・読めない・形が違う値は既定（環境変数 HC_DRAFT_MS があればそれ、無ければ 60 秒）。
+// 負の値は 0（hc と同じ）。hc の設定の読み手と同じく、壊れた設定でも既定で待つ。
+func draftWait() time.Duration {
+	def := draftWaitDef
+	if ms, err := strconv.ParseUint(os.Getenv("HC_DRAFT_MS"), 10, 63); err == nil {
+		def = time.Duration(ms) * time.Millisecond
+	}
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return def
+		}
+		dir = filepath.Join(home, ".config")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "herdr-core", "config.toml"))
+	if err != nil {
+		return def
+	}
+	var c struct {
+		DraftWait *float64 `toml:"draft_wait"`
+	}
+	if _, err := toml.Decode(string(b), &c); err != nil || c.DraftWait == nil {
+		return def
+	}
+	sec := *c.DraftWait
+	switch {
+	case math.IsNaN(sec) || math.IsInf(sec, 0) || sec > float64(math.MaxInt64/int64(time.Second)):
+		return def
+	case sec <= 0:
+		return 0
+	}
+	return time.Duration(sec * float64(time.Second))
+}
 
 // LeftInInput は画面（hc read）の入力欄の行に、最初のメッセージの1行目 first が残っているか。h は端末のハーネス。
 // 入力欄の行は、プロンプトの印（h.Prompt。Claude Code の ❯、Codex の ›、agy の >）で始まる最後の行（その上の同じ印の行は送った文の写し）。
