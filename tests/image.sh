@@ -712,6 +712,26 @@ GH
   xargs rm -rf <"$d/made/dirs"
   rm -rf "$d" "$HOME/.gitconfig"
 '
+# (a0q) boot が済んだあと、jq と gh を引くと ~/.local/bin のリンクから aqua の proxy でない本物に行き着き、その本物は aqua which の答えと同じ
+#   （ADR-0079 決めたこと 3・受け入れ条件 3）。proxy の実体の名前（aqua-proxy）を先に引いて、名前で見分ける確かめが何かを見ていることを確かめる
+aqua_links=$(dc exec -T dev bash -euc '
+  proxy=$(readlink -f "$(aqua root-dir)/bin/jq")
+  echo "proxy $proxy"
+  test "${proxy##*/}" = aqua-proxy
+  for t in jq gh; do
+    p=$(command -v "$t"); r=$(readlink -f "$p"); w=$(aqua which "$t")
+    echo "$t $p -> $r (aqua which $w)"
+    test "$p" = "$HOME/.local/bin/$t" && test -L "$p"
+    test "${r##*/}" != aqua-proxy && test "$r" = "$(readlink -f "$w")"
+  done
+  jq --version; gh --version | sed -n 1p
+' 2>&1) || {
+  printf '%s\n' "$aqua_links" >&2
+  echo 'FAIL image: boot のあと jq か gh が ~/.local/bin のリンクから aqua の本物に行き着かない（aqua の proxy を通る）' >&2
+  exit 1
+}
+printf '%s\n' "$aqua_links"
+echo 'ok   image: boot のあと jq と gh は ~/.local/bin のリンクから aqua の proxy でない本物に行き着く'
 # (a) ssh のセッション（非対話）に image の環境が渡ること。Herdr App の herdr-core serve もこの形で起きる
 ssh_dev() { dc exec -T dev ssh -i /workspace/.ssh/id_test -o BatchMode=yes -o StrictHostKeyChecking=no \
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR andon@127.0.0.1 "$@"; }
