@@ -207,3 +207,23 @@ func TestReadLogReview(t *testing.T) {
 	}
 	f.save()
 }
+
+// done の行は、誰が書いたか（dispatcher のマージ・オーナーのマージを見た settle・Chief of Staff の finish）に依らず、影響・手直し・結果の
+// 記録の控えに積む（tests/andon-dispatcher.sh の節 4b から移した: オーナーのマージのあとも、dispatcher がマージしたときと同じ道で拾う）。
+func TestDoneRowQueuesFollowUps(t *testing.T) {
+	for _, by := range []string{ledger.DispatcherBy, "terminal:t5", "terminal:t7"} {
+		t.Run(by, func(t *testing.T) {
+			var log strings.Builder
+			p := gluedProject(t, &log)
+			row := strings.Replace(statusRow("D-0004", "2026-11-19T00:50:00Z", "done"), `"by":"terminal:t7"`, `"by":"`+by+`"`, 1)
+			if !p.logRow([]byte(row), ledger.DispatcherBy, 0) {
+				t.Fatal("logRow が done の行で止まった")
+			}
+			for name, q := range map[string]Tries{"impact": p.st.Impact, "corrections": p.st.Corrections, "outcomes": p.st.Outcomes} {
+				if _, ok := q["D-0004"]; !ok {
+					t.Errorf("done の行（by %s）を %s の控えに積んでいない: %v", by, name, q)
+				}
+			}
+		})
+	}
+}
