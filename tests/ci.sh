@@ -224,22 +224,12 @@ for p in docs/image.md README.md README.ja.md AGENTS.md tests/README.md package/
 done
 [ -z "$(iso)" ] || die "変更が無いのに偽のセルの検査を選ぶ"
 ( set -o pipefail; { echo tests/isolation; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --isolation >/dev/null ) || die "--isolation が途中で抜けて前のコマンドが落ちる"
-# --isolation-verify: 検査の土台（--isolation が全部を選ぶパス）では all（verify-andon.sh の全部の場面）、ほかは changed（tests の job と同じ選び方）
+# --isolation-verify: verify-andon.sh は回し方の切り替えを持たないので、job isolation が呼ぶ間は、どの変更でも changed を出す（ADR-0080 決めたこと 8）
 isov() { printf '%s\n' "$@" | bash tests/lib/scope.sh --isolation-verify; }
-for p in tests/lib/isolate.sh tests/lib/kanban.sh tests/lib/andon.sh tests/lib/andon-refs.sh tests/lib/run-tests.sh tests/isolation .github/workflows/tests.yml; do
-  [ "$(isov "$p")" = all ] || die "検査の土台 $p で verify-andon.sh の全部の場面にならない: $(isov "$p")"
-  [ "$(isov docs/image.md "$p" tests/verify-andon.sh)" = all ] || die "検査の土台 $p をほかと混ぜると全部の場面にならない: $(isov docs/image.md "$p" tests/verify-andon.sh)"
+for p in tests/lib/isolate.sh tests/isolation .github/workflows/tests.yml tests/verify-andon.sh internal/issue/issue.go docs/image.md; do
+  [ "$(isov "$p")" = changed ] || die "$p で --isolation-verify が changed を出さない: $(isov "$p")"
 done
-for p in tests/verify-andon.sh .claude/skills/verify-andon/features/waiting.md internal/issue/issue.go tests/andon-gate.sh tests/host/screen.mjs docs/image.md \
-  tests/lib/scope.sh tests/lib/docs-scope.sh tests/lib/image-scope.sh tests/lib/pty-probe.py; do
-  [ "$(isov "$p")" = changed ] || die "$p で verify-andon.sh を変えたものに関係する場面だけにしない: $(isov "$p")"
-done
-[ "$(isov)" = changed ] || die "変更が無いのに verify-andon.sh を changed にしない: $(isov)"
-# 全部の場面になる変更は、--isolation が全部の検査を選ぶ変更と同じ
-for p in tests/lib/isolate.sh tests/isolation tests/lib/scope.sh tests/verify-andon.sh internal/issue/issue.go docs/image.md; do
-  if [ "$(wc -w <<<"$(iso "$p")")" -eq $((n_all - 1)) ]; then want=all; else want=changed; fi
-  [ "$(isov "$p")" = "$want" ] || die "$p で --isolation-verify（$(isov "$p")）が --isolation の全部の選び方と食い違う"
-done
+[ "$(isov)" = changed ] || die "変更が無いのに --isolation-verify が changed を出さない: $(isov)"
 ( set -o pipefail; { echo tests/isolation; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --isolation-verify >/dev/null ) || die "--isolation-verify が途中で抜けて前のコマンドが落ちる"
 # job isolation が PR で、選んだ検査を tests/isolation に渡す
 # 行ごと比べる（注釈にした行・|| true を付けた行・step の if は当たらない）
@@ -287,30 +277,7 @@ grep -qxF '            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITH
 grep -qE '^[[:space:]]*(env:|ANDON_VERIFY)' <<<$'      - name: tests/isolation\n        env:\n          ANDON_VERIFY_CHANGED: 1' || die "step が自分で渡す形を見る grep が、その形に当たらない"
 grep -qE '^[[:space:]]*(env:|ANDON_VERIFY)' <<<"$(sed -n '/^      - name: tests\/isolation$/,$p' <<<"$job")" && die "tests/isolation を打つ step が ANDON_VERIFY_* を自分で渡す"
 ok "scope --isolation: 検査の土台では全部、tests/ の検査と置き場ではその検査、Go では smoke.sh を、job isolation が tests/isolation で回す"
-ok "scope --isolation-verify: job isolation は、検査の土台では verify-andon.sh の全部の場面を、ほかは tests の job と同じ base で変えたものに関係する場面だけを回す"
-
-# 1e. scope --verify（tests/run --changed が verify-andon.sh を地図の形だけで回すか。ADR-0078 決めたこと 11）: 地図の側
-#     （検証の skill の置き場・verify-andon.sh・tests/lib/）が1つでも混ざれば full、ほかは製品のコード・文書・ほかの検査・知らないパスでも shape
-depth() { printf '%s\n' "$@" | bash tests/lib/scope.sh --verify; }
-# 製品の Go のファイル1つだけの回が、地図の深い段まで回して待った形（受け入れ条件 7）
-[ "$(depth internal/issue/issue.go)" = shape ] || die "製品の Go のファイル1つだけで地図の深い段まで回す: $(depth internal/issue/issue.go)"
-[ "$(depth AGENTS.md)" = shape ] || die "AGENTS.md だけで地図の深い段まで回す: $(depth AGENTS.md)"
-[ "$(depth docs/adr/0053-command-system.md)" = shape ] || die "ADR だけで地図の深い段まで回す: $(depth docs/adr/0053-command-system.md)"
-[ "$(depth internal/issue/issue_test.go cmd/kanban/main_test.go workflow_test.go docs/image.md)" = shape ] || die "Go のテストと文書だけで full"
-[ "$(depth)" = shape ] || die "変更が無いのに full"
-# 地図が見るファイル（gate.json・gate.go・tray）も、地図の側でなければ形だけ。似た名前の外のパスも地図の側に数えない
-[ "$(depth internal/issue/issue.go cmd/andon/main.go internal/issue/testdata/x.json embed.go go.mod mise.toml package/hooks/stop package/gate.json \
-  internal/gate/gate.go tray/src/lib/upload-api.ts package/skills/x tests/andon-gate.sh tests/run tests/package/01-names.sh .github/workflows/tests.yml \
-  .claude/settings.json .claude/skills/verify-andon-old/x tests/verify-andon-x.sh tests/libx/a docs-new/x NEW.md NEW)" = shape ] ||
-  die "地図の側を含まない変えたもので全部を回す"
-for p in $skill $skill/SKILL.md $skill/features/gate.md $skill/features/README.md $skill/scripts/drive.sh $skill/scripts/journeys/gate.sh \
-  .agents/skills/verify-andon .agents/skills/verify-andon/SKILL.md tests/verify-andon.sh tests/lib/andon.sh tests/lib/kanban.sh tests/lib/isolate.sh \
-  tests/lib/andon-refs.sh tests/lib/cpus.sh tests/lib/scope.sh; do
-  [ "$(depth internal/issue/issue.go "$p" docs/image.md)" = full ] || die "地図の側 $p を含むのに地図の形だけにする"
-done
-# 判定の付いたあとも入力を終わりまで読む
-( set -o pipefail; { echo tests/verify-andon.sh; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --verify >/dev/null ) || die "--verify が途中で抜けて前のコマンドが落ちる"
-ok "scope --verify: 地図の側を変えていなければ（製品の Go のファイル1つだけでも）verify-andon.sh は地図の形だけ、地図の側が混ざれば全部"
+ok "scope --isolation-verify: どの変更でも changed を出し、入力を終わりまで読む"
 
 # 2. run-tests: 1本ごとに出力をまとめ（混ざらない）、表を出し、落ちたものがあれば 1。skip は走らせない
 tmp=$(mktemp -d)
@@ -517,95 +484,35 @@ exec {held}>&-
 (refused 'この文は出ない' tests/nope.sh) 2>/dev/null && die "上の refused が断る理由を照らしていない"
 ok "run <file>: 渡した検査だけを同じ鍵で待って走らせ、標準入力を閉じ、表を出す。--changed のあとのファイル・検査でないもの・混ぜた引数は理由を1行出して 2 で断る"
 
-# 3b. run --changed: 地図の側を変えていなければ（文書だけ・製品の Go のファイル1つだけ）verify-andon.sh に ANDON_VERIFY_SHAPE=1 を渡し、
-#     地図の側が混ざれば代わりに ANDON_VERIFY_CHANGED=1 と ANDON_VERIFY_NOSELF=1 を渡す（関係する場面だけを回し、自分の確かめは回さない。ADR-0078 決めたこと 11）。
-#     外から渡った値は打ち消す（全部の回と名指した回を軽くしない）。写しの repo で、受けた値を書く偽の verify-andon.sh を走らせる
+# 3b. run --changed: verify-andon.sh は、どの変えたものでも同じ1つの回し方で走る（ADR-0080 決めたこと 8）。写しの repo で、
+#     走ったことを書く偽の verify-andon.sh を走らせ、製品の Go のファイル1つだけの木と地図の側を変えた木の両方で選んで走らせ、
+#     回し方の印を出さないことを見る
 v="$tmp/vrun" vo="$tmp/vrun-out" # 鍵と出力は写しの repo の外に置く（中に置くと未追跡の変えたものに数えられる）
 mkdir -p "$v/tests/lib" "$vo"
 cp tests/run "$v/tests/run"
 cp tests/lib/run-tests.sh tests/lib/cpus.sh tests/lib/scope.sh tests/lib/image-scope.sh "$v/tests/lib/"
-printf '%s\n' 'echo "shape=${ANDON_VERIFY_SHAPE:-}" >"$VRUN_OUT"' 'echo "changed=${ANDON_VERIFY_CHANGED:-} noself=${ANDON_VERIFY_NOSELF:-}" >"$VRUN_OUT.env"' >"$v/tests/verify-andon.sh"
-# 前からある道のスクリプト（ADR-0078 受け入れ条件 7 の「道のスクリプトを 1 つ変えた木」で変える）
+printf '%s\n' 'echo ran >"$VRUN_OUT"' >"$v/tests/verify-andon.sh"
 mkdir -p "$v/.claude/skills/verify-andon/scripts/journeys" && echo ': gate' >"$v/.claude/skills/verify-andon/scripts/journeys/gate.sh"
 git -C "$v" init -q
 git -C "$v" -c user.name=t -c user.email=t@example.com add -A
 git -C "$v" -c user.name=t -c user.email=t@example.com commit -qm base
-git -C "$v" update-ref refs/remotes/origin/main HEAD # verify-andon.sh が比べる base（origin/main との分かれ目）
-# CI は ANDON_VERIFY_BASE に PR の base を入れる。写しの repo には無い commit なので、場面ごとに渡すときだけ渡す
-# venv: 偽の verify-andon.sh が受けた ANDON_VERIFY_CHANGED と ANDON_VERIFY_NOSELF（走らなければ空）
-venv() { cat "$vo/got.env" 2>/dev/null || true; }
-vrun() { rm -f "$vo/got.env"; env -u ANDON_VERIFY_BASE ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
-echo doc >"$v/AGENTS.md"
-# 外から場面を絞る値と自分の確かめを飛ばす値を渡しても、地図の側を変えていない回は地図の形だけを渡し、ほかの2つは渡さない
-rm -f "$vo/got"; vrun env ANDON_VERIFY_CHANGED=1 ANDON_VERIFY_NOSELF=1 bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: AGENTS.md だけで verify-andon.sh に地図の形だけを渡さない: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-[ "$(venv)" = 'changed= noself=' ] || die "run --changed: AGENTS.md だけの回に、外から渡った ANDON_VERIFY_CHANGED・ANDON_VERIFY_NOSELF を渡す: $(venv)"
-grep -qF 'verify-andon.sh は地図の形だけ（--shape）' "$vo/out" || die "run --changed: 地図の形だけにした理由の行が無い: $(cat "$vo/out")"
-grep -qF ': 1 個 → 走らせる: tests/verify-andon.sh' "$vo/out" || die "run --changed: 前提が崩れた: 変えたものが AGENTS.md の1個でない: $(cat "$vo/out")"
-rm "$v/AGENTS.md"
-# 製品の Go のファイル1つだけの木（ADR-0078 受け入れ条件 7）
+git -C "$v" update-ref refs/remotes/origin/main HEAD
+vrun() { env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
+# 製品の Go のファイル1つだけの木（ADR-0080 受け入れ条件 2）と、道のスクリプトを1つ変えた木で、どちらも verify-andon.sh を選んで走らせる
 mkdir -p "$v/internal/x" && echo 'package x' >"$v/internal/x/x.go"
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
 grep -qF '変えたもの（' "$vo/out" && grep -qF '）: 1 個 → 走らせる: ' "$vo/out" || die "run --changed: 前提が崩れた: 変えたものが internal/x/x.go の1個でない: $(cat "$vo/out")"
-[ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: 製品の Go のファイル1つだけで verify-andon.sh に地図の形だけを渡さない: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-grep -qF 'から地図の側を変えていない' "$vo/out" || die "run --changed: 製品の Go のファイル1つだけの回に、地図の形だけにした理由の行が無い: $(cat "$vo/out")"
-[ "$(venv)" = 'changed= noself=' ] || die "run --changed: 製品の Go のファイル1つだけの回に、場面を絞る値か自分の確かめを飛ばす値を渡す: $(venv)"
+[ "$(cat "$vo/got" 2>/dev/null)" = ran ] || die "run --changed: 製品の Go のファイル1つだけの木で verify-andon.sh を走らせない: $(cat "$vo/out")"
 rm "$v/internal/x/x.go"
-# 道のスクリプトを 1 つ変えた木（ADR-0078 受け入れ条件 7）: 地図の形だけにせず、変えたものに関係する場面だけを回させ（ANDON_VERIFY_CHANGED=1。
-# PR の CI と同じ選び方）、検査の自分の確かめは回させない（ANDON_VERIFY_NOSELF=1）
 echo ': x' >>"$v/.claude/skills/verify-andon/scripts/journeys/gate.sh"
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
 grep -qF ': 1 個 → 走らせる: ' "$vo/out" || die "run --changed: 前提が崩れた: 変えたものが道のスクリプト1個でない: $(cat "$vo/out")"
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: 道のスクリプトを1つ変えた木で地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-[ "$(venv)" = 'changed=1 noself=1' ] || die "run --changed: 道のスクリプトを1つ変えた木で、関係する場面だけ（ANDON_VERIFY_CHANGED=1）と自分の確かめを回さない（ANDON_VERIFY_NOSELF=1）を渡さない: $(venv) $(cat "$vo/out")"
-grep -qF 'verify-andon.sh は変えたものに関係する場面だけを回し、自分の確かめは回さない' "$vo/out" || die "run --changed: 道のスクリプトを1つ変えた木に、場面を絞った理由の行が無い: $(cat "$vo/out")"
+[ "$(cat "$vo/got" 2>/dev/null)" = ran ] || die "run --changed: 道のスクリプトを1つ変えた木で verify-andon.sh を走らせない: $(cat "$vo/out")"
+# 回し方の印（地図の形だけ・関係する場面だけ）の行を出さない。照らす grep が、その行に当たる場合があることも見る
+grep -qE 'verify-andon\.sh は(地図の形だけ|変えたものに関係する場面)' <<<'verify-andon.sh は地図の形だけ（--shape）' || die "回し方の印の行を見る grep が、その行に当たらない"
+if grep -qE 'verify-andon\.sh は(地図の形だけ|変えたものに関係する場面)' "$vo/out"; then die "run --changed: verify-andon.sh の回し方の印の行を出す: $(cat "$vo/out")"; fi
 git -C "$v" checkout -q -- .claude/skills/verify-andon/scripts/journeys/gate.sh
-# 地図の側（ここでは verify-andon.sh）が混ざれば、外から値を渡しても地図の形だけにせず、関係する場面を自分の確かめなしで回させる
-echo '# x' >>"$v/tests/verify-andon.sh"
-rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: 地図の側が混ざっても（外から値を渡すと）地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-grep -qF 'verify-andon.sh は地図の形だけ' "$vo/out" && die "run --changed: 地図の側が混ざるのに地図の形だけの行を出す: $(cat "$vo/out")"
-[ "$(venv)" = 'changed=1 noself=1' ] || die "run --changed: verify-andon.sh を変えた回に、関係する場面だけと自分の確かめを回さないを渡さない: $(venv)"
-# 全部の回と名指した回は、外から渡った値で軽くしない（全部を回したいときは名指す。ADR-0078 決めたこと 11）
-rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 ANDON_VERIFY_CHANGED=1 ANDON_VERIFY_NOSELF=1 bash "$v/tests/run"
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run（全部）: 外から渡った値で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
-[ "$(venv)" = 'changed= noself=' ] || die "run（全部）: 外から渡った値で場面を絞るか自分の確かめを飛ばす: $(venv)"
-rm -f "$vo/got"; vrun env ANDON_VERIFY_SHAPE=1 ANDON_VERIFY_CHANGED=1 ANDON_VERIFY_NOSELF=1 bash "$v/tests/run" "$v/tests/verify-andon.sh"
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] && [ "$(venv)" = 'changed= noself=' ] \
-  || die "run tests/verify-andon.sh（名指し）: 外から渡った値で軽くする: $(cat "$vo/got" 2>/dev/null) $(venv) $(cat "$vo/out")"
-# 確かめの読み方が受けた値を見分けること（venv が何も読まずに空の形で通らない）
-printf '%s\n' 'changed=1 noself=1' >"$vo/got.env"
-[ "$(venv)" = 'changed=1 noself=1' ] || die "venv が偽の verify-andon.sh の書いた値を読まない"
-# ASCII の外の字を含む地図の側のパス（git が引用符で包む形）も地図の側に数える。commit した変更と未追跡のファイルの両方で見る
-gv0() { git -C "$v" -c user.name=t -c user.email=t@example.com "$@"; }
-gv0 checkout -q -- tests/verify-andon.sh
-echo '# x' >"$v/tests/lib/日.sh"
-rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: 未追跡の tests/lib/日.sh を地図の側と読まずに地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-gv0 add tests/lib/日.sh && gv0 commit -qm lib
-rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: commit した tests/lib/日.sh を地図の側と読まずに地図の形だけにする: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-gv0 reset -q --hard HEAD~1
-echo '# x' >>"$v/tests/verify-andon.sh"
-# 判定は verify-andon.sh が比べる base（ANDON_VERIFY_BASE か origin/main との分かれ目）からの変えたもので決める。
-# <base> を狭めて渡しても（枝で地図の側を commit したあと、文書だけを直して --changed HEAD）、深い段を飛ばさない
-gv() { git -C "$v" -c user.name=t -c user.email=t@example.com "$@"; }
-gv add -A && gv commit -qm map
-echo doc2 >"$v/AGENTS.md"
-rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
-grep -qF ': 1 個 → 走らせる: tests/verify-andon.sh' "$vo/out" || die "run --changed HEAD: 前提が崩れた: 渡した base からの変えたものが AGENTS.md の1個でない: $(cat "$vo/out")"
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed HEAD: 枝に地図の側の commit があるのに、渡した base からの文書だけで地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
-rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD~1
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed HEAD~1: 地図の側の commit を含む範囲で地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
-rm -f "$vo/got"; vrun env ANDON_VERIFY_BASE="$(gv rev-parse HEAD)" bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape=1 ] || die "run --changed: verify-andon.sh の base（ANDON_VERIFY_BASE）からは文書だけなのに全部を回す: $(cat "$vo/got" 2>/dev/null) $(cat "$vo/out")"
-# verify-andon.sh の base が読めない（写しに無い commit）なら、差分を取れないので全部を回す（未追跡のファイルだけで決めない）
-rm -f "$vo/got"; vrun env ANDON_VERIFY_BASE=0123456789abcdef0123456789abcdef01234567 bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: verify-andon.sh の base が読めないのに地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
-gv update-ref -d refs/remotes/origin/main
-rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
-[ "$(cat "$vo/got" 2>/dev/null)" = shape= ] || die "run --changed: origin/main が無く verify-andon.sh の base を決められないのに地図の形だけにする: $(cat "$vo/got" 2>/dev/null)"
-ok "run --changed: 文書だけの木と製品の Go のファイル1つだけの木では verify-andon.sh に地図の形だけ（ANDON_VERIFY_SHAPE=1）を渡し、道のスクリプトを1つ変えた木と地図の側が混ざる回には関係する場面だけ（ANDON_VERIFY_CHANGED=1）と自分の確かめを回さない（ANDON_VERIFY_NOSELF=1）を渡し、全部の回と名指した回では外から渡った値を打ち消す"
+ok "run --changed: 製品の Go のファイル1つだけの木でも道のスクリプトを1つ変えた木でも、verify-andon.sh を同じ回し方で選んで走らせる"
 
 # 4. isolation: 番兵に数千のファイルを書かれても、出力はフォルダごとの件数のまとめで1画面に収まり、全部の差分はファイルに残る。
 #    まとめに隠れずに、別の置き場への小さな書き込みと読んだファイルも出る。go test を偽の go に替えて、tests/isolation を回す。
