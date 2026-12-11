@@ -14,6 +14,7 @@
 #   rereadfail（数）があれば、gh pr merge の失敗のあとの読み直し（reread）が同じに落ちる。
 #   race があれば、gh pr merge はオーナーが直前にマージしていた形で失敗する（merged を置いてから 1 で終わる）。
 #   limit があれば、次の gate の読み（view）が1回だけ、2 行目で secondary の上限を言って落ちる（limit を消してから 1 で終わる）。
+#   polllimit があれば、gate が判定したあとの head の読み直し（--json state,headRefOid）が1回だけ、同じに落ちる。
 set -uo pipefail
 . "$(dirname "$0")/../sandbox.sh"
 
@@ -40,6 +41,8 @@ if [ "\$1 \$2" = "pr view" ]; then
   esac
   [ -n "\$k" ] || { echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99; }
   echo "\$k" >>$d/reads
+  if [ "\$k" = view ] && [ "\${sig#,}" = headRefOid ] && [ -z "\$q" ] && [ -f $d/polllimit ]; then   # 判定のあとの head の読み直し（state,headRefOid）
+    rm $d/polllimit; printf '%s\n' 'HTTP 403' 'gh: You have exceeded a secondary rate limit.' >&2; exit 1; fi
   if [ "\$k" = view ] && [ -f $d/limit ]; then rm $d/limit; printf '%s\n' 'HTTP 403' 'gh: You have exceeded a secondary rate limit.' >&2; exit 1; fi
   [ "\$k" != remerge ] || flaky viewfail
   [ "\$k" != reread ] || flaky rereadfail
@@ -121,7 +124,7 @@ mkpr() {
     mergeStateStatus: "CLEAN", author: {login: "verify-bot"}, changedFiles: 1, isCrossRepository: false}' >"$d/view.json"
   echo '[[{"filename":"docs/verify.md","additions":1,"deletions":0}]]' >"$d/files.json"
   printf '%s\n' 'diff --git a/docs/verify.md b/docs/verify.md' '--- /dev/null' '+++ b/docs/verify.md' '@@ -0,0 +1 @@' "+$i" >"$d/diff"
-  rm -f "$d/merged" "$d/merges" "$d/marks" "$d/viewfail" "$d/rereadfail" "$d/race" "$d/limit"
+  rm -f "$d/merged" "$d/merges" "$d/marks" "$d/viewfail" "$d/rereadfail" "$d/race" "$d/limit" "$d/polllimit"
   (cd "$wt" && HC_TERMINAL_ID=tw "$andon" issue report "$i" --pr https://github.com/example/sample-site/pull/7 <<<"## Report" >/dev/null \
     && HC_TERMINAL_ID=tw "$andon" issue submit "$i" >/dev/null) >&2 || return 1
   echo "$i"
@@ -211,13 +214,35 @@ else
   ok "mg-norepo-outcome: repo の無い課題の結果の記録は kanban の worktree の rollout を数えず、repo のある課題は worktree の rollout のセッションを数える"
 fi
 
+# mg-poll-limit: gate が approve を決めたあと（merge: person でオーナーのマージを待つ）、1 分たって PR の head を読み直す gh が上限で落ちる
+# （上限の語は stderr の 2 行目）。上限の待ちにし、前の判定のまま先へ進まない（マージしない・問いを出さない）。上限の待ちが控えに残るので
+# mg-gate-limit の前、ほかの段より後に置く
+mrec=$HOME/.local/state/andon/dispatcher/mg.merge.json
+p=$(mkpr "判定のあとの読み直しが gh の上限で落ちる PR") || fail "前提: mg-poll-limit の課題を ready まで進められない"
+HC_TERMINAL_ID=tc "$kanban" set "$p" merge=person >/dev/null || fail "前提: mg-poll-limit の課題を merge: person にできない"
+dispatch
+if [ "$(jq -r --arg i "$p" '.[$i].decision // ""' "$mrec" 2>/dev/null)" != approve ]; then
+  fail "mg-poll-limit: 前提の gate が approve を決めていない（$(jq -c --arg i "$p" '.[$i]' "$mrec" 2>/dev/null)）"
+else
+  jq --arg i "$p" '.[$i].polled = "2000-01-01T00:00:00Z"' "$mrec" >"$mrec.new" && mv "$mrec.new" "$mrec"   # 1 分たった形
+  touch "$d/polllimit"
+  dispatch; drc=$?
+  show mg-poll-limit "$p"
+  [ "$drc" = 0 ] && [ ! -e "$d/polllimit" ] && [ ! -s "$d/merges" ] && grep -qF "$p の PR の head が読めない（次に聞く巡で聞き直す）" "$dlog" \
+    && grep -qF "$p の gate は gh の上限（rate limit）で落ちた" "$dlog" && [ -z "$(asked "$p")" ] \
+    && [ "$(jq -r --arg i "$p" '.[$i].decision // ""' "$mrec" 2>/dev/null)" = approve ] \
+    && ok "mg-poll-limit: 判定のあとの head の読み直しが 2 行目で gh の上限を言って落ちても、上限の待ちにし、approve のままマージも問いもしなかった" \
+    || fail "mg-poll-limit: 読み直しの上限を待ちにしなかったか、マージか問いをしたか、判定を変えた（偽の gh の読み直しを打っていなければ前提の外）"
+fi
+
 # mg-gate-limit: gate の PR の読みが gh の上限で落ちる（上限の語は stderr の 2 行目）。gate の誤りの型で上限と見分け、問いにも merge の記録の
 # 決めたことにもせず、dispatcher は回し直さない時刻をログに出す。巡の後ろの gh の上限の待ちが残るので、ほかの段より後に置く
 g=$(mkpr "gate の読みが gh の上限で落ちる PR") || fail "前提: mg-gate-limit の課題を ready まで進められない"
+st=$HOME/.local/state/andon/dispatcher/mg.json   # mg-poll-limit が残した gh の上限の待ちを消す（残すと gate を回さない）
+if [ -f "$st" ]; then jq 'del(.gh_reset, .gh_wait)' "$st" >"$st.new" && mv "$st.new" "$st"; fi
 touch "$d/limit"
 dispatch; drc=$?
 show mg-gate-limit "$g"
-mrec=$HOME/.local/state/andon/dispatcher/mg.merge.json
 [ "$drc" = 0 ] && [ ! -e "$d/limit" ] && [ ! -s "$d/merges" ] && grep -qF "$g の gate は gh の上限（rate limit）で落ちた" "$dlog" \
   && ! grep -qF "$g の gate が判定できない" "$dlog" && [ -z "$(asked "$g")" ] && [ "$("$kanban" show "$g" --json | jq -r .issue.status)" = review ] \
   && [ "$(jq -r --arg i "$g" '.[$i].decision // ""' "$mrec" 2>/dev/null)" = "" ] \

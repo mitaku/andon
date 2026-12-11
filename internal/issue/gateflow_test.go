@@ -527,7 +527,7 @@ func hasLog(res contract.Merge, sub string) bool {
 // flowGH は偽の gh の台本（tests/andon-dispatcher.sh の偽の gh の写し。D は答えと記録の置き場、O は origin）。PR 7 の事実は
 // $D/view.json・files.json・diff・rollup.json。マージは origin の main をその head に進め、merged にその head を書く。打ったものは
 // calls、pr view の読みの種類は reads、gh pr merge は merges、PR への書き込みは posted に足す。答えを変える置き場: ghfail（gate の最初の
-// pr view がその文で落ちる）・limitat（数えてその回目の gh が上限で落ちる。数は limitn）・race（オーナーが直前に同じ head でマージしていた）・mergefail・closed・merged・hook（gate の最後の書き込みの
+// pr view がその文で落ちる）・limitat（数えてその回目の gh が上限で落ちる。数は limitn）・pollfail（判定のあとの head の読み直しが1回その文で落ちる）・race（オーナーが直前に同じ head でマージしていた）・mergefail・closed・merged・hook（gate の最後の書き込みの
 // あとに打つ）・mergehook・rate_limit.json・compare.json・rules.json・branchfail・rulesfail。
 const flowGH = `echo "$*" >> $D/calls
 d=$D
@@ -565,6 +565,7 @@ if [ "$1 $2" = "pr view" ]; then
     "gate 7") [ ! -f $d/ghfail ] || { cat $d/ghfail >&2; exit 1; }
       v=$(cat $d/view.json) ;;
     "poll 7"|"view 7"|"view https://github.com/example/app/pull/7")
+      if [ "$k" = poll ] && [ -f $d/pollfail ]; then cat $d/pollfail >&2; rm $d/pollfail; exit 1; fi
       if [ "${sig#,}" = autoMergeRequest ]; then v='{}'; else v=$(cat $d/view.json); fi
       if has autoMergeRequest; then
         v=$(printf '%s\n' "$v" | jq --arg t "$(cat $d/auto 2>/dev/null || :)" '. + {autoMergeRequest: (if $t == "" then null else {enabledAt: $t} end)}')

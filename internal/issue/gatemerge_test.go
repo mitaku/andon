@@ -1037,3 +1037,42 @@ func TestGateToolInstallRateLimit(t *testing.T) {
 		})
 	}
 }
+
+// gate が判定（approve）を決めたあと、見回りの時刻を過ぎて PR の head を読み直す gh が落ちたとき。上限で落ちたら（上限の語が
+// stderr の 2 行目に出ても）上限の待ちにし、上限でない失敗は待ちにしない。どちらも前の判定のまま先へ進まず（マージしない・
+// 問いを出さない）、次に聞く巡で聞き直す。
+func TestGatePollFailureKinds(t *testing.T) {
+	for _, c := range []struct {
+		name, fail string
+		limited    bool
+	}{
+		{"2 行目の secondary の上限", "HTTP 403\ngh: You have exceeded a secondary rate limit.\n", true},
+		{"1 行目の上限", "GraphQL: API rate limit exceeded for user ID 1.\n", true},
+		{"上限でない失敗", "HTTP 502: Bad Gateway\n", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newGateflow(t)
+			id := f.newIssue("判定のあとに読み直す", "person")
+			f.toReview(id, "docs/a.md", `[]`)
+			f.merge(id)
+			if f.hv(id) != "approve "+f.head {
+				t.Fatalf("前提: approve を決めていない: %s", f.hv(id))
+			}
+			f.write(filepath.Join(f.gh, "pollfail"), c.fail)
+			f.due(id)
+			m := f.merge(id)
+			if f.exists(filepath.Join(f.gh, "pollfail")) {
+				t.Fatal("前提: 判定のあとの head の読み直しを打っていない")
+			}
+			if limited := m.State == "rate-limited"; limited != c.limited {
+				t.Fatalf("上限の待ちか（%v）が want %v と違う: %+v", limited, c.limited, m)
+			}
+			if !hasLog(m, id+" の PR の head が読めない（次に聞く巡で聞き直す）") {
+				t.Fatalf("読めないことをログに書いていない: %q", m.Log)
+			}
+			if f.hv(id) != "approve "+f.head || f.merges() != 0 || f.exists(filepath.Join(f.l.Library(id), "questions")) {
+				t.Fatalf("読み直しが落ちたのに判定を変えた・マージした・問いを出した: %s", f.hv(id))
+			}
+		})
+	}
+}
