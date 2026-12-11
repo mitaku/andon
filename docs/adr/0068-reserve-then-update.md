@@ -108,6 +108,7 @@
    理由: 働く repo では、main に入る head は必ず main の先を含み、その head で gate が、必須の checks も必須でない check も条件表の検査も見てから緑を書く。gate の今の守りより強い。働かない repo で守りを外すと、main を赤にしない網が無くなる。
    細部: `Decide` の「古い base」の 2 つの枝を、仕組みが働く repo では飛ばす。gate の記録には、判定の時に main が何 commit 先にあったかを `base_ahead` で残す。オーナーが設定を戻したときのために、dispatcher は、`base_ahead` が 1 以上のまま通した `review` の課題を、働かない repo で見つけたら、gate を回し直す。`andon issue impact` は、仕組みが働く repo かを 1 つの事実として出す。手引きの影響の表は、その事実があるとき、`checks_moved` の行と `overlap` だけの行で「何もしない」と読む。`conflict` の行と、前提が変わった行は今のままである。
    追記（2026-12-04）: 回し直す対象は、上の細部より広い。実装（`internal/issue/merge.go` の `guardLost`）は、gate の記録に `reserve_update` がある判定、つまり仕組みが働く repo として古い base を見ずに `approve` か `needs_human` を決めた `review` の課題を、働かない repo に変わったときに回し直す。決めた時に main が進んでいなかった判定（`base_ahead` が 0）も回し直す。働く repo の間は Chief of Staff が衝突の無い rebase を頼まないので、決めたあとに main が検査の置き場を変えていても、課題はそのまま残っているからである。回し直す前に gate の問いを閉じ、回し直した gate は、その時の main と比べて古い base を見る。PR が open でない課題は回し直さない。対象を広げたのは実装のレビューの指摘による。受け入れ条件 3 の場合は、広げた対象に含まれる。決めたこと（働く repo で古い base を差し戻しの理由にしないことと、設定を戻したら通した判定を回し直すこと）は変えない。
+   追記（2026-12-11）: オーナーの決定で、上の 2 行目の「働かない repo では、手引きの表も今のままにする」のうち、`overlap` だけ（衝突しない）の行を改めた。Chief of Staff は、働かない repo でも、ファイルが重なるだけの `review` の課題に rebase を頼まない。取り直しを頼むのは、ぶつかるときと、`review` の課題で検査の置き場が動いたとき（`checks_moved`）だけである。gate の古い base の守りは、働かない repo では今のままにする（[2026-12-11-adr-0068-overlap-no-rebase.md](../decisions/2026-12-11-adr-0068-overlap-no-rebase.md)）。
 
 ### 取り込み
 
