@@ -1066,9 +1066,6 @@ func TestAquaToolLinks(t *testing.T) {
 			t.Fatalf("aqua が無いのに %s を置いた", l)
 		}
 	}
-	if !strings.Contains(f.log.String(), "jq のリンクを置かない（aqua 越しのまま）: aqua が無い") {
-		t.Fatalf("aqua が無いことを書いていない:\n%s", f.log.String())
-	}
 
 	// 2: aqua which が落ちる・空・相対パス・2 行・実行できないファイル・無いパスを返すときは置かない
 	notExec := filepath.Join(pkgs, "plain")
@@ -1110,15 +1107,34 @@ func TestAquaToolLinks(t *testing.T) {
 	if _, err := os.Lstat(ljq); err == nil {
 		t.Fatalf("先の無いリンクを残した: jq → %s", link(ljq))
 	}
-	// 先が在るリンクは、aqua which が答えなくても残す
+	// 先が在る前の回のリンクも、aqua which が使える答えを返さなければ外す。セルの aqua.yaml でバージョンを上げると、
+	// aqua which はまだ入っていない新しいバージョンのパスを答える。古いリンクを残すと aqua の proxy が呼ばれず、新しいバージョンが入らない
+	for name, set := range map[string]func(){
+		"入っていない新しいバージョン": func() { answer("jq", filepath.Join(pkgs, "jq-9.9", "jq")+"\n") },
+		"落ちる":        func() { put(t, filepath.Join(fails, "jq"), "") },
+		"空":          func() { answer("jq", "\n") },
+		"実行できないファイル": func() { answer("jq", notExec+"\n") },
+	} {
+		_ = os.Remove(ljq)
+		if err := os.Symlink(old, ljq); err != nil {
+			t.Fatal(err)
+		}
+		set()
+		run(e)
+		if _, err := os.Lstat(ljq); err == nil {
+			t.Fatalf("aqua which が使える答えを返さない（%s）のに、前の回のリンクを残した: jq → %s", name, link(ljq))
+		}
+		answer("jq", jq+"\n")
+		_ = os.Remove(filepath.Join(fails, "jq"))
+	}
+	// aqua が無いときは、張ってあるリンクに触らない（aqua の proxy も無いので、外すと道具が見つからなくなる）
 	if err := os.Symlink(old, ljq); err != nil {
 		t.Fatal(err)
 	}
-	run(e)
+	run(noAqua)
 	if link(ljq) != old {
-		t.Fatalf("aqua which が答えないのに、先の在るリンクを変えた: jq → %s", link(ljq))
+		t.Fatalf("aqua が無いのに、張ってあるリンクを変えた: jq → %s", link(ljq))
 	}
-	_ = os.Remove(filepath.Join(fails, "jq"))
 
 	// 2: symlink でない実ファイルは書き換えない
 	if err := os.Remove(ljq); err != nil {

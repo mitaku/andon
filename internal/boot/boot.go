@@ -886,10 +886,10 @@ func chooseHerdrCore(home, seed string) (string, string) {
 var aquaDirect = []string{"jq", "gh"}
 
 // linkAquaTools は aquaDirect の道具ごとに、~/.local/bin/<道具> を aqua が入れた本物（aqua which の答え）へ張り直す。
-// ~/.local/bin は PATH で aqua より先なので、張ると aqua の proxy を通らない。aqua が無い・aqua which が答えない・
-// 答えが実行できるファイルでないときは、リンクを置かずに先へ進む（道具は今までどおり aqua 越しに動く）。そのとき前の回に張った
-// symlink の先が無くなっていれば外す（残すと PATH で aqua より先に壊れたリンクが当たり、道具が見つからない）。
-// symlink でない実ファイルは、置いた人の持ち物なので触らない。
+// ~/.local/bin は PATH で aqua より先なので、張ると aqua の proxy を通らない。aqua が無いときは何も変えない。
+// aqua which が答えない・答えが実行できるファイルでない（aqua.yaml で上げた、まだ入っていないバージョンなど）ときは、
+// リンクを置かずに先へ進み、前の回に張った symlink を外す（道具は aqua 越しに動き、proxy が新しいバージョンを入れ、次の boot で張る。
+// 残すと PATH で aqua より先に古いか壊れたリンクが当たり続ける）。symlink でない実ファイルは、置いた人の持ち物なので触らない。
 func linkAquaTools(e Env) error {
 	bin := filepath.Join(e.Home, ".local", "bin")
 	aqua, hasAqua := e.has("aqua")
@@ -901,19 +901,17 @@ func linkAquaTools(e Env) error {
 			e.logf("触らない: %s（symlink でない）", link)
 			continue
 		}
-		target, why := "", "aqua が無い"
-		if hasAqua {
-			target, why = e.aquaWhich(aqua, tool, link)
+		if !hasAqua {
+			continue // linkHerdrCore と同じく黙る（boot を打ち直しても何も書かない）
 		}
+		target, why := e.aquaWhich(aqua, tool, link)
 		if target == "" {
 			e.logf("%s のリンクを置かない（aqua 越しのまま）: %s", tool, why)
 			if err == nil {
-				if _, serr := os.Stat(link); serr != nil {
-					if rerr := os.Remove(link); rerr != nil {
-						errs = append(errs, rerr)
-					} else {
-						e.logf("外した: %s（先が無い）", link)
-					}
+				if rerr := os.Remove(link); rerr != nil {
+					errs = append(errs, rerr)
+				} else {
+					e.logf("外した: %s（aqua の proxy に任せる）", link)
 				}
 			}
 			continue
@@ -927,7 +925,9 @@ func linkAquaTools(e Env) error {
 
 // aquaWhich は aqua which <tool> の答えを返す。使えない答えなら空と理由を返す。
 func (e Env) aquaWhich(aqua, tool, link string) (string, string) {
-	out, err := exec.Command(aqua, "which", tool).Output()
+	cmd := exec.Command(aqua, "which", tool)
+	cmd.Dir = "/" // 打った所の aqua.yaml でなく、セル全体の設定（AQUA_GLOBAL_CONFIG）の答えにする
+	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Sprintf("aqua which %s が落ちた: %v", tool, err)
 	}

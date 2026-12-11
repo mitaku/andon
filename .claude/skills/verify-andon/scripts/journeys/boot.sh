@@ -163,7 +163,8 @@ if [ -z "$bad" ]; then ok "bt-managed: managed settings の hook は全部 $pkg/
 else fail "bt-managed: managed settings が当てたパッケージと合わない:$bad"; fi
 
 # bt-aqua-links: boot が jq と gh を ~/.local/bin から aqua which の本物へ張った（ADR-0079 決めたこと 3。aqua の proxy を通さない）。
-# aqua が無い・aqua which が実行できるファイルを答えない・~/.local/bin/<道具> が symlink でない実ファイルなら、boot は張らないので note
+# aqua が無い・~/.local/bin/<道具> が symlink でない実ファイルなら、boot は張らないので note。aqua which が実行できるファイルを答えないなら、
+# boot は前の回のリンクを外すので、symlink が残れば落とし、無ければ note
 afails=$fails anote=
 if ! aq=$(command -v aqua 2>/dev/null); then
   anote=" aqua が無い"
@@ -173,7 +174,10 @@ else
     w=$("$aq" which "$t" 2>/dev/null) || w=
     to=$(readlink "$l" 2>/dev/null) || to=
     echo "  | $t: ${to:-リンクが無い}（aqua which ${w:-答えない}）"
-    if [ -z "$w" ] || [ ! -f "$w" ] || [ ! -x "$w" ]; then anote="$anote $t は aqua which の答えが実行できるファイルでない。"
+    if [ -z "$w" ] || [ ! -f "$w" ] || [ ! -x "$w" ]; then
+      # boot は張らずに前の回のリンクを外す（aqua の proxy に任せる）。symlink が残っていれば落とす
+      if [ -L "$l" ]; then fail "bt-aqua-links: $t は aqua which が実行できるファイルを答えないのに、リンクが残る（$to）"
+      else anote="$anote $t は aqua which の答えが実行できるファイルでない。"; fi
     elif [ -e "$l" ] && [ ! -L "$l" ]; then anote="$anote $t は $l が symlink でない実ファイル。"
     elif [ ! -L "$l" ]; then fail "bt-aqua-links: $t のリンクが無い（aqua which は $w と答える）"
     elif [ "$to" != "$w" ]; then fail "bt-aqua-links: $t のリンクの先が aqua which の答えと違う（$to / $w）"

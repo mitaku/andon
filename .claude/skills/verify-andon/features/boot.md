@@ -43,11 +43,11 @@
   - 照らす条件 3: 地図の「セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ」。deny に根の rules を断る行が無ければ、パッケージと同じでも拒む
   - 照らす条件 4: 地図の「env の `DISABLE_ERROR_REPORTING` が `"1"`」。無いか `"1"` でなければ拒む
   - 照らす条件 5: 地図の「env に機能のフラグの取得を止める変数」。5つのどれかが env にあれば、値によらず拒む（Chief of Staff の advisor が効かなくなる）
-- `bt-aqua-links` 当てたあと、jq と gh ごとに、`aqua which` が実行できるファイルを答えれば、`~/.local/bin/<道具>` がその答えを指す symlink である（boot が aqua の proxy を通さないよう張る。ADR-0079 決めたこと 3）。aqua が無いか、`aqua which` が実行できるファイルを答えないか、`~/.local/bin/<道具>` が symlink でない実ファイルなら、boot は張らないので note で未確認。見る道: 検証の担当だけ。
+- `bt-aqua-links` 当てたあと、jq と gh ごとに、`aqua which` が実行できるファイルを答えれば、`~/.local/bin/<道具>` がその答えを指す symlink である（boot が aqua の proxy を通さないよう張る。ADR-0079 決めたこと 3）。`aqua which` が実行できるファイルを答えない（まだ入っていないバージョンなど）なら、boot は張らずに前の回のリンクを外すので、`~/.local/bin/<道具>` に symlink が残らない。aqua が無いか、`~/.local/bin/<道具>` が symlink でない実ファイルか、`aqua which` が答えずリンクも無いなら、note で未確認。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/boot.go`
   - 照らす条件 1: `internal/boot/boot.go` の `linkAquaTools`。`aqua which` が実行できるファイルを答えるのに、`~/.local/bin/<道具>` が無ければ落ちる
   - 照らす条件 2: 地図の「その答えを指す symlink である」。リンクの先が `aqua which` の答えと違えば落ちる
-  - 照らす条件 3: `internal/boot/boot.go` の `aquaWhich`。答えが実行できるファイルでなければ、boot は張らないので ok にしない
+  - 照らす条件 3: `internal/boot/boot.go` の `aquaWhich`。答えが実行できるファイルでないのに、`~/.local/bin/<道具>` に symlink が残れば落ちる
   - 照らす条件 4: 地図の「symlink でない実ファイルなら」。boot は触らないので ok にしない
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/boot/extskills.go`、`package/skills/`、`package/gh-skills.txt`
