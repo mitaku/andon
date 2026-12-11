@@ -183,7 +183,8 @@ else
   git clone -q "$src" "$repo"
   # 写しの origin/main は、clone の元のローカルの main を指す。セルのローカルの main は fetch で動かず古いことがあり、origin/main との
   # 分かれ目を base に取る検査（tests/verify-andon.sh の変更ごとの名指しなど）が、古い base からの変更を全部数えて落ちる。
-  # 元に origin/main があれば、写しの origin/main をそれに合わせる（PR の CI は浅く取るので元に origin/main が無く、何もしない）
+  # 元に origin/main があれば、写しの origin/main をそれに合わせる（PR の CI の job isolation は履歴を全部取るので合わせる。比べる base は
+  # ANDON_VERIFY_BASE で渡すので、verify-andon.sh は origin/main を読まない）
   if git -C "$src" rev-parse -q --verify refs/remotes/origin/main >/dev/null; then
     git -C "$repo" fetch -q "$src" +refs/remotes/origin/main:refs/remotes/origin/main ||
       { echo "FAIL repo の写しの origin/main を、元の origin/main に合わせられない" >&2; exit 1; }

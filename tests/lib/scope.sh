@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/lib/scope.sh [--heavy | --isolation] < 変更されたパス（repo からの相対・1行1つ）
+# tests/lib/scope.sh [--heavy | --isolation | --isolation-verify | --verify] < 変更されたパス（repo からの相対・1行1つ）
 #
 # 手元で「変えたものに関係する検査だけ」を走らせるとき（tests/run --changed）と CI の文書だけの PR で、走らせる tests/*.sh を
 # 1行1つで出す。安く全体を見るもの（public・public-selftest・smoke・ci・words・words-selftest・agents-md・verify-andon・shell-and・shell-sigpipe・readme）はいつも。コードや package/ を
@@ -7,6 +7,8 @@
 # tests/image.sh は CI と同じ tests/lib/image-scope.sh が true のときだけ。表は docs/image.md の「手元は関係する検査だけ」。
 #   --heavy  重い検査と見る部分の表を「<検査> <部分>」で1行ずつ出す（tests/ci.sh が Go の import と突き合わせる）
 #   --isolation  CI の job isolation が tests/isolation に渡す tests/*.sh を出す（下の --isolation の段）
+#   --isolation-verify  CI の job isolation が tests/verify-andon.sh の場面を全部回すか（all）、tests の job と同じに変えたものに
+#            関係する場面だけを回すか（changed）を出す（下の --isolation-verify の段）
 #   --verify  tests/run --changed が tests/verify-andon.sh を地図の形だけ（--shape）で回してよいかを shape / full で出す（下の --verify の段）
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -49,14 +51,33 @@ fi
 #   検査の土台（tests/lib/ のうち判定の道具と image の道具を除くもの・tests/isolation・この job を書く tests.yml）: image.sh を除く全部
 #   tests/ の検査と、その検査が読む置き場（tests/host/ など。host.sh は package/host/ も）: その検査。Go（cmd/・internal/・root の *.go・go.mod・go.sum）: smoke.sh
 #   ほか（文書・package/・schema/・image/ など）: 足さない。image.sh は docker が要るので回さない（tests の job が回す）
+# iso_base <パス>: 検査の土台か（判定の道具と pty-probe.py は土台に数えない。判定の道具は tests/ci.sh が見る）
+iso_base() {
+  case "$1" in
+    tests/lib/pty-probe.py | tests/lib/scope.sh | tests/lib/docs-scope.sh | tests/lib/image-scope.sh) return 1 ;;
+    tests/isolation | tests/lib/* | .github/workflows/tests.yml) return 0 ;;
+  esac
+  return 1
+}
+# --isolation-verify: job isolation で tests/verify-andon.sh の場面をどこまで回すかを1語で出す。検査の土台を変えたら all（番兵の作り方や
+#   検査の環境が変わると、どの場面の隔離も変わりうる）。ほかは changed で、job は tests の job と同じ ANDON_VERIFY_CHANGED=1 と
+#   ANDON_VERIFY_BASE を渡し、verify-andon.sh は変えたものに関係する場面だけを回す。全部の場面の隔離は週1回の点検 check-isolation が見る
+if [ "${1:-}" = --isolation-verify ]; then
+  depth=changed
+  while IFS= read -r p; do # 入力は終わりまで読む（CI は pipefail で git diff から渡す）
+    if iso_base "$p"; then depth=all; fi
+  done
+  echo "$depth"
+  exit 0
+fi
 if [ "${1:-}" = --isolation ]; then
   declare -A iso=()
   full=false
   while IFS= read -r p; do # 入力は終わりまで読む（CI は pipefail で git diff から渡す）
+    if iso_base "$p"; then full=true; continue; fi
     case "$p" in
       '' | tests/image.sh | tests/lib/pty-probe.py) ;;
       tests/lib/scope.sh | tests/lib/docs-scope.sh | tests/lib/image-scope.sh) ;; # 判定の道具は tests/ci.sh が見る
-      tests/isolation | tests/lib/* | .github/workflows/tests.yml) full=true ;;
       # host.sh は tests/host/ の検査で package/host/ の plugin（HOME や上のフォルダの kanban を読む）を回す
       tests/host/* | package/host/*) iso[tests/host.sh]=1 ;;
       tests/kanban/*) iso[tests/kanban.sh]=1 ;;
