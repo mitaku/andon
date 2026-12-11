@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/lib/scope.sh [--heavy | --isolation | --isolation-verify | --verify] < 変更されたパス（repo からの相対・1行1つ）
+# tests/lib/scope.sh [--heavy | --isolation | --isolation-verify] < 変更されたパス（repo からの相対・1行1つ）
 #
 # 手元で「変えたものに関係する検査だけ」を走らせるとき（tests/run --changed）と CI の文書だけの PR で、走らせる tests/*.sh を
 # 1行1つで出す。安く全体を見るもの（public・public-selftest・smoke・ci・words・words-selftest・agents-md・verify-andon・shell-and・shell-sigpipe・readme）はいつも。コードや package/ を
@@ -7,9 +7,7 @@
 # tests/image.sh は CI と同じ tests/lib/image-scope.sh が true のときだけ。表は docs/image.md の「手元は関係する検査だけ」。
 #   --heavy  重い検査と見る部分の表を「<検査> <部分>」で1行ずつ出す（tests/ci.sh が Go の import と突き合わせる）
 #   --isolation  CI の job isolation が tests/isolation に渡す tests/*.sh を出す（下の --isolation の段）
-#   --isolation-verify  CI の job isolation が tests/verify-andon.sh の場面を全部回すか（all）、tests の job と同じに変えたものに
-#            関係する場面だけを回すか（changed）を出す（下の --isolation-verify の段）
-#   --verify  tests/run --changed が tests/verify-andon.sh を地図の形だけ（--shape）で回してよいかを shape / full で出す（下の --verify の段）
+#   --isolation-verify  いつも changed を出す。CI の job isolation が呼ぶ間だけ残す（下の --isolation-verify の段）
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -59,15 +57,12 @@ iso_base() {
   esac
   return 1
 }
-# --isolation-verify: job isolation で tests/verify-andon.sh の場面をどこまで回すかを1語で出す。検査の土台を変えたら all（番兵の作り方や
-#   検査の環境が変わると、どの場面の隔離も変わりうる）。ほかは changed で、job は tests の job と同じ ANDON_VERIFY_CHANGED=1 と
-#   ANDON_VERIFY_BASE を渡し、verify-andon.sh は変えたものに関係する場面だけを回す。全部の場面の隔離は週1回の点検 check-isolation が見る
+# --isolation-verify: いつも changed を出す（入力は終わりまで読む。CI は pipefail で git diff から渡す）。tests/verify-andon.sh は
+#   回し方の切り替えを持たず、job isolation が changed のときに渡す環境の値を読まない（ADR-0080 決めたこと 8）。
+#   .github/workflows/tests.yml の job isolation がまだ呼ぶので、workflow から呼び出しを外すまで残す
 if [ "${1:-}" = --isolation-verify ]; then
-  depth=changed
-  while IFS= read -r p; do # 入力は終わりまで読む（CI は pipefail で git diff から渡す）
-    if iso_base "$p"; then depth=all; fi
-  done
-  echo "$depth"
+  cat >/dev/null
+  echo changed
   exit 0
 fi
 if [ "${1:-}" = --isolation ]; then
@@ -100,25 +95,6 @@ if [ "${1:-}" = --isolation ]; then
   exit 0
 fi
 
-# --verify: tests/run --changed が verify-andon.sh を地図の形だけ（--shape。目次・節・見るファイル・名指し・手順が名指す command の実在）で
-#   回してよければ shape、偽のセルの道と当たる場合を回すなら full を出す。tests/run は shape のとき ANDON_VERIFY_SHAPE=1 を渡し、full のとき
-#   ANDON_VERIFY_CHANGED=1（変えたものに関係する場面だけ。PR の CI と同じ選び方）と ANDON_VERIFY_NOSELF=1（自分の確かめを回さない）を渡す。
-#   full は、変えたものに地図の側（検証の skill の置き場・tests/verify-andon.sh・それが読む tests/lib/）が1つでも混ざるときだけ。
-#   コード・文書・ほかの検査・知らないパスだけの回は shape で、既にある場面が落ちることは PR の CI か main の回で分かる（ADR-0078 決めたこと 11）。
-#   変えたものが無ければ shape。tests/lib/ は全部を地図の側に数える（verify-andon.sh が読む andon.sh は isolate.sh などを読み、読む先が移っても漏らさない）。
-#   CI はこの判定を使わない
-if [ "${1:-}" = --verify ]; then
-  depth=shape
-  while IFS= read -r p; do # 入力は終わりまで読む（pipefail で渡されても前のコマンドを落とさない）
-    case "$p" in
-      .claude/skills/verify-andon | .claude/skills/verify-andon/* | .agents/skills/verify-andon | .agents/skills/verify-andon/*) depth=full ;;
-      tests/verify-andon.sh | tests/lib/*) depth=full ;;
-    esac
-  done
-  echo "$depth"
-  exit 0
-fi
-
 # sees <部分> <パス>: パスが部分に入るか
 sees() {
   case "$1" in
@@ -130,7 +106,7 @@ sees() {
 
 # agents-md.sh は AGENTS.md の「決まり｜守らせるもの」の表を見る。AGENTS.md だけの PR でも走るよう、いつもの側に置く（ADR-0035 決めたこと 6）。
 # verify-andon.sh は検証の skill の目次・地図・名指す command の実在を見る。名指す command を消すコードの PR でも、skill の文だけの PR でも
-# 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。tests/run --changed は、地図の側を変えていない回では形だけを回させる（上の --verify）。
+# 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。地図の形だけを見るので、数秒で終わる（ADR-0080 決めたこと 6）。
 # shell-and.sh は tests/ の下のシェルの、set -e で止まらない A && B の判定を見る。検査の1本だけを書き換えた PR でも走るよう、いつもの側に置く
 # shell-sigpipe.sh は tests/ の下のシェルの、pipefail の下の pipe の後ろの途中で抜ける読み手（head・grep -q）を見る。同じ理由でいつもの側に置く
 # readme.sh は 2 つの README の構成と、README が指す相対リンクの先が在ることを見る。README が指す文書を消す・動かす PR でも走るよう、
