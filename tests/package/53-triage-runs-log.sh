@@ -1,5 +1,5 @@
 # tests/package/53-triage-runs-log.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
-#  53. トリアージは当てたあとの検証待ちの項目を、報告の文でなく、検証の課題が撮った記録（library/runs/*.log）の
+#  53. トリアージは当てたあとの検証待ちの項目を、報告の文でなく、点検の課題か名指しの検証の課題が撮った記録（library/runs/*.log）の
 #      細かい機能の名前の結果の行で確かめる。skill triage の §3 の確かめ方の例（判定表より前）に、その 1 行がある。
 #      行は丸ごと控えと比べ、確かめ方の例の段の行の並びと判定表の番号の並びも控えと比べる（別の行に足した抜け道も落とす）。
 #      行が名指す drive.sh の行の形（結果の行・状態の語・当てた記録・検証する commit・andon の行）も drive.sh で見る。
@@ -8,7 +8,7 @@
 # === 53. トリアージの検証待ちは runs の記録で確かめる ===
 tsk=package/skills/triage/SKILL.md
 rl53_want=$(cat <<'MD'
-当てたあとの検証待ちの項目（「次の検証の課題で打ち直す」の類）は、報告の文でなく、検証の課題が撮った記録を細かい機能の名前で grep して確かめる: `grep -H '^結果 <名前> ' ../*/library/runs/*.log`。drive.sh はこの結果の行を `結果 <名前> ok（名指し）` か `結果 <名前> ok（補い）` の形で出し、`未確認`・`FAIL`・`外で見る` は済んでいない。結果の行が無い前のバージョンの記録は、道の行 `ok   <名前>: …` があり、同じ記録の `FAIL` の行にその名前が無いことで読む。数える記録は次をすべて満たすものだけで、確かめられない記録は数えない: `当てた記録:` の行の commit と、`検証する commit:` の行が commit を名指していればその commit が、どちらも待っていた変更を含む（`git -C "$GHQ_ROOT/<repo>" fetch origin` のあと `git -C "$GHQ_ROOT/<repo>" merge-base --is-ancestor <変更の commit> <記録の commit>` が終了コード 0）。`andon:` の行のパスが一時の置き場（scratchpad・`/tmp`）でない。同じ番号の `.json` の `truncated` が `false`。数える記録が複数あれば、`.json` の `finished_at` がいちばん新しい記録の結果で決める。
+当てたあとの検証待ちの項目（「次の検証の課題で打ち直す」「次の点検で確かめる」の類）は、報告の文でなく、点検の課題か機能を名指した検証の課題が撮った記録を細かい機能の名前で grep して確かめる: `grep -H '^結果 <名前> ' ../*/library/runs/*.log`。drive.sh はこの結果の行を `結果 <名前> ok（名指し）` か `結果 <名前> ok（補い）` の形で出し、`未確認`・`FAIL`・`外で見る` は済んでいない。結果の行が無い前のバージョンの記録は、道の行 `ok   <名前>: …` があり、同じ記録の `FAIL` の行にその名前が無いことで読む。数える記録は次をすべて満たすものだけで、確かめられない記録は数えない: `当てた記録:` の行の commit と、`検証する commit:` の行が commit を名指していればその commit が、どちらも待っていた変更を含む（`git -C "$GHQ_ROOT/<repo>" fetch origin` のあと `git -C "$GHQ_ROOT/<repo>" merge-base --is-ancestor <変更の commit> <記録の commit>` が終了コード 0）。`andon:` の行のパスが一時の置き場（scratchpad・`/tmp`）でない。同じ番号の `.json` の `truncated` が `false`。数える記録が複数あれば、`.json` の `finished_at` がいちばん新しい記録の結果で決める。
 MD
 )
 rl53_miss() {

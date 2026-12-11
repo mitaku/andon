@@ -47,7 +47,7 @@ hw_part() { # <種類> <ファイル>
 hw_sum() { hw_part "$1" "$2" | sha256sum | cut -d' ' -f1; }
 # 意図して節を変えたら、FAIL の行に出る値を読んでから、ここに写す（Edit ツールで直す）
 declare -A hw_want=(
-  [triage]=7a901007a786744f4631fb0871f88d970a0af3010fba4554449593037e54522d
+  [triage]=7aac11820e0776d3cb8615e3653ca8f2e910665d8a8846d0aaee291fba6e9d01
   [aobo]=6101c595cb0e6b5492d6dd1e9664e5e0f8188ac2150e519d851584c3ad16dcb7
   [cut]=eae19f0cf49108b2cfc8de908eb1841b9fe70815f8747fd28d3cae08c0b5ce8c
   [wake]=e6d41c30986e65a28e0c3b23a016374e64a8dee746b8407219a4c383bfa6b2be

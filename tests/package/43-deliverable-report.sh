@@ -44,9 +44,9 @@ grep -vxF '   - Deliverable: report' "$rv" >"$tmp/r-verify.md"
 miss=$(report_miss "$tmp/r-verify.md" "$ri" "$rb" "$rw")
 [[ "$miss" == *"[検証の雛形の Settings に - Deliverable: report が無い]"* ]] && pass "ADR-0066 受け入れ条件 8: 雛形の Deliverable の行を消した写しで当たる" \
   || fail "ADR-0066 受け入れ条件 8: 雛形の Deliverable の行を消した写しで当たらない: [$miss]"
-# 雛形の Settings から外し、手順 3 の git archive の囲みへ動かした写しでも当たる（ファイルのどこかにあるだけでは足りない）
-grep -vxF '   - Deliverable: report' "$rv" | sed 's/^   git archive <当てた commit> .*$/&\n   - Deliverable: report/' >"$tmp/r-verify.md"
-grep -qxF '   - Deliverable: report' "$tmp/r-verify.md" || fail "ADR-0066 受け入れ条件 8: 動かした写しを作れない（手順 3 の git archive の行が無い）"
+# 雛形の Settings から外し、雛形の囲みのあとの箇条（前の検証が見た commit の説明）へ動かした写しでも当たる（ファイルのどこかにあるだけでは足りない）
+grep -vxF '   - Deliverable: report' "$rv" | sed 's/^   - `前の検証が見た commit:` には.*$/&\n   - Deliverable: report/' >"$tmp/r-verify.md"
+grep -qxF '   - Deliverable: report' "$tmp/r-verify.md" || fail "ADR-0066 受け入れ条件 8: 動かした写しを作れない（雛形のあとの前の検証が見た commit の箇条が無い）"
 miss=$(report_miss "$tmp/r-verify.md" "$ri" "$rb" "$rw")
 [[ "$miss" == *"[検証の雛形の Settings に - Deliverable: report が無い]"* ]] && pass "ADR-0066 受け入れ条件 8: 雛形の Settings の外へ動かした Deliverable の行で当たる" \
   || fail "ADR-0066 受け入れ条件 8: 雛形の Settings の外へ動かした Deliverable の行で当たらない: [$miss]"
