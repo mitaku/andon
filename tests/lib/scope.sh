@@ -101,7 +101,8 @@ if [ "${1:-}" = --isolation ]; then
 fi
 
 # --verify: tests/run --changed が verify-andon.sh を地図の形だけ（--shape。目次・節・見るファイル・名指し・手順が名指す command の実在）で
-#   回してよければ shape、全部（偽のセルの道・features.sh・当たる場合）を回すなら full を出す。tests/run は shape のとき ANDON_VERIFY_SHAPE=1 を渡す。
+#   回してよければ shape、偽のセルの道と当たる場合を回すなら full を出す。tests/run は shape のとき ANDON_VERIFY_SHAPE=1 を渡し、full のとき
+#   ANDON_VERIFY_CHANGED=1（変えたものに関係する場面だけ。PR の CI と同じ選び方）と ANDON_VERIFY_NOSELF=1（自分の確かめを回さない）を渡す。
 #   full は、変えたものに地図の側（検証の skill の置き場・tests/verify-andon.sh・それが読む tests/lib/）が1つでも混ざるときだけ。
 #   コード・文書・ほかの検査・知らないパスだけの回は shape で、既にある場面が落ちることは PR の CI か main の回で分かる（ADR-0078 決めたこと 11）。
 #   変えたものが無ければ shape。tests/lib/ は全部を地図の側に数える（verify-andon.sh が読む andon.sh は isolate.sh などを読み、読む先が移っても漏らさない）。

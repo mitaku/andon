@@ -195,7 +195,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 
   落ちても PR では見つからないのは、見るファイルに名指していない道の通り道（多くの道が通る共通のコードなど）と、地図が覆わないものを変えた場合である。それで落ちる場面は main の回で見つかる。Go のファイルを package と import で道に結ぶ `scripts/features.sh` で選ぶと、`internal/` のどのファイルでもほぼ全部の機能に当たり、PR の回が縮まないので使わない。この形はオーナーが 2026-12-09 に認めた。採らなかった案とその数は [decisions/2026-12-09-pr-verify-scenes-by-watched-files.md](decisions/2026-12-09-pr-verify-scenes-by-watched-files.md) にある。
 - **main の push とタグ**: 全部を回す。
-- **手元**: `tests/run --changed` は、地図の側（検証の skill の置き場・`verify-andon.sh`・`tests/lib/`）を変えていなければ地図の形だけを回し、地図の側を変えたら全部を回す（下の表。[ADR-0078](adr/0078-worker-does-not-grow-verify-map.md) 決めたこと 11）。地図の側を変えた回で範囲を絞って回すときは `ANDON_VERIFY_CHANGED=1` を渡す。比べる base は `ANDON_VERIFY_BASE` か `origin/main` との分かれ目。
+- **手元**: `tests/run --changed` は、地図の側（検証の skill の置き場・`verify-andon.sh`・`tests/lib/`）を変えていなければ地図の形だけを回す。地図の側を変えたら、PR と同じ選び方で変えたものに関係する場面だけを回し（`ANDON_VERIFY_CHANGED=1`）、自分の確かめ（5・6 と 8 の写しの確かめ）は回さない（`ANDON_VERIFY_NOSELF=1`。下の表。[ADR-0078](adr/0078-worker-does-not-grow-verify-map.md) 決めたこと 11）。自分の確かめは PR の CI と main の回が回す。比べる base は `ANDON_VERIFY_BASE` か `origin/main` との分かれ目。全部を回すときは `tests/run tests/verify-andon.sh` と名指す。
 
 6 の写しの回（写しや名指しを変えてこの検査を打つ回、30 本ほど）は互いに独立なので、`ANDON_VERIFY_JOBS` 本ずつ裏で並べて回す。4b の自分の確かめは、base と中身が同じ地図のファイルを読まない（1 つのファイルだけを変えた写しで何十回も打つので、前は 1〜4 の時間のほとんどを占めた）。
 
@@ -204,7 +204,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | 変えたもの | 走らせる `tests/*.sh` |
 |---|---|
 | どれでも | `public.sh`・`public-selftest.sh`・`smoke.sh`・`ci.sh`・`words.sh`・`words-selftest.sh`・`agents-md.sh`・`verify-andon.sh`・`shell-and.sh`・`shell-sigpipe.sh`・`readme.sh`（安く全体を見るもの） |
-| 地図の側（検証の skill の置き場・`verify-andon.sh`・`tests/lib/`）を含まないもの（製品のコード・文書・ほかの検査も） | `verify-andon.sh` は地図の形だけを見る（`--shape` と同じ。数秒で終わる）。目次・機能の地図・見るファイルの名指し・手順が名指す command の実在は見て、偽のセルの道と当たる場合は回さない。製品の変更で既にある場面が落ちることは、PR の CI か main の回で初めて分かる（[ADR-0078](adr/0078-worker-does-not-grow-verify-map.md) 決めたこと 11）。`tests/run --changed` が、`verify-andon.sh` の比べる base（`ANDON_VERIFY_BASE` か `origin/main` との分かれ目）からの変えたものを `tests/lib/scope.sh --verify` で分けて決め、`ANDON_VERIFY_SHAPE=1` を渡す。`<base>` を狭めて渡しても、判定は狭めない。`tests/lib/` は全部を地図の側に数える。地図の側が1つでも混ざれば全部を回す。全部を回したいときは `tests/run tests/verify-andon.sh` と名指す。CI は、文書だけの PR では文書を読む検査だけを回し、ほかの PR では変えたものに関係する場面だけを回す（上の「`verify-andon.sh` の場面」） |
+| 地図の側（検証の skill の置き場・`verify-andon.sh`・`tests/lib/`）を含まないもの（製品のコード・文書・ほかの検査も） | `verify-andon.sh` は地図の形だけを見る（`--shape` と同じ。数秒で終わる）。目次・機能の地図・見るファイルの名指し・手順が名指す command の実在は見て、偽のセルの道と当たる場合は回さない。製品の変更で既にある場面が落ちることは、PR の CI か main の回で初めて分かる（[ADR-0078](adr/0078-worker-does-not-grow-verify-map.md) 決めたこと 11）。`tests/run --changed` が、`verify-andon.sh` の比べる base（`ANDON_VERIFY_BASE` か `origin/main` との分かれ目）からの変えたものを `tests/lib/scope.sh --verify` で分けて決め、`ANDON_VERIFY_SHAPE=1` を渡す。`<base>` を狭めて渡しても、判定は狭めない。`tests/lib/` は全部を地図の側に数える。地図の側が1つでも混ざれば、地図の形だけにせず、変えたものに関係する場面だけを自分の確かめなしで回す（`ANDON_VERIFY_CHANGED=1` と `ANDON_VERIFY_NOSELF=1` を渡す）。全部を回したいときは `tests/run tests/verify-andon.sh` と名指す。CI は、文書だけの PR では文書を読む検査だけを回し、ほかの PR では変えたものに関係する場面だけを回す（上の「`verify-andon.sh` の場面」） |
 | `docs/contract.md` | `schema.sh`・`package.sh` を足す（例を schema と、§4 の行を skill と突き合わせる） |
 | root の `REVIEW.md` | `package.sh` を足す（節 29 が項目の文と番号を、worker skill と検証の地図の目次に突き合わせる） |
 | `docs/ledger.md`・`tests/kanban/`・消した（動かした）`docs/` の文書 | `kanban.sh` を足す |
