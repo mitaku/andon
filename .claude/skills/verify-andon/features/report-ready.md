@@ -73,9 +73,9 @@
   - 照らす条件 7: `cmd/kanban/main.go` の `cmdShow`。`questions.yaml` に mapping でない要素があれば、文の出力の問いの数の行に、その要素を名指す unreadable を添える
   - 照らす条件 8: `cmd/kanban/yamldoc.go` の `checkAliases`。`issue.yaml` が alias なしで 32 段より深く入れ子なら、読めない課題にする
   - 照らす条件 9: `cmd/kanban/questions.go` の `readQuestions`。`questions.yaml` が alias なしで 32 段より深く入れ子なら、`questionsBroken` に出す
-- `rr-root-unread` `KANBAN_ROOT` なしで repo の checkout から打つ kanban は、`projects/` の下で `repos` がその repo を持つプロジェクトに書く。隣のプロジェクトの `config.yaml` が読めない（32 段より深い・YAML でない）なら、隣を外して残りを唯一と取り違えず、読めない `config.yaml` を名指して断り、何も書かない。見る道: 検証の担当だけ。
+- `rr-root-unread` `KANBAN_ROOT` なしで repo の checkout から打つ kanban は、`projects/` の下で `repos` がその repo を持つプロジェクトに書く。隣のプロジェクトの `config.yaml` が読めない（32 段より深い・YAML でない・`kanban/` を探索できない）なら、隣を外して残りを唯一と取り違えず、読めない `config.yaml` を名指して断り、何も書かない。見る道: 検証の担当だけ。
   - 見るファイル: `cmd/kanban/ledger.go`、`internal/ledger/config.go`
-  - 照らす条件 1: `cmd/kanban/ledger.go` の `projectsFor`。読めない `config.yaml` のプロジェクトを候補から外さず、名指して断る
+  - 照らす条件 1: `cmd/kanban/ledger.go` の `projectsFor`。読めない `config.yaml` と探索できないプロジェクトを候補から外さず、名指して断る
   - 照らす条件 2: `internal/ledger/config.go` の `ReadConfig`。上限より深い `config.yaml` は読めないものにする
 - `rr-restack` 積んだ課題の前の課題が `done` になると、`submit` は「先に andon issue restack で載せ替える」と断る。担当が `andon issue restack <id>` を打つと、自分の commit だけが既定の branch の先に載り、PR の向き先の付け替えが push より先に打たれ、draft が外れ、`stacked_on`・`stacked_base`・`restack_onto` が消える。前の課題がまだ `done` でなければ何も変えずに 0（ADR-0067 決めたこと 12・13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
   - 見るファイル: `internal/issue/restack.go`、`internal/issue/issue.go`、`internal/issue/leaves.go`、`internal/cli/leaves.go`、`package/skills/worker/`

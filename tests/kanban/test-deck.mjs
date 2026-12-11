@@ -346,6 +346,22 @@ try {
           && readdirSync(join(root, "kanban", "issues")).length === before, unread.out + unread.err);
     }
     writeFileSync(join(rootB, "kanban", "config.yaml"), "version: 3\nrepos: [github.com/x/app]\n");
+
+    // A neighbour that cannot be searched (its kanban/, its folder, or projects/ itself without permission) is the same:
+    // an error that names it, and add writes nowhere. Root reads through any mode, so only a user other than root checks it.
+    if (process.platform !== "win32" && process.getuid() !== 0) {
+      const projects = join(yard, "projects");
+      for (const [what, locked, name] of [["kanban/", join(rootB, "kanban"), "projects/b/kanban/config.yaml"],
+        ["folder", rootB, "projects/b/kanban/config.yaml"], ["projects/", projects, "projects/ under"]]) {
+        const before = readdirSync(join(root, "kanban", "issues")).length;
+        chmodSync(locked, 0o000);
+        let unread;
+        try { unread = run(["add", "Not here"], { cwd: app }); } finally { chmodSync(locked, 0o755); }
+        check(`a neighbour whose ${what} cannot be searched is an error naming it, and add writes nowhere`,
+          unread.code === 1 && unread.err.includes(name) && unread.err.includes("permission denied") && unread.err.includes("KANBAN_ROOT")
+            && readdirSync(join(root, "kanban", "issues")).length === before, unread.out + unread.err);
+      }
+    } else console.log("skip: permissions do not stop this user");
   } else console.log("skip: no git");
 
   // The only project: from a folder with no ledger above and no repository, the one projects/<slug>/

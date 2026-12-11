@@ -102,10 +102,10 @@
   - 見るファイル: `internal/triage/unsorted.go`
   - 照らす条件 1: `internal/triage/unsorted.go` の `unsorted`。トリアージの課題の報告の Next と見送りの行を数えない
   - 照らす条件 2: `internal/triage/unsorted.go` の `unsorted`。レビュアーの子課題の読めない報告を数えない
-- `tr-idle-deep` kanban の CLI が上限（32 段）で読めないルーチンの定義は、dispatcher も読めないものとして空きで撃たない。32 段より深い行を足した `triage.yaml` は線の上でも撃たず、深い行を足した `idle_hours: 1` のルーチンも撃たず、ふつうの `idle_hours: 1` のルーチンだけを撃つ。見る道: 検証の担当だけ。
+- `tr-idle-deep` kanban の CLI が上限（32 段・alias で開いて増える 64 KiB）で読めないルーチンの定義は、dispatcher も読めないものとして空きで撃たない。32 段より深い行を足した `triage.yaml` は線の上でも撃たず、深い行を足した `idle_hours: 1` のルーチンと、alias で開くと 64 KiB を超えて膨らむ `idle_hours: 1` のルーチンも撃たず、ふつうの `idle_hours: 1` のルーチンだけを撃つ。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/idle.go`
   - 照らす条件 1: `internal/dispatcher/idle.go` の `routineOn`。上限より深いトリアージのルーチンの定義は撃たない
-  - 照らす条件 2: `internal/dispatcher/idle.go` の `idleHoursOf`。上限より深い `idle_hours` のルーチンの定義は撃たない
+  - 照らす条件 2: `internal/dispatcher/idle.go` の `idleHoursOf`。上限より深いか、alias で上限を超えて膨らむ `idle_hours` のルーチンの定義は撃たない
 - `tr-brief-facts` `andon triage apply` は、`fix` と `bundle` が切る依頼書の文が名指すパス（`/` を含む語）を、`library/items.json` の `commits` にある課題の repo の既定の branch の commit で確かめる。その commit に無いパスは「無い」の行（根の直下に無い名前で始まり、同じ名前で終わるパスも無ければ、そう添える）、根からは無く同じ名前で終わるパスがあれば、その数を添えた「根からは無い」の行（repo のファイルの名前は写さない）、出どころより後に既定の branch でそのパスを変えた commit があれば「より後に変わった」の行（commit は短い hash と日付と PR の番号で指し、タイトルは写さない）を、確かめた commit の行と一緒に、足した課題の依頼書の「守ること」の下に載せ、`--dry-run` の出力の `brief_facts` にも key ごとに出す。出どころの時刻は、課題の行なら報告を最後に書いた時刻、memory ならファイルの時刻。merge commit は既定の branch に入った時刻で数え、出どころ自身の PR（`report.json` の `pr`）は数えない。`commits` にその repo が無いときと、checkout を読めないときと、出どころの `report.json` を読めないときは、確かめられなかったと書く。報告の無い申告の出どころは `report.json` の時刻で読む。断らずに当てる。見る道: 検証の担当だけ。
   - 見るファイル: `internal/triage/brieffacts.go`、`internal/triage/apply.go`、`internal/triage/triage.go`
   - 照らす条件 1: `internal/triage/brieffacts.go` の `briefFacts`。名指したパスが既定の branch の commit に無く、根の直下の名前で始まると、「無い」の行を依頼書に載せる
