@@ -61,6 +61,11 @@ test("一覧はセルとプロジェクトでまとめて新しい順に並べ�
   // 古い報告は、最後に上がってから30日を過ぎた報告だけ（ここでは無い）
   await page.getByRole("link", { name: "古い報告", exact: true }).click();
   await expect(page.getByText("古い報告は無い。")).toBeVisible();
+
+  // 開けない報告では、ページの title を変えない
+  await page.goto(`${tray.list_origin}/r/0`);
+  await expect(page.getByText(/開けない/)).toBeVisible();
+  await expect(page).toHaveTitle("tray");
 });
 
 test("セルの画面で鍵を1度だけ見せ、失効と作り直しができ、直近7日の枚数を出す", async ({ page }) => {

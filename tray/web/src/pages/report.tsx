@@ -45,10 +45,9 @@ export function ReportFrame() {
   const opened = createMemo(() => openReport(params.id ?? ""));
   const back = createMemo(() => BACK[new URLSearchParams(location.search).get("from") ?? ""] ?? ["/", "一覧"]);
   // ページの title を報告のタイトルにし、画面を離れると前の title（一覧の「tray」）に戻す。保存したファイルの名前で報告を見分けるため。
-  // 開けないときと、タイトルが空のときは title を変えない（開けない理由は下の枠が出す）
+  // 開けないときは title を変えない（開けない理由は下の枠が出す）
   createEffect(() => opened().title, {
     effect: (title) => {
-      if (!title) return;
       const before = document.title;
       document.title = title;
       return () => {
