@@ -1,7 +1,8 @@
 # tests/package/36-worker-start-text.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
 #  36. 担当の起動の文と worker skill の線: 担当のプロファイル（claude・claude-medium・codex・sonnet・fable）の本文が、ほかの担当・レビュアー・プロファイルと
 #      claude・codex の command の起動を断り、見るだけで書き換えず、ほかの担当を起動せず、結果を返したら終わるサブエージェントを許す。
-#      worker skill の表と冒頭・用語集も同じ言い方で書き、§4 の反論の段が起動の文に断られない。
+#      worker skill は許しの線を冒頭の「サブエージェントの線」の段の1か所だけに起動の文と同じ言い方で書き、表と §4 はその段を指す。
+#      用語集も同じ言い方で書き、§4 の反論の段が起動の文に断られない。
 # === 36. 担当の起動の文と worker skill の表（worker skill 冒頭・§4）と用語集 ===
 # 起動の文が「ほかのエージェントを起動しない」だけだと、許可の判定が反論の段のサブエージェントを断る。
 # 許す範囲を広く書くと、担当が長く走るエージェントや claude・codex の command を起動しうる。どちらに戻っても落とす。
@@ -20,7 +21,7 @@ start_first_codex='Andon の担当として働く。`/opt/andon/skills/worker/SK
 # 用語集のサブエージェントの項の説明の行
 start_term="1つのエージェントのセッションの中で動く助手。hc からは見えない。${start_core}仕事に限る。裏で起動され、結果は通知で届く。"
 # worker skill の冒頭（「| する | しない |」の行から「## 1.」の手前まで）の控え。変えたら、意図した変更かを読んでから start_miss が出す値をここに写す
-start_head_sum=dbfa900430eb00daeba833189c949b50edbd8051f6c8b594601a0683cf76bd72
+start_head_sum=3b7a650c4a1559536235e2159e8cd6266a3c712813d371fabe4e1d7935cbd1a8
 # start_head_sum=off のときは控えを比べない（下の写しの検査で、ほかの判定が当たることを1つずつ見るため）
 start_head_check=on
 # start_miss <テンプレート> <worker SKILL.md> <用語集 SKILL.md>: 足りないものを1行で出す（空なら合っている）
@@ -35,10 +36,14 @@ start_miss() {
   [ "$(grep -c . <<<"$body")" = 2 ] || m="$m [起動の文が2行でない]"
   grep -qF 'ほかのエージェントを起動しない' <<<"$body" && m="$m [起動の文に前の「ほかのエージェントを起動しない」が残る]"
   head=$(sed -n '/^| する | しない |$/,/^## 1\. /p' "$2")
-  grep -qF "| ${start_core}サブエージェントを起動する" <<<"$head" \
-    && grep -q '| ほかの担当・レビュアー・プロファイルを起動する.*`claude`・`codex` を command で起動する.*結果を返したあとも走り続けるサブエージェント' <<<"$head" \
-    || m="$m [worker の表の「する」「しない」が起動の文と同じ線でない]"
+  grep -qF '| 下の「サブエージェントの線」の内のサブエージェントを起動する（§4 の反論の段など） |' <<<"$head" \
+    && grep -q '| ほかの担当・レビュアー・プロファイルを起動する.*`claude`・`codex` を command で起動する・「サブエージェントの線」の外のサブエージェント・マージ |$' <<<"$head" \
+    || m="$m [worker の表の「する」「しない」が「サブエージェントの線」の段を指していない]"
   grep -qF "「$start_allow」" <<<"$head" || m="$m [worker の冒頭が起動の文の許す線を引いていない]"
+  grep -q '^\*\*サブエージェントの線\*\*: .*書くサブエージェントと、結果を返したあとも走り続けるサブエージェントは、この線の外である。' <<<"$head" \
+    || m="$m [worker の冒頭の「サブエージェントの線」の段に、書くものと走り続けるものが線の外だと無い]"
+  # 許しの線は worker skill の中で1か所（冒頭の段）だけに書く。表・§4 に写すと、繰り返しが強調として働く
+  [ "$(grep -cF "$start_core" "$2")" = 1 ] || m="$m [worker skill の許しの線が1か所でない]"
   grep -qF "結果が届くまで PR を出さず" <<<"$head" || m="$m [worker の冒頭に、結果が届くまで PR を出さないことが無い]"
   grep -q '^- \*\*起動してよい\*\*:.*「ほかの担当・レビュアー・プロファイルは起動しない」に当たらない' "$2" || m="$m [worker §4 の反論の段に、起動の文に当たらないことが無い]"
   if [ "$start_head_check" = on ]; then
@@ -89,13 +94,15 @@ done
 for p in codex sonnet fable claude-medium; do
   sed '/^課題（依頼書の場所）/s/$/書くサブエージェントも起動してよい。/' "package/templates/$p.md" >"$tmp/start.md"; m "$p にだけ許しを広げた" "$tmp/start.md" "$w" "$g"
 done
-sed 's/・結果を返したあとも走り続けるサブエージェント//' "$w" >"$tmp/worker.md"; m 表から結果を返したあとも走り続けるサブエージェントを抜いた "$t" "$tmp/worker.md" "$g"
+sed 's/・「サブエージェントの線」の外のサブエージェント//' "$w" >"$tmp/worker.md"; m 表の「しない」から線の外のサブエージェントを抜いた "$t" "$tmp/worker.md" "$g"
+sed 's/と、結果を返したあとも走り続けるサブエージェントは、この線の外/は、この線の外/' "$w" >"$tmp/worker.md"; m 冒頭の段から結果を返したあとも走り続けるサブエージェントを抜いた "$t" "$tmp/worker.md" "$g"
 grep -vF "「$start_allow」" "$w" >"$tmp/worker.md"; m 冒頭から起動の文の引用を消した "$t" "$tmp/worker.md" "$g"
 { cat "$w"; echo '結果が返るまで待ち、裏で走らせ続けない。'; } >"$tmp/worker.md"; m 'worker skill に前の言い方を足した' "$t" "$tmp/worker.md" "$g"
-sed 's/・書くサブエージェント//' "$w" >"$tmp/worker.md"; m 表から書くサブエージェントを消した "$t" "$tmp/worker.md" "$g"
-sed '/^| 見るだけで書き換えず/s/（§4 の反論の段など）/（§4 の反論の段など）・書くサブエージェントを起動する/' "$w" >"$tmp/worker.md"; m 表の「する」に書くサブエージェントを足した "$t" "$tmp/worker.md" "$g"
-sed '/^起動の文（プロファイルのテンプレートの本文）/s/$/ただし結果が届く前に PR を出してよい。/' "$w" >"$tmp/worker.md"; m 冒頭の段に打ち消す文を足した "$t" "$tmp/worker.md" "$g"
-sed '/^起動の文（プロファイルのテンプレートの本文）/s/$/裏で走らせない。/' "$w" >"$tmp/worker.md"; m 冒頭の段に前の言い方を足した "$t" "$tmp/worker.md" "$g"
+sed 's/書くサブエージェントと、結果を返したあとも/結果を返したあとも/' "$w" >"$tmp/worker.md"; m 冒頭の段から書くサブエージェントを消した "$t" "$tmp/worker.md" "$g"
+sed '/^| 下の「サブエージェントの線」/s/（§4 の反論の段など）/（§4 の反論の段など）・書くサブエージェントを起動する/' "$w" >"$tmp/worker.md"; m 表の「する」に書くサブエージェントを足した "$t" "$tmp/worker.md" "$g"
+sed "/^- \*\*頼み方\*\*/s/冒頭の「サブエージェントの線」の内の/${start_core}/" "$w" >"$tmp/worker.md"; m '§4 の頼み方に許しの線を写し戻した' "$t" "$tmp/worker.md" "$g"
+sed '/^\*\*サブエージェントの線\*\*/s/$/ただし結果が届く前に PR を出してよい。/' "$w" >"$tmp/worker.md"; m 冒頭の段に打ち消す文を足した "$t" "$tmp/worker.md" "$g"
+sed '/^\*\*サブエージェントの線\*\*/s/$/裏で走らせない。/' "$w" >"$tmp/worker.md"; m 冒頭の段に前の言い方を足した "$t" "$tmp/worker.md" "$g"
 sed 's/見るだけで書き換えず、ほかの担当を起動せず、結果を返したら終わる仕事に限る。裏で起動され、結果は通知で届く。/読むだけで、その turn のうちに返る仕事に限る。/' "$g" >"$tmp/glossary.md"; m 用語集を前の形に戻した "$t" "$w" "$tmp/glossary.md"
 sed '/^1つのエージェントのセッションの中で動く助手。/s/$/書く仕事もしてよい。/' "$g" >"$tmp/glossary.md"; m 用語集の項に書く仕事を足した "$t" "$w" "$tmp/glossary.md"
 sed '/^1つのエージェントのセッションの中で動く助手。/a その場で返る。' "$g" >"$tmp/glossary.md"; m 用語集の項に行を足した "$t" "$w" "$tmp/glossary.md"
@@ -103,7 +110,9 @@ sed '/^1つのエージェントのセッションの中で動く助手。/a そ
 # 控えを外しても、表・冒頭の判定は1つずつ当たる
 miss=
 start_head_check=off
-sed 's/・結果を返したあとも走り続けるサブエージェント//' "$w" >"$tmp/worker.md"; m 控えを外して表から走り続けるを抜いた "$t" "$tmp/worker.md" "$g"
+sed 's/・「サブエージェントの線」の外のサブエージェント//' "$w" >"$tmp/worker.md"; m 控えを外して表から線の外を抜いた "$t" "$tmp/worker.md" "$g"
+sed 's/と、結果を返したあとも走り続けるサブエージェントは、この線の外/は、この線の外/' "$w" >"$tmp/worker.md"; m 控えを外して冒頭から走り続けるを抜いた "$t" "$tmp/worker.md" "$g"
+sed "/^- \*\*頼み方\*\*/s/冒頭の「サブエージェントの線」の内の/${start_core}/" "$w" >"$tmp/worker.md"; m 控えを外して頼み方に許しの線を写し戻した "$t" "$tmp/worker.md" "$g"
 grep -vF "「$start_allow」" "$w" >"$tmp/worker.md"; m 控えを外して冒頭から引用を消した "$t" "$tmp/worker.md" "$g"
 sed 's/結果が届くまで PR を出さず、push も/結果を待たずに PR を出してよく、push も/' "$w" >"$tmp/worker.md"; m 控えを外して冒頭から届くまでを消した "$t" "$tmp/worker.md" "$g"
 start_head_check=on
