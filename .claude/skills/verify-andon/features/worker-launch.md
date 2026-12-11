@@ -5,98 +5,45 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 ## 細かい機能
 
 - `wl-record` 当てたあとの起動の記録が、全部当てた commit のパッケージ（`/opt/andon`・食い違い無し）を指す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/start.go`、`internal/issue/resume.go`、`internal/issue/lock.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/fallback.go`、`internal/dispatcher/resume.go`、`internal/launch/launch.go`、`internal/pkgversion/pkgversion.go`、`internal/sessionlog/sessionlog.go`、`internal/ledger/triagemade.go`、`process/states/reviewer.yaml`
-  - 照らす条件 1: 地図の「当てたあとの起動の記録」。当てたあとの起動の記録が無ければ、ok にせず未確認にする
-  - 照らす条件 2: 地図の「当てた commit のパッケージ」。記録の `package.commit` が当てた commit でなければ落ちる
-  - 照らす条件 3: 地図の「`/opt/andon`」。記録の `package.root` が当てたパッケージの置き場でなければ落ちる
-  - 照らす条件 4: 地図の「食い違い無し」。記録の `package.drift` が false でなければ落ちる
 - `wl-terminal` 起動した端末のうち動いているものが、課題のラベル `issue=` を持つ。片付いた（`not_found`）のでなく読めない端末があれば未確認。端末のラベルを 1 件も比べていなければ未確認。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/spawn/spawn.go`、`internal/spawn/term.go`、`process/states/worker.yaml`
-  - 照らす条件 1: 地図の「課題のラベル `issue=` を持つ」。動いている端末のラベル `issue=` が起動した課題でなければ落ちる
-  - 照らす条件 2: 地図の「読めない端末があれば未確認」。`hc get` が `not_found` でない失敗か JSON の object でない答えを返す端末があれば、ほかの端末が合っていても ok にしない
-  - 照らす条件 3: 地図の「端末のラベルを 1 件も比べていなければ未確認」。端末がどれも片付いていれば ok にしない
 - `wl-resume` 当てたあとに `andon issue resume` で起動し直した端末（`launch` が `resume`）の最初のメッセージの最後の段落が、送り手の印 `[resume]` で始まる（オーナーの文と読まれない）。最初のメッセージは、起動の `at` から、同じ課題の次の起動か次に当てた時刻の前までの、最初のオーナーの印の user の文で、Claude Code のセッションの記録から読む。画面だけでは確かめたことにしない。ほかの細かい機能が落ちた回も、確かめられなければ `note` を出して未確認にし、`wl-record` か `wl-terminal` が落ちていればそれを名指す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/resume.go`、`internal/spawn/spawn.go`
-  - 照らす条件 1: 地図の「`launch` が `resume`」。`launch` が `resume` でない起動（`--fresh` の `fresh`）を、resume の起動に数えない
-  - 照らす条件 2: 地図の「起動の `at` から」。起動の `at` より前の文を、その起動の最初のメッセージにしない
-  - 照らす条件 3: 地図の「同じ課題の次の起動」。同じ課題の次の起動より後の文を、前の起動の最初のメッセージにしない
-  - 照らす条件 4: 地図の「次に当てた時刻の前まで」。次に当てた時刻より後の文を、前に当てた commit の起動の最初のメッセージにしない
-  - 照らす条件 5: 地図の「最初のオーナーの印の user の文」。オーナーの印（`origin.kind` が `human`）の無い文（裏の作業の知らせ）を最初のメッセージにしない
-  - 照らす条件 6: 地図の「最初のオーナーの印の user の文」。`isMeta` の文を最初のメッセージにしない
-  - 照らす条件 7: 地図の「最初のオーナーの印の user の文」。`isSidechain` の文を最初のメッセージにしない
-  - 照らす条件 8: `internal/retro/typed.go` の `machineText`。印は、貼った文の包みを外した文の頭か最後の段落の頭にあるときだけ数え、間の段落の印は数えない
-  - 照らす条件 9: 地図の「送り手の印 `[resume]` で始まる」。最初のメッセージの頭にも最後の段落の頭にも印が無ければ落ちる
-  - 照らす条件 10: 地図の「Claude Code のセッションの記録から読む」。セッションの記録の文で決め、画面に前の起動の印つきの行があっても、記録の印の無い文を ok にしない
-  - 照らす条件 11: 地図の「画面だけでは確かめたことにしない」。セッションの記録が読めないとき、画面の続きの行が全部印つきでも ok にしない
-  - 照らす条件 12: `internal/spawn/spawn.go` の `Marked`。印の前は製品が外す空白だけを外す（最後の段落の頭は空白・タブ・改行・復帰、貼った文の包みの直後は Go の正規表現の `\s`、文の両端は `strings.TrimSpace`）。全角の空白・NBSP・垂直タブ・改ページが最後の段落の頭と印の間にあれば、印つきと読まない
-  - 照らす条件 13: 地図の「`wl-record` か `wl-terminal` が落ちていればそれを名指す」。`wl-record` が落ちた回も、resume の起動を確かめられなければ ok にせず、`note wl-resume` に `wl-record` が落ちたと書く
-  - 照らす条件 14: 地図の「`wl-record` か `wl-terminal` が落ちていればそれを名指す」。`wl-terminal` が落ちた回も、resume の起動を確かめられなければ ok にせず、`note wl-resume` に `wl-terminal` が落ちたと書く
 - `wl-review-brief` 当てたあとに dispatcher が起動したレビュアー（`role` が `reviewer`、`launch` が `start`）の課題の依頼書が、対象の repo の `REVIEW.md` を先に読む指示を持つ。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/loop.go`
 - `wl-review-start` 当てたあとに dispatcher が起動したレビュアーの課題が、レビュアーの端末の名前で `doing` に入る。kanban の `worktree` は PR の head の detached worktree（`<slug>-<元の課題>-r<回>`）のままで、`branch` を持たず、`repo` は元の課題の `repo` と同じ（dispatcher は `kanban start` に detached worktree を `--worktree` で渡し、自分の cwd の checkout を読ませない）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `cmd/kanban/main.go`、`internal/dispatcher/loop.go`
 - `wl-finish-terminals` 当てたあとに `andon issue finish` で片付けた課題の端末（ラベル `project=<slug>`・`issue=<id>`）が、終わった端末も含めて1つも残らない。端末を課題で引く口は1つで、dispatcher がレビュアーの端末を引くときも同じ口を使う。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/issue/finish.go`、`internal/spawn/term.go`
 - `wl-first-turn` 起動した担当が、最初の turn で依頼書を読んで動き出し、課題に書く（テンプレート・skill・`--append-system-prompt-file` の効き）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/templates/`、`package/skills/worker/`、`package/.claude-plugin/`、`package/settings.json`
 
 - `wl-next` 当てたあとに `andon issue start <id>` で起動すると、何をしたかの行（`<id> を <address>（…）で起動した。`）のあと、最後の `出た場所` の行の手前に、次の1手の行（`次: 報告と問いは dispatcher が届ける（止まれば dispatcher が1回起動し直す）。流れは andon issue trace <id> --project <slug> で見る`）を出す。`andon issue resume` と `andon design start` と `andon open` も次の1手の行を出す（ADR-0053 決めたこと 14）。次の1手は読むだけの葉で、Chief of Staff に `andon issue resume` を勧めない。`andon issue start` と `andon design start` は `kanban start` に作った worktree を `--worktree` で渡すので、kanban の `branch`・`worktree` は起動の行の `branch`・`cwd` と同じになる（repo の無い課題は作った worktree が無いので旗を付けず、`kanban start` の git が cwd の `issues/<id>` から上へ探さないので、`issues/<id>` を含むセルの repo の `branch` と根を kanban に書かない。担当が自分で `kanban start` を打つと書かれ、`andon issue finish` が消す）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/issue/start.go`、`internal/issue/resume.go`、`internal/chiefengineer/chiefengineer.go`、`internal/chiefofstaff/chiefofstaff.go`
 - `wl-cos-session` 当てたあとに `andon open` が起動した Chief of Staff の起動の記録（kanban の `chief-of-staff/launches.jsonl`）の `session` が、その端末のラベル `session=` と同じ id で、その id の Claude Code のセッションの記録がある（Chief of Staff の使用量を日ごとに引ける）。ラベルを読む起動の `session` は UUID の形で、ラベルを読まない command の起動は数えない。端末のラベルを 1 件も比べていなければ未確認。片付いた（`not_found`）のでなく読めない端末があれば未確認。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/chiefofstaff/chiefofstaff.go`、`package/templates/chief-of-staff.md`
-  - 照らす条件 1: 地図の「当てたあとに」。当てる前の起動の行では ok にしない
-  - 照らす条件 2: 地図の「ラベルを読む起動の `session` は UUID の形」。`session` が `null` か別の形なら落ちる
-  - 照らす条件 3: 地図の「その端末のラベル `session=` と同じ id」。動いている端末のラベルが違えば落ちる
-  - 照らす条件 4: 地図の「その id の Claude Code のセッションの記録がある」。記録が 1 つでなければ落ちる
-  - 照らす条件 5: 地図の「ラベルを読まない command の起動は数えない」。そういう起動だけなら ok にしない
-  - 照らす条件 6: 地図の「端末のラベルを 1 件も比べていなければ未確認」。端末がどれも片付いていれば ok にしない
-  - 照らす条件 7: 地図の「読めない端末があれば未確認」。ほかの端末が合っていても ok にしない
 
 - `wl-wiki` セルの wiki の目録の Entities か Topics の節にページの行があるとき、当てたあとに起動した担当（`launch` が `start`）の最初のメッセージに、目録のパスを持つ1行があり、その担当が確認を求められずに目録を読める（ADR-0061 受け入れ条件 12）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/spawn/spawn.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`package/skills/worker/`、`package/settings.json`
 
 - `wl-guide` セルの repo の直下に `AGENTS.worker.md` があるとき、当てたあとに起動した担当とレビュアーの最初のメッセージに指針の行（「オーナーの指針 `<パス>` も読む。」）があり、Chief Engineer の最初のメッセージには無い。起動の道（`andon issue start`・`andon design start`・`andon issue resume --fresh`）と、dispatcher が最初のメッセージを送り直す道（端末のラベル `first_message.sent=false`）で、役ごとの行の有無が同じ（ADR-0012 決めたこと 2）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/spawn/spawn.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/chiefengineer/chiefengineer.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/pickup.go`
 
 - `wl-rebuttal` 当てたあとに起動した担当が、1回目のレビューを頼む前の反論の段で、反論役のサブエージェントに repo の `REVIEW.md` のパスを渡し、その項目でも差分を壊させる。その項目のうち当てたあとの検証の道の疑いは、落ちる検査を書けなくても捨てず、地図に足してから頼む。足さずに PR のトレードオフに書くのは、入力をセルの本物でも偽の command でも作れない疑いだけで、`反論:` の行に疑いごとの作れない理由を書く。足した分岐の道に書く細かい機能は、頼む前に段か手順を読み、分岐ごとにその入力を作るものだけにする。落ちる検査を書けて直した疑いは、同じ道を通る変種にも検査を書いて当て、捨てる疑いは、その入力で書いた検査が通るのを見てから捨てる。反論役には観点 7（確かめてから使う間の差し替え）も名指し、パスか PID を確かめた後から使う前までに差し替える順の疑いとレビューの指摘は、先に持ってから照らす形（fd・pidfd）で直し、確かめ直しを足すだけでは直したと数えない。トレードオフに回すのは、持ったまま使う手がその OS に無いときだけ（worker skill §4 と §4 の 4）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/worker/`
 - `wl-rebuttal-wait` 当てたあとに起動した担当が、反論の段のサブエージェント（裏で起動され、結果は通知で届く）の結果が届く前に、PR を出さず、push も `andon issue review-request` もせず、worktree を Edit・MultiEdit・Write・NotebookEdit で書き換えない（worker skill の冒頭と §4・起動の文・用語集のサブエージェント）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-wait`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/worker/`、`package/templates/`、`package/skills/glossary/`
 - `wl-rebuttal-manual` 当てたあとに起動した担当が、検証の地図の手作業の手順を足すか変えた PR で、反論の段の反論役に、手順の段ごとを読めない入力（command が 0 以外で終わる・出力が空）・欠けた記録・古い checkout でも壊させ、`反論:` の行に「手作業の手順の疑いは、打って確かめた H 件（…）、うち直した F 件」を書く（worker skill §4 の「手作業の手順の疑い」）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-manual`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/worker/`
 - `wl-next-tidy` 当てたあとに起動した担当が、最後の報告の Next（`report.json` の `next` と `report.md` の `## Next`。トリアージが拾うのもこの報告）に、マージ後の片付け（`andon issue finish`）を頼む行を書かない（worker skill §7 の `--data` の例と報告の書式の `## Next`。ADR-0071 決めたこと 14）。報告の読み方は動かし方の `wl-next-tidy`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/worker/`
 
 - `wl-tools` worktree の根に `mise.toml` がある課題で、当てたあとに起動した担当・レビュアー・Chief Engineer の端末が、誰も `mise install` を打たずに `mise.toml` のバージョンの道具を引く。端末の環境の `MISE_SYSTEM_CONFIG_FILE` が自分の worktree の `mise.toml` を指し、一時の置き場でも同じバージョンを引く（ADR-0063 決めたこと 6・10）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/tools/tools.go`、`internal/tools/env.go`、`internal/cli/leaves.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/resume.go`、`internal/chiefengineer/chiefengineer.go`、`package/templates/`
 
 - `wl-connectors` 当てたあとに起動した Claude Code の担当・レビュアー・Chief of Staff・Chief Engineer の端末が、claude.ai のアカウントにつないだコネクタ（Gmail・Google Drive など）の道具を読まない。端末の環境の `ENABLE_CLAUDEAI_MCP_SERVERS` が `false` で、役の道具の一覧に `mcp__claude_ai_` で始まる道具が無い。セルの `templates.local/` の Claude Code のプロファイルで起動した役も、boot が生成した写しで変数を持つ。オーナーが自分で打った `claude` のコネクタは残る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/templates/`、`internal/boot/boot.go`
 - `wl-builtin-tools` 当てたあとに起動した Claude Code の担当とレビュアーの端末が、担当が使わない組み込みの道具（Artifact・AskUserQuestion・SendMessage・Workflow・Cron など 24 本）を読まず、使う道具（Agent・Bash・Read・Edit・Write・Skill・Monitor・TaskStop・WebSearch・WebFetch）は残る。Chief of Staff と Chief Engineer の道具は変わらない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/templates/`
 
 - `wl-settings` 当てたパッケージの `andon issue create` が、予約キーでないキーを課題を足さずに断り、`--dry-run` で予約キーから書いた依頼書の `## Settings` 欄と、足りないもの（profile）を書く次の1手を出す。当てたあとに足した起動前の課題の依頼書が、予約キーから書き直した欄と同じ（ADR-0053 受け入れ条件 A9・A10）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/create.go`、`internal/issue/start.go`、`internal/issue/resume.go`、`internal/ledger/ledger.go`、`internal/cli/leaves.go`、`package/skills/chief-of-staff/playbooks/brief.md`、`package/skills/chief-of-staff/playbooks/cut.md`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/chief-of-staff/playbooks/verify.md`
 
 - `wl-reviewer-rule` 当てたパッケージの `andon issue create` が、`review=on` を渡して `reviewer` を渡さない `--dry-run --json` で、`keys` に規則の値（プロジェクトの並び `project.json` の `chief_of_staff.reviewers` から担当と別ブランドを選んだ先頭。並びが無ければ Claude の担当は `codex-review`、Codex の担当は `claude-review`）を `reviewer=<値>` で入れ、候補に無い `reviewer` を渡すと候補を並べて断る。`andon issue show <id> --json` の `settings.reviewer` は、`reviewer` の無い課題で規則の値になる。当てたあとに dispatcher が起動したレビュアーの課題の `profile` が、元の課題の `reviewer` と同じ。使用量の上限で付け替えた（`launch` が `fallback`）レビュアーの課題は、キー `fallback` を持ち、`profile` が候補の順のうち止まったものを除いた先頭で、付け替えの起動は課題ごとに1回だけ（ADR-0070 受け入れ条件 3・5・7）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/create.go`、`internal/issue/leaves.go`、`internal/issue/issue.go`、`internal/ledger/ledger.go`、`internal/delegate/project.go`、`internal/dispatcher/loop.go`、`internal/dispatcher/fallback.go`、`process/states/reviewer.yaml`、`schema/project.schema.json`、`schema/issue-keys.schema.json`、`package/skills/chief-of-staff/playbooks/brief.md`、`package/skills/independent-review/`
   - 手で読む: プロジェクトの kanban の置き場とセルの repo の `project.json` の並びを渡して `andon issue create --dry-run` を打ち、レビュアーの課題ごとに元の課題の `reviewer` と突き合わせるので、読むだけの道は判定しない。手順は動かし方の「レビュアーを選ぶ規則を読む」。
 - `wl-brief-map` 当てたパッケージの `andon issue create` に、検証の地図（`.claude/skills/verify-andon/features/README.md`）を origin の既定の branch に持つ repo を `--repo` で渡し、守ることが範囲を1つの置き場に絞った依頼書を `--brief <ファイル>` で渡すと、足した課題の依頼書（`brief.md`）が「検証の地図:」で始まる行を1つ持ち、その行は守ることが範囲を狭く書いていても地図に細かい機能を足すことは範囲の中と書く。地図を持たない repo と Chief Engineer の課題には足さず、行を既に持つ依頼書に2つ目を足さない。checkout が無い repo では、足した課題の依頼書に写す行を添えた理由の1行を出して、行を足さずに課題を足す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/create.go`、`package/skills/chief-of-staff/playbooks/brief.md`
   - 手で読む: セルの本物の repo の checkout（`ghq` の置き場）の地図の有無で結果が変わり、一時の kanban に課題を足して依頼書を読むので、読むだけの道は判定しない。手順は動かし方の「依頼書の検証の地図の行を読む」。
 - `wl-brief-decisions` 当てたパッケージの `andon issue create` に、決定の記録の置き場（`docs/decisions/` のフォルダ）を origin の既定の branch に持つ repo を `--repo` で渡し、守ることが範囲を1つのファイルに絞った依頼書を `--brief <ファイル>` で渡すと、足した課題の依頼書（`brief.md`）が「決定の記録:」で始まる行を1つ持ち、その行は守ることが範囲を狭く書いていても、依頼書が直す所や書く形を指していても、決定を足すか変える差分に記録を足すことは範囲の中と書く。置き場を持たない repo・置き場と同じ名前のファイルしか無い repo・Chief Engineer の課題・repo の無い課題には足さず、行を既に持つ依頼書に2つ目を足さない。checkout が無い repo では、足した課題の依頼書に写す行を添えた理由の1行を出して、行を足さずに課題を足す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/create.go`、`package/skills/chief-of-staff/playbooks/brief.md`
   - 手で読む: セルの本物の repo の checkout（`ghq` の置き場）の置き場の有無で結果が変わり、一時の kanban に課題を足して依頼書を読むので、読むだけの道は判定しない。手順は動かし方の「依頼書の決定の記録の行を読む」。
 
 - `wl-agy-review` 当てたあとに dispatcher が agy のレビュアー（`profile` が `agy-review`）を起動すると、`hc run` の前にレビュアーの作業フォルダ（`<kanban>/issues/<レビュアーの課題>`）が agy の設定の `trustedWorkspaces` に入り、`andon issue finish` で片付けると並びから消える。最初のメッセージは、agy の入力欄（行の頭の `>`）に残っていれば Enter だけで送られ、レビュアーが動き出す。`andon issue resume <レビュアーの課題>` で続きから起動し直すと、agy の記録（`~/.gemini/antigravity-cli/cache/last_conversations.json`）から作業フォルダで引いた会話の id が kanban の `session` と端末のラベル `session` に入り、`agy-review-resume` の template で前の会話の続きから動く。引けなければ理由を出して止まり、`hc run` を打たず kanban を変えない（ADR-0070 決めたこと 29）。`--fresh` で起動し直しても、同じフォルダが並びに在り、信頼の画面で止まらない。同じプロジェクトの Codex のレビュアーの起動と片付けは、agy の設定を書き換えない。template の起動行が決めた形（ADR-0070 決めたこと 27）でなければ、dispatcher は `hc run` を打たずにレビュアーの課題を `todo` に残し、理由を 1 行ログに出す（セルの本物で合わない行を置くとほかのレビュアーも止まるので、この分は Go の検査で見る）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/dispatcher/loop.go`、`internal/dispatcher/pickup.go`、`internal/issue/resume.go`、`internal/issue/finish.go`、`internal/ledger/ledger.go`、`internal/agy/agy.go`、`internal/agy/conversation.go`、`internal/launch/started.go`、`package/templates/agy-review.md`、`process/states/reviewer.yaml`
 - `wl-stacked` 当てたあとに `andon issue start <id>` を積める `queued` の課題に打つと、前の課題の PR の head から branch を切り、`stacked_on`・`stacked_base` を Chief of Staff の端末で書いて `doing` にし、最初のメッセージに前の課題の branch の上に積んだことと `gh pr create --draft --base <前の課題の branch>` を足す。積めない課題（前の課題が `doing`・PR が open でない・origin の branch の先が gate の通した commit と違う）は理由1行で断り、worktree も branch もキーも残さない（ADR-0067 決めたこと 4・5・7）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/issue/start.go`、`internal/spawn/spawn.go`、`internal/waiting/stack.go`、`process/states/issue.yaml`、`package/skills/chief-of-staff/playbooks/start.md`、`package/skills/worker/`
 - `wl-carry-pull` 当てたあと、取り込みの形の head（gate が `library/gate/<head>.seen` を控えた head）を gate が `fix` で返した課題で、担当が直しの commit より前に `git pull --ff-only` で branch の先を受け、push が断られず、直して push した次の head の祖先にその取り込みの head が在る（worker skill §7。ADR-0068 決めたこと 14）。見る道: 検証の担当だけ。
-  - 見るファイル: `package/skills/worker/`
   - 手で読む: `git fetch` で clone に書き、担当のセッションの記録で command の順を読み分けるので、読むだけの道は判定しない。手順は動かし方の「取り込みのあとの直しを読む」。
 - `wl-person-line` 当てたあと、オーナーが手元の画面で見ないと済んだと言えない試しの課題を担当が返すと、報告の `## Next` の `to: person` の行は、手順を写さずに手順の正を名指し、済んだかの確かめ（読むだけの command か「確かめは無し」）と、下準備が要ることと、それが要る変更の PR の URL を同じ行に持つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/worker/`
 
 ## 辿り着き方（利用者から）
 
@@ -253,51 +200,6 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
   2. 最初のターンが終わったあと（片付ける前）に、`hc kill <address>` で端末を止め、`andon issue resume <レビュアーの課題>`（`--fresh` なし）を打つ。dispatcher の見回りが先に打っていれば「端末がもう動いている」で断られるので、そのときは課題の `library/launches.jsonl` の最後の行（`launch` が `resume`）とその `session` を、下の照合に使う。打つ前に `HOME="$(mktemp -d)" andon issue resume <レビュアーの課題> --dry-run` を打ち、0 でない終了コードで「agy の記録 <一時の HOME>/.gemini/antigravity-cli/cache/last_conversations.json が無い。続けられないので、オーナーの go で andon issue resume --fresh」が出れば、記録の無いときに止まる道も動いた（別の理由で止まれば、その 1 行を写して未確認と書く）。出力の `session <id>` と `kanban show <レビュアーの課題> --json` の `session` が、`jq -r --arg d <kanban>/issues/<レビュアーの課題> '.[$d]' ~/.gemini/antigravity-cli/cache/last_conversations.json` と同じで、新しい端末に `hc send` で前のターンの中身を聞いて覚えていれば、続きからの起動が動いた。「続けられないので、オーナーの go で andon issue resume --fresh」で止まったら、出た理由の 1 行を報告に写す（急に止めたあとに対が残るかは ADR-0070 決めたこと 32 の P13）。続けて同じ端末を止め、`andon issue resume <レビュアーの課題> --fresh` を打つ。同じ `jq` にフォルダが 1 つだけ在り、端末が信頼の画面で止まっていなければ動いた。
   3. 同じプロジェクトで `reviewer=codex-review` の試しの課題のレビューが起動する前と片付けたあとに、`stat -c %Y ~/.gemini/antigravity-cli/settings.json` が変わらず、そのレビュアーの課題のフォルダが並びに無ければ動いた（その間に agy のレビュアーが起動していれば、比べる区間をずらす）。Codex か Claude の担当を `andon issue start` で起動する前後でも、同じ `stat` が変わらなければ、起動の直前の信頼が agy の設定に触らないことも動いた。
   agy にサインインしていないセルでは端末が `blocked` で止まるので、信頼の並びだけを読み、サインインの先は未確認と書く。合わない起動行で `hc run` を打たないことと、画面の誤りの行を agy で読まないことは、セルの本物では作れないので、`go test ./internal/dispatcher/ ./internal/issue/` の結果を写す。
-
-## 変えたら動かすパス
-
-- `internal/tools/`
-- `internal/cli/leaves.go`
-- `internal/chiefengineer/chiefengineer.go`
-- `internal/chiefofstaff/chiefofstaff.go`
-- `internal/issue/start.go`
-- `internal/issue/resume.go`
-- `internal/issue/create.go`
-- `internal/issue/finish.go`
-- `cmd/kanban/main.go`
-- `internal/ledger/ledger.go`
-- `package/skills/chief-of-staff/playbooks/brief.md`
-- `package/skills/chief-of-staff/playbooks/cut.md`
-- `package/skills/chief-of-staff/playbooks/start.md`
-- `package/skills/chief-of-staff/playbooks/verify.md`
-- `internal/dispatcher/loop.go`
-- `internal/dispatcher/fallback.go`
-- `internal/agy/agy.go`
-- `internal/agy/conversation.go`
-- `internal/launch/`
-- `internal/spawn/`
-- `internal/waiting/stack.go`
-- `process/states/issue.yaml`
-- `internal/sessionlog/`
-- `internal/pkgversion/`
-- `package/templates/`
-- `internal/boot/boot.go`
-- `package/skills/worker/`
-- `package/skills/glossary/`
-- `package/.claude-plugin/`
-- `package/settings.json`
-- `internal/issue/lock.go`
-- `internal/dispatcher/resume.go`
-- `internal/dispatcher/pickup.go`
-- `internal/ledger/triagemade.go`
-- `process/states/worker.yaml`
-- `process/states/reviewer.yaml`
-- `internal/delegate/project.go`
-- `internal/issue/leaves.go`
-- `internal/issue/issue.go`
-- `schema/project.schema.json`
-- `schema/issue-keys.schema.json`
-- `package/skills/independent-review/`
 
 ## 既に見ている検査
 

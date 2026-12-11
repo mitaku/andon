@@ -5,80 +5,16 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 ## 細かい機能
 
 - `ot-listen` 受け口が `127.0.0.1:4318` で listen し、`GET /` が名前 `andon-otel` を返す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/otel/serve.go`、`internal/otel/env.go`
-  - 照らす条件 1: 地図の「`GET /` が名前 `andon-otel` を返す」。返る名前が `andon-otel` でなければ落ちる
 - `ot-applied` 当てたあと、listen している受け口のプロセス（`/opt/andon/bin/andon otel serve`）の実体が当てたパッケージで（`/proc/<pid>/exe` が `(deleted)` でない）、起動の時刻が最後に当てた時刻より後。`image/apply-main.sh` の apply と revert が受け口を止め、打ち直した boot が当てたパッケージで起動し直す。見る道: 検証の担当だけ。
-  - 見るファイル: `image/apply-main.sh`
-  - 照らす条件 1: 地図の「listen している受け口のプロセス（`/opt/andon/bin/andon otel serve`）」。当てたパッケージの `andon otel serve` のプロセスが無ければ落ちる
-  - 照らす条件 2: 地図の「`/proc/<pid>/exe` が `(deleted)` でない」。受け口の実体が消えたファイルなら落ちる
-  - 照らす条件 3: 地図の「起動の時刻が最後に当てた時刻より後」。起動が最後に当てた時刻より前の受け口なら落ちる
 - `ot-records` 当てたあとに起動した Claude Code の担当の課題の `traces.jsonl` に、その課題を当てたあとに最初に起動した時刻より後で、次に当てた時刻より前の `claude_code.llm_request` の span があり、resource 属性に `andon.issue` と `andon.role` があり、`user.email` を持つ行が無い。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/otel/otel.go`、`internal/otel/env.go`、`internal/otel/prune.go`、`package/templates/`
-  - 照らす条件 1: 地図の「最初に起動した時刻より後」。span がどれも起動より前か起動と同じ秒の行は数えない
-  - 照らす条件 2: 地図の「次に当てた時刻より前」。検証する commit のあとに別の commit を当てていれば、その時刻より後の span だけの行は数えない
-  - 照らす条件 3: 地図の「resource 属性に `andon.issue` と `andon.role` があり」。どちらかの無い行は数えない
-  - 照らす条件 4: 地図の「`claude_code.llm_request` の span があり」。モデルの呼び出しの span の無い行は数えない
-  - 照らす条件 5: 地図の「`user.email` を持つ行が無い」。`user.email` を持つ行があれば落ちる
 - `ot-codex` 当てたあとに Codex のプロファイル（`codex`・`codex-review`）で起動した課題の置き場に、その課題を当てたあとに最初に起動した時刻より後で、次に当てた時刻より前の時刻を持つ Codex の記録（`traces.jsonl` か `logs.jsonl`）の行が 1 行以上あり、その行の resource 属性に `andon.issue` と `andon.role` があり、ファイルのどの行も `user.email` を持たず、`codex.tool_result` の `output` を持つ行も無い。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/otel/env.go`、`internal/otel/otel.go`、`package/templates/codex.md`、`package/templates/codex-review.md`
-  - 照らす条件 1: 地図の「最初に起動した時刻より後」。時刻がどれも起動より前か起動と同じ秒の行は数えない
-  - 照らす条件 2: 地図の「次に当てた時刻より前」。検証する commit のあとに別の commit を当てていれば、その時刻より後の時刻だけを持つ行は数えない
-  - 照らす条件 3: 地図の「resource 属性に `andon.issue` と `andon.role` があり」。どちらかの無い行は数えない
-  - 照らす条件 4: 地図の「Codex のプロファイル（`codex`・`codex-review`）で起動した」。Claude Code のプロファイルで起動した課題の記録は数えない
-  - 照らす条件 5: 地図の「ファイルのどの行も `user.email` を持たず」。数えない時刻の行でも、`user.email` を持つ行があれば落ちる
-  - 照らす条件 6: 地図の「`codex.tool_result` の `output` を持つ行も無い」。数えない時刻の行でも、`output` を持つ行があれば落ちる
 - `ot-restart` 受け口を止めてから担当を起動すると、起動が通り、起動のあと受け口が listen している。その担当の端末を片付けたあとも listen している。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/otel/env.go`、`internal/otel/serve.go`、`package/templates/`
-  - 照らす条件 1: 地図の「見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む」。道は受け口を止めて担当を起動する確かめを動かさないので、ot-restart を ok にしない
 - `ot-trace` `ot-records` が記録を数えた課題の 1 つで、当てたパッケージの `andon issue trace <id> --otlp` が終了コード 0 で、出力の span がどれも同じ traceId を持ち、親の無い span が 1 つだけで、ほかの span はどれも親を辿るとその span に届き、ハーネスの `claude_code.llm_request` の span が入り、`claude_code.interaction` の 1 つ以上が同じ session の起動の span の下に入っている。課題は、置き場の記録（課題とそのレビュアーの課題の `traces.jsonl`）に `claude_code.interaction` のあるものを先に選ぶ。数えた課題のどれにもまだ無ければ（どれも最初のターンの途中）、interaction の部分は確かめられず、note を出して未確認になる（トレースの形はそのときも見る）。数えた課題のレビュアーの課題に dispatcher の控えの `gone` の項目があれば、その課題の流れでも（interaction のある課題を選んで別になったときは、その課題の流れも打って）、項目の数だけ「端末が死んでいた」の段がレビューの段の下に出る（そういう課題が無ければ note を出し、その部分は未確認）。依頼書が wiki のページを名指す課題と、`report.json` に申告（`gaps`）のある課題を 1 件ずつ探し、`andon issue trace <id> --json` にそれぞれ段 `brief_wiki`・`gaps` が出る（ADR-0061 決めたこと 16。そういう課題が無ければ note）。`ot-records` が数えた課題が無ければ（`ot-records` が未確認の回）、流れを打つ課題が無いので、理由を書いた note を出して未確認になる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/trace/trace.go`、`internal/ledger/issuefile.go`、`internal/trace/harness.go`、`internal/trace/output.go`、`internal/trace/knowledge.go`
-  - 照らす条件 1: 地図の「`andon issue trace <id> --otlp` が終了コード 0」。終了コードが 0 でなければ落ちる
-  - 照らす条件 2: 地図の「出力の span がどれも同じ traceId を持ち」。span の traceId が 2 種以上か、traceId の無い span があれば落ちる
-  - 照らす条件 3: 地図の「親の無い span が 1 つだけ」。親の無い span が 1 つでなければ落ちる
-  - 照らす条件 4: 地図の「ハーネスの `claude_code.llm_request` の span が入り」。出力にモデルの呼び出しの span が無ければ落ちる
-  - 照らす条件 5: 地図の「`claude_code.interaction` の 1 つ以上が同じ session の起動の span の下に入っている」。出力に interaction があるのに、どれも同じ session の起動の下に無ければ落ちる
-  - 照らす条件 6: 地図の「置き場の記録（課題とそのレビュアーの課題の `traces.jsonl`）に `claude_code.interaction` のあるもの」。置き場の記録に interaction があるのに、出力に interaction が無ければ落ちる
-  - 照らす条件 7: 地図の「数えた課題のどれにもまだ無ければ（どれも最初のターンの途中）、interaction の部分は確かめられず、note を出して未確認になる」。どの課題の置き場の記録にも出力にも interaction が無ければ、ok にも FAIL にもせず未確認にする
-  - 照らす条件 8: 地図の「の段がレビューの段の下に出る」。レビュアーの課題に `gone` の項目がある課題の流れで、レビューの段の下の「端末が死んでいた」の段の数が項目の数と違えば落ちる
-  - 照らす条件 9: 地図の「依頼書が wiki のページを名指す課題」。その課題の `andon issue trace <id> --json` に段 `brief_wiki` が無ければ落ちる
-  - 照らす条件 10: 地図の「`report.json` に申告（`gaps`）のある課題」。その課題の `andon issue trace <id> --json` に段 `gaps` が無ければ落ちる
-  - 照らす条件 11: 地図の「ほかの span はどれも親を辿るとその span に届き」。親が出力に無いか、親を辿ると循環するか、spanId の無い span があれば落ちる
-  - 照らす条件 12: 地図の「`ot-records` が数えた課題が無ければ」。ok にせず、`ot-records` が数えた課題が無いことを理由に書いた note を出す
 - `ot-trace-codex` 当てたあとに Codex のプロファイルで起動した課題のうち、置き場の記録（`traces.jsonl`）に打たれたプロンプトのターン（`turn/start` の span のうち `rpc.request_id` が `temporary-` で始まらないもの）のある最初の課題で、当てたパッケージの `andon issue trace <id> --json` に記録のターンと同じ数のプロンプト 1 つ分（kind `interaction`・名前 `turn/start`）が出て、どれも下にターンの span を持つ（`summary.spans` が 2 以上）。プロンプトのトークン（`summary.tokens` の 4 種の和）の合計が、記録の打たれたプロンプトのターンと同じ trace の `session_task.turn` の `codex.turn.token_usage.*` の和と同じで、人が読む表（`andon issue trace <id>`）のプロンプトの行の 1 つ以上がトークンを出す。Codex の端末が一時のスレッドで自分で打つターンはプロンプトに数えない。そういう課題が無いか、記録のターンのトークンの和が 0 なら note を出して未確認。検証する間の端の時刻（当てた時刻・次に当てた時刻・dispatcher が切り替わった時刻）が秒までの UTC の Z の形で読めなければ、起動を当てた間で絞れないので、数えずに note を出して未確認。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/trace/harness.go`、`internal/trace/output.go`
-  - 照らす条件 1: 地図の「記録のターンと同じ数のプロンプト 1 つ分」。出力のプロンプトの数が記録の打たれたプロンプトのターンの数と違えば落ちる（一時のスレッドのターンをプロンプトに数えても落ちる）
-  - 照らす条件 2: 地図の「どれも下にターンの span を持つ（`summary.spans` が 2 以上）」。下にターンの span の無いプロンプトがあれば落ちる
-  - 照らす条件 3: 地図の「プロンプトのトークン（`summary.tokens` の 4 種の和）の合計が」。出力のプロンプトのトークンの合計が、記録の打たれたプロンプトのターンの `session_task.turn` のトークンの和と違えば落ちる
-  - 照らす条件 4: 地図の「人が読む表（`andon issue trace <id>`）のプロンプトの行の 1 つ以上がトークンを出す」。記録のターンにトークンがあるのに、表のプロンプトの行のどれにもトークンが出なければ落ちる
-  - 照らす条件 5: 地図の「記録のターンのトークンの和が 0 なら note を出して未確認」。トークンの無い記録では、ok にせず note を出す
-  - 照らす条件 6: 地図の「検証する間の端の時刻（当てた時刻・次に当てた時刻・dispatcher が切り替わった時刻）が秒までの UTC の Z の形で読めなければ」。上の端の無いまま起動を数えて ok にせず、読めない時刻を理由に書いた note を出す
 - `ot-breakdown-codex` `ot-trace-codex` が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（`library/outcome.json`）があれば、内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ。一時のスレッドのターンは数えない。内訳のトークン（`tokens` の 4 欄）が、置き場の記録の Codex のターンの span（`session_task.turn`）の全部（一時のスレッドのターンも）のトークンを内訳と同じに 4 つに分けて足したものと、欄ごとに同じ。記録のターンのうち、キャッシュの書きが無いのに `input_tokens` から `cached_input_tokens` を引いた数が `non_cached_input_tokens` と合わないものがあれば落ちる。そういう課題か結果の記録が無ければ note を出して未確認。記録のターンのトークンの和が 0 なら note を出して未確認。検証する間の端の時刻（当てた時刻・次に当てた時刻・dispatcher が切り替わった時刻）が秒までの UTC の Z の形で読めなければ、数えずに note を出して未確認。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/trace/breakdown.go`、`internal/trace/harness.go`、`internal/dispatcher/outcome.go`
-  - 照らす条件 1: 地図の「内訳の `interactions` が置き場の記録の打たれたプロンプトのターンの数と同じ」。結果の記録の内訳の interactions が記録の打たれたプロンプトのターンの数と違えば落ちる
-  - 照らす条件 2: 地図の「検証する間の端の時刻（当てた時刻・次に当てた時刻・dispatcher が切り替わった時刻）が秒までの UTC の Z の形で読めなければ、数えずに note を出して未確認」。上の端の無いまま結果の記録を読んで ok にせず、読めない時刻を理由に書いた note を出す
-  - 照らす条件 3: 地図の「内訳のトークン（`tokens` の 4 欄）が」。結果の記録の内訳のトークンの 4 欄のどれかが、置き場の記録の `session_task.turn` の `codex.turn.token_usage.*` を内訳と同じに分けて足したもの（`claude_code.llm_request` があればその分も）と違えば落ちる（Codex のターンをトークンに数えなくても、キャッシュの読み書きを入力に入れたままにしても、読みと書きを取り違えても落ちる）
-  - 照らす条件 4: 地図の「記録のターンのトークンの和が 0 なら note を出して未確認」。トークンの無い記録では、ok にせず note を出す
-  - 照らす条件 5: 地図の「`input_tokens` から `cached_input_tokens` を引いた数が `non_cached_input_tokens` と合わないもの」。キャッシュの読みの欄だけが名前を変えると、内訳も道も読みを 0 と読んで 4 欄が揃うので、記録の別の欄と照らして落とす
 - `ot-breakdown` 当てたあとに当てた dispatcher が書いた（dispatcher が切り替わった時刻から、次の dispatcher に切り替わる時刻まで）、Claude Code の担当の課題の結果の記録（`library/outcome.json`）に `breakdown` があり、そのトークンの合計（4 種の和）から、課題の置き場の記録（`traces.jsonl`）の会話の記録に残らない裏の呼び出しのトークンを引いた数が、同じ記録の `sessions[].cost` のトークンの合計の上下 5% に入る。内訳はモデルの呼び出しの全部を数え、セッションの記録は会話の記録（本筋とサブエージェント）に残る呼び出しだけを数えるので、裏の呼び出し（`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの。プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）の分だけ内訳が多い。置き場の記録が無いか開けなければ比べない。`ok   ot-breakdown` の行は、上下 5% に入った課題が 1 件以上あるときだけ出て、件数はその課題の数になる。検証する間の端の時刻（当てた時刻・次に当てた時刻・dispatcher が切り替わった時刻）が秒までの UTC の Z の形で読めなければ、結果の記録を読む間の上の端が決まらないので、比べずに note を出して未確認。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`internal/ledger/worked.go`、`schema/outcome.schema.json`
-  - 照らす条件 1: 地図の「`library/outcome.json`）に `breakdown` があり」。結果の記録に内訳のキーがある
-  - 照らす条件 2: 地図の「`sessions[].cost` のトークンの合計の上下 5% に入る」。内訳のトークンの合計から裏の呼び出しの分を引いた数がセッションの記録のトークンの合計の上下 5% に入る
-  - 照らす条件 3: `internal/trace/breakdown.go` の `BreakdownOf`。置き場に記録があれば、内訳は null でない
-  - 照らす条件 4: 地図の「dispatcher が切り替わった時刻から」。切り替わる前に前の dispatcher が書いた結果の記録を読まない
-  - 照らす条件 5: 地図の「次の dispatcher に切り替わる時刻まで」。次の dispatcher に切り替わったあとに書いた結果の記録を読まない
-  - 照らす条件 6: 地図の「`query_source_safe` が `repl_main_thread` でも `agent.` で始まる名前でもないもの」。本筋とサブエージェントの会話の呼び出しは、裏の呼び出しとして内訳から引かない
-  - 照らす条件 7: 地図の「置き場の記録が無いか開けなければ比べない」。置き場の記録を読めないときに、裏の呼び出しを 0 と読んで引く前の数で ok にしない
-  - 照らす条件 8: 地図の「`ok   ot-breakdown` の行は、上下 5% に入った課題が 1 件以上あるときだけ出て」。比べた課題がどれも上下 5% に入らなければ ok の行を出さない
-  - 照らす条件 9: 地図の「検証する間の端の時刻（当てた時刻・次に当てた時刻・dispatcher が切り替わった時刻）が秒までの UTC の Z の形で読めなければ、結果の記録を読む間の上の端が決まらない」。上の端の無いまま結果の記録を比べて ok にせず、読めない時刻を理由に書いた note を出す
-  - 照らす条件 10: 地図の「秒までの UTC の Z の形で読めなければ」。ずれの付いた時刻（`+01:00`）の端を字の順で比べて、別の dispatcher の結果の記録を読んで ok にせず、その時刻を理由に書いた note を出す
 - `ot-knowledge` `ot-breakdown` が読んだ結果の記録のうち、内訳にモデルの呼び出しの記録がある課題ごとに、内訳に知識の読み `knowledge` のキーがある。そのうち 1 件以上に、読んだ wiki のページ（`pages`）がある（ADR-0061 受け入れ条件 13 の前半）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/trace/knowledge.go`、`internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`、`schema/outcome.schema.json`
-  - 照らす条件 1: 地図の「内訳に知識の読み `knowledge` のキーがある」。内訳にモデルの呼び出しの記録があれば、knowledge のキーがある
-  - 照らす条件 2: `internal/trace/knowledge.go` の `knowledge`。置き場の記録が名指した wiki のページを、内訳のページに数える
 - `ot-ciwait` `ot-breakdown` が読んだ結果の記録のうち、課題の置き場の記録で `hc run --bg` で裏に回した checks（`gh pr checks`・`gh run watch`）の Bash のすぐ次に、同じセッションの Bash が `hc wait <宛先>` で新しい宛先を 1 秒以上待った課題ごとに、内訳の CI 待ち `waits.ci_ms` がその待ちの時間以上ある。それより前に回した端末の宛先がまだ記録に出ていない所は、待った宛先がどの端末か決まらないので比べない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/trace/breakdown.go`、`internal/dispatcher/outcome.go`
-  - 照らす条件 1: 地図の「内訳の CI 待ち `waits.ci_ms` がその待ちの時間以上ある」。CI 待ちが、裏の checks を待った時間以上ある
-  - 照らす条件 2: 地図の「同じセッションの Bash が `hc wait <宛先>` で新しい宛先を 1 秒以上待った課題ごとに」。裏に回したのと同じセッションで checks を待った課題がある
 
 ## 辿り着き方（利用者から）
 
@@ -107,17 +43,6 @@ Claude Code と Codex で起動した担当・レビュアー・Chief of Staff�
 - **結果の記録の CI 待ちを読む（`ot-ciwait`）。** `ot-breakdown` と同じ結果の記録を読み、課題の置き場の記録で `hc run --bg` で裏に回した checks を `hc wait` で待った課題ごとに、内訳の CI 待ちと、裏の checks を待った最も長い 1 回の時間が出る。`ok   ot-ciwait` が見えれば、裏で待った checks の時間が内訳の CI 待ちに入っている。そういう課題がまだ無ければ `note` が出て未確認になる。Chief of Staff に、PR を出して checks を裏で待った担当の課題を 1 件片付けてもらってから打ち直す。CI 待ちがその時間より短ければ `FAIL` になる（判定は `scripts/breakdown.sh`）。証拠には、`jq -c '{issue, ci: .breakdown.waits.ci_ms}' <その outcome.json>` の出力を添える。
 - **Codex の記録を読む（`ot-codex`。ADR-0060 受け入れ条件 17）。** 記録は、当てたあとに Codex のプロファイルで起動したレビュアー（か担当）が 1 ターン以上動いたあとに読む。Codex の起動ごとに、課題の `traces.jsonl` と `logs.jsonl` の行の数が出る。`ok   ot-codex` が見えれば、Codex の記録が課題に結ばれて書かれ、個人の属性とツールの出力の写しが落ちている。記録が無いときは `note` が出て、道の終了コードは変わらない（受け入れ条件 17 は、無いこと自体を報告に書く条件）。そのときは、`hc read <その起動の端末>` で Codex が立ち上がったかと、受け口のログ（`/tmp/andon-otel.log` の「書かずに捨てた」の行）を読み、どちらの欠けかを報告に書く。証拠には、`jq -cR --argjson t <起動の次の秒> --argjson u <次に当てた時刻> 'fromjson? | select(any(.. | objects | (.startTimeUnixNano?, .timeUnixNano?, .observedTimeUnixNano?) | select(. != null) | tonumber; . >= $t and ($u == 0 or . < $u))) | (.resourceSpans // .resourceLogs)[0].resource.attributes | map(select(.key | startswith("andon.")))' ~/.local/state/andon/otel/<slug>/issues/<id>/*.jsonl | sort -u` の出力と、`grep -c '"user.email"' <同じファイル>` が 0 であることを添える。`<起動の次の秒>` と `<次に当てた時刻>` は `ot-records` の証拠と同じに求める。jq の式は起動より後で次に当てた時刻より前の行だけを読み、`user.email` の grep はファイルの全部を見る。
 - **受け口が止まっていても起動が通ることを読む（`ot-restart`。ADR-0060 受け入れ条件 15）。** 検証の担当は自分で担当を起動しない。報告の `## Next` に「受け口を止めてから試しの課題を 1 件起動する」と書き、Chief of Staff に頼む。止め方は、`ss -ltnp 'sport = :4318'` で受け口の PID を引いて `kill <PID>` する（`pkill -f` は使わない）。止めたあと `curl -s -m 2 http://127.0.0.1:4318/` が返らないことを確かめる。Chief of Staff が起動した担当の端末を `hc read <address>` で読み、Claude Code が立ち上がったことを確かめる。起動のあと `curl -s -m 2 http://127.0.0.1:4318/` が `andon-otel` を返すこと、その担当の端末が片付いたあと（`hc get <address>` が見つからない）にも同じく返すことを確かめ、打った command と出力を報告に書く。
-
-## 変えたら動かすパス
-
-- `internal/otel/`
-- `internal/trace/`
-- `package/templates/`
-- `image/apply-main.sh`
-- `internal/dispatcher/outcome.go`
-- `internal/ledger/worked.go`
-- `internal/ledger/issuefile.go`
-- `schema/outcome.schema.json`
 
 ## 既に見ている検査
 

@@ -198,8 +198,8 @@ for f in "$ws"/projects/*/kanban/issues/*/library/corrections.json; do
   i=${f%/library/corrections.json}
   echo "  | ${i##*/}: $cr"
   nc=$((nc + 1))
-  # 記録を問いの印（kanban show の decidedBy）と照らす。照らす条件 1: 印が machine の答えは載らない。
-  # 照らす条件 2: 印が owner の gate の問い（問いの JSON が選択肢を持つもの）の答えは、文の形に依らず override に載る
+  # 記録を問いの印（kanban show の decidedBy）と照らす。条件 1: 印が machine の答えは載らない。
+  # 条件 2: 印が owner の gate の問い（問いの JSON が選択肢を持つもの）の答えは、文の形に依らず override に載る
   id=${i##*/} k=${f%/issues/*}
   show=$(KANBAN_ROOT="${k%/kanban}" kanban show "$id" --json 2>/dev/null) || { fail "dn-corrections: 課題 $id を kanban show で読めない"; continue; }
   listed=$(jq -r '[.corrections[]? | select(.question != null) | .question] | map(tostring) | join(" ")' "$f")

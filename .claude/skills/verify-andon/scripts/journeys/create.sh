@@ -50,7 +50,7 @@ step "cr-exists-refuse: 同じ slug を打ち直す" env HC_TERMINAL_ID=to "$and
     && ok "cr-exists-refuse: 在る slug は断り、projects/$slug の中身を変えない" || fail "cr-exists-refuse: 理由が違うか、中身が変わった"; }
 
 # cr-prefix-refuse: 別の slug でも、ほかのプロジェクトと同じ接頭字は断り、何も作らず ghq も打たない（ADR-0069 決めたこと 3）。
-# 判定は条件ごとに分けて出す（地図の照らす条件の表の行ごとに、理由の文が違う）
+# 判定は条件ごとに分けて出す（条件ごとに、理由の文が違う）
 # repo は clone の無いもの。断らなければ ghq get に届くので、偽の ghq で打ったかを見る（ネットワークへ出ない）
 mkdir -p "$tmp/ghqbin"
 printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "$tmp/ghq.log" >"$tmp/ghqbin/ghq"

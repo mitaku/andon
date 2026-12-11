@@ -50,7 +50,7 @@ trace_run() {
 }
 
 # trace_form <課題> <「端末が死んでいた」の段の数（0 は見ない）> <claude_code.llm_request を求めるか（true・false）>: trace_run の数で
-#   トレースの形を条件ごとに照らし（features/otel.md の ot-trace の照らす条件の表の 1 行が 1 つの条件）、外れた条件ごとに理由の文つきで fail を出す。
+#   トレースの形を条件ごとに照らし、外れた条件ごとに理由の文つきで fail を出す。
 #   全部通れば 0。終了コードが 0 でなければ、出力は読めないので、ほかの条件は見ずに 1
 trace_form() {
   local f0=$fails

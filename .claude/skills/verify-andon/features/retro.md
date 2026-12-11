@@ -5,59 +5,23 @@
 ## 細かい機能
 
 - `rt-patterns` 振り返りの担当の端末が `andon retro patterns` で、集め直した記録と照らしたパターンの一覧を `library/retro.json` に書く。一覧には集め直した期間の Chief of Staff のトークン（`chief_of_staff`）も入る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/patterns.go`、`internal/retro/apply.go`、`internal/retro/retro.go`、`internal/retro/typed.go`、`internal/retro/questions.go`、`internal/retro/github.go`
 - `rt-collect` 振り返りの担当の端末が `andon retro collect` で集めた入力の全文の束に、結果の記録（`library/outcome.json`）の内訳 `breakdown` が wiki の読み（`knowledge`）ごと写り、期間の Chief of Staff のトークンが、ハーネスの役ごとの生の記録（`~/.local/state/andon/otel/<slug>/roles/chief-of-staff/<日付>.traces.jsonl`）から数えた日数と一緒に出る。形の違う内訳と読めない記録の行は飛ばした記録に出る。振り返りの課題が切った直しに、マージの前と後に片付いた担当の課題の数字（`fixes[].before_after`）が、どちらも 10 件あれば出て、足りなければ理由だけが出る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/numbers.go`、`internal/retro/retro.go`、`internal/ledger/issuefile.go`、`internal/trace/check.go`、`internal/trace/roletokens.go`、`schema/retro.schema.json`
 - `rt-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon retro collect` が中身を読まず、飛ばした記録にその `issue.yaml` を名指して束ねない。外のファイルのタイトルは出力に出ない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/retro.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
-  - 照らす条件 1: `internal/retro/retro.go` の `tasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して束ねない
 - `rt-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の片付いた課題は、`andon retro collect` が読まず、飛ばした記録にその `issue.yaml` を名指して束ねない。32 段より深い `questions.yaml` の Chief of Staff の問いも、`questions` に入れず、飛ばした記録にその `questions.yaml` を名指す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/retro/retro.go`、`internal/retro/questions.go`
-  - 照らす条件 1: `internal/retro/retro.go` の `tasks`。上限より深い `issue.yaml` の課題は、飛ばした記録に出して束ねない
-  - 照らす条件 2: `internal/retro/questions.go` の `questions`。上限より深い `questions.yaml` の問いは、飛ばした記録に出して入れない
 - `rt-norepo-typed` `andon retro collect` のオーナーの文（`typed`）は、repo の無い課題の kanban の `worktree`（担当が旗を付けずに打った `kanban start` が書いたセルの repo の根）を cwd に持つセッションの文を、その課題のものと数えない。repo のある課題は `worktree` を cwd に持つセッションの文をその課題のものと数える。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/retro.go`、`internal/retro/typed.go`
-  - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
-  - 照らす条件 2: `internal/ledger/ledger.go` の `Worktree`。課題に repo があれば、kanban の `worktree` を返す
 - `rt-behind` 前の PR 待ち（`behind`）の gate の記録を持つ担当の課題を含む期間でも `andon retro collect` が通り（出力が schema に合う）、束にその記録が写る。振り返りの課題が切った直しの、マージの後に片付いた担当の課題の数字（`fixes[].before_after.after.numbers.gate`）は、`behind` の記録と、載せ替えを頼む直し（`restack: true` の `fix`）の記録と、取り込みの形の head で前の判定を引き継いだ記録（`carried_from`）を数えず、印の無い `fix` は記録と `fix` に数える（ADR-0067 受け入れ条件 15・ADR-0068 決めたこと 8）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/numbers.go`、`internal/retro/retro.go`、`schema/retro.schema.json`
-  - 照らす条件 1: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、前の PR 待ち（behind）の記録を数えない
-  - 照らす条件 2: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、載せ替えを頼む直し（restack の fix）の記録を数えない
-  - 照らす条件 3: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、印の無い fix を記録と fix に 1 件ずつ数える
-  - 照らす条件 4: `internal/retro/numbers.go` の `numbers`。後の側の gate の数えに、前の判定を引き継いだ記録（carried_from）を数えない
-  - 照らす条件 5: `internal/retro/retro.go` の `Redacted`。判定が behind の gate の記録を束に持つ出力が schema に合い、collect が通る
 - `rt-redact` 片付いた担当の課題 1 のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`andon retro collect` の出力で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。課題 1 の結果の記録の内訳で読んだページのパスに置いた `token=` の値も伏せられ、collect は落ちずに、そのパスは伏せたまま `.md` で終わる形で出る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/redact/redact.go`、`internal/retro/retro.go`
-  - 照らす条件 1: `internal/retro/retro.go` の `Redacted`。文字列を JSON に書き直す前の形で伏せるので、改行の直後のトークンを伏せる
-  - 照らす条件 2: `internal/retro/retro.go` の `Redacted`。文字列を JSON に書き直す前の形で伏せるので、入れ子の JSON の引用符つきの値を伏せる
-  - 照らす条件 3: `internal/retro/retro.go` の `pagePaths`。読んだページのパスの値を `.md` まで伏せたとき、伏せたまま `.md` を付け直し、schema の `page_read` の pattern に合う形で出す
 - `rt-later` Chief of Staff の端末の apply は、Andon の直しを「Andon へ伝えるか」のオーナーの課題にし、印 `later` と問いを書く。`andon waiting list --json` でその行が `call: false` になる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/apply.go`
 - `rt-not-cos` オーナーの課題を足す apply を Chief of Staff でない端末で打つと、Chief of Staff の端末だけと言って断り、課題も当てた記録も増やさない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/apply.go`
 - `rt-old-owner` 前のバージョンの apply が `who: person` だけ書いて落ちた課題（呼ぶ行）を、打ち直しで足し直さずに使い、印 `later` と問いを書いて置いてある行にする。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/apply.go`
 - `rt-fix-copies` repos に Andon を持つ kanban で、直す先が Andon の hook だけのパターン（paths に約束の §9 もフックを登録する置き場も無い）を書くと、`andon retro apply --dry-run` の直す課題の依頼書の直す先に、`docs/contract.md` と `package/settings.json` が同じ決まりを写した所として並ぶ。守ることには、並べた所を同じ PR で直してよいことと、直し方は担当が決めることが入る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/apply.go`、`internal/retro/related.go`
-  - 照らす条件 1: `internal/retro/related.go` の `relatedOf`。Andon の直しの paths に hook があれば、paths に無い約束の §9 とフックを登録する置き場を並べる
-  - 照らす条件 2: `internal/retro/apply.go` の `planOf`。担当の課題の守ることに、並べた所を直してよいことと、直し方は担当が決めることを書く
 - `rt-fix-merge` Chief of Staff の端末の `andon retro apply` が足す直す課題（担当の課題）は、セルの repo の HEAD の委譲（プロジェクト全体の値）に `merge` があれば、履歴（`log.jsonl`）の最初の `merge` の書き込みが `auto` で、依頼書の `## Settings` も `andon issue create` と同じに既定から変えた印の付いた `Merge: auto ★` である。委譲が無いか、委譲が `merge` を `none` に絞っていれば、どちらも `person`（ADR-0075 決めたこと 7）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/retro/apply.go`、`package/skills/chief-of-staff/playbooks/retro.md`
-  - 照らす条件 1: `internal/retro/apply.go` の `runApply`。委譲に merge があれば、直す課題の最初の merge の書き込みと依頼書の Settings が auto（印 ★ つき）
-  - 照らす条件 2: `internal/retro/apply.go` の `runApply`。委譲が無ければ、直す課題の最初の merge の書き込みと依頼書の Settings が person
-  - 照らす条件 3: `internal/retro/apply.go` の `runApply`。オーナーの commit の委譲が merge を none に絞っていれば（委譲の置き場はあっても）、直す課題の最初の merge の書き込みと依頼書の Settings が person
 - `rt-pattern-rules` 当てたあと、本物の振り返りの担当が書いた `library/retro.json` の `effect` は、直したあとの姿（どの入力でどう落ちるか・何が起きなくなるか）だけで、どのファイルをどう変えるかを書かない。直し方の案は `risk` の側にある。hook や schema を直す先にしたパターンの `paths` には、約束の節（`docs/contract.md`）か、`andon retro apply --dry-run` の依頼書の「同じ決まりを写した所」が並ぶ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-prior-grep` 当てたあと、要約の束がある本物の振り返りの担当は、前例を探すときに束の id の `issues/<id>/report.md` と `issues/<id>/library/journal.md` を grep する。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-weight` 当てたあと、本物の振り返りの担当は、集めた期間とその直前の同じ日数の期間で `andon metrics show --json` を 2 回打ち、報告の `## Report` にプロファイルごとの実働の中央値の前と今を書く（ADR-0078 決めたこと 13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-rejected` 当てたあと、本物の振り返りの担当は、担当かレビュアーか Chief of Staff の手順を足す直しを出す前に、直す先の repo の `docs/adr` と `docs/decisions` を grep し、報告の `## Report` に照らした数を書く（ADR-0078 決めたこと 12）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/retro/SKILL.md`
 - `rt-report` PR の無い振り返りの課題が `review` に入ると、dispatcher は Chief of Staff へ通知 `<id> report` を届け（`review` ではない）、Chief of Staff は手引きの 3 のとおり課題が `review` なのを読んで `andon retro apply <id> --dry-run` を打つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/chief-of-staff/playbooks/retro.md`、`process/workstreams/retrospective.yaml`
 - `rt-fix-brief` `apply` が足した直す課題の依頼書の本文に、「レビュー: Review: off でも、PR を出す前に worker skill の §4 の反論の段を通す。差分がレベル B・C なら gate がレビューを求めるので、§4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む」の行が入り、Chief of Staff は追記せずに起動する（手引きの 5）。行が無くても、担当の1回目の `andon issue review-request` は報告に `反論:` の行が無ければ断る。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/chief-of-staff/playbooks/retro.md`、`internal/retro/apply.go`
 
 ## 辿り着き方（利用者から）
 
@@ -90,20 +54,6 @@
 - **報告を受ける（`rt-report`）。** 本物の振り返りの課題が `review` に入ったあと、`~/.local/state/andon/dispatcher/<slug>.delivered.jsonl` にその課題の `report` の行があり、`review` の行が無いことを読む。`hc read <Chief of Staff の address>` で、その通知を `<news>` で読んだ turn が `andon retro apply <id> --dry-run` を打ったかを見る。Chief of Staff の address は kanban の `config.yaml` の `chief_of_staff`。
 - **直す課題を起動する（`rt-fix-brief`）。** 本物の振り返りで `apply` が足した直す課題が起動したあと、`issues/<id>/brief.md` に `レビュー:` の行があることを読む。その担当が1回目の `andon issue review-request` を打つ前に、報告の `## Report` に `反論:` の行を書いたかを `issues/<id>/report.md` で読む（行を書かずに打って断られたなら、`hc read <担当の address>` に「1回目のレビューは反論の段（worker skill §4）を通してから頼む」の1行が出る）。
 - **repo の無い課題のオーナーの文を読む。** `rt-norepo-typed` の行に、道で置いた文のうち `typed` に入ったものが出る。repo のある課題の `worktree` で打った文だけが、その課題のものとして出て、`ok   rt-norepo-typed` が見えれば動いた。
-
-## 変えたら動かすパス
-
-- `internal/retro/`
-- `package/skills/chief-of-staff/playbooks/retro.md`
-- `package/skills/retro/SKILL.md`
-- `process/workstreams/retrospective.yaml`
-- `schema/retro.schema.json`
-- `internal/trace/check.go`
-- `internal/trace/roletokens.go`
-- `internal/ledger/issuefile.go`
-- `internal/ledger/issuefile_linux.go`
-- `internal/ledger/yamlcap.go`
-- `internal/redact/`
 
 ## 既に見ている検査
 

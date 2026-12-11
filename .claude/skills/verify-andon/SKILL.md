@@ -1,28 +1,28 @@
 ---
 name: verify-andon
-description: Andon の repo の検証の skill。マージした変更をセルへ当てたあと（image/apply-main.sh apply）、当てた差分に当たる機能（担当の起動・報告と ready・gate・dispatcher の通知・hook・boot・ダイジェスト・流れの数え・プロジェクトを立てる・オーナー待ち・PR を止める・トリアージ・振り返り）を、セルに入っている本物の andon・`kanban`・`/opt/andon` で動かし、走らせた記録を証拠に残して片付ける手順と機能の地図を持つ。検証の課題の依頼書がこの SKILL.md のパスを名指したときだけ読む
+description: Andon の repo の検証の skill。週1回の点検（ルーチン check-verify が足す課題）では地図の全部の機能を、Chief of Staff が機能を名指して切った検証の課題では名指した機能（担当の起動・報告と ready・gate・dispatcher の通知・hook・boot・ダイジェスト・流れの数え・プロジェクトを立てる・オーナー待ち・PR を止める・トリアージ・振り返り）を、セルに当てた本物の andon・`kanban`・`/opt/andon` で動かし、走らせた記録を証拠に残して片付ける手順と機能の地図を持つ。点検か検証の課題の依頼書がこの SKILL.md のパスを名指したときだけ読む
 disable-model-invocation: true
 ---
 
 # verify-andon
 
-**あなたは検証の担当。** Chief of Staff がマージ済みの変更をセルへ当てたあと（`image/apply-main.sh apply`）に切った検証の課題を受け持つ。当てた差分に当たる機能を、セルの本物で利用者と同じ道で動かし、走らせた記録を証拠に残し、跡を片付ける。担当の決まり（worker skill）はそのまま効く。この skill はその上に、検証の課題の手順を足す。
+**あなたは検証の担当。** 受け持つ課題は2つの型のどちらか。1つは点検の課題で、ルーチン `check-verify` が週1回足し、タイトルが「点検: 」で始まる。もう1つは名指しの検証の課題で、Chief of Staff が機能を名指して切り、タイトルが「検証: 」で始まる。点検では地図の全部の機能を、名指しの検証の課題では名指した機能を、セルの本物で利用者と同じ道で動かす。走らせた記録を証拠に残し、跡を片付ける。差分から機能を引くことはしない（ADR-0080 決めたこと 2・5）。担当の決まり（worker skill）はそのまま効く。この skill はその上に、点検と検証の課題の手順を足す。
 
 | する | しない |
 |---|---|
-| 当てた差分に当たる機能を `scripts/drive.sh` で動かし、`andon issue record` で記録に撮る | 製品のコード（`cmd/`・`internal/`・`package/`・`schema/` など）を直す。動かなかった機能は報告に書き、直す課題は Chief of Staff が切る |
-| 地図と手順の食い違いを、この skill の置き場（`.claude/skills/verify-andon/`）の中だけで直し、PR 1本にする | エージェントを起動する。本物のエージェントが要る機能は、地図の「見る道」のとおり Chief of Staff かオーナーに回す |
+| 点検なら地図の全部の機能を、名指しの検証の課題なら名指した機能を `scripts/drive.sh` で動かし、`andon issue record` で記録に撮る | 製品のコード（`cmd/`・`internal/`・`package/`・`schema/` など）を直す。動かなかった機能は報告に書き、直す課題は Chief of Staff が切る |
+| 名指しの検証の課題で見つけた地図と手順の食い違いを、この skill の置き場（`.claude/skills/verify-andon/`）の中だけで直し、PR 1本にする。点検の課題は直さない（6） | エージェントを起動する。本物のエージェントが要る機能は、地図の「見る道」のとおり Chief of Staff かオーナーに回す |
 | セルの本物の記録・端末を読む（`hc get`・`hc read`・kanban のファイル） | セルの本物の kanban に書く・ほかの担当の端末に `hc send`・`hc kill` する・`andon boot`・`andon issue gate`・`andon dispatcher drain` を手で打つ |
 
-## 1. 当てたものと範囲を決める
+## 1. 動かす機能を決める
 
 検証の担当は当てない。当てるのは Chief of Staff で、検証の担当は当たったものを確かめる。
 
-1. 依頼書から、前の検証が見た commit（無ければ依頼書が書く始まりの commit）を読む。
-2. 検証する commit は依頼書の `当てた commit:` の行。`drive.sh` には毎回この commit を2つ目の引数で渡す（省くと使い方の誤りの終了コード 2 で断る）。検証の途中で次の commit が当たっても、検証する commit は変えない。本物の記録を読む行は、その commit が当たっていた間（次に当てた時刻まで）の出来事だけを読む（前に当てた commit と時刻は `/opt/andon/applied.json` の `previous` にある）。切り離して動かす道と今の状態を読む行（dispatcher の端末・boot の生成物）は、今当たっているパッケージを見る。検証の課題の外で今当たっているものを読むときは、`andon version` の `commit`（`scripts/doctor.sh` の最後の行にも出る）を渡す。
-3. 自分の worktree で `git fetch origin` し、`bash .claude/skills/verify-andon/scripts/features.sh <前の commit>..<当てた commit>` を打つ。出た名前が、この課題で動かす機能。何も出なければ、動かす機能は無い（報告にそう書いて終える）。
-4. 依頼書が機能を名指していれば、それも動かす。
-5. 名指した細かい機能を集める。範囲の commit の本文の `Verify-features:` の行（`git log --format=%B <前の commit>..<当てた commit> | sed -n 's/^Verify-features: *//p'`）の名前と、依頼書が名指した細かい機能を合わせる。`drive.sh` の3つ目の引数に、合わせた名前を「,」で区切って1つで渡す（別の機能の名前が混じっていても、`drive.sh` は数えずに捨てる）。名前が1つも無ければ3つ目の引数を省く。
+1. 依頼書のタイトルで課題の型を見る。「点検: 」で始まれば点検の課題、「検証: 」で始まれば名指しの検証の課題。
+2. 検証する commit を決める。名指しの検証の課題は、依頼書の `当てた commit:` の行。点検の課題は、今セルに当たっている commit（`scripts/doctor.sh` の最後の行。`andon version` の `commit` と同じ）。`drive.sh` には毎回この commit を2つ目の引数で渡す（省くと使い方の誤りの終了コード 2 で断る）。検証の途中で次の commit が当たっても、検証する commit は変えない。本物の記録を読む行は、その commit が当たっていた間（次に当てた時刻まで）の出来事だけを読む（前に当てた commit と時刻は `/opt/andon/applied.json` の `previous` にある）。切り離して動かす道と今の状態を読む行（dispatcher の端末・boot の生成物）は、今当たっているパッケージを見る。依頼書に `前の検証が見た commit:` の行があっても読まない（差分から機能を引かないので、範囲は要らない）。
+3. 点検の課題なら、地図の目次（`features/README.md` の「機能」の表）の全部の機能を動かす。名指しの検証の課題は、この段で機能を足さない。
+4. 依頼書が機能を名指していれば（`機能:` の行）、それを動かす。
+5. 名指した細かい機能を集める。依頼書の `細かい機能:` の行の名前を、`drive.sh` の3つ目の引数に「,」で区切って1つで渡す（別の機能の名前が混じっていても、`drive.sh` は数えずに捨てる）。名前が1つも無ければ3つ目の引数を省く。
 
 自分の worktree は課題を起動した時点の main。当てた commit より新しいことがある。動かすのはセルに当たっている本物で、worktree の checkout から焼いたものではない。worktree から使うのは、この skill と `tests/lib/isolate.sh`（切り離しの土台）だけ。
 
@@ -81,23 +81,22 @@ andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts
 
 ## 6. 地図と手順を直す
 
-動かして見つけた食い違い（地図の command が無い・見える証拠の書き方が違う・変えたら動かすパスが足りない）は、この課題の PR 1本で直す。
+動かして見つけた食い違い（地図の command が無い・見える証拠の書き方が違う）は、名指しの検証の課題なら、この課題の PR 1本で直す。点検の課題は直さず、食い違いを報告の `## Next` に `to: chief-of-staff` で1行ずつ書く。直す課題は Chief of Staff が点検の報告から切る（ADR-0080 決めたこと 3）。
 
 - 直してよいのは `.claude/skills/verify-andon/` の中だけ。製品のコードが壊れていると見たら直さず、報告の `## Next` に `to: chief-of-staff` で1行書く。
 - 直し方は地図に合わせる。動かない道を弱めて通さない（前提が無いなら、地図の「落とし穴」に書き、終了コード 3 にする）。
 - 機能を足すときは、`features/<機能>.md`（形は `features/README.md` の「機能のファイルの形」）・`features/README.md` の表の行・`scripts/journeys/<機能>.sh` の3つを同じ PR で足す。
-- 直したら `bash tests/verify-andon.sh` を通す。目次とファイルの対応・節の形・変えたら動かすパスの実在・手順が名指す command の実在を数秒で見る。道は回さないので、道を直したら、その機能を `scripts/drive.sh` で動かして確かめる。地図の誤りは止まらずに全部並べて落ちるので、並んだ誤りをまとめて直す。
+- 直したら `bash tests/verify-andon.sh` を通す。目次とファイルの対応・節の形・手順が名指す command の実在を数秒で見る。道は回さないので、道を直したら、その機能を `scripts/drive.sh` で動かして確かめる。地図の誤りは止まらずに全部並べて落ちるので、並んだ誤りをまとめて直す。
 - PR は worker skill §3 のとおり。`.claude/skills/` は gate の条件表でレベル B（`.claude/` はレベル C だが、`tier_c_path_exceptions` で `.claude/skills/` だけ C から外れる）。`Review: off` でもレビューを求められる。自動でマージされるのは、課題の `merge: auto`・gate の `approve`・レベル B を許す委譲の `merge` が揃ったときだけ。
 
 ## 7. 報告する
 
 worker skill §7 の書式で書く。`## Report` の先頭に次の3つを置く。
 
-- 見た commit の範囲（`<前の commit>..<当てた commit>`）と、`features.sh` が出した機能の名前。
+- 検証した commit と、課題の型（点検か名指しの検証の課題か）と、動かした機能の名前。
 - 機能ごとの結果（動いた・動かなかった・未確認）と記録の番号。
 - 動かなかった機能の `FAIL` の行と見立て。直す課題を切るのは Chief of Staff なので、`## Next` に `to: chief-of-staff` で1行ずつ。
 
-次の検証の課題は、この報告の「見た commit の範囲」の右端から始まる。
 
 ## 8. 補助のスクリプト
 
@@ -105,7 +104,6 @@ worker skill §7 の書式で書く。`## Report` の先頭に次の3つを置�
 
 | スクリプト | 打ち方 | すること |
 |---|---|---|
-| `features.sh` | `bash .claude/skills/verify-andon/scripts/features.sh <前>..<後>` | 差分が当たる機能の名前を1行1つで出す。当たらなければ何も出さず 0。地図の「変えたら動かすパス」が正で、Go のファイルはパスの package と、それが推移的に import する package まで当たる（`scripts/gopkgs.go`） |
 | `doctor.sh` | `bash .claude/skills/verify-andon/scripts/doctor.sh` | 読むだけの診断。最後の行に `commit <当てた commit>` |
 | `drive.sh` | `bash .claude/skills/verify-andon/scripts/drive.sh <機能> <検証する commit>` | 1機能を動かし、片付けと跡の確かめまで。2つ目の引数は省けず、本物の記録を読む道が読む間を決める。3つ目の引数（名指した細かい機能）は省ける。最後に細かい機能ごとの結果を出す。終了コードは 3 の表 |
 | `journeys/<機能>.sh` | `drive.sh` が呼ぶ。直に打たない | 機能ごとの道。`sandbox.sh`（切り離して動かす）か `cell.sh`（本物の記録を読む）を読む |

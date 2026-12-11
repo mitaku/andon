@@ -5,44 +5,16 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
 ## 細かい機能
 
 - `hk-wired` managed settings の hook が `/opt/andon/hooks` の5本だけを指し（PreToolUse は matcher `Bash`）、5本とも実行できる。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/`、`package/settings.json`、`internal/boot/boot.go`
 - `hk-stop-block` 報告も問いも無い `doing` の担当の Stop が block と理由を返す。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
 - `hk-stop-bg` 終われば担当へ知らせる裏の仕事（裏の Bash・裏のサブエージェント・期限の中の Monitor・終われば知らせる hc の子の端末）の終わりを待つだけの担当の Stop は、報告が無くても何も出さずに通す。終わりの知らせが届いた裏の Bash・TaskStop で止めた裏の Bash・status のある知らせが届いた Monitor・自分の端末より前に起動した裏の Bash・`--no-notify` で起動した hc の子の端末・起動から2時間を過ぎた裏の Bash・期限を過ぎた Monitor・live のまま作業を終えた hc の子の端末・自分の端末の作られた時刻が読めないときの裏の Bash は待ちに数えず、block を返す。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
-  - 照らす条件 1: `internal/issue/stopcheck.go` の `launched`。終わりの知らせの無い裏の Bash（backgroundTaskId）を待ちに数える
-  - 照らす条件 2: `internal/issue/stopcheck.go` の `launched`。終わりの知らせの無い裏のサブエージェント（isAsync と agentId）を待ちに数える
-  - 照らす条件 3: `internal/issue/stopcheck.go` の `notified`。出来事の知らせ（status の無い知らせ）だけが届いた期限の中の Monitor を待ちに数える
-  - 照らす条件 4: `internal/issue/stopcheck.go` の `background`。親が自分の端末で notify の生きている hc の子の端末を待ちに数える
-  - 照らす条件 5: `internal/issue/stopcheck.go` の `notified`。終わりの知らせが届いた裏の Bash は待ちに数えない
-  - 照らす条件 6: `internal/issue/stopcheck.go` の `stopped`。TaskStop で止めた裏の Bash は待ちに数えない
-  - 照らす条件 7: `internal/issue/stopcheck.go` の `notified`。status のある知らせが届いた Monitor は待ちに数えない
-  - 照らす条件 8: `internal/issue/stopcheck.go` の `launched`。自分の端末が作られる前に起動した裏の Bash は待ちに数えない
-  - 照らす条件 9: `internal/issue/stopcheck.go` の `background`。--no-notify で起動した hc の子の端末は待ちに数えない
-  - 照らす条件 10: `internal/issue/stopcheck.go` の `launched`。起動から maxBackground（2時間）を過ぎた裏の Bash は待ちに数えない
-  - 照らす条件 11: `internal/issue/stopcheck.go` の `backgroundTask`。期限（timeoutMs）を過ぎた Monitor は待ちに数えない
-  - 照らす条件 12: `internal/issue/stopcheck.go` の `background`。status が working でない（live のまま作業を終えた）hc の子の端末は待ちに数えない
-  - 照らす条件 13: `internal/issue/stopcheck.go` の `background`。自分の端末の作られた時刻が読めなければ、トランスクリプトの起動を待ちに数えない
 - `hk-stop-pass` 報告を書いた担当の Stop は何も出さずに通す。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/stop`、`internal/issue/stopcheck.go`
 - `hk-pre-deny` コマンドの位置にある `pgrep -f` の Bash の呼び出しに、PreToolUse が deny と理由を返す。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/pre-tool-use`
 - `hk-pre-pass` ふつうの Bash の呼び出しと、`'pgrep -f'` を引数の文字列に含むだけの呼び出しは、PreToolUse が何も出さずに通す。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/pre-tool-use`
 - `hk-old-news` 前のバージョンが書いた形の控え（detail を map で書いていたころの通知。schema の kind を全部持つ見本）を、当てた andon の Chief of Staff の Stop フックが kind ごとの型で読み、前のバージョンが描いたのと同じ `<news>` の文で届ける。例外は記録の無い gate（`behind`）の行で、前のバージョンが描いた「記録  nil 」を落とした文で届ける。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/drain.go`、`internal/dispatcher/news.go`、`internal/dispatcher/state.go`、`internal/contract/detail.go`、`package/hooks/stop`
-  - 照らす条件 1: `internal/contract/detail.go` の `DecodeDetail`。前のバージョンが書いた detail を kind の型で読み、detail の JSON のまま描かない
-  - 照らす条件 2: `internal/dispatcher/news.go` の `line`。kind ごとの文を、前のバージョンが描いた文と同じに描く
-  - 照らす条件 3: `internal/dispatcher/drain.go` の `drain`。前の turn に渡して確かめられていない通知を、別の turn の Stop で届け直す
-  - 照らす条件 4: `internal/dispatcher/drain.go` の `drain`。待ちの通知を UserPromptSubmit（`--context`）でも同じ文で届ける
 - `hk-other-pass` ラベルの無い端末では5本とも何も出さずに 0 で通す。見る道: 検証の担当だけ。
-  - 見るファイル: `package/hooks/`、`internal/dispatcher/drain.go`、`internal/dispatcher/wait.go`、`internal/dispatcher/rewake.go`、`internal/issue/stopcheck.go`
 - `hk-cos-news` turn 中の通知が、Chief of Staff の Stop で続きの turn として届く。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/dispatcher/drain.go`、`package/hooks/stop`
 - `hk-wait` 離席中に `stop-wait` が合図で Chief of Staff の新しいターンを始め、入力欄の書きかけが残る。見る道: オーナーが見る。
-  - 見るファイル: `internal/dispatcher/wait.go`、`package/hooks/stop-wait`
 - `hk-esc` 渡した turn を Esc で止めたら、次の turn で1回だけ届け直す。見る道: オーナーが見る。
-  - 見るファイル: `internal/dispatcher/drain.go`、`package/hooks/user-prompt-submit`
 
 ## 辿り着き方（利用者から）
 
@@ -69,19 +41,6 @@ Claude Code が managed settings から呼ぶ5本の hook（`/opt/andon/hooks/pr
 - **素通りする。** ラベルの無い端末 `tx` で5本を打つ。5本とも出力が空で終了コード 0、`ok   hk-other-pass` が見えれば動いた。
 - **Chief of Staff に届く（`hk-cos-news`）。** 検証の担当は報告の `## Next` に「試しの課題を1件起動し、Chief of Staff の長めの turn の間に報告させる」と書く。起動したあと `hc read <Chief of Staff の address>` で、turn の終わりに次の turn が自動で始まり `<news>` を読んだことを確かめる。
 - **待ち役と Esc（`hk-wait`・`hk-esc`）。** オーナーが見る。報告の `acceptance[]` に `manual` と書き、見る場所は `docs/operate.md` の「12. 実測する」の表。
-
-## 変えたら動かすパス
-
-- `package/hooks/`
-- `internal/issue/stopcheck.go`
-- `internal/dispatcher/drain.go`
-- `internal/dispatcher/wait.go`
-- `internal/dispatcher/rewake.go`
-- `internal/dispatcher/news.go`
-- `internal/dispatcher/state.go`
-- `internal/contract/detail.go`
-- `internal/boot/`
-- `package/settings.json`
 
 ## 既に見ている検査
 

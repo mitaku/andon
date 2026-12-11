@@ -30,7 +30,7 @@ if [ "$n" = 0 ]; then
   echo "note gt-record: 当てたあとに gate が回っていない。gt-record・gt-route は未確認。次の課題が review に入ったあとで打ち直す"
 else
   jq -c '{at, id, pr, head: (.head | tostring)[0:12], tier, decision, merged, reasons: (.reasons | length), checks: .github_checks.state, review: .review.state}' <<<"$recs" | sed 's/^/  | /'
-  # 条件ごとに、外れた記録を理由の文つきで落とす（features/gate.md の照らす条件の表の 1 行が 1 つの条件）。
+  # 条件ごとに、外れた記録を理由の文つきで落とす（1 つの条件ごとに 1 つの理由の文）。
   # behind（前の PR 待ち。ADR-0067 決めたこと 8）は、理由の 1 行目が前の課題を名指す決まった文（internal/gate の BehindReason か、
   # 前の課題がマージされずに終わったときの PrevGoneReason。決めたこと 14）で、名指す課題はその課題に積んだ前の課題（kanban の履歴の stacked_on）で、
   # dispatcher はマージしない（merged が false）。課題の番号の prefix は kanban と同じ [A-Z][A-Z0-9]*。jq の ^ と $ は改行の隣でも当たるので、

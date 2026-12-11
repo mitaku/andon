@@ -5,65 +5,24 @@
 ## 細かい機能
 
 - `gt-record` 当てたあとの gate の記録（`library/gate/<head>.json`）が、判定が `approve`・`fix`・`needs_human`・`behind` のどれかで、レベルが A・B・C のどれかで、head が 40 桁の commit で、理由が配列である。積んだ課題の前の PR 待ち（判定 `behind`・終了コード 6）の記録も同じ形で、理由の 1 行目が前の課題を名指す決まった文（前の PR 待ちの「前の課題 <id> の PR がまだ main に入っていない」か、前の課題がマージされずに終わったときの「前の課題 <id> がマージされずに終わった」）で、名指す課題がその課題に積んだ前の課題（`stacked_on`）で、`merged` が false。読めない記録（JSON の object でないか、時刻 `at` が文字列でない）が当てたあとに書かれていれば落ちる。手順はこの 2 つも確かめ、外れた behind の記録で落ちる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`internal/gate/comment.go`、`internal/gate/reasons.go`、`internal/gate/mark.go`、`internal/gate/review.go`、`internal/gate/stacked.go`、`internal/cli/leaves.go`、`package/gate.json`
-  - 照らす条件 1: 地図の「判定が `approve`・`fix`・`needs_human`・`behind` のどれか」。判定がこの 4 つのどれでもない記録があれば落ちる
-  - 照らす条件 2: 地図の「レベルが A・B・C のどれか」。レベルがこの 3 つのどれでもない記録があれば落ちる
-  - 照らす条件 3: 地図の「head が 40 桁の commit」。head が 40 桁の commit でない（文字列でないものを含む）記録があれば落ちる
-  - 照らす条件 4: 地図の「理由が配列である」。理由が配列でない記録があれば落ちる
-  - 照らす条件 5: `internal/gate/decide.go` の `Decide`。behind の記録の理由の 1 行目が `BehindReason` か `PrevGoneReason` の文（前後に字の無い 1 行。課題の番号の prefix は `[A-Z][A-Z0-9]*`）でなければ落ちる
-  - 照らす条件 6: 地図の「`merged` が false」。behind の記録の `merged` が false でなければ落ちる
-  - 照らす条件 7: `internal/gate/decide.go` の `Decide`。behind の記録の理由の 1 行目が名指す課題が、その課題の `stacked_on` に書いた課題（kanban の履歴）でなければ落ちる
-  - 照らす条件 8: 地図の「読めない記録（JSON の object でないか、時刻 `at` が文字列でない）が当てたあとに書かれていれば落ちる」。読めない記録を黙って捨てない
-  - 照らす条件 9: 地図の「当てたあとの gate の記録」。当てる前の gate の記録しか無ければ、ok にせず未確認にする
 - `gt-size` 当てたあとの gate の記録で、行数の線（`size_human_lines`）は、既定の条件表（パッケージの `gate.json`）が持たず、セルの `gate.local.json` に書いたときだけ働く。`gate.local.json` は gate と同じに、セルの repo の HEAD のもので、最後に変えた commit の author が `andon.toml` の owner のときだけ重ねる。重ねた表が線を持たなければ、どの記録も `tier_reasons` に `size_human_lines` の理由を持たない（1,000 行を超えた PR も行数ではレベル C にならない）。持てば、`changed_lines` が線を超えた記録がその理由を持つ（ADR-0076 決めたこと 11）。線を超えた記録（持たない表では 1,000 行を超えた記録）が無いか、当てたあとの期間に `gate.local.json` を変えた commit があれば、ok にせず note を出す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`package/gate.json`
-  - 照らす条件 1: `package/gate.json`。パッケージの既定の条件表が `size_human_lines` を持てば落ちる
-  - 照らす条件 2: `internal/gate/decide.go` の `Classify`。重ねた表が `size_human_lines` を持たないのに、`tier_reasons` に `size_human_lines` を含む記録があれば落ちる
-  - 照らす条件 3: `internal/gate/decide.go` の `Classify`。重ねた表が `size_human_lines` を持つとき、`changed_lines` が線を超えたのに `tier_reasons` に `size_human_lines` を含まない記録があれば落ちる
-  - 照らす条件 4: `internal/gate/gate.go` の `LoadTable`（`internal/delegate` の `OwnerFile`）。`gate.local.json` は作業の木でなくセルの repo の HEAD から読み、最後に変えた author が owner でなければ重ねない
-  - 照らす条件 5: 地図の「当てたあとの期間に `gate.local.json` を変えた commit があれば」。記録ごとの表が分からないので、ok を出さない
-  - 照らす条件 6: 地図の「線を超えた記録が無ければ ok にせず note を出す」。線を超えた記録が無ければ、ok を出さない
-  - 照らす条件 7: `internal/gate/gate.go` の `LoadTable`。パッケージの `gate.json` か HEAD の `gate.local.json` を JSON の object で読めなければ落ちる
 - `gt-route` 判定ごとに課題が動いた（`approve` はマージかオーナーへ、`fix` は `doing`、`needs_human` は問い、`behind` はマージも問いもせず `review` のまま通知 `gate` を Chief of Staff へ届ける）。手順は behind の記録を名指す gate の問い（facts の「gate の記録 <パス>」）があれば落ちる。前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる。最後に status を変えたのが Chief of Staff の端末（差し戻し・取り消し）なら落とさない。通知は届いたあと控えから消えるので、手順は読まない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/merge.go`、`internal/issue/finish.go`、`internal/issue/writeback.go`、`internal/dispatcher/route.go`、`internal/contract/merge.go`、`internal/delegate/delegate.go`、`process/states/gate.yaml`、`schema/notification.schema.json`
-  - 照らす条件 1: 地図の「前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる」。前の PR 待ちのままの課題が review でなく、最後に status を変えたのが Chief of Staff の端末でなければ落ちる
-  - 照らす条件 2: 地図の「behind の記録を名指す gate の問い」。behind の記録を名指す gate の問いがあれば落ちる
-  - 照らす条件 3: 地図の「判定ごとに課題が動いた」。記録の課題の今の status を kanban show で読めなければ落ちる
-  - 照らす条件 4: 地図の「判定ごとに課題が動いた」。当てたあとの gate の記録が無ければ、ok にせず未確認にする
 - `gt-answer` dispatcher が閉じた問いは gate の問い（`from: gate`）だけで、dispatcher が書いた答えは印が `machine`、「決め直した」の答えが名指す gate の記録が在る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`internal/dispatcher/humanmerge.go`、`internal/issue/merge.go`、`process/states/human-merge.yaml`、`process/states/gate.yaml`
 - `gt-past` 当てたあとに、担当の `andon issue submit` が受け取られていない問いを越えて `review` に入った（`kanban review <id> --past <id>#<n>,…`。kanban の履歴の `review` の行の `forced`）とき、越えた問いは gate の問い（`from: gate`）だけで、前の head の問い（事実の「gate の記録 <…>/gate/<head>.json」の行が、その行のあとに gate が判定した最初の記録の head と違う）か、gate が判定できずに出した問い（その行が無い）である。今の head の gate の問いは越えない。Chief of Staff の端末の `review` の行（`--force` で越えた）は数えない。その行のあとに gate の記録が無い行（gate が wait か判定できずに終わった）と、最初の記録の順が分からない行（記録の時刻が行と同じ秒か、最初の時刻の記録が 2 つ以上）は、今の head の問いかを確かめられないので ok に数えない。確かめた行が無ければ note を出す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/issue.go`、`internal/issue/finish.go`、`internal/issue/merge.go`、`process/states/gate.yaml`
-  - 照らす条件 1: `internal/issue/issue.go` の `staleGateQuestions`。越えた問いに、gate の外の問い（問いの JSON の `from` が `gate` でない）があれば落ちる
-  - 照らす条件 2: `internal/issue/issue.go` の `staleGateQuestions`。越えた問いの head が、その `review` の行のあとに gate が判定した最初の記録の head と同じなら落ちる（今の head の問いを越えた）
-  - 照らす条件 3: 地図の「今の head の問いかを確かめられないので ok に数えない」。越えた行のあとに gate の記録が無い行しか無ければ、ok を出さない
-  - 照らす条件 4: 地図の「最初の記録の順が分からない行（記録の時刻が行と同じ秒か、最初の時刻の記録が 2 つ以上）」。行と同じ秒の記録しか無い行しか無ければ、ok を出さない
 - `gt-headless` 当てたあとに dispatcher が「gate が判定できずに出した問い。gate が今の head（<head>）で決め直した（記録 <パス>）」と答えて閉じた問い（事実に gate の記録の行が無く、どの head の問いか読めない問い）は、閉じた行より前に課題が最後に `review` に入った行より前に出ていた（前の `review` の行の問い）。今の `review` の行のあとに出た問い（同じ行の gate が判定できなかった問い・マージのあとの片付けの失敗の問いなど）は閉じない。時刻は秒までしか無いので、kanban の履歴の行の順で見る。閉じた問いが無ければ note を出す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/merge.go`、`internal/issue/finish.go`、`internal/issue/settle.go`
-  - 照らす条件 1: `internal/issue/merge.go` の `askedBeforeLastReview`。閉じた問いの出た行（kanban の履歴の `status: open`）が無ければ落ちる
-  - 照らす条件 2: `internal/issue/merge.go` の `askedBeforeLastReview`。閉じた問いの出た行が、閉じた行より前の最後の `review` の行より前でなければ落ちる
 - `gt-tools` セルの条件表（`gate.local.json`）に検査の command がある repo で、PR の head に `mise.toml` があるとき、当てたあとの gate が検査の command の前に一時の worktree で `mise install` を打ち、検査が道具の無いことで落ちない（gate の記録の `checks` が `command not found` の失敗を持たない）。入れられなければ判定せず、dispatcher の端末のログ（`hc read dispatcher`）に理由が出る（ADR-0063 決めたこと 8）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/gate/gate.go`、`internal/tools/tools.go`
 - `gt-skip` 当てたあとに PR 無しで `review` に入った課題（検証・マージ後のレビュー）のうち、報告の課題（`deliverable: report` を書いた時点の Chief of Staff が書いた課題。報告の commit を見ない。数えるのは印を書いた行より後の `review` の行だけ）と、報告の commit が既定の branch に入っているもの（自分の commit が無い）に、gate が fix を返していない（kanban の履歴で、`review` に入った行の次の status の行が同じ担当の端末の `doing` でない。`<slug>.merge.json` にその行の分が残っていれば、`decision` が `fix` でない）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/merge.go`、`process/states/gate.yaml`
 
 - `gt-restack` 積んだ課題の前の課題が `done` になると、dispatcher が次の巡で、PR が open の積んだ課題の gate を 1 回だけ回し直す（前の課題の PR を読めなければ次の巡で回し直し、3 回目に Chief of Staff へ知らせる）。前の課題の PR が既定の branch へマージされていれば、gate は理由「前の課題 <id> が main に入った。andon issue restack で載せ替える」の `fix`（記録に `restack: true`）を返し、担当へ載せ替えの直しが 1 回届く。マージされずに終わっていれば `behind` のまま理由の 1 行目を「前の課題 <id> がマージされずに終わった」に替え、通知 `gate` が Chief of Staff に 1 回届く（問いは出さない。ADR-0067 決めたこと 12・14）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`internal/gate/comment.go`、`internal/gate/reasons.go`、`internal/issue/merge.go`、`internal/contract/merge.go`、`process/states/gate.yaml`
 - `gt-stale-base` PR の分かれ目より後に main で検査の置き場（`internal/gate` の `CheckPlaces`。tray の検査と設定も入る）が変わった PR を、当てたあとの gate が `fix` で担当へ返し、理由が「base が古い: PR の分かれ目より後に既定ブランチで検査の置き場が変わった（<ファイル>）」で、名指すファイルが検査の置き場に当たる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`
   - 手で読む: 理由のファイルを製品の `CheckPlaces` の glob と照らす。道に glob を写すと製品とずれる。手順は動かし方の「古い base を読む」。
 - `gt-reserve` 当てたあとの gate の記録のうち、古い base を読んだ判定（積んでいない PR で、PR の事情・予約キー・条件表が揃ったもの）が `base_ahead`（既定ブランチが分かれ目より何 commit 先か）を持つ。repo の既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求めていなければ `reserve_update` を持たず、古い base は今のまま `fix` で返る。両方を求める repo では `reserve_update: true` を持ち、理由に「base が古い」が無い。`reserve_update: true` で通した `review` の課題（`base_ahead` が 0 でも）は、ruleset を戻すと、dispatcher が 1 分以内に同じ head で gate を回し直す（ADR-0068 決めたこと 4・5）。既定の branch か ruleset が読めない（権限・404・形が違う・5xx）巡は、働かない repo に変わったと読まず、回し直さない。続けて読めない巡（条件表が読めない巡も）を merge の記録の `rules_unread` に数え、数が 10 に届いた続きごとに 1 回だけ、dispatcher が記録を読んで Chief of Staff に通知 `gate`（今の判定に `ruleset_unread: true`）を届け、ログに「<id> の仕組みが働く repo かを 10 回続けて読めない（<続きの最初の時刻> から）。…Chief of Staff に知らせる」を出す。読めた巡で数えが消える（ADR-0068 決めたこと 4 の 2026-12-12 の追記）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/ruleset.go`、`internal/gate/gate.go`、`internal/gate/decide.go`、`internal/issue/merge.go`、`internal/dispatcher/route.go`、`internal/dispatcher/news.go`、`internal/dispatcher/state.go`、`internal/dispatcher/dispatcher.go`、`internal/dispatcher/pickup.go`、`internal/contract/merge.go`、`internal/contract/detail.go`、`schema/notification.schema.json`、`process/states/gate.yaml`、`package/skills/chief-of-staff/playbooks/watch.md`
   - 手で読む: GitHub の ruleset の今の形と dispatcher のログを記録と突き合わせる。道は GitHub を読まない。手順は動かし方の「仕組みが働く repo の印を読む」。
 - `gt-carry` 報告の commit に既定の branch を merge commit で取り込んだだけの head（親が 2 つ・一方が報告の commit か同じ形の head・もう一方が既定の branch・中身が git の自動の合わせと同じ）を、当てたあとの gate が「report.json の commit が PR の head と違う」で返さず、前と同じ判定なら記録に `carried_from` を書いて、PR へのコメントも、Chief of Staff への通知 `gate` も、新しい問いも足さない（開いている gate の問いは `carried_from` の head を指したまま残る）。checks を待つ時計はその head を初めて見た時刻（`gate/<head>.seen`）から数え、計測と振り返りが `carried_from` の記録を数えないことは `ms-behind`・`rt-behind` が通る。マージされた PR の head が手元の branch の先なら、finish が branch を消す（ADR-0068 決めたこと 8）。取り込みの形の head（`gate/<head>.seen` のある head）を gate が `fix` で返すと、担当へ届く文に「直す前に git pull --ff-only で branch の先を受ける。」の 1 文が入り、担当が直したあとの head で gate がオーナーへ回すと、問いの `facts` の先頭が「予約のあと、main を取り込んだ検査が落ちたので担当が直した」になる（ADR-0068 決めたこと 12・受け入れ条件 9）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/carry.go`、`internal/gate/gate.go`、`internal/issue/merge.go`、`internal/issue/finish.go`
   - 手で読む: 担当の端末の画面か問いの文まで読み、どの回の取り込みかを読み分ける。手順は動かし方の「取り込みを引き継いだ記録を読む」。
 - `gt-settle-base` オーナーが既定の branch でない base（前の課題の branch）にマージした PR の課題を、settle が片付けず、通知 `merged`（`held` に「PR が既定の branch でない base（<base>）にマージされた」）を Chief of Staff に 1 回届ける（ADR-0067 決めたこと 15）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/issue/settle.go`、`internal/contract/settle.go`、`process/states/human-merge.yaml`
 - `gt-queue` 当てたあと、仕組みが働く repo の予約（GitHub の自動マージ）のある PR を、settle の 1 分に 1 回の読みが列に入れ、遅れていて順が一番前の 1 本にだけ取り込み（`update-branch`）を打ち、その課題の `library/reserved.json` に予約の時刻と待っているもの（`order`・`checks`・`main`・`conflict`）を書く。生きていてはいけない予約（`review` にいない・止めている・gate がその head を通していない）は外し、dispatcher のログに「予約を外した（<理由>。ADR-0068 決めたこと 11）」の行が出る。gate は初めて通す head に緑の印を書く前に予約を外す。`andon issue finish` はマージせずにやめる課題の予約を外し、予約を確かめられなければ片付けずに止まる。dispatcher が自分でマージする approve の PR も列に入る。仕組みが働く repo でその PR が既定の branch より遅れていれば、dispatcher は `gh pr merge` を打たず（ログに「PR が既定の branch（<base>）より遅れている。列で取り込みを待ち」）、取り込みで head が動いたら gate を回し直し、取り込んだ head を approve と判定し直してから `gh pr merge` を打つ。`gh pr merge` が断られ、読み直した PR が遅れていれば、問いを出さず（ログに「問いにせず、列で取り込みからやり直す」）、次の読みで取り込みを打ち直す（決めたこと 9・受け入れ条件 13）。approve のまま 10 分たった課題の通知 `gate` は、列で順を待つ間（settle の記録の `queue.waiting` が `order`）と、dispatcher が取り込みを打って取り込んだ head の検査を待つ間（`queue.waiting` が `checks` で `queue.updated` がある）は届かず、既定の branch の先頭の checks で列が止まると、理由「既定の branch の先頭の commit で必須の checks が落ちていて、列が取り込みを打たずに止まっている」を添えて届く（ADR-0068 決めたこと 6・7・10・11・12・13・受け入れ条件 16）。取り込みは仕組みが働く repo でだけ打つので、仕組みが働かない repo（ruleset が base の最新を求めない repo。セルの andon の repo は 2026-12-08 からこの形）では、予約を外す行と予約の控えだけが見え、取り込みの行は出ず、控えに `waiting` が無い（衝突しているときだけ `conflict`）。試しの課題の PR には Chief of Staff かオーナーが予約を入れる。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/gate/reserve.go`、`internal/issue/reserve.go`、`internal/issue/settle.go`、`internal/contract/settle.go`、`internal/gate/ruleset.go`、`internal/gate/gate.go`、`internal/issue/finish.go`、`internal/issue/merge.go`、`internal/dispatcher/route.go`、`process/states/human-merge.yaml`
 - `gt-review-named` 当てたあとの gate の記録のうち、レビューが無いので `fix` で返した記録の理由と、`andon issue submit` がレビューが無いので断った文の「子課題 <id,…> はレビューに数えない」が名指す子課題は、どれも profile が `*-review` で終わる（レビュアーに見える子だけ）。担当の子の課題（profile が `*-review` でない）は、review か done でも名指さない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/ledger/review.go`、`internal/ledger/ledger.go`、`internal/gate/decide.go`、`internal/issue/issue.go`
   - 手で読む: 名指した子課題の profile を kanban から引いて照らし、submit の断りは担当のセッションの記録から読む。当たる記録は担当の端末やほかの端末がレビュアーを足した回にしか出ない。手順は動かし方の「数えないレビューの名指しを読む」。
 
 ## 辿り着き方（利用者から）
@@ -120,28 +79,6 @@
   ```
 
   検証する commit は依頼書の `当てた commit:` の行のまま、7 字以上の先頭で渡してよい（`scripts/cell.sh` と同じに先頭で比べる）。検証する commit が今の commit でないか、7 字に足りないか、`applied.json` を読めなければ、`since` が空になり、行を出さずに理由を 1 行出して止まる（`date -d ""` は今日の 0 時を返して絞らなくなるので、空のまま進めない）。dispatcher の端末を読めないときと、履歴を読み切れないときも、行を出さずに「未確認:」の 1 行を出して終了コード 3 で止まる。終了コード 0 で「当てた時刻より後の行: 0 件」なら、読めたうえで当たる行が無い。「未確認: … から … まで」の行が出たら、その間の出来事は証拠にせず未確認と書く（その間に何も書かなかっただけのこともあるが、消えた行と見分けられない）。次に、予約のある課題の `projects/*/kanban/issues/*/library/reserved.json` を `jq -c .` で読む。取り込みを打った課題が列の順の一番前（`reserved.json` の `at` が一番早い）で、ほかの課題の `waiting` が `order` なら動いた。`merge: auto` の課題では、「列で取り込みを待ち」の行のあとに同じ課題の「既定の branch を取り込ませた」の行があり、そのあとに同じ課題の「の PR <URL> をマージした（<マージの commit>）」の行があって、その課題の gate の記録のうち `merged` が true のもの（`library/gate/<head>.json`）が `carried_from` を持てば、遅れた PR を取り込んでからマージした。閉じた PR の予約は外さない（GitHub が閉じたときに外す）ので、閉じた PR の課題に外した行が無いのは壊れではない。仕組みが働かない repo では「既定の branch を取り込ませた」の行が出ないのが正しい。そのときは、予約を外した行と `reserved.json` を証拠にし、取り込みの道は未確認と書く。働かない repo かは、その repo の ruleset を `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` で読んで決める（読めなければ、働くかを未確認と書き、`waiting` の有無を証拠にしない）。証拠にするのは、settle の記録（`~/.local/state/andon/dispatcher/<slug>.settle.json`）で、控えと同じ読みの `queue.behind` が真（dispatcher が compare で既定の branch より遅れていると読んだ）の課題の控えだけである。遅れていない PR は、予約から待つ上限（30 分）を過ぎると直す前の本体でも `waiting` が消えるので、証拠にしない。settle の記録が読めないか、その課題の `queue` が無ければ、その課題も証拠にしない。遅れている PR の `reserved.json` に `waiting` が無いか `conflict` なら動いた。`order`・`checks`・`main` があれば壊れている。ただし同じ時刻の dispatcher のログに「仕組みが働く repo かを確かめられない」か「ruleset が読めない」の行があれば、その読みでは待ちを今までどおり書くので、壊れていると読まない。遅れている PR の予約が無ければ、控えの道は未確認と書く。通知の止めは、settle の記録（`~/.local/state/andon/dispatcher/<slug>.settle.json`）の `queue.waiting` と、Chief of Staff に届いた通知 `gate` の `reasons` を突き合わせて読む。取り込みの形の head の差し戻しの 1 文（`gt-carry`）は、担当の端末を `hc read <address>` で読むか、gate の問いの JSON（`library/questions/<n>.json`）の `facts` を `jq` で読む。
-
-## 変えたら動かすパス
-
-- `internal/gate/`
-- `internal/tools/tools.go`
-- `internal/delegate/`
-- `package/gate.json`
-- `internal/issue/merge.go`
-- `internal/issue/issue.go`
-- `internal/issue/settle.go`
-- `internal/issue/reserve.go`
-- `internal/dispatcher/route.go`
-- `internal/contract/merge.go`
-- `process/states/gate.yaml`
-- `internal/issue/finish.go`
-- `internal/issue/writeback.go`
-- `internal/ledger/review.go`
-- `internal/contract/settle.go`
-- `internal/dispatcher/humanmerge.go`
-- `process/states/human-merge.yaml`
-- `internal/cli/leaves.go`
-- `schema/notification.schema.json`
 
 ## 既に見ている検査
 
