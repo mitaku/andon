@@ -255,27 +255,18 @@ after=$(sed -n '/^          tests\/isolation "\${tests\[@\]}"$/,/^      - /p' <<
 [ -z "$after" ] || die "tests/isolation を打つ行の後ろに行がある（終了コードを消しうる）: $after"
 grep -qxF '        id: scope' <<<"$job" && grep -qxF '          if [ -s "$RUNNER_TEMP/isolation" ]; then' <<<"$job" \
   && grep -qxF '            echo "run=true" >>"$GITHUB_OUTPUT"' <<<"$job" || die "選ぶ step が、一覧が空でないとき run=true を出さない"
-# verify-andon.sh の場面: 選ぶ step が --isolation-verify の答えが changed のときだけ、tests の job と同じ base と ANDON_VERIFY_CHANGED=1 を渡す。
-#   3c が base から PR の commit の本文を読むので、履歴を全部取る
-grep -qxF '          fetch-depth: 0' <<<"$job" || die "job isolation が履歴を全部取らない（verify-andon.sh の 3c が PR の commit を読めない）"
+# 選ぶ step は base（HEAD^1）との差分を読むので、履歴を全部取る
+grep -qxF '          fetch-depth: 0' <<<"$job" || die "job isolation が履歴を全部取らない（base との差分を読めない）"
 grep -qE '^[[:space:]]*fetch-depth: [1-9]' <<<'          fetch-depth: 2' || die "浅く取る形を見る grep が、浅く取る行に当たらない"
 grep -qE '^[[:space:]]*fetch-depth: [1-9]' <<<"$job" && die "job isolation が浅く取る: $(grep -E 'fetch-depth' <<<"$job")"
-grep -qxF '          verify=$(git diff --name-only --no-renames HEAD^1 HEAD | bash tests/lib/scope.sh --isolation-verify)' <<<"$job" \
-  || die "job isolation が verify-andon.sh の場面を scope.sh --isolation-verify で決めない"
-[ "$(grep -cE '^[[:space:]]*verify=' <<<"$job")" = 1 ] || die "job isolation が verify を2度以上書く（--isolation-verify の答えを上書きしうる）: $(grep -E '^[[:space:]]*verify=' <<<"$job")"
-[ "$(grep -cE '^[[:space:]]*verify=' <<<$'          verify=$(x)\n          verify=changed')" = 2 ] || die "verify を書く行を数える grep が、上書きの行に当たらない"
-# job の外（workflow の頭の env など）で ANDON_VERIFY_CHANGED を渡すと、job isolation の全部に効く。渡すのは tests の job と isolation の分岐の2か所だけ
-[ "$(grep -c 'ANDON_VERIFY_CHANGED=1' .github/workflows/tests.yml)" = 2 ] && [ "$(grep -c 'ANDON_VERIFY_CHANGED' .github/workflows/tests.yml)" = 2 ] \
-  || die "tests.yml が ANDON_VERIFY_CHANGED を tests の job と isolation の分岐の2か所の外でも渡す: $(grep -n 'ANDON_VERIFY_CHANGED' .github/workflows/tests.yml)"
-vblk=$(sed -n '/^          if \[ "\$verify" = changed \]; then$/,/^          fi$/p' <<<"$job")
-[ "$(grep -c . <<<"$vblk")" -ge 4 ] || die "job isolation に verify が changed のときの分岐が無い"
-grep -qxF '            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"' <<<"$vblk" \
-  && grep -qxF '            echo "ANDON_VERIFY_CHANGED=1" >>"$GITHUB_ENV"' <<<"$vblk" \
-  || die "job isolation が changed のとき ANDON_VERIFY_BASE と ANDON_VERIFY_CHANGED=1 を渡さない: $vblk"
-# 分岐の外（土台を変えた回）で ANDON_VERIFY_CHANGED を渡すと、土台を変えても場面を絞る
-[ "$(grep -c 'ANDON_VERIFY_CHANGED' <<<"$job")" = "$(grep -c 'ANDON_VERIFY_CHANGED' <<<"$vblk")" ] || die "job isolation が changed の分岐の外で ANDON_VERIFY_CHANGED を渡す"
-grep -qE '^[[:space:]]*(env:|ANDON_VERIFY)' <<<$'      - name: tests/isolation\n        env:\n          ANDON_VERIFY_CHANGED: 1' || die "step が自分で渡す形を見る grep が、その形に当たらない"
-grep -qE '^[[:space:]]*(env:|ANDON_VERIFY)' <<<"$(sed -n '/^      - name: tests\/isolation$/,$p' <<<"$job")" && die "tests/isolation を打つ step が ANDON_VERIFY_* を自分で渡す"
+# verify-andon.sh は回し方の切り替えを持たない（ADR-0080 決めたこと 6・8）。workflow は、どの job でも、注釈でも、
+#   前の切り替えの環境の値（ANDON_VERIFY_*）と scope.sh --isolation-verify の呼び出しを書かない
+nouse='ANDON_VERIFY|isolation-verify'
+for l in '            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"' '          ANDON_VERIFY_CHANGED: 1' \
+  'env: { ANDON_VERIFY_SHAPE: 1 }' '          verify=$(git diff --name-only --no-renames HEAD^1 HEAD | bash tests/lib/scope.sh --isolation-verify)'; do
+  grep -qE "$nouse" <<<"$l" || die "使わない値を探す grep が、その値を渡す行に当たらない: $l"
+done
+grep -nE "$nouse" .github/workflows/tests.yml && die "tests.yml が使わなくなった ANDON_VERIFY_* か --isolation-verify を書く"
 ok "scope --isolation: 検査の土台では全部、tests/ の検査と置き場ではその検査、Go では smoke.sh を、job isolation が tests/isolation で回す"
 ok "scope --isolation-verify: どの変更でも changed を出し、入力を終わりまで読む"
 
