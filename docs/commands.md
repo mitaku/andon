@@ -45,6 +45,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 | `andon issue candidates` | 役 | 候補の一覧の JSON を検査し、library/candidates.json に置く |
 | `andon issue ask` | 役 | 問いの JSON を検査し、kanban に問う |
 | `andon issue record` | 役 | worktree で command を走らせ、出力と終了コードを証拠として残す |
+| `andon issue checks` | 役 | 課題の PR の checks が全部終わるまで待ち、結果を 1 行と終了コードで返す（読むだけ） |
 | `andon issue submit` | 役 | HEAD・report.json・PR・レビューが揃っていれば kanban を review にする |
 | `andon issue restack` | 役 | 積んだ課題を、前の課題が main に入ったあと既定の branch の先へ載せ替える |
 | `andon news ack` | 役 | 届いた &lt;news&gt; にオーナーへ言うことが無いと示す |

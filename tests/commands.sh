@@ -277,8 +277,8 @@ while IFS= read -r l; do
   codes=$(sed 's/・/\n/g' <<<"$line" | sed -n 's/^\([3-9]\|[1-9][0-9][0-9]*\) ..*/\1/p' | tr '\n' ',')
   if [ -n "$codes" ]; then got+="$l:$codes|"; fi
 done <"$tmp/leaves"
-want='open:3,|design start:3,|issue start:3,|issue impact:4,|issue gate:3,4,5,6,|triage collect:4,|'
-[ "$got" = "$want" ] && pass "3 以上の終了コードを使う葉（open・design start・issue start・issue impact・gate・triage collect）は --help にその数と意味を出す" \
+want='open:3,|design start:3,|issue start:3,|issue impact:4,|issue gate:3,4,5,6,|issue checks:3,4,5,|triage collect:4,|'
+[ "$got" = "$want" ] && pass "3 以上の終了コードを使う葉（open・design start・issue start・issue impact・gate・issue checks・triage collect）は --help にその数と意味を出す" \
   || fail "--help の 3 以上の終了コード: got=[$got] want=[$want]"
 h=$("$andon" schema check --help)
 grep -qx '終了コード: 0 成功・1 合わない（理由は標準出力）・2 検査できない（使い方の誤りも）' <<<"$h" \

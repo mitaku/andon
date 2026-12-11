@@ -71,12 +71,13 @@ func TestJSONLeaves(t *testing.T) {
 }
 
 // A11: 3 以上の終了コードを使う葉は、--help にその数と意味が出る（決めたこと 15）。表の exits は、葉のパッケージが返す数と
-// 突き合わせて書いたもの（open・design start・issue start の 3、issue impact・triage collect の 4、issue gate の 3・4・5・6）。
+// 突き合わせて書いたもの（open・design start・issue start の 3、issue impact・triage collect の 4、issue gate の 3・4・5・6、
+// issue checks の 1（checks が落ちた）・3・4・5）。
 // schema check の 2 は「検査できない」で、使い方の誤りと別の意味を持つので、同じく help に出す。
 func TestExitsInHelp(t *testing.T) {
 	want := map[string][]int{
 		"open": {3}, "design start": {3}, "issue start": {3}, "issue impact": {4}, "triage collect": {4},
-		"issue gate": {1, 3, 4, 5, 6}, "schema check": {1, 2},
+		"issue gate": {1, 3, 4, 5, 6}, "issue checks": {1, 3, 4, 5}, "schema check": {1, 2},
 	}
 	got := map[string][]int{}
 	for _, l := range leaves {
@@ -115,6 +116,7 @@ func TestExitsMatchCode(t *testing.T) {
 		"internal/chiefengineer/chiefengineer.go": "design start",
 		"internal/issue/start.go":                 "issue start",
 		"internal/issue/impact.go":                "issue impact",
+		"internal/issue/checks.go":                "issue checks",
 		"internal/gate/gate.go":                   "issue gate",
 		"internal/triage/triage.go":               "triage collect",
 	}

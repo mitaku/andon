@@ -48,6 +48,11 @@ const (
 		"足し直さずにその課題へ続きを置く（途中で落ちた回の打ち直し）。queued の課題に問いを置けるのはオーナーの課題（who: person）だけ。\n"
 	CandidatesUsage = "usage: andon issue candidates <id> <candidates.json|->\n" +
 		"候補の一覧を検査して library/candidates.json に書く（repo があれば commit は command が HEAD を書く）。\n"
+	ChecksUsage = "usage: andon issue checks <id> [--timeout <分>]\n" +
+		"report.json の pr の PR の checks が全部終わるまで待ち、結果を 1 行と終了コードで返す（読むだけ）。\n" +
+		"PR の head が worktree の HEAD に追いつくまで待ち、その commit の checks を gate と同じに数える（andon/gate の印は数えない）。\n" +
+		"待ち始めから 90 秒は「通った」と「checks が無い」を言わない（push の直後は checks が出揃わない）。落ちたはすぐ返す。\n" +
+		"--timeout は待つ上限の分（既定 60）。担当は hc run --bg（--no-notify を付けない）で裏に回し、終わりの知らせで読む。\n"
 	RecordUsage = "usage: andon issue record <id> [--expect pass|fail] -- <command> [<arg>…]\n" +
 		"worktree で command を走らせ、記録を library/runs/<n>.json・<n>.log に書く。\n" +
 		"期待は既定で pass（終了コード 0）。fail は誤りを戻すと落ちることを示す記録。\n" +
@@ -95,6 +100,12 @@ func leaf(sub, usage string, args []string, stderr io.Writer, body func(id strin
 	if errors.Is(err, errUsage) {
 		fmt.Fprint(stderr, usage)
 		return exitUsage
+	}
+	if ec := (exitCode{}); errors.As(err, &ec) {
+		if ec.msg != "" {
+			fmt.Fprintf(stderr, "andon issue %s: %s\n", sub, ec.msg)
+		}
+		return ec.code
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "andon issue %s: %v\n", sub, err)
@@ -305,6 +316,20 @@ func Candidates(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return errUsage
 		}
 		return withIssue(id, guard("candidates", func(c *ctx) error { return c.candidates(stdin, stdout, rest[0]) }))
+	})
+}
+
+func Checks(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	return leaf("checks", ChecksUsage, args, stderr, func(id string, rest []string) error {
+		limit, err := parseChecksArgs(rest)
+		if err != nil {
+			return err
+		}
+		err = withIssue(id, func(c *ctx) error { return c.checks(stdout, limit) })
+		if ec := (exitCode{}); err != nil && !errors.As(err, &ec) {
+			return exitCode{exitChecksUnread, err.Error()} // 課題が読めないなども 1（落ちた）と取り違えない
+		}
+		return err
 	})
 }
 

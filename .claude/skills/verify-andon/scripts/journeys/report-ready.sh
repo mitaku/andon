@@ -700,6 +700,60 @@ for rcase in deep broken locked; do
   fi
 done
 
+# rr-checks: andon issue checks は、report.json の pr の PR の checks が全部終わるまで返らず、結果を 1 行と終了コードで返す。
+# この段だけ、checks の読み（pr view <url> --json state,headRefOid,statusCheckRollup）を答える偽の gh を前に置く。
+# 答えは $tmp/ck/<場面>/view-<n>.json を読んだ順に返す（尽きたら最後）。場面は環境変数 CK で選ぶ。ほかの呼び出しは sandbox の gh へ渡す
+ckf=$((fails))
+cd "$tmp/project" || exit 1
+ckwt=$tmp/wt-checks; git init -q "$ckwt" && git -C "$ckwt" commit -q --allow-empty -m one
+ckh=$(git -C "$ckwt" rev-parse HEAD)
+ck=$(HC_TERMINAL_ID=tc "$kanban" add "$run の checks の待ち" --profile claude)
+HC_TERMINAL_ID=tc "$kanban" set "$ck" status=doing "worktree=$ckwt" repo=github.com/example/sample-site "branch=$branch-checks" >/dev/null
+cklib=$tmp/project/kanban/issues/$ck/library; mkdir -p "$cklib" "$tmp/ckbin"
+printf '{"commit": "%s", "pr": "%s"}\n' "$ckh" "$pr" >"$cklib/report.json"
+cat >"$tmp/ckbin/gh" <<EOF
+#!/bin/sh
+case "\$*" in
+  "pr view $pr --json state,headRefOid,statusCheckRollup") ;;
+  *) PATH="$tmp/bin:\$PATH" exec gh "\$@" ;;
+esac
+echo "gh \$*" >>"$tmp/gh.calls"
+d="$tmp/ck/\$CK"; n=\$(cat "\$d/n" 2>/dev/null || echo 1)
+if [ -f "\$d/view-\$((n + 1)).json" ]; then echo \$((n + 1)) >"\$d/n"; fi
+cat "\$d/view-\$n.json"
+EOF
+chmod +x "$tmp/ckbin/gh"
+ckview() { # ckview <場面> <n> <state> <head> <statusCheckRollup の JSON>
+  mkdir -p "$tmp/ck/$1"; jq -n --arg s "$3" --arg h "$4" --argjson r "$5" '{state: $s, headRefOid: $h, statusCheckRollup: $r}' >"$tmp/ck/$1/view-$2.json"
+}
+ckrun() { CK=$1 PATH="$tmp/ckbin:$PATH" "$andon" issue checks "$ck"; }
+okrun='[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}]'
+ckview fail 1 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"IN_PROGRESS","conclusion":""},{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE"}]'
+ckview closed 1 CLOSED "$ckh" '[]'
+# PR を出した直後: checks がまだ出ず、出て、終わって通る。checks の無い repo: 待っても 1 つも出ない（gate の印だけは数えない）
+ckview late 1 OPEN "$ckh" '[]'
+ckview late 2 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"QUEUED","conclusion":""}]'
+ckview late 3 OPEN "$ckh" "$okrun"
+ckview none 1 OPEN "$ckh" '[{"__typename":"StatusContext","context":"andon/gate","state":"PENDING"}]'
+# 待ちは 90 秒かかるので、late と none は裏で並べて回し、その間に落ちた・閉じたを見る
+(ckrun late >"$tmp/ck/late.out" 2>&1; echo $? >"$tmp/ck/late.rc") &
+(ckrun none >"$tmp/ck/none.out" 2>&1; echo $? >"$tmp/ck/none.rc") &
+ckrc=0; step "rr-checks: checks が 1 つ落ちたら、ほかの終わりを待たずに返す" ckrun fail || ckrc=$?
+[ "$ckrc" = 1 ] && grep -qxF "$ck checks: 落ちた（tests）。commit ${ckh:0:12}" "$tmp/step.out" \
+  && ok "rr-checks: 落ちた checks を名指す 1 行と終了コード 1 で返る" || fail "rr-checks: 落ちたを 1 行と終了コード 1 で返さない（$ckrc）"
+ckrc=0; step "rr-checks: 閉じた PR は待たない" ckrun closed || ckrc=$?
+[ "$ckrc" = 5 ] && grep -qF 'PR は CLOSED で、開いていない' "$tmp/step.out" \
+  && ok "rr-checks: 閉じた PR は理由の 1 行と終了コード 5 で返る" || fail "rr-checks: 閉じた PR を終了コード 5 で返さない（$ckrc）"
+wait
+for s in late none; do echo "-- rr-checks: 場面 $s（終了コード $(cat "$tmp/ck/$s.rc")）"; sed 's/^/  | /' "$tmp/ck/$s.out"; done
+[ "$(cat "$tmp/ck/late.rc")" = 0 ] && grep -qxF "$ck checks: 通った（go）。commit ${ckh:0:12}" "$tmp/ck/late.out" \
+  && ok "rr-checks: PR を出した直後で checks がまだ出ない間は返らず、出て終わってから通ったと返る" \
+  || fail "rr-checks: checks がまだ出ない間に返ったか、通ったを返さない"
+[ "$(cat "$tmp/ck/none.rc")" = 3 ] && grep -qF "$ck checks: checks が無い" "$tmp/ck/none.out" \
+  && ok "rr-checks: checks の無い repo は、待っても出なければ checks が無いと終了コード 3 で返る（andon/gate の印は数えない）" \
+  || fail "rr-checks: checks の無い repo を終了コード 3 で返さない"
+[ "$fails" = "$ckf" ] || echo "note rr-checks: 上の FAIL の行を読む"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

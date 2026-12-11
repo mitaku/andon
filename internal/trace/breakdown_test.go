@@ -301,6 +301,7 @@ func TestHcCommandParse(t *testing.T) {
 	for cmd, want := range map[string]string{
 		"hc run --json --bg --no-notify --name a-ck -- gh pr checks 3 --watch": "a-ck::true",
 		"hc run --bg --cwd /x --name=b bash -c 'gh run watch 5'":               "b::true",
+		"hc run --json --bg --name f-ck -- andon issue checks S-1":             "f-ck::true",
 		"hc run --bg --on vps --name c -- tests/run --changed":                 "c:vps:false",
 		"hc run --name d -- gh pr checks 3 --watch":                            "",
 		"hc run --bg --label k=v -- gh pr checks 3; hc run --bg --name e true": "::true,e::false",
@@ -544,5 +545,21 @@ func TestBreakdownCodexTokens(t *testing.T) {
 	}
 	if got := treeTokens(t, path); got != b.Tokens {
 		t.Errorf("時刻の読めない span: 内訳のトークン %+v が andon issue trace の木の和 %+v と違う", b.Tokens, got)
+	}
+}
+
+func TestCICommand(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"gh pr checks 12 --watch":                                   true,
+		"gh run watch 3 --exit-status":                              true,
+		"andon issue checks S-0001":                                 true,
+		"hc run --bg --name s-0001-ck -- andon issue checks S-0001": true,
+		"andon issue check S-0001":                                  false,
+		"andon issue show S-0001":                                   false,
+		"echo andon issue checksum":                                 false,
+	} {
+		if got := ciCommand.MatchString(cmd); got != want {
+			t.Errorf("%q: %v, want %v", cmd, got, want)
+		}
 	}
 }
