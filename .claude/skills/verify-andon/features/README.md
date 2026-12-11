@@ -106,6 +106,7 @@ Verify-features: wl-resume, wl-record
 | プロジェクトを立てる | [create.md](./create.md) | 切り離して動かす | 検証の担当だけ。端末で聞く道はオーナーが見る |
 | オーナー待ち | [waiting.md](./waiting.md) | 切り離して動かす | 検証の担当だけ。Herdr App のパネルとボードのキーはオーナーが見る |
 | PR を止める | [hold.md](./hold.md) | 切り離して動かす | 検証の担当だけ |
+| 止まった担当の知らせ | [stalled.md](./stalled.md) | 切り離して動かす | 検証の担当だけ |
 | トリアージ | [triage.md](./triage.md) | 切り離して動かす | 検証の担当だけ |
 | オーナーに頼むこと（andon task） | [task.md](./task.md) | 切り離して動かす | 検証の担当だけ |
 | 振り返り | [retro.md](./retro.md) | 切り離して動かす | 検証の担当だけ |

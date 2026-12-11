@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# 止まった担当の知らせ（features/stalled.md）。本物の andon dispatcher run --once を、偽のセルの repo のプロジェクトで回し、
+# 担当 tw が idle のまま 20 分（status_ms が 20 分前）のとき、親の課題に通知 stalled が積まれるかを、子の課題の形ごとに見る。
+# dispatcher は最初の巡で見た状態を知らせずに控えるので、場面ごとに、最初の巡は担当を working（今の status_ms）で見せ、
+# 2 巡目に idle（20 分前の status_ms）へ替えて回す。積まれた通知は控え（<slug>.json の pending）で読む。
+# 偽の hc は get だけを答える（sandbox.sh）。偽の gh は使わない（repo の無いプロジェクトなので dispatcher は gh を打たない）。
+set -uo pipefail
+. "$(dirname "$0")/../sandbox.sh"
+
+ws=${ANDON_WORKSPACE:?}
+git init -q "$ws" && printf 'owner = "owner@example.com"\n' >"$ws/andon.toml"
+dstate=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher
+term() { # term <address> <state> <status_ms>: 偽の hc get <address> --json の答え
+  jq -n --arg a "$1" --arg s "$2" --argjson ms "$3" '{address: $a, state: "live", argv: ["claude"], status: {state: $s}, status_ms: $ms, labels: {}}' >"$tmp/hc/$1.json"
+}
+# scene <slug> <子の profile>: プロジェクト <slug> を作り、Chief of Staff tc が親の課題を切り、担当 tw が受け持ち、子の課題（parent が親）を足す。
+# 前提が崩れたら 1 を返す。子の課題の id は $child、親は $parent。巡は呼び手が rounds で回す
+scene() {
+  local slug=$1 prof=$2
+  mkdir -p "$ws/projects/$slug"
+  jq -n --arg s "$slug" '{version: 1, project: {title: "Stalled", prefix: "W"}, repos: [], delegation: {version: 1, project: $s, preset: "work"}}' >"$ws/projects/$slug/project.json"
+  git -C "$ws" add -A && GIT_AUTHOR_EMAIL=owner@example.com GIT_COMMITTER_EMAIL=owner@example.com git -C "$ws" commit -qm "$slug" || return 1
+  export KANBAN_ROOT=$ws/projects/$slug
+  "$kanban" init --prefix W >/dev/null || return 1
+  HC_TERMINAL_ID=tc "$kanban" config set chief_of_staff=tc >/dev/null || return 1
+  jq -n --arg s "$slug" '{address: "tc", state: "live", status: {state: "working"}, labels: {role: "chief-of-staff", project: $s}}' >"$tmp/hc/tc.json"
+  parent=$(HC_TERMINAL_ID=tc "$kanban" add "$run の親" --profile claude-medium) && [ -n "$parent" ] || return 1
+  HC_TERMINAL_ID=tw "$kanban" start "$parent" --force >/dev/null || return 1
+  child=$(HC_TERMINAL_ID=tc "$kanban" add "$run の子" --parent "$parent" --profile "$prof") && [ -n "$child" ]
+}
+# rounds <slug>: 最初の巡は担当を working で、2 巡目は idle のまま 20 分で見せる。積まれた通知 stalled の数を $got に書く
+rounds() {
+  term tw working "$(($(date +%s) * 1000))"
+  "$andon" dispatcher run --once --project "$1" >/dev/null 2>"$tmp/$1.d1.log" || return 1
+  idle "$1"
+}
+# idle <slug>: 担当を idle のまま 20 分で見せて 1 巡を回し、積まれた通知 stalled の数を $got に書く
+idle() {
+  term tw idle "$((($(date +%s) - 20 * 60) * 1000))"
+  "$andon" dispatcher run --once --project "$1" >/dev/null 2>"$tmp/$1.d2.log" || return 1
+  got=$(jq -e --arg i "$parent" '[.pending[]? | select(.issue == $i and .kind == "stalled")] | length' "$dstate/$1.json") || return 1
+  jq -c --arg i "$parent" '.pending[]? | select(.issue == $i) | {issue, kind, detail}' "$dstate/$1.json" | sed 's/^/  | pending: /'
+}
+
+# st-worker-child: 担当の子の課題（profile が -review で終わらない）が todo の間も、止まった親の担当を知らせる
+echo "-- st-worker-child: 担当の子の課題が todo の間に、親の担当が idle のまま 20 分"
+if ! scene st1 claude-medium || ! rounds st1; then
+  fail "st-worker-child: 前提（プロジェクト・課題・巡）を作れない"
+else
+  echo "  | 子の課題 $child: $("$kanban" show "$child" --json | jq -c '{status: .issue.status, parent: .issue.parent, profile: .issue.profile}')"
+  [ "$got" = 1 ] && ok "st-worker-child: 担当の子の課題 $child が todo の間に、親 $parent の通知 stalled が積まれた" \
+    || fail "st-worker-child: 担当の子の課題が todo の間に、親の通知 stalled が $got 件（want 1）"
+fi
+
+# st-worker-child-doing: 担当の子の課題が doing の間も同じ
+echo "-- st-worker-child-doing: 担当の子の課題が doing の間に、親の担当が idle のまま 20 分"
+if ! scene st2 claude-medium || ! HC_TERMINAL_ID=tx "$kanban" start "$child" --force >/dev/null || ! rounds st2; then
+  fail "st-worker-child-doing: 前提（プロジェクト・課題・巡）を作れない"
+else
+  echo "  | 子の課題 $child: $("$kanban" show "$child" --json | jq -c '{status: .issue.status, agent: .issue.agent}')"
+  [ "$got" = 1 ] && ok "st-worker-child-doing: 担当の子の課題 $child が doing の間に、親 $parent の通知 stalled が積まれた" \
+    || fail "st-worker-child-doing: 担当の子の課題が doing の間に、親の通知 stalled が $got 件（want 1）"
+fi
+
+# st-reviewer-child: レビュアーの子の課題が doing の間は知らせない（レビュー待ち）。返したあとの巡で知らせる（上の確かめが何も見ていないことの対照）
+echo "-- st-reviewer-child: レビュアーの子の課題が doing の間に、親の担当が idle のまま 20 分"
+if ! scene st3 codex-review || ! HC_TERMINAL_ID=tr "$kanban" start "$child" --force >/dev/null || ! rounds st3; then
+  fail "st-reviewer-child: 前提（プロジェクト・課題・巡）を作れない"
+else
+  held=$got
+  if ! HC_TERMINAL_ID=tr "$kanban" review "$child" >/dev/null || ! idle st3; then
+    fail "st-reviewer-child: レビュアーの子の課題を返して巡を回せない"
+  else
+    echo "  | レビュアーの子の課題 $child が doing の間 $held 件・返したあと $got 件"
+    [ "$held" = 0 ] && [ "$got" = 1 ] && ok "st-reviewer-child: レビュアーの子の課題が doing の間は親 $parent の stalled を積まず、返したあとの巡で積んだ" \
+      || fail "st-reviewer-child: レビュアーの子の課題が doing の間 $held 件（want 0）・返したあと $got 件（want 1）"
+  fi
+fi
+[ "$fails" = 0 ] || exit 1
