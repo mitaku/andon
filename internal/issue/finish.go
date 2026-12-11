@@ -405,7 +405,7 @@ func Pair(repoDir, path, line string) bool {
 }
 
 // removeTerminals は課題の端末を止めて消す。端末を止める前に全部の端末の HC_SCOPE を読み（生きている端末は pid の環境から
-// 読んでラベルに控え、終わった端末は前の finish が控えたラベルから読む）、止めたあと消す前に、端末が残したプロセス
+// 読んでラベルに控え、控えられなければ止めずに戻る。終わった端末は前の finish が控えたラベルから読む）、止めたあと消す前に、端末が残したプロセス
 // （切り離した開発サーバーなど）を止める（reap.go）。hc kill が途中で落ちても、読めた印のプロセスは止めてから戻る。
 // 止めたあと落ちて打ち直したときは、終わった端末のラベルから印を読み直す。返すのは片付けの出力に足す文。
 func removeTerminals(slug, id string, roots []string) (string, error) {
@@ -416,6 +416,15 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 	read := make([]string, len(terms))
 	for i, t := range terms {
 		read[i] = terminalScope(t.Address, t.State == "live")
+	}
+	// 生きている端末の印は、どの端末も止める前にラベルに控える。控えられなければ止めずに戻る（止めたあと落ちると、
+	// 打ち直しで終わった端末の印を読めず、端末が残したプロセスを止められない）
+	for i, t := range terms {
+		if t.State == "live" && read[i] != "" {
+			if err := exec.Command("hc", "label", t.Address, scopeLabel+"="+read[i]).Run(); err != nil {
+				return "", fail("hc label %s に失敗（端末の印を控えられないので、端末を止めずに戻る）", t.Address)
+			}
+		}
 	}
 	// 止める先は、止めた端末と、もう生きていない端末の印だけ（hc kill が落ちた端末とその後ろの端末の program は止めない）
 	var scopes []termScope

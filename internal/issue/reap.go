@@ -38,7 +38,7 @@ type termScope struct {
 }
 
 // terminalScope は、端末 addr の HC_SCOPE を読む。生きている端末は hc get の pid の環境から読み（pid の環境の HC_TERMINAL_ID が
-// addr でなければ空）、読めたらラベル scopeLabel に控える。生きていない端末は、前の finish が控えたラベルから読む。
+// addr でなければ空）。生きていない端末は、前の finish が控えたラベルから読む（控えるのは removeTerminals）。
 // 読めなければ空を返し、何も止めない。
 func terminalScope(addr string, live bool) string {
 	out, err := exec.Command("hc", "get", addr, "--json").Output()
@@ -63,12 +63,7 @@ func terminalScope(addr string, live bool) string {
 	if !ok || env["HC_TERMINAL_ID"] != addr {
 		return ""
 	}
-	s := env["HC_SCOPE"]
-	if s != "" {
-		// 控えられなくても止めるのは続ける（打ち直しで読み直せないだけ）
-		exec.Command("hc", "label", addr, scopeLabel+"="+s).Run() //nolint:errcheck // 控えは打ち直しのためだけ
-	}
-	return s
+	return env["HC_SCOPE"]
 }
 
 // within は、cwd が roots のどれかか、その下か。

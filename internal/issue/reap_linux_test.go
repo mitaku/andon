@@ -141,7 +141,8 @@ func TestReapScopesDropsProcessThatEndsAfterRead(t *testing.T) {
 }
 
 // fakeHc は、置き場 d のファイルで答える偽の hc を PATH の先頭に置き、呼び出しの記録のパスを返す。ls は d/ls.json、
-// get <a> は d/get-<a>.json（無ければ終了コード 3）、kill <a> は d/killfail-<a> があれば落ちる。label は d/label-<a> に書く。
+// get <a> は d/get-<a>.json（無ければ終了コード 3）、kill <a> は d/killfail-<a> があれば落ちる。label は d/labelfail-<a> があれば落ち、
+// 無ければ d/label-<a> に書く。
 func fakeHc(t *testing.T, d string) string {
 	t.Helper()
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
@@ -151,7 +152,7 @@ printf '%%s\n' "$*" >>%q
 case $1 in
   ls) cat "$d/ls.json" ;;
   get) cat "$d/get-$2.json" 2>/dev/null || exit 3 ;;
-  label) printf '%%s\n' "$3" >>"$d/label-$2" ;;
+  label) [ ! -e "$d/labelfail-$2" ] || exit 1; printf '%%s\n' "$3" >>"$d/label-$2" ;;
   kill) [ ! -e "$d/killfail-$2" ] || exit 1 ;;
   rm) ;;
   *) exit 9 ;;
@@ -199,7 +200,7 @@ func TestRemoveTerminalsReapsDetachedProcesses(t *testing.T) {
 		t.Fatalf("出力の文: %s", note)
 	}
 	b, _ := os.ReadFile(log)
-	want := "ls --all --json --label project=andon --label issue=A-0001\nget t9 --json\nlabel t9 scope=" + scope + "\nget t8 --json\nget t6 --json\nkill t9\nkill t8\nrm t9\nrm t8\nrm t6\n"
+	want := "ls --all --json --label project=andon --label issue=A-0001\nget t9 --json\nget t8 --json\nget t6 --json\nlabel t9 scope=" + scope + "\nkill t9\nkill t8\nrm t9\nrm t8\nrm t6\n"
 	if string(b) != want {
 		t.Fatalf("hc の呼び出し:\n%s\nwant:\n%s", b, want)
 	}
@@ -346,5 +347,30 @@ func TestReapScopesWithoutPidfd(t *testing.T) {
 	}
 	if n := reapNote(nil, nil, nil, unread); !strings.Contains(n, "確かめられなかった（pidfd を開けない") {
 		t.Fatalf("出力の文: %s", n)
+	}
+}
+
+// 印をラベルに控えられなければ、どの端末も止めずに誤りを返す（止めたあと落ちると、打ち直しで印を読めないため）。
+// 前の端末の控えが通っていても、後の端末の控えが落ちれば、前の端末も止めない。
+func TestRemoveTerminalsRefusesWithoutLabel(t *testing.T) {
+	s5, s6 := testScope(t)+"-t5", testScope(t)+"-t6"
+	d := t.TempDir()
+	prog5 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s5, "HC_TERMINAL_ID=t5"}, "sleep", "317")
+	prog6 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s6, "HC_TERMINAL_ID=t6"}, "sleep", "318")
+	server6 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s6, "HC_TERMINAL_ID=t6"}, "sleep", "319")
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t5","state":"live"},{"address":"t6","state":"live"}]}`)
+	writeFile(t, filepath.Join(d, "get-t5.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog5.Process.Pid))
+	writeFile(t, filepath.Join(d, "get-t6.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog6.Process.Pid))
+	writeFile(t, filepath.Join(d, "labelfail-t6"), "")
+	log := fakeHc(t, d)
+	if _, err := removeTerminals("andon", "A-0001", nil); err == nil || !strings.Contains(err.Error(), "hc label t6 に失敗") {
+		t.Fatalf("控えの失敗を返さない: %v", err)
+	}
+	b, _ := os.ReadFile(log)
+	if strings.Contains(string(b), "kill ") || strings.Contains(string(b), "rm ") {
+		t.Fatalf("控えられないのに端末を止めた:\n%s", b)
+	}
+	if !alive(prog5) || !alive(prog6) || !alive(server6) {
+		t.Fatal("控えられないのにプロセスを止めた")
 	}
 }
