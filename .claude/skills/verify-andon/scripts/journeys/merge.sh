@@ -13,6 +13,7 @@
 #   viewfail（数）があれば、マージのあとの読み直し（remerge）がその回数だけ 502 で落ちる。
 #   rereadfail（数）があれば、gh pr merge の失敗のあとの読み直し（reread）が同じに落ちる。
 #   race があれば、gh pr merge はオーナーが直前にマージしていた形で失敗する（merged を置いてから 1 で終わる）。
+#   limit があれば、次の gate の読み（view）が1回だけ、2 行目で secondary の上限を言って落ちる（limit を消してから 1 で終わる）。
 set -uo pipefail
 . "$(dirname "$0")/../sandbox.sh"
 
@@ -39,6 +40,7 @@ if [ "\$1 \$2" = "pr view" ]; then
   esac
   [ -n "\$k" ] || { echo "偽の gh: 知らない呼び出し \$*" >&2; exit 99; }
   echo "\$k" >>$d/reads
+  if [ "\$k" = view ] && [ -f $d/limit ]; then rm $d/limit; printf '%s\n' 'HTTP 403' 'gh: You have exceeded a secondary rate limit.' >&2; exit 1; fi
   [ "\$k" != remerge ] || flaky viewfail
   [ "\$k" != reread ] || flaky rereadfail
   case \$k in   # 答えの元。gh は予約が無いときも null で答える。impact（andon issue impact）はマージの commit を見ない
@@ -119,7 +121,7 @@ mkpr() {
     mergeStateStatus: "CLEAN", author: {login: "verify-bot"}, changedFiles: 1, isCrossRepository: false}' >"$d/view.json"
   echo '[[{"filename":"docs/verify.md","additions":1,"deletions":0}]]' >"$d/files.json"
   printf '%s\n' 'diff --git a/docs/verify.md b/docs/verify.md' '--- /dev/null' '+++ b/docs/verify.md' '@@ -0,0 +1 @@' "+$i" >"$d/diff"
-  rm -f "$d/merged" "$d/merges" "$d/marks" "$d/viewfail" "$d/rereadfail" "$d/race"
+  rm -f "$d/merged" "$d/merges" "$d/marks" "$d/viewfail" "$d/rereadfail" "$d/race" "$d/limit"
   (cd "$wt" && HC_TERMINAL_ID=tw "$andon" issue report "$i" --pr https://github.com/example/sample-site/pull/7 <<<"## Report" >/dev/null \
     && HC_TERMINAL_ID=tw "$andon" issue submit "$i" >/dev/null) >&2 || return 1
   echo "$i"
@@ -208,6 +210,19 @@ elif [ "$(sess "$oy")" != '["s-wt-norepo-pair"]' ]; then
 else
   ok "mg-norepo-outcome: repo の無い課題の結果の記録は kanban の worktree の rollout を数えず、repo のある課題は worktree の rollout のセッションを数える"
 fi
+
+# mg-gate-limit: gate の PR の読みが gh の上限で落ちる（上限の語は stderr の 2 行目）。gate の誤りの型で上限と見分け、問いにも merge の記録の
+# 決めたことにもせず、dispatcher は回し直さない時刻をログに出す。巡の後ろの gh の上限の待ちが残るので、ほかの段より後に置く
+g=$(mkpr "gate の読みが gh の上限で落ちる PR") || fail "前提: mg-gate-limit の課題を ready まで進められない"
+touch "$d/limit"
+dispatch; drc=$?
+show mg-gate-limit "$g"
+mrec=$HOME/.local/state/andon/dispatcher/mg.merge.json
+[ "$drc" = 0 ] && [ ! -e "$d/limit" ] && [ ! -s "$d/merges" ] && grep -qF "$g の gate は gh の上限（rate limit）で落ちた" "$dlog" \
+  && ! grep -qF "$g の gate が判定できない" "$dlog" && [ -z "$(asked "$g")" ] && [ "$("$kanban" show "$g" --json | jq -r .issue.status)" = review ] \
+  && [ "$(jq -r --arg i "$g" '.[$i].decision // ""' "$mrec" 2>/dev/null)" = "" ] \
+  && ok "mg-gate-limit: gate の読みが 2 行目で gh の上限を言って落ちても、問いにも決めたことにもせず、回し直さない時刻をログに出した" \
+  || fail "mg-gate-limit: gh の上限を問いにしたか、決めたことにしたか、上限の待ちをログに出していない（偽の gh の上限を打っていなければ前提の外）"
 
 touch "$tmp/hc.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件"

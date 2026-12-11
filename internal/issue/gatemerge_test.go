@@ -995,3 +995,41 @@ func TestGateRunKeepsRateLimitType(t *testing.T) {
 		t.Fatalf("上限でない gh の失敗を上限の型にした: 終了コード %d %v", code, err)
 	}
 }
+
+// 条件表の検査の前の mise install が GitHub の上限で落ちたら、gate の誤りは上限の型を持ち、merge は問いにせず上限の待ちにする
+// （一時の上限でオーナーの判断待ちに止めない。前は gate の stderr の文で見分けていた形を、型で引き継ぐ）。上限でない mise install の
+// 失敗は今までどおり gate の問いにする。
+func TestGateToolInstallRateLimit(t *testing.T) {
+	for _, c := range []struct {
+		name, out string
+		limited   bool
+	}{
+		{"mise install が上限で落ちる", "mise ERROR failed to install aqua:example/tool: GitHub API rate limit exceeded for 203.0.113.1", true},
+		{"上限が ERROR の行の前の行に出る", "mise WARN GitHub API rate limit exceeded, retrying\nmise ERROR failed to install aqua:example/tool", true},
+		{"大文字の secondary の上限", "mise ERROR You have exceeded a secondary Rate Limit", true},
+		{"mise install が上限でなく落ちる", "mise ERROR failed to install aqua:example/tool: no such version", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newGateflow(t)
+			f.write(filepath.Join(filepath.Dir(f.gh), "bin", "mise"), "#!/bin/sh\nprintf '%s\\n' '"+strings.ReplaceAll(c.out, "\n", "' '")+"'\nexit 1\n")
+			if err := os.Chmod(filepath.Join(filepath.Dir(f.gh), "bin", "mise"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			id := f.newIssue("道具を入れる PR", "auto")
+			f.toReview(id, "mise.toml", `[]`)
+			m := f.merge(id)
+			if c.limited {
+				if m.State != "rate-limited" || f.exists(filepath.Join(f.l.Library(id), "questions")) || f.mergeRecord(id).Decision != "" {
+					t.Fatalf("mise install の上限を上限の待ちにせず、問いか決めたことにした: %+v %+v", m, f.mergeRecord(id))
+				}
+				return
+			}
+			if m.State == "rate-limited" {
+				t.Fatalf("上限でない mise install の失敗を上限の待ちにした: %+v", m)
+			}
+			if q := f.question(id, 1); q.From != "gate" || !anyContains(q.Facts, "mise install") && !strings.Contains(q.Question, "判定できなかった") {
+				t.Fatalf("上限でない mise install の失敗が gate の問いにならない: %+v", q)
+			}
+		})
+	}
+}

@@ -28,6 +28,25 @@ const EnvKey = "MISE_SYSTEM_CONFIG_FILE"
 // Limit は mise install を待つ上限（決めたこと 7）。過ぎても mise install は止めない。検査が短くする。
 var Limit = 60 * time.Second
 
+// ErrRateLimited は、mise install が GitHub などの上限（rate limit）で落ちたこと。出力を読んで上限かを決めるのは、
+// mise install を打った Install の 1 か所だけで、呼び手は errors.Is で見分ける（gate は gh の上限と同じ待ちにする）。
+var ErrRateLimited = errors.New("mise install が上限（rate limit）で落ちた")
+
+// installError は mise install の失敗。Error の文は「mise install が失敗（<終了の誤り>）: <ERROR の行>」で、前と同じ形。
+type installError struct {
+	err     error
+	line    string
+	limited bool
+}
+
+func (e *installError) Error() string {
+	return fmt.Sprintf("mise install が失敗（%v）%s", e.err, e.line)
+}
+
+func (e *installError) Unwrap() error { return e.err }
+
+func (e *installError) Is(target error) bool { return target == ErrRateLimited && e.limited }
+
 // ErrTimeout は Limit を過ぎても mise install が終わらなかったこと。mise install は止めずに手放してある。
 var ErrTimeout = errors.New("mise install が上限の時間を過ぎても終わらない")
 
@@ -81,7 +100,7 @@ func Install(root string) (installed bool, err error) {
 	case werr := <-done:
 		b, _ := os.ReadFile(out.Name())
 		if werr != nil {
-			return false, fmt.Errorf("mise install が失敗（%v）%s", werr, errorLine(b))
+			return false, &installError{err: werr, line: errorLine(b), limited: bytes.Contains(bytes.ToLower(b), []byte("rate limit"))}
 		}
 		return !bytes.Contains(b, []byte(allInstalled)), nil
 	case <-timer.C:

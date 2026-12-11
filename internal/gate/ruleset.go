@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"andon/internal/tools"
 )
 
 // 仕組みが働く repo（ADR-0068 決めたこと 4）: 既定の branch の ruleset が、base の最新（strict_required_status_checks_policy）と
@@ -158,9 +160,10 @@ func GHFailed(cmd string, err error, stderr, out string) error {
 	return &GHError{Cmd: cmd, Err: err, Out: out, Limited: strings.Contains(strings.ToLower(stderr), "rate limit")}
 }
 
-// RateLimited は gh の誤りが上限（rate limit）によるものか（誤りの鎖に ErrRateLimited があるか）。
+// RateLimited は誤りが上限（rate limit）によるものか（誤りの鎖に gh の ErrRateLimited か、検査の前の mise install の
+// tools.ErrRateLimited があるか）。どちらも gate の待ちにする（一時の上限でオーナーへの問いにしない）。
 func RateLimited(err error) bool {
-	return errors.Is(err, ErrRateLimited)
+	return errors.Is(err, ErrRateLimited) || errors.Is(err, tools.ErrRateLimited)
 }
 
 func firstLine(s string) string {
