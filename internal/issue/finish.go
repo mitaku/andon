@@ -404,28 +404,38 @@ func Pair(repoDir, path, line string) bool {
 	return false
 }
 
-// removeTerminals は課題の端末を止めて消す。生きている端末は、止める前に HC_SCOPE を読み、止めたあと消す前に、
-// 端末が残したプロセス（切り離した開発サーバーなど）を止める（reap.go）。消す前に止めるので、途中で落ちて打ち直したときも、
-// 消していない端末の分は打ち直しで読める（止めたあとの端末は生きていないので HC_SCOPE は読めず、残りは出力に名前だけ出る）。
-// 返すのは片付けの出力に足す文。
+// removeTerminals は課題の端末を止めて消す。端末を止める前に全部の端末の HC_SCOPE を読み（生きている端末は pid の環境から
+// 読んでラベルに控え、終わった端末は前の finish が控えたラベルから読む）、止めたあと消す前に、端末が残したプロセス
+// （切り離した開発サーバーなど）を止める（reap.go）。hc kill が途中で落ちても、読めた印のプロセスは止めてから戻る。
+// 止めたあと落ちて打ち直したときは、終わった端末のラベルから印を読み直す。返すのは片付けの出力に足す文。
 func removeTerminals(slug, id string, roots []string) (string, error) {
 	terms, err := spawn.IssueTerminals(slug, id, true)
 	if err != nil {
 		return "", fail("%v", err)
 	}
-	var scopes []string
-	for _, t := range terms {
+	read := make([]string, len(terms))
+	for i, t := range terms {
+		read[i] = terminalScope(t.Address, t.State == "live")
+	}
+	// 止める先は、止めた端末と、もう生きていない端末の印だけ（hc kill が落ちた端末とその後ろの端末の program は止めない）
+	var scopes []termScope
+	var killErr error
+	for i, t := range terms {
 		if t.State == "live" {
-			scopes = append(scopes, terminalScope(t.Address))
 			if err := exec.Command("hc", "kill", t.Address).Run(); err != nil {
-				return "", fail("hc kill %s に失敗", t.Address)
+				killErr = fail("hc kill %s に失敗", t.Address)
+				break
 			}
 		}
+		scopes = append(scopes, termScope{t.Address, read[i]})
 	}
 	note := reapNote(reapScopes(scopes, roots))
+	if killErr != nil {
+		return note, killErr
+	}
 	for _, t := range terms {
 		if err := exec.Command("hc", "rm", t.Address).Run(); err != nil {
-			return "", fail("hc rm %s に失敗", t.Address)
+			return note, fail("hc rm %s に失敗", t.Address)
 		}
 	}
 	return note, nil

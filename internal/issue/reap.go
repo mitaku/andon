@@ -27,25 +27,48 @@ type proc struct {
 	cmd string
 }
 
-// terminalScope は、生きている端末 addr の HC_SCOPE を、hc get の pid の環境から読む。pid の環境の HC_TERMINAL_ID が
-// addr でなければ（pid が別のプロセスに替わった・hc の返事が読めない）空を返し、何も止めない。
-func terminalScope(addr string) string {
+// scopeLabel は、finish が端末の HC_SCOPE を控える端末のラベルの名前。止めたあと消す前に落ちて打ち直したとき、
+// 終わった端末の印をここから読み直す。
+const scopeLabel = "scope"
+
+// termScope は、端末の印と、その印を持つプロセスが環境に持つはずの端末の番号。止めるのは、HC_SCOPE と HC_TERMINAL_ID の
+// 両方が合うプロセスだけ（ラベルが書き換えられても、ほかの端末のプロセスは番号が違うので止めない）。
+type termScope struct {
+	addr, scope string
+}
+
+// terminalScope は、端末 addr の HC_SCOPE を読む。生きている端末は hc get の pid の環境から読み（pid の環境の HC_TERMINAL_ID が
+// addr でなければ空）、読めたらラベル scopeLabel に控える。生きていない端末は、前の finish が控えたラベルから読む。
+// 読めなければ空を返し、何も止めない。
+func terminalScope(addr string, live bool) string {
 	out, err := exec.Command("hc", "get", addr, "--json").Output()
 	if err != nil {
 		return ""
 	}
 	var t struct {
-		State string `json:"state"`
-		Pid   int    `json:"pid"`
+		State  string            `json:"state"`
+		Pid    int               `json:"pid"`
+		Labels map[string]string `json:"labels"`
 	}
-	if json.Unmarshal(out, &t) != nil || t.State != "live" || t.Pid <= 1 {
+	if json.Unmarshal(out, &t) != nil {
+		return ""
+	}
+	if !live || t.State != "live" {
+		return t.Labels[scopeLabel]
+	}
+	if t.Pid <= 1 {
 		return ""
 	}
 	env, ok := procEnv(t.Pid)
 	if !ok || env["HC_TERMINAL_ID"] != addr {
 		return ""
 	}
-	return env["HC_SCOPE"]
+	s := env["HC_SCOPE"]
+	if s != "" {
+		// 控えられなくても止めるのは続ける（打ち直しで読み直せないだけ）
+		exec.Command("hc", "label", addr, scopeLabel+"="+s).Run() //nolint:errcheck // 控えは打ち直しのためだけ
+	}
+	return s
 }
 
 // within は、cwd が roots のどれかか、その下か。
@@ -79,7 +102,7 @@ func cmdOf(b []byte) string {
 }
 
 // reapNote は、片付けの出力に足す文。何も無ければ空。
-func reapNote(stopped, failed, left []proc, unread bool) string {
+func reapNote(stopped, failed, left []proc, unread string) string {
 	list := func(ps []proc) string {
 		var s []string
 		for _, p := range ps {
@@ -88,8 +111,8 @@ func reapNote(stopped, failed, left []proc, unread bool) string {
 		return strings.Join(s, "、")
 	}
 	note := ""
-	if unread {
-		note += " プロセスの一覧（/proc）を読めず、端末が残したプロセスを確かめられなかった。"
+	if unread != "" {
+		note += " 端末が残したプロセスを確かめられなかった（" + unread + "）。"
 	}
 	if len(stopped) > 0 {
 		note += " 端末が残したプロセスを止めた: " + list(stopped) + "。"

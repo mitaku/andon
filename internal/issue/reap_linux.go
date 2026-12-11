@@ -23,6 +23,9 @@ type held struct {
 	cmd string
 }
 
+// pidfdOpen は pidfd_open。検査が差し替え、使えない kernel を作る。
+var pidfdOpen = unix.PidfdOpen
+
 // procDir は /proc の置き場。検査が差し替える。
 var procDir = "/proc"
 
@@ -32,7 +35,7 @@ var holdHook = func(int) {}
 // hold は、pid を pidfd で先に持ってから /proc/<pid> を開いて読み、読んだあとに pidfd のプロセスが生きていることを照らす。
 // 生きていれば、pid は pidfd を開いてから照らすまで同じプロセスのもので、読んだ中身はそのプロセスのもの。照らせなければ持たない。
 func hold(pid int) (*held, bool) {
-	pfd, err := unix.PidfdOpen(pid, 0)
+	pfd, err := pidfdOpen(pid, 0)
 	if err != nil {
 		return nil, false
 	}
@@ -119,28 +122,34 @@ func ancestors() map[int]bool {
 // 新しいサーバーなど）も止める。
 const reapRounds = 5
 
-// reapScopes は、HC_SCOPE が scopes のどれかで、同じユーザーのプロセスを止める（TERM、待って KILL）。止めたあと /proc を
+// reapScopes は、HC_SCOPE と HC_TERMINAL_ID が scopes のどれかと合い、同じユーザーのプロセスを止める（TERM、待って KILL）。止めたあと /proc を
 // 読み直し、同じ印のプロセスが無くなるまで reapRounds 回まで繰り返す。止めないプロセスのうち、cwd が roots の下のものは left に返す。
-// /proc を一覧できなければ unread（何も無かったとは読まない）。
-func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc, unread bool) {
-	want := map[string]bool{}
+// pidfd を使えないか /proc を一覧できなければ、unread にわけを返す（何も無かったとは読まない）。
+func reapScopes(scopes []termScope, roots []string) (stopped, failed, left []proc, unread string) {
+	want := map[string]string{} // HC_SCOPE → HC_TERMINAL_ID
 	for _, s := range scopes {
-		if s != "" {
-			want[s] = true
+		if s.scope != "" {
+			want[s.scope] = s.addr
 		}
 	}
 	if len(want) == 0 && len(roots) == 0 {
-		return nil, nil, nil, false
+		return nil, nil, nil, ""
+	}
+	// pidfd を使えない kernel では hold がどの pid でも失敗し、黙って何も止めない。自分で先に確かめる
+	if fd, err := pidfdOpen(os.Getpid(), 0); err != nil {
+		return nil, nil, nil, "pidfd を開けない: " + err.Error()
+	} else {
+		unix.Close(fd) //nolint:errcheck // 確かめただけの fd で、閉じる誤りに打つ手が無い
 	}
 	skip := ancestors()
 	for round := 0; ; round++ {
 		targets, l, ok := scanScopes(want, roots, skip)
 		if !ok {
-			return stopped, failed, left, true
+			return stopped, failed, left, "/proc を一覧できない"
 		}
 		left = l
 		if len(targets) == 0 {
-			return stopped, failed, left, false
+			return stopped, failed, left, ""
 		}
 		if round == reapRounds {
 			// 上限まで止めても同じ印のプロセスが起き直す: 止めずに名前を出す
@@ -148,7 +157,7 @@ func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc, 
 				failed = append(failed, proc{h.pid, h.cmd})
 				unix.Close(h.fd) //nolint:errcheck // 止めないプロセスの fd で、閉じる誤りに打つ手が無い
 			}
-			return stopped, failed, left, false
+			return stopped, failed, left, ""
 		}
 		alive := signalAndWait(targets, unix.SIGTERM)
 		alive = signalAndWait(alive, unix.SIGKILL)
@@ -165,9 +174,9 @@ func reapScopes(scopes []string, roots []string) (stopped, failed, left []proc, 
 	}
 }
 
-// scanScopes は /proc を1回読み、止める先（HC_SCOPE が want のどれかで同じユーザーのもの。pidfd で持つ）と、
+// scanScopes は /proc を1回読み、止める先（HC_SCOPE と HC_TERMINAL_ID が want の組と合い、同じユーザーのもの。pidfd で持つ）と、
 // 止めずに残す worktree のプロセスを返す。/proc を一覧できなければ ok が false。
-func scanScopes(want map[string]bool, roots []string, skip map[int]bool) (targets []*held, left []proc, ok bool) {
+func scanScopes(want map[string]string, roots []string, skip map[int]bool) (targets []*held, left []proc, ok bool) {
 	ents, err := os.ReadDir(procDir)
 	if err != nil {
 		return nil, nil, false
@@ -182,7 +191,7 @@ func scanScopes(want map[string]bool, roots []string, skip map[int]bool) (target
 		if !ok {
 			continue
 		}
-		if h.uid == uid && want[h.env["HC_SCOPE"]] {
+		if addr, ok := want[h.env["HC_SCOPE"]]; ok && h.uid == uid && h.env["HC_TERMINAL_ID"] == addr {
 			targets = append(targets, h)
 			continue
 		}

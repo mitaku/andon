@@ -1176,8 +1176,8 @@ ok 'finish: 課題かレビュアーの子課題に受け取られていない�
 # start が作ったものを finish が片付ける
 : > "$tmp/hc/log"
 "$andon" issue finish "$s1" >/dev/null
-# get は、生きている端末を止める前に端末の印（HC_SCOPE）を読む1回（端末が残したプロセスを止めるため）
-[ -z "$(grep -v '^ls \|^get [^ ]* --json$\|^kill \|^rm ' "$tmp/hc/log")" ] || die "finish が get・kill・rm（と ls）のほかに hc を打った: $(cat "$tmp/hc/log")"
+# get は、端末を止める前に端末の印（HC_SCOPE）を読む1回、label はその印を端末に控える1回（端末が残したプロセスを止めるため）
+[ -z "$(grep -v '^ls \|^get [^ ]* --json$\|^label [^ ]* scope=\|^kill \|^rm ' "$tmp/hc/log")" ] || die "finish が get・label・kill・rm（と ls）のほかに hc を打った: $(cat "$tmp/hc/log")"
 [ ! -e "$wt" ] && ! git -C "$appdir" show-ref --quiet "refs/heads/$br" && [ "$(field "$s1" status)" = done ] && ! grep -q " $s1\$" "$tmp/hc/live" \
   || die "finish で片付かない: $(kanban show "$s1" --json | jq -c .issue)"
 ok 'start が作った worktree・branch・端末を finish が片付ける（ラベルに触らない。hc は ls・kill・rm だけ）'
