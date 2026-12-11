@@ -150,7 +150,7 @@ func TestCreateAddsVerifyMapLine(t *testing.T) {
 
 	// checkout が無い repo は読めないので、理由を1行出して足さずに課題を足す（「地図が無い」と黙って取り違えない）
 	rc, added, _, errs = f.createMap(mapBrief, "Fix the reader", "--repo", "github.com/example/none", "--profile", "claude", "--brief", "-", "review=on", "estimate=medium")
-	if rc != 0 || added != mapBrief || !strings.HasPrefix(errs, "andon issue create: repo github.com/example/none の検証の地図（"+verifyMapDir+"）を読めない（続ける。") || strings.Count(errs, "\n") != 1 || !strings.Contains(errs, "足した課題の brief.md の末尾に次の行を写す: "+verifyMapLine+"）") {
+	if rc != 0 || added != mapBrief || !strings.HasPrefix(errs, "andon issue create: repo github.com/example/none の検証の地図（"+verifyMapDir+"）と決定の記録の置き場（"+decisionsDir+"）を読めない（続ける。") || strings.Count(errs, "\n") != 1 || !strings.Contains(errs, "足した課題の brief.md の末尾に次の行を写す: "+verifyMapLine+" 記録の置き場を持つ repo なら、次の行も写す: "+decisionsLine+"）") {
 		t.Fatalf("読めない checkout: rc=%d err=%q added=%q", rc, errs, added)
 	}
 }
@@ -207,8 +207,8 @@ func TestCreateVerifyMapFreshOrigin(t *testing.T) {
 }
 
 // 足す行は、repo のどのファイルのパスも名前も含まない。含むと、そのファイルに触れたマージのたびに、マージのあとの影響（BriefRefs）が
-// 地図を持つ repo の担当の課題を全部「影響あり」に数え、Chief of Staff に止めさせる。
-func TestVerifyMapLineRefersNoFile(t *testing.T) {
+// 地図か決定の記録の置き場を持つ repo の担当の課題を全部「影響あり」に数え、Chief of Staff に止めさせる。
+func TestBriefLinesReferNoFile(t *testing.T) {
 	out, err := exec.Command("git", "-C", filepath.Join("..", ".."), "ls-files").Output()
 	if err != nil {
 		t.Skipf("repo のファイルを読めない: %v", err)
@@ -217,11 +217,165 @@ func TestVerifyMapLineRefersNoFile(t *testing.T) {
 	if len(files) < 100 || !strings.Contains(string(out), "internal/issue/create.go\n") {
 		t.Fatalf("repo のファイルの一覧が読めていない（%d 件）", len(files))
 	}
-	if got := BriefRefs(verifyMapLine, files); len(got) > 0 {
-		t.Fatalf("行が repo のファイルを名指す（マージのたびに影響ありに数える）: %v", got)
+	for _, line := range []string{verifyMapLine, decisionsLine} {
+		if got := BriefRefs(line, files); len(got) > 0 {
+			t.Fatalf("行が repo のファイルを名指す（マージのたびに影響ありに数える）: %v: %q", got, line)
+		}
 	}
-	// 検査が当たる場合: 前の形の行（道と検査の名前を書いた行）は当たる
+	// 検査が当たる場合: 前の形の行（道と検査の名前を書いた行）と、記録の書き方の文書の名前を書いた行は当たる
 	if got := BriefRefs(verifyMapLine+"（`tests/verify-andon.sh` の当たる場合）", files); len(got) == 0 {
 		t.Fatal("ファイルの名前を書いた行でも当たらない（検査が見ていない）")
+	}
+	if got := BriefRefs(decisionsLine+"（書き方は `docs/decisions.md` の冒頭）", files); len(got) == 0 {
+		t.Fatal("記録の書き方の文書の名前を書いた行でも当たらない（検査が見ていない）")
+	}
+}
+
+// decBriefs は、根拠の出来事を写した依頼書。守ることが範囲を ADR の1つの節や1つのファイルに絞り、依頼書が書く形（行末への追記）を
+// 指していて、決定の記録の置き場を名指さない。担当はこの依頼書に従って記録を足さず、1回目のレビューで決定の記録が無いと返った。
+var decBriefs = []string{
+	"# ADR の価値の仮説の数え方を書き足す\n" +
+		"解決すべき問題: 仮説の割合の数え方が、数えたい変更を分けていない。\n" +
+		"完了条件: 価値の仮説の行に、除く変更と数え方の訂正が日付つきで入る。\n" +
+		"守ること: ADR のほかの節と決めたことは変えない。コードは変えない。\n",
+	"# 決定の記録の1行を今の決まりに合わせる\n" +
+		"解決すべき問題: 決定の記録の1行が、あとで狭まった決まりを広いまま書いている。\n" +
+		"完了条件: その行の末尾に、狭まった旨と日付と今の決まりへの指し先を追記し、元の文は消さない。\n" +
+		"守ること: この1ファイルだけ。\n",
+}
+
+// countLine は text の中の line と同じ行の数。
+func countLine(text, line string) int {
+	n := 0
+	for _, l := range strings.Split(text, "\n") {
+		if l == line {
+			n++
+		}
+	}
+	return n
+}
+
+// commitOrigin は、origin の clone（other）に files を置いて commit し、origin の main へ push する。中身が空の名前は消す。
+func commitOrigin(t *testing.T, other string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		p := filepath.Join(other, name)
+		if body == "" {
+			gitT(t, other, "rm", "-q", "-r", name)
+			continue
+		}
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o644)
+		gitT(t, other, "add", name)
+	}
+	gitT(t, other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "change")
+	gitT(t, other, "push", "-q", "origin", "HEAD:main")
+}
+
+// 決定の記録の置き場を持つ repo の担当の課題は、依頼書の守ることが範囲を絞っていても、依頼書が書く形を指していても、andon issue create が
+// 依頼書に「決定の記録:」の行を1つ足し、決定を変える差分に記録を足すことを範囲の中と読ませる。置き場を読むのは origin の既定の branch の木で、
+// 置き場の無い repo・置き場と同じ名前のファイルしか無い repo・手元にだけ置き場がある repo・Chief Engineer とレビュアーの課題・repo の無い課題には
+// 足さない。地図も持つ repo には地図の行と記録の行を1つずつ足す。
+func TestCreateAddsDecisionsLine(t *testing.T) {
+	f := newCreate(t)
+	if err := os.WriteFile(filepath.Join(f.plant, "bin", "kanban"), []byte(mapKanban), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := "github.com/example/sample-site"
+	base := []string{"Fix the record", "--repo", repo, "--profile", "claude", "--brief", "-", "review=on", "estimate=medium"}
+	other := filepath.Join(t.TempDir(), "other")
+	origin := strings.TrimSpace(gitOut(t, f.repoDir, "remote", "get-url", "origin"))
+	gitT(t, "", "clone", "-q", origin, other)
+	record := decisionsDir + "/2026-01-01-sample.md"
+
+	// 置き場の無い repo には足さず、何も言わない
+	for _, in := range decBriefs {
+		if rc, added, _, errs := f.createMap(in, base...); rc != 0 || errs != "" || strings.Contains(added, "決定の記録:") {
+			t.Fatalf("置き場の無い repo: rc=%d err=%q added=%q", rc, errs, added)
+		}
+	}
+
+	// 手元の checkout にだけ置き場があり、origin の既定の branch の木に無ければ足さない
+	os.MkdirAll(filepath.Join(f.repoDir, decisionsDir), 0o755)
+	os.WriteFile(filepath.Join(f.repoDir, record), []byte("# sample\n"), 0o644)
+	gitT(t, f.repoDir, "add", ".")
+	gitT(t, f.repoDir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local record")
+	if rc, added, _, errs := f.createMap(decBriefs[0], base...); rc != 0 || errs != "" || strings.Contains(added, "決定の記録:") {
+		t.Fatalf("手元にだけ置き場がある repo に足した: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	gitT(t, f.repoDir, "reset", "-q", "--hard", "HEAD~1")
+
+	// 置き場と同じ名前のファイル（フォルダでない）しか無い repo には足さない
+	commitOrigin(t, other, map[string]string{decisionsDir: "not a folder\n"})
+	if rc, added, _, errs := f.createMap(decBriefs[0], base...); rc != 0 || errs != "" || strings.Contains(added, "決定の記録:") {
+		t.Fatalf("置き場の名前のファイルしか無い repo に足した: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	commitOrigin(t, other, map[string]string{decisionsDir: ""})
+
+	// origin の既定の branch が置き場を持てば、根拠の出来事を写した依頼書のどれにも1つ足す（fetch していない checkout でも）
+	commitOrigin(t, other, map[string]string{record: "# sample\n"})
+	for _, in := range decBriefs {
+		rc, added, _, errs := f.createMap(in, base...)
+		if rc != 0 || errs != "" || added != in+"\n"+decisionsLine+"\n" {
+			t.Fatalf("置き場を持つ repo の依頼書に行を足さない: rc=%d err=%q added=%q", rc, errs, added)
+		}
+		rc, added, brief, errs := f.createMap(in, append(base, "--dry-run")...)
+		if rc != 0 || errs != "" || added != "" || countLine(brief, decisionsLine) != 1 {
+			t.Fatalf("--dry-run の依頼書: rc=%d err=%q added=%q brief=%q", rc, errs, added, brief)
+		}
+	}
+	for _, want := range []string{"この repo は決定の記録の置き場（" + decisionsDir + "/）を持つ", "skill や手引きの文だけの決まりも含む",
+		"守ることが範囲を狭く書いていても、依頼書が直す所や書く形を指していても、この課題の範囲の中", "レビュアーは記録の追加を範囲の外と指さない"} {
+		if !strings.Contains(decisionsLine, want) {
+			t.Fatalf("行が範囲の中と読ませない（%q が無い）: %q", want, decisionsLine)
+		}
+	}
+	// 同じ行を既に持つ依頼書・末尾に改行の無い依頼書でも1つ
+	for _, in := range []string{
+		strings.TrimSuffix(decBriefs[1], "\n"),
+		decBriefs[1] + decisionsLine + "\n",
+		decBriefs[1] + decisionsLine + "\r\n",
+	} {
+		rc, added, _, errs := f.createMap(in, base...)
+		if rc != 0 || errs != "" || countLine(strings.ReplaceAll(added, "\r", ""), decisionsLine) != 1 {
+			t.Errorf("%q: 行が1つでない: rc=%d err=%q added=%q", in, rc, errs, added)
+		}
+	}
+	// --brief <ファイル> で渡した依頼書にも足し、元のファイルは変えない
+	bf := filepath.Join(t.TempDir(), "brief.md")
+	os.WriteFile(bf, []byte(decBriefs[1]), 0o644)
+	if rc, added, _, errs := f.createMap("", "Fix the record", "--repo", repo, "--profile", "claude", "--brief", bf, "review=on", "estimate=medium"); rc != 0 || errs != "" || added != decBriefs[1]+"\n"+decisionsLine+"\n" {
+		t.Errorf("--brief <ファイル>: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	if b, _ := os.ReadFile(bf); string(b) != decBriefs[1] {
+		t.Errorf("--brief <ファイル> の元のファイルを書き換えた: %q", b)
+	}
+
+	// 地図も持つ repo には、地図の行と記録の行を1つずつ、この順に足す
+	commitOrigin(t, other, map[string]string{verifyMapDir + "/README.md": "# 地図\n"})
+	if rc, added, _, errs := f.createMap(decBriefs[0], base...); rc != 0 || errs != "" || added != decBriefs[0]+"\n"+verifyMapLine+"\n\n"+decisionsLine+"\n" {
+		t.Errorf("地図と置き場を持つ repo: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	if rc, added, _, errs := f.createMap(decBriefs[0]+"\n"+verifyMapLine+"\n", base...); rc != 0 || errs != "" || countLine(added, verifyMapLine) != 1 || countLine(added, decisionsLine) != 1 {
+		t.Errorf("地図の行だけを持つ依頼書: rc=%d err=%q added=%q", rc, errs, added)
+	}
+
+	// origin で置き場を消せば、手元の追跡に置き場が残っていても足さない（地図の行は足す）
+	gitT(t, f.repoDir, "fetch", "-q", "origin")
+	commitOrigin(t, other, map[string]string{decisionsDir: ""})
+	if rc, added, _, errs := f.createMap(decBriefs[0], base...); rc != 0 || errs != "" || added != decBriefs[0]+"\n"+verifyMapLine+"\n" {
+		t.Errorf("origin で置き場を消した repo: rc=%d err=%q added=%q", rc, errs, added)
+	}
+	commitOrigin(t, other, map[string]string{record: "# sample\n"})
+
+	// Chief Engineer とレビュアーの課題・repo の無い課題には足さない
+	for _, args := range [][]string{
+		{"Fix the record", "--repo", repo, "--profile", "chief-engineer", "--brief", "-", "review=on", "estimate=medium"},
+		{"Fix the record", "--repo", repo, "--profile", "codex-review", "--brief", "-"},
+		{"Fix the record", "--profile", "claude", "--brief", "-", "review=on", "estimate=medium"},
+	} {
+		if rc, added, _, errs := f.createMap(decBriefs[0], args...); rc != 0 || errs != "" || strings.Contains(added, "決定の記録:") {
+			t.Errorf("%q: 足さない課題に足した: rc=%d err=%q added=%q", args, rc, errs, added)
+		}
 	}
 }

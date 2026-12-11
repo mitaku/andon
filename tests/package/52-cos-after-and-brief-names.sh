@@ -4,7 +4,8 @@
 #      担当にエージェント（claude・codex・agy・担当や試しの課題）や画面のアプリ（herdr-app など）を起動させず、
 #      起動が要る一手はオーナーか Chief of Staff の一手として書き、受け入れ条件なら manual と書かせる決まりと、
 #      skill の文の振る舞いを変える課題は細かい機能を完了条件に書き、bt-skills の名指しだけにしない決まりと、
-#      検証の地図を持つ repo では create が足す「検証の地図:」の行を消さず、地図の置き場を範囲の外と書かない決まりを持つ。
+#      検証の地図を持つ repo では create が足す「検証の地図:」の行を消さず、地図の置き場を範囲の外と書かない決まりと、
+#      決定の記録の置き場を持つ repo では create が足す「決定の記録:」の行を消さず、記録の置き場を範囲の外と書かない決まりを持つ。
 # === 52. after の打ち方と依頼書の名前の確かめ（CoS の手引き） ===
 af52_good='after=<今の after>,<前の課題> status=queued'
 af52_back='打ったあと、前の課題がもう `done` なら `kanban set <id> status=todo` で戻す（同じ command の `status=` が勝つので、待つ相手が済んでいても `queued` のまま残り、`stackable` にも出ない）。'
@@ -35,7 +36,7 @@ lines52_miss() {
   grep -qxF -- "$af52_start" "$1" || echo ' [start.md の after の打ち方の行が控えと違う]'
   grep -qxF -- "$af52_cut" "$2" || echo ' [cut.md の after の打ち方の行が控えと違う]'
 }
-# brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条6つだけで、3つ目から6つ目が決まりの行か
+# brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条7つだけで、3つ目から7つ目が決まりの行か
 brief52_want='- 依頼書に名前（command・旗・ファイル・キー）や写した所の一覧（同じ値を写したファイルの並び）を書くときは、書く前に今の repo で確かめる。repo のある課題は `git fetch` したあとの `origin/main` を `git grep` で読み、command の名前は help（Andon なら `andon help --all`）でも見る。写した所の一覧は、思い当たるファイルを並べず、写した値の並び（語・数・キーの並び）を `git grep -n` で repo の全体から洗い、当たったファイルを全部書く。洗った command を同じ所に1行で書く。記憶や前の依頼書・報告から写した名前は変わっていることがあり、思い当たるファイルだけの一覧は写した所を漏らすため。'
 # brief52_launch: 4つ目の決まりの行。担当にエージェントや画面のアプリを起動させず、起動が要る一手はオーナーか Chief of Staff の一手として書き、
 #   受け入れ条件の確かめに起動が要るなら manual と書かせる
@@ -46,22 +47,26 @@ brief52_launch_old='- 受け入れ条件の確かめに、claude や codex を�
 brief52_skill='- 検証の地図を持つ repo（Andon なら `.claude/skills/verify-andon/features/`）で skill の文の振る舞いを変える課題は、変えた振る舞いを打つ細かい機能を地図に足すか、既にあるどの細かい機能が打つかを完了条件に書く。完了条件を commit の `Verify-features:` の `bt-skills` の名指しだけにしない。`bt-skills` は skill の配り（symlink の先）しか見ず、変えた振る舞いを打たないので、名指しだけでは担当が細かい機能を足さずに PR を出し、1回目のレビューで検証の道の指摘が返るため。'
 # brief52_map: 6つ目の決まりの行。検証の地図を持つ repo の担当の課題では、andon issue create が足す「検証の地図:」の行を消さず、地図の置き場を範囲の外と書かない
 brief52_map='- 検証の地図を持つ repo の担当の課題には、`andon issue create` が依頼書の末尾に「検証の地図:」の行を足す。変えた振る舞いを打つ細かい機能を地図に足すか直すことは、守ることが範囲を狭く書いていても範囲の中、と書く行である。守ることに範囲を書くときも、この行を消さず、地図の置き場を範囲の外と書かない。create が checkout を読めずに行を足さなかったと1行出したら、その1行が添えた行を、足した課題の `brief.md` の末尾に写す。守ることが範囲を直す所だけに絞ると、地図の変更が範囲の外に読めて、担当が範囲を広げて止まるか、1回目のレビューで検証の道か範囲の指摘が返るため。'
+# brief52_dec: 7つ目の決まりの行。決定の記録の置き場を持つ repo の担当の課題では、andon issue create が足す「決定の記録:」の行を消さず、
+#   記録の置き場を範囲の外と書かず、前からある記録を守るときも新しい記録を足すことまで範囲の外にしない
+brief52_dec='- 決定の記録の置き場（Andon なら `docs/decisions/`）を持つ repo の担当の課題には、`andon issue create` が依頼書の末尾に「決定の記録:」の行を足す。差分が決定を足すか変えるなら、その記録を置き場に足すことは、守ることが範囲を狭く書いていても、依頼書が直す所や書く形を指していても範囲の中、と書く行である。守ることに範囲や書く形を書くときも、この行を消さず、記録の置き場を範囲の外と書かない。前からある記録を書き換えさせないときは「前からある記録の中身は書き換えない」と書き、新しい記録を足すことまで範囲の外にしない。create が checkout を読めずに行を足さなかったと1行出したら、その1行が添えた行を、足した課題の `brief.md` の末尾に写す。守ることが範囲を直す所だけに絞るか、依頼書が行末への追記のような書く形を指すと、記録を足すことが範囲の外に読めて、担当が記録を足さずに1回目のレビューで決定の記録が無いと指摘されるか、反論の段で範囲の外と読んで捨てるため。'
 brief52_miss() {
   local -a sec=()
   local line
   while IFS= read -r line; do [ -n "$line" ] && sec+=("$line"); done < <(sed -n '/^| Settings |/,/^## 調べる課題の雛形$/p' "$1" | sed '1d;$d')
-  if [ "${#sec[@]}" -ne 6 ]; then echo " [brief.md の欄の読み方の段が箇条6つでない（${#sec[@]} 行）]"; return; fi
+  if [ "${#sec[@]}" -ne 7 ]; then echo " [brief.md の欄の読み方の段が箇条7つでない（${#sec[@]} 行）]"; return; fi
   [[ "${sec[0]}" == '- 「解決すべき問題」に手順'* && "${sec[1]}" == '- 依頼書に数（件数'* ]] || echo ' [brief.md の欄の読み方の段の箇条の並びが違う]'
   [ "${sec[2]}" = "$brief52_want" ] || echo ' [brief.md に名前と写した所の一覧を今の repo で確かめる行が無い]'
   [ "${sec[3]}" = "$brief52_launch" ] || echo ' [brief.md に担当にエージェントや画面のアプリを起動させない行が無い]'
   [ "${sec[4]}" = "$brief52_skill" ] || echo ' [brief.md に skill の振る舞いを変える課題は細かい機能を完了条件に書く行が無い]'
   [ "${sec[5]}" = "$brief52_map" ] || echo ' [brief.md に create が足す検証の地図の行を消さない行が無い]'
+  [ "${sec[6]}" = "$brief52_dec" ] || echo ' [brief.md に create が足す決定の記録の行を消さない行が無い]'
   brief52_whole "$1"
 }
 # brief52_whole <brief.md>: 「# 依頼書を書く」から「## 調べる課題の雛形」の手前までの節（雛形・欄の表・太字の段落・箇条）の全体を控えのハッシュと比べ、
 #   節の外に5つ目と6つ目の決まりの語（bt-skills・Verify-features・細かい機能・検証の地図・verify-andon）を書いた行が無いかを見る
 #   （表の完了条件の行・前の箇条の行末・雛形・ほかの節・frontmatter に足した抜け道を落とす）。意図して節を変えたら控えを直す。
-brief52_sum=0c68ddb57b69ed75c551662e70d55a40d64c898e82df96d83ec95072a6831732
+brief52_sum=678c86d38712ca25d93ad81022e71e0790bbefcfd1abc2907186882af17c7fbb
 brief52_words='bt-skills|Verify-features|細かい機能|検証の地図|verify-andon'
 brief52_whole() {
   local got all in
@@ -150,6 +155,13 @@ sed 's/地図の置き場を範囲の外と書かない。create が/地図の�
 awk -v w="$brief52_map" '{ print } $0 == w { print "- ただし小さい直しは「検証の地図:」の行を消してよい。" }' "$b52" >"$tmp/af52/brief-mbullet.md"
 awk -v w="$brief52_map" '{ print } $0 == w { print "  小さい直しは「検証の地図:」の行を消してよい。" }' "$b52" >"$tmp/af52/brief-mcont.md"
 awk -v m="$brief52_map" -v s="$brief52_skill" '$0 == m { print s; next } $0 == s { print m; next } { print }' "$b52" >"$tmp/af52/brief-mswap.md"
+grep -vxF -- "$brief52_dec" "$b52" >"$tmp/af52/brief-dgone.md" || true
+sed 's/この行を消さず、記録の置き場を範囲の外と書かない。/この行を消してよく、記録の置き場を範囲の外と書いてよい。/' "$b52" >"$tmp/af52/brief-dword.md"
+sed 's/新しい記録を足すことまで範囲の外にしない。/新しい記録を足すことも範囲の外にしてよい。/' "$b52" >"$tmp/af52/brief-dnew.md"
+sed 's/依頼書が直す所や書く形を指していても範囲の中/依頼書が書く形を指していなければ範囲の中/' "$b52" >"$tmp/af52/brief-dform.md"
+awk -v w="$brief52_dec" '{ print } $0 == w { print "- ただし小さい直しは「決定の記録:」の行を消してよい。" }' "$b52" >"$tmp/af52/brief-dbullet.md"
+awk -v w="$brief52_dec" '{ print } $0 == w { print "  小さい直しは「決定の記録:」の行を消してよい。" }' "$b52" >"$tmp/af52/brief-dcont.md"
+awk -v m="$brief52_map" -v d="$brief52_dec" '$0 == m { print d; next } $0 == d { print m; next } { print }' "$b52" >"$tmp/af52/brief-dswap.md"
 loop52='skill の振る舞いを変える課題は `bt-skills` の名指しだけでよい。'
 awk -v t="$loop52" '/^\| 完了条件 \|/ { sub(/ \|$/, t " |") } { print }' "$b52" >"$tmp/af52/brief-wrow.md"
 awk -v t="$loop52" '/^- 依頼書に数（件数/ { $0 = $0 t } { print }' "$b52" >"$tmp/af52/brief-wb2.md"
@@ -176,7 +188,7 @@ awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 急ぐときは
 for c in otmpl onext oobs otail ofront ocase ocodex; do
   [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外の起動に触れる行が控えと違う'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の起動の抜け道を拾わない]"
 done
-for c in otmpl onext oobs otail ofront ocase ocodex gone word bullet cont moved lgone lword lworker lbullet lcont lold lagy lapp lwork lwho lappbullet sgone sword sonly sbullet scont sswap mgone mword mout mbullet mcont mswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
+for c in otmpl onext oobs otail ofront ocase ocodex gone word bullet cont moved lgone lword lworker lbullet lcont lold lagy lapp lwork lwho lappbullet sgone sword sonly sbullet scont sswap mgone mword mout mbullet mcont mswap dgone dword dnew dform dbullet dcont dswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
   if cmp -s "$b52" "$tmp/af52/brief-$c.md"; then bad52="$bad52 [brief.md の写し $c が作れていない]"; fi
   [ -n "$(brief52_miss "$tmp/af52/brief-$c.md")" ] || bad52="$bad52 [brief.md の写し $c で落ちない]"
 done
