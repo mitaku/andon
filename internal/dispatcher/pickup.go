@@ -21,8 +21,6 @@ import (
 	"andon/internal/contract"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // 通知の元（docs/dispatcher.md §2.2・§2.3）: log.jsonl の続き・ready の差・doing の担当の端末の状態を拾って控えに積む。
@@ -243,7 +241,7 @@ func (p *project) answered(id string, v any, pos int64) bool {
 	b, err := os.ReadFile(filepath.Join(p.l.Dir, "issues", id, "questions.yaml"))
 	var qs []answerRow
 	if err == nil {
-		err = yaml.Unmarshal(b, &qs)
+		err = ledger.DecodeYAML(b, &qs)
 	}
 	if err != nil {
 		if p.st.LogHold == nil || *p.st.LogHold != pos {

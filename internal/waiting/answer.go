@@ -12,8 +12,6 @@ import (
 	"strings"
 
 	"andon/internal/ledger"
-
-	"go.yaml.in/yaml/v3"
 )
 
 const AnswerUsage = "usage: andon waiting answer <id>#<n> --option <番号> [--project <slug>]\n" +
@@ -85,7 +83,7 @@ func choose(root, ref, option string) (string, int, string, error) {
 		return "", 0, "", errors.New("課題に問いが無い")
 	}
 	var qs []question
-	if err != nil || yaml.Unmarshal(b, &qs) != nil {
+	if err != nil || ledger.DecodeYAML(b, &qs) != nil {
 		return "", 0, "", errors.New("questions.yaml が読めない")
 	}
 	i := slices.IndexFunc(qs, func(q question) bool { return q.N == n })

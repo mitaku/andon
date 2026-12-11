@@ -221,6 +221,9 @@ func parse(b []byte) (*yaml.Node, error) {
 	if hasAlias(&root) {
 		return nil, errAlias
 	}
+	if err := ledger.CheckYAML(&root); err != nil {
+		return nil, err
+	}
 	m := root.Content[0]
 	if m.Kind == yaml.ScalarNode && m.ShortTag() == "!!null" {
 		return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, nil

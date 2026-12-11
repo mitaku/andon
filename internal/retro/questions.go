@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"andon/internal/ledger"
 )
 
@@ -64,7 +62,7 @@ func (r *reader) questions(tasks []*task, since, until time.Time) []Question {
 			Asked  string `yaml:"asked"`
 			Answer string `yaml:"answer"`
 		}
-		if err != nil || yaml.Unmarshal(b, &list) != nil {
+		if err != nil || ledger.DecodeYAML(b, &list) != nil {
 			r.skip(r.rel(path), "読めない（問いを入れていない）")
 			continue
 		}

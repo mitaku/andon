@@ -943,7 +943,7 @@ func (r *reader) issues() []*issue {
 		}
 		var doc yaml.Node
 		var raw ledger.Issue
-		if yaml.Unmarshal(b, &doc) != nil || doc.Decode(&raw) != nil {
+		if yaml.Unmarshal(b, &doc) != nil || ledger.CheckYAML(&doc) != nil || doc.Decode(&raw) != nil {
 			r.skip(r.rel(path), 0, "issue.yaml が YAML でない")
 			continue
 		}
@@ -1094,7 +1094,7 @@ func (r *reader) questions(path string) (out []question, has bool) {
 		Status    any    `yaml:"status"`
 		DecidedBy any    `yaml:"decidedBy"` // 文字列でない値でもファイルを丸ごと落とさない
 	}
-	if yaml.Unmarshal(b, &v) != nil {
+	if ledger.DecodeYAML(b, &v) != nil {
 		r.skip(r.rel(path), 0, "questions.yaml を読めない")
 		return nil, true
 	}

@@ -33,8 +33,6 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"andon/internal/ledger"
 )
 
@@ -243,7 +241,7 @@ func (r *reader) issue(id string) (*issueDoc, bool) {
 		return nil, false
 	}
 	var d issueDoc
-	if err := yaml.Unmarshal(b, &d); err != nil {
+	if err := ledger.DecodeYAML(b, &d); err != nil {
 		r.skip(path, 0, "issue.yaml が YAML でない")
 		return nil, false
 	}
@@ -287,7 +285,7 @@ func (r *reader) peek(id string) (*issueDoc, bool) {
 		return nil, false
 	}
 	var d issueDoc
-	if yaml.Unmarshal(b, &d) != nil {
+	if ledger.DecodeYAML(b, &d) != nil {
 		return nil, false
 	}
 	d.ID = id
@@ -606,7 +604,7 @@ func (r *reader) questions(id string) []*Node {
 		Status    any    `yaml:"status"`
 		DecidedBy any    `yaml:"decidedBy"`
 	}
-	if yaml.Unmarshal(b, &qs) != nil {
+	if ledger.DecodeYAML(b, &qs) != nil {
 		r.skip(path, 0, "questions.yaml を読めない")
 		return nil
 	}

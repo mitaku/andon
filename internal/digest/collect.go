@@ -259,7 +259,7 @@ func (c *collector) readTasks() error {
 			continue
 		}
 		var raw ledger.Issue
-		if err != nil || yaml.Unmarshal(b, &raw) != nil || raw == nil {
+		if err != nil || ledger.DecodeYAML(b, &raw) != nil || raw == nil {
 			c.skip(c.rel(filepath.Join(dir, e.Name(), "issue.yaml")), "読めない（数えない）")
 			continue
 		}
