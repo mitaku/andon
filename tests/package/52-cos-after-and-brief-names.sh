@@ -1,7 +1,8 @@
 # tests/package/52-cos-after-and-brief-names.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
 #  52. package の文が書く after= は、どれも今の after を残して status=queued と一緒に書き、前の課題がもう done なら todo に戻す文を同じ行に持つ
 #      （cut.md の「切り方」と start.md の 1 の打ち方）。brief.md は、依頼書に書く名前と写した所の一覧を今の repo で確かめる決まりと、
-#      claude や codex の起動が要る実測を誰が測るかを書き、どちらでも manual と書かせる決まりと、
+#      担当にエージェント（claude・codex・agy・担当や試しの課題）や画面のアプリ（herdr-app など）を起動させず、
+#      起動が要る一手はオーナーか Chief of Staff の一手として書き、受け入れ条件なら manual と書かせる決まりと、
 #      skill の文の振る舞いを変える課題は細かい機能を完了条件に書き、bt-skills の名指しだけにしない決まりと、
 #      検証の地図を持つ repo では create が足す「検証の地図:」の行を消さず、地図の置き場を範囲の外と書かない決まりを持つ。
 # === 52. after の打ち方と依頼書の名前の確かめ（CoS の手引き） ===
@@ -36,8 +37,11 @@ lines52_miss() {
 }
 # brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条6つだけで、3つ目から6つ目が決まりの行か
 brief52_want='- 依頼書に名前（command・旗・ファイル・キー）や写した所の一覧（同じ値を写したファイルの並び）を書くときは、書く前に今の repo で確かめる。repo のある課題は `git fetch` したあとの `origin/main` を `git grep` で読み、command の名前は help（Andon なら `andon help --all`）でも見る。写した所の一覧は、思い当たるファイルを並べず、写した値の並び（語・数・キーの並び）を `git grep -n` で repo の全体から洗い、当たったファイルを全部書く。洗った command を同じ所に1行で書く。記憶や前の依頼書・報告から写した名前は変わっていることがあり、思い当たるファイルだけの一覧は写した所を漏らすため。'
-# brief52_launch: 4つ目の決まりの行。claude や codex の起動が要る実測は、誰が測るかを依頼書に書き、どちらでも manual と書かせる
-brief52_launch='- 受け入れ条件の確かめに、claude や codex を起動する実測（`claude -p` の応答・Codex のセッションでの振る舞いなど）が要るときは、誰が測るかを完了条件に書く。オーナーが見るときも、Chief of Staff かオーナーが PR のあとに測るときも、「条件 <番号> は `manual`」と書く。Chief of Staff かオーナーが測るときは、測る役と測る command も同じ所に1行で書く。担当にその実測をさせる書き方はしない。担当は `claude`・`codex` を command で起動できない（worker skill の冒頭の表）ので、誰が測るかが無いと担当はその条件を確かめられず、報告の受け入れ条件の行を書けないため。担当はその条件の行を依頼書のとおり `manual` で書き、gate は `manual` の行があるとレベルを1つ上げる。'
+# brief52_launch: 4つ目の決まりの行。担当にエージェントや画面のアプリを起動させず、起動が要る一手はオーナーか Chief of Staff の一手として書き、
+#   受け入れ条件の確かめに起動が要るなら manual と書かせる
+brief52_launch='- 依頼書は、担当にエージェントや画面のアプリを起動させない。エージェントは `claude`・`codex`・`agy` と、`andon issue start`・`andon design start` で起動する担当・Chief Engineer（試しの課題も）で、画面のアプリは `herdr-app` などである。`hc run` で起動するときも同じ。作業そのもの（する事や調べる範囲）にも、受け入れ条件の確かめ（`claude -p` の応答・Codex のセッションでの振る舞いなど）にも、その起動を書かない。起動が要る一手は、オーナーか Chief of Staff がする一手として、する役と打つ command を同じ所に1行で書き、担当の作業はその一手の前（起動に渡すものを作る）か後（出た画面と記録を読む）に分ける。起動が要る一手だけで済む課題は担当に切らず、オーナーの課題か Chief of Staff の一手にする。受け入れ条件の確かめに起動が要るときは、オーナーが見るときも、Chief of Staff かオーナーが PR のあとに測るときも、「条件 <番号> は `manual`」と書く。担当にその起動をさせる書き方はしない。担当は `claude`・`codex` を command で起動できず、ほかの担当も起動しない（worker skill の冒頭の表）。画面のアプリやほかのエージェントの起動はハーネスの許可の判定も断るので、起動を求める依頼書では担当が作業の途中で止まり、報告の受け入れ条件の行も書けないため。担当はその条件の行を依頼書のとおり `manual` で書き、gate は `manual` の行があるとレベルを1つ上げる。'
+# brief52_launch_old: 広げる前の4つ目の行。claude と codex の実測だけを書き、agy・画面のアプリ・作業そのものの起動を書かない（自己確認の写しで落ちることを見る）
+brief52_launch_old='- 受け入れ条件の確かめに、claude や codex を起動する実測（`claude -p` の応答・Codex のセッションでの振る舞いなど）が要るときは、誰が測るかを完了条件に書く。オーナーが見るときも、Chief of Staff かオーナーが PR のあとに測るときも、「条件 <番号> は `manual`」と書く。Chief of Staff かオーナーが測るときは、測る役と測る command も同じ所に1行で書く。担当にその実測をさせる書き方はしない。担当は `claude`・`codex` を command で起動できない（worker skill の冒頭の表）ので、誰が測るかが無いと担当はその条件を確かめられず、報告の受け入れ条件の行を書けないため。担当はその条件の行を依頼書のとおり `manual` で書き、gate は `manual` の行があるとレベルを1つ上げる。'
 # brief52_skill: 5つ目の決まりの行。skill の文の振る舞いを変える課題は、変えた振る舞いを打つ細かい機能を完了条件に書き、bt-skills の名指しだけにしない
 brief52_skill='- 検証の地図を持つ repo（Andon なら `.claude/skills/verify-andon/features/`）で skill の文の振る舞いを変える課題は、変えた振る舞いを打つ細かい機能を地図に足すか、既にあるどの細かい機能が打つかを完了条件に書く。完了条件を commit の `Verify-features:` の `bt-skills` の名指しだけにしない。`bt-skills` は skill の配り（symlink の先）しか見ず、変えた振る舞いを打たないので、名指しだけでは担当が細かい機能を足さずに PR を出し、1回目のレビューで検証の道の指摘が返るため。'
 # brief52_map: 6つ目の決まりの行。検証の地図を持つ repo の担当の課題では、andon issue create が足す「検証の地図:」の行を消さず、地図の置き場を範囲の外と書かない
@@ -49,7 +53,7 @@ brief52_miss() {
   if [ "${#sec[@]}" -ne 6 ]; then echo " [brief.md の欄の読み方の段が箇条6つでない（${#sec[@]} 行）]"; return; fi
   [[ "${sec[0]}" == '- 「解決すべき問題」に手順'* && "${sec[1]}" == '- 依頼書に数（件数'* ]] || echo ' [brief.md の欄の読み方の段の箇条の並びが違う]'
   [ "${sec[2]}" = "$brief52_want" ] || echo ' [brief.md に名前と写した所の一覧を今の repo で確かめる行が無い]'
-  [ "${sec[3]}" = "$brief52_launch" ] || echo ' [brief.md に claude や codex の起動が要る実測を誰が測るかを書く行が無い]'
+  [ "${sec[3]}" = "$brief52_launch" ] || echo ' [brief.md に担当にエージェントや画面のアプリを起動させない行が無い]'
   [ "${sec[4]}" = "$brief52_skill" ] || echo ' [brief.md に skill の振る舞いを変える課題は細かい機能を完了条件に書く行が無い]'
   [ "${sec[5]}" = "$brief52_map" ] || echo ' [brief.md に create が足す検証の地図の行を消さない行が無い]'
   brief52_whole "$1"
@@ -57,7 +61,7 @@ brief52_miss() {
 # brief52_whole <brief.md>: 「# 依頼書を書く」から「## 調べる課題の雛形」の手前までの節（雛形・欄の表・太字の段落・箇条）の全体を控えのハッシュと比べ、
 #   節の外に5つ目と6つ目の決まりの語（bt-skills・Verify-features・細かい機能・検証の地図・verify-andon）を書いた行が無いかを見る
 #   （表の完了条件の行・前の箇条の行末・雛形・ほかの節・frontmatter に足した抜け道を落とす）。意図して節を変えたら控えを直す。
-brief52_sum=43bc613214f3c69c356f52813f07930f775e2e2c531c741a99b9385e000a7239
+brief52_sum=0c68ddb57b69ed75c551662e70d55a40d64c898e82df96d83ec95072a6831732
 brief52_words='bt-skills|Verify-features|細かい機能|検証の地図|verify-andon'
 brief52_whole() {
   local got all in
@@ -66,6 +70,17 @@ brief52_whole() {
   all=$(grep -cE "$brief52_words" "$1" || true)
   in=$(sed -n '/^# 依頼書を書く$/,/^## 調べる課題の雛形$/p' "$1" | sed '$d' | grep -cE "$brief52_words" || true)
   [ "$all" = "$in" ] || echo ' [brief.md の「依頼書を書く」の節の外に細かい機能の決まりの語を書いた行がある]'
+  brief52_out "$1"
+}
+# brief52_out <brief.md>: 「依頼書を書く」の節の外（frontmatter・調べる課題と観察の課題の雛形・Settings の埋め方・末尾）で、
+#   起動に触れる行（起動・herdr・agy・claude -p・andon design start・hc run・打たせ・測らせ・させてよい）を全部集め、控えのハッシュと比べる
+#   （4つ目の決まりの抜け道を、雛形の守ることの行・ほかの節・末尾・frontmatter に足した写しを落とす）。意図して行を変えたら控えを直す。
+brief52_out_sum=046dd01182f229590f69d2f83ef4b4b39ea3d2679320e7bb618c56bc49672f99
+brief52_out_re='起動|herdr|andon design start|hc run|打たせ|測らせ|開かせ|させてよい|(^|[^-])(agy|claude|codex)([^-]|$)'
+brief52_out() {
+  local got
+  got=$(awk '/^# 依頼書を書く$/ { s = 1 } /^## 調べる課題の雛形$/ { s = 0 } !s' "$1" | grep -iE "$brief52_out_re" | sha256sum | cut -c1-64)
+  [ "$got" = "$brief52_out_sum" ] || echo " [brief.md の「依頼書を書く」の節の外の起動に触れる行が控えと違う（意図した変更なら控えを $got に）]"
 }
 cs52=package/skills/chief-of-staff
 miss="$(af52_miss package)$(lines52_miss "$cs52/playbooks/start.md" "$cs52/playbooks/cut.md")$(brief52_miss "$cs52/playbooks/brief.md")"
@@ -113,9 +128,16 @@ awk -v w="$brief52_want" '{ print } $0 == w { print "  急ぐときは思い当�
 { grep -vxF -- "$brief52_want" "$b52"; printf '\n%s\n' "$brief52_want"; } >"$tmp/af52/brief-moved.md" || true
 grep -vxF -- "$brief52_launch" "$b52" >"$tmp/af52/brief-lgone.md" || true
 sed 's/PR のあとに測るときも、「条件 <番号> は `manual`」と書く。/PR のあとに測るときはそう書く。/' "$b52" >"$tmp/af52/brief-lword.md"
-sed 's/担当にその実測をさせる書き方はしない。/担当が測れるなら担当に測らせてよい。/' "$b52" >"$tmp/af52/brief-lworker.md"
+sed 's/担当にその起動をさせる書き方はしない。/担当が測れるなら担当に測らせてよい。/' "$b52" >"$tmp/af52/brief-lworker.md"
 awk -v w="$brief52_launch" '{ print } $0 == w { print "- ただし急ぐときは担当に claude -p を打たせてよい。" }' "$b52" >"$tmp/af52/brief-lbullet.md"
 awk -v w="$brief52_launch" '{ print } $0 == w { print "  急ぐときは担当に claude -p を打たせてよい。" }' "$b52" >"$tmp/af52/brief-lcont.md"
+# 広げる前の行に戻した写し（担当に agy を起動させて設定を変える・herdr-app を起動して画面を撮る・試しの課題を起動する依頼書を止めない形）
+awk -v w="$brief52_launch" -v o="$brief52_launch_old" '$0 == w { print o; next } { print }' "$b52" >"$tmp/af52/brief-lold.md"
+sed 's/`claude`・`codex`・`agy` と、/`claude`・`codex` と、/' "$b52" >"$tmp/af52/brief-lagy.md"
+sed 's/担当にエージェントや画面のアプリを起動させない。/担当にエージェントを起動させない。/' "$b52" >"$tmp/af52/brief-lapp.md"
+sed 's/作業そのもの（する事や調べる範囲）にも、受け入れ条件の確かめ/受け入れ条件の確かめ/' "$b52" >"$tmp/af52/brief-lwork.md"
+sed 's/起動が要る一手は、オーナーか Chief of Staff がする一手として、/起動が要る一手は、/' "$b52" >"$tmp/af52/brief-lwho.md"
+awk -v w="$brief52_launch" '{ print } $0 == w { print "- ただし調べる課題なら担当に herdr-app を起動させてよい。" }' "$b52" >"$tmp/af52/brief-lappbullet.md"
 grep -vxF -- "$brief52_skill" "$b52" >"$tmp/af52/brief-sgone.md" || true
 sed 's/既にあるどの細かい機能が打つかを完了条件に書く。/既にあるどの細かい機能が打つかを書いてもよい。/' "$b52" >"$tmp/af52/brief-sword.md"
 sed 's/`bt-skills` の名指しだけにしない。/`bt-skills` の名指しだけでもよい。/' "$b52" >"$tmp/af52/brief-sonly.md"
@@ -142,7 +164,19 @@ awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 小さい直し
 for c in wnext wtail wfront wvf wfeat; do
   [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外に細かい機能の決まりの語を書いた行がある'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の決まりの語を拾わない]"
 done
-for c in gone word bullet cont moved lgone lword lworker lbullet lcont sgone sword sonly sbullet scont sswap mgone mword mout mbullet mcont mswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
+# 節の外（調べる課題と観察の課題の雛形・ほかの節・末尾・frontmatter）に、担当に起動させてよいと書いた写し
+sed 's/^守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。/守ること: 直さない（直し方は候補の行に1行）。push・PR はしない。必要なら herdr-app を起動して画面を撮る。/' "$b52" >"$tmp/af52/brief-otmpl.md"
+awk '{ print } /^## 調べる課題の雛形$/ { print ""; print "- 調べる課題では担当に herdr-app と agy を起動させて画面を撮らせてよい。" }' "$b52" >"$tmp/af52/brief-onext.md"
+awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- 試しの課題は担当が andon issue start で起動してよい。" }' "$b52" >"$tmp/af52/brief-oobs.md"
+{ cat "$b52"; printf '\n## 付記\n\n- 急ぐときは担当に claude -p を打たせて測らせてよい。\n'; } >"$tmp/af52/brief-otail.md"
+awk 'NR == 2 { print "注: 担当に agy を対話で起動させて設定を切らせてよい。" } { print }' "$b52" >"$tmp/af52/brief-ofront.md"
+# 同じ照らしの変種: 名前の大文字（Herdr App）・語を変えた許し（開かせ）・codex だけを名指す形
+awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- 観察では担当に Herdr App を開かせて画面を見てもらう。" }' "$b52" >"$tmp/af52/brief-ocase.md"
+awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 急ぐときは担当が Codex に聞いて確かめる。" }' "$b52" >"$tmp/af52/brief-ocodex.md"
+for c in otmpl onext oobs otail ofront ocase ocodex; do
+  [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外の起動に触れる行が控えと違う'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の起動の抜け道を拾わない]"
+done
+for c in otmpl onext oobs otail ofront ocase ocodex gone word bullet cont moved lgone lword lworker lbullet lcont lold lagy lapp lwork lwho lappbullet sgone sword sonly sbullet scont sswap mgone mword mout mbullet mcont mswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
   if cmp -s "$b52" "$tmp/af52/brief-$c.md"; then bad52="$bad52 [brief.md の写し $c が作れていない]"; fi
   [ -n "$(brief52_miss "$tmp/af52/brief-$c.md")" ] || bad52="$bad52 [brief.md の写し $c で落ちない]"
 done
