@@ -130,15 +130,15 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
   git -C "$r" grep -l -F -f /tmp/retro-<自分の id>-words.txt origin/HEAD -- docs/adr docs/decisions
   ```
 
-  当たった ADR の「捨てた案」と「やらないこと」を読む。直しが捨てた案の形か、やらないと決めた形なら、オーナーが前に決めたことを覆す直しなので、直しの課題にしない。そのパターンは `decision: drop` にして、`reason` に当たった ADR と番号を書く。報告の `## Next` に `to: person` で1行（どのパターンが、どの ADR のどの捨てた案に当たるか）書く。grep が 0 以外で終わったら（当たらないときの 1 を除く）、照らせなかったと報告に書き、当たらなかったことにしない。
-- **担当 1 本の重さの数を比べる。** 毎回、集めた期間（collect の出力の `until` の日付〈UTC〉で終わる `days` 日）と、その直前の同じ日数の期間で、今ある `andon metrics show` を2回打つ:
+  語のファイルが空のまま打たない（空なら grep は何も探さずに 1 で終わる）。当たった ADR の「捨てた案」と「やらないこと」を読む。直しが捨てた案の形か、やらないと決めた形なら、オーナーが前に決めたことを覆す直しなので、直しの課題にしない。そのパターンは `decision: drop` にして、`reason` に当たった ADR と番号を書く。報告の `## Next` に `to: person` で1行（どのパターンが、どの ADR のどの捨てた案に当たるか）書く。grep が 0 と 1 のほかで終わったら、照らせなかったと報告に書き、当たらなかったことにしない。
+- **担当 1 本の重さの数を比べる。** 毎回、集めた期間（collect の出力の `until` の日付〈UTC〉で終わる、collect に渡した `--days` の日数。既定 7）と、その直前の同じ日数の期間で、今ある `andon metrics show` を2回打つ:
 
   ```
   andon metrics show --since <今の期間の初日> --until <今の期間の終わりの日> --json > /tmp/retro-<自分の id>-now.json
   andon metrics show --since <前の期間の初日> --until <前の期間の終わりの日> --json > /tmp/retro-<自分の id>-before.json
   ```
 
-  `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
+  `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。探すのは、fetch した既定の branch の履歴（`git -C "$r" log origin/HEAD --since <今の期間の初日>`）である。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
 - 担当の工程に決まりを足す直しは、`risk` に、どの課題に毎回掛かるかと、1 課題に足す手数を書く。
 - **振り返り自身**（`package/skills/retro`・`internal/retro`）も直す先にできる。ほかの直す先と同じに5段で決め、`skill`・`text` なら `not_upstream` が要る（無いと command が断る）。
 - セルの設定・依頼書の切り方・プロファイルの選び方・委譲は直す先にしない（オーナーの持ち物）。気づいたら報告の `## Next` に `to: person` で1行。
@@ -196,7 +196,7 @@ worker skill §7 の書式。`## Report` は Chief of Staff が検収に読む�
 問い <q> 件を読んだ。同じことを聞いた組 <x> 件を申告に書いた。申告を裏づけに使ったパターン <g> 件。
 Chief of Staff のトークン: <chief_of_staff.tokens の 4 つ>（<days> 日分）。<days が 0 なら「記録が無い」>
 担当 1 本の重さ: <プロファイル> の実働の中央値 前 <分>（<本> 本）→ 今 <分>（<本> 本）。<1.3 倍を超えたプロファイルと伸びた元か、「伸びていない」か、比べられなかった理由>
-前の決定の捨てた案: 手順を足す直し <n> 件を照らし、捨てた案に当たった <m> 件を drop にして ## Next に書いた。
+前の決定の捨てた案: 手順を足す直し <n> 件を照らし、捨てた案に当たった <m> 件を drop にして ## Next に書いた。<照らせなかった直しがあれば、その直しと grep の終了コード>
 パターン <a> 件（fix <b>・drop <c>）。retro.json: issues/<id>/library/retro.json。`andon retro apply <id> --dry-run` は通った。
 
 | id | 要約 | 根拠（数） | 段・直す先 | 判定と理由 |
