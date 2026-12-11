@@ -4,6 +4,7 @@
 - 出典: ADR-0068（[adr/0068-reserve-then-update.md](../adr/0068-reserve-then-update.md)。Chief Engineer の課題。元は ADR-0067 の「やらないこと」の 1 と 2 と、ADR-0065 決めたこと 2）
 - 覆す: [ADR-0056](../adr/0056-gate-required-before-merge.md) 決めたこと 15（repo の GitHub の auto-merge を切る）と、同 16 の切り替えの手のうち auto-merge を切る手（一部。印を必須にすることと、抜け道を作らないことは生きている）。記録は [2026-11-23-adr-0056-gate-required-before-merge.md](2026-11-23-adr-0056-gate-required-before-merge.md)。
 - 覆された: [2026-12-08-adr-0068-main-ruleset-drops-strict.md](2026-12-08-adr-0068-main-ruleset-drops-strict.md)（一部。andon の main の ruleset に base の最新を入れておくこと）
+- 覆された: [2026-12-11-adr-0068-overlap-no-rebase.md](2026-12-11-adr-0068-overlap-no-rebase.md)（一部。働かない repo で、手引きの影響の表の `overlap` だけの行を今のままにすること）
 
 オーナーのマージを待つ PR は、main にほかの PR が入るたびに、担当の取り直し（rebase して検査と報告をやり直すこと）になっていた。5 日で、衝突の無い取り直しが 51 回、合計 356 分である。古い base の PR を差し戻す gate の守りは、オーナーのマージには届かず、オーナーがマージした 27 本のうち 13 本が古い base のまま入っていた。main の ruleset に base の最新を求める設定を入れ、遅れた PR のマージは GitHub に断らせる。オーナーは、遅れた PR では GitHub の auto-merge を予約する。予約を見た dispatcher が、GitHub の API で main を PR の branch に merge で取り込ませる。担当は呼ばず、担当の commit は書き換えない。取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直して緑の印を書くと、GitHub がマージする。取り込みは repo ごとに 1 本ずつ進める。仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけで、ほかの repo は今の守りのまま動く。GitHub の auto-merge は切らず、gate が初めて通す head に緑を書く前に予約を外し、dispatcher が生きていてはいけない予約を外す。衝突を解く取り直しは、今のまま担当が解き、オーナーが見る。予約した PR は、オーナーの判断待ちの一覧に「予約済み」と出し、判断待ちの数から外して別に数える。実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する。
 
