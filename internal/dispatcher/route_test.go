@@ -534,7 +534,7 @@ func TestRulesetUnreadNotifiesOnce(t *testing.T) {
 	p.st.ensure()
 	p.st.Pending = nil
 	rec["D-0003"] = unread("needs_human", RulesUnreadTries+3, since)
-	rec["D-0001"] = unread("approve", RulesUnreadTries, since)
+	rec["D-0001"] = unread("approve", RulesUnreadTries+2, since) // dispatcher が 10 を見ないまま進んだ（止まっていた）
 	writeMerge(rec)
 	p.rulesetUnread(now)
 	if len(p.st.Pending) != 1 || p.st.Pending[0].Issue != "D-0001" {
