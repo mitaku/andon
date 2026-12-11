@@ -34,8 +34,8 @@
 # 使い方: bash tests/verify-andon.sh [--shape | --only <細かい機能>[,<細かい機能>…]] [--skill <skill の置き場>]
 #   --shape: 地図の形（1〜4 と照らす条件の表の形）と、7 を読まずに決まる 8 の「道を変えた細かい機能が控えに残らず表を持つ」だけを見て、
 #            5〜7 の偽のセルの道と 8 の当たる場合・行ごとの当たる場合を回さない（数秒で終わる。地図を直す途中の確かめ用。
-#            CI と commit の前は、付けずに全部を回す。ただし tests/run --changed は、変えたものが文書と Go のテストだけなら
-#            環境の ANDON_VERIFY_SHAPE=1 で付けたのと同じにする。5〜8 はその変更で変わるものを読まないので、main で通った結果と同じになる）
+#            CI は付けずに回す。ただし tests/run --changed は、地図の側〈検証の skill の置き場・この検査・tests/lib/〉を変えていなければ
+#            環境の ANDON_VERIFY_SHAPE=1 で付けたのと同じにする。製品の変更で既にある場面が落ちることは PR の CI で分かる。ADR-0078 決めたこと 11）
 #   --only:  1〜4 の地図の形と、7 のうち名指した細かい機能の名前が出る場面と、8 の名指した細かい機能の分だけを見る（細かい機能を足すか直す途中の確かめと、
 #            誤りを戻した木の記録用。5・6 と 8 の自分の確かめは回さない）。7 の名指さない場面も、状態を書く行は走らせ（後の場面が前の場面の残した状態に
 #            頼るため）、道を回す呼び出しと判定だけを止める（scene）。ほかの細かい機能の当たる場合と照らす条件は見ないので、PR を出す前は付けずに全部を回す
@@ -104,11 +104,11 @@ kill -KILL -- "-$1" 2>/dev/null'
     fi
   fi
 fi
-# tests/run --changed は、変えたものが地図の深い段の読まないもの（文書・Go のテスト）だけなら ANDON_VERIFY_SHAPE=1 を渡す（tests/lib/scope.sh --verify）。
+# tests/run --changed は、地図の側（検証の skill の置き場・この検査・tests/lib/）を変えていなければ ANDON_VERIFY_SHAPE=1 を渡す（tests/lib/scope.sh --verify）。
 # 引数なしの回だけ --shape と同じにする（--only・--skill は名指した回のまま）
 if [ "${ANDON_VERIFY_SHAPE:-}" = 1 ] && [ "$self" = true ] && [ "$only_given" = false ] && [ "$deep" = true ]; then
   deep=false
-  echo "skip verify-andon: 変えたものが文書と Go のテストだけなので、地図の形だけを見る（tests/run --changed が ANDON_VERIFY_SHAPE=1 を渡した）"
+  echo "skip verify-andon: 地図の側を変えていないので、地図の形だけを見る（tests/run --changed が ANDON_VERIFY_SHAPE=1 を渡した。全部は tests/run tests/verify-andon.sh）"
 fi
 # names_of <skill>: 地図の細かい機能の名前を1行1つで出す
 names_of() { for f in "$1"/features/*.md; do [ "${f##*/}" = README.md ] || sed -n '/^## 細かい機能$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p'; done | sort -u; }

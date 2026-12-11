@@ -6,7 +6,8 @@
 #   --changed [base] 変えたものに関係する検査だけ（tests/lib/scope.sh。image の検査は image に関係するときだけ）。
 #                    変えたものは <base>（既定は origin/main との merge-base）からの差分と、未 commit・未追跡のファイル。
 #                    <base> は commit。commit でなければ断る（ファイルを渡すと、git diff がパスと読んで変えたものを取り違える）。
-#                    変えたものが文書と Go のテストだけなら、verify-andon.sh は地図の形だけ（--shape）を見る（scope.sh --verify）。
+#                    地図の側（検証の skill の置き場・verify-andon.sh・tests/lib/）を変えていなければ、verify-andon.sh は
+#                    地図の形だけ（--shape）を見る（scope.sh --verify）。全部を回すなら tests/run tests/verify-andon.sh と名指す。
 #   <tests/x.sh>...  渡した検査だけ（打った所からのパス。tests/ の直下の .sh だけ）。鍵も標準入力も表もほかの回と同じ。
 #                    検査に引数は渡さない。--changed と混ぜない。
 # 手元では --changed、全部は CI に任せる。go test ./... は別に打つ。検査は標準入力を閉じて走る（端末の入力を待って止まらない）。
@@ -83,15 +84,16 @@ changed=$( {
 } | sort -u)
 mapfile -t tests < <(bash tests/lib/scope.sh <<<"$changed")
 echo "変えたもの（$(git rev-parse --short "$base") から）: $(grep -c . <<<"$changed" || true) 個 → 走らせる: ${tests[*]}"
-# 地図の深い段が読まない変更（文書・Go のテストだけ）では、verify-andon.sh は地図の形だけを見る（tests/lib/scope.sh --verify）。
+# 地図の側（検証の skill の置き場・verify-andon.sh・tests/lib/）を変えていない回では、verify-andon.sh は地図の形だけを見る
+# （tests/lib/scope.sh --verify。ADR-0078 決めたこと 11）。既にある場面が落ちることは PR の CI で分かる。
 # 判定は <base> でなく、verify-andon.sh が比べる base（ANDON_VERIFY_BASE か origin/main との分かれ目）からの変えたもので決める
-# （<base> を狭めて渡しても、枝のコードの変更を見落として深い段を飛ばさない）。base を決められないか、base からの差分を
+# （<base> を狭めて渡しても、枝の地図の側の変更を見落として深い段を飛ばさない）。base を決められないか、base からの差分を
 # 取れなければ全部を回す（差分の失敗を未追跡の一覧で隠して、未追跡のファイルだけで決めない）
 if vbase=${ANDON_VERIFY_BASE:-$(git merge-base HEAD origin/main 2>/dev/null)} && [ -n "$vbase" ] &&
   vdiff=$(git diff --name-only --no-renames "$vbase" 2>/dev/null) &&
   vnew=$(git ls-files --others --exclude-standard) &&
   [ "$(printf '%s\n%s\n' "$vdiff" "$vnew" | bash tests/lib/scope.sh --verify)" = shape ]; then
   export ANDON_VERIFY_SHAPE=1
-  echo "verify-andon.sh は地図の形だけ（--shape）: $(git rev-parse --short "$vbase") から変えたものが文書と Go のテストだけ"
+  echo "verify-andon.sh は地図の形だけ（--shape）: $(git rev-parse --short "$vbase") から地図の側を変えていない"
 fi
 exec bash tests/lib/run-tests.sh "${tests[@]}"
