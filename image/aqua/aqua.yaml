@@ -27,7 +27,7 @@ packages:
   - name: openai/codex@rust-v0.166.0
   - name: google-antigravity/antigravity-cli@1.5.21
   - name: ogulcancelik/herdr@v0.9.5
-  - name: herdrdev/herdr-core@v0.1.17
+  - name: herdrdev/herdr-core@v0.1.23
     registry: andon
   - name: neovim/neovim@v0.12.6
   - name: BurntSushi/ripgrep@15.2.0

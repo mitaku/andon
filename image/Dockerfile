@@ -209,6 +209,9 @@ COPY --from=bin --chmod=755 /out/andon /opt/andon/bin/andon
 # 対話 bash の設定（~/.bashrc の末尾が読む）と Tab 補完。gh・just・mise は各 CLI が生成するもの、hc は --help の一覧から作る
 # （hc に生成の口が無い）、andon・kanban はサブコマンド名だけの小さな補完（image/completions/）
 COPY --chmod=644 image/bashrc /etc/andon-bashrc
+# ログインのシェルにコンテナの環境（PID 1 の環境）を戻す。hc 0.1.23 は、hc が自分で起動した core と落ちて起き直した core を
+# ログインのシェルの環境から起動するので、これが無いと役の端末に image と compose の変数が届かない（image/profile.d/andon-env.sh）
+COPY --chmod=644 image/profile.d/andon-env.sh /etc/profile.d/andon-env.sh
 COPY --chmod=644 image/completions/ /tmp/andon-completions/
 # 生成は andon で（aqua の道具は andon の持ち物。root が走らせると cache が root の持ち物になる）
 RUN mkdir /tmp/andon-gen \
