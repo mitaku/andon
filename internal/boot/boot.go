@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/dispatcher"
 	"andon/internal/flock"
 )
 
@@ -705,12 +706,16 @@ func linkClaude(e Env) error {
 }
 
 // linkHerdrCore は herdr-core（hc）を ~/.local/bin に揃える。正は ~/.local/bin/herdr-core で、Herdr App が
-// Add Machine・Update HC でここに置き、差し替える（バージョンは App が決める）。無いか symlink なら image の種（aqua）へ繋ぐ。
-// 実ファイルは App の持ち物なので触らない。hc は無いときだけ herdr-core への相対 symlink にする（差し替えに付いていく）。
+// Add Machine・Update HC でここに置き、差し替える（バージョンは App が決める）。
+// 実ファイルは App の持ち物なので触らず、作り直しで消えない置き場（~/.local/state/andon/herdr-core/herdr-core）へ写す。
+// 無いか symlink なら（作り直したあと）、写しと image の種（aqua）の --version を比べ、写しが新しいときだけ写しへ、
+// そうでなければ種へ繋ぐ。写しは消さない（ADR-0082 決めたこと 14〜16）。
+// hc は無いときだけ herdr-core への相対 symlink にする（差し替えに付いていく）。
 // ~/.local/bin は PATH で aqua より先なので、dispatcher を起動する hc も、それが起動する core も同じ herdr-core になる。
 func linkHerdrCore(e Env) error {
 	bin := filepath.Join(e.Home, ".local", "bin")
 	core := filepath.Join(bin, "herdr-core")
+	recoverHerdrCore(e, core)
 	if st, err := os.Lstat(core); err != nil || st.Mode()&fs.ModeSymlink != 0 {
 		aqua, ok := e.has("aqua")
 		if !ok {
@@ -724,14 +729,155 @@ func linkHerdrCore(e Env) error {
 		if seed == "" || seed == core {
 			return nil
 		}
-		if err := e.symlink(seed, core); err != nil {
+		target, line := chooseHerdrCore(e.Home, seed)
+		prev, _ := os.Readlink(core)
+		if prev != "" && prev != target {
+			line += "。動いている herdr-core は、次に起動し直すまで前のバージョン（" + prev + "）のまま"
+		}
+		e.logf("%s", line)
+		if err := replaceHerdrCoreLink(e, core, target); err != nil {
 			return err
+		}
+	} else if st.Mode().IsRegular() {
+		// 写せなくても boot は止めない（dispatcher の見回りが次に写し直す）。理由を 1 行出す
+		if v, err := dispatcher.KeepHerdrCore(e.Home); err != nil {
+			e.logf("herdr-core を写せない: %v", err)
+		} else if v != "" {
+			e.logf("herdr-core: App が置いた %s を %s へ写した", v, dispatcher.HerdrCoreCopy(e.Home))
 		}
 	}
 	if _, err := os.Stat(filepath.Join(bin, "hc")); err != nil {
 		return e.symlink("herdr-core", filepath.Join(bin, "hc"))
 	}
 	return nil
+}
+
+// recoverHerdrCore は、前の boot が繋ぎ直す途中で落ちて残した名前（.herdr-core.old.<pid>・.herdr-core.new.<pid>）を片付ける。
+// 退けた名前に実ファイルが残っていれば、App がその間に置いたもの。core が無ければ上書きしない link(2) で元へ戻し、
+// core が在れば写しの置き場へ写してから消す（写しが種より新しければ、このあと写しへ繋ぐ）。写せなければ消さずに残す。
+// symlink の残りは消す。
+func recoverHerdrCore(e Env, core string) {
+	olds, _ := filepath.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.old.*"))
+	news, _ := filepath.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.new.*"))
+	left := append(olds, news...)
+	for _, p := range left {
+		st, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		if !st.Mode().IsRegular() {
+			if st.Mode()&fs.ModeSymlink != 0 {
+				os.Remove(p) //nolint:errcheck // 前の回の symlink の残り。消せなくても次の回が消す
+			}
+			continue
+		}
+		if err := os.Link(p, core); err == nil {
+			os.Remove(p) //nolint:errcheck // 元へ戻した。退けた名前は要らない
+			e.logf("herdr-core: 前の boot が退けたまま落ちた %s を %s へ戻した", p, core)
+			continue
+		}
+		if _, err := dispatcher.KeepHerdrCoreFrom(e.Home, p); err != nil {
+			e.logf("herdr-core: 前の boot が退けたまま落ちた %s を写せないので残す: %v", p, err)
+			continue
+		}
+		os.Remove(p) //nolint:errcheck // 写しの置き場へ写した
+		e.logf("herdr-core: 前の boot が退けたまま落ちた %s を写しの置き場へ写した", p)
+	}
+}
+
+// herdrCoreStep は検査が差し替えを打つ口。"chosen" は繋ぐ先を決めて置き換えに入る直前、"moved" は前のものを退けた直後。
+var herdrCoreStep = func(string) {}
+
+// replaceHerdrCoreLink は core を target への symlink に置き換える。Lstat で symlink か無いと見てから置き換えるまでに、
+// App の Update HC が実ファイルを置くことがある。確かめ直しでは間が残るので、前のものを自分の名前へ rename で退けて持ち、
+// 持ったものが symlink（か無い）なときだけ、新しい symlink を link(2) で置く（置き場に何か在れば EEXIST で断られ、上書きしない）。
+// 退けたものが実ファイルなら、link(2) で元の名前へ戻して繋がない（その間に App がまた置いていれば、そちらを残す）。
+func replaceHerdrCoreLink(e Env, core, target string) error {
+	if cur, err := os.Readlink(core); err == nil && cur == target {
+		return nil
+	}
+	herdrCoreStep("chosen")
+	dir := filepath.Dir(core)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	pid := strconv.Itoa(os.Getpid())
+	old := filepath.Join(dir, ".herdr-core.old."+pid)
+	os.Remove(old) //nolint:errcheck // 前に落ちた回の残り。無ければ何もしない
+	moved := false
+	if err := os.Rename(core, old); err == nil {
+		moved = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	herdrCoreStep("moved")
+	if moved {
+		st, err := os.Lstat(old)
+		if err != nil {
+			return err
+		}
+		if st.Mode()&fs.ModeSymlink == 0 {
+			// 退ける前に App が置いたもの。元へ戻し、繋がない
+			if st.IsDir() {
+				err = os.Rename(old, core)
+			} else if err = os.Link(old, core); err == nil || errors.Is(err, fs.ErrExist) {
+				err = os.Remove(old)
+			}
+			if err != nil {
+				return fmt.Errorf("退けた %s を戻せない（%s に在る）: %w", core, old, err)
+			}
+			e.logf("herdr-core: 繋ぎ直す間に App が %s を置いたので、繋がずに残す", core)
+			return nil
+		}
+	}
+	tmp := filepath.Join(dir, ".herdr-core.new."+pid)
+	os.Remove(tmp) //nolint:errcheck // 前に落ちた回の残り
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	defer os.Remove(tmp) //nolint:errcheck // 置いたあとの片付け
+	if err := os.Link(tmp, core); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			if moved {
+				os.Remove(old) //nolint:errcheck // 前の symlink は要らない
+			}
+			e.logf("herdr-core: 繋ぎ直す間に App が %s を置いたので、繋がずに残す", core)
+			return nil
+		}
+		if moved && os.Link(old, core) == nil {
+			os.Remove(old) //nolint:errcheck // 置けなかったので前の symlink を戻した（上書きしない link(2)）。戻せなくても次の boot が繋ぐ
+		}
+		return err
+	}
+	if moved {
+		os.Remove(old) //nolint:errcheck // 前の symlink の片付け
+	}
+	e.logf("リンク: %s → %s", core, target)
+	return nil
+}
+
+// chooseHerdrCore は写しと種のうち繋ぐ先と、どちらへ繋いだかと 2 つのバージョンの 1 行を返す。
+// 写しが無い・--version が通らない・出力が読めないとき（種も同じ）は種。写しは種より新しいときだけ。
+func chooseHerdrCore(home, seed string) (string, string) {
+	cp := dispatcher.HerdrCoreCopy(home)
+	sv, sok := dispatcher.HerdrCoreVersion(seed)
+	seedStr := "読めない"
+	if sok {
+		seedStr = dispatcher.VersionString(sv)
+	}
+	copyStr := "無い"
+	cv, cok := [3]int{}, false
+	if st, err := os.Stat(cp); err == nil && st.Mode().IsRegular() {
+		cv, cok = dispatcher.HerdrCoreVersion(cp)
+		copyStr = "読めない"
+		if cok {
+			copyStr = dispatcher.VersionString(cv)
+		}
+	}
+	if sok && cok && dispatcher.HerdrCoreNewer(cv, sv) {
+		return cp, fmt.Sprintf("herdr-core: 写し %s が種 %s より新しいので写しへ繋ぐ", copyStr, seedStr)
+	}
+	return seed, fmt.Sprintf("herdr-core: 写し %s・種 %s なので種へ繋ぐ", copyStr, seedStr)
 }
 
 func versionLess(a, b string) bool {

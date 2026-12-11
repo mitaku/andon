@@ -108,7 +108,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 	defer unlock()
-	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once}
+	userHome, _ := os.UserHomeDir()
+	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome}
 	for {
 		unpass, err := flock.Lock(PassLock())
 		if err != nil {
@@ -143,6 +144,7 @@ type Dispatcher struct {
 	Andon string
 	Log   io.Writer
 	Now   func() time.Time
+	Home  string // App が置いた herdr-core を写す HOME（herdrcore.go）。空なら写さない（検査の Dispatcher）
 
 	unwaited      map[string]string
 	skip          map[string]string
@@ -152,6 +154,7 @@ type Dispatcher struct {
 	versionAt     map[string]time.Time // kanban ごとに、前のタグからの変更を最後に数えた時刻（version.go。プロセスの中だけ）
 	versionLogged map[string]string    // kanban|repo ごとに、数えられなかった理由の最後の1行（version.go）
 	Once          bool
+	herdrLogged   string // herdr-core を写せなかった理由の最後の1行（herdrcore.go）
 	idleSeen      map[string]bool
 	idleLogged    map[string]string
 	OtelPrune     func(project string, now time.Time, limits func() otel.Limits) (ran bool, removed int, err error)
@@ -235,6 +238,8 @@ func (l *project) location() *time.Location {
 }
 
 func (c *Dispatcher) Pass(only string) bool {
+	// 巡の頭で、App が置いた herdr-core を作り直しで消えない置き場へ写す（dispatcher.md §2.17）。失敗はログに 1 行で、巡は止めない
+	c.herdrCore()
 	cfgs, _ := filepath.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
 	sort.Strings(cfgs)
 	busy := false
