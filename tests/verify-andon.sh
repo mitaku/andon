@@ -1818,6 +1818,12 @@ if [ "$selfcheck" = true ]; then
     && grep -qF 'skip verify-andon: 5・6 と 8 の自分の確かめ（tests/run --changed が ANDON_VERIFY_NOSELF=1 を渡した' <<<"$out" \
     && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" && ! grep -q '^ok   verify-andon: 7 の場面' <<<"$out" \
     || die "ANDON_VERIFY_NOSELF=1 の回が、地図の目次だけの変更で 5・6 を回さずに終わらない（rc $rc）: $out"
+  # 8 の自分の確かめは 7 の全部の場面のあとにしか届かず、写しの回で打つと重いので、止める行を字面で見る: 8 の中で --only の分岐を閉じた直後に
+  #   1つだけ在り、最初の自分の確かめ（照らす条件の表の写し）より前にある
+  n8=$(awk '/^# 8\. /{ s = 1 } s && /^  if \[ -n "\$only" \]; then$/{ o = 1 } o && /^  fi$/{ f = NR; o = 0 } s && $0 == "  if [ \"$noself\" = true ]; then finish; fi" { g[++k] = NR } s && /^  # 自分の確かめ: 照らす条件の表の写し/ && !c { c = NR } END { print f + 0, (k == 1 ? g[1] : -k), c + 0 }' "$0")
+  read -r n8f n8g n8c <<<"$n8"
+  [ "$n8f" -gt 0 ] && [ "$n8g" -gt "$n8f" ] && [ "$n8g" -lt "$n8c" ] && [ "$(sed -n "$((n8f + 1)),$((n8g - 1))p" "$0" | grep -cvE '^[[:space:]]*(#|$)')" = 0 ] \
+    || die "8 で ANDON_VERIFY_NOSELF=1 の回に自分の確かめを止める行が、--only の分岐の直後で自分の確かめより前に1つだけ無い（--only の分岐の終わり・止める行・最初の自分の確かめの行: $n8）"
   # 裏で回した写しの回を待ち、積んだ順に確かめる
   rc=0; wait "$s6pid" || rc=$?
   s6pid=
