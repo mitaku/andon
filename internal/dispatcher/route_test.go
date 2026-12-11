@@ -399,6 +399,13 @@ func TestLineGateNoAgent(t *testing.T) {
 	}
 }
 
+func TestLineGateRulesetUnread(t *testing.T) {
+	d := contract.GateDetail{Decision: "needs_human", Reasons: []string{"仕組みが働く repo かを 10 回続けて読めない: x"}, Record: "/r.json", RulesetUnread: true}
+	if got := line(Notification{Issue: "D-0001", Kind: "gate", Detail: d}); got != "D-0001 gate: needs_human（仕組みが働く repo かを 10 回続けて読めない: x） 記録 /r.json。仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが止まっている" {
+		t.Fatalf("回し直しが止まっていることを書かない: %q", got)
+	}
+}
+
 // 記録の無い gate（behind）は「記録」を描かない。記録のある gate の文は変えない（TestLineGateUnsent・TestLineGateNoAgent）。
 func TestLineGateNoRecord(t *testing.T) {
 	d := contract.GateDetail{Decision: "behind", Reasons: []string{"前の課題 D-0000 の PR がまだ main に入っていない"}}
@@ -443,5 +450,119 @@ func TestMergeDeliversUnsentFix(t *testing.T) {
 		if c.log != "" && !strings.Contains(log.String(), c.log) {
 			t.Errorf("%s: merge のログの行を写さない: %s", c.name, log.String())
 		}
+	}
+}
+
+// TestPushKeepsRulesetUnread は、ruleset を続けて読めない知らせ（ruleset_unread）と、同じ課題のほかの通知 gate（approve のまま
+// 10 分など）が、待ちの上でどちらの順に積んでも置き換え合わないことを見る（どちらも 1 回しか積まないので、消えると出し直されない）。
+// 同じ種類どうしは今までどおり新しい 1 件に置き換わる。
+func TestPushKeepsRulesetUnread(t *testing.T) {
+	stuck := Notification{At: "2026-12-12T00:00:00Z", Project: "demo", Issue: "D-0001", Kind: "gate",
+		Detail: contract.GateDetail{Decision: "approve", Reasons: []string{MainFailingReason}, Record: "/r.json"}}
+	unread := Notification{At: "2026-12-12T00:01:00Z", Project: "demo", Issue: "D-0001", Kind: "gate",
+		Detail: contract.GateDetail{Decision: "approve", Reasons: []string{"仕組みが働く repo かを 10 回続けて読めない: x"}, Record: "/r.json", RulesetUnread: true}}
+	for _, order := range [][]Notification{{stuck, unread}, {unread, stuck}} {
+		var s State
+		s.Push(order[0])
+		s.Push(order[1])
+		if len(s.Pending) != 2 {
+			t.Fatalf("同じ課題の通知 gate の 2 つが置き換え合った: %+v", s.Pending)
+		}
+		s.Push(order[1])
+		s.Push(order[0])
+		if len(s.Pending) != 2 {
+			t.Fatalf("同じ種類の通知 gate が新しい 1 件に置き換わらない: %+v", s.Pending)
+		}
+	}
+}
+
+// TestRulesetUnreadNotifiesOnce は、merge の記録で回し直しの守りが RulesUnreadTries 回続けて読めなかった課題（approve でも
+// needs_human でも）を、dispatcher が通知 gate（ruleset_unread）として続きごとに 1 回だけ届けることを見る。届けた印は控えに
+// 保存され、保存の前に落ちた（控えを読み直すと印が無い）なら次の巡で積み直し、保存したあとは積まない。続きが替われば
+// （新しい続き・読めて消えた）もう 1 回届ける。上限の前・決まった・review にいない課題・前のバージョンの記録は届けない。
+func TestRulesetUnreadNotifiesOnce(t *testing.T) {
+	p := routeProject(t)
+	p.tasks = append(p.tasks, ledger.Issue{"id": "D-0004", "status": "done", "profile": "claude", "repo": "github.com/example/app"})
+	head := "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08"
+	since := "2026-12-12T00:00:00Z"
+	writeMerge := func(rec map[string]contract.Merging) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(MergePath("demo")), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := contract.WriteState(MergePath("demo"), rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"D-0001", "D-0003"} {
+		g := filepath.Join(p.l.Library(id), "gate", head+".json")
+		os.MkdirAll(filepath.Dir(g), 0o755)
+		os.WriteFile(g, []byte(`{"decision":"x","reasons":["レベル C"]}`), 0o644)
+	}
+	unread := func(decision string, n int, since string) contract.Merging {
+		return contract.Merging{Row: 3, Sha: head, Decision: decision, RulesUnread: n, RulesUnreadSince: since, RulesUnreadWhy: "ruleset が読めない: HTTP 403"}
+	}
+	now, _ := time.Parse(time.RFC3339, "2026-12-12T00:10:00Z")
+	rec := map[string]contract.Merging{
+		"D-0001": unread("approve", RulesUnreadTries-1, since),
+		"D-0003": unread("needs_human", RulesUnreadTries, since),
+		"D-0004": unread("approve", RulesUnreadTries, since),                              // review にいない
+		"D-0002": {Row: 3, Sha: head, Decision: "approve", RulesUnread: RulesUnreadTries}, // 続きの始まりが無い（前の形）
+	}
+	writeMerge(rec)
+	p.rulesetUnread(now)
+	if len(p.st.Pending) != 1 || p.st.Pending[0].Issue != "D-0003" {
+		t.Fatalf("上限に届いた review の課題だけを届けない: %+v", p.st.Pending)
+	}
+	want := contract.GateDetail{Decision: "needs_human", Reasons: []string{RulesUnreadReason("ruleset が読めない: HTTP 403"), "レベル C"},
+		Record: filepath.Join(p.l.Library("D-0003"), "gate", head+".json"), RulesetUnread: true}
+	if d, _ := p.st.Pending[0].Detail.(contract.GateDetail); !reflect.DeepEqual(d, want) || p.st.Pending[0].Kind != "gate" {
+		t.Fatalf("知らせの形が違う:\n got %+v\nwant %+v", p.st.Pending[0], want)
+	}
+	// 保存の前に落ちた: 控えを読み直すと印も待ちも無いので、次の巡で積み直す
+	p.st, _, _ = LoadState("demo")
+	p.st.ensure()
+	p.rulesetUnread(now)
+	if len(p.st.Pending) != 1 {
+		t.Fatalf("保存の前に落ちたあとの巡で積み直さない: %+v", p.st.Pending)
+	}
+	// 保存したあとは、同じ続きで積まない（数が増えても）
+	if err := p.st.Save("demo"); err != nil {
+		t.Fatal(err)
+	}
+	p.st, _, _ = LoadState("demo")
+	p.st.ensure()
+	p.st.Pending = nil
+	rec["D-0003"] = unread("needs_human", RulesUnreadTries+3, since)
+	rec["D-0001"] = unread("approve", RulesUnreadTries+2, since) // dispatcher が 10 を見ないまま進んだ（止まっていた）
+	writeMerge(rec)
+	p.rulesetUnread(now)
+	if len(p.st.Pending) != 1 || p.st.Pending[0].Issue != "D-0001" {
+		t.Fatalf("届けた続きを二度積んだ・新しく上限に届いた課題を積まない: %+v", p.st.Pending)
+	}
+	// 読めて消えたあと、新しい続きが上限に届けば、もう 1 回届ける
+	p.st.Pending = nil
+	delete(rec, "D-0001")
+	rec["D-0003"] = contract.Merging{Row: 3, Sha: head, Decision: "needs_human"}
+	writeMerge(rec)
+	p.rulesetUnread(now)
+	if len(p.st.Pending) != 0 || len(p.st.RulesetUnread) != 0 {
+		t.Fatalf("続きが消えたのに積んだ・印を捨てない: %+v %+v", p.st.Pending, p.st.RulesetUnread)
+	}
+	rec["D-0003"] = unread("needs_human", RulesUnreadTries, "2026-12-12T01:00:00Z")
+	writeMerge(rec)
+	p.rulesetUnread(now)
+	if len(p.st.Pending) != 1 || p.st.Pending[0].Issue != "D-0003" {
+		t.Fatalf("新しい続きで届け直さない: %+v", p.st.Pending)
+	}
+	// 決まった（dispatcher がマージした）・fix の判定は届けない
+	p.st.Pending, p.st.RulesetUnread = nil, map[string]string{}
+	m := unread("approve", RulesUnreadTries, since)
+	m.Merged = head
+	f := unread("fix", RulesUnreadTries, since)
+	writeMerge(map[string]contract.Merging{"D-0001": m, "D-0003": f})
+	p.rulesetUnread(now)
+	if len(p.st.Pending) != 0 {
+		t.Fatalf("決まった・fix の判定で届けた: %+v", p.st.Pending)
 	}
 }

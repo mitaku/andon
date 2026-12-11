@@ -70,7 +70,9 @@ type State struct {
 	Corrections Tries               `json:"corrections,omitempty"`
 	Outcomes    Tries               `json:"outcomes,omitempty"`
 	Stuck       map[string]string   `json:"stuck,omitempty"`
-	Unrecorded  []Notification      `json:"unrecorded,omitempty"`
+	// RulesetUnread は、ruleset を続けて読めない知らせを届けた課題 → その続きの名前（route.go の unreadKey）
+	RulesetUnread map[string]string `json:"ruleset_unread,omitempty"`
+	Unrecorded    []Notification    `json:"unrecorded,omitempty"`
 	// news.replied を書いた数を、何で書いたかごとに（ack だけ。前のバージョンの控えには no-reply が残りうる。ADR-0010 決めたこと 6。ack.go）
 	Replied map[string]int `json:"replied,omitempty"`
 	// dispatcher が andon issue resume を打った課題 → Gone を見た端末と起動した端末（resume.go。ADR-0012 決めたこと 4・13 の 3）
@@ -243,6 +245,11 @@ func eventKey(n Notification) string {
 		k += "\x00" + strconv.Itoa(d.N)
 	case contract.VersionDetail:
 		k += "\x00" + d.Repo
+	case contract.GateDetail:
+		if d.RulesetUnread {
+			// ruleset を続けて読めない知らせは 1 回しか積まないので、同じ課題の gate の通知（approve のまま 10 分など）と置き換え合わない
+			k += "\x00ruleset_unread"
+		}
 	}
 	return k
 }

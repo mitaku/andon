@@ -246,6 +246,66 @@ func (p *project) stuck(now time.Time) {
 	}
 }
 
+// RulesUnreadTries は、回し直しの守り（internal/issue/merge.go の guardLost）が条件表・既定の branch・ruleset を続けて読めない
+// 巡の数の上限（1 分に 1 回聞くので約 10 分）。merge の記録の rules_unread がこれに届いた続きごとに 1 回だけ、Chief of Staff へ
+// 通知 gate（ruleset_unread）を届ける（rulesetUnread）。一時の失敗（5xx・接続の切れ）で知らせない数（ADR-0068 決めたこと 4 の
+// 2026-12-12 の追記）。
+const RulesUnreadTries = 10
+
+// RulesUnreadReason は、続けて読めないときに Chief of Staff へ知らせる理由の 1 行目（why は最後の巡の読めない理由）。
+func RulesUnreadReason(why string) string {
+	return fmt.Sprintf("仕組みが働く repo かを %d 回続けて読めない: %s", RulesUnreadTries, why)
+}
+
+// rulesetUnread は andon issue merge の記録のうち、仕組みが働く repo として決めた approve・needs_human のあと、回し直しの守りが
+// RulesUnreadTries 回続けて読めなかった課題を、通知 gate（今の判定に ruleset_unread）として続きごとに 1 回だけ届ける（配る側が
+// merge の記録を読む。stuck と同じ形）。届けた印は控えの RulesetUnread（課題 → unreadKey）に持ち、待ちの通知と一緒に保存するので、
+// 保存の前に落ちれば次の巡で積み直し、保存したあとは二度積まない。merge の記録で続きが替われば（読めて消えた・新しい続き・
+// head が動いた）印を捨てる。review にいない課題は見ない。
+func (p *project) rulesetUnread(now time.Time) {
+	rec := map[string]contract.Merging{}
+	if b, err := os.ReadFile(MergePath(p.l.Slug)); err == nil {
+		if err := json.Unmarshal(b, &rec); err != nil {
+			p.logf("andon issue merge の記録が読めない（ruleset を続けて読めないかを見ない）: %v", err)
+			return
+		}
+	}
+	for id, key := range p.st.RulesetUnread {
+		if unreadKey(rec[id]) != key {
+			delete(p.st.RulesetUnread, id)
+		}
+	}
+	for id, w := range rec {
+		key := unreadKey(w)
+		if key == "" || p.st.RulesetUnread[id] == key || p.status(id) != "review" {
+			continue
+		}
+		p.logf("%s の仕組みが働く repo かを %d 回続けて読めない（%s から）。ruleset を戻したときの回し直しが止まっているので Chief of Staff に知らせる",
+			id, w.RulesUnread, w.RulesUnreadSince)
+		record := filepath.Join(p.l.Library(id), "gate", w.Sha+".json")
+		var g struct {
+			Reasons []string `json:"reasons"`
+		}
+		if b, err := os.ReadFile(record); err == nil {
+			json.Unmarshal(b, &g) //nolint:errcheck // 記録が読めなければ判定の理由を足さずに知らせる
+		}
+		p.st.Push(Notification{At: now.UTC().Format("2006-01-02T15:04:05Z"), Project: p.l.Slug, Issue: id, Kind: "gate",
+			Detail: contract.GateDetail{Decision: w.Decision, Reasons: append([]string{RulesUnreadReason(w.RulesUnreadWhy)}, g.Reasons...),
+				Record: record, RulesetUnread: true}})
+		p.st.RulesetUnread[id] = key
+	}
+}
+
+// unreadKey は、merge の記録 w が知らせる続き（RulesUnreadTries に届いた、approve・needs_human のまま決まっていない判定の、
+// 読めない続き）なら、その続きの名前（判定した head と続きの最初の巡の時刻）を返す。知らせる続きでなければ空（純粋関数）。
+func unreadKey(w contract.Merging) string {
+	if w.RulesUnread < RulesUnreadTries || w.RulesUnreadSince == "" || w.Merged != "" || !contract.IsSHA(w.Sha) ||
+		(w.Decision != "approve" && w.Decision != "needs_human") {
+		return ""
+	}
+	return w.Sha + " " + w.RulesUnreadSince
+}
+
 // stuckKey は控えの Stuck に書く、届けた approve の止まりの鍵（approved と head の組）。前のバージョンは approved だけを書いたので、
 // 読むときはどちらとも比べる（前のバージョンで届けた止まりを、バージョンを上げたあとに届け直さない）。
 func stuckKey(w contract.Merging) string {

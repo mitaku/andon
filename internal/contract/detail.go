@@ -58,6 +58,9 @@ type GateDetail struct {
 	Reasons  []string `json:"reasons"`
 	Record   string   `json:"record,omitempty"`
 	Unsent   string   `json:"unsent,omitempty"`
+	// RulesetUnread は、approve・needs_human のあと、仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが
+	// 止まっている（internal/issue/merge.go の guardLost）。真なら needs_human でも Chief of Staff に届ける
+	RulesetUnread bool `json:"ruleset_unread,omitempty"`
 }
 
 // MergedDetail は merged（マージした・オーナーがマージした）。
