@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"andon/internal/contract"
 	"andon/internal/delegate"
@@ -324,7 +325,7 @@ esac
 			w := contract.Merging{Decision: "approve", Sha: sha}
 			rep := &contract.Report{PR: "https://github.com/example/app/pull/7"}
 			var res contract.Merge
-			got := cx.guardLost(&w, rep, &res, true)
+			got := cx.guardLost(&w, rep, &res, true, time.Now())
 			b, _ := os.ReadFile(filepath.Join(dir, "calls"))
 			calls, log := string(b), strings.Join(res.Log, "\n")
 			if got != c.lost {

@@ -348,11 +348,12 @@ func (p *project) pass() (bool, error) {
 			p.humanMerge(t, rep) // オーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
 		}
 	}
-	p.impacts()         // マージのあとの影響（dispatcher.md §2.5）
-	p.corrections()     // オーナーの手直し（dispatcher.md §2.6・contract.md §14）
-	p.outcomes()        // 結果の記録（dispatcher.md §2.12・contract.md §19）
-	p.stuck(time.Now()) // 記録だけにした approve のまま止まった（dispatcher.md §3.2）
-	p.otelPrune()       // ハーネスの生の記録の寿命の片付け（1 日に 1 回。dispatcher.md §2.14）
+	p.impacts()                 // マージのあとの影響（dispatcher.md §2.5）
+	p.corrections()             // オーナーの手直し（dispatcher.md §2.6・contract.md §14）
+	p.outcomes()                // 結果の記録（dispatcher.md §2.12・contract.md §19）
+	p.stuck(time.Now())         // 記録だけにした approve のまま止まった（dispatcher.md §3.2）
+	p.rulesetUnread(time.Now()) // ruleset を続けて読めず、回し直しの守りが止まっている（dispatcher.md §5）
+	p.otelPrune()               // ハーネスの生の記録の寿命の片付け（1 日に 1 回。dispatcher.md §2.14）
 	if !p.first && !p.away {
 		p.unwaited(cos) // 経路③は待ち役。dispatcher は打たず、待ち役がいなければログに1行（dispatcher.md §3・§4）
 	}

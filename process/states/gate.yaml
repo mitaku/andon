@@ -1,6 +1,6 @@
 name: gate
 title: gate とマージ
-source: dispatcher.md §5（P6a）・§3.2・contract.md §7・ADR-0010 決めたこと 1・ADR-0017 決めたこと 4 の (5)・5・6。andon issue merge の記録（<slug>.merge.json。書き手は merge だけ）の 1 件（課題ごと。review に入った log.jsonl の行を Row に持つ）が Decision・Merged・Wait・Approved で状態を持つ（Retries は base が動いたか必須の check で断られたマージを打ち直した回数。Polled は approve・needs_human・behind を決めたあと PR の head を最後に聞いた時刻。RulesUnread は仕組みが働く repo として決めた approve・needs_human のあと、回し直しの守りが既定の branch か ruleset を続けて読めなかった巡の数で、読めたら 0 に戻し、10 回目に通知 `gate`〈ruleset_unread〉を 1 回だけ Chief of Staff へ届ける。ADR-0068 決めたこと 4 の 2026-12-06 と 2026-12-12 の追記）。dispatcher は review の課題ごとに merge を打ち、返った通知を積むだけ。gh の上限の待ちは kanban ごとなので dispatcher の控えに残す
+source: dispatcher.md §5（P6a）・§3.2・contract.md §7・ADR-0010 決めたこと 1・ADR-0017 決めたこと 4 の (5)・5・6。andon issue merge の記録（<slug>.merge.json。書き手は merge だけ）の 1 件（課題ごと。review に入った log.jsonl の行を Row に持つ）が Decision・Merged・Wait・Approved で状態を持つ（Retries は base が動いたか必須の check で断られたマージを打ち直した回数。Polled は approve・needs_human・behind を決めたあと PR の head を最後に聞いた時刻。RulesUnread・RulesUnreadSince・RulesUnreadWhy は状態 ruleset-unread の数と続きの最初の時刻と最後の理由）。dispatcher は review の課題ごとに merge を打ち、返った通知を積むだけ。gh の上限の待ちは kanban ごとなので dispatcher の控えに残す
 states:
   - id: waiting
     title: 待つ（review に入った行ごと。gate を回す。Row が今の行で Decision が空）
@@ -17,6 +17,9 @@ states:
   - id: stuck
     title: approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved と head では二度届けない。列で順を待つ間と、dispatcher の取り込みのあと取り込んだ head の検査を待つ間は届けない。ADR-0068 決めたこと 7・9）
     record: dispatcher:Stuck
+  - id: ruleset-unread
+    title: approve か needs_human を仕組みが働く repo として決めたあと、回し直しの守りが条件表・既定の branch・ruleset を続けて読めない（merge が数と続きの最初の時刻と最後の理由を記録に書き、読めたら消す。gh の上限の巡は数えない。数が 10 に届いた続きごとに、dispatcher が通知 `gate`〈ruleset_unread〉を 1 回だけ届け、届けた印を控えの RulesetUnread に持つ。判定は前のまま。ADR-0068 決めたこと 4 の 2026-12-12 の追記）
+    record: [merge:RulesUnread, merge:RulesUnreadSince, merge:RulesUnreadWhy, dispatcher:RulesetUnread]
   - id: update-wait
     title: approve だが、仕組みが働く repo で PR が既定の branch より遅れていて、gh pr merge を打たずに列で取り込みを待つ（Decision は approve、Approved は残す。merge の出力の state は queued。ADR-0068 決めたこと 9）
   - id: held
@@ -35,7 +38,7 @@ states:
     record: merge:Merged
   - id: finished
     title: 片付けた
-positions: [merge:Sha, merge:Decision, merge:Retries, merge:Polled, merge:RulesUnread]
+positions: [merge:Sha, merge:Decision, merge:Retries, merge:Polled]
 transitions:
   - { from: "[*]", to: waiting, on: "review に入った", by: machine }
   - { from: waiting, to: "[*]", on: "PR を出さない課題だった（report.json に pr が無く、課題が報告の課題〈deliverable: report を書いた時点の Chief of Staff が書いた〉か、commit が既定の branch に入っている。gate を回さず fix も送らない。返ったことは collect が通知 report で届ける）", by: machine, command: andon issue merge }
@@ -58,6 +61,10 @@ transitions:
   - { from: update-wait, to: waiting, on: "取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ）", by: machine, command: andon issue merge }
   - { from: approved, to: needs-human, on: "gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5）", by: machine, command: andon issue merge, once: true }
   - { from: approved, to: stuck, on: "10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）", by: machine, once: true }
+  - { from: held, to: ruleset-unread, on: "回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）", by: machine, once: true }
+  - { from: needs-human, to: ruleset-unread, on: "回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）", by: machine, once: true }
+  - { from: update-wait, to: ruleset-unread, on: "回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）", by: machine, once: true }
+  - { from: ruleset-unread, to: "[*]", on: "読めた巡（merge が数えを消し、dispatcher は RulesetUnread の印を捨てる。判定は前のまま）か、PR の head が動いた・ruleset が戻って回し直した（記録が作り直されて消える）", by: machine, command: andon issue merge }
   - { from: stuck, to: "[*]", on: "merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）", by: machine, command: andon issue merge }
   - { from: approved, to: "[*]", on: "gh pr merge の前か、打ち直しを待つ間にオーナーがマージしていた（オーナーのマージの見張りへ）", by: machine }
   - { from: merged, to: finished, on: "マージして片付ける（finish は merge の中で打つ。マージの巡で閉じられなかった前の head の gate の問いは、finish が数える前に閉じ直す。§7.2 #5）", by: machine, command: andon issue merge, once: true }

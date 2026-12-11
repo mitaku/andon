@@ -820,6 +820,9 @@ func (s *State) ensure() {
 	if s.Stuck == nil {
 		s.Stuck = map[string]string{}
 	}
+	if s.RulesetUnread == nil {
+		s.RulesetUnread = map[string]string{}
+	}
 	if s.Resumed == nil {
 		s.Resumed = map[string]Resumed{}
 	}

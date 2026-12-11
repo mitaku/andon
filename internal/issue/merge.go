@@ -144,7 +144,7 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			c.closeStaleGateQuestions(w.Sha, res)
 		}
 		due := pollDue(w.Polled, now) // headMoved が聞けば Polled を今にするので、先に読む
-		if !c.headMoved(&w, rep, res, now) && !c.guardLost(&w, rep, res, due) {
+		if !c.headMoved(&w, rep, res, now) && !c.guardLost(&w, rep, res, due, now) {
 			// 前の PR 待ちのあと前の課題が done になったら、同じ head でも 1 回だけ gate を回し直す（ADR-0067 決めたこと 12・14）。
 			// gate が、前の課題が main に入っていれば載せ替えを頼む直しを、マージされずに終わっていれば理由を替えた behind を決める
 			if w.Decision != "behind" || !prevDone || w.Prev != "" {
@@ -470,16 +470,15 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 // あとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて
 // true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。gate が古い base を今の守りで見る）。
 // GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけ。既定の branch か ruleset が読めない（権限・404・形が違う）巡は、
-// 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。続けて読めない巡（条件表が読めない巡も）を w.RulesUnread に
-// 数え、rulesUnreadTries 回目に 1 回だけ通知 gate（ruleset_unread）を積む（読めたら 0 に戻す。rulesUnread）。gh の上限のとき
+// 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。続けて読めない巡（条件表が読めない巡も）を merge の記録に
+// 数える（rulesUnread。読めたら消す）。知らせるのは記録を読む dispatcher（internal/dispatcher の rulesetUnread）。gh の上限のとき
 // （同じ巡の headMoved が上限に当たったときも）と、PR が open でない（マージされた・閉じた）ときも回し直さず、上限の巡は数えない。
-func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool) bool {
+func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool, now time.Time) bool {
 	if !due || (w.Decision != "approve" && w.Decision != "needs_human") || w.Merged != "" || !contract.IsSHA(w.Sha) {
 		return false
 	}
 	if res.State == "rate-limited" {
-		// 同じ巡で PR の head を聞いて gh の上限に当たった（headMoved）。dispatcher はこの巡の通知を積まないので、GitHub に聞かず、
-		// 読めない巡にも数えない（数えると、上限の巡に積んだ知らせが捨てられ、二度と出ない）
+		// 同じ巡で PR の head を聞いて gh の上限に当たった（headMoved）。上限の間は GitHub に聞かず、読めない巡にも数えない
 		return false
 	}
 	b, err := os.ReadFile(filepath.Join(c.l.Library(c.id), "gate", w.Sha+".json"))
@@ -494,7 +493,7 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 	}
 	table, _, err := gate.LoadTable(pkgHome(), delegate.Workspace())
 	if err != nil {
-		c.rulesUnread(w, &g, res, "条件表が読めない: "+firstLine(err.Error()))
+		c.rulesUnread(w, res, "条件表が読めない: "+firstLine(err.Error()), now)
 		return false
 	}
 	rs, err := gate.RepoReserve(owner+"/"+name, table.Repos[repo].Merge)
@@ -504,10 +503,10 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 		return false
 	}
 	if !rs.Read {
-		c.rulesUnread(w, &g, res, rs.Why)
+		c.rulesUnread(w, res, rs.Why, now)
 		return false
 	}
-	w.RulesUnread = 0
+	w.RulesUnread, w.RulesUnreadSince, w.RulesUnreadWhy = 0, "", ""
 	if !RulesetLost(rs) {
 		return false
 	}
@@ -532,27 +531,16 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 }
 
 // rulesUnread は、仕組みが働く repo かを確かめられない巡（条件表・既定の branch・ruleset が読めない。gh の上限を除く）を
-// w.RulesUnread に数え、rulesUnreadTries 回目に 1 回だけ通知 gate（ruleset_unread）を積む（読めない間は回し直しの守りが止まって
-// いるので、黙って続けない）。そのあとも 1 分に 1 回聞き直し、読めたら呼び手が数え直す。
-func (c *ctx) rulesUnread(w *contract.Merging, g *gate.Record, res *contract.Merge, why string) {
-	w.RulesUnread++
-	res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（%s。働かない repo に変わったと読まず、次に聞く巡で聞き直す。続けて %d 回目）", c.id, why, w.RulesUnread))
-	if w.RulesUnread != rulesUnreadTries {
-		return
+// merge の記録に数える（続きの最初の巡の時刻と、最後の巡の理由も）。通知は積まない。記録を読む dispatcher が、数が
+// dispatcher.RulesUnreadTries に届いた続きごとに 1 回だけ Chief of Staff へ届け、届けた印を自分の控えに持つ（merge が記録を
+// 書いたあと dispatcher が通知を受け取る前に落ちても、次の巡で届く）。
+func (c *ctx) rulesUnread(w *contract.Merging, res *contract.Merge, why string, now time.Time) {
+	if w.RulesUnread == 0 || w.RulesUnreadSince == "" {
+		w.RulesUnread, w.RulesUnreadSince = 0, now.UTC().Format("2006-01-02T15:04:05Z")
 	}
-	record := filepath.Join(c.l.Library(c.id), "gate", w.Sha+".json")
-	res.Notify = append(res.Notify, contract.Notice{Kind: "gate", Detail: contract.GateDetail{Decision: w.Decision,
-		Reasons: append([]string{RulesUnreadReason(why)}, g.Reasons...), Record: record, RulesetUnread: true}})
-}
-
-// rulesUnreadTries は、回し直しの守り（guardLost）が既定の branch か ruleset を続けて読めない巡の数の上限（1 分に 1 回聞くので約 10 分）。
-// この回数目に 1 回だけ Chief of Staff へ通知 gate（ruleset_unread）を届ける。一時の失敗（5xx・接続の切れ）で知らせないよう、
-// 読めたら数え直す（ADR-0068 決めたこと 4 の 2026-12-12 の追記）。
-const rulesUnreadTries = 10
-
-// RulesUnreadReason は、続けて読めないときに Chief of Staff へ知らせる理由の 1 行目。
-func RulesUnreadReason(why string) string {
-	return fmt.Sprintf("仕組みが働く repo かを %d 回続けて読めない: %s", rulesUnreadTries, why)
+	w.RulesUnread++
+	w.RulesUnreadWhy = why
+	res.Log = append(res.Log, fmt.Sprintf("%s の仕組みが働く repo かを確かめられない（%s。働かない repo に変わったと読まず、次に聞く巡で聞き直す。続けて %d 回目）", c.id, why, w.RulesUnread))
 }
 
 // RulesetLost は、GitHub から読んだ結果 rs から、repo が仕組みの働かない repo に変わったと読むか（純粋関数。guardLost）。
