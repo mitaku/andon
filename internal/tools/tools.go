@@ -28,7 +28,7 @@ const EnvKey = "MISE_SYSTEM_CONFIG_FILE"
 // Limit は mise install を待つ上限（決めたこと 7）。過ぎても mise install は止めない。検査が短くする。
 var Limit = 60 * time.Second
 
-// ErrRateLimited は、mise install が GitHub などの上限（rate limit）で落ちたこと。出力を読んで上限かを決めるのは、
+// ErrRateLimited は、mise install が GitHub などの上限（rate limit）で落ちたこと。失敗の行を読んで上限かを決めるのは、
 // mise install を打った Install の 1 か所だけで、呼び手は errors.Is で見分ける（gate は gh の上限と同じ待ちにする）。
 var ErrRateLimited = errors.New("mise install が上限（rate limit）で落ちた")
 
@@ -100,7 +100,10 @@ func Install(root string) (installed bool, err error) {
 	case werr := <-done:
 		b, _ := os.ReadFile(out.Name())
 		if werr != nil {
-			return false, &installError{err: werr, line: errorLine(b), limited: bytes.Contains(bytes.ToLower(b), []byte("rate limit"))}
+			// 上限かは失敗の行（最初の ERROR の行。無ければ最後の行）だけで決める。前の行の警告や組み立ての出力にだけ上限の語がある
+			// 失敗は、本当の原因が別にあるので上限と読まない
+			line := errorLine(b)
+			return false, &installError{err: werr, line: line, limited: strings.Contains(strings.ToLower(line), "rate limit")}
 		}
 		return !bytes.Contains(b, []byte(allInstalled)), nil
 	case <-timer.C:

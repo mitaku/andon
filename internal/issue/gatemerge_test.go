@@ -1005,7 +1005,11 @@ func TestGateToolInstallRateLimit(t *testing.T) {
 		limited   bool
 	}{
 		{"mise install が上限で落ちる", "mise ERROR failed to install aqua:example/tool: GitHub API rate limit exceeded for 203.0.113.1", true},
-		{"上限が ERROR の行の前の行に出る", "mise WARN GitHub API rate limit exceeded, retrying\nmise ERROR failed to install aqua:example/tool", true},
+		// 上限で見分けるのは失敗の行（ERROR の行）だけ。前の行の警告や組み立ての出力にだけ上限の語がある失敗は、本当の原因が別にあるので
+		// 上限の待ちにせず問いにする（待ち続けて原因の行がオーナーに届かないことを避ける）
+		{"上限の語が ERROR の行の前の警告にだけ出る", "mise WARN GitHub API rate limit exceeded, retrying\nmise ERROR failed to install aqua:example/tool: no such version", false},
+		{"上限の語が組み立ての出力にだけ出る", "building with rate limiter enabled\nmise ERROR failed to install go:example/tool: exit status 2", false},
+		{"ERROR の行が無く最後の行が上限を言う", "mise downloading\nGitHub API rate limit exceeded", true},
 		{"大文字の secondary の上限", "mise ERROR You have exceeded a secondary Rate Limit", true},
 		{"mise install が上限でなく落ちる", "mise ERROR failed to install aqua:example/tool: no such version", false},
 	} {
