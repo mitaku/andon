@@ -10,6 +10,13 @@
   - 見るファイル: `internal/measure/measure.go`、`internal/trace/trace.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
   - 照らす条件 1: `internal/measure/measure.go` の `readIssue`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に読めない（symbolic link）と出す
   - 照らす条件 2: `internal/trace/trace.go` の `readIssue`。根の課題の `issue.yaml` が symlink なら、中身を読まずに読めない課題として終了コード 1 で終わる
+- `ms-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の課題は、`andon metrics show --json` が数えず、飛ばした記録に「issue.yaml が YAML でない」と出し、32 段より深い `questions.yaml` は「questions.yaml を読めない」と出す。`andon issue trace --json` は、深い `issue.yaml` の課題を読めない課題として終了コード 1 で終わり、深い `issue.yaml` のレビュアーの課題をレビューの段として木に入れず、深い `questions.yaml` の問いを段にせず飛ばした記録に名指す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/measure/measure.go`、`internal/trace/trace.go`
+  - 照らす条件 1: `internal/measure/measure.go` の `issues`。上限より深い `issue.yaml` の課題は、飛ばした記録に出して数えない
+  - 照らす条件 2: `internal/measure/measure.go` の `questions`。上限より深い `questions.yaml` は、飛ばした記録に読めないと出す
+  - 照らす条件 3: `internal/trace/trace.go` の `issue`。根の課題の `issue.yaml` が上限より深ければ、読めない課題として終了コード 1 で終わる
+  - 照らす条件 4: `internal/trace/trace.go` の `peek`。上限より深い `issue.yaml` のレビュアーの課題は、木に入れない
+  - 照らす条件 5: `internal/trace/trace.go` の `questions`。上限より深い `questions.yaml` の問いは、段にせず飛ばした記録に出す
 - `ms-question-later` 問いが開いていた時間の平均（`flow.question_open`）は、置いておける課題（Chief of Staff が印 `later` を書いたオーナーの課題）の問いを入れない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/measure.go`、`internal/waiting/waiting.go`
 - `ms-tokens` 課題の担当のセッションの記録（Claude Code）から、トークンを入力・出力・キャッシュの読み書きに分けて数える。記録の無い課題は `null`。見る道: 検証の担当だけ。
@@ -62,6 +69,7 @@
 - **表を読む。** `ms-table` の行に人向けの表が出る。先頭が「価値:」の行で、内訳の節とプロファイルの節と知識の節の行がある。`ok   ms-table` が見えれば動いた。
 - **書かないことを確かめる。** `ok   ms-readonly` が見えれば、打つ前と後で kanban とセッションの記録の sha256 が同じ。
 - **前の PR 待ちを数えない（`ms-behind`）。** 書かないことを確かめたあと、片付いた課題の `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix`・前の判定を引き継いだ `fix`（`carried_from`）の順に 1 つずつ置き、置くたびに `andon metrics show --json` を打つ。`ms-behind` の行に、5 回の効率の節とプロファイル `claude` の節の gate の数が出る。通した記録で両方が記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`carried_from` の `fix` で変わらず、`ok   ms-behind` が 9 行見えれば動いた。
+- **深い文書を読まない（`ms-deep`）。** `ms-symlink` のあと、片付いた課題の `issue.yaml` と、別の課題の `questions.yaml` と、その課題を親に持つレビュアーの課題（`<id>-r1`。`profile: claude-review`）の `issue.yaml` に、40 段の括弧の値を持つ行 `deep:` を置く。`ms-deep` の行に `andon metrics show --json` の飛ばした記録のうち2つの課題のものと、2つの課題の `andon issue trace --json` の出力と終了コードが出る。`ok   ms-deep` が5行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **repo の無い Codex の課題のトークンを読む。** `ms-norepo-tokens` の行に、repo の無い課題と repo のある課題の `tokens` が出る。repo の無い課題が `null`、repo のある課題が出力 8 で、`ok   ms-norepo-tokens` が見えれば動いた。
 
@@ -80,6 +88,7 @@
 
 ## 既に見ている検査
 
+- `go test ./internal/measure/` の `TestTooDeepIssueIsUnreadable`・`TestBrokenQuestionsAreNotCountedAsTask` と `go test ./internal/trace/` の `TestTraceTooDeepIsUnreadable`（深い `issue.yaml`・`questions.yaml` を読めないものにする）
 - `tests/andon-measure.sh`（偽の gh で、バイナリの入口・表・終了コードを見る）
 - `go test ./internal/measure/`（数え方の細部を、手で数えた値と突き合わせる）
 - `go test ./internal/measure/` の `TestIssuesNoRepoWorktree`（repo の無い課題の `worktree` を cwds に足さない）

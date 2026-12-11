@@ -17,6 +17,13 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - `ow-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon waiting list --json` が中身を読まず、その課題を名指して `issue.yaml` が読めない（数えない）と警告し、ほかのオーナーの課題は今までどおり出る。外のファイルをオーナーの課題の形にしても、オーナー待ちの行に出ない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`、`internal/waiting/waiting.go`
   - 照らす条件 1: `internal/ledger/issuefile.go` の `ReadIssueFile`。`issue.yaml` が symlink なら、辿らずに誤りを返し、`andon waiting list` はその課題を読めない課題として警告して数えない
+- `ow-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の課題は、`andon waiting list --json` がその課題を名指して `issue.yaml` が読めない（数えない）と警告して数えず、32 段より深い `questions.yaml` の課題は、問いを読めない（問いを数えない）と警告する。`andon waiting answer` はその問いに答えを書かずに読めないと言って断り、`andon issue board --json` は深い `issue.yaml` の課題を深さの理由（`nests deeper than 32 levels when opened`）の読めない課題にして中身を出さない。alias を開くと 64 KiB より膨らむ `issue.yaml` の課題も、`andon waiting list` は読めない課題として警告する。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/waiting/waiting.go`、`internal/waiting/answer.go`、`internal/board/board.go`
+  - 照らす条件 1: `internal/waiting/waiting.go` の `readIssues`。上限より深い `issue.yaml` の課題は、読めない課題として警告して数えない
+  - 照らす条件 2: `internal/waiting/waiting.go` の `readIssues`。上限より深い `questions.yaml` の課題は、問いを読めないと警告して数えない
+  - 照らす条件 3: `internal/waiting/answer.go` の `choose`。上限より深い `questions.yaml` の問いには、答えを書かずに読めないと言って断る
+  - 照らす条件 4: `internal/board/board.go` の `parse`。上限より深い `issue.yaml` の課題は、深さの理由の読めない課題にする
+  - 照らす条件 5: `internal/ledger/yamlcap.go` の `CheckYAML`。alias を開くと 64 KiB より膨らむ文書は読めない
 - `ow-old-name` 名前を変える前の andon waiting --json（古いホストの部品が打つ形）は、`andon waiting list` に名前が変わったと1行で言って終了コード 2 で終わり、オーナー待ちを出さない。2語の古い名前（andon delegate show --json）・消えた名詞だけ（andon delegate）・子の無い1語の古い名前（andon measure --json）・名詞が生きている名詞だけの古い名前のフラグだけの形（andon dispatcher --once）・2語の古い名前で1語目が1語の葉のまま残るもの（andon version stamp unknown）と、機械が打つ2語の古い名前（andon signal delivered fp 1）と、役が打つ古い名前（andon gate S-0001・andon issue ready S-0001・andon publish x.md）も、新しい名前の1行で断る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/cli/cli.go`、`internal/cli/leaves.go`
 - `ow-slots` オーナー待ちの担当の課題が上限以上でも、動いている課題が上限より少なければ、`andon waiting list --json` の `slots.free` は上限から動いている課題の数を引いた正の数で、`slots` に `waiting_full` は無い。人が読む出力の枠の行にも、新しい課題を起動しないの文が無い。前の PR 待ちの課題の数え方は `ow-behind` が見る。見る道: 検証の担当だけ。
@@ -98,6 +105,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - **予約済みを読む。** `ow-reserved` の行に、`ow-stackable` の積む先の課題（`review`・gate の approve）に予約の控えを置く前と後の `slots` と、その課題の行（`kind`・`reserved`）が出る。行が予約済み（`2026-11-21T05:00:00Z`・`order`）を持てば `ok   ow-reserved` が1行、`reserved` が 1 増えて `waiting` が 1 減り、`working` が変わらなければもう1行、人が読む出力の枠の行に「予約済み 1」と行に予約の時刻があればもう1行、「予約済み 1 件」の見出しのすぐ下にその課題の行があればもう1行見える。続けて控えを消して打ち、その課題の行の `call` が控えの後に偽で、消した後に真に戻れば、もう1行見える。
 - **前の PR 待ちを数える（`ow-behind`）。** `ow-reserved` のあとに、担当の端末 `tw5`・`tw8`・`tw6`・`tw7` で担当の課題を 1 つずつ `review` に入れて報告（`report.json`）を置き、動かすたびに `andon waiting list --json` を打つ。課題は決まった過去の時刻に `review` に入れ（kanban の `DECK_NOW`）、gate の記録はその 1 秒後か 2 秒後の時刻で置く（待たずに順を作る）。1 つ目は `review` に入った 1 秒後の `behind` の記録を置き、`doing` に戻し、記録の 1 秒後に `review` に入れ直して記録を前の回にする。2 つ目は報告の commit と違う head の `behind` の記録を置き、報告を消して報告の commit の `behind` の記録を置く。3 つ目は Chief of Staff（`tc`）が積む印（`stacked_on`・`stacked_base`）を書き、`stacked_base` を commit でない値に、`stacked_on` を課題自身にし、戻してから今の回の `fix` の記録を置く。4 つ目は Chief of Staff が積む印を書き、担当の端末 `tw7` が `stacked_base` を書き直し、Chief of Staff が戻し、`tw7` が `stacked_on` を書き直す。`ow-behind` の行に、18 回の枠（`working`・`waiting`・`behind`）と行の課題が出る。前の PR 待ちに数える所で `working` が 1 減って `behind` が 1 増え、数えない所で戻るか変わらず、`waiting` がどこでも変わらず、`ok   ow-behind` が 12 行見えれば動いた。
 - **検索の値が - で始まる。** `ow-history-match` の行に、`andon issue history --json --match -h`・`--match --help`・`--match=-h` の出力と終了コードが出る。どれも `issues[]` を持つ JSON で、使い方の文でなければ、`ok   ow-history-match` が2行見えれば動いた。
+- **深い文書を読まない（`ow-deep`）。** `ow-symlink` のあと、Chief of Staff の端末 `tc` がオーナーの課題を2つ足し、1つの `issue.yaml` と、もう1つの `questions.yaml` の問いに、40 段の括弧の値を持つ行 `deep:` を足す。`ow-deep` の行に、`andon waiting list --json` の警告と出力、端末の外で打った `andon waiting answer <id>#1 --option 1` の終了コード 1 と断り、`andon issue board --json` の出力が出る。続けて、alias を5段重ねた行 `bomb<n>:` を足した課題で `andon waiting list --json` を打つ。`ok   ow-deep` が5行見えれば動いた。
 - **rename の間もボードが読む（`ow-board-rename`）。** `ow-board-rename` の行に、rename した回数と、その間に打った `andon issue board --json` の回数と、rename される課題が読めない課題になった回数・symlink の課題が `symbolic link` でなかった回数・外の中身が出た回数が出る。rename を止めたあとの出力も出る。`ok   ow-board-rename` が3行見えれば動いた。
 - **置いておく。** `ow-later` の行に、印を書いたあとの `andon waiting list --json` の行（`call`・`later`・`later_until`）が出る。印を書いた課題が置いてある行になり、先の日では置いたまま、来た日ではまた呼び、担当の端末 `tw` が書き直した印では呼ぶ。`ok   ow-later` が5行見えれば動いた。
 - **どこで打っても読む。** `ow-anywhere` の行に、一時のセル（プロジェクト2つと1つ）で打った `andon waiting list` と `kanban list` の出力と終了コードが出る。2つのセルの根の `--project` で枠の行の頭がそのプロジェクトの slug になり、1つのセルの根と下のフォルダで省いても同じになり、2つのセルの根で省くと終了コード 2 と2つの slug が出れば、`ok   ow-anywhere` が6行見えれば動いた。続く `ow-anywhere` の行に、`andon delegation show` を2つのセルの根の `--project x`・1つのセルの notes・kanban の無い `projects/z/notes` で打った出力が出て、それぞれ x・solo・z の行なら `ok   ow-anywhere` が1行見える。続く行に、後ろに `--project x` を置いた `andon signal mark-delivered` の終了コード 1 と「記録に無い信号」が出て、`ok   ow-anywhere` が1行見える。続く `ow-anywhere` の行に、`andon retro collect`・`signal collect`・`design start` の `--help` の `プロジェクト:` の行と、`kanban --help` の根の探し方の最後の段が出る。`ok   ow-anywhere` があと2行見えれば動いた。
@@ -122,6 +130,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 - `internal/ledger/stacked.go`
 - `internal/ledger/issuefile.go`
 - `internal/ledger/issuefile_linux.go`
+- `internal/ledger/yamlcap.go`
 - `internal/cli/cli.go`
 - `internal/cli/leaves.go`
 - `internal/cli/project.go`
@@ -134,6 +143,7 @@ Chief of Staff がオーナーの判断を要る問いを `andon issue ask --new
 
 ## 既に見ている検査
 
+- `go test ./internal/waiting/` の `TestTooDeepIsUnreadable`・`TestAnswerTooDeepQuestions` と `go test ./internal/board/` の `TestGuardTooDeep`（深い `issue.yaml`・`questions.yaml` を読めないものにする）
 - `tests/andon-waiting.sh`（バイナリの入口・人が読む行・何も書かないことを見る）
 - `tests/andon-waiting.sh` の予約済みの段と `go test ./internal/waiting/` の `TestReserved`（控えの読み方・数え方・読めない控え）
 - `tests/andon-issue.sh`（`ask --new` の出力・`who: person`・打ち直し・`--now`・`--later`・`--until` と断る打ち方）

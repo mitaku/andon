@@ -9,6 +9,10 @@
 - `dg-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon digest collect` が中身を読まず、`input.json` の飛ばした記録（`skipped`）にその `issue.yaml` を名指して数えない。外のファイルのタイトルは `input.json` に入らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/digest/collect.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
   - 照らす条件 1: `internal/digest/collect.go` の `readTasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して数えない
+- `dg-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の片付いた課題は、`andon digest collect` が読まず、`input.json` の `issues` に入れず、飛ばした記録（`skipped`）にその `issue.yaml` を名指す。32 段より深い `questions.yaml` の範囲の問いの答えも、`input.json` に入れず、飛ばした記録にその `questions.yaml` を名指す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/digest/collect.go`、`internal/digest/decided.go`
+  - 照らす条件 1: `internal/digest/collect.go` の `readTasks`。上限より深い `issue.yaml` の課題は、飛ばした記録に出して数えない
+  - 照らす条件 2: `internal/digest/decided.go` の `scopeReplies`。上限より深い `questions.yaml` の問いの答えは、飛ばした記録に出して入れない
 - `dg-redact` 片付いた課題のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`input.json` で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。伏せた印を元の形に書き戻した `input.json` から組み立てても、`digest.html` と `message.txt` に2つの形が残らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/redact/redact.go`、`internal/digest/collect.go`、`internal/digest/build.go`
   - 照らす条件 1: `internal/redact/redact.go` の `Strings`。文字列を JSON に書き直す前の形で伏せるので、改行の直後のトークンを伏せる
@@ -50,6 +54,7 @@
 
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh digest <検証する commit>` を打つ。切り離した kanban に片付いた課題とダイジェストの課題を作り、送り先を書かないセルの repo（一時の git の repo）で、担当として5つの細かい機能を順に動かす。Slack へは何も送らない。
 - **集める。** `dg-collect` の行に `input.json` の `since`・`until`・`issues`・`skipped` が出る。続く `dg-collect` の行に `andon digest collect --help` が出る。`ok   dg-collect` が2行見えれば動いた。
+- **深い文書を読まない（`dg-deep`）。** `dg-symlink` のあと、片付いた課題の `issue.yaml` と、端末 `tc` が答えた範囲の問い（`scope`）の `questions.yaml` に、40 段の括弧の値を持つ行 `deep:` を足して集める。`dg-deep` の行に `input.json` の飛ばした記録のうち2つの課題のものが出る。`ok   dg-deep` が2行見えれば動いた。
 - **伏せる。** `dg-redact` の行に、`input.json` の片付いた課題のタイトルが出る。`ok   dg-redact` が、集めたあとに2行、組み立てたあとに1行、合わせて3行見えれば動いた。
 - **断られる。** `dg-build-refuse` の行に `andon digest build` の終了コード 1 と、入力に無い課題を指したという理由1行が出る。`ok   dg-build-refuse` が見えれば動いた。
 - **組み立てる。** `dg-build` の行に3つのファイルのパスと `ls -l` が出る。`ok   dg-build` が見えれば動いた。
@@ -101,6 +106,7 @@ PATH="$p/bin:$PATH" VERIFY_PACKAGE="$p/pkg" bash .claude/skills/verify-andon/scr
 
 ## 既に見ている検査
 
+- `go test ./internal/digest/` の `TestCollectTooDeepIsUnreadable`（深い `issue.yaml`・`questions.yaml` を飛ばした記録に出す）
 - `tests/andon-digest.sh`（collect・build・send で files/ に HTML ができること、送り先の設定が無ければ送らないこと）
 - `go test ./internal/digest/`（送る中身と順は `slack_test.go` が偽のサーバで見る）
 

@@ -66,6 +66,28 @@ jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s)' "$
 rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" && "$kanban" done "$sl" >/dev/null && "$andon" digest collect "$id" >/dev/null \
   || fail "dg-symlink: 課題 $sl を戻して集め直せない"
 
+# dg-deep: kanban の CLI が読めない、alias なしで 32 段より深い issue.yaml・questions.yaml は、digest collect が中身を読まず、飛ばした記録に
+# 名指す。深いのは足した行 deep: だけで、その行を消せば、片付いた課題は issues に、端末が答えた範囲の問いの答えは decided に入る。
+# 消したあと集め直し、続く段は深い文書の無い input.json を読む
+deep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+dgi=$("$kanban" add "$run の深い issue.yaml の課題" --profile claude)
+dgq=$("$kanban" add "$run の深い questions.yaml の課題" --profile claude)
+dgif=$tmp/project/kanban/issues/$dgi/issue.yaml dgqf=$tmp/project/kanban/issues/$dgq/questions.yaml
+"$kanban" done "$dgi" >/dev/null && echo "deep: $deep" >>"$dgif" \
+  && printf -- '- n: 1\n  text: どれを直すか\n  kind: scope\n  status: received\n  answer: %s の深い答え\n  answered: "%s"\n  answeredBy: terminal:tc\n  deep: %s\n' \
+    "$run" "$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)" "$deep" >"$dgqf" \
+  || fail "dg-deep: 深い issue.yaml と questions.yaml の課題を作れない"
+step "dg-deep: 深い issue.yaml の課題 $dgi と深い questions.yaml の課題 $dgq のある kanban で期間の記録を集める" "$andon" digest collect "$id"
+jq -c --arg i "$dgi" --arg q "$dgq" '[.skipped[] | select(.source | contains($i) or contains($q))]' "$d/input.json" 2>/dev/null | sed 's/^/  input.json の skipped: /'
+jq -e --arg s "kanban/issues/$dgi/issue.yaml" --arg i "$dgi" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != $i)' "$d/input.json" >/dev/null \
+  && ok "dg-deep: 深い issue.yaml の片付いた課題 $dgi を読まず、input.json の飛ばした記録に名指す" \
+  || fail "dg-deep: 深い issue.yaml の課題を input.json に入れたか、飛ばした記録に名指さない"
+jq -e --arg s "kanban/issues/$dgq/questions.yaml" 'any(.skipped[]; .source == $s)' "$d/input.json" >/dev/null && ! grep -qF "$run の深い答え" "$d/input.json" \
+  && ok "dg-deep: 深い questions.yaml の範囲の問いの答えを読まず、input.json の飛ばした記録に名指す" \
+  || fail "dg-deep: 深い questions.yaml の答えを input.json に入れたか、飛ばした記録に名指さない"
+sed -i '/^ *deep: \[/d' "$dgif" && rm -f "$dgqf" && "$kanban" done "$dgq" >/dev/null && "$andon" digest collect "$id" >/dev/null \
+  || fail "dg-deep: 課題 $dgi・$dgq を戻して集め直せない"
+
 # dg-redact: collect は input.json で、タイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値を伏せる
 jq -c --arg d "$done_id" '.issues[] | select(.id == $d) | .title' "$d/input.json" 2>/dev/null | sed 's/^/  dg-redact の title: /'
 if [ -s "$d/input.json" ] && ! grep -qF "$tok" "$d/input.json" && grep -qF '[REDACTED:github]' "$d/input.json"; then

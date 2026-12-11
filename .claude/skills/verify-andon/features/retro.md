@@ -11,6 +11,10 @@
 - `rt-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon retro collect` が中身を読まず、飛ばした記録にその `issue.yaml` を名指して束ねない。外のファイルのタイトルは出力に出ない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/retro.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
   - 照らす条件 1: `internal/retro/retro.go` の `tasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して束ねない
+- `rt-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の片付いた課題は、`andon retro collect` が読まず、飛ばした記録にその `issue.yaml` を名指して束ねない。32 段より深い `questions.yaml` の Chief of Staff の問いも、`questions` に入れず、飛ばした記録にその `questions.yaml` を名指す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/retro/retro.go`、`internal/retro/questions.go`
+  - 照らす条件 1: `internal/retro/retro.go` の `tasks`。上限より深い `issue.yaml` の課題は、飛ばした記録に出して束ねない
+  - 照らす条件 2: `internal/retro/questions.go` の `questions`。上限より深い `questions.yaml` の問いは、飛ばした記録に出して入れない
 - `rt-norepo-typed` `andon retro collect` のオーナーの文（`typed`）は、repo の無い課題の kanban の `worktree`（担当が旗を付けずに打った `kanban start` が書いたセルの repo の根）を cwd に持つセッションの文を、その課題のものと数えない。repo のある課題は `worktree` を cwd に持つセッションの文をその課題のものと数える。見る道: 検証の担当だけ。
   - 見るファイル: `internal/retro/retro.go`、`internal/retro/typed.go`
   - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
@@ -70,6 +74,7 @@
 - **置いておく。** `rt-later`・`rt-old-owner` の行に、`tc` の apply の出力と、2つのオーナーの課題の `who`・`parent`・`later` と問い、`andon waiting list --json` の行（`call`・`later`）が出る。`ok   rt-later` が1行と `ok   rt-old-owner` が2行見えれば動いた。
 - **入力を集める（`rt-collect`）。** 当てたあとに、片付いた担当の課題 1 の結果の記録に内訳（担当。入力のトークン 11。wiki の読み 1 ページ）を、課題 2 に形の違う内訳を置き、一時の HOME の `.local/state/andon/otel/project/roles/chief-of-staff/` に今日の日付の Chief of Staff の記録（入力 5・出力 6 の行と壊れた行）を置く。担当の課題をあと 8 件片付け、振り返りの課題を親に持つ直しを、結果の記録のマージの時刻つきで片付け、マージの後に担当の課題を 9 件片付けてから collect を打ち、1 件足してもう一度打つ。`rt-collect` の行に、課題 1 の束の内訳（役が `worker`・入力 11・読んだページ `topics/tool-quirks.md`）、課題 2 の内訳 `null` と飛ばした記録、Chief of Staff の 1 日分（入力 5・出力 6）と壊れた行の飛ばした記録、直しの前後（後が 9 件のときは `short` だけ、10 件で前の実働の中央値 3.5・トークンの中央値 11）が出て、`ok   rt-collect` が見えれば動いた。
 - **前の PR 待ちを数えない（`rt-behind`）。** `rt-collect` のあとに、マージの後に片付いた担当の課題を 1 つ足し、その `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix`・前の判定を引き継いだ `fix`（`carried_from`）の順に 1 つずつ置き、置くたびに担当の端末 `tw` で `andon retro collect` を打つ。`rt-behind` の行に、`behind` を足した回の束のその課題の gate の判定と、5 回の直しの後の側の gate の数が出る。束に `approve` と `behind` が写り、通した記録で記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`carried_from` の `fix` で変わらず、`ok   rt-behind` が 6 行見えれば動いた。
+- **深い文書を読まない（`rt-deep`）。** `rt-symlink` のあと、片付いた課題の `issue.yaml` と、別の片付いた課題の `questions.yaml`（Chief of Staff の端末 `tc` が1時間前に聞いた問い。問いの JSON つき）に、40 段の括弧の値を持つ行 `deep:` を足して `andon retro collect` を打つ。`rt-deep` の行に飛ばした記録のうち2つの課題のものが出る。`ok   rt-deep` が2行見えれば動いた。
 - **伏せる（`rt-redact`）。** 片付いた担当の課題 1 のタイトルの2行目に、改行の直後のトークンと入れ子の JSON の引用符つきの値を置き、課題 1 の内訳の wiki の読みに、パスに `token=` を持つページを足してから集める。`rt-redact` の行にそのタイトルと課題 1 の読んだページのパスが出る。`ok   rt-redact` が3行見えれば、集めた出力で2つの形と、ページのパスの `token=` の値が伏せられ、パスが `.md` で終わる。
 - **同じ決まりを写した所を並べる（`rt-fix-copies`）。** 別の kanban（repos に `github.com/example/andon`）で、hook の `package/hooks/stop` だけを直す先にしたパターンを書き、`andon retro apply --dry-run` を打つ。直す先の行の「同じ決まりを写した所」に `docs/contract.md` と `package/settings.json` が出て、`ok   rt-fix-copies` が2行見えれば動いた。
 - **直す課題の merge の既定（`rt-fix-merge`）。** `rt-fix-copies` のあと、同じ kanban で、委譲を持つセルの repo を渡して `andon retro apply` を当て、同じ一覧を書いた別の振り返りに、何も無いセルの repo を渡して当てる。3 つ目の振り返りには、委譲が `merge` を `none` に絞ったセルの repo を渡して当てる。`rt-fix-merge` の行に、足した直す課題の最初の `merge` と依頼書の `Merge:` の行が出る。`ok   rt-fix-merge` が3行見えれば動いた。
@@ -91,10 +96,12 @@
 - `internal/trace/roletokens.go`
 - `internal/ledger/issuefile.go`
 - `internal/ledger/issuefile_linux.go`
+- `internal/ledger/yamlcap.go`
 - `internal/redact/`
 
 ## 既に見ている検査
 
+- `go test ./internal/retro/` の `TestCollectTooDeepIsUnreadable`（深い `issue.yaml`・`questions.yaml` を飛ばした記録に出す）
 - `tests/andon-retro-apply.sh`（patterns の断り・apply の当て方・Chief of Staff でない端末の断り・「Andon へ伝えるか」の課題の印 `later` と `andon waiting list` の行）
 - `tests/andon-retro.sh`（`andon retro collect` の入力）
 - `go test ./internal/retro/`（打ち直しで印の無いオーナーの課題に印を書くのは `apply_test.go`。全文の束の内訳と、前の直しのマージの前後の数字と、Chief of Staff のトークンは `numbers_test.go`）

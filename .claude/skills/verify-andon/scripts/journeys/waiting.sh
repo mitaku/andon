@@ -75,6 +75,49 @@ step "ow-symlink: issue.yaml が外を指す課題 $sl のある kanban で ando
   || fail "ow-symlink: 外を指す issue.yaml の中身を出したか、読めない課題として警告しない"
 rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" && "$kanban" done "$sl" >/dev/null || fail "ow-symlink: 課題 $sl を片付けられない"
 
+# ow-deep: kanban の CLI が読めない、alias なしで 32 段より深い issue.yaml・questions.yaml は、andon waiting list が読めない課題・問いとして
+# 警告して数えず、andon waiting answer はその問いに答えを書かずに断り、andon issue board は理由つきの読めない課題にして中身を出さない。
+# 深いのは足した行 deep: だけで、その行を消せばどの文書もふつうに読める
+deep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+dqj() { printf '{"kind": "users", "question": "%s", "options": [{"label": "CSV だけ", "pick": true}, {"label": "Excel も"}], "from": "chief-of-staff"}' "$1"; }
+"$andon" issue ask --new --now --parent "$p1" - <<<"$(dqj "$run の深い issue.yaml の問い")" >"$tmp/deep.out" 2>&1
+di=$(sed -n 's/^\([A-Z]*-[0-9]*\)#1$/\1/p' "$tmp/deep.out")
+"$andon" issue ask --new --now --parent "$p1" - <<<"$(dqj "$run の深い questions.yaml の問い")" >"$tmp/deep.out" 2>&1
+dq=$(sed -n 's/^\([A-Z]*-[0-9]*\)#1$/\1/p' "$tmp/deep.out")
+dif=$tmp/project/kanban/issues/$di/issue.yaml dqf=$tmp/project/kanban/issues/$dq/questions.yaml
+[ -n "$di" ] && [ -n "$dq" ] && echo "deep: $deep" >>"$dif" && echo "  deep: $deep" >>"$dqf" && cp "$dqf" "$tmp/deep-questions.yaml" \
+  || fail "ow-deep: 深い issue.yaml と questions.yaml のオーナーの課題を作れない"
+step "ow-deep: 深い issue.yaml の課題 $di と深い questions.yaml の課題 $dq のある kanban で andon waiting list --json を打つ" "$andon" waiting list --json
+grep -qF "$di の issue.yaml が読めない（数えない）" "$tmp/step.out" && ! grep -qF "\"$di\"" "$tmp/step.out" && grep -qF "\"$a\"" "$tmp/step.out" \
+  && ok "ow-deep: 深い issue.yaml の課題 $di を読めない課題として警告して数えず、ほかのオーナーの課題 $a は出る" \
+  || fail "ow-deep: 深い issue.yaml の課題を数えたか、読めない課題として警告しない"
+grep -qF "$dq の questions.yaml が読めない（問いを数えない）" "$tmp/step.out" \
+  && ok "ow-deep: 深い questions.yaml の課題 $dq は、問いを読めないと警告して数えない" \
+  || fail "ow-deep: 深い questions.yaml の問いを数えたか、問いを読めないと警告しない"
+arc=0; step "ow-deep: 端末の外で andon waiting answer $dq#1 --option 1 を打つ" env -u HC_TERMINAL_ID "$andon" waiting answer "$dq#1" --option 1 || arc=$?
+[ "$arc" = 1 ] && grep -qF "questions.yaml が読めない" "$tmp/step.out" && cmp -s "$dqf" "$tmp/deep-questions.yaml" \
+  && ok "ow-deep: andon waiting answer は深い questions.yaml の問い $dq#1 に答えを書かず、読めないと言って断る" \
+  || fail "ow-deep: andon waiting answer が深い questions.yaml の問いに答えを書いたか、読めないと言わない（終了コード $arc）"
+step "ow-deep: andon issue board --json を打つ" "$andon" issue board --json --since "$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)"
+jq -e --arg id "$di" '[.issues[] | select(.id == $id)] | length == 1 and .[0].broken == "nests deeper than 32 levels when opened"' "$tmp/step.out" >/dev/null \
+  && ! grep -qF "$run の深い issue.yaml の問い" "$tmp/step.out" \
+  && ok "ow-deep: andon issue board は深い issue.yaml の課題 $di を、深さの理由つきの読めない課題にして中身を出さない" \
+  || fail "ow-deep: andon issue board が深い issue.yaml の課題を読んだか、深さの理由で読めない課題にしない"
+# alias を開くと 64 KiB より膨らむ issue.yaml（alias を5段重ねた数百バイト。足した行 bomb<n>: を消せばふつうに読める）も、
+# 読めない課題として警告して数えない
+db=$("$kanban" add "$run の alias を開くと膨らむ issue.yaml の課題" --profile claude)
+dbf=$tmp/project/kanban/issues/$db/issue.yaml
+{ echo 'bomb0: &b0 [x, x, x, x, x, x, x, x, x]'; for i in 1 2 3 4 5; do printf 'bomb%d: &b%d [%s*b%d]\n' "$i" "$i" "$(printf "*b$((i - 1)), %.0s" 1 2 3 4 5 6 7 8)" "$((i - 1))"; done; } >>"$dbf" \
+  || fail "ow-deep: alias を開くと膨らむ issue.yaml の課題を作れない"
+step "ow-deep: alias を開くと膨らむ issue.yaml の課題 $db のある kanban で andon waiting list --json を打つ" "$andon" waiting list --json
+grep -qF "$db の issue.yaml が読めない（数えない）" "$tmp/step.out" \
+  && ok "ow-deep: alias を開くと膨らむ issue.yaml の課題 $db を、読めない課題として警告して数えない" \
+  || fail "ow-deep: alias を開くと膨らむ issue.yaml の課題を数えたか、読めない課題として警告しない"
+sed -i '/^bomb[0-9]*: /d' "$dbf" && "$kanban" done "$db" >/dev/null || fail "ow-deep: 課題 $db を片付けられない"
+sed -i '/^ *deep: \[/d' "$dif" "$dqf" && "$kanban" answer "$di#1" "CSV だけ" >/dev/null && "$kanban" answer "$dq#1" "CSV だけ" >/dev/null \
+  && "$kanban" received "$di#1" >/dev/null && "$kanban" received "$dq#1" >/dev/null && "$kanban" done "$di" >/dev/null && "$kanban" done "$dq" >/dev/null \
+  || fail "ow-deep: 課題 $di・$dq を片付けられない"
+
 # ow-old-name: 名前を変える前の andon waiting --json（古いホストの部品が打つ形）は、新しい名前を1行で言って終了コード 2 で終わり、何も出さない
 rc=0; step "ow-old-name: 古い名前 andon waiting --json を打つ" "$andon" waiting --json || rc=$?
 [ "$rc" = 2 ] && [ "$(wc -l <"$tmp/step.out")" = 1 ] && grep -qF 'andon waiting list に名前が変わった' "$tmp/step.out" \

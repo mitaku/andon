@@ -5139,6 +5139,103 @@ EOF
   ok "verify-andon: symlink の issue.yaml を辿って読む andon を真似ると、ow-symlink・dg-symlink・ms-symlink・rt-symlink は ok にならない"
 
   scene
+  # kanban の CLI の上限（32 段の深さ・alias を開いた大きさ）を持たずに issue.yaml・questions.yaml を読む前の andon を真似る。
+  # 包みは、名指した command を打つ間だけ、名指した kanban のファイルから名指した鍵の行（道が足した deep: か bomb<n>:）を消して
+  # 本物を打ち、打ったあと戻す。行を消した文書はふつうに読めるので、上限を持たない andon と同じに読む。名指した command の
+  # 名指したファイルだけを崩すので、照らす条件の行ごとに1つの読み手だけが上限を持たない。今の andon では
+  # ow-deep・dg-deep・ms-deep・rt-deep・hd-dispatch-deep が ok になる
+  # flat <置き場> <command の頭> <kanban/issues の下の glob> [<鍵の正規表現>]: 包みの andon を置く
+  flat() {
+    mkdir -p "$1"
+    cat >"$1/andon" <<EOF
+#!/bin/bash
+export ANDON_HOME="$root/package"
+fl=()
+if [ "\$1 \$2" = "$2" ]; then
+  for f in "\$KANBAN_ROOT"/kanban/issues/$3; do
+    if grep -Eq '^ *(${4:-deep}): ' "\$f" 2>/dev/null; then cp "\$f" "\$f.deep" && sed -Ei '/^ *(${4:-deep}): /d' "\$f" && fl+=("\$f"); fi
+  done
+fi
+[ \${#fl[@]} = 0 ] && exec "$andon" "\$@"
+rc=0; "$andon" "\$@" || rc=\$?
+for f in "\${fl[@]}"; do mv "\$f.deep" "\$f"; done
+exit \$rc
+EOF
+    chmod +x "$1/andon"
+  }
+  sjp "$(dirname "$andon")" waiting
+  [ "$(grep -c '^ok   ow-deep' <<<"$jout")" = 5 ] || die "waiting: 今の andon で ow-deep が 5 行 ok にならない: $jout"
+  flat "$c/deep-wl-issue" "waiting list" "*/issue.yaml"
+  sjp "$c/deep-wl-issue" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-deep: 深い issue.yaml の課題を数えたか、読めない課題として警告しない' <<<"$jout" \
+    || die "waiting: 深い issue.yaml を読む andon waiting list で ow-deep が落ちない（照らす条件 ow-deep 1。$jrc）: $jout"
+  flat "$c/deep-wl-questions" "waiting list" "*/questions.yaml"
+  sjp "$c/deep-wl-questions" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-deep: 深い questions.yaml の問いを数えたか、問いを読めないと警告しない' <<<"$jout" \
+    || die "waiting: 深い questions.yaml を読む andon waiting list で ow-deep が落ちない（照らす条件 ow-deep 2。$jrc）: $jout"
+  flat "$c/deep-wa-questions" "waiting answer" "*/questions.yaml"
+  sjp "$c/deep-wa-questions" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-deep: andon waiting answer が深い questions.yaml の問いに答えを書いたか、読めないと言わない' <<<"$jout" \
+    || die "waiting: 深い questions.yaml の問いに答える andon waiting answer で ow-deep が落ちない（照らす条件 ow-deep 3。$jrc）: $jout"
+  flat "$c/deep-board" "issue board" "*/issue.yaml"
+  sjp "$c/deep-board" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-deep: andon issue board が深い issue.yaml の課題を読んだか、深さの理由で読めない課題にしない' <<<"$jout" \
+    || die "waiting: 深い issue.yaml を読む andon issue board で ow-deep が落ちない（照らす条件 ow-deep 4。$jrc）: $jout"
+  flat "$c/deep-wl-bomb" "waiting list" "*/issue.yaml" "bomb[0-9]*"
+  sjp "$c/deep-wl-bomb" waiting
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ow-deep: alias を開くと膨らむ issue.yaml の課題を数えたか、読めない課題として警告しない' <<<"$jout" \
+    || die "waiting: alias を開くと膨らむ issue.yaml を読む andon waiting list で ow-deep が落ちない（照らす条件 ow-deep 5。$jrc）: $jout"
+  sjp "$(dirname "$andon")" digest
+  [ "$(grep -c '^ok   dg-deep' <<<"$jout")" = 2 ] || die "digest: 今の andon で dg-deep が 2 行 ok にならない: $jout"
+  flat "$c/deep-dg-issue" "digest collect" "*/issue.yaml"
+  sjp "$c/deep-dg-issue" digest
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-deep: 深い issue.yaml の課題を input.json に入れたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "digest: 深い issue.yaml を読む andon digest collect で dg-deep が落ちない（照らす条件 dg-deep 1。$jrc）: $jout"
+  flat "$c/deep-dg-questions" "digest collect" "*/questions.yaml"
+  sjp "$c/deep-dg-questions" digest
+  [ "$jrc" = 1 ] && grep -qF 'FAIL dg-deep: 深い questions.yaml の答えを input.json に入れたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "digest: 深い questions.yaml を読む andon digest collect で dg-deep が落ちない（照らす条件 dg-deep 2。$jrc）: $jout"
+  sjp "$(dirname "$andon")" measure
+  [ "$(grep -c '^ok   ms-deep' <<<"$jout")" = 5 ] || die "measure: 今の andon で ms-deep が 5 行 ok にならない: $jout"
+  flat "$c/deep-ms-issue" "metrics show" "*/issue.yaml"
+  sjp "$c/deep-ms-issue" measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-deep: 深い issue.yaml の課題を数えたか、飛ばした記録に出さない' <<<"$jout" \
+    || die "measure: 深い issue.yaml を読む andon metrics show で ms-deep が落ちない（照らす条件 ms-deep 1。$jrc）: $jout"
+  flat "$c/deep-ms-questions" "metrics show" "*/questions.yaml"
+  sjp "$c/deep-ms-questions" measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-deep: 深い questions.yaml の問いを読んだか、飛ばした記録に questions.yaml を読めないと出さない' <<<"$jout" \
+    || die "measure: 深い questions.yaml を読む andon metrics show で ms-deep が落ちない（照らす条件 ms-deep 2。$jrc）: $jout"
+  flat "$c/deep-tr-root" "issue trace" "*[0-9][0-9][0-9][0-9]/issue.yaml"
+  sjp "$c/deep-tr-root" measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-deep: andon issue trace が深い issue.yaml の課題で木を組んだか、読めない課題と言わない' <<<"$jout" \
+    || die "measure: 根の課題の深い issue.yaml を読む andon issue trace で ms-deep が落ちない（照らす条件 ms-deep 3。$jrc）: $jout"
+  flat "$c/deep-tr-review" "issue trace" "*-r[0-9]/issue.yaml"
+  sjp "$c/deep-tr-review" measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-deep: andon issue trace が深い issue.yaml のレビュアーの課題を木に入れた' <<<"$jout" \
+    || die "measure: レビュアーの課題の深い issue.yaml を読む andon issue trace で ms-deep が落ちない（照らす条件 ms-deep 4。$jrc）: $jout"
+  flat "$c/deep-tr-questions" "issue trace" "*/questions.yaml"
+  sjp "$c/deep-tr-questions" measure
+  [ "$jrc" = 1 ] && grep -qF 'FAIL ms-deep: andon issue trace が深い questions.yaml の問いを段にしたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "measure: 深い questions.yaml を読む andon issue trace で ms-deep が落ちない（照らす条件 ms-deep 5。$jrc）: $jout"
+  sjp "$(dirname "$andon")" retro
+  [ "$(grep -c '^ok   rt-deep' <<<"$jout")" = 2 ] || die "retro: 今の andon で rt-deep が 2 行 ok にならない: $jout"
+  flat "$c/deep-rt-issue" "retro collect" "*/issue.yaml"
+  sjp "$c/deep-rt-issue" retro
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-deep: 深い issue.yaml の課題を束ねたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "retro: 深い issue.yaml を読む andon retro collect で rt-deep が落ちない（照らす条件 rt-deep 1。$jrc）: $jout"
+  flat "$c/deep-rt-questions" "retro collect" "*/questions.yaml"
+  sjp "$c/deep-rt-questions" retro
+  [ "$jrc" = 1 ] && grep -qF 'FAIL rt-deep: 深い questions.yaml の問いを入れたか、飛ばした記録に名指さない' <<<"$jout" \
+    || die "retro: 深い questions.yaml を読む andon retro collect で rt-deep が落ちない（照らす条件 rt-deep 2。$jrc）: $jout"
+  sjp "$(dirname "$andon")" hold
+  [ "$(grep -c '^ok   hd-dispatch-deep' <<<"$jout")" = 1 ] || die "hold: 今の andon で hd-dispatch-deep が ok にならない: $jout"
+  flat "$c/deep-hd-questions" "dispatcher run" "*/questions.yaml"
+  sjp "$c/deep-hd-questions" hold
+  [ "$jrc" = 1 ] && grep -qF 'FAIL hd-dispatch-deep: 深い questions.yaml の答えを知らせたか、読めないとログに出さない（answered の通知 1・1 件）' <<<"$jout" \
+    || die "hold: 深い questions.yaml の答えを読む dispatcher で hd-dispatch-deep が落ちない（照らす条件 hd-dispatch-deep 1。$jrc）: $jout"
+  ok "verify-andon: kanban の CLI の上限を持たずに issue.yaml・questions.yaml を読む andon を読み手ごとに真似ると、ow-deep・dg-deep・ms-deep・rt-deep・hd-dispatch-deep は ok にならない"
+
+  scene
   # ほかのトリアージが先に消した memory の判定で止まる前の andon（dry-run の出力に memory_skipped があれば、key が無いと言って断る）と、
   # 飛ばした key を記録に残さない andon（当てたあと記録の memory_skipped を消す）と、書き換わった memory の判定も通す andon
   # （key が無いと断ったら 0 で返す）で、トリアージの道を回す。今の andon では tr-memory-gone が ok になる
