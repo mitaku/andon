@@ -187,6 +187,10 @@ func TestWorkflowModelCheckOnlyInModelJob(t *testing.T) {
 			for _, p := range modelTriggerProblems(wf.On, f, reads, roots) {
 				t.Errorf("%s: %s", f, p)
 			}
+			outside, _ := modelOutsideReads(reads, roots)
+			for _, p := range modelSymlinkProblems(".", outside) {
+				t.Errorf("%s: %s", f, p)
+			}
 			for _, p := range modelJobProblems(j) {
 				t.Errorf("%s の job %s: %s", f, name, p)
 			}
@@ -253,14 +257,14 @@ func modelJobProblems(j modelJob) []string {
 var modelPRPaths = []string{"model/**", "process/states/issue.yaml", ".github/workflows/model.yml"}
 
 // modelInputFiles は、model/ の下の台本（model/check・*.mjs・package.json など、モデルと控えと説明でないファイル）を読む。
-// 下のフォルダも読む。読まないのはモデル（*.tla）・設定（*.cfg）・控えと対応表（*.txt）・説明（*.md）・package-lock.json。
+// 下のフォルダも読む。symlink は読まない（modelSymlinkProblems が落とす）。読まないのはモデル（*.tla）・設定（*.cfg）・控えと対応表（*.txt）・説明（*.md）・package-lock.json。
 func modelInputFiles(t *testing.T) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	mjs := 0
 	err := filepath.WalkDir("model", func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
+			return err // symlink は modelSymlinkProblems が見る
 		}
 		switch filepath.Ext(p) {
 		case ".tla", ".cfg", ".txt", ".md":
@@ -360,6 +364,55 @@ func modelOutsideReads(files map[string]string, roots []string) (paths, unknown 
 		}
 	}
 	return paths, unknown
+}
+
+// modelSymlinkProblems は、root の下の model/ の symlink のうち model/ の外を指すもの（辿れないものも）と、
+// model/check が model/ の外で読むパス（reads）の途中か終わりにある symlink を並べる。symlink の先だけを変えた PR は
+// パスの条件に当たらず、model が回らない。
+func modelSymlinkProblems(root string, reads []string) []string {
+	var probs []string
+	link := func(rel string) bool {
+		fi, err := os.Lstat(filepath.Join(root, rel))
+		return err == nil && fi.Mode()&os.ModeSymlink != 0
+	}
+	if link("model") {
+		return []string{"model/ が symlink である（先を変えた PR で model が回らない）"}
+	}
+	base, err := filepath.EvalSymlinks(filepath.Join(root, "model"))
+	if err != nil {
+		return []string{fmt.Sprintf("model/ を辿れない（%v）", err)}
+	}
+	err = filepath.WalkDir(filepath.Join(root, "model"), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+		name, _ := filepath.Rel(root, p)
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			probs = append(probs, fmt.Sprintf("%s は辿れない symlink である（%v）", filepath.ToSlash(name), err))
+			return nil
+		}
+		if rel, err := filepath.Rel(base, real); err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			probs = append(probs, fmt.Sprintf("%s は model/ の外 %s を指す symlink である（先だけを変えた PR で model が回らない）", filepath.ToSlash(name), real))
+		}
+		return nil
+	})
+	if err != nil {
+		probs = append(probs, fmt.Sprintf("model/ を辿れない（%v）", err))
+	}
+	for _, r := range slices.Compact(slices.Sorted(slices.Values(reads))) {
+		parts := strings.Split(strings.TrimSuffix(r, "/"), "/")
+		for i := range parts {
+			if pre := strings.Join(parts[:i+1], "/"); link(pre) {
+				probs = append(probs, fmt.Sprintf("model/check が読む %s の途中か終わりの %s が symlink である（先だけを変えた PR で model が回らない）", r, pre))
+				break
+			}
+		}
+	}
+	return probs
 }
 
 // pathCovered は、GitHub の paths の条件の1つ（「dir/**」か、そのままのパス）が p に当たるか。
@@ -536,6 +589,75 @@ func TestWorkflowModelTriggerCatches(t *testing.T) {
 	}
 	for name, c := range jobs {
 		probs := modelJobProblems(c.j)
+		if !slices.ContainsFunc(probs, func(p string) bool { return strings.Contains(p, c.want) }) {
+			t.Errorf("%s: 「%s」で落ちない（%v）", name, c.want, probs)
+		}
+	}
+}
+
+// modelSymlinkProblems が、model/ の外を指す symlink と、外で読むパスの symlink を落とすこと。
+func TestWorkflowModelSymlinkCatches(t *testing.T) {
+	mk := func(t *testing.T) string {
+		root := t.TempDir()
+		for _, d := range []string{"model/lib", "docs", "process/states"} {
+			if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, f := range []string{"model/check", "model/lib/a.sh", "docs/h.mjs", "process/states/issue.yaml", "process/states/real.yaml"} {
+			if err := os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	ln := func(t *testing.T, root, target, name string) {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := []string{"process/states/issue.yaml"}
+	good := mk(t)
+	ln(t, good, "check", "model/check2")
+	ln(t, good, "../check", "model/lib/up")
+	if p := modelSymlinkProblems(good, reads); len(p) != 0 {
+		t.Fatalf("model/ の中を指す symlink を落とす: %v", p)
+	}
+	cases := map[string]struct {
+		set  func(t *testing.T, root string)
+		want string
+	}{
+		"外のファイルを指す": {func(t *testing.T, r string) { ln(t, r, "../docs/h.mjs", "model/h.mjs") }, "model/h.mjs は model/ の外"},
+		"外のフォルダを指す": {func(t *testing.T, r string) { ln(t, r, "../../docs", "model/lib/docs") }, "model/lib/docs は model/ の外"},
+		"中を経て外を指す": {func(t *testing.T, r string) {
+			ln(t, r, "../docs/h.mjs", "model/out")
+			ln(t, r, "out", "model/h.mjs")
+		}, "model/h.mjs は model/ の外"},
+		"絶対パスで外を指す": {func(t *testing.T, r string) { ln(t, r, filepath.Join(r, "docs/h.mjs"), "model/h.mjs") }, "model/h.mjs は model/ の外"},
+		"辿れない":      {func(t *testing.T, r string) { ln(t, r, "nowhere", "model/h.mjs") }, "辿れない symlink"},
+		"model が symlink": {func(t *testing.T, r string) {
+			if err := os.Rename(filepath.Join(r, "model"), filepath.Join(r, "m2")); err != nil {
+				t.Fatal(err)
+			}
+			ln(t, r, "m2", "model")
+		}, "model/ が symlink"},
+		"外で読むファイルが symlink": {func(t *testing.T, r string) {
+			if err := os.Remove(filepath.Join(r, "process/states/issue.yaml")); err != nil {
+				t.Fatal(err)
+			}
+			ln(t, r, "real.yaml", "process/states/issue.yaml")
+		}, "process/states/issue.yaml が symlink"},
+		"外で読むパスの途中が symlink": {func(t *testing.T, r string) {
+			if err := os.Rename(filepath.Join(r, "process/states"), filepath.Join(r, "process/s2")); err != nil {
+				t.Fatal(err)
+			}
+			ln(t, r, "s2", "process/states")
+		}, "process/states が symlink"},
+	}
+	for name, c := range cases {
+		root := mk(t)
+		c.set(t, root)
+		probs := modelSymlinkProblems(root, reads)
 		if !slices.ContainsFunc(probs, func(p string) bool { return strings.Contains(p, c.want) }) {
 			t.Errorf("%s: 「%s」で落ちない（%v）", name, c.want, probs)
 		}
