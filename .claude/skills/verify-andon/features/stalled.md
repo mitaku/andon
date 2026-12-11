@@ -10,7 +10,7 @@ dispatcher の見回りは、担当が `idle`／`done` のまま 15 分たつと
   - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/dispatcher.go`
 - `st-reviewer-child` レビュアーの子の課題が `doing` の間は、親の担当が `idle` のまま 20 分たっても通知 `stalled` を積まない。レビュアーの子の課題を返したあとの巡で積む。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/dispatcher.go`
-- `st-first-timeout` 最初のメッセージが届いていない担当（ラベル `first_message.sent=false`）へ dispatcher が送り直す `hc send` が 2 分で返らないと、dispatcher は hc を止め、届いたか分からないので送り直さない。次の巡で `hc send` を打たずにラベルだけ外す（二重に送らない。届いていなければ担当は `idle` のまま `stalled` で届く）。hc 0.1.20 からの `hc send` は人の打ちかけの下書きを最大 60 秒待ち、待つ間に止められれば打たないが、打ち始めたあとは止められても打ち終える。見る道: 検証の担当だけ。
+- `st-first-timeout` 最初のメッセージが届いていない担当（ラベル `first_message.sent=false`）へ dispatcher が送り直す `hc send` が 2 分で返らないと、dispatcher は hc を止め、届いたか分からないので送り直さない。次の巡で `hc send` を打たずにラベルだけ外す（二重に送らない。届いていなければ担当は `idle` のまま `stalled` で届く）。hc 0.1.20 からの `hc send` はオーナーの打ちかけの下書きを最大 60 秒待ち、待つ間に止められれば打たないが、打ち始めたあとは止められても打ち終える。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/pickup.go`
 
 ## 辿り着き方（利用者から）

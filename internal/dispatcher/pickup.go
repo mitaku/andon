@@ -666,7 +666,7 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 		cmd.Env = withoutTerminal()
 		if err := cmd.Run(); err != nil {
 			if ctx.Err() != nil {
-				// 待ちきれずに hc を止めた。hc は人の下書きを待つ間に止められれば打たずにやめるが、打ち始めたあとは止められても
+				// 待ちきれずに hc を止めた。hc はオーナーの下書きを待つ間に止められれば打たずにやめるが、打ち始めたあとは止められても
 				// 打ち終える（herdr-core 0.1.20 からの draft_wait）。届いたか分からないので、落ちたときと同じく送らない側に倒れる:
 				// 控えの「送りかけ」を残し、次の見回りでラベルだけ外す（届いていなければ担当は idle のまま stalled で届く）
 				p.logf("%s の担当 %s への最初のメッセージの hc %s が %s で返らなかった。届いたか分からないので送り直さない（届いていなければ stalled で知らせる）", id, agent, args[0], firstSendWait)
@@ -696,7 +696,7 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 	return false
 }
 
-// firstSendWait は sendFirst が hc send（と hc keys）の返りを待つ長さ。hc send は人の打ちかけの下書きを、最後のキーから最大
+// firstSendWait は sendFirst が hc send（と hc keys）の返りを待つ長さ。hc send はオーナーの打ちかけの下書きを、最後のキーから最大
 // draft_wait（既定 60 秒。herdr-core 0.1.20 から）待ってから打ち、打ったあと動き出すかを数秒見る。この長さで止めると、
 // 下書きを待ち切って打った直後に止めることがあり、届いたか分からなくなる。下書きの待ちと打つ前後の待ちより長くとる（検査が縮める）
 var firstSendWait = 2 * time.Minute

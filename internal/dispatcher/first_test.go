@@ -428,21 +428,21 @@ func TestFirstMessageResentGuide(t *testing.T) {
 	}
 }
 
-// hc send が待ちの長さで返らない（人の下書きを待ち切って打った直後に止めた。herdr-core 0.1.20 の draft_wait）。
+// hc send が待ちの長さで返らない（オーナーの下書きを待ち切って打った直後に止めた。herdr-core 0.1.20 の draft_wait）。
 // 打ったか分からないので、次の見回りで送り直さず、ラベルだけ外す（二重に送らない）。再開しても送り直さない。
 // 入力欄に残った文へ Enter だけ押す hc keys が返らないときも同じ。
 func TestFirstMessageSendTimesOut(t *testing.T) {
 	for _, screen := range []string{"", "\n────\n❯ 課題 `sample-site/S-7`。\n────\n"} {
 		f := newFirst(t)
 		old := firstSendWait
-		firstSendWait = 300 * time.Millisecond
+		firstSendWait = time.Second
 		t.Cleanup(func() { firstSendWait = old })
 		if screen != "" {
 			f.put("screen", screen)
 		}
 		f.put("send-hang", "")
 		got := f.round()
-		if len(got) != 1 || !(strings.HasPrefix(got[0], "send t42 ") || got[0] == "keys t42 enter") {
+		if len(got) != 1 || (!strings.HasPrefix(got[0], "send t42 ") && got[0] != "keys t42 enter") {
 			t.Fatalf("1回目: %q", got)
 		}
 		if !f.p.st.First["S-7|t42"] {

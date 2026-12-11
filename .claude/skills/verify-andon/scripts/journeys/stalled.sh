@@ -77,7 +77,7 @@ else
   fi
 fi
 
-# st-first-timeout: 最初のメッセージの送り直しで hc send が返らない。人の下書きを待ち切って打った直後に止めたときと同じく、届いたか分からない。
+# st-first-timeout: 最初のメッセージの送り直しで hc send が返らない。オーナーの下書きを待ち切って打った直後に止めたときと同じく、届いたか分からない。
 # dispatcher は 2 分で hc を止め、次の巡で送り直さずにラベルだけ外す（二重に送らない）。返らない hc send は、この場面だけ PATH の先頭に置く
 echo "-- st-first-timeout: 最初のメッセージの hc send が返らない（2 分待つ）"
 mkdir -p "$tmp/hang"
