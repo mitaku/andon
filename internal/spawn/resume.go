@@ -27,8 +27,8 @@ import (
 //
 // b64 は標準の base64（= を付ける）。herdr-core は時刻が自分の時計と 60 秒より離れた合図を捨てる。
 
-// ResumeToken は herdr-core が端末に渡す署名の鍵の環境変数。
-const ResumeToken = "OSC7577_TOKEN"
+// ResumeKeyEnv は herdr-core が端末に渡す署名の鍵の環境変数。
+const ResumeKeyEnv = "OSC7577_TOKEN"
 
 const (
 	resumeOpen   = "\x1b]7577;"
@@ -104,7 +104,7 @@ var (
 // 標準出力が端末のときだけそこへ書く。どちらも無ければ書かずにエラーを返す。
 // 呼ぶ側は、エラーでも自分の起動を止めない（合図が出なければ、今までどおり受け皿が戻す。ADR-0082 決めたこと 2）。
 func ArmResume(pid int, argv []string, cwd string) error {
-	sig, err := ResumeSignal(os.Getenv(ResumeToken), pid, time.Now(), argv, cwd)
+	sig, err := ResumeSignal(os.Getenv(ResumeKeyEnv), pid, time.Now(), argv, cwd)
 	if err != nil {
 		return err
 	}

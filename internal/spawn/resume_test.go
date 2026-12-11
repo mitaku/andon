@@ -13,8 +13,8 @@ import (
 // herdr-core 0.1.23 の crates/herdr-core/src/resume/protocol.rs の検査が載せている合図（署名の鍵 dummy-token-replace-me）。
 // 同じ入力から同じ本体と署名を組めれば、herdr-core の決まりと合う（ADR-0082 受け入れ条件 1）。
 const (
-	vectorToken = "dummy-token-replace-me"
-	vectorTime  = 1795543200
+	vectorKey  = "dummy-token-replace-me"
+	vectorTime = 1795543200
 )
 
 func TestResumeSignalMatchesHerdrCore(t *testing.T) {
@@ -28,7 +28,7 @@ func TestResumeSignalMatchesHerdrCore(t *testing.T) {
 		{[]string{"nvim", "-S", "/home/user/.local/state/nvim/sessions/8f2c1d.vim"}, "",
 			"pid=74877:time=1795543200:argv=bnZpbQ==,LVM=,L2hvbWUvdXNlci8ubG9jYWwvc3RhdGUvbnZpbS9zZXNzaW9ucy84ZjJjMWQudmlt:mac=9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b"},
 	} {
-		got, err := ResumeSignal(vectorToken, 74877, time.Unix(vectorTime, 0), c.argv, c.cwd)
+		got, err := ResumeSignal(vectorKey, 74877, time.Unix(vectorTime, 0), c.argv, c.cwd)
 		if err != nil {
 			t.Fatalf("%v: %v", c.argv, err)
 		}
@@ -90,7 +90,7 @@ func TestArmResume(t *testing.T) {
 	if err := os.WriteFile(tty, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(ResumeToken, "")
+	t.Setenv(ResumeKeyEnv, "")
 	if err := ArmResume(42, argv, "/workspace"); !errors.Is(err, ErrNoResumeToken) {
 		t.Fatalf("鍵が空のとき: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestArmResume(t *testing.T) {
 		t.Fatalf("鍵が空なのに書いた: %q", b)
 	}
 
-	t.Setenv(ResumeToken, vectorToken)
+	t.Setenv(ResumeKeyEnv, vectorKey)
 	if err := ArmResume(42, argv, "/workspace"); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestArmResume(t *testing.T) {
 	// 書いた列の署名が、本体と鍵から組み直したものと合う
 	body := strings.TrimSuffix(strings.TrimPrefix(s, "\x1b]7577;"), "\a")
 	at := strings.LastIndex(body, ":mac=")
-	if at < 0 || body[at+5:] != resumeMAC(body[:at], vectorToken) {
+	if at < 0 || body[at+5:] != resumeMAC(body[:at], vectorKey) {
 		t.Fatalf("署名が合わない: %q", body)
 	}
 

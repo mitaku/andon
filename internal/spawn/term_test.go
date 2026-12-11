@@ -27,27 +27,38 @@ func TestBareShell(t *testing.T) {
 
 func TestResuming(t *testing.T) {
 	// herdr-core 0.1.23 の resume_shell が組む形（first は exec で helper に替わる。そうでなければ helper を子に回す）
-	for _, argv := range [][]string{
-		{"/bin/bash", "-lic", `exec "$1" __resume "$2" --first`, "/bin/bash", "/opt/andon-home/.local/bin/herdr-core", "/s/resume-1-ab.json"},
-		{"bash", "-ic", `"$1" __resume "$2"; exec "$0" -i`, "bash", "/h/herdr-core", "/s/r.json"},
-		{"/bin/sh", "-c", `exec "$1" __resume "$2" --first`, "sh", "/h/herdr-core", "/s/r.json"},
-		{"/opt/andon-home/.local/bin/herdr-core", "__resume", "/s/resume-1-ab.json", "--first"},
-		{"/h/herdr-core", "__resume", "/s/r.json"},
+	for _, c := range []struct {
+		name string
+		argv []string
+	}{
+		{"bash", []string{"/bin/bash", "-lic", `exec "$1" __resume "$2" --first`, "/bin/bash", "/opt/andon-home/.local/bin/herdr-core", "/s/resume-1-ab.json"}},
+		{"bash", []string{"bash", "-ic", `"$1" __resume "$2"; exec "$0" -i`, "bash", "/h/herdr-core", "/s/r.json"}},
+		{"sh", []string{"/bin/sh", "-c", `exec "$1" __resume "$2" --first`, "sh", "/h/herdr-core", "/s/r.json"}},
+		{"herdr-core", []string{"/opt/andon-home/.local/bin/herdr-core", "__resume", "/s/resume-1-ab.json", "--first"}},
+		{"herdr-core", []string{"/h/herdr-core", "__resume", "/s/r.json"}},
 	} {
-		if !Resuming(argv) {
-			t.Errorf("再開の途中と読まない: %q", argv)
+		if !Resuming(c.name, c.argv) {
+			t.Errorf("再開の途中と読まない: %s %q", c.name, c.argv)
 		}
 	}
-	for _, argv := range [][]string{
-		nil,
-		{"/bin/bash"},
-		{"-bash"},
-		{"/opt/andon/bin/andon", "dispatcher", "run"},
-		{"vim", "x"},
-		{"/h/herdr-core", "__resume"},
+	for _, c := range []struct {
+		name string
+		argv []string
+	}{
+		{"", nil},
+		{"bash", []string{"/bin/bash"}},
+		{"bash", []string{"-bash"}},
+		{"andon", []string{"/opt/andon/bin/andon", "dispatcher", "run"}},
+		{"vim", []string{"vim", "x"}},
+		{"herdr-core", []string{"/h/herdr-core", "__resume"}},
+		// シェルを直に指す shebang の台本（#!/bin/bash の ./tests/run）。argv の頭はシェルでも、名前は台本の名前
+		{"run", []string{"/bin/bash", "./tests/run"}},
+		{"deploy", []string{"/bin/sh", "/srv/deploy", "--now"}},
+		// 名前が取れないときも、シェルの起動の指定と読まない
+		{"", []string{"/bin/bash", "-lic", "x"}},
 	} {
-		if Resuming(argv) {
-			t.Errorf("再開の途中と読んだ: %q", argv)
+		if Resuming(c.name, c.argv) {
+			t.Errorf("再開の途中と読んだ: %s %q", c.name, c.argv)
 		}
 	}
 }

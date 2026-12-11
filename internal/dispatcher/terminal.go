@@ -135,7 +135,7 @@ func ensureTerm(andon, cwd string, wait time.Duration, waiting func(), waitResum
 			}
 			break
 		}
-		if !spawn.Resuming(t.Foreground.Argv) {
+		if !spawn.Resuming(t.Foreground.Name, t.Foreground.Argv) {
 			break
 		}
 		age, aerr := procAge(t.Foreground.Pid)
@@ -320,7 +320,7 @@ var (
 // 出したかを返す（検査が見る）。
 func armResume(only string, stderr io.Writer) bool {
 	addr := os.Getenv("HC_TERMINAL_ID")
-	if addr == "" || os.Getenv(spawn.ResumeToken) == "" {
+	if addr == "" || os.Getenv(spawn.ResumeKeyEnv) == "" {
 		return false
 	}
 	t, err := hcGet(addr)

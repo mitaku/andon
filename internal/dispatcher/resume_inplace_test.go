@@ -181,7 +181,7 @@ func TestArmResume(t *testing.T) {
 	written := func() string { b, _ := os.ReadFile(tty); return string(b) }
 
 	t.Setenv("HC_TERMINAL_ID", "t9")
-	t.Setenv(spawn.ResumeToken, "tok")
+	t.Setenv(spawn.ResumeKeyEnv, "tok")
 	self("dispatcher")
 	if !armResume("", io.Discard) {
 		t.Fatal("role=dispatcher の端末で合図を出さない")
@@ -200,10 +200,10 @@ func TestArmResume(t *testing.T) {
 	for name, set := range map[string]func(){
 		"ラベルが別の役":       func() { self("chief-of-staff") },
 		"hc の端末の外":      func() { self("dispatcher"); t.Setenv("HC_TERMINAL_ID", "") },
-		"鍵が無い（古い core）": func() { self("dispatcher"); t.Setenv(spawn.ResumeToken, "") },
+		"鍵が無い（古い core）": func() { self("dispatcher"); t.Setenv(spawn.ResumeKeyEnv, "") },
 	} {
 		t.Setenv("HC_TERMINAL_ID", "t9")
-		t.Setenv(spawn.ResumeToken, "tok")
+		t.Setenv(spawn.ResumeKeyEnv, "tok")
 		set()
 		if armResume("", io.Discard) || written() != "" {
 			t.Fatalf("%s: 合図を出した: %q", name, written())
@@ -224,5 +224,19 @@ func TestMainArmsAfterLockUnlessOnce(t *testing.T) {
 	pass := strings.Index(s, "c.Pass(only)")
 	if lock < 0 || arm < 0 || pass < 0 || lock >= arm || arm >= pass || strings.Count(s, "armResume(") != 1 {
 		t.Fatalf("Main が鍵のあと・見回りの前に、--once でないときだけ armResume を呼ばない（lock %d・arm %d・pass %d）", lock, arm, pass)
+	}
+}
+
+// シェルを直に指す shebang の台本（名前は台本の名前）は、argv の頭がシェルでも再開の途中と読まず、今までどおり触らない
+func TestEnsureLeavesShebangScriptAlone(t *testing.T) {
+	d, round := newEnsure(t)
+	read := fakeAge(t, time.Hour, nil)
+	putTerm(t, filepath.Join(d, "term"), `{"name":"run","pid":4242,"argv":["/bin/bash","./tests/run"]}`)
+	did, calls, err := round()
+	if err == nil || errors.Is(err, ErrResuming) || did != "" || calls != nil || !strings.Contains(err.Error(), "触らない") {
+		t.Fatalf("shebang の台本を片付けたか、再開の途中と読んだ: %q %q %v", did, calls, err)
+	}
+	if len(*read) != 0 {
+		t.Fatalf("shebang の台本で始まった時刻を読んだ: %v", *read)
 	}
 }

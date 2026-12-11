@@ -8,7 +8,7 @@ set -uo pipefail
 
 export ANDON_WORKSPACE=$tmp/ws
 mkdir -p "$ANDON_WORKSPACE/projects"
-token=verify-token-$run
+key=verify-key-$run
 command -v script >/dev/null || { echo "FAIL script（util-linux）が無いので、端末の中で dispatcher を起動できない"; exit 1; }
 
 # arm <説明> <端末のラベル role の値> <鍵> <dispatcher run の引数…>: script の pty の中で dispatcher を起動し、
@@ -40,7 +40,7 @@ check_signal() {
   [ -n "$body" ] || { echo "合図が無い"; return 1; }
   echo "  合図の本体: $body"
   mac=${body##*:mac=}
-  sum=$(printf '%s:%s' "${body%:mac=*}" "$token" | sha256sum | cut -d' ' -f1)
+  sum=$(printf '%s:%s' "${body%:mac=*}" "$key" | sha256sum | cut -d' ' -f1)
   [ "$mac" = "$sum" ] || { echo "署名が、本体と鍵の SHA-256（$sum）と合わない"; return 1; }
   pid=$(sed -n 's/^pid=\([0-9]*\):.*/\1/p' <<<"$body")
   [ "$pid" = "$want_pid" ] || { echo "pid が $pid で、dispatcher の pid $want_pid でない"; return 1; }
@@ -52,24 +52,25 @@ check_signal() {
 }
 
 # dt-arm: role=dispatcher の端末の常駐の回は、自分の pid で <andon> dispatcher run の合図を、鍵で署名して出す
-arm "dt-arm: role=dispatcher の端末で常駐の dispatcher を起動する" dispatcher "$token"
+arm "dt-arm: role=dispatcher の端末で常駐の dispatcher を起動する" dispatcher "$key"
 if why=$(check_signal "$(cat "$tmp/pid" 2>/dev/null)"); then
   ok "dt-arm: role=dispatcher の端末の常駐の dispatcher は、自分の pid で $andon dispatcher run（作業フォルダはセルの repo）の合図を、鍵で署名して端末に書く"
 else
   fail "dt-arm: role=dispatcher の端末で合図が正しくない: $why"
 fi
 # 出さない回: --once・ほかの役のラベルの端末・鍵の無い端末
-arm "dt-arm: --once の回" dispatcher "$token" --once
+arm "dt-arm: --once の回" dispatcher "$key" --once
 once=$(grep -c $'\x1b]7577;' "$tmp/tty.log" 2>/dev/null)
-arm "dt-arm: role=chief-of-staff の端末で常駐の dispatcher を起動する" chief-of-staff "$token"
+arm "dt-arm: role=chief-of-staff の端末で常駐の dispatcher を起動する" chief-of-staff "$key"
 other=$(grep -c $'\x1b]7577;' "$tmp/tty.log" 2>/dev/null)
 oget=$(grep -c '^hc get td --json' "$tmp/hc.calls")
 [ "${once:-x}" = 0 ] && [ "${other:-x}" = 0 ] && [ "$oget" -ge 1 ] \
   && ok "dt-arm: --once の回と、ラベルが role=dispatcher でない端末の回は、合図を書かない" \
   || fail "dt-arm: 出さない回に合図を書いたか、端末のラベルを読んでいない（--once ${once:-読めない} 件・別の役 ${other:-読めない} 件・hc get td $oget 回）"
 
-# dt-resume-wait: 担当の Stop フックは、dispatcher の端末の前に再開の途中のもの（引数つきのシェル・再開の helper）が出ていれば、
-# 始まって 30 秒を過ぎるまで片付けない。過ぎていれば片付けて起動し直す。引数の無いシェルはすぐ片付ける
+# dt-resume-wait: 担当の Stop フックは、dispatcher の端末の前に再開の途中のもの（名前もシェルの引数つきのシェル・再開の helper）が
+# 出ていれば、始まって 30 秒を過ぎるまで片付けない。過ぎていれば片付けて起動し直す。引数の無いシェルはすぐ片付ける。
+# 始まった時刻が読めない（無い pid）ときと、シェルを直に指す shebang の台本（名前は台本の名前）は触らない
 echo '{"labels":{"issue":"VC-0001"}}' >"$tmp/hc/tw.json"
 sleep 300 &
 young=$!
@@ -107,11 +108,88 @@ if [ -n "$old" ]; then
 else
   echo "note dt-resume-wait: pid 1 が始まって 60 秒以内なので、30 秒を過ぎた再開の場合は確かめていない"
 fi
+hook "dt-resume-wait: 始まった時刻の読めない再開の途中（無い pid）" "$helper" 2147483646
+! touched && grep -q '始まった時刻が読めない' "$tmp/step.out" \
+  && ok "dt-resume-wait: 前に出ている再開の途中のプロセスの始まった時刻が読めなければ、確かめられなかったと1行出して触らない" \
+  || fail "dt-resume-wait: 始まった時刻の読めない再開の途中を片付けたか、理由の行が無い"
+script='{"name":"run","pid":PID,"argv":["/bin/bash","./tests/run"]}'
+if [ -n "$old" ]; then
+  hook "dt-resume-wait: シェルを直に指す shebang の台本（名前は run。pid 1 の古いプロセス）" "$script" 1
+  ! touched && grep -q '触らない' "$tmp/step.out" \
+    && ok "dt-resume-wait: シェルを直に指す shebang の台本は、argv の頭がシェルでも再開の途中と読まず、30 秒を過ぎても触らない" \
+    || fail "dt-resume-wait: シェルを直に指す shebang の台本を片付けたか、触らない理由の行が無い"
+fi
 hook "dt-resume-wait: 引数の無いシェル" "$bare" "$young"
 restarted && grep -q 'シェルに替わっていた' "$tmp/step.out" \
   && ok "dt-resume-wait: 前が引数の無いシェルなら、今までどおり待たずに片付けて起動し直す" \
   || fail "dt-resume-wait: 引数の無いシェルを片付けて起動し直さない"
 kill "$young" 2>/dev/null
 wait "$young" 2>/dev/null
+
+# dt-boot-wait: andon boot は、dispatcher の端末の前に再開の途中のものが出ていれば、始まって 30 秒を過ぎるまで読み直す。
+# 途中で andon dispatcher run に替われば触らず、替わらなければ止まった再開として片付けて起動し直す。
+# boot は切り離して打つ（tests/andon-boot.sh と同じ env -i と一時のパッケージ・HOME・セルの repo。PATH には andon と偽の hc だけ）
+bt=$tmp/boot
+mkdir -p "$bt/pkg/bin" "$bt/pkg/templates" "$bt/pkg/skills/worker" "$bt/ws/projects/demo/kanban" "$bt/home" "$bt/path"
+echo '{"permissions":{"deny":["Bash(gh pr merge:*)"]}}' >"$bt/pkg/settings.json"
+cp "$VERIFY_REPO/package/codex.rules" "$bt/pkg/codex.rules"
+printf -- '---\nname: claude\n---\nパッケージ\n' >"$bt/pkg/templates/claude.md"
+echo worker >"$bt/pkg/skills/worker/SKILL.md"
+echo '# 環境' >"$bt/pkg/environment.md"
+echo '# 書き方' >"$bt/pkg/writing.md"
+echo '# 案件' >"$bt/ws/AGENTS.local.md"
+printf 'version: 3\n' >"$bt/ws/projects/demo/kanban/config.yaml"
+cp "$andon" "$bt/pkg/bin/andon" && cp "$andon" "$bt/path/andon"
+# 偽の hc: get dispatcher は、印のファイルが無ければ before、在れば after を返す。ほかの get は無い端末。ほかは記録して 0
+cat >"$bt/path/hc" <<EOF
+#!/bin/sh
+PATH=/usr/bin:/bin
+echo "hc \$*" >>"$bt/calls"
+if [ "\$1 \$2 \$3" = "get dispatcher --json" ]; then
+  if [ -e "$bt/switch" ]; then cat "$bt/after"; else cat "$bt/before"; fi
+  exit 0
+fi
+[ "\$1" = get ] && exit 1
+exit 0
+EOF
+chmod +x "$bt/path/hc"
+boot() {
+  : >"$bt/calls"
+  echo "-- $1"
+  local t0 rc=0
+  t0=$(date +%s)
+  env -i PATH="$bt/path" HOME="$bt/home" CLAUDE_CONFIG_DIR="$bt/home/.claude" ANDON_HOME="$bt/pkg" \
+    ANDON_WORKSPACE="$bt/ws" ANDON_MANAGED_SETTINGS="$bt/managed.json" andon boot >"$bt/out" 2>&1 || rc=$?
+  took=$(( $(date +%s) - t0 ))
+  grep -i 'dispatcher' "$bt/out" | sed 's/^/  | /'
+  echo "  終了コード $rc・$took 秒"
+  grep -E '^hc (get dispatcher|keep|kill|rm|run .*--name dispatcher)' "$bt/calls" | sort | uniq -c | sed 's/^/  /'
+}
+moved() { grep -qE '^hc (keep|kill|rm) |^hc run .*--name dispatcher' "$bt/calls"; }
+sleep 300 &
+young=$!
+echo "{\"address\":\"t1\",\"state\":\"live\",\"argv\":[\"/bin/bash\"],\"labels\":{\"role\":\"dispatcher\"},\"foreground\":${helper//PID/$young}}" >"$bt/before"
+echo '{"address":"t1","state":"live","argv":["/bin/bash"],"labels":{"role":"dispatcher","herdr.space":"andon-demo","herdr.tab":"andon-demo-dispatcher"},"foreground":{"name":"andon","pid":1,"argv":["/opt/andon/bin/andon","dispatcher","run"]}}' >"$bt/after"
+rm -f "$bt/switch"
+( sleep 4; touch "$bt/switch" ) &
+boot "dt-boot-wait: 再開の途中が 4 秒あとに andon dispatcher run に替わる"
+if ! moved && [ "$took" -ge 4 ] && grep -q 'すでに動いている' "$bt/out"; then
+  ok "dt-boot-wait: boot は再開の途中を読み直し、andon dispatcher run に替わったら端末に触らない（$took 秒待った）"
+else
+  fail "dt-boot-wait: 替わる再開の途中を boot が片付けたか、待たなかった（$took 秒）"
+fi
+kill "$young" 2>/dev/null; wait "$young" 2>/dev/null
+sleep 300 &
+young=$!
+echo "{\"address\":\"t1\",\"state\":\"live\",\"argv\":[\"/bin/bash\"],\"labels\":{\"role\":\"dispatcher\"},\"foreground\":${helper//PID/$young}}" >"$bt/before"
+rm -f "$bt/switch"
+boot "dt-boot-wait: 再開の途中のまま替わらない"
+calls=$(grep -E '^hc (keep|kill|rm) |^hc run .*--name dispatcher' "$bt/calls" | cut -d' ' -f2-3 | tr '\n' ' ')
+if [ "$calls" = "keep t1 kill t1 rm t1 run --bg " ] && [ "$took" -ge 25 ] && grep -q '再開が止まっていた' "$bt/out"; then
+  ok "dt-boot-wait: 替わらない再開の途中は、boot が 30 秒まで読み直したあと止まった再開として片付けて起動し直す（$took 秒）"
+else
+  fail "dt-boot-wait: 替わらない再開の途中を、30 秒待ってから片付けて起動し直さない（$took 秒・$calls）"
+fi
+kill "$young" 2>/dev/null; wait "$young" 2>/dev/null
 
 [ "$fails" = 0 ]
