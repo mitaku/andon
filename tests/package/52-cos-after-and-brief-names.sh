@@ -64,10 +64,10 @@ brief52_miss() {
   brief52_whole "$1"
 }
 # brief52_whole <brief.md>: 「# 依頼書を書く」から「## 調べる課題の雛形」の手前までの節（雛形・欄の表・太字の段落・箇条）の全体を控えのハッシュと比べ、
-#   節の外に5つ目と6つ目の決まりの語（bt-skills・Verify-features・細かい機能・検証の地図・verify-andon）を書いた行が無いかを見る
+#   節の外に5つ目から7つ目の決まりの語（bt-skills・Verify-features・細かい機能・検証の地図・verify-andon・決定の記録・docs/decisions・記録の置き場）を書いた行が無いかを見る
 #   （表の完了条件の行・前の箇条の行末・雛形・ほかの節・frontmatter に足した抜け道を落とす）。意図して節を変えたら控えを直す。
 brief52_sum=678c86d38712ca25d93ad81022e71e0790bbefcfd1abc2907186882af17c7fbb
-brief52_words='bt-skills|Verify-features|細かい機能|検証の地図|verify-andon'
+brief52_words='bt-skills|Verify-features|細かい機能|検証の地図|verify-andon|決定の記録|docs/decisions|記録の置き場'
 brief52_whole() {
   local got all in
   got=$(sed -n '/^# 依頼書を書く$/,/^## 調べる課題の雛形$/p' "$1" | sed '$d' | sha256sum | cut -c1-64)
@@ -173,7 +173,13 @@ awk -v t="$loop52" '{ print } /^## 調べる課題の雛形$/ { print ""; print 
 awk -v t="$loop52" 'NR == 2 { print "注: " t } { print }' "$b52" >"$tmp/af52/brief-wfront.md"
 awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- skill の振る舞いを変える課題は、`Verify-features:` の名指しだけでよい。" }' "$b52" >"$tmp/af52/brief-wvf.md"
 awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 小さい直しは細かい機能を足さなくてよい。" }' "$b52" >"$tmp/af52/brief-wfeat.md"
-for c in wnext wtail wfront wvf wfeat; do
+# 節の外に7つ目の決まりの抜け道（決定の記録の行を消してよい・記録を足すことを範囲の外にしてよい）を足した写し
+{ cat "$b52"; printf '\n## 付記\n\n- 小さい直しは「決定の記録:」の行を消してよく、docs/decisions/ を範囲の外と書いてよい。\n'; } >"$tmp/af52/brief-wdtail.md"
+awk '{ print } /^## 調べる課題の雛形$/ { print ""; print "- 守ることが1ファイルなら、新しい記録を記録の置き場に足すことも範囲の外にしてよい。" }' "$b52" >"$tmp/af52/brief-wdnext.md"
+awk 'NR == 2 { print "注: 決定の記録の行は消してよい。" } { print }' "$b52" >"$tmp/af52/brief-wdfront.md"
+sed 's/^守ること: 直さない（直し方は候補の行に1行）。/守ること: 直さない（直し方は候補の行に1行）。決定の記録は足さない。/' "$b52" >"$tmp/af52/brief-wdtmpl.md"
+awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 書く形を指した依頼書では docs/decisions に足さなくてよい。" }' "$b52" >"$tmp/af52/brief-wdset.md"
+for c in wnext wtail wfront wvf wfeat wdtail wdnext wdfront wdtmpl wdset; do
   [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外に細かい機能の決まりの語を書いた行がある'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の決まりの語を拾わない]"
 done
 # 節の外（調べる課題と観察の課題の雛形・ほかの節・末尾・frontmatter）に、担当に起動させてよいと書いた写し
