@@ -186,8 +186,8 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 		return &w
 	}
 	var out, errb bytes.Buffer
-	code := gate.Main([]string{c.id}, nil, &out, &errb)
-	if code == 3 && strings.Contains(strings.ToLower(errb.String()), "rate limit") {
+	code, gerr := gate.Run([]string{c.id}, &out, &errb)
+	if gate.RateLimited(gerr) {
 		res.State = "rate-limited"
 		return &w
 	}
@@ -452,7 +452,7 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 	w.Polled = now.UTC().Format("2006-01-02T15:04:05Z")
 	state, head, err := prOpenHead(number, owner+"/"+name)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "rate limit") {
+		if gate.RateLimited(err) {
 			res.State = "rate-limited"
 		}
 		res.Log = append(res.Log, fmt.Sprintf("%s の PR の head が読めない（次に聞く巡で聞き直す）: %v", c.id, err))
@@ -508,7 +508,7 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 	// （headMoved と同じく、回し直すのは open の PR だけ）
 	open, err := c.prOpen(rep)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "rate limit") {
+		if gate.RateLimited(err) {
 			res.State = "rate-limited"
 		}
 		res.Log = append(res.Log, fmt.Sprintf("%s の repo が仕組みの働かない repo に変わったが、PR が open かを読めない（次に聞く巡で聞き直す）: %v", c.id, err))
@@ -1161,7 +1161,7 @@ func gh(args ...string) (string, error) {
 	cmd.Stderr = &errb
 	out, err := cmd.Output()
 	if err != nil {
-		return string(out), fmt.Errorf("gh %s: %v %s", args[0]+" "+args[1], err, firstLine(errb.String()))
+		return string(out), gate.GHFailed(args[0]+" "+args[1], err, errb.String(), firstLine(errb.String()))
 	}
 	return string(out), nil
 }

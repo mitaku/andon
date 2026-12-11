@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,5 +92,34 @@ func TestRepoReserveRateLimited(t *testing.T) {
 				t.Fatalf("RepoReserve = %+v, %v、want 上限の誤り", r, err)
 			}
 		})
+	}
+}
+
+// gh の失敗が上限かは、gh を打った所（GHFailed）で gh の出力の全体から1回だけ決め、誤りの型に持つ。呼び手は誤りの文でなく
+// 型で見分ける: 文に残した分（out）に上限の語が無くても上限と読み、包んだ（%w）誤りでも読み、文に上限の語があっても型が上限でなければ
+// 上限と読まない（ADR-0034 決めたこと 9 の gate の落ち方）。
+func TestGHFailedRateLimitByType(t *testing.T) {
+	exit := errors.New("exit status 1")
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"上限", GHFailed("pr view", exit, "GraphQL: API rate limit exceeded for user ID 1.\n", "GraphQL: API rate limit exceeded for user ID 1."), true},
+		{"2 行目の上限（文には 1 行目だけ残す）", GHFailed("pr view", exit, "HTTP 403\ngh: You have exceeded a secondary rate limit.\n", "HTTP 403"), true},
+		{"包んだ上限", fmt.Errorf("積んだ課題の前の課題 T-0001 の PR が読めない: %w", GHFailed("pr view", exit, "API rate limit exceeded", "x")), true},
+		{"上限でない gh の失敗", GHFailed("pr view", exit, "HTTP 502: Bad Gateway\n", "HTTP 502: Bad Gateway"), false},
+		{"文にだけ上限の語がある誤り", errors.New("gh pr view: exit status 1 API rate limit exceeded"), false},
+		{"誤りが無い", nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := RateLimited(c.err); got != c.want {
+				t.Fatalf("RateLimited(%v) = %v、want %v", c.err, got, c.want)
+			}
+		})
+	}
+	if got := GHFailed("pr view", exit, "boom\n", "boom").Error(); got != "gh pr view: exit status 1 boom" {
+		t.Fatalf("GHFailed の文が前の形でない: %q", got)
 	}
 }
