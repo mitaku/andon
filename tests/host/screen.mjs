@@ -550,12 +550,12 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
 // files-plus against a fake exec: the parts of Herdr's files mod it carries are the current App's
 // (herdr-app 0.1.21): one shared git scan, paused while the window is in the back, and folders on
 // remote Windows machines listed with PowerShell when sh isn't there.
-async function filesPane({ on = null, noSh = false, here = { active: true }, ui = NO_UI, bare = false } = {}) {
+async function filesPane({ on = null, noSh = false, here = { active: true }, ui = NO_UI, bare = false, platform = 'linux', wsl = false } = {}) {
   const calls = [];
   const ns = await load(`${HOST}/files-plus`, {
     spaces: () => [{ id: 's1', active: true, machine: on, folder: '/r' }], panes: () => [{ pane: 'p1', cwd: '/r' }],
-    focused: () => ({ pane: 'p1' }), theme: () => THEME, settings: () => ({ font_family: 'mono', font_size: 12 }),
-    window: () => ({ platform: 'linux', active: here.active }), props: () => (bare ? { bare: true } : null), appHome: () => '/nowhere',
+    focused: () => ({ pane: 'p1' }), theme: () => THEME, settings: () => ({ font_family: 'mono', font_size: 12, wsl }),
+    window: () => ({ platform, active: here.active }), props: () => (bare ? { bare: true } : null), appHome: () => '/nowhere',
     watchFolder: () => Object.assign(new Promise(() => {}), { cancel() {} }),
     exec: async (cmd, a, opts = {}) => {
       calls.push([cmd, fromMod(a), opts.on ?? null]);
@@ -594,6 +594,18 @@ await check('files-plus: 別のマシンが Windows で sh が無ければ、フ
   const linux = await filesPane({ on: 'box1' });
   await linux.open();
   assert.ok(!linux.calls.some(([c]) => c === 'powershell'), 'sh のあるマシンで PowerShell を打った');
+});
+
+await check('files-plus: App が Windows でも端末を WSL で動かす設定なら、手元のフォルダを sh で読む。設定が無ければ PowerShell で読む（App 0.1.19 の直し）', async () => {
+  const inWsl = await filesPane({ platform: 'windows', wsl: 'Ubuntu' });
+  const v = await inWsl.open();
+  assert.equal(v.error, null, `一覧が誤りになった: ${v.error}`);
+  assert.ok(inWsl.calls.some(([c]) => c === 'sh'), 'WSL の設定で sh を打たない');
+  assert.ok(!inWsl.calls.some(([c]) => c === 'powershell'), 'WSL の設定で PowerShell を打った');
+  const plain = await filesPane({ platform: 'windows' });
+  await plain.open();
+  assert.ok(plain.calls.some(([c, , where]) => c === 'powershell' && where === null), '設定の無い Windows で PowerShell を打たない');
+  assert.ok(!plain.calls.some(([c]) => c === 'sh'), '設定の無い Windows で sh を打った');
 });
 
 await check('files-plus: 同じ repo の git status は、パネルが2つでも1回で、急がない読み直しとウィンドウが裏にある間は打たない（App 0.1.18 の直し）', async () => {
