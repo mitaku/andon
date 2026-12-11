@@ -34,7 +34,7 @@ A row (radius 8, padding 6×8, gap 9), like Herdr's agents rows: the program ico
 
 ## Built from
 
-- `mod.json`: `{ "place": "none", "title": "Inbox", "focusable": true }`. The `andon` layout is Herdr's `main` with this mod in place of `agents` (left column: the andon mod's brand, this mod at weight 2 with min 120, `spaces` at weight 1, the `workspace-chrome` footer; right: `tabs`, the shown tab with `pane` headers, `files` / `changes`, `workspace-status`).
+- `mod.json`: `{ "place": "none", "title": "Inbox", "focusable": true }`. The `andon` layout is Herdr's `main` with this mod in place of `agents` (left column: the andon mod's brand, this mod at weight 2 with min 120, `spaces` at weight 1, the `workspace-chrome` footer; right: `tabs`, the shown tab with `pane` headers, `files` / `changes`; no status row, as Herdr App 0.1.19's look has none).
 - `herdr`: `agents()`, `terminals()` (labels, `turn`, `status_ms`, `report`, `parent`), `spaces()` (tab names and `named`), `panes()` (branch), `machines()`, `focused().agent`, `layout()` (is the waiting pane there), `exec` (only `andon waiting list`), `setAgentOrder(needs + projects)`, `run`, `nextCommand()`, `shared` / `setShared`, `theme()`, `localStorage`. No `hc`, no `notify`.
 - `parseWaiting` (exported): what `andon waiting list` printed, as the items' kinds, times and `call` (when it is a boolean) or why it can't be read.
 - `ROLE_ICON` (exported): the icon file of each role that talks with you (`chief-of-staff.svg`, `chief-engineer.svg`); a row of such a role draws it instead of the program's icon.

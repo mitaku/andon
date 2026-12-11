@@ -1,13 +1,15 @@
 // Context header: a pane's header that says which work this is and what it waits for.
 //   { "tab": "active", "pane": { "header": { "content": { "mod": "context-header" }, "height": 46 } } }
 // Line 1: the program's icon, the name (a named tab, else the agent's own title), the status,
-// how long it has been in it. Line 2: machine · space · tab · branch · folder,
-// or, while blocked, what the agent asks. Hovering shows split, zoom and close for this pane.
+// how long it has been in it. Line 2: only what Herdr App doesn't show and only Andon knows: what
+// the agent asks while blocked, else the Andon project of an issue's terminal (its `project` label).
+// The App's own header shows the folder and branch, and its tabs and Spaces the rest, so line 2 doesn't.
+// Hovering shows split, zoom and close for this pane.
 // Props from the app: { pane, terminal }. Click: focus the pane. Nothing is written.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { panes, terminals, spaces, props, run, theme, home } from "herdr";
+import { panes, terminals, spaces, props, run, theme } from "herdr";
 import { displayName } from "./name.js";
 
 const CHROME = "mods/workspace-chrome";
@@ -30,10 +32,12 @@ function andonName(labels) {
   return labels.role === "chief-engineer" ? `CE ${issue} ${title}` : labels.role ? null : `${issue} ${title}`;
 }
 
-function folder(cwd) {
-  if (!cwd) return "";
-  const h = home();
-  return cwd === h ? "~" : cwd.startsWith(h + "/") || cwd.startsWith(h + "\\") ? "~" + cwd.slice(h.length) : cwd;
+// The project of an Andon issue's terminal (a worker or a reviewer): its Space is named "<id> <title>",
+// so the App doesn't show the project. A role's terminal (Chief of Staff, Chief Engineer, dispatcher)
+// sits in a Space the andon mod names after the project, so line 2 doesn't say it again.
+function andonProject(labels) {
+  if (labels?.role || typeof labels?.issue !== "string" || typeof labels?.project !== "string") return "";
+  return labels.project.replace(/[\s\p{Cc}]+/gu, " ").trim();
 }
 
 function duration(ms) {
@@ -74,8 +78,6 @@ export default class ContextHeader extends View {
     const report = term.report ?? {};
     const labelled = agent ? andonName(term.labels) : null;
     const name = labelled ?? (agent ? displayName({ title: p.title, program: p.program, address: p.terminal }, tab) : p.title || p.program?.name || "shell");
-    // Line 2 doesn't say the name again; an Andon issue's tab is named after its id, which line 1 has.
-    const tabName = tab && !/^\d+$/.test(tab.name) && !labelled ? tab.name : null;
     return {
       p,
       agent,
@@ -86,9 +88,7 @@ export default class ContextHeader extends View {
       kind: p.status === "blocked" ? KIND[report.kind] ?? null : null,
       msg: p.status === "blocked" ? short(report.msg) : "",
       kids: kids.length,
-      where: [machine ?? "This computer", space?.name, tabName].filter((x) => x && x !== name),
-      branch: p.branch && p.branch !== "main" && p.branch !== "master" ? p.branch : null,
-      folder: folder(p.cwd),
+      project: andonProject(term.labels),
     };
   }
 
@@ -120,7 +120,7 @@ export default class ContextHeader extends View {
     const pane = f.p.pane;
     const pic = icon(f.p.program, 14, t.dim);
     const mark = this.mark(t, f);
-    const second = f.msg || [...f.where, f.branch, f.folder].filter(Boolean).join(" · ");
+    const second = f.msg || f.project;
     return v_flex()
       .id(`ctx-head-${pane}`)
       .size_full()
