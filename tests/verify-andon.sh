@@ -43,6 +43,8 @@
 #   環境の ANDON_VERIFY_CHANGED=1（引数なしの回だけ。CI の PR の tests の job が渡す）: 比べる base（3c と同じ）から変えたものに関係する場面だけを
 #            回す（5 の前の scope_of。--only と同じに場面を選び、8 も名指した分だけ見る）。7 の土台・道の共通の部品などを変えたら全部、関係する場面が
 #            無ければ 7 と 8 の当たる場合を回さない。5・6 は、この検査・検証の skill・それが読む tests/lib/ を変えたときだけ回す。全部は main の回が回す
+#   環境の ANDON_VERIFY_NOSELF=1（引数なしの回だけ。tests/run --changed が、地図の側を変えた回に ANDON_VERIFY_CHANGED=1 と一緒に渡す）:
+#            5・6 と 8 の自分の確かめを回さない（手元の回は自分の確かめを回さない。ADR-0078 決めたこと 11）
 # 7 を並べる:7 の場面は、この検査の時間のほとんどを占める（場面ごとに道を丸ごと回す）。付けずに回す回と --only の回は、7 を
 #   ANDON_VERIFY_JOBS 本（既定は tests/lib/cpus.sh の数で、4 まで。1 なら並べずにこのプロセスで回す）の子のプロセスに分けて、5・6 と並べて回す。
 #   子は自分の偽のセルで 7 を頭から通り、場面の頭（scene）で、まだどの子も取っていない場面だけを取って道を回す（取らない場面は --only の
@@ -195,6 +197,9 @@ verify_base=${ANDON_VERIFY_BASE:-} # 3c の比べる base（tests/lib/andon.sh �
 # 変えたものに関係する場面だけを回すか（5 の前の scope_of の段）。6 の写しの回と 7 の子には渡さない（渡すと、名指した回し方の代わりに範囲を選び直す）
 verify_changed=${ANDON_VERIFY_CHANGED:-}
 unset ANDON_VERIFY_CHANGED
+# 自分の確かめ（5・6 と 8 の写しの確かめ）を回さないか（tests/run --changed が地図の側を変えた回に渡す。ADR-0078 決めたこと 11）。写しの回と 7 の子には渡さない
+verify_noself=${ANDON_VERIFY_NOSELF:-}
+unset ANDON_VERIFY_NOSELF
 . tests/lib/andon.sh
 . tests/lib/andon-refs.sh
 export ANDON_BIN=$andon # 6 の写しの回が焼き直さない
@@ -1322,6 +1327,11 @@ scope_apply() {
   fi
   if [ "$selfcheck" = false ]; then echo "skip verify-andon: 5・6 の自分の確かめ（この検査と検証の skill と、それが読む tests/lib/ を変えていない）"; fi
 }
+# 環境の ANDON_VERIFY_NOSELF=1（引数なしの回だけ。tests/run --changed が地図の側を変えた回に渡す）: 選んだ場面は回し、5・6 と 8 の自分の確かめは
+#   回さない（手元の回は自分の確かめを回さない。ADR-0078 決めたこと 11）。自分の確かめは PR の CI と main の回が回す。
+#   回すかは場面を選ぶ前の回し方で決める（選んで deep が false になった回でも、self の行で 5・6 を回さない）
+noself=false
+if [ "${verify_noself:-}" = 1 ] && [ "$selfcheck" = true ] && [ "$only_given" = false ]; then noself=true; fi
 if [ "${verify_changed:-}" = 1 ] && [ "$selfcheck" = true ] && [ "$only_given" = false ]; then
   if [ -z "${base:-}" ]; then
     echo "skip verify-andon: 変えたものに関係する場面だけを回す回だが、比べる base が無いので全部を回す"
@@ -1330,6 +1340,11 @@ if [ "${verify_changed:-}" = 1 ] && [ "$selfcheck" = true ] && [ "$only_given" =
     scope_apply "$scope" "$base"
   fi
 fi
+# 選んだ範囲がまだ自分の確かめを回す回（5・6 か、--only でない回の 8）だけ、理由の行を出す
+if [ "$noself" = true ] && { [ "$selfcheck" = true ] || { [ "$deep" = true ] && [ -z "$only" ]; }; }; then
+  echo "skip verify-andon: 5・6 と 8 の自分の確かめ（tests/run --changed が ANDON_VERIFY_NOSELF=1 を渡した。PR の CI と main の回が回す。全部は tests/run tests/verify-andon.sh）"
+fi
+if [ "$noself" = true ]; then selfcheck=false; fi
 
 # 5. features.sh: 当たる範囲・当たらない範囲（文書・Go のテストだけ）。drive.sh は知らない機能を 2 で断る
 # 5〜7 は --shape のとき回さない（地図の形だけを見る回は、偽のセルの道を待たない）。5・6 は --only のときも回さない（selfcheck）
@@ -1794,6 +1809,21 @@ if [ "$selfcheck" = true ]; then
     && grep -qF 'skip verify-andon: 変えたものに関係する場面が無い' <<<"$out" && grep -qF 'skip verify-andon: 5・6 の自分の確かめ' <<<"$out" \
     && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" && ! grep -q '^ok   verify-andon: 7 の場面' <<<"$out" \
     || die "ANDON_VERIFY_CHANGED=1 の回が、文書だけの変更で 7 と 5・6 を回さずに終わらない（rc $rc）: $out"
+  # ANDON_VERIFY_NOSELF=1 も渡した回（tests/run --changed が地図の側を変えた回）は、5・6 を回す変更（地図の目次。scope_of が self を出し、
+  #   場面は選ばない）でも 5・6 を回さず、理由の行を出す。ANDON_VERIFY_NOSELF だけ・場面を選ぶ前の回し方で決めることの確かめ
+  echo x >>"$rv/$skill/features/README.md"
+  rc=0; out=$(ANDON_VERIFY_BASE=$rvhead ANDON_VERIFY_CHANGED=1 ANDON_VERIFY_NOSELF=1 ANDON_VERIFY_SHAPE= bash "$rv/tests/verify-andon.sh" 2>&1) || rc=$?
+  rvgit checkout -q -- . || die "repo の写しの今の木を戻せない"
+  { [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -q '^FAIL verify-andon: 地図の誤りが [0-9]* 件' <<<"$out"; }; } \
+    && grep -qF 'skip verify-andon: 5・6 と 8 の自分の確かめ（tests/run --changed が ANDON_VERIFY_NOSELF=1 を渡した' <<<"$out" \
+    && ! grep -qF 'features.sh は当たる範囲で' <<<"$out" && ! grep -q '^ok   verify-andon: 7 の場面' <<<"$out" \
+    || die "ANDON_VERIFY_NOSELF=1 の回が、地図の目次だけの変更で 5・6 を回さずに終わらない（rc $rc）: $out"
+  # 8 の自分の確かめは 7 の全部の場面のあとにしか届かず、写しの回で打つと重いので、止める行を字面で見る: 8 の中で --only の分岐を閉じた直後に
+  #   1つだけ在り、最初の自分の確かめ（照らす条件の表の写し）より前にある
+  n8=$(awk '/^# 8\. /{ s = 1 } s && /^  if \[ -n "\$only" \]; then$/{ o = 1 } o && /^  fi$/{ f = NR; o = 0 } s && $0 == "  if [ \"$noself\" = true ]; then finish; fi" { g[++k] = NR } s && /^  # 自分の確かめ: 照らす条件の表の写し/ && !c { c = NR } END { print f + 0, (k == 1 ? g[1] : -k), c + 0 }' "$0")
+  read -r n8f n8g n8c <<<"$n8"
+  [ "$n8f" -gt 0 ] && [ "$n8g" -gt "$n8f" ] && [ "$n8g" -lt "$n8c" ] && [ "$(sed -n "$((n8f + 1)),$((n8g - 1))p" "$0" | grep -cvE '^[[:space:]]*(#|$)')" = 0 ] \
+    || die "8 で ANDON_VERIFY_NOSELF=1 の回に自分の確かめを止める行が、--only の分岐の直後で自分の確かめより前に1つだけ無い（--only の分岐の終わり・止める行・最初の自分の確かめの行: $n8）"
   # 裏で回した写しの回を待ち、積んだ順に確かめる
   rc=0; wait "$s6pid" || rc=$?
   s6pid=
@@ -7084,6 +7114,8 @@ $cgaps"
     echo "skip verify-andon: 5・6 の features.sh と自分の確かめ、7 の名指さない場面、8 のほかの細かい機能の当たる場合と照らす条件と自分の確かめ（--only。PR を出す前は付けずに全部を回す）"
     finish
   fi
+  # ANDON_VERIFY_NOSELF=1 の回（上の 5 の前で理由の行を出した）は、ここから下の自分の確かめを回さない
+  if [ "$noself" = true ]; then finish; fi
 
   # 自分の確かめ: 照らす条件の表の写しと 7 の写しで、表の行の当たる場合を消す・走らない分岐に置く・別の名前の判定に添える・数えない形にする・
   # 表に無い行を名指す・道を変えたのに表を書かない・形を崩すと、名前と行つきで落ちる。そのままの写しでは落ちない

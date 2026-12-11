@@ -7,7 +7,9 @@
 #                    変えたものは <base>（既定は origin/main との merge-base）からの差分と、未 commit・未追跡のファイル。
 #                    <base> は commit。commit でなければ断る（ファイルを渡すと、git diff がパスと読んで変えたものを取り違える）。
 #                    地図の側（検証の skill の置き場・verify-andon.sh・tests/lib/）を変えていなければ、verify-andon.sh は
-#                    地図の形だけ（--shape）を見る（scope.sh --verify）。全部を回すなら tests/run tests/verify-andon.sh と名指す。
+#                    地図の形だけ（--shape）を見る（scope.sh --verify）。変えていれば、変えたものに関係する場面だけを回し
+#                    （ANDON_VERIFY_CHANGED=1。PR の CI と同じ選び方）、自分の確かめは回さない（ANDON_VERIFY_NOSELF=1）。
+#                    全部を回すなら tests/run tests/verify-andon.sh と名指す。
 #   <tests/x.sh>...  渡した検査だけ（打った所からのパス。tests/ の直下の .sh だけ）。鍵も標準入力も表もほかの回と同じ。
 #                    検査に引数は渡さない。--changed と混ぜない。
 # 手元では --changed、全部は CI に任せる。go test ./... は別に打つ。検査は標準入力を閉じて走る（端末の入力を待って止まらない）。
@@ -68,8 +70,9 @@ if gd=$(git rev-parse --absolute-git-dir 2>/dev/null); then
   grep -qxF "$abs" "$gd/andon-tests-run-lock" 2>/dev/null || echo "$abs" >>"$gd/andon-tests-run-lock" 2>/dev/null || true
 fi
 
-# verify-andon.sh を地図の形だけにするのは、下の --changed の判定だけ（外から渡った値で全部の回を軽くしない）
-unset ANDON_VERIFY_SHAPE
+# verify-andon.sh を地図の形だけにするのも、場面を絞って自分の確かめを飛ばすのも、下の --changed の判定だけ
+# （外から渡った値で全部の回と名指した回を軽くしない）
+unset ANDON_VERIFY_SHAPE ANDON_VERIFY_CHANGED ANDON_VERIFY_NOSELF
 case $mode in
   all) exec bash tests/lib/run-tests.sh ;;
   files)
@@ -96,5 +99,11 @@ if vbase=${ANDON_VERIFY_BASE:-$(git merge-base HEAD origin/main 2>/dev/null)} &&
   [ "$(printf '%s\n%s\n' "$vdiff" "$vnew" | bash tests/lib/scope.sh --verify)" = shape ]; then
   export ANDON_VERIFY_SHAPE=1
   echo "verify-andon.sh は地図の形だけ（--shape）: $(git rev-parse --short "$vbase") から地図の側を変えていない"
+else
+  # 地図の側を変えた回（と、判定できなかった回）は、PR の CI と同じ選び方（PR #913）で変えたものに関係する場面だけを回し、
+  # 検査の自分の確かめ（5・6 と 8 の写しの確かめ）は回さない（ADR-0078 決めたこと 11）。比べる base を決められなければ
+  # verify-andon.sh が全部の場面を回す
+  export ANDON_VERIFY_CHANGED=1 ANDON_VERIFY_NOSELF=1
+  echo "verify-andon.sh は変えたものに関係する場面だけを回し、自分の確かめは回さない: 地図の側を変えた（全部は tests/run tests/verify-andon.sh）"
 fi
 exec bash tests/lib/run-tests.sh "${tests[@]}"
