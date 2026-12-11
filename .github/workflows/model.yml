@@ -1,6 +1,13 @@
 name: model
 on:
+  # PR では、model/check の結果を決める入力（model/ の下・model/check が model/ の外から読む process/states/issue.yaml・
+  # この workflow 自身）を変えたときだけ回す。main への push では毎回回す（ADR-0079 決めたこと 4）。model/check が
+  # model/ の外から読むパスを足したら、ここにも足す（workflow_test.go が落とす）
   pull_request:
+    paths:
+      - "model/**"
+      - "process/states/issue.yaml"
+      - ".github/workflows/model.yml"
   push:
     branches: [main]
 permissions:
