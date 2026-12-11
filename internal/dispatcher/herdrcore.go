@@ -85,7 +85,7 @@ func KeepHerdrCore(home string) (string, error) {
 		}
 		return "", fmt.Errorf("%s を開けない: %w", src, err)
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // 読むだけで開いたファイル。閉じる失敗で写しは変わらない
 	st, err := f.Stat()
 	if err != nil {
 		return "", fmt.Errorf("%s を読めない: %w", src, err)
