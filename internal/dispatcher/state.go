@@ -243,6 +243,11 @@ func eventKey(n Notification) string {
 		k += "\x00" + strconv.Itoa(d.N)
 	case contract.VersionDetail:
 		k += "\x00" + d.Repo
+	case contract.GateDetail:
+		if d.RulesetUnread {
+			// ruleset を続けて読めない知らせは 1 回しか積まないので、同じ課題の gate の通知（approve のまま 10 分など）と置き換え合わない
+			k += "\x00ruleset_unread"
+		}
 	}
 	return k
 }

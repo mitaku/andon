@@ -488,3 +488,26 @@ func TestMergeDeliversRulesetUnread(t *testing.T) {
 		}
 	}
 }
+
+// TestPushKeepsRulesetUnread は、ruleset を続けて読めない知らせ（ruleset_unread）と、同じ課題のほかの通知 gate（approve のまま
+// 10 分など）が、待ちの上でどちらの順に積んでも置き換え合わないことを見る（どちらも 1 回しか積まないので、消えると出し直されない）。
+// 同じ種類どうしは今までどおり新しい 1 件に置き換わる。
+func TestPushKeepsRulesetUnread(t *testing.T) {
+	stuck := Notification{At: "2026-12-12T00:00:00Z", Project: "demo", Issue: "D-0001", Kind: "gate",
+		Detail: contract.GateDetail{Decision: "approve", Reasons: []string{MainFailingReason}, Record: "/r.json"}}
+	unread := Notification{At: "2026-12-12T00:01:00Z", Project: "demo", Issue: "D-0001", Kind: "gate",
+		Detail: contract.GateDetail{Decision: "approve", Reasons: []string{"仕組みが働く repo かを 10 回続けて読めない: x"}, Record: "/r.json", RulesetUnread: true}}
+	for _, order := range [][]Notification{{stuck, unread}, {unread, stuck}} {
+		var s State
+		s.Push(order[0])
+		s.Push(order[1])
+		if len(s.Pending) != 2 {
+			t.Fatalf("同じ課題の通知 gate の 2 つが置き換え合った: %+v", s.Pending)
+		}
+		s.Push(order[1])
+		s.Push(order[0])
+		if len(s.Pending) != 2 {
+			t.Fatalf("同じ種類の通知 gate が新しい 1 件に置き換わらない: %+v", s.Pending)
+		}
+	}
+}

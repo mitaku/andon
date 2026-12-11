@@ -134,7 +134,7 @@ Andon ではこれに、ターンの切れ目で渡すフック（§3 の経路�
 - **Chief of Staff 自身が起動した変化は知らせない**（`by` が `terminal:<chief_of_staff>` の行）。自分のしたことを自分に知らせても答えが増えるだけ。オーナーが手で起動した変化は知らせる。
 - **端末の外から書かれた答えだけを `answered` にする。** kanban は書き手を端末の番号（`terminal:<id>`）かユーザー名でしか記録しない。端末の外から書かれた答えは、オーナーのペイン（`andon waiting answer` は端末の中では断る）の答えとして Chief of Staff に届ける。担当は答えを Chief of Staff からだけ受けるので、dispatcher は担当へ直に送らない（ADR-0042 決めたこと 18・19）。
 - **dispatcher 自身が出した問いは、出した巡で1回だけ積む。** `andon issue merge` の gate の問いは merge が返す `asked` を、dispatcher が `andon issue ask` で出した問いはその場で積む。積んだ問いには控えに印（課題と `n`）を付け、次の巡の 4b はその問いの行（`by` が `terminal:dispatcher` の `{"question": n, "status": "open"}`）を読んだら印を消して積み直さない。積み直すと、間に drain が渡していれば同じ問いが2度届く。印が無いのは、積んだあと控えを保存する前に dispatcher が落ちたとき（待ちの通知も読んだ位置も保存されていない）で、そのときは問いの行から積む。
-- 積むとき、**同じ課題の同じ出来事は新しい1件に置き換える**。課題の無い `signal` は、同じ信号（`detail` の `source` と `key`。fingerprint はこの2つから決まる）だけを置き換える（別の信号どうしは消し合わない）。`asked` と `answered` は問いの `n` ごとの出来事で、同じ課題の2つ目の問いが1つ目を消さない（ADR-0017 決めたこと 8 の (d)）。
+- 積むとき、**同じ課題の同じ出来事は新しい1件に置き換える**。課題の無い `signal` は、同じ信号（`detail` の `source` と `key`。fingerprint はこの2つから決まる）だけを置き換える（別の信号どうしは消し合わない）。`asked` と `answered` は問いの `n` ごとの出来事で、同じ課題の2つ目の問いが1つ目を消さない（ADR-0017 決めたこと 8 の (d)）。`gate` のうち `ruleset_unread` のあるもの（ruleset を続けて読めない知らせ。§5）は別の出来事で、同じ課題のほかの `gate`（approve のまま 10 分など）と置き換え合わない。
 - `review` の `detail.pr` は `report.json` の `pr`。PR の無い報告（レビュアー・repo の無い課題）は `report` として知らせる（schema が `pr` を要するため）。
 - 拾った通知を Chief of Staff に届けるか、記録だけにするかは §3.2 の表で決まる。この表の `kind` はどれも拾い続け、記録だけのものも消さない。
 - 問いの JSON（`library/questions/<n>.json`）は kanban の行のあとに置かれるので、無ければ1回だけ次の見回りまで待つ（その行から読み直す）。それでも無い・読めなければ飛ばしてログに残す。
