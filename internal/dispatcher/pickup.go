@@ -452,10 +452,10 @@ func Asking(rows []ledger.Row) map[string]bool {
 func (p *project) watch(now time.Time, cos string) {
 	nowMs := now.UnixMilli()
 	// 子のレビュアーの課題が todo／doing の親は止まって見えても待っている。オーナーの課題（who: person。
-	// andon issue ask --new --parent で親を持つ）はレビュアーでないので数えない（ADR-0057 決めたこと 7）
+	// andon issue ask --new --parent で親を持つ）と担当の子の課題はレビュアーでないので数えない（ADR-0057 決めたこと 7）
 	reviewing := map[string]bool{}
 	for _, t := range p.tasks {
-		if s := t.Str("status"); t.Str("parent") != "" && t.Str("who") != "person" && (s == "todo" || s == "doing") {
+		if s := t.Str("status"); isReviewer(t) && (s == "todo" || s == "doing") {
 			reviewing[t.Str("parent")] = true
 		}
 	}

@@ -534,7 +534,8 @@ func TestWatchNotifiesStopped(t *testing.T) {
 
 // オーナーの課題（who: person）は、親の担当の課題のレビュアーではない。andon issue ask --new --parent <id> で作った
 // オーナーの課題が todo の間も、親の担当が idle のまま 15 分たてば stalled を知らせる（ADR-0057 決めたこと 7）。
-// レビュアーの子の課題（who が無い）は今までどおり stalled を止める。
+// 担当の子の課題（profile が -review で終わらない）も、todo・doing の間に親の担当の stalled を止めない。
+// レビュアーの子の課題は今までどおり stalled を止める。
 func TestOwnerChildDoesNotHideStalled(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -542,6 +543,10 @@ func TestOwnerChildDoesNotHideStalled(t *testing.T) {
 		want  int
 	}{
 		{"オーナーの課題", ledger.Issue{"id": "S-8", "status": "todo", "parent": "S-7", "who": "person"}, 1},
+		{"担当の子の課題（todo）", ledger.Issue{"id": "S-9", "status": "todo", "parent": "S-7", "profile": "claude-medium"}, 1},
+		{"担当の子の課題（doing）", ledger.Issue{"id": "S-9", "status": "doing", "parent": "S-7", "profile": "claude-medium"}, 1},
+		{"profile の無い子の課題", ledger.Issue{"id": "S-9", "status": "doing", "parent": "S-7"}, 1},
+		{"レビュアーの課題（todo）", ledger.Issue{"id": "S-7-r1", "status": "todo", "parent": "S-7", "profile": "codex-review"}, 0},
 		{"レビュアーの課題", ledger.Issue{"id": "S-7-r1", "status": "doing", "parent": "S-7", "profile": "codex-review"}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
