@@ -86,10 +86,11 @@ func TestEnsureResumeAgeUnreadable(t *testing.T) {
 // 替わらなければ片付けて起動し直す。
 func TestEnsureFromBootWaitsForResume(t *testing.T) {
 	// 前に出ているプロセスは、検査が始まったときに始まったとみる
-	boot := func(t *testing.T) (d string, started time.Time) {
+	// grace は期限に届かせない場面では長く取る。順は n 回目の読みで決まり、期限は負荷で揺れる偽の hc の起動時間に食われない
+	boot := func(t *testing.T, grace time.Duration) (d string, started time.Time) {
 		d, _ = newEnsure(t)
 		old, oldAge := ResumeGrace, procAge
-		ResumeGrace = 200 * time.Millisecond
+		ResumeGrace = grace
 		started = time.Now()
 		procAge = func(int) (time.Duration, error) { return time.Since(started), nil }
 		t.Cleanup(func() { ResumeGrace, procAge = old, oldAge })
@@ -107,7 +108,7 @@ func TestEnsureFromBootWaitsForResume(t *testing.T) {
 
 	// 3 回目の読みで andon dispatcher run に替わる → 何もしない
 	t.Run("替わる", func(t *testing.T) {
-		d, _ := boot(t)
+		d, _ := boot(t, 10*time.Second)
 		putTerm(t, filepath.Join(d, "term"), fgResumeShell)
 		putTerm(t, filepath.Join(d, "term.2"), fgResumeHelper)
 		putTerm(t, filepath.Join(d, "term.3"), fgDispatcher)
@@ -118,7 +119,7 @@ func TestEnsureFromBootWaitsForResume(t *testing.T) {
 	})
 	// 替わらないまま 30 秒（ここでは 200ms）を過ぎる → 片付けて起動し直す
 	t.Run("止まる", func(t *testing.T) {
-		d, started := boot(t)
+		d, started := boot(t, 200*time.Millisecond)
 		putTerm(t, filepath.Join(d, "term"), fgResumeHelper)
 		did, calls, err := run(d)
 		if err != nil || !strings.Contains(did, "再開が止まっていた") || strings.Join(calls, "\n") != strings.Join(respawnCalls, "\n") {
@@ -133,7 +134,7 @@ func TestEnsureFromBootWaitsForResume(t *testing.T) {
 	})
 	// 再開の途中に前に何も出ない間があっても、待ちの中なら読み直す
 	t.Run("途中で取れない", func(t *testing.T) {
-		d, _ := boot(t)
+		d, _ := boot(t, 10*time.Second)
 		putTerm(t, filepath.Join(d, "term"), fgResumeShell)
 		putTerm(t, filepath.Join(d, "term.2"), "null")
 		putTerm(t, filepath.Join(d, "term.4"), fgDispatcher)
