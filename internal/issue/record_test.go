@@ -113,6 +113,30 @@ func TestRecordDirtyPass(t *testing.T) {
 	}
 }
 
+// repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
+// command はそこでなく打った所で走る（repo の無い課題は、打った所が作業フォルダの issues/<id>）
+func TestRecordNoRepoIgnoresWorktree(t *testing.T) {
+	for _, repo := range []any{nil, ""} {
+		f := newFixture(t)
+		cell := t.TempDir()
+		f.task["worktree"] = cell
+		if repo == nil {
+			delete(f.task, "repo")
+		} else {
+			f.task["repo"] = repo
+		}
+		here := t.TempDir()
+		t.Chdir(here)
+		rc, out, errs := f.recordRun("--", "pwd")
+		if rc != 0 {
+			t.Fatalf("rc=%d err=%q", rc, errs)
+		}
+		if got, _, _ := strings.Cut(out, "\n"); got != here {
+			t.Errorf("repo=%v: command が %s で走った（打った所 %s・kanban の worktree %s）", repo, got, here, cell)
+		}
+	}
+}
+
 func TestRecordNoRepo(t *testing.T) {
 	f := newFixture(t)
 	rc, _, errs := f.recordRun("--", "true")

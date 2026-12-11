@@ -949,20 +949,19 @@ func (r *reader) issues() []*issue {
 		}
 		raw["id"] = id
 		var v struct {
-			Created  string   `yaml:"created"`
-			After    []string `yaml:"after"`
-			Links    []string `yaml:"links"`
-			Profile  string   `yaml:"profile"`
-			Parent   string   `yaml:"parent"`
-			Session  string   `yaml:"session"`
-			Worktree string   `yaml:"worktree"`
+			Created string   `yaml:"created"`
+			After   []string `yaml:"after"`
+			Links   []string `yaml:"links"`
+			Profile string   `yaml:"profile"`
+			Parent  string   `yaml:"parent"`
+			Session string   `yaml:"session"`
 		}
 		if doc.Decode(&v) != nil {
 			r.skip(r.rel(path), 0, "issue.yaml が YAML でない")
 			continue
 		}
 		t := &issue{id: id, after: len(v.After) > 0, links: v.Links, profile: v.Profile, parent: ledger.CanonID(v.Parent),
-			session: v.Session, worktree: v.Worktree, raw: raw}
+			session: v.Session, worktree: raw.Worktree(), raw: raw}
 		t.created, _ = parseAt(v.Created)
 		_, _, isRound := ledger.SplitRound(id)
 		t.reviewer = isRound || strings.HasSuffix(v.Profile, "-review")

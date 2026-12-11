@@ -96,6 +96,16 @@ func (t Issue) Path(k string) string {
 	return s
 }
 
+// Worktree は課題の worktree（Path("worktree")）。repo の無い課題は空を返す。repo の無い課題の作業フォルダは kanban の
+// issues/<id> で、そこはセルの repo の中にあるので、旗を付けずに打った kanban start（担当が直しを受けて doing に戻すときなど）は
+// セルの repo の根を worktree に書く。その根は課題の worktree でないので、読み手は使わない
+func (t Issue) Worktree() string {
+	if t.Str("repo") == "" {
+		return ""
+	}
+	return t.Path("worktree")
+}
+
 func (l *Ledger) Show(id string) (Issue, error) {
 	out, err := l.Run("", "show", id, "--json")
 	if err != nil {

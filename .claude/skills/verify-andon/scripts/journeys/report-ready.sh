@@ -31,6 +31,35 @@ step "rr-record: 証拠の command を記録で撮る" "$andon" issue record "$i
   || fail "rr-record: 記録か出力が無い・形が違う"
 jq -c . "$lib/runs/1.json" 2>/dev/null | sed 's/^/  runs\/1.json: /'
 
+# repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
+# andon issue record は、その根でなく打った所（repo の無い課題の作業フォルダ issues/<id>）で command を走らせる。
+# repo のある課題は、打った所でなく kanban の worktree で走らせる（比べの前提）
+nr=$(HC_TERMINAL_ID=tc "$kanban" add "$run の repo の無い課題" --profile claude)
+nrwt=$tmp/cell-root nrok=$tmp/wt-norepo-pair
+for w in "$nrwt" "$nrok"; do git init -q "$w" && git -C "$w" commit -q --allow-empty -m one; done
+HC_TERMINAL_ID=tc "$kanban" set "$nr" status=doing "worktree=$nrwt" branch=main >/dev/null
+ny=$(HC_TERMINAL_ID=tc "$kanban" add "$run の repo のある課題（record の比べ）" --profile claude)
+HC_TERMINAL_ID=tc "$kanban" set "$ny" status=doing "worktree=$nrok" repo=github.com/example/sample-site "branch=$branch-pair" >/dev/null
+nrdir=$tmp/project/kanban/issues/$nr
+nrin() { (cd "$1" && shift && "$@"); } # nrin <dir> <command…>: dir で打つ
+nrrc=0; step "rr-norepo-record: repo の無い課題 $nr の作業フォルダで pwd を記録で撮る" nrin "$nrdir" "$andon" issue record "$nr" -- pwd || nrrc=$?
+nrgot=$(sed -n 1p "$nrdir/library/runs/1.log" 2>/dev/null)
+nyrc=0; step "rr-norepo-record: repo のある課題 $ny をその作業フォルダで pwd を記録で撮る" nrin "$tmp/project/kanban/issues/$ny" "$andon" issue record "$ny" -- pwd || nyrc=$?
+nygot=$(sed -n 1p "$tmp/project/kanban/issues/$ny/library/runs/1.log" 2>/dev/null)
+echo "  | repo の無い課題 $nr: 終了コード $nrrc・走った所 ${nrgot:-無い}（worktree $nrwt）"
+echo "  | repo のある課題 $ny: 終了コード $nyrc・走った所 ${nygot:-無い}（worktree $nrok）"
+if [ "$nrrc" != 0 ]; then
+  fail "rr-norepo-record: repo の無い課題の記録を撮れない（終了コード $nrrc）"
+elif [ "$nrgot" = "$(cd "$nrwt" && pwd -P)" ]; then
+  fail "rr-norepo-record: repo の無い課題の command が、kanban の worktree（セルの repo の根）で走った"
+elif [ "$nrgot" != "$(cd "$nrdir" && pwd -P)" ]; then
+  fail "rr-norepo-record: repo の無い課題の command が、打った所（issues/<id>）で走らない（$nrgot）"
+elif [ "$nyrc" != 0 ] || [ "$nygot" != "$(cd "$nrok" && pwd -P)" ]; then
+  fail "rr-norepo-record: repo のある課題の command が、kanban の worktree で走らない（終了コード $nyrc・走った所 ${nygot:-無い}）"
+else
+  ok "rr-norepo-record: repo の無い課題の command は打った所（issues/<id>）で走り、kanban の worktree を読まない。repo のある課題は worktree で走る"
+fi
+
 # rr-ready-refuse: 報告の前の ready は断られ、kanban は動かない
 step "rr-ready-refuse: 報告の前に submit を打つ" "$andon" issue submit "$id" \
   && fail "rr-ready-refuse: 報告が無いのに submit が通った" \

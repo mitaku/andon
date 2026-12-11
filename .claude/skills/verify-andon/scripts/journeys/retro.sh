@@ -273,6 +273,34 @@ jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s) and
   || fail "rt-symlink: 外を指す issue.yaml の中身を束ねたか、飛ばした記録に名指さない"
 rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" || fail "rt-symlink: 課題 $sl の issue.yaml を戻せない"
 
+# repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
+# andon retro collect は、その根を cwd に持つセッションのオーナーの文を、repo の無い課題のものと数えない。repo のある課題は
+# worktree を cwd に持つセッションの文をその課題のものと数える（比べの前提）
+tn=$("$kanban" add "$run の repo の無い課題（オーナーの文）" --profile claude)
+ty=$("$kanban" add "$run の repo のある課題（オーナーの文）" --profile claude)
+tnwt=$tmp/cell-root tywt=$tmp/wt-norepo-pair
+mkdir -p "$tnwt" "$tywt" "$HOME/.claude/projects/verify-typed"
+"$kanban" set "$tn" status=doing "worktree=$tnwt" branch=main >/dev/null
+"$kanban" set "$ty" status=doing "worktree=$tywt" repo=github.com/example/sample-site branch=verify/pair >/dev/null
+tat=$(date -u -d '-1 hour' +%FT%TZ)
+for w in "$tnwt" "$tywt"; do # 最初のオーナーの文（起動の最初のメッセージ）は抜かないので、2つ目の文を見る
+  for u in 1 2; do
+    jq -cn --arg c "$w" --arg at "$tat" --arg u "u-${w##*/}-$u" --arg t "$run の ${w##*/} で打った文 $u" \
+      '{type: "user", uuid: $u, timestamp: $at, cwd: $c, origin: {kind: "human"}, promptSource: "typed", message: {role: "user", content: $t}}'
+  done >"$HOME/.claude/projects/verify-typed/$(cat /proc/sys/kernel/random/uuid).jsonl"
+done
+step "rt-norepo-typed: repo の無い課題 $tn と repo のある課題 $ty のある kanban で、担当の端末 tw が andon retro collect を打つ" env HC_TERMINAL_ID=tw "$andon" retro collect
+jq -c --arg r "$run" '.typed[] | select(.text | startswith($r)) | {issue, role, text}' "$tmp/step.out" 2>/dev/null | sed 's/^/  typed: /'
+if ! jq -e '.typed | type == "array"' "$tmp/step.out" >/dev/null; then
+  fail "rt-norepo-typed: 出力が読めないか、オーナーの文の並び（typed）が無い"
+elif jq -e --arg t "$run の cell-root で打った文 2" 'any(.typed[]; .text == $t)' "$tmp/step.out" >/dev/null; then
+  fail "rt-norepo-typed: kanban の worktree（セルの repo の根）を cwd に持つ文を、repo の無い課題 $tn のものと数えた"
+elif ! jq -e --arg t "$run の wt-norepo-pair で打った文 2" --arg y "$ty" 'any(.typed[]; .text == $t and .issue == $y)' "$tmp/step.out" >/dev/null; then
+  fail "rt-norepo-typed: repo のある課題 $ty の worktree を cwd に持つ文を、その課題のものと数えない"
+else
+  ok "rt-norepo-typed: repo の無い課題の kanban の worktree を cwd に持つ文を数えず、repo のある課題の worktree を cwd に持つ文はその課題のものと数える"
+fi
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls" "$tmp/gh.calls"

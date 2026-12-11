@@ -517,7 +517,7 @@ func fresh(root string, issues []ledger.Issue, rows []ledger.Row, now time.Time,
 func taskOf(id string, raw ledger.Issue) *task {
 	return &task{id: id, title: raw.Str("title"), status: raw.Str("status"), profile: raw.Str("profile"),
 		parent: ledger.CanonID(raw.Str("parent")), who: raw.Str("who"), repo: raw.Str("repo"),
-		worktree: raw.Path("worktree"), routine: raw.Str("routine"), estimate: raw.Str("estimate")}
+		worktree: raw.Worktree(), routine: raw.Str("routine"), estimate: raw.Str("estimate")}
 }
 
 func (r *reader) tasks() []*task {

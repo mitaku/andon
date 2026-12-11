@@ -358,7 +358,7 @@ func (p *project) cwds(id string, t ledger.Issue, launches []launchRow) []string
 			out = append(out, filepath.Clean(s))
 		}
 	}
-	add(t.Str("worktree"))
+	add(t.Worktree())
 	for _, l := range launches {
 		if l.Repo != nil {
 			add(l.Repo.Path)

@@ -14,6 +14,10 @@
   - 見るファイル: `internal/measure/measure.go`、`internal/waiting/waiting.go`
 - `ms-tokens` 課題の担当のセッションの記録（Claude Code）から、トークンを入力・出力・キャッシュの読み書きに分けて数える。記録の無い課題は `null`。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/tokens.go`、`internal/sessionlog/sessionlog.go`
+- `ms-norepo-tokens` repo の無い Codex の課題のトークンは、kanban の `worktree`（担当が旗を付けずに打った `kanban start` が書いたセルの repo の根）を cwd に持つ rollout を数えず `null`。repo のある Codex の課題は `worktree` を cwd に持つ rollout を数える。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/measure/measure.go`、`internal/measure/tokens.go`、`internal/ledger/ledger.go`
+  - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
+  - 照らす条件 2: `internal/ledger/ledger.go` の `Worktree`。課題に repo があれば、kanban の `worktree` を返す
 - `ms-breakdown` 内訳の節が、期間に片付いた課題の結果の記録（`library/outcome.json`）の `breakdown` を役ごとに合わせ、Chief of Staff のトークンをハーネスの役ごとの生の記録（`~/.local/state/andon/otel/<slug>/roles/chief-of-staff/<日付>.traces.jsonl`）から数えた日数と一緒に出す。プロファイルごとの節に、片付いた担当の課題がプロファイルごとに出る。見る道: 検証の担当だけ。
   - 見るファイル: `internal/measure/breakdown.go`、`internal/measure/measure.go`、`internal/trace/roletokens.go`、`internal/trace/check.go`、`schema/measure.schema.json`
 - `ms-knowledge` 知識の節が、期間に片付いた担当の課題について、依頼書（`brief.md`）に wiki のページを載せた課題の数、結果の記録の内訳の読み（`breakdown.knowledge`）からページを読んだ課題の数と読まれた数の多いページ、wiki の置き場（`<ANDON_WORKSPACE>/wiki/`）の Topics と Entities のうち読まれなかったページ、報告の申告（`report.json` の `gaps[]`）の種類ごと・先ごとの数と繰り返しを出す。見る道: 検証の担当だけ。
@@ -59,6 +63,7 @@
 - **書かないことを確かめる。** `ok   ms-readonly` が見えれば、打つ前と後で kanban とセッションの記録の sha256 が同じ。
 - **前の PR 待ちを数えない（`ms-behind`）。** 書かないことを確かめたあと、片付いた課題の `library/gate/` に今の時刻の gate の記録を、通した記録（`approve`）・前の PR 待ち（`behind`）・載せ替えを頼む直し（`restack: true` の `fix`）・印の無い `fix`・前の判定を引き継いだ `fix`（`carried_from`）の順に 1 つずつ置き、置くたびに `andon metrics show --json` を打つ。`ms-behind` の行に、5 回の効率の節とプロファイル `claude` の節の gate の数が出る。通した記録で両方が記録 1・`fix` 0、`behind` と `restack` の `fix` を足しても数が変わらず、印の無い `fix` で記録と `fix` が 1 ずつ増え、`carried_from` の `fix` で変わらず、`ok   ms-behind` が 9 行見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
+- **repo の無い Codex の課題のトークンを読む。** `ms-norepo-tokens` の行に、repo の無い課題と repo のある課題の `tokens` が出る。repo の無い課題が `null`、repo のある課題が出力 8 で、`ok   ms-norepo-tokens` が見えれば動いた。
 
 ## 変えたら動かすパス
 
@@ -77,6 +82,7 @@
 
 - `tests/andon-measure.sh`（偽の gh で、バイナリの入口・表・終了コードを見る）
 - `go test ./internal/measure/`（数え方の細部を、手で数えた値と突き合わせる）
+- `go test ./internal/measure/` の `TestIssuesNoRepoWorktree`（repo の無い課題の `worktree` を cwds に足さない）
 
 ## 落とし穴
 
