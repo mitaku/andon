@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # ハーネスの受け口（features/otel.md）。受け口が listen しているかと、当てたあとに起動した Claude Code の担当・レビュアーの
 # 課題の置き場（~/.local/state/andon/otel/<slug>/issues/<id>/traces.jsonl）を読む。読むだけ。何も起動しない・止めない。
-# 当てたあとに Claude Code で起動した課題がまだ無いか、どの課題もまだ記録を持たないか、流れを出した課題の記録に interaction がまだ無ければ 3（未確認）。
+# 当てたあとに Claude Code で起動した課題がまだ無いか、どの課題もまだ記録を持たないか、流れを出した課題の記録に interaction がまだ無いか、
+# 次に当てた時刻が読めなければ 3（未確認）。FAIL が 1 つでもあれば、未確認があっても 1。
 set -uo pipefail
 . "$(dirname "$0")/../cell.sh"
+# 段は前の段が落ちても止めず、どれも自分の ok・FAIL・note を出す（features/README.md の「証拠と未確認の書き方」）。段の ok は、段の頭で控えた
+# 落ちた数（fails）と比べて自分の段の FAIL だけで決める。前の段の結果に頼る段（ot-trace は ot-records が数えた課題）は、頼る結果が無ければ
+# 理由を書いた note を出す。終了コードは最後に決める: FAIL が 1 つでもあれば 1、未確認（unconf）があれば 3、ほかは 0
+unconf=false
 root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel
 
 # ot-listen: 127.0.0.1:4318 が andon の受け口の名前を返す（今の状態）
@@ -47,10 +52,12 @@ else
   btime=$(awk '/^btime /{print $2}' /proc/stat)
   started_ms=$((btime * 1000 + ${f[19]:-0} * 1000 / $(getconf CLK_TCK))) # stat の 22 番目（状態から数えて 20 番目）は起動からの tick
   echo "-- ot-applied: pid $rpid・実体 ${exe:-読めない}・起動 $(date -u -d "@$((started_ms / 1000))" +%Y-%m-%dT%H:%M:%SZ)"
-  if [ -n "$exe" ] && [[ "$exe" != *"(deleted)" ]] && [ "$started_ms" -ge "$now_ms" ]; then
-    ok "ot-applied: 受け口の実体は当てたパッケージで、最後に当てた時刻より後に起動している"
+  if [ -z "$exe" ] || [[ "$exe" == *"(deleted)" ]]; then
+    fail "ot-applied: 受け口の実体 ${exe:-（読めない）} が今のパッケージのファイルでない（消えたファイルか読めない。前のパッケージのまま動いている）"
+  elif [ "$started_ms" -lt "$now_ms" ]; then
+    fail "ot-applied: 受け口の起動が最後に当てた時刻より前（前のパッケージのまま動いている）"
   else
-    fail "ot-applied: 受け口が前のパッケージのまま動いている（実体が消えたファイルか、起動が最後に当てた時刻より前）"
+    ok "ot-applied: 受け口の実体は当てたパッケージで、最後に当てた時刻より後に起動している"
   fi
 fi
 
@@ -71,8 +78,25 @@ codex_kind='fromjson? | objects
     elif all($ts[]; . < $t) then "early"
     else "late" end'
 # 次に当てた時刻（ナノ秒）。ot-codex と ot-records が上の端に使う。今も当たっていれば 0
-u=0
-if [ -n "$a_until" ]; then u=$(date -u -d "$a_until" +%s 2>/dev/null)000000000 || { echo "note ot-codex: 次に当てた時刻 $a_until が読めない（ot-codex と ot-records の上の端が決まらないので、どちらも確かめない）"; exit 3; }; fi
+# cell.sh の since と breakdown.sh は時刻を字の順で比べる。字の順が時刻の順になるのは、秒までの UTC の Z の形（2026-01-01T00:00:00Z）だけで、
+# 読めない字（英字は数字より後に並ぶ）では端が無くなり、+01:00 などのずれの付いた形では端がずれて、別の commit の記録まで数えてしまう。
+# 当てた間の端（当てた時刻・次に当てた時刻）がその形でなければ（ubad）、当てた間で絞る段（ot-codex・ot-records・ot-trace-codex・ot-breakdown-codex）を、
+# dispatcher が切り替わった間の端がその形でなければ（dbad）、その間で結果の記録を絞る段（ot-breakdown・ot-knowledge・ot-ciwait）を、
+# 数えずに note を出して未確認にし、後ろの段へ進む。ot-breakdown は起動の記録も当てた間で読むので、ubad でも数えない
+zform='^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}T[0123456789]{2}:[0123456789]{2}:[0123456789]{2}Z$'
+# zbad <名前> <時刻>: 時刻が空でなく、秒までの UTC の Z の形でないか date が読めなければ、理由の1行を出す
+zbad() { [ -z "$2" ] || { [[ "$2" =~ $zform ]] && date -u -d "$2" +%s >/dev/null 2>&1; } || echo "$1 $2 が読めない（秒までの UTC の Z の形でない）"; }
+ubad_why=$(zbad 当てた時刻 "$a_at"; zbad 次に当てた時刻 "$a_until") ubad_why=${ubad_why//$'\n'/・}
+dbad_why=$(zbad 'dispatcher に切り替わった時刻' "$d_at"; zbad '次の dispatcher に切り替わった時刻' "$d_until") dbad_why=${dbad_why//$'\n'/・}
+u=0 ubad=false dbad=false
+[ -z "$ubad_why" ] || ubad=true
+[ -z "$dbad_why" ] || dbad=true
+if [ -n "$a_until" ] && [ "$ubad" = false ]; then u=$(date -u -d "$a_until" +%s)000000000; fi
+if [ "$dbad" = true ]; then unconf=true; fi
+if [ "$ubad" = true ]; then
+  unconf=true
+  echo "note ot-codex: $ubad_why（ot-codex と ot-records の数える間の端が決まらないので、どちらも確かめない）"
+fi
 cx=0
 cx_fails0=$fails
 prev=
@@ -94,9 +118,11 @@ while IFS=$'\t' read -r kanban id at; do
     [ "$output" = 0 ] || fail "ot-codex: $f に codex.tool_result の output が残っている"
     [ "$tied" -gt 0 ] && cx=$((cx + 1))
   done
-done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
+done < <([ "$ubad" = true ] || for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
   since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex")) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
-if [ "$fails" -gt "$cx_fails0" ]; then
+if [ "$ubad" = true ]; then
+  : # 上の note ot-codex が理由
+elif [ "$fails" -gt "$cx_fails0" ]; then
   : # ot-codex の FAIL の行が理由。ok を出さない
 elif [ "$cx" -gt 0 ]; then
   ok "ot-codex: 当てたあとに Codex で起動した課題の記録 $cx 本が課題に結ばれ、user.email と codex.tool_result の output が無い"
@@ -122,8 +148,14 @@ records_kind='fromjson? | .resourceSpans[0]? | objects
 lines=$(since "$ws"/projects/*/kanban/issues/*/library/launches.jsonl | jq -c 'select(.profile | test("codex") | not)')
 n=$(grep -c . <<<"$lines" || true)
 echo "-- ot-records: 当てたあとに Claude Code で起動した課題の起動 $n 件"
-[ "$n" -gt 0 ] || { echo "note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"; exit 3; }
+rec_fails0=$fails
 seen=0 seenl=()
+if [ "$ubad" = true ]; then
+  echo "note ot-records: $ubad_why。数える span の間の端が決まらないので確かめない"
+elif [ "$n" = 0 ]; then
+  unconf=true
+  echo "note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない。Chief of Staff が次に課題を起動したあとで打ち直す"
+fi
 prev=
 while IFS=$'\t' read -r kanban id at; do
   [ -n "$id" ] || continue
@@ -139,16 +171,29 @@ while IFS=$'\t' read -r kanban id at; do
   echo "  | $slug/$id: claude_code.llm_request を持つ行のうち、起動（$at）より後${a_until:+で次に当てた時刻より前}で andon.issue・andon.role を持つ行 $llm・起動より前か同じ秒の行 $early・次に当てた時刻（${a_until:-無し}）より後の行 $late・andon.issue か andon.role の無い行 $noattr・user.email を持つ行 $email"
   [ "$email" = 0 ] || fail "ot-records: $f に user.email が残っている"
   if [ "$llm" -gt 0 ]; then seen=$((seen + 1)); seenl+=("$kanban"$'\t'"$id"); fi
-done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
+done < <([ "$ubad" = true ] || for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
   since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex") | not) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
-[ "$fails" = 0 ] || exit 1
-[ "$seen" -gt 0 ] || { echo "note ot-records: 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い（前の起動の記録と、次に当てたあとの記録は数えない）。担当が 1 ターン以上動いたあとで打ち直す"; exit 3; }
-ok "ot-records: 当てたあとに起動した $seen 件の課題の記録に claude_code.llm_request と andon.issue・andon.role があり、user.email が無い"
+if [ "$ubad" = true ] || [ "$n" = 0 ]; then
+  : # 上の note ot-records が理由
+elif [ "$fails" -gt "$rec_fails0" ]; then
+  : # ot-records の FAIL の行が理由。ok を出さない（前の段の FAIL では黙らない）
+elif [ "$seen" = 0 ]; then
+  unconf=true
+  echo "note ot-records: 当てたあとに起動した課題のどれにも、まだ数える claude_code.llm_request の記録が無い（前の起動の記録と、次に当てたあとの記録は数えない）。担当が 1 ターン以上動いたあとで打ち直す"
+else
+  ok "ot-records: 当てたあとに起動した $seen 件の課題の記録に claude_code.llm_request と andon.issue・andon.role があり、user.email が無い"
+fi
 
 # ot-trace: ot-records が数えた課題から、置き場の記録に interaction のある課題を先に選び、当てたパッケージの andon issue trace --otlp を打つ（読むだけ）。
-# 選び方と判定は scripts/trace.sh。どの課題にも interaction がまだ無ければ（最初のターンの途中）、未確認の note にして ok にしない
+# 選び方と判定は scripts/trace.sh。どの課題にも interaction がまだ無ければ（最初のターンの途中）、未確認の note にして ok にしない。
+# ot-records が数えた課題が無ければ（ot-records が未確認の回）、選ぶ課題が無いので note にして未確認にする。ot-records が落ちた回も、数えた課題があれば打つ
 . "$(dirname "$0")/../trace.sh"
-trace_check
+if [ "${#seenl[@]}" = 0 ]; then
+  trace_unconfirmed=true
+  echo "note ot-trace: ot-records が数えた課題が無いので、流れを打つ課題が無い（理由は note ot-records の行）。課題 1 件の流れは確かめていない"
+else
+  trace_check
+fi
 # 段の表の 2 行（ADR-0061 決めたこと 16）: 依頼書が wiki のページを名指す課題と、report.json に申告のある課題を 1 件ずつ探し、
 # 当てたパッケージの andon issue trace --json にその段（brief_wiki・gaps）が出ることを見る（読むだけ。無ければ未確認の note）
 for want in brief_wiki gaps; do
@@ -168,7 +213,6 @@ for want in brief_wiki gaps; do
   echo "-- ot-trace: $(basename "$(dirname "$sk")")/$sid の段 $want ${nst:-読めない}"
   [ "${nst:-0}" -gt 0 ] && trace_ok "ot-trace: 課題 $sid の流れに段 $want が出る" || fail "ot-trace: 課題 $sid は段 $want の元の記録を持つのに、andon issue trace --json にその段が無い"
 done
-[ "$fails" = 0 ] || exit 1
 
 # ot-trace-codex: 当てたあとに Codex のプロファイルで起動した課題の置き場の traces.jsonl から、打たれたプロンプトのターン（turn/start の span のうち
 # rpc.request_id が temporary- で始まらないもの。同じ trace と span の id は 1 つに数える）を数え、1 つ以上ある最初の課題で、当てたパッケージの
@@ -195,9 +239,11 @@ while IFS=$'\t' read -r kanban id _; do
     | select(((.attributes // []) | map(select(.key == "rpc.request_id")) | .[0].value.stringValue // "") | startswith("temporary-") | not)
     | "\(.traceId)/\(.spanId)"' "$root/$slug/issues/$id/traces.jsonl" 2>/dev/null | sort -u | grep -c . || true)
   if [ "${n:-0}" -gt 0 ]; then cxk=$kanban cxid=$id cxn=$n cxslug=$slug; break; fi
-done < <(for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
+done < <([ "$ubad" = true ] || for f in "$ws"/projects/*/kanban/issues/*/library/launches.jsonl; do
   since "$f" | jq -r --arg k "${f%/issues/*}" 'select(.profile | test("codex")) | [$k, .issue, .at] | @tsv'; done | sort -t$'\t' -k1,1 -k2,2 -k3,3)
-if [ -z "$cxid" ]; then
+if [ "$ubad" = true ]; then
+  echo "note ot-trace-codex: $ubad_why。当てたあとの起動を数える間の端が決まらないので、Codex のターンをプロンプトとして木に入れることは確かめていない"
+elif [ -z "$cxid" ]; then
   echo "note ot-trace-codex: 当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン（turn/start）がまだ無い。Codex のターンをプロンプトとして木に入れることは確かめていない"
 else
   np= nb= nt=
@@ -222,12 +268,13 @@ else
     ok "ot-trace-codex: 課題 $cxid の Codex のターン $cxn 個が、プロンプト 1 つ分として下のターンの span とトークン $cxt ごと木に入る"
   fi
 fi
-[ "$fails" = 0 ] || exit 1
 
 # ot-breakdown-codex: ot-trace-codex が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（outcome.json の at が当てた時刻より後）があれば、
 # 内訳の interactions が置き場の記録の打たれたプロンプトのターンの数と同じことを見る（読むだけ）。課題が無いか、結果の記録がまだ無ければ note にして ok にしない
-if [ -z "$cxid" ]; then
-  echo "note ot-breakdown-codex: 当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン（turn/start）がまだ無い。内訳の interactions に Codex のプロンプトを数えることは確かめていない"
+if [ "$ubad" = true ]; then
+  echo "note ot-breakdown-codex: $ubad_why。当てたあとの起動と結果の記録を読む間の端が決まらないので、内訳の interactions に Codex のプロンプトを数えることは確かめていない"
+elif [ -z "$cxid" ]; then
+  echo "note ot-breakdown-codex:当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン（turn/start）がまだ無い。内訳の interactions に Codex のプロンプトを数えることは確かめていない"
 else
   co=$cxk/issues/$cxid/library/outcome.json coat= ci=
   coat=$(jq -r '.at // ""' "$co" 2>/dev/null) || coat=
@@ -243,12 +290,19 @@ else
     fi
   fi
 fi
-[ "$fails" = 0 ] || exit 1
 
 # ot-breakdown: 当てたあとに片付いた Claude Code の担当の課題の結果の記録の内訳を比べる（ADR-0060 受け入れ条件 16。判定は scripts/breakdown.sh）
 . "$(dirname "$0")/../breakdown.sh"
-breakdown_check
-[ "$fails" = 0 ] || exit 1
-# 流れの本体（ot-trace）が未確認なら、最後の note を出したあと 3（未確認）で終える
-[ "$trace_unconfirmed" = false ] || trap 'exit 3' EXIT
+if [ "$ubad" = true ] || [ "$dbad" = true ]; then
+  # 結果の記録を dispatcher が切り替わった間で絞れないので、ot-breakdown と、同じ結果の記録を読む ot-knowledge・ot-ciwait は確かめない
+  bwhy=$ubad_why; [ -z "$dbad_why" ] || bwhy=${bwhy:+$bwhy・}$dbad_why
+  for s in ot-breakdown ot-knowledge ot-ciwait; do
+    echo "note $s: $bwhy。結果の記録を読む間の端が決まらないので確かめない"
+  done
+else
+  breakdown_check
+fi
 echo "note ot-restart: 受け口を止めてから担当を起動する確かめは、この道では動かさない。features/otel.md の手順で、Chief of Staff の試しの課題で確かめる"
+# 全部の段を回したあとで終了コードを決める。FAIL が 1 つでもあれば 1、ot-codex・ot-records・流れの本体（ot-trace）が未確認なら 3
+[ "$fails" = 0 ] || exit 1
+[ "$unconf" = false ] && [ "$trace_unconfirmed" = false ] || exit 3

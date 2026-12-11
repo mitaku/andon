@@ -2409,9 +2409,14 @@ EOF
   tkb=$c/ws/projects/t/kanban to=$c/state/andon/otel/t/issues
   printf '#!/bin/sh\necho andon-otel\n' >"$c/bin/curl"; chmod +x "$c/bin/curl"
   mkdir -p "$c/oteld" "$c/otlp"; printf 'i=0\nwhile [ -e otel ] && [ "$i" -lt 300 ]; do sleep 1; i=$((i + 1)); done\n' >"$c/oteld/otel"
-  (cd "$c/oteld" && exec -a "$c/pkg/bin/andon" bash otel serve) >/dev/null 2>&1 &
-  otpid=$!
-  for _ in $(seq 50); do if [[ "$(tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null)" == *" otel serve "* ]]; then break; fi; sleep 0.1; done
+  # otstart [<bash の実体>]: 偽の受け口を起動して otpid に控える。実体を渡すとその bash で起動する（ot-applied の実体を崩す場面）。otstop: 止める
+  otstart() {
+    (cd "$c/oteld" && exec -a "$c/pkg/bin/andon" "${1:-bash}" otel serve) >/dev/null 2>&1 &
+    otpid=$!
+    for _ in $(seq 50); do if [[ "$(tr '\0' ' ' <"/proc/$otpid/cmdline" 2>/dev/null)" == *" otel serve "* ]]; then break; fi; sleep 0.1; done
+  }
+  otstop() { kill "$otpid" 2>/dev/null || true; wait "$otpid" 2>/dev/null || true; }
+  otstart
   # --json は課題ごとの木（$c/tjson/<課題>.json）があればそれを返し、旗の無い人が読む表は $c/tjson/<課題>.txt を返す（ot-trace-codex）
   printf '#!/bin/sh\ncase "$1 $2 $4" in\n"issue trace --otlp") cat "%s/otlp/$3.json" ;;\n"issue trace --json") if [ -f "%s/tjson/$3.json" ]; then cat "%s/tjson/$3.json"; else echo %s; fi ;;\n"issue trace ") cat "%s/tjson/$3.txt" ;;\n*) exit 1 ;;\nesac\n' \
     "$c" "$c" "$c" "'{\"tree\": {\"children\": [{\"kind\": \"brief_wiki\"}]}}'" "$c" >"$c/pkg/bin/andon"; chmod +x "$c/pkg/bin/andon"
@@ -2444,6 +2449,35 @@ EOF
   # ot-restart は見る道が Chief of Staff の試しで、道は受け口を止めて担当を起動する確かめを動かさない。ほかが揃って 0 で終わる回も ok にせず、手順へ回す note を出す
   [ "$jrc" = 0 ] && ! grep -q '^ok   ot-restart' <<<"$jout" && grep -qF 'note ot-restart: 受け口を止めてから担当を起動する確かめは、この道では動かさない' <<<"$jout" \
     || die "otel: 道が動かさない ot-restart を ok にするか、手順へ回す note ot-restart を出さない（照らす条件 ot-restart 1。$jrc）: $jout"
+  # 受け口がほかの名前を返す（ot-listen が落ちる）。道は後ろの段を止めず、ot-records・ot-trace は自分の段で ok にし、後ろの段も行を出して 1 で終える
+  printf '#!/bin/sh\necho other\n' >"$c/bin/curl"
+  journey otel
+  printf '#!/bin/sh\necho andon-otel\n' >"$c/bin/curl"
+  [ "$jrc" = 1 ] && ! grep -q '^ok   ot-listen' <<<"$jout" && grep -qF 'FAIL ot-listen: 受け口が listen していないか、ほかのプロセスがポートを取っている' <<<"$jout" \
+    || die "otel: 受け口がほかの名前を返すのに ot-listen が落ちない（照らす条件 ot-listen 1。$jrc）: $jout"
+  grep -qF 'ok   ot-records: 当てたあとに起動した 2 件の課題' <<<"$jout" && grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" \
+    && grep -q '^note ot-codex: 当てたあとに Codex で起動した課題の記録が無い' <<<"$jout" && grep -q '^note ot-trace-codex:' <<<"$jout" \
+    && grep -q '^note ot-breakdown-codex:' <<<"$jout" && grep -q '^note ot-breakdown:' <<<"$jout" && grep -q '^note ot-restart:' <<<"$jout" \
+    || die "otel: ot-listen が落ちた回に、後ろの段を止めるか、ot-records・ot-trace の ok を黙らせる（$jrc）: $jout"
+  # ot-applied: 受け口のプロセスが無い・実体が消えたファイル・起動が最後に当てた時刻より前の、それぞれで落ちる。後ろの段は止めない
+  otstop
+  journey otel
+  [ "$jrc" = 1 ] && ! grep -q '^ok   ot-applied' <<<"$jout" && grep -q 'FAIL ot-applied: .*/pkg/bin/andon otel serve のプロセスが無い' <<<"$jout" \
+    || die "otel: 受け口のプロセスが無いのに ot-applied が落ちない（照らす条件 ot-applied 1。$jrc）: $jout"
+  grep -qF 'ok   ot-trace: 課題 T-0001 の流れが 1 本のトレースになり' <<<"$jout" || die "otel: ot-applied が落ちた回に、ot-trace の ok を黙らせる（$jrc）: $jout"
+  cp "$(command -v bash)" "$c/oteld/bash-gone"
+  otstart "$c/oteld/bash-gone"
+  rm -f "$c/oteld/bash-gone"
+  journey otel
+  otstop; otstart
+  [ "$jrc" = 1 ] && ! grep -q '^ok   ot-applied' <<<"$jout" && grep -qF 'FAIL ot-applied: 受け口の実体' <<<"$jout" && grep -qF '(deleted) が今のパッケージのファイルでない' <<<"$jout" \
+    || die "otel: 受け口の実体が消えたファイルなのに ot-applied が落ちない（照らす条件 ot-applied 2。$jrc）: $jout"
+  # 最後に当てた（今当たっている）commit beef01 の時刻が受け口の起動より後。検証する commit は前に当てた c0ffee
+  printf '{"commit": "beef01", "applied_at": "2099-01-01T00:00:00Z",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey otel
+  echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
+  [ "$jrc" = 1 ] && ! grep -q '^ok   ot-applied' <<<"$jout" && grep -qF 'FAIL ot-applied: 受け口の起動が最後に当てた時刻より前' <<<"$jout" \
+    || die "otel: 受け口の起動が最後に当てた時刻より前なのに ot-applied が落ちない（照らす条件 ot-applied 3。$jrc）: $jout"
   # レビュアーの端末が死んでいた項目（gone）だけある T-0002 より、interaction のある T-0001 を選び、T-0002 の流れの端末が死んでいた段も照らす
   mkdir -p "$tkb/issues/T-0002-r1"; echo 'id: T-0002-r1' >"$tkb/issues/T-0002-r1/issue.yaml"
   echo '{"gone": {"T-0002-r1": [{"at": "2026-01-01T00:05:00Z"}]}}' >"$c/state/andon/dispatcher/t.json"
@@ -2686,6 +2720,38 @@ EOF
   VERIFY_COMMIT=c0ffee journey otel
   [ "$jrc" = 3 ] && ! grep -q '^ok   ot-codex' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'note ot-codex: 次に当てた時刻 not-a-time が読めない' <<<"$jout" \
     || die "otel: 次に当てた時刻が読めない記録で、ot-codex か ot-records を ok にするか未確認の 3 で終わらない（$jrc）: $jout"
+  # そのときも道は止まらず、ot-records は理由の note を出し、ot-records に頼る ot-trace は理由を書いた note を出し、後ろの段も行を出す
+  grep -q '^note ot-records: 次に当てた時刻 not-a-time が読めない' <<<"$jout" && grep -q '^note ot-trace: ot-records が数えた課題が無いので' <<<"$jout" \
+    && grep -q '^note ot-trace-codex:' <<<"$jout" && grep -q '^note ot-restart:' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めない回に、後ろの段を止めるか、ot-records・ot-trace の理由の note を出さない（$jrc）: $jout"
+  # 時刻の間で絞る後ろの段も、端が無いまま数えて ok にせず、読めない時刻を理由に書いた note を出す
+  ! grep -q '^ok   ot-trace-codex' <<<"$jout" && grep -qF 'note ot-trace-codex: 次に当てた時刻 not-a-time が読めない（秒までの UTC の Z の形でない）。当てたあとの起動を数える間の端' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めないのに ot-trace-codex が端なしで数える（照らす条件 ot-trace-codex 6。$jrc）: $jout"
+  ! grep -q '^ok   ot-breakdown-codex' <<<"$jout" && grep -qF 'note ot-breakdown-codex: 次に当てた時刻 not-a-time が読めない（秒までの UTC の Z の形でない）。' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めないのに ot-breakdown-codex が端なしで数える（照らす条件 ot-breakdown-codex 2。$jrc）: $jout"
+  ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF 'note ot-breakdown: 次に当てた時刻 not-a-time が読めない（秒までの UTC の Z の形でない）・' <<<"$jout" \
+    && grep -qF 'note ot-knowledge: 次に当てた時刻 not-a-time が読めない' <<<"$jout" && grep -qF 'note ot-ciwait: 次に当てた時刻 not-a-time が読めない' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めないのに ot-breakdown が端なしで結果の記録を読む（照らす条件 ot-breakdown 9。$jrc）: $jout"
+  # 次の dispatcher に切り替わった時刻だけが読めない（日時の形でない・ずれの付いた +01:00・秒の下の桁が付く）: dispatcher が切り替わった間で
+  # 結果の記録を絞る ot-breakdown・ot-knowledge・ot-ciwait は数えずに note を出して 3 で終える。当てた間で絞る ot-codex は今までどおり数える。
+  # +01:00 の 01:35 は UTC の 00:35 で、字の順では 00:40 の結果の記録より後に並び、切り替わったあとの記録を前の間に入れてしまう
+  for sw in not-a-time 2026-01-01T01:35:00+01:00 2026-01-01T00:35:00.5Z; do
+    printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z", "switched_at": "%s",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' "$sw" >"$c/pkg/applied.json"
+    VERIFY_COMMIT=c0ffee journey otel
+    [ "$jrc" = 3 ] && ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF "note ot-breakdown: 次の dispatcher に切り替わった時刻 $sw が読めない（秒までの UTC の Z の形でない）。" <<<"$jout" \
+      || die "otel: 次の dispatcher に切り替わった時刻 $sw で、結果の記録を絞る段を数えるか未確認の 3 で終わらない（$jrc）: $jout"
+    grep -qF 'ok   ot-codex: 当てたあとに Codex で起動した課題の記録 1 本' <<<"$jout" && ! grep -qF 'note ot-records: 次の dispatcher' <<<"$jout" \
+      || die "otel: 次の dispatcher に切り替わった時刻 $sw だけが読めないのに、当てた間で絞る ot-codex・ot-records まで数えない（$jrc）: $jout"
+  done
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z", "switched_at": "2026-01-01T01:35:00+01:00",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey otel
+  ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF 'note ot-breakdown: 次の dispatcher に切り替わった時刻 2026-01-01T01:35:00+01:00 が読めない' <<<"$jout" \
+    || die "otel: 次の dispatcher に切り替わった時刻にずれ（+01:00）が付くのに、字の順で結果の記録を絞って数える（照らす条件 ot-breakdown 10。$jrc）: $jout"
+  # 次に当てた時刻にずれが付く（+01:00）: 当てた間で絞る段も数えずに note を出す
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T01:30:00+01:00",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'note ot-records: 次に当てた時刻 2026-01-01T01:30:00+01:00 が読めない（秒までの UTC の Z の形でない）' <<<"$jout" \
+    || die "otel: 次に当てた時刻にずれが付くのに、ot-records が字の順で数えるか未確認の 3 で終わらない（$jrc）: $jout"
   echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
   rm -f "$to/T-0003/logs.jsonl"
   # resource に andon.role が無い
@@ -2754,6 +2820,9 @@ EOF
   [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" \
     && grep -q '^note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない' <<<"$jout" \
     || die "otel: Claude Code の起動記録が 0 件のとき、ot-records の名前で始まる note を出して未確認の 3 で終わらない（$jrc）: $jout"
+  # ot-records が数えた課題が無いので、ot-trace は流れを打たず、ok にせず理由を書いた note を出す
+  ! grep -q '^ok   ot-trace:' <<<"$jout" && grep -qF 'note ot-trace: ot-records が数えた課題が無いので、流れを打つ課題が無い' <<<"$jout" \
+    || die "otel: ot-records が数えた課題が無いのに、ot-trace を ok にするか理由の note を出さない（照らす条件 ot-trace 12。$jrc）: $jout"
   # 前の起動の行（起動と同じ秒）と、起動より後の行が混じる課題 T-0002 だけを数え、前の起動の記録だけの T-0001 は数えない
   tns=1767225780500000000 traw claude_code.llm_request >"$to/T-0001/traces.jsonl"
   { tns=1767225780500000000 traw claude_code.llm_request; traw claude_code.llm_request; } >"$to/T-0002/traces.jsonl"
@@ -2770,7 +2839,10 @@ EOF
   journey otel
   [ "$jrc" = 1 ] && grep -qF 'FAIL ot-records: ' <<<"$jout" && grep -qF 'に user.email が残っている' <<<"$jout" && ! grep -q '^ok   ot-records' <<<"$jout" \
     || die "otel: 記録に user.email が残っているのに ot-records が落ちない（照らす条件 ot-records 5。$jrc）: $jout"
-  kill "$otpid" 2>/dev/null || true; wait "$otpid" 2>/dev/null || true
+  # ot-records が落ちた回も、数えた課題があれば ot-trace は流れを打つ（T-0001・T-0002 は最初のターンの途中なので ot-trace は未確認の note）
+  grep -qF -- '-- ot-trace: t/T-0002 の andon issue trace --otlp: 終了コード 0' <<<"$jout" && grep -q '^note ot-trace: 数えた課題のどれの置き場の記録にも' <<<"$jout" \
+    || die "otel: ot-records が落ちた回に、数えた課題があるのに ot-trace が流れを打たない（$jrc）: $jout"
+  otstop
   rm -rf "$c/bin/curl" "$c/pkg/bin/andon" "$c/oteld" "$c/otlp" "$c/ws/projects/t" "$c/state/andon/otel/t"   # 後の場面が偽の受け口・andon・課題を拾わない
   ok "verify-andon: otel の道は、interaction のある課題を先に選んで ot-trace を ok にし、どの課題にも interaction がまだ無ければ未確認の 3 で終えて段の確かめも ok に数えず、トレースの形の崩れ・結び先の違い・出力に無い interaction・user.email では落ちる"
 
@@ -3773,19 +3845,35 @@ EOF
   [ "$drc" = 1 ] && grep -qF '結果 wl-resume 未確認（補い）: note wl-resume: 当てたあとの resume の起動を' <<<"$dout" \
     && grep -qE '^結果 wl-terminal (ok|FAIL|未確認（名指し）: note wl-terminal: 端末)' <<<"$dout" && ! grep -qF 'note wl-terminal: 道は wl-terminal の' <<<"$dout" \
     || die "drive.sh: wl-record が落ちた回の wl-resume の結果の行に道の note が添わないか、wl-terminal が自分の段の結果を出さない（$drc）: $dout"
-  # 道が FAIL を出したあと 3 で終わる（otel は受け口が無いと FAIL を出し、Claude Code の起動が無いと 3 で抜ける）: 壊れを未確認にせず 1
-  for a in "" ot-restart gt-route ot-records; do
-    drive otel "$new" ${a:+"$a"}
-    [ "$drc" = 1 ] && grep -q '^FAIL ot-' <<<"$dout" && grep -qF '終了コード 1（FAIL の行がある。道の終了コードは 3）' <<<"$dout" \
+  # 道が FAIL を出したあと 3 で終わる（worker-launch は Chief of Staff の起動の記録が読めないと wl-cos-session で FAIL を出し、当てたあとの
+  # 起動の記録が無いと wl-record の前提で 3 で抜ける）: 壊れを未確認にせず 1。起動の記録を全部退け、Chief of Staff の起動の記録を壊す
+  wlaside=$c/wl-aside; mkdir -p "$wlaside"; wlcos=$c/ws/projects/v/kanban/chief-of-staff/launches.jsonl
+  for f in "$c"/ws/projects/*/kanban/issues/*/library/launches.jsonl; do
+    [ -f "$f" ] || continue; d=$wlaside/$(md5sum <<<"$f" | cut -c1-12); mkdir -p "$d"; mv "$f" "$d/launches.jsonl"; echo "$f" >"$d/from"
+  done
+  mkdir -p "${wlcos%/*}"; [ ! -f "$wlcos" ] || mv "$wlcos" "$wlaside/cos.jsonl"; echo '{broken' >"$wlcos"
+  for a in "" wl-first-turn gt-route wl-record; do
+    drive worker-launch "$new" ${a:+"$a"}
+    [ "$drc" = 1 ] && grep -q '^FAIL wl-cos-session: 起動の記録 .* が読めない' <<<"$dout" && grep -qF '終了コード 1（FAIL の行がある。道の終了コードは 3）' <<<"$dout" \
       || die "drive.sh: 道が FAIL を出して 3 で終わったのに、名指し「${a:-無し}」で 1 にしない（$drc）: $dout"
   done
-  # Claude Code の起動が無いと出す note は、名前で始まるので drive.sh が ot-records の結果の行に理由として添え、細かい機能を名指さない note に回さない
-  [ "$drc" = 1 ] && grep -qF '結果 ot-records 未確認（名指し）: note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない' <<<"$dout" \
+  # 前提の note は、名前で始まるので drive.sh が wl-record の結果の行に理由として添え、細かい機能を名指さない note に回さない
+  [ "$drc" = 1 ] && grep -qF '結果 wl-record 未確認（名指し）: note wl-record: 当てたあとに担当もレビュアーも起動していない' <<<"$dout" \
     && ! grep -qF '細かい機能を名指さない note:' <<<"$dout" \
-    || die "drive.sh: Claude Code の起動が無いときの note を、ot-records の結果の理由に添えないか、細かい機能を名指さない note に出す（$drc）: $dout"
-  # 道が ot-records の前提で 3 で抜けると、後ろの段（ot-breakdown）は行を出さない。drive.sh は、その未確認の行にも名前を含む note を添える
-  [ "$drc" = 1 ] && grep -qF '結果 ot-breakdown 未確認（補い）: note ot-breakdown: 道は ot-breakdown の ok・FAIL・note の行を出さずに終了コード 3 で終わった' <<<"$dout" \
-    || die "drive.sh: 道が前の段で抜けて行を出さなかった ot-breakdown の未確認の行に、名前を含む note を添えない（$drc）: $dout"
+    || die "drive.sh: 起動が無いときの note を、wl-record の結果の理由に添えないか、細かい機能を名指さない note に出す（$drc）: $dout"
+  # 道が wl-record の前提で 3 で抜けると、後ろの段（wl-terminal）は行を出さない。drive.sh は、その未確認の行にも名前を含む note を添える
+  [ "$drc" = 1 ] && grep -qF '結果 wl-terminal 未確認（補い）: note wl-terminal: 道は wl-terminal の ok・FAIL・note の行を出さずに終了コード 3 で終わった' <<<"$dout" \
+    || die "drive.sh: 道が前の段で抜けて行を出さなかった wl-terminal の未確認の行に、名前を含む note を添えない（$drc）: $dout"
+  rm -f "$wlcos"; [ ! -f "$wlaside/cos.jsonl" ] || mv "$wlaside/cos.jsonl" "$wlcos"
+  for d in "$wlaside"/*/; do [ -f "$d/from" ] || continue; mv "$d/launches.jsonl" "$(cat "$d/from")"; done
+  rm -rf "$wlaside"
+  # otel の道は前の段が落ちても後ろの段を止めない（受け口が無いと ot-listen・ot-applied が落ち、Claude Code の起動が無いと ot-records が未確認）:
+  # FAIL で 1 にし、ot-records の前提の note を結果の行に添え、どの細かい機能にも drive.sh の補いの note（道が行を出さなかった）を添えない
+  drive otel "$new" ot-records
+  [ "$drc" = 1 ] && grep -q '^FAIL ot-' <<<"$dout" && grep -qF '終了コード 1（FAIL の行がある。道の終了コードは 1）' <<<"$dout" \
+    && grep -qF '結果 ot-records 未確認（名指し）: note ot-records: 当てたあとに Claude Code の担当もレビュアーも起動していない' <<<"$dout" \
+    && grep -q '^結果 ot-breakdown 未確認（補い）: note ot-breakdown:' <<<"$dout" && ! grep -q '^結果 ot-[a-z-]* [^ ]*: note ot-[a-z-]*: 道は ot-' <<<"$dout" \
+    || die "drive.sh: otel の道が前の段の FAIL で後ろの段を止めるか、ot-records の note を添えないか、行を出さない細かい機能を残す（$drc）: $dout"
   # 出力の写しが途中で切れる（tee が先頭の数行だけを書いて落ちる）: 後ろの FAIL を読めないまま、名指した ok で 0 にしない
   mkdir -p "$c/teebin"
   printf '#!/bin/sh\nf=$1; n=0\nwhile IFS= read -r l; do echo "$l"; n=$((n + 1)); [ "$n" -gt 3 ] || echo "$l" >>"$f"; done\nexit 1\n' >"$c/teebin/tee"; chmod +x "$c/teebin/tee"
@@ -6468,7 +6556,6 @@ hd_hold hd_refuse
 hk_other_pass hk_pre_deny hk_pre_pass hk_stop_block hk_stop_pass hk_wired
 mg_reread mg_reread_exhausted mg_reread_race
 ms_breakdown ms_flow ms_question_later ms_readonly ms_table ms_tokens
-ot_applied ot_listen
 ow_ask_later ow_ask_new ow_later ow_same_title ow_slots ow_stackable ow_tray_deploy ow_waiting
 rr_record rr_report rr_stacked
 rt_collect rt_later rt_not_cos rt_old_owner rt_patterns
