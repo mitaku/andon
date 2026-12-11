@@ -551,23 +551,23 @@
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.herdr.dev/core/0.1.17/herdr-core-linux-aarch64.tar.gz",
-      "checksum": "3A37A454EC63494CF4306DB26481FE9DB96673D888723701D24F8A992AE8AB8C",
+      "id": "http/releases.herdr.dev/core/0.1.23/herdr-core-linux-aarch64.tar.gz",
+      "checksum": "7EA2D4A3ED1D5B8B93331F72666AABF6E219DC73C1791A84AB4FF4A6EF93483D",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.herdr.dev/core/0.1.17/herdr-core-linux-x86_64.tar.gz",
-      "checksum": "82EC44043F6894BFDB716B979B87CDA43FD7FA46B0104E7B7BD93E64D1A9B877",
+      "id": "http/releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz",
+      "checksum": "C2779A183D8DAE5183E08A3492B7FCB24E95D5DA26386428365A884A9C02066D",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.herdr.dev/core/0.1.17/herdr-core-macos-aarch64.tar.gz",
-      "checksum": "CEDBD4D4D9BA1385588198DD4D3C67D2654478F33ADD5B6445D4D0EB9DA5FCF3",
+      "id": "http/releases.herdr.dev/core/0.1.23/herdr-core-macos-aarch64.tar.gz",
+      "checksum": "42627CB9328D181B80AAA82F64E4F404FD7DF12F9F8C723269D7208D5EA76D09",
       "algorithm": "sha256"
     },
     {
-      "id": "http/releases.herdr.dev/core/0.1.17/herdr-core-macos-x86_64.tar.gz",
-      "checksum": "E2DC3211EDB1F1C77D0E73DD76C1426636D71050F34A5303916A56D363D7062B",
+      "id": "http/releases.herdr.dev/core/0.1.23/herdr-core-macos-x86_64.tar.gz",
+      "checksum": "E0FB56A1ED6209BFFF082AD78344E2B5847FBE3122DB55DF355D5BBB4C2A8E33",
       "algorithm": "sha256"
     },
     {

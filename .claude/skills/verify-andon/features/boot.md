@@ -17,6 +17,8 @@
   - 見るファイル: `init/bin/bootstrap`、`package/host/bootstrap`、`package/compose.yaml`
 - `bt-agy-image` セルを作り直すと、image の agy（Antigravity CLI）が固定したバージョンを返し、自動更新を止める変数がコンテナの環境と ssh のセッションの両方に在り、agy の 2 つの置き場（`~/.gemini` と `~/.config/antigravity`）が volume で andon の持ち物になる。もう一度作り直しても、置き場の中身が残る。見る道: オーナーが見る。
   - 見るファイル: `internal/boot/owners.go`、`package/compose.yaml`
+- `bt-core-env` セルを作り直すと、ログインのシェルがコンテナの環境を戻す（`/etc/profile.d/andon-env.sh`）ので、herdr-core の core が起動した端末の環境に image と compose の変数（`CLAUDE_CONFIG_DIR`・`AQUA_GLOBAL_CONFIG`・`PLAYWRIGHT_BROWSERS_PATH`・`TZ`）が在り、PATH の並びもコンテナと同じく aqua の置き場がシステムの置き場より前に在る。core が落ちて起き直したあとも同じ。ログインのシェルは、呼び手が渡した値（Codex が毎回の command で打つ `bash -lc` の環境など）を上書きしない。見る道: オーナーが見る。
+  - 見るファイル: `image/profile.d/andon-env.sh`
 - `bt-host-install` ホストのセルの repo で `bin/bootstrap host-install` を打つと、セルの image から取り出した手元の部品（andon-up・herdr の設定・ssh config・cloud-init の雛形・App の mod とレイアウト・Stream Deck の plugin）のうち、前に置いたままの部品は新しい中身に入れ替え（前のものは状態の置き場の退避先へ移す）、手が入った部品と置いたときの写しが無く雛形と違う部品は残す。`--replace` を付けると、それらも退避して入れ替える。別のセルが新しい package で置いた部品は、古い package で戻さない。使う置き場と、部品ごとの結果を 1 行ずつ出し、結果の写しをセルの repo の `.andon/host-install.txt` に書く。見る道: オーナーが見る。
   - 見るファイル: `package/host/bootstrap`
 - `bt-rebuild-host-install` 前に `bin/bootstrap host-install` を打ったセル（手元の状態の置き場に、そのセルの置き場の控えがある）で `bin/bootstrap rebuild` を打つと、作り直したあとで、焼き直した image の本体が続けて `host-install` を打ち、結果の写し `.andon/host-install.txt` に `rebuild から: はい` と書く。打ったことの無いセルでは打たない。`host-install` が止まっても、`rebuild` は理由を出して 0 で終わる。見る道: オーナーが見る。
@@ -132,6 +134,22 @@
   - 作り直したあと、セルのシェルで: `agy --version` が `image/aqua/aqua.yaml` の `google-antigravity/antigravity-cli@` のバージョンだけを出す。`echo "$AGY_CLI_DISABLE_AUTO_UPDATE"` が `true` を出す。ssh のセッション（Herdr App の端末か `ssh <セル>`）でも同じ。`stat -c %U:%a ~/.gemini ~/.config/antigravity` が `andon:` で始まり、`~/.config/antigravity` は `700`。`grep -E ' /opt/andon-home/(\.gemini|\.config/antigravity) ' /proc/self/mountinfo` が 2 行出す。
   - ホストで: `docker volume ls` に、セルの project の名前の `gemini` と `antigravity` の volume が在る。
   - `agy` を打ってサインインし、`ls ~/.gemini/antigravity-cli/antigravity-oauth-token` が在ることを見てから、もう一度作り直す。作り直したあとも同じファイルが在り、`agy models` がサインインの画面を出さずに一覧を出す。
+- **core が端末に渡す環境を見る（`bt-core-env`）。** 台本は image に焼くので、`image/apply-main.sh` では変わらず、作り直して初めて効く。検証の担当は動かせない。報告の `acceptance[]` に `manual` と書き、オーナーが見る次の証拠を `evidence` に書く。
+  - 作り直したあと、セルのシェルで次を打つ。core に使い捨ての端末を 1 つ起動させ、その端末の環境を一時のファイルに書かせて、4 つの変数が行頭に在り、PATH で aqua の置き場が `/usr/bin` より前に在るかを読む。続けて、呼び手の値を渡したログインのシェルが、その値を残すかを読む。読むのはこの回に起動した端末の環境だけで、前の回の記録や repo の checkout は読まない。`ok   bt-core-env` の行が出て 0 で終われば動いた。`FAIL bt-core-env` の行が出たら、その変数を写して FAIL と書く。`未確認 bt-core-env` の行が出たら（端末を起動できない・環境を書けなかった）、動いたとは書かずに未確認と書く。
+  ```bash
+  ( set -o pipefail
+  f=$(mktemp -p "${TMPDIR:-/tmp}" core-env.XXXXXX) || { echo "未確認 bt-core-env: 一時のファイルを作れない"; exit 1; }
+  a=$(hc run --json --bg --no-notify -- sh -c 'env >"$0"' "$f" | jq -er '.address') || { echo "未確認 bt-core-env: hc run で端末を起動できない"; exit 1; }
+  hc wait "$a" --json >/dev/null 2>&1; hc kill "$a" >/dev/null 2>&1; hc rm "$a" >/dev/null 2>&1
+  [ -s "$f" ] || { echo "未確認 bt-core-env: 端末の環境を読めない"; exit 1; }
+  n=0
+  for k in CLAUDE_CONFIG_DIR AQUA_GLOBAL_CONFIG PLAYWRIGHT_BROWSERS_PATH TZ; do grep -q "^$k=" "$f" || { echo "FAIL bt-core-env: $k が端末の環境に無い"; n=1; }; done
+  case ":$(sed -n 's/^PATH=//p' "$f"):" in *:/opt/andon-home/.local/share/aquaproj-aqua/bin:/usr/bin:* | *:/opt/andon-home/.local/share/aquaproj-aqua/bin:*:/usr/bin:*) ;; *) echo "FAIL bt-core-env: 端末の PATH で aqua の置き場が /usr/bin より前に無い"; n=1 ;; esac
+  o=$(env CLAUDE_CONFIG_DIR=/andon-probe bash -lc 'printf %s "$CLAUDE_CONFIG_DIR"') || { echo "未確認 bt-core-env: ログインのシェルを起動できない"; exit 1; }
+  [ "$o" = /andon-probe ] || { echo "FAIL bt-core-env: ログインのシェルが呼び手の CLAUDE_CONFIG_DIR を上書きした（$o）"; n=1; }
+  [ "$n" = 1 ] || echo "ok   bt-core-env"
+  exit "$n" )
+  ```
 
 - **Codex の利用の統計を読む（`bt-codex-analytics`）。** 当てる前に `cp ~/.codex/config.toml "${TMPDIR:-/tmp}/codex-before.toml"` で写しを取る。当てたあとに `python3 -c 'import sys,tomllib;print(tomllib.load(open(sys.argv[1],"rb")).get("analytics"))' ~/.codex/config.toml` が `{'enabled': False}`（表にほかのキーがあればそれも）を出し、写しの top-level のキーと表（`approval_policy`・`projects` など）が当てたあとにも全部あれば動いた。検証の担当は当てる前にいないので、写しが無ければキーが残ったかは未確認と書く。2 回目に書き換えないことは、`andon boot` を手で打たずに読む。`image/apply-main.sh apply` は当てるたびに boot を打ち直し、boot が rc 0 で終わった回だけ `/opt/andon/applied.json` の最上位に `switched_at`（boot を打つ直前の時刻）を書く。`t=$(jq -er '.switched_at | select(type == "string" and . != "")' /opt/andon/applied.json) && s=$(date -d "$t" +%s) && m=$(stat -c %Y ~/.codex/config.toml) && [ "$m" -lt "$s" ]` が終了コード 0 なら、その回に打ち直した boot は書き換えていない（時刻は秒で比べる。`stat -c %y` の現地時刻と `switched_at` の UTC を字面で比べない）。0 以外で終わったら、2 回目に書き換えないことは未確認と書く。`switched_at` が無い回（boot が走らなかったか rc 0 以外で終わった・dispatcher を残した）と、boot のあとにほかの書き手（`andon issue start`・Codex）が書いた回は、見分けられないので動いたと読まない。当てる前に `analytics` が `true` だったなら、`~/.codex/config.toml.bak` に元の中身が残ることも見る。boot はプロファイルの `resume:` の行を `<name>-resume.md` の `command:` に分けて書く（`internal/boot/boot.go` の `SplitResume`）ので、4 つのプロファイルの frontmatter の `command:` の行だけを読んで見る。ファイル全体を grep すると、`command:` から設定が抜けて本文や別のキーに同じ文字列が残っても数が合う。`for p in codex codex-resume codex-review codex-review-resume; do f=~/.config/herdr-core/templates/$p.md; c=$(awk 'NR==1{if($0!="---")exit 1;next} /^---$/{exit} /^command: /{print}' "$f") && v=$(grep -oE -- '(^| )(-c|--config)[ =]analytics\.enabled=[^ ]*' <<<"$c" | tail -n1) && [[ "$v" =~ analytics\.enabled=false$ ]] && echo "ok $p" || echo "無い $p"; done` が 4 行とも `ok` を出せば動いた（最後に渡した `analytics.enabled` の値が `false` か）。`無い` の行が 1 つでもあれば FAIL と書く。
 - **agy の設定を読む（`bt-agy`）。** 当てたあとに次を打つ。`jq -r '.permissions.deny[]' ~/.gemini/antigravity-cli/settings.json | sort` に、`jq -r '.permissions.deny[]' /opt/andon/agy-settings.json | sort` の行が全部あり（`comm -13` が何も出さない）、`jq -r '.trustedWorkspaces[]' ~/.gemini/antigravity-cli/settings.json` に `/workspace` の実体のパス（`readlink -f /workspace`）があり、`cmp ~/.gemini/AGENTS.md ~/.codex/AGENTS.md` が何も出さなければ動いた。当てたあとの boot の出力（`image/apply-main.sh apply` の出力か、`andon boot` を打ち直した出力）に「agy-review.md の command:」「agy-review.md の resume:」の行が無ければ、配った template の起動行は決めた形である（合わない行で 1 行出すことは、セルの template を壊さないと作れないので `go test ./internal/boot/` の結果を写す）。当てる前の設定に自分で足したキー（`theme` など）があったなら、当てたあとも残ることを見る。boot の出力（`andon boot` を打ち直したときの行）に「agy の AGENTS.md … 上限 24000 バイトを超える」の 1 行が出たときは、`wc -c ~/.gemini/AGENTS.md` が 24000 を超えていることを確かめ、FAIL にしない（agy は上限を超えた分を読まないが、書くのは決めた振る舞い）。
@@ -165,6 +183,7 @@
 - `init/bin/bootstrap`
 - `package/host/bootstrap`
 - `package/compose.yaml`
+- `image/profile.d/`
 
 ## 既に見ている検査
 
@@ -172,6 +191,7 @@
 - `tests/apply-main.sh`（当てて、焼いた andon の help・version を打つ）
 - `go test ./internal/boot/ ./internal/agy/`（`bt-agy`。agy の設定に deny と根を足し、ほかのキーを残し、2 回目は書かない。読めない設定は書き換えない。`~/.gemini/AGENTS.md` の上限の行。合わない agy-review の template の行）
 - `bash tests/package.sh`（`bt-agy`。`package/agy-settings.json` の deny が Claude Code の断る頭と同じ組）
+- `tests/sshd-env.sh`（`bt-core-env`。偽の PID 1 の環境から、ログインのシェルが戻す変数と戻さない変数・値の中の空白や `$`・読めない元・bash でないシェル。image が台本を `/etc/profile.d/` に置くこと）
 - `go test ./internal/boot/`（ローカルの tray の段は、偽のパッケージと控えで、名前を付けること・付けそこねを出すこと・起動しない場合）
 - `go test ./internal/tray/`（serve の控えの書き方と読み方・`andon tray status` の出し方）
 - tray の CI の job の e2e（セルの側。偽のセルで boot を打ち、ローカルの tray が起動し、files サーバが無いこと）

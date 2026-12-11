@@ -740,7 +740,7 @@ Andon を建てる担当（仮設の工場の担当も、セルフホストの�
 | `herdr-app/mods/`（focus-queue・work-board・files-plus・context-header）・`layouts/flightdeck.json` | 外部の部品（オーナーの Interface）。**2026-11-06 に取り込んだ**（`package/host/` の inbox・kanban-board〈work-board を改名〉・context-header・files-plus・`layouts/andon.json`。`host-install` でオーナーの App に置く。[decisions.md](decisions.md)） | 約束は端末のラベル（`project`・`issue`・`title`・`role`・`news.replied`）と kanban の形式だけ |
 | `cmd/flightdeck`（Web ボード。全セルの自分待ち） | 外部の部品 | 将来の「通知から返す口」の候補の1つ。Andon の問いの形（§4）を読めるように、§3.2 で相談 |
 
-**hc（herdr-core 0.1.17）・Herdr App**: 外部の部品。Andon が hc に求めるのは、永続 PTY・エージェントの状態（OSC 7501）・起動する（template・label・`--on`）・`hc send`／`keys`・別のマシン（`machine`・`exec --on`・`file --on`・`put`）・`hc events`（dispatcher が見回りの代わりに使う）。Herdr App はオーナーの Interface で、Andon は触らない。
+**hc（herdr-core 0.1.23）・Herdr App**: 外部の部品。Andon が hc に求めるのは、永続 PTY・エージェントの状態（OSC 7501）・起動する（template・label・`--on`）・`hc send`／`keys`・別のマシン（`machine`・`exec --on`・`file --on`・`put`）・`hc events`（dispatcher が見回りの代わりに使う）。役の端末の環境変数は core の環境で決まる（`hc run` は呼び手の環境を渡さない）。hc の command が自分で起動した core と、落ちたあとに起き直した core は、0.1.23 からログインのシェルの環境で起動し、起動した側の環境を端末に渡さない。このため image は `/etc/profile.d/andon-env.sh` で、ログインのシェルにコンテナの環境（image の ENV と compose の environment）のうち無い変数を足す。呼び手が渡した値は上書きしない。Herdr App はオーナーの Interface で、Andon は触らない。
 
 ### 3.2 herdr-flightdeck に相談したいこと（決めない。herdr-flightdeck のオーナーへ）
 
