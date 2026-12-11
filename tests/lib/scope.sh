@@ -102,17 +102,16 @@ fi
 
 # --verify: tests/run --changed が verify-andon.sh を地図の形だけ（--shape。目次・節・見るファイル・名指し・手順が名指す command の実在）で
 #   回してよければ shape、全部（偽のセルの道・features.sh・当たる場合）を回すなら full を出す。tests/run は shape のとき ANDON_VERIFY_SHAPE=1 を渡す。
-#   shape は、変えたものが全部、地図の深い段が読まないもののときだけ: docs/ の下・root の人用の文書・Go のテスト（features.sh も機能を返さない）。
-#   地図・道・地図が見るファイル・コード・tests/・知らないパスが1つでも混ざれば full。変えたものが無ければ shape。CI はこの判定を使わない
+#   full は、変えたものに地図の側（検証の skill の置き場・tests/verify-andon.sh・それが読む tests/lib/）が1つでも混ざるときだけ。
+#   コード・文書・ほかの検査・知らないパスだけの回は shape で、既にある場面が落ちることは PR の CI か main の回で分かる（ADR-0078 決めたこと 11）。
+#   変えたものが無ければ shape。tests/lib/ は全部を地図の側に数える（verify-andon.sh が読む andon.sh は isolate.sh などを読み、読む先が移っても漏らさない）。
+#   CI はこの判定を使わない
 if [ "${1:-}" = --verify ]; then
   depth=shape
   while IFS= read -r p; do # 入力は終わりまで読む（pipefail で渡されても前のコマンドを落とさない）
     case "$p" in
-      '' | docs/* | README.md | README.ja.md | CHANGELOG.md | AGENTS.md | REVIEW.md | SECURITY.md | LICENSE) ;;
-      cmd/*_test.go | internal/*_test.go) ;;
-      */*) depth=full ;;
-      *_test.go) ;; # root の Go のテスト（workflow_test.go など）
-      *) depth=full ;;
+      .claude/skills/verify-andon | .claude/skills/verify-andon/* | .agents/skills/verify-andon | .agents/skills/verify-andon/*) depth=full ;;
+      tests/verify-andon.sh | tests/lib/*) depth=full ;;
     esac
   done
   echo "$depth"
@@ -130,7 +129,7 @@ sees() {
 
 # agents-md.sh は AGENTS.md の「決まり｜守らせるもの」の表を見る。AGENTS.md だけの PR でも走るよう、いつもの側に置く（ADR-0035 決めたこと 6）。
 # verify-andon.sh は検証の skill の目次・地図・名指す command の実在を見る。名指す command を消すコードの PR でも、skill の文だけの PR でも
-# 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。tests/run --changed は、地図の深い段が読まない変更では形だけを回させる（上の --verify）。
+# 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。tests/run --changed は、地図の側を変えていない回では形だけを回させる（上の --verify）。
 # shell-and.sh は tests/ の下のシェルの、set -e で止まらない A && B の判定を見る。検査の1本だけを書き換えた PR でも走るよう、いつもの側に置く
 # shell-sigpipe.sh は tests/ の下のシェルの、pipefail の下の pipe の後ろの途中で抜ける読み手（head・grep -q）を見る。同じ理由でいつもの側に置く
 # readme.sh は 2 つの README の構成と、README が指す相対リンクの先が在ることを見る。README が指す文書を消す・動かす PR でも走るよう、
