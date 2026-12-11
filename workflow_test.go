@@ -137,17 +137,6 @@ func TestWorkflowShellTestsRunOnceWithPrebuiltBinaries(t *testing.T) {
 // 条件は modelTriggerProblems）、秘密も token も参照せず、権限は contents: read だけ。
 // ほかの job（tests・release・go）と tests/*.sh は、検査器を入れない・打たない（秘密と書き込みの権限がある所で外のコードを走らせない）。
 func TestWorkflowModelCheckOnlyInModelJob(t *testing.T) {
-	type step struct {
-		If   any            `yaml:"if"`
-		Run  string         `yaml:"run"`
-		Uses string         `yaml:"uses"`
-		With map[string]any `yaml:"with"`
-	}
-	type job struct {
-		If          any    `yaml:"if"`
-		Permissions any    `yaml:"permissions"`
-		Steps       []step `yaml:"steps"`
-	}
 	readOnly := func(perm any) bool {
 		m, ok := perm.(map[string]any)
 		return ok && len(m) == 1 && m["contents"] == "read"
@@ -160,7 +149,7 @@ func TestWorkflowModelCheckOnlyInModelJob(t *testing.T) {
 		}
 		return false
 	}
-	reads := modelInputFiles(t)
+	reads, roots := modelInputFiles(t), repoRoots(t)
 	files, _ := filepath.Glob(".github/workflows/*.y*ml")
 	found := 0
 	for _, f := range files {
@@ -169,9 +158,9 @@ func TestWorkflowModelCheckOnlyInModelJob(t *testing.T) {
 			t.Fatal(err)
 		}
 		var wf struct {
-			On          map[string]any `yaml:"on"`
-			Permissions any            `yaml:"permissions"`
-			Jobs        map[string]job `yaml:"jobs"`
+			On          map[string]any      `yaml:"on"`
+			Permissions any                 `yaml:"permissions"`
+			Jobs        map[string]modelJob `yaml:"jobs"`
 		}
 		if err := yaml.Unmarshal(b, &wf); err != nil {
 			t.Fatalf("%s: %v", f, err)
@@ -195,19 +184,11 @@ func TestWorkflowModelCheckOnlyInModelJob(t *testing.T) {
 			if !readOnly(wf.Permissions) || !readOnly(j.Permissions) {
 				t.Errorf("%s の job %s の権限が contents: read だけでない（top %v・job %v）", f, name, wf.Permissions, j.Permissions)
 			}
-			for _, p := range modelTriggerProblems(wf.On, f, reads) {
+			for _, p := range modelTriggerProblems(wf.On, f, reads, roots) {
 				t.Errorf("%s: %s", f, p)
 			}
-			if j.If != nil {
-				t.Errorf("%s の job %s が if を持つ（%v。PR か main の push で回らなくなりうる）", f, name, j.If)
-			}
-			for _, s := range j.Steps {
-				if s.If != nil {
-					t.Errorf("%s の job %s の step が if を持つ（%v。PR か main の push で回らなくなりうる）", f, name, s.If)
-				}
-				if strings.HasPrefix(s.Uses, "actions/checkout@") && s.With["persist-credentials"] != false {
-					t.Errorf("%s の job %s の checkout が persist-credentials: false でない", f, name)
-				}
+			for _, p := range modelJobProblems(j) {
+				t.Errorf("%s の job %s: %s", f, name, p)
 			}
 		}
 	}
@@ -231,36 +212,137 @@ func TestWorkflowModelCheckOnlyInModelJob(t *testing.T) {
 	}
 }
 
+type modelStep struct {
+	If   any            `yaml:"if"`
+	Run  string         `yaml:"run"`
+	Uses string         `yaml:"uses"`
+	With map[string]any `yaml:"with"`
+}
+
+type modelJob struct {
+	If          any         `yaml:"if"`
+	Needs       any         `yaml:"needs"`
+	Permissions any         `yaml:"permissions"`
+	Steps       []modelStep `yaml:"steps"`
+}
+
+// modelJobProblems は、job model が PR か main の push で回らなくなりうる形（job か step の if・先の job が飛ばされうる needs）と、
+// 資格情報を残す checkout を並べる。
+func modelJobProblems(j modelJob) []string {
+	var probs []string
+	if j.Needs != nil {
+		probs = append(probs, fmt.Sprintf("needs を持つ（%v。先の job が飛ばされると、PR か main の push で回らなくなる）", j.Needs))
+	}
+	if j.If != nil {
+		probs = append(probs, fmt.Sprintf("if を持つ（%v。PR か main の push で回らなくなりうる）", j.If))
+	}
+	for _, s := range j.Steps {
+		if s.If != nil {
+			probs = append(probs, fmt.Sprintf("step が if を持つ（%v。PR か main の push で回らなくなりうる）", s.If))
+		}
+		if strings.HasPrefix(s.Uses, "actions/checkout@") && s.With["persist-credentials"] != false {
+			probs = append(probs, "checkout が persist-credentials: false でない")
+		}
+	}
+	return probs
+}
+
 // modelPRPaths は、model.yml の pull_request が持つパスの条件（ADR-0079 決めたこと 4）。model/check の結果を決める入力の全部で、
 // model/ の下と、model/check が model/ の外から読む repo のパスと、この workflow 自身である。
 // model/check が model/ の外から読むパスを足したら、ここと model.yml の両方に足す（足さないと modelTriggerProblems が落とす）。
 var modelPRPaths = []string{"model/**", "process/states/issue.yaml", ".github/workflows/model.yml"}
 
-// modelInputFiles は、model/check と model/ の直下の *.mjs（model/check が node で回す台本）を読む。
+// modelInputFiles は、model/ の下の台本（model/check・*.mjs・package.json など、モデルと控えと説明でないファイル）を読む。
+// 下のフォルダも読む。読まないのはモデル（*.tla）・設定（*.cfg）・控えと対応表（*.txt）・説明（*.md）・package-lock.json。
 func modelInputFiles(t *testing.T) map[string]string {
 	t.Helper()
 	files := map[string]string{}
-	mjs, _ := filepath.Glob("model/*.mjs")
-	for _, f := range append([]string{"model/check"}, mjs...) {
-		files[f] = mustRead(t, f)
+	mjs := 0
+	err := filepath.WalkDir("model", func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		switch filepath.Ext(p) {
+		case ".tla", ".cfg", ".txt", ".md":
+			return nil
+		case ".mjs":
+			mjs++
+		}
+		if filepath.Base(p) == "package-lock.json" {
+			return nil
+		}
+		files[filepath.ToSlash(p)] = mustRead(t, p)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(mjs) == 0 {
-		t.Fatal("model/*.mjs が無い")
+	if files["model/check"] == "" || mjs == 0 {
+		t.Fatalf("model/check か model/*.mjs が無い（読んだもの %v）", slices.Sorted(maps.Keys(files)))
 	}
 	return files
+}
+
+// repoRoots は、repo の根にある名前（.git を除く。フォルダは末尾に / を付ける）。model/ の台本が打った場所（CI では repo の根）からの相対パスで読むのを拾う。
+func repoRoots(t *testing.T) []string {
+	t.Helper()
+	ents, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roots []string
+	for _, e := range ents {
+		switch {
+		case e.Name() == ".git":
+		case e.IsDir():
+			roots = append(roots, e.Name()+"/")
+		default:
+			roots = append(roots, e.Name())
+		}
+	}
+	if !slices.Contains(roots, "process/") || !slices.Contains(roots, "model/") || !slices.Contains(roots, "mise.toml") {
+		t.Fatalf("repo の根に process と model が無い（%v）", roots)
+	}
+	return roots
 }
 
 // parentRef は親のフォルダを指す「..」（直後が / か区切り）。JS の「...」（spread）は前後が「.」なので当たらない。
 var parentRef = regexp.MustCompile(`(^|[^.])\.\.(/[^\s"'$` + "`" + `{}()<>;|&]*|[\s"'` + "`" + `);|&]|$)`)
 
-// modelOutsideReads は、files（model/ の下の台本）が model/ の外（「..」の先）で読む repo のパスを返す。
-// 「..」の先がパスで書かれていない（「$here/..」だけ・変数を継ぐ）か、repo の根を引く（git rev-parse --show-toplevel）ものは
-// 何を読むか決められないので、unknown に返す。
-func modelOutsideReads(files map[string]string) (paths, unknown []string) {
+// opaqueRef は、何を読むか字面で決められない書き方: git を打つ・$0 でない変数の dirname・${x%…} で上を引く・
+// repo の根を引く・npm の file: と link: の依存。
+var opaqueRef = regexp.MustCompile(`(^|[^A-Za-z0-9_-])git([^A-Za-z0-9_-]|$)|dirname\s+"?\$\{?[A-Za-z_]|\$\{[A-Za-z_][A-Za-z0-9_]*%%?/|show-toplevel|"(file|link):`)
+
+// modelOutsideReads は、files（model/ の下の台本）が model/ の外で読む repo のパスを返す。拾うのは、「..」の先と、
+// 打った場所からの相対パス（roots の名前で始まるパス。前が / や $ でないもの）。注釈の行（# か // で始まる）は読まない。
+// 「..」の先がパスで書かれていない（「$here/..」だけ・変数を継ぐ・上の上）か、opaqueRef に当たるものは、
+// 何を読むか決められないので unknown に返す。
+func modelOutsideReads(files map[string]string, roots []string) (paths, unknown []string) {
+	var dirs, plain []string
+	for _, r := range roots {
+		if d, ok := strings.CutSuffix(r, "/"); ok {
+			dirs = append(dirs, regexp.QuoteMeta(d))
+		} else {
+			plain = append(plain, regexp.QuoteMeta(r))
+		}
+	}
+	rootRef := regexp.MustCompile(`(^|[^A-Za-z0-9_./$-])((?:` + strings.Join(dirs, "|") + `)/[A-Za-z0-9_./*-]*)`)
+	// 根のファイルをそのまま名指す形（cat mise.toml）。文の中の名前（「repo の mise.toml）」）は前後が区切りでないので当たらない
+	rootFile := regexp.MustCompile(`(^|[\s"'=(<])((?:` + strings.Join(plain, "|") + `))([\s"');|&>]|$)`)
 	for _, f := range slices.Sorted(maps.Keys(files)) {
 		for i, line := range strings.Split(files[f], "\n") {
-			if strings.Contains(line, "show-toplevel") {
-				unknown = append(unknown, fmt.Sprintf("%s:%d: %s", f, i+1, strings.TrimSpace(line)))
+			at := fmt.Sprintf("%s:%d: %s", f, i+1, strings.TrimSpace(line))
+			if t := strings.TrimSpace(line); strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") {
+				continue
+			}
+			if opaqueRef.MatchString(line) {
+				unknown = append(unknown, at)
+			}
+			for _, m := range rootRef.FindAllStringSubmatch(line, -1) {
+				paths = append(paths, m[2])
+			}
+			for _, m := range rootFile.FindAllStringSubmatch(line, -1) {
+				paths = append(paths, m[2])
 			}
 			for _, m := range parentRef.FindAllStringSubmatchIndex(line, -1) {
 				rest := line[m[4]:m[5]]
@@ -270,7 +352,7 @@ func modelOutsideReads(files map[string]string) (paths, unknown []string) {
 					next = line[m[5] : m[5]+1]
 				}
 				if !strings.HasPrefix(rest, "/") || p == "" || strings.HasPrefix(p, "..") || next == "$" || next == "{" || next == "`" {
-					unknown = append(unknown, fmt.Sprintf("%s:%d: %s", f, i+1, strings.TrimSpace(line)))
+					unknown = append(unknown, at)
 					continue
 				}
 				paths = append(paths, p)
@@ -293,7 +375,7 @@ func pathCovered(p string, patterns []string) bool {
 // modelTriggerProblems は、model.yml の on が ADR-0079 決めたこと 4 の形でないことを並べる。pull_request は paths だけを持ち、
 // その値が modelPRPaths と同じ集合。push は branches: [main] だけ（パスの条件を持たない）。ほかの起動（schedule など）は持たない。
 // files（model/check と台本）が model/ の外で読むパスは、全部が pull_request の paths に当たる。
-func modelTriggerProblems(on map[string]any, workflow string, files map[string]string) []string {
+func modelTriggerProblems(on map[string]any, workflow string, files map[string]string, roots []string) []string {
 	var probs []string
 	for k := range on {
 		if k != "pull_request" && k != "push" {
@@ -329,7 +411,7 @@ func modelTriggerProblems(on map[string]any, workflow string, files map[string]s
 	if !pathCovered(filepath.ToSlash(workflow), got) {
 		probs = append(probs, fmt.Sprintf("pull_request の paths が workflow 自身 %s を名指さない", workflow))
 	}
-	paths, unknown := modelOutsideReads(files)
+	paths, unknown := modelOutsideReads(files, roots)
 	for _, u := range unknown {
 		probs = append(probs, fmt.Sprintf("model/ の外で何を読むか決められない（%s。パスをそのまま書く）", u))
 	}
@@ -355,11 +437,21 @@ func TestWorkflowModelTriggerCatches(t *testing.T) {
 		return map[string]any{"paths": l}
 	}
 	main := map[string]any{"branches": []any{"main"}}
-	reads := map[string]string{"model/check": `node "$here/conform.mjs" "$here/../process/states/issue.yaml"`, "model/a.mjs": "const [a, ...b] = [...c];"}
+	reads := map[string]string{
+		"model/check": "# 注釈は読まない: cat internal/x.go \"$here/../docs/y.md\" git show\n" +
+			`node "$here/conform.mjs" "$here/../process/states/issue.yaml" || fail "process/states/issue.yaml と食い違う（model/README.md）"` + "\n" +
+			`here=$(cd "$(dirname "$0")" && pwd); cmd=x`,
+		"model/a.mjs":        "// internal/issue/transition.go と同じ読み方\nconst [a, ...b] = [...c];",
+		"model/package.json": `{"devDependencies": {"tla-ts": "1.0.0"}}`,
+	}
+	roots := []string{".github/", "cmd/", "docs/", "internal/", "model/", "process/", "vendor/", "mise.toml"}
+	one := func(f, body string) map[string]string {
+		return map[string]string{"model/check": `x "$here/../process/states/issue.yaml"`, f: body}
+	}
 	good := func() map[string]any {
 		return map[string]any{"pull_request": paths(modelPRPaths...), "push": main}
 	}
-	if p := modelTriggerProblems(good(), wf, reads); len(p) != 0 {
+	if p := modelTriggerProblems(good(), wf, reads, roots); len(p) != 0 {
 		t.Fatalf("正しい形を落とす: %v", p)
 	}
 	cases := map[string]struct {
@@ -411,9 +503,39 @@ func TestWorkflowModelTriggerCatches(t *testing.T) {
 		"上の上へ":            {good, map[string]string{"model/check": `cat "$here/../../x"`}, "決められない"},
 		"根を引く":            {good, map[string]string{"model/check": `root=$(git rev-parse --show-toplevel); cat "$here/../process/states/issue.yaml"`}, "決められない"},
 		"外を読まない":          {good, map[string]string{"model/check": `cat "$here/a"`}, "1つも見つからない"},
+		"dirname で根を引く":   {good, one("model/check", `root=$(dirname "$here"); cat "$root/docs/x.md"`), "決められない"},
+		"上を削って根を引く":       {good, one("model/check", `cat "${here%/*}/docs/x.md"`), "決められない"},
+		"上を削って根を引く（%%）":   {good, one("model/check", `cat "${here%%/model}/docs/x.md"`), "決められない"},
+		"下の台本が外を読む":       {good, one("model/lib/x.sh", `cat "$here/../docs/x.md"`), "docs/x.md が pull_request の paths に無い"},
+		"打った所から読む":        {good, one("model/check", `cat docs/x.md`), "docs/x.md が pull_request の paths に無い"},
+		"打った所から根のファイルを読む": {good, one("model/check", `v=$(cat mise.toml)`), "mise.toml が pull_request の paths に無い"},
+		"git で読む":         {good, one("model/check", `git show HEAD:x.md`), "決められない"},
+		"git -C で読む":      {good, one("model/x.mjs", `execSync("git -C .. ls-files")`), "決められない"},
+		"npm の file: 依存":  {good, one("model/package.json", `{"dependencies": {"x": "file:vendor/x"}}`), "決められない"},
+		"npm の link: 依存":  {good, one("model/package.json", `{"dependencies": {"x": "link:vendor/x"}}`), "決められない"},
 	}
 	for name, c := range cases {
-		probs := modelTriggerProblems(c.on(), wf, c.reads)
+		probs := modelTriggerProblems(c.on(), wf, c.reads, roots)
+		if !slices.ContainsFunc(probs, func(p string) bool { return strings.Contains(p, c.want) }) {
+			t.Errorf("%s: 「%s」で落ちない（%v）", name, c.want, probs)
+		}
+	}
+	checkout := modelStep{Uses: "actions/checkout@x", With: map[string]any{"persist-credentials": false}}
+	if p := modelJobProblems(modelJob{Steps: []modelStep{checkout, {Run: "model/check"}}}); len(p) != 0 {
+		t.Fatalf("正しい job を落とす: %v", p)
+	}
+	jobs := map[string]struct {
+		j    modelJob
+		want string
+	}{
+		"needs":            {modelJob{Needs: "pre", Steps: []modelStep{checkout}}, "needs を持つ"},
+		"needs の並び":        {modelJob{Needs: []any{"pre"}, Steps: []modelStep{checkout}}, "needs を持つ"},
+		"job の if":         {modelJob{If: false, Steps: []modelStep{checkout}}, "if を持つ"},
+		"step の if":        {modelJob{Steps: []modelStep{checkout, {If: "github.event_name == 'push'", Run: "model/check"}}}, "step が if を持つ"},
+		"資格情報を残す checkout": {modelJob{Steps: []modelStep{{Uses: "actions/checkout@x"}}}, "persist-credentials"},
+	}
+	for name, c := range jobs {
+		probs := modelJobProblems(c.j)
 		if !slices.ContainsFunc(probs, func(p string) bool { return strings.Contains(p, c.want) }) {
 			t.Errorf("%s: 「%s」で落ちない（%v）", name, c.want, probs)
 		}
