@@ -617,7 +617,8 @@ func (p *project) chiefCut(cos string) {
 // （dispatcher.md §5 の「起動しそこねたら続きから」。andon issue start・andon design start が終了コード 3 で預けたものと、
 // dispatcher が起動したレビュアーで届かなかったもの。hc run が送れなかったときも、送ったが動き出さなかったときも）。
 // 送る前に控えに「送りかけ」を書いて保存し、送ったら（オーナーが手で送って動き出していても）ラベルを外す。
-// 外しそこねたら true を返し、控えに「送った」を持って二度と送らない。
+// 外しそこねたら true を返し、控えに「送った」を持って二度と送らない。hc が firstSendWait で返らなかったときも、届いたか
+// 分からないので同じく true を返す（送らない側に倒れる）。
 // 止まっている（blocked・error）間は送らず次の見回りへ。hc send も、画面が入力を受けられなければ拒む。
 // 送る前に入力欄を読み（hc read）、前に貼った文の1行目が残っていれば貼り直さず Enter だけ押す（LeftInInput。ADR-0007 R6）。
 func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (keep bool) {
@@ -659,11 +660,18 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 		if left {
 			args = []string{"keys", agent, "enter"}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), firstSendWait)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "hc", args...)
 		cmd.Env = withoutTerminal()
 		if err := cmd.Run(); err != nil {
+			if ctx.Err() != nil {
+				// 待ちきれずに hc を止めた。hc は人の下書きを待つ間に止められれば打たずにやめるが、打ち始めたあとは止められても
+				// 打ち終える（herdr-core 0.1.20 からの draft_wait）。届いたか分からないので、落ちたときと同じく送らない側に倒れる:
+				// 控えの「送りかけ」を残し、次の見回りでラベルだけ外す（届いていなければ担当は idle のまま stalled で届く）
+				p.logf("%s の担当 %s への最初のメッセージの hc %s が %s で返らなかった。届いたか分からないので送り直さない（届いていなければ stalled で知らせる）", id, agent, args[0], firstSendWait)
+				return true
+			}
 			delete(p.st.First, rk)
 			if serr := p.st.Save(p.l.Slug); serr != nil {
 				p.logf("%s の担当 %s の送りかけを控えから消せない: %v", id, agent, serr)
@@ -687,6 +695,11 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 	}
 	return false
 }
+
+// firstSendWait は sendFirst が hc send（と hc keys）の返りを待つ長さ。hc send は人の打ちかけの下書きを、最後のキーから最大
+// draft_wait（既定 60 秒。herdr-core 0.1.20 から）待ってから打ち、打ったあと動き出すかを数秒見る。この長さで止めると、
+// 下書きを待ち切って打った直後に止めることがあり、届いたか分からなくなる。下書きの待ちと打つ前後の待ちより長くとる（検査が縮める）
+var firstSendWait = 2 * time.Minute
 
 // LeftInInput は画面（hc read）の入力欄の行に、最初のメッセージの1行目 first が残っているか。h は端末のハーネス。
 // 入力欄の行は、プロンプトの印（h.Prompt。Claude Code の ❯、Codex の ›、agy の >）で始まる最後の行（その上の同じ印の行は送った文の写し）。

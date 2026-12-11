@@ -76,4 +76,39 @@ else
       || fail "st-reviewer-child: レビュアーの子の課題が doing の間 $held 件（want 0）・返したあと $got 件（want 1）"
   fi
 fi
+
+# st-first-timeout: 最初のメッセージの送り直しで hc send が返らない。人の下書きを待ち切って打った直後に止めたときと同じく、届いたか分からない。
+# dispatcher は 2 分で hc を止め、次の巡で送り直さずにラベルだけ外す（二重に送らない）。返らない hc send は、この場面だけ PATH の先頭に置く
+echo "-- st-first-timeout: 最初のメッセージの hc send が返らない（2 分待つ）"
+mkdir -p "$tmp/hang"
+printf '#!/bin/sh\nif [ "$1" = send ]; then echo "hc $*" >>"%s"; exec sleep 600; fi\nexec "%s" "$@"\n' "$tmp/hc.calls" "$tmp/bin/hc" >"$tmp/hang/hc"
+chmod +x "$tmp/hang/hc"
+# first <slug> [hang]: 担当 tw を最初のメッセージのラベル付きの idle で見せて 1 巡を回す。hang なら hc send が返らない
+first() {
+  jq -n '{address: "tw", state: "live", argv: ["claude"], status: {state: "idle"}, status_ms: (now * 1000 | floor), labels: {"first_message.sent": "false"}}' >"$tmp/hc/tw.json"
+  if [ "${2:-}" = hang ]; then
+    PATH="$tmp/hang:$PATH" "$andon" dispatcher run --once --project "$1" >/dev/null 2>>"$tmp/$1.first.log"
+  else
+    "$andon" dispatcher run --once --project "$1" >/dev/null 2>>"$tmp/$1.first.log"
+  fi
+}
+sends() { grep -c '^hc send tw ' "$tmp/hc.calls"; }
+if ! scene st4 claude-medium || ! first st4; then
+  fail "st-first-timeout: 前提（プロジェクト・課題・最初の巡）を作れない"
+else
+  : >"$tmp/hc.calls"
+  t0=$(date +%s)
+  first st4 hang
+  waited=$(($(date +%s) - t0)) sent=$(sends)
+  : >"$tmp/hc.calls"
+  first st4
+  again=$(sends) unlabel=$(grep -c '^hc label tw first_message.sent=$' "$tmp/hc.calls")
+  echo "  | 返らない巡: hc send $sent 回・${waited} 秒で戻った。次の巡: hc send $again 回・ラベルを外す $unlabel 回"
+  grep -F '届いたか分からないので送り直さない' "$tmp/st4.first.log" | sed 's/^/  | log: /'
+  if [ "$sent" = 1 ] && [ "$waited" -ge 110 ] && [ "$again" = 0 ] && [ "$unlabel" = 1 ] && grep -qF '届いたか分からないので送り直さない' "$tmp/st4.first.log"; then
+    ok "st-first-timeout: 返らなかった hc send を送り直さず、次の巡でラベルだけ外した"
+  else
+    fail "st-first-timeout: 返らない巡の hc send $sent 回（want 1）・${waited} 秒（want 110 以上）・次の巡の hc send $again 回（want 0）・ラベルを外す $unlabel 回（want 1）・ログの行"
+  fi
+fi
 [ "$fails" = 0 ] || exit 1

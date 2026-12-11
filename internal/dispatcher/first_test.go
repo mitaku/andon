@@ -21,10 +21,12 @@ case $1 in
     argv='["sh","-c","claude"]'; [ -e "$d/argv" ] && argv=$(cat "$d/argv")
     printf '{"state":"live","status":{"state":"%s"},"status_ms":%s,"turn":0,"labels":%s,"argv":%s,"foreground":%s}\n' "$(cat "$d/status" 2>/dev/null || echo idle)" "$(date +%s%3N)" "$labels" "$argv" "$fg" ;;
   send) printf 'send %s %s\n' "$2" "$(printf '%s' "$3" | tr '\n' '|')" >>"$d/log"
+    [ -e "$d/send-hang" ] && exec sleep 30
     [ -e "$d/send-rc" ] && exit "$(cat "$d/send-rc")"; exit 0 ;;
   read) [ -e "$d/read-rc" ] && exit "$(cat "$d/read-rc")"
     if [ -e "$d/screen" ]; then cat "$d/screen"; else printf '────\n❯ \n────\n'; fi ;;
   keys) printf 'keys %s\n' "${*:2}" >>"$d/log"
+    [ -e "$d/send-hang" ] && exec sleep 30
     [ -e "$d/send-rc" ] && exit "$(cat "$d/send-rc")"; exit 0 ;;
   label) printf 'label %s\n' "${*:2}" >>"$d/log"
     [ -e "$d/label-rc" ] && exit "$(cat "$d/label-rc")"; rm -f "$d/unsent" ;;
@@ -422,6 +424,44 @@ func TestFirstMessageResentGuide(t *testing.T) {
 			if has != (c.want && file) {
 				t.Errorf("%s（指針のファイル %v）: 指針の行 %v: %q", c.name, file, has, got[0])
 			}
+		}
+	}
+}
+
+// hc send が待ちの長さで返らない（人の下書きを待ち切って打った直後に止めた。herdr-core 0.1.20 の draft_wait）。
+// 打ったか分からないので、次の見回りで送り直さず、ラベルだけ外す（二重に送らない）。再開しても送り直さない。
+// 入力欄に残った文へ Enter だけ押す hc keys が返らないときも同じ。
+func TestFirstMessageSendTimesOut(t *testing.T) {
+	for _, screen := range []string{"", "\n────\n❯ 課題 `sample-site/S-7`。\n────\n"} {
+		f := newFirst(t)
+		old := firstSendWait
+		firstSendWait = 300 * time.Millisecond
+		t.Cleanup(func() { firstSendWait = old })
+		if screen != "" {
+			f.put("screen", screen)
+		}
+		f.put("send-hang", "")
+		got := f.round()
+		if len(got) != 1 || !(strings.HasPrefix(got[0], "send t42 ") || got[0] == "keys t42 enter") {
+			t.Fatalf("1回目: %q", got)
+		}
+		if !f.p.st.First["S-7|t42"] {
+			t.Fatal("返らなかった送りを、控えの送りかけから消した（次の見回りで二重に送る）")
+		}
+		if !strings.Contains(f.log.String(), "届いたか分からないので送り直さない") {
+			t.Errorf("返らなかったことがログに無い: %s", f.log.String())
+		}
+		f.rm("send-hang")
+		st, _, err := LoadState("sample-site")
+		if err != nil || !st.First["S-7|t42"] {
+			t.Fatalf("控えに送りかけが保存されていない: %v", err)
+		}
+		f.p.st = st
+		if got := f.round(); len(got) != 1 || got[0] != "label t42 first_message.sent=" {
+			t.Fatalf("2回目は送り直さずラベルを外すだけのはず: %q", got)
+		}
+		if got := f.round(); got != nil {
+			t.Fatalf("片付いたあとに打った: %q", got)
 		}
 	}
 }
