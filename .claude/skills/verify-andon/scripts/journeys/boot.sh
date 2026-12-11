@@ -18,16 +18,20 @@ echo "-- bt-ran: dispatcher の端末の起動 $( [ "$ms" -gt 0 ] && date -u -d 
 # 前半は、当てたパッケージの andon boot を一時の HOME で打って入力を作る（偽の種・偽の写し・偽の App の実ファイル。本物の HOME に触らない）。後半は今のセルの状態を読む
 hfails=$fails
 hver() { [ -f "$1" ] && [ -x "$1" ] || return 1; local o; o=$("$1" --version 2>/dev/null) || return 1; [[ "$o" =~ ([0123456789]+\.[0123456789]+\.[0123456789]+) ]] || return 1; echo "${BASH_REMATCH[1]}"; }
-hfake() { mkdir -p "$(dirname "$1")" && printf '#!/bin/sh\necho "hc %s"\n' "$2" >"$1" && chmod 755 "$1"; }
+hfake() { # hfake <パス> <バージョン。broken なら --version が 1 で終わる>
+  mkdir -p "$(dirname "$1")" || return 1
+  if [ "$2" = broken ]; then printf '#!/bin/sh\nexit 1\n' >"$1"; else printf '#!/bin/sh\necho "hc %s"\n' "$2" >"$1"; fi
+  chmod 755 "$1"
+}
 hbox=$(mktemp -d "${VERIFY_TMP:-${TMPDIR:-/tmp}}/bt-herdr-core.XXXXXX")
-# hboot <名前> <前の ~/.local/bin/herdr-core: seed か app か none> <写しのバージョン。- なら無い>: 一時の HOME で andon boot を打ち、繋ぎ先を出す
+# hboot <名前> <前の ~/.local/bin/herdr-core: seed か app か brokenapp か none> <写しのバージョン。- なら無い>: 一時の HOME で andon boot を打ち、繋ぎ先を出す
 hboot() {
   local d=$hbox/$1 h=$hbox/$1/home
   mkdir -p "$h/.local/bin" "$d/path" "$d/ws" "$d/tools"
   hfake "$d/seed/herdr-core" 0.1.17
   printf '#!/bin/sh\necho %s\n' "$d/seed/herdr-core" >"$d/path/aqua" && chmod 755 "$d/path/aqua"
   ln -s "$pkg/bin/andon" "$d/path/andon"
-  case $2 in seed) ln -s "$d/seed/herdr-core" "$h/.local/bin/herdr-core" ;; app) hfake "$h/.local/bin/herdr-core" 0.1.30 ;; esac
+  case $2 in seed) ln -s "$d/seed/herdr-core" "$h/.local/bin/herdr-core" ;; app) hfake "$h/.local/bin/herdr-core" 0.1.30 ;; brokenapp) hfake "$h/.local/bin/herdr-core" broken ;; esac
   [ "$3" = - ] || hfake "$h/.local/state/andon/herdr-core/herdr-core" "$3"
   env -i PATH="$d/path:/usr/bin:/bin" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude" ANDON_TOOLS="$d/tools" ANDON_HOME="$pkg" \
     ANDON_WORKSPACE="$d/ws" ANDON_MANAGED_SETTINGS="$d/managed-settings.json" "$pkg/bin/andon" boot >"$d/out" 2>&1
@@ -47,7 +51,13 @@ if [ -x "$pkg/bin/andon" ]; then
   hboot newer seed 0.1.23; hcheck newer copy
   hboot older seed 0.1.9; hcheck older seed
   [ "$(hver "$hbox/older/home/.local/state/andon/herdr-core/herdr-core")" = 0.1.9 ] || fail "bt-herdr-core: 種へ繋ぐときに写しを消した"
+  hboot same seed 0.1.17; hcheck same seed
   hboot none none -; hcheck none seed
+  hboot brokencopy seed broken; hcheck brokencopy seed
+  [ -f "$hbox/brokencopy/home/.local/state/andon/herdr-core/herdr-core" ] || fail "bt-herdr-core: 読めない写しを消した"
+  hboot brokenapp brokenapp -; [ -e "$hbox/brokenapp/home/.local/state/andon/herdr-core/herdr-core" ] && fail "bt-herdr-core: --version が通らない App の実ファイルを写した"
+  grep -q 'herdr-core を写せない' "$hbox/brokenapp/out" || fail "bt-herdr-core: --version が通らない App の実ファイルで、写せない理由を出さない"
+  [ -f "$hbox/brokenapp/home/.local/bin/herdr-core" ] && [ ! -L "$hbox/brokenapp/home/.local/bin/herdr-core" ] || fail "bt-herdr-core: --version が通らない App の実ファイルを書き換えた"
   hboot app app -; hcheck app app
 else
   fail "bt-herdr-core: $pkg/bin/andon が無い"
@@ -74,7 +84,7 @@ elif [ -f "$hcore" ]; then
 else
   fail "bt-herdr-core: 今のセルの $hcore が無い"
 fi
-[ "$fails" = "$hfails" ] && ok "bt-herdr-core: 一時の HOME の 4 つの場合で boot が写しと種の新しいほうへ繋ぎ、App の実ファイルを写し、今のセルも同じ形"
+[ "$fails" = "$hfails" ] && ok "bt-herdr-core: 一時の HOME の 7 つの場合で boot が写しと種の新しいほうへ繋ぎ、App の実ファイルを写し、今のセルも同じ形"
 
 # bt-tray: ローカルの tray（andon tray serve）の控えの pid が、当てたパッケージの serve で、最後に当てた時刻より後に起動し、一覧の面が答える。
 # パッケージに tray が無ければ（Node かビルドした tray の無いイメージ）boot は起動しないので、note にして確かめない
