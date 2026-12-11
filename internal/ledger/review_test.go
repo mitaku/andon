@@ -354,7 +354,8 @@ func TestCheckReviewReasonNamesOnlyReviewerChildren(t *testing.T) {
 	}
 	rev := Issue{"id": "D-0001-r1", "status": "done", "profile": "codex-review", "parent": "D-0001"}
 	rows := []Row{{ID: "D-0002", By: "terminal:t5", Change: map[string]any{"add": "x"}},
-		{ID: "D-0001-r1", By: "terminal:t9", Change: map[string]any{"add": "x"}}}
+		{ID: "D-0001-r1", By: "terminal:t9", Change: map[string]any{"add": "x"}},
+		{ID: "D-0001-r2", By: "terminal:t5", Change: map[string]any{"add": "x"}}}
 	for _, c := range []struct {
 		name  string
 		tasks []Issue
@@ -364,6 +365,9 @@ func TestCheckReviewReasonNamesOnlyReviewerChildren(t *testing.T) {
 		{"担当の子が done", []Issue{task, worker("done")}, "レビューが無い（Chief of Staff にレビューを頼む）"},
 		{"担当の子と担当の端末が足したレビュアーの子", []Issue{task, worker("done"), rev},
 			"子課題 D-0001-r1 はレビューに数えない（作成が Chief of Staff・dispatcher でない、または profile が実装と別ブランドの *-review でない）。Chief of Staff に頼み直す"},
+		{"担当の子と Chief of Staff が足した実装と同じブランドのレビュアーの子", []Issue{task, worker("done"),
+			{"id": "D-0001-r2", "status": "done", "profile": "claude-review", "parent": "D-0001"}},
+			"子課題 D-0001-r2 はレビューに数えない（作成が Chief of Staff・dispatcher でない、または profile が実装と別ブランドの *-review でない）。Chief of Staff に頼み直す"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := l.CheckReview(rows, c.tasks, task, head, "major", nil, nil)
