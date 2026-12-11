@@ -23,7 +23,7 @@
      もう切った課題を並べるときは `kanban set <id> after=<今の after>,<前の課題> status=queued` と打つ（`cut.md` の「切り方」と同じ）。`kanban set` の `after` は足さずに置き換えるので、今の `after` を残して書く。`todo` の課題に `after` だけを置くと `todo` のままで、`stackable` に出ず、前の課題が済むまで起動できない。打ったあと、前の課題がもう `done` なら `kanban set <id> status=todo` で戻す（同じ command の `status=` が勝つので、待つ相手が済んでいても `queued` のまま残り、`stackable` にも出ない）。
    - 毎回ぶつかる場所（全 PR が触るバージョンの番号や CHANGELOG）は、依頼書に「PR を出す直前に main を取り直し、バージョンを付け直す」と書く。
    - 重なる課題が同時に動くときは、依頼書の「守ること」にその番号（タイトル）を書く。
-   - 検証の課題（タイトルが「検証: 」）と点検の課題（`routine: check-verify`）は、もう一方が `doing`・`review` の間は起動しない（`verify.md`）。`<id> ready` と通知 `idle` のどちらから来ても同じ。相手が片付いたあとの回に起動する。
+   - 機能を名指して切った検証の課題（タイトルが「検証: 」）と点検の課題（`routine: check-verify`）は、もう一方が `doing`・`review` の間は起動しない（`verify.md`）。`<id> ready` と通知 `idle` のどちらから来ても同じ。相手が片付いたあとの回に起動する。
 2. **オーナーの go を取ってから**起動する。次のどれかに当たれば聞かずに起動する: ルーチンが足した課題・委譲の範囲の中の課題・`projects/<slug>/AGENTS.md` の Chief of Staff の節が「起動にオーナーの go は要らない」と書いているプロジェクト。どの場合も枠とぶつかりの確かめ（1）は守る。
 3. `andon issue start <id>`。worktree・branch・端末・`issue.yaml` の欄はコマンドが作る。
    - 終了コード 1: 理由の1行を読んで直す（依頼書が無い・プロファイルが無い・起動済み など）。直せないものはオーナーへ。
