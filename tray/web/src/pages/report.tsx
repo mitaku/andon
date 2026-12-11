@@ -3,7 +3,7 @@
 // PDF は枠に入れず新しいタブで開き、開かない形式はダウンロードの口を出す（どちらも開く口を押したときに URL を使う）。
 import { useLocation, useParams } from "@solidjs/router";
 import * as stylex from "@stylexjs/stylex";
-import { createMemo, Errored, Loading, Match, refresh, Switch } from "solid-js";
+import { createEffect, createMemo, Errored, Loading, Match, refresh, Switch } from "solid-js";
 import { openReport } from "../api";
 import { colors } from "../theme.stylex";
 import { base } from "../ui";
@@ -44,6 +44,19 @@ export function ReportFrame() {
   const location = useLocation();
   const opened = createMemo(() => openReport(params.id ?? ""));
   const back = createMemo(() => BACK[new URLSearchParams(location.search).get("from") ?? ""] ?? ["/", "一覧"]);
+  // ページの title を報告のタイトルにし、画面を離れると前の title（一覧の「tray」）に戻す。保存したファイルの名前で報告を見分けるため。
+  // 開けないときと、タイトルが空のときは title を変えない（開けない理由は下の枠が出す）
+  createEffect(() => opened().title, {
+    effect: (title) => {
+      if (!title) return;
+      const before = document.title;
+      document.title = title;
+      return () => {
+        document.title = before;
+      };
+    },
+    error: () => {},
+  });
 
   return (
     <div {...stylex.attrs(s.page)}>

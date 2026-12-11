@@ -38,11 +38,14 @@ test("一覧はセルとプロジェクトでまとめて新しい順に並べ�
   await page.getByRole("option", { name: "cell-a / proj-b" }).click();
   await expect(page.locator("section h2")).toHaveText(["cell-a / proj-b"]);
 
-  // 開いて、帯の戻る口で戻る。開いた報告は未読から消える
+  // 開いて、帯の戻る口で戻る。開いた報告は未読から消える。開いている間のページの title は報告のタイトルで、戻ると一覧の title
+  await expect(page).toHaveTitle("tray");
   await page.getByRole("link", { name: /b1/ }).click();
   await expect(page.frameLocator("iframe").locator("p")).toHaveText("b1");
+  await expect(page).toHaveTitle("b1");
   await page.getByRole("link", { name: /一覧/ }).click();
   await expect(page).toHaveURL(`${tray.list_origin}/`);
+  await expect(page).toHaveTitle("tray");
   await expect(page.locator("section h2")).toHaveText(["cell-a / proj-a"]);
 
   // 30日には既読で残り、未読の印が無い。30日から開いたときは、戻る口が30日へ戻る
