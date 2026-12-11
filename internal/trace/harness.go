@@ -454,9 +454,10 @@ func (t *Tokens) add(o Tokens) {
 // codexTokens は Codex のターンの span の codex.turn.token_usage.* を、Claude Code と同じ 4 つに分ける
 // （internal/sessionlog の rollout と同じ数え方）。input はキャッシュを読み書きしなかった入力で、Codex の input_tokens から
 // cached_input_tokens と cache_write_input_tokens を引く（負なら 0）。output は推論の出力を含む。
+// 負のキャッシュの読み書き（送り手の誤り）は 0 と読む（引くと入力が増えるため）。
 func codexTokens(attrs map[string]any) Tokens {
 	const p = "codex.turn.token_usage."
-	read, write := intAttr(attrs, p+"cached_input_tokens"), intAttr(attrs, p+"cache_write_input_tokens")
+	read, write := max(intAttr(attrs, p+"cached_input_tokens"), 0), max(intAttr(attrs, p+"cache_write_input_tokens"), 0)
 	in := intAttr(attrs, p+"input_tokens") - read - write
 	if in < 0 {
 		in = 0

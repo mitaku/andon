@@ -92,6 +92,7 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 		ntraces  int
 		all      []turnNode // 置き場の span の全部（Codex のプロンプトの根を andon issue trace の木と同じに決める）
 		allSeen  = map[string]bool{}
+		codexTok Tokens // Codex のターンの span（session_task.turn）のトークン
 	)
 	st := r.lines(filepath.Join(base, "traces.jsonl"), func(n int, b []byte) {
 		ntraces++
@@ -130,6 +131,13 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 							n.parent = x.TraceID + "/" + x.Parent
 						}
 						all = append(all, n)
+						if x.Name == codexTurnTask {
+							t := codexTokens(attrs)
+							add(&codexTok.Input, t.Input)
+							add(&codexTok.Output, t.Output)
+							add(&codexTok.CacheRead, t.CacheRead)
+							add(&codexTok.CacheWrite, t.CacheWrite)
+						}
 					}
 					if !strings.HasPrefix(x.Name, "claude_code.") {
 						continue
@@ -153,6 +161,10 @@ func BreakdownOf(dir, id string, sessions []string, role, wiki string) (*Breakdo
 	}
 	b := count(spans)
 	b.Interactions += codexPrompts(all)
+	add(&b.Tokens.Input, codexTok.Input)
+	add(&b.Tokens.Output, codexTok.Output)
+	add(&b.Tokens.CacheRead, codexTok.CacheRead)
+	add(&b.Tokens.CacheWrite, codexTok.CacheWrite)
 	if len(spans) > 0 {
 		b.Knowledge = knowledge(spans, wiki)
 	}
@@ -179,6 +191,8 @@ var keptAttrs = map[string]bool{
 	"session.id": true, "gen_ai.conversation.id": true, "conversation.id": true, "andon.role": true, "rpc.request_id": true,
 	"tool_name": true, "gen_ai.tool.name": true, "bash_argv0": true, "full_command": true, "success": true, "file_path": true,
 	"input_tokens": true, "output_tokens": true, "cache_read_tokens": true, "cache_creation_tokens": true,
+	"codex.turn.token_usage.input_tokens": true, "codex.turn.token_usage.cached_input_tokens": true,
+	"codex.turn.token_usage.cache_write_input_tokens": true, "codex.turn.token_usage.output_tokens": true,
 }
 
 // lightLine は置き場の traces.jsonl の 1 行のうち、内訳に使う所。
@@ -312,7 +326,8 @@ func codexPrompts(nodes []turnNode) int {
 
 // count は span を数える。サブエージェントの span は親のセッションの span の下に入るので、同じ課題の数に入る。
 //   - interactions: claude_code.interaction の数（プロンプトの数）。Codex の打たれたプロンプトの数（codexPrompts）は BreakdownOf が足す。
-//   - llm_ms・tokens・errors.llm: claude_code.llm_request の全部（サブエージェントのものも）。
+//   - llm_ms・tokens・errors.llm: claude_code.llm_request の全部（サブエージェントのものも）。Codex のターンの span（session_task.turn）の
+//     トークン（codexTokens）は BreakdownOf が tokens に足す。
 //   - tool_ms: ほかのツールの下でない claude_code.tool の時間の合計（サブエージェントを走らせるツールの時間は、その中を含む）。
 //   - tools・errors.tool: claude_code.tool の全部。失敗は span の success が false か status が ERROR、または下の
 //     claude_code.tool.execution がそうであるもの。

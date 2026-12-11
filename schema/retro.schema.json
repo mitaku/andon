@@ -1202,7 +1202,7 @@
           "minimum": 0
         },
         "tokens": {
-          "description": "Summed from the claude_code.llm_request spans' input_tokens, output_tokens, cache_read_tokens and cache_creation_tokens.",
+          "description": "Summed from the claude_code.llm_request spans' input_tokens, output_tokens, cache_read_tokens and cache_creation_tokens, plus the Codex turn spans' (session_task.turn) codex.turn.token_usage.*, split as andon issue trace does.",
           "type": "object",
           "required": [
             "input",
@@ -1218,7 +1218,7 @@
               "minimum": 0
             },
             "output": {
-              "description": "Output tokens.",
+              "description": "Output tokens (Codex reasoning included).",
               "type": "integer",
               "minimum": 0
             },
