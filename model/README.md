@@ -10,7 +10,7 @@
 model/check
 ```
 
-手元も CI（`.github/workflows/model.yml` の job `model`）も、この 1 つを打ちます。要るのは Node と npm だけです（バージョンは repo の `mise.toml`）。検査器は `package-lock.json` のとおりに一時の場所へ入れ、install のスクリプトは走らせません。モデルの写しも一時の場所で回すので、repo にも HOME にも書きません。
+手元も CI（`.github/workflows/model.yml` の job `model`）も、この 1 つを打ちます。CI は main の push では毎回回し、PR では `model/` の下か `process/states/issue.yaml` かその workflow 自身を変えたときだけ回します（ADR-0079 決めたこと 4。結果はこの 3 つの入力だけで決まるためです）。`model/check` が `model/` の外から読むパスを足したら、同じ PR で workflow のパスの条件と `workflow_test.go` の `modelPRPaths` にも足します。足さないと `TestWorkflowModelCheckOnlyInModelJob` が落ちます。要るのは Node と npm だけです（バージョンは repo の `mise.toml`）。検査器は `package-lock.json` のとおりに一時の場所へ入れ、install のスクリプトは走らせません。モデルの写しも一時の場所で回すので、repo にも HOME にも書きません。
 
 `model/check` が確かめること:
 
