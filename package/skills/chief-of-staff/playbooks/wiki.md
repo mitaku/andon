@@ -27,7 +27,7 @@
   - オーナーの発言: オーナーの答えが推奨案と違ったとき・志向や理由が見えたとき（`blocked.md` の「オーナーに聞くこと」）・オーナーが「残して」と言ったとき。決断そのものは問いの答えと ADR に残るので写さない。
   - 外の資料: オーナーが資料を置いて「取り込んで」と言ったとき。
   - 課題の記録: `andon issue finish` のあと（dispatcher の `merged` の片付けも）、kanban の `issues/<id>/report.md` と `issues/<id>/library/corrections.json`（あれば）を `raw/<id>/` に写す。調べる課題・トリアージも同じ。
-  - 申告: トリアージの `apply` のあと、`close`「wiki へ」になった申告（`kind: gap`）の本文を、記録から `raw/gaps/` に写す（`triage.md` の 5）。ingest の 2 で、申告が名指したページを必ず直す。古い行は上書きせず、末尾に `→ 覆された（<新しいページか行>）` を足す。
+  - 申告: トリアージの `apply` のあと、`close`「wiki へ」になった申告（`kind: gap`）の本文を、記録から `raw/gaps/` に写す（`triage.md` の 5）。ingest の 2 で、申告が名指したページを直す。直さずに残すと、同じ欠けを次の担当がまた踏むからである。古い行は上書きせず、末尾に `→ 覆された（<新しいページか行>）` を足す。
   - memory: トリアージの `apply` のあと、`close`「wiki へ」になった memory の本文を、記録から `raw/memory/` に写す（`triage.md` の 5）。memory の置き場（`/workspace/memory/`）からは直接写さない（`apply` が消す）。
 - **いつ（ingest）**: 元資料を `raw/` に置いたその場で、1件ずつ（溜めない）。
   1. `sources/` に要約のページを書く（全部は写さない。次に効くもの・確かめた事実・志向）。

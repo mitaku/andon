@@ -66,7 +66,7 @@ brief52_miss() {
 # brief52_whole <brief.md>: 「# 依頼書を書く」から「## 調べる課題の雛形」の手前までの節（雛形・欄の表・太字の段落・箇条）の全体を控えのハッシュと比べ、
 #   節の外に5つ目から7つ目の決まりの語（bt-skills・Verify-features・細かい機能・検証の地図・verify-andon・決定の記録・docs/decisions・記録の置き場）を書いた行が無いかを見る
 #   （表の完了条件の行・前の箇条の行末・雛形・ほかの節・frontmatter に足した抜け道を落とす）。意図して節を変えたら控えを直す。
-brief52_sum=678c86d38712ca25d93ad81022e71e0790bbefcfd1abc2907186882af17c7fbb
+brief52_sum=3e523b8e7e15e382804b880486338e79c8db286f0858afac7706407e6855f3bf
 brief52_words='bt-skills|Verify-features|細かい機能|検証の地図|verify-andon|決定の記録|docs/decisions|記録の置き場'
 brief52_whole() {
   local got all in
