@@ -87,6 +87,32 @@ jq -e --arg s "kanban/issues/$dgq/questions.yaml" 'any(.skipped[]; .source == $s
   || fail "dg-deep: 深い questions.yaml の答えを input.json に入れたか、飛ばした記録に名指さない"
 sed -i '/^ *deep: \[/d' "$dgif" && rm -f "$dgqf" && "$kanban" done "$dgq" >/dev/null && "$andon" digest collect "$id" >/dev/null \
   || fail "dg-deep: 課題 $dgi・$dgq を戻して集め直せない"
+# dg-deep のルーチンの定義: 32 段より深い行を足したルーチン dgdeep は、kanban の CLI（kanban lint）が読めないと言い、digest collect も
+# 題を読まず、飛ばした記録に名指す。消したあと集め直す
+dgr=$tmp/project/kanban/routines/dgdeep.yaml
+mkdir -p "${dgr%/*}" && printf 'title: %s の深いルーチン\nprofile: claude\nbrief: |\n  検証\nschedule: "0 6 * * *"\ndeep: %s\n' "$run" "$deep" >"$dgr" \
+  || fail "dg-deep: 深いルーチンの定義を置けない"
+step "dg-deep: 深いルーチンの定義 dgdeep のある kanban で期間の記録を集める" "$andon" digest collect "$id"
+jq -c '[.skipped[] | select(.source | contains("routines/"))]' "$d/input.json" 2>/dev/null | sed 's/^/  input.json の skipped: /'
+lint=$("$kanban" lint 2>&1)
+grep -F dgdeep <<<"$lint" | sed 's/^/  kanban lint: /'
+jq -e '[.skipped[] | select(.source == "kanban/routines/dgdeep.yaml" and (.reason | contains("読めない")))] | length == 1' "$d/input.json" >/dev/null \
+  && ! grep -qF "$run の深いルーチン" "$d/input.json" && grep -q 'dgdeep.*deeper than 32' <<<"$lint" \
+  && ok "dg-deep: kanban lint が読めないと言う深いルーチンの定義 dgdeep を、digest collect も読まず、input.json の飛ばした記録に名指す" \
+  || fail "dg-deep: 深いルーチンの定義の題を input.json に入れたか、飛ばした記録に名指さないか、kanban lint が読めないと言わない"
+rm -f "$dgr" && "$andon" digest collect "$id" >/dev/null || fail "dg-deep: ルーチン dgdeep を消して集め直せない"
+# dg-deep の config.yaml: 32 段より深い行を足した config.yaml は、kanban の CLI（kanban list）も digest collect も読めないと言って止まる。戻したあと集め直す
+dgc=$tmp/project/kanban/config.yaml
+cp "$dgc" "$tmp/config-own.yaml" && echo "deep: $deep" >>"$dgc" || fail "dg-deep: config.yaml に深い行を足せない"
+step "dg-deep: 深い config.yaml の kanban で期間の記録を集める" "$andon" digest collect "$id"
+dgcrc=$? dgcout=$(cat "$tmp/step.out" 2>/dev/null)
+klist=$("$kanban" list 2>&1); klrc=$?
+echo "  | digest collect（終了コード $dgcrc）: $(grep -F config.yaml <<<"$dgcout" | sed -n 1p)"
+echo "  | kanban list（終了コード $klrc）: $(sed -n 1p <<<"$klist")"
+[ "$dgcrc" != 0 ] && grep -q 'config.yaml.*deeper than 32' <<<"$dgcout" && [ "$klrc" != 0 ] && grep -q 'deeper than 32' <<<"$klist" \
+  && ok "dg-deep: 深い config.yaml は、kanban list と同じに digest collect も読めないと言って止まる" \
+  || fail "dg-deep: 深い config.yaml を digest collect か kanban list が読み通した（または読めない理由が深さでない）"
+cp "$tmp/config-own.yaml" "$dgc" && "$andon" digest collect "$id" >/dev/null || fail "dg-deep: config.yaml を戻して集め直せない"
 
 # dg-redact: collect は input.json で、タイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値を伏せる
 jq -c --arg d "$done_id" '.issues[] | select(.id == $d) | .title' "$d/input.json" 2>/dev/null | sed 's/^/  dg-redact の title: /'

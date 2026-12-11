@@ -27,7 +27,8 @@ type Config struct {
 
 func (c Config) VersionIs(n int) bool { return c.IntVersion && c.Version == strconv.Itoa(n) }
 
-// ReadConfig は kanban の dir（kanban/）の config.yaml を読む。読めない・YAML でなければその誤り、一番上が mapping でなければ ErrNotMapping。
+// ReadConfig は kanban の dir（kanban/）の config.yaml を読む。読めない・YAML でなければその誤り、CheckYAML の上限を超えれば
+// その誤り（kanban config set などが readDoc で断る文書を、ここでも読めないものにする）、一番上が mapping でなければ ErrNotMapping。
 func ReadConfig(dir string) (Config, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
 	if err != nil {
@@ -35,6 +36,9 @@ func ReadConfig(dir string) (Config, error) {
 	}
 	var root yaml.Node
 	if err := yaml.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &root); err != nil {
+		return Config{}, err
+	}
+	if err := CheckYAML(&root); err != nil {
 		return Config{}, err
 	}
 	m := &yaml.Node{Kind: yaml.MappingNode}

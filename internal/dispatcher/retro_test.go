@@ -12,7 +12,7 @@ import (
 )
 
 // 件数のきっかけは、ルーチン retro がkanban にあり、止める印が無いときだけ数える（ADR-0039 決めたこと 8）。
-// 読めない・paused が真偽でないファイルは、kanban の CLI も撃たないので無いと同じ。
+// 読めない・paused が真偽でない・kanban の CLI の上限（ledger.CheckYAML）を超えるファイルは、kanban の CLI も撃たないので無いと同じ。
 func TestRetroOn(t *testing.T) {
 	dir := t.TempDir()
 	if routineOn(dir, retroRoutine) {
@@ -25,6 +25,9 @@ func TestRetroOn(t *testing.T) {
 		"title: 振り返り\npaused: \"yes\"\n":         false,
 		"title: [振り返り\n":                         false,
 		"":                                       false,
+		"title: 振り返り\nd: " + nested(ledger.MaxDepth-2) + "\n": true,
+		"title: 振り返り\nd: " + nested(ledger.MaxDepth-1) + "\n": false,
+		"title: 振り返り\n" + bigAliasYAML:                        false,
 	} {
 		if err := os.MkdirAll(filepath.Join(dir, "routines"), 0o755); err != nil {
 			t.Fatal(err)

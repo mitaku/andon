@@ -9,10 +9,12 @@
 - `dg-symlink` `issue.yaml` が kanban の外を指す symlink の課題は、`andon digest collect` が中身を読まず、`input.json` の飛ばした記録（`skipped`）にその `issue.yaml` を名指して数えない。外のファイルのタイトルは `input.json` に入らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/digest/collect.go`、`internal/ledger/issuefile.go`、`internal/ledger/issuefile_linux.go`
   - 照らす条件 1: `internal/digest/collect.go` の `readTasks`。`issue.yaml` を `ledger.ReadIssueFile` で読み、symlink なら飛ばした記録に出して数えない
-- `dg-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の片付いた課題は、`andon digest collect` が読まず、`input.json` の `issues` に入れず、飛ばした記録（`skipped`）にその `issue.yaml` を名指す。32 段より深い `questions.yaml` の範囲の問いの答えも、`input.json` に入れず、飛ばした記録にその `questions.yaml` を名指す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/digest/collect.go`、`internal/digest/decided.go`
+- `dg-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の片付いた課題は、`andon digest collect` が読まず、`input.json` の `issues` に入れず、飛ばした記録（`skipped`）にその `issue.yaml` を名指す。32 段より深い `questions.yaml` の範囲の問いの答えも、`input.json` に入れず、飛ばした記録にその `questions.yaml` を名指す。`kanban lint` が読めないと言う 32 段より深いルーチンの定義も、題を `input.json` に入れず、飛ばした記録にそのルーチンの定義を名指す。32 段より深い `config.yaml` は、`kanban list` と同じに `andon digest collect` も読めないと言って止まる。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/digest/collect.go`、`internal/digest/decided.go`、`internal/ledger/config.go`
   - 照らす条件 1: `internal/digest/collect.go` の `readTasks`。上限より深い `issue.yaml` の課題は、飛ばした記録に出して数えない
   - 照らす条件 2: `internal/digest/decided.go` の `scopeReplies`。上限より深い `questions.yaml` の問いの答えは、飛ばした記録に出して入れない
+  - 照らす条件 3: `internal/digest/collect.go` の `next`。上限より深いルーチンの定義は、飛ばした記録に出して題を入れない
+  - 照らす条件 4: `internal/ledger/config.go` の `ReadConfig`。上限より深い `config.yaml` は読めないものにする
 - `dg-redact` 片付いた課題のタイトルの2行目に置いた、改行の直後のトークンと、入れ子の JSON の引用符つきの値（`api_key` を持つ JSON を文字列として持つ JSON）が、`input.json` で `[REDACTED:github]`・`[REDACTED:assignment]` に伏せられる。伏せた印を元の形に書き戻した `input.json` から組み立てても、`digest.html` と `message.txt` に2つの形が残らない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/redact/redact.go`、`internal/digest/collect.go`、`internal/digest/build.go`
   - 照らす条件 1: `internal/redact/redact.go` の `Strings`。文字列を JSON に書き直す前の形で伏せるので、改行の直後のトークンを伏せる
