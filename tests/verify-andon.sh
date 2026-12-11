@@ -2724,20 +2724,34 @@ EOF
   grep -q '^note ot-records: 次に当てた時刻 not-a-time が読めない' <<<"$jout" && grep -q '^note ot-trace: ot-records が数えた課題が無いので' <<<"$jout" \
     && grep -q '^note ot-trace-codex:' <<<"$jout" && grep -q '^note ot-restart:' <<<"$jout" \
     || die "otel: 次に当てた時刻が読めない回に、後ろの段を止めるか、ot-records・ot-trace の理由の note を出さない（$jrc）: $jout"
-  # 時刻の間で絞る後ろの段も、上の端が無いまま数えて ok にせず、読めない時刻を理由に書いた note を出す
-  ! grep -q '^ok   ot-trace-codex' <<<"$jout" && grep -qF 'note ot-trace-codex: 次に当てた時刻 not-a-time が読めない。当てたあとの起動の上の端' <<<"$jout" \
-    || die "otel: 次に当てた時刻が読めないのに ot-trace-codex が上の端なしで数える（照らす条件 ot-trace-codex 6。$jrc）: $jout"
-  ! grep -q '^ok   ot-breakdown-codex' <<<"$jout" && grep -qF 'note ot-breakdown-codex: 次に当てた時刻 not-a-time が読めない。' <<<"$jout" \
-    || die "otel: 次に当てた時刻が読めないのに ot-breakdown-codex が上の端なしで数える（照らす条件 ot-breakdown-codex 2。$jrc）: $jout"
-  ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF 'note ot-breakdown: 次に当てた時刻 not-a-time が読めない。結果の記録を読む間の上の端' <<<"$jout" \
+  # 時刻の間で絞る後ろの段も、端が無いまま数えて ok にせず、読めない時刻を理由に書いた note を出す
+  ! grep -q '^ok   ot-trace-codex' <<<"$jout" && grep -qF 'note ot-trace-codex: 次に当てた時刻 not-a-time が読めない（秒までの UTC の Z の形でない）。当てたあとの起動を数える間の端' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めないのに ot-trace-codex が端なしで数える（照らす条件 ot-trace-codex 6。$jrc）: $jout"
+  ! grep -q '^ok   ot-breakdown-codex' <<<"$jout" && grep -qF 'note ot-breakdown-codex: 次に当てた時刻 not-a-time が読めない（秒までの UTC の Z の形でない）。' <<<"$jout" \
+    || die "otel: 次に当てた時刻が読めないのに ot-breakdown-codex が端なしで数える（照らす条件 ot-breakdown-codex 2。$jrc）: $jout"
+  ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF 'note ot-breakdown: 次に当てた時刻 not-a-time が読めない（秒までの UTC の Z の形でない）・' <<<"$jout" \
     && grep -qF 'note ot-knowledge: 次に当てた時刻 not-a-time が読めない' <<<"$jout" && grep -qF 'note ot-ciwait: 次に当てた時刻 not-a-time が読めない' <<<"$jout" \
-    || die "otel: 次に当てた時刻が読めないのに ot-breakdown が上の端なしで結果の記録を読む（照らす条件 ot-breakdown 9。$jrc）: $jout"
-  # 次に当てた時刻は読めるが、次の dispatcher に切り替わった時刻が読めない: 同じく数えずに note を出し、未確認の 3 で終える
-  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z", "switched_at": "not-a-time",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+    || die "otel: 次に当てた時刻が読めないのに ot-breakdown が端なしで結果の記録を読む（照らす条件 ot-breakdown 9。$jrc）: $jout"
+  # 次の dispatcher に切り替わった時刻だけが読めない（日時の形でない・ずれの付いた +01:00・秒の下の桁が付く）: dispatcher が切り替わった間で
+  # 結果の記録を絞る ot-breakdown・ot-knowledge・ot-ciwait は数えずに note を出して 3 で終える。当てた間で絞る ot-codex は今までどおり数える。
+  # +01:00 の 01:35 は UTC の 00:35 で、字の順では 00:40 の結果の記録より後に並び、切り替わったあとの記録を前の間に入れてしまう
+  for sw in not-a-time 2026-01-01T01:35:00+01:00 2026-01-01T00:35:00.5Z; do
+    printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z", "switched_at": "%s",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' "$sw" >"$c/pkg/applied.json"
+    VERIFY_COMMIT=c0ffee journey otel
+    [ "$jrc" = 3 ] && ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF "note ot-breakdown: 次の dispatcher に切り替わった時刻 $sw が読めない（秒までの UTC の Z の形でない）。" <<<"$jout" \
+      || die "otel: 次の dispatcher に切り替わった時刻 $sw で、結果の記録を絞る段を数えるか未確認の 3 で終わらない（$jrc）: $jout"
+    grep -qF 'ok   ot-codex: 当てたあとに Codex で起動した課題の記録 1 本' <<<"$jout" && ! grep -qF 'note ot-records: 次の dispatcher' <<<"$jout" \
+      || die "otel: 次の dispatcher に切り替わった時刻 $sw だけが読めないのに、当てた間で絞る ot-codex・ot-records まで数えない（$jrc）: $jout"
+  done
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T00:30:00Z", "switched_at": "2026-01-01T01:35:00+01:00",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
   VERIFY_COMMIT=c0ffee journey otel
-  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF 'note ot-breakdown: 次の dispatcher に切り替わった時刻 not-a-time が読めない' <<<"$jout" \
-    && grep -qF 'note ot-records: 次の dispatcher に切り替わった時刻 not-a-time が読めない' <<<"$jout" \
-    || die "otel: 次の dispatcher に切り替わった時刻が読めないのに、時刻の間で絞る段を数えるか未確認の 3 で終わらない（$jrc）: $jout"
+  ! grep -q '^ok   ot-breakdown' <<<"$jout" && grep -qF 'note ot-breakdown: 次の dispatcher に切り替わった時刻 2026-01-01T01:35:00+01:00 が読めない' <<<"$jout" \
+    || die "otel: 次の dispatcher に切り替わった時刻にずれ（+01:00）が付くのに、字の順で結果の記録を絞って数える（照らす条件 ot-breakdown 10。$jrc）: $jout"
+  # 次に当てた時刻にずれが付く（+01:00）: 当てた間で絞る段も数えずに note を出す
+  printf '{"commit": "beef02", "applied_at": "2026-01-01T01:30:00+01:00",\n "previous": [{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}]}\n' >"$c/pkg/applied.json"
+  VERIFY_COMMIT=c0ffee journey otel
+  [ "$jrc" = 3 ] && ! grep -q '^ok   ot-records' <<<"$jout" && grep -qF 'note ot-records: 次に当てた時刻 2026-01-01T01:30:00+01:00 が読めない（秒までの UTC の Z の形でない）' <<<"$jout" \
+    || die "otel: 次に当てた時刻にずれが付くのに、ot-records が字の順で数えるか未確認の 3 で終わらない（$jrc）: $jout"
   echo '{"commit": "c0ffee", "applied_at": "2026-01-01T00:00:00Z"}' >"$c/pkg/applied.json"
   rm -f "$to/T-0003/logs.jsonl"
   # resource に andon.role が無い
