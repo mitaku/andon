@@ -283,6 +283,28 @@ sround "5 巡目（今より後の polled）"
   && ok "hd-dispatch-behind: 今より後の polled は読まず、止めより前の記録の時刻で読んで判定を捨て、gate を回し直す" \
   || fail "hd-dispatch-behind: 今より後の polled を判定の時刻に読み、止めより前の判定を捨てない（behind の通知 $sn 件）"
 
+# hd-dispatch-deep: 端末の外で書いた答え（オーナーのペイン）でも、問いの置き場が kanban の CLI の読めない、alias なしで 32 段より深い
+# questions.yaml なら、dispatcher は答えを知らせず（通知 answered を積まず）、2 巡目に読めないとログに出す（1 巡目は読み直しを待つ）。
+# 深いのは足した行 deep: だけで、その行を消せば答えを知らせる
+deep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+hq=$(HC_TERMINAL_ID=tc "$kanban" add "$run の深い問いの課題" --profile claude)
+HC_TERMINAL_ID=tc "$kanban" ask "$hq" "$run の書き出しは CSV だけにするか" --kind users >/dev/null \
+  && env -u HC_TERMINAL_ID "$kanban" answer "$hq#1" "CSV だけ" --decided-by owner >/dev/null \
+  && echo "  deep: $deep" >>"$KANBAN_ROOT/kanban/issues/$hq/questions.yaml" \
+  || fail "前提: 深い questions.yaml に端末の外で答えた課題 $hq を作れない"
+hanswered() { jq --arg t "$hq" '[.pending[] | select(.issue == $t and .kind == "answered")] | length' "$dstate"; }
+dispatch; drc=$?
+echo "-- hd-dispatch-deep: 1 巡目（終了コード $drc。答えた問い ${hq}#1 の置き場が深い）"
+sed 's/^/  | /' "$dlog"
+h1=$(hanswered)
+dispatch; drc2=$?
+echo "-- hd-dispatch-deep: 2 巡目（終了コード $drc2）"
+sed 's/^/  | /' "$dlog"
+h2=$(hanswered)
+[ "$drc" = 0 ] && [ "$drc2" = 0 ] && patrolled && [ "$h1" = 0 ] && [ "$h2" = 0 ] && grep -qF "$hq の questions.yaml が読めない（答え 1 を知らせない）" "$dlog" \
+  && ok "hd-dispatch-deep: 深い questions.yaml の答え ${hq}#1 を知らせず、2 巡目に読めないとログに出す" \
+  || fail "hd-dispatch-deep: 深い questions.yaml の答えを知らせたか、読めないとログに出さない（answered の通知 ${h1:-?}・${h2:-?} 件）"
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件"
 sed 's/^/  /' "$tmp/hc.calls"

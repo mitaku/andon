@@ -27,6 +27,9 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
   - 照らす条件 2: `internal/issue/merge.go` の `heldAfterDecision`。同じ head の gate の記録が読めなければ、判定の時刻を merge の記録の `polled` で読む
   - 照らす条件 3: `internal/issue/merge.go` の `heldAfterDecision`。同じ head の gate の記録の `at` が `polled` より前なら、判定の時刻を `polled` で読む（遅いほう）
   - 照らす条件 4: `internal/issue/merge.go` の `heldAfterDecision`。`polled` が今より後なら読まず、判定の時刻を gate の記録の `at` で読む
+- `hd-dispatch-deep` 端末の外で書いた答え（オーナーのペイン）でも、問いの置き場が kanban の CLI と同じく alias なしで 32 段より深い `questions.yaml` なら、dispatcher は答えを知らせず（通知 `answered` を積まず）、2 巡目に「<課題> の questions.yaml が読めない（答え <n> を知らせない）」とログに出す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/dispatcher/pickup.go`
+  - 照らす条件 1: `internal/dispatcher/pickup.go` の `answered`。上限より深い `questions.yaml` の答えは、知らせずに読めないとログに出す
 
 ## 辿り着き方（利用者から）
 
@@ -51,6 +54,7 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
   - `hd-dispatch-release`: 止めを外してまた回す。dispatcher の「PR … をマージした」の行・`gh pr merge … --match-head-commit <sha>`・gate の記録（`approve`・レベル A）が出て、`ok   hd-dispatch-release` が見えれば、止めがマージを止めていた。
   - `hd-dispatch-discard`: `merge: person` の課題で gate に approve を決めさせてから止め、`merge: auto` に書き換えて回す。dispatcher の「… は gate の判定（approve）のあとに止められた。判定を捨てて gate の問いを閉じる」の行が出て、`gh pr merge` が呼ばれず、`ok   hd-dispatch-discard` が見えれば動いた。
   - `hd-dispatch-behind`: Chief of Staff が課題を、branch の無い前の課題の上に積み（`stacked_on`・`stacked_base`）、巡より 1 分前の時刻（`DECK_NOW`）で止めて外してから 2 巡回す。1 巡目に「… の gate が判定できない」の行と、dispatcher の控えの記録の無い `behind` の通知 1 件が出る。2 巡目にその行も「… は gate の判定（behind）のあとに止められた」の行も出ず、通知が 0 件になる。続けて、報告の commit の gate の記録として、3 巡目の前に読めない記録を、4 巡目の前に止めより前の時刻の approve の記録を置いて回し、どちらの巡も同じに出る。5 巡目の前に merge の記録の `polled` を 2999 年に書き換えて回すと、「… は gate の判定（behind）のあとに止められた」と「… の gate が判定できない」の行と通知 1 件が出る（止めより前の記録の時刻で読んで捨てる）。`ok   hd-dispatch-behind` が4行見えれば動いた。
+  - `hd-dispatch-deep`: Chief of Staff が課題に問いを出し、端末の外からオーナーとして答えたあと、問いの置き場に 40 段の括弧の値を持つ行 `deep:` を足して 2 巡回す。2 巡目の巡の出力に「<課題> の questions.yaml が読めない（答え 1 を知らせない）」の行が出て、どちらの巡のあとも控えにその課題の通知 `answered` が無く、`ok   hd-dispatch-deep` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
 
 ## 変えたら動かすパス
@@ -62,9 +66,12 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
 - `internal/ledger/ledger.go`
 - `internal/issue/merge.go`
 - `internal/issue/settle.go`
+- `internal/dispatcher/pickup.go`
+- `internal/ledger/yamlcap.go`
 
 ## 既に見ている検査
 
+- `go test ./internal/dispatcher/` の `TestAnsweredTooDeepQuestions`（深い `questions.yaml` の答えを知らせない）
 - `tests/andon-issue.sh`（偽の gh で、hold・unhold・印を書けないとき・渡していない commit・マージ済みの PR・鍵の取り方を見る）
 - `tests/andon-gate.sh`（止めている課題の gate が GitHub を読まずに wait を返し、担当が消した止めでも待つこと）
 - `tests/andon-dispatcher.sh`（止めている課題をマージせず、理由の課題が済んだら通知 `hold` を積むこと）

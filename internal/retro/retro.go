@@ -26,8 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"andon/internal/contract"
 	"andon/internal/launch"
 	"andon/internal/ledger"
@@ -540,7 +538,7 @@ func (r *reader) tasks() []*task {
 			continue
 		}
 		var raw ledger.Issue
-		if yaml.Unmarshal(b, &raw) != nil || raw == nil {
+		if ledger.DecodeYAML(b, &raw) != nil || raw == nil {
 			r.skip(r.rel(path), "issue.yaml が YAML でない")
 			continue
 		}

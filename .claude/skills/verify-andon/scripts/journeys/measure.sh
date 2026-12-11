@@ -201,6 +201,43 @@ trc=0; step "ms-symlink: 同じ課題 $sl を andon issue trace --json で読む
   || fail "ms-symlink: andon issue trace が外を指す issue.yaml の中身で木を組んだか、読めない課題と言わない（終了コード $trc）"
 rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" || fail "ms-symlink: 課題 $sl の issue.yaml を戻せない"
 
+# ms-deep: kanban の CLI が読めない、alias なしで 32 段より深い issue.yaml・questions.yaml は、andon metrics show が飛ばした記録に
+# 読めないと出して数えず、andon issue trace は深い issue.yaml の課題を読めない課題として終了コード 1 で終わり、深い issue.yaml の
+# レビュアーの課題を木に入れず、深い questions.yaml の問いを段にしない。深いのは足した行 deep: だけで、その行を消せばどれも読める
+deep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+msi=$("$kanban" add "$run の深い issue.yaml の課題" --profile claude)
+msq=$("$kanban" add "$run の深い questions.yaml の課題" --profile claude)
+msk=$tmp/project/kanban/issues
+# 深い問いを置く前の、問いが開いていた数。深い問いを数えなければ、置いたあとも同じ
+qc0=$("$andon" metrics show --json 2>/dev/null | jq '.flow.question_open.count')
+"$kanban" done "$msi" >/dev/null && echo "deep: $deep" >>"$msk/$msi/issue.yaml" \
+  && printf -- '- n: 1\n  text: 進めるか\n  kind: users\n  status: open\n  asked: "%s"\n  deep: %s\n' "$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)" "$deep" >"$msk/$msq/questions.yaml" \
+  && mkdir -p "$msk/$msq-r1" \
+  && printf 'id: %s-r1\ntitle: %s のレビュー（1 回目）\nstatus: done\nparent: %s\nprofile: claude-review\ncreated: "%s"\ndeep: %s\n' \
+    "$msq" "$msq" "$msq" "$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)" "$deep" >"$msk/$msq-r1/issue.yaml" \
+  || fail "ms-deep: 深い issue.yaml と questions.yaml の課題を作れない"
+step "ms-deep: 深い issue.yaml の課題 $msi と深い questions.yaml の課題 $msq のある kanban で andon metrics show --json を打つ" "$andon" metrics show --json
+jq -c --arg i "$msi" --arg q "$msq" '[.skipped[] | select(.source | contains($i) or contains($q))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$msi/issue.yaml" --arg i "$msi" 'any(.skipped[]; .source == $s and .reason == "issue.yaml が YAML でない") and all(.issues[]; .issue != $i)' "$tmp/step.out" >/dev/null \
+  && ok "ms-deep: 深い issue.yaml の課題 $msi を数えず、飛ばした記録に issue.yaml が YAML でないと出す" \
+  || fail "ms-deep: 深い issue.yaml の課題を数えたか、飛ばした記録に出さない"
+[[ "$qc0" =~ ^[0-9]+$ ]] && jq -e --arg s "kanban/issues/$msq/questions.yaml" --argjson c "$qc0" 'any(.skipped[]; .source == $s and .reason == "questions.yaml を読めない") and .flow.question_open.count == $c' "$tmp/step.out" >/dev/null \
+  && ok "ms-deep: 深い questions.yaml の課題 $msq の問いを数えず（問いが開いていた数は $qc0 のまま）、飛ばした記録に questions.yaml を読めないと出す" \
+  || fail "ms-deep: 深い questions.yaml の問いを読んだか、飛ばした記録に questions.yaml を読めないと出さない（問いが開いていた数は置く前 ${qc0:-?}）"
+trc=0; step "ms-deep: 深い issue.yaml の課題 $msi を andon issue trace --json で読む" "$andon" issue trace "$msi" --json || trc=$?
+[ "$trc" = 1 ] && grep -qF "課題 $msi の issue.yaml が読めない" "$tmp/step.out" \
+  && ok "ms-deep: andon issue trace は深い issue.yaml の課題 $msi を読めない課題として終了コード 1 で終わる" \
+  || fail "ms-deep: andon issue trace が深い issue.yaml の課題で木を組んだか、読めない課題と言わない（終了コード $trc）"
+trc=0; step "ms-deep: 深い questions.yaml と深い issue.yaml のレビュアーの課題 $msq-r1 を持つ課題 $msq を andon issue trace --json で読む" "$andon" issue trace "$msq" --json || trc=$?
+[ "$trc" = 0 ] && jq -e '[.tree.children[]? | select(.kind == "review")] | length == 0' "$tmp/step.out" >/dev/null \
+  && ok "ms-deep: andon issue trace は深い issue.yaml のレビュアーの課題 $msq-r1 を、レビューの段として木に入れない" \
+  || fail "ms-deep: andon issue trace が深い issue.yaml のレビュアーの課題を木に入れた（終了コード $trc）"
+[ "$trc" = 0 ] && jq -e --arg f "kanban/issues/$msq/questions.yaml" '([.tree.children[]? | select(.kind == "question")] | length == 0) and any(.skipped[]; .file == $f)' "$tmp/step.out" >/dev/null \
+  && ok "ms-deep: andon issue trace は深い questions.yaml の問いを段にせず、飛ばした記録に名指す" \
+  || fail "ms-deep: andon issue trace が深い questions.yaml の問いを段にしたか、飛ばした記録に名指さない（終了コード $trc）"
+sed -i '/^ *deep: \[/d' "$msk/$msi/issue.yaml" && rm -rf "$msk/$msq-r1" && rm -f "$msk/$msq/questions.yaml" && "$kanban" done "$msq" >/dev/null \
+  || fail "ms-deep: 課題 $msi・$msq を戻せない"
+
 # repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
 # Codex の課題のトークンは cwd が課題の cwd の rollout から数えるので、repo の無い課題はその根の rollout（根で動いたほかのセッション）を
 # 数えない。repo のある課題は worktree の rollout を数える（比べの前提）

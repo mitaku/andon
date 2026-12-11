@@ -16,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"andon/internal/contract"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
@@ -528,7 +526,7 @@ func (c *collector) scopeReplies(in func(time.Time) bool) []ScopeReply {
 			Answered   string `yaml:"answered"`
 			AnsweredBy string `yaml:"answeredBy"`
 		}
-		if err != nil || yaml.Unmarshal(b, &list) != nil {
+		if err != nil || ledger.DecodeYAML(b, &list) != nil {
 			c.skip(c.rel(path), "読めない（範囲の問いの答えを数えていない）")
 			continue
 		}

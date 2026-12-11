@@ -273,6 +273,30 @@ jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s) and
   || fail "rt-symlink: 外を指す issue.yaml の中身を束ねたか、飛ばした記録に名指さない"
 rm -f "$slf" && mv "$tmp/symlink-own.yaml" "$slf" || fail "rt-symlink: 課題 $sl の issue.yaml を戻せない"
 
+# rt-deep: kanban の CLI が読めない、alias なしで 32 段より深い issue.yaml・questions.yaml は、andon retro collect が中身を読まず、
+# 飛ばした記録に名指して束ねず、問いに入れない。深いのは足した行 deep: だけで、その行を消せば、片付いた課題は束に、期間に聞いた
+# Chief of Staff の問いは questions に入る
+deep=$(printf '%.0s[' $(seq 40))x$(printf '%.0s]' $(seq 40))
+rti=$("$kanban" add "$run の深い issue.yaml の課題" --profile claude)
+rtq=$("$kanban" add "$run の深い questions.yaml の課題" --profile claude)
+rtk=$tmp/project/kanban/issues
+"$kanban" done "$rti" >/dev/null && "$kanban" done "$rtq" >/dev/null && echo "deep: $deep" >>"$rtk/$rti/issue.yaml" \
+  && printf -- '- n: 1\n  text: 問い\n  asked: "%s"\n  askedBy: terminal:tc\n  status: received\n  answer: %s の深い答え\n  deep: %s\n' \
+    "$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)" "$run" "$deep" >"$rtk/$rtq/questions.yaml" \
+  && mkdir -p "$rtk/$rtq/library/questions" \
+  && echo '{"kind": "users", "question": "書き出しの形をどうするか", "options": [{"label": "CSV だけ", "pick": true}, {"label": "CSV と Excel"}], "from": "chief-of-staff"}' >"$rtk/$rtq/library/questions/1.json" \
+  || fail "rt-deep: 深い issue.yaml と questions.yaml の課題を作れない"
+step "rt-deep: 深い issue.yaml の課題 $rti と深い questions.yaml の課題 $rtq のある kanban で、担当の端末 tw が andon retro collect を打つ" env HC_TERMINAL_ID=tw "$andon" retro collect
+jq -c --arg i "$rti" --arg q "$rtq" '[.skipped[] | select(.source | contains($i) or contains($q))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$rti/issue.yaml" --arg i "$rti" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != $i)' "$tmp/step.out" >/dev/null \
+  && ok "rt-deep: 深い issue.yaml の片付いた課題 $rti を読まず、飛ばした記録に名指して束ねない" \
+  || fail "rt-deep: 深い issue.yaml の課題を束ねたか、飛ばした記録に名指さない"
+jq -e --arg s "kanban/issues/$rtq/questions.yaml" --arg q "$rtq" 'any(.skipped[]; .source == $s) and all(.questions[]; .issue != $q)' "$tmp/step.out" >/dev/null \
+  && ok "rt-deep: 深い questions.yaml の課題 $rtq の問いを入れず、飛ばした記録に名指す" \
+  || fail "rt-deep: 深い questions.yaml の問いを入れたか、飛ばした記録に名指さない"
+sed -i '/^ *deep: \[/d' "$rtk/$rti/issue.yaml" && rm -rf "$rtk/$rtq/questions.yaml" "$rtk/$rtq/library/questions" \
+  || fail "rt-deep: 課題 $rti・$rtq を戻せない"
+
 # repo の無い課題の worktree は、担当が旗を付けずに打った kanban start が書いたセルの repo の根で、課題の worktree でない。
 # andon retro collect は、その根を cwd に持つセッションのオーナーの文を、repo の無い課題のものと数えない。repo のある課題は
 # worktree を cwd に持つセッションの文をその課題のものと数える（比べの前提）

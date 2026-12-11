@@ -3,9 +3,10 @@ package main
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
+
+	"andon/internal/ledger"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -39,57 +40,9 @@ func parseDoc(data []byte) (*doc, error) {
 	return &doc{root: &root, m: m}, nil
 }
 
-// maxAliasGrowth caps what aliases add to a document when it is opened in full (kanban list --json and
-// show --json write each alias out as the value it names, one line per node, indented by its depth). Nested
-// aliases of a few hundred bytes open into megabytes, and an alias inside its own anchor never ends. A
-// document whose aliases add more is unreadable, as one that doesn't parse.
-const maxAliasGrowth = 64 << 10
-
-// maxDepth caps how deep a document nests as written. --json indents each line by its depth, so a deep
-// document grows as depth squared even without aliases; under the cap a node written in place grows by at most
-// 2*maxDepth bytes (what aliases open deeper counts in maxAliasGrowth). issue.yaml and questions.yaml nest a few
-// levels. A deeper document is unreadable.
-const maxDepth = 32
-
-var (
-	errAliasGrowth = fmt.Errorf("aliases expand past %d bytes when opened", maxAliasGrowth)
-	errTooDeep     = fmt.Errorf("nests deeper than %d levels when opened", maxDepth)
-)
-
-// checkAliases walks n as value() opens it and fails once a node written in place sits deeper than maxDepth,
-// or once the nodes reached through aliases pass maxAliasGrowth. Each such node counts as the line --json writes for it: its
-// text, plus two bytes of indent for each level it sits at once opened. The count bounds the walk, loops included.
-func checkAliases(n *yaml.Node) error {
-	grown := 0
-	var failed error
-	var walk func(n *yaml.Node, depth int, viaAlias bool) bool
-	walk = func(n *yaml.Node, depth int, viaAlias bool) bool {
-		if n == nil {
-			return true
-		}
-		if n.Kind == yaml.AliasNode {
-			return walk(n.Alias, depth, true)
-		}
-		if !viaAlias && depth > maxDepth {
-			failed = errTooDeep
-			return false
-		}
-		if viaAlias {
-			if grown += 1 + len(n.Value) + 2*depth; grown > maxAliasGrowth {
-				failed = errAliasGrowth
-				return false
-			}
-		}
-		for _, c := range n.Content {
-			if !walk(c, depth+1, viaAlias) {
-				return false
-			}
-		}
-		return true
-	}
-	walk(n, 0, false)
-	return failed
-}
+// checkAliases fails a document deeper or with aliases opening further than the caps that every reader of the
+// kanban files shares (ledger.CheckYAML).
+func checkAliases(n *yaml.Node) error { return ledger.CheckYAML(n) }
 
 func newDoc() *doc {
 	m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}

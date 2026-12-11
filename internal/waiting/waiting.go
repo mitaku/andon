@@ -25,8 +25,6 @@ import (
 	"andon/internal/delegate"
 	"andon/internal/gate"
 	"andon/internal/ledger"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // Version は出力の version（docs/contract.md §25・schema/waiting.schema.json）。
@@ -217,7 +215,7 @@ func readIssues(dir string) ([]*issue, []string) {
 			continue
 		}
 		var raw ledger.Issue
-		if err != nil || yaml.Unmarshal(b, &raw) != nil || raw == nil {
+		if err != nil || ledger.DecodeYAML(b, &raw) != nil || raw == nil {
 			warn = append(warn, fmt.Sprintf("%s の issue.yaml が読めない（数えない）", id))
 			continue
 		}
@@ -233,7 +231,7 @@ func readIssues(dir string) ([]*issue, []string) {
 			}
 		}
 		if qb, err := os.ReadFile(filepath.Join(dir, "issues", e.Name(), "questions.yaml")); err == nil {
-			if yaml.Unmarshal(qb, &t.questions) != nil {
+			if ledger.DecodeYAML(qb, &t.questions) != nil {
 				warn = append(warn, fmt.Sprintf("%s の questions.yaml が読めない（問いを数えない）", id))
 				t.questions = nil
 			}

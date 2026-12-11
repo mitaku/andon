@@ -207,6 +207,8 @@ func TestBrokenQuestionsAreNotCountedAsTask(t *testing.T) {
 		"並びでない":       {"n: 1\n", 0o644},
 		"読む権限が無い":     {"[]\n", 0},
 		"asked が読めない": {"- n: 1\n  asked: \"yesterday\"\n  answered: \"2026-11-02T01:00:00Z\"\n  decidedBy: owner\n", 0o644},
+		// 書けば読める問いでも、上限より深ければ kanban の CLI と同じに読めない
+		"上限より深い": {"- n: 1\n  text: x\n  asked: \"2026-10-30T01:00:00Z\"\n  status: open\n  notes: " + deep + "\n", 0o644},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if c.mode == 0 && os.Geteuid() == 0 {

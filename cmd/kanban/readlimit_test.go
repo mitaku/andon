@@ -8,7 +8,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"andon/internal/ledger"
 )
+
+// maxDepth is the cap kanban reads with, shared with the readers that read the kanban files directly.
+const maxDepth = ledger.MaxDepth
+
+// The caps kanban reads with stay what they were when ledger took them over from cmd/kanban.
+func TestReadCapsUnchanged(t *testing.T) {
+	if ledger.MaxDepth != 32 || ledger.MaxAliasGrowth != 64<<10 {
+		t.Fatalf("MaxDepth = %d, MaxAliasGrowth = %d; want 32 and 64 KiB", ledger.MaxDepth, ledger.MaxAliasGrowth)
+	}
+}
 
 // aliasBomb is a YAML document of a few hundred bytes whose aliases, opened, hold 9^levels scalars.
 func aliasBomb(levels int) string {
