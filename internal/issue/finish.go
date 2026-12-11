@@ -179,7 +179,13 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 		note = fmt.Sprintf(" 予約を確かめられなかった（PR はマージ済み）: %v", rerr)
 	}
 
-	if err := removeTerminals(slug, c.id); err != nil {
+	// 端末が残したプロセスを止める先の根: 課題の worktree（自分のものと確かめたときだけ）と課題のフォルダ
+	roots := []string{filepath.Join(c.l.Dir, "issues", c.id)}
+	if own {
+		roots = append(roots, wt)
+	}
+	reaped, err := removeTerminals(slug, c.id, roots)
+	if err != nil {
 		return err
 	}
 
@@ -220,7 +226,7 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			}
 		}
 	}
-	kept += note
+	kept += note + reaped
 	// agy のレビュアーの作業フォルダを、agy の信頼の並びから除く（ADR-0070 決めたこと 28。並びが課題の数だけ伸びないように）。
 	// 除けなくても片付けは止めない（残っても害は無い）
 	if agyReviewer(c.issue) {
@@ -398,22 +404,31 @@ func Pair(repoDir, path, line string) bool {
 	return false
 }
 
-func removeTerminals(slug, id string) error {
+// removeTerminals は課題の端末を止めて消す。生きている端末は、止める前に HC_SCOPE を読み、止めたあと消す前に、
+// 端末が残したプロセス（切り離した開発サーバーなど）を止める（reap.go）。消す前に止めるので、途中で落ちて打ち直したときも、
+// 消していない端末の分は打ち直しで読める（止めたあとの端末は生きていないので HC_SCOPE は読めず、残りは出力に名前だけ出る）。
+// 返すのは片付けの出力に足す文。
+func removeTerminals(slug, id string, roots []string) (string, error) {
 	terms, err := spawn.IssueTerminals(slug, id, true)
 	if err != nil {
-		return fail("%v", err)
+		return "", fail("%v", err)
 	}
+	var scopes []string
 	for _, t := range terms {
 		if t.State == "live" {
+			scopes = append(scopes, terminalScope(t.Address))
 			if err := exec.Command("hc", "kill", t.Address).Run(); err != nil {
-				return fail("hc kill %s に失敗", t.Address)
+				return "", fail("hc kill %s に失敗", t.Address)
 			}
 		}
+	}
+	note := reapNote(reapScopes(scopes, roots))
+	for _, t := range terms {
 		if err := exec.Command("hc", "rm", t.Address).Run(); err != nil {
-			return fail("hc rm %s に失敗", t.Address)
+			return "", fail("hc rm %s に失敗", t.Address)
 		}
 	}
-	return nil
+	return note, nil
 }
 
 func defaultBranch(repoDir string) string {
