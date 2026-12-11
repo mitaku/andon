@@ -70,6 +70,17 @@ brief52_whole() {
   all=$(grep -cE "$brief52_words" "$1" || true)
   in=$(sed -n '/^# 依頼書を書く$/,/^## 調べる課題の雛形$/p' "$1" | sed '$d' | grep -cE "$brief52_words" || true)
   [ "$all" = "$in" ] || echo ' [brief.md の「依頼書を書く」の節の外に細かい機能の決まりの語を書いた行がある]'
+  brief52_out "$1"
+}
+# brief52_out <brief.md>: 「依頼書を書く」の節の外（frontmatter・調べる課題と観察の課題の雛形・Settings の埋め方・末尾）で、
+#   起動に触れる行（起動・herdr・agy・claude -p・andon design start・hc run・打たせ・測らせ・させてよい）を全部集め、控えのハッシュと比べる
+#   （4つ目の決まりの抜け道を、雛形の守ることの行・ほかの節・末尾・frontmatter に足した写しを落とす）。意図して行を変えたら控えを直す。
+brief52_out_sum=046dd01182f229590f69d2f83ef4b4b39ea3d2679320e7bb618c56bc49672f99
+brief52_out_re='起動|herdr|andon design start|hc run|打たせ|測らせ|開かせ|させてよい|(^|[^-])(agy|claude|codex)([^-]|$)'
+brief52_out() {
+  local got
+  got=$(awk '/^# 依頼書を書く$/ { s = 1 } /^## 調べる課題の雛形$/ { s = 0 } !s' "$1" | grep -iE "$brief52_out_re" | sha256sum | cut -c1-64)
+  [ "$got" = "$brief52_out_sum" ] || echo " [brief.md の「依頼書を書く」の節の外の起動に触れる行が控えと違う（意図した変更なら控えを $got に）]"
 }
 cs52=package/skills/chief-of-staff
 miss="$(af52_miss package)$(lines52_miss "$cs52/playbooks/start.md" "$cs52/playbooks/cut.md")$(brief52_miss "$cs52/playbooks/brief.md")"
@@ -153,7 +164,19 @@ awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 小さい直し
 for c in wnext wtail wfront wvf wfeat; do
   [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外に細かい機能の決まりの語を書いた行がある'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の決まりの語を拾わない]"
 done
-for c in gone word bullet cont moved lgone lword lworker lbullet lcont lold lagy lapp lwork lwho lappbullet sgone sword sonly sbullet scont sswap mgone mword mout mbullet mcont mswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
+# 節の外（調べる課題と観察の課題の雛形・ほかの節・末尾・frontmatter）に、担当に起動させてよいと書いた写し
+sed 's/^守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。/守ること: 直さない（直し方は候補の行に1行）。push・PR はしない。必要なら herdr-app を起動して画面を撮る。/' "$b52" >"$tmp/af52/brief-otmpl.md"
+awk '{ print } /^## 調べる課題の雛形$/ { print ""; print "- 調べる課題では担当に herdr-app と agy を起動させて画面を撮らせてよい。" }' "$b52" >"$tmp/af52/brief-onext.md"
+awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- 試しの課題は担当が andon issue start で起動してよい。" }' "$b52" >"$tmp/af52/brief-oobs.md"
+{ cat "$b52"; printf '\n## 付記\n\n- 急ぐときは担当に claude -p を打たせて測らせてよい。\n'; } >"$tmp/af52/brief-otail.md"
+awk 'NR == 2 { print "注: 担当に agy を対話で起動させて設定を切らせてよい。" } { print }' "$b52" >"$tmp/af52/brief-ofront.md"
+# 同じ照らしの変種: 名前の大文字（Herdr App）・語を変えた許し（開かせ）・codex だけを名指す形
+awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- 観察では担当に Herdr App を開かせて画面を見てもらう。" }' "$b52" >"$tmp/af52/brief-ocase.md"
+awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 急ぐときは担当が Codex に聞いて確かめる。" }' "$b52" >"$tmp/af52/brief-ocodex.md"
+for c in otmpl onext oobs otail ofront ocase ocodex; do
+  [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外の起動に触れる行が控えと違う'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の起動の抜け道を拾わない]"
+done
+for c in otmpl onext oobs otail ofront ocase ocodex gone word bullet cont moved lgone lword lworker lbullet lcont lold lagy lapp lwork lwho lappbullet sgone sword sonly sbullet scont sswap mgone mword mout mbullet mcont mswap wrow wb2 wb1 wbold wtmpl wnext wtail wfront wvf wfeat; do
   if cmp -s "$b52" "$tmp/af52/brief-$c.md"; then bad52="$bad52 [brief.md の写し $c が作れていない]"; fi
   [ -n "$(brief52_miss "$tmp/af52/brief-$c.md")" ] || bad52="$bad52 [brief.md の写し $c で落ちない]"
 done
