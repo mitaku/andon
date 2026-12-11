@@ -146,21 +146,31 @@ func repoOf(repos []string, checkout string) string {
 	return ""
 }
 
-func projectsFor(checkout string) (string, []string) {
+// projectsFor: the projects of the nearest projects/ at or above checkout whose repos list it. A config.yaml there
+// that cannot be read (not YAML, past the caps of ledger.CheckYAML, not a mapping) is an error, never left out:
+// it may list this repository, and leaving it out would take a neighbour that lists it too for the only one and write there.
+func projectsFor(checkout string) (string, []string, error) {
 	for d := filepath.Clean(checkout); ; d = filepath.Dir(d) {
 		configs, _ := filepath.Glob(filepath.Join(d, "projects", "*", ledgerName, "config.yaml"))
 		var found []string
 		for _, c := range configs {
 			root := filepath.Dir(filepath.Dir(c))
-			if cfg, err := ledger.ReadConfig(ledgerDir(root)); err == nil && cfg.IntVersion && repoOf(cfg.Repos, checkout) != "" {
+			cfg, err := ledger.ReadConfig(ledgerDir(root))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return d, nil, fmt.Errorf("projects/%s/%s/config.yaml under %s cannot be read (%s), and it may list this repository", filepath.Base(root), ledgerName, d, firstLine(err.Error()))
+			}
+			if cfg.IntVersion && repoOf(cfg.Repos, checkout) != "" {
 				found = append(found, root)
 			}
 		}
 		if len(found) > 0 {
-			return d, found
+			return d, found, nil
 		}
 		if filepath.Dir(d) == d {
-			return "", nil
+			return "", nil, nil
 		}
 	}
 }
@@ -179,7 +189,11 @@ func findRoot(cwd string) (string, error) {
 		return r, nil
 	}
 	if checkout := mainCheckout(cwd); checkout != "" {
-		switch at, found := projectsFor(checkout); len(found) {
+		at, found, err := projectsFor(checkout)
+		if err != nil {
+			return "", fail("%v (fix it, or set KANBAN_ROOT)", err)
+		}
+		switch len(found) {
 		case 0:
 		case 1:
 			return found[0], nil

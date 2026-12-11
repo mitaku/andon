@@ -146,7 +146,7 @@ func TestReadConfigRefusesOverCap(t *testing.T) {
 				}
 			}
 			cfg, err := ReadConfig(dir)
-			if !errors.Is(err, c.want) && !(c.want == nil && err == nil) {
+			if !errors.Is(err, c.want) { // errors.Is(nil, nil) は真
 				t.Fatalf("ReadConfig = %v, want %v", err, c.want)
 			}
 			if c.want == nil && (cfg.Prefix != "S" || cfg.ChiefOfStaff != "t1" || !cfg.VersionIs(3)) {

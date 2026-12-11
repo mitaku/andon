@@ -330,6 +330,22 @@ try {
     const both = run(["root"], { cwd: app });
     check("two projects with one repository is an error naming both",
       both.code === 1 && both.err.includes("projects/a") && both.err.includes("projects/b"), both.out + both.err);
+
+    // A neighbour whose config.yaml cannot be read (past the depth cap, or not YAML) may list this repository too:
+    // an error that names it, never the other project taken for the only one (nothing is written there).
+    const deep = "[".repeat(40) + "x" + "]".repeat(40);
+    for (const [what, text, why] of [["past the depth cap", `version: 3\nrepos: [github.com/x/app]\ndeep: ${deep}\n`, "deeper than 32"],
+      ["past the alias cap", `version: 3\nrepos: [github.com/x/app]\ns: &s "${"0".repeat(20000)}"\nr: [*s, *s, *s, *s]\n`, "aliases expand past"],
+      ["not a mapping", "- version: 3\n- repos: [github.com/x/app]\n", "not a mapping"],
+      ["not YAML", "version: 3\nrepos: [github.com/x/app\n", "projects/b"]]) {
+      writeFileSync(join(rootB, "kanban", "config.yaml"), text);
+      const before = readdirSync(join(root, "kanban", "issues")).length;
+      const unread = run(["add", "Not here"], { cwd: app });
+      check(`a neighbour's config.yaml ${what} is an error naming it, and add writes nowhere`,
+        unread.code === 1 && unread.err.includes("projects/b/kanban/config.yaml") && unread.err.includes(why) && unread.err.includes("KANBAN_ROOT")
+          && readdirSync(join(root, "kanban", "issues")).length === before, unread.out + unread.err);
+    }
+    writeFileSync(join(rootB, "kanban", "config.yaml"), "version: 3\nrepos: [github.com/x/app]\n");
   } else console.log("skip: no git");
 
   // The only project: from a folder with no ledger above and no repository, the one projects/<slug>/
