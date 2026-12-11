@@ -21,7 +21,8 @@ import (
 const topTools = 10
 
 // ciCommand は PR の checks を待つ command（Bash の全文 full_command に含まれれば、そのツールの時間を CI 待ちに数える）。
-var ciCommand = regexp.MustCompile(`\bgh\s+(?:pr\s+checks|run\s+watch)\b`)
+// andon issue checks は担当が checks の終わりを待つ口（worker skill §3 の 4）。
+var ciCommand = regexp.MustCompile(`\b(?:gh\s+(?:pr\s+checks|run\s+watch)|andon\s+issue\s+checks)\b`)
 
 // launchRoles は起動の記録の役（schema/launch.schema.json の role）。置き場の andon.role はこのどれかのときだけ使う。
 var launchRoles = map[string]bool{"worker": true, "reviewer": true, "chief-engineer": true, "chief-of-staff": true}

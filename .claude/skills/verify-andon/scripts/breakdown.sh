@@ -17,7 +17,7 @@
 #     （当てた dispatcher が数えていない）。読んだページがあれば、その課題を ok に数える。ページが空なのに課題の置き場の
 #     traces.jsonl が wiki のページ（<ANDON_WORKSPACE>/wiki/ の entities・topics・sources の下の .md）を名指していれば fail（数えていない）。
 #   - 内訳が null でなければ、CI 待ち breakdown.waits.ci_ms（ot-ciwait）を見る。課題の置き場の traces.jsonl で、hc run --bg で
-#     裏に回した checks（gh pr checks・gh run watch）の Bash のすぐ次の、同じセッションの Bash が hc wait で新しい宛先を名指して
+#     裏に回した checks（gh pr checks・gh run watch・andon issue checks）の Bash のすぐ次の、同じセッションの Bash が hc wait で新しい宛先を名指して
 #     待った時間（ciwait_ms。結び方が 1 通りに決まる所の最も長いもの）が 1 秒以上なら、ci_ms がそれ以上でなければ fail
 #     （裏の checks の待ちを数えていない）。
 # 上下 5% に入った課題があれば ok（件数は入った課題の数）、比べた課題がどれも入らなければ FAIL の行だけ、片付いた課題が無いか比べられなければ note（未確認）。ot-knowledge は、ページを読んだ課題があれば ok、
@@ -39,7 +39,7 @@ ciwait_ms() {
       | "(^|[\\s;&|(])hc\\s+run\\b[^;&|()\\n]*--bg" as $bg
       | "(^|[\\s;&|(])hc\\s+(wait|get|read|rm|kill)\\s+(-[^\\s]*\\s+([0-9]+\\s+)?)*((?<a>[^\\s/;&|()]+/)?t[0-9a-z]+)([\\s;&|)]|$)" as $use
       | [.[] | . as $l | range(0; length - 1) as $i
-          | select($l[$i].c | test("(^|[\\s;&|(])hc\\s+run\\b[^;&|()\\n]*--bg[^;&|()\\n]*gh\\s+(pr\\s+checks|run\\s+watch)"))
+          | select($l[$i].c | test("(^|[\\s;&|(])hc\\s+run\\b[^;&|()\\n]*--bg[^;&|()\\n]*(gh\\s+(pr\\s+checks|run\\s+watch)|andon\\s+issue\\s+checks)"))
           | select([$l[$i].c | match($bg; "g")] | length == 1)
           | ([$l[0:$i][] | .c | match($bg; "g")] | length) as $nb
           | ([$l[0:$i][] | .c | match($use; "g") | .captures[4].string] | unique) as $seen

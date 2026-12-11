@@ -213,15 +213,7 @@ EOF
    - 前の課題の branch へも main へも rebase しない（前の課題の PR が動いても追わない）。gate の直しは、積んだ branch の上に commit を足して push する。
    - `andon issue submit` の前にも `andon issue restack <id>` を打つ。`andon issue submit` は、前の課題が `done` なのに積んだままの課題を断る。
    - Chief of Staff から、前の課題をやめるので待てと届いたら、答えが届くまで `andon issue restack`・PR・`andon issue submit` を打たない。答えが「その変更なしで続ける」なら §7 の「載せ替え」で進める。
-4. checks を待つ。自分の shell を止めないよう hc の端末で回す。`hc wait` は終わりの前にも返るので、1回の `hc wait` を終わりと読まない。長いコマンド（checks・テスト）を hc の端末で待つときは、いつも次の順で待つ:
-   1. `hc run --json --bg --no-notify --name <slug>-<id を小文字>-ck -- gh pr checks <n> --watch` で起動し、返った JSON の `address` を控える。hc の旗（`--json` も）は `--` の前に書く。`--` の後ろは gh の引数で、`--json` を後ろに書くと gh に渡り、待ちがすぐ終わる。2 からはその address で打つ（片付けていない同じ名前の終わった端末が残っていると、名前では古い端末に当たりうる）。`--rm` は付けない（終わった直後に端末が消え、3 で読めない）。
-   2. `hc wait <address> --json` を打ち、返った `reason` を読む。`exit` なら終わり。`exit_code` がコマンドの終了コードで、`null` なら `signal` で止められた（結果ではない）。
-      `timeout`（既定で 180 秒ごとの途中の返り）と `message` は終わりではなく、2 を打ち直す。`message` は新しい文が来た証拠にもしない（受け取り済みの文でも立つ）。新しい文が来たと言うのは、その文を入力で受け取ってから。
-      `hc wait` が `reason` を返さず終了コード 0 以外で終わった（端末が無い `not_found` など）ら打ち直さず、`hc get <address> --json` で端末を確かめる。
-      進んでいるかを見たいときは `hc read <address>` で途中の画面を見てよいが、終わりの結果として読まない。
-   3. `hc get <address> --json` の `state` が `finished` になったのを確かめてから、`hc read <address>` で結果を読み、`hc rm <address>` で片付ける。動いている端末への `hc rm` は「still running」で断られる。
-   待つのをやめるとき（§4 の 4 で checks の終わりを待たずに §7 へ進む・直して push して起動し直す）は、`hc kill <address>` → `hc rm <address>` で片付けてから進む。落ちたら直して push し、片付けてから 1 で起動し直す。PR を出した直後は checks がまだ出ず「no checks reported」ですぐ終わることがある。その場合は数十秒おいて打ち直し、それでも出なければ checks の無い repo と読んで、それで済み。
-   これはエージェントではなく、コマンドを走らせるための端末なので起動してよい。
+4. checks を待つ。`hc run --json --bg --name <slug>-<id を小文字>-ck -- andon issue checks <id>` で裏に回し、返った `address` を控える（コマンドの端末で、エージェントではないので起動してよい。自分の shell を止めず、待つ間も文やレビューの結果を受けられる。終わりの知らせが届くよう `--no-notify` は付けない）。command は checks が全部終わるまで返らない。知らせが届いたら `hc read <address>` で結果の 1 行を読み、`hc rm <address>` で片付ける。終了コードは 0 通った・1 落ちた（直して push し、打ち直す）・3 checks の無い repo（それで済み）・4 待つ上限を過ぎた（打ち直す）・5 PR が読めない（1 行の理由に従う）。待つのをやめるとき（§4 の 4）は `hc kill <address>` → `hc rm <address>` で片付けてから進む。
    `Review: on` なら、checks を待つ前に §4 の 1 でレビューを頼み、checks はレビューの裏で待つ。
 
 ## 4. レビュー（`Review: on` のとき。`Review: off` でも差分がレベル B・C のとき）
