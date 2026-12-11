@@ -38,7 +38,7 @@ func TestCollectTooDeepIsUnreadable(t *testing.T) {
 }
 
 // 上限より深いルーチンの定義と、開くと上限を超えて膨らむ alias を持つルーチンの定義は、kanban の CLI（readDoc）と同じに
-// 読めないものとして飛ばした記録に出し、題を入力に出さない。上限ちょうどの定義は今までどおり出る。
+// 読めないものとして飛ばした記録に出し、タイトルを入力に出さない。上限ちょうどの定義は今までどおり出る。
 func TestCollectRoutineOverCapIsUnreadable(t *testing.T) {
 	f := newFake(t)
 	f.issue("S-0040", "doing")
@@ -51,7 +51,7 @@ func TestCollectRoutineOverCapIsUnreadable(t *testing.T) {
 	out := string(contract.Marshal(in))
 	for _, s := range []string{"深いルーチン", "膨らむルーチン"} {
 		if strings.Contains(out, s) {
-			t.Errorf("上限を超えるルーチンの題 %q が入力に出た", s)
+			t.Errorf("上限を超えるルーチンのタイトル %q が入力に出た", s)
 		}
 	}
 	for _, src := range []string{"kanban/routines/deep.yaml", "kanban/routines/bomb.yaml"} {

@@ -88,7 +88,7 @@ jq -e --arg s "kanban/issues/$dgq/questions.yaml" 'any(.skipped[]; .source == $s
 sed -i '/^ *deep: \[/d' "$dgif" && rm -f "$dgqf" && "$kanban" done "$dgq" >/dev/null && "$andon" digest collect "$id" >/dev/null \
   || fail "dg-deep: 課題 $dgi・$dgq を戻して集め直せない"
 # dg-deep のルーチンの定義: 32 段より深い行を足したルーチン dgdeep は、kanban の CLI（kanban lint）が読めないと言い、digest collect も
-# 題を読まず、飛ばした記録に名指す。消したあと集め直す
+# タイトルを読まず、飛ばした記録に名指す。消したあと集め直す
 dgr=$tmp/project/kanban/routines/dgdeep.yaml
 mkdir -p "${dgr%/*}" && printf 'title: %s の深いルーチン\nprofile: claude\nbrief: |\n  検証\nschedule: "0 6 * * *"\ndeep: %s\n' "$run" "$deep" >"$dgr" \
   || fail "dg-deep: 深いルーチンの定義を置けない"
@@ -99,7 +99,7 @@ grep -F dgdeep <<<"$lint" | sed 's/^/  kanban lint: /'
 jq -e '[.skipped[] | select(.source == "kanban/routines/dgdeep.yaml" and (.reason | contains("読めない")))] | length == 1' "$d/input.json" >/dev/null \
   && ! grep -qF "$run の深いルーチン" "$d/input.json" && grep -q 'dgdeep.*deeper than 32' <<<"$lint" \
   && ok "dg-deep: kanban lint が読めないと言う深いルーチンの定義 dgdeep を、digest collect も読まず、input.json の飛ばした記録に名指す" \
-  || fail "dg-deep: 深いルーチンの定義の題を input.json に入れたか、飛ばした記録に名指さないか、kanban lint が読めないと言わない"
+  || fail "dg-deep: 深いルーチンの定義のタイトルを input.json に入れたか、飛ばした記録に名指さないか、kanban lint が読めないと言わない"
 rm -f "$dgr" && "$andon" digest collect "$id" >/dev/null || fail "dg-deep: ルーチン dgdeep を消して集め直せない"
 # dg-deep の config.yaml: 32 段より深い行を足した config.yaml は、kanban の CLI（kanban list）も digest collect も読めないと言って止まる。戻したあと集め直す
 dgc=$tmp/project/kanban/config.yaml
