@@ -270,7 +270,24 @@ else
 fi
 
 # ot-breakdown-codex: ot-trace-codex が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（outcome.json の at が当てた時刻より後）があれば、
-# 内訳の interactions が置き場の記録の打たれたプロンプトのターンの数と同じことを見る（読むだけ）。課題が無いか、結果の記録がまだ無ければ note にして ok にしない
+# 内訳の interactions が置き場の記録の打たれたプロンプトのターンの数と同じことを見る（読むだけ）。課題が無いか、結果の記録がまだ無ければ note にして ok にしない。
+# トークン: 置き場の記録の session_task.turn の全部（一時のスレッドのターンも。同じ span は 1 つ、時刻の読めない span は除く）の codex.turn.token_usage.* を、
+# 内訳と同じに 4 つに分けた和（キャッシュの読み書きは負なら 0、入力はそれを引いて負なら 0、負の値は足さない）が、内訳の tokens の 4 つの和と同じことを見る。
+# claude_code.llm_request の span があれば、その 4 つ（負は足さない）も足す。和が 0（ターンが終わっていない・属性の名前が変わった）なら note にして ok にしない
+cxtokall() { # cxtokall <traces.jsonl>: 内訳が数えるトークンの和
+  jq -nR 'def pos: if . > 0 then . else 0 end; def n($k): ((.a[$k] // 0) | tonumber? // 0);
+    def nanos($v): ($v // "" | tostring | tonumber? // 0) > 0;
+    [inputs | fromjson? | .resourceSpans[]?.scopeSpans[]?.spans[]? | objects
+      | select((.traceId // "") != "" and (.spanId // "") != "" and nanos(.startTimeUnixNano) and nanos(.endTimeUnixNano))
+      | {k: "\(.traceId)/\(.spanId)", n: .name, a: ((.attributes // []) | map({(.key): (.value.stringValue // .value.intValue)}) | add // {})}]
+    | unique_by(.k)
+    | [.[] | if .n == "session_task.turn" then
+          (n("codex.turn.token_usage.cached_input_tokens") | pos) as $r | (n("codex.turn.token_usage.cache_write_input_tokens") | pos) as $w
+          | (n("codex.turn.token_usage.input_tokens") - $r - $w | pos) + (n("codex.turn.token_usage.output_tokens") | pos) + $r + $w
+        elif .n == "claude_code.llm_request" then
+          (n("input_tokens") | pos) + (n("output_tokens") | pos) + (n("cache_read_tokens") | pos) + (n("cache_creation_tokens") | pos)
+        else 0 end] | add // 0' "$1" 2>/dev/null
+}
 if [ "$ubad" = true ]; then
   echo "note ot-breakdown-codex: $ubad_why。当てたあとの起動と結果の記録を読む間の端が決まらないので、内訳の interactions に Codex のプロンプトを数えることは確かめていない"
 elif [ -z "$cxid" ]; then
@@ -282,11 +299,17 @@ else
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid に、当てたあとに書いた結果の記録（$co）がまだ無い。課題が片付いて dispatcher が書いたあとに打ち直す"
   else
     ci=$(jq -r '.breakdown.interactions // "null"' "$co" 2>/dev/null) || ci=
-    echo "-- ot-breakdown-codex: $cxslug/$cxid の置き場の記録の打たれたプロンプトのターン $cxn・結果の記録の内訳の interactions ${ci:-読めない}"
-    if [ "${ci:-x}" = "$cxn" ]; then
-      ok "ot-breakdown-codex: 課題 $cxid の結果の記録の内訳の interactions が、Codex の打たれたプロンプトのターンの数 $cxn と同じ"
-    else
+    bt=$(jq -r '.breakdown.tokens // empty | [.input, .output, .cache_read, .cache_write] | map(. // 0) | add' "$co" 2>/dev/null) || bt=
+    ct=$(cxtokall "$root/$cxslug/issues/$cxid/traces.jsonl") || ct=
+    echo "-- ot-breakdown-codex: $cxslug/$cxid の置き場の記録の打たれたプロンプトのターン $cxn・トークン ${ct:-読めない}・結果の記録の内訳の interactions ${ci:-読めない}・トークン ${bt:-読めない}"
+    if [ "${ci:-x}" != "$cxn" ]; then
       fail "ot-breakdown-codex: 課題 $cxid の置き場の記録に打たれたプロンプトのターンが $cxn あるのに、結果の記録 $co の内訳の interactions が ${ci:-読めない}"
+    elif [ -z "$ct" ] || [ "${bt:-x}" != "$ct" ]; then
+      fail "ot-breakdown-codex: 課題 $cxid の置き場の記録のトークンが ${ct:-読めない} なのに、結果の記録 $co の内訳のトークンが ${bt:-読めない}"
+    elif [ "$ct" = 0 ]; then
+      echo "note ot-breakdown-codex: 課題 $cxid の結果の記録の内訳の interactions は Codex の打たれたプロンプトのターンの数 $cxn と同じだが、置き場の記録のターンにトークン（session_task.turn の codex.turn.token_usage.*）が無い。内訳にトークンを数えることは確かめていない"
+    else
+      ok "ot-breakdown-codex: 課題 $cxid の結果の記録の内訳の interactions が、Codex の打たれたプロンプトのターンの数 $cxn と同じで、トークンが置き場の記録の和 $ct と同じ"
     fi
   fi
 fi

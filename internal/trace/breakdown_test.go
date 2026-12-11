@@ -327,7 +327,8 @@ func TestHcCommandParse(t *testing.T) {
 
 // 内訳の interactions は、Codex の打たれたプロンプトのターン（根の turn/start）も数える。一時のスレッドのターン
 // （rpc.request_id が temporary- で始まる）は外す。見本は Codex v0.166.0 のレビュアーの本物の記録の写し（testdata/codex-review.jsonl）。
-// Codex の記録はトークンと知識の読みを内訳に入れない（受け口は claude_code. の span だけをトークンに数える）。
+// Codex の記録は知識の読みを内訳に入れない（Codex のツールの記録にはパスが載らない）。トークンはターンの span（session_task.turn）の
+// codex.turn.token_usage.* を andon issue trace と同じに数える（TestBreakdownCodexTokens）。
 func TestBreakdownCodexPrompts(t *testing.T) {
 	dir := t.TempDir()
 	b, err := os.ReadFile(filepath.Join("testdata", "codex-review.jsonl"))
@@ -339,8 +340,13 @@ func TestBreakdownCodexPrompts(t *testing.T) {
 	if err != nil || r == nil {
 		t.Fatalf("内訳: %v %v", r, err)
 	}
-	if r.Interactions != 1 || r.Tokens != (Tokens{}) || r.Knowledge != nil || r.LLMMs != 0 || len(r.Tools) != 0 {
-		t.Errorf("Codex の内訳（プロンプト 1 つ・トークンと知識の読みは無し）: %s", breakdownJSON(t, r))
+	// 見本のターンの span は input 4861135・cached 4272000・output 50098
+	want := Tokens{Input: 4861135 - 4272000, Output: 50098, CacheRead: 4272000}
+	if r.Interactions != 1 || r.Tokens != want || r.Knowledge != nil || r.LLMMs != 0 || len(r.Tools) != 0 {
+		t.Errorf("Codex の内訳（プロンプト 1 つ・トークン %+v・知識の読みは無し）: %s", want, breakdownJSON(t, r))
+	}
+	if got := treeTokens(t, filepath.Join(dir, "issues", "S-0001-r1", "traces.jsonl")); got != r.Tokens {
+		t.Errorf("内訳のトークン %+v が andon issue trace の木の和 %+v と違う", r.Tokens, got)
 	}
 
 	// 数えは andon issue trace の木と同じ: trace ごとに、根（親が無いか、親が自分か、親が置き場に無い）の打たれた turn/start が 1 つでもあれば
@@ -433,5 +439,110 @@ func TestBreakdownCodexPrompts(t *testing.T) {
 		spec{tA, "i2", "i1", "claude_code.interaction", sessA, "01:06:00", "01:07:00", nil}))
 	if w, err := BreakdownOf(dir, "S-0003", nil, "worker", ""); err != nil || w == nil || w.Interactions != 2 {
 		t.Errorf("Claude Code の interaction の数えが変わった: %s %v", breakdownJSON(t, w), err)
+	}
+}
+
+// treeTokens は andon issue trace の木（tree）の根のトークンの和。
+func treeTokens(t *testing.T, path string) Tokens {
+	t.Helper()
+	rd := &reader{}
+	sps, _ := rd.spans(path)
+	var sum Tokens
+	for _, n := range tree(sps) {
+		if n.Summary != nil {
+			sum.add(n.Summary.Tokens)
+		}
+	}
+	return sum
+}
+
+// 内訳の tokens は、claude_code.llm_request に加えて Codex のターンの span（session_task.turn）の codex.turn.token_usage.* を数える。
+// 4 つへの分け方は andon issue trace と同じ（codexTokens）。同じ span は 1 つ、一時のスレッドのターンも数え（トークンを使っている）、
+// 時刻の読めない span は木と同じに落とす。負の値（送り手の誤り）は数えない。どの形でも、木の根のトークンの和と揃う（負の出力を除く）。
+func TestBreakdownCodexTokens(t *testing.T) {
+	dir := t.TempDir()
+	const tA, tB = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const p = "codex.turn.token_usage."
+	use := func(in, read, write, out int) map[string]any {
+		return map[string]any{p + "input_tokens": in, p + "cached_input_tokens": read, p + "cache_write_input_tokens": write, p + "output_tokens": out}
+	}
+	turn := func(tr, id, parent string, a map[string]any) spec {
+		return spec{tr, id, parent, "session_task.turn", "", "01:00:01", "01:00:09", a}
+	}
+	start := func(tr, id, rid string) spec {
+		return spec{tr, id, "", "turn/start", "", "01:00:00", "01:00:01", map[string]any{"rpc.request_id": rid}}
+	}
+	path := filepath.Join(dir, "issues", "S-0003", "traces.jsonl")
+	for _, c := range []struct {
+		name   string
+		spans  []spec
+		want   Tokens
+		noTree bool // 木は負の値を足すので比べない
+	}{
+		{"ターン 1 つ", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, 30, 20, 7))},
+			Tokens{Input: 50, Output: 7, CacheRead: 30, CacheWrite: 20}, false},
+		{"別の trace のターン 2 つは足す", []spec{
+			start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, 30, 0, 7)),
+			start(tB, "c2", "7"), turn(tB, "s2", "c2", use(10, 0, 0, 1))},
+			Tokens{Input: 80, Output: 8, CacheRead: 30}, false},
+		{"同じ span の行 2 つは 1 つ", []spec{
+			start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, 30, 0, 7)), turn(tA, "s1", "c1", use(100, 30, 0, 7))},
+			Tokens{Input: 70, Output: 7, CacheRead: 30}, false},
+		{"一時のスレッドのターンも数える", []spec{
+			start(tA, "c1", "temporary-structured-turn-3cd0ca93"), turn(tA, "s1", "c1", use(9, 5, 0, 1))},
+			Tokens{Input: 4, Output: 1, CacheRead: 5}, false},
+		{"Claude Code の呼び出しと合わせる", []spec{
+			{tA, "l1", "", "claude_code.llm_request", sessA, "01:00:00", "01:00:10", map[string]any{"input_tokens": 2, "output_tokens": 50, "cache_read_tokens": 1000, "cache_creation_tokens": 100}},
+			start(tB, "c1", "6"), turn(tB, "s1", "c1", use(100, 30, 20, 7))},
+			Tokens{Input: 52, Output: 57, CacheRead: 1030, CacheWrite: 120}, false},
+		{"負のキャッシュの読みは 0 と読み、入力を増やさない", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, -30, 0, 7))},
+			Tokens{Input: 100, Output: 7}, false},
+		{"キャッシュが入力より多ければ入力は 0", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", use(10, 30, 0, 7))},
+			Tokens{Output: 7, CacheRead: 30}, false},
+		{"負の出力は数えない", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, 30, 0, -7))},
+			Tokens{Input: 70, CacheRead: 30}, true},
+		{"ターンの span でない名前のトークンの属性は数えない", []spec{start(tA, "c1", "6"),
+			{tA, "s1", "c1", "session_task.review", "", "01:00:01", "01:00:09", use(100, 30, 0, 7)}},
+			Tokens{}, false},
+		{"トークンの属性の無いターン", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", nil)}, Tokens{}, false},
+	} {
+		put(t, path, line(t, "S-0003", "worker", c.spans...))
+		b, err := BreakdownOf(dir, "S-0003", nil, "worker", "")
+		if err != nil || b == nil {
+			t.Fatalf("%s: 内訳: %v %v", c.name, b, err)
+		}
+		if b.Tokens != c.want {
+			t.Errorf("%s: 内訳のトークン %+v（%+v のはず）", c.name, b.Tokens, c.want)
+		}
+		if got := treeTokens(t, path); !c.noTree && got != b.Tokens {
+			t.Errorf("%s: 内訳のトークン %+v が andon issue trace の木の和 %+v と違う", c.name, b.Tokens, got)
+		}
+	}
+
+	// 時刻の読めないターンの span: 木は span を落とすので、内訳も数えない（読める span は数える）
+	raw := line(t, "S-0003", "worker", start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, 30, 0, 7)), turn(tA, "s2", "c1", use(10, 0, 0, 1)))
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, sp := range doc["resourceSpans"].([]any)[0].(map[string]any)["scopeSpans"].([]any)[0].(map[string]any)["spans"].([]any) {
+		if m := sp.(map[string]any); m["spanId"] == "s1" {
+			m["endTimeUnixNano"] = "x"
+		}
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, path, string(out)+"\n")
+	b, err := BreakdownOf(dir, "S-0003", nil, "worker", "")
+	if err != nil || b == nil {
+		t.Fatalf("時刻の読めない span: 内訳: %v %v", b, err)
+	}
+	if want := (Tokens{Input: 10, Output: 1}); b.Tokens != want {
+		t.Errorf("時刻の読めない span: 内訳のトークン %+v（%+v のはず）", b.Tokens, want)
+	}
+	if got := treeTokens(t, path); got != b.Tokens {
+		t.Errorf("時刻の読めない span: 内訳のトークン %+v が andon issue trace の木の和 %+v と違う", b.Tokens, got)
 	}
 }

@@ -194,6 +194,9 @@ func TestCodexTokens(t *testing.T) {
 			Tokens{Input: 50, Output: 7, CacheRead: 30, CacheWrite: 20}},
 		{map[string]any{p + "input_tokens": int64(10), p + "cached_input_tokens": int64(30)}, Tokens{CacheRead: 30}},
 		{map[string]any{p + "output_tokens": int64(5)}, Tokens{Output: 5}},
+		// 負のキャッシュの読み書き（送り手の誤り）は 0 と読み、入力を増やさない
+		{map[string]any{p + "input_tokens": int64(100), p + "cached_input_tokens": int64(-30), p + "cache_write_input_tokens": int64(-5), p + "output_tokens": int64(7)},
+			Tokens{Input: 100, Output: 7}},
 		{map[string]any{"input_tokens": int64(9), "output_tokens": int64(9)}, Tokens{}},
 	} {
 		if got := codexTokens(c.attrs); got != c.want {

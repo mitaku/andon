@@ -119,8 +119,8 @@ func oneLine(err error) string {
 	return strings.Join(strings.Fields(err.Error()), " ")
 }
 
-// hasModelCalls は内訳がモデルの呼び出しの記録を持つか。受け口は claude_code. の span だけをトークンに数えるので、
-// Codex の課題の内訳はトークンも呼び出しの時間も 0 になる。それを「トークン 0」と数えない。
+// hasModelCalls は内訳がモデルの呼び出しの記録を持つか。Codex の課題の内訳は、ターンの span のトークンを数える前に書いた
+// 結果の記録と、ターンの span にトークンの属性の無い記録では、トークンも呼び出しの時間も 0 になる。それを「トークン 0」と数えない。
 func hasModelCalls(b *trace.Breakdown) bool {
 	return total(b.Tokens) > 0 || b.LLMMs > 0
 }
