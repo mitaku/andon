@@ -492,6 +492,62 @@ moved "$b15" "$b16" -1 1 && moved "$b16" "$b17" 1 -1 \
   && ok "ow-behind: 担当の端末が stacked_on を書き直した $bt は、積んだ課題と信じず slots.working に数える" \
   || fail "ow-behind: Chief of Staff でない端末が書き直した stacked_on を信じる"
 
+# ow-doing-gate: doing の担当の課題でも、今の head の gate の問いが開いていて、gate の外の問いがどれも受け取られていれば、
+# マージの依頼の行に出し、枠はオーナー待ちに数える（ADR-0042 決めたこと 8 の 2026-12-11 の改め）。internal/waiting/waiting.go の
+# mergeItem と othersReceived の分岐ごとに課題を動かし、1 つ前の枠と比べる
+dslots() { # dslots <見出し>: andon waiting list --json を打ち、枠の数と課題 $dg の行を 1 行の JSON で出す（打てなければ空）
+  step "ow-doing-gate: $1" "$andon" waiting list --json >"$tmp/doing.log" || { cat "$tmp/doing.log" >&2; return 0; }
+  sed -n '1,2p;$p' "$tmp/doing.log" >&2
+  jq -c --arg id "$dg" '{working: .slots.working, waiting: .slots.waiting, rows: [.items[] | select(.id == $id) | {kind, question, call}]}' "$tmp/step.out" 2>/dev/null || true
+}
+dmoved() { # dmoved <前> <後> <working の差> <waiting の差>
+  [ -n "$1" ] && [ -n "$2" ] && jq -e --argjson p "$1" --argjson w "$3" --argjson o "$4" \
+    '.working == $p.working + $w and .waiting == $p.waiting + $o' <<<"$2" >/dev/null
+}
+dg=$("$kanban" add "$run の gate の問いが開いたまま doing に戻った課題" --profile claude --repo github.com/example/app)
+dlib=$tmp/project/kanban/issues/$dg/library
+env HC_TERMINAL_ID=tw9 "$kanban" start "$dg" >/dev/null && mkdir -p "$dlib/questions" \
+  && jq -n --arg c "$bhd" '{commit: $c, pr: "https://github.com/example/app/pull/12"}' >"$dlib/report.json" \
+  || fail "ow-doing-gate: $dg を doing にできない"
+d0=$(dslots "$dg を doing にして打つ")
+# dispatcher が今の head の gate の問いを出す（gate がオーナーへ回した直後に担当が doing に戻った形）
+env HC_TERMINAL_ID=dispatcher "$kanban" ask "$dg" "$run のマージするか" --kind line >/dev/null \
+  && jq -n --arg r "$dlib/gate/$bhd.json" '{kind: "line", question: "マージするか", facts: ["delegation: merge=B < tier C", ("gate の記録 " + $r)], options: [{label: "オーナーがマージする", pick: true}, {label: "直させる"}], from: "gate"}' >"$dlib/questions/1.json" \
+  || fail "ow-doing-gate: $dg に gate の問いを出せない"
+d1=$(dslots "$dg に今の head の gate の問いを出して打つ")
+# 担当が自分の問いを出す → 答えが出る（まだ受け取らない） → 受け取る
+env HC_TERMINAL_ID=tw9 "$kanban" ask "$dg" "$run の書き出しは CSV だけにするか" --kind users >/dev/null && dqj "$run の書き出しは CSV だけにするか" | jq '.from = "issue"' >"$dlib/questions/2.json" \
+  || fail "ow-doing-gate: $dg に担当の問いを出せない"
+d2=$(dslots "$dg の担当が判断の問いを出して打つ")
+"$kanban" answer "$dg#2" "CSV だけ" >/dev/null || fail "ow-doing-gate: $dg#2 に答えられない"
+d3=$(dslots "$dg#2 に答えを書いて打つ")
+env HC_TERMINAL_ID=tw9 "$kanban" received "$dg#2" >/dev/null || fail "ow-doing-gate: $dg#2 を受け取れない"
+d4=$(dslots "$dg#2 を担当が受け取って打つ")
+step "ow-doing-gate: andon waiting list を打つ（人が読む出力）" "$andon" waiting list
+dtext=$(cat "$tmp/step.out")
+# 担当が commit を足して報告の head が動く → gate の問いは前の head の問い
+jq --arg c "$bho" '.commit = $c' "$dlib/report.json" >"$dlib/report.json.new" && mv "$dlib/report.json.new" "$dlib/report.json" || fail "ow-doing-gate: $dg の報告の head を動かせない"
+d5=$(dslots "$dg の報告の head を動かして打つ")
+printf '  d0 %s\n  d1 %s\n  d2 %s\n  d3 %s\n  d4 %s\n  d5 %s\n' "$d0" "$d1" "$d2" "$d3" "$d4" "$d5"
+dmoved "$d0" "$d1" -1 1 && jq -e --arg q "$dg#1" '.rows == [{kind: "merge", question: $q, call: true}]' <<<"$d1" >/dev/null \
+  && ok "ow-doing-gate: 今の head の gate の問いが開いた doing の $dg は、呼ぶマージの依頼の行に出て、slots.working から slots.waiting に移る" \
+  || fail "ow-doing-gate: 今の head の gate の問いが開いた doing の課題が、マージの依頼の行に出ないか、オーナー待ちに数えない"
+dmoved "$d1" "$d2" 0 0 && jq -e --arg q "$dg#2" '.rows == [{kind: "decision", question: $q, call: true}]' <<<"$d2" >/dev/null \
+  && ok "ow-doing-gate: 担当の判断の問いが開いている間は、判断の行だけを出し、マージの依頼の行を出さない" \
+  || fail "ow-doing-gate: 担当の判断の問いが開いている間に、マージの依頼の行が出るか、判断の行が無い"
+dmoved "$d2" "$d3" 1 -1 && jq -e '.rows == []' <<<"$d3" >/dev/null \
+  && ok "ow-doing-gate: 担当の問いに答えが出て受け取る前は、どの行も出さず slots.working に数える" \
+  || fail "ow-doing-gate: 担当がまだ受け取っていない答えがあるのに、行を出すかオーナー待ちに数える"
+dmoved "$d3" "$d4" -1 1 && jq -e --arg q "$dg#1" '.rows == [{kind: "merge", question: $q, call: true}]' <<<"$d4" >/dev/null \
+  && ok "ow-doing-gate: 担当が答えを受け取ると、マージの依頼の行に戻り、slots.waiting に数える" \
+  || fail "ow-doing-gate: 担当が答えを受け取っても、マージの依頼の行に戻らない"
+grep -qF "マージの依頼 $dg#1（$run の gate の問いが開いたまま doing に戻った課題）" <<<"$dtext" \
+  && ok "ow-doing-gate: 人が読む出力にも、$dg のマージの依頼の行（問い $dg#1）が出る" \
+  || fail "ow-doing-gate: 人が読む出力に $dg のマージの依頼の行が無い"
+dmoved "$d4" "$d5" 1 -1 && jq -e '.rows == []' <<<"$d5" >/dev/null \
+  && ok "ow-doing-gate: 報告の head が動くと、前の head の gate の問いでは行を出さず slots.working に戻す" \
+  || fail "ow-doing-gate: 前の head の gate の問いで、doing の課題を行に出すかオーナー待ちに数える"
+
 # ow-anywhere: どこで打っても読む。一時のセルにプロジェクト2つ（x・y）と1つ（solo）を作り、KANBAN_ROOT を外して打つ
 c2=$tmp/cell2 c1=$tmp/cell1
 for p in "$c2/projects/x" "$c2/projects/y" "$c1/projects/solo"; do

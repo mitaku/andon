@@ -426,10 +426,19 @@ func call(it Item, t *issue, placeable map[string]bool, rows []ledger.Row, cos, 
 // 今の head の gate の判定が approve で、merge: auto でないか、merge: auto を最後に書いたのが Chief of Staff でない／
 // Chief Engineer の課題で、報告に PR がある。gate の記録にマージ済みとある課題は数えない。
 //
+// doing の担当の課題は、今の head について gate が出した問いが開いていて、gate の外の問いがどれも受け取られている（received）
+// ときだけ数える（ADR-0042 決めたこと 8 の 2026-12-11 の改め）。gate がオーナーへ回した直後に担当が doing に戻ると、
+// head が同じ間は submit が断り、課題は動かないまま枠を占めていた（ADR-0079 事実 12）。オーナーが GitHub でマージすれば
+// settle が片付ける。gate の外の問いが残る間は、担当か判断の行が先なので数えない。approve の記録だけの doing の課題は数えない。
+//
 // 予約の控えのある課題（reserved が nil でない）は、マージ済みでなければいつも行を出す（ADR-0068 受け入れ条件 19）。
 // dispatcher が自分でマージする approve と、取り込んだ head を gate がまだ判定していない間も、予約した PR の行は残す。
 func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string, reserved *Reservation) (Item, bool) {
-	if t.status != "review" {
+	doing := t.status == "doing" && t.worker()
+	if t.status != "review" && !doing {
+		return Item{}, false
+	}
+	if doing && !othersReceived(t, lib) {
 		return Item{}, false
 	}
 	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json"))
@@ -461,6 +470,9 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string,
 		}
 		return it, true
 	}
+	if doing {
+		return Item{}, false
+	}
 	if rec != nil && since != "" && rec.At >= since && rec.Decision == "approve" {
 		s := ledger.SettingsOf(t.raw)
 		switch {
@@ -487,6 +499,20 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string,
 		return it, true
 	}
 	return Item{}, false
+}
+
+// othersReceived は、gate の外の問い（問いの JSON が無い・読めない問いも含む）がどれも受け取られているか（received）。
+// settle がオーナーのマージを片付ける条件と同じ線（internal/issue/settle.go の openQuestions）。
+func othersReceived(t *issue, lib string) bool {
+	for _, q := range t.questions {
+		if q.Status == "received" {
+			continue
+		}
+		if ask := readAsk(lib, q.N); ask == nil || ask.From != "gate" {
+			return false
+		}
+	}
+	return true
 }
 
 // decisionItems は判断（ADR-0042 決めたこと 8）: 灯りの種類の問いが開いていて、出したのが gate でない。問い1件に1行。

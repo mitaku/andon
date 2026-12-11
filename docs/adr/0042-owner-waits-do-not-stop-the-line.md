@@ -15,7 +15,7 @@
 | 5 | Chief of Staff がオーナーに聞く問いは、聞く前に kanban に置く | `package/skills/ask-one-by-one/SKILL.md` | 生きている |
 | 6 | 1 回の返事で聞くのは 1 問のままにし、答えは待っている問いのどれからでも受ける | `package/skills/ask-one-by-one/SKILL.md` | 生きている。§5 をペインを指す 1 行に替えるのは、ペインを足すときにする |
 | 7 | Chief Engineer の問いの出し方は変えない | `package/skills/chief-engineer/SKILL.md` | 生きている |
-| 8 | オーナー待ちを、マージの依頼・判断・手作業の 3 種に定め、今の head について決め終えたものだけを数える | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/glossary/SKILL.md` | 覆された → ADR-0057（手作業の定義と、オーナーの課題の問いを数える条件。3 種に分けることと、今の head について決め終えたものだけを数えることは生きている） |
+| 8 | オーナー待ちを、マージの依頼・判断・手作業の 3 種に定め、今の head について決め終えたものだけを数える | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/glossary/SKILL.md` | 覆された → ADR-0057（手作業の定義と、オーナーの課題の問いを数える条件。3 種に分けることと、今の head について決め終えたものだけを数えることは生きている。`doing` の課題を数えない細部は、2026-12-11 に、今の head の gate の問いが開いた担当の課題を数える形に改めた） |
 | 9 | オーナー待ちと並行の枠を読む口は、読むだけの command `andon waiting` の 1 つにする | `internal/waiting/cmd.go`・`schema/waiting.schema.json`・`docs/contract.md` §25 | 生きている。答えを書く口（決めたこと 17）は同じ command の `andon waiting answer`。出力の `slots.waiting_full` と `free` の式は、ADR-0065 決めたこと 4・5 が改めた |
 | 10 | 並行の枠は、オーナー待ちの課題を数えない。オーナー待ちが上限の数に達したら、新しい課題を起動しない | `package/skills/chief-of-staff/playbooks/start.md`・`process/workstreams/launch.yaml` | 覆された → ADR-0065（後半の、オーナー待ちが上限の数に達したら新しい課題を起動しないこと。前半の、枠にオーナー待ちの課題を数えないことは生きている） |
 | 11 | マージ待ちの後ろに並べた課題は先に起動せず、待ちが止めている課題を見せて、その多い順に出す | `package/skills/chief-of-staff/playbooks/start.md`・`package/skills/ask-one-by-one/SKILL.md` | 覆された → ADR-0067（前半の、後ろに並べた課題を先に起動しないこと。後半の、待ちが止めている課題を見せて、その多い順に出すことは生きている） |
@@ -127,6 +127,7 @@
    - 答えが書かれて担当が受け取っていない問い（`answered`）は、オーナー待ちに数えない。その問いを持つオーナーの課題は、手作業にも出さない。範囲の問い（`scope`）は Chief of Staff が答えるので数えない。前の課題か日付を待っているオーナーの課題は、まだオーナーの番でないので出さない。止まった端末は mod `inbox` が見せるので、ここには入れない。
    - 「オーナー待ち」という語は、repo にまだ無い。今ある「オーナーの判断待ち」は、3 種のうちの判断を指す語として残す。
    → 2026-11-23 に、[ADR-0057](0057-owner-issue-decision-or-hand-work.md) 決めたこと 2・4・5 が、手作業と判断の定義を改めた。手作業は、印 `only_owner` を持つオーナーの課題で、受け取られていない問いを持たないものにする。灯りの種類の問いも印も無いオーナーの課題は、判断に数える。オーナーの課題の問いは、その課題が前の課題を待っていない間だけ数える。3 種に分けることと、マージの依頼の定義は変わらない（範囲はオーナーが決めた。数える条件は Chief Engineer が決めた）。
+   → 2026-12-11 に、細部の「`doing` の課題は、gate の問いが開いていても、マージの依頼に数えない」を改めた。`doing` の担当の課題でも、今の head について gate が出した問いが開いていて、gate の外の問いがどれも受け取られていれば、マージの依頼に数え、並行の枠ではオーナー待ちに数える。gate がオーナーへ回した直後に担当が `doing` に戻ると、head が同じ間は `andon issue submit` が断り、課題は動かないまま枠を占め、どの行にも出なかった（[ADR-0079](0079-measured-waste-before-raising-parallel.md) 事実 12）。オーナーが GitHub でマージすれば、`doing` の課題も settle が片付ける。gate の外の問いが受け取られていない間と、approve の記録だけの `doing` の課題は、今までどおり数えない。ADR-0079 決めたこと 8 の調べが、数え方と一覧の直しで足りると答えた（[2026-12-11-adr-0042-doing-gate-question-waits.md](../decisions/2026-12-11-adr-0042-doing-gate-question-waits.md)）。
 9. **2026-11-21 オーナー待ちと並行の枠を読む口は、読むだけの command `andon waiting` の 1 つにする（Chief Engineer が決めた）。** Chief of Staff が枠を数えるときも、問いを出す順を決めるときも、ペインが一覧を描くときも、この 1 つの出力を使う。
    理由: 数える式が 2 か所にあると、ずれる。今は Chief of Staff が `kanban list` を読んで目で数えていて、approve で止まった PR を見分けるには、gate の記録と予約キーの書き手まで読む必要がある（事実 11・12）。判断は標準にして、機械・文・オーナーの順に置く（[ADR-0006](0006-survey-fix-decide.md) 決めたこと 14）。
    細部:

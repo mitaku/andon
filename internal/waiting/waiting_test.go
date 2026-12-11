@@ -387,11 +387,13 @@ func TestMerge(t *testing.T) {
 	f.gate("S-0003", head, "2026-11-21T03:10:00Z", "approve", false)
 	f.row("2026-11-21T01:00:00Z", "terminal:t7", "S-0003", `{"merge":"auto"}`)
 	at("S-0003")
-	// 3. doing に戻った課題は gate の問いが開いていても入らない
+	// 3. doing に戻った担当の課題でも、今の head の gate の問いが開いていて、gate の外の問いが受け取られていれば → merge
+	// （ADR-0042 決めたこと 8 の 2026-12-11 の改め。オーナーが GitHub でマージすれば settle が片付ける）
 	f.issue("S-0004", "doing", "profile: claude")
 	f.report("S-0004")
-	f.questions("S-0004", q(1, "line", "open", "2026-11-21T04:00:00Z"))
+	f.questions("S-0004", q(1, "line", "open", "2026-11-21T04:00:00Z"), q(2, "users", "received", "2026-11-21T04:00:00Z"))
 	f.gateAsk("S-0004", 1, head)
+	f.ask("S-0004", 2, usersAsk)
 	// 4. 前の head の gate の問いしか無い review の課題 → 入らない
 	f.issue("S-0005", "review", "profile: claude")
 	f.report("S-0005")
@@ -420,9 +422,93 @@ func TestMerge(t *testing.T) {
 	f.report("S-0009")
 	at("S-0009")
 	r := f.read()
-	want(t, r, "S-0001=merge", "S-0003=merge", "S-0009=merge")
-	if r.Slots.Waiting != 2 || r.Slots.Working != 6 {
-		t.Errorf("slots = %+v, want waiting 2（S-0001・S-0003）, working 6", r.Slots)
+	want(t, r, "S-0001=merge", "S-0003=merge", "S-0004#1=merge", "S-0009=merge")
+	if r.Slots.Waiting != 3 || r.Slots.Working != 5 {
+		t.Errorf("slots = %+v, want waiting 3（S-0001・S-0003・S-0004）, working 5", r.Slots)
+	}
+	for _, it := range r.Items {
+		if it.ID == "S-0004" && (it.Question != "S-0004#1" || !it.Call || it.Since != "2026-11-21T04:00:00Z") {
+			t.Errorf("S-0004 の行 = %+v, want 問い S-0004#1・呼ぶ・since は問いの asked", it)
+		}
+	}
+}
+
+// ADR-0042 決めたこと 8 の 2026-12-11 の改め: doing の課題をマージの依頼に数えるのは、担当の課題で、今の head の gate の問いが開いていて、
+// gate の外の問いがどれも受け取られているときだけ。ほかの形は今までどおり数えない。
+func TestMergeDoing(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(f *fake, id string)
+		want  []string
+		slots Slots
+	}{
+		{"gate の問いだけ → merge", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"))
+			f.gateAsk(id, 1, head)
+		}, []string{"S-0001#1=merge"}, Slots{Limit: 4, Waiting: 1, Free: 4}},
+		{"事実に gate の記録の行が無い gate の問い（今の head の問いとして読む） → merge", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"))
+			f.ask(id, 1, `{"kind": "line", "question": "マージするか", "facts": ["gate が判定できない"], "options": [{"label": "オーナーがマージする", "pick": true}, {"label": "直させる"}], "from": "gate"}`)
+		}, []string{"S-0001#1=merge"}, Slots{Limit: 4, Waiting: 1, Free: 4}},
+		{"担当の判断の問いが開いている → 判断の行だけ", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"), q(2, "users", "open", "2026-11-21T04:00:01Z"))
+			f.gateAsk(id, 1, head)
+			f.ask(id, 2, usersAsk)
+		}, []string{"S-0001#2=decision"}, Slots{Limit: 4, Waiting: 1, Free: 4}},
+		{"担当の問いに答えが出て、まだ受け取っていない → 数えない", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"), q(2, "users", "answered", "2026-11-21T04:00:01Z"))
+			f.gateAsk(id, 1, head)
+			f.ask(id, 2, usersAsk)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"範囲の問いが開いている → 数えない", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"), q(2, "scope", "open", "2026-11-21T04:00:01Z"))
+			f.gateAsk(id, 1, head)
+			f.ask(id, 2, `{"kind": "scope", "question": "どれを直すか", "options": [{"label": "c1", "pick": true}, {"label": "c2"}], "from": "issue"}`)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"問いの JSON が無い問いが開いている → その問いの判断の行だけ", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"), q(2, "line", "open", "2026-11-21T04:00:01Z"))
+			f.gateAsk(id, 1, head)
+		}, []string{"S-0001#2=decision"}, Slots{Limit: 4, Waiting: 1, Free: 4}},
+		{"問いの JSON が無い問いに答えが出て、まだ受け取っていない → 数えない", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"), q(2, "line", "answered", "2026-11-21T04:00:01Z"))
+			f.gateAsk(id, 1, head)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"前の head の gate の問いだけ → 数えない", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"))
+			f.gateAsk(id, 1, old)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"gate の問いに答えが出ている → 数えない", func(f *fake, id string) {
+			f.questions(id, q(1, "line", "answered", "2026-11-21T04:00:00Z"))
+			f.gateAsk(id, 1, head)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"今の head の approve の記録だけ（merge: person） → 数えない", func(f *fake, id string) {
+			f.issue(id, "doing", "profile: claude", "merge: person")
+			f.gate(id, head, "2026-11-21T03:10:00Z", "approve", false)
+			f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"gate の記録にマージ済みとある → 数えない", func(f *fake, id string) {
+			f.gate(id, head, "2026-11-21T03:10:00Z", "needs_human", true)
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"))
+			f.gateAsk(id, 1, head)
+		}, nil, Slots{Limit: 4, Working: 1, Free: 3}},
+		{"Chief Engineer の課題 → 数えない", func(f *fake, id string) {
+			f.issue(id, "doing", "profile: chief-engineer")
+			f.questions(id, q(1, "line", "open", "2026-11-21T04:00:00Z"))
+			f.gateAsk(id, 1, head)
+		}, nil, Slots{Limit: 4, Free: 4}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, 4)
+			f.issue("S-0001", "doing", "profile: claude")
+			f.report("S-0001")
+			c.setup(f, "S-0001")
+			r := f.read()
+			want(t, r, c.want...)
+			if r.Slots != c.slots {
+				t.Errorf("slots = %+v, want %+v", r.Slots, c.slots)
+			}
+		})
 	}
 }
 
@@ -536,14 +622,14 @@ func TestSlots(t *testing.T) {
 		f.issue("S-0003", "doing", "profile: chief-engineer")                    // Chief Engineer の課題
 		f.issue("S-0004", "doing", "who: person")                                // オーナーの課題
 		waitingOn(f, "S-0005")
-		// gate の問いが開いたまま doing に戻った課題は working
+		// 今の head の gate の問いが開いたまま doing に戻った課題は waiting（ADR-0042 決めたこと 8 の 2026-12-11 の改め）
 		f.issue("S-0006", "doing", "profile: claude")
 		f.report("S-0006")
 		f.questions("S-0006", q(1, "line", "open", "2026-11-21T04:00:00Z"))
 		f.gateAsk("S-0006", 1, head)
 		r := f.read()
-		if r.Slots != (Slots{Limit: 4, Working: 2, Waiting: 1, Free: 2}) {
-			t.Fatalf("slots = %+v, want limit 4, working 2（S-0001・S-0006）, waiting 1（S-0005）, free 2", r.Slots)
+		if r.Slots != (Slots{Limit: 4, Working: 1, Waiting: 2, Free: 3}) {
+			t.Fatalf("slots = %+v, want limit 4, working 1（S-0001）, waiting 2（S-0005・S-0006）, free 3", r.Slots)
 		}
 	})
 	t.Run("判断の問いを出した担当は waiting", func(t *testing.T) {
