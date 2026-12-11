@@ -13,7 +13,7 @@
 - `ms-deep` kanban の CLI と同じく、alias なしで 32 段より深い `issue.yaml` の課題は、`andon metrics show --json` が数えず、飛ばした記録に「issue.yaml が YAML でない」と出し、32 段より深い `questions.yaml` は「questions.yaml を読めない」と出す。`andon issue trace --json` は、深い `issue.yaml` の課題を読めない課題として終了コード 1 で終わり、深い `issue.yaml` のレビュアーの課題をレビューの段として木に入れず、深い `questions.yaml` の問いを段にせず飛ばした記録に名指す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/ledger/yamlcap.go`、`internal/measure/measure.go`、`internal/trace/trace.go`
   - 照らす条件 1: `internal/measure/measure.go` の `issues`。上限より深い `issue.yaml` の課題は、飛ばした記録に出して数えない
-  - 照らす条件 2: `internal/measure/measure.go` の `questions`。上限より深い `questions.yaml` は、飛ばした記録に読めないと出す
+  - 照らす条件 2: `internal/measure/measure.go` の `questions`。上限より深い `questions.yaml` は、飛ばした記録に読めないと出し、その問いを問いが開いていた数（`flow.question_open.count`）に入れない
   - 照らす条件 3: `internal/trace/trace.go` の `issue`。根の課題の `issue.yaml` が上限より深ければ、読めない課題として終了コード 1 で終わる
   - 照らす条件 4: `internal/trace/trace.go` の `peek`。上限より深い `issue.yaml` のレビュアーの課題は、木に入れない
   - 照らす条件 5: `internal/trace/trace.go` の `questions`。上限より深い `questions.yaml` の問いは、段にせず飛ばした記録に出す

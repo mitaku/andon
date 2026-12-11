@@ -34,6 +34,7 @@ func TestDecodeYAMLRefusesWhatKanbanRefuses(t *testing.T) {
 		"list top":     {"- n: 1\n  notes: " + strings.Repeat("[", MaxDepth-2) + "x" + strings.Repeat("]", MaxDepth-2) + "\n", ErrTooDeep},
 		"bomb":         {bomb, ErrAliasGrowth},
 		"selfloop":     {"title: loop\nnotes: &a [*a]\n", ErrAliasGrowth},
+		"big alias":    {bigAlias, ErrAliasGrowth},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var n yaml.Node
@@ -51,6 +52,20 @@ func TestDecodeYAMLRefusesWhatKanbanRefuses(t *testing.T) {
 				t.Fatalf("断った文書で v を書いた: %v", v)
 			}
 		})
+	}
+}
+
+// bigAlias は 2 万字の文字列を alias で 4 回開く文書。yaml.v3 は多段に重ねた alias を自分で断るが、この文書は通すので、
+// 開くと 64 KiB を超えるものを断るのは MaxAliasGrowth だけである。
+var bigAlias = "title: big\ns: &s \"" + strings.Repeat("0", 20000) + "\"\nr: [*s, *s, *s, *s]\n"
+
+func TestBigAliasPassesYAMLButNotTheCap(t *testing.T) {
+	var v map[string]any
+	if err := yaml.Unmarshal([]byte(bigAlias), &v); err != nil {
+		t.Fatalf("yaml.Unmarshal が断った（上限の検査にならない）: %v", err)
+	}
+	if err := DecodeYAML([]byte(bigAlias), &v); !errors.Is(err, ErrAliasGrowth) {
+		t.Fatalf("DecodeYAML = %v, want %v", err, ErrAliasGrowth)
 	}
 }
 

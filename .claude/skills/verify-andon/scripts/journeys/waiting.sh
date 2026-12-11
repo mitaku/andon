@@ -92,6 +92,8 @@ grep -qF "$di の issue.yaml が読めない（数えない）" "$tmp/step.out" 
   && ok "ow-deep: 深い issue.yaml の課題 $di を読めない課題として警告して数えず、ほかのオーナーの課題 $a は出る" \
   || fail "ow-deep: 深い issue.yaml の課題を数えたか、読めない課題として警告しない"
 grep -qF "$dq の questions.yaml が読めない（問いを数えない）" "$tmp/step.out" \
+  && ! grep -qF "\"$dq#1\"" "$tmp/step.out" && grep -qF "\"$a\"" "$tmp/step.out" \
+  && sed -n '/^{/,$p' "$tmp/step.out" | jq -e --arg id "$dq" '[.. | objects | select(.id? == $id)] | length == 1 and (.[0] | has("question") or has("ask") | not)' >/dev/null \
   && ok "ow-deep: 深い questions.yaml の課題 $dq は、問いを読めないと警告して数えない" \
   || fail "ow-deep: 深い questions.yaml の問いを数えたか、問いを読めないと警告しない"
 arc=0; step "ow-deep: 端末の外で andon waiting answer $dq#1 --option 1 を打つ" env -u HC_TERMINAL_ID "$andon" waiting answer "$dq#1" --option 1 || arc=$?
@@ -103,17 +105,19 @@ jq -e --arg id "$di" '[.issues[] | select(.id == $id)] | length == 1 and .[0].br
   && ! grep -qF "$run の深い issue.yaml の問い" "$tmp/step.out" \
   && ok "ow-deep: andon issue board は深い issue.yaml の課題 $di を、深さの理由つきの読めない課題にして中身を出さない" \
   || fail "ow-deep: andon issue board が深い issue.yaml の課題を読んだか、深さの理由で読めない課題にしない"
-# alias を開くと 64 KiB より膨らむ issue.yaml（alias を5段重ねた数百バイト。足した行 bomb<n>: を消せばふつうに読める）も、
-# 読めない課題として警告して数えない
-db=$("$kanban" add "$run の alias を開くと膨らむ issue.yaml の課題" --profile claude)
+# yaml.v3 は通すが、alias を開くと 64 KiB より膨らむ issue.yaml（2 万字の文字列を alias で 4 回開く。足した行 bomb<n>: を消せば
+# ふつうに読める）も、読めない課題として警告して数えない。alias を多段に重ねた小さな文書は yaml.v3 自身が断り、上限を打たない
+"$andon" issue ask --new --now --parent "$p1" - <<<"$(dqj "$run の alias を開くと膨らむ issue.yaml の問い")" >"$tmp/deep.out" 2>&1
+db=$(sed -n 's/^\([A-Z]*-[0-9]*\)#1$/\1/p' "$tmp/deep.out")
 dbf=$tmp/project/kanban/issues/$db/issue.yaml
-{ echo 'bomb0: &b0 [x, x, x, x, x, x, x, x, x]'; for i in 1 2 3 4 5; do printf 'bomb%d: &b%d [%s*b%d]\n' "$i" "$i" "$(printf "*b$((i - 1)), %.0s" 1 2 3 4 5 6 7 8)" "$((i - 1))"; done; } >>"$dbf" \
+[ -n "$db" ] && { printf 'bomb0: &b0 "%s"\n' "$(printf '%0*d' 20000 0)"; echo 'bomb1: [*b0, *b0, *b0, *b0]'; } >>"$dbf" \
   || fail "ow-deep: alias を開くと膨らむ issue.yaml の課題を作れない"
 step "ow-deep: alias を開くと膨らむ issue.yaml の課題 $db のある kanban で andon waiting list --json を打つ" "$andon" waiting list --json
-grep -qF "$db の issue.yaml が読めない（数えない）" "$tmp/step.out" \
+grep -qF "$db の issue.yaml が読めない（数えない）" "$tmp/step.out" && ! grep -qF "\"$db\"" "$tmp/step.out" && grep -qF "\"$a\"" "$tmp/step.out" \
   && ok "ow-deep: alias を開くと膨らむ issue.yaml の課題 $db を、読めない課題として警告して数えない" \
   || fail "ow-deep: alias を開くと膨らむ issue.yaml の課題を数えたか、読めない課題として警告しない"
-sed -i '/^bomb[0-9]*: /d' "$dbf" && "$kanban" done "$db" >/dev/null || fail "ow-deep: 課題 $db を片付けられない"
+sed -i '/^bomb[0-9]*: /d' "$dbf" && "$kanban" answer "$db#1" "CSV だけ" >/dev/null && "$kanban" received "$db#1" >/dev/null && "$kanban" done "$db" >/dev/null \
+  || fail "ow-deep: 課題 $db を片付けられない"
 sed -i '/^ *deep: \[/d' "$dif" "$dqf" && "$kanban" answer "$di#1" "CSV だけ" >/dev/null && "$kanban" answer "$dq#1" "CSV だけ" >/dev/null \
   && "$kanban" received "$di#1" >/dev/null && "$kanban" received "$dq#1" >/dev/null && "$kanban" done "$di" >/dev/null && "$kanban" done "$dq" >/dev/null \
   || fail "ow-deep: 課題 $di・$dq を片付けられない"
