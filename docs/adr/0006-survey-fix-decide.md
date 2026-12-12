@@ -24,7 +24,7 @@
 | 12 | 依頼書に書くのは問題の理解・完了条件・横展開の範囲・守ること。担当の計画を縛る手順は書かない | `package/skills/chief-of-staff/playbooks/brief.md` | 検査 | 生きている |
 | 13 | 振り返りは担当の `## Remember` と Chief of Staff のアウターループの 2 段で、新しい成果物は作らない | `package/skills/worker/SKILL.md`・`docs/design.md` | 検査 | 生きている |
 | 14 | 決断はオーナーか委譲の中の Chief of Staff が、判断は標準にして機械・文・オーナーの順に置く | `docs/design.md` | 文 | 生きている |
-| 15 | `scope` の問いを Chief of Staff が答えたとき、オーナーには知らせない | `package/skills/chief-of-staff/playbooks/blocked.md` | 検査 | 生きている |
+| 15 | `scope` の問いを Chief of Staff が答えたとき、オーナーには知らせない | `package/skills/chief-of-staff/playbooks/blocked.md` | 文 | 生きている |
 | 16 | kanban のカードの語の向きは「課題」にする（識別子の改名は別の ADR） | `docs/adr/0008-issue-naming.md` | — | 役目を終えた |
 | 17 | `deliverable` が `candidates` なら、履歴の照合が外れていても調べる課題として読む | `internal/issue/issue.go`・`internal/dispatcher/dispatcher.go` | 検査 | 生きている |
 

@@ -312,6 +312,7 @@ func TestInitWritesFormat3(t *testing.T) {
 	if err != nil || cfg.prefix != "FD" || strings.Join(cfg.repos, " ") != "github.com/x/app github.com/x/lib" {
 		t.Fatalf("cfg %+v, err %v", cfg, err)
 	}
+	// kanban/ は追跡しない（.gitignore の * のまま。ADR-0005 決めたこと 5）
 	assertUnchanged(t, filepath.Join(root, "kanban", ".gitignore"), "*\n")
 	other := t.TempDir()
 	kanban(t, other, "init")

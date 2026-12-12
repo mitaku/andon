@@ -65,7 +65,7 @@ func (f *estimateFixture) round(min int) int {
 	return got
 }
 
-// ズレは見込みを超えたとき1回、2倍・4倍で1回ずつ、Chief of Staff にだけ届ける（ADR-0014 決めたこと 6・7）。
+// ズレは見込みを超えたとき1回、2倍・4倍で1回ずつ届ける（ADR-0014 決めたこと 6）。
 func TestEstimateStagesOnce(t *testing.T) {
 	f := newEstimate(t)
 	for _, c := range []struct{ min, want int }{{29, 0}, {30, 0}, {31, 1}, {45, 0}, {61, 2}, {90, 0}, {121, 4}, {300, 0}} {

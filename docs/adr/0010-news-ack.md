@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | 1 | 通知の kind ごとに「届ける」か「記録だけ」かを固定する | `internal/dispatcher/route.go` | 検査 | 生きている |
 | 2 | 記録だけの通知は dispatcher が `<slug>.recorded.jsonl` に追記する | `docs/dispatcher.md` | 検査 | 生きている |
-| 3 | `<news>` の末尾の 1 行を `andon news ack` を使う文に改める | `internal/dispatcher/news.go` | まだ無い | 生きている |
+| 3 | `<news>` の末尾の 1 行を `andon news ack` を使う文に改める | `internal/dispatcher/news.go` | 検査 | 生きている |
 | 4 | オーナーに言うことが無ければ `andon news ack` を打ち、ラベル `news.ack` を書く | `docs/contract.md` | 検査 | 生きている |
 | 5 | `news.replied` は渡したターンに `news.ack` があれば書く | `internal/dispatcher/ack.go` | 検査 | 生きている |
 | 6 | 移行の間は `<no-reply>` も受け、次のバージョンで外す | `docs/contract.md` | — | 役目を終えた（v0.0.9 で外した） |

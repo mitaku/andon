@@ -1773,7 +1773,7 @@ event() { # event <タイトル>: dispatcher が通知 report を積む出来事
 sent() { cat "$tmp/hc/sent" 2>/dev/null | grep -c '^t5	'; }
 
 park "$id"
-# 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）
+# 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）。<news> の末尾は andon news ack の1行（ADR-0010 決めたこと 3）
 cos working 3
 id=$(event 'ターンの中の通知')
 [ "$(sent)" = 0 ] || die 'working の Chief of Staff に hc send した'

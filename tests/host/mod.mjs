@@ -107,7 +107,7 @@ const valid = { project: slug, role: 'chief-engineer', issue: 'A-1', title: '設
 for (const labels of [{}, { ...valid, project: '' }, { ...valid, role: 'dispatcher' },
   { ...valid, 'herdr.space': 'another-space' }, { ...valid, title: '' },
   { ...valid, role: undefined }, // a worker belongs in its own issue's Space
-  // The old label task= is not read (ADR-0008 decision 7): a terminal carrying only it is not named.
+  // The old label task= is not read (ADR-0008 決めたこと 7): a terminal carrying only it is not named.
   { project: slug, role: 'chief-engineer', task: 'A-1', title: '設計', 'herdr.space': 'andon-sample-site' }]) {
   terminals = [{ address: 't1', state: 'live', labels }];
   assert.deepEqual(render(), []);
