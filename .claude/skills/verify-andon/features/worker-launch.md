@@ -209,7 +209,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `go test ./internal/issue/ ./internal/agy/ ./internal/launch/`（`wl-agy-review`。agy のレビュアーの続きからの起動が、一時の HOME に置いた agy の記録から作業フォルダで会話の id を引き、kanban の `session` に書いて `agy-review-resume` を打つ。記録が無い・読めない・キーが無い・頭だけ当たるキー・UUID でない・本体が無い・本体が最後の続きからでない起動より古いときは、理由を出して止まり、`hc run` を打たず kanban も agy の記録も変えない）
 - `go test ./internal/ledger/ ./internal/delegate/ ./internal/issue/ ./internal/dispatcher/`（レビュアーを選ぶ規則・並びの読み口・create と start の断り・付け替えの候補の順と 1 回だけ）
 - `go test ./internal/issue/`（`wl-brief-map`。地図を持つ repo の依頼書にも「検証の地図:」の行を足さず、stdin・`--brief <ファイル>`・`--dry-run` のどれで渡しても依頼書は渡したままで、読めない checkout では決定の記録の置き場だけを読めないと1行出す）
-- `go test ./internal/issue/`（`wl-brief-decisions`。決定の記録の置き場を持つ repo の依頼書に「決定の記録:」の行を1つ足し、守ることが ADR の節か1つのファイルに絞り、行末への追記を指す依頼書にも足し、地図も持つ repo には地図の行と記録の行を1つずつ足し、origin の既定の branch に置き場が無い repo・置き場と同じ名前のファイルしか無い repo・Chief Engineer とレビュアーの課題・repo の無い課題には足さず、行に repo のファイルの名前を書かない）
+- `go test ./internal/issue/`（`wl-brief-decisions`。決定の記録の置き場を持つ repo の依頼書に「決定の記録:」の行を1つ足し、守ることが ADR の節か1つのファイルに絞り、行末への追記を指す依頼書にも足し、地図も持つ repo には記録の行だけを足し（地図の段落は足さない）、origin の既定の branch に置き場が無い repo・置き場と同じ名前のファイルしか無い repo・Chief Engineer とレビュアーの課題・repo の無い課題には足さず、行に repo のファイルの名前を書かない）
 
 ## 落とし穴
 
