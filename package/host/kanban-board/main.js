@@ -458,7 +458,7 @@ export default class KanbanBoard extends View {
     this.selCol = 0;
     this.selRow = 0;
     this.reset();
-    cx.timer.every(POLL_MS, (cx) => this.refresh(cx));
+    cx.timer.every(POLL_MS, (cx) => this.poll(cx));
     cx.timer.every(15000, (cx) => cx.notify()); // the band's "ago" moves on
   }
 
@@ -574,6 +574,13 @@ export default class KanbanBoard extends View {
     const board = await this.readBoard(root, on, timer);
     const ledger = { root, slug, name: config.title ?? slug, ...config, via: board ? "andon" : "files", older: board ? board.older : null };
     return { ledger, tasks: board ? fromBoard(root, board.issues) : await this.tasksFromFiles(root, on) };
+  }
+
+  // The timer's read. While the window is hidden nobody sees the board: skip it, and read once when it shows.
+  poll(cx) {
+    if (window()?.visible === false) { this.missed = true; return; }
+    this.missed = false;
+    this.refresh(cx);
   }
 
   refresh(cx) {
@@ -715,7 +722,7 @@ export default class KanbanBoard extends View {
       try {
         while (this.where === where) {
           await watchFolder(`${root}/kanban`);
-          if (this.where === where) this.refresh(cx);
+          if (this.where === where) this.poll(cx);
         }
       } catch {}
     });
@@ -1075,6 +1082,7 @@ export default class KanbanBoard extends View {
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
     const { cwd, on } = location();
     if (this.where?.key !== JSON.stringify([cwd, on])) this.refresh(cx);
+    else if (this.missed) this.poll(cx);
     const list = agents(), terms = terminals();
     const { cols, broken, old, older } = this.columns();
     if (this.view === "history") this.readHistory(cx);

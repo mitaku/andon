@@ -118,7 +118,7 @@ export default class Waiting extends View {
     this.open = new Set();
     this.forget();
     this.refresh(cx);
-    cx.timer.every(POLL_MS, (cx) => this.refresh(cx));
+    cx.timer.every(POLL_MS, (cx) => this.poll(cx));
     // pane.go hands the keyboard over with "focus" (mod.json: focusable).
     cx.spawn(async (cx) => {
       for (;;) {
@@ -153,6 +153,13 @@ export default class Waiting extends View {
   place() {
     if (this.where && this.handle.is_focused()) return { cwd: this.where.cwd, on: this.where.on };
     return location();
+  }
+
+  // The timer's read. While the window is hidden nobody sees the pane: skip it, and read once when it shows.
+  poll(cx) {
+    if (window()?.visible === false) { this.missed = true; return; }
+    this.missed = false;
+    this.refresh(cx);
   }
 
   // Runs the command in the focused pane's folder on its machine; a new place drops what was read.
@@ -365,6 +372,7 @@ export default class Waiting extends View {
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
     const { cwd, on } = this.place();
     if (this.where?.key !== JSON.stringify([cwd, on])) this.refresh(cx);
+    else if (this.missed) this.poll(cx);
     const d = this.data;
     const body = [];
     const note = (id, text, color = t.dim) => div().id(id).px(16).py(10).text_size(12).text_color(color).child(text);

@@ -745,11 +745,12 @@ const SAMPLE_WAITING = {
 async function waitingPane(reply, { cwd = '/srv/cell/projects/sample-site', terms = [], answer = { code: 0, stdout: 'answered\n', stderr: '' }, tree = null, commands = [] } = {}) {
   const calls = { exec: [], run: [], focus: 0 };
   // The focused folder; a test moves it by setting here.cwd.
-  const here = { cwd, focused: false, tree };
+  // here.visible is what window().visible gives (undefined: an App without it).
+  const here = { cwd, focused: false, tree, visible: undefined };
   const ns = await load(`${HOST}/waiting`, {
     layout: () => here.tree, nextCommand: () => (commands.length ? Promise.resolve(commands.shift()) : new Promise(() => {})),
     spaces: () => [{ id: 's1', active: true, machine: null, folder: here.cwd }], panes: () => [{ pane: 'p1', cwd: here.cwd }],
-    focused: () => ({ pane: 'p1' }), terminals: () => terms, theme: () => THEME, window: () => ({ platform: 'linux' }),
+    focused: () => ({ pane: 'p1' }), terminals: () => terms, theme: () => THEME, window: () => ({ platform: 'linux', visible: here.visible }),
     run: (cmd, a) => calls.run.push([cmd, fromMod(a)]),
     exec: async (cmd, a, opts = {}) => {
       calls.exec.push([cmd, fromMod(a), { cwd: opts.cwd, on: opts.on ?? null }]);
@@ -761,13 +762,16 @@ async function waitingPane(reply, { cwd = '/srv/cell/projects/sample-site', term
   }, recordingUi());
   const v = new ns.default();
   let pending = [];
-  const cx = { spawn: (fn) => pending.push(fn(cx)), settle: () => Promise.all(pending), notify: () => {}, timer: { every() {}, after() {} }, stop_propagation() {},
+  const timers = [];
+  const cx = { spawn: (fn) => pending.push(fn(cx)), settle: () => Promise.all(pending), notify: () => {}, timer: { every: (ms, fn) => timers.push([ms, fn]), after() {} }, stop_propagation() {},
     focus_handle: () => ({ focus() { calls.focus++; here.focused = true; }, is_focused: () => here.focused }) };
   v.init({}, cx);
   // The nextCommand loop, spawned last in init, never ends (no command comes): wait only for the read.
   pending.pop();
   await Promise.all(pending);
-  return { v, calls, cx, ns, here, draw: () => v.render(cx) };
+  // One turn of the clock: every timer fires once, then what it spawned runs to its end.
+  const tick = async () => { for (const [, fn] of timers) fn(cx); await Promise.all(pending); };
+  return { v, calls, cx, ns, here, timers, tick, draw: () => v.render(cx) };
 }
 const json = (o) => ({ code: 0, stdout: JSON.stringify(o), stderr: '' });
 
@@ -2729,6 +2733,43 @@ const LATER_WAITING = {
 };
 const rowIds = (tree) => walk(tree).map((n) => last(n, 'id')).filter((id) => /^waiting-row-|^waiting-later-heading$|^waiting-none-calling$/.test(id ?? ''));
 
+await check('waiting: ウィンドウが見えない間は、時計が進んでも andon waiting list を打たず、見えたら 1 回読み直す。inbox は見えない間も読む（ADR-0081 決めたこと 15）', async () => {
+  const { calls, here, timers, tick, draw, cx } = await waitingPane(json(SAMPLE_WAITING));
+  const reads = () => calls.exec.filter(([c, a]) => c === 'andon' && a[1] === 'list').length;
+  assert.deepEqual(timers.map(([ms]) => ms), [10000], 'タイマーが 1 本の 10 秒でない');
+  assert.equal(reads(), 1, '開いたときに 1 回読まない');
+  // Shown: the clock reads (the checks below can fail).
+  await tick();
+  assert.equal(reads(), 2, '見えている間に時計が進んでも読まない');
+  // Hidden: the clock moves, the screen may be drawn, and nothing is read.
+  here.visible = false;
+  for (let i = 0; i < 5; i++) await tick();
+  draw(); await cx.settle();
+  assert.equal(reads(), 2, `見えない間に ${reads() - 2} 回読んだ`);
+  // Shown again: the first draw reads once, the next draw doesn't.
+  here.visible = true;
+  draw(); await cx.settle();
+  assert.equal(reads(), 3, '見えたときに読み直さない');
+  draw(); await cx.settle();
+  assert.equal(reads(), 3, '見えたあとの描き直しでまた読んだ');
+  // Shown again without a draw: the next tick reads, once.
+  here.visible = false;
+  await tick();
+  here.visible = true;
+  await tick();
+  assert.equal(reads(), 4, '見えたあとの時計で 1 回読まない');
+  draw(); await cx.settle();
+  assert.equal(reads(), 4, '時計で読み直したあとの描き直しでまた読んだ');
+  // An App without window().visible reads as before.
+  here.visible = undefined;
+  await tick();
+  assert.equal(reads(), 5, 'visible の無い App で時計が読まない');
+  // inbox keeps reading while hidden: the Stream Deck keys read the lamp it puts back every 30 s (ADR-0045 decisions 2 and 5).
+  const hides = /window\(\)\?\.visible/;
+  assert.match(await readFile(`${HOST}/waiting/main.js`, 'utf8'), hides, '見えるかを読む形が waiting に無い（下の行が何も見ない）');
+  assert.doesNotMatch(await readFile(`${HOST}/inbox/main.js`, 'utf8'), hides, 'inbox が見えない間の読みを止める');
+});
+
 await check('waiting: call が偽の行を Later の見出しの下に描き、開くと理由と日付が出て、選択肢のある判断は同じに答えられる。call の無い出力では見出しを出さない（ADR-0062 受け入れ条件 15）', async () => {
   const { draw, cx, calls } = await waitingPane(json(LATER_WAITING));
   let tree = draw();
@@ -2756,6 +2797,71 @@ await check('waiting: call が偽の行を Later の見出しの下に描き、�
   // Without call: no heading, every row as before, in the output's order.
   const old = (await waitingPane(json({ ...LATER_WAITING, items: LATER_WAITING.items.map(({ call, later, later_until, ...i }) => i) }))).draw();
   assert.deepEqual(rowIds(old), ['waiting-row-S-0021', 'waiting-row-S-0031', 'waiting-row-S-0030-1', 'waiting-row-S-0032'], 'call の無い出力に見出しを出した');
+});
+
+await check('kanban-board: ウィンドウが見えない間は、時計が進んでも kanban を読まず、見えたら 1 回読み直す（ADR-0081 決めたこと 15）', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'kanban-hidden-'));
+  try {
+    const root = `${tmp}/projects/sample-site`;
+    await mkdir(`${root}/kanban/issues/S-0001`, { recursive: true });
+    await writeFile(`${root}/kanban/config.yaml`, 'version: 3\n');
+    await writeFile(`${root}/kanban/issues/S-0001/issue.yaml`, 'title: One\nstatus: todo\n');
+    const here = { visible: undefined };
+    let reads = 0, listIssues = null;
+    const ns = await load(`${HOST}/kanban-board`, {
+      window: () => ({ platform: 'linux', visible: here.visible }), theme: () => THEME, focused: () => null, panes: () => [],
+      spaces: () => [{ active: true, folder: root }], agents: () => [], terminals: () => [], props: () => ({}),
+      watchFolder: async () => { throw new Error('no watching here'); },
+      readTextFile: async () => { throw new Error('read without the fixed script'); },
+      exec: async (cmd, a, opts = {}) => {
+        if (cmd === 'andon') return { code: 2, stdout: '', stderr: 'andon: unknown command' };
+        if (cmd === 'git') return { code: 128, stdout: '', stderr: 'not a git repository' };
+        // One read of the ledger runs the fixed script that prints every issue.yaml.
+        if (cmd === 'sh' && a[1] === listIssues && a[3] === root) reads++;
+        const r = spawnSync(cmd, a, { cwd: opts.cwd, encoding: 'utf8' });
+        return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+      },
+    }, recordingUi());
+    listIssues = ns.LIST_ISSUES;
+    assert.ok(listIssues, '課題を読む固定の台本が無い');
+    const pending = [], timers = [];
+    const cx = { focus_handle: () => ({ focus() {}, is_focused: () => false }), notify() {}, stop_propagation() {},
+      timer: { every: (ms, fn) => timers.push([ms, fn]), after: (ms, fn) => { setTimeout(fn, ms); } }, spawn: (fn) => { pending.push(fn(cx)); } };
+    const settle = async () => { for (let i = 0; i < pending.length; i++) await pending[i]; };
+    const b = new ns.default();
+    b.init({}, cx);
+    const poll = timers.find(([ms]) => ms === 10000)?.[1];
+    assert.ok(poll, `10 秒のタイマーが無い: ${timers.map(([ms]) => ms)}`);
+    const tick = async () => { for (const [, fn] of timers) fn(cx); await settle(); };
+    const draw = async () => { b.render(cx); await settle(); };
+    await draw();
+    assert.equal(reads, 1, '開いたときに 1 回読まない');
+    assert.ok(b.data?.tasks?.some((t) => t.id === 'S-0001'), '課題を読めていない');
+    // Shown: the clock reads (the checks below can fail).
+    await tick();
+    assert.equal(reads, 2, '見えている間に時計が進んでも読まない');
+    // Hidden: the clock moves, the board may be drawn, and nothing is read.
+    here.visible = false;
+    for (let i = 0; i < 5; i++) await tick();
+    await draw();
+    assert.equal(reads, 2, `見えない間に ${reads - 2} 回読んだ`);
+    // Shown again: the first draw reads once, the next draw doesn't.
+    here.visible = true;
+    await draw();
+    assert.equal(reads, 3, '見えたときに読み直さない');
+    await draw();
+    assert.equal(reads, 3, '見えたあとの描き直しでまた読んだ');
+    // Shown again without a draw: the next tick reads, once.
+    here.visible = false;
+    await tick();
+    here.visible = true;
+    await tick();
+    assert.equal(reads, 4, '見えたあとの時計で 1 回読まない');
+    await draw();
+    assert.equal(reads, 4, '時計で読み直したあとの描き直しでまた読んだ');
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
 });
 
 await check('kanban-board: Flow は call が偽の行だけの課題を琥珀にせず「Later」の印にし、呼んでいる課題は琥珀のまま先に並べる。call の無い行は呼んでいると読む（ADR-0062 受け入れ条件 15）', async () => {

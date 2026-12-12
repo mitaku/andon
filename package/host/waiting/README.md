@@ -17,7 +17,7 @@ The list is not counted here. The mod runs `andon waiting list --json` in the ce
 
 It is not called "Needs you": the inbox's Needs you is terminal states, and a question on the ledger is not a state. Merges stay on GitHub: this pane opens the pull request and never merges.
 
-It runs the command again every 10 s, and when the focused folder or machine changes (one run took about 0.1 s on a ledger of 500 issues).
+It runs the command again every 10 s, and when the focused folder or machine changes (one run took about 0.1 s on a ledger of 500 issues). While the App's window is hidden it doesn't run it; it runs it once when the window shows again.
 
 ## Place it
 
