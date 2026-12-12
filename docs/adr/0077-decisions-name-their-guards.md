@@ -13,11 +13,11 @@
 | 3 | 索引に 5 列目「守るもの」を足し、値は 検査・まだ無い・文・記録 の 4 つにする | `tests/adr-index.sh` | 検査 | 生きている |
 | 4 | 決定と検査のつながりは、検査が決定を番号で指す今の書き方で持ち、索引には検査のパスを書かない | `tests/adr-index.sh` | 検査 | 生きている |
 | 5 | 守るものと「今」と、検査が指す決定が食い違うと、検査が落ちる | `tests/adr-index.sh` | 検査 | 生きている |
-| 6 | 実装の課題は、実装が済んだ決定の索引の行を直したことを、受け入れ条件の証拠で出す | この ADR | 文 | まだ実装していない |
+| 6 | 実装の課題は、実装が済んだ決定の索引の行を直したことを、受け入れ条件の証拠で出す | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` §1.8・`package/skills/chief-of-staff/playbooks/cut.md`・`package/skills/worker/SKILL.md`・`AGENTS.md` | 検査 | 生きている |
 | 7 | 覆す相手は、決めたことの項の下に決まった形の行で書き、相手の索引の行と照らす | `tests/adr-index.sh` | 検査 | 生きている |
 | 8 | 索引を読む口を 3 つ足す（残っている行・決定を引く・守るものの数） | `tests/adr-index.sh` | 検査 | 生きている |
 | 9 | 検査は `tests/adr-index.sh` を広げる。索引を YAML の正本にせず、既製の追跡の道具も入れない | この ADR | 記録 | 生きている |
-| 10 | 決まりは、Chief Engineer の skill と担当の skill と Chief of Staff の手引きと `AGENTS.md` に書く | この ADR | 文 | まだ実装していない |
+| 10 | 決まりは、Chief Engineer の skill と担当の skill と Chief of Staff の手引きと `AGENTS.md` に書く | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` §1.8・`package/skills/worker/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md`・`AGENTS.md` | 検査 | 生きている |
 | 11 | 今ある決定への当て直しは、見本、7 つの束、全部に求める切り替えの順に進め、本文は書き換えない | この ADR | まだ無い | まだ実装していない |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
