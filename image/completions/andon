@@ -17,7 +17,7 @@ _andon() {
     digest) COMPREPLY=($(compgen -W "auth collect build send check" -- "$cur")) ;;
     tray) COMPREPLY=($(compgen -W "auth status deploy serve" -- "$cur")) ;;
     cell) COMPREPLY=($(compgen -W "init" -- "$cur")) ;;
-    issue) COMPREPLY=($(compgen -W "create start resume finish hold unhold impact gate show trace report review-request candidates ask record submit restack merge settle board history session stop-check" -- "$cur")) ;;
+    issue) COMPREPLY=($(compgen -W "create start resume finish hold unhold impact gate show trace report review-request candidates ask record checks submit restack merge settle board history session stop-check" -- "$cur")) ;;
     news) COMPREPLY=($(compgen -W "ack" -- "$cur")) ;;
     file) COMPREPLY=($(compgen -W "publish" -- "$cur")) ;;
     task) COMPREPLY=($(compgen -W "create call close" -- "$cur")) ;;
