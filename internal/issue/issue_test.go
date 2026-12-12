@@ -1763,3 +1763,134 @@ func TestShowRuleReviewer(t *testing.T) {
 		t.Fatalf("reviewer のある課題: rc=%d err=%q", rc, errs)
 	}
 }
+
+// review が off で PR をまだ出していない課題の報告は、手元の差分（commit 済みの HEAD まで）で gate がレビューを求めるかの
+// 見込みを1行出す。根拠の出来事は、review が off の課題で差分がレベル B・C になり、担当が PR を出してから review-request に
+// 断られて初めて反論の段が要ると知ったこと（PR の前に知る出力が無かった）。
+func TestReportTellsLocalReviewNeed(t *testing.T) {
+	const need, noNeed = "gate はレビューを求める見込み。PR を出す前に反論の段", "gate はレビューを求めない見込み"
+	cases := []struct {
+		name      string
+		review    string
+		file      string // HEAD に commit するファイル（空なら commit しない）
+		dirty     string // commit せずに置くファイル
+		pr        bool
+		stacked   bool // 積んだ課題（stacked_base を分かれ目にする）
+		noOrigin  bool
+		onDefault bool // 自分の commit が既定の branch に入っている
+		deliv     string
+		data      string // --data（報告で上げる分）
+		want      string
+		wantErr   string
+	}{
+		{name: "off でレベル B の Go", review: "off", file: "internal/x.go", want: need},
+		{name: "off でレベル C の skill", review: "off", file: "package/skills/worker/SKILL.md", want: need},
+		{name: "off でレベル A の docs", review: "off", file: "docs/a.md", want: noNeed},
+		{name: "off で docs でも risk.one_way なら上げる", review: "off", file: "docs/a.md", data: `{"risk": {"one_way": true, "impact": ["本番のデータ"]}}`, want: need},
+		{name: "off で docs でも受け入れ条件の manual なら上げる", review: "off", file: "docs/a.md", data: `{"acceptance": [{"id": "1", "result": "manual", "evidence": "オーナーが画面で見る"}]}`, want: need},
+		{name: "off で commit していない Go は数えない", review: "off", file: "docs/a.md", dirty: "internal/y.go", want: noNeed},
+		{name: "積んだ課題は分かれ目から数える", review: "off", file: "docs/a.md", stacked: true, want: noNeed},
+		{name: "off でも PR を出したあとは出さない", review: "off", file: "internal/x.go", pr: true},
+		{name: "on は出さない", review: "on", file: "internal/x.go"},
+		{name: "候補の一覧の課題は出さない", review: "off", file: "internal/x.go", deliv: "candidates"},
+		{name: "自分の commit が無い課題は出さない", review: "off", file: "internal/x.go", onDefault: true},
+		{name: "origin/HEAD が無ければ理由を出して報告は書く", review: "off", file: "internal/x.go", noOrigin: true, wantErr: "手元の差分のレベルを見込めない"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			git := func(args ...string) string {
+				cmd := exec.Command("git", append([]string{"-C", f.wt}, args...)...)
+				cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+					"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatalf("git %v: %v", args, err)
+				}
+				return strings.TrimSpace(string(out))
+			}
+			put := func(rel string) {
+				p := filepath.Join(f.wt, rel)
+				os.MkdirAll(filepath.Dir(p), 0o755)
+				if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// main の先（origin/HEAD）に Go を置き、分かれ目より前の変更は数えないことも見る
+			put("internal/base.go")
+			git("add", "-A")
+			git("commit", "-q", "-m", "base")
+			if !c.noOrigin {
+				git("update-ref", "refs/remotes/origin/main", "HEAD")
+				git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+			}
+			if c.stacked {
+				// 前の課題の Go の commit の上に積む。分かれ目（stacked_base）より前の Go は数えない
+				put("internal/prev.go")
+				git("add", "-A")
+				git("commit", "-q", "-m", "prev")
+				f.task["stacked_on"] = "T-0009"
+				f.task["stacked_base"] = git("rev-parse", "HEAD")
+			}
+			put(c.file)
+			git("add", "-A")
+			git("commit", "-q", "-m", "mine")
+			if c.onDefault {
+				git("update-ref", "refs/remotes/origin/main", "HEAD")
+			}
+			if c.dirty != "" {
+				put(c.dirty)
+			}
+			f.task["repo"] = "github.com/example/app"
+			f.task["review"] = c.review
+			if c.deliv != "" {
+				f.task["deliverable"] = c.deliv
+			}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task}))
+			log := ""
+			if c.stacked {
+				log = ledgertest.Log(t, js(map[string]any{"at": "2026-11-20T00:00:00Z", "by": f.by, "id": "T-0001", "change": map[string]any{"stacked_on": "T-0009", "stacked_base": f.task["stacked_base"]}}))
+			}
+			f.write("kanban/log.jsonl", log)
+			args := []string{"report", "T-0001"}
+			if c.data != "" {
+				args = append(args, "--data", c.data)
+			}
+			if c.pr {
+				args = append(args, "--pr", "https://github.com/example/app/pull/7")
+			}
+			var out, errb bytes.Buffer
+			rc := Main(args, strings.NewReader("## Report\n"), &out, &errb)
+			if rc != 0 {
+				t.Fatalf("報告を書けない: rc=%d err=%q", rc, errb.String())
+			}
+			if _, err := os.Stat(filepath.Join(f.root, "reported-T-0001")); err != nil {
+				t.Fatalf("報告を kanban に書いていない: %v", err)
+			}
+			got := out.String() + errb.String()
+			for _, w := range []string{need, noNeed} {
+				if w != c.want && strings.Contains(got, w) {
+					t.Fatalf("出すべきでない見込み %q を出した: %q", w, got)
+				}
+			}
+			switch {
+			case c.want != "":
+				if !strings.Contains(out.String(), c.want) {
+					t.Fatalf("見込み %q が出ない: out=%q err=%q", c.want, out.String(), errb.String())
+				}
+				if c.want == need && !strings.Contains(out.String(), "レベル ") {
+					t.Fatalf("見込みの行にレベルが無い: %q", out.String())
+				}
+			case c.wantErr != "":
+				if !strings.Contains(errb.String(), c.wantErr) {
+					t.Fatalf("理由 %q が出ない: err=%q", c.wantErr, errb.String())
+				}
+			default:
+				if strings.Contains(got, "手元の差分") {
+					t.Fatalf("見込みを出した: %q", got)
+				}
+			}
+		})
+	}
+}

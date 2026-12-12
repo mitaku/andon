@@ -692,7 +692,33 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 			return fail("PR の branch（%s）が課題の branch（%s）と違う。この課題の PR でないので pr に書かない（PR を出さない課題なら --pr を付けない）: %s", got, branch, r.PR)
 		}
 	}
-	return c.write(r, md, stdout, stderr)
+	if err := c.write(r, md, stdout, stderr); err != nil {
+		return err
+	}
+	c.tellLocalNeed(r, head, stdout, stderr)
+	return nil
+}
+
+// tellLocalNeed は、review が off で PR をまだ出していない課題の報告のあとに、手元の差分（commit 済みの HEAD まで）で gate が
+// レビューを求めるかの見込みを1行出す（worker skill §4）。review が off の課題で差分がレベル B・C になり、担当が PR を出してから
+// review-request に断られて初めて反論の段が要ると知り、段を PR のあとに通すことが繰り返していた。PR を出したあとは
+// review-request が PR の差分で決めるので出さない。PR を出さない課題（候補の一覧・自分の commit が既定の branch に入っている課題）と
+// repo の無い課題も出さない。
+// 見込めなくても報告は書けているので断らず、理由を stderr に1行出す。
+func (c *ctx) tellLocalNeed(r *contract.Report, head string, stdout, stderr io.Writer) {
+	s := c.settings()
+	if s.Review != "off" || r.PR != "" || head == "" || !c.hasRepo() || s.Deliverable == "candidates" || c.onDefaultBranch(head) {
+		return
+	}
+	need, cl, err := gate.NeedsReviewLocal(c.l, c.l.Log(), c.issue, s.Review, r, head)
+	switch {
+	case err != nil:
+		fmt.Fprintf(stderr, "andon issue: 手元の差分のレベルを見込めない（PR を出したら andon issue review-request で確かめる）: %v\n", err)
+	case need:
+		fmt.Fprintf(stdout, "review は off だが、手元の差分（commit 済みの HEAD まで）は%sなので、gate はレビューを求める見込み。PR を出す前に反論の段（worker skill §4）を通し、## Report に「反論:」の行を書く\n", gate.TierLine(cl))
+	default:
+		fmt.Fprintf(stdout, "review は off で、手元の差分（commit 済みの HEAD まで）は%s。gate はレビューを求めない見込み（PR を出したら andon issue review-request で確かめる）\n", gate.TierLine(cl))
+	}
 }
 
 // lockReport は、同じ課題の report と review-request が前の report.json を読んでから書くまでを1つずつにする lock を取る。

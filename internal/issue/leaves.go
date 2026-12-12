@@ -20,7 +20,8 @@ const (
 		"report.json を書き（commit は HEAD）、stdin の Markdown で kanban に報告する。\n" +
 		"--data は report.json の任意のキー（pr・estimate・plan・waived・acceptance・risk・next・observation・remember・agents_md・gaps）の JSON object。\n" +
 		"--pr を省くと前の report.json の pr を、--data に無いキーはどれも前の report.json から引き継ぐ（引き継いだキーを1行で出す。配列は空の配列で取り下げる）。\n" +
-		"review_request は、HEAD が前の report.json の commit と同じ間だけ引き継ぐ（HEAD が進めば消える。頼み直しは review-request）。\n"
+		"review_request は、HEAD が前の report.json の commit と同じ間だけ引き継ぐ（HEAD が進めば消える。頼み直しは review-request）。\n" +
+		"review: off で pr がまだ無い課題は、手元の差分（commit 済みの HEAD まで）で gate がレビューを求めるかの見込みを1行出す（worker skill §4）。\n"
 	ReviewRequestUsage = "usage: andon issue review-request <id> [< report.md]\n" +
 		"report.json に review_request を足して報告する（レビューを頼む。回数・前回の commit は command が数える）。\n" +
 		"stdin を省くと前の報告の本文にレビュー依頼の行を足す。渡せば置き換える。\n" +
