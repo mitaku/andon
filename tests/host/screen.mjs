@@ -172,18 +172,61 @@ await check('context-header: Andon の担当・レビュアー・Chief Engineer 
   const facts = (pane) => { current = pane; const h = new Header(); return h.facts(); };
   let f = facts('p1');
   assert.equal(f.name, 'A-0002 Fix login');
-  assert.deepEqual(fromMod(f.where), ['This computer']);
+  assert.equal(f.project, 'sample-site');
   f = facts('p2');
   assert.equal(f.name, 'A-0003 Review of A-0002', 'レビュアーは担当の tab の名前で呼ばない');
-  assert.deepEqual(fromMod(f.where), ['This computer', 'A-0002 Fix login']);
   f = facts('p3');
   assert.equal(f.name, 'CE A-0001 Billing design');
-  assert.deepEqual(fromMod(f.where), ['This computer', 'sample-site']);
   f = facts('p4');
   assert.equal(f.name, 'CoS', 'Chief of Staff は andon mod が付けた tab の名前');
-  assert.deepEqual(fromMod(f.where), ['This computer', 'sample-site']);
+  assert.equal(f.project, '', 'Chief of Staff の Space はプロジェクトの名前なので、2行目で繰り返さない');
   f = facts('p5');
   assert.ok(!String(f.name).includes('A-0009'), `ラベル task= から名付けた: ${f.name}`);
+});
+
+// Herdr App 0.1.19 shows the folder and branch in its own pane header, and machines, Spaces and tabs
+// elsewhere; line 2 keeps only what the App doesn't show: the blocked agent's message, else the
+// Andon project of an issue's terminal (a role's Space is already named after the project).
+await check('context-header: 2行目は App が出さないものだけ（blocked の問い、無ければ担当・レビュアーの Andon のプロジェクト）。場所・タブ・ブランチ・フォルダを見出しのどこにも出さない', async () => {
+  let paneList = [], termList = [], spaceList = [], current = null;
+  const ui = recordingUi();
+  const { default: Header } = await load(`${HOST}/context-header`, {
+    panes: () => paneList, terminals: () => termList, spaces: () => spaceList, props: () => ({ pane: current }),
+    run: () => {}, theme: () => ({}), home: () => '/home/sample', hc: async () => ({ code: 0 }), notify: () => {},
+  }, ui);
+  const program = { name: 'Claude Code', key: 'claude' };
+  spaceList = [
+    { id: 's1', name: 'Space One', machine: 'box', tabs: [{ id: 'tb1', name: 'Tab One', named: false }, { id: 'tb2', name: 'Tab Two', named: false }] },
+  ];
+  const at = (pane, terminal, tab, extra, term) => {
+    paneList.push({ pane, terminal, tab, status: 'idle', title: '✳ something', program, cwd: '/home/sample/work/repo', branch: 'feature-x', ...extra });
+    termList.push({ address: terminal, state: 'live', ...term });
+  };
+  at('p1', 'box/t1', 'tb1', {}, { labels: { project: 'sample-site', issue: 'A-0002', title: 'Fix login' } });
+  at('p2', 'box/t2', 'tb1', { status: 'blocked' }, { labels: { project: 'sample-site', issue: 'A-0003', title: 'Ask' }, report: { kind: 'question', msg: 'Which  way?' } });
+  at('p3', 'box/t3', 'tb2', { title: 'zsh', status: null, program: { name: 'zsh', key: 'zsh' } }, { labels: {} });
+  at('p4', 'box/t4', 'tb2', {}, { labels: { project: 'sample-site', role: 'chief-of-staff' } });
+  at('p5', 'box/t5', 'tb2', {}, { labels: { project: 'sample-site', role: 'chief-engineer', issue: 'A-0001', title: 'Billing design' } });
+  at('p6', 'box/t6', 'tb2', {}, { labels: { project: 'sample-site' } });
+  const draw = (pane) => { current = pane; return new Header().render({}); };
+  const strings = (n) => walk(n).flatMap((x) => args(x, 'child').map((a) => a[0])).filter((c) => typeof c === 'string');
+  // Every string handed to any element (text, tooltip, ...), but not ids.
+  const handed = (n) => walk(n).flatMap((x) => x.calls.filter(([k]) => k !== 'id').flatMap(([, a]) => a)).filter((c) => typeof c === 'string');
+  const banned = ['box', 'Space One', 'Tab One', 'Tab Two', 'feature-x', 'repo', '/home/sample', '~', 'This computer'];
+  for (const [pane, header, second] of [
+    ['p1', ['A-0002 Fix login', 'sample-site'], 'sample-site'],
+    ['p2', ['A-0003 Ask', 'Question', 'Which way?'], 'Which way?'],
+    ['p3', ['zsh', ''], ''],
+    ['p4', ['something', ''], ''],
+    ['p5', ['CE A-0001 Billing design', ''], ''],
+    ['p6', ['something', ''], ''],
+  ]) {
+    const tree = draw(pane);
+    assert.deepEqual(fromMod(strings(tree)), header, `${pane} の見出しの文`);
+    assert.equal(strings(tree.kids.at(-1)).join(''), second, `${pane} の2行目`);
+    const all = handed(tree);
+    for (const b of banned) assert.ok(!all.some((s) => s.includes(b)), `${pane} の見出しに ${b} が渡る: ${JSON.stringify(all)}`);
+  }
 });
 
 await check('kanban-board: version のある kanban/ だけを kanban とみなし、symlink・大きすぎるファイル・alias の入れ子を読む前に拒む（固定 script を本物の sh で）', async () => {
@@ -497,6 +540,9 @@ await check('レイアウト andon: brand の block は andon mod（props brand�
   assert.ok(!('theme' in layout) && !('colors' in layout), '根に theme か colors がある');
   assert.deepEqual(find('andon-names')?.content, { mod: 'andon' });
   assert.deepEqual(find('sidebar-footer')?.content, { mod: 'workspace-chrome', props: { footer: true } });
+  // Herdr App 0.1.19's look has no status row; the andon layout doesn't keep one either.
+  assert.ok(!blocks.some((b) => b.content?.mod === 'workspace-status'), 'workspace-status の行が残っている');
+  assert.ok(!blocks.some((b) => b.id === 'status'), 'id status の block が残っている');
   const picture = await readFile(`${HOST}/layouts/andon.svg`, 'utf8');
   for (const word of ['Needs you', 'Projects', 'Andon']) assert.ok(picture.includes(`>${word}`), `見本の絵に ${word} が無い`);
   for (const word of ['Focus', 'Done', 'Working', 'Settled']) assert.ok(!picture.includes(`>${word}`), `見本の絵に古い ${word} が残る`);

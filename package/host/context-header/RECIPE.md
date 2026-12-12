@@ -1,13 +1,13 @@
 # Context header
 
-A two-line pane header: what this terminal's work is, where it lives, and what it waits for.
+A two-line pane header: what this terminal's work is, which Andon project it belongs to, and what it waits for.
 
 ## What you see
 
 On the theme's `background`, 1px `border` under it, 10px side padding, 46px high (set by the layout):
 
 - Line 1 (20px, 12.5px text): the program icon (14px, `dim` when tinted), the name (`foreground`, medium, truncating), then on the right in 11px `dim`: `n sub-agent(s)`, the time in the current state (`<1m`, `5m`, `2h`, `3d`), and the status mark.
-- Line 2 (16px, 11.5px, `dim`): `This computer` or the machine name · space · named tab · branch (not main/master) · folder (`~` for home). While blocked with a message: the message in `blocked`, cut to 120 characters.
+- Line 2 (16px, 11.5px, `dim`): only what Herdr App doesn't show. While blocked with a message: the message in `blocked`, cut to 120 characters. Else, for a terminal with an `issue` label and no `role` (an Andon worker or reviewer, whose Space is `<id> <title>`), its `project` label; else empty. No machine, space, tab, branch or folder: since 0.1.19 the App's pane header shows the folder and branch, and its tabs and Spaces the rest.
 
 ## How it behaves
 
@@ -20,7 +20,7 @@ On the theme's `background`, 1px `border` under it, 10px side padding, 46px high
 ## Built from
 
 - `mod.json`: `{ "place": "none", "title": "Context header" }`. Used as a tab block's `pane.header` mod; the app gives `props()` = `{ pane, terminal }`.
-- `herdr`: `panes()` (title, cwd, branch, status, program, zoomed), `terminals()` (report, labels, status_ms, parent), `spaces()` (space and tab names, machine, `changed_at`), `run`, `theme()`, `home()`.
+- `herdr`: `panes()` (title, status, program, zoomed), `terminals()` (report, labels, status_ms, parent), `spaces()` (tab names, machine, `changed_at`), `run`, `theme()`.
 - `name.js`: the display name rule, the same as inbox's (each mod keeps its own copy).
 
 ## Watch out
@@ -32,4 +32,4 @@ On the theme's `background`, 1px `border` under it, 10px side padding, 46px high
 ## Done when
 
 - `herdr-app check` passes.
-- A blocked agent's header shows its kind and time; a remote agent's shows its machine; hovering shows the four buttons and they act on that pane.
+- A blocked agent's header shows its kind, time and message; an Andon terminal's line 2 shows its project and no folder or branch; hovering shows the four buttons and they act on that pane.
