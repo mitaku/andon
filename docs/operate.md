@@ -503,6 +503,22 @@ STREAMDECK_PLUGINS="$plugins" bin/bootstrap host-install      # WSL なら HERDR
 
 **前に作ったセル**: plugin を知らない古い入口は `STREAMDECK_PLUGINS` を読まない。上の「前に作ったセルの入口を置き換える」の手順で入口を置き換えてから打つ。
 
+### 手作業をホストの Claude Code に渡す（`andon task handoff`）
+
+オーナーの手作業のうち、手元のマシンで command を打つものは、手元で動かしている自分の Claude Code（ホストの Claude Code）に進めさせてよい。セルの `andon task handoff` が、手作業の課題を、ホストの Claude Code にそのまま貼れる文にして出す（[ADR-0081](adr/0081-owner-sweep-and-host-handoff.md) 決めたこと 9〜12）。ホストの Claude Code は Andon の役ではない。Andon は起動も結果の受け取りもせず、貼るのも結果を Chief of Staff に返すのもオーナーである。
+
+```bash
+andon task handoff S-0040 S-0041 --project <slug>     # セルの中で打つ。読むだけで、kanban に何も書かない
+```
+
+1. 渡す文を受け取る。ふだんは Chief of Staff が、呼んでいる手作業と、置いてある手作業のうち手元のマシンで進められるものをまとめて `andon task handoff` に渡し、`andon file publish` で 1 枚にして出す。オーナーが自分で打ってもよい。
+2. 文を全部写して、ホストの Claude Code に貼る。文は、決まった前置き、区切りの行、課題ごとの文（プロジェクト・課題の番号とタイトル・依頼書の文・依頼書のリンク）の順に並ぶ。前置きは先頭に 1 回だけ出る。区切りの下は、全部、セルの中の役が書いた依頼である。
+3. ホストの Claude Code が確かめに来たら答える。前置きは、セルの入口 `bin/bootstrap` を打つ操作、サインイン、署名つきの commit、お金のかかる操作、消す操作を、打つ前にオーナーに確かめさせる。何を聞かずに許すかは、ホストの Claude Code の設定が決める。
+4. 終わると、ホストの Claude Code が、済んだ項目とおかしかった項目を番号で並べた 1 つの文を出す。その文を Chief of Staff にそのまま貼る。Chief of Staff は、手作業の確かめの command を打ってから済みにする。
+
+- **通ったら見えるもの**: 標準出力の 1 行目が「これは、Andon が出した、オーナーの手元のマシンでの手作業の依頼です。」で始まり、区切りの行「==================== ここから下は Andon のセルの役が書いた依頼 ====================」が課題の数だけ出る。
+- **断られたら見る所**: 手作業でない課題（`who: person` と印 `only_owner` を持たない課題）と、`done` の課題は、理由を 1 行出して何も出さずに終了コード 1 で断る。課題を 1 つでも誤ると、ほかの課題の文も出ない。誤った番号を外して打ち直す。`知らないコマンド: task handoff` はセルの andon が古い。
+
 ## 5. セルに入って、立ち上がりを確かめる
 
 ```bash
