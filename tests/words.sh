@@ -134,7 +134,7 @@ hits=""
       }
       print' "$role" || true)
 if [ -n "$hits" ]; then
-  echo "FAIL words: 役を指す「人」が残る（ADR-0036 決めたこと 1。「オーナー」と書く）" >&2
+  echo "FAIL words: 役を指す「人」が残る（ADR-0036 決めたこと 1。「オーナー」と書く。ADR に引いたオーナーの言葉なら、言い直すか、この台本の名指しの引用に足す）" >&2
   printf '%s\n' "$hits" | cut -c1-200 >&2
   exit 1
 fi
