@@ -203,6 +203,13 @@ func TestCompileRefusesWhatItDoesNotRead(t *testing.T) {
 			t.Errorf("%s: 断らない・誤りの文が違う: %v", c.name, err)
 		}
 	}
+	// よく書かれる知らないキーワードは、代わりの書き方を誤りの文で名指す
+	for kw, want := range map[string]string{"maximum": "command で確かめる", "uniqueItems": "Go の Parse で見る"} {
+		_, err := Compile("x", []byte(`{"properties": {"a": {"`+kw+`": 1}}}`))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: 代わりの書き方「%s」を名指さない: %v", kw, want, err)
+		}
+	}
 	for _, ok := range []string{
 		`{"type": "array", "uniqueKeys": ["id"], "items": {"$ref": "#/$defs/x"}, "$defs": {"x": {"type": "object"}}}`,
 		`{"allOf": [{"properties": {"a": {"uniqueKeys": ["id"]}}}]}`,

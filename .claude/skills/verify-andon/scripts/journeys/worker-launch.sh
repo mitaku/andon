@@ -22,7 +22,7 @@ while IFS= read -r row; do
     echo "  | $addr: command がラベル session を読まない形なので数えない"; continue
   fi
   ncos=$((ncos + 1))
-  if ! [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+  if ! [[ "$sid" =~ ^[0123456789a-f]{8}-[0123456789a-f]{4}-[0123456789a-f]{4}-[0123456789a-f]{4}-[0123456789a-f]{12}$ ]]; then
     fail "wl-cos-session: $addr の起動の session が UUID の形でない: ${sid:-null}"; continue
   fi
   # hc get の終了コード 3 は not_found（片付いた端末）。ほかの失敗と JSON でない答えは読めていないので、片付いたと数えない

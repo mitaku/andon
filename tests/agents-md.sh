@@ -100,7 +100,7 @@ for i, ln in enumerate(lines[1:], start=2):
     for w in named(guard):
         p = w.rstrip("/")
         if p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)):
-            fail(i, f"守らせるものが名指したファイルが repo に無い: {w}")
+            fail(i, f"守らせるものが名指したファイルが repo に無い: {w}（repo の外の置き場は「決まり」の列に書く）")
 
 if rows == 0:
     fail(1, "「| 決まり | 守らせるもの |」の表の行が 1 つも無い")
@@ -149,7 +149,7 @@ expect fail '表の外に箇条書きを足した写しで落ちる' '表の外�
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 |  |/" "$tmp/r/AGENTS.md"
 expect fail '守らせるものを空にした写しで落ちる' '守らせるものが空'
 setup; sed -i '0,/| `tests\/public.sh`。/s//| `tests\/no-such-check.sh`。/' "$tmp/r/AGENTS.md"
-expect fail '在りえない検査を名指した写しで落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh'
+expect fail '在りえない検査を名指した写しで落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh（repo の外の置き場は「決まり」の列に書く）'
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 | 無し |/" "$tmp/r/AGENTS.md"
 expect fail '「無し」の理由を消した写しで落ちる' '「無し。」に続く理由が無い'
 # ADR-0080 決めたこと 10 で外した行を戻した写し（mod の画面の振る舞いを変えたら地図に手順を足させる行）

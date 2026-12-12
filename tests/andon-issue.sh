@@ -621,7 +621,7 @@ tw() { "$andon" waiting list --json; }
 # 11: 束でない手作業は who: person・only_owner・決めたこと 12 の型の依頼書で、waiting の手作業の行に出る
 out=$(as t5 "$andon" task create '実機で表示を確かめる' --only-owner '実機はオーナーの手元にだけある' --now --from 'PR 210（表示の直し）' \
     --key 'pr-210' --steps 'operate.md の「表示を確かめる」' --check '無し' --due '今週')
-[[ "$out" =~ ^T-[0-9]+$ ]] || die "task create: 出力が課題の id でない: $out"
+[[ "$out" =~ ^T-[0123456789]+$ ]] || die "task create: 出力が課題の id でない: $out"
 tk=$out; task_ids+=("$tk")
 kanban show "$tk" --json | jq -e '.issue | .who == "person" and .only_owner == "実機はオーナーの手元にだけある" and .title == "実機で表示を確かめる" and (has("later") or has("batch") | not)' >/dev/null \
   || die "task create: who・only_owner・タイトルでないか、印がある: $(kanban show "$tk" --json | jq -c .issue)"
@@ -1252,7 +1252,7 @@ keys "$r1"
 expect_fail "は todo" "$andon" issue resume "$r1" --dry-run
 "$andon" issue start "$r1" >/dev/null
 sess=$(field "$r1" session); a1=$(field "$r1" agent); rwt=$ANDON_WORKSPACE/.worktrees/app/demo-$r1; rbr=demo/$r1-resume-me
-[[ $sess =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] && grep -q -- "--label session=$sess --cwd $rwt claude " <<<"$(grep "issue=$r1 " "$tmp/hc/log")" \
+[[ $sess =~ ^[0123456789a-f]{8}-[0123456789a-f]{4}-4[0123456789a-f]{3}-[89ab][0123456789a-f]{3}-[0123456789a-f]{12}$ ]] && grep -q -- "--label session=$sess --cwd $rwt claude " <<<"$(grep "issue=$r1 " "$tmp/hc/log")" \
   || die "start が Claude 系にセッションの id を渡して kanban に書いていない: session=$sess $(grep "issue=$r1 " "$tmp/hc/log")"
 ok 'start: Claude 系はセッションの id を決めてラベル session で渡し、kanban の session に書く（Codex 系は渡さない）'
 r1first=$(head -n 1 "$(launches "$r1")")
@@ -1327,7 +1327,7 @@ ok 'resume: 最初のメッセージが届かなければ、起動した端末�
 : > "$tmp/hc/log"
 "$andon" issue resume "$r1" --fresh > "$tmp/out" || die "--fresh が落ちた: $(cat "$tmp/out")"
 s2=$(field "$r1" session)
-[ "$s2" != "$sess" ] && [[ $s2 =~ ^[0-9a-f-]{36}$ ]] && grep -q -- "--label session=$s2 --cwd $rwt claude 課題 \`demo/$r1\`。" "$tmp/hc/log" \
+[ "$s2" != "$sess" ] && [[ $s2 =~ ^[0123456789a-f-]{36}$ ]] && grep -q -- "--label session=$s2 --cwd $rwt claude 課題 \`demo/$r1\`。" "$tmp/hc/log" \
   && grep -q "前の担当の報告 \`$PWD/kanban/issues/$r1/report.md\`（あれば）を読み" "$tmp/hc/log" && [ "$(cat "$rwt/wip.txt")" = wip ] \
   || die "--fresh: session=$s2 $(cat "$tmp/hc/log")"
 tail -n 1 "$(launches "$r1")" | jq -e --arg s "$s2" '.launch == "fresh" and .template == "claude" and .session == $s' >/dev/null || die "--fresh の起動の記録: $(tail -n 1 "$(launches "$r1")")"

@@ -193,6 +193,13 @@ func (c *Checker) check(v, exact any) error {
 	return nil
 }
 
+// keywordInstead は、よく書かれる知らないキーワードの代わりの書き方。誤りの文に添える。
+var keywordInstead = map[string]string{
+	"maximum":          "（上限は schema に書かず、command で確かめる）",
+	"exclusiveMaximum": "（上限は schema に書かず、command で確かめる）",
+	"uniqueItems":      "（重なりは schema に書かず、Go の Parse で見る）",
+}
+
 // unknownKeywords は schema の中の部分 schema を全部たどり、Keywords に無いキーワードを「場所: キーワード」で返す。
 // uniqueKeys を読まない場所（anyOf・oneOf・not・if・then・else の中。branch が true）の uniqueKeys も返す。
 // その場所の $ref が指す先（その先の $ref も）に uniqueKeys があるときも返す。
@@ -206,7 +213,7 @@ func unknownKeywords(root map[string]any, s any, at string, branch bool, out []s
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch {
 		case !slices.Contains(Keywords, k):
-			out = append(out, at+": "+k)
+			out = append(out, at+": "+k+keywordInstead[k])
 		case k == "uniqueKeys" && branch:
 			out = append(out, at+": uniqueKeys（anyOf・oneOf・not・if・then・else の中では読まない）")
 		case k == "uniqueKeys" && !names(m[k]):

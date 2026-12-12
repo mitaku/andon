@@ -17,7 +17,7 @@ usage() { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 2; }
 
 [ "$#" -eq 2 ] || usage
 name=$1 title=$2
-[[ "$name" =~ ^[a-z0-9-]+$ ]] || die "英字の短い名前は小文字・数字・- だけ: $name"
+[[ "$name" =~ ^[a-z0123456789-]+$ ]] || die "英字の短い名前は小文字・数字・- だけ: $name"
 [ -n "$title" ] || die "タイトルが空"
 case "$title" in *$'\n'* | *$'\r'*) die "タイトルは 1 行" ;; esac
 

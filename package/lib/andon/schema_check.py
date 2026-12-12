@@ -25,6 +25,18 @@ KEYWORDS = ANNOTATIONS | {
 }
 
 
+# 知らないキーワードの代わりの書き方。lint の失敗の文に添える
+INSTEAD = {
+    "maximum": "（上限は schema に書かず、command で確かめる）",
+    "exclusiveMaximum": "（上限は schema に書かず、command で確かめる）",
+    "uniqueItems": "（重なりは schema に書かず、Go の Parse で見る）",
+}
+PATTERN_INSTEAD = (
+    "空白・数字・語の字は明示した ASCII の文字クラス（[ \\t]・[0-9]・[A-Za-z0-9_]）、. は [^\\n] などの組、"
+    "\\u は \\x00 の形で書き、先読み・後読み・後方参照は段ごとの選択肢に書き直す"
+)
+
+
 def divergent(pattern):
     """ECMA-262（JSON Schema の pattern の方言）と Go の regexp（andon の検査器）で意味が割れるか、Go で読めない表現を返す
     （schema/ の pattern には使わない）。
@@ -91,13 +103,13 @@ def lint_schema(schema):
             continue
         for k in sub:
             if k not in KEYWORDS:
-                errs.append(f"{at}: 検査器の知らないキーワード {k}")
+                errs.append(f"{at}: 検査器の知らないキーワード {k}{INSTEAD.get(k, '')}")
         for k in ("title", "description"):
             if k in sub and not sub[k].isascii():
-                errs.append(f"{at}.{k}: 英語でない（ASCII の外の字がある）")
+                errs.append(f"{at}.{k}: 英語でない（ASCII の外の字がある。節は section 1.3、省略は ... と ASCII で書く）")
         if isinstance(sub.get("pattern"), str):
             for d in divergent(sub["pattern"]):
-                errs.append(f"{at}.pattern: ECMA-262 と Go で意味が割れるか、Go で読めない {d} を使っている（divergent の説明の形で書く）")
+                errs.append(f"{at}.pattern: ECMA-262 と Go で意味が割れるか、Go で読めない {d} を使っている。{PATTERN_INSTEAD}")
         for name, prop in sub.get("properties", {}).items():
             if not name.isascii():
                 errs.append(f"{at}: 識別子 {name} が英語でない")

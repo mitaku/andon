@@ -27,7 +27,7 @@ import sys
 REASON = (
     "tests/ の下の検査のシェル（.sh）は Edit ツールで直す。heredoc で包んだ python・node・perl、sed -i・perl -i、"
     "リダイレクトで書き換えると、内側の区切り（EOF）で外側が閉じて残りの行が本物の HOME で走ったり、差分を読まずに崩したりする"
-    "（AGENTS.md の検査を回す表）。読むだけ・走らせるだけの呼び出しは通る。"
+    "。main の形に戻すなら git checkout origin/main -- <ファイル> で戻す。読むだけ・走らせるだけの呼び出しは通る。"
 )
 REASON_ERROR = (
     "tests を含むこの呼び出しを、検査のシェルを守るフック（.claude/hooks/test-shell-edit）が読み切れずに止めた。"

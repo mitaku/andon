@@ -15,7 +15,7 @@ set -uo pipefail
 usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # 検証する commit を省くと、検証の途中で次の commit が当たったとき、新しい commit の間を読んで未確認や誤りになる。既定は持たない
 [ $# = 2 ] || [ $# = 3 ] || { echo "drive.sh: 機能と検証する commit の2つ（と名指した細かい機能）を渡す（今は $# 個）" >&2; usage; }
-[[ "$2" =~ ^[0-9a-f]{7,40}$ ]] || { echo "drive.sh: 検証する commit「$2」が先頭の 7 文字以上の16進数（小文字）でない" >&2; usage; }
+[[ "$2" =~ ^[0123456789a-f]{7,40}$ ]] || { echo "drive.sh: 検証する commit「$2」が先頭の 7 文字以上の16進数（小文字）でない" >&2; usage; }
 scripts=$(cd "$(dirname "$0")" && pwd)
 journey=$scripts/journeys/$1.sh
 [ -f "$journey" ] || { echo "drive.sh: 知らない機能 $1（features/README.md の一覧から選ぶ）" >&2; exit 2; }
