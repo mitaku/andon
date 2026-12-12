@@ -21,24 +21,45 @@ hw_design=docs/design.md
 # 1 行を切る: <ファイル> <行の頭>。頭で始まる行を全部出す
 hw_line() { awk -v s="$2" 'index($0, s) == 1 { print }' "$1"; }
 # 決めたことごとの断片（どのファイルに何の決まりがあるか）
-# 断片を持つ行に、例外や許しの句（ただし・急ぐとき・〜もよい・〜してよい・〜なくてよい・構わない）を足した写しも落とす
-# （断片のすぐ後ろに「ただし急ぐときは回してよい。」を足すと、断片は残る）。今の決めた文の行はどれもこの句を持たない。
-hw_except='ただし|急ぐ(とき|場合)|もよい|してよい|なくてよい|構わない'
+# 断片のすぐ後ろ（断片の終わりから、その次の「。」まで）に、例外や許しの句を足した写しも落とす（断片のすぐ後ろに
+# 「ただし急ぐときは回してよい。」を足すと、断片は残る）。見るのは断片のすぐ後ろの文だけで、同じ行の離れた所の言葉では落ちない。
+# 句の並びの外の言い方（「期限が近いものは回す。」など）は見ず、レビューで見る。断片を注釈で包む写しは、注釈の頭で落とす。
+hw_except='ただし|急ぐ|もよい|してよい|でよい|なくてよい|構わない|差し支え|省|飛ば|不要'
 hw_frag() { # <ファイル> <断片> <名前>: 無ければ名前を出す
-  local lines
+  local lines l rest
   lines=$(grep -F -- "$2" "$1") || { echo " [$3]"; return; }
-  if grep -qE -- "$hw_except" <<<"$lines"; then echo " [$3 の行に例外か許しの句がある]"; fi
+  while IFS= read -r l; do
+    case "${l#"${l%%[![:space:]]*}"}" in '<!--'*) echo " [$3 の行が注釈の中にある]"; return ;; esac
+    rest=${l#*"$2"}
+    rest=${rest%%。*}
+    if grep -qE -- "$hw_except" <<<"$rest"; then echo " [$3 の行に例外か許しの句がある]"; return; fi
+  done <<<"$lines"
 }
 # 消した文: kanban set の who=person と only_owner= の組・kanban add で手作業を作る文・手作業を置いておく同じ kanban set
 hw_old='who=person only_owner=|kanban add "<何をしてほしいか>"|同じ `kanban set` に `later='
 # 控えの行: only_owner= を持つ行（ask-one-by-one §3 の、問いの番号の無い行を印で直す 1 行。今ある課題の直しで、手作業を作る文でない）と、
 # 「手作業」と kanban add・kanban set を同じ行に持つ行（その 1 行と、§5 の「あとで」の 1 行。印を付ける文）
-hw_assign_want=$(hw_line "$hw_aobo" '- **問いの番号の無い判断の行を先に直す**')
-hw_mixed_want=$(printf '%s\n' "$hw_assign_want" "$(hw_line "$hw_aobo" '- オーナーが「あとで」と言ったオーナー待ちには')")
+# 控えの行は決めた文で、skill のファイルから切り出さない（切り出すと自分と自分を比べ、行を消しても句を足しても通る）。
+# 行の間には空の行を置き（別々の行を変える2つの PR がこのファイルでぶつからないように）、使うときは空の行を除く。
+hw_wants=$(cat <<'MD'
+- **問いの番号の無い判断の行を先に直す**: `andon waiting list` を読むたびに、問いの番号の無い判断の行（問いも印も無いオーナーの課題）を先に直す。判断なら `andon issue ask <id> -` で問いを置き、手作業なら `kanban set <id> only_owner="<理由>"` で印を足して直す（今ある課題の直しで、手作業を新しく作るのは上の「手作業の作り方」）。
+
+- オーナーが「あとで」と言ったオーナー待ちには、`kanban set <id> later="<オーナーの言葉>（オーナー <YYYY-MM-DD>）"` を書く。日を言われたら `later_until=<その日の前の日>` も足す。束でない手作業は、日を言われなければ印を書かない（日付の無い「置いておく」は束に足す）。後ろで待つ課題（その手作業を `after` に持つ課題）が無ければ、同じしてほしいことで束に1行足し（`andon task create … --batch rebuild --from <元の id>`）、元の課題を `kanban done` で閉じる。後ろで待つ課題があれば、束に移さず（元を閉じると後ろの課題が動き出す）、日付が無いと置いておけないことをオーナーに1文で返す。置いておけるのは、オーナーの課題か、`todo`・`queued` の課題だけ。マージの依頼と、動いている担当の課題の問いは置いておけない（印を書いても呼ぶ）ので、オーナーにそう1文で返す。
+
+- 判断の課題を `kanban add` と `kanban set <id> who=person` で作らない。問いを置く手順が抜けると、オーナーはペインから答えられない。今あるオーナーの課題に問いを置くときだけ `andon issue ask <id> -` を打つ。
+
+- **オーナーにしかできない一手**（実機・オーナーの目視・外のサービスの画面・オーナーの感想か記憶）を `to: person` の行に書くときは、してほしいことに加えて、手順の正と、済んだかの確かめを同じ行に書く（ADR-0074 決めたこと 10・14〜16）。トリアージと Chief of Staff は、この行からオーナーの課題か束の行か問いを作る。
+
+- **直さない・課題を切らない・出所へ書き戻さない**。結果が `miss`・`unknown` でも、次（戻す・直す・諦める）はオーナーが Chief Engineer と決める。気づいたことは報告の `## Next` に `to: person` で1行ずつ。
+MD
+)
+hw_wants=$(grep -v '^$' <<<"$hw_wants")
+hw_assign_want=$(sed -n 1p <<<"$hw_wants")
+hw_mixed_want=$(sed -n 1,2p <<<"$hw_wants")
 # who=person を持つ行の控え（ask-one-by-one §3 の、判断の課題を kanban add と kanban set で作らないと言う 1 行）
-hw_who_want=$(hw_line "$hw_aobo" '- 判断の課題を `kanban add` と `kanban set <id> who=person` で作らない。')
+hw_who_want=$(sed -n 3p <<<"$hw_wants")
 # worker skill の to: person を持つ行の控え（§2 のオーナーにしかできない一手と、観察の課題の 1 行）
-hw_person_want=$(printf '%s\n' "$(hw_line "$hw_worker" '- **オーナーにしかできない一手**')" "$(hw_line "$hw_worker" '- **直さない・課題を切らない・出所へ書き戻さない**')")
+hw_person_want=$(sed -n 4,5p <<<"$hw_wants")
 # 行の控えと比べる文の置き場: 渡した 8 つのファイル（写しの回は写し）と、package/skills の下のほかの .md の全部
 hw_corpus() {
   local f r skip
@@ -136,6 +157,14 @@ hw_broken same-line 0 's/、オーナーへ回さない。自分で確かめて/
 # 決めた文の断片のすぐ後ろに例外の句を足す（断片は残る）
 hw_broken after-frag 0 's/、オーナーへ回さない。自分で確かめて/、オーナーへ回さない。ただし急ぐときは回してよい。自分で確かめて/' '10 triage のふるい 1 の行に例外か許しの句がある'
 hw_broken ttri-after 4 's/`andon task close` で済みにする/`andon task close` で済みにする（急ぐときは打たずに済みにしてよい）/' '15 triage.md の確かめ の行に例外か許しの句がある'
+hw_broken aobo-skip 1 's/の command を打ってから閉じる。/の command を打ってから閉じる。確かめの command は省ける。/' '15 ask-one-by-one の確かめ の行に例外か許しの句がある'
+hw_broken comment 0 '/^ *1\. \*\*機械で確かめられるか\*\*/s/^\( *\)/\1<!-- 古い文: /' '10 triage のふるい 1 の行が注釈の中にある'
+# 控えの行（決めた文）を消す・行末に句を足す
+hw_broken who-gone 1 '/^- 判断の課題を `kanban add` と `kanban set <id> who=person` で作らない。/d' 'who=person を持つ行が控えと違う'
+hw_broken who-tail 1 '/^- 判断の課題を `kanban add` と `kanban set <id> who=person` で作らない。/s/$/急ぎの判断は、問いを置かずに kanban set で印を付けるだけで足りる。/' 'who=person を持つ行が控えと違う'
+hw_broken later-tail 1 '/^- オーナーが「あとで」と言ったオーナー待ちには/s/$/束でない手作業も、日付が無いまま置いておく。/' '手作業と kanban add・kanban set を同じ行に持つ行が控えと違う'
+hw_broken obs-gone 5 '/^- \*\*直さない・課題を切らない・出所へ書き戻さない\*\*/d' 'worker skill の to: person を持つ行が控えと違う'
+hw_broken obs-tail 5 '/^- \*\*直さない・課題を切らない・出所へ書き戻さない\*\*/s/$/手順は to: person の行に全部写す。/' 'worker skill の to: person を持つ行が控えと違う'
 # 決めた文を変える（済んだかの確かめを打たずに閉じてよい形へ）
 hw_broken check-word 1 's/依頼書の「済んだかの確かめ:」の command を打ってから閉じる。/依頼書の「済んだかの確かめ:」の command は打たずに閉じてよい。/' '15 ask-one-by-one の確かめ'
 # 決めた文を変える（手順を写してよい形へ。決めたこと 16 の逆）

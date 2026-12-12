@@ -55,8 +55,9 @@ wn54_tidy=$(grep -v '^$' <<<"$wn54_tidy")
 # 前は next・マージ後なども含めた語を持つ行の全体（23 行）をハッシュの控えと比べたが、片付けに関係しない行を変えるたびに
 # 控えを写し直し、並べて走る PR が控えの行でぶつかったので、片付けの頼みに当たる語だけを、控えの行の外に無いことで見る。
 #   語は、片付けを頼む言い方の広がり（ひらがな・カタカナ・andon の無い finish・空白やバッククォートで割った finish・kanban done・
-#   status=done・課題を閉じる・worktree や branch を消す）で書く。finished は §3 の checks の待ちの語なので外す。
-wn54_words='片づ|かたづ|後始末|クリーンアップ|finish([^e]|$)|kanban +done|status=done|課題を閉じ|(worktree|branch) ?(と|を)[^。]{0,20}(消|閉じ)'
+#   status=done・done や完了にする・クローズ・課題を閉じる・worktree や branch を消す・マージのあとに消すか閉じる）で書く。
+#   finished は §3 の checks の待ちの語なので外す。語の並びの外の言い方はレビューで見る。
+wn54_words='片づ|かたづ|後始末|クリーンアップ|クローズ|finish([^e]|$)|kanban +done|status=done|done にする|完了にする|課題を閉じ|(worktree|branch) ?(と|を|も)[^。]{0,20}(消|削除|閉じ)|マージ(後|され)[^。]*(done|完了|閉じ|消|削除)'
 wn54_table='・課題を足す（`kanban add`）・`kanban done` |'
 wn54_miss() {
   local m='' s7 data blk n heads got
@@ -140,6 +141,11 @@ wn54_broken status-done '/^- `plan`: /i - 例: ## Next に「kanban set S-0012 s
 wn54_broken kana '/^- `plan`: /i - 例: ## Next に「マージされたら S-0012 をかたづける（クリーンアップ）」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 wn54_broken wt-remove '/^- `plan`: /i - 例 {"Next": [{"to": "chief-of-staff", "text": "マージ後に worktree を消す"}]}' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 wn54_broken close "/^- \`plan\`: /i - 例 {'next': [{'to': 'chief-of-staff', 'text': 'マージされたら課題を閉じる'}]}" '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken done-word '/^- `plan`: /i - 例: ## Next に「PR がマージされたら S-0012 を done にする」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken complete "/^- \`plan\`: /i - 例 {'next': [{'to': 'chief-of-staff', 'text': 'マージされたら S-0012 を完了にする'}]}" '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken wt-delete '/^- `plan`: /i - 例: マージ後に worktree を削除する' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken close-kana '/^- `plan`: /i - 例: マージ後に S-0012 をクローズする' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken branch-too '/^- `plan`: /i - 例: マージ後に branch も消す' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 # §1 の表の kanban done を、表の外へ写した写しも落ちる
 wn54_broken table-done '/^- `plan`: /i - `kanban done` は自分で打たず、報告の Next に頼む。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 # 片付けの頼みでない行（Next や next を含む行）を変えた写しは通る。前は語を含む行の全体をハッシュの控えと比べたので、
