@@ -61,7 +61,7 @@
 
 - `tests/andon-issue.sh`（同じ道を checkout から焼いた andon で、断る場合も含めて見る）
 - `tests/schema.sh`（`report.json` と `runs/<n>.json` の形）
-- `go test ./internal/issue/`の `TestReviewRequestMapNeedsNoPaths`（地図を持つ repo の1回目が、検証の道の行を求めず、反論の行が無ければ断る）
+- `go test ./internal/issue/` の `TestReviewRequestMapNeedsNoPaths`（地図を持つ repo の1回目が、検証の道の行を求めず、反論の行が無ければ断る）
 - `go test ./internal/issue/` の `TestReviewRequestVariantRuns`（頼み直しの変種の行が指す記録を、前の回のレビューが見た commit・fail の期待・終了コード・撮った時刻・番号の重なりで数える。断る場合と頼める場合の両方）
 - `go test ./cmd/kanban/` の `phase_test.go` と `tests/kanban.sh` の 9（`kanban phase` の3つの command と、phases に無い id の断り。断ったときに何も書かないことと、その id の課題が無ければ `phase rm` が通ることも見る）
 - `go test ./cmd/kanban/` の `readlimit_test.go`（symlink の `issue.yaml`・`brief.md`・`report.md` と、alias を開くと膨らむ `issue.yaml`・`questions.yaml` を、断る場合と読む場合の両方で見る）
