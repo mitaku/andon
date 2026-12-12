@@ -23,14 +23,18 @@
 #     記録の行の「今の正」は「この ADR」。
 #   - 検査が指す決定（ADR-0077 決めたこと 4・5）: 検査の置き場（internal/gate/gate.go の CheckPlaces に model/ を足したもののうち、
 #     Markdown でないファイル）が「ADR-NNNN 決めたこと N」「ADR-NNNN の決めたこと N」と書いた所を、決定を指す所と読む。番号は「・」
-#     「、」で並べてよく、「N〜M」は範囲。番号のすぐ後に「（言及）」と書いた所は数えない。指す決定は索引に在り、その行の「今」は
+#     「、」で並べてよく、「N〜M」は範囲。全角の数字と、ASCII の「,」（並び）と「-」（範囲）も同じに読む。番号のすぐ後に「（言及）」と
+#     書いた所は数えない。印が外すのは、すぐ前の 1 つ（並びの最後の番号か範囲）だけ。読めないファイルとフォルダがあれば落ちる。
+#     symlink は辿るが、辿ってきた道の実体かその上を指すものは辿らない。指す決定は索引に在り、その行の「今」は
 #     「まだ実装していない」でない（「まだ実装していない（一部」で始まる行はよい）。ここまでは 4 列の ADR にも当てる。5 列の ADR では、
 #     指す行の守るものが 検査 か — で、守るものが 検査 の行はどこかが指す。
 #   - 覆す行（ADR-0077 決めたこと 7）: 「決めたこと」の項の下の「覆す: ADR-NNNN 決めたこと N」は相手の行の「今」に「覆された → ADR-<自分>」を、
 #     「（一部）」を付けた行は相手の「今」のどこかに「ADR-<自分>」を求める。同じ ADR の中は「覆す: この ADR の N」で、「ADR-<自分>」の
 #     代わりに「この ADR の <項>」を求める。相手は「・」で並べてよい。逆に、ADR-0077 から後の ADR に覆された行は、その ADR の
-#     「決めたこと」に相手を名指す「覆す:」の行を求める。
-#   索引は ADR の中の表のまま読み、YAML の正本や作った表を持たない（ADR-0077 決めたこと 9）。
+#     「決めたこと」に相手を名指す「覆す:」の行を求める。行の頭か項の番号の直後に「覆す」と「:」「：」を置いた行で、この形でない
+#     もの（全角のコロン・太字・項の 1 行目）は落ちる。
+#   読むだけの口は、索引か検査の置き場を読み切れないと、落ちた文を出して終了コード 2 で答えない。
+#   索引は ADR の中の表のまま読み、YAML の正本や作った表を持たない（ADR-0077 決めたこと 9（言及）。守る検査は無い）。
 #   - 全部の ADR: 状態行（「- 状態: **決定…**」。語は 決定・提案・覆された）がある。
 #   - 同じ 4 桁で始まる ADR のファイルが 2 つ以上無い（ADR-0055 決めたこと 7）。あれば番号と名前を出す。番号の連なり（詰めること）は見ない。
 #   - docs/adr/README.md に見出し「## 一覧」があり、その下の 1 行のバージョンが CHANGELOG.md の一番上のバージョンと同じで、
@@ -71,10 +75,14 @@ PENDING = "まだ実装していない"
 PARTLY = "まだ実装していない（一部"
 OVERRIDDEN = re.compile(r"覆された → (?:ADR-([0-9]{4})|この ADR の ([0-9]+))(?:（[^（）]+(?:（[^（）]*）[^（）]*)*）)?")
 # 検査が決定を指す書き方（ADR-0077 決めたこと 4）: 番号は「・」「、」で並べ、「N〜M」は範囲。すぐ後の「（言及）」は守っていない言及
-POINT = re.compile(r"ADR-([0-9]{4})\s*(?:の\s*)?決めたこと\s*([0-9]+(?:\s*[・、〜～]\s*[0-9]+)*)(（言及）)?")
+# 全角の数字と、ASCII の「,」「-」も同じに読む（取りこぼすより、読んで照らす側に倒す）。印は、すぐ前の 1 つ（並びの最後の番号か範囲）だけを外す
+POINT = re.compile(r"ADR-([0-9]{4})\s*(?:の\s*)?決めたこと\s*([0-9０-９]+(?:\s*[・、,，〜～-]\s*[0-9０-９]+)*)(（言及）)?")
 # 前の決定を覆す行（ADR-0077 決めたこと 7）。「覆す: ADR-NNNN 決めたこと N（一部）・この ADR の N」
 OVERRIDE_LINE = re.compile(r"^\s*(?:[-*]\s+)?覆す:\s*(.*?)\s*$")
+# 決まった形でなくても、行の頭か項の番号の直後に「覆す」と「:」「：」を置いた行（太字も）は、覆す行を書いたつもりの行と読む
+OVERRIDE_LIKE = re.compile(r"^\s*(?:[-*]\s+|(?:\*\*)?[0-9]+[.)．）](?:\*\*)?\s*)?(?:\*\*)?\s*覆す\s*(?:\*\*)?\s*[:：]")
 TARGET = r"(?:ADR-([0-9]{4}) 決めたこと |この ADR の )([0-9]+(?:・[0-9]+)*)(（一部）)?"
+WIDE = str.maketrans("０１２３４５６７８９－／", "0123456789-/")
 OVERRIDE_FROM = "0077"  # 逆向き（覆された行の相手に「覆す:」の行を求める）は、この番号から後の ADR が覆した行にだけ当てる
 fails = []
 
@@ -167,7 +175,8 @@ for n in sorted(nums):
     if len(same) > 1:
         fail(f"docs/adr/: 番号 {n} の ADR が {len(same)} 本ある（{'・'.join(same)}）。あとからマージする側が tests/adr-new で番号を取り直す")
 
-table = {}  # (ADR の番号, 決定の番号) → {"what", "src", "guard"（4 列の ADR は None）, "now"}
+index_from = len(fails)  # ここから先の落ちた文は索引と検査の置き場のもの。読むだけの口は、これがあると答えない
+table = {}  # (ADR の番号, 決定の番号) →{"what", "src", "guard"（4 列の ADR は None）, "now"}
 cols = {}   # ADR の番号 → 索引の列の数
 for f, lines in bodies.items():
     path = f"docs/adr/{f}"
@@ -242,10 +251,10 @@ def row_line(key):
     return " | ".join([f"ADR-{key[0]}", str(key[1]), r["what"], r["src"], r["guard"] if r["guard"] is not None else "（4 列）", r["now"]])
 
 def spread(text):
-    """「3・5、7〜9」を [3, 5, 7, 8, 9] に広げる。"""
+    """「3・5、7〜9」を [3, 5, 7, 8, 9] に広げる（範囲は「〜」「～」「-」）。"""
     out, prev, span = [], None, False
-    for t in re.findall(r"[0-9]+|[〜～]", text):
-        if t in "〜～":
+    for t in re.findall(r"[0-9]+|[〜～-]", text):
+        if t in "〜～-":
             span = True
             continue
         n = int(t)
@@ -272,6 +281,8 @@ def points():
     （ADR-0077 決めたこと 4）。[(ファイル:行, ADR の番号, 決定の番号, 言及か)]。定義は検査を置いた repo の
     internal/gate/gate.go から読む（写しを持たない）。ファイルは root の木を辿って集める。"""
     gate = "internal/gate/gate.go"
+    # root の木に在ればそれを、無ければ（作り物の小さな木）検査を置いた repo のものを読む
+    gate = os.path.join(root, gate) if os.path.lexists(os.path.join(root, gate)) else gate
     try:
         with open(gate, encoding="utf-8") as fh:
             m = re.search(r"var CheckPlaces = \[\]string\{(.*?)\}", fh.read(), re.S)
@@ -282,26 +293,46 @@ def points():
     if not globs:
         fail(f"{gate} の CheckPlaces（var CheckPlaces = []string{{…}}）から glob を読めない。検査が決定を指す所を数えられない")
         return []
+    odd = [g for g in globs if not re.fullmatch(r"[A-Za-z0-9_./*-]+", g)]
+    if odd:
+        fail(f"{gate} の CheckPlaces に、この検査が読めない字（? や {{}} など）を含む glob がある: {'・'.join(odd)}")
+        return []
     pats = [glob_re(g) for g in globs + ["model/**"]]
     out = []
-    for d, subs, names in os.walk(root, followlinks=True):
+    chain = {root: {os.path.realpath(root)}}  # フォルダ → そこまで辿ったフォルダの実体
+
+    def unreadable(e):
+        fail(f"{os.path.relpath(e.filename, root)} を読めない（{e.strerror}）。検査の置き場が決定を指す所を数えられない")
+    for d, subs, names in os.walk(root, onerror=unreadable, followlinks=True):
         rel = os.path.relpath(d, root)
-        # .git・node_modules・tests/isolation の一時の置き場・入れ子の repo と worktree（.git を持つフォルダ）は別の木
-        subs[:] = sorted(s for s in subs if s not in (".git", "node_modules")
-                         and os.path.normpath(os.path.join(rel, s)) != "tests/.task-tmp"
-                         and not os.path.lexists(os.path.join(d, s, ".git")))
+        keep = []
+        for s in sorted(subs):
+            sr = os.path.realpath(os.path.join(d, s))
+            # .git・node_modules・tests/isolation の一時の置き場・入れ子の repo と worktree（.git を持つフォルダ）は別の木。
+            # symlink で、辿ってきた道のどれかの実体か、その上を指すフォルダは辿らない（輪を回って同じファイルを別の名前で読まない）
+            if s in (".git", "node_modules") or os.path.normpath(os.path.join(rel, s)) == "tests/.task-tmp" \
+                    or os.path.lexists(os.path.join(d, s, ".git")) \
+                    or any((c + "/").startswith(sr + "/") for c in chain[d]):
+                continue
+            chain[os.path.join(d, s)] = chain[d] | {sr}
+            keep.append(s)
+        subs[:] = keep
         for name in sorted(names):
             r = os.path.normpath(os.path.join(rel, name))
             if r.endswith(".md") or not any(p.match(r) for p in pats):
                 continue
             try:
-                with open(os.path.join(d, name), encoding="utf-8") as fh:
-                    text = fh.read()
-            except (OSError, UnicodeDecodeError):
-                continue  # 読めない・文字でないファイルは決定を指さない
+                with open(os.path.join(d, name), "rb") as fh:
+                    text = fh.read().decode("utf-8", errors="replace")  # 文字でない所があっても、読める行は読む
+            except OSError as e:
+                fail(f"{r} を読めない（{e.strerror}）。検査の置き場が決定を指す所を数えられない")
+                continue
             for i, ln in enumerate(text.split("\n"), 1):
                 for p in POINT.finditer(ln):
-                    out += [(f"{r}:{i}", p.group(1), n, p.group(3) is not None) for n in spread(p.group(2))]
+                    parts = re.split(r"\s*[・、,，]\s*", p.group(2).translate(WIDE))
+                    for j, part in enumerate(parts):
+                        mention = p.group(3) is not None and j == len(parts) - 1
+                        out += [(f"{r}:{i}", p.group(1), n, mention) for n in spread(part)]
     return out
 
 def overrides():
@@ -320,14 +351,18 @@ def overrides():
                 continue
             if sec is None or not sec.startswith("決めたこと"):
                 continue
+            where = f"docs/adr/{f}:{i}"
             m = re.match(r"^(?:\*\*)?([0-9]+)[.)．）]", ln)
             if m:
                 item = int(m.group(1))
+                if OVERRIDE_LIKE.match(ln):
+                    fail(f"{where}: 「覆す:」を項の 1 行目に書いている。項の下の行に「覆す: ADR-NNNN 決めたこと N」の形で書く: {ln.strip()[:60]}")
                 continue
             m = OVERRIDE_LINE.match(ln)
             if m is None:
+                if OVERRIDE_LIKE.match(ln):
+                    fail(f"{where}: 「覆す:」の行が決まった形でない（コロンは半角の「:」、太字にしない）: {ln.strip()}")
                 continue
-            where = f"docs/adr/{f}:{i}"
             if item is None or not re.fullmatch(f"{TARGET}(?:・{TARGET})*", m.group(1)):
                 fail(f"{where}: 「覆す:」の行が「決めたこと」の項の下で「覆す: ADR-NNNN 決めたこと N（一部）」か「覆す: この ADR の N」を「・」で並べた形でない: {ln.strip()}")
                 continue
@@ -337,6 +372,17 @@ def overrides():
     return out
 
 FENCE = re.compile(r"^\s*(?:```|~~~)")
+
+def unsure():
+    """索引か検査の置き場を読み切れていなければ、落ちた文を出して終了コード 2（読めた分だけで答えない）。"""
+    if fails[index_from:]:
+        for m in fails[index_from:]:
+            print(f"FAIL {m}", file=sys.stderr)
+        print("索引を読み切れないので答えない。bash tests/adr-index.sh で直す所を見る", file=sys.stderr)
+        sys.exit(2)
+
+if mode in ("find", "pending"):
+    unsure()
 
 if mode == "find":
     word = args[0]
@@ -367,6 +413,7 @@ if mode == "pending":
 ptrs = points()
 
 if mode == "guards":
+    unsure()
     five = sorted(k for k in table if cols[k[0]] == 5)
     print(f"守るもの（5 列の ADR {sum(1 for c in cols.values() if c == 5)} 本・{len(five)} 行。4 列の ADR は {sum(1 for c in cols.values() if c == 4)} 本）:")
     for g in GUARDS + (DASH,):
@@ -481,7 +528,6 @@ for f in files:
 # 行）の日付と、状態行の決定の日付の遅い方より後のものだけを改めと読む。コードフェンスの中は読まない。
 # 日付は 2026-11-30・2026/11/30・2026年11月30日 と全角の数字を読む。先の予定は、日付のすぐ後が「に・まで・から」などのもの
 SINCE = "2026-11-30"
-WIDE = str.maketrans("０１２３４５６７８９－／", "0123456789-/")
 DATE = re.compile(r"([0-9]{4})(?:-|/|年)([0-9]{1,2})(?:-|/|月)([0-9]{1,2})日?")
 LATER = re.compile(r"\s*(?:(?:に|まで|から|以降|の週)(?!決め|改め|、?オーナー)|を)")  # 先の予定と目的語の日付
 LEAD = re.compile(r"^\s*(?:(?:\*\*)?[0-9]+[.)．）](?:\*\*)?\s*|[-*]\s+)?\*\*\s*$")  # 頭の太字の中の日付の前
@@ -633,7 +679,9 @@ fi
 case "${1:-}" in
   --pending)
     shift
-    for a in "$@"; do [[ "$a" =~ ^(ADR-)?[0123456789]+$ ]] || usage; done
+    # ADR の番号だけ「ADR-」を付けてよい。決定の番号は数字だけ（字を並べるのは、locale で全角の数字に当たらないため）
+    if [ "$#" -ge 1 ]; then [[ "$1" =~ ^(ADR-)?[0123456789]+$ ]] || usage; fi
+    for a in "${@:2}"; do [[ "$a" =~ ^[0123456789]+$ ]] || usage; done
     adr pending "${root:-.}" "$@"; exit ;;
   --find) [ "$#" -eq 2 ] && [ -n "$2" ] || usage; adr find "${root:-.}" "$2"; exit ;;
 esac
@@ -714,7 +762,10 @@ setup; sed -i '0,/| 覆された → ADR-0003（/s//| 覆された → ADR-9999�
 # そのまま書くと、このファイル（検査の置き場）が索引に無い決定を指す所に読まれる
 k=決めたこと
 for n in 9989 9990 9991 0000; do [ -z "$(ls docs/adr/$n-*.md 2>/dev/null)" ] || { echo "FAIL 自己確認の前提: docs/adr/ に $n の ADR が在る"; exit 1; }; done
-[ ! -e tests/guard-sample.sh ] && [ ! -e tests/guard-sample.md ] || { echo "FAIL 自己確認の前提: tests/guard-sample.* が在る"; exit 1; }
+# 見本のファイルの名前が repo に在ると、写しの symlink を通って本物に書いてしまう
+for p in tests/guard-sample.sh tests/guard-sample.md tests/guard-sample.md.sh tests/guard-loop tests/guard-unread.sh tests/guard-unread docs/guard-sample.sh; do
+  [ ! -e "$p" ] && [ ! -L "$p" ] || { echo "FAIL 自己確認の前提: $p が在る"; exit 1; }
+done
 fake() { # fake <番号> 4|5 <索引の行>…: 写しに作り物の ADR を置く。「決めたこと」は行の数だけ「N. **作り物 N。**」で、決定の記録も 1 件
   local num=$1 w=$2 i=0; shift 2
   {
@@ -730,6 +781,7 @@ under() { sed -i "/^$2\. \*\*作り物 $2。/a \\   $3" "$tmp/r/docs/adr/$1-fake
 row() { sed -i "s/^| $2 | .*/$3/" "$tmp/r/docs/adr/$1-fake.md"; }                     # row <番号> <決定> <行>: 索引の行を替える
 point() { printf '# %s\n' "$@" >"$tmp/r/tests/guard-sample.sh"; }                          # point <行>…: 検査の置き場に決定を指す行を置く
 a9990="docs/adr/9990-fake.md: 索引の"
+rc() { local c=0; "$@" >"$tmp/out" 2>&1 || c=$?; echo "$c"; } # rc <command>…: 終了コードを出し、出力を $tmp/out に残す
 
 # 1: 守るものの値と「—」
 setup; fake 9990 5 '| 1 | 作り物 | この ADR | たぶん | 生きている |'
@@ -766,8 +818,47 @@ point "ADR-9990 $k 4、2"; expect fail '「、」で並べた 2 つ目が文の�
 point "ADR-9990 $k 1〜2" "ADR-9990 $k 4"; expect fail '「〜」の範囲の中の行が記録の写しで落ちる' "$a9990 1 の「守るもの」が記録なのに"
 point "ADR-9990 $k 1〜2" "ADR-9990 $k 4"; expect fail '「〜」の範囲の中の行が文の写しで落ちる' "$a9990 2 の「守るもの」が文なのに"
 point "ADR-9990 $k 3〜4"; expect ok '「〜」の範囲が「—」の行と検査の行だけの写しは通る'
-point "ADR-9990 $k 1・2（言及）" "ADR-9990 $k 4"; expect ok '並びのすぐ後の「（言及）」は並びの全部を外す'
-point "ADR-9990 $k 1〜2（言及）" "ADR-9990 $k 4"; expect ok '範囲のすぐ後の「（言及）」は範囲の全部を外す'
+point "ADR-9990 $k 4・1（言及）"; expect ok '並びの最後の番号のすぐ後の「（言及）」は、その番号を外す'
+point "ADR-9990 $k 1・2（言及）" "ADR-9990 $k 4"; expect fail '並びの最後に付けた「（言及）」は、前の番号を外さない' "$a9990 1 の「守るもの」が記録なのに"
+point "ADR-9990 $k 4、1〜2（言及）"; expect ok '並びの最後の範囲のすぐ後の「（言及）」は、範囲の全部を外す'
+point "ADR-9990 $k 4・１"; expect fail '全角の数字の番号も読む' "$a9990 1 の「守るもの」が記録なのに"
+point "ADR-9990 $k 4, 1"; expect fail 'ASCII の「,」で並べた番号も読む' "$a9990 1 の「守るもの」が記録なのに"
+point "ADR-9990 $k 3-4" "ADR-9990 $k 1-2"; expect fail 'ASCII の「-」の範囲の終わりの番号も読む' "$a9990 2 の「守るもの」が文なのに"
+point "ADR-9990 $k 3-4"; expect ok 'ASCII の「-」の範囲が「—」と検査の行だけなら通る'
+
+# 読めない・文字でないファイルと、symlink の輪
+setup; fake 9990 5 '| 1 | 作り物 | この ADR | 検査 | 生きている |'; point "ADR-9990 $k 1"
+printf '\377\376# ADR-9990 %s 7\n' "$k" >"$tmp/r/tests/guard-sample.md.sh"
+expect fail 'UTF-8 でない字の後ろの行も読む' "tests/guard-sample.md.sh:1: ADR-9990 の$k 7 を指すが"
+rm "$tmp/r/tests/guard-sample.md.sh"
+mkdir -p "$tmp/r/tests/guard-loop/a" "$tmp/r/tests/guard-loop/c"
+ln -s ../.. "$tmp/r/tests/guard-loop/up"; ln -s ../c "$tmp/r/tests/guard-loop/a/b"; ln -s ../a "$tmp/r/tests/guard-loop/c/d"
+expect ok '上を指す symlink と、互いを指す symlink の輪を辿り直さず、置き場の外のファイルを置き場の名前で読まない'
+rm -r "$tmp/r/tests/guard-loop"
+if [ "$(id -u)" -eq 0 ]; then
+  echo "ok   自己確認: 読めないファイルとフォルダの確かめは root では作れないので飛ばす"
+else
+  printf '# ADR-9990 %s 7\n' "$k" >"$tmp/r/tests/guard-unread.sh"; chmod 000 "$tmp/r/tests/guard-unread.sh"
+  expect fail '読めない検査の置き場のファイルがあると落ちる' 'tests/guard-unread.sh を読めない'
+  rm -f "$tmp/r/tests/guard-unread.sh"; mkdir "$tmp/r/tests/guard-unread"; chmod 000 "$tmp/r/tests/guard-unread"
+  expect fail '読めない検査の置き場のフォルダがあると落ちる' 'tests/guard-unread を読めない'
+  chmod 700 "$tmp/r/tests/guard-unread"
+fi
+
+# 検査の置き場の定義: 写しの木の internal/gate/gate.go を読む。読めない glob・定義の無い gate.go では落ち、読むだけの口も答えない
+gatecopy() { # 写しの internal/ と internal/gate/ を中身ごとのリンクにし、gate.go だけを実体で写す
+  local p
+  rm "$tmp/r/internal"; mkdir -p "$tmp/r/internal/gate"
+  for p in internal/*; do [ "$p" = internal/gate ] || ln -s "$PWD/$p" "$tmp/r/$p"; done
+  for p in internal/gate/*; do [ "$p" = internal/gate/gate.go ] || ln -s "$PWD/$p" "$tmp/r/$p"; done
+  cp internal/gate/gate.go "$tmp/r/internal/gate/gate.go"
+}
+setup; gatecopy; expect ok '写しの木の gate.go を読んでも、元のままなら通る'
+sed -i 's|var CheckPlaces = \[\]string{|&"tests/?.sh", |' "$tmp/r/internal/gate/gate.go"
+expect fail 'CheckPlaces に「?」の glob を足した写しで落ちる' 'この検査が読めない字'
+setup; gatecopy; sed -i 's|var CheckPlaces = |var placesRenamed = |' "$tmp/r/internal/gate/gate.go"
+expect fail 'gate.go に CheckPlaces が無い写しで落ちる' 'から glob を読めない'
+verify 'そのとき --guards は終了コード 2 で答えない' test "$(rc copy --guards)" = 2
 
 # 4: 指す行の「今」が「まだ実装していない」。「（一部」で始まる行と、4 列の ADR も同じ
 setup; fake 0000 4 '| 1 | 作り物 | この ADR | まだ実装していない |'; point "ADR-0000 $k 1"
@@ -816,11 +907,16 @@ cover; fake 0000 4 '| 1 | 作り物 | この ADR | 覆された → この ADR �
 expect ok 'ADR-0076 までの ADR が覆した行には「覆す:」の行を求めない'
 cover; under 9991 1 '覆す: 9990 の 1'
 expect fail '「覆す:」の行が決まった形でない写しで落ちる' '「覆す:」の行が「決めたこと」の項の下で'
+cover; under 9991 1 "覆す：ADR-9990 $k 1"; expect fail '全角のコロンの「覆す：」の行で落ちる' '「覆す:」の行が決まった形でない'
+cover; under 9991 1 "**覆す:** ADR-9990 $k 1"; expect fail '太字の「**覆す:**」の行で落ちる' '「覆す:」の行が決まった形でない'
+cover; sed -i "s/^1\. \*\*作り物 1。/1. **覆す: ADR-9990 $k 1。/" "$tmp/r/docs/adr/9991-fake.md"
+expect fail '項の 1 行目に「覆す:」を書いた写しで落ちる' '「覆す:」を項の 1 行目に書いている'
+cover; sed -i "s/^1\. \*\*作り物 1。/1. **2 を覆す: 作り物 1。/" "$tmp/r/docs/adr/9991-fake.md"
+expect ok '項の 1 行目の文の途中の「〜を覆す:」は覆す行に読まない'
 cover; under 9991 1 "覆す: ADR-9990 $k 9"
 expect fail '覆す相手が索引に無い写しで落ちる' "覆す相手の ADR-9990 の$k 9 が索引に無い"
 
 # 7・8: 読むだけの口
-rc() { local c=0; "$@" >"$tmp/out" 2>&1 || c=$?; echo "$c"; } # rc <command>…: 終了コードを出し、出力を $tmp/out に残す
 setup; fake 9990 5 '| 1 | 索引の作り物 | この ADR | 記録 | まだ実装していない |' '| 2 | 作り物 | `tests/adr-new` | 文 | 生きている |' \
   '| 3 | 作り物 | この ADR | まだ無い | 生きている |' '| 4 | 作り物 | この ADR | 記録 | まだ実装していない（一部。残りは作り物） |'
 line1='ADR-9990 | 1 | 索引の作り物 | この ADR | 記録 | まだ実装していない'
@@ -833,6 +929,8 @@ verify 'そのとき残った行を全部出す' test "$(grep -c '^ADR-9990 | ' 
 verify '--pending の決定が索引に無ければ終了コード 2' test "$(rc copy --pending 9990 9)" = 2
 verify '--pending の ADR が無ければ終了コード 2' test "$(rc copy --pending 9989)" = 2
 verify '--pending の番号でない引数は断る' test "$(rc copy --pending 9990 x)" = 2
+verify '--pending の決定の番号に「ADR-」を付けると断る' test "$(rc copy --pending 9990 ADR-1)" = 2
+verify '--pending の ADR の番号には「ADR-」を付けてよい' test "$(rc copy --pending ADR-9990 2)" = 0
 verify '番号なしの --pending は終了コード 0' test "$(rc copy --pending)" = 0
 verify '番号なしの --pending は全部の ADR の残った行を出す' grep -qxF "$line1" "$tmp/out"
 verify '番号なしの --pending の行の数は「今」が「まだ実装していない」で始まる行の数' \
@@ -856,6 +954,14 @@ verify '--guards の守るものの数は、5 列の行を数える' test "$(gua
 setup; copy --guards >"$tmp/g"
 verify '作り物の無い写しの --guards は、作り物の行の分だけ少ない' \
   test "$((weak0 - 1))/$((part0 - 1))/$((none0 - 1))" = "$(guards '「生きている」で「まだ無い」の行')/$(guards '一部だけ実装した行')/$(guards '  まだ無い')"
+# 索引を読み切れないときは、読めた分だけで答えない（読めない行を「残っていない」と取り違えない）
+for bad in '| 1 | 索引の作り物 | この ADR | まだ実装していない |' '| 1 | 索引の作り物 | この ADR | 記録 | まだ | 実装していない |'; do
+  setup; fake 9990 5 "$bad"
+  verify "列の数が合わない行（$bad）があると --pending <番号> は終了コード 2" test "$(rc copy --pending 9990)" = 2
+  verify 'そのとき理由を出す' grep -qF 'docs/adr/9990-fake.md: 索引の行が 5 列でない' "$tmp/out"
+  verify 'そのとき --find も終了コード 2' test "$(rc copy --find 索引の作り物)" = 2
+  verify 'そのとき --guards も終了コード 2' test "$(rc copy --guards)" = 2
+done
 
 # ADR を足す: 0041 を 9998 に写して 1 行目の番号を替える（索引と状態行は 0041 のまま正しい。価値の仮説 5 の 2026-12-08 の
 # 訂正の行は、写しでは記録の無い改めになるので除く。下の 2 日にまたがる写しも同じ）。記録が無ければ落ち、
