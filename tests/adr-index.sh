@@ -82,6 +82,7 @@ OVERRIDE_LINE = re.compile(r"^\s*(?:[-*]\s+)?覆す:\s*(.*?)\s*$")
 # 決まった形でなくても、行の頭か項の番号の直後に「覆す」と「:」「：」を置いた行（太字も）は、覆す行を書いたつもりの行と読む
 OVERRIDE_LIKE = re.compile(r"^\s*(?:[-*]\s+|(?:\*\*)?[0-9]+[.)．）](?:\*\*)?\s*)?(?:\*\*)?\s*覆す\s*(?:\*\*)?\s*[:：]")
 TARGET = r"(?:ADR-([0-9]{4}) 決めたこと |この ADR の )([0-9]+(?:・[0-9]+)*)(（一部）)?"
+SPAN = 1000  # 「N〜M」を 1 件ずつに広げる幅の上限。決定の番号は数十までで、これより広い範囲は書き誤り
 WIDE = str.maketrans("０１２３４５６７８９－／", "0123456789-/")
 OVERRIDE_FROM = "0077"  # 逆向き（覆された行の相手に「覆す:」の行を求める）は、この番号から後の ADR が覆した行にだけ当てる
 fails = []
@@ -118,7 +119,13 @@ def stop():
         print(f"FAIL {m}", file=sys.stderr)
     sys.exit(1)
 
-files = sorted(f for f in os.listdir(adr_dir) if re.match(r"^[0-9]{4}-.+\.md$", f))
+unread = []  # 読めなかった ADR（と一覧できなかった docs/adr）の落ちた文。読むだけの口は、これがあると答えない
+try:
+    files = sorted(f for f in os.listdir(adr_dir) if re.match(r"^[0-9]{4}-.+\.md$", f))
+except OSError as e:
+    files = []
+    fail(f"docs/adr を読めない（{e.strerror}）")
+    unread.append(fails[-1])
 nums = {f[:4] for f in files}
 
 # 1 行目と状態行は、検査と一覧が同じ所で読む
@@ -127,6 +134,7 @@ for f in files:
     path = f"docs/adr/{f}"
     lines = read(path)
     if lines is None:
+        unread.append(fails[-1])
         continue
     bodies[f] = lines
     head = f"# ADR-{f[:4]}: "
@@ -258,7 +266,8 @@ def spread(text):
             span = True
             continue
         n = int(t)
-        out += list(range(prev + 1, n + 1)) if span and prev is not None and prev < n else [n]
+        # 範囲は SPAN 個までだけ広げる。それより広い範囲は終わりの番号だけを読む（索引に無い番号として落ちる。巨大な範囲で止まらない）
+        out += list(range(prev + 1, n + 1)) if span and prev is not None and prev < n <= prev + SPAN else [n]
         prev, span = n, False
     return out
 
@@ -300,6 +309,11 @@ def points():
     pats = [glob_re(g) for g in globs + ["model/**"]]
     out = []
     chain = {root: {os.path.realpath(root)}}  # フォルダ → そこまで辿ったフォルダの実体
+    # 辿ってよいのは、実体が root の木か検査を置いた repo の木の中のフォルダだけ（自己確認の写しは repo へのリンクを持つ）
+    homes = [os.path.realpath(root), os.path.realpath(".")]
+
+    def inside(p, top):
+        return p == top or p.startswith(top.rstrip("/") + "/")
 
     def unreadable(e):
         fail(f"{os.path.relpath(e.filename, root)} を読めない（{e.strerror}）。検査の置き場が決定を指す所を数えられない")
@@ -309,10 +323,11 @@ def points():
         for s in sorted(subs):
             sr = os.path.realpath(os.path.join(d, s))
             # .git・node_modules・tests/isolation の一時の置き場・入れ子の repo と worktree（.git を持つフォルダ）は別の木。
-            # symlink で、辿ってきた道のどれかの実体か、その上を指すフォルダは辿らない（輪を回って同じファイルを別の名前で読まない）
+            # symlink で、2 つの木の外（/ など）か、辿ってきた道のどれかの実体かその上を指すフォルダは辿らない
+            # （木の外を読まず、輪を回って同じファイルを別の名前で読まない）
             if s in (".git", "node_modules") or os.path.normpath(os.path.join(rel, s)) == "tests/.task-tmp" \
                     or os.path.lexists(os.path.join(d, s, ".git")) \
-                    or any((c + "/").startswith(sr + "/") for c in chain[d]):
+                    or not any(inside(sr, h) for h in homes) or any(inside(c, sr) for c in chain[d]):
                 continue
             chain[os.path.join(d, s)] = chain[d] | {sr}
             keep.append(s)
@@ -375,8 +390,8 @@ FENCE = re.compile(r"^\s*(?:```|~~~)")
 
 def unsure():
     """索引か検査の置き場を読み切れていなければ、落ちた文を出して終了コード 2（読めた分だけで答えない）。"""
-    if fails[index_from:]:
-        for m in fails[index_from:]:
+    if unread or fails[index_from:]:
+        for m in unread + fails[index_from:]:
             print(f"FAIL {m}", file=sys.stderr)
         print("索引を読み切れないので答えない。bash tests/adr-index.sh で直す所を見る", file=sys.stderr)
         sys.exit(2)
@@ -594,7 +609,7 @@ def numbered(text):
                 span = True
                 continue
             n = int(t)
-            out.update(range(prev + 1, n + 1) if span and prev is not None and prev < n else [n])
+            out.update(range(prev + 1, n + 1) if span and prev is not None and prev < n <= prev + SPAN else [n])
             prev, span = n, False
     return out
 
@@ -835,6 +850,14 @@ mkdir -p "$tmp/r/tests/guard-loop/a" "$tmp/r/tests/guard-loop/c"
 ln -s ../.. "$tmp/r/tests/guard-loop/up"; ln -s ../c "$tmp/r/tests/guard-loop/a/b"; ln -s ../a "$tmp/r/tests/guard-loop/c/d"
 expect ok '上を指す symlink と、互いを指す symlink の輪を辿り直さず、置き場の外のファイルを置き場の名前で読まない'
 rm -r "$tmp/r/tests/guard-loop"
+mkdir "$tmp/r/tests/guard-loop"; ln -s / "$tmp/r/tests/guard-loop/root"; ln -s ../../../../../../../../../../../.. "$tmp/r/tests/guard-loop/rel"
+expect ok '/ を指す symlink（絶対と相対）を辿らない'
+rm -r "$tmp/r/tests/guard-loop"
+# 大きな範囲は広げずに、終わりの番号を読む（広げると止まらない）
+point "ADR-9990 $k 1〜50000000"; expect fail '大きな「〜」の範囲は広げず、終わりの番号で落ちる' "ADR-9990 の$k 50000000 を指すが、その決定は索引に無い"
+point "ADR-9990 $k 1-50000000"; expect fail '大きな「-」の範囲も広げない' "ADR-9990 の$k 50000000 を指すが"
+point "ADR-9990 $k １〜５００００００００"; expect fail '全角の大きな範囲も広げない' "ADR-9990 の$k 500000000 を指すが"
+point "ADR-9990 $k 1"
 if [ "$(id -u)" -eq 0 ]; then
   echo "ok   自己確認: 読めないファイルとフォルダの確かめは root では作れないので飛ばす"
 else
@@ -843,6 +866,16 @@ else
   rm -f "$tmp/r/tests/guard-unread.sh"; mkdir "$tmp/r/tests/guard-unread"; chmod 000 "$tmp/r/tests/guard-unread"
   expect fail '読めない検査の置き場のフォルダがあると落ちる' 'tests/guard-unread を読めない'
   chmod 700 "$tmp/r/tests/guard-unread"
+  # 読めない ADR・一覧できない docs/adr があると、読むだけの口は読めた分だけで答えない
+  setup; chmod 000 "$tmp/r/$a33"
+  verify '読めない ADR があると --pending は終了コード 2' test "$(rc copy --pending)" = 2
+  verify 'そのとき読めない ADR を名指す' grep -qF "$a33 を読めない" "$tmp/out"
+  verify '読めない ADR があると --find は終了コード 2' test "$(rc copy --find tests/adr-index.sh)" = 2
+  verify '読めない ADR があると --guards は終了コード 2' test "$(rc copy --guards)" = 2
+  chmod 600 "$tmp/r/$a33"; chmod 000 "$tmp/r/docs/adr"
+  verify 'docs/adr を一覧できないと --pending は終了コード 2' test "$(rc copy --pending)" = 2
+  verify 'そのとき docs/adr を名指す' grep -qF 'docs/adr を読めない' "$tmp/out"
+  chmod 700 "$tmp/r/docs/adr"
 fi
 
 # 検査の置き場の定義: 写しの木の internal/gate/gate.go を読む。読めない glob・定義の無い gate.go では落ち、読むだけの口も答えない
@@ -1037,6 +1070,9 @@ sed -i "s/^- 出典: .*/- 出典: オーナーの決定 2026-12-02。ADR-0038 �
 expect fail '出典の番号が 26 を含む別の番号（2・260）でしか名指さない記録では落ちる' "$a38: 決めたこと 26 は 2026-12-02 に足した決定なのに"
 printf "# もう 1 件\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038 の$k 26\n" >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend-2.md"
 expect ok '2 件目の項を名指す記録を別に足せば通る'
+setup; amend '25. **2026-12-02 足した改め。**（オーナーが決めた）'
+printf "# 足した改め\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02。ADR-0038 の$k 30〜50000000\n" >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
+expect fail '出典の大きな範囲は広げずに照らす（広げると止まらない）' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
 setup; amend '25. **2026-12-02 足した改め。**（オーナーが決めた）'
 printf '# 足した改め\n\n- 日付: 2026-12-02\n- 出典: オーナーの決定 2026-12-02\n' >"$tmp/r/docs/decisions/2026-12-02-adr-0038-amend.md"
 expect fail '名前で ADR を名指しても、出典に「決めたこと」の番号が無い記録では落ちる' "$a38: 決めたこと 25 は 2026-12-02 に足した決定なのに"
