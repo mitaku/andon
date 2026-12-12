@@ -5,15 +5,10 @@ dispatcher の見回りは、担当が `idle`／`done` のまま 15 分たつと
 ## 細かい機能
 
 - `st-worker-child` 担当の子の課題が `todo` の間に親の担当が `idle` のまま 20 分たつと、親の課題に通知 `stalled` が積まれる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/dispatcher.go`
 - `st-worker-child-doing` 担当の子の課題が `doing` の間に親の担当が `idle` のまま 20 分たつと、親の課題に通知 `stalled` が積まれる。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/dispatcher.go`
 - `st-reviewer-child` レビュアーの子の課題が `doing` の間は、親の担当が `idle` のまま 20 分たっても通知 `stalled` を積まない。レビュアーの子の課題を返したあとの巡で積む。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/dispatcher.go`
 - `st-first-timeout` 最初のメッセージが届いていない担当（ラベル `first_message.sent=false`）へ dispatcher が送り直す `hc send` が 2 分で返らないと、dispatcher は hc を止め、届いたか分からないので送り直さない。次の巡で `hc send` を打たずにラベルだけ外す（二重に送らない。届いていなければ担当は `idle` のまま `stalled` で届く）。hc 0.1.20 からの `hc send` はオーナーの打ちかけの下書きを最大 60 秒待ち、待つ間に止められれば打たないが、打ち始めたあとは止められても打ち終える。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`
 - `st-first-draft-wait` 最初のメッセージを送り直す `hc send` の待ちは、hc の設定（`$XDG_CONFIG_HOME` か `~/.config` の `herdr-core/config.toml`）の `draft_wait` に 1 分を足した長さ（10 分で頭を打つ。設定が無いか読めなければ draft_wait を 60 秒とみて 2 分）。`draft_wait = 30` を置くと、返らない `hc send` を 90 秒で止める。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`
 
 ## 辿り着き方（利用者から）
 
@@ -33,10 +28,6 @@ dispatcher の見回りは、担当が `idle`／`done` のまま 15 分たつと
 - **レビュアーの子の課題が doing。** `st-reviewer-child` の行に「doing の間 0 件・返したあと 1 件」が出る。`ok   st-reviewer-child` が見えれば、レビュー待ちは知らせず、返したあとは知らせた。
 - **最初のメッセージの hc send が返らない。** `st-first-timeout` の行に「返らない巡: hc send 1 回・<秒> 秒で戻った。次の巡: hc send 0 回・ラベルを外す 1 回」とログの1行（「届いたか分からないので送り直さない」）が出る。返らない巡は 2 分かかる。`ok   st-first-timeout` が見えれば、送り直さずにラベルだけ外した。
 - **draft_wait の設定に合わせて待つ。** `st-first-draft-wait` の行に「返らない巡: hc send 1 回・<秒> 秒で戻った」（90 秒ほど）とログの1行（「1m30s で返らなかった」）が出る。`ok   st-first-draft-wait` が見えれば、hc の設定を読んで待つ長さを決めた。
-
-## 変えたら動かすパス
-
-- `internal/dispatcher/pickup.go`
 
 ## 既に見ている検査
 
