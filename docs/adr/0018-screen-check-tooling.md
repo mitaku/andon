@@ -6,15 +6,15 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 画面を見る道具は、焼いてある Playwright 同梱の `playwright-cli` だけにし、配線だけ足す | `image/Dockerfile`・`image/playwright-cli` | 生きている |
-| 2 | 画面に触れる変更に画面の証拠が無ければ、gate が `fix` で戻す | `schema/gate.schema.json`・`internal/gate/decide.go` | 生きている |
-| 3 | 証拠は PR への画像の添付と、`report.json` の証拠欄の URL と command | `package/skills/worker/SKILL.md` | 生きている |
-| 4 | レビュアーの観点に、画面の証拠が無い・差分と合わない、を足す | `package/skills/independent-review/SKILL.md` | 生きている |
-| 5 | 同梱の skill は boot が symlink で張る | `internal/boot/extskills.go` | 生きている |
-| 6 | managed settings に許可規則を managed だけにする設定を足す | `package/settings.json` | 生きている |
-| 7 | PR を出したあとの画面の写しは、コメントでなく PR の本文に足す | `package/skills/worker/SKILL.md` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 画面を見る道具は、焼いてある Playwright 同梱の `playwright-cli` だけにし、配線だけ足す | `image/Dockerfile`・`image/playwright-cli` | 検査 | 生きている |
+| 2 | 画面に触れる変更に画面の証拠が無ければ、gate が `fix` で戻す | `schema/gate.schema.json`・`internal/gate/decide.go` | 検査 | 生きている |
+| 3 | 証拠は PR への画像の添付と、`report.json` の証拠欄の URL と command | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 4 | レビュアーの観点に、画面の証拠が無い・差分と合わない、を足す | `package/skills/independent-review/SKILL.md` | 検査 | 生きている |
+| 5 | 同梱の skill は boot が symlink で張る | `internal/boot/extskills.go` | 検査 | 生きている |
+| 6 | managed settings に許可規則を managed だけにする設定を足す | `package/settings.json` | 検査 | 生きている |
+| 7 | PR を出したあとの画面の写しは、コメントでなく PR の本文に足す | `package/skills/worker/SKILL.md` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

@@ -177,7 +177,8 @@ func bundle(t *testing.T, in *Input, id string) Bundle {
 	return Bundle{}
 }
 
-// 受け入れ条件 8: 期間に片付いた担当の課題だけ（片付いた順）。レビュアーの子は親の1件に入る。前の振り返りが切った直しも担当の課題として入る。
+// ADR-0028 受け入れ条件 8: 期間に片付いた担当の課題だけ（片付いた順）。レビュアーの子は親の1件に入る。前の振り返りが切った直しも担当の課題として入る。
+// 束には報告の Remember と、kanban の library/journal.md の日報が入る（ADR-0024 決めたこと 5・ADR-0028 決めたこと 11）。
 func TestBundlesIssuesDoneInPeriod(t *testing.T) {
 	in, _ := newFixture(t).collect(t)
 	if got := strings.Join(ids(in), " "); got != "A-0007 A-0001 A-0003 A-0004" {
@@ -211,7 +212,7 @@ func TestBundlesIssuesDoneInPeriod(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 10: マージ後のこと（マージ commit の checks の失敗・その PR を revert した PR）が元の課題に付く。
+// 受け入れ条件 10（マージ後のことの読み先。ADR-0028 決めたこと 14）: マージ後のこと（マージ commit の checks の失敗・その PR を revert した PR）が元の課題に付く。
 func TestAfterMerge(t *testing.T) {
 	in, _ := newFixture(t).collect(t)
 	a := bundle(t, in, "A-0001").AfterMerge
@@ -244,7 +245,7 @@ func TestChecksState(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 9: オーナーが打った文だけが抜かれる。
+// 受け入れ条件 9: オーナーが打った文だけが抜かれる（ADR-0028 決めたこと 4・14）。
 func TestTypedOnlyHuman(t *testing.T) {
 	in, _ := newFixture(t).collect(t)
 	var got []string
@@ -326,7 +327,7 @@ func TestRedactPatterns(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 18: 前の直しが、マージの日とそのあとの課題の数つきで出る。14 日を過ぎたものは出ない。
+// 受け入れ条件 18（次の振り返りが再発を数える。ADR-0028 決めたこと 6）: 前の直しが、マージの日とそのあとの課題の数つきで出る。14 日を過ぎたものは出ない。
 func TestPreviousFixes(t *testing.T) {
 	in, _ := newFixture(t).collect(t)
 	if len(in.Fixes) != 1 {

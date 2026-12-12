@@ -376,7 +376,7 @@ docker run --rm --network none --security-opt seccomp=unconfined andon:test bash
   test ! -e /etc/apt/ubuntu.sources.orig
   # playwright の依存を root で入れても、andon の HOME に root の持ち物を残さない
   test -z "$(find /opt/andon-home -user root -print -quit)"
-  # 担当が画面を見て確かめる道具（ADR-0018 受け入れ条件 1）: playwright-cli（`playwright cli` の wrapper）が PATH で引け、
+  # 担当が画面を見て確かめる道具（ADR-0018 受け入れ条件 1・ADR-0018 決めたこと 1）: playwright-cli（`playwright cli` の wrapper）が PATH で引け、
   # 設定なしで Chromium を開き（~/.playwright/cli.config.json）、出力が worktree の git に出ない。/opt/andon-tools/bin は PATH に無いまま
   case ":$PATH:" in *:/opt/andon-tools/bin:*) echo "/opt/andon-tools/bin が PATH にある" >&2; exit 1 ;; esac
   test "$(command -v playwright-cli)" = /opt/andon-home/.local/bin/playwright-cli

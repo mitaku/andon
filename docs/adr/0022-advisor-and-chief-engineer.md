@@ -7,14 +7,14 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | Chief Engineer の役は残し、振り分けの線も動かさない | `package/templates/chief-engineer.md` | 生きている |
-| 2 | Advisor（Fable）を付けるのは Chief of Staff だけ | `package/templates/chief-of-staff.md` | 生きている |
-| 3 | 入れ方は Chief of Staff のプロファイルの起動行に `--advisor fable` を足す | `package/templates/chief-of-staff.md` | 生きている |
-| 4 | skill に、振り分けに迷うときと 2 回差し戻すときは advisor に相談する、の 1 行を足す | `package/skills/chief-of-staff/playbooks/cut.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 生きている |
-| 5 | 効いたかは、オーナーの目視で 2026-11-27 に見る | この ADR | まだ実装していない |
-| 6 | 試験運用として入れ、見る日に続ける・止める・広げるを決める | `docs/design.md` | 生きている（試験運用として入れた。見る日に続けるかを決めた記録はまだ無い） |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | Chief Engineer の役は残し、振り分けの線も動かさない | `package/templates/chief-engineer.md` | 文 | 生きている |
+| 2 | Advisor（Fable）を付けるのは Chief of Staff だけ | `package/templates/chief-of-staff.md` | 検査 | 生きている |
+| 3 | 入れ方は Chief of Staff のプロファイルの起動行に `--advisor fable` を足す | `package/templates/chief-of-staff.md` | 検査 | 生きている |
+| 4 | skill に、振り分けに迷うときと 2 回差し戻すときは advisor に相談する、の 1 行を足す | `package/skills/chief-of-staff/playbooks/cut.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 検査 | 生きている |
+| 5 | 効いたかは、オーナーの目視で 2026-11-27 に見る | この ADR | 記録 | まだ実装していない |
+| 6 | 試験運用として入れ、見る日に続ける・止める・広げるを決める | `docs/design.md` | 文 | 生きている（試験運用として入れた。見る日に続けるかを決めた記録はまだ無い） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

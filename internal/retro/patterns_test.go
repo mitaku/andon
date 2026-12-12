@@ -58,7 +58,7 @@ func wantRefused(t *testing.T, err error, want string) {
 	}
 }
 
-// 受け入れ条件 11: 1回しか起きていないパターンは通らない。
+// 受け入れ条件 11: 1回しか起きていないパターンは通らない（根拠の単位は別々の出来事。ADR-0028 決めたこと 14）。
 func TestEvidenceTwoDistinct(t *testing.T) {
 	in := patternsInput()
 	for name, ev := range map[string][]string{
@@ -89,7 +89,7 @@ func TestEvidenceMustBeCollected(t *testing.T) {
 	wantRefused(t, checkOne(t, pattern("S-0012", "h-zz"), patternsInput()), "集めた入力")
 }
 
-// 受け入れ条件 12: 新しい出来事が無ければ出せない。
+// 受け入れ条件 12: 新しい出来事が無ければ出せない（出し直しの条件。ADR-0028 決めたこと 14）。
 func TestEvidenceNewerThanPreviousRetro(t *testing.T) {
 	in := patternsInput()
 	wantRefused(t, checkOne(t, pattern("S-0011", "h-c"), in), "前の振り返り S-0010")
@@ -102,7 +102,7 @@ func TestEvidenceNewerThanPreviousRetro(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 13: skill か文面を直す先にするなら、上の段で止められない理由が要る。
+// 受け入れ条件 13: skill か文面を直す先にするなら、上の段で止められない理由が要る（直す先の 5 段。ADR-0028 決めたこと 9）。
 func TestNotUpstreamRequired(t *testing.T) {
 	for _, level := range []string{"skill", "text"} {
 		p := pattern("S-0012", "S-0013")
@@ -183,7 +183,7 @@ func TestShape(t *testing.T) {
 	}
 }
 
-// 前の直しの見立ては、集めた入力の前の直しと過不足なく合う（決めたこと 6）。当てるときは照らさない。
+// 前の直しの見立ては、集めた入力の前の直しと過不足なく合う（ADR-0028 決めたこと 6）。当てるときは照らさない。
 func TestFixViews(t *testing.T) {
 	in := patternsInput()
 	in.Fixes = []Fix{{Issue: "S-0007"}}
@@ -225,7 +225,7 @@ func TestParsePatternsInputStrict(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 16・17: 依頼書に要約・根拠・直す先・期待する効果・リスクが入り、オーナーの文の本文は入らない。
+// 受け入れ条件 16・17（改善の PR のラベルと本文。ADR-0028 決めたこと 10）: 依頼書に要約・根拠・直す先・期待する効果・リスクが入り、オーナーの文の本文は入らない。
 // Andon のパッケージの直しで、その repo をこのプロジェクトが持たなければオーナーの課題。
 func TestPlan(t *testing.T) {
 	in := patternsInput()

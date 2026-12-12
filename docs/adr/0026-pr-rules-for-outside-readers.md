@@ -5,24 +5,24 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 規則は「その repo と PR だけで解けるものだけ書く」の 1 本 | `package/skills/worker/SKILL.md` | 生きている |
-| 2 | 課題番号は PR の本文の末尾のメモ 1 行にだけ置く | `package/skills/worker/SKILL.md` | 生きている |
-| 3 | セルの中の物は中身を写し、セルは指ささない | `package/skills/worker/SKILL.md` | 生きている |
-| 4 | PR の本文は 6 つの見出しをこの順で書き、3 節が必須 | `package/skills/worker/SKILL.md` | 生きている |
-| 5 | 状態の移り方を変える変更は、変更前後の状態の図を載せる | `package/skills/worker/SKILL.md` | 生きている |
-| 6 | PR のタイトルは今の書き方のまま、課題番号だけ外す | `package/skills/worker/SKILL.md` | 生きている |
-| 7 | 守らせるのは担当の手引きの文だけで、機械の検査は足さない | この ADR | 生きている |
-| 8 | 要点は開いたまま書き、長い物だけ `<details>` に畳む | `package/skills/worker/SKILL.md` | 生きている |
-| 9 | 機械が PR と外の Issue に書く文も、外の人が読める文に直す | `internal/gate/comment.go` | 生きている |
-| 10 | 過去は直さない。まだマージしていない PR も直さない | この ADR | 生きている（大きい 6 本だけ決めたこと 13 の例外） |
-| 11 | 価値の仮説は置かない | この ADR | 生きている |
-| 12 | branch の名前は変えず、マージしたら remote の branch を自動で消す | この ADR | 生きている |
-| 13 | 大きい 6 本の ADR だけは、記述を畳む | `docs/adr/0033-adr-inventory-and-slimming.md` | 役目を終えた（2026-11-20。6 本を畳み終えた。1 本は畳むものが無かった） |
-| 14 | 役の名前の置き換えは既存の ADR にも及び、gate のコメントは「メンテナー」と書く | `tests/words.sh`・`internal/gate/comment.go` | 生きている |
-| 15 | 「台帳」「ゲート」「版」の置き換えも、既存の ADR と決定の記録に及ぶ | `tests/words.sh` | 生きている |
-| 16 | 「題」をタイトル・テーマに替える置き換えも、既存の ADR と決定の記録に及ぶ | `tests/words.sh` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 規則は「その repo と PR だけで解けるものだけ書く」の 1 本 | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 2 | 課題番号は PR の本文の末尾のメモ 1 行にだけ置く | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 3 | セルの中の物は中身を写し、セルは指ささない | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 4 | PR の本文は 6 つの見出しをこの順で書き、3 節が必須 | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 5 | 状態の移り方を変える変更は、変更前後の状態の図を載せる | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 6 | PR のタイトルは今の書き方のまま、課題番号だけ外す | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 7 | 守らせるのは担当の手引きの文だけで、機械の検査は足さない | この ADR | 記録 | 生きている |
+| 8 | 要点は開いたまま書き、長い物だけ `<details>` に畳む | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 9 | 機械が PR と外の Issue に書く文も、外の人が読める文に直す | `internal/gate/comment.go` | 検査 | 生きている |
+| 10 | 過去は直さない。まだマージしていない PR も直さない | この ADR | 記録 | 生きている（大きい 6 本だけ決めたこと 13 の例外） |
+| 11 | 価値の仮説は置かない | この ADR | 記録 | 生きている |
+| 12 | branch の名前は変えず、マージしたら remote の branch を自動で消す | この ADR | 記録 | 生きている |
+| 13 | 大きい 6 本の ADR だけは、記述を畳む | `docs/adr/0033-adr-inventory-and-slimming.md` | — | 役目を終えた（2026-11-20。6 本を畳み終えた。1 本は畳むものが無かった） |
+| 14 | 役の名前の置き換えは既存の ADR にも及び、gate のコメントは「メンテナー」と書く | `tests/words.sh`・`internal/gate/comment.go` | 検査 | 生きている |
+| 15 | 「台帳」「ゲート」「版」の置き換えも、既存の ADR と決定の記録に及ぶ | `tests/words.sh` | 検査 | 生きている |
+| 16 | 「題」をタイトル・テーマに替える置き換えも、既存の ADR と決定の記録に及ぶ | `tests/words.sh` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

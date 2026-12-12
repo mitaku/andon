@@ -14,7 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// 定義に無い移り方は、kanban の CLI を打つ前に終了コード 1 と理由1行で断る（ADR-0017 受け入れ条件 11）。
+// 定義に無い移り方は、kanban の CLI を打つ前に終了コード 1 と理由1行で断る（ADR-0017 受け入れ条件 11・ADR-0017 決めたこと 15）。
 func TestRefusesUndefinedMove(t *testing.T) {
 	cases := []struct {
 		status string

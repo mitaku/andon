@@ -2,6 +2,7 @@
 # `andon retro patterns`・`andon retro apply` とルーチン retro の例。一時の kanban（`kanban init` のあと課題のファイルを直に置く）・偽の gh・
 # 一時の Claude Code のセッションログで回す。hc の端末は使わない（HC_TERMINAL_ID を担当の名前にするだけ）。
 # 規則の細部は internal/retro/patterns_test.go。ここはバイナリの入口・ADR-0028 の受け入れ条件 11〜17・20・ADR-0039 の受け入れ条件 1・2・13・断ったら何も書かないことを見る。
+# 振り返りの流れは集める・判定を書く・当てるの 3 段で、根拠の数などは command が断る（ADR-0028 決めたこと 8）。
 # ANDON_EMIT_DIR があれば retro.json を写す（tests/schema.sh が schema に通す）。
 set -euo pipefail
 command -v jq >/dev/null || { echo "skip: jq が無い"; exit 0; }
@@ -121,7 +122,7 @@ rc=0; HC_TERMINAL_ID=t1 "$andon" retro patterns S-0020 - <<<"$(p '["S-0012", "S-
 [ "$rc" = 1 ] && grep -q '担当' "$tmp/err" && [ ! -e "$out" ] || die "ほかの端末から書けた（rc=$rc）: $(cat "$tmp/err")"
 echo 'ok パターンの一覧は、その課題の担当の端末からだけ書ける'
 
-# 15・16・17: 当てる。p1 は案件の repo のテスト（直す課題）、p2 は Andon のパッケージ（この kanban の repos に Andon が無いのでオーナーの課題）、p3 は捨てる。
+# 15・16・17: 当てる。p1 は案件の repo のテスト（直す課題）、p2 は Andon のパッケージ（この kanban の repos に Andon が無いのでオーナーの課題。ADR-0028 決めたこと 2）、p3 は捨てる。
 # p4〜p6 も直す課題で、fix は 5 件（ADR-0039 受け入れ条件 1: 上限は無く、全部が一覧の順に課題になる）
 good=$(p '["S-0012", "h-a2"]' '.patterns += [
   (.patterns[0] + {id: "p2", summary: "見送りの理由が報告に無く、検収で戻した", evidence: ["S-0012", "S-0013"], level: "skill", action: "change",
@@ -214,7 +215,7 @@ rc=0; "$andon" retro apply S-0020 >/dev/null 2>"$tmp/err" || rc=$?
   || die "当て直した（rc=$rc）: $(cat "$tmp/err")"
 echo 'ok 当て済みの振り返りは当て直さない'
 
-# ADR-0075 受け入れ条件 6: 委譲に merge があるプロジェクトでは、直す課題（担当の課題）の履歴の最初の merge と依頼書の Settings が auto。
+# ADR-0075 受け入れ条件 6（振り返りの直す課題も特別扱いせずラインの決まりでマージする。ADR-0028 決めたこと 15）: 委譲に merge があるプロジェクトでは、直す課題（担当の課題）の履歴の最初の merge と依頼書の Settings が auto。
 # オーナーの課題は merge を持たないまま。同じ一覧を別の振り返り S-0021 に置き、委譲を持つ別のセルの repo を、この apply だけに渡す
 dws=$tmp/ws-merge
 mkdir -p "$dws/projects/sample-site"
@@ -249,7 +250,7 @@ jq -e --rawfile b "$k/issues/$w1/brief.md" '.brief == $b and ([.checks[] | selec
 kanban show "$dp" --json | jq -e '.issue.who == "person" and (.issue | has("merge") | not)' >/dev/null || die "オーナーの課題 $dp の merge が変わった: $(kanban show "$dp" --json | jq -c .issue)"
 echo 'ok ADR-0075 受け入れ条件 6: 委譲に merge があるプロジェクトでは、直す課題の merge は auto で、オーナーの課題は merge を持たない'
 
-# 20: ルーチンの例は kanban の形式に通り、毎日撃たれ、手で撃て、paused で止まる
+# 20: ルーチンの例は kanban の形式に通り、毎日撃たれ、手で撃て、paused で止まる（振り返りはルーチンが足す課題。ADR-0028 決めたこと 1）
 ex=$here/package/skills/retro/assets/retro.yaml
 grep -qE '^schedule: "[0-9]+ [0-9]+ \* \* \*"$' "$ex" || die "ルーチンの例が毎日でない: $(grep schedule "$ex")"
 for paused in false true; do

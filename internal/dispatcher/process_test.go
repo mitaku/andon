@@ -92,7 +92,7 @@ func mismatches(rec string, fields []string, seen map[string][]string) []string 
 }
 
 // TestStateFieldsInProcess は dispatcher の控え（State）の一番上の項目が、どれか 1 本のステートマシンの
-// states[].record か positions[] に 1 回ずつ出て、定義に State に無い項目が無いことを見る（ADR-0017 受け入れ条件 3。
+// states[].record か positions[] に 1 回ずつ出て、定義に State に無い項目が無いことを見る（ADR-0017 受け入れ条件 3・ADR-0017 決めたこと 4。
 // 項目を足す・消すときは process/states/ の対応も直す）。
 func TestStateFieldsInProcess(t *testing.T) {
 	seen := recordFields(t, filepath.Join("..", "..", "process", "states"), "dispatcher")

@@ -142,6 +142,7 @@ echo 'ok 18: 前の直しはマージから 14 日以内のものだけ、マー
 jq -e '[.issues[] | {(.id): .reapplied}] | add == {"S-0007": null, "S-0001": false, "S-0003": true}' "$tmp/out.json" >/dev/null || die "当て直し: $(jq -c '[.issues[] | [.id, .reapplied]]' "$tmp/out.json")"
 echo 'ok 19: 起動と片付けの間に当て直した課題に印（起動の記録の無い課題は null）'
 
+# 記録をまとめる command は読むだけ（ADR-0028 決めたこと 1）
 after=$( (cd "$tmp" && find sample-site claude pkg -type f -exec sha1sum {} +) | sort)
 [ "$before" = "$after" ] || die "kanban かセッションログが書き換わった"
 ! grep -qv '^pr list \|^api --paginate repos/' "$tmp/gh.calls" || die "gh で読む以外を打った: $(cat "$tmp/gh.calls")"

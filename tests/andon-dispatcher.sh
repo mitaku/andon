@@ -891,7 +891,7 @@ ok 'issue.yaml の repo と違う repo の PR は、マージされていても�
 
 # 4f. andon issue settle は 2 回打っても同じ結果（GitHub に聞くのは 1 分に 1 回・通知は 1 回・finish は 1 回）。dispatcher が
 #     自分でマージした PR（gate の記録 library/gate/<head>.json の merged が true）は、dispatcher の控えを読まずに見分けて片付けない
-#     （同じ巡で finish が失敗してもオーナーのマージと誤報しない）。ADR-0017 決めたこと 5 の (d)・受け入れ条件 7
+#     （同じ巡で finish が失敗してもオーナーのマージと誤報しない）。ADR-0017 決めたこと 5 の (d)・ADR-0017 決めたこと 6・受け入れ条件 7
 settle() { freeze; HC_TERMINAL_ID=dispatcher "$andon" issue settle "$1"; }
 hm=$(newtask 'dispatcher がマージした課題' person)
 work "$hm" docs/a.md
@@ -1773,7 +1773,8 @@ event() { # event <タイトル>: dispatcher が通知 report を積む出来事
 sent() { cat "$tmp/hc/sent" 2>/dev/null | grep -c '^t5	'; }
 
 park "$id"
-# 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）。<news> の末尾は andon news ack の1行（ADR-0010 決めたこと 3）
+# 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）。<news> の末尾は andon news ack の1行（ADR-0010 決めたこと 3）。
+#     Stop は block でなく additionalContext で渡す（ADR-0019 決めたこと 6）
 cos working 3
 id=$(event 'ターンの中の通知')
 [ "$(sent)" = 0 ] || die 'working の Chief of Staff に hc send した'

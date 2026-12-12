@@ -888,7 +888,7 @@ esac
 EOF
 chmod +x "$tmp/bin/hc"
 field() { kanban show "$1" --json | jq -r --arg k "$2" '.issue[$k] // ""'; }
-# 起動の記録（contract.md §18。ADR-0028 受け入れ条件 1〜4）の土台: ハーネスはバージョンを返し、パッケージの置き場は
+# 起動の記録（contract.md §18。ADR-0028 受け入れ条件 1〜4。ADR-0028 決めたこと 3・7）の土台: ハーネスはバージョンを返し、パッケージの置き場は
 # この repo の package/ を HEAD から写して、その commit で焼いた印（andon package stamp）を付ける。auto memory の目録はセルの repo の memory/（git の外）
 printf '#!/bin/sh\necho "9.9.9 (Claude Code)"\n' > "$tmp/bin/claude"; printf '#!/bin/sh\necho "codex-cli 9.9.9"\n' > "$tmp/bin/codex"; chmod +x "$tmp/bin/claude" "$tmp/bin/codex"
 pkgc=$(git -C "$src" rev-parse HEAD)

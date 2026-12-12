@@ -76,7 +76,7 @@ grep -q 'セル' "$home/.config/herdr-core/templates/claude.md" && pass "プロ�
   && grep -qxF "skill update --all --dir $home/.agents/skills alpha" "$tmp/gh-calls" \
   && pass "外の skill を gh skill install（エージェントごと）で入れ、置き場ごとに --dir と一覧の名前だけを渡して update --all を打つ（一覧の外の mine は渡さない）" || fail "外の skill: $(cat "$tmp/gh-calls")"
 grep -qF "\`$pkg/skills/worker/SKILL.md\`" "$home/.config/herdr-core/templates/codex.md" && pass "プロファイルの /opt/andon を ANDON_HOME に置き換える" || fail "置換: $(cat "$home/.config/herdr-core/templates/codex.md")"
-# 配布した起動・再開の引数は、信頼した repo の .codex/config.toml より強い層で記憶を止める。
+# 配布した起動・再開の引数は、信頼した repo の .codex/config.toml より強い層で記憶を止める（ADR-0020 決めたこと 7）。
 for p in codex codex-review codex-resume codex-review-resume; do
   value=$(sed -n 's/^command: //p' "$home/.config/herdr-core/templates/$p.md")
   for key in features.memories memories.generate_memories memories.use_memories analytics.enabled; do

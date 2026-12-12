@@ -239,21 +239,21 @@ echo "$newd" >"$DISPATCHER_PID"
 run() { bash "$script" "$@" >"$tmp/out" 2>&1; }
 same_as() { diff -r "$1" "$img/andon" >/dev/null && cmp -s "$2" "$img/bin/kanban"; }
 
-# === 10. 道具は package/ の下に無い（イメージに入らない） ===
+# === 10. 道具は package/ の下に無い（イメージに入らない。ADR-0027 決めたこと 5） ===
 if [ -f image/apply-main.sh ] && [ -z "$(find package -name 'apply-main*')" ]; then
   pass "10 道具は image/apply-main.sh にあり、package/ の下に無い"
 else
   fail "10 道具が無いか package/ の下にある"
 fi
 
-# === 5a. 当てる前 ===
+# === 5a. 当てる前（記録 1 枚と状態を出す口。ADR-0027 決めたこと 7） ===
 if run status && grep -q "イメージのバージョン: ${c0:0:12}" "$tmp/out" && grep -q "当てた commit: 当てていない" "$tmp/out"; then
   pass "5 当てる前は「当てていない」とイメージのバージョン"
 else
   fail "5 当てる前の状態: $(cat "$tmp/out")"
 fi
 
-# === 3a. origin/main の外の commit は断る ===
+# === 3a. origin/main の外の commit は断る（ADR-0027 決めたこと 3） ===
 git -C "$tmp/repo" switch -qc side
 echo side >"$tmp/repo/side.txt"
 git -C "$tmp/repo" add -A
@@ -267,7 +267,7 @@ else
   fail "3 origin/main の外の commit: rc を見る・$(cat "$tmp/out")"
 fi
 
-# === 1・2・3b・7a. 当てる（作業ツリーを汚してから） ===
+# === 1・2・3b・7a. 当てる（作業ツリーを汚してから。その場で上書きし、1 つの commit の全部を当てる。ADR-0027 決めたこと 1・2・3） ===
 echo "dirty-marker-$$" >>"$tmp/repo/package/writing.md"
 grep -q "dirty-marker-$$" "$tmp/repo/package/writing.md" || fail "3 作業ツリーを汚せていない"
 : >"$CALLS"
@@ -349,7 +349,7 @@ else
   fail "7 当てたあとの呼び出し: $(cat "$CALLS")"
 fi
 
-# === 8a. 動いている端末の一覧を出す。止めない ===
+# === 8a. 動いている端末の一覧を出す。止めない（ADR-0027 決めたこと 6） ===
 if grep -q 'worker-alpha' "$tmp/out_apply" && grep -q 'worker-beta' "$tmp/out_apply" \
   && ! grep -q 'gone-gamma' "$tmp/out_apply" && ! grep -Eq '^  t[0-9a-z]+ dispatcher ' "$tmp/out_apply"; then
   pass "8 当てる前から動いている端末（dispatcher・動いていないものを除く）を出す"
@@ -362,7 +362,7 @@ else
   fail "8 端末を止めた: $(cat "$CALLS")"
 fi
 
-# === 5b・5c. 当てたあと・main が2つ進んだあと ===
+# === 5b・5c. 当てたあと・main が2つ進んだあと（ADR-0027 決めたこと 7） ===
 if run status && grep -q "当てた commit: $c1" "$tmp/out" && grep -q "origin/main からの遅れ: 0" "$tmp/out" \
   && grep -q "イメージのバージョン: ${c0:0:12}" "$tmp/out"; then
   pass "5 当てたあとは当てた commit と遅れ 0"
@@ -426,7 +426,7 @@ else
   fail "12 読めない記録から当てる: $(cat "$rec") $(cat "$tmp/out")"
 fi
 
-# === 9b. image/ が変わったら警告して当てる ===
+# === 9b. image/ が変わったら警告して当てる（ADR-0027 決めたこと 10） ===
 printf 'x\n' >"$tmp/repo/image/drift-marker.txt"
 git -C "$tmp/repo" add -A
 git -C "$tmp/repo" commit -qm drift
@@ -492,7 +492,7 @@ else
 fi
 : >"$OTEL_PID"
 
-# === 6a. 2回当ててから戻す ===
+# === 6a. 2回当ててから戻す（イメージのバージョンへ戻す口。ADR-0027 決めたこと 8） ===
 if run apply && [ "$(jq -r .image_commit "$rec")" = "${c0:0:12}" ]; then
   pass "6 2回目を当てても記録のイメージのバージョンは最初のまま"
 else
@@ -531,7 +531,7 @@ fi
 : >"$OTEL_PID"
 if run status && grep -q "当てた commit: 当てていない" "$tmp/out"; then pass "6 戻したあとの状態は「当てていない」"; else fail "6 戻したあとの状態: $(cat "$tmp/out")"; fi
 
-# === 6b. andon と kanban を壊してから戻す ===
+# === 6b. andon と kanban を壊してから戻す（ADR-0027 決めたこと 8） ===
 # 13. 受け口が動いていなければ、当てる道具は受け口に触らずに当てる（受け口を起動するかは boot が決める。hc があれば起動する〈ADR-0060 決めたこと 4〉）
 : >"$CALLS"
 if run apply && ! grep -q '受け口' "$tmp/out" && [ "$(grep -c '^andon boot ' "$CALLS")" = 1 ] && ! grep -q '^otel ' "$CALLS"; then

@@ -25,12 +25,15 @@ case " $(fm package/templates/chief-of-staff.md command) " in *" --add-dir /opt/
 w=package/skills/worker/SKILL.md; ce=package/skills/chief-engineer/SKILL.md
 sec3=$(sed -n '/^## 3\. 検査・commit・PR$/,/^## 4\./p' "$w")
 chk3() { grep -qF -- "$2" <<<"$sec3" && pass "ADR-0026 A1: worker §3 に $1" || fail "ADR-0026 A1: worker §3 に $1 が無い"; }
+# 課題番号は本文の末尾のメモ 1 行にだけ置き、タイトルからは外す（ADR-0026 決めたこと 2・6）
 chk3 "タイトル・commit に課題番号を書かない" 'PR のタイトル・commit のタイトル・commit の本文に入れない'
 chk3 "メモの行の形" '`Memo: 内部の課題番号 <id>`（repo が英語なら `Memo: internal issue <id>`）'
+# 本文は 6 つの見出しで、3 節が必須（ADR-0026 決めたこと 4）
 chk3 "6つの見出しと必須の3節" '必須は「変更理由」「やったこと」「検証結果と確かめ方」の3節'
 for h in 変更範囲 トレードオフ 影響範囲; do grep -q "^     | $h | あれば |" <<<"$sec3" || fail "ADR-0026 A1: worker §3 の表に $h が無い"; done
-chk3 "長い物だけ details に畳む" '長い物だけ `<details>`／`<summary>` に畳む'
-chk3 "状態の図" '変更前と変更後の状態の図（Mermaid）'
+chk3 "長い物だけ details に畳む" '長い物だけ `<details>`／`<summary>` に畳む'   # ADR-0026 決めたこと 8
+chk3 "状態の図" '変更前と変更後の状態の図（Mermaid）'   # ADR-0026 決めたこと 5
+# セルの物は指さず、repo と PR だけで解けるように書く（ADR-0026 決めたこと 1・3）
 chk3 "ほかの PR は URL か owner/repo#n" '`owner/repo#n`'
 chk3 "セルの物を指さず案件の repo は Andon の用語を書かない" '案件の repo では Andon の用語'
 # ADR-0026 A2
