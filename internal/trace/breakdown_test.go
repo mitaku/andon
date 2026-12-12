@@ -216,6 +216,7 @@ func TestWikiRefs(t *testing.T) {
 // --children の待ち・別のセッションの待ちは数えない。直に打つ checks の待ちと重なれば 1 回にする。
 func TestBreakdownHcWaits(t *testing.T) {
 	const sessP = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+	const sessN = "1c8f0e2a-5d3b-4e7a-9f6c-0b2d4e6a8c1f"
 	dir := t.TempDir()
 	const tr = "c43ee97f7dd8f491fa3848a4438c5d81"
 	bash := func(id, sess, from, to, cmd string) spec {
@@ -261,18 +262,23 @@ func TestBreakdownHcWaits(t *testing.T) {
 		bash("n2", sessP, "03:00:02", "03:05:02", "hc wait prep; hc rm prep; hc kill web2"),
 		bash("n3", sessP, "03:06:00", "03:06:01", "hc run --json --bg --name checks -- gh pr checks 724 --watch"),
 		bash("n4", sessP, "03:06:02", "03:08:02", "hc wait t9 --json"),
+		// andon issue checks を裏に回し、hc wait を打たずに終わりの知らせを受けてから読む（worker skill §3 の 4）
+		bash("c1", sessN, "04:00:00", "04:00:01", "hc run --json --bg --name s-0001-ck -- andon issue checks S-0001"),
+		bash("c2", sessN, "04:20:00", "04:20:01", "hc read t700; hc rm t700"),
 	}
 	put(t, filepath.Join(dir, "issues", "S-0001", "traces.jsonl"), line(t, "S-0001", "worker", spans...))
-	b, err := BreakdownOf(dir, "S-0001", []string{sessA, sessB, sessR, sessP}, "worker", "")
+	b, err := BreakdownOf(dir, "S-0001", []string{sessA, sessB, sessR, sessP, sessN}, "worker", "")
 	if err != nil || b == nil {
 		t.Fatalf("内訳: %v %v", b, err)
 	}
-	// sessA: l2 の 1 秒 + w1・g1・w2 を重なりを 1 回にした 01:00:12〜01:05:13 の 301 秒 + l4 の 1 秒 + w6 の 120 秒 + l5 の 1 秒
-	// sessB: l6 の 1 秒 + w8 の 60 秒（w7 の t443 は sessB で回した端末より前に名指したので結ばない）
-	// sessR: o1 の 1 秒 + o3 の 120 秒 + o5 の 1 秒 + o6 の 180 秒
-	// sessP: n3 の 1 秒 + n4 の 120 秒
-	if b.Waits.CIMs != 908000 {
-		t.Errorf("ci_ms = %d, want 908000: %s", b.Waits.CIMs, breakdownJSON(t, b))
+	// 裏に回した checks の端末は、回した Bash の始まりから、その端末を初めて名指した Bash の始まりまでも数える。
+	// sessA: l2 から w1 までと w1・g1・w2 を重なりを 1 回にした 01:00:10〜01:05:13 の 303 秒 + l4 から w6 の終わりまでの 122 秒 + l5 の 1 秒
+	// sessB: l6 から w8 の終わりまでの 62 秒（w7 の t443 は sessB で回した端末より前に名指したので結ばない）
+	// sessR: o1 から o3 の終わりまでの 723 秒（t501 を初めて名指すのは o3） + o5 から o6 の終わりまでの 182 秒
+	// sessP: n3 から n4 の終わりまでの 122 秒
+	// sessN: c1 から c2 の始まりまでの 1200 秒（hc wait を打たずに待った）
+	if b.Waits.CIMs != 2715000 {
+		t.Errorf("ci_ms = %d, want 2715000: %s", b.Waits.CIMs, breakdownJSON(t, b))
 	}
 }
 

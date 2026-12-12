@@ -1284,7 +1284,7 @@
               "minimum": 0
             },
             "ci_ms": {
-              "description": "Bash tool spans whose full command waits for the pull request checks (gh pr checks, gh run watch, andon issue checks), and hc wait spans on a terminal started with hc run --bg to run those checks (the address is bound to the launch by hc address order within a session), overlaps counted once.",
+              "description": "Bash tool spans whose full command waits for the pull request checks (gh pr checks, gh run watch, andon issue checks), hc wait spans on a terminal started with hc run --bg to run those checks, and the time from the start of the Bash span that started such a terminal to the start of the first Bash span that names it (the address is bound to the launch by hc address order within a session), overlaps counted once.",
               "type": "integer",
               "minimum": 0
             },
