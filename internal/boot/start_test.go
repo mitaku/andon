@@ -3,6 +3,7 @@ package boot
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -343,4 +344,58 @@ esac
 	if !strings.Contains(f.log.String(), "片付けた") {
 		t.Errorf("log=%q", f.log.String())
 	}
+}
+
+// ADR-0082 受け入れ条件 3: boot は、dispatcher の端末の前に再開の途中のもの（引数つきのシェル・再開の helper）が出ていれば、
+// 始まって 30 秒（ここでは縮めた長さ）を過ぎるまで読み直す。その間に andon dispatcher run に替われば何もせず、
+// 替わらなければ片付けて起動し直す。始まった時刻は、前に出ているプロセス（ここでは本物の子）の /proc から読む。
+func TestStartDispatcherWaitsForResume(t *testing.T) {
+	// 前に出ている再開の helper の代わりに、場面ごとに本物の子を始める（始まった時刻は場面の頭）
+	resuming := func(t *testing.T) string {
+		child := exec.Command("sleep", "30")
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { child.Process.Kill(); child.Wait() })
+		return `{"name":"herdr-core","pid":` + strconv.Itoa(child.Process.Pid) + `,"argv":["/h/herdr-core","__resume","/s/resume-1-ab.json","--first"]}`
+	}
+	old, oldWait := dispatcher.ResumeGrace, dispatcherWait
+	dispatcher.ResumeGrace, dispatcherWait = 300*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { dispatcher.ResumeGrace, dispatcherWait = old, oldWait })
+
+	t.Run("替わる", func(t *testing.T) {
+		f, e, d := dispatcherFixture(t)
+		space, tab := dispatcher.Place(e.Workspace)
+		put(t, filepath.Join(d, "term"), term(resuming(t)))
+		put(t, filepath.Join(d, "term.2"), `{"address":"t1","state":"live","labels":{"herdr.space":"`+space+`","herdr.tab":"`+tab+`"},"foreground":{"name":"andon","argv":["/opt/andon/bin/andon","dispatcher","run"]}}`)
+		if err := startDispatcher(e); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(d, "log")); err == nil {
+			b, _ := os.ReadFile(filepath.Join(d, "log"))
+			t.Fatalf("その場の再開が済んだのに hc を打った: %q", b)
+		}
+		if got := f.log.String(); !strings.Contains(got, "すでに動いている") {
+			t.Errorf("log=%q", got)
+		}
+	})
+	t.Run("止まる", func(t *testing.T) {
+		f, e, d := dispatcherFixture(t)
+		begin := time.Now()
+		put(t, filepath.Join(d, "term"), term(resuming(t)))
+		if err := startDispatcher(e); err != nil {
+			t.Fatal(err)
+		}
+		log, _ := os.ReadFile(filepath.Join(d, "log"))
+		calls := strings.Split(strings.TrimSpace(string(log)), "\n")
+		if len(calls) != 4 || calls[0] != "keep t1 --off" || calls[1] != "kill t1" || !strings.HasPrefix(calls[3], "run ") {
+			t.Fatalf("止まった再開を片付けて起動し直さない: %q", log)
+		}
+		if time.Since(begin) < 200*time.Millisecond {
+			t.Fatal("待たずに片付けた")
+		}
+		if got := f.log.String(); !strings.Contains(got, "再開が止まっていた") {
+			t.Errorf("log=%q", got)
+		}
+	})
 }

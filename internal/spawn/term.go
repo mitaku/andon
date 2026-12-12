@@ -23,6 +23,27 @@ func BareShell(argv []string) bool {
 	return len(argv) == 1 && Shells[strings.TrimPrefix(filepath.Base(argv[0]), "-")]
 }
 
+// Resuming は argv が herdr-core の再開の途中に前に出るものか（ADR-0082 決めたこと 5）。herdr-core 0.1.23 は、
+// 再開の合図を出した端末を、シェルの起動の指定（bash -lic '<台本>' … など）で起動し、そのシェルが再開の helper
+// （<herdr-core> __resume <ファイル> …。argv の頭と名前が herdr-core）に替わり、helper が合図の command に替わる。前の2つを再開の途中と読む。
+// 引数の無いシェル（素のシェルに戻った端末）は含めない。name は前に出ているプロセスの名前（hc get の foreground.name）。
+// シェルの起動の指定と読むのは、名前もシェルのときだけにする。シェルを直に指す shebang の台本（#!/bin/bash の ./run）は、
+// argv の頭がシェルでも名前が台本の名前になるので、オーナーが動かしているものとして再開の途中と読まない。
+// herdr-core は shell から helper、helper から合図の command へ exec でつなぐので、再開の途中の名前はシェルか helper になる。
+// 再開の helper は herdr-core の実行ファイル（current_exe）で、hc は herdr-core への symlink の名前。
+// argv の頭と名前の両方がこれのときだけ helper と読む（2 語目が __resume のほかのプログラムは触らない）。
+var resumeHelpers = map[string]bool{"herdr-core": true, "hc": true}
+
+func Resuming(name string, argv []string) bool {
+	switch {
+	case len(argv) >= 3 && argv[1] == "__resume" && resumeHelpers[filepath.Base(argv[0])] && resumeHelpers[name]:
+		return true
+	case len(argv) >= 2 && Shells[strings.TrimPrefix(filepath.Base(argv[0]), "-")] && Shells[strings.TrimPrefix(name, "-")]:
+		return true
+	}
+	return false
+}
+
 type Term struct {
 	Address    string            `json:"address"`
 	Name       string            `json:"name"`
