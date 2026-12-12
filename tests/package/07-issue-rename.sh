@@ -9,9 +9,9 @@ grep -q '^\*\*課題\*\*（issue）:' "$g" && grep -q '^\*\*作業\*\*（task）
 left=$(grep -n 'タスク' "$g" | grep -v '^[0-9]*:_避ける_' | grep -v '^[0-9]*:| タスク' || true)
 [ -z "$left" ] && pass "glossary の「タスク」は「避ける」の行と仮設の語の表にしか無い" || fail "glossary に「タスク」が残る: $left"
 # skill 7本と template 8本に「タスク」と andon task・旧欄名・旧キーが無い（glossary は上で見た）。
-# andon task は ADR-0074 でオーナーの手作業の command になったので、その 3 つの葉（create・call・close）だけは書いてよい
+# andon task は ADR-0074 でオーナーの手作業の command になったので、その 4 つの葉（create・call・close と ADR-0081 の handoff）だけは書いてよい
 left=$(grep -rnE 'タスク|to: task|from: task|max-tasks|created_task|task\.yaml|kanban/tasks' package/skills package/templates --exclude-dir=glossary || true)
-old_task() { grep -rnoE 'andon task( [^ `]+)?' "$@" | grep -vE ':andon task (create|call|close)$' || true; }
+old_task() { grep -rnoE 'andon task( [^ `]+)?' "$@" | grep -vE ':andon task (create|call|close|handoff)$' || true; }
 left+=$(old_task package/skills package/templates --exclude-dir=glossary)
 [ -z "$left" ] && pass "skill と template に「タスク」・葉の無い andon task・旧キーが無い" || fail "旧語が残る: $left"
 # 検査が当たる場合があること: 葉の無い andon task と、知らない葉の andon task を置いた写しで 2 行とも当たり、3 つの葉の行には当たらない
