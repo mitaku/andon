@@ -22,7 +22,7 @@
 | 10 | 改善の PR はふつうの直す課題の PR として出し、ラベルは `retro` にする | `package/skills/worker/SKILL.md` | 検査 | 生きている |
 | 11 | トリアージとは分けたまま回し、日報と報告の `## Remember` を振り返りも根拠として読む | `package/skills/retro/SKILL.md` | 検査 | 生きている |
 | 12 | 名前は `retro` にし、結果の記録の書き込みは片付けのあとの仕事に足し、古い課題の欄は null で読む | `process/states/aftermath.yaml` | 検査 | 生きている |
-| 13 | 振り返りは毎日回し、読むのは直近 7 日、1 回に切る直す課題は 2 件まで | `package/skills/retro/assets/retro.yaml` | — | 覆された → ADR-0039（上限を外し、回すきっかけを 25 件ごとと毎朝に改めた。読む期間の直近 7 日は生きている） |
+| 13 | 振り返りは毎日回し、読むのは直近 7 日、1 回に切る直す課題は 2 件まで | `package/skills/retro/assets/retro.yaml` | まだ無い | 覆された → ADR-0039（上限を外し、回すきっかけを 25 件ごとと毎朝に改めた。読む期間の直近 7 日は生きている） |
 | 14 | 反論を受けて、オーナーの文を抜く規則・根拠の単位・出し直しの条件・マージ後のことの読み先・git の外にあるものの扱いを改める | `internal/retro/typed.go`・`internal/retro/patterns.go` | 検査 | 生きている |
 | 15 | 振り返りが切った直す課題のマージは特別扱いせず、ラインの決まりに任せる | `package/skills/chief-of-staff/playbooks/retro.md` | 検査 | 生きている（Andon を開発するセルでは、skill・`AGENTS.md`・テンプレート・モデルの規則などに触れる直しを、ADR-0039 決めたこと 9 と ADR-0041 決めたこと 10 がレベル B に下げた。ほかのレベル C の直しはオーナーがマージする） |
 | 16 | Andon を開発するセルでは、トリアージも毎朝 1 回回す | この ADR | 記録 | 生きている（セルの kanban の設定で、repo に無い） |
