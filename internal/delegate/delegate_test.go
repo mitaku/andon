@@ -164,7 +164,7 @@ func signalsOf(sig string) string {
  "references": ["github.com/example/design-notes", "https://example.com/spec"], "signals": [` + sig + `]}`
 }
 
-// ADR-0011 受け入れ条件 1: signals の正しい形は通り、書き直しても（andon delegation grant）そのまま残る。
+// ADR-0011 受け入れ条件 1（ADR-0011 決めたこと 11）: signals の正しい形は通り、書き直しても（andon delegation grant）そのまま残る。
 func TestParseProjectSignals(t *testing.T) {
 	j := `{"version": 1, "project": {"title": "Sample site", "prefix": "S"}, "repos": ["github.com/example/sample-site"],
  "references": ["github.com/example/design-notes"],

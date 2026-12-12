@@ -475,7 +475,7 @@ await check('inbox: 行燈の状態は Needs you から決まる。空なら消�
   assert.deepEqual(lantern(), ['red', 2], 'Failed があるのに赤でない');
   state.terms.pop();
   assert.deepEqual(lantern(), ['amber', 1]);
-  // Opening a paneless role's reply is looking (ADR-0015 decision 7): the inbox drops it, so does the lantern.
+  // Opening a paneless role's reply is looking (ADR-0015 決めたこと 7): the inbox drops it, so does the lantern.
   v.open(v.model().needs[0]);
   assert.deepEqual(lantern(), [null, 0], '見た返事で灯ったまま');
   // A filter hides rows from the column, not from the lantern.

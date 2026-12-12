@@ -218,7 +218,7 @@ func TestStart(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.wt(), ".git")); err != nil || !strings.Contains(f.branches(), "sample-site/S-0007-add-the-button") {
 		t.Errorf("worktree か branch が無い: %v %q", err, f.branches())
 	}
-	// 置き場はセルの repo の .worktrees（ADR-0012 決めたこと 6）。中の .gitignore（*）でセルの repo の git status に出ない
+	// 置き場はセルの repo の .worktrees（ADR-0012 決めたこと 6、ADR-0005 決めたこと 7）。中の .gitignore（*）でセルの repo の git status に出ない
 	if b, err := os.ReadFile(filepath.Join(f.plant, ".worktrees", ".gitignore")); err != nil || string(b) != "*\n" {
 		t.Errorf(".worktrees/.gitignore = %q, %v", b, err)
 	}
@@ -269,7 +269,7 @@ func TestStart(t *testing.T) {
 	if l := read(t, filepath.Join(f.root, "kanban", "issues", "S-0007", "library", "launches.jsonl")); !strings.Contains(l, `"harness":{"name":"claude","version":"claude 0.0.0-fake"}`) {
 		t.Errorf("起動の記録の harness が偽の claude でない:\n%s", l)
 	}
-	// skill はプロファイルの command が system prompt に足す（ADR-0001 決定 3）。最初のメッセージで読ませない
+	// skill はプロファイルの command が system prompt に足す（ADR-0001 決めたこと 3）。最初のメッセージで読ませない
 	if all := strings.Join(calls, "\n"); strings.Contains(all, "SKILL.md") || strings.Contains(all, "先に") {
 		t.Errorf("最初のメッセージに「先に読む」の行が残る:\n%s", all)
 	}
@@ -868,7 +868,7 @@ func TestStartFirstMessageNoLabel(t *testing.T) {
 	}
 }
 
-// 担当の置き場のラベルは slug・id・タイトルだけで決まる（machine を引数に取らない。ADR-0002 決めたこと 6・前提 7、ADR-0003）。
+// 担当の置き場のラベルは slug・id・タイトルだけで決まる（machine を引数に取らない。ADR-0002 決めたこと 6・13・前提 7、ADR-0003 決めたこと 1・2・4）。
 func TestWorkLabels(t *testing.T) {
 	want := []string{"project=sample-site", "issue=S-0007", "title=Add the button",
 		"herdr.space=andon-sample-site-S-0007", "herdr.tab=andon-sample-site-S-0007"}

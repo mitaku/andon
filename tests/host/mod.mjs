@@ -54,6 +54,7 @@ add({ role: 'chief-of-staff' });
 add({ role: 'chief-engineer', issue: 'A-1', title: '設計', address: 't2' });
 add({ issue: 'A-2', title: '修正', work: true, address: 't3' });
 add({ issue: 'A-2', title: '別マシン', work: true, machine: 'sample-machine', address: 't3' });
+// The mod names Spaces and tabs from the labels, by the naming rule (ADR-0002 決めたこと 15・16).
 assert.deepEqual(render(), [
   ['space.rename', { id: 'andon-sample-site', name: slug }],
   ['tab.rename', { id: 'andon-sample-site-cos', name: 'CoS' }],
@@ -69,6 +70,7 @@ for (const [kind, { id, name }] of calls) {
   targets.find(t => t.id === id).name = name.trim();
 }
 assert.deepEqual(render(), []);
+// The dispatcher's tab is named dispatcher (ADR-0002 決めたこと 22).
 // The dispatcher has no project label. One ledger: it shares the project's
 // command-side Space; else it sits in the plant's own Space.
 terminals.push({ address: 't9', state: 'live', labels: { role: 'dispatcher', 'herdr.space': 'andon-sample-site', 'herdr.tab': 'andon-sample-site-dispatcher' } });

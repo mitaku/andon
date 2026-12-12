@@ -3,7 +3,7 @@
 #      用語集は書き方の節と語の決まりを持たず writing.md を指す、CE skill の問いの出し方、ask-one-by-one の読み手。
 #      ADR-0052 受け入れ条件 1: writing.md のタイトルとテーマの決まりの 1 行と例・括弧の決まり、用語集の 1人1テーマ、文書の形の 1 行目。
 #      オーナーへはふだんの言葉で言う語: drain.go の写しの行が用語集の表にあり、writing.md が表を指す。
-# === 8. 役の略称とオーナーへの書き方（ADR-0013 受け入れ条件 1・2） ===
+# === 8. 役の略称とオーナーへの書き方（ADR-0013 受け入れ条件 1・2。ADR-0013 決めたこと 2・3・5・8〜13） ===
 g=package/skills/glossary/SKILL.md
 grep -q '^\*\*Chief Engineer\*\*（chief-engineer。略して CE）:' "$g" && grep -q '^\*\*Chief of Staff\*\*（chief-of-staff。略して CoS）:' "$g" \
   && pass "用語集の Chief Engineer の項に「略して CE」がある" || fail "用語集に CE の略称が無い"
@@ -57,6 +57,7 @@ left=$(sed '/^## 仮設の語/,$d' "$g" | grep -nE '席|端末の土台|持ち�
 grep -q '^\*\*検査\*\*（checks）:' "$g" && grep -q '条件表' "$g" \
   && pass "用語集の残す語（検査・条件表）は残る" || fail "用語集から残す語が消えた"
 # ADR-0040 A1: 用語集の 2 つの項は kanban と gate で、「台帳」「ゲート」の項は無い。writing.md の語の決まりの例に「バージョン」があり「台帳」が無い
+# 用語集から「台帳」と「ゲート」を外す（ADR-0013 決めたこと 24）
 # old_terms <用語集> <writing.md>: 食い違いを1行で出す（空なら合っている）
 old_terms() {
   local m=''
@@ -141,6 +142,7 @@ sed 's/^\(\t{"灯り", "オーナーの判断待ち"},\)$/\1\n\t{"見張り", "�
 sed 's/言い換えの一覧は用語集の.*$//' "$wr" >"$tmp/writing.md"
 [ -n "$(owner_words "$g" "$dw" "$tmp/writing.md")" ] || miss="$miss [writing.md の指す文を消した]"
 [ -z "$miss" ] && pass "オーナーへはふだんの言葉で言う語: 写しで落ちる（検査が見ている）" || fail "オーナーへはふだんの言葉で言う語: 写しで落ちない:$miss"
+# CE の問いの出し方も 1 回の返事で 1 問（ADR-0013 決めたこと 6）
 ! grep -q '一度に出すのは互いに依らない問いの全部' "$ce" && grep -q 'ask-one-by-one skill §2 に従う（1回の返事で1問）' "$ce" \
   && pass "CE skill の問いの出し方は ask-one-by-one §2 を指す（束で出す行が無い）" || fail "CE skill の問いの出し方が ask-one-by-one §2 を指していない"
 fm package/skills/ask-one-by-one/SKILL.md description | grep -q 'Chief Engineer（CE）' \

@@ -152,6 +152,7 @@ func runMain(args ...string) (int, string, string) {
 	return rc, out.String(), errb.String()
 }
 
+// Chief Engineer は worktree を cwd に起動したまま、指揮側の Space に担当と同じ規則の tab で出る（ADR-0002 決めたこと 8・11）。
 func TestStartsChiefEngineer(t *testing.T) {
 	f := newFake(t)
 	rc, out, errs := runMain("--repo", "github.com/example/sample-site", "Billing の設計")
@@ -191,7 +192,7 @@ func TestStartsChiefEngineer(t *testing.T) {
 	if len(calls) != len(want) {
 		t.Fatalf("calls:\n%s", strings.Join(calls, "\n"))
 	}
-	// skill はプロファイルの command が system prompt に足す（ADR-0001 決定 3）。最初のメッセージで読ませない
+	// skill はプロファイルの command が system prompt に足す（ADR-0001 決めたこと 3）。最初のメッセージで読ませない
 	if all := strings.Join(calls, "\n"); strings.Contains(all, "SKILL.md") || strings.Contains(all, "先に") {
 		t.Errorf("最初のメッセージに「先に読む」の行が残る:\n%s", all)
 	}
@@ -372,6 +373,7 @@ func TestShellChiefEngineerIsLeft(t *testing.T) {
 	}
 }
 
+// 経緯は --brief - の stdin で依頼書に渡す（ADR-0009 決めたこと 2）。
 func TestBriefFromStdin(t *testing.T) {
 	head := "# タイトル\n\nChief Engineer の課題。オーナーと直接話して仕様・設計を詰め、文書にして Chief of Staff へ渡す。\n" +
 		"タイトルはオーナーの1行。手順は skill chief-engineer。\n"

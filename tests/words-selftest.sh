@@ -289,7 +289,7 @@ exc docs/adr/0026-pr-rules-for-outside-readers.md '| 16 | 「題」をタイト�
 exc docs/adr/0053-command-system.md '「題」をタイトルとテーマに替える作業（ADR-0052）が使い方の文を触る'
 setup; mkdir -p "$tmp/r/docs/adr"; echo '6. 残りは「土台」5 件、「題」2 件' >"$tmp/r/docs/adr/0040-kanban-gate-version-words.md"
 expect fail 'ADR-0040 の事実 5 でない行の「題」2 件で落ちる'
-setup; mkdir -p "$tmp/r/docs/adr"; echo '21. yomiyasu は「台帳」「題」を直す' >"$tmp/r/$adr"; expect fail 'ADR-0013 の決めたこと 20 でない行の「題」で落ちる'
+setup; mkdir -p "$tmp/r/docs/adr"; echo '21. yomiyasu は「台帳」「題」を直す' >"$tmp/r/$adr"; expect fail 'ADR-0013 の決めたこと 20（言及）でない行の「題」で落ちる'
 setup; sed -i 's/^## 未リリース$/&\n- 番号（題）を添える/' "$tmp/r/CHANGELOG.md"; expect fail 'CHANGELOG の未リリースの「題」で落ちる'
 chl() { # chl <v0.0.15 の節の行> <v0.0.14 の節の行>。置き換えのあとと前に切ったバージョンの節に1行ずつ置く
   setup; printf '# CHANGELOG\n\n## 未リリース\n\n## v0.0.15 — 2026-12-01\n%s\n\n## v0.0.14 — 2026-11-23\n%s\n' "$1" "$2" >"$tmp/r/CHANGELOG.md"

@@ -14,7 +14,7 @@ import (
 	"andon/internal/ledger"
 )
 
-// 扱いの表は ADR-0010 決めたこと 1（と 7）と同じ。
+// 扱いの表は ADR-0010 決めたこと 1・7 と同じ。
 func TestRouteOf(t *testing.T) {
 	g := func(d string) contract.Detail { return contract.GateDetail{Decision: d} }
 	for _, c := range []struct {

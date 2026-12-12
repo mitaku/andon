@@ -8,16 +8,16 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 語は 課題（issue）と 作業（task）にし、課題が作業を内包する。「タスク」は使わない | `package/skills/glossary/SKILL.md` | 生きている |
-| 2 | 識別子を `task` から `issue` に改める。対応表を決める | `docs/ledger.md`・`schema/ledger/issue.v3.schema.json` | 生きている |
-| 3 | kanban の形式を v3 にし、`kanban migrate` が v2 を 1 回で移す。別名は `andon task` だけ、1 バージョン | この ADR | 覆された → この ADR の 7（別名と migrate をやめた） |
-| 4 | 依頼書の欄「やること」を「解決すべき問題」に改める | `package/skills/chief-of-staff/playbooks/brief.md` | 生きている |
-| 5 | 外部トラッカーのものは「<トラッカー名> の Issue」と書き分け、kanban のカードは「課題」と書く | `package/skills/glossary/SKILL.md` | 生きている |
-| 6 | 変える範囲と順は、形式・command・文と mod の順にする | この ADR | 役目を終えた |
-| 7 | 後方互換は作らない。別名・読む側の互換・`kanban migrate` の v2 から v3 は作らず、既存の kanban はオーナーが手で移す | `docs/ledger.md` | 生きている |
-| 8 | 手順 5 のファイル名を直し、`impact` の入れ子のキーも `issue` に揃える | `schema/notification.schema.json` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 語は 課題（issue）と 作業（task）にし、課題が作業を内包する。「タスク」は使わない | `package/skills/glossary/SKILL.md` | 検査 | 生きている |
+| 2 | 識別子を `task` から `issue` に改める。対応表を決める | `docs/ledger.md`・`schema/ledger/issue.v3.schema.json` | 検査 | 生きている |
+| 3 | kanban の形式を v3 にし、`kanban migrate` が v2 を 1 回で移す。別名は `andon task` だけ、1 バージョン | この ADR | — | 覆された → この ADR の 7（別名と migrate をやめた） |
+| 4 | 依頼書の欄「やること」を「解決すべき問題」に改める | `package/skills/chief-of-staff/playbooks/brief.md` | 検査 | 生きている |
+| 5 | 外部トラッカーのものは「<トラッカー名> の Issue」と書き分け、kanban のカードは「課題」と書く | `package/skills/glossary/SKILL.md` | 文 | 生きている |
+| 6 | 変える範囲と順は、形式・command・文と mod の順にする | この ADR | — | 役目を終えた |
+| 7 | 後方互換は作らない。別名・読む側の互換・`kanban migrate` の v2 から v3 は作らず、既存の kanban はオーナーが手で移す | `docs/ledger.md` | 検査 | 生きている |
+| 8 | 手順 5 のファイル名を直し、`impact` の入れ子のキーも `issue` に揃える | `schema/notification.schema.json` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

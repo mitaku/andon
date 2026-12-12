@@ -6,12 +6,12 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 作業側の Space を課題ごとに 1 つにし、id と名前を課題で決める | `internal/issue/start.go`・`docs/contract.md` §8 | 生きている |
-| 2 | tab は担当の 1 つにし、レビュアーは担当と同じ Space・tab に並べる | `internal/dispatcher/loop.go`・`docs/contract.md` §8 | 生きている |
-| 3 | オーナーに担当の端末を指すときは `<id> <タイトル> / <id>` の形で言う | `internal/issue/start.go`・`docs/contract.md` §8 | 生きている |
-| 4 | 別のマシンに出す担当も、置き場のラベルはマシンに依らない | `internal/issue/start.go` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 作業側の Space を課題ごとに 1 つにし、id と名前を課題で決める | `internal/issue/start.go`・`docs/contract.md` §8 | 検査 | 生きている |
+| 2 | tab は担当の 1 つにし、レビュアーは担当と同じ Space・tab に並べる | `internal/dispatcher/loop.go`・`docs/contract.md` §8 | 検査 | 生きている |
+| 3 | オーナーに担当の端末を指すときは `<id> <タイトル> / <id>` の形で言う | `internal/issue/start.go`・`docs/contract.md` §8 | 検査 | 生きている |
+| 4 | 別のマシンに出す担当も、置き場のラベルはマシンに依らない | `internal/issue/start.go` | 検査 | 生きている |
 
 ## 問題
 

@@ -75,7 +75,7 @@ func find(f *File, key string) Record {
 	return Record{}
 }
 
-// ADR-0011 受け入れ条件 2: main の CI の失敗1件と open の issue 2件を書き、2回目で count が増えて件数は増えない。
+// ADR-0011 受け入れ条件 2（ADR-0011 決めたこと 3 の出所）: main の CI の失敗1件と open の issue 2件を書き、2回目で count が増えて件数は増えない。
 // CI が通ったあとは active: false、また失敗すると episodes が 1 増える。delivered_episode は触らない。
 func TestCollectGitHub(t *testing.T) {
 	dir := t.TempDir()
@@ -215,7 +215,7 @@ func TestCollectSkips(t *testing.T) {
 	}
 }
 
-// ADR-0011 受け入れ条件 12: filter が GitHub の検索にそのまま渡る。repo の無い出所は repos を読む。
+// ADR-0011 受け入れ条件 12（ADR-0011 決めたこと 9）: filter が GitHub の検索にそのまま渡る。repo の無い出所は repos を読む。
 func TestFilterPassedAsIs(t *testing.T) {
 	filter := "label:bug -author:<owner>"
 	g := &fake{ci: `{"workflow_runs": []}`, issues: "[]"}
@@ -229,7 +229,7 @@ func TestFilterPassedAsIs(t *testing.T) {
 	}
 }
 
-// ADR-0011 受け入れ条件 12: auth が置いたファイルが mode 600（dir は 700）。GitHub は置かない。
+// ADR-0011 受け入れ条件 12（ADR-0011 決めたこと 10）: auth が置いたファイルが mode 600（dir は 700）。GitHub は置かない。
 func TestAuth(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "signals")
 	var out strings.Builder

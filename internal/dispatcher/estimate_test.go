@@ -65,6 +65,7 @@ func (f *estimateFixture) round(min int) int {
 	return got
 }
 
+// ズレは見込みを超えたとき1回、2倍・4倍で1回ずつ、Chief of Staff にだけ届ける（ADR-0014 決めたこと 6・7）。
 func TestEstimateStagesOnce(t *testing.T) {
 	f := newEstimate(t)
 	for _, c := range []struct{ min, want int }{{29, 0}, {30, 0}, {31, 1}, {45, 0}, {61, 2}, {90, 0}, {121, 4}, {300, 0}} {
@@ -154,6 +155,7 @@ func TestEstimateFirstSight(t *testing.T) {
 	}
 }
 
+// 効かせるのは担当の課題だけで、見込みの無い課題・レビュアー・Chief Engineer には届けない（ADR-0014 決めたこと 8）。
 func TestEstimateSkips(t *testing.T) {
 	for name, edit := range map[string]func(f *estimateFixture){
 		"見込み無し":          func(f *estimateFixture) { delete(f.p.tasks[0], "estimate"); f.p.rows = f.p.rows[1:] },

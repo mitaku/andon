@@ -7,15 +7,15 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | inbox の節を Needs you と役への入口の 2 つに絞り、Done と棚を消す | `package/host/inbox/main.js` | 生きている |
-| 2 | 役への入口の節の見出しを「Projects」にする | `package/host/inbox/main.js` | 生きている |
-| 3 | 役の行は 1 つにし、オーナーを待つ間だけ Needs you に上げる | `package/host/inbox/main.js` | 覆された → ADR-0043（返事で Needs you に上げる部分。役の行が 1 つで、止まったときに上がるのは生きている） |
-| 4 | dispatcher は Projects に出さない | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 生きている |
-| 5 | settle を消し、mod は hc に何も書かない | `package/host/inbox/main.js` | 生きている |
-| 6 | ボードのダイアログを消す | `package/host/inbox/mod.json`・`package/host/inbox/keys.json` | 生きている |
-| 7 | ペインの無い役の返事は、オーナーが開いた turn の間は Reply にしない（仮） | `package/host/inbox/main.js` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | inbox の節を Needs you と役への入口の 2 つに絞り、Done と棚を消す | `package/host/inbox/main.js` | 検査 | 生きている |
+| 2 | 役への入口の節の見出しを「Projects」にする | `package/host/inbox/main.js` | 検査 | 生きている |
+| 3 | 役の行は 1 つにし、オーナーを待つ間だけ Needs you に上げる | `package/host/inbox/main.js` | 検査 | 覆された → ADR-0043（返事で Needs you に上げる部分。役の行が 1 つで、止まったときに上がるのは生きている） |
+| 4 | dispatcher は Projects に出さない | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 検査 | 生きている |
+| 5 | settle を消し、mod は hc に何も書かない | `package/host/inbox/main.js` | 検査 | 生きている |
+| 6 | ボードのダイアログを消す | `package/host/inbox/mod.json`・`package/host/inbox/keys.json` | 検査 | 生きている |
+| 7 | ペインの無い役の返事は、オーナーが開いた turn の間は Reply にしない（仮） | `package/host/inbox/main.js` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

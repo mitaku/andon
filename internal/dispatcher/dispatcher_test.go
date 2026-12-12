@@ -359,7 +359,7 @@ func TestReviewSpanAcrossRebase(t *testing.T) {
 	}
 }
 
-// 担当の端末のラベル herdr.space・herdr.tab をレビュアーに写す（ADR-0002 決めたこと 12・受け入れ条件 3。ADR-0003 で Space も課題ごと）。読めなければ付けない。
+// 担当の端末のラベル herdr.space・herdr.tab をレビュアーに写す（ADR-0002 決めたこと 5・12・受け入れ条件 3。ADR-0003 決めたこと 2 で Space も課題ごと）。読めなければ付けない。
 func TestWorkerPlace(t *testing.T) {
 	bin := t.TempDir()
 	hc := "#!/bin/sh\n[ \"$1 $3\" = 'get --json' ] || exit 9\ncase $2 in\n" +

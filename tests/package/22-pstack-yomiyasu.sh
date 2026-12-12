@@ -33,6 +33,7 @@ grep -qF "$old_line" <<<'`/opt/andon/gh-skills.txt`（既定は空）＋ セル�
   && pass "ADR-0038 決めたこと 18: gh-skills.txt・extskills.go・design.md に「既定は空」が無く、design.md は plugin の登録の正を package/settings.json と書く" \
   || fail "ADR-0038 決めたこと 18: 「既定は空」が残るか、design.md の plugin の登録の正が古い"
 # writing.md の推敲の行（決めたこと 16）と、環境メモの pstack の行（決めたこと 17）
+# 推敲の行は、通す文の種類と、全役が毎回通すことも守る。上の refs_ok はバージョンを固定しないことを見る（ADR-0013 決めたこと 16・17・19）
 pol=$(sed -n '/^## 推敲$/,/^## /p' package/writing.md)
 grep -qF '依頼書・wiki のページ・課題の報告・ダイジェストの4種類の文は、書いたあとに skill yomiyasu で推敲する。' <<<"$pol" \
   && grep -qF '会話の返事・`docs/` の文書・PR の説明文には通さない。' <<<"$pol" && grep -qF 'yomiyasu が入っていないセルでは飛ばす。' <<<"$pol" \
