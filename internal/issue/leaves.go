@@ -27,7 +27,6 @@ const (
 		"stdin を省くと前の報告の本文にレビュー依頼の行を足す。渡せば置き換える。\n" +
 		"レビューが要るかは gate と同じ条件で決める: review: on か、PR の差分がレベル B・C（review: off でも）。\n" +
 		"1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無ければ断る（worker skill §4）。\n" +
-		"検証の地図（.claude/skills/verify-andon/features）を持つ repo の1回目は、「検証の道: 足した分岐 N 件」と分岐ごとの道の行も求める。\n" +
 		"前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件」の行を求める。\n"
 	ReadyUsage = "usage: andon issue submit <id>\n" +
 		"HEAD・report.json・PR の head・レビューが揃えば kanban を review にする。\n" +

@@ -482,11 +482,14 @@ func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
 	}
 }
 
+// mapDir は検証の地図（細かい機能の一覧）の置き場。地図を持つ repo の課題の検査が、この置き場に地図を置く。
+const mapDir = ".claude/skills/verify-andon/features"
+
 // commitMap は fixture の worktree に検証の地図（README.md と、細かい機能 rr-a・rr-b を持つ機能のファイル）を commit し、
-// HEAD・PR の head・報告の commit をその commit に合わせる。地図の無い fixture（ほかの検査）は足した分岐の行を求められない。
+// HEAD・PR の head・報告の commit をその commit に合わせる。
 func (f *fixture) commitMap() {
 	f.t.Helper()
-	dir := filepath.Join(f.wt, verifyMapDir)
+	dir := filepath.Join(f.wt, mapDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		f.t.Fatal(err)
 	}
@@ -509,100 +512,24 @@ func (f *fixture) commitMap() {
 	f.report = `{"commit": "` + f.head + `", "pr": "https://github.com/example/app/pull/7"}`
 }
 
-// 足した分岐の行の読み方: 数の行（「検証の道: 足した分岐 N 件」）と、1 から N までの分岐ごとの行（地図に在る細かい機能の名前か、
-// 理由つきの「打たない」）が揃えば足りる。書式の揺れ（箇条・太字・全角のコロンと数字・説明の中の「道:」）は受け、節の外・
-// コードフェンスの中の行は読まない。根拠の出来事は、反論役が指した分岐だけを道に足して残りを書かない報告と、再現できないと読んで
-// 理由を書かずに見送る報告。
-func TestPathsProblem(t *testing.T) {
-	names := map[string]bool{"rr-a": true, "rr-b": true}
-	const two = "## Report\n検証の道: 足した分岐 2 件。\n"
-	for _, c := range []struct {
-		md, want string
-	}{
-		{two + "- 分岐 1: 理由の無い断り。道: `rr-a`\n- 分岐 2: 案内の行。道: 打たない（本物の端末が要る）\n", ""},
-		{"## Report\n検証の道: 足した分岐 0 件（文書だけ）。\n", ""},
-		{"## Report\n- **検証の道：** 足した分岐は ２ 件。\n  - **分岐 １：** 断り。道: `rr-a`、`rr-b`\n  - 分岐 2：検証の道: の文字を含む説明。道：`rr-b`\n", ""},
-		{"## Report\n### 確認\n検証の道: 足した分岐 1 件。\n分岐 1: 断り。道: 打たない: 作り直しでしか届かない\n", ""},
-		// 行が無い・雛形のまま・節の外・コードフェンスの中
-		{"## Report\n反論: 自分で。疑い 0 件。\n", "「検証の道: 足した分岐 N 件」の行"},
-		{"## Report\n検証の道: 足した分岐 N 件。\n", "「検証の道: 足した分岐 N 件」の行"},
-		{"## Report\n直した。\n## Remember\n検証の道: 足した分岐 0 件。\n", "「検証の道: 足した分岐 N 件」の行"},
-		{"## Report\n```\n検証の道: 足した分岐 0 件。\n```\n", "「検証の道: 足した分岐 N 件」の行"},
-		// §7 の雛形の行を注釈ごと写す（注釈の「0 件」を件数と読まない）・後ろの別の「足した分岐」の数を拾わない
-		{"## Report\n検証の道: 足した分岐 N 件   ← 検証の地図を持つ repo で1回目を頼むとき（§4 の「足した分岐の検証の道」）。足した分岐が無ければ 0 件\n", "「検証の道: 足した分岐 N 件」の行"},
-		{"## Report\n検証の道: 足した分岐 N 件。足した分岐が無ければ 0 件\n", "「検証の道: 足した分岐 N 件」の行"},
-		{"## Report\n検証の道: 足した分岐 N 件（前の回は 3 件）\n", "「検証の道: 足した分岐 N 件」の行"},
-		{"## Report\n検証の道: 足した分岐を数えた。分岐 0 件\n", "「検証の道: 足した分岐 N 件」の行"},
-		// 根拠の出来事: 反論役が指した分岐 1 だけを道に足し、残りの分岐を書かない
-		{"## Report\n検証の道: 足した分岐 3 件。\n- 分岐 1: 反論役が指した断り。道: `rr-a`\n", "分岐 2・3 の行が無い"},
-		// 分岐の行がコードフェンスの中・節の外にあっても数えない
-		{two + "- 分岐 1: 断り。道: `rr-a`\n```\n- 分岐 2: 案内。道: `rr-b`\n```\n", "分岐 2 の行が無い"},
-		{two + "- 分岐 1: 断り。道: `rr-a`\n## Remember\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 2 の行が無い"},
-		// 根拠の出来事: 再現できないと読んで、理由を書かずに見送る
-		{two + "- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: 打たない\n", "分岐 2 の行の「打たない」に理由が無い"},
-		{two + "- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: 打たない（）\n", "分岐 2 の行の「打たない」に理由が無い"},
-		// §7 の雛形の行を番号だけ合わせて写す（理由が <…> のまま）
-		{"## Report\n検証の道: 足した分岐 1 件。\n- 分岐 1: <同じ>。道: 打たない（<偽の command でも再現できない理由>）\n", "分岐 1 の行の「打たない」に理由が無い"},
-		{"## Report\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: 打たない: <理由>\n", "分岐 1 の行の「打たない」に理由が無い"},
-		{"## Report\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `<その入力を作って結果を見る細かい機能の名前>`\n", "は、検証の地図"},
-		// 地図に無い名前・名前も理由も無い道・道の無い行・数を超える分岐
-		{two + "- 分岐 1: 断り。道: `rr-a`、`rr-nope`\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行の道 `rr-nope` は、検証の地図"},
-		{two + "- 分岐 1: 断り。道: `rr-z`\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行の道 `rr-z` は、検証の地図"},
-		{two + "- 分岐 1: 断り。道: あとで足す\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行の道に、バッククォートで囲んだ"},
-		{two + "- 分岐 1: 断り。\n- 分岐 2: 案内。道: `rr-b`\n", "分岐 1 の行に「道:"},
-		{two + "- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: `rr-b`\n- 分岐 3: 出力。道: `rr-b`\n", "分岐 3 の行があるが、「検証の道:」の行の足した分岐は 2 件"},
-		{"## Report\n検証の道: 足した分岐 0 件。\n- 分岐 1: 断り。道: `rr-a`\n", "分岐 1 の行があるが"},
-		// 上限を超える数（指摘の入力: 番号を並べるループが膨らむ数と、int の範囲を超えて 0 に読まれる数）と、その変種
-		{"## Report\n検証の道: 足した分岐 1000000000 件。\n", "足した分岐 1000000000 件は多すぎる"},
-		{"## Report\n検証の道: 足した分岐 18446744073709551616 件。\n", "足した分岐 18446744073709551616 件は多すぎる"},
-		{"## Report\n検証の道: 足した分岐 １８４４６７４４０７３７０９５５１６１６ 件。\n", "件は多すぎる"},
-		{"## Report\n検証の道: 足した分岐 201 件。\n", "足した分岐 201 件は多すぎる"},
-		{"## Report\n検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `rr-a`\n- 分岐 18446744073709551617: 案内。道: `rr-b`\n", "分岐 18446744073709551617 の行があるが"},
-		{"## Report\n検証の道: 足した分岐 1 件。\n- 分岐 18446744073709551617: 案内。道: `rr-b`\n", "分岐 18446744073709551617 の行があるが"},
-		// 頭の 0 は読み飛ばす（上限の中の数）
-		{"## Report\n検証の道: 足した分岐 0001 件。\n- 分岐 01: 断り。道: `rr-a`\n", ""},
-	} {
-		got := pathsProblem(c.md, names)
-		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
-			t.Errorf("pathsProblem(%q) = %q, want %q", c.md, got, c.want)
-		}
-	}
-}
-
-// 検証の地図を持つ repo の1回目の review-request は、足した分岐の行が足りなければ断り、report.json も報告も書かない。
-// 地図の無い repo（ほかの検査の fixture）は行を求めない。2回目からも求めない。
-func TestReviewRequestNeedsPathsFirst(t *testing.T) {
-	const paths = "検証の道: 足した分岐 2 件。\n- 分岐 1: 断り。道: `rr-a`\n- 分岐 2: 案内。道: 打たない（本物の端末が要る）\n"
+// 検証の地図を持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない（ADR-0080 決めたこと 10）。反論の段の行の無い
+// 報告は、地図を持つ repo でも地図の無い repo でも、今までどおり断って report.json も報告も書かない。
+func TestReviewRequestMapNeedsNoPaths(t *testing.T) {
 	for _, c := range []struct {
 		name, stdin, prev, want string
 		noMap                   bool
 	}{
-		{"地図あり・反論の行だけ", rebutted, "", "足した分岐を数えて分岐ごとに検証の道を名指してから頼む", false},
-		{"地図あり・前の報告に反論の行だけ", "", rebutted, "「検証の道: 足した分岐 N 件」の行", false},
-		{"地図あり・反論役が指した分岐だけ（根拠の出来事）", rebutted + "検証の道: 足した分岐 3 件。\n- 分岐 1: 断り。道: `rr-a`\n", "", "分岐 2・3 の行が無い", false},
-		{"地図あり・地図に無い名前", rebutted + "検証の道: 足した分岐 1 件。\n- 分岐 1: 断り。道: `rr-x`\n", "", "`rr-x` は、検証の地図", false},
-		{"地図あり・行が揃う", rebutted + paths, "", "", false},
-		{"地図あり・前の報告に行が揃う", "", rebutted + paths, "", false},
-		{"地図あり・足した分岐 0 件", rebutted + "検証の道: 足した分岐 0 件（文書だけ）。\n", "", "", false},
+		{"地図あり・反論の行だけ", rebutted, "", "", false},
+		{"地図あり・前の報告に反論の行だけ", "", rebutted, "", false},
 		{"地図なし・反論の行だけ", rebutted, "", "", true},
-		{"地図あり・int の範囲を超える件数（レビューの指摘の入力）", rebutted + "検証の道: 足した分岐 18446744073709551616 件。\n", "", "件は多すぎる", false},
-		{"地図あり・番号を並べるループが膨らむ件数", rebutted + "検証の道: 足した分岐 1000000000 件。\n", "", "件は多すぎる", false},
-		// 地図の機能のファイルが読めない（git show が落ちる）ときは、地図が無いと取り違えて通さずに断る
-		{"地図あり・機能のファイルが読めない", rebutted + paths, "", "検証の地図（" + verifyMapDir + "）が読めない", false},
+		{"地図あり・反論の行が無い", "## Report\n直した。\n", "", "1回目のレビューは反論の段（worker skill §4）を通してから頼む", false},
+		{"地図あり・前の報告に反論の行が無い", "", "## Report\n直した。\n", "1回目のレビューは反論の段（worker skill §4）を通してから頼む", false},
+		{"地図なし・反論の行が無い", "## Report\n直した。\n", "", "1回目のレビューは反論の段（worker skill §4）を通してから頼む", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
 			if !c.noMap {
 				f.commitMap()
-			}
-			if strings.HasSuffix(c.name, "読めない") {
-				real, err := exec.LookPath("git")
-				if err != nil {
-					t.Fatal(err)
-				}
-				bin := t.TempDir()
-				os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nfor a; do [ \"$a\" = show ] && { echo 'fatal: bad object' >&2; exit 128; }; done\nexec "+real+" \"$@\"\n"), 0o755)
-				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			}
 			f.writePRFiles()
 			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
