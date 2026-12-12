@@ -179,7 +179,13 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 		note = fmt.Sprintf(" 予約を確かめられなかった（PR はマージ済み）: %v", rerr)
 	}
 
-	if err := removeTerminals(slug, c.id); err != nil {
+	// 端末が残したプロセスを止める先の根: 課題の worktree（自分のものと確かめたときだけ）と課題のフォルダ
+	roots := []string{filepath.Join(c.l.Dir, "issues", c.id)}
+	if own {
+		roots = append(roots, wt)
+	}
+	reaped, err := removeTerminals(slug, c.id, roots)
+	if err != nil {
 		return err
 	}
 
@@ -220,7 +226,7 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			}
 		}
 	}
-	kept += note
+	kept += note + reaped
 	// agy のレビュアーの作業フォルダを、agy の信頼の並びから除く（ADR-0070 決めたこと 28。並びが課題の数だけ伸びないように）。
 	// 除けなくても片付けは止めない（残っても害は無い）
 	if agyReviewer(c.issue) {
@@ -398,22 +404,50 @@ func Pair(repoDir, path, line string) bool {
 	return false
 }
 
-func removeTerminals(slug, id string) error {
+// removeTerminals は課題の端末を止めて消す。端末を止める前に全部の端末の HC_SCOPE を読み（生きている端末は pid の環境から
+// 読んでラベルに控え、控えられなければ止めずに戻る。終わった端末は前の finish が控えたラベルから読む）、止めたあと消す前に、端末が残したプロセス
+// （切り離した開発サーバーなど）を止める（reap.go）。hc kill が途中で落ちても、読めた印のプロセスは止めてから戻る。
+// 止めたあと落ちて打ち直したときは、終わった端末のラベルから印を読み直す。返すのは片付けの出力に足す文。
+func removeTerminals(slug, id string, roots []string) (string, error) {
 	terms, err := spawn.IssueTerminals(slug, id, true)
 	if err != nil {
-		return fail("%v", err)
+		return "", fail("%v", err)
 	}
-	for _, t := range terms {
-		if t.State == "live" {
-			if err := exec.Command("hc", "kill", t.Address).Run(); err != nil {
-				return fail("hc kill %s に失敗", t.Address)
+	read := make([]string, len(terms))
+	for i, t := range terms {
+		read[i] = terminalScope(t.Address, t.State == "live")
+	}
+	// 生きている端末の印は、どの端末も止める前にラベルに控える。控えられなければ止めずに戻る（止めたあと落ちると、
+	// 打ち直しで終わった端末の印を読めず、端末が残したプロセスを止められない）
+	for i, t := range terms {
+		if t.State == "live" && read[i] != "" {
+			if err := exec.Command("hc", "label", t.Address, scopeLabel+"="+read[i]).Run(); err != nil {
+				return "", fail("hc label %s に失敗（端末の印を控えられないので、端末を止めずに戻る）", t.Address)
 			}
 		}
+	}
+	// 止める先は、止めた端末と、もう生きていない端末の印だけ（hc kill が落ちた端末とその後ろの端末の program は止めない）
+	var scopes []termScope
+	var killErr error
+	for i, t := range terms {
+		if t.State == "live" {
+			if err := exec.Command("hc", "kill", t.Address).Run(); err != nil {
+				killErr = fail("hc kill %s に失敗", t.Address)
+				break
+			}
+		}
+		scopes = append(scopes, termScope{t.Address, read[i]})
+	}
+	note := reapNote(reapScopes(scopes, roots))
+	if killErr != nil {
+		return note, killErr
+	}
+	for _, t := range terms {
 		if err := exec.Command("hc", "rm", t.Address).Run(); err != nil {
-			return fail("hc rm %s に失敗", t.Address)
+			return note, fail("hc rm %s に失敗", t.Address)
 		}
 	}
-	return nil
+	return note, nil
 }
 
 func defaultBranch(repoDir string) string {

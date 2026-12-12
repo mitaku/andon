@@ -77,6 +77,7 @@ func detach(logPath, name string, args ...string) error {
 	}
 	defer out.Close() //nolint:errcheck // 子の process は自分の写しで書くので、親の写しを閉じる失敗は出力に効かない
 	cmd := exec.Command(name, args...)
+	cmd.Env = otel.WithoutScope(os.Environ()) // セル全体の常駐は、打った端末の印を持たない（andon issue finish が止めない）
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -94,6 +95,7 @@ func detachWatched(logPath, name string, args ...string) (<-chan struct{}, error
 	}
 	defer out.Close() //nolint:errcheck // 子の process は自分の写しで書くので、親の写しを閉じる失敗は出力に効かない
 	cmd := exec.Command(name, args...)
+	cmd.Env = otel.WithoutScope(os.Environ()) // セル全体の常駐は、打った端末の印を持たない（andon issue finish が止めない）
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

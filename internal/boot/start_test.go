@@ -399,3 +399,30 @@ func TestStartDispatcherWaitsForResume(t *testing.T) {
 		}
 	})
 }
+
+// boot が手放すセル全体の常駐（portless・tray）は、打った端末の印 HC_SCOPE を引き継がない（andon issue finish が止めない）。
+func TestDetachDropsTerminalScope(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HC_SCOPE", "scope-of-terminal")
+	t.Setenv("HC_TERMINAL_ID", "t9")
+	for i, run := range []func(string, string) error{
+		func(log, script string) error { return detach(log, "sh", "-c", script) },
+		func(log, script string) error { _, err := detachWatched(log, "sh", "-c", script); return err },
+	} {
+		envlog := filepath.Join(dir, "env"+strconv.Itoa(i))
+		if err := run(filepath.Join(dir, "log"+strconv.Itoa(i)), "env >"+envlog+".tmp && mv "+envlog+".tmp "+envlog); err != nil {
+			t.Fatal(err)
+		}
+		var b []byte
+		for j := 0; j < 400 && b == nil; j++ {
+			if got, err := os.ReadFile(envlog); err == nil {
+				b = got
+			} else {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		if b == nil || strings.Contains(string(b), "HC_SCOPE=") || !strings.Contains(string(b), "HC_TERMINAL_ID=t9") {
+			t.Fatalf("%d 番目の常駐の環境:\n%s", i, b)
+		}
+	}
+}

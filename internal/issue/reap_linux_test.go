@@ -1,0 +1,376 @@
+//go:build linux
+
+package issue
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// startProc は、環境に env を足し、cwd で、自分のセッションに切り離して argv を起動する（担当の Bash が裏で起動した開発サーバーの形）。
+// 検査の終わりに止める。
+func startProc(t *testing.T, cwd string, env []string, argv ...string) *exec.Cmd {
+	t.Helper()
+	c := exec.Command(argv[0], argv[1:]...)
+	c.Dir = cwd
+	c.Env = append(os.Environ(), env...)
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { c.Wait(); close(done) }()
+	t.Cleanup(func() {
+		c.Process.Kill()
+		<-done
+	})
+	return c
+}
+
+// waitCmd は、pid の cmdline が prefix で始まるまで待つ（sh が trap を置いてから exec するのを待つ）。
+func waitCmd(t *testing.T, c *exec.Cmd, prefix string) {
+	t.Helper()
+	for i := 0; i < 400; i++ {
+		if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", c.Process.Pid)); err == nil && strings.HasPrefix(cmdOf(b), prefix) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("pid %d が %s にならない", c.Process.Pid, prefix)
+}
+
+func alive(c *exec.Cmd) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", c.Process.Pid))
+	if err != nil {
+		return false
+	}
+	i := strings.LastIndexByte(string(b), ')')
+	return i >= 0 && !strings.HasPrefix(strings.TrimSpace(string(b[i+1:])), "Z")
+}
+
+func pids(ps []proc) []int {
+	var out []int
+	for _, p := range ps {
+		out = append(out, p.pid)
+	}
+	return out
+}
+
+func testScope(t *testing.T) string {
+	return fmt.Sprintf("andon-test-%d-%s", os.Getpid(), strings.ReplaceAll(t.Name(), "/", "-"))
+}
+
+// 依頼書の完了条件: 課題の端末の HC_SCOPE を持つプロセスは止め（TERM を無視するものは KILL で）、ほかの端末のプロセスと
+// オーナーのプロセス（HC_SCOPE が違うか無い）は、worktree を cwd にしていても止めない。worktree で動くものは名前だけ返す。
+func TestReapScopesStopsOnlyTheTerminalsProcesses(t *testing.T) {
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	scope := testScope(t)
+	root, elsewhere := t.TempDir(), t.TempDir()
+	server := startProc(t, root, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "300")
+	stubborn := startProc(t, elsewhere, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sh", "-c", `trap "" TERM; exec sleep 301`)
+	waitCmd(t, stubborn, "sleep 301")
+	other := startProc(t, root, []string{"HC_SCOPE=" + scope + "-other"}, "sleep", "302")
+	owner := startProc(t, root, []string{"HC_SCOPE="}, "sleep", "303")
+	far := startProc(t, elsewhere, []string{"HC_SCOPE=" + scope + "-far"}, "sleep", "304")
+	// 印は同じでも端末の番号が違う（控えたラベルを書き換えて、ほかの端末の印を名指した形）: 止めない
+	forged := startProc(t, elsewhere, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tx"}, "sleep", "311")
+
+	stopped, failed, left, _ := reapScopes([]termScope{{"t0", ""}, {"tw", scope}}, []string{root})
+	if got, want := pids(stopped), []int{server.Process.Pid, stubborn.Process.Pid}; !sameSet(got, want) {
+		t.Fatalf("止めたプロセス %v、want %v", got, want)
+	}
+	if len(failed) != 0 {
+		t.Fatalf("止められなかったプロセスがある: %v", failed)
+	}
+	if got, want := pids(left), []int{other.Process.Pid, owner.Process.Pid}; !sameSet(got, want) {
+		t.Fatalf("残したプロセス %v、want %v", got, want)
+	}
+	if alive(server) || alive(stubborn) {
+		t.Fatal("端末のプロセスが生きている")
+	}
+	if !alive(other) || !alive(owner) || !alive(far) || !alive(forged) {
+		t.Fatal("ほかの端末かオーナーのプロセスを止めた")
+	}
+	if n := reapNote(stopped, failed, left, ""); !strings.Contains(n, "止めた: pid ") || !strings.Contains(n, "止めずに残した: pid ") || !strings.Contains(n, "sleep 302") {
+		t.Fatalf("出力の文: %s", n)
+	}
+	// HC_SCOPE が読めない（端末が生きていなかった）ときは何も止めず、worktree で動くものの名前だけを返す
+	stopped, _, left, _ = reapScopes([]termScope{{"tw", ""}}, []string{root})
+	if len(stopped) != 0 || !sameSet(pids(left), []int{other.Process.Pid, owner.Process.Pid}) {
+		t.Fatalf("HC_SCOPE が無いのに止めたか、残したものが違う: %v %v", stopped, left)
+	}
+	if !alive(other) || !alive(owner) {
+		t.Fatal("HC_SCOPE が無いのに止めた")
+	}
+}
+
+// 確かめてから使う間の差し替え: /proc を読んでから生きているかを照らすまでにプロセスが終わり pid が空くと、読んだ中身は
+// 照らしたプロセスのものと言えない。そのプロセスは持たず、止めたとも止められなかったとも数えない。
+func TestReapScopesDropsProcessThatEndsAfterRead(t *testing.T) {
+	old, oldHook := reapWait, holdHook
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait, holdHook = old, oldHook })
+	scope := testScope(t)
+	root := t.TempDir()
+	gone := startProc(t, root, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "305")
+	stay := startProc(t, root, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "306")
+	holdHook = func(pid int) {
+		if pid == gone.Process.Pid {
+			gone.Process.Kill()
+			for i := 0; i < 200 && alive(gone); i++ {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+	}
+	stopped, failed, _, _ := reapScopes([]termScope{{"tw", scope}}, nil)
+	if slices.Contains(pids(stopped), gone.Process.Pid) || slices.Contains(pids(failed), gone.Process.Pid) {
+		t.Fatalf("読んだあとに終わったプロセスを持った: %v %v", stopped, failed)
+	}
+	if !slices.Contains(pids(stopped), stay.Process.Pid) {
+		t.Fatalf("端末のプロセスを止めていない: %v", stopped)
+	}
+}
+
+// fakeHc は、置き場 d のファイルで答える偽の hc を PATH の先頭に置き、呼び出しの記録のパスを返す。ls は d/ls.json、
+// get <a> は d/get-<a>.json（無ければ終了コード 3）、kill <a> は d/killfail-<a> があれば落ちる。label は d/labelfail-<a> があれば落ち、
+// 無ければ d/label-<a> に書く。
+func fakeHc(t *testing.T, d string) string {
+	t.Helper()
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	hc := fmt.Sprintf(`#!/bin/sh
+d=%q
+printf '%%s\n' "$*" >>%q
+case $1 in
+  ls) cat "$d/ls.json" ;;
+  get) cat "$d/get-$2.json" 2>/dev/null || exit 3 ;;
+  label) [ ! -e "$d/labelfail-$2" ] || exit 1; printf '%%s\n' "$3" >>"$d/label-$2" ;;
+  kill) [ ! -e "$d/killfail-$2" ] || exit 1 ;;
+  rm) ;;
+  *) exit 9 ;;
+esac
+`, d, log)
+	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte(hc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func writeFile(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// finish の端末の片付け: 生きている端末は、hc get の pid の環境から HC_SCOPE を読んでラベルに控え、hc kill のあと hc rm の前に、
+// 端末が残したプロセスを止める。pid の環境の HC_TERMINAL_ID が端末と違えば HC_SCOPE を信じない。控えの無い終わった端末は何も止めない。
+func TestRemoveTerminalsReapsDetachedProcesses(t *testing.T) {
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	scope := testScope(t)
+	root, d := t.TempDir(), t.TempDir()
+	term := startProc(t, root, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=t9"}, "sleep", "307")
+	server := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=t9"}, "sleep", "308")
+	// t8 の pid の環境は HC_TERMINAL_ID が違う（pid が別のプロセスに替わった形）。その HC_SCOPE のプロセスは止めない
+	lie := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope + "-lie", "HC_TERMINAL_ID=t7"}, "sleep", "309")
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t9","state":"live"},{"address":"t8","state":"live"},{"address":"t6","state":"finished"}]}`)
+	writeFile(t, filepath.Join(d, "get-t9.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, term.Process.Pid))
+	writeFile(t, filepath.Join(d, "get-t8.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, lie.Process.Pid))
+	writeFile(t, filepath.Join(d, "get-t6.json"), `{"state":"finished","pid":1,"labels":{}}`)
+	log := fakeHc(t, d)
+	note, err := removeTerminals("andon", "A-0001", []string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alive(term) || alive(server) || !alive(lie) {
+		t.Fatalf("止めたものが違う: term %v server %v lie %v", alive(term), alive(server), alive(lie))
+	}
+	if !strings.Contains(note, fmt.Sprintf("pid %d（sleep 308）", server.Process.Pid)) {
+		t.Fatalf("出力の文: %s", note)
+	}
+	b, _ := os.ReadFile(log)
+	want := "ls --all --json --label project=andon --label issue=A-0001\nget t9 --json\nget t8 --json\nget t6 --json\nlabel t9 scope=" + scope + "\nkill t9\nkill t8\nrm t9\nrm t8\nrm t6\n"
+	if string(b) != want {
+		t.Fatalf("hc の呼び出し:\n%s\nwant:\n%s", b, want)
+	}
+}
+
+// 止めたあと消す前に落ちて打ち直したとき、終わった端末の印は前の finish が控えたラベルから読み、残ったプロセスを止める。
+// hc kill が途中で落ちたら、止めた端末の印のプロセスだけを止めて誤りを返し、落ちた端末とその後ろの端末の program は止めない。
+// 打ち直すと、落ちた端末の控えから読み直して止める。
+func TestRemoveTerminalsAfterInterruptedFinish(t *testing.T) {
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	s4, s3 := testScope(t)+"-t4", testScope(t)+"-t3"
+	d := t.TempDir()
+	prog4 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s4, "HC_TERMINAL_ID=t4"}, "sleep", "313")
+	server4 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s4, "HC_TERMINAL_ID=t4"}, "sleep", "314")
+	prog3 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s3, "HC_TERMINAL_ID=t3"}, "sleep", "315")
+	server3 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s3, "HC_TERMINAL_ID=t3"}, "sleep", "316")
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t4","state":"live"},{"address":"t3","state":"live"}]}`)
+	writeFile(t, filepath.Join(d, "get-t4.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog4.Process.Pid))
+	writeFile(t, filepath.Join(d, "get-t3.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog3.Process.Pid))
+	writeFile(t, filepath.Join(d, "killfail-t3"), "")
+	fakeHc(t, d)
+	note, err := removeTerminals("andon", "A-0001", nil)
+	if err == nil || !strings.Contains(err.Error(), "hc kill t3 に失敗") {
+		t.Fatalf("hc kill の失敗を返さない: %v", err)
+	}
+	if alive(prog4) || alive(server4) || !alive(prog3) || !alive(server3) {
+		t.Fatalf("止めたものが違う: t4 %v/%v t3 %v/%v（%s）", alive(prog4), alive(server4), alive(prog3), alive(server3), note)
+	}
+	// 打ち直し: t3 は止まったあと（終わった端末）。印は前の回が控えたラベルから読む
+	label, err := os.ReadFile(filepath.Join(d, "label-t3"))
+	if err != nil || strings.TrimSpace(string(label)) != "scope="+s3 {
+		t.Fatalf("t3 の印を控えていない: %q %v", label, err)
+	}
+	prog3.Process.Kill() // 端末を止めた形
+	os.Remove(filepath.Join(d, "killfail-t3"))
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t3","state":"finished"}]}`)
+	writeFile(t, filepath.Join(d, "get-t3.json"), fmt.Sprintf(`{"state":"finished","pid":%d,"labels":{"scope":%q}}`, prog3.Process.Pid, s3))
+	if _, err := removeTerminals("andon", "A-0001", nil); err != nil {
+		t.Fatal(err)
+	}
+	if alive(server3) {
+		t.Fatal("打ち直しで、終わった端末の控えた印のプロセスを止めない")
+	}
+}
+
+func sameSet(a, b []int) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
+}
+
+// scopeAlive は、HC_SCOPE が scope の生きているプロセスの pid を返す。
+func scopeAlive(t *testing.T, scope string) []int {
+	t.Helper()
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []int
+	for _, e := range ents {
+		var pid int
+		if _, err := fmt.Sscan(e.Name(), &pid); err != nil {
+			continue
+		}
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+		if err != nil || envOf(b)["HC_SCOPE"] != scope {
+			continue
+		}
+		if st, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+			i := strings.LastIndexByte(string(st), ')')
+			if i >= 0 && !strings.HasPrefix(strings.TrimSpace(string(st[i+1:])), "Z") {
+				out = append(out, pid)
+			}
+		}
+	}
+	return out
+}
+
+// 再起動の輪（TERM を無視する監督役が、止まったサーバーを起動し直す形）: TERM でサーバーが止まり、KILL を待つ間に監督役が
+// 新しいサーバーを起動しても、読み直して止める。同じ印のプロセスは1つも残らない。
+func TestReapScopesStopsRespawnedProcess(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 が無い")
+	}
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	scope := testScope(t)
+	// サーバーは TERM を既定に戻してから sleep になる（監督役が無視する TERM を引き継がない）
+	server := `python3 -c 'import signal,os; signal.signal(signal.SIGTERM, signal.SIG_DFL); os.execvp("sleep", ["sleep", "310"])'`
+	loop := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sh", "-c", `trap "" TERM; while :; do `+server+`; done`)
+	// サーバーが TERM を既定に戻して sleep に替わるまで待つ（替わる前に止めると TERM を無視したまま KILL で止まり、起き直さない）
+	ready := func() bool {
+		for _, p := range scopeAlive(t, scope) {
+			if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p)); err == nil && cmdOf(b) == "sleep 310" {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < 1000 && !ready(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !ready() {
+		t.Fatalf("サーバーが sleep に替わらない（%v）", scopeAlive(t, scope))
+	}
+	stopped, failed, _, unread := reapScopes([]termScope{{"tw", scope}}, nil)
+	if left := scopeAlive(t, scope); len(left) != 0 || unread != "" || len(failed) != 0 {
+		t.Fatalf("同じ印のプロセスが残った: %v（止めた %v、止められなかった %v）", left, stopped, failed)
+	}
+	if !slices.Contains(pids(stopped), loop.Process.Pid) || len(stopped) < 3 {
+		t.Fatalf("監督役と、起き直したサーバーを止めていない: %v", stopped)
+	}
+}
+
+// /proc を一覧できないときは、何も無かったとは読まず unread を返し、出力にそう書く。
+func TestReapScopesUnreadableProc(t *testing.T) {
+	old := procDir
+	procDir = filepath.Join(t.TempDir(), "none")
+	t.Cleanup(func() { procDir = old })
+	stopped, failed, left, unread := reapScopes([]termScope{{"tw", "x"}}, nil)
+	if unread != "/proc を一覧できない" || len(stopped)+len(failed)+len(left) != 0 {
+		t.Fatalf("unread=%q %v %v %v", unread, stopped, failed, left)
+	}
+	if n := reapNote(nil, nil, nil, unread); !strings.Contains(n, "端末が残したプロセスを確かめられなかった（/proc を一覧できない）") {
+		t.Fatalf("出力の文: %s", n)
+	}
+}
+
+// pidfd_open を使えない kernel（未対応・コンテナの制限で拒否）では、どの pid も持てずに黙って何も止めない。先に確かめ、
+// 何も止めずに unread にわけを返す。
+func TestReapScopesWithoutPidfd(t *testing.T) {
+	old := pidfdOpen
+	pidfdOpen = func(int, int) (int, error) { return -1, syscall.ENOSYS }
+	t.Cleanup(func() { pidfdOpen = old })
+	scope := testScope(t)
+	p := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "312")
+	stopped, failed, _, unread := reapScopes([]termScope{{"tw", scope}}, nil)
+	if !strings.HasPrefix(unread, "pidfd を開けない") || len(stopped)+len(failed) != 0 || !alive(p) {
+		t.Fatalf("unread=%q %v %v", unread, stopped, failed)
+	}
+	if n := reapNote(nil, nil, nil, unread); !strings.Contains(n, "確かめられなかった（pidfd を開けない") {
+		t.Fatalf("出力の文: %s", n)
+	}
+}
+
+// 印をラベルに控えられなければ、どの端末も止めずに誤りを返す（止めたあと落ちると、打ち直しで印を読めないため）。
+// 前の端末の控えが通っていても、後の端末の控えが落ちれば、前の端末も止めない。
+func TestRemoveTerminalsRefusesWithoutLabel(t *testing.T) {
+	s5, s6 := testScope(t)+"-t5", testScope(t)+"-t6"
+	d := t.TempDir()
+	prog5 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s5, "HC_TERMINAL_ID=t5"}, "sleep", "317")
+	prog6 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s6, "HC_TERMINAL_ID=t6"}, "sleep", "318")
+	server6 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s6, "HC_TERMINAL_ID=t6"}, "sleep", "319")
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t5","state":"live"},{"address":"t6","state":"live"}]}`)
+	writeFile(t, filepath.Join(d, "get-t5.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog5.Process.Pid))
+	writeFile(t, filepath.Join(d, "get-t6.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog6.Process.Pid))
+	writeFile(t, filepath.Join(d, "labelfail-t6"), "")
+	log := fakeHc(t, d)
+	if _, err := removeTerminals("andon", "A-0001", nil); err == nil || !strings.Contains(err.Error(), "hc label t6 に失敗") {
+		t.Fatalf("控えの失敗を返さない: %v", err)
+	}
+	b, _ := os.ReadFile(log)
+	if strings.Contains(string(b), "kill ") || strings.Contains(string(b), "rm ") {
+		t.Fatalf("控えられないのに端末を止めた:\n%s", b)
+	}
+	if !alive(prog5) || !alive(prog6) || !alive(server6) {
+		t.Fatal("控えられないのにプロセスを止めた")
+	}
+}
