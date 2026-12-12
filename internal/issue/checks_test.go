@@ -109,6 +109,25 @@ func TestChecksWait(t *testing.T) {
 	}
 }
 
+// --timeout 1（60 秒）は出揃いの待ち（90 秒）より短い。待ちを上限で切るので、通った PR は上限を過ぎたでなく通ったで返る。
+func TestChecksWaitShortLimit(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		view checksView
+		code int
+		line string
+	}{
+		{open(headA, run("go", "COMPLETED", "SUCCESS")), 0, "通った（go）"},
+		{open(headA), exitChecksNone, "checks が無い"},
+	} {
+		w := newChecksWait(func() (checksView, error) { return c.view, nil }, headA, time.Minute,
+			func() time.Time { return now }, func(d time.Duration) { now = now.Add(d) })
+		if code, line := w.run(); code != c.code || !strings.Contains(line, c.line) {
+			t.Fatalf("got %d %q, want %d %q", code, line, c.code, c.line)
+		}
+	}
+}
+
 func TestParseChecksArgs(t *testing.T) {
 	if d, err := parseChecksArgs(nil); err != nil || d != time.Hour {
 		t.Fatalf("既定: %v %v", d, err)

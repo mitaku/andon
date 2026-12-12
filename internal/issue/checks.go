@@ -95,7 +95,7 @@ func (w checksWait) judge(v checksView, since time.Duration) (int, string, bool)
 	}
 	if v.Head != w.head {
 		if since >= w.appear {
-			return exitChecksUnread, fmt.Sprintf("PR の head %s が worktree の HEAD %s に追いつかない（push したか確かめる）", shortSHA(v.Head), shortSHA(w.head)), true
+			return exitChecksUnread, fmt.Sprintf("PR の head %s が worktree の HEAD %s に追いつかない（push したか、待ち始めたあとに HEAD を進めたかを確かめる。進めたなら打ち直す）", shortSHA(v.Head), shortSHA(w.head)), true
 		}
 		return 0, "", false
 	}
@@ -167,22 +167,19 @@ func (c *ctx) checks(stdout io.Writer, limit time.Duration) error {
 	if err != nil {
 		return exitCode{exitChecksUnread, err.Error()}
 	}
-	w := checksWait{
-		view:   func() (checksView, error) { return viewChecks(r.PR) },
-		head:   head,
-		now:    time.Now,
-		sleep:  time.Sleep,
-		appear: checksAppear,
-		every:  checksEvery,
-		limit:  limit,
-		tries:  checksTries,
-	}
-	code, line := w.run()
+	code, line := newChecksWait(func() (checksView, error) { return viewChecks(r.PR) }, head, limit, time.Now, time.Sleep).run()
 	fmt.Fprintf(stdout, "%s checks: %s\n", c.id, line)
 	if code != 0 {
 		return exitCode{code, ""}
 	}
 	return nil
+}
+
+// newChecksWait は既定の間隔で待ちを組む。上限が出揃いの待ち（checksAppear）より短ければ、出揃いの待ちを上限で切る
+// （切らないと、通った PR も checks の無い repo も上限を過ぎたで返る）。
+func newChecksWait(view func() (checksView, error), head string, limit time.Duration, now func() time.Time, sleep func(time.Duration)) checksWait {
+	return checksWait{view: view, head: head, now: now, sleep: sleep,
+		appear: min(checksAppear, limit), every: checksEvery, limit: limit, tries: checksTries}
 }
 
 // parseChecksArgs は --timeout <分> を読む（既定 60 分）。
