@@ -189,7 +189,7 @@
 | 決まり | 守らせるもの |
 |---|---|
 | `.github/workflows/**` と `tests/public*.sh` を弱める変更はオーナーが見る。 | `package/gate.json` の `tier_c_paths`。gate がレベル C にし、委譲の `merge` が C でなければオーナーのマージに回す。 |
-| 課題の一生の動き（finish・resume・gate の返し方など、`model/IssueLife.tla` が写しているコード）を変える PR は、同じ PR で `model/` のモデルも直す。回すのは `model/check`（ADR-0025）。 | `model/check` を `.github/workflows/model.yml` が回し、モデルと `process/states/issue.yaml` の状態を対応表で照らす。コードとモデルのずれは見ない。 |
+| 課題の一生の動き（finish・resume・gate の返し方など、`model/IssueLife.tla` が写しているコード）を変える PR は、同じ PR で `model/` のモデルも直す。回すのは `model/check`（ADR-0025）。 | `model/check` を `.github/workflows/model.yml` が回し、モデルと `process/states/issue.yaml` の状態を対応表で照らす。main の push では毎回回り、PR では `model/` の下か `process/states/issue.yaml` か workflow 自身を変えたときだけ回る（ADR-0079 決めたこと 4）。`model/check` が `model/` の外から読むパスがその条件に入っていないと、`go test ./...` の `workflow_test.go` の `TestWorkflowModelCheckOnlyInModelJob` が落ちる。コードとモデルのずれは見ない。Go のコードだけを変えて `model/` を直し忘れた PR では、`model` の検査は出ない。 |
 | 規則（`model/IssueRules.*`）・控え（`model/expected.txt`）・対応表（`model/issue-map.txt`）を弱める・消す変更は、既定の条件表でレベル C になり、オーナーが見る。Andon を開発するセルでは、v0.0.x の間、オーナーがセルの条件表の上書きでレベル B に下げる（ADR-0041 決めたこと 10・11）。 | `package/gate.json` の `tier_c_paths`。gate がレベル C にし、委譲の `merge` が C でなければオーナーのマージに回す。 |
 | 課題の一生に触れる設計を Chief Engineer がモデルで調べるときは、`model/` のモデルと規則を自分の課題の資料置き場に写して案を書き足し、statechart と `model/check --draft <フォルダ>` の両方で調べる（statechart は「行ける」の形の規則を調べない。口の中身は `model/README.md` の「下書きを調べる」）。写しの控え・対応表・壊した見本は直さず、足す規則と変わる見込みの控えを文書に文で書く（直すのは実装の PR の担当）。 | 無し。Chief Engineer の検討の手順で、どの道具で調べたかを見るものが無い。 |
 | main へ直接 push しない。 | GitHub の ruleset `main`。PR を通さない push を断る。 |

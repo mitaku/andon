@@ -15,7 +15,7 @@
 | 4 | モデルから `issue.yaml` を作る | この ADR | 覆された → この ADR の 6 |
 | 5 | 最初に置く規則は 6 本（R1〜R6） | `model/IssueRules.tla` | 生きている |
 | 6 | `issue.yaml` はオーナーが書き、CI がモデルと 2 方向で照らす | `model/conform.mjs`・`model/issue-map.txt` | 生きている |
-| 7 | CI はモデルの検査だけの job で回し、秘密を渡さない | `.github/workflows/model.yml` | 生きている（PR で回す条件を、2026-12-11 に ADR-0079 決めたこと 4 が改めた。まだ実装していない） |
+| 7 | CI はモデルの検査だけの job で回し、秘密を渡さない | `.github/workflows/model.yml` | 生きている（PR で回す条件を、2026-12-11 に ADR-0079 決めたこと 4 が改めた。PR では入力を変えたときだけ回る） |
 | 8 | 課題の一生を変える PR は同じ PR でモデルを直し、規則を弱める変更はオーナーが見る | `AGENTS.md`・`package/gate.json` | 生きている |
 | 9 | 価値の仮説は置かない | この ADR | 生きている |
 | 10 | `issue.yaml` に無い移り方は「モデルの外」と名指しする | `model/issue-map.txt` | 生きている |
