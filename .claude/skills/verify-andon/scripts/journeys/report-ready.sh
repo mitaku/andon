@@ -718,7 +718,7 @@ case "\$*" in
   *) PATH="$tmp/bin:\$PATH" exec gh "\$@" ;;
 esac
 echo "gh \$*" >>"$tmp/gh.calls"
-d="$tmp/ck/\$CK"; n=\$(cat "\$d/n" 2>/dev/null || echo 1)
+d="$tmp/ck/\$CK"; n=\$(cat "\$d/n" 2>/dev/null || echo 1); echo x >>"\$d/reads"
 if [ -f "\$d/view-\$((n + 1)).json" ]; then echo \$((n + 1)) >"\$d/n"; fi
 cat "\$d/view-\$n.json"
 EOF
@@ -730,10 +730,13 @@ ckrun() { CK=$1 PATH="$tmp/ckbin:$PATH" "$andon" issue checks "$ck"; }
 okrun='[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}]'
 ckview fail 1 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"IN_PROGRESS","conclusion":""},{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE"}]'
 ckview closed 1 CLOSED "$ckh" '[]'
-# PR を出した直後: checks がまだ出ず、出て、終わって通る。checks の無い repo: 待っても 1 つも出ない（gate の印だけは数えない）
+# PR を出した直後: checks がまだ出ず、先に go だけが出て通り、あとから tests が出て、どちらも通る。go だけで通ったと言えば
+# 1 行が「通った（go）」になって落ちる（待ち始めから 90 秒は通ったと言わない、を見る）。
+# checks の無い repo: 待っても 1 つも出ない（gate の印だけは数えない）。90 秒の間に 15 秒ごとに読み直すので、読みは 7 回以上
 ckview late 1 OPEN "$ckh" '[]'
-ckview late 2 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"QUEUED","conclusion":""}]'
-ckview late 3 OPEN "$ckh" "$okrun"
+ckview late 2 OPEN "$ckh" "$okrun"
+ckview late 3 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"tests","status":"QUEUED","conclusion":""}]'
+ckview late 4 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"SUCCESS"}]'
 ckview none 1 OPEN "$ckh" '[{"__typename":"StatusContext","context":"andon/gate","state":"PENDING"}]'
 # 待ちは 90 秒かかるので、late と none は裏で並べて回し、その間に落ちた・閉じたを見る
 (ckrun late >"$tmp/ck/late.out" 2>&1; echo $? >"$tmp/ck/late.rc") &
@@ -746,12 +749,13 @@ ckrc=0; step "rr-checks: 閉じた PR は待たない" ckrun closed || ckrc=$?
   && ok "rr-checks: 閉じた PR は理由の 1 行と終了コード 5 で返る" || fail "rr-checks: 閉じた PR を終了コード 5 で返さない（$ckrc）"
 wait
 for s in late none; do echo "-- rr-checks: 場面 $s（終了コード $(cat "$tmp/ck/$s.rc")）"; sed 's/^/  | /' "$tmp/ck/$s.out"; done
-[ "$(cat "$tmp/ck/late.rc")" = 0 ] && grep -qxF "$ck checks: 通った（go）。commit ${ckh:0:12}" "$tmp/ck/late.out" \
-  && ok "rr-checks: PR を出した直後で checks がまだ出ない間は返らず、出て終わってから通ったと返る" \
-  || fail "rr-checks: checks がまだ出ない間に返ったか、通ったを返さない"
-[ "$(cat "$tmp/ck/none.rc")" = 3 ] && grep -qF "$ck checks: checks が無い" "$tmp/ck/none.out" \
+[ "$(cat "$tmp/ck/late.rc")" = 0 ] && grep -qxF "$ck checks: 通った（go・tests）。commit ${ckh:0:12}" "$tmp/ck/late.out" \
+  && ok "rr-checks: PR を出した直後で checks がまだ出ない間と、先の checks だけが通った間は返らず、出揃って終わってから通ったと返る" \
+  || fail "rr-checks: checks が出揃う前に返ったか、通ったを返さない"
+ckn=$(grep -c . "$tmp/ck/none/reads" 2>/dev/null || true)
+[ "$(cat "$tmp/ck/none.rc")" = 3 ] && grep -qF "$ck checks: checks が無い" "$tmp/ck/none.out" && [ "${ckn:-0}" -ge 7 ] \
   && ok "rr-checks: checks の無い repo は、待っても出なければ checks が無いと終了コード 3 で返る（andon/gate の印は数えない）" \
-  || fail "rr-checks: checks の無い repo を終了コード 3 で返さない"
+  || fail "rr-checks: checks の無い repo を、90 秒読み直してから終了コード 3 で返さない（読み ${ckn:-0} 回）"
 [ "$fails" = "$ckf" ] || echo "note rr-checks: 上の FAIL の行を読む"
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
