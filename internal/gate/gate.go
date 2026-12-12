@@ -94,9 +94,16 @@ func Delegated(d delegate.Result, id string, rep *contract.Report) (merge, grant
 }
 
 func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	code, _ := Run(args, stdout, stderr)
+	return code
+}
+
+// Run は Main と同じに gate を回し、終了コードと、誤り（終了コード 3）のときはその誤りを返す。gh の上限で落ちたかは、
+// 返った誤りを RateLimited（errors.Is と ErrRateLimited）で見分ける（dispatcher の andon issue merge。文の中身で見分けない）。
+func Run(args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) < 1 || len(args) > 2 || !idRe.MatchString(args[0]) || (len(args) == 2 && args[1] != "--dry-run") {
 		fmt.Fprint(stderr, Usage)
-		return exitUsage
+		return exitUsage, nil
 	}
 	dry := len(args) == 2
 	rec, early, err := run(ledger.CanonID(args[0]), dry, stderr)
@@ -104,28 +111,28 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if errors.As(err, &h) {
 		if err := writeShort(stdout, "wait", string(h)); err != nil {
 			fmt.Fprintf(stderr, "andon issue gate: %v\n", err)
-			return exitError
+			return exitError, err
 		}
-		return exitWait
+		return exitWait, nil
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "andon issue gate: %v\n", err)
-		return exitError
+		return exitError, err
 	}
 	if early != "" {
 		if err := writeShort(stdout, "fix", early); err != nil {
 			fmt.Fprintf(stderr, "andon issue gate: %v\n", err)
-			return exitError
+			return exitError, err
 		}
-		return exitFix
+		return exitFix, nil
 	}
 	b, err := contract.Encode(contract.SchemaGate, rec)
 	if err != nil {
 		fmt.Fprintf(stderr, "andon issue gate: 記録を出せない: %v\n", err)
-		return exitError
+		return exitError, err
 	}
 	stdout.Write(b)
-	return ExitCode(rec.Decision)
+	return ExitCode(rec.Decision), nil
 }
 
 // withWhy は理由の文 s に、添える句 why（空なら添えない）を「。」でつなぐ。
@@ -202,7 +209,7 @@ func gh(args ...string) ([]byte, error) {
 	c.Stderr = &errb
 	out, err := c.Output()
 	if err != nil {
-		return nil, fmt.Errorf("gh %s: %v %s", strings.Join(args[:min(2, len(args))], " "), err, strings.TrimSpace(errb.String()))
+		return nil, GHFailed(strings.Join(args[:min(2, len(args))], " "), err, errb.String(), strings.TrimSpace(errb.String()))
 	}
 	return out, nil
 }
@@ -745,7 +752,7 @@ func prevInMain(l *ledger.Ledger, prev, def string) (bool, error) {
 	}
 	b, err := gh("pr", "view", number, "--repo", owner+"/"+name, "--json", "state,baseRefName")
 	if err != nil {
-		return false, fmt.Errorf("積んだ課題の前の課題 %s の PR が読めない: %v", prev, err)
+		return false, fmt.Errorf("積んだ課題の前の課題 %s の PR が読めない: %w", prev, err)
 	}
 	var v struct {
 		State       string `json:"state"`
@@ -844,7 +851,7 @@ func runChecks(repo, head string, cmds []string) ([]Check, error) {
 	// 満たせなければ検査を打たずに、PR の head の fetch に失敗したときと同じく判定せずに返す（道具が無いことを PR の欠陥として返さない。
 	// 返った失敗を dispatcher は、ほかの判定できない回と同じく gate の問いにする）
 	if _, err := tools.Install(wt); err != nil {
-		return nil, fmt.Errorf("検査の道具を入れられない（%s の mise install。判定しない）: %v", tools.Manifest, err)
+		return nil, fmt.Errorf("検査の道具を入れられない（%s の mise install。判定しない）: %w", tools.Manifest, err)
 	}
 	env := append(append(os.Environ(), "TMPDIR="+tmp), tools.EnvFor(wt)...)
 	for _, cmd := range cmds {

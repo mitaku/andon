@@ -136,7 +136,8 @@
 ## 既に見ている検査
 
 - `tests/andon-gate.sh`（偽の gh で判定とレベルの全部の枝を見る）
-- `tests/andon-dispatcher.sh`（判定のあとの通知とマージ）
+- `tests/andon-dispatcher.sh`（gh の上限の待ち・打ち直し・取り込み・止め）
+- `go test ./internal/issue/` の `TestGate*`（`gatemerge_test.go`。本物の kanban・git・gate と偽の gh・hc で、判定のあとの通知とマージ・判定のあとに head や予約キーや委譲が変わったとき・オーナーのマージ・checks の待ち・gate の落ち方の型）
 - `go test ./internal/gate/`
 
 ## 落とし穴

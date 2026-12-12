@@ -10,6 +10,10 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
   - 見るファイル: `internal/issue/merge.go`
 - `mg-reread-race` オーナーが先にマージしていて `gh pr merge` が失敗し、そのあとの読み直しが1回落ちても問いにせず、読み直して `MERGED` と同じ head を確かめ、オーナーのマージの道へ渡す。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/merge.go`
+- `mg-poll-limit` gate が判定を決めたあと、1 分たって PR の head を読み直す gh が上限で落ちたら（上限の語が stderr の 2 行目に出ても）、上限の待ちにし、前の判定のまま先へ進まない（マージしない・問いを出さない）。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/issue/merge.go`、`internal/gate/ruleset.go`
+- `mg-gate-limit` gate の PR の読みが gh の上限で落ちたら（上限の語が stderr の 2 行目に出ても）、gate の誤りの型で上限と見分け、問いにも merge の記録の決めたことにもせず、dispatcher は回し直さない時刻をログに出す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/gate/ruleset.go`、`internal/gate/gate.go`、`internal/issue/merge.go`
 - `mg-norepo-estimate` dispatcher の巡が見込みを超えた課題に積む通知 `estimate` の詰まりの兆し（`sign`）は、repo の無い課題では kanban の `worktree`（担当が旗を付けずに打った `kanban start` が書いたセルの repo の根）の git で数えず、付かない。repo のある課題は `worktree` の git で数え、見込みより古い commit なら `no-commit` が付く。見る道: 検証の担当だけ。
   - 見るファイル: `internal/dispatcher/estimate.go`
   - 照らす条件 1: `internal/ledger/ledger.go` の `Worktree`。課題に repo が無ければ、kanban の `worktree` を返さない
@@ -34,6 +38,8 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 - **1回落ちる。** `mg-reread` の行に、巡の出力（「PR … をマージした」）、偽の `gh` への `gh pr view 7 … --json state,mergeCommit` が2行、`status`・gate の記録の `merged: true`・問い `[]` が出る。`ok   mg-reread` が見えれば動いた。
 - **3回とも落ちる。** `mg-reread-exhausted` の行に、巡の出力（「… をマージしない: マージを打ったが PR を読み直せない（3 回）」）、読み直しが3行、`status: review`・`merged` が true でないこと・開いた問い1つが出る。`ok   mg-reread-exhausted` が見えれば、確かめずに片付けていない。
 - **オーナーが先にマージしていた。** `mg-reread-race` の行に、巡の出力（「… は gh pr merge の前に同じ head でマージされていた」）、`gh pr view 7 … --json state,mergeCommit,headRefOid` が2行（読み直し）、問い `[]` が出る。`ok   mg-reread-race` が見えれば動いた。
+- **判定のあとの読み直しが gh の上限で落ちる。** `mg-poll-limit` の行に、巡の出力（「… の PR の head が読めない（次に聞く巡で聞き直す）」と「… の gate は gh の上限（rate limit）で落ちた」）と、`status: review`・問い `[]` が出る。`ok   mg-poll-limit` が見えれば動いた。直す前の andon（stderr の 1 行目だけで上限を見る）では FAIL になる。
+- **gate の読みが gh の上限で落ちる。** 最後の段の `mg-gate-limit` の行に、巡の出力（「… の gate は gh の上限（rate limit）で落ちた。<時刻> まで回し直さない」）と、`status: review`・問い `[]` が出る。`ok   mg-gate-limit` が見えれば動いた。巡のあとは gh の上限の待ちが控えに残るので、2 つの段はほかの段より後に置き、間で dispatcher の控えの待ちを消す。
 - **片付く。** 最後に `ok   片付けた` が出る。
 - **repo の無い課題の見積もりと結果の記録を読む。** 最後の巡のあと、`mg-norepo-estimate`・`mg-norepo-outcome` の行に、見積もりの兆しと結果の記録のセッションが出る。repo の無い課題の兆しが `null`、セッションが `[null]`、repo のある課題の兆しが `["no-commit"]`、セッションが `["s-wt-norepo-pair"]` で、2つの `ok` が見えれば動いた。
 
@@ -45,7 +51,8 @@ gate が approve を決め、`merge: auto` で委譲の範囲の中なら、disp
 
 ## 既に見ている検査
 
-- `tests/andon-dispatcher.sh`（4d-2〜4d-4: オーナーが先にマージしたとき、マージの前後の読み直しが1回落ちたとき）
+- `tests/andon-dispatcher.sh`（4d-3〜4d-4: マージの前後の読み直しが1回落ちたとき）
+- `go test ./internal/issue/` の `TestGateOwnerMergedFirst`（オーナーが先にマージしたとき）
 - `go test ./internal/issue/`（`MergedBefore`・`RetryMerge`）
 - `go test ./internal/dispatcher/` の `TestEstimateSign` と `TestOutcomeCwdsNoRepoWorktree`（repo の無い課題の `worktree` で兆しを数えず、cwds に足さない）
 

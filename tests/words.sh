@@ -144,9 +144,9 @@ echo "ok   words: 役を指す「人」が替えた範囲（${role_paths[*]}）�
 # （最新版・初版・英語版・更新版・出版・年に続く「2006 版」・製品の名前に続く形「Go 版」）のほかを禁じる。
 # 「」の中（引用と、語そのものを挙げた所）と用語集の「_避ける_」の行は外す。バッククォートの中は外さない。
 # 古い語を読むための行も外す（ADR-0040 決めたこと 7）: internal/issue/settle.go の読み替えの表（var oldWords）と、その検査の表の行
-#   （internal/issue/settle_test.go の {" で始まる行）、古い語の事実の行で問いを置く検査（tests/andon-dispatcher.sh・
-#   tests/andon-issue.sh の --arg r "ゲートの記録 …）、internal/gate/ の Go のうち行の末尾に「// 古い語を読む（ADR-0040 決めたこと 7）」
-#   と書いた行（gate の理由の文の正規表現、gate の問いの事実の行の古い頭、その検査）。
+#   （internal/issue/settle_test.go の {" で始まる行）、古い語の事実の行で問いを置く検査（tests/andon-issue.sh の
+#   --arg r "ゲートの記録 …）、internal/gate/ の Go と internal/issue/gatemerge_test.go のうち行の末尾に
+#   「// 古い語を読む（ADR-0040 決めたこと 7）」と書いた行（gate の理由の文の正規表現、gate の問いの事実の行の古い頭、その検査）。
 # 古い語を見る検査の行も外す: tests/ の .sh のうち行の末尾に「# 古い語を見る（ADR-0040 決めたこと 10）」と書いた行（古い語が無いことを
 #   見る grep と、古い語を戻した写し。まだ古い語で書く出力を照らす行）。このファイルと tests/words-selftest.sh も外す。
 # 生きている文書のうち、CHANGELOG.md のバージョンごとの節（## v…。バージョンを切ったときの記録。ADR-0040 決めたこと 6）は、
@@ -168,9 +168,10 @@ hits=""
     -e '^tests/words\.sh:' -e '^tests/words-selftest\.sh:' \
     -e '^tests/[^:]*\.sh:[0-9]*:.*# 古い語を見る（ADR-0040 決めたこと 10）$' \
     -e '^internal/gate/[a-z_]*\.go:[0-9]*:.*// 古い語を読む（ADR-0040 決めたこと 7）$' \
+    -e '^internal/issue/gatemerge_test\.go:[0-9]*:.*// 古い語を読む（ADR-0040 決めたこと 7）$' \
     -e '^internal/issue/settle\.go:[0-9]*:var oldWords = ' \
     -e '^internal/issue/settle_test\.go:[0-9]*:[[:space:]]*{"' \
-    -e '^tests/andon-\(dispatcher\|issue\)\.sh:[0-9]*:jq -n --arg r "ゲートの記録 ' \
+    -e '^tests/andon-issue\.sh:[0-9]*:jq -n --arg r "ゲートの記録 ' \
     -e '^docs/adr/0018-screen-check-tooling\.md:[0-9]*:オーナーの期待（2026-11-11）: 検証の' \
   | awk -F: -v v="${old_changelog:-0}" '!($1 == "CHANGELOG.md" && v > 0 && $2 >= v)' \
   | perl -CSDA -Mutf8 -ne '

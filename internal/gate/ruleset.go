@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"andon/internal/tools"
 )
 
 // 仕組みが働く repo（ADR-0068 決めたこと 4）: 既定の branch の ruleset が、base の最新（strict_required_status_checks_policy）と
@@ -133,9 +135,35 @@ func RepoReserveUpdate(slug, merge string) (bool, string, error) {
 	return r.Works, r.Why, err
 }
 
-// RateLimited は gh の誤りが上限（rate limit）によるものか。
+// ErrRateLimited は、gh が上限（rate limit）で落ちたことを表す誤り。gh の失敗の文を読んで上限かを決めるのは、gh を打った所で
+// 誤りを作る GHFailed の 1 か所だけで、呼び手は errors.Is（RateLimited）で見分ける（ADR-0034 決めたこと 9 の gate の落ち方）。
+var ErrRateLimited = errors.New("gh の上限（rate limit）")
+
+// GHError は gh の失敗。Error の文は「gh <command>: <終了の誤り> <gh の出力>」で、前と同じ形。
+type GHError struct {
+	Cmd     string // 打った command の頭（pr view など）
+	Err     error  // exec の誤り（終了コード）
+	Out     string // gh が stderr に出した文（文に残す分）
+	Limited bool   // gh の上限で落ちた
+}
+
+func (e *GHError) Error() string { return fmt.Sprintf("gh %s: %v %s", e.Cmd, e.Err, e.Out) }
+
+func (e *GHError) Unwrap() error { return e.Err }
+
+// Is は、上限で落ちた gh の失敗を ErrRateLimited と同じと答える。
+func (e *GHError) Is(target error) bool { return target == ErrRateLimited && e.Limited }
+
+// GHFailed は、gh の失敗の誤りを作る。上限で落ちたかは、gh が stderr に出した文の全体（stderr）で決める。gh は上限を終了コードで
+// 分けず、文でしか言わないので、ここが文を読む唯一の所。文に残すのは out（呼び手が切った分）。
+func GHFailed(cmd string, err error, stderr, out string) error {
+	return &GHError{Cmd: cmd, Err: err, Out: out, Limited: strings.Contains(strings.ToLower(stderr), "rate limit")}
+}
+
+// RateLimited は誤りが上限（rate limit）によるものか（誤りの鎖に gh の ErrRateLimited か、検査の前の mise install の
+// tools.ErrRateLimited があるか）。どちらも gate の待ちにする（一時の上限でオーナーへの問いにしない）。
 func RateLimited(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "rate limit")
+	return errors.Is(err, ErrRateLimited) || errors.Is(err, tools.ErrRateLimited)
 }
 
 func firstLine(s string) string {

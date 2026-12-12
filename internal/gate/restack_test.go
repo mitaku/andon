@@ -118,3 +118,38 @@ func TestPrevInMainUnreadableReport(t *testing.T) {
 		t.Fatalf("pr の無い報告: in=%v err=%v、want false nil", in, err)
 	}
 }
+
+// 前の課題の PR の読みが gh の上限で落ちたら、返す誤りは上限の型を持つ（包む所で型を落とさない。merge が問いにせず上限の待ちに
+// する）。上限でない gh の失敗は型を持たない（ADR-0034 決めたこと 9 の gate の落ち方）。
+func TestPrevInMainKeepsRateLimit(t *testing.T) {
+	l := &ledger.Ledger{Dir: t.TempDir()}
+	lib := l.Library("A-0001")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "report.json"), []byte(`{"commit": "0123456789abcdef0123456789abcdef01234567", "pr": "https://github.com/example/app/pull/8"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, c := range []struct {
+		name, stderr string
+		limited      bool
+	}{
+		{"上限", "API rate limit exceeded for user ID 1.", true},
+		{"2 行目の secondary の上限", "HTTP 403\ngh: You have exceeded a secondary rate limit.", true},
+		{"上限でない失敗", "HTTP 502: Bad Gateway", false},
+	} {
+		script := "#!/bin/sh\nprintf '%s\\n' '" + c.stderr + "' >&2\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := prevInMain(l, "A-0001", "main")
+		if err == nil {
+			t.Fatalf("%s: gh が落ちたのに誤りを返さない", c.name)
+		}
+		if got := RateLimited(err); got != c.limited {
+			t.Errorf("%s: RateLimited = %v、want %v（%v）", c.name, got, c.limited, err)
+		}
+	}
+}
