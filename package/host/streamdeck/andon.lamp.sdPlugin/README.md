@@ -30,7 +30,7 @@ A role terminal is one Andon started for a role: it carries the label `role` (Ch
 
 ## Place it
 
-Cell side: `STREAMDECK_PLUGINS=<Stream Deck's plugins folder> bin/bootstrap host-install` (Andon's docs/operate.md §4 has the folders, WSL, updating and taking it out). Or copy this folder there by hand, named `andon.lamp.sdPlugin`. Quit Stream Deck before you copy and start it afterwards, then put **Andon › Lamp** on a key, and **Andon › Working** on another if you want it.
+Cell side: `STREAMDECK_PLUGINS=<Stream Deck's plugins folder> bin/bootstrap host-install` (Andon's docs/operate.md §4 has the folders, WSL, updating and taking it out). It remembers the folder, and later `bin/bootstrap rebuild` replaces the plugin when you haven't changed it; `host-install --replace` replaces it when you have, or when you copied it by hand. Or copy this folder there by hand, named `andon.lamp.sdPlugin`. Quit Stream Deck before you copy and start it afterwards, then put **Andon › Lamp** on a key, and **Andon › Working** on another if you want it.
 
 It needs Stream Deck 7.1 or later (which brings Node.js 26), and Herdr App on the same machine, with the layout `andon` and an inbox mod at least as new as this plugin. The Working key needs herdr-core's `hc` on the same machine. There is nothing to install or build.
 

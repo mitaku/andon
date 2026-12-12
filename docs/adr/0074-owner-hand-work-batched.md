@@ -13,7 +13,7 @@
 | 2 | `host-install` は、前に自分で置いたままの部品を入れ替え、オーナーが手を入れた部品は残す | `package/host/bootstrap` | 生きている |
 | 3 | 手が入ったかは、置いたときの写しと比べて見分け、写しは手元のマシンに持つ | `package/host/bootstrap` | 生きている |
 | 4 | 入れ替えは退避してから置き、別のセルの新しい部品は古い package で戻さず、確かめが落ちた mod は戻す | `package/host/bootstrap`・`image/build.sh` | 生きている |
-| 5 | 手が入った部品と写しの無い部品は、`--replace` を付けたときだけ退避して入れ替える | `package/host/bootstrap` | 生きている。CHANGELOG の「上げるときにすること」はまだ書いていない |
+| 5 | 手が入った部品と写しの無い部品は、`--replace` を付けたときだけ退避して入れ替える | `package/host/bootstrap`・`CHANGELOG.md` | 生きている。オーナーが 1 回打つことは、CHANGELOG の v0.0.18 の節の「上げるときにすること」に書いた |
 | 6 | 部品は今までどおり image から取り出し、何をどこへ置くかの判断にセルの中から書けるファイルを使わない | `package/host/bootstrap` | 生きている |
 | 7 | App と plugin の置き場は、`host-install` が手元のマシンに覚える | `package/host/bootstrap` | 生きている |
 | 8 | `rebuild` は、前に `host-install` を打ったセルでは、終わりに `host-install` を打つ | `package/host/bootstrap` | 生きている |
@@ -26,7 +26,7 @@
 | 15 | 済んだかは、依頼書の確かめの command で、トリアージの担当と Chief of Staff が確かめる | `package/skills/triage/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md` | 生きている |
 | 16 | 手順は依頼書に写さず、手順の正を指す | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/worker/SKILL.md` | 生きている |
 | 17 | 設計の時に、その設計が生むオーナーの手作業を数えて文書に書く | `package/skills/chief-engineer/SKILL.md`・[design.md](../design.md) §1.8 | 生きている |
-| 18 | 上げるときの文書を、入れ替えの形に合わせる | この ADR | まだ実装していない |
+| 18 | 上げるときの文書を、入れ替えの形に合わせる | `docs/operate.md`・`CHANGELOG.md` | 生きている |
 | 19 | 担当がセルの中で Herdr App を起動して画面を確かめる形は、今は入れない | この ADR | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
