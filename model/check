@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# model/check: 課題の一生のモデル（IssueLife.tla）が規則（IssueRules.tla）を守るかを、検査器 tla-ts で確かめる（ADR-0025）。
+# model/check: 課題の一生のモデル（IssueLife.tla）が規則（IssueRules.tla）を守るかを、検査器 tla-ts で確かめる（ADR-0025 決めたこと 1・2）。
 # 手元も CI（.github/workflows/model.yml）もこれを打つ。全部通れば終了コード 0。
 #   1. 本物のモデルが規則を全部守り、どの状態からも先がある。調べる規則は控え（expected.txt の rule）と同じ。
 #      規則は 2 種類: IssueRules.cfg の INVARIANT（検査器が調べる）と「\* REACH」の行（状態の図を reach.mjs が読む。ADR-0032 決めたこと 9）

@@ -209,7 +209,7 @@ func recordTierReasons(t *testing.T) []string {
 // roleWords は gate のコメントに出さない役の語（ADR-0036 決めたこと 3。外の読み手にはメンテナーと書く）。
 var roleWords = regexp.MustCompile(`人|オーナー`)
 
-// ADR-0036 A4: needs_human の見出しはメンテナーと書き、役の語の検査は古い文に当たる（何かを見ていることの確かめ）。
+// ADR-0036 A4（ADR-0026 決めたこと 14）: needs_human の見出しはメンテナーと書き、役の語の検査は古い文に当たる（何かを見ていることの確かめ）。
 func TestCommentSaysMaintainer(t *testing.T) {
 	rec := &Record{Decision: "needs_human", Tier: "C"}
 	if !strings.Contains(CommentBody(rec), "**メンテナーの判断が要る変更です**") {
@@ -225,7 +225,7 @@ func TestCommentSaysMaintainer(t *testing.T) {
 	}
 }
 
-// A5: コメントと commit status の説明文に内輪の語が出ない。記録の文には出る（検査が何かを見ていることの確かめ）
+// A5（ADR-0026 決めたこと 9）: コメントと commit status の説明文に内輪の語が出ない。記録の文には出る（検査が何かを見ていることの確かめ）
 func TestCommentHasNoInsideWords(t *testing.T) {
 	reasons, tierReasons := recordReasons(t), recordTierReasons(t)
 	for _, want := range []string{"needs_human", "tier", "delegation", "report.json", "issue.yaml", "条件表"} {

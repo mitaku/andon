@@ -62,7 +62,7 @@ case $flag_rc in
   0) fail "役の端末に env を渡す置き場が機能のフラグの取得を止める（Chief of Staff の advisor が効かなくなる）: $hits" ;;
   *) fail "機能のフラグを止める env を探す置き場を読めない（${flag_files[*]}）: $hits" ;;
 esac
-# ADR-0020 受け入れ条件 2: auto memory を入れ、置き場は /workspace/memory。env で止めない。
+# ADR-0020 受け入れ条件 2（ADR-0020 決めたこと 1・2・9）: auto memory を入れ、置き場は /workspace/memory。env で止めない。
 # 置き場の .md は Claude Code が自分で書き込みを許すので、allow に足さない（A-0144 の実測 (c)）
 jq -e '.autoMemoryEnabled == true and .autoMemoryDirectory == "/workspace/memory" and ((.env // {}) | has("CLAUDE_CODE_DISABLE_AUTO_MEMORY") | not)' package/settings.json >/dev/null \
   && ! jq -r '.permissions.allow[]' package/settings.json | grep -q '/workspace/memory' \

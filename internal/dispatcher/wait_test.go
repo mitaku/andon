@@ -66,6 +66,7 @@ func (r *waitRun) done(t *testing.T, within time.Duration) (int, bool) {
 	}
 }
 
+// 待ち役は合図だけを打ち、控えを取り出さず hc も打たない（ADR-0019 決めたこと 8）。
 func TestWaitSignals(t *testing.T) {
 	for _, state := range []string{"idle", "done"} {
 		f := waitFixture(t)
@@ -118,6 +119,7 @@ func TestWaitHoldsAndIsReplaced(t *testing.T) {
 	}
 }
 
+// 待ち役は timeout が切れる前に、張り直しの合図で終わる（ADR-0019 決めたこと 9）。
 func TestWaitRearms(t *testing.T) {
 	f := waitFixture(t)
 	f.pending(0)
@@ -198,6 +200,7 @@ func TestWaitPassesThrough(t *testing.T) {
 	}
 }
 
+// 待ち役がいない間の通知は、見回りが Chief of Staff に打たず、ログに1行だけ書く（ADR-0019 決めたこと 3）。
 func TestPatrolDoesNotSendToChief(t *testing.T) {
 	f := waitFixture(t)
 	f.pending(1)

@@ -1,5 +1,5 @@
 // model/conform.mjs: モデルの状態の図と、課題の状態の定義（process/states/issue.yaml）を、対応表（issue-map.txt）で
-// 2 方向に照らす（ADR-0025 決めたこと 6・受け入れ条件 4・5）。model/check が打つ。Node の標準だけを使う。
+// 2 方向に照らす（ADR-0025 決めたこと 3・6・10・受け入れ条件 4・5）。model/check が打つ。Node の標準だけを使う。
 //   node conform.mjs <検査器の -dump dot,actionlabels の出力> <issue-map.txt> <issue.yaml>
 // 出力は「:」で区切って複数渡せる（モデルの 2 つの写し。図ごとに状態の番号を分けて読む。reach.mjs と同じ）。
 // 食い違いを全部書いて終了コード 1。合えば 1 行書いて 0。

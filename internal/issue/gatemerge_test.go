@@ -77,7 +77,7 @@ func TestGateFixSendsToWorker(t *testing.T) {
 // 節 3: needs_human は問い（from: gate・kind line）を kanban に出し、マージしない。レベル C は委譲 merge B の外。
 // 2 回目のレビュアーの課題の id は <親>-r2 で、課題の通し番号を使わない。
 // 節 3b: andon issue merge を2回打っても、同じ review 入りでは gate・問い・通知は1回だけ。記録が無くなっても、
-// その review 入りのあとの gate の記録を引き継ぎ、問いも PR への書き込みも出し直さない（ADR-0017 受け入れ条件 7）。
+// その review 入りのあとの gate の記録を引き継ぎ、問いも PR への書き込みも出し直さない（ADR-0017 受け入れ条件 7・ADR-0017 決めたこと 6）。
 func TestGateNeedsHumanAsksOnce(t *testing.T) {
 	f := newGateflow(t)
 	id := f.newIssue("説明を足す", "auto")

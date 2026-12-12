@@ -121,6 +121,7 @@ func val(p *float64) any {
 	return *p
 }
 
+// 課題の状態ごとの時間（(5) の Wait）も手で数えた値と照らす（ADR-0017 決めたこと 17）。
 func TestMeasureMatchesHandCount(t *testing.T) {
 	res, err := Measure(opts(fakeLedger(t)))
 	if err != nil {

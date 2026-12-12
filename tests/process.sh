@@ -61,6 +61,7 @@ mapfile -t defs < <(find process tests/process/process -name '*.yaml' 2>/dev/nul
 for f in "${defs[@]}"; do
   if check "$f"; then ok "$f が schema を通る"; else ng "$f が通らない"; sed 's/^/     /' "$tmp/why"; fi
 done
+# 置き場は process/workstreams/ と process/states/ だけ（ADR-0017 決めたこと 2）
 stray=$(find process -type f ! -name '*.yaml' 2>/dev/null | sort)
 [ -z "$stray" ] && ok "process/ には定義の YAML だけ" || ng "process/ に YAML でないファイル: $stray"
 stray=$(find process -name '*.yaml' ! -path 'process/workstreams/*' ! -path 'process/states/*' 2>/dev/null | sort)
@@ -160,7 +161,7 @@ BAD
 jq -n '{transitions: [{from: "a", to: "b", on: "起動する（§7.2 #1）", by: "machine", once: true}, {from: "b", to: "c", on: "x", by: "ai"}]}' >"$tmp/once.json"
 once_check "$tmp/once.json" "$tmp/rows-sample" >/dev/null && ok "§7.2 の行を指す once は通る（once で無い移り方は見ない）" || ng "§7.2 の行を指す once が落ちる"
 
-# 4. 生成
+# 4. 生成（YAML が正本で、Markdown は andon process render が YAML から作る。ADR-0017 決めたこと 1）
 if "$andon" process render --check . 2>"$tmp/why"; then ok "docs/process/ は process/ から作り直しても変わらない"
 else ng "docs/process/ が process/ と食い違う（andon process render で作り直す）"; sed 's/^/     /' "$tmp/why"; fi
 if "$andon" process render --check tests/process 2>"$tmp/why"; then ok "見本の生成物（tests/process/docs/process/）が変わらない"

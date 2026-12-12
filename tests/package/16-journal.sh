@@ -1,5 +1,5 @@
 # tests/package/16-journal.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・fm・tmp は入口が置き、前の節が置いた変数も使う）。
-#  16. 日報（ADR-0024 受け入れ条件 A1・A2）: worker skill の日報の節と工程表の振り返り、CoS skill の差し戻しの1行、用語集の「日報」。
+#  16. 日報（ADR-0024 受け入れ条件 A1・A2。ADR-0024 決めたこと 1・2・3・6）: worker skill の日報の節と工程表の振り返り、CoS skill の差し戻しの1行、用語集の「日報」。
 # === 16. 日報（ADR-0024 A1・A2） ===
 miss=
 j=$(sed -n '/^### 日報（`library\/journal\.md`）/,/^### /p' "$w")

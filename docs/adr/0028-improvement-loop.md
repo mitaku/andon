@@ -8,24 +8,24 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 振り返りは、ルーチンが足す調べる課題として担当が回す。読むだけの command が記録をまとめ、Chief of Staff が候補から直す課題に切る | `package/skills/retro/SKILL.md`・`internal/retro/retro.go` | 生きている |
-| 2 | 直す先の範囲は選んで広げる。Andon のパッケージの直しは、andon の repo を持たないセルではオーナーの課題にする | `internal/retro/apply.go` | 生きている |
-| 3 | 担当を起動するたびに、commit・プロファイルの起動行・ハーネスと skill のバージョンを課題のフォルダに足す | `schema/launch.schema.json`・`internal/launch/launch.go` | 生きている |
-| 4 | オーナーが端末で打った文を、振り返りの入力として command が抜き出す | `internal/retro/typed.go` | 生きている（決めたこと 14 が抜く規則を改めた） |
-| 5 | 振り返りは週 1 で、直近 14 日を読み、1 回に切る直す課題は 3 件まで | この ADR | 覆された → この ADR の 13（毎日・7 日・2 件に改めた） |
-| 6 | 直しが効いたかは、次の振り返りが再発を数えて確かめる | `package/skills/retro/SKILL.md` | 生きている |
-| 7 | 起動の記録と結果の記録を、課題のフォルダに足して schema を持たせる | `schema/outcome.schema.json`・`schema/launch.schema.json` | 生きている |
-| 8 | 振り返りの流れは集める・判定を書く・当てるの 3 段で、根拠の数などは command が断る | `internal/retro/patterns.go`・`process/workstreams/retrospective.yaml` | 生きている |
-| 9 | 直す先は効き目の確かな順の 5 段（設計・テスト・確かめ・skill・文面）で、削ることも候補にする | `package/skills/retro/SKILL.md` | 生きている |
-| 10 | 改善の PR はふつうの直す課題の PR として出し、ラベルは `retro` にする | `package/skills/worker/SKILL.md` | 生きている |
-| 11 | トリアージとは分けたまま回し、日報と報告の `## Remember` を振り返りも根拠として読む | `package/skills/retro/SKILL.md` | 生きている |
-| 12 | 名前は `retro` にし、結果の記録の書き込みは片付けのあとの仕事に足し、古い課題の欄は null で読む | `process/states/aftermath.yaml` | 生きている |
-| 13 | 振り返りは毎日回し、読むのは直近 7 日、1 回に切る直す課題は 2 件まで | `package/skills/retro/assets/retro.yaml` | 覆された → ADR-0039（上限を外し、回すきっかけを 25 件ごとと毎朝に改めた。読む期間の直近 7 日は生きている） |
-| 14 | 反論を受けて、オーナーの文を抜く規則・根拠の単位・出し直しの条件・マージ後のことの読み先・git の外にあるものの扱いを改める | `internal/retro/typed.go`・`internal/retro/patterns.go` | 生きている |
-| 15 | 振り返りが切った直す課題のマージは特別扱いせず、ラインの決まりに任せる | `package/skills/chief-of-staff/playbooks/retro.md` | 生きている |
-| 16 | Andon を開発するセルでは、トリアージも毎朝 1 回回す | この ADR | 生きている（セルの kanban の設定で、repo に無い） |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 振り返りは、ルーチンが足す調べる課題として担当が回す。読むだけの command が記録をまとめ、Chief of Staff が候補から直す課題に切る | `package/skills/retro/SKILL.md`・`internal/retro/retro.go` | 検査 | 生きている（切る直す課題の上限は ADR-0039 決めたこと 1 が外した） |
+| 2 | 直す先の範囲は選んで広げる。Andon のパッケージの直しは、andon の repo を持たないセルではオーナーの課題にする | `internal/retro/apply.go` | 検査 | 生きている |
+| 3 | 担当を起動するたびに、commit・プロファイルの起動行・ハーネスと skill のバージョンを課題のフォルダに足す | `schema/launch.schema.json`・`internal/launch/launch.go` | 検査 | 生きている |
+| 4 | オーナーが端末で打った文を、振り返りの入力として command が抜き出す | `internal/retro/typed.go` | 検査 | 生きている（決めたこと 14 が抜く規則を改めた） |
+| 5 | 振り返りは週 1 で、直近 14 日を読み、1 回に切る直す課題は 3 件まで | この ADR | — | 覆された → この ADR の 13（毎日・7 日・2 件に改めた） |
+| 6 | 直しが効いたかは、次の振り返りが再発を数えて確かめる | `package/skills/retro/SKILL.md` | 検査 | 生きている |
+| 7 | 起動の記録と結果の記録を、課題のフォルダに足して schema を持たせる | `schema/outcome.schema.json`・`schema/launch.schema.json` | 検査 | 生きている |
+| 8 | 振り返りの流れは集める・判定を書く・当てるの 3 段で、根拠の数などは command が断る | `internal/retro/patterns.go`・`process/workstreams/retrospective.yaml` | 検査 | 生きている（fix の上限は ADR-0039 決めたこと 1 が、直す先が振り返り自身でないことは ADR-0039 決めたこと 12 が覆した） |
+| 9 | 直す先は効き目の確かな順の 5 段（設計・テスト・確かめ・skill・文面）で、削ることも候補にする | `package/skills/retro/SKILL.md` | 検査 | 生きている |
+| 10 | 改善の PR はふつうの直す課題の PR として出し、ラベルは `retro` にする | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 11 | トリアージとは分けたまま回し、日報と報告の `## Remember` を振り返りも根拠として読む | `package/skills/retro/SKILL.md` | 検査 | 生きている |
+| 12 | 名前は `retro` にし、結果の記録の書き込みは片付けのあとの仕事に足し、古い課題の欄は null で読む | `process/states/aftermath.yaml` | 検査 | 生きている |
+| 13 | 振り返りは毎日回し、読むのは直近 7 日、1 回に切る直す課題は 2 件まで | `package/skills/retro/assets/retro.yaml` | まだ無い | 覆された → ADR-0039（上限を外し、回すきっかけを 25 件ごとと毎朝に改めた。読む期間の直近 7 日は生きている） |
+| 14 | 反論を受けて、オーナーの文を抜く規則・根拠の単位・出し直しの条件・マージ後のことの読み先・git の外にあるものの扱いを改める | `internal/retro/typed.go`・`internal/retro/patterns.go` | 検査 | 生きている |
+| 15 | 振り返りが切った直す課題のマージは特別扱いせず、ラインの決まりに任せる | `package/skills/chief-of-staff/playbooks/retro.md` | 検査 | 生きている（Andon を開発するセルでは、skill・`AGENTS.md`・テンプレート・モデルの規則などに触れる直しを、ADR-0039 決めたこと 9 と ADR-0041 決めたこと 10 がレベル B に下げた。ほかのレベル C の直しはオーナーがマージする） |
+| 16 | Andon を開発するセルでは、トリアージも毎朝 1 回回す | この ADR | 記録 | 生きている（セルの kanban の設定で、repo に無い） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

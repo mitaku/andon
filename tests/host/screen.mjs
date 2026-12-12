@@ -518,7 +518,7 @@ await check('andon（brand）: 一番上の行燈は琥珀・赤・消灯をロ�
   assert.ok(!walk(tree).some((n) => n.kind === 'image'), 'Herdr のロゴの絵が残る');
   for (const id of ['search', 'sidebar-toggle']) assert.ok(byId(tree, id), `${id} のボタンが無い`);
   assert.ok(!colors(tree).includes(THEME.blocked), 'テーマの blocked 色で塗った');
-  // A folded sidebar (the rail) has no lantern; the button to unfold it stays.
+  // A folded sidebar (the rail) has no lantern; the button to unfold it stays（ADR-0023 決めたこと 6）.
   const rail = (await brand({ lit: 'red', px: 44 })).tree;
   assert.ok(!byId(rail, 'lantern') && byId(rail, 'sidebar-toggle'), '畳んだ列に行燈が出たか、開くボタンが無い');
   for (const file of ['lantern-frame.svg', 'lantern-window.svg', 'lantern-glow.svg']) await readFile(`${HOST}/andon/${file}`, 'utf8');

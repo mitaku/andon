@@ -2,6 +2,7 @@
 #  22. pstack と yomiyasu の既定（ADR-0038 受け入れ条件 1・3 の一部）: settings の marketplace の登録と自動更新と pstack の有効化、gh-skills.txt の yomiyasu、「既定は空」の文、writing.md の推敲の節、環境メモの pstack の行。
 # === 22. pstack と yomiyasu をパッケージの既定に入れる（ADR-0038 受け入れ条件 1・3 のうち writing.md と環境メモ。決めたこと 11・16〜19） ===
 # 参照: managed settings に marketplace の登録（自動更新つき。バージョンを固定する sha・ref は書かない）と pstack の有効化、外の skill の一覧にバージョンなしの yomiyasu
+# （pstack を公式の写しの plugin として入れ、自動で最新に上げる。ADR-0021 決めたこと 1・4）
 refs_ok() {
   jq -e '.extraKnownMarketplaces["cursor-plugins"] as $m
     | $m.source == {"source": "github", "repo": "cursor/plugins"} and $m.autoUpdate == true

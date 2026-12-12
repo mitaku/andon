@@ -69,7 +69,7 @@ git clone -q "$tmp/remote.git" "$checkout" 2>/dev/null
 gitc -C "$checkout" commit -q --allow-empty -m first
 git -C "$checkout" push -q origin main
 stale=$(git -C "$checkout" rev-parse HEAD)
-# remote の main だけを進める。セルの checkout は古いまま（ADR-0030 受け入れ条件 5）。
+# remote の main だけを進める。セルの checkout は古いまま（ADR-0030 受け入れ条件 5。collect が最新の main を取る: ADR-0030 決めたこと 2）。
 git clone -q "$tmp/remote.git" "$tmp/other"
 gitc -C "$tmp/other" commit -q --allow-empty -m second
 git -C "$tmp/other" push -q origin main
@@ -171,7 +171,7 @@ snapshot > "$tmp/after"
 cmp "$tmp/before" "$tmp/after"
 echo 'ok apply reads the cap from project.json; --max-issues overrides it'
 cp "$file" "$tmp/good"
-# 見た commit が古い・無いものは通らない。collect の出したものは通る（受け入れ条件 6）。
+# 見た commit が古い・無いものは通らない。collect の出したものは通る（ADR-0030 受け入れ条件 6。apply が見た commit を照らす: ADR-0030 決めたこと 2）。
 for filter in ".items[0].commit=\"$stale\"" 'del(.items[0].commit)'; do
     jq "$filter" "$tmp/good" > "$file"
     set +e
@@ -389,7 +389,7 @@ set -e
 [[ $rc == 1 ]]
 cp "$tmp/rv.good" "kanban/issues/$revisit/library/decisions.json"
 echo 'ok a recorded key of a repo with no current item is revisited with the collected main'
-# kind: memory（ADR-0020）。置き場の直下の .md が1件1項目。目録（MEMORY.md）は項目にしない。
+# kind: memory（ADR-0020 決めたこと 3）。置き場の直下の .md が1件1項目。目録（MEMORY.md）は項目にしない。
 mem=$ANDON_WORKSPACE/memory
 mkdir -p "$mem"
 collect "$tmp/mem0" --limit 100

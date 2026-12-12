@@ -264,7 +264,7 @@ func (f *estimateFixture) signOf(min int) (int, any) {
 	return stage, nil
 }
 
-// 詰まりの兆し（ADR-0017 受け入れ条件 9）: 偽の worktree で、見込み（小 30 分）の分だけ commit が無い・テストを除いた変更が
+// 詰まりの兆し（ADR-0017 受け入れ条件 9・ADR-0017 決めたこと 11）: 偽の worktree で、見込み（小 30 分）の分だけ commit が無い・テストを除いた変更が
 // 500 行を超えたとき、段の estimate の detail.sign に no-commit・large-diff が載る。段の間では通知が出ない。
 func TestEstimateSign(t *testing.T) {
 	f := newEstimate(t)
