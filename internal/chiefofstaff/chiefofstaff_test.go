@@ -246,6 +246,21 @@ func TestResumedChiefOfStaff(t *testing.T) {
 			}
 		})
 	}
+	// レビュー 1 回目の指摘の入力: resumed が合い agent が Claude Code でも、前に出ているものが取れなければ使わない（変種: argv が空）
+	for name, fg := range map[string]string{"前に出ているものが取れない": ``, "前に出ているものの argv が空": `,"foreground":{"name":"claude","argv":[]}`} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+			t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`","pid":4242,"argv":["/bin/bash"],"status":{"app":"claude-code"}`+fg+`,"labels":{"resumed":"4242"}}`)
+			rc, out, errs := runMain()
+			if rc != exitFail || strings.Contains(out, "動いているものを使う") {
+				t.Errorf("rc=%d out=%q err=%q", rc, out, errs)
+			}
+			if f.has("hc run") || f.has("hc kill") || f.has("hc keep") || f.has("kanban config") {
+				t.Errorf("確かめられない端末に触った: %q", f.calls())
+			}
+		})
+	}
 	// 再開の途中（agent の報告がまだ無い）は、hc kill を勧めずに待つよう言って止まる
 	for name, term := range map[string]string{
 		"resumed が合い agent がまだ無い": `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"claude","argv":["claude"]},"labels":{"resumed":"4242"}`,

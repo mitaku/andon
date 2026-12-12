@@ -99,7 +99,10 @@ func TestKind(t *testing.T) {
 		"その場で戻った端末で、resumed が無い":                           {Term{Pid: 77, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("claude")}, Unsure},
 		"その場で戻った端末で、pid が読めない（0）":                          {Term{Labels: map[string]string{ResumedLabel: "0"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("claude")}, Unsure},
 		"その場で戻った端末で、agent の報告がまだ無い":                        {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Foreground: fg("claude")}, Unsure},
-		"その場で戻ったあと素のシェルに落ちた（ラベルが残る）":                       {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("/bin/bash")}, Restored},
+		// 前に出ているものが取れない（レビュー 1 回目の指摘の入力）と、その変種（argv が空）
+		"その場で戻った端末で、前に出ているものが取れない":     {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude}, Unsure},
+		"その場で戻った端末で、前に出ているものの argv が空": {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg()}, Unsure},
+		"その場で戻ったあと素のシェルに落ちた（ラベルが残る）":   {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("/bin/bash")}, Restored},
 	} {
 		if got := c.term.Kind(); got != c.want {
 			t.Errorf("%s: %v", name, got)
