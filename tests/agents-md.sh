@@ -50,9 +50,10 @@ with open(os.path.join(root, path), encoding="utf-8") as fh:
 if not lines[0].startswith("# "):
     fail(1, "1 行目が「# 」のタイトルでない")
 # 製品の PR に検証の地図を触らせる決まりは置かない（ADR-0080 決めたこと 4・10）。消した決まりの語が戻った行を落とす
-MAPWORDS = re.compile(r"Verify-features|見るファイル|照らす条件|検証の道")
+# 語の間の空白（全角も）と、Verify と features の間の別の記号では逃げられない
+MAPWORDS = re.compile(r"Verify.{0,3}features|見るファイル|照らす条件|検証の道")
 for i, ln in enumerate(lines, start=1):
-    m = MAPWORDS.search(ln)
+    m = MAPWORDS.search(re.sub(r"\s", "", ln))
     if m:
         fail(i, f"製品の PR に検証の地図を触らせる決まりの語「{m.group(0)}」がある（ADR-0080 決めたこと 10 で外した）")
 rows = nones = 0
@@ -153,5 +154,8 @@ expect fail '消した mod の行を戻した写しで落ちる' '決まりの�
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の道の行を書く。 |/" "$tmp/r/AGENTS.md"
 cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 地図の決まりの語を足す写しが作れない"; exit 1; }
 expect fail '行に地図の決まりの語を足した写しで落ちる' '決まりの語「検証の道」がある'
+setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の　道の行と Verify‐features: の行を書く。 |/" "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 空白と記号で崩した語を足す写しが作れない"; exit 1; }
+expect fail '語の間に全角の空白を挟み、別のハイフンで書いた写しでも落ちる' '決まりの語「'
 
 exit "$fail"
