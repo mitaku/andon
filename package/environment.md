@@ -40,6 +40,7 @@
 
 ## 気をつけること
 
+- 止めるときは `pkill -f` と `pgrep -f` を使わない（自分のスクリプトにも当たる）。Claude Code ではフック（`package/hooks/pre-tool-use`）が断り、Codex では rules（`package/codex.rules`）が `-f` を頭か1つの option のあとに置く形（`pkill -f …`・`pkill -9 -f …`）を断る。ポートから PID を引いて `kill` する。
 - セルを動かしているマシン（ホスト）には出られない。コンテナの中で完結させる。
 - 一時ファイルは `"${TMPDIR:-/tmp}"` の下に置く。image は `TMPDIR` を `/tmp` に向けるが、その前に焼いた image のセルでは空で、`"$TMPDIR/<名前>"` は `/` の直下を指して書けない。`TMPDIR` を worktree の中に向けない（並べて走る検査が揺れる）。
 - `.ghq/` は git の外。セルの repo に commit しない。

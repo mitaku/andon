@@ -221,7 +221,7 @@ jq -c --arg i "$msi" --arg q "$msq" '[.skipped[] | select(.source | contains($i)
 jq -e --arg s "kanban/issues/$msi/issue.yaml" --arg i "$msi" 'any(.skipped[]; .source == $s and .reason == "issue.yaml が YAML でない") and all(.issues[]; .issue != $i)' "$tmp/step.out" >/dev/null \
   && ok "ms-deep: 深い issue.yaml の課題 $msi を数えず、飛ばした記録に issue.yaml が YAML でないと出す" \
   || fail "ms-deep: 深い issue.yaml の課題を数えたか、飛ばした記録に出さない"
-[[ "$qc0" =~ ^[0-9]+$ ]] && jq -e --arg s "kanban/issues/$msq/questions.yaml" --argjson c "$qc0" 'any(.skipped[]; .source == $s and .reason == "questions.yaml を読めない") and .flow.question_open.count == $c' "$tmp/step.out" >/dev/null \
+[[ "$qc0" =~ ^[0123456789]+$ ]] && jq -e --arg s "kanban/issues/$msq/questions.yaml" --argjson c "$qc0" 'any(.skipped[]; .source == $s and .reason == "questions.yaml を読めない") and .flow.question_open.count == $c' "$tmp/step.out" >/dev/null \
   && ok "ms-deep: 深い questions.yaml の課題 $msq の問いを数えず（問いが開いていた数は $qc0 のまま）、飛ばした記録に questions.yaml を読めないと出す" \
   || fail "ms-deep: 深い questions.yaml の問いを読んだか、飛ばした記録に questions.yaml を読めないと出さない（問いが開いていた数は置く前 ${qc0:-?}）"
 trc=0; step "ms-deep: 深い issue.yaml の課題 $msi を andon issue trace --json で読む" "$andon" issue trace "$msi" --json || trc=$?
