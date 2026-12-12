@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,6 +50,7 @@ type Term struct {
 	Name       string            `json:"name"`
 	Cwd        string            `json:"cwd"`
 	State      string            `json:"state"`
+	Pid        int               `json:"pid"`
 	Argv       []string          `json:"argv"`
 	Labels     map[string]string `json:"labels"`
 	Foreground *struct {
@@ -79,22 +81,37 @@ const (
 // AgentApp は役の端末で動いているはずのもの（hc の agent の値）。
 const AgentApp = "claude-code"
 
+// ResumedLabel は、その場の再開で戻った Chief of Staff の端末に andon terminal resume が付けるラベルの名前（ADR-0082 決めたこと 7・12）。
+// 値は葉の pid（端末の最初のプロセス。葉が起動行に替わっても同じ pid）。herdr-core が端末を戻してもラベルは消えないので、
+// 値が今の最初のプロセスの pid（hc get の pid）と同じときだけ、その場で戻った端末と読む。
+const ResumedLabel = "resumed"
+
 // Kind は端末を見分ける。戻った端末は top-level の argv も前に出ているものも引数の無いシェル
 // （役のラベルの付いた端末は Andon の持ち物で、オーナーがシェルとして使う場所ではない、と決めた。decisions.md §16）
 // （top-level がシェルでも前に別のものが出ていれば、オーナーが中で何かしているとみて Unsure）。
-// 動いているのは、top-level の argv がシェルでなく、hc の agent が Claude Code のときだけ。
+// 動いているのは、top-level の argv がシェルでなく、hc の agent が Claude Code のとき。
+// その場の再開で戻った端末（herdr-core が top-level の argv をシェルに替える）は、ラベル resumed の値が最初のプロセスの pid と同じで、
+// agent が Claude Code なら動いていると読む（ADR-0082 決めたこと 12）。
 // agent の情報が無い・別のもの・前に出ているものが取れないは Unsure。
 func (t *Term) Kind() Kind {
 	switch {
 	case BareShell(t.Argv):
-		if t.Shell() {
+		switch {
+		case t.Shell():
 			return Restored
+		case t.ResumedHere() && t.Agent() == AgentApp:
+			return Running
 		}
 		return Unsure
 	case t.Agent() == AgentApp:
 		return Running
 	}
 	return Unsure
+}
+
+// ResumedHere は、ラベル resumed の値が端末の最初のプロセスの pid と同じか（その場の再開で、今の最初のプロセスが戻した端末）。
+func (t *Term) ResumedHere() bool {
+	return t.Pid > 0 && t.Labels[ResumedLabel] == strconv.Itoa(t.Pid)
 }
 
 func (t *Term) Shell() bool { return t.Foreground != nil && BareShell(t.Foreground.Argv) }

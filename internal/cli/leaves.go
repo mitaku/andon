@@ -23,6 +23,7 @@ import (
 	"andon/internal/schema"
 	"andon/internal/signal"
 	"andon/internal/task"
+	"andon/internal/terminal"
 	"andon/internal/tools"
 	"andon/internal/trace"
 	"andon/internal/tray"
@@ -212,6 +213,12 @@ var leaves = []leaf{
 		usage: issue.SessionUsage, examples: []string{"issue session"}, run: issue.Session},
 	{name: "issue stop-check", who: []who{machine}, about: "担当・レビュアーの Stop フック: doing で報告も問いも無ければ止める",
 		usage: issue.StopCheckUsage, examples: []string{"issue stop-check S-0012 < hook.json"}, project: true, hook: true, run: issue.StopCheck},
+	{name: "terminal arm", who: []who{machine}, about: "Chief of Staff の端末で、herdr-core に再開の合図を出す（template の起動行の頭が打つ）",
+		usage: terminal.ArmUsage, examples: []string{"terminal arm"}, run: terminal.Arm},
+	{name: "terminal resume", who: []who{machine}, about: "その場の再開で戻った Chief of Staff の端末を、今の template の行で起動し直す（herdr-core が起動する）",
+		usage: terminal.ResumeUsage, examples: []string{"terminal resume"}, writes: true, run: terminal.Resume},
+	{name: "terminal session", who: []who{machine}, about: "Chief of Staff の端末のラベル session を今のセッションの id に書き直す（SessionStart のフックが打つ）",
+		usage: terminal.SessionUsage, examples: []string{"terminal session < hook.json"}, writes: true, run: terminal.Session},
 	{name: "dispatcher run", who: []who{machine}, about: "kanban を回り、レビュアーの起動・gate・merge: auto のマージと片付けを回す（常駐）",
 		usage: dispatcher.Usage, examples: []string{"dispatcher run", "dispatcher run --once"}, writes: true, project: true, ownFlag: true, every: true, run: dispatcher.Main},
 	{name: "dispatcher drain", who: []who{machine}, about: "Chief of Staff のフック: 待ちの通知を届ける",

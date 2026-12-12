@@ -14,14 +14,14 @@
 | 3 | 再開の合図は Andon が出し、合図を組んで端末へ書く部品を 1 か所に置く | この ADR | まだ実装していない |
 | 4 | dispatcher は、起動のときに自分で再開の合図を出す | この ADR | まだ実装していない |
 | 5 | dispatcher の端末を確かめる側は、再開の途中の端末を片付けず、30 秒を過ぎても進まないものだけを片付ける。boot は 30 秒まで読み直す | この ADR | まだ実装していない |
-| 6 | Chief of Staff の template の起動行が、頭で再開の合図を出す | この ADR | まだ実装していない |
-| 7 | Chief of Staff の再開の command は `andon terminal resume` で、今の template の行を読んで起動する | この ADR | まだ実装していない |
-| 8 | その場で戻った Chief of Staff は、前の会話の続きから始める | この ADR | まだ実装していない |
-| 9 | その場で戻った Chief of Staff は、オーナーを待たずに、起動したときの手順を始める | この ADR | まだ実装していない |
-| 10 | 再開の文は、起動の引数で渡す。dispatcher は Chief of Staff の入力欄に打たない | この ADR | まだ実装していない |
-| 11 | Chief of Staff のセッションの id は、SessionStart のフックが端末のラベルに書き直す | この ADR | まだ実装していない |
-| 12 | `andon open` は Chief of Staff を `--keep` で起動し、その場で戻った端末を動いていると読む | この ADR | まだ実装していない |
-| 13 | dispatcher は、Chief of Staff の端末が素のシェルに替わっていれば、留守と読む | この ADR | まだ実装していない |
+| 6 | Chief of Staff の template の起動行が、頭で再開の合図を出す | `package/templates/chief-of-staff.md` | 生きている |
+| 7 | Chief of Staff の再開の command は `andon terminal resume` で、今の template の行を読んで起動する | `internal/terminal/terminal.go` | 生きている |
+| 8 | その場で戻った Chief of Staff は、前の会話の続きから始める | `internal/terminal/terminal.go` | 生きている |
+| 9 | その場で戻った Chief of Staff は、オーナーを待たずに、起動したときの手順を始める | `package/skills/chief-of-staff/playbooks/wake.md` | 生きている |
+| 10 | 再開の文は、起動の引数で渡す。dispatcher は Chief of Staff の入力欄に打たない | `internal/terminal/terminal.go` | 生きている |
+| 11 | Chief of Staff のセッションの id は、SessionStart のフックが端末のラベルに書き直す | `package/hooks/session-start` | 生きている |
+| 12 | `andon open` は Chief of Staff を `--keep` で起動し、その場で戻った端末を動いていると読む | `internal/spawn/term.go` | 生きている |
+| 13 | dispatcher は、Chief of Staff の端末が素のシェルに替わっていれば、留守と読む | `internal/dispatcher/dispatcher.go` | 生きている |
 | 14 | 作り直しのあとは、App が置いた herdr-core と種のうち、バージョンの新しいほうを使う | この ADR | まだ実装していない |
 | 15 | App が置いた herdr-core は、boot と dispatcher が、作り直しで消えない置き場へ写す | この ADR | まだ実装していない |
 | 16 | boot は、写しが種より新しいときだけ写しへ繋ぎ、そうでなければ種へ繋ぐ。写しは消さない | この ADR | まだ実装していない |
