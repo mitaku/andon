@@ -36,11 +36,7 @@ Chief of Staff には dispatcher の通知が `report` の kind で届く（`rev
 
 2. `kanban review <id>`。Chief of Staff には dispatcher が `<id> report` の通知で届け（PR が無いので `review` ではない）、Chief of Staff がオーナーへ1行で返して片付ける。
 
-   1. `hc run --json --bg --no-notify --name <slug>-<id を小文字>-ck -- gh pr checks <n> --watch` で起動し、返った JSON の `address` を控える。hc の旗（`--json` も）は `--` の前に書く。`--` の後ろは gh の引数で、`--json` を後ろに書くと gh に渡り、待ちがすぐ終わる。2 からはその address で打つ（片付けていない同じ名前の終わった端末が残っていると、名前では古い端末に当たりうる）。`--rm` は付けない（終わった直後に端末が消え、3 で読めない）。
-
-   3. `hc get <address> --json` の `state` が `finished` になったのを確かめてから、`hc read <address>` で結果を読み、`hc rm <address>` で片付ける。動いている端末への `hc rm` は「still running」で断られる。
-
-   待つのをやめるとき（§4 の 4 で checks の終わりを待たずに §7 へ進む・直して push して起動し直す）は、`hc kill <address>` → `hc rm <address>` で片付けてから進む。落ちたら直して push し、片付けてから 1 で起動し直す。PR を出した直後は checks がまだ出ず「no checks reported」ですぐ終わることがある。その場合は数十秒おいて打ち直し、それでも出なければ checks の無い repo と読んで、それで済み。
+4. checks を待つ。`hc run --json --bg --name <slug>-<id を小文字>-ck -- andon issue checks <id>` で裏に回し、返った `address` を控える（コマンドの端末で、エージェントではないので起動してよい。自分の shell を止めず、待つ間も文やレビューの結果を受けられる。終わったことを hc が知らせるよう `--no-notify` は付けない）。command は checks が全部終わるまで返らない。hc が終わりを知らせたら `hc read <address>` で結果の 1 行を読み、`hc rm <address>` で片付ける。終了コードは 0 通った・1 落ちた（直して push し、打ち直す）・3 checks の無い repo（それで済み）・4 待つ上限を過ぎた（打ち直す）・5 PR が読めない（1 行の理由に従う）。待つのをやめるとき（§4 の 4）は `hc kill <address>` → `hc rm <address>` で片付けてから進む。
 
 <Chief of Staff かオーナーがする次の一手。1行に1件（Chief of Staff とトリアージが行ごとに拾う）。命令形で、どの課題・どのファイルかをその行に残す。マージ後の片付け（`andon issue finish`）は dispatcher か Chief of Staff がするので書かない>
 
