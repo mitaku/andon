@@ -1,0 +1,8 @@
+#!/bin/sh
+# Claude Code の SessionStart のフック（docs/contract.md §9。managed settings が呼ぶ）。判断は持たず、command を呼ぶだけ。
+# Chief of Staff（ラベル role=chief-of-staff）の端末なら、今のセッションの id を端末のラベル session に書き直す（/clear で替わった id を、
+# その場の再開が続けるように。ADR-0082 決めたこと 11）。標準出力はコンテキストに入るので何も出さない。
+# ほかの端末・andon が無い・落ちたときは何もせずに通す。
+command -v andon >/dev/null 2>&1 || exit 0
+andon terminal session >/dev/null 2>&1
+exit 0

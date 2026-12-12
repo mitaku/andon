@@ -3,7 +3,7 @@
 _andon() {
   local cur=${COMP_WORDS[COMP_CWORD]}
   if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=($(compgen -W "help open version boot design project waiting delegation metrics signal digest tray cell issue news file task triage retro dispatcher otel tools package schema process" -- "$cur"))
+    COMPREPLY=($(compgen -W "help open version boot design project waiting delegation metrics signal digest tray cell issue news file task triage retro terminal dispatcher otel tools package schema process" -- "$cur"))
     return 0
   fi
   [ "$COMP_CWORD" -eq 2 ] || return 0
@@ -23,6 +23,7 @@ _andon() {
     task) COMPREPLY=($(compgen -W "create call close" -- "$cur")) ;;
     triage) COMPREPLY=($(compgen -W "collect apply verdict" -- "$cur")) ;;
     retro) COMPREPLY=($(compgen -W "collect patterns apply" -- "$cur")) ;;
+    terminal) COMPREPLY=($(compgen -W "arm resume session" -- "$cur")) ;;
     dispatcher) COMPREPLY=($(compgen -W "run drain wait rewake" -- "$cur")) ;;
     otel) COMPREPLY=($(compgen -W "serve env" -- "$cur")) ;;
     tools) COMPREPLY=($(compgen -W "env" -- "$cur")) ;;

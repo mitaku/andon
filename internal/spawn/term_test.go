@@ -93,6 +93,13 @@ func TestKind(t *testing.T) {
 		"エージェントの command で前にシェル（オーナーが中で使う）":      {Term{Argv: agentCmd, Foreground: fg("/bin/bash")}, Unsure},
 		"エージェントの command で agent の情報が無い":         {Term{Argv: agentCmd, Foreground: fg("/usr/bin/vim")}, Unsure},
 		"argv がシェルなのに agent が claude-code（古い報告）": {Term{Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("vim")}, Unsure},
+		// その場の再開で戻った Chief of Staff（ADR-0082 決めたこと 12）。ラベル resumed の値が最初のプロセスの pid と同じ
+		"その場で戻った端末（resumed が pid と同じ・agent が claude-code）": {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("claude", "--resume", "x")}, Running},
+		"その場で戻った端末で、resumed が pid と違う":                     {Term{Pid: 78, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("claude")}, Unsure},
+		"その場で戻った端末で、resumed が無い":                           {Term{Pid: 77, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("claude")}, Unsure},
+		"その場で戻った端末で、pid が読めない（0）":                          {Term{Labels: map[string]string{ResumedLabel: "0"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("claude")}, Unsure},
+		"その場で戻った端末で、agent の報告がまだ無い":                        {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Foreground: fg("claude")}, Unsure},
+		"その場で戻ったあと素のシェルに落ちた（ラベルが残る）":                       {Term{Pid: 77, Labels: map[string]string{ResumedLabel: "77"}, Argv: []string{"/bin/bash"}, Status: claude, Foreground: fg("/bin/bash")}, Restored},
 	} {
 		if got := c.term.Kind(); got != c.want {
 			t.Errorf("%s: %v", name, got)

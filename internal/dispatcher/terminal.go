@@ -343,6 +343,9 @@ func armResume(only string, stderr io.Writer) bool {
 	return true
 }
 
+// ResumeHead は再開の command の頭（resumeHead）。andon terminal arm と andon terminal resume も同じ頭で合図を出す（ADR-0082 決めたこと 3）。
+func ResumeHead() string { return resumeHead() }
+
 // resumeHead は再開の command の頭。端末を起動したときの andon の絶対パス（runDispatcher が渡した argv[0]）を使う。
 // os.Executable は symlink を辿ったパスか、パッケージを入れ替えたあとは消えたファイルを指しうるので、argv[0] が
 // andon の絶対パスでないときだけ使う。

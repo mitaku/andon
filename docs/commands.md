@@ -76,6 +76,9 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 | `andon issue session` | 機械 | 自分の端末のラベル session を出す（テンプレートが読む） |
 | `andon issue stop-check` | 機械 | 担当・レビュアーの Stop フック: doing で報告も問いも無ければ止める |
 | `andon issue edit-check` | 機械 | 担当・レビュアーの PreToolUse フック: 裏のサブエージェントの結果が届く前の worktree への書き込みを断る |
+| `andon terminal arm` | 機械 | Chief of Staff の端末で、herdr-core に再開の合図を出す（template の起動行の頭が打つ） |
+| `andon terminal resume` | 機械 | その場の再開で戻った Chief of Staff の端末を、今の template の行で起動し直す（herdr-core が起動する） |
+| `andon terminal session` | 機械 | Chief of Staff の端末のラベル session を今のセッションの id に書き直す（SessionStart のフックが打つ） |
 | `andon dispatcher run` | 機械 | kanban を回り、レビュアーの起動・gate・merge: auto のマージと片付けを回す（常駐） |
 | `andon dispatcher drain` | 機械 | Chief of Staff のフック: 待ちの通知を届ける |
 | `andon dispatcher wait` | 機械 | 待ち役のフック: 離席中に合図が来るまで待つ |
