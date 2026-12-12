@@ -53,7 +53,11 @@ if not lines[0].startswith("# "):
 # 語の間の空白（全角も）と、Verify と features の間の別の記号では逃げられない
 MAPWORDS = re.compile(r"Verify.{0,3}features|見るファイル|照らす条件|検証の道")
 for i, ln in enumerate(lines, start=1):
-    m = MAPWORDS.search(re.sub(r"\s", "", ln))
+    flat = re.sub(r"\s", "", ln)
+    # 検証の地図の置き場を名指したまま、同じ PR で直させる行も落とす（4語を使わずに地図の写しを直させる形）
+    if "verify-andon/" in flat and "同じPR" in flat:
+        fail(i, "検証の地図（.claude/skills/verify-andon/）を名指したまま、同じ PR で直させる行がある（ADR-0080 決めたこと 10 で外した）")
+    m = MAPWORDS.search(flat)
     if m:
         fail(i, f"製品の PR に検証の地図を触らせる決まりの語「{m.group(0)}」がある（ADR-0080 決めたこと 10 で外した）")
 rows = nones = 0
@@ -157,5 +161,12 @@ expect fail '行に地図の決まりの語を足した写しで落ちる' '決�
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の　道の行と Verify‐features: の行を書く。 |/" "$tmp/r/AGENTS.md"
 cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 空白と記号で崩した語を足す写しが作れない"; exit 1; }
 expect fail '語の間に全角の空白を挟み、別のハイフンで書いた写しでも落ちる' '決まりの語「'
+# 振り返りの reviewLine の行を、地図の写しも同じ PR で直させる前の形に戻した写しと、判定の一覧の道を戻した写し
+setup; sed -i 's/`package\/skills\/chief-of-staff\/playbooks\/retro.md` の 5 に同じ文で写されている。行の文を変えたら、同じ PR で2つの写しも直す。/`package\/skills\/chief-of-staff\/playbooks\/retro.md` の 5・`.claude\/skills\/verify-andon\/features\/retro.md` の `rt-fix-brief` に同じ文で写されている。行の文を変えたら、同じ PR で3つの写しも直す。/' "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: reviewLine の行を戻す写しが作れない"; exit 1; }
+expect fail 'reviewLine の行に地図の写しを戻した写しで落ちる' '同じ PR で直させる行がある'
+setup; sed -i 's/YAML を変えたら `andon process render`）。 |/YAML を変えたら `andon process render`）、`.claude\/skills\/verify-andon\/scripts\/journeys\/gate.sh` の判定の一覧。 |/' "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 判定の一覧の道を戻す写しが作れない"; exit 1; }
+expect fail '判定の値の行に道の一覧を戻した写しで落ちる' '同じ PR で直させる行がある'
 
 exit "$fail"
