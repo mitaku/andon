@@ -10,8 +10,8 @@ import (
 var usageQuoted = regexp.MustCompile(`「([^」]*)」`)
 
 // reviewRequestUsageProblems は、review-request の usage が command の判定と食い違う所を返す（空なら合っている）。usage が名指す
-// 報告の行（反論・検証の道・変種）の形を、N・V を数字に、<前の回の課題> を課題の番号にして、command の読み手（hasRebuttal・
-// pathsProblem・variantLine）に通す。行がいつ求められるか（1回目・地図の置き場・Must fix 以上の critical・major）も照らす。
+// 報告の行（反論・変種）の形を、N・V を数字に、<前の回の課題> を課題の番号にして、command の読み手（hasRebuttal・variantLine）に
+// 通す。行がいつ求められるか（1回目・Must fix 以上の critical・major）も照らす。
 func reviewRequestUsageProblems(usage string) []string {
 	var out []string
 	line := func(head string) (string, string) {
@@ -35,15 +35,6 @@ func reviewRequestUsageProblems(usage string) []string {
 		}
 	}
 
-	if l, shape := line("検証の道:"); l != "" {
-		if !strings.Contains(l, "検証の地図（"+verifyMapDir+"）を持つ repo の1回目は") {
-			out = append(out, "検証の道の行を、地図（"+verifyMapDir+"）を持つ repo の1回目に求めると言わない: "+l)
-		}
-		if md := "## Report\n" + strings.Replace(shape, " N 件", " 0 件", 1) + "\n"; pathsProblem(md, map[string]bool{}) != "" {
-			out = append(out, "usage の検証の道の行の形を command が検証の道の行と読まない: "+shape)
-		}
-	}
-
 	if l, shape := line("変種:"); l != "" {
 		if !strings.Contains(l, "前の回のレビューに Must fix 以上の critical・major が返った頼み直しは") {
 			out = append(out, "変種の行を、前の回に Must fix 以上の critical・major が返った頼み直しに求めると言わない: "+l)
@@ -56,7 +47,7 @@ func reviewRequestUsageProblems(usage string) []string {
 	return out
 }
 
-// TestReviewRequestUsageNamesReportLines は、review-request の usage が、command が報告に求める行（反論・検証の道・変種）と
+// TestReviewRequestUsageNamesReportLines は、review-request の usage が、command が報告に求める行（反論・変種）と
 // それを求める時を、command の判定のとおりに言うことを見る。usage だけを読んで書いた行が断られることも、usage から行の説明が
 // 抜けることも、ここで落ちる。
 func TestReviewRequestUsageNamesReportLines(t *testing.T) {
@@ -71,10 +62,6 @@ func TestReviewRequestUsageProblemsCatch(t *testing.T) {
 		{"反論の行が無い", "反論の段の行（「反論: …。疑い N 件 …」。件数は数字）", "反論の段の行"},
 		{"反論の行の件数が無い", "疑い N 件 …", "疑い …"},
 		{"反論の行を1回目と言わない", "1回目は、報告の", "報告の"},
-		{"検証の道の行が無い", "「検証の道: 足した分岐 N 件」と", ""},
-		{"検証の道の行の件数が無い", "足した分岐 N 件", "足した分岐"},
-		{"地図の置き場が違う", "（.claude/skills/verify-andon/features）", "（.claude/skills/verify/features）"},
-		{"検証の道の行を1回目と言わない", "を持つ repo の1回目は", "を持つ repo は"},
 		{"変種の行が無い", "「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件」の行", "変種の行"},
 		{"変種の行が前の回の課題を名指さない", "変種: <前の回の課題> の指摘のうち直した", "変種: 直した"},
 		{"変種の行の当てた数が無い", "。当てた変種 V 件", ""},

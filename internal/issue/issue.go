@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"andon/internal/contract"
 	"andon/internal/delegate"
@@ -298,118 +297,8 @@ func hasRebuttal(md string) bool {
 // 数字で書いていない行（雛形の「直した N 件」のまま）は読まない。4 字以上の字下げかタブで始まる行はコードブロックで読まない。
 var variantRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?変種[ \t]*(?:\*\*)?[:：](?:\*\*)?.*?直した[^。0-9０-９]{0,20}?([0-9０-９]+)[ \t]*件.*?変種[^。0-9０-９]{0,20}?([0-9０-９]+)[ \t]*件`)
 
-// verifyMapDir は検証の地図（細かい機能と見る道）の置き場。この置き場に README.md を持つ repo だけ、1回目の review-request が
-// 足した分岐ごとの道の行を求める（地図の無い repo では名指す先が無く、行を求めるとレビューを頼めなくなる）。
-const verifyMapDir = ".claude/skills/verify-andon/features"
-
-// pathsHeadRe は足した分岐の数の行（worker skill §7 の書式「検証の道: 足した分岐 N 件」）の頭。字下げ・箇条の印・太字の印・全角の
-// コロンの揺れは rebuttalRe と同じに受ける。
-var pathsHeadRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?検証の道[ \t]*(?:\*\*)?[:：](?:\*\*)?`)
-
-// pathsCountRe は、行の中の最初の「足した分岐」のすぐ後ろの件数（「は」「が」と空白だけを挟む。数字は全角も受ける）。後ろの
-// 「足した分岐」まで探さないので、雛形の行（「足した分岐 N 件 … 足した分岐が無ければ 0 件」）を写しただけでは 0 件と読まない。
-var pathsCountRe = regexp.MustCompile(`^(?:は|が)?[ \t]*([0-9０-９]+)[ \t]*件`)
-
-// pathsItemRe は分岐ごとの行（「分岐 k: <何>。道: `<細かい機能>`」か「… 道: 打たない（<理由>）」）。返すのは番号と、番号のあとの文。
-var pathsItemRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?分岐[ \t]*([0-9０-９]+)[ \t]*(?:\*\*)?[:：](?:\*\*)?(.*)$`)
-
-// pathsDestRe は分岐の行の道の段の印「道:」。分岐の説明に同じ字があっても読めるよう、行の中の最後の印から行の終わりまでを道と読む。
-var pathsDestRe = regexp.MustCompile(`道[ \t]*[:：]`)
-
-var backtickRe = regexp.MustCompile("`([^`]+)`")
-
-// pathsProblem は、報告の「## Report」の節の足した分岐の行を、地図の細かい機能の名前 names と照らす。返すのは断る理由の1文
-// （空なら足りている）。根拠の出来事は、反論役が指した分岐だけを道に足して残りを数えなかった頼み方と、本物で再現できないと読んで
-// 黙って見送った頼み方で、どちらも1回目のレビューで major になった。そこで分岐の数と、1 から数までの分岐ごとに、地図に在る細かい
-// 機能の名前か打たない理由を書かせる。分岐を差分から数えるのは言語と書き方で揺れるので、数は担当の申告のまま読む。
-func pathsProblem(md string, names map[string]bool) string {
-	lines := reportLines(md)
-	want := -1
-	for _, line := range lines {
-		loc := pathsHeadRe.FindStringIndex(line)
-		if loc == nil {
-			continue
-		}
-		rest := line[loc[1]:]
-		i := strings.Index(rest, "足した分岐")
-		if i < 0 {
-			continue
-		}
-		if m := pathsCountRe.FindStringSubmatch(rest[i+len("足した分岐"):]); m != nil {
-			n, ok := smallCount(m[1])
-			if !ok {
-				return fmt.Sprintf("「検証の道:」の行の足した分岐 %s 件は多すぎる（%d 件まで）。1つの PR の分岐の数を数え直す", m[1], maxPathsBranches)
-			}
-			want = n
-			break
-		}
-	}
-	if want < 0 {
-		return "報告の ## Report に「検証の道: 足した分岐 N 件」の行（件数は数字。コードフェンスの中は数えない）が無い"
-	}
-	seen := map[int]bool{}
-	for _, line := range lines {
-		m := pathsItemRe.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		k, ok := smallCount(m[1])
-		if !ok || k < 1 || k > want {
-			return fmt.Sprintf("分岐 %s の行があるが、「検証の道:」の行の足した分岐は %d 件。数を直す", m[1], want)
-		}
-		seen[k] = true
-		d := pathsDestRe.FindAllStringIndex(m[2], -1)
-		if d == nil {
-			return fmt.Sprintf("分岐 %d の行に「道: `<細かい機能>`」か「道: 打たない（<理由>）」が無い", k)
-		}
-		dest := strings.TrimSpace(m[2][d[len(d)-1][1]:])
-		if rest, ok := strings.CutPrefix(dest, "打たない"); ok {
-			// 理由が雛形の「<…>」のまま（§7 の行を写しただけ）も、理由を書いたと読まない
-			if r := strings.Trim(rest, " \t（）()「」:：。、"); r == "" || strings.HasPrefix(r, "<") && strings.HasSuffix(r, ">") {
-				return fmt.Sprintf("分岐 %d の行の「打たない」に理由が無い（雛形の <…> のままは理由と読まない）", k)
-			}
-			continue
-		}
-		got := backtickRe.FindAllStringSubmatch(dest, -1)
-		if got == nil {
-			return fmt.Sprintf("分岐 %d の行の道に、バッククォートで囲んだ細かい機能の名前か「打たない（<理由>）」が無い", k)
-		}
-		for _, g := range got {
-			if !names[g[1]] {
-				return fmt.Sprintf("分岐 %d の行の道 `%s` は、検証の地図（%s）の細かい機能に無い", k, g[1], verifyMapDir)
-			}
-		}
-	}
-	var missing []string
-	for k := 1; k <= want; k++ {
-		if !seen[k] {
-			missing = append(missing, strconv.Itoa(k))
-		}
-	}
-	if len(missing) > 0 {
-		return fmt.Sprintf("「検証の道:」の行の足した分岐は %d 件だが、分岐 %s の行が無い", want, strings.Join(missing, "・"))
-	}
-	return ""
-}
-
-// maxPathsBranches は足した分岐の数の上限。上限の無い数を読むと、行の無い分岐の番号を並べるループが数に比例して膨らみ、
-// int の範囲を超える数は wideAtoi で桁があふれて小さい数（0 件など）に読まれ、分岐の行なしで通る。
-const maxPathsBranches = 200
-
-// smallCount は半角か全角の数字の並びを、maxPathsBranches までの数として読む。頭の 0 は読み飛ばす。上限を超えれば false
-// （桁があふれる前に、残る桁の数で断る）。
-func smallCount(s string) (int, bool) {
-	s = strings.TrimLeft(s, "0０")
-	if utf8.RuneCountInString(s) > len(strconv.Itoa(maxPathsBranches)) {
-		return 0, false
-	}
-	n := wideAtoi(s)
-	return n, n <= maxPathsBranches
-}
-
 // fullCount は半角か全角の数字の並びを、int に収まる数として読む。収まらなければ false（桁あふれで小さい数に読まない）。
-// 変種の行の直した数と変種の数はこれで読む: 前の回の指摘の数（findings.json の配列）に上限は無く、足した分岐の上限
-// （maxPathsBranches）をかけると、201 件を直して変種を当てた正しい報告まで断る。
+// 変種の行の直した数と変種の数はこれで読む: 前の回の指摘の数（findings.json の配列）に上限は無いので、上限をかけない。
 func fullCount(s string) (int, bool) {
 	ascii := strings.Map(func(r rune) rune {
 		if r >= '０' && r <= '９' {
@@ -419,55 +308,6 @@ func fullCount(s string) (int, bool) {
 	}, s)
 	n, err := strconv.Atoi(ascii)
 	return n, err == nil && n >= 0
-}
-
-// fineFeatureRe は地図の機能のファイルの「## 細かい機能」の行（「- `<名前>` <説明>」）。
-var fineFeatureRe = regexp.MustCompile("^- `([^`]+)`")
-
-// verifyMap は、commit の木の検証の地図から細かい機能の名前を読む。地図（verifyMapDir の README.md）が無ければ nil。
-// 地図の置き場の一覧や機能のファイルが読めなければ誤りを返す（読めない地図を「地図が無い」と取り違えて行を求めずに通さない）。
-func verifyMap(dir, commit string) (map[string]bool, error) {
-	out, err := git(dir, "ls-tree", "-r", "--name-only", commit, "--", verifyMapDir+"/")
-	if err != nil {
-		return nil, err
-	}
-	files := strings.Fields(out)
-	if !slices.Contains(files, verifyMapDir+"/README.md") {
-		return nil, nil
-	}
-	names := map[string]bool{}
-	for _, f := range files {
-		if !strings.HasSuffix(f, ".md") || f == verifyMapDir+"/README.md" || filepath.Dir(f) != verifyMapDir {
-			continue
-		}
-		body, err := git(dir, "show", commit+":"+f)
-		if err != nil {
-			return nil, err
-		}
-		in := false
-		for _, line := range strings.Split(body, "\n") {
-			if strings.HasPrefix(line, "## ") {
-				in = strings.TrimSpace(line) == "## 細かい機能"
-				continue
-			}
-			if m := fineFeatureRe.FindStringSubmatch(line); in && m != nil {
-				names[m[1]] = true
-			}
-		}
-	}
-	return names, nil
-}
-
-// wideAtoi は半角か全角の数字の並びを数にする。
-func wideAtoi(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= '０' && r <= '９' {
-			r -= '０' - '0'
-		}
-		n = n*10 + int(r-'0')
-	}
-	return n
 }
 
 // variantLine は、報告の「## Report」の節に、前の回のレビューの課題 review を名指す変種の行があるかを見る。
@@ -852,20 +692,6 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	// 同じに求める。依頼書にレビューの行が無い課題は、担当が段を飛ばして頼み、1回目のレビューで major が返っていた
 	if round == 1 && !hasRebuttal(md) {
 		return fail("1回目のレビューは反論の段（worker skill §4）を通してから頼む。報告の ## Report に「反論: …。疑い N 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。段を通して andon issue report で行を書いてから打ち直す")
-	}
-	// 検証の地図を持つ repo の1回目は、足した分岐を数え、分岐ごとに当てたあとの検証の道（細かい機能か打たない理由）を名指してから頼む
-	// （worker skill §4 の「足した分岐の検証の道」）。反論役が指した分岐だけを道に足して残りを忘れた頼み方と、再現できないと読んで
-	// 見送った頼み方が、1回目のレビューで major になっていた
-	if round == 1 {
-		names, err := verifyMap(c.issue.Path("worktree"), head)
-		if err != nil {
-			return fail("検証の地図（%s）が読めない: %v", verifyMapDir, err)
-		}
-		if names != nil {
-			if p := pathsProblem(md, names); p != "" {
-				return fail("検証の地図を持つ repo の1回目のレビューは、足した分岐を数えて分岐ごとに検証の道を名指してから頼む（worker skill §4）。%s。andon issue report で行を書いてから打ち直す", p)
-			}
-		}
 	}
 	// 前の回のレビューに Must fix 以上の critical・major が返ったあとの頼み直しは、直した指摘ごとに同じ照合を通る変種を当ててから頼む
 	// （worker skill §4 の 4）。指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なっていた。
