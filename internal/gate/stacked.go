@@ -22,7 +22,19 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	git := func(args ...string) ([]byte, error) {
+	git := gitIn(dir)
+	if _, err := git("fetch", "-q", "https://"+repo, head); err != nil {
+		return nil, nil, fmt.Errorf("PR の head の fetch に失敗（積んだ課題の差分を分かれ目から数えられない）: %v", err)
+	}
+	if _, err := git("merge-base", "--is-ancestor", base+"^{commit}", head+"^{commit}"); err != nil {
+		return nil, nil, fmt.Errorf("分かれ目 %s が PR の head %s の祖先でない（stacked_base と PR が食い違う。判定しない）", short(base), short(head))
+	}
+	return diffRange(git, base, head)
+}
+
+// gitIn は dir で git を打つ関数を返す。失敗は subcommand の名前と stderr を添えた error にする。
+func gitIn(dir string) func(args ...string) ([]byte, error) {
+	return func(args ...string) ([]byte, error) {
 		var errb bytes.Buffer
 		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
 		c.Stderr = &errb
@@ -32,12 +44,27 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 		}
 		return out, nil
 	}
-	if _, err := git("fetch", "-q", "https://"+repo, head); err != nil {
-		return nil, nil, fmt.Errorf("PR の head の fetch に失敗（積んだ課題の差分を分かれ目から数えられない）: %v", err)
+}
+
+// LocalDiff は、PR を出す前の手元の差分（変更したファイルと差分）を、worktree の HEAD と base から取る。base が空なら
+// origin の既定の branch（refs/remotes/origin/HEAD）との merge-base から数える。数えるのは commit 済みの HEAD までで、
+// commit していない変更は入らない。手元の origin/HEAD が PR の base より古いと main の分まで数えて重く出る（レビューが要る側に倒れる）。
+func LocalDiff(dir, base, head string) ([]File, []byte, error) {
+	git := gitIn(dir)
+	if base == "" {
+		out, err := git("merge-base", head+"^{commit}", "refs/remotes/origin/HEAD")
+		if err != nil {
+			return nil, nil, fmt.Errorf("origin の既定の branch との分かれ目が引けない: %v", err)
+		}
+		base = strings.TrimSpace(string(out))
+	} else if _, err := git("merge-base", "--is-ancestor", base+"^{commit}", head+"^{commit}"); err != nil {
+		return nil, nil, fmt.Errorf("分かれ目 %s が HEAD %s の祖先でない", short(base), short(head))
 	}
-	if _, err := git("merge-base", "--is-ancestor", base+"^{commit}", head+"^{commit}"); err != nil {
-		return nil, nil, fmt.Errorf("分かれ目 %s が PR の head %s の祖先でない（stacked_base と PR が食い違う。判定しない）", short(base), short(head))
-	}
+	return diffRange(git, base, head)
+}
+
+// diffRange は base から head までの変更したファイルと差分（rename を見つけ、元のパスを PreviousPath に置く）。
+func diffRange(git func(args ...string) ([]byte, error), base, head string) ([]File, []byte, error) {
 	opts := []string{"--no-ext-diff", "--no-textconv", "--no-color", "--find-renames"}
 	num, err := git(append(append([]string{"diff", "--numstat", "-z"}, opts...), base, head)...)
 	if err != nil {

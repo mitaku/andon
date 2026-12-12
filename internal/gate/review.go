@@ -65,13 +65,48 @@ func NeedsReview(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, review str
 	if err != nil {
 		return false, Classified{}, err
 	}
+	return classifyNeed(table, repo, files, diff, rep, review)
+}
+
+// classifyNeed は差分を条件表で分け、報告で上げる分を足して、レビューが要るかを決める（NeedsReview と NeedsReviewLocal が共有する）。
+func classifyNeed(table *Table, repo string, files []File, diff []byte, rep *contract.Report, review string) (bool, Classified, error) {
 	// 知らない repo は空の表で分ける（gate はその repo を needs_human に倒すが、レビューが要るかは同じ条件で決める）
 	cl, err := table.Classify(table.Repos[repo], files, string(diff), false)
 	if err != nil {
 		return false, Classified{}, err
 	}
-	cl, _ = FromReport(cl, rep)
+	if rep != nil {
+		cl, _ = FromReport(cl, rep)
+	}
 	return ReviewRequired(cl.Tier, review), cl, nil
+}
+
+// NeedsReviewLocal は、PR を出す前に、gate がレビューを求めるかを手元の差分で見込む（review が off の課題の担当が、
+// 反論の段を PR の前に通せるように。PR を出してから review-request に断られて初めて知ることが繰り返していた）。
+// 条件表・分類・報告で上げる分は NeedsReview と同じで、差分だけが PR でなく worktree の HEAD まで（commit 済みのもの）になる。
+// 起点は、積んだ課題なら信じられる stacked_base、ほかは origin の既定の branch との merge-base。見込みなので、PR を出したあとは
+// NeedsReview（review-request・gate）が PR の差分で決め直す。review が off でなければ見込まない（false・空）。
+func NeedsReviewLocal(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, review string, rep *contract.Report, head string) (bool, Classified, error) {
+	if review != "off" {
+		return false, Classified{}, nil
+	}
+	dir := t.Path("worktree")
+	if dir == "" {
+		return false, Classified{}, errors.New("issue.yaml に worktree が無い")
+	}
+	table, _, err := LoadTable(getenv("ANDON_HOME", "/opt/andon"), delegate.Workspace())
+	if err != nil {
+		return false, Classified{}, err
+	}
+	base := ""
+	if _, b, ok := ledger.Stacked(rows, t, l.ChiefOfStaff()); ok {
+		base = b
+	}
+	files, diff, err := LocalDiff(dir, base, head)
+	if err != nil {
+		return false, Classified{}, err
+	}
+	return classifyNeed(table, t.Str("repo"), files, diff, rep, review)
 }
 
 func TierLine(cl Classified) string {
