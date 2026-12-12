@@ -151,7 +151,7 @@ func TestStartsChiefOfStaff(t *testing.T) {
 		"kanban root",
 		"hc ls --json --label role=chief-of-staff --label project=sample-site",
 		"hc templates --json",
-		"hc run --json --bg --outlive-parent --no-notify --name sample-site-cos --label role=chief-of-staff --label project=sample-site --label herdr.space=andon-sample-site --label herdr.tab=andon-sample-site-cos --cwd " + f.root + " chief-of-staff プロジェクト `sample-site` の Chief of Staff。",
+		"hc run --json --bg --outlive-parent --no-notify --keep --name sample-site-cos --label role=chief-of-staff --label project=sample-site --label herdr.space=andon-sample-site --label herdr.tab=andon-sample-site-cos --cwd " + f.root + " chief-of-staff プロジェクト `sample-site` の Chief of Staff。",
 		"kanban は `" + f.root + "/kanban`。",
 		"kanban config set chief_of_staff=t42 | KANBAN_ROOT=" + f.root,
 	}
@@ -210,6 +210,85 @@ func TestUsesRunningOne(t *testing.T) {
 	if f.has("hc run") || f.has("hc templates") || f.has("kanban config") {
 		t.Errorf("calls=%q", f.calls())
 	}
+}
+
+// その場の再開で戻った Chief of Staff（top-level の argv がシェル・ラベル resumed が hc get の pid と同じ・agent が Claude Code）は、
+// 動いていると読んで使う。resumed が無いか pid と違う同じ形の端末は、確かめられないと言って止まる。前も素のシェルなら片付ける
+// （ADR-0082 決めたこと 12・受け入れ条件 8）。
+func TestResumedChiefOfStaff(t *testing.T) {
+	const resumed = `"pid":4242,"argv":["/bin/bash"],"status":{"app":"claude-code"},"foreground":{"name":"claude","argv":["claude","--resume","x"]}`
+	t.Run("使う", func(t *testing.T) {
+		f := newFake(t)
+		t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+		t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`",`+resumed+`,"labels":{"resumed":"4242","herdr.space":"andon-sample-site","herdr.tab":"andon-sample-site-cos"}}`)
+		rc, out, errs := runMain()
+		if rc != 0 || errs != "" || !strings.Contains(out, "t1（sample-site-cos・動いているものを使う）") {
+			t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
+		}
+		if f.has("hc run") || f.has("hc kill") || f.has("hc keep") {
+			t.Errorf("その場で戻った端末を起動し直した: %q", f.calls())
+		}
+	})
+	for name, labels := range map[string]string{
+		"resumed が無い":       `{}`,
+		"resumed が pid と違う": `{"resumed":"4241"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+			t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`",`+resumed+`,"labels":`+labels+`}`)
+			rc, _, errs := runMain()
+			if rc != exitFail || !strings.Contains(errs, "Claude Code が動いているか確かめられないので止まる") {
+				t.Errorf("rc=%d err=%q", rc, errs)
+			}
+			if f.has("hc run") || f.has("hc kill") || f.has("hc keep") || f.has("kanban config") {
+				t.Errorf("確かめられない端末に触った: %q", f.calls())
+			}
+		})
+	}
+	// レビュー 1 回目の指摘の入力: resumed が合い agent が Claude Code でも、前に出ているものが取れなければ使わない（変種: argv が空）
+	for name, fg := range map[string]string{"前に出ているものが取れない": ``, "前に出ているものの argv が空": `,"foreground":{"name":"claude","argv":[]}`} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+			t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`","pid":4242,"argv":["/bin/bash"],"status":{"app":"claude-code"}`+fg+`,"labels":{"resumed":"4242"}}`)
+			rc, out, errs := runMain()
+			if rc != exitFail || strings.Contains(out, "動いているものを使う") {
+				t.Errorf("rc=%d out=%q err=%q", rc, out, errs)
+			}
+			if f.has("hc run") || f.has("hc kill") || f.has("hc keep") || f.has("kanban config") {
+				t.Errorf("確かめられない端末に触った: %q", f.calls())
+			}
+		})
+	}
+	// 再開の途中（agent の報告がまだ無い）は、hc kill を勧めずに待つよう言って止まる
+	for name, term := range map[string]string{
+		"resumed が合い agent がまだ無い": `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"claude","argv":["claude"]},"labels":{"resumed":"4242"}`,
+		"前に再開の helper":            `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"herdr-core","argv":["/h/herdr-core","__resume","/s/r.json"]},"labels":{}`,
+		"前に引数つきのシェル":              `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"bash","argv":["/bin/bash","-lic","x"]},"labels":{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+			t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`",`+term+`}`)
+			rc, _, errs := runMain()
+			if rc != exitFail || !strings.Contains(errs, "その場の再開の途中らしい") || strings.Contains(errs, "hc kill t1") {
+				t.Errorf("rc=%d err=%q", rc, errs)
+			}
+			if f.has("hc run") || f.has("hc kill") || f.has("kanban config") {
+				t.Errorf("再開の途中の端末に触った: %q", f.calls())
+			}
+		})
+	}
+	t.Run("前も素のシェルなら片付ける", func(t *testing.T) {
+		f := newFake(t)
+		t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+		t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`","pid":4242,"argv":["/bin/bash"],"status":{"app":"claude-code"},"foreground":{"name":"bash","argv":["/bin/bash"]},"labels":{"resumed":"4242"}}`)
+		rc, _, errs := runMain()
+		if rc != 0 || !f.has("hc kill t1") || !f.has("hc run") {
+			t.Errorf("rc=%d err=%q calls=%q", rc, errs, f.calls())
+		}
+	})
 }
 
 func TestFixesChiefOfStaffAddress(t *testing.T) {
@@ -521,6 +600,10 @@ func TestPackageTemplateReadsSession(t *testing.T) {
 	if !ReadsSession(command) {
 		t.Errorf("chief-of-staff の template の command がラベル session を読まない: %q", command)
 	}
+	// 起動行の頭で再開の合図を出す（ADR-0082 決めたこと 6）
+	if !strings.HasPrefix(command, ArmHead) {
+		t.Errorf("chief-of-staff の template の command の頭が %q でない: %q", ArmHead, command)
+	}
 	if ReadsSession("claude --model opus") {
 		t.Error("ReadsSession が読まない command を読むと言う")
 	}
@@ -561,6 +644,12 @@ func TestReadsSessionOnlyThePackageShape(t *testing.T) {
 		{`s=$(andon issue session); env $(andon otel env) $(andon tools env) claude` + tail, true},
 		{`s=$(andon issue session); FOO=1 claude --model opus` + tail, true},
 		{`s=$(andon issue session); claude --model opus` + tail, true},
+		// 頭の再開の合図の句（ADR-0082 決めたこと 6）は1つだけ許す
+		{`andon terminal arm; s=$(andon issue session); claude --model opus` + tail, true},
+		{`andon terminal arm; andon terminal arm; s=$(andon issue session); claude --model opus` + tail, false},
+		{`andon terminal arm;s=$(andon issue session); claude --model opus` + tail, false},
+		{`andon terminal arm && s=$(andon issue session); claude --model opus` + tail, false},
+		{`echo x; s=$(andon issue session); claude --model opus` + tail, false},
 	} {
 		if got := ReadsSession(c.cmd); got != c.want {
 			t.Errorf("ReadsSession(%q) = %v, want %v", c.cmd, got, c.want)

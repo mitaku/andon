@@ -549,22 +549,8 @@ func liveTerms() (map[string]string, error) {
 	return m, nil
 }
 
-func claudeDir() string {
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(os.Getenv("HOME"), ".claude")
-}
-
-// claudeRecord は Claude Code のセッションの記録（<claude>/projects/*/<id>.jsonl）があるか。中身は読まない（ADR-0012 決めたこと 11）。
-// 無ければ探した形を返す。
-func claudeRecord(id string) (string, bool) {
-	pat := filepath.Join(claudeDir(), "projects", "*", id+".jsonl")
-	if m, _ := filepath.Glob(pat); len(m) > 0 {
-		return m[0], true
-	}
-	return pat, false
-}
+// claudeRecord は Claude Code のセッションの記録があるか（spawn.ClaudeRecord）。
+func claudeRecord(id string) (string, bool) { return spawn.ClaudeRecord(id) }
 
 func codexSessions() string {
 	home := os.Getenv("CODEX_HOME")

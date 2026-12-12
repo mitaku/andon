@@ -41,11 +41,12 @@ func passesToolsEnv(l string) bool {
 		strings.Contains(l, "env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy ")
 }
 
-// 受け入れ条件 6: package/templates/ の 19 行（ADR-0063 の 17 行と、ADR-0070 の agy-review の 2 行）が、どれも $(andon tools env) を env に渡している。
+// 受け入れ条件 6: package/templates/ の 20 行（ADR-0063 の 17 行と、ADR-0070 の agy-review の 2 行と、ADR-0082 の Chief of Staff の resume の 1 行）が、
+// どれも $(andon tools env) を env に渡している。
 func TestTemplatesPassToolsEnv(t *testing.T) {
 	lines := launchLines(t)
-	if len(lines) != 19 {
-		t.Errorf("command・resume の行が %d 行（ADR-0063 の 17 行と ADR-0070 の 2 行で 19 行。足したなら同じ句を渡して数を直す）", len(lines))
+	if len(lines) != 20 {
+		t.Errorf("command・resume の行が %d 行（ADR-0063 の 17 行と ADR-0070 の 2 行と ADR-0082 の 1 行で 20 行。足したなら同じ句を渡して数を直す）", len(lines))
 	}
 	for _, l := range lines {
 		if !passesToolsEnv(l) {
@@ -70,10 +71,10 @@ func TestTemplatesPassToolsEnv(t *testing.T) {
 const claudeHead = "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false claude "
 
 // claudeLineRe は Claude Code を起動する行（launchLines の "<ファイル>: " つき）の形。頭は session を読んで claudeHead の env で
-// claude を起動する1つの command に固定し、claude の後ろは旗と値の字だけにする（注釈・区切り・引用符・展開を許さない）。
+// claude を起動する1つの command に固定し（その前に置いてよいのは、Chief of Staff の再開の合図の句 andon terminal arm; だけ。ADR-0082 決めたこと 6）、claude の後ろは旗と値の字だけにする（注釈・区切り・引用符・展開を許さない）。
 // カンマは --disallowedTools の値で道具の名前を区切る字で、shell には特別な意味が無い。
 // 後ろの session の句（${s:+--session-id "$s"} か --resume "$s"）は dropsConnectors が先に外す。
-var claudeLineRe = regexp.MustCompile(`^[a-z0-9-]+\.md: (command|resume): s=\$\(andon issue session\); ` +
+var claudeLineRe = regexp.MustCompile(`^[a-z0-9-]+\.md: (command|resume): (andon terminal arm; )?s=\$\(andon issue session\); ` +
 	regexp.QuoteMeta(claudeHead) + `[A-Za-z0-9 ,./_=:-]*$`)
 
 // dropsConnectors は行が、役の claude を起動する env に ENABLE_CLAUDEAI_MCP_SERVERS=false を渡し、ほかで上書きしないか。
@@ -86,7 +87,7 @@ func dropsConnectors(l string) bool {
 		!strings.Contains(code, "--settings")
 }
 
-// Claude Code を起動する 13 行（担当・レビュアー・Chief of Staff・Chief Engineer）が、どれも claude.ai のコネクタを外す。
+// Claude Code を起動する 14 行（担当・レビュアー・Chief of Staff・Chief Engineer）が、どれも claude.ai のコネクタを外す。
 func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 	n := 0
 	for _, l := range launchLines(t) {
@@ -122,8 +123,8 @@ func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 			}
 		}
 	}
-	if n != 13 {
-		t.Errorf("Claude Code を起動する行が %d 行（13 行のはず。足したなら同じ並びを渡して数を直す）", n)
+	if n != 14 {
+		t.Errorf("Claude Code を起動する行が %d 行（14 行のはず。足したなら同じ並びを渡して数を直す）", n)
 	}
 }
 

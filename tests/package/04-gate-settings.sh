@@ -321,11 +321,43 @@ bad=$(jq -r '.permissions.deny[] | select(startswith("Bash(") or startswith("Edi
 sl=$(jq -r '.statusLine.command' package/settings.json)
 [ "$sl" = /opt/andon/lib/andon/statusline ] && [ -x package/lib/andon/statusline ] \
   && pass "statusLine は package/lib/andon/statusline を指す" || fail "statusLine: $sl"
-for ev in Stop:stop UserPromptSubmit:user-prompt-submit; do
+for ev in Stop:stop UserPromptSubmit:user-prompt-submit SessionStart:session-start; do
   jq -e --arg e "${ev%%:*}" --arg c "/opt/andon/hooks/${ev#*:}" '.hooks[$e] | any(.[].hooks[]; .command == $c)' package/settings.json >/dev/null \
     && [ -x "package/hooks/${ev#*:}" ] && sh -n "package/hooks/${ev#*:}" \
     && pass "${ev%%:*} フックは package/hooks/${ev#*:} を指す" || fail "${ev%%:*} フック: package/hooks/${ev#*:}"
 done
+# SessionStart のフックは matcher を持たない（startup・resume・clear・compact の全部で走る。/clear で替わった id を拾うため）
+ss_unmatched() { jq -e '.hooks.SessionStart | length > 0 and all(.[]; has("matcher") | not)' "$1" >/dev/null; }
+ss_unmatched package/settings.json && pass "SessionStart のフックは matcher を持たない（/clear のあとにも走る）" || fail "SessionStart のフックに matcher がある（/clear のあとに走らないことがある）"
+jq '.hooks.SessionStart[0].matcher = "startup"' package/settings.json >"$tmp/ss-settings.json"
+ss_unmatched "$tmp/ss-settings.json" && fail "matcher を付けた SessionStart のフックが matcher の検査に当たらない" || pass "matcher を付けた SessionStart のフックは matcher の検査に当たる（検査が見ている）"
+# SessionStart のフック（ADR-0082 決めたこと 11・受け入れ条件 10）: 入力をそのまま andon terminal session に渡し、標準出力に何も出さず
+# （SessionStart の標準出力はコンテキストに入る）、andon が落ちても 0 で通す。Chief of Staff の端末かは葉が見る（go test の internal/terminal）
+ss_hook() { # ss_hook <フック> <偽の andon の終了コード>: 偽の andon が受けた引数と入力を $tmp/ss-got に、フックの標準出力を $tmp/ss-out に書き、フックの終了コードを返す
+  mkdir -p "$tmp/ss-bin"
+  printf '#!/bin/sh\n{ echo "args: $*"; cat; } >"%s"\necho noise\nexit %s\n' "$tmp/ss-got" "$2" >"$tmp/ss-bin/andon"
+  chmod +x "$tmp/ss-bin/andon"
+  rm -f "$tmp/ss-got"
+  printf '{"session_id":"11111111-2222-4333-8444-555555555555"}' | PATH="$tmp/ss-bin:$PATH" sh "$1" >"$tmp/ss-out" 2>/dev/null
+}
+for rc in 0 1; do
+  if ss_hook package/hooks/session-start "$rc"; then
+    grep -qxF 'args: terminal session' "$tmp/ss-got" && grep -qF '"session_id":"11111111-2222-4333-8444-555555555555"' "$tmp/ss-got" && [ ! -s "$tmp/ss-out" ] \
+      && pass "SessionStart のフックは入力を andon terminal session に渡し、何も出さない（andon の終了コード $rc でも 0）" \
+      || fail "SessionStart のフックが入力を andon terminal session に渡さないか、標準出力に出した（andon の終了コード $rc）"
+  else
+    fail "SessionStart のフックが 0 で終わらない（andon の終了コード $rc）"
+  fi
+done
+# 検査が当たる場合があること: andon の出力を捨てない写しは、標準出力の検査に当たる
+sed 's|^andon terminal session >/dev/null 2>&1$|andon terminal session|' package/hooks/session-start >"$tmp/ss-leaky"
+if ! grep -qxF 'andon terminal session' "$tmp/ss-leaky"; then
+  fail "SessionStart のフックの写しを作れない（andon terminal session の行の形が変わった）"
+elif ss_hook "$tmp/ss-leaky" 0 && [ -s "$tmp/ss-out" ]; then
+  pass "andon の出力を捨てない SessionStart のフックは標準出力の検査に当たる（検査が見ている）"
+else
+  fail "andon の出力を捨てない SessionStart のフックが標準出力の検査に当たらない"
+fi
 # 待ち役（ADR-0019 決めたこと 1・9）: Stop に asyncRewake のフックが timeout つきで在り、待ち役に渡す --timeout がその timeout と同じ
 wt=$(jq -r '[.hooks.Stop[].hooks[] | select(.command == "/opt/andon/hooks/stop-wait" and .asyncRewake == true and (.timeout | type) == "number")][0].timeout // empty' package/settings.json)
 [ -n "$wt" ] && [ -x package/hooks/stop-wait ] && sh -n package/hooks/stop-wait && grep -q "andon dispatcher wait --timeout $wt\$" package/hooks/stop-wait \

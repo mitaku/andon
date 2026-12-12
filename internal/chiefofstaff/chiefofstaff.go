@@ -4,8 +4,10 @@
 // することは4つ（1〜3 は <slug>.cos.lock を持って1つずつ）:
 //  1. ラベル role=chief-of-staff project=<slug> の、動いている端末を探す。1つならそれを使う（名前と cwd が合うときだけ）。
 //     2つ以上なら止まる（1プロジェクトに1人）。数えるのは hc の agent が Claude Code の端末だけ。
-//     作り直しで戻った端末（top-level の argv ごと素のシェル）は数えず片付ける。どちらとも言えない端末があれば止まる。
-//  2. 無ければプロファイル chief-of-staff で起動する（名前 <slug>-cos・cwd は kanban の root）。template がラベル session を読むなら、
+//     作り直しで戻った端末（top-level の argv も前に出ているものも素のシェル）は数えず片付ける。その場の再開で戻った端末
+//     （top-level の argv がシェル）は、ラベル resumed が最初のプロセスの pid と合うときだけ数える（ADR-0082 決めたこと 12）。
+//     どちらとも言えない端末があれば止まる。
+//  2. 無ければプロファイル chief-of-staff で起動する（名前 <slug>-cos・cwd は kanban の root・--keep）。template がラベル session を読むなら、
 //     セッションの id を決めてラベル session= と起動の記録（kanban の chief-of-staff/launches.jsonl）に書く。
 //     ラベル herdr.space=andon-<slug>・herdr.tab=andon-<slug>-cos でオーナーの Herdr App の指揮側の Space に出す（ADR-0002 決めたこと 6・10）。
 //  3. その address を kanban の config.yaml の chief_of_staff に書く（違うときだけ。kanban config set）。
@@ -89,7 +91,8 @@ func Start(dir string, stdout, stderr io.Writer) int {
 		return die("hc ls の返事が読めない: %v", err)
 	}
 	// ラベルと live だけでは決めない: 作り直しで戻った端末は、ラベルはそのままで top-level の argv ごと素のシェル。
-	// 動いているのは hc の agent が Claude Code のときだけ。どちらとも言えなければ、片付けも使いもせず止まる
+	// 動いているのは hc の agent が Claude Code のときだけ（その場の再開で戻った端末はラベル resumed も見る。spawn.Term.Kind）。
+	// どちらとも言えなければ、片付けも使いもせず止まる
 	var addrs, shells []string
 	var cur *spawn.Term
 	for _, lt := range live.Terminals {
@@ -103,6 +106,11 @@ func Start(dir string, stdout, stderr io.Writer) int {
 		case spawn.Running:
 			addrs, cur = append(addrs, lt.Address), t
 		default:
+			// その場の再開の途中（ラベル resumed が最初のプロセスと合う・前に再開の helper か引数つきのシェル）は、片付けさせない
+			// （片付けると、戻りかけの Chief of Staff が前の会話を失う。ADR-0082 決めたこと 8）
+			if t.ResumedHere() || (t.Foreground != nil && spawn.Resuming(t.Foreground.Name, t.Foreground.Argv)) {
+				return die("%s（%s の Chief of Staff のラベル）はその場の再開の途中らしい（%s）。hc kill せず、30 秒ほど待ってから打ち直す", lt.Address, slug, t.Describe())
+			}
 			return die("%s（%s の Chief of Staff のラベル）で Claude Code が動いているか確かめられないので止まる（%s）。オーナーが使っていれば済ませてから、戻った端末なら hc kill %s してから打ち直す", lt.Address, slug, t.Describe(), lt.Address)
 		}
 	}
@@ -118,7 +126,7 @@ func Start(dir string, stdout, stderr io.Writer) int {
 
 	space, tab := "andon-"+slug, "andon-"+slug+"-cos"
 	where := slug + " / CoS" // オーナーに端末を指す言い方（ADR-0002 決めたこと 16・17）。名前は App の mod が付ける
-	msg := fmt.Sprintf("プロジェクト `%s` の Chief of Staff。\nkanban は `%s`。", slug, l.Dir)
+	msg := FirstMessage(slug, l.Dir)
 	var addr, how string
 	var run *spawn.Started
 	if len(addrs) == 1 {
@@ -152,7 +160,8 @@ func Start(dir string, stdout, stderr io.Writer) int {
 		// skill chief-of-staff はプロファイルの command が system prompt に足すので、最初のメッセージは読ませる行を持たない（ADR-0001 決定 3）
 		rec := launch.Gather(launch.Spec{Role: launch.RoleChiefOfStaff, Launch: launch.LaunchStart, Profile: Profile, Template: Profile,
 			Command: &command, Session: session, Brand: ledger.Brand(Profile)})
-		run, err = spawn.Run(name, labels, root, Profile, msg)
+		// --keep: herdr-core が端末を失ったあと、template の起動行が出した再開の合図で同じ端末のまま戻す（ADR-0082 決めたこと 12）
+		run, err = spawn.RunKeep(name, labels, root, Profile, msg)
 		if err != nil {
 			return die("%v", err)
 		}
@@ -181,24 +190,32 @@ func Start(dir string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// FirstMessage は andon open が起動する Chief of Staff の最初のメッセージ（template の本文のあとに届く2行）。
+// andon terminal resume が新しい会話で戻るときも、同じ2行を再開の文の前に付ける（ADR-0082 決めたこと 10）。
+func FirstMessage(slug, ledgerDir string) string {
+	return fmt.Sprintf("プロジェクト `%s` の Chief of Staff。\nkanban は `%s`。", slug, ledgerDir)
+}
+
 // Lock は andon open が「数える→起動する→config.yaml に書く」の間持つ lock のパス（控えの置き場の <slug>.cos.lock）。
 func Lock(slug string) string {
 	return filepath.Join(filepath.Dir(dispatcher.StatePath(slug)), slug+".cos.lock")
 }
 
+// ArmHead は、Chief of Staff の template の起動行の頭で再開の合図を出す句（ADR-0082 決めたこと 6）。
 // sessionHead と sessionTail は、ラベル session を読んで claude の --session-id に渡す command の頭と末尾（パッケージの template の形）。
 const (
+	ArmHead     = `andon terminal arm; `
 	sessionHead = `s=$(andon issue session); `
 	sessionTail = ` ${s:+--session-id "$s"}`
 )
 
 // ReadsSession は template の command が端末のラベル session を読んで claude の --session-id に渡すか。
 // 語が含まれるだけでは決めない（引用やコメントの中の語は claude に渡らない）。パッケージの template の形だけを認める:
-// 頭が sessionHead、末尾が sessionTail で、その間が claude を打つ1つの単純な command（引用・コメント・区切り・
+// 頭が sessionHead（その前に ArmHead を1つだけ置いてよい）、末尾が sessionTail で、その間が claude を打つ1つの単純な command（引用・コメント・区切り・
 // 置き換えの字を持たない）。間の語は、頭から env・NAME=値・env の並びを出す既知の置き換え（envSubst）だけが続き、
 // それを除いた最初の語（実行ファイル）が claude であること。echo claude のように claude が引数の位置にあるものは読まない
 func ReadsSession(command string) bool {
-	mid, ok := strings.CutPrefix(command, sessionHead)
+	mid, ok := strings.CutPrefix(strings.TrimPrefix(command, ArmHead), sessionHead)
 	if !ok {
 		return false
 	}
