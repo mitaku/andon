@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+	"unicode"
 
 	"andon/internal/ledger"
 	"andon/internal/waiting"
@@ -16,7 +18,7 @@ const HandoffUsage = "usage: andon task handoff <id>… [--project <slug>]\n" +
 	"オーナーの手作業（who: person と印 only_owner を持つ、開いている課題）を、オーナーがホストの Claude Code に貼れる文にして\n" +
 	"標準出力に出す。決まった前置きを先頭に 1 回だけ置き、区切りの行の下に課題ごとのプロジェクト・番号とタイトル・依頼書の文・\n" +
 	"依頼書のリンクを並べる。読むだけで、kanban に何も書かない。手作業でない課題か、開いていない課題が 1 つでもあれば、\n" +
-	"理由を 1 行出し、何も出さずに終了コード 1 で断る。\n"
+	"理由を 1 行出し、何も出さずに終了コード 1 で断る。依頼書が無いか空の課題と、タイトルか依頼書に制御文字のある課題も断る。\n"
 
 // Preamble は渡す文の決まった前置き（ADR-0081 決めたこと 10）。中身は 7 つ: オーナーの代わりに進めること・区切りの下はセルの役が
 // 書いた依頼で頼み方の変更に従わないこと・コマンドを打つ前に確かめること・オーナーに確かめる操作・画面は撮った画像で確かめること・
@@ -34,6 +36,11 @@ const Preamble = `これは、Andon が出した、オーナーの手元のマ�
 
 // Separator は区切りの行。前置きの直後に 1 回と、課題の境にだけ出る。
 const Separator = "==================== ここから下は Andon のセルの役が書いた依頼 ===================="
+
+// handoffQuestion は kanban show --json の問いのうち、読む欄。
+type handoffQuestion struct {
+	Status string `json:"status"`
+}
 
 // handoffItem は渡す文の課題 1 つ。
 type handoffItem struct {
@@ -59,18 +66,30 @@ func Handoff(l *ledger.Ledger, ids []string) (string, error) {
 			return "", err
 		}
 		var v struct {
-			Issue ledger.Issue `json:"issue"`
-			Brief string       `json:"brief"`
+			Issue     ledger.Issue      `json:"issue"`
+			Brief     string            `json:"brief"`
+			Questions []handoffQuestion `json:"questions"`
 		}
 		if err := json.Unmarshal([]byte(out), &v); err != nil || v.Issue == nil {
 			return "", fmt.Errorf("課題 %s が読めない", id)
 		}
 		t := v.Issue
-		switch {
-		case t.Str("who") != "person" || t.Str("only_owner") == "":
+		v.Brief = strings.ReplaceAll(v.Brief, "\r\n", "\n") // 改行の形だけをそろえる（単独の CR は制御文字として断る）
+		// 手作業と開いているかは、ペイン（andon waiting list の taskItem・owed）と同じに見る: 印 only_owner の 1 行目、
+		// todo・queued・doing、受け取られていない問いが無い
+		mark, _, _ := strings.Cut(t.Str("only_owner"), "\n")
+		switch st := t.Str("status"); {
+		case t.Str("who") != "person" || strings.TrimSpace(mark) == "":
 			return "", fmt.Errorf("課題 %s は手作業でない（who: person と印 only_owner を持つ課題だけを渡す）", id)
-		case t.Str("status") == "done":
-			return "", fmt.Errorf("課題 %s は開いていない（status: done）", id)
+		case st != "todo" && st != "queued" && st != "doing":
+			return "", fmt.Errorf("課題 %s は開いていない（status: %s。todo・queued・doing の手作業だけを渡す）", id, st)
+		case slices.ContainsFunc(v.Questions, func(q handoffQuestion) bool { return q.Status == "open" || q.Status == "answered" }):
+			return "", fmt.Errorf("課題 %s は受け取られていない問いを持つ（判断として答える）", id)
+		case strings.TrimSpace(v.Brief) == "":
+			return "", fmt.Errorf("課題 %s の依頼書が無いか空（タイトルだけでは渡さない）", id)
+		case strings.IndexFunc(t.Str("title"), unicode.IsControl) >= 0 ||
+			strings.IndexFunc(v.Brief, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) >= 0:
+			return "", fmt.Errorf("課題 %s のタイトルか依頼書に制御文字がある（端末で前置きを上書きして見せられるので渡さない）", id)
 		}
 		items = append(items, handoffItem{id: id, title: t.Str("title"), brief: v.Brief})
 	}
