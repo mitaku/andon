@@ -72,9 +72,10 @@ for path in sys.argv[1:]:
         bad = True
         continue
     regex_vars = set(REGEX_VAR.findall("\n".join(lines)))
-    assign = re.compile(r"^\s*(?:local\s+|declare\s+(?:-\w+\s+)*|readonly\s+)?(" + "|".join(map(re.escape, regex_vars)) + r")=") if regex_vars else None
+    # =~ の右辺に置いた変数への代入。export・local・declare・readonly のあとも、1行に並べた2つ目以降も、+= も拾う
+    assign = re.compile(r"(?:^|[\s;&|(])(" + "|".join(map(re.escape, regex_vars)) + r")\+?=") if regex_vars else None
     for no, text in units(lines):
-        if text.lstrip().startswith("#") or OK.search(text):
+        if text.lstrip().startswith("#"):
             continue
         # [[ ]] を読むときは、$( … ) を中の引用符ごと $X に畳む（"$(cat "$f")" を引用符の中と読む）
         folded = text
@@ -83,6 +84,10 @@ for path in sys.argv[1:]:
             if again == folded:
                 break
             folded = again
+        # 引用符と $( … ) の外だけ。外しの注釈と代入の名前はここで探す（文字列の中の「# shell-lint: ok」では外さない）
+        bare = QUOTED.sub('""', folded)
+        if OK.search(bare):
+            continue
         hits = []
         for m in TEST.finditer(folded):
             words = WORD.findall(m.group(1))
@@ -92,7 +97,7 @@ for path in sys.argv[1:]:
                     break
             if "=~" in words and RANGE.search(m.group(1).split("=~", 1)[1]):
                 hits.append("digit")
-        if assign and assign.match(text) and RANGE.search(text):
+        if assign and assign.search(bare) and RANGE.search(text):
             hits.append("digit")
         values = [awk_value(v) for v in ASSIGN_VAL.findall(text)]
         values += [awk_value(q + v + q) for q, v in QUOTED_ASSIGN.findall(text)]
@@ -148,6 +153,11 @@ cat >"$tmp/sample.sh" <<'SAMPLE'
 [[ -n $a &&                                                #!eq-glob
    $a == $b ]] || die x
 [[ $a == $b ]] || die "shell-lint: ok"                     #!eq-glob
+[[ $a == $b ]] || echo " # shell-lint: ok"                 #!eq-glob
+[[ $a == $b ]] || echo ' # shell-lint: ok'                 #!eq-glob
+[[ $a == $b ]] || echo $'x # shell-lint: ok'               #!eq-glob
+[[ $a == $b ]] || x=$(echo " # shell-lint: ok")            #!eq-glob
+[[ $a == $b ]] || die " x" # shell-lint: ok 注釈は引用符の外
 [[ "$a" == "$b" ]] || die x
 [[ "$a" == *"$b"* ]] || die x
 [[ $a == $'x\ny' ]] || die x
@@ -162,6 +172,13 @@ x=$b
 [[ $x =~ ^[1-9]$ ]] || die x                               #!digit
 re='^[0-9]+$'                                              #!digit
 [[ $x =~ $re ]] || die x
+export re2='^[0-9]+$'                                      #!digit
+local a=1 re3='^[1-9]$'                                    #!digit
+declare -r re4='^[0-9]$'                                   #!digit
+f; re5='^[0-9]$'                                           #!digit
+re6='^x'; re6+='[0-9]$'                                    #!digit
+[[ $x =~ $re2 || $x =~ ${re3} || $x =~ $re4 || $x =~ $re5 || $x =~ $re6 ]] || die x
+echo "re2=[0-9]"
 [[ "$out" =~ ^T-[0123456789]+$ ]] || die x
 other='^[0-9]+$'
 [[ $x =~ ^[a-z-]+$ ]] || die x

@@ -167,7 +167,7 @@ grep -qxF 'Claude Code が断らない（direct）: pgrep -x' <<<"$gap" \
 # 3 か所を突き合わせる: Claude Code（settings の deny とフック）と Codex の rules の突き合わせは上、agy の一覧はここで、
 # Codex の rules を wrapper の語ごとに開いた組と比べ、直接の形は Claude Code の断る頭とも比べる
 agy_gap() { # agy_gap <agy の設定> [<rules>]: Codex の rules にあるのに agy に無い頭・agy にだけある頭・形の違う行を1行ずつ
-  local heads want h base re='^command\([A-Za-z0-9 -]+\)$' wre='^(env|command|exec|nohup|nice|sudo|xargs) (.*)$'
+  local heads want h base re='^command\([A-Za-z0123456789 -]+\)$' wre='^(env|command|exec|nohup|nice|sudo|xargs) (.*)$'
   if ! heads=$(jq -r '.permissions.deny[]' "$1" 2>/dev/null); then echo "permissions.deny を読めない"; return; fi
   [ -n "$heads" ] || { echo "permissions.deny が空"; return; }
   want=$(rule_heads "${2:-package/codex.rules}" full | cut -f2 | sort -u)
