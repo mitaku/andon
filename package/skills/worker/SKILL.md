@@ -213,7 +213,7 @@ EOF
    - 前の課題の branch へも main へも rebase しない（前の課題の PR が動いても追わない）。gate の直しは、積んだ branch の上に commit を足して push する。
    - `andon issue submit` の前にも `andon issue restack <id>` を打つ。`andon issue submit` は、前の課題が `done` なのに積んだままの課題を断る。
    - Chief of Staff から、前の課題をやめるので待てと届いたら、答えが届くまで `andon issue restack`・PR・`andon issue submit` を打たない。答えが「その変更なしで続ける」なら §7 の「載せ替え」で進める。
-4. checks を待つ。`hc run --json --bg --name <slug>-<id を小文字>-ck -- andon issue checks <id>` で裏に回し、返った `address` を控える（コマンドの端末で、エージェントではないので起動してよい。自分の shell を止めず、待つ間も文やレビューの結果を受けられる。終わりの知らせが届くよう `--no-notify` は付けない）。command は checks が全部終わるまで返らない。知らせが届いたら `hc read <address>` で結果の 1 行を読み、`hc rm <address>` で片付ける。終了コードは 0 通った・1 落ちた（直して push し、打ち直す）・3 checks の無い repo（それで済み）・4 待つ上限を過ぎた（打ち直す）・5 PR が読めない（1 行の理由に従う）。待つのをやめるとき（§4 の 4）は `hc kill <address>` → `hc rm <address>` で片付けてから進む。
+4. checks を待つ。`hc run --json --bg --name <slug>-<id を小文字>-ck -- andon issue checks <id>` で裏に回し、返った `address` を控える（コマンドの端末で、エージェントではないので起動してよい。自分の shell を止めず、待つ間も文やレビューの結果を受けられる。終わったことを hc が知らせるよう `--no-notify` は付けない）。command は checks が全部終わるまで返らない。hc が終わりを知らせたら `hc read <address>` で結果の 1 行を読み、`hc rm <address>` で片付ける。終了コードは 0 通った・1 落ちた（直して push し、打ち直す）・3 checks の無い repo（それで済み）・4 待つ上限を過ぎた（打ち直す）・5 PR が読めない（1 行の理由に従う）。待つのをやめるとき（§4 の 4）は `hc kill <address>` → `hc rm <address>` で片付けてから進む。
    `Review: on` なら、checks を待つ前に §4 の 1 でレビューを頼み、checks はレビューの裏で待つ。
 
 ## 4. レビュー（`Review: on` のとき。`Review: off` でも差分がレベル B・C のとき）
