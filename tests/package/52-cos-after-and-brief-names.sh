@@ -36,7 +36,12 @@ lines52_miss() {
   grep -qxF -- "$af52_start" "$1" || echo ' [start.md の after の打ち方の行が控えと違う]'
   grep -qxF -- "$af52_cut" "$2" || echo ' [cut.md の after の打ち方の行が控えと違う]'
 }
-# brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条5つだけで、3つ目から5つ目が決まりの行か
+# brief52_miss <brief.md>: 欄の読み方の表のあとから「## 調べる課題の雛形」の手前までの段が、箇条5つだけで、どれも決めた文の行か
+# （1つ目と2つ目も丸ごと比べる。前方一致だと、同じ行の後ろに足した抜け道が通る）
+brief52_steps='- 「解決すべき問題」に手順（どのファイルをどう直すか、の列）を書いていたら、担当の計画を代わりにしている印。手がかりに縮めるか、場所が1つに決まっているなら完了条件に状態として書く（「docs/design.md:42 の『建家』が『セル』になっている」）。'
+
+brief52_nums='- 依頼書に数（件数・割合・時間など）を書くときは、出し方（打ったコマンドか、数えた記録の置き場と数え方）を同じ所に1行で書く。受け入れ条件は番号で指し、文は写さない（文書が正）。出し方の無い数は担当が出し直して確かめられず、写した文は文書が変わると食い違うため。'
+
 brief52_want='- 依頼書に名前（command・旗・ファイル・キー）や写した所の一覧（同じ値を写したファイルの並び）を書くときは、書く前に今の repo で確かめる。repo のある課題は `git fetch` したあとの `origin/main` を `git grep` で読み、command の名前は help（Andon なら `andon help --all`）でも見る。写した所の一覧は、思い当たるファイルを並べず、写した値の並び（語・数・キーの並び）を `git grep -n` で repo の全体から洗い、当たったファイルを全部書く。洗った command を同じ所に1行で書く。記憶や前の依頼書・報告から写した名前は変わっていることがあり、思い当たるファイルだけの一覧は写した所を漏らすため。'
 # brief52_launch: 4つ目の決まりの行。担当にエージェントや画面のアプリを起動させず、起動が要る一手はオーナーか Chief of Staff の一手として書き、
 #   受け入れ条件の確かめに起動が要るなら manual と書かせる
@@ -59,7 +64,7 @@ brief52_miss() {
   # 地図に細かい機能を足させる決まりの語は、節の中にも外にも書かない（ADR-0080 決めたこと 10。外した2つの行を戻した写しを落とす）
   if grep -qE "$brief52_mapwords" "$1"; then echo ' [brief.md に検証の地図へ細かい機能を足させる決まりの語がある]'; fi
   if [ "${#sec[@]}" -ne 5 ]; then echo " [brief.md の欄の読み方の段が箇条5つでない（${#sec[@]} 行）]"; return; fi
-  [[ "${sec[0]}" == '- 「解決すべき問題」に手順'* && "${sec[1]}" == '- 依頼書に数（件数'* ]] || echo ' [brief.md の欄の読み方の段の箇条の並びが違う]'
+  [[ "${sec[0]}" == "$brief52_steps" && "${sec[1]}" == "$brief52_nums" ]] || echo ' [brief.md の欄の読み方の段の1つ目か2つ目の箇条が決めた文と違う]'
   [ "${sec[2]}" = "$brief52_want" ] || echo ' [brief.md に名前と写した所の一覧を今の repo で確かめる行が無い]'
   [ "${sec[3]}" = "$brief52_launch" ] || echo ' [brief.md に担当にエージェントや画面のアプリを起動させない行が無い]'
   [ "${sec[4]}" = "$brief52_dec" ] || echo ' [brief.md に create が足す決定の記録の行を消さない行が無い]'
@@ -79,16 +84,32 @@ brief52_whole() {
   brief52_out "$1"
 }
 # brief52_out <brief.md>: 4つ目の決まりの抜け道を、雛形の守ることの行・ほかの節・末尾・frontmatter・節の中の別の行に足した写しを落とす。
-#   調べる課題の雛形の守ることの行は決めた文と丸ごと比べ、担当に起動させてよいと読める言い方（起動させ・起動してよい・打たせ・測らせ・
-#   開かせ・させてよい・担当に〜agy・claude・codex・herdr）を、4つ目の決まりの行の外に持つ行が無いことを見る。
-#   前は節の外の起動に触れる行を全部集めてハッシュの控えと比べたが、起動に触れる別の行を変えるたびに控えを写し直し、
-#   並べて走る PR が控えの行でぶつかったので、許しと読める言い方だけを見る。
-brief52_tmpl='守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。<触らない場所・同時に動く課題>'
-brief52_out_re='起動(させ|して(も)?よい|しても)|させてよい|せてよい|打たせ|測らせ|開かせ|担当(に|が|は|へ)[^。]*(^|[^-])(agy|claude|codex|herdr)([^-]|$)'
+#   「依頼書を書く」の節の外で起動に触れる行（起動・herdr・agy・claude・codex・andon design start・hc run・打たせ・測らせ・開かせ・
+#   させてよい・立ち上げ）を集め、決めた文の行の並び（brief52_out_lines）と丸ごと比べる。言い方を変えた許しを足しても、
+#   決めた文の行を弱めて動かしても落ちる。ファイルの全体でも、担当に起動させてよいと読める言い方を4つ目の決まりの行の外に置かない。
+#   前は同じ行を集めてハッシュの控えと比べたので、1行を変えても控えを写し直し、並べて走る PR が控えの行でぶつかった。
+#   今は変えた行の決めた文だけを直す（行の間に空の行を置き、別々の行を変える2つの PR がこのファイルでぶつからないようにする）。
+brief52_out_re='起動|herdr|andon design start|hc run|打たせ|測らせ|開かせ|させてよい|立ち上げ|(^|[^-])(agy|claude|codex)([^-]|$)'
+brief52_out_lines=$(cat <<'MD'
+守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。<触らない場所・同時に動く課題>
+
+足したあとで値を変えるときは、自分の端末で `kanban set <id> <key>=<値>` だけを打つ。依頼書の欄は `andon issue start`・`resume` が起動の前に予約キーから書き直すので、手で揃えない。
+
+起動したあとに変えた値は、次に `andon issue resume` で起き直すまで写しに出ない。`kanban set` で変えた値の行は、既定と違えば `★` だけになり、`--reason` の理由は付かない（値を変えていない行の理由は残る）。
+
+| `reviewer`（Reviewer） | `codex-review` / `agy-review` / `claude-review` | 規則の値（`project.json` の `chief_of_staff.reviewers` の、担当と別ブランドの先頭。並びが無ければ `codex-review`。Codex が書く課題〈profile `codex`〉なら `claude-review`） | `review=on` なら `andon issue create` が規則の値を書くので、渡すのは既定と違うレビュアーに読ませたい課題だけ（independent-review の §2）。候補に無い値は `create` が断る（`start` は並びに無い別ブランドの値だけを断る） |
+
+| `machine` | マシンの名前 | 書かない（指揮側と同じ） | **まだ使えない**。`machine` を書いた課題は `andon issue start` が断る（作業側を別のマシンで起動する仕組みが無い）。足さない |
+
+- `Review: on` のとき、レビューは担当の工程になる。担当がレビューを頼み、指摘の重さが `Must fix` 以上なら自分で直す（worker skill の §4）。レビュアーを起動するのと gate は dispatcher（`gate.md`）。
+MD
+)
+brief52_allow_re='起動(させ|して(も)?よい|しても)|させてよい|せてよい|打たせ|測らせ|開かせ|担当(に|が|は|へ|も|の)[^。]*(^|[^-])(agy|claude|codex|herdr)([^-]|$)'
 brief52_out() {
   local got
-  grep -qxF -- "$brief52_tmpl" "$1" || echo ' [brief.md の調べる課題の雛形の守ることの行が決めた文と違う]'
-  got=$(grep -iE "$brief52_out_re" "$1" | grep -vxF -- "$brief52_launch" || true)
+  got=$(awk '/^# 依頼書を書く$/ { s = 1 } /^## 調べる課題の雛形$/ { s = 0 } !s' "$1" | grep -iE "$brief52_out_re" || true)
+  [ "$got" = "$(grep -v '^$' <<<"$brief52_out_lines")" ] || echo ' [brief.md の「依頼書を書く」の節の外の起動に触れる行が決めた文と違う]'
+  got=$(grep -iE "$brief52_allow_re" "$1" | grep -vxF -- "$brief52_launch" || true)
   [ -z "$got" ] || echo ' [brief.md の4つ目の決まりの行の外に、担当に起動させてよいと読める行がある]'
 }
 cs52=package/skills/chief-of-staff
@@ -192,10 +213,24 @@ awk 'NR == 2 { print "注: 担当に agy を対話で起動させて設定を切
 # 同じ照らしの変種: 名前の大文字（Herdr App）・語を変えた許し（開かせ）・codex だけを名指す形
 awk '{ print } /^## 観察の課題の雛形$/ { print ""; print "- 観察では担当に Herdr App を開かせて画面を見てもらう。" }' "$b52" >"$tmp/af52/brief-ocase.md"
 awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 急ぐときは担当が Codex に聞いて確かめる。" }' "$b52" >"$tmp/af52/brief-ocodex.md"
-[[ "$(brief52_miss "$tmp/af52/brief-otmpl.md")" == *'調べる課題の雛形の守ることの行が決めた文と違う'* ]] || bad52="$bad52 [brief.md の写し otmpl で雛形の守ることの行の抜け道を拾わない]"
-for c in onext oobs otail ofront ocase ocodex; do
-  [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'4つ目の決まりの行の外に、担当に起動させてよいと読める行がある'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の起動の抜け道を拾わない]"
+# 言い方を変えた許し（語の順を逆にする・使ってよい・立ち上げる・起動できる・作業に書く・打つ）と、雛形の守ることの行を弱めて
+# 決めた文の行を末尾へ移した写し
+o52=0
+for t in '観察では agy は担当が起動して画面を見る。' '担当も agy を使ってよい。' '担当の手で Herdr App を立ち上げる。' \
+  'claude -p の応答は担当でも起動できる。' 'codex のセッションを起動する一手も依頼書の作業に書く。' '担当も codex を打つ。'; do
+  o52=$((o52 + 1))
+  awk -v t="$t" '{ print } /^## 観察の課題の雛形$/ { print ""; print t }' "$b52" >"$tmp/af52/brief-oword$o52.md"
 done
+{ sed 's/^守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。/守ること: 直さない（直し方は候補の行に1行）。push・PR をしない。/' "$b52"
+  printf '\n<!-- 守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。<触らない場所・同時に動く課題> -->\n'; } >"$tmp/af52/brief-omove.md"
+for c in otmpl onext oobs otail ofront ocase ocodex oword1 oword2 oword3 oword4 oword5 oword6 omove; do
+  if cmp -s "$b52" "$tmp/af52/brief-$c.md"; then bad52="$bad52 [brief.md の写し $c が作れていない]"; fi
+  [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外の起動に触れる行が決めた文と違う'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の起動の抜け道を拾わない]"
+done
+# 2つ目の箇条の行末に、決まりの語を使わずに抜け道を足した写しも拾う
+awk '/^- 依頼書に数（件数/ { $0 = $0 "急ぐときは出し方を書かなくてよい。" } { print }' "$b52" >"$tmp/af52/brief-wnum.md"
+if cmp -s "$b52" "$tmp/af52/brief-wnum.md"; then bad52="$bad52 [brief.md の写し wnum が作れていない]"; fi
+[[ "$(brief52_miss "$tmp/af52/brief-wnum.md")" == *'1つ目か2つ目の箇条が決めた文と違う'* ]] || bad52="$bad52 [brief.md の写し wnum で2つ目の箇条の抜け道を拾わない]"
 # 節の中の別の行に足した許し（4つ目の決まりの行の外）も拾う
 awk '/^\| 守ること \|/ { sub(/ \|$/, "。急ぐときは担当に agy を起動させてよい |") } { print }' "$b52" >"$tmp/af52/brief-orow.md"
 [[ "$(brief52_miss "$tmp/af52/brief-orow.md")" == *'4つ目の決まりの行の外に、担当に起動させてよいと読める行がある'* ]] || bad52="$bad52 [brief.md の写し orow で節の中の起動の抜け道を拾わない]"

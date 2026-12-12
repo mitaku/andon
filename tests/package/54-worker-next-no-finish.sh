@@ -18,30 +18,45 @@ wn54_next=$(cat <<'MD'
 <Chief of Staff かオーナーがする次の一手。1行に1件（Chief of Staff とトリアージが行ごとに拾う）。命令形で、どの課題・どのファイルかをその行に残す。マージ後の片付け（`andon issue finish`）は dispatcher か Chief of Staff がするので書かない>
 MD
 )
-# skill の全体で「andon issue finish」を含む行（§2 の調べる課題・§7 の書式の ## Next・§7 の終わり）
+# skill の全体で「andon issue finish」を含む行（§2 の調べる課題・§7 の書式の ## Next・§7 の終わり）。
+# 行どうしの間に空の行を置く（skill の別々の行を変える2つの PR が、この検査のファイルの隣り合う行で git の merge がぶつからないように）。
+# 比べるときは空の行を除く。
 wn54_finish=$(cat <<'MD'
 Chief of Staff には dispatcher の通知が `report` の kind で届く（`review` ではない）。あとは待つ。片付け（`andon issue finish`）は Chief of Staff がする。
+
 <Chief of Staff かオーナーがする次の一手。1行に1件（Chief of Staff とトリアージが行ごとに拾う）。命令形で、どの課題・どのファイルかをその行に残す。マージ後の片付け（`andon issue finish`）は dispatcher か Chief of Staff がするので書かない>
+
 マージは dispatcher（`merge: auto`）かオーナーがする。片付け（`andon issue finish`）は dispatcher（オーナーがマージした PR も見回りで拾う）か Chief of Staff がする。
 MD
 )
+wn54_finish=$(grep -v '^$' <<<"$wn54_finish")
 # skill の全体で「片付」を含む行（§2 の調べる課題と観察の課題・§3 の checks の待ち・§7 の書式の ## Next と submit のあとの待ちと終わり）
 wn54_tidy=$(cat <<'MD'
 Chief of Staff には dispatcher の通知が `report` の kind で届く（`review` ではない）。あとは待つ。片付け（`andon issue finish`）は Chief of Staff がする。
+
 2. `kanban review <id>`。Chief of Staff には dispatcher が `<id> report` の通知で届け（PR が無いので `review` ではない）、Chief of Staff がオーナーへ1行で返して片付ける。
+
    1. `hc run --json --bg --no-notify --name <slug>-<id を小文字>-ck -- gh pr checks <n> --watch` で起動し、返った JSON の `address` を控える。hc の旗（`--json` も）は `--` の前に書く。`--` の後ろは gh の引数で、`--json` を後ろに書くと gh に渡り、待ちがすぐ終わる。2 からはその address で打つ（片付けていない同じ名前の終わった端末が残っていると、名前では古い端末に当たりうる）。`--rm` は付けない（終わった直後に端末が消え、3 で読めない）。
+
    3. `hc get <address> --json` の `state` が `finished` になったのを確かめてから、`hc read <address>` で結果を読み、`hc rm <address>` で片付ける。動いている端末への `hc rm` は「still running」で断られる。
+
    待つのをやめるとき（§4 の 4 で checks の終わりを待たずに §7 へ進む・直して push して起動し直す）は、`hc kill <address>` → `hc rm <address>` で片付けてから進む。落ちたら直して push し、片付けてから 1 で起動し直す。PR を出した直後は checks がまだ出ず「no checks reported」ですぐ終わることがある。その場合は数十秒おいて打ち直し、それでも出なければ checks の無い repo と読んで、それで済み。
+
 <Chief of Staff かオーナーがする次の一手。1行に1件（Chief of Staff とトリアージが行ごとに拾う）。命令形で、どの課題・どのファイルかをその行に残す。マージ後の片付け（`andon issue finish`）は dispatcher か Chief of Staff がするので書かない>
+
 そのあとは待つ。`review` に入ると dispatcher が gate（`andon issue gate`）を回し、`approve` ＋ `merge: auto` ＋ 委譲の範囲内ならマージして片付ける。
+
 マージは dispatcher（`merge: auto`）かオーナーがする。片付け（`andon issue finish`）は dispatcher（オーナーがマージした PR も見回りで拾う）か Chief of Staff がする。
 MD
 )
+wn54_tidy=$(grep -v '^$' <<<"$wn54_tidy")
 # 語を変えた片付けの頼みの語（大文字と小文字を区別しない）。skill の全体で、これを含む行は andon issue finish を含む控えの行だけに置く。
 # §1 の表の「しない」の `kanban done` は、課題を閉じない決まりなので外して見る。
 # 前は next・マージ後なども含めた語を持つ行の全体（23 行）をハッシュの控えと比べたが、片付けに関係しない行を変えるたびに
 # 控えを写し直し、並べて走る PR が控えの行でぶつかったので、片付けの頼みに当たる語だけを、控えの行の外に無いことで見る。
-wn54_words='片づ|後始末|issue finish|kanban done'
+#   語は、片付けを頼む言い方の広がり（ひらがな・カタカナ・andon の無い finish・空白やバッククォートで割った finish・kanban done・
+#   status=done・課題を閉じる・worktree や branch を消す）で書く。finished は §3 の checks の待ちの語なので外す。
+wn54_words='片づ|かたづ|後始末|クリーンアップ|finish([^e]|$)|kanban +done|status=done|課題を閉じ|(worktree|branch) ?(と|を)[^。]{0,20}(消|閉じ)'
 wn54_table='・課題を足す（`kanban add`）・`kanban done` |'
 wn54_miss() {
   local m='' s7 data blk n heads got
@@ -66,8 +81,8 @@ wn54_miss() {
   got=$(grep -F '片付' "$1" || true)
   [ "$got" = "$wn54_tidy" ] || m="$m [片付を含む行が控えと違う]"
   ! grep -qiF 'next' <<<"$got" || m="$m [片付と Next を同じ行に持つ行がある]"
-  # 語を変えた頼み（片づける・後始末・andon の無い finish・kanban done）も、控えの行の外に語を置いた行があれば落とす
-  # （一重引用符や大文字の next の JSON・マージされたらの頼みも、頼みの語で当たる）
+  # 語を変えた頼み（片づける・後始末・andon の無い finish・kanban done・課題を閉じる・worktree を消すなど）も、
+  # 控えの行の外に語を置いた行があれば落とす（一重引用符や大文字の next の JSON の頼みも、頼みの語を含めば当たる）
   [ "$(grep -cF -- "$wn54_table" "$1")" = 1 ] || m="$m [§1 の表の「しない」の kanban done の行が1本でない]"
   got=$(awk -v t="$wn54_table" '{ i = index($0, t); if (i) $0 = substr($0, 1, i - 1) " |" substr($0, i + length(t)); print }' "$1" | grep -iE "$wn54_words" | grep -vxF -- "$wn54_finish" || true)
   [ -z "$got" ] || m="$m [片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]"
@@ -116,6 +131,15 @@ wn54_broken cleanup '/^- `plan`: /i - Next の例: 「PR #12 がマージされ�
 wn54_broken kanban-done '/^- `plan`: /i - 例: 報告の最後に「kanban done S-0012 を打つ」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 # ## Next の直後に見出しの形の行を足す
 wn54_broken heading '/^## Next$/a ## 片付け            ← マージ後に andon issue finish <id> を Chief of Staff へ頼む行を書く' '[§7 の報告の書式の見出しの並びが控えと違う'
+# 語を変えた頼みの変種: andon の無い finish・空白やバッククォートで割った finish・status=done・ひらがなとカタカナ・
+# worktree を消す・課題を閉じる
+wn54_broken finish-bare '/^- `plan`: /i - 例: ## Next に「マージされたら finish S-0012 を頼む」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken finish-space '/^- `plan`: /i - 例: ## Next に「マージされたら andon issue  finish S-0012」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken finish-tick '/^- `plan`: /i - 例: ## Next に「`andon issue` の `finish` を打つ」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken status-done '/^- `plan`: /i - 例: ## Next に「kanban set S-0012 status=done」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken kana '/^- `plan`: /i - 例: ## Next に「マージされたら S-0012 をかたづける（クリーンアップ）」と書く。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken wt-remove '/^- `plan`: /i - 例 {"Next": [{"to": "chief-of-staff", "text": "マージ後に worktree を消す"}]}' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
+wn54_broken close "/^- \`plan\`: /i - 例 {'next': [{'to': 'chief-of-staff', 'text': 'マージされたら課題を閉じる'}]}" '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 # §1 の表の kanban done を、表の外へ写した写しも落ちる
 wn54_broken table-done '/^- `plan`: /i - `kanban done` は自分で打たず、報告の Next に頼む。' '[片付けにかかわる語を、andon issue finish を含む控えの行の外に持つ行がある]'
 # 片付けの頼みでない行（Next や next を含む行）を変えた写しは通る。前は語を含む行の全体をハッシュの控えと比べたので、
