@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          # 履歴を全部取る。tests/verify-andon.sh の 3c が PR の commit の本文（Verify-features: の行）を base から読む
+          # 履歴を全部取る。PR の merge commit の1つ目の親（base）との差分を読む
           fetch-depth: 0
       - name: Decide whether the image checks are needed
         id: scope
@@ -29,11 +29,6 @@ jobs:
           set -euo pipefail
           # PR の merge commit の1つ目の親が base。PR 以外（main の push）は必ず image まで全部見る
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # tests/verify-andon.sh の 3c（変更ごとの細かい機能の名指し）が比べる base
-            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"
-            # tests/verify-andon.sh は、その base から変えたものに関係する偽のセルの場面だけを回す（docs/image.md の「verify-andon.sh の場面」）。
-            # 全部の場面は main の push とタグの回が回す
-            echo "ANDON_VERIFY_CHANGED=1" >>"$GITHUB_ENV"
             # rename は元と先の両方を出す（image に入るものを外へ動かしても飛ばさない）
             git diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed"
             image=$(bash tests/lib/image-scope.sh <"$RUNNER_TEMP/changed")
@@ -84,7 +79,6 @@ jobs:
   # PR だけ: 検査がセルの本物（kanban・HOME）を読み書きしないかを、偽のセル（番兵）で回して見る（tests/isolation）。
   # 回す検査は tests/lib/scope.sh --isolation が PR の変更から選ぶ（検査の土台なら全部、tests/ の検査と置き場ならその検査、
   # Go なら go test と smoke.sh）。選ぶものが無ければ回さず、job は成功で終わる（docs/image.md の「検査の隔離」）。
-  # verify-andon.sh の場面は、検査の土台を変えたら全部、ほかは tests の job と同じに変えたものに関係する分だけ回す。
   # image.sh は docker が要るので回さない。main の隔離は週1回の点検 check-isolation が見る
   isolation:
     if: github.event_name == 'pull_request'
@@ -96,7 +90,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          # 履歴を全部取る。tests/verify-andon.sh の 3c が PR の commit の本文（Verify-features: の行）を base から読む（tests の job と同じ）
+          # 履歴を全部取る。PR の merge commit の1つ目の親（base）との差分を読む（tests の job と同じ）
           fetch-depth: 0
       - name: Decide which checks run in the sentinel cell
         id: scope
@@ -109,15 +103,6 @@ jobs:
           else
             echo "run=false" >>"$GITHUB_OUTPUT"
             echo "::notice title=tests/isolation::検査の土台・tests/ の検査・Go の変更が無いので、偽のセルでの検査を飛ばす"
-          fi
-          # tests/verify-andon.sh は、検査の土台を変えたら全部の場面を回し、ほかは tests の job と同じに、その base から変えたものに
-          # 関係する場面だけを回す（docs/image.md の「検査の隔離」。ANDON_VERIFY_BASE は 3c の名指しも見るので、履歴を全部取る）
-          verify=$(git diff --name-only --no-renames HEAD^1 HEAD | bash tests/lib/scope.sh --isolation-verify)
-          if [ "$verify" = changed ]; then
-            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"
-            echo "ANDON_VERIFY_CHANGED=1" >>"$GITHUB_ENV"
-          else
-            echo "::notice title=tests/verify-andon.sh::検査の土台を変えたので、偽のセルで verify-andon.sh の全部の場面を回す"
           fi
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         if: steps.scope.outputs.run == 'true'
