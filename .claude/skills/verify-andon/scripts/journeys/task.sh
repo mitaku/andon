@@ -252,6 +252,40 @@ fi
   && ok "tk-batch: 束の記録が kanban の外への symlink なら、外に記録を作らずに理由を言って断る" \
   || fail "tk-batch: 束の記録が kanban の外への symlink でも足すか、外に記録を作った"
 
+# tk-handoff: andon task handoff は手作業を、前置き 1 回・課題ごとに区切りの下の文にして出し、kanban に何も書かない。
+# 手作業でない課題と開いていない課題は、理由を 1 行出し、標準出力を空にして断る（ADR-0081 決めたこと 9・10）
+kdir="$tmp/project/kanban"
+ksum() { { find "$kdir" -type f -exec md5sum {} +; find "$kdir" -exec stat -c '%n %Y' {} +; } 2>/dev/null | sort | md5sum; }
+sep='==================== ここから下は Andon のセルの役が書いた依頼 ===================='
+handoff() { # handoff <名前> <id…>: 標準出力を $tmp/ho.out、標準エラーを $tmp/ho.err に分けて打ち、終了コードを返す
+  local name=$1; shift
+  echo "▶ $name"
+  "$andon" task handoff "$@" >"$tmp/ho.out" 2>"$tmp/ho.err"; local rc=$?
+  echo "  | 終了コード $rc。標準エラー: $(cat "$tmp/ho.err")"; sed 's/^/  |   /' "$tmp/ho.out"
+  return "$rc"
+}
+hsum=$(ksum); hrc=0
+handoff "tk-handoff: 手作業 $t1 と $t3 の渡す文を出す" "$t1" "$t3" || hrc=$?
+first=$(sed -n 1p "$tmp/ho.out")
+before=$(sed "/^$sep\$/,\$d" "$tmp/ho.out")
+[ "$hrc" = 0 ] && [ -n "$t1" ] && [ -n "$t3" ] && [[ "$first" == "これは、Andon が出した、オーナーの手元のマシンでの手作業の依頼です。"* ]] \
+  && [ "$(grep -cxF -- "$sep" "$tmp/ho.out")" = 2 ] && [ "$(grep -c '^進め方の決まり' "$tmp/ho.out")" = 1 ] \
+  && grep -q '^6\. 終わったら' <<<"$before" && ! grep -qF "$run" <<<"$before" \
+  && [ "$(grep -A2 -xF -- "$sep" "$tmp/ho.out" | grep '^課題: ' | cut -d' ' -f2 | tr '\n' ' ')" = "$t1 $t3 " ] \
+  && grep -qxF "してほしいこと: $run 実機で表示を確かめる" "$tmp/ho.out" && [ "$(ksum)" = "$hsum" ] \
+  && ok "tk-handoff: 手作業 2 つの渡す文は、前置きを先頭に 1 回だけ置き、区切りの下に課題の順で番号と依頼書を並べ、kanban に何も書かない" \
+  || fail "tk-handoff: 渡す文の前置き・区切り・課題の並びが違うか、kanban に書いた"
+done1=$(cos "$andon" task create "$run 済む手作業" --only-owner '実機はオーナーの手元にだけある' --now 2>/dev/null)
+"$kanban" done "$done1" >/dev/null 2>&1
+hsum=$(ksum)
+for c in "$wk|は手作業でない" "$done1|は開いていない"; do
+  id=${c%%|*} why=${c#*|} hrc=0
+  handoff "tk-handoff: 手作業 $t1 と課題 $id を渡す（断る）" "$t1" "$id" || hrc=$?
+  [ "$hrc" != 0 ] && [ -n "$id" ] && [ ! -s "$tmp/ho.out" ] && [ "$(wc -l <"$tmp/ho.err")" = 1 ] && grep -qF -- "$why" "$tmp/ho.err" && [ "$(ksum)" = "$hsum" ] \
+    && ok "tk-handoff: 課題 $id（$why）を含めると、理由を 1 行出し、標準出力を空にして断る" \
+    || fail "tk-handoff: 課題 $id（$why）を含めても断らないか、何かを出した"
+done
+
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
 [ "$fails" = 0 ]

@@ -177,6 +177,8 @@ var leaves = []leaf{
 		usage: task.CallUsage, examples: []string{"task call S-0040 --carry 2"}, writes: true, project: true, run: task.CallMain},
 	{name: "task close", who: []who{role}, about: "束の行を済みにし、開いている行の数を出す",
 		usage: task.CloseUsage, examples: []string{"task close S-0040 1,3 --bad 2"}, writes: true, project: true, run: task.CloseMain},
+	{name: "task handoff", who: []who{role, owner, machine}, about: "オーナーの手作業を、ホストの Claude Code に貼れる文にして出す（読むだけ）",
+		usage: task.HandoffUsage, examples: []string{"task handoff S-0040 S-0041"}, project: true, run: task.HandoffMain},
 	{name: "triage collect", who: []who{role}, about: "kanban の溜まったものと repo ごとの最新の main を JSON に集める",
 		usage: triage.CollectUsage, examples: []string{"triage collect --limit 50"},
 		exits: []exit{{4, "項目が上限を超えた"}}, project: true, json: jsonAlways, run: triage.Collect},
