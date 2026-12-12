@@ -30,7 +30,7 @@ new=$here/tests/adr-new
 seed=$tmp/seed
 mkdir -p "$seed/docs/adr" "$seed/docs/decisions"
 adr() { # adr <番号> <名前> <木>: 索引と「決めたこと」を持つ ADR と、その決定の記録
-  printf '# ADR-%s: 作り物 %s\n\n- 状態: **決定（2026-01-01）**\n\n## 決定の索引\n\n| # | 何を決めたか | 今の正 | 今 |\n|---|---|---|---|\n| 1 | 作り物 | この ADR | 生きている |\n\n## 決めたこと\n\n1. **作り物。**\n' \
+  printf '# ADR-%s: 作り物 %s\n\n- 状態: **決定（2026-01-01）**\n\n## 決定の索引\n\n| # | 何を決めたか | 今の正 | 守るもの | 今 |\n|---|---|---|---|---|\n| 1 | 作り物 | この ADR | 記録 | 生きている |\n\n## 決めたこと\n\n1. **作り物。**\n' \
     "$1" "$1" >"$3/docs/adr/$1-$2.md"
   printf '# ADR-%s の決定の記録\n' "$1" >"$3/docs/decisions/2026-01-01-adr-$1-$2.md"
 }
@@ -134,7 +134,7 @@ check '同じ名前の ADR が在れば断る' bash -c '! (cd "$1" && "$2" shape
 check '断ったときファイルを作らない' test "$(adrs)" = "$before"
 
 # 5 置いたファイルに本文を書き足すと、tests/adr-index.sh を通る（受け入れ条件 6）
-printf '\n## 決定の索引\n\n| # | 何を決めたか | 今の正 | 今 |\n|---|---|---|---|\n| 1 | 番号を取る | この ADR | 生きている |\n\n## 決めたこと\n\n1. **番号を取る。**\n' >>"$f"
+printf '\n## 決定の索引\n\n| # | 何を決めたか | 今の正 | 守るもの | 今 |\n|---|---|---|---|---|\n| 1 | 番号を取る | この ADR | 記録 | 生きている |\n\n## 決めたこと\n\n1. **番号を取る。**\n' >>"$f"
 check '索引と「決めたこと」だけで、決定の記録が無ければ tests/adr-index.sh が落ちる' bash -c '! bash tests/adr-index.sh --root "$1" >/dev/null' _ "$s/w1"
 printf '# ADR-0003 の決定の記録\n' >"$s/w1/docs/decisions/2026-01-02-adr-0003-shape.md"
 check '決定の記録を 1 件足すと tests/adr-index.sh --root が通る' bash tests/adr-index.sh --root "$s/w1"
