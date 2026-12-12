@@ -100,6 +100,61 @@ else
   fi
 fi
 
+# gt-size: 行数の線（size_human_lines）は、既定の条件表（パッケージの gate.json）が持たず、セルの gate.local.json に書いたときだけ働く
+# （ADR-0076 決めたこと 11）。パッケージの gate.json が持てば落とす（直す前の形）。gate.local.json は gate と同じに読む
+# （internal/delegate の OwnerFile: セルの repo の HEAD のもので、最後に変えた commit の author が andon.toml の owner のときだけ重ねる）。
+# 当てたあとの期間の中で gate.local.json を変えた commit があれば、記録ごとの表が分からないので未確認にする。
+# 持たなければ、当てたあとの記録のどれも tier_reasons に size_human_lines の理由を持たない。持てば、changed_lines が線を超えた記録は
+# その理由を持つ。線を超えた記録（持たない表では前の線の 1000 行を超えた記録）が無ければ ok にせず note
+f0=$fails
+lim= sized=
+if ! pkg_lim=$(jq -e 'if type == "object" then (.size_human_lines // "") else error end' "$pkg/gate.json" 2>/dev/null); then
+  fail "gt-size: パッケージの条件表 $pkg/gate.json を JSON の object で読めない"
+elif [ "$pkg_lim" != '""' ]; then
+  fail "gt-size: パッケージの既定の条件表 $pkg/gate.json が size_human_lines（$pkg_lim）を持つ（行数だけでオーナーへ回す前の形）"
+elif local_json=$(git -C "$ws" show HEAD:gate.local.json 2>/dev/null); then
+  owner=$(sed -n '/^[[:space:]]*\[/q; s/^[[:space:]]*owner[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$ws/andon.toml" 2>/dev/null | sed -n 1p)
+  author=$(git -C "$ws" log -1 --format=%ae HEAD -- gate.local.json 2>/dev/null)
+  changed=$(git -C "$ws" log --format=%h --since="$d_at" ${d_until:+--until="$d_until"} HEAD -- gate.local.json 2>/dev/null)
+  if [ -n "$changed" ]; then
+    sized=changed
+  elif [ -n "$owner" ] && [ "$author" = "$owner" ]; then
+    lim=$(jq -e 'if type == "object" then (.size_human_lines // empty) else error end' <<<"$local_json" 2>/dev/null) || sized=unread
+  else
+    echo "note gt-size: gate.local.json を最後に変えた author（$author）が owner（${owner:-無し}）でないので、gate と同じに重ねない"
+  fi
+fi
+if [ "$fails" != "$f0" ]; then
+  :
+elif [ "$sized" = changed ]; then
+  echo "note gt-size: 当てたあとの期間に gate.local.json を変えた commit がある（$(tr '\n' ' ' <<<"$changed")）。記録ごとの条件表が分からないので gt-size は未確認"
+elif [ "$sized" = unread ]; then
+  fail "gt-size: セルの repo の HEAD の gate.local.json を JSON の object で読めない"
+elif [ "$n" = 0 ]; then
+  echo "note gt-size: 当てたあとに gate が回っていない。gt-size は未確認"
+else
+  over=${lim:-1000}
+  big=$(jq -c --argjson o "$over" 'select((.changed_lines | type) == "number" and .changed_lines > $o)' <<<"$recs")
+  nbig=$(grep -c . <<<"$big" || true)
+  echo "-- gt-size: セルの条件表の size_human_lines ${lim:-無し}。当てたあとの記録のうち $over 行を超えたもの $nbig 件"
+  if [ -z "$lim" ]; then
+    bad=$(jq -c 'select(any(.tier_reasons[]?; type == "string" and contains("size_human_lines"))) | {id, head, tier, tier_reasons, file}' <<<"$recs" 2>&1) || bad=${bad:-jq が止まった}
+    [ -z "$bad" ] || { fail "gt-size: 条件表が size_human_lines を持たないのに、行数の線を理由に持つ記録がある"; sed 's/^/  | /' <<<"$bad"; }
+  else
+    bad=$(jq -c 'select(any(.tier_reasons[]?; type == "string" and contains("size_human_lines")) | not) | {id, head, tier, changed_lines, tier_reasons, file}' <<<"$big" 2>&1) || bad=${bad:-jq が止まった}
+    [ -z "$bad" ] || { fail "gt-size: gate.local.json の size_human_lines $lim を超えたのに、行数の線を理由に持たない記録がある"; sed 's/^/  | /' <<<"$bad"; }
+  fi
+  if [ "$fails" = "$f0" ]; then
+    if [ "$nbig" = 0 ]; then
+      echo "note gt-size: 当てたあとに $over 行を超えた PR の記録が無い。行数の線の分かれ道は未確認。大きい PR が gate を通ったあとで打ち直す"
+    elif [ -z "$lim" ]; then
+      ok "gt-size: 既定の条件表と gate.local.json が size_human_lines を持たず、$over 行を超えた $nbig 件を含む当てたあとの記録のどれも、行数の線を理由に持たない"
+    else
+      ok "gt-size: gate.local.json の size_human_lines $lim を超えた $nbig 件は、どれも行数の線を理由に持つ"
+    fi
+  fi
+fi
+
 # gt-answer: dispatcher が閉じた問い（kanban の履歴で by が terminal:dispatcher の received）は、gate の問い（from: gate）だけ。
 # dispatcher が答えも書いた問いは、印が machine で、「決め直した」の答えが名指す gate の記録が在る。閉じた問いが無ければ note（終了コードは変えない）
 closed=0 f0=$fails

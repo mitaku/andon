@@ -85,9 +85,65 @@ func TestClassify(t *testing.T) {
 	if got.Tier != "B" || got.ChangedLines != 600 {
 		t.Errorf("行数は tests を除いて数え、size_review_lines 超は B: %+v", got)
 	}
-	got, _ = tb.Classify(RepoTable{}, []File{{Path: "docs/x.md", Additions: 1001}}, "", false)
-	if got.Tier != "C" {
-		t.Errorf("size_human_lines 超が C でない: %+v", got)
+}
+
+// ADR-0076 受け入れ条件 3: 既定の条件表は行数の線（size_human_lines）を持たず、1,100 行の PR は行数でレベル C にならず、
+// size_review_lines でレベル B になる。gate.local.json に size_human_lines: 1000 を書くと、同じ PR は行数でレベル C になる。
+func TestSizeHumanLinesOnlyWhenWritten(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	pkg := filepath.Join(filepath.Dir(file), "..", "..", "package")
+	files := []File{{Path: "internal/x/a.go", Additions: 1100}}
+	human := func(c Classified) bool {
+		return slices.ContainsFunc(c.TierReasons, func(r string) bool { return strings.Contains(r, "size_human_lines") })
+	}
+	review := "1100 行（size_review_lines 500 超）"
+
+	tb, warn, err := LoadTable(pkg, t.TempDir())
+	if err != nil || warn != "" {
+		t.Fatalf("既定の条件表を読めない: %v %q", err, warn)
+	}
+	if tb.SizeHumanLines != nil {
+		t.Errorf("既定の条件表が size_human_lines を持つ: %d", *tb.SizeHumanLines)
+	}
+	got, err := tb.Classify(RepoTable{}, files, "", false)
+	if err != nil || got.Tier != "B" || human(got) || !slices.Contains(got.TierReasons, review) {
+		t.Errorf("既定の条件表で 1,100 行: tier %s 理由 %v err %v、want B（%s）で size_human_lines の理由なし", got.Tier, got.TierReasons, err, review)
+	}
+
+	tb, warn, err = LoadTable(pkg, ownerPlant(t, `{"size_human_lines": 1000}`))
+	if err != nil || warn != "" {
+		t.Fatalf("size_human_lines を書いた上書きを読めない: %v %q", err, warn)
+	}
+	got, err = tb.Classify(RepoTable{}, files, "", false)
+	if err != nil || got.Tier != "C" || !slices.Contains(got.TierReasons, "1100 行（size_human_lines 1000 超）") {
+		t.Errorf("size_human_lines: 1000 を重ねて 1,100 行: tier %s 理由 %v err %v、want C（size_human_lines 1000 超）", got.Tier, got.TierReasons, err)
+	}
+}
+
+// size_review_lines と github_checks_wait_minutes は重ねたあとも要る。size_human_lines の無い表は断らない
+func TestLoadTableRequiredKeys(t *testing.T) {
+	dir := t.TempDir()
+	write := func(body string) string {
+		pkg := filepath.Join(dir, fmt.Sprint(time.Now().UnixNano()))
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkg, "gate.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return pkg
+	}
+	if _, _, err := LoadTable(write(`{"size_review_lines": 500, "github_checks_wait_minutes": 30}`), t.TempDir()); err != nil {
+		t.Errorf("size_human_lines の無い表を断った: %v", err)
+	}
+	for name, body := range map[string]string{
+		"size_review_lines が無い":          `{"size_human_lines": 1000, "github_checks_wait_minutes": 30}`,
+		"github_checks_wait_minutes が無い": `{"size_review_lines": 500, "size_human_lines": 1000}`,
+	} {
+		_, _, err := LoadTable(write(body), t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "条件表に size_review_lines・github_checks_wait_minutes が無い") {
+			t.Errorf("%s: 断る理由が違う: %v", name, err)
+		}
 	}
 }
 
