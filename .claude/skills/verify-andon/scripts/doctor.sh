@@ -2,7 +2,7 @@
 # doctor.sh: このセルの Andon が動かす値打ちのある状態かを、読むだけで確かめる。何も書かない・何も起動しない。
 #
 # 見るもの: andon と kanban の置き場、`andon version` の commit と中身の食い違い、当てた記録（/opt/andon/applied.json）、
-# dispatcher の端末が live で当てたあとに起動したか。最後に「当てた commit」を1行で出す（features.sh の範囲の右端に使う）。
+# dispatcher の端末が live で当てたあとに起動したか。最後に「当てた commit」を1行で出す（点検の課題が drive.sh に渡す検証する commit に使う）。
 # 終了コード: 0 は動かしてよい、1 は動かす前に直すものがある（理由を FAIL の行に出す）。
 set -uo pipefail
 ws=${ANDON_WORKSPACE:-/workspace}

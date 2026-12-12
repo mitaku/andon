@@ -5,31 +5,15 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
 ## 細かい機能
 
 - `hd-refuse` 理由の課題が自分自身か片付いた課題なら、何も書かずに断る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/hold.go`
 - `hd-hold` `hold` に理由の課題が Chief of Staff の端末の行で残り、渡している commit に黄の印を書いてから返る。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/hold.go`、`internal/gate/mark.go`、`internal/ledger/ledger.go`
 - `hd-gate-wait` 止めている課題の gate は GitHub を読まずに wait（終了コード 5）を返し、記録を書かない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/gate/gate.go`
 - `hd-worker` 担当（課題の `agent` の端末）が `hold` を消しても、止めたままと読む。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/ledger/ledger.go`
 - `hd-unhold` Chief of Staff が外すと `hold` が消え、印は書かない。外したあとは「止めていない」と返す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/hold.go`
-  - 照らす条件 1: `internal/issue/hold.go` の `unhold`。止めている課題の `hold` を消し、「止めを外した（理由の課題 <id>）」を出す
 - `hd-dispatch-hold` `merge: auto` の課題を gate の前に止めると、dispatcher の巡は gate を回さず、マージもしない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/hold.go`、`internal/issue/merge.go`
 - `hd-dispatch-release` 止めを外すと、次の巡で gate が回り、approve で dispatcher がマージする（`hd-dispatch-hold` の対照）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/merge.go`
 - `hd-dispatch-discard` gate が approve を決めたあとに止めると、次の巡で dispatcher が判定を捨て、`merge: auto` に変えてもマージしない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/hold.go`、`internal/issue/settle.go`
 - `hd-dispatch-behind` 積んだ課題を止めて外したあとの巡で、gate が判定できずに記録の無い `behind` を決めると、次の巡からは判定を捨てず、gate を回し直さず、`behind` を知らせ直さない。同じ head の gate の記録が読めなくても、止めより前の時刻で残っていても同じ。今より後の `polled` は読まない。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/merge.go`
-  - 照らす条件 1: `internal/issue/merge.go` の `heldAfterDecision`。同じ head の gate の記録が無ければ、判定の時刻を merge の記録の `polled` で読み、`polled` より前の止めでは判定を捨てない
-  - 照らす条件 2: `internal/issue/merge.go` の `heldAfterDecision`。同じ head の gate の記録が読めなければ、判定の時刻を merge の記録の `polled` で読む
-  - 照らす条件 3: `internal/issue/merge.go` の `heldAfterDecision`。同じ head の gate の記録の `at` が `polled` より前なら、判定の時刻を `polled` で読む（遅いほう）
-  - 照らす条件 4: `internal/issue/merge.go` の `heldAfterDecision`。`polled` が今より後なら読まず、判定の時刻を gate の記録の `at` で読む
 - `hd-dispatch-deep` 端末の外で書いた答え（オーナーのペイン）でも、問いの置き場が kanban の CLI と同じく alias なしで 32 段より深い `questions.yaml` なら、dispatcher は答えを知らせず（通知 `answered` を積まず）、2 巡目に「<課題> の questions.yaml が読めない（答え <n> を知らせない）」とログに出す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/ledger/yamlcap.go`、`internal/dispatcher/pickup.go`
-  - 照らす条件 1: `internal/dispatcher/pickup.go` の `answered`。上限より深い `questions.yaml` の答えは、知らせずに読めないとログに出す
 
 ## 辿り着き方（利用者から）
 
@@ -56,18 +40,6 @@ Chief of Staff は、別の問い（理由の課題）の答えが出るまで�
   - `hd-dispatch-behind`: Chief of Staff が課題を、branch の無い前の課題の上に積み（`stacked_on`・`stacked_base`）、巡より 1 分前の時刻（`DECK_NOW`）で止めて外してから 2 巡回す。1 巡目に「… の gate が判定できない」の行と、dispatcher の控えの記録の無い `behind` の通知 1 件が出る。2 巡目にその行も「… は gate の判定（behind）のあとに止められた」の行も出ず、通知が 0 件になる。続けて、報告の commit の gate の記録として、3 巡目の前に読めない記録を、4 巡目の前に止めより前の時刻の approve の記録を置いて回し、どちらの巡も同じに出る。5 巡目の前に merge の記録の `polled` を 2999 年に書き換えて回すと、「… は gate の判定（behind）のあとに止められた」と「… の gate が判定できない」の行と通知 1 件が出る（止めより前の記録の時刻で読んで捨てる）。`ok   hd-dispatch-behind` が4行見えれば動いた。
   - `hd-dispatch-deep`: Chief of Staff が課題に問いを出し、端末の外からオーナーとして答えたあと、問いの置き場に 40 段の括弧の値を持つ行 `deep:` を足して 2 巡回す。2 巡目の巡の出力に「<課題> の questions.yaml が読めない（答え 1 を知らせない）」の行が出て、どちらの巡のあとも控えにその課題の通知 `answered` が無く、`ok   hd-dispatch-deep` が見えれば動いた。
 - **片付く。** 最後に `ok   片付けた` が出る。
-
-## 変えたら動かすパス
-
-- `internal/issue/hold.go`
-- `internal/dispatcher/hold.go`
-- `internal/gate/gate.go`
-- `internal/gate/mark.go`
-- `internal/ledger/ledger.go`
-- `internal/issue/merge.go`
-- `internal/issue/settle.go`
-- `internal/dispatcher/pickup.go`
-- `internal/ledger/yamlcap.go`
 
 ## 既に見ている検査
 

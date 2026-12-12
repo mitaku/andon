@@ -5,63 +5,25 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 ## 細かい機能
 
 - `dn-live` dispatcher が当てた andon（`/opt/andon/bin/andon dispatcher run`）で、当てたあとに起動して live。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/dispatcher.go`、`internal/dispatcher/state.go`、`internal/dispatcher/terminal.go`、`internal/flock/flock.go`、`internal/dispatcher/otel.go`、`internal/otel/prune.go`、`internal/otel/otel.go`
-  - 照らす条件 1: 地図の「dispatcher」。`hc get dispatcher` で端末を読めなければ落ちる
-  - 照らす条件 2: 地図の「live」。端末の state が live でなければ落ちる
-  - 照らす条件 3: 地図の「当てた andon」。端末の argv の先頭が当てたパッケージの `bin/andon` でなければ落ちる
-  - 照らす条件 4: 地図の「`/opt/andon/bin/andon dispatcher run`」。argv の残りが `dispatcher run` でなければ落ちる。名前を変える前の `andon dispatcher` も落ちる
-  - 照らす条件 5: 地図の「当てたあとに起動して」。端末を起動した時刻（`created_ms`）が最後に当てた時刻より前なら落ちる
 - `dn-delivered` 当てたあとに Chief of Staff へ通知を届けた記録がある。届けた記録が無ければ、`dn-live` が落ちた回も `note` に落ちたと書いて未確認にする。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/pickup.go`、`internal/dispatcher/deliver.go`、`internal/dispatcher/delivered.go`、`internal/dispatcher/route.go`、`internal/dispatcher/abandoned.go`、`internal/dispatcher/estimate.go`、`internal/dispatcher/impact.go`、`internal/dispatcher/memory.go`、`internal/issue/impact.go`、`internal/contract/impact.go`、`internal/contract/detail.go`、`schema/notification.schema.json`、`schema/delivered.schema.json`、`process/states/delivery.yaml`、`process/states/estimate.yaml`、`process/states/memory.yaml`
-  - 照らす条件 1: 地図の「当てたあとに」。当てる前に届けた通知の記録しか無ければ、ok にせず未確認にする
-  - 照らす条件 2: 地図の「Chief of Staff へ通知を届けた記録」。記録だけの通知（`<slug>.recorded.jsonl`）しか無ければ、ok にせず未確認にする
-  - 照らす条件 3: 地図の「`dn-live` が落ちた回も `note` に落ちたと書いて未確認にする」。`dn-live` が落ちた回も、届けた通知が無ければ ok にせず、`note dn-delivered` に `dn-live` が落ちたと書く
 - `dn-idle` 当てたあとに dispatcher が枠の空きを見て、控え（`<slug>.json` の `idle`）に結果を残した。2回続けて枠が空いていれば、トリアージと振り返りのルーチンを線の上で、`idle_hours` を持つルーチンを時間の上で撃ち、通知 `idle` を届ける。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/idle.go`、`internal/dispatcher/retro.go`、`cmd/kanban/routines.go`、`process/states/idle.yaml`
-  - 照らす条件 1: 地図の「当てたあとに dispatcher が枠の空きを見て」。控えの見た時刻（`idle.at`）が当てたあとでなければ ok にしない
 - `dn-owner-triage` 当てたあとに dispatcher が、タイトルが「トリアージ」で始まり repo を持たない片付いていないオーナーの課題があるあいだに、空きでトリアージのルーチンを撃った（オーナーの課題を片付いていないトリアージに数えない。ADR-0071 決めたこと 3）。kanban の履歴の fired は空き・schedule・手で打った `kanban routine run` の別を持たないので、dispatcher の画面に空きの段がその課題を足した行がある回だけを数える。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/idle.go`
-  - 照らす条件 1: `internal/triage/unsorted.go` の `IsTriageIssue`。who が person でなく、タイトルの末尾が「（オーナーの判断待ち）」でもない課題は、オーナーの課題に数えない
-  - 照らす条件 2: `internal/triage/unsorted.go` の `IsTriageIssue`。repo を持つ課題は数えない
-  - 照らす条件 3: `internal/triage/unsorted.go` の `IsTriageIssue`。タイトルが「トリアージ」で始まらない課題は数えない
-  - 照らす条件 4: 地図の「片付いていないオーナーの課題があるあいだに」。撃つ前に片付いた課題は数えない
-  - 照らす条件 5: 地図の「当てたあとに」。当てる前に撃った回は数えない
-  - 照らす条件 6: 地図の「dispatcher の画面に空きの段がその課題を足した行がある回だけ」。画面に空きの段の行が無い回（手で打った回・schedule で撃った回）は数えない
-  - 照らす条件 7: 地図の「その課題を足した行」。画面の空きの段の行が別の課題を足した行なら、その回は数えない
 - `dn-version` 当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え、控え（`<slug>.json` の `version`）に repo ごとの数えた時刻・タグ・数・知らせた段を残した。前のタグからの数が線の倍に達した repo には、通知 `version` を届ける。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/version.go`、`internal/dispatcher/state.go`、`process/states/version.yaml`
-  - 照らす条件 1: 地図の「当てたあとに dispatcher が kanban の `repos` のうちタグを持つ repo を数え」。控えの数えた時刻が当てたあとでなければ ok にしない
 - `dn-cpu` 当てたあとに dispatcher が巡の終わりにセルの CPU の使い方を測り、記録（`~/.local/state/andon/cpu/<日>.jsonl`）に前の行からの差を持つ行を足した。その行は課題ごとの和・コマンドの頭ごとの和・上位のプロセスを持つ。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/cpu.go`
-  - 照らす条件 1: 地図の「当てたあとに」。当てる前に書いた行しか無ければ ok にしない
-  - 照らす条件 2: 地図の「前の行からの差を持つ行」。差を出す元の無い行（`baseline`）しか無ければ ok にしない
-  - 照らす条件 3: 地図の「課題ごとの和・コマンドの頭ごとの和・上位のプロセスを持つ」。差を持つ行でも、`issues`・`cmds`・`top` のどれかが空なら ok にしない
 - `dn-impact-stacked` 当てたあとに課題がマージされたとき、`andon issue impact` の出力で積んだ課題の行に `stacked_on` が出て、通知 `impact` は積んだ課題をぶつかり・重なり・検査の置き場の動きでは載せず、積んだ相手でない課題のマージが依頼書の指すファイルを変えたときだけ載せる（ADR-0067 決めたこと 11）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`package/skills/chief-of-staff/playbooks/finish.md`
   - 手で読む: マージの時点で積んだ課題があったかと、Chief of Staff の画面を読む。手順は動かし方の「積んだ課題の影響を読む」。
 - `dn-impact-reserve` 当てたあとに課題がマージされたとき、`andon issue impact` の出力と通知 `impact` の `detail` に `reserve_update`（repo が仕組みの働く repo か。既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求めるときだけ `true`）が出る。ruleset が今のまま（どちらかを求めない）の repo では `false` で、どの行を通知に載せるかは変わらない。`true` の repo では、Chief of Staff が `checks_moved`・`overlap` だけの行で rebase を頼まない（ADR-0068 決めたこと 5）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`、`internal/dispatcher/impact.go`、`schema/notification.schema.json`、`package/skills/chief-of-staff/playbooks/finish.md`
   - 手で読む: GitHub の ruleset と `andon issue impact` の出力を突き合わせる。道は GitHub を読まない。手順は動かし方の「仕組みが働く repo かの事実を読む」。
 - `dn-impact-overlap` 当てたあとに、仕組みが働かない repo（`reserve_update` が false か無い）で課題がマージされ、マージの時に `review` だった課題が通知 `impact` にファイルの重なりだけ（`conflict` が false で、`checks_moved` と `brief_refs` が空で、`overlap` が空でない）で載ったとき、Chief of Staff がその課題の担当に rebase を頼まない。見る道: 検証の担当だけ。
-  - 見るファイル: `package/skills/chief-of-staff/playbooks/finish.md`
   - 手で読む: `andon issue impact` の出力と Chief of Staff の画面を突き合わせる。手順は動かし方の「重なるだけの課題の扱いを読む」。
 - `dn-impact-files` 当てたあとに課題がマージされたとき、`andon issue impact` の出力の `files[]` が、PR の REST の一覧（`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files`）の `filename` と `previous_filename` の和と同じ（100 件で切らず、rename の元も入る）。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/impact.go`、`internal/contract/impact.go`
   - 手で読む: GitHub の PR のファイルの一覧と `andon issue impact` の出力を突き合わせる。道は GitHub を読まない。手順は動かし方の「マージした PR のファイルの一覧を読む」。
 - `dn-corrections` 当てたあとに片付いた課題の手直しの記録（`library/corrections.json`）を、当てた dispatcher が書いた。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/corrections.go`、`internal/dispatcher/outcome.go`、`process/states/aftermath.yaml`
-  - 照らす条件 1: `internal/dispatcher/corrections.go` の `machineDecided`。問いの印 `decidedBy` が `machine` の答えは、手直しの記録に載らない
-  - 照らす条件 2: `internal/dispatcher/corrections.go` の `Corrections`。印が `owner` の gate の問いの答えは、文の形に依らず `override` に載る
 - `dn-signal` 当てたあとの通知 signal に、記録にあるときだけ失敗が始まった commit（`release`、40 桁）が載った。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/dispatcher/signals.go`、`internal/signal/signal.go`、`internal/signal/cmd.go`、`internal/signal/echo_linux.go`、`process/states/signal.yaml`
 - `dn-turn` 届いた通知を Chief of Staff が `<news>` として読み、オーナーへ返すか ack した。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `internal/dispatcher/news.go`、`internal/dispatcher/ack.go`、`package/hooks/stop`、`package/skills/chief-of-staff/playbooks/watch.md`、`package/skills/chief-of-staff/playbooks/finish.md`、`package/skills/chief-of-staff/SKILL.md`
 - `dn-ready-report` Chief of Staff が `kanban set <id> deliverable=report` を書いて起動した課題（当てたあとの検証・点検の課題）の依頼書の `## Settings` の写しが `Deliverable: report` のままで、その課題を待つ課題が引き取れるようになったとき、Chief of Staff に届く `<id> ready` の行に「待つ相手 … がやめになった」が付かない（ADR-0066 受け入れ条件 10）。見る道: オーナーが見る。
-  - 見るファイル: `internal/dispatcher/abandoned.go`、`internal/dispatcher/dispatcher.go`、`internal/ledger/ledger.go`、`schema/issue-keys.schema.json`
 - `dn-queue-stalled` 当てたあと、仕組みが働く repo で予約した PR の列が止まったとき、Chief of Staff が手引きのとおり動いた。通知 `gate: approve` の理由に、既定の branch の先頭で必須の checks が落ちていて列が止まっている旨があれば、マージを頼み直さず、落ちた run の回し直しをオーナーに頼むか、直す課題を切る。dispatcher が止まっている間は、予約した PR を 1 本ずつ、オーナーに「Update branch」を頼んでから `andon issue gate <id>` を手で打つ（`package/skills/chief-of-staff/playbooks/gate.md` の「予約した PR が進まないとき」。ADR-0068 決めたこと 14）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/chief-of-staff/playbooks/gate.md`、`package/skills/chief-of-staff/playbooks/watch.md`、`package/skills/chief-of-staff/SKILL.md`
 - `dn-reserve-ask` 当てたあと、Chief of Staff がオーナーにマージを頼む返事で、gate の記録に `reserve_update: true` がある課題には、PR が main より遅れていれば予約のボタン（Enable auto-merge）を押せば足りると書き添え、担当に rebase を頼まない。`reserve_update` の無い課題には予約を勧めない（`package/skills/chief-of-staff/playbooks/gate.md` の「`needs_human` のとき」の 3。ADR-0068 決めたこと 2・5）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-  - 見るファイル: `package/skills/chief-of-staff/playbooks/gate.md`
 
 ## 辿り着き方（利用者から）
 
@@ -94,28 +56,6 @@ dispatcher は kanban と端末を見回り、報告・問い・gate・マージ
 
 - **列が止まったときの手を読む（`dn-queue-stalled`）。** 当てたあとに、予約した PR の列が止まった回があったときだけ確かめられる。main の検査が落ちた回は、settle の記録を `jq -c 'to_entries[] | select(.value.queue.main == true or .value.queue.waiting == "main") | {issue: .key, queue: .value.queue}' ~/.local/state/andon/dispatcher/<slug>.settle.json` で読み、予約の控え（`projects/*/kanban/issues/*/library/reserved.json`）の `waiting` が `main` の課題も探す（どちらも最後の読みの事実なので、回が終わると消える。`hc read dispatcher` のログに「必須の checks が落ちている」の行があれば、その時刻も手がかりにする）。dispatcher が止まっていた回は、Chief of Staff の画面でオーナーに「`andon boot` を打ち直すか」を聞いた turn を探す。`hc read <Chief of Staff の address>` で、その回の後の turn を読む。main の検査が落ちた回では、オーナーにマージを頼み直さず、落ちた run の URL を書いて「Re-run failed jobs」を頼むか、直す課題の `andon issue create` を打っていれば動いた。dispatcher が止まっていた回では、予約の控えのある課題について、オーナーに「Update branch」を 1 本ずつ頼み、取り込まれた PR に `andon issue gate <id>` を打っていれば動いた。2 本を同時に頼んでいれば壊れと書く。どちらの回も無ければ未確認と書く。仕組みが働く repo への切り替え（ADR-0068 決めたこと 17）の前は列が無いので、未確認と書く。
 - **遅れた PR のマージの頼み方を読む（`dn-reserve-ask`）。** 当てたあとに Chief of Staff がオーナーにマージを頼んだ返事（`hc read <Chief of Staff の address>`）ごとに、その課題の今の head の gate の記録 `library/gate/<head>.json` の `reserve_update` を読む。`true` の課題の返事に予約のボタン（Enable auto-merge）を押せば足りるという文があり、担当に rebase を頼んでいなければ動いた。`reserve_update` の無い課題の返事に予約を勧める文があれば壊れと書く。当てたあとにマージを頼んだ返事が無ければ未確認と書く。
-
-## 変えたら動かすパス
-
-- `internal/dispatcher/`
-- `schema/notification.schema.json`
-- `schema/delivered.schema.json`
-- `process/states/`
-- `package/hooks/`
-- `internal/flock/`
-- `internal/signal/`
-- `internal/otel/otel.go`
-- `internal/otel/prune.go`
-- `internal/contract/impact.go`
-- `internal/contract/detail.go`
-- `internal/issue/impact.go`
-- `cmd/kanban/routines.go`
-- `package/skills/chief-of-staff/playbooks/watch.md`
-- `package/skills/chief-of-staff/playbooks/finish.md`
-- `package/skills/chief-of-staff/playbooks/gate.md`
-- `package/skills/chief-of-staff/SKILL.md`
-- `internal/ledger/ledger.go`
-- `schema/issue-keys.schema.json`
 
 ## 既に見ている検査
 

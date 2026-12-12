@@ -2,11 +2,12 @@
 # 検証の skill（.claude/skills/verify-andon/）の地図の形（ADR-0035 決めたこと 4・5、ADR-0080 決めたこと 6・8）。文書だけの PR でも走る（tests/lib/scope.sh のいつもの分）。
 #   1. SKILL.md は名指されたときだけ読まれる設定で、Codex 向けの置き場（.agents/skills/verify-andon）が同じ中身を指す
 #   2. 目次（features/README.md の表）と features/*.md と scripts/journeys/*.sh が1対1
-#   3. 機能のファイルの節の形と、「変えたら動かすパス」が repo に在ること
+#   3. 機能のファイルの節の形（ADR-0080 決めたこと 5 で「変えたら動かすパス」の節は無い）
 #   4. 手順が名指す command の実在（andon の葉は andon help --all の表と照らす。tests/lib/andon-refs.sh で、tests/commands.sh と同じ読み方。
 #      scripts/・tests/ の名前・repo のパス）。手順が drive.sh を名指すときは、いつも検証する commit を添える（省ける書き方を残さない）
 #   5. 自分の確かめ: 地図の形の誤りを3つ（目次に無い機能のファイル・道のスクリプトの無い機能・andon help に無い command）入れた写しで、
-#      この検査が誤りごとの FAIL の行を出して落ちる
+#      この検査が誤りごとの FAIL の行を出して落ちる。差分から機能を引く仕組みの行と節（「見るファイル:」「照らす条件」の行・
+#      目次の「地図が覆わないもの」の節）を戻した写しでも落ちる
 # 道は1回も回さない。道が製品の今の形と食い違うことは、週1回の点検で落ちた機能として見つかる（ADR-0080 決めたこと 3・6）。
 # 回し方は1つだけで、手元でも CI でも同じものを回す（ADR-0080 決めたこと 8）。全部の回が数十秒で終わる。
 # 誤りの出し方: 地図の誤り（地図を直せば消えるもの）は fail で1件ずつ出して先へ進み、終わり（finish）に件数を出して 1 で落ちる
@@ -80,11 +81,13 @@ journeys=$(find "$skill/scripts/journeys" -maxdepth 1 -name '*.sh' -printf '%f\n
 [ "$files" = "$journeys" ] || fail "features/*.md と scripts/journeys/*.sh が食い違う: 地図だけ [$(comm -23 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')] 道だけ [$(comm -13 <(echo "$files") <(echo "$journeys") | tr '\n' ' ')]"
 ok "verify-andon: 目次の表・features/*.md・scripts/journeys/*.sh が1対1（$(wc -w <<<"$files") 機能）"
 
-# 3. 節の形と、変えたら動かすパスの実在
+# 3. 節の形
+# 消した行と節（ADR-0080 決めたこと 5・6）: 箇条の「見るファイル:」「照らす条件」と、深さに依らない見出し
+old_line='^[[:space:]]*[-*][[:space:]]+(\*\*)?(見るファイル|照らす条件)'
+old_head='^#+[[:space:]]*(\*\*|__)?(変えたら動かすパス|地図が覆わないもの|変更ごとの名指し|照らす条件の表)'
 want='細かい機能
 辿り着き方（利用者から）
 動かし方
-変えたら動かすパス
 既に見ている検査
 落とし穴'
 for name in $files; do
@@ -122,17 +125,14 @@ for name in $files; do
     /^- `/ { flush(); split($0, a, "`"); n = a[2]; i = ($0 ~ /見る道: 検証の担当だけ。$/) ? 1 : 0; h = "-" }
     /^  - 手で読む: / { h = $0; sub(/^  - 手で読む: /, "", h) }
     END { flush() }')
-  mapfile -t parts < <(sed -n '/^## 変えたら動かすパス$/,/^## /p' "$f" | sed -n 's/^- `\([^`]*\)`.*/\1/p')
-  [ "${#parts[@]}" -gt 0 ] || fail "$f の「変えたら動かすパス」が空"
-  for p in "${parts[@]}"; do
-    case "$p" in
-      */) [ -d "$root/$p" ] || fail "$f の変えたら動かすパス $p が repo に無い" ;;
-      *'*'*) compgen -G "$root/$p" >/dev/null || fail "$f の変えたら動かすパス $p に当たるファイルが無い" ;;
-      *) [ -e "$root/$p" ] || fail "$f の変えたら動かすパス $p が repo に無い" ;;
-    esac
-  done
+  # 差分から機能を引く仕組みの行は戻さない（ADR-0080 決めたこと 5・6）
+  # 字下げ（空白・タブ）と箇条の印（- と *）と太字の書き方に依らず、見出しは深さに依らずに見る
+  old=$(grep -nE "$old_line|$old_head" "$f" || true)
+  if [ -n "$old" ]; then fail "$f に「見るファイル:」か「照らす条件」で始まる行か、消した節の見出しがある（ADR-0080 決めたこと 5・6 で消した）: $(sed -n 1p <<<"$old")"; fi
 done
-ok "verify-andon: 機能のファイルは6つの節をこの順に持ち、変えたら動かすパスが repo に在る"
+old=$(grep -nE "$old_line|$old_head" "$idx" || true)
+if [ -n "$old" ]; then fail "目次に消した節の見出しか「見るファイル:」「照らす条件」で始まる行がある（ADR-0080 決めたこと 5・6 で消した）: $(sed -n 1p <<<"$old")"; fi
+ok "verify-andon: 機能のファイルは5つの節をこの順に持ち、地図に差分から機能を引く仕組みの行と節が無い"
 
 # 4. 手順が名指す command の実在
 # 手順が drive.sh を名指すときは、いつも検証する commit を添える（省いて打つと 2 で断られる。省ける書き方を写させない）
@@ -171,7 +171,7 @@ done <<<"$spans"
 for s in "$skill"/scripts/*.sh "$skill"/scripts/journeys/*.sh; do
   bash -n "$s" || fail "$s が bash として読めない"
 done
-for s in features.sh doctor.sh drive.sh; do [ -x "$skill/scripts/$s" ] || fail "scripts/$s が実行できない"; done
+for s in doctor.sh drive.sh; do [ -x "$skill/scripts/$s" ] || fail "scripts/$s が実行できない"; done
 for s in "$skill"/scripts/journeys/*.sh; do [ -x "$s" ] || fail "$s が実行できない"; done
 [ "$n" -gt 10 ] || die "名指しの確かめが $n 件しか見ていない（読み方が壊れている）"
 ok "verify-andon: 手順が名指す command・スクリプト・パス $n 件が在り、スクリプトは bash として読める"
@@ -196,6 +196,44 @@ if [ "$self" = true ]; then
     grep -qF -- "$want" <<<"$out" || die "地図の形の誤りを入れた写しで「$want」の行が出ない: $out"
   done
   ok "verify-andon: 目次に無い機能のファイル・道のスクリプトの無い機能・andon help に無い command を入れた写しは、誤りごとの FAIL の行を出して 1 で落ちる"
+  # 消した行と節を戻した写し（細かい機能の下の「見るファイル:」の行・「照らす条件」の行・目次の「地図が覆わないもの」の節）も、それぞれの FAIL の行で落ちる
+  b2=$tmp/broken2
+  cp -r "$skill" "$b2" || die "2つ目の写しが作れない"
+  sed -i '/^- `hd-refuse` /a\  - 見るファイル: `internal/issue/hold.go`' "$b2/features/hold.md" \
+    && sed -i '/^- `hd-unhold` /a\  - 照らす条件 1: `internal/issue/hold.go` の `unhold`' "$b2/features/hold.md" \
+    && printf '\n## 地図が覆わないもの\n\n- `package/lib/`。動かす道が無い。\n' >>"$b2/features/README.md" || die "2つ目の写しに誤りを入れられない"
+  [ "$(grep -cE '^  - (見るファイル:|照らす条件)' "$b2/features/hold.md")" = 2 ] || die "2つ目の写しの hold.md に消した行を入れられない（細かい機能の行が無い）"
+  rc=0; out=$(bash "$root/tests/verify-andon.sh" --skill "$b2" 2>&1) || rc=$?
+  [ "$rc" = 1 ] || die "消した行と節を戻した写しで、終了コードが 1 でない（$rc）: $out"
+  for want in "FAIL verify-andon: $b2/features/hold.md に「見るファイル:」か「照らす条件」で始まる行か、消した節の見出しがある" \
+    'FAIL verify-andon: 目次に消した節の見出しか「見るファイル:」「照らす条件」で始まる行がある'; do
+    grep -qF -- "$want" <<<"$out" || die "消した行と節を戻した写しで「$want」の行が出ない: $out"
+  done
+  # 1つの書き方だけを戻した写しも、それぞれ落ちる（片方の語・字下げ・箇条の印・太字・見出しの深さと語の続きに依らない）。
+  # 欄は <ファイル>|<足す行>（\t はタブ）
+  n3=0
+  while IFS='|' read -r vf vl; do
+    n3=$((n3 + 1)); b3=$tmp/broken3-$n3
+    cp -r "$skill" "$b3" && printf "\n$vl\n" >>"$b3/features/$vf" || die "写し $n3 が作れない"
+    rc=0; out=$(bash "$root/tests/verify-andon.sh" --skill "$b3" 2>&1) || rc=$?
+    if [ "$vf" = README.md ]; then want='目次に消した節の見出しか'; else want="$b3/features/$vf に「見るファイル:」か「照らす条件」"; fi
+    [ "$rc" = 1 ] && grep -qF -- "$want" <<<"$out" || die "写し $n3（$vf に「$vl」）で落ちない（$rc）: $out"
+  done <<'V'
+hold.md|  - 見るファイル: `internal/issue/hold.go`
+hold.md|  - 照らす条件 1: `internal/issue/hold.go` の `unhold`
+hold.md|\t- 見るファイル: `internal/issue/hold.go`
+hold.md|  * 見るファイル: `internal/issue/hold.go`
+hold.md|  - **照らす条件 1**: `internal/issue/hold.go`
+hold.md|### 変えたら動かすパス
+README.md|## 地図が覆わないもの（mod）
+README.md|### 変更ごとの名指し
+README.md|## **変更ごとの名指し**
+hold.md|## __変えたら動かすパス__
+README.md|## 照らす条件の表
+README.md|- 見るファイル: `internal/issue/hold.go`
+V
+  [ "$n3" = 12 ] || die "1つの書き方だけを戻した写しが $n3 本しか読めない"
+  ok "verify-andon: 「見るファイル:」「照らす条件」の行と消した節を戻した写しは、書き方に依らず、それぞれの FAIL の行を出して 1 で落ちる（$n3 本）"
 fi
 
 finish
