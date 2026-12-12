@@ -284,8 +284,10 @@ func LoadTable(pkg, ws string) (*Table, string, error) {
 			return nil, "", fmt.Errorf("条件表の repos.%s.github_checks が知らない値: %q", r, rt.GitHubChecks)
 		}
 	}
-	if t.SizeHumanLines == nil || t.SizeReviewLines == nil || t.GitHubChecksWait == nil {
-		return nil, "", errors.New("条件表に size_review_lines・size_human_lines・github_checks_wait_minutes が無い")
+	// size_human_lines は無くてよい。既定の条件表は持たず、行数だけでレベル C にしない（ADR-0076 決めたこと 11）。
+	// gate.local.json に書いたセルでは、今までどおり行数の線が働く
+	if t.SizeReviewLines == nil || t.GitHubChecksWait == nil {
+		return nil, "", errors.New("条件表に size_review_lines・github_checks_wait_minutes が無い")
 	}
 	return &t, warn, nil
 }

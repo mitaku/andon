@@ -19,7 +19,7 @@
 | 8 | 「依頼書に切る案」を、PR の計画の形で書く | `package/skills/chief-engineer/SKILL.md` | 生きている（「文書の形」の件ごとの 6 つ。写しは `docs/design.md` §1.8。ADR-0077 決めたこと 6 が、件に書くものを 1 つ足す） |
 | 9 | Chief of Staff は、切る案の 1 件を 1 つの課題にする | `package/skills/chief-of-staff/playbooks/cut.md` | 生きている（「Chief Engineer の文書を受けたら」の 3 の戻す段と 4 の 1 件を 1 つの課題にする段） |
 | 10 | 外の issue に結んだ頼みごとは、閉じる行を最後の課題の依頼書だけに書く | `package/skills/chief-of-staff/playbooks/cut.md` | 生きている（「Chief Engineer の文書を受けたら」の 4 の閉じる行の段） |
-| 11 | gate は、行数だけを理由に PR をオーナーへ回さない。既定の条件表から行数の線を外す | この ADR | まだ実装していない |
+| 11 | gate は、行数だけを理由に PR をオーナーへ回さない。既定の条件表から行数の線を外す | `package/gate.json` | 生きている（`size_human_lines` を持たない。gate は無いキーを断らず、`gate.local.json` に書けば線が働く。`internal/gate/gate.go` の `LoadTable`。写しは `docs/contract.md` §7） |
 | 12 | 課題の一生の状態、予約キー、gate の判定、コマンドは足さない | この ADR | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

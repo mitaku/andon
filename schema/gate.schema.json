@@ -14,7 +14,7 @@
       "additionalProperties": false,
       "properties": {
         "size_review_lines": { "description": "Changed lines from which an independent review is required.", "type": "integer", "minimum": 0 },
-        "size_human_lines": { "description": "Changed lines from which the person reviews.", "type": "integer", "minimum": 0 },
+        "size_human_lines": { "description": "Changed lines from which the person reviews. Optional: the default table (package/gate.json) leaves it out, so the gate does not send a PR to the person for its size alone; a cell may set it in gate.local.json.", "type": "integer", "minimum": 0 },
         "github_checks_wait_minutes": { "description": "Minutes after the issue entered review that the gate waits for a PR with no GitHub checks at all before it returns needs_human (repositories whose github_checks is required).", "type": "integer", "minimum": 1 },
         "test_paths": { "description": "Paths that count as tests.", "$ref": "#/$defs/globs" },
         "tier_a_paths": { "description": "Paths of tier A.", "$ref": "#/$defs/globs" },

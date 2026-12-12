@@ -100,6 +100,39 @@ else
   fi
 fi
 
+# gt-size: 行数の線（size_human_lines）は、セルの条件表（パッケージの gate.json に gate.local.json をキーごとに重ねたもの）が持つときだけ働く
+# （ADR-0076 決めたこと 11）。持たなければ、当てたあとの記録のどれも tier_reasons に size_human_lines の理由を持たない。持てば、
+# changed_lines が線を超えた記録はその理由を持つ。線を超えた記録（持たない表では前の線の 1000 行を超えた記録）が無ければ ok にせず note
+f0=$fails
+local_table=$ws/gate.local.json
+[ -f "$local_table" ] || local_table=/dev/null
+if ! lim=$(jq -ns --slurpfile p "$pkg/gate.json" --slurpfile l "$local_table" '($p[0] + ($l[0] // {})).size_human_lines // empty' 2>/dev/null); then
+  fail "gt-size: セルの条件表（$pkg/gate.json と $ws/gate.local.json）を JSON で読めない"
+elif [ "$n" = 0 ]; then
+  echo "note gt-size: 当てたあとに gate が回っていない。gt-size は未確認"
+else
+  over=${lim:-1000}
+  big=$(jq -c --argjson o "$over" 'select((.changed_lines | type) == "number" and .changed_lines > $o)' <<<"$recs")
+  nbig=$(grep -c . <<<"$big" || true)
+  echo "-- gt-size: セルの条件表の size_human_lines ${lim:-無し}。当てたあとの記録のうち $over 行を超えたもの $nbig 件"
+  if [ -z "$lim" ]; then
+    bad=$(jq -c 'select(any(.tier_reasons[]?; type == "string" and contains("size_human_lines"))) | {id, head, tier, tier_reasons, file}' <<<"$recs" 2>&1) || bad=${bad:-jq が止まった}
+    [ -z "$bad" ] || { fail "gt-size: 条件表が size_human_lines を持たないのに、行数の線を理由に持つ記録がある"; sed 's/^/  | /' <<<"$bad"; }
+  else
+    bad=$(jq -c 'select(any(.tier_reasons[]?; type == "string" and contains("size_human_lines")) | not) | {id, head, tier, changed_lines, tier_reasons, file}' <<<"$big" 2>&1) || bad=${bad:-jq が止まった}
+    [ -z "$bad" ] || { fail "gt-size: 条件表の size_human_lines $lim を超えたのに、行数の線を理由に持たない記録がある"; sed 's/^/  | /' <<<"$bad"; }
+  fi
+  if [ "$fails" = "$f0" ]; then
+    if [ "$nbig" = 0 ]; then
+      echo "note gt-size: 当てたあとに $over 行を超えた PR の記録が無い。行数の線の分かれ道は未確認。大きい PR が gate を通ったあとで打ち直す"
+    elif [ -z "$lim" ]; then
+      ok "gt-size: 条件表が size_human_lines を持たず、$over 行を超えた $nbig 件を含む当てたあとの記録のどれも、行数の線を理由に持たない"
+    else
+      ok "gt-size: 条件表の size_human_lines $lim を超えた $nbig 件は、どれも行数の線を理由に持つ"
+    fi
+  fi
+fi
+
 # gt-answer: dispatcher が閉じた問い（kanban の履歴で by が terminal:dispatcher の received）は、gate の問い（from: gate）だけ。
 # dispatcher が答えも書いた問いは、印が machine で、「決め直した」の答えが名指す gate の記録が在る。閉じた問いが無ければ note（終了コードは変えない）
 closed=0 f0=$fails

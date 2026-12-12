@@ -15,6 +15,12 @@
   - 照らす条件 7: `internal/gate/decide.go` の `Decide`。behind の記録の理由の 1 行目が名指す課題が、その課題の `stacked_on` に書いた課題（kanban の履歴）でなければ落ちる
   - 照らす条件 8: 地図の「読めない記録（JSON の object でないか、時刻 `at` が文字列でない）が当てたあとに書かれていれば落ちる」。読めない記録を黙って捨てない
   - 照らす条件 9: 地図の「当てたあとの gate の記録」。当てる前の gate の記録しか無ければ、ok にせず未確認にする
+- `gt-size` 当てたあとの gate の記録で、行数の線（`size_human_lines`）は、セルの条件表（パッケージの `gate.json` に `gate.local.json` をキーごとに重ねたもの）が持つときだけ働く。既定の条件表は持たないので、持たないセルでは、どの記録も `tier_reasons` に `size_human_lines` の理由を持たない（1,000 行を超えた PR も行数ではレベル C にならない）。`gate.local.json` に書いたセルでは、`changed_lines` が線を超えた記録がその理由を持つ（ADR-0076 決めたこと 11）。線を超えた記録（持たない表では 1,000 行を超えた記録）が無ければ ok にせず note を出す。見る道: 検証の担当だけ。
+  - 見るファイル: `internal/gate/gate.go`、`internal/gate/decide.go`、`package/gate.json`
+  - 照らす条件 1: `internal/gate/decide.go` の `Classify`。条件表が `size_human_lines` を持たないのに、`tier_reasons` に `size_human_lines` を含む記録があれば落ちる
+  - 照らす条件 2: `internal/gate/decide.go` の `Classify`。条件表が `size_human_lines` を持つとき、`changed_lines` が線を超えたのに `tier_reasons` に `size_human_lines` を含まない記録があれば落ちる
+  - 照らす条件 3: 地図の「線を超えた記録が無ければ ok にせず note を出す」。線を超えた記録が無ければ、ok を出さない
+  - 照らす条件 4: `internal/gate/gate.go` の `LoadTable`。セルの条件表を JSON で読めなければ落ちる
 - `gt-route` 判定ごとに課題が動いた（`approve` はマージかオーナーへ、`fix` は `doing`、`needs_human` は問い、`behind` はマージも問いもせず `review` のまま通知 `gate` を Chief of Staff へ届ける）。手順は behind の記録を名指す gate の問い（facts の「gate の記録 <パス>」）があれば落ちる。前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる。最後に status を変えたのが Chief of Staff の端末（差し戻し・取り消し）なら落とさない。通知は届いたあと控えから消えるので、手順は読まない。見る道: 検証の担当だけ。
   - 見るファイル: `internal/issue/merge.go`、`internal/issue/finish.go`、`internal/issue/writeback.go`、`internal/dispatcher/route.go`、`internal/contract/merge.go`、`internal/delegate/delegate.go`、`process/states/gate.yaml`、`schema/notification.schema.json`
   - 照らす条件 1: 地図の「前の PR 待ちのまま（課題の最後の gate の記録が behind で、報告の commit がその head）の課題が review でなければ落ちる」。前の PR 待ちのままの課題が review でなく、最後に status を変えたのが Chief of Staff の端末でなければ落ちる
@@ -72,6 +78,7 @@
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh gate <検証する commit>` を打つ。セルの本物の `projects/*/kanban/issues/*/library/gate/*.json` を読むだけ。
 - **記録を読む。** `gt-record` の行に、当てたあとの gate が1行ずつ（課題・PR・レベル・判定・理由の数・checks・レビュー）出る。`ok   gt-record` が見えれば動いた。
 - **行き先を読む。** `gt-route` の行に、課題ごとの判定と今の `status` が出る。`approve` で `merged` が true なら課題は `done` か片付けの途中、`fix` なら `doing`、`needs_human` なら `review` のままオーナーの問いがある。`behind` なら `review` のままで、問いは無い。食い違えば、`kanban show <id>` と `log.jsonl` を読んで報告に書く。
+- **行数の線を読む。** `gt-size` の行に、セルの条件表の `size_human_lines`（無ければ「無し」）と、当てたあとの記録のうち線（無ければ 1,000 行）を超えたものの数が出る。`ok   gt-size` が見えれば動いた。線を超えた記録が無ければ `note gt-size` で未確認になる。
 - **閉じた問いを読む。** `gt-answer` の行に、検証する間に dispatcher が閉じた問い（kanban の `log.jsonl` で `by` が `terminal:dispatcher` の `received`）が1件ずつ（問いの `from`・答えた端末・印・答え）出る。`ok   gt-answer` が見えれば動いた。閉じた問いが無ければ `note gt-answer` が出て、gt-answer は未確認になる（終了コードは変えない）。gate の記録が無い回は、`ok   gt-answer` が見えても終了コードは 3 のままなので、報告には gt-answer だけを動いたと書き、gt-record・gt-route は未確認と書く。
 - **越えた問いを読む。** `gt-past` の行に、当てたあとに担当の submit が問いを越えて `review` に入った行の、越えた問いが1件ずつ（`review` にした端末・問いの `from`・問いの head・その行のあとの gate の head）出る。`ok   gt-past` が見えれば動いた。問いの head が「無し」の行は、gate が判定できずに出した問いを越えた。越えた行が無ければ `note gt-past` が出て、gt-past は未確認になる（終了コードは変えない）。gate がオーナーへ回したあと、Chief of Staff が rebase か直しを頼み、担当が `doing` に戻って打ち直したあとで打ち直せば読める。
 - **判定できずに出した問いを閉じたかを読む。** `gt-headless` の行に、当てたあとに dispatcher が閉じた、gate が判定できずに出した問いが1件ずつ（kanban の履歴の、出た行・その前の最後の `review` の行・閉じた行の番号）出る。`ok   gt-headless` が見えれば動いた。閉じた問いが無ければ `note gt-headless` が出て、gt-headless は未確認になる（終了コードは変えない）。dispatcher がマージした課題の `andon issue finish` が閉じ直した問いも、同じ答えで並ぶ（finish を Chief of Staff が手で打った回は、答えた端末が Chief of Staff なので並ばない）。
