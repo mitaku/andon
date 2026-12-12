@@ -593,6 +593,138 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
   }
 });
 
+// files-plus against a fake exec: the parts of Herdr's files mod it carries are the current App's
+// (herdr-app 0.1.21): one shared git scan, paused while the window is in the back, and folders on
+// remote Windows machines listed with PowerShell when sh isn't there.
+async function filesPane({ on = null, noSh = false, here = { active: true }, ui = NO_UI, bare = false, platform = 'linux', wsl = false } = {}) {
+  const calls = [];
+  const ns = await load(`${HOST}/files-plus`, {
+    spaces: () => [{ id: 's1', active: true, machine: on, folder: here.cwd ?? '/r' }], panes: () => [{ pane: 'p1', cwd: here.cwd ?? '/r' }],
+    focused: () => ({ pane: 'p1' }), theme: () => THEME, settings: () => ({ font_family: 'mono', font_size: 12, wsl }),
+    window: () => ({ platform, active: here.active }), props: () => (bare ? { bare: true } : null), appHome: () => '/nowhere',
+    watchFolder: () => Object.assign(new Promise(() => {}), { cancel() {} }),
+    exec: async (cmd, a, opts = {}) => {
+      calls.push([cmd, fromMod(a), opts.on ?? null]);
+      if (cmd === 'sh') {
+        if (noSh) throw new Error('cannot start sh: program not found');
+        return { code: 0, stdout: 'd\0docs\0f\0a.txt\0', stderr: '' };
+      }
+      if (cmd === 'powershell') return { code: 0, stdout: JSON.stringify([{ name: 'docs', dir: true }, { name: 'a.txt', dir: false }]), stderr: '' };
+      if (cmd === 'git' && a[0] === 'rev-parse') return { code: 0, stdout: `${opts.cwd}\n`, stderr: '' };
+      if (cmd === 'git') return { code: 0, stdout: ' M a.txt\0', stderr: '' };
+      return { code: 1, stdout: '', stderr: `unexpected ${cmd}` };
+    },
+  }, ui);
+  const timers = [];
+  const cx = { notify() {}, timer: { every: (ms) => timers.push(ms), after() {} }, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    spawn(fn) { const task = { done: false, is_done: () => task.done }; fn(cx).finally(() => { task.done = true; }); return task; } };
+  const settle = async (...views) => {
+    for (let i = 0; i < 200 && views.some((v) => v.loading); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(views.every((v) => !v.loading), '一覧を読み終えない');
+  };
+  const start = () => { const v = new ns.default(); v.init({}, cx); return v; };
+  const open = async () => { const v = start(); await settle(v); return v; };
+  return { calls, cx, timers, start, settle, open, statuses: () => calls.filter(([c, a]) => c === 'git' && a.includes('status')) };
+}
+
+await check('files-plus: 別のマシンが Windows で sh が無ければ、フォルダの一覧をそのマシンの PowerShell で読む（App 0.1.18 の直し）', async () => {
+  const { calls, open } = await filesPane({ on: 'win1', noSh: true });
+  const v = await open();
+  assert.equal(v.error, null, `一覧が誤りになった: ${v.error}`);
+  assert.deepEqual(fromMod(v.entries.get('')).map((e) => e.name), ['docs', 'a.txt']);
+  const ps = calls.filter(([c]) => c === 'powershell');
+  assert.equal(ps.length, 1, 'PowerShell で読み直さない');
+  assert.equal(ps[0][2], 'win1', 'PowerShell をそのマシンで打たない');
+  assert.match(ps[0][1].at(-1), /\[Console\]::OutputEncoding.*'\/r'$/s);
+  // The case the fallback must not hide: sh is there, so PowerShell is never asked.
+  const linux = await filesPane({ on: 'box1' });
+  await linux.open();
+  assert.ok(!linux.calls.some(([c]) => c === 'powershell'), 'sh のあるマシンで PowerShell を打った');
+});
+
+await check('files-plus: App が Windows でも端末を WSL で動かす設定なら、手元のフォルダを sh で読む。設定が無ければ PowerShell で読む（App 0.1.19 の直し）', async () => {
+  const inWsl = await filesPane({ platform: 'windows', wsl: 'Ubuntu' });
+  const v = await inWsl.open();
+  assert.equal(v.error, null, `一覧が誤りになった: ${v.error}`);
+  assert.ok(inWsl.calls.some(([c]) => c === 'sh'), 'WSL の設定で sh を打たない');
+  assert.ok(!inWsl.calls.some(([c]) => c === 'powershell'), 'WSL の設定で PowerShell を打った');
+  const plain = await filesPane({ platform: 'windows' });
+  await plain.open();
+  assert.ok(plain.calls.some(([c, , where]) => c === 'powershell' && where === null), '設定の無い Windows で PowerShell を打たない');
+  assert.ok(!plain.calls.some(([c]) => c === 'sh'), '設定の無い Windows で sh を打った');
+});
+
+await check('files-plus: 同じ repo の git status は、パネルが2つでも1回で、急がない読み直しとウィンドウが裏にある間は打たない（App 0.1.18 の直し）', async () => {
+  const here = { active: true };
+  const { statuses, start, settle, timers, cx } = await filesPane({ here });
+  // Two panels on the same folder (the Files panel and a bare Files in a layout) start together.
+  const a = start(), b = start();
+  await settle(a, b);
+  assert.equal(statuses().length, 1, `git status を ${statuses().length} 回打った`);
+  assert.ok(statuses()[0][1].includes('--untracked-files=all'), `git status の引数: ${statuses()[0][1]}`);
+  assert.equal(fromMod(a.marks)['/r/a.txt'], 'M', '印が付かない');
+  assert.equal(fromMod(b.marks)['/r/a.txt'], 'M', '2つ目のパネルに印が付かない');
+  assert.deepEqual(timers, [500, 500], '見回りの間隔が 0.1.21 の形でない');
+  a.refreshIfDue(cx);
+  assert.equal(a.loading, false, 'まだ要らない読み直しを始めた');
+  // A refresh asked for while the window is in the back lists the folder but runs no git.
+  here.active = false;
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 1, 'ウィンドウが裏にある間に git status を打った');
+  // And the same refresh with the window in front does scan again (the check above can fail).
+  here.active = true;
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 2, 'ウィンドウが前にあっても git status を打たない');
+});
+
+await check('files-plus: ウィンドウが裏の間は、Herdr の Files と同じく、パネルを開いたときとフォルダを替えたときの 1 回だけ git status を打ち、その後の読み直しと見回りでは打たない', async () => {
+  const here = { active: false };
+  const { statuses, open, settle, cx } = await filesPane({ here });
+  const a = await open();
+  assert.equal(statuses().length, 1, `開いたときに git status を ${statuses().length} 回打った（Herdr の Files は 1 回）`);
+  // The look-around after the panel is due, and a refresh asked for: no git while in the back.
+  a.context.pollAt = 0;
+  a.refreshIfDue(cx);
+  await settle(a);
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 1, '裏にある間の見回りか読み直しで git status を打った');
+  // The window goes to the back during the 25 ms before the scan: that scan is not run.
+  here.active = true;
+  a.refresh(cx);
+  here.active = false;
+  await settle(a);
+  assert.equal(statuses().length, 1, '走査の前に裏になったのに git status を打った');
+  // Moving to another folder in the back: one scan for the new folder, then none.
+  here.cwd = '/s';
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 2, '裏でフォルダを替えたときに 1 回打たない');
+  assert.equal(a.root, '/s', '替えたフォルダを読んでいない');
+  assert.equal(fromMod(a.marks)['/s/a.txt'], 'M', '替えたフォルダに印が付かない');
+  a.refresh(cx);
+  await settle(a);
+  assert.equal(statuses().length, 2, 'フォルダを替えたあと、裏の読み直しで git status を打った');
+});
+
+await check('files-plus: props の bare で、枠と角の丸みを外し、見出しを低くする（App 0.1.19 の埋め込み）。プレビューのボタンは残る', async () => {
+  const draw = async (bare) => {
+    const p = await filesPane({ ui: recordingUi(), bare });
+    const v = await p.open();
+    v.file = 'docs/a.md'; v.markdown = { path: 'docs/a.md', text: '', room: 300, blocks: [] }; v.html = null;
+    return v.render(p.cx);
+  };
+  const framed = await draw(false), bare = await draw(true);
+  assert.deepEqual(args(framed, 'rounded'), [[10]], 'ふだんの形に角の丸みが無い');
+  assert.deepEqual(args(bare, 'rounded'), [], 'bare で角を丸めた');
+  assert.deepEqual(args(bare, 'border_1'), [], 'bare で枠を描いた');
+  assert.deepEqual(args(bare.kids[0], 'h'), [[32]]);
+  assert.deepEqual(args(framed.kids[0], 'h'), [[42]]);
+  for (const root of [framed, bare]) assert.ok(byId(root, 'files-md-mode'), 'Markdown の Source / Preview のボタンが無い');
+});
+
 // The waiting mod against a fake exec: what `andon waiting list --json` printed, drawn (ADR-0042 acceptance 10).
 const textOf = (root) => walk(root).flatMap((n) => args(n, 'child').map((a) => a[0])).filter((c) => typeof c === 'string');
 const SAMPLE_WAITING = {

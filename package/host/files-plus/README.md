@@ -1,6 +1,6 @@
 # files-plus
 
-Herdr's Files panel, plus pictures and diagrams. Click a `png`, `jpg`, `gif`, `webp`, `bmp` or `svg` file and the panel shows the image instead of "Binary file · no text preview"; click a Mermaid file (`.mmd`, `.mermaid`) and it shows the diagram; click a Markdown file (`.md`, `.markdown`) and it shows it rendered, with its Mermaid blocks drawn and its image lines shown; click an HTML file (`.html`, `.htm`) and it shows the page as text, with **Open in browser** for the page as made. All of it works on this computer and on other machines. Everything else (the tree, git marks, text previews) is Herdr's shipped `files` mod as it was.
+Herdr's Files panel, plus pictures and diagrams. Click a `png`, `jpg`, `gif`, `webp`, `bmp` or `svg` file and the panel shows the image instead of "Binary file · no text preview"; click a Mermaid file (`.mmd`, `.mermaid`) and it shows the diagram; click a Markdown file (`.md`, `.markdown`) and it shows it rendered, with its Mermaid blocks drawn and its image lines shown; click an HTML file (`.html`, `.htm`) and it shows the page as text, with **Open in browser** for the page as made. All of it works on this computer and on other machines. Everything else (the tree, git marks, text previews) is Herdr's shipped `files` mod as in herdr-app 0.1.21.
 
 ## Place it
 
@@ -41,7 +41,7 @@ Meant for documents written for people (a page an agent made to put a decision i
 
 ## What it runs
 
-Herdr's own calls are unchanged (`exec` of PowerShell or `sh` to list folders, `git rev-parse` / `git status`, `readTextFile`, `watchFolder`). files-plus adds, only when an image is clicked:
+Herdr's own calls are as in herdr-app 0.1.21 (`exec` of `sh` to list folders, or PowerShell on this computer with Windows and on another machine without `sh`; `git rev-parse` / `git status`, one scan per repository shared by the panels and none while the window isn't focused, except one when the panel opens or moves to another folder; `readTextFile`, `watchFolder`). files-plus adds, only when an image is clicked:
 
 | Call | Where |
 |---|---|
@@ -59,10 +59,10 @@ No network, no credentials, nothing written on other machines.
 
 ## Origin
 
-Copied from herdr-flightdeck (a private repository that Andon came out of) `herdr-app/mods/files-plus` at commit `afc57ac5ec85d3123cbf5c067a9cd4ee3cf5b268`. Changed for Andon: the PowerShell quoting above, refusing symbolic links before its own reads, the layout's name. The preview picture was not copied.
+Copied from herdr-flightdeck (a private repository that Andon came out of) `herdr-app/mods/files-plus` at commit `afc57ac5ec85d3123cbf5c067a9cd4ee3cf5b268`. Changed for Andon: the PowerShell quoting above, refusing symbolic links before its own reads, the layout's name. The preview picture was not copied. Later, Herdr's part was brought up to herdr-app 0.1.21 (what came in is in `RECIPE.md`).
 
 ## Licence
 
-`main.js` is a changed copy of Herdr's shipped `files` mod (herdr-app 0.1.10, `defaults/mods/files` in [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app)) by the herdr-app authors, under the Apache License 2.0: see [LICENSE](LICENSE). The icons are Herdr's, unchanged. The changes are marked at the top of `main.js`: the previews (made in herdr-flightdeck (a private repository that Andon came out of)), and Andon's quoting of PowerShell arguments, which also covers Herdr's own folder listing.
+`main.js` is a changed copy of Herdr's shipped `files` mod (herdr-app 0.1.21, `defaults/mods/files` in [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app)) by the herdr-app authors, under the Apache License 2.0: see [LICENSE](LICENSE). The icons are Herdr's, unchanged. The changes are marked at the top of `main.js`: the previews (made in herdr-flightdeck (a private repository that Andon came out of)), and Andon's quoting of PowerShell arguments in files-plus's own programs.
 
 `pele/pele.js` is [Pele](https://github.com/obsidianmd/pele) 1.13.0 by kepano, MIT (`pele/LICENSE`), exactly as published on npm: `dist/pele.js` from `pele-1.13.0.tgz` (npm integrity `sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw==`; the file's SHA-256 is `37bea5005aa6d2dde929032ced5d2958cf642667cbc1fe675f9dfacf4ba15a51`). It uses no network, no `eval`, and the DOM only when one exists (it doesn't here). `pele/pele.d.ts` is ours: the part of its API the mod uses.

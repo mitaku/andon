@@ -4,7 +4,7 @@ Herdr's Files panel with picture and diagram previews: browse the focused pane's
 
 ## What you see
 
-Herdr's Files panel as shipped: a 42px header (back arrow, "Files", the file's path), the folder tree, git marks. A picked image shows centered under the header, at most the panel's width, scrolling if tall. While it loads: "Loading file…"; on failure the reason in `dim` (for example "Too large to copy (6.2 MiB)").
+Herdr's Files panel as shipped: a 42px header (back arrow, "Files", the file's path), the folder tree, git marks. With the block's prop `bare: true` (a Files embedded in a layout), no frame or rounded corners and a 32px header, as Herdr's Files does. A picked image shows centered under the header, at most the panel's width, scrolling if tall. While it loads: "Loading file…"; on failure the reason in `dim` (for example "Too large to copy (6.2 MiB)").
 
 ## How it behaves
 
@@ -17,7 +17,9 @@ Herdr's Files panel as shipped: a 42px header (back arrow, "Files", the file's p
 
 ## Built from
 
-- A copy of Herdr's `files` mod (Apache-2.0, LICENSE beside it), with asset paths moved to `mods/files-plus/`.
+- A copy of Herdr's `files` mod as shipped in herdr-app 0.1.21 (Apache-2.0, LICENSE beside it), with asset paths moved to `mods/files-plus/`. The icons and `mod.json` are unchanged since 0.1.10.
+- Taken from 0.1.21 into the copy, as shipped: one git scan per repository shared by every Files copy in the window (`globalThis[Symbol.for("herdr.repoStatus.v2")]`), scans spaced out when they are slow (at least 10 s apart, up to 60 s after a slow one), no scan started while the window isn't focused except the one when the panel opens or moves to another folder, the folder watch marking the folder dirty instead of refreshing at once, and a 500 ms check (`refreshIfDue`) in place of the 10 s refresh; git marks for untracked files inside untracked folders (`--untracked-files=all`); folders on another machine listed with PowerShell there when it has no `sh` (remote Windows); local listing with `sh` when the app runs its terminals in WSL (`settings().wsl`); PowerShell's output read as UTF-8 and links to folders shown as folders; paths joined with `under()` (a root of `/`); the file preview in the terminal font (`Editor.font_family` / `text_size`); the `bare` prop.
+- Kept from files-plus over the copy: the previews (pictures, Mermaid, Markdown, HTML and its Open in browser), their header buttons, the cache and its pruning at start, the refusal of symbolic links in files-plus's own reads, and the quoting of PowerShell arguments in files-plus's own programs (`psQuote`). Herdr's folder listing now does the same quoting itself, so the copy keeps Herdr's line.
 - Size and time: `Get-Item` through PowerShell here on Windows, `stat -c "%s %Y"` elsewhere (with `{on}` for another machine).
 - Bytes: `Copy-Item` here on Windows; from another machine `base64 -w0`, written as text with `fs.writeFile`, decoded here (`[Convert]::FromBase64String` + `WriteAllBytes` on Windows, `base64 -d` elsewhere).
 
@@ -34,9 +36,13 @@ Herdr's Files panel as shipped: a 42px header (back arrow, "Files", the file's p
 - `image()` takes a path relative to the app home, not an absolute path.
 - `exec` output is capped at 8 MiB, so base64 allows about 6 MiB; the limit is 5 MiB.
 - Keep the block id `files` in layouts: the tab bar's Files button opens the panel by that id.
+- The copy needs herdr-app 0.1.19 or newer, the oldest app whose mod API has everything the 0.1.21 code calls (the `bare` embedding came in 0.1.19). On an older app the panel doesn't load.
+- files-plus's own reads still run `sh`, `stat` and `base64` on another machine and PowerShell only here on Windows: a picture or diagram on a remote Windows machine, or with the terminals in WSL, shows the program's error instead. Herdr's listing and text preview work there.
+- To take a newer Herdr Files: diff `defaults/mods/files/main.js` between the tag in "Built from" and the new tag in herdrdev/herdr-app, carry the diff into the copy, and check that `diff <new main.js> main.js` shows only the previews' lines.
 
 ## Done when
 
 - `herdr-app check` passes.
+- `node --experimental-vm-modules tests/host/screen.mjs` passes (the copy's shared scan, remote Windows listing and `bare`).
 - Clicking a png in a local folder shows it; clicking one in a folder on another machine shows it.
 - A picture over 5 MiB shows "Too large to copy".
