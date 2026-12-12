@@ -373,8 +373,9 @@ mkdir -p "kanban/issues/$r7/library"
 jq -n --arg c "$(git -C "$tmp/wt" rev-parse HEAD)" '{commit: $c, findings: [{severity: "major", file: "f", line: 1}]}' > "kanban/issues/$r7/library/findings.json"
 as t9 kanban start "$r7" >/dev/null; as t9 kanban review "$r7" >/dev/null
 # 変種ごとに、前の回のレビューが見た commit（今の HEAD）の木で落ちる記録を撮ってから直す（worker skill §4 の 4）
-"$andon" issue record "$id7" --expect fail -- false >/dev/null 2>&1 || die 'record: 前の回の木で変種の記録を撮れない'
-"$andon" issue record "$id7" --expect fail -- false >/dev/null 2>&1 || die 'record: 前の回の木で2つ目の変種の記録を撮れない'
+# （変種は別の入力なので、記録ごとに command を変える。同じ command の記録は1つしか数えない）
+"$andon" issue record "$id7" --expect fail -- false variant-a >/dev/null 2>&1 || die 'record: 前の回の木で変種の記録を撮れない'
+"$andon" issue record "$id7" --expect fail -- false variant-b >/dev/null 2>&1 || die 'record: 前の回の木で2つ目の変種の記録を撮れない'
 c7=$(commit seven)
 echo "$c7" > "$tmp/prhead"
 "$andon" issue report "$id7" <<<"$rq" >/dev/null

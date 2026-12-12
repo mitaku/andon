@@ -268,7 +268,7 @@ git -C "$tmp/wt" switch -q --detach && git -C "$tmp/wt" commit -q --allow-empty 
 seen=$(git -C "$tmp/wt" rev-parse HEAD)
 vruns=
 for v in 1 2; do
-  "$andon" issue record "$id" --expect fail -- false >"$tmp/vrec.out" 2>&1 || fail "rr-variants: 直す前の木で変種 $v の記録を撮れない"
+  "$andon" issue record "$id" --expect fail -- false "variant-$v" >"$tmp/vrec.out" 2>&1 || fail "rr-variants: 直す前の木で変種 $v の記録を撮れない"
   vruns+="${vruns:+・}$(grep -o 'runs/[0-9]*\.json' "$tmp/vrec.out" | sed 's/[^0-9]//g')"
 done
 git -C "$tmp/wt" switch -q - || fail "rr-variants: 元の branch へ戻れない"

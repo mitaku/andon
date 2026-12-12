@@ -354,16 +354,22 @@ var variantRunRe = regexp.MustCompile(`記録[ \t]*([0-9０-９]+(?:[ \t]*[・�
 
 var runNumRe = regexp.MustCompile(`[0-9０-９]+`)
 
+// buildFailedRe は、go test がビルドかセットアップに失敗して落ちたときの行（「FAIL	<package> [build failed]」）。
+var buildFailedRe = regexp.MustCompile(`(?m)^FAIL\t\S+ \[(?:build|setup) failed\]`)
+
 // variantRuns は、変種の行が指す記録のうち、変種が前の回のレビューの見た木で同じ誤りになったことを示すものを数える。
 // 数えるのは、fail を期待して 0 以外で終わり、前の回のレビューが見た commit（findings.json の commit）で撮り、前の回のレビュアーの
-// 課題ができたあと（created より後）に始めた記録だけ。同じ番号は1度だけ数える。数えない記録は理由を problems に返す。
+// 課題ができたあと（created より後）に始め、出力が残り、ビルドの失敗で落ちていない記録だけ。同じ番号と、前の記録と同じ command の
+// 記録は1度だけ数える（変種は別の入力なので command も違う）。数えない記録は理由を problems に返す。
 // 直した担当が直しの形に寄せて選んだ変種は、前の回の木では誤りにならない（直す前から通る）か、直したあとの木でしか撮れないので数えない。
+// 前の回のレビュアーの課題の created が読めなければ、時刻を確かめられないので1件も数えない（読めないものを制約なしと取り違えない）。
 func (c *ctx) variantRuns(runs []string, last *lastReview) (good int, problems []string) {
-	seen := map[int]bool{}
-	var since time.Time
-	if t, err := time.Parse(time.RFC3339, last.created); err == nil {
-		since = t
+	since, err := time.Parse(time.RFC3339, last.created)
+	if err != nil {
+		return 0, []string{fmt.Sprintf("%s の created（「%s」）が読めないので、記録がそのあとに撮られたかを確かめられない", last.id, last.created)}
 	}
+	seen := map[int]bool{}
+	commands := map[string]int{}
 	for _, s := range runs {
 		n, ok := fullCount(s)
 		if !ok || n < 1 {
@@ -395,13 +401,25 @@ func (c *ctx) variantRuns(runs []string, last *lastReview) (good int, problems [
 			problems = append(problems, fmt.Sprintf("記録 %d は commit %.12s で撮った（%s が見た commit %.12s でない）", n, r.Commit, last.id, last.findings.Commit))
 			continue
 		}
-		if !since.IsZero() {
-			at, err := time.Parse(time.RFC3339, r.StartedAt)
-			if err != nil || at.Before(since) {
-				problems = append(problems, fmt.Sprintf("記録 %d は %s を頼む前に撮った（started_at %s）", n, last.id, r.StartedAt))
-				continue
-			}
+		if at, err := time.Parse(time.RFC3339, r.StartedAt); err != nil || at.Before(since) {
+			problems = append(problems, fmt.Sprintf("記録 %d は %s を頼む前に撮った（started_at %s）", n, last.id, r.StartedAt))
+			continue
 		}
+		out, err := os.ReadFile(filepath.Join(c.l.Library(c.id), r.Output))
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("記録 %d の出力 %s が無い", n, r.Output))
+			continue
+		}
+		if buildFailedRe.Match(out) {
+			problems = append(problems, fmt.Sprintf("記録 %d はビルドの失敗で落ちた（指摘と同じ誤りで落ちていない）", n))
+			continue
+		}
+		key := strings.Join(r.Command, "\x00")
+		if m, ok := commands[key]; ok {
+			problems = append(problems, fmt.Sprintf("記録 %d は記録 %d と同じ command（変種ごとに別の入力の検査を撮る）", n, m))
+			continue
+		}
+		commands[key] = n
 		good++
 	}
 	return good, problems
@@ -775,8 +793,11 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 			// critical・major になっていた
 			if good, problems := c.variantRuns(runs, last); good < variants {
 				why := "行が記録を指していない"
-				if len(problems) > 0 {
+				switch {
+				case len(problems) > 0:
 					why = strings.Join(problems, "・")
+				case len(runs) > 0:
+					why = "数えた記録が当てた変種に足りない"
 				}
 				return fail("報告の「変種:」の行の当てた変種（%d 件）のうち、%s が見た commit %.12s の木で落ちた記録は %d 件（%s）。変種ごとに、直す前のその木で検査を andon issue record %s --expect fail -- <command> で撮り、行に「記録 <番号>」で書いてから打ち直す（worker skill §4 の 4）", variants, last.id, last.findings.Commit, good, why, c.id)
 			}
