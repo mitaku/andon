@@ -146,6 +146,18 @@ for p in '^a.b$' '^[^/\s]+$' '^\d+$' '^\w+$' '^\bx$' '^(?!/)x$' '^(?=x)x$' '^(?<
 done
 flush
 
+# lint の失敗の文は代わりの書き方を名指す（知らないキーワード・ASCII の外の字・pattern）
+jq -n '{"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://andon.example.com/schema/x/1",
+        "description": "x §1", "type": "object", "properties": {
+          "a": {"description": "a", "type": "integer", "maximum": 3},
+          "b": {"description": "b", "type": "array", "uniqueItems": true},
+          "c": {"description": "c", "type": "string", "pattern": "^\\s$"}}}' >"$tmp/instead.schema.json"
+instead=$(python3 "$check_py" lint "$tmp/instead.schema.json" || true)
+for want in 'maximum（上限は schema に書かず、command で確かめる）' 'uniqueItems（重なりは schema に書かず、Go の Parse で見る）' \
+            '節は section 1.3、省略は ... と ASCII で書く' '明示した ASCII の文字クラス'; do
+  if grep -qF -- "$want" <<<"$instead"; then ok "lint の文が代わりを名指す: $want"; else ng "lint の文が代わりを名指さない: $want（出力: $instead）"; fi
+done
+
 # 2. contract.md の例
 python3 "$check_py" examples docs/contract.md >"$tmp/examples.tsv"
 declare -A first=()   # schema 名 → 最初の例のファイル（3 の元）
