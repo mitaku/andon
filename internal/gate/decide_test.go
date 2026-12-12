@@ -346,7 +346,7 @@ func TestDecideDelegationLast(t *testing.T) {
 	}
 }
 
-// TestScreen は ADR-0018 受け入れ条件 3（ADR-0018 決めたこと 2）:screen_paths に当たる差分は PR に GitHub の添付が要る。
+// TestScreen は ADR-0018 受け入れ条件 3（ADR-0018 決めたこと 2）: screen_paths に当たる差分は PR に GitHub の添付が要る。
 func TestScreen(t *testing.T) {
 	if got := pkgTable(t).ScreenFiles(RepoTable{}, []File{{Path: "web/a.css"}}); len(got) != 0 {
 		t.Errorf("既定の条件表（screen_paths 無し）で当たった: %v", got)

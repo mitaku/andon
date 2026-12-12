@@ -25,7 +25,7 @@
 | 13 | 図と生成した Markdown でも役の呼び方は用語集の語で書き、定義の名を用語集に足す | `package/skills/glossary/SKILL.md` | 文 | 生きている |
 | 14 | 外のお知らせの課題は 1 課題のまま、依頼書を書き直して `after` を替える | この ADR | — | 役目を終えた |
 | 15 | 定義に無い移り方を断るのは `andon issue …` で、`kanban` は汎用の kanban の CLI のまま触らない | `process/states/issue.yaml`・`internal/issue/transition.go` | 検査 | 生きている |
-| 16 | 定義の書き方を決める（手順を `steps[]` に Step と Input／Output で書く） | `schema/process/workstream.schema.json` | 検査 | 生きている（境界タイマーの点線の矢印は、render がまだ描かない） |
+| 16 | 定義の書き方を決める（手順を `steps[]` に Step と Input／Output で書く） | `schema/process/workstream.schema.json` | 検査 | まだ実装していない（一部。残りは、境界タイマーの点線の矢印を render が描くこと） |
 | 17 | 課題の状態ごとの時間を `andon measure` の行に足す | `internal/measure/measure.go` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

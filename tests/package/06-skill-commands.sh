@@ -70,7 +70,7 @@ grep -q 'commit --only -m "wiki: <要点>" -- wiki' <<<"$cos11" || miss="$miss c
 grep -q '書く前に秘密.*`<伏せた: 種類>`' <<<"$cos11" || miss="$miss raw/ に書く前に秘密を伏せる"
 grep -qE '1ファイル1件|`log.md` は作らない' <<<"$cos11" && miss="$miss 前の形の行が残る"
 [ -z "$miss" ] && pass "Chief of Staff の skill の wiki の節が LLM Wiki の形（層・ingest・query・lint・元資料・移行。ADR-0016）" || fail "chief-of-staff の wiki の節:$miss"
-# ADR-0020 受け入れ条件 6（ADR-0020 決めたこと 5・9）: 規約9は memory を受け皿とし、トリアージが wiki 行きの memory を raw/memory/ に写し、wiki の raw/ は4種（ADR-0061 が 5 種目に申告の写しを足した）
+# ADR-0020 受け入れ条件 6（ADR-0020 決めたこと 5・9。元資料は書いたら変えない: ADR-0016 決めたこと 2）:規約9は memory を受け皿とし、トリアージが wiki 行きの memory を raw/memory/ に写し、wiki の raw/ は4種（ADR-0061 が 5 種目に申告の写しを足した）
 grep -q '^| 9\. 記憶の規律 | 11 | `wiki.md` |$' "$cos" && grep -q '^11\. \*\*学びは層で分けて残す\*\*。.*memory は蒸留までの受け皿' "$cos" \
   && grep -q '^記憶の規律（規約9）: memory（auto memory。`/workspace/memory/`）は蒸留までの受け皿。残すものはトリアージを通して wiki と repo へ' "$pb/wiki.md" \
   && ! grep -q 'ハーネス内蔵のメモリは使わない' <<<"$cosall" \
