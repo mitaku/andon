@@ -25,13 +25,6 @@
 - `rr-ready` 揃った報告の `submit` で課題が `review` に入り、kanban の履歴に担当の端末の行が残る。見る道: 検証の担当だけ。
 
 - `rr-checks` `andon issue checks <id>` は、`report.json` の `pr` の PR の checks が全部終わるまで返らず、結果を 1 行と終了コードで返す。checks が 1 つ落ちたら、ほかの終わりを待たずに終了コード 1 と落ちた checks の名前で返す。閉じた PR は待たずに終了コード 5 で返す。PR を出した直後で checks がまだ出ない間は返らず、出て終わってから通ったと終了コード 0 で返す。PR の head が遅れて追いついたときは、追いついてから出揃いを待つ。checks の無い repo は、待っても 1 つも出なければ終了コード 3 で返し、gate の印 `andon/gate` は checks に数えない。結論の決まらない checks（`action_required` など）は通ったと言わずに終了コード 1 で返す。PR の head が worktree の HEAD に追いつかない・PR の state が読めない・gh が続けて読めない・`report.json` に `pr` が無い、は理由と終了コード 5 で返す。上限（`--timeout` の分）を過ぎても終わらなければ、終わっていない checks を名指して終了コード 4 で返し、上限が出揃いの待ちより短ければ待ちを上限で切る。`--timeout` の形が違えば使い方を出して終了コード 2 で返す。見る道: 検証の担当だけ。
-  - 見るファイル: `internal/issue/checks.go`、`internal/issue/leaves.go`、`internal/cli/leaves.go`、`package/skills/worker/`
-  - 照らす条件 1: `internal/issue/checks.go` の `judge`。落ちた checks があれば、待ち始めからの時間に依らずすぐ終了コード 1 で返す
-  - 照らす条件 2: `internal/issue/checks.go` の `judge`。PR が開いていなければ終了コード 5 で返す
-  - 照らす条件 3: `internal/issue/checks.go` の `judge` と `run`。PR の head が HEAD に追いついてから `checksAppear` の間は、通ったと checks が無いを言わない
-  - 照らす条件 4: `internal/issue/checks.go` の `judge`。checks を gate と同じ `gate.SummarizeChecks` で数え、`andon/gate` の印を数えない
-  - 照らす条件 5: `internal/issue/checks.go` の `run`。続けて読めないのが `checksTries` 回に届くまでは読み直す
-  - 照らす条件 6: `internal/issue/checks.go` の `newChecksWait`。出揃いの待ちを上限で切る
 ## 辿り着き方（利用者から）
 
 - 担当が自分の worktree で `andon issue record <id> -- <command>` を打つ。
