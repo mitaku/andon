@@ -253,16 +253,28 @@ grep -q '検証の道' <<<'検証の地図を持つ repo の1回目は、「検�
 [ "$hrc" = 0 ] && grep -q '反論の段の行' "$tmp/step.out" && ! grep -q '検証の道' "$tmp/step.out" \
   && ok "rr-request-help: help が、検証の道の行を求めると言わない" \
   || fail "rr-request-help: help が読めないか、検証の道の行を求めると言う"
-[ "$hrc" = 0 ] && grep -qxF '前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件」の行を求める。' "$tmp/step.out" \
-  && ok "rr-request-help: help が、critical・major が返った頼み直しは変種の行を求めると言う" \
-  || fail "rr-request-help: help が、頼み直しの変種の行を言わない"
+[ "$hrc" = 0 ] && grep -qxF '前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件（記録 R）」の行を求める。' "$tmp/step.out" \
+  && grep -qxF '当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（andon issue record --expect fail。そのレビュアーの課題ができたあとに撮ったもの）を「記録 R」で指し、同じ command を今の HEAD の変更の無い木で通した記録も撮っておく。' "$tmp/step.out" \
+  && ok "rr-request-help: help が、critical・major が返った頼み直しは変種の行と、前の回のレビューが見た木で落ちた変種ごとの記録を求めると言う" \
+  || fail "rr-request-help: help が、頼み直しの変種の行か変種ごとの記録を言わない"
 
 # rr-variants: 前の回のレビューに Must fix 以上の major が返ったあとの頼み直しは、報告の ## Report に前の回のレビューの課題を名指す
 # 「変種:」の行（直した数以上の変種）が無ければ書かずに断り、行があれば頼む。前の回のレビューは、Chief of Staff の端末が足して
-# 返したレビュアーの課題（1 回目）が、HEAD より前の commit（偽の sha）に major を1件返した形で写す
+# 返したレビュアーの課題（1 回目）が、HEAD と別の commit（直す前の木）に major を1件返した形で写す。
+# 直す前の木は、worktree を HEAD から切り離し、ファイル f を seen に書き換えた commit で、担当はその木で変種ごとに落ちる記録を撮ってから
+# 直す（worker skill §4 の 4）。変種の検査は、直す前の木で落ち、HEAD（f が one）で通る grep にする。撮り終えたら元の branch（HEAD）へ戻る
 rid=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（1 回目）" --parent "$id" --profile codex-review --round 1)
+git -C "$tmp/wt" switch -q --detach && echo seen >"$tmp/wt/f" && git -C "$tmp/wt" commit -qam seen || fail "rr-variants: 直す前の木の commit を作れない"
+seen=$(git -C "$tmp/wt" rev-parse HEAD)
+vruns=
+for v in -qx -q; do
+  "$andon" issue record "$id" --expect fail -- grep "$v" one f >"$tmp/vrec.out" 2>&1 || fail "rr-variants: 直す前の木で変種 grep $v の記録を撮れない"
+  vruns+="${vruns:+・}$(grep -o 'runs/[0-9]*\.json' "$tmp/vrec.out" | sed 's/[^0-9]//g')"
+done
+git -C "$tmp/wt" switch -q - || fail "rr-variants: 元の branch へ戻れない"
+[ "$(git -C "$tmp/wt" rev-parse HEAD)" = "$head" ] || fail "rr-variants: 戻った worktree の HEAD が PR の head でない"
 mkdir -p "$tmp/project/kanban/issues/$rid/library"
-echo '{"commit": "0000000000000000000000000000000000000001", "findings": [{"severity": "major", "file": "internal/issue/issue.go", "line": 1}]}' \
+echo "{\"commit\": \"$seen\", \"findings\": [{\"severity\": \"major\", \"file\": \"internal/issue/issue.go\", \"line\": 1}]}" \
   >"$tmp/project/kanban/issues/$rid/library/findings.json"
 HC_TERMINAL_ID=tr "$kanban" start "$rid" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid" >/dev/null
 cp "$lib/report.json" "$tmp/rep.variant"
@@ -293,7 +305,33 @@ step "rr-variants: Must fix が critical で前の回が major だけのとき�
 HC_TERMINAL_ID=tc "$kanban" set "$id" must_fix=major >/dev/null
 # 断るだけの andon でも ok にならないよう、前の回のレビューの課題を名指す行があれば頼めることも見る。報告に「当て直し:」の行は置かない
 # （command は当て直しの行を見ない。worker skill §4 の 4 の残し方）
-step "rr-variants: 前の回のレビューの課題を名指す変種の行を置いた報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。' \
+# 直しの形に寄せた変種を検査の名前だけで並べ、記録を指さない行は、行の数が足りていても書かずに断る
+# （Must fix が critical の頼み直しが report.json を書いたので、断る道が書かないことは、ここで控え直した写しと比べる）
+cp "$lib/report.json" "$tmp/rep.variant"
+step "rr-variants: 変種の行が記録を指さない報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。' \
+  && fail "rr-variants: 変種の行が記録を指さないのに頼み直しが通った" \
+  || { grep -qF "当てた変種（2 件）のうち、$rid が見た commit ${seen:0:12} の木で落ちた記録は 0 件（行が記録を指していない）" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
+    && ok "rr-variants: 変種の行が前の回の木で落ちた記録を指さなければ、review-request は書かずに断る" \
+    || fail "rr-variants: review-request の断る理由が「前の回の木で落ちた記録が 0 件」でないか、report.json を書いた"; }
+# 直したあとの木（HEAD）で撮った記録を指す行も断る（直しを戻した木で落ちることを見ただけの変種は、前の回の木に当てていない）
+"$andon" issue record "$id" --expect fail -- false >"$tmp/vrec.out" 2>&1 || fail "rr-variants: HEAD で記録を撮れない"
+hrun=$(grep -o 'runs/[0-9]*\.json' "$tmp/vrec.out" | sed 's/[^0-9]//g')
+step "rr-variants: 直したあとの木で撮った記録を指す報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 1 件（記録 '"$hrun"$'）。' \
+  && fail "rr-variants: 直したあとの木の記録を指す頼み直しが通った" \
+  || { grep -qF "記録 $hrun は commit ${head:0:12} で撮った（$rid が見た commit ${seen:0:12} でない）" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
+    && ok "rr-variants: 直したあとの木で撮った記録は数えず、review-request は書かずに断る" \
+    || fail "rr-variants: review-request の断る理由が「前の回が見た commit でない」でないか、report.json を書いた"; }
+# 前の回の木で落ちた記録だけでは足りない。同じ command を HEAD の変更の無い木で通した記録が無ければ断る（false のように直しても
+# 通らない記録を、変種の証拠に数えない）
+step "rr-variants: 前の回の木で落ちた記録だけを指し、HEAD で通した記録の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（記録 '"$vruns"$'）。' \
+  && fail "rr-variants: HEAD で通した記録が無いのに頼み直しが通った" \
+  || { grep -qF "と同じ command を今の HEAD ${head:0:12} の木（commit していない変更なし）で通した記録が無い" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
+    && ok "rr-variants: 前の回の木で落ちた記録と同じ command を HEAD で通した記録が無ければ、review-request は書かずに断る" \
+    || fail "rr-variants: review-request の断る理由が「HEAD で通した記録が無い」でないか、report.json を書いた"; }
+for v in -qx -q; do
+  "$andon" issue record "$id" -- grep "$v" one f >"$tmp/vrec.out" 2>&1 || fail "rr-variants: HEAD で変種 grep $v の検査が通らない"
+done
+step "rr-variants: 前の回のレビューの課題を名指し、前の回の木で落ちた記録を指す変種の行を置いた報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（記録 '"$vruns"$'。TestA・TestB）、うち落ちて直した 0 件。' \
   && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
   && ok "rr-variants: 前の回のレビューの課題を名指す変種の行があれば、頼み直せる（review_request の回は 2）" \
   || fail "rr-variants: 変種の行がある報告なのに、review-request が断ったか、review_request の回が 2 でない"

@@ -122,6 +122,21 @@ func (f *fixture) ghCalls() int {
 	return strings.Count(string(b), "\n")
 }
 
+// run は課題 T-0001 の記録 runs/<n>.json と出力を置く（andon issue record が書く形）。commit は記録を撮った木の commit。
+func (f *fixture) run(n int, expect string, code int, commit, started string) {
+	f.t.Helper()
+	f.runOf(n, n, expect, code, commit, started, true)
+}
+
+// runOf は記録 n を、記録 of と同じ command（TestVariant<of> の検査）で置く。今の HEAD で通した記録（dirty は false）を置くのに使う。
+func (f *fixture) runOf(n, of int, expect string, code int, commit, started string, dirty bool) {
+	f.t.Helper()
+	f.write(fmt.Sprintf("kanban/issues/T-0001/library/runs/%d.json", n), js(map[string]any{"id": n, "command": []string{"go", "test", "-run", fmt.Sprintf("TestVariant%d", of), "./..."},
+		"expect": expect, "exit_code": code, "commit": commit, "dirty": dirty, "started_at": started, "finished_at": started,
+		"output": fmt.Sprintf("runs/%d.log", n), "output_bytes": 0, "truncated": false}))
+	f.write(fmt.Sprintf("kanban/issues/T-0001/library/runs/%d.log", n), "")
+}
+
 func (f *fixture) write(rel, s string) {
 	p := filepath.Join(f.root, rel)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -455,6 +470,14 @@ func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
 			f.write("list.json", js([]any{f.task}))
 			f.write("kanban/log.jsonl", "")
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			// 変種の記録: 1・2 は r2 が見た commit、3 は r1 が見た commit で、どちらも直す前の木で落ちた
+			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)
@@ -536,6 +559,14 @@ func TestReviewRequestMapNeedsNoPaths(t *testing.T) {
 			f.write("list.json", js([]any{f.task}))
 			f.write("kanban/log.jsonl", "")
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			// 変種の記録: 1・2 は r2 が見た commit、3 は r1 が見た commit で、どちらも直す前の木で落ちた
+			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)
@@ -617,7 +648,7 @@ func TestVariantLine(t *testing.T) {
 		// 収まらない行と足りる行が並べば、足りる行を読む
 		{"## Report\n変種: T-0001-r1 の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件。\n", true, true},
 	} {
-		found, enough, _, _, _ := variantLine(c.md, "T-0001-r1")
+		found, enough, _, _, _, _ := variantLine(c.md, "T-0001-r1")
 		if found != c.found || enough != c.enough {
 			t.Errorf("variantLine(%q) = %v, %v, want %v, %v", c.md, found, enough, c.found, c.enough)
 		}
@@ -629,7 +660,7 @@ func TestVariantLine(t *testing.T) {
 // 前の回に critical・major が無い頼み直しには行を求めない。
 func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 	major := `{"severity": "major", "file": "internal/a.go", "line": 3}`
-	const ok = "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。\n"
+	const ok = "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 1・2。TestA・TestB）、うち落ちて直した 0 件。\n"
 	for _, c := range []struct {
 		name, mustFix, findings, stdin, prev, want string
 	}{
@@ -641,8 +672,9 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 		// 桁あふれで直した 1 件と読まれて通っていた入力（2^64+1）。int に収まらない数は読まずに断る
 		{"前の回に major・直した数が int に収まらない", "major", major, "## Report\n変種: T-0001-r2 の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。\n", "", "報告の「変種:」の行の件数 18446744073709551617 は多すぎる（数として読めない）"},
 		{"前の回に major・変種の数が int に収まらない", "major", major, "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 18446744073709551617 件。\n", "", "報告の「変種:」の行の件数 18446744073709551617 は多すぎる（数として読めない）"},
-		// 前の回の指摘の数に上限は無いので、201 件を直して変種を 201 件当てた報告は頼める（足した分岐の上限 200 をかけない）
-		{"前の回に major・直した数が 201 件", "major", major, "## Report\n変種: T-0001-r2 の指摘のうち直した 201 件。当てた変種 201 件。\n", "", ""},
+		// 前の回の指摘の数に上限は無いので、201 件を直して変種を 201 件当てた行は件数では断らない（足した分岐の上限 200 をかけない）。
+		// 記録の数で断り、理由が当てた変種を 201 件と読んだことを示す
+		{"前の回に major・直した数が 201 件", "major", major, "## Report\n変種: T-0001-r2 の指摘のうち直した 201 件。当てた変種 201 件（記録 1・2）。\n", "", "当てた変種（201 件）のうち、T-0001-r2 が見た commit 000000000000 の木で落ちた記録は 2 件"},
 		{"前の回に major・行がある", "major", major, ok, "", ""},
 		{"前の回に major・前の報告に行がある", "major", major, "", ok, ""},
 		{"前の回に minor だけ", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n直した。\n", "", ""},
@@ -659,16 +691,18 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 		{"数えない r2（担当が足した）に minor・行が無い", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", "前の回のレビュー T-0001-r1 に critical・major が返った"},
 		{"数えない r2（同じブランド）に minor・行が無い", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", "前の回のレビュー T-0001-r1 に critical・major が返った"},
 		{"数えない r2（足した記録が無い）に minor・行が無い", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n", "", "前の回のレビュー T-0001-r1 に critical・major が返った"},
-		{"数えない r2（担当が足した）・行が r1 を名指す", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件。\n", "", ""},
+		{"数えない r2（担当が足した）・行が r1 を名指す", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件（記録 3）。\n", "", ""},
+		// r1 の変種の記録は r1 が見た commit で撮る。r2 が見た commit の記録では数えない
+		{"数えない r2（担当が足した）・行が r1 を名指し r2 の commit の記録を指す", "major", `{"severity": "minor", "file": "a.go", "line": 1}`, "## Report\n変種: T-0001-r1 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", "", "記録 1 は commit 000000000000 で撮った（T-0001-r1 が見た commit 000000000000 でない）"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
 			f.task["must_fix"] = c.mustFix
-			r1 := map[string]any{"id": "T-0001-r1", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
+			r1 := map[string]any{"id": "T-0001-r1", "parent": "T-0001", "status": "review", "profile": "codex-review", "created": "2026-11-04T12:00:00Z", "updated": "2026-11-05T00:00:00Z"}
 			if strings.HasPrefix(c.name, "古い回の updated が新しい") {
 				r1["updated"] = "2026-11-07T00:00:00Z"
 			}
-			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
+			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": "review", "profile": "codex-review", "created": "2026-11-05T12:00:00Z", "updated": "2026-11-06T00:00:00Z"}
 			r2By := "terminal:t5"
 			switch {
 			case strings.HasPrefix(c.name, "数えない r2（担当が足した）"):
@@ -686,10 +720,181 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 			f.write("kanban/issues/T-0001-r1/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0001-r2/library/findings.json", `{"commit": "`+other+`", "findings": [`+c.findings+`]}`)
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			// 変種の記録: 1・2 は r2 が見た commit、3 は r1 が見た commit で、どちらも直す前の木で落ちた
+			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)
 			}
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
+			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
+			_, reported := os.Stat(filepath.Join(f.root, "reported-T-0001"))
+			if c.want == "" {
+				if rc != 0 || reported != nil || !strings.Contains(string(report), `"round": 3`) {
+					t.Fatalf("rc=%d reported=%v err=%q report=%s", rc, reported == nil, errb.String(), report)
+				}
+				return
+			}
+			if rc != 1 || !strings.Contains(errb.String(), c.want) {
+				t.Fatalf("want rc 1 with %q, got rc=%d err=%q", c.want, rc, errb.String())
+			}
+			if strings.Count(strings.TrimSpace(errb.String()), "\n") != 0 {
+				t.Fatalf("断る理由が1行でない: %q", errb.String())
+			}
+			if reported == nil || string(report) != f.report {
+				t.Fatalf("断ったのに書いた: reported=%v report=%s", reported == nil, report)
+			}
+		})
+	}
+}
+
+// 前の回に critical・major が返ったあとの頼み直しは、当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（fail を期待し、
+// 前の回のレビュアーの課題ができたあとに撮ったもの）を「変種:」の行が指さなければ断り、report.json も報告も書かない。
+// 根拠の出来事は2つ。どちらも行の数は足りていて通り、次の回で同じ照合の別の形が critical か major で返った:
+//   - 直しが字の種類で外の文を絞り、変種も直しが絞る字の種類（空白・日本語を含む名前）で選んだ。直す前の木でも写さない名前が
+//     変種に入り、直す前の木で写る字の種類（ASCII だけの名前）は当てなかった。行は検査の名前だけを並べ、記録を指していない
+//   - 変種が直しの足した判定そのもので、直しを戻した木（直したあとの commit）で落ちることだけを見ていた
+//
+// 記録は、変種を前の回のレビューが見た木に当てたことを示す。直しの形に寄せた変種は、その木で落ちないか、その木では撮れない。
+func TestReviewRequestVariantRuns(t *testing.T) {
+	const seen = other // 前の回のレビューが見た commit
+	major := `{"severity": "major", "file": "internal/a.go", "line": 3}`
+	type run struct {
+		n             int
+		expect        string
+		code          int
+		commit, start string
+	}
+	good := func(n int) run { return run{n, "fail", 1, seen, "2026-11-06T01:00:00Z"} }
+	for _, c := range []struct {
+		name, stdin string
+		runs        []run
+		want        string
+	}{
+		// 根拠の出来事 1 を写した行（検査の名前だけを並べ、記録を指さない）
+		{"根拠: 直しの字の種類に寄せた変種を検査の名前で並べた", "## Report\n変種: T-0001-r2 の指摘のうち直した 2 件。当てた変種 8 件（TestCopyOutsideText のタイトルだけの commit・番号で終わる commit・merge commit のタイトル・同じ名前で終わるパスに外の人の名前が混ざる回・外の人の名前だけの回、TestNameMissingTopLevel のファイル・フォルダ・深いパスの3つ）、うち落ちて直した 7 件（外の人の名前だけの回は直しのあとに書いた）。\n",
+			nil, "当てた変種（8 件）のうち、T-0001-r2 が見た commit 000000000000 の木で落ちた記録は 0 件（行が記録を指していない）"},
+		// 根拠の出来事 2 を写した行（直しの判定を、直しを戻した木で見た）。記録を指しても、直したあとの commit で撮った記録は数えない
+		{"根拠: 直しの判定を直しを戻した木で見た", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（起動記録 0 件の note を集計で見る判定、数える記録が無いときの note の行頭を見る判定）、うち落ちて直した 0 件（どちらも直しを戻した木では落ち、今の HEAD では通る）。\n",
+			nil, "落ちた記録は 0 件（行が記録を指していない）"},
+		{"根拠: 直しを戻した木の記録を指す", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 4・5。直しを戻した木では落ちる）。\n",
+			[]run{{4, "fail", 1, "@head", "2026-11-06T01:00:00Z"}, {5, "fail", 1, "@head", "2026-11-06T01:00:00Z"}}, "記録 4 は commit "},
+		// 変種ごとの記録が前の回の木で落ちていれば頼める（半角・全角の番号、・、, の並べ方、記録を2か所に分けた書き方）
+		{"前の回の木で落ちた記録を変種ごとに指す", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 1・2。TestA・TestB）。\n", []run{good(1), good(2)}, ""},
+		{"全角の番号と読点", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 １、２）。\n", []run{good(1), good(2)}, ""},
+		{"記録を分けて書く", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（TestA は記録 1, TestB は記録 2）。\n", []run{good(1), good(2)}, ""},
+		{"直した 0 件・変種 0 件は記録を求めない", "## Report\n変種: T-0001-r2 の指摘のうち直した 0 件。当てた変種 0 件（指摘は誤りと読んだ）。\n", nil, ""},
+		// 数えない記録
+		{"同じ記録を2つの変種に数える", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 1・1）。\n", []run{good(1)}, "落ちた記録は 1 件（数えた記録が当てた変種に足りない）"},
+		{"一つの記録で2つの変種を撮る", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 1）。\n", []run{good(1)}, "落ちた記録は 1 件"},
+		{"記録が無い", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 9）。\n", nil, "記録 9 が無い"},
+		{"記録が pass を期待する", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{{1, "pass", 0, seen, "2026-11-06T01:00:00Z"}}, "記録 1 は fail を期待していない（pass）"},
+		// 直す前の木で落ちない変種（直す前から通る入力）は、fail を期待しても終了コード 0 で、数えない
+		{"直す前の木で落ちない変種", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{{1, "fail", 0, seen, "2026-11-06T01:00:00Z"}}, "記録 1 は落ちていない（終了コード 0）"},
+		{"前の回より古い回の木で撮った", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{{1, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-06T01:00:00Z"}}, "記録 1 は commit 000000000000 で撮った（T-0001-r2 が見た commit 000000000000 でない）"},
+		// 前の回を頼む前に、見られる commit で撮った記録（1回目の受け入れ条件の記録など）は、変種の記録に数えない
+		{"前の回のレビュアーができる前に撮った", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{{1, "fail", 1, seen, "2026-11-05T11:59:59Z"}}, "記録 1 は T-0001-r2 を頼む前に撮った（started_at 2026-11-05T11:59:59Z）"},
+		{"番号が int に収まらない", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 18446744073709551617）。\n", nil, "記録 18446744073709551617 は番号として読めない"},
+		{"番号が 0", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 0）。\n", nil, "記録 0 は番号として読めない"},
+		// 反論の段で見つけた素通り: 同じ command の記録を2つ撮れば変種2件に数えていた（変種は別の入力なので command も違う）
+		{"同じ command の記録を2つの変種に数える", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 2 件（記録 1・2）。\n", []run{good(1), good(2)}, "記録 2 は記録 1 と同じ command"},
+		// 出力の無い記録は証拠にならない（受け入れ条件の記録と同じ）
+		{"記録の出力が無い", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 の出力 runs/1.log が無い"},
+		// ビルドの失敗で落ちた記録は、指摘と同じ誤りで落ちていない（直しが足した名前を呼ぶ検査を前の回の木に置くと、どれも落ちる）
+		{"ビルドの失敗で落ちた", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 はビルドの失敗で落ちた"},
+		// 前の回のレビュアーの課題の created が読めないとき、時刻を見ずに数えない（読めないものを制約なしと取り違えない）
+		{"前の回のレビュアーの created が読めない", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "T-0001-r2 の created（「昨日」）が読めない"},
+		// 記録の id が番号と違う写しは数えない
+		{"記録の id が番号と違う", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 が読めない（id が 7）"},
+		// レビューの指摘: 指摘と関係なく落ちる記録（false など）も数えていた。前の回の木で落ちた記録と同じ command を、今の HEAD の
+		// commit していない変更の無い木で通した記録が無ければ数えない（直しで結果が変わった command だけが、同じ誤りの変種の証拠になる）
+		{"変種の記録がfalse", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"直しと関係なく落ちる検査", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"今のHEADの通った記録がdirty", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"今のHEADの通った記録が古いcommit", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"今のHEADの通った記録のcommandが違う", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		// 直した疑いの変種: 同じ command が離れた番号にある・出力がフォルダ・セットアップの失敗・created が空
+		{"離れた番号の記録が同じ command", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 3 件（記録 1・2・3）。\n", []run{good(1), good(2), good(3)}, "記録 3 は記録 1 と同じ command"},
+		{"記録の出力がフォルダ", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 の出力 runs/1.log が無い"},
+		{"セットアップの失敗で落ちた", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 はビルドの失敗で落ちた"},
+		{"前の回のレビュアーの created が空", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "T-0001-r2 の created（「」）が読めない"},
+		// 前の回のレビュアーができたあと、返す（updated）より前に撮った記録は数える（比べるのは created）
+		{"レビュアーができたあと返す前に撮った", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{{1, "fail", 1, seen, "2026-11-05T18:00:00Z"}}, ""},
+		// 数える記録が変種の数に届けば、ほかの記録が数えられなくても頼める
+		{"数えない記録が混ざっても届く", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1・9）。\n", []run{good(1)}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			r1 := map[string]any{"id": "T-0001-r1", "parent": "T-0001", "status": "review", "profile": "codex-review", "created": "2026-11-04T12:00:00Z", "updated": "2026-11-05T00:00:00Z"}
+			r2 := map[string]any{"id": "T-0001-r2", "parent": "T-0001", "status": "review", "profile": "codex-review", "created": "2026-11-05T12:00:00Z", "updated": "2026-11-06T00:00:00Z"}
+			switch c.name {
+			case "前の回のレビュアーの created が読めない":
+				r2["created"] = "昨日"
+			case "前の回のレビュアーの created が空":
+				delete(r2, "created")
+			}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task, r1, r2}))
+			f.write("kanban/log.jsonl", addedBy(t, "terminal:t5", "T-0001-r1", "T-0001-r2"))
+			f.write("kanban/issues/T-0001-r1/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
+			f.write("kanban/issues/T-0001-r2/library/findings.json", `{"commit": "`+seen+`", "findings": [`+major+`]}`)
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			for _, r := range c.runs {
+				commit := r.commit
+				if commit == "@head" {
+					commit = f.head
+				}
+				f.run(r.n, r.expect, r.code, commit, r.start)
+				// 前の回の木で落ちた記録には、同じ command を今の HEAD の木で通した記録を添える（添え方を崩す場面は下で書き直す）
+				if r.expect == "fail" && r.code != 0 && commit == seen {
+					f.runOf(100+r.n, r.n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+				}
+			}
+			lib := "kanban/issues/T-0001/library/runs/"
+			switch c.name {
+			case "変種の記録がfalse":
+				// 指摘と関係なく落ちる command（false）は、今の HEAD でも通らない
+				f.runOf(101, 1, "fail", 1, f.head, "2026-11-06T02:00:00Z", false)
+				for _, n := range []int{1, 101} {
+					b, _ := os.ReadFile(filepath.Join(f.root, lib+fmt.Sprintf("%d.json", n)))
+					f.write(lib+fmt.Sprintf("%d.json", n), strings.Replace(string(b), `["go","test","-run","TestVariant1","./..."]`, `["false"]`, 1))
+				}
+			case "直しと関係なく落ちる検査":
+				// 前の回の木でも今の HEAD でも落ちる検査（直しで結果が変わらない）
+				f.runOf(101, 1, "fail", 1, f.head, "2026-11-06T02:00:00Z", false)
+			case "今のHEADの通った記録がdirty":
+				f.runOf(101, 1, "pass", 0, f.head, "2026-11-06T02:00:00Z", true)
+			case "今のHEADの通った記録が古いcommit":
+				f.runOf(101, 1, "pass", 0, "0000000000000000000000000000000000000009", "2026-11-06T02:00:00Z", false)
+			case "今のHEADの通った記録のcommandが違う":
+				f.runOf(101, 7, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			case "同じ command の記録を2つの変種に数える":
+				b, _ := os.ReadFile(filepath.Join(f.root, lib+"1.json"))
+				f.write(lib+"2.json", strings.Replace(strings.Replace(string(b), `"id":1,`, `"id":2,`, 1), `runs/1.log`, `runs/2.log`, 1))
+			case "離れた番号の記録が同じ command":
+				b, _ := os.ReadFile(filepath.Join(f.root, lib+"1.json"))
+				f.write(lib+"3.json", strings.Replace(strings.Replace(string(b), `"id":1,`, `"id":3,`, 1), `runs/1.log`, `runs/3.log`, 1))
+			case "記録の出力が無い":
+				os.Remove(filepath.Join(f.root, lib+"1.log"))
+			case "記録の出力がフォルダ":
+				os.Remove(filepath.Join(f.root, lib+"1.log"))
+				os.Mkdir(filepath.Join(f.root, lib+"1.log"), 0o755)
+			case "セットアップの失敗で落ちた":
+				f.write(lib+"1.log", "FAIL\tandon/internal/issue [setup failed]\n")
+			case "ビルドの失敗で落ちた":
+				f.write(lib+"1.log", "# andon/internal/issue [andon/internal/issue.test]\ninternal/issue/x_test.go:3:2: undefined: fixedName\nFAIL\tandon/internal/issue [build failed]\n")
+			case "記録の id が番号と違う":
+				b, _ := os.ReadFile(filepath.Join(f.root, lib+"1.json"))
+				f.write(lib+"1.json", strings.Replace(strings.Replace(string(b), `"id":1,`, `"id":7,`, 1), `runs/1.log`, `runs/7.log`, 1))
+			}
+			f.write("prhead", f.prHead+"\n")
 			var out, errb bytes.Buffer
 			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
 			report, _ := os.ReadFile(filepath.Join(f.root, "kanban/issues/T-0001/library/report.json"))
@@ -718,18 +923,20 @@ func TestReviewRequestVariantsPlainReviewerIDs(t *testing.T) {
 	major := `{"severity": "major", "file": "internal/a.go", "line": 3}`
 	for _, c := range []struct{ name, stdin, want string }{
 		{"古いほうを名指す", "## Report\n変種: T-0002 の指摘のうち直した 1 件。当てた変種 1 件。\n", "前の回のレビュー T-0003 に critical・major が返った"},
-		{"新しいほうを名指す", "## Report\n変種: T-0003 の指摘のうち直した 1 件。当てた変種 1 件。\n", ""},
+		{"新しいほうを名指す", "## Report\n変種: T-0003 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			a := map[string]any{"id": "T-0002", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-05T00:00:00Z"}
-			b := map[string]any{"id": "T-0003", "parent": "T-0001", "status": "review", "profile": "codex-review", "updated": "2026-11-06T00:00:00Z"}
+			a := map[string]any{"id": "T-0002", "parent": "T-0001", "status": "review", "profile": "codex-review", "created": "2026-11-04T12:00:00Z", "updated": "2026-11-05T00:00:00Z"}
+			b := map[string]any{"id": "T-0003", "parent": "T-0001", "status": "review", "profile": "codex-review", "created": "2026-11-05T12:00:00Z", "updated": "2026-11-06T00:00:00Z"}
 			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
 			f.write("list.json", js([]any{f.task, b, a}))
 			f.write("kanban/log.jsonl", addedBy(t, "terminal:t5", "T-0002", "T-0003"))
 			f.write("kanban/issues/T-0002/library/findings.json", `{"commit": "0000000000000000000000000000000000000002", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0003/library/findings.json", `{"commit": "`+other+`", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.runOf(11, 1, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
 			f.write("prhead", f.prHead+"\n")
 			var out, errb bytes.Buffer
 			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
@@ -1460,6 +1667,14 @@ func TestReviewRequestKeepsPreviousReport(t *testing.T) {
 			f.write("list.json", js([]any{f.task}))
 			f.write("kanban/log.jsonl", "")
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			// 変種の記録: 1・2 は r2 が見た commit、3 は r1 が見た commit で、どちらも直す前の木で落ちた
+			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)

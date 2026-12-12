@@ -432,11 +432,30 @@ work() { # work <id> <path>: 担当が commit して push し、PR 7 の事実�
 }
 restart() { (cd "$ANDON_WORKSPACE/.worktrees/app/demo-$1" && HC_TERMINAL_ID=t7 kanban start "$1" >/dev/null); }  # 直しが届いた担当
 # 担当の報告は反論の段の行を持つ（gate がレビューを求める課題の1回目の review-request は、報告に「反論:」の行を求める）。
-# レビュアーの課題があれば、最後の回を名指す変種の行も持つ（前の回に critical・major が返ったあとの頼み直しは、報告に「変種:」の行を求める）
+# レビュアーの課題があれば、最後の回を名指す変種の行も持つ（前の回に critical・major が返ったあとの頼み直しは、報告に「変種:」の行を求める）。
+# 変種の行は、最後の回が見た commit の木で落ちた記録を指す（頼み直しは、当てた変種ごとにその記録を求める）。記録は andon issue record が
+# 書く形で置く（record は今の HEAD で撮るので、前の回が見た commit では撮れない）。前の回の findings.json が無ければ置かない
 as_worker() {
-    local md=$'## Report\n反論: 自分で。疑い 0 件。' rv
+    local md=$'## Report\n反論: 自分で。疑い 0 件。' rv c n=1 at runs
     rv=$(kanban list --all --json | jq -r --arg p "$1" '[.[] | select(.parent == $p and (.profile // "" | endswith("-review")))] | last | .id // empty')
-    [ -z "$rv" ] || md+=$'\n変種: '"$rv"' の指摘のうち直した 1 件。当てた変種 1 件。'
+    if [ -n "$rv" ]; then
+        c=$(jq -r '.commit // empty' "$L/issues/$rv/library/findings.json" 2>/dev/null || true)
+        if [ -n "$c" ]; then
+            runs=$L/issues/$1/library/runs
+            mkdir -p "$runs"
+            while [ -e "$runs/$n.json" ]; do n=$((n + 1)); done
+            at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            jq -n --argjson n "$n" --arg c "$c" --arg at "$at" '{id: $n, command: ["go", "test", "-run", "TestVariant\($n)", "./..."], expect: "fail",
+              exit_code: 1, commit: $c, dirty: true, started_at: $at, finished_at: $at, output: "runs/\($n).log", output_bytes: 0, truncated: false}' >"$runs/$n.json"
+            : >"$runs/$n.log"
+            # 同じ command を今の HEAD の変更の無い木で通した記録（頼み直しは、前の回の木で落ちた記録と対で求める）
+            c=$(git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$1" rev-parse HEAD)
+            jq -n --argjson n "$n" --arg c "$c" --arg at "$at" '{id: ($n + 1), command: ["go", "test", "-run", "TestVariant\($n)", "./..."], expect: "pass",
+              exit_code: 0, commit: $c, dirty: false, started_at: $at, finished_at: $at, output: "runs/\($n + 1).log", output_bytes: 0, truncated: false}' >"$runs/$((n + 1)).json"
+            : >"$runs/$((n + 1)).log"
+        fi
+        md+=$'\n変種: '"$rv"' の指摘のうち直した 1 件。当てた変種 1 件（記録 '"$n"'）。'
+    fi
     (cd "$ANDON_WORKSPACE/.worktrees/app/demo-$1" && HC_TERMINAL_ID=t7 "$andon" issue "$2" "$1" "${@:3}" <<<"$md" >/dev/null)
 }
 review_by() { # review_by <レビュアーの id> <findings>: レビュアーが依頼書の示す置き場に findings.json を書いて review にする
