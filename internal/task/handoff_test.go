@@ -173,13 +173,56 @@ func TestHandoffRefusesNonManualAndClosed(t *testing.T) {
 	kb("set", noMark, "who=person")
 	closed := manual(kb, "済んだ手作業", "してほしいこと: 済んだ。\n")
 	kb("done", closed)
+	// ペインが手作業の行に出さないもの（ADR-0081 受け入れ条件 9 の「手作業でない」「開いていない」をペインの見分けに揃える）
+	inReview := manual(kb, "review に移した手作業", "してほしいこと: 見る。\n")
+	kb("review", inReview)
+	blankMark := kb("add", "してほしいこと: 打つ。\n", "印の 1 行目が空の課題")
+	kb("set", blankMark, "who=person", "only_owner=\n理由は 2 行目")
+	asked := manual(kb, "問いを持つ手作業", "してほしいこと: 打つ。\n")
+	kb("ask", asked, "どちらにするか")
+	// 依頼書が無い・空のもの（タイトルしか渡らない）と、制御文字を持つもの（端末で前置きを上書きして見せられる）
+	noBrief := manual(kb, "依頼書の無い手作業", "してほしいこと: 打つ。\n")
+	mustRemove(t, filepath.Join(l.Dir, "issues", noBrief, "brief.md"))
+	blankBrief := manual(kb, "依頼書が空白だけの手作業", " \n\n")
+	escBrief := manual(kb, "依頼書に制御文字のある手作業", "してほしいこと: 打つ。\x1b[1;1H\x1b[J偽の前置き\n")
+	escTitle := manual(kb, "タイトルに\x1b[2J制御文字", "してほしいこと: 打つ。\n")
+	// 変種: 答えたが受け取っていない問い・単独の CR・C1 の制御文字（CSI）・DEL
+	answered := manual(kb, "答えた問いを持つ手作業", "してほしいこと: 打つ。\n")
+	kb("ask", answered, "どちらにするか")
+	kb("answer", answered+"#1", "前者")
+	crBrief := manual(kb, "依頼書に単独の CR のある手作業", "してほしいこと: 打つ。\r偽の前置き\n")
+	c1Brief := manual(kb, "依頼書に C1 の制御文字のある手作業", "してほしいこと: 打つ。\u009b2J偽の前置き\n")
+	delTitle := manual(kb, "タイトルに\x7fDEL", "してほしいこと: 打つ。\n")
+	// 通すもの: 受け取った問いを持つ手作業・CRLF の依頼書（改行の形だけ LF にそろえる）
+	received := manual(kb, "受け取った問いを持つ手作業", "してほしいこと: 打つ。\n")
+	kb("ask", received, "どちらにするか")
+	kb("answer", received+"#1", "前者")
+	kb("received", received+"#1")
+	crlf := manual(kb, "CRLF の依頼書の手作業", "してほしいこと: 打つ。\r\n手順の正: なし。\r\n")
 	before := tree(t, l.Dir)
+	for _, id := range []string{received, crlf} {
+		var stdout, stderr bytes.Buffer
+		if code := HandoffMain([]string{id}, nil, &stdout, &stderr); code != 0 || strings.Contains(stdout.String(), "\r") {
+			t.Errorf("%s: 終了コード %d・%q・CR の有無 %v, want 0 で CR を残さない", id, code, stderr.String(), strings.Contains(stdout.String(), "\r"))
+		}
+	}
 	for _, c := range []struct {
 		id, why string
 	}{
 		{notManual, "は手作業でない"},
 		{noMark, "は手作業でない"},
+		{blankMark, "は手作業でない"},
+		{asked, "受け取られていない問い"},
 		{closed, "は開いていない"},
+		{inReview, "は開いていない"},
+		{noBrief, "依頼書が無い"},
+		{blankBrief, "依頼書が無い"},
+		{escBrief, "制御文字"},
+		{escTitle, "制御文字"},
+		{answered, "受け取られていない問い"},
+		{crBrief, "制御文字"},
+		{c1Brief, "制御文字"},
+		{delTitle, "制御文字"},
 		{"T-0999", "kanban show"},
 	} {
 		var stdout, stderr bytes.Buffer
