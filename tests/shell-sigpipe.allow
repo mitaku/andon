@@ -8,7 +8,6 @@ tests/andon-dispatcher.sh	[ "$(marks "$head")" = $((n + 1)) ] && lastmark "$head
 tests/andon-dispatcher.sh	lastmark "$head" | grep -q '' || die "外したあと gate が印を書かない: $(lastmark "$head")"
 tests/andon-dispatcher.sh	lastmark "$head" | grep -q '' || die ''
 tests/andon-dispatcher.sh	lastmark "$head" | grep -q '' || die "止める口が黄を書かない: $(lastmark "$head")"
-tests/andon-dispatcher.sh	! grep '' "$tmp/hc/log" | tail -n 1 | grep -q '' || die "担当の端末のラベルが読めないのに herdr.space・herdr.tab を付けた: $(grep ^run "$tmp/hc/log" | tail -n 1)"
 tests/andon-dispatcher.sh	out=$(HC_TERMINAL_ID=t5 "$andon" news ack) && tail -1 "$tmp/hc/labels" | grep -qx '' || die "Chief of Staff の端末に news.ack=<turn> を書かない: $out"
 tests/andon-dispatcher.sh	tail -1 "$tmp/hc/labels" | grep -qx '' || die ''
 tests/andon-gate.sh	head -n 1 "$tmp/gh/bodies" | grep -q '' || die "コメントの見出しが違う: $(cat "$tmp/gh/bodies")"

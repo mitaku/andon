@@ -305,7 +305,7 @@ func (f *gateflow) list() []ledger.Issue {
 }
 
 // review は、dispatcher がレビュアーの子課題（<id>-r<回>。codex-review）を足し、レビュアーが今の head について findings を書いて
-// review で返した形にする（dispatcher の起動の代わり。起動は tests/andon-dispatcher.sh の節 1 が見る）。返すのはレビュアーの課題の id。
+// review で返した形にする（dispatcher の起動の代わり。起動は reviewloop_test.go の TestDispatcherReviewLoop が見る）。返すのはレビュアーの課題の id。
 func (f *gateflow) review(id, findings string) string {
 	f.t.Helper()
 	round := 1
@@ -643,7 +643,8 @@ esac
 `
 
 // flowHC は偽の hc の台本（tests/andon-dispatcher.sh の偽の hc の写し。H は答えと記録の置き場）。生きている端末は $H/live
-// （address issue の行）、hc send は $H/sent（宛先 TAB 文）、打ったものは $H/log。
+// （address issue の行）、hc send は $H/sent（宛先 TAB 文）、打ったものは $H/log。run は t10, t11 … を返して live に足し、
+// 起動した時の課題の kanban の worktree を wt-at-run-<課題> に書く。run の first_message は $H/first の中身（無ければ届いた）。
 const flowHC = `d=$H
 echo "$*" >> $d/log
 case $1 in
@@ -651,6 +652,12 @@ case $1 in
        [ "${3:-}" != --json ] || cat $d/term-$2.json 2>/dev/null ;;
   read) cat $d/screen-$2 2>/dev/null || : ;;
   label) echo "$2 $3" >> $d/labels ;;
+  run) n=$(( $(cat $d/next 2>/dev/null || echo 9) )); echo $((n + 1)) > $d/next
+       task=$(printf '%s\n' "$@" | sed -n 's/^issue=//p')
+       [ -z "$task" ] || kanban show "$task" --json 2>/dev/null | jq -r '.issue.worktree // ""' > "$d/wt-at-run-$task" || :
+       echo "t$n $task" >> $d/live
+       printf '{"address":"t%s","first_message":%s}\n' "$n" "$(cat $d/first 2>/dev/null || echo '{"sent":true,"started":true}')" ;;
+  templates) echo '{"templates":[{"name":"claude"},{"name":"claude-resume"}]}' ;;
   send) [ "$2" != --if ] || shift 2
         printf '%s\t%s\n' "$2" "$3" >> $d/sent ;;
   ls) task=$(printf '%s\n' "$@" | sed -n 's/^issue=//p')
