@@ -611,7 +611,7 @@ andon/
 | `/opt/andon/gate.json` ＋ セルの `gate.local.json` | `andon issue gate` | command が起動時に重ねて読む（ファイルは生成しない） |
 | `/opt/andon/host/bootstrap` | セルの入口 `bin/bootstrap` の本体 | 薄い入口の `bin/bootstrap` が打たれるたびにセルの image から取り出し、`.andon/bootstrap`（gitignore）に置いて走らせる（[ADR-0048](adr/0048-thin-cell-entry.md)） |
 | `/opt/andon/compose.yaml` | ホストの `docker compose` | 本体がイメージから取り出し `.andon/compose.yaml`（gitignore）に置く |
-| `/opt/andon/host/*` | WSL の `~/.local/bin`・クラウドの VM・オーナーの Herdr App の設定フォルダ（`mods/`・`layouts/`）・Stream Deck の plugin の置き場（`STREAMDECK_PLUGINS` を指定したとき） | `bin/bootstrap host-install` で写す。置いたままの部品は入れ替え（前のものは手元に退避する）、手が入った部品と写しの無い部品は `--replace` のときだけ入れ替える。前に打ったセルでは `rebuild` が続けて打つ（[ADR-0074](adr/0074-owner-hand-work-batched.md)） |
+| `/opt/andon/host/*` | WSL の `~/.local/bin`・クラウドの VM・オーナーの Herdr App の設定フォルダ（`mods/`・`layouts/`）・Stream Deck の plugin の置き場（`STREAMDECK_PLUGINS` を指定したとき） | `bin/bootstrap host-install` で写す。置いたままの部品は入れ替え（前のものは手元に退避する）、手が入った部品と写しの無い部品は `--replace` のときだけ入れ替える。v0.0.18 から打ったセルでは `rebuild` が続けて打つ。v0.0.17 までにしか打っていないセルは、上げたあとに 1 回 `--replace` を打つ（[ADR-0074](adr/0074-owner-hand-work-batched.md)） |
 
 セルの repo にパッケージのファイルは**1つも無い**。だから雛形の更新の取り込み（3方向マージ）が要らず、更新は `Dockerfile` の `FROM` のバージョンを上げる PR（Renovate が出せる）と `bootstrap rebuild` だけ。Andon を直してセルで試すときは、`bootstrap rebuild --from <andon の checkout>` がその checkout から base image を焼いて `FROM` を差し替える（GHCR を通さない。配るバージョンは `vX.Y.Z` の tag だけ）。
 
