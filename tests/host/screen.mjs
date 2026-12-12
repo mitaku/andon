@@ -1277,8 +1277,12 @@ const decide = (id, n, ask, extra = {}) => ({ kind: 'decision', id, title: `titl
   ask: { kind: 'business', question: `question of ${id}`, options: [{ label: `yes ${id}`, pick: true }, { label: `no ${id}` }], ...ask }, answerable: true, holds: [], ...extra });
 const later = (item, why = 'not urgent') => ({ ...item, call: false, later: why });
 const sweepCos = (address, project) => ({ address, state: 'live', labels: { project, role: 'chief-of-staff' } });
-async function sweepCell({ terms, lists, answer = () => okRun('answered\n'), handoff = () => okRun('handoff text\n'), settleMs = 0 }) {
-  const calls = { exec: [], run: [], closed: [], clip: [], every: 0, after: [] };
+// A call that answers when the test says: `deferred()` gives { promise, resolve }.
+const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+const tick = () => new Promise((r) => setTimeout(r, 5));
+async function sweepCell({ terms, lists, answer = () => okRun('answered\n'), handoff = () => okRun('handoff text\n'), settleMs = 0, clipboard = 'what you copied' }) {
+  // after: [ms, fn] for every cx.timer.after; clip: what was written; clipNow: what the clipboard holds.
+  const calls = { exec: [], run: [], closed: [], clip: [], every: 0, after: [], clipNow: clipboard, timeouts: 0 };
   const reads = {};
   const ns = await load(`${HOST}/waiting`, {
     props: () => ({ overlay: 'ov-1' }), closeOverlay: (id) => calls.closed.push(id), layout: () => null, nextCommand: () => new Promise(() => {}),
@@ -1298,14 +1302,21 @@ async function sweepCell({ terms, lists, answer = () => okRun('answered\n'), han
       if (got[0] === 'task') return handoff(got);
       return { code: 99, stdout: '', stderr: 'unknown' };
     },
-  }, recordingUi());
+  }, recordingUi(), {
+    // A read on the clock outside cx.timer is counted too.
+    setTimeout: (...a) => { calls.timeouts++; return setTimeout(...a); }, setInterval: () => { calls.timeouts++; return 0; },
+  });
   ns.SWEEP.settleMs = settleMs;
   const v = new ns.default();
   let pending = [];
-  const cx = { spawn: (fn) => pending.push(fn(cx)), notify: () => {}, stop_propagation() {}, write_to_clipboard: (s) => calls.clip.push(s),
-    timer: { every() { calls.every++; }, after(ms, fn) { calls.after.push(fn); } },
+  const cx = { spawn: (fn) => pending.push(fn(cx)), notify: () => {}, stop_propagation() {},
+    write_to_clipboard: (s) => { calls.clip.push(s); calls.clipNow = s; }, read_from_clipboard: () => calls.clipNow,
+    timer: { every() { calls.every++; }, after(ms, fn) { calls.after.push([ms, fn]); } },
     focus_handle: () => ({ focus() {}, is_focused: () => true }) };
-  const settle = async () => { while (pending.length) { const p = pending; pending = []; await Promise.all(p); } };
+  // Waits for what was spawned, but not for a call the test holds (a deferred, or one that never answers).
+  const settle = async () => {
+    for (let n = 0; n < 20 && pending.length; n++) { const p = pending; pending = []; await Promise.race([Promise.all(p), new Promise((r) => setTimeout(r, 20))]); }
+  };
   v.init({}, cx);
   await settle();
   const draw = () => v.render(cx);
@@ -1480,16 +1491,153 @@ await check('waiting: 捌く画面は開いた時に組ごとに 1 回、答え�
   const s = await sweepCell({ terms: SWEEP_TERMS, lists: SWEEP_LISTS });
   assert.equal(s.listCalls().length, 3, '開いた時の読みが組ごとに 1 回でない');
   assert.equal(s.calls.every, 0, '定期の読みを置いた');
-  // Every timer the sweep set (the keyboard's), run as a clock 60 s on would: no read.
-  for (const fn of s.calls.after) fn(s.cx);
+  // Every timer the sweep set (the keyboard's, the calls' time limits), run as a clock 60 s on would: no read.
+  for (const [, fn] of s.calls.after) fn(s.cx);
   await s.settle();
   await s.key('right'); await s.key('left');
   assert.equal(s.listCalls().length, 3, '時計か移動で読んだ');
   await s.key('enter'); await s.key('enter');
   assert.deepEqual(s.listCalls().slice(3).map((c) => [c[1].at(-1), c[2].on]), [['alpha', null]], '答えたあとに読んだ組が違う');
-  for (const fn of s.calls.after) fn(s.cx);
+  for (const [, fn] of s.calls.after) fn(s.cx);
   await s.settle();
   assert.equal(s.listCalls().length, 4, '答えたあとの読みが 1 回でない');
+  // No clock outside cx.timer either (setTimeout, setInterval).
+  assert.equal(s.calls.timeouts, 0, 'cx.timer の外の時計を使った');
+});
+
+// What the pre-review rebuttal found: calls that never answer, unreadable projects, the wait on every arrival,
+// keys pressed during an answer, reads coming back out of order, the clipboard, the inbox's order, the hint.
+await check('waiting: 捌く画面で andon が返らない組は、時間の上限で読めなかった組として 1 行出し、ほかの組で進む。返らない答えも上限で理由を出して、行がまた答えを受ける', async () => {
+  const hung = new Promise(() => {});
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha'), sweepCos('t9', 'gamma')],
+    lists: { alpha: listOf('alpha', [decide('A-0001', 1)]), gamma: () => hung }, answer: () => hung });
+  assert.deepEqual(textOf(byId(s.draw(), 'sweep-note')), ['Reading…']);
+  const limits = s.calls.after.filter(([ms]) => ms > 1000);
+  assert.ok(limits.length >= 2, `読みに時間の上限を置かない: ${s.calls.after.map(([ms]) => ms)}`);
+  for (const [, fn] of limits) fn(s.cx);
+  await tick(); await s.settle();
+  assert.equal(s.title(), 'alpha · A-0001 title of A-0001', '返らない組があると進まない');
+  assert.match(textOf(byId(s.draw(), 'sweep-lost-0'))[0], /^Can't read gamma: andon waiting list did not answer in time$/);
+  await s.key('enter'); await s.key('enter');
+  assert.deepEqual(textOf(byId(s.draw(), 'sweep-state')), ['Answering…']);
+  const answerLimit = s.calls.after.slice(-1)[0];
+  assert.ok(answerLimit[0] > 1000, '答えに時間の上限を置かない');
+  answerLimit[1](s.cx);
+  await tick(); await s.settle();
+  assert.match(textOf(byId(s.draw(), 'sweep-failed'))[0], /^Not answered in time: /, '返らない答えに理由が出ない');
+  await s.key('enter');
+  assert.equal(s.answers().length, 2, '返らなかった行がまた答えを受けない');
+});
+
+await check('waiting: 捌く画面で読めなかった組があって行が 0 件なら、待ちが無いと言い切らない', async () => {
+  const fail = { code: 1, stdout: '', stderr: 'boom' };
+  const all = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: fail } });
+  const part = await sweepCell({ terms: [sweepCos('t1', 'alpha'), sweepCos('t9', 'gamma')], lists: { alpha: listOf('alpha', []), gamma: fail } });
+  for (const s of [all, part]) {
+    const said = textOf(byId(s.draw(), 'sweep-empty'));
+    assert.deepEqual(said, ['Nothing is waiting on you in the projects that could be read'], `読めない組があるのに: ${said}`);
+  }
+  const none = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', []) } });
+  assert.deepEqual(textOf(byId(none.draw(), 'sweep-empty')), ['Nothing is waiting on you']);
+});
+
+await check('waiting: 捌く画面の 0.7 秒の待ちは、開いた時と矢印・s で移った時にも効く（決定の記録 2026-12-12-sweep-settle-on-every-arrival）', async () => {
+  const items = [decide('A-0001', 1), decide('A-0006', 1), decide('A-0007', 1)];
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', items) }, settleMs: 60 * 60 * 1000 });
+  const pickedAny = () => walk(s.draw()).some((n) => /^sweep-option-/.test(String(last(n, 'id') ?? '')) && args(n, 'bg').length > 0);
+  await s.key('enter'); await s.key('1');
+  assert.ok(!pickedAny(), '開いた直後のキーで選んだ');
+  s.ns.SWEEP.settleMs = 0;
+  await s.key('enter');
+  assert.ok(pickedAny(), '待ったあとに選べない');
+  for (const move of ['right', 's']) {
+    s.ns.SWEEP.settleMs = 60 * 60 * 1000;
+    await s.key(move);
+    await s.key('enter'); await s.key('2');
+    assert.ok(!pickedAny(), `${move} で移った直後のキーで選んだ`);
+    s.ns.SWEEP.settleMs = 0;
+  }
+  assert.equal(s.answers().length, 0);
+});
+
+await check('waiting: 捌く画面で答えの途中に押した Enter は 2 度目を呼ばず、途中で別の行へ移ったら、答えが返っても移った行に留まる', async () => {
+  const d = deferred();
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [decide('A-0001', 1), decide('A-0006', 1), decide('A-0007', 1)]) }, answer: () => d.promise });
+  await s.key('enter'); await s.key('enter'); await s.key('enter'); await s.key('enter');
+  assert.equal(s.answers().length, 1, '答えの途中の Enter で 2 度呼んだ');
+  await s.key('right');
+  assert.equal(s.title(), 'alpha · A-0006 title of A-0006');
+  d.resolve(okRun('answered\n'));
+  await tick(); await s.settle();
+  assert.equal(s.title(), 'alpha · A-0006 title of A-0006', '前の行の答えが返ったら、移った行から飛ばされた');
+});
+
+await check('waiting: 捌く画面で同じ組の読み直しが順を違えて返っても、古い読みで新しい読みを上書きしない', async () => {
+  const stale = deferred();
+  const all = [decide('A-0001', 1), decide('A-0006', 1), decide('A-0007', 1)];
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha')],
+    lists: { alpha: (n) => (n === 1 ? listOf('alpha', all) : n === 2 ? stale.promise : listOf('alpha', [])) } });
+  await s.key('enter'); await s.key('enter');
+  await s.key('enter'); await s.key('enter');
+  assert.equal(s.answers().length, 2);
+  assert.equal(s.listCalls().length, 3);
+  // The read after the first answer comes back last, still listing A-0007 (answered elsewhere meanwhile).
+  stale.resolve(listOf('alpha', all));
+  await tick(); await s.settle();
+  assert.equal(s.title(), 'alpha · A-0007 title of A-0007');
+  assert.match(textOf(byId(s.draw(), 'sweep-state'))[0], /^No longer waiting/, '古い読みが新しい読みを上書きした');
+  await s.key('enter'); await s.key('enter');
+  assert.equal(s.answers().length, 2, '古い読みで、消えた行に答えた');
+});
+
+await check('waiting: 写す口は、葉が返るまでの間にクリップボードが替わったら上書きせず、ペインで場所が移ったら書かない', async () => {
+  const d = deferred();
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [later({ kind: 'task', id: 'A-0003', title: 'title of A-0003', since: '2026-12-01T10:00:00Z', holds: [] })]) },
+    handoff: () => d.promise });
+  await s.key('y');
+  s.calls.clipNow = 'copied by hand meanwhile';
+  d.resolve(okRun('handoff\n'));
+  await tick(); await s.settle();
+  assert.deepEqual(s.calls.clip, [], '替わったクリップボードを上書きした');
+  assert.match(textOf(byId(s.draw(), 'sweep-failed'))[0], /^Not copied: the clipboard changed/);
+  // The pane: the place moves while the leaf runs.
+  const h = deferred();
+  const pane = await waitingPane(json(SAMPLE_WAITING), { handoff: h.promise });
+  pane.v.toggle('S-0031');
+  clickOn(pane.cx)(byId(pane.draw(), 'waiting-handoff-S-0031'));
+  pane.here.cwd = '/srv/cell/projects/other';
+  h.resolve(okRun('handoff\n'));
+  await tick(); await pane.cx.settle();
+  assert.deepEqual(pane.calls.clip, [], '場所が移ったのにクリップボードへ書いた');
+});
+
+await check('waiting: 捌く画面の組の並びは inbox と同じく手元を local と呼んで並べ、出力の project が違う組は読めなかった組にし、読み直しに落ちた組の行は理由を出して答えを受けない', async () => {
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha'), sweepCos('box/t2', 'alpha')],
+    lists: { alpha: listOf('alpha', [decide('A-0001', 1)]) } });
+  assert.deepEqual(s.listCalls().map((c) => c[2].on), ['box', null], '組の順が inbox（box・local）と違う');
+  const other = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('beta', [decide('B-0001', 1)]) } });
+  assert.deepEqual(textOf(byId(other.draw(), 'sweep-lost-0')), ["Can't read alpha: andon waiting list answered for beta"]);
+  assert.equal(other.title(), null, '別のプロジェクトの出力を並べた');
+  const again = await sweepCell({ terms: [sweepCos('t1', 'alpha')],
+    lists: { alpha: (n) => (n === 1 ? listOf('alpha', [decide('A-0001', 1), decide('A-0006', 1)]) : { code: 1, stdout: '', stderr: 'boom' }) } });
+  await again.key('enter'); await again.key('enter');
+  assert.match(textOf(byId(again.draw(), 'sweep-state'))[0], /^Can't read alpha again: andon waiting list failed: boom$/);
+  await again.key('enter'); await again.key('enter');
+  assert.equal(again.answers().length, 1, '読み直しに落ちた組の行に答えた');
+});
+
+await check('waiting: 捌く画面の下の行は、推奨の無い判断に Enter の推奨を出さない。同じ課題の別の種類の行は、飛ばした数と写した印を分けて持つ', async () => {
+  const noPick = decide('A-0001', 1, { options: [{ label: 'a' }, { label: 'b' }] });
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [noPick]) } });
+  const hint = textOf(byId(s.draw(), 'sweep-keys'))[0];
+  assert.ok(!hint.includes('recommended') && hint.includes('1-9 pick'), `推奨の無い判断の案内: ${hint}`);
+  const merge = { kind: 'merge', id: 'A-0010', title: 'title of A-0010', since: '2026-12-10T10:00:00Z', pr: 'https://github.com/example/sample-site/pull/9', holds: [] };
+  const task = { kind: 'task', id: 'A-0010', title: 'title of A-0010', since: '2026-12-10T10:00:00Z', holds: [] };
+  const t = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [merge, task]) } });
+  await t.key('s'); await t.key('y'); await t.key('right');
+  assert.match(textOf(byId(t.draw(), 'sweep-done'))[0], /^All 2 seen: 0 answered, 1 skipped/, '別の種類の行の飛ばした印が重なった');
+  await t.key('left'); await t.key('left');
+  assert.ok(!byId(t.draw(), 'sweep-copied'), 'マージの行に手作業の写した印が出た');
 });
 
 await check('waiting: 手作業の行でペインの写すボタンと捌く画面の y が andon task handoff をその行のプロジェクトとマシンで呼び、出力をそのままクリップボードへ書く。落ちたら理由を 1 行出して書かない。ほかの行にはボタンが無く y が呼ばない（ADR-0081 受け入れ条件 8）', async () => {
@@ -1574,6 +1722,61 @@ await check('waiting: README が捌く画面・キー・写すボタン・keys.j
   assert.ok(!taken.includes(bound[0][0]), `断片のキー ${bound[0][0]} がほかの mod のキーに当たる`);
   // The App doesn't read a mod's keys.json: the mod ships none.
   assert.ok(!(await files(`${HOST}/waiting`)).some((f) => f.endsWith('keys.json')), 'waiting に keys.json を置いた（App は読まない）');
+});
+
+await check('waiting: 反論の段で直した疑いの変種（返らない葉・名前の形で読めない組だけ・遅れて返る失敗・ペインのクリップボード・ほかのマシンの名前・読み直しの別のプロジェクト・users の案内・問いの形でない判断の key）', async () => {
+  const hung = new Promise(() => {});
+  const taskA3 = later({ kind: 'task', id: 'A-0003', title: 'title of A-0003', since: '2026-12-01T10:00:00Z', holds: [] });
+  // The leaf never answers: the limit gives a reason, and nothing is written.
+  const s = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [taskA3]) }, handoff: () => hung });
+  await s.key('y');
+  s.calls.after.at(-1)[1](s.cx);
+  await tick(); await s.settle();
+  assert.deepEqual(textOf(byId(s.draw(), 'sweep-failed')), ['Not copied: andon task handoff did not answer in time']);
+  assert.deepEqual(s.calls.clip, []);
+  // Every project unreadable by its name alone.
+  const bad = await sweepCell({ terms: [sweepCos('t7', 'Bad Name')], lists: {} });
+  assert.deepEqual(textOf(byId(bad.draw(), 'sweep-empty')), ['Nothing is waiting on you in the projects that could be read']);
+  // A stale read that failed doesn't overwrite a newer good one.
+  const stale = deferred();
+  const all = [decide('A-0001', 1), decide('A-0006', 1), decide('A-0007', 1)];
+  const r = await sweepCell({ terms: [sweepCos('t1', 'alpha')],
+    lists: { alpha: (n) => (n === 1 ? listOf('alpha', all) : n === 2 ? stale.promise : listOf('alpha', [all[2]])) } });
+  await r.key('enter'); await r.key('enter'); await r.key('enter'); await r.key('enter');
+  stale.resolve({ code: 1, stdout: '', stderr: 'old failure' });
+  await tick(); await r.settle();
+  await r.key('enter'); await r.key('enter');
+  assert.equal(r.answers().length, 3, '遅れて返った失敗で、新しい読みにある行が答えを受けない');
+  // The pane: the clipboard changed while the leaf ran.
+  const h = deferred();
+  const pane = await waitingPane(json(SAMPLE_WAITING), { handoff: h.promise });
+  let held = 'before';
+  pane.cx.read_from_clipboard = () => held;
+  pane.v.toggle('S-0031');
+  clickOn(pane.cx)(byId(pane.draw(), 'waiting-handoff-S-0031'));
+  held = 'copied by hand';
+  h.resolve(okRun('handoff\n'));
+  await tick(); await pane.cx.settle();
+  assert.deepEqual(pane.calls.clip, [], 'ペインで替わったクリップボードを上書きした');
+  assert.match(textOf(byId(pane.draw(), 'waiting-handoff-failed-S-0031'))[0], /^Not copied: the clipboard changed/);
+  // Machine names on both sides of "local".
+  const m = await sweepCell({ terms: [sweepCos('zeta/t3', 'alpha'), sweepCos('t1', 'alpha'), sweepCos('a/t2', 'alpha')], lists: { alpha: listOf('alpha', []) } });
+  assert.deepEqual(m.listCalls().map((c) => c[2].on), ['a', null, 'zeta'], '組の順が inbox と違う');
+  // A read again that answers for another project.
+  const o = await sweepCell({ terms: [sweepCos('t1', 'alpha')],
+    lists: { alpha: (n) => listOf(n === 1 ? 'alpha' : 'beta', [decide('A-0001', 1), decide('A-0006', 1)]) } });
+  await o.key('enter'); await o.key('enter');
+  assert.match(textOf(byId(o.draw(), 'sweep-state'))[0], /^Can't read alpha again: andon waiting list answered for beta$/);
+  await o.key('enter'); await o.key('enter');
+  assert.equal(o.answers().length, 1, '別のプロジェクトの読み直しで答えた');
+  // A users question with a pick: no recommended Enter in the hint.
+  const u = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [decide('A-0001', 1, { kind: 'users' })]) } });
+  assert.ok(!textOf(byId(u.draw(), 'sweep-keys'))[0].includes('recommended'), 'users の問いに推奨の Enter を案内した');
+  // A decision without a question number and a task of the same issue.
+  const noQ = { kind: 'decision', id: 'A-0011', title: 'title of A-0011', since: '2026-12-10T10:00:00Z', reason: 'ask the owner', holds: [] };
+  const t = await sweepCell({ terms: [sweepCos('t1', 'alpha')], lists: { alpha: listOf('alpha', [noQ, { ...noQ, kind: 'task' }]) } });
+  await t.key('s'); await t.key('right');
+  assert.match(textOf(byId(t.draw(), 'sweep-done'))[0], /^All 2 seen: 0 answered, 1 skipped/, '問いの形でない判断と手作業の飛ばした印が重なった');
 });
 
 // Flow (ADR-0042 decision 13, acceptance 11): sample ledgers as the board reads them.

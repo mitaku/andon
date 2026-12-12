@@ -6,8 +6,9 @@
 #      andon <名詞> <動詞> は、全部が表にある（tests/lib/andon-refs.sh。読み方は検証の skill の検査と同じ）。
 #      古い名前・綴りの誤り・表に無い動詞を書き戻すと落ちる（引用符・空白の数・入れ子の置き場・印の行を変種で見る）。
 #      名詞だけの形が古い名前の名詞（andon waiting）は、名詞だけで書くと落ちる（tests/lib/andon-refs.sh の andon_retired_nouns）。
-#      ホストの部品（package/host/*/main.js）が打つ引数は、waiting list --json・waiting answer・issue board --json・issue history --json で、
-#      どれも表にある（ADR-0053 受け入れ条件 A8・ADR-0059 受け入れ条件 12）。
+#      ホストの部品（package/host/*/main.js）が打つ引数は、waiting list --json・waiting answer・issue board --json・issue history --json・
+#      task handoff で、task handoff のほかは表にある（ADR-0053 受け入れ条件 A8・ADR-0059 受け入れ条件 12）。task handoff は葉を足す
+#      変更が別に入るので、表に無い間は note を出す（ADR-0081 決めたこと 9）。
 #   A5・A11 プロジェクトを読む葉は全部 --project を受け、決まらなければ終了コード 2。
 #   A6 JSON を出せる葉（--help の「JSON: 」の行で選ぶ）は全部 --json を受け、標準出力を jq -e . で読める（決めたこと 13）。
 #   A11 3 以上の終了コードは --help に数と意味が出る。フックが打つ dispatcher wait・rewake は知らない引数でも 0（決めたこと 15）。

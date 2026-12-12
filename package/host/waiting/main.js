@@ -109,6 +109,13 @@ export function answerFailure(r) {
   return `Not answered: ${firstLine(r.stderr) || `exit ${r.code}`}`;
 }
 
+// A call the App doesn't end in time (the mod waits a little past the command's own timeout): the same as no run.
+const HUNG = Symbol("hung");
+const CALL_LIMIT_MS = TIMEOUT_MS + 5000;
+function within(timer, call) {
+  return Promise.race([call, new Promise((resolve) => timer?.after?.(CALL_LIMIT_MS, () => resolve(HUNG)))]);
+}
+
 // What one run of `andon task handoff` gives: { text } to put on the clipboard as it is, or { reason } in one line.
 // A cell whose andon has no such leaf refuses the name (exit 2): nothing goes to the clipboard.
 export function handoffOutput(r) {
@@ -120,18 +127,23 @@ export function handoffOutput(r) {
   return { text: String(r.stdout) };
 }
 
-// Runs `andon task handoff <id> --project <slug>` on the machine the row was read on and writes what it printed
-// to the clipboard. Resolves to null when copied, else the reason in one line.
-async function copyHandoff(cx, id, project, where) {
-  if (!ISSUE.test(String(id ?? "")) || !SLUG.test(String(project ?? ""))) return "Not copied: the row has no issue or project andon takes";
-  let got;
+// Runs `andon task handoff <id> --project <slug>` on the machine the row was read on: { text } or { reason }.
+async function runHandoff(timer, id, project, where) {
+  if (!ISSUE.test(String(id ?? "")) || !SLUG.test(String(project ?? ""))) return { reason: "Not copied: the row has no issue or project andon takes" };
   try {
     // The command and its arguments are fixed: the id and the project come from the output, checked above.
-    got = handoffOutput(await exec("andon", ["task", "handoff", id, "--project", project], { cwd: where.cwd ?? undefined, on: where.on, timeout: TIMEOUT_MS }));
+    const r = await within(timer, exec("andon", ["task", "handoff", id, "--project", project], { cwd: where.cwd ?? undefined, on: where.on, timeout: TIMEOUT_MS }));
+    return r === HUNG ? { reason: "Not copied: andon task handoff did not answer in time" } : handoffOutput(r);
   } catch (e) {
-    got = { reason: `Can't run andon task handoff: ${firstLine(e?.message ?? e)}` };
+    return { reason: `Can't run andon task handoff: ${firstLine(e?.message ?? e)}` };
   }
+}
+
+// Writes the handoff text, unless the clipboard changed since the press (you copied something else meanwhile).
+// Null when written, else the reason in one line.
+function putHandoff(cx, got, before) {
   if (got.reason) return got.reason;
+  if (cx.read_from_clipboard?.() !== before) return "Not copied: the clipboard changed while andon task handoff ran";
   cx.write_to_clipboard(got.text);
   return null;
 }
@@ -250,9 +262,13 @@ export default class Waiting extends View {
     const k = this.key(i), where = this.where, project = this.data?.project;
     if (!this.current(i) || i.kind !== "task" || !where?.cwd) return;
     this.copyFailed.delete(k);
+    const before = cx.read_from_clipboard?.();
     cx.spawn(async (cx) => {
-      const reason = await copyHandoff(cx, i.id, project, where);
-      if (this.where !== where) return;
+      const got = await runHandoff(this.timer, i.id, project, where);
+      // The place changed meanwhile (even before the pane read it): nothing is written.
+      const here = this.place();
+      if (this.where !== where || where.key !== JSON.stringify([here.cwd, here.on])) return;
+      const reason = putHandoff(cx, got, before);
       if (reason) this.copyFailed.set(k, reason);
       else {
         this.copied.add(k);
@@ -442,12 +458,15 @@ export default class Waiting extends View {
       const key = `${on ?? ""}/${project}`;
       if (!pairs.has(key)) pairs.set(key, { key, on, project, cos: k.address });
     }
-    return [...pairs.values()].sort((x, y) => x.project.localeCompare(y.project) || String(x.on ?? "").localeCompare(String(y.on ?? "")));
+    // The inbox names this machine "local" when it orders machines.
+    const machine = (p) => p.on ?? "local";
+    return [...pairs.values()].sort((x, y) => x.project.localeCompare(y.project) || machine(x).localeCompare(machine(y)));
   }
 
   initSweep(cx) {
     this.pairs = this.sweepPairs();
     this.reads = new Map();   // pair key -> { data } or { reason }: the pair's latest read
+    this.readNo = new Map();  // pair key -> the number of the newest read sent
     this.rows = null;         // fixed once every pair was read: { pair, item, key }
     this.at = 0;              // the row in view; rows.length is the end
     this.arrived = Date.now();
@@ -466,15 +485,20 @@ export default class Waiting extends View {
 
   // One read of a pair: `andon waiting list --json --project <slug>` on its machine.
   readPair(p, cx) {
+    // Only the newest read of a pair counts: one that comes back after a later one is dropped.
+    const n = (this.readNo.get(p.key) ?? 0) + 1;
+    this.readNo.set(p.key, n);
     cx.spawn(async (cx) => {
       let got;
       try {
         // The command and its arguments are fixed: the project is a Chief of Staff's label, checked against SLUG.
-        got = readOutput(await exec("andon", ["waiting", "list", "--json", "--project", p.project], { on: p.on, timeout: TIMEOUT_MS }));
+        const r = await within(this.timer, exec("andon", ["waiting", "list", "--json", "--project", p.project], { on: p.on, timeout: TIMEOUT_MS }));
+        got = r === HUNG ? { reason: "andon waiting list did not answer in time" } : readOutput(r);
       } catch (e) {
         got = { reason: `Can't run andon waiting list: ${firstLine(e?.message ?? e)}` };
       }
       if (got.data && got.data.project !== p.project) got = { reason: `andon waiting list answered for ${got.data.project}` };
+      if (this.readNo.get(p.key) !== n) return;
       this.reads.set(p.key, got);
       this.buildRows();
       cx.notify();
@@ -486,7 +510,7 @@ export default class Waiting extends View {
   buildRows() {
     if (this.rows || this.pairs.some((p) => SLUG.test(p.project) && !this.reads.has(p.key))) return;
     const items = (p) => this.reads.get(p.key)?.data?.items ?? [];
-    const row = (p) => (item) => ({ pair: p, item, key: `${p.key}|${this.key(item)}` });
+    const row = (p) => (item) => ({ pair: p, item, key: `${p.key}|${item.kind}|${this.key(item)}` });
     this.rows = [
       ...this.pairs.flatMap((p) => items(p).filter((i) => !isLater(i) && !isReserved(i)).map(row(p))),
       ...this.pairs.flatMap((p) => items(p).filter(isLater).map(row(p))),
@@ -539,7 +563,9 @@ export default class Waiting extends View {
       try {
         // The command and its arguments are fixed: the question comes from the output, the option is a number,
         // the project is the pair's, checked against SLUG.
-        reason = answerFailure(await exec("andon", ["waiting", "answer", r.item.question, "--option", String(n + 1), "--project", r.pair.project], { on: r.pair.on, timeout: TIMEOUT_MS }));
+        const got = await within(this.timer, exec("andon", ["waiting", "answer", r.item.question, "--option", String(n + 1), "--project", r.pair.project], { on: r.pair.on, timeout: TIMEOUT_MS }));
+        // No answer in time: it may still have written; the command refuses a second answer if it did.
+        reason = got === HUNG ? "Not answered in time: andon waiting answer did not come back (it may have written; press Enter to try again)" : answerFailure(got);
       } catch (e) {
         reason = `Can't run andon waiting answer: ${firstLine(e?.message ?? e)}`;
       } finally {
@@ -560,8 +586,9 @@ export default class Waiting extends View {
   sweepCopy(r, cx) {
     if (r?.item.kind !== "task") return;
     this.copyFailed.delete(r.key);
+    const before = cx.read_from_clipboard?.();
     cx.spawn(async (cx) => {
-      const reason = await copyHandoff(cx, r.item.id, r.pair.project, { cwd: null, on: r.pair.on });
+      const reason = putHandoff(cx, await runHandoff(this.timer, r.item.id, r.pair.project, { cwd: null, on: r.pair.on }), before);
       if (reason) this.copyFailed.set(r.key, reason);
       else {
         this.copied.add(r.key);
@@ -623,7 +650,8 @@ export default class Waiting extends View {
   // The keys that do something on this row, for the bottom line.
   sweepHint(r) {
     const keys = [];
-    if (r && this.takes(r)) keys.push(this.picked.has(r.key) ? "Enter answer" : r.item.ask?.kind === "users" ? "1-9 pick" : "Enter pick recommended · 1-9 pick");
+    const recommended = r?.item.ask?.kind !== "users" && r?.item.ask?.options?.some?.((o) => o.pick);
+    if (r && this.takes(r)) keys.push(this.picked.has(r.key) ? "Enter answer" : recommended ? "Enter pick recommended · 1-9 pick" : "1-9 pick");
     if (r) keys.push("s skip");
     keys.push("←/→ move");
     if (r && this.sweepLink(r)) keys.push("o open");
@@ -688,7 +716,8 @@ export default class Waiting extends View {
     else if (!rows) body.push(note("sweep-note", "Reading…"));
     else {
       if (this.at === 0) for (const [n, why] of this.lostPairs().entries()) body.push(note(`sweep-lost-${n}`, `Can't read ${why}`, t.blocked));
-      if (!rows.length) body.push(note("sweep-empty", "Nothing is waiting on you"));
+      // With a project not read, what is empty is only what could be read.
+      if (!rows.length) body.push(note("sweep-empty", this.lostPairs().length ? "Nothing is waiting on you in the projects that could be read" : "Nothing is waiting on you"));
       else if (!r) {
         const answered = rows.filter((x) => this.answered.has(x.key)).length, skipped = rows.filter((x) => this.skipped.has(x.key) && !this.answered.has(x.key)).length;
         body.push(note("sweep-done", `All ${rows.length} seen: ${answered} answered, ${skipped} skipped. Esc to close.`, t.foreground));
