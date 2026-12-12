@@ -246,6 +246,25 @@ func TestResumedChiefOfStaff(t *testing.T) {
 			}
 		})
 	}
+	// 再開の途中（agent の報告がまだ無い）は、hc kill を勧めずに待つよう言って止まる
+	for name, term := range map[string]string{
+		"resumed が合い agent がまだ無い": `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"claude","argv":["claude"]},"labels":{"resumed":"4242"}`,
+		"前に再開の helper":            `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"herdr-core","argv":["/h/herdr-core","__resume","/s/r.json"]},"labels":{}`,
+		"前に引数つきのシェル":              `"pid":4242,"argv":["/bin/bash"],"foreground":{"name":"bash","argv":["/bin/bash","-lic","x"]},"labels":{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)
+			t.Setenv("FAKE_GET", `{"address":"t1","name":"sample-site-cos","cwd":"`+f.root+`",`+term+`}`)
+			rc, _, errs := runMain()
+			if rc != exitFail || !strings.Contains(errs, "その場の再開の途中らしい") || strings.Contains(errs, "hc kill t1") {
+				t.Errorf("rc=%d err=%q", rc, errs)
+			}
+			if f.has("hc run") || f.has("hc kill") || f.has("kanban config") {
+				t.Errorf("再開の途中の端末に触った: %q", f.calls())
+			}
+		})
+	}
 	t.Run("前も素のシェルなら片付ける", func(t *testing.T) {
 		f := newFake(t)
 		t.Setenv("FAKE_LS", `{"terminals":[{"address":"t1"}]}`)

@@ -106,6 +106,11 @@ func Start(dir string, stdout, stderr io.Writer) int {
 		case spawn.Running:
 			addrs, cur = append(addrs, lt.Address), t
 		default:
+			// その場の再開の途中（ラベル resumed が最初のプロセスと合う・前に再開の helper か引数つきのシェル）は、片付けさせない
+			// （片付けると、戻りかけの Chief of Staff が前の会話を失う。ADR-0082 決めたこと 8）
+			if t.ResumedHere() || (t.Foreground != nil && spawn.Resuming(t.Foreground.Name, t.Foreground.Argv)) {
+				return die("%s（%s の Chief of Staff のラベル）はその場の再開の途中らしい（%s）。hc kill せず、30 秒ほど待ってから打ち直す", lt.Address, slug, t.Describe())
+			}
 			return die("%s（%s の Chief of Staff のラベル）で Claude Code が動いているか確かめられないので止まる（%s）。オーナーが使っていれば済ませてから、戻った端末なら hc kill %s してから打ち直す", lt.Address, slug, t.Describe(), lt.Address)
 		}
 	}

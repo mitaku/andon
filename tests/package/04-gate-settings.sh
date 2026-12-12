@@ -326,6 +326,11 @@ for ev in Stop:stop UserPromptSubmit:user-prompt-submit SessionStart:session-sta
     && [ -x "package/hooks/${ev#*:}" ] && sh -n "package/hooks/${ev#*:}" \
     && pass "${ev%%:*} フックは package/hooks/${ev#*:} を指す" || fail "${ev%%:*} フック: package/hooks/${ev#*:}"
 done
+# SessionStart のフックは matcher を持たない（startup・resume・clear・compact の全部で走る。/clear で替わった id を拾うため）
+ss_unmatched() { jq -e '.hooks.SessionStart | length > 0 and all(.[]; has("matcher") | not)' "$1" >/dev/null; }
+ss_unmatched package/settings.json && pass "SessionStart のフックは matcher を持たない（/clear のあとにも走る）" || fail "SessionStart のフックに matcher がある（/clear のあとに走らないことがある）"
+jq '.hooks.SessionStart[0].matcher = "startup"' package/settings.json >"$tmp/ss-settings.json"
+ss_unmatched "$tmp/ss-settings.json" && fail "matcher を付けた SessionStart のフックが matcher の検査に当たらない" || pass "matcher を付けた SessionStart のフックは matcher の検査に当たる（検査が見ている）"
 # SessionStart のフック（ADR-0082 決めたこと 11・受け入れ条件 10）: 入力をそのまま andon terminal session に渡し、標準出力に何も出さず
 # （SessionStart の標準出力はコンテキストに入る）、andon が落ちても 0 で通す。Chief of Staff の端末かは葉が見る（go test の internal/terminal）
 ss_hook() { # ss_hook <フック> <偽の andon の終了コード>: 偽の andon が受けた引数と入力を $tmp/ss-got に、フックの標準出力を $tmp/ss-out に書き、フックの終了コードを返す

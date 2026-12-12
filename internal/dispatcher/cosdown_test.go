@@ -26,6 +26,9 @@ func TestCosDownBareShell(t *testing.T) {
 		{"前に出ているものが取れない", `{"state":"live","argv":["/bin/bash"]}`, false},
 		{"前に Claude Code・top-level がシェル（resumed なし）", `{"state":"live","argv":["/bin/bash"],"status":{"app":"claude-code"},"foreground":{"name":"claude","argv":["claude"]}}`, false},
 		{"live でない", `{"state":"finished","argv":["sh","-c","claude"]}`, true},
+		// 形の違う欄（status が文字列）でも、live ならいると読む（確かめられないとも読まない）
+		{"status が文字列", `{"state":"live","status":"idle"}`, false},
+		{"status が文字列で素のシェル", `{"state":"live","status":"idle","argv":["/bin/bash"],"foreground":{"argv":["/bin/bash"]}}`, false},
 	} {
 		t.Setenv("FAKE_GET", c.get)
 		reason, unsure := cosDown("t42")

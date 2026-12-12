@@ -89,7 +89,8 @@ func newFake(t *testing.T, labels string) *fake {
 		}
 		return errors.New("exec した（検査の偽物）")
 	}
-	ppid = func() int { return 4242 }
+	// 親（Arm が使う）と自分（Resume が使う）の pid を別の値にして、取り違えを見分ける
+	ppid = func() int { return 1111 }
 	selfID = func() int { return 4242 }
 	t.Cleanup(func() { execFn, ppid, selfID = oldExec, oldPpid, oldSelf })
 	return f
@@ -163,7 +164,7 @@ func TestArm(t *testing.T) {
 			t.Fatalf("rc=%d out=%q err=%q", rc, out.String(), errb.String())
 		}
 		pid, argv, cwd, ok := f.signal()
-		if !ok || pid != "4242" || len(argv) != 3 || !filepath.IsAbs(argv[0]) || argv[1] != "terminal" || argv[2] != "resume" || cwd != f.root {
+		if !ok || pid != "1111" || len(argv) != 3 || !filepath.IsAbs(argv[0]) || argv[1] != "terminal" || argv[2] != "resume" || cwd != f.root {
 			t.Errorf("合図: ok=%v pid=%s argv=%q cwd=%s", ok, pid, argv, cwd)
 		}
 	})

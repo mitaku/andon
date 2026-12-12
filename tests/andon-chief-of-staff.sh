@@ -83,7 +83,7 @@ root=$PWD
 # 1. 起動する
 "$andon" open >"$tmp/out"
 [ "$(runs)" = 1 ] || die "hc run の回数: $(runs)"
-grep -q "^run --json --bg --outlive-parent --no-notify --name demo-cos --label role=chief-of-staff --label project=demo --label herdr.space=andon-demo --label herdr.tab=andon-demo-cos --label session=[0-9a-f-]\{36\} --cwd $root chief-of-staff プロジェクト \`demo\` の Chief of Staff。" "$tmp/hc/log" \
+grep -q "^run --json --bg --outlive-parent --no-notify --keep --name demo-cos --label role=chief-of-staff --label project=demo --label herdr.space=andon-demo --label herdr.tab=andon-demo-cos --label session=[0-9a-f-]\{36\} --cwd $root chief-of-staff プロジェクト \`demo\` の Chief of Staff。" "$tmp/hc/log" \
   || die "hc run の形が違う: $(cat "$tmp/hc/log")"
 ! grep -q 'SKILL.md\|先に' "$tmp/hc/log" || die '最初のメッセージに skill を読ませる行が残る（ADR-0001）'
 [ "$(cos)" = t42 ] || die "chief_of_staff: $(cos)"
