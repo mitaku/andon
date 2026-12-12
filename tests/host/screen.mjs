@@ -2765,9 +2765,10 @@ await check('waiting: ウィンドウが見えない間は、時計が進んで�
   await tick();
   assert.equal(reads(), 5, 'visible の無い App で時計が読まない');
   // inbox keeps reading while hidden: the Stream Deck keys read the lamp it puts back every 30 s (ADR-0045 decisions 2 and 5).
-  const hides = /window\(\)\?\.visible/;
+  // Any mention of visible, however it is read (window().visible, w?.["visible"]), is caught.
+  const hides = /visible/;
   assert.match(await readFile(`${HOST}/waiting/main.js`, 'utf8'), hides, '見えるかを読む形が waiting に無い（下の行が何も見ない）');
-  assert.doesNotMatch(await readFile(`${HOST}/inbox/main.js`, 'utf8'), hides, 'inbox が見えない間の読みを止める');
+  assert.doesNotMatch(await readFile(`${HOST}/inbox/main.js`, 'utf8'), hides, 'inbox が見えるかを読む（見えない間の読みを止める）');
 });
 
 await check('waiting: call が偽の行を Later の見出しの下に描き、開くと理由と日付が出て、選択肢のある判断は同じに答えられる。call の無い出力では見出しを出さない（ADR-0062 受け入れ条件 15）', async () => {
@@ -2807,11 +2808,13 @@ await check('kanban-board: ウィンドウが見えない間は、時計が進�
     await writeFile(`${root}/kanban/config.yaml`, 'version: 3\n');
     await writeFile(`${root}/kanban/issues/S-0001/issue.yaml`, 'title: One\nstatus: todo\n');
     const here = { visible: undefined };
-    let reads = 0, listIssues = null;
+    let reads = 0, listIssues = null, change = null;
+    const fire = async () => { const c = change; change = null; assert.ok(c, 'フォルダを見張っていない'); c(); await new Promise((r) => setTimeout(r, 0)); await settle(); };
     const ns = await load(`${HOST}/kanban-board`, {
       window: () => ({ platform: 'linux', visible: here.visible }), theme: () => THEME, focused: () => null, panes: () => [],
       spaces: () => [{ active: true, folder: root }], agents: () => [], terminals: () => [], props: () => ({}),
-      watchFolder: async () => { throw new Error('no watching here'); },
+      // The folder watch: fire() says something under kanban/ changed.
+      watchFolder: () => new Promise((r) => { change = r; }),
       readTextFile: async () => { throw new Error('read without the fixed script'); },
       exec: async (cmd, a, opts = {}) => {
         if (cmd === 'andon') return { code: 2, stdout: '', stderr: 'andon: unknown command' };
@@ -2827,7 +2830,11 @@ await check('kanban-board: ウィンドウが見えない間は、時計が進�
     const pending = [], timers = [];
     const cx = { focus_handle: () => ({ focus() {}, is_focused: () => false }), notify() {}, stop_propagation() {},
       timer: { every: (ms, fn) => timers.push([ms, fn]), after: (ms, fn) => { setTimeout(fn, ms); } }, spawn: (fn) => { pending.push(fn(cx)); } };
-    const settle = async () => { for (let i = 0; i < pending.length; i++) await pending[i]; };
+    // Everything spawned runs to its end, but the folder watch, which waits for the next change.
+    const settle = async () => {
+      for (let i = 0; i < pending.length; i++) await Promise.race([pending[i], new Promise((r) => setTimeout(r, 50))]);
+      assert.equal(b.reading, false, '読みが終わらない');
+    };
     const b = new ns.default();
     b.init({}, cx);
     const poll = timers.find(([ms]) => ms === 10000)?.[1];
@@ -2859,6 +2866,15 @@ await check('kanban-board: ウィンドウが見えない間は、時計が進�
     assert.equal(reads, 4, '見えたあとの時計で 1 回読まない');
     await draw();
     assert.equal(reads, 4, '時計で読み直したあとの描き直しでまた読んだ');
+    // The folder watch: a change reads while shown (the check below can fail), not while hidden.
+    await fire();
+    assert.equal(reads, 5, '見えている間に kanban が変わっても読まない');
+    here.visible = false;
+    await fire();
+    assert.equal(reads, 5, '見えない間に kanban が変わって読んだ');
+    here.visible = true;
+    await draw();
+    assert.equal(reads, 6, '見えない間の変化のあと、見えたときに読み直さない');
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
