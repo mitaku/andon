@@ -1779,12 +1779,15 @@ func TestReportTellsLocalReviewNeed(t *testing.T) {
 		noOrigin  bool
 		onDefault bool // 自分の commit が既定の branch に入っている
 		deliv     string
+		data      string // --data（報告で上げる分）
 		want      string
 		wantErr   string
 	}{
 		{name: "off でレベル B の Go", review: "off", file: "internal/x.go", want: need},
 		{name: "off でレベル C の skill", review: "off", file: "package/skills/worker/SKILL.md", want: need},
 		{name: "off でレベル A の docs", review: "off", file: "docs/a.md", want: noNeed},
+		{name: "off で docs でも risk.one_way なら上げる", review: "off", file: "docs/a.md", data: `{"risk": {"one_way": true, "impact": ["本番のデータ"]}}`, want: need},
+		{name: "off で docs でも受け入れ条件の manual なら上げる", review: "off", file: "docs/a.md", data: `{"acceptance": [{"id": "1", "result": "manual", "evidence": "オーナーが画面で見る"}]}`, want: need},
 		{name: "off で commit していない Go は数えない", review: "off", file: "docs/a.md", dirty: "internal/y.go", want: noNeed},
 		{name: "積んだ課題は分かれ目から数える", review: "off", file: "docs/a.md", stacked: true, want: noNeed},
 		{name: "off でも PR を出したあとは出さない", review: "off", file: "internal/x.go", pr: true},
@@ -1851,6 +1854,9 @@ func TestReportTellsLocalReviewNeed(t *testing.T) {
 			}
 			f.write("kanban/log.jsonl", log)
 			args := []string{"report", "T-0001"}
+			if c.data != "" {
+				args = append(args, "--data", c.data)
+			}
 			if c.pr {
 				args = append(args, "--pr", "https://github.com/example/app/pull/7")
 			}
