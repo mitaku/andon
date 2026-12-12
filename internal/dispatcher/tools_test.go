@@ -59,7 +59,7 @@ func TestReviewerLaunchSatisfiesDeclaration(t *testing.T) {
 			toolstest.Manifest(t, wt)
 			r := &Reviewer{Issue: "D-0001", Commit: c, Round: 1, Worktree: wt, ReviewerIssue: "D-0001-r1"}
 			rep := &contract.Report{PR: "https://github.com/example/app/pull/7", ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: c, Reviewer: "codex-review"}}
-			if why, final := p.startReviewer(p.tasks[0], rep, r); why != "" {
+			if why, final := p.startVerified(p.tasks[0], rep, r); why != "" {
 				t.Fatalf("起動しない: %s（final=%v）", why, final)
 			}
 			b, _ := os.ReadFile(logf)

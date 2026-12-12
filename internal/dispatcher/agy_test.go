@@ -77,7 +77,7 @@ func (a *agyLaunch) start() (string, bool) {
 	const c = "1111111111111111111111111111111111111111"
 	r := &Reviewer{Issue: "D-0001", Commit: c, Round: 1, Worktree: a.t.TempDir(), ReviewerIssue: "D-0001-r1"}
 	rep := &contract.Report{PR: "https://github.com/example/app/pull/7", ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: c, Reviewer: a.p.tasks[0].Str("reviewer")}}
-	return a.p.startReviewer(a.p.tasks[0], rep, r)
+	return a.p.startVerified(a.p.tasks[0], rep, r)
 }
 
 func (a *agyLaunch) calls() string { b, _ := os.ReadFile(a.log); return string(b) }

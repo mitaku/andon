@@ -34,13 +34,18 @@ func TestRetry(t *testing.T) {
 		{"上限を超えた・上限そのまま", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 1, 5, true, false, false},
 		{"上限を超えた・上限が上がった", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 2, 5, true, false, true},
 		{"照合で見送った・照合が外れたまま", Reviewer{Skipped: "最後に書いたのが Chief of Staff でない", Untrusted: true, Row: 5}, true, 2, 5, false, false, false},
+		{"上限を超えた・照合の外れた review_rounds で上限が上がった（拾い直さない）", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 2, 5, false, false, false},
 		{"照合で見送った・Chief of Staff が書き直して照合が戻った", Reviewer{Skipped: "最後に書いたのが Chief of Staff でない", Untrusted: true, Row: 5}, true, 2, 5, true, false, true},
 		{"照合の外の理由で見送った（照合が合っていても拾い直さない）", Reviewer{Skipped: "report.json に pr が無い", Row: 5}, true, 2, 5, true, false, false},
 		{"起動した回は照合が戻っても二重に起動しない", Reviewer{Started: true, Untrusted: true, Row: 5}, true, 2, 5, true, false, false},
 		{"起動した回が結果を残さずに返った・まだ頼み直していない", Reviewer{Started: true, ReviewerIssue: "D-1-r1", Row: 5}, true, 2, 5, true, true, false},
 		{"起動した回が結果を残さずに返った・同じ commit で頼み直した（起動し直す）", Reviewer{Started: true, ReviewerIssue: "D-1-r1", Row: 5}, true, 2, 9, true, true, true},
 	} {
-		if got := Retry(c.prev, c.seen, c.limit, c.row, c.trusted, c.redo); got != c.want {
+		var keys *ReviewKeys
+		if c.trusted {
+			keys = &ReviewKeys{review: "on", reviewer: "codex-review", rounds: c.limit}
+		}
+		if got := Retry(c.prev, c.seen, c.row, keys, c.redo); got != c.want {
 			t.Errorf("%s: Retry = %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -418,5 +423,65 @@ func TestDetachedAt(t *testing.T) {
 	}
 	if detachedAt("github.com/example/app", link, c1) {
 		t.Error("symlink を引き継いだ")
+	}
+}
+
+// startVerified は、reviewRequest と同じに予約キーを照合してから startReviewer を打つ（照合が外れたら起動せず、その理由と final）。
+func (p *project) startVerified(t ledger.Issue, rep *contract.Report, r *Reviewer) (string, bool) {
+	keys, why := p.verifyReviewKeys(t)
+	if keys == nil {
+		return why, true
+	}
+	return p.startReviewer(t, rep, r, *keys)
+}
+
+// TestVerifyReviewKeys は、照合を通った予約キーの型（ReviewKeys。ADR-0034 決めたこと 9 の型 2）を見る。Chief of Staff が最後に書いた
+// 値だけが ReviewKeys になり、外れたら nil と見送る理由になる。照合の外れた課題では、reviewRequest は gh も hc も打たず、
+// 照合で見送ったと控える（起動の段は ReviewKeys が無いと値を読めない）。
+func TestVerifyReviewKeys(t *testing.T) {
+	const c = "1111111111111111111111111111111111111111"
+	for _, tc := range []struct {
+		name string
+		edit func(p *project)
+		want *ReviewKeys
+		why  string
+	}{
+		{"既定（reviewer・review_rounds が無い）", func(*project) {}, &ReviewKeys{review: "on", reviewer: "codex-review", rounds: 2}, ""},
+		{"Chief of Staff が書いた reviewer・review_rounds", func(p *project) {
+			p.tasks[0]["reviewer"], p.tasks[0]["review_rounds"] = "agy-review", "3"
+			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t5", Change: map[string]any{"reviewer": "agy-review", "review_rounds": "3"}})
+		}, &ReviewKeys{review: "on", reviewer: "agy-review", rounds: 3}, ""},
+		{"担当が書いた review", func(p *project) {
+			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t7", Change: map[string]any{"review": "on"}})
+		}, nil, "issue.yaml の review が on/off でない、または最後に書いたのが Chief of Staff でない"},
+		{"担当が上げた review_rounds", func(p *project) {
+			p.tasks[0]["review_rounds"] = "5"
+			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t7", Change: map[string]any{"review_rounds": "5"}})
+		}, nil, "issue.yaml の reviewer・review_rounds を最後に書いたのが Chief of Staff でない"},
+		{"Chief of Staff が起き直して端末が替わった", func(p *project) {
+			os.WriteFile(filepath.Join(p.l.Dir, "config.yaml"), []byte("version: 3\nchief_of_staff: t6\nrepos: [github.com/example/app]\n"), 0o644)
+		}, nil, "issue.yaml の review が on/off でない、または最後に書いたのが Chief of Staff でない"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := newScripted(t, "hc", "gh")
+			var log strings.Builder
+			p := reviewProject(t, &log)
+			tc.edit(p)
+			got, why := p.verifyReviewKeys(p.tasks[0])
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) || why != tc.why {
+				t.Fatalf("verifyReviewKeys = %+v %q, want %+v %q", got, why, tc.want, tc.why)
+			}
+			if tc.want != nil {
+				return
+			}
+			rep := &contract.Report{PR: "https://github.com/example/app/pull/7", ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: c, Reviewer: "codex-review"}}
+			p.reviewRequest(p.tasks[0], rep)
+			if r := p.st.Reviewers["D-0001@"+c]; r.Skipped != tc.why || !r.Untrusted || r.Started {
+				t.Errorf("照合で見送った回を控えていない: %+v", r)
+			}
+			if got := tools.calls(); len(got) != 0 {
+				t.Errorf("照合が外れたのに gh・hc を打った: %q", got)
+			}
+		})
 	}
 }

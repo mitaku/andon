@@ -32,13 +32,12 @@ const retryReport = 3
 func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 	id, rr := t.Str("id"), rep.ReviewRequest
 	key := id + "@" + rr.Commit
-	limit, _ := strconv.Atoi(ledger.SettingsOf(t).ReviewRounds)
 	row := lastReport(p.rows, id)
 	prev, seen := p.st.Reviewers[key]
-	trusted := p.reviewKeysTrusted(t)
+	keys, distrust := p.verifyReviewKeys(t)
 	empty := func(rev string) bool { return p.returnedEmpty(rev, rr.Commit) }
 	redo := seen && prev.Started && empty(prev.ReviewerIssue)
-	if !Retry(prev, seen, limit, row, trusted, redo) {
+	if !Retry(prev, seen, row, keys, redo) {
 		return
 	}
 	r := prev
@@ -75,12 +74,15 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 			}
 		}
 	}
-	why, final := p.startReviewer(t, rep, &r)
+	why, final := distrust, true
+	if keys != nil {
+		why, final = p.startReviewer(t, rep, &r, *keys)
+	}
 	switch {
 	case why != "" && final:
-		r.Skipped, r.Failed, r.Untrusted = why, "", !trusted
-		if rr.Round > limit {
-			r.OverLimit = limit
+		r.Skipped, r.Failed, r.Untrusted = why, "", keys == nil
+		if keys != nil && rr.Round > keys.rounds {
+			r.OverLimit = keys.rounds
 		}
 		p.logf("%s のレビュアーを起動しない: %s", id, why)
 		p.notify(id, "report", contract.ReportDetail{Report: p.reportPath(id)})
@@ -94,25 +96,48 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 	default:
 		r.Started, r.Failed = true, ""
 		p.logf("%s のレビュー（%d 回目）を %s（%s）で起動した", id, r.Round, r.ReviewerIssue, r.Address)
-		p.notify(id, "review-requested", contract.ReviewRequestedDetail{Round: r.Round, Reviewer: p.settings(t).Reviewer, ReviewerIssue: r.ReviewerIssue})
+		p.notify(id, "review-requested", contract.ReviewRequestedDetail{Round: r.Round, Reviewer: keys.reviewer, ReviewerIssue: r.ReviewerIssue})
 	}
 	p.st.Reviewers[key] = r
 }
 
-func Retry(prev Reviewer, seen bool, limit, row int, trusted, redo bool) bool {
+// Retry は、課題の review_request（控え prev。seen は控えがあるか）でレビュアーの起動を試すか。row は担当の最後の報告の行、
+// keys は照合を通った予約キー（外れていれば nil）、redo は起動した回のレビュアーが結果を残さずに返ったか。
+// 上限が上がったか・照合が戻ったかは、照合を通った keys でだけ見る（照合の外れた review_rounds で拾い直さない）。
+func Retry(prev Reviewer, seen bool, row int, keys *ReviewKeys, redo bool) bool {
 	switch {
 	case !seen:
 		return true
 	case prev.Started:
 		return redo && row > prev.Row
 	case prev.Skipped != "":
-		return row > prev.Row || (prev.OverLimit > 0 && limit > prev.OverLimit) || (prev.Untrusted && trusted)
+		return row > prev.Row || (keys != nil && ((prev.OverLimit > 0 && keys.rounds > prev.OverLimit) || prev.Untrusted))
 	}
 	return true
 }
 
-func (p *project) reviewKeysTrusted(t ledger.Issue) bool {
-	return p.l.Trusted(p.rows, t, "review") && p.trusted(t, "reviewer") && p.trusted(t, "review_rounds")
+// ReviewKeys は、レビュアーの起動が読む予約キー（review・reviewer・review_rounds）のうち、照合（contract.md §2 の履歴の照合。
+// Chief of Staff が最後に書いた値か）を通ったもの。作るのは verifyReviewKeys だけで、照合が外れれば作らない（nil）。
+// レビュアーを起動する段（Retry・startReviewer）は課題から予約キーを直に読まず、この値だけを読む。照合の結果を真偽の値で
+// 持ち回ると、照合を忘れても値が読めた（ADR-0034 決めたこと 9）。
+type ReviewKeys struct {
+	review   string // on・off
+	reviewer string // レビュアーのプロファイル（無ければ規則の値。settings）
+	rounds   int    // review_rounds
+}
+
+// verifyReviewKeys は、課題 t の予約キーを照合し、通れば ReviewKeys を、外れれば nil と見送る理由を返す。
+// reviewer と review_rounds は、無い（既定で読む）ときも通す（trusted）。review は無いと通さない。
+func (p *project) verifyReviewKeys(t ledger.Issue) (*ReviewKeys, string) {
+	s := p.settings(t)
+	switch {
+	case s.Review == "" || !p.l.Trusted(p.rows, t, "review"):
+		return nil, "issue.yaml の review が on/off でない、または最後に書いたのが Chief of Staff でない"
+	case !p.trusted(t, "reviewer") || !p.trusted(t, "review_rounds"):
+		return nil, "issue.yaml の reviewer・review_rounds を最後に書いたのが Chief of Staff でない"
+	}
+	n, _ := strconv.Atoi(s.ReviewRounds) // SettingsFor が 1 以上の数か既定の 2 にしてある
+	return &ReviewKeys{review: s.Review, reviewer: s.Reviewer, rounds: n}, ""
 }
 
 func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev string) string, live func(rev string) (addr string, turn int, ok bool), empty func(rev string) bool) (Reviewer, bool) {
@@ -235,18 +260,13 @@ func (p *project) previousReviewBase(id, prev string) string {
 	return base
 }
 
-func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewer) (why string, final bool) {
+// startReviewer は、照合を通った予約キー keys で、課題 t のレビュアーを起動する（予約キーは keys だけを読む）。
+func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewer, keys ReviewKeys) (why string, final bool) {
 	// reviewer が無い課題（review が off で差分がレベル B・C）は規則の値で起動する（ADR-0070 決めたこと 7）
-	id, rr, s := t.Str("id"), rep.ReviewRequest, p.settings(t)
-	limit, _ := strconv.Atoi(s.ReviewRounds)
+	id, rr := t.Str("id"), rep.ReviewRequest
 	r.Repo = t.Str("repo")
-	switch {
-	case s.Review == "" || !p.l.Trusted(p.rows, t, "review"):
-		return "issue.yaml の review が on/off でない、または最後に書いたのが Chief of Staff でない", true
-	case !p.trusted(t, "reviewer") || !p.trusted(t, "review_rounds"):
-		return "issue.yaml の reviewer・review_rounds を最後に書いたのが Chief of Staff でない", true
-	case rr.Round > limit:
-		return fmt.Sprintf("追加の回（%d 回目／上限 %d）。起動するかは Chief of Staff が決める（review_rounds を上げれば起動する）", rr.Round, limit), true
+	if rr.Round > keys.rounds {
+		return fmt.Sprintf("追加の回（%d 回目／上限 %d）。起動するかは Chief of Staff が決める（review_rounds を上げれば起動する）", rr.Round, keys.rounds), true
 	}
 	owner, name, number, ok := contract.ParsePR(rep.PR)
 	switch {
@@ -262,8 +282,8 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 	} else if head != rr.Commit {
 		return fmt.Sprintf("review_request の commit（%s）が PR の head（%s）と違う", rr.Commit[:12], head[:12]), true
 	}
-	if s.Review == "off" {
-		need, cl, err := gate.NeedsReview(p.l, p.rows, t, s.Review, rep, rr.Commit)
+	if keys.review == "off" {
+		need, cl, err := gate.NeedsReview(p.l, p.rows, t, keys.review, rep, rr.Commit)
 		if err != nil {
 			return "差分のレベルを決められない: " + err.Error(), false
 		}
@@ -302,7 +322,7 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		if rr.Previous != nil {
 			sp = reviewSpan(dir, "https://github.com/"+owner+"/"+name, rep.PR, *rr.Previous, rr.Commit, p.previousReviewBase(id, *rr.Previous), from)
 		}
-		rev, err := p.l.Run(reviewerBrief(p.l, t, rep, *r, sp, owner+"/"+name, number, from), "add", title, "--profile", s.Reviewer, "--parent", id, "--round", strconv.Itoa(rr.Round), "--brief", "-")
+		rev, err := p.l.Run(reviewerBrief(p.l, t, rep, *r, sp, owner+"/"+name, number, from), "add", title, "--profile", keys.reviewer, "--parent", id, "--round", strconv.Itoa(rr.Round), "--brief", "-")
 		if err != nil || !idRe.MatchString(rev) {
 			return fmt.Sprintf("レビュアーの課題を足せない: %v %q", err, rev), false
 		}
@@ -327,7 +347,7 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		if _, err := p.l.Run("", "set", rev, "worktree="+r.Worktree); err != nil {
 			return fmt.Sprintf("%s の kanban に worktree を書けない（todo のまま。次の見回りで起動し直す）: %v", rev, err), false
 		}
-		started, session, err := p.runReviewer(t, rev, title, s.Reviewer, launch.LaunchStart, r.Worktree)
+		started, session, err := p.runReviewer(t, rev, title, keys.reviewer, launch.LaunchStart, r.Worktree)
 		if err != nil {
 			what := "hc run に失敗"
 			if errors.As(err, new(notReady)) {
