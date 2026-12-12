@@ -17,7 +17,7 @@
 | 6 | command の照合は変えず、報告の `反論:` の行の書式は、捨てた理由に「前からある」を足すだけにする | `package/skills/worker/SKILL.md` | 生きている（§7 の `反論:` の雛形の捨てた理由） |
 | 7 | 新しい文は、文を字面で守る検査が要の文を丸ごと比べ、古い頼み方に戻した写しで落とす | `tests/package/29-pre-review-rebuttal.sh` | 生きている（頼み方・確かめ方・前からある疑いの行を丸ごと比べ、古い文に戻した写しで落とす） |
 | 8 | 落ちる検査を書けた疑いが、分かれ目の木でも同じに落ちるなら、範囲の外は直さず `## Next` に残す | `package/skills/worker/SKILL.md` | 生きている（§4 の前からある疑いの箇条） |
-| 9 | 当てたあとの検証は、反論の段を読む細かい機能 `wl-rebuttal` の手順に、頼み方と数え方と捨てた理由の読みを足す | `.claude/skills/verify-andon/features/worker-launch.md` | 生きている（`wl-rebuttal` の動かし方の「重さで絞らない頼みと数え方」） |
+| 9 | 当てたあとの検証は、反論の段を読む細かい機能 `wl-rebuttal` の手順に、頼み方と数え方と捨てた理由の読みを足す | `.claude/skills/verify-andon/features/worker-launch.md` | 生きている（`wl-rebuttal` の動かし方の「重さで絞らない頼みと数え方」。細部の `tests/verify-andon.sh` の 4b への登録は、4b が無くなり、ADR-0080 決めたこと 11 が PR の差分の地図の行に読み替えた） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
