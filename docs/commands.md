@@ -52,6 +52,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 | `andon task create` | 役 | オーナーの手作業を 1 本作るか、置いてある束に 1 行足す |
 | `andon task call` | 役 | 束の置いておく印を外して呼び、まだ見られない行を置いてある束へ持ち越す |
 | `andon task close` | 役 | 束の行を済みにし、開いている行の数を出す |
+| `andon task handoff` | 役・オーナー・機械 | オーナーの手作業を、ホストの Claude Code に貼れる文にして出す（読むだけ） |
 | `andon triage collect` | 役 | kanban の溜まったものと repo ごとの最新の main を JSON に集める |
 | `andon triage apply` | 役 | 仕分けの決定（decisions.json）を kanban に当てる |
 | `andon triage verdict` | 役 | 判断の閉じと課題を閉じる判定を1件ずつ「閉じてよい」か「覆す」と書く |

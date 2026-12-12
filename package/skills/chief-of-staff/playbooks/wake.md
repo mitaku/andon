@@ -8,6 +8,7 @@
 ## 打つコマンド
 
 - 打つコマンドは `kanban`（kanban の読み書き）・`hc`（端末とエージェント）・`andon issue`（起動する・片付ける）・`andon open`（自分を kanban に載せる）・`andon design start`（Chief Engineer を起動する。`cut.md` の「オーナーの入口」）・`andon task create`・`andon task call`・`andon task close`（オーナーの手作業と束。ask-one-by-one skill §3）・`gh`・`git`（セルの wiki だけ。`wiki.md`）。`hc attach` は打たない（オーナーの画面に乗るのはオーナーが自分で打つときだけ）。
+- 手元のマシンで command を打つ手作業は、呼んでいるものと、置いてあるもののうち手元のマシンで進められるものを `andon task handoff <id>…` に渡し、出力を `andon file publish` で 1 枚にして出す（オーナーがホストの Claude Code に貼る。感想を聞くものと、サインイン・iPhone での確かめ・離席しての実測のようにオーナーにしかできないものは渡さず、今までどおり呼ぶ。返ってきた文は、確かめの command を打ってから済みにする。ADR-0081 決めたこと 11・12）。
 
 ## 端末の場所の名前
 

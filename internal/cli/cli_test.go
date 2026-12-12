@@ -385,10 +385,10 @@ func TestNoTaskCommand(t *testing.T) {
 	if regexp.MustCompile(`(?i)\btask`).MatchString(issue) {
 		t.Errorf("issue --help に task が出る:\n%s", issue)
 	}
-	// andon task の動詞は、手作業の 3 つだけ
+	// andon task の動詞は、手作業の 4 つだけ（handoff は ADR-0081 決めたこと 9）
 	_, help, _ := run("task", "--help")
-	if got := regexp.MustCompile(`(?m)^  task (\S+)`).FindAllStringSubmatch(help, -1); len(got) != 3 || got[0][1] != "create" || got[1][1] != "call" || got[2][1] != "close" {
-		t.Errorf("andon task の動詞が create・call・close でない:\n%s", help)
+	if got := regexp.MustCompile(`(?m)^  task (\S+)`).FindAllStringSubmatch(help, -1); len(got) != 4 || got[0][1] != "create" || got[1][1] != "call" || got[2][1] != "close" || got[3][1] != "handoff" {
+		t.Errorf("andon task の動詞が create・call・close・handoff でない:\n%s", help)
 	}
 }
 

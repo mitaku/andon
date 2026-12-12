@@ -603,6 +603,15 @@ func brief(dir string) (string, []string) {
 	if text == "" {
 		return "", nil
 	}
+	links := Links(text)
+	if r := []rune(text); len(r) > maxSteps {
+		text = strings.TrimSpace(string(r[:maxSteps])) + stepsCut
+	}
+	return text, links
+}
+
+// Links は文の中の http(s) の URL を、出てくる順に重ねずに返す（手作業の行の links と、andon task handoff の依頼書のリンク）。
+func Links(text string) []string {
 	var links []string
 	for _, u := range urlPattern.FindAllString(text, -1) {
 		// 山括弧・引用符・バッククォートで切り、文の終わりの句読点と、Markdown のリンクや括弧の閉じを落とす
@@ -617,10 +626,7 @@ func brief(dir string) (string, []string) {
 			links = append(links, u)
 		}
 	}
-	if r := []rune(text); len(r) > maxSteps {
-		text = strings.TrimSpace(string(r[:maxSteps])) + stepsCut
-	}
-	return text, links
+	return links
 }
 
 // maxBriefBytes は依頼書を読む上限。超えた分は読まない（手作業の行に運ぶ本文は maxSteps 文字まで）。
