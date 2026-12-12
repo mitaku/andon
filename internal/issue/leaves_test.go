@@ -2,6 +2,7 @@ package issue
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -39,9 +40,16 @@ func reviewRequestUsageProblems(usage string) []string {
 		if !strings.Contains(l, "前の回のレビューに Must fix 以上の critical・major が返った頼み直しは") {
 			out = append(out, "変種の行を、前の回に Must fix 以上の critical・major が返った頼み直しに求めると言わない: "+l)
 		}
-		md := "## Report\n" + strings.NewReplacer(" N 件", " 1 件", " V 件", " 1 件", "<前の回の課題>", "A-0001-r1").Replace(shape) + "\n"
-		if found, enough, _, _, _ := variantLine(md, "A-0001-r1"); !found || !enough {
+		md := "## Report\n" + strings.NewReplacer(" N 件", " 1 件", " V 件", " 1 件", "記録 R", "記録 1", "<前の回の課題>", "A-0001-r1").Replace(shape) + "\n"
+		found, enough, _, _, _, runs := variantLine(md, "A-0001-r1")
+		if !found || !enough {
 			out = append(out, "usage の変種の行の形を command が前の回のレビューを名指す変種の行と読まない: "+shape)
+		}
+		if !slices.Equal(runs, []string{"1"}) {
+			out = append(out, "usage の変種の行の形から command が記録の番号を読まない: "+shape)
+		}
+		if !strings.Contains(usage, "前の回のレビューが見た commit の木で落ちた記録") {
+			out = append(out, "変種ごとに前の回のレビューが見た commit の木で落ちた記録を指すと言わない")
 		}
 	}
 	return out
@@ -62,10 +70,12 @@ func TestReviewRequestUsageProblemsCatch(t *testing.T) {
 		{"反論の行が無い", "反論の段の行（「反論: …。疑い N 件 …」。件数は数字）", "反論の段の行"},
 		{"反論の行の件数が無い", "疑い N 件 …", "疑い …"},
 		{"反論の行を1回目と言わない", "1回目は、報告の", "報告の"},
-		{"変種の行が無い", "「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件」の行", "変種の行"},
+		{"変種の行が無い", "「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件（記録 R）」の行", "変種の行"},
 		{"変種の行が前の回の課題を名指さない", "変種: <前の回の課題> の指摘のうち直した", "変種: 直した"},
 		{"変種の行の当てた数が無い", "。当てた変種 V 件", ""},
 		{"変種の行の直した数が無い", "直した N 件", "直した"},
+		{"変種の行が記録を指さない", "当てた変種 V 件（記録 R）", "当てた変種 V 件"},
+		{"変種の記録を前の回の木で撮ると言わない", "前の回のレビューが見た commit の木で落ちた記録", "落ちた記録"},
 		{"Must fix 以上を言わない", "Must fix 以上の critical・major", "critical・major"},
 		{"critical・major を言わない", "Must fix 以上の critical・major が返った", "Must fix 以上の指摘が返った"},
 	} {

@@ -372,6 +372,9 @@ r7=$(as t5 kanban add "$id7 のレビュー（1 回目）" --parent "$id7" --pro
 mkdir -p "kanban/issues/$r7/library"
 jq -n --arg c "$(git -C "$tmp/wt" rev-parse HEAD)" '{commit: $c, findings: [{severity: "major", file: "f", line: 1}]}' > "kanban/issues/$r7/library/findings.json"
 as t9 kanban start "$r7" >/dev/null; as t9 kanban review "$r7" >/dev/null
+# 変種ごとに、前の回のレビューが見た commit（今の HEAD）の木で落ちる記録を撮ってから直す（worker skill §4 の 4）
+"$andon" issue record "$id7" --expect fail -- false >/dev/null 2>&1 || die 'record: 前の回の木で変種の記録を撮れない'
+"$andon" issue record "$id7" --expect fail -- false >/dev/null 2>&1 || die 'record: 前の回の木で2つ目の変種の記録を撮れない'
 c7=$(commit seven)
 echo "$c7" > "$tmp/prhead"
 "$andon" issue report "$id7" <<<"$rq" >/dev/null
@@ -393,7 +396,14 @@ done
 # 当てた変種が直した指摘の数に届かない行も断る
 expect_fail "当てた変種（1 件）が、$r7 の指摘のうち直した数（2 件）より少ない" "$andon" issue review-request "$id7" <<<$'## Report\n変種: '"$r7"' の指摘のうち直した 2 件。当てた変種 1 件。'
 cmp -s "$tmp/report7.json" "kanban/issues/$id7/library/report.json" || die '変種が足りないのに report.json を書いた'
-"$andon" issue report "$id7" <<<"$rq"$'\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 1 件。' >/dev/null
+# 変種の行が記録を指さない（直しの形に寄せた変種を検査の名前だけで並べた根拠の出来事）・直したあとの木で撮った記録を指す行も断る
+expect_fail "当てた変種（2 件）のうち、$r7 が見た commit " "$andon" issue review-request "$id7" <<<$'## Report\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 1 件。'
+grep -qF '落ちた記録は 0 件（行が記録を指していない）' "$tmp/err" || die "review-request: 記録を指さない変種の行を断る理由が違う: $(cat "$tmp/err")"
+cmp -s "$tmp/report7.json" "kanban/issues/$id7/library/report.json" || die '変種の記録が無いのに report.json を書いた'
+"$andon" issue record "$id7" --expect fail -- false >/dev/null 2>&1 || die 'record: 直したあとの木で記録を撮れない'
+expect_fail "記録 3 は commit ${c7:0:12} で撮った" "$andon" issue review-request "$id7" <<<$'## Report\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 1 件（記録 3）。'
+cmp -s "$tmp/report7.json" "kanban/issues/$id7/library/report.json" || die '直したあとの木の記録で report.json を書いた'
+"$andon" issue report "$id7" <<<"$rq"$'\n変種: '"$r7"' の指摘のうち直した 1 件。当てた変種 2 件（記録 1・2。TestA・TestB）、うち落ちて直した 1 件。' >/dev/null
 "$andon" issue review-request "$id7" </dev/null >/dev/null || die "review-request: 前の回 $r7 を名指す変種の行があるのに断った"
 jq -e --arg c "$c7" '.review_request.round == 2 and .review_request.commit == $c' "kanban/issues/$id7/library/report.json" >/dev/null || die 'review-request: 変種の行があるのに review_request を書いていない'
 # 前の回に critical・major が無い頼み直し（minor だけ）は、行を求めない

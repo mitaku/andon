@@ -3,10 +3,12 @@ package issue
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -276,11 +278,34 @@ func (f *gateflow) worker(id, verb string, args ...string) {
 	f.t.Helper()
 	md := "## Report\n反論: 自分で。疑い 0 件。\n"
 	if rv := f.lastReviewer(id); rv != "" {
-		md += "変種: " + rv + " の指摘のうち直した 1 件。当てた変種 1 件。\n"
+		md += "変種: " + rv + " の指摘のうち直した 1 件。当てた変種 1 件（記録 " + strconv.Itoa(f.variantRun(id, rv)) + "）。\n"
 	}
 	if rc, out, errb := f.andon("t7", f.worktree(id), md, append([]string{verb, id}, args...)...); rc != 0 {
 		f.t.Fatalf("andon issue %s %s: 終了コード %d %s %s", verb, id, rc, out, errb)
 	}
+}
+
+// variantRun は、レビュアーの課題 rv が見た commit の木で変種が落ちた記録を、課題 id の library/runs/ に次の番号で置き、番号を返す
+// （andon issue record が書く形。頼み直しの変種の行が指す）。rv の findings.json がまだ無ければ置かずに 0 を返す。
+func (f *gateflow) variantRun(id, rv string) int {
+	f.t.Helper()
+	fs, err := contract.ReadFindings(filepath.Join(f.l.Library(rv), "findings.json"))
+	if err != nil {
+		return 0
+	}
+	dir := filepath.Join(f.l.Library(id), "runs")
+	n := 1
+	for ; ; n++ {
+		if _, err := os.Stat(filepath.Join(dir, strconv.Itoa(n)+".json")); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	b, _ := json.Marshal(map[string]any{"id": n, "command": []string{"go", "test", "./..."}, "expect": "fail", "exit_code": 1,
+		"commit": fs.Commit, "dirty": true, "started_at": now, "finished_at": now, "output": contract.RunOutput(n), "output_bytes": 0, "truncated": false})
+	f.write(filepath.Join(dir, strconv.Itoa(n)+".json"), string(b)+"\n")
+	f.write(filepath.Join(dir, strconv.Itoa(n)+".log"), "")
+	return n
 }
 
 // lastReviewer は課題 id のレビュアーの子課題のうち最後のもの（無ければ空）。

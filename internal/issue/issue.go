@@ -315,7 +315,8 @@ func fullCount(s string) (int, bool) {
 // 収まらない行の件数の字（無ければ空）。件数は fullCount で読む: int の範囲を超える数を桁あふれで小さい数に読むと、
 // 「直した 18446744073709551617 件。当てた変種 1 件」が直した 1 件と読まれて通るため。収まらない行は届くと数えない。
 // 前の回より古い回の行（stdin なしで引き継いだ前の報告に残る行）は、別のレビューの課題を名指すので数えない。
-func variantLine(md, review string) (found, enough bool, fixed, variants int, big string) {
+// runs は、届く行が指す記録の番号の字（「記録 5・6」の 5 と 6。並びの順で、重なりも数の読めない字もそのまま）。
+func variantLine(md, review string) (found, enough bool, fixed, variants int, big string, runs []string) {
 	id := regexp.MustCompile(regexp.QuoteMeta(review) + `([^0-9]|$)`)
 	for _, line := range reportLines(md) {
 		m := variantRe.FindStringSubmatch(line)
@@ -336,10 +337,74 @@ func variantLine(md, review string) (found, enough bool, fixed, variants int, bi
 		}
 		fixed, variants = f, v
 		if variants >= fixed {
-			return true, true, fixed, variants, ""
+			for _, m := range variantRunRe.FindAllStringSubmatch(line, -1) {
+				if m[2] == "" {
+					runs = append(runs, runNumRe.FindAllString(m[1], -1)...)
+				}
+			}
+			return true, true, fixed, variants, "", runs
 		}
 	}
-	return found, false, fixed, variants, big
+	return found, false, fixed, variants, big, nil
+}
+
+// variantRunRe は、変種の行が指す記録（「記録 5・6・7」「記録 5、記録 6」）。番号は半角か全角の数字で、・、, で並べてよい。
+// 数のあとに「件」が続く字（「起動記録 0 件」）は記録の数で、番号でないので読まない（2 つ目の組が空でない）。
+var variantRunRe = regexp.MustCompile(`記録[ \t]*([0-9０-９]+(?:[ \t]*[・、,，][ \t]*[0-9０-９]+)*)([ \t]*件)?`)
+
+var runNumRe = regexp.MustCompile(`[0-9０-９]+`)
+
+// variantRuns は、変種の行が指す記録のうち、変種が前の回のレビューの見た木で同じ誤りになったことを示すものを数える。
+// 数えるのは、fail を期待して 0 以外で終わり、前の回のレビューが見た commit（findings.json の commit）で撮り、前の回のレビュアーの
+// 課題ができたあと（created より後）に始めた記録だけ。同じ番号は1度だけ数える。数えない記録は理由を problems に返す。
+// 直した担当が直しの形に寄せて選んだ変種は、前の回の木では誤りにならない（直す前から通る）か、直したあとの木でしか撮れないので数えない。
+func (c *ctx) variantRuns(runs []string, last *lastReview) (good int, problems []string) {
+	seen := map[int]bool{}
+	var since time.Time
+	if t, err := time.Parse(time.RFC3339, last.created); err == nil {
+		since = t
+	}
+	for _, s := range runs {
+		n, ok := fullCount(s)
+		if !ok || n < 1 {
+			problems = append(problems, fmt.Sprintf("記録 %s は番号として読めない", s))
+			continue
+		}
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		r, err := contract.ReadRun(filepath.Join(c.l.Library(c.id), "runs", strconv.Itoa(n)+".json"))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			problems = append(problems, fmt.Sprintf("記録 %d が無い", n))
+			continue
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("記録 %d が読めない（%v）", n, err))
+			continue
+		case r.ID != n:
+			problems = append(problems, fmt.Sprintf("記録 %d が読めない（id が %d）", n, r.ID))
+			continue
+		case r.Expect != "fail":
+			problems = append(problems, fmt.Sprintf("記録 %d は fail を期待していない（%s）", n, r.Expect))
+			continue
+		case !r.Met():
+			problems = append(problems, fmt.Sprintf("記録 %d は落ちていない（終了コード %d）", n, r.ExitCode))
+			continue
+		case r.Commit != last.findings.Commit:
+			problems = append(problems, fmt.Sprintf("記録 %d は commit %.12s で撮った（%s が見た commit %.12s でない）", n, r.Commit, last.id, last.findings.Commit))
+			continue
+		}
+		if !since.IsZero() {
+			at, err := time.Parse(time.RFC3339, r.StartedAt)
+			if err != nil || at.Before(since) {
+				problems = append(problems, fmt.Sprintf("記録 %d は %s を頼む前に撮った（started_at %s）", n, last.id, r.StartedAt))
+				continue
+			}
+		}
+		good++
+	}
+	return good, problems
 }
 
 // mustFixFindings は、レビューの指摘のうち、critical・major で、Must fix（must_fix）以上の重さのものの数。must_fix が読めなければ
@@ -697,13 +762,24 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	// （worker skill §4 の 4）。指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なっていた。
 	// 前の回に critical・major が無い頼み直し（rebase のあと・直すものの無い回のあと）は求めない
 	if last != nil && mustFixFindings(last.findings, s.MustFix) > 0 {
-		switch found, enough, fixed, variants, big := variantLine(md, last.id); {
+		switch found, enough, fixed, variants, big, runs := variantLine(md, last.id); {
 		case !found:
 			return fail("前の回のレビュー %s に critical・major が返った。頼み直す前に、直した指摘ごとに同じ照合を通る変種を当てる（worker skill §4 の 4）。報告の ## Report に「変種: %s の指摘のうち直した N 件。当てた変種 V 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。変種を当てて andon issue report で行を書いてから打ち直す", last.id, last.id)
 		case !enough && big != "":
 			return fail("報告の「変種:」の行の件数 %s は多すぎる（数として読めない）。直した指摘の数と当てた変種の数を数え直し、andon issue report で行を書き直してから打ち直す", big)
 		case !enough:
 			return fail("報告の「変種:」の行の当てた変種（%d 件）が、%s の指摘のうち直した数（%d 件）より少ない。直した指摘ごとに変種を1件以上当て（worker skill §4 の 4）、andon issue report で行を書き直してから打ち直す", variants, last.id, fixed)
+		default:
+			// 当てた変種は、前の回のレビューが見た木で同じ誤りになることを記録で示す。行の数だけを見ると、直した担当が直しの形に
+			// 寄せて選んだ変種（直す前から通る入力・直しの検査そのもの）でも行が書けて通り、同じ照合の別の形が次の回でまた
+			// critical・major になっていた
+			if good, problems := c.variantRuns(runs, last); good < variants {
+				why := "行が記録を指していない"
+				if len(problems) > 0 {
+					why = strings.Join(problems, "・")
+				}
+				return fail("報告の「変種:」の行の当てた変種（%d 件）のうち、%s が見た commit %.12s の木で落ちた記録は %d 件（%s）。変種ごとに、直す前のその木で検査を andon issue record %s --expect fail -- <command> で撮り、行に「記録 <番号>」で書いてから打ち直す（worker skill §4 の 4）", variants, last.id, last.findings.Commit, good, why, c.id)
+			}
 		}
 	}
 	limit, _ := strconv.Atoi(s.ReviewRounds)
@@ -802,6 +878,7 @@ func (c *ctx) countedReviewers() func(t ledger.Issue) bool {
 type lastReview struct {
 	id       string
 	findings *contract.Findings
+	created  string // レビュアーの課題の created（変種の記録がこれより後に撮られたかを見る）
 }
 
 // rounds は今度の回と前回の commit と前の回のレビューを数える: レビュアーの子課題（profile が *-review）の findings.json の
@@ -880,7 +957,7 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, []string, error) {
 		}
 		if n > revRound || (n == revRound && at >= revAt) {
 			revRound, revAt = n, at
-			lastRev = &lastReview{id: t.Str("id"), findings: f}
+			lastRev = &lastReview{id: t.Str("id"), findings: f, created: t.Str("created")}
 		}
 	}
 	// rebase で head が変わっても、照合が読むレビューと PR の差分（足した行と消した行）が同じなら、そのレビューを head に
