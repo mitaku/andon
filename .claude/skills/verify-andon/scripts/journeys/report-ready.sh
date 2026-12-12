@@ -742,12 +742,17 @@ ckview none 1 OPEN "$ckh" '[{"__typename":"StatusContext","context":"andon/gate"
 # PR の head が HEAD に追いつかない（push していない）。読めない返事が続く。--timeout 1 で、通る PR と終わらない checks
 ckview lag 1 OPEN 0000000000000000000000000000000000000001 "$okrun"
 mkdir -p "$tmp/ck/err"; echo ERR >"$tmp/ck/err/view-1.json"
+# PR の head が 75 秒まで古く、90 秒目に追いついた直後は go だけが通り、次に tests が落ちる。待ち始めから 90 秒を数えると、
+# 追いついた直後に「通った（go）」で返って落ちる（追いついてから 90 秒は通ったと言わない、を見る）
+for n in 1 2 3 4 5 6; do ckview caught $n OPEN 0000000000000000000000000000000000000001 '[]'; done
+ckview caught 7 OPEN "$ckh" "$okrun"
+ckview caught 8 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE"}]'
 ckview short 1 OPEN "$ckh" "$okrun"
 ckview slow 1 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"IN_PROGRESS","conclusion":""}]'
 ckview unknown 1 OPEN "$ckh" '[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"ACTION_REQUIRED"}]'
 ckview nostate 1 "" "$ckh" "$okrun"
 # 待ちは 60〜90 秒かかるので、裏で並べて回し、その間にすぐ返る場面を見る
-for s in late none lag err; do (ckrun $s >"$tmp/ck/$s.out" 2>&1; echo $? >"$tmp/ck/$s.rc") & done
+for s in late none lag err caught; do (ckrun $s >"$tmp/ck/$s.out" 2>&1; echo $? >"$tmp/ck/$s.rc") & done
 for s in short slow; do (ckrun $s --timeout 1 >"$tmp/ck/$s.out" 2>&1; echo $? >"$tmp/ck/$s.rc") & done
 ckrc=0; step "rr-checks: checks が 1 つ落ちたら、ほかの終わりを待たずに返す" ckrun fail || ckrc=$?
 [ "$ckrc" = 1 ] && grep -qxF "$ck checks: 落ちた（tests）。commit ${ckh:0:12}" "$tmp/step.out" \
@@ -771,7 +776,7 @@ ckrc=0; ckid=$ckn2 step "rr-checks: report.json に pr が無い課題 $ckn2" ck
 [ "$ckrc" = 5 ] && grep -qF 'report.json に pr が無い' "$tmp/step.out" \
   && ok "rr-checks: report.json に pr が無ければ、gh を読まずに理由と終了コード 5 で返る" || fail "rr-checks: pr の無い報告を終了コード 5 で返さない（$ckrc）"
 wait
-for s in late none lag err short slow; do echo "-- rr-checks: 場面 $s（終了コード $(cat "$tmp/ck/$s.rc")）"; sed 's/^/  | /' "$tmp/ck/$s.out"; done
+for s in late none lag err caught short slow; do echo "-- rr-checks: 場面 $s（終了コード $(cat "$tmp/ck/$s.rc")）"; sed 's/^/  | /' "$tmp/ck/$s.out"; done
 [ "$(cat "$tmp/ck/late.rc")" = 0 ] && grep -qxF "$ck checks: 通った（go・tests）。commit ${ckh:0:12}" "$tmp/ck/late.out" \
   && ok "rr-checks: PR を出した直後で checks がまだ出ない間と、先の checks だけが通った間は返らず、出揃って終わってから通ったと返る" \
   || fail "rr-checks: checks が出揃う前に返ったか、通ったを返さない"
@@ -782,6 +787,9 @@ ckn=$(grep -c . "$tmp/ck/none/reads" 2>/dev/null || true)
 [ "$(cat "$tmp/ck/lag.rc")" = 5 ] && grep -qF '追いつかない' "$tmp/ck/lag.out" && ! grep -qF '通った' "$tmp/ck/lag.out" \
   && ok "rr-checks: PR の head が HEAD に追いつかなければ、古い head の checks で通ったと言わずに終了コード 5 で返る" \
   || fail "rr-checks: PR の head が追いつかない場面を終了コード 5 で返さない"
+[ "$(cat "$tmp/ck/caught.rc")" = 1 ] && grep -qF "$ck checks: 落ちた（tests）" "$tmp/ck/caught.out" \
+  && ok "rr-checks: PR の head が遅れて追いついた直後は、先の checks だけで通ったと言わず、あとから落ちた checks で終了コード 1 を返す" \
+  || fail "rr-checks: PR の head が追いついた直後に、出揃う前の checks で返った"
 [ "$(cat "$tmp/ck/err.rc")" = 5 ] && grep -qF '5 回続けて' "$tmp/ck/err.out" \
   && ok "rr-checks: gh が続けて読めなければ、5 回読み直してから終了コード 5 で返る" || fail "rr-checks: 続けて読めない場面を終了コード 5 で返さない"
 [ "$(cat "$tmp/ck/short.rc")" = 0 ] && grep -qF "$ck checks: 通った（go）" "$tmp/ck/short.out" \
