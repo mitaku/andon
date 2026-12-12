@@ -7,10 +7,13 @@
 // Its one way to write is `andon waiting answer` on a decision the output marks answerable, run only when
 // the person picks an option and then presses the answer button (decisions 17 and 18). The command checks
 // the question and writes the answer; the mod holds no rule of what may be answered.
+// Opened as an overlay (the palette, or the pane's header button), the same mod draws the sweep instead: every
+// project's waits one at a time, answered with the keys (ADR-0081 decisions 3 to 8). A task's handoff text, from
+// `andon task handoff`, goes to the clipboard unchanged (decision 9).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, terminals, exec, run, theme, window, layout, nextCommand } from "herdr";
+import { spaces, panes, focused, terminals, exec, run, theme, window, layout, nextCommand, props, closeOverlay } from "herdr";
 
 const CHROME = "mods/workspace-chrome";
 export const VERSION = 1;
@@ -21,6 +24,14 @@ const KIND = { merge: "Merge", decision: "Decide", task: "Do" };
 const QUESTION = /^[A-Za-z0-9][A-Za-z0-9._-]*#[1-9][0-9]*$/;
 // The andon layout's right panel, which the inbox shows this block in (layout.show) and this pane hides.
 export const PANEL = "panel";
+// A project name the mod passes to andon, as the inbox checks it: the shape of a kanban project's slug.
+const SLUG = /^[a-z0-9][a-z0-9_-]*$/;
+// An issue id the mod passes to andon: it starts with a letter or digit, so it is never a flag.
+const ISSUE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// How long "Copied" stays on the copy button.
+const COPIED_MS = 2000;
+// The sweep: after moving to a row, Enter and the digits wait this long (ADR-0081 decision 6). A test changes it.
+export const SWEEP = { settleMs: 700 };
 
 // Whether a layout tree has this mod inside the panel: only then can the pane close it.
 function holds(node, under) {
@@ -98,6 +109,45 @@ export function answerFailure(r) {
   return `Not answered: ${firstLine(r.stderr) || `exit ${r.code}`}`;
 }
 
+// A call the App doesn't end in time (the mod waits a little past the command's own timeout): the same as no run.
+const HUNG = Symbol("hung");
+const CALL_LIMIT_MS = TIMEOUT_MS + 5000;
+function within(timer, call) {
+  return Promise.race([call, new Promise((resolve) => timer?.after?.(CALL_LIMIT_MS, () => resolve(HUNG)))]);
+}
+
+// What one run of `andon task handoff` gives: { text } to put on the clipboard as it is, or { reason } in one line.
+// A cell whose andon has no such leaf refuses the name (exit 2): nothing goes to the clipboard.
+export function handoffOutput(r) {
+  if (!r) return { reason: "andon task handoff did not run" };
+  if (r.code === 127) return { reason: "This cell has no andon: update the cell's Andon" };
+  if (r.code === 2 && MISMATCH.test(String(r.stderr ?? ""))) return { reason: "This cell's andon has no andon task handoff: update the cell's Andon" };
+  if (r.code !== 0) return { reason: `Not copied: ${firstLine(r.stderr) || `exit ${r.code}`}` };
+  if (!String(r.stdout ?? "").trim()) return { reason: "Not copied: andon task handoff printed nothing" };
+  return { text: String(r.stdout) };
+}
+
+// Runs `andon task handoff <id> --project <slug>` on the machine the row was read on: { text } or { reason }.
+async function runHandoff(timer, id, project, where) {
+  if (!ISSUE.test(String(id ?? "")) || !SLUG.test(String(project ?? ""))) return { reason: "Not copied: the row has no issue or project andon takes" };
+  try {
+    // The command and its arguments are fixed: the id and the project come from the output, checked above.
+    const r = await within(timer, exec("andon", ["task", "handoff", id, "--project", project], { cwd: where.cwd ?? undefined, on: where.on, timeout: TIMEOUT_MS }));
+    return r === HUNG ? { reason: "Not copied: andon task handoff did not answer in time" } : handoffOutput(r);
+  } catch (e) {
+    return { reason: `Can't run andon task handoff: ${firstLine(e?.message ?? e)}` };
+  }
+}
+
+// Writes the handoff text, unless the clipboard changed since the press (you copied something else meanwhile).
+// Null when written, else the reason in one line.
+function putHandoff(cx, got, before) {
+  if (got.reason) return got.reason;
+  if (cx.read_from_clipboard?.() !== before) return "Not copied: the clipboard changed while andon task handoff ran";
+  cx.write_to_clipboard(got.text);
+  return null;
+}
+
 // A web link: http(s) only, anything else could name a program.
 const WEB = /^https?:\/\/[^\s]+$/i;
 
@@ -111,6 +161,13 @@ function openWeb(url) {
 export default class Waiting extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
+    this.timer = cx.timer;
+    // Opened as an overlay: the sweep, read once now and after each answer, never on a timer (decision 8).
+    this.overlay = props()?.overlay ?? null;
+    if (this.overlay) {
+      this.initSweep(cx);
+      return;
+    }
     this.where = null;
     this.data = null;
     this.reason = null;
@@ -196,6 +253,29 @@ export default class Waiting extends View {
     this.answering = new Set();
     this.answered = new Map();
     this.failed = new Map();
+    this.copied = new Set();
+    this.copyFailed = new Map();
+  }
+
+  // The copy button on a task row: the handoff text of its issue, from the row's project on its machine.
+  copy(i, cx) {
+    const k = this.key(i), where = this.where, project = this.data?.project;
+    if (!this.current(i) || i.kind !== "task" || !where?.cwd) return;
+    this.copyFailed.delete(k);
+    const before = cx.read_from_clipboard?.();
+    cx.spawn(async (cx) => {
+      const got = await runHandoff(this.timer, i.id, project, where);
+      // The place changed meanwhile (even before the pane read it): nothing is written.
+      const here = this.place();
+      if (this.where !== where || where.key !== JSON.stringify([here.cwd, here.on])) return;
+      const reason = putHandoff(cx, got, before);
+      if (reason) this.copyFailed.set(k, reason);
+      else {
+        this.copied.add(k);
+        this.timer?.after(COPIED_MS, (cx) => { this.copied.delete(k); cx.notify(); });
+      }
+      cx.notify();
+    });
   }
 
   // A row's key for its element ids and for opening it: a decision by its question (an issue can have two),
@@ -322,6 +402,8 @@ export default class Waiting extends View {
     else if (this.answerable(i)) parts.push(line("Pick an option, then answer. Anything else, tell the Chief of Staff.", t.dim));
     else if (i.kind === "decision") parts.push(line("Answer it to the Chief of Staff.", t.dim));
     if (failed) parts.push(div().id(`waiting-answer-failed-${k}`).text_size(12).text_color(t.blocked).child(failed));
+    const copyFailed = this.copyFailed.get(k);
+    if (copyFailed) parts.push(div().id(`waiting-handoff-failed-${k}`).text_size(12).text_color(t.blocked).child(copyFailed));
     if (i.holds?.length) parts.push(label("Waiting behind it"), line(i.holds.join(", "), t.muted));
     const ways = [];
     const picked = this.answerable(i) ? this.picked.get(i.question) : undefined;
@@ -331,6 +413,8 @@ export default class Waiting extends View {
         (cx) => this.answer(i, picked, cx)));
     }
     if (i.kind === "merge" && i.pr) ways.push(this.link(t, `waiting-pr-${k}`, "Open PR", () => openWeb(i.pr)));
+    // A task: its handoff text for your own Claude Code, to the clipboard (ADR-0081 decision 9).
+    if (i.kind === "task") ways.push(this.link(t, `waiting-handoff-${k}`, this.copied.has(k) ? "Copied" : "Copy for Claude Code", (cx) => this.copy(i, cx)));
     if (chief) ways.push(this.link(t, `waiting-cos-${k}`, "Go to Chief of Staff", () => run("agent.focus", { terminal: chief.address })));
     return v_flex().id(`waiting-detail-${k}`).pl(24).pr(4).pt(4).pb(6).gap(4).children(parts)
       .when(ways.length > 0, (el) => el.child(h_flex().pt(4).gap(6).children(ways)));
@@ -361,7 +445,302 @@ export default class Waiting extends View {
       .when(opened, (el) => el.child(this.detail(t, i, chief)));
   }
 
+  // ---- The sweep (ADR-0081 decisions 3 to 8): the overlay copy of this mod. ----
+
+  // Where to read: one machine and project pair per live Chief of Staff terminal, as the inbox reads them,
+  // in the inbox's Projects order (by project, then machine).
+  sweepPairs() {
+    const pairs = new Map();
+    for (const k of terminals()) {
+      const project = k.labels?.project;
+      if (k.state !== "live" || k.labels?.role !== "chief-of-staff" || !project) continue;
+      const on = k.address.includes("/") ? k.address.split("/")[0] : null;
+      const key = `${on ?? ""}/${project}`;
+      if (!pairs.has(key)) pairs.set(key, { key, on, project, cos: k.address });
+    }
+    // The inbox names this machine "local" when it orders machines.
+    const machine = (p) => p.on ?? "local";
+    return [...pairs.values()].sort((x, y) => x.project.localeCompare(y.project) || machine(x).localeCompare(machine(y)));
+  }
+
+  initSweep(cx) {
+    this.pairs = this.sweepPairs();
+    this.reads = new Map();   // pair key -> { data } or { reason }: the pair's latest read
+    this.readNo = new Map();  // pair key -> the number of the newest read sent
+    this.rows = null;         // fixed once every pair was read: { pair, item, key }
+    this.at = 0;              // the row in view; rows.length is the end
+    this.arrived = Date.now();
+    this.picked = new Map();
+    this.answering = new Set();
+    this.answered = new Map(); // row key -> the option's label, answered here
+    this.failed = new Map();
+    this.skipped = new Set();
+    this.copied = new Set();
+    this.copyFailed = new Map();
+    // A dialog takes the keyboard when it opens (focus can't move during a render).
+    cx.timer.after(30, () => this.handle.focus());
+    for (const p of this.pairs) if (SLUG.test(p.project)) this.readPair(p, cx);
+    this.buildRows();
+  }
+
+  // One read of a pair: `andon waiting list --json --project <slug>` on its machine.
+  readPair(p, cx) {
+    // Only the newest read of a pair counts: one that comes back after a later one is dropped.
+    const n = (this.readNo.get(p.key) ?? 0) + 1;
+    this.readNo.set(p.key, n);
+    cx.spawn(async (cx) => {
+      let got;
+      try {
+        // The command and its arguments are fixed: the project is a Chief of Staff's label, checked against SLUG.
+        const r = await within(this.timer, exec("andon", ["waiting", "list", "--json", "--project", p.project], { on: p.on, timeout: TIMEOUT_MS }));
+        got = r === HUNG ? { reason: "andon waiting list did not answer in time" } : readOutput(r);
+      } catch (e) {
+        got = { reason: `Can't run andon waiting list: ${firstLine(e?.message ?? e)}` };
+      }
+      if (got.data && got.data.project !== p.project) got = { reason: `andon waiting list answered for ${got.data.project}` };
+      if (this.readNo.get(p.key) !== n) return;
+      this.reads.set(p.key, got);
+      this.buildRows();
+      cx.notify();
+    });
+  }
+
+  // Once every pair was read: what calls you, pair by pair, then what is left for later, pair by pair, each
+  // in the output's order. A reserved merge that doesn't call is not shown. The rows then stay as they are.
+  buildRows() {
+    if (this.rows || this.pairs.some((p) => SLUG.test(p.project) && !this.reads.has(p.key))) return;
+    const items = (p) => this.reads.get(p.key)?.data?.items ?? [];
+    const row = (p) => (item) => ({ pair: p, item, key: `${p.key}|${item.kind}|${this.key(item)}` });
+    this.rows = [
+      ...this.pairs.flatMap((p) => items(p).filter((i) => !isLater(i) && !isReserved(i)).map(row(p))),
+      ...this.pairs.flatMap((p) => items(p).filter(isLater).map(row(p))),
+    ];
+    this.arrived = Date.now();
+  }
+
+  // The pairs that couldn't be read, each in one line.
+  lostPairs() {
+    return this.pairs.flatMap((p) => {
+      if (!SLUG.test(p.project)) return [`${p.project}: the project's name isn't one andon takes`];
+      const r = this.reads.get(p.key);
+      return r?.reason && !this.rows?.some((x) => x.pair === p) ? [`${p.project}: ${r.reason}`] : [];
+    });
+  }
+
+  // Whether the row is in its pair's latest read: a question by its question, a merge or task by kind and issue.
+  listed(r) {
+    const items = this.reads.get(r.pair.key)?.data?.items;
+    if (!Array.isArray(items)) return false;
+    return items.some((i) => this.key(i) === this.key(r.item) && i.kind === r.item.kind && !isReserved(i));
+  }
+
+  sweepAnswerable(r) {
+    const i = r?.item;
+    return Boolean(i) && i.kind === "decision" && i.answerable === true && QUESTION.test(String(i.question ?? ""))
+      && Array.isArray(i.ask?.options) && i.ask.options.length > 0;
+  }
+
+  // Whether a pick or an answer may go to this row now: answerable, in its pair's latest read, not answered here.
+  takes(r) {
+    return this.sweepAnswerable(r) && this.listed(r) && !this.answered.has(r.key) && !this.answering.has(r.key);
+  }
+
+  move(to) {
+    const end = this.rows?.length ?? 0;
+    const at = Math.max(0, Math.min(end, to));
+    if (at !== this.at) this.arrived = Date.now();
+    this.at = at;
+  }
+
+  // `andon waiting answer <id>#<n> --option <n> --project <slug>` on the machine the row was read on.
+  sweepAnswer(r, n, cx) {
+    const label = r.item.ask?.options?.[n]?.label;
+    if (!this.takes(r) || !label) return;
+    this.answering.add(r.key);
+    this.failed.delete(r.key);
+    cx.spawn(async (cx) => {
+      let reason;
+      try {
+        // The command and its arguments are fixed: the question comes from the output, the option is a number,
+        // the project is the pair's, checked against SLUG.
+        const got = await within(this.timer, exec("andon", ["waiting", "answer", r.item.question, "--option", String(n + 1), "--project", r.pair.project], { on: r.pair.on, timeout: TIMEOUT_MS }));
+        // No answer in time: it may still have written; the command refuses a second answer if it did.
+        reason = got === HUNG ? "Not answered in time: andon waiting answer did not come back (it may have written; press Enter to try again)" : answerFailure(got);
+      } catch (e) {
+        reason = `Can't run andon waiting answer: ${firstLine(e?.message ?? e)}`;
+      } finally {
+        this.answering.delete(r.key);
+      }
+      if (reason) this.failed.set(r.key, reason);
+      else {
+        this.answered.set(r.key, label);
+        this.picked.delete(r.key);
+        // On to the next row, and the pair read once more; the rows stay in place.
+        if (this.rows[this.at] === r) this.move(this.at + 1);
+        this.readPair(r.pair, cx);
+      }
+      cx.notify();
+    });
+  }
+
+  sweepCopy(r, cx) {
+    if (r?.item.kind !== "task") return;
+    this.copyFailed.delete(r.key);
+    const before = cx.read_from_clipboard?.();
+    cx.spawn(async (cx) => {
+      const reason = putHandoff(cx, await runHandoff(this.timer, r.item.id, r.pair.project, { cwd: null, on: r.pair.on }), before);
+      if (reason) this.copyFailed.set(r.key, reason);
+      else {
+        this.copied.add(r.key);
+        this.timer?.after(COPIED_MS, (cx) => { this.copied.delete(r.key); cx.notify(); });
+      }
+      cx.notify();
+    });
+  }
+
+  sweepLink(r) {
+    const i = r?.item;
+    if (i?.kind === "merge" && i.pr) return i.pr;
+    if (i?.kind === "task") return (Array.isArray(i.links) ? i.links : []).find((u) => typeof u === "string" && WEB.test(u)) ?? null;
+    return null;
+  }
+
+  // The project's Chief of Staff for this row: the pair's own terminal, while it is still live.
+  sweepChief(r) {
+    return r ? terminals().find((k) => k.address === r.pair.cos && k.state === "live") ?? null : null;
+  }
+
+  closeSweep() {
+    if (this.overlay) closeOverlay(this.overlay);
+  }
+
+  // The sweep's keys. Enter and the digits only pick and answer, and not in the first moments on a row.
+  onSweepKey(e, cx) {
+    if (e.modifiers?.control || e.modifiers?.alt || e.modifiers?.platform) return;
+    const k = e.key, rows = this.rows ?? [], r = rows[this.at];
+    if (k === "escape") this.closeSweep();
+    else if (!this.rows) return;
+    else if (k === "right") this.move(this.at + 1);
+    else if (k === "left") this.move(this.at - 1);
+    else if (k === "s") { if (r) { if (!this.answered.has(r.key)) this.skipped.add(r.key); this.move(this.at + 1); } }
+    else if (k === "c") {
+      const chief = this.sweepChief(r);
+      if (!chief) return;
+      run("agent.focus", { terminal: chief.address });
+      this.closeSweep();
+    } else if (k === "o") { const url = this.sweepLink(r); if (!url) return; openWeb(url); }
+    else if (k === "y") { if (r?.item.kind !== "task") return; this.sweepCopy(r, cx); }
+    else if (k === "enter" || /^[1-9]$/.test(k)) {
+      if (!r || !this.takes(r) || Date.now() - this.arrived < SWEEP.settleMs) { cx.stop_propagation(); return; }
+      const options = r.item.ask.options;
+      if (k !== "enter") {
+        const n = Number(k) - 1;
+        if (n < options.length) { this.picked.set(r.key, n); this.failed.delete(r.key); }
+      } else if (this.picked.has(r.key)) this.sweepAnswer(r, this.picked.get(r.key), cx);
+      // Nothing picked: Enter picks the recommended option, except on a question asking what you like or feel.
+      else if (r.item.ask?.kind !== "users") {
+        const n = options.findIndex((o) => o.pick);
+        if (n >= 0) this.picked.set(r.key, n);
+      }
+    } else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  // The keys that do something on this row, for the bottom line.
+  sweepHint(r) {
+    const keys = [];
+    const recommended = r?.item.ask?.kind !== "users" && r?.item.ask?.options?.some?.((o) => o.pick);
+    if (r && this.takes(r)) keys.push(this.picked.has(r.key) ? "Enter answer" : recommended ? "Enter pick recommended · 1-9 pick" : "1-9 pick");
+    if (r) keys.push("s skip");
+    keys.push("←/→ move");
+    if (r && this.sweepLink(r)) keys.push("o open");
+    if (r?.item.kind === "task") keys.push("y copy for Claude Code");
+    if (this.sweepChief(r)) keys.push("c Chief of Staff");
+    keys.push("Esc close");
+    return keys.join(" · ");
+  }
+
+  sweepRow(t, r) {
+    const i = r.item, ask = i.ask, k = r.key;
+    const label = (text) => div().pt(6).text_size(11).font_medium().text_color(t.dim).child(text);
+    const line = (text, color = t.foreground) => div().text_size(13).text_color(color).child(String(text));
+    const parts = [];
+    const since = Date.parse(i.since), held = i.holds?.length ?? 0;
+    parts.push(h_flex().gap(8).items_center()
+      .child(div().id("sweep-kind").flex_none().px(6).h(20).flex().items_center().rounded(5).bg(t.raised)
+        .text_size(11).font_semibold().text_color(t.foreground).child(KIND[i.kind] ?? String(i.kind)))
+      .child(div().id("sweep-title").min_w(0).truncate().text_size(14).text_color(t.foreground).child(`${r.pair.project} · ${i.id} ${i.title ?? ""}`)));
+    parts.push(div().id("sweep-meta").text_size(11.5).text_color(t.dim)
+      .child([Number.isNaN(since) ? "" : `waited ${duration(Date.now() - since)}`, held > 0 ? `${held} waiting behind` : ""].filter(Boolean).join(" · ")));
+    if (isLater(i)) {
+      const why = firstLine(i.later), until = typeof i.later_until === "string" ? i.later_until : "";
+      parts.push(div().id("sweep-later").text_size(12).text_color(t.muted).child(`Left for later: ${why || "no reason given"}${until ? ` (until ${until})` : ""}`));
+    }
+    if (ask) {
+      parts.push(div().id("sweep-question").pt(6).text_size(14).text_color(t.foreground).child(String(ask.question)));
+      if (ask.facts?.length) parts.push(label("Facts"), ...ask.facts.map((f) => line(`· ${f}`, t.muted)));
+      if (ask.reason) parts.push(label("Why"), line(ask.reason, t.muted));
+      const picked = this.picked.get(k);
+      if (Array.isArray(ask.options) && ask.options.length) parts.push(label("Options"), ...ask.options.map((o, n) => div().id(`sweep-option-${n}`)
+        .px(6).py(2).rounded(6).text_size(13).text_color(picked === n ? t.foreground : t.muted).when(picked === n, (el) => el.bg(t.raised))
+        .child(`${n + 1}. ${o.label}${o.pick ? " (recommended)" : ""}`)));
+    } else if (i.reason) parts.push(line(i.reason, t.muted));
+    if (i.kind === "task") {
+      const steps = typeof i.steps === "string" ? i.steps.trim() : "";
+      if (steps) parts.push(label("Steps"), v_flex().id("sweep-steps").gap(2).children(steps.split("\n").map((l) => line(l.trim() ? l : " "))));
+    }
+    if (i.holds?.length) parts.push(label("Waiting behind it"), line(i.holds.join(", "), t.muted));
+    // What became of the row: answered here, gone from the latest read, refused, being answered.
+    const answered = this.answered.get(k), read = this.reads.get(r.pair.key);
+    let state = null;
+    if (answered !== undefined) state = [`Answered: ${answered}`, t.foreground];
+    else if (this.answering.has(k)) state = ["Answering…", t.dim];
+    else if (read?.reason) state = [`Can't read ${r.pair.project} again: ${read.reason}`, t.blocked];
+    else if (!this.listed(r)) state = ["No longer waiting: answered or closed elsewhere", t.dim];
+    else if (i.kind === "decision" && !this.sweepAnswerable(r)) state = ["Answer it to the Chief of Staff.", t.dim];
+    else if (i.kind === "merge") state = ["Merge it on GitHub.", t.dim];
+    if (state) parts.push(div().id("sweep-state").pt(6).text_size(12.5).text_color(state[1]).child(state[0]));
+    const failed = this.failed.get(k) ?? this.copyFailed.get(k);
+    if (failed) parts.push(div().id("sweep-failed").text_size(12.5).text_color(t.blocked).child(failed));
+    if (this.copied.has(k)) parts.push(div().id("sweep-copied").text_size(12.5).text_color(t.foreground).child("Copied for Claude Code"));
+    return v_flex().id(`sweep-row-${k}`).gap(3).children(parts);
+  }
+
+  renderSweep(cx) {
+    const t = /** @type {Record<string, `#${string}`>} */ (theme());
+    const rows = this.rows, r = rows?.[this.at];
+    const body = [];
+    const note = (id, text, color = t.dim) => div().id(id).text_size(12.5).text_color(color).child(text);
+    if (!this.pairs.length) body.push(note("sweep-note", "No Chief of Staff is running: nothing to read."));
+    else if (!rows) body.push(note("sweep-note", "Reading…"));
+    else {
+      if (this.at === 0) for (const [n, why] of this.lostPairs().entries()) body.push(note(`sweep-lost-${n}`, `Can't read ${why}`, t.blocked));
+      // With a project not read, what is empty is only what could be read.
+      if (!rows.length) body.push(note("sweep-empty", this.lostPairs().length ? "Nothing is waiting on you in the projects that could be read" : "Nothing is waiting on you"));
+      else if (!r) {
+        const answered = rows.filter((x) => this.answered.has(x.key)).length, skipped = rows.filter((x) => this.skipped.has(x.key) && !this.answered.has(x.key)).length;
+        body.push(note("sweep-done", `All ${rows.length} seen: ${answered} answered, ${skipped} skipped. Esc to close.`, t.foreground));
+      } else {
+        // Where what calls you ends and what is left for later begins.
+        const first = rows.findIndex((x) => isLater(x.item));
+        if (this.at === first) body.push(note("sweep-later-start", "From here on: left for later"));
+        body.push(this.sweepRow(t, r));
+      }
+    }
+    const count = rows?.length ? (r ? `${this.at + 1} of ${rows.length}` : `${rows.length} of ${rows.length}`) : "";
+    return v_flex().id("sweep").track_focus(this.handle).on_key_down((e, cx) => this.onSweepKey(e, cx))
+      .size_full().min_h(0).bg(t.background).text_size(13)
+      .child(h_flex().h(34).px(16).gap(8).flex_none().items_center().justify_between().text_size(12).text_color(t.dim)
+        .child(div().flex_none().child("Waiting on you, one by one"))
+        .child(div().id("sweep-count").flex_none().child(count)))
+      .child(v_flex().flex_1().min_h(0).px(20).py(10).gap(6).overflow_y_scrollbar().children(body))
+      .child(div().id("sweep-keys").h(26).px(16).flex_none().flex().items_center().text_size(11).text_color(t.dim)
+        .child(rows ? this.sweepHint(r) : "Esc close"));
+  }
+
   render(cx) {
+    if (this.overlay) return this.renderSweep(cx);
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
     const { cwd, on } = this.place();
     if (this.where?.key !== JSON.stringify([cwd, on])) this.refresh(cx);
@@ -398,6 +777,11 @@ export default class Waiting extends View {
         .child(div().flex_none().child("Waiting on you"))
         .child(h_flex().min_w(0).gap(4).items_center()
           .when(Boolean(d?.project), (el) => el.child(div().min_w(0).truncate().child(String(d.project))))
+          // The sweep, every project's waits one at a time, as a dialog (ADR-0081 decision 4).
+          .child(div().id("waiting-sweep").px(8).h(22).flex_none().flex().items_center().rounded(6).text_size(11.5)
+            .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Answer one by one, every project")
+            .on_click((_e, cx) => { cx.stop_propagation(); run("mod.open", { name: "waiting" }); })
+            .child("One by one"))
           // The inbox's waiting button shows the panel again.
           .when(closable, (el) => el.child(div().id("waiting-close").size(24).flex_none().flex().items_center().justify_center()
             .rounded(6).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close (Esc)")
