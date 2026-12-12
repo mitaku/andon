@@ -99,7 +99,8 @@ func (t *Term) Kind() Kind {
 		switch {
 		case t.Shell():
 			return Restored
-		case t.ResumedHere() && t.Agent() == AgentApp:
+		case t.ResumedHere() && t.Agent() == AgentApp && t.Foreground != nil && len(t.Foreground.Argv) > 0:
+			// 前に出ているものが取れて、引数の無いシェルでないときだけ（取れなければ Unsure。古い agent の報告で使わない）
 			return Running
 		}
 		return Unsure
