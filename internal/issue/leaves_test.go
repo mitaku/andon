@@ -51,6 +51,9 @@ func reviewRequestUsageProblems(usage string) []string {
 		if !strings.Contains(usage, "前の回のレビューが見た commit の木で落ちた記録") {
 			out = append(out, "変種ごとに前の回のレビューが見た commit の木で落ちた記録を指すと言わない")
 		}
+		if !strings.Contains(usage, "同じ command を今の HEAD の変更の無い木で通した記録") {
+			out = append(out, "同じ command を今の HEAD で通した記録を求めると言わない")
+		}
 	}
 	return out
 }
@@ -76,6 +79,7 @@ func TestReviewRequestUsageProblemsCatch(t *testing.T) {
 		{"変種の行の直した数が無い", "直した N 件", "直した"},
 		{"変種の行が記録を指さない", "当てた変種 V 件（記録 R）", "当てた変種 V 件"},
 		{"変種の記録を前の回の木で撮ると言わない", "前の回のレビューが見た commit の木で落ちた記録", "落ちた記録"},
+		{"今の HEAD で通した記録を言わない", "、同じ command を今の HEAD の変更の無い木で通した記録も撮っておく", ""},
 		{"Must fix 以上を言わない", "Must fix 以上の critical・major", "critical・major"},
 		{"critical・major を言わない", "Must fix 以上の critical・major が返った", "Must fix 以上の指摘が返った"},
 	} {

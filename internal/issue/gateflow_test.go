@@ -286,7 +286,7 @@ func (f *gateflow) worker(id, verb string, args ...string) {
 }
 
 // variantRun は、レビュアーの課題 rv が見た commit の木で変種が落ちた記録を、課題 id の library/runs/ に次の番号で置き、番号を返す
-// （andon issue record が書く形。頼み直しの変種の行が指す）。rv の findings.json がまだ無ければ置かずに 0 を返す。
+// （andon issue record が書く形。頼み直しの変種の行が指す）と、同じ command を今の HEAD で通した記録を n+1 に置く。rv の findings.json がまだ無ければ置かずに 0 を返す。
 func (f *gateflow) variantRun(id, rv string) int {
 	f.t.Helper()
 	fs, err := contract.ReadFindings(filepath.Join(f.l.Library(rv), "findings.json"))
@@ -300,11 +300,24 @@ func (f *gateflow) variantRun(id, rv string) int {
 			break
 		}
 	}
+	head, err := exec.Command("git", "-C", f.worktree(id), "rev-parse", "HEAD").Output()
+	if err != nil {
+		f.t.Fatal(err)
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	b, _ := json.Marshal(map[string]any{"id": n, "command": []string{"go", "test", "./..."}, "expect": "fail", "exit_code": 1,
-		"commit": fs.Commit, "dirty": true, "started_at": now, "finished_at": now, "output": contract.RunOutput(n), "output_bytes": 0, "truncated": false})
-	f.write(filepath.Join(dir, strconv.Itoa(n)+".json"), string(b)+"\n")
-	f.write(filepath.Join(dir, strconv.Itoa(n)+".log"), "")
+	// n は前の回の木で落ちた記録、n+1 は同じ command を今の HEAD の変更の無い木で通した記録（頼み直しは両方を求める）
+	cmd := []string{"go", "test", "-run", "TestVariant" + strconv.Itoa(n), "./..."}
+	for i, r := range []struct {
+		expect, commit string
+		code           int
+		dirty          bool
+	}{{"fail", fs.Commit, 1, true}, {"pass", strings.TrimSpace(string(head)), 0, false}} {
+		m := n + i
+		b, _ := json.Marshal(map[string]any{"id": m, "command": cmd, "expect": r.expect, "exit_code": r.code,
+			"commit": r.commit, "dirty": r.dirty, "started_at": now, "finished_at": now, "output": contract.RunOutput(m), "output_bytes": 0, "truncated": false})
+		f.write(filepath.Join(dir, strconv.Itoa(m)+".json"), string(b)+"\n")
+		f.write(filepath.Join(dir, strconv.Itoa(m)+".log"), "")
+	}
 	return n
 }
 

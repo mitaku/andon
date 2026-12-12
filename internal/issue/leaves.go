@@ -28,7 +28,7 @@ const (
 		"レビューが要るかは gate と同じ条件で決める: review: on か、PR の差分がレベル B・C（review: off でも）。\n" +
 		"1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無ければ断る（worker skill §4）。\n" +
 		"前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件（記録 R）」の行を求める。\n" +
-		"当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（andon issue record --expect fail。そのレビュアーの課題ができたあとに撮ったもの）を「記録 R」で指す。\n"
+		"当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（andon issue record --expect fail。そのレビュアーの課題ができたあとに撮ったもの）を「記録 R」で指し、同じ command を今の HEAD の変更の無い木で通した記録も撮っておく。\n"
 	ReadyUsage = "usage: andon issue submit <id>\n" +
 		"HEAD・report.json・PR の head・レビューが揃えば kanban を review にする。\n" +
 		"deliverable: candidates なら PR の代わりに candidates.json を確かめる。\n" +

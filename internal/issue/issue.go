@@ -354,20 +354,49 @@ var variantRunRe = regexp.MustCompile(`記録[ \t]*([0-9０-９]+(?:[ \t]*[・�
 
 var runNumRe = regexp.MustCompile(`[0-9０-９]+`)
 
+// passedAt は、課題の runs/ の記録のうち、commit head の commit していない変更の無い木で、pass を期待して 0 で終わったものの
+// command の集まり（鍵は引数を NUL でつないだもの）。読めない記録は数えない。
+func (c *ctx) passedAt(head string) map[string]bool {
+	out := map[string]bool{}
+	dir := filepath.Join(c.l.Library(c.id), "runs")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		r, err := contract.ReadRun(filepath.Join(dir, e.Name()))
+		if err != nil || r.Expect != "pass" || r.ExitCode != 0 || r.Commit != head || r.Dirty == nil || *r.Dirty {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(c.l.Library(c.id), r.Output)); err != nil {
+			continue
+		}
+		out[strings.Join(r.Command, "\x00")] = true
+	}
+	return out
+}
+
 // buildFailedRe は、go test がビルドかセットアップに失敗して落ちたときの行（「FAIL	<package> [build failed]」）。
 var buildFailedRe = regexp.MustCompile(`(?m)^FAIL\t\S+ \[(?:build|setup) failed\]`)
 
 // variantRuns は、変種の行が指す記録のうち、変種が前の回のレビューの見た木で同じ誤りになったことを示すものを数える。
 // 数えるのは、fail を期待して 0 以外で終わり、前の回のレビューが見た commit（findings.json の commit）で撮り、前の回のレビュアーの
 // 課題ができたあと（created より後）に始め、出力が残り、ビルドの失敗で落ちていない記録だけ。同じ番号と、前の記録と同じ command の
-// 記録は1度だけ数える（変種は別の入力なので command も違う）。数えない記録は理由を problems に返す。
+// 記録は1度だけ数える（変種は別の入力なので command も違う）。さらに、同じ command を今の HEAD（head）の commit していない
+// 変更の無い木で通した記録（pass を期待して 0 で終わったもの）が runs/ に無ければ数えない。直しで結果が変わった command だけが、
+// 指摘と同じ誤りの変種の証拠になる（false のように何でも落ちる command と、直しと関係なく落ちる検査は、今の HEAD でも通らない）。
+// 数えない記録は理由を problems に返す。
 // 直した担当が直しの形に寄せて選んだ変種は、前の回の木では誤りにならない（直す前から通る）か、直したあとの木でしか撮れないので数えない。
 // 前の回のレビュアーの課題の created が読めなければ、時刻を確かめられないので1件も数えない（読めないものを制約なしと取り違えない）。
-func (c *ctx) variantRuns(runs []string, last *lastReview) (good int, problems []string) {
+func (c *ctx) variantRuns(runs []string, last *lastReview, head string) (good int, problems []string) {
 	since, err := time.Parse(time.RFC3339, last.created)
 	if err != nil {
 		return 0, []string{fmt.Sprintf("%s の created（「%s」）が読めないので、記録がそのあとに撮られたかを確かめられない", last.id, last.created)}
 	}
+	passed := c.passedAt(head)
 	seen := map[int]bool{}
 	commands := map[string]int{}
 	for _, s := range runs {
@@ -420,6 +449,10 @@ func (c *ctx) variantRuns(runs []string, last *lastReview) (good int, problems [
 			continue
 		}
 		commands[key] = n
+		if !passed[key] {
+			problems = append(problems, fmt.Sprintf("記録 %d と同じ command を今の HEAD %.12s の木（commit していない変更なし）で通した記録が無い（直しで通るようになった検査だけが変種の証拠になる）", n, head))
+			continue
+		}
 		good++
 	}
 	return good, problems
@@ -791,7 +824,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 			// 当てた変種は、前の回のレビューが見た木で同じ誤りになることを記録で示す。行の数だけを見ると、直した担当が直しの形に
 			// 寄せて選んだ変種（直す前から通る入力・直しの検査そのもの）でも行が書けて通り、同じ照合の別の形が次の回でまた
 			// critical・major になっていた
-			if good, problems := c.variantRuns(runs, last); good < variants {
+			if good, problems := c.variantRuns(runs, last, head); good < variants {
 				why := "行が記録を指していない"
 				switch {
 				case len(problems) > 0:
@@ -799,7 +832,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 				case len(runs) > 0:
 					why = "数えた記録が当てた変種に足りない"
 				}
-				return fail("報告の「変種:」の行の当てた変種（%d 件）のうち、%s が見た commit %.12s の木で落ちた記録は %d 件（%s）。変種ごとに、直す前のその木で検査を andon issue record %s --expect fail -- <command> で撮り、行に「記録 <番号>」で書いてから打ち直す（worker skill §4 の 4）", variants, last.id, last.findings.Commit, good, why, c.id)
+				return fail("報告の「変種:」の行の当てた変種（%d 件）のうち、%s が見た commit %.12s の木で落ちた記録は %d 件（%s）。変種ごとに、直す前のその木で検査を andon issue record %s --expect fail -- <command> で撮って行に「記録 <番号>」で書き、同じ command を今の HEAD で andon issue record %s -- <command> で通してから打ち直す（worker skill §4 の 4）", variants, last.id, last.findings.Commit, good, why, c.id, c.id)
 			}
 		}
 	}

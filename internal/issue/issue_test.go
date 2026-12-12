@@ -125,8 +125,14 @@ func (f *fixture) ghCalls() int {
 // run は課題 T-0001 の記録 runs/<n>.json と出力を置く（andon issue record が書く形）。commit は記録を撮った木の commit。
 func (f *fixture) run(n int, expect string, code int, commit, started string) {
 	f.t.Helper()
-	f.write(fmt.Sprintf("kanban/issues/T-0001/library/runs/%d.json", n), js(map[string]any{"id": n, "command": []string{"go", "test", "-run", fmt.Sprintf("TestVariant%d", n), "./..."},
-		"expect": expect, "exit_code": code, "commit": commit, "dirty": true, "started_at": started, "finished_at": started,
+	f.runOf(n, n, expect, code, commit, started, true)
+}
+
+// runOf は記録 n を、記録 of と同じ command（TestVariant<of> の検査）で置く。今の HEAD で通した記録（dirty は false）を置くのに使う。
+func (f *fixture) runOf(n, of int, expect string, code int, commit, started string, dirty bool) {
+	f.t.Helper()
+	f.write(fmt.Sprintf("kanban/issues/T-0001/library/runs/%d.json", n), js(map[string]any{"id": n, "command": []string{"go", "test", "-run", fmt.Sprintf("TestVariant%d", of), "./..."},
+		"expect": expect, "exit_code": code, "commit": commit, "dirty": dirty, "started_at": started, "finished_at": started,
 		"output": fmt.Sprintf("runs/%d.log", n), "output_bytes": 0, "truncated": false}))
 	f.write(fmt.Sprintf("kanban/issues/T-0001/library/runs/%d.log", n), "")
 }
@@ -468,6 +474,10 @@ func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
 			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)
@@ -553,6 +563,10 @@ func TestReviewRequestMapNeedsNoPaths(t *testing.T) {
 			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)
@@ -710,6 +724,10 @@ func TestReviewRequestNeedsVariantsAfterMajor(t *testing.T) {
 			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)
@@ -795,6 +813,13 @@ func TestReviewRequestVariantRuns(t *testing.T) {
 		{"前の回のレビュアーの created が読めない", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "T-0001-r2 の created（「昨日」）が読めない"},
 		// 記録の id が番号と違う写しは数えない
 		{"記録の id が番号と違う", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 が読めない（id が 7）"},
+		// レビューの指摘: 指摘と関係なく落ちる記録（false など）も数えていた。前の回の木で落ちた記録と同じ command を、今の HEAD の
+		// commit していない変更の無い木で通した記録が無ければ数えない（直しで結果が変わった command だけが、同じ誤りの変種の証拠になる）
+		{"変種の記録がfalse", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"直しと関係なく落ちる検査", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"今のHEADの通った記録がdirty", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"今のHEADの通った記録が古いcommit", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
+		{"今のHEADの通った記録のcommandが違う", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 と同じ command を今の HEAD"},
 		// 直した疑いの変種: 同じ command が離れた番号にある・出力がフォルダ・セットアップの失敗・created が空
 		{"離れた番号の記録が同じ command", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 3 件（記録 1・2・3）。\n", []run{good(1), good(2), good(3)}, "記録 3 は記録 1 と同じ command"},
 		{"記録の出力がフォルダ", "## Report\n変種: T-0001-r2 の指摘のうち直した 1 件。当てた変種 1 件（記録 1）。\n", []run{good(1)}, "記録 1 の出力 runs/1.log が無い"},
@@ -827,9 +852,29 @@ func TestReviewRequestVariantRuns(t *testing.T) {
 					commit = f.head
 				}
 				f.run(r.n, r.expect, r.code, commit, r.start)
+				// 前の回の木で落ちた記録には、同じ command を今の HEAD の木で通した記録を添える（添え方を崩す場面は下で書き直す）
+				if r.expect == "fail" && r.code != 0 && commit == seen {
+					f.runOf(100+r.n, r.n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+				}
 			}
 			lib := "kanban/issues/T-0001/library/runs/"
 			switch c.name {
+			case "変種の記録がfalse":
+				// 指摘と関係なく落ちる command（false）は、今の HEAD でも通らない
+				f.runOf(101, 1, "fail", 1, f.head, "2026-11-06T02:00:00Z", false)
+				for _, n := range []int{1, 101} {
+					b, _ := os.ReadFile(filepath.Join(f.root, lib+fmt.Sprintf("%d.json", n)))
+					f.write(lib+fmt.Sprintf("%d.json", n), strings.Replace(string(b), `["go","test","-run","TestVariant1","./..."]`, `["false"]`, 1))
+				}
+			case "直しと関係なく落ちる検査":
+				// 前の回の木でも今の HEAD でも落ちる検査（直しで結果が変わらない）
+				f.runOf(101, 1, "fail", 1, f.head, "2026-11-06T02:00:00Z", false)
+			case "今のHEADの通った記録がdirty":
+				f.runOf(101, 1, "pass", 0, f.head, "2026-11-06T02:00:00Z", true)
+			case "今のHEADの通った記録が古いcommit":
+				f.runOf(101, 1, "pass", 0, "0000000000000000000000000000000000000009", "2026-11-06T02:00:00Z", false)
+			case "今のHEADの通った記録のcommandが違う":
+				f.runOf(101, 7, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
 			case "同じ command の記録を2つの変種に数える":
 				b, _ := os.ReadFile(filepath.Join(f.root, lib+"1.json"))
 				f.write(lib+"2.json", strings.Replace(strings.Replace(string(b), `"id":1,`, `"id":2,`, 1), `runs/1.log`, `runs/2.log`, 1))
@@ -891,6 +936,7 @@ func TestReviewRequestVariantsPlainReviewerIDs(t *testing.T) {
 			f.write("kanban/issues/T-0003/library/findings.json", `{"commit": "`+other+`", "findings": [`+major+`]}`)
 			f.write("kanban/issues/T-0001/library/report.json", f.report)
 			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
+			f.runOf(11, 1, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
 			f.write("prhead", f.prHead+"\n")
 			var out, errb bytes.Buffer
 			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader(c.stdin), &out, &errb)
@@ -1625,6 +1671,10 @@ func TestReviewRequestKeepsPreviousReport(t *testing.T) {
 			f.run(1, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(2, "fail", 1, other, "2026-11-06T01:00:00Z")
 			f.run(3, "fail", 1, "0000000000000000000000000000000000000002", "2026-11-05T01:00:00Z")
+			// 同じ command を、今の HEAD の木で通した記録（直しで落ちなくなったことを示す）
+			for _, n := range []int{1, 2, 3} {
+				f.runOf(10+n, n, "pass", 0, f.head, "2026-11-06T02:00:00Z", false)
+			}
 			f.write("prhead", f.prHead+"\n")
 			if c.prev != "" {
 				f.write("kanban/issues/T-0001/report.md", c.prev)

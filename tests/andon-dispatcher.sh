@@ -445,9 +445,14 @@ as_worker() {
             mkdir -p "$runs"
             while [ -e "$runs/$n.json" ]; do n=$((n + 1)); done
             at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-            jq -n --argjson n "$n" --arg c "$c" --arg at "$at" '{id: $n, command: ["go", "test", "./..."], expect: "fail", exit_code: 1, commit: $c,
-              dirty: true, started_at: $at, finished_at: $at, output: "runs/\($n).log", output_bytes: 0, truncated: false}' >"$runs/$n.json"
+            jq -n --argjson n "$n" --arg c "$c" --arg at "$at" '{id: $n, command: ["go", "test", "-run", "TestVariant\($n)", "./..."], expect: "fail",
+              exit_code: 1, commit: $c, dirty: true, started_at: $at, finished_at: $at, output: "runs/\($n).log", output_bytes: 0, truncated: false}' >"$runs/$n.json"
             : >"$runs/$n.log"
+            # 同じ command を今の HEAD の変更の無い木で通した記録（頼み直しは、前の回の木で落ちた記録と対で求める）
+            c=$(git -C "$ANDON_WORKSPACE/.worktrees/app/demo-$1" rev-parse HEAD)
+            jq -n --argjson n "$n" --arg c "$c" --arg at "$at" '{id: ($n + 1), command: ["go", "test", "-run", "TestVariant\($n)", "./..."], expect: "pass",
+              exit_code: 0, commit: $c, dirty: false, started_at: $at, finished_at: $at, output: "runs/\($n + 1).log", output_bytes: 0, truncated: false}' >"$runs/$((n + 1)).json"
+            : >"$runs/$((n + 1)).log"
         fi
         md+=$'\n変種: '"$rv"' の指摘のうち直した 1 件。当てた変種 1 件（記録 '"$n"'）。'
     fi
