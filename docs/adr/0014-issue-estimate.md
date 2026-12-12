@@ -7,20 +7,20 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 見込みと実際の単位は時間だけにする | `docs/contract.md` | 生きている |
-| 2 | 見込みは Chief of Staff が依頼書を切るときに粗い段で書く | `package/skills/chief-of-staff/playbooks/brief.md` | 生きている |
-| 3 | 段は小 30 分・中 60 分・大 120 分で、目安であって規則ではない | `internal/ledger/worked.go` | 生きている（大の分は 12 が 90 分に改めた） |
-| 4 | 担当の反論の口は報告の「計画」の 1 行で、問いにしない | `package/skills/worker/SKILL.md` | 生きている |
-| 5 | 実際は、待ちを除いた `doing` の時間とする | `internal/ledger/worked.go` | 生きている |
-| 6 | ズレは見込みの 1・2・4 倍を超えるごとに 1 回、dispatcher が Chief of Staff に届ける | `docs/dispatcher.md`・`internal/dispatcher/estimate.go` | 生きている |
-| 7 | 担当は止めず、方向修正は Chief of Staff がする | `docs/dispatcher.md` | 生きている |
-| 8 | 効かせるのは担当の課題だけで、見込みの無い課題は「見込み無し」と数える | `docs/contract.md` | 生きている |
-| 9 | 記録は `andon measure` に足し、振り返りが読む | `internal/measure/estimate.go`・`schema/measure.schema.json` | 生きている |
-| 10 | 構造は案 A（kanban と通知と measure）を採る | この ADR | 生きている |
-| 11 | 反論で直した細部（実働の定義・控えのキー・引き継ぎ・予約キーの照合など） | `docs/contract.md`・`docs/dispatcher.md` | 生きている（11 の 7 の表の大の分は 12 が 90 分に改めた） |
-| 12 | 大の目安を、実働の記録で数え直して 90 分に下げる | `internal/ledger/worked.go` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 見込みと実際の単位は時間だけにする | `docs/contract.md` | 文 | 生きている |
+| 2 | 見込みは Chief of Staff が依頼書を切るときに粗い段で書く | `package/skills/chief-of-staff/playbooks/brief.md` | 検査 | 生きている |
+| 3 | 段は小 30 分・中 60 分・大 120 分で、目安であって規則ではない | `internal/ledger/worked.go` | 検査 | 生きている（大の分は 12 が 90 分に改めた） |
+| 4 | 担当の反論の口は報告の「計画」の 1 行で、問いにしない | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 5 | 実際は、待ちを除いた `doing` の時間とする | `internal/ledger/worked.go` | 検査 | 生きている |
+| 6 | ズレは見込みの 1・2・4 倍を超えるごとに 1 回、dispatcher が Chief of Staff に届ける | `docs/dispatcher.md`・`internal/dispatcher/estimate.go` | 検査 | 生きている |
+| 7 | 担当は止めず、方向修正は Chief of Staff がする | `docs/dispatcher.md` | 文 | 生きている |
+| 8 | 効かせるのは担当の課題だけで、見込みの無い課題は「見込み無し」と数える | `docs/contract.md` | 検査 | 生きている |
+| 9 | 記録は `andon measure` に足し、振り返りが読む | `internal/measure/estimate.go`・`schema/measure.schema.json` | 検査 | 生きている |
+| 10 | 構造は案 A（kanban と通知と measure）を採る | この ADR | 記録 | 生きている |
+| 11 | 反論で直した細部（実働の定義・控えのキー・引き継ぎ・予約キーの照合など） | `docs/contract.md`・`docs/dispatcher.md` | 検査 | 生きている（11 の 7 の表の大の分は 12 が 90 分に改めた） |
+| 12 | 大の目安を、実働の記録で数え直して 90 分に下げる | `internal/ledger/worked.go` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

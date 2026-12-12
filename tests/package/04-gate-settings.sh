@@ -2,7 +2,7 @@
 #   4. gate.json が schema/gate.schema.json の条件表に合う。settings.json が JSON で、statusLine が package の statusline を指す。全フックの command が package に在るファイルだけを指す。
 #      package/hooks/ の全部のフックの最初の実行行が「andon が無ければ通す」の行（ADR-0034 受け入れ条件 3）。
 #      Codex の rules（package/codex.rules）の forbidden が、settings の deny（コマンドの頭で引く線）とフック（package/hooks/pre-tool-use）の断る頭と同じ。
-#      settings の deny がオーナーのファイル（ADR-0005 決めたこと 4 の (c)）の書き換えを Edit(//workspace/…) で拒む。
+#      settings の deny がオーナーのファイル（ADR-0005 決めたこと 4 の (c)。ADR-0005 決めたこと 6）の書き換えを Edit(//workspace/…) で拒む。
 #      settings の deny が force-with-lease で main に当たる形を断り、自分の branch への形は allow のまま（当たる・当たらないの例）。
 #  12. auto memory（ADR-0020 受け入れ条件 2・6。4 と 6 の節の中）: settings が入れる向き・環境メモの書き方・chief-of-staff の規約9・トリアージ・wiki の手引き。
 # === 4. gate.json・settings.json ===
@@ -10,6 +10,7 @@ if "$andon" schema check gate package/gate.json >"$tmp/why" 2>&1; then
   pass "package/gate.json は gate.schema.json に合う"
 else fail "package/gate.json: $(head -1 "$tmp/why")"; fi
 jq -e 'has("repos") | not' package/gate.json >/dev/null && pass "package/gate.json に repos が無い（セルの gate.local.json へ）" || fail "package/gate.json に repos がある"
+# ラインの変更はレベル C。語の決まりの正の writing.md も入る（ADR-0013 決めたこと 15）
 for p in package/skills/ package/templates/ package/gate.json package/settings.json package/codex.rules package/agy-settings.json package/writing.md; do
   jq -e --arg p "${p%/}" '.tier_c_paths | map(rtrimstr("/**")) | index($p)' package/gate.json >/dev/null \
     && pass "ラインの変更 $p はレベル C" || fail "$p が tier_c_paths に無い"

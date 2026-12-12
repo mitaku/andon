@@ -7,14 +7,14 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | `projects/<slug>/` を Chief of Staff の cwd にし、予約名を 4 つに絞る | `docs/operate.md` | 生きている |
-| 2 | memory は置かず、調べものの中間成果物は kanban の `library/` に置く | `docs/adr/0020-auto-memory-as-intake.md` | 覆された → ADR-0020（memory は置かない、の部分。`library/` は生きている） |
-| 3 | 生成ビューと納品物を「作り直せるか」と「URL で届けるか」で分ける | `docs/operate.md` | 生きている |
-| 4 | 製品の repo の `docs/` との線引きを 4 層＋外で決める | この ADR | 生きている |
-| 5 | 今ある建屋からの移し方は要件だけにする | `cmd/kanban/migrate.go` | 役目を終えた |
-| 6 | 受け入れ条件 5 の答え: 建屋ルートの設定と重なるかを記す | この ADR | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | `projects/<slug>/` を Chief of Staff の cwd にし、予約名を 4 つに絞る | `docs/operate.md` | 検査 | 生きている |
+| 2 | memory は置かず、調べものの中間成果物は kanban の `library/` に置く | `docs/adr/0020-auto-memory-as-intake.md` | — | 覆された → ADR-0020（memory は置かない、の部分。`library/` は生きている） |
+| 3 | 生成ビューと納品物を「作り直せるか」と「URL で届けるか」で分ける | `docs/operate.md` | 文 | 生きている |
+| 4 | 製品の repo の `docs/` との線引きを 4 層＋外で決める | この ADR | 記録 | 生きている |
+| 5 | 今ある建屋からの移し方は要件だけにする | `cmd/kanban/migrate.go` | — | 役目を終えた |
+| 6 | 受け入れ条件 5 の答え: 建屋ルートの設定と重なるかを記す | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

@@ -1,7 +1,7 @@
 # tests/package/11-value-loop.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・fm・tmp は入口が置き、前の節が置いた変数も使う）。
 #  11. 価値のループ（ADR-0011 受け入れ条件 8）: CE skill の価値の仮説の 6 項目・CoS skill の空なら戻す・観察の課題・signal の受け方・worker skill の観察の課題（observation の例は schema に通す）。
 #      CoS の規約7（write_back の出所への finish の1コメントは委譲の中。決めたこと 15）。
-# === 11. 価値のループ（ADR-0011 受け入れ条件 8・決めたこと 4・7・12・13） ===
+# === 11. 価値のループ（ADR-0011 受け入れ条件 8。ADR-0011 決めたこと 4・7・12・13） ===
 ce=package/skills/chief-engineer/SKILL.md
 ce_form=$(block "$ce" '# <タイトル>（仕様・設計。')
 miss=

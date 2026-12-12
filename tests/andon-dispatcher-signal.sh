@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dispatcher の巡の外の信号の段（docs/dispatcher.md §2.1.1 の 4e。ADR-0011 受け入れ条件 3・9・10）。本物の kanban の CLI・一時のセルの repo・
+# dispatcher の巡の外の信号の段（docs/dispatcher.md §2.1.1 の 4e。ADR-0011 受け入れ条件 3・9・10。dispatcher の1巡で collect する: ADR-0011 決めたこと 5）。本物の kanban の CLI・一時のセルの repo・
 # 偽の hc・偽の gh で `andon dispatcher run --once` を回し、控えの待ち（pending）と信号の記録を見る。<news> の行の囲いは
 # internal/dispatcher/signals_test.go、collect の当て方と every の数え方は internal/signal/signal_test.go。
 # ANDON_EMIT_DIR があれば、積んだ通知 signal と信号の記録を写す（tests/schema.sh が schema に通す）。

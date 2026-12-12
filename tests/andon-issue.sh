@@ -929,6 +929,7 @@ grep -q "^run --json --bg --outlive-parent --no-notify --name demo-$lc --label p
   || die "hc run の形が違う: $(grep ^run "$tmp/hc/log")"
 ! grep -q 'SKILL.md\|先に' "$tmp/hc/log" || die '最初のメッセージに skill を読ませる行が残る（ADR-0001）'
 grep -q "$s1 を t42（demo-$lc・claude）で起動した。cwd $wt branch $br" "$tmp/out" || die "out: $(cat "$tmp/out")"
+# 担当の端末は「<id> <タイトル> / <id>」の形で指す（ADR-0003 決めたこと 3）
 [ "$(tail -n 1 "$tmp/out")" = "andon issue: 出た場所 $s1 Add the button / $s1（t42）" ] || die "出た場所が最後に無い: $(cat "$tmp/out")"
 # 何をしたかの1行と、出た場所の手前に次の1手の行（ADR-0053 決めたこと 14・受け入れ条件 A12）
 # 次の1手は読むだけの葉。止まった担当を起動し直すのは dispatcher で、Chief of Staff には resume を勧めない（docs/dispatcher.md §2.9）
@@ -1179,6 +1180,7 @@ ok 'finish: 課題かレビュアーの子課題に受け取られていない�
 : > "$tmp/hc/log"
 "$andon" issue finish "$s1" >/dev/null
 # get は、端末を止める前に端末の印（HC_SCOPE）を読む1回、label はその印を端末に控える1回（端末が残したプロセスを止めるため）
+# finish は端末を kill・rm するだけで、Space と tab は閉じない（空になって消えるのに任せる。ADR-0002 決めたこと 3）
 [ -z "$(grep -v '^ls \|^get [^ ]* --json$\|^label [^ ]* scope=\|^kill \|^rm ' "$tmp/hc/log")" ] || die "finish が get・label・kill・rm（と ls）のほかに hc を打った: $(cat "$tmp/hc/log")"
 [ ! -e "$wt" ] && ! git -C "$appdir" show-ref --quiet "refs/heads/$br" && [ "$(field "$s1" status)" = done ] && ! grep -q " $s1\$" "$tmp/hc/live" \
   || die "finish で片付かない: $(kanban show "$s1" --json | jq -c .issue)"
@@ -1263,7 +1265,7 @@ gh_restore   # 初めの形は prstate が無い（PR の状態を読めない�
 [ "$(field "$w4" status)" = done ] && [ ! -s "$tmp/gh-issue" ] && grep -q "トラッカーへ書けなかった（PR を読めない" "$tmp/out" || die "PR が読めないのに書いた・言わない: $(cat "$tmp/out")"
 ok 'finish: PR の状態が読めなければ書かずに1行出す（結果を書き違えない。片付けは戻さない）'
 
-# resume: 止まった担当を同じ worktree でセッションの続きから起動する（ADR-0012 決めたこと 3・7・11・13。受け入れ条件 1・2・3・5）
+# resume: 止まった担当を同じ worktree でセッションの続きから起動する（ADR-0012 決めたこと 1・3・7・11・13。受け入れ条件 1・2・3・5）
 r1=$(kanban add 'Resume me' --repo github.com/example/app --profile claude --brief - <<<'# Resume me')
 keys "$r1"
 expect_fail "は todo" "$andon" issue resume "$r1" --dry-run
@@ -1439,7 +1441,7 @@ kanban set "$r6" status=doing >/dev/null
 expect_fail 'parent が無い' "$andon" issue resume "$r6" --dry-run
 ok 'resume: 依頼書に対象の commit が無い・parent の無いレビュアーは理由を言って止まる'
 
-# Chief Engineer: ラベルは指揮側の Space（role=chief-engineer・herdr.space=andon-<slug>）
+# Chief Engineer: ラベルは指揮側の Space（role=chief-engineer・herdr.space=andon-<slug>。ADR-0012 決めたこと 9・14）
 r5=$(kanban add 'CE topic' --repo github.com/example/app --profile chief-engineer --brief - <<<'# x')
 "$andon" issue start "$r5" >/dev/null
 sed -i "/^$(field "$r5" agent) /d" "$tmp/hc/live"; : > "$HOME/.claude/projects/-x/$(field "$r5" session).jsonl"

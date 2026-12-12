@@ -130,6 +130,7 @@ const (
 	fgShell = `"argv":["/bin/bash"],"status":null,"foreground":{"name":"bash","argv":["/bin/bash"]}`
 )
 
+// Chief of Staff はプロジェクトごとの指揮側の Space（herdr.space=andon-<slug>）に出る（ADR-0002 決めたこと 10）。
 func TestStartsChiefOfStaff(t *testing.T) {
 	f := newFake(t)
 	rc, out, errs := runMain()
@@ -164,7 +165,7 @@ func TestStartsChiefOfStaff(t *testing.T) {
 			t.Errorf("call %d:\n got %q\nwant %q", i, calls[i], want[i])
 		}
 	}
-	// skill はプロファイルの command が system prompt に足す（ADR-0001 決定 3）
+	// skill はプロファイルの command が system prompt に足す（ADR-0001 決めたこと 3）
 	if all := strings.Join(calls, "\n"); strings.Contains(all, "SKILL.md") || strings.Contains(all, "先に") {
 		t.Errorf("最初のメッセージに「先に読む」の行が残る:\n%s", all)
 	}

@@ -1773,7 +1773,7 @@ event() { # event <タイトル>: dispatcher が通知 report を積む出来事
 sent() { cat "$tmp/hc/sent" 2>/dev/null | grep -c '^t5	'; }
 
 park "$id"
-# 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）
+# 11. turn 中の通知が Stop で届く（dispatcher は Chief of Staff に hc send しない）。<news> の末尾は andon news ack の1行（ADR-0010 決めたこと 3）
 cos working 3
 id=$(event 'ターンの中の通知')
 [ "$(sent)" = 0 ] || die 'working の Chief of Staff に hc send した'
@@ -1908,7 +1908,7 @@ id=$(event '<no-reply> で答える通知')
 cstop p9 'x' >/dev/null
 cstop p9 '<no-reply>' true >/dev/null
 [ "$(replied)" = $((n + 1)) ] && jq -e --argjson a "$a" '(.replied | has("no-reply") | not) and .replied.ack == $a + 1 and (has("hook") | not)' "$state" >/dev/null || die 'ack の無い <no-reply> だけの答えに news.replied を書いた・数えた'
-# 同じ turn（Stop の block の続きは turn が進まない）で、渡す前にもう ack していたら、その ack は数えない
+# 同じ turn（Stop の block の続きは turn が進まない）で、渡す前にもう ack していたら、その ack は数えない（ADR-0010 決めたこと 8）
 id=$(event '前の ack が残る通知')
 term t5 working 9 role=chief-of-staff project=demo news.ack=9
 cstop p9 'x' >/dev/null

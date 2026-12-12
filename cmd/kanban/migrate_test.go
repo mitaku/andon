@@ -113,7 +113,7 @@ func TestMigrateMovesTheOldLedger(t *testing.T) {
 	if exists(filepath.Join(dir, "coordinator.md")) {
 		t.Fatal("coordinator.md is still in the ledger")
 	}
-	// kanban/ stays out of git (ADR-0005, 5); nothing is git added.
+	// kanban/ stays out of git (ADR-0005 決めたこと 5); nothing is git added.
 	if out := git(ws, "status", "--porcelain", "--untracked-files=all"); strings.Contains(out, "kanban/") || git(ws, "diff", "--cached", "--name-only") != "" {
 		t.Fatalf("git status after migrate:\n%s", out)
 	}

@@ -124,6 +124,7 @@ func (f *resumeFixture) recorded() []Notification {
 	return out
 }
 
+// dispatcher は Gone の端末の課題を、1つの死につき1回だけ resume する（ADR-0012 決めたこと 4・16）。
 func TestResumeGoneRule(t *testing.T) {
 	for _, c := range []struct {
 		name  string

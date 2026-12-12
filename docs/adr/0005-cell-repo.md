@@ -6,15 +6,15 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 追跡の基準を「建て直すとき要るか」の 1 本にする | `docs/operate.md` | 生きている |
-| 2 | セルの repo の直下の予約名を表で決める | `docs/operate.md` | 生きている |
-| 3 | `kanban/` を追跡し、commit と push を伝令がする | この ADR | 覆された → この ADR の 5（同日） |
-| 4 | オーナーのファイルとエージェントの境界を決め、守りを 3 段にする | `package/settings.json` | 生きている |
-| 5 | `kanban/` は追跡せず、伝令は commit も push もしない | `docs/operate.md` | 生きている |
-| 6 | オーナーのファイルへの `Edit` を `permissions.deny` で拒む | `package/settings.json` | 生きている |
-| 7 | worktree の置き場をセルの repo の `.worktrees/` の下にする | `docs/operate.md` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 追跡の基準を「建て直すとき要るか」の 1 本にする | `docs/operate.md` | 文 | 生きている |
+| 2 | セルの repo の直下の予約名を表で決める | `docs/operate.md` | 検査 | 生きている |
+| 3 | `kanban/` を追跡し、commit と push を伝令がする | この ADR | — | 覆された → この ADR の 5（同日） |
+| 4 | オーナーのファイルとエージェントの境界を決め、守りを 3 段にする | `package/settings.json` | 検査 | 生きている |
+| 5 | `kanban/` は追跡せず、伝令は commit も push もしない | `docs/operate.md` | 検査 | 生きている |
+| 6 | オーナーのファイルへの `Edit` を `permissions.deny` で拒む | `package/settings.json` | 検査 | 生きている |
+| 7 | worktree の置き場をセルの repo の `.worktrees/` の下にする | `docs/operate.md` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

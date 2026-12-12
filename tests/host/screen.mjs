@@ -167,7 +167,7 @@ await check('context-header: Andon の担当・レビュアー・Chief Engineer 
   at('p2', 't2', 'andon-sample-site-A-0002', { project: 'sample-site', issue: 'A-0003', title: 'Review  of\tA-0002' });
   at('p3', 't3', 'andon-sample-site-A-0001', { project: 'sample-site', role: 'chief-engineer', issue: 'A-0001', title: 'Billing design' });
   at('p4', 't4', 'andon-sample-site-cos', { project: 'sample-site', role: 'chief-of-staff' });
-  // The old label task= is not read (ADR-0008 decision 7).
+  // The old label task= is not read (ADR-0008 決めたこと 7).
   at('p5', 't5', 'andon-sample-site-A-0009', { project: 'sample-site', task: 'A-0009', title: 'Old label' });
   const facts = (pane) => { current = pane; const h = new Header(); return h.facts(); };
   let f = facts('p1');
@@ -277,7 +277,7 @@ await check('kanban-board: version のある kanban/ だけを kanban とみな�
     viaLink.reset();
     await viaLink.find(`${tmp}/linked`, null);
     assert.equal(viaLink.root, null, 'symlink の kanban/ を kanban とみなした');
-    // The old path tasks/<id>/task.yaml is not read (ADR-0008 decision 7).
+    // The old path tasks/<id>/task.yaml is not read (ADR-0008 決めたこと 7).
     await put(`${ledger}/tasks/A-0009/task.yaml`, 'title: Old path\nstatus: todo\n');
     await put(`${ledger}/issues/A-0006/task.yaml`, 'title: Old file name\nstatus: todo\n');
     const started = Date.now();
@@ -475,7 +475,7 @@ await check('inbox: 行燈の状態は Needs you から決まる。空なら消�
   assert.deepEqual(lantern(), ['red', 2], 'Failed があるのに赤でない');
   state.terms.pop();
   assert.deepEqual(lantern(), ['amber', 1]);
-  // Opening a paneless role's reply is looking (ADR-0015 decision 7): the inbox drops it, so does the lantern.
+  // Opening a paneless role's reply is looking (ADR-0015 決めたこと 7): the inbox drops it, so does the lantern.
   v.open(v.model().needs[0]);
   assert.deepEqual(lantern(), [null, 0], '見た返事で灯ったまま');
   // A filter hides rows from the column, not from the lantern.

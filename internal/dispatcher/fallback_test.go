@@ -114,7 +114,7 @@ func TestFallbackRestarts(t *testing.T) {
 		!strings.Contains(got[3], " claude-review 課題 `sample-site/S-7-r1`。") {
 		t.Fatalf("hc run が違う: %q", got[3])
 	}
-	// Claude 系のレビュアーはセッションの id をラベル session で渡し、kanban の session に書く（andon issue resume が続きから起動する。ADR-0012 決めたこと 8）
+	// Claude 系のレビュアーはセッションの id をラベル session で渡し、kanban の session に書く（andon issue resume が続きから起動する。ADR-0012 決めたこと 8・15）
 	m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd `).FindStringSubmatch(got[3])
 	if m == nil {
 		t.Fatalf("hc run に session のラベルが無い: %q", got[3])

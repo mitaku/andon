@@ -7,27 +7,27 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | この文書では決める人を「オーナー」と書く | この ADR | 生きている（この文書の書き方） |
-| 2 | ADR-0006 前提 11 のうち、信号の口と本番が示したものを次の信号にする線を動かす | この ADR | 生きている |
-| 3 | 最初に入れる出所は GitHub の main の CI の失敗と issue にする | `internal/signal/signal.go` | 生きている |
-| 4 | Chief Engineer の文書の「価値の仮説」の節を必須にし、「無し: <理由>」を許す | `package/skills/chief-engineer/SKILL.md` | 生きている |
-| 5 | dispatcher の 1 巡に `andon signal collect` を入れる | `internal/dispatcher/signals.go` | 生きている |
-| 6 | 届け方は出所ごとの重さ（`now`／`later`）で分ける | `schema/project.schema.json` | 生きている |
-| 7 | 観察の課題を `not_before` つきで `queued` に足す | `docs/process/observe.md` | 生きている |
-| 8 | `now` の信号はフィンガープリントごとに最初に見たときだけ届ける | `internal/signal/signal.go` | 生きている |
-| 9 | GitHub の issue は open のもの全部を `later` で読む | `internal/signal/signal.go` | 生きている |
-| 10 | トークンは `andon signal auth` で置き、GitHub は `gh` の資格情報を使う | `internal/signal/cmd.go` | 生きている |
-| 11 | `project.json` に任意のキー `signals` を足す | `schema/project.schema.json` | 生きている |
-| 12 | 価値の仮説の節を 6 項目にする | `package/skills/chief-engineer/SKILL.md` | 生きている |
-| 13 | 観察の結果が外れても、ラインは何もしない | `docs/process/observe.md` | 生きている |
-| 14 | Cloudflare の出所は Workers の Issues から読む | この ADR | まだ実装していない（Sentry・Linear・Cloudflare を読む command が無い） |
-| 15 | 課題が done になったら、出所のトラッカーに結果を書く | `internal/issue/writeback.go` | 生きている（書くのは GitHub の issue だけ） |
-| 16 | 信号の記録 1 件の形を `signal.schema.json` で決める | `schema/signal.schema.json` | 生きている |
-| 17 | リリースの名前にマージ commit の SHA を付ける約束をする | `docs/contract.md` §16 | 生きている |
-| 18 | measure の先頭の「価値」の行を、仮説を確かめた数などに替える | `internal/measure/measure.go` | 生きている |
-| 19 | トラッカーへのコメントは課題 id を書かず、外の人が読む文にする | `internal/issue/writeback.go` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | この文書では決める人を「オーナー」と書く | この ADR | 記録 | 生きている（この文書の書き方） |
+| 2 | ADR-0006 前提 11 のうち、信号の口と本番が示したものを次の信号にする線を動かす | この ADR | 記録 | 生きている |
+| 3 | 最初に入れる出所は GitHub の main の CI の失敗と issue にする | `internal/signal/signal.go` | 検査 | 生きている |
+| 4 | Chief Engineer の文書の「価値の仮説」の節を必須にし、「無し: <理由>」を許す | `package/skills/chief-engineer/SKILL.md` | 検査 | 生きている |
+| 5 | dispatcher の 1 巡に `andon signal collect` を入れる | `internal/dispatcher/signals.go` | 検査 | 生きている |
+| 6 | 届け方は出所ごとの重さ（`now`／`later`）で分ける | `schema/project.schema.json` | 検査 | 生きている |
+| 7 | 観察の課題を `not_before` つきで `queued` に足す | `docs/process/observe.md` | 検査 | 生きている |
+| 8 | `now` の信号はフィンガープリントごとに最初に見たときだけ届ける | `internal/signal/signal.go` | 検査 | 生きている |
+| 9 | GitHub の issue は open のもの全部を `later` で読む | `internal/signal/signal.go` | 検査 | 生きている |
+| 10 | トークンは `andon signal auth` で置き、GitHub は `gh` の資格情報を使う | `internal/signal/cmd.go` | 検査 | 生きている |
+| 11 | `project.json` に任意のキー `signals` を足す | `schema/project.schema.json` | 検査 | 生きている |
+| 12 | 価値の仮説の節を 6 項目にする | `package/skills/chief-engineer/SKILL.md` | 検査 | 生きている |
+| 13 | 観察の結果が外れても、ラインは何もしない | `docs/process/observe.md` | 検査 | 生きている |
+| 14 | Cloudflare の出所は Workers の Issues から読む | この ADR | まだ無い | まだ実装していない（Sentry・Linear・Cloudflare を読む command が無い） |
+| 15 | 課題が done になったら、出所のトラッカーに結果を書く | `internal/issue/writeback.go` | 検査 | 生きている（書くのは GitHub の issue だけ） |
+| 16 | 信号の記録 1 件の形を `signal.schema.json` で決める | `schema/signal.schema.json` | 検査 | 生きている |
+| 17 | リリースの名前にマージ commit の SHA を付ける約束をする | `docs/contract.md` §16 | 文 | 生きている |
+| 18 | measure の先頭の「価値」の行を、仮説を確かめた数などに替える | `internal/measure/measure.go` | 検査 | 生きている |
+| 19 | トラッカーへのコメントは課題 id を書かず、外の人が読む文にする | `internal/issue/writeback.go` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

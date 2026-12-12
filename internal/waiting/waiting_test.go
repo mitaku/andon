@@ -147,7 +147,7 @@ func TestKinds(t *testing.T) {
 	// 4. answered の問い → 入らない
 	f.issue("S-0004", "doing", "profile: claude")
 	f.questions("S-0004", q(1, "business", "answered", "2026-11-21T05:00:00Z"))
-	// 5. scope の問い → 入らない
+	// 5. scope の問い → 入らない（宛先は Chief of Staff で、オーナーの待ちに出ない。ADR-0006 決めたこと 4）
 	f.issue("S-0005", "doing", "profile: claude")
 	f.questions("S-0005", q(1, "scope", "open", "2026-11-21T05:00:00Z"))
 	// 6. answered の問いを持つオーナーの課題 → 入らない

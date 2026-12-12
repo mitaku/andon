@@ -46,7 +46,7 @@ block "$pb/brief.md" '# <id> <タイトル>' | grep -q '^横展開: ' && block "
 block "$pb/brief.md" '# <id> 調べる: ' | grep -q '^- Deliverable: candidates' \
   && pass "調べる課題の雛形の Settings に Deliverable: candidates がある" || fail "調べる課題の雛形に Deliverable: candidates が無い"
 
-# ADR-0009 受け入れ条件 3: オーナーの入口・打つコマンド・依頼書の原則と範囲の外・差し戻し・wiki の節
+# ADR-0009 受け入れ条件 3（ADR-0009 決めたこと 1・2・5・6）: オーナーの入口・打つコマンド・依頼書の原則と範囲の外・差し戻し・wiki の節
 grep -q '^1\. \*\*自分で作らない\*\*。.*自分で Chief Engineer を起動して経緯を渡す' "$cos" \
   && [ "$(grep -m1 '^## ' "$pb/cut.md")" = '## オーナーの入口' ] && block "$pb/cut.md" 'andon design start --brief - "<タイトル>"' | grep -q '^経緯: ' \
   && ! grep -qE 'andon design start[^。]*を勧め|テーマとしてオーナーに勧め|オーナーにテーマを勧め' <<<"$cosall" \
@@ -60,6 +60,7 @@ grep -q '^8\. \*\*2回通らなければ、手直しを重ねない\*\*' "$cos" 
   && grep -q '## 差し戻し（<日付>）' "$pb/gate.md" && grep -q '`## 差し戻し` が2つあってまだ通らない' "$pb/gate.md" && grep -q '依頼書を直した新しい課題を `kanban add`' "$pb/gate.md" \
   && pass "差し戻しは依頼書への追記で数え、2回で通らなければ新しい課題に切る" || fail "chief-of-staff に差し戻しの追記か切り直しの手順が無い"
 cos11=$(cat "$pb/wiki.md")
+# wiki の手順は Chief of Staff の skill（手引き wiki.md）に書き、command にしない（ADR-0009 決めたこと 7）
 # ADR-0016 受け入れ条件 1: 層・3つの操作・元資料の3種・移行があり、前の形（1ファイル1件・log.md は作らない）が無い
 miss=""; for k in '何を' '層' '元資料を置くとき' 'いつ（ingest）' 'query' 'lint' '移行'; do grep -q "^- \*\*$k\*\*" <<<"$cos11" || miss="$miss $k"; done
 for k in '`raw/`' '`sources/`' '`entities/`' '`topics/`' '`overview.md`' '`index.md`' '`log.md`'; do grep -q "^  - $k — " <<<"$cos11" || miss="$miss 層$k"; done
@@ -102,12 +103,12 @@ printf '%s\n' "$set_line" | tr ' ' '\n' | grep -E '^[a-z_]+=[a-z0-9-]+$' | jq -R
 if chk issue-keys "$tmp/keys.json" && jq -e 'keys == ["estimate","merge","must_fix","review","review_rounds","reviewer"]' "$tmp/keys.json" >/dev/null; then
   pass "Chief of Staff は予約キー6つ（review・must_fix・reviewer・review_rounds・merge・estimate）を issue.yaml に書く"
 else fail "Chief of Staff の andon issue create: $set_line"; fi
-# ADR-0014 受け入れ条件 7（E1）: 雛形の Settings に Estimate の行（段の名）、起き直しで打ち直す予約キーに estimate
+# ADR-0014 受け入れ条件 7（E1。ADR-0014 決めたこと 2）: 雛形の Settings に Estimate の行（段の名）、起き直しで打ち直す予約キーに estimate
 block "$pb/brief.md" '# <id> <タイトル>' | grep -qx -- '- Estimate: 中' \
   && block "$pb/brief.md" '# <id> 調べる: ' | grep -qx -- '- Estimate: 小' \
   && grep -q '同じ値で `kanban set <id> review=… .*`estimate`' "$pb/wake.md" \
   && pass "Chief of Staff の雛形に Estimate の行があり、起き直しで estimate も打ち直す" || fail "chief-of-staff に Estimate の行か起き直しの estimate が無い"
-# ADR-0014 受け入れ条件 5・7（E4）: worker の報告の雛形の ## 計画 に見込みの反論の1行、--data に estimate（引き継ぐ）
+# ADR-0014 受け入れ条件 5・7（E4。ADR-0014 決めたこと 4）: worker の報告の雛形の ## 計画 に見込みの反論の1行、--data に estimate（引き継ぐ）
 grep -q '^- 見込み: <段>（依頼書は <段>）。<理由>' package/skills/worker/SKILL.md \
   && grep -q '`estimate`（§2 の見込みの反論）も `--data` に無ければ前の `report.json` から引き継ぐ' package/skills/worker/SKILL.md \
   && pass "worker の報告の ## 計画 に見込みの反論の1行があり、report.json の estimate は引き継ぐ" || fail "worker に見込みの反論の1行か estimate の引き継ぎが無い"

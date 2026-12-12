@@ -9,32 +9,32 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 語を直す範囲は repo の全部（用語集・skill・文書・ADR と決定の記録・CLI の出力・コメント・テストの文言） | `tests/words.sh` | 生きている |
-| 2 | Chief Engineer の略称は CE とし、文の中では CoS・CE と書く | `package/skills/glossary/SKILL.md` | 生きている |
-| 3 | 用語集に、ふだんカタカナで言う語はカタカナのまま、訳語を新しく作らない、の決まりを足す | `package/writing.md` | 生きている |
-| 4 | 直す語の表を決める（費用→コスト、持ち主→オーナーなど） | `tests/words.sh` | 生きている |
-| 5 | 「オーナーへの書き方」の節を 1 つ足し、CoS・CE・担当の報告が同じ決まりに従う | `package/writing.md` | 生きている |
-| 6 | CE の問いの出し方も ask-one-by-one に揃え、1 回の返事で 1 問にする | `package/skills/chief-engineer/SKILL.md` | 生きている |
-| 7 | 語は `tests/` の検査が、文体は人が読んで確かめる | `tests/words.sh` | 生きている |
-| 8 | 「オーナーへの書き方」の節を `package/writing.md` に移し、boot が全役の設定に入れる | `package/writing.md`・`internal/boot/boot.go` | 生きている |
-| 9 | 用語集はパスで引き、返事のたびに効く語の決まり 3 つは `writing.md` に書く | `package/writing.md` | 生きている |
-| 10 | 「括弧」と「番号」の 2 行を、狙いが通る形に書き直す | `package/writing.md` | 生きている |
-| 11 | 書き方の節に 3 行足す（読む人は途中を見ていない・段落の文・作った呼び名を使わない） | `package/writing.md` | 生きている |
-| 12 | skill に残る「番号（タイトル）」の行を、`writing.md` を指す 1 行に縮める | `package/skills/ask-one-by-one/SKILL.md` | 生きている |
-| 13 | worker skill の報告の書式の括弧を、「問い。推奨案は 案」の形に直す | `package/skills/worker/SKILL.md` | 生きている |
-| 14 | `writing.md` を全役に配るのは、CoS skill の行数の上限の直しのマージのあと | この ADR | 役目を終えた |
-| 15 | 語の決まりの正は `writing.md` に置き、`tier_c_paths` に足し、用語集のパスの置き換えを決める | `package/gate.json` | 生きている |
-| 16 | yomiyasu をセル 1 つで試し、決めた種類の文に全役が毎回通す | `package/gh-skills.txt`・`package/writing.md` | 生きている（ADR-0038 でセル 1 つの試しから全セルの既定にした） |
-| 17 | 通す文は、依頼書・wiki のページ・課題の報告の 3 種類にする | `package/writing.md` | 生きている |
-| 18 | 設定を入れる前の見比べはしない | この ADR | 役目を終えた |
-| 19 | バージョンは固定せず、起動のたびに最新へ上げる | `package/gh-skills.txt` | 生きている |
-| 20 | Andon の語を yomiyasu から守らず、言い換えられた語は記録する | この ADR | 生きている |
-| 21 | 判定は 30 件通したところで、材料をまとめてオーナーが 3 つのどれかを決める | この ADR | 役目を終えた（2026-11-20 にオーナーが「パッケージの既定に入れる」で判定した。ADR-0038 決めたこと 20） |
-| 22 | `writing.md` は判定まで今のまま | `package/writing.md` | 役目を終えた（2026-11-20 に判定が出て、決めたこと 24 が答えた） |
-| 23 | 切る案 V2・V3 は試しを待たずに進める | この ADR | 役目を終えた |
-| 24 | `writing.md` の 5 行は外さず、用語集の語は「台帳」と「ゲート」を外す（決めたこと 20・22 が残した問いの答え） | `package/writing.md`・`docs/adr/0040-kanban-gate-version-words.md` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 語を直す範囲は repo の全部（用語集・skill・文書・ADR と決定の記録・CLI の出力・コメント・テストの文言） | `tests/words.sh` | 検査 | 生きている |
+| 2 | Chief Engineer の略称は CE とし、文の中では CoS・CE と書く | `package/skills/glossary/SKILL.md` | 検査 | 生きている |
+| 3 | 用語集に、ふだんカタカナで言う語はカタカナのまま、訳語を新しく作らない、の決まりを足す | `package/writing.md` | 検査 | 生きている |
+| 4 | 直す語の表を決める（費用→コスト、持ち主→オーナーなど） | `tests/words.sh` | 検査 | 生きている |
+| 5 | 「オーナーへの書き方」の節を 1 つ足し、CoS・CE・担当の報告が同じ決まりに従う | `package/writing.md` | 検査 | 生きている |
+| 6 | CE の問いの出し方も ask-one-by-one に揃え、1 回の返事で 1 問にする | `package/skills/chief-engineer/SKILL.md` | 検査 | 生きている |
+| 7 | 語は `tests/` の検査が、文体は人が読んで確かめる | `tests/words.sh` | 検査 | 生きている |
+| 8 | 「オーナーへの書き方」の節を `package/writing.md` に移し、boot が全役の設定に入れる | `package/writing.md`・`internal/boot/boot.go` | 検査 | 生きている |
+| 9 | 用語集はパスで引き、返事のたびに効く語の決まり 3 つは `writing.md` に書く | `package/writing.md` | 検査 | 生きている |
+| 10 | 「括弧」と「番号」の 2 行を、狙いが通る形に書き直す | `package/writing.md` | 検査 | 生きている |
+| 11 | 書き方の節に 3 行足す（読む人は途中を見ていない・段落の文・作った呼び名を使わない） | `package/writing.md` | 検査 | 生きている |
+| 12 | skill に残る「番号（タイトル）」の行を、`writing.md` を指す 1 行に縮める | `package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている |
+| 13 | worker skill の報告の書式の括弧を、「問い。推奨案は 案」の形に直す | `package/skills/worker/SKILL.md` | 検査 | 生きている |
+| 14 | `writing.md` を全役に配るのは、CoS skill の行数の上限の直しのマージのあと | この ADR | — | 役目を終えた |
+| 15 | 語の決まりの正は `writing.md` に置き、`tier_c_paths` に足し、用語集のパスの置き換えを決める | `package/gate.json` | 検査 | 生きている |
+| 16 | yomiyasu をセル 1 つで試し、決めた種類の文に全役が毎回通す | `package/gh-skills.txt`・`package/writing.md` | 検査 | 生きている（ADR-0038 でセル 1 つの試しから全セルの既定にした） |
+| 17 | 通す文は、依頼書・wiki のページ・課題の報告の 3 種類にする | `package/writing.md` | 検査 | 生きている（ADR-0044 決めたこと 11 がダイジェストを足して 4 種類にした） |
+| 18 | 設定を入れる前の見比べはしない | この ADR | — | 役目を終えた |
+| 19 | バージョンは固定せず、起動のたびに最新へ上げる | `package/gh-skills.txt` | 検査 | 生きている |
+| 20 | Andon の語を yomiyasu から守らず、言い換えられた語は記録する | この ADR | 記録 | 生きている |
+| 21 | 判定は 30 件通したところで、材料をまとめてオーナーが 3 つのどれかを決める | この ADR | — | 役目を終えた（2026-11-20 にオーナーが「パッケージの既定に入れる」で判定した。ADR-0038 決めたこと 20） |
+| 22 | `writing.md` は判定まで今のまま | `package/writing.md` | — | 役目を終えた（2026-11-20 に判定が出て、決めたこと 24 が答えた） |
+| 23 | 切る案 V2・V3 は試しを待たずに進める | この ADR | — | 役目を終えた |
+| 24 | `writing.md` の 5 行は外さず、用語集の語は「台帳」と「ゲート」を外す（決めたこと 20・22 が残した問いの答え） | `package/writing.md`・`docs/adr/0040-kanban-gate-version-words.md` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

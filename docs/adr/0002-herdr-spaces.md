@@ -6,30 +6,30 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | Space は プロジェクト × 2 段（指揮側と作業側）にする | `docs/adr/0003-task-spaces.md` | 覆された → ADR-0003（作業側の 2 段目。指揮側の Space は生きている） |
-| 2 | 作業側の tab は課題 1 つにする | `docs/adr/0003-task-spaces.md` | 覆された → ADR-0003（作業側は Space が課題ごと） |
-| 3 | 片付けは端末が消えて tab と Space が空になるのに任せる | `internal/issue/finish.go` | 生きている |
-| 4 | オーナーが起動する 2 役は command が attach までを一度にする | この ADR | 覆された → この ADR の 14 |
-| 5 | レビュアーは担当と同じ `herdr.tab` を付けて並べる | `internal/dispatcher/loop.go` | 生きている |
-| 6 | `herdr.space` と `herdr.tab` の id は command が決定的に作る | `docs/contract.md` §8 | 生きている |
-| 7 | 実装の前に試作で Space と tab の動きを確かめる | この ADR | 役目を終えた |
-| 8 | Chief Engineer の tab は担当と同じ規則で指揮側の Space に出す | `internal/chiefengineer/chiefengineer.go` | 生きている |
-| 9 | 仮設の建屋の `yard task` には入れない | この ADR | 役目を終えた |
-| 10 | 指揮側はプロジェクトごとの Space に確定する | `internal/chiefofstaff/chiefofstaff.go` | 生きている（作業側の 2 段目は ADR-0003 が覆した） |
-| 11 | Chief Engineer は worktree で起動したまま指揮側の Space に出す | `internal/chiefengineer/chiefengineer.go` | 生きている |
-| 12 | 作業側の tab を課題 1 つにし、レビュアーを同じ tab に並べると確定する | `docs/adr/0003-task-spaces.md` | 覆された → ADR-0003（作業側の tab は担当の 1 つ。レビュアーが並ぶ点は生きている） |
-| 13 | id を command が決定的に作ると確定する | `docs/contract.md` §8 | 生きている |
-| 14 | command の attach をやめ、出た場所を「Space 名 / tab 名」で出す | `internal/chiefofstaff/chiefofstaff.go`・`internal/chiefengineer/chiefengineer.go` | 生きている |
-| 15 | 名前は同梱の App の mod が端末のラベルから付ける | `package/host/andon/main.js` | 生きている |
-| 16 | Space と tab の名前の規則（`CoS`・`CE <id> <タイトル>`・`<id> <タイトル>`）を決める | `package/host/andon/main.js` | 生きている（作業側の Space 名は ADR-0003 が替えた） |
-| 17 | オーナーに端末を指す言い方を「Space 名 / tab 名」にする | `internal/chiefofstaff/chiefofstaff.go` | 生きている |
-| 18 | Chief of Staff と Chief Engineer のアイコンを役ごとに変える | `package/host/inbox/main.js` | 生きている（アイコンは programs.json の項目でなく、inbox の mod が描く） |
-| 19 | `--on <machine>` の同じラベルは、作業側を別マシンに出す課題へ回す | `internal/issue/start.go` | まだ実装していない（machine 付きの課題はまだ起動せずに止まる） |
-| 20 | mod の置き場は `HERDR_APP_HOME` から順に選ぶ | `init/bin/bootstrap` | 生きている |
-| 21 | 伝令を App に出す置き場を kanban の数で決める | この ADR | 覆された → この ADR の 22 |
-| 22 | 21 の係の名前を dispatcher に改める | `package/host/andon/main.js`・`internal/dispatcher/terminal.go` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | Space は プロジェクト × 2 段（指揮側と作業側）にする | `docs/adr/0003-task-spaces.md` | — | 覆された → ADR-0003（作業側の 2 段目。指揮側の Space は生きている） |
+| 2 | 作業側の tab は課題 1 つにする | `docs/adr/0003-task-spaces.md` | — | 覆された → ADR-0003（作業側は Space が課題ごと） |
+| 3 | 片付けは端末が消えて tab と Space が空になるのに任せる | `internal/issue/finish.go` | 検査 | 生きている |
+| 4 | オーナーが起動する 2 役は command が attach までを一度にする | この ADR | — | 覆された → この ADR の 14 |
+| 5 | レビュアーは担当と同じ `herdr.tab` を付けて並べる | `internal/dispatcher/loop.go` | 検査 | 生きている |
+| 6 | `herdr.space` と `herdr.tab` の id は command が決定的に作る | `docs/contract.md` §8 | 検査 | 生きている |
+| 7 | 実装の前に試作で Space と tab の動きを確かめる | この ADR | — | 役目を終えた |
+| 8 | Chief Engineer の tab は担当と同じ規則で指揮側の Space に出す | `internal/chiefengineer/chiefengineer.go` | 検査 | 生きている |
+| 9 | 仮設の建屋の `yard task` には入れない | この ADR | — | 役目を終えた |
+| 10 | 指揮側はプロジェクトごとの Space に確定する | `internal/chiefofstaff/chiefofstaff.go` | 検査 | 生きている（作業側の 2 段目は ADR-0003 が覆した） |
+| 11 | Chief Engineer は worktree で起動したまま指揮側の Space に出す | `internal/chiefengineer/chiefengineer.go` | 検査 | 生きている |
+| 12 | 作業側の tab を課題 1 つにし、レビュアーを同じ tab に並べると確定する | `docs/adr/0003-task-spaces.md` | 検査 | 覆された → ADR-0003（作業側の tab は担当の 1 つ。レビュアーが並ぶ点は生きている） |
+| 13 | id を command が決定的に作ると確定する | `docs/contract.md` §8 | 検査 | 生きている |
+| 14 | command の attach をやめ、出た場所を「Space 名 / tab 名」で出す | `internal/chiefofstaff/chiefofstaff.go`・`internal/chiefengineer/chiefengineer.go` | 検査 | 生きている |
+| 15 | 名前は同梱の App の mod が端末のラベルから付ける | `package/host/andon/main.js` | 検査 | 生きている |
+| 16 | Space と tab の名前の規則（`CoS`・`CE <id> <タイトル>`・`<id> <タイトル>`）を決める | `package/host/andon/main.js` | 検査 | 生きている（作業側の Space 名は ADR-0003 が替えた） |
+| 17 | オーナーに端末を指す言い方を「Space 名 / tab 名」にする | `internal/chiefofstaff/chiefofstaff.go` | 検査 | 生きている |
+| 18 | Chief of Staff と Chief Engineer のアイコンを役ごとに変える | `package/host/inbox/main.js` | 検査 | 生きている（アイコンは programs.json の項目でなく、inbox の mod が描く） |
+| 19 | `--on <machine>` の同じラベルは、作業側を別マシンに出す課題へ回す | `internal/issue/start.go` | まだ無い | まだ実装していない（machine 付きの課題はまだ起動せずに止まる） |
+| 20 | mod の置き場は `HERDR_APP_HOME` から順に選ぶ | `init/bin/bootstrap` | 検査 | 生きている |
+| 21 | 伝令を App に出す置き場を kanban の数で決める | この ADR | — | 覆された → この ADR の 22 |
+| 22 | 21 の係の名前を dispatcher に改める | `package/host/andon/main.js`・`internal/dispatcher/terminal.go` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

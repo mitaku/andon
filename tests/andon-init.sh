@@ -26,6 +26,7 @@ sandbox() { env -i PATH="$tmp/path" HOME="$home" GIT_CEILING_DIRECTORIES="$GIT_C
 cd "$tmp" || exit 1
 "$andon" cell init x --image example.com/andon:test --owner dev@example.com >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && [ ! -s "$tmp/err" ] && pass "andon cell init x は rc 0" || fail "init: rc=$r $(cat "$tmp/out" "$tmp/err")"
+# セルの repo の直下の予約名を作る（ADR-0005 決めたこと 2）
 for f in andon.toml Dockerfile bin/bootstrap local/setup.sh local/aqua.yaml gate.local.json AGENTS.local.md wiki/index.md wiki/log.md wiki/overview.md wiki/raw/.gitkeep wiki/sources/.gitkeep wiki/entities/.gitkeep wiki/topics/.gitkeep files/.gitkeep projects/.gitkeep .gitignore .dockerignore; do
   [ -f "x-cell/$f" ] || fail "x-cell/$f が無い"
 done
@@ -110,6 +111,7 @@ rm tray-deploy.json
 sandbox bash bin/bootstrap --dry-run host-install >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && grep -q "install -m 755 $home/.local/bin/andon-up" "$tmp/out" && [ ! -e "$home/.local" ] && [ ! -e "$home/.config" ] && pass "host-install --dry-run は HOME に書かない" || fail "host-install --dry-run: rc=$r $(cat "$tmp/out" "$tmp/err")"
 # Use separate fake App homes so precedence and WSL cannot hit real settings.
+# The mod's place follows HERDR_APP_HOME, then XDG_CONFIG_HOME/herdr-app, then ~/.config/herdr-app (ADR-0002 決めたこと 20).
 sandbox HOME="$tmp/xdg-home" XDG_CONFIG_HOME="$tmp/xdg" bash bin/bootstrap --dry-run host-install >"$tmp/out" 2>&1
 [ ! -e "$tmp/xdg" ] && grep -q "$tmp/xdg/herdr-app/mods/andon" "$tmp/out" \
   && pass "XDG の dry-run は置き場を示すだけ" || fail "XDG の dry-run"

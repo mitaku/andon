@@ -14,7 +14,7 @@ func TestEstimateMinutes(t *testing.T) {
 	}
 }
 
-// 実働は doing の区間から、自分の問い・レビュー待ち・死んでいた区間を引いた分（ADR-0014 受け入れ条件 2）。
+// 実働は doing の区間から、自分の問い・レビュー待ち・死んでいた区間を引いた分（ADR-0014 受け入れ条件 2。ADR-0014 決めたこと 5・11）。
 func TestWorked(t *testing.T) {
 	base := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	at := func(m int) time.Time { return base.Add(time.Duration(m) * time.Minute) }

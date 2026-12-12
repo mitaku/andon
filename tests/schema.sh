@@ -636,6 +636,7 @@ fail|notification|.at = "2026-11-04T24:00:00Z"|at の時が 24
 fail|notification|.issue = "../x"|issue が id の形でない
 fail|notification|.task = .issue | del(.issue)|古いキー task（notification/2 は issue。ADR-0008）
 fail|notification|.kind = "review-requested" | .detail = {round: 1, reviewer: "codex-review", reviewer_task: "A-13"}|古いキー reviewer_task
+# impact の入れ子のキーも issue（ADR-0008 決めたこと 8）
 fail|notification|.kind = "impact" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", tasks: [{task: "A-14", conflict: false, overlap: [], brief_refs: []}]}|古いキー tasks・task（impact）
 pass|gate|{}|条件表は空でも通る（gate.local.json）
 fail|gate|.repos[] += {"auto": true}|条件表の repos に知らないキー
@@ -950,6 +951,7 @@ fail|corrections|.corrections[2].finding.severity = "blocker"|override の指摘
 fail|corrections|.corrections[2].finding.line = 0|override の指摘の line が 0
 fail|corrections|.corrections[2] += {"answer": "x"}|指摘の override に問いのキーが混ざる
 fail|corrections|.corrections[3].kind = "answer"|問いの override を answer にすると形が合わない
+# 信号の記録 1 件の形（ADR-0011 決めたこと 16）
 pass|signal|.signals = []|まだ何も見ていない（空の配列）
 pass|signal|del(.signals[0].release)|release が無い
 pass|signal|del(.read_at)|read_at が無い（まだ読みに行っていない）

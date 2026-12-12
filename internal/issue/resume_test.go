@@ -21,6 +21,7 @@ func fakeHcGet(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// セッションの id は端末のラベル session で渡し、andon issue session が読む（ADR-0012 決めたこと 14）。
 func TestSession(t *testing.T) {
 	fakeHcGet(t)
 	t.Setenv("HC_TERMINAL_ID", "t7")
