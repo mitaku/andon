@@ -107,7 +107,7 @@ A cell repo is created with `andon cell init <slug>`. The step-by-step procedure
 ```bash
 andon cell init <slug> --image ghcr.io/<owner>/andon:<version> --owner <email>
 cd <slug>-cell && bin/bootstrap            # build the image, take the entry's body and compose.yaml out of it, and start the cell
-bin/bootstrap host-install                  # put andon-up, the ssh config, the herdr settings and more on the host (does not overwrite)
+bin/bootstrap host-install                  # put andon-up, the ssh config, the herdr settings and more on the host (later rebuilds replace parts left as placed; edited parts only with --replace)
 ```
 
 The cell repo's `bin/bootstrap` is a thin entry; its behavior lives in a body inside the image. Upgrading Andon updates the entry's behavior too.

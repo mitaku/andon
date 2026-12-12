@@ -120,7 +120,7 @@ cd ~/src && andon cell init home --image ghcr.io/<owner>/andon:<バージョン>
 - image を上げたら取り出し直す（ホストの `andon` は image のバージョンと揃える。揃っているかは上の sha256 の2行で比べる）。`~/.local/bin` が PATH に無ければ足す。
 - `--owner` は `andon.toml` の `owner`。`project.json`（委譲・書いてよい repo）をこの email の commit だけが信じられるようにする。
 - **通ったら見えるもの**: `~/src/home-cell/` に `Dockerfile`（`FROM` ＋ 2行）・`andon.toml`（`slug = "home"`）・`bin/bootstrap`・`local/`・`gate.local.json`・`AGENTS.local.md`・`wiki/`・`projects/`。標準出力に `セルの repo を作った`。パッケージのファイルは無い（design.md §5.1 の 1）。
-- **落ちたら見る所**: 取り出しの `docker run` が落ちた（`manifest unknown` など）— 1 の pull を先に通す。`~/.local/bin/andon.new` が残っていれば消す。`はすでにあり、空でない` — 上書きしない。別の `--dir` か、中身を退避する。`slug は英小文字・数字・-` — slug の綴り。
+- **落ちたら見る所**: 取り出しの `docker run` が落ちた（`manifest unknown` など）— 1 の pull を先に通す。`~/.local/bin/andon.new` が残っていれば消す。`はすでにあり、空でない` — 中身のあるフォルダには作らない。別の `--dir` か、中身を退避する。`slug は英小文字・数字・-` — slug の綴り。
 - セルの repo を git で持つなら `git init` して commit する（`.ghq/`・`.env` などは雛形の `.gitignore` が外している）。
 - 前の雛形で作ったセルは、auto memory を入れたバージョン（[ADR-0020](adr/0020-auto-memory-as-intake.md)）に上げるとき、セルの repo で `grep -qx 'memory/' .gitignore || echo 'memory/' >> .gitignore` を1回打つ（`/workspace/memory/` を git で追わない）。
 
@@ -155,7 +155,7 @@ grep -rn -i '^ *\(Port\|LocalForward\)' ~/.ssh/config ~/.ssh/config.d/    # ssh 
 
 - WSL＋Windows の App なら、Windows 側の ssh config（`C:\Users\<user>\.ssh\config`。4 の「WSL＋Windows の App から入る」）も同じ grep で見る。
 - **通ったら見えるもの**: 選んだ `SSH_PORT`・`PORTLESS_PORT` のどちらも、上の3つの出力に出てこない。選んだ番号を `.env` に書いてから `bin/bootstrap`。
-- **落ちたら見る所**: `bin/bootstrap` が `port is already allocated`・`address already in use` で落ちる — 出た番号を上の3つで引き、その番号を使っている側を動かすか、`.env` の番号を変えて打ち直す。起動のあとで `.env` の番号を変えたなら、`host-install` が置いた ssh config の `Port`・`LocalForward` も同じ番号にする（4 の落ちたら見る所）。
+- **落ちたら見る所**: `bin/bootstrap` が `port is already allocated`・`address already in use` で落ちる — 出た番号を上の3つで引き、その番号を使っている側を動かすか、`.env` の番号を変えて打ち直す。起動のあとで `.env` の番号を変えたなら、`bin/bootstrap host-install` を打ち直して、ssh config の `Port`・`LocalForward` を同じ番号にする（置いたままなら入れ替わる。手を入れていて残ったら `--replace`。4 の落ちたら見る所）。
 
 - **何が起きるか**: `Dockerfile` の `FROM` から `andon-home:local` を焼く（`local/setup.sh` を走らせる）→ image の本体を `.andon/bootstrap` に取り出して走らせる → 本体が image の `/opt/andon/compose.yaml` を `.andon/` に取り出す → `docker compose up -d` → ログに `[andon boot] ready` が出るまで待つ（最長5分）→ Herdr App での開き方と、TUI（herdr）で入る打ち方を2行で出す。herdr には入らない。TUI で入るなら `bin/bootstrap herdr`（もう一度打てば同じセッションに戻る）。手元に `andon-home:local` がもうあれば焼かず、それが `FROM` の image の上に焼いたものかを照らしてから起動する（`FROM` の image が手元に無ければ照らせないので、そのまま起動する）。
 - **通ったら見えるもの**: `bin/bootstrap status` で `dev` が Up。`bin/bootstrap logs` に `[andon boot] ready`（と portless・ローカルの tray・sshd・dispatcher を起動した行）。最後に `[andon-home] 開く: Herdr App で machine andon-home を選ぶ` と `[andon-home] TUI で入るなら: bin/bootstrap herdr` の2行。andon が uid 1001 だったバージョンの image から上げた最初の起動では、`置き場のオーナーを直した: /opt/andon-home/…（uid 1001 → 1000）` の行も出る（volume ごとに1回だけ）。
@@ -213,7 +213,7 @@ image/apply-main.sh revert          # イメージのバージョンへ戻す
 - **いつ効くか**: hooks と `andon`・`kanban` は当てた直後から全員に効く。テンプレート・managed settings・skill は、次に起動するエージェントから効く。動いているエージェントはそのまま（起動し直すかは Chief of Staff とオーナーが決める）。
 - **revert**: 退避から `/opt/andon` と `kanban` を戻し、記録と退避を消して、同じく dispatcher を片付け、受け口を止めて `andon boot` を打ち直す。`andon`・`kanban` が壊れていても動く（cp・mv・rm だけで戻す）。当てていなければ何もしない。
 - **古いバージョンへ戻す前に（revert でも GHCR のバージョンへ戻すときでも）**: 委譲に名指しの grant（`issues` のある行。[contract.md](contract.md) §11）があれば、オーナーが `project.json` からその行を消して commit する（`revoke` では行が残るので足りない）。名指しを知らないバージョンの `andon` と `kanban` は、その `project.json` を読めず、無委譲・書いてよい repo 無しに倒れる。`digest`（ダイジェストの送り先）も同じで、あれば先にキーごと消して commit する。
-- **古いバージョンへ戻す前に、dispatcher の控えに残った通知を確かめる**: 戻す先のバージョンが知らない種類の通知を dispatcher の控え（`$XDG_STATE_HOME/andon/dispatcher/<slug>.json`。`XDG_STATE_HOME` が無ければ `~/.local/state` の下）が持ったまま下げると、戻した dispatcher は控えを書けず、通知が届かない。見る種類は、[CHANGELOG.md](../CHANGELOG.md) の、下げる元から戻す先の1つ上までの全部のバージョンの節の「戻すとき」にある。2 つ以上のバージョンを一度に下げるときは、それらの節の種類を全部確かめる（v0.0.15 から v0.0.13 へなら、v0.0.15 と v0.0.14 の両方の節）。v0.0.14 の節（v0.0.13 へ戻すとき）では、v0.0.14 で増えた通知 `answered`（オーナーがペインで答えた）がこれに当たる。先に mod とレイアウトを退避したものに戻して mod `waiting` を消し、ペインから新しい答えが入らないようにする。`andon waiting answer` も、下げ終わるまで打たない。2 分待って dispatcher に見回らせてから、セルの中で `grep -l '"kind": "answered"' "${XDG_STATE_HOME:-$HOME/.local/state}"/andon/dispatcher/*.json` を打ち、何も出ないことを確かめる。ファイル名が出たら、Chief of Staff に受け取らせ、そのターンが終わってから打ち直す。ほかの節の種類も、同じ順で確かめる。
+- **古いバージョンへ戻す前に、dispatcher の控えに残った通知を確かめる**: 戻す先のバージョンが知らない種類の通知を dispatcher の控え（`$XDG_STATE_HOME/andon/dispatcher/<slug>.json`。`XDG_STATE_HOME` が無ければ `~/.local/state` の下）が持ったまま下げると、戻した dispatcher は控えを書けず、通知が届かない。見る種類は、[CHANGELOG.md](../CHANGELOG.md) の、下げる元から戻す先の1つ上までの全部のバージョンの節の「戻すとき」にある。2 つ以上のバージョンを一度に下げるときは、それらの節の種類を全部確かめる（v0.0.15 から v0.0.13 へなら、v0.0.15 と v0.0.14 の両方の節）。v0.0.14 の節（v0.0.13 へ戻すとき）では、v0.0.14 で増えた通知 `answered`（オーナーがペインで答えた）がこれに当たる。先に mod とレイアウトを前のものに戻して mod `waiting` を消し（戻し方は §4 の「バージョンを上げるとき」）、ペインから新しい答えが入らないようにする。`andon waiting answer` も、下げ終わるまで打たない。2 分待って dispatcher に見回らせてから、セルの中で `grep -l '"kind": "answered"' "${XDG_STATE_HOME:-$HOME/.local/state}"/andon/dispatcher/*.json` を打ち、何も出ないことを確かめる。ファイル名が出たら、Chief of Staff に受け取らせ、そのターンが終わってから打ち直す。ほかの節の種類も、同じ順で確かめる。
 - **消えるとき**: 当てた状態と退避はコンテナの書ける層にあるので、コンテナの再起動では残り、作り直し（`bin/bootstrap rebuild`）で消える。正はイメージのまま。
 - **当てないもの**: イメージの備品（`image/` で決まる aqua の道具・Claude Code・bash の設定）と、ホストが取り出すもの（`compose.yaml`・`host/`。入口の本体 `host/bootstrap` も入る）。これらは焼き直しで変わる。マージ前の branch を試すのは、今のまま `ANDON_HOME` と `rebuild --from`。
 - **落ちたら見る所**: `origin/main に含まれない` — マージ前の commit を渡した。`go build に失敗した` — その commit が焼けない（何も変えていない）。`ほかの apply-main.sh が動いている` — 同時に2つは走らない（`/opt/andon-image.lock`）。dispatcher の見回りが15分終わらないときは、入れ替えまで済ませて dispatcher を触らずに終わるので、見回りが終わってから `andon boot` を打つ（受け口はこの道でも止めて、当てたパッケージで起動し直す）。
@@ -307,11 +307,49 @@ bin/bootstrap host-install    # 入口を置き換えてから打つ
 - **順を逆にしてもよい**: `FROM` がレジストリのバージョンのセルは、上げた先の `FROM` の image を `docker run` に渡して、入口を先に置き換えてもよい。そのあとの `bin/bootstrap rebuild` は、image を焼き直してから本体を取り出して進む。`rebuild --from` で上げるセルは、古い入口で `rebuild --from` を先に打つ（`andon-<slug>:local` が新しい image になる）。
 - 置き換えはセルごとに1回で、そのあとの入口の変更は本体に入るので、手は要らない。古い入口の `up`・`down`・`status`・`logs`・`sh`・`herdr` も、置き換えるまで同じ案内で止まる。`andon-up` は、そのセルを失敗として出す。
 
-### バージョンを上げるとき: host-install が置いたものを退避する
+### バージョンを上げるとき: 部品は rebuild で入れ替わる
 
-`host-install` は今あるファイルを上書きしないので、バージョンを上げて打ち直すと、前のバージョンが置いたものは `! … はすでにあり、雛形と違う` と出て古いままになる。**そのバージョンの CHANGELOG の「host-install」の項に「雛形が変わった」とあるときだけ**、打ち直す前に次を退避する（`~/.local/bin/andon-up` など、自分で手を入れたものは先に差分を見て、残したい行を控える）。
+前にこのセルで `host-install` を打っていれば、バージョンを上げる `bin/bootstrap rebuild`（`rebuild --from` も）が、作り直したあとに続けて `host-install` を打つ。手元の部品は、上の決まりのとおり入れ替わる（[ADR-0074](adr/0074-owner-hand-work-batched.md) 決めたこと 2〜8）。部品のために打つ手は無い。打ったかは、手元の状態の置き場にそのセルの置き場の控え（下の「置き場の控え」）が在るかで見る。控えを書くのは v0.0.18 からの `host-install` なので、打ったことの無いセルと、v0.0.17 までにしか打っていないセルでは続けて打たない。そのセルでは、上げたあとに 1 回だけオーナーが `bin/bootstrap host-install --replace` を打つ（v0.0.17 までに置いた部品には写しが無く、ふつうに打つと残るため）。次からは `rebuild` が続けて打つ。
 
-バージョンを上げるときにすることを探すには、前のバージョンとの差分で `image/`・`package/compose.yaml`・`init/bin/bootstrap`・`package/host/`・`schema/` の `$id` を見る。`package/compose.yaml` の環境変数の既定（`CELL_TZ` など）は、依頼書の点検項目に無くても上げるときの手作業に効く。
+- **通ったら見えるもの**: `rebuild` の終わりに `[andon-<slug>] 前にこのセルで host-install を打ったので、手元の部品も置き直す（控え <ファイル>）` の行と、上の「通ったら見えるもの」の行が続く。結果の写し `.andon/host-install.txt` には `rebuild から: はい` が入る。
+- **落ちたら見る所**: `! [andon-<slug>] 作り直しは済んだが、手元の部品を置き直せなかった` — 作り直しは済んでいる。その上の `✗` の行の理由を直してから `bin/bootstrap host-install` を打つ。
+
+**残った部品の読み方**: 部品を残した行は `! <置き先> は<理由>` の形で、理由の後ろの括弧は助言である（`!` の行には、入れ替えたあとに退避や写しで失敗した行もあり、それは行の文のとおりに読む）。理由で次のように読む。
+
+| 理由 | 何が起きたか | すること |
+|---|---|---|
+| `置いてから手が入っている` | 置いたときの写しと違う。オーナーが手を入れた | 残したいならそのまま。新しいものにするなら `--replace`（下） |
+| `置いたときの写しが無く、雛形と違う` | 写しを持つ前（v0.0.17 まで）に置いた部品で、古いだけか手が入ったかを見分けられない | 写しを持つバージョンへ上げたあとに 1 回だけ `--replace` を打つ |
+| `置いたときの控え（…）が無いか読めない` | 誰が置いたか分からない | `--replace` |
+| `新しいバージョンのセル（…）が置いたものなので触らない` | 別のセルが、この package より新しい package で置いた | 何もしない。新しいセルの部品を古い package で戻さない。このセルで mod が `reinstall the host parts` を出すなら、このセルのほうが古いので、このセルを上げて `rebuild` を打つ |
+| `動かせない（Stream Deck を終えてから打ち直す）` | Stream Deck のアプリが plugin のファイルを掴んでいる | Stream Deck を終えて `bin/bootstrap host-install` を打ち、起動し直す |
+| `動かせない（使っているアプリを終えてから打ち直す）` | App などが部品のファイルを掴んでいる（Windows の App の mod など） | そのアプリを終えて `bin/bootstrap host-install` を打ち、起動し直す |
+| `herdr-app check で落ちたので、入れ替える前のものに戻した` | 新しい mod を App が読めなかった | 理由の行を Chief of Staff に伝える |
+
+**`--replace` で入れ替える**: 手が入った部品と、写しの無い部品も入れ替えるときは、App のあるマシンのセルの repo で次を打つ。`--replace` は部品を選べず、全部の部品（`andon-up`・herdr の設定・ssh config・cloud-init の雛形・mod・レイアウト・plugin）に効く。別のセルが新しい package で置いた部品も、このセルの package で入れ替わるので、同じマシンに新しいバージョンのセルがあれば、そのセルで打つ。Stream Deck の plugin を置いているなら、先に Stream Deck を終え、打ったあとに起動し直す。
+
+```bash
+bin/bootstrap host-install --replace   # 部品ごとに ~（入れ替えた）・=（同じ）・+（置いた）が出る。入れ替えた部品があれば退避先の 1 行も出る
+```
+
+- 入れ替える前のものは、手元の状態の置き場の退避先 `${XDG_STATE_HOME:-~/.local/state}/andon/host/backup/<打った時刻>.<6 字>/<置き先の絶対パス>` へ移る。出力の `退避先:` の行がそのフォルダで、`host-install` は消さない。
+- 手で足した設定があれば、退避先の同じ置き先のパスから、入れ替えたあとのファイルへ写し直す。写し直した部品は写しと違うので、次からは「手が入った」として残る。
+- 済んだかは、セルの中から `.andon/host-install.txt` の `時刻:` の行と `入れ替えた` の行で確かめる。退避先は結果の写しに入らないので、出力が流れたら `backup/` の下の、打った時刻の名前のフォルダを探す。
+- `keys.json`・`settings.json` は触らない。
+
+**戻し方**: セルを前のバージョンへ戻すときは、前のバージョンで `bin/bootstrap rebuild` を打つ。同じセルが置いた部品は、package の新しい古いによらず前のものへ入れ替わる。同じマシンの別のセルが新しい package で置いた部品は、新しいまま残る。入れ替えの形を持たない v0.0.17 までへ戻すと、`rebuild` は `host-install` を打たず、部品は新しいまま残る。部品を 1 つだけ入れ替える前に戻すときは、今のものを置き場の外へ移してから、退避先の同じパスのものを置き先へ戻す（App の `mods/` の中と plugin の置き場の中には、退避したものを置かない）。
+
+```bash
+bak=<出力の「退避先:」の行のフォルダ>
+to=<置き先の絶対パス>          # 例 "$HOME/.config/herdr-app/mods/inbox"
+mv "$to" "${TMPDIR:-/tmp}/andon-part.$(date +%Y%m%d%H%M%S)" && [ ! -e "$to" ] && mv "$bak$to" "$to"   # 間に別のセルが置き直していれば止まる
+```
+
+戻した部品は写しと違うので、次の `rebuild` と `host-install` は残す。新しいものへ戻すときは `--replace` を打つ。
+
+**置き場の控え**: `HERDR_APP_HOME`・`STREAMDECK_PLUGINS` を一度渡すと、セルごとに `${XDG_STATE_HOME:-~/.local/state}/andon/host/cells/<セルの repo の根>/places` に覚える（`XDG_STATE_HOME` が絶対パスでなければ `~/.local/state`）。この控えは、`rebuild` が `host-install` を続けて打つかの印でもある。控えを消すか、セルの repo を別のフォルダへ動かすか、`XDG_STATE_HOME` を打ったときと変えると、`rebuild` は黙って打たないので、`bin/bootstrap host-install` を打ち直す。`rebuild` が続けて打つ `host-install` は、この控えの置き場を使う。置き場を変えたら、環境変数を渡して `host-install` を打つか、控えの行を手で直す。
+
+置かれる部品と置き場は次のとおり。
 
 | 置かれるもの | 置き場 |
 |---|---|
@@ -323,20 +361,9 @@ bin/bootstrap host-install    # 入口を置き換えてから打つ
 | App のレイアウト | App の設定フォルダの `layouts/andon.json`・`andon.svg` |
 | Stream Deck の plugin（`STREAMDECK_PLUGINS` を指定したとき。ディレクトリ） | Stream Deck の plugin の置き場の `andon.lamp.sdPlugin` |
 
-```bash
-bak=~/andon-host-backup-$(date +%Y%m%d); mkdir -p "$bak"
-mv ~/.local/bin/andon-up ~/.config/herdr/config.toml ~/.ssh/config.d/andon-home.conf "$bak"/   # 変わったものだけでよい
-mv .andon/cloud-init.yaml "$bak"/                                                               # セルの repo で
-# App の mod とレイアウトは、変わったものだけ（例は inbox とレイアウト。mod は同じ名前の別ディレクトリへ）
-app=${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}
-mv "$app"/mods/inbox "$bak"/mod-inbox
-mv "$app"/layouts/andon.json "$app"/layouts/andon.svg "$bak"/
-bin/bootstrap host-install      # 全部 + になる。= は同じ、! が残るのは退避していないもの
-```
+バージョンを上げるときにすることを探すには、前のバージョンとの差分で `image/`・`package/compose.yaml`・`init/bin/bootstrap`・`package/host/`・`schema/` の `$id` を見る。`package/compose.yaml` の環境変数の既定（`CELL_TZ` など）は、依頼書の点検項目に無くても上げるときの手作業に効く。
 
-- ファイルは名前が同じなので、`mv` の先に重ねない（日付を変える）。`.env` の `SSH_PORT`・`PORTLESS_PORT` を変えたときも ssh config は同じ手順。
-- 退避した古いものに手で足した設定があれば、打ち直したあとのファイルへ戻す。`keys.json`・`settings.json` は `host-install` が触らないので退避は要らない。
-- **オーナーが打つコマンドの名前を変えたバージョンへ上げるとき**は、App の mod の `inbox`・`kanban-board`・`waiting` を上の手順で退避して入れ直す。新しい mod は `andon waiting list --json` を打ち、古い mod は名前を変える前の `andon waiting --json` を打つ。部品とセルの andon のバージョンが合わないと、`waiting` と `inbox` はバージョンが違うので部品を入れ直すよう英語の1行で出す（`reinstall the host parts`）（`kanban-board` は印を出さないだけで、何も出さない）。セルを上げずに部品だけ入れ直したときも同じ1行が出るので、セルの `bin/bootstrap rebuild` を先に打つ。
+- **オーナーが打つコマンドの名前を変えたバージョンへ上げるとき**は、セルの `bin/bootstrap rebuild` を打つ。mod の `inbox`・`kanban-board`・`waiting` も続けて入れ替わる。新しい mod は `andon waiting list --json` を打ち、古い mod は名前を変える前の `andon waiting --json` を打つ。部品とセルの andon のバージョンが合わないと、`waiting` と `inbox` はバージョンが違うので部品を入れ直すよう英語の1行で出す（`reinstall the host parts`）（`kanban-board` は印を出さないだけで、何も出さない）。その 1 行が出たら、`rebuild` の出力の mod の行が `!` で残っていないかを見て、残っていれば上の表のとおりにする。セルを上げずに部品だけ新しくなったとき（同じマシンの新しいバージョンのセルが置いたとき）も同じ 1 行が出るので、そのときはこのセルを上げて `rebuild` を打つ。
 
 ### 手元の端末から SSH で入る
 
@@ -359,7 +386,7 @@ ssh andon-home
 - **落ちたら見る所**:
   - ログに `ssh は無効（使うなら .ssh/authorized_keys に公開鍵を置いて再起動）` — `.ssh/authorized_keys` が無い。置く場所はセルの repo の直下（`~/src/home-cell/.ssh/`）。置いたあと、`down` → `up` で起動し直す。
   - ログに `ssh は無効（.ssh/authorized_keys があるが読めない: …）` — 鍵はあるが、セルの `andon`（uid 1000）から読めない。`ls -ln .ssh .ssh/authorized_keys` でファイルのオーナーが 1000 か見る（`sudo` で作ると root の持ち物になる）。違えば `sudo chown -R 1000:1000 .ssh` で直し、`down` → `up`。
-  - `Connection refused`・`Connection timed out` — `.env` の `SSH_PORT` と、ssh config の `Port` が同じか（`.env` を変えたあと `host-install` を打ち直すなら、古い `~/.ssh/config.d/andon-home.conf` を退避してから。`host-install` は今あるファイルを上書きしない）。ほかのセルや別のものと `SSH_PORT` が重なると、compose の起動がポート使用中で落ちる（3 の落ちたら見る所）。
+  - `Connection refused`・`Connection timed out` — `.env` の `SSH_PORT` と、ssh config の `Port` が同じか（`.env` を変えたあと `bin/bootstrap host-install` を打ち直すと、置いたままの `~/.ssh/config.d/andon-home.conf` は入れ替わる。手を入れていて残ったら `--replace`。§4 の「バージョンを上げるとき」）。ほかのセルや別のものと `SSH_PORT` が重なると、compose の起動がポート使用中で落ちる（3 の落ちたら見る所）。
   - `Permission denied (publickey)` — `authorized_keys` に入っている公開鍵が、手元でつかわれる鍵と対か。`ssh -v andon-home` で提示された鍵を見る。置いたあとで起動し直していないときも同じ（boot が起動時に写す）。
   - `ssh: Could not resolve hostname andon-home` — `~/.ssh/config` の先頭に `Include config.d/*` の1行が無い。`host-install` の出力が案内する1行を足す。
   - `REMOTE HOST IDENTIFICATION HAS CHANGED`（同じ `SSH_PORT` で別のセルに入ったとき。ProxyJump 先の別マシンが同じ番号で待っていて、その記録と `[127.0.0.1]:<SSH_PORT>` がぶつかるときも出る）— **消す前に、記録の指紋とセルのホスト鍵の指紋を照らす**。
@@ -407,7 +434,7 @@ App の Add Machine でセル（`Host andon-home`）を足すと、App は SSH �
 
 ### Herdr App の mod とレイアウト
 
-同じ `host-install` が App の設定フォルダに、Andon の mod 6つ（`mods/` の下）とレイアウト `andon`（`layouts/andon.json`・`andon.svg`）を置く。置き場は App と同じく `HERDR_APP_HOME`、未指定なら `XDG_CONFIG_HOME/herdr-app`、それも未指定なら `~/.config/herdr-app` の順で選ぶ。App が起動時に使う環境変数と揃えて実行する。既存の mod のディレクトリは、不完全でも中身を補わずそのまま残し、既存のレイアウトのファイルも上書きしない。更新するときは退避してから打ち直す（herdr-flightdeck の `inbox` などを前に入れていれば、それも退避してから）。
+同じ `host-install` が App の設定フォルダに、Andon の mod 6つ（`mods/` の下）とレイアウト `andon`（`layouts/andon.json`・`andon.svg`）を置く。置き場は App と同じく `HERDR_APP_HOME`、未指定なら `XDG_CONFIG_HOME/herdr-app`、それも未指定なら `~/.config/herdr-app` の順で選ぶ。App が起動時に使う環境変数と揃えて実行する。今ある mod とレイアウトは、§4 の決まりのとおり、置いたままなら入れ替え、手が入っていれば残す。前に herdr-flightdeck の `inbox` などを入れていれば、写しが無く雛形と違うので残る。Andon の mod にするなら `--replace` を打つ。
 
 | mod | 何をする | 中身 |
 |---|---|---|
@@ -439,22 +466,18 @@ herdr-app do layout.switch --name andon
 
 キーはオーナーのもの（`keys.json`・`settings.json` は `host-install` が触らない）。使うなら各 mod の README の Keys の断片（`inbox` の `ctrl-shift-j`・`ctrl-shift-h`、`kanban-board` の `ctrl-shift-y`。同じ断片が各 mod の `keys.json`）を自分の `keys.json` に足す。前の inbox の `ctrl-shift-d`（`inbox.settle`）・`ctrl-shift-u`（`mod.open:inbox`）は無くなったので、足してあれば自分の `keys.json` から消す（残しても unknown command になるだけ）。
 
-**新しいバージョンに置き直す**（mod かレイアウトが変わったバージョンのあと。`host-install` は今あるものを上書きしないので、オーナーが App のあるマシンで1回打つ）:
+**新しいバージョンに置き直す**（mod かレイアウトが変わったバージョンのあと）: 前にこのセルで `host-install` を打っていれば、セルの `bin/bootstrap rebuild` が続けて置き直すので、手は要らない。`herdr-app` を打てるマシンでは、入れ替えた mod ごとに `herdr-app check` も打つ。打てないマシン（WSL から Windows の App へ置くときなど）では、確かめる mod が並んで出るので、App のあるマシンで打つ。
 
 ```bash
-app="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"   # WSL＋Windows の App なら上の HERDR_APP_HOME のパス
-old="$app-andon-old-$(date +%Y%m%d%H%M)"; mkdir -p "$old/mods" "$old/layouts"     # 退避先は設定フォルダの隣
-for m in andon inbox kanban-board context-header files-plus waiting; do [ -e "$app/mods/$m" ] && mv "$app/mods/$m" "$old/mods/"; done
-for f in andon.json andon.svg; do [ -e "$app/layouts/$f" ] && mv "$app/layouts/$f" "$old/layouts/"; done
-bin/bootstrap host-install                                              # セルの repo で（WSL なら HERDR_APP_HOME を付けて）
+app=<出力の「App の置き場:」の行のパス>   # 覚えた置き場を使うので、環境変数からは求めない
 for m in andon inbox kanban-board context-header files-plus waiting; do herdr-app check "$app/mods/$m"; done
 ```
 
-自分で `andon.json` を直していたなら、退避した `$old/layouts/andon.json` から写し直す。前の見た目に戻すときは、新しいものを消して `$old` の中身を戻す。
+mod かレイアウトの行が `!` で残ったときと、前の見た目に戻すときは、§4 の「バージョンを上げるとき」の残った部品の読み方・`--replace`・戻し方のとおりにする。自分で `andon.json` を直していたなら、それは残る。新しいものにするなら `--replace` を打ち（全部の部品に効く）、退避先の `layouts/andon.json` から自分の行を写し直す。
 
 この block は空で、名前付けだけを行う。別のレイアウトへ切り替えるなら、そこにも block が必要。オーナーが App のあるマシンで `herdr-app check <App の設定フォルダ>/mods/andon`（ほかの mod も同じ形で）を実行し（Windows の App は Windows 側で実行する）、レイアウト `andon` で `sample-site / CoS`・`sample-site / CE A-0001 設計`・`A-0002 修正 / A-0002` が見えることを確認する。App のエラーは `herdr-app status` で見る。
 
-mod は端末のラベルと実際の pane の所属から既存の Space・tab を名前付けする。同じ名前なら何もせず、作成・選択・フォーカス・削除は行わない。レビュアー自身のタイトルで担当の tab を上書きしない。dispatcher（`role=dispatcher`）は tab を「dispatcher」に、kanban が2つ以上のときのセルの Space を `<セルの slug> plant` にする（ADR-0002 決めたこと 21）。タイトルの空白・制御文字は1つの空白に揃え、前後の空白を除く。空白だけのタイトルでは命名しない。役ごとのアイコンは含まない（それは inbox が描く: CoS は `clipboard-list`、CE は `drafting-compass`。App 自身のサイドバーには効かない）。
+mod は端末のラベルと実際の pane の所属から既存の Space・tab を名前付けする。同じ名前なら何もせず、作成・選択・フォーカス・削除は行わない。レビュアー自身のタイトルで担当の tab の名前を書き換えない。dispatcher（`role=dispatcher`）は tab を「dispatcher」に、kanban が2つ以上のときのセルの Space を `<セルの slug> plant` にする（ADR-0002 決めたこと 21）。タイトルの空白・制御文字は1つの空白に揃え、前後の空白を除く。空白だけのタイトルでは命名しない。役ごとのアイコンは含まない（それは inbox が描く: CoS は `clipboard-list`、CE は `drafting-compass`。App 自身のサイドバーには効かない）。
 
 API の根拠は [Herdr App の mod guide](https://github.com/herdrdev/herdr-app/blob/903dc810da0c839ba865d6b190f3aeeceb3a636b/defaults/AGENTS.md) と [snapshot の実装](https://github.com/herdrdev/herdr-app/blob/903dc810da0c839ba865d6b190f3aeeceb3a636b/src/window.rs)。端末の `labels`、pane の `terminal`・`tab`、Space の `id`・`machine`・`tabs` を読む。リモートの App ID にだけ machine の接頭辞が付く。
 
@@ -479,24 +502,22 @@ plugin の置き場は `host-install` が推測しない。`STREAMDECK_PLUGINS` 
    STREAMDECK_PLUGINS="$(wslpath 'C:\Users\<user>\AppData\Roaming\Elgato\StreamDeck\Plugins')" \
      bin/bootstrap host-install
    ```
-3. mod `inbox` が前のバージョンなら、上の「新しいバージョンに置き直す」の手順で置き直す。前の `inbox` のままだと、キーは「?」のままになる。
+3. mod `inbox` が前のバージョンなら、上の「新しいバージョンに置き直す」のとおり置き直す。`inbox` の行が `!` で残っていれば、前の `inbox` のままで、キーは「?」のままになる。
 4. Stream Deck のアプリを起動し、分類「Andon」の「Lamp」をキーに置く。使うなら「Working」も別のキーに置く。
 
 - **通ったら見えるもの**: `+ <置き場>/andon.lamp.sdPlugin`。キーが App の行燈と同じ色になる。押すと App が前に出て、待っているものが開く。もう一度押すと次が開く。「Working」のキーに動いている役の端末の数が出て、押すと App が前に出る。
 - **落ちたら見る所**:
-  - `! … はすでにある（触らない）` — 前の plugin がある。下の置き直し。
+  - `! … は置いてから手が入っている（残した。…）`・`! … は置いたときの写しが無く、雛形と違う（…）` — 前の plugin が残った。下の置き直し。
   - `! このイメージに Stream Deck の plugin が無い` — image が古い。上げてから打ち直す。
   - plugin の行が1行も出ない — セルの `bin/bootstrap` が入口を分ける前のもの。上の「前に作ったセルの入口を置き換える」。
   - キーが「?」 — App が閉じている、レイアウトに `inbox` が見えていない、`inbox` が古い、App の設定フォルダが既定と違うのに Stream Deck に `HERDR_APP_HOME` が渡っていない、のどれか。
   - 押すと警告の印 — App が動いていない、`inbox` が見えていない、`herdr-app` が見つからない（`HERDR_APP_BIN` に実行ファイルのパスを入れて Stream Deck を起動し直す）、のどれか。
   - 「Working」のキーだけが「?」 — `hc` が見つからないか、`hc events` が終わった。`hc` が PATH に無ければ、`HC_BIN` に実行ファイルのパスを入れて Stream Deck を起動し直す。「?」の間も 30 秒おきに起動し直している。
 
-**置き直す**: Stream Deck を終え、前のフォルダを置き場の外へ退避してから打ち直す。置き場の中で名前を変えるだけにしない。mod `inbox` が置く値のバージョンが変わったときは、plugin と mod `inbox` を一緒に置き直す。片方だけだと、キーは「?」を描く（`inbox.lamp` のバージョン 2 は ADR-0062）。
+**置き直す**: 一度 `STREAMDECK_PLUGINS` を渡して置けば、置き場を覚え、セルの `bin/bootstrap rebuild` が続けて置き直す。plugin の行が `~`（入れ替えた）なら、動いている Stream Deck は前の plugin を読んだままなので、Stream Deck を起動し直す。Stream Deck のアプリが plugin のファイルを掴んでいると、`! … は動かせない（Stream Deck を終えてから打ち直す）` と出て残る。そのときは Stream Deck を終えて `bin/bootstrap host-install` を打ち、起動し直す。mod `inbox` が置く値のバージョンが変わったときは、plugin と mod `inbox` が一緒に入れ替わったかを出力で見る。片方だけだと、キーは「?」を描く（`inbox.lamp` のバージョン 2 は ADR-0062）。手で置いた plugin など、写しが無く残ったものは、Stream Deck を終えてから `--replace` で入れ替え、起動し直す。`--replace` は plugin だけでなく全部の部品に効く（§4 の「バージョンを上げるとき」）。
 
 ```bash
-plugins=<plugin の置き場>      # WSL なら wslpath に通したパス
-mv "$plugins/andon.lamp.sdPlugin" ~/andon.lamp.sdPlugin.old-$(date +%Y%m%d%H%M)
-STREAMDECK_PLUGINS="$plugins" bin/bootstrap host-install      # WSL なら HERDR_APP_HOME も付ける
+bin/bootstrap host-install --replace      # Stream Deck を終えてから。置き場は覚えたもの。初めてなら STREAMDECK_PLUGINS を付ける（WSL なら HERDR_APP_HOME も）
 ```
 
 **外す**: Stream Deck を終え、置き場の `andon.lamp.sdPlugin` を消して起動し直す。mod `inbox` はそのままでよい（足した項目と command は、読む plugin が無くても害が無い）。
@@ -676,7 +697,7 @@ kanban のカードの名前を 2026-11-07 に task から「課題（issue）�
 5. **Andon が `library/` に書いた値を改める**: `issues/*/library/report.json` の `"to": "task"` を `"to": "issue"` に、`issues/*/library/questions/*.json` の `"from": "task"` を `"from": "issue"` に（`sed -i`。無ければ飛ばす。`done` の課題のものも。読む側に古い値の互換が無いため）。
 6. **dispatcher の控えを消す**: `~/.local/state/andon/dispatcher/<slug>.json`（`XDG_STATE_HOME` があればその下）。控えが守るのはレビュアーの二重起動と gate の重複で、動いている課題が無ければ要らない。次の見回りで作り直される。
 7. **`projects/<slug>/project.json` の `triage_max_tasks` を `triage_max_issues` に直して commit する**（無ければ何もしない。オーナーのファイルなので author は `andon.toml` の `owner`）。
-8. **オーナーの App の mod を置き直す**: `host-install` は今あるファイルを上書きしないので、「Herdr App の mod とレイアウト」の「新しいバージョンに置き直す」のとおり、Andon の mod 5つ（`andon`・`inbox`・`kanban-board`・`context-header`・`files-plus`）とレイアウト `andon` を退避してから `bin/bootstrap host-install` を打つ。置き直したあと、仮設の端末（ラベル `task=`）には名前が付かなくなる（新しい mod はラベル `issue=` だけを読む。仮設が止まるまでの間）。
+8. **オーナーの App の mod を置き直す**: この頃に置いた mod とレイアウトには写しが無いので、ふつうの `host-install` では残る。App のあるマシンのセルの repo で `bin/bootstrap host-install --replace` を打ち、Andon の mod 5つ（`andon`・`inbox`・`kanban-board`・`context-header`・`files-plus`）とレイアウト `andon` を入れ替える（§4 の「バージョンを上げるとき」）。置き直したあと、仮設の端末（ラベル `task=`）には名前が付かなくなる（新しい mod はラベル `issue=` だけを読む。仮設が止まるまでの間）。
 9. **`andon boot`**。`kanban lint` が通れば済み。
 
 `log.jsonl` の行・`brief.md`・`report.md` は触らない（過去の行は当時の言葉のまま）。動いている課題がある kanban で 3 以降をすると、端末のラベル `task=` と kanban が食い違い、dispatcher が担当を見失う。だから 1 を先に、`kanban lint` を最後に。
@@ -854,7 +875,7 @@ andon issue trace A-0012 --otlp >/tmp/A-0012.otlp.jsonl   # 閲覧器に読ま�
    - `doing` の課題の今の `review_request` は拾う。前の係が同じ commit のレビュアーの子課題を作っていれば、それを引き継いで二重に起動しない（起動した回として控える）。ただしその子課題は作成の `by` が前の名前（`terminal:courier`）なので、**gate はそのレビューを数えない**。同じ commit のまま頼み直しても、引き継いだ回なので起動し直さない。担当に**新しい commit を push してから、次の回として**頼み直させる（直すものが無ければ `git commit --allow-empty`。同じ回の番号ではレビュアーの detached worktree の置き場がぶつかる。上限を超えれば Chief of Staff が `review_rounds` を上げる）。commit が変われば新しい回として dispatcher がレビュアーを起動し、作成の `by` は `terminal:dispatcher` になる（Chief of Staff が担当に `hc send` で頼む）。1 で待つのはこのためで、待てるなら待つ。
    - すでに `status: review` の課題は gate を回さない（初めて見た `review` の行は控えるだけ）。担当に `review` へ入り直させる（`kanban start <id>` で `doing` に戻してから `andon issue submit`）か、オーナーが PR を見てマージし Chief of Staff が `andon issue finish`。
    - 最初のメッセージの送り直し（`first_message.sent=false`）は2回目の見回りから。
-4. **オーナーの手元**: App の名前付け mod を入れ直す（`mods/andon/` を退避してから `host-install`。上の「Herdr App の mod とレイアウト」）。入れ直すまで、新しい tab は名前が付かない。
+4. **オーナーの手元**: App の名前付け mod を入れ直す（`bin/bootstrap host-install --replace`。この頃に置いた mod には写しが無いので、ふつうの `host-install` では残る。§4 の「バージョンを上げるとき」）。入れ直すまで、新しい tab は名前が付かない。
 5. **片付け**: 2 と 3 を確かめたら、前の控え `~/.local/state/andon/courier/` を消してよい（読む者はいない）。
 
 ## 12. 実測する（P6b と ADR-0001 S4）
@@ -902,7 +923,7 @@ andon issue trace A-0012 --otlp >/tmp/A-0012.otlp.jsonl   # 閲覧器に読ま�
 
 1. **CHANGELOG の節を足す PR**: 一番上に `## vX.Y.Z — 日付` を足す。前のバージョンからの範囲は `git log <前のバージョン>..origin/main`。各バージョンに「変わったこと」（オーナーの目に効くもの。PR の番号と ADR へのリンクで遡れるように）と「上げるときにすること」（手作業・互換が無いこと・この手順書の節への参照）。
    「上げるときにすること」に前のバージョンへ戻す手順を書くときは、前のバージョンが厳しく読む形まで洗う。新しい種類だけでなく、既にある `report.json`・通知に足した欄も数える。
-   `package/host/` の雛形（`andon-up`・`herdr-config.toml`・`ssh_config`・`cloud-init.yaml`・App の mod とレイアウト・Stream Deck の plugin）を変えたバージョンは、「上げるときにすること」に `host-install` の項を足し、変わったファイルの名前と、退避してから打ち直すこと（[§4 の「バージョンを上げるとき」](#バージョンを上げるとき-host-install-が置いたものを退避する)）を書く。変えていないバージョンは書かない。
+   `package/host/` の雛形（`andon-up`・`herdr-config.toml`・`ssh_config`・`cloud-init.yaml`・App の mod とレイアウト・Stream Deck の plugin）を変えても、置き直しは `rebuild` が続けて打つ `host-install` がするので、手順は書かない（[§4 の「バージョンを上げるとき」](#バージョンを上げるとき-部品は-rebuild-で入れ替わる)）。「上げるときにすること」の `host-install` の項に書くのは、オーナーの目に見えて変わる所（mod の画面やキーの変わり方、`keys.json` に足す断片、Stream Deck のキーの置き直し）と、オーナーの手が要るとき（`--replace` を打つ、初めて `host-install` を打つ）だけである（`--replace` を書くのは [ADR-0074](adr/0074-owner-hand-work-batched.md) 決めたこと 5 による）。どちらも無いバージョンは書かない。
    同じ PR で `bash tests/adr-index.sh --write-list` を打ち、ADR の一覧（[adr/README.md](adr/README.md)）を作り直す。ADR の PR は一覧に触らないので、一覧はこのときだけ新しくなる。打ち忘れると、`tests/adr-index.sh` が一覧の見出しのバージョンと CHANGELOG の一番上のバージョンの違いで落ちる（[ADR-0055](adr/0055-adr-prs-without-conflicts.md)）。
    v0.0.x の間は、CHANGELOG の「未リリース」の節を、バージョンを切ったあとも「（まだ無い）」だけの空の節で残す（v0.0.12 のタグの時点の `CHANGELOG.md` がこの形）。
 2. **マージ**（オーナーか Chief of Staff）。

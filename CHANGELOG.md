@@ -3,7 +3,7 @@
 バージョンごとに、オーナーの目に効く変更と、上げるときにすることを書く。細かい変更は各バージョンの範囲の commit（`git log <前のバージョン>..<バージョン>`）で遡れる。`(#n)` は PR の番号。
 
 - 書くのは**バージョンを切るときだけ**。PR ごとには触らない（手順は [docs/operate.md](docs/operate.md) の「バージョンを切る」）。
-- `package/host/` の雛形を変えたバージョンには、「上げるときにすること」に **host-install** の項を足す（変わったファイル。退避の手順は [docs/operate.md](docs/operate.md) の「バージョンを上げるとき: host-install が置いたものを退避する」）。
+- `package/host/` の雛形を変えたバージョンでも、手元の部品は `rebuild` が続けて打つ `host-install` が入れ替えるので、置き直しの手順は書かない（[docs/operate.md](docs/operate.md) の「バージョンを上げるとき: 部品は rebuild で入れ替わる」）。「上げるときにすること」の **host-install** の項には、オーナーの目に見えて変わる所と、`--replace` などオーナーの手が要るとき（[ADR-0074](docs/adr/0074-owner-hand-work-batched.md) 決めたこと 5）だけを書く。
 - 互換の約束はまだ無い（[README](README.md) の冒頭の注記）。「上げるときにすること」に無い限り、バージョンを上げて `rebuild` するだけでよい。
 
 ## 未リリース

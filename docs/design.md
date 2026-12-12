@@ -607,7 +607,7 @@ andon/
 | `/opt/andon/gate.json` ＋ セルの `gate.local.json` | `andon issue gate` | command が起動時に重ねて読む（ファイルは生成しない） |
 | `/opt/andon/host/bootstrap` | セルの入口 `bin/bootstrap` の本体 | 薄い入口の `bin/bootstrap` が打たれるたびにセルの image から取り出し、`.andon/bootstrap`（gitignore）に置いて走らせる（[ADR-0048](adr/0048-thin-cell-entry.md)） |
 | `/opt/andon/compose.yaml` | ホストの `docker compose` | 本体がイメージから取り出し `.andon/compose.yaml`（gitignore）に置く |
-| `/opt/andon/host/*` | WSL の `~/.local/bin`・クラウドの VM・オーナーの Herdr App の設定フォルダ（`mods/`・`layouts/`）・Stream Deck の plugin の置き場（`STREAMDECK_PLUGINS` を指定したとき） | `bin/bootstrap host-install` で写す（今あるものは上書きしない） |
+| `/opt/andon/host/*` | WSL の `~/.local/bin`・クラウドの VM・オーナーの Herdr App の設定フォルダ（`mods/`・`layouts/`）・Stream Deck の plugin の置き場（`STREAMDECK_PLUGINS` を指定したとき） | `bin/bootstrap host-install` で写す。置いたままの部品は入れ替え（前のものは手元に退避する）、手が入った部品と写しの無い部品は `--replace` のときだけ入れ替える。前に打ったセルでは `rebuild` が続けて打つ（[ADR-0074](adr/0074-owner-hand-work-batched.md)） |
 
 セルの repo にパッケージのファイルは**1つも無い**。だから雛形の更新の取り込み（3方向マージ）が要らず、更新は `Dockerfile` の `FROM` のバージョンを上げる PR（Renovate が出せる）と `bootstrap rebuild` だけ。Andon を直してセルで試すときは、`bootstrap rebuild --from <andon の checkout>` がその checkout から base image を焼いて `FROM` を差し替える（GHCR を通さない。配るバージョンは `vX.Y.Z` の tag だけ）。
 
@@ -758,7 +758,7 @@ Andon を建てる担当（仮設の工場の担当も、セルフホストの�
 | `herdr-app/mods/`（focus-queue・work-board・files-plus・context-header）・`layouts/flightdeck.json` | 外部の部品（オーナーの Interface）。**2026-11-06 に取り込んだ**（`package/host/` の inbox・kanban-board〈work-board を改名〉・context-header・files-plus・`layouts/andon.json`。`host-install` でオーナーの App に置く。[decisions.md](decisions.md)） | 約束は端末のラベル（`project`・`issue`・`title`・`role`・`news.replied`）と kanban の形式だけ |
 | `cmd/flightdeck`（Web ボード。全セルの自分待ち） | 外部の部品 | 将来の「通知から返す口」の候補の1つ。Andon の問いの形（§4）を読めるように、§3.2 で相談 |
 
-**hc（herdr-core 0.1.23）・Herdr App**: 外部の部品。Andon が hc に求めるのは、永続 PTY・エージェントの状態（OSC 7501）・起動する（template・label・`--on`）・`hc send`／`keys`・別のマシン（`machine`・`exec --on`・`file --on`・`put`）・`hc events`（dispatcher が見回りの代わりに使う）。役の端末の環境変数は core の環境で決まる（`hc run` は呼び手の環境を渡さない）。hc の command が自分で起動した core と、落ちたあとに起き直した core は、0.1.23 からログインのシェルの環境で起動し、起動した側の環境を端末に渡さない。このため image は `/etc/profile.d/andon-env.sh` で、ログインのシェルにコンテナの環境（image の ENV と compose の environment）のうち無い変数を足す。呼び手が渡した値は上書きしない。Herdr App はオーナーの Interface で、Andon は触らない。
+**hc（herdr-core 0.1.23）・Herdr App**: 外部の部品。Andon が hc に求めるのは、永続 PTY・エージェントの状態（OSC 7501）・起動する（template・label・`--on`）・`hc send`／`keys`・別のマシン（`machine`・`exec --on`・`file --on`・`put`）・`hc events`（dispatcher が見回りの代わりに使う）。役の端末の環境変数は core の環境で決まる（`hc run` は呼び手の環境を渡さない）。hc の command が自分で起動した core と、落ちたあとに起き直した core は、0.1.23 からログインのシェルの環境で起動し、起動した側の環境を端末に渡さない。このため image は `/etc/profile.d/andon-env.sh` で、ログインのシェルにコンテナの環境（image の ENV と compose の environment）のうち無い変数を足す。呼び手が渡した値は書き換えない。Herdr App はオーナーの Interface で、Andon は触らない。
 
 ### 3.2 herdr-flightdeck に相談したいこと（決めない。herdr-flightdeck のオーナーへ）
 
