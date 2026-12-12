@@ -24,7 +24,7 @@
 | 13 | dispatcher は、Chief of Staff の端末が素のシェルに替わっていれば、留守と読む | この ADR | まだ実装していない |
 | 14 | 作り直しのあとは、App が置いた herdr-core と種のうち、バージョンの新しいほうを使う | この ADR | まだ実装していない |
 | 15 | App が置いた herdr-core は、boot と dispatcher が、作り直しで消えない置き場へ写す | この ADR | まだ実装していない |
-| 16 | boot は、写しが種より新しいときだけ写しへ繋ぎ、そうでなければ種へ繋ぐ。写しは消さない | この ADR | まだ実装していない |
+| 16 | boot は、写しが種より新しいときだけ写しへ繋ぎ、そうでなければ種へ繋ぐ。写しは消さない | `internal/boot/boot.go` | 生きている |
 | 17 | 最初のメッセージの送り直し（ラベル `first_message.sent`）は変えない | `internal/dispatcher/pickup.go` | 生きている |
 | 18 | 前の画面を残す設定（`restore_screen`）は、Andon が書かない | この ADR | 生きている |
 
