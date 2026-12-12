@@ -52,7 +52,7 @@ const (
 		"report.json の pr の PR の checks が全部終わるまで待ち、結果を 1 行と終了コードで返す（読むだけ）。\n" +
 		"PR の head が worktree の HEAD に追いつくまで待ち、その commit の checks を gate と同じに数える（andon/gate の印は数えない）。\n" +
 		"待ち始めから 90 秒は「通った」と「checks が無い」を言わない（push の直後は checks が出揃わない）。落ちたはすぐ返す。\n" +
-		"--timeout は待つ上限の分（既定 60）。担当は hc run --bg（--no-notify を付けない）で裏に回し、終わりの知らせで読む。\n"
+		"--timeout は待つ上限の分（既定 60）。担当は hc run --bg（--no-notify を付けない）で裏に回し、hc が終わりを知らせたら読む。\n"
 	RecordUsage = "usage: andon issue record <id> [--expect pass|fail] -- <command> [<arg>…]\n" +
 		"worktree で command を走らせ、記録を library/runs/<n>.json・<n>.log に書く。\n" +
 		"期待は既定で pass（終了コード 0）。fail は誤りを戻すと落ちることを示す記録。\n" +
