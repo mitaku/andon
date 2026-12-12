@@ -17,8 +17,9 @@ import (
 // 終わったと言えるまで自分で読み直し、結果を 1 行と終了コードで返す。読むだけで何も書かない。
 //   - PR の head が worktree の HEAD と違う間は待つ（push の直後は GitHub の PR の head が古いまま残る）。
 //   - checks の数え方は gate と同じ（gate.SummarizeChecks。gate 自身の印 andon/gate は数えない。同じ check は最新だけ）。
-//   - 待ち始めから checksAppear の間は「通った」と「checks が無い」を言わない。push の直後は checks が全部はまだ出ず、
-//     先に出た checks だけで通ったと読む誤りと、まだ出ないのを無いと読む誤りを防ぐ。落ちたはすぐ言う。
+//   - PR の head が HEAD に追いついてから checksAppear の間は「通った」と「checks が無い」を言わない。push の直後は checks が
+//     全部はまだ出ず、先に出た checks だけで通ったと読む誤りと、まだ出ないのを無いと読む誤りを防ぐ。待ち始めからでなく追いついて
+//     から数えるのは、head が遅れて追いついた直後の checks がまだ出揃っていないから。落ちたはすぐ言う。
 
 const (
 	exitChecksNone    = 3 // checks が無い
@@ -64,16 +65,29 @@ func (e exitCode) Error() string { return e.msg }
 func (w checksWait) run() (int, string) {
 	start := w.now()
 	fails := 0
+	var caught time.Time // PR の head が HEAD に追いついた時（追いついていなければ零）
 	for {
 		v, err := w.view()
-		since := w.now().Sub(start)
+		now := w.now()
+		since := now.Sub(start)
+		switch {
+		case err != nil:
+		case v.Head != w.head:
+			caught = time.Time{} // 追いついたあとで head が離れたら（push し直したなど）、追いつき直してから数え直す
+		case caught.IsZero():
+			caught = now
+		}
+		settled := time.Duration(0)
+		if !caught.IsZero() {
+			settled = now.Sub(caught)
+		}
 		if err != nil {
 			if fails++; fails >= w.tries {
 				return exitChecksUnread, fmt.Sprintf("PR が読めない（%d 回続けて）: %v", fails, err)
 			}
 		} else {
 			fails = 0
-			if code, line, done := w.judge(v, since); done {
+			if code, line, done := w.judge(v, since, settled); done {
 				return code, line
 			}
 		}
@@ -84,8 +98,8 @@ func (w checksWait) run() (int, string) {
 	}
 }
 
-// judge は 1 回の読みで終わったと言えるか。
-func (w checksWait) judge(v checksView, since time.Duration) (int, string, bool) {
+// judge は 1 回の読みで終わったと言えるか。since は待ち始めから、settled は PR の head が HEAD に追いついてからの時間。
+func (w checksWait) judge(v checksView, since, settled time.Duration) (int, string, bool) {
 	switch v.State {
 	case "OPEN":
 	case "":
@@ -107,11 +121,11 @@ func (w checksWait) judge(v checksView, since time.Duration) (int, string, bool)
 	case "unknown":
 		return 1, fmt.Sprintf("通ったと言えない状態の checks がある（%s）。commit %s", names, shortSHA(w.head)), true
 	case "success":
-		if since >= w.appear {
+		if settled >= w.appear {
 			return 0, fmt.Sprintf("通った（%s）。commit %s", names, shortSHA(w.head)), true
 		}
 	case "none":
-		if since >= w.appear {
+		if settled >= w.appear {
 			return exitChecksNone, fmt.Sprintf("checks が無い（%s 待っても 1 つも出なかった）。commit %s", w.appear, shortSHA(w.head)), true
 		}
 	}
