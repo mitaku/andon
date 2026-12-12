@@ -97,10 +97,13 @@ want='andon chief-engineer|andon delegate show|andon dispatcher|andon dispatcher
 # 拾うのは配列の頭の文字列の引数を3つまで（変数が来たらそこで止める）。
 host_args() { perl -ne 'while (/exec\("andon", \[\s*"([^"]+)"(?:,\s*"([^"]+)")?(?:,\s*"([^"]+)")?/g) { print join(" ", grep { defined } $1, $2, $3) . "\n" }' "$@" | LC_ALL=C sort -u; }
 host=$(host_args package/host/*/main.js)
-if [ "$host" = "$(printf 'issue board --json\nissue history --json\nwaiting answer\nwaiting list --json')" ] && grep -qx 'waiting list' "$tmp/leaves" && grep -qx 'waiting answer' "$tmp/leaves" \
+if [ "$host" = "$(printf 'issue board --json\nissue history --json\ntask handoff\nwaiting answer\nwaiting list --json')" ] && grep -qx 'waiting list' "$tmp/leaves" && grep -qx 'waiting answer' "$tmp/leaves" \
   && grep -qx 'issue board' "$tmp/leaves" && grep -qx 'issue history' "$tmp/leaves"; then
-  pass "ホストの部品が打つのは andon waiting list --json・waiting answer・issue board --json・issue history --json で、どれも表にある"
+  pass "ホストの部品が打つのは andon waiting list --json・waiting answer・issue board --json・issue history --json・task handoff で、task handoff のほかは表にある"
 else fail "ホストの部品の引数: [$host]"; fi
+# task handoff は葉を足す変更と別に入る（ADR-0081 決めたこと 9。葉の無いセルでは mod が理由を出す）。表に無い間は note を出す
+if grep -qx 'task handoff' "$tmp/leaves"; then pass "ホストの部品が打つ task handoff は表にある"
+else echo "note task handoff はまだ葉の表に無い（waiting の写すボタンは理由を 1 行出すだけ）"; fi
 # 引数の拾い方が何も見ていなくても通らないこと: 表に無い葉や書く葉、古い名前の引数を足した写しは、一覧が変わる
 printf '%s\n' 'exec("andon", ["issue", "done", id], { cwd });' 'exec("andon", ["issue", "board", "--json"], { cwd });' 'exec("andon", ["waiting", "--json", "--project", slug], { on });' >"$tmp/host.js"
 extra=$(host_args "$tmp/host.js" | tr '\n' '|')
