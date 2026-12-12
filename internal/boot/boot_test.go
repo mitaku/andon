@@ -981,3 +981,208 @@ func TestHerdrCoreLinkRecoversStranded(t *testing.T) {
 		})
 	}
 }
+
+// jq と gh は ~/.local/bin から aqua which の本物へ張る（ADR-0079 決めたこと 3・受け入れ条件 1・2）。
+func TestAquaToolLinks(t *testing.T) {
+	f := newFixture(t)
+	pkgs := filepath.Join(f.root, "aqua", "pkgs")
+	jq, gh := filepath.Join(pkgs, "jq-1.8", "jq"), filepath.Join(pkgs, "gh-2.1", "gh")
+	for _, p := range []string{jq, gh} {
+		put(t, p, "#!/bin/sh\n")
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 偽の aqua: which <道具> は $root/answers/<道具> を出す。$root/fail/<道具> があれば 1 で落ちる。ほかの引数は 2
+	answers, fails := filepath.Join(f.root, "answers"), filepath.Join(f.root, "fail")
+	mustMkdir(t, answers)
+	mustMkdir(t, fails)
+	answer := func(tool, body string) { put(t, filepath.Join(answers, tool), body) }
+	answer("jq", jq+"\n")
+	answer("gh", gh+"\n")
+	aqua := filepath.Join(f.root, "bin", "aqua")
+	put(t, aqua, "#!/bin/sh\n[ \"$1\" = which ] || exit 2\n[ -e '"+fails+"'/\"$2\" ] && { echo 落ちた >&2; exit 1; }\ncat '"+answers+"'/\"$2\"\n")
+	if err := os.Chmod(aqua, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := f.env()
+	e.LookPath = func(n string) (string, error) {
+		if n == "aqua" {
+			return aqua, nil
+		}
+		return "", errors.New("無い")
+	}
+	bin := filepath.Join(f.home, ".local", "bin")
+	ljq, lgh := filepath.Join(bin, "jq"), filepath.Join(bin, "gh")
+	link := func(l string) string {
+		t.Helper()
+		to, err := os.Readlink(l)
+		if err != nil {
+			return "<symlink でない: " + err.Error() + ">"
+		}
+		return to
+	}
+	run := func(e Env) {
+		t.Helper()
+		if err := linkAquaTools(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1: 無い所に張る。2 回目は同じまま
+	run(e)
+	if link(ljq) != jq || link(lgh) != gh {
+		t.Fatalf("jq → %s・gh → %s", link(ljq), link(lgh))
+	}
+	run(e)
+	if link(ljq) != jq || link(lgh) != gh {
+		t.Fatalf("2 回目で変わった: jq → %s・gh → %s", link(ljq), link(lgh))
+	}
+
+	// 1: 前の回のリンクが別のパス（古いバージョン）を指していれば張り直す
+	old := filepath.Join(pkgs, "jq-1.7", "jq")
+	put(t, old, "#!/bin/sh\n")
+	if err := os.Remove(ljq); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(old, ljq); err != nil {
+		t.Fatal(err)
+	}
+	run(e)
+	if link(ljq) != jq {
+		t.Fatalf("古いリンクを張り直していない: jq → %s", link(ljq))
+	}
+
+	// 2: aqua が PATH に無いときは置かない。張ってあるリンクはそのまま（先が在る）
+	for _, l := range []string{ljq, lgh} {
+		if err := os.Remove(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	noAqua := f.env()
+	run(noAqua)
+	for _, l := range []string{ljq, lgh} {
+		if _, err := os.Lstat(l); err == nil {
+			t.Fatalf("aqua が無いのに %s を置いた", l)
+		}
+	}
+
+	// 2: aqua which が落ちる・空・相対パス・2 行・実行できないファイル・無いパスを返すときは置かない
+	notExec := filepath.Join(pkgs, "plain")
+	put(t, notExec, "x")
+	for name, set := range map[string]func(){
+		"落ちる":             func() { put(t, filepath.Join(fails, "jq"), "") },
+		"空":               func() { answer("jq", "\n") },
+		"相対パス":            func() { answer("jq", "pkgs/jq\n") },
+		"2 行":             func() { answer("jq", jq+"\n"+gh+"\n") },
+		"実行できないファイル":      func() { answer("jq", notExec+"\n") },
+		"無いパス":            func() { answer("jq", filepath.Join(pkgs, "none")+"\n") },
+		"ディレクトリ":          func() { answer("jq", pkgs+"\n") },
+		"~/.local/bin 自身": func() { answer("jq", ljq+"\n") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_ = os.Remove(ljq)
+			_ = os.Remove(filepath.Join(fails, "jq"))
+			set()
+			defer func() { answer("jq", jq+"\n"); _ = os.Remove(filepath.Join(fails, "jq")) }()
+			if err := linkAquaTools(e); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(ljq); err == nil {
+				t.Fatalf("aqua which が使えない答え（%s）なのに jq を置いた: → %s", name, link(ljq))
+			}
+			if link(lgh) != gh {
+				t.Fatalf("jq の失敗で gh を止めた: gh → %s", link(lgh))
+			}
+		})
+	}
+
+	// 2: aqua which が答えず、前の回のリンクの先が無くなっていれば外す（壊れたリンクが aqua の proxy より先に当たらない）
+	gone := filepath.Join(pkgs, "jq-0.1", "jq")
+	if err := os.Symlink(gone, ljq); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(fails, "jq"), "")
+	run(e)
+	if _, err := os.Lstat(ljq); err == nil {
+		t.Fatalf("先の無いリンクを残した: jq → %s", link(ljq))
+	}
+	// 先が在る前の回のリンクも、aqua which が使える答えを返さなければ外す。セルの aqua.yaml でバージョンを上げると、
+	// aqua which はまだ入っていない新しいバージョンのパスを答える。古いリンクを残すと aqua の proxy が呼ばれず、新しいバージョンが入らない
+	for name, set := range map[string]func(){
+		"入っていない新しいバージョン": func() { answer("jq", filepath.Join(pkgs, "jq-9.9", "jq")+"\n") },
+		"落ちる":        func() { put(t, filepath.Join(fails, "jq"), "") },
+		"空":          func() { answer("jq", "\n") },
+		"実行できないファイル": func() { answer("jq", notExec+"\n") },
+	} {
+		_ = os.Remove(ljq)
+		if err := os.Symlink(old, ljq); err != nil {
+			t.Fatal(err)
+		}
+		set()
+		run(e)
+		if _, err := os.Lstat(ljq); err == nil {
+			t.Fatalf("aqua which が使える答えを返さない（%s）のに、前の回のリンクを残した: jq → %s", name, link(ljq))
+		}
+		answer("jq", jq+"\n")
+		_ = os.Remove(filepath.Join(fails, "jq"))
+	}
+	// aqua が無いときは、張ってあるリンクに触らない（aqua の proxy も無いので、外すと道具が見つからなくなる）
+	if err := os.Symlink(old, ljq); err != nil {
+		t.Fatal(err)
+	}
+	run(noAqua)
+	if link(ljq) != old {
+		t.Fatalf("aqua が無いのに、張ってあるリンクを変えた: jq → %s", link(ljq))
+	}
+
+	// 2: symlink でない実ファイルは書き換えない
+	if err := os.Remove(ljq); err != nil {
+		t.Fatal(err)
+	}
+	put(t, ljq, "own-jq")
+	run(e)
+	if b, _ := os.ReadFile(ljq); string(b) != "own-jq" {
+		t.Fatalf("実ファイルの jq を書き換えた: %q", b)
+	}
+	if link(lgh) != gh {
+		t.Fatalf("gh → %s", link(lgh))
+	}
+}
+
+// boot の段の並びに jq と gh のリンクが入り、aqua が無くても Generate を落とさない（受け入れ条件 2 の「ほかの段を止めずに」）。
+func TestGenerateLinksAquaTools(t *testing.T) {
+	f := newFixture(t)
+	f.fullPackage(t)
+	if err := Generate(f.env()); err != nil {
+		t.Fatalf("aqua が無いのに Generate が落ちた: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(f.home, ".local", "bin", "jq")); err == nil {
+		t.Fatal("aqua が無いのに jq を置いた")
+	}
+	jq := filepath.Join(f.root, "pkgs", "jq")
+	put(t, jq, "#!/bin/sh\n")
+	if err := os.Chmod(jq, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aqua := filepath.Join(f.root, "bin", "aqua")
+	put(t, aqua, "#!/bin/sh\n[ \"$1 $2\" = 'which jq' ] && echo '"+jq+"' && exit 0\nexit 1\n")
+	if err := os.Chmod(aqua, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := f.env()
+	e.LookPath = func(n string) (string, error) {
+		if n == "aqua" {
+			return aqua, nil
+		}
+		return "", errors.New("無い")
+	}
+	// herdr-core の aqua which は落ちて Generate はそれを返すが、jq のリンクは置かれる
+	_ = Generate(e)
+	if to, _ := os.Readlink(filepath.Join(f.home, ".local", "bin", "jq")); to != jq {
+		t.Fatalf("Generate が jq を張っていない: → %q", to)
+	}
+	if _, err := os.Lstat(filepath.Join(f.home, ".local", "bin", "gh")); err == nil {
+		t.Fatal("aqua which gh が落ちたのに gh を置いた")
+	}
+}

@@ -43,7 +43,7 @@ import (
 const Usage = "usage: andon boot\n" +
 	"パッケージ（ANDON_HOME。既定 /opt/andon）からセルへ配布物を生成し、portless・ローカルの tray・sshd・dispatcher を起動する。\n" +
 	"毎起動、compose の command から打つ（andon boot; exec sleep infinity）。何度打っても同じ結果。\n" +
-	"生成: managed settings・プロファイル（~/.config/herdr-core/templates）・CLAUDE.md の3行（environment.md・writing.md・AGENTS.local.md）・Codex の AGENTS.md（同じ3本の連結）・Codex の rules と承認・sandbox の既定・skill の symlink（~/.agents/skills。同梱の skill は <claude>/skills にも）・git の既定の作者（~/.gitconfig の includeIf。セルの repo は owner でない作者、案件の repo は andon.toml の owner）。\n" +
+	"生成: managed settings・プロファイル（~/.config/herdr-core/templates）・CLAUDE.md の3行（environment.md・writing.md・AGENTS.local.md）・Codex の AGENTS.md（同じ3本の連結）・Codex の rules と承認・sandbox の既定・skill の symlink（~/.agents/skills。同梱の skill は <claude>/skills にも）・git の既定の作者（~/.gitconfig の includeIf。セルの repo は owner でない作者、案件の repo は andon.toml の owner）・jq と gh の起動リンク（~/.local/bin から aqua which の本物へ。aqua が無いか答えなければ置かない）。\n" +
 	"外の skill: <pkg>/gh-skills.txt と <ws>/local/gh-skills.txt の一覧を、gh がログイン済みなら gh skill install で入れ、出所が一覧の repo と同じものを置き場ごとに gh skill update --all --dir で上げる（一覧の外の skill と、別の出所の同じ名前の skill は上げない。一覧が空なら打たない）。\n" +
 	"信頼: セルの repo と kanban（projects/*/kanban/config.yaml の repos）に載った repo の根を .claude.json と ~/.codex/config.toml で信頼済みにする（足りない所だけ足す）。プロファイルの command・resume が --add-dir で渡すフォルダも .claude.json で信頼済みにする。\n" +
 	"生成に失敗すると rc 1（起動は続ける）。起動の失敗は警告だけ。\n"
@@ -154,6 +154,7 @@ func Generate(e Env) error {
 		{"git の作者", genGitAuthor},
 		{"Claude Code の起動リンク", linkClaude},
 		{"herdr-core の起動リンク", linkHerdrCore},
+		{"jq と gh の起動リンク", linkAquaTools},
 		{".claude.json", rescueClaudeJSON},
 		{"信頼（Claude Code）", trustClaude},
 		{"信頼（Codex）", trustCodex},
@@ -878,6 +879,72 @@ func chooseHerdrCore(home, seed string) (string, string) {
 		return cp, fmt.Sprintf("herdr-core: 写し %s が種 %s より新しいので写しへ繋ぐ", copyStr, seedStr)
 	}
 	return seed, fmt.Sprintf("herdr-core: 写し %s・種 %s なので種へ繋ぐ", copyStr, seedStr)
+}
+
+// aquaDirect は、aqua の proxy を通さず ~/.local/bin から本物を呼ばせる道具。足すときは、呼ばれる回数を数えてから足す
+// （ADR-0079 決めたこと 3。proxy を通すと 1 回が数十ミリ秒重く、jq と gh は検査とフックが何百回も呼ぶ）。
+var aquaDirect = []string{"jq", "gh"}
+
+// linkAquaTools は aquaDirect の道具ごとに、~/.local/bin/<道具> を aqua が入れた本物（aqua which の答え）へ張り直す。
+// ~/.local/bin は PATH で aqua より先なので、張ると aqua の proxy を通らない。aqua が無いときは何も変えない。
+// aqua which が答えない・答えが実行できるファイルでない（aqua.yaml で上げた、まだ入っていないバージョンなど）ときは、
+// リンクを置かずに先へ進み、前の回に張った symlink を外す（道具は aqua 越しに動き、proxy が新しいバージョンを入れ、次の boot で張る。
+// 残すと PATH で aqua より先に古いか壊れたリンクが当たり続ける）。symlink でない実ファイルは、置いた人の持ち物なので触らない。
+func linkAquaTools(e Env) error {
+	bin := filepath.Join(e.Home, ".local", "bin")
+	aqua, hasAqua := e.has("aqua")
+	var errs []error
+	for _, tool := range aquaDirect {
+		link := filepath.Join(bin, tool)
+		st, err := os.Lstat(link)
+		if err == nil && st.Mode()&fs.ModeSymlink == 0 {
+			e.logf("触らない: %s（symlink でない）", link)
+			continue
+		}
+		if !hasAqua {
+			continue // linkHerdrCore と同じく黙る（boot を打ち直しても何も書かない）
+		}
+		target, why := e.aquaWhich(aqua, tool, link)
+		if target == "" {
+			e.logf("%s のリンクを置かない（aqua 越しのまま）: %s", tool, why)
+			if err == nil {
+				if rerr := os.Remove(link); rerr != nil {
+					errs = append(errs, rerr)
+				} else {
+					e.logf("外した: %s（aqua の proxy に任せる）", link)
+				}
+			}
+			continue
+		}
+		if err := e.symlink(target, link); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// aquaWhich は aqua which <tool> の答えを返す。使えない答えなら空と理由を返す。
+func (e Env) aquaWhich(aqua, tool, link string) (string, string) {
+	cmd := exec.Command(aqua, "which", tool)
+	cmd.Dir = "/" // 打った所の aqua.yaml でなく、セル全体の設定（AQUA_GLOBAL_CONFIG）の答えにする
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Sprintf("aqua which %s が落ちた: %v", tool, err)
+	}
+	p := strings.TrimSpace(string(out))
+	switch {
+	case p == "":
+		return "", fmt.Sprintf("aqua which %s が空", tool)
+	case strings.ContainsAny(p, "\n\r") || !filepath.IsAbs(p):
+		return "", fmt.Sprintf("aqua which %s の答えが絶対パス 1 つでない: %q", tool, p)
+	case filepath.Clean(p) == link:
+		return "", fmt.Sprintf("aqua which %s が %s 自身を指す", tool, link)
+	}
+	st, err := os.Stat(p)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
+		return "", fmt.Sprintf("aqua which %s の答え %s が実行できるファイルでない", tool, p)
+	}
+	return p, ""
 }
 
 func versionLess(a, b string) bool {
