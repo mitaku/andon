@@ -468,10 +468,11 @@ func TestPlanBriefReviewLine(t *testing.T) {
 		t.Errorf("手引き retro.md が、apply の足すレビューの行を Chief of Staff に追記させている")
 	}
 	// 行の写しも同じ文を持つ。apply の時点では差分のレベルが分からないので、どの写しもレベルを言い切らない。
+	// 検証の地図（.claude/skills/verify-andon/）の写しは見ない。製品の PR に地図を直させない（ADR-0080 決めたこと 10）。
+	// 地図の写しがずれたら、週1回の点検で見つかり、点検の報告から切る課題で直す。
 	for _, p := range []string{
 		"package/skills/chief-of-staff/playbooks/retro.md",
 		"docs/contract.md",
-		".claude/skills/verify-andon/features/retro.md",
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", p))
 		if err != nil {

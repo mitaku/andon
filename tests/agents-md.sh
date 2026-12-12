@@ -6,8 +6,9 @@
 #   - 表はどれも、見出しが「| 決まり | 守らせるもの |」で、次の行が区切り。行は 2 列で、どちらも空でない（セルの中の | は \| と書く）。
 #   - 守らせるものは「無し。」と理由か、`…` で名指した検査・command・hook・repo の設定。名指しの中のパスに見える語
 #     （/ を含むか、.sh・.yml などで終わる語。<…>・*・...・$ を含む語と - で始まる語は除く）は、repo に在ること。
-# 引数なしは repo を見たあと、壊した写し 4 つ（表の外に箇条書きを足す・守らせるものを空にする・在りえない検査を名指す・
-# 「無し。」の理由を消す）でそれぞれ落ちることを確かめる。--root はその写しを見るときに使う。
+#   - 製品の PR に検証の地図を触らせる決まりの語（Verify-features・見るファイル・照らす条件・検証の道）が、どの行にも無い（ADR-0080 決めたこと 10）。
+# 引数なしは repo を見たあと、壊した写し 6 つ（表の外に箇条書きを足す・守らせるものを空にする・在りえない検査を名指す・
+# 「無し。」の理由を消す・消した mod の行を戻す・地図の決まりの語を行に足す）でそれぞれ落ちることを確かめる。--root はその写しを見るときに使う。
 # AGENTS.md だけを変えた PR でも走るよう、tests/lib/scope.sh の「いつも」に入れている。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -48,6 +49,17 @@ with open(os.path.join(root, path), encoding="utf-8") as fh:
 
 if not lines[0].startswith("# "):
     fail(1, "1 行目が「# 」のタイトルでない")
+# 製品の PR に検証の地図を触らせる決まりは置かない（ADR-0080 決めたこと 4・10）。消した決まりの語が戻った行を落とす
+# 語の間の空白（全角も）と、Verify と features の間の別の記号では逃げられない
+MAPWORDS = re.compile(r"Verify.{0,3}features|見るファイル|照らす条件|検証の道")
+for i, ln in enumerate(lines, start=1):
+    flat = re.sub(r"\s", "", ln)
+    # 検証の地図の置き場を名指したまま、同じ PR で直させる行も落とす（4語を使わずに地図の写しを直させる形）
+    if "verify-andon/" in flat and "同じPR" in flat:
+        fail(i, "検証の地図（.claude/skills/verify-andon/）を名指したまま、同じ PR で直させる行がある（ADR-0080 決めたこと 10 で外した）")
+    m = MAPWORDS.search(flat)
+    if m:
+        fail(i, f"製品の PR に検証の地図を触らせる決まりの語「{m.group(0)}」がある（ADR-0080 決めたこと 10 で外した）")
 rows = nones = 0
 state = "out"  # out（表の外）・sep（見出しの次は区切り）・body（表の中）
 for i, ln in enumerate(lines[1:], start=2):
@@ -140,5 +152,21 @@ setup; sed -i '0,/| `tests\/public.sh`。/s//| `tests\/no-such-check.sh`。/' "$
 expect fail '在りえない検査を名指した写しで落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh'
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 | 無し |/" "$tmp/r/AGENTS.md"
 expect fail '「無し」の理由を消した写しで落ちる' '「無し。」に続く理由が無い'
+# ADR-0080 決めたこと 10 で外した行を戻した写し（mod の画面の振る舞いを変えたら地図に手順を足させる行）
+setup; printf '%s\n' '| `package/host/` の mod は検証の地図が覆わないものがある。mod の画面の振る舞いを変えたら、`.claude/skills/verify-andon/features/` の手作業の項に、メンテナーが画面で見る手順を同じ PR で足す。地図が覆わない mod のファイルは「見るファイル:」に書かない。 | 無し。手順が足されたかを見る検査は無い。 |' >>"$tmp/r/AGENTS.md"
+expect fail '消した mod の行を戻した写しで落ちる' '決まりの語「見るファイル」がある'
+setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の道の行を書く。 |/" "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 地図の決まりの語を足す写しが作れない"; exit 1; }
+expect fail '行に地図の決まりの語を足した写しで落ちる' '決まりの語「検証の道」がある'
+setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の　道の行と Verify‐features: の行を書く。 |/" "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 空白と記号で崩した語を足す写しが作れない"; exit 1; }
+expect fail '語の間に全角の空白を挟み、別のハイフンで書いた写しでも落ちる' '決まりの語「'
+# 振り返りの reviewLine の行を、地図の写しも同じ PR で直させる前の形に戻した写しと、判定の一覧の道を戻した写し
+setup; sed -i 's/`package\/skills\/chief-of-staff\/playbooks\/retro.md` の 5 に同じ文で写されている。行の文を変えたら、同じ PR で2つの写しも直す。/`package\/skills\/chief-of-staff\/playbooks\/retro.md` の 5・`.claude\/skills\/verify-andon\/features\/retro.md` の `rt-fix-brief` に同じ文で写されている。行の文を変えたら、同じ PR で3つの写しも直す。/' "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: reviewLine の行を戻す写しが作れない"; exit 1; }
+expect fail 'reviewLine の行に地図の写しを戻した写しで落ちる' '同じ PR で直させる行がある'
+setup; sed -i 's/YAML を変えたら `andon process render`）。 |/YAML を変えたら `andon process render`）、`.claude\/skills\/verify-andon\/scripts\/journeys\/gate.sh` の判定の一覧。 |/' "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 判定の一覧の道を戻す写しが作れない"; exit 1; }
+expect fail '判定の値の行に道の一覧を戻した写しで落ちる' '同じ PR で直させる行がある'
 
 exit "$fail"

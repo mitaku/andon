@@ -100,7 +100,7 @@ done
 [ "$(printf '%s\n' AGENTS.md | bash tests/lib/docs-scope.sh)" = true ] || die "AGENTS.md だけが文書だけにならない"
 has "$(pick AGENTS.md)" tests/agents-md.sh || die "AGENTS.md だけで agents-md.sh が無い: $(pick AGENTS.md)"
 [ "$(pick AGENTS.md)" = "$always" ] || die "AGENTS.md だけ: $(pick AGENTS.md)"
-# REVIEW.md だけの PR（文書だけ）でも、項目の文と番号を見る package.sh の節 29 が走る
+# REVIEW.md だけの PR（文書だけ）でも、地図の決まりの語を見る package.sh の節 60 が走る
 [ "$(printf '%s\n' REVIEW.md | bash tests/lib/docs-scope.sh)" = true ] || die "REVIEW.md だけが文書だけにならない"
 [ "$(pick REVIEW.md)" = "$(with tests/package.sh)" ] || die "REVIEW.md で package.sh だけを足さない: $(pick REVIEW.md)"
 # tray/ は tests/*.sh が読まず、job tray が回す（ADR-0064）。いつもの分と、image に焼くので image.sh。検査（tray/test/）だけならいつもの分だけ
