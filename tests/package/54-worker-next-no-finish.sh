@@ -37,9 +37,9 @@ Chief of Staff には dispatcher の通知が `report` の kind で届く（`rev
 マージは dispatcher（`merge: auto`）かオーナーがする。片付け（`andon issue finish`）は dispatcher（オーナーがマージした PR も見回りで拾う）か Chief of Staff がする。
 MD
 )
-# 片付けにかかわる語（大文字と小文字を区別しない）と、skill の全体でそれを含む行（今は 22 行）のハッシュ
+# 片付けにかかわる語（大文字と小文字を区別しない）と、skill の全体でそれを含む行（今は 23 行）のハッシュ
 wn54_words='片付|片づ|後始末|finish|kanban done|next|マージ(後|のあと|され)'
-wn54_words_sum=946558d5ac368910962a99bf8583cccedc7cbabaa8425bdbd15649f57529f3f4
+wn54_words_sum=05ab9a016f507889cb21d541cd83c041650b357f593ad8780c5e5ca30b6c10f7
 wn54_miss() {
   local m='' s7 data blk n heads got
   s7=$(sed -n '/^## 7\. /,$p' "$1")
