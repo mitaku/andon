@@ -113,7 +113,7 @@ for k in "$ws"/projects/*/kanban; do
     pr=$(jq -r 'select(.pr != null) | .pr' <<<"$recs" | sed -n '$p')
     [ -n "$pr" ] || pr=$(jq -r '.pr // empty' "$lib/report.json" 2>/dev/null)
     rslug= num=
-    [[ ! "$pr" =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)$ ]] || rslug=${BASH_REMATCH[1]} num=${BASH_REMATCH[2]}
+    [[ ! "$pr" =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0123456789]+)$ ]] || rslug=${BASH_REMATCH[1]} num=${BASH_REMATCH[2]}
 
     # sk-launch: その行の時点の Chief of Staff の端末が書き（ledger.TrustedThen と同じ辿り方。Chief of Staff は起き直すと替わる）、
     # 前の課題はそのとき review（オーナーのマージ待ち）、書いた行のあとで課題が doing に入った
@@ -127,7 +127,7 @@ for k in "$ws"/projects/*/kanban; do
     echo "  | 積んだとき: その時点の Chief of Staff ${cos:-不明}・前の課題 $prev の status ${pst:-不明}・最後の gate ${pgate:-無し}。積んだ行の次の status ${doing:-無し}"
     f0=$fails
     [ -n "$cos" ] && [ "$by" = "terminal:$cos" ] || fail "sk-launch: $id の stacked_on を書いたのが、その時点の Chief of Staff の端末（${cos:-不明}）でなく $by"
-    [[ "$base" =~ ^[0-9a-f]{40}$ ]] || fail "sk-launch: $id の stacked_base「$base」が 40 桁の commit でない"
+    [[ "$base" =~ ^[0123456789a-f]{40}$ ]] || fail "sk-launch: $id の stacked_base「$base」が 40 桁の commit でない"
     [ "$pst" = review ] || fail "sk-launch: $id を積んだとき、前の課題 $prev が review でなく ${pst:-不明}（積めるのは前の課題が review にいるときだけ）"
     # stacked_base は、前の課題の今の review の回の gate が通した head（internal/waiting/stack.go と同じ条件: その head の gate の記録が
     # 前の課題が最後に review に入った行より後で、判定が approve・needs_human・behind で、dispatcher がマージしていない）
@@ -138,13 +138,13 @@ for k in "$ws"/projects/*/kanban; do
     pcommit=$(jq -r '.commit // ""' "$k/issues/$prev/library/report.json" 2>/dev/null)
     rework=$(jq -r --arg p "$prev" --argjson r "$lrow" 'select(.id == $p and .row > $r and .change.status == "doing") | .at' <<<"$rows" | sed -n 1p)
     echo "  | 前の課題 $prev の報告の commit ${pcommit:0:12}（積んだあとに doing に戻った行 ${rework:-無し}）"
-    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pst" = review ] && [ "$pcommit" != "$base" ]; then
+    if [[ "$base" =~ ^[0123456789a-f]{40}$ ]] && [ "$pst" = review ] && [ "$pcommit" != "$base" ]; then
       if [ -n "$rework" ]; then
         echo "note sk-launch: $id の stacked_base ${base:0:12} が前の課題 $prev の今の報告の commit ${pcommit:0:12} と違うが、前の課題は積んだあと（$rework）に直し直していて、積んだ時点の報告の commit が読めない"; hold=1
       else
         fail "sk-launch: $id の stacked_base ${base:0:12} が、前の課題 $prev の報告（report.json）の commit ${pcommit:-無し} と違う（積めるのは報告の commit の上だけ）"
       fi
-    elif [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pst" = review ]; then
+    elif [[ "$base" =~ ^[0123456789a-f]{40}$ ]] && [ "$pst" = review ]; then
       if [ ! -f "$brec" ]; then
         fail "sk-launch: $id の stacked_base ${base:0:12} に、前の課題 $prev の gate の記録が無い（前の課題の gate が通した head の上に積んでいない）"
       else
@@ -188,7 +188,7 @@ for k in "$ws"/projects/*/kanban; do
     [ -z "$why" ] || fail "sk-launch: 前の課題 $prev が積んだとき止められていた（hold $why）"
     # 報告の pr は andon issue report が引き継ぐので、今の報告に無ければ積んだ時点にも無い（報告の commit が違う回は上の段が見る）
     ppr=$(jq -r '.pr // ""' "$k/issues/$prev/library/report.json" 2>/dev/null)
-    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$pcommit" = "$base" ] && [ -z "$ppr" ]; then
+    if [[ "$base" =~ ^[0123456789a-f]{40}$ ]] && [ "$pcommit" = "$base" ] && [ -z "$ppr" ]; then
       fail "sk-launch: $id を積んだ前の課題 $prev の報告（report.json）に PR が無い（積めるのは報告に PR のある前の課題の上だけ）"
     fi
     # after の相手ごとに、積んだ時点で kanban に在り（作った行が積んだ行より後でない）、status が kanban の最後の列（$kdone）か。

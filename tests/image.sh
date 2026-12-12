@@ -46,7 +46,7 @@ echo 'ok   image: image/Dockerfile に mise の既定の go（DEFAULT_GO_VERSION
 # 字面で見るので、変数や別の言語で curl を打つ形は見ない
 fetch_runs_unguarded() {
   local line first='' body='' delim='' cont=0
-  local heredoc='(^|[^<])<<-?["'\'']?([A-Za-z_][A-Za-z0-9_]*)' blank='^[[:space:]]*(#|$)'
+  local heredoc='(^|[^<])<<-?["'\'']?([A-Za-z_][A-Za-z0123456789_]*)' blank='^[[:space:]]*(#|$)'
   while IFS= read -r line || [ -n "$line" ]; do
     if [ -n "$delim" ]; then
       if [[ "$line" =~ ^[[:space:]]*"$delim"[[:space:]]*$ ]]; then
@@ -78,7 +78,7 @@ fetch_runs_unguarded() {
 fetch_check() { # fetch_check <命令の1行目> <繋げた命令>。当たれば「1行目 ← 理由」を出す
   local first=$1 b=$2 kw flags='' n
   local mount='--mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc'
-  local at='(^|&&|\|\||[;|({`!]|\$\(|[[:space:]](then|do|else|exec|time|command|xargs|sudo|env([[:space:]]+-[^[:space:]]+)*))[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+  local at='(^|&&|\|\||[;|({`!]|\$\(|[[:space:]](then|do|else|exec|time|command|xargs|sudo|env([[:space:]]+-[^[:space:]]+)*))[[:space:]]*([A-Za-z_][A-Za-z0123456789_]*=[^[:space:]]*[[:space:]]+)*'
   b=${b#"${b%%[![:space:]]*}"}
   kw=${b%%[[:space:]]*} kw=${kw^^}
   b=${b#*[[:space:]]}

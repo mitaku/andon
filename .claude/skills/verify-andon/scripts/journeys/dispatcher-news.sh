@@ -97,7 +97,7 @@ for k in "$ws"/projects/*/kanban; do
     [ -f "$r" ] || continue
     n=${r##*/}; n=${n%.yaml}
     h=$(yval idle_hours "$r")
-    hv=0; [[ "$h" =~ ^[1-9][0-9]*$ ]] && hv=1
+    hv=0; [[ "$h" =~ ^[123456789][0123456789]*$ ]] && hv=1
     case $n in triage | retro) hv=1 ;; *) [ -n "$h" ] || continue; [ "$hv" = 0 ] || hrs=$((hrs + 1)) ;; esac
     # dispatcher（routineOn）が撃つのは paused が無いか、真偽値の false のときだけ。true・引用符の文字列・空・null は撃たない
     pz=1; if ! pv=$(yval paused "$r"); then pz=0; else case $pv in false | False | FALSE) pz=0 ;; esac; fi
