@@ -34,7 +34,8 @@ func TestRetry(t *testing.T) {
 		{"上限を超えた・上限そのまま", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 1, 5, true, false, false},
 		{"上限を超えた・上限が上がった", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 2, 5, true, false, true},
 		{"照合で見送った・照合が外れたまま", Reviewer{Skipped: "最後に書いたのが Chief of Staff でない", Untrusted: true, Row: 5}, true, 2, 5, false, false, false},
-		{"上限を超えた・照合の外れた review_rounds で上限が上がった（拾い直さない）", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 2, 5, false, false, false},
+		{"上限を超えた・照合が外れた（1回だけ拾い直し、照合の外れを控えて知らせる）", Reviewer{Skipped: "追加の回", OverLimit: 1, Row: 5}, true, 2, 5, false, false, true},
+		{"上限を超えた・照合の外れを控えたあと照合が外れたまま（拾い直さない）", Reviewer{Skipped: "最後に書いたのが Chief of Staff でない", Untrusted: true, Row: 5}, true, 2, 5, false, false, false},
 		{"照合で見送った・Chief of Staff が書き直して照合が戻った", Reviewer{Skipped: "最後に書いたのが Chief of Staff でない", Untrusted: true, Row: 5}, true, 2, 5, true, false, true},
 		{"照合の外の理由で見送った（照合が合っていても拾い直さない）", Reviewer{Skipped: "report.json に pr が無い", Row: 5}, true, 2, 5, true, false, false},
 		{"起動した回は照合が戻っても二重に起動しない", Reviewer{Started: true, Untrusted: true, Row: 5}, true, 2, 5, true, false, false},
@@ -454,6 +455,10 @@ func TestVerifyReviewKeys(t *testing.T) {
 		{"担当が書いた review", func(p *project) {
 			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t7", Change: map[string]any{"review": "on"}})
 		}, nil, "issue.yaml の review が on/off でない、または最後に書いたのが Chief of Staff でない"},
+		{"担当が書いた reviewer", func(p *project) {
+			p.tasks[0]["reviewer"] = "agy-review"
+			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t7", Change: map[string]any{"reviewer": "agy-review"}})
+		}, nil, "issue.yaml の reviewer・review_rounds を最後に書いたのが Chief of Staff でない"},
 		{"担当が上げた review_rounds", func(p *project) {
 			p.tasks[0]["review_rounds"] = "5"
 			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t7", Change: map[string]any{"review_rounds": "5"}})

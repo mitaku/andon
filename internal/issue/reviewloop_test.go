@@ -809,3 +809,39 @@ func contains(ss []string, s string) bool {
 }
 
 func nowMs() string { return strconv.FormatInt(time.Now().UnixMilli(), 10) }
+
+// 節 5 の変種: 上限を超えて見送ったあと Chief of Staff が起き直し（端末が替わり）、review を書き直さずに review_rounds だけを
+// 上げたら、起動はしないが黙って止まらず、照合で見送ったと控えて通知 report を1回だけ積む。review を書き直せば起動する。
+func TestDispatcherOverLimitAfterRewake(t *testing.T) {
+	f := newReviewloop(t)
+	id := f.newIssue("上限のあとに起き直す", "person")
+	f.request(id)
+	f.dispatch()
+	f.reviewBy(f.reviewerOf(id), `[]`)
+	f.kanban("t5", "", "set", id, "review_rounds=1")
+	f.request(id)
+	f.dispatch()
+	if r := f.reviewer(id); r.OverLimit != 1 || f.runs() != 1 {
+		t.Fatalf("前提: 上限を超えた回を見送っていない: %+v %v", r, f.runLines())
+	}
+	f.dropPending(id, "report")
+	f.kanban("", "", "config", "set", "chief_of_staff=t6")
+	f.kanban("t6", "", "set", id, "review_rounds=2")
+	f.dispatch()
+	if r := f.reviewer(id); f.runs() != 1 || !r.Untrusted || !strings.Contains(r.Skipped, "最後に書いたのが Chief of Staff でない") {
+		t.Fatalf("照合の外れた課題で起動した・照合で見送ったと控えない: %+v %v", r, f.runLines())
+	}
+	if f.pending(id, "report") == nil {
+		t.Fatalf("上限を上げたのに見送った理由が Chief of Staff に届かない（黙って止まった）: %s", f.log())
+	}
+	f.dropPending(id, "report")
+	f.dispatch()
+	if f.pending(id, "report") != nil || f.runs() != 1 {
+		t.Fatal("照合が外れたままの巡で、二度知らせた・起動した")
+	}
+	f.kanban("t6", "", "set", id, "review=on", "must_fix=major", "merge=person")
+	f.dispatch()
+	if f.runs() != 2 {
+		t.Fatalf("新しい Chief of Staff が review を書き直したのに起動しない: %s", f.log())
+	}
+}

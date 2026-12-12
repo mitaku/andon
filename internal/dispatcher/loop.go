@@ -103,15 +103,19 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 
 // Retry は、課題の review_request（控え prev。seen は控えがあるか）でレビュアーの起動を試すか。row は担当の最後の報告の行、
 // keys は照合を通った予約キー（外れていれば nil）、redo は起動した回のレビュアーが結果を残さずに返ったか。
-// 上限が上がったか・照合が戻ったかは、照合を通った keys でだけ見る（照合の外れた review_rounds で拾い直さない）。
+// 上限が上がったか・照合が戻ったかは、照合を通った keys でだけ見る（照合の外れた review_rounds で起動しない）。
+// 上限を超えて見送った回のあとに照合が外れたら、1 回だけ拾い直す。起動はせず、照合の外れを控えて Chief of Staff に
+// 通知 report を積む（起き直した Chief of Staff が review_rounds だけを上げたとき、黙って止まらない）。
 func Retry(prev Reviewer, seen bool, row int, keys *ReviewKeys, redo bool) bool {
 	switch {
 	case !seen:
 		return true
 	case prev.Started:
 		return redo && row > prev.Row
+	case prev.Skipped != "" && keys == nil:
+		return row > prev.Row || (prev.OverLimit > 0 && !prev.Untrusted)
 	case prev.Skipped != "":
-		return row > prev.Row || (keys != nil && ((prev.OverLimit > 0 && keys.rounds > prev.OverLimit) || prev.Untrusted))
+		return row > prev.Row || (prev.OverLimit > 0 && keys.rounds > prev.OverLimit) || prev.Untrusted
 	}
 	return true
 }
