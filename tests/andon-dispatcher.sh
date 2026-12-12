@@ -404,11 +404,7 @@ park_used() { # 退けた課題のうち、退けたあとに report.json を書
     while read -r t; do [ ! -e "$L/issues/$t/library/report.json" ] || echo "$t"; done < "$parked"
 }
 
-# ほかの andon dispatcher が .dispatcher.lock を持っていれば、巡を回さずに 0 で終わる（dispatcher.md §7.2 #1）
-mkdir -p "$tmp/state/andon/dispatcher"
-r=0; flock "$tmp/state/andon/dispatcher/.dispatcher.lock" "$andon" dispatcher run --once --project demo 2>"$tmp/g1" || r=$?
-[ "$r" = 0 ] && grep -q 'ほかの andon dispatcher が動いている' "$tmp/g1" && [ ! -e "$state" ] || die "lock を持たれていても巡を回した: rc=$r $(cat "$tmp/g1")"
-ok 'andon dispatcher は .dispatcher.lock をほかが持っていれば巡を回さずに終わる'
+# 節 lock（.dispatcher.lock をほかが持っていれば巡を回さない）は Go のテスト（internal/issue/reviewloop_test.go）へ移した
 
 # Chief of Staff が課題を切る（t5 が予約キーを書く）。担当 t7 が worktree で作業し、PR 7 を出す
 newtask() { # newtask <タイトル> <merge> → id。$(...) の中で呼ばれて set -e が効かないので、各行の失敗は die で止める（die の exit 1 が外の代入を落とす）
@@ -489,27 +485,10 @@ done
 rm -rf "$tmp/gh/view.json" "$tmp/gh/files.json" "$tmp/gh/diff" "$tmp/shadow" "$gh_work"
 ok '照らしは、答えのファイルが残る・消える・PR の向き先や head や draft や checks や差分が替わる・偽の gh の台本が替わる・別の gh が前に置かれる、のどれでも場面の名前で落とし、gh_reset で戻る'
 
-# 0. Chief of Staff の端末が生きていなくても（留守）kanban は回す（配る段だけ飛ばす。ADR-0017 決めたこと 8）。chief_of_staff が設定に無い kanban は飛ばす。
-#    初めて見る kanban は通知の元を控えるだけだが、今の review_request は拾う
-id=$(newtask '初めて見た kanban のレビュー依頼' person)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-kanban config set chief_of_staff= >/dev/null
+# 節 0（留守と初めて見る kanban）・0d（予約キーの照合）・1（一周）・1b（マージの影響）・5・5b・5c・6・6b・7・8 は Go のテスト
+# （internal/issue/reviewloop_test.go。照合の型は internal/dispatcher の TestVerifyReviewKeys）へ移した。初めて見る kanban の巡は、
+# 通知の元を控えるだけなので、後の場面の前に1回回しておく
 dispatcher
-[ ! -e "$state" ] && ! grep -qs '^run' "$tmp/hc/log" || die 'chief_of_staff が設定に無いのに回った'
-kanban config set chief_of_staff=t5 >/dev/null
-sed -i '/^t5 /d' "$tmp/hc/live"
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = 1 ] || die "留守の初めて見た kanban で済んでいない review_request を拾わない: $(grep ^run "$tmp/hc/log" || :)"
-jq -e --arg k "$id@$head" '(.reviewers | length) == 1 and .reviewers[$k].started == true and .pending == [] and (.away.since | length) > 0 and .away.count == 0' "$state" >/dev/null && recorded "$id" review-requested | jq -e . >/dev/null ||
-    die "初めて見た kanban で控え・通知が違う（report・ready を流した・留守を控えない）: $(jq -c '{reviewers, pending, away}' "$state")"
-grep -q '留守（宛先 "t5"' "$tmp/dispatcher.log" || die '留守の1行がログに無い'
-echo "t5 chief-of-staff" >> "$tmp/hc/live"
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = 1 ] || die '同じ review_request で二度起動した'
-jq -e 'has("away") | not' "$state" >/dev/null || die "何も積まなかった留守を戻ったあとも控えに残した: $(jq -c .away "$state")"
-ok 'chief_of_staff が設定に無ければ飛ばし、Chief of Staff の留守でも回して初めて見る kanban の済んでいない review_request は拾う（過去の report・ready は流さない）'
 
 # 0c. 前のバージョンの控え（初めて見た kanban で控えただけの回）と、起動しなかった回を同じ commit で頼み直したとき
 id=$(newtask '止まっていた間のレビュー依頼' person)
@@ -519,7 +498,7 @@ HC_TERMINAL_ID=t5 kanban set "$id" review=off >/dev/null
 HC_TERMINAL_ID=t5 kanban set "$id" review=on >/dev/null
 as_worker "$id" review-request
 HC_TERMINAL_ID=t5 kanban set "$id" review=off >/dev/null
-runs=$(grep -c '^run' "$tmp/hc/log")
+runs=$(grep -c '^run' "$tmp/hc/log" || :)   # この節がレビュアーを起動する最初の節（まだ 0 件で grep は 1 で終わる）
 dispatcher
 [ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die 'review が off なのに起動した'
 jq -e --arg k "$id@$head" '.reviewers[$k].skipped | startswith("issue.yaml の review が off で、差分はレベル A")' "$state" >/dev/null || die "起動しなかった回を控えていない: $(jq -c --arg k "$id@$head" '.reviewers[$k]' "$state")"
@@ -536,30 +515,6 @@ grep -q "もう頼んである（$id-r1 が doing）" "$tmp/err" || die "断り�
 dispatcher
 [ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] || die '起動した回を同じ commit で頼み直したら二重に起動した'
 ok '同じ commit の出し直しは、前回が起動せずに終わっていれば拾い、起動してレビュアーが動いていれば review-request が断る（二重にも起動しない）'
-
-# 0d. Chief of Staff が起き直してアドレスが変わると、前の Chief of Staff が書いた予約キーは照合が外れる。その間のレビュー依頼は見送るが、
-#     新しい Chief of Staff が予約キーを書き直せば、担当が頼み直さなくても次の見回りで拾い直す
-id=$(newtask '起き直しをまたぐレビュー依頼' person)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-kanban config set chief_of_staff=t6 >/dev/null
-as_worker "$id" review-request
-runs=$(grep -c '^run' "$tmp/hc/log")
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die '照合が外れているのに起動した'
-jq -e --arg k "$id@$head" '.reviewers[$k] | (.skipped | test("最後に書いたのが Chief of Staff でない")) and .untrusted == true' "$state" >/dev/null ||
-    die "照合で見送った回を控えていない: $(jq -c --arg k "$id@$head" '.reviewers[$k]' "$state")"
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die '照合が外れたままなのに起動し直した'
-HC_TERMINAL_ID=t6 kanban set "$id" review=on must_fix=major merge=person >/dev/null   # 新しい Chief of Staff が同じ値で書き直す
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] || die '予約キーを書き直したのに、照合で見送ったレビュー依頼を拾い直さない'
-jq -e --arg k "$id@$head" '.reviewers[$k].started == true' "$state" >/dev/null || die '拾い直した回を起動したと控えていない'
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] || die '拾い直した回を二重に起動した'
-kanban config set chief_of_staff=t5 >/dev/null
-HC_TERMINAL_ID=t5 kanban done "$id" >/dev/null   # あとの場面（1b のマージの影響）が数える動いている課題に残さない
-ok 'Chief of Staff のアドレスが変わって照合で見送ったレビュー依頼は、予約キーを書き直せば担当の頼み直し無しに拾い直す'
 
 # 0e. review: off で始めたコードの課題でも、差分がレベル B なら gate はレビューを求める。担当は Chief of Staff を待たずに頼め、
 #     dispatcher は gate と同じ条件（差分のレベル）で決め直して起動する。review の値は Chief of Staff が書いた off のまま
@@ -641,105 +596,34 @@ jq -e '[.gates[] | select(.decision == "behind")] | length == 1' "$L/issues/$id/
     die "behind の記録が残った課題の結果の記録が無い・behind が入らない: $(cat "$L/issues/$id/library/outcome.json" 2>/dev/null; tail -3 "$tmp/dispatcher.log")"
 ok '積んだ課題の draft の PR は gate が behind（前の PR 待ち）を決め、マージも問いもせず、通知を積んだ控えを保存する。片付けると behind を含む結果の記録が書ける'
 
-# 1. 一周: review-request → レビュアーを起動する → レビュー → ready → gate → マージ → finish。Chief of Staff は留守（端末が無い）でも回る（ADR-0017 決めたこと 8）
+# 1c が使うマージ（節 1 の一周と 1b のマージの影響は Go のテストへ移した）: merge: auto の課題をレビューからマージまで回す。
+# ここで書かれた通知・起動の記録・gate の記録・kanban の行と、マージのあとの影響の通知を写す（tests/schema.sh が schema に通す）
 id=$(newtask 'docs を直す' auto)
-sed -i '/^t5 /d' "$tmp/hc/live"
-mark=$(wc -l < "$L/log.jsonl")
-# 担当 t7 は andon issue start のラベルで App の課題の Space の tab にいる（ADR-0003）。レビュアーは同じ値を付ける
-echo '{"address":"t7","state":"live","labels":{"issue":"'"$id"'","herdr.space":"andon-demo-'"$id"'","herdr.tab":"andon-demo-'"$id"'","where":"x / y"}}' > "$tmp/hc/term-t7.json"
 work "$id" docs/a.md
 as_worker "$id" report --pr https://github.com/example/app/pull/7
 as_worker "$id" review-request
 dispatcher
 rev=$(kanban list --all --json | jq -r --arg p "$id" '.[] | select(.parent == $p) | .id')
-[ -n "$rev" ] || die 'レビュアーの課題が無い'
-[ "$rev" = "$id-r1" ] || die "レビュアーの課題の id が <親>-r<回> でない: $rev"
-raddr=$(jq -r --arg k "$id@$head" '.reviewers[$k].address' "$state")
-kanban show "$rev" --json | jq -e --arg p "$id" --arg a "$raddr" '.issue.profile == "codex-review" and .issue.status == "doing" and .issue.agent == $a and ($a | startswith("t")) and .issue.parent == $p' >/dev/null ||
-    die "レビュアーの課題の項目が違う: $(kanban show "$rev" --json)"
-jq -e --arg r "$rev" 'select(.id == $r and has("change") and .change.add != null) | .by == "terminal:dispatcher"' "$L/log.jsonl" >/dev/null || die 'レビュアーの課題の作成が dispatcher でない'
-rwt=$ANDON_WORKSPACE/.worktrees/app/demo-$id-r1
-[ "$(git -C "$rwt" rev-parse HEAD)" = "$head" ] && wtl=$(git -C "$app" worktree list --porcelain) && grep -qx "worktree $rwt" <<<"$wtl" || die 'detached worktree が head に無い'
-# kanban（$tmp/plant/projects/demo）はセルの git の中にあるが、レビュアーの課題の作業場所は detached worktree（branch は無い）
-kanban show "$rev" --json | jq -e --arg w "$rwt" '.issue.worktree == $w and (.issue.branch // "") == ""' >/dev/null ||
-    die "レビュアーの課題の worktree・branch が detached worktree でない（セルの本体を書いた）: $(kanban show "$rev" --json | jq -c '.issue | {worktree, branch}')"
-grep -q "^run --json --bg --outlive-parent --no-notify --name demo-$(echo "$rev" | tr A-Z a-z) .*--cwd $L/issues/$rev codex-review" "$tmp/hc/log" || die "hc run の形が違う: $(grep ^run "$tmp/hc/log")"
-# hc run より前に、レビュアーの課題の kanban に worktree が書いてある（端末の andon tools env が cwd でなく worktree を引く。ADR-0063 受け入れ条件 5）
-[ "$(cat "$tmp/hc/wt-at-run-$rev" 2>/dev/null)" = "$rwt" ] || die "hc run の時にレビュアーの課題の kanban に worktree が無い: '$(cat "$tmp/hc/wt-at-run-$rev" 2>/dev/null)'"
-grep -q "hc send t7 " "$L/issues/$rev/brief.md" && grep -q 'Chief of Staff・dispatcher へは送らない' "$L/issues/$rev/brief.md" || die 'レビュアーの依頼書に宛先（担当 t7）が無い'
-grep -q "commit $head" "$L/issues/$rev/brief.md" && ! grep -q '## Report' "$L/issues/$rev/brief.md" || die 'レビュアーの依頼書に commit が無い・担当の報告が入った'
-recorded "$id" review-requested | jq -e --arg r "$rev" '.detail == {round: 1, reviewer: "codex-review", reviewer_issue: $r}' >/dev/null || die '通知 review-requested を記録していない'
-[ "$(pending "$id" review-requested)" = null ] || die '記録だけの review-requested を Chief of Staff への待ちに積んだ'
-grep -q -- "--label issue=$rev " <<<"$(grep "^run " "$tmp/hc/log")" && ! grep -q -- '--label task=' <<<"$(grep "^run " "$tmp/hc/log")" ||
-    die "レビュアーの端末のラベルが issue=<親>-r<回> でない（task= を書いた。ADR-0008）: $(grep ^run "$tmp/hc/log")"
-recorded "$id" review-requested | jq -e 'has("issue") and (has("task") | not)' >/dev/null || die '通知のキーが issue でない'
-jq -e --arg k "$id@$head" '.reviewers[$k] | has("issue") and has("reviewer_issue") and (has("task") | not)' "$state" >/dev/null || die "控えのキーが issue でない: $(jq -c --arg k "$id@$head" '.reviewers[$k]' "$state")"
 emit <(recorded "$id" review-requested) notification-review-requested.json
-grep -q -- "--label herdr.space=andon-demo-$id --label herdr.tab=andon-demo-$id --cwd " <<<"$(grep "^run " "$tmp/hc/log")" && ! grep -q 'where=' <<<"$(grep "^run " "$tmp/hc/log")" ||
-    die "レビュアーに担当の herdr.space・herdr.tab が無い（where を写した）: $(grep ^run "$tmp/hc/log")"
-grep -qx "get t7 --json" "$tmp/hc/log" || die '担当の端末を hc get --json で読んでいない'
-rm "$tmp/hc/term-t7.json"
-# 起動の記録（contract.md §18。ADR-0028 受け入れ条件 2）: レビュアーの課題に1件。repo は PR の head を読む detached worktree
-lrec=$L/issues/$rev/library/launches.jsonl
-[ "$(wc -l < "$lrec")" = 1 ] && jq -e --arg r "$rev" --arg a "$raddr" --arg h "$head" --arg w "$rwt" '.role == "reviewer" and .launch == "start" and .issue == $r
-  and .profile == "codex-review" and .template == "codex-review" and .terminal == $a and .session == null and .repo == {name: "github.com/example/app", path: $w, commit: $h, dirty: false}' "$lrec" >/dev/null \
-  || die "レビュアーの起動の記録: $(cat "$lrec" 2>/dev/null)"
-emit "$lrec" launch-reviewer.json
-ok "review_request でレビュアーを起動する（kanban add --parent・by terminal:dispatcher・detached worktree〈kanban の worktree もそれで、hc run の前に書く・branch 無し〉・hc run --no-notify・担当と同じ herdr.space・herdr.tab・依頼書の宛先は担当・起動の記録）"
-runs=$(grep -c '^run' "$tmp/hc/log")
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die '同じ review_request で二度起動した'
-ok '同じ review_request（issue と commit）で二度起動しない'
-
-review_by "$rev" '[{"severity":"minor","file":"docs/a.md","line":1}]'
-as_worker "$id" report --data '{"waived":[{"severity":"minor","file":"docs/a.md","line":1,"reason":"起きる条件が無い"}]}'
+emit "$L/issues/$rev/library/launches.jsonl" launch-reviewer.json
+review_by "$rev" '[]'
 as_worker "$id" submit
 dispatcher
 rec=$L/issues/$id/library/gate/$head.json
-jq -e '.decision == "approve" and .merged == true and .tier == "B"' "$rec" >/dev/null || die "gate の記録が approve・merged でない: $(cat "$rec")"
-grep -qx "pr merge 7 --repo example/app --squash --match-head-commit $head" "$tmp/gh/merges" || die 'マージの打ち方が違う'
-kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null || die '課題が done でない'
-kanban show "$rev" --json | jq -e '.issue.status == "done"' >/dev/null || die 'レビュアーの課題が done でない'
-[ ! -e "$ANDON_WORKSPACE/.worktrees/app/demo-$id" ] && [ ! -e "$rwt" ] || die 'worktree が残った'
-! git -C "$app" show-ref --verify --quiet "refs/heads/demo/$id" || die 'origin/main に入った branch が残った'
-! grep -q " $id\$\| $rev\$" "$tmp/hc/live" || die '端末が残った'
-recorded "$id" gate | jq -e --arg r "$rec" '.detail == {decision: "approve", reasons: [], record: $r}' >/dev/null || die '通知 `gate`（merge: auto の approve）を記録していない'
-recorded "$id" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h}' >/dev/null || die '通知 merged を記録していない'
-jq -e --arg t "$id" '[.pending[] | select(.issue == $t and (.kind == "gate" or .kind == "merged" or .kind == "review"))] == []' "$state" >/dev/null &&
-    jq -e --arg t "$id" '(.[$t].approved // "") == ""' "$mergerec" >/dev/null ||
-    die "記録だけの review・gate・merged を待ちに積んだ・マージしたのに approve の待ちを残した: $(jq -c .pending "$state") $(cat "$mergerec")"
-recorded "$id-r1" report | jq -e . >/dev/null && [ "$(pending "$id-r1" report)" = null ] || die 'レビュアーの課題の report を記録だけにしていない'
+jq -e '.merged == true' "$rec" >/dev/null || die "1c の前提: gate の記録が merged でない: $(cat "$rec" 2>/dev/null)"
+kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null || die '1c の前提: マージした課題が done でない'
 emit <(recorded "$id" gate) notification-gate.json
 emit <(recorded "$id" merged) notification-merged.json
 emit "$rec" gate-record-merged.json
-gh_scene '一周のマージ'   # 1 の 2 つ目の ok・1b・1c は、このマージ（PR 7 が MERGED）を見る。1c の終わりの gh_reset で戻す
-ok 'review に入ったら gate を回し、approve ＋ merge: auto ＋ 委譲 B でマージ（squash・head を固定）して finish（レビュアーと worktree も）'
 emit "$L/log.jsonl" ledger-log.jsonl   # 本物の kanban の CLI が書いた行（tests/schema.sh が1行ずつ schema/ledger/log.v3 に通す）
-tail -n +"$((mark + 1))" "$L/log.jsonl" | jq -e -s 'all(.by != "terminal:t5")' >/dev/null || die 'Chief of Staff が kanban に書いた'
-[ ! -e "$tmp/hc/sent" ] || die "誰かに hc send した: $(cat "$tmp/hc/sent")"
-ok 'その間 Chief of Staff（t5）は留守で、kanban に1行も書いていない・誰にも hc send していない'
-echo "t5 chief-of-staff" >> "$tmp/hc/live"
-
-# 1b. マージのあと（done の行）、同じ repo の動いている課題への影響を andon issue impact で1回だけ集めて知らせる
-# 0・0c の課題は同じ docs/a.md を別の行で足した branch（doing）なので、ぶつかり・重なる。判断は Chief of Staff（通知だけ）
+gh_scene '一周のマージ'   # 1c は、このマージ（PR 7 が MERGED）を見る。1c の終わりの gh_reset で戻す
 merged_id=$id
-old0=$(kanban list --json | jq -r '.[] | select(.title == "初めて見た kanban のレビュー依頼") | .id')
-echo "入力: docs/a.md を読む" >> "$L/issues/$old0/brief.md"
 nsent() { if [ -e "$tmp/hc/sent" ]; then wc -l < "$tmp/hc/sent"; else echo 0; fi; }
-sent0=$(nsent)
 dispatcher
-pending "$merged_id" impact | jq -e --arg h "$head" --arg o "$old0" '.detail.pr == "https://github.com/example/app/pull/7" and .detail.sha == $h
-  and .detail.reserve_update == false and (.detail.issues | length) == 2 and all(.detail.issues[]; .conflict == true and .overlap == ["docs/a.md"])
-  and ([.detail.issues[] | select(.issue == $o) | .brief_refs] == [["docs/a.md"]])' >/dev/null ||
-    die "通知 impact が無い・形が違う: $(pending "$merged_id" impact)"
+pending "$merged_id" impact | jq -e '.detail.issues | length > 0' >/dev/null || die "1c の前提: マージの影響の通知が無い: $(pending "$merged_id" impact)"
 emit <(pending "$merged_id" impact) notification-impact.json
-jq -e '(.impact // {}) | length == 0' "$state" >/dev/null || die "済んだ impact が控えに残った: $(jq -c .impact "$state")"
-[ "$(nsent)" = "$sent0" ] || die '影響を見て dispatcher が担当に hc send した（判断と依頼は Chief of Staff）'
-# 同じ課題・同じ kind の通知は置き換わって数が変わらないので、消してから届かないことを見る
+# 1c は諦めた impact が待ちに積まれるかを見るので、届いたことにして消す（同じ課題・同じ kind の通知は置き換わる）
 jq --arg t "$merged_id" '.pending |= map(select(.issue != $t or .kind != "impact"))' "$state" > "$state.new" && mv "$state.new" "$state"
-dispatcher
-[ "$(pending "$merged_id" impact)" = null ] || die "同じマージの影響を二度知らせた: $(pending "$merged_id" impact)"
-ok 'マージで done になったら andon issue impact を1回打ち、ぶつかる・重なる・依頼書が指す動いている課題を通知 impact にする（担当には送らない）'
 # 1c. 影響を集められない（gh が落ちる）ときは次の見回りで打ち直し、3 回で諦めて Chief of Staff に error の impact を積む
 jq --arg m "$merged_id" '.impact = {($m): 0}' "$state" > "$state.new" && mv "$state.new" "$state"
 touch "$tmp/gh/impactfail"
@@ -807,21 +691,9 @@ lost_merge_record() { # lost_merge_record <id>: merge の記録を消してそ�
     jq -s --arg t "$1" '(.[0] | del(.[$t])) + .[1]' "$tmp/merge.bak" "$mergerec" > "$tmp/merge.new" && mv "$tmp/merge.new" "$mergerec"
 }
 
-# 5・6 が使う課題: merge: person で 1 回目のレビューを通し、gate が approve を決めて review にいる（オーナーのマージを待つ）
-id=$(newtask 'オーナーがマージする' person)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-dispatcher
-review_by "$(kanban list --all --json | jq -r --arg p "$id" '.[] | select(.parent == $p) | .id')" '[]'
-as_worker "$id" submit
-dispatcher
-jq -e --arg t "$id" '.[$t].decision == "approve"' "$mergerec" >/dev/null && kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null ||
-    die "5・6 の前提: merge: person の課題が approve で review にいない: $(jq -c --arg t "$id" '.[$t]' "$mergerec")"
-
-park "$id"   # 前の節の課題を退ける（この $id は 5・6 が使う）
+park
 # 自分の確かめ: park が課題を退け、退けた課題に report.json が戻ると park_used が出す（ok の守りが何も見ずに通らない）
-t=$(sed -n 1p "$parked"); [ -n "$t" ] && [ "$t" != "$id" ] || die "park が前の節の課題を退けていない: ${t:-無し}"
+t=$(sed -n 1p "$parked"); [ -n "$t" ] || die "park が前の節の課題を退けていない: ${t:-無し}"
 cp "$L/issues/$t/library/report.json.parked" "$L/issues/$t/library/report.json"
 [ "$(park_used)" = "$t" ] || die "park_used が報告を書き直した課題を出さない: $(park_used)"
 rm "$L/issues/$t/library/report.json"
@@ -1375,57 +1247,6 @@ jq --arg t "$ob" '.pending |= map(select(.issue != $t))' "$state" > "$state.new"
 ok '前のバージョンが書いた MERGED の記録も、片付ける前に PR の向き先を比べ直し、既定の branch でない base なら片付けない'
 
 park "$id"
-# 5. 上限を超えた回（extra）は起動しない（Chief of Staff が決める）
-HC_TERMINAL_ID=t5 kanban set "$id" review_rounds=1 >/dev/null
-restart "$id"
-work "$id" docs/a.md
-as_worker "$id" report
-as_worker "$id" review-request
-runs=$(grep -c '^run' "$tmp/hc/log")
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die '上限を超えた回でレビュアーを起動した'
-pending "$id" report | jq -e '.detail.report | endswith("/report.md")' >/dev/null || die '通知 report が無い'
-grep -q '追加の回（2 回目／上限 1）' "$tmp/dispatcher.log" || die '起動しない理由がログに無い'
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die '上限を超えた回を二度目の見回りで起動した'
-HC_TERMINAL_ID=t5 kanban set "$id" review_rounds=2 >/dev/null
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] || die 'Chief of Staff が review_rounds を上げたのに起動しない'
-ok '上限を超えた回（extra）は起動せず通知 report。Chief of Staff が review_rounds を上げたら次の見回りで起動する'
-
-# 5b. deliverable: candidates（調べる課題。Chief of Staff が書いた）はインナーループを通らない: review_request があってもレビュアーを起動せず、
-#     review に入っても andon issue gate を回さない（通知は届ける）。ADR-0006 受け入れ条件 3
-sid=$(newtask '誤りの候補を調べる' person)
-HC_TERMINAL_ID=t5 kanban set "$sid" deliverable=candidates >/dev/null
-mkdir -p "$L/issues/$sid/library"
-jq '.review_request' -e "$L/issues/$id/library/report.json" >/dev/null || die '写す review_request が無い'
-cp "$L/issues/$id/library/report.json" "$L/issues/$sid/library/report.json"   # 形の合う review_request つきの報告
-runs=$(grep -c '^run' "$tmp/hc/log"); posted=$(grep -c '^status' "$tmp/gh/posted")
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die 'candidates の課題の review_request でレビュアーを起動した'
-(cd "$ANDON_WORKSPACE/.worktrees/app/demo-$sid" && HC_TERMINAL_ID=t7 kanban review "$sid" >/dev/null)
-dispatcher
-[ "$(grep -c '^status' "$tmp/gh/posted")" = "$posted" ] && [ ! -e "$L/issues/$sid/library/gate" ] || die 'candidates の課題に gate を回した'
-jq -e --arg t "$sid" 'has($t) | not' "$mergerec" >/dev/null || die "candidates の課題に andon issue merge を打った: $(cat "$mergerec")"
-[ "$(pending "$sid" review)" != null ] || [ "$(pending "$sid" report)" != null ] || die "candidates の課題の review の通知が無い: $(jq -c .pending "$state")"
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] || die 'candidates の課題でレビュアーを起動した'
-ok 'deliverable: candidates の課題は review_request でレビュアーを起動せず、review に入っても gate を回さない（通知は届ける）'
-
-# 5c. Chief of Staff が起き直してアドレスが変わり、deliverable の照合が外れても（書き直す前でも）、調べる課題は PR の課題として扱わない:
-#     gate を回さず（担当に「report.json に pr が無い」の fix を送らない）、返ったことを Chief of Staff に届ける（PR が無いので通知は report）
-sid=$(newtask '起き直しをまたぐ調べる課題' person)
-HC_TERMINAL_ID=t5 kanban set "$sid" deliverable=candidates >/dev/null
-kanban config set chief_of_staff=t6 >/dev/null
-sends=$(nsent); posted=$(grep -c '^status' "$tmp/gh/posted")
-(cd "$ANDON_WORKSPACE/.worktrees/app/demo-$sid" && HC_TERMINAL_ID=t7 kanban review "$sid" >/dev/null)
-dispatcher
-[ ! -e "$L/issues/$sid/library/gate" ] && [ "$(grep -c '^status' "$tmp/gh/posted")" = "$posted" ] || die '照合が外れた調べる課題に gate を回した'
-jq -e --arg t "$sid" 'has($t) | not' "$mergerec" >/dev/null || die "照合が外れた調べる課題に andon issue merge を打った: $(cat "$mergerec")"
-[ "$(nsent)" = "$sends" ] || die "照合が外れた調べる課題の担当に何か送った: $(tail -n 1 "$tmp/hc/sent")"
-[ "$(pending "$sid" report)" != null ] || die "照合が外れた調べる課題が返ったことが Chief of Staff に届かない: $(jq -c .pending "$state")"
-kanban config set chief_of_staff=t5 >/dev/null
-ok 'deliverable: candidates の照合が外れていても（Chief of Staff の起き直しのあと）、gate を回さず返ったことを Chief of Staff に届ける'
-
 # 5d. PR を出さない課題（検証・マージ後のレビュー）が、自分の commit を持たず、PR 無しで kanban review で返した: gate を回さず、
 #     担当に push を求める fix を送らず、返ったことを Chief of Staff に届ける（PR が無いので通知は report）。
 #     ほかの課題の PR（branch が違う）を報告に書こうとすると断る（書くと gate がその PR に書き、settle がマージ済みと読む）
@@ -1545,89 +1366,18 @@ jq -e --arg t "$nid" 'has($t)' "$mergerec" >/dev/null || die "pr のある報告
 HC_TERMINAL_ID=t5 kanban done "$nid" --force >/dev/null; sed -i "/^t7 $nid\$/d" "$tmp/hc/live"
 ok '報告の課題は、自分の commit があっても PR 無しで返れば gate を回さず fix も merge の記録も無く通知 report で届く。担当が書いた report は fix、pr があれば gate を回す'
 
-# 6. andon issue finish（オーナーがマージしたあと Chief of Staff が打つ）はレビュアーの子課題と detached worktree も片付ける
-revs=$(kanban list --all --json | jq -r --arg p "$id" '[.[] | select(.parent == $p and .status != "done")] | length')
-[ "$revs" -ge 2 ] && ls -d "$ANDON_WORKSPACE/.worktrees/app/demo-$id-r"* >/dev/null || die 'レビュアーの子課題・detached worktree が無い（前提）'
-HC_TERMINAL_ID=t5 "$andon" issue finish "$id" >/dev/null
-kanban list --all --json | jq -e --arg p "$id" 'all(.[] | select(.id == $p or .parent == $p); .status == "done")' >/dev/null || die '子課題が done でない'
-! ls -d "$ANDON_WORKSPACE/.worktrees/app/demo-$id"* >/dev/null 2>&1 || die 'worktree が残った'
-git -C "$app" show-ref --verify --quiet "refs/heads/demo/$id" || die 'マージしていない branch を消した'
-ok 'andon issue finish はレビュアーの子課題と detached worktree も片付け、origin に入っていない branch は残す'
-dispatcher
-grep -q "$id の PR はマージされていないので影響を見ない" "$tmp/dispatcher.log" || die 'Chief of Staff が打った finish（done）を拾って andon issue impact を打っていない'
-ok 'Chief of Staff が打った finish（done）も拾い、PR が MERGED でなければ影響を知らせない'
-
-# 6b. kanban の worktree が repo の本体の checkout（git worktree list の先頭）を指していたら、finish は何も消さずに止まる
-id=$(HC_TERMINAL_ID=t5 kanban add '本体を指す' --profile claude --repo github.com/example/app)
-HC_TERMINAL_ID=t5 kanban set "$id" "worktree=$app" branch=main >/dev/null
-if out=$(HC_TERMINAL_ID=t5 "$andon" issue finish "$id" 2>&1); then die "本体の checkout を指す課題を finish が片付けた: $out"; fi
-grep -q 'repo の本体の checkout' <<<"$out" || die "止まった理由が本体の checkout でない: $out"
-[ -d "$app/.git" ] && [ "$(git -C "$app" worktree list --porcelain | sed -n 1p)" = "worktree $app" ] || die '本体の checkout が消えた'
-kanban show "$id" --json | jq -e '.issue.status != "done"' >/dev/null || die '止まったのに done にした'
-ok 'andon issue finish は kanban の worktree が repo の本体の checkout なら、消さずに止まる'
-
-park "$id"
-# 7. 最初のメッセージが届かなければ（送れなかった・送ったが動き出さなかった）、端末にラベル first_message.sent=false を付けて
-#    起動したことにし、次の見回りで1回だけ送り直す（担当と同じ。dispatcher.md §5）。課題も端末も二つにしない
-for first in '{"sent":false,"reason":"t9 is still starting: its output has not settled"}' '{"sent":true,"started":false,"turn":1}'; do
-  id=$(newtask "最初の文が届かない $(jq -r .sent <<<"$first")" auto)
-  work "$id" docs/a.md
-  as_worker "$id" report --pr https://github.com/example/app/pull/7
-  as_worker "$id" review-request
-  runs=$(grep -c '^run' "$tmp/hc/log")
-  echo "$first" > "$tmp/hc/first"
-  dispatcher
-  rm "$tmp/hc/first"
-  key="$id@$head"
-  jq -e --arg k "$key" '.reviewers[$k] | .started == true and .reviewer_issue != null and .address != null' "$state" >/dev/null || die "ラベルを付けたのに起動したことにならない（$first）: $(jq -c --arg k "$key" '.reviewers[$k]' "$state")"
-  addr=$(jq -r --arg k "$key" '.reviewers[$k].address' "$state")
-  rev=$(jq -r --arg k "$key" '.reviewers[$k].reviewer_issue' "$state")
-  grep -qx "$addr first_message.sent=false" "$tmp/hc/labels" || die "届いていない端末にラベルを付けていない（$first）"
-  ! grep -q "^$addr	" "$tmp/hc/sent" 2>/dev/null || die "起動した回に送り直した（$first）"
-  # 次の見回り: レビュアーは idle のまま（入力欄が空）。同じ端末へレビュアーの最初のメッセージを1回だけ送り、ラベルを外す
-  printf '{"address":"%s","state":"live","status":{"state":"idle"},"status_ms":%s,"turn":1,"labels":{"first_message.sent":"false"}}\n' "$addr" "$(date +%s%3N)" > "$tmp/hc/term-$addr.json"
-  dispatcher
-  [ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] || die "二重に起動した（$first）"
-  [ "$(grep -c "^$addr	\[dispatcher\] 課題 \`demo/$rev\`。" "$tmp/hc/sent")" = 1 ] || die "同じ端末へレビュアーの最初のメッセージを送り直していない（$first）"
-  grep -q "^先に \`.*/skills/worker/SKILL.md\` を読む。" <<<"$(grep -A2 "^$addr	\[dispatcher\] 課題" "$tmp/hc/sent")" || die "送り直した文がレビュアーの最初のメッセージでない（$first）"
-  grep -qx "$addr first_message.sent=" "$tmp/hc/labels" || die "送り直したのにラベルを外していない（$first）"
-  # ラベルが外れたので、idle のままでももう送らない（外しそこねたときは控えの first が守る。first_test.go）
-  printf '{"address":"%s","state":"live","status":{"state":"idle"},"status_ms":%s,"turn":1,"labels":{}}\n' "$addr" "$(date +%s%3N)" > "$tmp/hc/term-$addr.json"
-  dispatcher
-  [ "$(grep -c "^$addr	" "$tmp/hc/sent")" = 1 ] || die "二度送った（$first）"
-  rm "$tmp/hc/term-$addr.json"
-  [ "$(kanban list --all --json | jq --arg p "$id" '[.[] | select(.parent == $p)] | length')" = 1 ] || die "レビュアーの課題を二つ足した（$first）"
-done
-rm "$tmp/hc/labels" # 後ろの見出し（12）は labels の行を先頭から数える
-ok '最初のメッセージが届かなければ（sent=false・sent=true でも動き出さない）ラベルを付け、次の見回りで idle のレビュアーへ1回だけ送り直す（課題も端末も二つにしない）'
-
-# 8. fetch の一時の失敗は次の見回りでやり直す
-id=$(newtask 'fetch が一度落ちる' auto)
-work "$id" docs/a.md
-as_worker "$id" report --pr https://github.com/example/app/pull/7
-as_worker "$id" review-request
-runs=$(grep -c '^run' "$tmp/hc/log")
-insteadof() { git config --global --remove-section "url.file://$2" 2>/dev/null || true; git config --global url."file://$1".insteadOf https://github.com/example/app; }
-insteadof "$tmp/nowhere" "$tmp/origin"
-dispatcher
-insteadof "$tmp/origin" "$tmp/nowhere"
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$runs" ] && jq -e --arg k "$id@$head" '.reviewers[$k].failed | contains("fetch")' "$state" >/dev/null || die 'fetch に失敗したのに起動した・控えに失敗が無い'
-dispatcher
-[ "$(grep -c '^run' "$tmp/hc/log")" = "$((runs + 1))" ] && jq -e --arg k "$id@$head" '.reviewers[$k].started == true' "$state" >/dev/null || die 'fetch が戻ったのに起動しない'
-! grep '^run ' "$tmp/hc/log" | tail -n 1 | grep -q 'herdr\.' || die "担当の端末のラベルが読めないのに herdr.space・herdr.tab を付けた: $(grep ^run "$tmp/hc/log" | tail -n 1)"
-ok 'fetch の一時の失敗は控えで成功と分け、次の見回りで起動する（担当の端末のラベルが読めなければ herdr.space・herdr.tab を付けない）'
-
-# 節 9・9b・9c は Go のテスト（internal/issue/gatemerge_test.go）へ移した。gate_through は後の節が使う
+# 節 6・6b（andon issue finish）・7（レビュアーの最初のメッセージの送り直し）・8（fetch の一時の失敗）と、節 9・9b・9c は Go のテスト
+# （internal/issue/reviewloop_test.go・gatemerge_test.go）へ移した。gate_through は後の節が使う
 gate_through() { # gate_through <id>: レビュアーが指摘なしで返し、担当が ready まで
     local rev; rev=$(kanban list --all --json | jq -r --arg p "$1" '[.[] | select(.parent == $p)] | last | .id')
     review_by "$rev" '[]'
     as_worker "$1" submit
 }
-# 8 の課題は、オーナーのマージを待つ review に置いて終える（doing のまま残すと後の節の数がずれる）
-HC_TERMINAL_ID=t5 kanban set "$id" merge=person >/dev/null
-gate_through "$id"
-dispatcher
-kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die "8 の課題の後始末: review に置けていない: $(kanban show "$id" --json | jq -c .issue)"
+rm -f "$tmp/hc/labels" # 後ろの見出し（12）は labels の行を先頭から数える
+# 9f の前提が使う課題: merge: person で gate が approve を決め、オーナーのマージを待つ review にいる（merge の記録に見張りの時刻を持つ）
+id=$(newtask 'オーナーのマージを待つ' person)
+to_gate "$id" docs/a.md
+kanban show "$id" --json | jq -e '.issue.status == "review"' >/dev/null || die "9f の前提の課題が review にいない: $(kanban show "$id" --json | jq -c .issue)"
 park "$id"
 
 # 9d. gate が gh の上限（rate limit）で落ちたら、問いにせず merge の記録に決めたことも書かず、gh api rate_limit の reset まで gate を回さない

@@ -16,7 +16,7 @@
 | 6 | schema の照合を既製の Go の検査器 1 つにし、書く前に照らす | `internal/contract/schema.go`・[contract.md](../contract.md) の冒頭の約束 6 | 生きている |
 | 7 | `log.jsonl` の行と `kanban ready --json` の schema を足す | `schema/ledger/log.v3.schema.json`・`schema/ledger/ready.v3.schema.json` | 生きている |
 | 8 | repo に固有の lint は、フックの 1 行目と全部の workflow の 2 つ | `tests/package/04-gate-settings.sh`・`tests/image.sh` | 生きている |
-| 9 | 型は 3 つ直し、その節を Go へ移す課題の中で直す。フックの節は Go へ移さない | `internal/dispatcher/state.go`・`internal/gate/ruleset.go`・`internal/issue/gatemerge_test.go` | まだ実装していない。失敗を数えて諦める控え（`Tries`）と gate の落ち方（`GHError`・`RateLimited`）は型にし、gate とマージの節は Go のテストへ移した。予約キーの照合を通った値の型が残る |
+| 9 | 型は 3 つ直し、その節を Go へ移す課題の中で直す。フックの節は Go へ移さない | `internal/dispatcher/state.go`・`internal/dispatcher/loop.go`・`internal/gate/ruleset.go`・`internal/issue/gatemerge_test.go`・`internal/issue/reviewloop_test.go` | 生きている。失敗を数えて諦める控え（`Tries`）・gate の落ち方（`GHError`・`RateLimited`）・予約キーの照合を通った値（`ReviewKeys`）を型にし、gate とマージの節と、レビュアーの起動・留守・finish・lock の節を Go のテストへ移した |
 | 10 | gate とオーナーのマージの状態の定義を照らすかは、モデルの結果を見てから | この ADR | 生きている |
 | 11 | `andon issue report` は、課題の repo と違う repo の PR を断る | `internal/issue/issue.go` | 生きている |
 | 12 | 節を Go へ移す手順を改め、消すだけの課題は作らない | この ADR | 生きている |
@@ -82,7 +82,7 @@
    - **失敗を数えて諦める控え**: 影響の集め・オーナーの手直しの集め・結果の記録が、失敗の回数を `map[string]int` で 3 か所に別々に持つ（`internal/dispatcher/state.go`）。1 つの型にする。dispatcher の検査の 1c・1d-4 と 1e の打ち直しの部分が、1 つの型のテストで済む。
    - **予約キーの照合を通った値**: 照合の結果を真偽の値で持ち回っていて、照合を忘れても値が読める（`internal/dispatcher/loop.go`・`state.go`）。照合を通った値だけを読める型にする。dispatcher の 0d と `tests/andon-gate.sh` の 8。
    - **gate の落ち方**: gh の上限で落ちたかどうかを、終了コード 3 とエラーの文の「rate limit」という文字列で見分けている（`internal/issue/merge.go`）。落ち方を型か終了コードで分ける。dispatcher の 9e。
-   移す節と移さない節: gate とマージの節（2・3・3b・4・4a・4b・4d-2・4h・9・9b・9c・9e・10）は、gate の落ち方の型と同じ変更で `internal/issue/gatemerge_test.go` へ移した。フックの節（11・12・12a・12b・12c・13a・13c・14）は移さない。`package/hooks/` のシェルを Claude Code と同じに打つ確かめで、Go へ移すとフックのシェルを通らなくなる。
+   移す節と移さない節: gate とマージの節（2・3・3b・4・4a・4b・4d-2・4h・9・9b・9c・9e・10）は、gate の落ち方の型と同じ変更で `internal/issue/gatemerge_test.go` へ移した。レビュアーの起動・留守・finish・lock の節（0・0d・1・1b・5・5b・5c・6・6b・7・8・lock）は、予約キーの照合を通った値の型（`ReviewKeys`）と同じ変更で `internal/issue/reviewloop_test.go` へ移した。lock の節は、焼いた andon のバイナリで `andon dispatcher run --once` を打って見る。フックの節（11・12・12a・12b・12c・13a・13c・14）は移さない。`package/hooks/` のシェルを Claude Code と同じに打つ確かめで、Go へ移すとフックのシェルを通らなくなる。
    直さない型: 端末のアドレスと `<machine>/<address>` の区別、`hc get` の答えの 3 通り。前提 4 の物差しに当たらない（整うだけ）。その節（21・22）は Go のテストへ移す。捨てた案: 「先に別の課題で直す」（シェルの節が残ったまま型を変えるので、同じ所を 2 度触る）。「型は直さない」（照合の忘れや文字列の見分けがテストでしか止まらない）。
 
 10. **gate とマージ・オーナーのマージの見張りの状態の定義をモデルと照らすかは、モデルを広げた結果を見てから決める**（オーナー 2026-11-20）。先に決めたこと 3 のモデルの広げ方だけを入れ、状態の数と検査の秒数を見る。理由: 状態の定義は 10 本あり、モデルと照らし、command が定義に無い移り方を断るのは `process/states/issue.yaml` の 1 本だけ。`gate.yaml` の状態は、マージの記録の 4 つの欄（Decision・Merged・Wait・Approved）の組み合わせで表されていて、モデルの変数と 1 対 1 でない。照らすには道具と対応表を広げる仕事が要る。捨てた案: 「2 本をモデルと 2 方向で照らす」。「実行時にも照らし、`andon issue merge` と `settle` が定義に無い移り方を断る」（マージの道のコードに広く触れる）。
