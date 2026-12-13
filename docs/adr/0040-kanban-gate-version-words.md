@@ -7,22 +7,22 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 「台帳」「ゲート」「版」の 3 語を、Andon の文から外す | `tests/words.sh`・`package/skills/glossary/SKILL.md` | 生きている |
-| 2 | 「台帳」は、識別子のまま kanban と書く | `package/skills/glossary/SKILL.md`・`docs/design.md` §3.5 | 生きている |
-| 3 | 「ゲート」は、識別子のまま gate と書く | `package/skills/glossary/SKILL.md` | 生きている |
-| 4 | 「版」は「バージョン」と書き、製品や文書の種類を言う形は残す | `package/writing.md` | 生きている |
-| 5 | 用語集の 2 つの項は、名前を kanban と gate に替えて残す | `package/skills/glossary/SKILL.md`・`package/writing.md` | 生きている |
-| 6 | 替える範囲は repo の全部で、過去の記録も語だけ替える | `docs/decisions/2026-11-20-three-word-replacement-reaches-frozen-records.md`・`docs/adr/0026-pr-rules-for-outside-readers.md` | 生きている |
-| 7 | 機械が照合する日本語（3 か所）は新しい語で書き、読む側は古い語も受ける | `internal/gate/comment.go`・`internal/gate/gate.go`・`internal/issue/settle.go` | 生きている |
-| 8 | gate が PR に書く外向けのコメントでは `andon gate` と書く | `internal/gate/comment.go` | 生きている |
-| 9 | レビューの観点の語も替え、skill と許可の一覧と検査を同じ PR で直す | `package/skills/worker/SKILL.md`・`.yomiyasu-words/allow.txt`・`tests/package/23-yomiyasu-words.sh` | 生きている |
-| 10 | 3 語が戻らないことを、語の検査で守る | `tests/words.sh` | 生きている |
-| 11 | セルの側は指針・wiki のページ・ルーチンの文だけ直し、過去の依頼書と報告は直さない | `CHANGELOG.md` | 生きている（2026-11-24。repo の側は `CHANGELOG.md` の「上げるときにすること」の 1 行が入った。Andon を作るセルの側も、指針と wiki のページの語を直し、ルーチンの定義に 3 語が無いことを確かめた） |
-| 12 | 場所ごとに分け、役の名前の置き換えの同じ場所の課題が済んでから流す | この ADR | 役目を終えた（2026-11-21。場所ごとの置き換えの PR が全部マージされた） |
-| 13 | 効いたかを、yomiyasu の記録で確かめる | この ADR | 役目を終えた（2026-11-29。観察の結果は当たった） |
-| 14 | 受け入れ条件 7 の指摘は、用語集の「避ける」の 2 行を除いて数える | この ADR | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 「台帳」「ゲート」「版」の 3 語を、Andon の文から外す | `tests/words.sh`・`package/skills/glossary/SKILL.md` | 検査 | 生きている |
+| 2 | 「台帳」は、識別子のまま kanban と書く | `package/skills/glossary/SKILL.md`・`docs/design.md` §3.5 | 検査 | 生きている |
+| 3 | 「ゲート」は、識別子のまま gate と書く | `package/skills/glossary/SKILL.md` | 検査 | 生きている |
+| 4 | 「版」は「バージョン」と書き、製品や文書の種類を言う形は残す | `package/writing.md` | 検査 | 生きている |
+| 5 | 用語集の 2 つの項は、名前を kanban と gate に替えて残す | `package/skills/glossary/SKILL.md`・`package/writing.md` | 検査 | 生きている |
+| 6 | 替える範囲は repo の全部で、過去の記録も語だけ替える | `docs/decisions/2026-11-20-three-word-replacement-reaches-frozen-records.md`・`docs/adr/0026-pr-rules-for-outside-readers.md` | 検査 | 生きている |
+| 7 | 機械が照合する日本語（3 か所）は新しい語で書き、読む側は古い語も受ける | `internal/gate/comment.go`・`internal/gate/reasons.go`・`internal/gate/gate.go`・`internal/issue/settle.go` | 検査 | 生きている |
+| 8 | gate が PR に書く外向けのコメントでは `andon gate` と書く | `internal/gate/comment.go`・`internal/gate/reasons.go` | 検査 | 生きている |
+| 9 | レビューの観点の語も替え、skill と許可の一覧と検査を同じ PR で直す | `package/skills/worker/SKILL.md`・`.yomiyasu-words/allow.txt`・`tests/package/23-yomiyasu-words.sh` | 検査 | 生きている |
+| 10 | 3 語が戻らないことを、語の検査で守る | `tests/words.sh` | 検査 | 生きている |
+| 11 | セルの側は指針・wiki のページ・ルーチンの文だけ直し、過去の依頼書と報告は直さない | `CHANGELOG.md` | 文 | 生きている（2026-11-24。repo の側は `CHANGELOG.md` の「上げるときにすること」の 1 行が入った。Andon を作るセルの側も、指針と wiki のページの語を直し、ルーチンの定義に 3 語が無いことを確かめた） |
+| 12 | 場所ごとに分け、役の名前の置き換えの同じ場所の課題が済んでから流す | この ADR | — | 役目を終えた（2026-11-21。場所ごとの置き換えの PR が全部マージされた） |
+| 13 | 効いたかを、yomiyasu の記録で確かめる | この ADR | — | 役目を終えた（2026-11-29。観察の結果は当たった） |
+| 14 | 受け入れ条件 7 の指摘は、用語集の「避ける」の 2 行を除いて数える | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

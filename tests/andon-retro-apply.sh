@@ -181,7 +181,7 @@ grep -qxF -- "  中身の置き場（本文は写さない）: $k/issues/S-0012/
 grep -q '担当の報告の本文' "$k/issues/S-0012/report.md" || die "検査の前提: 報告の本文がファイルにある"
 grep -q 'またタイトルに番号が入っている' "$CLAUDE_CONFIG_DIR/projects/-sample-site/c0c0c0c0-0000-4000-8000-000000000001.jsonl" || die "検査の前提: オーナーの文がログにある"
 [ "$(kanban list --all --json | jq '[.[] | select(.parent == "S-0020")] | length')" = 5 ] || die "足した課題が5件でない: $(issues)"
-# 足した順（課題の番号の順）が一覧の順と同じ
+# 足した順（課題の番号の順）が一覧の順と同じ（ADR-0039 決めたこと 3）
 order=$(jq -r '[.issues[].issue] | join(" ")' "$rec")
 [ "$order" = "$(jq -r '[.issues[].issue] | sort | join(" ")' "$rec")" ] || die "足した順が一覧の順でない: $order"
 [ "$(kanban list --all --json | jq -r '[.[] | select(.parent == "S-0020") | .title] | join("|")')" = \

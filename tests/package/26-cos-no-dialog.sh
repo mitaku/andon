@@ -2,6 +2,7 @@
 #  26. Chief of Staff はダイアログで問わない（ADR-0042 受け入れ条件 7・8）: 起動行がダイアログの道具を外し、Chief Engineer の起動行は外さない。
 #      ask-one-by-one・chief-of-staff の skill と手引きに「AskUserQuestion を既定」と読める文が無く、Chief of Staff は本文、Chief Engineer はダイアログと書き分ける。
 # === 26. Chief of Staff はダイアログで問わない（ADR-0042） ===
+# Chief of Staff の起動行はダイアログの道具を外し（ADR-0042 決めたこと 4）、Chief Engineer の起動行は外さない（ADR-0042 決めたこと 7）
 nodialog=' --disallowedTools AskUserQuestion '
 has_nodialog() { case " $1 " in *"$nodialog"*) return 0 ;; *) return 1 ;; esac; }
 has_nodialog "$(fm package/templates/chief-of-staff.md command)" \
@@ -25,6 +26,7 @@ left=$(grep -nE "$dialog_default" package/skills/ask-one-by-one/SKILL.md package
 printf '%s\n' '1. 選択肢で答えられる問いは **AskUserQuestion を既定**にする。' | grep -qE "$dialog_default" \
   && printf '%s\n' '既定はダイアログで聞く。' | grep -qE "$dialog_default" \
   && pass "ADR-0042 A8: 古い文は否定の検査に当たる（検査が見ている）" || fail "ADR-0042 A8: 否定の検査が何も見ていない"
+# 問いは本文に書いてターンを終え（ADR-0042 決めたこと 3）、聞く前に kanban に置き（ADR-0042 決めたこと 5）、答えはどの問いからでも受ける（ADR-0042 決めたこと 6）
 aobo2=$(sed -n '/^## 2\. /,/^## 3\. /p' package/skills/ask-one-by-one/SKILL.md)
 grep -qF '**Chief of Staff は、どの問いも返事の本文に書き、答えを待たずにターンを終える**' <<<"$aobo2" \
   && grep -qF '**Chief Engineer は、選択肢で答えられる問いをダイアログで出す**' <<<"$aobo2" \

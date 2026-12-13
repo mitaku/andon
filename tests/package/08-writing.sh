@@ -31,7 +31,7 @@ for f in package/skills/worker/SKILL.md package/skills/chief-of-staff/SKILL.md p
 done
 [ -z "$left" ] && pass "CoS・worker・ask-one-by-one の skill は番号（タイトル）の決まりを自分で言わず writing.md を指す" || fail "skill が番号の決まりを自分で言うか、writing.md を指していない:$left"
 ! grep -q '（推奨案:' package/skills/worker/SKILL.md && pass "worker skill の報告の書式に「（推奨案:」が無い" || fail "worker skill の報告の書式に「（推奨案:」が残る"
-# writing.md（受け入れ条件 7）: 読み手をオーナーに返す文に絞り、箇条書きは11行、但し書き・語の決まり3つ・用語集のパス
+# writing.md（受け入れ条件 7。書き方の行を外さない: ADR-0038 決めたこと 23）: 読み手をオーナーに返す文に絞り、箇条書きは11行、但し書き・語の決まり3つ・用語集のパス
 wr=package/writing.md
 how=$(sed -n '1,/^## /p' "$wr")
 n=$(grep -c '^- ' <<<"$how")
@@ -56,7 +56,7 @@ left=$(sed '/^## 仮設の語/,$d' "$g" | grep -nE '席|端末の土台|持ち�
 [ -z "$left" ] && pass "用語集に作った語（避ける語）が正式な語として出ない" || fail "用語集に作った語が残る: $left"
 grep -q '^\*\*検査\*\*（checks）:' "$g" && grep -q '条件表' "$g" \
   && pass "用語集の残す語（検査・条件表）は残る" || fail "用語集から残す語が消えた"
-# ADR-0040 A1: 用語集の 2 つの項は kanban と gate で、「台帳」「ゲート」の項は無い。writing.md の語の決まりの例に「バージョン」があり「台帳」が無い
+# ADR-0040 A1（ADR-0040 決めたこと 2・3・5）: 用語集の 2 つの項は kanban と gate で、「台帳」「ゲート」の項は無い。writing.md の語の決まりの例に「バージョン」があり「台帳」が無い
 # 用語集から「台帳」と「ゲート」を外す（ADR-0013 決めたこと 24）
 # old_terms <用語集> <writing.md>: 食い違いを1行で出す（空なら合っている）
 old_terms() {

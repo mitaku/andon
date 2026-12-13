@@ -300,7 +300,7 @@ grep -q "^== $tmp/s.sh（FAIL exit 4" <<<"$out" || die "s.sh の exit 4 が伝�
 grep -qx 's1' <<<"$out" && die "流した出力が見出しの下に重ねて出た"
 grep -qx 'a1' <<<"$out" || die "流さない a.sh がまとまって出ていない"
 ok "run-tests: ANDON_TEST_STREAM は溜めずに印付きで流し、exit を伝える"
-# command の出力を読む検査（ANDON_TEST_EMIT_READER）: 同じ回の emitters に ANDON_EMIT_DIR を渡し、終わってから読み手を
+# command の出力を読む検査（ANDON_TEST_EMIT_READER。網を外さず重複だけを直す: ADR-0032 決めたこと 2）: 同じ回の emitters に ANDON_EMIT_DIR を渡し、終わってから読み手を
 # ANDON_EMITTED で起動する。読み手は emitters の1度目の実行が写したものと終了コード・出力を読める。渡していない emitter の結果は無い
 em="$tmp/em"; mkdir "$em"
 q=$(printf %q "$em")

@@ -70,20 +70,21 @@ echo "ok   words: ADR-0013 決めたこと 4 の「今」の語が repo に出�
 # 例外: このファイルと tests/words-selftest.sh（落ちる例）・
 #   古い語を読む所（internal/triage と tests/andon-triage.sh の「人に聞くこと」「（人の判断待ち）」、トリアージの課題の見分けを写す検証の dn-idle
 #   〈.claude/skills/verify-andon/scripts/journeys/dispatcher-news.sh と tests/verify-andon.sh〉の「（人の判断待ち）」、internal/retro と
-#   tests/andon-retro.sh の前のバージョンの答え「人がマージした」。ADR-0036 決めたこと 6）・
+#   tests/andon-retro.sh の前のバージョンの答え「人がマージした」。ADR-0036 決めたこと 6（言及））・
 #   古い文に当たることを確かめる行（tests/andon-gate.sh の役の語の検査・tests/package/06-skill-commands.sh の古い文）・
-#   docs/design.md の引用（§0 のビジョンの写し・freee の KPI「人の介在率」・pstack の「人を待たない」。ADR-0036 決めたこと 5）・
+#   docs/design.md の引用（§0 のビジョンの写し・freee の KPI「人の介在率」・pstack の「人を待たない」。ADR-0036 決めたこと 5（言及））・
 #   docs/contract.md が古い語も読むと書いた所（古い見出し `## 人に聞くこと`・古い末尾「（人の判断待ち）」・前のバージョンの答え
-#   「人がマージした（…）」。ADR-0036 決めたこと 6）・
-#   CHANGELOG.md の版の節（## v…。版を切ったときの記録。ADR-0036 決めたこと 4）のうち、置き換えの時点の ## v0.0.12 から下。
+#   「人がマージした（…）」。ADR-0036 決めたこと 6（言及））・
+#   CHANGELOG.md の版の節（## v…。版を切ったときの記録。ADR-0036 決めたこと 4（言及））のうち、置き換えの時点の ## v0.0.12 から下。
 #   それより新しいバージョンの節は見る。## v0.0.12 の行が無ければ全部を見る。
 #   ADR と決定の記録（docs/adr/・docs/decisions/・docs/decisions.md）では、バッククォートの中（当時の識別子）と、
-#   名指しした「」だけを外す（ADR-0036 決めたこと 4）。名指しするのは、オーナーの発言・外の文の写し（pstack・LLM wiki・
+#   名指しした「」だけを外す（ADR-0036 決めたこと 4（言及））。名指しするのは、オーナーの発言・外の文の写し（pstack・LLM wiki・
 #   ビジョン）・数えたデータの値（前のバージョンの答え「人がマージした」）・「手で書く」の意味の「人が書く YAML」。
 #   節の名前や当時の文の写しの「」（「人の入口」など）は名指しせず、当たる。ほかに外すのは、役でない 2 つの句
 #   （ADR-0005 の「人と人が共有する」・ADR-0011 の「トラッカー側の人が決める」）と、ADR-0036 とその決定のファイルの
 #   「」の中・語の表の「今」の列・「X→」の形（語そのものを挙げた所）。名指しした引用だけを外し、同じ行のほかの「人」は当たる。
 role='(?<![0-9０-９一二三四五六七八九十何個他本外数うくすつぬむるいたほ])(?:(?<![0-9] )|(?<=-[0-9]{2} )|(?<=[A-Za-z][0-9] ))(?<!外の)(?<!ほかの)(?<!他の)人(?!間|用|向|数|物|手|が読|と ?AI|の名前)(?:[がにへのはをともや]|（[0-9]|から|だけ| [0-9]{4}-|(?<=-[0-9]{2} 人)[）)])'
+# 見る範囲は repo の全部で、ADR と決定の記録も含む（ADR-0036 決めたこと 4）
 role_changelog=$(grep -n -m1 '^## v0\.0\.12\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
 role_paths=(package internal init cmd tests docs/design.md process docs/process model docs/contract.md docs/dispatcher.md
   docs/operate.md docs/image.md README.md README.ja.md AGENTS.md REVIEW.md SECURITY.md CHANGELOG.md docs/adr docs/decisions docs/decisions.md
@@ -140,7 +141,7 @@ if [ -n "$hits" ]; then
 fi
 echo "ok   words: 役を指す「人」が替えた範囲（${role_paths[*]}）に出ない"
 
-# 「台帳」「ゲート」「版」（ADR-0040 決めたこと 10、受け入れ条件 2。既存の ADR と決定の記録にも及ぶ: ADR-0026 決めたこと 15）。「台帳」と「ゲート」はどの形も、「版」は残す形
+# 「台帳」「ゲート」「版」（ADR-0040 決めたこと 1・10、受け入れ条件 2。既存の ADR と決定の記録にも及ぶ: ADR-0026 決めたこと 15）。「台帳」と「ゲート」はどの形も、「版」は残す形
 # （最新版・初版・英語版・更新版・出版・年に続く「2006 版」・製品の名前に続く形「Go 版」）のほかを禁じる。
 # 「」の中（引用と、語そのものを挙げた所）と用語集の「_避ける_」の行は外す。バッククォートの中は外さない。
 # 古い語を読むための行も外す（ADR-0040 決めたこと 7）: internal/issue/settle.go の読み替えの表（var oldWords）と、その検査の表の行

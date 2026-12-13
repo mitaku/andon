@@ -6,21 +6,21 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 範囲は、Reply で灯さないこと、灯りの元を kanban のオーナー待ちに広げること、状態を 1 か所に定めることの 3 つにする | この ADR | 生きている |
-| 2 | 灯りの状態は、消灯・琥珀・赤の 3 つにし、未読の返事は灯りに数えない | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 生きている |
-| 3 | 琥珀は、端末が止まってオーナーを待っているときと、マージの依頼か判断のオーナー待ちがあるときに灯す | `package/host/inbox/main.js` | 覆された → ADR-0062（オーナー待ちは、行の `call` が真のマージの依頼・判断・手作業で灯す。端末の止まりで灯すことは生きている） |
-| 4 | 手作業のオーナー待ちでは灯さない | `package/host/inbox/main.js` | 覆された → ADR-0062（印 `later` の無い手作業は灯す。`call` の無い前のセルの出力では、今も手作業で灯さない。その前に ADR-0057 が「受け入れること」の一部を覆した） |
-| 5 | 役の返事は Needs you に上げず、Projects の行に未読の印を付ける | `package/host/inbox/main.js` | 生きている |
-| 6 | 未読の印は、オーナーが見ていない返事の全部に付け、Chief of Staff の申告のラベルは読まない | `package/host/inbox/main.js` | 生きている |
-| 7 | オーナー待ちは、Needs you の上の 1 行にプロジェクトごとの件数で出し、1 件ずつは並べない | `package/host/inbox/main.js` | 生きている。数えるのは呼んでいるものだけにし、手作業の数（「1 to do」）を足した（ADR-0062 決めたこと 7） |
-| 8 | mod `inbox` が `andon waiting --json --project <slug>` をセルで呼び、数える式を持たない | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 生きている。読む欄に行の `call` を足した（ADR-0062 決めたこと 7） |
-| 9 | オーナー待ちを読めないプロジェクトでは、今までどおり Reply で灯す | `package/host/inbox/main.js` | 生きている |
-| 10 | 状態を決める場所は mod `inbox` の 1 か所にし、ほかの画面は共有の値を読む | `package/host/inbox/main.js`・`package/host/inbox/README.md`・`package/host/streamdeck/andon.lamp.sdPlugin/lamp.js`・`package/skills/glossary/SKILL.md` | 生きている。`inbox.lamp` に `version` と `at` を足した（ADR-0045 決めたこと 5）。`merge` と `decision` を呼んでいる数にし、`task` と `later` を足してバージョン 2 にした（ADR-0062 決めたこと 7） |
-| 11 | Chief Engineer は、本文の問いで答えを待ってターンを終える前に、その問いを kanban に置く | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` §1.8 | 生きている |
-| 12 | 灯りを後回しにする口は作らない | この ADR | 覆された → ADR-0062（Chief of Staff が書く印 `later` で、急がない判断と手作業を灯さずに置いておく。マージの依頼は置いておけない） |
-| 13 | mod `inbox` が `andon waiting` に渡すプロジェクトの名前の形は、kanban のプロジェクトの名前の形に揃える | `package/host/inbox/main.js` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 範囲は、Reply で灯さないこと、灯りの元を kanban のオーナー待ちに広げること、状態を 1 か所に定めることの 3 つにする | この ADR | 記録 | 生きている |
+| 2 | 灯りの状態は、消灯・琥珀・赤の 3 つにし、未読の返事は灯りに数えない | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 検査 | 生きている |
+| 3 | 琥珀は、端末が止まってオーナーを待っているときと、マージの依頼か判断のオーナー待ちがあるときに灯す | `package/host/inbox/main.js` | 検査 | 覆された → ADR-0062（オーナー待ちは、行の `call` が真のマージの依頼・判断・手作業で灯す。端末の止まりで灯すことは生きている） |
+| 4 | 手作業のオーナー待ちでは灯さない | `package/host/inbox/main.js` | — | 覆された → ADR-0062（印 `later` の無い手作業は灯す。`call` の無い前のセルの出力では、今も手作業で灯さない。その前に ADR-0057 が「受け入れること」の一部を覆した） |
+| 5 | 役の返事は Needs you に上げず、Projects の行に未読の印を付ける | `package/host/inbox/main.js` | 検査 | 生きている |
+| 6 | 未読の印は、オーナーが見ていない返事の全部に付け、Chief of Staff の申告のラベルは読まない | `package/host/inbox/main.js` | 検査 | 生きている |
+| 7 | オーナー待ちは、Needs you の上の 1 行にプロジェクトごとの件数で出し、1 件ずつは並べない | `package/host/inbox/main.js` | 検査 | 生きている。数えるのは呼んでいるものだけにし、手作業の数（「1 to do」）を足した（ADR-0062 決めたこと 7） |
+| 8 | mod `inbox` が `andon waiting --json --project <slug>` をセルで呼び、数える式を持たない | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 検査 | 生きている。読む欄に行の `call` を足した（ADR-0062 決めたこと 7） |
+| 9 | オーナー待ちを読めないプロジェクトでは、今までどおり Reply で灯す | `package/host/inbox/main.js` | 検査 | 生きている |
+| 10 | 状態を決める場所は mod `inbox` の 1 か所にし、ほかの画面は共有の値を読む | `package/host/inbox/main.js`・`package/host/inbox/README.md`・`package/host/streamdeck/andon.lamp.sdPlugin/lamp.js`・`package/skills/glossary/SKILL.md` | 検査 | 生きている。`inbox.lamp` に `version` と `at` を足した（ADR-0045 決めたこと 5）。`merge` と `decision` を呼んでいる数にし、`task` と `later` を足してバージョン 2 にした（ADR-0062 決めたこと 7） |
+| 11 | Chief Engineer は、本文の問いで答えを待ってターンを終える前に、その問いを kanban に置く | `package/skills/chief-engineer/SKILL.md`・`docs/design.md` §1.8 | 検査 | 生きている |
+| 12 | 灯りを後回しにする口は作らない | この ADR | — | 覆された → ADR-0062（Chief of Staff が書く印 `later` で、急がない判断と手作業を灯さずに置いておく。マージの依頼は置いておけない） |
+| 13 | mod `inbox` が `andon waiting` に渡すプロジェクトの名前の形は、kanban のプロジェクトの名前の形に揃える | `package/host/inbox/main.js` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

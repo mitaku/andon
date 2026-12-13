@@ -455,7 +455,7 @@ func TestDotenv(t *testing.T) {
 	}
 }
 
-// ADR-0041 受け入れ条件 9: --issues（名指し）は、kanban に無い id・done の id・merge のほかの範囲・narrow を断る。
+// ADR-0041 受け入れ条件 9（ADR-0041 決めたこと 6）: --issues（名指し）は、kanban に無い id・done の id・merge のほかの範囲・narrow を断る。
 func TestAddNamedRejects(t *testing.T) {
 	status := func(id string) (string, error) {
 		switch id {
@@ -498,7 +498,7 @@ func TestAddNamedRejects(t *testing.T) {
 }
 
 // ADR-0041 受け入れ条件 9: issues のある grant は実効の値（プロジェクト全体）に重ならず、名指しした課題の値（MergeFor）にだけ効く。
-// one_way の申告があれば名指しを読まない（決めたこと 7）。取り消し・期限切れの名指しは効かない。
+// one_way の申告があれば名指しを読まない（ADR-0041 決めたこと 7）。取り消し・期限切れの名指しは効かない。
 func TestNamedGrantIsNotEffective(t *testing.T) {
 	const j = `{"version":1,"project":"andon","preset":"andon","grants":[
 	  {"id":"d1","scope":"merge","value":"C","by":"owner","at":"2026-11-21","evidence":"x","issues":["A-0001","A-0003"]},

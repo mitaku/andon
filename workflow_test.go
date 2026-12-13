@@ -277,7 +277,7 @@ func TestWorkflowAptMirrorOnlyInTestsJob(t *testing.T) {
 	}
 }
 
-// golangci-lint（ADR-0034 決めたこと 4・5）は .github/workflows/go.yml の job go の1か所で回す。バージョンは mise.toml の golangci-lint の
+// golangci-lint（ADR-0034 決めたこと 2・4・5（言及））は .github/workflows/go.yml の job go の1か所で回す。バージョンは mise.toml の golangci-lint の
 // 1か所にだけ書き、action の version には mise.toml を読む step の出力を渡す。workflow にバージョンを書くと mise.toml とずれるので書かない。
 func TestWorkflowGolangciLintVersionFromMise(t *testing.T) {
 	mise, err := os.ReadFile("mise.toml")

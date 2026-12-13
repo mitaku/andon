@@ -699,7 +699,7 @@ rm "$tmp/gh/prcfail"
 ok 'gh が落ちたら書かずに次の見回りで1回だけ打ち直し、それも落ちたら書かずに Chief of Staff に通知 corrections を積む'
 
 # gate とマージの節（2・3・3b・4・4a・4b・4d-2・4h・9・9b・9c・9e・10）は、本物の kanban・git・gate と偽の gh・hc で andon issue merge・
-# settle を打つ Go のテスト（internal/issue/gatemerge_test.go。土台は gateflow_test.go）へ移した（ADR-0034 決めたこと 9・12）。
+# settle を打つ Go のテスト（internal/issue/gatemerge_test.go。土台は gateflow_test.go）へ移した（ADR-0034 決めたこと 9・12（言及））。
 # ここに残すのは、後の節が使う道具と課題の準備だけ。
 mrun() { freeze; HC_TERMINAL_ID=dispatcher "$andon" issue merge "$1"; }
 lost_merge_record() { # lost_merge_record <id>: merge の記録を消してその課題に andon issue merge を打ち、ほかの課題の記録は戻す（あとの場面の数に入れない）

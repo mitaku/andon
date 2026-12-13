@@ -19,7 +19,7 @@ import (
 )
 
 // reviewloop は、レビュアーの起動・留守・finish・lock の場面（tests/andon-dispatcher.sh から移した節 0・0d・1・1b・5・5b・5c・
-// 6・6b・7・8・lock。ADR-0034 決めたこと 12）を Go で回す土台。gateflow（本物の kanban・git・gate と偽の gh・hc）の上で、
+// 6・6b・7・8・lock。ADR-0034 決めたこと 12（言及））を Go で回す土台。gateflow（本物の kanban・git・gate と偽の gh・hc）の上で、
 // dispatcher の 1 巡を、焼いた andon の `andon dispatcher run --once` で打つ。見回りは自分（andon）を子に起動するので
 // （andon issue merge・settle・impact）、go test のバイナリでなく andon のバイナリで打つ（dispatcher.Main の守り）。
 type reviewloop struct {
