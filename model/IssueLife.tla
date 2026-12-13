@@ -304,7 +304,7 @@ Regate ==
 \* 照合が古いレビューを読んでいる（stale）ときは、stale だけが理由のこともあり、直すことがあるとは限らない。
 \* PR が閉じていれば fix（internal/gate/decide.go Decide の「PR が open でない」）。回し直しは Regate
 \* PR の無い review（pr = "none"）はモデルに無い（WorkerReady が PR を求める）。コードでは、PR を出さない repo の課題（報告の課題〈deliverable: report〉か、
-\* 報告の commit が既定の branch に入っている課題）に gate を回さず fix も送らない（internal/issue/merge.go mergeOne。ADR-0066 決めたこと 7）。PR の無い課題はモデルの外（ADR-0025 やらないこと 5）
+\* 報告の commit が既定の branch に入っている課題）に gate を回さず fix も送らない（internal/issue/merge.go mergeOne。ADR-0066 決めたこと 7（言及））。PR の無い課題はモデルの外（ADR-0025 やらないこと 5）
 GateSaysFix ==
     /\ UNCHANGED <<works, behind, resv, resvMerged>> /\ updated' = FALSE /\ lost' = FALSE
     /\ UNCHANGED stackVars

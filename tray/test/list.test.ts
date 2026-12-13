@@ -1,4 +1,4 @@
-// 一覧の面の API（受け入れ条件 3・10）
+// 一覧の面の API（ADR-0064 受け入れ条件 3・10。ADR-0064 決めたこと 17・21）
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import list from "../src/list";

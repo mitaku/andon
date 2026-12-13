@@ -546,7 +546,7 @@ func trayProblems(wfs, tests map[string]string) []string {
 			if !trayRe.MatchString(l) {
 				continue
 			}
-			// tray を名指してよいのは、パスを振り分ける道具とその確かめと、番兵に控えを置く tests/isolation（ADR-0064 決めたこと 15）と、
+			// tray を名指してよいのは、パスを振り分ける道具とその確かめと、番兵に控えを置く tests/isolation（ADR-0064 決めたこと 15（言及））と、
 			// bin/bootstrap tray-deploy の打つものを --dry-run で見る tests/andon-init.sh（決めたこと 27）だけ。そこでも走らせる行は書かない
 			switch f {
 			case "tests/ci.sh", "tests/lib/scope.sh", "tests/lib/image-scope.sh", "tests/isolation", "tests/andon-init.sh":

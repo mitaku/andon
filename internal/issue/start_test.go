@@ -311,7 +311,7 @@ func TestStartNotReviewer(t *testing.T) {
 				f.task["parent"] = c.parent
 			}
 			f.task["profile"] = c.profile
-			// Codex 系の担当の候補は claude-review だけ（ADR-0070 決めたこと 7）
+			// Codex 系の担当の候補は claude-review だけ（ADR-0070 決めたこと 7（言及））
 			f.set("t5", map[string]any{"reviewer": "claude-review"})
 			rc, out, errs := f.run()
 			if rc != 0 || !f.has("kanban start S-0007") {

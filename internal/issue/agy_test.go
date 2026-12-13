@@ -39,7 +39,7 @@ func newAgyResume(t *testing.T, line string) *startFixture {
 
 func agySettings(home string) string { return agy.SettingsPath(home) }
 
-// ADR-0070 受け入れ条件 20: andon issue resume（--fresh）が agy のレビュアーを起動するとき、hc run を打つ前に作業フォルダを
+// ADR-0070 受け入れ条件 20（ADR-0070 決めたこと 28）: andon issue resume（--fresh）が agy のレビュアーを起動するとき、hc run を打つ前に作業フォルダを
 // agy の信頼済みに足す。前からあるほかのキーとフォルダは残る。
 func TestResumeFreshAgyTrustsBeforeRun(t *testing.T) {
 	f := newAgyResume(t, agyLine)
@@ -64,7 +64,7 @@ func TestResumeFreshAgyTrustsBeforeRun(t *testing.T) {
 	}
 }
 
-// ADR-0070 受け入れ条件 10: andon issue resume（--fresh）も、合わない template の行では hc run を打たず、理由を出して止まり、
+// ADR-0070 受け入れ条件 10（ADR-0070 決めたこと 4・27）: andon issue resume（--fresh）も、合わない template の行では hc run を打たず、理由を出して止まり、
 // kanban を変えない。agy の設定も書かない。
 func TestResumeFreshAgyRefusesBadTemplate(t *testing.T) {
 	for name, line := range map[string]string{

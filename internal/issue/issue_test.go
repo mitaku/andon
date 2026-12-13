@@ -1807,7 +1807,7 @@ func TestWaitPRHead(t *testing.T) {
 	}
 }
 
-// ADR-0064 受け入れ条件 5: report と review-request は、kanban に書いたあと人が読む報告を tray に送る。名前は課題ごとに1つで、
+// ADR-0064 受け入れ条件 5（ADR-0064 決めたこと 12）: report と review-request は、kanban に書いたあと人が読む報告を tray に送る。名前は課題ごとに1つで、
 // 出し直すと新しいバージョン。タイトルは課題番号とタイトル。届かなくても報告は成り立ち、理由は stderr に出す。files/ には写さない。
 func TestReportSendsToTray(t *testing.T) {
 	f := newFixture(t)

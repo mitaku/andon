@@ -62,7 +62,7 @@ func TestPublishSendsToLocalTray(t *testing.T) {
 	}
 }
 
-// 決めたこと 9: slug を省くと名前に時刻を足し、同じファイル名でも別の報告になる。タイトルの決め方。
+// ADR-0064 決めたこと 9: slug を省くと名前に時刻を足し、同じファイル名でも別の報告になる。タイトルの決め方。
 func TestPublishNamesAndTitles(t *testing.T) {
 	f := traytest.New(t)
 	traytest.Local(t, f)

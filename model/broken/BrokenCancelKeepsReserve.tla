@@ -29,7 +29,7 @@ BrokenNext ==
     \/ OtherPRMerges \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ OwnerRevertsRuleset
     \/ ReserveMergesDecided \/ ReserveMergesEarly \/ Done
 
-\* 予約と遅れの動きを持ち、前の課題を持たない写し（ReserveSpec と同じ初めの状態。ADR-0068 決めたこと 18）
+\* 予約と遅れの動きを持ち、前の課題を持たない写し（ReserveSpec と同じ初めの状態。ADR-0068 決めたこと 18（言及））
 BrokenInit == ReserveInit
 
 BrokenSpec == BrokenInit /\ [][BrokenNext]_vars

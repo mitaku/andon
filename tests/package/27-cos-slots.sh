@@ -10,7 +10,7 @@ for want in '`andon waiting list --json`' '`slots.free` が 1 以上のときだ
 done
 [ -z "$miss" ] && pass "ADR-0042 A8: start.md の 1 が枠を andon waiting list で数え、上限なら止め、積めないマージ待ちの後ろの課題を先に起動しない" || fail "ADR-0042 A8: start.md の 1 に無い:$miss"
 
-# 積む起動（ADR-0067 決めたこと 17）: start.md の 1 は stackable を候補にし、同じ優先なら積まずに起動できる課題を先にし、前 PR 待ちを枠に数えない。
+# 積む起動（ADR-0067 決めたこと 2・17）: start.md の 1 は stackable を候補にし、同じ優先なら積まずに起動できる課題を先にし、前 PR 待ちを枠に数えない。
 # 「前の課題の branch の上で起動しない」の古い行は残らない
 miss=
 for want in '`andon waiting list --json` の `stackable` に出ている課題' '同じ優先なら、積まずに起動できる課題を先にする' '`slots.behind`'; do
@@ -24,7 +24,7 @@ grep -qE -- "$old_stack" <<<'   - `after` で前の課題を待つ課題は、�
   && grep -qE -- "$old_stack" <<<'   - 前の課題の branch の上では起動しない。' \
   && pass "ADR-0067 決めたこと 17: 古い行の検査が直す前の行に当たる（検査が見ている）" || fail "ADR-0067 決めたこと 17: 古い行の検査が直す前の行に当たらない"
 
-# オーナー待ちの数では起動を止めない（ADR-0065 受け入れ条件 4）: waiting_full と「オーナー待ちが N 件たまったので」の文が無い
+# オーナー待ちの数では起動を止めない（ADR-0065 決めたこと 7・受け入れ条件 4）: waiting_full と「オーナー待ちが N 件たまったので」の文が無い
 waits_stop='waiting_full|オーナー待ちが N 件たまったので'
 if grep -qE "$waits_stop" <<<"$start1"; then fail "ADR-0065 A4: start.md の 1 にオーナー待ちで起動を止める文が残る: $(grep -E "$waits_stop" <<<"$start1")"
 else pass "ADR-0065 A4: start.md の 1 にオーナー待ちで起動を止める文が無い"; fi

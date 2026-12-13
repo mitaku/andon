@@ -16,7 +16,7 @@ if [ "$img_go" != "$mise_go" ]; then
   exit 1
 fi
 
-# image は mise の既定の go の設定を持たない（ADR-0063 決めたこと 9）: 注釈でない行に、既定のバージョンの ARG と
+# image は mise の既定の go の設定を持たない（ADR-0063 決めたこと 2・9）: 注釈でない行に、既定のバージョンの ARG と
 # ~/.config/mise/config.toml を書く行が無い。当たる場合があることを、消した形の行と注釈の行で先に確かめる
 default_go_lines() { grep -vE '^[[:space:]]*#' | grep -E 'DEFAULT_GO_VERSION|\.config/mise/config\.toml' || true; }
 probe=$(printf '%s\n' '# 注釈の DEFAULT_GO_VERSION は当たらない' 'ARG DEFAULT_GO_VERSION=1.27.3' \
@@ -427,7 +427,7 @@ docker run --rm --network none --security-opt seccomp=unconfined andon:test bash
 # shims が aqua の bin/mise（argv[0] で道具を選ぶ proxy）を指すと go を aqua の道具として探して落ちるので、その形も落ちる。
 # network none なので go は取らず、バージョンを名乗るだけの go を mise link で mise.toml のバージョンに登録する。
 # mise.toml の無い所では、image に既定が無いので go が引けず、MISE_SYSTEM_CONFIG_FILE に mise.toml を渡すと同じ go が引ける
-# （役の端末と gate の検査が repo の外で道具を引く形。ADR-0063 決めたこと 9・10・受け入れ条件 12）
+# （役の端末と gate の検査が repo の外で道具を引く形。ADR-0063 決めたこと 3・9・10・受け入れ条件 12）
 docker run --rm --network none \
   --mount "type=bind,source=$PWD/mise.toml,target=/tmp/proj/mise.toml,readonly" \
   -e MISE_GO="$mise_go" andon:test bash -euc '
@@ -571,7 +571,7 @@ dc exec -T dev bash -euc '
   grep -qF " $HOME/.config/andon/digest " /proc/self/mountinfo ||
     { echo "FAIL image: ダイジェストのトークンの置き場が volume でない" >&2; exit 1; }
   echo "ok   image: ダイジェストのトークンの置き場が volume で、andon の持ち物（mode 700）"
-  # agy（ADR-0070 受け入れ条件 16）: 固定したバージョンが入り、サインインと記録の 2 つの置き場が volume で andon の持ち物。
+  # agy（ADR-0070 受け入れ条件 16。ADR-0070 決めたこと 10・25・26）: 固定したバージョンが入り、サインインと記録の 2 つの置き場が volume で andon の持ち物。
   # ~/.config/antigravity は agy が作るときと同じ 0700
   out=$(agy --version) || { echo "FAIL image: agy --version が落ちる（$out）" >&2; exit 1; }
   test "$out" = 1.5.21 || { echo "FAIL image: agy --version が 1.5.21 でない（$out）" >&2; exit 1; }
@@ -852,7 +852,7 @@ fi
 hostkey_fp() { dc exec -T dev bash -euc 'ssh-keyscan -t ed25519 127.0.0.1 2>/dev/null | ssh-keygen -lf - | cut -d" " -f2'; }
 fp1=$(hostkey_fp)
 vol_fp=$(dc exec -T dev ssh-keygen -lf /opt/andon-home/.ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)
-# 道具の volume（ADR-0063 決めたこと 5・受け入れ条件 13）: ~/.local/share/mise は volume で andon の持ち物。volume の中（installs/ の下）に
+# 道具の volume（ADR-0063 決めたこと 4・5・受け入れ条件 13）: ~/.local/share/mise は volume で andon の持ち物。volume の中（installs/ の下）に
 # 本体を置いた偽の go を、作り直しのあとも非対話のシェルから引ける。mise link（volume の外への symlink）は使わない。
 # mise.toml は作り直しで残るセルの repo（/workspace）の下に置く
 dc exec -T -e MISE_GO="$mise_go" dev bash -euc '

@@ -10,7 +10,7 @@ import (
 	"andon/internal/contract"
 )
 
-// ADR-0070 受け入れ条件 1: Brand は agy-review に agy を、codex-review に codex を、claude-review・sonnet・fable に claude を返す。
+// ADR-0070 受け入れ条件 1（ADR-0070 決めたこと 3）: Brand は agy-review に agy を、codex-review に codex を、claude-review・sonnet・fable に claude を返す。
 func TestBrand(t *testing.T) {
 	for profile, want := range map[string]string{
 		"agy-review": "agy", "codex-review": "codex", "claude-review": "claude", "sonnet": "claude", "fable": "claude",

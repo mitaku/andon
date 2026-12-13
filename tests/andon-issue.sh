@@ -280,7 +280,7 @@ jq -e --arg rev "$rev2" --arg c "$c2" '.settings == {review: "on", must_fix: "ma
 jq .settings "$tmp/show" > "$tmp/settings.json"; emit "$tmp/settings.json" issue-keys.json
 ok 'show: 予約キー（既定で埋める）・report.json・レビューの照合'
 
-# ready の正。pr のある報告の課題は PR の課題と同じ確かめを通る（ADR-0066 受け入れ条件 6）
+# ready の正。pr のある報告の課題は PR の課題と同じ確かめを通る（ADR-0066 決めたこと 3・受け入れ条件 6）
 as t5 kanban set "$id" deliverable=report >/dev/null
 "$andon" issue submit "$id" >/dev/null
 [ "$(kanban show "$id" --json | jq -r .issue.status)" = review ] || die 'pr のある報告の課題を ready が review にしない'
@@ -2115,7 +2115,7 @@ git -C "$rg" rebase --abort
 gh_restore
 ok 'restack: rebase のあとの push を 1 回失敗させてから打ち直すと、rebase をやり直さずに続きから済む（main に同じ行を 2 回変えた commit の並びがあっても）'
 
-# 積んで起動する（ADR-0067 決めたこと 4・5・受け入れ条件 1・2）: 前の課題が review にいて、その PR の今の head に今の review の回の
+# 積んで起動する（ADR-0067 決めたこと 1・4・5・受け入れ条件 1・2）: 前の課題が review にいて、その PR の今の head に今の review の回の
 # gate の記録（approve）があるとき、after でそれを待つ queued の課題に andon issue start を打つと、前の課題の PR の head から branch を切り、
 # stacked_on・stacked_base を Chief of Staff の端末で書いて doing にする。条件を 1 つずつ欠くと、理由を 1 行出して断り、何も残さない。
 # 偽の gh は前の課題の PR を $tmp/st-view で返す。案件の repo は start の場面の bare な origin とその clone（$appdir）

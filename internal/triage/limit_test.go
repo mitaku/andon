@@ -159,7 +159,7 @@ func TestProjectMaxIssues(t *testing.T) {
 }
 
 // 項目が上限を超えたとき、collect は止まりながら全件の数と取り直す --limit を理由の行に出す。担当は当て推量で
-// --limit を増やして打ち直さず、その数で打てば次の1回で全件を取れる。
+// --limit を増やして打ち直さず、その数で打てば次の1回で全件を取れる。上限の既定 50 は ADR-0071 決めたこと 9。
 func TestCollectOverLimitNamesTheTotal(t *testing.T) {
 	dir := t.TempDir()
 	// hc を見つけない（端末一覧をセルの本物から読まない）。

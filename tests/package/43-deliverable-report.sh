@@ -1,5 +1,5 @@
 # tests/package/43-deliverable-report.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp・pb は入口と前の節が置く）。
-#  43. 成果が報告の課題の印（ADR-0066 受け入れ条件 8）: 検証の雛形の Settings に `- Deliverable: report` があり、雛形の下
+#  43. 成果が報告の課題の印（ADR-0066 決めたこと 4・5・受け入れ条件 8）: 検証の雛形の Settings に `- Deliverable: report` があり、雛形の下
 #      （雛形の囲みを閉じたあと）に `andon issue create` に `deliverable=report` を渡す一手がある。点検の課題の起動の手引き（idle.md）の、点検の課題を
 #      起動する文にも同じ一手がある。
 #      CoS の手引き brief.md の表と worker skill の表の deliverable の行に `report` がある。

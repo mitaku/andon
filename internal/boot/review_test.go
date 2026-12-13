@@ -105,7 +105,7 @@ func trayFixture(t *testing.T, f *fixture, portless string) Env {
 	return e
 }
 
-// ADR-0064 決めたこと 6: 動いているローカルの tray に、portless の名前 tray（一覧の面）と tray-view（報告の面）を付ける。
+// ADR-0064 決めたこと 4: 動いているローカルの tray に、portless の名前 tray（一覧の面）と tray-view（報告の面）を付ける。
 func TestTrayAliases(t *testing.T) {
 	f := newFixture(t)
 	portless := filepath.Join(f.root, "bin", "portless")

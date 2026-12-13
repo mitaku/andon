@@ -402,7 +402,7 @@ as_owner git -C "$tmp/plant" commit -qam '検査を戻す'
 got=$(gate "$id" --dry-run); expect 0 approve
 ok '古い base（分かれ目より後に既定ブランチで検査の置き場が変わった・PR が置き場を変えたのに既定ブランチが進んだ）は CI が通っていても fix。置き場の外だけなら通し、compare が読めなければ判定しない。compare は条件表の検査のあとに読む'
 
-# 5d. 仕組みが働く repo（ADR-0068 決めたこと 4・5。受け入れ条件 1・2）: 既定の branch の ruleset が base の最新と印 andon/gate の両方を
+# 5d. 仕組みが働く repo（ADR-0068 決めたこと 1・4・5。受け入れ条件 1・2）: 既定の branch の ruleset が base の最新と印 andon/gate の両方を
 # 求め、マージの方式が rebase でなければ、古い base を差し戻しの理由にしない。記録に base_ahead と reserve_update が残る。
 # ruleset は判定のたびに読む。読めない・片方だけ・rebase の repo は今のまま差し戻す。gh の上限のときは判定しない
 rules() { # rules <strict> <必須の check…>

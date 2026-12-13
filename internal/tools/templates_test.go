@@ -247,7 +247,7 @@ const (
 	agyResume  = `s=$(andon issue session); env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions --conversation "$s"`
 )
 
-// ADR-0070 受け入れ条件 9: package/templates/agy-review.md の起動行と続きから起動する行が、決めたこと 27 の 2 行と字で同じ。
+// ADR-0070 受け入れ条件 9（ADR-0070 決めたこと 5・12・24・27）: package/templates/agy-review.md の起動行と続きから起動する行が、決めたこと 27 の 2 行と字で同じ。
 // 起動の直前の照らし（agy.CheckCommand・CheckResume）も、この 2 行を通す。
 func TestAgyReviewTemplateLines(t *testing.T) {
 	var got []string

@@ -36,7 +36,7 @@ func (f *startFixture) order() []string {
 	return got
 }
 
-// worktree の根に mise.toml があれば、hc run の前に偽の mise を worktree の根で install で 1 回呼ぶ（ADR-0063 受け入れ条件 1）。
+// worktree の根に mise.toml があれば、hc run の前に偽の mise を worktree の根で install で 1 回呼ぶ（ADR-0063 決めたこと 6・受け入れ条件 1）。
 func TestStartSatisfiesDeclaration(t *testing.T) {
 	f := newStart(t)
 	f.manifest()

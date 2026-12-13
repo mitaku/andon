@@ -432,7 +432,7 @@ pass|issue-keys|.reviewer = "codex-review"|reviewer が codex-review
 pass|issue-keys|.reviewer = "claude-review"|reviewer が claude-review
 fail|issue-keys|.reviewer = "gemini-review"|reviewer が知らないレビュアーのプロファイル
 pass|issue-keys|.deliverable = "candidates"|deliverable が candidates（調べる課題）
-pass|issue-keys|.deliverable = "report"|deliverable が report（成果が報告で PR は無くてもよい課題。ADR-0066）
+pass|issue-keys|.deliverable = "report"|deliverable が report（成果が報告で PR は無くてもよい課題。ADR-0066 決めたこと 2）
 fail|issue-keys|.deliverable = "reports"|deliverable が pr/candidates/report でない（綴りの違う値）
 pass|issue-keys|. + {"later": "急がない", "later_until": "2026-12-01"}|置いておく印と戻す日（ADR-0062）
 fail|issue-keys|. + {"later": ""}|later が空
@@ -1123,7 +1123,7 @@ pass|waiting|.items[1] |= (del(.ask, .question) | .answerable = false | .reason 
 fail|waiting|.version = 2|version が 1 でない
 fail|waiting|.slots.limit = 0|上限が 0
 fail|waiting|.slots.free = -1|空きが負
-fail|waiting|.slots.waiting_full = false|slots に消したキー waiting_full がある（ADR-0065）
+fail|waiting|.slots.waiting_full = false|slots に消したキー waiting_full がある（ADR-0065 決めたこと 5）
 fail|waiting|.items[0].kind = "review"|kind が merge・decision・task でない
 fail|waiting|.items[0].question = "S-0021"|question が <id>#<n> でない
 fail|waiting|.items[0].since = "2026-11-21"|since が日付だけ

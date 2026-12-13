@@ -608,7 +608,7 @@ pending "$id" gate | jq -e --arg r "$rec" '.detail.decision == "behind" and .det
 emit <(pending "$id" gate) notification-gate-behind.json
 jq --arg t "$id" '.pending |= map(select(.issue != $t or .kind != "gate"))' "$state" > "$state.new" && mv "$state.new" "$state"   # Chief of Staff に届いたことにする
 HC_TERMINAL_ID=dispatcher kanban done "$rev" --force >/dev/null; HC_TERMINAL_ID=t5 kanban done "$id" --force >/dev/null; HC_TERMINAL_ID=t5 kanban done "$prv" --force >/dev/null
-# PR の向き先を既定の branch に戻し、draft も外す（あとの場面のオーナーのマージは既定の branch へ。向き先が違うと片付けない。ADR-0067 決めたこと 15）
+# PR の向き先を既定の branch に戻し、draft も外す（あとの場面のオーナーのマージは既定の branch へ。向き先が違うと片付けない。ADR-0067 決めたこと 15（言及））
 gh_reset
 dispatcher
 jq -e '[.gates[] | select(.decision == "behind")] | length == 1' "$L/issues/$id/library/outcome.json" >/dev/null ||

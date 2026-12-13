@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// 決めたこと 27 の 2 行（package/templates/agy-review.md と字で同じ。internal/tools の検査が template と突き合わせる）。
+// ADR-0070 決めたこと 27 の 2 行（package/templates/agy-review.md と字で同じ。internal/tools の検査が template と突き合わせる）。
 const (
 	wantCommand = "env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions"
 	wantResume  = `s=$(andon issue session); env $(andon tools env) AGY_CLI_DISABLE_AUTO_UPDATE=true AGY_CLI_OSC7501=on agy --model gemini-4-neon --effort high --dangerously-skip-permissions --conversation "$s"`
@@ -27,7 +27,7 @@ func TestCommandForm(t *testing.T) {
 	}
 }
 
-// ADR-0070 受け入れ条件 10: 起動の直前の照らしが断る行と通す行。起動行と続きから起動する行の両方で見る。
+// ADR-0070 受け入れ条件 10（ADR-0070 決めたこと 4・27）: 起動の直前の照らしが断る行と通す行。起動行と続きから起動する行の両方で見る。
 func TestCheckLines(t *testing.T) {
 	for _, form := range []struct {
 		name  string

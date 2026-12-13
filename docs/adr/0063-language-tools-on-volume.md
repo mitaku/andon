@@ -7,20 +7,20 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 範囲は、道具の volume、端末の起動で宣言を満たすこと、image の既定の go をやめること、`mise.toml` の無い所の既定までにする | この ADR | 生きている |
-| 2 | 言語の道具のバージョンの正は案件の repo の `mise.toml` で、image はバージョンを持たない | `image/Dockerfile`・`tests/image.sh` | 生きている |
-| 3 | base image が持つのは、mise 本体と、PATH に入れた shims の置き場までにする | `image/Dockerfile` | 生きている |
-| 4 | 入れた道具は compose の volume に置き、消えてもよいキャッシュとして扱う | `package/compose.yaml` | 生きている |
-| 5 | volume の名前は `mise` で、`~/.local/share/mise` を丸ごと載せる。mise の cache は載せない | `package/compose.yaml`・`image/Dockerfile`・`internal/boot/owners.go` | 生きている |
-| 6 | 宣言を満たす手は、Andon が担当・レビュアー・Chief Engineer の端末を起動する直前に、その worktree で打つ | `internal/tools/tools.go` と起動の口（`internal/issue/start.go`・`internal/issue/resume.go`・`internal/chiefengineer/chiefengineer.go`・`internal/dispatcher/loop.go`） | 生きている |
-| 7 | 宣言を満たせなくても起動は止めず、警告を出して続ける。待つ上限は 60 秒で、過ぎても入れる手は止めない | `internal/tools/tools.go` | 生きている |
-| 8 | gate の検査と `image/apply-main.sh` も、道具を使う前に宣言を満たす。gate は、満たせなければ判定しない | `internal/gate/gate.go`・`image/apply-main.sh` | 生きている |
-| 9 | image の mise の既定の go の設定をやめる | `image/Dockerfile`・`tests/image.sh` | 生きている |
-| 10 | `mise.toml` の無い所では、役の端末と gate の検査だけが、自分の worktree の `mise.toml` をいちばん弱い既定として引く。端末へは `andon tools env` が渡す | `internal/tools/env.go`・`package/templates/`・`internal/gate/gate.go` | 生きている |
-| 11 | 古いバージョンの掃除は自動でしない。手で打つ command を運用の手引きに書く | `docs/operate.md` の「言語の道具の volume」 | 生きている |
-| 12 | 実装は 2 本に分け、端末の起動で宣言を満たす変更を先に入れる | この ADR | 生きている（2 本とも入れた） |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 範囲は、道具の volume、端末の起動で宣言を満たすこと、image の既定の go をやめること、`mise.toml` の無い所の既定までにする | この ADR | 記録 | 生きている |
+| 2 | 言語の道具のバージョンの正は案件の repo の `mise.toml` で、image はバージョンを持たない | `image/Dockerfile`・`tests/image.sh` | 検査 | 生きている |
+| 3 | base image が持つのは、mise 本体と、PATH に入れた shims の置き場までにする | `image/Dockerfile` | 検査 | 生きている |
+| 4 | 入れた道具は compose の volume に置き、消えてもよいキャッシュとして扱う | `package/compose.yaml` | 検査 | 生きている |
+| 5 | volume の名前は `mise` で、`~/.local/share/mise` を丸ごと載せる。mise の cache は載せない | `package/compose.yaml`・`image/Dockerfile`・`internal/boot/owners.go` | 検査 | 生きている |
+| 6 | 宣言を満たす手は、Andon が担当・レビュアー・Chief Engineer の端末を起動する直前に、その worktree で打つ | `internal/tools/tools.go` と起動の口（`internal/issue/start.go`・`internal/issue/resume.go`・`internal/chiefengineer/chiefengineer.go`・`internal/dispatcher/loop.go`） | 検査 | 生きている |
+| 7 | 宣言を満たせなくても起動は止めず、警告を出して続ける。待つ上限は 60 秒で、過ぎても入れる手は止めない | `internal/tools/tools.go` | 検査 | 生きている |
+| 8 | gate の検査と `image/apply-main.sh` も、道具を使う前に宣言を満たす。gate は、満たせなければ判定しない | `internal/gate/gate.go`・`image/apply-main.sh` | 検査 | 生きている |
+| 9 | image の mise の既定の go の設定をやめる | `image/Dockerfile`・`tests/image.sh` | 検査 | 生きている |
+| 10 | `mise.toml` の無い所では、役の端末と gate の検査だけが、自分の worktree の `mise.toml` をいちばん弱い既定として引く。端末へは `andon tools env` が渡す | `internal/tools/env.go`・`package/templates/`・`internal/gate/gate.go` | 検査 | 生きている |
+| 11 | 古いバージョンの掃除は自動でしない。手で打つ command を運用の手引きに書く | `docs/operate.md` の「言語の道具の volume」 | 文 | 生きている |
+| 12 | 実装は 2 本に分け、端末の起動で宣言を満たす変更を先に入れる | この ADR | 記録 | 生きている（2 本とも入れた） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

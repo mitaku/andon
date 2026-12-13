@@ -105,7 +105,7 @@ func (s *agyResumeScene) resume(args ...string) (int, string, string) {
 	return rc, out.String(), errb.String()
 }
 
-// ADR-0070 受け入れ条件 13: agy のレビュアーの課題を andon issue resume に渡すと、Codex の記録を探さず、agy の記録から
+// ADR-0070 受け入れ条件 13（ADR-0070 決めたこと 17・29）: agy のレビュアーの課題を andon issue resume に渡すと、Codex の記録を探さず、agy の記録から
 // 作業フォルダで会話の id を引いて、kanban の session に書き、続きから起動する template を打つ。続きから起動した行だけが
 // 起動の記録の最後に在っても、その前の「続きからでない起動」の時刻で比べる。agy の記録の中身と時刻は変わらない。
 func TestResumeAgyConversation(t *testing.T) {
