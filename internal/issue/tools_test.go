@@ -61,7 +61,7 @@ func TestStartWithoutManifestCallsNoMise(t *testing.T) {
 	}
 }
 
-// 偽の mise が失敗しても、上限を過ぎても、警告を出して hc run を打つ。過ぎた偽の mise は止められずに残り、あとで自分で終わる（受け入れ条件 2）。
+// 偽の mise が失敗しても、上限を過ぎても、警告を出して hc run を打つ。過ぎた偽の mise は止められずに残り、あとで自分で終わる（ADR-0063 決めたこと 7・受け入れ条件 2）。
 func TestStartWarnsAndLaunches(t *testing.T) {
 	for _, c := range []struct{ mode, warn string }{
 		{"fail", " の道具を入れられない（起動は続ける）: mise install が失敗（exit status 1）: mise ERROR boom"},
@@ -89,7 +89,7 @@ func TestStartWarnsAndLaunches(t *testing.T) {
 	}
 }
 
-// resume も hc run の前に worktree の根で宣言を満たす（受け入れ条件 1・2）。
+// resume も hc run の前に worktree の根で宣言を満たす（ADR-0063 決めたこと 6・7・受け入れ条件 1・2）。
 func TestResumeSatisfiesDeclaration(t *testing.T) {
 	for _, mode := range []string{"", "fail", "slow"} {
 		t.Run("mode="+mode, func(t *testing.T) {

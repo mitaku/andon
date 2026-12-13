@@ -62,7 +62,7 @@ func checkLog(t *testing.T) []string {
 }
 
 // runChecks は一時の worktree の根に mise.toml があれば、最初の検査の command の前に偽の mise を install で呼び、
-// 検査の command に MISE_SYSTEM_CONFIG_FILE=<一時の worktree>/mise.toml を渡す（ADR-0063 受け入れ条件 3）。
+// 検査の command に MISE_SYSTEM_CONFIG_FILE=<一時の worktree>/mise.toml を渡す（ADR-0063 決めたこと 8・10・受け入れ条件 3）。
 func TestRunChecksSatisfiesDeclaration(t *testing.T) {
 	with, _ := checksRepo(t)
 	toolstest.New(t, "")
@@ -106,7 +106,7 @@ func TestRunChecksWithoutManifest(t *testing.T) {
 
 // 偽の mise が失敗するか上限を過ぎると、検査の command は 1 つも打たれず、runChecks は失敗を返す（判定しない。受け入れ条件 3）。
 // mise.toml があるのに mise が PATH に無いときも、検査の command を打たずに判定しない
-// （道具の無い環境の command not found を、PR の欠陥として返さない）
+// （道具の無い環境の command not found を、PR の欠陥として返さない。ADR-0063 決めたこと 8）
 func TestRunChecksRefusesWithoutMise(t *testing.T) {
 	with, _ := checksRepo(t)
 	bin := t.TempDir()

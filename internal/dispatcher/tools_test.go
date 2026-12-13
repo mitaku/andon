@@ -29,7 +29,7 @@ esac
 
 // dispatcher がレビュアーを起動する口: hc run の前に、レビュアーの課題の kanban に worktree を書き（受け入れ条件 5）、
 // PR の head の worktree の根（cwd の issues/<rev>/ でない）で偽の mise を install で 1 回呼ぶ（受け入れ条件 1）。
-// 偽の mise が失敗しても、上限を過ぎても、ログに 1 行出して hc run を打つ（受け入れ条件 2）。
+// 偽の mise が失敗しても、上限を過ぎても、ログに 1 行出して hc run を打つ（受け入れ条件 2。ADR-0063 決めたこと 6・7・10）。
 func TestReviewerLaunchSatisfiesDeclaration(t *testing.T) {
 	const c = "1111111111111111111111111111111111111111"
 	for _, m := range []struct{ mode, log string }{
