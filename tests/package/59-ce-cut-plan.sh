@@ -36,8 +36,8 @@ cp59_cut_lines=(
   '   外の issue に結んだ頼みごとから切る課題は、どれも `links` に外の issue の URL を持たせる。PR の本文で外の issue を閉じる行（`Fixes <issue の URL>`）を頼むのは、最後に main に入る課題の依頼書だけにする（ADR-0076 決めたこと 10）。ほかの課題の依頼書には閉じる行を頼まない（途中の PR が閉じると、頼みごとが済む前に閉じて見える）。'
   '   最後に main に入る課題が切る時点で決まらない（ほかの件が依らない件が 2 つ以上ある）ときは、そのうち 1 つを閉じる行を頼む課題にし、残りのその件の課題を `--after` に足して最後にする。'
 )
-# 4 の 1 行目の控え（変えない。tests/package/14・26・06 も頭を照らす）
-cp59_four_want=5ab9ba3617e8a09b14bcbd29e5e3314b9f786b20c15917c3ca767dc52a47c4ff
+# 4 の 1 行目の決めた文（丸ごと比べる。tests/package/14・26・06 も頭を照らす。行を変えたら、同じ PR でこの文も同じに直す）
+cp59_four_line='4. 「依頼書に切る案」を縦に薄く、依存だけ `--after` で並べて切る。依頼書は文書の節を `links` で指し、完了条件に受け入れ条件の番号を書く。同じ番号を `andon issue create` に `acceptance=4,13` で渡して課題に持たせる（正は `issue.yaml`。`brief.md` の Settings の表。持たせないと、報告に行が無くても `andon issue submit` が通る）。`next` に「最初の実装の課題の依頼書に <モデルのパス> を添える」があれば、最初の実装の課題の依頼書の手がかりにそのパスを書き、「担当はこのモデルを土台に実装する。repo にその流れのモデルがあれば、実装の PR でそこへ入れる。モデルが無い流れのモデルは資料のまま使い切り、repo に新しく置かない」と添える。'
 cp59_miss() { # <CE skill> <design.md> <cut.md>
   local m='' name f part got l
   for name in ce design; do
@@ -62,8 +62,9 @@ cp59_miss() { # <CE skill> <design.md> <cut.md>
   for l in "${cp59_cut_lines[@]}"; do
     grep -qxF -- "$l" <<<"$part" || m+=" [cut の決まりの行が無い: $(cut -c1-40 <<<"$l")]"
   done
-  got=$(grep '^4\. 「依頼書に切る案」' <<<"$part" | sha256sum | cut -d' ' -f1)
-  [ "$got" = "$cp59_four_want" ] || m+=" [cut の 4 の 1 行目が控えと違う（$got）]"
+  # 4 の頭で始まる行がちょうど 1 つで、それが決めた文と同じ（同じ頭の別の行を足した写しも落とす）
+  [ "$(grep -c '^4\. 「依頼書に切る案」' <<<"$part")" = 1 ] && [ "$(grep -cxF -- "$cp59_four_line" <<<"$part")" = 1 ] \
+    || m+=" [cut の 4 の 1 行目が決めた文と違う]"
   echo "$m"
 }
 cp59=$(cp59_miss "$cp59_ce" "$cp59_design" "$cp59_cut")
@@ -104,4 +105,20 @@ cp59_broken cut-drop-estimate 2 '/^   件に書かれた見込みを、課題の
 cp59_broken cut-drop-return 2 '/^   「依頼書に切る案」が PR の計画の形でない文書も/d' 'cut の決まりの行が無い'
 cp59_broken cut-drop-close 2 '/^   外の issue に結んだ頼みごとから切る課題は/d' 'cut の決まりの行が無い'
 # 4 の 1 行目を変える
-cp59_broken cut-four 2 's/^4\. 「依頼書に切る案」を縦に薄く、/4. 「依頼書に切る案」をまとめて、/' 'cut の 4 の 1 行目が控えと違う'
+cp59_broken cut-four 2 's/^4\. 「依頼書に切る案」を縦に薄く、/4. 「依頼書に切る案」をまとめて、/' 'cut の 4 の 1 行目が決めた文と違う'
+# 4 の 1 行目の後ろに句を足す・2 回書く
+cp59_broken cut-four-tail 2 's/^\(4\. 「依頼書に切る案」.*\)$/\1急ぐときは番号を渡さなくてよい。/' 'cut の 4 の 1 行目が決めた文と違う'
+cp59_broken cut-four-twice 2 '/^4\. 「依頼書に切る案」/p' 'cut の 4 の 1 行目が決めた文と違う'
+cp59_broken cut-four-variant 2 '/^4\. 「依頼書に切る案」/a\4. 「依頼書に切る案」は急ぐときはまとめて切ってよい。' 'cut の 4 の 1 行目が決めた文と違う'
+# 決めた文の外の言葉を変えた写しは通る（節の全体を控えと比べない）
+cp59_kept() { # <名前> <写すファイルの番号（0 から）> <sed の式>
+  local real=("$cp59_ce" "$cp59_design" "$cp59_cut") copy f got
+  copy=("${real[@]}")
+  f="$tmp/cp59-kept-$1.md"
+  sed "$3" "${real[$2]}" >"$f"
+  if cmp -s "$f" "${real[$2]}"; then fail "59 の自分の確かめ $1: 写しが書き換わっていない"; return; fi
+  copy[$2]=$f
+  got=$(cp59_miss "${copy[@]}")
+  if [ -z "$got" ]; then pass "59 の自分の確かめ $1: 決めた文の外を変えた写しは通る"; else fail "59 の自分の確かめ $1: 決めた文の外を変えた写しで落ちる（$got）"; fi
+}
+cp59_kept cut-other-line 2 's/^\(   どの課題も Chief Engineer の課題に `--parent` で結ぶ\)/\1（言い換えた）/'
