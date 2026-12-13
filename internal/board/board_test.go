@@ -105,7 +105,7 @@ func dropped() []Rule {
 	return rules
 }
 
-// 受け入れ条件 1: 範囲はア〜オと同じ顔ぶれで、どれにも関わらない課題を含まない。older は線より前の片付いた課題の数
+// 受け入れ条件 1（ADR-0059 決めたこと 7）: 範囲はア〜オと同じ顔ぶれで、どれにも関わらない課題を含まない。older は線より前の片付いた課題の数
 func TestBoardRange(t *testing.T) {
 	f, want, older := rangeFixture(t)
 	res, err := board(f.root, since, now, dropped())
@@ -180,7 +180,7 @@ func historyFixture(t *testing.T) *fake {
 	return f
 }
 
-// 受け入れ条件 2（1/3）: 片付いた課題を updated の新しい順に limit 件、more は残りの数。片付いていない課題は出ない
+// 受け入れ条件 2（1/3。ADR-0059 決めたこと 8）: 片付いた課題を updated の新しい順に limit 件、more は残りの数。片付いていない課題は出ない
 func TestHistoryLimit(t *testing.T) {
 	res, err := History(historyFixture(t).root, 2, "", now)
 	if err != nil {
@@ -311,7 +311,7 @@ func brokenOf(t *testing.T, root, id string) string {
 	return ""
 }
 
-// 受け入れ条件 3（1/4）: issue.yaml が symlink の課題は broken で出て、先の目印は出ない（守りを外すと出る）
+// 受け入れ条件 3（1/4。ADR-0059 決めたこと 10）: issue.yaml が symlink の課題は broken で出て、先の目印は出ない（守りを外すと出る）
 func TestGuardFileSymlink(t *testing.T) {
 	f := newFake(t)
 	f.write("outside/issue.yaml", "title: "+marker+"\nstatus: doing\n")
@@ -437,7 +437,7 @@ func historyMain(args []string, out, errb *bytes.Buffer) int {
 	return HistoryMain(args, nil, out, errb)
 }
 
-// 受け入れ条件 4（1/3）: 2 つの command を打つ前とあとで、kanban のファイルの中身と数が変わらず、履歴の行も増えない
+// 受け入れ条件 4（1/3。ADR-0059 決めたこと 6）: 2 つの command を打つ前とあとで、kanban のファイルの中身と数が変わらず、履歴の行も増えない
 func TestReadOnly(t *testing.T) {
 	f, _, _ := rangeFixture(t)
 	f.write("kanban/log.jsonl", `{"at":"2026-11-23T10:00:00Z","by":"terminal:t1","id":"S-0001","change":{"status":"doing"}}`+"\n")

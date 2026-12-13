@@ -1,5 +1,5 @@
 # tests/package/33-owner-issue-new.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail は入口が置く）。
-#  33. オーナーの課題の作り方（ADR-0057 決めたこと 7・8。受け入れ条件 15 のうち ask-one-by-one と cut.md の分）。
+#  33. オーナーの課題の作り方（ADR-0057 決めたこと 7・8（言及）。受け入れ条件 15 のうち ask-one-by-one と cut.md の分）。
 #      ask-one-by-one §3 は判断を `andon issue ask --new` で、手作業を `andon task create --only-owner` で作ると書き
 #      （ADR-0074 決めたこと 12 が kanban set の only_owner の印を改めた。手作業の決まりの全体は 56 が見る）、
 #      判断の課題を kanban add と kanban set who=person で作る古い手順と「判断がつかない」で貯める文が無い。

@@ -45,7 +45,7 @@ func otelCell(t *testing.T) (*Dispatcher, *bytes.Buffer, string) {
 	return &Dispatcher{WS: ws, Log: &logb}, &logb, state
 }
 
-// 片付けが失敗を返しても、1 巡は最後（控えの保存）まで進み、失敗はログに 1 行だけ出る（ADR-0060 受け入れ条件 6）。
+// 片付けが失敗を返しても、1 巡は最後（控えの保存）まで進み、失敗はログに 1 行だけ出る（ADR-0060 決めたこと 10・受け入れ条件 6）。
 func TestPassOtelPruneFailureKeepsGoing(t *testing.T) {
 	c, logb, _ := otelCell(t)
 	calls := 0

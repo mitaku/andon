@@ -494,7 +494,7 @@ pass|report|del(.gaps)|gaps の無い report.json（欠けが無ければ節を�
 pass|report|.gaps = []|gaps が空の配列（申告を取り下げた）
 pass|report|.gaps = [{"kind": "missing", "where": "unknown", "text": "探した先が言えない"}]|gaps の missing で where が unknown・proposal 無し
 pass|report|.gaps[2].where = "brief"|gaps の where が依頼書
-fail|report|.gaps[0].kind = "stale"|gaps の kind が 3 つのどれでもない
+fail|report|.gaps[0].kind = "stale"|gaps の kind が 3 つのどれでもない（ADR-0061 決めたこと 3）
 fail|report|del(.gaps[1].where)|gaps に where が無い
 fail|report|del(.gaps[1].kind)|gaps に kind が無い
 fail|report|del(.gaps[1].text)|gaps に text が無い
@@ -1119,7 +1119,7 @@ fail|ledger-ready|.[0] += {"broken": "can't read"}|読めない課題
 fail|ledger-ready|.[0]|並びでない
 pass|waiting|.items = []|オーナー待ちが無い
 pass|waiting|.items[1] |= del(.ask)|問いの JSON の無い判断の行
-pass|waiting|.items[1] |= (del(.ask, .question) | .answerable = false | .reason = "オーナーに聞く問いが置かれていない")|問いの番号の無い判断の行（ADR-0057）
+pass|waiting|.items[1] |= (del(.ask, .question) | .answerable = false | .reason = "オーナーに聞く問いが置かれていない")|問いの番号の無い判断の行（ADR-0057 決めたこと 6）
 fail|waiting|.version = 2|version が 1 でない
 fail|waiting|.slots.limit = 0|上限が 0
 fail|waiting|.slots.free = -1|空きが負

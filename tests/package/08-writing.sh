@@ -81,7 +81,7 @@ sed 's/^\*\*gate\*\*（`andon issue gate`）:/**ゲート**（gate）:/' "$g" >"
 sed 's/もともと日本語で言う語（課題/もともと日本語で言う語（台帳・課題/' "$wr" >"$tmp/writing.md"  # 古い語を見る（ADR-0040 決めたこと 10）
 [ -n "$(old_terms "$g" "$tmp/writing.md")" ] || miss="$miss [writing.md の例に「台帳」を戻した]"
 [ -z "$miss" ] && pass "ADR-0040 A1: 古い項と古い例を戻した写しでは落ちる（検査が見ている）" || fail "ADR-0040 A1: 写しで落ちない:$miss"
-# ADR-0052 A1: writing.md の語の決まりの 1 行とカタカナの例、括弧の決まり、用語集の Chief Engineer の項、
+# ADR-0052 A1（ADR-0052 決めたこと 2・3・5）: writing.md の語の決まりの 1 行とカタカナの例、括弧の決まり、用語集の Chief Engineer の項、
 # Chief Engineer の skill と design.md §1.8 の文書の形の 1 行目
 # title_terms <writing.md> <用語集> <CE skill> <design.md>: 食い違いを1行で出す（空なら合っている）
 title_terms() {

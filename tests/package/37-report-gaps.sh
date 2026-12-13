@@ -1,5 +1,5 @@
 # tests/package/37-report-gaps.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
-#  37. 知識の欠けの申告（ADR-0061 受け入れ条件 11 のうち担当と Chief Engineer の skill の分）: worker skill の振り返りの工程が申告を名指し、
+#  37. 知識の欠けの申告（ADR-0061 決めたこと 4・5。受け入れ条件 11 のうち担当と Chief Engineer の skill の分）: worker skill の振り返りの工程が申告を名指し、
 #      §7 の報告の書式に ## Gaps の節があり、--data の gaps を引き継ぐ。レビュアーの節（§6）には申告を足していない。
 #      Chief Engineer の skill の渡し方に申告の欄がある。
 # === 37. 報告の申告の欄 gaps（worker skill §2・§6・§7、chief-engineer skill の渡し方） ===

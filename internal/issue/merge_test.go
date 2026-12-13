@@ -126,7 +126,7 @@ func TestRetryMerge(t *testing.T) {
 		{"衝突", "gh pr merge: exit status 1 GraphQL: Pull Request is not mergeable (mergePullRequest)", 0, false},
 		{"base が古い（ruleset）", "gh pr merge: exit status 1 GraphQL: Head branch is out of date (mergePullRequest)", 0, false},
 		{"502", "gh pr merge: exit status 1 HTTP 502: Bad Gateway", 0, false},
-		// ADR-0056 A7（決めたこと 12）: 必須の check で断られた（印を書いた直後の BLOCKED）も、3 回まで打ち直し、4 回目で問いにする
+		// ADR-0056 決めたこと 12（A7）: 必須の check で断られた（印を書いた直後の BLOCKED）も、3 回まで打ち直し、4 回目で問いにする
 		{"必須の check で断られた 1 回目", "gh pr merge: exit status 1 X Pull request example/app#7 is not mergeable: the base branch policy prohibits the merge.", 0, true},
 		{"必須の check で断られた 3 回目", "gh pr merge: exit status 1 X Pull request example/app#7 is not mergeable: the base branch policy prohibits the merge.", mergeRetries - 1, true},
 		{"必須の check で断られた 4 回目", "gh pr merge: exit status 1 X Pull request example/app#7 is not mergeable: the base branch policy prohibits the merge.", mergeRetries, false},

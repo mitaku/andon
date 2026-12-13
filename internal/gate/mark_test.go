@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestWantMark は ADR-0056 受け入れ条件 A2: 判定ごとの印が決めたこと 3 の表のとおりになる。
+// TestWantMark は ADR-0056 受け入れ条件 A2: 判定ごとの印が決めたこと 3 の表のとおりになる。通したら緑、差し戻しは赤（ADR-0054 決めたこと 2）。
 // approve と needs_human は success、fix は failure、wait は書かない、止めていて渡しているときは pending、
 // 止めていて渡していないときは書かない、doing で前の印が success のときは failure、同じ状態と説明文の印が既にあるときは書かない。
 func TestWantMark(t *testing.T) {
@@ -49,7 +49,7 @@ func TestWantMark(t *testing.T) {
 	}
 }
 
-// TestDescribe は ADR-0054 受け入れ条件 A2（ADR-0056 決めたこと 3 の細部）: 説明文は見出しと最初の理由。
+// TestDescribe は ADR-0054 決めたこと 5（受け入れ条件 A2。ADR-0056 決めたこと 3 の細部）: 説明文は見出しと最初の理由。
 func TestDescribe(t *testing.T) {
 	if got, want := describe("needs_human", []string{"delegation: merge=B < tier C"}), "andon gate: メンテナーの判断が要る変更です（自動でマージしてよい範囲を超える変更）"; got != want {
 		t.Errorf("理由が 1 件: %q want %q", got, want)

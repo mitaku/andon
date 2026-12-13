@@ -588,6 +588,7 @@ refuse '呼ぶか置いておくかを言い切る' as t5 "$andon" issue ask --n
 refuse '呼ぶか置いておくかを言い切る' as t5 "$andon" issue ask --new --now --later '急がない' - <<<"$rq"
 refuse '--until は --later と一緒のときだけ' as t5 "$andon" issue ask --new --until 2099-12-31 - <<<"$rq"
 refuse '--until の日付は YYYY-MM-DD' as t5 "$andon" issue ask --new --later '急がない' --until 2099-13-01 - <<<"$rq"
+# 印 later を付けるのは Chief of Staff だけ（ADR-0062 決めたこと 17）
 refuse '--later で印を書くのは Chief of Staff の端末だけ' as t7 "$andon" issue ask --new --later '急がない' - <<<"$rq"
 refuse '--later の値が無い（--now が続いた）' as t5 "$andon" issue ask --new --later --now - <<<"$rq"
 [ "$(count)" = "$n2" ] || die "ask --new: 断った打ち方で課題が増えた（$n2 → $(count)）"
@@ -1029,7 +1030,7 @@ jq -e '(.brief | contains("\n- Deliverable: report ★\n")) and (.brief | contai
   || die "依頼書の写しが Deliverable: report でない: $(jq -r .brief "$tmp/dry-report")"
 ok 'start: deliverable=report の課題は PR の課題と同じ予約キーを求め、--dry-run の依頼書の写しが Deliverable: report になる'
 
-# andon issue create（ADR-0053 受け入れ条件 A9・A10）: 課題を足して予約キーを書き（書き手は打った端末）、依頼書の Settings 欄を
+# andon issue create（ADR-0053 受け入れ条件 A9・A10。ADR-0053 決めたこと 18）: 課題を足して予約キーを書き（書き手は打った端末）、依頼書の Settings 欄を
 # 予約キーから書き、足した id と次に打つ andon issue start <id> を出す。予約キーでないキー・知らない値は、何も足さずに終了コード 1
 n0=$(kanban list --all --json | jq length); l0=$(wc -l < kanban/log.jsonl)
 expect_fail 'review=maybe' "$andon" issue create 'Bad value' --repo github.com/example/app --brief - review=maybe estimate=small <<<'# x'
@@ -1912,7 +1913,7 @@ grep -qx "pr merge 82 --repo example/app --disable-auto" "$q/calls" || die "打�
 gh_restore
 ok 'finish: マージせずにやめる課題の PR の予約を外し、予約の控えを消す。予約を確かめられなければ片付けずに止まる（受け入れ条件 11）'
 
-# andon issue board・history（ADR-0059 受け入れ条件 5）: 切り離した kanban に本物の kanban でいろいろなキーを持つ課題を作り、
+# andon issue board・history（ADR-0059 決めたこと 9。受け入れ条件 5）: 切り離した kanban に本物の kanban でいろいろなキーを持つ課題を作り、
 # 全部の課題より前の --since の board の issues が kanban list --json --all と同じであることを見る（2 つを jq -S で比べる）
 bk="$tmp/board"; mkdir -p "$bk"
 bkan() { (cd "$bk" && KANBAN_ROOT="$bk" HC_TERMINAL_ID=t5 kanban "$@"); }

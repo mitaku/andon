@@ -290,7 +290,7 @@ func TestSummary(t *testing.T) {
 		{"key": k2, "decision": "fix", "reason": "r", "created_issue": "T-9", "issue": map[string]any{"title": "タイトル", "review": "on"}},
 		{"key": "demo:T-3:unreadable:0000000000000000000000000000000000000003", "decision": "keep", "reason": "読む"},
 	}
-	// 種類を決めきれなかった判断（unsure）が 4 件と、手作業が 1 件（ADR-0057 受け入れ条件 12）。
+	// 種類を決めきれなかった判断（unsure）が 4 件と、手作業が 1 件（ADR-0057 決めたこと 10。受け入れ条件 12）。
 	for i := range 4 {
 		items = append(items, item{"key": "demo:T-5:question:" + strings.Repeat("0", 39) + string(rune('a'+i)), "decision": "person", "reason": "r",
 			"question": "q", "kind": "line", "unsure": true, "options": []any{"推す案", "ほかの案"}, "created_issue": "T-1" + string(rune('0'+i))})

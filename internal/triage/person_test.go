@@ -59,7 +59,7 @@ func readLog(t *testing.T, logf string) []string {
 
 // トリアージの apply は、判断の person をオーナーの課題と問い（出し手は Chief of Staff、事実の先頭は出どころ）にして置き、
 // 手作業の person を who: person と印 only_owner を持つ課題にする。種類 line が通り、種類を決めきれなかった判断の問いには
-// その旨の事実の行が足される（ADR-0057 受け入れ条件 10）。
+// その旨の事実の行が足される（ADR-0057 決めたこと 9・10。受け入れ条件 10）。
 func TestApplyPersonPlacesQuestionOrHandWorkMark(t *testing.T) {
 	key := "demo:T-5:question:" + strings.Repeat("0", 40)
 	for _, c := range []struct {

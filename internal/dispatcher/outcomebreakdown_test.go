@@ -84,7 +84,7 @@ func postSample(t *testing.T, r *otel.Receiver, project, issue, role, traceID st
 	return sum
 }
 
-// ADR-0060 受け入れ条件 11: dispatcher が片付けを拾うと、outcome.json に breakdown が入り、トークンの合計が見本の
+// ADR-0060 決めたこと 15（受け入れ条件 11）: dispatcher が片付けを拾うと、outcome.json に breakdown が入り、トークンの合計が見本の
 // claude_code.llm_request の合計と同じ。置き場に記録の無い課題では null。レビュアーの課題には、レビュアーの課題の
 // フォルダの記録だけを数えた breakdown が入り、親の課題の breakdown にその分が入らない。どれも schema を通る。
 func TestOutcomeBreakdown(t *testing.T) {

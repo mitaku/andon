@@ -151,16 +151,16 @@ unset HC_TERMINAL_ID
 got=$(gate "$id"); expect 4 needs_human 'delegation: merge=none < tier B'
 rec="$lib/gate/$head.json"
 jq -e '.tier == "B" and .delegation == {merge: "none", ok: false} and .review.state == "current" and (.review | has("issue") and (has("task") | not)) and .merged == false' "$rec" >/dev/null
-# ADR-0056 A1: 委譲の外でも、条件表の検査を回してから委譲を見る（オーナー待ちは検査とレビューが済んだものだけ）
+# ADR-0056 決めたこと 4（A1）: 委譲の外でも、条件表の検査を回してから委譲を見る（オーナー待ちは検査とレビューが済んだものだけ）
 jq -e '.checks == [{cmd: "test -f docs/a.md", ok: true}] and .reasons == ["delegation: merge=none < tier B"]' "$rec" >/dev/null || die "委譲の外で検査を回していない: $(jq -c '{checks, reasons}' "$rec")"
 grep -q comment "$tmp/gh/posted" || die 'コメントを書いていない'
 ok '委譲が無ければ needs_human（検査を回し、記録を書き、status と comment を付ける）'
-# ADR-0056 A3: オーナー待ちは緑（context=andon/gate・state=success）。説明文は見出しに最初の理由を括弧で持つ（ADR-0054 決めたこと 5）
+# ADR-0056 A3: オーナー待ちは緑（context=andon/gate・state=success）。印は commit status の andon/gate（ADR-0054 決めたこと 4）。説明文は見出しに最初の理由を括弧で持つ（ADR-0054 決めたこと 5）
 grep -q 'context=andon/gate .*state=success .*description=andon gate: メンテナーの判断が要る変更です（自動でマージしてよい範囲を超える変更）' <<<"$(grep 'status ' "$tmp/gh/posted")" ||
     die "オーナー待ちに緑の印と理由の括弧が無い: $(cat "$tmp/gh/posted")"
 ! grep -q 'status .*state=failure' "$tmp/gh/posted" || die "オーナー待ちに赤い印を書いた: $(cat "$tmp/gh/posted")"
 grep -q 'status .*state=failure' <<<"status api -X POST repos/example/app/statuses/x -f context=andon/gate -f state=failure" || die '赤い印の検査が当たらない（上の検査が何も見ていない）'
-# ADR-0054 A5: コメントを先に書き、gh pr comment が出した URL を印のリンク（target_url）にする
+# ADR-0054 決めたこと 6（A5）: コメントを先に書き、gh pr comment が出した URL を印のリンク（target_url）にする
 [ "$(sed -n 1p "$tmp/gh/posted")" = comment ] && grep -q 'status .*target_url=https://github.com/example/app/pull/7#issuecomment-1$' "$tmp/gh/posted" ||
     die "コメントが印より先でない・印にコメントへのリンクが無い: $(cat "$tmp/gh/posted")"
 ok 'needs_human は緑の印（理由を括弧で持つ）。コメントを先に書き、その URL を印のリンクにする（ADR-0056 A3・ADR-0054 A5）'
@@ -204,7 +204,7 @@ jq '.author.login = "someone-else"' "$tmp/view0.json" > "$tmp/gh/view.json"
 got=$(gate "$id" --dry-run); expect 4 needs_human '作者がセルの gh アカウントでない'
 cp "$tmp/view0.json" "$tmp/gh/view.json"
 ok 'base が既定ブランチでない・作者が gh のアカウントでなければ needs_human（どちらも GraphQL で読む）'
-# 2a-2. ADR-0056 A3（決めたこと 13）: 必須の check が足りない PR は mergeStateStatus が BLOCKED になる。mergeable が CONFLICTING なら衝突として needs_human
+# 2a-2. ADR-0056 決めたこと 13（A3）: 必須の check が足りない PR は mergeStateStatus が BLOCKED になる。mergeable が CONFLICTING なら衝突として needs_human
 jq '.mergeStateStatus = "BLOCKED" | .mergeable = "CONFLICTING"' "$tmp/view0.json" > "$tmp/gh/view.json"
 got=$(gate "$id" --dry-run); expect 4 needs_human 'conflict'
 jq -e '.reasons == ["conflict"]' "$tmp/out" >/dev/null || die "衝突の理由が違う: $(jq -c .reasons "$tmp/out")"

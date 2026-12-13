@@ -38,7 +38,7 @@ miss=$(printf '%s\n' "$owner_leaves" | while IFS= read -r l; do grep -qF "  $l  
 extra=$(printf '%s\n' "$machine_leaves" | while IFS= read -r l; do grep -q "^  $l  " "$tmp/out" && echo "$l"; done)
 [ "$r" = 0 ] && [ ! -s "$tmp/err" ] && [ -z "$miss" ] && [ -z "$extra" ] \
   && pass "andon help はオーナーの葉を全部並べ、機械の葉を並べない" || fail "help: rc=$r 無いオーナーの葉=[$miss] 出た機械の葉=[$extra]"
-# 例が先、役と機械は名詞の1行、続きの引き方（決めたこと 12）
+# 例が先、役と機械は名詞の1行、続きの引き方（ADR-0053 決めたこと 12）
 grep -n '' "$tmp/out" | awk -F: '/^[0-9]+:例:$/ {e=$1} /^[0-9]+:オーナーが打つ:$/ {o=$1} /^[0-9]+:役が打つ: / {r=$1} /^[0-9]+:機械が打つ: / {m=$1}
   END { exit !(e && o && r && m && e < o && o < r && r < m) }' && grep -q '^  andon open ' "$tmp/out" && grep -q 'andon help --all' "$tmp/out" \
   && pass "andon help は例・オーナーの葉・役と機械の名詞・続きの引き方の順" || fail "help の並び: $(cat "$tmp/out")"

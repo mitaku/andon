@@ -84,7 +84,7 @@ func TestLeafShapeRejects(t *testing.T) {
 	}
 }
 
-// 葉の表の欄が揃っていること（決めたこと 11）。
+// 葉の表の欄が揃っていること（ADR-0053 決めたこと 11）。
 func TestLeafFields(t *testing.T) {
 	for _, l := range leaves {
 		if len(l.who) == 0 || l.about == "" || len(l.examples) == 0 {
@@ -185,13 +185,13 @@ func TestNounLists(t *testing.T) {
 			}
 		}
 	}
-	// 名詞だけの形が古い葉だった名詞も、--help では同じ名詞の葉を並べる
+	// 名詞だけの形が古い葉だった名詞も、--help では同じ名詞の葉を並べる。機械が打つ drain も dispatcher の名詞の下に置く（ADR-0053 決めたこと 10）
 	if _, out, _ := run("dispatcher", "--help"); !strings.Contains(out, "\n  dispatcher drain  ") || !strings.Contains(out, "\n  dispatcher run  ") {
 		t.Errorf("dispatcher --help に dispatcher drain・run が無い:\n%s", out)
 	}
 }
 
-// A3: 名前を変えた葉の古い名前は、どれも打つと新しい名前を含む1行を標準エラーに出し、終了コード 2 になる。実行はしない（決めたこと 17）。
+// A3: 名前を変えた葉の古い名前は、どれも打つと新しい名前を含む1行を標準エラーに出し、終了コード 2 になる。実行はしない（ADR-0053 決めたこと 6・8・17）。
 func TestRetiredNames(t *testing.T) {
 	ws := cell(t, "sample-site") // 動く葉はプロジェクトを読む。本物のセルを読まない
 	t.Setenv("KANBAN_ROOT", filepath.Join(ws, "projects", "sample-site"))
@@ -297,7 +297,7 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%v: rc=%d, help と違う", args, rc2)
 		}
 	}
-	// 例が先、オーナーの葉、役と機械の名詞の1行、続きの引き方の順（決めたこと 12）
+	// 例が先、オーナーの葉、役と機械の名詞の1行、続きの引き方の順（ADR-0053 決めたこと 12）
 	order := []string{"\n例:\n  andon open ", "\nオーナーが打つ:\n", "\n役が打つ: issue", "\n機械が打つ: ", "andon help --all", "kanban", "hc"}
 	at := 0
 	for _, s := range order {
@@ -364,7 +364,7 @@ func TestPassesArgsToLeaf(t *testing.T) {
 	if rc, _, errs := run("file", "publish", "/nonexistent/none.html"); rc != 1 || !strings.Contains(errs, "not a file") {
 		t.Errorf("file publish: rc=%d err=%q", rc, errs)
 	}
-	// フックが打つ wait と rewake は、使い方の誤りでも 0（決めたこと 15）
+	// フックが打つ wait と rewake は、使い方の誤りでも 0（ADR-0053 決めたこと 15）
 	for _, v := range []string{"wait", "rewake"} {
 		if rc, _, _ := run("dispatcher", v, "--bogus"); rc != 0 {
 			t.Errorf("dispatcher %s --bogus: rc=%d", v, rc)

@@ -27,7 +27,7 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// 受け入れ条件 6（片付けの側）: 最後に書いた時刻が 31 日前のファイルは消え、29 日前のファイルは残る。
+// 受け入れ条件 6（片付けの側。ADR-0060 決めたこと 10）: 最後に書いた時刻が 31 日前のファイルは消え、29 日前のファイルは残る。
 func TestPruneAge(t *testing.T) {
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	dir := filepath.Join(t.TempDir(), "sample-site")

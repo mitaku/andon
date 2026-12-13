@@ -533,7 +533,7 @@ func TestWatchNotifiesStopped(t *testing.T) {
 }
 
 // オーナーの課題（who: person）は、親の担当の課題のレビュアーではない。andon issue ask --new --parent <id> で作った
-// オーナーの課題が todo の間も、親の担当が idle のまま 15 分たてば stalled を知らせる（ADR-0057 決めたこと 7）。
+// オーナーの課題が todo の間も、親の担当が idle のまま 15 分たてば stalled を知らせる（ADR-0057 決めたこと 7（言及））。
 // 担当の子の課題（profile が -review で終わらない）も、todo・doing の間に親の担当の stalled を止めない。
 // レビュアーの子の課題は今までどおり stalled を止める。
 func TestOwnerChildDoesNotHideStalled(t *testing.T) {

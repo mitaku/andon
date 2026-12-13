@@ -212,7 +212,7 @@ func find(ns []*Node, kind string) []*Node {
 	return out
 }
 
-// 受け入れ条件 8: 決めたこと 12 の表の段が時刻の順に出る。起動の下にその session.id の interaction が入り、
+// 受け入れ条件 8（ADR-0060 決めたこと 12・13）: 決めたこと 12 の表の段が時刻の順に出る。起動の下にその session.id の interaction が入り、
 // その下にモデルの呼び出しとツールが入る。レビュアーの課題の起動と、レビュアーの課題のフォルダの記録も同じ木に入る。
 func TestTraceJSONTree(t *testing.T) {
 	f := newFixture(t, true)
@@ -314,7 +314,7 @@ func TestTraceJSONTree(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 9: --otlp の全部の span の traceId が同じで、親の無い span が 1 つだけ。2 回打っても traceId が同じ。
+// 受け入れ条件 9（ADR-0060 決めたこと 14）: --otlp の全部の span の traceId が同じで、親の無い span が 1 つだけ。2 回打っても traceId が同じ。
 func TestTraceOTLPOneTrace(t *testing.T) {
 	f := newFixture(t, true)
 	first, errs, code := run(t, f, "S-0001", "--otlp")
@@ -424,7 +424,7 @@ func TestTraceOTLPOneTrace(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 10: 置き場に記録の無い課題では、段が出て、ハーネスの記録が無いという 1 行が出て、終了コードが 0。
+// 受け入れ条件 10（ADR-0060 決めたこと 14）: 置き場に記録の無い課題では、段が出て、ハーネスの記録が無いという 1 行が出て、終了コードが 0。
 // 0 件（ファイルはあるが span が無い）とは分ける。
 func TestTraceNoHarness(t *testing.T) {
 	f := newFixture(t, false)

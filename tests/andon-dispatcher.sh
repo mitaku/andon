@@ -1001,7 +1001,7 @@ freeze; HC_TERMINAL_ID=dispatcher "$andon" issue settle "$al" >/dev/null   # rev
 [ "$(wc -l < "$tmp/gh/posted")" = "$n" ] && [ "$(marks "$head")" = 0 ] || die "判定の無い head に印を書いた: $(tail -2 "$tmp/gh/posted")"
 ok '判定の無い head（gate の前）には doing でも review でも印を書かない'
 HC_TERMINAL_ID=t5 kanban done "$al" >/dev/null; sed -i "/^t7 $al\$/d" "$tmp/hc/live"   # あとの場面が数える動いている課題に残さない
-# Chief Engineer の文書の PR（gate を通らない）は review に入ったら緑。閉じた PR には書かない
+# Chief Engineer の文書の PR（gate を通らない）は review に入ったら緑。閉じた PR には書かない（ADR-0054 決めたこと 7）
 ce2=$(HC_TERMINAL_ID=t5 kanban add '設計の文書の印' --profile chief-engineer --repo github.com/example/app)
 cwt2=$ANDON_WORKSPACE/.worktrees/app/demo-$ce2
 git -C "$app" fetch -q origin
@@ -1028,7 +1028,7 @@ sed -i "/^t7 $ce2\$/d" "$tmp/hc/live"
 
 # 4j. ADR-0056 A6（止める場面）: Chief of Staff が止めた課題（予約キー hold）は gate を回さない。判定のあとに止めたら、判定を捨てて
 #     gate の問いを閉じ、緑を黄（メンテナーの確認を待っています）に揃える。外したら次の巡で gate から回し直す。理由の課題が done に
-#     なったら、止めが残っている間だけ1回知らせる（決めたこと 7・9）
+#     なったら、止めが残っている間だけ1回知らせる（ADR-0056 決めたこと 7・9）
 hd=$(newtask '止める課題' person)
 hwhy=$(HC_TERMINAL_ID=t5 kanban add '止めた理由の問い' --profile claude --repo github.com/example/app)
 work "$hd" package/gate.json
@@ -1492,7 +1492,7 @@ kanban show "$id" --json | jq -e '.issue.status == "done"' >/dev/null && no_ques
 gh_reset
 ok '打ち直しを待つ間に merge の記録が消えても、gate の approve を決め終えたと読まず、gate から回し直して打ち直す'
 
-# ADR-0056 A7（決めたこと 12）: 印を書いた直後で必須の check がまだ揃わず「the base branch policy prohibits the merge」で断られた → 同じく打ち直す
+# ADR-0056 決めたこと 12（A7）: 印を書いた直後で必須の check がまだ揃わず「the base branch policy prohibits the merge」で断られた → 同じく打ち直す
 id=$(newtask '必須の check が揃う前' auto)
 printf 'X Pull request example/app#7 is not mergeable: the base branch policy prohibits the merge.\n' > "$tmp/gh/mergefail"
 to_gate "$id" docs/a.md

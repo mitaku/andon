@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// ADR-0058 受け入れ条件 4・5: 担当の最後の報告より後の commit のうち、親が 2 つ以上の merge commit は
+// ADR-0058 決めたこと 7・8・9（受け入れ条件 4・5）: 担当の最後の報告より後の commit のうち、親が 2 つ以上の merge commit は
 // human_commits に入れない（parents が無いか配列でなく、親が読めない commit は入れる）。報告より後が merge commit だけでコメントも無ければ pr を書かない。
 // Chief Engineer の課題では、報告より後の親 1 つの commit も入れず、gh で commit を読まない。コメントは拾う。
 // 担当の課題では、同じ親 1 つの commit が入る（外す条件が何も見ていないのではないことの確かめ）。

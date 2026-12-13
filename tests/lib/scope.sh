@@ -136,14 +136,14 @@ while IFS= read -r p; do
     # 日付つきで書いたオーナーの決定に、その日付の決定の記録があるかは adr-index.sh が見る
     docs/design.md) run[tests/package.sh]=1 run[tests/adr-index.sh]=1 ;;
     docs/ledger.md) run[tests/kanban.sh]=1 ;;
-    # commands.md は andon の葉の表から作る一覧（ADR-0053 決めたこと 16）。作り直しても変わらないかを commands.sh が見る
+    # commands.md は andon の葉の表から作る一覧（ADR-0053 決めたこと 16（言及））。作り直しても変わらないかを commands.sh が見る
     docs/commands.md) run[tests/commands.sh]=1 ;;
     # adr-index.sh は ADR の索引・状態行（ADR-0033）、ADR ごとの決定の記録（docs/decisions/・decisions.md §14）、
     # docs/adr/README.md の一覧の見出しのバージョンと CHANGELOG.md の一番上のバージョン（ADR-0055）を突き合わせる
     docs/adr/*) run[tests/package.sh]=1 run[tests/adr-index.sh]=1 ;;
     docs/decisions.md | docs/decisions/* | CHANGELOG.md) run[tests/adr-index.sh]=1 ;;
     tests/kanban/*) run[tests/kanban.sh]=1 ;;
-    # ADR の番号を取る command（ADR-0055 決めたこと 6）。検査ではないので名前に .sh を付けない。打つのは adr-new.sh
+    # ADR の番号を取る command（ADR-0055 決めたこと 6（言及））。検査ではないので名前に .sh を付けない。打つのは adr-new.sh
     tests/adr-new) run[tests/adr-new.sh]=1 ;;
     # 検査を並べて走らせる入口。鍵に書く控えの形は、書き込みを断るフックの検査（tests-run-edit-hook.sh）が写して読む。
     # tests/isolation は写し終えると写しの中の台本へ移り、写したあとの書き込みをフックが断らないことを、同じ検査が回して見る。
