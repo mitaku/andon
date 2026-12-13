@@ -12,9 +12,9 @@
 | 1 | 範囲は、3 種のオーナー待ちの灯し方、問いを置く口の線、今ある分の移し方までにする | この ADR | 記録 | 生きている |
 | 2 | 灯りの 5 種は変えず、オーナー待ちを「呼んでいる」と「置いてある」に分け、行燈は呼んでいるものだけで灯す | `package/host/inbox/main.js`・`package/host/waiting/main.js`・`internal/digest/render.go`・`internal/waiting/waiting.go` | 検査 | 生きている |
 | 3 | 置いておけるのは、担当が動かしていない課題の判断と手作業で、Chief of Staff が印 `later` を書いたものにする | `internal/waiting/waiting.go`・`internal/ledger/ledger.go`・`docs/contract.md` §2 | 検査 | 生きている |
-| 4 | 印があっても、日付が来たか、置いておけない課題を後ろで止めていれば呼ぶ | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 検査 | 生きている。予約した PR のマージの依頼の行は呼ばない（ADR-0068 決めたこと 13） |
+| 4 | 印があっても、日付が来たか、置いておけない課題を後ろで止めていれば呼ぶ | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 検査 | 生きている |
 | 5 | 手作業にも同じ規則を当て、印の無い手作業は灯す | `internal/waiting/waiting.go`・`package/host/inbox/main.js`・`package/skills/glossary/SKILL.md`・`docs/design.md` §0.1 | 検査 | 生きている |
-| 6 | `andon waiting` の行に `call` と `later` を足し、バージョンは上げない | `internal/waiting/waiting.go`・`internal/waiting/cmd.go`・`schema/waiting.schema.json`・`docs/contract.md` §25 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon waiting list` である。予約した PR の行は別に出す（ADR-0068 決めたこと 13） |
+| 6 | `andon waiting` の行に `call` と `later` を足し、バージョンは上げない | `internal/waiting/waiting.go`・`internal/waiting/cmd.go`・`schema/waiting.schema.json`・`docs/contract.md` §25 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon waiting list` である。予約した PR の行は残して別に数え、呼ばない（ADR-0068 決めたこと 13） |
 | 7 | mod `inbox` は `call` で数え、`call` の無い行は今の規則で読み、`inbox.lamp` はバージョン 2 にする | `package/host/inbox/main.js`・`package/host/inbox/README.md`・`package/host/streamdeck/andon.lamp.sdPlugin/key.js` | 検査 | 生きている |
 | 8 | ペインは、置いてある行を見出しの下に分けて出し、同じ口で答えられるようにする | `package/host/waiting/main.js`・`package/host/kanban-board/main.js` | 検査 | 生きている |
 | 9 | ダイジェストと `andon measure` は、呼んでいるものと置いてあるものを分けて数える | `internal/digest/render.go`・`internal/digest/build.go`・`internal/digest/digest.html.tmpl`・`internal/measure/measure.go`・`docs/contract.md` §13・§26 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon metrics show` である |
@@ -25,7 +25,7 @@
 | 14 | オーナーの決定を覆す直しと、種類を決めきれない判断と、文書の開いている問いは、問いのまま置く | `package/skills/triage/SKILL.md` | 検査 | 生きている |
 | 15 | 今あるオーナー待ちは、Chief of Staff が仕分けの一覧を作り、オーナーの go を 1 回もらって当てる | この ADR | — | 役目を終えた（今あるオーナー待ちに置いておく印を当てた） |
 | 16 | セルの外へ届く通知を足すときは、行燈と同じ線で絞る。リモートコントロールは次のテーマにする | この ADR | 記録 | 生きている |
-| 17 | 印を付け外すのは Chief of Staff だけにし、ペインのボタンと、段の多い優先度と、日付で必ず戻す決まりは作らない | この ADR | 記録 | 生きている。「日付で必ず戻す決まりは作らない」は、手作業についてだけ ADR-0074 決めたこと 13 が改めた |
+| 17 | 印を付け外すのは Chief of Staff だけにし、ペインのボタンと、段の多い優先度と、日付で必ず戻す決まりは作らない | この ADR | 検査 | 生きている。「日付で必ず戻す決まりは作らない」は、手作業についてだけ ADR-0074 決めたこと 13 が改めた |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

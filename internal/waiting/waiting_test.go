@@ -189,7 +189,7 @@ func unasked(t *testing.T, r Result, id string) {
 	t.Errorf("%s の行が無い", id)
 }
 
-// ADR-0057 決めたこと 4（受け入れ条件 1）:灯りの種類の問いも印 only_owner も無いオーナーの課題は、問いの番号の無い判断の行に出る。
+// ADR-0057 決めたこと 4（受け入れ条件 1）: 灯りの種類の問いも印 only_owner も無いオーナーの課題は、問いの番号の無い判断の行に出る。
 // scope の問いと種類の無い問いだけを持つ課題も同じ（オーナーに届く問いでない）。
 func TestOwnerIssueWithoutQuestionOrMark(t *testing.T) {
 	f := newFake(t, 4)
@@ -211,7 +211,7 @@ func TestOwnerIssueWithoutQuestionOrMark(t *testing.T) {
 	}
 }
 
-// ADR-0057 決めたこと 2・3（受け入れ条件 2）:印 only_owner を持つオーナーの課題は手作業（理由は印の値）。開いている問いがあれば問いの行だけ、
+// ADR-0057 決めたこと 2・3（受け入れ条件 2）: 印 only_owner を持つオーナーの課題は手作業（理由は印の値）。開いている問いがあれば問いの行だけ、
 // 答えられてまだ受け取られていない問いがあればどの行にも出ない。who: person が無ければオーナーの課題でない。
 func TestOwnerIssueWithMark(t *testing.T) {
 	f := newFake(t, 4)
@@ -310,7 +310,7 @@ func TestTaskSteps(t *testing.T) {
 	}
 }
 
-// ADR-0057 決めたこと 4（受け入れ条件 3）:印の無いオーナーの課題の灯りの種類の問いが全部受け取られていれば、片付いていなくてもどの行にも出ない。
+// ADR-0057 決めたこと 4（受け入れ条件 3）: 印の無いオーナーの課題の灯りの種類の問いが全部受け取られていれば、片付いていなくてもどの行にも出ない。
 func TestOwnerIssueAllReceived(t *testing.T) {
 	f := newFake(t, 4)
 	f.issue("S-0001", "todo", "who: person")
@@ -318,7 +318,7 @@ func TestOwnerIssueAllReceived(t *testing.T) {
 	want(t, f.read())
 }
 
-// ADR-0057 決めたこと 5（受け入れ条件 4）:前の課題を待つオーナーの課題は、問いが開いていても、問いも印も無くても出ない。前の課題が片付くと出る。
+// ADR-0057 決めたこと 5（受け入れ条件 4）: 前の課題を待つオーナーの課題は、問いが開いていても、問いも印も無くても出ない。前の課題が片付くと出る。
 // not_before はオーナーの課題の判断の行を隠さず、印のある課題（手作業）だけを日付まで隠す。担当の課題の問いは after を見ない。
 func TestOwnerIssueAfterAndNotBefore(t *testing.T) {
 	setup := func(t *testing.T, prev string) *fake {

@@ -14,7 +14,7 @@ grep -q '^| 確認 |.*画面' <<<"$w2" && grep -q '画面に触れる変更は�
 grep -q 'gh pr create --attach' <<<"$w3" && grep -q 'gh pr edit <n> --body-file <本文> --attach' <<<"$w3" \
   && grep -qF '`![説明](./<画像の名前>)`' <<<"$w3" \
   && pass "worker skill §3 に gh pr create --attach と、出したあとの gh pr edit --attach（本文に足す。ADR-0058 決めたこと 6）がある" || fail "worker skill §3 に gh pr create --attach か gh pr edit --attach が無い"
-# ADR-0058 決めたこと 2（受け入れ条件 3）:package/ の下に、PR の会話欄に書く command（gh pr comment・gh pr review に引数が続く形）を打たせる行が無い。
+# ADR-0058 決めたこと 2（受け入れ条件 3）: package/ の下に、PR の会話欄に書く command（gh pr comment・gh pr review に引数が続く形）を打たせる行が無い。
 # 名前を挙げるだけの行（`gh pr comment` と …）は当たらない
 talk='gh[[:space:]]+pr[[:space:]]+(comment|review)([[:space:]]|$)'
 hits=$(grep -rnE "$talk" package/); rc=$?

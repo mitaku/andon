@@ -588,6 +588,7 @@ refuse '呼ぶか置いておくかを言い切る' as t5 "$andon" issue ask --n
 refuse '呼ぶか置いておくかを言い切る' as t5 "$andon" issue ask --new --now --later '急がない' - <<<"$rq"
 refuse '--until は --later と一緒のときだけ' as t5 "$andon" issue ask --new --until 2099-12-31 - <<<"$rq"
 refuse '--until の日付は YYYY-MM-DD' as t5 "$andon" issue ask --new --later '急がない' --until 2099-13-01 - <<<"$rq"
+# 印 later を付けるのは Chief of Staff だけ（ADR-0062 決めたこと 17）
 refuse '--later で印を書くのは Chief of Staff の端末だけ' as t7 "$andon" issue ask --new --later '急がない' - <<<"$rq"
 refuse '--later の値が無い（--now が続いた）' as t5 "$andon" issue ask --new --later --now - <<<"$rq"
 [ "$(count)" = "$n2" ] || die "ask --new: 断った打ち方で課題が増えた（$n2 → $(count)）"

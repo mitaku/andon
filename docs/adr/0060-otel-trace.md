@@ -8,7 +8,7 @@
 
 | # | 何を決めたか | 今の正 | 守るもの | 今 |
 |---|---|---|---|---|
-| 1 | 範囲は、受け口と保存、課題 1 件の流れを引く command、measure と振り返りへの内訳、直しの前後の比較までにする | この ADR | 記録 | 生きている |
+| 1 | 範囲は、受け口と保存、課題 1 件の流れを引く command、measure と振り返りへの内訳、直しの前後の比較までにする | この ADR・`docs/design.md` §1.9・§2.2・§4 | 文 | 生きている |
 | 2 | 受け口は andon のバイナリの中に作り、OpenTelemetry Collector は入れない | `internal/otel/otel.go`・`internal/otel/serve.go` | まだ無い | 生きている |
 | 3 | 受けるのは OTLP/HTTP の JSON のトレースとログだけで、metrics は受けない | `internal/otel/otel.go`・`docs/contract.md` §30 | 検査 | 生きている |
 | 4 | 受け口は boot と役の起動のたびに確かめて起動し、止まっていても課題を止めない | `internal/otel/env.go`・`internal/boot/start.go`・`docs/dispatcher.md` §7.2 | 検査 | 生きている |
@@ -25,7 +25,7 @@
 | 15 | 結果の記録に課題ごとの内訳 `breakdown` を足し、生の記録が消えたあとも残す | `internal/trace/breakdown.go`・`internal/dispatcher/outcome.go`・`schema/outcome.schema.json`・`docs/contract.md` §19 | 検査 | 生きている（待ちのうち問いの分は `question_ms` の名前にした。セルの本物でトークンの合計を比べる確かめは受け入れ条件 16） |
 | 16 | `andon measure` に内訳の節とプロファイルごとの節を足す | `internal/measure/breakdown.go`・`internal/trace/roletokens.go`・`schema/measure.schema.json`・`docs/contract.md` §13 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon metrics show` である |
 | 17 | 振り返りの入力に、課題ごとの内訳と、直しの前後の数字を足す | `internal/retro/numbers.go`・`internal/retro/retro.go`・`internal/retro/apply.go`・`docs/contract.md` §20・§21・`package/skills/retro/SKILL.md` | 検査 | 生きている（collect の出力は保存しないので、Chief of Staff のトークンは `andon retro patterns` が `retro.json` に書いて課題のフォルダに残す） |
-| 18 | 比べる形はバージョンごとの表にせず、プロファイルごとと直しの前後にする | `internal/measure/breakdown.go`（プロファイルごと）・`internal/retro/numbers.go`（直しの前後）・`docs/contract.md` §13・§20 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon metrics show` である |
+| 18 | 比べる形はバージョンごとの表にせず、プロファイルごとと直しの前後にする | `internal/measure/breakdown.go`（プロファイルごと）・`internal/retro/numbers.go`（直しの前後）・`docs/contract.md` §13・§20 | 検査 | 生きている |
 | 19 | Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない | `internal/otel/env.go`・`internal/otel/otel.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・`docs/contract.md` §30 | 検査 | 生きている（動かしての実測は当てたあとの検証。受け入れ条件 17）。「利用統計には触らない」は 2026-12-05 のオーナーの決定で覆された（事実 16 の追記。boot と Codex のプロファイルが `analytics.enabled = false` にする） |
 | 20 | セッションの記録から数える今のトークンは、そのまま残す | この ADR | 検査 | 生きている |
 | 21 | ダイジェストと通知には、このテーマで何も足さない | この ADR | 記録 | 生きている |

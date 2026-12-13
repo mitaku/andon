@@ -62,7 +62,7 @@ func deps(t *testing.T, labels map[string]string, profile string) envDeps {
 
 var worker = map[string]string{"project": "sample-site", "issue": "S-0012", "title": "返事の下書きボタン", "session": "56401e3a-30ce-4815-a5da-9acdc5bcf49f"}
 
-// 決めたこと 5 の細部の並び（属性のほか）。
+// ADR-0060 決めたこと 5 の細部の並び（属性のほか）。
 func wantLines(addr, attrs string) []string {
 	return []string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY=1",
@@ -165,7 +165,7 @@ func TestEnvSendsNothing(t *testing.T) {
 }
 
 // ADR-0060 決めたこと 19: --codex は Codex の -c の並び（ログとトレースを受け口の道へ JSON で、span_attributes に
-// 決めたこと 6 の 3 つ、ツールの出力の写しは 0 バイト）を出し、metrics_exporter は書かない。--codex-env は
+// ADR-0060 決めたこと 6 の 3 つ、ツールの出力の写しは 0 バイト）を出し、metrics_exporter は書かない。--codex-env は
 // resource 属性の環境変数を 1 つだけ出す（Codex の SDK が resource に読み、ログも課題に結ぶ）。
 func TestEnvCodex(t *testing.T) {
 	cos := map[string]string{"role": "chief-of-staff", "project": "sample-site"}

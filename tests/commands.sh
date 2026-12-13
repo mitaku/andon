@@ -10,7 +10,7 @@
 #      どれも表にある（ADR-0053 受け入れ条件 A8・ADR-0059 決めたこと 12・受け入れ条件 12）。
 #   A5・A11 プロジェクトを読む葉は全部 --project を受け、決まらなければ終了コード 2。
 #   A6 JSON を出せる葉（--help の「JSON: 」の行で選ぶ）は全部 --json を受け、標準出力を jq -e . で読める（決めたこと 13）。
-#   A11 3 以上の終了コードは --help に数と意味が出る。フックが打つ dispatcher wait・rewake は知らない引数でも 0（決めたこと 15）。
+#   A11 3 以上の終了コードは --help に数と意味が出る。フックが打つ dispatcher wait・rewake は知らない引数でも 0（ADR-0053 決めたこと 15）。
 # 道具は andon（tests/lib/andon.sh）・kanban・git・jq・perl と、偽の gh・hc。本物の hc と GitHub には出ない。
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -180,7 +180,7 @@ done <"$tmp/project-leaves"
 [ -z "$bad" ] && pass "プロジェクトを読む葉は全部 --project を受け、2つのセルの根で省くと終了コード 2 と2つの slug を出す" \
   || fail "プロジェクトを読む葉:"$'\n'"$bad"
 
-# === A6 JSON を出せる葉は全部 --json を受け、標準出力が JSON として読める（決めたこと 13） ===
+# === A6 JSON を出せる葉は全部 --json を受け、標準出力が JSON として読める（ADR-0053 決めたこと 13） ===
 # 表の欄で選ぶ: JSON を出せる葉は --help に「JSON: 」の行を持つ（go test ./internal/cli が欄と突き合わせる）。
 # 一時のセルに、PR の課題（report.json と、マージした PR を返す偽の gh）・起動する課題（予約キーを Chief of Staff の端末が書いた）・
 # 起動し直す課題（doing で端末が素のシェル、セッションの記録あり。偽の hc）を作り、葉ごとに --json を付けて打つ。
@@ -268,7 +268,7 @@ out=$(cd "$jc" && ANDON_WORKSPACE=$jc "$andon" issue finish J-0001 --project j -
 [ "$rc" = 2 ] && [[ "$out" == usage:* ]] && ! jq -e . >/dev/null 2>&1 <<<'andon issue: 起動した' \
   && pass "JSON でない出力は jq -e . で読めない。JSON を出せない葉の --json は使い方の誤りで断られる" || fail "JSON の読み方が何も見ていない: $rc $out"
 
-# === A11 3 以上の終了コードは --help に出る。フックの wait と rewake は知らない引数でも 0（決めたこと 15） ===
+# === A11 3 以上の終了コードは --help に出る。フックの wait と rewake は知らない引数でも 0（ADR-0053 決めたこと 15） ===
 # 焼いた andon の --help に出る 3 以上の数を、葉ごとに控えと比べる。コードの定数（exit… = N）と表の突き合わせは go test の TestExitsMatchCode
 got=
 while IFS= read -r l; do

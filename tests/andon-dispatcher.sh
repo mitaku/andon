@@ -1028,7 +1028,7 @@ sed -i "/^t7 $ce2\$/d" "$tmp/hc/live"
 
 # 4j. ADR-0056 A6（止める場面）: Chief of Staff が止めた課題（予約キー hold）は gate を回さない。判定のあとに止めたら、判定を捨てて
 #     gate の問いを閉じ、緑を黄（メンテナーの確認を待っています）に揃える。外したら次の巡で gate から回し直す。理由の課題が done に
-#     なったら、止めが残っている間だけ1回知らせる（決めたこと 7・9）
+#     なったら、止めが残っている間だけ1回知らせる（ADR-0056 決めたこと 7・9）
 hd=$(newtask '止める課題' person)
 hwhy=$(HC_TERMINAL_ID=t5 kanban add '止めた理由の問い' --profile claude --repo github.com/example/app)
 work "$hd" package/gate.json

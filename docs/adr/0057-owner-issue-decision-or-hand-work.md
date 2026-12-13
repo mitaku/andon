@@ -14,7 +14,7 @@
 | 3 | 手作業の印は、予約キー `only_owner` に理由を 1 行で書く | `docs/contract.md` §2・`internal/waiting/waiting.go` | 検査 | 生きている |
 | 4 | 問いも印も無いオーナーの課題は、判断として数えて灯す | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている |
 | 5 | オーナーの課題の判断の行は、前の課題が片付いてから出す。日付では隠さない | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 検査 | 生きている |
-| 6 | `andon waiting` の出力の形とバージョンは変えず、mod は変えない | `schema/waiting.schema.json`・`tests/host/screen.mjs` | 検査 | 生きている |
+| 6 | `andon waiting` の出力の形とバージョンは変えず、mod は変えない | `schema/waiting.schema.json`・`tests/host/screen.mjs` | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon waiting list` である |
 | 7 | `andon issue ask --new` を足し、オーナーの課題と問いを 1 回で置く | `internal/ledger/ask.go`・`internal/issue/leaves.go`・`process/states/issue.yaml`・`docs/contract.md` §5・`package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている。`--now` か `--later` のどちらかを必ず受ける（ADR-0062 決めたこと 10） |
 | 8 | 手作業の課題は、今の command のまま、印を足して作る | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | — | 覆された → ADR-0074（決めたこと 12。手作業を作る口は command `andon task create` になった） |
 | 9 | トリアージの apply は、判断を問いにして置き、手作業に印を付ける | `internal/triage/apply.go`・`internal/triage/decisions.go`・`package/skills/triage/SKILL.md`・`docs/contract.md` §15 のトリアージの読み方 | 検査 | 生きている。`person` の項目は `later` も要る（ADR-0062 決めたこと 10）。手作業の項目は束に行を足せる（ADR-0074 決めたこと 12） |
