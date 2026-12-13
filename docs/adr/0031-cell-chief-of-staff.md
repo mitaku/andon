@@ -7,14 +7,14 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | Chief of Staff はセルに 1 人にし、プロジェクトと kanban・委譲は残す | `docs/adr/0069-chief-of-staff-per-project.md` | 覆された → ADR-0069 |
-| 2 | プロジェクトごとに、Chief of Staff に代わる役は置かない | `docs/adr/0069-chief-of-staff-per-project.md` | 覆された → ADR-0069 |
-| 3 | Chief of Staff の作業フォルダはセルの repo の根にし、指揮側の Space はセルに 1 つにする | `docs/adr/0069-chief-of-staff-per-project.md` | 覆された → ADR-0069 |
-| 4 | 委譲のうち機械が止めない項目はセルに 1 つにし、止める項目はプロジェクトごとに残す | `docs/adr/0069-chief-of-staff-per-project.md` | 覆された → ADR-0069 |
-| 5 | セルの中のプロジェクトどうしに信頼の境界は無い。分けたい案件はセルを分ける | `docs/adr/0069-chief-of-staff-per-project.md` | 覆された → ADR-0069 |
-| 6 | 課題番号の取り違えは機械で止める（Chief Engineer の案。オーナーは選んでいない） | `docs/adr/0069-chief-of-staff-per-project.md` | 覆された → ADR-0069 |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | Chief of Staff はセルに 1 人にし、プロジェクトと kanban・委譲は残す | `docs/adr/0069-chief-of-staff-per-project.md` | — | 覆された → ADR-0069 |
+| 2 | プロジェクトごとに、Chief of Staff に代わる役は置かない | `docs/adr/0069-chief-of-staff-per-project.md` | — | 覆された → ADR-0069 |
+| 3 | Chief of Staff の作業フォルダはセルの repo の根にし、指揮側の Space はセルに 1 つにする | `docs/adr/0069-chief-of-staff-per-project.md` | — | 覆された → ADR-0069 |
+| 4 | 委譲のうち機械が止めない項目はセルに 1 つにし、止める項目はプロジェクトごとに残す | `docs/adr/0069-chief-of-staff-per-project.md` | — | 覆された → ADR-0069 |
+| 5 | セルの中のプロジェクトどうしに信頼の境界は無い。分けたい案件はセルを分ける | `docs/adr/0069-chief-of-staff-per-project.md` | — | 覆された → ADR-0069 |
+| 6 | 課題番号の取り違えは機械で止める（Chief Engineer の案。オーナーは選んでいない） | `docs/adr/0069-chief-of-staff-per-project.md` | — | 覆された → ADR-0069 |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

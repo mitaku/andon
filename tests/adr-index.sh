@@ -4,8 +4,7 @@
 #   --list        今の ADR の一覧を、1 本 1 行で番号の順に出す（ADR-0055 決めたこと 3）。
 #   --write-list  docs/adr/README.md の見出し「## 一覧」から下を、CHANGELOG.md の一番上のバージョンと本数の 1 行と、--list の出力で
 #                 置き換える。打つのはバージョンを切る PR（docs/operate.md §14）。ADR の PR は一覧に触らない。
-#   読むだけの口（ADR-0077 決めたこと 8）。行は「ADR-NNNN | 決定の番号 | 何を決めたか | 今の正 | 守るもの | 今」の 1 行で出す
-#   （4 列の ADR の守るものは「（4 列）」）。
+#   読むだけの口（ADR-0077 決めたこと 8）。行は「ADR-NNNN | 決定の番号 | 何を決めたか | 今の正 | 守るもの | 今」の 1 行で出す。
 #   --pending     「今」が「まだ実装していない」で始まる行を出す。ADR の番号を渡すと、その ADR の行（決定の番号も渡すと、その行）の
 #                 どれかが残っていれば終了コード 1 でその行を、残っていなければ 0 で 1 行を出す。索引に無い番号は終了コード 2。
 #   --find        「何を決めたか」か「今の正」に語かパスを含む行を出す。無ければ終了コード 1。
@@ -13,20 +12,20 @@
 #   --root <dir>  その木を見る・読む・書く（自己確認の写しに使う）。
 #
 # 口が無ければ検査する。ADR の冒頭の決定の索引がずれていないこと（ADR-0033 決めたこと 5・6、受け入れ条件 1〜4）。
-#   - 全部の ADR に索引（見出し「## 決定の索引」）が要る。索引が冒頭の最初の節にあり、表が 4 列（# ・何を決めたか・今の正・今）か
-#     5 列（# ・何を決めたか・今の正・守るもの・今。ADR-0077 決めたこと 3）で、番号の並びが「決めたこと」の番号の並びと同じ。
-#     移す間は 4 列と 5 列の両方を通す。「今の正」は「この ADR」か、repo に在るパスを `…` で書く。
+#   - 全部の ADR に索引（見出し「## 決定の索引」）が要る。索引が冒頭の最初の節にあり、表が 5 列
+#     （# ・何を決めたか・今の正・守るもの・今。ADR-0077 決めたこと 3）で、番号の並びが「決めたこと」の番号の並びと同じ。
+#     守るものの無い 4 列の表は落ちる（ADR-0077 決めたこと 11）。「今の正」は「この ADR」か、repo に在るパスを `…` で書く。
 #     「今」は 生きている・覆された・役目を終えた・まだ実装していない のどれかで始まる。
 #     覆されたは、どこが覆したかを「覆された → ADR-NNNN」か「覆された → この ADR の N」で書く（あとに（…）を添えてよい）。
 #     ADR-NNNN は在る別の ADR、N はその ADR の「決めたこと」に在る、行の自分と別の番号。
-#   - 5 列の ADR: 守るものは 検査・まだ無い・文・記録・— のどれか。「今」が 生きている か まだ実装していない の行は — でない。
+#   - 守るものは 検査・まだ無い・文・記録・— のどれか。「今」が 生きている か まだ実装していない の行は — でない。
 #     記録の行の「今の正」は「この ADR」。
 #   - 検査が指す決定（ADR-0077 決めたこと 4・5）: 検査の置き場（internal/gate/gate.go の CheckPlaces に model/ を足したもののうち、
 #     Markdown でないファイル）が「ADR-NNNN 決めたこと N」「ADR-NNNN の決めたこと N」と書いた所を、決定を指す所と読む。番号は「・」
 #     「、」で並べてよく、「N〜M」は範囲。全角の数字と、ASCII の「,」（並び）と「-」（範囲）も同じに読む。番号のすぐ後に「（言及）」と
 #     書いた所は数えない。印が外すのは、すぐ前の 1 つ（並びの最後の番号か範囲）だけ。読めないファイルとフォルダがあれば落ちる。
 #     symlink は辿るが、辿ってきた道の実体かその上を指すものは辿らない。指す決定は索引に在り、その行の「今」は
-#     「まだ実装していない」でない（「まだ実装していない（一部」で始まる行はよい）。ここまでは 4 列の ADR にも当てる。5 列の ADR では、
+#     「まだ実装していない」でない（「まだ実装していない（一部」で始まる行はよい）。
 #     指す行の守るものが 検査 か — で、守るものが 検査 の行はどこかが指す。
 #   - 覆す行（ADR-0077 決めたこと 7）: 「決めたこと」の項の下の「覆す: ADR-NNNN 決めたこと N」は相手の行の「今」に「覆された → ADR-<自分>」を、
 #     「（一部）」を付けた行は相手の「今」のどこかに「ADR-<自分>」を求める。同じ ADR の中は「覆す: この ADR の N」で、「ADR-<自分>」の
@@ -67,8 +66,8 @@ REWRITE = "bash tests/adr-index.sh --write-list を打つ"
 # タイトルから落とす末尾の括弧（「（仕様・設計。日付…）」「（日付…）」）。ほかの括弧はタイトルのうち
 TITLE_TAIL = re.compile(r"（(?:仕様・設計|[0-9]{4}-[0-9]{2}-[0-9]{2})(?:[^（）]|（[^（）]*）)*）$")
 NOW = ("生きている", "覆された", "役目を終えた", "まだ実装していない")
-HEADER = ["#", "何を決めたか", "今の正", "今"]
-HEADER5 = ["#", "何を決めたか", "今の正", "守るもの", "今"]  # 5 列目「守るもの」（ADR-0077 決めたこと 3）。移す間は 4 列も通す
+HEADER = ["#", "何を決めたか", "今の正", "守るもの", "今"]  # 5 列目「守るもの」（ADR-0077 決めたこと 3）
+HEADER4 = ["#", "何を決めたか", "今の正", "今"]  # 守るものの無い前の形。全部の ADR が 5 列になったので落とす（ADR-0077 決めたこと 11）
 GUARDS = ("検査", "まだ無い", "文", "記録")
 DASH = "—"
 PENDING = "まだ実装していない"
@@ -184,8 +183,8 @@ for n in sorted(nums):
         fail(f"docs/adr/: 番号 {n} の ADR が {len(same)} 本ある（{'・'.join(same)}）。あとからマージする側が tests/adr-new で番号を取り直す")
 
 index_from = len(fails)  # ここから先の落ちた文は索引と検査の置き場のもの。読むだけの口は、これがあると答えない
-table = {}  # (ADR の番号, 決定の番号) →{"what", "src", "guard"（4 列の ADR は None）, "now"}
-cols = {}   # ADR の番号 → 索引の列の数
+table = {}  # (ADR の番号, 決定の番号) →{"what", "src", "guard", "now"}
+indexed = set()  # 索引の表を読めた ADR の番号
 for f, lines in bodies.items():
     path = f"docs/adr/{f}"
     num = f[:4]
@@ -200,20 +199,19 @@ for f, lines in bodies.items():
         fail(f"{path}: 決定の索引が冒頭（状態行の下の最初の節）に無い（最初の節は「{secs[0][0]}」）")
     rows = [ln for ln in idx[0][1] if ln.startswith("|")]
     cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
-    if len(cells) < 2 or cells[0] not in (HEADER, HEADER5) or not all(re.fullmatch(r":?-+:?", c) for c in cells[1]):
-        fail(f"{path}: 索引の表の見出しが「| # | 何を決めたか | 今の正 | 今 |」か「| # | 何を決めたか | 今の正 | 守るもの | 今 |」と区切りの行でない")
+    if cells and cells[0] == HEADER4:
+        fail(f"{path}: 索引が 4 列で、「守るもの」の列が無い。全部の ADR の索引は「| # | 何を決めたか | 今の正 | 守るもの | 今 |」の 5 列")
         continue
-    width = len(cells[0])
-    cols[num] = width
+    if len(cells) < 2 or cells[0] != HEADER or not all(re.fullmatch(r":?-+:?", c) for c in cells[1]):
+        fail(f"{path}: 索引の表の見出しが「| # | 何を決めたか | 今の正 | 守るもの | 今 |」と区切りの行でない")
+        continue
+    indexed.add(num)
     got = []
     for c in cells[2:]:
-        if len(c) != width:
-            fail(f"{path}: 索引の行が {width} 列でない: | {' | '.join(c)} |")
+        if len(c) != 5:
+            fail(f"{path}: 索引の行が 5 列でない: | {' | '.join(c)} |")
             continue
-        if width == 5:
-            n, what, src, guard, now = c
-        else:
-            (n, what, src, now), guard = c, None
+        n, what, src, guard, now = c
         if not n.isdigit():
             fail(f"{path}: 索引の # が番号でない: {n}")
             continue
@@ -221,13 +219,12 @@ for f, lines in bodies.items():
         table[(num, int(n))] = {"what": what, "src": src, "guard": guard, "now": now}
         if not what:
             fail(f"{path}: 索引の {n} の「何を決めたか」が空")
-        if guard is not None:
-            if guard not in GUARDS + (DASH,):
-                fail(f"{path}: 索引の {n} の「守るもの」が {'・'.join(GUARDS)} のどれでも「{DASH}」でもない: {guard}")
-            elif guard == DASH and now.startswith(("生きている", PENDING)):
-                fail(f"{path}: 索引の {n} の「今」が {now.split('（')[0].split('。')[0]} なのに「守るもの」が「{DASH}」。{'・'.join(GUARDS)} のどれかを書く")
-            elif guard == "記録" and src != "この ADR":
-                fail(f"{path}: 索引の {n} の「守るもの」が記録なのに、「今の正」が「この ADR」でない: {src}")
+        if guard not in GUARDS + (DASH,):
+            fail(f"{path}: 索引の {n} の「守るもの」が {'・'.join(GUARDS)} のどれでも「{DASH}」でもない: {guard}")
+        elif guard == DASH and now.startswith(("生きている", PENDING)):
+            fail(f"{path}: 索引の {n} の「今」が {now.split('（')[0].split('。')[0]} なのに「守るもの」が「{DASH}」。{'・'.join(GUARDS)} のどれかを書く")
+        elif guard == "記録" and src != "この ADR":
+            fail(f"{path}: 索引の {n} の「守るもの」が記録なのに、「今の正」が「この ADR」でない: {src}")
         if src != "この ADR":
             ps = re.findall(r"`([^`]+)`", src)
             if not ps:
@@ -256,7 +253,7 @@ def doc(num):
 def row_line(key):
     """--pending・--find が出す 1 行: ADR の番号、決定の番号、何を決めたか、今の正、守るもの、今。"""
     r = table[key]
-    return " | ".join([f"ADR-{key[0]}", str(key[1]), r["what"], r["src"], r["guard"] if r["guard"] is not None else "（4 列）", r["now"]])
+    return " | ".join([f"ADR-{key[0]}", str(key[1]), r["what"], r["src"], r["guard"], r["now"]])
 
 def spread(text):
     """「3・5、7〜9」を [3, 5, 7, 8, 9] に広げる（範囲は「〜」「～」「-」）。"""
@@ -410,7 +407,7 @@ if mode == "pending":
     keys = sorted(k for k in table if table[k]["now"].startswith(PENDING))
     if args:
         a = args[0].removeprefix("ADR-").zfill(4)
-        if a not in cols:
+        if a not in indexed:
             print(f"ADR-{a} の索引が無い", file=sys.stderr)
             sys.exit(2)
         named = [(a, int(n)) for n in args[1:]] or [k for k in table if k[0] == a]
@@ -429,11 +426,10 @@ ptrs = points()
 
 if mode == "guards":
     unsure()
-    five = sorted(k for k in table if cols[k[0]] == 5)
-    print(f"守るもの（5 列の ADR {sum(1 for c in cols.values() if c == 5)} 本・{len(five)} 行。4 列の ADR は {sum(1 for c in cols.values() if c == 4)} 本）:")
+    print(f"守るもの（ADR {len({k[0] for k in table})} 本・{len(table)} 行）:")
     for g in GUARDS + (DASH,):
-        print(f"  {g}: {sum(1 for k in five if table[k]['guard'] == g)}")
-    weak = [k for k in five if table[k]["guard"] == "まだ無い" and table[k]["now"].startswith("生きている")]
+        print(f"  {g}: {sum(1 for k in table if table[k]['guard'] == g)}")
+    weak = [k for k in sorted(table) if table[k]["guard"] == "まだ無い" and table[k]["now"].startswith("生きている")]
     print(f"「生きている」で「まだ無い」の行: {len(weak)}")
     for k in weak:
         print(f"  {row_line(k)}")
@@ -444,7 +440,7 @@ if mode == "guards":
     print(f"「（言及）」の印: {len({(w, a) for w, a, n, mention in ptrs if mention})} か所")
     sys.exit()
 
-# 検査が指す決定と索引を照らす（ADR-0077 決めたこと 5）。印の付いた所は数えない。今と、索引に無い決定は 4 列の ADR にも当てる
+# 検査が指す決定と索引を照らす（ADR-0077 決めたこと 5）。印の付いた所は数えない
 pointed = {}
 for where, a, n, mention in ptrs:
     if not mention:
@@ -457,7 +453,7 @@ for (a, n), wheres in sorted(pointed.items()):
         continue
     if r["now"].startswith(PENDING) and not r["now"].startswith(PARTLY):
         fail(f"{doc(a)}: 索引の {n} の「今」が「{PENDING}」なのに、{at} が指している。実装が済んだなら直し、一部なら「{PARTLY}。残りは…）」と残りを書く")
-    if r["guard"] not in (None, "検査", DASH):
+    if r["guard"] not in ("検査", DASH):
         fail(f"{doc(a)}: 索引の {n} の「守るもの」が{r['guard']}なのに、{at} が指している。守っているなら「検査」と書き、守っていない言及なら番号のすぐ後に「（言及）」を書く")
 for k in sorted(table):
     if table[k]["guard"] == "検査" and k not in pointed:
@@ -810,8 +806,11 @@ expect fail '5 列の索引に 4 列の行がある写しで落ちる' 'docs/adr
 setup; fake 9990 5 '| 1 | 作り物 | この ADR | — | 役目を終えた |' '| 2 | 作り物 | この ADR | 文 | 生きている |' '| 3 | 作り物 | この ADR | まだ無い | まだ実装していない |' \
   '| 4 | 作り物 | この ADR | — | 覆された → この ADR の 2 |'
 under 9990 2 '覆す: この ADR の 4'
+expect ok '役目を終えた・覆された の行が「—」の写しは通る'
 fake 0000 4 '| 1 | 作り物 | この ADR | 生きている |'
-expect ok '4 列の ADR と 5 列の ADR が並び、役目を終えた・覆された の行が「—」の写しは通る'
+expect fail '守るものの無い 4 列の ADR が 1 本ある写しで落ちる' 'docs/adr/0000-fake.md: 索引が 4 列で、「守るもの」の列が無い'
+setup; sed -i '/^## 決定の索引$/,/^## /s/^\(|[^|]*|[^|]*|[^|]*\)|[^|]*\(|[^|]*|\)$/\1\2/' "$tmp/r/$a02"
+expect fail '本物の ADR の索引から守るものの列を抜いた写しで落ちる' "$a02: 索引が 4 列で、「守るもの」の列が無い"
 
 # 2: 守るものが検査の行を、どこかが指す。印の付いた所・Markdown・検査の置き場の外は数えない
 setup; fake 9990 5 '| 1 | 作り物 | この ADR | 検査 | 生きている |'
@@ -893,12 +892,12 @@ setup; gatecopy; sed -i 's|var CheckPlaces = |var placesRenamed = |' "$tmp/r/int
 expect fail 'gate.go に CheckPlaces が無い写しで落ちる' 'から glob を読めない'
 verify 'そのとき --guards は終了コード 2 で答えない' test "$(rc copy --guards)" = 2
 
-# 4: 指す行の「今」が「まだ実装していない」。「（一部」で始まる行と、4 列の ADR も同じ
-setup; fake 0000 4 '| 1 | 作り物 | この ADR | まだ実装していない |'; point "ADR-0000 $k 1"
-expect fail '4 列の ADR の「まだ実装していない」の行を指す写しで落ちる' 'docs/adr/0000-fake.md: 索引の 1 の「今」が「まだ実装していない」なのに、tests/guard-sample.sh:1 が指している'
-row 0000 1 '| 1 | 作り物 | この ADR | まだ実装していない（一部。残りは作り物） |'
+# 4: 指す行の「今」が「まだ実装していない」。「（一部」で始まる行は除く。ADR-0077 より前の ADR も同じ
+setup; fake 0000 5 '| 1 | 作り物 | この ADR | 検査 | まだ実装していない |'; point "ADR-0000 $k 1"
+expect fail 'ADR-0077 より前の ADR の「まだ実装していない」の行を指す写しで落ちる' 'docs/adr/0000-fake.md: 索引の 1 の「今」が「まだ実装していない」なのに、tests/guard-sample.sh:1 が指している'
+row 0000 1 '| 1 | 作り物 | この ADR | 検査 | まだ実装していない（一部。残りは作り物） |'
 expect ok '「まだ実装していない（一部」で始まる行は、指されても通る'
-row 0000 1 '| 1 | 作り物 | この ADR | まだ実装していない。一部 |'
+row 0000 1 '| 1 | 作り物 | この ADR | 検査 | まだ実装していない。一部 |'
 expect fail '「一部」を「（一部」で始めない行は落ちる' 'docs/adr/0000-fake.md: 索引の 1 の「今」が「まだ実装していない」なのに'
 setup; fake 9990 5 '| 1 | 作り物 | この ADR | 検査 | まだ実装していない |'; point "ADR-9990 $k 1"
 expect fail '5 列の ADR の「まだ実装していない」の行を指す写しで落ちる' "$a9990 1 の「今」が「まだ実装していない」なのに"
@@ -911,32 +910,32 @@ point "ADR-9989 $k 1（言及）"; expect ok '索引に無い決定でも「（�
 setup; fake 9990 5 '| 1 | 作り物 | `tests/adr-index.sh` | 記録 | 生きている |'
 expect fail '記録の行の「今の正」が「この ADR」でない写しで落ちる' "$a9990 1 の「守るもの」が記録なのに、「今の正」が「この ADR」でない"
 
-# 6: 覆す行と相手の索引の行。9991 が 9990（4 列）を覆す
+# 6: 覆す行と相手の索引の行。9991 が 9990 を覆す
 cover() { # cover: 9990 の 3 行と 9991 の 3 行を置く
   setup
-  fake 9990 4 '| 1 | 作り物 | この ADR | 生きている |' '| 2 | 作り物 | この ADR | 生きている |' '| 3 | 作り物 | この ADR | 生きている |'
+  fake 9990 5 '| 1 | 作り物 | この ADR | 記録 | 生きている |' '| 2 | 作り物 | この ADR | 記録 | 生きている |' '| 3 | 作り物 | この ADR | 記録 | 生きている |'
   fake 9991 5 '| 1 | 作り物 | この ADR | 記録 | 生きている |' '| 2 | 作り物 | この ADR | 記録 | 生きている |' '| 3 | 作り物 | この ADR | 記録 | 生きている |'
 }
 cover; under 9991 1 "覆す: ADR-9990 $k 1"
 expect fail '全部を覆す行の相手が「覆された → ADR-NNNN」でない写しで落ちる' "docs/adr/9991-fake.md:$(grep -n '^   覆す:' "$tmp/r/docs/adr/9991-fake.md" | sed -n '1s/:.*//p'): ADR-9990 の$k 1 を覆すのに、相手の索引の行の「今」が「覆された → ADR-9991」でない"
-row 9990 1 '| 1 | 作り物 | この ADR | 覆された → ADR-9991 |'; expect ok '相手を「覆された → ADR-NNNN」にすれば通る'
-row 9990 1 '| 1 | 作り物 | この ADR | 覆された → ADR-0077（作り物） |'; expect fail '相手が別の ADR に覆されたと書く写しで落ちる' '「今」が「覆された → ADR-9991」でない'
+row 9990 1 '| 1 | 作り物 | この ADR | — | 覆された → ADR-9991 |'; expect ok '相手を「覆された → ADR-NNNN」にすれば通る'
+row 9990 1 '| 1 | 作り物 | この ADR | — | 覆された → ADR-0077（作り物） |'; expect fail '相手が別の ADR に覆されたと書く写しで落ちる' '「今」が「覆された → ADR-9991」でない'
 cover; under 9991 2 "覆す: ADR-9990 $k 2（一部）"
 expect fail '一部を覆す行の相手の「今」に番号が無い写しで落ちる' "ADR-9990 の$k 2 を一部覆すのに、相手の索引の行の「今」に「ADR-9991」が無い"
-row 9990 2 '| 2 | 作り物 | この ADR | 生きている（ADR-99910 が作り物） |'; expect fail '相手の「今」が番号を頭に含む別の番号だけの写しで落ちる' '「今」に「ADR-9991」が無い'
-row 9990 2 '| 2 | 作り物 | この ADR | 生きている（ADR-9991 が一部を覆す） |'; expect ok '相手の「今」に番号を書けば通る'
+row 9990 2 '| 2 | 作り物 | この ADR | 記録 | 生きている（ADR-99910 が作り物） |'; expect fail '相手の「今」が番号を頭に含む別の番号だけの写しで落ちる' '「今」に「ADR-9991」が無い'
+row 9990 2 '| 2 | 作り物 | この ADR | 記録 | 生きている（ADR-9991 が一部を覆す） |'; expect ok '相手の「今」に番号を書けば通る'
 cover; under 9991 3 '覆す: この ADR の 1'
 expect fail '同じ ADR の中で覆す行の相手が「覆された → この ADR の N」でない写しで落ちる' "ADR-9991 の$k 1 を覆すのに、相手の索引の行の「今」が「覆された → この ADR の 3」でない"
 row 9991 1 '| 1 | 作り物 | この ADR | — | 覆された → この ADR の 3 |'; expect ok '相手を「覆された → この ADR の N」にすれば通る'
-cover; under 9991 1 "覆す: ADR-9990 $k 1・ADR-9990 $k 2（一部）"; row 9990 1 '| 1 | 作り物 | この ADR | 覆された → ADR-9991 |'
+cover; under 9991 1 "覆す: ADR-9990 $k 1・ADR-9990 $k 2（一部）"; row 9990 1 '| 1 | 作り物 | この ADR | — | 覆された → ADR-9991 |'
 expect fail '相手を「・」で並べた行の 2 つ目の相手が合わない写しで落ちる' "ADR-9990 の$k 2 を一部覆すのに"
-row 9990 2 '| 2 | 作り物 | この ADR | 生きている（ADR-9991 が一部を覆す） |'; expect ok '並べた相手が両方合えば通る'
-cover; row 9990 3 '| 3 | 作り物 | この ADR | 覆された → ADR-9991 |'
+row 9990 2 '| 2 | 作り物 | この ADR | 記録 | 生きている（ADR-9991 が一部を覆す） |'; expect ok '並べた相手が両方合えば通る'
+cover; row 9990 3 '| 3 | 作り物 | この ADR | — | 覆された → ADR-9991 |'
 expect fail 'ADR-0077 より後の ADR が覆した行で、相手に「覆す:」の行が無い写しで落ちる' "docs/adr/9990-fake.md: 索引の 3 は ADR-9991 に覆されたのに、ADR-9991 の「決めたこと」に「覆す: ADR-9990 $k 3」の行が無い"
 under 9991 2 "覆す: ADR-9990 $k 3"; expect ok '覆した側に「覆す:」の行を足せば通る'
 cover; row 9991 1 '| 1 | 作り物 | この ADR | — | 覆された → この ADR の 2 |'
 expect fail '同じ ADR の中で覆された行に、覆した項の「覆す:」の行が無い写しで落ちる' '索引の 1 は この ADR の 2 に覆されたのに'
-cover; fake 0000 4 '| 1 | 作り物 | この ADR | 覆された → この ADR の 2 |' '| 2 | 作り物 | この ADR | 生きている |'
+cover; fake 0000 5 '| 1 | 作り物 | この ADR | — | 覆された → この ADR の 2 |' '| 2 | 作り物 | この ADR | 記録 | 生きている |'
 expect ok 'ADR-0076 までの ADR が覆した行には「覆す:」の行を求めない'
 cover; under 9991 1 '覆す: 9990 の 1'
 expect fail '「覆す:」の行が決まった形でない写しで落ちる' '「覆す:」の行が「決めたこと」の項の下で'
@@ -972,9 +971,6 @@ verify '--find は「何を決めたか」に語を含む行を 1 行で出す' 
 verify 'そのときの行は ADR・決定・何を決めたか・今の正・守るもの・今' cmp -s "$tmp/out" <(printf '%s\n' "$line1")
 verify '--find は「今の正」にパスを含む行を出す' test "$(rc copy --find tests/adr-new)" = 0
 verify 'そのとき作り物の 2 の行を出す' grep -qxF 'ADR-9990 | 2 | 作り物 | `tests/adr-new` | 文 | 生きている' "$tmp/out"
-fake 0000 4 '| 1 | 四列の作り物 | この ADR | 生きている |'
-verify '--find は 4 列の ADR の行も出す' test "$(rc copy --find 四列の作り物)" = 0
-verify 'そのとき守るものを「（4 列）」と出す' cmp -s "$tmp/out" <(printf '%s\n' 'ADR-0000 | 1 | 四列の作り物 | この ADR | （4 列） | 生きている')
 verify '--find は当たらなければ終了コード 1' test "$(rc copy --find 'どの行にも無い語-x')" = 1
 verify 'そのとき何も出さない' test ! -s "$tmp/out"
 guards() { sed -n "s/^$1: //p" "$tmp/g"; } # guards <見出し>: --guards の出力（$tmp/g）のその行の数
