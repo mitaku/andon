@@ -47,6 +47,7 @@ await check('1 知らない通知: 何も送らず、何も読まず、何も起
   assert.deepEqual([d.sent.length, d.reads, d.runs, d.exits], [1, [], [], []]);
 }));
 
+// ADR-0045 決めたこと 7
 await check('2 色: 消灯・琥珀・赤で 1 通ずつ。同じ値の読み直しでは送らない（4 つの場合）', async () => {
   for (const [light, color] of [[null, 'dark'], ['amber', 'amber'], ['red', 'red']]) {
     await withDeck({}, async (d) => {
@@ -89,6 +90,7 @@ await check('3 内訳: 合計と、急ぐ順に 0 でない 2 行まで。消灯
   }
 });
 
+// ADR-0045 決めたこと 2・6
 await check('4 分からない: 読めない 7 つの場合。消灯と違う絵で、読める値で灯りに戻る', async () => {
   const bad = {
     'まだ読めていない': null,
@@ -123,6 +125,7 @@ await check('4 分からない: 読めない 7 つの場合。消灯と違う絵
   }
 });
 
+// ADR-0045 決めたこと 2
 await check('5 古さ: 91 秒で分からない、新しい at で戻る。読めない回は 90 秒まで前の値（3 つの場合）', async () => {
   await withDeck({}, async (d) => {
     d.lamp(value(d, { light: 'amber', merge: 1 }));
@@ -148,6 +151,7 @@ await check('5 古さ: 91 秒で分からない、新しい at で戻る。読�
   }
 });
 
+// ADR-0045 決めたこと 8
 await check('6 押す: do の終わり方ごとの起動と showAlert。連打は捨てる（6 つの場合）', async () => {
   const CALL = ['do', 'inbox.call'];
   const how = (call, bare = { code: 0 }) => (_bin, args) => (args.length ? call : bare);
@@ -199,6 +203,7 @@ await check('6 押す: do の終わり方ごとの起動と showAlert。連打�
   });
 });
 
+// ADR-0045 決めたこと 13
 await check('7 置き場と実行ファイル（6 つの場合）', async () => {
   for (const [env, want] of [
     [{ HERDR_APP_HOME: '/srv/app', XDG_CONFIG_HOME: '/srv/xdg' }, '/srv/app/shared.json'],
@@ -220,6 +225,7 @@ await check('7 置き場と実行ファイル（6 つの場合）', async () => 
   }
 });
 
+// ADR-0045 決めたこと 4
 await check('8 見えている間だけ読む。タイマーは 1 本（5 つの場合）', () => withDeck({}, async (d) => {
   d.open();
   assert.deepEqual([d.reads.length, d.intervals.size], [0, 0], '見える前に読んだ');
@@ -258,6 +264,7 @@ const wtexts = (d) => textsOf(W(d).at(-1));
 const FIRST = [term('t1', 'working'), term('t2', 'working', { issue: 'S-0001', project: 'p' }), term('t3', 'working', {}),
   term('t4', 'blocked'), term('t5', 'done', { role: 'chief-engineer', issue: 'S-0002' })];
 
+// ADR-0045 決めたこと 15・16
 await check('15 Working: 見えると hc events を 1 つ起動し、role か issue の working を数える（5 つの場合）', async () => {
   await withDeck({ ends: live() }, async (d) => {
     d.event('willAppear', 'w1', WORKING);
@@ -458,6 +465,7 @@ async function folderFaults(dir) {
   return out;
 }
 
+// ADR-0045 決めたこと 10
 await check('9 フォルダ: 依存も lock も無く、読むのは node: と自分の部品だけ（当たる場合つき）', async () => {
   assert.deepEqual(await folderFaults(PLUGIN), []);
   const spoiled = {
@@ -510,6 +518,7 @@ async function manifestFaults(dir, manifest, base = path.basename(dir)) {
   return out;
 }
 
+// ADR-0045 決めたこと 3・11
 await check('9 manifest: UUID・Node.js 26・アプリ 7.1・2 つの偽の指定・画像（当たる場合つき）', async () => {
   const manifest = JSON.parse(await readFile(`${PLUGIN}/manifest.json`, 'utf8'));
   assert.deepEqual(await manifestFaults(PLUGIN, manifest), []);

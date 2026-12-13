@@ -96,7 +96,7 @@ func TestMainArgs(t *testing.T) {
 	}
 }
 
-// andon cell init --print は、andon cell init が置くのと同じ中身を出し、作業フォルダに何も書かない（ADR-0048 受け入れ条件 9）
+// andon cell init --print は、andon cell init が置くのと同じ中身を出し、作業フォルダに何も書かない（ADR-0048 決めたこと 11。受け入れ条件 9）
 func TestPrint(t *testing.T) {
 	cell := filepath.Join(t.TempDir(), "x-cell")
 	if err := Init(Options{Slug: "x", Dir: cell, Image: "example.com/andon:test"}); err != nil {

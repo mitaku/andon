@@ -110,7 +110,7 @@ sees() {
 # shell-and.sh は tests/ の下のシェルの、set -e で止まらない A && B の判定を見る。検査の1本だけを書き換えた PR でも走るよう、いつもの側に置く
 # shell-sigpipe.sh は tests/ の下のシェルの、pipefail の下の pipe の後ろの途中で抜ける読み手（head・grep -q）を見る。同じ理由でいつもの側に置く
 # readme.sh は 2 つの README の構成と、README が指す相対リンクの先が在ることを見る。README が指す文書を消す・動かす PR でも走るよう、
-# いつもの側に置く（ADR-0046 決めたこと 10）
+# いつもの側に置く（ADR-0046 決めたこと 10（言及））
 declare -A run=([tests/public.sh]=1 [tests/public-selftest.sh]=1 [tests/smoke.sh]=1 [tests/ci.sh]=1 [tests/words.sh]=1 [tests/words-selftest.sh]=1 [tests/agents-md.sh]=1 [tests/verify-andon.sh]=1 [tests/shell-and.sh]=1 [tests/shell-sigpipe.sh]=1 [tests/readme.sh]=1)
 light=false # 重い検査を除く全部
 all=false   # 重い検査も含む全部（知らないパス）

@@ -2508,6 +2508,7 @@ await check('inbox: 「次へ」は Needs you の行を古い順に回り、無�
 const lampPuts = (c) => (c.calls.puts ?? []).filter(([k]) => k === 'inbox.lamp').map(([, v]) => v);
 const oneCell = (extra = {}) => ({ terms: [cos('cell/t1', 'sample-site')], machines: [{ name: 'cell' }], items: { 'sample-site': [] }, ...extra });
 
+// ADR-0045 決めたこと 5
 await check('inbox.lamp: version と at、置き直しの決まり（ADR-0045 受け入れ条件 10 の 7 つの場合）', async () => {
   const state = oneCell();
   const c = await inboxCell(state);
@@ -2580,6 +2581,7 @@ await check('inbox.lamp: 写しが 2 つでも 30 秒に置くのは 1 回（ADR
   }
 });
 
+// ADR-0045 決めたこと 14
 await check('inbox → plugin: 本物の mod が置いた値を、本物の plugin が同じ色と合計で描く（ADR-0045 受け入れ条件 11）', async () => {
   const state = oneCell();
   state.terms.push(sampleTerm('cell/t2', 'error', { project: 'sample-site', issue: 'S-0002' }), sampleTerm('cell/t3', 'blocked', { project: 'sample-site', issue: 'S-0003' }));
@@ -2604,6 +2606,7 @@ await check('inbox → plugin: 本物の mod が置いた値を、本物の plug
   } finally { await d.done(); }
 });
 
+// ADR-0045 決めたこと 9
 await check('inbox.call: Needs you の古い順 → 件数の行 → 先頭（ADR-0045 受け入れ条件 12 の 5 つの場合）', async () => {
   const PANE = [['layout.show', { id: 'panel' }], ['layout.select', { stack: 'panel-body', child: 'waiting' }]];
   const peek = (t) => [['terminal.peek', { terminal: `cell/${t}` }]];
