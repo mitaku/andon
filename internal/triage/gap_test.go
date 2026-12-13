@@ -70,7 +70,7 @@ func gapReport(gaps string) string {
 	return `{"commit": "` + gapCommit + `", "gaps": [` + gaps + `]}`
 }
 
-// 申告を持つ報告から、andon triage collect が種類 gap の項目を 1 件ずつ出す（ADR-0061 受け入れ条件 3）。
+// 申告を持つ報告から、andon triage collect が種類 gap の項目を 1 件ずつ出す（ADR-0061 決めたこと 6・8。受け入れ条件 3）。
 // 項目の文に種類と先と本文があり、同じ先を名指した別の課題の申告（課題の id と種類と本文）が添えられる。
 // Chief Engineer の課題の申告も項目になる。gaps の無い報告からは出ず、人向けの報告の ## Gaps の行はどの項目にもならない。
 func TestCollectPicksGapsFromReportJSON(t *testing.T) {
@@ -153,7 +153,7 @@ func TestCollectPicksGapsFromReportJSON(t *testing.T) {
 }
 
 // 種類 gap の項目を閉じ方 first（1 件目）で閉じた判定は、apply --dry-run を通り、Chief of Staff の「閉じてよい」を待つ表に出る。
-// 種類 agents の項目を first で閉じた判定は断られる（ADR-0061 受け入れ条件 4 を ADR-0062 決めたこと 13 で読み替えたもの）。
+// 種類 agents の項目を first で閉じた判定は断られる（ADR-0061 決めたこと 8。受け入れ条件 4 を ADR-0062 決めたこと 13 で読み替えたもの）。
 func TestApplyDryRunTakesFirstForGap(t *testing.T) {
 	gap := "missing package/skills/worker/SKILL.md: 置き場が書いていない"
 	issues := []gapIssue{{id: "T-0001", title: "担当の課題", status: "done",
@@ -209,7 +209,7 @@ func TestApplyDryRunTakesFirstForGap(t *testing.T) {
 }
 
 // 種類 remember・memory・next の項目の閉じ方 first（Andon の skill とパッケージの直しで根拠が 1 件）は、Chief of Staff の
-// 「閉じてよい」があれば当たり、無ければ kanban にも記録の置き場にも手を入れない。種類 agents の first は断る（ADR-0062 受け入れ条件 12）。
+// 「閉じてよい」があれば当たり、無ければ kanban にも記録の置き場にも手を入れない。種類 agents の first は断る（ADR-0062 決めたこと 13・受け入れ条件 12）。
 // 偽の kanban の CLI は list と show のほかを打たれると落ちるので、当たった回は kanban を書いていない。
 func TestApplyFirstForRememberMemoryNext(t *testing.T) {
 	issues := []gapIssue{{id: "T-0001", title: "担当の課題", status: "done", reportJSON: `{"commit": "` + gapCommit + `"}`,

@@ -283,7 +283,7 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-// TestDecideDelegationLast は ADR-0056 受け入れ条件 A1: 委譲の外（オーナーがマージする変更）かは、検査・CI・レビュー・
+// TestDecideDelegationLast は ADR-0056 決めたこと 4（受け入れ条件 A1）: 委譲の外（オーナーがマージする変更）かは、検査・CI・レビュー・
 // 受け入れ条件・CI の待ちのあとに見る。差し戻す理由があれば先に担当へ、CI が走っていれば待つ。オーナー待ちになるのは、
 // 委譲の中なら通していた PR だけで、理由は委譲の 1 件。PR の事情・予約キー・条件表の理由は、今の順のままオーナー待ち。
 func TestDecideDelegationLast(t *testing.T) {

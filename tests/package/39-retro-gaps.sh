@@ -1,5 +1,5 @@
 # tests/package/39-retro-gaps.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
-#  39. 振り返りが申告と問いを読む（ADR-0061 受け入れ条件 11 のうち skill retro の分）: skill retro の読む表に束の gaps があり、
+#  39. 振り返りが申告と問いを読む（ADR-0061 決めたこと 9・10。受け入れ条件 11 のうち skill retro の分）: skill retro の読む表に束の gaps があり、
 #      申告だけではパターンにしない（裏づけとして読む）と書いてあり、問いの繰り返しを自分の報告の gaps[] に missing で書く節がある。
 #      問いと申告を根拠に指せないことも書いてある。
 # === 39. 振り返りの申告と問い（skill retro） ===

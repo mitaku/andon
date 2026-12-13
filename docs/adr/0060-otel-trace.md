@@ -6,32 +6,32 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 範囲は、受け口と保存、課題 1 件の流れを引く command、measure と振り返りへの内訳、直しの前後の比較までにする | この ADR・`docs/design.md` §1.9・§2.2・§4 | 生きている |
-| 2 | 受け口は andon のバイナリの中に作り、OpenTelemetry Collector は入れない | `internal/otel/otel.go`・`internal/otel/serve.go` | 生きている |
-| 3 | 受けるのは OTLP/HTTP の JSON のトレースとログだけで、metrics は受けない | `internal/otel/otel.go`・`docs/contract.md` §30 | 生きている |
-| 4 | 受け口は boot と役の起動のたびに確かめて起動し、止まっていても課題を止めない | `internal/otel/env.go`・`internal/boot/start.go`・`docs/dispatcher.md` §7.2 | 生きている |
-| 5 | 送る設定は起動の行で渡し、役の起動だけが送る | `internal/otel/env.go`・`package/templates/`・`docs/contract.md` §30 | 生きている |
-| 6 | セッションを課題に結ぶのは、起動のときに載せる resource 属性にする | `internal/otel/env.go`・`docs/contract.md` §30 | 生きている |
-| 7 | ツールの詳細は載せ、プロンプトと応答の本文は載せない | `internal/otel/env.go`・`docs/contract.md` §30 | 生きている |
-| 8 | 受け口は、書く前に個人の属性を落とし、秘密の形を伏せる | `internal/otel/otel.go`・`docs/contract.md` §30 | 生きている（Codex の属性は v0.166.0 のソースで決めた。動かしての確かめは受け入れ条件 17） |
-| 9 | 置き場は作り直しても残る volume にし、課題ごとのファイルに OTLP の JSON の行で書く | `internal/otel/otel.go`・`docs/contract.md` §30 | 生きている |
-| 10 | 生の記録の寿命は 30 日、合計の上限は 10 GB にし、片付けは dispatcher が 1 日に 1 回走らせる | `internal/otel/prune.go`・`internal/dispatcher/otel.go`・`docs/dispatcher.md` §2.14 | 生きている（値は `project.json` の `otel` で替えられる。決めたこと 11） |
-| 11 | 止める設定と寿命の設定は `project.json` の任意のキー `otel` に置き、既定は送る。読めないときは送らない | `schema/project.schema.json`・`internal/otel/env.go`・`internal/dispatcher/otel.go`・`docs/contract.md` §11 | 生きている |
-| 12 | 段は kanban の記録から導き、andon の command と dispatcher とフックは span を出さない | `internal/trace/trace.go` | 生きている |
-| 13 | 流れの単位は課題にし、レビュアーの課題は親の課題の木に入れる | `internal/trace/trace.go`・`internal/trace/harness.go` | 生きている |
-| 14 | `andon trace <id>` を足し、1 本のトレースに縫い直した OTLP の JSON も出せるようにする | `internal/trace/output.go`・`internal/cli/leaves.go`・`docs/commands.md` | 生きている（command の名前は、葉の形の決まり〈ADR-0053 決めたこと 5〉に合わせて `andon issue trace <id>`） |
-| 15 | 結果の記録に課題ごとの内訳 `breakdown` を足し、生の記録が消えたあとも残す | `internal/trace/breakdown.go`・`internal/dispatcher/outcome.go`・`schema/outcome.schema.json`・`docs/contract.md` §19 | 生きている（待ちのうち問いの分は `question_ms` の名前にした。セルの本物でトークンの合計を比べる確かめは受け入れ条件 16） |
-| 16 | `andon measure` に内訳の節とプロファイルごとの節を足す | `internal/measure/breakdown.go`・`internal/trace/roletokens.go`・`schema/measure.schema.json`・`docs/contract.md` §13 | 生きている |
-| 17 | 振り返りの入力に、課題ごとの内訳と、直しの前後の数字を足す | `internal/retro/numbers.go`・`internal/retro/retro.go`・`internal/retro/apply.go`・`docs/contract.md` §20・§21・`package/skills/retro/SKILL.md` | 生きている（collect の出力は保存しないので、Chief of Staff のトークンは `andon retro patterns` が `retro.json` に書いて課題のフォルダに残す） |
-| 18 | 比べる形はバージョンごとの表にせず、プロファイルごとと直しの前後にする | `internal/measure/breakdown.go`（プロファイルごと）・`internal/retro/numbers.go`（直しの前後）・`docs/contract.md` §13・§20 | 生きている |
-| 19 | Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない | `internal/otel/env.go`・`internal/otel/otel.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・`docs/contract.md` §30 | 生きている（動かしての実測は当てたあとの検証。受け入れ条件 17）。「利用統計には触らない」は 2026-12-05 のオーナーの決定で覆された（事実 16 の追記。boot と Codex のプロファイルが `analytics.enabled = false` にする） |
-| 20 | セッションの記録から数える今のトークンは、そのまま残す | この ADR | 生きている |
-| 21 | ダイジェストと通知には、このテーマで何も足さない | この ADR | 生きている |
-| 22 | トレースの閲覧器は常設しない | `docs/operate.md` §11 | 生きている（閲覧器は `otel-tui` をセルの `local/aqua.yaml` で入れる） |
-| 23 | このテーマでは statechart のモデルを書かない | この ADR | 生きている |
-| 24 | 改善のループの前提のうち、受け口と保存先と常駐の 3 つを、この範囲で改める | `docs/adr/0028-improvement-loop.md`（前提の注）・`docs/design.md` §4 | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 範囲は、受け口と保存、課題 1 件の流れを引く command、measure と振り返りへの内訳、直しの前後の比較までにする | この ADR | 記録 | 生きている |
+| 2 | 受け口は andon のバイナリの中に作り、OpenTelemetry Collector は入れない | `internal/otel/otel.go`・`internal/otel/serve.go` | まだ無い | 生きている |
+| 3 | 受けるのは OTLP/HTTP の JSON のトレースとログだけで、metrics は受けない | `internal/otel/otel.go`・`docs/contract.md` §30 | 検査 | 生きている |
+| 4 | 受け口は boot と役の起動のたびに確かめて起動し、止まっていても課題を止めない | `internal/otel/env.go`・`internal/boot/start.go`・`docs/dispatcher.md` §7.2 | 検査 | 生きている |
+| 5 | 送る設定は起動の行で渡し、役の起動だけが送る | `internal/otel/env.go`・`package/templates/`・`docs/contract.md` §30 | 検査 | 生きている |
+| 6 | セッションを課題に結ぶのは、起動のときに載せる resource 属性にする | `internal/otel/env.go`・`docs/contract.md` §30 | 検査 | 生きている |
+| 7 | ツールの詳細は載せ、プロンプトと応答の本文は載せない | `internal/otel/env.go`・`docs/contract.md` §30 | 検査 | 生きている |
+| 8 | 受け口は、書く前に個人の属性を落とし、秘密の形を伏せる | `internal/otel/otel.go`・`docs/contract.md` §30 | 検査 | 生きている（Codex の属性は v0.166.0 のソースで決めた。動かしての確かめは受け入れ条件 17） |
+| 9 | 置き場は作り直しても残る volume にし、課題ごとのファイルに OTLP の JSON の行で書く | `internal/otel/otel.go`・`docs/contract.md` §30 | 検査 | 生きている |
+| 10 | 生の記録の寿命は 30 日、合計の上限は 10 GB にし、片付けは dispatcher が 1 日に 1 回走らせる | `internal/otel/prune.go`・`internal/dispatcher/otel.go`・`docs/dispatcher.md` §2.14 | 検査 | 生きている（値は `project.json` の `otel` で替えられる。決めたこと 11） |
+| 11 | 止める設定と寿命の設定は `project.json` の任意のキー `otel` に置き、既定は送る。読めないときは送らない | `schema/project.schema.json`・`internal/otel/env.go`・`internal/dispatcher/otel.go`・`docs/contract.md` §11 | 検査 | 生きている |
+| 12 | 段は kanban の記録から導き、andon の command と dispatcher とフックは span を出さない | `internal/trace/trace.go` | 検査 | 生きている |
+| 13 | 流れの単位は課題にし、レビュアーの課題は親の課題の木に入れる | `internal/trace/trace.go`・`internal/trace/harness.go` | 検査 | 生きている |
+| 14 | `andon trace <id>` を足し、1 本のトレースに縫い直した OTLP の JSON も出せるようにする | `internal/trace/output.go`・`internal/cli/leaves.go`・`docs/commands.md` | 検査 | 生きている（command の名前は、葉の形の決まり〈ADR-0053 決めたこと 5〉に合わせて `andon issue trace <id>`） |
+| 15 | 結果の記録に課題ごとの内訳 `breakdown` を足し、生の記録が消えたあとも残す | `internal/trace/breakdown.go`・`internal/dispatcher/outcome.go`・`schema/outcome.schema.json`・`docs/contract.md` §19 | 検査 | 生きている（待ちのうち問いの分は `question_ms` の名前にした。セルの本物でトークンの合計を比べる確かめは受け入れ条件 16） |
+| 16 | `andon measure` に内訳の節とプロファイルごとの節を足す | `internal/measure/breakdown.go`・`internal/trace/roletokens.go`・`schema/measure.schema.json`・`docs/contract.md` §13 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon metrics show` である |
+| 17 | 振り返りの入力に、課題ごとの内訳と、直しの前後の数字を足す | `internal/retro/numbers.go`・`internal/retro/retro.go`・`internal/retro/apply.go`・`docs/contract.md` §20・§21・`package/skills/retro/SKILL.md` | 検査 | 生きている（collect の出力は保存しないので、Chief of Staff のトークンは `andon retro patterns` が `retro.json` に書いて課題のフォルダに残す） |
+| 18 | 比べる形はバージョンごとの表にせず、プロファイルごとと直しの前後にする | `internal/measure/breakdown.go`（プロファイルごと）・`internal/retro/numbers.go`（直しの前後）・`docs/contract.md` §13・§20 | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 の表の `andon metrics show` である |
+| 19 | Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない | `internal/otel/env.go`・`internal/otel/otel.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・`docs/contract.md` §30 | 検査 | 生きている（動かしての実測は当てたあとの検証。受け入れ条件 17）。「利用統計には触らない」は 2026-12-05 のオーナーの決定で覆された（事実 16 の追記。boot と Codex のプロファイルが `analytics.enabled = false` にする） |
+| 20 | セッションの記録から数える今のトークンは、そのまま残す | この ADR | 検査 | 生きている |
+| 21 | ダイジェストと通知には、このテーマで何も足さない | この ADR | 記録 | 生きている |
+| 22 | トレースの閲覧器は常設しない | `docs/operate.md` §11 | 文 | 生きている（閲覧器は `otel-tui` をセルの `local/aqua.yaml` で入れる） |
+| 23 | このテーマでは statechart のモデルを書かない | この ADR | 記録 | 生きている |
+| 24 | 改善のループの前提のうち、受け口と保存先と常駐の 3 つを、この範囲で改める | `docs/adr/0028-improvement-loop.md`（前提の注）・`docs/design.md` §4 | 文 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

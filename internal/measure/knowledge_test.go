@@ -119,7 +119,7 @@ func knowledgeOpts(root, wiki string) Options {
 		GH: func(string) ([]byte, error) { return []byte(`[]`), nil }}
 }
 
-// 受け入れ条件 10（ADR-0061）: 依頼書に載せた数・読んだ数・申告の数。目録だけの課題は読んだ数に入らず、内訳が null の課題は記録なしに入る。
+// 受け入れ条件 10（ADR-0061 決めたこと 15）: 依頼書に載せた数・読んだ数・申告の数。目録だけの課題は読んだ数に入らず、内訳が null の課題は記録なしに入る。
 // 同じ先への申告が 2 件あると繰り返しに出る。出力が schema/measure.schema.json に通る。
 func TestKnowledgeSectionMatchesHandCount(t *testing.T) {
 	root, wiki := knowledgeLedger(t)

@@ -153,7 +153,7 @@ func keys(v any, out map[string]int) {
 
 var personalKeys = []string{"user.email", "user.account_uuid", "user.account_id", "user.id", "organization.id"}
 
-// 受け入れ条件 1・2: 見本を POST すると 200 で、その課題のファイルに 1 行が足され、span（log record）の数が見本と同じで、
+// 受け入れ条件 1・2（ADR-0060 決めたこと 8・9）: 見本を POST すると 200 で、その課題のファイルに 1 行が足され、span（log record）の数が見本と同じで、
 // 個人の 5 つの属性が無い。見本にはその 5 つが在る。
 func TestReceiveSample(t *testing.T) {
 	for _, tc := range []struct {
@@ -233,7 +233,7 @@ func TestReceiveSplitsResources(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 3: 属性の値に GitHub のトークンの形を入れると、書いた行ではその値が伏せた印に替わる。
+// 受け入れ条件 3（ADR-0060 決めたこと 8）: 属性の値に GitHub のトークンの形を入れると、書いた行ではその値が伏せた印に替わる。
 func TestReceiveRedactsSecrets(t *testing.T) {
 	c := newCell(t)
 	token := "gh" + "p_" + strings.Repeat("Ab1", 12) // そのまま書くと tests/public.sh に当たるので組み立てる
@@ -316,7 +316,7 @@ func TestReceiveRedactsSecretNamedAttributes(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 4: andon.issue が ../x のものと andon.project の無いものは、200 が返り、何も書かれず、捨てた数が 1 ずつ増える。
+// 受け入れ条件 4（ADR-0060 決めたこと 9）: andon.issue が ../x のものと andon.project の無いものは、200 が返り、何も書かれず、捨てた数が 1 ずつ増える。
 // 置き場の外にファイルができない。
 func TestReceiveDropsBadAttributes(t *testing.T) {
 	c := newCell(t)
@@ -351,7 +351,7 @@ func TestReceiveDropsBadAttributes(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 5: /v1/metrics への POST と、Content-Type が JSON でない POST は 4xx で、何も書かれない。
+// 受け入れ条件 5（ADR-0060 決めたこと 3）: /v1/metrics への POST と、Content-Type が JSON でない POST は 4xx で、何も書かれない。
 func TestReceiveRejects(t *testing.T) {
 	c := newCell(t)
 	body := encode(t, sample(t, "traces.json"))
@@ -411,7 +411,7 @@ func TestReceiveGzip(t *testing.T) {
 	}
 }
 
-// GET / は受け口の名前を返す（ポートを取っている相手が andon の受け口かを確かめる。決めたこと 4）。
+// GET / は受け口の名前を返す（ポートを取っている相手が andon の受け口かを確かめる。ADR-0060 決めたこと 4）。
 func TestName(t *testing.T) {
 	c := newCell(t)
 	resp, err := http.Get(c.srv.URL + "/")

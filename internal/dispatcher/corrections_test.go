@@ -93,6 +93,7 @@ func TestCorrections(t *testing.T) {
 		{"オーナーが waive した指摘（must_fix 以上・マージ済み）→ override",
 			nil, &contract.Report{Waived: []contract.Waived{{Severity: "major", File: "a.go", Line: &line, Reason: "オーナーが許した"}}}, "major", pr("MERGED"), nil,
 			`[{"kind":"override","finding":{"severity":"major","file":"a.go","line":3},"reason":"オーナーが許した"}]`},
+		// コメントを拾う規則は変えない（ADR-0058 決めたこと 3）
 		{"インラインのレビューコメントとレビューの本文 → pr（Bot のものと gate のインラインコメントは数えない）",
 			nil, &contract.Report{Commit: sha('a')}, "major",
 			func() *PRView {

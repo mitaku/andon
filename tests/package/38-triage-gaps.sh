@@ -1,5 +1,5 @@
 # tests/package/38-triage-gaps.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
-#  38. トリアージが知識の欠けの申告を仕分ける（ADR-0061 受け入れ条件 11 のうち skill triage の分）: skill triage の項目の種類に gap があり、
+#  38. トリアージが知識の欠けの申告を仕分ける（ADR-0061 決めたこと 6〜8。受け入れ条件 11 のうち skill triage の分）: skill triage の項目の種類に gap があり、
 #      判定表に申告の行（skill とパッケージの誤りと 2 件の直し・1 件目）と、閉じ方の表に first（gap と、ADR-0062 で広げた remember・memory・next）がある。
 #      Chief of Staff のトリアージの手引きが 1 件目を読み、申告の写しを raw/gaps/ に置き、wiki の手引きの元資料が 5 種になっている。
 # === 38. トリアージの申告の仕分け（skill triage・Chief of Staff の triage.md と wiki.md） ===

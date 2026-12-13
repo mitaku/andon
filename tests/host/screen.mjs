@@ -956,7 +956,8 @@ await check('waiting: andon waiting answer が断ったときは理由を 1 行�
   }
 });
 
-// An owner issue with neither a question nor the mark only_owner (ADR-0057 decision 4): a decision row with no question number.
+// An owner issue with neither a question nor the mark only_owner (ADR-0057 decision 4): a decision row with no question number
+// (ADR-0057 決めたこと 6).
 const UNASKED = { kind: 'decision', id: 'S-0032', title: '公開の範囲を決める', since: '2026-11-21T09:10:00Z',
   reason: 'オーナーに聞く問いが置かれていない。判断なら問いを置き、オーナーにしかできない手作業なら印 only_owner を書く（Chief of Staff が直す）',
   answerable: false, holds: [] };
@@ -1220,7 +1221,7 @@ const OPENER = 'platform === "windows" ? "explorer.exe" : platform === "macos" ?
 await check('kanban-board と waiting が呼ぶ command は決まった一覧のまま。kanban を書く command とネットワークが無く、waiting が呼ぶのは andon waiting list --json と andon waiting answer と PR を開くものだけ（ADR-0042 受け入れ条件 12・18）', async () => {
   const board = await readFile(`${HOST}/kanban-board/main.js`, 'utf8');
   const waiting = await readFile(`${HOST}/waiting/main.js`, 'utf8');
-  // ADR-0059 acceptance 12: the list of ADR-0042 acceptance 12 with andon issue board and andon issue history added.
+  // ADR-0059 決めたこと 12 (acceptance 12):the list of ADR-0042 acceptance 12 with andon issue board and andon issue history added.
   assert.deepEqual(execTargets(board), ['"powershell"', '"andon"', OPENER, '"sh"', '"sh"', '"git"', '"sh"', '"andon"', '"andon"', '"ls"'], 'kanban-board の exec の呼び先が変わった');
   assert.equal(board.split('exec("andon", ["issue", "board", "--json", "--since", since, ...projectArgs(root)],').length, 2, 'kanban-board の andon issue board の引数が決まった形でない');
   assert.equal(board.split('exec("andon", ["issue", "history", "--json", "--limit", String(limit), ...text, ...projectArgs(root)],').length, 2, 'kanban-board の andon issue history の引数が決まった形でない');
@@ -1538,7 +1539,7 @@ await check('kanban-board: Flow はボタンで開き、棒に状態の名前、
   assert.ok(!byId(filtered, 'wb-flow-task:sample-site/S-0004'), '絞り込みで隠した S-0004 が出た');
 });
 
-// Old done issues (ADR-0059 decisions 2–5, acceptance 7–9): the board on a fake clock, with the body drawn.
+// Old done issues (ADR-0059 決めたこと 2〜5, acceptance 7–9): the board on a fake clock, with the body drawn.
 const NOW = Date.parse('2026-11-24T12:00:00Z');
 const hoursAgo = (h) => new Date(NOW - h * 3600 * 1000).toISOString().replace(/\.000Z$/, 'Z');
 const textIn = (n) => (n ? walk(n).flatMap((x) => args(x, 'child').map((a) => a[0])).filter((c) => typeof c === 'string') : []);
@@ -1792,7 +1793,7 @@ await check('kanban-board: 下のキーの案内は、Board では今までど�
   await settle();
 });
 
-// The board reading through `andon issue board` (ADR-0059 decisions 6, 8, 11, acceptance 10–11): the
+// The board reading through `andon issue board` (ADR-0059 決めたこと 6・8・11, acceptance 10–11): the
 // sample of acceptance 7, the screen it gives, and a fake cell whose andon answers as `reply` says.
 const OLD_SAMPLE = {
   'S-0001': { title: 'Open', status: 'todo' },
@@ -2685,6 +2686,7 @@ const CALLED = [
   ...['S-0044', 'S-0045', 'S-0046'].map((id) => called('decision', id, '2026-11-19T08:00:00Z', false, { later: '急がない' })),
 ];
 
+// ADR-0062 決めたこと 2・5・7
 await check('inbox: call のある出力は call で数える。呼ぶ merge・decision・task が 1 件ずつと置いた decision 3 件で、件数の行は「1 to merge · 1 to decide · 1 to do」、琥珀、inbox.lamp は version 2・task 1・later 3。置いたものだけなら行も灯りも無い。call の無い出力は今までどおり（ADR-0062 受け入れ条件 14）', async () => {
   // 1. Calling and left for later together.
   const c = await inboxCell({ terms: [cos('cell/t1', 'sample-site')], machines: [{ name: 'cell' }], items: { 'sample-site': CALLED } });
@@ -2740,6 +2742,7 @@ const LATER_WAITING = {
 };
 const rowIds = (tree) => walk(tree).map((n) => last(n, 'id')).filter((id) => /^waiting-row-|^waiting-later-heading$|^waiting-none-calling$/.test(id ?? ''));
 
+// ADR-0062 決めたこと 8
 await check('waiting: call が偽の行を Later の見出しの下に描き、開くと理由と日付が出て、選択肢のある判断は同じに答えられる。call の無い出力では見出しを出さない（ADR-0062 受け入れ条件 15）', async () => {
   const { draw, cx, calls } = await waitingPane(json(LATER_WAITING));
   let tree = draw();
@@ -2769,6 +2772,7 @@ await check('waiting: call が偽の行を Later の見出しの下に描き、�
   assert.deepEqual(rowIds(old), ['waiting-row-S-0021', 'waiting-row-S-0031', 'waiting-row-S-0030-1', 'waiting-row-S-0032'], 'call の無い出力に見出しを出した');
 });
 
+// ADR-0062 決めたこと 8
 await check('kanban-board: Flow は call が偽の行だけの課題を琥珀にせず「Later」の印にし、呼んでいる課題は琥珀のまま先に並べる。call の無い行は呼んでいると読む（ADR-0062 受け入れ条件 15）', async () => {
   const out = (items) => ({ code: 0, stdout: JSON.stringify({ version: 1, at: '2026-11-21T10:00:00Z', project: 'sample-site', slots: {}, items }), stderr: '' });
   const reading = async (items) => {
@@ -2806,6 +2810,7 @@ await check('kanban-board: Flow は call が偽の行だけの課題を琥珀に
   assert.equal(top(new Map([[other.key, 'later']])), plainTop, '置いた課題が先に来た');
 });
 
+// ADR-0062 決めたこと 7
 await check('inbox → plugin: 本物の mod が置いたバージョン 2 の値で、呼んでいる手作業 1 件だけなら琥珀に「1」と「1 task」を描く。バージョン 1 の値には「?」を描く（ADR-0062 受け入れ条件 16）', async () => {
   const c = await inboxCell({ ...oneCell(), items: { 'sample-site': [CALLED[2], ...CALLED.slice(3)] } });
   await c.look();

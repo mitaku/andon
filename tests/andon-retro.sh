@@ -310,7 +310,7 @@ cp "$tmp/gh-nogh" "$tmp/bin/gh"
 # 終了コード
 set +e
 KANBAN_ROOT=$root "$andon" retro collect extra >/dev/null 2>&1; rc_usage=$? # プロジェクトを決めてから中身の usage に渡る
-"$andon" retro >"$tmp/nouns" 2>&1; rc_noun=$? # 名詞だけは葉の一覧で 0（ADR-0053 決めたこと 17）
+"$andon" retro >"$tmp/nouns" 2>&1; rc_noun=$? # 名詞だけは葉の一覧で 0（ADR-0053 決めたこと 17（言及））
 KANBAN_ROOT=$root "$andon" retro collect --days 0 >/dev/null 2>&1; rc_days=$?
 KANBAN_ROOT=$tmp/nowhere "$andon" retro collect >/dev/null 2>&1; rc_none=$?
 KANBAN_ROOT=$root "$andon" retro collect --issue S-0002 >/dev/null 2>&1; rc_out=$?

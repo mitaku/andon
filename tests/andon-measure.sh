@@ -55,12 +55,13 @@ cat >"$d/sample-site.delivered.jsonl" <<'EOF'
 {"at":"2026-11-01T05:00:00Z","project":"sample-site","acked":true,"news":[{"issue":"S-0001","kind":"report"}]}
 EOF
 printf '{"at":"2026-11-01T06:00:00Z","project":"sample-site","issue":"S-0001","kind":"merged","detail":{"pr":"%s/1"}}\n' "$pr" >"$d/sample-site.recorded.jsonl"
-# セッションの記録（一時の置き場）: S-0001 の要求 req_1 が content block ごとに2行（同じ usage）→ 1回だけ数える。Codex の記録は無い
+# セッションの記録（一時の置き場）: S-0001 の要求 req_1 が content block ごとに2行（同じ usage）→ 1回だけ数える。Codex の記録は無い。
+# この数えは内訳と別の数として残す（ADR-0060 決めたこと 20）
 export CLAUDE_CONFIG_DIR=$tmp/claude CODEX_HOME=$tmp/codex
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/-sample"
 u='{"type":"assistant","requestId":"req_1","message":{"id":"msg_1","usage":{"input_tokens":3,"output_tokens":40,"cache_read_input_tokens":500,"cache_creation_input_tokens":60}}}'
 printf '%s\n%s\n' "$u" "$u" >"$CLAUDE_CONFIG_DIR/projects/-sample/11111111-0000-4000-8000-000000000001.jsonl"
-# 内訳（ADR-0060 決めたこと 16）: S-0001 の outcome.json の breakdown（担当）と、Chief of Staff の役ごとの生の記録 2 日分
+# 内訳とプロファイルごとの節（ADR-0060 決めたこと 16・18）: S-0001 の outcome.json の breakdown（担当）と、Chief of Staff の役ごとの生の記録 2 日分
 cat >"$k/issues/S-0001/library/outcome.json" <<'EOF'
 {"issue": "S-0001", "breakdown": {"role": "worker", "coverage": {"sessions": 1, "traced": 1}, "interactions": 2, "llm_ms": 900, "tool_ms": 300, "blocked_ms": 0,
  "tokens": {"input": 10, "output": 20, "cache_read": 60, "cache_write": 10}, "errors": {"llm": 0, "tool": 1},

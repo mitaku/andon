@@ -7,22 +7,22 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 範囲は、Chief of Staff の手と、トリアージと振り返りが足す課題の全部にする | この ADR | 生きている。「判断は、だれが作っても問いにして灯す」を「問いにし、呼ぶか置いておくかを言い切る」に改めた（ADR-0062 決めたこと 2・10）。`andon issue ask --new` で言い切らせる |
-| 2 | オーナーの課題の形は、問いを持つ判断と、印を持つ手作業の 2 つだけにする | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 生きている |
-| 3 | 手作業の印は、予約キー `only_owner` に理由を 1 行で書く | `docs/contract.md` §2・`internal/waiting/waiting.go` | 生きている |
-| 4 | 問いも印も無いオーナーの課題は、判断として数えて灯す | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/ask-one-by-one/SKILL.md` | 生きている |
-| 5 | オーナーの課題の判断の行は、前の課題が片付いてから出す。日付では隠さない | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 生きている |
-| 6 | `andon waiting` の出力の形とバージョンは変えず、mod は変えない | `schema/waiting.schema.json`・`tests/host/screen.mjs` | 生きている |
-| 7 | `andon issue ask --new` を足し、オーナーの課題と問いを 1 回で置く | `internal/ledger/ask.go`・`internal/issue/leaves.go`・`process/states/issue.yaml`・`docs/contract.md` §5・`package/skills/ask-one-by-one/SKILL.md` | 生きている。`--now` か `--later` のどちらかを必ず受ける（ADR-0062 決めたこと 10） |
-| 8 | 手作業の課題は、今の command のまま、印を足して作る | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 覆された → ADR-0074（決めたこと 12。手作業を作る口を command `andon task` にする。実装が入るまでは今の作り方のまま） |
-| 9 | トリアージの apply は、判断を問いにして置き、手作業に印を付ける | `internal/triage/apply.go`・`internal/triage/decisions.go`・`package/skills/triage/SKILL.md`・`docs/contract.md` §15 のトリアージの読み方 | 生きている |
-| 10 | トリアージの種類に `line` を足し、「判断がつかない」は印 `unsure` に替える | `internal/triage/decisions.go`・`internal/triage/apply.go` の要約・`package/skills/triage/SKILL.md`・`package/skills/chief-of-staff/playbooks/triage.md` | 生きている |
-| 11 | 振り返りの apply が足すオーナーの課題も、問いにして置く | `internal/retro/apply.go`・`docs/contract.md` §21 | 生きている |
-| 12 | 今あるオーナーの課題は、当てたあと Chief of Staff が仕分ける | `CHANGELOG.md` | 役目を終えた（2026-11-23。当てたあとに仕分け終えた） |
-| 13 | 守る場所は数え方の 1 か所にし、通知と検査とフックは足さない | この ADR | 生きている |
-| 14 | 答えに決めた者の印が付くようになってから、この文書の実装を当てる | この ADR | 役目を終えた（決めた者の印が入ってから当てた） |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 範囲は、Chief of Staff の手と、トリアージと振り返りが足す課題の全部にする | この ADR | 記録 | 生きている。「判断は、だれが作っても問いにして灯す」を「問いにし、呼ぶか置いておくかを言い切る」に改めた（ADR-0062 決めたこと 2・10）。`andon issue ask --new` で言い切らせる |
+| 2 | オーナーの課題の形は、問いを持つ判断と、印を持つ手作業の 2 つだけにする | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 検査 | 生きている |
+| 3 | 手作業の印は、予約キー `only_owner` に理由を 1 行で書く | `docs/contract.md` §2・`internal/waiting/waiting.go` | 検査 | 生きている |
+| 4 | 問いも印も無いオーナーの課題は、判断として数えて灯す | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている |
+| 5 | オーナーの課題の判断の行は、前の課題が片付いてから出す。日付では隠さない | `internal/waiting/waiting.go`・`docs/contract.md` §25 | 検査 | 生きている |
+| 6 | `andon waiting` の出力の形とバージョンは変えず、mod は変えない | `schema/waiting.schema.json`・`tests/host/screen.mjs` | 検査 | 生きている |
+| 7 | `andon issue ask --new` を足し、オーナーの課題と問いを 1 回で置く | `internal/ledger/ask.go`・`internal/issue/leaves.go`・`process/states/issue.yaml`・`docs/contract.md` §5・`package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている。`--now` か `--later` のどちらかを必ず受ける（ADR-0062 決めたこと 10） |
+| 8 | 手作業の課題は、今の command のまま、印を足して作る | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | — | 覆された → ADR-0074（決めたこと 12。手作業を作る口は command `andon task create` になった） |
+| 9 | トリアージの apply は、判断を問いにして置き、手作業に印を付ける | `internal/triage/apply.go`・`internal/triage/decisions.go`・`package/skills/triage/SKILL.md`・`docs/contract.md` §15 のトリアージの読み方 | 検査 | 生きている。`person` の項目は `later` も要る（ADR-0062 決めたこと 10）。手作業の項目は束に行を足せる（ADR-0074 決めたこと 12） |
+| 10 | トリアージの種類に `line` を足し、「判断がつかない」は印 `unsure` に替える | `internal/triage/decisions.go`・`internal/triage/apply.go` の要約・`package/skills/triage/SKILL.md`・`package/skills/chief-of-staff/playbooks/triage.md` | 検査 | 生きている |
+| 11 | 振り返りの apply が足すオーナーの課題も、問いにして置く | `internal/retro/apply.go`・`docs/contract.md` §21 | 検査 | 生きている |
+| 12 | 今あるオーナーの課題は、当てたあと Chief of Staff が仕分ける | `CHANGELOG.md` | — | 役目を終えた（2026-11-23。当てたあとに仕分け終えた） |
+| 13 | 守る場所は数え方の 1 か所にし、通知と検査とフックは足さない | この ADR | 記録 | 生きている |
+| 14 | 答えに決めた者の印が付くようになってから、この文書の実装を当てる | この ADR | — | 役目を終えた（決めた者の印が入ってから当てた） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

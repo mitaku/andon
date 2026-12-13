@@ -62,7 +62,7 @@ grep -q '^手作業 S-0004（image を焼き直す）。.*理由: ホストで i
 grep -q '^判断 S-0005（公開の範囲を決める）。.*直す: 判断なら andon issue ask S-0005 -、手作業なら kanban set S-0005 only_owner="<理由>"$' "$tmp/text"
 echo 'ok 人が読む行: 枠の行と、行ごとの種類・問い・後ろで待つ数・PR'
 
-# 置いてあるもの（ADR-0062 受け入れ条件 8）: Chief of Staff（t1）が印 later を書いたオーナーの課題の判断は、
+# 置いてあるもの（ADR-0062 決めたこと 6。受け入れ条件 8）: Chief of Staff（t1）が印 later を書いたオーナーの課題の判断は、
 # 置いてある行として呼んでいる行の後に分かれ、印の理由が出る
 lp=$tmp/later
 lk=$lp/kanban

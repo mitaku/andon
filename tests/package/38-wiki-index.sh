@@ -1,5 +1,5 @@
 # tests/package/38-wiki-index.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
-#  38. 担当が wiki の目録を引く口（ADR-0061 受け入れ条件 11 のうち担当の skill の理解の工程と Chief of Staff の wiki の手引きの分）:
+#  38. 担当が wiki の目録を引く口（ADR-0061 決めたこと 11・13。受け入れ条件 11 のうち担当の skill の理解の工程と Chief of Staff の wiki の手引きの分）:
 #      worker skill の理解の工程が目録を引き、読んだページの誤りを申告に書く。レビュアーの節（§6）には足していない。
 #      Chief of Staff の wiki の手引きに、4 つ目の口（担当の理解の工程）と、目録の節の順（Overview・Entities・Topics・Sources）がある。
 # === 38. wiki の目録を引く口（worker skill §2・§6、chief-of-staff playbooks/wiki.md） ===

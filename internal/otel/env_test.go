@@ -77,7 +77,7 @@ func wantLines(addr, attrs string) []string {
 	}
 }
 
-// ADR-0060 受け入れ条件 7（前半）: ラベルが project と issue だけの担当の端末は andon.role=worker、プロファイルがレビュアーなら
+// ADR-0060 受け入れ条件 7（前半。ADR-0060 決めたこと 5・6・7）: ラベルが project と issue だけの担当の端末は andon.role=worker、プロファイルがレビュアーなら
 // reviewer、ラベル role=chief-of-staff なら chief-of-staff で andon.issue が無い。本文を載せる設定は出さない。
 func TestEnvRoles(t *testing.T) {
 	cos := map[string]string{"role": "chief-of-staff", "project": "sample-site", "herdr.space": "andon-sample-site"}
@@ -115,7 +115,7 @@ func TestEnvRoles(t *testing.T) {
 	}
 }
 
-// ADR-0060 受け入れ条件 7（後半）: 送らない設定・project.json が読めない・端末の id が無い・ほかのプロセスがポートを取っている
+// ADR-0060 受け入れ条件 7（後半。ADR-0060 決めたこと 4・11）: 送らない設定・project.json が読めない・端末の id が無い・ほかのプロセスがポートを取っている
 // ときは、何も出さない（EnvMain は終了コード 0）。
 func TestEnvSendsNothing(t *testing.T) {
 	for _, c := range []struct {
@@ -215,7 +215,7 @@ func TestEnvCodex(t *testing.T) {
 	}
 }
 
-// 決めたこと 4: 受け口が listen していなければ起動して、listen を待ってから出す。
+// ADR-0060 決めたこと 4: 受け口が listen していなければ起動して、listen を待ってから出す。
 func TestEnvStartsReceiver(t *testing.T) {
 	d := deps(t, worker, "claude")
 	d.addr = freeAddr(t)
@@ -266,7 +266,7 @@ var claudeRe = regexp.MustCompile(`(^|[ /])claude `)
 
 var codexRe = regexp.MustCompile(`(^|[ /])codex `)
 
-// 決めたこと 5・19: Claude Code を起動する template の行（command・resume）は、どれも andon otel env を env に渡す。
+// ADR-0060 決めたこと 5・19: Claude Code を起動する template の行（command・resume）は、どれも andon otel env を env に渡す。
 // Codex を起動する行は、resource 属性を env に、-c の並びを codex の引数に渡す。
 // どちらの行も、隣で andon tools env を env に渡す（ADR-0063 決めたこと 10。行の形は字面で見る）。
 func TestTemplatesPassOtelEnv(t *testing.T) {

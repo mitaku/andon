@@ -39,7 +39,7 @@ func questionsFixture(t *testing.T) *fixture {
 	return f
 }
 
-// ADR-0061 受け入れ条件 5: 全文の束に gaps があり、questions[] に Chief of Staff の問いだけがあり、出力が schema に通る。
+// ADR-0061 決めたこと 10（受け入れ条件 5）: 全文の束に gaps があり、questions[] に Chief of Staff の問いだけがあり、出力が schema に通る。
 func TestQuestionsAndGaps(t *testing.T) {
 	in, out := questionsFixture(t).collect(t)
 	b := bundle(t, in, "A-0004")

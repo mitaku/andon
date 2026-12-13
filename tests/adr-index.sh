@@ -998,7 +998,7 @@ done
 
 # ADR を足す: 0041 を 9998 に写して 1 行目の番号を替える（索引と状態行は 0041 のまま正しい。価値の仮説 5 の 2026-12-08 の
 # 訂正の行は、写しでは記録の無い改めになるので除く。下の 2 日にまたがる写しも同じ）。記録が無ければ落ち、
-# 記録を足せば、docs/adr/README.md にも README.md にも触らずに通る（ADR-0055 受け入れ条件 2）。0041 の索引は 5 列で、検査の置き場は
+# 記録を足せば、docs/adr/README.md にも README.md にも触らずに通る（ADR-0055 決めたこと 2。受け入れ条件 2）。0041 の索引は 5 列で、検査の置き場は
 # 9998 を指さないので、写しの守るもの「検査」は「まだ無い」にする（g41）
 g41='s/^\(| [0-9]* | .*\) | 検査 | /\1 | まだ無い | /'
 setup; sed "1s/^# ADR-0041: /# ADR-9998: /; /^   訂正（2026-12-08 のオーナーの決定/d; $g41" "$a41" >"$tmp/r/docs/adr/9998-no-record.md"
@@ -1138,14 +1138,14 @@ expect ok '2 日にまたがって書いた新しい ADR は、状態行の決�
 sed -i 's/^- 状態: \*\*決定（2026-12-03）/- 状態: **決定（2026-12-02）/' "$tmp/r/docs/adr/9998-two-days.md"
 expect fail '状態行の決定の日より後の項は、新しい ADR でも記録が無ければ落ちる' 'docs/adr/9998-two-days.md: 決めたこと 1 は 2026-12-03 に足した決定なのに'
 
-# 同じ番号の ADR（ADR-0055 受け入れ条件 4）: 今ある 1 本を同じ番号の別の名前で写すと、番号と 2 つの名前を出して落ちる。
+# 同じ番号の ADR（ADR-0055 決めたこと 7。受け入れ条件 4）: 今ある 1 本を同じ番号の別の名前で写すと、番号と 2 つの名前を出して落ちる。
 # 名前の並びで間に別の名前が入る 3 本でも、全部の名前を出す
 setup; cp "$a02" "$tmp/r/docs/adr/0002-same-number.md"
 expect fail '今ある 1 本を同じ番号の別の名前で写した写しで落ちる' '番号 0002 の ADR が 2 本ある（0002-herdr-spaces.md・0002-same-number.md）'
 cp "$a02" "$tmp/r/docs/adr/0002-a-first.md"
 expect fail '同じ番号の 3 本目を足した写しで落ちる' '番号 0002 の ADR が 3 本ある（0002-a-first.md・0002-herdr-spaces.md・0002-same-number.md）'
 
-# 一覧の作り直し忘れ（ADR-0055 受け入れ条件 3）。見出しの書き方の揺れと、今のバージョンで始まる別のバージョンでも落ちる
+# 一覧の作り直し忘れ（ADR-0055 決めたこと 2・5。受け入れ条件 3）。見出しの書き方の揺れと、今のバージョンで始まる別のバージョンでも落ちる
 for h in '## v999.0.0 — 2026-01-01' '## v999.0.0' '##  v999.0.0 — 2026-01-01' '## v999.0.0—2026-01-01' "## ${cur}0 — 2026-01-01"; do
   setup; sed -i "0,/^## v/s//$h\n\n&/" "$tmp/r/CHANGELOG.md"
   expect fail "CHANGELOG の一番上に「$h」を足した写しで落ちる" '--write-list'
@@ -1177,7 +1177,7 @@ setup; sed -i '/^CHANGELOG の一番上が /d' "$tmp/r/$board"; expect fail '見
 setup; sed -i '/^## 一覧$/q' "$tmp/r/$board"; expect fail '見出しの下が空の写しで落ちる' '--write-list'
 setup; rm "$tmp/r/$board"; expect fail 'docs/adr/README.md の無い写しで落ちる' "$board を読めない"
 
-# 状態が変わっただけでは落ちない。--list は今の状態を出す
+# 状態が変わっただけでは落ちない。--list は今の状態を出す（ADR-0055 決めたこと 3）
 setup; copy --list >"$tmp/list.before"
 verify '--list の行数が ADR の本数と同じ' test "$(wc -l <"$tmp/list.before")" -eq "$(ls docs/adr/[0-9]*.md | wc -l)"
 verify '--list は番号の順' env LC_ALL=C sort -c "$tmp/list.before"
@@ -1191,7 +1191,7 @@ verify 'その写しの --list は 0003 が「提案」に変わる' grep -q '^-
 setup; sed -i '1s/.*/# ADR-0003: 分ける（`x ack`）（仕様・設計。2026-01-01（2 日目））/' "$tmp/r/$a03"; copy --list >"$tmp/list.after"
 verify '--list のタイトルは末尾の括弧だけを落とす' grep -qF -- '- [0003 分ける（`x ack`）](0003-task-spaces.md): ' "$tmp/list.after"
 
-# --write-list は見出しから上を残し、下を --list の出力にする。2 度打っても同じ。読めない ADR があれば書かない
+# --write-list は見出しから上を残し、下を --list の出力にする（ADR-0055 決めたこと 3・4）。2 度打っても同じ。読めない ADR があれば書かない
 setup; copy --write-list; cp "$tmp/r/$board" "$tmp/board"; copy --write-list
 verify '--write-list は 2 度打っても同じ' cmp -s "$tmp/board" "$tmp/r/$board"
 verify '--write-list は見出しから上を残す' cmp -s <(sed '/^## 一覧$/q' "$board") <(sed '/^## 一覧$/q' "$tmp/r/$board")

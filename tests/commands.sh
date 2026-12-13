@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# andon の葉の表から作るものと、配る文の中の andon のコマンド（ADR-0053 受け入れ条件 A7・A8。決めたこと 11・16・21）。
+# andon の葉の表から作るものと、配る文の中の andon のコマンド（ADR-0053 受け入れ条件 A7・A8。ADR-0053 決めたこと 11・16・21）。
 #   A7 docs/commands.md と bash の補完（image/completions/andon）は、andon help --all --markdown・--bash で作り直しても変わらない。
 #      作ったものを1行変えると、比べて落ちる。補完は bash として読め、名詞と動詞を補う。
 #   A8 package/skills/ の文（`` で囲んだ語とコードの囲みの中）と package/hooks/・package/templates/ の全部の行の
@@ -7,7 +7,7 @@
 #      古い名前・綴りの誤り・表に無い動詞を書き戻すと落ちる（引用符・空白の数・入れ子の置き場・印の行を変種で見る）。
 #      名詞だけの形が古い名前の名詞（andon waiting）は、名詞だけで書くと落ちる（tests/lib/andon-refs.sh の andon_retired_nouns）。
 #      ホストの部品（package/host/*/main.js）が打つ引数は、waiting list --json・waiting answer・issue board --json・issue history --json で、
-#      どれも表にある（ADR-0053 受け入れ条件 A8・ADR-0059 受け入れ条件 12）。
+#      どれも表にある（ADR-0053 受け入れ条件 A8・ADR-0059 決めたこと 12・受け入れ条件 12）。
 #   A5・A11 プロジェクトを読む葉は全部 --project を受け、決まらなければ終了コード 2。
 #   A6 JSON を出せる葉（--help の「JSON: 」の行で選ぶ）は全部 --json を受け、標準出力を jq -e . で読める（決めたこと 13）。
 #   A11 3 以上の終了コードは --help に数と意味が出る。フックが打つ dispatcher wait・rewake は知らない引数でも 0（決めたこと 15）。
@@ -106,7 +106,7 @@ printf '%s\n' 'exec("andon", ["issue", "done", id], { cwd });' 'exec("andon", ["
 extra=$(host_args "$tmp/host.js" | tr '\n' '|')
 [ "$extra" = 'issue board --json|issue done|waiting --json --project|' ] && pass "ホストの部品の引数を拾う式は、足した呼び出しと古い名前の引数を拾う" || fail "ホストの部品の引数を拾う式: [$extra]"
 
-# === A5・A11 どこで打っても動く（決めたこと 3・4・15・20） ===
+# === A5・A11 どこで打っても動く（ADR-0053 決めたこと 3・4・15・20） ===
 # 一時のセルに a と b を作り、焼いた andon と kanban を打つ。読む葉は waiting list（--project を葉が自分で読む）と
 # issue show（振り分けが外して KANBAN_ROOT に渡す）。どちらも kanban を読むだけ
 . tests/lib/kanban.sh
