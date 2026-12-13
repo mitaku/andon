@@ -39,8 +39,9 @@ ai_worker_line='   - **ADR の決定を実装する PR**: その ADR の冒頭�
 ai_cut_line='   ADR から切る課題は、完了条件に、その件で実装が済む決定の番号（件の 7 つ目）を書き、文書の受け入れ条件の最後に定型の条件（実装が済んだ決定の索引の行に まだ実装していない が残っていない）があれば、その番号も `acceptance` に入れる（ADR-0077 決めたこと 6）。件の決定の番号が「無し」の課題と、定型の条件が無い文書（索引の検査が無い repo）では入れない。'
 # 骨格の「読む」の索引を引く口（断片。CE skill は覆すテーマの箇条、design.md は骨格 1）
 ai_read='repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く'
-# 決まりを持つ段（始まりの行の頭から、終わりの行の頭の手前まで）の全体を控えのハッシュと比べる。隣の行に足した抜け道・別の所へ移した行・
-# 戻した古い行を落とす。段を意図して変えたら、FAIL の行に出る値を、意図した変更かを読んでから ai_want に写す（Edit ツールで直す）
+# 決まりを持つ段（始まりの行の頭から、終わりの行の頭の手前まで）を切り、決めた文がその段の中にあるかを見る。別の所へ移した行を落とす。
+# 段の全体は控えと比べない（決まりにかかわらない行を変えるたびに写し直しを求める。tests/README.md）。段の中の決めた文の外の行に
+# 足した抜け道は字面で見ず、レビューで見る。決めた文を変えたら、同じ PR で上の要の行と下の ai_need の文も同じに直す（Edit ツールで直す）
 # 段ごとに、名前・ファイルの番号（ai_miss の引数の順。0 から）・始まりの行の頭・終わりの行の頭・FAIL の行に出す名前
 ai_sp_name=() ai_sp_idx=() ai_sp_start=() ai_sp_end=() ai_sp_label=()
 ai_sp() { ai_sp_name+=("$1"); ai_sp_idx+=("$2"); ai_sp_start+=("$3"); ai_sp_end+=("$4"); ai_sp_label+=("$5"); }
@@ -51,24 +52,50 @@ ai_sp design_read 1 '1. **読む（事実は Chief Engineer の仕事）。**' '
 ai_sp worker 2 '   - **ADR の決定を実装する PR**' '   - **PR の会話欄' 'worker の段'
 ai_sp cut 3 '   ADR から切る課題は、完了条件に' '   **切る案の 1 件を 1 つの課題にする**' 'cut の段'
 ai_sp agents 4 '| ADR の決定の索引の「今」は' '| セルの入口 `init/bin/bootstrap`' 'AGENTS.md の段'
-declare -A ai_want=(
-  [ce]=f3c524d3f1d3718309957b757e2cedfdf17fd1d5012f22aade654a5e7ba08ffe
-  [ce_read]=f566ce572696ea3a0d90b1ca66c538ec1ec18d1dd63982bfd29ce1a9e8a8035d
-  [design]=0e16223b0f5e717030fe03047f3c3374bb46338b700ccb3f68ec7c1f4933678b
-  [design_read]=547c5d4486e9dd1d5598f5674126b48d13b79d236a7394861ad2f390a40d5e74
-  [worker]=a777bcd47924ffc5926df20dc21a342de58c1b8a2b518a1ca7cb1c841482d90a
-  [cut]=7247438bdf6403bf7621c763b6b7d0e7130f07d10a55b0206b6b5d33b3e13e40
-  [agents]=160d189978982200de543a63a593d0b99b54276a174c7f932ea1d10747c2e3d4
-)
+# 段の中にある決めた文: 段の名前・比べ方（x は行を丸ごと、F は行の中の文）・FAIL の行に出す番号・文
+ai_nd_span=() ai_nd_how=() ai_nd_no=() ai_nd_text=()
+ai_need() { ai_nd_span+=("$1"); ai_nd_how+=("$2"); ai_nd_no+=("$3"); ai_nd_text+=("$4"); }
+ai_need ce x 1 "${ai_ce_lines[0]}"
+
+ai_need ce x 2 "${ai_ce_lines[1]}"
+
+ai_need ce x 3 "${ai_ce_lines[2]}"
+
+ai_need ce x 4 "${ai_ce_lines[3]}"
+
+ai_need ce_read F 1 'repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く）、変えるものの語かパスでそれも引く。'
+
+ai_need design x 1 "${ai_design_lines[0]}"
+
+ai_need design x 2 "${ai_design_lines[1]}"
+
+ai_need design x 3 "${ai_design_lines[2]}"
+
+ai_need design_read F 1 'repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く。[ADR-0077](adr/0077-decisions-name-their-guards.md) 決めたこと 10）、それでも引く。'
+
+ai_need worker x 1 "$ai_worker_line"
+
+ai_need cut x 1 "$ai_cut_line"
+
+ai_need agents F 1 '| ADR の決定の索引の「守るもの」は 検査・まだ無い・文・記録 のどれかで書き、「今」が覆された・役目を終えたの行は「—」と書く'
+
+ai_need agents F 2 '守るものが検査の決定は、守る検査のファイル（検査の置き場。`internal/gate/gate.go` の `CheckPlaces` に `model/` を足したもののうち Markdown でないもの）の中で「ADR-NNNN 決めたこと N」と指す。'
+
+ai_need agents F 3 '守らずに理由や経緯として挙げるだけの所は、番号のすぐ後に「（言及）」と書く。'
+
+ai_need agents F 4 '`bash tests/adr-index.sh --pending <ADR の番号> <決定の番号…>` を `andon issue record` で撮り、報告の行の `run` で指す（終了コード 0）。'
 # 終わりの行が無い（段をファイルの末尾へ移した）ときは何も出さない
 ai_span() { awk -v s="$2" -v e="$3" 'on && index($0, e) == 1 { printf "%s", b; exit } !on && index($0, s) == 1 { on = 1 } on { b = b $0 "\n" }' "$1"; }
 ai_miss() { # <CE skill> <design.md> <worker skill> <cut.md> <AGENTS.md>
-  local m='' i part files=("$@") got
+  local m='' i j part files=("$@") ok
   for i in "${!ai_sp_name[@]}"; do
     part=$(ai_span "${files[${ai_sp_idx[$i]}]}" "${ai_sp_start[$i]}" "${ai_sp_end[$i]}")
     if [ -z "$part" ]; then m+=" [${ai_sp_label[$i]}を読めない]"; continue; fi
-    got=$(sha256sum <<<"$part" | cut -d' ' -f1)
-    [ "$got" = "${ai_want[${ai_sp_name[$i]}]}" ] || m+=" [${ai_sp_label[$i]}が控えと違う。意図した変更なら控えを $got に]"
+    for j in "${!ai_nd_span[@]}"; do
+      [ "${ai_nd_span[$j]}" = "${ai_sp_name[$i]}" ] || continue
+      if [ "${ai_nd_how[$j]}" = x ]; then ok=$(grep -cxF -- "${ai_nd_text[$j]}" <<<"$part"); else ok=$(grep -cF -- "${ai_nd_text[$j]}" <<<"$part"); fi
+      [ "$ok" = 1 ] || m+=" [${ai_sp_label[$i]}に決めた文 ${ai_nd_no[$j]} が 1 つない]"
+    done
   done
   grep -qxF -- '- **実装が済んだら、索引の行だけを直す。** 実装の PR が、その決定の行の「今の正」と「今」を埋める。本文は畳まない。' "$2" && m+=" [design に古い索引の行を直す行が残る]"
   grep -qF -- '「今の正」（repo の中のパス）と「今」を同じ PR で直す。' "$3" && m+=" [worker に古い §3 の行が残る]"
@@ -112,19 +139,34 @@ ai_broken design-read 1 's/repo に ADR の決定の索引を引く口があれ�
 ai_broken worker-old 2 's/と「守るもの」と「今」を同じ PR で直す。機械で守る決定は、守る検査の中で「ADR-NNNN 決めたこと N」と指す。受け入れ条件に索引の行の定型の条件があれば、行を直してから証拠の command を `andon issue record` で撮る。/と「今」を同じ PR で直す。/' 'worker §3 の索引の行'
 ai_broken cut-loophole 3 's/では入れない。$/では入れない。急ぐときは入れなくてよい。/' 'cut の 4 の定型の条件の行'
 ai_broken agents-row 4 '/^| ADR から切った実装の課題の受け入れ条件にある定型の条件/d' 'AGENTS.md の定型の条件の証拠の行'
-# 隣の行に抜け道を足す・別の所へ移す・古い行を戻す・断片の後ろを替える写し
-ai_broken ce-add-next 0 '/^- 「守るもの」は、/a\- 守るものに迷ったら「文」と書いてよい。' 'ce の索引の段が控えと違う'
-ai_broken ce-move-guard 0 '/^- 「守るもの」は、/{h;d};$G' 'ce の索引の段が控えと違う'
-ai_broken ce-read-tail 0 's/変えるものの語かパスでそれも引く。/引かなくてよい。/' 'ce の覆すテーマの段が控えと違う'
+# 別の所へ移す・古い行を戻す・決めた文の後ろを替える・決めた文を消す写し
+ai_broken ce-move-guard 0 '/^- 「守るもの」は、/{h;d};$G' 'ce の索引の段に決めた文 1 が 1 つない'
+ai_broken ce-twice-guard 0 '/^- 「守るもの」は、/p' 'ce の索引の段に決めた文 1 が 1 つない'
+ai_broken ce-read-tail 0 's/変えるものの語かパスでそれも引く。/引かなくてよい。/' 'ce の覆すテーマの段に決めた文 1 が 1 つない'
 ai_broken ce-4col 0 's/^| # | 何を決めたか | 今の正 | 守るもの | 今 |$/| # | 何を決めたか | 今の正 | 今 |/' 'ce に 4 列の索引の見本が残る'
-ai_broken design-old-back 1 '/^- \*\*実装が済んだら、索引の行だけを直す。\*\*/a\- **実装が済んだら、索引の行だけを直す。** 実装の PR が、その決定の行の「今の正」と「今」を埋める。本文は畳まない。' 'design の索引の段が控えと違う'
-ai_broken design-move-cut 1 '/^- \*\*ADR から切る実装の課題は、/{h;d};$G' 'design の索引の段が控えと違う'
+ai_broken design-old-back 1 '/^- \*\*実装が済んだら、索引の行だけを直す。\*\*/a\- **実装が済んだら、索引の行だけを直す。** 実装の PR が、その決定の行の「今の正」と「今」を埋める。本文は畳まない。' 'design に古い索引の行を直す行が残る'
+ai_broken design-move-cut 1 '/^- \*\*ADR から切る実装の課題は、/{h;d};$G' 'design の索引の段に決めた文 3 が 1 つない'
 ai_broken design-4col 1 's/索引は 5 列の表/索引は 4 列の表/' 'design に「索引は 4 列」が残る'
-ai_broken design-read-tail 1 's/それでも引く。\*\*オーナーに事実を聞かない。/それでも引く。急ぐなら引かない。**オーナーに事実を聞かない。/' 'design の骨格 1 の段が控えと違う'
-ai_broken worker-old-back 2 '/^   - \*\*ADR の決定を実装する PR\*\*/a\   - **ADR の決定を実装する PR**: その ADR の冒頭に `## 決定の索引` があれば、実装した決定の行の「今の正」（repo の中のパス）と「今」を同じ PR で直す。ADR の本文は畳まない。' 'worker の段が控えと違う'
-ai_broken worker-add-next 2 '/^   - \*\*ADR の決定を実装する PR\*\*/a\   急ぐときは「守るもの」を直さなくてよい。' 'worker の段が控えと違う'
+ai_broken design-read-cut 1 's/、それでも引く。\*\*オーナーに事実を聞かない。/。**オーナーに事実を聞かない。/' 'design の骨格 1 の段に決めた文 1 が 1 つない'
+ai_broken worker-old-back 2 '/^   - \*\*ADR の決定を実装する PR\*\*/a\   - **ADR の決定を実装する PR**: その ADR の冒頭に `## 決定の索引` があれば、実装した決定の行の「今の正」（repo の中のパス）と「今」を同じ PR で直す。ADR の本文は畳まない。' 'worker に古い §3 の行が残る'
 ai_broken worker-move 2 '/^   - \*\*ADR の決定を実装する PR\*\*/{h;d};$G' 'worker の段を読めない'
-ai_broken cut-add-next 3 '/^   ADR から切る課題は、完了条件に/a\   急ぐときは定型の条件の番号を入れなくてよい。' 'cut の段が控えと違う'
-ai_broken agents-mention 4 's/守らずに理由や経緯として挙げるだけの所は、番号のすぐ後に「（言及）」と書く。//' 'AGENTS.md の段が控えと違う'
-ai_broken agents-record 4 's/を `andon issue record` で撮り、報告の行の `run` で指す（終了コード 0）。/を撮れなければ省いてよい。/' 'AGENTS.md の段が控えと違う'
-ai_broken agents-move 4 '/^| ADR から切った実装の課題の受け入れ条件にある定型の条件/{h;d};$G' 'AGENTS.md の段が控えと違う'
+ai_broken cut-tail 3 's/では入れない。$/では入れない。急ぐときは入れなくてよい。/' 'cut の段に決めた文 1 が 1 つない'
+ai_broken agents-mention 4 's/守らずに理由や経緯として挙げるだけの所は、番号のすぐ後に「（言及）」と書く。//' 'AGENTS.md の段に決めた文 3 が 1 つない'
+ai_broken agents-record 4 's/を `andon issue record` で撮り、報告の行の `run` で指す（終了コード 0）。/を撮れなければ省いてよい。/' 'AGENTS.md の段に決めた文 4 が 1 つない'
+ai_broken agents-move 4 '/^| ADR から切った実装の課題の受け入れ条件にある定型の条件/{h;d};$G' 'AGENTS.md の段に決めた文 4 が 1 つない'
+# 決めた文の外の言葉を変えた写しは通る（段の全体を控えと比べない）。段の中の決めた文の外の行に足した抜け道も字面では落ちず、レビューで見る
+ai_kept() { # <名前> <写すファイルの番号（0 から）> <sed の式>
+  local copy f got
+  copy=("${ai_files[@]}")
+  f="$tmp/ai18-kept-$1.md"
+  sed "$3" "${ai_files[$2]}" >"$f"
+  if cmp -s "$f" "${ai_files[$2]}"; then fail "18 の自分の確かめ $1: 写しが書き換わっていない"; return; fi
+  copy[$2]=$f
+  got=$(ai_miss "${copy[@]}")
+  if [ -z "$got" ]; then pass "18 の自分の確かめ $1: 決めた文の外を変えた写しは通る"; else fail "18 の自分の確かめ $1: 決めた文の外を変えた写しで落ちる（$got）"; fi
+}
+ai_kept ce-other 0 's/^\(- `#` は「決めたこと」の番号と同じ並びにする。\)/\1（言い換えた）/'
+ai_kept ce-read-other 0 's/「無い」と言い切る前に日本語の語でも探す。/「無い」と言い切る前に、日本語の語でも探す。/'
+ai_kept design-other 1 's/^\(- \*\*冒頭に決定の索引を必ず置く。\*\*\)/\1（言い換えた）/'
+ai_kept design-read-other 1 's/数回の読みで済むものは回さない。/数回で読めるものは回さない。/'
+ai_kept agents-other 4 's/^\(| ADR の決定の索引の「今」は\)/\1、/'

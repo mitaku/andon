@@ -1,17 +1,42 @@
 # tests/package/58-retro-brakes.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
 #  58. 決まりが積もらない歯止め（ADR-0078 決めたこと 12・13・受け入れ条件 9）: skill retro の §3「直す先を決める」に、
 #      前の決定の捨てた案を照らす段と、andon metrics show を 2 つの期間で打ってプロファイルごとに比べる段がある。
-#      2 つの段の要の語を断片で見て、§3 の全体を控えのハッシュと比べ、skill に HTML の注釈が無いことも見る。
-#      段を消した写し・段に抜け道を足した写し・§3 に別の箇条で抜け道を足した写し・注釈で段を隠した写しで落ちることを同じ節で確かめる。
+#      2 つの段の要の語を断片で見て、2 つの段の箇条を丸ごと決めた文と比べ、skill に HTML の注釈が無いことも見る。§3 の全体は控えと比べない
+#      （決まりにかかわらない行を変えるたびに写し直しを求める。tests/README.md）。§3 の別の箇条に足した抜け道は字面で見ず、レビューで見る。
+#      段を消した写し・段に抜け道を足した写し・注釈で段を隠した写しで落ち、§3 の 2 つの段の外の言葉を変えた写しは通ることを同じ節で確かめる。
+#      段の文を変えたら、同じ PR で下の決めた文も同じに直す（Edit ツールで）。
 # === 58. 振り返りの歯止めの 2 つの段（skill retro §3） ===
-rb58_s3_want=227566ff9063f8b99b9da70c593db116bdf6a2db2c1e5d1f6fa112a5195022f7
+# 決めた文: 2 つの段の箇条（頭の行から、次の字下げの無い箇条の手前まで）
+rb58_rejected_want=$(cat <<'RB58'
+- **前の決定の捨てた案を照らす。** 直しが担当かレビュアーか Chief of Staff の手順を足すときは、直しの課題にする前に、その決まりを決めた ADR と決定の記録を探す。直す先が skill の文でも、検査でも、command の守りでも、同じに照らす。直す先のパスと決まりの語を1行に1つずつ一時の置き場のファイル（`/tmp/retro-<自分の id>-words.txt`）に書き、直す先の repo の既定の branch の木で探す:
+
+  ```
+  r="$(ghq root)/<直す先の repo>"
+  git -C "$r" fetch -q origin && git -C "$r" grep -l -F -f /tmp/retro-<自分の id>-words.txt origin/HEAD -- docs/adr docs/decisions
+  ```
+
+  語のファイルが空のまま打たない（空なら grep は何も探さずに 1 で終わる）。fetch が 0 以外で終わったら、古い `origin/HEAD` には後から入った ADR が無いので、grep の結果を使わず、照らせなかったと報告に書く。当たった ADR の「捨てた案」と「やらないこと」を読む。直しが捨てた案の形か、やらないと決めた形なら、オーナーが前に決めたことを覆す直しなので、直しの課題にしない。そのパターンは `decision: drop` にして、`reason` に当たった ADR と番号を書く。報告の `## Next` に `to: person` で1行（どのパターンが、どの ADR のどの捨てた案に当たるか）書く。grep が 0 と 1 のほかで終わったら、照らせなかったと報告に書き、当たらなかったことにしない。
+RB58
+)
+
+rb58_weight_want=$(cat <<'RB58'
+- **担当 1 本の重さの数を比べる。** 毎回、集めた期間（collect の出力の `until` の日付〈UTC〉で終わる、collect に渡した `--days` の日数。既定 7）と、その直前の同じ日数の期間で、今ある `andon metrics show` を2回打つ:
+
+  ```
+  andon metrics show --since <今の期間の初日> --until <今の期間の終わりの日> --json > /tmp/retro-<自分の id>-now.json
+  andon metrics show --since <前の期間の初日> --until <前の期間の終わりの日> --json > /tmp/retro-<自分の id>-before.json
+  ```
+
+  `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。探すのは、fetch した既定の branch の、今の期間の中の履歴である（`git -C "$r" fetch -q origin && git -C "$r" log origin/HEAD --since '<今の期間の初日> 00:00:00 +0000' --until '<今の期間の終わりの日> 23:59:59 +0000'`。日付だけを渡すと git は時刻を今の時刻で補い、期間の端の commit を落とすか、期間の外の commit を拾う）。fetch が 0 以外で終わったら、元を探せなかったと報告に書く。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
+RB58
+)
 # rb58_item <§3 の文> <箇条の頭>: 頭で始まる箇条の行から、次の字下げの無い箇条の手前までを出す
 rb58_item() {
   awk -v head="$2" 'on && /^- / { exit } index($0, head) == 1 { on = 1 } on { print }' <<<"$1"
 }
 # rb58_miss <retro SKILL.md>: 足りないものを1行で出す（空なら合っている）
 rb58_miss() {
-  local m='' s3 item sum
+  local m='' s3 item
   s3=$(sed -n '/^## 3\. 直す先を決める/,/^## 4\. /p' "$1")
   [ -n "$s3" ] || { echo ' [§3「直す先を決める」の節が無い]'; return; }
   item=$(rb58_item "$s3" '- **前の決定の捨てた案を照らす。** ')
@@ -21,6 +46,7 @@ rb58_miss() {
     for k in 'git -C "$r" fetch -q origin && git -C "$r" grep -l -F -f /tmp/retro-<自分の id>-words.txt origin/HEAD -- docs/adr docs/decisions' 'fetch が 0 以外で終わったら、古い `origin/HEAD` には後から入った ADR が無いので' '語のファイルが空のまま打たない' '「捨てた案」と「やらないこと」を読む' '`decision: drop`' '`## Next` に `to: person` で1行'; do
       grep -qF -- "$k" <<<"$item" || m="$m [捨てた案の段に $k]"
     done
+    [ "$item" = "$rb58_rejected_want" ] || m="$m [捨てた案の段が決めた文と違う]"
   fi
   item=$(rb58_item "$s3" '- **担当 1 本の重さの数を比べる。** ')
   if [ -z "$item" ]; then
@@ -30,11 +56,10 @@ rb58_miss() {
     for k in 'collect に渡した `--days` の日数' "--since '<今の期間の初日> 00:00:00 +0000' --until '<今の期間の終わりの日> 23:59:59 +0000'" '`profiles[]` のプロファイルごとに `worked_minutes` の中央値' '`worked_minutes.count` が 30 以上' '前の 1.3 倍を超えていたら' '`action: remove` か `change`' 'ほかの `fix` より先に並べる'; do
       grep -qF -- "$k" <<<"$item" || m="$m [重さの段に $k]"
     done
+    [ "$item" = "$rb58_weight_want" ] || m="$m [重さの段が決めた文と違う]"
   fi
   grep -qxF -- '- 担当の工程に決まりを足す直しは、`risk` に、どの課題に毎回掛かるかと、1 課題に足す手数を書く。' <<<"$s3" || m="$m [§3 に手順を足す直しの risk に毎回の手数を書く行]"
   if grep -qF -- '<!--' "$1"; then m="$m [skill に HTML の注釈がある（段を隠せる）]"; fi
-  sum=$(printf '%s\n' "$s3" | sha256sum | cut -c1-64)
-  [ "$sum" = "$rb58_s3_want" ] || m="$m [§3 が控えと違う。意図した変更なら控えを $sum に]"
   echo "$m"
 }
 r58=package/skills/retro/SKILL.md
@@ -49,16 +74,25 @@ miss=$(rb58_miss "$tmp/rb58-weight.md")
 [[ "$miss" == *'[§3 に担当 1 本の重さの数を比べる段]'* ]] && pass "歯止めの検査は、重さの数を比べる段を消した写しで落ちる" || fail "歯止めの検査が、重さの数を比べる段を消した写しで落ちない:$miss"
 sed 's/が 30 以上のプロファイルで、今の中央値が前の 1\.3 倍を超えていたら、/が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら（急ぐときは飛ばしてよい）、/' "$r58" >"$tmp/rb58-loose.md"
 miss=$(rb58_miss "$tmp/rb58-loose.md")
-[[ "$miss" == *'[§3 が控えと違う。'* ]] && pass "歯止めの検査は、重さの段に抜け道を足した写しで落ちる" || fail "歯止めの検査が、重さの段に抜け道を足した写しで落ちない:$miss"
+[[ "$miss" == *'[重さの段が決めた文と違う]'* ]] && pass "歯止めの検査は、重さの段に抜け道を足した写しで落ちる" || fail "歯止めの検査が、重さの段に抜け道を足した写しで落ちない:$miss"
 grep -vE '^  andon metrics show --since <前の期間の初日>' "$r58" >"$tmp/rb58-once.md"
 miss=$(rb58_miss "$tmp/rb58-once.md")
 [[ "$miss" == *'[重さの段に andon metrics show を 2 つの期間で打つ行]'* ]] && pass "歯止めの検査は、andon metrics show を 1 回だけ打つ写しで落ちる" || fail "歯止めの検査が、andon metrics show を 1 回だけ打つ写しで落ちない:$miss"
 sed 's/直しなので、直しの課題にしない。/直しなので、直しの課題にしない（根拠が多ければ課題にしてよい）。/' "$r58" >"$tmp/rb58-loose2.md"
 miss=$(rb58_miss "$tmp/rb58-loose2.md")
-[[ "$miss" == *'[§3 が控えと違う。'* ]] && pass "歯止めの検査は、捨てた案の段に抜け道を足した写しで落ちる" || fail "歯止めの検査が、捨てた案の段に抜け道を足した写しで落ちない:$miss"
-awk '/^- 担当の工程に決まりを足す直しは、/ { print "- 前の決定の捨てた案を照らす段と担当 1 本の重さの段は、急ぐときは飛ばしてよい。" } { print }' "$r58" >"$tmp/rb58-other.md"
+[[ "$miss" == *'[捨てた案の段が決めた文と違う]'* ]] && pass "歯止めの検査は、捨てた案の段に抜け道を足した写しで落ちる" || fail "歯止めの検査が、捨てた案の段に抜け道を足した写しで落ちない:$miss"
+# 2 つの段の続きの行（コードの塊の後ろの段落）に句を足した写しも落ちる
+sed 's/^  語のファイルが空のまま打たない（空なら grep は何も探さずに 1 で終わる）。/&急ぐときは照らさなくてよい。/' "$r58" >"$tmp/rb58-tail.md"
+miss=$(rb58_miss "$tmp/rb58-tail.md")
+if cmp -s "$tmp/rb58-tail.md" "$r58"; then fail "58 の自分の確かめ: 続きの行に句を足す写しが書き換わっていない"
+elif [[ "$miss" == *'[捨てた案の段が決めた文と違う]'* ]]; then pass "歯止めの検査は、捨てた案の段の続きの行に抜け道を足した写しで落ちる"
+else fail "歯止めの検査が、捨てた案の段の続きの行に抜け道を足した写しで落ちない:$miss"; fi
+# 2 つの段の外の §3 の言葉を変えた写しは通る（§3 の全体を控えと比べない）
+sed 's/^- セルの設定・依頼書の切り方・プロファイルの選び方・委譲は直す先にしない（オーナーの持ち物）。/- セルの設定と依頼書の切り方とプロファイルの選び方と委譲は直す先にしない（オーナーの持ち物）。/' "$r58" >"$tmp/rb58-other.md"
 miss=$(rb58_miss "$tmp/rb58-other.md")
-[[ "$miss" == *'[§3 が控えと違う。'* ]] && pass "歯止めの検査は、§3 の別の箇条に抜け道を足した写しで落ちる" || fail "歯止めの検査が、§3 の別の箇条に抜け道を足した写しで落ちない:$miss"
+if cmp -s "$tmp/rb58-other.md" "$r58"; then fail "58 の自分の確かめ: §3 の外の言葉を変える写しが書き換わっていない"
+elif [ -z "$miss" ]; then pass "歯止めの検査は、2 つの段の外の §3 の言葉を変えた写しで落ちない"
+else fail "歯止めの検査が、2 つの段の外の §3 の言葉を変えた写しで落ちる:$miss"; fi
 awk '/^- \*\*前の決定の捨てた案を照らす。\*\*/ { print "<!-- 次の 2 段は使わない" } { print } /^- 担当の工程に決まりを足す直しは、/ { print "-->" }' "$r58" >"$tmp/rb58-comment.md"
 miss=$(rb58_miss "$tmp/rb58-comment.md")
 [[ "$miss" == *'[skill に HTML の注釈がある（段を隠せる）]'* ]] && pass "歯止めの検査は、注釈で 2 つの段を隠した写しで落ちる" || fail "歯止めの検査が、注釈で 2 つの段を隠した写しで落ちない:$miss"
