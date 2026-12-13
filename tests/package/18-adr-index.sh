@@ -58,7 +58,7 @@ declare -A ai_want=(
   [design_read]=547c5d4486e9dd1d5598f5674126b48d13b79d236a7394861ad2f390a40d5e74
   [worker]=a777bcd47924ffc5926df20dc21a342de58c1b8a2b518a1ca7cb1c841482d90a
   [cut]=7247438bdf6403bf7621c763b6b7d0e7130f07d10a55b0206b6b5d33b3e13e40
-  [agents]=1087219baa0e5314b90d964ed74c8a615c328bc11c6db52ef4d2335185439828
+  [agents]=160d189978982200de543a63a593d0b99b54276a174c7f932ea1d10747c2e3d4
 )
 # 終わりの行が無い（段をファイルの末尾へ移した）ときは何も出さない
 ai_span() { awk -v s="$2" -v e="$3" 'on && index($0, e) == 1 { printf "%s", b; exit } !on && index($0, s) == 1 { on = 1 } on { b = b $0 "\n" }' "$1"; }
