@@ -81,7 +81,7 @@ et62_try 注釈で囲んだ写し et62_comment
 et62_try コードフェンスで囲んだ写し et62_fence
 # 決めた文の外の、Edit と関係しない「空白」の行は通す
 cp package/environment.md "$et62_dir/env.md"
-printf '%s\n' '- Markdown の行末の空白2つは改行になる。' >>"$et62_dir/env.md"
+printf '%s\n' '- Markdown の行の末尾の空白2つは改行になる。' >>"$et62_dir/env.md"
 [ -z "$(et62_miss "$et62_dir/env.md")" ] || et62_bad+=" [Edit と関係しない空白の行を足した写しが落ちた]"
 cp package/environment.md "$et62_dir/env.md"
 sed -i 's/^- セルを動かしているマシン（ホスト）には出られない。/- セルを動かすマシン（ホスト）には出られない。/' "$et62_dir/env.md"
