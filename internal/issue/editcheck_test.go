@@ -28,11 +28,17 @@ func (f *fixture) runEditCheck(args []string, in string) string {
 
 // editCheckHC は自分の端末を t1（ラベル issue=T-0001、作られた時刻 created）にし、偽の hc で id を省いて回す。
 func (f *fixture) editCheckHC(in string, created time.Time) string {
+	return f.editCheckHCLabels(in, created, map[string]any{"issue": "T-0001", "project": "proj"}, "")
+}
+
+// editCheckHCLabels は端末のラベルを labels にし、偽の hc の get の前に before（sh の文）を打たせて回す。
+func (f *fixture) editCheckHCLabels(in string, created time.Time, labels map[string]any, before string) string {
 	dir := f.t.TempDir()
-	self := map[string]any{"address": "t1", "state": "live", "created_ms": created.UnixMilli(), "labels": map[string]any{"issue": "T-0001", "project": "proj"}}
+	self := map[string]any{"address": "t1", "state": "live", "created_ms": created.UnixMilli(), "labels": labels}
 	os.WriteFile(filepath.Join(dir, "hc-t1.json"), []byte(js(self)), 0o644)
 	os.WriteFile(filepath.Join(dir, "hc"), []byte(`#!/bin/sh
 d=$(dirname "$0")
+`+before+`
 case $1 in
   get) cat "$d/hc-$2.json" 2>/dev/null || exit 3 ;;
   *) exit 99 ;;
@@ -110,12 +116,14 @@ func TestEditCheckPasses(t *testing.T) {
 		"2時間より前の起動":               f.editIn("Edit", in, bgAgent(time.Now().Add(-maxBackground-time.Minute).UTC().Format(time.RFC3339Nano))),
 		"裏のサブエージェントが無い":           f.editIn("Edit", in),
 		"裏の Bash だけ":              f.editIn("Edit", in, bgBash(at)),
+		"Monitor だけ":              f.editIn("Edit", in, bgMonitor(time.Now().Add(-time.Minute), 30*60*1000, false)),
 		"サブエージェントの中の起動":           f.editIn("Edit", in, func() map[string]any { l := bgAgent(at); l["isSidechain"] = true; return l }()),
 		"worktree の外":             f.editIn("Edit", outside, bgAgent(at)),
 		"名前が worktree で始まる隣のフォルダ": f.editIn("Write", f.wt+"-x/a.go", bgAgent(at)),
 		"kanban の library":        f.editIn("Write", filepath.Join(f.root, "kanban", "issues", "T-0001", "library", "journal.md"), bgAgent(at)),
 		"Bash の道具":                strings.Replace(f.editIn("Edit", in, bgAgent(at)), `"Edit"`, `"Bash"`, 1),
 		"Read の道具":                strings.Replace(f.editIn("Edit", in, bgAgent(at)), `"Edit"`, `"Read"`, 1),
+		"トランスクリプトがフォルダ":           js(map[string]any{"tool_name": "Edit", "tool_input": map[string]any{"file_path": in}, "transcript_path": f.wt}),
 		"トランスクリプトが無い":             js(map[string]any{"tool_name": "Edit", "tool_input": map[string]any{"file_path": in}, "transcript_path": "/nonexistent/s.jsonl"}),
 		"壊れた入力":                   "not json",
 		"空の入力":                    "",
@@ -151,5 +159,103 @@ func TestEditCheckOwnTerminal(t *testing.T) {
 	f.t.Setenv("HC_TERMINAL_ID", "t9") // 偽の hc に無い端末
 	if out := f.runEditCheck(nil, f.editIn("Edit", in, after)); out != "" {
 		t.Errorf("端末が読めないのに断った: %s", out)
+	}
+}
+
+// Chief Engineer は読むだけのサブエージェントを裏に回し、待つ間も worktree の docs/ に文書を書く（CE skill）。stop-check と同じく外す。
+func TestEditCheckPassesChiefEngineer(t *testing.T) {
+	f := newFixture(t)
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	f.task["profile"] = "chief-engineer"
+	if out := f.editCheck(f.editIn("Write", filepath.Join(f.wt, "docs", "design.md"), bgAgent(at))); out != "" {
+		t.Errorf("Chief Engineer の課題で書き込みを断った: %s", out)
+	}
+	for _, p := range []string{"claude", "claude-medium", "claude-review"} {
+		f.task["profile"] = p
+		if out := f.editCheck(f.editIn("Write", filepath.Join(f.wt, "docs", "design.md"), bgAgent(at))); !denied(out) {
+			t.Errorf("profile %s の課題で断らなかった: %q", p, out)
+		}
+	}
+}
+
+// worktree の外に置いた、worktree の中のまだ無いものを指す symlink（行き先の無い symlink）越しに書くと、Write はリンクを辿って
+// worktree に作る。外のパスとして通さない。
+func TestEditCheckDanglingSymlink(t *testing.T) {
+	f := newFixture(t)
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	out := t.TempDir()
+	link := func(name, to string) string {
+		p := filepath.Join(out, name)
+		if err := os.Symlink(to, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	rel, err := filepath.Rel(out, filepath.Join(f.wt, "zz-rel.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := link("dangling", filepath.Join(f.wt, "zz-new.go"))
+	for name, p := range map[string]string{
+		"行き先の無い symlink":             direct,
+		"相対で書いた行き先の無い symlink":       link("relative", rel),
+		"行き先の無い symlink を指す symlink": link("chain", direct),
+		"行き先の無いフォルダの symlink の下":     filepath.Join(link("dir", filepath.Join(f.wt, "newdir")), "a.go"),
+	} {
+		if o := f.editCheck(f.editIn("Write", p, bgAgent(at))); !denied(o) {
+			t.Errorf("%s: worktree の中へ辿る書き込みを断らなかった: %q", name, o)
+		}
+	}
+	// 行き先の無い symlink が worktree の外を指すなら通す。輪になった symlink も止まって通す
+	link("loop-a", filepath.Join(out, "loop-b"))
+	link("loop-b", filepath.Join(out, "loop-a"))
+	for name, p := range map[string]string{
+		"外を指す行き先の無い symlink": link("outside", filepath.Join(out, "nothing", "x.go")),
+		"輪になった symlink":      filepath.Join(out, "loop-a"),
+	} {
+		if o := f.editCheck(f.editIn("Write", p, bgAgent(at))); o != "" {
+			t.Errorf("%s: worktree の外への書き込みを断った: %s", name, o)
+		}
+	}
+}
+
+// 端末のラベルに issue= が無い・形が違う端末は担当でないので通す。hc が返らなくても、フックの期限（10 秒）より前に通す。
+func TestEditCheckTerminalLabelsAndHang(t *testing.T) {
+	f := newFixture(t)
+	created := time.Now().Add(-time.Hour)
+	in := f.editIn("Edit", filepath.Join(f.wt, "a.go"), bgAgent(created.Add(time.Minute).UTC().Format(time.RFC3339Nano)))
+	for name, labels := range map[string]map[string]any{
+		"issue の無い端末":   {"role": "chief-of-staff"},
+		"issue の形が違う端末": {"issue": "not-an-id"},
+	} {
+		if out := f.editCheckHCLabels(in, created, labels, ""); out != "" {
+			t.Errorf("%s: 担当でない端末で断った: %s", name, out)
+		}
+	}
+	start := time.Now()
+	if out := f.editCheckHCLabels(in, created, map[string]any{"issue": "T-0001"}, "sleep 30"); out != "" {
+		t.Errorf("hc が返らないのに断った: %s", out)
+	}
+	if d := time.Since(start); d > 8*time.Second {
+		t.Errorf("hc が返らない間、%v 待った（フックの期限 10 秒の前に通す）", d)
+	}
+}
+
+// 直した疑いの変種: 端末のラベルから課題を引く道の Chief Engineer と、子を持たずに固まる hc。
+func TestEditCheckVariants(t *testing.T) {
+	f := newFixture(t)
+	created := time.Now().Add(-time.Hour)
+	in := f.editIn("Write", filepath.Join(f.wt, "docs", "d.md"), bgAgent(created.Add(time.Minute).UTC().Format(time.RFC3339Nano)))
+	f.task["profile"] = "chief-engineer"
+	if out := f.editCheckHC(in, created); out != "" {
+		t.Errorf("ラベルから引いた Chief Engineer の課題で断った: %s", out)
+	}
+	f.task["profile"] = "claude"
+	start := time.Now()
+	if out := f.editCheckHCLabels(in, created, map[string]any{"issue": "T-0001"}, "exec sleep 30"); out != "" {
+		t.Errorf("hc が返らない（exec sleep）のに断った: %s", out)
+	}
+	if d := time.Since(start); d > 8*time.Second {
+		t.Errorf("hc が返らない間、%v 待った", d)
 	}
 }

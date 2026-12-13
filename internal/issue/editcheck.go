@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/chiefengineer"
 	"andon/internal/ledger"
 )
 
@@ -103,6 +104,10 @@ func editCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 0
 	}
+	// Chief Engineer は読むだけのサブエージェントを裏に回し、待つ間も worktree の docs/ に文書を書く（stop-check と同じく外す）
+	if t.Str("profile") == chiefengineer.Profile {
+		return 0
+	}
 	wt := t.Str("worktree")
 	if wt == "" || !filepath.IsAbs(wt) || !insideDir(wt, target) {
 		return 0
@@ -120,7 +125,7 @@ func editCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // insideDir は target が dir の中（dir そのものを含む）か。どちらも symlink を辿って比べる。
-// target がまだ無い（Write で新しく作る）ときは、在る一番深い親を辿って残りを継ぐ。
+// target がまだ無い（Write で新しく作る）ときは、在る一番深い親を辿って残りを継ぐ。行き先の無い symlink は行き先を辿る。
 func insideDir(dir, target string) bool {
 	d, err := filepath.EvalSymlinks(filepath.Clean(dir))
 	if err != nil {
@@ -133,14 +138,30 @@ func insideDir(dir, target string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-func resolve(p string) string {
+func resolve(p string) string { return resolveN(p, 0) }
+
+// maxLinks は行き先の無い symlink を辿る段の上限（輪で止まらなくならないように）。
+const maxLinks = 40
+
+func resolveN(p string, n int) string {
 	p = filepath.Clean(p)
 	rest := ""
 	for {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
+		r, err := filepath.EvalSymlinks(p)
+		if err == nil {
 			return filepath.Join(r, rest)
-		} else if !errors.Is(err, fs.ErrNotExist) {
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
 			return filepath.Join(p, rest)
+		}
+		// 行き先の無い symlink は、Write がリンクを辿って作るので、行き先から辿り直す
+		if fi, e := os.Lstat(p); e == nil && fi.Mode()&fs.ModeSymlink != 0 && n < maxLinks {
+			if to, e := os.Readlink(p); e == nil {
+				if !filepath.IsAbs(to) {
+					to = filepath.Join(filepath.Dir(p), to)
+				}
+				return resolveN(filepath.Join(to, rest), n+1)
+			}
 		}
 		parent := filepath.Dir(p)
 		if parent == p {

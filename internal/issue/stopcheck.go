@@ -3,6 +3,7 @@ package issue
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -228,9 +229,16 @@ type hcTerm struct {
 	} `json:"status"`
 }
 
+// hcWait は hc get を待つ長さ。フック（edit-check の timeout は 10 秒）が hc の固まりで期限まで待たないよう切る。
+var hcWait = 3 * time.Second
+
 func hcTerminal(addr string) (hcTerm, error) {
 	var t hcTerm
-	out, err := exec.Command("hc", "get", addr, "--json").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
+	defer cancel()
+	c := exec.CommandContext(ctx, "hc", "get", addr, "--json")
+	c.WaitDelay = time.Second // 子（sleep など）が出力の pipe を持ったままでも待ち切らない
+	out, err := c.Output()
 	if err != nil {
 		return t, err
 	}
