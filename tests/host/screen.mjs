@@ -786,7 +786,7 @@ await check('waiting: andon waiting list --json をフォーカスした pane �
   // Nothing waiting: the slots line and one line.
   const empty = (await waitingPane(json({ ...SAMPLE_WAITING, items: [], slots: { ...SAMPLE_WAITING.slots, waiting: 0 } }))).draw();
   assert.ok(byId(empty, 'waiting-slots') && textOf(byId(empty, 'waiting-empty'))[0] === 'Nothing is waiting on you', '待ちが無いときの形');
-  // An older andon's waiting_full, even true, adds no "full" and keeps the color (ADR-0065 acceptance 7).
+  // An older andon's waiting_full, even true, adds no "full" and keeps the color (ADR-0065 acceptance 7; ADR-0065 決めたこと 6).
   const slotColor = (root) => args(byId(root, 'waiting-slots'), 'text_color').map((a) => a[0]);
   assert.deepEqual(slotColor(tree), [THEME.muted]);
   const full = (await waitingPane(json({ ...SAMPLE_WAITING, slots: { limit: 2, working: 2, waiting: 2, free: 0, waiting_full: true } }))).draw();

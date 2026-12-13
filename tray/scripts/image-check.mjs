@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// イメージの tray の確かめ（ADR-0064 決めたこと 26・28）。job tray の中でだけ回す（tests/ のシェルにしない）。
+// イメージの tray の確かめ（ADR-0064 決めたこと 6・26・28）。job tray の中でだけ回す（tests/ のシェルにしない）。
 // 1. image/Dockerfile の段 tray を命令の順に解き、一時の置き場で同じように組む（COPY は tray/ から写し、RUN は sh で打つ。
 //    写す先の /out/tray は一時の置き場の out に替えて、写す手 mkdir と cp もその位置で打つ）。
 // 2. image/apply-main.sh が tray を組む打ち方が、段 tray の RUN の打ち方と同じ並びかを、写す手の位置と写すものも含めて比べる

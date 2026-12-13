@@ -1,4 +1,4 @@
-// ローカルの tray の入口（Host で振り分ける・知らない Host を断る）
+// ローカルの tray の入口（Host で振り分ける・知らない Host を断る。同じ Workers のコードを workerd で動かす。ADR-0064 決めたこと 6）
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import local from "../src/local";

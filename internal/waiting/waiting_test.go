@@ -555,7 +555,7 @@ func TestSlots(t *testing.T) {
 			t.Fatalf("slots = %+v", r.Slots)
 		}
 	})
-	// ADR-0065 受け入れ条件 1: オーナー待ちが上限以上でも、空きは上限から動いている課題の数を引いた数
+	// ADR-0065 受け入れ条件 1（ADR-0065 決めたこと 1・4）: オーナー待ちが上限以上でも、空きは上限から動いている課題の数を引いた数
 	t.Run("waiting が limit と同じでも free は limit から working を引いた数", func(t *testing.T) {
 		f := newFake(t, 2)
 		waitingOn(f, "S-0001")

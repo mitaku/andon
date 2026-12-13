@@ -7,26 +7,26 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 衝突の無い取り直しの 2 種類を、担当を呼ばない形にする。衝突を解く取り直しは担当のままにする | `internal/gate/decide.go`・`internal/issue/reserve.go` | 生きている |
-| 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、働かない。決めたこと 2 の追記） |
-| 3 | ADR-0056 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする | `internal/gate/reserve.go`・`internal/issue/settle.go` | 生きている |
-| 4 | 仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけにする。gate と dispatcher は、それを GitHub から毎回読む | `internal/gate/ruleset.go` | 生きている |
-| 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
-| 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 生きている |
-| 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | `internal/issue/reserve.go`・`internal/issue/settle.go` | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、列は取り込みを打たない。決めたこと 7 の追記） |
-| 8 | 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す | `internal/gate/carry.go`・`docs/contract.md` | 生きている |
-| 9 | dispatcher が自分でマージする PR も、遅れていれば取り込み、判定し直してからマージする | `internal/issue/merge.go`・`internal/issue/reserve.go`・`docs/dispatcher.md` | 生きている |
-| 10 | gate は、初めて通す head に緑の印を書く前に、PR の予約を外す | `internal/gate/reserve.go`・`internal/gate/gate.go` | 生きている |
-| 11 | dispatcher は、生きていてはいけない予約を PR の読みのたびに外し、課題をやめる片付けも予約を外す | `internal/gate/reserve.go`・`internal/issue/settle.go`・`internal/issue/finish.go` | 生きている |
-| 12 | 取り込んだあとの検査が落ちたら、今の差し戻しの道で担当へ返す。新しい知らせは足さない | `internal/issue/merge.go` | 生きている |
-| 13 | オーナーの判断待ちの一覧は、予約した PR の行を残して「予約済み」と出し、判断待ちの数から外して別に数える | `internal/waiting/waiting.go`・`internal/issue/reserve.go`・`schema/waiting.schema.json`・`docs/contract.md` | 生きている |
-| 14 | 担当の skill と Chief of Staff の手引きを、取り込みに合わせて直す | `package/skills/worker/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md`・`package/skills/chief-of-staff/playbooks/finish.md` | 生きている |
-| 15 | 積んだ課題の載せ替えは、ADR-0067 決めたこと 13 のとおり担当の口のままにする | `internal/issue/restack.go` | 生きている |
-| 16 | 実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する | この ADR | 役目を終えた（2026-11-30 に捨てる前提の repo で実測し、設計が頼る 4 点が成り立った） |
-| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | 役目を終えた（2026-12-08 に ruleset を切り替えた。auto-merge は切っていない。同じ日に止める条件に当たり、base の最新だけを外した。決めたこと 17 の追記） |
-| 18 | 課題の一生のモデルに、予約と取り込みの動き 6 つと規則 3 本を足す | `model/IssueLife.tla`・`model/IssueRules.tla` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 衝突の無い取り直しの 2 種類を、担当を呼ばない形にする。衝突を解く取り直しは担当のままにする | `internal/gate/decide.go`・`internal/issue/reserve.go` | 検査 | 生きている |
+| 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 検査 | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、働かない。決めたこと 2 の追記） |
+| 3 | ADR-0056 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする | `internal/gate/reserve.go`・`internal/issue/settle.go` | まだ無い | 生きている |
+| 4 | 仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけにする。gate と dispatcher は、それを GitHub から毎回読む | `internal/gate/ruleset.go` | 検査 | 生きている |
+| 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 検査 | 生きている |
+| 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 検査 | 生きている |
+| 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | `internal/issue/reserve.go`・`internal/issue/settle.go` | 検査 | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、列は取り込みを打たない。決めたこと 7 の追記） |
+| 8 | 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す | `internal/gate/carry.go`・`docs/contract.md` | 検査 | 生きている |
+| 9 | dispatcher が自分でマージする PR も、遅れていれば取り込み、判定し直してからマージする | `internal/issue/merge.go`・`internal/issue/reserve.go`・`docs/dispatcher.md` | 検査 | 生きている |
+| 10 | gate は、初めて通す head に緑の印を書く前に、PR の予約を外す | `internal/gate/reserve.go`・`internal/gate/gate.go` | 検査 | 生きている |
+| 11 | dispatcher は、生きていてはいけない予約を PR の読みのたびに外し、課題をやめる片付けも予約を外す | `internal/gate/reserve.go`・`internal/issue/settle.go`・`internal/issue/finish.go` | 検査 | 生きている |
+| 12 | 取り込んだあとの検査が落ちたら、今の差し戻しの道で担当へ返す。新しい知らせは足さない | `internal/issue/merge.go` | 検査 | 生きている |
+| 13 | オーナーの判断待ちの一覧は、予約した PR の行を残して「予約済み」と出し、判断待ちの数から外して別に数える | `internal/waiting/waiting.go`・`internal/issue/reserve.go`・`schema/waiting.schema.json`・`docs/contract.md` | 検査 | 生きている |
+| 14 | 担当の skill と Chief of Staff の手引きを、取り込みに合わせて直す | `package/skills/worker/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md`・`package/skills/chief-of-staff/playbooks/finish.md` | 検査 | 生きている |
+| 15 | 積んだ課題の載せ替えは、ADR-0067 決めたこと 13 のとおり担当の口のままにする | `internal/issue/restack.go` | 検査 | 生きている |
+| 16 | 実装の前に、設計が頼る GitHub の動きを、捨てる前提の repo で実測する | この ADR | — | 役目を終えた（2026-11-30 に捨てる前提の repo で実測し、設計が頼る 4 点が成り立った） |
+| 17 | 切り替えは、実装を当ててから、オーナーが ruleset を変える。auto-merge は切らない | この ADR | — | 役目を終えた（2026-12-08 に ruleset を切り替えた。auto-merge は切っていない。同じ日に止める条件に当たり、base の最新だけを外した。決めたこと 17 の追記） |
+| 18 | 課題の一生のモデルに、予約と取り込みの動き 6 つと規則 3 本を足す | `model/IssueLife.tla`・`model/IssueRules.tla` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

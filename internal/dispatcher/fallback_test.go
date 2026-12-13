@@ -71,7 +71,7 @@ func TestFallbackRule(t *testing.T) {
 		{"codex", "claude-review", nil, "", false},
 		{"claude", "claude-review", nil, "codex-review", true},
 		{"codex", "reviewer", nil, "", false},
-		// ADR-0070 受け入れ条件 6 の表
+		// ADR-0070 受け入れ条件 6 の表（ADR-0070 決めたこと 8）
 		{"claude", "codex-review", both, "agy-review", true},
 		{"claude", "agy-review", both, "codex-review", true},
 		{"claude", "agy-review", []string{"agy-review"}, "", false},
@@ -187,7 +187,7 @@ func (f *retryFixture) withReviewers(reviewers ...string) {
 	f.p.revs = nil // 巡ごとに読み直す
 }
 
-// ADR-0070 受け入れ条件 6: Claude の担当で codex-review が止まり、並びが [codex-review, agy-review] なら agy-review で起動し直す。
+// ADR-0070 受け入れ条件 6（ADR-0070 決めたこと 8）: Claude の担当で codex-review が止まり、並びが [codex-review, agy-review] なら agy-review で起動し直す。
 func TestFallbackToNextCandidate(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git が無い")
@@ -253,7 +253,7 @@ func (f *retryFixture) agyTemplate(line string) {
 	}
 }
 
-// ADR-0070 受け入れ条件 7: 付け替えたあとのレビュアーがもう一度上限で止まると、付け替えずに知らせる。レビュアーが動いている間に
+// ADR-0070 受け入れ条件 7（ADR-0070 決めたこと 8）: 付け替えたあとのレビュアーがもう一度上限で止まると、付け替えずに知らせる。レビュアーが動いている間に
 // 並びの順を入れ替えても 1 回目の付け替えは起き、付け替えたあとに元の課題の reviewer を書き直しても 2 回目は起きない。
 func TestFallbackOnlyOnce(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {

@@ -33,7 +33,7 @@ func (f *fake) order() []string {
 }
 
 // worktree の根に mise.toml があれば、hc run の前に偽の mise を worktree の根で install で 1 回呼ぶ。
-// 偽の mise が失敗しても、上限を過ぎても、警告を出して hc run を打つ（ADR-0063 受け入れ条件 1・2）。
+// 偽の mise が失敗しても、上限を過ぎても、警告を出して hc run を打つ（ADR-0063 決めたこと 6・7・受け入れ条件 1・2）。
 func TestChiefEngineerSatisfiesDeclaration(t *testing.T) {
 	for _, c := range []struct{ mode, warn string }{
 		{"", ""},

@@ -29,7 +29,7 @@ func agyLists(t *testing.T, home string) (trusted, deny []string, m map[string]a
 	return trusted, deny, m
 }
 
-// ADR-0070 受け入れ条件 11: boot は agy の設定に deny の一覧と根の trustedWorkspaces を足し、前からあるほかのキーと
+// ADR-0070 受け入れ条件 11（ADR-0070 決めたこと 13・14）: boot は agy の設定に deny の一覧と根の trustedWorkspaces を足し、前からあるほかのキーと
 // ほかのフォルダと規則を残す。2 回走らせても同じ中身で、2 回目は書き換えない。
 func TestGenerateAgySettings(t *testing.T) {
 	f := newFixture(t)
@@ -103,8 +103,8 @@ func TestGenerateAgyUnreadableSettings(t *testing.T) {
 	}
 }
 
-// ADR-0070 受け入れ条件 11: boot は ~/.gemini/AGENTS.md を Codex の AGENTS.md と同じ連結で作る。24,000 バイトを超える入力でも
-// 書いて、理由を 1 行出し、0 で終わる（決めたこと 30）。
+// ADR-0070 受け入れ条件 11（ADR-0070 決めたこと 15・30）: boot は ~/.gemini/AGENTS.md を Codex の AGENTS.md と同じ連結で作る。24,000 バイトを超える入力でも
+// 書いて、理由を 1 行出し、0 で終わる（ADR-0070 決めたこと 30）。
 func TestGenerateAgyAgents(t *testing.T) {
 	f := newFixture(t)
 	f.fullPackage(t)

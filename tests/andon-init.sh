@@ -14,7 +14,7 @@ fail() { echo "FAIL $1" >&2; fails=$((fails + 1)); }
 img=$tmp/image home=$tmp/home
 mkdir -p "$img/opt" "$home" "$tmp/path"
 cp -R "$andon_root/package" "$img/opt/andon"
-# date は host-install が退避先の名前と結果の写しの時刻に、sleep は鍵を待つのに使う（ADR-0074 決めたこと 4・9）
+# date は host-install が退避先の名前と結果の写しの時刻に、sleep は鍵を待つのに使う（ADR-0074 決めたこと 4（言及）、ADR-0074 決めたこと 9（言及））
 for t in bash cat cmp cp date dirname grep head install mkdir mktemp mv printf rm sed sleep tail; do
   ln -s "$(command -v "$t")" "$tmp/path/$t"
 done
@@ -852,7 +852,7 @@ for args in rebuild "rebuild --from $co"; do
 done
 sandbox bash bin/bootstrap --help >"$tmp/out2" 2>&1
 ! grep -q _recreate "$tmp/out2" && grep -q '_recreate)' "$body" && pass "_recreate は help に出ない" || fail "_recreate が help に出る"
-# ADR-0074 受け入れ条件 8（決めたこと 6・8）: host-install を打ったことのあるセル（手元の状態の置き場にこのセルの控えがある）では、
+# ADR-0074 受け入れ条件 8（ADR-0074 決めたこと 6・8）: host-install を打ったことのあるセル（手元の状態の置き場にこのセルの控えがある）では、
 # rebuild の終わりに host-install を打つ。打ったことの無いセルでは、セルの repo の .andon/ に写しを手で置いても打たない。
 # host-install が止まる偽のマシン（WSL で置き場の控えが無い）でも、rebuild は 0 で終わり、理由が 1 行出る
 rm -rf .andon

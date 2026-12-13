@@ -459,7 +459,7 @@ func (f *gateflow) waitingRow(id, q string) bool {
 	return false
 }
 
-// 節 4a（ADR-0068 受け入れ条件 9）: 取り込んだ head で checks が落ちると、gate が差し戻し、担当へ届く文に git pull --ff-only の 1 文が
+// 節 4a（ADR-0068 受け入れ条件 9。ADR-0068 決めたこと 12）: 取り込んだ head で checks が落ちると、gate が差し戻し、担当へ届く文に git pull --ff-only の 1 文が
 // 入る。担当が取り込みを受けて直したあとの gate の問いに、予約のあとに検査が落ちたことの 1 文が入る。
 func TestGateFixOnMergedMainTellsPull(t *testing.T) {
 	const fact = "予約のあと、main を取り込んだ検査が落ちたので担当が直した"

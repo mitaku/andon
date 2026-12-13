@@ -80,7 +80,7 @@ func TestSendFixCarried(t *testing.T) {
 	}
 }
 
-// TestFixedAfterCarry は ADR-0068 受け入れ条件 9 の問いの文: gate が最後に差し戻した判定が取り込みの形の head についてのもので、
+// TestFixedAfterCarry は ADR-0068 受け入れ条件 9（ADR-0068 決めたこと 12）の問いの文: gate が最後に差し戻した判定が取り込みの形の head についてのもので、
 // 担当が直して head が変わったときだけ真。
 func TestFixedAfterCarry(t *testing.T) {
 	d := t.TempDir()

@@ -90,7 +90,7 @@ func TestKeepReservation(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 11・12: 生きていてはいけない予約の見分け。
+// ADR-0068 受け入れ条件 11・12（ADR-0068 決めたこと 11。前の PR 待ちの行は ADR-0068 決めたこと 15）: 生きていてはいけない予約の見分け。
 func TestReserveAlive(t *testing.T) {
 	for _, c := range []struct {
 		name string

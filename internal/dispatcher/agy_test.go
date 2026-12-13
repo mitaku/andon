@@ -88,7 +88,7 @@ func (a *agyLaunch) settingsPath() string {
 
 func (a *agyLaunch) cwd() string { return filepath.Join(a.p.l.Dir, "issues", "D-0001-r1") }
 
-// ADR-0070 受け入れ条件 20: dispatcher が agy のレビュアーを起動するとき、hc run を打つ前に、作業フォルダを agy の設定の
+// ADR-0070 受け入れ条件 20（ADR-0070 決めたこと 28）: dispatcher が agy のレビュアーを起動するとき、hc run を打つ前に、作業フォルダを agy の設定の
 // trustedWorkspaces に足す。前からあるほかのキーとフォルダは残る。
 func TestAgyReviewerTrustedBeforeRun(t *testing.T) {
 	a := newAgyLaunch(t, "agy-review", agyLine)
@@ -117,7 +117,7 @@ func TestAgyReviewerTrustedBeforeRun(t *testing.T) {
 	}
 }
 
-// ADR-0070 受け入れ条件 10: 起動の直前の照らしは、決めた形でない行を断り、理由を知らせ、hc run を打たない。
+// ADR-0070 受け入れ条件 10（ADR-0070 決めたこと 4・24・27）: 起動の直前の照らしは、決めた形でない行を断り、理由を知らせ、hc run を打たない。
 // hc の置き場に残った前の回の template（boot は消さない）も、置き場の今の行を照らすので断る。
 func TestAgyReviewerRefusesBadTemplate(t *testing.T) {
 	for name, line := range map[string]string{

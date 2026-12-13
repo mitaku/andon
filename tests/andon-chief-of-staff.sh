@@ -129,7 +129,7 @@ rc=0; "$andon" open >/dev/null 2>"$tmp/err" || rc=$?
 cp "$tmp/live.bak" "$tmp/hc/live"
 ok 'ラベルが合っても名前か cwd が違う端末は使わない（kanban を書かない）'
 
-# 5. 2人なら止まる
+# 5. 2人なら止まる（1 プロジェクトに 1 人。ADR-0069 決めたこと 1）
 echo "t51 demo-cos2 $root chief-of-staff demo" >> "$tmp/hc/live"
 rc=0; "$andon" open >/dev/null 2>"$tmp/err" || rc=$?
 [ "$rc" = 1 ] && grep -q 'Chief of Staff が 2 人いる: t50 t51' "$tmp/err" && [ "$(runs)" = 1 ] || die "2人: rc=$rc $(cat "$tmp/err")"

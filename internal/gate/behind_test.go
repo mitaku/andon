@@ -7,7 +7,7 @@ import (
 	"andon/internal/ledger"
 )
 
-// TestDecideBehind は ADR-0067 受け入れ条件 4・5 の判定の表: 積んだ課題（信じられる stacked_on がある）の PR は、
+// TestDecideBehind は ADR-0067 受け入れ条件 4・5（ADR-0067 決めたこと 7・8）の判定の表: 積んだ課題（信じられる stacked_on がある）の PR は、
 // 担当へ返す理由が無いとき、今なら approve かオーナー待ちになる判定を behind（前の PR 待ち）に置き換える。
 // オーナーへ回す理由は判定を止めずに写し、担当へ返す理由（fix）と待ち（wait）は今と同じに返す。
 func TestDecideBehind(t *testing.T) {
