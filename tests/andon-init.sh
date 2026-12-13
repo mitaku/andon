@@ -14,7 +14,7 @@ fail() { echo "FAIL $1" >&2; fails=$((fails + 1)); }
 img=$tmp/image home=$tmp/home
 mkdir -p "$img/opt" "$home" "$tmp/path"
 cp -R "$andon_root/package" "$img/opt/andon"
-# date は host-install が退避先の名前と結果の写しの時刻に、sleep は鍵を待つのに使う（ADR-0074 決めたこと 4（言及）・9（言及））
+# date は host-install が退避先の名前と結果の写しの時刻に、sleep は鍵を待つのに使う（ADR-0074 決めたこと 4（言及）、ADR-0074 決めたこと 9（言及））
 for t in bash cat cmp cp date dirname grep head install mkdir mktemp mv printf rm sed sleep tail; do
   ln -s "$(command -v "$t")" "$tmp/path/$t"
 done

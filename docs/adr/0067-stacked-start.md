@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | 1 | 後ろの課題を、前の課題のマージを待たずに起動できるようにし、扱うのは Stacked PR の仕組みだけにする | `internal/waiting/stack.go`・`internal/issue/start.go` | 検査 | 生きている |
 | 2 | ADR-0042 決めたこと 11 の前半と、2026-11-03 の仮の決定「積み重ねた PR は採らない」を覆す | `package/skills/chief-of-staff/playbooks/start.md`・`internal/issue/start.go` | 検査 | 生きている |
-| 3 | GitHub の Stacked PR の機能には、今は登録しない。Andon が、向き先を前の課題の branch にした PR で積む | この ADR | まだ無い | 生きている（実測のあとの決め直しは 18） |
+| 3 | GitHub の Stacked PR の機能には、今は登録しない。Andon が、向き先を前の課題の branch にした PR で積む | この ADR | 記録 | 生きている（実測のあとの決め直しは 18） |
 | 4 | 積めるのは、待つ相手が 1 つだけ残り、その PR を gate が今の head で通している課題だけにする | `internal/waiting/stack.go`・`internal/issue/start.go` | 検査 | 生きている |
 | 5 | `andon issue start` が、積める課題の branch を前の課題の PR の head から切り、予約キー 2 つに控える。kanban は、積んだ相手を待つ相手に数えない | `internal/issue/start.go`・`internal/spawn/spawn.go` | 検査 | 生きている |
 | 6 | 積める課題を `andon waiting list --json` の `stackable` に出し、積む深さに上限を置かない | `internal/waiting/stack.go`・`internal/dispatcher/idle.go` | 検査 | 生きている |
@@ -26,7 +26,7 @@
 | 15 | 既定の branch でない base にマージされた PR は、片付けずに Chief of Staff へ知らせる | `internal/issue/settle.go` | 検査 | 生きている |
 | 16 | 課題の一生のモデルに、積んだ課題の動き 6 つと規則 7 本を足す | `model/IssueLife.tla` | 検査 | 生きている |
 | 17 | Chief of Staff の手引きと担当の skill を、積む起動と載せ替えに合わせて直す | `package/skills/chief-of-staff/playbooks/start.md`・`package/skills/chief-of-staff/playbooks/finish.md`・`package/skills/chief-of-staff/playbooks/watch.md`・`package/skills/worker/SKILL.md`・`package/skills/independent-review/SKILL.md` | 検査 | 生きている |
-| 18 | 実測のあとも、GitHub の Stacked PR の機能には登録しない | この ADR | まだ無い | 生きている |
+| 18 | 実測のあとも、GitHub の Stacked PR の機能には登録しない | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

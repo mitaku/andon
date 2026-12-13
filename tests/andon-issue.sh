@@ -1768,7 +1768,7 @@ rm "$q/mainfail"; qpass1 "$q41"
 [ "$(nupd)" = $((n + 1)) ] && [ "$(waiting_of "$q41")" = checks ] || die "main の検査が直ったあと打たない: $(waiting_of "$q41")"
 as t5 kanban done "$q41" >/dev/null
 ok 'settle: 既定の branch の先頭の必須の checks が落ちている間は取り込みを打たず、予約の控えに main を書く。直ったら打つ（受け入れ条件 14）'
-# 受け入れ条件 15: 列の中の順が前の PR が衝突していると、飛ばして次の PR に打つ
+# 受け入れ条件 15（ADR-0068 決めたこと 1・7）: 列の中の順が前の PR が衝突していると、飛ばして次の PR に打つ
 q51=$(qissue '衝突している PR' 51); q52=$(qissue '衝突していない PR' 52)
 echo 2026-12-01T03:00:00Z > "$q/51.auto"; echo 2026-12-01T03:10:00Z > "$q/52.auto"; touch "$q/51.conflict"
 for n in 51 52; do touch "$q/behind-$(cat "$q/$n.head")"; done
@@ -1983,7 +1983,7 @@ as t7 "$andon" issue review-request "$sid" <<<'## Report' >/dev/null || { cat "$
 jq -e '.review_request.round == 2' "kanban/issues/$sid/library/report.json" >/dev/null || die "担当の端末が書いた review_base で 2 回目を頼まない: $(jq -c .review_request "kanban/issues/$sid/library/report.json")"
 ok 'review-request: 担当の端末が書いた review_base は信じず、既定の branch との merge-base から数えて、載せ替えのあとに頼み直す'
 
-# 載せ替えの口 andon issue restack（ADR-0067 決めたこと 13・受け入れ条件 9）。bare な origin と担当の clone で、前の課題の branch の上に
+# 載せ替えの口 andon issue restack（ADR-0067 決めたこと 13・受け入れ条件 9。担当の口のままにするのは ADR-0068 決めたこと 15）。bare な origin と担当の clone で、前の課題の branch の上に
 # 積んだ branch を作り、前の課題を main に入れてから打つ。偽の gh は呼び出しを $tmp/rs-log に 1 行ずつ足し（pr view は $tmp/rs-view を返す。
 # pr edit --base と pr ready は $tmp/rs-view を書き換える）、origin の pre-receive は push を同じ記録に足す（$tmp/rs-pushfail があれば 1 回落ちる）
 gh_scene '載せ替えの口（restack）'
