@@ -334,7 +334,7 @@ expect_fail '差分がレベル C' "$andon" issue submit "$id6"
 prfiles docs/a.md
 as t5 kanban done "$id6" >/dev/null
 ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は反論の段の行が無い1回目を断り、行があれば受ける（review は off のまま）'
-# 検証の地図を持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない（ADR-0080 決めたこと 10）。反論の段の行は
+# 検証の地図を持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない（ADR-0080 決めたこと 10、ADR-0078 決めたこと 4）。反論の段の行は
 # 今までどおり求める。地図は別の worktree の commit に置く（ほかの場面の worktree は地図の無い repo のまま）。PR の head は場面の間だけ
 # 地図の worktree の HEAD にし、終わりに戻す
 wm=$tmp/wt-map; prhead0=$(cat "$tmp/prhead")

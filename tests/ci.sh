@@ -475,7 +475,7 @@ exec {held}>&-
 (refused 'この文は出ない' tests/nope.sh) 2>/dev/null && die "上の refused が断る理由を照らしていない"
 ok "run <file>: 渡した検査だけを同じ鍵で待って走らせ、標準入力を閉じ、表を出す。--changed のあとのファイル・検査でないもの・混ぜた引数は理由を1行出して 2 で断る"
 
-# 3b. run --changed: verify-andon.sh は、どの変えたものでも同じ1つの回し方で走る（ADR-0080 決めたこと 8）。写しの repo で、
+# 3b. run --changed: verify-andon.sh は、どの変えたものでも同じ1つの回し方で走る（ADR-0080 決めたこと 8、ADR-0078 決めたこと 11）。写しの repo で、
 #     走ったことを書く偽の verify-andon.sh を走らせ、製品の Go のファイル1つだけの木と地図の側を変えた木の両方で選んで走らせ、
 #     回し方の印を出さないことを見る
 v="$tmp/vrun" vo="$tmp/vrun-out" # 鍵と出力は写しの repo の外に置く（中に置くと未追跡の変えたものに数えられる）

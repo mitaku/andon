@@ -12,7 +12,7 @@ import (
 	"andon/internal/spawn"
 )
 
-// ADR-0082 受け入れ条件 3: dispatcher の端末を確かめる側は、前に出ているものが引数つきのシェルか再開の helper で、
+// ADR-0082 決めたこと 2・5・受け入れ条件 3: dispatcher の端末を確かめる側は、前に出ているものが引数つきのシェルか再開の helper で、
 // 始まって 30 秒以内なら hc kill を打たない。30 秒を過ぎていれば片付けて起動し直す。引数の無いシェルは今までどおり片付ける。
 
 const (
@@ -153,7 +153,7 @@ case $1 in
 esac
 `
 
-// ADR-0082 受け入れ条件 2: andon dispatcher run は、鍵を取ったあと、自分の端末のラベルが role=dispatcher のときだけ
+// ADR-0082 決めたこと 4・受け入れ条件 2: andon dispatcher run は、鍵を取ったあと、自分の端末のラベルが role=dispatcher のときだけ
 // 合図を出す（Main は --once の回で armResume を呼ばない）。
 func TestArmResume(t *testing.T) {
 	d := t.TempDir()
