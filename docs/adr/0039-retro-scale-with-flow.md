@@ -6,23 +6,23 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 1 回の振り返りが切る直す課題の数に、上限を置かない | `internal/retro/patterns.go`・`docs/contract.md` §21 | 生きている |
-| 2 | このテーマの範囲は、上限・読む量と回すきっかけ・オーナーの手の 3 つにする | この ADR | 生きている |
-| 3 | 落とす理由は中身だけにし、直すパターンは優先の順に並べて、その順に課題に切る | `package/skills/retro/SKILL.md`・`internal/retro/apply.go` | 生きている |
-| 4 | 振り返りの直す課題に、並行の枠を別に持たせない | この ADR | 生きている |
-| 5 | Chief of Staff の検収は、直すパターンごとに根拠を 1 件以上開く | `package/skills/chief-of-staff/playbooks/retro.md` | 生きている |
-| 6 | 振り返りの入力は、前の振り返りのあとの束を全文で、それより前の束を要約で出す | `internal/retro/retro.go`・`docs/contract.md` §20・`package/skills/retro/SKILL.md` | 生きている |
-| 7 | 振り返りは、片付いた担当の課題が 25 件たまるごとに回し、少ない日も毎朝 1 回は回す | `internal/dispatcher/retro.go`・`docs/dispatcher.md` §2.1.1・`process/workstreams/retrospective.yaml` | 生きている |
-| 8 | 件数のきっかけは dispatcher の巡が数えて撃ち、件数はプロジェクトの設定に置く | `internal/dispatcher/retro.go`・`internal/retro/retro.go`・`docs/dispatcher.md` §2.1.1・`docs/contract.md` §11・`schema/project.schema.json` | 生きている |
-| 9 | Andon を開発するセルで、skill に触れる PR のレベルを C から B に下げ、オーナーのマージを外す | この ADR | 生きている（セルの条件表の上書き gate.local.json に、2026-11-20 に書いた） |
-| 10 | 下げ方はセルの条件表の上書きの 1 行にし、パッケージの既定の条件表は変えない | この ADR | 生きている |
-| 11 | 自動でマージした振り返りの直しは、Chief of Staff がオーナーへの知らせに 1 行で載せる | `package/skills/chief-of-staff/playbooks/retro.md` | 生きている |
-| 12 | 振り返りは自分自身も直す先にでき、その PR もほかと同じ決まりでマージする | `internal/retro/patterns.go`・`package/skills/retro/SKILL.md`・`docs/contract.md` §21 | 生きている |
-| 13 | オーナーの持ち物についての気づきは、今のままオーナーへの 1 行で残す | この ADR | 生きている |
-| 14 | このテーマでは statechart のモデルを書かない | この ADR | 生きている |
-| 15 | skill の自動マージと、振り返りが自分自身を直せることは、Andon のバージョンが v0.0.x の間の決まりにする | `docs/operate.md` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 1 回の振り返りが切る直す課題の数に、上限を置かない | `internal/retro/patterns.go`・`docs/contract.md` §21 | 検査 | 生きている |
+| 2 | このテーマの範囲は、上限・読む量と回すきっかけ・オーナーの手の 3 つにする | この ADR | 記録 | 生きている |
+| 3 | 落とす理由は中身だけにし、直すパターンは優先の順に並べて、その順に課題に切る | `package/skills/retro/SKILL.md`・`internal/retro/apply.go` | 検査 | 生きている |
+| 4 | 振り返りの直す課題に、並行の枠を別に持たせない | この ADR | 記録 | 生きている |
+| 5 | Chief of Staff の検収は、直すパターンごとに根拠を 1 件以上開く | `package/skills/chief-of-staff/playbooks/retro.md` | 文 | 生きている |
+| 6 | 振り返りの入力は、前の振り返りのあとの束を全文で、それより前の束を要約で出す | `internal/retro/retro.go`・`docs/contract.md` §20・`package/skills/retro/SKILL.md` | 検査 | 生きている |
+| 7 | 振り返りは、片付いた担当の課題が 25 件たまるごとに回し、少ない日も毎朝 1 回は回す | `internal/dispatcher/retro.go`・`docs/dispatcher.md` §2.1.1・`process/workstreams/retrospective.yaml` | 検査 | 生きている |
+| 8 | 件数のきっかけは dispatcher の巡が数えて撃ち、件数はプロジェクトの設定に置く | `internal/dispatcher/retro.go`・`internal/retro/retro.go`・`docs/dispatcher.md` §2.1.1・`docs/contract.md` §11・`schema/project.schema.json` | 検査 | 生きている |
+| 9 | Andon を開発するセルで、skill に触れる PR のレベルを C から B に下げ、オーナーのマージを外す | この ADR | 記録 | 生きている（セルの条件表の上書き gate.local.json に、2026-11-20 に書いた） |
+| 10 | 下げ方はセルの条件表の上書きの 1 行にし、パッケージの既定の条件表は変えない | この ADR | 検査 | 生きている |
+| 11 | 自動でマージした振り返りの直しは、Chief of Staff がオーナーへの知らせに 1 行で載せる | `package/skills/chief-of-staff/playbooks/retro.md` | 文 | 生きている |
+| 12 | 振り返りは自分自身も直す先にでき、その PR もほかと同じ決まりでマージする | `internal/retro/patterns.go`・`package/skills/retro/SKILL.md`・`docs/contract.md` §21 | 検査 | 生きている |
+| 13 | オーナーの持ち物についての気づきは、今のままオーナーへの 1 行で残す | この ADR | 記録 | 生きている |
+| 14 | このテーマでは statechart のモデルを書かない | この ADR | 記録 | 生きている |
+| 15 | skill の自動マージと、振り返りが自分自身を直せることは、Andon のバージョンが v0.0.x の間の決まりにする | `docs/operate.md` | 文 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

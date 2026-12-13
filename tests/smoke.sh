@@ -31,7 +31,7 @@ for f in docs/decisions/*; do
   check "決定の記録の形: $f" decision_ok "$f"
 done
 
-# ADR-0041 受け入れ条件 2: command はプロジェクトの slug を andon と比べて委譲の上限を決めない。型 andon の名前と値は残す
+# ADR-0041 受け入れ条件 2（ADR-0041 決めたこと 2）: command はプロジェクトの slug を andon と比べて委譲の上限を決めない。型 andon の名前と値は残す
 cap_re='AndonProject\|andonCap'
 check "上限の名前の検査が古い定義に当たる" grep -q "$cap_re" <<<'const AndonProject = "andon"'
 no_cap() { ! grep -rn "$cap_re" --include='*.go' . >&2; }

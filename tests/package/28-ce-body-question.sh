@@ -1,4 +1,4 @@
-# ADR-0043 受け入れ条件 10: Chief Engineer は本文の問いで待つ前に、その問いを kanban に置く（決めたこと 11）
+# ADR-0043 受け入れ条件 10: Chief Engineer は本文の問いで待つ前に、その問いを kanban に置く（ADR-0043 決めたこと 11）
 ce=package/skills/chief-engineer/SKILL.md
 in3=$(grep -n '^3\. \*\*入口: 続けて範囲' "$ce" | cut -d: -f1)
 in4=$(grep -n '^4\. \*\*真ん中' "$ce" | cut -d: -f1)

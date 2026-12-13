@@ -771,6 +771,7 @@ async function waitingPane(reply, { cwd = '/srv/cell/projects/sample-site', term
 }
 const json = (o) => ({ code: 0, stdout: JSON.stringify(o), stderr: '' });
 
+// オーナー待ちの一覧を mod に出す（ADR-0042 決めたこと 2）
 await check('waiting: andon waiting list --json をフォーカスした pane のフォルダで呼び、枠の行とオーナー待ちの行を出力の並びのまま描く（ADR-0042 受け入れ条件 10）', async () => {
   const { calls, draw } = await waitingPane(json(SAMPLE_WAITING));
   assert.deepEqual(calls.exec, [['andon', ['waiting', 'list', '--json'], { cwd: '/srv/cell/projects/sample-site', on: null }]]);
@@ -1281,6 +1282,7 @@ const TEN = [
 ];
 const flowShape = (rows) => fromMod(rows).map((r) => r.kind === 'task' ? `${'  '.repeat(r.depth)}${r.task.id}@${r.stage}${r.faded ? ' faded' : ''}${r.wait ? ` ${r.wait}` : ''}` : `${'  '.repeat(r.depth)}[${r.kind}] ${r.label}`);
 
+// 課題の連なりを mod に出し（ADR-0042 決めたこと 2）、ボードに Flow を足す（ADR-0042 決めたこと 13）
 await check('kanban-board: Flow は親の課題・課題の木を作り、待つ相手のいない課題を 1 段目に、前の課題を 2 つ待つ課題を後ろのほうの相手の 1 つ右に置く。済んだ相手は数えない（ADR-0042 受け入れ条件 11。課題 10 件の見本）', async () => {
   const { flowRows } = await load(`${HOST}/kanban-board`, { window: () => ({ platform: 'linux' }) });
   const waits = new Map([['sample-site/S-0008', 'merge']]);
@@ -2207,6 +2209,7 @@ const lampOf = (store) => {
 const lit = (store) => store['inbox.lantern'] ?? null;
 const LAMP0 = { light: null, failed: 0, blocked: 0, merge: 0, decision: 0, task: 0, later: 0, reply: 0, unread: 0, unreadable: 0 };
 
+// 未読の返事は灯りに数えず（ADR-0043 決めたこと 2）、Projects の行の未読の印にし（ADR-0043 決めたこと 5）、ラベルを読まない（ADR-0043 決めたこと 6）
 await check('inbox: オーナー待ちを読めているプロジェクトでは、役の返事は Needs you に出ず Projects の行の未読の印になり、行燈は消灯のまま。見ると消え、ペインの無い役は開いた turn の間は付かない。news.replied の有無で変わらない（ADR-0043 受け入れ条件 1・6）', async () => {
   const state = { terms: [cos('cell/t1', 'sample-site'), ce('cell/t2', 'sample-site')], machines: [{ name: 'cell' }], items: { 'sample-site': [] } };
   const { v, store, look, draw } = await inboxCell(state);
@@ -2248,6 +2251,7 @@ await check('inbox: オーナー待ちを読めているプロジェクトでは
   assert.ok((await look()).projects.find((i) => i.address === 'cell/t1').unread, '次の turn で印が付かない');
 });
 
+// 灯りは消灯・琥珀・赤の 3 つ（ADR-0043 決めたこと 2）。止まった端末で琥珀（ADR-0043 決めたこと 3 の生きている所）
 await check('inbox: オーナー待ちを読めていても、止まった端末（permission・question・auth・種類なし）は琥珀、失敗は赤、両方なら赤（ADR-0043 受け入れ条件 2・6）', async () => {
   const state = { terms: [cos('cell/t1', 'sample-site'),
     sampleTerm('cell/t2', 'blocked', { project: 'sample-site', issue: 'S-0002' }, { report: { kind: 'permission' } }),
@@ -2267,6 +2271,7 @@ await check('inbox: オーナー待ちを読めていても、止まった端末
   assert.deepEqual(lampOf(store), { ...LAMP0, light: 'red', failed: 1 });
 });
 
+// オーナー待ちは Needs you の上の 1 行にプロジェクトごとの件数で出す（ADR-0043 決めたこと 7）
 await check('inbox: merge 2 件・decision 1 件・task 1 件のプロジェクトは Needs you の上に件数の 1 行が出て琥珀。task だけなら行も灯りも無い。2 つのプロジェクトなら 2 行（ADR-0043 受け入れ条件 3・6）', async () => {
   const items = [wait('merge', 'S-0021', '2026-11-21T10:00:00Z'), wait('decision', 'S-0030', '2026-11-21T09:00:00Z'),
     wait('merge', 'S-0022', '2026-11-21T11:30:00Z'), wait('task', 'S-0031', '2026-11-20T08:00:00Z')];
@@ -2343,6 +2348,7 @@ await check('inbox: 件数の行を押すとオーナー待ちのペインを開
   assert.deepEqual(lampOf(without.store), before, '検索で行燈の値が変わった');
 });
 
+// オーナー待ちを読めないプロジェクトでは Reply で灯す（ADR-0043 決めたこと 9）
 await check('inbox: andon waiting list が 3 回続けて読めない（失敗・JSON でない・version 2・project 違い）と、役の返事が Reply で Needs you に出て琥珀、理由の 1 行が出る。2 回までは前の出力、読めれば戻る。Chief of Staff の無いプロジェクトの Chief Engineer も Reply（ADR-0043 受け入れ条件 5・6）', async () => {
   const good = (a) => waitOut(a.at(-1), [wait('merge', 'S-0021', '2026-11-21T10:00:00Z')]);
   const bad = {
@@ -2394,6 +2400,7 @@ await check('inbox: andon waiting list が 3 回続けて読めない（失敗�
   assert.deepEqual(lampOf(alone.store), { ...LAMP0, light: 'amber', reply: 1, unreadable: 1 });
 });
 
+// mod inbox がセルで呼び、数える式を持たず（ADR-0043 決めたこと 8）、状態を決めるのは mod inbox の 1 か所（ADR-0043 決めたこと 10）
 await check('inbox: exec で呼ぶのは andon waiting list --json --project <名前> だけ。名前が決めた形でなければ呼ばず、同じ組の Chief of Staff が 2 つでも 1 回、写しが 2 つでも 10 秒に 1 回で行燈は同じ。タイマーは 1 本（ADR-0043 受け入れ条件 7）', async () => {
   const state = { terms: [cos('cell/t1', 'sample-site'), cos('cell/t2', 'sample-site'), cos('cell/t3', 'Bad/../x'), cos('t4', 'sample-site')],
     machines: [{ name: 'cell' }], items: { 'sample-site': [wait('decision', 'S-0030', '2026-11-21T09:00:00Z')] } };
@@ -2430,6 +2437,7 @@ await check('inbox: exec で呼ぶのは andon waiting list --json --project <�
   assert.match(readme, /\| `exec\("andon", \["waiting", "list", "--json", "--project", slug\], \{on, timeout: 15000\}\)` \|/, 'README の What it runs に andon waiting list の行が無い');
 });
 
+// 渡すプロジェクトの名前の形は kanban の名前の形に揃える（ADR-0043 決めたこと 13）
 await check('inbox: 名前の形が違うラベル（空白・大文字・引用符・パス）では呼ばず、出力の version・project の変種は読めない扱い。返らない呼び出しは 60 秒で諦めて読み直し、形の違う控えでは落ちない', async () => {
   for (const label of [' sample-site', 'sample-site ', 'Sample-site', "'sample-site'", 'sample site', 'a/b', '../x', '-', '-x', '_x', 'sample_team']) {
     const c = await inboxCell({ terms: [cos('cell/t1', label)], machines: [{ name: 'cell' }] });

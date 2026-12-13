@@ -72,7 +72,7 @@ done
 ok "docs-scope: 文書だけなら true、コード・tests・知らないパスが混ざるか空なら false"
 
 # 1b. scope（手元の tests/run --changed）: 文書だけならいつもの分、触った test とそれが読む文書の分を足す。コードでは
-#     重い検査を除く全部と、変えたパスを見る重い検査。知らないパスでは全部。image.sh は image-scope と同じとき
+#     重い検査を除く全部と、変えたパスを見る重い検査。知らないパスでは全部（網は外さない: ADR-0032 決めたこと 2）。image.sh は image-scope と同じとき
 pick() { printf '%s\n' "$@" | bash tests/lib/scope.sh | tr '\n' ' '; }
 has() { grep -qw -- "$2" <<<"$1"; }
 always='tests/agents-md.sh tests/ci.sh tests/public-selftest.sh tests/public.sh tests/readme.sh tests/shell-and.sh tests/shell-sigpipe.sh tests/smoke.sh tests/verify-andon.sh tests/words-selftest.sh tests/words.sh '

@@ -642,7 +642,7 @@ findings "$head"
 got=$(gate "$id" --dry-run); expect 4 needs_human 'delegation: merge=B < tier C'
 jq -e '.tier == "C" and (.tier_reasons | any(contains("package/gate.json")))' "$tmp/out" >/dev/null
 ok 'レベル C の変更は委譲 merge B の外で needs_human'
-# ADR-0041 受け入れ条件 3: 型 andon で grant の無いプロジェクトでも、レベル C の PR は今までどおり needs_human
+# ADR-0041 受け入れ条件 3（ADR-0041 決めたこと 3）: 型 andon で grant の無いプロジェクトでも、レベル C の PR は今までどおり needs_human
 cp project.json "$tmp/p0.json"
 jq '.delegation = {"version": 1, "project": "demo", "preset": "andon", "grants": []}' "$tmp/p0.json" > project.json
 as_owner git -C "$tmp/plant" commit -qm '型 andon・grant なし' -- projects/demo/project.json
@@ -652,7 +652,7 @@ jq -e '.tier == "C" and .delegation == {merge: "B", ok: false}' "$tmp/out" >/dev
 as_owner git -C "$tmp/plant" revert --no-edit HEAD >/dev/null
 ok '型 andon で grant の無いプロジェクトのレベル C の変更は needs_human（delegation: merge=B < tier C）'
 
-# 11a. ADR-0041 受け入れ条件 6・7: 課題を名指しした merge の委譲（andon delegation grant merge C --issues）。
+# 11a. ADR-0041 受け入れ条件 6・7（ADR-0041 決めたこと 6・7・9）: 課題を名指しした merge の委譲（andon delegation grant merge C --issues）。
 # 別の課題だけを名指ししているあいだ、この課題の同じレベル C の PR は needs_human。この課題を名指しすると approve で、記録に grant の id
 oid=$(HC_TERMINAL_ID=t5 kanban add '名指しする別の課題' --profile claude)
 rc=0; as_owner "$andon" delegation grant merge C --issues D-9999 --evidence x >/dev/null 2>"$tmp/err" || rc=$?

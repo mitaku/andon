@@ -20,7 +20,7 @@ import (
 )
 
 // gate とマージの場面（tests/andon-dispatcher.sh の節 2・3・3b・4・4a・4b・4d-2・4h・9・9b・9c・9e・10 から移した。
-// ADR-0034 決めたこと 12）。土台は gateflow_test.go。
+// ADR-0034 決めたこと 12（言及））。土台は gateflow_test.go。
 
 // route は merge が返した通知の行き先（dispatcher が積むか・記録だけか）。
 func route(n contract.Notice, f dispatcher.Facts) dispatcher.Route {

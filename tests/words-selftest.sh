@@ -117,7 +117,7 @@ expect ok 'internal/triage/ の古い見出しを読む所は通る'
 setup; mkdir -p "$tmp/r/internal/issue"; echo 'case "人に聞くこと", "オーナーに聞くこと":' >"$tmp/r/internal/issue/x.go"
 expect fail 'internal/triage/ の外の「人に聞くこと」で落ちる'
 
-# 「台帳」「ゲート」「版」（ADR-0040 受け入れ条件 2）: 替えた範囲（package/）に足すと落ち、残す形と「」の中は通る
+# 「台帳」「ゲート」「版」（ADR-0040 受け入れ条件 2。残す「版」の形は ADR-0040 決めたこと 4）: 替えた範囲（package/）に足すと落ち、残す形と「」の中は通る
 for w in '台帳に書く' '役・ゲート・約束' '自動マージゲート' '前の版に戻す' '版を上げる' '各版の節' '`<skill>@<版>`'; do
   setup; mkdir -p "$tmp/r/package"; echo "$w" >"$tmp/r/package/x.md"; expect fail "package/ の「$w」で落ちる"
 done

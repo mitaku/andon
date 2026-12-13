@@ -19,7 +19,7 @@ import (
 	"andon/internal/ledger/ledgertest"
 )
 
-// gateflow は、gate とマージの場面（tests/andon-dispatcher.sh から移した節。ADR-0034 決めたこと 12）を Go で回す土台。
+// gateflow は、gate とマージの場面（tests/andon-dispatcher.sh から移した節。ADR-0034 決めたこと 12（言及））を Go で回す土台。
 // 本物の kanban の CLI・git・gate（package/gate.json）と、偽の gh・hc で、dispatcher が巡ごとに打つ andon issue merge と
 // andon issue settle をこの process の中で打つ。dispatcher の役（通知を積む・待つ）は打たず、merge が返す通知の行き先は
 // dispatcher.RouteOf で見る。

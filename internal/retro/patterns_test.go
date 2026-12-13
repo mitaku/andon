@@ -136,7 +136,7 @@ func TestSelfIsTarget(t *testing.T) {
 	}
 }
 
-// ADR-0039 受け入れ条件 1・2（形の側）: 判定の無いパターンは断る。fix の数は問わない（決めたこと 1）。
+// ADR-0039 受け入れ条件 1・2（形の側）: 判定の無いパターンは断る。fix の数は問わない（ADR-0039 決めたこと 1）。
 func TestDecisionWithoutFixLimit(t *testing.T) {
 	p := pattern("S-0012", "S-0013")
 	p.Decision = ""

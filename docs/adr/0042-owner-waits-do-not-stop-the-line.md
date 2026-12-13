@@ -6,27 +6,27 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 直すのは「1 件の待ちが、ほかを止めない」ことで、オーナーに聞く線と数は変えない | この ADR | 生きている。「オーナーに聞く線と数は変えない」を、トリアージが拾う Andon の skill とパッケージの直しをオーナーへの問いにしない 1 点で改めた（ADR-0062 決めたこと 13） |
-| 2 | オーナー待ちの一覧と課題の連なりは、Herdr App の mod に出す | `package/host/waiting/`・`package/host/kanban-board/main.js` | 生きている |
-| 3 | Chief of Staff は、どの問いも返事の本文に書き、答えを待たずにターンを終える | `package/skills/ask-one-by-one/SKILL.md` | 生きている |
-| 4 | Chief of Staff の起動行で、ダイアログの道具を使えなくする | `package/templates/chief-of-staff.md` | 生きている |
-| 5 | Chief of Staff がオーナーに聞く問いは、聞く前に kanban に置く | `package/skills/ask-one-by-one/SKILL.md` | 生きている |
-| 6 | 1 回の返事で聞くのは 1 問のままにし、答えは待っている問いのどれからでも受ける | `package/skills/ask-one-by-one/SKILL.md` | 生きている。§5 をペインを指す 1 行に替えるのは、ペインを足すときにする |
-| 7 | Chief Engineer の問いの出し方は変えない | `package/skills/chief-engineer/SKILL.md` | 生きている |
-| 8 | オーナー待ちを、マージの依頼・判断・手作業の 3 種に定め、今の head について決め終えたものだけを数える | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/glossary/SKILL.md` | 覆された → ADR-0057（手作業の定義と、オーナーの課題の問いを数える条件。3 種に分けることと、今の head について決め終えたものだけを数えることは生きている） |
-| 9 | オーナー待ちと並行の枠を読む口は、読むだけの command `andon waiting` の 1 つにする | `internal/waiting/cmd.go`・`schema/waiting.schema.json`・`docs/contract.md` §25 | 生きている。答えを書く口（決めたこと 17）は同じ command の `andon waiting answer`。出力の `slots.waiting_full` と `free` の式は、ADR-0065 決めたこと 4・5 が改めた |
-| 10 | 並行の枠は、オーナー待ちの課題を数えない。オーナー待ちが上限の数に達したら、新しい課題を起動しない | `package/skills/chief-of-staff/playbooks/start.md`・`process/workstreams/launch.yaml` | 覆された → ADR-0065（後半の、オーナー待ちが上限の数に達したら新しい課題を起動しないこと。前半の、枠にオーナー待ちの課題を数えないことは生きている） |
-| 11 | マージ待ちの後ろに並べた課題は先に起動せず、待ちが止めている課題を見せて、その多い順に出す | `package/skills/chief-of-staff/playbooks/start.md`・`package/skills/ask-one-by-one/SKILL.md` | 覆された → ADR-0067（前半の、後ろに並べた課題を先に起動しないこと。後半の、待ちが止めている課題を見せて、その多い順に出すことは生きている） |
-| 12 | オーナー待ちは、右のパネルのペインに出す | `package/host/waiting/`・`package/host/layouts/andon.json`・`package/host/inbox/main.js` | 生きている（右のパネルの 3 つ目の画面を開く App の操作は、オーナーの手元の App で確かめる） |
-| 13 | ボードに 3 つ目の表示として、ガントチャートの形の Flow を足す | `package/host/kanban-board/main.js`・`package/host/kanban-board/README.md` | 生きている |
-| 14 | mod は `andon waiting --json` をセルで呼んで描き、数える式を持たない。ボードは読むだけのままにする | `package/host/waiting/main.js`・`package/host/kanban-board/main.js` | 生きている。ボードが呼ぶ command に、読むだけの `andon issue board` と `andon issue history` が増えた（[ADR-0059](0059-board-leaves-old-done-to-history.md) 決めたこと 12） |
-| 15 | Chief Engineer の文書から切った課題を、もとの Chief Engineer の課題に `parent` で結ぶ | `package/skills/chief-of-staff/playbooks/cut.md` | 生きている |
-| 16 | Chief of Staff がオーナーへ書く文は増やさず、マージの依頼に、後ろで待つ課題の数を書き足すだけにする | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 生きている |
-| 17 | 判断の問いには、ペインから選択肢で答えられる。マージは GitHub のままにする | `internal/waiting/answer.go`・`docs/contract.md` §25・`package/host/waiting/main.js` | 生きている |
-| 18 | 端末の外から書かれた答えをオーナーの答えとして扱い、戻せない決断はペインから答えられない | `internal/waiting/answer.go`・`internal/dispatcher/pickup.go`・`package/skills/chief-of-staff/playbooks/watch.md`・`package/host/waiting/main.js` | 生きている |
-| 19 | ペインの答えは、dispatcher が通知 `answered` で Chief of Staff に届け、Chief of Staff が担当へ渡す | `internal/dispatcher/pickup.go`・`docs/contract.md` §6・`package/skills/chief-of-staff/playbooks/watch.md`・`model/IssueRules.tla` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 直すのは「1 件の待ちが、ほかを止めない」ことで、オーナーに聞く線と数は変えない | この ADR | 記録 | 生きている。「オーナーに聞く線と数は変えない」を、トリアージが拾う Andon の skill とパッケージの直しをオーナーへの問いにしない 1 点で改めた（ADR-0062 決めたこと 13） |
+| 2 | オーナー待ちの一覧と課題の連なりは、Herdr App の mod に出す | `package/host/waiting/`・`package/host/kanban-board/main.js` | 検査 | 生きている |
+| 3 | Chief of Staff は、どの問いも返事の本文に書き、答えを待たずにターンを終える | `package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている |
+| 4 | Chief of Staff の起動行で、ダイアログの道具を使えなくする | `package/templates/chief-of-staff.md` | 検査 | 生きている |
+| 5 | Chief of Staff がオーナーに聞く問いは、聞く前に kanban に置く | `package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている |
+| 6 | 1 回の返事で聞くのは 1 問のままにし、答えは待っている問いのどれからでも受ける | `package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている。§5 は 1 行に替えず、置いてあるものをオーナーが求めたときに一覧で出す（ADR-0062 決めたこと 12） |
+| 7 | Chief Engineer の問いの出し方は変えない | `package/skills/chief-engineer/SKILL.md` | 検査 | 生きている |
+| 8 | オーナー待ちを、マージの依頼・判断・手作業の 3 種に定め、今の head について決め終えたものだけを数える | `internal/waiting/waiting.go`・`docs/contract.md` §25・`package/skills/glossary/SKILL.md` | 検査 | 覆された → ADR-0057（手作業の定義と、オーナーの課題の問いを数える条件。3 種に分けることと、今の head について決め終えたものだけを数えることは生きている） |
+| 9 | オーナー待ちと並行の枠を読む口は、読むだけの command `andon waiting` の 1 つにする | `internal/waiting/cmd.go`・`schema/waiting.schema.json`・`docs/contract.md` §25 | 検査 | 生きている。答えを書く口（決めたこと 17）は同じ command の `andon waiting answer`。出力の `slots.waiting_full` と `free` の式は、ADR-0065 決めたこと 4・5 が改めた。読む口の名前は、ADR-0053 決めたこと 8 が `andon waiting list` に改めた |
+| 10 | 並行の枠は、オーナー待ちの課題を数えない。オーナー待ちが上限の数に達したら、新しい課題を起動しない | `package/skills/chief-of-staff/playbooks/start.md`・`process/workstreams/launch.yaml` | 検査 | 覆された → ADR-0065（後半の、オーナー待ちが上限の数に達したら新しい課題を起動しないこと。前半の、枠にオーナー待ちの課題を数えないことは生きている） |
+| 11 | マージ待ちの後ろに並べた課題は先に起動せず、待ちが止めている課題を見せて、その多い順に出す | `package/skills/chief-of-staff/playbooks/start.md`・`package/skills/ask-one-by-one/SKILL.md` | 検査 | 覆された → ADR-0067（前半の、後ろに並べた課題を先に起動しないこと。後半の、待ちが止めている課題を見せて、その多い順に出すことは生きている） |
+| 12 | オーナー待ちは、右のパネルのペインに出す | `package/host/waiting/`・`package/host/layouts/andon.json`・`package/host/inbox/main.js` | 検査 | 生きている（右のパネルの 3 つ目の画面を開く App の操作は、オーナーの手元の App で確かめる） |
+| 13 | ボードに 3 つ目の表示として、ガントチャートの形の Flow を足す | `package/host/kanban-board/main.js`・`package/host/kanban-board/README.md` | 検査 | 生きている |
+| 14 | mod は `andon waiting --json` をセルで呼んで描き、数える式を持たない。ボードは読むだけのままにする | `package/host/waiting/main.js`・`package/host/kanban-board/main.js` | 検査 | 生きている。ボードが呼ぶ command に、読むだけの `andon issue board` と `andon issue history` が増えた（[ADR-0059](0059-board-leaves-old-done-to-history.md) 決めたこと 12） |
+| 15 | Chief Engineer の文書から切った課題を、もとの Chief Engineer の課題に `parent` で結ぶ | `package/skills/chief-of-staff/playbooks/cut.md` | 検査 | 生きている |
+| 16 | Chief of Staff がオーナーへ書く文は増やさず、マージの依頼に、後ろで待つ課題の数を書き足すだけにする | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 検査 | 生きている |
+| 17 | 判断の問いには、ペインから選択肢で答えられる。マージは GitHub のままにする | `internal/waiting/answer.go`・`docs/contract.md` §25・`package/host/waiting/main.js` | 検査 | 生きている |
+| 18 | 端末の外から書かれた答えをオーナーの答えとして扱い、戻せない決断はペインから答えられない | `internal/waiting/answer.go`・`internal/dispatcher/pickup.go`・`package/skills/chief-of-staff/playbooks/watch.md`・`package/host/waiting/main.js` | 検査 | 生きている |
+| 19 | ペインの答えは、dispatcher が通知 `answered` で Chief of Staff に届け、Chief of Staff が担当へ渡す | `internal/dispatcher/pickup.go`・`docs/contract.md` §6・`package/skills/chief-of-staff/playbooks/watch.md`・`model/IssueRules.tla` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

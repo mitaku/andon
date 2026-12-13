@@ -129,7 +129,7 @@ func want(t *testing.T, r Result, exp ...string) {
 	}
 }
 
-// 受け入れ条件 1: 3 種の分け方と、入らないもの（7 つの場合）。
+// 受け入れ条件 1（ADR-0042 決めたこと 8）: 3 種の分け方と、入らないもの（7 つの場合）。
 func TestKinds(t *testing.T) {
 	f := newFake(t, 4)
 	// 1. review にいて、今の head について gate の問いが開いた課題 → merge
@@ -366,7 +366,7 @@ func TestOwnerIssueAfterAndNotBefore(t *testing.T) {
 	})
 }
 
-// 受け入れ条件 2: マージの依頼は今の head について決め終えたものだけ（7 つの場合）。
+// 受け入れ条件 2（ADR-0042 決めたこと 8）: マージの依頼は今の head について決め終えたものだけ（7 つの場合）。
 func TestMerge(t *testing.T) {
 	f := newFake(t, 4)
 	at := func(id string) { f.row("2026-11-21T03:00:00Z", "terminal:t9", id, `{"status":"review"}`) }
@@ -604,7 +604,7 @@ func TestSlots(t *testing.T) {
 	})
 }
 
-// 受け入れ条件 6: 課題 500 件の kanban で 1 秒以内に返る。GitHub も git も呼ばない（偽の gh・git を PATH に置き、呼ばれたら印を残す）。
+// 受け入れ条件 6（ADR-0042 決めたこと 9）: 課題 500 件の kanban で 1 秒以内に返る。GitHub も git も呼ばない（偽の gh・git を PATH に置き、呼ばれたら印を残す）。
 func TestFastAndOffline(t *testing.T) {
 	f := newFake(t, 4)
 	for i := 1; i <= 500; i++ {
@@ -726,7 +726,7 @@ func fakeKanban(t *testing.T) string {
 }
 
 // andon waiting answer は、開いている判断の問いに選んだ選択肢の label を kanban answer で書き、
-// gate の問い・irreversible・答え済み・選択肢の外の番号・問いの JSON の無い問い・端末の中を断る（ADR-0042 受け入れ条件 14）。
+// gate の問い・irreversible・答え済み・選択肢の外の番号・問いの JSON の無い問い・端末の中を断る（ADR-0042 受け入れ条件 14。ペインから答える口は ADR-0042 決めたこと 17・18）。
 func TestAnswer(t *testing.T) {
 	f := newFake(t, 0)
 	f.issue("S-0030", "doing", "profile: claude")

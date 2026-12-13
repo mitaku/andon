@@ -1,5 +1,5 @@
 # tests/package/23-yomiyasu-words.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・fm・tmp は入口が置き、前の節が置いた変数も使う）。
-#  23. yomiyasu に観点の語を言い換えさせない: .yomiyasu-words/allow.txt の「正から写す語」の節が、レビュアーの依頼書（reviewerBrief の「見てほしいこと」）と worker skill §2 の観点の見出しの語と同じで、報告の言い方（外向きの操作・前のバージョン）を含み、古い言い方（「前の版」）を含まず、用語集の語を含まない。
+#  23. yomiyasu に観点の語を言い換えさせない（ADR-0040 決めたこと 9）: .yomiyasu-words/allow.txt の「正から写す語」の節が、レビュアーの依頼書（reviewerBrief の「見てほしいこと」）と worker skill §2 の観点の見出しの語と同じで、報告の言い方（外向きの操作・前のバージョン）を含み、古い言い方（「前の版」）を含まず、用語集の語を含まない。
 # === 23. yomiyasu に観点の語を言い換えさせない（.yomiyasu-words/allow.txt） ===
 # yomiyasu は git の最上位の .yomiyasu-words/allow.txt の語を直さない。一覧の「正から写す語」の節は、レビュアーの依頼書の
 # 「見てほしいこと」の 1 の括弧の語・2 の正しさの語・3・5 の見出しと、worker skill §2 の観点の見出しを並べたものと同じ。

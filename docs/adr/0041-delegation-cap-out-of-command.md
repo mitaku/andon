@@ -6,21 +6,21 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | このテーマの範囲は、上限・空振り・名指しの委譲・このセルのパスの線の 4 つにする | この ADR | 生きている |
-| 2 | `andon delegate` は、プロジェクトを名前で見分けて上限を決めない | `internal/delegate/delegate.go`・`docs/contract.md` §11・`docs/design.md` §1.10 | 生きている |
-| 3 | 上限の置き場を別に作らず、型 `andon` の名前と値は残す | `internal/delegate/delegate.go`・`docs/design.md` §1.10 | 生きている |
-| 4 | 追加行のパターンは、当たる箇所がその hunk で増えたときだけ C の理由にし、増えていなければ B の理由にする | `internal/gate/decide.go`・`docs/contract.md` §7 | 生きている |
-| 5 | 語の置き換えだけの PR かどうかを、機械で見分けない | この ADR | 生きている |
-| 6 | オーナーは、課題を名指しして `merge` を委譲できる | `internal/delegate/delegate.go`・`internal/delegate/cmd.go`・`docs/contract.md` §11 | 生きている |
-| 7 | 名指しの委譲は、担当が戻せないと申告した PR には効かない | `internal/gate/gate.go`・`docs/contract.md` §7 | 生きている |
-| 8 | 名指しは gate が回る前に出し、Chief of Staff がその課題の `merge` を `auto` に書く | `package/skills/chief-of-staff/playbooks/brief.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 生きている |
-| 9 | gate の記録に、レベルを通した名指しの委譲の id を残す | `internal/gate/gate.go`・`schema/gate.schema.json`・`docs/contract.md` §7 | 生きている |
-| 10 | Andon を開発するセルで、`AGENTS.md`・`environment.md`・`writing.md`・テンプレート・モデルの規則のレベルを B に下げる | この ADR | 生きている（セルの条件表の上書き gate.local.json に、2026-11-21 に書いた） |
-| 11 | 下げ方はセルの条件表の上書きにし、効くのは Andon のバージョンが v0.0.x の間とする | `docs/operate.md` | 生きている（v0.1.0 を切る前の見直しを、バージョンを切る手順に書いた） |
-| 12 | 委譲の期限は今の `--until` のままにし、既定の期限は足さない | この ADR | 生きている |
-| 13 | 自動でマージしたことを知らせる新しい通知は足さない | この ADR | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | このテーマの範囲は、上限・空振り・名指しの委譲・このセルのパスの線の 4 つにする | この ADR | 記録 | 生きている |
+| 2 | `andon delegate` は、プロジェクトを名前で見分けて上限を決めない | `internal/delegate/delegate.go`・`docs/contract.md` §11・`docs/design.md` §1.10 | 検査 | 生きている（command の名前は、ADR-0053 決めたこと 8 が `andon delegation` に改めた） |
+| 3 | 上限の置き場を別に作らず、型 `andon` の名前と値は残す | `internal/delegate/delegate.go`・`docs/design.md` §1.10 | 検査 | 生きている |
+| 4 | 追加行のパターンは、当たる箇所がその hunk で増えたときだけ C の理由にし、増えていなければ B の理由にする | `internal/gate/decide.go`・`docs/contract.md` §7 | 検査 | 生きている |
+| 5 | 語の置き換えだけの PR かどうかを、機械で見分けない | この ADR | 記録 | 生きている |
+| 6 | オーナーは、課題を名指しして `merge` を委譲できる | `internal/delegate/delegate.go`・`internal/delegate/cmd.go`・`docs/contract.md` §11 | 検査 | 生きている |
+| 7 | 名指しの委譲は、担当が戻せないと申告した PR には効かない | `internal/gate/gate.go`・`docs/contract.md` §7 | 検査 | 生きている |
+| 8 | 名指しは gate が回る前に出し、Chief of Staff がその課題の `merge` を `auto` に書く | `package/skills/chief-of-staff/playbooks/brief.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 文 | 生きている |
+| 9 | gate の記録に、レベルを通した名指しの委譲の id を残す | `internal/gate/gate.go`・`schema/gate.schema.json`・`docs/contract.md` §7 | 検査 | 生きている |
+| 10 | Andon を開発するセルで、`AGENTS.md`・`environment.md`・`writing.md`・テンプレート・モデルの規則のレベルを B に下げる | この ADR | 記録 | 生きている（セルの条件表の上書き gate.local.json に、2026-11-21 に書いた） |
+| 11 | 下げ方はセルの条件表の上書きにし、効くのは Andon のバージョンが v0.0.x の間とする | `docs/operate.md` | 検査 | 生きている（v0.1.0 を切る前の見直しを、バージョンを切る手順に書いた） |
+| 12 | 委譲の期限は今の `--until` のままにし、既定の期限は足さない | この ADR | 記録 | 生きている |
+| 13 | 自動でマージしたことを知らせる新しい通知は足さない | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

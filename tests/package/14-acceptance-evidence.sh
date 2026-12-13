@@ -9,7 +9,7 @@ for f in "$c4" "$(grep '^\*\*受け入れ条件の節\*\*' "$ce")" "$(grep '^- `
 done
 [ -z "$miss" ] && pass "contract.md §4 の acceptance[] の行・CE skill の受け入れ条件の節・worker skill §7 に、証拠はテストの command と出力のパスで staged な出力と mock は証拠でない、とある" || fail "受け入れ条件の証拠の質:$miss"
 
-# ADR-0035 受け入れ条件 13 の前半（決めたこと 3）: Chief of Staff が課題を切るとき受け入れ条件の番号を予約キー acceptance で持たせる手順があり、
+# ADR-0035 受け入れ条件 13 の前半（ADR-0035 決めたこと 3）: Chief of Staff が課題を切るとき受け入れ条件の番号を予約キー acceptance で持たせる手順があり、
 # brief.md の Settings の表・contract.md §2・worker skill §1 の表が同じキーを持つ（andon issue submit が行の無い報告を断る）
 miss=
 grep -q '^4\. 「依頼書に切る案」.*完了条件に受け入れ条件の番号を書く。同じ番号を `andon issue create` に `acceptance=4,13`' "$pb/cut.md" || miss="$miss [cut.md の4に番号を持たせる手順]"
