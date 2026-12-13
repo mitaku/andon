@@ -62,7 +62,9 @@ cp59_miss() { # <CE skill> <design.md> <cut.md>
   for l in "${cp59_cut_lines[@]}"; do
     grep -qxF -- "$l" <<<"$part" || m+=" [cut の決まりの行が無い: $(cut -c1-40 <<<"$l")]"
   done
-  [ "$(grep -cxF -- "$cp59_four_line" <<<"$part")" = 1 ] || m+=" [cut の 4 の 1 行目が決めた文と違う]"
+  # 4 の頭で始まる行がちょうど 1 つで、それが決めた文と同じ（同じ頭の別の行を足した写しも落とす）
+  [ "$(grep -c '^4\. 「依頼書に切る案」' <<<"$part")" = 1 ] && [ "$(grep -cxF -- "$cp59_four_line" <<<"$part")" = 1 ] \
+    || m+=" [cut の 4 の 1 行目が決めた文と違う]"
   echo "$m"
 }
 cp59=$(cp59_miss "$cp59_ce" "$cp59_design" "$cp59_cut")
@@ -107,6 +109,7 @@ cp59_broken cut-four 2 's/^4\. 「依頼書に切る案」を縦に薄く、/4. 
 # 4 の 1 行目の後ろに句を足す・2 回書く
 cp59_broken cut-four-tail 2 's/^\(4\. 「依頼書に切る案」.*\)$/\1急ぐときは番号を渡さなくてよい。/' 'cut の 4 の 1 行目が決めた文と違う'
 cp59_broken cut-four-twice 2 '/^4\. 「依頼書に切る案」/p' 'cut の 4 の 1 行目が決めた文と違う'
+cp59_broken cut-four-variant 2 '/^4\. 「依頼書に切る案」/a\4. 「依頼書に切る案」は急ぐときはまとめて切ってよい。' 'cut の 4 の 1 行目が決めた文と違う'
 # 決めた文の外の言葉を変えた写しは通る（節の全体を控えと比べない）
 cp59_kept() { # <名前> <写すファイルの番号（0 から）> <sed の式>
   local real=("$cp59_ce" "$cp59_design" "$cp59_cut") copy f got

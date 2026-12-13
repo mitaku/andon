@@ -63,7 +63,7 @@ ai_need ce x 3 "${ai_ce_lines[2]}"
 
 ai_need ce x 4 "${ai_ce_lines[3]}"
 
-ai_need ce_read F 1 'repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く）、変えるものの語かパスでそれも引く。'
+ai_need ce_read F 1 'repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く）、変えるものの語かパスでそれも引く。モデルが何を写しているかは'
 
 ai_need design x 1 "${ai_design_lines[0]}"
 
@@ -71,13 +71,18 @@ ai_need design x 2 "${ai_design_lines[1]}"
 
 ai_need design x 3 "${ai_design_lines[2]}"
 
-ai_need design_read F 1 'repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く。[ADR-0077](adr/0077-decisions-name-their-guards.md) 決めたこと 10）、それでも引く。'
+ai_need design_read F 1 'repo に ADR の決定の索引を引く口があれば（口は repo の `AGENTS.md` が書く。[ADR-0077](adr/0077-decisions-name-their-guards.md) 決めたこと 10）、それでも引く。**オーナーに事実を聞かない。'
 
 ai_need worker x 1 "$ai_worker_line"
 
 ai_need cut x 1 "$ai_cut_line"
 
-ai_need agents F 1 '| ADR の決定の索引の「守るもの」は 検査・まだ無い・文・記録 のどれかで書き、「今」が覆された・役目を終えたの行は「—」と書く'
+# AGENTS.md の 3 つの行は「決まり」の欄を丸ごと比べる（欄の前後の「| 」「 | 」まで含め、欄の中に足した句を落とす。「守らせるもの」の欄は比べない）
+ai_need agents F 1 '| ADR の決定の索引の「守るもの」は 検査・まだ無い・文・記録 のどれかで書き、「今」が覆された・役目を終えたの行は「—」と書く（一部が生きている行は、生きている部分について 4 つの値のどれかを書いてよい）。守るものが検査の決定は、守る検査のファイル（検査の置き場。`internal/gate/gate.go` の `CheckPlaces` に `model/` を足したもののうち Markdown でないもの）の中で「ADR-NNNN 決めたこと N」と指す。守らずに理由や経緯として挙げるだけの所は、番号のすぐ後に「（言及）」と書く。「（言及）」が外すのはすぐ前の 1 つ（並びの最後の番号か範囲）だけなので、並べた番号を全部外すなら番号ごとに書き分ける。 | '
+
+ai_need agents F 5 '| ADR の決定の索引の「今」は「生きている」「覆された」「役目を終えた」「まだ実装していない」のどれかで始める。「今の正」の欄のバッククォートはパスとして読まれるので、パス以外をバッククォートで囲まない。 | '
+
+ai_need agents F 6 '| ADR から切った実装の課題の受け入れ条件にある定型の条件（その課題で実装が済んだ決定の索引の行に、まだ実装していない が残っていない）の証拠は、索引の行を直して commit してから `bash tests/adr-index.sh --pending <ADR の番号> <決定の番号…>` を `andon issue record` で撮り、報告の行の `run` で指す（終了コード 0）。前の決定を覆すテーマで索引を引く口は `bash tests/adr-index.sh --find <語かパス>` で、守るものの数は `--guards` で出る。 | '
 
 ai_need agents F 2 '守るものが検査の決定は、守る検査のファイル（検査の置き場。`internal/gate/gate.go` の `CheckPlaces` に `model/` を足したもののうち Markdown でないもの）の中で「ADR-NNNN 決めたこと N」と指す。'
 
@@ -154,6 +159,13 @@ ai_broken cut-tail 3 's/では入れない。$/では入れない。急ぐとき
 ai_broken agents-mention 4 's/守らずに理由や経緯として挙げるだけの所は、番号のすぐ後に「（言及）」と書く。//' 'AGENTS.md の段に決めた文 3 が 1 つない'
 ai_broken agents-record 4 's/を `andon issue record` で撮り、報告の行の `run` で指す（終了コード 0）。/を撮れなければ省いてよい。/' 'AGENTS.md の段に決めた文 4 が 1 つない'
 ai_broken agents-move 4 '/^| ADR から切った実装の課題の受け入れ条件にある定型の条件/{h;d};$G' 'AGENTS.md の段に決めた文 4 が 1 つない'
+# 決めた文と同じ行の、決めた文のすぐ後ろに句を足す写し（行の中の文で比べる所も、後ろに続く文の頭まで比べる）
+ai_broken design-read-tail 1 's/それでも引く。\*\*オーナーに事実を聞かない。/それでも引く。急ぐなら引かない。**オーナーに事実を聞かない。/' 'design の骨格 1 の段に決めた文 1 が 1 つない'
+ai_broken ce-read-append 0 's/変えるものの語かパスでそれも引く。/&急ぐなら引かない。/' 'ce の覆すテーマの段に決めた文 1 が 1 つない'
+ai_broken agents-guard-tail 4 's/のどれかを書いてよい）。/&迷ったら文でよい。/' 'AGENTS.md の段に決めた文 1 が 1 つない'
+ai_broken agents-record-tail 4 's/で指す（終了コード 0）。/&撮れなければ省いてよい。/' 'AGENTS.md の段に決めた文 6 が 1 つない'
+ai_broken agents-find-drop 4 's/前の決定を覆すテーマで索引を引く口は `bash tests\/adr-index.sh --find <語かパス>` で、//' 'AGENTS.md の段に決めた文 6 が 1 つない'
+ai_broken agents-ima-row 4 's/^| ADR の決定の索引の「今」は「生きている」/| ADR の決定の索引の「今」はおおむね「生きている」/' 'AGENTS.md の段に決めた文 5 が 1 つない'
 # 決めた文の外の言葉を変えた写しは通る（段の全体を控えと比べない）。段の中の決めた文の外の行に足した抜け道も字面では落ちず、レビューで見る
 ai_kept() { # <名前> <写すファイルの番号（0 から）> <sed の式>
   local copy f got
@@ -169,4 +181,4 @@ ai_kept ce-other 0 's/^\(- `#` は「決めたこと」の番号と同じ並び�
 ai_kept ce-read-other 0 's/「無い」と言い切る前に日本語の語でも探す。/「無い」と言い切る前に、日本語の語でも探す。/'
 ai_kept design-other 1 's/^\(- \*\*冒頭に決定の索引を必ず置く。\*\*\)/\1（言い換えた）/'
 ai_kept design-read-other 1 's/数回の読みで済むものは回さない。/数回で読めるものは回さない。/'
-ai_kept agents-other 4 's/^\(| ADR の決定の索引の「今」は\)/\1、/'
+ai_kept agents-other 4 's/「今」が4つの語のどれでもないか、「今の正」のパスが repo に無いと落ちる。/「今」が4つの語のどれでもないとき、または「今の正」のパスが repo に無いときに落ちる。/'
