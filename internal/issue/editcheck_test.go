@@ -18,6 +18,9 @@ func (f *fixture) editCheck(in string) string {
 }
 
 func (f *fixture) runEditCheck(args []string, in string) string {
+	if _, ok := f.task["repo"]; !ok {
+		f.task["repo"] = "github.com/example/app"
+	}
 	f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
 	var out, errb bytes.Buffer
 	if rc := editCheck(args, strings.NewReader(in), &out, &errb); rc != 0 {
@@ -257,5 +260,34 @@ func TestEditCheckVariants(t *testing.T) {
 	}
 	if d := time.Since(start); d > 8*time.Second {
 		t.Errorf("hc が返らない間、%v 待った", d)
+	}
+}
+
+// kanban の worktree は ~ で書いてよい（schema/ledger/issue.v3）。HOME に展開して比べる。指摘の形と、同じ照合を通る変種。
+func TestEditCheckTildeWorktree(t *testing.T) {
+	for name, wt := range map[string]string{"tilde": "~/wt", "tilde-slash": "~/wt/", "tilde-unclean": "~/x/../wt"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			t.Setenv("HOME", filepath.Dir(f.wt))
+			f.task["repo"] = "github.com/example/app"
+			f.task["worktree"] = wt
+			at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+			if out := f.editCheck(f.editIn("Edit", filepath.Join(f.wt, "file.go"), bgAgent(at))); !denied(out) {
+				t.Errorf("worktree %s の中への書き込みを断らなかった: %q", wt, out)
+			}
+			if out := f.editCheck(f.editIn("Edit", filepath.Join(filepath.Dir(f.wt), "other", "file.go"), bgAgent(at))); out != "" {
+				t.Errorf("worktree %s の外への書き込みを断った: %s", wt, out)
+			}
+		})
+	}
+}
+
+// repo の無い課題は、作業フォルダが kanban の issues/<id> で、worktree にセルの repo の根が書かれることがある。守る worktree が無いので通す。
+func TestEditCheckPassesWithoutRepo(t *testing.T) {
+	f := newFixture(t)
+	f.task["repo"] = ""
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	if out := f.editCheck(f.editIn("Edit", filepath.Join(f.wt, "a.go"), bgAgent(at))); out != "" {
+		t.Errorf("repo の無い課題で断った: %s", out)
 	}
 }

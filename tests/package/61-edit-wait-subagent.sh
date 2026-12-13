@@ -12,7 +12,7 @@ mkdir -p "$ew/bin" "$ew/proj/kanban" "$ew/wt/docs"
 ln -sf "$andon" "$ew/bin/andon"
 created=$(($(date +%s) * 1000 - 3600000))
 jq -n --argjson c "$created" '{address: "t1", state: "live", created_ms: $c, labels: {issue: "T-0001", project: "proj"}}' >"$ew/hc-t1.json"
-jq -n --arg wt "$ew/wt" '{issue: {id: "T-0001", status: "doing", worktree: $wt}}' >"$ew/show.json"
+jq -n --arg wt "$ew/wt" '{issue: {id: "T-0001", status: "doing", repo: "github.com/example/app", worktree: $wt}}' >"$ew/show.json"
 cat >"$ew/bin/hc" <<'EOF'
 #!/bin/sh
 d=$(dirname "$0")/..

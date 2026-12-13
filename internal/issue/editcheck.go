@@ -108,7 +108,7 @@ func editCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if t.Str("profile") == chiefengineer.Profile {
 		return 0
 	}
-	wt := t.Str("worktree")
+	wt := t.Worktree() // ~ は HOME に展開する。repo の無い課題（作業フォルダは kanban の issues/<id>）は守る worktree が無い
 	if wt == "" || !filepath.IsAbs(wt) || !insideDir(wt, target) {
 		return 0
 	}
