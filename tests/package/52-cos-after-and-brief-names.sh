@@ -89,7 +89,8 @@ brief52_whole() {
 #   決めた文の行を弱めて動かしても落ちる。ファイルの全体でも、担当に起動させてよいと読める言い方を4つ目の決まりの行の外に置かない。
 #   前は同じ行を集めてハッシュの控えと比べたので、1行を変えても控えを写し直し、並べて走る PR が控えの行でぶつかった。
 #   今は変えた行の決めた文だけを直す（行の間に空の行を置き、別々の行を変える2つの PR がこのファイルでぶつからないようにする）。
-brief52_out_re='起動|herdr|andon design start|hc run|打たせ|測らせ|開かせ|させてよい|立ち上げ|(^|[^-])(agy|claude|codex)([^-]|$)'
+#   製品の名前を書かずにエージェントを動かす言い方（エージェント・呼ぶ・使わせる・立てさせる・〜に走らせる・gemini）も集める。
+brief52_out_re='起動|herdr|andon design start|hc run|打たせ|測らせ|開かせ|させてよい|立ち上げ|エージェント|呼[びばんべ]|使わせ|立てさせ|に[^。]*走らせ|gemini|(^|[^-])(agy|claude|codex)([^-]|$)'
 brief52_out_lines=$(cat <<'MD'
 守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。<触らない場所・同時に動く課題>
 
@@ -217,13 +218,15 @@ awk '{ print } /^## Settings の埋め方$/ { print ""; print "- 急ぐときは
 # 決めた文の行を末尾へ移した写し
 o52=0
 for t in '観察では agy は担当が起動して画面を見る。' '担当も agy を使ってよい。' '担当の手で Herdr App を立ち上げる。' \
-  'claude -p の応答は担当でも起動できる。' 'codex のセッションを起動する一手も依頼書の作業に書く。' '担当も codex を打つ。'; do
+  'claude -p の応答は担当でも起動できる。' 'codex のセッションを起動する一手も依頼書の作業に書く。' '担当も codex を打つ。' \
+  '担当に別のエージェントを呼び出させる。' '担当はサブエージェントを呼んでよい。' '担当に助手のエージェントを使わせる。' \
+  '担当に gemini を走らせる。' '担当に別のモデルのセッションを立てさせる。'; do
   o52=$((o52 + 1))
   awk -v t="$t" '{ print } /^## 観察の課題の雛形$/ { print ""; print t }' "$b52" >"$tmp/af52/brief-oword$o52.md"
 done
 { sed 's/^守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。/守ること: 直さない（直し方は候補の行に1行）。push・PR をしない。/' "$b52"
   printf '\n<!-- 守ること: 直さない（直し方は候補の行に1行）。push・PR・エージェントを起動しない。<触らない場所・同時に動く課題> -->\n'; } >"$tmp/af52/brief-omove.md"
-for c in otmpl onext oobs otail ofront ocase ocodex oword1 oword2 oword3 oword4 oword5 oword6 omove; do
+for c in otmpl onext oobs otail ofront ocase ocodex oword1 oword2 oword3 oword4 oword5 oword6 oword7 oword8 oword9 oword10 oword11 omove; do
   if cmp -s "$b52" "$tmp/af52/brief-$c.md"; then bad52="$bad52 [brief.md の写し $c が作れていない]"; fi
   [[ "$(brief52_miss "$tmp/af52/brief-$c.md")" == *'節の外の起動に触れる行が決めた文と違う'* ]] || bad52="$bad52 [brief.md の写し $c で節の外の起動の抜け道を拾わない]"
 done
