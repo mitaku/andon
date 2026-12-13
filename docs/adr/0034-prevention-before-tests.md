@@ -12,7 +12,7 @@
 | 2 | repo に固有の規則は Go のテストと字面の検査で書き、golangci-lint も足す | `.golangci.yml`・`workflow_test.go`・`tests/package/04-gate-settings.sh` | 検査 | 生きている |
 | 3 | モデルに、gate が決めたあとの変化と自動マージの規則を足す | `model/IssueRules.tla`・`model/IssueLife.tla` | 検査 | 生きている |
 | 4 | golangci-lint は 2 段で入れ、errcheck は 2 段目にする | `.golangci.yml` | 検査 | 生きている |
-| 5 | gate の条件表（`package/gate.json`）に `.golangci.yml` を足さない | この ADR | 記録 | 生きている |
+| 5 | gate の条件表（`package/gate.json`）に `.golangci.yml` を足さない | この ADR | まだ無い | 生きている |
 | 6 | schema の照合を既製の Go の検査器 1 つにし、書く前に照らす | `internal/contract/schema.go`・[contract.md](../contract.md) の冒頭の約束 6 | 検査 | 生きている |
 | 7 | `log.jsonl` の行と `kanban ready --json` の schema を足す | `schema/ledger/log.v3.schema.json`・`schema/ledger/ready.v3.schema.json` | 検査 | 生きている |
 | 8 | repo に固有の lint は、フックの 1 行目と全部の workflow の 2 つ | `tests/package/04-gate-settings.sh`・`tests/image.sh` | 検査 | 生きている |

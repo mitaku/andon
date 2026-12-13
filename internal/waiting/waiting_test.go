@@ -726,7 +726,7 @@ func fakeKanban(t *testing.T) string {
 }
 
 // andon waiting answer は、開いている判断の問いに選んだ選択肢の label を kanban answer で書き、
-// gate の問い・irreversible・答え済み・選択肢の外の番号・問いの JSON の無い問い・端末の中を断る（ADR-0042 受け入れ条件 14）。
+// gate の問い・irreversible・答え済み・選択肢の外の番号・問いの JSON の無い問い・端末の中を断る（ADR-0042 受け入れ条件 14。ペインから答える口は ADR-0042 決めたこと 17・18）。
 func TestAnswer(t *testing.T) {
 	f := newFake(t, 0)
 	f.issue("S-0030", "doing", "profile: claude")

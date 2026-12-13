@@ -84,7 +84,7 @@ echo "ok   words: ADR-0013 決めたこと 4 の「今」の語が repo に出�
 #   （ADR-0005 の「人と人が共有する」・ADR-0011 の「トラッカー側の人が決める」）と、ADR-0036 とその決定のファイルの
 #   「」の中・語の表の「今」の列・「X→」の形（語そのものを挙げた所）。名指しした引用だけを外し、同じ行のほかの「人」は当たる。
 role='(?<![0-9０-９一二三四五六七八九十何個他本外数うくすつぬむるいたほ])(?:(?<![0-9] )|(?<=-[0-9]{2} )|(?<=[A-Za-z][0-9] ))(?<!外の)(?<!ほかの)(?<!他の)人(?!間|用|向|数|物|手|が読|と ?AI|の名前)(?:[がにへのはをともや]|（[0-9]|から|だけ| [0-9]{4}-|(?<=-[0-9]{2} 人)[）)])'
-# 見る範囲は repo の全部で、ADR と決定の記録も含む（ADR-0036 決めたこと 4）
+# 見る範囲は下に並べた置き場で、ADR と決定の記録も含む（ADR-0036 決めたこと 4）
 role_changelog=$(grep -n -m1 '^## v0\.0\.12\b' CHANGELOG.md 2>/dev/null | cut -d: -f1 || true)
 role_paths=(package internal init cmd tests docs/design.md process docs/process model docs/contract.md docs/dispatcher.md
   docs/operate.md docs/image.md README.md README.ja.md AGENTS.md REVIEW.md SECURITY.md CHANGELOG.md docs/adr docs/decisions docs/decisions.md

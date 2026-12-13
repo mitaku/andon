@@ -12,7 +12,7 @@
 | 2 | 調べるのは、案をオーナーに見せる前にする | `package/skills/chief-engineer/SKILL.md` の「状態を動かす設計をモデルで調べる」 | 検査 | 生きている（穴を書いた案を誰が選ぶかは、この ADR の 22 が改めた） |
 | 3 | モデルを書くのは、状態を動かす流れそのものを変える設計のときにする | `package/skills/chief-engineer/SKILL.md` の「状態を動かす設計をモデルで調べる」 | 検査 | 生きている |
 | 4 | 調べ終えたモデルは、課題の資料として開発へ渡す | `package/skills/chief-engineer/SKILL.md` の「状態を動かす設計をモデルで調べる」 | 検査 | 生きている |
-| 5 | repo にモデルが無い流れのモデルを repo に置くかは、このテーマでは決めない | この ADR | 検査 | 生きている |
+| 5 | repo にモデルが無い流れのモデルを repo に置くかは、このテーマでは決めない | `package/skills/chief-engineer/SKILL.md` の「状態を動かす設計をモデルで調べる」・`package/skills/chief-of-staff/playbooks/cut.md`・`docs/design.md` | 検査 | 生きている |
 | 6 | 決まりは Andon の repo の `AGENTS.md` に書く | この ADR | — | 覆された → この ADR の 12 |
 | 7 | 効いたかを軽い観察で確かめる | この ADR | — | 役目を終えた（2026-12-03。観察の結果は当たった） |
 | 8 | 道具は pstack の statechart にし、開発へ渡す前に repo と同じ検査器でも通す | `package/skills/chief-engineer/SKILL.md` の「状態を動かす設計をモデルで調べる」・`AGENTS.md`・`model/check` | 検査 | 生きている（通し方は 13、Java の扱いは 14 が改めた） |

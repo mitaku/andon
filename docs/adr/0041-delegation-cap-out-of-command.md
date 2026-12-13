@@ -18,7 +18,7 @@
 | 8 | 名指しは gate が回る前に出し、Chief of Staff がその課題の `merge` を `auto` に書く | `package/skills/chief-of-staff/playbooks/brief.md`・`package/skills/chief-of-staff/playbooks/gate.md` | 文 | 生きている |
 | 9 | gate の記録に、レベルを通した名指しの委譲の id を残す | `internal/gate/gate.go`・`schema/gate.schema.json`・`docs/contract.md` §7 | 検査 | 生きている |
 | 10 | Andon を開発するセルで、`AGENTS.md`・`environment.md`・`writing.md`・テンプレート・モデルの規則のレベルを B に下げる | この ADR | 記録 | 生きている（セルの条件表の上書き gate.local.json に、2026-11-21 に書いた） |
-| 11 | 下げ方はセルの条件表の上書きにし、効くのは Andon のバージョンが v0.0.x の間とする | `docs/operate.md` | 文 | 生きている（v0.1.0 を切る前の見直しを、バージョンを切る手順に書いた） |
+| 11 | 下げ方はセルの条件表の上書きにし、効くのは Andon のバージョンが v0.0.x の間とする | `docs/operate.md` | 検査 | 生きている（v0.1.0 を切る前の見直しを、バージョンを切る手順に書いた） |
 | 12 | 委譲の期限は今の `--until` のままにし、既定の期限は足さない | この ADR | 記録 | 生きている |
 | 13 | 自動でマージしたことを知らせる新しい通知は足さない | この ADR | 記録 | 生きている |
 

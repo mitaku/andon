@@ -10,7 +10,8 @@ if "$andon" schema check gate package/gate.json >"$tmp/why" 2>&1; then
   pass "package/gate.json は gate.schema.json に合う"
 else fail "package/gate.json: $(head -1 "$tmp/why")"; fi
 jq -e 'has("repos") | not' package/gate.json >/dev/null && pass "package/gate.json に repos が無い（セルの gate.local.json へ）" || fail "package/gate.json に repos がある"
-# ラインの変更はレベル C。語の決まりの正の writing.md も入る（ADR-0013 決めたこと 15）
+# ラインの変更はレベル C。語の決まりの正の writing.md も入る（ADR-0013 決めたこと 15）。Andon を開発するセルで B に下げるのは
+# セルの条件表の上書きで、パッケージの既定は変えない（ADR-0039 決めたこと 10・ADR-0041 決めたこと 11）
 for p in package/skills/ package/templates/ package/gate.json package/settings.json package/codex.rules package/agy-settings.json package/writing.md; do
   jq -e --arg p "${p%/}" '.tier_c_paths | map(rtrimstr("/**")) | index($p)' package/gate.json >/dev/null \
     && pass "ラインの変更 $p はレベル C" || fail "$p が tier_c_paths に無い"
