@@ -198,11 +198,11 @@ for f, lines in bodies.items():
     if secs[0][0] != "決定の索引":
         fail(f"{path}: 決定の索引が冒頭（状態行の下の最初の節）に無い（最初の節は「{secs[0][0]}」）")
     rows = [ln for ln in idx[0][1] if ln.startswith("|")]
-    cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
+    cells = [[c.strip() for c in r.strip().removeprefix("|").removesuffix("|").split("|")] for r in rows]  # 端の「|」は 1 つだけ落とす
     if cells and cells[0] == HEADER4:
         fail(f"{path}: 索引が 4 列で、「守るもの」の列が無い。全部の ADR の索引は「| # | 何を決めたか | 今の正 | 守るもの | 今 |」の 5 列")
         continue
-    if len(cells) < 2 or cells[0] != HEADER or not all(re.fullmatch(r":?-+:?", c) for c in cells[1]):
+    if len(cells) < 2 or cells[0] != HEADER or len(cells[1]) != len(HEADER) or not all(re.fullmatch(r":?-+:?", c) for c in cells[1]):
         fail(f"{path}: 索引の表の見出しが「| # | 何を決めたか | 今の正 | 守るもの | 今 |」と区切りの行でない")
         continue
     indexed.add(num)
@@ -426,7 +426,7 @@ ptrs = points()
 
 if mode == "guards":
     unsure()
-    print(f"守るもの（ADR {len({k[0] for k in table})} 本・{len(table)} 行）:")
+    print(f"守るもの（ADR {len(indexed)} 本・{len(table)} 行）:")
     for g in GUARDS + (DASH,):
         print(f"  {g}: {sum(1 for k in table if table[k]['guard'] == g)}")
     weak = [k for k in sorted(table) if table[k]["guard"] == "まだ無い" and table[k]["now"].startswith("生きている")]
@@ -811,6 +811,19 @@ fake 0000 4 '| 1 | 作り物 | この ADR | 生きている |'
 expect fail '守るものの無い 4 列の ADR が 1 本ある写しで落ちる' 'docs/adr/0000-fake.md: 索引が 4 列で、「守るもの」の列が無い'
 setup; sed -i '/^## 決定の索引$/,/^## /s/^\(|[^|]*|[^|]*|[^|]*\)|[^|]*\(|[^|]*|\)$/\1\2/' "$tmp/r/$a02"
 expect fail '本物の ADR の索引から守るものの列を抜いた写しで落ちる' "$a02: 索引が 4 列で、「守るもの」の列が無い"
+verify '4 列の ADR があると --find は終了コード 2 で答えない' test "$(rc copy --find tests/adr-index.sh)" = 2
+verify '4 列の ADR があると --pending も終了コード 2 で答えない' test "$(rc copy --pending 0077)" = 2
+# 見出しは 5 列でも、区切りの行の列の数が違う表（GFM は表に描かない）と、頭か終わりの「|」を重ねた表（空の列が付く）は落ちる
+for sep in '|---|---|---|---|' '|---|---|---|---|---|---|'; do
+  setup; sed -i "0,/^|---|---|---|---|---|$/s//$sep/" "$tmp/r/$a02"
+  expect fail "区切りの行が $sep の写しで落ちる" "$a02: 索引の表の見出しが"
+done
+setup; sed -i '/^## 決定の索引$/,/^## /s/^|/||/' "$tmp/r/$a02"
+expect fail '索引の行の頭の「|」を重ねた写しで落ちる' "$a02: 索引の表の見出しが"
+setup; sed -i '/^## 決定の索引$/,/^## /s/|$/||/' "$tmp/r/$a02"
+expect fail '索引の行の終わりの「|」を重ねた写しで落ちる' "$a02: 索引の表の見出しが"
+setup; sed -i 's/^| 21 | /|| 21 | /' "$tmp/r/$a02"
+expect fail '索引の 1 行だけ頭の「|」を重ねた写しで落ちる' "$a02: 索引の行が 5 列でない: |  | 21 |"
 
 # 2: 守るものが検査の行を、どこかが指す。印の付いた所・Markdown・検査の置き場の外は数えない
 setup; fake 9990 5 '| 1 | 作り物 | この ADR | 検査 | 生きている |'
@@ -983,6 +996,9 @@ verify '--guards の守るものの数は、5 列の行を数える' test "$(gua
 setup; copy --guards >"$tmp/g"
 verify '作り物の無い写しの --guards は、作り物の行の分だけ少ない' \
   test "$((weak0 - 1))/$((part0 - 1))/$((none0 - 1))" = "$(guards '「生きている」で「まだ無い」の行')/$(guards '一部だけ実装した行')/$(guards '  まだ無い')"
+fake 0000 5; copy --guards >"$tmp/g"
+verify '--guards の ADR の本数は、行の無い索引の ADR も数える' \
+  grep -qx "守るもの（ADR $(ls "$tmp"/r/docs/adr/[0-9]*.md | wc -l) 本・[0-9]* 行）:" "$tmp/g"
 # 索引を読み切れないときは、読めた分だけで答えない（読めない行を「残っていない」と取り違えない）
 for bad in '| 1 | 索引の作り物 | この ADR | まだ実装していない |' '| 1 | 索引の作り物 | この ADR | 記録 | まだ | 実装していない |'; do
   setup; fake 9990 5 "$bad"
