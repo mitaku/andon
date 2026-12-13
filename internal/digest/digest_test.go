@@ -207,7 +207,7 @@ func TestCollect(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 2: 期間は前に送った同じルーチンのダイジェストの until から。無ければ 24 時間前、8 日前なら 7 日で切る。組み立てただけのものは数えない。
+// 受け入れ条件 2（ADR-0044 決めたこと 5）: 期間は前に送った同じルーチンのダイジェストの until から。無ければ 24 時間前、8 日前なら 7 日で切る。組み立てただけのものは数えない。
 func TestPeriod(t *testing.T) {
 	sent := func(f *fake, id, until string, ok bool) {
 		f.issue(id, "done", "routine: daily-digest")
@@ -301,7 +301,7 @@ func onlyInput(t *testing.T, f *fake) {
 	}
 }
 
-// 受け入れ条件 3: 断る入力は終了コード 1 で、library/digest/ に何も書かない。
+// 受け入れ条件 3（ADR-0044 決めたこと 8・9）: 断る入力は終了コード 1 で、library/digest/ に何も書かない。
 func TestBuildRejects(t *testing.T) {
 	f := newFake(t)
 	f.merged("S-0001", 1, "2026-11-21T08:00:00Z", sha1, true)
@@ -369,7 +369,7 @@ func TestBuildRest(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 5: HTML は依存の無い単一のファイル。壊した HTML で検査が当たることも同じ検査で確かめる。
+// 受け入れ条件 5（ADR-0044 決めたこと 7）: HTML は依存の無い単一のファイル。壊した HTML で検査が当たることも同じ検査で確かめる。
 func TestSingleFile(t *testing.T) {
 	f := newFake(t)
 	f.merged("S-0001", 1, "2026-11-21T08:00:00Z", sha1, true)
@@ -407,7 +407,7 @@ func TestSingleFile(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 6: 琥珀は呼んでいる行と冒頭の呼ばれている数だけ、赤は失敗して止まっているものだけ。色はクラスで決める。
+// 受け入れ条件 6（ADR-0044 決めたこと 10）: 琥珀は呼んでいる行と冒頭の呼ばれている数だけ、赤は失敗して止まっているものだけ。色はクラスで決める。
 // ADR-0062 受け入れ条件 17: 冒頭の数は call が真の行の数で、節 2 は呼んでいるものと置いてあるものに分かれ、琥珀は呼んでいる行だけに付く。
 // 印 later の無い手作業は呼んでいる（ADR-0062 決めたこと 5）。
 func TestColors(t *testing.T) {
@@ -598,7 +598,7 @@ func TestBuildReadsInputWithoutCall(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 7: タイトルに GitHub のトークンの形を置くと、html と message に印が出て、元の文字列が無い。
+// 受け入れ条件 7（ADR-0044 決めたこと 17）: タイトルに GitHub のトークンの形を置くと、html と message に印が出て、元の文字列が無い。
 func TestRedact(t *testing.T) {
 	token := "gh" + "p_" + strings.Repeat("A1b2C3d4E5", 4)[:36]
 	f := newFake(t)
@@ -627,7 +627,7 @@ func TestRedact(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 8（ADR-0044）: 送り先が無い・信じられないときはセルの中（ローカルの tray）だけに出し、URL を出す。偽の Slack に1度も来ない。
+// 受け入れ条件 8（ADR-0044 決めたこと 12・15）: 送り先が無い・信じられないときはセルの中（ローカルの tray）だけに出し、URL を出す。偽の Slack に1度も来ない。
 // 済んだ送り先には送り直さない。ADR-0064 受け入れ条件 4: files の行の url はローカルの tray の URL。
 func TestSendNoDestination(t *testing.T) {
 	for name, setup := range map[string]func(f *fake){

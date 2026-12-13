@@ -6,16 +6,16 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 範囲は、受け口を流すことと、失敗を壊した変更に結ぶことの 2 つにする | この ADR | 生きている |
-| 2 | 工場の中の出来事は、信号の記録に乗せず、この文書では新しく足さない | この ADR | 生きている |
-| 3 | Andon を開発するセルは、main の CI の失敗を `now`、issue を `later` で読む | この ADR | まだ実装していない |
-| 4 | `andon create` の下書きに、main の CI の失敗を `now` で読む 1 行を入れる | `internal/create/create.go` | 生きている |
-| 5 | `github-ci` の `release` は、失敗が始まった run の commit にする | `internal/signal/signal.go` | 生きている |
-| 6 | 出来事が続いている間、信号の記録の `release` を書き換えない | `internal/signal/signal.go` | 生きている |
-| 7 | 通知 `signal` の `detail` に `release` を足す | `internal/dispatcher/signals.go` | 生きている |
-| 8 | Chief of Staff は、`release` から壊した変更の候補を引いて依頼書に書く | `package/skills/chief-of-staff/playbooks/cut.md` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 範囲は、受け口を流すことと、失敗を壊した変更に結ぶことの 2 つにする | この ADR | 記録 | 生きている |
+| 2 | 工場の中の出来事は、信号の記録に乗せず、この文書では新しく足さない | この ADR | 記録 | 生きている |
+| 3 | Andon を開発するセルは、main の CI の失敗を `now`、issue を `later` で読む | この ADR | 記録 | 生きている（Andon を開発するセルの `project.json` に書いた） |
+| 4 | `andon create` の下書きに、main の CI の失敗を `now` で読む 1 行を入れる | `internal/create/create.go` | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 が `andon project create` に改めた |
+| 5 | `github-ci` の `release` は、失敗が始まった run の commit にする | `internal/signal/signal.go` | 検査 | 生きている |
+| 6 | 出来事が続いている間、信号の記録の `release` を書き換えない | `internal/signal/signal.go` | 検査 | 生きている |
+| 7 | 通知 `signal` の `detail` に `release` を足す | `internal/dispatcher/signals.go` | 検査 | 生きている |
+| 8 | Chief of Staff は、`release` から壊した変更の候補を引いて依頼書に書く | `package/skills/chief-of-staff/playbooks/cut.md` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

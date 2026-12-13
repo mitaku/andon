@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `andon digest`（ADR-0044 受け入れ条件 11・12）。一時の kanban（ファイルを直に置く）で collect・build・send を通し、files/ に HTML ができることを見る。
+# `andon digest`（ADR-0044 決めたこと 2。受け入れ条件 11・12）。一時の kanban（ファイルを直に置く）で collect・build・send を通し、files/ に HTML ができることを見る。
 # 同じ日に別の課題で作っても、前の 1 枚が残ること。ここまでは kanban の CLI を使わず、git は送り先（project.json）の読み取りだけ（どちらも偽を PATH に置く。git で main を読むのは repo のある課題のときだけで、internal/digest/decided_test.go が見る）。gh は空の PR の一覧を返す。
 # Slack の auth と「設定が無ければ送らない」もここで見る（受け入れ条件 11）。送る中身と順は internal/digest/slack_test.go が偽のサーバで見る。
 # ここではトークンと送り先が揃う場面を作らない（バイナリの送る先は本物の Slack）。念のため proxy も届かない口へ向ける。
@@ -111,7 +111,7 @@ set -e
 [ "$rc1" = 2 ] && [ "$rc2" = 2 ] && [ "$rc3" = 1 ] && grep -q 'S-0999 が kanban に無い' "$tmp/err" || die "終了コードが違う: $rc1 $rc2 $rc3"
 echo "ok 使い方の誤りは 2、無い課題は 1"
 
-# 受け入れ条件 11: auth が置いたファイルが mode 600。設定が無ければ何も送らずに 1 行。トークンは出力にも記録にも出ない
+# 受け入れ条件 11（ADR-0044 決めたこと 14）: auth が置いたファイルが mode 600。設定が無ければ何も送らずに 1 行。トークンは出力にも記録にも出ない
 token="xo""xb-test-0000-not-a-token"
 printf '%s\n' "$token" | "$andon" digest auth slack >"$tmp/auth" 2>&1
 tf=$HOME/.config/andon/digest/slack.token
@@ -206,7 +206,7 @@ jq -e --arg id "$first" --arg u "$(jq -r .until "$d3/input.json")" '.previous.is
   || die "期間が前に送った 1 枚の終わりからでない"
 echo "ok 片付くまで次の課題は足されず、片付ければ足され、期間は前に送った 1 枚の終わりから"
 
-# 毎朝 7:37（kanban の timezone）に 1 件。7:36 には足さない。paused: true で止まる
+# 毎朝 7:37（kanban の timezone）に 1 件（ADR-0044 決めたこと 18）。7:36 には足さない。paused: true で止まる
 kanban done "$second" >/dev/null
 count() { added | wc -w | tr -d ' '; }
 jq -n '{"daily-digest": "2030-01-01T00:00:00Z"}' >"$r/kanban/state/routines.json"

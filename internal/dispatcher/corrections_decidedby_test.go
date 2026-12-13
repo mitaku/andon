@@ -12,7 +12,7 @@ import (
 )
 
 // 誰が決めたかの印（decidedBy）のある答えは印で見分け、印が machine なら手直しに数えない。印の無い答え（印を書く前の答え）と
-// 3 つの値のどれでもない印の答えは、今までどおり答えの文の一致で見分ける（ADR-0049 決めたこと 5・6）。
+// 3 つの値のどれでもない印の答えは、今までどおり答えの文の一致で見分ける（ADR-0049 決めたこと 4・5・6）。
 func TestCorrectionsDecidedBy(t *testing.T) {
 	const settled = "オーナーがマージした（https://github.com/example/sample-site/pull/438）"
 	gateQ := func() *contract.Question {

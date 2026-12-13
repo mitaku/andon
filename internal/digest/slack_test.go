@@ -177,7 +177,7 @@ func slackRow(s *Sent) *Destination {
 	return nil
 }
 
-// 受け入れ条件 9: 名前とバイト数、中身、チャンネルと短い文が、この順に 3 回来る。もう一度打つと来ない。
+// 受け入れ条件 9（ADR-0044 決めたこと 13）: 名前とバイト数、中身、チャンネルと短い文が、この順に 3 回来る。もう一度打つと来ない。
 func TestSendSlack(t *testing.T) {
 	t.Run("3回の呼び出し", func(t *testing.T) {
 		f, s := ready(t)
@@ -361,6 +361,7 @@ type writerFunc func(p []byte) (int, error)
 
 func (w writerFunc) Write(p []byte) (int, error) { return w(p) }
 
+// 同じダイジェストを同じ送り先へ 2 度送らない（ADR-0044 決めたこと 16）。
 func TestSendSameDigest(t *testing.T) {
 	t.Run("送り直す前に組み立て直した", func(t *testing.T) {
 		f, s := ready(t)

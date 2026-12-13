@@ -417,7 +417,7 @@ func ciRuns(newestFirst ...string) string {
 	return `{"workflow_runs": [` + strings.Join(newestFirst, ",\n") + `]}`
 }
 
-// ADR-0051 受け入れ条件 1〜3・決めたこと 5: release は、読んだ run の中で失敗が始まった run の commit。url と title は最新の run。
+// ADR-0051 決めたこと 5（受け入れ条件 1〜3）: release は、読んだ run の中で失敗が始まった run の commit。url と title は最新の run。
 func TestReleaseIsWhereFailureBegan(t *testing.T) {
 	a, b, c, x, y := commit("a"), commit("b"), commit("c"), commit("1"), commit("2")
 	fail := func(id int, sha string) string { return ciRun(id, "ci", "push", "failure", sha) }
@@ -461,7 +461,7 @@ func TestReleaseIsWhereFailureBegan(t *testing.T) {
 	})
 }
 
-// ADR-0051 受け入れ条件 4・5・決めたこと 6: 出来事が続く間は release を留め、消えてまた出たら入れ直す。
+// ADR-0051 決めたこと 6（受け入れ条件 4・5）: 出来事が続く間は release を留め、消えてまた出たら入れ直す。
 func TestReleaseHeldDuringEpisode(t *testing.T) {
 	a, b, c, d, e, f, h := commit("a"), commit("b"), commit("c"), commit("d"), commit("e"), commit("f"), commit("7")
 	fail := func(id int, sha string) string { return ciRun(id, "ci", "push", "failure", sha) }

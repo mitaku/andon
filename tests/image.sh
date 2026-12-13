@@ -512,7 +512,7 @@ if ! grep -q '\[andon boot\] ready' <<<"$boot_log" || ! grep -q 'sshd を起動�
   echo 'FAIL image: compose の起動で andon boot が ready まで走らない（sshd・volume のオーナーの行も見る）' >&2
   exit 1
 fi
-# (e) 分ける前の入口（ADR-0048 決めたこと 10・受け入れ条件 10）: 古い入口が渡すのと同じ ANDON_IMAGE・ANDON_SLUG だけの docker compose は、
+# (e) 分ける前の入口（ADR-0048 決めたこと 10・15。受け入れ条件 10）: 古い入口が渡すのと同じ ANDON_IMAGE・ANDON_SLUG だけの docker compose は、
 # どの sub-command も 0 でない終了で、入口を置き換える 1 行（image の名前入り）を出す。その 1 行をそのまま打つと薄い入口が出る。
 # 動いているコンテナは、その前後で ID が変わらず動いたまま。ANDON_ENTRY=1 を足した dc は通る（cid0・cid1 を取る dc ps）。
 # exec は補間の誤りで止まらない（CI の本物の docker で確かめた）。古い入口の sh・herdr は exec の前に ps -q と up -d を打ち、そこで止まる

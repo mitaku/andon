@@ -85,7 +85,7 @@ func (r *idleRig) idles() []Notification {
 	return out
 }
 
-// 受け入れ条件 1: 前の回も今の回も枠が空いていて、仕分けていない項目が 50 件以上あり、片付いていないトリアージが無いとき、
+// 受け入れ条件 1（ADR-0047 決めたこと 5・6）: 前の回も今の回も枠が空いていて、仕分けていない項目が 50 件以上あり、片付いていないトリアージが無いとき、
 // kanban routine run triage を1回打つ。49 件のとき、片付いていないトリアージがあるとき、ルーチンが paused のときは打たない。
 func TestIdleFiresTriage(t *testing.T) {
 	for _, c := range []struct {
@@ -132,7 +132,7 @@ func TestIdleFiresTriage(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 2: 前の回に枠が空いていなかったとき、今の回が空いていても、何も打たず、通知も積まない。
+// 受け入れ条件 2（ADR-0047 決めたこと 3・4）: 前の回に枠が空いていなかったとき、今の回が空いていても、何も打たず、通知も積まない。
 // 見る時刻の前・前の回から間が2倍を超えた回・初めて見る回・起動し直した最初の回も、控えるだけ。
 func TestIdleNeedsTwoFreeLooks(t *testing.T) {
 	r := newIdleRig(t)
@@ -170,7 +170,7 @@ func TestIdleNeedsTwoFreeLooks(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 3: ルーチンが足した課題を除いた片付いた担当の課題が retro_every の半分（25 なら 13）以上で、片付いていない振り返りが
+// 受け入れ条件 3（ADR-0047 決めたこと 6・8）: ルーチンが足した課題を除いた片付いた担当の課題が retro_every の半分（25 なら 13）以上で、片付いていない振り返りが
 // 無いとき、kanban routine run retro を1回打つ。ルーチンの課題だけで半分に届くとき、同じ巡で件数のきっかけが撃っていたとき、
 // 振り返りの課題が残っているときは打たない。
 func TestIdleFiresRetro(t *testing.T) {
@@ -231,7 +231,7 @@ func nested(k int) string { return strings.Repeat("[", k) + "x" + strings.Repeat
 // bigAliasYAML は 2 万字の文字列を alias で 4 回開く行。yaml.v3 は読み通すが、ledger.MaxAliasGrowth を超える。
 var bigAliasYAML = "s: &s \"" + strings.Repeat("0", 20000) + "\"\nr: [*s, *s, *s, *s]\n"
 
-// 受け入れ条件 4: idle_hours: 24 のルーチンは、最後に課題を足してから 24 時間以上で、空いているときに撃たれる。23 時間では撃たれない。
+// 受け入れ条件 4（ADR-0047 決めたこと 9）: idle_hours: 24 のルーチンは、最後に課題を足してから 24 時間以上で、空いているときに撃たれる。23 時間では撃たれない。
 // 撃ち損ねの行だけが新しいときは撃たれる。1 度も足していなければ撃たれる。値が 1 以上の整数でないルーチンは撃たれず、ログに 1 行が出る
 // （同じ理由が続く間は 1 行）。idle_hours の無いルーチン・paused・課題が残っているルーチンは撃たれない。
 // kanban の CLI が readDoc の上限で断るルーチン（上限より深い・alias が上限を超えて膨らむ）は、読めないものとして撃たれない。
@@ -337,7 +337,7 @@ func TestIdleFailedRunUsesSlot(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 5: 1回に撃つルーチンの数は slots.free を超えない。kanban ready に担当の課題が残っていても、撃つ数は減らない。
+// 受け入れ条件 5（ADR-0047 決めたこと 10）: 1回に撃つルーチンの数は slots.free を超えない。kanban ready に担当の課題が残っていても、撃つ数は減らない。
 func TestIdleFiresUpToFreeSlots(t *testing.T) {
 	var tasks []ledger.Issue
 	var rows []ledger.Row
@@ -517,7 +517,7 @@ func TestIdleKeepsLintOfPendingIdle(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 8: Chief of Staff が留守の回と、chief_of_staff.idle_minutes が 0 のとき、空きを見る段は何も打たない。
+// 受け入れ条件 8（ADR-0047 決めたこと 16・17）: Chief of Staff が留守の回と、chief_of_staff.idle_minutes が 0 のとき、空きを見る段は何も打たない。
 // 留守の間は前の回の結果を消すので、戻った最初の回も控えるだけ。
 func TestIdleSkipsAwayAndOff(t *testing.T) {
 	r := newIdleRig(t)

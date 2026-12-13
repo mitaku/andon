@@ -62,7 +62,7 @@ func TestRenderSignal(t *testing.T) {
 	}
 }
 
-// ADR-0051 受け入れ条件 6: release のある記録から積んだ通知 signal の detail に同じ release があり、<news> の行に先頭の 12 桁が出る。
+// ADR-0051 決めたこと 7（受け入れ条件 6）: release のある記録から積んだ通知 signal の detail に同じ release があり、<news> の行に先頭の 12 桁が出る。
 // release の無い記録から積んだ通知には release のキーが無く、行にも出ない。控えから読み直した通知（JSON を通した）も同じ行になる。
 func TestSignalRelease(t *testing.T) {
 	at := time.Date(2026, 11, 22, 1, 0, 0, 0, time.UTC)

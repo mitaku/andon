@@ -183,7 +183,7 @@ cmp -s .andon/cloud-init.yaml "$andon_root/package/host/cloud-init.yaml" && pass
 echo '# 埋めた' >.andon/cloud-init.yaml
 sandbox bash bin/bootstrap host-install >"$tmp/out" 2>&1
 grep -qx '# 埋めた' .andon/cloud-init.yaml && pass "host-install は編集済みの cloud-init.yaml を残す" || fail "cloud-init.yaml を上書きした"
-# Stream Deck の plugin（ADR-0045 の 12）。置き場は推測せず、STREAMDECK_PLUGINS にだけ置く
+# Stream Deck の plugin（ADR-0045 決めたこと 12）。置き場は推測せず、STREAMDECK_PLUGINS にだけ置く
 deck="$tmp/stream deck/Plugins"
 lamp=$deck/andon.lamp.sdPlugin
 sandbox HOME="$tmp/deck-home" STREAMDECK_PLUGINS="$deck" bash bin/bootstrap --dry-run host-install >"$tmp/out" 2>&1; r=$?
@@ -742,13 +742,13 @@ xsandbox() { : >"$log"; rm -f "$log.image"; env -i PATH="$tmp/dpath" HOME="$home
 at() { grep -nF -- "$1" "$log" | sed -n 1p | cut -d: -f1; }
 take_body=$(argv cp fakecid:/opt/andon/host/bootstrap)
 leftover() { [ -d .andon ] && find .andon -name 'bootstrap.*' -o -name 'compose.yaml.?*' | grep -q .; }
-# 受け入れ条件 1: 薄い入口は host-install・rebuild・mod の名前・install_streamdeck を持たない（本体には当たる）
+# 受け入れ条件 1（ADR-0048 決めたこと 2・13）: 薄い入口は host-install・rebuild・mod の名前・install_streamdeck を持たない（本体には当たる）
 entry_words='host-install|rebuild|install_streamdeck|inbox|kanban-board|context-header|files-plus|waiting'
 grep -qE "$entry_words" "$body" && ! grep -qE "$entry_words" bin/bootstrap \
   && pass "薄い入口は host-install・rebuild・mod の名前・install_streamdeck を持たない（同じ語で本体には当たる）" || fail "薄い入口に本体の語がある: $(grep -nE "$entry_words" bin/bootstrap)"
 cmp -s "$body" "$andon_root/package/host/bootstrap" && grep -q '^host_install()' "$body" && grep -q '^install_streamdeck()' "$body" \
   && pass "偽の image の根の opt/andon/host/bootstrap が本体（host-install と Stream Deck の置き先を持つ）" || fail "偽の image の本体"
-# 受け入れ条件 2: 打つたびに create・cp（.andon/ の一時の名前へ）・rm の順で本体を取り出し、.andon/bootstrap に置く
+# 受け入れ条件 2（ADR-0048 決めたこと 4）: 打つたびに create・cp（.andon/ の一時の名前へ）・rm の順で本体を取り出し、.andon/bootstrap に置く
 for n in 1 2; do
   xsandbox FAKE_HAS_IMAGE=1 bash bin/bootstrap up >"$tmp/out" 2>"$tmp/err"; r=$?
   c=$(at "$(argv create andon-x:local)") p=$(at "$take_body") d=$(at "$(argv rm fakecid)") u=$(at "[compose]")
@@ -795,7 +795,7 @@ cp "$body" "$tmp/outside/bootstrap"
 sandbox ANDON_ENTRY=1 bash "$tmp/outside/bootstrap" --dry-run up >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && grep -q '^+ docker compose --project-name andon-x .* up -d$' "$tmp/out" \
   && pass "セルの repo の外に置いた本体は、作業フォルダのセルの andon.toml を読む" || fail "外の本体: rc=$r $(cat "$tmp/out" "$tmp/err")"
-# 受け入れ条件 5: image が無ければ 1 回焼いてから取り出す。本体の無い image は 1 回だけ焼き直し、それでも無ければ案内して止まる
+# 受け入れ条件 5（ADR-0048 決めたこと 5）: image が無ければ 1 回焼いてから取り出す。本体の無い image は 1 回だけ焼き直し、それでも無ければ案内して止まる
 xsandbox bash bin/bootstrap status >"$tmp/out" 2>"$tmp/err"; r=$?
 b=$(at "$(argv build -t andon-x:local "$PWD")") c=$(at "$(argv create andon-x:local)")
 [ "$r" = 0 ] && [ "$(grep -c '^\[build\]' "$log")" = 1 ] && [ -n "$b" ] && [ -n "$c" ] && [ "$b" -lt "$c" ] && cmp -s .andon/bootstrap "$body" && grep -q 'image が無い' "$tmp/err" \
@@ -820,7 +820,7 @@ rm -f .andon
 timeout 10 env -i PATH="$tmp/path" HOME="$home" ANDON_ENTRY_BODY=bin/bootstrap bash bin/bootstrap up >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 1 ] && grep -q '薄い入口で、本体でない' "$tmp/err" && [ "$(grep -c '名指しの .* で動く' "$tmp/err")" = 0 ] \
   && pass "名指しの本体に薄い入口を渡すと、本体でないと言って 1 回で止まる" || fail "薄い入口の名指し: rc=$r $(sed -n 1,3p "$tmp/err")"
-# 受け入れ条件 6: 名指しの本体は、本体のための docker の create・cp・build を打たずに走り、名指しで動くことを 1 行出す。
+# 受け入れ条件 6（ADR-0048 決めたこと 6）: 名指しの本体は、本体のための docker の create・cp・build を打たずに走り、名指しで動くことを 1 行出す。
 # image が無くても焼かない（本体の status が compose.yaml を取り出す create・cp は打つ）。無いファイルは止まる
 xsandbox ANDON_ENTRY_BODY="$body" bash bin/bootstrap status >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && ! grep -qF "$take_body" "$log" && ! grep -q '^\[build\]' "$log" \
@@ -926,7 +926,7 @@ u=$(at "$(argv compose --project-name andon-x --project-directory "$PWD" -f .and
   && pass "受け入れ条件 8: host-install が止まる偽のマシンでも rebuild は 0 で終わり、止まった理由が 1 行出る" \
   || fail "受け入れ条件 8（止まるマシン）: rc=$r $(cat "$tmp/out" "$tmp/err" "$log")"
 rm -rf .andon
-# 受け入れ条件 7: image が無い・docker に繋がらないときの --help は、焼かずに短い案内を出して 0 で終わる
+# 受け入れ条件 7（ADR-0048 決めたこと 7）: image が無い・docker に繋がらないときの --help は、焼かずに短い案内を出して 0 で終わる
 rm -rf .andon
 xsandbox bash bin/bootstrap --help >"$tmp/out" 2>"$tmp/err"; r=$?
 [ "$r" = 0 ] && grep -q '本体を読めない: andon-x:local が無い' "$tmp/out" && ! grep -qE '^\[(build|create|cp)\]' "$log" && [ ! -e .andon/bootstrap ] \

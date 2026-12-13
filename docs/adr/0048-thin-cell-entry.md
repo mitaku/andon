@@ -6,23 +6,23 @@
 
 ## 決定の索引
 
-| # | 何を決めたか | 今の正 | 今 |
-|---|---|---|---|
-| 1 | 範囲は、`bin/bootstrap` の追従と、前に作ったセルの移し方までにする | この ADR | 生きている。「`host-install` が今あるファイルを上書きしない決まりは変えない」とした所は、ADR-0074 決めたこと 2 が改めた |
-| 2 | 入口を、セルの repo の薄い入口と、image の中の本体の 2 つに分ける | `init/bin/bootstrap`・`package/host/bootstrap` | 生きている |
-| 3 | 薄い入口の仕事を 6 つに限り、本体との約束を作業フォルダと引数と変数 1 つにする | `init/bin/bootstrap`・`package/host/bootstrap` | 生きている |
-| 4 | 本体は打つたびに image から取り出し、前に取り出したものを走らせない | `init/bin/bootstrap` | 生きている |
-| 5 | image が無いか、image に本体が無いときは、入口が 1 回焼いてから見直す | `init/bin/bootstrap` | 生きている |
-| 6 | image を見ずに、名指しした本体で動かす口を 1 つ持つ | `init/bin/bootstrap`・`docs/operate.md` | 生きている |
-| 7 | `--dry-run` は docker を打たず、help は image を焼かない | `init/bin/bootstrap` | 生きている |
-| 8 | `rebuild` は、image を焼いたあと入口から入り直して、新しい本体で作り直す | `package/host/bootstrap` | 生きている |
-| 9 | 本体は `package/host/bootstrap` に置き、gate のレベルは C になる | `package/host/bootstrap`・`package/gate.json` | 生きている |
-| 10 | 前に作ったセルは、上げたときに古い入口が止まって案内を出し、オーナーが 1 行を 1 回打つ | `package/compose.yaml`・`docs/operate.md` | 生きている |
-| 11 | 雛形の 1 ファイルを出す口 `andon init --print` を足す | `internal/plantinit/plantinit.go` | 生きている |
-| 12 | 薄い入口は変えないことを原則にし、変えるときは番号を上げて本体が断る | `init/bin/bootstrap`・`package/host/bootstrap`・`tests/andon-init.sh` | 生きている |
-| 13 | Stream Deck の plugin の置き先は本体へ移し、ADR-0045 の「雛形で置き換える」手をこの ADR の手に替える | `package/host/bootstrap`・`docs/operate.md` | 生きている |
-| 14 | 本体は、焼き直さずに当てる口では変わらないものに入れる | `docs/operate.md` | 生きている |
-| 15 | 案内の 1 行は行の最後に出し、`exec` は止まらないことを受け入れ条件 10 に写す | `package/compose.yaml`・`tests/image.sh` | 生きている |
+| # | 何を決めたか | 今の正 | 守るもの | 今 |
+|---|---|---|---|---|
+| 1 | 範囲は、`bin/bootstrap` の追従と、前に作ったセルの移し方までにする | この ADR | 記録 | 生きている。「`host-install` が今あるファイルを上書きしない決まりは変えない」とした所は、ADR-0074 決めたこと 2 が改めた |
+| 2 | 入口を、セルの repo の薄い入口と、image の中の本体の 2 つに分ける | `init/bin/bootstrap`・`package/host/bootstrap` | 検査 | 生きている |
+| 3 | 薄い入口の仕事を 6 つに限り、本体との約束を作業フォルダと引数と変数 1 つにする | `init/bin/bootstrap`・`package/host/bootstrap` | 検査 | 生きている |
+| 4 | 本体は打つたびに image から取り出し、前に取り出したものを走らせない | `init/bin/bootstrap` | 検査 | 生きている |
+| 5 | image が無いか、image に本体が無いときは、入口が 1 回焼いてから見直す | `init/bin/bootstrap` | 検査 | 生きている |
+| 6 | image を見ずに、名指しした本体で動かす口を 1 つ持つ | `init/bin/bootstrap`・`docs/operate.md` | 検査 | 生きている |
+| 7 | `--dry-run` は docker を打たず、help は image を焼かない | `init/bin/bootstrap` | 検査 | 生きている |
+| 8 | `rebuild` は、image を焼いたあと入口から入り直して、新しい本体で作り直す | `package/host/bootstrap` | 検査 | 生きている |
+| 9 | 本体は `package/host/bootstrap` に置き、gate のレベルは C になる | `package/host/bootstrap`・`package/gate.json` | まだ無い | 生きている |
+| 10 | 前に作ったセルは、上げたときに古い入口が止まって案内を出し、オーナーが 1 行を 1 回打つ | `package/compose.yaml`・`docs/operate.md` | 検査 | 生きている |
+| 11 | 雛形の 1 ファイルを出す口 `andon init --print` を足す | `internal/plantinit/plantinit.go` | 検査 | 生きている。口の名前は、ADR-0053 決めたこと 8 が `andon cell init --print` に改めた |
+| 12 | 薄い入口は変えないことを原則にし、変えるときは番号を上げて本体が断る | `init/bin/bootstrap`・`package/host/bootstrap`・`tests/andon-init.sh` | 検査 | 生きている |
+| 13 | Stream Deck の plugin の置き先は本体へ移し、ADR-0045 の「雛形で置き換える」手をこの ADR の手に替える | `package/host/bootstrap`・`docs/operate.md` | 検査 | 生きている |
+| 14 | 本体は、焼き直さずに当てる口では変わらないものに入れる | `docs/operate.md` | まだ無い | 生きている |
+| 15 | 案内の 1 行は行の最後に出し、`exec` は止まらないことを受け入れ条件 10 に写す | `package/compose.yaml`・`tests/image.sh` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
