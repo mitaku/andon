@@ -203,7 +203,7 @@ func TestProjectOmitted(t *testing.T) {
 // 葉が知らない --project を渡して usage で落ちる。外すと、葉が読む --project を振り分けが消す。
 func TestProjectColumns(t *testing.T) {
 	want := map[string][]string{
-		"hook":  {"dispatcher drain", "dispatcher rewake", "dispatcher wait", "issue stop-check"},
+		"hook":  {"dispatcher drain", "dispatcher rewake", "dispatcher wait", "issue edit-check", "issue stop-check"},
 		"every": {"dispatcher run"},
 		"ownFlag": {"delegation grant", "delegation narrow", "delegation revoke", "delegation show", "dispatcher drain",
 			"dispatcher rewake", "dispatcher run", "dispatcher wait", "issue board", "issue history", "signal collect", "signal mark-delivered",

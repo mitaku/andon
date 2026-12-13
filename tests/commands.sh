@@ -164,7 +164,7 @@ while IFS= read -r l; do
   err=$(cd "$two" && ANDON_WORKSPACE=$two "$andon" $l </dev/null 2>&1 >/dev/null); rc=$?
   # shellcheck disable=SC2086
   err2=$(cd "$two" && ANDON_WORKSPACE=$two "$andon" $l --project nosuch </dev/null 2>&1 >/dev/null); rc2=$?
-  if [ "$l" = "issue stop-check" ]; then # Stop フックが打つ葉は 2 を返さない（2 はフックの合図）
+  if [ "$l" = "issue stop-check" ] || [ "$l" = "issue edit-check" ]; then # フックが打つ葉は 2 を返さない（2 はフックの合図）
     [ "$rc" = 0 ] && [ "$rc2" = 0 ] || bad+="$l: フックなのに $rc・$rc2"$'\n'
     continue
   fi
