@@ -31,7 +31,7 @@ func leftovers(t *testing.T, home string) []string {
 	return m
 }
 
-// 受け入れ条件 12: 実ファイルなら写しの置き場に同じ中身を置く。--version が通らないものは置かない。symlink・無いときは何もしない。
+// ADR-0082 決めたこと 15・受け入れ条件 12: 実ファイルなら写しの置き場に同じ中身を置く。--version が通らないものは置かない。symlink・無いときは何もしない。
 func TestKeepHerdrCore(t *testing.T) {
 	home := t.TempDir()
 	src, dst := HerdrCoreBin(home), HerdrCoreCopy(home)

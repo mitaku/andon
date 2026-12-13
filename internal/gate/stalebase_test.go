@@ -13,6 +13,7 @@ import (
 // （tests/verify-andon.sh と .claude/skills/verify-andon/ の一覧）が入ったあと、それより前の base で CI を通した PR
 // （internal/dispatcher/otel.go を足す）がマージされ、既定ブランチの tests が落ちた。
 // その PR を gate が通さないこと（rebase して CI を回し直すまで fix）を見る。
+// 検証の skill の置き場（.claude/skills/verify-andon/**）は、地図を守る検査を軽くしたあとも検査の置き場に残す（ADR-0080 決めたこと 9）。
 
 // mainAfterBase は、PR の分かれ目より後に既定ブランチで変わったファイル（compare の応答。compareJq を通した形）。
 const mainAfterBase = `{"ahead_by": 2, "files": [

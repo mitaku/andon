@@ -723,7 +723,7 @@ func herdrCoreFake(t *testing.T, path, v string) {
 }
 
 // 受け入れ条件 13: 写しが種より新しいときだけ写しへ繋ぎ、同じ・古い・無い・--version が通らないときは種へ繋ぐ。
-// どの場合も写しを消さない（ADR-0082 決めたこと 16）。
+// どの場合も写しを消さない（ADR-0082 決めたこと 14・16）。
 func TestHerdrCoreLinkChoosesNewer(t *testing.T) {
 	for _, c := range []struct {
 		name, copyV string // copyV が "-" なら写しは無い、"" なら --version が通らない
@@ -784,7 +784,7 @@ func TestHerdrCoreLinkChoosesNewer(t *testing.T) {
 	}
 }
 
-// 受け入れ条件 12（boot の側）: 実ファイルなら触らずに写しの置き場に同じ中身を置く。--version が通らないものは置かない。
+// ADR-0082 決めたこと 15・受け入れ条件 12（boot の側）: 実ファイルなら触らずに写しの置き場に同じ中身を置く。--version が通らないものは置かない。
 // symlink のときは写さない。
 func TestHerdrCoreLinkKeepsAppCore(t *testing.T) {
 	f := newFixture(t)

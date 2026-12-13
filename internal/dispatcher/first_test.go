@@ -96,6 +96,7 @@ func (f *firstFixture) round() []string {
 	return nil
 }
 
+// 最初のメッセージの送り直し（ラベル first_message.sent）は、その場の再開を入れても変えない（ADR-0082 決めたこと 17）。
 func TestFirstMessageResent(t *testing.T) {
 	f := newFirst(t)
 	brief := filepath.Join(f.d, "projects", "sample-site", "kanban", "issues", "S-7", "brief.md")

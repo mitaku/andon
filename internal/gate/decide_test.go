@@ -87,7 +87,7 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-// ADR-0076 受け入れ条件 3: 既定の条件表は行数の線（size_human_lines）を持たず、1,100 行の PR は行数でレベル C にならず、
+// ADR-0076 決めたこと 11・受け入れ条件 3: 既定の条件表は行数の線（size_human_lines）を持たず、1,100 行の PR は行数でレベル C にならず、
 // size_review_lines でレベル B になる。gate.local.json に size_human_lines: 1000 を書くと、同じ PR は行数でレベル C になる。
 func TestSizeHumanLinesOnlyWhenWritten(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)

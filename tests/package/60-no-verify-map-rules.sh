@@ -1,5 +1,5 @@
 # tests/package/60-no-verify-map-rules.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp は入口が置く）。
-#  60. 製品の PR に検証の地図を触らせる決まりの語が、worker skill・REVIEW.md・手引き brief.md・AGENTS.md に無い（ADR-0080 決めたこと 10、受け入れ条件 7）。
+#  60. 製品の PR に検証の地図を触らせる決まりの語が、worker skill・REVIEW.md・手引き brief.md・AGENTS.md に無い（ADR-0080 決めたこと 10、受け入れ条件 7。製品の PR が地図に足さないことは ADR-0078 決めたこと 1・4・5）。
 #      語は Verify-features・見るファイル・照らす条件・検証の道。worker skill の「当てたあとの検証の道の疑い」「足した分岐の検証の道」の箇条と
 #      §7 の「検証の道:」の行、REVIEW.md の項目 10・11、brief.md の地図に細かい機能を足させる2行、AGENTS.md の mod の手順を足させる行を外した。
 #      語の間の空白（全角も）と、Verify と features の間の別の記号では逃げられない。REVIEW.md は地図に触れる観点を持たないので、

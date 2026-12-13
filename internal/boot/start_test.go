@@ -346,7 +346,7 @@ esac
 	}
 }
 
-// ADR-0082 受け入れ条件 3: boot は、dispatcher の端末の前に再開の途中のもの（引数つきのシェル・再開の helper）が出ていれば、
+// ADR-0082 決めたこと 5・受け入れ条件 3: boot は、dispatcher の端末の前に再開の途中のもの（引数つきのシェル・再開の helper）が出ていれば、
 // 始まって 30 秒（ここでは縮めた長さ）を過ぎるまで読み直す。その間に andon dispatcher run に替われば何もせず、
 // 替わらなければ片付けて起動し直す。始まった時刻は、前に出ているプロセス（ここでは本物の子）の /proc から読む。
 func TestStartDispatcherWaitsForResume(t *testing.T) {

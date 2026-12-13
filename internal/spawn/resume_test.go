@@ -11,7 +11,7 @@ import (
 )
 
 // herdr-core 0.1.23 の crates/herdr-core/src/resume/protocol.rs の検査が載せている合図（署名の鍵 dummy-token-replace-me）。
-// 同じ入力から同じ本体と署名を組めれば、herdr-core の決まりと合う（ADR-0082 受け入れ条件 1）。
+// 同じ入力から同じ本体と署名を組めれば、herdr-core の決まりと合う（ADR-0082 決めたこと 3・受け入れ条件 1）。
 const (
 	vectorKey  = "dummy-token-replace-me"
 	vectorTime = 1795543200
