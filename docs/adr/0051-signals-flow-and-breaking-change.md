@@ -11,7 +11,7 @@
 | 1 | 範囲は、受け口を流すことと、失敗を壊した変更に結ぶことの 2 つにする | この ADR | 記録 | 生きている |
 | 2 | 工場の中の出来事は、信号の記録に乗せず、この文書では新しく足さない | この ADR | 記録 | 生きている |
 | 3 | Andon を開発するセルは、main の CI の失敗を `now`、issue を `later` で読む | この ADR | 記録 | 生きている（Andon を開発するセルの `project.json` に書いた） |
-| 4 | `andon create` の下書きに、main の CI の失敗を `now` で読む 1 行を入れる | `internal/create/create.go` | 検査 | 生きている |
+| 4 | `andon create` の下書きに、main の CI の失敗を `now` で読む 1 行を入れる | `internal/create/create.go` | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 が `andon project create` に改めた |
 | 5 | `github-ci` の `release` は、失敗が始まった run の commit にする | `internal/signal/signal.go` | 検査 | 生きている |
 | 6 | 出来事が続いている間、信号の記録の `release` を書き換えない | `internal/signal/signal.go` | 検査 | 生きている |
 | 7 | 通知 `signal` の `detail` に `release` を足す | `internal/dispatcher/signals.go` | 検査 | 生きている |

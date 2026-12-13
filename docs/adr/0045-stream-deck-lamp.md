@@ -19,7 +19,7 @@
 | 9 | mod `inbox` に、待っているものを順に開く command `inbox.call` を足す | `package/host/inbox/main.js`・`package/host/inbox/README.md` | 検査 | 生きている |
 | 10 | plugin は npm の依存を持たず、Stream Deck の WebSocket の約束を直接話す | `package/host/streamdeck/andon.lamp.sdPlugin/lamp.js`・`package/host/streamdeck/andon.lamp.sdPlugin/manifest.json` | 検査 | 生きている |
 | 11 | plugin の名前は `andon.lamp` にし、`package/host/streamdeck/` に置く | `package/host/streamdeck/andon.lamp.sdPlugin/manifest.json`・`package/host/streamdeck/andon.lamp.sdPlugin/README.md` | 検査 | 生きている |
-| 12 | `host-install` は、置き場を指定されたときだけ plugin を置く | `package/host/bootstrap`・`docs/operate.md` | 検査 | 生きている。「今あるフォルダは上書きしない」は ADR-0074 決めたこと 2 が、置き場の指定の仕方は同じ ADR の決めたこと 7 が改めた |
+| 12 | `host-install` は、置き場を指定されたときだけ plugin を置く | `package/host/bootstrap`・`docs/operate.md` | 検査 | 生きている。「今あるフォルダは上書きしない」は ADR-0074 決めたこと 2 が、置き場の指定の仕方は同じ ADR の決めたこと 7 が改めた。前に作ったセルで雛形で置き換える手は、ADR-0048 決めたこと 13 が本体の手に替えた |
 | 13 | 設定の画面は作らず、App の置き場と実行ファイルは環境変数で替える | `package/host/streamdeck/andon.lamp.sdPlugin/app.js`・`package/host/streamdeck/andon.lamp.sdPlugin/README.md` | 検査 | 生きている |
 | 14 | `inbox.lamp` の形は Andon の約束に足さず、mod と plugin をつないだ検査で守る | `package/host/inbox/README.md`・`tests/host/screen.mjs` | 検査 | 生きている |
 | 15 | herdr-core の API から、動いている役の端末の数を出す 2 つ目のキーを足す | `package/host/streamdeck/andon.lamp.sdPlugin/working.js`・`package/host/streamdeck/andon.lamp.sdPlugin/lamp.js`・`package/host/streamdeck/andon.lamp.sdPlugin/manifest.json` | 検査 | 生きている |

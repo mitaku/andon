@@ -12,7 +12,7 @@
 | 2 | 主な読み手は日本語の開発者で、README の役目は数分で判断できるところまでにする | `README.ja.md`・`README.md` | 文 | 生きている |
 | 3 | `README.md` を英語にし、日本語は `README.ja.md` に置く | `README.md`・`README.ja.md` | 検査 | 生きている |
 | 4 | 個人が学習と実験で作っている不安定なものだという注記を冒頭に置く | `README.ja.md`・`README.md` | 検査 | 生きている |
-| 5 | README の節の順と、節ごとに言うことを決める | `README.ja.md`・`README.md` | 文 | 生きている |
+| 5 | README の節の順と、節ごとに言うことを決める | `README.ja.md`・`README.md` | 文 | 生きている。節 6 の要るものの文は、ADR-0070 決めたこと 20 が改めた |
 | 6 | 冒頭の文と注記の文言を決める | `README.md`・`README.ja.md` | 文 | 生きている |
 | 7 | 課題 1 本の流れと行燈の図を Mermaid で 1 枚、それぞれの README に置く | `README.md`・`README.ja.md` | 検査 | 生きている |
 | 8 | Andon 自身の開発の流れの数は、README に載せない | この ADR | 記録 | 生きている |

@@ -17,9 +17,9 @@
 | 7 | 判断は、印が `owner` の答えを、答えた時刻で数える | `docs/contract.md` | 検査 | 生きている |
 | 8 | 答えを、決めた者ごとに数えて出し、印の無い答えは介在回数に入れない | `schema/measure.schema.json`・`docs/contract.md` | 検査 | 生きている |
 | 9 | 問いを持たないオーナーの課題は、片付いたら 1 回と数える | `docs/contract.md` | 検査 | 生きている |
-| 10 | PR の上のコメントと commit は、今は数えない | この ADR | 記録 | 生きている |
+| 10 | PR の上のコメントと commit は、今は数えない | この ADR | 検査 | 生きている |
 | 11 | 合計は期間に起きた操作の数にし、PR の行にはその PR の課題に付いた操作を出す | `schema/measure.schema.json`・`docs/contract.md` | 検査 | 生きている |
-| 12 | 出力に内訳を足し、`andon measure` の出力のバージョンを 2 に上げる | `schema/measure.schema.json` | 検査 | 生きている |
+| 12 | 出力に内訳を足し、`andon measure` の出力のバージョンを 2 に上げる | `schema/measure.schema.json` | 検査 | 生きている。command の名前は、ADR-0053 決めたこと 8 が `andon metrics show` に改めた |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

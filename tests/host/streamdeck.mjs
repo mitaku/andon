@@ -70,6 +70,7 @@ await check('2 色: 消灯・琥珀・赤で 1 通ずつ。同じ値の読み直
   });
 });
 
+// ADR-0045 決めたこと 7
 await check('3 内訳: 合計と、急ぐ順に 0 でない 2 行まで。消灯は数なし（3 つの場合）', async () => {
   for (const [fields, want] of [
     [{ light: 'red', failed: 1, blocked: 1, decision: 1, merge: 2 }, ['5', '1 failed', '1 blocked']],
