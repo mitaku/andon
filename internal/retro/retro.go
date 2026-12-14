@@ -1166,7 +1166,7 @@ func run(cmd string, args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	case "patterns":
 		err = runPatterns(root, id, days, src, stdin, stdout)
 	case "apply":
-		err = runApply(root, id, dry, stdout)
+		err = runApply(root, id, dry, stdout, stderr)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "andon retro: %v\n", err)

@@ -257,13 +257,9 @@ func lines(s string) []string {
 }
 
 func repoDirOf(repo string) (string, error) {
-	root := os.Getenv("GHQ_ROOT")
-	if root == "" {
-		out, err := exec.Command("ghq", "root").Output()
-		if err != nil {
-			return "", fail("GHQ_ROOT が無い")
-		}
-		root = strings.TrimSpace(string(out))
+	dir, err := ledger.RepoDir(repo)
+	if err != nil {
+		return "", fail("%v", err)
 	}
-	return filepath.Join(root, repo), nil
+	return dir, nil
 }
