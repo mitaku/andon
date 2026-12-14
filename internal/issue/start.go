@@ -751,13 +751,11 @@ func (c *ctx) waitDesign(p *startPlan) error {
 		}
 		done := t.Str("status") == "done"
 		pr := ""
-		r, rerr := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json"))
-		if rerr == nil {
+		if r, err := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json")); err == nil {
 			pr = r.PR
-		} else if errors.Is(rerr, fs.ErrNotExist) {
-			rerr = nil
-		} else if !done {
-			return fail("%s の起動の前に、Chief Engineer の課題 %s の report.json が読めない（文書の PR を指すか確かめられない）: %v", c.id, ce, rerr)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			// 片付いた課題でも、読めなければ依頼書が文書の PR を指すか分からない。空と取り違えずに断る
+			return fail("%s の起動の前に、Chief Engineer の課題 %s の report.json が読めない（文書の PR を指すか確かめられない）: %v", c.id, ce, err)
 		}
 		why := ""
 		switch {
@@ -776,9 +774,6 @@ func (c *ctx) waitDesign(p *startPlan) error {
 		}
 		if done {
 			// done は文書の PR が main に入った印にならない（マージせずに andon issue finish で片付けられる）。PR があればマージを確かめる
-			if rerr != nil {
-				return fail("%s の起動の前に、片付いた Chief Engineer の課題 %s の report.json が読めない（文書の PR がマージされたか確かめられない）: %v", c.id, ce, rerr)
-			}
 			if pr == "" {
 				continue // 文書を書かずに返した Chief Engineer の課題。待つ文書が無い
 			}
@@ -805,19 +800,16 @@ func (c *ctx) waitDesign(p *startPlan) error {
 }
 
 // designMerged は片付いた Chief Engineer の課題 ce の文書の PR pr がマージされたか。dispatcher が書く結果の記録
-// （library/outcome.json の result。contract.md §19）を先に読み、無ければ GitHub で PR の状態を読む。
+// （library/outcome.json の result。contract.md §19）が merged なら読み終える。記録は片付けたときに1回だけ書くので、
+// merged でない・無い・読めないときは、そのあとマージされたかもしれない。GitHub で PR の今の状態を読む。
 func (c *ctx) designMerged(ce, pr string) (bool, error) {
-	b, err := os.ReadFile(filepath.Join(c.l.Library(ce), "outcome.json"))
-	if err == nil {
+	if b, err := os.ReadFile(filepath.Join(c.l.Library(ce), "outcome.json")); err == nil {
 		var o struct {
 			Result string `json:"result"`
 		}
-		if json.Unmarshal(b, &o) != nil || o.Result == "" {
-			return false, fmt.Errorf("outcome.json が読めない")
+		if json.Unmarshal(b, &o) == nil && o.Result == "merged" {
+			return true, nil
 		}
-		return o.Result == "merged", nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false, err
 	}
 	out, err := gh("pr", "view", pr, "--json", "state", "-q", ".state")
 	if err != nil {

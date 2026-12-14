@@ -1181,12 +1181,24 @@ echo CLOSED > "$tmp/prstate"
 expect_fail "はマージされていない" "$andon" issue start "$dg" --dry-run
 echo MERGED > "$tmp/prstate"
 design_ok "$dn" '文書の PR がマージされたのに断った'
+# 結果の記録は片付けたときに1回だけ書くので、merged でない記録（open・none・closed・壊れた記録）のあとは GitHub の今の状態で決める
+for o in '{"result": "open"}' '{"result": "none"}' '{"result": "closed"}' '{'; do
+    printf '%s\n' "$o" > "kanban/issues/$ce2/library/outcome.json"
+    echo OPEN > "$tmp/prstate"
+    expect_fail "$ce2 は片付いたが、文書の PR $cepr はマージされていない" "$andon" issue start "$dp" --dry-run
+    echo MERGED > "$tmp/prstate"
+    design_ok "$dp" "結果の記録が $o のまま GitHub でマージされたのに断った"
+done
+rm "kanban/issues/$ce2/library/outcome.json"
+# 片付いた Chief Engineer の課題でも、report.json が読めなければ、依頼書が番号か links だけで文書の PR を指すかを確かめられないので断る
+cp "kanban/issues/$ce2/library/report.json" "$tmp/ce-report"; echo '{' > "kanban/issues/$ce2/library/report.json"
+expect_fail "Chief Engineer の課題 $ce2 の report.json が読めない" "$andon" issue start "$dn" --dry-run
+expect_fail "Chief Engineer の課題 $ce2 の report.json が読めない" "$andon" issue start "$dq" --dry-run
+cp "$tmp/ce-report" "kanban/issues/$ce2/library/report.json"
 gh_restore
 expect_fail "$ce2 の文書の PR $cepr がマージされたか確かめられない" "$andon" issue start "$dn" --dry-run
 echo '{' > "kanban/issues/$ce2/library/outcome.json"
 expect_fail "$ce2 の文書の PR $cepr がマージされたか確かめられない" "$andon" issue start "$dn" --dry-run
-echo '{"result": "closed"}' > "kanban/issues/$ce2/library/outcome.json"
-expect_fail "$ce2 は片付いたが、文書の PR $cepr はマージされていない" "$andon" issue start "$dp" --dry-run
 design_ok "$dq" '文書を指さない課題を、片付いた Chief Engineer の課題で断った'
 echo '{"result": "merged"}' > "kanban/issues/$ce2/library/outcome.json"
 for d in "$dn" "$du" "$dp" "$db"; do
