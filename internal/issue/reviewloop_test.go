@@ -749,7 +749,7 @@ func TestDispatcherResendsReviewerFirst(t *testing.T) {
 			if strings.Count(sent, addr+"\t[dispatcher] 課題 `demo/"+rev+"`。") != 1 {
 				t.Fatalf("同じ端末へレビュアーの最初のメッセージを送り直していない: %q", sent)
 			}
-			if !regexp.MustCompile("(?m)^先に `.*/skills/worker/SKILL.md` を読む。").MatchString(sent) {
+			if !regexp.MustCompile("(?m)^先に `.*/skills/reviewer/SKILL.md` を読む。").MatchString(sent) {
 				t.Fatalf("送り直した文がレビュアーの最初のメッセージでない: %q", sent)
 			}
 			if !contains(f.lines(filepath.Join(f.hc, "labels")), addr+" first_message.sent=") {

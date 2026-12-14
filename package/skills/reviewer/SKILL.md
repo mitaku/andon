@@ -10,7 +10,7 @@ description: dispatcher が起動したレビュアー（プロファイル `cod
 
 ## 1. 最初に読む
 
-最初のメッセージは「課題 `<slug>/<id>`。依頼書は `<brief.md の絶対パス>`」。Codex と agy のプロファイルでは3行目に「先に `<この SKILL.md のパス>` を読む。」が付く。Claude Code のプロファイルでは、この skill はもう system prompt に入っている。
+最初のメッセージは「課題 `<slug>/<id>`。依頼書は `<brief.md の絶対パス>`」。どのプロファイルでも3行目に「先に `<この SKILL.md のパス>` を読む。」が付く。Claude Code のプロファイルでは、この skill はもう system prompt に入っているので読み直さなくてよい。
 依頼書（見る差分の範囲・観点・`findings.json` の置き場・終わったらの宛先）を読み、`kanban show <自分の id>` で `issue.yaml` の `parent` と `worktree` を見る。cwd はレビュアーの課題の置き場（`issues/<自分の id>/`）で、PR の head は `worktree` の detached worktree にある。
 
 ## 2. 読む

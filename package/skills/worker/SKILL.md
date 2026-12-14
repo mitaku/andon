@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Chief of Staff が `andon issue start` で起動した担当が最初に読む。依頼書（Settings 欄を含む）の読み方・`kanban start`・自分の worktree の中だけで働く・検査と commit と PR・レビューを自分の工程として commit に紐づける・報告・レビュー依頼・問いを `andon issue report`／`review-request`／`submit`／`ask` で kanban に返す（Chief of Staff へは dispatcher が届ける）・オーナーを待つときの決まりを持つ。最初のメッセージが「課題 `<slug>/<id>`。依頼書は …」のときに使う
+description: Chief of Staff が `andon issue start` で起動した担当が最初に読む。依頼書（Settings 欄を含む）の読み方・`kanban start`・自分の worktree の中だけで働く・検査と commit と PR・レビューを自分の工程として commit に紐づける・報告・レビュー依頼・問いを `andon issue report`／`review-request`／`submit`／`ask` で kanban に返す（Chief of Staff へは dispatcher が届ける）・オーナーを待つときの決まりを持つ。最初のメッセージが「課題 `<slug>/<id>`。依頼書は …」のときに使う。依頼書が「<id> のレビュー」のレビュアーは使わない（skill reviewer を使う）
 ---
 
 # worker
@@ -256,7 +256,7 @@ EOF
    頼んだら §3 の 4 の checks を待つ。通ればレビューの結果を待つ（turn を終えてよい）。
    落ちたら、レビューの結果を待たずに直して commit・push してよい。ただし頼み直すのは、前のレビューの結果が届いてから。
    その課題のレビュアーが動いている間は、command が別の commit の頼み直しも断る（レビュアーは1人ずつ）。
-2. レビュアーの `hc send` で報告の場所が届く。`kanban show <レビューの課題の id>` の report（人が読む Markdown）と、`issues/<レビューの課題の id>/library/findings.json`（gate が読む指摘。§6）を読む。
+2. レビュアーの `hc send` で報告の場所が届く。`kanban show <レビューの課題の id>` の report（人が読む Markdown）と、`issues/<レビューの課題の id>/library/findings.json`（gate が読む指摘。skill reviewer の §3）を読む。
    照合の結果は `andon issue show <id>` の `review`。`stale` は古い commit（CI が落ちて直す前など）を見たレビュー。衝突の無い rebase で head だけが変わり、PR の差分が前のレビューと同じ（足した行と消した行が、空白も含めて同じ。変えていない前後の行と行番号は比べない）なら、照合はそのレビューを今の head に引き継ぐ（`current`。`commit` は見た commit のまま）。レビュアーの課題が kanban に残るので、回は1つ進む。今の `HEAD` で 1 から頼み直す（上限を超えたら 5）。
 3. 指摘を振り分ける（自分でする。件数と重さは `findings.json` のもの。報告の中身と食い違えば、レビュアーへ直してもらうよう報告に書く）:
    - `Must fix` 以上 → 直す。間違いだと判断した指摘は直さず、理由を報告に書く（gate はオーナーへ回す）。

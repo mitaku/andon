@@ -293,8 +293,9 @@ func TestAgyReviewTemplateLines(t *testing.T) {
 // reviewer skill の SKILL.md を読ませる行を持つか（ADR-0078 決めたこと 17）。Claude Code の template は command と resume の両方で
 // system prompt に足し、Codex と agy の template は本文で最初に読ませる。
 func readsReviewerSkill(name, text string) error {
-	if strings.Contains(text, "skills/worker/SKILL.md") {
-		return fmt.Errorf("%s が worker skill の SKILL.md を読ませる", name)
+	// パスの書き方（../ を挟む）や名前（skill worker）を変えても worker skill を読ませないよう、語 worker を持たないことで見る
+	if strings.Contains(strings.ToLower(text), "worker") {
+		return fmt.Errorf("%s が worker skill を名指す", name)
 	}
 	head, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
 	if !ok {
@@ -338,12 +339,16 @@ func TestReviewerTemplatesReadReviewerSkill(t *testing.T) {
 			strings.ReplaceAll(text, "skills/reviewer/SKILL.md", "skills/worker/SKILL.md"),
 			strings.ReplaceAll(strings.ReplaceAll(text, " "+reviewerSkill, ""), "`/opt/andon/skills/reviewer/SKILL.md` を最初に読み、", ""),
 			text + "`/opt/andon/skills/worker/SKILL.md` も読む。\n",
+			text + "skill worker の §4 にも従う。\n",
+			text + "次に Worker の決まりも読む。\n",
 		}
 		if strings.Contains(text, " claude ") {
 			// resume の行だけ戻した写し
 			head, _, _ := strings.Cut(text, "\nresume: ")
 			rest := strings.TrimPrefix(text, head)
 			broken = append(broken, head+strings.Replace(rest, " "+reviewerSkill, "", 1))
+			// 前の形のパスを ../ で書いて足した写し
+			broken = append(broken, strings.Replace(text, " "+reviewerSkill, " "+reviewerSkill+" --append-system-prompt-file /opt/andon/skills/reviewer/../worker/SKILL.md", 1))
 		}
 		for i, c := range broken {
 			if c == text {
