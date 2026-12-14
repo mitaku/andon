@@ -9,7 +9,7 @@
 
 | # | 何を決めたか | 今の正 | 守るもの | 今 |
 |---|---|---|---|---|
-| 1 | その場の再開を使うのは Chief of Staff と dispatcher の 2 つで、担当と Chief Engineer とレビュアーは今の起動し直しのままにする | この ADR | 検査 | 生きている |
+| 1 | その場の再開を使うのは Chief of Staff と dispatcher の 2 つで、担当と Chief Engineer とレビュアーは今の起動し直しのままにする | この ADR | 記録 | 生きている |
 | 2 | 今ある受け皿は消さずに残し、herdr-core が 0.1.23 より古いセルは今までどおりに動く | この ADR | 検査 | 生きている |
 | 3 | 再開の合図は Andon が出し、合図を組んで端末へ書く部品を 1 か所に置く | `internal/spawn/resume.go` | 検査 | 生きている |
 | 4 | dispatcher は、起動のときに自分で再開の合図を出す | `internal/dispatcher/terminal.go` | 検査 | 生きている |
@@ -17,7 +17,7 @@
 | 6 | Chief of Staff の template の起動行が、頭で再開の合図を出す | `package/templates/chief-of-staff.md` | 検査 | 生きている |
 | 7 | Chief of Staff の再開の command は `andon terminal resume` で、今の template の行を読んで起動する | `internal/terminal/terminal.go` | 検査 | 生きている |
 | 8 | その場で戻った Chief of Staff は、前の会話の続きから始める | `internal/terminal/terminal.go` | 検査 | 生きている |
-| 9 | その場で戻った Chief of Staff は、オーナーを待たずに、起動したときの手順を始める | `package/skills/chief-of-staff/playbooks/wake.md` | 検査 | 生きている |
+| 9 | その場で戻った Chief of Staff は、オーナーを待たずに、起動したときの手順を始める | `package/skills/chief-of-staff/playbooks/wake.md` | 文 | 生きている |
 | 10 | 再開の文は、起動の引数で渡す。dispatcher は Chief of Staff の入力欄に打たない | `internal/terminal/terminal.go` | 検査 | 生きている |
 | 11 | Chief of Staff のセッションの id は、SessionStart のフックが端末のラベルに書き直す | `package/hooks/session-start` | 検査 | 生きている |
 | 12 | `andon open` は Chief of Staff を `--keep` で起動し、その場で戻った端末を動いていると読む | `internal/spawn/term.go` | 検査 | 生きている |

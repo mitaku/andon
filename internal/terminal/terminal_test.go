@@ -198,6 +198,7 @@ func TestArm(t *testing.T) {
 }
 
 // 受け入れ条件 6: セッションの記録があれば chief-of-staff-resume の行で、続きから起動する。
+// 守る決定: ADR-0082 決めたこと 7・8・10（今の template の行で、前の会話の続きから、再開の文を起動の引数で渡す）。
 func TestResumeContinues(t *testing.T) {
 	const id = "11111111-2222-4333-8444-555555555555"
 	f := newFake(t, `{"role":"chief-of-staff","session":"`+id+`"}`)
