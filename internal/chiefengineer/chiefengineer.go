@@ -44,7 +44,7 @@ const Usage = "usage: andon design start [--repo <host/owner/repo>] [--brief -] 
 	"Chief Engineer は1プロジェクトに複数いてよい。ほかの Chief Engineer の端末には触らない（止まったものは andon issue resume）。\n"
 
 // Profile は Chief Engineer のプロファイル（hc の template の名前）。
-const Profile = "chief-engineer"
+const Profile = ledger.ChiefEngineerProfile
 
 const (
 	exitFail  = 1

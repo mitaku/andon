@@ -217,9 +217,9 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 	if brief != "" && !settingsKept(t.Str("profile")) && t.Str("repo") != "" {
 		// 決定の記録の置き場を持つ repo の担当の課題は、記録を足すことが範囲の中だと依頼書に書く。守ることや依頼書が指した書く形に
 		// 従った担当が記録を足さず、1回目のレビューで決定の記録が無いと返るか、反論の段で範囲の外と読んで捨てた
-		switch with, err := ledger.DecisionsBrief(text, t.Str("repo")); {
+		switch with, err := ledger.DecisionsBrief(text, t.Str("repo"), t.Str("profile")); {
 		case err != nil:
-			fmt.Fprintln(stderr, ledger.DecisionsUnread("andon issue create", t.Str("repo"), err))
+			fmt.Fprintln(stderr, ledger.DecisionsUnread("andon issue create", t.Str("repo"), "足した課題の brief.md の末尾", err))
 		default:
 			if with != text {
 				// kanban add は --brief <ファイル> ならそのファイルを読むので、行を足した依頼書を stdin で渡す（元のファイルは変えない）

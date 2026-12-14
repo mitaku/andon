@@ -208,16 +208,13 @@ func withFacts(brief string, lines []string) string {
 
 // withDecisions は、直す課題の依頼書に、andon issue create と同じに、repo が決定の記録の置き場を持てば「決定の記録:」の行
 // （ledger.DecisionsLine）を足す。根拠の節はセルの中の記録なので、行は根拠の節の前（事実の行の下）に置く。置き場を読めなければ、
-// andon issue create と同じ理由の1行を stderr に出して足さずに続ける。
-func withDecisions(brief, repo string, stderr io.Writer) string {
-	with, err := ledger.DecisionsBrief(brief, repo)
-	if err != nil {
-		fmt.Fprintln(stderr, ledger.DecisionsUnread("andon retro", repo, err))
+// 依頼書をそのままと誤りを返す（呼び手は課題を足したあと、理由の1行を出して続ける）。
+func withDecisions(brief, repo string) (string, error) {
+	with, err := ledger.DecisionsBrief(brief, repo, "")
+	if err != nil || with == brief || !strings.Contains(brief, "\n"+evidenceHead) {
+		return with, err
 	}
-	if with == brief || !strings.Contains(brief, "\n"+evidenceHead) {
-		return with
-	}
-	return withFacts(brief, []string{ledger.DecisionsLine})
+	return withFacts(brief, []string{ledger.DecisionsLine}), nil
 }
 
 func loadApplied(l *ledger.Ledger, id string) (Applied, error) {
@@ -313,11 +310,16 @@ func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, fixMerge 
 				args = append(args, "--repo", pl.Repo)
 			}
 			brief := pl.Brief
+			var unread error
 			if pl.Who == "worker" {
-				brief = withDecisions(brief, pl.Repo, stderr)
+				brief, unread = withDecisions(brief, pl.Repo)
 			}
 			if newID, err = l.Run(brief+"\n"+ledger.SettingsCopy(keys, "", nil), append(args, "--brief", "-")...); err != nil {
 				return err
+			}
+			if unread != nil {
+				// 置き場を読めなければ、andon issue create と同じ理由の1行を、足した課題と写す先を添えて出し、足さずに続ける
+				fmt.Fprintln(stderr, ledger.DecisionsUnread("andon retro", pl.Repo, "足した課題 "+newID+" の brief.md の根拠の節の前", unread))
 			}
 		}
 		if pl.Who == "worker" {

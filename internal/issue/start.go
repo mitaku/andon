@@ -495,9 +495,7 @@ func (c *ctx) writeSettingsCopy(p *startPlan) error {
 
 // settingsKept は、依頼書の ## Settings の写しを command が触らない課題か: 予約キーを置かない Chief Engineer の課題と
 // レビュアーの課題（profile が -review で終わる。ADR-0053 決めたこと 19）。
-func settingsKept(profile string) bool {
-	return profile == chiefengineer.Profile || strings.HasSuffix(profile, "-review")
-}
+func settingsKept(profile string) bool { return ledger.SettingsKept(profile) }
 
 // writeSettings は kanban の CLI と同じ鍵（kanban/.lock）を取ってから依頼書 path を読み直し、## Settings の写しを
 // 予約キー t から書き直す（確かめのあと書くまでの間に足された追記を消さない。変わらなければ書かない）。書いたあとの中身を返す。

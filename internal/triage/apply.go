@@ -720,10 +720,14 @@ func (l *ledger) applyGroup(id, date string, g []item, past map[string][]int, st
 		}
 		keys := ledgercli.DefaultSettings(profile, groupReview(g), merge, l.reviewers)
 		// 依頼書は andon issue create と同じに、repo が決定の記録の置き場を持てば「決定の記録:」の行を Settings の前に足す
-		brief := l.decisionsBrief(groupBody(g, l.facts), first.issueStr("repo")) + "\n" + ledgercli.SettingsCopy(keys, profile, l.reviewers)
-		newID, err := l.kanban(brief, "add", first.issueStr("title"), "--repo", first.issueStr("repo"), "--profile", profile, "--brief", "-")
+		body, unread := ledgercli.DecisionsBrief(groupBody(g, l.facts), first.issueStr("repo"), profile)
+		newID, err := l.kanban(body+"\n"+ledgercli.SettingsCopy(keys, profile, l.reviewers), "add", first.issueStr("title"), "--repo", first.issueStr("repo"), "--profile", profile, "--brief", "-")
 		if err != nil {
 			return "", nil, err
+		}
+		if unread != nil && l.stderr != nil {
+			// 置き場を読めなければ、andon issue create と同じ理由の1行を、足した課題と写す先を添えて出し、足さずに続ける
+			fmt.Fprintln(l.stderr, ledgercli.DecisionsUnread("andon triage", first.issueStr("repo"), "足した課題 "+newID+" の brief.md の ## Settings の前", unread))
 		}
 		return newID, keys, nil
 	case "person":
@@ -870,8 +874,12 @@ func groupBrief(g []item, keys []string, profile string, reviewers []string, fac
 // groupBody は groupBrief の Settings より前の本文。
 func groupBody(g []item, facts map[string][]string) string {
 	var briefs, refs, lines []string
+	recorded := false
 	for _, it := range g {
-		if b := it.issueStr("brief"); !slices.Contains(briefs, b) {
+		// 依頼から写した「決定の記録:」の行は、束の依頼ごとに残さず、本文の末尾（Settings の前）に1つだけ置く
+		b, had := dropBriefLine(it.issueStr("brief"), ledgercli.DecisionsLine)
+		recorded = recorded || had
+		if !slices.Contains(briefs, b) {
 			briefs = append(briefs, b)
 		}
 		refs = append(refs, it.key())
@@ -885,19 +893,27 @@ func groupBody(g []item, facts map[string][]string) string {
 	if len(lines) > 0 {
 		checked = strings.Join(lines, "\n") + "\n"
 	}
-	return "解決すべき問題:\n" + strings.Join(briefs, "\n\n") +
+	body := "解決すべき問題:\n" + strings.Join(briefs, "\n\n") +
 		"\nなぜ: トリアージ " + strings.Join(refs, ", ") +
 		"\n完了条件: 上記の依頼を満たす。\n守ること: 依頼の範囲内で作業する。\n" + checked
+	if recorded {
+		body = ledgercli.WithBriefLine(body, ledgercli.DecisionsLine)
+	}
+	return body
 }
 
-// decisionsBrief は依頼書の本文 body に、repo が決定の記録の置き場を持てば「決定の記録:」の行（ledger.DecisionsLine）を足す。
-// 置き場を読めなければ、andon issue create と同じ理由の1行を出して足さずに続ける。
-func (l *ledger) decisionsBrief(body, repo string) string {
-	with, err := ledgercli.DecisionsBrief(body, repo)
-	if err != nil && l.stderr != nil {
-		fmt.Fprintln(l.stderr, ledgercli.DecisionsUnread("andon triage", repo, err))
+// dropBriefLine は text から line と同じ行（行末の空白と CR を除いて比べる）を除き、除いたかを返す。
+func dropBriefLine(text, line string) (string, bool) {
+	var kept []string
+	had := false
+	for _, ln := range strings.Split(text, "\n") {
+		if strings.TrimRight(ln, " \t\r") == line {
+			had = true
+			continue
+		}
+		kept = append(kept, ln)
 	}
-	return with
+	return strings.Join(kept, "\n"), had
 }
 
 // factTable は --dry-run の出力の brief_facts。事実の行を持つ起動する項目を、判定の順に key と行の組で並べる。
