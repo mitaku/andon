@@ -847,3 +847,97 @@ func TestCloseStaleGateQuestionsAskRowUnreadable(t *testing.T) {
 		})
 	}
 }
+
+// 問いの控え（library/questions/<n>.json）が無いか壊れていると、gate の問いか見分けられない。gate が kanban に問いを置いてから控えを
+// 書くまでの間に落ちると、控えの無い問いが残る（ledger.Ask）。settle は、控えの無い問いのうち dispatcher の端末が出した問い（gate の
+// 問いを出すのは dispatcher の端末の andon issue merge だけ）を gate の問いとして閉じ、ほかの読めない問いは閉じられないことを Log に
+// 書いて、次の読みで見直す（控えを直せば閉じる）。黙って飛ばさない（ADR-0083 決めたこと 4）。
+func TestCloseDoingGateQuestionsUnreadableCopy(t *testing.T) {
+	cases := []struct {
+		name  string
+		by    string                                 // 問いを置いた端末
+		copy  func(t *testing.T, p string, l string) // 控えのパス p と log.jsonl のパス l を受けて、読めない形にする
+		close bool                                   // gate の問いとして閉じる
+	}{
+		{"dispatcher が置いて控えを書く前に落ちた", "dispatcher", func(*testing.T, string, string) {}, true},
+		{"担当が置いた控えの無い問い", "t7", func(*testing.T, string, string) {}, false},
+		{"控えが壊れている", "dispatcher", func(t *testing.T, p, _ string) { writeCopy(t, p, "{broken") }, false},
+		{"控えが空", "dispatcher", func(t *testing.T, p, _ string) { writeCopy(t, p, "") }, false},
+		{"控えを読む権限が無い", "dispatcher", func(t *testing.T, p, _ string) {
+			writeCopy(t, p, `{"from": "gate"}`)
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.ReadFile(p); err == nil {
+				t.Skip("権限の無いファイルを読めてしまう（root で走っている）")
+			}
+		}, false},
+		{"控えが無く履歴も読めない", "dispatcher", func(t *testing.T, _, l string) {
+			if err := os.Rename(l, l+".away"); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStaleGateFixture(t)
+			t.Setenv("HC_TERMINAL_ID", tc.by)
+			f.run("ask", "T-0001", "マージするか", "--kind", "line")
+			t.Setenv("HC_TERMINAL_ID", "")
+			p := filepath.Join(f.lib, "questions", "1.json")
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			l := filepath.Join(f.l.Dir, "log.jsonl")
+			tc.copy(t, p, l)
+			c := &ctx{l: f.l, id: "T-0001"}
+			var res contract.Settle
+			c.closeDoingGateQuestions(&res)
+			if _, err := os.Stat(l + ".away"); err == nil {
+				if err := os.Rename(l+".away", l); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := f.statuses()[1]
+			logged := slices.ContainsFunc(res.Log, func(s string) bool {
+				return strings.Contains(s, "T-0001#1 の控え") && strings.Contains(s, "次の読みで見直す")
+			})
+			switch {
+			case tc.close && (got != [2]string{"received", "machine"} || f.answers()[1] != DoingGateAnswer):
+				t.Fatalf("gate の問いとして決めた文で閉じていない: %v %q\nlog: %v", got, f.answers()[1], res.Log)
+			case !tc.close && (got[0] != "open" || !logged):
+				t.Fatalf("見分けられない問いを閉じたか、Log に書かない: %v\nlog: %v", got, res.Log)
+			}
+		})
+	}
+	// 控えを直せば、次の読みで gate の問いとして閉じる
+	t.Run("控えを直した次の読み", func(t *testing.T) {
+		f := newStaleGateFixture(t)
+		f.ask("gate", strings.Repeat("b", 40))
+		p := filepath.Join(f.lib, "questions", "1.json")
+		good, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCopy(t, p, "{broken")
+		c := &ctx{l: f.l, id: "T-0001"}
+		var res contract.Settle
+		c.closeDoingGateQuestions(&res)
+		if f.statuses()[1][0] != "open" || !slices.ContainsFunc(res.Log, func(s string) bool { return strings.Contains(s, "次の読みで見直す") }) {
+			t.Fatalf("壊れた控えの問いを閉じたか、Log に書かない: %v\nlog: %v", f.statuses(), res.Log)
+		}
+		writeCopy(t, p, string(good))
+		res = contract.Settle{}
+		c.closeDoingGateQuestions(&res)
+		if got := f.statuses()[1]; got != [2]string{"received", "machine"} {
+			t.Fatalf("控えを直したあと閉じていない: %v\nlog: %v", got, res.Log)
+		}
+	})
+}
+
+func writeCopy(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

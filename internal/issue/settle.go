@@ -281,12 +281,27 @@ func (c *ctx) closeAndFinish(pr string, stderr io.Writer) string {
 const DoingGateAnswer = "担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す"
 
 // closeDoingGateQuestions は、doing の課題に残る受け取られていない gate の問い（from: gate）を閉じる（ADR-0083 決めたこと 4・5）。
-// settle は課題の鍵の中で走る。閉じそこねたら Log に 1 行を返し、次の読み（1 分後）で閉じ直す。閉じたことも Log に 1 行で返す
+// settle は課題の鍵の中で走る。閉じそこねたら Log に 1 行を返し、次の読み（1 分後）で閉じ直す。閉じたことも Log に 1 行で返す。
+// 問いの控え（library/questions/<n>.json）が無い問いは、dispatcher の端末が出していれば gate の問いとして閉じる（gate が kanban に
+// 問いを置いてから控えを書くまでの間に落ちた。ledger.Ask。gate の問いを出すのは dispatcher の端末の andon issue merge だけ）。
+// ほかの控えの読めない問い（控えが壊れている・dispatcher の端末でない・履歴が読めない）は、gate の問いか見分けられないので閉じず、
+// そのことを Log に 1 行で返して次の読みで見直す（黙って飛ばすと、担当の submit が断り続けても誰も気づかない）
 func (c *ctx) closeDoingGateQuestions(res *contract.Settle) {
-	gateQs, _, err := c.openQuestions()
+	gateQs, _, unread, err := c.classifyQuestions()
 	if err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の gate の問いを読めない（次に聞いたとき閉じ直す）: %v", c.id, err))
 		return
+	}
+	if len(unread) > 0 {
+		rows, logErr := c.l.ReadLog()
+		for _, u := range unread {
+			name := fmt.Sprintf("%s#%d", c.id, u.q.N)
+			if u.missing && logErr == nil && askedBy(rows, c.id, u.q.N) == ledger.DispatcherBy {
+				gateQs = append(gateQs, u.q)
+				continue
+			}
+			res.Log = append(res.Log, fmt.Sprintf("%s の控え（library/questions/%d.json）が読めず、gate の問いか見分けられないので閉じない（控えを直せば次の読みで見直す）", name, u.q.N))
+		}
 	}
 	for _, q := range gateQs {
 		name := fmt.Sprintf("%s#%d", c.id, q.N)
@@ -306,18 +321,32 @@ type question struct {
 }
 
 func (c *ctx) openQuestions() ([]question, []string, error) {
+	gate, others, _, err := c.classifyQuestions()
+	return gate, others, err
+}
+
+// unreadQuestion は、控え（library/questions/<n>.json）を読めない受け取られていない問い。missing は控えのファイルが無い。
+type unreadQuestion struct {
+	q       question
+	missing bool
+}
+
+// classifyQuestions は課題の受け取られていない問いを、gate の問い（控えの from が gate）と、ほかの問いの名前に分ける。控えを読めない
+// 問いはほかの問いに数え（gate の問いと言えない）、unread にも並べる。
+func (c *ctx) classifyQuestions() ([]question, []string, []unreadQuestion, error) {
 	out, err := c.l.Run("", "questions", "--json")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var all []question
 	if out != "" {
 		if err := json.Unmarshal([]byte(out), &all); err != nil {
-			return nil, nil, fmt.Errorf("問いの一覧が読めない")
+			return nil, nil, nil, fmt.Errorf("問いの一覧が読めない")
 		}
 	}
 	var gate []question
 	var others []string
+	var unread []unreadQuestion
 	for _, q := range all {
 		if ledger.CanonID(q.ID) != c.id || q.Status == "received" {
 			continue
@@ -326,14 +355,30 @@ func (c *ctx) openQuestions() ([]question, []string, error) {
 		var v struct {
 			From string `json:"from"`
 		}
-		if err == nil && json.Unmarshal(b, &v) == nil && v.From == "gate" {
-			gate = append(gate, q)
-		} else {
-			others = append(others, fmt.Sprintf("%s#%d", c.id, q.N))
+		switch {
+		case err == nil && json.Unmarshal(b, &v) == nil:
+			if v.From == "gate" {
+				gate = append(gate, q)
+				continue
+			}
+		default:
+			unread = append(unread, unreadQuestion{q: q, missing: errors.Is(err, os.ErrNotExist)})
 		}
+		others = append(others, fmt.Sprintf("%s#%d", c.id, q.N))
 	}
 	sort.Strings(others)
-	return gate, others, nil
+	return gate, others, unread, nil
+}
+
+// askedBy は、課題 id の問い n を置いた行（status open）の書き手（log.jsonl の by）。行が無ければ空。
+func askedBy(rows []ledger.Row, id string, n int) string {
+	by := ""
+	for _, r := range rows {
+		if q, ok := r.Change["question"].(float64); ok && ledger.CanonID(r.ID) == id && int(q) == n && r.Change["status"] == "open" {
+			by = r.By
+		}
+	}
+	return by
 }
 
 // mergedByGate は gate の記録の merged が true か（dispatcher がマージした印。contract.md §7）。
