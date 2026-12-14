@@ -10,7 +10,7 @@ set -uo pipefail
 max=${ANDON_CPU_MAX:-/sys/fs/cgroup/cpu.max}
 quota='' period=''
 [ -r "$max" ] && read -r quota period <"$max" 2>/dev/null
-if [[ "$quota" =~ ^[0-9]+$ && "$period" =~ ^[0-9]+$ ]] && [ "$period" -gt 0 ]; then
+if [[ "$quota" =~ ^[0123456789]+$ && "$period" =~ ^[0123456789]+$ ]] && [ "$period" -gt 0 ]; then
   n=$(((quota + period - 1) / period))
   [ "$n" -ge 1 ] || n=1
   echo "$n"

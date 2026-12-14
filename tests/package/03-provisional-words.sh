@@ -5,6 +5,6 @@
 for f in package/skills/*/SKILL.md package/skills/*/playbooks/*.md package/skills/*/assets/* package/templates/*.md; do
   case $f in package/skills/glossary/SKILL.md) sed '/^## 仮設の語/,$d; /^_避ける_/d' "$f" ;; *) cat "$f" ;; esac >"$tmp/body"
   hits=$(grep -nE -i '\byard\b|yard-|template-yard|コーディネーター|担当エージェント|の知らせ|推し|段 ?[ABC]\b|merge-gate|/workspace/\.claude' "$tmp/body" || true)
-  [ -z "$hits" ] && pass "$f に仮設の語が無い" || fail "$f に仮設の語: $(echo "$hits" | head -3)"
+  [ -z "$hits" ] && pass "$f に仮設の語が無い" || fail "$f に仮設の語（「推した」は「推奨は〜だった」と書く）: $(echo "$hits" | head -3)"
 done
 grep -q '^## 仮設の語' package/skills/glossary/SKILL.md && pass "用語集は仮設の語の対応表を末尾に持つ" || fail "用語集に仮設の語の節が無い"
