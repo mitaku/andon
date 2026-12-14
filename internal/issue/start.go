@@ -354,6 +354,24 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 			args = append(args, k+"="+v)
 		}
 	}
+	// 点検のルーチンが足した課題は、成果の形が report でないと PR の課題として起動する。キーが無いか、report なのに gate が
+	// 信じない（書いた時点の Chief of Staff が書いていない。ledger.DeliverableOf）なら、Chief of Staff の端末では書き、ほかの端末では
+	// 断る。既定と違う値（Chief of Staff が選んだ pr など）は変えない
+	if ledger.FiredBy(rows, c.issue) != "" && checkIssue(c.issue) {
+		v := c.issue.Str("deliverable")
+		if v == "" || (v == "report" && ledger.DeliverableOf(rows, c.issue, cos) != "report") {
+			switch {
+			case defaults["deliverable"] != "":
+				p.Fill = append(p.Fill, "deliverable=report")
+			case v == "":
+				missing = append(missing, "deliverable（点検の課題）")
+				args = append(args, "deliverable=report")
+			default:
+				untrusted = append(untrusted, "deliverable")
+				args = append(args, "deliverable=report")
+			}
+		}
+	}
 	if len(args) == 0 {
 		if len(p.Fill) > 0 {
 			p.check("settings", "ok", "揃っている（%s）。%s が足した課題なので、無いキー（と照合の外れた既定のキー）を既定で書く: %s", strings.Join(need, "・"), source, strings.Join(p.Fill, " "))
@@ -413,7 +431,11 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 	for k, v := range c.issue {
 		filled[k] = v
 	}
-	for _, kv := range ledger.DefaultSettings(profile, review, merge, reviewers) {
+	kvs := ledger.DefaultSettings(profile, review, merge, reviewers)
+	if !triage && checkIssue(c.issue) {
+		kvs = append(kvs, "deliverable=report")
+	}
+	for _, kv := range kvs {
 		k, v, _ := strings.Cut(kv, "=")
 		defaults[k] = v
 		if c.issue.Str(k) == "" {
@@ -421,6 +443,16 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 		}
 	}
 	return source, defaults, filled
+}
+
+// checkPrefix は、点検のルーチン（ADR-0047 決めたこと 18 の check-isolation・check-verify）が足す課題のタイトルの頭。
+const checkPrefix = "点検: "
+
+// checkIssue は、ルーチンが足した課題 t が点検の課題か: repo があり、タイトルが「点検: 」で始まる。点検の課題は PR を出さずに
+// 報告で返すので、andon issue start が Chief of Staff の端末で起動するとき deliverable=report を書く（ルーチンは予約キーを書けない。
+// ADR-0066 決めたこと 4・事実 11）。
+func checkIssue(t ledger.Issue) bool {
+	return t.Str("repo") != "" && strings.HasPrefix(t.Str("title"), checkPrefix)
 }
 
 func (c *ctx) copySettings(p *startPlan) {

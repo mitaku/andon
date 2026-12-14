@@ -1,7 +1,7 @@
 # tests/package/43-deliverable-report.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp・pb は入口と前の節が置く）。
 #  43. 成果が報告の課題の印（ADR-0066 決めたこと 4・5・受け入れ条件 8）: 検証の雛形の Settings に `- Deliverable: report` があり、雛形の下
 #      （雛形の囲みを閉じたあと）に `andon issue create` に `deliverable=report` を渡す一手がある。点検の課題の起動の手引き（idle.md）の、点検の課題を
-#      起動する文にも同じ一手がある。
+#      起動する文に、`andon issue start` が起動の前に `deliverable=report` を書くとある（書くのは internal/issue/start.go。Go の検査が守る）。
 #      CoS の手引き brief.md の表と worker skill の表の deliverable の行に `report` がある。
 #      どの検査も、その行を消した写しか、行を雛形の外へ動かした写しで当たることを確かめる。
 # === 43. 成果が報告の課題の印（ADR-0066） ===
@@ -27,8 +27,9 @@ report_miss() {
       m="$m [検証の雛形の下に andon issue create に deliverable=report を渡す一手が無い]"
     fi
   fi
-  # 点検の課題を起動する文（「点検の課題」と言う行）の中に、印を打つ一手がある（ファイルのどこかにあるだけでは足りない）
-  grep -qF '`kanban set <id> deliverable=report`' <<<"$(grep -F '点検の課題' "$2")" || m="$m [点検の課題の起動に kanban set <id> deliverable=report が無い]"
+  # 空きが足した課題を起動する段（3）の、点検の課題を言う文の中に、start が印を書くとある（ファイルのどこかにあるだけでは足りない）
+  grep -qF '点検の課題（タイトルが「点検: 」）は `start.md` のとおり自分の端末で起動すれば、`andon issue start` が起動の前に `deliverable=report` を書く' \
+    <<<"$(grep -F '3. **空きが足した課題を' "$2")" || m="$m [点検の課題の起動に andon issue start が deliverable=report を書くとない]"
   grep -qE '^\| `deliverable`（Deliverable） \| `pr` / `candidates` / `report` \|.*`deliverable=report` を渡す' "$3" \
     || m="$m [brief.md の表の deliverable の行に report が無い]"
   grep -qE '^   \| `deliverable`（Deliverable） \| `pr` / `candidates` / `report` \|.*`report` は' "$4" \
@@ -62,10 +63,17 @@ miss=$(report_miss "$rv" "$ri" "$tmp/r-brief.md" "$tmp/r-worker.md")
   || fail "ADR-0066 受け入れ条件 8: 表の値から report を消した写しで当たらない: [$miss]"
 grep -vF 'deliverable=report' "$ri" >"$tmp/r-idle.md"
 miss=$(report_miss "$rv" "$tmp/r-idle.md" "$rb" "$rw")
-[[ "$miss" == *"[点検の課題の起動に kanban set <id> deliverable=report が無い]"* ]] && pass "ADR-0066 受け入れ条件 8: 点検の起動の行を消した写しで当たる" \
+[[ "$miss" == *"[点検の課題の起動に andon issue start が deliverable=report を書くとない]"* ]] && pass "ADR-0066 受け入れ条件 8: 点検の起動の行を消した写しで当たる" \
   || fail "ADR-0066 受け入れ条件 8: 点検の起動の行を消した写しで当たらない: [$miss]"
 # 点検の起動の文から外し、同じ文字列をファイルの末尾（点検の課題を言わない行）へ動かした写しでも当たる
-{ sed 's/、起動の前に自分の端末で `kanban set <id> deliverable=report` を打ってから/、/' "$ri"; echo '注: `kanban set <id> deliverable=report`'; } >"$tmp/r-idle.md"
+{ sed 's/`andon issue start` が起動の前に `deliverable=report` を書く/起動する/' "$ri"; echo '注: `andon issue start` が起動の前に `deliverable=report` を書く'; } >"$tmp/r-idle.md"
+grep -F '点検の課題' "$tmp/r-idle.md" | grep -qF '`deliverable=report` を書く' && fail "ADR-0066 受け入れ条件 8: 動かした写しを作れない（点検の起動の文に start の一手が残った）"
 miss=$(report_miss "$rv" "$tmp/r-idle.md" "$rb" "$rw")
-[[ "$miss" == *"[点検の課題の起動に kanban set <id> deliverable=report が無い]"* ]] && pass "ADR-0066 受け入れ条件 8: 点検の起動の文の外へ動かした kanban set の行で当たる" \
-  || fail "ADR-0066 受け入れ条件 8: 点検の起動の文の外へ動かした kanban set の行で当たらない: [$miss]"
+[[ "$miss" == *"[点検の課題の起動に andon issue start が deliverable=report を書くとない]"* ]] && pass "ADR-0066 受け入れ条件 8: 点検の起動の文の外へ動かした start の一手の行で当たる" \
+  || fail "ADR-0066 受け入れ条件 8: 点検の起動の文の外へ動かした start の一手の行で当たらない: [$miss]"
+# 3 の段から外し、「点検の課題」と言う別の行へ動かした写しでも当たる
+{ sed 's/`andon issue start` が起動の前に `deliverable=report` を書く/起動する/' "$ri"
+  echo '点検の課題（タイトルが「点検: 」）は `start.md` のとおり自分の端末で起動すれば、`andon issue start` が起動の前に `deliverable=report` を書く'; } >"$tmp/r-idle.md"
+miss=$(report_miss "$rv" "$tmp/r-idle.md" "$rb" "$rw")
+[[ "$miss" == *"[点検の課題の起動に andon issue start が deliverable=report を書くとない]"* ]] && pass "ADR-0066 受け入れ条件 8: 3 の段の外の点検の課題の行へ動かした start の一手で当たる" \
+  || fail "ADR-0066 受け入れ条件 8: 3 の段の外の点検の課題の行へ動かした start の一手で当たらない: [$miss]"

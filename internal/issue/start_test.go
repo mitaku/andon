@@ -599,6 +599,169 @@ func TestStartFillsRoutineSettings(t *testing.T) {
 			t.Errorf("rc=%d err=%q calls=%q", rc, errs, f.calls())
 		}
 	})
+	// 点検のルーチンが足した課題は、起動の前に deliverable=report も書く（ルーチンは予約キーを書けず、
+	// Chief of Staff が kanban set を打ち忘れると担当が pr の課題として起動し、返し方を前の記録から探した）
+	check := func(f *startFixture) {
+		f.task["title"] = "点検: main の tests/isolation を回す（check-isolation）"
+		f.unset("review", "must_fix", "reviewer", "review_rounds", "merge", "estimate")
+		fired(f, "check-isolation", "S-0007")
+	}
+	t.Run("check routine writes deliverable report", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		rc, out, errs := f.run()
+		if rc != 0 || errs != "" {
+			t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+		}
+		calls := f.calls()
+		want := "kanban set S-0007 review=off must_fix=major merge=person estimate=medium deliverable=report | HC_TERMINAL_ID=t5"
+		i := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, want) })
+		j := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "hc run ") })
+		if i < 0 || j < 0 || i > j {
+			t.Errorf("起動の前に deliverable=report を書かない:\n%s", strings.Join(calls, "\n"))
+		}
+		brief, _ := os.ReadFile(filepath.Join(f.root, "kanban", "issues", "S-0007", "brief.md"))
+		if !strings.Contains(string(brief), "- Deliverable: report") {
+			t.Errorf("依頼書の写しに Deliverable: report が無い:\n%s", brief)
+		}
+	})
+	t.Run("check routine rewrites untrusted report", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		f.set("t42", map[string]any{"deliverable": "report"})
+		if rc, out, errs := f.run(); rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
+		}
+		if !f.has("kanban set S-0007 review=off must_fix=major merge=person estimate=medium deliverable=report | HC_TERMINAL_ID=t5") {
+			t.Errorf("照合の外れた report を書き直さない: %q", f.calls())
+		}
+		brief, _ := os.ReadFile(filepath.Join(f.root, "kanban", "issues", "S-0007", "brief.md"))
+		if !strings.Contains(string(brief), "- Deliverable: report") {
+			t.Errorf("依頼書の写しに Deliverable: report が無い:\n%s", brief)
+		}
+	})
+	t.Run("check routine keeps trusted report", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		f.set("t5", map[string]any{"deliverable": "report"})
+		if rc, out, errs := f.run(); rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
+		}
+		if !f.has("kanban set S-0007 review=off must_fix=major merge=person estimate=medium | HC_TERMINAL_ID=t5") || strings.Contains(strings.Join(f.calls(), "\n"), "deliverable=report") {
+			t.Errorf("Chief of Staff が書いた report を書き直した: %q", f.calls())
+		}
+	})
+	t.Run("check routine keeps a chosen pr", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		f.set("t5", map[string]any{"deliverable": "pr"})
+		if rc, out, errs := f.run(); rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
+		}
+		if strings.Contains(strings.Join(f.calls(), "\n"), "deliverable=report") {
+			t.Errorf("Chief of Staff が選んだ pr を report に変えた: %q", f.calls())
+		}
+	})
+	// gate は report を、書いた時点の Chief of Staff が書いたときだけ信じる（ledger.DeliverableOf）。今の Chief of Staff の端末が、
+	// まだ Chief of Staff でなかったころに書いた report は gate が pr と読むので、start も書き直す
+	t.Run("check routine rewrites report written before taking over", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		lf, _ := os.OpenFile(filepath.Join(f.root, "kanban", "log.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		fmt.Fprintln(lf, `{"at":"2026-11-21T00:00:00Z","by":"andon","config":{"chief_of_staff":"t9"}}`)
+		lf.Close()
+		f.set("t5", map[string]any{"deliverable": "report"})
+		lf, _ = os.OpenFile(filepath.Join(f.root, "kanban", "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+		fmt.Fprintln(lf, `{"at":"2026-11-22T01:00:00Z","by":"andon","config":{"chief_of_staff":"t5"}}`)
+		lf.Close()
+		if rc, out, errs := f.run(); rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
+		}
+		if !f.has("kanban set S-0007 review=off must_fix=major merge=person estimate=medium deliverable=report | HC_TERMINAL_ID=t5") {
+			t.Errorf("gate が信じない report を書き直さない: %q", f.calls())
+		}
+	})
+	// Chief of Staff でない端末で起動すると既定を書けない。点検の課題を pr のまま起動せず、打つ kanban set の行を出して断る
+	t.Run("check routine refuses from another terminal", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		f.set("t5", map[string]any{"review": "off", "must_fix": "major", "merge": "person", "estimate": "medium"})
+		t.Setenv("HC_TERMINAL_ID", "t9")
+		rc, _, errs := f.run()
+		if rc != 1 || !strings.Contains(errs, "deliverable=report") || f.has("kanban set") || f.has("hc run ") {
+			t.Errorf("rc=%d err=%q calls=%q", rc, errs, f.calls())
+		}
+	})
+	// 変種: 前の Chief of Staff が Chief of Staff だったときに書いた report は gate が信じるので、起き直したあとも書き直さない
+	t.Run("check routine keeps report by the former chief of staff", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		lf, _ := os.OpenFile(filepath.Join(f.root, "kanban", "log.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		fmt.Fprintln(lf, `{"at":"2026-11-21T00:00:00Z","by":"andon","config":{"chief_of_staff":"t9"}}`)
+		lf.Close()
+		f.set("t9", map[string]any{"deliverable": "report"})
+		lf, _ = os.OpenFile(filepath.Join(f.root, "kanban", "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+		fmt.Fprintln(lf, `{"at":"2026-11-22T01:00:00Z","by":"andon","config":{"chief_of_staff":"t5"}}`)
+		lf.Close()
+		if rc, out, errs := f.run(); rc != 0 || strings.Contains(strings.Join(f.calls(), "\n"), "deliverable=report") {
+			t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+		}
+	})
+	// 変種: ほかの端末でも、Chief of Staff が書いた report があれば起動する。照合の外れた report なら断る
+	t.Run("check routine from another terminal with trusted report", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		f.set("t5", map[string]any{"review": "off", "must_fix": "major", "merge": "person", "estimate": "medium", "deliverable": "report"})
+		t.Setenv("HC_TERMINAL_ID", "t9")
+		if rc, out, errs := f.run(); rc != 0 || f.has("kanban set S-0007 review") {
+			t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+		}
+	})
+	t.Run("check routine from another terminal with untrusted report", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		f.set("t5", map[string]any{"review": "off", "must_fix": "major", "merge": "person", "estimate": "medium"})
+		f.set("t42", map[string]any{"deliverable": "report"})
+		t.Setenv("HC_TERMINAL_ID", "t9")
+		rc, _, errs := f.run()
+		if rc != 1 || !strings.Contains(errs, "でない: deliverable。") || f.has("hc run ") {
+			t.Errorf("rc=%d err=%q calls=%q", rc, errs, f.calls())
+		}
+	})
+	t.Run("check routine dry run shows deliverable report", func(t *testing.T) {
+		f := newStart(t)
+		check(f)
+		rc, out, errs := f.run("--dry-run")
+		if rc != 0 || !strings.Contains(out, "estimate=medium deliverable=report") || f.has("kanban set") {
+			t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+		}
+	})
+	for _, c := range []struct {
+		name string
+		edit func(f *startFixture)
+	}{
+		{"other routine", func(f *startFixture) { fired(f, "nightly", "S-0007") }},
+		{"check title without a fired row", func(f *startFixture) {
+			f.task["title"] = "点検: main の tests/isolation を回す（check-isolation）"
+			f.set("t5", map[string]any{"review": "off", "must_fix": "major", "merge": "person", "estimate": "medium"})
+		}},
+		{"check routine without repo", func(f *startFixture) {
+			check(f)
+			f.unset("repo")
+		}},
+	} {
+		t.Run(c.name+" writes no deliverable", func(t *testing.T) {
+			f := newStart(t)
+			f.unset("review", "must_fix", "reviewer", "review_rounds", "merge", "estimate")
+			c.edit(f)
+			if rc, out, errs := f.run(); rc != 0 {
+				t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+			}
+			if strings.Contains(strings.Join(f.calls(), "\n"), "deliverable=") {
+				t.Errorf("点検の課題でないのに deliverable を書いた: %q", f.calls())
+			}
+		})
+	}
 	t.Run("dry run writes nothing", func(t *testing.T) {
 		f := newStart(t)
 		f.unset("review", "must_fix", "reviewer", "review_rounds", "merge", "estimate")
@@ -667,6 +830,17 @@ func TestStartFillsTriageSettings(t *testing.T) {
 			}
 		})
 	}
+	// トリアージが足した直す課題は、タイトルが「点検: 」で始まっても点検の課題ではない（deliverable を書かない）
+	t.Run("check title from triage writes no deliverable", func(t *testing.T) {
+		f := newStart(t)
+		f.task["title"] = "点検: 地図の道を直す"
+		f.unset("review", "must_fix", "reviewer", "review_rounds", "merge", "estimate")
+		record(f, "S-0007", "off")
+		if rc, out, errs := f.run(); rc != 0 || !f.has("kanban set S-0007 review=off must_fix=major merge=person estimate=medium | HC_TERMINAL_ID=t5") ||
+			strings.Contains(strings.Join(f.calls(), "\n"), "deliverable=") {
+			t.Errorf("rc=%d out=%q err=%q calls=%q", rc, out, errs, f.calls())
+		}
+	})
 	adding := func(f *startFixture, title, by string) {
 		dir := filepath.Join(f.root, "kanban", "library", "triage")
 		os.MkdirAll(dir, 0o755)
