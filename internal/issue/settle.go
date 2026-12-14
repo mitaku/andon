@@ -355,7 +355,7 @@ func (c *ctx) markFacts(head string, have gate.Mark) gate.MarkFacts {
 	f := gate.MarkFacts{Status: c.issue.Str("status"), Engineer: c.issue.Str("profile") == "chief-engineer", Have: have, HaveDescUnknown: true}
 	if b, err := os.ReadFile(filepath.Join(c.l.Library(c.id), "gate", head+".json")); err == nil {
 		var g gate.Record
-		if json.Unmarshal(b, &g) == nil && g.Head == head && c.decidedThisRound(head) {
+		if json.Unmarshal(b, &g) == nil && g.Head == head && c.decidedThisRound(head, g.Decision) {
 			f.Decision, f.Reasons = g.Decision, g.Reasons
 		}
 	}
@@ -363,12 +363,13 @@ func (c *ctx) markFacts(head string, have gate.Mark) gate.MarkFacts {
 }
 
 // decidedThisRound は、課題が今 review に入っている行（log.jsonl で最後に review に入った行）について、dispatcher の
-// merge の記録がこの head の gate の判定を持つか。同じ head のまま doing から review に入り直し、今の回の gate がまだ
+// merge の記録がこの head の gate の判定 decision（gate の記録の判定）を持つか。同じ head のまま doing から review に入り直し、今の回の gate がまだ
 // 決めていない（wait・落ちた）とき、前の回の判定から印を書き戻さないため（ADR-0056 決めたこと 3 の「判定の前」）。
 // 時刻で比べないのは、gate が review に入ったのと同じ秒に判定を書くことがあり、秒までの時刻では前の回と見分けられないから。
-// merge の記録が無い・読めない・行が違う・判定が空（決めたあとに head が動いて捨てた）か、判定のあとに止めを書いた行が
-// あれば持たない（印を書かない）。
-func (c *ctx) decidedThisRound(head string) bool {
+// merge の記録が無い・読めない・行が違う・判定が空（決めたあとに head が動いて捨てた）・判定が gate の記録の判定と違うか、
+// 判定のあとに止めを書いた行があれば持たない（印を書かない）。判定が違うのは、積んだ課題で gate が判定できずに記録を書かずに
+// behind を決めた回で、gate の記録は同じ head の前の回の判定のまま残っている（その判定から緑や赤を書き戻さない）。
+func (c *ctx) decidedThisRound(head, decision string) bool {
 	row := 0
 	rows := c.l.Log()
 	for i, r := range rows {
@@ -382,7 +383,7 @@ func (c *ctx) decidedThisRound(head string) bool {
 		return false
 	}
 	w, ok := rec[c.id]
-	if !ok || w.Row != row || w.Decision == "" || w.Sha != head {
+	if !ok || w.Row != row || w.Decision == "" || w.Decision != decision || w.Sha != head {
 		return false
 	}
 	// 判定のあとに止めて、dispatcher が見る前に外した: その判定は merge が捨てて回し直すので、印に使わない（ADR-0056 決めたこと 9）

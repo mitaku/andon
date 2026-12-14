@@ -87,7 +87,7 @@ func (c *ctx) guardQueue(slug, number string, v prView, w *contract.Settled, oth
 	rows, logErr := c.l.ReadLog()
 	m, mok := c.mergeRecord(rows)
 	decided := ""
-	if mok && m.Sha == v.Head && c.decidedThisRound(v.Head) {
+	if mok && m.Sha == v.Head && c.decidedThisRound(v.Head, m.Decision) {
 		decided = m.Decision
 	}
 	// dispatcher が自分でマージする approve（merge: auto）は、merge の記録の approved が立っている間、列に入る。decision を空にしたまま
