@@ -81,7 +81,7 @@ codex_kind='fromjson? | objects
 # cell.sh の since と breakdown.sh は時刻を字の順で比べる。字の順が時刻の順になるのは、秒までの UTC の Z の形（2026-01-01T00:00:00Z）だけで、
 # 読めない字（英字は数字より後に並ぶ）では端が無くなり、+01:00 などのずれの付いた形では端がずれて、別の commit の記録まで数えてしまう。
 # 当てた間の端（当てた時刻・次に当てた時刻）がその形でなければ（ubad）、当てた間で絞る段（ot-codex・ot-records・ot-trace-codex・ot-breakdown-codex）を、
-# dispatcher が切り替わった間の端がその形でなければ（dbad）、その間で結果の記録を絞る段（ot-breakdown・ot-knowledge・ot-ciwait）を、
+# dispatcher が切り替わった間の端がその形でなければ（dbad）、その間で結果の記録を絞る段（ot-breakdown-codex・ot-breakdown・ot-knowledge・ot-ciwait）を、
 # 数えずに note を出して未確認にし、後ろの段へ進む。ot-breakdown は起動の記録も当てた間で読むので、ubad でも数えない
 zform='^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}T[0123456789]{2}:[0123456789]{2}:[0123456789]{2}Z$'
 # zbad <名前> <時刻>: 時刻が空でなく、秒までの UTC の Z の形でないか date が読めなければ、理由の1行を出す
@@ -269,8 +269,10 @@ else
   fi
 fi
 
-# ot-breakdown-codex: ot-trace-codex が選んだ課題に、当てたあとに当てた dispatcher が書いた結果の記録（outcome.json の at が当てた時刻より後）があれば、
-# 内訳の interactions が置き場の記録の打たれたプロンプトのターンの数と同じことを見る（読むだけ）。課題が無いか、結果の記録がまだ無ければ note にして ok にしない。
+# ot-breakdown-codex: ot-trace-codex が選んだ課題に、当てた dispatcher が書いた結果の記録があれば、
+# 内訳の interactions が置き場の記録の打たれたプロンプトのターンの数と同じことを見る（読むだけ）。結果の記録は dispatcher が書くので、ot-breakdown と同じに、
+# outcome.json の at を dispatcher が切り替わった時刻 $d_at と次の切り替わり $d_until で両端切る（前の dispatcher・次の dispatcher が書いた記録は読まない）。
+# 課題が無いか、結果の記録がまだ無ければ note にして ok にしない。
 # トークン: 置き場の記録の session_task.turn の全部（一時のスレッドのターンも。同じ span は 1 つ、時刻の読めない span は除く）の codex.turn.token_usage.* を、
 # 内訳と同じに 4 つに分けて足したもの（キャッシュの読み書きは負なら 0、入力はそれを引いて負なら 0、負の値は足さない）が、内訳の tokens の 4 つと
 # 欄ごとに同じことを見る（和だけを比べると、キャッシュをどの欄に振ったかの誤りが見えない）。claude_code.llm_request の span があれば、その 4 つ
@@ -300,15 +302,25 @@ cxmiss() {
     | unique_by(.k) | map(.a | select(has(p + "non_cached_input_tokens") and n(.; p + "cache_write_input_tokens") == 0)
       | select(n(.; p + "input_tokens") - n(.; p + "cached_input_tokens") != n(.; p + "non_cached_input_tokens"))) | length' "$1" 2>/dev/null
 }
-if [ "$ubad" = true ]; then
-  echo "note ot-breakdown-codex: $ubad_why。当てたあとの起動と結果の記録を読む間の端が決まらないので、内訳の interactions に Codex のプロンプトを数えることは確かめていない"
+if [ "$ubad" = true ] || [ "$dbad" = true ]; then
+  cxwhy=$ubad_why; [ -z "$dbad_why" ] || cxwhy=${cxwhy:+$cxwhy・}$dbad_why
+  echo "note ot-breakdown-codex: $cxwhy。当てたあとの起動と結果の記録を読む間の端が決まらないので、内訳の interactions に Codex のプロンプトを数えることは確かめていない"
 elif [ -z "$cxid" ]; then
   echo "note ot-breakdown-codex:当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン（turn/start）がまだ無い。内訳の interactions に Codex のプロンプトを数えることは確かめていない"
 else
   co=$cxk/issues/$cxid/library/outcome.json coat= ci=
-  coat=$(jq -r '.at // ""' "$co" 2>/dev/null) || coat=
-  if [ -z "$coat" ] || [[ "$coat" < "$a_at" ]]; then
+  # at は字の順で端と比べるので、秒までの UTC の Z の形の文字列でなければ（ずれの付いた形・秒の下の桁・文字列でない値）比べずに読めないと出す。
+  # 結果の記録は dispatcher が 1 回だけ書いて書き直さないので、前の dispatcher が書いた記録は打ち直しても変わらない
+  coat=$(jq -r '.at | strings' "$co" 2>/dev/null) || coat=
+  if [ ! -e "$co" ]; then
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid に、当てたあとに書いた結果の記録（$co）がまだ無い。課題が片付いて dispatcher が書いたあとに打ち直す"
+  elif ! [[ "$coat" =~ $zform ]]; then
+    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co の at ${coat:-（無いか文字列でない）} が読めない（秒までの UTC の Z の形でない。どの dispatcher が書いたか決まらない）。比べていない"
+  elif ! [[ "$coat" > "$d_at" ]]; then
+    # 時刻は秒までなので、切り替わりと同じ秒に書いた記録は、前の dispatcher が書いたか見分けられない。前に数えて読まない
+    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、dispatcher が切り替わった $d_at より前か同じ秒（前の dispatcher が書いたか見分けられない）。比べていない"
+  elif [ -n "$d_until" ] && ! [[ "$coat" < "$d_until" ]]; then
+    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、次の dispatcher に切り替わった $d_until から後（次の dispatcher が書いた）。比べていない"
   else
     ci=$(jq -r '.breakdown.interactions // "null"' "$co" 2>/dev/null) || ci=
     bt=$(jq -r '.breakdown.tokens // empty | [.input, .output, .cache_read, .cache_write] | map(. // 0 | tostring) | join(" ")' "$co" 2>/dev/null) || bt=
