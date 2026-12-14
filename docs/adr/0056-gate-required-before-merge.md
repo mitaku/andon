@@ -28,6 +28,7 @@
 | 16 | 切り替えは、実装を当て、印が揃ったのを確かめてから、オーナーが設定を変える | この ADR | — | 役目を終えた（2026-12-08 に切り替えた）。切り替えの手のうち auto-merge を切る手は、覆された → ADR-0068 |
 | 17 | モデルに、印と止めの状態と、規則を 3 本足す | `model/IssueLife.tla`・`model/IssueRules.tla`・`model/README.md` | 検査 | 生きている |
 | 18 | 印の決まりの正は `docs/contract.md`。設定と外し方は `docs/operate.md` に書く | `docs/contract.md` §7・`docs/operate.md` §10 | 文 | 生きている。auto-merge を切る手順は、覆された → ADR-0068。外すときと戻すときは base の最新と一緒にする（ADR-0073 決めたこと 3） |
+| 19 | Chief Engineer の文書の PR も、分かれ目より後に既定ブランチで検査の置き場が変わったら赤にする | `docs/contract.md` §7・`internal/gate/mark.go`・`internal/issue/settle.go` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
@@ -171,6 +172,11 @@ Andon の手続きは、独立レビュー、指摘の振り分け、gate の判
 
 18. **2026-11-23 印の決まりの正は `docs/contract.md`。設定と外し方は `docs/operate.md` に書く。**（Chief Engineer が決めた）
     `docs/contract.md` に、決めたこと 3 の表、決定式の順（決めたこと 4）、予約キー `hold`（決めたこと 7・10）、dispatcher が揃えること（決めたこと 5・6）、`andon waiting` の数え方（決めたこと 11）を書く。`docs/operate.md` に、ruleset と auto-merge の設定の手順、印の読み方、外し方（決めたこと 14）、Chief of Staff の止め方を書く。`docs/dispatcher.md` と `process/` に、印を揃える段と止めの扱いを足す。Chief of Staff の手引き（`package/skills/chief-of-staff/playbooks/`）に次を書く。オーナーに待つよう頼む前に `andon issue hold` を打つこと。答えが出たら、答えを反映してから `andon issue unhold` を打つこと。レビュー中の PR の URL を、マージの依頼と同じ返事に並べないこと。`gate.md` の「理由が委譲だけなら照合は通っている」は、決めたこと 4 で本当になる。担当の skill に、`doing` に戻ると前の commit の印が赤になることを書く。
+
+19. **2026-12-14 Chief Engineer の文書の PR も、分かれ目より後に既定ブランチで検査の置き場が変わったら赤にする。**（担当が決めた。決めたこと 6 に足す改め）
+    決めたこと 6 の緑は、渡したときに書いたあと、既定ブランチが動いても書き直さなかった。文書の PR が 2 日前の緑のままマージされ、その間に既定ブランチへ入った索引の検査が、マージした文書で落ちて main を赤くしたことがある。そこで dispatcher は、`review` の文書の PR の印を揃える読みのたびに、実装の PR の gate が「base が古い」で差し戻すのと同じ読み（検査の置き場・一覧が読み切れない・base の最新を求める ruleset が働く repo では見ない）で古い base を見て、当たれば差し戻しと同じ文の赤を書く。rebase して head が動けば、新しい head に緑を書く。読めなければ印を変えない。
+    理由: 実装の PR の扱いと揃えるため。実装の PR の gate は古い base を `fix`（赤）で返し、担当が rebase して head が動いてから判定し直す。文書の PR には判定し直す gate が無いので、緑を「取り直す」には、同じ条件で赤にし、head が動いたら緑を書く形になる。
+    捨てた案: 文書の PR に gate を通す（決めたこと 6 が捨てた案と同じ。マージの問いが増える）。古い base を見ずに、既定ブランチへのマージのたびに文書の PR の印を消す（検査の置き場でない変更でも消え、ほかの PR のマージのたびにオーナーが文書をマージできなくなる）。
 
 ### モデルで見つけた破れ
 

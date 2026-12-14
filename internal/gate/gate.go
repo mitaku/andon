@@ -704,6 +704,16 @@ func baseFiles(slug, head, base string) ([]File, int, bool, error) {
 	return ParseCompare(b)
 }
 
+// StaleBaseOf は、PR の分かれ目より後に base で変わった検査の置き場のファイルと、一覧が読み切れないかを返す。
+// gate の古い base（StaleBase・BaseUnread）と同じ読みで、gate を通らない Chief Engineer の文書の PR の印を揃えるのに使う。
+func StaleBaseOf(slug, head, base string, repo RepoTable) ([]string, bool, error) {
+	moved, _, unread, err := baseFiles(slug, head, base)
+	if err != nil {
+		return nil, false, err
+	}
+	return CheckPlaceFiles(repo, moved), unread, nil
+}
+
 // ParseCompare の ahead は分かれ目より後に既定ブランチにだけある commit の数。
 func ParseCompare(b []byte) ([]File, int, bool, error) {
 	var v struct {

@@ -356,7 +356,7 @@ func TestAlignMarkIgnoresOldRecordWhenGateFailed(t *testing.T) {
 			}
 			cx := &ctx{l: f.l, id: "T-0002", issue: is}
 			var res contract.Settle
-			cx.alignMark("example/sample-site", head, gate.Mark{}, &res)
+			cx.alignMark("example/sample-site", head, "main", gate.Mark{}, &res)
 			b, err := os.ReadFile(calls)
 			if err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
@@ -366,7 +366,7 @@ func TestAlignMarkIgnoresOldRecordWhenGateFailed(t *testing.T) {
 			}
 			// 当たる場合があること: 記録の判定が merge の記録の判定と同じなら、記録から印を書く
 			f.gateRecord(`{"head":"` + head + `","at":"2026-11-20T10:00:00Z","decision":"` + c.now + `","reasons":["今の回の理由"],"merged":false}`)
-			cx.alignMark("example/sample-site", head, gate.Mark{}, &res)
+			cx.alignMark("example/sample-site", head, "main", gate.Mark{}, &res)
 			if b, err := os.ReadFile(calls); err != nil || !strings.Contains(string(b), "statuses/"+head) {
 				t.Errorf("今の回の %s の記録から印を書かない: %q %v\nlog: %v", c.now, b, err, res.Log)
 			}

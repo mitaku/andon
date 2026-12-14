@@ -64,10 +64,14 @@ func describe(decision string, reasons []string) string {
 type MarkFacts struct {
 	Status   string // 課題の status（review・doing。ほかは書かない）
 	Engineer bool   // Chief Engineer の文書の PR（gate を通らない。review に入ったら緑。ADR-0056 決めたこと 6）
-	Decision string // dispatcher が持つ、今の head を gate が判定した結果（無ければ空）
-	Reasons  []string
-	Held     bool
-	Have     Mark
+	// StaleBase・BaseUnread は、文書の PR の分かれ目より後に既定ブランチで検査の置き場が変わった（読み切れない）こと。
+	// 実装の PR の gate が「base が古い」で差し戻すのと同じ読み（StaleBaseReason）で、文書の PR の緑を赤にする
+	StaleBase  []string
+	BaseUnread bool
+	Decision   string // dispatcher が持つ、今の head を gate が判定した結果（無ければ空）
+	Reasons    []string
+	Held       bool
+	Have       Mark
 	// HaveDescUnknown は、今ある印の説明文を読めていないこと（gh pr view の statusCheckRollup は説明文を出さない）。状態だけで比べる
 	HaveDescUnknown bool
 }
@@ -79,6 +83,7 @@ type MarkFacts struct {
 //	止めていて、渡している（判定が approve か needs_human・CE の文書の PR が review・今の印が緑） → 黄（pending）
 //	止めていて、渡していない                                                                   → 書かない
 //	doing で、今の印が緑                                                                         → 赤（担当が直しています）
+//	CE の文書の PR が review で、分かれ目より後に既定ブランチで検査の置き場が変わった                → 赤（実装の PR の「base が古い」と同じ文）
 //	CE の文書の PR が review                                                                     → 緑（仕様・設計の文書です）
 //	review の判定                                                                                → DecisionMark（approve・needs_human は緑、fix は赤、ほかは書かない）
 func WantMark(f MarkFacts) (Mark, bool) {
@@ -105,6 +110,9 @@ func wantMark(f MarkFacts) (Mark, bool) {
 	case f.Status != "review":
 		return Mark{}, false
 	case f.Engineer:
+		if len(f.StaleBase) > 0 || f.BaseUnread {
+			return Mark{"failure", describe("fix", []string{StaleBaseReason(f.StaleBase, f.BaseUnread)})}, true
+		}
 		return Mark{"success", documentDescription}, true
 	}
 	return DecisionMark(f.Decision, f.Reasons)
