@@ -45,7 +45,7 @@ func TestWantMark(t *testing.T) {
 			"andon gate: 作った側が直してから出し直す変更です（PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（tests/adr-index.sh）。この PR の CI は今の検査を通っていないので、既定ブランチに rebase して CI を回し直す）"},
 		{"CE の文書の PR の分かれ目より後の変更を読み切れなければ failure", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason(nil, true)}, true, "failure", ""},
 		{"CE の文書の PR が検査の置き場を変えたのに既定ブランチが進んだら failure", MarkFacts{Status: "review", Engineer: true, Stale: OwnChecksBehindReason([]string{"tests/a.sh"}, 2)}, true, "failure", ""},
-		{"CE の文書の PR が古い base で止めたら、渡していないので黄にしない", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason([]string{"tests/a.sh"}, false), Held: true}, false, "", ""},
+		{"CE の文書の PR が古い base で止めたら、渡していないので黄でなく赤", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason([]string{"tests/a.sh"}, false), Held: true}, true, "failure", ""},
 		{"CE の文書の PR が古い base で赤なら、説明文を読めなくても書き直さない（状態だけで比べる）", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason([]string{"tests/a.sh"}, false), Have: Mark{State: "failure"}, HaveDescUnknown: true}, false, "", ""},
 		{"review でも doing でもなければ書かない", MarkFacts{Status: "done", Decision: "approve"}, false, "", ""},
 	} {
@@ -151,5 +151,33 @@ func TestGateLink(t *testing.T) {
 	}
 	if got := GateLink(items[:2]); got != "https://example.com/old" {
 		t.Errorf("GateLink = %q", got)
+	}
+}
+
+// TestWantMarkEngineerStaleHeld は ADR-0056 決めたこと 19: 古い base の文書の PR は、止めていても赤にする（渡していないので黄にしない）。
+// 今ある印（緑・黄・無し・説明文を読めない緑）と、古い base の理由（置き場・読み切れない・逆の向き）のどの組でも、赤を返す。
+func TestWantMarkEngineerStaleHeld(t *testing.T) {
+	for _, have := range []struct {
+		name    string
+		m       Mark
+		unknown bool
+	}{
+		{"green", Mark{"success", documentDescription}, false},
+		{"green_desc_unknown", Mark{State: "success"}, true},
+		{"pending", Mark{"pending", heldDescription}, false},
+		{"none", Mark{}, false},
+	} {
+		t.Run(have.name, func(t *testing.T) {
+			for _, stale := range []string{
+				StaleBaseReason([]string{"tests/adr-index.sh"}, false),
+				StaleBaseReason(nil, true),
+				OwnChecksBehindReason([]string{"tests/a.sh"}, 2),
+			} {
+				m, w := WantMark(MarkFacts{Status: "review", Engineer: true, Held: true, Stale: stale, Have: have.m, HaveDescUnknown: have.unknown})
+				if !w || m.State != "failure" {
+					t.Errorf("止めた古い base の文書の PR（今の印は %s・%s）: %v %+v want failure", have.name, stale, w, m)
+				}
+			}
+		})
 	}
 }

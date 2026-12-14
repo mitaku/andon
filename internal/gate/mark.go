@@ -79,10 +79,10 @@ type MarkFacts struct {
 // 書かない（false）のは、あるべき印が無いとき（判定の前・wait・止めていて渡していない・doing で緑が残っていない）と、
 // 同じ状態と説明文の印が既にあるとき。
 //
-//	止めていて、渡している（判定が approve か needs_human・古い base でない CE の文書の PR が review・今の印が緑） → 黄（pending）
+//	CE の文書の PR が review で、古い base（StaleBaseOf）。止めていても                              → 赤（実装の PR の「base が古い」と同じ文）
+//	止めていて、渡している（判定が approve か needs_human・CE の文書の PR が review・今の印が緑）     → 黄（pending）
 //	止めていて、渡していない                                                                   → 書かない
 //	doing で、今の印が緑                                                                         → 赤（担当が直しています）
-//	CE の文書の PR が review で、古い base（StaleBaseOf）                                          → 赤（実装の PR の「base が古い」と同じ文）
 //	CE の文書の PR が review                                                                     → 緑（仕様・設計の文書です）
 //	review の判定                                                                                → DecisionMark（approve・needs_human は緑、fix は赤、ほかは書かない）
 func WantMark(f MarkFacts) (Mark, bool) {
@@ -94,8 +94,11 @@ func WantMark(f MarkFacts) (Mark, bool) {
 }
 
 func wantMark(f MarkFacts) (Mark, bool) {
-	released := f.Have.State == "success" || f.Decision == "approve" || f.Decision == "needs_human" || (f.Engineer && f.Status == "review" && f.Stale == "")
+	released := f.Have.State == "success" || f.Decision == "approve" || f.Decision == "needs_human" || (f.Engineer && f.Status == "review")
 	switch {
+	case f.Engineer && f.Status == "review" && f.Stale != "":
+		// 古い base の文書の PR は、止めていても赤（渡していない。黄にすると古い base の理由が印に出ない。ADR-0056 決めたこと 19）
+		return Mark{"failure", describe("fix", []string{f.Stale})}, true
 	case f.Held:
 		if released {
 			return Mark{"pending", heldDescription}, true
@@ -109,9 +112,6 @@ func wantMark(f MarkFacts) (Mark, bool) {
 	case f.Status != "review":
 		return Mark{}, false
 	case f.Engineer:
-		if f.Stale != "" {
-			return Mark{"failure", describe("fix", []string{f.Stale})}, true
-		}
 		return Mark{"success", documentDescription}, true
 	}
 	return DecisionMark(f.Decision, f.Reasons)

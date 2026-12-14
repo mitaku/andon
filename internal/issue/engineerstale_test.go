@@ -239,6 +239,14 @@ func TestAlignMarkEngineerStaleBase(t *testing.T) {
 			t.Errorf("止めた文書の PR の緑を、比べが読めないので残した: %q\nlog: %v", posted, log)
 		}
 	})
+	t.Run("古い base で止めたら、緑を黄でなく赤にする", func(t *testing.T) {
+		f := newEngineerStaleFixture(t, "")
+		f.run("set", "T-0001", "hold=T-0009")
+		f.answer("compare", stale)
+		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
+			t.Errorf("止めた古い base の文書の PR の緑を赤にしない: %q\nlog: %v", posted, log)
+		}
+	})
 	t.Run("古い base で止めても、赤を黄にしない", func(t *testing.T) {
 		f := newEngineerStaleFixture(t, "")
 		f.run("set", "T-0001", "hold=T-0009")
