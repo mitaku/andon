@@ -20,7 +20,7 @@ The work ledger in `kanban/` ([format 3](../../../docs/ledger.md): one ledger pe
 - **Detail** (click a card): fields (Project, Repo, Profile, …), links (web links open in your browser), brief and report rendered as Markdown, the files in `library/`, and a button to go to the agent. Mermaid blocks show as code here (files-plus draws them).
 - Chips filter by project (All projects) or by repo (a project with several repos); `/` filters by text.
 
-It reads again as soon as anything under `kanban/` changes on this computer, and every 10 s for another machine.
+It reads again as soon as anything under `kanban/` changes on this computer, and every 10 s for another machine. While the App's window is hidden it doesn't read; it reads once when the window shows again.
 
 ## Open it
 
