@@ -222,6 +222,20 @@ func NewSession() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// ClaudeRecord は Claude Code のセッションの記録（<claude>/projects/*/<id>.jsonl）があるか。中身は読まない（ADR-0012 決めたこと 11）。
+// <claude> は CLAUDE_CONFIG_DIR、無ければ ~/.claude。無ければ探した形を返す。
+func ClaudeRecord(id string) (string, bool) {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		dir = filepath.Join(os.Getenv("HOME"), ".claude")
+	}
+	pat := filepath.Join(dir, "projects", "*", id+".jsonl")
+	if m, _ := filepath.Glob(pat); len(m) > 0 {
+		return m[0], true
+	}
+	return pat, false
+}
+
 // MarkUnsent は端末に FirstLabel=false を付ける（dispatcher に送り直しを預ける）。
 func MarkUnsent(addr string) error {
 	_, err := Output(nil, "", "hc", "label", addr, FirstLabel+"=false")
@@ -300,7 +314,20 @@ func ResendHint(addr, template, msg string) string {
 // Run は hc run --json --bg --outlive-parent --no-notify で template を起動する（contract.md §8 の起動のしかた）。
 // --no-notify: 止まった・終わったは dispatcher が hc から拾う。labels は "k=v" の並び。
 func Run(name string, labels []string, cwd, template, msg string) (*Started, error) {
-	args := []string{"run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name}
+	return run(false, name, labels, cwd, template, msg)
+}
+
+// RunKeep は Run に --keep を付ける（herdr-core が端末を失ったあとに戻す端末。Chief of Staff。ADR-0082 決めたこと 12）。
+func RunKeep(name string, labels []string, cwd, template, msg string) (*Started, error) {
+	return run(true, name, labels, cwd, template, msg)
+}
+
+func run(keep bool, name string, labels []string, cwd, template, msg string) (*Started, error) {
+	args := []string{"run", "--json", "--bg", "--outlive-parent", "--no-notify"}
+	if keep {
+		args = append(args, "--keep")
+	}
+	args = append(args, "--name", name)
 	for _, l := range labels {
 		args = append(args, "--label", l)
 	}

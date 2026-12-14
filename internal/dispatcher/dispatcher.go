@@ -43,6 +43,7 @@ import (
 	"andon/internal/flock"
 	"andon/internal/ledger"
 	"andon/internal/otel"
+	"andon/internal/spawn"
 )
 
 const Usage = "usage: andon dispatcher run [--once] [--project <slug>]\n" +
@@ -183,14 +184,21 @@ func cosDown(cos string) (reason, unsure string) {
 		}
 		return "", fmt.Sprintf("hc get %s: %v %s", cos, err, strings.TrimSpace(errb.String()))
 	}
-	var t struct {
+	var st struct {
 		State string `json:"state"`
 	}
-	if json.Unmarshal(out, &t) != nil || t.State == "" {
+	if json.Unmarshal(out, &st) != nil || st.State == "" {
 		return "", "hc get " + cos + " の形が読めない"
 	}
-	if t.State != "live" {
-		return "端末 " + cos + " が live でない（" + t.State + "）", ""
+	if st.State != "live" {
+		return "端末 " + cos + " が live でない（" + st.State + "）", ""
+	}
+	// --keep の端末は、失っても live の素のシェルで戻る。その場の再開が効かなかった Chief of Staff を、いると読まない
+	// （top-level の argv も前に出ているものも引数の無いシェル。ADR-0082 決めたこと 13）。どちらとも言えない端末と、
+	// argv などの形が読めない端末は、今までどおりいると読む
+	var t spawn.Term
+	if json.Unmarshal(out, &t) == nil && t.Kind() == spawn.Restored {
+		return "端末 " + cos + " が素のシェルに替わっている（" + t.Describe() + "）", ""
 	}
 	return "", ""
 }
