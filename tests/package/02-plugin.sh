@@ -4,7 +4,7 @@
 jq -e '.name == "andon"' package/.claude-plugin/plugin.json >/dev/null 2>&1 \
   && pass "package/.claude-plugin/plugin.json の name は andon" || fail "package/.claude-plugin/plugin.json が無いか name が andon でない"
 # Claude Code 系: command が plugin と役の skill を運び、本文は skill を読ませない。役の skill は package/skills/ にある
-role() { case $1 in chief-engineer|chief-of-staff) echo "$1" ;; *) echo worker ;; esac; }
+role() { case $1 in chief-engineer|chief-of-staff) echo "$1" ;; *-review) echo reviewer ;; *) echo worker ;; esac; }
 for p in chief-engineer chief-of-staff claude claude-medium sonnet fable claude-review; do
   f=package/templates/$p.md r=$(role "$p")
   cmd=" $(fm "$f" command) "
@@ -28,8 +28,11 @@ for p in codex codex-review; do
     done
   done
   case " $(fm "$f" command) " in *--plugin-dir*|*--append-system-prompt-file*) fail "プロファイル $p（Codex）の command に Claude Code の口がある"; continue ;; esac
-  grep -q '`/opt/andon/skills/worker/SKILL.md` を最初に読み' "$f" && [ -f package/skills/worker/SKILL.md ] \
-    && pass "プロファイル $p（Codex）は本文で worker skill を指す" || fail "プロファイル $p（Codex）が本文で worker skill を指していない"
+  r=$(role "$p")
+  grep -qF "\`/opt/andon/skills/$r/SKILL.md\` を最初に読み" "$f" && [ -f "package/skills/$r/SKILL.md" ] \
+    && pass "プロファイル $p（Codex）は本文で $r skill を指す" || fail "プロファイル $p（Codex）が本文で $r skill を指していない"
 done
-grep -q '§6' package/templates/codex-review.md && grep -q '§6' package/templates/claude-review.md \
-  && pass "レビュアーのプロファイルは worker skill の §6 を指す" || fail "レビュアーのプロファイルが worker §6 を指していない"
+# レビュアーの 3 つのプロファイルは worker skill を読まず、reviewer skill だけを読む（ADR-0078 決めたこと 17）
+rv=(package/templates/codex-review.md package/templates/agy-review.md package/templates/claude-review.md)
+! grep -qF 'skills/worker/SKILL.md' "${rv[@]}" && [ "$(grep -lF 'skills/reviewer/SKILL.md' "${rv[@]}" | wc -l)" = 3 ] \
+  && pass "レビュアーのプロファイルは worker skill を読まず reviewer skill を指す" || fail "レビュアーのプロファイルが worker skill を読ませるか、reviewer skill を指していない"

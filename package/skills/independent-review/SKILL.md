@@ -8,7 +8,7 @@ argument-hint: "[PR の URL か番号]"
 
 **担当の成果（PR）を、実装と別ブランドのレビュアーに独立レビューさせる。** 読むのは Chief of Staff。
 レビューは担当の工程で、頼むのも指摘を振り分けるのも担当（worker skill の §4）。Chief of Staff は入れるかを決め（依頼書の Settings）、レビュアーは dispatcher が起動する。
-レビュアー側の決まりは worker skill の §6。
+レビュアー側の決まりは reviewer skill。
 
 ## 1. 入れるか決める
 
@@ -47,7 +47,7 @@ Chief of Staff は `review` を `on` に書き直さない。書き直すのは�
 
 ## 4. 依頼書の型
 
-dispatcher が書く（`internal/dispatcher` の `reviewerBrief`。型を変えるときはそこと、この節を一緒に変える）。レビュアー側の決まりは worker skill の §6。要点:
+dispatcher が書く（`internal/dispatcher` の `reviewerBrief`。型を変えるときはそこと、この節を一緒に変える）。レビュアー側の決まりは reviewer skill。要点:
 
 - **plan と担当の報告は見せない**。渡すのは差分と仕様の正（元の課題の依頼書の完了条件・README・docs の該当節）だけ。
 - 見てほしいこと（重い順）: 一番怖いところ（外向きの面）・正しさ（並行性・失敗の波及・境界・前のバージョンの形・落ちたあとの起き直し）・仕様と実装の食い違い・テストが主張を本当に検証しているか。

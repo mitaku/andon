@@ -230,7 +230,7 @@ func TestFirstMessageReviewer(t *testing.T) {
 	f := newFirst(t)
 	f.p.tasks = []ledger.Issue{{"id": "S-8", "status": "doing", "agent": "t43", "parent": "S-7", "profile": "codex-review"}}
 	brief := filepath.Join(f.d, "projects", "sample-site", "kanban", "issues", "S-8", "brief.md")
-	send := "send t43 [dispatcher] 課題 `sample-site/S-8`。|依頼書は `" + brief + "`。|先に `" + filepath.Join(home(), "skills", "worker", "SKILL.md") + "` を読む。"
+	send := "send t43 [dispatcher] 課題 `sample-site/S-8`。|依頼書は `" + brief + "`。|先に `" + filepath.Join(home(), "skills", "reviewer", "SKILL.md") + "` を読む。"
 	if got := f.round(); len(got) != 2 || got[0] != send || got[1] != "label t43 first_message.sent=" {
 		t.Fatalf("1回目: %q", got)
 	}
