@@ -1172,13 +1172,30 @@ cp "$tmp/dq-yaml" "kanban/issues/$dq/issue.yaml"
 # Chief Engineer の課題そのものは文書の理由で断らない（branch を書いたので、このあとの起動済みの確かめが断る）
 expect_fail "$ce2 は起動済み" "$andon" issue start "$ce2" --dry-run
 as t5 kanban done "$ce2" >/dev/null
+# done は文書が main に入った印にならない（マージせずに andon issue finish で片付けられる）。結果の記録（outcome.json）か、無ければ GitHub の PR の状態で確かめる
+gh_scene 'Chief Engineer の文書の PR のマージ'
+echo OPEN > "$tmp/prstate"
+expect_fail "$ce2 は片付いたが、文書の PR $cepr はマージされていない" "$andon" issue start "$dn" --dry-run
+expect_fail "parent が $ce2）。$ce2 は片付いたが" "$andon" issue start "$dp" --dry-run
+echo CLOSED > "$tmp/prstate"
+expect_fail "はマージされていない" "$andon" issue start "$dg" --dry-run
+echo MERGED > "$tmp/prstate"
+design_ok "$dn" '文書の PR がマージされたのに断った'
+gh_restore
+expect_fail "$ce2 の文書の PR $cepr がマージされたか確かめられない" "$andon" issue start "$dn" --dry-run
+echo '{' > "kanban/issues/$ce2/library/outcome.json"
+expect_fail "$ce2 の文書の PR $cepr がマージされたか確かめられない" "$andon" issue start "$dn" --dry-run
+echo '{"result": "closed"}' > "kanban/issues/$ce2/library/outcome.json"
+expect_fail "$ce2 は片付いたが、文書の PR $cepr はマージされていない" "$andon" issue start "$dp" --dry-run
+design_ok "$dq" '文書を指さない課題を、片付いた Chief Engineer の課題で断った'
+echo '{"result": "merged"}' > "kanban/issues/$ce2/library/outcome.json"
 for d in "$dn" "$du" "$dp" "$db"; do
     "$andon" issue start "$d" --dry-run --json | jq -e '[.checks[] | select(.name == "design" and .result == "ok")] | length == 1' >/dev/null \
       || die "文書の PR が main に入った（Chief Engineer の課題が done）のに $d を断った: $("$andon" issue start "$d" --dry-run 2>&1)"
 done
 design_ok "$dg" '文書の PR が main に入ったのに孫を断った'
 for d in "$dn" "$du" "$dp" "$db" "$dx" "${dvs[@]}" "$dq" "$dg" "$dr" "$drv" "$do1" "$do2"; do as t5 kanban done "$d" >/dev/null; done
-ok 'start: Chief Engineer の課題が done でない間、その文書から切った課題（parent・after・依頼書か links が文書の PR の URL か #<番号> か branch を指す）は起動しない。done になれば起動できる'
+ok 'start: Chief Engineer の課題が done でない間、その文書から切った課題（parent・after・依頼書か links が文書の PR の URL か #<番号> か branch を指す）は起動しない。done になっても、文書の PR がマージされた（outcome.json か GitHub）と確かめられるまで起動しない'
 
 # ルーチンが足した課題（log.jsonl に by: routine:<名前>・fired の行）は、Chief of Staff の端末で打てば、無い予約キーを既定で書いてから起動する。
 # --dry-run は書かない。ほかの端末で打てば今までどおり断る

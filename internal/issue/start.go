@@ -745,14 +745,18 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	}
 	for _, t := range ces {
 		ce := t.Str("id")
-		if t.Str("status") == "done" || ce == "" || ce == c.id {
+		if ce == "" || ce == c.id {
 			continue
 		}
+		done := t.Str("status") == "done"
 		pr := ""
-		if r, err := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json")); err == nil {
+		r, rerr := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json"))
+		if rerr == nil {
 			pr = r.PR
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fail("%s の起動の前に、Chief Engineer の課題 %s の report.json が読めない（文書の PR を指すか確かめられない）: %v", c.id, ce, err)
+		} else if errors.Is(rerr, fs.ErrNotExist) {
+			rerr = nil
+		} else if !done {
+			return fail("%s の起動の前に、Chief Engineer の課題 %s の report.json が読めない（文書の PR を指すか確かめられない）: %v", c.id, ce, rerr)
 		}
 		why := ""
 		switch {
@@ -769,6 +773,25 @@ func (c *ctx) waitDesign(p *startPlan) error {
 		default:
 			continue
 		}
+		if done {
+			// done は文書の PR が main に入った印にならない（マージせずに andon issue finish で片付けられる）。PR があればマージを確かめる
+			if rerr != nil {
+				return fail("%s の起動の前に、片付いた Chief Engineer の課題 %s の report.json が読めない（文書の PR がマージされたか確かめられない）: %v", c.id, ce, rerr)
+			}
+			if pr == "" {
+				continue // 文書を書かずに返した Chief Engineer の課題。待つ文書が無い
+			}
+			merged, err := c.designMerged(ce, pr)
+			if err != nil {
+				return fail("%s の起動の前に、Chief Engineer の課題 %s の文書の PR %s がマージされたか確かめられない: %v", c.id, ce, pr, err)
+			}
+			if merged {
+				continue
+			}
+			return fail("%s は Chief Engineer の課題 %s（%s）の文書から切った課題（%s）。%s は片付いたが、文書の PR %s はマージされていない。"+
+				"PR の branch の ADR を読ませないため起動しない。文書をやめたなら、Chief of Staff がこの課題を片付けるか切り直す",
+				c.id, ce, t.Str("title"), why, ce, pr)
+		}
 		if pr == "" {
 			pr = "（まだ出ていない）"
 		}
@@ -778,6 +801,28 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	}
 	p.check("design", "ok", "main に入っていない Chief Engineer の文書から切った課題でない")
 	return nil
+}
+
+// designMerged は片付いた Chief Engineer の課題 ce の文書の PR pr がマージされたか。dispatcher が書く結果の記録
+// （library/outcome.json の result。contract.md §19）を先に読み、無ければ GitHub で PR の状態を読む。
+func (c *ctx) designMerged(ce, pr string) (bool, error) {
+	b, err := os.ReadFile(filepath.Join(c.l.Library(ce), "outcome.json"))
+	if err == nil {
+		var o struct {
+			Result string `json:"result"`
+		}
+		if json.Unmarshal(b, &o) != nil || o.Result == "" {
+			return false, fmt.Errorf("outcome.json が読めない")
+		}
+		return o.Result == "merged", nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	out, err := gh("pr", "view", pr, "--json", "state", "-q", ".state")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) == "MERGED", nil
 }
 
 // designIssues は kanban の課題を issue.yaml から直に読み（andon waiting と同じ読み方。kanban の CLI の list は全部の課題を
