@@ -118,6 +118,11 @@ func newFixture(t *testing.T) *fixture {
 		`{"type":"user","uuid":"u9","timestamp":"` + ago(2*day) + `","isSidechain":true,"origin":{"kind":"human"},"message":{"content":"sidechain"}}` + "\n" +
 		hum("u11", ago(2*day), "[dispatcher] 一時のエラーで止まった。やり直しに承認は要らない。止まる前の作業を続けて（dispatcher から）") +
 		hum("u12", ago(2*day), "[gate] A-0001（タイトル）: gate が fix を返した。理由: checks が落ちた。記録は /x。") +
+		hum("u13", ago(2*day), "<hc>t709 sample-site-a-0001-pkg exited (exit 0). Read: hc read t709</hc>") +
+		hum("u14", ago(2*day), "<hc>t72w sample-site-a-0001-ck2 exited (exit 3). Last lines:\nA-0001 checks: checks が無い\nRead: hc read t72w</hc>") +
+		hum("u15", ago(2*day), "<pasted_content id=\"2\">\n<hc>t70x sample-site-a-0001-tr exited (exit 1). Read: hc read t70x</hc>\n</pasted_content id=\"2\">") +
+		hum("u16", ago(2*day), "<hc>t9 x is blocked (permission). Read: hc read t9</hc>") +
+		hum("u17", ago(2*day), "<hc> の包みは exited を見て外して") +
 		`{"type":"user","uuid":"u10","timestamp":"` + ago(1*day) + `","origin":{"kind":"human"},"message":{"content":[{"type":"text","text":"block の文"}]}}` + "\n"
 	write(t, filepath.Join(f.claude, "projects", "-sample-site", cosSess+".jsonl"), cos)
 	work := strings.ReplaceAll(hum("w0", ago(3*day), "<hc from=\"t1 cos\">課題 A-0001。依頼書は …</hc>")+hum("w1", ago(2*day), "そこは直さなくていい")+
@@ -256,9 +261,9 @@ func TestTypedOnlyHuman(t *testing.T) {
 		}
 		got = append(got, x.ID+"/"+x.Role+"/"+issue)
 	}
-	want := "h-u1/chief-of-staff/- h-w1/worker/A-0001 h-u10/chief-of-staff/-"
+	want := "h-u1/chief-of-staff/- h-u17/chief-of-staff/- h-w1/worker/A-0001 h-u10/chief-of-staff/-"
 	if strings.Join(got, " ") != want {
-		t.Errorf("抜いた文 = %v、want %s（起動の最初のメッセージ・hc send・貼った中の hc・通知・端末の外から送った再開と gate の差し戻し・道具の結果・meta・sidechain・期間の外・ほかのプロジェクトは入らない）", got, want)
+		t.Errorf("抜いた文 = %v、want %s（起動の最初のメッセージ・hc send・hc の端末の終わりと止まりの知らせ・貼った中の hc・通知・端末の外から送った再開と gate の差し戻し・道具の結果・meta・sidechain・期間の外・ほかのプロジェクトは入らない）", got, want)
 	}
 	for _, x := range in.Typed {
 		if x.Session == "" || x.At == "" {

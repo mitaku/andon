@@ -39,11 +39,17 @@ var (
 	pastedOpen  = regexp.MustCompile(`^<pasted_content[^>]*>\s*`)
 	pastedClose = regexp.MustCompile(`\s*</pasted_content[^>]*>$`)
 	wrappers    = []string{"<hc from=", "<news ", "<news>", "<task-notification>"}
+	// hc が自分で打ち込む子の端末の知らせ（送り手が無く、<hc> の直後に端末の address と名前、続けて状態を置く）。
+	// 例: <hc>t709 sample-pkg exited (exit 0). Read: hc read t709</hc>。オーナーの文を落とさないよう、状態の語まで照らす。
+	hcNote = regexp.MustCompile(`^<hc>t[0-9a-z]+( \S+)? (exited|is blocked) \(`)
 )
 
 func wrappedText(s string) bool {
 	s = strings.TrimSpace(s)
 	s = pastedOpen.ReplaceAllString(s, "")
+	if hcNote.MatchString(s) {
+		return true
+	}
 	for _, w := range wrappers {
 		if strings.HasPrefix(s, w) {
 			return true
@@ -78,7 +84,7 @@ func roleOf(t *task) string {
 // typed は期間にオーナーが打った文を、このプロジェクトの Claude Code のセッションログから抜く（Codex の記録にはオーナーの印が無いので抜かない）。
 //
 // 抜く文: user の行で、本線（isSidechain でない）・isMeta でない・要約でない・オーナーの印（origin.kind が human）があり、
-// セッションの最初のオーナーの印の文（起動の最初のメッセージ）でなく、包み（hc send・通知）が無く、Andon の command が端末の外から送った
+// セッションの最初のオーナーの印の文（起動の最初のメッセージ）でなく、包み（hc send・hc の端末の知らせ・通知）が無く、Andon の command が端末の外から送った
 // 定型の文（machineText）でもなく、時刻が期間の中のもの。文の意味は読まない。
 func (r *reader) typed(tasks []*task, since, until time.Time) []Typed {
 	out := []Typed{}
