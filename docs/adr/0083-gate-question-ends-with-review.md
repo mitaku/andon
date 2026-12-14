@@ -11,14 +11,14 @@
 |---|---|---|---|---|
 | 1 | 直すのは行き止まりの 3 つの穴にする。報告の書き直しの往復は別のテーマにする | この ADR | 記録 | 生きている |
 | 2 | 印の決まりと、オーナー待ちの一覧と、枠の数え方は変えない | この ADR | 記録 | 生きている |
-| 3 | gate の判定と問いと印は、課題が今いる review の行のものとして扱う | この ADR | まだ無い | まだ実装していない |
-| 4 | dispatcher は、作業中に戻った課題の gate の問いを、印を赤に揃えるのと同じ読みで閉じる | この ADR | まだ無い | まだ実装していない |
-| 5 | 閉じるときの答えの文を決め、オーナーの答えは上書きしない | この ADR | まだ無い | まだ実装していない |
+| 3 | gate の判定と問いと印は、課題が今いる review の行のものとして扱う | `model/IssueRules.tla`・`internal/issue/settle.go` | 検査 | 生きている |
+| 4 | dispatcher は、作業中に戻った課題の gate の問いを、印を赤に揃えるのと同じ読みで閉じる | `internal/issue/settle.go` | 検査 | 生きている |
+| 5 | 閉じるときの答えの文を決め、オーナーの答えは上書きしない | `internal/issue/settle.go`・`internal/dispatcher/corrections.go` | 検査 | 生きている |
 | 6 | Stop フックと、止まった担当の判定と、オーナー待ちの一覧の読み方は変えない | この ADR | 記録 | 生きている |
-| 7 | `andon issue submit` は、gate の問いを head に依らず数えない | この ADR | まだ無い | まだ実装していない |
-| 8 | gate は、新しい review の行で決めたとき、前の行の gate の問いを全部閉じる | この ADR | まだ無い | まだ実装していない |
-| 9 | 閉じた gate の問いの通知が届いたら、Chief of Staff はオーナーにマージを頼まない | この ADR | 文 | まだ実装していない |
-| 10 | モデルは、作業中へ戻る歩みで問いを閉じる形に写し、行動と規則を 1 つずつ足す | この ADR | まだ無い | まだ実装していない |
+| 7 | `andon issue submit` は、gate の問いを head に依らず数えない | `internal/issue/issue.go` | 検査 | 生きている |
+| 8 | gate は、新しい review の行で決めたとき、前の行の gate の問いを全部閉じる | `internal/issue/merge.go` | 検査 | 生きている |
+| 9 | 閉じた gate の問いの通知が届いたら、Chief of Staff はオーナーにマージを頼まない | `package/skills/chief-of-staff/playbooks/gate.md` | 文 | 生きている |
+| 10 | モデルは、作業中へ戻る歩みで問いを閉じる形に写し、行動と規則を 1 つずつ足す | `model/IssueLife.tla`・`model/IssueRules.tla` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

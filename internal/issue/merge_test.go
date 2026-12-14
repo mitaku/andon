@@ -546,6 +546,26 @@ func (f *staleGateFixture) review() {
 	f.run(args...)
 }
 
+// answers は問いの番号ごとの答え。
+func (f *staleGateFixture) answers() map[int]string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.l.Dir, "issues", "T-0001", "questions.yaml"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var qs []map[string]any
+	if err := yaml.Unmarshal(b, &qs); err != nil {
+		f.t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, q := range qs {
+		if a, ok := q["answer"]; ok {
+			got[q["n"].(int)] = fmt.Sprint(a)
+		}
+	}
+	return got
+}
+
 // statuses は問いの番号ごとの status と decidedBy。
 func (f *staleGateFixture) statuses() map[int][2]string {
 	f.t.Helper()
@@ -607,6 +627,76 @@ func TestCloseStaleGateQuestionsClosesHeadlessAskedBefore(t *testing.T) {
 	c.closeStaleGateQuestions(head, &res)
 	if got := g.statuses(); got[1] != [2]string{"open", ""} {
 		t.Fatalf("review の行が無いのに閉じた: %v", got)
+	}
+}
+
+// gate が新しい review の行で決めたとき、前の行で出た今の head の問い（担当が作業中に戻し、dispatcher が閉じる前に head を変えずに
+// review へ戻した）も閉じる（ADR-0083 決めたこと 8）。答えは決めた文で印は machine、オーナーが答えていれば答えは書かず受け取るだけ。
+// 今の行で出た今の head の問い（needs_human の問い）は残す。履歴に review の行が無ければ閉じない。
+func TestCloseStaleGateQuestionsClosesSameHeadAskedBefore(t *testing.T) {
+	f := newStaleGateFixture(t)
+	head := strings.Repeat("b", 40)
+	f.ask("gate", head) // 1: 前の review の行で出た今の head の問い（open）
+	f.ask("gate", head) // 2: 同じ形で、オーナーが答えた問い
+	f.run("answer", "--decided-by", "owner", "T-0001#2", "担当に直させる")
+	f.review()          // 担当が head を変えずに review へ戻る（submit は gate の問いを数えない）
+	f.ask("gate", head) // 3: 今の review の行で gate が出した問い
+	f.record(head, staleGateNow, false)
+
+	c := &ctx{l: f.l, id: "T-0001"}
+	var res contract.Merge
+	c.closeStaleGateQuestions(head, &res)
+	want := map[int][2]string{1: {"received", "machine"}, 2: {"received", "owner"}, 3: {"open", ""}}
+	if got := f.statuses(); !maps.Equal(got, want) {
+		t.Fatalf("status, decidedBy = %v, want %v\nlog: %v", got, want, res.Log)
+	}
+	answers := f.answers()
+	record := filepath.Join(f.lib, "gate", head+".json")
+	if a, w := answers[1], "担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（"+head[:12]+"）で決め直した（記録 "+record+"）"; a != w {
+		t.Errorf("#1 の答え %q, want %q", a, w)
+	}
+	if answers[2] != "担当に直させる" {
+		t.Errorf("オーナーの答えを上書きした: %q", answers[2])
+	}
+	if !slices.ContainsFunc(res.Log, func(s string) bool {
+		return strings.Contains(s, "前の review の行で出た gate の問い T-0001#1 を閉じた")
+	}) {
+		t.Errorf("閉じたログが無い: %v", res.Log)
+	}
+	// 課題がまだ review に入っていなければ（履歴に review の行が無い）、今の head の問いは閉じない
+	g := newStaleGateFixture(t)
+	g.ask("gate", head)
+	g.record(head, staleGateNow, false)
+	c = &ctx{l: g.l, id: "T-0001"}
+	c.closeStaleGateQuestions(head, &res)
+	if got := g.statuses(); got[1] != [2]string{"open", ""} {
+		t.Fatalf("review の行が無いのに閉じた: %v", got)
+	}
+}
+
+// 作業中に戻った課題の gate の問いを settle が閉じる（ADR-0083 決めたこと 4・5）: open の問いは決めた文と印 machine で受け取り、
+// 答えのある問いは答えと印を変えずに受け取る。gate の外の問いと受け取った問いには触らない。
+func TestCloseDoingGateQuestions(t *testing.T) {
+	f := newStaleGateFixture(t)
+	head := strings.Repeat("b", 40)
+	f.ask("gate", head) // 1: open
+	f.ask("gate", "")   // 2: gate が判定できずに出した問い
+	f.ask("gate", head) // 3: オーナーが答えた
+	f.run("answer", "--decided-by", "owner", "T-0001#3", "担当に直させる")
+	f.ask("issue", "") // 4: 担当の問い
+	c := &ctx{l: f.l, id: "T-0001"}
+	var res contract.Settle
+	c.closeDoingGateQuestions(&res)
+	want := map[int][2]string{1: {"received", "machine"}, 2: {"received", "machine"}, 3: {"received", "owner"}, 4: {"open", ""}}
+	if got := f.statuses(); !maps.Equal(got, want) {
+		t.Fatalf("status, decidedBy = %v, want %v\nlog: %v", got, want, res.Log)
+	}
+	answers := f.answers()
+	if answers[1] != DoingGateAnswer || answers[2] != DoingGateAnswer || answers[3] != "担当に直させる" {
+		t.Fatalf("答え: %v", answers)
+	}
+	if len(res.Log) != 3 {
+		t.Errorf("閉じたログは問いごとに 1 行: %v", res.Log)
 	}
 }
 

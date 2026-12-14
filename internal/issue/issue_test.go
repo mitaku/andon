@@ -254,7 +254,16 @@ func TestReady(t *testing.T) {
 			f.gateQuestion("gate", other)
 			f.questions = `[{"id": "T-0001", "n": 1, "status": "answered"}]`
 		}, ""},
-		{"今の head についての gate の問いは止まる", func(f *fixture) { f.gateQuestion("gate", f.head) }, "T-0001#1（open）"},
+		// ADR-0083 決めたこと 7: gate の問いは head に依らず数えない
+		{"今の head についての gate の問いも数えない", func(f *fixture) { f.gateQuestion("gate", f.head) }, ""},
+		{"今の head の gate の問いに答えがあっても数えない", func(f *fixture) {
+			f.gateQuestion("gate", f.head)
+			f.questions = `[{"id": "T-0001", "n": 1, "status": "answered"}]`
+		}, ""},
+		{"今の head の gate の問いのほかに担当の問いが開いていれば止まる", func(f *fixture) {
+			f.gateQuestion("gate", f.head)
+			f.questions = `[{"id": "T-0001", "n": 1, "status": "open"}, {"id": "T-0001", "n": 2, "status": "open"}]`
+		}, "T-0001#2（open）"},
 		{"gate が判定できずに出した問い（どの head か読めない）は数えない", func(f *fixture) { f.gateQuestion("gate", "") }, ""},
 		{"gate が判定できずに出した問いに答えがあっても数えない", func(f *fixture) {
 			f.gateQuestion("gate", "")
@@ -335,6 +344,7 @@ func TestReadyNamesOnlyStaleGateQuestions(t *testing.T) {
 			f.questions = `[{"id": "T-0001", "n": 1, "status": "open"}, {"id": "T-0001", "n": 2, "status": "received"}, {"id": "T-0001", "n": 3, "status": "answered"}]`
 		}, "review T-0001 --past T-0001#1,T-0001#3"},
 		{"gate が判定できずに出した問いも名指す", func(f *fixture) { f.gateQuestion("gate", "") }, "review T-0001 --past T-0001#1"},
+		{"今の head の gate の問いも名指す（ADR-0083 決めたこと 7）", func(f *fixture) { f.gateQuestion("gate", f.head) }, "review T-0001 --past T-0001#1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

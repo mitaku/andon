@@ -454,6 +454,32 @@ kanban answer "$id5#2" A >/dev/null; kanban received "$id5#2" >/dev/null
 jq -se --arg t "$id5" '[.[] | select(.id == $t and .change.status == "review")] | last | .change.forced == [1]' kanban/log.jsonl >/dev/null ||
     die 'ready: 越えた前の head の gate の問いの番号を log.jsonl に残していない'
 ok 'ready: 足された問いを受け取ったあとは、前の head の gate の問いだけを越えて review にし、越えた番号を log に残す'
+# ADR-0083 受け入れ条件 6・7（決めたこと 7）: submit は gate の問いを head に依らず数えない。今の head の gate の問いが open のまま残る
+# 作業中の課題でも、dispatcher を回さずに通って review になり、越えた番号を log.jsonl の forced に残す。担当の問いは今までどおり数えて断る
+id6=$(as t5 kanban add '今の head の gate の問い' --profile codex)
+as t5 kanban set "$id6" status=doing review=off "worktree=$tmp/wt" repo=github.com/example/app >/dev/null
+"$andon" issue report "$id6" --pr "$pr" <<<'## Report' >/dev/null
+h6=$(git -C "$tmp/wt" rev-parse HEAD)
+[ "$(cat "$tmp/prhead")" = "$h6" ] || die "前提: PR の head が今の HEAD でない: $(cat "$tmp/prhead") / $h6"
+HC_TERMINAL_ID=dispatcher kanban ask "$id6" 'マージするか' --kind line >/dev/null
+mkdir -p "kanban/issues/$id6/library/questions"
+jq -n --arg r "gate の記録 $PWD/kanban/issues/$id6/library/gate/$h6.json" \
+    '{kind: "line", question: "マージするか", facts: [$r], options: [{label: "オーナーが PR を読んでマージする", pick: true}, {label: "担当に直させる"}], from: "gate"}' \
+    > "kanban/issues/$id6/library/questions/1.json"
+as t7 kanban ask "$id6" '担当の問い' >/dev/null
+jq -n '{kind: "users", question: "担当の問い", options: [{label: "A", pick: true}, {label: "B"}], from: "issue"}' > "kanban/issues/$id6/library/questions/2.json"
+expect_fail "受け取られていない問いがあるので review にしない: $id6#2（open）。答えを受けて問いを received にしてから打ち直す" "$andon" issue submit "$id6"
+! grep -q "$id6#1" "$tmp/err" || die "submit: 今の head の gate の問いを数えた: $(cat "$tmp/err")"
+[ "$(kanban show "$id6" --json | jq -r .issue.status)" = doing ] || die 'submit: 担当の問いが開いているのに review にした'
+ok 'ADR-0083 受け入れ条件 7: 担当の問いが open なら、今の head の gate の問いがあっても submit は理由の1行を出して断る'
+kanban answer "$id6#2" A >/dev/null; as t7 kanban received "$id6#2" >/dev/null
+"$andon" issue submit "$id6" >"$tmp/out" 2>"$tmp/err" || { cat "$tmp/err" >&2; die 'submit: 今の head の gate の問いだけが残るのに断った'; }
+[ "$(kanban show "$id6" --json | jq -r .issue.status)" = review ] || die 'submit: 今の head の gate の問いだけが残るのに review にしない'
+jq -se --arg t "$id6" '[.[] | select(.id == $t and .change.status == "review")] | last | .change.forced == [1]' kanban/log.jsonl >/dev/null ||
+    die "submit: 越えた今の head の gate の問いの番号を log.jsonl に残していない: $(grep "$id6" kanban/log.jsonl | tail -1)"
+grep -qF "$id6#1 は gate が今の head（${h6:0:12}）について出した問いだが、gate の問いは数えない" "$tmp/out" || die "submit: 今の head の gate の問いを数えないことを出さない: $(cat "$tmp/out")"
+[ "$(kanban questions --json | jq -r --arg t "$id6" '.[] | select(.id == $t and .n == 1) | .status')" = open ] || die 'submit: gate の問いを閉じた（閉じるのは dispatcher）'
+ok 'ADR-0083 受け入れ条件 6: 今の head の gate の問いが open のまま残る作業中の課題でも、submit は通って review にし、越えた番号を log.jsonl の forced に残す'
 expect_fail "$id2 は review（andon issue review-request は doing の課題にだけ打てる" "$andon" issue review-request "$id2" <<<'## Report'
 [ "$(kanban show "$id2" --json | jq -r .issue.status)" = review ] || die '断ったのに status が変わった'
 ok 'review-request: review の課題には打てない（定義に無い移り方）'

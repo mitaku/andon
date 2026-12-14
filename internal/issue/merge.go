@@ -613,6 +613,10 @@ func (c *ctx) closeQuestion(name, status, why string) error {
 	return nil
 }
 
+// closeStaleGateQuestions は、gate が今の head（head）で判定を決めたとき（wait と判定できないときを除く）、その判定より前の gate の問いを閉じる:
+// 前の head の問い、前の review の行で出た今の head の問い（ADR-0083 決めたこと 8）、前の review の行で出たどの head の問いか読めない問い。
+// 今の review の行で出た今の head の問い（needs_human の問い・取り込みで引き継いだ問い）と、行で出た読めない問い（片付けの失敗の問いなど）は残す。
+// dispatcher がマージした課題の finish も、数える前にこれで閉じ直す
 func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 	gateQs, _, err := c.openQuestions()
 	if err != nil {
@@ -641,7 +645,19 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 			continue
 		}
 		if old == head || old == carried {
-			// 今の head の記録が、この問いの head から取り込みの形で引き継いだ判定なら、今の問いとして残す（ADR-0068 決めたこと 8）
+			// 今の head（か、今の head の記録が取り込みの形で引き継いだ元の head。ADR-0068 決めたこと 8）の問いは、同じ review の行で
+			// 出たものを今の問いとして残す。前の review の行で出たもの（担当が作業中に戻し、dispatcher が閉じる前に head を変えずに戻した）は、
+			// gate がこの行で決め直したので閉じる（ADR-0083 決めたこと 3・8）。閉じないと、同じ head のまま approve に変わったとき問いが
+			// 残ったまま dispatcher がマージし、片付けが問いで断られる。履歴を読めない問いは残す
+			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N) {
+				continue
+			}
+			why := fmt.Sprintf("担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（%s）で決め直した（記録 %s）", short12(head), record)
+			if err := c.closeQuestion(name, q.Status, why); err != nil {
+				res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（次に打たれたときに閉じ直す）: %v", c.id, name, err))
+				continue
+			}
+			res.Log = append(res.Log, fmt.Sprintf("%s の前の review の行で出た gate の問い %s を閉じた: %s", c.id, name, why))
 			continue
 		}
 		why := fmt.Sprintf("PR の head が動いた（%s → %s）。gate が今の head で決め直した（記録 %s）", short12(old), short12(head), record)

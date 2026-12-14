@@ -1029,7 +1029,7 @@ func (c *ctx) ready(stdout io.Writer) error {
 			return fail("前の課題 %s が done になった。先に andon issue restack %s で既定の branch の先へ載せ替えてから打ち直す", on, c.id)
 		}
 	}
-	stale, err := c.staleGateQuestions()
+	stale, cur, err := c.staleGateQuestions()
 	if err != nil {
 		return err
 	}
@@ -1119,11 +1119,14 @@ func (c *ctx) ready(stdout io.Writer) error {
 	}
 	fmt.Fprintln(stdout, out)
 	for _, q := range slices.Sorted(maps.Keys(stale)) {
-		if stale[q] == "" {
+		switch h := stale[q]; {
+		case h == "":
 			fmt.Fprintf(stdout, "%s は gate が判定できずに出した問い（どの head の問いか読めない）なので数えない（gate が今の head で回ったときに閉じる）\n", q)
-			continue
+		case cur[q]:
+			fmt.Fprintf(stdout, "%s は gate が今の head（%.12s）について出した問いだが、gate の問いは数えない（作業中に戻った課題の問いは dispatcher が閉じ、残っていれば gate がこの review の行で決めたときに閉じる）\n", q, h)
+		default:
+			fmt.Fprintf(stdout, "%s は gate が前の head（%.12s）について出した問いなので数えない（gate が今の head で回ったときに閉じる）\n", q, h)
 		}
-		fmt.Fprintf(stdout, "%s は gate が前の head（%.12s）について出した問いなので数えない（gate が今の head で回ったときに閉じる）\n", q, stale[q])
 	}
 	return nil
 }
@@ -1169,21 +1172,27 @@ func (c *ctx) questionHead(n int) string {
 	return gate.QuestionHead(v.Facts)
 }
 
-func (c *ctx) staleGateQuestions() (map[string]string, error) {
+// staleGateQuestions は、andon issue submit が数えない問い: 受け取られていない gate の問い（from: gate）の全部を、問いの名前から
+// その問いが指す head（どの head の問いか読めなければ空）への map で返す。gate の問いは head に依らず数えない（ADR-0083 決めたこと 7）。
+// gate の判定と問いは課題が今いる review の行のもので、doing に戻った課題の問いは dispatcher が閉じる（決めたこと 3・4）。閉じる前に
+// review へ戻っても、gate がその行で決めたときに前の行の問いを閉じる（決めたこと 8。merge の closeStaleGateQuestions）。
+// cur は、今の head について出た問い（今の head の記録が取り込みの形で前の判定を引き継いでいれば、その元の head の問いも。ADR-0068
+// 決めたこと 8）で、出力の文を分けるためだけに使う。担当や Chief of Staff が出した問いは今までどおり数える（unreceived）
+func (c *ctx) staleGateQuestions() (map[string]string, map[string]bool, error) {
 	heads, err := c.gateQuestionHeads()
 	if err != nil || len(heads) == 0 {
-		return nil, err
+		return nil, nil, err
 	}
 	head, err := c.head()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// 今の head の記録が取り込みの形で前の判定を引き継いでいれば、その元の head を指す問いも今の問いとして数える
-	// （ADR-0068 決めたこと 8。merge の closeStaleGateQuestions と同じ読み方）。
-	// gate が判定できずに出した問い（空の head）は、doing の担当が打つ submit では前の review の行の問いなので数えない
 	carried := carriedFrom(c.l.Library(c.id), head)
-	maps.DeleteFunc(heads, func(_, h string) bool { return h != "" && (h == head || (carried != "" && h == carried)) })
-	return heads, nil
+	cur := map[string]bool{}
+	for q, h := range heads {
+		cur[q] = h != "" && (h == head || (carried != "" && h == carried))
+	}
+	return heads, cur, nil
 }
 
 // readyCandidates は調べる課題（deliverable: candidates。ADR-0006 決めたこと 7）の ready: PR とレビューの代わりに、

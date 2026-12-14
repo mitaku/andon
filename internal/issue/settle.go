@@ -156,6 +156,11 @@ func (c *ctx) settleOne(w contract.Settled, rec map[string]contract.Settled, res
 			c.alignMark(owner+"/"+name, head, mark, res)
 			c.guardQueue(owner+"/"+name, number, v, &w, rec, res, now)
 		}
+		// 作業中に戻った課題の gate の問いは、印を赤に揃えるのと同じ読みで閉じる（ADR-0083 決めたこと 3・4）。PR が閉じていても閉じる。
+		// マージされた PR の問い（dispatcher がマージしたあとの片付けの失敗の問い）は閉じない
+		if (state == "OPEN" || state == "CLOSED") && c.issue.Str("status") == "doing" {
+			c.closeDoingGateQuestions(res)
+		}
 	}
 	if w.State != "MERGED" || engineerDoing {
 		return &w, nil
@@ -269,6 +274,28 @@ func (c *ctx) closeAndFinish(pr string, stderr io.Writer) string {
 		}
 	}
 	return c.finishHoldingIssueLock(stderr)
+}
+
+// DoingGateAnswer は、作業中に戻った課題の gate の問いを dispatcher が閉じるときの答え（ADR-0083 決めたこと 5）。
+// 印は machine。オーナーや Chief of Staff がもう答えていれば答えは書かず、受け取るだけにする（closeQuestion）
+const DoingGateAnswer = "担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す"
+
+// closeDoingGateQuestions は、doing の課題に残る受け取られていない gate の問い（from: gate）を閉じる（ADR-0083 決めたこと 4・5）。
+// settle は課題の鍵の中で走る。閉じそこねたら Log に 1 行を返し、次の読み（1 分後）で閉じ直す。閉じたことも Log に 1 行で返す
+func (c *ctx) closeDoingGateQuestions(res *contract.Settle) {
+	gateQs, _, err := c.openQuestions()
+	if err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の gate の問いを読めない（次に聞いたとき閉じ直す）: %v", c.id, err))
+		return
+	}
+	for _, q := range gateQs {
+		name := fmt.Sprintf("%s#%d", c.id, q.N)
+		if err := c.closeQuestion(name, q.Status, DoingGateAnswer); err != nil {
+			res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（次に聞いたとき閉じ直す）: %v", c.id, name, err))
+			continue
+		}
+		res.Log = append(res.Log, fmt.Sprintf("%s は作業中に戻ったので、gate の問い %s を閉じた（%s）", c.id, name, q.Status))
+	}
 }
 
 type question struct {

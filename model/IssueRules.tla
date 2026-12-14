@@ -122,4 +122,9 @@ R24_NoReserveAfterCancel == cancel => resv = "none"
 \*     internal/issue/merge.go guardLost。ADR-0068 決めたこと 5）。IssueRules.cfg の REACH の行（R26_RegateAfterRulesetRevert lost = FALSE）。
 \*     除くのは、やめる・マージの 5 つ（マージしたあとは回し直さない）・判定のあとの push・止める・オーナーの答えで担当へ返す・rebase を頼む
 
+\* R27 作業中（doing）の課題に、受け取られていない gate の問いは残らない（ADR-0083 決めたこと 3・10）。担当が作業中に戻した課題の
+\*     gate の問いは、dispatcher が次の GitHub の読みで閉じる（internal/issue/settle.go settleOne。ADR-0083 決めたこと 4）。
+\*     モデルは閉じる歩みを作業中へ戻る歩みにまとめる（WorkerTakesRebase・WorkerTakesFix）
+R27_NoGateQuestionWhileDoing == status = "doing" => gq = "none"
+
 ====

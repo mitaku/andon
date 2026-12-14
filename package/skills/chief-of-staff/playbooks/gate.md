@@ -16,13 +16,14 @@ Chief of Staff が決めるのは、依頼書の Settings（`brief.md`。`review
 ## `needs_human` のとき（`<id> asked` で `from: gate`）
 
 1. `issues/<id>/library/questions/<n>.json`（`facts` に理由・PR・gate の記録のパス）と、記録 `library/gate/<head>.json` の `reasons[]` を読む。
+   問いがもう閉じていて、答えが「担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す」なら、オーナーにマージを頼まず何もしない（担当が作業中に戻した課題の問いを dispatcher が閉じた。レビュー待ちに戻れば gate が決め直す）。
 2. 理由が委譲（`delegation: merge=… < tier …`）だけなら照合は通っている。gate は委譲の範囲を最後に見るので、検査・CI・レビュー・受け入れ条件は済んでいる（`docs/contract.md` §7 の「決定式の順」）。オーナーにマージを頼む（3）。
    ほかの理由（conflict・base・作者・予約キーを信じられない・Must fix の見送り・同じ head で2度目の Must fix・gate が判定できない）は、オーナーへ（ask-one-by-one skill の1問ずつ）。
    gate が判定できなかった問いの推奨は「Chief of Staff が原因を直してから回し直す」（印が無いと、必須の check でオーナーもマージできない）。原因を直したら担当に `andon issue submit` を打ち直させ、gate を回し直す。
    直せば済むとオーナーが答えたら、担当へ `hc send` で理由を返す（担当が `kanban start` で戻して直し、同じ手順で返す）。
 3. オーナーにマージを頼む。ほかの問いと同じく返事の本文に書いて終える（ask-one-by-one skill §2）。オーナー待ちの PR の印（`andon/gate`）は緑で、説明文の括弧に理由がある（印の読み方は `docs/operate.md` の「PR の印の読み方」）。課題の番号（タイトル）と PR の URL を書き、何が変わったかを言う。CI の結果も書く。gate の記録 `library/gate/<head>.json` に `reserve_update: true` があれば、その repo は仕組みが働く repo（既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求める）なので、「PR が main より遅れていれば、GitHub はマージを断り、予約のボタン（Enable auto-merge）を出す。それを押せば足りる」と書き添える。担当に rebase を頼まない。予約を見た dispatcher が main を取り込ませ、gate が判定し直して緑の印を書くと、GitHub がマージする（ADR-0068 決めたこと 2・5）。記録に `reserve_update` が無い repo では書き添えない。印が必須でない repo で予約や「Update branch」を押すと、gate が判定し直す前に GitHub がマージしうるので、遅れた PR は今までどおり `finish.md` の影響の表で扱う。レビューの回数と結果、見送った指摘があればそれも、それぞれ文で書く。`andon waiting list --json` のその課題の行の `holds` が1件以上なら、「この後ろで N 件が待っている」を書き足す（N は `holds` の件数。ask-one-by-one skill §2 の 1）。**Chief of Staff はマージしない**（`gh pr merge` は managed settings で打てない）。
    オーナーがマージしたら、dispatcher が次の見回り（1分以内）で拾い、この問いを「オーナーがマージした」と閉じて片付ける（`finish.md`）。問いの答えと受け取りを手で書かない。
-   マージ待ちの PR の rebase を担当に頼んだときも、この問いを手で閉じない。担当の `andon issue submit` は前の head の問いを数えずに通り、gate が今の head で決めたときに dispatcher が閉じる（今の head でもオーナーへ回れば新しい問いが来る）。
+   マージ待ちの PR の rebase を担当に頼んだときも、この問いを手で閉じない。担当が `kanban start` で作業中に戻すと、dispatcher が 1 分以内にこの問いを閉じる。担当の `andon issue submit` は gate の問いを数えずに通り、閉じる前に戻っても gate がレビュー待ちの新しい回で決めたときに閉じる（オーナーへ回れば新しい問いが来る）。
 4. マージの依頼を出した課題はオーナー待ちになり、枠から外れる。続けて `start.md` の 1 で枠を数え直し、空いていれば起動できる課題を起動する（オーナーのマージを待たない）。
 
 ## PR を止める（オーナーに待つよう頼むとき）

@@ -1026,6 +1026,102 @@ ok 'Chief Engineer の文書の PR は、review に入って PR を読んだと�
 HC_TERMINAL_ID=t5 kanban done "$ce2" >/dev/null
 sed -i "/^t7 $ce2\$/d" "$tmp/hc/live"
 
+park "$id"
+# 4l. ADR-0083（作業中に戻った課題の gate の問い）。受け入れ条件 1〜5・8。dispatcher は、作業中に戻った課題に残る受け取られていない
+#     gate の問いを、印を赤に揃えるのと同じ PR の読み（settle の 1 分に 1 回）で閉じる（ADR-0083 決めたこと 3・4）。答えは決めた文で印は
+#     machine、オーナーの答えは上書きしない（ADR-0083 決めたこと 5）。review の課題の問いと、マージ済みの PR の問い（片付けの失敗の問い）は
+#     閉じない。gate は新しい review の行で決めたとき、前の行で出た今の head の問いを閉じる（ADR-0083 決めたこと 8）
+# qst <id> <n>: 問いの status・答え・誰が決めたかの印（kanban questions は受け取った問いを出さないので、kanban show の問いを読む）
+qst() { kanban show "$1" --json | jq -r --argjson n "$2" '.questions[]? | select(.n == $n) | "\(.status)|\(.answer // "")|\(.decidedBy // "")"'; }
+mergerow() { "$andon" waiting list --project demo --json | jq -e --arg q "$1" 'any(.items[]; .kind == "merge" and .question == $q)' >/dev/null; }
+doing_answer='担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す'
+# 受け入れ条件 3: review のままなら、PR を読む巡を過ぎても問いは open のままで、オーナー待ちの一覧にマージの依頼が出続ける
+g1=$(newtask '作業中に戻った gate の問い' person)
+to_gate "$g1" package/gate.json
+jq -e '.from == "gate"' "$L/issues/$g1/library/questions/1.json" >/dev/null || die '前提: needs_human の問いが無い'
+mergerow "$g1#1" || die "前提: オーナー待ちの一覧にマージの依頼が無い"
+watch_due "$g1"; n=$(wc -l < "$tmp/gh/states"); dispatcher
+[ "$(wc -l < "$tmp/gh/states")" = $((n + 1)) ] || die '前提: review の課題の PR を settle が読んでいない'
+[ "$(qst "$g1" 1)" = 'open||' ] || die "review の課題の gate の問いを閉じた: $(qst "$g1" 1)"
+mergerow "$g1#1" || die "review の課題のマージの依頼がオーナー待ちの一覧から消えた: $("$andon" waiting list --project demo --json | jq -c .items)"
+ok 'ADR-0083 受け入れ条件 3: review の課題の gate の問いは、PR を読む巡を過ぎても open のまま残り、オーナー待ちの一覧にマージの依頼が出続ける'
+# 受け入れ条件 1・5: 作業中に戻すと、PR を読む巡で決めた文と印 machine で閉じる。そのあと stop-check は待ちと読まない（止める）
+restart "$g1"
+[ "$(qst "$g1" 1)" = 'open||' ] || die "前提: 作業中に戻しただけで問いが閉じた: $(qst "$g1" 1)"
+: > "$tmp/dispatcher.log"; watch_due "$g1"; dispatcher
+[ "$(qst "$g1" 1)" = "received|$doing_answer|machine" ] || die "作業中に戻った課題の gate の問いを決めた文と印 machine で閉じない: $(qst "$g1" 1)"
+grep -q "$g1 は作業中に戻ったので、gate の問い $g1#1 を閉じた（open）" "$tmp/dispatcher.log" || die "閉じたことをログに書かない: $(cat "$tmp/dispatcher.log")"
+[ "$(pending "$g1" answered)" = null ] || die "dispatcher が閉じた問いの答えを Chief of Staff に知らせた: $(pending "$g1" answered)"
+out=$(cd "$ANDON_WORKSPACE/.worktrees/app/demo-$g1" && HC_TERMINAL_ID=t7 "$andon" issue stop-check "$g1" <<<'{"stop_hook_active":false}' 2>/dev/null)
+jq -e --arg id "$g1" '.decision == "block" and (.reason | startswith("\($id) は doing のまま"))' <<<"$out" >/dev/null ||
+    die "gate の問いを閉じたあとも stop-check が待ちと読んで通した: $out"
+ok 'ADR-0083 受け入れ条件 1・5: 作業中に戻った課題の gate の問いは、PR を読む巡で決めた文と印 machine で received になり、stop-check は待ちと読まない'
+HC_TERMINAL_ID=t5 kanban done "$g1" >/dev/null; sed -i "/^t7 $g1\$/d" "$tmp/hc/live"
+# 受け入れ条件 2: オーナーが答えた（answered）問いは、答えの文と印を変えずに received にする
+g2=$(newtask '答えのある gate の問い' person)
+to_gate "$g2" package/gate.json
+jq -e '.from == "gate"' "$L/issues/$g2/library/questions/1.json" >/dev/null || die '前提: needs_human の問いが無い'
+HC_TERMINAL_ID=t5 kanban answer "$g2#1" --decided-by owner '担当に直させる' >/dev/null
+restart "$g2"
+watch_due "$g2"; dispatcher
+[ "$(qst "$g2" 1)" = 'received|担当に直させる|owner' ] || die "オーナーの答えを上書きした・受け取らない: $(qst "$g2" 1)"
+ok 'ADR-0083 受け入れ条件 2: オーナーが答えた gate の問いは、作業中に戻ったあと答えの文と印を変えずに received になる'
+HC_TERMINAL_ID=t5 kanban done "$g2" >/dev/null; sed -i "/^t7 $g2\$/d" "$tmp/hc/live"
+# 受け入れ条件 8（オーナーへ回す側）: dispatcher が閉じる前に head を変えずに submit で戻ると、gate が新しい review の行で同じ head を
+# オーナーへ回すとき、前の問いを決めたこと 8 の文で閉じ、新しい問いが 1 つだけ open になる
+g3=$(newtask '閉じる前に戻る' person)
+to_gate "$g3" package/gate.json
+jq -e '.from == "gate"' "$L/issues/$g3/library/questions/1.json" >/dev/null || die '前提: needs_human の問いが無い'
+restart "$g3"
+as_worker "$g3" submit || die 'gate の問いが open のままの submit が断った'
+dispatcher
+rec=$L/issues/$g3/library/gate/$head.json
+[ "$(qst "$g3" 1)" = "received|担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（${head:0:12}）で決め直した（記録 $rec）|machine" ] ||
+    die "前の review の行の今の head の問いを決めたこと 8 の文で閉じない: $(qst "$g3" 1)"
+[ "$(kanban questions --json | jq --arg t "$g3" '[.[] | select(.id == $t and .status != "received")] | length')" = 1 ] && [ "$(qst "$g3" 2)" = 'open||' ] &&
+    jq -e '.from == "gate"' "$L/issues/$g3/library/questions/2.json" >/dev/null || die "新しい gate の問いが 1 つだけ open でない: $(kanban questions --json | jq -c --arg t "$g3" '[.[] | select(.id == $t)]')"
+ok 'ADR-0083 受け入れ条件 8: head を変えずに戻った課題を gate が同じ head でオーナーへ回すと、前の問いを決めた文で閉じ、新しい問いが 1 つだけ open になる'
+HC_TERMINAL_ID=t5 kanban answer "$g3#2" x >/dev/null; HC_TERMINAL_ID=t5 kanban received "$g3#2" >/dev/null
+HC_TERMINAL_ID=t5 kanban done "$g3" >/dev/null; sed -i "/^t7 $g3\$/d" "$tmp/hc/live"
+# 受け入れ条件 8（approve の側）: 同じ形で、戻る間にオーナーが委譲を広げ（merge C）課題の merge が auto に変わって、gate が同じ head を
+# approve と決めたら、前の問いは閉じていて、dispatcher のマージのあとの片付けが通り、課題は done になる
+g4=$(newtask '閉じる前に戻って approve' person)
+to_gate "$g4" package/gate.json
+jq -e '.from == "gate"' "$L/issues/$g4/library/questions/1.json" >/dev/null || die "前提: needs_human の問いが無い: $(grep "$g4" "$tmp/dispatcher.log" | tail -3)"
+restart "$g4"
+cp project.json "$tmp/project.json.g4"
+as_owner "$andon" delegation grant merge C --evidence x >/dev/null 2>"$tmp/err" || die "前提: merge C を委譲できない: $(cat "$tmp/err")"
+HC_TERMINAL_ID=t5 kanban set "$g4" merge=auto >/dev/null
+as_worker "$g4" submit || die 'gate の問いが open のままの submit が断った'
+dispatcher
+cp "$tmp/project.json.g4" project.json; as_owner git -C "$tmp/plant" commit -qam '委譲を戻す'   # あとの場面の委譲を変えない
+[ -e "$tmp/gh/merged" ] || die "前提: 同じ head を approve と決めてマージしていない: $(grep "$g4" "$tmp/dispatcher.log" | tail -3)"
+kanban show "$g4" --json | jq -e '.issue.status == "done"' >/dev/null || die "approve でマージしたあとの片付けが gate の問いで断られた: $(grep "$g4" "$tmp/dispatcher.log" | tail -3)"
+[ "$(qst "$g4" 1 | cut -d'|' -f1,3)" = 'received|machine' ] && [ ! -e "$L/issues/$g4/library/questions/2.json" ] ||
+    die "前の行の問いを閉じない・片付けの失敗の問いを出した: $(kanban questions --json | jq -c --arg t "$g4" '[.[] | select(.id == $t)]')"
+gh_reset
+ok 'ADR-0083 受け入れ条件 8: head を変えずに戻った課題を gate が同じ head で approve と決めると、前の問いは閉じていて、dispatcher のマージのあとの片付けが通り done になる'
+# 受け入れ条件 4: dispatcher がマージして片付けそこねた問いは、作業中に戻しても閉じない（PR はマージ済み）
+g5=$(newtask '片付けそこねた問い' auto)
+g5wt=$ANDON_WORKSPACE/.worktrees/app/demo-$g5
+work "$g5" docs/a.md
+(cd "$g5wt" && HC_TERMINAL_ID=t7 "$andon" issue ask "$g5" - <<<'{"kind":"users","question":"どちらにするか","options":[{"label":"A","pick":true},{"label":"B"}],"from":"issue"}' >/dev/null)
+as_worker "$g5" report --pr https://github.com/example/app/pull/7
+as_worker "$g5" review-request
+dispatcher
+review_by "$g5-r1" '[]'
+(cd "$g5wt" && HC_TERMINAL_ID=t7 kanban review "$g5" --force >/dev/null)
+dispatcher
+[ -e "$tmp/gh/merged" ] && jq -e '.from == "gate"' "$L/issues/$g5/library/questions/2.json" >/dev/null || die "前提: マージのあとの片付けの失敗の問いが無い: $(grep "$g5" "$tmp/dispatcher.log" | tail -3)"
+HC_TERMINAL_ID=t5 kanban answer "$g5#1" A >/dev/null; HC_TERMINAL_ID=t7 kanban received "$g5#1" >/dev/null
+restart "$g5"
+watch_due "$g5"; dispatcher
+[ "$(qst "$g5" 2)" = 'open||' ] || die "マージ済みの PR の片付けの失敗の問いを、作業中に戻ったことで閉じた: $(qst "$g5" 2)"
+HC_TERMINAL_ID=t5 kanban answer "$g5#2" x >/dev/null; HC_TERMINAL_ID=t5 kanban received "$g5#2" >/dev/null
+HC_TERMINAL_ID=t5 "$andon" issue finish "$g5" >/dev/null || die '問いを受け取ったあとの finish が通らない'
+gh_reset
+ok 'ADR-0083 受け入れ条件 4: dispatcher がマージして片付けそこねた問いは、作業中に戻しても PR を読む巡を過ぎて open のまま残る'
+
 # 4j. ADR-0056 A6（止める場面）: Chief of Staff が止めた課題（予約キー hold）は gate を回さない。判定のあとに止めたら、判定を捨てて
 #     gate の問いを閉じ、緑を黄（メンテナーの確認を待っています）に揃える。外したら次の巡で gate から回し直す。理由の課題が done に
 #     なったら、止めが残っている間だけ1回知らせる（ADR-0056 決めたこと 7・9）
