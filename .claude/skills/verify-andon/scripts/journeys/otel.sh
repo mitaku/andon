@@ -309,11 +309,15 @@ elif [ -z "$cxid" ]; then
   echo "note ot-breakdown-codex:当てたあとに Codex で起動した課題の置き場の記録に、打たれたプロンプトのターン（turn/start）がまだ無い。内訳の interactions に Codex のプロンプトを数えることは確かめていない"
 else
   co=$cxk/issues/$cxid/library/outcome.json coat= ci=
-  coat=$(jq -r '.at // ""' "$co" 2>/dev/null) || coat=
-  if [ -z "$coat" ]; then
+  # at は字の順で端と比べるので、秒までの UTC の Z の形の文字列でなければ（ずれの付いた形・秒の下の桁・文字列でない値）比べずに読めないと出す。
+  # 結果の記録は dispatcher が 1 回だけ書いて書き直さないので、前の dispatcher が書いた記録は打ち直しても変わらない
+  coat=$(jq -r '.at | strings' "$co" 2>/dev/null) || coat=
+  if [ ! -e "$co" ]; then
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid に、当てたあとに書いた結果の記録（$co）がまだ無い。課題が片付いて dispatcher が書いたあとに打ち直す"
+  elif ! [[ "$coat" =~ $zform ]]; then
+    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co の at ${coat:-（無いか文字列でない）} が読めない（秒までの UTC の Z の形でない。どの dispatcher が書いたか決まらない）。比べていない"
   elif [[ "$coat" < "$d_at" ]]; then
-    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、dispatcher が切り替わった $d_at より前（前の dispatcher が書いた）。課題が片付いて当てた dispatcher が書いたあとに打ち直す"
+    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、dispatcher が切り替わった $d_at より前（前の dispatcher が書いた）。比べていない"
   elif [ -n "$d_until" ] && ! [[ "$coat" < "$d_until" ]]; then
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、次の dispatcher に切り替わった $d_until から後（次の dispatcher が書いた）。比べていない"
   else
