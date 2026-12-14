@@ -12,12 +12,22 @@ import (
 // origin が応答しない（ls-remote か fetch が返らない）repo では、待つ長さで切り、確かめられなかった理由の 1 行を返す。
 // 切らないと、andon retro apply が flock を持ったまま止まる。
 func TestPathFactsGiveUpOnSilentOrigin(t *testing.T) {
+	// hold は返らない形。self は git 自身が止まる。ほかは git が子（remote helper の代わり）を残して止まり、子が pipe を持ち続ける
+	// （both は標準出力と標準エラー、stdout・stderr は片方だけ）。期限で git を止めても、子が pipe を持つと出力の読み取りが終わらない
+	holds := map[string]string{
+		"self":   "exec sleep 30",
+		"both":   "sleep 30 & wait",
+		"stdout": "sleep 30 2>/dev/null & wait",
+		"stderr": "sleep 30 >/dev/null & wait",
+	}
 	for _, stuck := range []string{"ls-remote", "fetch"} {
-		t.Run(stuck, func(t *testing.T) { silentOrigin(t, stuck) })
+		for _, hold := range []string{"self", "both", "stdout", "stderr"} {
+			t.Run(stuck+"-"+hold, func(t *testing.T) { silentOrigin(t, stuck, holds[hold]) })
+		}
 	}
 }
 
-func silentOrigin(t *testing.T, stuck string) {
+func silentOrigin(t *testing.T, stuck, hold string) {
 	ghq := t.TempDir()
 	t.Setenv("GHQ_ROOT", ghq)
 	t.Setenv("HOME", ghq)
@@ -34,7 +44,7 @@ func silentOrigin(t *testing.T, stuck string) {
 		}
 	}
 	bin := t.TempDir()
-	script := "#!/usr/bin/env bash\nfor a in \"$@\"; do [ \"$a\" = " + stuck + " ] && exec sleep 30; done\nexec " + real + " \"$@\"\n"
+	script := "#!/usr/bin/env bash\nfor a in \"$@\"; do [ \"$a\" = " + stuck + " ] && { " + hold + "; exit 1; }; done\nexec " + real + " \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

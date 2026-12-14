@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -200,6 +201,13 @@ func gitIn(dir string, args ...string) (string, error) {
 func gitInCtx(ctx context.Context, dir string, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
 	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if ctx.Done() != nil {
+		// 期限のある呼び出しでは、git の子（remote helper など）も一緒に止める。git だけを止めると、子が標準出力か標準エラーの
+		// pipe を持ち続けて読み取りが終わらない。プロセスグループごと止め、それでも閉じない pipe は WaitDelay で切る
+		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+		c.WaitDelay = time.Second
+	}
 	var errb strings.Builder
 	c.Stderr = &errb
 	out, err := c.Output()
