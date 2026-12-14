@@ -720,7 +720,8 @@ func (c *ctx) stackOn(p *startPlan) error {
 	return nil
 }
 
-// waitDesign は、まだ done でない Chief Engineer の課題（文書の PR が main に入っていない）から切った課題の起動を断る。
+// waitDesign は、文書の PR が main に入っていない Chief Engineer の課題から切った課題の起動を断る。done でない課題は
+// 入っていないと読み、done の課題は PR があればマージされたかを確かめる（designMerged）。
 // 切った課題と見るのは、その Chief Engineer の課題を parent（親をたどった先も）か after に持つ課題と、依頼書か links が
 // その文書の PR（report.json の pr。<owner>/<repo>/pull/<番号>・<owner>/<repo>#<番号>、同じ repo なら #<番号>・PR <番号>・pull/<番号>）
 // か文書の branch を指す課題。文書が main に入る前に起動すると、担当は ADR を PR の branch から読み、完了条件の決定の索引の行を
