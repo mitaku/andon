@@ -2,7 +2,6 @@ tests/andon-dispatcher.sh	lastmark "$head" | grep -q '' ||
 tests/andon-dispatcher.sh	[ "$(marks "$head")" = $((n + 1)) ] && lastmark "$head" | grep -q '' ||
 tests/andon-dispatcher.sh	[ "$(marks "$head")" = $((n + 1)) ] && lastmark "$head" | grep -q '' ||
 tests/andon-dispatcher.sh	[ "$(marks "$head")" = 1 ] && lastmark "$head" | grep -q '' ||
-tests/andon-dispatcher.sh	[ "$(marks "$head")" = 2 ] && lastmark "$head" | grep -q '' && kanban show "$ce2" --json | jq -e '' >/dev/null ||
 tests/andon-dispatcher.sh	kanban show "$hd" --json | jq -e '' >/dev/null && lastmark "$head" | grep -q '' || die ''
 tests/andon-dispatcher.sh	[ "$(marks "$head")" = $((n + 1)) ] && lastmark "$head" | grep -q '' ||
 tests/andon-dispatcher.sh	lastmark "$head" | grep -q '' || die "外したあと gate が印を書かない: $(lastmark "$head")"

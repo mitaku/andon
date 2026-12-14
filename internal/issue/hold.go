@@ -115,17 +115,26 @@ func (c *ctx) holdMark() (string, error) {
 	}
 	f := c.markFacts(head, have)
 	f.Held = true
+	// 古い base の文書の PR は渡していないので黄にせず赤にする（ADR-0056 決めたこと 19）。読めなければ黄にする（止める側）
+	_ = c.engineerStale(&f, slug, number, head, v.Base)
 	m, write := gate.WantMark(f)
 	if !write {
 		if have.State == "pending" {
 			return "PR の印はもう黄", nil
 		}
+		if f.Stale != "" {
+			return "古い base の文書の PR なので、印は赤のまま", nil
+		}
 		return "今の commit はまだ渡していないので印は書かない", nil
 	}
-	if err := postMark(slug, head, m); err != nil {
-		return "", fmt.Errorf("PR の印を黄にできない（%v）", err)
+	color := "黄"
+	if m.State == "failure" {
+		color = "赤（古い base の文書の PR）" // ADR-0056 決めたこと 19
 	}
-	return fmt.Sprintf("PR の印を黄にした（commit %s）", short12(head)), nil
+	if err := postMark(slug, head, m); err != nil {
+		return "", fmt.Errorf("PR の印を%sにできない（%v）", color, err)
+	}
+	return fmt.Sprintf("PR の印を%sにした（commit %s）", color, short12(head)), nil
 }
 
 // unhold は課題の鍵と gate の鍵の中で、予約キー hold を消す。印は書かない（ADR-0056 決めたこと 8）。

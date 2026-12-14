@@ -64,6 +64,9 @@ func describe(decision string, reasons []string) string {
 type MarkFacts struct {
 	Status   string // 課題の status（review・doing。ほかは書かない）
 	Engineer bool   // Chief Engineer の文書の PR（gate を通らない。review に入ったら緑。ADR-0056 決めたこと 6）
+	// Stale は、文書の PR が古い base であることの理由（StaleBaseOf。古くなければ空）。実装の PR の gate が「base が古い」で
+	// 差し戻すのと同じ読みで、文書の PR を緑にせず赤にし、止めても黄にしない（渡していない。ADR-0056 決めたこと 19）
+	Stale    string
 	Decision string // dispatcher が持つ、今の head を gate が判定した結果（無ければ空）
 	Reasons  []string
 	Held     bool
@@ -76,7 +79,8 @@ type MarkFacts struct {
 // 書かない（false）のは、あるべき印が無いとき（判定の前・wait・止めていて渡していない・doing で緑が残っていない）と、
 // 同じ状態と説明文の印が既にあるとき。
 //
-//	止めていて、渡している（判定が approve か needs_human・CE の文書の PR が review・今の印が緑） → 黄（pending）
+//	CE の文書の PR が review で、古い base（StaleBaseOf）。止めていても                              → 赤（実装の PR の「base が古い」と同じ文）
+//	止めていて、渡している（判定が approve か needs_human・CE の文書の PR が review・今の印が緑）     → 黄（pending）
 //	止めていて、渡していない                                                                   → 書かない
 //	doing で、今の印が緑                                                                         → 赤（担当が直しています）
 //	CE の文書の PR が review                                                                     → 緑（仕様・設計の文書です）
@@ -92,6 +96,9 @@ func WantMark(f MarkFacts) (Mark, bool) {
 func wantMark(f MarkFacts) (Mark, bool) {
 	released := f.Have.State == "success" || f.Decision == "approve" || f.Decision == "needs_human" || (f.Engineer && f.Status == "review")
 	switch {
+	case f.Engineer && f.Status == "review" && f.Stale != "":
+		// 古い base の文書の PR は、止めていても赤（渡していない。黄にすると古い base の理由が印に出ない。ADR-0056 決めたこと 19）
+		return Mark{"failure", describe("fix", []string{f.Stale})}, true
 	case f.Held:
 		if released {
 			return Mark{"pending", heldDescription}, true

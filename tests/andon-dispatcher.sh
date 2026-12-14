@@ -1018,9 +1018,20 @@ watch_due "$ce2"; dispatcher
 [ "$(marks "$head")" = 1 ] && lastmark "$head" | grep -q 'state=success -f description=andon gate: 仕様・設計の文書です。メンテナーがマージします$' ||
     die "Chief Engineer の文書の PR に緑を書かない: $(lastmark "$head")"
 [ ! -e "$L/issues/$ce2/library/gate" ] || die 'Chief Engineer の課題に gate を回した'
+# 分かれ目より後に既定ブランチで検査の置き場が変わったら、緑のまま残さず赤（実装の PR の「base が古い」と同じ読み。ADR-0056 決めたこと 19）
+echo '{"ahead_by":1,"files":[{"filename":"tests/adr-index.sh","previous_filename":null}]}' > "$tmp/gh/compare.json"
+watch_due "$ce2"; dispatcher
+[ "$(marks "$head")" = 2 ] && grep -q 'state=failure -f description=andon gate: 作った側が直してから出し直す変更です（PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（tests/adr-index.sh）' <<<"$(lastmark "$head")" ||
+    die "既定ブランチで検査の置き場が動いたのに、Chief Engineer の文書の PR の緑を赤にしない: $(lastmark "$head")"
+# 検査の置き場でないファイルだけが動いたなら緑に戻す（取り直した base と同じ）
+echo '{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}' > "$tmp/gh/compare.json"
+watch_due "$ce2"; dispatcher; rm "$tmp/gh/compare.json"
+[ "$(marks "$head")" = 3 ] && grep -q 'state=success -f description=andon gate: 仕様・設計の文書です。メンテナーがマージします$' <<<"$(lastmark "$head")" ||
+    die "検査の置き場の動いていない Chief Engineer の文書の PR を緑に戻さない: $(lastmark "$head")"
+ok 'Chief Engineer の文書の PR は、分かれ目より後に既定ブランチで検査の置き場が変わったら赤、変わっていなければ緑'
 (cd "$cwt2" && HC_TERMINAL_ID=t7 kanban start "$ce2" >/dev/null)   # オーナーと話し直す（doing に戻った）
 watch_due "$ce2"; dispatcher
-[ "$(marks "$head")" = 2 ] && lastmark "$head" | grep -q 'state=failure -f description=andon gate: 作った側が直しています$' && kanban show "$ce2" --json | jq -e '.issue.status == "doing"' >/dev/null ||
+[ "$(marks "$head")" = 4 ] && grep -q 'state=failure -f description=andon gate: 作った側が直しています$' <<<"$(lastmark "$head")" && kanban show "$ce2" --json | jq -e '.issue.status == "doing"' >/dev/null ||
     die "doing に戻った Chief Engineer の文書の PR の緑を赤にしない: $(lastmark "$head")"
 ok 'Chief Engineer の文書の PR は、review に入って PR を読んだとき緑（仕様・設計の文書です）、doing に戻ったら赤。閉じた PR には書かない（ADR-0056 A6）'
 HC_TERMINAL_ID=t5 kanban done "$ce2" >/dev/null
