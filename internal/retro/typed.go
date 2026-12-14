@@ -36,18 +36,39 @@ type owner struct {
 }
 
 var (
-	pastedOpen  = regexp.MustCompile(`^<pasted_content[^>]*>\s*`)
+	pastedOpen  = regexp.MustCompile(`^(?:<pasted_content[^>]*>\s*)+`)
 	pastedClose = regexp.MustCompile(`\s*</pasted_content[^>]*>$`)
 	wrappers    = []string{"<hc from=", "<news ", "<news>", "<task-notification>"}
 	// hc が自分で打ち込む子の端末の知らせ（送り手が無く、<hc> の直後に端末の address と名前、続けて状態を置く）。
-	// 例: <hc>t709 sample-pkg exited (exit 0). Read: hc read t709</hc>。オーナーの文を落とさないよう、状態の語まで照らす。
-	hcNote = regexp.MustCompile(`^<hc>t[0-9a-z]+( \S+)? (exited|is blocked) \(`)
+	// 例: <hc>t709 sample-pkg exited (exit 0). Read: hc read t709</hc>。別のマシンの端末は vps/t3 の形。
+	// オーナーの文を落とさないよう、状態の語まで照らす。
+	hcNote    = regexp.MustCompile(`(?i)^<hc>\s*(?:[a-z0-9_.-]+/)?t[0-9a-z]+(?:\s+[^\n]*?)?\s+(?:exited|is blocked)\s*\(`)
+	hcNoteEnd = regexp.MustCompile(`(?i)</hc>`)
 )
 
+// hcNotes は文が hc の子の端末の知らせだけでできているか。先頭から知らせを1つずつ剥がし、残りが空なら真。
+// 知らせの後ろにオーナーの文が続けば、その文を残すため偽。
+func hcNotes(s string) bool {
+	if !hcNote.MatchString(s) {
+		return false
+	}
+	for hcNote.MatchString(s) {
+		end := hcNoteEnd.FindStringIndex(s)
+		if end == nil {
+			return true
+		}
+		s = trimLead(s[end[1]:])
+	}
+	return pastedClose.ReplaceAllString(s, "") == ""
+}
+
+func trimLead(s string) string {
+	return strings.TrimLeft(strings.TrimSpace(s), "\ufeff")
+}
+
 func wrappedText(s string) bool {
-	s = strings.TrimSpace(s)
-	s = pastedOpen.ReplaceAllString(s, "")
-	if hcNote.MatchString(s) {
+	s = pastedOpen.ReplaceAllString(trimLead(s), "")
+	if hcNotes(s) {
 		return true
 	}
 	for _, w := range wrappers {
