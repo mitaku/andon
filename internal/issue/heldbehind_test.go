@@ -325,8 +325,7 @@ func TestMarkFactsIgnoresOldRecordAfterUnhold(t *testing.T) {
 
 // 積んだ課題で gate が判定できずに記録を書かずに behind を決めた回は、同じ head に前の回（review に入り直す前）の判定の記録
 // （approve・needs_human・fix）が残っていても、その記録の判定から印を書かない。merge の記録の判定と記録の判定が違えば、記録は今の回の
-// 判定でない。止めは挟まない（止めを挟む場面は TestMarkFactsIgnoresOldRecordAfterUnhold）。積んでいない課題で gate が判定できずに
-// 決める needs_human は merge の記録に head を書かないので、decidedThisRound が持たず、この道に入らない。
+// 判定でない。止めは挟まない（止めを挟む場面は TestMarkFactsIgnoresOldRecordAfterUnhold）。
 func TestAlignMarkIgnoresOldRecordWhenGateFailed(t *testing.T) {
 	for _, c := range []struct{ old, now string }{
 		{"approve", "behind"},
@@ -370,6 +369,53 @@ func TestAlignMarkIgnoresOldRecordWhenGateFailed(t *testing.T) {
 			cx.alignMark("example/sample-site", head, gate.Mark{}, &res)
 			if b, err := os.ReadFile(calls); err != nil || !strings.Contains(string(b), "statuses/"+head) {
 				t.Errorf("今の回の %s の記録から印を書かない: %q %v\nlog: %v", c.now, b, err, res.Log)
+			}
+		})
+	}
+}
+
+// merge の記録の判定と gate の記録の判定が同じ head・今の review の行で一致すれば、記録から判定の印を書き、違えば書かない。
+// 違う形には、積んでいない課題で、merge が今の回の approve の記録を引き継いでマージに進みかけ（head は控えた）、gate を回し直して
+// 判定できずに決めた needs_human（記録は無い）も入る。記録の無い判定からは印を書かない（積んでいない課題の判定できない needs_human は
+// ふだん head を控えず、印を書かないのと同じ）。
+func TestMarkFactsNeedsMatchingDecision(t *testing.T) {
+	head := strings.Repeat("c", 40)
+	for _, c := range []struct {
+		merge, record string
+		want          string // 書く印の状態（空なら書かない）
+	}{
+		{"approve", "approve", "success"},
+		{"needs_human", "needs_human", "success"},
+		{"fix", "fix", "failure"},
+		{"behind", "behind", "pending"},
+		{"needs_human", "approve", ""},
+		{"approve", "needs_human", ""},
+		{"approve", "fix", ""},
+		{"fix", "approve", ""},
+	} {
+		t.Run(c.merge+"・"+c.record, func(t *testing.T) {
+			f := newHeldBehindFixture(t)
+			if _, gated := f.round("10:00:00"); !gated {
+				t.Fatal("前提: 最初の巡が gate を回さない")
+			}
+			w := f.mergeRecord()
+			if w.Row == 0 || w.Sha != head {
+				t.Fatalf("前提: merge の記録が今の行と head を持たない: %+v", w)
+			}
+			w.Decision = c.merge
+			b, _ := json.Marshal(map[string]contract.Merging{"T-0002": w})
+			if err := os.WriteFile(dispatcher.MergePath(f.l.Slug), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f.gateRecord(`{"head":"` + head + `","at":"2026-11-20T10:00:00Z","decision":"` + c.record + `","reasons":["理由"],"merged":false}`)
+			is, err := f.l.Show("T-0002")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cx := &ctx{l: f.l, id: "T-0002", issue: is}
+			m, ok := gate.WantMark(cx.markFacts(head, gate.Mark{}))
+			if got := map[bool]string{true: m.State}[ok]; got != c.want {
+				t.Errorf("merge の記録 %s・gate の記録 %s の印 %q（want %q）", c.merge, c.record, got, c.want)
 			}
 		})
 	}
