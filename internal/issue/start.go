@@ -721,40 +721,50 @@ func (c *ctx) stackOn(p *startPlan) error {
 }
 
 // waitDesign は、まだ done でない Chief Engineer の課題（文書の PR が main に入っていない）から切った課題の起動を断る。
-// 切った課題と見るのは、その Chief Engineer の課題を parent か after に持つ課題と、依頼書か links がその文書の PR
-// （report.json の pr の URL・同じ repo の #<番号>）か文書の branch を指す課題。文書が main に入る前に起動すると、担当は ADR を
-// PR の branch から読み、完了条件の決定の索引の行を直せずに残す。積んで起動する道（stackOn）もここで止まる。
-// Chief Engineer の課題とレビュアーの課題はここで見ない（レビュアーはこのあとの確かめが断る）。
+// 切った課題と見るのは、その Chief Engineer の課題を parent（親をたどった先も）か after に持つ課題と、依頼書か links が
+// その文書の PR（report.json の pr。<owner>/<repo>/pull/<番号>・<owner>/<repo>#<番号>、同じ repo なら #<番号>・PR <番号>・pull/<番号>）
+// か文書の branch を指す課題。文書が main に入る前に起動すると、担当は ADR を PR の branch から読み、完了条件の決定の索引の行を
+// 直せずに残す。積んで起動する道（stackOn）もここで止まる。Chief Engineer の課題と、parent のあるレビュアーの課題はここで見ない
+// （レビュアーはこのあとの確かめが断る）。読めない issue.yaml と report.json は、空と取り違えずに断る。
 func (c *ctx) waitDesign(p *startPlan) error {
 	profile := c.issue.Str("profile")
-	if profile == chiefengineer.Profile || ledger.IsReviewerProfile(profile) {
+	if profile == chiefengineer.Profile || ledger.IsReviewerProfile(profile) && c.issue.Str("parent") != "" {
 		return nil
 	}
-	ts, err := c.designIssues()
+	ces, parents, err := c.designIssues()
 	if err != nil {
 		return fail("%s の起動の前に、Chief Engineer の課題を読めない（文書の PR が main に入ったか確かめられない）: %v", c.id, err)
 	}
 	brief, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", c.id, "brief.md")) // 無ければこのあとの確かめが断る
 	text := string(brief) + "\n" + strings.Join(strList(c.issue["links"]), "\n")
 	repo, parent, after := c.issue.Str("repo"), c.issue.Str("parent"), c.after()
-	for _, t := range ts {
+	var up []string // parent をたどった先（parent の parent から）。輪は一度見た所で切る
+	for seen, q := map[string]bool{c.id: true, parent: true}, parents[parent]; q != "" && !seen[q]; q = parents[q] {
+		seen[q] = true
+		up = append(up, q)
+	}
+	for _, t := range ces {
 		ce := t.Str("id")
-		if t.Str("profile") != chiefengineer.Profile || t.Str("status") == "done" || ce == "" || ce == c.id {
+		if t.Str("status") == "done" || ce == "" || ce == c.id {
 			continue
 		}
 		pr := ""
 		if r, err := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json")); err == nil {
 			pr = r.PR
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fail("%s の起動の前に、Chief Engineer の課題 %s の report.json が読めない（文書の PR を指すか確かめられない）: %v", c.id, ce, err)
 		}
 		why := ""
 		switch {
 		case parent == ce:
 			why = "parent が " + ce
+		case slices.Contains(up, ce):
+			why = "parent をたどると " + ce + " に着く"
 		case slices.Contains(after, ce):
 			why = "after に " + ce + " がある"
-		case pr != "" && mentionsPR(text, pr, repo == t.Str("repo")):
+		case pr != "" && mentionsPR(text, pr, sameRepo(repo, t.Str("repo"))):
 			why = "依頼書か links が文書の PR " + pr + " を指す"
-		case t.Str("branch") != "" && strings.Contains(text, t.Str("branch")):
+		case t.Str("branch") != "" && refers(text, t.Str("branch"), branchByte, branchByte):
 			why = "依頼書か links が文書の branch " + t.Str("branch") + " を指す"
 		default:
 			continue
@@ -770,17 +780,18 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	return nil
 }
 
-// designIssues は kanban の Chief Engineer の課題（profile chief-engineer）を issue.yaml から直に読む（andon waiting と同じ読み方。
-// kanban の CLI の list は全部の課題を出して重い）。issues の置き場が無ければ空。読めない issue.yaml は Chief Engineer の課題か
-// 分からないので断る。
-func (c *ctx) designIssues() ([]ledger.Issue, error) {
+// designIssues は kanban の課題を issue.yaml から直に読み（andon waiting と同じ読み方。kanban の CLI の list は全部の課題を
+// 出して重い）、Chief Engineer の課題（profile chief-engineer）と、課題ごとの parent を返す。issues の置き場が無ければ空。
+// 読めない issue.yaml は Chief Engineer の課題か・誰の親かが分からないので断る。
+func (c *ctx) designIssues() ([]ledger.Issue, map[string]string, error) {
 	ents, err := os.ReadDir(filepath.Join(c.l.Dir, "issues"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	} else if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []ledger.Issue
+	var ces []ledger.Issue
+	parents := map[string]string{}
 	for _, e := range ents {
 		if !e.IsDir() {
 			continue
@@ -791,38 +802,59 @@ func (c *ctx) designIssues() ([]ledger.Issue, error) {
 		}
 		var t ledger.Issue
 		if err != nil || ledger.DecodeYAML(b, &t) != nil || t == nil {
-			return nil, fmt.Errorf("%s の issue.yaml が読めない", e.Name())
+			return nil, nil, fmt.Errorf("%s の issue.yaml が読めない", e.Name())
 		}
+		id := ledger.CanonID(e.Name())
+		parents[id] = t.Str("parent")
 		if t.Str("profile") == chiefengineer.Profile {
-			t["id"] = ledger.CanonID(e.Name())
-			out = append(out, t)
+			t["id"] = id
+			ces = append(ces, t)
 		}
 	}
-	return out, nil
+	return ces, parents, nil
 }
 
-var prNumRe = regexp.MustCompile(`/pull/([0-9]+)$`)
+// sameRepo は 2 つの repo（host/owner/repo）が同じか。大文字と小文字は区別しない。片方でも空なら違う。
+func sameRepo(a, b string) bool { return a != "" && strings.EqualFold(a, b) }
 
-// mentionsPR は text が PR の URL を指すか（後ろに数字が続かない）、same（同じ repo）なら #<番号> を指すか。
+// mentionsPR は text が PR（https://<host>/<owner>/<repo>/pull/<n>）を指すか。大文字と小文字は区別しない。
+// どの repo からも <owner>/<repo>/pull/<n>（URL の scheme や host の有無を問わない）と <owner>/<repo>#<n> で指せる。
+// same（同じ repo の課題）なら #<n>・PR <n>・pull/<n> でも指せる。番号の後ろに英数字が続く所（#956abc）と、
+// 前に英数字か & が付く #<n>（&#956;）は指していない。
 func mentionsPR(text, url string, same bool) bool {
-	if refersTo(text, url) {
+	owner, repo, n, ok := contract.ParsePR(url)
+	if !ok {
+		return false
+	}
+	text, or := strings.ToLower(text), strings.ToLower(owner+"/"+repo)
+	if refers(text, or+"/pull/"+n, alnum, alnum) || refers(text, or+"#"+n, alnum, alnum) {
 		return true
 	}
-	m := prNumRe.FindStringSubmatch(url)
-	return same && m != nil && refersTo(text, "#"+m[1])
+	if !same {
+		return false
+	}
+	hashPrev := func(b byte) bool { return alnum(b) || b == '&' }
+	return refers(text, "#"+n, hashPrev, alnum) || refers(text, "pr "+n, alnum, alnum) || refers(text, "pr"+n, alnum, alnum) ||
+		refers(text, "pull/"+n, alnum, alnum)
 }
 
-func refersTo(text, s string) bool {
+func alnum(b byte) bool { return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+
+// branchByte は branch の名前を続ける字（英数字・-・_・/）。前後にこの字が付く所は別の branch。
+func branchByte(b byte) bool { return alnum(b) || b == '-' || b == '_' || b == '/' }
+
+// refers は text に s が、前の字が prev に当たらず、後ろの字が next に当たらない所で現れるか。
+func refers(text, s string, prev, next func(byte) bool) bool {
 	for i := 0; ; {
 		j := strings.Index(text[i:], s)
 		if j < 0 {
 			return false
 		}
-		end := i + j + len(s)
-		if end == len(text) || text[end] < '0' || text[end] > '9' {
+		at, end := i+j, i+j+len(s)
+		if (at == 0 || !prev(text[at-1])) && (end == len(text) || !next(text[end])) {
 			return true
 		}
-		i = i + j + 1
+		i = at + 1
 	}
 }
 

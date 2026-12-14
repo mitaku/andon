@@ -1140,12 +1140,44 @@ kanban set "$dx" "links=$cepr" >/dev/null
 expect_fail "依頼書か links が文書の PR $cepr を指す" "$andon" issue start "$dx" --dry-run
 kanban set "$dx" links= "after=$ce2" status=queued >/dev/null
 expect_fail "after に $ce2 がある" "$andon" issue start "$dx" --dry-run
+# PR の指し方の変種（https の無い URL・http・大文字・PR <番号>・<owner>/<repo>#<番号>）も断り、色や実体の #<番号> と、前の部分が同じ別の branch は断らない
+design_ok() { "$andon" issue start "$1" --dry-run --json | jq -e '[.checks[] | select(.name == "design" and .result == "ok")] | length == 1' >/dev/null \
+  || die "$2: $("$andon" issue start "$1" --dry-run 2>&1)"; }
+dvs=()
+for b in 'github.com/example/app/pull/956 を読む。' 'http://GitHub.com/Example/App/pull/956 を読む。' 'PR 956 の branch で読む。' 'Example/App#956 の文書。'; do
+    d=$(cut_doc 'Cut variant' "手がかり: $b"); dvs+=("$d")
+    expect_fail "依頼書か links が文書の PR $cepr を指す" "$andon" issue start "$d" --dry-run
+done
+dq=$(cut_doc 'Not cut either' '手がかり: 色は #956abc、実体は &#956; 、別の branch は demo/ce-doc-2。')
+design_ok "$dq" '色・実体の #<番号> か、前の部分が同じ別の branch で断った'
+# 孫（文書から切った課題を parent に持つ課題）も断る。parent の無いレビュアーのプロファイルの課題も見る。parent のあるレビュアーの課題はレビュアーの理由で断る
+dg=$(cut_doc 'Grandchild' '手がかり: 親の続き。' --parent "$dp")
+expect_fail "parent をたどると $ce2" "$andon" issue start "$dg" --dry-run
+dr=$(kanban add 'Odd reviewer' --repo github.com/example/app --profile codex-review --brief - <<<$'# Odd reviewer\nPR #956 を読む。')
+expect_fail "依頼書か links が文書の PR $cepr を指す" "$andon" issue start "$dr" --dry-run
+drv=$(kanban add 'CE review' --repo github.com/example/app --profile codex-review --parent "$ce2" --brief - <<<'# CE review')
+expect_fail "$ce2 のレビュアーの課題" "$andon" issue start "$drv" --dry-run
+# 別の repo の課題は #<番号> だけでは断らず、<owner>/<repo>#<番号> なら断る
+do1=$(kanban add 'Other short' --profile claude --brief - <<<$'# Other short\n#956 を読む。'); kanban set "$do1" repo=github.com/example/other >/dev/null
+expect_fail 'kanban の config.yaml の repos に無い' "$andon" issue start "$do1" --dry-run
+do2=$(kanban add 'Other long' --profile claude --brief - <<<$'# Other long\nexample/app#956 を読む。'); kanban set "$do2" repo=github.com/example/other >/dev/null
+expect_fail "依頼書か links が文書の PR $cepr を指す" "$andon" issue start "$do2" --dry-run
+# 読めない report.json と issue.yaml は、空と取り違えずに断る
+cp "kanban/issues/$ce2/library/report.json" "$tmp/ce-report"; echo '{' > "kanban/issues/$ce2/library/report.json"
+expect_fail "$ce2 の report.json が読めない" "$andon" issue start "$dq" --dry-run
+cp "$tmp/ce-report" "kanban/issues/$ce2/library/report.json"
+cp "kanban/issues/$dq/issue.yaml" "$tmp/dq-yaml"; echo ': [' > "kanban/issues/$dq/issue.yaml"
+expect_fail "$dq の issue.yaml が読めない" "$andon" issue start "$dx" --dry-run
+cp "$tmp/dq-yaml" "kanban/issues/$dq/issue.yaml"
+# Chief Engineer の課題そのものは文書の理由で断らない（branch を書いたので、このあとの起動済みの確かめが断る）
+expect_fail "$ce2 は起動済み" "$andon" issue start "$ce2" --dry-run
 as t5 kanban done "$ce2" >/dev/null
 for d in "$dn" "$du" "$dp" "$db"; do
     "$andon" issue start "$d" --dry-run --json | jq -e '[.checks[] | select(.name == "design" and .result == "ok")] | length == 1' >/dev/null \
       || die "文書の PR が main に入った（Chief Engineer の課題が done）のに $d を断った: $("$andon" issue start "$d" --dry-run 2>&1)"
 done
-for d in "$dn" "$du" "$dp" "$db" "$dx"; do as t5 kanban done "$d" >/dev/null; done
+design_ok "$dg" '文書の PR が main に入ったのに孫を断った'
+for d in "$dn" "$du" "$dp" "$db" "$dx" "${dvs[@]}" "$dq" "$dg" "$dr" "$drv" "$do1" "$do2"; do as t5 kanban done "$d" >/dev/null; done
 ok 'start: Chief Engineer の課題が done でない間、その文書から切った課題（parent・after・依頼書か links が文書の PR の URL か #<番号> か branch を指す）は起動しない。done になれば起動できる'
 
 # ルーチンが足した課題（log.jsonl に by: routine:<名前>・fired の行）は、Chief of Staff の端末で打てば、無い予約キーを既定で書いてから起動する。
