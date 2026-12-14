@@ -14,14 +14,18 @@ rs63_chars() {
 }
 # rs63_miss <上限のファイル> <根>: 食い違いを1行で出す（空なら合っている）
 rs63_miss() {
-  local limits=$1 root=$2 m='' f lines n limit count ceil p
+  local limits=$1 root=$2 m='' f lines n limit count ceil p known
   [ -f "$limits" ] && [ -r "$limits" ] || { echo "[$limits を読めない]"; return; }
   for f in $rs63_files; do
     lines=$(while IFS= read -r p; do [ "${p%%|*}" != "$f" ] || echo "$p"; done < <(grep -v '^#' "$limits"))
     n=$(grep -c . <<<"$lines" || true)
     if [ "$n" != 1 ]; then m+=" [$limits に $f の行が 1 つでない: $n 行]"; continue; fi
     limit=${lines#*|}
+    case "$limit" in *$'\r'*) m+=" [$limits の $f の行の終わりに CR がある（CRLF で保存した）]"; continue ;; esac
     case "$limit" in '' | *[!0-9]*) m+=" [$limits の $f の上限が数でない: $limit]"; continue ;; esac
+    # 桁があふれると [ -gt ] が比べられずに偽を返し、黙って通るので、9 桁を超える上限は断る
+    [ "${#limit}" -le 9 ] || { m+=" [$limits の $f の上限が 9 桁を超える: $limit]"; continue; }
+    limit=$((10#$limit))
     count=$(rs63_chars "$root/$f")
     if [ -z "$count" ]; then m+=" [$f を読めない]"; continue; fi
     ceil=$(((count + 99) / 100 * 100))
@@ -34,7 +38,9 @@ rs63_miss() {
   # 3 つの文のほかの行は置かない（上限の置き場を広げるのも、この表を変える変更でする）
   while IFS= read -r p; do
     [ -n "$p" ] || continue
-    case " $rs63_files " in *" ${p%%|*} "*) ;; *) m+=" [$limits に 3 つの文でない行: $p]" ;; esac
+    known=false
+    for f in $rs63_files; do [ "${p%%|*}" != "$f" ] || known=true; done
+    [ "$known" = true ] || m+=" [$limits に 3 つの文でない行: $p]"
   done < <(grep -v '^#' "$limits")
   echo "$m"
 }
@@ -52,35 +58,50 @@ rs63_copy() {
   rm -rf "$rs63_root"
   for f in $rs63_files; do mkdir -p "$rs63_root/$(dirname "$f")" && cp "$f" "$rs63_root/$f"; done
 }
-for f in $rs63_files; do
-  limit=$(while IFS= read -r p; do [ "${p%%|*}" != "$f" ] || echo "${p#*|}"; done < <(grep -v '^#' "$rs63_limits"))
+# 自己確認の変数は rs63_ で始める（節は同じシェルで続けて回るので、後ろの節に値を漏らさない）
+for rs63_f in $rs63_files; do
+  rs63_limit=$(while IFS= read -r rs63_p; do [ "${rs63_p%%|*}" != "$rs63_f" ] || echo "${rs63_p#*|}"; done < <(grep -v '^#' "$rs63_limits"))
   # 1 段落を足すと、ファイルの名前と今の字数と上限を出して落ちる
   rs63_copy
-  printf '\n%s\n' "$rs63_para" >>"$rs63_root/$f"
-  grown=$(rs63_chars "$rs63_root/$f")
-  got=$(rs63_miss "$rs63_limits" "$rs63_root")
-  [[ "$got" == *"[$f は $grown 字で、上限 $limit 字を超えた。"* ]] || rs63_self+=" [$f に 1 段落を足した写しで、名前と字数 $grown と上限 $limit が出ない: $got]"
+  printf '\n%s\n' "$rs63_para" >>"$rs63_root/$rs63_f"
+  rs63_grown=$(rs63_chars "$rs63_root/$rs63_f")
+  rs63_got=$(rs63_miss "$rs63_limits" "$rs63_root")
+  [[ "$rs63_got" == *"[$rs63_f は $rs63_grown 字で、上限 $rs63_limit 字を超えた。"* ]] || rs63_self+=" [$rs63_f に 1 段落を足した写しで、名前と字数 $rs63_grown と上限 $rs63_limit が出ない: $rs63_got]"
   # 削って字数が百の位を下回ると、上限を下げさせて落ちる
   rs63_copy
-  head -c -600 "$f" >"$rs63_root/$f"
-  got=$(rs63_miss "$rs63_limits" "$rs63_root")
-  [[ "$got" == *"[$f は "*"同じ変更で上限を "*" に下げる]"* ]] || rs63_self+=" [$f を削った写しで、上限を下げさせない: $got]"
+  head -c -600 "$rs63_f" >"$rs63_root/$rs63_f"
+  rs63_got=$(rs63_miss "$rs63_limits" "$rs63_root")
+  [[ "$rs63_got" == *"[$rs63_f は "*"同じ変更で上限を "*" に下げる]"* ]] || rs63_self+=" [$rs63_f を削った写しで、上限を下げさせない: $rs63_got]"
   # 上限の行を消した表・数でない上限・行を 2 つにした表で落ちる
-  rs63_copy
-  grep -v "^$f|" "$rs63_limits" >"$tmp/63-gone.txt"
-  [[ "$(rs63_miss "$tmp/63-gone.txt" .)" == *"$f の行が 1 つでない: 0 行"* ]] || rs63_self+=" [$f の行を消した表で落ちない]"
-  sed "s#^$f|.*#$f|abc#" "$rs63_limits" >"$tmp/63-nan.txt"
-  [[ "$(rs63_miss "$tmp/63-nan.txt" .)" == *"$f の上限が数でない"* ]] || rs63_self+=" [$f の上限を数でなくした表で落ちない]"
-  { cat "$rs63_limits"; echo "$f|99999999"; } >"$tmp/63-twice.txt"
-  [[ "$(rs63_miss "$tmp/63-twice.txt" .)" == *"$f の行が 1 つでない: 2 行"* ]] || rs63_self+=" [$f の行を 2 つにした表で落ちない]"
+  grep -v "^$rs63_f|" "$rs63_limits" >"$tmp/63-gone.txt"
+  [[ "$(rs63_miss "$tmp/63-gone.txt" .)" == *"$rs63_f の行が 1 つでない: 0 行"* ]] || rs63_self+=" [$rs63_f の行を消した表で落ちない]"
+  sed "s#^$rs63_f|.*#$rs63_f|abc#" "$rs63_limits" >"$tmp/63-nan.txt"
+  [[ "$(rs63_miss "$tmp/63-nan.txt" .)" == *"$rs63_f の上限が数でない"* ]] || rs63_self+=" [$rs63_f の上限を数でなくした表で落ちない]"
+  { cat "$rs63_limits"; echo "$rs63_f|99999999"; } >"$tmp/63-twice.txt"
+  [[ "$(rs63_miss "$tmp/63-twice.txt" .)" == *"$rs63_f の行が 1 つでない: 2 行"* ]] || rs63_self+=" [$rs63_f の行を 2 つにした表で落ちない]"
+  # 桁があふれる上限（[ -gt ] が比べられない）・行頭の 0 で 9 桁を超える上限・int64 を超える上限で落ちる
+  for rs63_big in 99999999999999999999999 0000000000"$rs63_limit" 9999999999999999999 9999999999; do
+    sed "s#^$rs63_f|.*#$rs63_f|$rs63_big#" "$rs63_limits" >"$tmp/63-big.txt"
+    [[ "$(rs63_miss "$tmp/63-big.txt" . 2>&1)" == *"$rs63_f の上限が 9 桁を超える: $rs63_big]"* ]] || rs63_self+=" [$rs63_f の上限を $rs63_big にした表で落ちない]"
+  done
+  # 行の終わりに CR がある表で、CR と名指して落ちる
+  sed "s#^\\($rs63_f|.*\\)\$#\\1\\r#" "$rs63_limits" >"$tmp/63-cr.txt"
+  [[ "$(rs63_miss "$tmp/63-cr.txt" .)" == *"$rs63_f の行の終わりに CR がある"* ]] || rs63_self+=" [$rs63_f の行に CR を付けた表で落ちない]"
   # 文が無い写しで落ちる
   rs63_copy
-  rm "$rs63_root/$f"
-  [[ "$(rs63_miss "$rs63_limits" "$rs63_root")" == *"[$f を読めない]"* ]] || rs63_self+=" [$f が無い写しで落ちない]"
+  rm "$rs63_root/$rs63_f"
+  [[ "$(rs63_miss "$rs63_limits" "$rs63_root")" == *"[$rs63_f を読めない]"* ]] || rs63_self+=" [$rs63_f が無い写しで落ちない]"
 done
-# 3 つの文でない行を足した表・上限のファイルが無いときに落ちる。今の文の写しは通る
-{ cat "$rs63_limits"; echo "docs/design.md|999999"; } >"$tmp/63-extra.txt"
-[[ "$(rs63_miss "$tmp/63-extra.txt" .)" == *"3 つの文でない行: docs/design.md|999999"* ]] || rs63_self+=" [3 つの文でない行を足した表で落ちない]"
+# 3 つの文でない行（ほかのパス・3 つの文の名前を空白で並べた行・前後に空白のある名前）を足した表・上限のファイルが無いときに落ちる。今の文の写しは通る
+while IFS= read -r rs63_p; do
+  { cat "$rs63_limits"; echo "$rs63_p"; } >"$tmp/63-extra.txt"
+  [[ "$(rs63_miss "$tmp/63-extra.txt" .)" == *"3 つの文でない行: $rs63_p]"* ]] || rs63_self+=" [3 つの文でない行 $rs63_p を足した表で落ちない]"
+done <<'EOF'
+docs/design.md|999999
+AGENTS.md REVIEW.md|1
+ AGENTS.md|1
+AGENTS.md |1
+EOF
 [[ "$(rs63_miss "$tmp/63-no-such.txt" .)" == *"を読めない]"* ]] || rs63_self+=" [上限のファイルが無いときに落ちない]"
 rs63_copy
 [ -z "$(rs63_miss "$rs63_limits" "$rs63_root")" ] || rs63_self+=" [壊していない写しで落ちる: $(rs63_miss "$rs63_limits" "$rs63_root")]"
