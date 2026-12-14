@@ -26,7 +26,7 @@
 | 15 | 済んだかは、依頼書の確かめの command で、トリアージの担当と Chief of Staff が確かめる | `package/skills/triage/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md` | 検査 | 生きている |
 | 16 | 手順は依頼書に写さず、手順の正を指す | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/worker/SKILL.md` | 検査 | 生きている |
 | 17 | 設計の時に、その設計が生むオーナーの手作業を数えて文書に書く | `package/skills/chief-engineer/SKILL.md`・[design.md](../design.md) §1.8 | 検査 | 生きている |
-| 18 | 上げるときの文書を、入れ替えの形に合わせる | この ADR | 文 | まだ実装していない（一部。`docs/operate.md` の入れ替えの決まりは書いた。「バージョンを上げるとき」の節は前の退避の手順のまま） |
+| 18 | 上げるときの文書を、入れ替えの形に合わせる | `docs/operate.md`・`CHANGELOG.md` | 文 | 生きている |
 | 19 | 担当がセルの中で Herdr App を起動して画面を確かめる形は、今は入れない | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
