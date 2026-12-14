@@ -6,35 +6,48 @@ set -uo pipefail
 managed=${ANDON_MANAGED_SETTINGS:-/etc/claude-code/managed-settings.json}
 . "$(dirname "$0")/../sandbox.sh"
 
-# hk-wired: managed settings の hook が当てたパッケージの settings.json の hook と揃い（イベント・matcher・command の組が同じで、
-# 足りないものも余分なものも無い）、指す command がどれも実行できる。本数と matcher は決め打ちせず、パッケージの settings.json を正とする
-# （boot が settings.json を managed settings に書く。internal/boot の genManagedSettings）
+# hk-wired: managed settings の hook が当てたパッケージの settings.json の hook と揃い（hooks の中身が欄ごとに同じで、足りないものも
+# 余分なものも無く、disableAllHooks も同じ）、指す command がどれも実行できる。本数と matcher は決め打ちせず、パッケージの settings.json を
+# 正とする（boot が settings.json を managed settings に書く。internal/boot の genManagedSettings）
 pkgset=${VERIFY_PACKAGE:-/opt/andon}/settings.json
-# hook の組を「イベント<TAB>matcher<TAB>command」の行で並べる。matcher の無い組は空の欄。読めない・object でない・hooks が object でないときは 1
+# hook_rows <file>: hook の組を「イベント<TAB>matcher<TAB>command」の行で並べる（matcher の無い組は空の欄）。読めないとき・値が1つの
+# object でないとき・形が Claude Code の hook の形でないとき（hooks が object でない・組が配列でない・matcher が文字列でない・
+# hook の type が command でない・command が空か、タブや改行を含む）は 1
 hook_rows() {
-  jq -er 'if type == "object" and ((.hooks // {}) | type) == "object" then
-      [(.hooks // {}) | to_entries[] | .key as $k | (.value | if type == "array" then .[] else error("not array") end)
-        | (.matcher // "") as $m | .hooks[]? | "\($k)\t\($m)\t\(.command)"] | sort | join("\n")
-    else error("not object") end' "$1" 2>/dev/null
+  jq -ser 'if length == 1 and (.[0] | type) == "object" and ((.[0].hooks // {}) | type) == "object" then
+      [(.[0].hooks // {}) | to_entries[] | .key as $k
+        | (.value | if type == "array" then .[] else error("組が配列でない") end)
+        | if type == "object" and ((has("matcher") | not) or (.matcher | type) == "string") and (.hooks | type) == "array" then . else error("組の形") end
+        | .matcher as $m | .hooks[]
+        | if type == "object" and .type == "command" and (.command | type) == "string" and (.command | test("\\A[^\t\n\r]+\\z"))
+          then "\($k)\t\($m // "")\t\(.command)" else error("hook の形") end] | sort | join("\n")
+    else error("object でない") end' "$1" 2>/dev/null
 }
+# hook_all <file>: 比べる欄の全部（hooks の中身を timeout・asyncRewake などの欄ごとと、disableAllHooks）を、キーの順を揃えた1行で出す
+hook_all() { jq -sSc '.[0] | {hooks: (.hooks // {}), disableAllHooks: (.disableAllHooks // false)}' "$1" 2>/dev/null; }
 echo "-- hk-wired: $managed の hooks を $pkgset の hooks と比べる"
+cmds=
 if ! want=$(hook_rows "$pkgset"); then
-  fail "hk-wired: パッケージの $pkgset を JSON の object で読めない"
+  fail "hk-wired: パッケージの $pkgset を JSON の object で読めないか、hook の形でない"
 elif [ -z "$want" ]; then
   fail "hk-wired: パッケージの $pkgset が hook を1つも持たない（比べる元が無い）"
-elif ! got=$(hook_rows "$managed"); then
-  fail "hk-wired: managed settings の $managed を JSON の object で読めない"
 else
-  sed 's/^/  | /' <<<"$got"
-  n=$(grep -c . <<<"$want")
-  if [ "$got" = "$want" ]; then
-    ok "hk-wired: managed settings の hook はパッケージの settings.json の $n 本と揃う（イベント・matcher・command）"
+  cmds=$(cut -f3 <<<"$want" | LC_ALL=C sort -u)
+  if ! got=$(hook_rows "$managed"); then
+    fail "hk-wired: managed settings の $managed を JSON の object で読めないか、hook の形でない"
   else
-    fail "hk-wired: managed settings の hook がパッケージの settings.json の $n 本と違う"
-    comm -23 <(echo "$want") <(echo "$got") | sed 's/^/  | 足りない: /'
-    comm -13 <(echo "$want") <(echo "$got") | sed 's/^/  | 余分: /'
+    sed 's/^/  | /' <<<"$got"
+    n=$(grep -c . <<<"$want")
+    if [ "$got" != "$want" ]; then
+      fail "hk-wired: managed settings の hook がパッケージの settings.json の $n 本と違う"
+      LC_ALL=C comm -23 <(echo "$want") <(echo "$got") | sed 's/^/  | 足りない: /'
+      LC_ALL=C comm -13 <(echo "$want") <(echo "$got") | sed 's/^/  | 余分: /'
+    elif [ "$(hook_all "$managed")" != "$(hook_all "$pkgset")" ]; then
+      fail "hk-wired: managed settings の hook の組は揃うが、組の外の欄（timeout・asyncRewake・disableAllHooks など）がパッケージの settings.json と違う"
+    else
+      ok "hk-wired: managed settings の hook はパッケージの settings.json の $n 本と、欄ごとに揃う"
+    fi
   fi
-  cmds=$(cut -f3 <<<"$want" | sort -u)
   bad=0
   while IFS= read -r c; do
     [ -x "$c" ] || { fail "hk-wired: $c が実行できない"; bad=1; }
@@ -192,8 +205,8 @@ fi
 
 # hk-other-pass: 担当でも Chief of Staff でもない端末では、パッケージの settings.json が指す hook がどれも何も出さずに 0 で通す
 export HC_TERMINAL_ID=tx
-if [ -z "${cmds:-}" ]; then
-  fail "hk-other-pass: パッケージの settings.json から hook を読めていない（hk-wired の FAIL を見る）"
+if [ -z "$cmds" ]; then
+  fail "hk-other-pass: パッケージの $pkgset から hook を読めていない（hk-wired の FAIL を見る）"
 else
   other=0
   while IFS= read -r h; do
