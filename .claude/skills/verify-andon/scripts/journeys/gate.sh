@@ -119,7 +119,10 @@ elif local_json=$(git -C "$ws" show HEAD:gate.local.json 2>/dev/null); then
   if [ -n "$changed" ]; then
     sized=changed
   elif [ -n "$owner" ] && [ "$author" = "$owner" ]; then
-    lim=$(jq -e 'if type == "object" then (.size_human_lines // empty) else error end' <<<"$local_json" 2>/dev/null) || sized=unread
+    # キーが無い・null は「持たない表」（gate と同じに既定の値が効く）。lim を空にして先へ進む。jq -e は何も出さないと終了コード 4 で
+    # 終わるので使わない。-s で読み、値が1つの object で、キーがあれば数のときだけ通す（gate は *int で読む）
+    lim=$(jq -s 'if length == 1 and (.[0] | type) == "object" then (.[0].size_human_lines // empty | if type == "number" then . else error end)
+      else error end' <<<"$local_json" 2>/dev/null) || sized=unread
   else
     echo "note gt-size: gate.local.json を最後に変えた author（$author）が owner（${owner:-無し}）でないので、gate と同じに重ねない"
   fi
@@ -129,7 +132,7 @@ if [ "$fails" != "$f0" ]; then
 elif [ "$sized" = changed ]; then
   echo "note gt-size: 当てたあとの期間に gate.local.json を変えた commit がある（$(tr '\n' ' ' <<<"$changed")）。記録ごとの条件表が分からないので gt-size は未確認"
 elif [ "$sized" = unread ]; then
-  fail "gt-size: セルの repo の HEAD の gate.local.json を JSON の object で読めない"
+  fail "gt-size: セルの repo の HEAD の gate.local.json を JSON の object で読めないか、size_human_lines が数でない"
 elif [ "$n" = 0 ]; then
   echo "note gt-size: 当てたあとに gate が回っていない。gt-size は未確認"
 else

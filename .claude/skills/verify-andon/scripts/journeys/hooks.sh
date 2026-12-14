@@ -1,31 +1,46 @@
 #!/usr/bin/env bash
-# hook（features/hooks.md）。セルの本物の managed settings が /opt/andon/hooks の5本を指すかを読み、
+# hook（features/hooks.md）。セルの本物の managed settings の hook が当てたパッケージの settings.json と揃うかを読み、
 # 切り離した kanban で、担当の端末の Stop フック（/opt/andon/hooks/stop）と PreToolUse フック（/opt/andon/hooks/pre-tool-use）を
 # Claude Code と同じく標準入力の JSON で打つ。
 set -uo pipefail
 managed=${ANDON_MANAGED_SETTINGS:-/etc/claude-code/managed-settings.json}
 . "$(dirname "$0")/../sandbox.sh"
 
-# hk-wired: managed settings の hook が当てたパッケージの5本を指し、5本とも実行できる
-hooks='pre-tool-use stop stop-wait stop-failure user-prompt-submit'
-want='PreToolUse /opt/andon/hooks/pre-tool-use
-Stop /opt/andon/hooks/stop
-Stop /opt/andon/hooks/stop-wait
-StopFailure /opt/andon/hooks/stop-failure
-UserPromptSubmit /opt/andon/hooks/user-prompt-submit'
-got=$(jq -r '.hooks | to_entries[] | .key as $k | .value[].hooks[]? | "\($k) \(.command)"' "$managed" 2>/dev/null | sort)
-echo "-- hk-wired: $managed の hooks"
-sed 's/^/  | /' <<<"$got"
-[ "$got" = "$(sort <<<"$want")" ] && ok "hk-wired: managed settings の hook は /opt/andon/hooks の5本だけを指す" \
-  || fail "hk-wired: managed settings の hook が5本と違う"
-# PreToolUse は Bash の呼び出しだけに効く（matcher）
-pre=$(jq -r '.hooks.PreToolUse[]? | select(any(.hooks[]?; .command == "/opt/andon/hooks/pre-tool-use")) | .matcher' "$managed" 2>/dev/null)
-echo "  | PreToolUse の matcher: ${pre:-無し}"
-[ "$pre" = Bash ] && ok "hk-wired: PreToolUse の hook は matcher Bash で配線されている" \
-  || fail "hk-wired: PreToolUse の hook の matcher が Bash でない"
-for h in $hooks; do
-  [ -x "/opt/andon/hooks/$h" ] || fail "hk-wired: /opt/andon/hooks/$h が実行できない"
-done
+# hk-wired: managed settings の hook が当てたパッケージの settings.json の hook と揃い（イベント・matcher・command の組が同じで、
+# 足りないものも余分なものも無い）、指す command がどれも実行できる。本数と matcher は決め打ちせず、パッケージの settings.json を正とする
+# （boot が settings.json を managed settings に書く。internal/boot の genManagedSettings）
+pkgset=${VERIFY_PACKAGE:-/opt/andon}/settings.json
+# hook の組を「イベント<TAB>matcher<TAB>command」の行で並べる。matcher の無い組は空の欄。読めない・object でない・hooks が object でないときは 1
+hook_rows() {
+  jq -er 'if type == "object" and ((.hooks // {}) | type) == "object" then
+      [(.hooks // {}) | to_entries[] | .key as $k | (.value | if type == "array" then .[] else error("not array") end)
+        | (.matcher // "") as $m | .hooks[]? | "\($k)\t\($m)\t\(.command)"] | sort | join("\n")
+    else error("not object") end' "$1" 2>/dev/null
+}
+echo "-- hk-wired: $managed の hooks を $pkgset の hooks と比べる"
+if ! want=$(hook_rows "$pkgset"); then
+  fail "hk-wired: パッケージの $pkgset を JSON の object で読めない"
+elif [ -z "$want" ]; then
+  fail "hk-wired: パッケージの $pkgset が hook を1つも持たない（比べる元が無い）"
+elif ! got=$(hook_rows "$managed"); then
+  fail "hk-wired: managed settings の $managed を JSON の object で読めない"
+else
+  sed 's/^/  | /' <<<"$got"
+  n=$(grep -c . <<<"$want")
+  if [ "$got" = "$want" ]; then
+    ok "hk-wired: managed settings の hook はパッケージの settings.json の $n 本と揃う（イベント・matcher・command）"
+  else
+    fail "hk-wired: managed settings の hook がパッケージの settings.json の $n 本と違う"
+    comm -23 <(echo "$want") <(echo "$got") | sed 's/^/  | 足りない: /'
+    comm -13 <(echo "$want") <(echo "$got") | sed 's/^/  | 余分: /'
+  fi
+  cmds=$(cut -f3 <<<"$want" | sort -u)
+  bad=0
+  while IFS= read -r c; do
+    [ -x "$c" ] || { fail "hk-wired: $c が実行できない"; bad=1; }
+  done <<<"$cmds"
+  [ "$bad" = 0 ] && ok "hk-wired: パッケージの settings.json が指す command $(grep -c . <<<"$cmds") 本はどれも実行できる"
+fi
 
 # 担当の課題（doing）。端末 tw のラベル issue= がこの課題を指す
 ledger_init V
@@ -175,15 +190,19 @@ else
   echo "note hk-old-news: 検証する commit に前のバージョンの通知の見本（$td/old-notifications.jsonl・.txt）が無い。hk-old-news は未確認"
 fi
 
-# hk-other-pass: 担当でも Chief of Staff でもない端末では、5本とも何も出さずに 0 で通す
+# hk-other-pass: 担当でも Chief of Staff でもない端末では、パッケージの settings.json が指す hook がどれも何も出さずに 0 で通す
 export HC_TERMINAL_ID=tx
-other=0
-for h in $hooks; do
-  if step "hk-other-pass: ラベルの無い端末の $h" timeout 30 "/opt/andon/hooks/$h" <<<'{}' && [ ! -s "$tmp/step.out" ]; then :; else
-    fail "hk-other-pass: ラベルの無い端末で $h が何かを出すか 0 で終わらない"; other=1
-  fi
-done
-[ "$other" = 0 ] && ok "hk-other-pass: ラベルの無い端末では5本とも何も出さずに通す"
+if [ -z "${cmds:-}" ]; then
+  fail "hk-other-pass: パッケージの settings.json から hook を読めていない（hk-wired の FAIL を見る）"
+else
+  other=0
+  while IFS= read -r h; do
+    if step "hk-other-pass: ラベルの無い端末の ${h##*/}" timeout 30 "$h" <<<'{}' && [ ! -s "$tmp/step.out" ]; then :; else
+      fail "hk-other-pass: ラベルの無い端末で ${h##*/} が何かを出すか 0 で終わらない"; other=1
+    fi
+  done <<<"$cmds"
+  [ "$other" = 0 ] && ok "hk-other-pass: ラベルの無い端末では $(grep -c . <<<"$cmds") 本とも何も出さずに通す"
+fi
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
