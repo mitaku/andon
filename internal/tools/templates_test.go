@@ -128,8 +128,21 @@ func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 	}
 }
 
-// workerSkill は担当とレビュアーの Claude Code の行が system prompt に足す skill。この句を持つ行を担当とレビュアーの行と読む。
-const workerSkill = "--append-system-prompt-file /opt/andon/skills/worker/SKILL.md"
+// workerSkill と reviewerSkill は、担当とレビュアーの Claude Code の行が system prompt に足す skill。どちらかの句を持つ行を担当とレビュアーの行と読む。
+const (
+	workerSkill   = "--append-system-prompt-file /opt/andon/skills/worker/SKILL.md"
+	reviewerSkill = "--append-system-prompt-file /opt/andon/skills/reviewer/SKILL.md"
+)
+
+// roleSkill は行が system prompt に足す担当かレビュアーの skill の句を返す（どちらも無ければ空）。
+func roleSkill(l string) string {
+	for _, k := range []string{workerSkill, reviewerSkill} {
+		if strings.Contains(l, " "+k+" ") {
+			return k
+		}
+	}
+	return ""
+}
 
 // unusedTools は担当とレビュアーが使わない組み込みの道具。--disallowedTools で外すと、道具の定義が要求ごとに入らなくなる
 // （Claude Code 2.1.333 の対話の起動で 33 本・約 15.7 万バイトが 11 本・約 2.8 万バイトに減る）。
@@ -206,7 +219,8 @@ func dropsUnusedTools(l string) error {
 func TestWorkerTemplatesDropUnusedTools(t *testing.T) {
 	n := 0
 	for _, l := range launchLines(t) {
-		if !strings.Contains(l, " claude ") || !strings.Contains(l, " "+workerSkill+" ") {
+		skill := roleSkill(l)
+		if !strings.Contains(l, " claude ") || skill == "" {
 			continue
 		}
 		n++
@@ -222,9 +236,9 @@ func TestWorkerTemplatesDropUnusedTools(t *testing.T) {
 			strings.Replace(l, list, strings.TrimSuffix(list, ",Workflow"), 1),
 			strings.Replace(l, list, list+",Agent", 1),
 			strings.Replace(l, list, "Bash,"+list, 1),
-			strings.Replace(l, " "+workerSkill, " --disallowedTools Read "+workerSkill, 1),
-			strings.Replace(l, " "+workerSkill, " --disallowed-tools Read "+workerSkill, 1),
-			strings.Replace(l, " "+workerSkill, " --tools Bash "+workerSkill, 1),
+			strings.Replace(l, " "+skill, " --disallowedTools Read "+skill, 1),
+			strings.Replace(l, " "+skill, " --disallowed-tools Read "+skill, 1),
+			strings.Replace(l, " "+skill, " --tools Bash "+skill, 1),
 			strings.Replace(l, flag, " --disallowedTools "+list+" Read ", 1),
 			strings.Replace(l, flag, " --disallowedTools="+list+" ", 1),
 			strings.Replace(l, list, strings.Replace(list, "Workflow", "Artifact", 1), 1),
@@ -271,6 +285,78 @@ func TestAgyReviewTemplateLines(t *testing.T) {
 	for _, broken := range []string{strings.Replace(agyCommand, "high", "max", 1), strings.Replace(agyCommand, " AGY_CLI_OSC7501=on", "", 1)} {
 		if broken == got[0][len("command: "):] || agy.CheckCommand(broken) == nil {
 			t.Errorf("違う行を通した: %s", broken)
+		}
+	}
+}
+
+// readsReviewerSkill はレビュアーのプロファイルの template の全文が、worker skill の SKILL.md を読ませる行を持たず、
+// reviewer skill の SKILL.md を読ませる行を持つか（ADR-0078 決めたこと 17）。Claude Code の template は command と resume の両方で
+// system prompt に足し、Codex と agy の template は本文で最初に読ませる。
+func readsReviewerSkill(name, text string) error {
+	// パスの書き方（../ を挟む）や名前（skill worker）を変えても worker skill を読ませないよう、語 worker を持たないことで見る
+	if strings.Contains(strings.ToLower(text), "worker") {
+		return fmt.Errorf("%s が worker skill を名指す", name)
+	}
+	head, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	if !ok {
+		return fmt.Errorf("%s の frontmatter が閉じていない", name)
+	}
+	if strings.Contains(head, " claude ") {
+		for _, key := range []string{"command: ", "resume: "} {
+			found := false
+			for _, l := range strings.Split(head, "\n") {
+				if strings.HasPrefix(l, key) && strings.Contains(l+" ", " "+reviewerSkill+" ") {
+					found = true
+				}
+			}
+			if !found {
+				return fmt.Errorf("%s の %s行が reviewer skill を system prompt に足さない", name, key)
+			}
+		}
+		return nil
+	}
+	if !strings.Contains(body, "`/opt/andon/skills/reviewer/SKILL.md` を最初に読み") {
+		return fmt.Errorf("%s の本文が reviewer skill を最初に読ませない", name)
+	}
+	return nil
+}
+
+// ADR-0078 受け入れ条件 12: レビュアーの 3 つのプロファイルの template が、worker skill の SKILL.md を読ませる行を持たず、
+// レビュアー用の skill を読ませる行を持つ。
+func TestReviewerTemplatesReadReviewerSkill(t *testing.T) {
+	for _, name := range []string{"codex-review.md", "agy-review.md", "claude-review.md"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "package", "templates", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
+		if err := readsReviewerSkill(name, text); err != nil {
+			t.Error(err)
+		}
+		// 検査が当たる場合があること: worker skill を指す形に戻した写し・reviewer skill の行を消した写し・
+		// worker skill の行を足した写しは落ちる
+		broken := []string{
+			strings.ReplaceAll(text, "skills/reviewer/SKILL.md", "skills/worker/SKILL.md"),
+			strings.ReplaceAll(strings.ReplaceAll(text, " "+reviewerSkill, ""), "`/opt/andon/skills/reviewer/SKILL.md` を最初に読み、", ""),
+			text + "`/opt/andon/skills/worker/SKILL.md` も読む。\n",
+			text + "skill worker の §4 にも従う。\n",
+			text + "次に Worker の決まりも読む。\n",
+		}
+		if strings.Contains(text, " claude ") {
+			// resume の行だけ戻した写し
+			head, _, _ := strings.Cut(text, "\nresume: ")
+			rest := strings.TrimPrefix(text, head)
+			broken = append(broken, head+strings.Replace(rest, " "+reviewerSkill, "", 1))
+			// 前の形のパスを ../ で書いて足した写し
+			broken = append(broken, strings.Replace(text, " "+reviewerSkill, " "+reviewerSkill+" --append-system-prompt-file /opt/andon/skills/reviewer/../worker/SKILL.md", 1))
+		}
+		for i, c := range broken {
+			if c == text {
+				t.Fatalf("%s の写し %d が元と同じ（置き換えが当たっていない）", name, i)
+			}
+			if readsReviewerSkill(name, c) == nil {
+				t.Errorf("%s の写し %d を通した", name, i)
+			}
 		}
 	}
 }

@@ -139,7 +139,7 @@ grep -q '^3\. \*\*作った者に合否を決めさせない\*\*。.*指摘を�
   && ! grep -qE "$manual" <<<"$cos6" \
   && ! grep -qE 'worktree add --detach|andon issue start "\$new"' package/skills/independent-review/SKILL.md \
   && pass "Chief of Staff の原則3と gate の手引きは needs_human のときだけ。レビュアーを起動するのと gate は dispatcher" || fail "chief-of-staff・independent-review にレビュアーを手で起動する手順・gate を手で回す手順が残る"
-grep -q '元の課題（`issue.yaml` の `parent`）の担当だけ' package/skills/worker/SKILL.md && grep -q '結果の宛先は元の課題の担当だけ' package/skills/independent-review/SKILL.md \
+grep -q '元の課題（`issue.yaml` の `parent`）の担当だけ' package/skills/reviewer/SKILL.md && grep -q '結果の宛先は元の課題の担当だけ' package/skills/independent-review/SKILL.md \
   && pass "レビュアーの結果の宛先は parent の課題の担当だけ（Chief of Staff へ送らない）" || fail "レビュアーの宛先が parent の課題の担当に固定されていない"
 
 # Chief Engineer: worktree で文書の PR と report.json を同じ課題から返す。問いは問いの JSON

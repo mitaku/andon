@@ -218,10 +218,10 @@ func TestFirstReviewBriefStartsAtMergeBase(t *testing.T) {
 	if !strings.Contains(first, "`gh pr view "+pr+" --json baseRefOid -q .baseRefOid`") {
 		t.Errorf("1回目の依頼書に baseRefOid の取り方が無い:\n%s", first)
 	}
-	// 見るのはその節だけ（レビュアーは worker skill の §6 だけに従う）
+	// 見るのはその節だけ（レビュアーは reviewer skill に従い、差分の読み方は §2 にある）
 	for _, s := range []struct{ skill, from, to string }{
 		{"independent-review", "\n## 4. ", "\n## 5. "},
-		{"worker", "\n## 6. ", "\n## 7. "},
+		{"reviewer", "\n## 2. ", "\n## 3. "},
 	} {
 		body, err := os.ReadFile(filepath.Join("..", "..", "package", "skills", s.skill, "SKILL.md"))
 		if err != nil {
