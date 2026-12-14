@@ -313,7 +313,7 @@ func TestMarkFactsIgnoresOldRecordAfterUnhold(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := &ctx{l: f.l, id: "T-0002", issue: is}
-			if c.decidedThisRound(head) {
+			if c.decidedThisRound(head, old) {
 				t.Errorf("止めより前の %s の記録を、今の回の判定として読んだ", old)
 			}
 			if got := c.markFacts(head, gate.Mark{}); got.Decision != "" {
