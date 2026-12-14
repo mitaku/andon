@@ -322,3 +322,55 @@ func TestMarkFactsIgnoresOldRecordAfterUnhold(t *testing.T) {
 		})
 	}
 }
+
+// 積んだ課題で gate が判定できずに記録を書かずに behind を決めた回は、同じ head に前の回（review に入り直す前）の判定の記録
+// （approve・needs_human・fix）が残っていても、その記録の判定から印を書かない。merge の記録の判定と記録の判定が違えば、記録は今の回の
+// 判定でない。止めは挟まない（止めを挟む場面は TestMarkFactsIgnoresOldRecordAfterUnhold）。積んでいない課題で gate が判定できずに
+// 決める needs_human は merge の記録に head を書かないので、decidedThisRound が持たず、この道に入らない。
+func TestAlignMarkIgnoresOldRecordWhenGateFailed(t *testing.T) {
+	for _, c := range []struct{ old, now string }{
+		{"approve", "behind"},
+		{"needs_human", "behind"},
+		{"fix", "behind"},
+	} {
+		t.Run(c.old, func(t *testing.T) {
+			f := newHeldBehindFixture(t)
+			head := strings.Repeat("c", 40)
+			f.gateRecord(`{"head":"` + head + `","at":"2026-11-20T08:50:00Z","decision":"` + c.old + `","reasons":["前の回の理由"],"merged":false}`)
+			if res, gated := f.round("10:00:00"); !gated || f.mergeRecord().Decision != c.now || f.mergeRecord().Sha != head {
+				t.Fatalf("前提: 記録の無い %s を決めた巡にならない: %+v\nlog: %v", c.now, f.mergeRecord(), res.Log)
+			}
+			if got := f.gateRecords(); got != f.planted {
+				t.Fatalf("前提: gate が記録を書いた（記録の無い判定の場面でない）: %q", got)
+			}
+			// 印を書く gh api を控える偽の gh（ほかの呼び出しは答えない）
+			fake := t.TempDir()
+			calls := filepath.Join(fake, "calls")
+			gh := "#!/bin/sh\nif [ \"$1\" = api ]; then echo \"$*\" >>" + calls + "; exit 0; fi\nexit 9\n"
+			if err := os.WriteFile(filepath.Join(fake, "gh"), []byte(gh), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))
+			is, err := f.l.Show("T-0002")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cx := &ctx{l: f.l, id: "T-0002", issue: is}
+			var res contract.Settle
+			cx.alignMark("example/sample-site", head, gate.Mark{}, &res)
+			b, err := os.ReadFile(calls)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if len(b) != 0 {
+				t.Errorf("前の回の %s の記録から印を書いた: %s\nlog: %v", c.old, b, res.Log)
+			}
+			// 当たる場合があること: 記録の判定が merge の記録の判定と同じなら、記録から印を書く
+			f.gateRecord(`{"head":"` + head + `","at":"2026-11-20T10:00:00Z","decision":"` + c.now + `","reasons":["今の回の理由"],"merged":false}`)
+			cx.alignMark("example/sample-site", head, gate.Mark{}, &res)
+			if b, err := os.ReadFile(calls); err != nil || !strings.Contains(string(b), "statuses/"+head) {
+				t.Errorf("今の回の %s の記録から印を書かない: %q %v\nlog: %v", c.now, b, err, res.Log)
+			}
+		})
+	}
+}
