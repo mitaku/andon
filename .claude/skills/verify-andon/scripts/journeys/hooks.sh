@@ -1,31 +1,65 @@
 #!/usr/bin/env bash
-# hook（features/hooks.md）。セルの本物の managed settings が /opt/andon/hooks の5本を指すかを読み、
+# hook（features/hooks.md）。セルの本物の managed settings の hook が当てたパッケージの settings.json と揃うかを読み、
 # 切り離した kanban で、担当の端末の Stop フック（/opt/andon/hooks/stop）と PreToolUse フック（/opt/andon/hooks/pre-tool-use）を
 # Claude Code と同じく標準入力の JSON で打つ。
 set -uo pipefail
 managed=${ANDON_MANAGED_SETTINGS:-/etc/claude-code/managed-settings.json}
 . "$(dirname "$0")/../sandbox.sh"
 
-# hk-wired: managed settings の hook が当てたパッケージの5本を指し、5本とも実行できる
-hooks='pre-tool-use stop stop-wait stop-failure user-prompt-submit'
-want='PreToolUse /opt/andon/hooks/pre-tool-use
-Stop /opt/andon/hooks/stop
-Stop /opt/andon/hooks/stop-wait
-StopFailure /opt/andon/hooks/stop-failure
-UserPromptSubmit /opt/andon/hooks/user-prompt-submit'
-got=$(jq -r '.hooks | to_entries[] | .key as $k | .value[].hooks[]? | "\($k) \(.command)"' "$managed" 2>/dev/null | sort)
-echo "-- hk-wired: $managed の hooks"
-sed 's/^/  | /' <<<"$got"
-[ "$got" = "$(sort <<<"$want")" ] && ok "hk-wired: managed settings の hook は /opt/andon/hooks の5本だけを指す" \
-  || fail "hk-wired: managed settings の hook が5本と違う"
-# PreToolUse は Bash の呼び出しだけに効く（matcher）
-pre=$(jq -r '.hooks.PreToolUse[]? | select(any(.hooks[]?; .command == "/opt/andon/hooks/pre-tool-use")) | .matcher' "$managed" 2>/dev/null)
-echo "  | PreToolUse の matcher: ${pre:-無し}"
-[ "$pre" = Bash ] && ok "hk-wired: PreToolUse の hook は matcher Bash で配線されている" \
-  || fail "hk-wired: PreToolUse の hook の matcher が Bash でない"
-for h in $hooks; do
-  [ -x "/opt/andon/hooks/$h" ] || fail "hk-wired: /opt/andon/hooks/$h が実行できない"
-done
+# hk-wired: managed settings の hook が当てたパッケージの settings.json の hook と揃い（hooks の中身が欄ごとに同じで、足りないものも
+# 余分なものも無く、disableAllHooks も同じ）、disableAllHooks で hook を止めておらず、指す command がどれも実行できる。本数と matcher は決め打ちせず、パッケージの settings.json を
+# 正とする（boot が settings.json を managed settings に書く。internal/boot の genManagedSettings）
+pkgset=${VERIFY_PACKAGE:-/opt/andon}/settings.json
+# hook_rows <file>: hook の組を「イベント<TAB>matcher<TAB>command」の行で並べる（matcher の無い組は空の欄）。読めないとき・値が1つの
+# object でないとき・形が Claude Code の hook の形でないとき（hooks が object でない・組が配列でない・matcher が文字列でない・
+# hook の type が command でない・command が空か、タブや改行を含む）は 1
+hook_rows() {
+  jq -ser 'if length == 1 and (.[0] | type) == "object" and ((.[0].hooks // {}) | type) == "object" then
+      [(.[0].hooks // {}) | to_entries[] | .key as $k
+        | (.value | if type == "array" then .[] else error("組が配列でない") end)
+        | if type == "object" and ((has("matcher") | not) or (.matcher | type) == "string") and (.hooks | type) == "array" then . else error("組の形") end
+        | .matcher as $m | .hooks[]
+        | if type == "object" and .type == "command" and (.command | type) == "string" and (.command | test("\\A[^\t\n\r]+\\z"))
+          then "\($k)\t\($m // "")\t\(.command)" else error("hook の形") end] | sort | join("\n")
+    else error("object でない") end' "$1" 2>/dev/null
+}
+# hook_all <file>: 比べる欄の全部（hooks の中身を timeout・asyncRewake などの欄ごとと、disableAllHooks）を、キーの順を揃えた1行で出す
+hook_all() { jq -sSc '.[0] | {hooks: (.hooks // {}), disableAllHooks: (.disableAllHooks // false)}' "$1" 2>/dev/null; }
+echo "-- hk-wired: $managed の hooks を $pkgset の hooks と比べる"
+cmds=
+if ! want=$(hook_rows "$pkgset"); then
+  fail "hk-wired: パッケージの $pkgset を JSON の object で読めないか、hook の形でない"
+elif [ -z "$want" ]; then
+  fail "hk-wired: パッケージの $pkgset が hook を1つも持たない（比べる元が無い）"
+else
+  cmds=$(cut -f3 <<<"$want" | LC_ALL=C sort -u)
+  if ! got=$(hook_rows "$managed"); then
+    fail "hk-wired: managed settings の $managed を JSON の object で読めないか、hook の形でない"
+  else
+    sed 's/^/  | /' <<<"$got"
+    n=$(grep -c . <<<"$want")
+    if [ "$got" != "$want" ]; then
+      fail "hk-wired: managed settings の hook がパッケージの settings.json の $n 本と違う"
+      LC_ALL=C comm -23 <(echo "$want") <(echo "$got") | sed 's/^/  | 足りない: /'
+      LC_ALL=C comm -13 <(echo "$want") <(echo "$got") | sed 's/^/  | 余分: /'
+    elif [ "$(hook_all "$managed")" != "$(hook_all "$pkgset")" ]; then
+      fail "hk-wired: managed settings の hook の組は揃うが、組の外の欄（timeout・asyncRewake・disableAllHooks など）がパッケージの settings.json と違う"
+    else
+      ok "hk-wired: managed settings の hook はパッケージの settings.json の $n 本と、欄ごとに揃う"
+    fi
+    # disableAllHooks が無いか false でないと、Claude Code は managed settings の hook も止める。パッケージと揃っていても FAIL にする
+    if ! jq -se '.[0] | (has("disableAllHooks") | not) or .disableAllHooks == false' "$managed" >/dev/null 2>&1; then
+      fail "hk-wired: managed settings の disableAllHooks が false でない（$(jq -sc '.[0].disableAllHooks' "$managed" 2>/dev/null)）。hook が全部止まる"
+    else
+      ok "hk-wired: managed settings は disableAllHooks で hook を止めていない"
+    fi
+  fi
+  bad=0
+  while IFS= read -r c; do
+    [ -x "$c" ] || { fail "hk-wired: $c が実行できない"; bad=1; }
+  done <<<"$cmds"
+  [ "$bad" = 0 ] && ok "hk-wired: パッケージの settings.json が指す command $(grep -c . <<<"$cmds") 本はどれも実行できる"
+fi
 
 # 担当の課題（doing）。端末 tw のラベル issue= がこの課題を指す
 ledger_init V
@@ -175,15 +209,19 @@ else
   echo "note hk-old-news: 検証する commit に前のバージョンの通知の見本（$td/old-notifications.jsonl・.txt）が無い。hk-old-news は未確認"
 fi
 
-# hk-other-pass: 担当でも Chief of Staff でもない端末では、5本とも何も出さずに 0 で通す
+# hk-other-pass: 担当でも Chief of Staff でもない端末では、パッケージの settings.json が指す hook がどれも何も出さずに 0 で通す
 export HC_TERMINAL_ID=tx
-other=0
-for h in $hooks; do
-  if step "hk-other-pass: ラベルの無い端末の $h" timeout 30 "/opt/andon/hooks/$h" <<<'{}' && [ ! -s "$tmp/step.out" ]; then :; else
-    fail "hk-other-pass: ラベルの無い端末で $h が何かを出すか 0 で終わらない"; other=1
-  fi
-done
-[ "$other" = 0 ] && ok "hk-other-pass: ラベルの無い端末では5本とも何も出さずに通す"
+if [ -z "$cmds" ]; then
+  fail "hk-other-pass: パッケージの $pkgset から hook を読めていない（hk-wired の FAIL を見る）"
+else
+  other=0
+  while IFS= read -r h; do
+    if step "hk-other-pass: ラベルの無い端末の ${h##*/}" timeout 30 "$h" <<<'{}' && [ ! -s "$tmp/step.out" ]; then :; else
+      fail "hk-other-pass: ラベルの無い端末で ${h##*/} が何かを出すか 0 で終わらない"; other=1
+    fi
+  done <<<"$cmds"
+  [ "$other" = 0 ] && ok "hk-other-pass: ラベルの無い端末では $(grep -c . <<<"$cmds") 本とも何も出さずに通す"
+fi
 
 touch "$tmp/hc.calls" "$tmp/gh.calls"
 echo "偽の hc への呼び出し: $(wc -l <"$tmp/hc.calls") 件。偽の gh への呼び出し: $(wc -l <"$tmp/gh.calls") 件"
