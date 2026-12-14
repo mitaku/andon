@@ -89,6 +89,13 @@ andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts
 - 直したら `bash tests/verify-andon.sh` を通す。目次とファイルの対応・節の形・手順が名指す command の実在を数秒で見る。道は回さないので、道を直したら、その機能を `scripts/drive.sh` で動かして確かめる。地図の誤りは止まらずに全部並べて落ちるので、並んだ誤りをまとめて直す。
 - PR は worker skill §3 のとおり。`.claude/skills/` は gate の条件表でレベル B（`.claude/` はレベル C だが、`tier_c_path_exceptions` で `.claude/skills/` だけ C から外れる）。`Review: off` でもレビューを求められる。自動でマージされるのは、課題の `merge: auto`・gate の `approve`・レベル B を許す委譲の `merge` が揃ったときだけ。
 
+地図を直すときの作法（`AGENTS.md` から移した。ADR-0078 決めたこと 16）。行は「決まり｜守らせるもの」の対で、`tests/agents-md.sh` が `AGENTS.md` と同じ形で見る。作法を足すときは、この表に行を足す。
+
+| 決まり | 守らせるもの |
+|---|---|
+| verify-andon の `drive.sh` は `command -v andon` でセルの andon を使う。branch の振る舞いを見るときは、`go build` した andon を `PATH` の先頭に置いてから打つ。 | 無し。どの andon を使うかは打つ人の `PATH` で決まり、`drive.sh` は先頭に `andon:` の行を出すだけで、枝の andon かは見ない。 |
+| verify-andon に、名前に tray を含む新しい細かい機能は作れない。名前を `tests/` の下に書けない。tray を本物で動かす確かめは、前からある `dg-tray`・`dg-tray-old` の段（`.claude/skills/verify-andon/features/digest.md`）に足す。 | `go test ./...` の `workflow_test.go`（`TestWorkflowTrayOnlyInTrayJob`）。`tests/` の下に tray を書いた名前を足すと落ちる。 |
+
 ## 7. 報告する
 
 worker skill §7 の書式で書く。`## Report` の先頭に次の3つを置く。

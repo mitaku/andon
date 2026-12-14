@@ -96,9 +96,10 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
 ```
 
 - 表の行は「決まり｜守らせるもの」の対。守らせるものは、検査・command・hook・repo の設定の名前か、「無し。」と理由。表の形でない `AGENTS.md` と、`AGENTS.md` の無い repo は飛ばす。
+- 特定の種類のファイルを書くときだけ効く作法は、`AGENTS.md` から場面ごとの文書へ移してあり、`AGENTS.md` には「先に <文書> を読む」の入口の行だけが残る。入口の行が名指す文書の「決まり｜守らせるもの」の表も、同じ branch で `git show origin/HEAD:<文書>` で読み、`AGENTS.md` の表と同じに照らす。作法の行を足す直しの `target.paths` は、`AGENTS.md` でなく、その場面の文書にする。
 - 表は `andon retro collect` の入力の外で、表の行は根拠に数えない。根拠は今までどおり束の id（`issues[].id` と `summaries[].id`）と `typed[].id` の別々の2件以上。
 - 拾ったパターンごとに、表の行に当たるかを照らす。当たれば §3 で直す先を決めるときに使う:
-  - **守らせるものが「無し。」の行**: 決まりは文で既にあり、それでも繰り返した。文を足さず、検査か設計へ移す（`level` は `design`・`test`・`check`、`action: change`、`target.paths` に検査の置き場と `AGENTS.md`）。移したら、その行の守らせるものを足した検査の名前に書き換える。上の3段で止められないときだけ `skill`・`text` を選び、`not_upstream` に行の「無し。」の理由を踏まえて1行書く。
+  - **守らせるものが「無し。」の行**: 決まりは文で既にあり、それでも繰り返した。文を足さず、検査か設計へ移す（`level` は `design`・`test`・`check`、`action: change`、`target.paths` に検査の置き場と、その行のある文書〈`AGENTS.md` か場面の文書〉）。移したら、その行の守らせるものを足した検査の名前に書き換える。上の3段で止められないときだけ `skill`・`text` を選び、`not_upstream` に行の「無し。」の理由を踏まえて1行書く。
   - **守らせるものが名指されている行**: 名指された検査が誤りを止めなかった。その検査を直す（`action: change`、`target.paths` にその検査）。
 - 誤りが起きようのなくなった行（command が断るようになった・検査の対象が無くなった）に気づいたら、パターンにせず、報告の `## Next` に `to: chief-of-staff` で1行書く（repo・行の決まり・起きようのなくなった理由）。行を消すのは別の課題。
 

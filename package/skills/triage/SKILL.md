@@ -100,7 +100,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 - **`question`**（オーナーの課題になっていない `## オーナーに聞くこと`）: 表のとおり 5・6 が先。灯りがつく決断に当たれば、推奨案があり後で変えられても `person`。
   5・6 に当たらず推奨案があり後で変えられるものだけが 8 の `fix`（推奨案で決めて文書の「決めたこと」に「仮（<日付>・Chief of Staff）」と書く課題）。
   例: 使い勝手の既定値は `person`（`users`）。テストの置き場や文書の節の分け方は `fix`。ask-one-by-one skill §1 と同じ線。
-- **`agents`**（`For AGENTS.md:`）: 行き先が決まっているので `fix`。同じ repo に 3 つ以上なら `bundle`（「AGENTS.md に n 行足す」。profile は `sonnet`）。
+- **`agents`**（`For AGENTS.md:`）: 行き先が決まっているので `fix`。特定の種類のファイル（検査・mod の画面の検査・schema・モデル・検証の地図）を書くときだけ効く作法は、`AGENTS.md` でなく、`AGENTS.md` の入口の行が名指す場面の文書の表に足す。同じ repo に 3 つ以上なら `bundle`（「AGENTS.md と場面の文書に作法を n 行足す」。profile は `sonnet`）。
 - **`remember`**: (a) リポジトリの作法 → `agents` と同じ。(b) Andon の skill・パッケージの直し → 下の「Andon の skill とパッケージの直し」の表に当てる（オーナーへの問いにしない）。
   この kanban が Andon 自身のプロジェクトでなければ `close`・`closing: delegated`「Andon へ委譲: <要点>」とし、報告の `## Next` に「Andon のプロジェクトの Chief of Staff へ委譲: <要点>」を1行（渡すのは Chief of Staff。規約10）。
   (c) レビューで繰り返し出た指摘 → その repo の `REVIEW.md` への `fix`。(d) その場限り → `close`・`closing: one-off`「その場限り: <なぜ次の課題に効かないか>」。
