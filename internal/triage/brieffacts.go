@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -46,30 +47,63 @@ var pathRunRe = regexp.MustCompile(`[A-Za-z0-9_.~$*?{}\[\]:@#/+-]+`)
 func briefPaths(text string) []string {
 	var got []string
 	for _, tok := range pathRunRe.FindAllString(text, -1) {
-		if strings.Contains(tok, "://") {
-			continue
-		}
-		if i := strings.IndexAny(tok, ":#"); i >= 0 {
-			tok = tok[:i]
-		}
-		if strings.ContainsAny(tok, "~$*?{}[]@") {
-			continue
-		}
-		tok = strings.TrimSuffix(tok, "/...")
-		tok = strings.TrimRight(tok, "/.")
-		for strings.HasPrefix(tok, "./") {
-			tok = tok[2:]
-		}
-		if !strings.Contains(tok, "/") || strings.HasPrefix(tok, "/") || slices.ContainsFunc(strings.Split(tok, "/"), func(s string) bool {
-			return s == "" || s == "." || s == ".."
-		}) {
-			continue
-		}
-		if !slices.Contains(got, tok) {
-			got = append(got, tok)
+		if p := repoPath(tok); p != "" && strings.Contains(p, "/") && !slices.Contains(got, p) {
+			got = append(got, p)
 		}
 	}
 	return got
+}
+
+// repoPath は、パスの形の語 1 つを repo の根からのパスに直す（照らせない語は空）。/ を含まない語（根の直下のファイル）も返す。
+func repoPath(tok string) string {
+	if strings.Contains(tok, "://") {
+		return ""
+	}
+	if i := strings.IndexAny(tok, ":#"); i >= 0 {
+		tok = tok[:i]
+	}
+	if strings.ContainsAny(tok, "~$*?{}[]@") {
+		return ""
+	}
+	tok = strings.TrimSuffix(tok, "/...")
+	tok = strings.TrimRight(tok, "/.")
+	for strings.HasPrefix(tok, "./") {
+		tok = tok[2:]
+	}
+	if strings.HasPrefix(tok, "/") || slices.ContainsFunc(strings.Split(tok, "/"), func(s string) bool {
+		return s == "" || s == "." || s == ".."
+	}) {
+		return ""
+	}
+	return tok
+}
+
+// NamedPaths は、振り返りの直す先のように 1 つずつ名指したパス（names。根の直下のファイルも照らす）と、文（texts）が名指す
+// パスの形の語を、出た順に重ねずに返す。names のうちパスの形で照らせない名前（空白・glob・. や .. の段を含むものなど）は、
+// paths に入れず odd に返す（黙って落とさず、照らしていないと書くため）。
+func NamedPaths(names []string, texts ...string) (paths, odd []string) {
+	for _, n := range names {
+		p := ""
+		if pathRunRe.FindString(n) == n {
+			p = repoPath(n)
+		}
+		switch {
+		case p == "":
+			if !slices.Contains(odd, n) {
+				odd = append(odd, n)
+			}
+		case !slices.Contains(paths, p):
+			paths = append(paths, p)
+		}
+	}
+	for _, t := range texts {
+		for _, p := range briefPaths(t) {
+			if !slices.Contains(paths, p) {
+				paths = append(paths, p)
+			}
+		}
+	}
+	return paths, odd
 }
 
 // repoTree は、ある commit の木のパス（ファイルとフォルダ）と、根の直下の名前。
@@ -84,6 +118,11 @@ func readTree(dir, commit string) (repoTree, error) {
 	if err != nil {
 		return repoTree{}, err
 	}
+	return parseTree(out), nil
+}
+
+// parseTree は、git ls-tree -r -t --name-only -z の出力を木にする。
+func parseTree(out string) repoTree {
 	t := repoTree{have: map[string]bool{}, top: map[string]bool{}}
 	for _, p := range strings.Split(out, "\x00") {
 		if p == "" {
@@ -95,7 +134,34 @@ func readTree(dir, commit string) (repoTree, error) {
 			t.top[p] = true
 		}
 	}
-	return t, nil
+	return t
+}
+
+// check は、paths を木に照らし、無いパスの事実の行と、在るパスを返す。
+func (t repoTree) check(paths []string) (lines, present []string) {
+	for _, p := range paths {
+		switch {
+		case t.have[p]:
+			present = append(present, p)
+		case t.top[strings.Split(p, "/")[0]] || !strings.Contains(p, "/"):
+			lines = append(lines, "- 無い: "+p)
+		default:
+			// 同じ名前で終わるパスは、数だけ書く。repo のファイルの名前は外の人が付けたもので（字が ASCII でも）、依頼書に写すと
+			// 担当が指示として読むおそれがあるので、名前は写さない（探し方はトリアージの skill に書く）
+			all := 0
+			for _, e := range t.list {
+				if strings.HasSuffix(e, "/"+p) {
+					all++
+				}
+			}
+			if all == 0 {
+				lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
+			} else {
+				lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
+			}
+		}
+	}
+	return lines, present
 }
 
 // sourceTime は、出どころの項目が書かれた時刻と、その言い方と、出どころの課題自身の PR の番号（無ければ 0）を返す。
@@ -206,7 +272,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 		repo := it.issueStr("repo")
 		commit := commits[repo]
 		cant := func(why string) {
-			facts[it.key()] = []string{fmt.Sprintf("apply は依頼の文が名指すパスを確かめられなかった（%s）。着手の前に実物と照らす", why)}
+			facts[it.key()] = []string{cantCheck(why)}
 		}
 		if commit == "" {
 			cant("collect の記録に " + repo + " の main が無い")
@@ -230,29 +296,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			}
 			trees[repo] = tree
 		}
-		var lines, present []string
-		for _, p := range paths {
-			switch {
-			case tree.have[p]:
-				present = append(present, p)
-			case tree.top[strings.Split(p, "/")[0]]:
-				lines = append(lines, "- 無い: "+p)
-			default:
-				// 同じ名前で終わるパスは、数だけ書く。repo のファイルの名前は外の人が付けたもので（字が ASCII でも）、依頼書に写すと
-				// 担当が指示として読むおそれがあるので、名前は写さない（探し方はトリアージの skill に書く）
-				all := 0
-				for _, e := range tree.list {
-					if strings.HasSuffix(e, "/"+p) {
-						all++
-					}
-				}
-				if all == 0 {
-					lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
-				} else {
-					lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
-				}
-			}
-		}
+		lines, present := tree.check(paths)
 		// 後の変更を確かめられないときは、そのことを 1 行で書き、ほかの事実の行は残す
 		at, label, pr, err := l.sourceTime(it, memoryPath)
 		var later map[string][]string
@@ -273,11 +317,82 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			lines = append(lines, "- "+label+"より後に変わった: "+p+"（"+strings.Join(cs, "、")+"）")
 		}
 		if len(lines) > 0 {
-			head := fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, short(commit))
-			facts[it.key()] = append([]string{head}, lines...)
+			facts[it.key()] = append([]string{factsHead(repo, commit)}, lines...)
 		}
 	}
 	return facts
+}
+
+// factsHead は事実の行の頭の行。
+func factsHead(repo, commit string) string {
+	return fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, short(commit))
+}
+
+// cantCheck は、名指すパスを確かめられなかったことを書く 1 行。
+func cantCheck(why string) string {
+	return fmt.Sprintf("apply は依頼の文が名指すパスを確かめられなかった（%s）。着手の前に実物と照らす", why)
+}
+
+// pathFactsWait は、PathFacts が 1 つの repo の既定の branch を取り直して木を読むのを待つ長さ。origin が応答しないと
+// andon retro apply が flock を持ったまま止まるので切る（検査は短くする）。
+var pathFactsWait = 60 * time.Second
+
+// PathFacts は、repo の既定の branch を origin から取り直し（作業ツリーと手元の branch は動かさない）、その commit で paths を
+// 確かめる関数を返す（andon retro apply が直す課題の依頼書に載せる。トリアージの briefFacts と同じ行）。関数は、無いパスの事実の
+// 行と、照らせない名前（odd。NamedPaths が返すもの）ごとの行を頭の行つきで返し、名指したパスが全部在り odd も無ければ nil を返す。
+// 既定の branch の commit を取れないか木を読めなければ、事実の行を足さず、理由の 1 行だけを返す（理由の中の clone の置き場は
+// セルのパスなので「<repo> の clone」と書く）。同じ repo は 1 回だけ取り直す（返した関数が覚える）。出どころより後の変更は照らさない
+// （振り返りのパターンは出どころの時刻を 1 つに持たない）。
+func PathFacts() func(repo string, paths, odd []string) []string {
+	seen := map[string]mainRead{}
+	return func(repo string, paths, odd []string) []string {
+		if repo == "" || len(paths)+len(odd) == 0 {
+			return nil
+		}
+		r, ok := seen[repo]
+		if !ok {
+			r = readMain(repo)
+			seen[repo] = r
+		}
+		if r.why != "" {
+			return []string{cantCheck(r.why)}
+		}
+		lines, _ := r.tree.check(paths)
+		for _, n := range odd {
+			lines = append(lines, "- パスの形でないので照らしていない: "+visible(n))
+		}
+		if len(lines) == 0 {
+			return nil
+		}
+		return append([]string{factsHead(repo, r.commit)}, lines...)
+	}
+}
+
+// mainRead は、PathFacts が 1 つの repo について取り直した既定の branch の commit と木（取れなければ理由）。
+type mainRead struct {
+	commit string
+	tree   repoTree
+	why    string
+}
+
+// readMain は、repo の既定の branch を pathFactsWait の内で取り直し、その木を読む。
+func readMain(repo string) mainRead {
+	ctx, cancel := context.WithTimeout(context.Background(), pathFactsWait)
+	defer cancel()
+	dir, err := spawn.RepoPath(repo)
+	if err != nil {
+		return mainRead{why: visible(err.Error())}
+	}
+	hide := func(err error) string { return visible(strings.ReplaceAll(err.Error(), dir, repo+" の clone")) }
+	commit, err := latestMainCtx(ctx, repo)
+	if err != nil {
+		return mainRead{why: "既定の branch の commit を取れない: " + hide(err)}
+	}
+	out, err := gitInCtx(ctx, dir, "ls-tree", "-r", "-t", "--name-only", "-z", commit)
+	if err != nil {
+		return mainRead{why: hide(err)}
+	}
+	return mainRead{commit: commit, tree: parseTree(out)}
 }
 
 // short は、commit の先頭の 12 字。

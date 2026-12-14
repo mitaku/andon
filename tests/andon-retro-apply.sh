@@ -150,9 +150,26 @@ rc=0; "$andon" retro apply S-0020 >/dev/null 2>"$tmp/err" || rc=$?
 echo 'ok 15: 判定の無いパターン・根拠の足りないパターンは当てずに断る（kanban は変わらない）'
 
 cp "$tmp/good.json" "$out"
+# 案件の repo の clone（origin の既定の branch に tests/pr-title.sh と tests/links.sh だけがある）。apply は直す先の paths を
+# 既定の branch で確かめ、無いパスの事実の行を直す課題の依頼書に載せる（トリアージの apply と同じ行）
+g() { git -c user.name=t -c user.email=t@example.com "$@"; }
+g init -q --bare -b main "$tmp/origin.git"
+g clone -q "$tmp/origin.git" "$GHQ_ROOT/github.com/example/sample-site" 2>/dev/null
+(cd "$GHQ_ROOT/github.com/example/sample-site" && mkdir -p tests && touch tests/pr-title.sh tests/links.sh && g add . && g commit -q -m はじめ && g push -q origin HEAD:main)
+main=$(git -C "$tmp/origin.git" rev-parse main)
+facts_head="apply が github.com/example/sample-site の既定の branch（${main:0:12}）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:"
 "$andon" retro apply S-0020 --dry-run >"$tmp/dry.json" || die "--dry-run が落ちた"
 jq -e '[.issues[] | [.pattern, .who]] == [["p1", "worker"], ["p2", "person"], ["p4", "worker"], ["p5", "worker"], ["p6", "worker"]] and .dropped == [{pattern: "p3", reason: "外の障害で、繰り返しではない"}]' "$tmp/dry.json" >/dev/null \
   || die "--dry-run: $(jq -c . "$tmp/dry.json")"
+dry_brief() { jq -r --arg p "$1" '.issues[] | select(.pattern == $p) | .brief' "$tmp/dry.json"; }
+for x in p4:tests/names.sh p6:tests/lint.sh; do
+  grep -qxF -- "$facts_head" <<<"$(dry_brief "${x%%:*}")" && grep -qxF -- "- 無い: ${x#*:}" <<<"$(dry_brief "${x%%:*}")" \
+    || die "--dry-run: 無いパスを名指す直す課題 ${x%%:*} の依頼書に事実の行が無い: $(dry_brief "${x%%:*}")"
+done
+for x in p1 p5 p2; do # 名指すパスが在る直す課題と、オーナーの課題には、事実の行も確かめられなかった理由の行も足さない
+  ! grep -qE -- '^apply (が|は)' <<<"$(dry_brief "$x")" || die "--dry-run: $x の依頼書に事実の行か理由の行を足した: $(dry_brief "$x")"
+done
+echo 'ok 振り返りが切る直す課題の依頼書（--dry-run）に、既定の branch に無いパスの事実の行が載る'
 [ "$(issues)" = "$before" ] && [ ! -e "$k/issues/S-0020/library/retro-applied.json" ] || die "--dry-run が kanban に書いた"
 
 # オーナーの課題に置いておく印を書くので、当てるのは Chief of Staff の端末だけ。ほかの端末は何も書かずに断る（ADR-0062 決めたこと 10）
@@ -175,6 +192,10 @@ for want in '解決すべき問題: PR のタイトルに課題番号が入り�
   grep -qF -- "$want" <<<"$brief" || die "直す課題の依頼書に「$want」が無い: $brief"
 done
 ! grep -q 'またタイトルに番号が入っている' <<<"$brief" || die "依頼書にオーナーの文の本文が入った"
+p4=$(jq -r '.issues[] | select(.pattern == "p4") | .issue' "$rec")
+grep -qxF -- "$facts_head" "$k/issues/$p4/brief.md" && grep -qxF -- '- 無い: tests/names.sh' "$k/issues/$p4/brief.md" \
+  || die "無いパスを名指す直す課題 $p4 の依頼書に事実の行が無い: $(cat "$k/issues/$p4/brief.md")"
+! grep -qE -- '^apply (が|は)' <<<"$brief" || die "名指すパスが在る直す課題の依頼書に事実の行か理由の行を足した: $brief"
 # 根拠の課題の下に、在る記録のパスを1行で書く（直す担当が日報や指摘を探し直さない）。無い記録のパスと本文は書かない
 grep -qxF -- "  中身の置き場（本文は写さない）: $k/issues/S-0012/report.md" <<<"$brief" || die "依頼書の根拠に S-0012 の報告のパスが無い: $brief"
 ! grep -q '担当の報告の本文' <<<"$brief" || die "依頼書に報告の本文が入った"

@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -160,7 +162,10 @@ func latestMains(repos []string) (map[string]string, error) {
 func carriesCommit(kind string) bool { return kind != "memory" && kind != "signal" }
 
 // 作業ツリーと手元の branch は動かさない（取り直すのは refs/remotes/origin/<既定の branch> だけ）。
-func latestMain(repo string) (string, error) {
+func latestMain(repo string) (string, error) { return latestMainCtx(context.Background(), repo) }
+
+// latestMainCtx は latestMain を ctx の期限で打つ（期限を過ぎると git を止めて誤りを返す）。
+func latestMainCtx(ctx context.Context, repo string) (string, error) {
 	dir, err := spawn.RepoPath(repo)
 	if err != nil {
 		return "", err
@@ -168,7 +173,7 @@ func latestMain(repo string) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("checkout が無い: %s", dir)
 	}
-	sym, err := gitIn(dir, "ls-remote", "--symref", "origin", "HEAD")
+	sym, err := gitInCtx(ctx, dir, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -182,16 +187,27 @@ func latestMain(repo string) (string, error) {
 		return "", errors.New("origin の既定の branch が分からない")
 	}
 	ref := "refs/remotes/origin/" + def
-	if _, err := gitIn(dir, "fetch", "-q", "origin", "+refs/heads/"+def+":"+ref); err != nil {
+	if _, err := gitInCtx(ctx, dir, "fetch", "-q", "origin", "+refs/heads/"+def+":"+ref); err != nil {
 		return "", err
 	}
-	return gitIn(dir, "rev-parse", "--verify", "-q", ref+"^{commit}")
+	return gitInCtx(ctx, dir, "rev-parse", "--verify", "-q", ref+"^{commit}")
 }
 
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/issue の finish と同じ）。
 func gitIn(dir string, args ...string) (string, error) {
-	c := exec.Command("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
+	return gitInCtx(context.Background(), dir, args...)
+}
+
+func gitInCtx(ctx context.Context, dir string, args ...string) (string, error) {
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
 	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if ctx.Done() != nil {
+		// 期限のある呼び出しでは、git の子（remote helper など）も一緒に止める。git だけを止めると、子が標準出力か標準エラーの
+		// pipe を持ち続けて読み取りが終わらない。プロセスグループごと止め、それでも閉じない pipe は WaitDelay で切る
+		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+		c.WaitDelay = time.Second
+	}
 	var errb strings.Builder
 	c.Stderr = &errb
 	out, err := c.Output()
@@ -199,6 +215,9 @@ func gitIn(dir string, args ...string) (string, error) {
 		msg := strings.TrimSpace(errb.String())
 		if i := strings.IndexByte(msg, '\n'); i >= 0 {
 			msg = msg[:i]
+		}
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("git %s: 待つ長さを過ぎた（%v）", args[0], ctx.Err())
 		}
 		return "", fmt.Errorf("git %s: %v %s", args[0], err, msg)
 	}
