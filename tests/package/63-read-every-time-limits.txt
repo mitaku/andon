@@ -1,0 +1,7 @@
+# tests/package/63-read-every-time-size.sh だけが読む、毎回読む 3 つの文の字数の上限（ADR-0078 決めたこと 15）。
+# 1 行に「<repo の根からのパス>|<上限の字数>」。字数は LC_ALL=C.UTF-8 の wc -m で数える。
+# 上限は、今の字数を百の位で切り上げた値にする。削って字数が減ったら、同じ変更で上限も下げる。
+# 上限を上げる変更は、package/gate.json の tier_c_paths に入っていて、オーナーが見る。
+package/skills/worker/SKILL.md|45600
+AGENTS.md|43100
+REVIEW.md|1300
