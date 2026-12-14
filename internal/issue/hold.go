@@ -115,6 +115,8 @@ func (c *ctx) holdMark() (string, error) {
 	}
 	f := c.markFacts(head, have)
 	f.Held = true
+	// 古い base の文書の PR は渡していないので黄にしない（赤のまま。ADR-0056 決めたこと 19）。読めなければ黄にする（止める側）
+	_ = c.engineerStale(&f, slug, number, head, v.Base)
 	m, write := gate.WantMark(f)
 	if !write {
 		if have.State == "pending" {

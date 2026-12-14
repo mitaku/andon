@@ -704,14 +704,39 @@ func baseFiles(slug, head, base string) ([]File, int, bool, error) {
 	return ParseCompare(b)
 }
 
-// StaleBaseOf は、PR の分かれ目より後に base で変わった検査の置き場のファイルと、一覧が読み切れないかを返す。
-// gate の古い base（StaleBase・BaseUnread）と同じ読みで、gate を通らない Chief Engineer の文書の PR の印を揃えるのに使う。
-func StaleBaseOf(slug, head, base string, repo RepoTable) ([]string, bool, error) {
-	moved, _, unread, err := baseFiles(slug, head, base)
+// StaleBaseOf は、gate を通らない PR（Chief Engineer の文書の PR）が古い base かを、gate と同じ読みで決め、理由の文を返す
+// （古くなければ空）。読みと順は gate（StaleBase・BaseUnread・OwnChecks・BaseAhead）と Decide の古い base の 2 つの向きと同じ:
+// 分かれ目より後に base で検査の置き場が変わった（読み切れない）か、PR 自身が検査の置き場を変えたのに base が進んだ。
+// base の最新を求める ruleset が働く repo では見ない（遅れた PR のマージは GitHub が断る。ADR-0068 決めたこと 5）。
+// GitHub に聞くのは、compare を 1 回と、当たりそうなときだけ PR のファイルと ruleset を 1 回ずつ。
+func StaleBaseOf(slug, number, head, base string, repo RepoTable) (string, error) {
+	moved, ahead, unread, err := baseFiles(slug, head, base)
 	if err != nil {
-		return nil, false, err
+		return "", err
 	}
-	return CheckPlaceFiles(repo, moved), unread, nil
+	reason := ""
+	if stale := CheckPlaceFiles(repo, moved); len(stale) > 0 || unread {
+		reason = StaleBaseReason(stale, unread)
+	} else if ahead > 0 {
+		files, err := PRFiles(slug, number)
+		if err != nil {
+			return "", err
+		}
+		if own := CheckPlaceFiles(repo, files); len(own) > 0 {
+			reason = OwnChecksBehindReason(own, ahead)
+		}
+	}
+	if reason == "" {
+		return "", nil
+	}
+	works, _, err := ReadReserveUpdate(slug, base, repo.Merge)
+	if err != nil {
+		return "", err
+	}
+	if works {
+		return "", nil
+	}
+	return reason, nil
 }
 
 // ParseCompare の ahead は分かれ目より後に既定ブランチにだけある commit の数。

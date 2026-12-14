@@ -41,10 +41,12 @@ func TestWantMark(t *testing.T) {
 		{"CE の文書の PR が doing で緑なら failure", MarkFacts{Status: "doing", Engineer: true, Have: Mark{"success", documentDescription}}, true, "failure", ""},
 		{"CE の文書の PR を止めたら pending", MarkFacts{Status: "review", Engineer: true, Held: true}, true, "pending", ""},
 		// ADR-0056 決めたこと 19: 文書の PR も、実装の PR の「base が古い」と同じ読みで赤にする
-		{"CE の文書の PR の分かれ目より後に検査の置き場が変わったら、緑を failure に書き直す", MarkFacts{Status: "review", Engineer: true, StaleBase: []string{"tests/adr-index.sh"}, Have: Mark{"success", documentDescription}}, true, "failure",
+		{"CE の文書の PR の分かれ目より後に検査の置き場が変わったら、緑を failure に書き直す", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason([]string{"tests/adr-index.sh"}, false), Have: Mark{"success", documentDescription}}, true, "failure",
 			"andon gate: 作った側が直してから出し直す変更です（PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（tests/adr-index.sh）。この PR の CI は今の検査を通っていないので、既定ブランチに rebase して CI を回し直す）"},
-		{"CE の文書の PR の分かれ目より後の変更を読み切れなければ failure", MarkFacts{Status: "review", Engineer: true, BaseUnread: true}, true, "failure", ""},
-		{"CE の文書の PR が古い base でも、止めていれば pending", MarkFacts{Status: "review", Engineer: true, StaleBase: []string{"tests/a.sh"}, Held: true}, true, "pending", ""},
+		{"CE の文書の PR の分かれ目より後の変更を読み切れなければ failure", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason(nil, true)}, true, "failure", ""},
+		{"CE の文書の PR が検査の置き場を変えたのに既定ブランチが進んだら failure", MarkFacts{Status: "review", Engineer: true, Stale: OwnChecksBehindReason([]string{"tests/a.sh"}, 2)}, true, "failure", ""},
+		{"CE の文書の PR が古い base で止めたら、渡していないので黄にしない", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason([]string{"tests/a.sh"}, false), Held: true}, false, "", ""},
+		{"CE の文書の PR が古い base で赤なら、説明文を読めなくても書き直さない（状態だけで比べる）", MarkFacts{Status: "review", Engineer: true, Stale: StaleBaseReason([]string{"tests/a.sh"}, false), Have: Mark{State: "failure"}, HaveDescUnknown: true}, false, "", ""},
 		{"review でも doing でもなければ書かない", MarkFacts{Status: "done", Decision: "approve"}, false, "", ""},
 	} {
 		m, w := WantMark(c.f)
