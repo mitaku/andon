@@ -27,8 +27,9 @@ report_miss() {
       m="$m [検証の雛形の下に andon issue create に deliverable=report を渡す一手が無い]"
     fi
   fi
-  # 点検の課題を起動する文（「点検の課題」と言う行）の中に、start が印を書くとある（ファイルのどこかにあるだけでは足りない）
-  grep -qF '`andon issue start` が起動の前に `deliverable=report` を書く' <<<"$(grep -F '点検の課題' "$2")" || m="$m [点検の課題の起動に andon issue start が deliverable=report を書くとない]"
+  # 空きが足した課題を起動する段（3）の、点検の課題を言う文の中に、start が印を書くとある（ファイルのどこかにあるだけでは足りない）
+  grep -qF '点検の課題（タイトルが「点検: 」）は `start.md` のとおり自分の端末で起動すれば、`andon issue start` が起動の前に `deliverable=report` を書く' \
+    <<<"$(grep -F '3. **空きが足した課題を' "$2")" || m="$m [点検の課題の起動に andon issue start が deliverable=report を書くとない]"
   grep -qE '^\| `deliverable`（Deliverable） \| `pr` / `candidates` / `report` \|.*`deliverable=report` を渡す' "$3" \
     || m="$m [brief.md の表の deliverable の行に report が無い]"
   grep -qE '^   \| `deliverable`（Deliverable） \| `pr` / `candidates` / `report` \|.*`report` は' "$4" \
@@ -70,3 +71,9 @@ grep -F '点検の課題' "$tmp/r-idle.md" | grep -qF '`deliverable=report` を�
 miss=$(report_miss "$rv" "$tmp/r-idle.md" "$rb" "$rw")
 [[ "$miss" == *"[点検の課題の起動に andon issue start が deliverable=report を書くとない]"* ]] && pass "ADR-0066 受け入れ条件 8: 点検の起動の文の外へ動かした start の一手の行で当たる" \
   || fail "ADR-0066 受け入れ条件 8: 点検の起動の文の外へ動かした start の一手の行で当たらない: [$miss]"
+# 3 の段から外し、「点検の課題」と言う別の行へ動かした写しでも当たる
+{ sed 's/`andon issue start` が起動の前に `deliverable=report` を書く/起動する/' "$ri"
+  echo '点検の課題（タイトルが「点検: 」）は `start.md` のとおり自分の端末で起動すれば、`andon issue start` が起動の前に `deliverable=report` を書く'; } >"$tmp/r-idle.md"
+miss=$(report_miss "$rv" "$tmp/r-idle.md" "$rb" "$rw")
+[[ "$miss" == *"[点検の課題の起動に andon issue start が deliverable=report を書くとない]"* ]] && pass "ADR-0066 受け入れ条件 8: 3 の段の外の点検の課題の行へ動かした start の一手で当たる" \
+  || fail "ADR-0066 受け入れ条件 8: 3 の段の外の点検の課題の行へ動かした start の一手で当たらない: [$miss]"

@@ -354,11 +354,22 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 			args = append(args, k+"="+v)
 		}
 	}
-	// 成果の形は要るキーでないので、既定（点検の課題の report）があるときだけ、無いか照合の外れた同じ値を書く。
-	// 既定と違う値（Chief of Staff が選んだ pr など）は変えない
-	if def := defaults["deliverable"]; def != "" {
-		if v := c.issue.Str("deliverable"); v == "" || (v == def && !c.l.Trusted(rows, c.issue, "deliverable")) {
-			p.Fill = append(p.Fill, "deliverable="+def)
+	// 点検のルーチンが足した課題は、成果の形が report でないと PR の課題として起動する。キーが無いか、report なのに gate が
+	// 信じない（書いた時点の Chief of Staff が書いていない。ledger.DeliverableOf）なら、Chief of Staff の端末では書き、ほかの端末では
+	// 断る。既定と違う値（Chief of Staff が選んだ pr など）は変えない
+	if ledger.FiredBy(rows, c.issue) != "" && checkIssue(c.issue) {
+		v := c.issue.Str("deliverable")
+		if v == "" || (v == "report" && ledger.DeliverableOf(rows, c.issue, cos) != "report") {
+			switch {
+			case defaults["deliverable"] != "":
+				p.Fill = append(p.Fill, "deliverable=report")
+			case v == "":
+				missing = append(missing, "deliverable（点検の課題）")
+				args = append(args, "deliverable=report")
+			default:
+				untrusted = append(untrusted, "deliverable")
+				args = append(args, "deliverable=report")
+			}
 		}
 	}
 	if len(args) == 0 {
