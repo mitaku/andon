@@ -217,11 +217,11 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 	if brief != "" && !settingsKept(t.Str("profile")) && t.Str("repo") != "" {
 		// 決定の記録の置き場を持つ repo の担当の課題は、記録を足すことが範囲の中だと依頼書に書く。守ることや依頼書が指した書く形に
 		// 従った担当が記録を足さず、1回目のレビューで決定の記録が無いと返るか、反論の段で範囲の外と読んで捨てた
-		switch has, err := repoHasDecisions(t.Str("repo")); {
+		switch with, err := ledger.DecisionsBrief(text, t.Str("repo")); {
 		case err != nil:
-			fmt.Fprintf(stderr, "andon issue create: repo %s の決定の記録の置き場（%s）を読めない（続ける。依頼書に「決定の記録:」の行を足していない。記録の置き場を持つ repo なら、足した課題の brief.md の末尾に次の行を写す: %s）: %v\n", t.Str("repo"), decisionsDir, decisionsLine, err)
-		case has:
-			if with := withBriefLine(text, decisionsLine); with != text {
+			fmt.Fprintln(stderr, ledger.DecisionsUnread("andon issue create", t.Str("repo"), err))
+		default:
+			if with != text {
 				// kanban add は --brief <ファイル> ならそのファイルを読むので、行を足した依頼書を stdin で渡す（元のファイルは変えない）
 				text = with
 				for i := 0; i+1 < len(p.Add) && p.Add[i] != "--"; i++ {
@@ -329,58 +329,9 @@ func (p *createPlan) print(w io.Writer) {
 	fmt.Fprintf(w, "andon issue create: 次: %s\n", p.Next)
 }
 
-// decisionsDir は決定の記録の置き場（1件1ファイル）。この置き場を持つ repo の担当の課題に、andon issue create が decisionsLine を足す。
-const decisionsDir = "docs/decisions"
-
-// decisionsLine は、決定の記録の置き場を持つ repo の担当の課題の依頼書に andon issue create が足す行（playbooks/brief.md の欄の読み方の7つ目）。
-// 守ることが範囲を狭く書くか、依頼書が直す所や書く形（行末への追記など）を指すと、決定を変える差分に記録を足すことが範囲の外に読めた。
-// 担当は依頼書に従って記録を足さず、1回目のレビューで決定の記録が無いと返るか、反論の段で範囲の外と読んで捨てた。
-// 行に repo のファイルのパスや名前を書かない。マージのあとの影響（BriefRefs）は、マージした PR のファイルのパスか名前が依頼書に
-// あると課題を「影響あり」に数えるので、ファイルの名前を書くと、それに触れたマージのたびに担当の課題を止めさせる。置き場の名前は
-// 書くが、同じ名前のファイルは無い（TestBriefLinesReferNoFile が見る）。
-const decisionsLine = "決定の記録: この repo は決定の記録の置き場（" + decisionsDir + "/）を持つ。" +
-	"差分が決定（決まり・約束・設計の選択で、skill や手引きの文だけの決まりも含む）を足すか変えるなら、その記録を置き場に足すことは、" +
-	"守ることが範囲を狭く書いていても、依頼書が直す所や書く形を指していても、この課題の範囲の中。書き方（覆すときの印も）は repo の文書に従う。" +
-	"担当は範囲の問いを出さずに記録を足し、レビュアーは記録の追加を範囲の外と指さない。"
-
-// repoHasDecisions は、repo の checkout（GHQ_ROOT の下）から origin に既定の branch を聞いて取り直し（finish と同じ defaultBranch）、
-// その木が決定の記録の置き場を持つか。fetch していない checkout の古い追跡の木で「無い」と読まない。
-// checkout が無い・origin に聞けない・取り直せない・木が読めなければ誤りを返す（読めない木を「無い」と取り違えない）。
-func repoHasDecisions(repo string) (bool, error) {
-	dir, err := repoDirOf(repo)
-	if err != nil {
-		return false, err
-	}
-	def := defaultBranch(dir)
-	if def == "" {
-		return false, fmt.Errorf("%s で origin の既定の branch を聞いて取り直せない", dir)
-	}
-	// フォルダの名前で聞くと、ls-tree はフォルダの中でなくフォルダそのものの行（種類つき）を出す。種類で同じ名前のファイルと見分ける
-	out, err := git(dir, "ls-tree", "refs/remotes/origin/"+def, "--", decisionsDir)
-	if err != nil {
-		return false, err
-	}
-	for _, ln := range strings.Split(out, "\n") {
-		meta, name, ok := strings.Cut(ln, "\t")
-		if !ok {
-			continue
-		}
-		if f := strings.Fields(meta); len(f) == 3 && name == decisionsDir && f[1] == "tree" {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// withBriefLine は、依頼書の末尾に line を足す。同じ行が既にあれば足さない（打ち直しや写しで2行にしない）。
-func withBriefLine(text, line string) string {
-	for _, ln := range strings.Split(text, "\n") {
-		if strings.TrimRight(ln, " \t\r") == line {
-			return text
-		}
-	}
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	return text + "\n" + line + "\n"
-}
+// decisionsDir・decisionsLine は、担当の課題を足す3つの道（andon issue create・andon triage apply・andon retro apply）が共有する
+// ledger の文の別名（正は ledger.DecisionsLine）。
+const (
+	decisionsDir  = ledger.DecisionsDir
+	decisionsLine = ledger.DecisionsLine
+)

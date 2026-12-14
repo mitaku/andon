@@ -122,7 +122,7 @@ type plan struct {
 	Question *contract.Question `json:"question,omitempty"`
 }
 
-func runApply(root, id string, dry bool, stdout io.Writer) error {
+func runApply(root, id string, dry bool, stdout, stderr io.Writer) error {
 	l := ledger.At(root)
 	lib := l.Library(id)
 	if !dry {
@@ -172,7 +172,7 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 		return err
 	}
 	// 直す課題の merge の既定は委譲に合わせる（ADR-0075 決めたこと 7）。読むのはここだけで、検査は applyPlans に値を渡す
-	return applyPlans(l, id, plans, dropped, rec, delegate.FixMerge(delegate.Workspace(), l.Slug), stdout)
+	return applyPlans(l, id, plans, dropped, rec, delegate.FixMerge(delegate.Workspace(), l.Slug), stdout, stderr)
 }
 
 // plansOf は、fix のパターンごとに足す課題を組み、drop のパターンを捨てたものに並べる。直す課題（who: worker）の依頼書には、
@@ -206,6 +206,20 @@ func withFacts(brief string, lines []string) string {
 	return brief[:i] + strings.Join(lines, "\n") + "\n" + brief[i:]
 }
 
+// withDecisions は、直す課題の依頼書に、andon issue create と同じに、repo が決定の記録の置き場を持てば「決定の記録:」の行
+// （ledger.DecisionsLine）を足す。根拠の節はセルの中の記録なので、行は根拠の節の前（事実の行の下）に置く。置き場を読めなければ、
+// andon issue create と同じ理由の1行を stderr に出して足さずに続ける。
+func withDecisions(brief, repo string, stderr io.Writer) string {
+	with, err := ledger.DecisionsBrief(brief, repo)
+	if err != nil {
+		fmt.Fprintln(stderr, ledger.DecisionsUnread("andon retro", repo, err))
+	}
+	if with == brief || !strings.Contains(brief, "\n"+evidenceHead) {
+		return with
+	}
+	return withFacts(brief, []string{ledger.DecisionsLine})
+}
+
 func loadApplied(l *ledger.Ledger, id string) (Applied, error) {
 	rec := Applied{Retro: id, Issues: []AppliedIssue{}, Dropped: []Dropped{}}
 	if rb, err := os.ReadFile(filepath.Join(l.Library(id), appliedFile)); err == nil {
@@ -222,7 +236,8 @@ func loadApplied(l *ledger.Ledger, id string) (Applied, error) {
 }
 
 // fixMerge は担当の課題に書く merge の既定（delegate.FixMerge）。
-func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, rec Applied, fixMerge string, stdout io.Writer) error {
+// stderr は、直す課題の repo の決定の記録の置き場を読めなかったときの理由の1行の出し先。
+func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, rec Applied, fixMerge string, stdout, stderr io.Writer) error {
 	// オーナーの課題には置いておく印を書く。印を信じるのは Chief of Staff の端末が書いたときだけなので、
 	// まだ足していないオーナーの課題があれば、打った端末を確かめてから何かを書く（ADR-0062 決めたこと 10）。
 	if slices.ContainsFunc(plans, func(pl plan) bool {
@@ -239,7 +254,7 @@ func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, re
 	if err := save(); err != nil {
 		return err
 	}
-	if err := addPlans(l, id, plans, &rec, fixMerge, save); err != nil {
+	if err := addPlans(l, id, plans, &rec, fixMerge, save, stderr); err != nil {
 		return err
 	}
 	rec.Complete = true
@@ -259,7 +274,7 @@ func applyPlans(l *ledger.Ledger, id string, plans []plan, dropped []Dropped, re
 	return nil
 }
 
-func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, fixMerge string, save func() error) error {
+func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, fixMerge string, save func() error, stderr io.Writer) error {
 	var left []plan
 	for _, pl := range plans {
 		if !slices.ContainsFunc(rec.Issues, func(a AppliedIssue) bool { return a.Pattern == pl.Pattern }) {
@@ -297,7 +312,11 @@ func addPlans(l *ledger.Ledger, id string, plans []plan, rec *Applied, fixMerge 
 			if pl.Repo != "" {
 				args = append(args, "--repo", pl.Repo)
 			}
-			if newID, err = l.Run(pl.Brief+"\n"+ledger.SettingsCopy(keys, "", nil), append(args, "--brief", "-")...); err != nil {
+			brief := pl.Brief
+			if pl.Who == "worker" {
+				brief = withDecisions(brief, pl.Repo, stderr)
+			}
+			if newID, err = l.Run(brief+"\n"+ledger.SettingsCopy(keys, "", nil), append(args, "--brief", "-")...); err != nil {
 				return err
 			}
 		}

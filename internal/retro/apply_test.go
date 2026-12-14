@@ -3,6 +3,7 @@ package retro
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,11 +24,11 @@ list) sep=; printf '['
   while IFS='|' read -r id title parent who review nq later; do
     printf '%s{"id":"%s","title":"%s","parent":"%s","who":"%s","review":"%s","later":"%s","status":"todo"}' "$sep" "$id" "$title" "$parent" "$who" "$review" "$later"; sep=,
   done <"$st"; printf ']\n' ;;
-add) cat >/dev/null; shift; title= parent=
+add) brief=$(cat); shift; title= parent=
   while [ $# -gt 0 ]; do case $1 in
     --brief|--repo|--after) shift 2 ;; --parent) parent=$2; shift 2 ;; --) title=$2; shift 2 ;; *) title=$1; shift ;; esac; done
   id="S-00$(( $(wc -l <"$st") + 20 ))"
-  printf '%s|%s|%s|||0\n' "$id" "$title" "$parent" >>"$st"; echo "add $title" >>"$FAKE_LOG"; echo "$id" ;;
+  printf '%s|%s|%s|||0\n' "$id" "$title" "$parent" >>"$st"; printf '%s\n' "$brief" >"$st.brief.$id"; echo "add $title" >>"$FAKE_LOG"; echo "$id" ;;
 set) echo "$*" >>"$FAKE_LOG"
   for kv in "${@:3}"; do case $kv in who=*) put "$2" 4 "${kv#who=}" ;; later=*) put "$2" 7 "${kv#later=}" ;; review=*) put "$2" 5 "${kv#review=}" ;; esac; done ;;
 ask) text=$(cat); echo "ask $2 $4 $5" >>"$FAKE_LOG"
@@ -99,11 +100,11 @@ func TestApplyRerunAfterSaveFailureDoesNotAddTwice(t *testing.T) {
 	}
 
 	first := Applied{Retro: "S-0020"}
-	if err := addPlans(l, "S-0020", plans, &first, "person", func() error { return errors.New("書けない") }); err == nil {
+	if err := addPlans(l, "S-0020", plans, &first, "person", func() error { return errors.New("書けない") }, io.Discard); err == nil {
 		t.Fatal("保存で落ちたのにエラーにならない")
 	}
 	var again Applied
-	if err := addPlans(l, "S-0020", plans, &again, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", plans, &again, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	keys := "set S-0022 review=off must_fix=major merge=person estimate=medium"
@@ -128,7 +129,7 @@ func TestApplyRerunAfterAskFailurePutsOnlyTheQuestion(t *testing.T) {
 	plans := andonPlans()[1:]
 	t.Setenv("FAKE_ASK_FAIL", "1")
 	var first Applied
-	err := addPlans(l, "S-0020", plans, &first, "person", func() error { return nil })
+	err := addPlans(l, "S-0020", plans, &first, "person", func() error { return nil }, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "S-0021") {
 		t.Fatalf("問いを置けなかったのに、足した課題を名指して落ちない: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestApplyRerunAfterAskFailurePutsOnlyTheQuestion(t *testing.T) {
 	}
 	t.Setenv("FAKE_ASK_FAIL", "")
 	var again Applied
-	if err := addPlans(l, "S-0020", plans, &again, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", plans, &again, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"add Andon へ伝えるか: B", "set S-0021 who=person later=" + laterReason, "ask S-0021 --kind promise", "ask S-0021 --kind promise"}
@@ -152,7 +153,7 @@ func TestApplyRerunAfterAskFailurePutsOnlyTheQuestion(t *testing.T) {
 	}
 	checkOwnerQuestion(t, l, "S-0021")
 	var third Applied
-	if err := addPlans(l, "S-0020", plans, &third, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", plans, &third, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := l.Questions("S-0021"); n != 1 || len(logged()) != len(want) {
@@ -177,17 +178,17 @@ func TestApplyRefusesWhileAnotherApplyRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := runApply(root, "S-0020", false, &out); err == nil || !strings.Contains(err.Error(), "ほかの andon retro apply が当てている") {
+	if err := runApply(root, "S-0020", false, &out, io.Discard); err == nil || !strings.Contains(err.Error(), "ほかの andon retro apply が当てている") {
 		t.Fatalf("ほかの apply が lock を持っているのに断らない: %v", err)
 	}
 	if b, _ := os.ReadFile(logf); len(b) != 0 {
 		t.Errorf("断ったのに kanban の CLI を打った: %s", b)
 	}
-	if err := runApply(root, "S-0020", true, &out); err == nil || strings.Contains(err.Error(), "ほかの andon retro apply") {
+	if err := runApply(root, "S-0020", true, &out, io.Discard); err == nil || strings.Contains(err.Error(), "ほかの andon retro apply") {
 		t.Errorf("--dry-run が lock で断られた（retro.json が無いことで断られるはず）: %v", err)
 	}
 	unlock()
-	if err := runApply(root, "S-0020", false, &out); err == nil || strings.Contains(err.Error(), "ほかの andon retro apply") {
+	if err := runApply(root, "S-0020", false, &out, io.Discard); err == nil || strings.Contains(err.Error(), "ほかの andon retro apply") {
 		t.Errorf("lock が外れたのに断られた（retro.json が無いことで断られるはず）: %v", err)
 	}
 }
@@ -199,12 +200,12 @@ func TestApplyRerunRestoresMissingQuestionJSON(t *testing.T) {
 	os.MkdirAll(filepath.Dir(block), 0o755)
 	os.WriteFile(block, nil, 0o644)
 	var first Applied
-	if err := addPlans(l, "S-0020", plans, &first, "person", func() error { return nil }); err == nil {
+	if err := addPlans(l, "S-0020", plans, &first, "person", func() error { return nil }, io.Discard); err == nil {
 		t.Fatal("問いの控えを書けなかったのにエラーにならない")
 	}
 	os.Remove(block)
 	var again Applied
-	if err := addPlans(l, "S-0020", plans, &again, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", plans, &again, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := l.Questions("S-0021"); n != 1 {
@@ -285,7 +286,7 @@ func TestPlanEvidencePaths(t *testing.T) {
 func TestApplyRerunWritesLaterOnPersonWithoutMark(t *testing.T) {
 	l, logged := applyFixture(t, "S-0021|Andon へ伝えるか: B|S-0020|person||0\n")
 	var rec Applied
-	if err := addPlans(l, "S-0020", andonPlans()[1:], &rec, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", andonPlans()[1:], &rec, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"set S-0021 who=person later=" + laterReason, "ask S-0021 --kind promise"}
@@ -295,7 +296,7 @@ func TestApplyRerunWritesLaterOnPersonWithoutMark(t *testing.T) {
 	// 印がもうあれば書き直さない
 	l, logged = applyFixture(t, "S-0021|Andon へ伝えるか: B|S-0020|person||0|"+laterReason+"\n")
 	rec = Applied{}
-	if err := addPlans(l, "S-0020", andonPlans()[1:], &rec, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", andonPlans()[1:], &rec, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if got := logged(); !slices.Equal(got, []string{"ask S-0021 --kind promise"}) {
@@ -306,7 +307,7 @@ func TestApplyRerunWritesLaterOnPersonWithoutMark(t *testing.T) {
 func TestApplyRerunWritesWhoAndLaterTogether(t *testing.T) {
 	l, logged := applyFixture(t, "S-0021|Andon へ伝えるか: B|S-0020|||0\n")
 	var rec Applied
-	if err := addPlans(l, "S-0020", andonPlans()[1:], &rec, "person", func() error { return nil }); err != nil {
+	if err := addPlans(l, "S-0020", andonPlans()[1:], &rec, "person", func() error { return nil }, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"set S-0021 who=person later=" + laterReason, "ask S-0021 --kind promise"}

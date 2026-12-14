@@ -450,22 +450,7 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 	return note, nil
 }
 
-func defaultBranch(repoDir string) string {
-	sym, err := git(repoDir, "-c", "url.https://github.com/.insteadOf=git@github.com:", "ls-remote", "--symref", "origin", "HEAD")
-	if err != nil {
-		return ""
-	}
-	for _, ln := range strings.Split(sym, "\n") {
-		if f := strings.Fields(ln); len(f) == 3 && f[0] == "ref:" && f[2] == "HEAD" && strings.HasPrefix(f[1], "refs/heads/") {
-			def := strings.TrimPrefix(f[1], "refs/heads/")
-			if _, err := git(repoDir, "fetch", "-q", "origin", "+refs/heads/"+def+":refs/remotes/origin/"+def); err != nil {
-				return ""
-			}
-			return def
-		}
-	}
-	return ""
-}
+func defaultBranch(repoDir string) string { return ledger.FetchDefaultBranch(repoDir) }
 
 func deleteBranch(repoDir, branch string) string {
 	if _, err := git(repoDir, "branch", "-D", branch); err != nil {
