@@ -20,6 +20,7 @@ import (
 	"andon/internal/otel"
 	"andon/internal/pkgversion"
 	"andon/internal/sessionlog"
+	"andon/internal/triage"
 )
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -161,16 +162,7 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 	if err := CheckPatterns(p.Patterns, p.Fixes, col, repos, false); err != nil {
 		return err
 	}
-	var plans []plan
-	dropped := []Dropped{}
-	andon := andonRepos(p.Patterns)
-	for _, x := range p.Patterns {
-		if x.Decision == "drop" {
-			dropped = append(dropped, Dropped{Pattern: x.ID, Reason: x.Reason})
-			continue
-		}
-		plans = append(plans, planOf(id, x, col, repos, l.Dir, andon))
-	}
+	plans, dropped := plansOf(id, p.Patterns, col, repos, l.Dir, pathFacts())
 	if dry {
 		out := map[string]any{"retro": id, "issues": plans, "dropped": dropped}
 		if plans == nil {
@@ -181,6 +173,40 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 	}
 	// 直す課題の merge の既定は委譲に合わせる（ADR-0075 決めたこと 7）。読むのはここだけで、検査は applyPlans に値を渡す
 	return applyPlans(l, id, plans, dropped, rec, delegate.FixMerge(delegate.Workspace(), l.Slug), stdout)
+}
+
+// plansOf は、fix のパターンごとに足す課題を組み、drop のパターンを捨てたものに並べる。直す課題（who: worker）の依頼書には、
+// 直す先の paths と、要約・上の段で止められない理由・期待する効果・リスクの文が名指すパスを、facts で repo の既定の branch に
+// 照らした事実の行を足す（トリアージの apply と同じ行。足すのは依頼書の文だけで、判定と足す課題の数は変えない）。
+func plansOf(id string, patterns []Pattern, col *Input, repos []string, dir string, facts func(repo string, paths []string) []string) ([]plan, []Dropped) {
+	var plans []plan
+	dropped := []Dropped{}
+	andon := andonRepos(patterns)
+	for _, x := range patterns {
+		if x.Decision == "drop" {
+			dropped = append(dropped, Dropped{Pattern: x.ID, Reason: x.Reason})
+			continue
+		}
+		pl := planOf(id, x, col, repos, dir, andon)
+		if pl.Who == "worker" {
+			pl.Brief = withFacts(pl.Brief, facts(pl.Repo, triage.NamedPaths(x.Target.Paths, x.Summary, x.NotUpstream, x.Effect, x.Risk)))
+		}
+		plans = append(plans, pl)
+	}
+	return plans, dropped
+}
+
+// pathFacts は、直す課題の依頼書に載せる、名指すパスを repo の既定の branch で確かめた事実の行を返す関数を作る
+// （トリアージの apply と同じ行。検査は差し替える）。
+var pathFacts = triage.PathFacts
+
+// withFacts は、事実の行を依頼書の根拠の節の前（レビューの行の下）に置く。行が無ければ依頼書を変えない。
+func withFacts(brief string, lines []string) string {
+	i := strings.Index(brief, "\n"+evidenceHead)
+	if len(lines) == 0 || i < 0 {
+		return brief
+	}
+	return brief[:i] + strings.Join(lines, "\n") + "\n" + brief[i:]
 }
 
 func loadApplied(l *ledger.Ledger, id string) (Applied, error) {
@@ -331,6 +357,9 @@ func addOwner(l *ledger.Ledger, retro string, found ledger.Issue, pl plan) (stri
 	return id, nil
 }
 
+// evidenceHead は依頼書の根拠の節の見出し。事実の行はこの前に置く（withFacts）。
+const evidenceHead = "## 根拠（セルの中の記録。PR に写さない）"
+
 const (
 	tellLabel = "Andon のメンテナーへ伝える"
 	dropLabel = "捨てる"
@@ -413,7 +442,7 @@ func planOf(retro string, x Pattern, in *Input, repos []string, dir string, ando
 		// Settings でなく本文に書く。
 		b.WriteString(reviewLine + "\n")
 	}
-	b.WriteString("\n## 根拠（セルの中の記録。PR に写さない）\n")
+	b.WriteString("\n" + evidenceHead + "\n")
 	var prs []string
 	rounds := reviewRounds(dir)
 	for _, ev := range x.Evidence {

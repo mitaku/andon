@@ -46,27 +46,54 @@ var pathRunRe = regexp.MustCompile(`[A-Za-z0-9_.~$*?{}\[\]:@#/+-]+`)
 func briefPaths(text string) []string {
 	var got []string
 	for _, tok := range pathRunRe.FindAllString(text, -1) {
-		if strings.Contains(tok, "://") {
+		if p := repoPath(tok); p != "" && strings.Contains(p, "/") && !slices.Contains(got, p) {
+			got = append(got, p)
+		}
+	}
+	return got
+}
+
+// repoPath は、パスの形の語 1 つを repo の根からのパスに直す（照らせない語は空）。/ を含まない語（根の直下のファイル）も返す。
+func repoPath(tok string) string {
+	if strings.Contains(tok, "://") {
+		return ""
+	}
+	if i := strings.IndexAny(tok, ":#"); i >= 0 {
+		tok = tok[:i]
+	}
+	if strings.ContainsAny(tok, "~$*?{}[]@") {
+		return ""
+	}
+	tok = strings.TrimSuffix(tok, "/...")
+	tok = strings.TrimRight(tok, "/.")
+	for strings.HasPrefix(tok, "./") {
+		tok = tok[2:]
+	}
+	if strings.HasPrefix(tok, "/") || slices.ContainsFunc(strings.Split(tok, "/"), func(s string) bool {
+		return s == "" || s == "." || s == ".."
+	}) {
+		return ""
+	}
+	return tok
+}
+
+// NamedPaths は、振り返りの直す先のように 1 つずつ名指したパス（names。根の直下のファイルも照らす）と、文（texts）が名指す
+// パスの形の語を、出た順に重ねずに返す。names のうちパスの形でない語（空白や glob を含むもの）は除く。
+func NamedPaths(names []string, texts ...string) []string {
+	var got []string
+	for _, n := range names {
+		if pathRunRe.FindString(n) != n {
 			continue
 		}
-		if i := strings.IndexAny(tok, ":#"); i >= 0 {
-			tok = tok[:i]
+		if p := repoPath(n); p != "" && !slices.Contains(got, p) {
+			got = append(got, p)
 		}
-		if strings.ContainsAny(tok, "~$*?{}[]@") {
-			continue
-		}
-		tok = strings.TrimSuffix(tok, "/...")
-		tok = strings.TrimRight(tok, "/.")
-		for strings.HasPrefix(tok, "./") {
-			tok = tok[2:]
-		}
-		if !strings.Contains(tok, "/") || strings.HasPrefix(tok, "/") || slices.ContainsFunc(strings.Split(tok, "/"), func(s string) bool {
-			return s == "" || s == "." || s == ".."
-		}) {
-			continue
-		}
-		if !slices.Contains(got, tok) {
-			got = append(got, tok)
+	}
+	for _, t := range texts {
+		for _, p := range briefPaths(t) {
+			if !slices.Contains(got, p) {
+				got = append(got, p)
+			}
 		}
 	}
 	return got
@@ -96,6 +123,33 @@ func readTree(dir, commit string) (repoTree, error) {
 		}
 	}
 	return t, nil
+}
+
+// check は、paths を木に照らし、無いパスの事実の行と、在るパスを返す。
+func (t repoTree) check(paths []string) (lines, present []string) {
+	for _, p := range paths {
+		switch {
+		case t.have[p]:
+			present = append(present, p)
+		case t.top[strings.Split(p, "/")[0]] || !strings.Contains(p, "/"):
+			lines = append(lines, "- 無い: "+p)
+		default:
+			// 同じ名前で終わるパスは、数だけ書く。repo のファイルの名前は外の人が付けたもので（字が ASCII でも）、依頼書に写すと
+			// 担当が指示として読むおそれがあるので、名前は写さない（探し方はトリアージの skill に書く）
+			all := 0
+			for _, e := range t.list {
+				if strings.HasSuffix(e, "/"+p) {
+					all++
+				}
+			}
+			if all == 0 {
+				lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
+			} else {
+				lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
+			}
+		}
+	}
+	return lines, present
 }
 
 // sourceTime は、出どころの項目が書かれた時刻と、その言い方と、出どころの課題自身の PR の番号（無ければ 0）を返す。
@@ -206,7 +260,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 		repo := it.issueStr("repo")
 		commit := commits[repo]
 		cant := func(why string) {
-			facts[it.key()] = []string{fmt.Sprintf("apply は依頼の文が名指すパスを確かめられなかった（%s）。着手の前に実物と照らす", why)}
+			facts[it.key()] = []string{cantCheck(why)}
 		}
 		if commit == "" {
 			cant("collect の記録に " + repo + " の main が無い")
@@ -230,29 +284,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			}
 			trees[repo] = tree
 		}
-		var lines, present []string
-		for _, p := range paths {
-			switch {
-			case tree.have[p]:
-				present = append(present, p)
-			case tree.top[strings.Split(p, "/")[0]]:
-				lines = append(lines, "- 無い: "+p)
-			default:
-				// 同じ名前で終わるパスは、数だけ書く。repo のファイルの名前は外の人が付けたもので（字が ASCII でも）、依頼書に写すと
-				// 担当が指示として読むおそれがあるので、名前は写さない（探し方はトリアージの skill に書く）
-				all := 0
-				for _, e := range tree.list {
-					if strings.HasSuffix(e, "/"+p) {
-						all++
-					}
-				}
-				if all == 0 {
-					lines = append(lines, "- 無い: "+p+"（根の直下に "+strings.Split(p, "/")[0]+" も無い）")
-				} else {
-					lines = append(lines, fmt.Sprintf("- 根からは無い: %s（同じ名前で終わるパスが %d 件ある）", p, all))
-				}
-			}
-		}
+		lines, present := tree.check(paths)
 		// 後の変更を確かめられないときは、そのことを 1 行で書き、ほかの事実の行は残す
 		at, label, pr, err := l.sourceTime(it, memoryPath)
 		var later map[string][]string
@@ -273,11 +305,61 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			lines = append(lines, "- "+label+"より後に変わった: "+p+"（"+strings.Join(cs, "、")+"）")
 		}
 		if len(lines) > 0 {
-			head := fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, short(commit))
-			facts[it.key()] = append([]string{head}, lines...)
+			facts[it.key()] = append([]string{factsHead(repo, commit)}, lines...)
 		}
 	}
 	return facts
+}
+
+// factsHead は事実の行の頭の行。
+func factsHead(repo, commit string) string {
+	return fmt.Sprintf("apply が %s の既定の branch（%s）で確かめた、依頼の文が名指すパス（着手の前に実物と照らす）:", repo, short(commit))
+}
+
+// cantCheck は、名指すパスを確かめられなかったことを書く 1 行。
+func cantCheck(why string) string {
+	return fmt.Sprintf("apply は依頼の文が名指すパスを確かめられなかった（%s）。着手の前に実物と照らす", why)
+}
+
+// PathFacts は、repo の既定の branch を origin から取り直し（作業ツリーと手元の branch は動かさない）、その commit で paths を
+// 確かめる関数を返す（andon retro apply が直す課題の依頼書に載せる。トリアージの briefFacts と同じ行）。関数は、無いパスの事実の
+// 行を頭の行つきで返し、名指したパスが全部在れば nil を返す。既定の branch の commit を取れないか木を読めなければ、事実の行を足さず、
+// 理由の 1 行だけを返す。同じ repo は 1 回だけ取り直す（返した関数が覚える）。出どころより後の変更は照らさない
+// （振り返りのパターンは出どころの時刻を 1 つに持たない）。
+func PathFacts() func(repo string, paths []string) []string {
+	type read struct {
+		commit string
+		tree   repoTree
+		why    string
+	}
+	seen := map[string]read{}
+	return func(repo string, paths []string) []string {
+		if repo == "" || len(paths) == 0 {
+			return nil
+		}
+		r, ok := seen[repo]
+		if !ok {
+			commit, err := latestMain(repo)
+			if err != nil {
+				r.why = "既定の branch の commit を取れない: " + visible(err.Error())
+			} else if dir, err := spawn.RepoPath(repo); err != nil {
+				r.why = visible(err.Error())
+			} else if r.tree, err = readTree(dir, commit); err != nil {
+				r.why = visible(err.Error())
+			} else {
+				r.commit = commit
+			}
+			seen[repo] = r
+		}
+		if r.why != "" {
+			return []string{cantCheck(r.why)}
+		}
+		lines, _ := r.tree.check(paths)
+		if len(lines) == 0 {
+			return nil
+		}
+		return append([]string{factsHead(repo, r.commit)}, lines...)
+	}
 }
 
 // short は、commit の先頭の 12 字。
