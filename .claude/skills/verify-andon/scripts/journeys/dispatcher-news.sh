@@ -88,11 +88,11 @@ for k in "$ws"/projects/*/kanban; do
   # dispatcher と同じく kanban list --all --json から読み、文字列でない欄は空と読む（ledger.Issue の Str）。トリアージの課題の見分けは dispatcher の
   # triageOpen と同じ internal/triage の IsTriageIssue（ADR-0071 決めたこと 3）: ルーチン triage が足した課題か、タイトルが「トリアージ」で始まり、
   # repo を持たず、オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」か古い「（人の判断待ち）」）でない課題。
-  # 読めなければ片付いていない課題を決められないので、その kanban のルーチンは open=[?] と出し、撃てるに数えない
-  opens=$(KANBAN_ROOT=${k%/kanban} kanban list --all --json 2>/dev/null | jq -r 'def s($k): (.[$k] | if type == "string" then . else "" end);
-    .[] | select(s("status") != "done")
+  # 読めなければ（出力が空か配列でないときも）片付いていない課題を決められないので、その kanban のルーチンは open=[?] と出し、撃てるに数えない
+  opens=$(KANBAN_ROOT=${k%/kanban} kanban list --all --json 2>/dev/null | jq -rn 'def s($k): (.[$k] | if type == "string" then . else "" end);
+    input | if type == "array" then .[] else error("kanban list が配列でない") end | select(s("status") != "done")
     | [s("id"), s("routine"), (if s("routine") == "triage" or (s("repo") == "" and (s("title") | startswith("トリアージ")) and s("who") != "person"
-        and ((s("title") | endswith("（オーナーの判断待ち）") or endswith("（人の判断待ち）")) | not)) then "1" else "0" end)] | join("\u001f")') || opens='?'
+        and ((s("title") | endswith("（オーナーの判断待ち）") or endswith("（人の判断待ち）")) | not)) then "1" else "0" end)] | join("\u001f")' 2>/dev/null) || opens='?'
   for r in "$k"/routines/*.yaml; do
     [ -f "$r" ] || continue
     n=${r##*/}; n=${n%.yaml}
@@ -119,8 +119,8 @@ done
 
 # 片付いていないオーナーの課題のあいだに、空きでトリアージを撃ったか（ADR-0071 決めたこと 3。見分けは internal/triage の IsTriageIssue）。
 # 当てたあとにトリアージを撃った kanban の履歴の fired の行ごとに、タイトルが「トリアージ」で始まり、その時刻より前に作った課題を、
-# repo を持つ・撃つ前に片付いた・オーナーの課題（who が person か、タイトルの末尾が「（オーナーの判断待ち）」）でない・片付いていないオーナーの課題、に数えて出す。
-# 古い末尾の課題はオーナーの課題でないと数える（狭く読んで未確認に倒れるだけで、ok にはならない）。
+# repo を持つ・撃つ前に片付いた・オーナーの課題でない・片付いていないオーナーの課題、に数えて出す。オーナーの課題は、dispatcher の IsTriageIssue が
+# トリアージの課題に数えない課題（routine が triage でなく、who が person か、タイトルの末尾が「（オーナーの判断待ち）」か古い「（人の判断待ち）」）。
 # 履歴の fired は空き・schedule・手で打った kanban routine run の別を持たないので、dispatcher の画面（hc read dispatcher）に、空きの段が出す
 # 「<slug>: 枠が N つ空いたままなので、triage のルーチンを撃った（…）: triage: added <id>」の行がある回だけを空きで撃ったと数える（idle.go の fire）。
 # 画面は当てたあとに起動し直した dispatcher のもので、前の commit を検証するときや履歴から消えた回・画面の幅で折り返した回は行が当たらず、数えない。撃たなくても未確認
@@ -140,20 +140,21 @@ for k in "$ws"/projects/*/kanban; do
   [ -d "$k" ] || continue
   s=${k%/kanban}; s=${s##*/}
   # 課題の状態の移り（問いの状態の行を除く）を「id 時刻 状態」で1度だけ読む
-  moves=$(jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' "$k/log.jsonl" 2>/dev/null)
-  # タイトルが「トリアージ」で始まる課題を、id・作った時刻・repo・who・今の状態・タイトルの並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）
-  cands=
-  while IFS= read -r f; do
-    t=$(yval title "$f") || continue
-    t=${t#[\"\']}; t=${t%[\"\']}
-    [[ "$t" == "トリアージ"* ]] || continue
-    id=${f%/issue.yaml}; id=${id##*/}
-    cr=$(yval created "$f") || cr=
-    r=$(yval repo "$f") || r=
-    w=$(yval who "$f") || w=
-    st=$(yval status "$f") || st=
-    cands+="$id"$'\x1f'"${cr//[\"\']/}"$'\x1f'"${r//[\"\']/}"$'\x1f'"${w//[\"\']/}"$'\x1f'"${st//[\"\']/}"$'\x1f'"$t"$'\n'
-  done < <(grep -lE "^title:[[:space:]]*[\"']?トリアージ" "$k"/issues/*/issue.yaml 2>/dev/null)
+  # 読めなければ（壊れた行で途中までしか読めないときも）、撃つ前に片付いた課題を片付いていないと読みうるので、その kanban は未確認と出して数えない
+  if ! moves=$(jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' "$k/log.jsonl" 2>/dev/null); then
+    echo "  | $s: kanban の履歴 log.jsonl を読めないので、この kanban の撃った回は数えない（未確認）"
+    continue
+  fi
+  # タイトルが「トリアージ」で始まる課題を、id・作った時刻・repo を持つか・今の状態・オーナーの課題かの並びで1度だけ読む（区切りは空の欄を潰さない 0x1f）。
+  # dn-idle と同じく dispatcher と同じ kanban list --all --json から読み、文字列でない欄は空と読む（ledger.Issue の Str）。タイトルは jq の中だけで照らし、
+  # 外に出さない（改行を含むタイトルで並びが割れない。全角の空白のあとの # も注釈と読まない）。読めなければ（出力が空か配列でないときも）数えられないので、その kanban は未確認と出して数えない
+  if ! cands=$(KANBAN_ROOT=${k%/kanban} kanban list --all --json 2>/dev/null | jq -rn 'def s($k): (.[$k] | if type == "string" then . else "" end);
+    input | if type == "array" then .[] else error("kanban list が配列でない") end | select(s("title") | startswith("トリアージ"))
+    | [s("id"), s("created"), (if s("repo") == "" then "" else "1" end), s("status"),
+      (if s("routine") != "triage" and (s("who") == "person" or (s("title") | endswith("（オーナーの判断待ち）") or endswith("（人の判断待ち）"))) then "1" else "" end)] | join("\u001f")' 2>/dev/null); then
+    echo "  | $s: kanban list --all --json を読めないので、この kanban の撃った回は数えない（未確認）"
+    continue
+  fi
   while IFS= read -r ft; do
     [ -n "$ft" ] || continue
     fat=${ft#* } fid=${ft%% *}
@@ -163,7 +164,7 @@ for k in "$ws"/projects/*/kanban; do
       continue
     fi
     nrepo=0 ndone=0 nother=0 owners=
-    while IFS=$'\x1f' read -r id cr r w st t; do
+    while IFS=$'\x1f' read -r id cr r st own; do
       [ -n "$id" ] && [ -n "$cr" ] && [[ "$cr" < "$fat" ]] || continue
       # 撃った時刻までの最後の状態の移りと、そのあとの移りの数。履歴に移りが無くても今 done なら、撃つ前に片付いたと読む（欠けた履歴を片付いていないと読まない）
       read -r last later <<<"$(awk -v id="$id" -v at="$fat" '$1 == id && $2 <= at { s = $3 } $1 == id && $2 > at { n++ } END { print (s == "" ? "-" : s), n + 0 }' <<<"$moves")"
@@ -171,7 +172,7 @@ for k in "$ws"/projects/*/kanban; do
         nrepo=$((nrepo + 1))
       elif [ "$last" = done ] || { [ "$st" = done ] && [ "$later" = 0 ]; }; then
         ndone=$((ndone + 1))
-      elif [ "$w" != person ] && [[ "$t" != *"（オーナーの判断待ち）" ]]; then
+      elif [ -z "$own" ]; then
         nother=$((nother + 1))
       else
         owners="$owners $id"
