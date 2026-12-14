@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -729,7 +730,7 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	if profile == chiefengineer.Profile || ledger.IsReviewerProfile(profile) {
 		return nil
 	}
-	ts, err := c.l.List()
+	ts, err := c.designIssues()
 	if err != nil {
 		return fail("%s の起動の前に、Chief Engineer の課題を読めない（文書の PR が main に入ったか確かめられない）: %v", c.id, err)
 	}
@@ -767,6 +768,37 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	}
 	p.check("design", "ok", "main に入っていない Chief Engineer の文書から切った課題でない")
 	return nil
+}
+
+// designIssues は kanban の Chief Engineer の課題（profile chief-engineer）を issue.yaml から直に読む（andon waiting と同じ読み方。
+// kanban の CLI の list は全部の課題を出して重い）。issues の置き場が無ければ空。読めない issue.yaml は Chief Engineer の課題か
+// 分からないので断る。
+func (c *ctx) designIssues() ([]ledger.Issue, error) {
+	ents, err := os.ReadDir(filepath.Join(c.l.Dir, "issues"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var out []ledger.Issue
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		b, err := ledger.ReadIssueFile(c.l.Dir, e.Name())
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		var t ledger.Issue
+		if err != nil || ledger.DecodeYAML(b, &t) != nil || t == nil {
+			return nil, fmt.Errorf("%s の issue.yaml が読めない", e.Name())
+		}
+		if t.Str("profile") == chiefengineer.Profile {
+			t["id"] = ledger.CanonID(e.Name())
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 var prNumRe = regexp.MustCompile(`/pull/([0-9]+)$`)
