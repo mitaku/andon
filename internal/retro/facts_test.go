@@ -19,6 +19,8 @@ func factsOrigin(t *testing.T, repo string, files ...string) string {
 	tmp := t.TempDir()
 	ghq := filepath.Join(tmp, "ghq")
 	t.Setenv("GHQ_ROOT", ghq)
+	t.Setenv("HOME", tmp) // apply の git もセルの ~/.gitconfig を読まない
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	run := func(dir string, args ...string) string {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
@@ -77,7 +79,7 @@ func TestApplyBriefFactsNameMissingPaths(t *testing.T) {
 	patterns := []Pattern{missing, present, person, drop}
 
 	plans, dropped := plansOf("S-0020", patterns, in, repos, "", triage.PathFacts())
-	bare, bareDropped := plansOf("S-0020", patterns, in, repos, "", func(string, []string) []string { return nil })
+	bare, bareDropped := plansOf("S-0020", patterns, in, repos, "", func(string, []string, []string) []string { return nil })
 	if len(plans) != 3 || len(bare) != 3 || !slices.Equal(dropped, bareDropped) || len(dropped) != 1 {
 		t.Fatalf("足す課題か捨てたパターンが変わった: %d 件・%v（事実の行なしで %d 件・%v）", len(plans), dropped, len(bare), bareDropped)
 	}
@@ -135,5 +137,45 @@ func TestWithFactsKeepsBrief(t *testing.T) {
 	}
 	if got := withFacts(b, []string{"x", "y"}); got != "a\nx\ny\n\n"+evidenceHead+"\n- r\n" {
 		t.Errorf("置き場が違う: %q", got)
+	}
+}
+
+// 直す先の paths のうちパスの形で照らせない名前（空白・glob・. の段を含む）は、黙って落とさず、照らしていないと 1 行ずつ書く。
+func TestApplyBriefFactsNameUncheckedPaths(t *testing.T) {
+	factsOrigin(t, "github.com/example/sample-site", "tests/pr-title.sh")
+	p := pattern("S-0012", "S-0013")
+	odd := []string{"docs/a b.md", "tests/*.sh", "a/./b.md", "../up.md", "/abs/p.md", "https://example.com/a/b", "~/.config/x", "src/ファイル.md"}
+	p.Target.Paths = append([]string{"tests/pr-title.sh"}, odd...)
+	plans, _ := plansOf("S-0020", []Pattern{p}, patternsInput(), repos, "", triage.PathFacts())
+	for _, n := range odd {
+		if want := "- パスの形でないので照らしていない: " + n; !strings.Contains(plans[0].Brief, "\n"+want+"\n") {
+			t.Errorf("照らせない名前を黙って落とした（%q が無い）:\n%s", want, plans[0].Brief)
+		}
+	}
+}
+
+// 確かめられなかった理由の行に、セルの clone の置き場（GHQ_ROOT の下の絶対パス）を書かない。行は根拠の節の外に置くので、PR に写りうる。
+func TestApplyBriefFactsHideClonePath(t *testing.T) {
+	for name, prepare := range map[string]func(dir string) error{
+		"clone が無い":        func(string) error { return nil },
+		"clone が repo でない": func(dir string) error { return os.MkdirAll(dir, 0o755) },
+		"origin が無い":       func(dir string) error { return exec.Command("git", "init", "-q", dir).Run() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("GHQ_ROOT", root)
+			t.Setenv("HOME", root)
+			if err := prepare(filepath.Join(root, "github.com/example/sample-site")); err != nil {
+				t.Fatal(err)
+			}
+			p := pattern("S-0012", "S-0013")
+			plans, _ := plansOf("S-0020", []Pattern{p}, patternsInput(), repos, "", triage.PathFacts())
+			if !strings.Contains(plans[0].Brief, "確かめられなかった") {
+				t.Fatalf("検査の前提: 理由の行が無い:\n%s", plans[0].Brief)
+			}
+			if strings.Contains(plans[0].Brief, root) {
+				t.Errorf("理由の行にセルの clone の置き場を書いた:\n%s", plans[0].Brief)
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -78,25 +79,31 @@ func repoPath(tok string) string {
 }
 
 // NamedPaths は、振り返りの直す先のように 1 つずつ名指したパス（names。根の直下のファイルも照らす）と、文（texts）が名指す
-// パスの形の語を、出た順に重ねずに返す。names のうちパスの形でない語（空白や glob を含むもの）は除く。
-func NamedPaths(names []string, texts ...string) []string {
-	var got []string
+// パスの形の語を、出た順に重ねずに返す。names のうちパスの形で照らせない名前（空白・glob・. や .. の段を含むものなど）は、
+// paths に入れず odd に返す（黙って落とさず、照らしていないと書くため）。
+func NamedPaths(names []string, texts ...string) (paths, odd []string) {
 	for _, n := range names {
-		if pathRunRe.FindString(n) != n {
-			continue
+		p := ""
+		if pathRunRe.FindString(n) == n {
+			p = repoPath(n)
 		}
-		if p := repoPath(n); p != "" && !slices.Contains(got, p) {
-			got = append(got, p)
+		switch {
+		case p == "":
+			if !slices.Contains(odd, n) {
+				odd = append(odd, n)
+			}
+		case !slices.Contains(paths, p):
+			paths = append(paths, p)
 		}
 	}
 	for _, t := range texts {
 		for _, p := range briefPaths(t) {
-			if !slices.Contains(got, p) {
-				got = append(got, p)
+			if !slices.Contains(paths, p) {
+				paths = append(paths, p)
 			}
 		}
 	}
-	return got
+	return paths, odd
 }
 
 // repoTree は、ある commit の木のパス（ファイルとフォルダ）と、根の直下の名前。
@@ -111,6 +118,11 @@ func readTree(dir, commit string) (repoTree, error) {
 	if err != nil {
 		return repoTree{}, err
 	}
+	return parseTree(out), nil
+}
+
+// parseTree は、git ls-tree -r -t --name-only -z の出力を木にする。
+func parseTree(out string) repoTree {
 	t := repoTree{have: map[string]bool{}, top: map[string]bool{}}
 	for _, p := range strings.Split(out, "\x00") {
 		if p == "" {
@@ -122,7 +134,7 @@ func readTree(dir, commit string) (repoTree, error) {
 			t.top[p] = true
 		}
 	}
-	return t, nil
+	return t
 }
 
 // check は、paths を木に照らし、無いパスの事実の行と、在るパスを返す。
@@ -321,45 +333,66 @@ func cantCheck(why string) string {
 	return fmt.Sprintf("apply は依頼の文が名指すパスを確かめられなかった（%s）。着手の前に実物と照らす", why)
 }
 
+// pathFactsWait は、PathFacts が 1 つの repo の既定の branch を取り直して木を読むのを待つ長さ。origin が応答しないと
+// andon retro apply が flock を持ったまま止まるので切る（検査は短くする）。
+var pathFactsWait = 60 * time.Second
+
 // PathFacts は、repo の既定の branch を origin から取り直し（作業ツリーと手元の branch は動かさない）、その commit で paths を
 // 確かめる関数を返す（andon retro apply が直す課題の依頼書に載せる。トリアージの briefFacts と同じ行）。関数は、無いパスの事実の
-// 行を頭の行つきで返し、名指したパスが全部在れば nil を返す。既定の branch の commit を取れないか木を読めなければ、事実の行を足さず、
-// 理由の 1 行だけを返す。同じ repo は 1 回だけ取り直す（返した関数が覚える）。出どころより後の変更は照らさない
+// 行と、照らせない名前（odd。NamedPaths が返すもの）ごとの行を頭の行つきで返し、名指したパスが全部在り odd も無ければ nil を返す。
+// 既定の branch の commit を取れないか木を読めなければ、事実の行を足さず、理由の 1 行だけを返す（理由の中の clone の置き場は
+// セルのパスなので「<repo> の clone」と書く）。同じ repo は 1 回だけ取り直す（返した関数が覚える）。出どころより後の変更は照らさない
 // （振り返りのパターンは出どころの時刻を 1 つに持たない）。
-func PathFacts() func(repo string, paths []string) []string {
-	type read struct {
-		commit string
-		tree   repoTree
-		why    string
-	}
-	seen := map[string]read{}
-	return func(repo string, paths []string) []string {
-		if repo == "" || len(paths) == 0 {
+func PathFacts() func(repo string, paths, odd []string) []string {
+	seen := map[string]mainRead{}
+	return func(repo string, paths, odd []string) []string {
+		if repo == "" || len(paths)+len(odd) == 0 {
 			return nil
 		}
 		r, ok := seen[repo]
 		if !ok {
-			commit, err := latestMain(repo)
-			if err != nil {
-				r.why = "既定の branch の commit を取れない: " + visible(err.Error())
-			} else if dir, err := spawn.RepoPath(repo); err != nil {
-				r.why = visible(err.Error())
-			} else if r.tree, err = readTree(dir, commit); err != nil {
-				r.why = visible(err.Error())
-			} else {
-				r.commit = commit
-			}
+			r = readMain(repo)
 			seen[repo] = r
 		}
 		if r.why != "" {
 			return []string{cantCheck(r.why)}
 		}
 		lines, _ := r.tree.check(paths)
+		for _, n := range odd {
+			lines = append(lines, "- パスの形でないので照らしていない: "+visible(n))
+		}
 		if len(lines) == 0 {
 			return nil
 		}
 		return append([]string{factsHead(repo, r.commit)}, lines...)
 	}
+}
+
+// mainRead は、PathFacts が 1 つの repo について取り直した既定の branch の commit と木（取れなければ理由）。
+type mainRead struct {
+	commit string
+	tree   repoTree
+	why    string
+}
+
+// readMain は、repo の既定の branch を pathFactsWait の内で取り直し、その木を読む。
+func readMain(repo string) mainRead {
+	ctx, cancel := context.WithTimeout(context.Background(), pathFactsWait)
+	defer cancel()
+	dir, err := spawn.RepoPath(repo)
+	if err != nil {
+		return mainRead{why: visible(err.Error())}
+	}
+	hide := func(err error) string { return visible(strings.ReplaceAll(err.Error(), dir, repo+" の clone")) }
+	commit, err := latestMainCtx(ctx, repo)
+	if err != nil {
+		return mainRead{why: "既定の branch の commit を取れない: " + hide(err)}
+	}
+	out, err := gitInCtx(ctx, dir, "ls-tree", "-r", "-t", "--name-only", "-z", commit)
+	if err != nil {
+		return mainRead{why: hide(err)}
+	}
+	return mainRead{commit: commit, tree: parseTree(out)}
 }
 
 // short は、commit の先頭の 12 字。

@@ -162,10 +162,13 @@ facts_head="apply が github.com/example/sample-site の既定の branch（${mai
 jq -e '[.issues[] | [.pattern, .who]] == [["p1", "worker"], ["p2", "person"], ["p4", "worker"], ["p5", "worker"], ["p6", "worker"]] and .dropped == [{pattern: "p3", reason: "外の障害で、繰り返しではない"}]' "$tmp/dry.json" >/dev/null \
   || die "--dry-run: $(jq -c . "$tmp/dry.json")"
 dry_brief() { jq -r --arg p "$1" '.issues[] | select(.pattern == $p) | .brief' "$tmp/dry.json"; }
-grep -qxF -- "$facts_head" <<<"$(dry_brief p4)" && grep -qxF -- '- 無い: tests/names.sh' <<<"$(dry_brief p4)" \
-  || die "--dry-run: 無いパスを名指す直す課題の依頼書に事実の行が無い: $(dry_brief p4)"
-! grep -qF -- 'apply が ' <<<"$(dry_brief p1)$(dry_brief p5)" || die "--dry-run: 名指すパスが在る依頼書に事実の行を足した: $(dry_brief p1)"
-! grep -qF -- 'apply が ' <<<"$(dry_brief p2)" || die "--dry-run: オーナーの課題の依頼書に事実の行を足した: $(dry_brief p2)"
+for x in p4:tests/names.sh p6:tests/lint.sh; do
+  grep -qxF -- "$facts_head" <<<"$(dry_brief "${x%%:*}")" && grep -qxF -- "- 無い: ${x#*:}" <<<"$(dry_brief "${x%%:*}")" \
+    || die "--dry-run: 無いパスを名指す直す課題 ${x%%:*} の依頼書に事実の行が無い: $(dry_brief "${x%%:*}")"
+done
+for x in p1 p5 p2; do # 名指すパスが在る直す課題と、オーナーの課題には、事実の行も確かめられなかった理由の行も足さない
+  ! grep -qE -- '^apply (が|は)' <<<"$(dry_brief "$x")" || die "--dry-run: $x の依頼書に事実の行か理由の行を足した: $(dry_brief "$x")"
+done
 echo 'ok 振り返りが切る直す課題の依頼書（--dry-run）に、既定の branch に無いパスの事実の行が載る'
 [ "$(issues)" = "$before" ] && [ ! -e "$k/issues/S-0020/library/retro-applied.json" ] || die "--dry-run が kanban に書いた"
 
@@ -192,7 +195,7 @@ done
 p4=$(jq -r '.issues[] | select(.pattern == "p4") | .issue' "$rec")
 grep -qxF -- "$facts_head" "$k/issues/$p4/brief.md" && grep -qxF -- '- 無い: tests/names.sh' "$k/issues/$p4/brief.md" \
   || die "無いパスを名指す直す課題 $p4 の依頼書に事実の行が無い: $(cat "$k/issues/$p4/brief.md")"
-! grep -qF -- 'apply が ' <<<"$brief" || die "名指すパスが在る直す課題の依頼書に事実の行を足した: $brief"
+! grep -qE -- '^apply (が|は)' <<<"$brief" || die "名指すパスが在る直す課題の依頼書に事実の行か理由の行を足した: $brief"
 # 根拠の課題の下に、在る記録のパスを1行で書く（直す担当が日報や指摘を探し直さない）。無い記録のパスと本文は書かない
 grep -qxF -- "  中身の置き場（本文は写さない）: $k/issues/S-0012/report.md" <<<"$brief" || die "依頼書の根拠に S-0012 の報告のパスが無い: $brief"
 ! grep -q '担当の報告の本文' <<<"$brief" || die "依頼書に報告の本文が入った"

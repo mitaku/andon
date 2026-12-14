@@ -162,7 +162,7 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 	if err := CheckPatterns(p.Patterns, p.Fixes, col, repos, false); err != nil {
 		return err
 	}
-	plans, dropped := plansOf(id, p.Patterns, col, repos, l.Dir, pathFacts())
+	plans, dropped := plansOf(id, p.Patterns, col, repos, l.Dir, triage.PathFacts())
 	if dry {
 		out := map[string]any{"retro": id, "issues": plans, "dropped": dropped}
 		if plans == nil {
@@ -178,7 +178,7 @@ func runApply(root, id string, dry bool, stdout io.Writer) error {
 // plansOf は、fix のパターンごとに足す課題を組み、drop のパターンを捨てたものに並べる。直す課題（who: worker）の依頼書には、
 // 直す先の paths と、要約・上の段で止められない理由・期待する効果・リスクの文が名指すパスを、facts で repo の既定の branch に
 // 照らした事実の行を足す（トリアージの apply と同じ行。足すのは依頼書の文だけで、判定と足す課題の数は変えない）。
-func plansOf(id string, patterns []Pattern, col *Input, repos []string, dir string, facts func(repo string, paths []string) []string) ([]plan, []Dropped) {
+func plansOf(id string, patterns []Pattern, col *Input, repos []string, dir string, facts func(repo string, paths, odd []string) []string) ([]plan, []Dropped) {
 	var plans []plan
 	dropped := []Dropped{}
 	andon := andonRepos(patterns)
@@ -189,16 +189,13 @@ func plansOf(id string, patterns []Pattern, col *Input, repos []string, dir stri
 		}
 		pl := planOf(id, x, col, repos, dir, andon)
 		if pl.Who == "worker" {
-			pl.Brief = withFacts(pl.Brief, facts(pl.Repo, triage.NamedPaths(x.Target.Paths, x.Summary, x.NotUpstream, x.Effect, x.Risk)))
+			paths, odd := triage.NamedPaths(x.Target.Paths, x.Summary, x.NotUpstream, x.Effect, x.Risk)
+			pl.Brief = withFacts(pl.Brief, facts(pl.Repo, paths, odd))
 		}
 		plans = append(plans, pl)
 	}
 	return plans, dropped
 }
-
-// pathFacts は、直す課題の依頼書に載せる、名指すパスを repo の既定の branch で確かめた事実の行を返す関数を作る
-// （トリアージの apply と同じ行。検査は差し替える）。
-var pathFacts = triage.PathFacts
 
 // withFacts は、事実の行を依頼書の根拠の節の前（レビューの行の下）に置く。行が無ければ依頼書を変えない。
 func withFacts(brief string, lines []string) string {
