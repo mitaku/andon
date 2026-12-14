@@ -188,6 +188,9 @@ func (c *ctx) plan(dry bool) (*startPlan, error) {
 		return nil, err
 	}
 	p.check("status", "ok", "%s", c.issue.Str("status"))
+	if err := c.waitDesign(p); err != nil {
+		return nil, err
+	}
 	// queued の課題は、前の課題の PR の上に積めるときだけ起動する（ADR-0067 決めたこと 5。待つ相手が済めば kanban が todo へ動かす）
 	if c.issue.Str("status") == "queued" {
 		if err := c.stackOn(p); err != nil {
@@ -713,6 +716,97 @@ func (c *ctx) stackOn(p *startPlan) error {
 	}
 	p.StackedOn, p.StackedBase, p.StackBranch = onto.On, onto.Head, v.HeadRefName
 	p.check("after", "ok", "前の課題 %s が済んでいない。その PR の branch %s の head %s の上に積んで起動する", onto.On, v.HeadRefName, short12(onto.Head))
+	return nil
+}
+
+// waitDesign は、まだ done でない Chief Engineer の課題（文書の PR が main に入っていない）から切った課題の起動を断る。
+// 切った課題と見るのは、その Chief Engineer の課題を parent か after に持つ課題と、依頼書か links がその文書の PR
+// （report.json の pr の URL・同じ repo の #<番号>）か文書の branch を指す課題。文書が main に入る前に起動すると、担当は ADR を
+// PR の branch から読み、完了条件の決定の索引の行を直せずに残す。積んで起動する道（stackOn）もここで止まる。
+// Chief Engineer の課題とレビュアーの課題はここで見ない（レビュアーはこのあとの確かめが断る）。
+func (c *ctx) waitDesign(p *startPlan) error {
+	profile := c.issue.Str("profile")
+	if profile == chiefengineer.Profile || ledger.IsReviewerProfile(profile) {
+		return nil
+	}
+	ts, err := c.l.List()
+	if err != nil {
+		return fail("%s の起動の前に、Chief Engineer の課題を読めない（文書の PR が main に入ったか確かめられない）: %v", c.id, err)
+	}
+	brief, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", c.id, "brief.md")) // 無ければこのあとの確かめが断る
+	text := string(brief) + "\n" + strings.Join(strList(c.issue["links"]), "\n")
+	repo, parent, after := c.issue.Str("repo"), c.issue.Str("parent"), c.after()
+	for _, t := range ts {
+		ce := t.Str("id")
+		if t.Str("profile") != chiefengineer.Profile || t.Str("status") == "done" || ce == "" || ce == c.id {
+			continue
+		}
+		pr := ""
+		if r, err := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json")); err == nil {
+			pr = r.PR
+		}
+		why := ""
+		switch {
+		case parent == ce:
+			why = "parent が " + ce
+		case slices.Contains(after, ce):
+			why = "after に " + ce + " がある"
+		case pr != "" && mentionsPR(text, pr, repo == t.Str("repo")):
+			why = "依頼書か links が文書の PR " + pr + " を指す"
+		case t.Str("branch") != "" && strings.Contains(text, t.Str("branch")):
+			why = "依頼書か links が文書の branch " + t.Str("branch") + " を指す"
+		default:
+			continue
+		}
+		if pr == "" {
+			pr = "（まだ出ていない）"
+		}
+		return fail("%s は Chief Engineer の課題 %s（%s）の文書から切った課題（%s）。文書の PR %s が main に入る前は起動しない。"+
+			"PR の branch の ADR を読ませないため。文書の PR がマージされ %s が done になってから起動する",
+			c.id, ce, t.Str("title"), why, pr, ce)
+	}
+	p.check("design", "ok", "main に入っていない Chief Engineer の文書から切った課題でない")
+	return nil
+}
+
+var prNumRe = regexp.MustCompile(`/pull/([0-9]+)$`)
+
+// mentionsPR は text が PR の URL を指すか（後ろに数字が続かない）、same（同じ repo）なら #<番号> を指すか。
+func mentionsPR(text, url string, same bool) bool {
+	if refersTo(text, url) {
+		return true
+	}
+	m := prNumRe.FindStringSubmatch(url)
+	return same && m != nil && refersTo(text, "#"+m[1])
+}
+
+func refersTo(text, s string) bool {
+	for i := 0; ; {
+		j := strings.Index(text[i:], s)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(s)
+		if end == len(text) || text[end] < '0' || text[end] > '9' {
+			return true
+		}
+		i = i + j + 1
+	}
+}
+
+func strList(v any) []string {
+	switch v := v.(type) {
+	case string:
+		return strings.Split(v, ",")
+	case []any:
+		var out []string
+		for _, a := range v {
+			if s, ok := a.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
 	return nil
 }
 

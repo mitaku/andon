@@ -1113,6 +1113,40 @@ printf '%s\n' "$ce0" > "$tmp/ce-brief"
 cmp -s "$tmp/ce-brief" "kanban/issues/$ce2/brief.md" && [ "$(jq -r .brief "$tmp/ce-dry")" = "$(cat "$tmp/ce-brief")" ] \
   || die "Chief Engineer の課題の依頼書を変えた: $(cat "kanban/issues/$ce2/brief.md")"
 ok 'create・start: Chief Engineer の課題の依頼書は変えない（A10）'
+# Chief Engineer の文書から切った課題は、文書の PR が main に入る（Chief Engineer の課題が done になる）まで起動しない。
+# 根拠の形: parent も after も持たず、依頼書が「PR #<n>。まだ main に無ければその branch で読む」と文書の PR を指す課題
+mkdir -p "kanban/issues/$ce2/library"
+jq -n '{pr: "https://github.com/example/app/pull/956"}' > "kanban/issues/$ce2/library/report.json"
+kanban set "$ce2" branch=demo/ce-doc >/dev/null
+cut_doc() { # cut_doc <タイトル> <依頼書の1行> [create の旗…]: 起動できる予約キーをそろえて課題を足し、id を出す
+    "$andon" issue create "$1" --repo github.com/example/app --profile claude --brief - --json "${@:3}" \
+      review=off estimate=small must_fix=major merge=person <<<"# $1"$'\n'"$2" | jq -r .id
+}
+dn=$(cut_doc 'Cut by number' 'なぜ: ADR-0080（`docs/adr/0080-x.md`。PR #956。まだ main に無ければその branch で読む）の切る案の 1。')
+du=$(cut_doc 'Cut by url' '手がかり: https://github.com/example/app/pull/956 の文書。')
+dp=$(cut_doc 'Cut by parent' '手がかり: 文書の節。' --parent "$ce2")
+db=$(cut_doc 'Cut by branch' '手がかり: 文書は demo/ce-doc の branch で読む。')
+dx=$(cut_doc 'Not cut' '手がかり: #9561 と PR #95 と https://github.com/example/app/pull/9560 は別の PR。')
+cepr=https://github.com/example/app/pull/956
+expect_fail "$dn は Chief Engineer の課題 $ce2（CE brief）の文書から切った課題（依頼書か links が文書の PR $cepr を指す）。文書の PR $cepr が main に入る前は起動しない" \
+  "$andon" issue start "$dn" --dry-run
+expect_fail "依頼書か links が文書の PR $cepr を指す" "$andon" issue start "$du" --dry-run
+expect_fail "parent が $ce2" "$andon" issue start "$dp" --dry-run
+expect_fail "依頼書か links が文書の branch demo/ce-doc を指す" "$andon" issue start "$db" --dry-run
+"$andon" issue start "$dx" --dry-run --json | jq -e '[.checks[] | select(.name == "design" and .result == "ok")] | length == 1' >/dev/null \
+  || die "文書の PR を指さない課題を断った: $("$andon" issue start "$dx" --dry-run 2>&1)"
+# links だけが文書の PR を指す課題と、after に Chief Engineer の課題を持つ課題も断る（after は queued から積む道も止める）
+kanban set "$dx" "links=$cepr" >/dev/null
+expect_fail "依頼書か links が文書の PR $cepr を指す" "$andon" issue start "$dx" --dry-run
+kanban set "$dx" links= "after=$ce2" status=queued >/dev/null
+expect_fail "after に $ce2 がある" "$andon" issue start "$dx" --dry-run
+as t5 kanban done "$ce2" >/dev/null
+for d in "$dn" "$du" "$dp" "$db"; do
+    "$andon" issue start "$d" --dry-run --json | jq -e '[.checks[] | select(.name == "design" and .result == "ok")] | length == 1' >/dev/null \
+      || die "文書の PR が main に入った（Chief Engineer の課題が done）のに $d を断った: $("$andon" issue start "$d" --dry-run 2>&1)"
+done
+for d in "$dn" "$du" "$dp" "$db" "$dx"; do as t5 kanban done "$d" >/dev/null; done
+ok 'start: Chief Engineer の課題が done でない間、その文書から切った課題（parent・after・依頼書か links が文書の PR の URL か #<番号> か branch を指す）は起動しない。done になれば起動できる'
 
 # ルーチンが足した課題（log.jsonl に by: routine:<名前>・fired の行）は、Chief of Staff の端末で打てば、無い予約キーを既定で書いてから起動する。
 # --dry-run は書かない。ほかの端末で打てば今までどおり断る
