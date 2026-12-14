@@ -170,7 +170,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `shell-lint.sh` | 文書は読まない（`tests/` と `.claude/skills/verify-andon/scripts/` の下のシェルで、手元と CI で結果が変わる書き方を探す。`[[ ]]` の比べの右辺の引用符の外の `$`・`[[ =~ ]]` の数字の範囲・`awk -v` の値の `\.` と `\*`。安いので回す） | いつも |
 | `readme.sh` | root の `README.md` と `README.ja.md` の見出しの並び・相対リンクの先（在るか）・command・図・表示名・注記（[ADR-0046](adr/0046-readme-for-first-time-readers.md) 決めたこと 10）。README が指す文書を消す・動かす PR でも走るよう、いつもの分に置く | いつも |
 | `words.sh`・`words-selftest.sh` | repo の全部の文書とコード（ADR-0013 で置き換えた「今」の語）。selftest は ADR-0013 の写しを読む | いつも |
-| `agents-md.sh` | root の `AGENTS.md` の「決まり｜守らせるもの」の表と、守らせるものが名指したファイル（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 6） | いつも |
+| `agents-md.sh` | root の `AGENTS.md` の「決まり｜守らせるもの」の表と、守らせるものが名指したファイル（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 6）。`AGENTS.md` から作法を移した先の文書（`tests/README.md`・`tests/host/README.md`・`schema/README.md`・`model/README.md`・検証の skill の `SKILL.md`）の同じ形の表も見る（[ADR-0078](adr/0078-worker-does-not-grow-verify-map.md) 決めたこと 16） | いつも |
 | `verify-andon.sh` | 検証の skill（`.claude/skills/verify-andon/`）の目次・機能の地図と、手順が名指す command の実在（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 5。andon のコマンドは `andon help --all` の表と照らす） | いつも |
 | `schema.sh` | `docs/contract.md` の例を schema と突き合わせる | `docs/contract.md`（出力を読む11本も並べる。下の「手元は関係する検査だけ」） |
 | `package.sh` | `docs/contract.md` §4 の `acceptance[]` の行を skill と突き合わせる。root の `REVIEW.md` に、製品の PR に検証の地図を触らせる決まりの語が無いかを見る。worker skill と root の `AGENTS.md`・`REVIEW.md` の字数が上限を超えないかを見る | `docs/contract.md`・`docs/adr/`・`REVIEW.md`・`AGENTS.md` |

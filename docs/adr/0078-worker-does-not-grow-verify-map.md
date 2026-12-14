@@ -24,7 +24,7 @@
 | 13 | 振り返りは毎回、担当 1 本の重さの数を読み、伸びていたら削るか弱める直しを出す | `package/skills/retro/SKILL.md` | 検査 | 生きている（§3 の「担当 1 本の重さの数を比べる」の段。`andon metrics show` を 2 つの期間で打ち、プロファイルごとの実働の中央値を比べる） |
 | 14 | 外したあとを比べる新しい口は作らず、価値の仮説の観察と、今ある数の口を使う | この ADR | 記録 | 生きている |
 | 15 | 毎回読む 3 つの文に字数の上限の検査を置き、上限を上げる変更はオーナーが見る | `tests/package/63-read-every-time-size.sh` | 検査 | 生きている（上限は `tests/package/63-read-every-time-limits.txt`。2 つとも `package/gate.json` の `tier_c_paths` に入る） |
-| 16 | `AGENTS.md` の表から、特定の種類のファイルを書くときだけ効く作法を、場面ごとの文書へ移す | この ADR | 文 | まだ実装していない |
+| 16 | `AGENTS.md` の表から、特定の種類のファイルを書くときだけ効く作法を、場面ごとの文書へ移す | `AGENTS.md` | 検査 | 生きている（移した先は `tests/README.md`・`tests/host/README.md`・`schema/README.md`・`model/README.md`・`.claude/skills/verify-andon/SKILL.md` の 6 の表。`tests/agents-md.sh` が移した先の表も同じ形で見る） |
 | 17 | レビュアーのプロファイルは worker skill の全文を読まず、レビュアー用の skill だけを読む | この ADR | まだ無い | まだ実装していない |
 | 18 | 反論の段と、報告の決まった欄と、推敲と、2 回目のレビューの effort は変えない | この ADR | 記録 | 生きている |
 

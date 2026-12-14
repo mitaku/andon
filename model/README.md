@@ -127,6 +127,15 @@ R7 の取り消しは、Chief of Staff のやめる（`ChiefOfStaffCancels`）�
 - `model/` のモデルは整数の演算を読み込んでいないので、写しに足す変数は数でなく真偽で書きます。数で書くと検査器が構文で落ちます。
 - 流れの順や状態の移り方を変えるときは、実装の前にこのモデルに書いて `model/check` で確かめます（ADR-0032 決めたこと 9）。
 
+## 直すときの作法
+
+`model/` を直す担当の作法です。`AGENTS.md` から移しました（ADR-0078 決めたこと 16）。行は「決まり｜守らせるもの」の対で、`tests/agents-md.sh` が `AGENTS.md` と同じ形で見ます。作法を足すときは、この表に行を足します。
+
+| 決まり | 守らせるもの |
+|---|---|
+| `model/` の壊した見本を直す・試すときは、`model/` と `process/` を一時の置き場に写し、写しの中で見本を書き換える。`model/check` は全体で 15〜20 分ほどかかり、worktree で裏に回している間は `.claude/hooks/tests-run-edit` が同じ worktree への書き込みを断る。見本 1 本は、`model/` の `*.tla`・`*.cfg`・見本を一時フォルダに集め、`IssueRules.cfg` の `SPECIFICATION Spec` を `BrokenSpec` に替えた `<見本>.cfg` を置いて `model/check --draft <フォルダ> <見本>` に渡すと、破れた規則の名前が数十秒で出る（終了コード 1 になる）。 | 一部だけ。引数なしの `model/check` が、見本ごとに控え（`model/expected.txt`）の規則の破れで落ちることを見る。手で試す手順は見ない。 |
+| `model/IssueLife.tla` の `Next` に行動を足すときは、`Next` の最後の行を「`ReserveMergesEarly \/ Done`」で終えたままにする（足す行動はその前に置く）。`model/check` の自己確認が sed でこの形の行末を書き換えるためで、`model/check --draft` は自己確認を飛ばすので気づけない。壊した見本の `BrokenNext` も同じ並びにする。 | 一部だけ。引数なしの `model/check` が、`Next` の行末がこの形でないと「写しを書き換えられない」で落ちる。`BrokenNext` は `model/next.mjs` が行動の抜けを見る。見本ごとの `BrokenNext` の最後の行がこの形かは見ない。 |
+
 ## gate が決めたあとの変化
 
 gate が決めたあとに起きる 3 つの変化を、行動として入れてあります（ADR-0034 決めたこと 3）。
