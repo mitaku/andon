@@ -14,6 +14,20 @@ On the theme's `background`:
 - Instead of the list: `No folder in view.`, `Reading…`, `Nothing is waiting on you` (under the slots line), or the reason in `blocked`.
 - While the pane holds the keyboard and can close: a 24px key hint `Esc close` (10.5px `dim`) at the bottom.
 
+- Header, also: a 22px `One by one` text button (11.5px `foreground`, radius 6, `hover`, tooltip `Answer one by one, every project`) that runs `run("mod.open", {name: "waiting"})`.
+- On an opened task row, the button **Copy for Claude Code** (`Copied` for 2 s after it copied); a failure in one `blocked` line.
+
+## The sweep (opened as an overlay)
+
+`props().overlay` set: the same mod draws the sweep instead of the pane, in a dialog (`mod.json` `overlay`), and takes the keyboard 30 ms after it opens.
+
+- Pairs: one per live terminal with labels `role=chief-of-staff` and `project`, keyed by machine (the address's `<machine>/` prefix, else local) and project, sorted by project then machine (this machine named `local`, as the inbox does). A project not matching `^[a-z0-9][a-z0-9_-]*$` is not read.
+- Every sweep call and the copy button's call race `cx.timer.after(20000)`: one that hasn't come back by then is taken as not run (a read: `did not answer in time`; an answer: `Not answered in time: …`, the pick kept; a copy: nothing written). A copy writes only when `cx.read_from_clipboard()` is still what it was at the press, and, in the pane, the place is the same.
+- Reads: `exec("andon", ["waiting", "list", "--json", "--project", project], { on, timeout: 15000 })` once per pair at start; a read older than the pair's newest sent is dropped; `readOutput` as the pane, and an output for another `project` is a reason. Once every pair has an answer, the rows are fixed: each pair's rows that call (not `isLater`, not `isReserved`), then each pair's `isLater` rows, in the output's order. After an answer goes through, only that pair is read again; the rows don't move. No `cx.timer.every`.
+- Screen, on `background`: a 34px header (`Waiting on you, one by one` 12px `dim`, and `<n> of <all>`), the body (20px padding), a 26px key line (11px `dim`) naming the keys that work on the row. Body: on the first row, one `blocked` line per pair not read (`Can't read <project>: <why>`); `From here on: left for later` above the first later row; then the row: kind badge, `<project> · <id> <title>` (14px), `waited <duration> · <n> waiting behind` (11.5px `dim`), the later reason (`Left for later: <why> (until <date>)`), the question (14px), Facts, Why, Options (`<n>. <label>`, ` (recommended)` on `pick`, the picked one on `raised` in `foreground`), or the reason; a task's Steps; Waiting behind it; a state line (`Answered: <label>`, `Answering…`, `No longer waiting: answered or closed elsewhere`, `Can't read <project> again: <why>` in `blocked`, `Answer it to the Chief of Staff.`, `Merge it on GitHub.`); a refusal in one `blocked` line; `Copied for Claude Code`. Past the last row: `All <n> seen: <a> answered, <s> skipped. Esc to close.`; with no rows `Nothing is waiting on you` (`… in the projects that could be read` when a pair wasn't read); with no pair `No Chief of Staff is running: nothing to read.`; before the reads `Reading…`.
+- Keys (none with control, alt or platform): `right`/`left` move (0 to the end); `s` marks the row skipped unless answered here, and moves on; `o` opens a merge's `pr` or a task's first `http(s)` link; `y` on a task runs `exec("andon", ["task", "handoff", id, "--project", project], { on, timeout: 15000 })` and writes its stdout to `cx.write_to_clipboard` unchanged (exit 0 and some output; else one line, nothing written); `c` runs `agent.focus` on the pair's Chief of Staff while it is live, then closes; `escape` closes (`closeOverlay(props().overlay)`).
+- `enter` and `1`–`9` act only on a row that takes an answer: `kind` `decision`, `answerable === true`, a `question` of the pane's shape, options, in its pair's latest read (same key and kind), not answered here, not being answered; and only once `SWEEP.settleMs` (700, exported for the checks) has passed since the row came into view (a move, an answer moving on, the rows first shown). A digit picks that option if there is one. `enter` with a pick runs `exec("andon", ["waiting", "answer", question, "--option", String(n + 1), "--project", project], { on, timeout: 15000 })`; with none it picks the option with `pick`, except when `ask.kind` is `users`. Exit 0: `Answered: <label>`, on to the next row, that pair read again. Otherwise `answerFailure`'s line, and the row stays.
+
 ## How it behaves
 
 - Place: the focused pane's folder and machine (Herdr's Files panel's `location()`); a new place drops what was read and the open rows. While this pane holds the keyboard (a click in it can take it), the place stays as it was, whatever `focused()` reports.
@@ -30,8 +44,9 @@ On the theme's `background`:
 
 ## Built from
 
-- `mod.json`: `{ "place": "none", "title": "Waiting on you", "focusable": true }`; placed by the `andon` layout in the `panel-body` stack as `waiting`.
-- `herdr`: `spaces()`, `panes()`, `focused()`, `terminals()`, `exec`, `run` (`agent.focus`, `layout.hide`, `pane.go`), `theme()`, `window()`, `layout()` (is this block in the panel), `nextCommand()` (`focus`).
+- `mod.json`: `{ "place": "none", "title": "Waiting on you", "focusable": true, "overlay": { "kind": "dialog", "width": 0.62, "height": 0.72 }, "palette": [{ "title": "Waiting on you: one by one", "command": "mod.open", "args": { "name": "waiting" }, "words": "owner waits decisions answer sweep" }] }`; placed by the `andon` layout in the `panel-body` stack as `waiting`; `mod.open:waiting` (the palette entry, the header button) opens the sweep.
+- `cx.read_from_clipboard`, `cx.timer.after` (the calls' limit).
+- `herdr`: `spaces()`, `panes()`, `focused()`, `terminals()`, `exec`, `run` (`agent.focus`, `layout.hide`, `pane.go`, `mod.open`), `theme()`, `window()`, `layout()` (is this block in the panel), `nextCommand()` (`focus`), `props()` (`overlay`), `closeOverlay`; `cx.write_to_clipboard`.
 
 ## Done when
 
@@ -40,4 +55,5 @@ On the theme's `background`:
 - On a task whose brief has steps and a link, opening the row shows the brief line by line and the link; pressing the link opens it in the browser.
 - In the cell's own folder (no project), the pane shows andon waiting list's reason in one line.
 - Pressing the header's close button hides the right panel, and the inbox's waiting button shows it again on this screen. With the pane holding the keyboard (`pane.go` right from the shown tab), Esc hides it too and the keyboard is back on the left. A row opened and an option picked before closing are still open and picked after showing it again.
+- With the pane shown, the palette's `Waiting on you: one by one` and the header's `One by one` both open the sweep; `Enter` twice on a decision left for later answers it and moves on; `y` on a task puts text on the clipboard that pastes into Claude Code.
 - On a decision with options, picking an option and pressing **Answer** writes that option as the answer (`kanban questions` shows it answered), the row shows `Answered: <label>`, and the Chief of Staff gets the `answered` notice.

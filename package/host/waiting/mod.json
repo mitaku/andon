@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Waiting on you", "focusable": true }
+{ "place": "none", "title": "Waiting on you", "focusable": true, "overlay": { "kind": "dialog", "width": 0.62, "height": 0.72 }, "palette": [{ "title": "Waiting on you: one by one", "command": "mod.open", "args": { "name": "waiting" }, "words": "owner waits decisions answer sweep" }] }
