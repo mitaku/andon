@@ -546,6 +546,26 @@ func (f *staleGateFixture) review() {
 	f.run(args...)
 }
 
+// answers は問いの番号ごとの答え。
+func (f *staleGateFixture) answers() map[int]string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.l.Dir, "issues", "T-0001", "questions.yaml"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var qs []map[string]any
+	if err := yaml.Unmarshal(b, &qs); err != nil {
+		f.t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, q := range qs {
+		if a, ok := q["answer"]; ok {
+			got[q["n"].(int)] = fmt.Sprint(a)
+		}
+	}
+	return got
+}
+
 // statuses は問いの番号ごとの status と decidedBy。
 func (f *staleGateFixture) statuses() map[int][2]string {
 	f.t.Helper()
@@ -607,6 +627,76 @@ func TestCloseStaleGateQuestionsClosesHeadlessAskedBefore(t *testing.T) {
 	c.closeStaleGateQuestions(head, &res)
 	if got := g.statuses(); got[1] != [2]string{"open", ""} {
 		t.Fatalf("review の行が無いのに閉じた: %v", got)
+	}
+}
+
+// gate が新しい review の行で決めたとき、前の行で出た今の head の問い（担当が作業中に戻し、dispatcher が閉じる前に head を変えずに
+// review へ戻した）も閉じる（ADR-0083 決めたこと 8）。答えは決めた文で印は machine、オーナーが答えていれば答えは書かず受け取るだけ。
+// 今の行で出た今の head の問い（needs_human の問い）は残す。履歴に review の行が無ければ閉じない。
+func TestCloseStaleGateQuestionsClosesSameHeadAskedBefore(t *testing.T) {
+	f := newStaleGateFixture(t)
+	head := strings.Repeat("b", 40)
+	f.ask("gate", head) // 1: 前の review の行で出た今の head の問い（open）
+	f.ask("gate", head) // 2: 同じ形で、オーナーが答えた問い
+	f.run("answer", "--decided-by", "owner", "T-0001#2", "担当に直させる")
+	f.review()          // 担当が head を変えずに review へ戻る（submit は gate の問いを数えない）
+	f.ask("gate", head) // 3: 今の review の行で gate が出した問い
+	f.record(head, staleGateNow, false)
+
+	c := &ctx{l: f.l, id: "T-0001"}
+	var res contract.Merge
+	c.closeStaleGateQuestions(head, &res)
+	want := map[int][2]string{1: {"received", "machine"}, 2: {"received", "owner"}, 3: {"open", ""}}
+	if got := f.statuses(); !maps.Equal(got, want) {
+		t.Fatalf("status, decidedBy = %v, want %v\nlog: %v", got, want, res.Log)
+	}
+	answers := f.answers()
+	record := filepath.Join(f.lib, "gate", head+".json")
+	if a, w := answers[1], "担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（"+head[:12]+"）で決め直した（記録 "+record+"）"; a != w {
+		t.Errorf("#1 の答え %q, want %q", a, w)
+	}
+	if answers[2] != "担当に直させる" {
+		t.Errorf("オーナーの答えを上書きした: %q", answers[2])
+	}
+	if !slices.ContainsFunc(res.Log, func(s string) bool {
+		return strings.Contains(s, "前の review の行で出た gate の問い T-0001#1 を閉じた")
+	}) {
+		t.Errorf("閉じたログが無い: %v", res.Log)
+	}
+	// 課題がまだ review に入っていなければ（履歴に review の行が無い）、今の head の問いは閉じない
+	g := newStaleGateFixture(t)
+	g.ask("gate", head)
+	g.record(head, staleGateNow, false)
+	c = &ctx{l: g.l, id: "T-0001"}
+	c.closeStaleGateQuestions(head, &res)
+	if got := g.statuses(); got[1] != [2]string{"open", ""} {
+		t.Fatalf("review の行が無いのに閉じた: %v", got)
+	}
+}
+
+// 作業中に戻った課題の gate の問いを settle が閉じる（ADR-0083 決めたこと 4・5）: open の問いは決めた文と印 machine で受け取り、
+// 答えのある問いは答えと印を変えずに受け取る。gate の外の問いと受け取った問いには触らない。
+func TestCloseDoingGateQuestions(t *testing.T) {
+	f := newStaleGateFixture(t)
+	head := strings.Repeat("b", 40)
+	f.ask("gate", head) // 1: open
+	f.ask("gate", "")   // 2: gate が判定できずに出した問い
+	f.ask("gate", head) // 3: オーナーが答えた
+	f.run("answer", "--decided-by", "owner", "T-0001#3", "担当に直させる")
+	f.ask("issue", "") // 4: 担当の問い
+	c := &ctx{l: f.l, id: "T-0001"}
+	var res contract.Settle
+	c.closeDoingGateQuestions(&res)
+	want := map[int][2]string{1: {"received", "machine"}, 2: {"received", "machine"}, 3: {"received", "owner"}, 4: {"open", ""}}
+	if got := f.statuses(); !maps.Equal(got, want) {
+		t.Fatalf("status, decidedBy = %v, want %v\nlog: %v", got, want, res.Log)
+	}
+	answers := f.answers()
+	if answers[1] != DoingGateAnswer || answers[2] != DoingGateAnswer || answers[3] != "担当に直させる" {
+		t.Fatalf("答え: %v", answers)
+	}
+	if len(res.Log) != 3 {
+		t.Errorf("閉じたログは問いごとに 1 行: %v", res.Log)
 	}
 }
 
@@ -689,5 +779,165 @@ func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
 				t.Fatalf("done にしていない: %v", s.Str("status"))
 			}
 		})
+	}
+}
+
+// 問いの出た行が kanban の履歴から読めない（壊れた行・消えた行）とき、gate が新しい review の行で決めたら、問いの出た時刻
+// （questions.yaml の asked）が review に入った行の時刻より前の秒なら前の行の問いとして閉じる（ADR-0083 決めたこと 8）。
+// 閉じないと、同じ head のまま approve に変わったとき問いが残ったまま dispatcher がマージし、片付けが問いで断られる。
+// 同じ秒なら前か後か言えないので残す（今の行で出た問いを閉じない側に倒す）。
+func TestCloseStaleGateQuestionsAskRowUnreadable(t *testing.T) {
+	head := strings.Repeat("b", 40)
+	cases := []struct {
+		name     string
+		head     string // 問い 1 の事実の gate の記録が指す head（空は gate が判定できずに出した問い）
+		reviewAt string // review に入った行の時刻（問い 1 は staleGateNow に出る）
+		breakRow int    // 履歴の行を壊す問いの番号
+		drop     bool   // 壊す代わりに行を消す
+		want1    string // 問い 1 の status
+		want2    string // 問い 2（今の review の行で出た問い）の status
+	}{
+		{"前の秒に出た今の head の問いの行が壊れている", head, "2026-11-01T00:11:00Z", 1, false, "received", "open"},
+		{"前の秒に出た今の head の問いの行が消えている", head, "2026-11-01T00:11:00Z", 1, true, "received", "open"},
+		{"前の秒に出た判定できずに出した問いの行が壊れている", "", "2026-11-01T00:11:00Z", 1, false, "received", "open"},
+		{"同じ秒に出た問いの行が壊れていれば残す", head, staleGateNow, 1, false, "open", "open"},
+		{"今の行で出た問いの行が壊れていても残す", head, "2026-11-01T00:11:00Z", 2, false, "received", "open"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStaleGateFixture(t)
+			f.ask("gate", tc.head) // 1: 前の review の行で出た問い
+			t.Setenv("DECK_NOW", tc.reviewAt)
+			f.review()
+			f.ask("gate", head) // 2: 今の review の行で gate が出した問い
+			f.record(head, tc.reviewAt, false)
+			p := filepath.Join(f.l.Dir, "log.jsonl")
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			hit := 0
+			for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+				var r ledger.Row
+				if json.Unmarshal([]byte(line), &r) == nil && ledger.CanonID(r.ID) == "T-0001" && r.Change["status"] == "open" {
+					if q, ok := r.Change["question"].(float64); ok && int(q) == tc.breakRow {
+						hit++
+						if tc.drop {
+							continue
+						}
+						line = `{"at": "` + line[:20]
+					}
+				}
+				out = append(out, line)
+			}
+			if hit != 1 {
+				t.Fatalf("前提: 問い %d の出た行が履歴に 1 つでない: %d", tc.breakRow, hit)
+			}
+			if err := os.WriteFile(p, []byte(strings.Join(out, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			c := &ctx{l: f.l, id: "T-0001"}
+			var res contract.Merge
+			c.closeStaleGateQuestions(head, &res)
+			got := f.statuses()
+			if got[1][0] != tc.want1 || got[2][0] != tc.want2 {
+				t.Fatalf("status = %v, want 1 %s・2 %s\nlog: %v", got, tc.want1, tc.want2, res.Log)
+			}
+		})
+	}
+}
+
+// 問いの控え（library/questions/<n>.json）が無いか壊れていると、gate の問いか見分けられない。gate が kanban に問いを置いてから控えを
+// 書くまでの間に落ちると、控えの無い問いが残る（ledger.Ask）。settle は、控えの無い問いのうち dispatcher の端末が出した問い（gate の
+// 問いを出すのは dispatcher の端末の andon issue merge だけ）を gate の問いとして閉じ、ほかの読めない問いは閉じられないことを Log に
+// 書いて、次の読みで見直す（控えを直せば閉じる）。黙って飛ばさない（ADR-0083 決めたこと 4）。
+func TestCloseDoingGateQuestionsUnreadableCopy(t *testing.T) {
+	cases := []struct {
+		name  string
+		by    string                                 // 問いを置いた端末
+		copy  func(t *testing.T, p string, l string) // 控えのパス p と log.jsonl のパス l を受けて、読めない形にする
+		close bool                                   // gate の問いとして閉じる
+	}{
+		{"dispatcher が置いて控えを書く前に落ちた", "dispatcher", func(*testing.T, string, string) {}, true},
+		{"担当が置いた控えの無い問い", "t7", func(*testing.T, string, string) {}, false},
+		{"控えが壊れている", "dispatcher", func(t *testing.T, p, _ string) { writeCopy(t, p, "{broken") }, false},
+		{"控えが空", "dispatcher", func(t *testing.T, p, _ string) { writeCopy(t, p, "") }, false},
+		{"控えを読む権限が無い", "dispatcher", func(t *testing.T, p, _ string) {
+			writeCopy(t, p, `{"from": "gate"}`)
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.ReadFile(p); err == nil {
+				t.Skip("権限の無いファイルを読めてしまう（root で走っている）")
+			}
+		}, false},
+		{"控えが無く履歴も読めない", "dispatcher", func(t *testing.T, _, l string) {
+			if err := os.Rename(l, l+".away"); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStaleGateFixture(t)
+			t.Setenv("HC_TERMINAL_ID", tc.by)
+			f.run("ask", "T-0001", "マージするか", "--kind", "line")
+			t.Setenv("HC_TERMINAL_ID", "")
+			p := filepath.Join(f.lib, "questions", "1.json")
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			l := filepath.Join(f.l.Dir, "log.jsonl")
+			tc.copy(t, p, l)
+			c := &ctx{l: f.l, id: "T-0001"}
+			var res contract.Settle
+			c.closeDoingGateQuestions(&res)
+			if _, err := os.Stat(l + ".away"); err == nil {
+				if err := os.Rename(l+".away", l); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := f.statuses()[1]
+			logged := slices.ContainsFunc(res.Log, func(s string) bool {
+				return strings.Contains(s, "T-0001#1 の控え") && strings.Contains(s, "次の読みで見直す")
+			})
+			switch {
+			case tc.close && (got != [2]string{"received", "machine"} || f.answers()[1] != DoingGateAnswer):
+				t.Fatalf("gate の問いとして決めた文で閉じていない: %v %q\nlog: %v", got, f.answers()[1], res.Log)
+			case !tc.close && (got[0] != "open" || !logged):
+				t.Fatalf("見分けられない問いを閉じたか、Log に書かない: %v\nlog: %v", got, res.Log)
+			}
+		})
+	}
+	// 控えを直せば、次の読みで gate の問いとして閉じる
+	t.Run("控えを直した次の読み", func(t *testing.T) {
+		f := newStaleGateFixture(t)
+		f.ask("gate", strings.Repeat("b", 40))
+		p := filepath.Join(f.lib, "questions", "1.json")
+		good, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCopy(t, p, "{broken")
+		c := &ctx{l: f.l, id: "T-0001"}
+		var res contract.Settle
+		c.closeDoingGateQuestions(&res)
+		if f.statuses()[1][0] != "open" || !slices.ContainsFunc(res.Log, func(s string) bool { return strings.Contains(s, "次の読みで見直す") }) {
+			t.Fatalf("壊れた控えの問いを閉じたか、Log に書かない: %v\nlog: %v", f.statuses(), res.Log)
+		}
+		writeCopy(t, p, string(good))
+		res = contract.Settle{}
+		c.closeDoingGateQuestions(&res)
+		if got := f.statuses()[1]; got != [2]string{"received", "machine"} {
+			t.Fatalf("控えを直したあと閉じていない: %v\nlog: %v", got, res.Log)
+		}
+	})
+}
+
+func writeCopy(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

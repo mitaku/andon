@@ -400,7 +400,7 @@ For AGENTS.md: <このリポジトリの作法として AGENTS.md に足すべ�
 終わったら順に:
 
 1. `andon issue report <id> <<'EOF'` … `EOF`（ヒアドキュメントで渡す。worktree に報告のファイルを作らない）。
-2. `andon issue submit <id>`。command が確かめてから `kanban review` する。受け取られていない問い（`open`・`answered`）があれば断る（答えを受けて `kanban received <id>#<n>` してから打つ）。gate が前の head について出した問い（rebase の前の問い）は数えない。止まったら理由の1行に従って直し、1 からやり直す。ここまで。Chief of Staff へ `hc send` しない。
+2. `andon issue submit <id>`。command が確かめてから `kanban review` する。受け取られていない問い（`open`・`answered`）があれば断る（答えを受けて `kanban received <id>#<n>` してから打つ）。gate の問い（`from: gate`）は head に依らず数えない。止まったら理由の1行に従って直し、1 からやり直す。ここまで。Chief of Staff へ `hc send` しない。
    dispatcher が `<id> review` の通知で届ける（Chief of Staff のフックが渡す。入力欄へは打たない）。
 
 `doing` のまま報告も問いも書かずにターンを終えると、`Stop` フック（`andon issue stop-check`）が止めて理由を返す。報告か問いを書いてから止まる。問いの答えや、`review-request` のあとレビュアーの結果を待つだけのターンは止めない（届いたら受けて動く）。自分が起動して終われば自分へ知らせる裏の仕事（Claude Code の裏の Bash・反論役などのサブエージェント・期限のある Monitor・`--no-notify` を付けずに起動した hc の端末）の終わりを待つだけのターンも止めない。`--no-notify` の端末は終わっても自分へ知らせないので、待つなら裏の Bash か Monitor で `hc wait` を回す。起動から2時間を過ぎた裏の仕事（終わらない dev サーバなど）は待ちに数えない。

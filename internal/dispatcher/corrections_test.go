@@ -86,6 +86,15 @@ func TestCorrections(t *testing.T) {
 			nil, "", nil, nil,
 			`[{"kind":"override","question":4,"recommended":"オーナーが PR を読んでマージする","answer":"直させる"},` +
 				`{"kind":"override","question":5,"recommended":"オーナーが PR を読んでマージする","answer":"オーナーがマージした（PR は読んだ）。でも次からは直させる"}]`},
+		// ADR-0083 決めたこと 5・8 の答え。印 machine の答えも、印を外した同じ文も数えない。オーナーの答えは数える
+		{"作業中に戻った課題の gate の問いを機械が閉じた答えは、印があっても無くても数えない",
+			[]QA{{N: 1, Status: "received", Answer: "担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す", DecidedBy: "machine", Q: q("line", "gate", "オーナーが PR を読んでマージする", "直させる")},
+				{N: 2, Status: "received", Answer: "担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す", Q: q("line", "gate", "オーナーが PR を読んでマージする", "直させる")},
+				{N: 3, Status: "received", Answer: "担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（9818f9fa1df4）で決め直した（記録 /k/issues/S-0001/library/gate/" + sha('9') + ".json）", DecidedBy: "machine", Q: q("line", "gate", "オーナーが PR を読んでマージする", "直させる")},
+				{N: 4, Status: "received", Answer: "担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（9818f9fa1df4）で決め直した（記録 /k/issues/S-0001/library/gate/" + sha('9') + ".json）", Q: q("line", "gate", "オーナーが PR を読んでマージする", "直させる")},
+				{N: 5, Status: "received", Answer: "直させる", DecidedBy: "owner", Q: q("line", "gate", "オーナーが PR を読んでマージする", "直させる")}},
+			nil, "", nil, nil,
+			`[{"kind":"override","question":5,"recommended":"オーナーが PR を読んでマージする","answer":"直させる"}]`},
 		{"オーナーの commit がある PR → pr",
 			nil, &contract.Report{Commit: sha('a')}, "major", pr("MERGED", sha('a'), sha('b')),
 			[]HumanCommit{{Sha: sha('b'), Headline: "msg b", Files: []string{"docs/a.md"}}},
@@ -188,7 +197,7 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		// その1つは印 machine を付けて書く（ADR-0049 決めたこと 6）。印を外すと、この答えは印の無い答えに数えられる
 		calls["answer machine"] += strings.Count(src, `"answer", "--decided-by", "machine", "--", `)
 	}
-	if want := map[string]int{"closeQuestion": 4, "closeGateQuestions": 2, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
+	if want := map[string]int{"closeQuestion": 7, "closeGateQuestions": 2, "answer": 1, "answer machine": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Errorf("gate の問いを閉じる書き手の数か印が変わった: %v（前は %v）。足した書き手の答えを machineGateAnswers に足し、印は machine で書く", calls, want)
 	}
 	sha := strings.Repeat("1", 40)
@@ -223,12 +232,30 @@ func TestMachineGateAnswersMatchWriters(t *testing.T) {
 		t.Fatal("merge.go に repo が働かない repo に変わって gate の問いを閉じる答えが見つからない")
 	}
 	lost := fmt.Sprintf(r[1], "ruleset が base の最新も印 andon/gate も求めていない")
-	for _, a := range []string{merged, regated, unjudged, moved, held, lost} {
+	// 作業中に戻った課題の gate の問いを settle が閉じた答え（ADR-0083 決めたこと 5）
+	d := regexp.MustCompile(`const DoingGateAnswer = "([^"]*)"`).FindStringSubmatch(read("settle.go"))
+	if d == nil || !strings.Contains(read("settle.go"), "c.closeQuestion(name, q.Status, DoingGateAnswer)") {
+		t.Fatal("settle.go に作業中に戻った課題の gate の問いを閉じる答えが見つからない")
+	}
+	doing := d[1]
+	// gate が新しい review の行で決めたとき、前の行で出た今の head の問いを閉じた答え（ADR-0083 決めたこと 8）
+	rr := regexp.MustCompile(`why := fmt\.Sprintf\("(担当が作業中に戻してからレビュー待ちに戻した。gate が今の head[^"]*)",`).FindStringSubmatch(read("merge.go"))
+	if rr == nil {
+		t.Fatal("merge.go に前の review の行で出た今の head の gate の問いを閉じる答えが見つからない")
+	}
+	returned := fmt.Sprintf(rr[1], sha[:12], "/k/issues/S-0001/library/gate/"+sha+".json")
+	// gate の判定から問いを置くまでの間に担当が review へ戻し、前の行の判定の問いをすぐ閉じた答え（ADR-0083 決めたこと 3・8）
+	ra := regexp.MustCompile(`why := fmt\.Sprintf\("(担当が作業中に戻してからレビュー待ちに戻した。前の[^"]*)",`).FindStringSubmatch(read("merge.go"))
+	if ra == nil {
+		t.Fatal("merge.go に判定の間に review へ戻した課題の gate の問いを閉じる答えが見つからない")
+	}
+	raced := fmt.Sprintf(ra[1], "/k/issues/S-0001/library/gate/"+sha+".json")
+	for _, a := range []string{merged, regated, unjudged, moved, held, lost, doing, returned, raced} {
 		if !machineGateAnswer(a) {
 			t.Errorf("機械が閉じた答えを見分けない: %q", a)
 		}
 	}
-	for _, a := range []string{"オーナーが PR を読んでマージする", "担当に直させる（理由を Chief of Staff が返す）", merged + "。でも次からは直させる", "PR の head が動いた（前のはだめ）", "gate が判定できずに出した問い。でもマージする", "Chief of Staff が PR を止めた（理由の課題 S-0002）"} {
+	for _, a := range []string{"オーナーが PR を読んでマージする", "担当に直させる（理由を Chief of Staff が返す）", merged + "。でも次からは直させる", "PR の head が動いた（前のはだめ）", "gate が判定できずに出した問い。でもマージする", "Chief of Staff が PR を止めた（理由の課題 S-0002）", doing + "。でもマージする", "担当が作業中に戻してからレビュー待ちに戻した。でもマージする", raced + "。でもマージする"} {
 		if machineGateAnswer(a) {
 			t.Errorf("オーナーの答えを機械の答えと見分けた: %q", a)
 		}
