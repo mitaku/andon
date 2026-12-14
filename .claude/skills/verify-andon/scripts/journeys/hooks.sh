@@ -7,7 +7,7 @@ managed=${ANDON_MANAGED_SETTINGS:-/etc/claude-code/managed-settings.json}
 . "$(dirname "$0")/../sandbox.sh"
 
 # hk-wired: managed settings の hook が当てたパッケージの settings.json の hook と揃い（hooks の中身が欄ごとに同じで、足りないものも
-# 余分なものも無く、disableAllHooks も同じ）、指す command がどれも実行できる。本数と matcher は決め打ちせず、パッケージの settings.json を
+# 余分なものも無く、disableAllHooks も同じ）、disableAllHooks で hook を止めておらず、指す command がどれも実行できる。本数と matcher は決め打ちせず、パッケージの settings.json を
 # 正とする（boot が settings.json を managed settings に書く。internal/boot の genManagedSettings）
 pkgset=${VERIFY_PACKAGE:-/opt/andon}/settings.json
 # hook_rows <file>: hook の組を「イベント<TAB>matcher<TAB>command」の行で並べる（matcher の無い組は空の欄）。読めないとき・値が1つの
@@ -46,6 +46,12 @@ else
       fail "hk-wired: managed settings の hook の組は揃うが、組の外の欄（timeout・asyncRewake・disableAllHooks など）がパッケージの settings.json と違う"
     else
       ok "hk-wired: managed settings の hook はパッケージの settings.json の $n 本と、欄ごとに揃う"
+    fi
+    # disableAllHooks が無いか false でないと、Claude Code は managed settings の hook も止める。パッケージと揃っていても FAIL にする
+    if ! jq -se '.[0] | (has("disableAllHooks") | not) or .disableAllHooks == false' "$managed" >/dev/null 2>&1; then
+      fail "hk-wired: managed settings の disableAllHooks が false でない（$(jq -sc '.[0].disableAllHooks' "$managed" 2>/dev/null)）。hook が全部止まる"
+    else
+      ok "hk-wired: managed settings は disableAllHooks で hook を止めていない"
     fi
   fi
   bad=0

@@ -4,7 +4,7 @@ Claude Code が managed settings から呼ぶ hook（パッケージの `setting
 
 ## 細かい機能
 
-- `hk-wired` managed settings の hook が、当てたパッケージの `settings.json` の hook と揃い（イベント・matcher・command の組に足りないものも余分なものも無く、`timeout`・`asyncRewake` などの欄と `disableAllHooks` も同じ）、指す command がどれも実行できる。本数と matcher は決め打ちしない。どちらかが Claude Code の hook の形でない（値が1つの object でない・matcher が文字列でない・type が command でない・command が空か改行やタブを含む）と FAIL にする。見る道: 検証の担当だけ。
+- `hk-wired` managed settings の hook が、当てたパッケージの `settings.json` の hook と揃い（イベント・matcher・command の組に足りないものも余分なものも無く、`timeout`・`asyncRewake` などの欄と `disableAllHooks` も同じ）、managed settings が `disableAllHooks` で hook を止めておらず（無いか false）、指す command がどれも実行できる。本数と matcher は決め打ちしない。どちらかが Claude Code の hook の形でない（値が1つの object でない・matcher が文字列でない・type が command でない・command が空か改行やタブを含む）と FAIL にする。見る道: 検証の担当だけ。
 - `hk-stop-block` 報告も問いも無い `doing` の担当の Stop が block と理由を返す。見る道: 検証の担当だけ。
 - `hk-stop-bg` 終われば担当へ知らせる裏の仕事（裏の Bash・裏のサブエージェント・期限の中の Monitor・終われば知らせる hc の子の端末）の終わりを待つだけの担当の Stop は、報告が無くても何も出さずに通す。終わりの知らせが届いた裏の Bash・TaskStop で止めた裏の Bash・status のある知らせが届いた Monitor・自分の端末より前に起動した裏の Bash・`--no-notify` で起動した hc の子の端末・起動から2時間を過ぎた裏の Bash・期限を過ぎた Monitor・live のまま作業を終えた hc の子の端末・自分の端末の作られた時刻が読めないときの裏の Bash は待ちに数えず、block を返す。見る道: 検証の担当だけ。
 - `hk-stop-pass` 報告を書いた担当の Stop は何も出さずに通す。見る道: 検証の担当だけ。
@@ -31,7 +31,7 @@ Claude Code が managed settings から呼ぶ hook（パッケージの `setting
 - managed settings の置き場は既定の `/etc/claude-code/managed-settings.json`（`ANDON_MANAGED_SETTINGS` で変えられる）。
 
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh hooks <検証する commit>` を打つ。
-- **つながりを読む。** `hk-wired` の行に managed settings の hook が、イベント・matcher・command の組で1行ずつ出る（`PreToolUse<TAB>Bash<TAB>/opt/andon/hooks/pre-tool-use` など。matcher の無い組は空の欄）。パッケージの `settings.json` と違えば、足りない組と余分な組が出る。組が揃っても欄が違えば、組の外の欄が違うと FAIL になる。`ok   hk-wired` の2行が見えれば動いた。
+- **つながりを読む。** `hk-wired` の行に managed settings の hook が、イベント・matcher・command の組で1行ずつ出る（`PreToolUse<TAB>Bash<TAB>/opt/andon/hooks/pre-tool-use` など。matcher の無い組は空の欄）。パッケージの `settings.json` と違えば、足りない組と余分な組が出る。組が揃っても欄が違えば、組の外の欄が違うと FAIL になる。`ok   hk-wired` の3行が見えれば動いた。
 - **止める。** 切り離した kanban の `doing` の課題を端末 `tw` のラベル `issue=` に結び、`/opt/andon/hooks/stop` に `{"stop_hook_active":false}` を渡す。出力が `{"decision":"block","reason":"…"}` で、`ok   hk-stop-block` が見えれば動いた。
 - **裏の仕事を待つ間は通す。** 報告を書く前に、裏の仕事の起動の結果（裏の Bash・裏のサブエージェント・期限の中の Monitor）だけを持つトランスクリプトを `transcript_path` に渡して同じ hook を打つ。終われば知らせる hc の子の端末は、偽の hc の `ls` と `get` に出して打つ。どれも出力が空になる。終わりの知らせか TaskStop の結果を足したトランスクリプトと、自分の端末より前の起動・2時間を過ぎた起動・期限を過ぎた Monitor の起動だけのトランスクリプトと、`--no-notify` の子の端末と status が done の子の端末と、自分の端末の作られた時刻が無いときでは、出力が `{"decision":"block",…}` になる。`ok   hk-stop-bg` の13行が見えれば動いた。
 - **通す。** `kanban report` のあとに同じ hook を打つ。出力が空で、`ok   hk-stop-pass` が見えれば動いた。
