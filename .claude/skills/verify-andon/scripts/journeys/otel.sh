@@ -316,8 +316,9 @@ else
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid に、当てたあとに書いた結果の記録（$co）がまだ無い。課題が片付いて dispatcher が書いたあとに打ち直す"
   elif ! [[ "$coat" =~ $zform ]]; then
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co の at ${coat:-（無いか文字列でない）} が読めない（秒までの UTC の Z の形でない。どの dispatcher が書いたか決まらない）。比べていない"
-  elif [[ "$coat" < "$d_at" ]]; then
-    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、dispatcher が切り替わった $d_at より前（前の dispatcher が書いた）。比べていない"
+  elif ! [[ "$coat" > "$d_at" ]]; then
+    # 時刻は秒までなので、切り替わりと同じ秒に書いた記録は、前の dispatcher が書いたか見分けられない。前に数えて読まない
+    echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、dispatcher が切り替わった $d_at より前か同じ秒（前の dispatcher が書いたか見分けられない）。比べていない"
   elif [ -n "$d_until" ] && ! [[ "$coat" < "$d_until" ]]; then
     echo "note ot-breakdown-codex: 課題 $cxslug/$cxid の結果の記録 $co は $coat に書かれ、次の dispatcher に切り替わった $d_until から後（次の dispatcher が書いた）。比べていない"
   else
