@@ -75,6 +75,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 | `andon issue history` | 機械・オーナー | 片付いた課題を新しい順に件数まで出す（ボードの History が読む。読むだけ） |
 | `andon issue session` | 機械 | 自分の端末のラベル session を出す（テンプレートが読む） |
 | `andon issue stop-check` | 機械 | 担当・レビュアーの Stop フック: doing で報告も問いも無ければ止める |
+| `andon issue edit-check` | 機械 | 担当・レビュアーの PreToolUse フック: 裏のサブエージェントの結果が届く前の worktree への書き込みを断る |
 | `andon dispatcher run` | 機械 | kanban を回り、レビュアーの起動・gate・merge: auto のマージと片付けを回す（常駐） |
 | `andon dispatcher drain` | 機械 | Chief of Staff のフック: 待ちの通知を届ける |
 | `andon dispatcher wait` | 機械 | 待ち役のフック: 離席中に合図が来るまで待つ |

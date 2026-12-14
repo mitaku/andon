@@ -212,6 +212,8 @@ var leaves = []leaf{
 		usage: issue.SessionUsage, examples: []string{"issue session"}, run: issue.Session},
 	{name: "issue stop-check", who: []who{machine}, about: "担当・レビュアーの Stop フック: doing で報告も問いも無ければ止める",
 		usage: issue.StopCheckUsage, examples: []string{"issue stop-check S-0012 < hook.json"}, project: true, hook: true, run: issue.StopCheck},
+	{name: "issue edit-check", who: []who{machine}, about: "担当・レビュアーの PreToolUse フック: 裏のサブエージェントの結果が届く前の worktree への書き込みを断る",
+		usage: issue.EditCheckUsage, examples: []string{"issue edit-check S-0012 < hook.json"}, project: true, hook: true, run: issue.EditCheck},
 	{name: "dispatcher run", who: []who{machine}, about: "kanban を回り、レビュアーの起動・gate・merge: auto のマージと片付けを回す（常駐）",
 		usage: dispatcher.Usage, examples: []string{"dispatcher run", "dispatcher run --once"}, writes: true, project: true, ownFlag: true, every: true, run: dispatcher.Main},
 	{name: "dispatcher drain", who: []who{machine}, about: "Chief of Staff のフック: 待ちの通知を届ける",

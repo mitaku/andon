@@ -78,6 +78,10 @@ const (
 	StopCheckUsage = "usage: andon issue stop-check [<id>] < フックの入力の JSON\n" +
 		"担当・レビュアーの Stop フック: doing で報告も問いも無ければ止める（contract.md §9）。\n" +
 		"id を省くと端末のラベル issue= から引く。担当でなければ何も出さない。\n"
+	EditCheckUsage = "usage: andon issue edit-check [<id>] < フックの入力の JSON\n" +
+		"担当・レビュアーの PreToolUse フック（Edit・Write・MultiEdit・NotebookEdit）: 裏で起動したサブエージェントの\n" +
+		"結果が届く前に課題の worktree へ書こうとしたら断る（contract.md §9）。\n" +
+		"id を省くと端末のラベル issue= から引く。担当でなければ何も出さない。\n"
 )
 
 var errUsage = errors.New("使い方の誤り")
@@ -428,4 +432,8 @@ func Session(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 func StopCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return stopCheck(args, stdin, stdout, stderr)
+}
+
+func EditCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return editCheck(args, stdin, stdout, stderr)
 }

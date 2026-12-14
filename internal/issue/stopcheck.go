@@ -3,6 +3,7 @@ package issue
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -218,18 +219,26 @@ func background(transcript string) string {
 }
 
 type hcTerm struct {
-	Parent    string `json:"parent"`
-	Notify    bool   `json:"notify"`
-	State     string `json:"state"`
-	CreatedMS int64  `json:"created_ms"`
+	Labels    map[string]string `json:"labels"`
+	Parent    string            `json:"parent"`
+	Notify    bool              `json:"notify"`
+	State     string            `json:"state"`
+	CreatedMS int64             `json:"created_ms"`
 	Status    *struct {
 		State string `json:"state"`
 	} `json:"status"`
 }
 
+// hcWait は hc get を待つ長さ。フック（edit-check の timeout は 10 秒）が hc の固まりで期限まで待たないよう切る。
+var hcWait = 3 * time.Second
+
 func hcTerminal(addr string) (hcTerm, error) {
 	var t hcTerm
-	out, err := exec.Command("hc", "get", addr, "--json").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
+	defer cancel()
+	c := exec.CommandContext(ctx, "hc", "get", addr, "--json")
+	c.WaitDelay = time.Second // 子（sleep など）が出力の pipe を持ったままでも待ち切らない
+	out, err := c.Output()
 	if err != nil {
 		return t, err
 	}
@@ -249,20 +258,31 @@ const maxBackground = 2 * time.Hour
 type bgLaunch struct {
 	id, kind string
 	monitor  bool
+	agent    bool      // 裏のサブエージェント（edit-check が待つのはこれだけ）
+	started  time.Time // 起動の行の時刻（サブエージェントだけ書く）
 	until    time.Time
 }
 
 // backgroundTask はトランスクリプトから、since より後に裏で起動して終わりの知らせがまだ無い Claude Code の仕事を1つ名指す。
+func backgroundTask(path string, since, now time.Time) string {
+	if p := pendingTasks(path, since, now); len(p) > 0 {
+		return p[0].kind + " " + p[0].id
+	}
+	return ""
+}
+
+// pendingTasks はトランスクリプトから、since より後に裏で起動して終わりの知らせがまだ無い Claude Code の仕事を起動の順に返す。
 // 知らせは、知らせの待ち行列に積んだ行（queue-operation）と、知らせを渡した user の行のどちらにあっても読む。
 // 裏の Bash とサブエージェントは知らせが1つ来れば終わり。Monitor は出来事ごとにも知らせるので、<status> のある知らせが来れば終わり。
 // TaskStop で止めた仕事には知らせが来ないので、TaskStop の結果（task_id）でも終わりと読む。どれも until を過ぎたら終わり。
-func backgroundTask(path string, since, now time.Time) string {
+// 読めなければ無いとみなす。
+func pendingTasks(path string, since, now time.Time) []bgLaunch {
 	if path == "" {
-		return ""
+		return nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close() //nolint:errcheck // 読むだけのファイル
 	var started []bgLaunch
@@ -291,14 +311,15 @@ func backgroundTask(path string, since, now time.Time) string {
 			break
 		}
 	}
+	var pending []bgLaunch
 	for _, l := range started {
 		switch {
 		case ended[l.id], !l.monitor && noticed[l.id], !now.Before(l.until):
 			continue
 		}
-		return l.kind + " " + l.id
+		pending = append(pending, l)
 	}
-	return ""
+	return pending
 }
 
 func launched(b []byte, since time.Time) (bgLaunch, bool) {
@@ -326,7 +347,7 @@ func launched(b []byte, since time.Time) (bgLaunch, bool) {
 	case r.BackgroundTaskID != "":
 		return bgLaunch{id: r.BackgroundTaskID, kind: "裏の command", until: l.Timestamp.Add(maxBackground)}, true
 	case r.IsAsync && r.AgentID != "":
-		return bgLaunch{id: r.AgentID, kind: "サブエージェント", until: l.Timestamp.Add(maxBackground)}, true
+		return bgLaunch{id: r.AgentID, kind: "サブエージェント", agent: true, started: l.Timestamp, until: l.Timestamp.Add(maxBackground)}, true
 	case r.TaskID != "" && r.TimeoutMS > 0 && !r.Persistent:
 		// 期限の無い（persistent）Monitor は終わらないことがあるので数えない
 		return bgLaunch{id: r.TaskID, kind: "Monitor", monitor: true, until: l.Timestamp.Add(time.Duration(r.TimeoutMS) * time.Millisecond)}, true
