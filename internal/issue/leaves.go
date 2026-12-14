@@ -1,6 +1,8 @@
 package issue
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -202,7 +204,14 @@ func Ask(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			if err := c.askQueued(); err != nil {
 				return err
 			}
-			return c.ask(stdin, stdout, rest[0])
+			b, err := readInput(stdin, rest[0])
+			if err != nil {
+				return err
+			}
+			if err := askFromGate(b, os.Getenv("HC_TERMINAL_ID")); err != nil {
+				return err
+			}
+			return c.ask(bytes.NewReader(b), stdout, "-")
 		}))
 	})
 }
@@ -461,4 +470,17 @@ func StopCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 func EditCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return editCheck(args, stdin, stdout, stderr)
+}
+
+// askFromGate は、andon issue ask の口で from: gate の問いを出せるのを dispatcher の端末だけにする。gate の問いは
+// andon issue submit が数えず（ADR-0083 決めたこと 7）、settle が作業中の課題で閉じる（決めたこと 4）ので、担当が名乗れると
+// 自分の問いを越えて review に入れる。gate が出す問い（andon issue merge の askGate）はこの口を通らない。読めない JSON は ask が断る。
+func askFromGate(b []byte, me string) error {
+	var q struct {
+		From string `json:"from"`
+	}
+	if json.Unmarshal(b, &q) != nil || q.From != "gate" || "terminal:"+me == ledger.DispatcherBy {
+		return nil
+	}
+	return fail("from: gate の問いを出せるのは dispatcher の端末だけ（HC_TERMINAL_ID: %q）。担当は from に自分の役を書く", me)
 }

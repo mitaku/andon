@@ -781,3 +781,69 @@ func TestFinishClosesStaleGateQuestionsAfterDispatcherMerge(t *testing.T) {
 		})
 	}
 }
+
+// 問いの出た行が kanban の履歴から読めない（壊れた行・消えた行）とき、gate が新しい review の行で決めたら、問いの出た時刻
+// （questions.yaml の asked）が review に入った行の時刻より前の秒なら前の行の問いとして閉じる（ADR-0083 決めたこと 8）。
+// 閉じないと、同じ head のまま approve に変わったとき問いが残ったまま dispatcher がマージし、片付けが問いで断られる。
+// 同じ秒なら前か後か言えないので残す（今の行で出た問いを閉じない側に倒す）。
+func TestCloseStaleGateQuestionsAskRowUnreadable(t *testing.T) {
+	head := strings.Repeat("b", 40)
+	cases := []struct {
+		name     string
+		head     string // 問い 1 の事実の gate の記録が指す head（空は gate が判定できずに出した問い）
+		reviewAt string // review に入った行の時刻（問い 1 は staleGateNow に出る）
+		breakRow int    // 履歴の行を壊す問いの番号
+		drop     bool   // 壊す代わりに行を消す
+		want1    string // 問い 1 の status
+		want2    string // 問い 2（今の review の行で出た問い）の status
+	}{
+		{"前の秒に出た今の head の問いの行が壊れている", head, "2026-11-01T00:11:00Z", 1, false, "received", "open"},
+		{"前の秒に出た今の head の問いの行が消えている", head, "2026-11-01T00:11:00Z", 1, true, "received", "open"},
+		{"前の秒に出た判定できずに出した問いの行が壊れている", "", "2026-11-01T00:11:00Z", 1, false, "received", "open"},
+		{"同じ秒に出た問いの行が壊れていれば残す", head, staleGateNow, 1, false, "open", "open"},
+		{"今の行で出た問いの行が壊れていても残す", head, "2026-11-01T00:11:00Z", 2, false, "received", "open"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStaleGateFixture(t)
+			f.ask("gate", tc.head) // 1: 前の review の行で出た問い
+			t.Setenv("DECK_NOW", tc.reviewAt)
+			f.review()
+			f.ask("gate", head) // 2: 今の review の行で gate が出した問い
+			f.record(head, tc.reviewAt, false)
+			p := filepath.Join(f.l.Dir, "log.jsonl")
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			hit := 0
+			for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+				var r ledger.Row
+				if json.Unmarshal([]byte(line), &r) == nil && ledger.CanonID(r.ID) == "T-0001" && r.Change["status"] == "open" {
+					if q, ok := r.Change["question"].(float64); ok && int(q) == tc.breakRow {
+						hit++
+						if tc.drop {
+							continue
+						}
+						line = `{"at": "` + line[:20]
+					}
+				}
+				out = append(out, line)
+			}
+			if hit != 1 {
+				t.Fatalf("前提: 問い %d の出た行が履歴に 1 つでない: %d", tc.breakRow, hit)
+			}
+			if err := os.WriteFile(p, []byte(strings.Join(out, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			c := &ctx{l: f.l, id: "T-0001"}
+			var res contract.Merge
+			c.closeStaleGateQuestions(head, &res)
+			got := f.statuses()
+			if got[1][0] != tc.want1 || got[2][0] != tc.want2 {
+				t.Fatalf("status = %v, want 1 %s・2 %s\nlog: %v", got, tc.want1, tc.want2, res.Log)
+			}
+		})
+	}
+}

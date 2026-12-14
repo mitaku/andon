@@ -223,7 +223,7 @@ ruleset を戻す動きは、働く repo から働かない repo への 1 回だ
 - レビューの結果は、Must fix 以上があるかどうかだけです（`result`）。レビュアーの指摘を担当が見送る道、gate が同じ head で 2 度目の Must fix をオーナーに回す道は、gate の答えを選ぶ自由さ（fix・needs_human）にまとめました。
 - 二重に走らない守り（dispatcher の lock・控え）、gate の rate limit、GitHub に聞く間隔（1 分に 1 回）は入れていません。gate の wait は「CI が走っている間は approve しない」で表します。通知の配達は「Chief of Staff に届いた」の 1 ビットです。
 - gate の問い（from: gate）は、受け取られていないかと、どの head について出たかだけを持ちます（`gq`。下の「gate の問い」）。答えの中身と、だれが答えたかは入れていません。gate が判定できずに出す問い（事実にgate の記録の行が無く、head を読めない問い）も入れていません。コードでは、submit は gate の問いを head に依らず数えずに通し、settle は doing の課題の問いを閉じ、merge は課題が今の review の行に入るより前（kanban の履歴の行の順）に出たものを閉じるので、モデルの今の head の問いと同じに動きます。
-- 担当が作業中に戻してから dispatcher が gate の問いを閉じるまでの間（1 分ほど）は写していません（ADR-0083 決めたこと 10）。この間に gate の問いを読むのは `andon issue finish`（やめるとき。問いが残っていれば断る）だけで、dispatcher が閉じたあとに打ち直せば通ります。PR の無い報告の課題に残った gate の問い（dispatcher が settle を打たない）と、dispatcher がマージしたあと片付けそこねた問いも写していません。
+- 担当が作業中に戻してから dispatcher が gate の問いを閉じるまでの間（1 分ほど）は写していません（ADR-0083 決めたこと 10）。この間に gate の問いを読むのは、Stop フック（1 度だけ待ちと読む。ADR-0083 決めたこと 6）と、止まった担当の判定と、`andon issue finish`（やめるとき。問いが残っていれば断る。dispatcher が閉じたあとに打ち直せば通る）です。gate の判定と問いを置く間（同じ巡の中の数秒）に担当が作業中へ戻す競り合いも写していません。コードでは、作業中のままなら settle が閉じ、review へ戻っていれば merge が問いを置いたあと履歴を読み直してすぐ閉じます。PR の無い報告の課題に残った gate の問い（dispatcher が settle を打たない）と、dispatcher がマージしたあと片付けそこねた問いも写していません。
 - gate の問いを閉じる操作（`kanban received`）の失敗は入れていません。コードでは、approve の巡で前の head の問いを閉じるのに失敗しても、記録して先へ進み、同じ巡で自分でマージします。そのあとの片付け（finish）は、dispatcher がマージした head（gate の記録の `merged`）について前の head の問いを閉じ直してから問いを数えるので、閉じ直せれば片付きます。規則 R22 はこの失敗の無い道だけを見ています。
 - resume は 1 つの死に 1 回までですが、モデルは毎回起こし直します。worktree に commit していない変更があると finish・settle が止まる道も省きました。
 - 「いつか必ず片付く」の形の規則（公平さの仮定が要るもの）は置いていません。

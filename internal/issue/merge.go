@@ -128,6 +128,10 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 				_, held := c.heldAfterDecision(rows, row, g.Head, "", now)
 				switch {
 				case held && g.Decision != "fix":
+				case g.Decision == "needs_human" && !c.gateAskedAbout(rows[row:], g):
+					// 今の行で出たその head の gate の問いが無い needs_human は、前の review の行の判定（担当が同じ秒のうちに
+					// 作業中へ戻して review へ戻した）と見分けられない。引き継ぐと次の巡で前の行の問いを閉じ（ADR-0083 決めたこと 8）、
+					// needs_human のまま問いが無くなるので、引き継がずに gate から回し直す
 				case g.Decision != "approve" || c.decidedApprove(rows, row, g):
 					w.Sha, w.Decision = g.Head, g.Decision
 					return &w
@@ -287,10 +291,12 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			// 予約した PR が戻ってきた理由を、問いの行で読めるようにする（ADR-0068 決めたこと 12）
 			facts = append([]string{CarryFixedFact}, facts...)
 		}
-		c.askGate(res, contract.Question{
+		if n := c.askGate(res, contract.Question{
 			Kind: kind, Question: fmt.Sprintf("%s（%s）の PR は gate がオーナーへ回した。マージするか", c.id, short(c.issue.Str("title"))),
 			Facts: facts, Reason: "gate の決定式が needs_human を返した（委譲・レベル・オーナーが見る PR の事情）", From: "gate",
-			Options: []contract.Option{{Label: "オーナーが PR を読んでマージする", Pick: ptr(true)}, {Label: "担当に直させる（理由を Chief of Staff が返す）"}}})
+			Options: []contract.Option{{Label: "オーナーが PR を読んでマージする", Pick: ptr(true)}, {Label: "担当に直させる（理由を Chief of Staff が返す）"}}}); n > 0 {
+			c.closeIfReturned(row, n, record, res)
+		}
 	}
 	w.Sha, w.Decision, w.Approved, w.Retries = gr.Head, gr.Decision, "", 0
 	w.Polled = now.UTC().Format("2006-01-02T15:04:05Z")
@@ -633,7 +639,7 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 			// gate が判定できずに出した問い（どの head の問いか読めない）は、課題が今の review の行に入るより前に出たもの（前の review の
 			// 行で出た問い）だけを閉じる。時刻は秒までしか無いので、kanban の履歴の行の順で見る。今の review の行のあとに出た問い
 			// （同じ行の gate が判定できなかった問い・マージのあとの片付けの失敗の問いなど）と、履歴を読めない問いは残す
-			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N) {
+			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N, q.Asked) {
 				continue
 			}
 			why := fmt.Sprintf("gate が判定できずに出した問い。gate が今の head（%s）で決め直した（記録 %s）", short12(head), record)
@@ -649,7 +655,7 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 			// 出たものを今の問いとして残す。前の review の行で出たもの（担当が作業中に戻し、dispatcher が閉じる前に head を変えずに戻した）は、
 			// gate がこの行で決め直したので閉じる（ADR-0083 決めたこと 3・8）。閉じないと、同じ head のまま approve に変わったとき問いが
 			// 残ったまま dispatcher がマージし、片付けが問いで断られる。履歴を読めない問いは残す
-			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N) {
+			if logErr != nil || !askedBeforeLastReview(rows, c.id, q.N, q.Asked) {
 				continue
 			}
 			why := fmt.Sprintf("担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（%s）で決め直した（記録 %s）", short12(head), record)
@@ -670,8 +676,10 @@ func (c *ctx) closeStaleGateQuestions(head string, res *contract.Merge) {
 }
 
 // askedBeforeLastReview は、課題 id の問い n が出た行（status open）が、kanban の履歴で課題が最後に review に入った行より前か。
-// どちらかの行が無ければ偽（閉じない側に倒す）。
-func askedBeforeLastReview(rows []ledger.Row, id string, n int) bool {
+// review に入った行が無ければ偽（閉じない側に倒す）。問いの出た行が読めない（壊れた行・消えた行）ときは、問いを出した時刻 at
+// （questions.yaml の asked）が review に入った行の時刻より前の秒なら真とする。同じ秒か、どちらかの時刻が読めなければ偽
+// （今の review の行で出た問いを閉じない側に倒す）。
+func askedBeforeLastReview(rows []ledger.Row, id string, n int, at string) bool {
 	asked, review := -1, -1
 	for i, r := range rows {
 		if ledger.CanonID(r.ID) != id {
@@ -683,7 +691,15 @@ func askedBeforeLastReview(rows []ledger.Row, id string, n int) bool {
 			review = i
 		}
 	}
-	return asked >= 0 && review >= 0 && asked < review
+	if review < 0 {
+		return false
+	}
+	if asked >= 0 {
+		return asked < review
+	}
+	q, err1 := time.Parse(time.RFC3339, at)
+	r, err2 := time.Parse(time.RFC3339, rows[review].At)
+	return err1 == nil && err2 == nil && q.Truncate(time.Second).Before(r.Truncate(time.Second))
 }
 
 // mergedGateHead は、dispatcher がマージした head（gate の記録の merged が true のもの）。その記録が課題の gate の記録のうち
@@ -1037,21 +1053,60 @@ func (c *ctx) finishHoldingIssueLock(stderr io.Writer) string {
 	return ""
 }
 
-func (c *ctx) askGate(res *contract.Merge, q contract.Question) {
+func (c *ctx) askGate(res *contract.Merge, q contract.Question) int {
 	b, _ := json.Marshal(q)
 	var out bytes.Buffer
 	if err := c.ask(bytes.NewReader(b), &out, "-"); err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の問いを出せない: %v", c.id, err))
-		return
+		return 0
 	}
 	m := askedRe.FindStringSubmatch(strings.TrimSpace(out.String()))
 	if m == nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の問いの番号が読めない: %q", c.id, out.String()))
-		return
+		return 0
 	}
 	var n int
 	fmt.Sscan(m[1], &n) //nolint:errcheck // askedRe が 1 から始まる数字だけを取る
 	res.Notify = append(res.Notify, contract.Notice{Kind: "asked", Detail: contract.AskedDetail{N: n, Kind: q.Kind, Question: q.Question}})
+	return n
+}
+
+// closeIfReturned は、gate が判定した review の行（rows[row-1]）のあとに課題が review へ入り直してから、その判定の問い n が出て
+// いれば（判定から問いを置くまでの間に、担当が作業中へ戻して review へ戻した。kanban の CLI は andon の課題の鍵を取らない）、
+// 問いをすぐ閉じて通知 asked を取り下げる（ADR-0083 決めたこと 3・8）。閉じないと、問いは新しい行の問いに見え、gate が新しい行で
+// 決め直したとき閉じずに同じ head の問いが 2 つ開くか、approve のとき問いが残ったままマージする。作業中のまま（review へ戻って
+// いない）なら、settle が閉じる（決めたこと 4）。履歴を読めなければ残す。閉じられなければ次に gate が新しい行で決めたとき閉じる
+func (c *ctx) closeIfReturned(row, n int, record string, res *contract.Merge) {
+	rows, err := c.l.ReadLog()
+	if err != nil || row < 1 || row > len(rows) {
+		return
+	}
+	again := false
+	for _, r := range rows[row:] {
+		if ledger.CanonID(r.ID) != c.id {
+			continue
+		}
+		q, isQ := r.Change["question"].(float64)
+		if _, ok := r.Change["question"]; !ok && r.Change["status"] == "review" {
+			again = true
+		} else if isQ && int(q) == n && r.Change["status"] == "open" {
+			break
+		}
+	}
+	if !again {
+		return
+	}
+	name := fmt.Sprintf("%s#%d", c.id, n)
+	why := fmt.Sprintf("担当が作業中に戻してからレビュー待ちに戻した。前の review の行の判定の問いなので、gate が今の行で決め直す（記録 %s）", record)
+	if err := c.closeQuestion(name, "open", why); err != nil {
+		res.Log = append(res.Log, fmt.Sprintf("%s の gate の問い %s を閉じられない（gate が今の行で決めたときに閉じる）: %v", c.id, name, err))
+		return
+	}
+	res.Notify = slices.DeleteFunc(res.Notify, func(x contract.Notice) bool {
+		d, ok := x.Detail.(contract.AskedDetail)
+		return x.Kind == "asked" && ok && d.N == n
+	})
+	res.Log = append(res.Log, fmt.Sprintf("%s は gate の判定のあとに review へ入り直したので、前の行の判定の問い %s を閉じた: %s", c.id, name, why))
 }
 
 // stillAuthorized はマージの直前に課題と履歴と委譲を読み直し、gate のときの認可がまだ効いているか。

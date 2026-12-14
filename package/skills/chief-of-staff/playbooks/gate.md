@@ -16,7 +16,7 @@ Chief of Staff が決めるのは、依頼書の Settings（`brief.md`。`review
 ## `needs_human` のとき（`<id> asked` で `from: gate`）
 
 1. `issues/<id>/library/questions/<n>.json`（`facts` に理由・PR・gate の記録のパス）と、記録 `library/gate/<head>.json` の `reasons[]` を読む。
-   問いがもう閉じていて、答えが「担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す」なら、オーナーにマージを頼まず何もしない（担当が作業中に戻した課題の問いを dispatcher が閉じた。レビュー待ちに戻れば gate が決め直す）。
+   問いがもう閉じていて、答えが「担当が作業中に戻した。」か「担当が作業中に戻してからレビュー待ちに戻した。」で始まるなら、オーナーにマージを頼まず何もしない（担当が作業中に戻した課題の問いを dispatcher が閉じた。gate がレビュー待ちの新しい回で決め直し、オーナーへ回れば新しい問いが来る）。
 2. 理由が委譲（`delegation: merge=… < tier …`）だけなら照合は通っている。gate は委譲の範囲を最後に見るので、検査・CI・レビュー・受け入れ条件は済んでいる（`docs/contract.md` §7 の「決定式の順」）。オーナーにマージを頼む（3）。
    ほかの理由（conflict・base・作者・予約キーを信じられない・Must fix の見送り・同じ head で2度目の Must fix・gate が判定できない）は、オーナーへ（ask-one-by-one skill の1問ずつ）。
    gate が判定できなかった問いの推奨は「Chief of Staff が原因を直してから回し直す」（印が無いと、必須の check でオーナーもマージできない）。原因を直したら担当に `andon issue submit` を打ち直させ、gate を回し直す。

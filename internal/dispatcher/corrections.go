@@ -52,6 +52,7 @@ var machineGateAnswers = []*regexp.Regexp{
 	regexp.MustCompile(`^repo が仕組みの働かない repo に変わった（[^（）]*）。gate が古い base を見て回し直す$`),
 	regexp.MustCompile(`^担当が作業中に戻した。レビュー待ちに戻ったら gate が今の head で決め直す$`),
 	regexp.MustCompile(`^担当が作業中に戻してからレビュー待ちに戻した。gate が今の head（[0-9a-f]+）で決め直した（記録 [^（）]*）$`),
+	regexp.MustCompile(`^担当が作業中に戻してからレビュー待ちに戻した。前の review の行の判定の問いなので、gate が今の行で決め直す（記録 [^（）]*）$`),
 }
 
 func machineGateAnswer(a string) bool {

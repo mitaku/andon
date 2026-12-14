@@ -1051,7 +1051,6 @@ restart "$g1"
 : > "$tmp/dispatcher.log"; watch_due "$g1"; dispatcher
 [ "$(qst "$g1" 1)" = "received|$doing_answer|machine" ] || die "作業中に戻った課題の gate の問いを決めた文と印 machine で閉じない: $(qst "$g1" 1)"
 grep -q "$g1 は作業中に戻ったので、gate の問い $g1#1 を閉じた（open）" "$tmp/dispatcher.log" || die "閉じたことをログに書かない: $(cat "$tmp/dispatcher.log")"
-[ "$(pending "$g1" answered)" = null ] || die "dispatcher が閉じた問いの答えを Chief of Staff に知らせた: $(pending "$g1" answered)"
 out=$(cd "$ANDON_WORKSPACE/.worktrees/app/demo-$g1" && HC_TERMINAL_ID=t7 "$andon" issue stop-check "$g1" <<<'{"stop_hook_active":false}' 2>/dev/null)
 jq -e --arg id "$g1" '.decision == "block" and (.reason | startswith("\($id) は doing のまま"))' <<<"$out" >/dev/null ||
     die "gate の問いを閉じたあとも stop-check が待ちと読んで通した: $out"

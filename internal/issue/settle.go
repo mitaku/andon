@@ -302,6 +302,7 @@ type question struct {
 	ID     string `json:"id"`
 	N      int    `json:"n"`
 	Status string `json:"status"`
+	Asked  string `json:"asked"` // 問いを出した時刻（questions.yaml の asked。秒まで）
 }
 
 func (c *ctx) openQuestions() ([]question, []string, error) {
