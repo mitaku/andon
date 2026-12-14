@@ -21,7 +21,8 @@ import (
 const topTools = 10
 
 // ciCommand は PR の checks を待つ command（Bash の全文 full_command に含まれれば、そのツールの時間を CI 待ちに数える）。
-var ciCommand = regexp.MustCompile(`\bgh\s+(?:pr\s+checks|run\s+watch)\b`)
+// andon issue checks は担当が checks の終わりを待つ口（worker skill §3 の 4）。
+var ciCommand = regexp.MustCompile(`\b(?:gh\s+(?:pr\s+checks|run\s+watch)|andon\s+issue\s+checks)\b`)
 
 // launchRoles は起動の記録の役（schema/launch.schema.json の role）。置き場の andon.role はこのどれかのときだけ使う。
 var launchRoles = map[string]bool{"worker": true, "reviewer": true, "chief-engineer": true, "chief-of-staff": true}
@@ -333,7 +334,7 @@ func codexPrompts(nodes []turnNode) int {
 //     claude_code.tool.execution がそうであるもの。
 //   - blocked_ms: claude_code.tool.blocked_on_user の時間の合計（権限の確かめを待った時間）。
 //   - waits.ci_ms: Bash の全文が PR の checks を待つ command のツールと、hc run --bg で裏に回した checks の端末を
-//     hc wait で待ったツール（hcWaits）の時間を、重なりを1回にして合わせたもの。
+//     hc wait で待ったツールと、その端末を回してから初めて名指すまで（hcWaits）の時間を、重なりを1回にして合わせたもの。
 func count(spans []*span) *Breakdown {
 	b := &Breakdown{Tools: []ToolUse{}}
 	byID := map[string]*span{}
@@ -463,7 +464,8 @@ type hcPos struct{ span, off int }
 
 func (a hcPos) before(b hcPos) bool { return a.span < b.span || (a.span == b.span && a.off < b.off) }
 
-// hcWaits は、hc run --bg で裏に回した checks の端末を hc wait で待った Bash のツールの区間。
+// hcWaits は、hc run --bg で裏に回した checks の端末を hc wait で待った Bash のツールの区間と、その端末を回した Bash の始まりから
+// 初めて名指した Bash の始まりまでの区間（hc wait を打たずに終わりの知らせで待つ形の待ち）。
 // 記録にはツールの出力が無く、hc run が返した宛先（t7 など）は読めない。そこでセッションごとに、hc が宛先を端末を作った順に
 // 進めることを使って結ぶ。hc wait・get・read・rm・kill が名指した宛先を機械ごとに小さい順に並べ、宛先ごとに、前の宛先に結んだ
 // 端末より後に回した端末のうち、その宛先を初めて名指した所より前に回した一番早いものに結ぶ（担当は回した端末を待つか hc rm・
@@ -494,7 +496,7 @@ func hcWaits(spans []*span) []interval {
 			launches []hcLaunch
 			uses     [][]hcUse // Bash ごと
 			first    = map[string]hcPos{}
-			named    = map[string]bool{} // --name の名前 → checks の端末か
+			named    = map[string]hcLaunch{} // --name の名前 → 回した端末
 		)
 		for i, sp := range list {
 			cmd, _ := sp.attrs["full_command"].(string)
@@ -509,7 +511,7 @@ func hcWaits(spans []*span) []interval {
 			for _, l := range hcBgLaunches(cmd, i) {
 				launches = append(launches, l)
 				if l.name != "" {
-					named[l.name] = l.ci
+					named[l.name] = l
 				}
 			}
 		}
@@ -520,9 +522,18 @@ func hcWaits(spans []*span) []interval {
 				cand = append(cand, l)
 			}
 		}
-		ci := hcBind(cand, first)
-		for k, v := range named {
-			ci[k] = v
+		bound := hcBindLaunch(cand, first)
+		for k, l := range named {
+			bound[k] = l
+		}
+		ci := map[string]bool{}
+		for t, l := range bound {
+			ci[t] = l.ci
+			// 裏に回した checks の端末は、回してから初めて名指すまで（終わりの知らせを受けて hc read・rm で読む・片付けるまで）も
+			// CI 待ちに数える。hc wait を打たずに知らせで待つ担当（worker skill §3 の 4）の待ちは、ツールの時間に出ない
+			if p, ok := first[t]; ok && l.ci && l.pos.before(p) && list[l.pos.span].start.Before(list[p.span].start) {
+				out = append(out, interval{list[l.pos.span].start, list[p.span].start})
+			}
 		}
 		for i, sp := range list {
 			for _, x := range uses[i] {
@@ -538,6 +549,15 @@ func hcWaits(spans []*span) []interval {
 
 // hcBind は宛先（first は宛先を初めて名指した所）を回した端末に結び、宛先 → checks の端末か を返す。
 func hcBind(launches []hcLaunch, first map[string]hcPos) map[string]bool {
+	out := map[string]bool{}
+	for t, l := range hcBindLaunch(launches, first) {
+		out[t] = l.ci
+	}
+	return out
+}
+
+// hcBindLaunch は hcBind と同じに結び、宛先 → 結んだ端末 を返す。
+func hcBindLaunch(launches []hcLaunch, first map[string]hcPos) map[string]hcLaunch {
 	type addr struct {
 		target, on, num string
 		pos             hcPos
@@ -548,7 +568,7 @@ func hcBind(launches []hcLaunch, first map[string]hcPos) map[string]bool {
 			byOn[m[1]] = append(byOn[m[1]], addr{t, m[1], m[2], p})
 		}
 	}
-	out := map[string]bool{}
+	out := map[string]hcLaunch{}
 	for on, list := range byOn {
 		sort.Slice(list, func(i, j int) bool { // 36 進の数の小さい順（桁の少ない順、同じ桁なら字の順）
 			if len(list[i].num) != len(list[j].num) {
@@ -560,7 +580,7 @@ func hcBind(launches []hcLaunch, first map[string]hcPos) map[string]bool {
 		for _, a := range list {
 			for k := j; k < len(launches); k++ {
 				if l := launches[k]; l.on == on && l.pos.before(a.pos) {
-					out[a.target] = l.ci
+					out[a.target] = l
 					j = k + 1
 					break
 				}
