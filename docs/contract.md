@@ -209,7 +209,7 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
                 {"id": "A2", "result": "pass", "evidence": "go test ./internal/issue/ -run TestRecord（記録 runs/3.json）", "run": 3}],
  "risk": {"one_way": true, "impact": ["sample-site の本番の表 orders から列 note を消す"]},
  "next": [{"to": "person", "text": "PR #12 を読む（レベル C: package/gate.json）"},
-          {"to": "chief-of-staff", "text": "マージ後に andon issue finish A-0012"},
+          {"to": "chief-of-staff", "text": "ラベル retro を作って付ける"},
           {"to": "issue", "text": "lib/andon/triage が足す課題にも review・must_fix を書く"}],
  "observation": {"hypothesis": "返事の下書きボタンで返信にかかる時間が減る", "result": "hit", "evidence": ["signal:3f9a1c"]},
  "remember": ["機械が判定に使うものは Markdown に埋めない"],

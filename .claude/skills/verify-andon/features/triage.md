@@ -67,7 +67,7 @@
 - `tests/andon-triage.sh`（collect の8種類の項目・apply の判定ごとの当て方・Chief of Staff でない端末の印を断る・`later` の印と `andon waiting list` の行・記録の `total`・`unsorted` と、2 つの欄の無い前の記録を `andon triage collect` と `andon digest collect` が読むこと）
 - `go test ./internal/triage/`（`later` の形の断りは `person_test.go`、1 件目の閉じは `gap_test.go`、`kept` の数え方と、前の回の「2 回続けて keep」の行は出ずに元の項目が次の回に出ることは `kept_test.go`、記録の `total`・`unsorted` と要約の数の行と、2 つの欄の無い前の記録を集めと空きの線の数えが読むことは `counts_test.go`、依頼書の文が名指すパスの事実の行（無い・根からは無い・出どころの後に変わった・merge commit の時刻・出どころ自身の PR と報告より前の commit を数えない・memory の時刻・確かめられないとき）は `brieffacts_test.go`、仕分けても何も変わらない 4 種類の行を集めの出力と空きの線の数えから除き、apply の照合には残すことは `quiet_test.go`、同じタイトルの課題の問いが読めないか `kanban ask` の断る要素を持つときの断りと、手作業の印を書けなかったときの打ち直す command の案内は `owner_guard_test.go`、collect のあとに消えた memory の判定を飛ばすことと、書き換わった memory の判定で止まることと、同じ `from` になる別のファイルを名前で見分けることは `memory_gone_test.go`）
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
-- `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出し、次の回はその行を判定表より先に閉じると書くこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
+- `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出すと書くことと、§3 が前の回のその行を仕分ける箇条を持たないこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）
 - `bash tests/package.sh` の `tests/package/53-triage-runs-log.sh`（skill `triage` の確かめ方の例が、当てたあとの検証待ちの項目は runs の記録の結果の行で確かめると書くことと、その行が名指す drive.sh の行の形。担当が本当に記録を grep して閉じるかは、`tr-runs-log` の道が見る）
 
