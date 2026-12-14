@@ -1270,6 +1270,8 @@ await check('レイアウト andon: 右のパネルの stack に waiting の blo
   assert.ok(!textOf(button).some((x) => /\d/.test(x)), 'ボタンに件数を出した');
 });
 
+// 守る決定: ADR-0081 決めたこと 3・ADR-0081 決めたこと 4・ADR-0081 決めたこと 5・ADR-0081 決めたこと 6・ADR-0081 決めたこと 8・
+// ADR-0081 決めたこと 9（mod の写す口）。
 // The sweep (ADR-0081 decisions 3 to 9, acceptance 1 to 8): the waiting mod opened as an overlay, against a fake
 // cell. `lists` answers `andon waiting list --json --project <slug>` per project (a reply, or a function of the
 // read's count for that project), `answer` and `handoff` answer the other two commands.
