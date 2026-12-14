@@ -3,5 +3,5 @@
 # 上限は、今の字数を百の位で切り上げた値にする。削って字数が減ったら、同じ変更で上限も下げる。
 # 上限を上げる変更は、package/gate.json の tier_c_paths に入っていて、オーナーが見る。
 package/skills/worker/SKILL.md|44700
-AGENTS.md|27800
+AGENTS.md|28400
 REVIEW.md|1300

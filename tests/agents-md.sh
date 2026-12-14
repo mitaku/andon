@@ -8,7 +8,9 @@
 #     （/ を含むか、.sh・.yml などで終わる語。<…>・*・...・$ を含む語と - で始まる語は除く）は、repo に在ること。
 #   - 製品の PR に検証の地図を触らせる決まりの語（Verify-features・見るファイル・照らす条件・検証の道）が、どの行にも無い（ADR-0080 決めたこと 10）。
 # AGENTS.md から作法を移した先の文書（ADR-0078 決めたこと 16。下の moved）も、「| 決まり | 守らせるもの |」の表を同じ形で見る。
-#   移した先は表の外に文を書いてよく、見出しの違う表とコードの囲み（```）の中は見ない。「決まり｜守らせるもの」の表が 1 つも無いと落ちる。
+#   移した先は表の外に文を書いてよく、見出しの違う表とコードの囲み（``` と ~~~）の中は見ない。「決まり｜守らせるもの」の表が 1 つも無いと落ちる。
+#   字下げした表の行も表の行に数え、見出しの違う表にも区切りの行を求める（表の途中に行を挟んで後ろを素通りさせない）。
+#   地図の決まりの語は、移した先では表の行で見る。AGENTS.md の表の行が、移した先を `…` で 1 つずつ名指す（入口の行）。
 # 引数なしは repo を見たあと、壊した写し（表の外に箇条書きを足す・守らせるものを空にする・在りえない検査を名指す・
 # 「無し。」の理由を消す・消した mod の行を戻す・地図の決まりの語を行に足す・移した先の表に在りえない検査を名指す行を足す・
 # 移した先の表を消す）でそれぞれ落ちることを確かめる。--root はその写しを見るときに使う。
@@ -81,11 +83,22 @@ def check_file(name, strict):
     state = "out"  # out（表の外）・sep（見出しの次は区切り）・body（表の中）・other（見出しの違う表。移した先だけ）
     fence = False
     for i, ln in enumerate(lines[1:], start=2):
-        if not strict and ln.lstrip().startswith("```"):
-            fence, state = not fence, "out"
-            continue
+        if not strict:
+            # 移した先は字下げした表の行も表の行に数える（描くと同じ表に見える）
+            ln = ln.lstrip()
+            if ln.startswith(("```", "~~~")):
+                fence, state = not fence, "out"
+                continue
         if fence:
             continue
+        if state == "othersep":
+            # 見出しの違う表は見ないが、表の形（見出しの次が区切り）は求める。表の途中に別の行を挟んで、
+            # 後ろの行を「見出しの違う表」に見せて素通りさせる形を落とす
+            if not re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", ln.strip()):
+                fail(i, f"表の見出しの次が区切りの行でない（表の途中に | で始まらない行を挟んでいないか）: {ln}")
+            state = "other" if ln.startswith("|") else "out"
+            if state == "other":
+                continue
         if not ln.startswith("|"):
             state = "out"
             if not strict or ln.strip() == "" or ln.startswith("## "):
@@ -98,7 +111,7 @@ def check_file(name, strict):
         if state == "out":
             if c != HEADER:
                 if not strict:
-                    state = "other"
+                    state = "othersep"
                     continue
                 fail(i, f"表の見出しが「| 決まり | 守らせるもの |」でない: {ln}")
             state = "sep"
@@ -113,6 +126,14 @@ def check_file(name, strict):
             continue
         rule, guard = c
         rows += 1
+        if not strict:
+            # 製品の PR に検証の地図を触らせる決まりは、移した先の表にも戻さない（AGENTS.md は上で全部の行を見る）
+            flat = re.sub(r"\s", "", ln)
+            if "verify-andon/" in flat and "同じPR" in flat:
+                fail(i, "検証の地図（.claude/skills/verify-andon/）を名指したまま、同じ PR で直させる行がある（ADR-0080 決めたこと 10 で外した）")
+            m = MAPWORDS.search(flat)
+            if m:
+                fail(i, f"製品の PR に検証の地図を触らせる決まりの語「{m.group(0)}」がある（ADR-0080 決めたこと 10 で外した）")
         if not rule:
             fail(i, "決まりが空")
         if not guard:
@@ -129,12 +150,24 @@ def check_file(name, strict):
             p = w.rstrip("/")
             if p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)):
                 fail(i, f"守らせるものが名指したファイルが repo に無い: {w}（repo の外の置き場は「決まり」の列に書く）")
+    if state == "othersep":
+        fail(len(lines), "ファイルの終わりの | の行が、区切りの行を持たない表になっている（表の途中に | で始まらない行を挟んでいないか）")
     if rows == 0:
         fail(1, "「| 決まり | 守らせるもの |」の表の行が 1 つも無い")
     return rows, nones
 
 rows, nones = check_file("AGENTS.md", True)
 moved = [(m, check_file(m, False)[0]) for m in MOVED]
+# 担当が移した先に辿り着けるよう、AGENTS.md の表の行が移した先を `…` で名指す（入口の行）
+path = "AGENTS.md"
+try:
+    with open(os.path.join(root, path), encoding="utf-8") as fh:
+        top = [l for l in fh.read().split("\n") if l.startswith("|")]
+except OSError:
+    top = []
+for m in MOVED:
+    if not any(f"`{m}`" in l for l in top):
+        fail(1, f"{m} を名指す入口の行が無い（「先に `{m}` の表を読む」の行を表に置く）")
 for m in fails:
     print(f"FAIL {m}")
 if not fails:
@@ -147,7 +180,7 @@ PY
 case "${1:-}" in
   --root) check "$2"; exit ;;
   '') ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 
 fail=0
@@ -228,6 +261,42 @@ for m in "${moved[@]}"; do
 done
 setup; sed -i '/^| 決まり | 守らせるもの |$/d' "$tmp/r/model/README.md"
 expect fail '移した先の表を消した写しで落ちる' 'model/README.md:1: 「| 決まり | 守らせるもの |」の表の行が 1 つも無い'
+# 表の途中に | で始まらない行を挟んで、その後ろに誤りの行を置いた写し（挟んだ後ろの行が見られずに通る形）
+# after_row <file> <n> <行…>: 「決まり｜守らせるもの」の見出しから n 行後ろに行を差し込む（空の行も差し込める）
+after_row() {
+  python3 -c '
+import sys
+f, n, add = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+ls = open(f, encoding="utf-8").read().split("\n")
+i = ls.index("| 決まり | 守らせるもの |") + n
+open(f, "w", encoding="utf-8").write("\n".join(ls[:i + 1] + add + ls[i + 1:]))' "$@"
+}
+for gap in '' '<!-- x -->' '```' '~~~'; do
+  setup
+  if [ "${#gap}" = 3 ]; then after_row "$tmp/r/tests/README.md" 2 "$gap" "$gap" "$bad"; else after_row "$tmp/r/tests/README.md" 2 "$gap" "$bad"; fi
+  grep -qxF -- "$bad" "$tmp/r/tests/README.md" && grep -qxF -- "$gap" "$tmp/r/tests/README.md" \
+    || { echo "FAIL 自己確認の前提: 挟んだ写しが作れない（${gap:-空行}）"; exit 1; }
+  expect fail "移した先の表の途中に「${gap:-空行}」を挟んだ後ろの誤りの行でも落ちる" 'tests/README.md:'
+done
+# 同じ道の変種: 別の文書（表の後ろに見出しが続く）の表の途中に空行を挟む・タブで字下げした誤りの行
+setup; after_row "$tmp/r/.claude/skills/verify-andon/SKILL.md" 2 '' "$bad"
+expect fail '検証の skill の表の途中に空行を挟んだ後ろの誤りの行でも落ちる' '.claude/skills/verify-andon/SKILL.md:'
+setup; after_row "$tmp/r/model/README.md" 2 "	$bad"
+grep -qxF -- "	$bad" "$tmp/r/model/README.md" || { echo "FAIL 自己確認の前提: タブで字下げした行を足せない"; exit 1; }
+expect fail 'model/README.md の表にタブで字下げした誤りの行を足した写しでも落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh'
+# 表の末尾（ファイルの終わり）に、空行を挟んで誤りの行を 1 行だけ足した写し
+setup; printf '\n%s\n' "$bad" >>"$tmp/r/tests/README.md"
+expect fail '移した先のファイルの終わりに空行を挟んで誤りの行を足した写しでも落ちる' 'tests/README.md:'
+setup; after_row "$tmp/r/schema/README.md" 1 "  $bad"
+grep -qxF -- "  $bad" "$tmp/r/schema/README.md" || { echo "FAIL 自己確認の前提: 字下げした行を足せない"; exit 1; }
+expect fail '移した先の表に字下げした誤りの行を足した写しでも落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh'
+# 入口の行を消した写し（移した先に辿り着けない）
+setup; sed -i '/先に `schema\/README.md` の表を読む/d' "$tmp/r/AGENTS.md"
+cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 入口の行を消せない"; exit 1; }
+expect fail 'AGENTS.md から入口の行を消した写しで落ちる' 'schema/README.md を名指す入口の行が無い'
+# 移した先の表にも、製品の PR に検証の地図を触らせる決まりを戻せない
+setup; after_row "$tmp/r/tests/README.md" 1 '| 検査を変える PR は、同じ PR で `.claude/skills/verify-andon/` の見るファイルも直す。 | 無し。見るものが無い。 |'
+expect fail '移した先の表に地図の決まりを戻した写しで落ちる' 'tests/README.md:'
 # 移した先は表の外に文を書いてよい（strict は AGENTS.md だけ）
 setup; printf '%s\n' '- 移した先の表の外に書いた箇条。' >>"$tmp/r/model/README.md"
 expect ok '移した先の表の外に箇条を足した写しは通る'
