@@ -354,6 +354,13 @@ func (c *ctx) requireSettingsFromChiefOfStaff(p *startPlan) error {
 			args = append(args, k+"="+v)
 		}
 	}
+	// 成果の形は要るキーでないので、既定（点検の課題の report）があるときだけ、無いか照合の外れた同じ値を書く。
+	// 既定と違う値（Chief of Staff が選んだ pr など）は変えない
+	if def := defaults["deliverable"]; def != "" {
+		if v := c.issue.Str("deliverable"); v == "" || (v == def && !c.l.Trusted(rows, c.issue, "deliverable")) {
+			p.Fill = append(p.Fill, "deliverable="+def)
+		}
+	}
 	if len(args) == 0 {
 		if len(p.Fill) > 0 {
 			p.check("settings", "ok", "揃っている（%s）。%s が足した課題なので、無いキー（と照合の外れた既定のキー）を既定で書く: %s", strings.Join(need, "・"), source, strings.Join(p.Fill, " "))
@@ -413,7 +420,11 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 	for k, v := range c.issue {
 		filled[k] = v
 	}
-	for _, kv := range ledger.DefaultSettings(profile, review, merge, reviewers) {
+	kvs := ledger.DefaultSettings(profile, review, merge, reviewers)
+	if !triage && checkIssue(c.issue) {
+		kvs = append(kvs, "deliverable=report")
+	}
+	for _, kv := range kvs {
 		k, v, _ := strings.Cut(kv, "=")
 		defaults[k] = v
 		if c.issue.Str(k) == "" {
@@ -421,6 +432,16 @@ func (c *ctx) defaultsForMachineAddedIssue(rows []ledger.Row, profile, cos strin
 		}
 	}
 	return source, defaults, filled
+}
+
+// checkPrefix は、点検のルーチン（ADR-0047 決めたこと 18 の check-isolation・check-verify）が足す課題のタイトルの頭。
+const checkPrefix = "点検: "
+
+// checkIssue は、ルーチンが足した課題 t が点検の課題か: repo があり、タイトルが「点検: 」で始まる。点検の課題は PR を出さずに
+// 報告で返すので、andon issue start が Chief of Staff の端末で起動するとき deliverable=report を書く（ルーチンは予約キーを書けない。
+// ADR-0066 決めたこと 4・事実 11）。
+func checkIssue(t ledger.Issue) bool {
+	return t.Str("repo") != "" && strings.HasPrefix(t.Str("title"), checkPrefix)
 }
 
 func (c *ctx) copySettings(p *startPlan) {
