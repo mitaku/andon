@@ -15,7 +15,7 @@
 | 5 | 出すのは `andon issue publish` だけで、dispatcher が lock を離したあとに別のプロセスで打つ | `internal/dispatcher/publish.go` | 検査 | 生きている |
 | 6 | 「検証」は受け入れ条件と検査の記録から機械が作り、検査の出力は載せない | `internal/prartifact/render.go` | 検査 | 生きている |
 | 7 | 「レビュー」は `findings.json` から機械が作り、指摘の文を書く任意の欄を足す | `internal/prartifact/render.go` | 検査 | 生きている |
-| 8 | 「変更の案内」は、大きい変更と動きを変える変更で担当が書く。gate は求めない | この ADR | 文 | まだ実装していない |
+| 8 | 「変更の案内」は、大きい変更と動きを変える変更で担当が書く。gate は求めない | `package/skills/worker/pr-artifacts.md` | 検査 | 生きている |
 | 9 | 「画面の前後」は、画像の組から command が 1 枚の HTML に組む | `internal/prartifact/screens.go` | 検査 | 生きている |
 | 10 | 外へ出す前に機械がセルの中の語を探す。案内は書いた時に断り、ほかの文は省いた印を残す | `internal/prartifact/scrub.go` | 検査 | 生きている |
 | 11 | commit への結び付けは、その head について言えるものだけにする | `internal/prartifact/attach.go` | 検査 | 生きている |
