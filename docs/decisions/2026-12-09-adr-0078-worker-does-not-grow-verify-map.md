@@ -3,6 +3,7 @@
 - 日付: 2026-12-09
 - 出典: ADR-0078（[adr/0078-worker-does-not-grow-verify-map.md](../adr/0078-worker-does-not-grow-verify-map.md)。Chief Engineer のテーマ。元は ADR-0075 決めたこと 5 の 5 と、オーナーの 2026-12-09 の入口と出口の答え）。ADR-0072（[adr/0072-rebuttal-doubts-not-filtered-by-severity.md](../adr/0072-rebuttal-doubts-not-filtered-by-severity.md)）決めたこと 4 の 1 か所を覆す
 - 覆す: [2026-11-26-rebuttal-verify-path-doubt-kept.md](2026-11-26-rebuttal-verify-path-doubt-kept.md)（反論役の検証の道の疑いを捨てず、当たれば同じ PR で地図に足す決まりの全部）。ADR-0072 決めたこと 4 のうち、2026-11-26 の決定がそのまま全部の疑いに当たると書く所。[2026-11-22-worker-pre-review-rebuttal.md](2026-11-22-worker-pre-review-rebuttal.md) は変えない。
+- 覆された: [2026-12-15-adr-0084-read-every-time-size-as-metric.md](2026-12-15-adr-0084-read-every-time-size-as-metric.md)（一部。決めたこと 15 の、3 つの文に字数の上限の検査を置き、上限を上げる変更はオーナーが見ること）
 
 検証の地図に道を足すのは、当てたあとの検証の担当で、製品の PR ではない。2026-11-20 の決定（ADR-0035 決めたこと 5）に戻す。製品の PR に残すのは、機械が確かめる 2 つである。足したファイルを地図の見るファイルに載せることと、変えた見るファイルごとに、既にある細かい機能を commit の本文で名指すか、道が無いことを `Verify-gap:` の行で書くことである。製品の変更で既にある道の場面が落ちたら、製品の PR が落ちた所だけを合わせ直す。
 
