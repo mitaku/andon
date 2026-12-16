@@ -44,21 +44,27 @@ func TestBuildAttachedRechecksAllowed(t *testing.T) {
 		wt   string
 		head string
 	}{
-		{"案内: repo に無い番号を allowed に書いた", &Attached{Guide: guide("S-0099 の続き\n"), Allowed: []string{"S-0099"}}, wt, head},
-		{"見出し: repo に無い番号を allowed に書いた", &Attached{Screens: screen("S-0098 の画面"), Allowed: []string{"S-0098"}}, wt, head},
-		{"案内: 担当の branch にだけある番号", &Attached{Guide: guide("S-0097 の続き\n"), Allowed: []string{"S-0097"}}, wt, branchHead},
-		{"案内: worktree が無く確かめられない", &Attached{Guide: guide("S-0012 の続き\n"), Allowed: []string{"S-0012"}}, filepath.Join(t.TempDir(), "gone"), head},
+		{"guide_unknown", &Attached{Guide: guide("S-0099 の続き\n"), Allowed: []string{"S-0099"}}, wt, head},
+		{"title_unknown", &Attached{Screens: screen("S-0098 の画面"), Allowed: []string{"S-0098"}}, wt, head},
+		{"branch_only", &Attached{Guide: guide("S-0097 の続き\n"), Allowed: []string{"S-0097"}}, wt, branchHead},
+		{"no_worktree", &Attached{Guide: guide("S-0012 の続き\n"), Allowed: []string{"S-0012"}}, filepath.Join(t.TempDir(), "gone"), head},
 	} {
-		bodies := BuildAttached(lib, c.a, c.head, sc(c.wt))
-		if len(bodies) != 1 || bodies[0].Error == "" {
-			t.Errorf("%s: 番号の残る Artifact を出す: %+v", c.name, errs(bodies))
-		}
+		// guide_unknown・title_unknown は repo に無い番号を allowed に書いた控え、branch_only は担当の branch にだけある番号、
+		// no_worktree は worktree が無く確かめられない
+		t.Run(c.name, func(t *testing.T) {
+			bodies := BuildAttached(lib, c.a, c.head, sc(c.wt))
+			if len(bodies) != 1 || bodies[0].Error == "" {
+				t.Errorf("番号の残る Artifact を出す: %+v", errs(bodies))
+			}
+		})
 	}
 	// 通る場合: 既定の branch にもう出ている架空の番号
-	ok := BuildAttached(lib, &Attached{Guide: guide("例の番号 S-0012 を読む\n"), Allowed: []string{"S-0012"}}, head, sc(wt))
-	if len(ok) != 1 || ok[0].Error != "" {
-		t.Errorf("repo にもう出ている番号の案内を出さない: %+v", errs(ok))
-	}
+	t.Run("known", func(t *testing.T) {
+		ok := BuildAttached(lib, &Attached{Guide: guide("例の番号 S-0012 を読む\n"), Allowed: []string{"S-0012"}}, head, sc(wt))
+		if len(ok) != 1 || ok[0].Error != "" {
+			t.Errorf("repo にもう出ている番号の案内を出さない: %+v", errs(ok))
+		}
+	})
 }
 
 func revParse(t *testing.T, wt string) string {
