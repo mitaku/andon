@@ -168,8 +168,11 @@ type Dispatcher struct {
 	idleLogged    map[string]string
 	OtelPrune     func(project string, now time.Time, limits func() otel.Limits) (ran bool, removed int, err error)
 	pruneLogged   map[string]string
-	cpuLogged     string            // セルの CPU の使い方を記録できなかった理由の最後の1行（cpu.go）
-	closeLogged   map[string]string // kanban|レビュアーの課題ごとに、返したレビュアーを片付けられなかった理由の最後の1行（reviewerdone.go）
+	cpuLogged     string               // セルの CPU の使い方を記録できなかった理由の最後の1行（cpu.go）
+	closeLogged   map[string]string    // kanban|レビュアーの課題ごとに、返したレビュアーを片付けられなかった理由の最後の1行（reviewerdone.go）
+	marks         map[string]string    // kanban|merge|課題ごとに、andon issue merge を打った巡の log.jsonl の印（quiet.go。プロセスの中だけ）
+	looked        map[string]time.Time // kanban|look|レビュアーの課題|端末ごとに、返したレビュアーの端末を最後に見た時刻（quiet.go）
+	recs          map[string]quietRec  // settle・merge の記録のパスごとに、最後に解いた中身とファイルの印（quiet.go。プロセスの中だけ）
 }
 
 func cosDown(cos string) (reason, unsure string) {
@@ -297,7 +300,9 @@ type project struct {
 	rows       []ledger.Row
 	rowsErr    error // log.jsonl を読み切れなかった・読めない行を飛ばした（無いのは除く）。照合を要る印（deliverable の report）を確かめられない
 	tasks      []ledger.Issue
-	revs       []string // プロジェクトのレビュアーの並び（reviewers が巡ごとに 1 回読む）
+	revs       []string        // プロジェクトのレビュアーの並び（reviewers が巡ごとに 1 回読む）
+	lsDone     bool            // この巡で hc ls を打ったか（closeReturned が要るときに 1 回だけ打つ）
+	working    map[string]bool // hc ls が working と答えた端末（読めなかった巡は nil）
 }
 
 func (p *project) logf(format string, a ...any) {
@@ -352,7 +357,7 @@ func (p *project) pass() (bool, error) {
 			if isEngineer(t) && t.Str("repo") != "" && (status == "review" || status == "doing") {
 				// Chief Engineer の文書の PR はオーナーがマージする。gate は回さず、オーナーのマージだけ見て片付ける（dispatcher.md §2.7）。
 				// doing の間は片付けず、PR の印だけを揃える（review で付けた緑を赤に。ADR-0056 決めたこと 6）
-				if rep, err := contract.ReadReport(filepath.Join(p.l.Library(t.Str("id")), "report.json")); err == nil {
+				if rep, err := contract.ReadReport(filepath.Join(p.l.Library(t.Str("id")), "report.json")); err == nil && !p.settleQuiet(t, rep, time.Now()) {
 					p.humanMerge(t, rep)
 				}
 			}
@@ -367,12 +372,21 @@ func (p *project) pass() (bool, error) {
 			if rep.ReviewRequest != nil {
 				p.reviewRequest(t, rep)
 			}
-			p.humanMerge(t, rep) // doing のうちにオーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
+			if !p.settleQuiet(t, rep, time.Now()) {
+				p.humanMerge(t, rep) // doing のうちにオーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
+			}
 		case "review":
-			p.merge(t)           // gate とマージと片付け（andon issue merge。dispatcher.md §5 の P6a）
-			p.humanMerge(t, rep) // オーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
+			// 打っても答えが変わらない間は打たない（quiet.go。dispatcher.md §2.1.1 の 5）
+			// 時刻は判定のたびに取る（前の課題の gate が長くかかった巡でも、1 分の窓を短く読まない）
+			if !p.mergeQuiet(t.Str("id"), time.Now()) && p.merge(t) {
+				p.mergeDone(t.Str("id")) // gate とマージと片付け（andon issue merge。dispatcher.md §5 の P6a）
+			}
+			if !p.settleQuiet(t, rep, time.Now()) {
+				p.humanMerge(t, rep) // オーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
+			}
 		}
 	}
+	p.forgetQuiet()
 	p.impacts()                 // マージのあとの影響（dispatcher.md §2.5）
 	p.corrections()             // オーナーの手直し（dispatcher.md §2.6・contract.md §14）
 	p.outcomes()                // 結果の記録（dispatcher.md §2.12・contract.md §19）

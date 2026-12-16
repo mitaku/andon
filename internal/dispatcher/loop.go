@@ -704,11 +704,11 @@ func home() string {
 // gate を回す・マージして片付ける・fix を担当へ送る・問いを出す・自分の記録を持つのは merge で、dispatcher は打って積むだけ
 // （ADR-0017 決めたこと 5・6）。残すのは kanban ごとの gh の上限の待ち（GHReset・GHWait。外の信号の collect も読む）。
 // 失敗はログに1行で、次の見回りで打ち直す（merge は review に入った行ごとに1回だけ gate を決める）。
-func (p *project) merge(t ledger.Issue) {
+func (p *project) merge(t ledger.Issue) bool {
 	id := t.Str("id")
 	if until, err := time.Parse(time.RFC3339, p.st.GHReset); err == nil && time.Now().Before(until) {
 		p.logf("%s の gate は gh の上限が戻る %s まで回さない", id, p.st.GHReset)
-		return
+		return false
 	}
 	p.st.GHReset = ""
 	out, _, err := p.andon("issue", "merge", id)
@@ -718,7 +718,7 @@ func (p *project) merge(t ledger.Issue) {
 	}
 	if err != nil {
 		p.logf("%s の gate とマージを回せない（次の見回りで打ち直す）: %v", id, err)
-		return
+		return false
 	}
 	for _, line := range res.Log {
 		p.logf("%s", line)
@@ -728,7 +728,7 @@ func (p *project) merge(t ledger.Issue) {
 		p.st.GHWait = min(max(1, 2*p.st.GHWait), 60)
 		p.st.GHReset = ghReset(time.Now().UTC(), p.st.GHWait).Format(time.RFC3339)
 		p.logf("%s の gate は gh の上限（rate limit）で落ちた。%s まで回し直さない", id, p.st.GHReset)
-		return
+		return false
 	case "skip":
 	default:
 		p.st.GHWait = 0
@@ -742,6 +742,7 @@ func (p *project) merge(t ledger.Issue) {
 			p.markAsked(id, d.N)
 		}
 	}
+	return true
 }
 
 // ghReset は gh の上限が戻る時刻: wait 分後と、gh api rate_limit（上限は数えない）で残りが 0 の resource の reset のうち、一番遅いもの。
