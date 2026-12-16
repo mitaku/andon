@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"andon/internal/contract"
 	"andon/internal/ledger"
+	"andon/internal/spawn"
 )
 
 const (
@@ -32,11 +34,13 @@ const (
 		"レビューが要るかは gate と同じ条件で決める: review: on か、PR の差分がレベル B・C（review: off でも）。\n" +
 		"1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無ければ断る（worker skill §4）。\n" +
 		"前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件（記録 R）」の行を求める。\n" +
-		"当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（andon issue record --expect fail。そのレビュアーの課題ができたあとに撮ったもの）を「記録 R」で指し、同じ command を今の HEAD の変更の無い木で通した記録も撮っておく。\n"
+		"当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（andon issue record --expect fail。そのレビュアーの課題ができたあとに撮ったもの）を「記録 R」で指し、同じ command を今の HEAD の変更の無い木で通した記録も撮っておく。\n" +
+		ruleRecordUsage
 	ReadyUsage = "usage: andon issue submit <id>\n" +
 		"HEAD・report.json・PR の head・レビューが揃えば kanban を review にする。\n" +
 		"deliverable: candidates なら PR の代わりに candidates.json を確かめる。\n" +
-		"レビューが要るかは gate と同じ条件で決める: review: on か、PR の差分がレベル B・C（review: off でも）。\n"
+		"レビューが要るかは gate と同じ条件で決める: review: on か、PR の差分がレベル B・C（review: off でも）。\n" +
+		ruleRecordUsage
 	RestackUsage = "usage: andon issue restack <id>\n" +
 		"積んだ課題の前の課題が done になったら、自分の commit だけを既定の branch の先へ載せ替える（担当が doing の課題に打つ）。\n" +
 		"移す先を restack_onto に控え、git rebase --onto <移す先> <stacked_base>、PR の向き先の付け替え、push、draft を外す、\n" +
@@ -93,7 +97,79 @@ const (
 		"id を省くと端末のラベル issue= から引く。担当でなければ何も出さない。\n"
 )
 
+// ruleRecordUsage は review-request と submit の usage に足す、決定の記録の確かめの行（checkRuleRecord）。
+const ruleRecordUsage = "決定の記録の置き場（" + ledger.DecisionsDir + "/）を持つ repo で、分かれ目からの差分が「決まり｜守らせるもの」の表に行を足すか変え、\n" +
+	"置き場に記録のファイルを足していなければ断る。書き換えただけで決定でない行（誤字・言い換え）は、報告の ## Report の「決定の記録: 無し。<理由>」の行で通す。\n"
+
 var errUsage = errors.New("使い方の誤り")
+
+// noDecisionRe は、報告の「## Report」の節で、表の行を書き換えたが決定でない（誤字・言い換えだけ）と言う行（「決定の記録: 無し。<理由>」）。
+// 字下げ・箇条の印・太字の印・全角のコロンの揺れは rebuttalRe と同じに受ける。「無し」のあとに区切りと理由の字が無い行（「決定の記録: 無し」だけ）と、
+// 雛形の「<理由>」のままの行は読まない（checkRuleRecord）。
+var noDecisionRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?決定の記録[ \t]*(?:\*\*)?[:：](?:\*\*)?[ \t]*無し(?:\*\*)?[ \t]*[。．.、,（(:：][ \t]*[^ \t)）]`)
+
+// peekMarkdown は review-request の stdin を先に読み、続きの reviewRequest に渡す読み口と、確かめに使う報告の Markdown を返す。
+// stdin が端末か空なら、前の報告（report.md の本文。レビュー依頼の行を除く）を確かめに使い、読み口は元のまま返す。
+func (c *ctx) peekMarkdown(stdin io.Reader) (io.Reader, string, error) {
+	if f, ok := stdin.(*os.File); ok && spawn.IsTerminal(f) {
+		md := c.prevMarkdown()
+		return stdin, md, nil
+	}
+	b, err := io.ReadAll(stdin)
+	if err != nil {
+		return nil, "", err
+	}
+	if strings.TrimSpace(string(b)) != "" {
+		return bytes.NewReader(b), string(b), nil
+	}
+	md := c.prevMarkdown()
+	return bytes.NewReader(b), md, nil
+}
+
+// prevMarkdown は前の報告（report.md の本文。レビュー依頼の行を除く）。無い・空・読めない・「## Report」の見出しが無ければ空
+// （確かめは「決定の記録: 無し」の行が無いと読み、厳しい向きに倒れる）。
+func (c *ctx) prevMarkdown() string {
+	md, err := c.reviewMarkdown(strings.NewReader(""))
+	if err != nil {
+		return ""
+	}
+	return md
+}
+
+// checkRuleRecord は、決定の記録の置き場を持つ repo で、分かれ目から HEAD までの差分が「決まり｜守らせるもの」の表
+// （AGENTS.md と場面の文書）に行を足すか変えたのに、置き場に記録のファイルを足していなければ断る。作法の行を足す PR が記録を足さずに出され、
+// レビューで返るか、記録の無いままマージされたため。review: off の課題にも、gate がレビューを求めない差分にも掛ける。
+// 書き換えただけの行（表の行の数が増えていない）は、報告 md の「## Report」に noDecisionRe の行があれば通す。足した行は通さない。
+// repo の無い課題・調べる課題・worktree の無い課題は見ない。git が読めなければ断る（読めない差分を記録が要らないと取り違えない）。
+func (c *ctx) checkRuleRecord(md string) error {
+	dir := c.issue.Path("worktree")
+	if !c.hasRepo() || dir == "" || ledger.SettingsOf(c.issue).Deliverable == "candidates" {
+		return nil
+	}
+	head, err := c.head()
+	if err != nil {
+		return err
+	}
+	_, stacked, _ := ledger.Stacked(c.l.Log(), c.issue, c.l.ChiefOfStaff())
+	rc, has, err := ledger.RuleRecord(dir, stacked, head)
+	if err != nil {
+		return fail("決定の記録を足したかを確かめられない: %v", err)
+	}
+	if !has || rc.Recorded || rc.Added+rc.Changed == 0 {
+		return nil
+	}
+	files := strings.Join(rc.Files, "・")
+	if rc.Added > 0 {
+		return fail("差分が「決まり｜守らせるもの」の表に行を %d 行足した（%s）のに、決定の記録の置き場（%s/）に記録のファイルを足していない。記録を 1 ファイル足して commit してから打ち直す（書き方は repo の文書）", rc.Added, files, ledger.DecisionsDir)
+	}
+	if slices.ContainsFunc(reportLines(md), func(ln string) bool { return noDecisionRe.MatchString(ln) && !strings.Contains(ln, "<理由>") }) {
+		return nil
+	}
+	if strings.TrimSpace(md) == "" {
+		files += "。前の報告が無いか読めない"
+	}
+	return fail("差分が「決まり｜守らせるもの」の表の行を %d 行書き換えた（%s）のに、決定の記録の置き場（%s/）に記録のファイルを足していない。記録を 1 ファイル足して commit してから打ち直す（書き方は repo の文書）。誤字や言い換えだけで決定を変えていないなら、報告の ## Report に「決定の記録: 無し。<理由>」の行を書いてから打ち直す", rc.Changed, files, ledger.DecisionsDir)
+}
 
 func leaf(sub, usage string, args []string, stderr io.Writer, body func(id string, rest []string) error) int {
 	if len(args) < 1 {
@@ -172,7 +248,16 @@ func ReviewRequest(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		if len(rest) > 0 {
 			return errUsage
 		}
-		return withIssue(id, guard("review-request", func(c *ctx) error { return c.reviewRequest(stdin, stdout, stderr) }))
+		return withIssue(id, guard("review-request", func(c *ctx) error {
+			in, md, err := c.peekMarkdown(stdin)
+			if err != nil {
+				return err
+			}
+			if err := c.checkRuleRecord(md); err != nil {
+				return err
+			}
+			return c.reviewRequest(in, stdout, stderr)
+		}))
 	})
 }
 
@@ -181,7 +266,13 @@ func Ready(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		if len(rest) > 0 {
 			return errUsage
 		}
-		return withIssue(id, guard("submit", func(c *ctx) error { return c.ready(stdout) }))
+		return withIssue(id, guard("submit", func(c *ctx) error {
+			md := c.prevMarkdown()
+			if err := c.checkRuleRecord(md); err != nil {
+				return err
+			}
+			return c.ready(stdout)
+		}))
 	})
 }
 
