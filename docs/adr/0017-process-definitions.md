@@ -16,7 +16,7 @@
 | 4 | ものの一生は 8 本のステートマシンで、記録ファイルの項目はどれか 1 本の状態か拾う位置に対応づける | `process/states/` | 検査 | 生きている（定義は 12 本に増えた） |
 | 5 | コマンドに出す仕事は、自分の記録を同じ置き場に別ファイルで持つ。dispatcher の記録に残すのは配達の項目と拾う位置 | `docs/dispatcher.md` | 検査 | 生きている |
 | 6 | コマンドに出すのは 5 つ（オーナーのマージの拾い・マージと片付け・手直し・影響の打ち直し・レビュアーの起動）で、どれも 2 回打っても同じ結果にする | `internal/issue/settle.go`・`internal/issue/merge.go`・`internal/issue/impact.go` | 検査 | 生きている（settle・merge・impact は command にあり、手直しとレビュアーの起動は dispatcher の中） |
-| 7 | 間隔で回る機械の仕事は、ワークストリーム定義のきっかけに間隔つきで書く | `process/workstreams/watch.yaml`・`docs/dispatcher.md` | まだ無い | まだ実装していない（一部。定義のきっかけに間隔つきで在るのは、見回りの patrol-idle-1min だけ。残りは、kanban tick・andon signal collect・オーナーのマージの見張り・stalled・見込みのズレを、定義のきっかけに書くこと） |
+| 7 | 間隔で回る機械の仕事は、ワークストリーム定義のきっかけに間隔つきで書く | `process/workstreams/watch.yaml`・`docs/dispatcher.md` | まだ無い | まだ実装していない（一部。定義のきっかけに間隔つきで在るのは、見回りの patrol-idle-1min だけで、その間隔もコードの定数を写したもの。残りは、決定が挙げた kanban tick・andon signal collect・オーナーのマージの見張り・stalled・見込みのズレを定義のきっかけに書くことと、dispatcher の 1 巡を、きっかけ表のうち時が来たものを打つだけにすること） |
 | 8 | 「Chief of Staff の端末が無ければ飛ばす」は配る段にだけ掛け、拾う・記録する・打つ段は居なくても回す | `docs/dispatcher.md` | 検査 | 生きている |
 | 9 | 見守りの段は ADR-0014 のまま、見込みの 1・2・4 倍で Chief of Staff にだけ届ける | `docs/process/watch.md` | 検査 | 生きている |
 | 10 | 担当の計画は `report.json` の `plan[]` に書き、次の報告に引き継ぐ。進み具合は `done` の数で見る | `schema/report.schema.json` | 検査 | 生きている |
