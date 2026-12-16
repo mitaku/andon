@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -167,4 +168,177 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %v %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// ruleHeaderRe は「決まり｜守らせるもの」の表の見出しの行（AGENTS.md と場面の文書〈tests/README.md など〉が持つ、作法を1行1件で並べる表）。
+var ruleHeaderRe = regexp.MustCompile(`^ {0,3}\|[ \t]*決まり[ \t]*\|[ \t]*守らせるもの[ \t]*\|[ \t]*$`)
+
+// ruleSepRe は表の見出しの下の区切りの行。
+var ruleSepRe = regexp.MustCompile(`^ {0,3}\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*$`)
+
+// ruleFenceRe はコードフェンスの行（行頭の空白 3 つまでと、``` か ~~~ を 3 つ以上）。フェンスの中の表は書き方の例で、作法の行でない。
+var ruleFenceRe = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+
+// RuleRows は、Markdown の文 md の「決まり｜守らせるもの」の表の行（見出しと区切りを除く。前後の空白を落とした行）を、文の順に返す。
+// 表は見出しの行の次が区切りの行のときだけ表と読み、「|」で始まらない行で閉じる。コードフェンスの中は読まない。
+func RuleRows(md string) []string {
+	var rows []string
+	lines := strings.Split(md, "\n")
+	fence, in := "", false
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSuffix(lines[i], "\r")
+		if m := ruleFenceRe.FindStringSubmatch(line); m != nil {
+			switch {
+			case fence == "":
+				fence = m[1]
+			case m[1][0] == fence[0] && len(m[1]) >= len(fence):
+				fence = ""
+			}
+			in = false
+			continue
+		}
+		if fence != "" {
+			continue
+		}
+		t := strings.TrimSpace(line)
+		switch {
+		case in && strings.HasPrefix(t, "|"):
+			rows = append(rows, t)
+		case ruleHeaderRe.MatchString(line) && i+1 < len(lines) && ruleSepRe.MatchString(strings.TrimSuffix(lines[i+1], "\r")):
+			in = true
+			i++
+		default:
+			in = false
+		}
+	}
+	return rows
+}
+
+// RuleDiff は、変える前の文 old と変えたあとの文 new の「決まり｜守らせるもの」の表の行を比べる（純粋関数）。
+// 変えたあとにあって前に同じ字の行が無い行（足した行か変えた行）のうち、表の行の数が増えた分を added（新しい決まり）、
+// 残りを changed（前の行を書き換えた。決まりを変えたか、誤字や言い換えだけか）と数える。並べ替えと消しただけの行は数えない。
+func RuleDiff(old, new string) (added, changed int) {
+	before, after := RuleRows(old), RuleRows(new)
+	left := map[string]int{}
+	for _, r := range before {
+		left[r]++
+	}
+	touched := 0
+	for _, r := range after {
+		if left[r] > 0 {
+			left[r]--
+			continue
+		}
+		touched++
+	}
+	added = min(max(len(after)-len(before), 0), touched)
+	return added, touched - added
+}
+
+// RuleChange は、分かれ目から head までの差分が「決まり｜守らせるもの」の表に足した・変えた行と、決定の記録を足したか。
+type RuleChange struct {
+	Files    []string // 表の行を足すか変えた Markdown のファイル（repo の根からのパス。差分の順）
+	Added    int      // 足した行（表の行の数が増えた分）
+	Changed  int      // 書き換えた行
+	Recorded bool     // 決定の記録の置き場（DecisionsDir）に .md のファイルを足した
+}
+
+// RuleRecord は、課題の worktree dir の head の木が決定の記録の置き場を持つ（has）なら、分かれ目から head までの差分を読み、
+// 「決まり｜守らせるもの」の表に足した・変えた行と、置き場に記録を足したかを返す。置き場を持たなければ origin に聞かずに has は false。
+// 分かれ目は、積んだ課題（stacked が空でない）は stacked、ほかは origin に既定の branch を聞いて取り直し（古い追跡の木で引かない）、
+// head との merge-base。読むのは置き場（DecisionsDir）と docs/adr/ の外の .md のファイル（AGENTS.md と場面の文書）。
+// origin に聞けない・取り直せない・git が読めなければ誤りを返す（黙って差分を空と読まない）。
+func RuleRecord(dir, stacked, head string) (rc RuleChange, has bool, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), decisionsWait)
+	defer cancel()
+	tree, err := gitOut(ctx, dir, "ls-tree", head+"^{commit}", "--", DecisionsDir)
+	if err != nil {
+		return rc, false, err
+	}
+	for _, ln := range strings.Split(tree, "\n") {
+		if meta, name, ok := strings.Cut(ln, "\t"); ok && name == DecisionsDir && len(strings.Fields(meta)) == 3 && strings.Fields(meta)[1] == "tree" {
+			has = true
+		}
+	}
+	if !has {
+		return rc, false, nil
+	}
+	base := stacked
+	if base == "" {
+		def := fetchDefaultBranch(ctx, dir)
+		if def == "" {
+			return rc, true, errors.New("origin の既定の branch を聞いて取り直せない")
+		}
+		if base, err = gitOut(ctx, dir, "merge-base", head+"^{commit}", "refs/remotes/origin/"+def); err != nil {
+			return rc, true, fmt.Errorf("origin の既定の branch との分かれ目が引けない: %v", err)
+		}
+	}
+	st, err := gitOut(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "--find-renames", base, head)
+	if err != nil {
+		return rc, true, err
+	}
+	inDecisions := func(p string) bool { return strings.HasPrefix(p, DecisionsDir+"/") }
+	skip := func(p string) bool {
+		return inDecisions(p) || strings.HasPrefix(p, "docs/adr/") || !strings.HasSuffix(p, ".md")
+	}
+	show := func(rev, p string) (string, error) {
+		if p == "" {
+			return "", nil
+		}
+		return gitOut(ctx, dir, "show", rev+":"+p)
+	}
+	parts := strings.Split(st, "\x00")
+	for i := 0; i < len(parts); i++ {
+		code := parts[i]
+		if code == "" {
+			continue
+		}
+		var from, to string
+		switch code[0] {
+		case 'R', 'C':
+			if i+2 >= len(parts) {
+				return rc, true, errors.New("分かれ目からの差分（git diff --name-status）が読めない")
+			}
+			from, to = parts[i+1], parts[i+2]
+			if code[0] == 'C' {
+				from = ""
+			}
+			i += 2
+		case 'A':
+			if i+1 >= len(parts) {
+				return rc, true, errors.New("分かれ目からの差分（git diff --name-status）が読めない")
+			}
+			to = parts[i+1]
+			i++
+		case 'M', 'T':
+			if i+1 >= len(parts) {
+				return rc, true, errors.New("分かれ目からの差分（git diff --name-status）が読めない")
+			}
+			from, to = parts[i+1], parts[i+1]
+			i++
+		default: // D など。消しただけの行は数えない
+			i++
+			continue
+		}
+		if inDecisions(to) && strings.HasSuffix(to, ".md") && (from == "" || !inDecisions(from)) {
+			rc.Recorded = true
+		}
+		if skip(to) {
+			continue
+		}
+		old, err := show(base, from)
+		if err != nil {
+			return rc, true, err
+		}
+		cur, err := show(head, to)
+		if err != nil {
+			return rc, true, err
+		}
+		if a, c := RuleDiff(old, cur); a+c > 0 {
+			rc.Added += a
+			rc.Changed += c
+			rc.Files = append(rc.Files, to)
+		}
+	}
+	return rc, true, nil
 }

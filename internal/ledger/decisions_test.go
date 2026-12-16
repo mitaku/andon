@@ -128,3 +128,39 @@ func gitRemote(t *testing.T, dir string) string {
 	}
 	return string(out)
 }
+
+// 「決まり｜守らせるもの」の表の行だけを、見出しと区切りを除いて読む。区切りの無い見出し・フェンスの中・ほかの表は読まない。
+func TestRuleRows(t *testing.T) {
+	md := "| 決まり | 守らせるもの |\r\n|---|---|\r\n| a | b |\r\n| c | d |\r\n\r\n" +
+		"| 決まり | 守らせるもの |\n本文\n| e | f |\n" +
+		"```\n| 決まり | 守らせるもの |\n|---|---|\n| g | h |\n```\n" +
+		"| する | しない |\n|---|---|\n| i | j |\n" +
+		"  |  決まり  |  守らせるもの  |\n| :--- | ---: |\n| k | l |\n"
+	got := strings.Join(RuleRows(md), ",")
+	if got != "| a | b |,| c | d |,| k | l |" {
+		t.Fatalf("RuleRows = %q", got)
+	}
+}
+
+func TestRuleDiff(t *testing.T) {
+	tbl := func(rows ...string) string {
+		return "| 決まり | 守らせるもの |\n|---|---|\n" + strings.Join(rows, "\n") + "\n"
+	}
+	for _, c := range []struct {
+		name           string
+		old, new       string
+		added, changed int
+	}{
+		{"足した", tbl("| a | b |"), tbl("| a | b |", "| c | d |", "| e | f |"), 2, 0},
+		{"新しい文書の表", "", tbl("| a | b |"), 1, 0},
+		{"書き換えた", tbl("| a | b |"), tbl("| a。 | b |"), 0, 1},
+		{"書き換えて足した", tbl("| a | b |"), tbl("| a。 | b |", "| c | d |"), 1, 1},
+		{"並べ替えた", tbl("| a | b |", "| c | d |"), tbl("| c | d |", "| a | b |"), 0, 0},
+		{"消した", tbl("| a | b |", "| c | d |"), tbl("| a | b |"), 0, 0},
+		{"同じ行を 2 つにした", tbl("| a | b |"), tbl("| a | b |", "| a | b |"), 1, 0},
+	} {
+		if a, ch := RuleDiff(c.old, c.new); a != c.added || ch != c.changed {
+			t.Errorf("%s: RuleDiff = %d, %d; want %d, %d", c.name, a, ch, c.added, c.changed)
+		}
+	}
+}
