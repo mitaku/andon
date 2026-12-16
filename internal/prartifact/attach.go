@@ -460,15 +460,24 @@ func Repng(path string) ([]byte, error) {
 
 // BuildAttached は担当が渡した「変更の案内」と「画面の前後」を、判定した head の Artifact にする（ADR-0085 決めたこと 4・9・11）。
 // 渡した時の commit が全部 head と同じなら head に結び付け、違えば結び付けずに、先頭に渡した時の commit を書く。
-// 作り終えた本文を、渡した時に通した番号のほかは同じ規則にもう一度当て、残っていれば出さない印（Error）を付ける（決めたこと 10）。
+// 作り終えた本文を、渡した時に通した番号のうち今も既定の branch に出ているもののほかは同じ規則にもう一度当て、残っていれば
+// 出さない印（Error）を付ける（決めたこと 10）。
 // 置いたファイルが読めない・ハッシュと合わないときも、その Artifact だけに出さない印を付ける（担当が渡した付け足しが壊れても、
 // 「検証」と「レビュー」は巻き込まない）。a が nil か、渡したものが無ければ何も返さない。
 func BuildAttached(lib string, a *Attached, head string, s *Scrubber) []Body {
 	if a == nil {
 		return nil
 	}
+	// 控えの allowed は信じず、publish の時に既定の branch でもう一度確かめる（控えを書き換えて repo に無い番号を通させない）。
+	// worktree が無いなど確かめられなければ、何も通さない（その番号の残る Artifact は出さない）
 	c := *s
-	c.Allowed = a.Allowed
+	c.Allowed = nil
+	known := inRepo(s.Worktree)
+	for _, n := range a.Allowed {
+		if known(n) {
+			c.Allowed = append(c.Allowed, n)
+		}
+	}
 	var out []Body
 	if a.Guide != nil {
 		out = append(out, guideBody(lib, a.Guide, head, &c))
