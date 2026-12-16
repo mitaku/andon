@@ -131,33 +131,45 @@ func gitRemote(t *testing.T, dir string) string {
 
 // 「決まり｜守らせるもの」の表の行だけを、見出しと区切りを除いて読む。区切りの無い見出し・フェンスの中・ほかの表は読まない。
 func TestRuleRows(t *testing.T) {
-	md := "| 決まり | 守らせるもの |\r\n|---|---|\r\n| a | b |\r\n| c | d |\r\n\r\n" +
-		"| 決まり | 守らせるもの |\n本文\n| e | f |\n" +
-		"```\n| 決まり | 守らせるもの |\n|---|---|\n| g | h |\n```\n" +
-		"| する | しない |\n|---|---|\n| i | j |\n" +
-		"  |  決まり  |  守らせるもの  |\n| :--- | ---: |\n| k | l |\n"
-	got := strings.Join(RuleRows(md), ",")
-	if got != "| a | b |,| c | d |,| k | l |" {
-		t.Fatalf("RuleRows = %q", got)
+	for _, c := range []struct {
+		name, md, want string
+	}{
+		{"CRLF と字下げと寄せの区切り", "| 決まり | 守らせるもの |\r\n|---|---|\r\n| a | b |\r\n| c | d |\r\n\r\n  |  決まり  |  守らせるもの  |\n| :--- | ---: |\n| k | l |\n", "a | b,c | d,k | l"},
+		{"区切りの無い見出しは表でない", "| 決まり | 守らせるもの |\n本文\n| e | f |\n", ""},
+		{"フェンスの中は読まない", "```\n| 決まり | 守らせるもの |\n|---|---|\n| g | h |\n```\n", ""},
+		{"ほかの表は読まない", "| する | しない |\n|---|---|\n| i | j |\n", ""},
+		{"先頭の | の無い行も表の行", "| 決まり | 守らせるもの |\n|---|---|\n| a | b |\nc | d |\ne | f\n\n後ろ\n", "a | b,c | d,e | f"},
+		{"見出しと区切りの両端の | を省いた表", "決まり | 守らせるもの\n---|---\n| a | b |\n", "a | b"},
+		{"末尾の | の無い見出しと区切り", "| 決まり | 守らせるもの\n|---|---\n| a | b |\n", "a | b"},
+		{"見出しで表を閉じる", "| 決まり | 守らせるもの |\n|---|---|\n| a | b |\n## 次\n| c | d |\n", "a | b"},
+		{"囲みにならない ``` の行の後ろも読む", "```x`y\n| 決まり | 守らせるもの |\n|---|---|\n| a | b |\n", "a | b"},
+		{"列の中の空白の数はそろえる", "| 決まり | 守らせるもの |\n|---|---|\n|  a   x |\tb |\n", "a x | b"},
+		{"\\| は列を分けない", "| 決まり | 守らせるもの |\n|---|---|\n| a \\| x | b |\n", `a \| x | b`},
+	} {
+		if got := strings.Join(RuleRows(c.md), ","); got != c.want {
+			t.Errorf("%s: RuleRows = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
 func TestRuleDiff(t *testing.T) {
-	tbl := func(rows ...string) string {
-		return "| 決まり | 守らせるもの |\n|---|---|\n" + strings.Join(rows, "\n") + "\n"
-	}
+	r := func(rows ...string) []string { return rows }
 	for _, c := range []struct {
 		name           string
-		old, new       string
+		old, new       []string
 		added, changed int
 	}{
-		{"足した", tbl("| a | b |"), tbl("| a | b |", "| c | d |", "| e | f |"), 2, 0},
-		{"新しい文書の表", "", tbl("| a | b |"), 1, 0},
-		{"書き換えた", tbl("| a | b |"), tbl("| a。 | b |"), 0, 1},
-		{"書き換えて足した", tbl("| a | b |"), tbl("| a。 | b |", "| c | d |"), 1, 1},
-		{"並べ替えた", tbl("| a | b |", "| c | d |"), tbl("| c | d |", "| a | b |"), 0, 0},
-		{"消した", tbl("| a | b |", "| c | d |"), tbl("| a | b |"), 0, 0},
-		{"同じ行を 2 つにした", tbl("| a | b |"), tbl("| a | b |", "| a | b |"), 1, 0},
+		{"足した", r("a | b"), r("a | b", "c | d", "e | f"), 2, 0},
+		{"新しい文書の表", nil, r("a | b"), 1, 0},
+		{"守らせるものを書き換えた", r("a | b"), r("a | b。"), 0, 1},
+		{"決まりを書き換えた", r("a | b"), r("a。 | b"), 0, 1},
+		{"書き換えて足した", r("a | b"), r("a。 | b", "c | d"), 1, 1},
+		{"1 行消して別の決まりを 1 行足した", r("a | b", "c | d"), r("a | b", "e | f"), 1, 0},
+		{"両方の列を書き換えたら足したと数える", r("a | b"), r("x | y"), 1, 0},
+		{"並べ替えた・ほかの文書へ移した", r("a | b", "c | d"), r("c | d", "a | b"), 0, 0},
+		{"消した", r("a | b", "c | d"), r("a | b"), 0, 0},
+		{"同じ行を 2 つにした", r("a | b"), r("a | b", "a | b"), 1, 0},
+		{"同じ行の 2 つを 1 つにして別の行を足した", r("a | b", "a | b"), r("a | b", "e | f"), 1, 0},
 	} {
 		if a, ch := RuleDiff(c.old, c.new); a != c.added || ch != c.changed {
 			t.Errorf("%s: RuleDiff = %d, %d; want %d, %d", c.name, a, ch, c.added, c.changed)

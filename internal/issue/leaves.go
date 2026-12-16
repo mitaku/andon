@@ -104,7 +104,8 @@ const ruleRecordUsage = "決定の記録の置き場（" + ledger.DecisionsDir +
 var errUsage = errors.New("使い方の誤り")
 
 // noDecisionRe は、報告の「## Report」の節で、表の行を書き換えたが決定でない（誤字・言い換えだけ）と言う行（「決定の記録: 無し。<理由>」）。
-// 字下げ・箇条の印・太字の印・全角のコロンの揺れは rebuttalRe と同じに受ける。「無し」のあとに区切りと理由の字が無い行（「決定の記録: 無し」だけ）は読まない。
+// 字下げ・箇条の印・太字の印・全角のコロンの揺れは rebuttalRe と同じに受ける。「無し」のあとに区切りと理由の字が無い行（「決定の記録: 無し」だけ）と、
+// 雛形の「<理由>」のままの行は読まない（checkRuleRecord）。
 var noDecisionRe = regexp.MustCompile(`^ {0,3}(?:[-*+][ \t]+)?(?:\*\*)?決定の記録[ \t]*(?:\*\*)?[:：](?:\*\*)?[ \t]*無し(?:\*\*)?[ \t]*[。．.、,（(:：][ \t]*[^ \t)）]`)
 
 // peekMarkdown は review-request の stdin を先に読み、続きの reviewRequest に渡す読み口と、確かめに使う報告の Markdown を返す。
@@ -161,8 +162,11 @@ func (c *ctx) checkRuleRecord(md string) error {
 	if rc.Added > 0 {
 		return fail("差分が「決まり｜守らせるもの」の表に行を %d 行足した（%s）のに、決定の記録の置き場（%s/）に記録のファイルを足していない。記録を 1 ファイル足して commit してから打ち直す（書き方は repo の文書）", rc.Added, files, ledger.DecisionsDir)
 	}
-	if slices.ContainsFunc(reportLines(md), noDecisionRe.MatchString) {
+	if slices.ContainsFunc(reportLines(md), func(ln string) bool { return noDecisionRe.MatchString(ln) && !strings.Contains(ln, "<理由>") }) {
 		return nil
+	}
+	if strings.TrimSpace(md) == "" {
+		files += "。前の報告が無いか読めない"
 	}
 	return fail("差分が「決まり｜守らせるもの」の表の行を %d 行書き換えた（%s）のに、決定の記録の置き場（%s/）に記録のファイルを足していない。記録を 1 ファイル足して commit してから打ち直す（書き方は repo の文書）。誤字や言い換えだけで決定を変えていないなら、報告の ## Report に「決定の記録: 無し。<理由>」の行を書いてから打ち直す", rc.Changed, files, ledger.DecisionsDir)
 }
