@@ -8,7 +8,9 @@
 #   5. 自分の確かめ: 地図の形の誤りを3つ（目次に無い機能のファイル・道のスクリプトの無い機能・andon help に無い command）入れた写しで、
 #      この検査が誤りごとの FAIL の行を出して落ちる。差分から機能を引く仕組みの行と節（「見るファイル:」「照らす条件」の行・
 #      目次の「地図が覆わないもの」の節）を戻した写しでも落ちる
-# 道は1回も回さない。道が製品の今の形と食い違うことは、週1回の点検で落ちた機能として見つかる（ADR-0080 決めたこと 6。点検は ADR-0080 決めたこと 3（言及））。
+#   6. 道の kanban の作り方: 受け継いだ KANBAN_ROOT が別の kanban を指していても、scripts/sandbox.sh の ledger_init はそこへ書かず、
+#      道の kanban を $tmp/project に作る（ledger_init だけを打つ）
+# 道は1回も回さない（6 も ledger_init だけを打つ）。道が製品の今の形と食い違うことは、週1回の点検で落ちた機能として見つかる（ADR-0080 決めたこと 6。点検は ADR-0080 決めたこと 3（言及））。
 # 回し方は1つだけで、手元でも CI でも同じものを回す（ADR-0080 決めたこと 8）。全部の回が数十秒で終わる。
 # 誤りの出し方: 地図の誤り（地図を直せば消えるもの）は fail で1件ずつ出して先へ進み、終わり（finish）に件数を出して 1 で落ちる
 #   （1回の実行で全部を並べる）。読み方の壊れと検査の自分の確かめの誤りは die で止まる。
@@ -234,6 +236,37 @@ README.md|- 見るファイル: `internal/issue/hold.go`
 V
   [ "$n3" = 12 ] || die "1つの書き方だけを戻した写しが $n3 本しか読めない"
   ok "verify-andon: 「見るファイル:」「照らす条件」の行と消した節を戻した写しは、書き方に依らず、それぞれの FAIL の行を出して 1 で落ちる（$n3 本）"
+fi
+
+# 6. 道の kanban: 受け継いだ KANBAN_ROOT が別の kanban を指していても、sandbox.sh の ledger_init はそこへ書かず、道の kanban を
+#    $tmp/project に作る。sandbox.sh は isolate.sh で KANBAN_ROOT を外すので、読んだあとで別の一時の kanban へ向け直して打つ。
+#    道そのものは回さない（ledger_init だけ）。kanban は tests/lib/kanban.sh が用意する（go が無ければ skip の行を出して飛ばす）
+if [ "$self" = true ]; then
+  l=$tmp/ledger
+  mkdir -p "$l/bin" "$l/decoy" "$l/run" || die "6 の置き場が作れない"
+  rc=0
+  out=$(
+    tmp=$l/bin
+    . tests/lib/kanban.sh
+    export PATH="$(dirname "$andon"):$PATH"
+    "$kanban" init --root "$l/decoy" --prefix D >/dev/null && KANBAN_ROOT=$l/decoy HC_TERMINAL_ID=real "$kanban" config set chief_of_staff=real >/dev/null \
+      || { echo "6 の別の kanban が作れない"; exit 2; }
+    sum() { (cd "$l/decoy" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
+    before=$(sum)
+    VERIFY_TMP=$l/run VERIFY_RUN=verify-ledger VERIFY_REPO=$root bash -c '. "$1/scripts/sandbox.sh"; export KANBAN_ROOT=$2; ledger_init V' _ "$root/$skill" "$l/decoy" 2>&1 \
+      || { echo "ledger_init が落ちた"; exit 1; }
+    [ "$(sum)" = "$before" ] || { echo "受け継いだ KANBAN_ROOT の kanban（$l/decoy）が変わった"; exit 1; }
+    grep -qx 'chief_of_staff: tc' "$l/run/project/kanban/config.yaml" 2>/dev/null \
+      || { echo "道の kanban（$l/run/project/kanban/config.yaml）に chief_of_staff: tc が無い"; exit 1; }
+  ) || rc=$?
+  case $rc in
+    0) case $out in
+         skip:*) echo "$out" ;;
+         *) ok "verify-andon: KANBAN_ROOT が別の kanban を指していても、ledger_init はそこへ書かず、道の kanban を \$tmp/project に作る" ;;
+       esac ;;
+    1) fail "sandbox.sh の ledger_init が道の外の kanban に触れる: $out" ;;
+    *) die "6 の確かめが組めない（$rc）: $out" ;;
+  esac
 fi
 
 finish
