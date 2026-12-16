@@ -60,6 +60,10 @@
 | kanban に順に書く道（kanban の CLI の書く command を続けて打つ道）を足すか変えたら、`ledgertest.Fault` の `Converge` で、止める所ごとに打ち直して止めなかった回と同じ記録と課題に揃う検査を足す。打ち直しを断る道は `After` で、止まった直後の形を見る。 | 無し。道ごとの検査の有無を見るものが無い。使い方の手本は `internal/issue/fault_test.go`（打ち直して揃う）と `internal/triage/fault_test.go`（`After`）。 |
 | tray の重なりの検査（`tray/test/upload.test.ts`）で、消す直前に割り込む場面は、狙った中身を読んだ直後（`get`）に割り込む。消す順によらず、その中身の所で割り込みが起きて順が決まる。 | 無し。検査の書き方の決まりで、見るものが無い。割り込みが起きたかは各検査の `raced` が見る。 |
 | `internal/trace` の `andon issue trace` の木は、同じ trace の根の turn の記録と start の記録を 1 つのプロンプトにまとめ、親子の輪を置き場の順に切る。木の数を別の場所で数えるときは、木の根の決め方（`internal/trace/harness.go` の `tree`）をなぞる。 | 無し。数え方の決まりで、別の場所の数えが木と合うかを見る検査は無い。 |
+| 偽の `gh` の `pr view` を足すか変えるときは、目印の欄1つだけで答えを決めない（別の種類の読みも素通りする）。`tests/andon-dispatcher.sh` の偽の `gh` と同じ順で読みの種類を決め、置いた種類の読みにだけ答える（手本は `internal/dispatcher/prview_test.go` の `pr_view`）。 | 一部だけ。`tests/andon-dispatcher.sh` の偽の `gh` の自己確認と、`go test ./...` の `internal/dispatcher`（`TestPRViewGhIgnoresFields`・`TestScriptedPRViewIgnoresFieldOrder`）と `internal/issue`（`TestPRViewFnIgnoresFields`）が、ある偽の `gh` を見る。新しく書いた偽の `gh` が同じ順かは見ない。 |
+| Go の regexp の判定を jq に写すときは、`\s` を使わず、空白の字の組を明示する。jq の `\s` は全角の空白・NBSP・垂直タブにも当たり、Go の `\s`（`[\t\n\f\r ]`）より広い。 | 無し。書き方の決まりで、見るものが無い。 |
+| kanban の `issues/<id>/library/` に書く道を新しく足すときは、`os.OpenFile(O_CREATE)` で開かず、`internal/ledger/libfile.go` の `OpenLibraryFile` で開く（symlink を辿って kanban の外に書かないため）。書く口は追記で開くので、中身を置き換える道は開いたあとに切り詰める。 | 一部だけ。`go test ./...` の `internal/ledger/libfile_linux_test.go` が `OpenLibraryFile` が symlink を断ることを、`internal/task/link_test.go` が束の記録に書く道を見る。新しく足した道がこの関数で開くかは見ない。 |
+| セルの入口 `bin/bootstrap`（repo では `init/bin/bootstrap`）の `--dry-run rebuild` は、本物の入口では焼く・取り出す・走らせるの行だけを出し、`_recreate` の中身を出さない（`ANDON_ENTRY_BODY` で本体を名指しても、作り直しの前に名指しを外すので出ない）。`rebuild` の後段は、`tests/andon-init.sh` の偽の image か偽の docker の継ぎ目で確かめる。 | 一部だけ。`tests/andon-init.sh` が、偽の image の `--dry-run rebuild` が出す後段と、偽の docker の `rebuild` が本体を取り出し直して打つ順を見る。足した後段をこの継ぎ目で確かめたかは見ない。 |
 
 ## 約束と文書
 
