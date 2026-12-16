@@ -1,11 +1,13 @@
 package ledger
 
 import (
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/quick"
 )
 
 type gitRepo struct {
@@ -375,5 +377,108 @@ func TestCheckReviewReasonNamesOnlyReviewerChildren(t *testing.T) {
 				t.Errorf("state %q reason %q, want missing %q", r.State, r.Reason, c.want)
 			}
 		})
+	}
+}
+
+// samePlace は、起点（main）が同じで、lock() と unlock() の間に check() を足した commit（between）と、unlock() の後ろに
+// 足した commit（after）を持つ repo。足した行と囲みの行は同じで、位置だけが違う。
+func samePlace(t *testing.T) (g *gitRepo, between, after string) {
+	t.Helper()
+	body := "func f() {\n\tlock()\n\tunlock()\n}\n"
+	g = newGitRepo(t)
+	g.commit("base", map[string]string{"f.go": body})
+	g.run("update-ref", "refs/remotes/origin/main", "main")
+	g.run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	g.run("checkout", "-q", "-b", "topic")
+	between = g.commit("between", map[string]string{"f.go": "func f() {\n\tlock()\n\tcheck()\n\tunlock()\n}\n"})
+	g.run("checkout", "-q", "main")
+	g.run("checkout", "-q", "-b", "redo")
+	after = g.commit("after", map[string]string{"f.go": "func f() {\n\tlock()\n\tunlock()\n\tcheck()\n}\n"})
+	return g, between, after
+}
+
+// 起点が同じ 2 つの commit は tree を比べる。足した行と囲みの行が同じでも、置き場が違えば同じと言わない
+// （decisions/2026-12-16-review-carry-same-base-compares-tree.md）。
+func TestSamePatchSameBaseComparesTree(t *testing.T) {
+	g, between, after := samePlace(t)
+	if SamePatch(g.dir, between, after) {
+		t.Fatal("起点が同じで check() の置き場だけが違う 2 つの commit を同じ差分と言った")
+	}
+	base := g.run("rev-parse", "main")
+	if SamePatchFrom(g.dir, between, base, after, base) {
+		t.Fatal("名指した起点が同じで check() の置き場だけが違う 2 つの commit を同じ差分と言った")
+	}
+	if SamePatchFrom(g.dir, between, base, after, "") {
+		t.Fatal("名指した起点と merge-base が同じ commit で、置き場だけが違う 2 つの commit を同じ差分と言った")
+	}
+	// 同じ tree を別に作り直した commit（メッセージだけ違う）は今までどおり同じと言う
+	g.run("checkout", "-q", "main")
+	g.run("checkout", "-q", "-b", "again")
+	again := g.commit("between again", map[string]string{"f.go": "func f() {\n\tlock()\n\tcheck()\n\tunlock()\n}\n"})
+	if again == between {
+		t.Fatal("前提: 作り直した commit が同じ")
+	}
+	if !SamePatch(g.dir, between, again) {
+		t.Fatal("起点と tree が同じ 2 つの commit を同じ差分と言わない")
+	}
+}
+
+// 性質: 起点が同じ 2 つの commit を同じ差分と言ったら、2 つの tree は同じ。同じ行を足す・消す置き場を乱数で選び、足した行と
+// 囲みの行が同じで置き場だけが違う組（直す前の比べが同じと言った組）も作る。
+func TestSamePatchSameBaseImpliesSameTree(t *testing.T) {
+	g := newGitRepo(t)
+	words := []string{"\tlock()", "\tunlock()", "\tcheck()"}
+	r := rand.New(rand.NewSource(1))
+	var base []string
+	for range 6 {
+		base = append(base, words[r.Intn(len(words))])
+	}
+	join := func(ls []string) string { return "func f() {\n" + strings.Join(ls, "\n") + "\n}\n" }
+	root := g.commit("base", map[string]string{"f.go": join(base)})
+	g.run("update-ref", "refs/remotes/origin/main", root)
+	g.run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	edit := func(r *rand.Rand, add string, n int) string {
+		ls := append([]string(nil), base...)
+		for range n {
+			if r.Intn(3) == 0 && len(ls) > 1 {
+				i := r.Intn(len(ls))
+				ls = append(ls[:i], ls[i+1:]...)
+				continue
+			}
+			i := r.Intn(len(ls) + 1)
+			ls = append(ls[:i], append([]string{add}, ls[i:]...)...)
+		}
+		g.run("checkout", "-q", "--detach", root)
+		if err := os.WriteFile(filepath.Join(g.dir, "f.go"), []byte(join(ls)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g.run("commit", "-q", "-a", "--allow-empty", "-m", "topic")
+		return g.run("rev-parse", "HEAD")
+	}
+	hole := 0
+	prop := func(seed int64) bool {
+		r := rand.New(rand.NewSource(seed))
+		add, n := words[r.Intn(len(words))], 1+r.Intn(2)
+		sa := r.Int63()
+		a := edit(rand.New(rand.NewSource(sa)), add, n)
+		sb := sa
+		if r.Intn(2) == 0 {
+			sb = r.Int63()
+		}
+		b := edit(rand.New(rand.NewSource(sb)), add, n)
+		ta, tb := g.run("rev-parse", a+"^{tree}"), g.run("rev-parse", b+"^{tree}")
+		pa, oka := prDiff(g.dir, a, root)
+		pb, okb := prDiff(g.dir, b, root)
+		if oka && okb && string(pa) == string(pb) && ta != tb {
+			hole++
+		}
+		same := SamePatch(g.dir, a, b) || SamePatchFrom(g.dir, a, root, b, root)
+		return !same || ta == tb
+	}
+	if err := quick.Check(prop, &quick.Config{MaxCount: 60, Rand: rand.New(rand.NewSource(2))}); err != nil {
+		t.Fatal(err)
+	}
+	if hole == 0 {
+		t.Fatal("前提: 差分の比べだけでは同じに見えて tree が違う組を 1 つも作れていない（性質が穴を通っていない）")
 	}
 }

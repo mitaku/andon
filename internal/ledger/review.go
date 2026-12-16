@@ -25,7 +25,7 @@ type Review struct {
 // CheckReview は、課題 t の最新のレビュアーの findings.json が head を指すかを確かめ、
 // must_fix 以上で waived に無い指摘を数える。must_fix が空なら数えない（読み手が安全側に倒す）。
 // findings.json の commit が head と違っても、PR の差分が同じ（SamePatch。rebase で head が変わっても、PR が足した行と消した行が同じ）なら
-// そのレビューを head に引き継いで current にする（decisions/2026-11-20-review-carry-same-patch.md・2026-11-21-review-carry-ignores-context-lines.md）。Commit は見た commit のまま。
+// そのレビューを head に引き継いで current にする（decisions/2026-11-20-review-carry-same-patch.md・2026-11-21-review-carry-ignores-context-lines.md）。差分の起点が同じなら tree も同じときだけ引き継ぐ（2026-12-16-review-carry-same-base-compares-tree.md）。Commit は見た commit のまま。
 // 数えない指摘が2つある（decisions/2026-11-09-review-preexisting.md・2026-11-09-review-later-rounds.md）:
 //   - preexisting: true の指摘。ただし added（PR の差分で足した行。file → 行）に当たる場所なら数える
 //     （課題で足した行が課題の前からあったはずはない。申告で gate を緩めない）。added が nil なら場所を確かめない（担当の command の下見）。
@@ -111,16 +111,57 @@ func SamePatch(dir, a, b string) bool {
 // SamePatchFrom は SamePatch と同じ比べを、それぞれの差分の起点を名指して行う（ADR-0067 決めたこと 9）。起点 aBase・bBase が空なら
 // 既定の branch との merge-base から数え、空でなければその commit から数える（積んだ課題の分かれ目と、レビュアーの課題に控えた
 // review_base）。名指した起点が commit の祖先でなければ同じと言わない（キーと commit が食い違う。頼み直す側に倒す）。
+// 2 つの起点が同じ commit なら、差分の比べに加えて commit の tree も比べ、tree が違えば同じと言わない。起点が同じなら main の側の行は
+// 変わらないので、足した行の位置（囲みより細かい置き場）まで比べても、近くの行を変えた main で頼み直すことは無い
+// （decisions/2026-12-16-review-carry-same-base-compares-tree.md）。起点が違うとき（rebase）は今までどおり差分だけを比べる。
 func SamePatchFrom(dir, a, aBase, b, bBase string) bool {
 	if dir == "" || a == "" || b == "" {
 		return false
 	}
-	pa, ok := prDiff(dir, a, aBase)
+	ba, ok := prBase(dir, a, aBase)
 	if !ok {
 		return false
 	}
-	pb, ok := prDiff(dir, b, bBase)
-	return ok && bytes.Equal(pa, pb)
+	bb, ok := prBase(dir, b, bBase)
+	if !ok {
+		return false
+	}
+	pa, ok := prDiff(dir, a, ba)
+	if !ok {
+		return false
+	}
+	pb, ok := prDiff(dir, b, bb)
+	if !ok || !bytes.Equal(pa, pb) {
+		return false
+	}
+	if ba != bb {
+		return true
+	}
+	ta, ok := revGit(dir, "rev-parse", "--verify", "--quiet", a+"^{tree}")
+	if !ok {
+		return false
+	}
+	tb, ok := revGit(dir, "rev-parse", "--verify", "--quiet", b+"^{tree}")
+	return ok && ta != "" && ta == tb
+}
+
+func revGit(dir string, args ...string) (string, bool) {
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	return strings.TrimSpace(string(out)), err == nil
+}
+
+// prBase は commit の PR の差分の起点を、commit の id（40 桁）にして返す。from が空なら既定の branch との merge-base、
+// 空でなければ from（commit の祖先のときだけ）。
+func prBase(dir, commit, from string) (string, bool) {
+	if from == "" {
+		base, ok := revGit(dir, "merge-base", commit+"^{commit}", "refs/remotes/origin/HEAD")
+		return base, ok && base != ""
+	}
+	if _, ok := revGit(dir, "merge-base", "--is-ancestor", from+"^{commit}", commit+"^{commit}"); !ok {
+		return "", false
+	}
+	base, ok := revGit(dir, "rev-parse", "--verify", "--quiet", from+"^{commit}")
+	return base, ok && base != ""
 }
 
 func issueByID(tasks []Issue, id string) Issue {
@@ -139,24 +180,11 @@ var hunkRe = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@
 // それぞれ hunk の見出しの囲みの行を添える。「\ No newline at end of file」の行は直前の行に付ける。消した行と足した行を
 // 分けて並べるので、main が PR の変えた行の間に行を足して hunk が割れても同じになる。差分はバイナリの中身も含める
 // （--binary。含めないと中身の違うバイナリが同じに見える）。rename は git の設定に依らず見ない（--no-renames）。
-// from が空でなければ、既定の branch との merge-base の代わりに from から数える（from が commit の祖先のときだけ）。
-func prDiff(dir, commit, from string) ([]byte, bool) {
-	git := func(args ...string) ([]byte, bool) {
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
-		return out, err == nil
-	}
-	base := []byte(from)
-	if from == "" {
-		var ok bool
-		if base, ok = git("merge-base", commit+"^{commit}", "refs/remotes/origin/HEAD"); !ok {
-			return nil, false
-		}
-	} else if _, ok := git("merge-base", "--is-ancestor", from+"^{commit}", commit+"^{commit}"); !ok {
-		return nil, false
-	}
-	diff, ok := git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--binary", "--full-index",
-		"-U0", "--inter-hunk-context=0", strings.TrimSpace(string(base)), commit)
-	if !ok || len(bytes.TrimSpace(diff)) == 0 {
+// base は prBase が返した起点の commit。
+func prDiff(dir, commit, base string) ([]byte, bool) {
+	diff, err := exec.Command("git", "-C", dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--binary", "--full-index",
+		"-U0", "--inter-hunk-context=0", base, commit).Output()
+	if err != nil || len(bytes.TrimSpace(diff)) == 0 {
 		return nil, false
 	}
 	var out, head, removed, added bytes.Buffer

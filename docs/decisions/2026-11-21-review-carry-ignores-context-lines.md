@@ -1,6 +1,7 @@
 # レビューの引き継ぎで比べる PR の差分は、消した行の並びと足した行の並びを囲みの行つきで比べ、前後のコンテキストの行は比べない
 
 - 日付: 2026-11-21
+- 覆された（一部。引き受けたリスクのうち、差分の起点が同じ場合だけ）: [2026-12-16-review-carry-same-base-compares-tree.md](2026-12-16-review-carry-same-base-compares-tree.md)
 - 出典: 振り返りが拾った繰り返し。rebase のあと PR が足した行と消した行は同じなのに、レビューを引き継がずに頼み直し、レビューの回を1つ使った PR が2件あった（mitaku/andon#407・mitaku/andon#418）。1件は main の別の PR が、PR の変えた表の行の近くの行の語を替えた。もう1件は rebase で衝突を解き、main が PR の書き換えた2行の間に足した行を残した。どちらも担当が `git range-diff` で PR の変更が同じことを確かめていた。
 - 覆す: [2026-11-20-review-carry-same-patch.md](2026-11-20-review-carry-same-patch.md)
 
