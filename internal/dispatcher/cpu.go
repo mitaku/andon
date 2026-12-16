@@ -425,11 +425,12 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 	return p, true
 }
 
-// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<slug>/<名前>-<id>）と、レビュアーの課題の置き場（kanban/issues/<id>）。
-// レビュアーが見る PR の head の worktree（<名前>-<id>-r<回>）は、見られる課題の番号と回（<id>-r<回>）にする。
+// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<slug>/<名前>-<id>）と、課題の置き場（kanban/issues/<id>）。
+// レビュアーが見る PR の head の worktree（<名前>-<id>-r<回>）とレビュアーの課題の置き場（kanban/issues/<id>-r<回>）は、
+// 見られる課題の番号と回（<id>-r<回>。レビュアーの課題の id）にする。
 var (
 	cpuWorktree = regexp.MustCompile(`/\.worktrees/[^/]+/[^/]*-([A-Z]+-[0-9]+(-r[0-9]+)?)(/|$)`)
-	cpuIssueDir = regexp.MustCompile(`/kanban/issues/([A-Z]+-[0-9]+)(/|$)`)
+	cpuIssueDir = regexp.MustCompile(`/kanban/issues/([A-Z]+-[0-9]+(-r[0-9]+)?)(/|$)`)
 )
 
 func issueOfCwd(cwd string) string {

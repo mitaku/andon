@@ -682,17 +682,22 @@ func TestTopCmdsFoldsRest(t *testing.T) {
 	}
 }
 
-// レビュアーの見る worktree は回が 2 桁でも、その下のフォルダでも、課題と回になる。担当の worktree の名前に似た別の名前は当てない。
+// レビュアーの見る worktree とレビュアーの課題の置き場は、回が 2 桁でも、その下のフォルダでも、課題と回になる。課題の名前に似た別の名前は当てない。
 func TestIssueOfCwd(t *testing.T) {
 	for cwd, want := range map[string]string{
-		"/workspace/.worktrees/andon/andon-A-0007":               "A-0007",
-		"/workspace/.worktrees/andon/andon-A-0007/internal/x":    "A-0007",
-		"/workspace/.worktrees/andon/andon-A-0007-r12":           "A-0007-r12",
-		"/workspace/.worktrees/andon/andon-A-0007-r3/tests":      "A-0007-r3",
-		"/workspace/.worktrees/andon/andon-A-0007-old":           "",
-		"/workspace/projects/andon/kanban/issues/A-0009":         "A-0009",
-		"/workspace/projects/andon/kanban/issues/A-0009/library": "A-0009",
-		"/workspace/projects/andon":                              "",
+		"/workspace/.worktrees/andon/andon-A-0007":                   "A-0007",
+		"/workspace/.worktrees/andon/andon-A-0007/internal/x":        "A-0007",
+		"/workspace/.worktrees/andon/andon-A-0007-r12":               "A-0007-r12",
+		"/workspace/.worktrees/andon/andon-A-0007-r3/tests":          "A-0007-r3",
+		"/workspace/.worktrees/andon/andon-A-0007-old":               "",
+		"/workspace/projects/andon/kanban/issues/A-0009":             "A-0009",
+		"/workspace/projects/andon/kanban/issues/A-0009/library":     "A-0009",
+		"/workspace/projects/andon/kanban/issues/A-0009-r1":          "A-0009-r1",
+		"/workspace/projects/andon/kanban/issues/A-0009-r12/library": "A-0009-r12",
+		"/workspace/projects/andon/kanban/issues/A-0009-r":           "",
+		"/workspace/projects/andon/kanban/issues/A-0009-rx":          "",
+		"/workspace/projects/andon/kanban/issues/A-0009-old":         "",
+		"/workspace/projects/andon":                                  "",
 	} {
 		if got := issueOfCwd(cwd); got != want {
 			t.Errorf("%s: %q（%q のはず）", cwd, got, want)
