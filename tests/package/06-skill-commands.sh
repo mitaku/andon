@@ -253,19 +253,34 @@ grep -qE "$pstack_path" <<<'/opt/x/.claude/plugins/cache/cursor-plugins/pstack/0
   && grep -qE "$unbound" <<<'担当はそれを土台に実装し、実装の PR で repo のモデルへ入れる。' \
   && pass "ADR-0038 A3: バージョンの入った pstack の置き場のパスと、限らずに repo へ入れる文は否定の grep に当たる（検査が見ている）" || fail "ADR-0038 A3: 否定の grep が何も見ていない"
 # pstack が無くても、repo が固定した tla-ts と AGENTS.md の調べ方があればそれで調べ、どちらも無いときだけ調べない（ADR-0038 決めたこと 8）。
-# 段の 1（道具）の行の中で見る。pstack が無いだけでモデルを書かないと読める古い文は残さない
-ce_tool() { grep -m1 -F '1. **道具。**' <<<"$1"; }
-ce_fallback() { local t; t=$(ce_tool "$1")
-  grep -qF '記録に pstack が無くても、repo がバージョンを固定した tla-ts を持ち、repo の `AGENTS.md` に調べ方があれば、その調べ方で tla-ts だけで調べる' <<<"$t" \
-    && grep -qF 'pstack も、repo が固定した tla-ts も無いときだけモデルを書かず' <<<"$t" \
-    && ! grep -qF 'pstack が無ければモデルを書かず' <<<"$1"; }
-ce_fallback "$ces" && pass "ADR-0038 決めたこと 8: CE skill の道具の段は、pstack が無くても repo が固定した tla-ts で調べ、どちらも無いときだけ調べないと書く" \
-  || fail "ADR-0038 決めたこと 8: CE skill の道具の段が、pstack が無いときの tla-ts の調べ方を書いていないか、pstack が無いだけで調べない古い文が残る"
-old_tool='1. **道具。** pstack の statechart を使う。記録に pstack が無ければモデルを書かず、文書の1行（下の 5）に「道具が無く調べなかった」と書く。'
-! ce_fallback "$old_tool" && ! ce_fallback "$(printf '%s\n' "$(ce_tool "$ces")" '   記録に pstack が無ければモデルを書かず、調べなかったと書く。')" \
-  && ! ce_fallback "$(printf '%s\n' '1. **道具。** pstack の statechart を使う。' '2. **書く場所。** 記録に pstack が無くても、repo がバージョンを固定した tla-ts を持ち、repo の `AGENTS.md` に調べ方があれば、その調べ方で tla-ts だけで調べる。pstack も、repo が固定した tla-ts も無いときだけモデルを書かず')" \
-  && pass "ADR-0038 決めたこと 8: 古い道具の段・古い文が残る段・道具の段の外に書いた文は、道具の段の検査に当たる（検査が見ている）" \
-  || fail "ADR-0038 決めたこと 8: 道具の段の検査が何も見ていない"
+# 3 つの文は段の 1（道具）の中に要る。決めた文のほかに「pstack が無い」と読める文は、ファイルのどこにも置かない（打ち消し・言い換えを通さない）
+tool_ok1='記録に pstack が無くても、repo がバージョンを固定した tla-ts を持ち、repo の `AGENTS.md` にその調べ方があれば、それで tla-ts だけで調べる。'
+tool_ok2='tla-ts は最初に破れた規則 1 本で止まるので、破れた規則を写しの設定から外して回し直し、破れた規則を全部数える。'
+tool_ok3='pstack が無く、`AGENTS.md` に調べ方のある tla-ts も無いときだけモデルを書かず、'
+tool_no='pstack ?(が|の|は)? ?(無|な[いく]|入っていな|入ってな|入らな)'
+# ce_tool <skill の全文>: 「## 状態を動かす設計をモデルで調べる」の節の、段の 1 の行から段の 2 の前まで
+ce_tool() { sed -n '/^## 状態を動かす設計をモデルで調べる$/,/^## 文書の形$/p' <<<"$1" | awk '/^1\. \*\*道具。\*\*/ { on = 1 } /^2\. \*\*/ { on = 0 } on'; }
+ce_fallback() { local t rest; t=$(ce_tool "$1")
+  grep -qF -- "$tool_ok1" <<<"$t" && grep -qF -- "$tool_ok2" <<<"$t" && grep -qF -- "$tool_ok3" <<<"$t" || return 1
+  rest=${1//"$tool_ok1"/}; rest=${rest//"$tool_ok3"/}
+  ! grep -qE -- "$tool_no" <<<"$rest"; }
+ce_full=$(cat "$ce")
+ce_fallback "$ce_full" && pass "ADR-0038 決めたこと 8: CE skill の道具の段は、pstack が無くても repo が固定した tla-ts で調べ、どちらも無いときだけ調べないと書き、ほかに pstack が無いと読める文が無い" \
+  || fail "ADR-0038 決めたこと 8: CE skill の道具の段が、pstack が無いときの tla-ts の調べ方を書いていないか、pstack が無いだけで調べないと読める文が残る"
+# 自己確認: 落ちるべき形は落ち、段の 1 より前に「11. **道具。**」の行があっても正しい文は通る
+tool_bad= nl=$'\n'
+ce_fallback "${ce_full//"$tool_ok1"/記録に pstack が無ければモデルを書かず、}" && tool_bad="$tool_bad 古い文"
+ce_fallback "${ce_full//"$tool_ok2"/}" && tool_bad="$tool_bad 回し直しの文が無い"
+ce_fallback "${ce_full//"$tool_ok3"/pstack も、repo が固定した tla-ts も無いときだけモデルを書かず、}" && tool_bad="$tool_bad 補い合わない条件"
+ce_fallback "${ce_full//"$tool_ok3"/"$tool_ok3"ただし pstack が無いときはモデルを書かない。}" && tool_bad="$tool_bad 打ち消し"
+ce_fallback "${ce_full//"   statechart の手順の最後"/"   記録に pstack が無ければ、モデルを書かず調べなかったと書く。$nl   statechart の手順の最後"}" && tool_bad="$tool_bad 読点つきの続きの行"
+ce_fallback "${ce_full//"   statechart の手順の最後"/"   pstack が入っていないセルでは調べない。$nl   statechart の手順の最後"}" && tool_bad="$tool_bad 言い換え"
+ce_fallback "${ce_full//"   statechart の手順の最後"/"   pstack の無いセルでは調べない。$nl   statechart の手順の最後"}" && tool_bad="$tool_bad の無い"
+ce_fallback "$ce_full"$'\n''pstack が無ければモデルを書かない。' && tool_bad="$tool_bad 節の外"
+ce_fallback "${ce_full//"$tool_ok1"/}"$'\n'"2. **書く場所。** $tool_ok1" && tool_bad="$tool_bad 段の外"
+ce_fallback "${ce_full//"**当てはまる設計の線。**"/"11. **道具。** 先の行。$nl$nl**当てはまる設計の線。**"}" || tool_bad="$tool_bad 11の行で落ちる"
+[ -z "$tool_bad" ] && pass "ADR-0038 決めたこと 8: 古い文・欠けた文・打ち消し・言い換え・段の外の文は道具の段の検査に当たり、11 の行は拾わない（検査が見ている）" \
+  || fail "ADR-0038 決めたこと 8: 道具の段の検査が素通りするか、正しい文を落とす:$tool_bad"
 ! ce_order "$(printf '%s\n' '3. 「依頼書に切る案」を縦に薄く' '4. **観察の課題を1件**足す' '2. 「価値の仮説」の節が見出しだけ' '6. 切る前に、「オーナーに聞く線」（a〜g）に当たる決定')" \
   && pass "ADR-0037 A5: 線の確かめが後ろにある並びは順の検査に当たる（検査が見ている）" || fail "ADR-0037 A5: 順の検査が何も見ていない"
 # ADR-0037 受け入れ条件 6: design.md §1.8・§1.9 と dispatcher.md に古い文が残らない
