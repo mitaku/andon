@@ -921,9 +921,9 @@ func TestRecordCPUForksBackwardOrMissing(t *testing.T) {
 
 // setm は set に加えて、カーネルの時間をユーザーの時間と同じにする（stime=utime・cstime=cutime）。どのプロセスでも 2 つが
 // 同じなら、分けたカーネルの時間はどの頭でも全体のちょうど半分になる。
-func (f *fakeProc) setm(pid, ppid int, start, ticks, child int64, cwd string, argv ...string) {
+func (f *fakeProc) setm(pid, ppid int, start, ticks, child int64, argv ...string) {
 	f.t.Helper()
-	f.set(pid, ppid, start, ticks, child, cwd, argv...)
+	f.set(pid, ppid, start, ticks, child, "/", argv...)
 	f.sys(pid, ticks, child)
 }
 
@@ -943,20 +943,20 @@ func TestRecordCPUSplitResidualOnlyOrphanPartToInit(t *testing.T) {
 	f := newFakeProc(t)
 	dir := t.TempDir()
 	f.cg(0, 0, 0)
-	f.setm(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
-	f.setm(50, 1, 3, 0, 0, "/", "bash")
-	f.setm(60, 50, 4, 1000, 0, "/", "go", "test")
-	f.setm(61, 50, 5, 0, 0, "/", "bash")
-	f.setm(62, 61, 6, 100, 0, "/", "node")
-	f.setm(70, 1, 7, 40, 0, "/", "node")
+	f.setm(1, 0, 1, 0, 0, "/sbin/docker-init")
+	f.setm(50, 1, 3, 0, 0, "bash")
+	f.setm(60, 50, 4, 1000, 0, "go", "test")
+	f.setm(61, 50, 5, 0, 0, "bash")
+	f.setm(62, 61, 6, 100, 0, "node")
+	f.setm(70, 1, 7, 40, 0, "node")
 	if _, err := RecordCPU(dir, t0); err != nil {
 		t.Fatal(err)
 	}
 	for _, pid := range []int{60, 61, 62, 70} {
 		f.gone(pid)
 	}
-	f.setm(50, 1, 3, 3, 0, "/", "bash")
-	f.setm(1, 0, 1, 0, 105+50, "/", "/sbin/docker-init")
+	f.setm(50, 1, 3, 3, 0, "bash")
+	f.setm(1, 0, 1, 0, 105+50, "/sbin/docker-init")
 	f.cg(2*(3+5+10)*cpuTick, 0, 0)
 	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
@@ -973,19 +973,19 @@ func TestRecordCPUSplitOrphanedByDeadAncestor(t *testing.T) {
 	f := newFakeProc(t)
 	dir := t.TempDir()
 	f.cg(0, 0, 0)
-	f.setm(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
-	f.setm(50, 1, 2, 100, 0, "/", "herdr-core", "serve")
-	f.setm(60, 50, 3, 10, 0, "/", "herdr-core", "hold")
-	f.setm(61, 60, 4, 5, 0, "/", "bash")
-	f.setm(62, 61, 5, 1000, 0, "/", "claude")
+	f.setm(1, 0, 1, 0, 0, "/sbin/docker-init")
+	f.setm(50, 1, 2, 100, 0, "herdr-core", "serve")
+	f.setm(60, 50, 3, 10, 0, "herdr-core", "hold")
+	f.setm(61, 60, 4, 5, 0, "bash")
+	f.setm(62, 61, 5, 1000, 0, "claude")
 	if _, err := RecordCPU(dir, t0); err != nil {
 		t.Fatal(err)
 	}
 	f.gone(60)
 	f.gone(61)
 	f.gone(62)
-	f.setm(50, 1, 2, 103, 12, "/", "herdr-core", "serve")
-	f.setm(1, 0, 1, 0, 6+1020, "/", "/sbin/docker-init")
+	f.setm(50, 1, 2, 103, 12, "herdr-core", "serve")
+	f.setm(1, 0, 1, 0, 6+1020, "/sbin/docker-init")
 	f.cg(2*26*cpuTick, 0, 0)
 	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
@@ -1002,19 +1002,19 @@ func TestRecordCPUSplitZombieParentOrphanAtInit(t *testing.T) {
 	f := newFakeProc(t)
 	dir := t.TempDir()
 	f.cg(0, 0, 0)
-	f.setm(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
-	f.setm(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
-	f.setm(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
-	f.setm(51, 50, 4, 300, 0, "/", "claude")
-	f.setm(52, 51, 5, 200, 0, "/", "node")
+	f.setm(1, 0, 1, 0, 0, "/sbin/docker-init")
+	f.setm(40, 1, 2, 0, 0, "herdr-core", "serve")
+	f.setm(55, 40, 3, 0, 0, "herdr-core", "hold")
+	f.setm(51, 55, 4, 300, 0, "claude")
+	f.setm(52, 51, 5, 200, 0, "node")
 	if _, err := RecordCPU(dir, t0); err != nil {
 		t.Fatal(err)
 	}
-	f.setm(50, 40, 3, 4, 0, "/", "herdr-core", "hold") // 終わる前に自分で使った分は 50 に残す
-	f.zombie(50)
+	f.setm(55, 40, 3, 4, 0, "herdr-core", "hold") // 終わる前に自分で使った分は 55 に残す
+	f.zombie(55)
 	f.gone(51)
 	f.gone(52)
-	f.setm(1, 0, 1, 0, 310+204, "/", "/sbin/docker-init")
+	f.setm(1, 0, 1, 0, 310+204, "/sbin/docker-init")
 	f.cg(2*(14+4)*cpuTick, 0, 0)
 	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
