@@ -256,6 +256,7 @@
 14. セルに当てたあと、対話の Claude Code の担当を 1 人起動し、1 ターン以上動かす。その課題の `traces.jsonl` に、`claude_code.llm_request` の span が 1 つ以上あり、resource 属性に `andon.issue` と `andon.role` がある。`user.email` を持つ行が無い。証拠は、置き場のファイルに打った `jq` の出力である。当てたあとの検証の課題が、セルの本物で確かめる。対話のセッションで属性が載らないと分かったら、決めたこと 6 を見直す。
 15. 同じ検証で、受け口のプロセスを止めてから担当を 1 人起動する。起動が通り、起動のあと受け口が listen している。その担当の端末を片付けたあとも、受け口が listen している。証拠は検証の課題の報告である。
 16. 内訳を足した変更をセルに当てたあと、対話の Claude Code の担当の課題を 1 件片付ける。`andon trace <id>` に `claude_code.llm_request` が出る。`outcome.json` の `breakdown` のトークンの合計が、同じ課題の `sessions[].cost` のトークンの合計の上下 5% に入る。入らないときは、端末を片付けるときに最後の分が送られ切っていないかを調べ、結果を報告に書く。当てたあとの検証の課題が、セルの本物で確かめる。
+    - 追記（2026-12-17）: 比べる前に、会話の記録に残らない裏の呼び出しのトークンを、内訳のトークンの合計から引く。裏の呼び出しは、課題の `traces.jsonl` の `claude_code.llm_request` の span のうち、`query_source_safe` があって、その値が `repl_main_thread` でも `agent.` で始まる名前でもないものである（プロンプトの提案・compact・タイトル作り・サブエージェントの要約など）。内訳は `claude_code.llm_request` の全部を数え、`sessions[].cost` は会話の記録（本筋とサブエージェントの `.jsonl`）に残る呼び出しだけを数えるので、引かないと裏の呼び出しの分だけ内訳が多くなる。`query_source_safe` の無い span は会話の呼び出しに数え、引かない。課題の `traces.jsonl` が無いか開けないときは、引く数が決まらないので比べず、未確認とする。検証の道の `.claude/skills/verify-andon/scripts/breakdown.sh`（`side_tokens`）が、PR https://github.com/mitaku/andon/pull/933 からこの形で比べている。上下 5% の線は変えない。
 17. 対話の Codex のレビュアーを 1 人起動して片付ける。その課題のフォルダに、Codex の記録が 1 行以上ある。無いとき、課題に結べないときは、その事実と、内訳の `coverage` に欠けとして出ていることを、Codex の取り込みの課題の報告に書く。
 
 ## 価値の仮説
