@@ -708,6 +708,12 @@ func TestQuietRecordsRereadOnRewrite(t *testing.T) {
 // 変種: hc ls が blocked・error など、片付けられない状態を答えた端末にも、レビュアーの数によらず hc get を打たない。
 func TestCloseReturnedSkipsBlockedAndError(t *testing.T) {
 	for _, st := range []string{"blocked", "error", "stalled"} {
+		t.Run(st, func(t *testing.T) { skipsBusy(t, st) })
+	}
+}
+
+func skipsBusy(t *testing.T, st string) {
+	{
 		for _, n := range []int{6, 12} {
 			c := newQuietCell(t, n)
 			all := map[int]string{}
