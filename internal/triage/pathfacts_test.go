@@ -61,30 +61,75 @@ func silentOrigin(t *testing.T, stuck, hold string) {
 	}
 }
 
-// clone の置き場が repo でないとき、latestMainCtx は外側の repo（GHQ_ROOT を囲む、origin を持つ repo）を辿らず、
-// repo でないことを誤りで返す。辿ると、外側の repo の既定の branch の commit を clone のものとして返してしまう。
+// clone の置き場が repo でないとき、latestMainCtx は外側の repo（GHQ_ROOT を囲む、origin を持つ repo）を辿らず、誤りを返す。
+// 辿ると、外側の repo の既定の branch の commit を clone のものとして返してしまう。置き場が外側の repo の中を指す symlink の形と、
+// 確かめたあと（ls-remote の直前）に clone の .git が消える形も見る。
 func TestLatestMainSkipsOuterRepo(t *testing.T) {
+	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink", "確かめたあとに差し替わる"} {
+		t.Run(shape, func(t *testing.T) { latestMainOuter(t, shape) })
+	}
+}
+
+func latestMainOuter(t *testing.T, shape string) {
 	outer := t.TempDir()
-	origin, work := filepath.Join(outer, "o.git"), filepath.Join(outer, "work")
-	for _, args := range [][]string{{"init", "-q", "--bare", "-b", "main", origin}, {"init", "-q", "-b", "main", work}, {"-C", work, "remote", "add", "origin", origin},
-		{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a"}, {"-C", work, "push", "-q", "origin", "main"}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+	t.Setenv("HOME", outer)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git が無い")
+	}
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(real, args...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
+	origin, work := filepath.Join(outer, "o.git"), filepath.Join(outer, "work")
+	run("init", "-q", "--bare", "-b", "main", origin)
+	run("init", "-q", "-b", "main", work)
+	run("-C", work, "remote", "add", "origin", origin)
+	run("-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+	run("-C", work, "push", "-q", "origin", "main")
 	ghq := filepath.Join(work, "ghq")
 	t.Setenv("GHQ_ROOT", ghq)
-	t.Setenv("HOME", ghq)
-	if err := os.MkdirAll(filepath.Join(ghq, "github.com/example/app"), 0o755); err != nil {
+	clone := filepath.Join(ghq, "github.com/example/app")
+	if err := os.MkdirAll(filepath.Dir(clone), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, err := latestMain("github.com/example/app")
-	if err == nil || !strings.Contains(err.Error(), "repo でない") {
-		t.Errorf("repo でない clone で外側の repo を辿った: commit %q, err %v", got, err)
+	switch shape {
+	case "repo でないフォルダ":
+		if err := os.Mkdir(clone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	case "外側の repo の中を指す symlink":
+		plain := filepath.Join(work, "plain")
+		if err := os.Mkdir(plain, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(plain, clone); err != nil {
+			t.Fatal(err)
+		}
+	case "確かめたあとに差し替わる":
+		// clone は origin を持つ本物の repo。確かめ（rev-parse）のあと、ls-remote の直前に偽の git が clone の .git を消す
+		run("init", "-q", clone)
+		run("-C", clone, "remote", "add", "origin", origin)
+		bin := t.TempDir()
+		script := "#!/usr/bin/env bash\nfor a in \"$@\"; do [ \"$a\" = ls-remote ] && rm -rf " + clone + "/.git; done\nexec " + real + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	if got, err := latestMain("github.com/example/app"); err == nil {
+		t.Errorf("repo でない clone で外側の repo を辿った: commit %q", got)
+	}
+	if shape == "確かめたあとに差し替わる" {
+		return
 	}
 	// PathFacts も、外側の repo の木で照らさず、確かめられなかった理由の 1 行を返す（clone の置き場は書かない）
 	lines := PathFacts()("github.com/example/app", []string{"tests/a.sh"}, nil)
-	if len(lines) != 1 || !strings.Contains(lines[0], "確かめられなかった") || strings.Contains(lines[0], ghq) {
+	if len(lines) != 1 || !strings.Contains(lines[0], "確かめられなかった") || !strings.Contains(lines[0], "repo として読めない") || strings.Contains(lines[0], ghq) {
 		t.Errorf("理由の 1 行でない: %q", lines)
 	}
 }
