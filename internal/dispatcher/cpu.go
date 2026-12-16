@@ -42,26 +42,39 @@ type cpuLast struct {
 	Usage  int64              `json:"usage_usec"`
 	Cgroup map[string]int64   `json:"cgroup"`
 	Procs  map[string]cpuSeen `json:"procs"`
+	// Split はプロセスごとの Sys を持つ記録か。前の形の記録は Sys を持たず、差を出すと一生分の system になるので、割れを書かない
+	Split bool `json:"split,omitempty"`
+	// Processes は /proc/stat の processes（ホストの起動から生まれたプロセスの数）。読めなかった記録と前の形の記録は持たない
+	Processes *int64 `json:"processes,omitempty"`
 }
 
 type cpuSeen struct {
 	PPID  int   `json:"ppid"`
-	Ticks int64 `json:"ticks"` // utime+stime+cutime+cstime（自分と、待ち終えた子の分）
+	Ticks int64 `json:"ticks"`         // utime+stime+cutime+cstime（自分と、待ち終えた子の分）
+	Sys   int64 `json:"sys,omitempty"` // そのうち stime+cstime（カーネルの時間）
 }
 
 // CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
 // baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直して累計が戻った）で、delta・issues・top を持たない。
 type CPULine struct {
-	At         string           `json:"at"`
-	Secs       int64            `json:"secs,omitempty"`
-	Baseline   bool             `json:"baseline,omitempty"`
-	LimitCPUs  float64          `json:"limit_cpus,omitempty"`
-	Cgroup     map[string]int64 `json:"cgroup"`
-	Delta      map[string]int64 `json:"delta,omitempty"`
-	Issues     map[string]int64 `json:"issues,omitempty"`
-	Cmds       map[string]int64 `json:"cmds,omitempty"`
-	Top        []CPUProc        `json:"top,omitempty"`
-	Unassigned *int64           `json:"unassigned_usec,omitempty"`
+	At         string              `json:"at"`
+	Secs       int64               `json:"secs,omitempty"`
+	Baseline   bool                `json:"baseline,omitempty"`
+	LimitCPUs  float64             `json:"limit_cpus,omitempty"`
+	Cgroup     map[string]int64    `json:"cgroup"`
+	Delta      map[string]int64    `json:"delta,omitempty"`
+	Issues     map[string]int64    `json:"issues,omitempty"`
+	Cmds       map[string]int64    `json:"cmds,omitempty"`
+	CmdsSplit  map[string]CPUSplit `json:"cmds_split,omitempty"`
+	Processes  *int64              `json:"processes,omitempty"`
+	Top        []CPUProc           `json:"top,omitempty"`
+	Unassigned *int64              `json:"unassigned_usec,omitempty"`
+}
+
+// CPUSplit は cmds の 1 つの頭の、ユーザーの時間とカーネルの時間の割れ。和は cmds の値と同じ。
+type CPUSplit struct {
+	User   int64 `json:"user_usec"`
+	System int64 `json:"system_usec"`
 }
 
 // CPUProc は間に CPU を使ったプロセス 1 つ。args は引数の頭（パスや短い語だけ。秘密になりうる形は書かない）。
@@ -79,6 +92,7 @@ type cpuProcInfo struct {
 	pid, ppid int
 	key       string
 	ticks     int64
+	sys       int64 // ticks のうち stime+cstime
 	start     int64 // 起動の時刻（ホストの起動からの tick）
 	zombie    bool  // 終わって親に待たれていない（state Z）。子はもう pid 1 に引き取られている
 }
@@ -137,9 +151,17 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	} else {
 		fillDelta(&line, last, procs, at)
 	}
-	next := cpuLast{At: at, Init: init, Usage: usage, Cgroup: stat, Procs: map[string]cpuSeen{}}
+	forks, forksOK := readForks()
+	if forksOK && !line.Baseline && last.Processes != nil && forks >= *last.Processes {
+		n := forks - *last.Processes
+		line.Processes = &n
+	}
+	next := cpuLast{At: at, Init: init, Usage: usage, Cgroup: stat, Procs: map[string]cpuSeen{}, Split: true}
+	if forksOK {
+		next.Processes = &forks
+	}
 	for _, p := range procs {
-		next.Procs[p.key] = cpuSeen{PPID: p.ppid, Ticks: p.ticks}
+		next.Procs[p.key] = cpuSeen{PPID: p.ppid, Ticks: p.ticks, Sys: p.sys}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
@@ -181,7 +203,12 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 			line.Delta[k] = v - p
 		}
 	}
-	used := attribute(last.Procs, procs)
+	used := attribute(last.Procs, procs, false)
+	var sys []int64
+	if last.Split {
+		sys = attribute(last.Procs, procs, true)
+	}
+	split := map[string]CPUSplit{}
 	issues := issueOf(procs)
 	line.Issues = map[string]int64{}
 	cmds := map[string]int64{}
@@ -200,7 +227,16 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 		}
 		line.Issues[key] += usec
 		cmd, args := cmdOf(p.pid)
-		cmds[strings.TrimSpace(cmd+" "+strings.Join(args, " "))] += usec
+		head := strings.TrimSpace(cmd + " " + strings.Join(args, " "))
+		cmds[head] += usec
+		if sys != nil {
+			// カーネルの時間は全体の分を超えず、負にしない（引き残りの扱いが全体と別に効くため）
+			s := min(max(sys[i], 0), used[i]) * cpuTick
+			sp := split[head]
+			sp.User += usec - s
+			sp.System += s
+			split[head] = sp
+		}
 		top = append(top, CPUProc{PID: p.pid, PPID: p.ppid, Cmd: cmd, Args: args, Issue: is, Usec: usec, Start: p.startAt()})
 	}
 	sort.SliceStable(top, func(a, b int) bool {
@@ -214,6 +250,18 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 	}
 	line.Top = top
 	line.Cmds = topCmds(cmds)
+	if sys != nil {
+		line.CmdsSplit = map[string]CPUSplit{}
+		for head, sp := range split {
+			if _, kept := line.Cmds[head]; !kept {
+				head = "-" // topCmds が "-" に足した頭は、割れも "-" に足す
+			}
+			got := line.CmdsSplit[head]
+			got.User += sp.User
+			got.System += sp.System
+			line.CmdsSplit[head] = got
+		}
+	}
 	rest := line.Delta["usage_usec"] - sum
 	line.Unassigned = &rest
 }
@@ -253,7 +301,14 @@ func topCmds(cmds map[string]int64) map[string]int64 {
 // 刈り取るので、時間は祖先でなく pid 1 の cutime に移る。そのとき祖先の増えより引く分が大きく、引き残りが出る。引き残りは、
 // 消えた親を通ってたどり着いた分までを pid 1 で引く（祖先は 0 にする）。たどり着いた祖先が zombie なら、子は終わるときに
 // pid 1 へ渡っているので、初めから pid 1 で引く。pid 1 でも引き切れずに負になったら 0 と数える（呼び手が飛ばす）。
-func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
+// sys なら、stime+cstime（カーネルの時間）だけを同じ分け方で分ける。
+func attribute(last map[string]cpuSeen, procs []cpuProcInfo, sys bool) []int64 {
+	ticks := func(s cpuSeen) int64 {
+		if sys {
+			return s.Sys
+		}
+		return s.Ticks
+	}
 	now := map[string]bool{}
 	byPID := map[int]int{}
 	zombie := map[int]bool{}
@@ -262,9 +317,13 @@ func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 		now[p.key] = true
 		byPID[p.pid] = i
 		zombie[p.pid] = p.zombie
-		used[i] = p.ticks
+		own := p.ticks
+		if sys {
+			own = p.sys
+		}
+		used[i] = own
 		if prev, ok := last[p.key]; ok {
-			used[i] = p.ticks - prev.Ticks
+			used[i] = own - ticks(prev)
 		}
 	}
 	gone := map[int]cpuSeen{}
@@ -295,9 +354,9 @@ func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 			i, ok = byPID[1]
 		}
 		if ok {
-			used[i] -= prev.Ticks
+			used[i] -= ticks(prev)
 			if viaDead {
-				orphan[i] += prev.Ticks
+				orphan[i] += ticks(prev)
 			}
 		}
 	}
@@ -330,6 +389,21 @@ var cpuBoot = func() (time.Time, error) {
 		}
 	}
 	return time.Time{}, errors.New("btime が無い")
+}
+
+// readForks は /proc/stat の processes（ホストの起動から生まれたプロセスの数）を読む。読めなければ false。
+func readForks() (int64, bool) {
+	b, err := os.ReadFile(filepath.Join(cpuProcRoot, "stat"))
+	if err != nil {
+		return 0, false
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "processes "); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			return n, err == nil && n >= 0
+		}
+	}
+	return 0, false
 }
 
 func (p cpuProcInfo) startAt() string {
@@ -420,7 +494,7 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 		n, _ := strconv.ParseInt(f[k], 10, 64)
 		return n
 	}
-	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), start: num(19), zombie: f[0] == "Z"}
+	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), sys: num(12) + num(14), start: num(19), zombie: f[0] == "Z"}
 	p.key = strconv.Itoa(pid) + ":" + strconv.FormatInt(p.start, 10)
 	return p, true
 }
