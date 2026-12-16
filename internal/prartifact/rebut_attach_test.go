@@ -114,7 +114,7 @@ func TestAttachRefusesDirty(t *testing.T) {
 func TestAttachRefusesEmptyLike(t *testing.T) {
 	_, id, _ := attachIssue(t)
 	guide := filepath.Join(t.TempDir(), "g.md")
-	for _, body := range []string{"﻿\n", "<!-- 下書き -->\n\n"} {
+	for _, body := range []string{"\uFEFF\n", "<!-- 下書き -->\n\n"} {
 		os.WriteFile(guide, []byte(body), 0o644)
 		var out bytes.Buffer
 		if rc := AttachMain([]string{id, "--guide", guide}, nil, &out, &out); rc != exitFail {
