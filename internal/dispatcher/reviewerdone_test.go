@@ -2,6 +2,8 @@ package dispatcher
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,8 +77,15 @@ func TestReviewerClosable(t *testing.T) {
 const closeHc = `#!/usr/bin/env bash
 d=$FAKE_HC
 case $1 in
-  get) [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
+  get) echo "$2" >>"$d/hc-get"; [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
   *) echo "unexpected hc $1" >&2; exit 9 ;;
+esac
+`
+
+const closeKanban = `#!/usr/bin/env bash
+case $1 in
+  list) cat "$FAKE_HC/list.json" ;;
+  *) echo "unexpected kanban $1" >&2; exit 9 ;;
 esac
 `
 
@@ -96,7 +105,7 @@ func TestCloseReturned(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, body := range map[string]string{"hc": closeHc, "andon": closeAndon} {
+	for name, body := range map[string]string{"hc": closeHc, "andon": closeAndon, "kanban": closeKanban} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -132,8 +141,28 @@ func TestCloseReturned(t *testing.T) {
 		// 前の回を片付けないうちに後の回が返した: 前の回は片付けない（照合の順を変えない）。後の回は返して 5 分なので待つ
 		{"id": "S-7-r1", "parent": "S-7", "profile": "codex-review", "status": "review", "agent": "t71", "updated": ago(20)},
 		{"id": "S-7-r2", "parent": "S-7", "profile": "codex-review", "status": "review", "agent": "t72", "updated": ago(5)},
+		rev("S-8-r1", "review", "t81"), // 写しは review だが、読み直すと doing に戻っている → 片付けない
+		{"id": "S-9-r1", "parent": "S-9", "profile": "codex-review", "status": "review", "agent": "t91", "updated": ago(20)},
+		{"id": "S-9-r2", "parent": "S-9", "profile": "codex-review", "status": "doing", "agent": "t92", "updated": ago(15)}, // 読み直すと返している
+		rev("S-10-r1", "review", ""), // agent が書かれていない: 端末を確かめられないので片付けない
 	}
-	for _, a := range []string{"t1", "t11", "t12", "t15", "t16", "t2", "t71", "t72"} {
+	fresh := make([]ledger.Issue, 0, len(p.tasks))
+	for _, x := range p.tasks {
+		y := ledger.Issue{}
+		for k, v := range x {
+			y[k] = v
+		}
+		switch y.Str("id") {
+		case "S-8-r1":
+			y["status"] = "doing"
+		case "S-9-r2":
+			y["status"], y["updated"] = "review", ago(1)
+		}
+		fresh = append(fresh, y)
+	}
+	b, _ := json.Marshal(fresh)
+	put("list.json", string(b))
+	for _, a := range []string{"t1", "t11", "t12", "t15", "t16", "t2", "t71", "t72", "t81", "t91", "t92"} {
 		term(a, "idle")
 	}
 	term("t13", "working")
@@ -152,6 +181,9 @@ func TestCloseReturned(t *testing.T) {
 		row(30, "S-2", "review"),
 		row(20, "S-7-r1", "review"),
 		row(5, "S-7-r2", "review"),
+		row(11, "S-8-r1", "review"),
+		row(11, "S-9-r1", "review"),
+		row(11, "S-10-r1", "review"),
 	}
 	called := func() []string {
 		t.Helper()
@@ -167,6 +199,35 @@ func TestCloseReturned(t *testing.T) {
 	if got, want := called(), []string{"issue finish S-1-r1", "issue finish S-1-r4"}; !slices.Equal(got, want) {
 		t.Fatalf("打った andon = %q（want %q）\nlog:\n%s", got, want, log.String())
 	}
+	// 片付けない課題の端末を見に行かない（前の回で最後でない S-7-r1・agent の無い S-10-r1・返して間の無い S-1-r2）
+	gets, _ := os.ReadFile(filepath.Join(d, "hc-get"))
+	for _, a := range []string{"t12", "t71"} {
+		if slices.Contains(strings.Fields(string(gets)), a) {
+			t.Errorf("片付けない課題の端末 %s に hc get を打った: %q", a, gets)
+		}
+	}
+
+	// log.jsonl を読み切れなかった巡は片付けない（最後の review の行を取りこぼして、返し直した時刻より前から数えうる）
+	p.rowsErr = errors.New("読めない行を飛ばした")
+	p.closeReturned(now)
+	if got := called(); got != nil {
+		t.Fatalf("log.jsonl を読み切れない巡で打った andon = %q", got)
+	}
+	p.rowsErr = nil
+
+	// 読み直しの変種: 課題の一覧を読み直せない巡と、読み直すと元の課題の finish が先に片付けていた（done）巡は打たない
+	list, _ := os.ReadFile(filepath.Join(d, "list.json"))
+	put("list.json", "壊れた一覧")
+	p.closeReturned(now)
+	if got := called(); got != nil {
+		t.Fatalf("課題の一覧を読み直せない巡で打った andon = %q", got)
+	}
+	put("list.json", strings.ReplaceAll(string(list), `"status":"review"`, `"status":"done"`))
+	p.closeReturned(now)
+	if got := called(); got != nil {
+		t.Fatalf("読み直すと done の課題に打った andon = %q", got)
+	}
+	put("list.json", string(list))
 
 	// 片付けられなければログに 1 行で、同じ理由は繰り返さない。次の巡で打ち直す
 	put("finish-rc", "1")
@@ -200,6 +261,8 @@ func TestLatestReturned(t *testing.T) {
 		{"前の回のほうが後に終わった", []ledger.Issue{r1, r("S-1-r0", "done", "2026-12-11T10:00:00Z")}, true},
 		{"同じ時刻なら id の後", []ledger.Issue{r1, r("S-1-r2", "review", "2026-12-11T10:34:00Z")}, false},
 		{"ほかの元の課題のレビュアー", []ledger.Issue{r1, {"id": "S-2-r1", "parent": "S-2", "profile": "codex-review", "status": "review", "updated": "2026-12-11T11:00:00Z"}}, true},
+		{"前の回が返したまま残っている", []ledger.Issue{r1, r("S-1-r0", "review", "2026-12-11T10:00:00Z")}, false},
+		{"照合に数えない同じブランドの後の子（守る側に倒す）", []ledger.Issue{r1, {"id": "S-1-r2", "parent": "S-1", "profile": "claude-review", "status": "review", "updated": "2026-12-11T10:40:00Z"}}, false},
 		{"レビュアーでない子", []ledger.Issue{r1, {"id": "S-9", "parent": "S-1", "profile": "claude", "status": "review", "updated": "2026-12-11T11:00:00Z"}}, true},
 	}
 	for _, c := range cases {

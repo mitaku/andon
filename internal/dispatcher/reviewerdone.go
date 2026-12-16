@@ -50,29 +50,41 @@ func ReviewerClosable(status string, returned time.Time, ok bool, s Seen, now ti
 	return s.Gone || s.Status == "idle" || s.Status == "done"
 }
 
-// closeReturned は、返したレビュアーの課題に andon issue finish を打つ（1 巡の 5h）。失敗はログに 1 行（同じ理由は繰り返さない）で、
+// closeReturned は、返したレビュアーの課題に andon issue finish を打つ（1 巡の 5a）。失敗はログに 1 行（同じ理由は繰り返さない）で、
 // 次の巡で打ち直す。初めて見る kanban でも打つ（知らせを積まないので、流す過去が無い）。
+// log.jsonl を読み切れなかった巡は打たない（最後の review の行を取りこぼすと、返し直す前の時刻から間を数えうる）。
+// 端末を見る前に写しで絞り（片付けない課題の端末に hc get を打たない）、端末を見たあと、打つ直前に kanban を読み直して
+// status と兄弟の順を確かめ直す（巡の始めの写しのあとに doing へ戻った・後の回が返した、を取りこぼさない）。
+// 確かめ直してから finish が端末を止めるまでの間に、端末に打たれて動き出すことは防げない（hc kill に状態の条件が無い）。
 func (p *project) closeReturned(now time.Time) {
+	if p.rowsErr != nil {
+		return
+	}
 	for _, t := range p.tasks {
 		id, agent := t.Str("id"), t.Str("agent")
-		if !isReviewer(t) || t.Str("status") != "review" || !idRe.MatchString(id) {
-			continue
+		if !isReviewer(t) || t.Str("status") != "review" || !idRe.MatchString(id) || !agentRe.MatchString(agent) {
+			continue // agent が無い・形が違えば端末を確かめられないので、元の課題の finish に任せる
 		}
 		at, ok := ReturnedAt(p.rows, id)
-		if !ok || now.Sub(at) < reviewerLinger {
+		if !ok || now.Sub(at) < reviewerLinger || !LatestReturned(p.tasks, t) {
 			continue
 		}
-		s := Seen{Gone: true}
-		if agent != "" {
-			if !agentRe.MatchString(agent) {
-				continue
-			}
-			var read bool
-			if s, read = p.seen(agent); !read {
-				continue
+		s, read := p.seen(agent)
+		if !read || !ReviewerClosable(t.Str("status"), at, ok, s, now) {
+			continue
+		}
+		tasks, err := p.l.List()
+		if err != nil {
+			p.logf("%s のレビュアーの課題を読み直せない（片付けは次の巡で）: %v", id, err)
+			continue
+		}
+		cur := ledger.Issue(nil)
+		for _, x := range tasks {
+			if x.Str("id") == id {
+				cur = x
 			}
 		}
-		if !ReviewerClosable(t.Str("status"), at, ok, s, now) || !LatestReturned(p.tasks, t) {
+		if cur == nil || cur.Str("status") != "review" || cur.Str("agent") != agent || !LatestReturned(tasks, cur) {
 			continue
 		}
 		key := p.l.Slug + "|" + id
@@ -97,12 +109,19 @@ func (p *project) closeReturned(now time.Time) {
 // 照合（internal/ledger/ledger.go の reviewers）は返したレビュアーを updated の順（同じなら id の順）に並べて最後を読み、
 // finish の kanban done は updated を今に書き換える。後の回が返したあとに前の回を片付けると、前の回の古いレビューが最後に
 // 見えてしまう。最後のものだけを片付ければ、片付けても順は変わらない。最後でない前の回は、元の課題の finish で片付く。
+// 返したまま（review）の兄弟がいるときも片付けない。片付けたあとで元の課題の finish がその兄弟を done にすると、
+// その兄弟の updated が一番後になる（元の課題の finish が子を片付けたあとに落ちて、元の課題が残ると照合に効く）。
+// 照合に数えない兄弟（同じブランド・担当が作った子）も数え、片付けない側に倒す。
 func LatestReturned(tasks []ledger.Issue, t ledger.Issue) bool {
 	for _, c := range tasks {
 		if c.Str("parent") != t.Str("parent") || c.Str("id") == t.Str("id") || !isReviewer(c) {
 			continue
 		}
-		if s := c.Str("status"); s != "review" && s != "done" {
+		s := c.Str("status")
+		if s == "review" {
+			return false // 返したまま残っている兄弟がいる。あとで元の課題の finish が片付けると、その兄弟が最後に入れ替わる
+		}
+		if s != "done" {
 			continue
 		}
 		if a, b := c.Str("updated"), t.Str("updated"); a > b || (a == b && ledger.IDLess(t.Str("id"), c.Str("id"))) {

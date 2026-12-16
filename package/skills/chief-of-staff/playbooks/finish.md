@@ -21,7 +21,7 @@
 - dispatcher が止まっているときは、`review`・`doing` の課題なら `andon issue settle <id>` を打つ（dispatcher が打つのと同じ。マージを確かめ、gate の問いを閉じて片付ける。出力の `notify[]` が届くはずだった行）。`report.json` に `pr` が無い課題をオーナーがマージしたときだけ、`gh pr view <n> --repo <owner/repo> --json state -q .state` が `MERGED` を確かめてから `andon issue finish <id>`（レビュアーの子課題と detached worktree も片付く）。
   受け取られていない問い（`open`・`answered`。レビュアーの子課題のものも）があると、端末にも worktree にも触らずに止まる（課題は元の状態のまま）。commit していない変更があっても止まる。そのときは担当に聞くか、オーナーへ。やめる課題も、問いを閉じて（`kanban answer --decided-by chief-of-staff`・`kanban received`）から打ち直す。
 - マージせずにやめる課題は、**オーナーの go を取ってから** `andon issue finish <id>`（branch は残る）。その課題の上に積んだ課題（`kanban list --json | jq '.[] | select(.stacked_on == "<id>")'`）があれば、go を取る同じ返事で「S-y（タイトル）がこの上に積んである。やめると、S-y もやめるか、この変更なしで続けるかを次に聞く」と言う（ADR-0067 決めたこと 14）。積んだ課題が `review` なら、次の問いは gate の `behind` の通知が届いてから `watch.md` の表で出す。積んだ課題が `doing` なら gate は回っておらず通知は届かないうえ、担当が PR の前か submit の前の `andon issue restack` で黙って載せ替えてしまう。そこで finish の前に担当へ `hc send <agent> "前の課題 <id>（タイトル）をやめる。答えを送るまで andon issue restack・PR・submit を打たずに待って"` を送り、finish のあと同じ問いを出す（選択肢と答えのあとは `watch.md` の「マージされずに終わった」の行と同じ）。
-- レビュアーの課題は、元の課題の `andon issue finish` で片付く。元の課題をやめずにレビュアーだけ残っていれば `andon issue finish <レビュアーの id>` と detached の worktree の `git worktree remove`。
+- 報告を返したレビュアーの課題は、返して 10 分たち端末がターンを終えると、dispatcher が片付ける（`docs/dispatcher.md` §2.18）。残りは元の課題の `andon issue finish` で片付く。レビュアーを手で片付けない（後の回が返したあとに前の回を片付けると、照合が前の回の古いレビューを最後と読む）。
 - finish のたびに、報告とオーナーの手直しを wiki の `raw/` に写して ingest する（`wiki.md`）。
 - 太らせて寝かせない（規約4）: MERGED を確かめたら `andon issue finish`。
 - 復旧は git・テスト・報告が正（規約5）。報告は kanban の `issues/<id>/report.md`。
