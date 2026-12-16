@@ -302,11 +302,12 @@ func LoadTable(pkg, ws string) (*Table, string, error) {
 	return &t, warn, nil
 }
 
-func getenv(k, def string) string {
-	if v := os.Getenv(k); v != "" {
+// andonHome はパッケージの置き場（ANDON_HOME。無ければ /opt/andon）。条件表 package/gate.json を読む。
+func andonHome() string {
+	if v := os.Getenv("ANDON_HOME"); v != "" {
 		return v
 	}
-	return def
+	return "/opt/andon"
 }
 
 func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
@@ -367,7 +368,7 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 		return nil, "", holding(fmt.Sprintf("Chief of Staff が PR を止めている（理由の課題 %s）。andon issue unhold で外すまで gate は回らない", reason))
 	}
 	ws := delegate.Workspace()
-	table, warn, err := LoadTable(getenv("ANDON_HOME", "/opt/andon"), ws)
+	table, warn, err := LoadTable(andonHome(), ws)
 	if err != nil {
 		return nil, "", err
 	}

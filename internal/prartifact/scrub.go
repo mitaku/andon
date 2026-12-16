@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ type Scrubber struct {
 	Roots    []string // セルのパスの根（これで始まる絶対パスを省く）
 	Prefixes []string // 課題番号の頭（S なら S-0012 を省く）
 	Cell     string   // セルの名前（空なら見ない）
+	Allowed  []string // Found が通す課題番号（大文字。repo にもう出ている架空の番号。担当が書いた案内と見出しだけで使う）
 }
 
 var redactedRe = regexp.MustCompile(`\[REDACTED:[a-z-]+\]`)
@@ -176,11 +178,39 @@ func (s *Scrubber) Found(body string) (string, bool) {
 	if m := s.pathRe().FindStringSubmatch(probe); m != nil {
 		return "セルのパス", true
 	}
-	if re := s.numberRe(); re != nil && re.MatchString(probe) {
-		return "課題番号", true
+	for _, n := range s.numbers(probe) {
+		if !slices.Contains(s.Allowed, n) {
+			return "課題番号 " + n, true
+		}
 	}
 	if re := s.cellRe(); re != nil && re.MatchString(probe) {
 		return "セルの名前", true
 	}
 	return "", false
+}
+
+// Numbers は文 t の中の課題番号を、Found と同じ見方（見えない字を消し、全角を半角にし、効かない形の記号を戻す）で拾い、
+// 大文字にして返す（同じ番号は 1 つ）。
+func (s *Scrubber) Numbers(t string) []string {
+	return s.numbers(fold(strings.NewReplacer(Omitted, "[]", `\`, "", zwsp, "").Replace(t)))
+}
+
+func (s *Scrubber) numbers(probe string) []string {
+	re := s.numberRe()
+	if re == nil {
+		return nil
+	}
+	var out []string
+	for rest := probe; ; {
+		loc := re.FindStringSubmatchIndex(rest)
+		if loc == nil {
+			break
+		}
+		n := strings.ToUpper(rest[loc[3]:loc[4]])
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+		rest = rest[loc[4]:] // 後ろの区切りの字は次の番号の前の区切りにもなる
+	}
+	return out
 }

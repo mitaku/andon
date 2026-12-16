@@ -30,6 +30,7 @@
 | §29 ボードの課題（`andon issue board --json`・`andon issue history --json` の出力） | `schema/issue-board.schema.json` |
 | §31 束の記録（`batch.jsonl`） | `schema/batch.schema.json` |
 | §32 PR の Artifact を出した記録（`published.json`） | `schema/published.schema.json` |
+| §33 担当が渡した変更の案内と画面の前後（`attached.json`） | `schema/attached.schema.json` |
 
 `schema/process/` の2本（`workstream`・`state`）は、エージェントと機械の間の約束ではなく、オーナーが書く流れと状態の定義（`process/` の YAML）の形。読み方は [process/README.md](process/README.md)、検査は `tests/process.sh`（[ADR-0017](adr/0017-process-definitions.md)）。
 
@@ -76,6 +77,7 @@ projects/<slug>/kanban/
       retro-applied.json          andon retro apply（§21。Chief of Staff が打つ。足した課題と捨てたパターン）
       batch.jsonl                 andon task（§31。束の課題の行の記録。行を足した・済んだ・持ち越した。追記だけ）
       artifacts/published.json    andon issue publish（§32。PR の Artifacts に何を出したか。判定した head ごとに最後の回）
+      artifacts/attached.json     andon issue attach（§33。担当が渡した変更の案内と画面の前後。中身は artifacts/files/<hash>.md・.png）
   chief-of-staff/launches.jsonl   andon open（§18。Chief of Staff は課題を持たないので kanban の直下）
   routines/<name>.yaml            オーナー（kanban のルーチン。形式は ledger.md。Andon が読む欄 idle_hours は §22 の下）
   log.jsonl                       kanban の CLI が書く（§22）。by で履歴を照合
@@ -1612,12 +1614,40 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 | `heads[].attempts` | その head を打った回数。材料が読めずに諦めた回も数える |
 | `heads[].ok` | 最後の回で、出す Artifact を全部書けた。材料の無い Artifact は出さないので、出すものが無かった head は `artifacts` が空で `ok: true` |
 | `heads[].error` | Artifact を 1 つも作れずに止まった理由（`report.json`・kanban の履歴・`runs/` が読めない）。1 行。`ok` のときは書かない。Artifact を作れた回の理由（gate の記録の PR の URL が読めない・PUT の失敗・上限の時間切れ）は、Artifact ごとの `error` に書く |
-| `heads[].artifacts[]` | Artifact ごとの結果。`name` は固定の名前（この command が出すのは `検証` と `レビュー`。決めたこと 4）、`hash` は作った本文の sha256、`ok` は書けたか、`error` は書けなかった理由（gate の記録の PR の URL が読めない・PUT の失敗・上限の時間切れ・作り終えた本文にセルの中の語が残った。1 行） |
+| `heads[].artifacts[]` | Artifact ごとの結果。`name` は固定の名前（`検証`・`レビュー`・`変更の案内`・`画面の前後`。後の 2 つは担当が `andon issue attach` で渡したときだけ。決めたこと 4）、`hash` は作った本文の sha256、`ok` は書けたか、`error` は書けなかった理由（gate の記録の PR の URL が読めない・PUT の失敗・上限の時間切れ・作り終えた本文にセルの中の語が残った。1 行） |
 
 - **読み手**: dispatcher（`ok` の head と、`attempts` が 3 に届いた head を出し直さない。[dispatcher.md](dispatcher.md) §2.19）と、`--due` で打たれたこの command（自分の lock の中で見直す）。gate・計測・振り返りは読まない。読めない（形が違う）記録は無いと取り違えず、その課題を出さず、dispatcher のログに理由を 1 回出す。
 - **出す課題**: `review` か `done` の、gate を通る課題（レビュアー・Chief Engineer・repo の無い課題・調べる課題は出さない）で、いちばん新しい gate の記録が `approve` か `needs_human` のもの。dispatcher が拾うのは、その記録が 24 時間以内のものだけ。手で打てば、24 時間を過ぎた記録でも、出し終えた head でも、いちばん新しい gate の記録の head に出し直す（1 回と数える）。手で打つ回も、課題が `review` か `done` で、いちばん新しい判定が `approve` か `needs_human` でなければ断る（`--dry-run` も同じ）。gate の記録が無いときも断る（どちらも終了コード 3）。
 - **出さないとき**: `project.json` の `pr_artifacts` が `false` か、`project.json` が読めない（§11）ときは、送らず記録も書かずに終了コード 4。`--dry-run` は `project.json` を見ず、何も送らず書かずに、作った本文を標準出力に出す。`--due`（dispatcher が打つ形）は、課題の lock の中で、課題が `review` か `done` で、いちばん新しい gate の記録が `approve` か `needs_human` の 24 時間以内のもので、その head が出し終えておらず 3 回に届いていないかを見直し、当たらなければ何もせずに 0 で終わる（拾ってから起動するまでに判定が差し戻しに変わった回に出さない）。
 - **送り先**: gate の記録の `pr`（判定した PR）。`report.json` の `pr` があとで書き換わっても、判定していない PR へは出さない。
-- **中身**: 「検証」は `report.json` の `acceptance[]`（`text` があれば条件の文も）と `library/runs/` の記録の command・終了コード・見込み・commit・時刻で、検査の出力は載せない。「レビュー」は、レビューに数えるレビュアーの課題を作った順に並べた回ごとの `findings.json`（`text`・`checked` があれば）と、`report.json` の `waived[]`。外へ出す前に、秘密の形・セルのパス・そのプロジェクトの課題番号・セルの名前を省いて「［セルの中の記録のため省略］」と書き、作り終えた本文にまた当てる。残ればその Artifact は出さない（決めたこと 10）。セルの名前が repo の owner か名前と同じときは、もう外に出ている語として省かない（含むだけなら省く）（[decisions/2026-12-16-pr-artifact-cell-name-in-repo.md](decisions/2026-12-16-pr-artifact-cell-name-in-repo.md)）。
-- **送り方**: `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/artifacts/<名前> --input -` に `{"type": "generic", "body": …, "commit_oid": <head>}` を標準入力で渡す（決めたこと 12）。1 回は全部で 20 秒を上限にし、過ぎたら残りの PUT を諦める。kanban の CLI や `project.json` を読む git が返らないときは、上限の 2 秒あとに止まる（その回は記録に残らないが、dispatcher も起動の回数を 3 回で止める）。kanban の lock も dispatcher の控えの lock も取らない。取るのは、セルで 1 つの lock（dispatcher の控えの置き場の `.publish.lock`。dispatcher から fd 3 で渡されたらそれを使い、この先で起動する command に受け継がせない）と、課題の `library/artifacts/.publish.lock` の 2 つで、どちらかを持つほかの publish がいれば終了コード 5。
+- **中身**: 「検証」は `report.json` の `acceptance[]`（`text` があれば条件の文も）と `library/runs/` の記録の command・終了コード・見込み・commit・時刻で、検査の出力は載せない。「レビュー」は、レビューに数えるレビュアーの課題を作った順に並べた回ごとの `findings.json`（`text`・`checked` があれば）と、`report.json` の `waived[]`。「変更の案内」と「画面の前後」は、担当が渡したもの（§33）。外へ出す前に、秘密の形・セルのパス・そのプロジェクトの課題番号・セルの名前を省いて「［セルの中の記録のため省略］」と書き、作り終えた本文にまた当てる。残ればその Artifact は出さない（決めたこと 10）。セルの名前が repo の owner か名前と同じときは、もう外に出ている語として省かない（含むだけなら省く）（[decisions/2026-12-16-pr-artifact-cell-name-in-repo.md](decisions/2026-12-16-pr-artifact-cell-name-in-repo.md)）。
+- **送り方**: `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/artifacts/<名前> --input -` に `{"type": …, "body": …, "commit_oid": <head>}` を標準入力で渡す（決めたこと 12）。`type` は「画面の前後」だけ `embedded_html`（HTML）で、ほかは `generic`（Markdown）。「変更の案内」と「画面の前後」は、渡した時の commit が判定した head と同じときだけ `commit_oid` を付け、違えば付けずに先頭に渡した時の commit を書く（決めたこと 11）。1 回は全部で 20 秒を上限にし、過ぎたら残りの PUT を諦める。kanban の CLI や `project.json` を読む git が返らないときは、上限の 2 秒あとに止まる（その回は記録に残らないが、dispatcher も起動の回数を 3 回で止める）。kanban の lock も dispatcher の控えの lock も取らない。取るのは、セルで 1 つの lock（dispatcher の控えの置き場の `.publish.lock`。dispatcher から fd 3 で渡されたらそれを使い、この先で起動する command に受け継がせない）と、課題の `library/artifacts/.publish.lock` の 2 つで、どちらかを持つほかの publish がいれば終了コード 5。
 
+## 33. 担当が渡した変更の案内と画面の前後（`attached.json`）
+
+`andon issue attach <id>` が、担当から受け取った「変更の案内」（Markdown）と「画面の前後」の画像の組の控え（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 8〜11）。置き場は課題の `library/artifacts/attached.json`。中身は同じ置き場の `files/<hex>.md`（案内）と `files/<hex>.png`（画像）に、中身の sha256 の名前で置く。書くのはこの command だけ。
+
+```json
+{
+  "issue": "S-0012",
+  "guide": {"hash": "sha256:5f1d0b6e2a4c8d9e7f3a1b2c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70", "commit": "1111111111111111111111111111111111111111", "at": "2026-12-16T05:00:00Z"},
+  "screens": [
+    {"title": "設定の画面", "before": "sha256:0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9", "after": "sha256:9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0", "commit": "1111111111111111111111111111111111111111", "at": "2026-12-16T05:01:00Z"},
+    {"title": "新しい一覧の画面", "after": "sha256:1029384756afbecd1029384756afbecd1029384756afbecd1029384756afbecd", "commit": "1111111111111111111111111111111111111111", "at": "2026-12-16T05:02:00Z"}
+  ],
+  "allowed": ["S-0001"]
+}
+```
+
+| キー | 意味 |
+|---|---|
+| `issue` | 課題 |
+| `guide` | 変更の案内。渡すまで無い。渡し直すと置き換わる。`hash` は中身の sha256、`commit` は渡した時の worktree の HEAD、`at` は渡した時刻（UTC） |
+| `screens[]` | 画面ごとに 1 行（初めて渡した順）。同じ見出し（`title`）で渡し直すと、その行を置き換える。`before` は前の画像（前の無い新しい画面では無い）、`after` は後の画像、`commit` と `at` は渡した時のもの |
+| `allowed` | 案内か見出しにあり、repo の追跡しているファイルにもう出ている課題番号（架空の例の番号。大文字）。publish の最後の確かめで通す |
+
+- **受け取る課題**: `doing` の、gate を通る課題（§32 の「出す課題」と同じ見分け）で、`worktree` があるもの。ほかは終了コード 3。
+- **断るとき**: 案内か見出しにセルの中の語（秘密の形・セルのパス・そのセルの課題番号・セルの名前）があれば、行の番号と何が当たったかを出して終了コード 1 で断り、何も書かない（決めたこと 10）。課題番号は、worktree の HEAD の追跡しているファイル（渡した案内のファイルが worktree の中にあれば、そのファイルを除く）にもう出ている番号なら通す。案内は空でなく 1,000,000 バイトまで。画像は PNG・JPEG・GIF の 20,000,000 バイト・40,000,000 画素まで。全部の組を組んだ「画面の前後」の HTML が 3,000,000 バイトを超えれば断り、前の組を残す（決めたこと 9）。
+- **画面の前後の HTML**: 画像は読んで PNG に書き直し（撮った時のメタデータが落ちる）、`data:` の URL で 1 枚ずつ埋め込む。`<script>` と外の URL は使わない。見比べ方（並べる・後・前・半分ずつ重ねる・違う所）は、CSS とラジオボタンで切り替える。
+- **読み手**: `andon issue publish`（§32）と、`andon issue report`（案内を渡したかを見る）。gate・dispatcher は読まない。publish は、読めない控えと、ハッシュと合わない中身を、無いと取り違えず、その回を出せなかった回に数える。作り終えた案内と、画面の見出しと注記に、`allowed` の番号のほかは同じ規則をもう一度当て、残ればその Artifact を出さない。
+- **lock**: 同じ課題の attach は `library/artifacts/.attach.lock` で 1 つずつにする。中身のファイルはハッシュの名前で置き、書き換えないので、publish は lock を取らずに読む。

@@ -2475,5 +2475,68 @@ took=$(( $(date +%s) - start ))
 rm -f "$tmp/gh-put" "$tmp/gh-put-body"; gh_restore
 ok 'publish: pr_artifacts が false か project.json が読めなければ送らず、gate の記録が無ければ断り、--dry-run は何も作らない。出すときは判定した head と判定した PR に結び付ける。セルで 1 つ・課題で 1 つ・--due は判定を見直す・残った語は送らない・全部の上限で止まる（ADR-0085 受け入れ条件 5）'
 
+# attach（ADR-0085 受け入れ条件 9・10。ADR-0085 決めたこと 8（言及）・10・11）: PR がまだ無い間、手元の差分が tests を除いて 500 行以上で
+# 案内が無ければ、andon issue report が「変更の案内を書く見込み」を 1 行出す（tests だけの 600 行では出さず、案内を渡したあとも出さない）。
+# 外へ出る文（acceptance[].evidence）にセルの中の語があれば 1 行で知らせる（断らない）。案内と画面を渡したあとに commit を足して
+# 判定に進むと、publish は案内と画面を commit に結び付けず、先頭に渡した時の commit を書く。「検証」は判定した head に結び付ける
+gh_scene attach
+cat > "$tmp/bin/gh" <<EOF
+#!/bin/sh
+case "\$1 \$2 \$3 \$4" in
+  "api -X PUT repos/example/app/pulls/7/artifacts/"*) echo "\$4" >> "$tmp/gh-put"; cat >> "$tmp/gh-put-body"; echo >> "$tmp/gh-put-body"; exit 0 ;;
+esac
+exec "$tmp/gh0" "\$@"
+EOF
+chmod +x "$tmp/bin/gh"; rm -f "$tmp/gh-put" "$tmp/gh-put-body"
+git -C "$appdir" fetch -q origin && git -C "$appdir" remote set-head origin main
+aw=$tmp/wt-attach; git -C "$appdir" worktree add -q -b attach-guide "$aw" origin/main
+aa=$(kanban add 'Artifact を渡す' --repo github.com/example/app)
+as t5 kanban set "$aa" "worktree=$aw" branch=attach-guide >/dev/null; as t9 kanban start "$aa" >/dev/null
+al=kanban/issues/$aa/library
+acommit() { git -C "$aw" add -A && git -C "$aw" -c user.name=a -c user.email=a@example.com commit -qm "$1"; }
+mkdir -p "$aw/tests" "$aw/src"; seq 600 > "$aw/tests/big.txt"; acommit 'tests だけ 600 行'
+"$andon" issue report "$aa" <<<'## Report' > "$tmp/out" 2>"$tmp/err" || die "report が落ちた: $(cat "$tmp/err")"
+if grep -q '変更の案内を書く見込み' "$tmp/out"; then die "tests だけの 600 行で変更の案内の見込みを出す: $(cat "$tmp/out")"; fi
+seq 600 > "$aw/src/big.txt"; acommit 'src に 600 行'
+"$andon" issue report "$aa" --data '{"acceptance": [{"id": "1", "result": "pass", "evidence": "/workspace/x/out.log を見た"}]}' <<<'## Report' > "$tmp/out" 2>"$tmp/err" || die "report が落ちた: $(cat "$tmp/err")"
+grep -q "は 600 行で 500 行以上なので、変更の案内を書く見込み。.*andon issue attach $aa --guide" "$tmp/out" || die "500 行以上で案内が無いのに見込みを出さない: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'report.json の acceptance\[0\].evidence にセルの中の語' "$tmp/out" || die "evidence のセルのパスを知らせない: $(cat "$tmp/out")"
+# 案内と画面を渡す（セルの中の語のある案内は行の番号を出して断る。架空の番号は repo に無いので断る）
+printf '# 変更の案内\n\n読む順は src/big.txt から。\n' > "$tmp/guide.md"
+printf '# 変更の案内\n\n記録は /workspace/x にある。\n' > "$tmp/guide-bad.md"
+rc=0; "$andon" issue attach "$aa" --guide "$tmp/guide-bad.md" > "$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 1 ] && grep -q '行 3: セルのパス' "$tmp/err" && [ ! -e "$al/artifacts/attached.json" ] || die "セルのパスのある案内を断らない: rc=$rc $(cat "$tmp/err")"
+"$andon" issue attach "$aa" --guide "$tmp/guide.md" > "$tmp/out" 2>"$tmp/err" || die "案内を受け取らない: $(cat "$tmp/err")"
+printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' | base64 -d > "$tmp/one.png"
+"$andon" issue attach "$aa" --screen '設定の画面' "$tmp/one.png" "$tmp/one.png" > "$tmp/out" 2>"$tmp/err" || die "画面の組を受け取らない: $(cat "$tmp/err")"
+ac1=$(git -C "$aw" rev-parse HEAD)
+jq -e --arg c "$ac1" '.guide.commit == $c and (.screens | length) == 1 and .screens[0].commit == $c' "$al/artifacts/attached.json" >/dev/null || die "attached.json に渡した時の commit が無い: $(cat "$al/artifacts/attached.json")"
+emit "$al/artifacts/attached.json" attached.json
+"$andon" issue report "$aa" <<<'## Report' > "$tmp/out" 2>"$tmp/err" || die "report が落ちた: $(cat "$tmp/err")"
+if grep -q '変更の案内を書く見込み' "$tmp/out"; then die "案内を渡したあとも見込みを出す: $(cat "$tmp/out")"; fi
+# commit を足して判定に進む
+echo more >> "$aw/src/big.txt"; acommit '直し'
+ac2=$(git -C "$aw" rev-parse HEAD)
+"$andon" issue report "$aa" <<<'## Report' >/dev/null 2>&1 || die "report が落ちた"
+as t9 kanban review "$aa" >/dev/null
+mkdir -p "$al/gate"
+jq -n --arg h "$ac2" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{at: $at, id: "x", pr: "https://github.com/example/app/pull/7", head: $h, decision: "approve", reasons: []}' > "$al/gate/$ac2.json"
+"$andon" issue publish "$aa" > "$tmp/out" 2>"$tmp/err" || die "publish が落ちた: $(cat "$tmp/err")"
+[ "$(sort "$tmp/gh-put" | tr '\n' ' ')" = "repos/example/app/pulls/7/artifacts/%E5%A4%89%E6%9B%B4%E3%81%AE%E6%A1%88%E5%86%85 repos/example/app/pulls/7/artifacts/%E6%A4%9C%E8%A8%BC repos/example/app/pulls/7/artifacts/%E7%94%BB%E9%9D%A2%E3%81%AE%E5%89%8D%E5%BE%8C " ] \
+  || die "「検証」「変更の案内」「画面の前後」を 1 回ずつ送らない: $(cat "$tmp/gh-put")"
+jq -s -e --arg h "$ac2" --arg c1 "${ac1:0:12}" '
+  ([.[] | select(.body | startswith("# 検証"))] | length == 1 and (.[0].commit_oid == $h))
+  and ([.[] | select(.body | contains("読む順は src/big.txt から"))] | length == 1 and (.[0] | has("commit_oid") | not) and (.[0].type == "generic") and (.[0].body | startswith("> この案内は commit `" + $c1 + "`")))
+  and ([.[] | select(.type == "embedded_html")] | length == 1 and (.[0] | has("commit_oid") | not) and (.[0].body | contains("commit " + $c1 + " の時に撮った")) and (.[0].body | contains("<script") | not))' "$tmp/gh-put-body" >/dev/null \
+  || die "案内と画面を判定した head に結び付けるか、先頭に渡した時の commit を書かない: $(head -c 3000 "$tmp/gh-put-body")"
+jq -e --arg h "$ac2" '.heads[] | select(.head == $h) | .ok and ([.artifacts[].name] | sort == (["検証", "変更の案内", "画面の前後"] | sort))' "$al/artifacts/published.json" >/dev/null \
+  || die "published.json に案内と画面を書かない: $(cat "$al/artifacts/published.json")"
+# doing でない課題には渡せない
+rc=0; "$andon" issue attach "$aa" --guide "$tmp/guide.md" > /dev/null 2>"$tmp/err" || rc=$?
+[ "$rc" = 3 ] && grep -q 'doing の間' "$tmp/err" || die "review の課題に案内を渡せる: rc=$rc $(cat "$tmp/err")"
+git -C "$appdir" worktree remove --force "$aw"
+rm -f "$tmp/gh-put" "$tmp/gh-put-body"; gh_restore
+ok 'attach: 500 行以上で案内が無ければ report が見込みを 1 行出し、外へ出る文のセルの中の語を知らせる。案内はセルの中の語を断り、渡したあとに commit を足して判定に進むと、案内と画面は結び付けずに渡した時の commit を先頭に書く（ADR-0085 受け入れ条件 9・10）'
+
 [ -z "$gh_open" ] || die "場面「$gh_open」が gh_restore で終わらないまま検査が終わった（偽の gh を初めの形に戻していない）"
 echo "all passed ($pass)"

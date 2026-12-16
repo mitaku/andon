@@ -11,14 +11,14 @@
 | 1 | 紹介サイトの 5 つの例と検証の記録を出し、gate のコメントは今のまま残す | この ADR | 記録 | 生きている |
 | 2 | Artifact は足すだけにし、PR の本文はそれだけで読める形に保つ。出せなくてもマージを止めない | `internal/dispatcher/publish.go` | 検査 | 生きている |
 | 3 | Artifact は PR の本文と同じ扱いにし、委譲の `publish` を見ない。プロジェクトごとに止められる | `internal/prartifact/publish.go` | 検査 | 生きている |
-| 4 | Artifact は「検証」「レビュー」「変更の案内」「画面の前後」の 4 つにする | この ADR | まだ無い | まだ実装していない |
+| 4 | Artifact は「検証」「レビュー」「変更の案内」「画面の前後」の 4 つにする | `internal/prartifact/attach.go` | 検査 | 生きている |
 | 5 | 出すのは `andon issue publish` だけで、dispatcher が lock を離したあとに別のプロセスで打つ | `internal/dispatcher/publish.go` | 検査 | 生きている |
 | 6 | 「検証」は受け入れ条件と検査の記録から機械が作り、検査の出力は載せない | `internal/prartifact/render.go` | 検査 | 生きている |
 | 7 | 「レビュー」は `findings.json` から機械が作り、指摘の文を書く任意の欄を足す | `internal/prartifact/render.go` | 検査 | 生きている |
 | 8 | 「変更の案内」は、大きい変更と動きを変える変更で担当が書く。gate は求めない | この ADR | 文 | まだ実装していない |
-| 9 | 「画面の前後」は、画像の組から command が 1 枚の HTML に組む | この ADR | まだ無い | まだ実装していない |
-| 10 | 外へ出す前に機械がセルの中の語を探す。案内は書いた時に断り、ほかの文は省いた印を残す | `internal/prartifact/scrub.go` | 検査 | まだ実装していない（一部。「検証」と「レビュー」の文を省く所は実装した。案内を書いた時に断る所はまだ） |
-| 11 | commit への結び付けは、その head について言えるものだけにする | この ADR | まだ無い | まだ実装していない |
+| 9 | 「画面の前後」は、画像の組から command が 1 枚の HTML に組む | `internal/prartifact/screens.go` | 検査 | 生きている |
+| 10 | 外へ出す前に機械がセルの中の語を探す。案内は書いた時に断り、ほかの文は省いた印を残す | `internal/prartifact/scrub.go` | 検査 | 生きている |
+| 11 | commit への結び付けは、その head について言えるものだけにする | `internal/prartifact/attach.go` | 検査 | 生きている |
 | 12 | `gh api` で送り、拡張も GitHub MCP Server も足さない | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
