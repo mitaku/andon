@@ -70,6 +70,17 @@ func (f *fakeProc) set(pid, ppid int, start, ticks, child int64, cwd string, arg
 	}
 }
 
+// zombie はプロセスを、終わって親に待たれていない zombie（state Z）にする。tick は今のまま残る。
+func (f *fakeProc) zombie(pid int) {
+	f.t.Helper()
+	path := filepath.Join(f.proc, fmt.Sprint(pid), "stat")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(path, strings.Replace(string(b), ") S ", ") Z ", 1))
+}
+
 func (f *fakeProc) gone(pid int) {
 	if err := os.RemoveAll(filepath.Join(f.proc, fmt.Sprint(pid))); err != nil {
 		f.t.Fatal(err)
@@ -314,6 +325,90 @@ func TestRecordCPUResidualOnlyOrphanPartToInit(t *testing.T) {
 	l := cpuLines(t, dir)[1]
 	if p := topOf(l, 1); p == nil || p.Usec != 15*cpuTick {
 		t.Errorf("pid 1 で孤児の分だけを引かない: %+v", p)
+	}
+}
+
+// 親（50）が zombie で残り、子（51）は孤児になって pid 1 が刈り取った。zombie の親は刈り取らないので、51 の前の分は pid 1 で引く。
+func TestRecordCPUZombieParentOrphanAtInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
+	f.set(51, 50, 4, 300, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.zombie(50)
+	f.gone(51)
+	f.set(1, 0, 1, 0, 310, "/", "/sbin/docker-init")
+	f.cg(10*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("zombie の親の子の前の分を pid 1 で引かない: %+v", p)
+	}
+	if l.Unassigned == nil || *l.Unassigned != 0 {
+		t.Errorf("unassigned_usec が 0 でない: %v", l.Unassigned)
+	}
+}
+
+// zombie の親（50）の下で、子（51）と孫（52）が消え、どちらも pid 1 が刈り取った。2 つの前の分を pid 1 で引く。
+func TestRecordCPUZombieParentGrandchildAtInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
+	f.set(51, 50, 4, 100, 0, "/", "bash")
+	f.set(52, 51, 5, 200, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.zombie(50)
+	f.gone(51)
+	f.gone(52)
+	f.set(1, 0, 1, 0, 105+205, "/", "/sbin/docker-init")
+	f.cg(10*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("zombie の親の下の子と孫の前の分を pid 1 で引かない: %+v", p)
+	}
+}
+
+// zombie の親（50）が間に自分で 100 使ってから終わり、子（51）は pid 1 が刈り取った。51 の前の分を 50 の分から引かない。
+func TestRecordCPUZombieParentKeepsOwn(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "bash")
+	f.set(51, 50, 4, 300, 0, "/", "go", "test")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.set(50, 40, 3, 100, 0, "/", "bash")
+	f.zombie(50)
+	f.gone(51)
+	f.set(1, 0, 1, 0, 310, "/", "/sbin/docker-init")
+	f.cg(110*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 50); p == nil || p.Usec != 100*cpuTick {
+		t.Errorf("zombie の親の自分の分から子の前の分を引いた: %+v", p)
+	}
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("zombie の親の子の前の分を pid 1 で引かない: %+v", p)
 	}
 }
 
