@@ -10,7 +10,7 @@
 | # | 何を決めたか | 今の正 | 守るもの | 今 |
 |---|---|---|---|---|
 | 1 | 範囲は、エージェントのコメントと commit を、オーナーの手直しの記録から外すこと | この ADR | 記録 | 生きている |
-| 2 | どの役のエージェントも、PR の会話欄に書かない。書く場所は PR の本文だけにする | `package/environment.md` | 検査 | 生きている |
+| 2 | どの役のエージェントも、PR の会話欄に書かない。書く場所は PR の本文だけにする | `package/environment.md` | 検査 | 生きている（ADR-0085 決めたこと 3 が一部を覆した。書く場所に PR の Artifacts を足す） |
 | 3 | コメントを拾う規則は変えず、印も記録も足さない | `docs/contract.md` | 検査 | 生きている |
 | 4 | `gh pr comment` と `gh pr review` を、設定の deny と Codex の rules で断る | `package/settings.json`・`package/codex.rules` | 検査 | 生きている |
 | 5 | 決まりの文は、全部の役が読む環境メモと、担当の手引きに置く | `package/environment.md`・`package/skills/worker/SKILL.md` | 検査 | 生きている |
