@@ -46,8 +46,13 @@ chmod +x "$tmp/bin/hc" "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 
 # ledger_init <prefix>: $tmp/project に kanban を作り、KANBAN_ROOT を向ける。Chief of Staff は端末 tc
+#   init に --root を渡し、KANBAN_ROOT を先に向ける。道が KANBAN_ROOT を受け継いでいると、--root 無しの init はそれを指し、
+#   そこが空なら kanban を作る（kanban なら「already a ledger」で 0 を返し、道の kanban はできない）。
+#   KANBAN_ROOT は cd したあとの $PWD にする（$tmp が相対のパスでも、kanban を $tmp/project の中に入れ子に作らない）。
+#   init が落ちたら道を止める
 ledger_init() {
   mkdir -p "$tmp/project" && cd "$tmp/project" || exit 1
-  "$kanban" init --prefix "$1" >/dev/null && export KANBAN_ROOT=$tmp/project
+  export KANBAN_ROOT=$PWD
+  "$kanban" init --root "$KANBAN_ROOT" --prefix "$1" >/dev/null || { echo "FAIL $KANBAN_ROOT に kanban を作れない"; exit 1; }
   HC_TERMINAL_ID=tc "$kanban" config set chief_of_staff=tc >/dev/null
 }
