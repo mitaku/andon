@@ -133,10 +133,13 @@ const reapRounds = 5
 // 読み直し、同じ印のプロセスが無くなるまで reapRounds 回まで繰り返す。止めないプロセスのうち、cwd が roots の下のものは left に返す。
 // pidfd を使えないか /proc を一覧できなければ、unread にわけを返す（何も無かったとは読まない）。
 func reapScopes(scopes []termScope, roots []string) (stopped, failed, left []proc, unread string) {
-	want := map[string]string{} // HC_SCOPE → HC_TERMINAL_ID
+	want := map[string]map[string]bool{} // HC_SCOPE → HC_TERMINAL_ID の並び（同じ印を2つの端末が控えても、どちらの番号も照らす）
 	for _, s := range scopes {
 		if s.scope != "" {
-			want[s.scope] = s.addr
+			if want[s.scope] == nil {
+				want[s.scope] = map[string]bool{}
+			}
+			want[s.scope][s.addr] = true
 		}
 	}
 	if len(want) == 0 && len(roots) == 0 {
@@ -183,7 +186,7 @@ func reapScopes(scopes []termScope, roots []string) (stopped, failed, left []pro
 
 // scanScopes は /proc を1回読み、止める先（HC_SCOPE と HC_TERMINAL_ID が want の組と合い、同じユーザーのもの。pidfd で持つ）と、
 // 止めずに残す worktree のプロセスを返す。/proc を一覧できなければ ok が false。
-func scanScopes(want map[string]string, roots []string, skip map[int]bool) (targets []*held, left []proc, ok bool) {
+func scanScopes(want map[string]map[string]bool, roots []string, skip map[int]bool) (targets []*held, left []proc, ok bool) {
 	ents, err := os.ReadDir(procDir)
 	if err != nil {
 		return nil, nil, false
@@ -198,7 +201,7 @@ func scanScopes(want map[string]string, roots []string, skip map[int]bool) (targ
 		if !ok {
 			continue
 		}
-		if addr, ok := want[h.env["HC_SCOPE"]]; ok && h.uid == uid && h.env["HC_TERMINAL_ID"] == addr {
+		if addrs := want[h.env["HC_SCOPE"]]; h.uid == uid && h.env["HC_TERMINAL_ID"] != "" && addrs[h.env["HC_TERMINAL_ID"]] {
 			targets = append(targets, h)
 			continue
 		}

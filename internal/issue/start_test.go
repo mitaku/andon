@@ -256,12 +256,14 @@ func TestStart(t *testing.T) {
 		"kanban set S-0007 branch=sample-site/S-0007-add-the-button worktree=" + f.wt(),
 		"hc run --json --bg --outlive-parent --no-notify --name sample-site-s-0007 --label project=sample-site --label issue=S-0007 --label title=Add the button --label herdr.space=andon-sample-site-S-0007 --label herdr.tab=andon-sample-site-S-0007 --label session=",
 		"依頼書は `" + brief + "`。",
-		// 起動した端末の印を pid の環境から読んでラベルに控える（finish の前に端末が終わっても、残したプロセスを止める。reap.go）
-		"hc get t42 --json",
-		"hc label t42 scope=andon-test-term-t42",
 		"kanban start S-0007 --worktree " + f.wt() + " | HC_TERMINAL_ID=t42 KANBAN_ROOT=" + f.root,
 		"start-cwd " + f.wt(),
 		"kanban set S-0007 session=",
+	}
+	if reapSupported {
+		// 起動した端末の印を pid の環境から読んでラベルに控える（finish の前に端末が終わっても、残したプロセスを止める。reap.go）。
+		// 片付けをしない所（Linux の外）では控えない
+		want = slices.Insert(want, 8, "hc get t42 --json", "hc label t42 scope=andon-test-term-t42")
 	}
 	calls := f.calls()
 	// repo のある課題の kanban start は、作った worktree の checkout を git が見つける（根を探すのを止めるのは repo の無い課題だけ）
@@ -271,8 +273,9 @@ func TestStart(t *testing.T) {
 	// Claude 系は Andon が決めたセッションの id をラベルで渡し、同じ id を kanban の session に書く（ADR-0012 決めたこと 11）
 	if len(calls) == len(want) {
 		m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd ` + regexp.QuoteMeta(f.wt()) + ` claude 課題`).FindStringSubmatch(calls[6])
-		if m == nil || !strings.HasPrefix(calls[12], "kanban set S-0007 session="+m[1]+" ") {
-			t.Errorf("session のラベルと kanban が合わない:\n%s\n%s", calls[6], calls[12])
+		last := calls[len(calls)-1]
+		if m == nil || !strings.HasPrefix(last, "kanban set S-0007 session="+m[1]+" ") {
+			t.Errorf("session のラベルと kanban が合わない:\n%s\n%s", calls[6], last)
 		}
 	}
 	if len(calls) != len(want) {

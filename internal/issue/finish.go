@@ -417,15 +417,21 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 	if err != nil {
 		return "", fail("%v", err)
 	}
-	read := make([]string, len(terms))
+	// どの端末も止める前に全部の端末の印を読む。読めない端末があれば止めず消さずに戻る（消すと控えが無くなり、打ち直しても
+	// その端末が残したプロセスを止められない）
+	read := make([]scopeRead, len(terms))
 	for i, t := range terms {
-		read[i] = terminalScope(t.Address, t.State == "live")
+		r, err := terminalScope(t.Address, t.State == "live")
+		if err != nil {
+			return "", fail("%v（端末の印を読めないので、端末を止めずに戻る）", err)
+		}
+		read[i] = r
 	}
 	// 生きている端末の印は、どの端末も止める前にラベルに控える。控えられなければ止めずに戻る（止めたあと落ちると、
 	// 打ち直しで終わった端末の印を読めず、端末が残したプロセスを止められない）
 	for i, t := range terms {
-		if t.State == "live" && read[i] != "" {
-			if err := exec.Command("hc", "label", t.Address, scopeLabel+"="+read[i]).Run(); err != nil {
+		if t.State == "live" {
+			if err := relabel(t.Address, read[i]); err != nil {
 				return "", fail("hc label %s に失敗（端末の印を控えられないので、端末を止めずに戻る）", t.Address)
 			}
 		}
@@ -440,7 +446,9 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 				break
 			}
 		}
-		scopes = append(scopes, termScope{t.Address, read[i]})
+		for _, sc := range read[i].scopes {
+			scopes = append(scopes, termScope{t.Address, sc})
+		}
 	}
 	note := reapNote(reapScopes(scopes, roots))
 	if killErr != nil {

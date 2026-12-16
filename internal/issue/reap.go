@@ -1,10 +1,12 @@
 package issue
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,33 +45,61 @@ type termScope struct {
 	addr, scope string
 }
 
-// terminalScope は、端末 addr の HC_SCOPE を読む。生きている端末は hc get の pid の環境から読み（pid の環境の HC_TERMINAL_ID が
-// addr でなければ空）。生きていない端末は、控えたラベルから読む（控えるのは recordScope と removeTerminals）。
-// 読めなければ空を返し、何も止めない。
-func terminalScope(addr string, live bool) string {
-	out, err := exec.Command("hc", "get", addr, "--json").Output()
+// scopeRead は、端末の印を読んだ結果。scopes は控え（ラベル scope。空白で区切った印の並び）と、生きている端末なら pid の
+// 環境の印を合わせたもの。labeled は今の控えの値（控え直すかを決める）。
+type scopeRead struct {
+	scopes  []string
+	labeled string
+}
+
+// joined は、控えに書く値（印を空白で並べたもの）。
+func (r scopeRead) joined() string { return strings.Join(r.scopes, " ") }
+
+// terminalScope は、端末 addr の HC_SCOPE を読む。控え（ラベル scope。recordScope・retireShell・removeTerminals が書く）の印に、
+// 生きている端末なら hc get の pid の環境の印（pid の環境の HC_TERMINAL_ID が addr のときだけ）を足す。端末が起き直して
+// 印が変わっても、起動のときの控えを捨てない。pid の環境が読めなければ控えだけを返す。
+// hc get が「無い」と答えた端末は空を返す。hc get が落ちた・返事が読めないときは誤りを返す（読めないものを空と読まない）。
+func terminalScope(addr string, live bool) (scopeRead, error) {
+	c := exec.Command("hc", "get", addr, "--json")
+	var errb bytes.Buffer
+	c.Stderr = &errb
+	out, err := c.Output()
 	if err != nil {
-		return ""
+		var e struct {
+			Error struct {
+				Kind string `json:"kind"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(errb.Bytes()), &e) == nil && e.Error.Kind == "not_found" {
+			return scopeRead{}, nil
+		}
+		return scopeRead{}, fmt.Errorf("hc get %s に失敗", addr)
 	}
 	var t struct {
 		State  string            `json:"state"`
 		Pid    int               `json:"pid"`
 		Labels map[string]string `json:"labels"`
 	}
-	if json.Unmarshal(out, &t) != nil {
-		return ""
+	if json.Unmarshal(out, &t) != nil || t.State == "" {
+		return scopeRead{}, fmt.Errorf("hc get %s の返事が読めない", addr)
 	}
-	if !live || t.State != "live" {
-		return t.Labels[scopeLabel]
-	}
-	if t.Pid <= 1 {
-		return ""
+	r := scopeRead{scopes: strings.Fields(t.Labels[scopeLabel]), labeled: t.Labels[scopeLabel]}
+	if !live || t.State != "live" || t.Pid <= 1 {
+		return r, nil
 	}
 	env, ok := procEnv(t.Pid)
-	if !ok || env["HC_TERMINAL_ID"] != addr {
-		return ""
+	if s := env["HC_SCOPE"]; ok && env["HC_TERMINAL_ID"] == addr && s != "" && !strings.ContainsAny(s, " \t\n") && !slices.Contains(r.scopes, s) {
+		r.scopes = append(r.scopes, s)
 	}
-	return env["HC_SCOPE"]
+	return r, nil
+}
+
+// relabel は、読んだ印が今の控えと違えば控え直す。
+func relabel(addr string, r scopeRead) error {
+	if len(r.scopes) == 0 || r.joined() == r.labeled {
+		return nil
+	}
+	return exec.Command("hc", "label", addr, scopeLabel+"="+r.joined()).Run()
 }
 
 // recordScope は、起動した端末 addr の HC_SCOPE を pid の環境から読み、ラベル scope に控える（andon issue start と resume が
@@ -80,11 +110,14 @@ func recordScope(addr string) error {
 	if !reapSupported {
 		return nil
 	}
-	s := terminalScope(addr, true)
-	if s == "" {
+	r, err := terminalScope(addr, true)
+	if err != nil {
+		return err
+	}
+	if r.joined() == r.labeled {
 		return fmt.Errorf("端末 %s の印（HC_SCOPE）を読めない", addr)
 	}
-	if err := exec.Command("hc", "label", addr, scopeLabel+"="+s).Run(); err != nil {
+	if err := relabel(addr, r); err != nil {
 		return fmt.Errorf("hc label %s に失敗", addr)
 	}
 	return nil
@@ -97,21 +130,22 @@ func warnScope(stderr io.Writer, err error) {
 
 // retireShell は、素のシェルに替わった前の端末を、印を控えてから止める（keep を外して kill）。消さない（hc rm を打たない）。
 // finish が終わった端末として引き、控えた印で、前の端末の中で起動したハーネスが残したプロセスを止める。
-// シェルの pid の環境から印が読めれば控え、控えられなければ止めずに理由を返す（止めると印を読む口が無くなる）。読めなければ、
-// 起動のときの控え（あれば）をそのまま使う。返すのは控えた印（読めなければ空）。
+// 起動のときの控えに、シェルの pid の環境の印を足して控え直す（起き直して印が変わっても、起動のときの印を捨てない）。
+// 控え直せなければ止めずに理由を返す（止めると今の印を読む口が無くなる）。返すのは控えた印の並び（無ければ空）。
 func retireShell(addr string) (string, error) {
-	s := terminalScope(addr, true)
-	if s != "" {
-		if err := exec.Command("hc", "label", addr, scopeLabel+"="+s).Run(); err != nil {
-			return "", fmt.Errorf("hc label %s に失敗（端末の印を控えられないので、端末を止めない）", addr)
-		}
+	r, err := terminalScope(addr, true)
+	if err != nil {
+		return "", fmt.Errorf("%v（端末の印を読めないので、端末を止めない）", err)
+	}
+	if err := relabel(addr, r); err != nil {
+		return "", fmt.Errorf("hc label %s に失敗（端末の印を控えられないので、端末を止めない）", addr)
 	}
 	for _, args := range [][]string{{"keep", addr, "--off"}, {"kill", addr}} {
 		if err := exec.Command("hc", args...).Run(); err != nil {
-			return s, fmt.Errorf("hc %s に失敗", strings.Join(args, " "))
+			return r.joined(), fmt.Errorf("hc %s に失敗", strings.Join(args, " "))
 		}
 	}
-	return s, nil
+	return r.joined(), nil
 }
 
 // within は、cwd が roots のどれかか、その下か。

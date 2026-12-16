@@ -20,7 +20,7 @@
 | `error` で、プロバイダのエラーでない（認証切れ・クラッシュ・ツールの失敗） | 再開しない。`hc read` の要点を添えてオーナーへ知らせる |
 | `idle` のまま 15分以上（`status_ms` から）、`kanban` はまだ `doing`、報告も問いも来ていない | 1回だけ `hc send <agent> "S-x（タイトル）の続きをして。終わり方は worker skill §7（andon issue report → andon issue submit）。オーナーに聞くことは andon issue ask で"`。それでも次に見たとき同じならオーナーへ知らせる |
 | `working` のまま 20分以上 | `hc read` で画面が進んでいるか見る。同じ画面（同じ待ち・同じ出力）のままならオーナーへ知らせる。進んでいれば何もしない |
-| 端末が終わっている・素のシェルに戻っている（`hc ls --all` で `finished`）のに `doing` | dispatcher が `andon issue resume` で1回起動する（記録だけの `resumed`。自分では打たない）。起動した端末が働かないまま（`turn` 0）また死んだら `finished` が届くので、オーナーに1問し、オーナーの go で `andon issue resume <id> --fresh`（`docs/dispatcher.md` §2.9） |
+| kanban の `agent` の端末が終わっている・素のシェルに戻っている（`hc get <agent>` で `finished`）のに `doing`。`andon issue resume` が替えた前の端末は、finish まで `finished` で残るので数えない | dispatcher が `andon issue resume` で1回起動する（記録だけの `resumed`。自分では打たない）。起動した端末が働かないまま（`turn` 0）また死んだら `finished` が届くので、オーナーに1問し、オーナーの go で `andon issue resume <id> --fresh`（`docs/dispatcher.md` §2.9） |
 
 - 知らせ方は、オーナーが見ているターンならその返事の中で。オーナーがいないとき（`<news>` で起動したとき）は `herdr notification show` も使う（herdr〈TUI〉が動いているときだけ効く。無ければ kanban の問いとボードで足りる）。
 - 同じ担当を、オーナーの知らないうちに何度も起動し直さない（resume は dispatcher が1つの死につき1回。それ以上はオーナーの go で `andon issue resume --fresh`）。

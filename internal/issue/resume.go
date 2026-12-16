@@ -174,8 +174,8 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 		return fail("kanban %s に失敗: %v（端末 %s は起きている。kanban の agent を手で直す）", strings.Join(set, " "), err, run.Address)
 	}
 	// 終わった前の端末は消さずに残す。finish が終わった端末として引き、控えた印で、前の端末が残したプロセスを止める（reap.go）
-	if (p.AgentState == "finished" || p.AgentState == "bare_shell") && prevScope == "" {
-		fmt.Fprintf(stderr, "andon issue: 前の端末 %s は印（HC_SCOPE）の控えが無い（控える前のバージョンで起動したか、印を読めなかった）。%s が残したプロセスは finish で止めない（worktree で動くものは名前だけ出す）\n", p.Agent, p.Agent)
+	if p.Agent != "" && prevScope == "" {
+		fmt.Fprintf(stderr, "andon issue: 前の端末 %s は印（HC_SCOPE）の控えが無い（控える前のバージョンで起動したか、印を読めなかったか、端末がもう無い）。%s が残したプロセスは finish で止めない（worktree で動くものは名前だけ出す）\n", p.Agent, p.Agent)
 	}
 	how := "続きから"
 	if fresh {
