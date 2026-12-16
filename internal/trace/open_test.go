@@ -49,6 +49,7 @@ func newOpenFakes(t *testing.T) openFakes {
 const fakeViewer = `#!/bin/sh
 name=$(basename "$0")
 { echo "call $name"; for a in "$@"; do echo "$a"; done; echo "global=${AQUA_GLOBAL_CONFIG-unset}"
+  echo "cwd=$(pwd -P)"
   echo "sigign=$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/$$/status)"; } >>"$FAKE_OUT/args"
 case " $* " in *" $FAKE_INT "*) [ -n "$FAKE_INT" ] && kill -"${FAKE_SIG:-INT}" $PPID && sleep 1 ;; esac
 prev=
@@ -377,7 +378,7 @@ func TestTraceOpenRefVariants(t *testing.T) {
 	for _, c := range []struct{ name, policy, want string }{
 		{"v つきの pin", "ref: semver(\"= v4.601.0\")", "ref: v4.601.0"},
 		{"範囲の pin", "ref: semver(\">= 4.0.0\")", "ref: v4.579.0"},
-		{"pin が無い", "ref: v4.602.0", "ref: v4.579.0"},
+		{"pin でない ref", "ref: v4.602.0", "ref: v4.602.0"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, true)
@@ -469,5 +470,100 @@ func TestTraceOpenOversizedAndMalformed(t *testing.T) {
 	}
 	if lineLimit >= readerLimit {
 		t.Errorf("1 行の目安 %d が読み手の上限 %d 以上", lineLimit, readerLimit)
+	}
+}
+
+// openGitRepo は .git を持つフォルダと、その下の打った所（sub）を作り、そこへ移る。
+func openGitRepo(t *testing.T) (root, sub string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub = filepath.Join(root, "a", "b")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	return root, sub
+}
+
+// aqua は打った所で走らせる（Git の root の aqua-policy.yaml を aqua が読むよう、キャッシュや一時のフォルダで走らせない）。
+func TestTraceOpenAquaRunsWhereCalled(t *testing.T) {
+	f := newFixture(t, true)
+	o := newOpenFakes(t)
+	o.put(t, "aqua")
+	root, sub := openGitRepo(t)
+	put(t, filepath.Join(root, "aqua-policy.yaml"), "registries:\n  - type: standard\n    ref: semver(\"= 4.579.0\")\n")
+	if _, errs, code := run(t, f, "S-0001", "--open"); code != 0 {
+		t.Fatalf("--open: %d %s", code, errs)
+	}
+	n := 0
+	for _, a := range o.args(t) {
+		if strings.HasPrefix(a, "cwd=") {
+			n++
+			if a != "cwd="+sub {
+				t.Errorf("aqua を打った所（%s）でなく %s で走らせた", sub, a)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("aqua を %d 回打った（2 回を待った）", n)
+	}
+}
+
+// ref を決めるときも Git の root の policy（aqua-policy.yaml・.aqua/aqua-policy.yaml）を読む。
+// policy の ref の範囲は、満たす ref（セルの設定の ref か standardRef）を選び、無ければ取りに行かずに止める。
+func TestTraceOpenPolicyRanges(t *testing.T) {
+	for _, c := range []struct {
+		name, where, policy, global, want string
+	}{
+		{"root の pin", "aqua-policy.yaml", `semver("= 4.700.0")`, "", "ref: v4.700.0"},
+		{".aqua の下の pin", ".aqua/aqua-policy.yaml", `semver("= 4.701.0")`, "", "ref: v4.701.0"},
+		{"下限が既定より上", "env", `semver(">= 4.590.0")`, "", "止める"},
+		{"上限が既定より下", "env", `semver(">= 4.0.0, < 4.500.0")`, "v4.579.0", "止める"},
+		{"既定を除く下限", "env", `semver("> 4.579.0")`, "v4.579.0", "止める"},
+		{"範囲をセルの ref が満たす", "env", `semver(">= 4.590.0")`, "v4.600.0", "ref: v4.600.0"},
+		{"読めない範囲", "env", `semver("~4.5")`, "v4.579.0", "止める"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, true)
+			o := newOpenFakes(t)
+			o.put(t, "aqua")
+			root, _ := openGitRepo(t)
+			body := "registries:\n  - type: standard\n    ref: '" + c.policy + "'\n"
+			if c.where == "env" {
+				p := filepath.Join(t.TempDir(), "policy.yaml")
+				put(t, p, body)
+				t.Setenv("AQUA_POLICY_CONFIG", p)
+			} else {
+				put(t, filepath.Join(root, c.where), body)
+			}
+			if c.global != "" {
+				g := filepath.Join(t.TempDir(), "aqua.yaml")
+				put(t, g, "registries:\n  - type: standard\n    ref: "+c.global+"\n")
+				t.Setenv("AQUA_GLOBAL_CONFIG", g)
+			}
+			_, errs, code := run(t, f, "S-0001", "--open")
+			if c.want == "止める" {
+				if code != 1 || !strings.Contains(errs, "policy") {
+					t.Errorf("範囲を満たす ref が無いのに止めない: %d %s", code, errs)
+				}
+				if b, _ := os.ReadFile(filepath.Join(o.out, "args")); strings.Contains(string(b), "call aqua") {
+					t.Errorf("範囲を満たす ref が無いのに aqua を打った")
+				}
+				o.clean(t)
+				return
+			}
+			if code != 0 {
+				t.Fatalf("--open: %d %s", code, errs)
+			}
+			if b, _ := os.ReadFile(filepath.Join(o.out, "aqua.yaml")); !strings.Contains(string(b), c.want) {
+				t.Errorf("%s を待った:\n%s", c.want, b)
+			}
+		})
 	}
 }

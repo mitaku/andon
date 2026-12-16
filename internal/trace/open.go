@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,7 +69,7 @@ func open(t *Trace, otlp map[string]any, stderr io.Writer) error {
 		}
 		viewer = func(args []string) *exec.Cmd {
 			c := exec.Command(aqua, append([]string{"-c", cfg, "exec", "--", "otel-tui"}, args...)...)
-			c.Dir, c.Env = dir, aquaEnv()
+			c.Env = aquaEnv() // 打った所で走らせる（Git の root の aqua-policy.yaml を aqua が読む）
 			return c
 		}
 	} else if bin, err := exec.LookPath("otel-tui"); err == nil {
@@ -131,7 +131,8 @@ func aquaConfig(aqua string, stderr io.Writer) (string, error) {
 	}
 	fmt.Fprintf(stderr, "andon issue trace: %s の checksum を取る（設定は %s。セルの aqua.yaml には書かない）\n", otelTUI, dir)
 	c := exec.Command(aqua, "-c", cfg, "update-checksum")
-	c.Dir, c.Env, c.Stdout, c.Stderr = dir, aquaEnv(), stderr, stderr
+	// 打った所で走らせる（Git の root の aqua-policy.yaml を aqua が読む）。
+	c.Env, c.Stdout, c.Stderr = aquaEnv(), stderr, stderr
 	if err := c.Run(); err != nil {
 		// 途中まで書いた checksum を残すと、次の回が取り直さない。
 		return "", errors.Join(fmt.Errorf("aqua update-checksum: %v", err), removeIfAny(sums))
@@ -254,45 +255,148 @@ func aquaEnv() []string {
 	return env
 }
 
-// aquaRef は標準の登録簿の ref。aqua の policy（AQUA_POLICY_CONFIG）が ref を semver("= X") で固定していればそれに合わせ、
-// 無ければセルの aqua の設定（AQUA_GLOBAL_CONFIG の並び）の ref、どちらも無ければ standardRef。読めないファイルは誤りにする。
+// aquaRef は標準の登録簿の ref。aqua の policy（AQUA_POLICY_CONFIG の並びと、打った所の Git の root の
+// aqua-policy.yaml・.aqua/aqua-policy.yaml）が標準の登録簿の ref を決めていれば、それに合わせる。
+// policy が ref をそのまま書くか semver("= X") ならその ref、範囲なら、セルの aqua の設定（AQUA_GLOBAL_CONFIG の並び）の ref と
+// standardRef のうち範囲を満たす最初の ref。満たす ref が無いか範囲が読めなければ、取りに行かずに誤りにする。
+// policy が無ければ、セルの設定の ref、それも無ければ standardRef。読めないファイルは誤りにする。
 func aquaRef() (string, error) {
 	policy := filepath.SplitList(os.Getenv("AQUA_POLICY_CONFIG"))
-	global := filepath.SplitList(os.Getenv("AQUA_GLOBAL_CONFIG"))
-	pin := regexp.MustCompile(`^semver\("=\s*v?([0-9][0-9.]*)"\)$`)
-	for _, set := range []struct {
-		files  []string
-		policy bool
-	}{{policy, true}, {global, false}} {
-		for _, p := range set.files {
-			if p == "" {
-				continue
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return "", fmt.Errorf("aqua の設定 %s が読めない: %v", p, err)
-			}
-			var c struct {
-				Registries []struct {
-					Type string `yaml:"type"`
-					Ref  string `yaml:"ref"`
-				} `yaml:"registries"`
-			}
-			if err := yaml.Unmarshal(b, &c); err != nil {
-				return "", fmt.Errorf("aqua の設定 %s が読めない: %v", p, err)
-			}
-			for _, r := range c.Registries {
-				if r.Type != "standard" || r.Ref == "" {
-					continue
-				}
-				if !set.policy {
-					return r.Ref, nil
-				}
-				if m := pin.FindStringSubmatch(r.Ref); m != nil {
-					return "v" + m[1], nil
-				}
+	if root := gitRoot(); root != "" {
+		for _, p := range []string{filepath.Join(root, "aqua-policy.yaml"), filepath.Join(root, ".aqua", "aqua-policy.yaml")} {
+			if _, err := os.Stat(p); err == nil {
+				policy = append(policy, p)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return "", fmt.Errorf("aqua の policy %s が読めない: %v", p, err)
 			}
 		}
 	}
-	return standardRef, nil
+	global, err := standardRefs(filepath.SplitList(os.Getenv("AQUA_GLOBAL_CONFIG")))
+	if err != nil {
+		return "", err
+	}
+	pins, err := standardRefs(policy)
+	if err != nil {
+		return "", err
+	}
+	candidates := append(global, standardRef)
+	if len(pins) == 0 {
+		return candidates[0], nil
+	}
+	pin := pins[0]
+	expr, ok := strings.CutPrefix(pin, `semver("`)
+	if !ok {
+		return pin, nil
+	}
+	expr, ok = strings.CutSuffix(expr, `")`)
+	if !ok {
+		return "", fmt.Errorf("aqua の policy の ref %s が読めない", pin)
+	}
+	for _, c := range candidates {
+		ok, err := satisfies(c, expr)
+		if err != nil {
+			return "", fmt.Errorf("aqua の policy の ref %s が読めない: %v", pin, err)
+		}
+		if ok {
+			return c, nil
+		}
+	}
+	if v, ok := strings.CutPrefix(strings.TrimSpace(expr), "="); ok && !strings.ContainsAny(v, ",<>=!") {
+		return "v" + strings.TrimPrefix(strings.TrimSpace(v), "v"), nil
+	}
+	return "", fmt.Errorf("aqua の policy の ref %s を満たす ref が分からない（%s）。取りに行かない", pin, strings.Join(candidates, "・"))
+}
+
+// standardRefs は aqua の設定か policy のファイルの並びから、標準の登録簿の ref を順に集める。読めないファイルは誤りにする。
+func standardRefs(files []string) ([]string, error) {
+	var refs []string
+	for _, p := range files {
+		if p == "" {
+			continue
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("aqua の設定 %s が読めない: %v", p, err)
+		}
+		var c struct {
+			Registries []struct {
+				Type string `yaml:"type"`
+				Ref  string `yaml:"ref"`
+			} `yaml:"registries"`
+		}
+		if err := yaml.Unmarshal(b, &c); err != nil {
+			return nil, fmt.Errorf("aqua の設定 %s が読めない: %v", p, err)
+		}
+		for _, r := range c.Registries {
+			if r.Type == "standard" && r.Ref != "" {
+				refs = append(refs, r.Ref)
+			}
+		}
+	}
+	return refs, nil
+}
+
+// gitRoot は打った所から上へ辿った、.git のある最初のフォルダ。無ければ空。
+func gitRoot() string {
+	d, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return ""
+		}
+		d = up
+	}
+}
+
+// satisfies は ref（v1.2.3）が、コンマで区切った比べ（=・!=・>・>=・<・<=）を全部満たすか。ほかの書き方は誤りにする。
+func satisfies(ref, expr string) (bool, error) {
+	v, err := semverParts(ref)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range strings.Split(expr, ",") {
+		c = strings.TrimSpace(c)
+		op := ""
+		for _, o := range []string{">=", "<=", "!=", ">", "<", "="} {
+			if strings.HasPrefix(c, o) {
+				op = o
+				break
+			}
+		}
+		if op == "" {
+			return false, fmt.Errorf("比べ %q が読めない", c)
+		}
+		w, err := semverParts(strings.TrimSpace(strings.TrimPrefix(c, op)))
+		if err != nil {
+			return false, err
+		}
+		d := slices.Compare(v, w)
+		if !map[string]bool{">=": d >= 0, "<=": d <= 0, "!=": d != 0, ">": d > 0, "<": d < 0, "=": d == 0}[op] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// semverParts は v1.2.3 か 1.2.3 を 3 つの数にする。
+func semverParts(s string) ([]int, error) {
+	f := strings.Split(strings.TrimPrefix(s, "v"), ".")
+	if len(f) != 3 {
+		return nil, fmt.Errorf("バージョン %q が読めない", s)
+	}
+	out := make([]int, 3)
+	for i, x := range f {
+		n, err := strconv.Atoi(x)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("バージョン %q が読めない", s)
+		}
+		out[i] = n
+	}
+	return out, nil
 }
