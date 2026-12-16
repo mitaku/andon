@@ -42,6 +42,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/flock"
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/otel"
 	"andon/internal/spawn"
@@ -114,7 +115,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !once {
 		armResume(only, stderr)
 	}
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := os.UserHomeDir() //nolint:errcheck // 取れなければ空で、Home を使う herdr-core の写し（herdrCore）が空を見て飛ばす
 	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome}
 	for {
 		unpass, err := flock.Lock(PassLock())
@@ -215,7 +216,7 @@ func (p *project) skipped(reason string) {
 	p.logf("kanban を飛ばす（%s。レビュアーもオーナーのマージも拾わない）", reason)
 	cmd := exec.Command("herdr", "notification", "show", "andon dispatcher: "+p.l.Slug+" を飛ばしている", "--body", reason)
 	cmd.Env = withoutTerminal()
-	_ = cmd.Run()
+	_ = cmd.Run() //nolint:errcheck // herdr の通知は TUI が動いているときだけ効く。出せなくても上の行でログに残っている
 }
 
 // absent は Chief of Staff の留守に入ったとき（理由が変わったときも）ログに1行だけ出す（ADR-0017 決めたこと 8）。
@@ -256,7 +257,12 @@ func (l *project) location() *time.Location {
 func (c *Dispatcher) Pass(only string) bool {
 	// 巡の頭で、App が置いた herdr-core を作り直しで消えない置き場へ写す（dispatcher.md §2.17）。失敗はログに 1 行で、巡は止めない
 	c.herdrCore()
-	cfgs, _ := filepath.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	cfgs, err := fsglob.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	if err != nil {
+		// 一覧できない置き場を「プロジェクトが無い」と読まない。プロジェクトは見回らないが、セルの CPU の記録は続ける
+		c.logf("kanban の置き場を一覧できないので、この巡はプロジェクトを見回らない: %v", err)
+		cfgs = nil
+	}
 	sort.Strings(cfgs)
 	busy := false
 	for _, cfg := range cfgs {

@@ -19,6 +19,7 @@ import (
 
 	"andon/internal/chiefofstaff"
 	"andon/internal/delegate"
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
@@ -58,15 +59,18 @@ var (
 	}
 )
 
-// Slugs は ws の projects/*/kanban/config.yaml のあるプロジェクトの slug（昇順）。
-func Slugs(ws string) []string {
-	cfgs, _ := filepath.Glob(filepath.Join(ws, "projects", "*", "kanban", "config.yaml"))
+// Slugs は ws の projects/*/kanban/config.yaml のあるプロジェクトの slug（昇順）。置き場を一覧できなければ誤り。
+func Slugs(ws string) ([]string, error) {
+	cfgs, err := fsglob.Glob(filepath.Join(ws, "projects", "*", "kanban", "config.yaml"))
+	if err != nil {
+		return nil, err
+	}
 	var out []string
 	for _, c := range cfgs {
 		out = append(out, filepath.Base(filepath.Dir(filepath.Dir(c))))
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 func running(slug string) bool {
@@ -87,7 +91,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	ws := delegate.Workspace()
-	slugs := Slugs(ws)
+	slugs, err := Slugs(ws)
+	if err != nil {
+		fmt.Fprintf(stderr, "andon open: %s/projects/ のプロジェクトを一覧できない: %v\n", ws, err)
+		return exitFail
+	}
 	if len(args) == 1 {
 		return openSlug(ws, args[0], slugs, stdout, stderr)
 	}
@@ -138,7 +146,11 @@ func ListMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	ws := delegate.Workspace()
-	slugs := Slugs(ws)
+	slugs, err := Slugs(ws)
+	if err != nil {
+		fmt.Fprintf(stderr, "andon project list: %s/projects/ のプロジェクトを一覧できない: %v\n", ws, err)
+		return exitFail
+	}
 	if len(slugs) == 0 {
 		fmt.Fprintf(stderr, "andon project list: %s/projects/ に kanban のあるプロジェクトが無い（立てるなら andon project create <slug>）\n", ws)
 		return 0

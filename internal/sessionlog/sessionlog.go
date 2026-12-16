@@ -6,6 +6,7 @@
 package sessionlog
 
 import (
+	"andon/internal/fsglob"
 	"bufio"
 	"encoding/json"
 	"errors"
@@ -91,7 +92,12 @@ func Claude(dir, session string, skip Skip) *Log {
 	if dir == "" || session == "" || strings.ContainsAny(session, `/\*?[`) {
 		return nil
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "projects", "*", session+".jsonl"))
+	files, err := fsglob.Glob(filepath.Join(dir, "projects", "*", session+".jsonl"))
+	if err != nil {
+		// 記録の置き場を一覧できない。記録が無い（nil）とは分けて、読めなかったと返し、飛ばした記録に残す
+		skip.call("claude/projects", 0, "一覧できない")
+		return &Log{Unread: true}
+	}
 	if len(files) == 0 {
 		return nil
 	}
@@ -182,7 +188,7 @@ func subagents(dir, src string, skip Skip) ([]string, bool) {
 	}
 	var out []string
 	for _, e := range entries {
-		if ok, _ := filepath.Match("*.jsonl", e.Name()); ok {
+		if strings.HasSuffix(e.Name(), ".jsonl") {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}
@@ -210,8 +216,8 @@ func CodexByCwd(root string, skip Skip) map[string][]string {
 			skip.call("codex/"+d.Name(), 0, "読めない")
 			return nil
 		}
-		line, _ := bufio.NewReader(f).ReadBytes('\n')
-		f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
+		line, _ := bufio.NewReader(f).ReadBytes('\n') //nolint:errcheck // 先頭行を読み切れなければ、下で session_meta が読めずにこの記録を数えない
+		f.Close()                                     //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 		var meta struct {
 			Type    string `json:"type"`
 			Payload struct {

@@ -31,7 +31,10 @@ func cmdMigrate(e env, a args) error {
 	if root == "" {
 		root = e.cwd
 	}
-	root, _ = filepath.Abs(root)
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
 	old, dir := filepath.Join(root, oldLedgerName), ledgerDir(root)
 	if isFormat2(root) {
 		return fail(errFormat2)

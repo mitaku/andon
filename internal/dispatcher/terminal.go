@@ -17,6 +17,7 @@ import (
 
 	"andon/internal/delegate"
 	"andon/internal/flock"
+	"andon/internal/fsglob"
 	"andon/internal/otel"
 	"andon/internal/spawn"
 )
@@ -178,9 +179,9 @@ func ensureTerm(andon, cwd string, wait time.Duration, waiting func(), waitResum
 	case t.Foreground == nil:
 		return "", fmt.Errorf("%w（%s は %v 待っても前に出ているものが取れない）", ErrUnsure, t.Address, wait)
 	case IsDispatcher(t.Foreground.Argv):
-		space, tab := Place(cwd)
-		if t.Labels["herdr.space"] == space && t.Labels["herdr.tab"] == tab {
-			return "", nil
+		space, tab, err := place(cwd)
+		if err != nil || t.Labels["herdr.space"] == space && t.Labels["herdr.tab"] == tab {
+			return "", nil // 一覧できない間は、合わないと決めずに今の置き場のままにする
 		}
 		if t.Address == "" {
 			return "", fmt.Errorf("hc get %s に address が無い", Name)
@@ -222,18 +223,25 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 // kanban（ws/projects/*/kanban/config.yaml）が1つなら、その指揮側の Space andon-<slug>。
 // それ以外（2つ以上。無いときも）はセルの名前の Space andon-<セルの slug>-plant。tab は andon-<slug またはセルの slug>-dispatcher。
 // 名前は Andon の App の mod が付ける（ADR-0002 決めたこと 21）。
+// kanban の置き場を一覧できなければ、新しく起動する端末のためにセルの名前の置き場を返す。今の端末を動かすかは place の誤りで決める。
 func Place(ws string) (space, tab string) {
-	cfgs, _ := filepath.Glob(filepath.Join(ws, "projects", "*", "kanban", "config.yaml"))
-	if len(cfgs) == 1 {
+	space, tab, _ = place(ws) //nolint:errcheck // 起動する端末には置き場が要るので、一覧できなくてもセルの名前の置き場で起動する
+	return space, tab
+}
+
+// place は Place と同じ置き場と、kanban の置き場を一覧できなかった誤り（数が分からないので、1つと決めない）。
+func place(ws string) (space, tab string, err error) {
+	cfgs, err := fsglob.Glob(filepath.Join(ws, "projects", "*", "kanban", "config.yaml"))
+	if err == nil && len(cfgs) == 1 {
 		slug := filepath.Base(filepath.Dir(filepath.Dir(cfgs[0])))
-		return "andon-" + slug, "andon-" + slug + "-dispatcher"
+		return "andon-" + slug, "andon-" + slug + "-dispatcher", nil
 	}
-	h, _ := hostName()
+	h, _ := hostName() //nolint:errcheck // 取れなければ空で、すぐ下で plant の名前にする
 	plant := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(h), "-"), "-")
 	if plant == "" {
 		plant = "plant"
 	}
-	return "andon-" + plant + "-plant", "andon-" + plant + "-dispatcher"
+	return "andon-" + plant + "-plant", "andon-" + plant + "-dispatcher", err
 }
 
 // respawn は dispatcher の端末 addr を片付けて（keep を外して kill・rm。hc kill は終わるまで待つ）、起動し直す。

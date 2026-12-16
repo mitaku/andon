@@ -23,5 +23,7 @@ func noEcho(r io.Reader) func() {
 	if unix.IoctlSetTermios(fd, unix.TCSETS, &t) != nil {
 		return func() {}
 	}
-	return func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, old) }
+	return func() {
+		_ = unix.IoctlSetTermios(fd, unix.TCSETS, old) //nolint:errcheck // 端末の表示を戻すだけ。戻せなくても、読み終えた秘密は画面に出ていない
+	}
 }

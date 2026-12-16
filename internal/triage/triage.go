@@ -110,7 +110,7 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 			if len(args) < 2 || !numberRe.MatchString(args[1]) {
 				return usage()
 			}
-			n, _ := strconv.Atoi(args[1])
+			n, _ := strconv.Atoi(args[1]) //nolint:errcheck // すぐ上で numberRe が数字だけと確かめた
 			if cmd == "collect" {
 				limit = n
 			} else {
@@ -265,6 +265,6 @@ func writeJSON(w io.Writer, v any) error {
 
 func marshalJSON(v any) []byte {
 	var b bytes.Buffer
-	_ = writeJSON(&b, v)
+	_ = writeJSON(&b, v) //nolint:errcheck // bytes.Buffer への書き込みは誤りにならず、渡すのは決まった struct だけ
 	return b.Bytes()
 }

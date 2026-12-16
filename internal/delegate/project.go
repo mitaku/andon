@@ -118,14 +118,18 @@ func ParseProject(b []byte, slug string) (*Project, error) {
 		return nil, err
 	}
 	var raw map[string]json.RawMessage
-	_ = json.Unmarshal(b, &raw)
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, err
+	}
 	for _, k := range []string{"version", "project", "repos"} {
 		if _, ok := raw[k]; !ok {
 			return nil, fmt.Errorf("%s が無い", k)
 		}
 	}
 	var info map[string]json.RawMessage
-	_ = json.Unmarshal(raw["project"], &info)
+	if err := json.Unmarshal(raw["project"], &info); err != nil {
+		return nil, fmt.Errorf("project が object でない: %v", err)
+	}
 	for _, k := range []string{"title", "prefix"} {
 		if _, ok := info[k]; !ok {
 			return nil, fmt.Errorf("project.%s が無い", k)

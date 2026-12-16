@@ -39,8 +39,8 @@ func editCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		TranscriptPath string `json:"transcript_path"`
 		Cwd            string `json:"cwd"`
 	}
-	b, _ := io.ReadAll(stdin)
-	if json.Unmarshal(b, &in) != nil || !editTools[in.ToolName] {
+	b, err := io.ReadAll(stdin)
+	if err != nil || json.Unmarshal(b, &in) != nil || !editTools[in.ToolName] {
 		return 0
 	}
 	target := in.ToolInput.FilePath

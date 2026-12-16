@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/otel"
 	"andon/internal/prartifact"
@@ -51,7 +52,7 @@ func (c *Dispatcher) publishNext(only string) {
 	}
 	var st publishState
 	if b, err := os.ReadFile(publishStatePath()); err == nil {
-		_ = json.Unmarshal(b, &st) // 読めない控えは空から数え直す（数え直しても、子が published.json で 3 回を守る）
+		_ = json.Unmarshal(b, &st) //nolint:errcheck // 読めない控えは空から数え直す（数え直しても、子が published.json で 3 回を守る）
 	}
 	next := publishState{Tries: map[string]int{}, Said: map[string]string{}}
 	say := func(key, why, format string, a ...any) {
@@ -66,7 +67,12 @@ func (c *Dispatcher) publishNext(only string) {
 		key string
 	}
 	var chosen *pick
-	cfgs, _ := filepath.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	cfgs, err := fsglob.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	if err != nil {
+		// 控えを残して同じ 1 行を巡ごとに出さないよう、返らずに当たりなしで進む
+		say("glob", err.Error(), "kanban の置き場を一覧できないので、PR の Artifacts を出さない: %v", err)
+		cfgs = nil
+	}
 	sort.Strings(cfgs)
 	for _, cfg := range cfgs {
 		root := filepath.Dir(filepath.Dir(cfg))
@@ -126,7 +132,7 @@ func (c *Dispatcher) publishNext(only string) {
 	if b, err := json.MarshalIndent(next, "", "  "); err == nil {
 		tmp := publishStatePath() + ".tmp"
 		if os.WriteFile(tmp, append(b, '\n'), 0o644) == nil {
-			_ = os.Rename(tmp, publishStatePath())
+			_ = os.Rename(tmp, publishStatePath()) //nolint:errcheck // 移せなければ控えは前のままで、次の巡が同じ見方で数え直す
 		}
 	}
 	if !spawned {

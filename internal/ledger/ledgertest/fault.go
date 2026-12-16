@@ -1,6 +1,7 @@
 package ledgertest
 
 import (
+	"andon/internal/fsglob"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -223,7 +224,10 @@ func (f *Fault) Snapshot(root string, trusted func(id, key string) bool) string 
 		for _, q := range show.Questions {
 			fmt.Fprintf(&b, "  question %v kind=%v status=%v text=%q\n", q["n"], q["kind"], q["status"], q["text"])
 		}
-		files, _ := filepath.Glob(filepath.Join(root, "kanban", "issues", id, "library", "questions", "*.json"))
+		files, err := fsglob.Glob(filepath.Join(root, "kanban", "issues", id, "library", "questions", "*.json"))
+		if err != nil {
+			f.t.Fatal(err)
+		}
 		slices.Sort(files)
 		for _, p := range files {
 			c, err := os.ReadFile(p)

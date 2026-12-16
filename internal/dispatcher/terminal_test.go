@@ -390,3 +390,34 @@ func TestMainRefusesNonAndonBinary(t *testing.T) {
 		t.Error("andon でないのに dispatcher の lock を取った")
 	}
 }
+
+// kanban の置き場を一覧できない間は、置き場が今のラベルと合わないと決めず、dispatcher を起動し直さない
+// （分からないのを「2 つ以上」と読むと、一覧できるようになったときにもう一度起動し直す）。
+func TestEnsureKeepsPlaceWhenUnlistable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root は権限で断られない")
+	}
+	d, _ := newEnsure(t)
+	ws := t.TempDir()
+	putTermAt(t, filepath.Join(d, "term"), fgDispatcher, "andon-sample-site", "andon-sample-site-dispatcher")
+	cfg := filepath.Join(ws, "projects", "sample-site", "kanban", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(ws, "projects", "other")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	did, err := Ensure("/opt/andon/bin/andon", ws, 0)
+	b, _ := os.ReadFile(filepath.Join(d, "log"))
+	if err != nil || did != "" || strings.TrimSpace(string(b)) != "" {
+		t.Fatalf("一覧できないのに打った: %q %q %v", did, b, err)
+	}
+}

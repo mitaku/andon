@@ -279,7 +279,10 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 		if !spawn.SessionRe.MatchString(p.Session) {
 			return nil, fail("%s の kanban の session が UUID でない: '%s'", id, p.Session)
 		}
-		rec, ok := claudeRecord(p.Session)
+		rec, ok, err := claudeRecord(p.Session)
+		if err != nil {
+			return nil, fail("セッション %s の記録の置き場を探せない: %v", p.Session, err)
+		}
 		if !ok {
 			return nil, fail("セッション %s の記録が無い（%s）。続けられないので、オーナーの go で andon issue resume --fresh %s", p.Session, rec, id)
 		}
@@ -404,7 +407,10 @@ var reviewCommitRe = regexp.MustCompile(`(?m)^対象: .*?commit ([0-9a-f]{40})�
 // あれば detached の worktree であることだけ確かめて触らない。cwd は issues/<rev>/（kanban の Dir の下。worktree ではない）。
 func (c *ctx) reviewerRestorePlan(p *resumePlan) error {
 	slug, id := c.l.Slug, c.id
-	b, _ := os.ReadFile(p.BriefPath)
+	b, err := os.ReadFile(p.BriefPath)
+	if err != nil {
+		return fail("%s の依頼書を読めない: %v", id, err)
+	}
 	m := reviewCommitRe.FindSubmatch(b)
 	if m == nil {
 		return fail("%s の依頼書に対象の commit（「対象: … commit <40桁の sha>。」の行）が無い", id)
@@ -550,7 +556,7 @@ func liveTerms() (map[string]string, error) {
 }
 
 // claudeRecord は Claude Code のセッションの記録があるか（spawn.ClaudeRecord）。
-func claudeRecord(id string) (string, bool) { return spawn.ClaudeRecord(id) }
+func claudeRecord(id string) (string, bool, error) { return spawn.ClaudeRecord(id) }
 
 func codexSessions() string {
 	home := os.Getenv("CODEX_HOME")
@@ -585,8 +591,8 @@ func codexRecord(cwd string) (id string, n int, err error) {
 		if err != nil {
 			return nil
 		}
-		line, _ := bufio.NewReader(f).ReadBytes('\n')
-		f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
+		line, _ := bufio.NewReader(f).ReadBytes('\n') //nolint:errcheck // 先頭行を読み切れなければ JSON が読めず、この記録を候補から外す（書きかけの最新なら、一つ前の記録を選ぶ）
+		f.Close()                                     //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 		var meta struct {
 			Type    string `json:"type"`
 			Payload struct {

@@ -254,7 +254,10 @@ func cmdInit(e env, a args) error {
 	if err := checkSegment("prefix", prefix); err != nil {
 		return err
 	}
-	root, _ = filepath.Abs(root)
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
 	dir := ledgerDir(root)
 	file := filepath.Join(dir, "config.yaml")
 	already := exists(file)

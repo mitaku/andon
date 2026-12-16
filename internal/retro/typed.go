@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"andon/internal/fsglob"
 	"andon/internal/launch"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
@@ -133,7 +134,10 @@ func (r *reader) typed(tasks []*task, since, until time.Time) []Typed {
 			bySession[s] = owner{role: launch.RoleChiefOfStaff}
 		}
 	}
-	files, _ := filepath.Glob(filepath.Join(r.o.ClaudeDir, "projects", "*", "*.jsonl"))
+	files, err := fsglob.Glob(filepath.Join(r.o.ClaudeDir, "projects", "*", "*.jsonl"))
+	if err != nil {
+		r.skip(r.rel(filepath.Join(r.o.ClaudeDir, "projects")), "一覧できない（オーナーが打った文を抜いていない）")
+	}
 	sort.Strings(files)
 	for _, f := range files {
 		st, err := os.Stat(f)

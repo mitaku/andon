@@ -7,6 +7,7 @@
 package process
 
 import (
+	"andon/internal/fsglob"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -211,7 +212,7 @@ func Render(root string, check bool) ([]string, error) {
 		want[p] = body
 		return nil
 	}
-	ws, err := filepath.Glob(filepath.Join(root, "process", "workstreams", "*.yaml"))
+	ws, err := fsglob.Glob(filepath.Join(root, "process", "workstreams", "*.yaml"))
 	if err != nil {
 		return nil, err
 	}
@@ -220,12 +221,15 @@ func Render(root string, check bool) ([]string, error) {
 		if err := decode(f, &w); err != nil {
 			return nil, err
 		}
-		src, _ := filepath.Rel(root, f)
+		src, err := filepath.Rel(root, f)
+		if err != nil {
+			return nil, err
+		}
 		if err := add(w.Name, src, RenderWorkstream(w, filepath.ToSlash(src))); err != nil {
 			return nil, err
 		}
 	}
-	ss, err := filepath.Glob(filepath.Join(root, "process", "states", "*.yaml"))
+	ss, err := fsglob.Glob(filepath.Join(root, "process", "states", "*.yaml"))
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +238,10 @@ func Render(root string, check bool) ([]string, error) {
 		if err := decode(f, &s); err != nil {
 			return nil, err
 		}
-		src, _ := filepath.Rel(root, f)
+		src, err := filepath.Rel(root, f)
+		if err != nil {
+			return nil, err
+		}
 		if err := add(s.Name, src, RenderStates(s, filepath.ToSlash(src))); err != nil {
 			return nil, err
 		}
@@ -251,9 +258,16 @@ func Render(root string, check bool) ([]string, error) {
 	}
 	defer r.Close() //nolint:errcheck // 読むだけの os.Root
 	var changed []string
-	have, err := fs.Glob(r.FS(), "docs/process/*.md")
-	if err != nil {
+	// fs.Glob は一覧できないフォルダを黙って外すので、ReadDir で読み、読めなければ止める（要らない生成物を見落とさない）
+	entries, err := fs.ReadDir(r.FS(), "docs/process")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
+	}
+	var have []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".md") {
+			have = append(have, path.Join("docs", "process", e.Name()))
+		}
 	}
 	for _, rel := range have {
 		if path.Base(rel) == "README.md" {
@@ -316,7 +330,10 @@ func noLink(root, rel string) error {
 			return err
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			r, _ := filepath.Rel(root, p)
+			r, err := filepath.Rel(root, p)
+			if err != nil {
+				r = p
+			}
 			return fmt.Errorf("%s が symlink（生成物の置き場は repo の中の普通のディレクトリとファイルだけ）", filepath.ToSlash(r))
 		}
 	}

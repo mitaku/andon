@@ -613,7 +613,7 @@ func create(ws string, in *input, draft []byte, stdout, stderr io.Writer) error 
 	var made []string
 	undo := func(err error) error {
 		for i := len(made) - 1; i >= 0; i-- {
-			_ = os.Remove(made[i])
+			_ = os.Remove(made[i]) //nolint:errcheck // 消せなかったものは、次の dir の Remove が「残した」と知らせる
 		}
 		if os.Remove(dir) != nil {
 			return fmt.Errorf("%v。作ったものは退けたが、projects/%s にほかのものがあるので残した", err, in.slug)

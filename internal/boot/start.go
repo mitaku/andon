@@ -103,7 +103,7 @@ func detachWatched(logPath, name string, args ...string) (<-chan struct{}, error
 	}
 	done := make(chan struct{})
 	go func() {
-		_ = cmd.Wait()
+		_ = cmd.Wait() //nolint:errcheck // 子が終わったことだけを知らせる。子の終わり方は子のログに出る
 		close(done)
 	}()
 	return done, nil
@@ -163,7 +163,10 @@ func fixClaudeInstall(e Env) error {
 	if e.ClaudeDir != "" {
 		cj = filepath.Join(e.ClaudeDir, ".claude.json")
 	}
-	b, _ := os.ReadFile(cj)
+	b, err := os.ReadFile(cj)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s を読めない（インストールの記録を確かめられない）: %v", cj, err)
+	}
 	if regexp.MustCompile(`"installMethod":\s*"native"`).Match(b) {
 		return nil
 	}

@@ -112,7 +112,7 @@ func Drain(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	var in hookInput
-	if b, _ := io.ReadAll(stdin); len(bytes.TrimSpace(b)) > 0 {
+	if b, err := io.ReadAll(stdin); err == nil && len(bytes.TrimSpace(b)) > 0 {
 		json.Unmarshal(b, &in) //nolint:errcheck // 読めなければ空のまま（turn の照合が緩くなり、news.replied を書かないだけ）
 	}
 	out, err := drain(slug, context, in)
@@ -167,7 +167,7 @@ func drain(slug string, context bool, in hookInput) (any, error) {
 	addr := os.Getenv("HC_TERMINAL_ID")
 	var self *terminal
 	if addr != "" {
-		self, _ = hcGet(addr)
+		self, _ = hcGet(addr) //nolint:errcheck // 端末を引けなければ self は nil で、下で Chief of Staff の端末でないと扱う
 	}
 	if slug == "" {
 		if self == nil || self.Labels["role"] != "chief-of-staff" || self.Labels["project"] == "" {

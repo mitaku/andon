@@ -175,7 +175,7 @@ func sinceTag(repo string) (tag, at, def string, err error) {
 			return names[len(names)-1], time.Unix(sec, 0).UTC().Format("2006-01-02T15:04:05Z"), def, nil
 		}
 	}
-	if shallow, _ := versionGit(dir, "rev-parse", "--is-shallow-repository"); shallow == "true" {
+	if shallow, err := versionGit(dir, "rev-parse", "--is-shallow-repository"); err == nil && shallow == "true" {
 		return "", "", "", fmt.Errorf("checkout が浅い clone で、%s の first-parent の上にタグが届かない", def)
 	}
 	return "", "", "", fmt.Errorf("origin にタグはあるが、%s の first-parent の上に1つも無い", def)

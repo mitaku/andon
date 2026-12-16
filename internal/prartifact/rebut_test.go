@@ -142,7 +142,10 @@ func TestPrefixesAcrossProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := prefixes(ledger.At(filepath.Join(ws, "projects/app/kanban")), nil)
+	got, err := prefixes(ledger.At(filepath.Join(ws, "projects/app/kanban")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Contains(got, "Q") {
 		t.Errorf("ほかのプロジェクトの頭が無い: %v", got)
 	}

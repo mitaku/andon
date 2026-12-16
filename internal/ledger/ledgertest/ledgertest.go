@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"andon/internal/contract"
+	"andon/internal/fsglob"
 )
 
 const (
@@ -105,7 +106,10 @@ func Kanban(t testing.TB) string {
 	// go test は build した kanban の元を入力と見ないので、元を読んで入力に数えさせる（元を変えたのに前の結果が
 	// キャッシュから返らないように）。
 	repo := filepath.Join(Dir(), "..", "..")
-	srcs, _ := filepath.Glob(filepath.Join(repo, "cmd", "kanban", "*.go"))
+	srcs, err := fsglob.Glob(filepath.Join(repo, "cmd", "kanban", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range srcs {
 		if _, err := os.ReadFile(f); err != nil {
 			t.Fatal(err)

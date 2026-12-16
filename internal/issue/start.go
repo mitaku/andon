@@ -734,7 +734,7 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	if err != nil {
 		return fail("%s の起動の前に、Chief Engineer の課題を読めない（文書の PR が main に入ったか確かめられない）: %v", c.id, err)
 	}
-	brief, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", c.id, "brief.md")) // 無ければこのあとの確かめが断る
+	brief, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", c.id, "brief.md")) //nolint:errcheck // 読めなければ空で、文書の PR を名指さないとして、このあとの確かめが断る
 	text := string(brief) + "\n" + strings.Join(strList(c.issue["links"]), "\n")
 	repo, parent, after := c.issue.Str("repo"), c.issue.Str("parent"), c.after()
 	var up []string // parent をたどった先（parent の parent から）。輪は一度見た所で切る

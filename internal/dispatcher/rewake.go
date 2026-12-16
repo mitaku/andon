@@ -54,7 +54,7 @@ func RewakeMain(args []string, stdin io.Reader, stderr io.Writer) int {
 		Error string `json:"error"`
 	}
 	if stdin != nil {
-		if b, _ := io.ReadAll(stdin); len(bytes.TrimSpace(b)) > 0 {
+		if b, err := io.ReadAll(stdin); err == nil && len(bytes.TrimSpace(b)) > 0 {
 			json.Unmarshal(b, &in) //nolint:errcheck // 読めない入力は下の rewakeErrors で 0 を返して通す
 		}
 	}
@@ -81,8 +81,8 @@ func RewakeMain(args []string, stdin io.Reader, stderr io.Writer) int {
 		json.Unmarshal(b, &c) //nolint:errcheck // 壊れた控えは 0 から数え直す
 	}
 	c.Count++
-	b, _ := json.Marshal(c)
-	if os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path+".tmp", b, 0o644) != nil || os.Rename(path+".tmp", path) != nil {
+	b, err := json.Marshal(c)
+	if err != nil || os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path+".tmp", b, 0o644) != nil || os.Rename(path+".tmp", path) != nil {
 		return 0
 	}
 	if c.Count > rewakeMax {

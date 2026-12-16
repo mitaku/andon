@@ -45,7 +45,7 @@ func LatestGate(lib string) (*gate.Record, error) {
 	}
 	var latest *gate.Record
 	for _, e := range entries {
-		if ok, _ := filepath.Match("*.json", e.Name()); !ok || e.IsDir() {
+		if !strings.HasSuffix(e.Name(), ".json") || e.IsDir() {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(lib, "gate", e.Name()))

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"andon/internal/fsglob"
 	ledgercli "andon/internal/ledger"
 	"andon/internal/task"
 )
@@ -57,7 +58,10 @@ type record struct {
 }
 
 func (l *ledger) records() ([]record, error) {
-	paths, _ := filepath.Glob(filepath.Join(l.dir, "library", "triage", "*.json"))
+	paths, err := fsglob.Glob(filepath.Join(l.dir, "library", "triage", "*.json"))
+	if err != nil {
+		return nil, fail("記録の置き場を一覧できない: %v", err)
+	}
 	var got []record
 	for _, p := range paths {
 		st, err := os.Stat(p)

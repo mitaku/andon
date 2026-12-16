@@ -138,19 +138,19 @@ func (l *Ledger) Library(id string) string {
 
 // ChiefOfStaff は config.yaml の chief_of_staff（Chief of Staff の端末）。無い・読めなければ空。
 func (l *Ledger) ChiefOfStaff() string {
-	c, _ := l.Config()
+	c, _ := l.Config() //nolint:errcheck // 読めない config は Chief of Staff が居ないと読み、誰の書いた予約キーも信じない側に倒れる
 	return c.ChiefOfStaff
 }
 
 // Timezone は config.yaml の timezone（ルーチンの schedule と not_before を読む IANA の名前）。無い・読めなければ空（UTC）。
 func (l *Ledger) Timezone() string {
-	c, _ := l.Config()
+	c, _ := l.Config() //nolint:errcheck // 読めない config は UTC で読む約束。時刻の読み方だけで、書く先は変えない
 	return c.Timezone
 }
 
 // Repos は config.yaml の repos。無い・読めなければ空。
 func (l *Ledger) Repos() []string {
-	c, _ := l.Config()
+	c, _ := l.Config() //nolint:errcheck // 読めない config は repos を持たないと読み、呼び手の照合でどの repo も選ばれない側に倒れる
 	return c.Repos
 }
 
@@ -166,7 +166,7 @@ type Row struct {
 
 // Log は log.jsonl を読む。読めない行は飛ばす（無いキーと同じ）。ファイルが読めなければ読めたところまで（無ければ nil）。
 func (l *Ledger) Log() []Row {
-	rows, _ := l.ReadLog()
+	rows, _ := l.ReadLog() //nolint:errcheck // 読めたところまでを返す約束。読み切れたかが要る呼び手は ReadLog を使う
 	return rows
 }
 

@@ -85,7 +85,7 @@ func readSent(path string) (*Sent, error) {
 
 // pageDate は名前の日付（期間の終わりの日。セルの時刻）。組み立てるときと送るときで同じ名前になる。
 func pageDate(in *Input) time.Time {
-	until, _ := time.Parse(timeLayout, in.Until)
+	until, _ := time.Parse(timeLayout, in.Until) //nolint:errcheck // 組み立てと送るの両方が同じ in.Until から名前を作るので、読めなくても 2 つの名前は揃う
 	return until.In(time.Local)
 }
 

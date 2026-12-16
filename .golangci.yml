@@ -1,6 +1,7 @@
 # golangci-lint の設定（ADR-0034 の決めたこと 4）。
 # 既定の linter（standard）を入れる。errcheck は、テストと出力への書き込みを除いて見る（2 段目）。
-# 1 か所ずつ除く呼び出しは、その行の `//nolint:errcheck // <理由>` に理由を書く。
+# errcheck は `_ =`・`, _ :=` で捨てた誤りも見る（check-blank）。テストの外では filepath.Glob を断る（forbidigo）。
+# 1 か所ずつ除く呼び出しは、その行の `//nolint:errcheck // <理由>` に、その行に固有の理由を書く。
 # バージョンは mise.toml の golangci-lint（CI の go の job もそこから読む）。
 version: "2"
 linters:
@@ -10,11 +11,25 @@ linters:
     - nolintlint
     # export しない関数の、使われない引数と戻り値・いつも同じ値を受ける引数を落とす（テストの補助も見る）
     - unparam
+    # テストの外の filepath.Glob と fs.Glob を断る。一覧できないフォルダを黙って外すので、internal/fsglob.Glob か ReadDir を使う
+    - forbidigo
   settings:
     nolintlint:
       require-explanation: true
       require-specific: true
+    forbidigo:
+      # 型で見る。import に別名を付けても、関数の値として渡しても落とす
+      analyze-types: true
+      forbid:
+        - pattern: ^filepath\.Glob$
+          pkg: ^path/filepath$
+          msg: 一覧できないフォルダを黙って外す。andon/internal/fsglob の Glob を使う
+        - pattern: ^fs\.Glob$
+          pkg: ^io/fs$
+          msg: 一覧できないフォルダを黙って外す。fs.ReadDir で読み、誤りを見る
     errcheck:
+      # `_ = f()`・`v, _ := f()` で捨てた誤りも落とす（読めないものを空と取り違える形を、人のレビューの前に止める）
+      check-blank: true
       # 出力への書き込み。書けないときに打つ手が無く、数が多い（ADR-0034 の決めたこと 4）
       exclude-functions:
         - fmt.Fprintf
@@ -23,10 +38,11 @@ linters:
         - (io.Writer).Write
   exclusions:
     rules:
-      # テストの中は見ない。失敗はテストの結果に出る（ADR-0034 の決めたこと 4）
+      # テストの中は見ない。失敗はテストの結果に出る（ADR-0034 の決めたこと 4）。filepath.Glob も、テストの中では置き場を作るのがテスト自身なので断らない
       - path: _test\.go
         linters:
           - errcheck
+          - forbidigo
 issues:
   # 指摘を数で切らない（既定は linter ごとに 50 件・同じ文の指摘は 3 件まで）
   max-issues-per-linter: 0

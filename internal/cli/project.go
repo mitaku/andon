@@ -139,7 +139,10 @@ func hasKanban(root string) bool {
 
 // projectsLine はセルのプロジェクトの一覧の1行。
 func projectsLine(ws string) string {
-	slugs := open.Slugs(ws)
+	slugs, err := open.Slugs(ws)
+	if err != nil {
+		return fmt.Sprintf("セル（%s）のプロジェクトを一覧できない: %v", ws, err)
+	}
 	if len(slugs) == 0 {
 		return fmt.Sprintf("セル（%s）にプロジェクトが無い。andon project create <slug> で立てる", ws)
 	}
