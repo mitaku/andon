@@ -109,7 +109,7 @@
 
 - `andon issue create "<タイトル>" … --brief - --signal <key> [--link <PR の URL>]` で足す。command が `links` に信号の `url`・`key` と `--link` の URL を書く。
 - `--signal` の課題は、`--expect fail` を書いた「再現:」の行が無いと断られる（雛形の置き字のままの行も断られる）。同じ `key` を `links` に持つ done でない課題があるときと、依頼書がほかの信号も指すときも断られる。
-- `--signal` を渡さずに、依頼書が `active` な `now` の信号の `url`・`key`、か github-ci の信号の repo の run の URL（古い run も）を指すと断られる（`key` の書き忘れ）。信号を指さない課題は今までどおり足せる。
+- `--signal` を渡さずに、依頼書が `active` な `now` の信号の今の `url` か `key` を指すと断られる（`key` の書き忘れ）。過去の run の URL だけを書いた依頼書と、信号を指さない課題は今までどおり足せる。
 - 再現の command は、担当が worktree で打てるもの（`go test ./... -run <名前>`・`bash tests/<名前>.sh` など）にする。CI にしか無い前提で落ちるなら、そう書き、担当は報告の `acceptance` の行に事情を書く。
 
 ## Settings の埋め方

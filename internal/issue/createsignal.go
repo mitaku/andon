@@ -15,7 +15,7 @@ import (
 // 信号の記録（contract.md §15）にある key だけを受け、課題の links に信号の url と key（と --link の URL）を書く。
 // トリアージは links の url か key で「課題に切られた」を照らし、github-ci の url は run ごとに変わるので key が要る。
 // --signal の課題の依頼書には「再現:」の行（失敗を再現する command と、失敗を期待する記録）を求める。
-// --signal を渡さずに、依頼書が active な now の信号を指していれば断る（key を書き忘れた信号の課題）。
+// --signal を渡さずに、依頼書が active な now の信号の今の url か key を指していれば断る（key を書き忘れた信号の課題）。
 // 依頼書がどの信号も指さない課題（信号でない課題）は、今までどおり足す。
 
 var (
@@ -25,8 +25,6 @@ var (
 	reproTemplate = "<失敗を再現する command>"
 	// wordChar は、指した値の前後に続くと別の値になる字（URL の最後の段や key の名前の続き）
 	wordChar = regexp.MustCompile(`[A-Za-z0-9_-]`)
-	// runRe は github-ci の run の URL の数字の部分
-	runRe = regexp.MustCompile(`^[0-9]+`)
 )
 
 // hasRepro は依頼書に、中身を書いた「再現:」の行があるか。
@@ -58,36 +56,6 @@ func mentions(text, v string) bool {
 			return true
 		}
 		i = at + 1
-	}
-}
-
-// runsPrefix は github-ci の信号の repo の run の URL の頭（https://<host>/<owner>/<repo>/actions/runs/）。ほかの出所は空。
-func runsPrefix(r signal.Record) string {
-	if r.Source != "github-ci" {
-		return ""
-	}
-	p := strings.SplitN(r.Key, "/", 4)
-	if len(p) < 4 {
-		return ""
-	}
-	return "https://" + p[0] + "/" + p[1] + "/" + p[2] + "/actions/runs/"
-}
-
-// mentionsRun は text が prefix に続く run の番号の URL（古い run も）を含むか。
-func mentionsRun(text, prefix string) bool {
-	if prefix == "" {
-		return false
-	}
-	for i := 0; ; {
-		j := strings.Index(text[i:], prefix)
-		if j < 0 {
-			return false
-		}
-		at := i + j + len(prefix)
-		if n := runRe.FindString(text[at:]); n != "" && mentions(text[i+j:], prefix+n) {
-			return true
-		}
-		i = at
 	}
 }
 
@@ -128,35 +96,28 @@ func issueLinks(t ledger.Issue) []string {
 	return out
 }
 
-// signalsNamed は依頼書が指す active な now の信号の key。runs が真なら、github-ci の repo の run の URL（古い run）でも当てる。
+// signalsNamed は依頼書が今の url か key で指す active な now の信号の key。古い run の URL では当てない
+// （信号でない課題も、過去の run を証拠に書くため）。
 // 記録が読めなければ理由を1行出して空を返す（信号でない課題の切り方を、記録の壊れで止めない）。
-func signalsNamed(slug, text string, runs bool, stderr io.Writer) []string {
+func signalsNamed(slug, text string, stderr io.Writer) []string {
 	f, err := signal.Load(signal.Path(slug))
 	if err != nil {
 		fmt.Fprintf(stderr, "andon issue create: 依頼書が信号を指すかを確かめられない（続ける）: %v\n", err)
 		return nil
 	}
-	// 今の url か key で当たる信号を先に返す。当たらなければ、同じ repo の古い run の url で当たる github-ci の信号を返す
-	var got, byRun []string
+	var got []string
 	for _, r := range f.Signals {
-		switch {
-		case r.Project != slug || r.Weight != "now" || !r.Active:
-		case mentions(text, r.Key) || mentions(text, r.URL):
+		if r.Project == slug && r.Weight == "now" && r.Active && (mentions(text, r.Key) || mentions(text, r.URL)) {
 			got = append(got, r.Key)
-		case runs && mentionsRun(text, runsPrefix(r)):
-			byRun = append(byRun, r.Key)
 		}
 	}
-	if len(got) > 0 {
-		return got
-	}
-	return byRun
+	return got
 }
 
 // checkSignalBrief は依頼書を信号の決まりで確かめる（断る理由。通れば空）。
 func checkSignalBrief(slug, key, text string, stderr io.Writer) string {
 	if key == "" {
-		if ks := signalsNamed(slug, text, true, stderr); len(ks) > 0 {
+		if ks := signalsNamed(slug, text, stderr); len(ks) > 0 {
 			return fmt.Sprintf("依頼書が信号 %s を指している。信号から切る課題は --signal <key> を渡す（links に key を書き、依頼書に「再現:」の行を求める）。何も足していない", strings.Join(ks, "・"))
 		}
 		return ""
@@ -164,7 +125,7 @@ func checkSignalBrief(slug, key, text string, stderr io.Writer) string {
 	if !hasRepro(text) {
 		return fmt.Sprintf("--signal %s の課題の依頼書に「再現:」の行が無い。失敗を再現する command と、直す前の木で撮る失敗を期待する記録（andon issue record <id> --expect fail -- <command>）を書く。何も足していない", key)
 	}
-	for _, k := range signalsNamed(slug, text, false, stderr) {
+	for _, k := range signalsNamed(slug, text, stderr) {
 		if k != key {
 			return fmt.Sprintf("依頼書が --signal %s のほかに信号 %s も指している。信号ごとに課題を切る。何も足していない", key, k)
 		}

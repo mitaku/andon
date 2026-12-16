@@ -94,7 +94,6 @@ func TestCreateSignalRefuses(t *testing.T) {
 		{"再現の行が全角の空白だけ", sigBody + "再現：\u3000\n", []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
 		{"再現の行が雛形のまま", sigBody + "再現: <失敗を再現する command>。直す前の木で andon issue record <id> --expect fail -- <command> を撮る\n", []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
 		{"--signal のほかの信号も指す", sigBody + repro + otherKey + "\n", []string{"--signal", ciKey}, exitFail, "依頼書が --signal " + ciKey + " のほかに信号 " + otherKey + " も指している"},
-		{"key なしで古い run の url", sigBody + "https://github.com/example/sample-site/actions/runs/99\n", nil, exitFail, "依頼書が信号 " + ciKey + "・" + otherKey + " を指している"},
 		{"--link だけ", sigBody, []string{"--link", prURL}, exitUsage, "--link は --signal と一緒に渡す"},
 		{"--link が URL でない", sigBody, []string{"--signal", ciKey, "--link", "pr-7"}, exitUsage, "--link は空白とコンマを含まない https:// の URL にする"},
 		{"--signal にコンマ", sigBody, []string{"--signal", "a,b"}, exitUsage, "--signal は空白とコンマを含まない信号の key にする"},
