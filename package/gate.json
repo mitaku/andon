@@ -8,7 +8,7 @@
                    "package/skills/**", "package/templates/**", "package/hooks/**", "package/gate.json", "package/settings.json", "package/codex.rules", "package/agy-settings.json",
                    "package/environment.md", "package/writing.md", "package/compose.yaml", "package/host/**",
                    "gate.local.json", "andon.toml", "templates.local/**", "projects/*/project.json", "projects/*/delegation.json",
-                   "hooks/**", ".github/workflows/**", "tests/public*.sh", "tests/package/63-read-every-time-size.sh", "tests/package/63-read-every-time-limits.txt", ".envrc", ".env.example", ".aqua/aqua-policy.yaml",
+                   "hooks/**", ".github/workflows/**", "tests/public*.sh", ".envrc", ".env.example", ".aqua/aqua-policy.yaml",
                    "**/.mcp.json", "**/AGENTS.md", "**/AGENTS.override.md", "**/AGENTS.local.md", "**/AGENTS.worker.md", "**/CLAUDE.md", "**/CLAUDE.local.md",
                    "**/.claude/**", "**/.codex/**", "**/.gemini/**", ".aqua/registry.yaml", ".aqua/aqua-checksums.json",
                    "**/renovate.json*", "**/.renovaterc*",

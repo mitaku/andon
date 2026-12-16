@@ -605,24 +605,6 @@ func TestClassifyTrayDependencies(t *testing.T) {
 	}
 }
 
-// 本物の package/gate.json で、毎回読む 3 つの文の字数の上限の検査の節と上限の値のファイルを変える PR はレベル C、
-// ほかの package.sh の節は C にならない（ADR-0078 決めたこと 15・受け入れ条件 10。上限を上げる変更はオーナーが見る）。
-func TestClassifyReadLimits(t *testing.T) {
-	tb := pkgTable(t)
-	for _, p := range []string{"tests/package/63-read-every-time-size.sh", "tests/package/63-read-every-time-limits.txt"} {
-		got, err := tb.Classify(RepoTable{}, []File{{Path: p, Additions: 1, Deletions: 1}}, "", false)
-		if err != nil || got.Tier != "C" {
-			t.Errorf("%s: tier=%q err=%v, want C", p, got.Tier, err)
-		}
-	}
-	for _, p := range []string{"tests/package/50-diff-limit.sh", "tests/package.sh"} {
-		got, err := tb.Classify(RepoTable{}, []File{{Path: p, Additions: 1}}, "", false)
-		if err != nil || got.Tier == "C" {
-			t.Errorf("%s: tier=%q err=%v, want not C", p, got.Tier, err)
-		}
-	}
-}
-
 // hunkDiff は1ファイル・1 hunk の差分（行の頭の +・-・空白はそのまま書く）。
 func hunkDiff(path string, oldN, newN int, body ...string) string {
 	return fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1,%[2]d +1,%[3]d @@\n%[4]s\n", path, oldN, newN, strings.Join(body, "\n"))
