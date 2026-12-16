@@ -104,3 +104,5 @@ example-project
 | 同梱の受け口の見本 `internal/otel/testdata/traces.json` の Read の span には `file_path` が無い。パスを数える検査は、span を組んで受け口に送る。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | dispatcher の検査で通知を出さないことを見るときは、先に `internal/dispatcher/route.go` の `RouteOf` で、その通知の行き先（`Deliver`・`Wait`・`Record`）を確かめる。待ちに積まれる kind は、消してから見る。記録だけの kind は、`<slug>.recorded.jsonl` の行の数で見る（gate の `needs_human` は記録だけ）。 | 無し。検査の書き方の決まりで、見るものが無い。置き換わることは `go test ./...` の `internal/dispatcher` が見る。 |
 | 誤りを入れた andon を、環境変数 `ANDON_BUG` で誤りの種類を切り替える 1 本にして、一時の worktree で焼くと、誤りの種類ごとの検査を並べて回せる。`ANDON_BIN` に渡すバイナリの名前は andon にする（dispatcher が動かない）。 | `tests/lib/andon.sh`。`ANDON_BIN` のファイルの名前が andon でないと、場面を回す前に落とす。`ANDON_BUG` の切り替えは見ない。 |
+| 検査が「止める」（プロセスや端末を止める）を見るときは、止める時点で TERM を受けない長生きの子孫を置く。置かないと、子の pid だけを止める誤りを素通りする。 | 無し。検査の書き方の決まりで、見るものが無い。 |
+| `GIT_CONFIG_COUNT` で渡した設定は、ローカルへの push で受ける側の `receive-pack` には渡らない（`git rev-parse --local-env-vars` に含まれ、git が外す）。push を受ける repo の設定は、その repo の config に書く。 | 無し。git の振る舞いで、見るものが無い。 |
