@@ -102,8 +102,9 @@ andon issue record <自分の課題> --expect fail -- bash .claude/skills/verify
 | 決まり | 守らせるもの |
 |---|---|
 | verify-andon の `drive.sh` は `command -v andon` でセルの andon を使う。branch の振る舞いを見るときは、`go build` した andon を `PATH` の先頭に置いてから打つ。 | 無し。どの andon を使うかは打つ人の `PATH` で決まり、`drive.sh` は先頭に `andon:` の行を出すだけで、枝の andon かは見ない。 |
-| verify-andon に、名前に tray を含む新しい細かい機能は作れない。名前を `tests/` の下に書けない。tray を本物で動かす確かめは、前からある `dg-tray`・`dg-tray-old` の段（`.claude/skills/verify-andon/features/digest.md`）に足す。 | `go test ./...` の `workflow_test.go`（`TestWorkflowTrayOnlyInTrayJob`）。`tests/` の下に tray を書いた名前を足すと落ちる。 |
 | 道の `step`（`.claude/skills/verify-andon/scripts/common.sh`）は、command の標準エラーを標準出力と一緒に `step.out` に書く。警告を標準エラーに出す command の JSON を `step.out` から jq で読むときは、JSON の部分だけを切り出してから読む。切り出さないと、警告の行が混ざって jq が読めない。 | 無し。道の書き方の決まりで、見るものが無い。 |
+| この skill の 1 の手順の番号は、手引き `package/skills/chief-of-staff/playbooks/verify.md` の雛形が「1 の 3」「1 の 4・5」の形で名指す。1 の手順を足す・消す・並べ替えるときは、同じ PR で雛形の番号も直す。検証の課題のように、この skill の置き場の中だけを直す課題では、1 の並びを変えず、報告の `## Next` に `to: chief-of-staff` で、並びを変える要と雛形の番号を直す要を書く。 | 一部だけ。`bash tests/package.sh` の節 `tests/package/21-verify.sh` が、雛形の「1 の 3 で機能が出なくても終えず」の字が在ることを見るので、雛形の番号を直すと落ち、検査も一緒に直すことになる。1 の手順の並びと雛形の番号が合うかは見ない。 |
+| 道（`scripts/journeys/` の下）で `$( )` の中から裏に起動したプロセス（`sleep` など）は、`$!` が `$( )` のサブシェルの中にしか残らず、親の道に pid の控えが残らない。片付けるときは、回ごとに違う環境の印（`$$` か回の一時の置き場を含む値）を、起動する1つのプロセスにだけ `env <印>=<値> sleep …` の形で渡し、`/proc/<pid>/environ` でその印を持つプロセスを引いて止める。道のシェルで印を export すると、道と `drive.sh` 自身も印を持ち、自分を止める。読めない `environ`（ほかのユーザーのものや、読む間に終わったもの）は飛ばす。cmdline の字で引くと、その字を含む自分のシェルにも当たる。 | 無し。道の書き方の決まりで、見るものが無い。 |
 
 ## 7. 報告する
 

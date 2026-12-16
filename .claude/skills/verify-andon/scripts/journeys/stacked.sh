@@ -6,7 +6,7 @@
 # 細かい機能は、辿る課題の全部がその段を通ったときだけ ok（1 件だけ通っても ok にしない）。課題ごとの結果は「  | ok <名前>」の行に出す。
 # 前の PR 待ち（behind）は、gate の記録（library/gate/<head>.json）が同じ head の載せ替えの fix に上書きし、通知も記録に残らない
 # （dispatcher は behind を Chief of Staff へ届けるだけ）。そこで、gate が PR の head に付けた印（commit status andon/gate）の履歴を gh api で読む。
-# GitHub は gh api で読むだけ（VERIFY_GH は tests/verify-andon.sh が偽の gh を指すときだけ使う）。
+# GitHub は gh api で読むだけ（VERIFY_GH は、手で別の gh を指すときだけ使う）。
 # 終了コード: 1 は FAIL の行がある。3 は辿る課題が無いか、どれかの細かい機能が全部の課題で通っていない（まだ起きていない段がある）。0 は全部 ok。
 set -uo pipefail
 . "$(dirname "$0")/../cell.sh"

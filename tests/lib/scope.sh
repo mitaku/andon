@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/lib/scope.sh [--heavy | --isolation | --isolation-verify] < 変更されたパス（repo からの相対・1行1つ）
+# tests/lib/scope.sh [--heavy | --isolation] < 変更されたパス（repo からの相対・1行1つ）
 #
 # 手元で「変えたものに関係する検査だけ」を走らせるとき（tests/run --changed）と CI の文書だけの PR で、走らせる tests/*.sh を
 # 1行1つで出す。安く全体を見るもの（public・public-selftest・smoke・ci・words・words-selftest・agents-md・verify-andon・shell-and・shell-sigpipe・shell-lint・readme・tracked-elf）はいつも。コードや package/ を
@@ -7,9 +7,13 @@
 # tests/image.sh は CI と同じ tests/lib/image-scope.sh が true のときだけ。表は docs/image.md の「手元は関係する検査だけ」。
 #   --heavy  重い検査と見る部分の表を「<検査> <部分>」で1行ずつ出す（tests/ci.sh が Go の import と突き合わせる）
 #   --isolation  CI の job isolation が tests/isolation に渡す tests/*.sh を出す（下の --isolation の段）
-#   --isolation-verify  いつも changed を出す。CI の job isolation が呼ぶ間だけ残す（下の --isolation-verify の段）
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# 知らない引数は断る（消した --isolation-verify などを渡して、黙って既定の選び方に落ちない）
+if [ $# -gt 1 ] || { [ $# = 1 ] && [ "$1" != --heavy ] && [ "$1" != --isolation ]; }; then
+  echo "tests/lib/scope.sh: 引数は --heavy か --isolation か無し: $*" >&2
+  exit 2
+fi
 
 # 重い検査と、その検査が見る部分（ADR-0032 決めたこと 4）。「<dir>/」はその下の全部、それ以外はそのパス（* は同じ段の中だけ）。
 # Go の package は、検査が打つ command の package と、それが import する package（go list -deps）。embed.go は root の package で、
@@ -57,14 +61,6 @@ iso_base() {
   esac
   return 1
 }
-# --isolation-verify: いつも changed を出す（入力は終わりまで読む。CI は pipefail で git diff から渡す）。tests/verify-andon.sh は
-#   回し方の切り替えを持たず、job isolation が changed のときに渡す環境の値を読まない（ADR-0080 決めたこと 8）。
-#   .github/workflows/tests.yml の job isolation がまだ呼ぶので、workflow から呼び出しを外すまで残す
-if [ "${1:-}" = --isolation-verify ]; then
-  cat >/dev/null
-  echo changed
-  exit 0
-fi
 if [ "${1:-}" = --isolation ]; then
   declare -A iso=()
   full=false
