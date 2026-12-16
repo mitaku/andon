@@ -70,6 +70,17 @@ func (f *fakeProc) set(pid, ppid int, start, ticks, child int64, cwd string, arg
 	}
 }
 
+// zombie はプロセスを、終わって親に待たれていない zombie（state Z）にする。tick は今のまま残る。
+func (f *fakeProc) zombie(pid int) {
+	f.t.Helper()
+	path := filepath.Join(f.proc, fmt.Sprint(pid), "stat")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(path, strings.Replace(string(b), ") S ", ") Z ", 1))
+}
+
 func (f *fakeProc) gone(pid int) {
 	if err := os.RemoveAll(filepath.Join(f.proc, fmt.Sprint(pid))); err != nil {
 		f.t.Fatal(err)
@@ -214,6 +225,281 @@ func TestRecordCPUReapedChildrenNotTwice(t *testing.T) {
 	// pid 1 が間に使ったのは 20 の 3 と 21 の 5（21 の 30 は前の記録で数えた）
 	if p := topOf(l, 1); p == nil || p.Usec != 8*cpuTick {
 		t.Errorf("孤児の前の分を pid 1 で引かない: %+v", p)
+	}
+}
+
+// 端末を閉じると、端末（60）が先に消え、子のシェル（61）と孫（62）は孤児になって pid 1 が刈り取る。前の記録の親をたどると
+// 生きた祖先は 50 だが、50 の cutime に移るのは 60 の分だけ。50 で引き切れない引き残りを pid 1 で引き、pid 1 に一生分を残さない。
+func TestRecordCPUOrphanedByDeadAncestorNotTwice(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(50, 1, 2, 100, 0, "/", "herdr-core", "serve")
+	f.set(60, 50, 3, 10, 0, "/", "herdr-core", "hold")
+	f.set(61, 60, 4, 5, 0, "/", "bash")
+	f.set(62, 61, 5, 1000, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	// 50 は自分で 3 使い、60 の 12（10→12）を刈り取る。pid 1 は 61 の 6（5→6）と 62 の 1020（1000→1020）を刈り取る
+	f.gone(60)
+	f.gone(61)
+	f.gone(62)
+	f.set(50, 1, 2, 103, 12, "/", "herdr-core", "serve")
+	f.set(1, 0, 1, 0, 6+1020, "/", "/sbin/docker-init")
+	// 間に使ったのは 50 の 3・60 の 2・61 の 1・62 の 20 の 26 tick
+	f.cg(26*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	// 50 の増え 15 から 60・61・62 の前の分 1015 を引くと −1000。50 は 0 と数え、−1000 を pid 1 の増え 1026 で引く
+	if p := topOf(l, 1); p == nil || p.Usec != 26*cpuTick {
+		t.Errorf("孤児の前の分を pid 1 で引かず、2 度数えた: %+v", p)
+	}
+	if p := topOf(l, 50); p != nil {
+		t.Errorf("引き切れない祖先を数えた: %+v", p)
+	}
+	if l.Unassigned == nil || *l.Unassigned != 0 {
+		t.Errorf("unassigned_usec が 0 でない（負なら 2 度数え）: %v", l.Unassigned)
+	}
+}
+
+// 生きた親（50）が SIGCHLD を無視すると、消えた子（60）はカーネルが刈り取り、時間は誰の cutime にも移らない。
+// 直の子の引き残りは孤児の分でないので、pid 1 へ回さない（pid 1 がほかの孤児で使った分を消さない）。
+func TestRecordCPUAutoReapedChildNotFromInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "bash")
+	f.set(60, 50, 4, 1000, 0, "/", "go", "test")
+	f.set(70, 1, 5, 40, 0, "/", "node")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.gone(60)
+	f.gone(70)
+	f.set(50, 40, 3, 3, 0, "/", "bash")             // 自分で 3。60 の 1020 は移らない
+	f.set(1, 0, 1, 0, 50, "/", "/sbin/docker-init") // 孤児の 70（40→50）を刈り取った
+	f.cg((3+50)*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("直の子の引き残りを pid 1 で引いた: %+v", p)
+	}
+	if p := topOf(l, 40); p != nil {
+		t.Errorf("引き残りを祖先の親へ回した: %+v", p)
+	}
+}
+
+// 直の子（60。カーネルが刈り取る）と、消えた親を通る孤児（61→62）が同じ祖先の下で消えた。pid 1 で引くのは孤児の分（62 の 100）までで、
+// 直の子の 1000 は回さない。
+func TestRecordCPUResidualOnlyOrphanPartToInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(50, 1, 3, 0, 0, "/", "bash")
+	f.set(60, 50, 4, 1000, 0, "/", "go", "test")
+	f.set(61, 50, 5, 0, 0, "/", "bash")
+	f.set(62, 61, 6, 100, 0, "/", "node")
+	f.set(70, 1, 7, 40, 0, "/", "node")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []int{60, 61, 62, 70} {
+		f.gone(pid)
+	}
+	// 50 は自分で 3。60 はカーネルが刈り取り、61 は 50 が刈り取る（0）。62 は孤児で pid 1 が 105、70 は 50
+	f.set(50, 1, 3, 3, 0, "/", "bash")
+	f.set(1, 0, 1, 0, 105+50, "/", "/sbin/docker-init")
+	f.cg((3+5+10)*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 15*cpuTick {
+		t.Errorf("pid 1 で孤児の分だけを引かない: %+v", p)
+	}
+}
+
+// 親（50）が zombie で残り、子（51）は孤児になって pid 1 が刈り取った。zombie の親は刈り取らないので、51 の前の分は pid 1 で引く。
+func TestRecordCPUZombieParentOrphanAtInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
+	f.set(51, 50, 4, 300, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.zombie(50)
+	f.gone(51)
+	f.set(1, 0, 1, 0, 310, "/", "/sbin/docker-init")
+	f.cg(10*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("zombie の親の子の前の分を pid 1 で引かない: %+v", p)
+	}
+	if l.Unassigned == nil || *l.Unassigned != 0 {
+		t.Errorf("unassigned_usec が 0 でない: %v", l.Unassigned)
+	}
+}
+
+// zombie の親（50）の下で、子（51）と孫（52）が消え、どちらも pid 1 が刈り取った。2 つの前の分を pid 1 で引く。
+func TestRecordCPUZombieParentGrandchildAtInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
+	f.set(51, 50, 4, 100, 0, "/", "bash")
+	f.set(52, 51, 5, 200, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.zombie(50)
+	f.gone(51)
+	f.gone(52)
+	f.set(1, 0, 1, 0, 105+205, "/", "/sbin/docker-init")
+	f.cg(10*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("zombie の親の下の子と孫の前の分を pid 1 で引かない: %+v", p)
+	}
+}
+
+// zombie の親（50）が間に自分で 100 使ってから終わり、子（51）は pid 1 が刈り取った。51 の前の分を 50 の分から引かない。
+func TestRecordCPUZombieParentKeepsOwn(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "bash")
+	f.set(51, 50, 4, 300, 0, "/", "go", "test")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.set(50, 40, 3, 100, 0, "/", "bash")
+	f.zombie(50)
+	f.gone(51)
+	f.set(1, 0, 1, 0, 310, "/", "/sbin/docker-init")
+	f.cg(110*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 50); p == nil || p.Usec != 100*cpuTick {
+		t.Errorf("zombie の親の自分の分から子の前の分を引いた: %+v", p)
+	}
+	if p := topOf(l, 1); p == nil || p.Usec != 10*cpuTick {
+		t.Errorf("zombie の親の子の前の分を pid 1 で引かない: %+v", p)
+	}
+}
+
+// 生きた祖先が 2 つ（50 と、親の 40 が生きている 80）あり、どちらの下でも端末が閉じた。引き残りの和を pid 1 で引く。
+// 祖先の親（40）へは回さない。pid 1 で引き切れなければ 0 と数え、行に出さない。
+func TestRecordCPUOrphanResidualsSumAtInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
+	f.set(51, 50, 4, 0, 0, "/", "bash")
+	f.set(52, 51, 5, 300, 0, "/", "claude")
+	f.set(80, 40, 6, 0, 0, "/", "herdr-core", "hold")
+	f.set(81, 80, 7, 0, 0, "/", "bash")
+	f.set(82, 81, 8, 200, 0, "/", "codex")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []int{51, 52, 81, 82} {
+		f.gone(pid)
+	}
+	// 51・52 と 81・82 は孤児になり pid 1 が刈り取る（52 は 300→310、82 は 200→205）
+	f.set(1, 0, 1, 0, 310+205, "/", "/sbin/docker-init")
+	f.cg(15*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p == nil || p.Usec != 15*cpuTick {
+		t.Errorf("2 つの祖先の引き残りの和を pid 1 で引かない: %+v", p)
+	}
+	if p := topOf(l, 40); p != nil {
+		t.Errorf("引き残りを祖先の親へ回した: %+v", p)
+	}
+	if l.Unassigned == nil || *l.Unassigned != 0 {
+		t.Errorf("unassigned_usec が 0 でない: %v", l.Unassigned)
+	}
+}
+
+// 孤児の引き残りが pid 1 の増えより大きい（pid 1 が刈り取る前に記録した）ときは、pid 1 を 0 と数え、行に出さない。
+func TestRecordCPUOrphanResidualOverInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(40, 1, 2, 0, 0, "/", "herdr-core", "serve")
+	f.set(50, 40, 3, 0, 0, "/", "herdr-core", "hold")
+	f.set(51, 50, 4, 100, 0, "/", "bash")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.gone(50)
+	f.gone(51)
+	f.set(40, 1, 2, 2, 0, "/", "herdr-core", "serve")
+	f.cg(2*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 1); p != nil {
+		t.Errorf("引き切れない pid 1 を行に出した: %+v", p)
+	}
+	// 40 の増え 2 は、刈り取った 51 の分か自分の分か分からないので、引き切れない祖先として 0 と数える
+	if p := topOf(l, 40); p != nil {
+		t.Errorf("引き切れない祖先を数えた: %+v", p)
+	}
+}
+
+// pid 1 が読めない（procs に無い）ときは、引き残りを回す先が無いので、祖先を 0 と数えるだけで止まらない。
+func TestRecordCPUResidualWithoutInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(50, 0, 2, 0, 0, "/", "bash")
+	f.set(60, 50, 3, 10, 0, "/", "bash")
+	f.set(61, 60, 4, 100, 0, "/", "go")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.gone(60)
+	f.gone(61)
+	f.set(50, 0, 2, 1, 11, "/", "bash")
+	f.cg(12*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if len(l.Top) != 0 {
+		t.Errorf("引き切れない祖先を数えた: %+v", l.Top)
 	}
 }
 

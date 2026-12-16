@@ -80,6 +80,7 @@ type cpuProcInfo struct {
 	key       string
 	ticks     int64
 	start     int64 // 起動の時刻（ホストの起動からの tick）
+	zombie    bool  // 終わって親に待たれていない（state Z）。子はもう pid 1 に引き取られている
 }
 
 // cpu は巡の終わりの記録の段。失敗はログに 1 行で、巡は止めない。
@@ -248,14 +249,19 @@ func topCmds(cmds map[string]int64) map[string]int64 {
 // attribute はプロセスごとに、前の記録からの間に使った tick を返す（procs と同じ並び）。自分と待ち終えた子の時間の増え
 // （新しいプロセスは全部）から、間に消えたプロセスの前の記録の分を引く。消えたプロセスの時間は、刈り取った祖先の cutime・cstime に
 // 移るので、引かないと 2 度数える。引く先は前の記録の親をたどった、今も生きている一番近い祖先で、たどれなければ刈り取り役の pid 1。
-// 間に親が替わったプロセスは正しく分けられず、近似になる。負になったプロセスは 0 と数える（呼び手が飛ばす）。
+// 間に親が替わったプロセスは正しく分けられず、近似になる。祖先が刈り取る前に消えると、消えたプロセスの子は孤児になって pid 1 が
+// 刈り取るので、時間は祖先でなく pid 1 の cutime に移る。そのとき祖先の増えより引く分が大きく、引き残りが出る。引き残りは、
+// 消えた親を通ってたどり着いた分までを pid 1 で引く（祖先は 0 にする）。たどり着いた祖先が zombie なら、子は終わるときに
+// pid 1 へ渡っているので、初めから pid 1 で引く。pid 1 でも引き切れずに負になったら 0 と数える（呼び手が飛ばす）。
 func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 	now := map[string]bool{}
 	byPID := map[int]int{}
+	zombie := map[int]bool{}
 	used := make([]int64, len(procs))
 	for i, p := range procs {
 		now[p.key] = true
 		byPID[p.pid] = i
+		zombie[p.pid] = p.zombie
 		used[i] = p.ticks
 		if prev, ok := last[p.key]; ok {
 			used[i] = p.ticks - prev.Ticks
@@ -270,8 +276,11 @@ func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 			gone[pid] = prev
 		}
 	}
+	orphan := make([]int64, len(procs)) // 消えた親を通ってたどり着いた分（孤児になって pid 1 が刈り取ったかもしれない分）
 	for _, prev := range gone {
 		pid := prev.PPID
+		_, viaDead := gone[pid]
+		viaDead = viaDead || zombie[pid]
 		// 消えたプロセスの pid が別のプロセスに使い直されていても、消えた方として親をたどる
 		for depth := 0; depth < 64; depth++ {
 			g, ok := gone[pid]
@@ -281,11 +290,26 @@ func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 			pid = g.PPID
 		}
 		i, ok := byPID[pid]
-		if _, dead := gone[pid]; dead || !ok {
+		// zombie の祖先は刈り取らない（終わるときに子を pid 1 へ渡した）ので、pid 1 で引く
+		if _, dead := gone[pid]; dead || !ok || zombie[pid] {
 			i, ok = byPID[1]
 		}
 		if ok {
 			used[i] -= prev.Ticks
+			if viaDead {
+				orphan[i] += prev.Ticks
+			}
+		}
+	}
+	// 自分の tick は減らないので、負になるのは消えたプロセスの分を引いたときだけ。引き残りのうち、消えた親を通った分までを
+	// pid 1 へ回す。直の子の分の引き残り（親が SIGCHLD を無視して、カーネルが刈り取った子など）は、どこへも移っていないので回さない
+	if init, ok := byPID[1]; ok {
+		for i := range used {
+			if i == init || used[i] >= 0 {
+				continue
+			}
+			used[init] -= min(-used[i], orphan[i])
+			used[i] = 0
 		}
 	}
 	return used
@@ -396,7 +420,7 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 		n, _ := strconv.ParseInt(f[k], 10, 64)
 		return n
 	}
-	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), start: num(19)}
+	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), start: num(19), zombie: f[0] == "Z"}
 	p.key = strconv.Itoa(pid) + ":" + strconv.FormatInt(p.start, 10)
 	return p, true
 }
