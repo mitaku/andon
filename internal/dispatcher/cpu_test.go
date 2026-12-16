@@ -1010,15 +1010,18 @@ func TestRecordCPUSplitZombieParentOrphanAtInit(t *testing.T) {
 	if _, err := RecordCPU(dir, t0); err != nil {
 		t.Fatal(err)
 	}
+	f.setm(50, 40, 3, 4, 0, "/", "herdr-core", "hold") // 終わる前に自分で使った分は 50 に残す
 	f.zombie(50)
 	f.gone(51)
 	f.gone(52)
 	f.setm(1, 0, 1, 0, 310+204, "/", "/sbin/docker-init")
-	f.cg(2*14*cpuTick, 0, 0)
+	f.cg(2*(14+4)*cpuTick, 0, 0)
 	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	wantHalf(t, cpuLines(t, dir)[1], "docker-init", 28)
+	l := cpuLines(t, dir)[1]
+	wantHalf(t, l, "docker-init", 28)
+	wantHalf(t, l, "herdr-core hold", 8)
 }
 
 // 全体の分とカーネルの時間の分は別に引くので、カーネルの時間が負にも全体より大きくもなりうる。0 から全体の分までに収め、
