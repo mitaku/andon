@@ -20,8 +20,9 @@ Herdr's Files panel as shipped: a 42px header (back arrow, "Files", the file's p
 - A copy of Herdr's `files` mod as shipped in herdr-app 0.1.21 (Apache-2.0, LICENSE beside it), with asset paths moved to `mods/files-plus/`. The icons and `mod.json` are unchanged since 0.1.10.
 - Taken from 0.1.21 into the copy, as shipped: one git scan per repository shared by every Files copy in the window (`globalThis[Symbol.for("herdr.repoStatus.v2")]`), scans spaced out when they are slow (at least 10 s apart, up to 60 s after a slow one), no scan started while the window isn't focused except the one when the panel opens or moves to another folder, the folder watch marking the folder dirty instead of refreshing at once, and a 500 ms check (`refreshIfDue`) in place of the 10 s refresh; git marks for untracked files inside untracked folders (`--untracked-files=all`); folders on another machine listed with PowerShell there when it has no `sh` (remote Windows); local listing with `sh` when the app runs its terminals in WSL (`settings().wsl`); PowerShell's output read as UTF-8 and links to folders shown as folders; paths joined with `under()` (a root of `/`); the file preview in the terminal font (`Editor.font_family` / `text_size`); the `bare` prop.
 - Kept from files-plus over the copy: the previews (pictures, Mermaid, Markdown, HTML and its Open in browser), their header buttons, the cache and its pruning at start, the refusal of symbolic links in files-plus's own reads, and the quoting of PowerShell arguments in files-plus's own programs (`psQuote`). Herdr's folder listing now does the same quoting itself, so the copy keeps Herdr's line.
-- Size and time: `Get-Item` through PowerShell here on Windows, `stat -c "%s %Y"` elsewhere (with `{on}` for another machine).
-- Bytes: `Copy-Item` here on Windows; from another machine `base64 -w0`, written as text with `fs.writeFile`, decoded here (`[Convert]::FromBase64String` + `WriteAllBytes` on Windows, `base64 -d` elsewhere).
+- Where files-plus's own programs run (`own()`): as Herdr's listing chooses. PowerShell here on Windows unless the terminals run in WSL (`settings().wsl`: `exec` then runs in the distribution), PowerShell on another machine whose `sh` doesn't start ("cannot start sh: program not found", a remote Windows), `sh -c` with a fixed script elsewhere (with `{on}` for another machine).
+- Size and time: `Get-Item` through PowerShell, `stat -c "%s %Y"` through `sh`.
+- Bytes: `Copy-Item` here on Windows without WSL; otherwise base64 where the file is (`base64 -w0` through `sh`, `[Convert]::ToBase64String` through PowerShell on a remote Windows), written as text with `fs.writeFile`, decoded here: `[Convert]::FromBase64String` + `WriteAllBytes` on Windows without WSL, else `sh -c 'base64 -d "$1" > "$2"'` with the cache folder as `cwd` and the two names in it (in WSL, `exec` turns that Windows folder into the distribution's path).
 
 ## Watch out
 
@@ -37,12 +38,13 @@ Herdr's Files panel as shipped: a 42px header (back arrow, "Files", the file's p
 - `exec` output is capped at 8 MiB, so base64 allows about 6 MiB; the limit is 5 MiB.
 - Keep the block id `files` in layouts: the tab bar's Files button opens the panel by that id.
 - The copy needs herdr-app 0.1.19 or newer, the oldest app whose mod API has everything the 0.1.21 code calls (the `bare` embedding came in 0.1.19). On an older app the panel doesn't load.
-- files-plus's own reads still run `sh`, `stat` and `base64` on another machine and PowerShell only here on Windows: a picture or diagram on a remote Windows machine, or with the terminals in WSL, shows the program's error instead. Herdr's listing and text preview work there.
+- With the terminals in WSL, `exec` runs every program in the distribution (PowerShell isn't there) while `appHome()` stays a Windows path: hand `sh` the cache folder as `cwd`, not as an argument. The same choice of `sh` or PowerShell must hold for files-plus's own reads as for Herdr's listing, or a picture or diagram shows the program's error where the listing works.
+- A remote Windows machine without `sh` is known only by the error `exec` rejects with; any other error (an unreachable machine) is not a reason to try PowerShell.
 - To take a newer Herdr Files: diff `defaults/mods/files/main.js` between the tag in "Built from" and the new tag in herdrdev/herdr-app, carry the diff into the copy, and check that `diff <new main.js> main.js` shows only the previews' lines.
 
 ## Done when
 
 - `herdr-app check` passes.
-- `node --experimental-vm-modules tests/host/screen.mjs` passes (the copy's shared scan, remote Windows listing and `bare`).
+- `node --experimental-vm-modules tests/host/screen.mjs` passes (the copy's shared scan, remote Windows listing and `bare`; pictures and diagrams on a remote Windows machine, with the terminals in WSL, on Windows and on Linux).
 - Clicking a png in a local folder shows it; clicking one in a folder on another machine shows it.
 - A picture over 5 MiB shows "Too large to copy".

@@ -7,7 +7,9 @@
 // with its Mermaid blocks and image lines drawn, and HTML read as text with a button to open it in
 // the browser, on this computer and on other machines.
 // Changed by Andon: the quoting of PowerShell arguments in files-plus's own programs (psQuote);
-// and what files-plus reads by itself refuses symbolic links (unlinked).
+// what files-plus reads by itself refuses symbolic links (unlinked); and its own programs follow
+// directory()'s choice of sh or PowerShell, so pictures and diagrams show on a remote Windows
+// machine and with the terminals in WSL too (own).
 // Everything else is Herdr's code as shipped.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
@@ -81,12 +83,24 @@ const CACHE = "cache/files-plus", KEEP = 50, KEEP_MS = 7 * 86400000;
 const isImage = (path) => IMAGES.has((path.split(".").pop() ?? "").toLowerCase());
 const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`;
 const windows = () => window()?.platform === "windows";
-// A fixed script with quoted local paths, as directory() below does.
+// A fixed script with quoted paths, as directory() below does.
 // A PowerShell single-quoted string. PowerShell also ends one at ‘ ’ ‚ ‛, so each is doubled too
 // (changed by Andon: a file name holding one could otherwise run as code).
 const psQuote = (a) => `'${a.replace(/['\u2018\u2019\u201A\u201B]/g, (m) => m + m)}'`;
-const ps = (script, ...args) =>
-  exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", `& { ${script} } ${args.map(psQuote).join(" ")}`]);
+const ps = (on, script, ...args) =>
+  exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", `& { ${script} } ${args.map(psQuote).join(" ")}`], { on });
+// Changed by Andon: files-plus's own programs run as directory() below chooses: PowerShell here on
+// Windows unless the terminals run in WSL (exec then runs in the distribution, which has sh, and
+// PowerShell isn't there), and on another machine that has no sh (a remote Windows); sh elsewhere.
+const psHere = () => windows() && !settings()?.wsl;
+async function own(on, script, psScript, ...args) {
+  if (!on && psHere()) return ps(null, psScript, ...args);
+  try { return await exec("sh", ["-c", script, "files-plus", ...args], { on }); }
+  catch (e) {
+    if (on && String(e).includes("cannot start sh: program not found")) return ps(on, psScript, ...args);
+    throw e;
+  }
+}
 
 // Changed by Andon: what files-plus reads by itself (pictures, diagrams, a page to open, the
 // pictures a Markdown file names) is refused before it is read when the file, or any folder between
@@ -101,7 +115,7 @@ const NO_LINKS_PS = "param($r) $p = $r; foreach ($s in $args) { $p = Join-Path $
 async function unlinked(root, path, on) {
   const parts = path.split("/").filter((x) => x && x !== ".");
   if (parts.includes("..")) throw new Error(`${path} is outside this folder`);
-  const r = !on && windows() ? await ps(NO_LINKS_PS, root, ...parts) : await exec("sh", ["-c", NO_LINKS_SH, "files-plus", root, ...parts], { on });
+  const r = await own(on, NO_LINKS_SH, NO_LINKS_PS, root, ...parts);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
   const said = r.stdout.trim();
   if (said === "link") throw new Error(`${path} is or goes through a symbolic link: not read`);
@@ -212,9 +226,8 @@ function openWeb(url) {
 }
 
 async function fileInfo(file, on) {
-  const r = !on && windows()
-    ? await ps("param($p) $i = Get-Item -LiteralPath $p -ErrorAction Stop; '{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file)
-    : await exec("stat", ["-c", "%s %Y", "--", file], { on });
+  const r = await own(on, 'stat -c "%s %Y" -- "$1"',
+    "param($p) $i = Get-Item -LiteralPath $p -ErrorAction Stop; '{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
   const [size, time] = r.stdout.trim().split(/\s+/).map(Number);
   return { size, time };
@@ -232,15 +245,16 @@ async function cacheFile(root, path, on) {
   if (hit) return `${CACHE}/${hit}`;
   const name = `${Date.now()}-${hash}.${ext}`, out = `${dir}/${name}`;
   let r;
-  if (!on && windows()) r = await ps("param($s, $d) Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction Stop", file, out);
+  if (!on && psHere()) r = await ps(null, "param($s, $d) Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction Stop", file, out);
   else {
-    const b64 = await exec("base64", ["-w0", "--", file], { on });
+    const b64 = await own(on, 'base64 -w0 -- "$1"', "param($p) [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))", file);
     if (b64.code !== 0) throw new Error(b64.stderr.trim() || "Cannot read this file");
     const text = `${out}.b64`;
     await fs.writeFile(text, b64.stdout.trim());
-    r = windows()
-      ? await ps("param($s, $d) [IO.File]::WriteAllBytes($d, [Convert]::FromBase64String([IO.File]::ReadAllText($s)))", text, out)
-      : await exec("sh", ["-c", 'base64 -d "$1" > "$2"', "files-plus", text, out]);
+    // In WSL, sh gets the cache folder as its working folder, which exec turns into the distribution's path.
+    r = psHere()
+      ? await ps(null, "param($s, $d) [IO.File]::WriteAllBytes($d, [Convert]::FromBase64String([IO.File]::ReadAllText($s)))", text, out)
+      : await exec("sh", ["-c", 'base64 -d "$1" > "$2"', "files-plus", `${name}.b64`, name], { cwd: dir });
     await fs.unlink(text).catch(() => {});
   }
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot copy this file");
