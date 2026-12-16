@@ -22,14 +22,20 @@ func TestHostBodyTierC(t *testing.T) {
 		t.Errorf("本体と薄い入口のレベルが ADR-0048 決めたこと 9 と違う: %v", got)
 	}
 
-	// 検査が当たる場合があること: 条件表から package/host/** を外した写しと、入口を C に上げた写しは落ちる
+	// 検査が当たる場合があること: 条件表から本体に当たる C の行を外した写しと、入口を C に上げた写しは落ちる
 	drop := *tb
-	drop.TierCPaths = slices.DeleteFunc(slices.Clone(tb.TierCPaths), func(g string) bool { return g == "package/host/**" })
+	drop.TierCPaths = slices.DeleteFunc(slices.Clone(tb.TierCPaths), func(g string) bool { return Glob(g, "package/host/bootstrap") })
 	if len(drop.TierCPaths) == len(tb.TierCPaths) {
-		t.Fatal("条件表に package/host/** が無い（自己確認が何も外していない）")
+		t.Fatal("条件表に本体に当たる C の行が無い（自己確認が何も外していない）")
 	}
 	if got := strings.Join(hostBodyTierProblems(&drop), "\n"); !strings.Contains(got, "package/host/bootstrap") {
-		t.Errorf("package/host/** を外した条件表を通した: %q", got)
+		t.Errorf("本体に当たる C の行を外した条件表を通した: %q", got)
+	}
+	// 当たらない場合: C の行を本体だけの行と残りの行に分けても通る
+	split := drop
+	split.TierCPaths = append(slices.Clone(drop.TierCPaths), "package/host/*", "package/host/bootstrap")
+	if got := hostBodyTierProblems(&split); len(got) > 0 {
+		t.Errorf("C の行を分けた条件表を断った: %v", got)
 	}
 	raise := *tb
 	raise.TierCPaths = append(slices.Clone(tb.TierCPaths), "init/**")

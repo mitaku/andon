@@ -13,7 +13,7 @@
 #   P0-1 当てたあと andon version が commit と食い違いを返す（ADR-0028）
 #   11 試しの repo はこの repo の作業ツリーを写す（commit していない変更を見落とさない）
 #   12 記録に前に当てた commit と日時を新しい順に残す（前のバージョンの記録・読めない記録からも当てる）
-#   15 当てる・戻すは、どの場面でも image を作る・書き換える command（docker・podman・buildah）を打たない。ホストの入口が取り出す本体は、
+#   15 当てる・戻すは、どの場面でも image を作る・書き換える道具（docker・podman・buildah・nerdctl など）を打たず、台本も名指さない。ホストの入口が取り出す本体は、
 #      image を焼いたときのまま（ADR-0048 決めたこと 14。取り出す元が image であることは tests/andon-init.sh が見る）
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -159,10 +159,11 @@ echo "hc $* applied=$c" >>"$CALLS"
 exit 0
 EOF
 chmod 755 "$tmp/fakebin/andon" "$tmp/fakebin/hc"
-# 偽の docker・podman・buildah: 打たれたら控えるだけ（15。当てる道具は image に触らない）
+# 偽の image の道具（docker・podman・buildah・nerdctl・buildctl・skopeo・ctr・crane）: 打たれたら控えるだけ（15。当てる道具は image に触らない）
+image_tools="docker podman buildah nerdctl buildctl skopeo ctr crane"
 IMAGE_CALLS=$tmp/image-calls.log
 export IMAGE_CALLS
-for c in docker podman buildah; do
+for c in $image_tools; do
   printf '#!/usr/bin/env bash\necho "%s $*" >>"$IMAGE_CALLS"\n' "$c" >"$tmp/fakebin/$c"
   chmod 755 "$tmp/fakebin/$c"
 done
@@ -618,25 +619,38 @@ else
 fi
 
 # === 15. 当てる・戻すは image に触らない（ADR-0048 決めたこと 14） ===
-# 上の場面の全部（当てる・戻す・落ちる回。当てたことは 1 などの場面が見る）を通して、偽の docker・podman・buildah が一度も打たれていない。
-# 偽物が当てる道具の PATH で引けること（同じ PATH で打てば控えに残る）も見て、何も見ていない回を通さない
+# 上の場面の全部（当てる・戻す・落ちる回。当てたことは 1 などの場面が見る）を通して、偽の image の道具が一度も打たれていない。
+# 偽物が当てる道具の PATH で引けること（同じ PATH で道具ごとに打てば控えに残る）も見て、何も見ていない回を通さない
 if [ -e "$IMAGE_CALLS" ]; then
   fail "15 当てる道具が image を作る・書き換える command を打った: $(tr '\n' ' ' <"$IMAGE_CALLS")"
-elif ! bash -c 'docker commit x && podman build . && buildah commit x' || [ "$(wc -l <"$IMAGE_CALLS")" != 3 ]; then
-  fail "15 自己確認: 偽の docker・podman・buildah を PATH で打っても控えに残らない（場面の確かめが何も見ていない）"
 else
-  pass "15 当てる・戻すのどの場面も docker・podman・buildah を打たない（image の中の本体は焼いたときのまま）"
+  n=0
+  for c in $image_tools; do bash -c "$c probe" && n=$((n + 1)); done
+  if [ "$n" -gt 0 ] && [ "$(wc -l <"$IMAGE_CALLS" 2>/dev/null)" = "$n" ] && [ "$n" = "$(wc -w <<<"$image_tools")" ]; then
+    pass "15 当てる・戻すのどの場面も image の道具（$image_tools）を打たない（image の中の本体は焼いたときのまま）"
+  else
+    fail "15 自己確認: 偽の image の道具を PATH で打っても控えに残らない（場面の確かめが何も見ていない）"
+  fi
 fi
 rm -f "$IMAGE_CALLS"
-# 道具の字面にも image に触る command が無い（PATH を通さずに絶対パスで打つ形も見る）
-if hits=$(grep -nwE 'docker|podman|buildah' "$script"); then
-  fail "15 image/apply-main.sh が image に触る command を名指す: $hits"
+# 道具の字面にも image の道具が無い（PATH を通さずに絶対パスで打つ形も見る）。注釈の行は数えない
+image_words() { # image_words <台本>: image の道具を名指す行（注釈の行を除く）を「行番号:行」で出す。無ければ 1 で終わる
+  grep -nwE "$(tr ' ' '|' <<<"$image_tools")" "$1" | grep -vE '^[0-9]+:[[:space:]]*#'
+}
+if hits=$(image_words "$script"); then
+  fail "15 image/apply-main.sh が image の道具を名指す: $hits"
 else
-  pass "15 image/apply-main.sh は docker・podman・buildah を名指さない"
+  pass "15 image/apply-main.sh は image の道具を名指さない"
 fi
-{ cat "$script"; echo '/usr/bin/docker commit "$(hostname)" "andon-x:local"'; } >"$tmp/apply-docker.sh"
-grep -qwE 'docker|podman|buildah' "$tmp/apply-docker.sh" \
-  && pass "15 自己確認: 絶対パスで docker を打つ写しは名指しに当たる" || fail "15 自己確認: 絶対パスで docker を打つ写しが名指しに当たらない"
+# 自己確認: 同じ名指しの見方が、絶対パスで打つ行と別の道具の行に当たり、注釈の行には当たらない
+for line in '/usr/bin/docker commit "$(hostname)" andon-x:local' 'nerdctl commit x andon-x:local'; do
+  { cat "$script"; echo "$line"; } >"$tmp/apply-image.sh"
+  image_words "$tmp/apply-image.sh" >/dev/null \
+    && pass "15 自己確認: 写しの「$line」は名指しに当たる" || fail "15 自己確認: 写しの「$line」が名指しに当たらない"
+done
+{ cat "$script"; echo '  # docker は打たない（image の中の本体は焼いたときのまま）'; } >"$tmp/apply-image.sh"
+image_words "$tmp/apply-image.sh" >/dev/null \
+  && fail "15 自己確認: 注釈の行の docker を名指しと数えた" || pass "15 自己確認: 注釈の行の docker は名指しに数えない"
 
 [ "$fails" = 0 ] || { echo "$fails 件失敗" >&2; exit 1; }
 echo "all ok"
