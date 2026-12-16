@@ -74,48 +74,79 @@ hw_miss() { # <triage> <aobo> <cut> <wake> <ttri> <worker> <ce> <design>
   local m='' got
   # 決めたこと 10: 3 つのふるい（トリアージの担当と Chief of Staff）
   m+=$(hw_frag "$1" '1. **機械で確かめられるか**: 担当の検査・当てたあとの検証・読むだけの command で確かめられるものは、オーナーへ回さない。' "10 triage のふるい 1")
+
   m+=$(hw_frag "$1" '3. **置いておけるか**: 下準備が要るもの（セルの作り直し・手元の部品の置き直し）と、急がないもの' "10 triage のふるい 3")
+
   m+=$(hw_frag "$1" 'どれにも当たらないもの（急ぐもの・後ろで課題を止めるもの・日付の決まったもの）だけを' "10 triage のどれにも当たらないもの")
+
   m+=$(hw_frag "$2" '1. **機械で確かめられるか**: 担当の検査・当てたあとの検証・読むだけの command で確かめられるものは、オーナーへ回さない。' "10 ask-one-by-one のふるい 1")
+
   m+=$(hw_frag "$3" '「手作業の作り方」の3つのふるい（機械で確かめられるか・感想か記憶を聞くものか・置いておけるか）を順に当ててから' "10 cut.md のふるい")
+
   m+=$(hw_frag "$5" '手作業の `person`（`only_owner`）は、triage skill §3 の「手作業のふるい」を通っているかを見る' "10 triage.md のふるい")
   # 決めたこと 12: 手作業は andon task create で作る
   m+=$(hw_frag "$2" 'andon task create "<してほしいこと>" --only-owner "<オーナーにしかできない理由>" --batch rebuild [--see]' "12 ask-one-by-one の束の行")
+
   m+=$(hw_frag "$2" 'andon task create "<してほしいこと>" --only-owner "<オーナーにしかできない理由>" --now' "12 ask-one-by-one の 1 本の手作業")
+
   m+=$(hw_frag "$3" '`andon task create "<してほしいこと>" --only-owner "<オーナーにしかできない理由>"` で作る' "12 cut.md の andon task create")
+
   m+=$(hw_frag "$1" '`apply` は `andon task create` と同じ関数で' "12 triage の apply")
   # 決めたこと 13: 束はセルを作り直したあとに呼ぶ。束でない手作業は日付が無ければ置かない
   m+=$(hw_frag "$4" '`andon task call <束の id> --carry <まだ image に入っていない行の番号,…>`' "13 wake.md の call")
+
   m+=$(hw_frag "$4" '当てた控え `/opt/andon/applied.json` があれば、その `image_commit` だけを使う。控えがあるのに値が16進の字でない（`unknown` など）ときは、`/opt/andon/version.json` へ戻らない' "13 wake.md の image の commit")
+
   m+=$(hw_frag "$4" '控えが無いときだけ、`/opt/andon/version.json` の `commit` を末尾の `-dirty` を落として使う。`andon version` の commit は当てた commit なので使わない。' "13 wake.md の控えが無いとき")
+
   m+=$(hw_frag "$4" 'URL の owner と repo で Andon の repo の PR かを決める。' "13 wake.md の Andon の repo の見分け")
+
   m+=$(hw_frag "$4" '`report.json` が読めないか、key の 2 つ目の欄が課題の id でないときは、確かめられない行とする。' "13 wake.md の読めない出どころ")
+
   m+=$(hw_frag "$1" '下準備が要る行は、それが要る変更の PR の URL を `question` の文に入れる' "13 triage の下準備の PR")
+
   m+=$(hw_frag "$4" 'merge-base --is-ancestor <マージ commit> <image の元の commit>' "13 wake.md の merge-base")
+
   m+=$(hw_frag "$4" '確かめられない行は持ち越さず、見られる行と同じに呼び' "13 wake.md の確かめられない行")
+
   m+=$(hw_frag "$4" 'その課題の `library/report.json` の `pr` を使う' "13 wake.md の課題の出どころ")
+
   m+=$(hw_frag "$4" '"部品が古いので bin/bootstrap host-install を打つ"' "13 wake.md の host-install の行")
+
   m+=$(hw_frag "$4" '短い方の長さで頭をそろえて比べる' "13 wake.md の commit の長さ")
+
   m+=$(hw_frag "$2" '置いておけるのは、呼び戻す日を書けるときだけで、日付の無い「置いておく」は束に足す' "13 ask-one-by-one の日付")
+
   m+=$(hw_frag "$2" '後ろで待つ課題があれば、束に移さず（元を閉じると後ろの課題が動き出す）' "13 ask-one-by-one の後ろで待つ課題")
+
   m+=$(hw_frag "$1" '束でない手作業を置いておくなら `later_until` も書く' "13 triage の later_until")
   # 決めたこと 14: 感想や記憶は選択肢つきの問い
   m+=$(hw_frag "$1" '2. **オーナーの感想か記憶を聞くものか**: 手作業にせず、`person` の判断にする。`kind` は `users`' "14 triage の問い")
+
   m+=$(hw_frag "$2" '2. **オーナーの感想か記憶を聞くものか**: 手作業にせず、選択肢つきの問いにする。' "14 ask-one-by-one の問い")
+
   m+=$(hw_frag "$2" '先頭はその問いを使う仮説が当たったときの答えにする' "14 ask-one-by-one の先頭の選択肢")
+
   m+=$(hw_frag "$3" '感想か記憶を聞くものは手作業にせず、`kind` が `users` の問いにする' "14 cut.md の問い")
   # 決めたこと 15: 済んだかの確かめ（読むだけの command だけを打つ）
   m+=$(hw_frag "$1" '依頼書の「済んだかの確かめ:」の行の command を打つ（読むだけの command でなければ打たず' "15 triage の確かめ")
+
   m+=$(hw_frag "$2" '- **手作業が済んだと言われたら**（ADR-0074 決めたこと 13・15）: 依頼書の「済んだかの確かめ:」の command を打ってから閉じる。' "15 ask-one-by-one の確かめ")
+
   m+=$(hw_frag "$2" '読むだけの command でない（書く・閉じる・消す command か、`;`・`&&`・`|`・`$(`・`>` を含む command）なら打たず' "15 ask-one-by-one の読むだけ")
+
   m+=$(hw_frag "$5" 'その行の確かめの command を自分でも打って済んでいるのを見てから、`andon task close` で済みにする' "15 triage.md の確かめ")
   # 決めたこと 16: 手順は写さず正を指す
   m+=$(hw_frag "$1" '手作業には、手順を写さず、手順の正を `steps` に書く。' "16 triage の手順の正")
+
   m+=$(hw_frag "$2" '`--steps` には手順を写さず、手順の正' "16 ask-one-by-one の手順の正")
+
   m+=$(hw_frag "$6" '手順そのものは写さない。手順の正（`docs/operate.md` の節・検証の地図の、オーナーが見る細かい機能・ADR の受け入れ条件の番号）' "16 worker の手順の正")
   # 決めたこと 17: 設計が生む手作業の数
   m+=$(hw_frag "$7" '節の末尾に「この設計が生むオーナーの手作業は N 個」と数を書き、出口の要点にも同じ数を載せる。' "17 chief-engineer の数")
+
   m+=$(hw_frag "$7" 'オーナーが見ると書くときは、いつ見るか（セルを作り直したあとに束で見るか、いつでも見られるか）も書く。' "17 chief-engineer の manual")
+
   m+=$(hw_frag "$8" '**設計が生むオーナーの手作業を数えて書く**（[ADR-0074](adr/0074-owner-hand-work-batched.md) 決めたこと 17。' "17 design.md §1.8")
   # 消した文が 8 つのファイルと package/skills の全体に無い
   local corpus=()
