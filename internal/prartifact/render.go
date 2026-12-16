@@ -60,7 +60,7 @@ func Verification(m *Material, s *Scrubber) (string, bool) {
 			}
 			ev, _ := s.Text(runRefRe.ReplaceAllString(a.Evidence, "記録 $1"))
 			ev = esc(ev)
-			if a.Run != nil && !strings.Contains(ev, "記録 "+strconv.Itoa(*a.Run)) {
+			if a.Run != nil && !regexp.MustCompile(`記録 `+strconv.Itoa(*a.Run)+`($|[^0-9])`).MatchString(ev) {
 				ev += fmt.Sprintf("（記録 %d）", *a.Run)
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", s.text(a.ID), cond, result(a.Result), ev)
@@ -74,7 +74,9 @@ func Verification(m *Material, s *Scrubber) (string, bool) {
 			if n > 0 {
 				notes = append(notes, "セルの中のファイルを指すので、外では打ち直せない")
 			}
-			if r.Commit != "" && r.Commit != m.Head {
+			if r.Commit == "" {
+				notes = append(notes, "commit が記録に無い")
+			} else if r.Commit != m.Head {
 				notes = append(notes, fmt.Sprintf("判定した commit（%s）と違う commit で撮った", short(m.Head)))
 			}
 			if r.Dirty != nil && *r.Dirty {

@@ -157,6 +157,7 @@ case "\$*" in
     if [ -f \$d/branchfail ]; then cat \$d/branchfail >&2; exit 1; fi; echo main ;;
   "api -X PUT repos/example/app/pulls/7/artifacts/"*)   # PR の Artifact（andon issue publish が gh api の PUT で書く）。届いたものを artifacts に「名前 commit_oid」の行で。
     echo "\${4##*/} \$(jq -r .commit_oid)" >> \$d/artifacts   # puthang があれば返事をせず、put503 があれば 503 で落ちる
+    ls -l /proc/\$\$/fd 2>/dev/null | grep -c '[.]publish[.]lock' >> \$d/slotfd   # セルで 1 つの lock を受け継いでいるか（0 のはず）
     if [ -f \$d/puthang ]; then exec sleep 60; fi
     if [ -f \$d/put503 ]; then echo "HTTP 503: Artifact storage is temporarily unavailable" >&2; exit 1; fi ;;
   "api repos/example/app/rules/branches/main?per_page=100")   # 既定の branch の ruleset の規則（ADR-0068）。rulesfail があれば、その文を stderr に出して落ちる
@@ -358,7 +359,7 @@ git init -q "$tmp/plant"
 printf 'owner = "owner@example.com"\n' > "$tmp/plant/andon.toml"
 echo '{"repos": {"github.com/example/app": {"merge": "squash", "check": ["test -f docs/a.md"]}}}' > "$tmp/plant/gate.local.json"
 mkdir -p "$tmp/plant/projects/demo"
-echo '{"version": 1, "project": {"title": "Demo", "prefix": "D"}, "repos": ["github.com/example/app"], "delegation": {"version": 1, "project": "demo", "preset": "work"}}' > "$tmp/plant/projects/demo/project.json"
+echo '{"version": 1, "project": {"title": "Demo", "prefix": "D"}, "repos": ["github.com/example/app"], "delegation": {"version": 1, "project": "demo", "preset": "work"}, "pr_artifacts": false}' > "$tmp/plant/projects/demo/project.json"
 as_owner git -C "$tmp/plant" add -A; as_owner git -C "$tmp/plant" commit -qm plant
 cd "$tmp/plant/projects/demo"
 kanban init --prefix D --repo github.com/example/app >/dev/null
@@ -2130,8 +2131,12 @@ put_of() { grep -c "^$1 $2\$" "$tmp/gh/artifacts" 2>/dev/null || true; }   # put
 pubjson() { cat "$L/issues/$1/library/artifacts/published.json" 2>/dev/null || echo '{}'; }
 retire() { HC_TERMINAL_ID=t5 kanban done "$1" --force >/dev/null; sed -i "/^t7 $1\$/d" "$tmp/hc/live"; }
 export ANDON_PUBLISH_TIMEOUT=5
-# 前の場面の課題の判定を 24 時間より前にする（受け入れ条件 4 の後半: 古い判定の記録では出さない。この場面の課題だけを拾わせる）
+# 前の場面は pr_artifacts: false で回した（前の場面の確かめと、切り離した publish の子を並べて走らせない）。ここから出す
 pub_wait
+[ ! -s "$tmp/gh/artifacts" ] || die "pr_artifacts: false の前の場面で Artifact を出した: $(cat "$tmp/gh/artifacts")"
+jq 'del(.pr_artifacts)' "$tmp/plant/projects/demo/project.json" > "$tmp/p.json" && cp "$tmp/p.json" "$tmp/plant/projects/demo/project.json"
+as_owner git -C "$tmp/plant" commit -qam 'pr_artifacts を既定（出す）に戻す'
+# 前の場面の課題の判定を 24 時間より前にする（受け入れ条件 4 の後半: 古い判定の記録では出さない。この場面の課題だけを拾わせる）
 for f in "$L"/issues/*/library/gate/*.json; do [ -e "$f" ] || continue; jq '.at = "2020-01-01T00:00:00Z"' "$f" > "$f.new" && mv "$f.new" "$f"; done
 : > "$tmp/gh/artifacts"
 dispatcher; pub_wait; dispatcher; pub_wait
@@ -2175,6 +2180,12 @@ kanban show "$pb" --json | jq -e '.issue.status == "done"' >/dev/null || die "�
 [ "$(put_of $vput "$head")" = 1 ] && [ "$(put_of $rput "$head")" = 1 ] || die "自動で片付けた課題で 1 回ずつ届かない: $(cat "$tmp/gh/artifacts") $(pubjson "$pb")"
 dispatcher; pub_wait
 [ "$(puts "$head")" = 2 ] || die "片付けた課題にもう 1 巡で出し直した: $(cat "$tmp/gh/artifacts")"
+# 記録（published.json）が読めない課題は出さず、理由を dispatcher のログに 1 回だけ出す（巡ごとに繰り返さない）
+cp "$L/issues/$pb/library/artifacts/published.json" "$tmp/pub.keep"; echo '{' > "$L/issues/$pb/library/artifacts/published.json"
+dispatcher; pub_wait; dispatcher; pub_wait
+[ "$(grep -c "$pb の PR の Artifact を出さない（記録が読めない" "$tmp/dispatcher.log")" = 1 ] && [ "$(puts "$head")" = 2 ] \
+  || die "読めない published.json を黙って飛ばすか、巡ごとにログに出すか、出し直した: $(grep "$pb" "$tmp/dispatcher.log" | tail -3)"
+cp "$tmp/pub.keep" "$L/issues/$pb/library/artifacts/published.json"
 
 # 2. 差し戻し（fix）では届かない
 pf=$(newtask 'Artifact を差し戻しで' auto)
@@ -2207,6 +2218,17 @@ jq -e '.heads[0].attempts == 1 and (.heads[0].ok | not) and ([.heads[0].artifact
   || die "返事の無い PUT を上限で諦めたことを published.json に書かない: $(pubjson "$pg")"
 rm "$tmp/gh/puthang"
 
+# 3. published.json を書けない課題（library/artifacts に書けない。読めるので記録は無いと読む）でも、dispatcher は同じ head を
+#    3 回までしか起動しない。起動を使い切った課題があっても、あとの課題（下の 503 の課題）は出す
+pz=$(newtask 'Artifact の記録を書けない' auto)
+mkdir -p "$L/issues/$pz/library/artifacts"; chmod 555 "$L/issues/$pz/library/artifacts"
+to_gate "$pz" docs/a.md
+pub_wait
+for _ in 1 2 3 4; do dispatcher; pub_wait; done
+[ "$(grep -c "andon issue publish: $pz:" "$tmp/dispatcher.log")" = 3 ] && [ "$(puts "$head")" = 0 ] \
+  || die "記録を書けない課題を 3 回ちょうど起動しない: $(grep -c "andon issue publish: $pz:" "$tmp/dispatcher.log") 回"
+chmod 755 "$L/issues/$pz/library/artifacts"
+
 # 3. PUT に 503 を返すと、3 回で打ち直しを止め、published.json に理由が残る。失敗は dispatcher のログに 1 行で、通知も問いも出さない
 pc=$(newtask 'Artifact の PUT が 503' person)
 work "$pc" docs/a.md
@@ -2224,6 +2246,7 @@ jq -e '.heads[0].attempts == 3 and (.heads[0].ok | not) and ([.heads[0].artifact
   || die "出せない失敗で問いか通知を出したか、課題を動かした"
 rm "$tmp/gh/put503"
 retire "$pc"
+[ -s "$tmp/gh/slotfd" ] && ! grep -qv '^0$' "$tmp/gh/slotfd" || die "publish が起動した gh が、セルで 1 つの lock を受け継いだ: $(sort "$tmp/gh/slotfd" | uniq -c)"
 unset ANDON_PUBLISH_TIMEOUT
 gh_reset
 ok 'PR の Artifacts: 判定した head に「検証」と「レビュー」を 1 回ずつ、別のプロセスで待たずに出す。head が動けば出し直し、差し戻しと 24 時間より前の判定では出さない。返らない PUT は上限で諦め、503 は 3 回で止める（ADR-0085 受け入れ条件 2・3・4）'

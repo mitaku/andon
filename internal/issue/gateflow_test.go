@@ -566,8 +566,10 @@ func hasLog(res contract.Merge, sub string) bool {
 // $D/view.json・files.json・diff・rollup.json。マージは origin の main をその head に進め、merged にその head を書く。打ったものは
 // calls、pr view の読みの種類は reads、gh pr merge は merges、PR への書き込みは posted に足す。答えを変える置き場: ghfail（gate の最初の
 // pr view がその文で落ちる）・limitat（数えてその回目の gh が上限で落ちる。数は limitn）・pollfail（判定のあとの head の読み直しが1回その文で落ちる）・race（オーナーが直前に同じ head でマージしていた）・mergefail・closed・merged・hook（gate の最後の書き込みの
-// あとに打つ）・mergehook・rate_limit.json・compare.json・rules.json・branchfail・rulesfail。
-const flowGH = `echo "$*" >> $D/calls
+// あとに打つ）・mergehook・rate_limit.json・compare.json・rules.json・branchfail・rulesfail。PR の Artifact の PUT（dispatcher が切り離して
+// 起動する andon issue publish が打つ）は artifacts に足すだけで、calls と limitat の数えに入れない（別のプロセスの呼び出しで数えが揺れる）。
+const flowGH = `if [ "$1 $2 $3" = "api -X PUT" ]; then case "$4" in repos/example/app/pulls/7/artifacts/*) cat >/dev/null; echo "$4" >> $D/artifacts; exit 0 ;; esac; fi
+echo "$*" >> $D/calls
 d=$D
 if [ -f $d/limitat ]; then   # limitat があれば、数えて limitat 回目の gh を上限で落とす（gate の落ち方の型の確かめ）
   n=$(( $(cat $d/limitn 2>/dev/null || echo 0) + 1 )); echo $n > $d/limitn

@@ -68,7 +68,7 @@
           "type": "boolean"
         },
         "error": {
-          "description": "Why the attempt stopped before any artifact was tried (the PR is unreadable, the time ran out). Absent when ok.",
+          "description": "Why the attempt stopped with no artifact built (report.json, the kanban log or the runs are unreadable). Absent when ok. When artifacts were built, the reasons are on each artifact instead (the PR URL in the gate record is unreadable, the PUT failed, the time ran out).",
           "$ref": "#/$defs/line"
         },
         "artifacts": {
@@ -159,7 +159,7 @@
           "type": "boolean"
         },
         "error": {
-          "description": "Why it was not written: the PUT failed, the time ran out, or words from inside the cell were still in the body (ADR-0085 decision 10).",
+          "description": "Why it was not written: the PR URL in the gate record is unreadable, the PUT failed, the time ran out, or words from inside the cell were still in the body (ADR-0085 decision 10).",
           "$ref": "#/$defs/line"
         }
       },

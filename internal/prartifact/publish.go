@@ -30,18 +30,21 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/flock"
+	"andon/internal/gate"
 	"andon/internal/ledger"
 )
 
-const Usage = "usage: andon issue publish <id> [--dry-run]\n" +
+const Usage = "usage: andon issue publish <id> [--dry-run | --due]\n" +
 	"課題のいちばん新しい gate の記録の head について、PR の Artifacts に「検証」と「レビュー」を作って出す（gh api の PUT）。\n" +
 	"材料は report.json の acceptance[]・waived[]、library/runs/、レビュアーの課題の findings.json。検査の出力は載せない。\n" +
 	"外へ出す前にセルの中の語（秘密の形・セルのパス・課題番号・セルの名前）を省き、省いた所に印を残す。\n" +
 	"何を出したかは library/artifacts/published.json に書く。全部で 20 秒を上限にし、過ぎたら残りを諦める。\n" +
 	"dispatcher が判定のあとに別のプロセスで打つ。手で打てば、その head に出し直す（1 回と数える）。\n" +
 	"--dry-run は何も書かず送らずに、作った本文を標準出力に出す。\n" +
+	"--due は dispatcher が打つ形で、その head がまだ出す時（approve か needs_human・24 時間以内・3 回未満）でなければ何もせず 0。\n" +
+	"同時に動く publish はセルで 1 つ（dispatcher から渡された lock か、自分で取る lock）。\n" +
 	"終了コード: 出した・出すものが無い 0・出せなかった 1・gate の記録が無い・gate の回らない課題 3・\n" +
-	"pr_artifacts が false か project.json が読めない（出さない）4・同じ課題の publish が動いている 5。\n"
+	"pr_artifacts が false か project.json が読めない（出さない）4・ほかの publish が動いている 5。\n"
 
 const (
 	exitFail  = 1
@@ -127,23 +130,43 @@ func Gated(t ledger.Issue) bool {
 	return !reviewer && t.Str("profile") != "chief-engineer" && t.Str("repo") != "" && ledger.SettingsOf(t).Deliverable != "candidates"
 }
 
-// Due は、dispatcher が出す課題か（ADR-0085 決めたこと 5）: review か done の gate を通る課題で、いちばん新しい gate の記録が
+// Check は、dispatcher が出す課題か（ADR-0085 決めたこと 5）: review か done の gate を通る課題で、いちばん新しい gate の記録が
 // approve か needs_human、24 時間以内のもので、その head を出し終えた記録が無く、打ち直しが上限に達していない。
-func Due(l *ledger.Ledger, t ledger.Issue, now time.Time) bool {
+// head は判定した head。gate の記録か published.json が読めなければ、出さずに problem に理由を返す（無いと取り違えない）。
+func Check(l *ledger.Ledger, t ledger.Issue, now time.Time) (due bool, head, problem string) {
 	if s := t.Str("status"); (s != "review" && s != "done") || !Gated(t) {
-		return false
+		return false, "", ""
 	}
 	lib := l.Library(t.Str("id"))
 	g, err := LatestGate(lib)
-	if err != nil || g == nil || !Published(g.Decision) || !Fresh(g.At, now) {
-		return false
+	if err != nil {
+		return false, "", oneLine(err.Error())
+	}
+	if g == nil || !Published(g.Decision) || !Fresh(g.At, now) {
+		return false, "", ""
 	}
 	p, err := ReadPublished(lib, t.Str("id"))
 	if err != nil {
-		return false // 読めない記録を無いと取り違えて出し直さない
+		return false, g.Head, oneLine(err.Error())
 	}
 	h := p.Find(g.Head)
-	return h == nil || (!h.OK && h.Attempts < Attempts)
+	return h == nil || (!h.OK && h.Attempts < Attempts), g.Head, ""
+}
+
+// dueNow は、dispatcher が渡した課題を、自分の lock の中で見直す（拾ってから起動するまでに判定が動いていれば出さない）。
+func dueNow(t ledger.Issue, g *gate.Record, h *HeadRecord) bool {
+	if s := t.Str("status"); s != "review" && s != "done" {
+		return false
+	}
+	return Published(g.Decision) && Fresh(g.At, time.Now()) && (h == nil || (!h.OK && h.Attempts < Attempts))
+}
+
+// slot はセルで 1 つの lock を取る。無い置き場は作る。
+func slot() (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(SlotPath()), 0o755); err != nil {
+		return nil, err
+	}
+	return flock.TryLock(SlotPath())
 }
 
 // Enabled は、プロジェクトの PR に Artifact を書くか（ADR-0085 決めたこと 3）: project.json を読めて、pr_artifacts が false でない。
@@ -160,15 +183,49 @@ func Enabled(ws, slug string) (bool, string) {
 
 var issueIDRe = regexp.MustCompile(`^([A-Z][A-Z0-9]*)-[0-9]+$`)
 
+// SlotEnv は、dispatcher がセルで 1 つの lock（SlotPath）を取ったまま fd 3 で渡したことを子に知らせる環境変数。
+const SlotEnv = "ANDON_PUBLISH_SLOT"
+
+// SlotPath は、andon issue publish がセルで 1 つだけ動くための lock のパス（dispatcher の控えの置き場。ADR-0085 決めたこと 5）。
+func SlotPath() string {
+	dir := os.Getenv("XDG_STATE_HOME")
+	if dir == "" {
+		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
+	}
+	return filepath.Join(dir, "andon", "dispatcher", ".publish.lock")
+}
+
 func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	if len(args) < 1 || len(args) > 2 || (len(args) == 2 && args[1] != "--dry-run") || strings.HasPrefix(args[0], "-") {
+	if len(args) < 1 || len(args) > 2 || (len(args) == 2 && args[1] != "--dry-run" && args[1] != "--due") || strings.HasPrefix(args[0], "-") {
 		fmt.Fprint(stderr, Usage)
 		return exitUsage
 	}
-	id, dry := ledger.CanonID(args[0]), len(args) == 2
+	id := ledger.CanonID(args[0])
+	dry, due := len(args) == 2 && args[1] == "--dry-run", len(args) == 2 && args[1] == "--due"
 	say := func(code int, format string, a ...any) int {
 		fmt.Fprintf(stderr, "andon issue publish: %s: "+format+"\n", append([]any{id}, a...)...)
 		return code
+	}
+	if !dry {
+		// 全部の上限: gh の PUT は ctx で止まるが、kanban の CLI と project.json を読む git には ctx が無い。返らなければ止めて、
+		// セルで 1 つの lock を持ったまま居座らない（打った回は数えられないが、dispatcher も起動の回数を数える）
+		stop := time.AfterFunc(Timeout()+2*time.Second, func() {
+			say(exitFail, "全部で %s の上限を過ぎたので止めた", Timeout())
+			os.Exit(exitFail)
+		})
+		defer stop.Stop()
+		if os.Getenv(SlotEnv) == "3" {
+			syscall.CloseOnExec(3) // 渡された lock を、この先で起動する git・kanban・gh に受け継がせない
+		} else {
+			release, err := slot()
+			if errors.Is(err, flock.ErrBusy) {
+				return say(exitBusy, "ほかの andon issue publish が動いている（セルで 1 つ）")
+			}
+			if err != nil {
+				return say(exitFail, "%v", err)
+			}
+			defer release()
+		}
 	}
 	l, err := ledger.Open()
 	if err != nil {
@@ -194,7 +251,8 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			return say(exitOff, "%s ので出さない", why)
 		}
 	}
-	bodies, pr, berr := build(l, t, lib, g.Head)
+	bodies, berr := build(l, t, lib, g)
+	pr := g.PR // 送り先は判定した PR（report.json の pr があとで書き換わっても、判定していない PR へ出さない）
 	if dry {
 		if berr != nil {
 			return say(exitFail, "%v", berr)
@@ -221,6 +279,10 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return say(exitFail, "%v（直すか消してから打ち直す）", err)
 	}
 	h := pub.Find(g.Head)
+	if due && !dueNow(t, g, h) {
+		fmt.Fprintf(stdout, "出す時でない: commit %s\n", short(g.Head))
+		return 0
+	}
 	if h == nil {
 		pub.Heads = append(pub.Heads, HeadRecord{Head: g.Head})
 		h = &pub.Heads[len(pub.Heads)-1]
@@ -236,7 +298,7 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	defer cancel()
 	owner, repo, n, ok := contract.ParsePR(pr)
 	if !ok && len(bodies) > 0 {
-		h.Error = "report.json の pr が PR の URL でない"
+		h.Error = "gate の記録の pr が PR の URL でない"
 	}
 	for _, b := range bodies {
 		a := ArtifactRecord{Name: b.Name, Hash: b.Hash, Error: b.Error}
@@ -291,27 +353,27 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// build は課題 t の材料を読み、判定した head の「検証」と「レビュー」と、送り先の PR の URL を返す。
-func build(l *ledger.Ledger, t ledger.Issue, lib, head string) ([]Body, string, error) {
+// build は課題 t の材料を読み、判定（gate の記録 g）の head の「検証」と「レビュー」を返す。
+func build(l *ledger.Ledger, t ledger.Issue, lib string, g *gate.Record) ([]Body, error) {
 	rep, err := contract.ReadReport(filepath.Join(lib, "report.json"))
 	if err != nil {
-		return nil, "", fmt.Errorf("report.json が読めない: %v", err)
+		return nil, fmt.Errorf("report.json が読めない: %v", err)
 	}
 	tasks, err := l.List()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	// 履歴が読めないと、レビュアーの課題を選べず「レビュー」を黙って落とす。読めないものを無いと取り違えない
 	rows, err := l.ReadLog()
 	if err != nil {
-		return nil, "", fmt.Errorf("kanban の履歴が読めない: %v", err)
+		return nil, fmt.Errorf("kanban の履歴が読めない: %v", err)
 	}
-	m, err := Load(l, rows, tasks, t, head, rep)
+	m, err := Load(l, rows, tasks, t, g.Head, g.At, rep)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	s := NewScrubber(t.Worktree(), prefixes(l, tasks), hostname(), t.Str("repo"))
-	return Build(m, s), rep.PR, nil
+	return Build(m, s), nil
 }
 
 // Body は作った Artifact 1 つ。Error が空でなければ出さない（セルの中の語が残った）。
@@ -381,7 +443,7 @@ func oneLine(s string) string {
 	return s
 }
 
-// prefixes は課題番号の頭: プロジェクトの頭と、kanban の課題の id の頭の全部。
+// prefixes は課題番号の頭: プロジェクトの頭と、kanban の課題の id の頭と、同じセルのほかのプロジェクトの課題の頭の全部。
 func prefixes(l *ledger.Ledger, tasks []ledger.Issue) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -396,6 +458,13 @@ func prefixes(l *ledger.Ledger, tasks []ledger.Issue) []string {
 	}
 	for _, t := range tasks {
 		if m := issueIDRe.FindStringSubmatch(t.Str("id")); m != nil {
+			add(m[1])
+		}
+	}
+	// 同じセルのほかのプロジェクトの課題番号も、セルの中の語（課題の置き場の名前から読む）
+	dirs, _ := filepath.Glob(filepath.Join(delegate.Workspace(), "projects", "*", "kanban", "issues", "*"))
+	for _, d := range dirs {
+		if m := issueIDRe.FindStringSubmatch(filepath.Base(d)); m != nil {
 			add(m[1])
 		}
 	}

@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"andon/internal/redact"
 )
@@ -35,8 +37,11 @@ func NewScrubber(worktree string, prefixes []string, cell, repo string) *Scrubbe
 			roots = append(roots, v)
 		}
 	}
-	if cell != "" && strings.Contains(strings.ToLower(repo), strings.ToLower(cell)) {
-		cell = ""
+	// 省かないのは、repo の owner か名前がセルの名前と同じときだけ（含むだけなら省く。web と website など）
+	for _, part := range strings.Split(strings.ToLower(repo), "/") {
+		if cell != "" && part == strings.ToLower(cell) {
+			cell = ""
+		}
 	}
 	return &Scrubber{Worktree: filepath.Clean(worktree), Roots: roots, Prefixes: prefixes, Cell: cell}
 }
@@ -48,10 +53,14 @@ func (s *Scrubber) pathRe() *regexp.Regexp {
 	for _, r := range roots {
 		q = append(q, regexp.QuoteMeta(strings.TrimSuffix(r, "/")))
 	}
-	// 根のあとは / かパスの終わり。根の前は行の頭か、相対パスの段の文字でないもの（a/tmp/x の /tmp は根に数えない）。
-	// _ や - の直後の根は省く側に倒す（x_/workspace/a を素通りさせない）
-	return regexp.MustCompile(`(^|[^A-Za-z0-9.~/])(?:` + strings.Join(q, "|") + `)(?:/[^\s"'` + "`" + `<>|()\[\]{},;]*)?(?:$|[\s"'` + "`" + `<>|()\[\]{},;])`)
+	// 根の前は行の頭か、相対パスの段の文字でないもの（a/tmp/x の /tmp は根に数えない）。その後ろに / がいくつ続いてもよい
+	// （file:///workspace や //workspace を素通りさせない）。_ や - の直後の根は省く側に倒す（x_/workspace/a）。
+	// 根のあとは区切りの字までを全部パスと読む（/opt/andon-aqua・/workspace。を素通りさせない）
+	return regexp.MustCompile(`(^|[^A-Za-z0-9.~/])/*(?:` + strings.Join(q, "|") + `)[^` + pathStop + `]*`)
 }
+
+// pathStop はパスの終わりと読む字（空白・引用符・括弧・区切り・日本語の句読点と括弧）。
+const pathStop = `\s"'` + "`" + `<>|()\[\]{},;、。「」（）`
 
 func (s *Scrubber) numberRe() *regexp.Regexp {
 	if len(s.Prefixes) == 0 {
@@ -61,7 +70,8 @@ func (s *Scrubber) numberRe() *regexp.Regexp {
 	for _, p := range s.Prefixes {
 		q = append(q, regexp.QuoteMeta(p))
 	}
-	return regexp.MustCompile(`\b(?:` + strings.Join(q, "|") + `)-[0-9]+\b`)
+	// 前後は英字と数字でない字（_ でつないだ形も省く）。大文字と小文字を区別しない
+	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])(?:` + strings.Join(q, "|") + `)-[0-9]+($|[^0-9])`)
 }
 
 func (s *Scrubber) cellRe() *regexp.Regexp {
@@ -74,47 +84,86 @@ func (s *Scrubber) cellRe() *regexp.Regexp {
 // Text は文 t からセルの中の語を省いた文と、省いた所の数を返す。worktree のパスは相対パスに直し、数に入れない。
 func (s *Scrubber) Text(t string) (string, int) {
 	n := 0
-	if s.Worktree != "" && s.Worktree != "." && s.Worktree != "/" {
-		t = strings.ReplaceAll(t, s.Worktree+"/", "")
-		t = strings.ReplaceAll(t, s.Worktree, ".")
+	if re := s.worktreeRe(); re != nil {
+		t = re.ReplaceAllStringFunc(t, func(m string) string {
+			sub := re.FindStringSubmatch(m)
+			if sub[1] == "/" {
+				return ""
+			}
+			return "." + sub[1]
+		})
 	}
 	redact.Strings(&t)
 	t = redactedRe.ReplaceAllStringFunc(t, func(string) string { n++; return Omitted })
-	re := s.pathRe()
-	for {
-		loc := re.FindStringSubmatchIndex(t)
-		if loc == nil {
-			break
-		}
-		// 前の 1 字（loc[2]:loc[3]）と後ろの区切りの 1 字は残す
-		start := loc[3]
-		end := loc[1]
-		if end > start {
-			if r := t[end-1]; end-1 >= start && strings.ContainsRune(" \t\n\"'`<>|()[]{},;", rune(r)) {
-				end--
-			}
-		}
-		t = t[:start] + Omitted + t[end:]
-		n++
-	}
+	var k int
+	t, k = replaceKeep(s.pathRe(), t, true)
+	n += k
 	if re := s.numberRe(); re != nil {
-		t = re.ReplaceAllStringFunc(t, func(string) string { n++; return Omitted })
+		t, k = replaceKeep(re, t, false)
+		n += k
 	}
 	if re := s.cellRe(); re != nil {
-		t = re.ReplaceAllStringFunc(t, func(m string) string {
-			n++
-			sub := re.FindStringSubmatch(m)
-			return sub[1] + Omitted + sub[2]
-		})
+		t, k = replaceKeep(re, t, false)
+		n += k
 	}
 	return t, n
 }
+
+// worktreeRe は課題の worktree のパス。後ろが / か、パスの段の字でないもの（兄弟の worktree の …-r1 を取り違えない）。
+func (s *Scrubber) worktreeRe() *regexp.Regexp {
+	if s.Worktree == "" || s.Worktree == "." || s.Worktree == "/" {
+		return nil
+	}
+	return regexp.MustCompile(regexp.QuoteMeta(s.Worktree) + `(/|$|[^A-Za-z0-9._~/-])`)
+}
+
+// replaceKeep は re に当たる所を Omitted に替え、替えた数を返す。前の区切りの 1 字（1 つ目の組）は残す。tail が false なら
+// 後ろの区切りの 1 字（2 つ目の組）も残す。区切りの字を取り合う隣どうしも拾うよう、当たらなくなるまで繰り返す。
+func replaceKeep(re *regexp.Regexp, t string, tail bool) (string, int) {
+	n := 0
+	for {
+		loc := re.FindStringSubmatchIndex(t)
+		if loc == nil {
+			return t, n
+		}
+		end := loc[1]
+		if !tail && len(loc) >= 6 && loc[4] >= 0 {
+			end = loc[4]
+		}
+		t = t[:loc[3]] + Omitted + t[end:]
+		n++
+	}
+}
+
+// fold は Found が探す前に、外で読むと同じに見える形へ戻す: 見えない字（書式の字）を消し、全角の英数と記号を半角にし、
+// URL エンコード（%2F など）を戻す。
+func fold(t string) string {
+	var b strings.Builder
+	for _, r := range t {
+		switch {
+		case unicode.Is(unicode.Cf, r):
+		case r >= 0xFF01 && r <= 0xFF5E:
+			b.WriteRune(r - 0xFEE0)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return percentRe.ReplaceAllStringFunc(b.String(), func(m string) string {
+		v, err := strconv.ParseUint(m[1:], 16, 8)
+		if err != nil || v < 0x20 || v > 0x7e {
+			return m
+		}
+		return string(rune(v))
+	})
+}
+
+var percentRe = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 
 // Found は、作り終えた本文 body にセルの中の語が残っているか（省いた印は数えない）。残っていれば、その 1 つを返す。
 func (s *Scrubber) Found(body string) (string, bool) {
 	// 効かない形にした記号を戻してから探す（\_ や &lt; の形で素通りさせない）
 	// 印は [] に替える（「token=」の後ろの印のあとの語を、秘密の値と読み違えない）
-	probe := strings.NewReplacer(Omitted, "[]", `\`, "", zwsp, "", "&lt;", "<", "&gt;", ">", "&amp;", "&", "&#124;", "|").Replace(body)
+	probe := fold(strings.NewReplacer(Omitted, "[]", `\`, "", zwsp, "", "&lt;", "<", "&gt;", ">", "&amp;", "&", "&#124;", "|").Replace(body))
 	if s.Worktree != "" && s.Worktree != "." && s.Worktree != "/" && strings.Contains(probe, s.Worktree) {
 		return "worktree のパス", true
 	}

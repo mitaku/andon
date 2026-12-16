@@ -72,8 +72,8 @@ func Fresh(at string, now time.Time) bool {
 	return err == nil && now.Sub(t) <= 24*time.Hour
 }
 
-// Load は課題 t の材料を読む。head は判定した head、rows・tasks はレビュアーの課題を選ぶための kanban の履歴と一覧。
-func Load(l *ledger.Ledger, rows []ledger.Row, tasks []ledger.Issue, t ledger.Issue, head string, rep *contract.Report) (*Material, error) {
+// Load は課題 t の材料を読む。head と at は判定した head と判定の時刻、rows・tasks はレビュアーの課題を選ぶための kanban の履歴と一覧。
+func Load(l *ledger.Ledger, rows []ledger.Row, tasks []ledger.Issue, t ledger.Issue, head, at string, rep *contract.Report) (*Material, error) {
 	lib := l.Library(t.Str("id"))
 	m := &Material{Head: head}
 	if rep != nil {
@@ -84,7 +84,7 @@ func Load(l *ledger.Ledger, rows []ledger.Row, tasks []ledger.Issue, t ledger.Is
 		return nil, err
 	}
 	m.Runs = runs
-	for _, rv := range byCreated(l.Reviewers(rows, tasks, t), tasks) {
+	for _, rv := range byCreated(beforeGate(l.Reviewers(rows, tasks, t), tasks, at), tasks) {
 		f, err := contract.ReadFindings(filepath.Join(l.Library(rv), "findings.json"))
 		if err != nil {
 			// 返したのに findings.json が無い・読めない回は、黙って落とさず、読めない回として数える
@@ -124,19 +124,45 @@ func readRuns(dir string) ([]contract.Run, error) {
 }
 
 // byCreated はレビュアーの課題を作った順に並べる（Reviewers は updated の順で、返したレビュアーを片付けると updated が
-// 書き換わり、前の回が後ろへ回る。dispatcher.md §2.18）。作った時刻が同じか読めなければ id の順。
+// 書き換わり、前の回が後ろへ回る。dispatcher.md §2.18）。作った時刻の無い課題は後ろ。同じなら id の順。
 func byCreated(ids []string, tasks []ledger.Issue) []string {
-	created := map[string]string{}
-	for _, t := range tasks {
-		created[ledger.CanonID(t.Str("id"))] = t.Str("created")
-	}
+	created := createdOf(tasks)
 	out := append([]string{}, ids...)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := created[ledger.CanonID(out[i])], created[ledger.CanonID(out[j])]
-		if a != b && a != "" && b != "" {
+		if (a == "") != (b == "") {
+			return b == ""
+		}
+		if a != b {
 			return a < b
 		}
 		return ledger.IDLess(out[i], out[j])
 	})
 	return out
+}
+
+// beforeGate は、判定（gate の記録の時刻 at）より前に作ったレビュアーの課題だけを残す。判定より後の回は、判定した commit の
+// 「レビュー」に入れない（手で古い head に出し直すときに混ざる）。作った時刻か at が読めない課題は残す。
+func beforeGate(ids []string, tasks []ledger.Issue, at string) []string {
+	g, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return ids
+	}
+	created := createdOf(tasks)
+	var out []string
+	for _, id := range ids {
+		if c, err := time.Parse(time.RFC3339, created[ledger.CanonID(id)]); err == nil && c.After(g) {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+func createdOf(tasks []ledger.Issue) map[string]string {
+	m := map[string]string{}
+	for _, t := range tasks {
+		m[ledger.CanonID(t.Str("id"))] = t.Str("created")
+	}
+	return m
 }
