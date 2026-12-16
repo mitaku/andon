@@ -1,6 +1,7 @@
 package issue
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -15,12 +16,15 @@ import (
 	"andon/internal/ledger"
 )
 
-const CreateUsage = "usage: andon issue create \"<タイトル>\" [kanban add の旗…] [<key>=<value>…] [--reason <key>=<理由>]… [--dry-run] [--json]\n" +
+const CreateUsage = "usage: andon issue create \"<タイトル>\" [kanban add の旗…] [<key>=<value>…] [--reason <key>=<理由>]… [--signal <key> [--link <url>]…] [--dry-run] [--json]\n" +
 	"担当の課題を足し、予約キーを書き、依頼書の ## Settings 欄を予約キーから書く（Chief of Staff が打つ）。\n" +
 	"kanban add の旗: --repo <r>・--profile <p>・--parent <id>・--round <k>・--after <id,…>・--phase <id>・--status <s>・--brief <file|->。\n" +
 	"予約キー: review・must_fix・reviewer・review_rounds・merge・deliverable・estimate・acceptance（値は contract.md §2）。\n" +
 	"予約キーでないキーか知らない値があれば、何も足さずに終了コード 1。\n" +
 	"--reason は既定から変えたキーの理由で、Settings 欄の行の ★ に続けて書く。\n" +
+	"--signal は信号から切る課題の信号の key（signal の通知の detail の key）。信号の記録に無い key は断る。課題の links に信号の url と key と\n" +
+	"--link の URL を書く。依頼書（--brief）が要り、依頼書に「再現:」の行（失敗を再現する command と、失敗を期待する記録）が無ければ断る。\n" +
+	"--signal を渡さずに、依頼書が now の信号の url か key を指していれば断る（何も足さない）。\n" +
 	"--repo の checkout で origin から取り直した既定の branch が決定の記録の置き場（docs/decisions/）を持てば、担当の課題の依頼書の末尾に\n" +
 	"「決定の記録:」の行（決定を足すか変える差分に記録を足すことは範囲の中）を足す。checkout が読めなければ理由を1行出して足さずに続ける。\n" +
 	"--dry-run は何も書かずに、足す課題・書くキー・依頼書を出す。--json は出すものを JSON にする。\n" +
@@ -43,12 +47,14 @@ type createPlan struct {
 	Add       []string `json:"add"`  // kanban add に渡す引数
 	Keys      []string `json:"keys"` // kanban set に渡す key=value
 	BriefPath string   `json:"brief_path,omitempty"`
-	Brief     string   `json:"brief"` // Settings 欄を書いたあとの依頼書（依頼書が無ければ空）
+	Brief     string   `json:"brief"`           // Settings 欄を書いたあとの依頼書（依頼書が無ければ空）
+	Links     []string `json:"links,omitempty"` // 課題の links に書く値（--signal の url・key と --link）
 	Missing   []string `json:"missing"`
 	Next      string   `json:"next"`
 	slug      string   // 次の1手の --project に書くプロジェクト
 	reviewers []string // プロジェクトのレビュアーの並び（reviewer の既定と印）
 	filled    string   // command が規則の値で補った予約キー（渡していない。欄の照合では渡していないものとして扱う）
+	signal    string   // --signal の key（信号から切る課題。空なら依頼書が信号を指していないかを見る）
 }
 
 func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -60,7 +66,8 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var add, keys []string
 	var dry, asJSON, haveTitle, words bool
 	vals, reasons := map[string]string{}, map[string]string{}
-	brief := ""
+	brief, sigKey := "", ""
+	var extra []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -102,6 +109,17 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 			reasons[k] = why
 			i++
+		case a == "--signal" && i+1 < len(args) && sigKey == "":
+			if sigKey = strings.TrimSpace(args[i+1]); sigKey == "" || strings.ContainsAny(sigKey, ", \t\r\n") {
+				return refuse(exitUsage, "--signal は空白とコンマを含まない信号の key にする: %q", args[i+1])
+			}
+			i++
+		case a == "--link" && i+1 < len(args):
+			if v := args[i+1]; !strings.HasPrefix(v, "https://") || strings.ContainsAny(v, ", \t\r\n") {
+				return refuse(exitUsage, "--link は空白とコンマを含まない https:// の URL にする: %q", v)
+			}
+			extra = append(extra, args[i+1])
+			i++
 		case slices.Contains(createFlags, a) && i+1 < len(args):
 			if a == "--brief" {
 				brief = args[i+1]
@@ -124,9 +142,21 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return refuse(exitFail, "%s は知らない値（%v）。何も足していない", kv, err)
 		}
 	}
+	if len(extra) > 0 && sigKey == "" {
+		return refuse(exitUsage, "--link は --signal と一緒に渡す")
+	}
+	if sigKey != "" && brief == "" {
+		return refuse(exitFail, "--signal の課題は依頼書（--brief）が要る（「再現:」の行を書く）。何も足していない")
+	}
 	l, err := ledger.Open()
 	if err != nil {
 		return refuse(exitFail, "%v", err)
+	}
+	var links []string
+	if sigKey != "" {
+		if links, err = signalLinks(l, sigKey, extra); err != nil {
+			return refuse(exitFail, "%v", err)
+		}
 	}
 	// reviewer はプロジェクトの並びと担当のブランドで決まる候補から選ぶ（ADR-0070 決めたこと 7）。読めなければ既定の並びで続け、理由を 1 行出す
 	profile := profileArg(add)
@@ -157,7 +187,7 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	p := &createPlan{DryRun: dry, Title: title, Add: append(append([]string{"add"}, add...), "--", title), Keys: keys, reviewers: rs}
-	p.filled = filled
+	p.filled, p.signal, p.Links = filled, sigKey, links
 	if err := p.run(l, stdin, stderr, brief, reasons); err != nil {
 		return refuse(exitFail, "%v", err)
 	}
@@ -206,6 +236,15 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 		if strings.TrimSpace(text) == "" {
 			return fmt.Errorf("依頼書（--brief %s）が空。< brief.md の付け忘れでないか。何も足していない", brief)
 		}
+		if why := checkSignalBrief(l.Slug, p.signal, text, stderr); why != "" {
+			return errors.New(why)
+		}
+		// 確かめた中身をそのまま足す。kanban add に --brief <ファイル> を渡すと、確かめたあとに書き換わったファイルを読み直す
+		for i := 0; i+1 < len(p.Add) && p.Add[i] != "--"; i++ {
+			if p.Add[i] == "--brief" {
+				p.Add[i+1] = "-"
+			}
+		}
 		// 欄にだけ書いた値（渡し忘れた予約キー）を、欄の書き直しで黙って捨てない。command が補った値は渡していないものとして照らす
 		// （欄の Reviewer が規則の値と違えば、補った値で上書きせずに断る）
 		given := maps.Clone(t)
@@ -247,9 +286,9 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 		return err
 	}
 	p.ID = ledger.CanonID(strings.TrimSpace(id))
-	if len(p.Keys) > 0 {
-		if _, err := l.Run("", append([]string{"set", p.ID}, p.Keys...)...); err != nil {
-			return fmt.Errorf("%s を足したが予約キーを書けない: %v。create は打ち直さず（課題が2件になる）、Chief of Staff の端末で kanban set %s %s を打つ", p.ID, err, p.ID, strings.Join(p.Keys, " "))
+	if set := p.setArgs(); len(set) > 0 {
+		if _, err := l.Run("", append([]string{"set", p.ID}, set...)...); err != nil {
+			return fmt.Errorf("%s を足したが予約キーを書けない: %v。create は打ち直さず（課題が2件になる）、Chief of Staff の端末で kanban set %s %s を打つ", p.ID, err, p.ID, strings.Join(set, " "))
 		}
 	}
 	t, err = l.Show(p.ID)
@@ -270,6 +309,15 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 	}
 	p.next(t, hasBrief)
 	return nil
+}
+
+// setArgs は kanban set に渡す key=value（予約キーと、信号から切る課題の links）。
+func (p *createPlan) setArgs() []string {
+	set := slices.Clone(p.Keys)
+	if len(p.Links) > 0 {
+		set = append(set, "links="+strings.Join(p.Links, ","))
+	}
+	return set
 }
 
 // next は次に打つ1手（決めたこと 14）: andon issue start が求める予約キーが無ければそれを書く kanban set の行、
@@ -309,6 +357,9 @@ func (p *createPlan) print(w io.Writer) {
 		if len(p.Keys) > 0 {
 			fmt.Fprintf(w, "andon issue create: 書く予約キー: %s\n", strings.Join(p.Keys, " "))
 		}
+		if len(p.Links) > 0 {
+			fmt.Fprintf(w, "andon issue create: 書く links: %s\n", strings.Join(p.Links, ","))
+		}
 		if p.Brief != "" {
 			fmt.Fprintf(w, "--- 依頼書（Settings 欄を書いたあと）\n%s", p.Brief)
 			if !strings.HasSuffix(p.Brief, "\n") {
@@ -321,6 +372,9 @@ func (p *createPlan) print(w io.Writer) {
 	fmt.Fprintf(w, "andon issue create: %s（%s）を足した", p.ID, p.Title)
 	if len(p.Keys) > 0 {
 		fmt.Fprintf(w, "。予約キー %s を書いた", strings.Join(p.Keys, " "))
+	}
+	if len(p.Links) > 0 {
+		fmt.Fprintf(w, "。links に %s を書いた", strings.Join(p.Links, ","))
 	}
 	if p.BriefPath != "" && p.Brief != "" {
 		fmt.Fprintf(w, "。依頼書 %s の ## Settings 欄を予約キーから書いた", p.BriefPath)

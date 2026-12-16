@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// createKanban は andon issue create が打つ kanban の CLI の偽物（root・add・set・show）。add は S-0008 を返す。
+// createKanban は andon issue create が打つ kanban の CLI の偽物（root・add・set・show・list）。add は S-0008 を返す。
 const createKanban = `#!/usr/bin/env bash
 printf 'kanban %s\n' "$*" >>"$LOG"
 case $1 in
@@ -17,6 +17,7 @@ case $1 in
   add) cat >/dev/null; echo S-0008 ;;
   set) echo "$2 updated" ;;
   show) cat "$FAKE_ROOT/show-$2.json" ;;
+  list) cat "$FAKE_ROOT/list.json" 2>/dev/null || echo '[]' ;;
   *) echo "unexpected kanban $1" >&2; exit 9 ;;
 esac
 `

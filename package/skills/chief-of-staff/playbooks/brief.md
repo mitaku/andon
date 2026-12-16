@@ -94,6 +94,24 @@
 - repo の無い課題（`--repo` を付けない。cwd は `issues/<id>/`）。予約キーは `andon issue create` に `review=off estimate=small` を渡す（`deliverable` は渡さない）。gate は回らない。
 - 担当は worker skill §2 の「観察の課題のとき」で終える（`andon issue report --data '{"observation": …}'` → `kanban review`）。
 
+## 信号の課題の雛形
+
+`cut.md` の「`signal` の通知を受けたら」の 2。信号（既定は main の CI の失敗）から直す課題を切るとき。直す課題の雛形に「再現:」の行を足す:
+
+```
+# <id> <タイトル>
+解決すべき問題: <何が落ちたか。失敗が始まった変更の候補（PR の URL と何の変更か）>
+なぜ: 信号 <key> の通知（<url>）
+再現: <失敗を再現する command>。直す前の木で andon issue record <id> --expect fail -- <command> を撮り、直したあとの木で andon issue record <id> -- <command> を撮る
+完了条件: <再現の command が直したあとの木で通る。ほかの完了条件>
+守ること: <範囲の外・触らない場所>
+```
+
+- `andon issue create "<タイトル>" … --brief - --signal <key> [--link <PR の URL>]` で足す。command が `links` に信号の `url`・`key` と `--link` の URL を書く。
+- `--signal` の課題は、`--expect fail` を書いた「再現:」の行が無いと断られる（雛形の置き字のままの行も断られる）。同じ `key` を `links` に持つ done でない課題があるときと、依頼書がほかの信号も指すときも断られる。
+- `--signal` を渡さずに、依頼書が `active` な `now` の信号の今の `url` か `key` を指すと断られる（`key` の書き忘れ）。過去の run の URL だけを書いた依頼書と、信号を指さない課題は今までどおり足せる。
+- 再現の command は、担当が worktree で打てるもの（`go test ./... -run <名前>`・`bash tests/<名前>.sh` など）にする。CI にしか無い前提で落ちるなら、そう書き、担当は報告の `acceptance` の行に事情を書く。
+
 ## Settings の埋め方
 
 予約キーは Chief of Staff が毎回決めて `andon issue create` に渡す。**正は `issue.yaml` の予約キー**（contract.md §2）で、依頼書の Settings は人が読む写し。
