@@ -7,3 +7,6 @@
 /tray/playwright-report/
 # python3 がフック（.claude/hooks/ の python の台本など）を読んで書くバイトコードの控え
 __pycache__/
+# 根で焼いた andon と kanban の CLI（go build ./cmd/andon・./cmd/kanban）。実行ファイルは追跡しない（tests/tracked-elf.sh が見る）
+/andon
+/kanban
