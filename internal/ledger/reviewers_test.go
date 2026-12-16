@@ -103,7 +103,7 @@ func TestReviewersLastIsLatestRound(t *testing.T) {
 						set(id, "done")
 					}
 				}
-				return fmt.Sprintf("元の課題の finish が %d 人を片付けて落ちる", stop)
+				return fmt.Sprintf("元の課題の finish が子を %d 個片付けて落ちる", stop)
 			})
 			if !check(acts[r.Intn(len(acts))]()) {
 				return false
