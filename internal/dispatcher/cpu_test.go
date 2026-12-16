@@ -750,3 +750,369 @@ func TestIssueOfCwd(t *testing.T) {
 		}
 	}
 }
+
+// sys はプロセスの stime と cstime（カーネルの時間）を置く。set のあとに呼ぶ。
+func (f *fakeProc) sys(pid int, stime, cstime int64) {
+	f.t.Helper()
+	path := filepath.Join(f.proc, fmt.Sprint(pid), "stat")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	i := strings.LastIndexByte(string(b), ')')
+	fs := strings.Fields(string(b[i+1:]))
+	fs[12], fs[14] = fmt.Sprint(stime), fmt.Sprint(cstime)
+	f.write(path, string(b[:i+1])+" "+strings.Join(fs, " ")+"\n")
+}
+
+// forks は /proc/stat の processes（ホストの起動から生まれたプロセスの数）を置く。
+func (f *fakeProc) forks(n int64) {
+	f.write(filepath.Join(f.proc, "stat"), fmt.Sprintf("cpu  1 2 3\nbtime 1764547200\nprocesses %d\n", n))
+}
+
+// cmds_split は頭ごとのユーザーの時間とカーネルの時間の割れで、和は cmds と同じ。消えた子のカーネルの時間も、全体と同じく
+// 親で前の分を引く。processes は /proc/stat の processes の前の行からの差。
+func TestRecordCPUUserSystemSplit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.forks(1000)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(10, 1, 2, 10, 0, "/", "bash", "a.sh")
+	f.sys(10, 4, 0)
+	f.set(11, 10, 3, 20, 0, "/", "go", "build") // 消えて 10 が待つ
+	f.sys(11, 8, 0)
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	if l := cpuLines(t, dir)[0]; l.Processes != nil || l.CmdsSplit != nil {
+		t.Errorf("baseline の行に差を書いた: %+v", l)
+	}
+	f.cg(1_000_000, 500_000, 0)
+	f.forks(1600)
+	f.gone(11)
+	// 10 は自分で utime 10→15・stime 4→6。11 は utime 20→25・stime 8→18 で消え、10 の cutime 25・cstime 18 に移る
+	f.set(10, 1, 2, 15, 25, "/", "bash", "a.sh")
+	f.sys(10, 6, 18)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	// 10 の分: 自分 5+2 と 11 の間の分 5+10。ユーザー 10、カーネル 12
+	if l.Cmds["bash a.sh"] != 22*cpuTick {
+		t.Errorf("頭の和が違う: %v", l.Cmds)
+	}
+	if got := l.CmdsSplit["bash a.sh"]; got.User != 10*cpuTick || got.System != 12*cpuTick {
+		t.Errorf("割れが違う: %+v", got)
+	}
+	if l.Processes == nil || *l.Processes != 600 {
+		t.Errorf("processes の差が違う: %v", l.Processes)
+	}
+}
+
+// 割れは cmds と同じ頭に揃え、cpuCmds を超えて "-" に足した頭は割れも "-" に足す。
+func TestRecordCPUSplitFoldsRest(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	n := cpuCmds + 5
+	for i := 0; i < n; i++ {
+		f.set(100+i, 1, int64(10+i), 0, 0, "/", fmt.Sprintf("c%02d", i))
+	}
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(10_000_000, 0, 0)
+	for i := 0; i < n; i++ {
+		f.set(100+i, 1, int64(10+i), int64(i+1), 0, "/", fmt.Sprintf("c%02d", i))
+		f.sys(100+i, 1, 0)
+	}
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if len(l.CmdsSplit) != len(l.Cmds) {
+		t.Fatalf("割れの頭の数 %d が cmds の %d と違う", len(l.CmdsSplit), len(l.Cmds))
+	}
+	for k, v := range l.Cmds {
+		sp, ok := l.CmdsSplit[k]
+		if !ok || sp.User+sp.System != v {
+			t.Errorf("頭 %q の割れ %+v の和が cmds の %d と違う", k, sp, v)
+		}
+	}
+	if l.CmdsSplit["-"].System != 5*cpuTick {
+		t.Errorf("\"-\" に足した頭のカーネルの時間が違う: %+v", l.CmdsSplit["-"])
+	}
+}
+
+// 前の形の .last.json（プロセスごとのカーネルの時間と processes を持たない）からは、割れと processes を書かない。
+// 書くと一生分のカーネルの時間と生まれたプロセスの数を、間の分として書いてしまう。その次の行からは書く。
+func TestRecordCPUOldLastNoSplit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(1_000_000, 0, 0)
+	f.forks(5000)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(10, 1, 2, 100, 0, "/", "bash", "a.sh")
+	f.sys(10, 90, 0)
+	old := `{"at":"2026-12-08T07:00:00Z","init":"1:1","usage_usec":0,"cgroup":{"usage_usec":0},"procs":{"1:1":{"ppid":0,"ticks":0},"10:2":{"ppid":1,"ticks":150}}}`
+	if err := os.WriteFile(filepath.Join(dir, ".last.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.set(10, 1, 2, 110, 0, "/", "bash", "a.sh")
+	f.sys(10, 90, 0) // ticks 200 は前の 150 から +50
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[0]
+	if l.Baseline || l.Cmds["bash a.sh"] != 50*cpuTick {
+		t.Fatalf("前の形の記録から差を出さない: %+v", l)
+	}
+	if l.CmdsSplit != nil || l.Processes != nil {
+		t.Errorf("前の形の記録から割れか processes を書いた: %+v %v", l.CmdsSplit, l.Processes)
+	}
+	f.forks(5100)
+	f.set(10, 1, 2, 115, 0, "/", "bash", "a.sh")
+	f.sys(10, 93, 0)
+	f.cg(2_000_000, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l = cpuLines(t, dir)[1]
+	if got := l.CmdsSplit["bash a.sh"]; got.User != 5*cpuTick || got.System != 3*cpuTick {
+		t.Errorf("次の行の割れが違う: %+v", got)
+	}
+	if l.Processes == nil || *l.Processes != 100 {
+		t.Errorf("次の行の processes が違う: %v", l.Processes)
+	}
+}
+
+// processes が前より小さい（ホストが起き直した）か読めないときは、processes を書かない。
+func TestRecordCPUForksBackwardOrMissing(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.forks(1000)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(1_000_000, 0, 0)
+	f.forks(10)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(2_000_000, 0, 0)
+	f.write(filepath.Join(f.proc, "stat"), "cpu  1 2 3\nbtime 1764547200\nprocesses x\n")
+	if _, err := RecordCPU(dir, t0.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(3_000_000, 0, 0)
+	f.forks(50)
+	if _, err := RecordCPU(dir, t0.Add(15*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	ls := cpuLines(t, dir)
+	if ls[1].Processes != nil || ls[2].Processes != nil || ls[3].Processes != nil {
+		t.Errorf("戻った・読めない processes から差を書いた: %v %v %v", ls[1].Processes, ls[2].Processes, ls[3].Processes)
+	}
+}
+
+// setm は set に加えて、カーネルの時間をユーザーの時間と同じにする（stime=utime・cstime=cutime）。どのプロセスでも 2 つが
+// 同じなら、分けたカーネルの時間はどの頭でも全体のちょうど半分になる。
+func (f *fakeProc) setm(pid, ppid int, start, ticks, child int64, argv ...string) {
+	f.t.Helper()
+	f.set(pid, ppid, start, ticks, child, "/", argv...)
+	f.sys(pid, ticks, child)
+}
+
+func wantHalf(t *testing.T, l CPULine, head string, total int64) {
+	t.Helper()
+	if l.Cmds[head] != total*cpuTick {
+		t.Errorf("頭 %q の和が %d（%d のはず）: %v", head, l.Cmds[head], total*cpuTick, l.Cmds)
+	}
+	if got := l.CmdsSplit[head]; got.User != total/2*cpuTick || got.System != total/2*cpuTick {
+		t.Errorf("頭 %q の割れが半分ずつでない: %+v", head, got)
+	}
+}
+
+// 直の子（60。カーネルが刈り取る）と、消えた親を通る孤児（61→62）が同じ祖先の下で消えた。カーネルの時間も、pid 1 で引くのは
+// 孤児の分までで、直の子の分は回さない。
+func TestRecordCPUSplitResidualOnlyOrphanPartToInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.setm(1, 0, 1, 0, 0, "/sbin/docker-init")
+	f.setm(50, 1, 3, 0, 0, "bash")
+	f.setm(60, 50, 4, 1000, 0, "go", "test")
+	f.setm(61, 50, 5, 0, 0, "bash")
+	f.setm(62, 61, 6, 100, 0, "node")
+	f.setm(70, 1, 7, 40, 0, "node")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []int{60, 61, 62, 70} {
+		f.gone(pid)
+	}
+	f.setm(50, 1, 3, 3, 0, "bash")
+	f.setm(1, 0, 1, 0, 105+50, "/sbin/docker-init")
+	f.cg(2*(3+5+10)*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	wantHalf(t, l, "docker-init", 30)
+	if _, ok := l.CmdsSplit["bash"]; ok {
+		t.Errorf("引き切れない祖先の割れを書いた: %v", l.CmdsSplit)
+	}
+}
+
+// 端末（60）が先に消え、子と孫が孤児になって pid 1 が刈り取った。祖先 50 で引き切れないカーネルの時間を pid 1 で引く。
+func TestRecordCPUSplitOrphanedByDeadAncestor(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.setm(1, 0, 1, 0, 0, "/sbin/docker-init")
+	f.setm(50, 1, 2, 100, 0, "herdr-core", "serve")
+	f.setm(60, 50, 3, 10, 0, "herdr-core", "hold")
+	f.setm(61, 60, 4, 5, 0, "bash")
+	f.setm(62, 61, 5, 1000, 0, "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.gone(60)
+	f.gone(61)
+	f.gone(62)
+	f.setm(50, 1, 2, 103, 12, "herdr-core", "serve")
+	f.setm(1, 0, 1, 0, 6+1020, "/sbin/docker-init")
+	f.cg(2*26*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	wantHalf(t, l, "docker-init", 52)
+	if _, ok := l.CmdsSplit["herdr-core serve"]; ok {
+		t.Errorf("引き切れない祖先の割れを書いた: %v", l.CmdsSplit)
+	}
+}
+
+// zombie の親（50）の下で、子（51）が孤児になって pid 1 が刈り取った。カーネルの時間も pid 1 で引く。
+func TestRecordCPUSplitZombieParentOrphanAtInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.setm(1, 0, 1, 0, 0, "/sbin/docker-init")
+	f.setm(40, 1, 2, 0, 0, "herdr-core", "serve")
+	f.setm(55, 40, 3, 0, 0, "herdr-core", "hold")
+	f.setm(51, 55, 4, 300, 0, "claude")
+	f.setm(52, 51, 5, 200, 0, "node")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.setm(55, 40, 3, 4, 0, "herdr-core", "hold") // 終わる前に自分で使った分は 55 に残す
+	f.zombie(55)
+	f.gone(51)
+	f.gone(52)
+	f.setm(1, 0, 1, 0, 310+204, "/sbin/docker-init")
+	f.cg(2*(14+4)*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	wantHalf(t, l, "docker-init", 28)
+	wantHalf(t, l, "herdr-core hold", 8)
+}
+
+// 全体の分とカーネルの時間の分は別に引くので、カーネルの時間が負にも全体より大きくもなりうる。0 から全体の分までに収め、
+// ユーザーの時間を負にしない。
+func TestRecordCPUSplitClamped(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(50, 1, 2, 0, 0, "/", "bash", "low.sh")
+	f.set(60, 50, 3, 0, 0, "/", "go", "a") // カーネルの時間だけ 50 使って、カーネルが刈り取る
+	f.sys(60, 50, 0)
+	f.set(70, 1, 4, 0, 0, "/", "bash", "high.sh")
+	f.set(80, 70, 5, 80, 0, "/", "go", "b") // ユーザーの時間だけ 80 使って、カーネルが刈り取る
+	f.set(90, 1, 6, 0, 0, "/", "go", "c")   // pid 1 の直の子。カーネルの時間だけ 30 使って、カーネルが刈り取る
+	f.sys(90, 30, 0)
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.gone(60)
+	f.gone(80)
+	f.gone(90)
+	f.set(1, 0, 1, 40, 0, "/", "init")             // 全体 40−30=10、カーネル 0−30=−30（pid 1 は引き残りを 0 にされない）
+	f.set(50, 1, 2, 100, 0, "/", "bash", "low.sh") // 全体 100−50=50、カーネル 0−50=−50
+	f.set(70, 1, 4, 0, 0, "/", "bash", "high.sh")  // 全体 100−80=20、カーネル 100−0=100
+	f.sys(70, 100, 0)
+	f.cg(200*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if got := l.CmdsSplit["bash low.sh"]; got.User != 50*cpuTick || got.System != 0 {
+		t.Errorf("負のカーネルの時間を 0 にしない: %+v", got)
+	}
+	if got := l.CmdsSplit["bash high.sh"]; got.User != 0 || got.System != 20*cpuTick {
+		t.Errorf("カーネルの時間を全体の分までにしない: %+v", got)
+	}
+	if got := l.CmdsSplit["init"]; got.User != 10*cpuTick || got.System != 0 {
+		t.Errorf("pid 1 の負のカーネルの時間を 0 にしない: %+v", got)
+	}
+}
+
+// コンテナが起き直した行（pid 1 が替わった baseline）は、前の記録の processes が読めても processes を書かない。次の行から書く。
+func TestRecordCPUForksNotOnRestart(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.forks(1000)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.set(1, 0, 2, 0, 0, "/", "init")
+	f.cg(1_000_000, 0, 0)
+	f.forks(1200)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(2_000_000, 0, 0)
+	f.forks(1300)
+	if _, err := RecordCPU(dir, t0.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	ls := cpuLines(t, dir)
+	if !ls[1].Baseline || ls[1].Processes != nil {
+		t.Errorf("起き直した行に processes を書いた: %+v", ls[1])
+	}
+	if ls[2].Processes == nil || *ls[2].Processes != 100 {
+		t.Errorf("起き直した次の行の processes が違う: %v", ls[2].Processes)
+	}
+}
+
+// 前の記録の processes が負（壊れた記録）なら、差を書かない。差を出すと大きな数か、溢れた数になる。
+func TestRecordCPUForksNegativeLast(t *testing.T) {
+	for _, bad := range []string{"-5", "-1", "-9223372036854775808"} {
+		t.Run(bad, func(t *testing.T) {
+			f := newFakeProc(t)
+			dir := t.TempDir()
+			f.cg(1_000_000, 0, 0)
+			f.forks(5000)
+			f.set(1, 0, 1, 0, 0, "/", "init")
+			last := `{"at":"2026-12-08T07:00:00Z","init":"1:1","usage_usec":0,"cgroup":{"usage_usec":0},"procs":{"1:1":{"ppid":0,"ticks":0}},"split":true,"processes":` + bad + `}`
+			if err := os.WriteFile(filepath.Join(dir, ".last.json"), []byte(last), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if l := cpuLines(t, dir)[0]; l.Baseline || l.Processes != nil {
+				t.Errorf("負の前の processes から差を書いた: %+v %v", l, l.Processes)
+			}
+		})
+	}
+}
