@@ -342,6 +342,15 @@ func trayFaceProblems(src string) []string {
 	if c := strings.Count(code, "wranglerJs"); c != 2 {
 		bad("wranglerJs を %d か所で使う（wrangler の口の 1 か所のはず。口を通らない呼び出しは読めない）", c-1)
 	}
+	// wrangler の口は、受けた引数をそのまま wrangler に渡す（口の中で鍵を足すと、呼び出しの字面に鍵が無くても届く）。
+	// 口の本体を、決めた形と空白を詰めて比べる
+	if c := strings.Count(code, "wrangler ="); c != 1 {
+		bad("wrangler の口を %d か所で決める（1 か所のはず）", c)
+	} else if got, err := jsBlockAfter(code, "const wrangler = "); err != nil {
+		bad("wrangler の口が読めない: %v", err)
+	} else if normJS(got) != wranglerHelper {
+		bad("wrangler の口が決めた形と違う（受けた引数を書き換えて打てる）: %s", normJS(got))
+	}
 	// 署名の鍵は secret で、一覧の面と報告の面だけに渡す（アップロードの口は署名の鍵に届かない）
 	secret := map[string][]bool{}
 	for i := 0; ; {
@@ -406,6 +415,52 @@ func trayFaceProblems(src string) []string {
 	}
 	sort.Strings(out)
 	return slices.Compact(out)
+}
+
+// wranglerHelper は deploy.mjs の wrangler の口の決めた形（空白を詰めたもの）。受けた args を書き換えずに wranglerJs のあとへ広げて打つ
+const wranglerHelper = "(args, { capture = false, probe = false } = {}) => { " +
+	"console.error(`deploy: wrangler ${args.join(\" \")}`); " +
+	"const r = spawnSync(process.execPath, [wranglerJs, ...args], { cwd: tmp, env, encoding: \"utf8\", " +
+	"stdio: [\"ignore\", capture || probe ? \"pipe\" : \"inherit\", probe ? \"pipe\" : \"inherit\"], }); " +
+	"if (probe) return r.status === 0 ? r.stdout : null; " +
+	"if (r.status !== 0) { rmSync(tmp, { recursive: true, force: true }); " +
+	"console.error(`deploy: wrangler ${args[0]} ${args[1] ?? \"\"} が落ちた（終了コード ${r.status}）。上の出力を見る。何度打ち直してもよい`); " +
+	"process.exit(1); } return r.stdout ?? \"\"; }"
+
+// jsBlockAfter は、after の直後から始まる式を、最初の { から対の } までで返す（注釈は先に除いてある前提）。
+// 対が閉じなければ誤りにする（読めないものを空と取り違えない）。
+func jsBlockAfter(src, after string) (string, error) {
+	i := strings.Index(src, after)
+	if i < 0 {
+		return "", fmt.Errorf("%q が無い", after)
+	}
+	i += len(after)
+	open := strings.Index(src[i:], "{")
+	if open < 0 {
+		return "", fmt.Errorf("%q のあとに { が無い", after)
+	}
+	// 引数の { capture … } = {} を越えて、=> のあとの本体の { を探す
+	arrow := strings.Index(src[i:], "=>")
+	if arrow < 0 {
+		return "", fmt.Errorf("%q のあとに => が無い", after)
+	}
+	body := strings.Index(src[i+arrow:], "{")
+	if body < 0 {
+		return "", fmt.Errorf("%q の本体が無い", after)
+	}
+	depth := 0
+	for j := i + arrow + body; j < len(src); j++ {
+		switch src[j] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return src[i : j+1], nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%q の本体の { が閉じない", after)
 }
 
 var entryKeyRe = regexp.MustCompile(`^([A-Za-z_$][\w$]*)\s*(:|$)`)

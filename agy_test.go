@@ -13,14 +13,17 @@ import (
 // ADR-0070 決めたこと 23: agy の資格情報は agy がセルで自分の置き場のファイルに置き、Andon はそのファイルを読まず、書かず、写さない。
 // セルに keyring を用意しない（決めたこと 25 の「D-Bus と keyring の道具は image に入れない」も同じ）。
 // Andon が配って動かすもの（テストでない Go・package/・image/・init/）について、次を見る。
-//   - agy の資格情報のファイルの名前（と、その名前を 2 つに割った片方）を書かない。
+//   - agy の資格情報のファイルの名前を書かない。字面の文字列の片をつないで組む形（+ でつなぐ・引用符を並べる。行を割っても）も、つないでから見る。
 //   - keyring と D-Bus の道具・D-Bus のセッションを入れない・起動しない・渡さない。行の継続（\ の改行）は 1 行につないで見る。
 //
-// 置き場ごと写す形（~/.gemini を丸ごと cp するなど）と、名前を 3 つ以上に割って組む形は字面に出ないので、ここでは見ない。
+// 置き場ごと写す形（~/.gemini を丸ごと cp するなど）と、変数や書式で名前を組む形は字面に出ないので、ここでは見ない。
 var agyCredentialNames = regexp.MustCompile(`antigravity-oauth|oauth-token|plugin-secrets|credential-user-scope`)
 
 // keyring と D-Bus の道具とセッションの字面。apt の署名の鍵（/etc/apt/keyrings・*-archive-keyring・*-keyring.gpg・--keyring）は
 // keyring の道具でないので、先に除いてから見る。libdbus-1 のような D-Bus を話すだけのライブラリも当てない（\bdbus\b は lib の続きに当たらない）
+// literalJoin は、字面の文字列の片の継ぎ目（閉じる引用符・空白と改行・+・開く引用符）。消すと片がつながる
+var literalJoin = regexp.MustCompile("[\"'`]\\s*(?:\\+\\s*)?[\"'`]")
+
 var keyringTools = regexp.MustCompile(`(?i)keyring|libsecret|secret-tool|kwallet|\bdbus\b|DBUS_[A-Z_]*ADDRESS|/run/(?:user/[^/\s"']+/bus|dbus)\b`)
 var aptKeyrings = regexp.MustCompile(`(?i)/etc/apt/keyrings|/usr/share/keyrings|[\w.+-]*archive-keyring[\w.+-]*|[\w.+-]+-keyring\.gpg|--keyring\b`)
 
@@ -82,6 +85,12 @@ func agyCredentialProblems(code map[string]string) []string {
 		for i, l := range strings.Split(s, "\n") {
 			if m := agyCredentialNames.FindString(l); m != "" {
 				out = append(out, fmt.Sprintf("%s:%d が agy の資格情報のファイル %s を名指す（Andon は読まず、書かず、写さない）", p, i+1, m))
+			}
+		}
+		// 字面の文字列の片をつないで組んだ名前（行の数えは、つないだあとのもの）
+		for i, l := range strings.Split(literalJoin.ReplaceAllString(s, ""), "\n") {
+			if m := agyCredentialNames.FindString(l); m != "" {
+				out = append(out, fmt.Sprintf("%s の %d 行目（文字列の片をつないだ数え方）が agy の資格情報のファイル %s を片をつないで組む（Andon は読まず、書かず、写さない）", p, i+1, m))
 			}
 		}
 		// 行の継続をつないでから、注釈の行を除いて見る
