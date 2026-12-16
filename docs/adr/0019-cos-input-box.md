@@ -13,7 +13,7 @@
 | 2 | 待ち役の持ち方（セッションに 1 つ・オーナーの送信で止める・通知を自分で渡す） | `docs/dispatcher.md` | — | 覆された → この ADR の 8（合図だけの待ち役に改めた） |
 | 3 | 待ち役がいない間に起きた通知は、届かないことを受け入れる | `docs/dispatcher.md` | 検査 | 生きている（`timeout` の分は決めたこと 9 が改めた） |
 | 4 | Chief of Staff への「続けて」の `hc send` をやめる | `docs/dispatcher.md` | 検査 | 生きている |
-| 5 | 入力欄を読む仕組みを消し、dispatcher.md §4 を待ち役の節に書き直す | `docs/dispatcher.md` | まだ無い | 生きている |
+| 5 | 入力欄を読む仕組みを消し、dispatcher.md §4 を待ち役の節に書き直す | `docs/dispatcher.md` | — | 役目を終えた（一度きりの手で、済んだ。入力欄を読む仕組みは消え、dispatcher.md §4 は待ち役の節になった） |
 | 6 | 経路①の渡し方を `additionalContext` に替える | `internal/dispatcher/drain.go` | 検査 | 生きている |
 | 7 | 同じ通知が 2 回届く件は直しとして扱う | `internal/dispatcher/drain.go` | 検査 | 生きている（`hc send` で重なる分は 1 で消えた） |
 | 8 | 待ち役は合図だけを打ち、通知を渡すのは `drain` の 1 人のままにする | `docs/dispatcher.md`・`internal/dispatcher/wait.go` | 検査 | 生きている |

@@ -14,7 +14,7 @@
 | 2 | 直す先の範囲は選んで広げる。Andon のパッケージの直しは、andon の repo を持たないセルではオーナーの課題にする | `internal/retro/apply.go` | 検査 | 生きている |
 | 3 | 担当を起動するたびに、commit・プロファイルの起動行・ハーネスと skill のバージョンを課題のフォルダに足す | `schema/launch.schema.json`・`internal/launch/launch.go` | 検査 | 生きている |
 | 4 | オーナーが端末で打った文を、振り返りの入力として command が抜き出す | `internal/retro/typed.go` | 検査 | 生きている（決めたこと 14 が抜く規則を改めた） |
-| 5 | 振り返りは週 1 で、直近 14 日を読み、1 回に切る直す課題は 3 件まで | この ADR | — | 覆された → この ADR の 13（毎日・7 日・2 件に改めた） |
+| 5 | 振り返りは週 1 で、直近 14 日を読み、1 回に切る直す課題は 3 件まで | この ADR | — | 覆された → この ADR の 13（頻度・読む期間・上限の部分。手で打てること・ルーチンの paused で止めること・次回へ持ち越す置き場を作らないことは生きている） |
 | 6 | 直しが効いたかは、次の振り返りが再発を数えて確かめる | `package/skills/retro/SKILL.md` | 検査 | 生きている |
 | 7 | 起動の記録と結果の記録を、課題のフォルダに足して schema を持たせる | `schema/outcome.schema.json`・`schema/launch.schema.json` | 検査 | 生きている |
 | 8 | 振り返りの流れは集める・判定を書く・当てるの 3 段で、根拠の数などは command が断る | `internal/retro/patterns.go`・`process/workstreams/retrospective.yaml` | 検査 | 生きている（fix の上限は ADR-0039 決めたこと 1 が、直す先が振り返り自身でないことは ADR-0039 決めたこと 12 が覆した） |

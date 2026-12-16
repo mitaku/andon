@@ -12,7 +12,7 @@
 | 1 | 範囲は、やめの見分け・gate の PR 無しの扱い・検証の雛形を同じ印にそろえ、見分けの表を 1 つ置くまでにする | `docs/contract.md` | 文 | 生きている |
 | 2 | 印は予約キー `deliverable` の値 `report` で持ち、別のキーは作らない | `schema/issue-keys.schema.json` | 検査 | 生きている |
 | 3 | `report` の意味は「成果は報告で、PR は無くてもよい。出した PR は PR の課題と同じ道を通る」にする | `docs/contract.md` | 検査 | 生きている |
-| 4 | 書くのは Chief of Staff で、課題を切るときに書く。片付ける前ならあとからも書ける | `package/skills/chief-of-staff/playbooks/brief.md` | 検査 | 生きている |
+| 4 | 書くのは Chief of Staff で、課題を切るときに書く。片付ける前ならあとからも書ける | `package/skills/chief-of-staff/playbooks/brief.md`・`package/skills/chief-of-staff/playbooks/verify.md`・`internal/issue/start.go` | 検査 | 生きている（細部の kanban set を打つ口は改まった。検証の課題は andon issue create に deliverable=report を渡し、点検の課題は andon issue start が起動の前に書く） |
 | 5 | 書く課題は、検証・点検・マージ後のレビュー・報告だけを求める repo のある課題にする | `package/skills/chief-of-staff/playbooks/brief.md` | 検査 | 生きている |
 | 6 | 報告の課題は、待つ相手がやめになったかの見分けから外す | `internal/dispatcher/abandoned.go` | 検査 | 生きている |
 | 7 | 報告の課題が PR 無しで返ったら、commit を見ずに gate を回さない。PR の課題の見分けは今のままにする | `internal/issue/merge.go` | 検査 | 生きている |
