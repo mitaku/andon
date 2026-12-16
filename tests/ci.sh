@@ -351,11 +351,21 @@ printf '1000 100000\n' >"$tmp/cpu1"; [ "$(cpus "$tmp/cpu1")" = 1 ] || die "cpu.m
 printf 'max 100000\n' >"$tmp/cpumax"; [ "$(cpus "$tmp/cpumax")" = "$np" ] || die "cpu.max max で nproc（$np）にならない: $(cpus "$tmp/cpumax")"
 [ "$(cpus "$tmp/no-such")" = "$np" ] || die "cpu.max が無いとき nproc（$np）にならない: $(cpus "$tmp/no-such")"
 mkdir "$tmp/cpudir"; [ "$(cpus "$tmp/cpudir")" = "$np" ] || die "cpu.max が読めないとき nproc（$np）にならない: $(cpus "$tmp/cpudir")"
+# --headroom（run-tests.sh の既定）: cpu.max の数から 4 分の 1（切り捨て）を引く。上限が無ければ nproc のまま（CI の並べる数を変えない）
+hr() { ANDON_CPU_MAX="$1" bash tests/lib/cpus.sh --headroom; }
+printf '400000 100000\n' >"$tmp/cpu4"
+[ "$(hr "$tmp/cpu8")" = 6 ] || die "cpu.max 8 の --headroom が 6 にならない: $(hr "$tmp/cpu8")"
+[ "$(hr "$tmp/cpu4")" = 3 ] || die "cpu.max 4 の --headroom が 3 にならない: $(hr "$tmp/cpu4")"
+[ "$(hr "$tmp/cpu1")" = 1 ] || die "cpu.max 1 の --headroom が 1 にならない: $(hr "$tmp/cpu1")"
+[ "$(hr "$tmp/cpumax")" = "$np" ] || die "cpu.max max の --headroom が nproc（$np）にならない: $(hr "$tmp/cpumax")"
+[ "$(hr "$tmp/no-such")" = "$np" ] || die "cpu.max が無いときの --headroom が nproc（$np）にならない: $(hr "$tmp/no-such")"
 # run-tests は ANDON_TEST_JOBS が無ければ cpus.sh の数、あればそちら。schema.sh も同じ決め方を使う
 printf 'exit 0\n' >"$tmp/e.sh"
 printf '300000 100000\n' >"$tmp/cpu3"
 env -u ANDON_TEST_JOBS ANDON_CPU_MAX="$tmp/cpu3" GITHUB_ACTIONS=false GITHUB_STEP_SUMMARY="$tmp/sum3" bash tests/lib/run-tests.sh "$tmp/e.sh" >/dev/null
 grep -q '（並べる数 3）' "$tmp/sum3" || die "ANDON_TEST_JOBS が無いのに cpu.max の数で並べない: $(cat "$tmp/sum3")"
+env -u ANDON_TEST_JOBS ANDON_CPU_MAX="$tmp/cpu8" GITHUB_ACTIONS=false GITHUB_STEP_SUMMARY="$tmp/sum8" bash tests/lib/run-tests.sh "$tmp/e.sh" >/dev/null
+grep -q '（並べる数 6）' "$tmp/sum8" || die "ANDON_TEST_JOBS が無いのに cpu.max 8 から 4 分の 1 を引いた 6 で並べない: $(cat "$tmp/sum8")"
 ANDON_TEST_JOBS=5 ANDON_CPU_MAX="$tmp/cpu3" GITHUB_ACTIONS=false GITHUB_STEP_SUMMARY="$tmp/sum5" bash tests/lib/run-tests.sh "$tmp/e.sh" >/dev/null
 grep -q '（並べる数 5）' "$tmp/sum5" || die "ANDON_TEST_JOBS が cpu.max に勝たない: $(cat "$tmp/sum5")"
 grep -q 'bash tests/lib/cpus.sh' tests/schema.sh || die "tests/schema.sh が tests/lib/cpus.sh で並べる数を決めない"
@@ -363,7 +373,7 @@ grep -q 'nproc' tests/lib/cpus.sh || die "下の否定の grep が何も見て�
 code=$(grep -hvE '^[[:space:]]*#' tests/schema.sh tests/lib/run-tests.sh)
 grep -q 'cpus.sh' <<<"$code" || die "下の否定の grep が何も見ていない（注釈を外した schema.sh・run-tests.sh に cpus.sh が無い）"
 grep -q 'nproc' <<<"$code" && die "tests/schema.sh か run-tests.sh が nproc を直に打つ（決め方は tests/lib/cpus.sh の1か所）"
-ok "cpus: 並べる数の既定は cpu.max から（8・2・1、max・無い・読めないは nproc）。ANDON_TEST_JOBS が勝ち、schema.sh も同じ決め方"
+ok "cpus: 並べる数の既定は cpu.max から（8・2・1、max・無い・読めないは nproc）。run-tests.sh は 4 分の 1 を引く（8 → 6）。ANDON_TEST_JOBS が勝ち、schema.sh も同じ決め方"
 
 # 3. run: 同時に走るのは1本だけ。2本目は鍵（flock）が外れるまで理由を1行出して待ち、1本目が終わってから走る。
 #    鍵を持つのは検査を待つ runner（tests/run が exec した run-tests.sh）で、親だけが落ちて鍵が外れることは無い。
