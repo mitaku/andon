@@ -622,25 +622,37 @@ func TestRemoveTerminalsUsesLaunchScopeOfLiveTerminal(t *testing.T) {
 	}
 }
 
-// 反論の段: finish は、課題の端末の印を読めない（hc get が落ちる・返事が壊れている）とき、その端末の控えを消さないよう、
-// どの端末も止めず消さずに誤りを返す。hc get が「無い」と答えた端末は、読むものが無いので先へ進む。
+// 反論の段: finish は、課題の端末の印を読めない（hc get が落ちる・返事が壊れている）とき、黙って空と読まず、読めなかったと
+// 出力に書く。片付けは続け、ほかの端末は今までどおり止めて消す。
+// hc get が「無い」と答えた端末は、読むものが無いので先へ進む。
 func TestRemoveTerminalsStopsWhenScopeUnreadable(t *testing.T) {
-	for _, c := range []struct{ name, get string }{{"落ちる", ""}, {"壊れている", "{"}} {
+	for _, c := range []struct{ name, get string }{{"落ちる", ""}, {"壊れている", "{"}, {"空の答え", "-"}, {"state が無い", `{"labels":{}}`}} {
 		t.Run(c.name, func(t *testing.T) {
 			d := t.TempDir()
 			s := testScope(t)
 			server := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s, "HC_TERMINAL_ID=t50"}, "sleep", "330")
-			writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t50","state":"finished"}]}`)
-			if c.get != "" {
+			s43 := s + "-t43"
+			prog43 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s43, "HC_TERMINAL_ID=t43"}, "sleep", "335")
+			writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t50","state":"finished"},{"address":"t43","state":"live"}]}`)
+			writeFile(t, filepath.Join(d, "get-t43.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog43.Process.Pid))
+			switch c.get {
+			case "":
+			case "-":
+				writeFile(t, filepath.Join(d, "get-t50.json"), "")
+			default:
 				writeFile(t, filepath.Join(d, "get-t50.json"), c.get)
 			}
 			log := fakeHc(t, d)
-			if _, err := removeTerminals("andon", "A-0001", nil); err == nil || !strings.Contains(err.Error(), "t50") {
-				t.Fatalf("読めないのに誤りを返さない: %v", err)
+			note, err := removeTerminals("andon", "A-0001", nil)
+			if err != nil {
+				t.Fatal(err)
 			}
 			b, _ := os.ReadFile(log)
-			if strings.Contains(string(b), "rm t50") || strings.Contains(string(b), "kill ") || !alive(server) {
-				t.Fatalf("読めないのに止めたか消した: %s", b)
+			if !strings.Contains(string(b), "rm t43\n") || !alive(server) || alive(prog43) {
+				t.Fatalf("読めない端末の印で止めたか、ほかの端末を片付けない: %s", b)
+			}
+			if !strings.Contains(note, "端末の印を読めなかった（hc get t50") {
+				t.Fatalf("読めなかったと書かない: %s", note)
 			}
 		})
 	}
@@ -675,7 +687,7 @@ func TestReapScopesSameScopeTwoTerminals(t *testing.T) {
 	}
 }
 
-// 反論の段: kanban の agent の端末が hc に無い（前のバージョンの resume か人が消した）ときも、その端末が残したプロセスは
+// 反論の段: kanban の agent の端末が hc に無い（前のバージョンの resume かオーナーが消した）ときも、その端末が残したプロセスは
 // finish で止めないと知らせる。
 func TestResumeWarnsWhenPreviousTerminalGone(t *testing.T) {
 	f := resumeFixture(t)
@@ -685,5 +697,50 @@ func TestResumeWarnsWhenPreviousTerminalGone(t *testing.T) {
 	}
 	if !strings.Contains(errb, "前の端末 t50 は") {
 		t.Fatalf("前の端末が無いことを知らせない: %q", errb)
+	}
+}
+
+// 直した疑いの変種: 控えに今の印が既にあれば控え直さず、控えに印が2つあっても全部を止め、今の印を足して控え直す。
+func TestRemoveTerminalsLabelVariants(t *testing.T) {
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	a, b, c := testScope(t)+"-a", testScope(t)+"-b", testScope(t)+"-c"
+	d := t.TempDir()
+	prog9 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + a, "HC_TERMINAL_ID=t9"}, "sleep", "336")
+	prog8 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + c, "HC_TERMINAL_ID=t8"}, "sleep", "337")
+	sa := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + a, "HC_TERMINAL_ID=t8"}, "sleep", "338")
+	sb := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + b, "HC_TERMINAL_ID=t8"}, "sleep", "339")
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t9","state":"live"},{"address":"t8","state":"live"}]}`)
+	writeFile(t, filepath.Join(d, "get-t9.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{"scope":%q}}`, prog9.Process.Pid, a))
+	writeFile(t, filepath.Join(d, "get-t8.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{"scope":%q}}`, prog8.Process.Pid, a+" "+b))
+	log := fakeHc(t, d)
+	if _, err := removeTerminals("andon", "A-0001", nil); err != nil {
+		t.Fatal(err)
+	}
+	if alive(prog9) || alive(prog8) || alive(sa) || alive(sb) {
+		t.Fatalf("止めないものがある: %v %v %v %v", alive(prog9), alive(prog8), alive(sa), alive(sb))
+	}
+	lb, _ := os.ReadFile(log)
+	if strings.Contains(string(lb), "label t9 ") || !strings.Contains(string(lb), "label t8 scope="+a+" "+b+" "+c+"\n") {
+		t.Fatalf("控え直し方が違う: %s", lb)
+	}
+}
+
+// 直した疑いの変種: 3つの端末が同じ印を控えても、どの端末の番号のプロセスも止める。
+func TestReapScopesSameScopeThreeTerminals(t *testing.T) {
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	s := testScope(t)
+	var ps []*exec.Cmd
+	for i, a := range []string{"t41", "t42", "t43"} {
+		ps = append(ps, startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s, "HC_TERMINAL_ID=" + a}, "sleep", fmt.Sprint(340+i)))
+	}
+	reapScopes([]termScope{{"t41", s}, {"t42", s}, {"t43", s}}, nil)
+	for i, p := range ps {
+		if alive(p) {
+			t.Fatalf("t4%d のプロセスを止めない", i+1)
+		}
 	}
 }

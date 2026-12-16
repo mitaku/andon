@@ -1697,6 +1697,7 @@ ok 'resume: kanban の issue lock を命令の間持つ（finish・start と同�
 # resume が止めて残した前の端末（素のシェルだった $a1。終わった端末）は、finish が終わった端末として引いて消す
 # （その端末が控えた印で、前の世代の端末が残したプロセスを止める。印の読みと止め方は go test の internal/issue が見る）
 grep -q "^$a1 " "$tmp/hc/finished" || die "resume が前の端末 $a1 を終わった端末として残していない: $(cat "$tmp/hc/finished")"
+rm -f "$rwt/wip.txt"   # 上の場面が置いた commit していない変更（finish はあると止まる）
 : > "$tmp/hc/log"
 "$andon" issue finish "$r1" > "$tmp/out" 2>&1 || die "resume した課題を finish できない: $(cat "$tmp/out")"
 grep -q "^ls --all --json --label project=demo --label issue=$r1\$" "$tmp/hc/log" && grep -q "^get $a1 --json\$" "$tmp/hc/log" && grep -q "^rm $a1\$" "$tmp/hc/log" \
