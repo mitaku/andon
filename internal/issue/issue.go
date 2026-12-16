@@ -672,7 +672,7 @@ func (c *ctx) tellArtifacts(r *contract.Report, head string, stdout, stderr io.W
 	} else {
 		var where []string
 		look := func(name, text string) {
-			if _, n := s.Text(text); n > 0 {
+			if s.Leaks(text) {
 				where = append(where, name)
 			}
 		}
@@ -686,7 +686,7 @@ func (c *ctx) tellArtifacts(r *contract.Report, head string, stdout, stderr io.W
 			look(fmt.Sprintf("waived[%d].reason", i), w.Reason)
 		}
 		if len(where) > 0 {
-			fmt.Fprintf(stdout, "report.json の %s にセルの中の語（秘密の形・セルのパス・課題番号・セルの名前）がある。PR の Artifacts ではその所を省いて出す（外の人が読む文に直せば省かれない）\n", strings.Join(where, "・"))
+			fmt.Fprintf(stdout, "report.json の %s にセルの中の語（秘密の形・セルのパス・課題番号・セルの名前）がある。PR の Artifacts ではその所を省くか、省けない形（全角など）ならその Artifact を出さない（外の人が読む文に直す）\n", strings.Join(where, "・"))
 		}
 	}
 	if r.PR != "" || head == "" || c.onDefaultBranch(head) {

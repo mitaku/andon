@@ -9,7 +9,7 @@ import (
 
 // ScreenPair は「画面の前後」の 1 組。画像は PNG に書き直した中身。Before が nil なら前の無い新しい画面。
 type ScreenPair struct {
-	Title         string
+	Title, Note   string // Note は画面の所に書く注記（撮った commit が判定した head と違う）。空なら書かない
 	Before, After []byte
 }
 
@@ -50,6 +50,9 @@ func ScreensHTML(pairs []ScreenPair, note string) string {
 	for i, p := range pairs {
 		n := fmt.Sprintf("s%d", i+1)
 		fmt.Fprintf(&b, "<section>\n<h2>%s</h2>\n", html.EscapeString(p.Title))
+		if p.Note != "" {
+			fmt.Fprintf(&b, "<p class=\"note\">%s</p>\n", html.EscapeString(p.Note))
+		}
 		if p.Before == nil {
 			b.WriteString("<p class=\"note\">新しい画面なので、前の画像は無い。</p>\n<div class=\"view one\">\n")
 			fmt.Fprintf(&b, "<figure class=\"after\"><figcaption>後</figcaption><img alt=\"後\" src=\"%s\"></figure>\n</div>\n</section>\n", dataURL(p.After))

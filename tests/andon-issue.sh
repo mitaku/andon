@@ -2501,7 +2501,7 @@ seq 600 > "$aw/src/big.txt"; acommit 'src に 600 行'
 "$andon" issue report "$aa" --data '{"acceptance": [{"id": "1", "result": "pass", "evidence": "/workspace/x/out.log を見た"}]}' <<<'## Report' > "$tmp/out" 2>"$tmp/err" || die "report が落ちた: $(cat "$tmp/err")"
 grep -q "は 600 行で 500 行以上なので、変更の案内を書く見込み。.*andon issue attach $aa --guide" "$tmp/out" || die "500 行以上で案内が無いのに見込みを出さない: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'report.json の acceptance\[0\].evidence にセルの中の語' "$tmp/out" || die "evidence のセルのパスを知らせない: $(cat "$tmp/out")"
-# 案内と画面を渡す（セルの中の語のある案内は行の番号を出して断る。架空の番号は repo に無いので断る）
+# 案内と画面を渡す（セルの中の語のある案内は行の番号を出して断り、何も書かない）
 printf '# 変更の案内\n\n読む順は src/big.txt から。\n' > "$tmp/guide.md"
 printf '# 変更の案内\n\n記録は /workspace/x にある。\n' > "$tmp/guide-bad.md"
 rc=0; "$andon" issue attach "$aa" --guide "$tmp/guide-bad.md" > "$tmp/out" 2>"$tmp/err" || rc=$?

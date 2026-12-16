@@ -1275,6 +1275,7 @@ fail|published|.heads[0].artifacts |= map(.ok = true | del(.error))|出せなか
 pass|attached|del(.guide)|案内をまだ渡していない
 pass|attached|.screens = [] | .allowed = []|画面も通した番号も無い
 fail|attached|.screens[0].title = "一行目\n二行目"|見出しが1行でない
+fail|attached|.screens[0].title = "一行目\r二行目"|見出しに \r がある
 fail|attached|.screens += [.screens[0]]|同じ見出しが2行
 fail|attached|.screens[0].after = "abc"|画像のハッシュが sha256 の形でない
 fail|attached|.guide.commit = "abc"|渡した時の commit が 40 桁でない
@@ -1445,7 +1446,7 @@ batch|."$defs".close.properties.result.enum += ["done"]|束の済んだ行の re
 batch|."$defs".carry.additionalProperties = true|束の持ち越した行の知らないキーを許す
 published|."$defs".artifact.properties.name.enum += ["画像"]|出す Artifact の名前を緩める
 attached|del(.properties.screens.uniqueKeys)|見出しごとに1行を外す
-attached|."$defs".screen.properties.title.pattern = "^.+$"|見出しの1行を緩める
+attached|."$defs".screen.properties.title.pattern = "^[^\\n]+$"|見出しの1行を緩める（\r を許す）
 attached|.properties.allowed.items.pattern = "^.+$"|通した番号の形を緩める
 attached|."$defs".hash.pattern = "^.+$"|ハッシュの形を緩める
 published|del(."$defs".head.then)|ok の head の形（error が無く Artifact が全部 ok）を外す

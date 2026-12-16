@@ -127,7 +127,8 @@ func TestScreensHTML(t *testing.T) {
 		}
 	}
 	low := strings.ToLower(html)
-	for _, bad := range []string{"<script", "javascript:", "http://", "https://", "//", "@import", "url(", "<link", "<iframe", "<object", "<embed", meta, "<b>"} {
+	for _, bad := range []string{"<script", "javascript:", "http://", "https://", "//", "@import", "url(", "<link", "<iframe", "<object", "<embed", meta, "<b>",
+		"srcset", "http-equiv", "<form", "<base", "src='", "href=", "<svg", "<frame", "on" + "load=", "on" + "error="} {
 		if bad == "//" {
 			// プロトコルを省いた外の URL（src="//example.com"）。data: の base64 の中の // は外の URL でない
 			if regexp.MustCompile(`(src|href)\s*=\s*"//`).MatchString(low) {
@@ -269,7 +270,7 @@ func TestAttachMain(t *testing.T) {
 }
 
 // ADR-0085 決めたこと 4・11: 案内は「変更の案内」の Markdown、画面は「画面の前後」の HTML の固定の名前で作る。案内と画面は、渡した時の commit が判定した head と同じなら結び付け、違えば結び付けずに先頭に書いた時の
-// commit を書く。置いたファイルが書き換わっていれば誤り（出さない）。
+// commit を書く。置いたファイルが書き換わっていれば出さない印を付ける。
 func TestBuildAttachedBinding(t *testing.T) {
 	lib := t.TempDir()
 	md := []byte("# 案内\n読む順は a.go。\n")
@@ -278,9 +279,9 @@ func TestBuildAttachedBinding(t *testing.T) {
 	ih, _ := writeBlob(lib, img, ".png")
 	a := &Attached{Issue: "S-1", Guide: &GuideRecord{Hash: gh, Commit: headSHA, At: "2026-12-16T00:00:00Z"},
 		Screens: []ScreenRecord{{Title: "画面", After: ih, Commit: headSHA, At: "2026-12-16T00:00:00Z"}}}
-	bodies, err := BuildAttached(lib, a, headSHA, scrubber())
-	if err != nil || len(bodies) != 2 {
-		t.Fatalf("作れない: %v %d", err, len(bodies))
+	bodies := BuildAttached(lib, a, headSHA, scrubber())
+	if len(bodies) != 2 {
+		t.Fatalf("作れない: %d", len(bodies))
 	}
 	for _, b := range bodies {
 		if b.Commit != headSHA || b.Error != "" || strings.Contains(b.Body, "とは違います") {
@@ -290,7 +291,7 @@ func TestBuildAttachedBinding(t *testing.T) {
 	if bodies[0].Type != "generic" || bodies[1].Type != "embedded_html" {
 		t.Errorf("種類が違う: %s %s", bodies[0].Type, bodies[1].Type)
 	}
-	bodies, _ = BuildAttached(lib, a, nextSHA, scrubber())
+	bodies = BuildAttached(lib, a, nextSHA, scrubber())
 	for _, b := range bodies {
 		if b.Commit != "" || !strings.Contains(b.Body, short(headSHA)) || !strings.Contains(b.Body, "とは違います") {
 			t.Errorf("%s: 違う commit なのに結び付けるか、書いた時の commit を書かない: %q", b.Name, b.Commit)
@@ -300,7 +301,7 @@ func TestBuildAttachedBinding(t *testing.T) {
 		t.Errorf("案内の先頭の行に書いた時の commit が無い:\n%s", bodies[0].Body)
 	}
 	os.WriteFile(blobPath(lib, gh, ".md"), []byte("書き換えた"), 0o644)
-	if _, err := BuildAttached(lib, a, headSHA, scrubber()); err == nil {
+	if b := BuildAttached(lib, a, headSHA, scrubber()); b[0].Error == "" {
 		t.Error("書き換わった案内を出す")
 	}
 }

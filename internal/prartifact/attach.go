@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -134,11 +135,25 @@ func writeBlob(lib string, b []byte, ext string) (string, error) {
 	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
 		return h, nil
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	// 一時の名前は作るたびに新しくする（決まった名前に置かれた symlink を辿って、指す先を書き換えない）
+	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+	if err != nil {
 		return "", err
 	}
-	return h, os.Rename(tmp, p)
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(f.Name(), 0o644)
+	}
+	if werr == nil {
+		werr = os.Rename(f.Name(), p)
+	}
+	if werr != nil {
+		os.Remove(f.Name())
+	}
+	return h, werr
 }
 
 // AttachMain は andon issue attach。
@@ -164,6 +179,30 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "andon issue attach: %s: "+format+"\n", append([]any{id}, a...)...)
 		return code
 	}
+	// 渡されたファイルは lock を取る前に読み切る（終わらないファイルや遅い読みで、ほかの attach を止めない）
+	var md []byte
+	var imgs [2][]byte
+	if guide != "" {
+		b, err := readRegular(guide, guideLimit)
+		if err != nil {
+			return say(exitFail, "案内が読めない: %v", err)
+		}
+		if guideEmpty(b) {
+			return say(exitFail, "案内が空（注釈と空白のほかに何も無い）")
+		}
+		md = b
+	} else {
+		for i, p := range []string{before, after} {
+			if p == "" {
+				continue
+			}
+			b, err := Repng(p)
+			if err != nil {
+				return say(exitFail, "%v", err)
+			}
+			imgs[i] = b
+		}
+	}
 	l, err := ledger.Open()
 	if err != nil {
 		return say(exitFail, "%v", err)
@@ -175,22 +214,10 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if !Gated(t) {
 		return say(exitNotDoing, "gate が回らない課題（レビュアー・Chief Engineer・repo の無い課題・調べる課題）は PR の Artifacts を出さない")
 	}
-	if s := t.Str("status"); s != "doing" {
-		return say(exitNotDoing, "課題が %s なので受け取らない（渡すのは doing の間。gate が判定した head に出す）", s)
-	}
 	wt := t.Worktree()
 	if wt == "" {
 		return say(exitNotDoing, "issue.yaml に worktree が無い")
 	}
-	head, err := gitOut(wt, "rev-parse", "HEAD")
-	if err != nil || !contract.IsSHA(head) {
-		return say(exitFail, "worktree の HEAD が読めない: %v", err)
-	}
-	tasks, err := l.List()
-	if err != nil {
-		return say(exitFail, "%v", err)
-	}
-	s := NewScrubber(wt, prefixes(l, tasks), hostname(), t.Str("repo"))
 	lib := l.Library(id)
 	if err := os.MkdirAll(filepath.Join(lib, "artifacts"), 0o755); err != nil {
 		return say(exitFail, "%v", err)
@@ -200,6 +227,27 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return say(exitFail, "%v", err)
 	}
 	defer unlock()
+	// 状態と HEAD は lock の中で読む（lock を待つ間に担当が commit しても、古い HEAD を控えない）
+	if t, err = l.Show(id); err != nil {
+		return say(exitFail, "%v", err)
+	}
+	if s := t.Str("status"); s != "doing" {
+		return say(exitNotDoing, "課題が %s なので受け取らない（渡すのは doing の間。gate が判定した head に出す）", s)
+	}
+	head, err := gitOut(wt, "rev-parse", "HEAD")
+	if err != nil || !contract.IsSHA(head) {
+		return say(exitFail, "worktree の HEAD が読めない: %v", err)
+	}
+	// 控える commit について言えるものだけを受け取る（決めたこと 11）。commit していない変更で撮った画面や書いた案内は、
+	// その commit の中身と違うことがある
+	if dirty, err := gitOut(wt, "status", "--porcelain", "--untracked-files=no"); err != nil || dirty != "" {
+		return say(exitFail, "worktree に commit していない変更がある（git status）。commit してから撮り直して渡す")
+	}
+	tasks, err := l.List()
+	if err != nil {
+		return say(exitFail, "%v", err)
+	}
+	s := NewScrubber(wt, prefixes(l, tasks), hostname(), t.Str("repo"))
 	a, err := ReadAttached(lib)
 	if err != nil {
 		return say(exitFail, "%v（直すか消してから打ち直す）", err)
@@ -207,55 +255,34 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if a == nil {
 		a = &Attached{Issue: id, Screens: []ScreenRecord{}, Allowed: []string{}}
 	}
+	known := inRepo(wt)
 	now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	if guide != "" {
-		b, err := os.ReadFile(guide)
-		if err != nil {
-			return say(exitFail, "案内が読めない: %v", err)
-		}
-		if len(bytes.TrimSpace(b)) == 0 {
-			return say(exitFail, "案内が空")
-		}
-		if len(b) > guideLimit {
-			return say(exitFail, "案内が %d バイトある（上限 %d）。短くしてから渡す", len(b), guideLimit)
-		}
-		allowed, hits := CheckGuide(string(b), s, inRepo(wt, guide))
+		allowed, hits := CheckGuide(string(md), s, known)
 		if len(hits) > 0 {
 			return say(exitFail, "案内にセルの中の語がある。外の人が読む文に直してから渡す:\n  %s", strings.Join(hits, "\n  "))
 		}
-		h, err := writeBlob(lib, b, ".md")
+		h, err := writeBlob(lib, md, ".md")
 		if err != nil {
 			return say(exitFail, "%v", err)
 		}
 		a.Guide = &GuideRecord{Hash: h, Commit: head, At: now}
 		a.Allowed = merge(a.Allowed, allowed)
 	} else {
-		allowed, hits := CheckGuide(title, s, inRepo(wt, ""))
+		allowed, hits := CheckGuide(title, s, known)
 		if strings.ContainsAny(title, "\r\n") {
 			hits = append(hits, "見出しは 1 行で書く")
 		}
 		if len(hits) > 0 {
 			return say(exitFail, "見出しにセルの中の語がある。外の人が読む文に直してから渡す:\n  %s", strings.Join(hits, "\n  "))
 		}
-		rec := ScreenRecord{Title: title, Commit: head, At: now}
-		var imgs [2][]byte
-		for i, p := range []string{before, after} {
-			if p == "" {
-				continue
-			}
-			b, err := Repng(p)
-			if err != nil {
-				return say(exitFail, "%v", err)
-			}
-			imgs[i] = b
+		rec := ScreenRecord{Title: title, Commit: head, At: now, After: hashOf(imgs[1])}
+		if imgs[0] != nil {
+			rec.Before = hashOf(imgs[0])
 		}
 		next := *a
 		next.Screens = slices.Clone(a.Screens)
 		next.Allowed = merge(a.Allowed, allowed)
-		rec.After = hashOf(imgs[1])
-		if imgs[0] != nil {
-			rec.Before = hashOf(imgs[0])
-		}
 		replaced := false
 		for i := range next.Screens {
 			if next.Screens[i].Title == title {
@@ -265,14 +292,14 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		if !replaced {
 			next.Screens = append(next.Screens, rec)
 		}
-		// 大きさは、出す時の形（先頭に commit の行が付く形）で数える。置いた画像と今の画像で組む
+		// 大きさは、出す時のいちばん長い形（どの画面も判定した head と違う形）で数える。置いた画像と今の画像で組む
 		images := map[string][]byte{rec.After: imgs[1]}
 		if imgs[0] != nil {
 			images[rec.Before] = imgs[0]
 		}
 		var pairs []ScreenPair
 		for _, r := range next.Screens {
-			p := ScreenPair{Title: r.Title}
+			p := ScreenPair{Title: r.Title, Note: screenNote(r, "")}
 			for _, x := range []struct {
 				hash string
 				to   *[]byte
@@ -292,7 +319,7 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			}
 			pairs = append(pairs, p)
 		}
-		html := ScreensHTML(pairs, strings.Repeat("x", 300))
+		html := ScreensHTML(pairs, screensNote(next.Screens, ""))
 		if len(html) > ScreensLimit {
 			return say(exitFail, "画面の前後の HTML が %d バイトになる（上限 %d）。組を減らすか画像を小さくしてから渡す", len(html), ScreensLimit)
 		}
@@ -317,6 +344,37 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// readRegular は、ふつうのファイルだけを上限 limit バイトまで読む。デバイス・FIFO・ディレクトリは断る。開いた fd で確かめて
+// 読むので、確かめてから読むまでに差し替えられても、確かめていないものは読まない。FIFO は書き手を待たずに開く。
+func readRegular(path string, limit int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s はふつうのファイルでない", filepath.Base(path))
+	}
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("%s が %d バイトを超える", filepath.Base(path), limit)
+	}
+	return b, nil
+}
+
+// guideEmpty は案内が空に見えるか（BOM・HTML の注釈・空白のほかに何も無い）。
+func guideEmpty(b []byte) bool {
+	t := strings.TrimPrefix(string(b), "\uFEFF")
+	return strings.TrimSpace(htmlCommentRe.ReplaceAllString(t, "")) == ""
+}
+
 func merge(a, b []string) []string {
 	out := slices.Clone(a)
 	for _, x := range b {
@@ -333,25 +391,17 @@ func gitOut(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// inRepo は、課題番号 n が worktree の HEAD の追跡しているファイルにもう出ているかを返す関数を作る（ADR-0085 決めたこと 10 の細部:
-// 検査の例に架空の番号を使う repo がある）。案内のファイル self が worktree の中にあれば、そのファイルは数えない
-// （案内を commit しても、案内に書いた番号が通るようにはしない）。git が読めなければ、出ていないと読む（断る側に倒す）。
-func inRepo(wt, self string) func(n string) bool {
-	exclude := ""
-	if self != "" {
-		if abs, err := filepath.Abs(self); err == nil {
-			if rel, err := filepath.Rel(wt, abs); err == nil && !strings.HasPrefix(rel, "..") {
-				exclude = ":(exclude,literal)" + filepath.ToSlash(rel)
-			}
-		}
+// inRepo は、課題番号 n が、既定の branch にもう出ているかを返す関数を作る（ADR-0085 決めたこと 10 の細部: 検査の例に架空の番号を
+// 使う repo がある）。見るのは worktree の HEAD と origin の既定の branch との分かれ目の、追跡しているファイルで、担当の branch に
+// commit した写しでは通らない。大文字と小文字は区別する。分かれ目か git が読めなければ、出ていないと読む（断る側に倒す）。
+func inRepo(wt string) func(n string) bool {
+	base, err := gitOut(wt, "merge-base", "HEAD", "refs/remotes/origin/HEAD")
+	if err != nil || !contract.IsSHA(base) {
+		return func(string) bool { return false }
 	}
 	return func(n string) bool {
 		pat := `(^|[^A-Za-z0-9])` + regexp.QuoteMeta(n) + `($|[^0-9])`
-		args := []string{"-C", wt, "grep", "-q", "-I", "-i", "-E", "-e", pat, "HEAD", "--", "."}
-		if exclude != "" {
-			args = append(args, exclude)
-		}
-		return exec.Command("git", args...).Run() == nil
+		return exec.Command("git", "-C", wt, "grep", "-q", "-I", "-E", "-e", pat, base, "--", ".").Run() == nil
 	}
 }
 
@@ -386,14 +436,7 @@ func CheckGuide(md string, s *Scrubber, known func(string) bool) (allowed, hits 
 
 // Repng は画像のファイルを読み、PNG に書き直した中身を返す（撮った時のメタデータを落とす。ADR-0085 決めたこと 9）。
 func Repng(path string) ([]byte, error) {
-	st, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("画像が読めない: %v", err)
-	}
-	if st.Size() > imageLimit {
-		return nil, fmt.Errorf("画像 %s が %d バイトある（上限 %d）", filepath.Base(path), st.Size(), imageLimit)
-	}
-	b, err := os.ReadFile(path)
+	b, err := readRegular(path, imageLimit)
 	if err != nil {
 		return nil, fmt.Errorf("画像が読めない: %v", err)
 	}
@@ -416,73 +459,111 @@ func Repng(path string) ([]byte, error) {
 }
 
 // BuildAttached は担当が渡した「変更の案内」と「画面の前後」を、判定した head の Artifact にする（ADR-0085 決めたこと 4・9・11）。
-// 渡した時の commit が全部 head と同じなら head に結び付け、違えば結び付けずに、先頭の行に渡した時の commit を書く。
+// 渡した時の commit が全部 head と同じなら head に結び付け、違えば結び付けずに、先頭に渡した時の commit を書く。
 // 作り終えた本文を、渡した時に通した番号のほかは同じ規則にもう一度当て、残っていれば出さない印（Error）を付ける（決めたこと 10）。
-// a が nil か、渡したものが無ければ何も返さない。置いたファイルが読めなければ誤り。
-func BuildAttached(lib string, a *Attached, head string, s *Scrubber) ([]Body, error) {
+// 置いたファイルが読めない・ハッシュと合わないときも、その Artifact だけに出さない印を付ける（担当が渡した付け足しが壊れても、
+// 「検証」と「レビュー」は巻き込まない）。a が nil か、渡したものが無ければ何も返さない。
+func BuildAttached(lib string, a *Attached, head string, s *Scrubber) []Body {
 	if a == nil {
-		return nil, nil
+		return nil
 	}
 	c := *s
 	c.Allowed = a.Allowed
 	var out []Body
 	if a.Guide != nil {
-		md, err := readBlob(lib, a.Guide.Hash, ".md")
-		if err != nil {
-			return nil, err
-		}
-		body, commit := string(md), head
-		if a.Guide.Commit != head {
-			commit = ""
-			body = fmt.Sprintf("> この案内は commit `%s` の時に書いたもので、判定した commit `%s` とは違います。\n\n", short(a.Guide.Commit), short(head)) + body
-		}
-		b := Body{Name: NameGuide, Body: body, Hash: hashOf([]byte(body)), Type: "generic", Commit: commit}
-		if what, found := c.Found(body); found {
-			b.Error = "作った本文にセルの中の語（" + what + "）が残ったので出さない"
-		}
-		out = append(out, b)
+		out = append(out, guideBody(lib, a.Guide, head, &c))
 	}
 	if len(a.Screens) > 0 {
-		var pairs []ScreenPair
-		var others []string
-		for _, r := range a.Screens {
-			p := ScreenPair{Title: r.Title}
-			var err error
-			if r.Before != "" {
-				if p.Before, err = readBlob(lib, r.Before, ".png"); err != nil {
-					return nil, err
-				}
-			}
-			if p.After, err = readBlob(lib, r.After, ".png"); err != nil {
-				return nil, err
-			}
-			pairs = append(pairs, p)
-			if r.Commit != head && !slices.Contains(others, short(r.Commit)) {
-				others = append(others, short(r.Commit))
-			}
-		}
-		commit, note := head, ""
-		if len(others) > 0 {
-			commit = ""
-			note = fmt.Sprintf("この画面は commit %s の時に撮ったもので、判定した commit %s とは違います。", strings.Join(others, "・"), short(head))
-		}
-		body := ScreensHTML(pairs, note)
-		b := Body{Name: NameScreens, Body: body, Hash: hashOf([]byte(body)), Type: "embedded_html", Commit: commit}
-		// 担当や command が書いた文（見出しと注記）だけを当てる。HTML の骨組みと埋め込んだ画像は command が作った固定の形で、
-		// セルの名前が CSS の名前と同じ語でも読み違えない
-		words := []string{note}
-		for _, p := range pairs {
-			words = append(words, p.Title)
-		}
-		switch what, found := c.Found(strings.Join(words, "\n")); {
-		case found:
-			b.Error = "作った本文にセルの中の語（" + what + "）が残ったので出さない"
-		case len(body) > ScreensLimit:
-			b.Error = fmt.Sprintf("HTML が %d バイトある（上限 %d）ので出さない", len(body), ScreensLimit)
-		}
-		out = append(out, b)
+		out = append(out, screensBody(lib, a.Screens, head, &c))
 	}
-	return out, nil
+	return out
+}
+
+// broken は置いたものが読めない Artifact（出さない印だけを持つ）。
+func broken(name string, err error) Body {
+	return Body{Name: name, Hash: hashOf(nil), Error: "渡したものが読めないので出さない: " + oneLine(err.Error())}
+}
+
+func guideBody(lib string, g *GuideRecord, head string, c *Scrubber) Body {
+	md, err := readBlob(lib, g.Hash, ".md")
+	if err != nil {
+		return broken(NameGuide, err)
+	}
+	body, commit := string(md), head
+	if g.Commit != head {
+		commit = ""
+		body = fmt.Sprintf("> この案内は commit `%s` の時に書いたもので、判定した commit `%s` とは違います。\n\n", short(g.Commit), short(head)) + body
+	}
+	b := Body{Name: NameGuide, Body: body, Hash: hashOf([]byte(body)), Type: "generic", Commit: commit}
+	if what, found := c.Found(body); found {
+		b.Error = "作った本文にセルの中の語（" + what + "）が残ったので出さない"
+	}
+	return b
+}
+
+func screensBody(lib string, recs []ScreenRecord, head string, c *Scrubber) Body {
+	var pairs []ScreenPair
+	for _, r := range recs {
+		p := ScreenPair{Title: r.Title, Note: screenNote(r, head)}
+		var err error
+		if r.Before != "" {
+			if p.Before, err = readBlob(lib, r.Before, ".png"); err != nil {
+				return broken(NameScreens, err)
+			}
+		}
+		if p.After, err = readBlob(lib, r.After, ".png"); err != nil {
+			return broken(NameScreens, err)
+		}
+		pairs = append(pairs, p)
+	}
+	note := screensNote(recs, head)
+	commit := head
+	if note != "" {
+		commit = ""
+	}
+	body := ScreensHTML(pairs, note)
+	b := Body{Name: NameScreens, Body: body, Hash: hashOf([]byte(body)), Type: "embedded_html", Commit: commit}
+	// 担当や command が書いた文（見出しと注記）だけを当てる。HTML の骨組みと埋め込んだ画像は command が作った固定の形で、
+	// セルの名前が CSS の名前と同じ語でも読み違えない
+	words := []string{note}
+	for _, p := range pairs {
+		words = append(words, p.Title, p.Note)
+	}
+	switch what, found := c.Found(strings.Join(words, "\n")); {
+	case found:
+		b.Error = "作った本文にセルの中の語（" + what + "）が残ったので出さない"
+	case len(body) > ScreensLimit:
+		b.Error = fmt.Sprintf("HTML が %d バイトある（上限 %d）ので出さない", len(body), ScreensLimit)
+	}
+	return b
+}
+
+// screenNote は画面 1 つの注記: 撮った commit が head と違えば、その commit（どの画面が古いかが分かる）。head が空なら
+// いつも書く（渡した時に、出す時のいちばん長い形で大きさを数える）。
+func screenNote(r ScreenRecord, head string) string {
+	if r.Commit == head && head != "" {
+		return ""
+	}
+	return fmt.Sprintf("この画面は commit %s の時に撮った（判定した commit と違う）。", short(r.Commit))
+}
+
+// screensNote は「画面の前後」の先頭の注記: 撮った commit のうち head と違うものを並べる。全部が head と同じなら空
+// （そのときだけ head に結び付ける。決めたこと 11）。head が空なら全部を並べる（いちばん長い形）。
+func screensNote(recs []ScreenRecord, head string) string {
+	var others []string
+	for _, r := range recs {
+		if (r.Commit != head || head == "") && !slices.Contains(others, short(r.Commit)) {
+			others = append(others, short(r.Commit))
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	h := short(head)
+	if h == "" {
+		h = strings.Repeat("0", 12)
+	}
+	return fmt.Sprintf("この画面は commit %s の時に撮ったもので、判定した commit %s とは違います。", strings.Join(others, "・"), h)
 }
 
 // ScrubberFor は課題 t の外へ出す文を見る Scrubber（publish と attach と同じもの）。andon issue report が、report.json の
@@ -505,22 +586,29 @@ func HasGuide(lib string) (bool, error) {
 }
 
 // Leaks は、外へ出す文 t にセルの中の語があるか。
+// 省く所がある（Text が省く）か、省いても publish の最後の確かめに当たる（全角や URL エンコードの形。その Artifact は出ない）なら真。
 func (s *Scrubber) Leaks(t string) bool {
-	_, n := s.Text(t)
-	return n > 0
+	out, n := s.Text(t)
+	if n > 0 {
+		return true
+	}
+	_, found := s.Found(out)
+	return found
 }
 
-func stale(h *HeadRecord, a *Attached) bool { return false }
-
-func screensNote(recs []ScreenRecord, head string) string {
-	var others []string
-	for _, r := range recs {
-		if r.Commit != head && !slices.Contains(others, short(r.Commit)) {
-			others = append(others, short(r.Commit))
+// stale は、出し終えた head の記録 h のあとに、担当が案内か画面を渡し直したか（同じ head のまま判定し直した回で、新しい
+// 付け足しを黙って落とさない）。
+func stale(h *HeadRecord, a *Attached) bool {
+	if h == nil || !h.OK || a == nil {
+		return false
+	}
+	if a.Guide != nil && a.Guide.At > h.At {
+		return true
+	}
+	for _, r := range a.Screens {
+		if r.At > h.At {
+			return true
 		}
 	}
-	if len(others) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("この画面は commit %s の時に撮ったもので、判定した commit %s とは違います。", strings.Join(others, "・"), short(head))
+	return false
 }

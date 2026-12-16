@@ -153,16 +153,21 @@ func Check(l *ledger.Ledger, t ledger.Issue, now time.Time) (due bool, head, pro
 	if err != nil {
 		return false, g.Head, oneLine(err.Error())
 	}
+	a, err := ReadAttached(lib)
+	if err != nil {
+		a = nil // 読めない控えは publish が出せなかった印にする。拾うかは published.json で決める
+	}
 	h := p.Find(g.Head)
-	return h == nil || (!h.OK && h.Attempts < Attempts), g.Head, ""
+	return h == nil || (!h.OK && h.Attempts < Attempts) || stale(h, a), g.Head, ""
 }
 
 // dueNow は、dispatcher が渡した課題を、自分の lock の中で見直す（拾ってから起動するまでに判定が動いていれば出さない）。
-func dueNow(t ledger.Issue, g *gate.Record, h *HeadRecord) bool {
+// a は担当が渡した付け足し（出し終えた head でも、そのあとに渡し直していれば出し直す）。
+func dueNow(t ledger.Issue, g *gate.Record, h *HeadRecord, a *Attached) bool {
 	if s := t.Str("status"); s != "review" && s != "done" {
 		return false
 	}
-	return Published(g.Decision) && Fresh(g.At, time.Now()) && (h == nil || (!h.OK && h.Attempts < Attempts))
+	return Published(g.Decision) && Fresh(g.At, time.Now()) && (h == nil || (!h.OK && h.Attempts < Attempts) || stale(h, a))
 }
 
 // slot はセルで 1 つの lock を取る。無い置き場は作る。
@@ -296,7 +301,8 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return say(exitFail, "%v（直すか消してから打ち直す）", err)
 	}
 	h := pub.Find(g.Head)
-	if due && !dueNow(t, g, h) {
+	att, _ := ReadAttached(lib)
+	if due && !dueNow(t, g, h, att) {
 		fmt.Fprintf(stdout, "出す時でない: commit %s\n", short(g.Head))
 		return 0
 	}
@@ -399,15 +405,12 @@ func build(l *ledger.Ledger, t ledger.Issue, lib string, g *gate.Record) ([]Body
 	}
 	s := NewScrubber(t.Worktree(), pre, host, t.Str("repo"))
 	out := Build(m, s)
+	// 担当が渡した付け足しの控えが読めなくても、「検証」と「レビュー」は巻き込まず、付け足しの 2 つを出さない印にする
 	a, err := ReadAttached(lib)
 	if err != nil {
-		return nil, err
+		return append(out, broken(NameGuide, err), broken(NameScreens, err)), nil
 	}
-	more, err := BuildAttached(lib, a, g.Head, s)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, more...), nil
+	return append(out, BuildAttached(lib, a, g.Head, s)...), nil
 }
 
 // Body は作った Artifact 1 つ。Error が空でなければ出さない（セルの中の語が残った）。
@@ -442,6 +445,9 @@ func Build(m *Material, s *Scrubber) []Body {
 // put は gh api の PUT で Artifact を 1 つ書く（ADR-0085 決めたこと 12）。本文は標準入力で渡す（引数だと 128 KiB で断られる）。
 // commit が空なら commit_oid を送らない（結び付けない。決めたこと 11）。
 func put(ctx context.Context, owner, repo, n, name, typ, body, commit string) error {
+	if typ == "" {
+		typ = "generic"
+	}
 	v := map[string]string{"type": typ, "body": body}
 	if commit != "" {
 		v["commit_oid"] = commit

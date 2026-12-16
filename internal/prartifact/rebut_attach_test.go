@@ -2,6 +2,7 @@ package prartifact
 
 import (
 	"bytes"
+	"fmt"
 	"image/color"
 	"os"
 	"os/exec"
@@ -22,6 +23,8 @@ func TestGuideBypassVariants(t *testing.T) {
 		"S‐0013", "S‑0013", "S−0013", "S﹣0013", "S–0013",
 		"S-0͏013", "S-0️013", "Sㅤ-0013",
 		"Ѕ-0013", "Сell-blue", "S-\U0001D7CE\U0001D7CE\U0001D7CF\U0001D7D1",
+		// 変種: 大文字の X の文字参照・名前の文字参照・改行をまたぐ注釈・小文字のキリル文字・数学用の太字の S・文字参照の s
+		"S&#X2D;0013", "S&hyphen;0013", "S-<!--\n-->0013", "c\u0435ll-blue", "\U0001D412-0013", "/work&#115;pace/x",
 	} {
 		if _, hits := CheckGuide(in, scrubber(), none); len(hits) == 0 {
 			t.Errorf("%q を見逃す", in)
@@ -42,10 +45,7 @@ func TestBuildAttachedBrokenKeepsOthers(t *testing.T) {
 	a := &Attached{Issue: "S-1", Guide: &GuideRecord{Hash: gh, Commit: headSHA, At: "2026-12-16T00:00:00Z"},
 		Screens: []ScreenRecord{{Title: "画面", After: "sha256:" + strings.Repeat("0", 64), Commit: headSHA, At: "2026-12-16T00:00:00Z"}}}
 	os.WriteFile(blobPath(lib, gh, ".md"), []byte("書き換えた"), 0o644)
-	bodies, err := BuildAttached(lib, a, headSHA, scrubber())
-	if err != nil {
-		t.Fatalf("付け足しの中身が壊れただけで誤りを返す（検証とレビューも出なくなる）: %v", err)
-	}
+	bodies := BuildAttached(lib, a, headSHA, scrubber())
 	if len(bodies) != 2 || bodies[0].Error == "" || bodies[1].Error == "" {
 		t.Errorf("壊れた付け足しを出さない印にしない: %+v", bodies)
 	}
@@ -57,7 +57,12 @@ func TestAttachRefusesNonRegular(t *testing.T) {
 	dir := t.TempDir()
 	small := filepath.Join(dir, "small.png")
 	os.WriteFile(small, pngWithText(t, 4, 4, color.White, "m"), 0o644)
-	for _, args := range [][]string{{"--guide", "/dev/zero"}, {"--screen", "x", "/dev/zero", small}} {
+	fifo := filepath.Join(dir, "fifo")
+	if err := exec.Command("mkfifo", fifo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	// 変種: 書き手の無い FIFO（開くと待つ）・ディレクトリ・後の画像の側
+	for _, args := range [][]string{{"--guide", "/dev/zero"}, {"--screen", "x", "/dev/zero", small}, {"--guide", fifo}, {"--guide", dir}, {"--screen", "x", "--new", fifo}} {
 		done := make(chan int, 1)
 		go func() {
 			var out bytes.Buffer
@@ -101,12 +106,26 @@ func TestInRepoUsesBase(t *testing.T) {
 // commit していない変更のある worktree では受け取らない（撮った画面と案内が、控える commit について言えるものでなくなる。決めたこと 11）。
 func TestAttachRefusesDirty(t *testing.T) {
 	_, id, wt := attachIssue(t)
-	os.WriteFile(filepath.Join(wt, "example.md"), []byte("書き換えた\n"), 0o644)
 	guide := filepath.Join(t.TempDir(), "g.md")
 	os.WriteFile(guide, []byte("# 案内\n"), 0o644)
+	// 変種: 書き換えただけ・add しただけ（index にだけある変更）
+	for i, stage := range []bool{false, true} {
+		os.WriteFile(filepath.Join(wt, "example.md"), []byte(fmt.Sprintf("書き換えた %d\n", i)), 0o644)
+		if stage {
+			gitIn(t, wt, "add", "example.md")
+		}
+		var out bytes.Buffer
+		if rc := AttachMain([]string{id, "--guide", guide}, nil, &out, &out); rc != exitFail || !strings.Contains(out.String(), "commit していない") {
+			t.Errorf("commit していない変更（add=%v）のある worktree で受け取る: rc=%d %s", stage, rc, out.String())
+		}
+	}
+	// 通る場合: 追跡していない新しいファイル（撮った画像を置いた）だけなら受け取る
+	gitIn(t, wt, "reset", "-q")
+	gitIn(t, wt, "checkout", "-q", "--", ".")
+	os.WriteFile(filepath.Join(wt, "shot.png"), []byte("x"), 0o644)
 	var out bytes.Buffer
-	if rc := AttachMain([]string{id, "--guide", guide}, nil, &out, &out); rc != exitFail || !strings.Contains(out.String(), "commit していない") {
-		t.Errorf("commit していない変更のある worktree で受け取る: rc=%d %s", rc, out.String())
+	if rc := AttachMain([]string{id, "--guide", guide}, nil, &out, &out); rc != 0 {
+		t.Errorf("追跡していないファイルだけの worktree で断る: rc=%d %s", rc, out.String())
 	}
 }
 
@@ -114,7 +133,7 @@ func TestAttachRefusesDirty(t *testing.T) {
 func TestAttachRefusesEmptyLike(t *testing.T) {
 	_, id, _ := attachIssue(t)
 	guide := filepath.Join(t.TempDir(), "g.md")
-	for _, body := range []string{"\uFEFF\n", "<!-- 下書き -->\n\n"} {
+	for _, body := range []string{"\uFEFF\n", "<!-- 下書き -->\n\n", "\uFEFF<!--a-->\n<!--\nb\n-->\n \t\n"} {
 		os.WriteFile(guide, []byte(body), 0o644)
 		var out bytes.Buffer
 		if rc := AttachMain([]string{id, "--guide", guide}, nil, &out, &out); rc != exitFail {
@@ -201,9 +220,9 @@ func TestScreensPerSectionNote(t *testing.T) {
 	lib := t.TempDir()
 	ih, _ := writeBlob(lib, pngWithText(t, 4, 4, color.Black, "m"), ".png")
 	a := &Attached{Screens: []ScreenRecord{{Title: "新しい", After: ih, Commit: headSHA}, {Title: "古い", After: ih, Commit: otherSHA}}}
-	bodies, err := BuildAttached(lib, a, headSHA, scrubber())
-	if err != nil || len(bodies) != 1 {
-		t.Fatal(err)
+	bodies := BuildAttached(lib, a, headSHA, scrubber())
+	if len(bodies) != 1 {
+		t.Fatal(len(bodies))
 	}
 	h := bodies[0].Body
 	i, j := strings.Index(h, "<h2>古い</h2>"), strings.Index(h, "<h2>新しい</h2>")
