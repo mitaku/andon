@@ -556,6 +556,15 @@ func TestRecordCPUArgsHead(t *testing.T) {
 		{[]string{"sh", "-c", "export A=1; run"}, "sh", ""},
 		{[]string{"python3", "/tmp/" + strings.Repeat("a", 90) + ".py"}, "python3", ""},
 		{[]string{"weird$name", "x"}, "weird_name", "x"},
+		// tests/run の 1 回は、最初の検査の名前を付けず 1 つの頭にまとめる（tests/run は cd してから相対のパスで exec する）
+		{[]string{"bash", "tests/lib/run-tests.sh", "tests/adr-index.sh", "tests/smoke.sh"}, "bash", "tests/lib/run-tests.sh"},
+		{[]string{"bash", "tests/lib/run-tests.sh", "tests/andon-gate.sh"}, "bash", "tests/lib/run-tests.sh"},
+		{[]string{"bash", "tests/lib/run-tests.sh"}, "bash", "tests/lib/run-tests.sh"},
+		{[]string{"bash", "/work/x/tests/lib/run-tests.sh", "tests/adr-index.sh"}, "bash", "/work/x/tests/lib/run-tests.sh"},
+		// 名前が似ているだけのものは今までどおり
+		{[]string{"bash", "tests/lib/run-tests.sh.bak", "tests/adr-index.sh"}, "bash", "tests/lib/run-tests.sh.bak tests/adr-index.sh"},
+		{[]string{"bash", "other/run-tests.sh", "tests/adr-index.sh"}, "bash", "other/run-tests.sh tests/adr-index.sh"},
+		{[]string{"bash", "tests/adr-index.sh", "x"}, "bash", "tests/adr-index.sh x"},
 	}
 	for _, c := range cases {
 		f := newFakeProc(t)

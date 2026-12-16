@@ -480,7 +480,8 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 
 // cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、頭から旗（- で始まる）か
 // 値の組（= を含む）の手前までのうち、パスや短い語の形（argShape）を 2 つまで。旗が値を取るかは見分けられないので、
-// 旗・値の組・それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。
+// 旗・値の組・それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。tests/run の 1 回
+// （tests/lib/run-tests.sh）は、検査の名前を付けずにそこで止める（isRunTests）。
 func cmdOf(pid int) (string, []string) {
 	dir := filepath.Join(cpuProcRoot, strconv.Itoa(pid))
 	b, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
@@ -496,8 +497,17 @@ func cmdOf(pid int) (string, []string) {
 			break
 		}
 		args = append(args, a)
+		if isRunTests(a) {
+			break
+		}
 	}
 	return cmd, args
+}
+
+// isRunTests は tests/run の 1 回の本体（tests/lib/run-tests.sh）か。その後ろの引数は並べる検査の名前で、1 回の頭に
+// 最初の検査の名前を付けると、回の全体（待った子の検査の CPU を含む）がその検査の重さに見えるので、ここで止める。
+func isRunTests(a string) bool {
+	return a == "tests/lib/run-tests.sh" || strings.HasSuffix(a, "/tests/lib/run-tests.sh")
 }
 
 var cpuArgChars = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
