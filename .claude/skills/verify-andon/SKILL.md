@@ -43,7 +43,15 @@ andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts
 andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh <機能> <検証する commit> <名指した細かい機能>
 ```
 
-1つ目は名指した細かい機能が無いとき、2つ目はあるとき（1 の 5）。`--expect` はどちらも付けない（`pass` を期待する）。`drive.sh` が 0 以外で終わると `andon issue record` も「pass を期待したが終了コード …」で 0 以外を返すが、記録は書いてあるので打ち直さない。
+1つ目は名指した細かい機能が無いとき、2つ目はあるとき（1 の 5）。`--expect` はどちらも付けない（`pass` を期待する）。
+
+**失敗の再現を撮る形**: 依頼書に `再現:` の行があり、直す前の commit で機能が動かないことを確かめる検証の課題（信号から切った直す課題の再現を、セルの本物で撮る）では、同じ1行に `--expect fail` を付ける。
+
+```
+andon issue record <自分の課題> --expect fail -- bash .claude/skills/verify-andon/scripts/drive.sh <機能> <検証する commit> <名指した細かい機能>
+```
+
+検証する commit は、依頼書の `当てた commit:` の行の直す前の commit である。`drive.sh` が 1 で終われば期待どおりで、記録は「失敗を再現した」証拠になる（`acceptance[]` の行は `result: pass`・`run: <記録の番号>`。`evidence` に `FAIL` の行）。0 で終われば再現しなかったので、`andon issue record` が 0 以外を返す。打ち直さず、`result: fail` と書いて Chief of Staff へ返す。3 は下の表の 3 と同じ（未確認）。直したあとの commit が当たったら、`--expect` を付けない1行で撮り、0 で通ることを確かめる。`drive.sh` が 0 以外で終わると `andon issue record` も「pass を期待したが終了コード …」で 0 以外を返すが、記録は書いてあるので打ち直さない。
 
 `drive.sh` は1回の呼び出しの中で、一時の置き場を作り・動かし・片付け・跡が残っていないことを確かめるまでを済ませる。エージェントの Bash は呼び出しごとに環境が戻るので、手順を呼び出しに分けない（分けると、後の呼び出しがセルの本物の kanban を見る）。
 
@@ -102,7 +110,7 @@ worker skill §7 の書式で書く。`## Report` の先頭に次の3つを置�
 
 - 検証した commit と、課題の型（点検か名指しの検証の課題か）と、動かした機能の名前。
 - 機能ごとの結果（動いた・動かなかった・未確認）と記録の番号。
-- 動かなかった機能の `FAIL` の行と見立て。直す課題を切るのは Chief of Staff なので、`## Next` に `to: chief-of-staff` で1行ずつ。
+- 動かなかった機能の `FAIL` の行と見立て。直す課題を切るのは Chief of Staff なので、`## Next` に `to: chief-of-staff` で1行ずつ。行には、直す課題の依頼書の `再現:` に写せるよう、打った `drive.sh` の1行と記録の番号を書く。
 
 
 ## 8. 補助のスクリプト
