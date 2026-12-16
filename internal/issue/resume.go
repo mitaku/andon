@@ -279,7 +279,10 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 		if !spawn.SessionRe.MatchString(p.Session) {
 			return nil, fail("%s の kanban の session が UUID でない: '%s'", id, p.Session)
 		}
-		rec, ok := claudeRecord(p.Session)
+		rec, ok, err := claudeRecord(p.Session)
+		if err != nil {
+			return nil, fail("セッション %s の記録の置き場を探せない: %v", p.Session, err)
+		}
 		if !ok {
 			return nil, fail("セッション %s の記録が無い（%s）。続けられないので、オーナーの go で andon issue resume --fresh %s", p.Session, rec, id)
 		}
@@ -550,7 +553,7 @@ func liveTerms() (map[string]string, error) {
 }
 
 // claudeRecord は Claude Code のセッションの記録があるか（spawn.ClaudeRecord）。
-func claudeRecord(id string) (string, bool) { return spawn.ClaudeRecord(id) }
+func claudeRecord(id string) (string, bool, error) { return spawn.ClaudeRecord(id) }
 
 func codexSessions() string {
 	home := os.Getenv("CODEX_HOME")

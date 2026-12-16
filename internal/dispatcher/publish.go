@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/otel"
 	"andon/internal/prartifact"
@@ -66,7 +67,12 @@ func (c *Dispatcher) publishNext(only string) {
 		key string
 	}
 	var chosen *pick
-	cfgs, _ := filepath.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	cfgs, err := fsglob.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	if err != nil {
+		// 控えを残して同じ 1 行を巡ごとに出さないよう、返らずに当たりなしで進む
+		say("glob", err.Error(), "kanban の置き場を一覧できないので、PR の Artifacts を出さない: %v", err)
+		cfgs = nil
+	}
 	sort.Strings(cfgs)
 	for _, cfg := range cfgs {
 		root := filepath.Dir(filepath.Dir(cfg))

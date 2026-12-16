@@ -38,6 +38,7 @@ import (
 
 	"andon/internal/dispatcher"
 	"andon/internal/flock"
+	"andon/internal/fsglob"
 )
 
 const Usage = "usage: andon boot\n" +
@@ -348,7 +349,7 @@ func (e Env) templateFiles() (map[string]string, error) {
 		filepath.Join(e.Package, "templates"),
 		filepath.Join(e.Workspace, "templates.local"),
 	} {
-		matches, err := filepath.Glob(filepath.Join(dir, "*.md"))
+		matches, err := fsglob.Glob(filepath.Join(dir, "*.md"))
 		if err != nil {
 			return nil, err
 		}
@@ -758,8 +759,12 @@ func linkHerdrCore(e Env) error {
 // core が在れば写しの置き場へ写してから消す（写しが種より新しければ、このあと写しへ繋ぐ）。写せなければ消さずに残す。
 // symlink の残りは消す。
 func recoverHerdrCore(e Env, core string) {
-	olds, _ := filepath.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.old.*"))
-	news, _ := filepath.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.new.*"))
+	// 一覧できなければ残りを見つけられないので、何も触らない（次の boot が拾い直す）
+	olds, err1 := fsglob.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.old.*"))
+	news, err2 := fsglob.Glob(filepath.Join(filepath.Dir(core), ".herdr-core.new.*"))
+	if err1 != nil || err2 != nil {
+		return
+	}
 	left := append(olds, news...)
 	for _, p := range left {
 		st, err := os.Lstat(p)
@@ -993,7 +998,10 @@ func rescueClaudeJSON(e Env) error {
 }
 
 func newestBackup(dir string) string {
-	matches, _ := filepath.Glob(filepath.Join(dir, ".claude.json.backup.*"))
+	matches, err := fsglob.Glob(filepath.Join(dir, ".claude.json.backup.*"))
+	if err != nil {
+		return "" // 控えを探せないのは、控えが無いときと同じく戻さない
+	}
 	best, bestT := "", int64(0)
 	for _, m := range matches {
 		st, err := os.Stat(m)

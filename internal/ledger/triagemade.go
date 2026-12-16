@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"andon/internal/fsglob"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -31,7 +32,10 @@ func (l *Ledger) TriageMade(rows []Row, t Issue) (string, string) {
 		made, err2 := time.Parse(time.RFC3339, t.Str("created"))
 		return cos != "" && len(rows) > 0 && err1 == nil && err2 == nil && !made.Before(mark.Truncate(time.Second))
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "library", "triage", "*.json"))
+	files, err := fsglob.Glob(filepath.Join(dir, "library", "triage", "*.json"))
+	if err != nil {
+		return "", "" // 記録の置き場が読めないのは、読めない記録（下の continue）と同じく、足したトリアージが分からない
+	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {

@@ -42,6 +42,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/flock"
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/otel"
 	"andon/internal/spawn"
@@ -256,7 +257,12 @@ func (l *project) location() *time.Location {
 func (c *Dispatcher) Pass(only string) bool {
 	// 巡の頭で、App が置いた herdr-core を作り直しで消えない置き場へ写す（dispatcher.md §2.17）。失敗はログに 1 行で、巡は止めない
 	c.herdrCore()
-	cfgs, _ := filepath.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	cfgs, err := fsglob.Glob(filepath.Join(c.WS, "projects", "*", "kanban", "config.yaml"))
+	if err != nil {
+		// 一覧できない置き場を「プロジェクトが無い」と読まない。プロジェクトは見回らないが、セルの CPU の記録は続ける
+		c.logf("kanban の置き場を一覧できないので、この巡はプロジェクトを見回らない: %v", err)
+		cfgs = nil
+	}
 	sort.Strings(cfgs)
 	busy := false
 	for _, cfg := range cfgs {

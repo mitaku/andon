@@ -17,6 +17,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/dispatcher"
+	"andon/internal/fsglob"
 	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
@@ -706,7 +707,10 @@ func askedBeforeLastReview(rows []ledger.Row, id string, n int, at string) bool 
 // 時刻のいちばん新しいもの（同じ時刻のほかの記録も、読めない記録も無い）のときだけ返す。マージのあとにほかの head を gate が
 // 判定していれば、その head の問いを前の head の問いと読まないよう空を返す（閉じ直さない側に倒す）。
 func (c *ctx) mergedGateHead() string {
-	files, _ := filepath.Glob(filepath.Join(c.l.Library(c.id), "gate", "*.json"))
+	files, err := fsglob.Glob(filepath.Join(c.l.Library(c.id), "gate", "*.json"))
+	if err != nil {
+		return "" // 記録の置き場が読めないのは、読めない記録と同じに扱う
+	}
 	var newest []gate.Record
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -1295,7 +1299,10 @@ const CarryFixedFact = "予約のあと、main を取り込んだ検査が落ち
 // 今の head がそれと違う（担当が直した）か。gate の記録が読めなければ偽。
 func (c *ctx) fixedAfterCarry(head string) bool {
 	lib := c.l.Library(c.id)
-	paths, _ := filepath.Glob(filepath.Join(lib, "gate", "*.json"))
+	paths, err := fsglob.Glob(filepath.Join(lib, "gate", "*.json"))
+	if err != nil {
+		return false
+	}
 	var last *gate.Record
 	for _, p := range paths {
 		b, err := os.ReadFile(p)

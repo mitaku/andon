@@ -135,7 +135,14 @@ func Resume(args []string, _ io.Reader, _, stderr io.Writer) int {
 	// 続きから戻すのは、ラベル session の id のセッションの記録があり、template chief-of-staff-resume があるときだけ
 	how, template, session := launch.LaunchResume, chiefofstaff.Profile+"-resume", t.Labels[spawn.SessionLabel]
 	var command string
-	if _, rec := spawn.ClaudeRecord(session); !spawn.SessionRe.MatchString(session) || !rec {
+	found := false
+	if spawn.SessionRe.MatchString(session) {
+		// UUID の形のときだけ探す（形の崩れた session は、探さずに新しい会話にする）
+		if _, found, err = spawn.ClaudeRecord(session); err != nil {
+			return die("セッションの記録の置き場を探せない（続きから戻せるかが分からない）: %v", err)
+		}
+	}
+	if !found {
 		how = launch.LaunchFresh
 	} else if c, found, err := spawn.TemplateCommand(template); err != nil {
 		return die("%v", err)

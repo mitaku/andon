@@ -6,6 +6,7 @@
 package sessionlog
 
 import (
+	"andon/internal/fsglob"
 	"bufio"
 	"encoding/json"
 	"errors"
@@ -91,7 +92,11 @@ func Claude(dir, session string, skip Skip) *Log {
 	if dir == "" || session == "" || strings.ContainsAny(session, `/\*?[`) {
 		return nil
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "projects", "*", session+".jsonl"))
+	files, err := fsglob.Glob(filepath.Join(dir, "projects", "*", session+".jsonl"))
+	if err != nil {
+		// 記録の置き場を一覧できない。記録が無い（nil）とは分けて、読めなかったと返す
+		return &Log{Unread: true}
+	}
 	if len(files) == 0 {
 		return nil
 	}

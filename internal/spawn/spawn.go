@@ -9,6 +9,7 @@
 package spawn
 
 import (
+	"andon/internal/fsglob"
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
@@ -223,17 +224,21 @@ func NewSession() string {
 }
 
 // ClaudeRecord は Claude Code のセッションの記録（<claude>/projects/*/<id>.jsonl）があるか。中身は読まない（ADR-0012 決めたこと 11）。
-// <claude> は CLAUDE_CONFIG_DIR、無ければ ~/.claude。無ければ探した形を返す。
-func ClaudeRecord(id string) (string, bool) {
+// <claude> は CLAUDE_CONFIG_DIR、無ければ ~/.claude。無ければ探した形を返す。置き場を一覧できなければ誤り（無いと読まない）。
+func ClaudeRecord(id string) (string, bool, error) {
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".claude")
 	}
 	pat := filepath.Join(dir, "projects", "*", id+".jsonl")
-	if m, _ := filepath.Glob(pat); len(m) > 0 {
-		return m[0], true
+	m, err := fsglob.Glob(pat)
+	if err != nil {
+		return pat, false, err
 	}
-	return pat, false
+	if len(m) > 0 {
+		return m[0], true, nil
+	}
+	return pat, false, nil
 }
 
 // MarkUnsent は端末に FirstLabel=false を付ける（dispatcher に送り直しを預ける）。

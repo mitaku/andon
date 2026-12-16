@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"andon/internal/contract"
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/measure"
 	"andon/internal/redact"
@@ -766,7 +767,10 @@ func (c *collector) next(now time.Time, tz string) Next {
 		}
 	}
 	dir := filepath.Join(c.l.Dir, "routines")
-	files, _ := filepath.Glob(filepath.Join(dir, "*.yaml"))
+	files, err := fsglob.Glob(filepath.Join(dir, "*.yaml"))
+	if err != nil {
+		c.skip(c.rel(dir), "一覧できない（ルーチンを数えていない）")
+	}
 	sort.Strings(files)
 	for _, f := range files {
 		var r struct {

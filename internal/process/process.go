@@ -7,6 +7,7 @@
 package process
 
 import (
+	"andon/internal/fsglob"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -211,7 +212,7 @@ func Render(root string, check bool) ([]string, error) {
 		want[p] = body
 		return nil
 	}
-	ws, err := filepath.Glob(filepath.Join(root, "process", "workstreams", "*.yaml"))
+	ws, err := fsglob.Glob(filepath.Join(root, "process", "workstreams", "*.yaml"))
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +226,7 @@ func Render(root string, check bool) ([]string, error) {
 			return nil, err
 		}
 	}
-	ss, err := filepath.Glob(filepath.Join(root, "process", "states", "*.yaml"))
+	ss, err := fsglob.Glob(filepath.Join(root, "process", "states", "*.yaml"))
 	if err != nil {
 		return nil, err
 	}

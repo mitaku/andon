@@ -17,6 +17,7 @@ import (
 
 	"andon/internal/delegate"
 	"andon/internal/flock"
+	"andon/internal/fsglob"
 	"andon/internal/otel"
 	"andon/internal/spawn"
 )
@@ -223,8 +224,9 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 // それ以外（2つ以上。無いときも）はセルの名前の Space andon-<セルの slug>-plant。tab は andon-<slug またはセルの slug>-dispatcher。
 // 名前は Andon の App の mod が付ける（ADR-0002 決めたこと 21）。
 func Place(ws string) (space, tab string) {
-	cfgs, _ := filepath.Glob(filepath.Join(ws, "projects", "*", "kanban", "config.yaml"))
-	if len(cfgs) == 1 {
+	// 一覧できなければ kanban の数が分からないので、1つと決めずにセルの名前の置き場にする
+	cfgs, err := fsglob.Glob(filepath.Join(ws, "projects", "*", "kanban", "config.yaml"))
+	if err == nil && len(cfgs) == 1 {
 		slug := filepath.Base(filepath.Dir(filepath.Dir(cfgs[0])))
 		return "andon-" + slug, "andon-" + slug + "-dispatcher"
 	}

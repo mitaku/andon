@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
 )
@@ -57,7 +58,11 @@ func (e Env) trustRoots() []string {
 	cands := []string{e.Workspace}
 	ghq, err := filepath.EvalSymlinks(e.GhqRoot)
 	if e.GhqRoot != "" && e.Workspace != "" && err == nil {
-		cfgs, _ := filepath.Glob(filepath.Join(e.Workspace, "projects", "*", "kanban", "config.yaml"))
+		// 一覧できなければ、プロジェクトの repo は信頼に足さない（足さないほうが狭い側）
+		cfgs, err := fsglob.Glob(filepath.Join(e.Workspace, "projects", "*", "kanban", "config.yaml"))
+		if err != nil {
+			cfgs = nil
+		}
 		sort.Strings(cfgs)
 		for _, cfg := range cfgs {
 			for _, repo := range ledger.At(filepath.Dir(filepath.Dir(cfg))).Repos() {

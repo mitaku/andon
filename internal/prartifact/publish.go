@@ -30,6 +30,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/delegate"
 	"andon/internal/flock"
+	"andon/internal/fsglob"
 	"andon/internal/gate"
 	"andon/internal/ledger"
 )
@@ -381,7 +382,11 @@ func build(l *ledger.Ledger, t ledger.Issue, lib string, g *gate.Record) ([]Body
 	if err != nil {
 		return nil, err
 	}
-	s := NewScrubber(t.Worktree(), prefixes(l, tasks), hostname(), t.Str("repo"))
+	pre, err := prefixes(l, tasks)
+	if err != nil {
+		return nil, err
+	}
+	s := NewScrubber(t.Worktree(), pre, hostname(), t.Str("repo"))
 	return Build(m, s), nil
 }
 
@@ -453,7 +458,8 @@ func oneLine(s string) string {
 }
 
 // prefixes は課題番号の頭: プロジェクトの頭と、kanban の課題の id の頭と、同じセルのほかのプロジェクトの課題の頭の全部。
-func prefixes(l *ledger.Ledger, tasks []ledger.Issue) []string {
+// ほかのプロジェクトの課題の置き場を一覧できなければ誤り（頭を取りこぼすと、その課題番号が消されずに外へ出る）。
+func prefixes(l *ledger.Ledger, tasks []ledger.Issue) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
 	add := func(p string) {
@@ -471,13 +477,16 @@ func prefixes(l *ledger.Ledger, tasks []ledger.Issue) []string {
 		}
 	}
 	// 同じセルのほかのプロジェクトの課題番号も、セルの中の語（課題の置き場の名前から読む）
-	dirs, _ := filepath.Glob(filepath.Join(delegate.Workspace(), "projects", "*", "kanban", "issues", "*"))
+	dirs, err := fsglob.Glob(filepath.Join(delegate.Workspace(), "projects", "*", "kanban", "issues", "*"))
+	if err != nil {
+		return nil, fmt.Errorf("セルの課題の置き場を一覧できない（課題番号の頭を集められない）: %v", err)
+	}
 	for _, d := range dirs {
 		if m := issueIDRe.FindStringSubmatch(filepath.Base(d)); m != nil {
 			add(m[1])
 		}
 	}
-	return out
+	return out, nil
 }
 
 func hostname() string {

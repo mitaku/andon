@@ -14,6 +14,7 @@ import (
 
 	"andon/internal/agy"
 	"andon/internal/contract"
+	"andon/internal/fsglob"
 	"andon/internal/gate"
 	"andon/internal/ledger"
 	"andon/internal/spawn"
@@ -157,7 +158,10 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	if repoDir != "" {
 		var olds []string
 		for _, home := range worktreeHomes() {
-			m, _ := filepath.Glob(filepath.Join(home, filepath.Base(repoDir), slug+"-"+c.id+"-r*"))
+			m, err := fsglob.Glob(filepath.Join(home, filepath.Base(repoDir), slug+"-"+c.id+"-r*"))
+			if err != nil {
+				return fail("レビュアーの detached worktree の置き場を一覧できない: %v", err)
+			}
 			olds = append(olds, m...)
 		}
 		for _, p := range olds {
