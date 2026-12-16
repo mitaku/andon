@@ -239,32 +239,45 @@ V
 fi
 
 # 6. 道の kanban: 受け継いだ KANBAN_ROOT が別の kanban を指していても、sandbox.sh の ledger_init はそこへ書かず、道の kanban を
-#    $tmp/project に作る。sandbox.sh は isolate.sh で KANBAN_ROOT を外すので、読んだあとで別の一時の kanban へ向け直して打つ。
-#    道そのものは回さない（ledger_init だけ）。kanban は tests/lib/kanban.sh が用意する（go が無ければ skip の行を出して飛ばす）
+#    $tmp/project に作る。sandbox.sh は isolate.sh で KANBAN_ROOT を外すので、読んだあとで別の置き場へ向け直して打つ。
+#    別の置き場は 3 つの形: 揃った kanban（full）・空のフォルダ（empty。--root 無しの init はここに kanban を作る）・空のフォルダで、
+#    $tmp を相対のパスで渡す回（rel。kanban を入れ子に作らない）。別の置き場は、中の全部の名前・種類・権限・大きさとファイルの hash で比べる。
+#    道の kanban は、kanban list で読めて、config.yaml に chief_of_staff: tc があること。
+#    道そのものは回さない（ledger_init だけ）。kanban は tests/lib/kanban.sh が用意する（go が無ければ skip の行を出して飛ばす）。
+#    終了コード: 10 は別の置き場に触れた、11 は道の kanban ができない（ledger_init が落ちたも）。ほかは確かめが組めない
 if [ "$self" = true ]; then
   l=$tmp/ledger
-  mkdir -p "$l/bin" "$l/decoy" "$l/run" || die "6 の置き場が作れない"
+  mkdir -p "$l/bin" || die "6 の置き場が作れない"
   rc=0
   out=$(
     tmp=$l/bin
-    . tests/lib/kanban.sh
+    . tests/lib/kanban.sh || exit 2
     export PATH="$(dirname "$andon"):$PATH"
-    "$kanban" init --root "$l/decoy" --prefix D >/dev/null && KANBAN_ROOT=$l/decoy HC_TERMINAL_ID=real "$kanban" config set chief_of_staff=real >/dev/null \
-      || { echo "6 の別の kanban が作れない"; exit 2; }
-    sum() { (cd "$l/decoy" && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
-    before=$(sum)
-    VERIFY_TMP=$l/run VERIFY_RUN=verify-ledger VERIFY_REPO=$root bash -c '. "$1/scripts/sandbox.sh"; export KANBAN_ROOT=$2; ledger_init V' _ "$root/$skill" "$l/decoy" 2>&1 \
-      || { echo "ledger_init が落ちた"; exit 1; }
-    [ "$(sum)" = "$before" ] || { echo "受け継いだ KANBAN_ROOT の kanban（$l/decoy）が変わった"; exit 1; }
-    grep -qx 'chief_of_staff: tc' "$l/run/project/kanban/config.yaml" 2>/dev/null \
-      || { echo "道の kanban（$l/run/project/kanban/config.yaml）に chief_of_staff: tc が無い"; exit 1; }
+    for c in full empty rel; do
+      d=$l/decoy-$c
+      mkdir -p "$d" || exit 2
+      if [ "$c" = full ]; then
+        "$kanban" init --root "$d" --prefix D >/dev/null && KANBAN_ROOT=$d HC_TERMINAL_ID=real "$kanban" config set chief_of_staff=real >/dev/null \
+          || { echo "6 の別の kanban が作れない"; exit 2; }
+      fi
+      sum() { (cd "$d" && find . -printf '%y %m %s %p\n' | sort && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) || echo "読めない"; }
+      before=$(sum)
+      if [ "$c" = rel ]; then vt=run-$c; else vt=$l/run-$c; fi
+      (cd "$l" && VERIFY_TMP=$vt VERIFY_RUN=verify-ledger VERIFY_REPO=$root bash -c '. "$1/scripts/sandbox.sh"; export KANBAN_ROOT=$2; ledger_init V' _ "$root/$skill" "$d") 2>&1 \
+        || { echo "$c: ledger_init が落ちた"; exit 11; }
+      [ "$(sum)" = "$before" ] || { echo "$c: 受け継いだ KANBAN_ROOT の置き場（$d）が変わった"; exit 10; }
+      p=$l/run-$c/project
+      KANBAN_ROOT=$p "$kanban" list >/dev/null 2>&1 && grep -qx 'chief_of_staff: tc' "$p/kanban/config.yaml" 2>/dev/null \
+        || { echo "$c: 道の kanban（$p/kanban）が読めないか、chief_of_staff: tc が無い"; exit 11; }
+    done
   ) || rc=$?
   case $rc in
     0) case $out in
          skip:*) echo "$out" ;;
-         *) ok "verify-andon: KANBAN_ROOT が別の kanban を指していても、ledger_init はそこへ書かず、道の kanban を \$tmp/project に作る" ;;
+         *) ok "verify-andon: KANBAN_ROOT が別の kanban か空のフォルダを指していても、ledger_init はそこへ書かず、道の kanban を \$tmp/project に作る（\$tmp が相対のパスでも）" ;;
        esac ;;
-    1) fail "sandbox.sh の ledger_init が道の外の kanban に触れる: $out" ;;
+    10) fail "sandbox.sh の ledger_init が道の外の置き場に書く: $out" ;;
+    11) fail "sandbox.sh の ledger_init が道の kanban を作れない: $out" ;;
     *) die "6 の確かめが組めない（$rc）: $out" ;;
   esac
 fi
