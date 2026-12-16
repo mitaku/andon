@@ -253,17 +253,25 @@ grep -qE "$pstack_path" <<<'/opt/x/.claude/plugins/cache/cursor-plugins/pstack/0
   && grep -qE "$unbound" <<<'担当はそれを土台に実装し、実装の PR で repo のモデルへ入れる。' \
   && pass "ADR-0038 A3: バージョンの入った pstack の置き場のパスと、限らずに repo へ入れる文は否定の grep に当たる（検査が見ている）" || fail "ADR-0038 A3: 否定の grep が何も見ていない"
 # pstack が無くても、repo が固定した tla-ts と AGENTS.md の調べ方があればそれで調べ、どちらも無いときだけ調べない（ADR-0038 決めたこと 8）。
-# 3 つの文は段の 1（道具）の中に要る。決めた文のほかに「pstack が無い」と読める文は、ファイルのどこにも置かない（打ち消し・言い換えを通さない）
+# 段の 1（道具）は字面ごと固定する（段の中に足した打ち消しや言い換えは、語を問わず落ちる）。段の 1 の外には、道具の名前（pstack・statechart・tla-ts）と
+# 「道具が無い」を置かず、モデルを書かない・調べないと読める字面は決めた 4 つだけを許す（段の外に足した打ち消しや言い換えも落ちる）
 tool_ok1='記録に pstack が無くても、repo がバージョンを固定した tla-ts を持ち、repo の `AGENTS.md` にその調べ方があれば、それで tla-ts だけで調べる。'
 tool_ok2='tla-ts は最初に破れた規則 1 本で止まるので、破れた規則を写しの設定から外して回し直し、破れた規則を全部数える。'
 tool_ok3='pstack が無く、`AGENTS.md` に調べ方のある tla-ts も無いときだけモデルを書かず、'
-tool_no='pstack ?(が|の|は)? ?(無|な[いく]|入っていな|入ってな|入らな)'
+tool_want='1. **道具。** pstack の statechart を使う。Claude Code の plugin の置き場の記録（`~/.claude/plugins/installed_plugins.json`）で `pstack@` の項目の `installPath` を引き、その下の `skills/statechart/SKILL.md` を読んで従う。置き場のパスはバージョンごとに変わるので、控えずに毎回引く。'
+tool_want="$tool_want$tool_ok1$tool_ok2${tool_ok3}文書の1行（下の 5）に「道具が無く調べなかった」と書く。"$'\n'
+tool_want="$tool_want   statechart の手順の最後の「本物のコードで再現する」はしない。見つけた破れがいまあるコードの穴なら、事実集めの調べる課題として Chief of Staff に頼む（骨格 1 の口）。まだ無い動きの穴なら、設計を直して回し直す。"
+tool_allow=('当てはまらない設計にはモデルを書かない' 'repo のモデルには書かない' '`モデル: 調べなかった（<理由>）`' '数回の読みで済むものは回さない')
+tool_no='pstack|statechart|tla-ts|道具が(無|な)'
+tool_neg='(調べ|回さ)(な|ず)|モデル[^。]*(書か|作ら)(な|ず)|飛ば'
 # ce_tool <skill の全文>: 「## 状態を動かす設計をモデルで調べる」の節の、段の 1 の行から段の 2 の前まで
 ce_tool() { sed -n '/^## 状態を動かす設計をモデルで調べる$/,/^## 文書の形$/p' <<<"$1" | awk '/^1\. \*\*道具。\*\*/ { on = 1 } /^2\. \*\*/ { on = 0 } on'; }
-ce_fallback() { local t rest; t=$(ce_tool "$1")
-  grep -qF -- "$tool_ok1" <<<"$t" && grep -qF -- "$tool_ok2" <<<"$t" && grep -qF -- "$tool_ok3" <<<"$t" || return 1
-  rest=${1//"$tool_ok1"/}; rest=${rest//"$tool_ok3"/}
-  ! grep -qE -- "$tool_no" <<<"$rest"; }
+ce_fallback() { local t rest a; t=$(ce_tool "$1")
+  [ "$t" = "$tool_want" ] || return 1
+  rest=${1//"$t"/}
+  grep -qE -- "$tool_no" <<<"$rest" && return 1
+  for a in "${tool_allow[@]}"; do rest=${rest//"$a"/}; done
+  ! grep -qE -- "$tool_neg" <<<"$rest"; }
 ce_full=$(cat "$ce")
 ce_fallback "$ce_full" && pass "ADR-0038 決めたこと 8: CE skill の道具の段は、pstack が無くても repo が固定した tla-ts で調べ、どちらも無いときだけ調べないと書き、ほかに pstack が無いと読める文が無い" \
   || fail "ADR-0038 決めたこと 8: CE skill の道具の段が、pstack が無いときの tla-ts の調べ方を書いていないか、pstack が無いだけで調べないと読める文が残る"
@@ -278,6 +286,12 @@ ce_fallback "${ce_full//"   statechart の手順の最後"/"   pstack が入っ�
 ce_fallback "${ce_full//"   statechart の手順の最後"/"   pstack の無いセルでは調べない。$nl   statechart の手順の最後"}" && tool_bad="$tool_bad の無い"
 ce_fallback "$ce_full"$'\n''pstack が無ければモデルを書かない。' && tool_bad="$tool_bad 節の外"
 ce_fallback "${ce_full//"$tool_ok1"/}"$'\n'"2. **書く場所。** $tool_ok1" && tool_bad="$tool_bad 段の外"
+ce_fallback "${ce_full//"と書く。$nl   statechart"/"と書く。pstack を使えないセルではモデルを書かない。$nl   statechart"}" && tool_bad="$tool_bad 使えない（段の中）"
+ce_fallback "$ce_full"$'\n''pstack を使えないセルではモデルを書かない。' && tool_bad="$tool_bad 使えない（ファイルの末尾）"
+ce_fallback "${ce_full//"推奨案はモデルにして調べる。"/"推奨案はモデルにして調べる。statechart を使えないときは調べない。"}" && tool_bad="$tool_bad statechart（段の 3）"
+ce_fallback "${ce_full//"repo のモデルには書かない。"/"repo のモデルには書かない。道具が無いセルではこの節を飛ばす。"}" && tool_bad="$tool_bad 道具が無い（段の 2）"
+ce_fallback "${ce_full//"repo のモデルには書かない。"/"repo のモデルには書かない。道具を使えないセルでは、モデルを作らない。"}" && tool_bad="$tool_bad 道具の名前の無い言い換え（段の 2）"
+ce_fallback "${ce_full//"   statechart の手順の最後"/"   pstack を入れていないセルでは、モデルを作らない。$nl   statechart の手順の最後"}" && tool_bad="$tool_bad 入れていない（段の 1 の続きの行）"
 ce_fallback "${ce_full//"**当てはまる設計の線。**"/"11. **道具。** 先の行。$nl$nl**当てはまる設計の線。**"}" || tool_bad="$tool_bad 11の行で落ちる"
 [ -z "$tool_bad" ] && pass "ADR-0038 決めたこと 8: 古い文・欠けた文・打ち消し・言い換え・段の外の文は道具の段の検査に当たり、11 の行は拾わない（検査が見ている）" \
   || fail "ADR-0038 決めたこと 8: 道具の段の検査が素通りするか、正しい文を落とす:$tool_bad"
