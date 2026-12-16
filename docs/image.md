@@ -203,6 +203,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `docs/process/`・`docs/dispatcher.md`・`process/`・`schema/process/`・`tests/process/` | `process.sh` を足す |
 | `docs/adr/` | `package.sh`・`adr-index.sh` を足す |
 | `docs/decisions.md`・`docs/decisions/`・root の `CHANGELOG.md` | `adr-index.sh` を足す |
+| 検査の置き場（`internal/gate/gate.go` の `CheckPlaces` に `model/` を足したもの）の Markdown でないファイル | `adr-index.sh` を足す（置き場に書いた「ADR-NNNN 決めたこと N」を索引の守るものと照らすので、注釈だけを消す PR でも落ちうる）。下の行が「足さない」とする `tests/lib/scope.sh`・root の `*_test.go`・`tray/test/` なども、置き場なので足す |
 | `tests/adr-new`（ADR の番号を取る command） | `adr-new.sh` を足す |
 | `tests/<x>.sh` | その `tests/<x>.sh` を足す |
 | `image/apply-main.sh` | `apply-main.sh` を足す |

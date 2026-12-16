@@ -92,7 +92,7 @@ done
 for p in docs/decisions.md docs/decisions/2026-11-21-adr-0041-delegation-cap-out-of-command.md; do
   [ "$(pick "$p")" = "$(with tests/adr-index.sh)" ] || die "決定の記録で adr-index.sh だけを足さない: $(pick "$p")"
 done
-[ "$(pick tests/adr-new)" = "$(with tests/adr-new.sh)" ] || die "ADR の番号を取る command で adr-new.sh だけを足さない（ADR-0055）: $(pick tests/adr-new)"
+[ "$(pick tests/adr-new)" = "$(with tests/adr-index.sh tests/adr-new.sh)" ] || die "ADR の番号を取る command で adr-new.sh だけを足さない（ADR-0055）: $(pick tests/adr-new)"
 [ "$(pick CHANGELOG.md)" = "$(with tests/adr-index.sh)" ] || die "CHANGELOG.md で adr-index.sh だけを足さない（一覧の作り直し忘れ。ADR-0055）: $(pick CHANGELOG.md)"
 # design.md に日付つきのオーナーの決定を足し、記録を足し忘れた PR は design.md だけに触る。adr-index.sh が記録を見る
 [ "$(pick docs/design.md)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "design.md で adr-index.sh・package.sh が無い（日付つきのオーナーの決定の記録）: $(pick docs/design.md)"
@@ -103,21 +103,21 @@ has "$(pick AGENTS.md)" tests/agents-md.sh || die "AGENTS.md だけで agents-md
 # REVIEW.md だけの PR（文書だけ）でも、地図の決まりの語を見る package.sh の節 60 が走る
 [ "$(printf '%s\n' REVIEW.md | bash tests/lib/docs-scope.sh)" = true ] || die "REVIEW.md だけが文書だけにならない"
 [ "$(pick REVIEW.md)" = "$(with tests/package.sh)" ] || die "REVIEW.md で package.sh だけを足さない: $(pick REVIEW.md)"
-# tray/ は tests/*.sh が読まず、job tray が回す（ADR-0064）。いつもの分と、image に焼くので image.sh。検査（tray/test/）だけならいつもの分だけ
+# tray/ は tests/*.sh が読まず、job tray が回す（ADR-0064）。いつもの分と、image に焼くので image.sh。検査（tray/test/）だけならいつもの分と、検査の置き場なので adr-index.sh
 [ "$(pick tray/src/list.ts tray/bun.lock)" = "${always/tests\/ci.sh /tests/ci.sh tests/image.sh }" ] || die "tray/ だけ: $(pick tray/src/list.ts tray/bun.lock)"
-[ "$(pick tray/test/upload.test.ts)" = "$always" ] || die "tray/test/ だけ: $(pick tray/test/upload.test.ts)"
+[ "$(pick tray/test/upload.test.ts)" = "$(with tests/adr-index.sh)" ] || die "tray/test/ だけ: $(pick tray/test/upload.test.ts)"
 # contract.md は schema.sh・package.sh。schema.sh を選んだら、読ませる emitters も並べる（schema.sh が1本ずつ回し直さない）
 got=$(pick docs/contract.md)
 for t in tests/package.sh tests/schema.sh $emitters; do has "$got" "$t" || die "contract.md で $t が無い: $got"; done
 [ "$(wc -w <<<"$got")" -eq $(($(wc -w <<<"$always $emitters") + 2)) ] || die "contract.md でほかの検査まで足す: $got"
 [ "$(pick docs/no-such-doc.md)" = "$(with tests/kanban.sh)" ] || die "消した文書で kanban.sh が無い: $(pick docs/no-such-doc.md)"
-[ "$(pick tests/andon-gate.sh)" = "$(with tests/andon-gate.sh)" ] || die "触った test が無い"
-[ "$(pick tests/host/mod.mjs)" = "$(with tests/host.sh)" ] || die "tests/host/ で host.sh が無い: $(pick tests/host/mod.mjs)"
-[ "$(pick tests/package/01-names.sh)" = "$(with tests/package.sh)" ] || die "tests/package/ で package.sh が無い: $(pick tests/package/01-names.sh)"
+[ "$(pick tests/andon-gate.sh)" = "$(with tests/adr-index.sh tests/andon-gate.sh)" ] || die "触った test が無い: $(pick tests/andon-gate.sh)"
+[ "$(pick tests/host/mod.mjs)" = "$(with tests/adr-index.sh tests/host.sh)" ] || die "tests/host/ で host.sh が無い: $(pick tests/host/mod.mjs)"
+[ "$(pick tests/package/01-names.sh)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "tests/package/ で package.sh が無い: $(pick tests/package/01-names.sh)"
 # tests/isolation は、写し終えると写しの中の台本へ移ることを、書き込みを断るフックの検査が回して見る。
 # 回し終えたときにその回の一時の置き場を持つプロセスを残さないことは isolation-reap.sh が回して見る
-[ "$(pick tests/isolation)" = "$(with tests/isolation-reap.sh tests/tests-run-edit-hook.sh)" ] || die "tests/isolation で tests-run-edit-hook.sh と isolation-reap.sh だけを足さない: $(pick tests/isolation)"
-[ "$(pick tests/run)" = "$(with tests/tests-run-edit-hook.sh)" ] || die "tests/run で tests-run-edit-hook.sh だけを足さない: $(pick tests/run)"
+[ "$(pick tests/isolation)" = "$(with tests/adr-index.sh tests/isolation-reap.sh tests/tests-run-edit-hook.sh)" ] || die "tests/isolation で tests-run-edit-hook.sh と isolation-reap.sh と adr-index.sh だけを足さない: $(pick tests/isolation)"
+[ "$(pick tests/run)" = "$(with tests/adr-index.sh tests/tests-run-edit-hook.sh)" ] || die "tests/run で tests-run-edit-hook.sh と adr-index.sh だけを足さない: $(pick tests/run)"
 # yomiyasu の許可の一覧だけ: 正と突き合わせる package.sh を足すだけ。image.sh と重い検査は選ばない
 got=$(pick .yomiyasu-words/allow.txt)
 [ "$got" = "$(with tests/package.sh)" ] || die ".yomiyasu-words/ の一覧だけで package.sh だけを足さない: $got"
@@ -125,8 +125,8 @@ for t in tests/image.sh $heavy; do has "$got" "$t" && die ".yomiyasu-words/ の�
 [ "$(wc -w <<<"$(pick .yomiyasu-wordsx/allow.txt)")" -eq "$(ls tests/*.sh | wc -l)" ] || die ".yomiyasu-words/ でない名前の似た置き場で全部にならない"
 grep -q tests/process.sh <<<"$(pick process/states/gate.yaml)" && ! grep -q tests/andon-issue.sh <<<"$(pick process/states/gate.yaml)" || die "埋め込まない状態の定義で process.sh を足すだけにならない: $(pick process/states/gate.yaml)"
 [ "$(pick schema/process/state.schema.json)" = "$(with tests/image.sh tests/process.sh)" ] || die "schema/process/ で schema.sh まで足す: $(pick schema/process/state.schema.json)"
-[ "$(pick internal/issue/issue_test.go)" = "$always" ] || die "Go のテストだけ: $(pick internal/issue/issue_test.go)"
-[ "$(pick workflow_test.go cmd/kanban/main_test.go)" = "$always" ] || die "image に入らない Go のテストだけ: $(pick workflow_test.go)"
+[ "$(pick internal/issue/issue_test.go)" = "$(with tests/adr-index.sh)" ] || die "Go のテストだけ: $(pick internal/issue/issue_test.go)"
+[ "$(pick workflow_test.go cmd/kanban/main_test.go)" = "$(with tests/adr-index.sh)" ] || die "image に入らない Go のテストだけ: $(pick workflow_test.go)"
 grep -q tests/image.sh <<<"$(pick package/lib/andon/x_test.go)" || die "package/ の下の _test.go で image.sh が無い"
 n_all=$(ls tests/*.sh | wc -l)
 for p in NEW go.mod mise.toml .github/workflows/tests.yml; do
@@ -136,13 +136,16 @@ done
 [ "$(wc -w <<<"$(pick tests/lib/kanban.sh)")" -eq $((n_all - 1)) ] || die "tests/lib/kanban.sh で image.sh 以外の全部にならない"
 grep -q tests/image.sh <<<"$(pick tests/lib/kanban.sh)" && die "image に関係しない tests/lib で image.sh"
 grep -q tests/image.sh <<<"$(pick tests/lib/pty-probe.py)" || die "pty-probe.py で image.sh が無い"
-[ "$(pick tests/lib/scope.sh tests/lib/docs-scope.sh)" = "$always" ] || die "判定の道具で ci.sh のほかを足す: $(pick tests/lib/scope.sh)"
+[ "$(pick tests/lib/scope.sh tests/lib/docs-scope.sh)" = "$(with tests/adr-index.sh)" ] || die "判定の道具で ci.sh と adr-index.sh のほかを足す: $(pick tests/lib/scope.sh)"
 [ "$(pick image/apply-main.sh)" = "$(with tests/apply-main.sh)" ] || die "image/apply-main.sh で apply-main.sh だけを足さない: $(pick image/apply-main.sh)"
-# 検証の skill の文と補助のスクリプトだけ（ADR-0035 受け入れ条件 9）: いつもの分だけ。語の検査と skill の形の検査を選び、image と重い検査は選ばない
-got=$(pick $skill/SKILL.md $skill/features/gate.md $skill/scripts/journeys/gate.sh .agents/skills/verify-andon)
+# 検証の skill の文と補助のスクリプトだけ（ADR-0035 受け入れ条件 9）: いつもの分だけ。語の検査と skill の形の検査を選び、image と重い検査は選ばない。
+# 補助のスクリプトは検査の置き場なので adr-index.sh を足す（下の 1b の終わり）
+got=$(pick $skill/SKILL.md $skill/features/gate.md .agents/skills/verify-andon)
 [ "$got" = "$always" ] || die "検証の skill の文だけ: $got"
 for t in tests/words.sh tests/verify-andon.sh; do has "$got" "$t" || die "検証の skill の文だけで $t が無い: $got"; done
 for t in tests/image.sh $heavy; do has "$got" "$t" && die "検証の skill の文だけで $t: $got"; done
+got=$(pick $skill/SKILL.md $skill/features/gate.md $skill/scripts/journeys/gate.sh .agents/skills/verify-andon)
+[ "$got" = "$(with tests/adr-index.sh)" ] || die "検証の skill の文と補助のスクリプトだけ: $got"
 # .claude/settings.json は scope.sh では知らないパス（全部）だが、image には入らないので image.sh は選ばない。フックだけの PR も同じ
 got=$(pick .claude/settings.json)
 [ "$(wc -w <<<"$got")" -eq $((n_all - 1)) ] || die ".claude/settings.json で image.sh 以外の全部にならない: $got"
@@ -155,6 +158,25 @@ got=$(pick .claude/x)
 has "$got" tests/image.sh || die ".claude/ の skill・フックでないもので image.sh が無い（上の否定が何も見ていない）: $got"
 ok "scope: 検証の skill の置き場（.claude/skills/・.agents/skills/）の文だけなら、image の build と重い検査を選ばず、語の検査と skill の形の検査を選ぶ"
 ok "scope: 文書だけならいつもの分、触ったものに関係する分を足し、知らないパスでは全部（image.sh は image に関係するとき）"
+# 検査の置き場（gate.go の CheckPlaces に model/ を足したもの）の Markdown でないファイルだけを変えた回でも adr-index.sh を選ぶ。
+# adr-index.sh は置き場の「ADR-NNNN 決めたこと N」を索引の守るものと照らすので、注釈だけを消す PR が手元で通って CI で落ちないように。
+# glob は gate.go から読み、glob ごとに当たるパスを作って確かめる（CheckPlaces に足した glob を scope.sh が知らなければ落ちる）
+places=$(sed -n '/^var CheckPlaces = \[\]string{/,/}/p' internal/gate/gate.go | grep -o '"[^"]*"' | tr -d '"')
+[ "$(wc -l <<<"$places")" -ge 5 ] || die "internal/gate/gate.go の CheckPlaces から glob を読めない: $places"
+while IFS= read -r g; do
+  p=${g//\*\*\//internal/x/}
+  p=${p//\*\*/x.sh}
+  p=${p//\*/x}
+  has "$(pick "$p")" tests/adr-index.sh || die "検査の置き場 $g に当たる $p だけで adr-index.sh が無い: $(pick "$p")"
+done < <(printf '%s\n' "$places" 'model/**')
+for p in tests/x.sh internal/x/x_test.go $skill/scripts/x.sh tray/test/x.ts; do
+  [ "$(pick "$p")" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の $p だけで、いつもの分と adr-index.sh にならない: $(pick "$p")"
+done
+# 置き場の中でも Markdown は adr-index.sh が読まない。置き場の外のコードと文書も選ばない
+for p in tests/README.md tests/host/README.md $skill/features/x.md docs/image.md tray/src/list.ts; do
+  has "$(pick "$p")" tests/adr-index.sh && die "検査の置き場の Markdown か置き場の外の $p で adr-index.sh: $(pick "$p")"
+done
+ok "scope: 検査の置き場の Markdown でないファイルを変えたら adr-index.sh を足し、置き場の Markdown と置き場の外では足さない"
 
 # 1c. scope の重い検査（ADR-0032 決めたこと 4）: コードでは軽い検査を全部と、変えたパスを見る重い検査だけ
 [ "$(bash tests/lib/scope.sh --heavy | cut -d' ' -f1 | sort -u | tr '\n' ' ')" = "$(tr ' ' '\n' <<<"$heavy" | sort | tr '\n' ' ')" ] \
