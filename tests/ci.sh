@@ -255,13 +255,13 @@ for p in docs/image.md README.md README.ja.md AGENTS.md tests/README.md package/
 done
 [ -z "$(iso)" ] || die "変更が無いのに偽のセルの検査を選ぶ"
 ( set -o pipefail; { echo tests/isolation; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --isolation >/dev/null ) || die "--isolation が途中で抜けて前のコマンドが落ちる"
-# --isolation-verify: verify-andon.sh は回し方の切り替えを持たないので、job isolation が呼ぶ間は、どの変更でも changed を出す（ADR-0080 決めたこと 8）
-isov() { printf '%s\n' "$@" | bash tests/lib/scope.sh --isolation-verify; }
-for p in tests/lib/isolate.sh tests/isolation .github/workflows/tests.yml tests/verify-andon.sh internal/issue/issue.go docs/image.md; do
-  [ "$(isov "$p")" = changed ] || die "$p で --isolation-verify が changed を出さない: $(isov "$p")"
+# 知らない引数（消した --isolation-verify・空・2つ以上）は、終了コード 2 で断り、何も選ばない
+for a in --isolation-verify '' --isolation=1 -h; do
+  set +e; out=$(bash tests/lib/scope.sh "$a" <<<docs/image.md 2>/dev/null); rc=$?; set -e
+  [ "$rc" = 2 ] && [ -z "$out" ] || die "scope.sh が知らない引数「$a」を断らない（$rc）: $out"
 done
-[ "$(isov)" = changed ] || die "変更が無いのに --isolation-verify が changed を出さない: $(isov)"
-( set -o pipefail; { echo tests/isolation; seq 100000 | sed 's|^|docs/|'; } | bash tests/lib/scope.sh --isolation-verify >/dev/null ) || die "--isolation-verify が途中で抜けて前のコマンドが落ちる"
+set +e; out=$(bash tests/lib/scope.sh --isolation --heavy <<<docs/image.md 2>/dev/null); rc=$?; set -e
+[ "$rc" = 2 ] && [ -z "$out" ] || die "scope.sh が引数 2 つを断らない（$rc）: $out"
 # job isolation が PR で、選んだ検査を tests/isolation に渡す
 # 行ごと比べる（注釈にした行・|| true を付けた行・step の if は当たらない）
 job=$(sed -n '/^  isolation:$/,/^  [a-z][a-z-]*:$/p' .github/workflows/tests.yml)
@@ -291,7 +291,7 @@ grep -qxF '          fetch-depth: 0' <<<"$job" || die "job isolation が履歴�
 grep -qE '^[[:space:]]*fetch-depth: [1-9]' <<<'          fetch-depth: 2' || die "浅く取る形を見る grep が、浅く取る行に当たらない"
 grep -qE '^[[:space:]]*fetch-depth: [1-9]' <<<"$job" && die "job isolation が浅く取る: $(grep -E 'fetch-depth' <<<"$job")"
 # verify-andon.sh は回し方の切り替えを持たない（ADR-0080 決めたこと 6・8）。workflow は、どの job でも、注釈でも、
-#   前の切り替えの環境の値（ANDON_VERIFY_*）と scope.sh --isolation-verify の呼び出しを書かない
+#   前の切り替えの環境の値（ANDON_VERIFY_*）と、消した scope.sh --isolation-verify の呼び出しを書かない
 nouse='ANDON_VERIFY|isolation-verify'
 for l in '            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHUB_ENV"' '          ANDON_VERIFY_CHANGED: 1' \
   'env: { ANDON_VERIFY_SHAPE: 1 }' '          verify=$(git diff --name-only --no-renames HEAD^1 HEAD | bash tests/lib/scope.sh --isolation-verify)'; do
@@ -299,7 +299,6 @@ for l in '            echo "ANDON_VERIFY_BASE=$(git rev-parse HEAD^1)" >>"$GITHU
 done
 grep -nE "$nouse" .github/workflows/tests.yml && die "tests.yml が使わなくなった ANDON_VERIFY_* か --isolation-verify を書く"
 ok "scope --isolation: 検査の土台では全部、tests/ の検査と置き場ではその検査、Go では smoke.sh を、job isolation が tests/isolation で回す"
-ok "scope --isolation-verify: どの変更でも changed を出し、入力を終わりまで読む"
 
 # 2. run-tests: 1本ごとに出力をまとめ（混ざらない）、表を出し、落ちたものがあれば 1。skip は走らせない
 tmp=$(mktemp -d)

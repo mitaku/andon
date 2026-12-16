@@ -243,7 +243,7 @@ andon issue が使う Go の package は、`cmd/andon`・`cmd/kanban`・`interna
 | Go（`cmd/`・`internal/`・root の `*.go`・`go.mod`・`go.sum`） | `smoke.sh`（`go test ./...` の隔離を見る。数分） |
 | それ以外（文書・`package/` のほか・`schema/`・`image/`・`model/`・`tray/`・`mise.toml` など） | 回さない |
 
-番兵の中の `verify-andon.sh` は、地図の形だけを見るので、どの PR でも同じ回し方で数秒で終わる（上の「`verify-andon.sh` の場面」）。job isolation は今も `tests/lib/scope.sh --isolation-verify` を呼び、`ANDON_VERIFY_CHANGED=1` などを渡すが、`verify-andon.sh` はそれを読まない。`--isolation-verify` はいつも `changed` を出す。workflow から呼び出しと渡す値を外すのは別の変更である（ADR-0080 の依頼書に切る案の 6）。
+番兵の中の `verify-andon.sh` は、地図の形だけを見るので、どの PR でも同じ回し方で数秒で終わる（上の「`verify-andon.sh` の場面」）。job isolation は `verify-andon.sh` の回し方を選ばず、`ANDON_VERIFY_*` の環境の値も渡さない。workflow がこれらを書かないことは `tests/ci.sh` が見る。
 
 2026-12-10 に直近の PR の run 60 回を数えると、job isolation が `verify-andon.sh` を回した 28 回は平均 1,130 秒かかり、そのうち `verify-andon.sh` が平均 1,027 秒を占めた（そのときは偽のセルの場面 57 個を子 4 本で回していた）。
 
