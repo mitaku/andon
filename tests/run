@@ -8,6 +8,9 @@
 #                    <base> は commit。commit でなければ断る（ファイルを渡すと、git diff がパスと読んで変えたものを取り違える）。
 #   <tests/x.sh>...  渡した検査だけ（打った所からのパス。tests/ の直下の .sh だけ）。鍵も標準入力も表もほかの回と同じ。
 #                    検査に引数は渡さない。--changed と混ぜない。
+#                    tests/*.sh の前に root の package の Go のテスト（go test .）も回す。root のテスト（workflow_test.go など）は
+#                    tests/・.github/workflows/ などの Go でないファイルを読むので、Go を変えない差分でも落ちる。落ちても tests/*.sh は
+#                    走らせ、終わりに 1 で終わる。
 # 手元では --changed、全部は CI に任せる。go test ./... は別に打つ。検査は標準入力を閉じて走る（端末の入力を待って止まらない）。
 # 同時に走るのは1本だけ（mise の置き場と CPU を取り合う）。鍵のファイル（ANDON_TEST_LOCK。既定は /tmp/andon-tests-run.lock。
 # worktree をまたいで同じもの）を flock で取り、ほかの回が持っていれば理由を1行出して、その回が終わるまで待つ。
@@ -79,5 +82,13 @@ changed=$( {
   git ls-files --others --exclude-standard
 } | sort -u)
 mapfile -t tests < <(bash tests/lib/scope.sh <<<"$changed")
-echo "変えたもの（$(git rev-parse --short "$base") から）: $(grep -c . <<<"$changed" || true) 個 → 走らせる: ${tests[*]}"
-exec bash tests/lib/run-tests.sh "${tests[@]}"
+echo "変えたもの（$(git rev-parse --short "$base") から）: $(grep -c . <<<"$changed" || true) 個 → 走らせる: go test . ${tests[*]}"
+# root の Go のテストは、変えたものによらず毎回回す（数秒。Go の test の cache が読んだファイルの変化を見る）。選ぶと、選び方の漏れで
+# 手元を素通りし、CI の go の job で初めて落ちる。鍵を持ったまま回す（CPU をほかの回と取り合わない）
+if go test . </dev/null; then
+  exec bash tests/lib/run-tests.sh "${tests[@]}"
+fi
+echo "tests/run: root の go test . が落ちた。tests/*.sh は続けて走らせ、終わりに 1 で終える" >&2
+bash tests/lib/run-tests.sh "${tests[@]}" || true
+echo "tests/run: root の go test . が落ちたので 1 で終える（上の go test の出力を見る）" >&2
+exit 1

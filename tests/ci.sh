@@ -529,7 +529,11 @@ git -C "$v" init -q
 git -C "$v" -c user.name=t -c user.email=t@example.com add -A
 git -C "$v" -c user.name=t -c user.email=t@example.com commit -qm base
 git -C "$v" update-ref refs/remotes/origin/main HEAD
-vrun() { env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
+# 偽の go: 写しの repo には go.mod が無いので、tests/run --changed が打つ root の go test を、打たれた引数を控えて VGO_EXIT で終える偽物に替える
+mkdir -p "$vo/bin"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "go $*" >>"$VRUN_GO"' 'echo "go-ran" >>"$VRUN_ORDER"' 'exit "${VGO_EXIT:-0}"' >"$vo/bin/go"
+chmod +x "$vo/bin/go"
+vrun() { env PATH="$vo/bin:$PATH" ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" VRUN_GO="$vo/go.log" VRUN_ORDER="$vo/order" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
 # 製品の Go のファイル1つだけの木（ADR-0080 受け入れ条件 2）と、道のスクリプトを1つ変えた木で、どちらも verify-andon.sh を選んで走らせる
 mkdir -p "$v/internal/x" && echo 'package x' >"$v/internal/x/x.go"
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
@@ -545,6 +549,47 @@ grep -qE 'verify-andon\.sh は(地図の形だけ|変えたものに関係する
 if grep -qE 'verify-andon\.sh は(地図の形だけ|変えたものに関係する場面)' "$vo/out"; then die "run --changed: verify-andon.sh の回し方の印の行を出す: $(cat "$vo/out")"; fi
 git -C "$v" checkout -q -- .claude/skills/verify-andon/scripts/journeys/gate.sh
 ok "run --changed: 製品の Go のファイル1つだけの木でも道のスクリプトを1つ変えた木でも、verify-andon.sh を同じ回し方で選んで走らせる"
+
+# 3d. run --changed: tests/*.sh の前に root の package の Go のテスト（go test .）を、変えたものによらず1回打つ。root のテスト
+#     （workflow_test.go など）は tests/ の下の Go でないファイルも読み、tests/ の下の文書だけを変えた差分でも落ちる。
+#     前は --changed が root の go test を打たず、手元が通って CI の go の job で初めて落ちた。その形（tests/ の下の文書だけを
+#     変えた木）と、知らないパスだけ・tests/ の検査の台本だけを変えた木で打つことを見る。go test が落ちたら、tests/*.sh は
+#     続けて走らせて表を出し、終わりに 1 で終わる。上の 3b の写しの repo と偽の go を使う
+vgo() { # vgo <説明>: 変えた木で tests/run --changed を打ち、go test . が1回、tests/*.sh より前に打たれたことを見る
+  rm -f "$vo/go.log" "$vo/got"
+  : >"$vo/order"
+  vrun bash "$v/tests/run" --changed HEAD
+  [ "$(cat "$vo/go.log" 2>/dev/null)" = 'go test .' ] || die "run --changed: $1 で root の go test . を1回打たない: $(cat "$vo/go.log" 2>/dev/null)／$(cat "$vo/out")"
+  [ "$(sed -n 1p "$vo/order")" = go-ran ] || die "run --changed: $1 で go test . が tests/*.sh より前でない: $(cat "$vo/order")"
+  grep -qF '→ 走らせる: go test . ' "$vo/out" || die "run --changed: $1 で走らせるものの行に go test . が無い: $(cat "$vo/out")"
+}
+printf '%s\n' 'echo "verify-ran" >>"$VRUN_ORDER"; echo ran >"$VRUN_OUT"' >"$v/tests/verify-andon.sh"
+git -C "$v" -c user.name=t -c user.email=t@example.com commit -qam order
+git -C "$v" update-ref refs/remotes/origin/main HEAD
+echo '# x' >"$v/tests/README.md"
+vgo 'tests/ の下の文書だけを変えた木'
+grep -qF ': 1 個 → 走らせる: ' "$vo/out" || die "run --changed: 前提が崩れた: 変えたものが tests/README.md の1個でない: $(cat "$vo/out")"
+[ "$(cat "$vo/got" 2>/dev/null)" = ran ] || die "run --changed: go test . のあとに tests/*.sh を走らせない: $(cat "$vo/out")"
+rm "$v/tests/README.md"
+echo x >"$v/NEW-unknown"
+vgo '知らないパスだけを変えた木'
+rm "$v/NEW-unknown"
+echo '# x' >>"$v/tests/verify-andon.sh"
+vgo 'tests/ の検査の台本だけを変えた木'
+# go test . が落ちたら: tests/*.sh は続けて走らせて表を出し、理由を出して 1 で終わる（落ちた go test を tests/*.sh の ok で隠さない）
+rm -f "$vo/go.log" "$vo/got"
+: >"$vo/order"
+set +e
+env PATH="$vo/bin:$PATH" VGO_EXIT=1 ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" VRUN_GO="$vo/go.log" VRUN_ORDER="$vo/order" ANDON_BIN=unused \
+  GITHUB_ACTIONS=false bash "$v/tests/run" --changed HEAD >"$vo/out" 2>&1
+st=$?
+set -e
+[ "$st" = 1 ] || die "run --changed: root の go test . が落ちたのに 1 で終わらない（exit $st）: $(cat "$vo/out")"
+[ "$(cat "$vo/got" 2>/dev/null)" = ran ] || die "run --changed: go test . が落ちたら tests/*.sh を走らせない: $(cat "$vo/out")"
+grep -qF '| tests/verify-andon.sh | ok |' "$vo/out" || die "run --changed: go test . が落ちた回に tests/*.sh の表を出さない: $(cat "$vo/out")"
+grep -qF 'tests/run: root の go test . が落ちたので 1 で終える' "$vo/out" || die "run --changed: go test . が落ちた理由を出さない: $(cat "$vo/out")"
+git -C "$v" checkout -q -- tests/verify-andon.sh
+ok "run --changed: tests/*.sh の前に root の go test . を、変えたものによらず1回打つ。落ちたら tests/*.sh は走らせて、1 で終わる"
 
 # 4. isolation: 番兵に数千のファイルを書かれても、出力はフォルダごとの件数のまとめで1画面に収まり、全部の差分はファイルに残る。
 #    まとめに隠れずに、別の置き場への小さな書き込みと読んだファイルも出る。go test を偽の go に替えて、tests/isolation を回す。
