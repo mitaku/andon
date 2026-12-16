@@ -103,6 +103,7 @@ andon issue record <自分の課題> --expect fail -- bash .claude/skills/verify
 |---|---|
 | verify-andon の `drive.sh` は `command -v andon` でセルの andon を使う。branch の振る舞いを見るときは、`go build` した andon を `PATH` の先頭に置いてから打つ。 | 無し。どの andon を使うかは打つ人の `PATH` で決まり、`drive.sh` は先頭に `andon:` の行を出すだけで、枝の andon かは見ない。 |
 | verify-andon に、名前に tray を含む新しい細かい機能は作れない。名前を `tests/` の下に書けない。tray を本物で動かす確かめは、前からある `dg-tray`・`dg-tray-old` の段（`.claude/skills/verify-andon/features/digest.md`）に足す。 | `go test ./...` の `workflow_test.go`（`TestWorkflowTrayOnlyInTrayJob`）。`tests/` の下に tray を書いた名前を足すと落ちる。 |
+| 道の `step`（`.claude/skills/verify-andon/scripts/common.sh`）は、command の標準エラーを標準出力と一緒に `step.out` に書く。警告を標準エラーに出す command の JSON を `step.out` から jq で読むときは、JSON の部分だけを切り出してから読む。切り出さないと、警告の行が混ざって jq が読めない。 | 無し。道の書き方の決まりで、見るものが無い。 |
 
 ## 7. 報告する
 
