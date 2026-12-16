@@ -486,6 +486,15 @@ pass|findings|.findings[0].preexisting = true|preexisting が true（課題の�
 pass|findings|.findings[0].preexisting = false|preexisting が false
 fail|findings|.findings[0].preexisting = "true"|preexisting が文字列
 fail|findings|.findings[0].preexisting = null|preexisting が null
+pass|findings|.findings[0].text = "空の入力を渡すと、黙って先へ進む。"|指摘の text（外の人が読む文。ADR-0085 決めたこと 7）
+fail|findings|.findings[0].text = ""|指摘の text が空
+fail|findings|.findings[0].text = null|指摘の text が null
+fail|findings|.findings[0].text = 1|指摘の text が文字列でない
+pass|findings|.checked = ["前の回の指摘を当て直した。"]|checked（この回に確かめたこと。ADR-0085 決めたこと 7）
+fail|findings|.checked = []|checked が空の並び（無ければ書かない）
+fail|findings|.checked = [""]|checked に空の行
+fail|findings|.checked = null|checked が null
+fail|findings|.checked = "a"|checked が配列でない
 pass|report|{commit}|commit だけでも通る
 pass|report|.observation = {"hypothesis": "返事の下書きボタンで返信が速くなる", "result": "hit", "evidence": ["signal:abc123"]}|observation（hit・証拠つき）
 pass|report|.observation = {"hypothesis": "h", "result": "unknown", "evidence": []}|observation の unknown は証拠が空でも通る
@@ -537,6 +546,10 @@ pass|report|.acceptance[0].run = 1|acceptance が走らせた記録を指す
 fail|report|.acceptance[1].run = 0|acceptance の run が 0
 fail|report|.acceptance[1].run = "3"|acceptance の run が文字列（記録の id は数）
 fail|report|.acceptance[1].run = null|acceptance の run が null（記録でない証拠は書かない）
+pass|report|.acceptance[0].text = "欄のある JSON と無い JSON で判定が同じ。"|acceptance の text（外の人が読む条件の文。ADR-0085 決めたこと 6）
+fail|report|.acceptance[0].text = ""|acceptance の text が空
+fail|report|.acceptance[0].text = null|acceptance の text が null
+fail|report|.acceptance[0].text = ["x"]|acceptance の text が文字列でない
 pass|report|del(.risk)|risk の無い古い report.json
 pass|report|.risk = {"one_way": false}|risk の one_way: false（impact 無し）
 fail|report|.risk.one_way = "true"|risk.one_way が真偽でない
@@ -728,6 +741,10 @@ fail|project|.otel.days = 0|otel: days が 0
 fail|project|.otel.max_gb = 0|otel: max_gb が 0
 fail|project|.otel.days = 1.5|otel: days が整数でない
 fail|project|.otel += {endpoint: "http://127.0.0.1:4318"}|otel: 知らないキー（送り先は書けない）
+pass|project|.pr_artifacts = false|pr_artifacts: false（PR の Artifacts に書かない。ADR-0085 決めたこと 3）
+pass|project|del(.pr_artifacts)|pr_artifacts が無い（書く）
+fail|project|.pr_artifacts = "false"|pr_artifacts が真偽値でない
+fail|project|.pr_artifacts = null|pr_artifacts が null
 pass|project|.signals = []|signals が空（何も取りに行かない）
 pass|project|del(.signals)|signals が無い
 pass|project|.signals = [{source: "github-ci", weight: "now"}]|signals: repo も任意のキーも無い出所
