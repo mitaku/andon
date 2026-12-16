@@ -846,6 +846,15 @@ base の最新だけを外して印を残すときは、画面なら「Require b
 
 - **落ちたら見る所**: `gh api -X PUT` が 403・404 — ruleset を変えられるのは repo の管理者だけである。オーナーのアカウントで打つ。gate の記録に `reserve_update` が出ない — 上の command で 2 つが揃っているかと、条件表の `merge` が `rebase` でないかを見る。
 
+### PR の Artifacts を読む（preview を有効にする・止める）
+
+gate が判定した PR には、dispatcher が PR の Artifacts に「検証」と「レビュー」を出す（[ADR-0085](adr/0085-pr-artifacts.md)。[dispatcher.md](dispatcher.md) §2.19）。PR の本文はそのままで、Artifacts は足すだけ。出せなくても判定・マージ・片付けは止まらない。
+
+- **読む**: Artifacts は GitHub の public preview で、利用者ごとの設定で有効にする（手順は GitHub の文書 https://docs.github.com/en/pull-requests/reference/pull-request-artifacts ）。有効にした人の PR の画面にだけ Artifacts のタブが出る。有効にしていない人には見えないが、PR の本文だけで読める。
+- **止める**: プロジェクトごとに、オーナーが `projects/<slug>/project.json` に `"pr_artifacts": false` を書いて commit する（[contract.md](contract.md) §11）。書いていなければ出す。`project.json` が読めない間も出さない。
+- **確かめる**: 何を出したかは課題の `library/artifacts/published.json`（[contract.md](contract.md) §32）。出す中身は `andon issue publish <id> --dry-run` で、送らずに見られる。手で `andon issue publish <id>` を打てば、いちばん新しい gate の記録の head に出し直す。
+- **出せなかったとき**: dispatcher のログ（`hc read dispatcher`）に 1 行出る。同じ head は 3 回まで打ち直し、通知も問いも出さない。
+
 ## 11. dispatcher の確かめ
 
 ```bash

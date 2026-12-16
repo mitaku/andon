@@ -15,6 +15,7 @@
 //	                                     通知 signal で積み、andon signal mark-delivered で届けたと書く（signals.go。§2.2.1）
 //	前の振り返りのあとに片付いた担当の課題が project.json の chief_of_staff.retro_every 件（既定 25）
 //	                                  → kanban routine run retro（ルーチン retro が無い・paused・振り返りが残っていれば数えない。retro.go）
+//	判定済みでまだ出していない head    → 巡の lock を離したあと、別のプロセスで andon issue publish（PR の Artifacts。publish.go。§2.19）
 //	ハーネスの生の記録（~/.local/state/andon/otel/<slug>/） → 1 日に 1 回、30 日を過ぎたものと 10 GB を超えた分を消す（otel.go。§2.14）
 //
 // 通知の元（pickup.go。dispatcher.md §2.2・§2.3）: log.jsonl の続き・ready の差・doing の担当の端末の状態を拾って積む。
@@ -123,6 +124,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		busy := c.Pass(only)
 		unpass()
+		// 巡の lock を離してから、判定済みの head の PR の Artifact を別のプロセスに出させる（ADR-0085 決めたこと 5。終わりは待たない）
+		c.publishNext(only)
 		if once {
 			return 0
 		}

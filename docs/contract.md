@@ -29,6 +29,7 @@
 | §28 ダイジェストを送った結果（`sent.json`） | `schema/digest-sent.schema.json` |
 | §29 ボードの課題（`andon issue board --json`・`andon issue history --json` の出力） | `schema/issue-board.schema.json` |
 | §31 束の記録（`batch.jsonl`） | `schema/batch.schema.json` |
+| §32 PR の Artifact を出した記録（`published.json`） | `schema/published.schema.json` |
 
 `schema/process/` の2本（`workstream`・`state`）は、エージェントと機械の間の約束ではなく、オーナーが書く流れと状態の定義（`process/` の YAML）の形。読み方は [process/README.md](process/README.md)、検査は `tests/process.sh`（[ADR-0017](adr/0017-process-definitions.md)）。
 
@@ -74,6 +75,7 @@ projects/<slug>/kanban/
       retro.json                  振り返りの担当（§21。andon retro patterns が検査して書く。パターンの一覧）
       retro-applied.json          andon retro apply（§21。Chief of Staff が打つ。足した課題と捨てたパターン）
       batch.jsonl                 andon task（§31。束の課題の行の記録。行を足した・済んだ・持ち越した。追記だけ）
+      artifacts/published.json    andon issue publish（§32。PR の Artifacts に何を出したか。判定した head ごとに最後の回）
   chief-of-staff/launches.jsonl   andon open（§18。Chief of Staff は課題を持たないので kanban の直下）
   routines/<name>.yaml            オーナー（kanban のルーチン。形式は ledger.md。Andon が読む欄 idle_hours は §22 の下）
   log.jsonl                       kanban の CLI が書く（§22）。by で履歴を照合
@@ -1568,3 +1570,53 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
   - 断るもの（終了コード 2、何も書かない）: `--batch` と `--now`・`--later`・`--until` を一緒に受けた、束でないのに `--now` と `--later` のどちらか 1 つでない、`--until` だけ、`--later` に `--until` が無い（決めたこと 13。日付の無い「置いておく」は束に足す）、日付が `YYYY-MM-DD` でない、`--see` を束でなく受けた、束の名前が形に合わない、してほしいことか理由が空か 2 行以上か `-` で始まる。置いておく印を書く回（束と `--later`）を打った端末が `config.yaml` の `chief_of_staff` でなければ、終了コード 1 で何も書かない。
 - `andon task call <束の id> [--carry <番号,…>]` は、束の `later` と `later_until` を消して呼ぶ行にし、`--carry` の行を置いてある束へ持ち越す（無ければ作る。呼んだ束は除く）。済んだ行の持ち越しと、無い行は断る。もう持ち越した行は飛ばす（打ち直し）。打てるのは Chief of Staff の端末だけ。
 - `andon task close <束の id> [<番号,…>] [--bad <番号,…>]` は、行を済みにし、開いている行の数を `残りの行: <数>` で出す。`--bad` の行はおかしかった行で、両方に名指した行は `bad` にする。持ち越した行と無い行は断り、済んだ行は飛ばす。課題を閉じるのは今までどおり Chief of Staff の `kanban done` である。
+
+## 32. PR の Artifact を出した記録（`published.json`）
+
+`andon issue publish <id>` が、判定した head について PR の Artifacts（GitHub の public preview）に何を出したかの記録（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 5）。置き場は課題の `library/artifacts/published.json`。書くのはこの command だけで、`--dry-run` では書かない。
+
+```json
+{
+  "issue": "S-0012",
+  "heads": [
+    {
+      "head": "1111111111111111111111111111111111111111",
+      "at": "2026-12-16T05:00:20Z",
+      "attempts": 2,
+      "ok": false,
+      "artifacts": [
+        {"name": "検証", "hash": "sha256:5f1d0b6e2a4c8d9e7f3a1b2c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70", "ok": true},
+        {"name": "レビュー", "hash": "sha256:0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9", "ok": false, "error": "gh api の PUT が通らない: HTTP 503: Artifact storage is temporarily unavailable"}
+      ]
+    },
+    {
+      "head": "2222222222222222222222222222222222222222",
+      "at": "2026-12-16T06:10:02Z",
+      "attempts": 1,
+      "ok": true,
+      "artifacts": [
+        {"name": "検証", "hash": "sha256:9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0", "ok": true},
+        {"name": "レビュー", "hash": "sha256:1029384756afbecd1029384756afbecd1029384756afbecd1029384756afbecd", "ok": true}
+      ]
+    }
+  ]
+}
+```
+
+| キー | 意味 |
+|---|---|
+| `issue` | 課題 |
+| `heads[]` | 判定した head ごとに 1 行（古い順）。同じ head は 1 行で、打ち直すたびに書き直す |
+| `heads[].head` | gate が判定した head（いちばん新しい gate の記録の head）。Artifact はこの commit に結び付ける（PUT の `commit_oid`） |
+| `heads[].at` | 最後の回が終わった時刻（UTC） |
+| `heads[].attempts` | その head を打った回数。材料が読めずに諦めた回も数える |
+| `heads[].ok` | 最後の回で、出す Artifact を全部書けた。材料の無い Artifact は出さないので、出すものが無かった head は `artifacts` が空で `ok: true` |
+| `heads[].error` | 何も試す前に止まった理由（材料が読めない・PR の URL が読めない）。1 行。`ok` のときは書かない |
+| `heads[].artifacts[]` | Artifact ごとの結果。`name` は固定の名前（この command が出すのは `検証` と `レビュー`。決めたこと 4）、`hash` は作った本文の sha256、`ok` は書けたか、`error` は書けなかった理由（PUT の失敗・上限の時間切れ・作り終えた本文にセルの中の語が残った。1 行） |
+
+- **読み手**: dispatcher（`ok` の head と、`attempts` が 3 に届いた head を出し直さない。[dispatcher.md](dispatcher.md) §2.19）。gate・計測・振り返りは読まない。読めない（形が違う）記録は無いと取り違えず、その課題を出さない。
+- **出す課題**: `review` か `done` の、gate を通る課題（レビュアー・Chief Engineer・repo の無い課題・調べる課題は出さない）で、いちばん新しい gate の記録が `approve` か `needs_human` のもの。dispatcher が拾うのは、その記録が 24 時間以内のものだけ。手で打てば、24 時間を過ぎた記録でも、出し終えた head でも、いちばん新しい gate の記録の head に出し直す（1 回と数える）。gate の記録が無ければ断る（終了コード 3）。
+- **出さないとき**: `project.json` の `pr_artifacts` が `false` か、`project.json` が読めない（§11）ときは、送らず記録も書かずに終了コード 4。`--dry-run` は `project.json` を見ず、何も送らず書かずに、作った本文を標準出力に出す。
+- **中身**: 「検証」は `report.json` の `acceptance[]`（`text` があれば条件の文も）と `library/runs/` の記録の command・終了コード・見込み・commit・時刻で、検査の出力は載せない。「レビュー」は、レビューに数えるレビュアーの課題を作った順に並べた回ごとの `findings.json`（`text`・`checked` があれば）と、`report.json` の `waived[]`。外へ出す前に、秘密の形・セルのパス・そのプロジェクトの課題番号・セルの名前を省いて「［セルの中の記録のため省略］」と書き、作り終えた本文にまた当てる。残ればその Artifact は出さない（決めたこと 10）。セルの名前が repo の名前に含まれるときは、もう外に出ている語として省かない（[decisions/2026-12-16-pr-artifact-cell-name-in-repo.md](decisions/2026-12-16-pr-artifact-cell-name-in-repo.md)）。
+- **送り方**: `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/artifacts/<名前> --input -` に `{"type": "generic", "body": …, "commit_oid": <head>}` を標準入力で渡す（決めたこと 12）。1 回は全部で 20 秒を上限にし、過ぎたら残りを諦める。kanban の lock も dispatcher の控えの lock も取らず、課題の `library/artifacts/.publish.lock` だけを取る（ほかの publish が持っていれば終了コード 5）。
+

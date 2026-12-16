@@ -89,6 +89,8 @@ Andon ではこれに、ターンの切れ目で渡すフック（§3 の経路�
 
 全部のプロジェクトを回したあと、巡の終わりにセルで 1 回、セルの CPU の使い方を測って記録する（前の記録から 5 分たっていれば。§2.16）。失敗はログに 1 行で、巡は止めない。
 
+巡の lock（`.pass.lock` と控えの lock）を離したあと、判定済みでまだ出していない head を持つ課題を 1 つだけ、別のプロセスの `andon issue publish` に渡す（§2.19）。終わりは待たない。
+
 `kanban tick`（§2.1）と件数のきっかけは**3 と 4 の間**（3a）に置く。ルーチンが足した課題を同じ巡の `ready`（4a）で拾えるように。
 
 同じ巡で起きた出来事の扱い（上の順の帰結）:
@@ -393,6 +395,16 @@ Herdr App の Update HC は `~/.local/bin/herdr-core` を実ファイルで置�
 - **片付けること**: `andon issue finish` が、端末を止めて消し、端末が残したプロセスを止め、detached の worktree を消して done にする。レビュアーの記録（`issues/<rev>/` の報告と `library/findings.json`）は消さない。同じ課題の次の回は、別の子課題・別の端末・別の worktree で起動する（§5 の P6a）ので、返したレビュアーの端末は使わない。
 - **失敗**: finish が通らなければログに 1 行（課題ごとに、同じ理由が続く間は 1 行）で、巡は止めない。次の巡で打ち直す。通知は積まない。
 
+### 2.19 PR の Artifacts を出す
+
+gate が判定した head について、PR の Artifacts（GitHub の public preview）に「検証」と「レビュー」を出す（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 5。中身と記録の形は [contract.md](contract.md) §32）。出すのは `andon issue publish <id>` だけで、dispatcher はそれを起動するだけ。
+
+- **間**: 巡ごと。全部のプロジェクトを回し、巡の lock（`.pass.lock` と控えの lock）を離したあと。`andon dispatcher run --once` でも同じ。
+- **拾う課題**: `review` か `done` の、gate を通る課題（レビュアー・Chief Engineer・repo の無い課題・調べる課題を除く）で、いちばん新しい gate の記録が `approve` か `needs_human`、その記録が 24 時間以内で、その head の `published.json` の行が無いか、`ok` でなく `attempts` が 3 に届いていないもの。差し戻し（`fix`）・`wait`・`behind` では出さない。拾う課題があるプロジェクトだけ `project.json` を読み、`pr_artifacts` が `false` か読めなければ、そのプロジェクトは拾わない。片付けた時刻（`updated`）が 24 時間より前の `done` の課題は、gate の記録を読まずに飛ばす（片付けは判定のあと）。
+- **セルで 1 つ**: 控えの置き場の `.publish.lock` を dispatcher が取り、起動した `andon issue publish` に渡して手放す。lock は渡した子が終わるまで残り、取れない巡は何もしない。1 巡に起動するのは 1 課題だけで、残りは次の巡が同じ見方で拾う。
+- **待たない**: 子は別のセッションで動き、dispatcher（`--once` の回も）は終わりを待たない。PUT が返らなくても、巡・`drain`・判定・マージ・片付けは止まらない。`andon issue publish` は kanban の lock も控えの lock も取らない。
+- **失敗**: 子の標準エラーは dispatcher のログに出る（出せなかった回に 1 行）。通知も問いも出さない。打ち直しは次の巡が拾う（3 回まで）。
+
 ---
 
 ## 3. 誰に・いつ・どう届けるか
@@ -631,6 +643,7 @@ Chief of Staff が1ターンも使わずに、レビュー依頼から片付け�
 | 33 | セルの CPU の使い方を記録する（`~/.local/state/andon/cpu/`。§2.16） | dispatcher（巡の終わりにセルで 1 回）。ほかに書く者はいない | 同じ間を 2 度数えて行が二重になる・差を出す元が混ざる | ①`.dispatcher.lock`（#1。セルに dispatcher は 1 本）＋②前の記録 `.last.json` の時刻（5 分たつまで書かない）。先に `.last.json` を一時ファイル＋rename で書き換えてから行を足すので、間で落ちると行が 1 つ欠けるだけで、同じ間を 2 度数えない。片付けは消すだけ（2 度走っても同じ） |
 | 34 | ruleset を続けて読めないを届ける（通知 `gate` の `ruleset_unread`。§5） | dispatcher（1 巡の 5g）だけ。merge の記録を読むだけで、書かない。数えるのは merge | 同じ続きの知らせが 2 通届く | ②控えの `RulesetUnread`（課題 → 届けた head と続きの最初の時刻 `rules_unread_since` の組。同じ値では積まない。merge の記録で続きが替われば捨てる）。控えは待ちの通知と一緒に保存するので、保存の前に落ちれば次の巡で積み直し、保存したあとは積まない |
 | 35 | 返したレビュアーを片付ける（`andon issue finish`。§2.18） | dispatcher（1 巡の 5a）。元の課題の finish（`andon issue merge`・`settle`・Chief of Staff の手）も、done でないレビュアーの子課題を片付ける | 2 度目の finish は、done の課題に打てないので断られる（ログに 1 行） | ①控えの lock（#2。プロジェクトごとに直列）＋`andon issue` の lock（`<slug>.issue.lock`。finish・merge・settle・resume は命令の間ずっと持つ）＋④kanban の status（finish は `review` の課題にだけ打つ。done は打てない） |
+| 36 | PR の Artifacts を出す（`andon issue publish`。§2.19） | dispatcher（巡の lock を離したあと。1 巡に 1 課題）。Chief of Staff かオーナーが手で打つこともある | 同じ head の同じ名前が 2 度送られる。中身と commit が同じなら GitHub はバージョンを増やさない。手の 2 本目と dispatcher の 1 本が同じ課題で重なりうる | ①セルの `.publish.lock`（dispatcher が取って子に渡す。セルで 1 本）＋課題の `library/artifacts/.publish.lock`（取れなければ終了コード 5）＋④`published.json` の `ok` と `attempts`（出し終えた head と 3 回失敗した head を拾わない） |
 
 ### 7.3 守りが無い所（直さない。報告のための一覧）
 

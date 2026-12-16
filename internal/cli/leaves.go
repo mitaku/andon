@@ -17,6 +17,7 @@ import (
 	"andon/internal/otel"
 	"andon/internal/pkgversion"
 	"andon/internal/plantinit"
+	"andon/internal/prartifact"
 	"andon/internal/process"
 	"andon/internal/publish"
 	"andon/internal/retro"
@@ -148,6 +149,10 @@ var leaves = []leaf{
 		usage: gate.Usage, examples: []string{"issue gate S-0012 --dry-run"},
 		exits:  []exit{{1, "fix（担当へ戻す）"}, {3, "道具か kanban の誤り"}, {4, "needs_human（オーナーが見る）"}, {5, "wait（記録しない）"}, {6, "behind（積んだ課題の前の PR 待ち）"}},
 		writes: true, project: true, json: jsonAlways, run: gate.Main},
+	{name: "issue publish", who: []who{machine, role}, about: "判定した head の「検証」と「レビュー」を PR の Artifacts に出す（dispatcher が判定のあとに打つ）",
+		usage: prartifact.Usage, examples: []string{"issue publish S-0012 --dry-run"},
+		exits:  []exit{{1, "出せなかった（published.json に理由）"}, {3, "gate の記録が無い・gate の回らない課題"}, {4, "pr_artifacts が false か project.json が読めない"}, {5, "同じ課題の publish が動いている"}},
+		writes: true, project: true, run: prartifact.Main},
 	{name: "issue show", who: []who{role}, about: "予約キー・report.json・レビューの照合を JSON で出す",
 		usage: issue.ShowUsage, examples: []string{"issue show S-0012"}, project: true, json: jsonAlways, run: issue.Show},
 	{name: "issue trace", who: []who{owner, role}, about: "課題 1 件の流れ（段・起動・プロンプト・モデルの呼び出しとツール）を 1 本の木にして出す（読むだけ）",

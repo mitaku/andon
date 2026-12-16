@@ -2400,5 +2400,49 @@ jq -e --rawfile b "kanban/issues/$tmade/brief.md" '.brief == $b and ([.checks[] 
   || die "start --dry-run がトリアージの直しの課題の欄を書き直す: $(jq -c '{brief, checks: [.checks[] | select(.name == "copy")]}' "$tmp/dry")"
 ok 'start: トリアージの apply が足した直しの課題の依頼書は、既定から変えた行に ★ があり、start --dry-run が欄を書き直さない'
 
+# publish（ADR-0085 受け入れ条件 5。ADR-0085 決めたこと 3・5）: project.json の pr_artifacts が false か、project.json が読めないとき、PUT は届かない。
+# gate の記録が無い課題で手で打つと断る。--dry-run はファイルを作らず送らない。通るときは判定した head に結び付けて「検証」を出す
+gh_scene publish
+cat > "$tmp/bin/gh" <<EOF
+#!/bin/sh
+case "\$1 \$2 \$3 \$4" in
+  "api -X PUT repos/example/app/pulls/7/artifacts/"*) echo "\$4" >> "$tmp/gh-put"; cat >> "$tmp/gh-put-body"; echo >> "$tmp/gh-put-body"; exit 0 ;;
+esac
+exec "$tmp/gh0" "\$@"
+EOF
+chmod +x "$tmp/bin/gh"; rm -f "$tmp/gh-put" "$tmp/gh-put-body"
+puts() { if [ -f "$tmp/gh-put" ]; then wc -l < "$tmp/gh-put" | tr -d ' '; else echo 0; fi; }
+pb=$(git -C "$appdir" rev-parse HEAD)
+pa=$(kanban add 'Artifact を出す' --repo github.com/example/app)
+pl=kanban/issues/$pa/library; mkdir -p "$pl/gate" "$pl/runs"
+jq -n --arg c "$pb" '{commit: $c, pr: "https://github.com/example/app/pull/7", acceptance: [{id: "1", result: "pass", evidence: "go test の出力 library/runs/1.log", run: 1, text: "判定が同じ。"}]}' > "$pl/report.json"
+jq -n --arg c "$pb" '{id: 1, command: ["go", "test", "./..."], expect: "pass", exit_code: 0, commit: $c, dirty: false, started_at: "2026-12-16T05:00:00Z", finished_at: "2026-12-16T05:00:01Z", output: "runs/1.log", output_bytes: 9, truncated: false}' > "$pl/runs/1.json"
+echo 'secret-output-line' > "$pl/runs/1.log"
+pn=$(kanban add 'gate の記録が無い' --repo github.com/example/app)
+rc=0; "$andon" issue publish "$pn" > "$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 3 ] && grep -q 'gate の記録が無い' "$tmp/err" && [ "$(puts)" = 0 ] || die "gate の記録が無い課題で手で打っても断らない: rc=$rc $(cat "$tmp/err")"
+jq -n --arg h "$pb" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{at: $at, id: "x", head: $h, decision: "needs_human", reasons: []}' > "$pl/gate/$pb.json"
+"$andon" issue publish "$pa" --dry-run > "$tmp/out" 2>"$tmp/err" || die "--dry-run が落ちた: $(cat "$tmp/err")"
+grep -q '^# 検証' "$tmp/out" && grep -q '判定が同じ。' "$tmp/out" && ! grep -q 'secret-output-line' "$tmp/out" && [ "$(puts)" = 0 ] && [ ! -e "$pl/artifacts" ] \
+  || die "--dry-run が本文を出さないか、送るかファイルを作った: $(cat "$tmp/out"; ls "$pl")"
+jq '.pr_artifacts = false' "$tmp/plant/projects/demo/project.json" > "$tmp/p.json" && cp "$tmp/p.json" "$tmp/plant/projects/demo/project.json"
+GIT_AUTHOR_EMAIL=owner@example.com git -C "$tmp/plant" commit -qam 'pr_artifacts: false'
+rc=0; "$andon" issue publish "$pa" > "$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 4 ] && grep -q 'pr_artifacts が false' "$tmp/err" && [ "$(puts)" = 0 ] && [ ! -e "$pl/artifacts" ] || die "pr_artifacts が false でも出す: rc=$rc $(cat "$tmp/err")"
+jq 'del(.pr_artifacts)' "$tmp/plant/projects/demo/project.json" > "$tmp/p.json" && cp "$tmp/p.json" "$tmp/plant/projects/demo/project.json"
+git -C "$tmp/plant" commit -qam 'オーナーでない者が書いた project.json'
+rc=0; "$andon" issue publish "$pa" > "$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 4 ] && grep -q 'project.json が読めない' "$tmp/err" && [ "$(puts)" = 0 ] && [ ! -e "$pl/artifacts" ] || die "project.json が読めないのに出す: rc=$rc $(cat "$tmp/err")"
+jq '.pr_artifacts = true' "$tmp/plant/projects/demo/project.json" > "$tmp/p.json" && cp "$tmp/p.json" "$tmp/plant/projects/demo/project.json"
+GIT_AUTHOR_EMAIL=owner@example.com git -C "$tmp/plant" commit -qam 'pr_artifacts: true'
+"$andon" issue publish "$pa" > "$tmp/out" 2>"$tmp/err" || die "読める project.json で出せない: $(cat "$tmp/err")"
+[ "$(cat "$tmp/gh-put")" = 'repos/example/app/pulls/7/artifacts/%E6%A4%9C%E8%A8%BC' ] && jq -e --arg h "$pb" '.type == "generic" and .commit_oid == $h and (.body | test("判定が同じ。")) and (.body | test("secret-output-line") | not)' "$tmp/gh-put-body" >/dev/null \
+  || die "「検証」を判定した head に結び付けて 1 回だけ送らない: $(cat "$tmp/gh-put" "$tmp/gh-put-body")"
+jq -e --arg h "$pb" '.issue != null and (.heads | length) == 1 and .heads[0].head == $h and .heads[0].ok and .heads[0].attempts == 1 and ([.heads[0].artifacts[].name] == ["検証"])' "$pl/artifacts/published.json" >/dev/null \
+  || die "published.json が出したことを書かない: $(cat "$pl/artifacts/published.json")"
+emit "$pl/artifacts/published.json" published.json
+rm -f "$tmp/gh-put" "$tmp/gh-put-body"; gh_restore
+ok 'publish: pr_artifacts が false か project.json が読めなければ送らず、gate の記録が無ければ断り、--dry-run は何も作らない。出すときは判定した head に結び付ける（ADR-0085 受け入れ条件 5）'
+
 [ -z "$gh_open" ] || die "場面「$gh_open」が gh_restore で終わらないまま検査が終わった（偽の gh を初めの形に戻していない）"
 echo "all passed ($pass)"

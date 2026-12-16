@@ -964,6 +964,12 @@ func nameOK(v string) bool {
 	return true
 }
 
+// Reviewers は課題 t のレビューに数えるレビュアーの課題（CheckReview と同じ選び方。古い順）。PR の Artifact の「レビュー」が全部の回を読む。
+func (l *Ledger) Reviewers(rows []Row, tasks []Issue, t Issue) []string {
+	picked, _ := l.reviewers(rows, tasks, t)
+	return picked
+}
+
 // reviewers は、課題 t の review か done の子の課題のうち、レビューに数えるもの（作成が dispatcher か Chief of Staff で、
 // profile が実装と別ブランドの *-review）を古い順に返す。2つ目の戻り値は、数えない子のうちレビュアーに見えるもの（profile が *-review）で、
 // 理由の文に名指す。担当の子の課題（profile が *-review でない）はどちらにも入れない。
