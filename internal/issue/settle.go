@@ -23,8 +23,9 @@ import (
 	"andon/internal/ledger"
 )
 
-// prPoll は同じ PR を GitHub に聞く間隔（dispatcher は doing・review の課題がある間は5秒ごとに打つので、gh の上限を食わない。dispatcher.md §2.7）。
-const prPoll = time.Minute
+// prPoll は同じ PR を GitHub に聞く間隔（巡は doing・review の課題がある間は5秒ごとに回るので、gh の上限を食わない。dispatcher は記録の at から
+// prPoll たつまで settle を打たない〈dispatcher.SettleQuiet〉ので、ここを変えると dispatcher の窓も変わる。dispatcher.md §2.7）。
+const prPoll = dispatcher.PRPoll
 
 // settleOn は settle が PR を見る課題の status（doing のうちにオーナーがマージした PR も片付ける。dispatcher.md §2.7）。
 var settleOn = []string{"review", "doing"}

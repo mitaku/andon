@@ -208,9 +208,15 @@ func TestCloseReturned(t *testing.T) {
 		}
 	}
 
+	// 次からの巡は、端末を見てから reviewerLook たった形にする（見た印を消す。間隔そのものは TestCloseReturnedLooksOncePerMinute が見る）
+	look := func() {
+		p.c.looked = nil
+		p.closeReturned(now)
+	}
+
 	// log.jsonl を読み切れなかった巡は片付けない（最後の review の行を取りこぼして、返し直した時刻より前から数えうる）
 	p.rowsErr = errors.New("読めない行を飛ばした")
-	p.closeReturned(now)
+	look()
 	if got := called(); got != nil {
 		t.Fatalf("log.jsonl を読み切れない巡で打った andon = %q", got)
 	}
@@ -219,22 +225,22 @@ func TestCloseReturned(t *testing.T) {
 	// 読み直しの変種: 課題の一覧を読み直せない巡と、読み直すと元の課題の finish が先に片付けていた（done）巡は打たない
 	list, _ := os.ReadFile(filepath.Join(d, "list.json"))
 	put("list.json", "壊れた一覧")
-	p.closeReturned(now)
+	look()
 	if got := called(); got != nil {
 		t.Fatalf("課題の一覧を読み直せない巡で打った andon = %q", got)
 	}
 	put("list.json", strings.ReplaceAll(string(list), `"status":"review"`, `"status":"done"`))
-	p.closeReturned(now)
+	look()
 	if got := called(); got != nil {
 		t.Fatalf("読み直すと done の課題に打った andon = %q", got)
 	}
 	put("list.json", string(list))
 
-	// 片付けられなければログに 1 行で、同じ理由は繰り返さない。次の巡で打ち直す
+	// 片付けられなければログに 1 行で、同じ理由は繰り返さない。次に端末を見る巡で打ち直す
 	put("finish-rc", "1")
 	log.Reset()
-	p.closeReturned(now)
-	p.closeReturned(now)
+	look()
+	look()
 	if got := called(); len(got) != 8 {
 		t.Fatalf("2 巡で打った andon = %q（同じ 4 件を巡ごとに打ち直す）", got)
 	}
