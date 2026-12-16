@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -125,6 +126,9 @@ func sinceTag(repo string) (tag, at, def string, err error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", "", "", fmt.Errorf("checkout が無い: %s", dir)
 	}
+	if err := versionRepoRoot(dir); err != nil {
+		return "", "", "", err
+	}
 	refs, err := versionGit(dir, "ls-remote", "--symref", "origin", "HEAD", "refs/tags/*")
 	if err != nil {
 		return "", "", "", err
@@ -200,6 +204,25 @@ func mergedSince(repo, def, at string) (int, error) {
 	return n, nil
 }
 
+// versionRepoRoot は、dir そのものが git の repo であることを確かめる。読めなければ git の理由の 1 行を添える。
+func versionRepoRoot(dir string) error {
+	if _, err := versionGit(dir, "rev-parse", "--git-dir"); err != nil {
+		return fmt.Errorf("checkout を git の repo として読めない: %s（%v）", dir, err)
+	}
+	return nil
+}
+
+// versionGitDir は、clone の置き場 dir の git の置き場（dir/.git が在ればそれ、無ければ dir。bare の repo）を、環境変数の形で返す。
+// GIT_DIR を渡すと git は上のフォルダを辿らない。渡さないと、dir が repo でないとき（作りかけの clone・repo でないフォルダを指す
+// symlink・確かめたあとの差し替え）に、外側の repo（GHQ_ROOT を囲む repo）のタグと既定の branch を clone のものとして数える。
+// internal/triage の cloneGitDir と同じ。打つのは作業ツリーを要らない git だけなので、GIT_WORK_TREE は渡さない。
+func versionGitDir(dir string) string {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return "GIT_DIR=" + filepath.Join(dir, ".git")
+	}
+	return "GIT_DIR=" + dir
+}
+
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/triage の gitIn と同じ）。
 // 待つのは versionTimeout まで。過ぎたら git を止め、子のプロセスが出力を握っていても少し待って諦める。
 func versionGit(dir string, args ...string) (string, error) {
@@ -211,6 +234,9 @@ func versionRun(name string, args ...string) (string, error) {
 	defer cancel()
 	c := exec.CommandContext(ctx, name, args...)
 	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if name == "git" {
+		c.Env = append(c.Env, versionGitDir(args[1])) // -C <dir>
+	}
 	c.WaitDelay = 5 * time.Second
 	var errb strings.Builder
 	c.Stderr = &errb

@@ -437,3 +437,120 @@ func versionGitTimeout(t *testing.T, hang string) {
 		t.Errorf("返らない git の理由がログに無い: %s", c.log.String())
 	}
 }
+
+// clone の置き場が repo でないとき、sinceTag は外側の repo（GHQ_ROOT を囲む、origin とタグを持つ repo）を辿らず、誤りを返す。
+// 辿ると、外側の repo のタグを clone のものとして数える。置き場が外側の repo の中を指す symlink の形と、確かめたあと
+// （ls-remote の直前）に clone の .git が消える形も見る。
+func TestSinceTagSkipsOuterRepo(t *testing.T) {
+	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink", "確かめたあとに差し替わる"} {
+		t.Run(shape, func(t *testing.T) { sinceTagOuter(t, shape) })
+	}
+}
+
+func sinceTagOuter(t *testing.T, shape string) {
+	outer := t.TempDir()
+	t.Setenv("HOME", outer)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git が無い")
+	}
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(real, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	origin, work := filepath.Join(outer, "o.git"), filepath.Join(outer, "work")
+	run("init", "-q", "--bare", "-b", "main", origin)
+	run("init", "-q", "-b", "main", work)
+	run("-C", work, "remote", "add", "origin", origin)
+	run("-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+	run("-C", work, "tag", "v0.1.0")
+	run("-C", work, "push", "-q", "origin", "main", "v0.1.0")
+	ghq := filepath.Join(work, "ghq")
+	t.Setenv("GHQ_ROOT", ghq)
+	clone := filepath.Join(ghq, "example.com/sample/site")
+	if err := os.MkdirAll(filepath.Dir(clone), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	switch shape {
+	case "repo でないフォルダ":
+		if err := os.Mkdir(clone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	case "外側の repo の中を指す symlink":
+		plain := filepath.Join(work, "plain")
+		if err := os.Mkdir(plain, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(plain, clone); err != nil {
+			t.Fatal(err)
+		}
+	case "確かめたあとに差し替わる":
+		// clone は origin を持つ本物の repo。確かめ（rev-parse）のあと、ls-remote の直前に偽の git が clone の .git を消す
+		run("init", "-q", clone)
+		run("-C", clone, "remote", "add", "origin", origin)
+		bin := t.TempDir()
+		script := "#!/usr/bin/env bash\nfor a in \"$@\"; do [ \"$a\" = ls-remote ] && rm -rf " + clone + "/.git; done\nexec " + real + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	if tag, _, _, err := sinceTag("example.com/sample/site"); err == nil {
+		t.Errorf("repo でない clone で外側の repo を辿った: tag %q", tag)
+	} else if shape != "確かめたあとに差し替わる" && !strings.Contains(err.Error(), "repo として読めない") {
+		t.Errorf("repo として読めない理由でない: %v", err)
+	}
+}
+
+// clone の .git が gitdir: のファイル（worktree・--separate-git-dir・submodule と同じ相対の gitdir）でも、GIT_DIR に渡した
+// ファイルを git が辿り、sinceTag は origin のタグを読める。
+func TestSinceTagReadsGitFile(t *testing.T) {
+	for _, shape := range []string{"worktree", "separate-git-dir", "相対の gitdir"} {
+		t.Run(shape, func(t *testing.T) {
+			d := t.TempDir()
+			t.Setenv("HOME", d)
+			t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			git := func(args ...string) {
+				t.Helper()
+				if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+			origin, seed, ghq := filepath.Join(d, "o.git"), filepath.Join(d, "seed"), filepath.Join(d, "ghq")
+			git("init", "-q", "--bare", "-b", "main", origin)
+			git("init", "-q", "-b", "main", seed)
+			git("-C", seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+			git("-C", seed, "tag", "v0.1.0")
+			git("-C", seed, "push", "-q", origin, "main", "v0.1.0")
+			t.Setenv("GHQ_ROOT", ghq)
+			clone := filepath.Join(ghq, "example.com/sample/site")
+			if err := os.MkdirAll(filepath.Dir(clone), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			switch shape {
+			case "worktree":
+				main := filepath.Join(d, "main")
+				git("clone", "-q", origin, main)
+				git("-C", main, "worktree", "add", "-q", "-b", "x", clone)
+			case "separate-git-dir":
+				git("clone", "-q", "--separate-git-dir="+filepath.Join(d, "sep.git"), origin, clone)
+			case "相対の gitdir":
+				git("clone", "-q", "--separate-git-dir="+filepath.Join(filepath.Dir(clone), ".site.git"), origin, clone)
+				if err := os.WriteFile(filepath.Join(clone, ".git"), []byte("gitdir: ../.site.git\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(clone, ".git")); err != nil || !strings.HasPrefix(string(b), "gitdir: ") {
+				t.Fatalf("検査の前提: clone の .git が gitdir: のファイルでない: %q %v", b, err)
+			}
+			if tag, _, _, err := sinceTag("example.com/sample/site"); err != nil || tag != "v0.1.0" {
+				t.Errorf("gitdir: のファイルの clone を読めない: tag %q, err %v", tag, err)
+			}
+		})
+	}
+}

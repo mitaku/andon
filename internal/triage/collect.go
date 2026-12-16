@@ -173,6 +173,9 @@ func latestMainCtx(ctx context.Context, repo string) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("checkout が無い: %s", dir)
 	}
+	if err := repoRoot(ctx, dir); err != nil {
+		return "", err
+	}
 	sym, err := gitInCtx(ctx, dir, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
@@ -193,14 +196,34 @@ func latestMainCtx(ctx context.Context, repo string) (string, error) {
 	return gitInCtx(ctx, dir, "rev-parse", "--verify", "-q", ref+"^{commit}")
 }
 
-// SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/issue の finish と同じ）。
+// repoRoot は、dir そのものが git の repo（作業ツリーの根か bare の repo）であることを確かめる。読めなければ git の理由の 1 行を添える。
+func repoRoot(ctx context.Context, dir string) error {
+	if _, err := gitInCtx(ctx, dir, "rev-parse", "--git-dir"); err != nil {
+		return fmt.Errorf("checkout を git の repo として読めない: %s（%v）", dir, err)
+	}
+	return nil
+}
+
+// cloneGitDir は、clone の置き場 dir の git の置き場（dir/.git が在ればそれ、無ければ dir。bare の repo）を、環境変数の形で返す。
+// GIT_DIR を渡すと git は上のフォルダを辿らない。渡さないと、dir が repo でないとき（作りかけの clone・repo でないフォルダを指す
+// symlink・確かめたあとの差し替え）に、外側の repo（GHQ_ROOT や一時の置き場を囲む repo）の origin と木を clone のものとして読む。
+// 打つのは作業ツリーを要らない git だけなので、GIT_WORK_TREE は渡さない。
+func cloneGitDir(dir string) string {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return "GIT_DIR=" + filepath.Join(dir, ".git")
+	}
+	return "GIT_DIR=" + dir
+}
+
+// SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/issue の finish と同じ）。dir は clone の置き場で、
+// GIT_DIR を渡して上のフォルダを辿らせない（cloneGitDir）。
 func gitIn(dir string, args ...string) (string, error) {
 	return gitInCtx(context.Background(), dir, args...)
 }
 
 func gitInCtx(ctx context.Context, dir string, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", cloneGitDir(dir))
 	if ctx.Done() != nil {
 		// 期限のある呼び出しでは、git の子（remote helper など）も一緒に止める。git だけを止めると、子が標準出力か標準エラーの
 		// pipe を持ち続けて読み取りが終わらない。プロセスグループごと止め、それでも閉じない pipe は WaitDelay で切る
