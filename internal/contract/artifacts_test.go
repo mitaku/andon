@@ -15,7 +15,9 @@ func TestArtifactFields(t *testing.T) {
 	}
 	read := func(b []byte) error {
 		p := filepath.Join(t.TempDir(), "findings.json")
-		os.WriteFile(p, b, 0o644)
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
 		_, err := ReadFindings(p)
 		return err
 	}
