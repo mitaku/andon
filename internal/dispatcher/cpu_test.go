@@ -1033,11 +1033,15 @@ func TestRecordCPUSplitClamped(t *testing.T) {
 	f.sys(60, 50, 0)
 	f.set(70, 1, 4, 0, 0, "/", "bash", "high.sh")
 	f.set(80, 70, 5, 80, 0, "/", "go", "b") // ユーザーの時間だけ 80 使って、カーネルが刈り取る
+	f.set(90, 1, 6, 0, 0, "/", "go", "c")   // pid 1 の直の子。カーネルの時間だけ 30 使って、カーネルが刈り取る
+	f.sys(90, 30, 0)
 	if _, err := RecordCPU(dir, t0); err != nil {
 		t.Fatal(err)
 	}
 	f.gone(60)
 	f.gone(80)
+	f.gone(90)
+	f.set(1, 0, 1, 40, 0, "/", "init")             // 全体 40−30=10、カーネル 0−30=−30（pid 1 は引き残りを 0 にされない）
 	f.set(50, 1, 2, 100, 0, "/", "bash", "low.sh") // 全体 100−50=50、カーネル 0−50=−50
 	f.set(70, 1, 4, 0, 0, "/", "bash", "high.sh")  // 全体 100−80=20、カーネル 100−0=100
 	f.sys(70, 100, 0)
@@ -1051,6 +1055,9 @@ func TestRecordCPUSplitClamped(t *testing.T) {
 	}
 	if got := l.CmdsSplit["bash high.sh"]; got.User != 0 || got.System != 20*cpuTick {
 		t.Errorf("カーネルの時間を全体の分までにしない: %+v", got)
+	}
+	if got := l.CmdsSplit["init"]; got.User != 10*cpuTick || got.System != 0 {
+		t.Errorf("pid 1 の負のカーネルの時間を 0 にしない: %+v", got)
 	}
 }
 
