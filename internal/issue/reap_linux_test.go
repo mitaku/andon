@@ -744,3 +744,36 @@ func TestReapScopesSameScopeThreeTerminals(t *testing.T) {
 		}
 	}
 }
+
+// レビューの指摘: 素のシェルの前の端末で、控えも無く pid の環境から印も読めないときは、端末を止めず、起動もせず、kanban も
+// 変えない（止めると、前の世代の端末が残したプロセスを finish で止める口が無くなる）。変種ごとに印の読めない形を置く。
+func TestResumeRefusesBareShellWithoutScope(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  []string
+		pid1 bool
+	}{
+		{name: "環境に印が無い", env: []string{"HC_SCOPE=", "HC_TERMINAL_ID=t50"}},
+		{name: "番号が違う", env: []string{"HC_SCOPE=andon-test-bare-x", "HC_TERMINAL_ID=t51"}},
+		{name: "pid が1", pid1: true},
+		{name: "印に空白", env: []string{"HC_SCOPE=andon-test-bare x", "HC_TERMINAL_ID=t50"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := resumeFixture(t)
+			pid := 1
+			if !c.pid1 {
+				pid = startProc(t, t.TempDir(), c.env, "sleep", "345").Process.Pid
+			}
+			writeFile(t, filepath.Join(f.root, "get-t50.json"), fmt.Sprintf(`{"state":"live","pid":%d,"argv":["/bin/bash"],"foreground":{"argv":["/bin/bash"]},"labels":{}}`, pid))
+			rc, _, errb := f.resume()
+			if rc == 0 || !strings.Contains(errb, "t50") {
+				t.Fatalf("印を読めないのに起動した: rc=%d err=%q calls=%q", rc, errb, f.calls())
+			}
+			for _, call := range f.calls() {
+				if strings.HasPrefix(call, "hc keep") || strings.HasPrefix(call, "hc kill") || strings.HasPrefix(call, "hc run ") || strings.HasPrefix(call, "kanban set") {
+					t.Fatalf("印を読めないのに止めたか起動したか kanban を変えた: %q", f.calls())
+				}
+			}
+		})
+	}
+}

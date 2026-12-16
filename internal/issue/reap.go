@@ -131,11 +131,17 @@ func warnScope(stderr io.Writer, err error) {
 // retireShell は、素のシェルに替わった前の端末を、印を控えてから止める（keep を外して kill）。消さない（hc rm を打たない）。
 // finish が終わった端末として引き、控えた印で、前の端末の中で起動したハーネスが残したプロセスを止める。
 // 起動のときの控えに、シェルの pid の環境の印を足して控え直す（起き直して印が変わっても、起動のときの印を捨てない）。
-// 控え直せなければ止めずに理由を返す（止めると今の印を読む口が無くなる）。返すのは控えた印の並び（無ければ空）。
+// 印を読めない（控えも pid の環境の印も無い）か控え直せなければ、止めずに理由を返す（止めると今の印を読む口が無くなる）。
+// 返すのは控えた印の並び。
 func retireShell(addr string) (string, error) {
 	r, err := terminalScope(addr, true)
 	if err != nil {
 		return "", fmt.Errorf("%v（端末の印を読めないので、端末を止めない）", err)
+	}
+	// 控えも無く、pid の環境からも印を読めない（印が無い・番号が違う・pid が読めない）: 止めると前の端末が残したプロセスを
+	// finish で止める口が無くなるので、止めずに理由を返す。片付けをしない所（Linux の外）は今までどおり止める
+	if reapSupported && len(r.scopes) == 0 {
+		return "", fmt.Errorf("端末 %s の印（HC_SCOPE）を控えからも pid の環境からも読めない（hc get %s --json の pid と、その環境の HC_SCOPE・HC_TERMINAL_ID で確かめる）。端末を止めない", addr, addr)
 	}
 	if err := relabel(addr, r); err != nil {
 		return "", fmt.Errorf("hc label %s に失敗（端末の印を控えられないので、端末を止めない）", addr)

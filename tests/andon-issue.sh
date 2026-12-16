@@ -1407,7 +1407,8 @@ expect_fail "端末 $a1 がもう動いている" "$andon" issue resume "$r1" --
 ok 'resume --dry-run: todo・端末が動いている課題では理由を言って止まる'
 
 # 起き直し: 端末は素のシェルで戻り、worktree は消えた（.git/worktrees の登録は残る）
-echo '{"state":"live","argv":["/bin/bash"],"foreground":{"argv":["/bin/bash"]},"labels":{}}' > "$tmp/hc/get-$a1"
+# 起動のときに控えた印（ラベル scope）を持つ。印を読めない素のシェルは、resume が止めずに断る（go test の internal/issue が見る）
+echo '{"state":"live","argv":["/bin/bash"],"foreground":{"argv":["/bin/bash"]},"labels":{"scope":"andon-test-a1"}}' > "$tmp/hc/get-$a1"
 rm -rf "$rwt"
 expect_fail "セッション $sess の記録が無い" "$andon" issue resume "$r1" --dry-run
 expect_fail "の記録が無い" "$andon" issue resume "$r1"
