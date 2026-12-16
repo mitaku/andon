@@ -60,3 +60,31 @@ func silentOrigin(t *testing.T, stuck, hold string) {
 		t.Errorf("待つ長さを過ぎた理由の 1 行でない: %q", got)
 	}
 }
+
+// clone の置き場が repo でないとき、latestMainCtx は外側の repo（GHQ_ROOT を囲む、origin を持つ repo）を辿らず、
+// repo でないことを誤りで返す。辿ると、外側の repo の既定の branch の commit を clone のものとして返してしまう。
+func TestLatestMainSkipsOuterRepo(t *testing.T) {
+	outer := t.TempDir()
+	origin, work := filepath.Join(outer, "o.git"), filepath.Join(outer, "work")
+	for _, args := range [][]string{{"init", "-q", "--bare", "-b", "main", origin}, {"init", "-q", "-b", "main", work}, {"-C", work, "remote", "add", "origin", origin},
+		{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a"}, {"-C", work, "push", "-q", "origin", "main"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	ghq := filepath.Join(work, "ghq")
+	t.Setenv("GHQ_ROOT", ghq)
+	t.Setenv("HOME", ghq)
+	if err := os.MkdirAll(filepath.Join(ghq, "github.com/example/app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := latestMain("github.com/example/app")
+	if err == nil || !strings.Contains(err.Error(), "repo でない") {
+		t.Errorf("repo でない clone で外側の repo を辿った: commit %q, err %v", got, err)
+	}
+	// PathFacts も、外側の repo の木で照らさず、確かめられなかった理由の 1 行を返す（clone の置き場は書かない）
+	lines := PathFacts()("github.com/example/app", []string{"tests/a.sh"}, nil)
+	if len(lines) != 1 || !strings.Contains(lines[0], "確かめられなかった") || strings.Contains(lines[0], ghq) {
+		t.Errorf("理由の 1 行でない: %q", lines)
+	}
+}

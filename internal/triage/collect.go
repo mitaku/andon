@@ -173,6 +173,9 @@ func latestMainCtx(ctx context.Context, repo string) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("checkout が無い: %s", dir)
 	}
+	if err := repoRoot(ctx, dir); err != nil {
+		return "", err
+	}
 	sym, err := gitInCtx(ctx, dir, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
@@ -191,6 +194,21 @@ func latestMainCtx(ctx context.Context, repo string) (string, error) {
 		return "", err
 	}
 	return gitInCtx(ctx, dir, "rev-parse", "--verify", "-q", ref+"^{commit}")
+}
+
+// repoRoot は、dir そのものが git の repo（作業ツリーの根か bare の repo）であることを確かめる。dir が repo でないと、git は
+// 上のフォルダを辿り、外側の repo（GHQ_ROOT や一時の置き場を囲む repo）の origin と木を、clone のものとして読んでしまう。
+// GIT_CEILING_DIRECTORIES を dir の親にして、dir より上を探させない。
+func repoRoot(ctx context.Context, dir string) error {
+	c := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--git-dir")
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CEILING_DIRECTORIES="+filepath.Dir(filepath.Clean(dir)))
+	if err := c.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("git rev-parse: 待つ長さを過ぎた（%v）", ctx.Err())
+		}
+		return fmt.Errorf("checkout が git の repo でない: %s", dir)
+	}
+	return nil
 }
 
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/issue の finish と同じ）。

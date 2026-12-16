@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -125,6 +126,9 @@ func sinceTag(repo string) (tag, at, def string, err error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", "", "", fmt.Errorf("checkout が無い: %s", dir)
 	}
+	if err := versionRepoRoot(dir); err != nil {
+		return "", "", "", err
+	}
 	refs, err := versionGit(dir, "ls-remote", "--symref", "origin", "HEAD", "refs/tags/*")
 	if err != nil {
 		return "", "", "", err
@@ -202,6 +206,24 @@ func mergedSince(repo, def, at string) (int, error) {
 
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/triage の gitIn と同じ）。
 // 待つのは versionTimeout まで。過ぎたら git を止め、子のプロセスが出力を握っていても少し待って諦める。
+// versionRepoRoot は、dir そのものが git の repo であることを確かめる。dir が repo でないと、git は上のフォルダを辿り、
+// 外側の repo（GHQ_ROOT を囲む repo）のタグと既定の branch を clone のものとして数えてしまう。GIT_CEILING_DIRECTORIES を
+// dir の親にして、dir より上を探させない。
+func versionRepoRoot(dir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--git-dir")
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CEILING_DIRECTORIES="+filepath.Dir(filepath.Clean(dir)))
+	c.WaitDelay = 5 * time.Second
+	if err := c.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("git rev-parse: %s 待っても返らない", versionTimeout)
+		}
+		return fmt.Errorf("checkout が git の repo でない: %s", dir)
+	}
+	return nil
+}
+
 func versionGit(dir string, args ...string) (string, error) {
 	return versionRun("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
 }
