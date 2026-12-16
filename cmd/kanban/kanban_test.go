@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -746,4 +747,112 @@ func TestSetAfterFreesQueued(t *testing.T) {
 	if s := status("W-0004"); s != "todo" {
 		t.Fatalf("todo given after: status %s, want todo", s)
 	}
+}
+
+// An empty or blank stdin is refused before report.md and log.jsonl change, on a fresh report, over an old one, and
+// with --append, so a reviewer's issue can't go to review with a report that has nothing in it.
+func TestEmptyReportIsRefused(t *testing.T) {
+	root := newLedger(t)
+	file := filepath.Join(taskDir(root, "W-0001"), "report.md")
+	logFile := filepath.Join(root, "kanban", "log.jsonl")
+	for _, stdin := range []string{"", "\n", "  \n\t\n", "\r\n", "\u3000\n"} {
+		before, _ := os.ReadFile(logFile)
+		msg := kanbanFails(t, root, stdin, "report", "W-0001")
+		if !strings.Contains(msg, "empty") {
+			t.Errorf("stdin %q: the reason doesn't say the report is empty: %q", stdin, msg)
+		}
+		if msg := kanbanFails(t, root, stdin, "report", "W-0001", "--append"); !strings.Contains(msg, "empty") {
+			t.Errorf("stdin %q with --append: the reason doesn't say the report is empty: %q", stdin, msg)
+		}
+		if exists(file) {
+			t.Fatalf("stdin %q: report.md written", stdin)
+		}
+		if after, _ := os.ReadFile(logFile); string(after) != string(before) {
+			t.Fatalf("stdin %q: log.jsonl changed: %q", stdin, after[len(before):])
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"report", "W-0001"}, root, strings.NewReader("Commit: abc\n## 指摘\n"), &out, &errb); code != 0 {
+		t.Fatalf("a report with text: exit %d: %s", code, errb.String())
+	}
+	before, _ := os.ReadFile(logFile)
+	kanbanFails(t, root, " \n", "report", "W-0001")
+	kanbanFails(t, root, "", "report", "W-0001", "--append")
+	if after, _ := os.ReadFile(logFile); string(after) != string(before) {
+		t.Fatalf("an empty report over the one before changed log.jsonl: %q", after[len(before):])
+	}
+	if got, _ := os.ReadFile(file); string(got) != "Commit: abc\n## 指摘\n" {
+		t.Fatalf("an empty report changed the one before: %q", got)
+	}
+}
+
+// A reviewer's issue whose kanban report was refused (or never written) can't go to review by kanban review or by
+// set status=review, so findings nobody can read don't reach the issue's agent. With a report it goes; --force moves
+// it anyway; an issue that isn't a reviewer's goes without a report.
+func TestReviewerIssueWithoutReportStaysOutOfReview(t *testing.T) {
+	for _, c := range []struct {
+		name, body string // body "" leaves report.md missing
+		move       []string
+	}{
+		{"review_missing", "", []string{"review"}},
+		{"set_missing", "", []string{"set", "status=review"}},
+		{"review_blank", "  \n\t\n", []string{"review"}},
+		{"set_blank", "\r\n", []string{"set", "status=review"}},
+		{"review_fullwidth", "\u3000\n", []string{"review"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := newLedger(t)
+			kanban(t, root, "add", "W-0001 のレビュー（1 回目）", "--parent", "W-0001", "--profile", "codex-review", "--round", "1")
+			rev := "W-0001-r1"
+			file := filepath.Join(taskDir(root, rev), "report.md")
+			logFile := filepath.Join(root, "kanban", "log.jsonl")
+			kanban(t, root, "start", rev)
+			if c.body != "" {
+				os.WriteFile(file, []byte(c.body), 0o644)
+			}
+			kanbanFails(t, root, "", "report", rev)
+			before, _ := os.ReadFile(logFile)
+			argv := append([]string{c.move[0], rev}, c.move[1:]...)
+			if msg := kanbanFails(t, root, "", argv...); !strings.Contains(msg, "no report") {
+				t.Errorf("the reason doesn't say there is no report: %q", msg)
+			}
+			if got := issueStatus(t, root, rev); got != "doing" {
+				t.Fatalf("status %s, want doing", got)
+			}
+			if after, _ := os.ReadFile(logFile); string(after) != string(before) {
+				t.Fatalf("a refused move changed log.jsonl: %q", after[len(before):])
+			}
+		})
+	}
+	t.Run("with_report_force_and_others", func(t *testing.T) {
+		root := newLedger(t)
+		kanban(t, root, "add", "W-0001 のレビュー（1 回目）", "--parent", "W-0001", "--profile", "codex-review", "--round", "1")
+		rev := "W-0001-r1"
+		kanban(t, root, "start", rev)
+		kanban(t, root, "review", rev, "--force")
+		kanban(t, root, "start", rev)
+		var out, errb bytes.Buffer
+		if code := run([]string{"report", rev}, root, strings.NewReader("Commit: abc\n## 指摘\n"), &out, &errb); code != 0 {
+			t.Fatalf("report: exit %d: %s", code, errb.String())
+		}
+		kanban(t, root, "review", rev)
+		if got := issueStatus(t, root, rev); got != "review" {
+			t.Fatalf("status %s after a report, want review", got)
+		}
+		kanban(t, root, "start", "W-0001")
+		kanban(t, root, "review", "W-0001")
+	})
+}
+
+func issueStatus(t *testing.T, root, id string) string {
+	t.Helper()
+	var o struct {
+		Issue struct {
+			Status string `json:"status"`
+		} `json:"issue"`
+	}
+	if err := json.Unmarshal([]byte(kanban(t, root, "show", id, "--json")), &o); err != nil {
+		t.Fatal(err)
+	}
+	return o.Issue.Status
 }

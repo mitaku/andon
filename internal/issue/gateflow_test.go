@@ -374,6 +374,7 @@ func (f *gateflow) review(id, findings string) string {
 	f.kanban("dispatcher", "", "set", rev, "worktree="+f.worktree(rev))
 	f.kanban("t9", "", "start", rev)
 	f.write(filepath.Join(f.l.Library(rev), "findings.json"), fmt.Sprintf(`{"commit": %q, "findings": %s}`+"\n", f.head, findings))
+	f.write(filepath.Join(f.root, "kanban", "issues", rev, "report.md"), "Commit: "+f.head+"\n")
 	f.kanban("t9", "", "review", rev)
 	return rev
 }

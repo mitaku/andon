@@ -471,6 +471,8 @@ review_by() { # review_by <レビュアーの id> <findings>: レビュアーが
     [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || die "レビュアーの依頼書に findings.json の置き場が1つでない: $f"
     mkdir -p "${f%/*}"
     jq -n --arg c "$head" --argjson f "$2" '{commit: $c, findings: $f}' > "$f"
+    # kanban review は報告の無いレビュアーの課題を断るので、報告を置いてから返す
+    printf 'Commit: %s\n' "$head" > "$L/issues/$1/report.md"
     HC_TERMINAL_ID=t9 kanban review "$1" >/dev/null
 }
 

@@ -141,7 +141,11 @@ export HC_TERMINAL_ID=t7
 "$andon" issue report "$id" --pr https://github.com/example/app/pull/7 <<<'## Report' >/dev/null
 rev=$(HC_TERMINAL_ID=t5 kanban add "$id のレビュー" --parent "$id" --profile codex-review)
 mkdir -p "kanban/issues/$rev/library"
-findings() { jq -n --arg c "$1" --argjson f "${2:-[]}" '{commit: $c, findings: $f}' > "kanban/issues/$rev/library/findings.json"; }
+# kanban review は報告の無いレビュアーの課題を断るので、指摘と一緒に報告も置く
+findings() {
+    jq -n --arg c "$1" --argjson f "${2:-[]}" '{commit: $c, findings: $f}' > "kanban/issues/$rev/library/findings.json"
+    printf 'Commit: %s\n' "$1" > "kanban/issues/$rev/report.md"
+}
 findings "$head"
 HC_TERMINAL_ID=t5 kanban review "$rev" >/dev/null
 "$andon" issue submit "$id" >/dev/null
@@ -843,6 +847,7 @@ HC_TERMINAL_ID=t7 "$andon" issue report "$kid" --pr https://github.com/example/a
 krev=$(HC_TERMINAL_ID=t5 kanban add "$kid のレビュー" --parent "$kid" --profile codex-review)
 mkdir -p "kanban/issues/$krev/library"
 jq -n --arg c "$stk" '{commit: $c, findings: []}' > "kanban/issues/$krev/library/findings.json"
+printf 'Commit: %s\n' "$stk" > "kanban/issues/$krev/report.md"
 HC_TERMINAL_ID=t5 kanban review "$krev" >/dev/null
 HC_TERMINAL_ID=t7 kanban review "$kid" >/dev/null
 got=$(gate "$kid" --dry-run)

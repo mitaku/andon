@@ -39,6 +39,7 @@ const help = `kanban: a project's work ledger in kanban/ (format 3; one folder p
                                             after= on a queued issue that then waits on nothing moves it to todo
   kanban review <id> | kanban done <id> [--force | --past <id>#<n>,…]  both refuse an issue with questions
                                             not received; --past moves past only the questions it names
+                                            a reviewer's issue (parent, profile *-review) also needs a report.md
   kanban report <id> [--append] < file      write report.md
   kanban brief <id> < file                  rewrite brief.md (logged, unlike the brief kanban add writes in place)
   kanban ask <id> "<text>"|- [--kind k]     ask the person a question (k: business, users, promise, irreversible, line;
@@ -809,6 +810,11 @@ func cmdSet(e env, a args) error {
 			if len(forced) > 0 {
 				change.set("forced", forced)
 			}
+			if !done && !a.has("force") {
+				if err := reviewerReported(e.root, id, t); err != nil {
+					return err
+				}
+			}
 		}
 		t.d.setStr("updated", now())
 		if err := writeTask(e.root, t); err != nil {
@@ -897,6 +903,28 @@ func cmdDone(e env, a args) error {
 	o.set("ready", freed)
 	e.out(a, o, id+" done"+nowReady(freed))
 	printFired(e, a, f)
+	return nil
+}
+
+// reviewerReported keeps a reviewer's issue (a parent and a profile ending in -review) out of review while its
+// report.md is missing or blank: a reviewer whose kanban report was refused for an empty stdin and who then ran kanban
+// review anyway would otherwise hand back findings nobody can read. --force moves it anyway. Other issues may go to
+// review without a report.
+func reviewerReported(root, id string, t *task) error {
+	if t.d.str("parent") == "" || !isReviewProfile(t.d.str("profile")) {
+		return nil
+	}
+	dir, err := taskPath(root, id)
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "report.md"))
+	if err != nil && !os.IsNotExist(err) {
+		return fail("report.md of %s can't be read (%s); fix it, or --force to return it anyway", id, firstLine(err.Error()))
+	}
+	if strings.TrimSpace(string(b)) == "" {
+		return fail("reviewer's issue %s has no report: write it first (kanban report %s < file), or --force to return it anyway", id, id)
+	}
 	return nil
 }
 
@@ -998,6 +1026,11 @@ func cmdReport(e env, a args) error {
 	text, err := readInput(e, "-")
 	if err != nil {
 		return err
+	}
+	// An empty report reached review with its findings unread: the stdin was left unredirected or the heredoc lost
+	// its body. Refuse it before report.md or log.jsonl change, so the issue can't move on with nothing to read.
+	if strings.TrimSpace(text) == "" {
+		return fail("report for %s is empty: pass the report's text on stdin (kanban report %s < file)", id, id)
 	}
 	appending := a.has("append")
 	err = withLock(e.root, lockWait, func() error {

@@ -229,6 +229,7 @@ func (f *reviewloop) reviewBy(rev, findings string) {
 		f.t.Fatalf("レビュアーの依頼書に findings.json の置き場が1つでない: %q", m)
 	}
 	f.write(m[0][1], `{"commit": "`+f.head+`", "findings": `+findings+"}\n")
+	f.write(filepath.Join(f.root, "kanban", "issues", rev, "report.md"), "Commit: "+f.head+"\n")
 	f.kanban("t9", "", "review", rev)
 }
 
