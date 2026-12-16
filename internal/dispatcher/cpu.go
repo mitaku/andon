@@ -52,6 +52,14 @@ type cpuSeen struct {
 	PPID  int   `json:"ppid"`
 	Ticks int64 `json:"ticks"`         // utime+stime+cutime+cstime（自分と、待ち終えた子の分）
 	Sys   int64 `json:"sys,omitempty"` // そのうち stime+cstime（カーネルの時間）
+	// herdr-core hold（hc の端末の親）だけが持つ: 待ち終えた子の分（cutime+cstime）と、そのうち cstime。前の形の記録は持たない
+	Kids    *int64 `json:"kids,omitempty"`
+	KidsSys *int64 `json:"kids_sys,omitempty"`
+	// hold の直の子（hc の端末）だけが持つ: 端末の頭と課題の印。終わったあとに、最後の記録から終わるまでの分を付け直す先（holdTails）
+	Term  bool     `json:"term,omitempty"`
+	Cmd   string   `json:"cmd,omitempty"`
+	Args  []string `json:"args,omitempty"`
+	Issue string   `json:"issue,omitempty"`
 }
 
 // CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
@@ -92,8 +100,11 @@ type CPUProc struct {
 type cpuProcInfo struct {
 	pid, ppid int
 	key       string
+	comm      string // /proc/<pid>/stat の括弧の中の名前
 	ticks     int64
 	sys       int64 // ticks のうち stime+cstime
+	kids      int64 // ticks のうち cutime+cstime（待ち終えた子の分）
+	kidsSys   int64 // kids のうち cstime
 	start     int64 // 起動の時刻（ホストの起動からの tick）
 	zombie    bool  // 終わって親に待たれていない（state Z）。子はもう pid 1 に引き取られている
 }
@@ -147,10 +158,12 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 		}
 	}
 	// 累計が戻ったか pid 1 が替わったら、コンテナが起き直した（累計が前より大きくても、前の記録との差に意味が無い）
+	issues := issueOf(procs)
+	holds := holdsOf(procs)
 	if lastErr != nil || last == nil || usage < last.Usage || last.Init != init || !at.After(last.At) {
 		line.Baseline = true
 	} else {
-		fillDelta(&line, last, procs, at)
+		fillDelta(&line, last, procs, issues, holds, at)
 	}
 	forks, forksOK := readForks()
 	// 前の記録の processes が負なら記録が壊れている（差が大きな数か溢れた数になる）ので、書かない
@@ -163,7 +176,17 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 		next.Processes = &forks
 	}
 	for _, p := range procs {
-		next.Procs[p.key] = cpuSeen{PPID: p.ppid, Ticks: p.ticks, Sys: p.sys}
+		seen := cpuSeen{PPID: p.ppid, Ticks: p.ticks, Sys: p.sys}
+		if holds[p.pid] {
+			kids, kidsSys := p.kids, p.kidsSys
+			seen.Kids, seen.KidsSys = &kids, &kidsSys
+		}
+		if holds[p.ppid] {
+			seen.Term = true
+			seen.Cmd, seen.Args = cmdOf(p.pid)
+			seen.Issue = issues[p.pid]
+		}
+		next.Procs[p.key] = seen
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
@@ -195,9 +218,9 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	return true, nil
 }
 
-// fillDelta は前の記録からの差を行に書く。プロセスの分は attribute で分け、cgroup の差からプロセスの分の和を引いた残りは
-// unassigned_usec（近似の誤り。負にもなる）に書く。
-func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) {
+// fillDelta は前の記録からの差を行に書く。プロセスの分は attribute で分け、hold の直の子（hc の端末）が間に終わった分は
+// holdTails で端末へ付け直す。cgroup の差からプロセスの分の和を引いた残りは unassigned_usec（近似の誤り。負にもなる）に書く。
+func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, issues map[int]string, holds map[int]bool, at time.Time) {
 	line.Secs = int64(at.Sub(last.At).Round(time.Second) / time.Second)
 	line.Delta = map[string]int64{}
 	for k, v := range line.Cgroup {
@@ -210,36 +233,58 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, at time.Time) 
 	if last.Split {
 		sys = attribute(last.Procs, procs, true)
 	}
-	split := map[string]CPUSplit{}
-	issues := issueOf(procs)
-	line.Issues = map[string]int64{}
-	cmds := map[string]int64{}
-	var sum int64
-	var top []CPUProc
+	tails := holdTails(last.Procs, procs, holds, used, sys)
+	type unit struct {
+		pid, ppid int
+		cmd       string
+		args      []string
+		issue     string
+		start     string
+		used, sys int64
+	}
+	var units []unit
 	for i, p := range procs {
 		if used[i] <= 0 {
 			continue
 		}
-		usec := used[i] * cpuTick
+		cmd, args := cmdOf(p.pid)
+		u := unit{pid: p.pid, ppid: p.ppid, cmd: cmd, args: args, issue: issues[p.pid], start: p.startAt(), used: used[i]}
+		if sys != nil {
+			u.sys = sys[i]
+		}
+		units = append(units, u)
+	}
+	for _, t := range tails {
+		if t.used <= 0 {
+			continue
+		}
+		units = append(units, unit{pid: t.pid, ppid: t.ppid, cmd: t.seen.Cmd, args: t.seen.Args, issue: t.seen.Issue,
+			start: cpuProcInfo{start: t.start}.startAt(), used: t.used, sys: t.sys})
+	}
+	split := map[string]CPUSplit{}
+	line.Issues = map[string]int64{}
+	cmds := map[string]int64{}
+	var sum int64
+	var top []CPUProc
+	for _, u := range units {
+		usec := u.used * cpuTick
 		sum += usec
-		is := issues[p.pid]
-		key := is
+		key := u.issue
 		if key == "" {
 			key = "-"
 		}
 		line.Issues[key] += usec
-		cmd, args := cmdOf(p.pid)
-		head := strings.TrimSpace(cmd + " " + strings.Join(args, " "))
+		head := strings.TrimSpace(u.cmd + " " + strings.Join(u.args, " "))
 		cmds[head] += usec
 		if sys != nil {
 			// カーネルの時間は全体の分を超えず、負にしない（引き残りの扱いが全体と別に効くため）
-			s := min(max(sys[i], 0), used[i]) * cpuTick
+			s := min(max(u.sys, 0), u.used) * cpuTick
 			sp := split[head]
 			sp.User += usec - s
 			sp.System += s
 			split[head] = sp
 		}
-		top = append(top, CPUProc{PID: p.pid, PPID: p.ppid, Cmd: cmd, Args: args, Issue: is, Usec: usec, Start: p.startAt()})
+		top = append(top, CPUProc{PID: u.pid, PPID: u.ppid, Cmd: u.cmd, Args: u.args, Issue: u.issue, Usec: usec, Start: u.start})
 	}
 	sort.SliceStable(top, func(a, b int) bool {
 		if top[a].Usec != top[b].Usec {
@@ -376,6 +421,105 @@ func attribute(last map[string]cpuSeen, procs []cpuProcInfo, sys bool) []int64 {
 	return used
 }
 
+// cpuTail は、記録の間に終わった hold の直の子（hc の端末）の、最後の記録から終わるまでの分。
+type cpuTail struct {
+	pid, ppid int
+	seen      cpuSeen
+	start     int64
+	used, sys int64
+}
+
+// holdTails は hold（hc の端末の親の herdr-core hold）の分のうち、待ち終えた子の時間の増え（cutime・cstime）を、間に消えた
+// 直の子（前の記録で term の印を持つ端末）へ付け直す（used・sys の hold の分から引き、付け直した分を返す）。hc の端末は
+// どれも hold の子なので、裏で回した検査が間に終わると、最後の記録から終わるまでの分が hold の cutime に入り、hold の頭に付いて
+// 課題の印も落ちる。付け直す分は、attribute が出した hold の分から hold 自身の時間（utime・stime）の増えを除いたもの。
+// 消えた端末が 1 つなら全部、複数なら前の記録の分で割る（前の記録の分が全部 0 なら等分）。間に生まれて間に終わった端末は
+// 前の記録に無く、どれに付けるか分からないので、消えた端末が無ければ hold に残す。前の形の記録（hold が kids を持たない）・
+// zombie の hold・付け直す分が 0 以下の hold は、今までどおり hold に付ける。
+func holdTails(last map[string]cpuSeen, procs []cpuProcInfo, holds map[int]bool, used, sys []int64) []cpuTail {
+	now := map[string]bool{}
+	for _, p := range procs {
+		now[p.key] = true
+	}
+	var out []cpuTail
+	for i, p := range procs {
+		prev, ok := last[p.key]
+		if !holds[p.pid] || p.zombie || !ok || prev.Kids == nil {
+			continue
+		}
+		var keys []string
+		for k, g := range last {
+			if !now[k] && g.Term && g.PPID == p.pid {
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		tail := used[i] - ((p.ticks - p.kids) - (prev.Ticks - *prev.Kids))
+		if tail <= 0 {
+			continue
+		}
+		var tailSys int64
+		if sys != nil && prev.KidsSys != nil {
+			tailSys = min(max(sys[i]-((p.sys-p.kidsSys)-(prev.Sys-*prev.KidsSys)), 0), tail)
+		}
+		sort.Strings(keys)
+		var weight int64
+		for _, k := range keys {
+			weight += max(last[k].Ticks, 0)
+		}
+		share := func(total int64, k string) int64 {
+			if weight <= 0 {
+				return total / int64(len(keys))
+			}
+			return int64(float64(total) * float64(max(last[k].Ticks, 0)) / float64(weight))
+		}
+		var gaveUsed, gaveSys int64
+		for j, k := range keys {
+			t := cpuTail{ppid: p.pid, seen: last[k]}
+			pidStart := strings.SplitN(k, ":", 2)
+			t.pid, _ = strconv.Atoi(pidStart[0]) //nolint:errcheck // 鍵は「pid:起動の時刻」。読めない欄は 0
+			if len(pidStart) == 2 {
+				t.start, _ = strconv.ParseInt(pidStart[1], 10, 64) //nolint:errcheck // 同上
+			}
+			if j == len(keys)-1 {
+				// 割った端数は最後の端末に足し、付け直した和を hold から引いた分と同じにする
+				t.used, t.sys = tail-gaveUsed, tailSys-gaveSys
+			} else {
+				t.used, t.sys = share(tail, k), share(tailSys, k)
+			}
+			gaveUsed += t.used
+			gaveSys += t.sys
+			out = append(out, t)
+		}
+		used[i] -= tail
+		if sys != nil {
+			sys[i] -= tailSys
+		}
+	}
+	return out
+}
+
+// holdsOf は herdr-core hold（hc の端末の親）の pid を返す。名前が herdr-core のプロセスだけ、引数の 1 つ目が hold かを見る。
+func holdsOf(procs []cpuProcInfo) map[int]bool {
+	out := map[int]bool{}
+	for _, p := range procs {
+		if p.comm != "herdr-core" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(cpuProcRoot, strconv.Itoa(p.pid), "cmdline"))
+		if err != nil {
+			continue
+		}
+		argv := strings.Split(string(b), "\x00")
+		if len(argv) > 1 && filepath.Base(argv[0]) == "herdr-core" && argv[1] == "hold" {
+			out[p.pid] = true
+		}
+	}
+	return out
+}
+
 var cpuBoot = func() (time.Time, error) {
 	b, err := os.ReadFile(filepath.Join(cpuProcRoot, "stat"))
 	if err != nil {
@@ -496,7 +640,13 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 		n, _ := strconv.ParseInt(f[k], 10, 64) //nolint:errcheck // /proc の stat の欄は数。数でない欄は 0 と数える（CPU の記録は目安）
 		return n
 	}
-	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), sys: num(12) + num(14), start: num(19), zombie: f[0] == "Z"}
+	j := bytes.IndexByte(b, '(')
+	comm := ""
+	if j >= 0 && j < i {
+		comm = string(b[j+1 : i])
+	}
+	p := cpuProcInfo{pid: pid, ppid: int(num(1)), comm: comm, ticks: num(11) + num(12) + num(13) + num(14), sys: num(12) + num(14),
+		kids: num(13) + num(14), kidsSys: num(14), start: num(19), zombie: f[0] == "Z"}
 	p.key = strconv.Itoa(pid) + ":" + strconv.FormatInt(p.start, 10)
 	return p, true
 }
