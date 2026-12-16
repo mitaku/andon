@@ -13,7 +13,7 @@
 | 2 | main より遅れた PR は、オーナーがマージを予約し、dispatcher が main を取り込ませ、検査が通れば GitHub がマージする | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 検査 | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、働かない。決めたこと 2 の追記） |
 | 3 | ADR-0056 決めたこと 15 を覆し、GitHub の auto-merge を有効のままにする | `internal/gate/reserve.go`・`internal/issue/settle.go` | まだ無い | 生きている |
 | 4 | 仕組みが働くのは、ruleset が base の最新と印 `andon/gate` の両方を求める repo だけにする。gate と dispatcher は、それを GitHub から毎回読む | `internal/gate/ruleset.go` | 検査 | 生きている |
-| 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 検査 | 生きている |
+| 5 | 仕組みが働く repo では、gate は古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md` | 検査 | 生きている（ADR-0086 決めたこと 3 が一部を覆した。仕組みが働かない repo でも、古い base を差し戻しの理由にしない） |
 | 6 | 取り込みは GitHub の API に merge でさせる。dispatcher は担当の branch に git で書かず、rebase も force push もしない | `internal/issue/reserve.go`・`internal/gate/reserve.go` | 検査 | 生きている |
 | 7 | 取り込みとマージは、repo ごとに 1 本ずつ、列に入った順に進める | `internal/issue/reserve.go`・`internal/issue/settle.go` | 検査 | 生きている（andon の repo は 2026-12-08 から base の最新を求めないので、列は取り込みを打たない。決めたこと 7 の追記） |
 | 8 | 取り込みの形の head は、報告とレビューと gate の問いを引き継ぎ、gate が新しい head で判定し直す | `internal/gate/carry.go`・`docs/contract.md` | 検査 | 生きている |
