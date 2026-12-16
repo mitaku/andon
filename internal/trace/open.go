@@ -81,9 +81,9 @@ func open(t *Trace, otlp map[string]any, stderr io.Writer) error {
 		c.Dir, c.Env = dir, env
 	}
 	fmt.Fprintf(stderr, "andon issue trace: %s を otel-tui で開く（127.0.0.1:%d。閉じると一時のファイルを消す）\n", t.Issue, ports[0])
-	// 閲覧器の中の Ctrl-C で andon が先に落ちると片付けが走らないので、閲覧器が走る間は andon で受けない。
-	signal.Ignore(os.Interrupt, syscall.SIGTERM)
-	defer signal.Reset(os.Interrupt, syscall.SIGTERM)
+	// 閲覧器の中の Ctrl-C や端末を閉じたときの信号で andon が先に落ちると片付けが走らないので、閲覧器が走る間は andon で受けない（閲覧器が受けて終わる）。
+	signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Reset(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	if err := runViewer(c); err != nil {
 		return fmt.Errorf("otel-tui: %v", err)
 	}
