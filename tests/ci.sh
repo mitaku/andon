@@ -608,6 +608,15 @@ vfail() { # vfail <説明> <PATH>: 落ちる回を打ち、終了コードと表
 }
 vfail 'root の go test . が落ちた回' "$vo/bin:$PATH"
 grep -qF '偽の go test が落ちた' "$vo/out" || die "run --changed: 落ちた go test . の出力を出さない: $(cat "$vo/out")"
+# go test . が通り、tests/*.sh が落ちた回も 1 で終わる（go test . を足した道で、検査の落ちを呑まない）
+printf '%s\n' 'echo ran >"$VRUN_OUT"; exit 3' >"$v/tests/verify-andon.sh"
+set +e
+"${venv[@]}" PATH="$vo/bin:$PATH" bash "$v/tests/run" --changed HEAD >"$vo/out" 2>&1 </dev/null
+st=$?
+set -e
+[ "$st" = 1 ] || die "run --changed: go test . が通り tests/*.sh が落ちた回に 1 で終わらない（exit $st）: $(cat "$vo/out")"
+grep -qF '| tests/verify-andon.sh | FAIL(3) |' "$vo/out" || die "run --changed: 落ちた tests/*.sh の FAIL の行が無い: $(cat "$vo/out")"
+git -C "$v" checkout -q -- tests/verify-andon.sh
 # go が PATH に無い: mise があれば mise exec -- go test . で打ち、mise も無ければ理由を出して落ちる。go か mise を持つ PATH の置き場は、
 # その2つを除いて写した置き場に替える
 nogo=$vo/nogo
