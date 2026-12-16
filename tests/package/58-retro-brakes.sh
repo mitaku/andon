@@ -27,6 +27,8 @@ rb58_weight_want=$(cat <<'RB58'
   andon metrics show --since <前の期間の初日> --until <前の期間の終わりの日> --json > /tmp/retro-<自分の id>-before.json
   ```
 
+  2つは課題のフォルダ（cwd の `issues/<自分の id>/`）で打つ。kanban の外の cwd（`/tmp` など）ではプロジェクトが決まらず断られるので、そこで打つなら `--project <slug>` を付ける。出力の先が `/tmp` でも、打つ所は課題のフォルダのままでよい。
+
   `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。探すのは、fetch した既定の branch の、今の期間の中の履歴である（`git -C "$r" fetch -q origin && git -C "$r" log origin/HEAD --since '<今の期間の初日> 00:00:00 +0000' --until '<今の期間の終わりの日> 23:59:59 +0000'`。日付だけを渡すと git は時刻を今の時刻で補い、期間の端の commit を落とすか、期間の外の commit を拾う）。fetch が 0 以外で終わったら、元を探せなかったと報告に書く。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
 RB58
 )
