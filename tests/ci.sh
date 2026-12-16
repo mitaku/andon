@@ -541,7 +541,7 @@ echo "args=[$*] pwd=[$PWD] goflags=[${GOFLAGS:-}] stdin=[$(cat)] fd9=$fd9 lock=$
 exit "${VGO_EXIT:-0}"
 GO
 chmod +x "$vo/bin/go"
-venv=(env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" VRUN_GO="$vo/go.log" TMPDIR="$vo/tmp" GOFLAGS= ANDON_BIN=unused GITHUB_ACTIONS=false)
+venv=(env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" VRUN_GO="$vo/go.log" TMPDIR="$vo/tmp" GOFLAGS='-run=^$ -v' ANDON_BIN=unused GITHUB_ACTIONS=false)
 vrun() { "${venv[@]}" PATH="$vo/bin:$PATH" "$@" >"$vo/out" 2>&1 <<<keyboard || die "run --changed が落ちた: $(cat "$vo/out")"; }
 # 製品の Go のファイル1つだけの木（ADR-0080 受け入れ条件 2）と、道のスクリプトを1つ変えた木で、どちらも verify-andon.sh を選んで走らせる
 mkdir -p "$v/internal/x" && echo 'package x' >"$v/internal/x/x.go"
@@ -563,10 +563,11 @@ ok "run --changed: 製品の Go のファイル1つだけの木でも道のス�
 #     テスト（workflow_test.go など）は tests/ の下の Go でないファイルも読み、tests/ の下の文書だけを変えた差分でも落ちる。前は
 #     --changed が root の go test を打たず、手元が通って CI の go の job で初めて落ちた。その形（tests/ の下の文書だけを変えた木）と、
 #     docs/ の下だけ・知らないパスだけ・tests/ の検査の台本だけ・何も変えていない木で、go test . を repo の根で1回、ほかの検査と同じに
-#     （GOFLAGS を足さず、標準入力を閉じ、鍵の fd を渡さず、鍵を持ったまま）打ち、表に行を出し、一時の台本を残さないことを見る。
+#     （受け継いだ GOFLAGS を空白で上書きし、標準入力を閉じ、鍵の fd を渡さず、鍵を持ったまま）打ち、表に行を出し、一時の台本を
+#     残さないことを見る。GOFLAGS は、テストを1本も走らせずに ok と出す形（-run=^$）を渡しておき、go に届かないことを見る。
 #     go test が落ちたら表に FAIL の行を出して 1 で終わり、ほかの検査は走らせる。go が PATH に無ければ mise で打ち、mise も無ければ
 #     理由を出して落ちる。上の 3b の写しの repo と偽の go を使う
-want_go="args=[test .] pwd=[$v] goflags=[] stdin=[] fd9=no lock=held"
+want_go="args=[test .] pwd=[$v] goflags=[ ] stdin=[] fd9=no lock=held"
 vgo() { # vgo <説明>: 今の木で tests/run --changed を打ち、go test . が1回、決めた形で打たれ、表に ok の行が出たことを見る
   rm -f "$vo/go.log" "$vo/got"
   vrun bash "$v/tests/run" --changed HEAD

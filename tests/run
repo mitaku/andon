@@ -91,6 +91,9 @@ gd=$(mktemp -d "${TMPDIR:-/tmp}/tests-run-go.XXXXXX")
   echo '# tests/run --changed が書いた一時の台本: root の package の Go のテスト'
   printf 'trap %q EXIT\n' "rm -rf $(printf %q "$gd")"
   printf 'cd %q\n' "$PWD"
+  # 環境と go の設定ファイル（go env -w）の GOFLAGS を消す。-run=^$・-skip・-count=0・-list などがあると、テストを1本も走らせずに ok と出る。
+  # 空の GOFLAGS は go の設定ファイルの値に負けるので、空白1つで上書きする
+  echo "export GOFLAGS=' '"
   echo 'if command -v go >/dev/null; then go test .; exit; fi'
   echo 'if command -v mise >/dev/null; then mise exec -- go test .; exit; fi'
   echo 'echo "FAIL go が PATH に無く、mise も無い。root の go test . を回せない"; exit 1'
