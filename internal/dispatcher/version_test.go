@@ -505,3 +505,52 @@ func sinceTagOuter(t *testing.T, shape string) {
 		t.Errorf("repo として読めない理由でない: %v", err)
 	}
 }
+
+// clone の .git が gitdir: のファイル（worktree・--separate-git-dir・submodule と同じ相対の gitdir）でも、GIT_DIR に渡した
+// ファイルを git が辿り、sinceTag は origin のタグを読める。
+func TestSinceTagReadsGitFile(t *testing.T) {
+	for _, shape := range []string{"worktree", "separate-git-dir", "相対の gitdir"} {
+		t.Run(shape, func(t *testing.T) {
+			d := t.TempDir()
+			t.Setenv("HOME", d)
+			t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			git := func(args ...string) {
+				t.Helper()
+				if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+			origin, seed, ghq := filepath.Join(d, "o.git"), filepath.Join(d, "seed"), filepath.Join(d, "ghq")
+			git("init", "-q", "--bare", "-b", "main", origin)
+			git("init", "-q", "-b", "main", seed)
+			git("-C", seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+			git("-C", seed, "tag", "v0.1.0")
+			git("-C", seed, "push", "-q", origin, "main", "v0.1.0")
+			t.Setenv("GHQ_ROOT", ghq)
+			clone := filepath.Join(ghq, "example.com/sample/site")
+			if err := os.MkdirAll(filepath.Dir(clone), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			switch shape {
+			case "worktree":
+				main := filepath.Join(d, "main")
+				git("clone", "-q", origin, main)
+				git("-C", main, "worktree", "add", "-q", "-b", "x", clone)
+			case "separate-git-dir":
+				git("clone", "-q", "--separate-git-dir="+filepath.Join(d, "sep.git"), origin, clone)
+			case "相対の gitdir":
+				git("clone", "-q", "--separate-git-dir="+filepath.Join(filepath.Dir(clone), ".site.git"), origin, clone)
+				if err := os.WriteFile(filepath.Join(clone, ".git"), []byte("gitdir: ../.site.git\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(clone, ".git")); err != nil || !strings.HasPrefix(string(b), "gitdir: ") {
+				t.Fatalf("検査の前提: clone の .git が gitdir: のファイルでない: %q %v", b, err)
+			}
+			if tag, _, _, err := sinceTag("example.com/sample/site"); err != nil || tag != "v0.1.0" {
+				t.Errorf("gitdir: のファイルの clone を読めない: tag %q, err %v", tag, err)
+			}
+		})
+	}
+}

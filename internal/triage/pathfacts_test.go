@@ -157,3 +157,61 @@ func latestMainOuter(t *testing.T, shape string) {
 		t.Errorf("理由の 1 行でない: %q", lines)
 	}
 }
+
+// clone の .git が gitdir: のファイル（worktree・--separate-git-dir・submodule と同じ相対の gitdir）でも、GIT_DIR に渡した
+// ファイルを git が辿り、latestMainCtx は origin の既定の branch の commit を読める。
+func TestLatestMainReadsGitFile(t *testing.T) {
+	for _, shape := range []string{"worktree", "separate-git-dir", "相対の gitdir"} {
+		t.Run(shape, func(t *testing.T) {
+			ghq, want := gitFileClone(t, shape, "github.com/example/app")
+			t.Setenv("GHQ_ROOT", ghq)
+			if got, err := latestMain("github.com/example/app"); err != nil || got != want {
+				t.Errorf("gitdir: のファイルの clone を読めない: commit %q（期待 %q）, err %v", got, want, err)
+			}
+		})
+	}
+}
+
+// gitFileClone は、.git が gitdir: のファイルである clone を GHQ_ROOT の下の name に作り、GHQ_ROOT と origin の main の commit を返す。
+func gitFileClone(t *testing.T, shape, name string) (string, string) {
+	t.Helper()
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin, seed, ghq := filepath.Join(d, "o.git"), filepath.Join(d, "seed"), filepath.Join(d, "ghq")
+	git("init", "-q", "--bare", "-b", "main", origin)
+	git("init", "-q", "-b", "main", seed)
+	git("-C", seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+	git("-C", seed, "push", "-q", origin, "main")
+	clone := filepath.Join(ghq, name)
+	if err := os.MkdirAll(filepath.Dir(clone), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	switch shape {
+	case "worktree":
+		main := filepath.Join(d, "main")
+		git("clone", "-q", origin, main)
+		git("-C", main, "worktree", "add", "-q", "-b", "x", clone)
+	case "separate-git-dir":
+		git("clone", "-q", "--separate-git-dir="+filepath.Join(d, "sep.git"), origin, clone)
+	case "相対の gitdir":
+		// submodule の .git と同じく、gitdir: の先を .git のファイルの置き場からの相対で書く
+		git("clone", "-q", "--separate-git-dir="+filepath.Join(filepath.Dir(clone), ".app.git"), origin, clone)
+		if err := os.WriteFile(filepath.Join(clone, ".git"), []byte("gitdir: ../.app.git\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(clone, ".git")); err != nil || !strings.HasPrefix(string(b), "gitdir: ") {
+		t.Fatalf("検査の前提: clone の .git が gitdir: のファイルでない: %q %v", b, err)
+	}
+	return ghq, git("-C", seed, "rev-parse", "HEAD")
+}
