@@ -167,7 +167,7 @@ Any other key is allowed and kept.
 ## `brief.md`, `report.md`, `library/`
 
 - `brief.md`: the issue as given — the problem to solve, the done condition, limits. Not the steps: the agent plans those. Markdown. `kanban add --brief` writes it; `kanban brief <id>` rewrites it and logs the rewrite.
-- `report.md`: what was done and what's next, written by whoever works on it (`kanban report`). Markdown; a `## Next` section is the convention for the next step.
+- `report.md`: what was done and what's next, written by whoever works on it (`kanban report`). Markdown; a `## Next` section is the convention for the next step. `kanban report` refuses a stdin that is empty or only white space, and writes neither `report.md` nor a log line. A reviewer's issue (one with a `parent` and a `profile` ending in `-review`) can't move into `review` (`kanban review`, `kanban set <id> status=review`) while its `report.md` is missing or only white space; `--force` moves it anyway.
 - `library/`: files the issue's agent produced (images, diagrams, documents). Viewers list and open them; nothing else is assumed.
 
 ## Routines

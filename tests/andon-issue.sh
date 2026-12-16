@@ -134,6 +134,8 @@ kanban init --prefix T >/dev/null
 export KANBAN_ROOT=$PWD
 kanban config set chief_of_staff=t5 >/dev/null
 as() { HC_TERMINAL_ID=$1 "${@:2}"; }   # kanban の by を選ぶ（t5 が Chief of Staff、t7 が担当）
+# kanban review は報告の無いレビュアーの課題を断るので、レビュアーの課題を返す前に報告を書く（端末, 課題）
+rev_report() { as "$1" kanban report "$2" <<<"Commit: $2" >/dev/null; }
 id=$(as t5 kanban add 'andon issue を足す' --profile claude)
 expect_fail "$id は todo（andon issue submit は doing の課題にだけ打てる" "$andon" issue submit "$id"
 ok 'ready: 定義（process/states/issue.yaml）に無い移り方（todo から ready）は断る（ADR-0017 受け入れ条件 11）'
@@ -194,7 +196,7 @@ ok 'ready: レビューが無ければ止まる'
 rev=$(as t5 kanban add "$id のレビュー" --parent "$id" --profile codex-review)
 mkdir -p "kanban/issues/$rev/library"
 jq -n --arg c "$c1" '{commit: $c, findings: [{severity: "minor", file: "f", line: 1}]}' > "kanban/issues/$rev/library/findings.json"
-as t5 kanban review "$rev" >/dev/null
+rev_report t5 "$rev"; as t5 kanban review "$rev" >/dev/null
 
 # HEAD を進める（直した）。report.json の commit は古い
 c2=$(commit two)
@@ -218,7 +220,7 @@ ok 'review-request: 2 回目・previous は前のレビューの commit'
 fake=$(kanban add "$id の自作レビュー" --parent "$id" --profile codex-review)
 mkdir -p "kanban/issues/$fake/library"
 jq -n --arg c "$c2" '{commit: $c, findings: []}' > "kanban/issues/$fake/library/findings.json"
-kanban review "$fake" >/dev/null
+kanban report "$fake" <<<"Commit: $fake" >/dev/null; kanban review "$fake" >/dev/null
 expect_fail 'レビューが stale' "$andon" issue submit "$id"
 ok 'ready: Chief of Staff が足していないレビューは数えない'
 
@@ -226,7 +228,7 @@ ok 'ready: Chief of Staff が足していないレビューは数えない'
 rev2=$(as t5 kanban add "$id のレビュー 2" --parent "$id" --profile codex-review)
 mkdir -p "kanban/issues/$rev2/library"
 jq -n --arg c "$c2" '{commit: $c, findings: [{severity: "Major", file: "f", line: 1}]}' > "kanban/issues/$rev2/library/findings.json"
-as t5 kanban review "$rev2" >/dev/null
+rev_report t5 "$rev2"; as t5 kanban review "$rev2" >/dev/null
 expect_fail 'findings.json が無い・形が違う' "$andon" issue submit "$id"
 ok 'ready: findings.json の形が違えば missing'
 jq -n --arg c "$c2" '{commit: $c, findings: [{severity: "minor", file: "f", line: 2}]}' > "kanban/issues/$rev2/library/findings.json"
@@ -242,7 +244,7 @@ c3=$(commit three)
 echo "$c3" > "$tmp/prhead"
 dead=$(as t7 kanban add "$id のレビュー（結果なし）" --parent "$id" --profile codex-review --round 5)
 as t9 kanban start "$dead" >/dev/null
-as t9 kanban review "$dead" >/dev/null
+rev_report t9 "$dead"; as t9 kanban review "$dead" >/dev/null
 "$andon" issue report "$id" <<<'## Report' >/dev/null
 "$andon" issue review-request "$id" <<<'## Report' >/dev/null
 jq -e --arg p "$c2" '.review_request | .round == 6 and .previous == $p' "$lib/report.json" >/dev/null
@@ -371,7 +373,7 @@ as t5 kanban set "$id7" status=doing review=on must_fix=major "worktree=$tmp/wt"
 r7=$(as t5 kanban add "$id7 のレビュー（1 回目）" --parent "$id7" --profile codex-review)
 mkdir -p "kanban/issues/$r7/library"
 jq -n --arg c "$(git -C "$tmp/wt" rev-parse HEAD)" '{commit: $c, findings: [{severity: "major", file: "f", line: 1}]}' > "kanban/issues/$r7/library/findings.json"
-as t9 kanban start "$r7" >/dev/null; as t9 kanban review "$r7" >/dev/null
+as t9 kanban start "$r7" >/dev/null; rev_report t9 "$r7"; as t9 kanban review "$r7" >/dev/null
 # 変種ごとに、前の回のレビューが見た commit（今の HEAD）の木で落ちる記録を撮ってから直す（worker skill §4 の 4）
 # （変種は別の入力なので、記録ごとに command を変える。同じ command の記録は1つしか数えない）。変種の検査は、直す前の木で落ち、
 # 直したあとの木（ファイル f が seven になる commit）で通る grep にする（false は直しても通らないので、変種の証拠にならない）
@@ -417,7 +419,7 @@ jq -e --arg c "$c7" '.review_request.round == 2 and .review_request.commit == $c
 r7b=$(as t5 kanban add "$id7 のレビュー（2 回目）" --parent "$id7" --profile codex-review)
 mkdir -p "kanban/issues/$r7b/library"
 jq -n --arg c "$c7" '{commit: $c, findings: [{severity: "minor", file: "f", line: 2}]}' > "kanban/issues/$r7b/library/findings.json"
-as t9 kanban start "$r7b" >/dev/null; as t9 kanban review "$r7b" >/dev/null
+as t9 kanban start "$r7b" >/dev/null; rev_report t9 "$r7b"; as t9 kanban review "$r7b" >/dev/null
 c7b=$(commit seven-b)
 echo "$c7b" > "$tmp/prhead"
 "$andon" issue review-request "$id7" <<<'## Report' >/dev/null || die 'review-request: 前の回が minor だけなのに変種の行を求めた'
@@ -491,7 +493,7 @@ ok 'ready: issue.yaml の review が無ければ止まる'
 as t5 kanban set "$id3" review=on >/dev/null
 r3=$(as t5 kanban add "$id3 のレビュー" --parent "$id3" --profile codex-review)
 mkdir -p "kanban/issues/$r3/library"; jq -n --arg c "$c1" '{commit: $c, findings: []}' > "kanban/issues/$r3/library/findings.json"
-as t9 kanban start "$r3" >/dev/null; as t9 kanban review "$r3" >/dev/null
+as t9 kanban start "$r3" >/dev/null; rev_report t9 "$r3"; as t9 kanban review "$r3" >/dev/null
 "$andon" issue review-request "$id3" <<<'## Report' >/dev/null
 jq -e '.review_request | .round == 2 and .limit == 1 and .extra == true' "kanban/issues/$id3/library/report.json" >/dev/null
 head -2 "kanban/issues/$id3/report.md" | grep -q '（追加）'
@@ -520,7 +522,7 @@ cmp -s "$tmp/report4.json" "kanban/issues/$id4/library/report.json" || die '断�
 cmp -s "$tmp/report4.md" "kanban/issues/$id4/report.md" || die '断ったのに報告が書き直された'
 ok 'review-request: 古い commit のレビュアーの課題が動いている間は、新しい commit でも断り、report.json も報告も変えない'
 # レビュアーが結果を残さずに返したあとの頼み直しは、新しい commit で今までどおり次の回になる
-as t9 kanban review "$r4" >/dev/null
+rev_report t9 "$r4"; as t9 kanban review "$r4" >/dev/null
 "$andon" issue review-request "$id4" <<<'## Report' >/dev/null
 jq -e --arg c "$c4" '.review_request | .round == 2 and .commit == $c' "kanban/issues/$id4/library/report.json" >/dev/null
 ok 'review-request: レビュアーが返したあと（結果なし）の頼み直しは断らない'
@@ -2083,7 +2085,7 @@ restacked() { # restacked <squash|merge> <review_base を書く端末>: 積ん�
     as "$by" kanban set "$rv" review_base="$fork" >/dev/null
     mkdir -p "kanban/issues/$rv/library"
     jq -n --arg c "$s" '{commit: $c, findings: []}' > "kanban/issues/$rv/library/findings.json"
-    as dispatcher kanban start "$rv" >/dev/null; as dispatcher kanban review "$rv" >/dev/null
+    as dispatcher kanban start "$rv" >/dev/null; rev_report dispatcher "$rv"; as dispatcher kanban review "$rv" >/dev/null
     git -C "$g" switch -q main
     if [ "$how" = squash ]; then git -C "$g" merge -q --squash prev >/dev/null; git -C "$g" commit -qm 'prev (squash)'; else git -C "$g" merge -q --no-ff -m 'prev (merge)' prev >/dev/null; fi
     git -C "$g" update-ref refs/remotes/origin/main main; git -C "$g" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
