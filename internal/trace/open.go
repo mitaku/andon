@@ -63,13 +63,13 @@ func open(t *Trace, otlp map[string]any, stderr io.Writer) error {
 	}
 	var viewer func(args []string) *exec.Cmd
 	if aqua, err := exec.LookPath("aqua"); err == nil {
-		cfg, err := aquaConfig(aqua, stderr)
+		cfg, env, err := aquaConfig(aqua, stderr)
 		if err != nil {
 			return err
 		}
 		viewer = func(args []string) *exec.Cmd {
 			c := exec.Command(aqua, append([]string{"-c", cfg, "exec", "--", "otel-tui"}, args...)...)
-			c.Env = aquaEnv() // 打った所で走らせる（Git の root の aqua-policy.yaml を aqua が読む）
+			c.Env = env
 			return c
 		}
 	} else if bin, err := exec.LookPath("otel-tui"); err == nil {
@@ -92,52 +92,57 @@ func open(t *Trace, otlp map[string]any, stderr io.Writer) error {
 
 // aquaConfig は、andon のキャッシュの置き場（<UserCacheDir>/andon/otel-tui）に otelTUI だけを入れる aqua の設定を書き、
 // checksum が無ければ aqua update-checksum で取る。2 回目からは checksum を取りに行かない。設定が変わったら checksum を取り直す。
-func aquaConfig(aqua string, stderr io.Writer) (string, error) {
+// 返す env は aqua に渡す環境（aquaEnv）。
+func aquaConfig(aqua string, stderr io.Writer) (string, []string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("キャッシュの置き場が無い: %v", err)
+		return "", nil, fmt.Errorf("キャッシュの置き場が無い: %v", err)
 	}
 	dir := filepath.Join(base, "andon", "otel-tui")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	ref, err := aquaRef()
+	policies, err := aquaPolicies()
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	env := aquaEnv(policies)
+	ref, err := aquaRef(policies)
+	if err != nil {
+		return "", nil, err
 	}
 	cfg, sums := filepath.Join(dir, "aqua.yaml"), filepath.Join(dir, "aqua-checksums.json")
 	body := "checksum:\n  enabled: true\n  require_checksum: true\n  supported_envs:\n    - all\n" +
 		"registries:\n  - type: standard\n    ref: " + ref + "\npackages:\n  - name: " + otelTUI + "\n"
 	if old, err := os.ReadFile(cfg); err != nil || string(old) != body {
 		if err := os.Remove(sums); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
+			return "", nil, err
 		}
 		tmp, err := os.CreateTemp(dir, "aqua.yaml.")
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		_, werr := tmp.WriteString(body)
 		if err := errors.Join(werr, tmp.Close()); err != nil {
-			return "", errors.Join(err, os.Remove(tmp.Name()))
+			return "", nil, errors.Join(err, os.Remove(tmp.Name()))
 		}
 		if err := os.Rename(tmp.Name(), cfg); err != nil {
-			return "", errors.Join(err, os.Remove(tmp.Name()))
+			return "", nil, errors.Join(err, os.Remove(tmp.Name()))
 		}
 	}
 	if _, err := os.Stat(sums); err == nil {
-		return cfg, nil
+		return cfg, env, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+		return "", nil, err
 	}
 	fmt.Fprintf(stderr, "andon issue trace: %s の checksum を取る（設定は %s。セルの aqua.yaml には書かない）\n", otelTUI, dir)
 	c := exec.Command(aqua, "-c", cfg, "update-checksum")
-	// 打った所で走らせる（Git の root の aqua-policy.yaml を aqua が読む）。
-	c.Env, c.Stdout, c.Stderr = aquaEnv(), stderr, stderr
+	c.Env, c.Stdout, c.Stderr = env, stderr, stderr
 	if err := c.Run(); err != nil {
 		// 途中まで書いた checksum を残すと、次の回が取り直さない。
-		return "", errors.Join(fmt.Errorf("aqua update-checksum: %v", err), removeIfAny(sums))
+		return "", nil, errors.Join(fmt.Errorf("aqua update-checksum: %v", err), removeIfAny(sums))
 	}
-	return cfg, nil
+	return cfg, env, nil
 }
 
 func removeIfAny(p string) error {
@@ -244,33 +249,57 @@ func freePorts(n int) (ports []int, err error) {
 	return ports, nil
 }
 
-// aquaEnv は aqua に渡す環境。AQUA_GLOBAL_CONFIG を外し、一時の設定だけを読ませる（policy はそのまま効く）。
-func aquaEnv() []string {
+// aquaEnv は aqua に渡す環境。AQUA_GLOBAL_CONFIG を外して andon の設定だけを読ませ、AQUA_POLICY_CONFIG を policies にする。
+func aquaEnv(policies []string) []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "AQUA_GLOBAL_CONFIG=") {
+		if !strings.HasPrefix(e, "AQUA_GLOBAL_CONFIG=") && !strings.HasPrefix(e, "AQUA_POLICY_CONFIG=") {
 			env = append(env, e)
 		}
+	}
+	if len(policies) > 0 {
+		env = append(env, "AQUA_POLICY_CONFIG="+strings.Join(policies, string(filepath.ListSeparator)))
 	}
 	return env
 }
 
-// aquaRef は標準の登録簿の ref。aqua の policy（AQUA_POLICY_CONFIG の並びと、打った所の Git の root の
-// aqua-policy.yaml・.aqua/aqua-policy.yaml）が標準の登録簿の ref を決めていれば、それに合わせる。
+// aquaPolicyNames は、aqua が Git の root で探す policy の名前（aqua の pkg/policy の configFileNames と同じ順）。
+var aquaPolicyNames = []string{"aqua-policy.yaml", ".aqua-policy.yaml", filepath.Join("aqua", "aqua-policy.yaml"), filepath.Join(".aqua", "aqua-policy.yaml")}
+
+// aquaPolicies は andon の aqua の設定に効かせる policy のファイル。AQUA_POLICY_CONFIG があればそのまま使う。
+// 無ければ、打った所の Git の root の policy（aquaPolicyNames の最初に在るもの）を使う。aqua は Git の root の policy を
+// 渡した設定ファイルのフォルダから探すので、repo の外のキャッシュの設定には、渡さないと効かない。
+// AQUA_POLICY_CONFIG があるときに root の policy を足さないのは、aqua が policy のどれか 1 つが許せば通すので、足すと緩くなるため。
+func aquaPolicies() ([]string, error) {
+	var env []string
+	for _, p := range filepath.SplitList(os.Getenv("AQUA_POLICY_CONFIG")) {
+		if p != "" {
+			env = append(env, p)
+		}
+	}
+	if len(env) > 0 {
+		return env, nil
+	}
+	root := gitRoot()
+	if root == "" {
+		return nil, nil
+	}
+	for _, n := range aquaPolicyNames {
+		p := filepath.Join(root, n)
+		if _, err := os.Stat(p); err == nil {
+			return []string{p}, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("aqua の policy %s が読めない: %v", p, err)
+		}
+	}
+	return nil, nil
+}
+
+// aquaRef は標準の登録簿の ref。aqua に効かせる policy（aquaPolicies）が標準の登録簿の ref を決めていれば、それに合わせる。
 // policy が ref をそのまま書くか semver("= X") ならその ref、範囲なら、セルの aqua の設定（AQUA_GLOBAL_CONFIG の並び）の ref と
 // standardRef のうち範囲を満たす最初の ref。満たす ref が無いか範囲が読めなければ、取りに行かずに誤りにする。
 // policy が無ければ、セルの設定の ref、それも無ければ standardRef。読めないファイルは誤りにする。
-func aquaRef() (string, error) {
-	policy := filepath.SplitList(os.Getenv("AQUA_POLICY_CONFIG"))
-	if root := gitRoot(); root != "" {
-		for _, p := range []string{filepath.Join(root, "aqua-policy.yaml"), filepath.Join(root, ".aqua", "aqua-policy.yaml")} {
-			if _, err := os.Stat(p); err == nil {
-				policy = append(policy, p)
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return "", fmt.Errorf("aqua の policy %s が読めない: %v", p, err)
-			}
-		}
-	}
+func aquaRef(policy []string) (string, error) {
 	global, err := standardRefs(filepath.SplitList(os.Getenv("AQUA_GLOBAL_CONFIG")))
 	if err != nil {
 		return "", err

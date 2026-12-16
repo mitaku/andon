@@ -50,6 +50,7 @@ const fakeViewer = `#!/bin/sh
 name=$(basename "$0")
 { echo "call $name"; for a in "$@"; do echo "$a"; done; echo "global=${AQUA_GLOBAL_CONFIG-unset}"
   echo "cwd=$(pwd -P)"
+  echo "policy=${AQUA_POLICY_CONFIG-unset}"
   echo "sigign=$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/$$/status)"; } >>"$FAKE_OUT/args"
 case " $* " in *" $FAKE_INT "*) [ -n "$FAKE_INT" ] && kill -"${FAKE_SIG:-INT}" $PPID && sleep 1 ;; esac
 prev=
@@ -491,7 +492,7 @@ func openGitRepo(t *testing.T) (root, sub string) {
 	return root, sub
 }
 
-// aqua は打った所で走らせる（Git の root の aqua-policy.yaml を aqua が読むよう、キャッシュや一時のフォルダで走らせない）。
+// aqua は打った所で走らせる（キャッシュや一時のフォルダで走らせない。root の policy を効かせるのは AQUA_POLICY_CONFIG で、TestTraceOpenRootPolicyReachesAqua が見る）。
 func TestTraceOpenAquaRunsWhereCalled(t *testing.T) {
 	f := newFixture(t, true)
 	o := newOpenFakes(t)
@@ -563,6 +564,63 @@ func TestTraceOpenPolicyRanges(t *testing.T) {
 			}
 			if b, _ := os.ReadFile(filepath.Join(o.out, "aqua.yaml")); !strings.Contains(string(b), c.want) {
 				t.Errorf("%s を待った:\n%s", c.want, b)
+			}
+		})
+	}
+}
+
+// aqua は Git の root の policy を、渡した設定ファイル（キャッシュの置き場。repo の外）のフォルダから探すので、そのままでは効かない。
+// AQUA_POLICY_CONFIG が空なら、打った所の Git の root の policy（aqua と同じ 4 つの名前を同じ順で）を AQUA_POLICY_CONFIG で渡す。
+// AQUA_POLICY_CONFIG があれば足さない（aqua は policy のどれか 1 つが許せば通すので、足すと緩くなる）。
+func TestTraceOpenRootPolicyReachesAqua(t *testing.T) {
+	for _, c := range []struct {
+		name, where  string
+		gitFile, env bool
+	}{
+		{"aqua-policy.yaml", "aqua-policy.yaml", false, false},
+		{".aqua-policy.yaml", ".aqua-policy.yaml", false, false},
+		{"aqua の下", "aqua/aqua-policy.yaml", false, false},
+		{".aqua の下", ".aqua/aqua-policy.yaml", false, false},
+		{"worktree（.git がファイル）", "aqua-policy.yaml", true, false},
+		{"AQUA_POLICY_CONFIG がある", "aqua-policy.yaml", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, true)
+			o := newOpenFakes(t)
+			o.put(t, "aqua")
+			root, _ := openGitRepo(t)
+			if c.gitFile {
+				if err := os.Remove(filepath.Join(root, ".git")); err != nil {
+					t.Fatal(err)
+				}
+				put(t, filepath.Join(root, ".git"), "gitdir: /elsewhere\n")
+			}
+			rootPolicy := filepath.Join(root, c.where)
+			put(t, rootPolicy, "registries:\n  - type: standard\n    ref: semver(\"= 4.703.0\")\npackages: []\n")
+			want, ref := rootPolicy, "ref: v4.703.0"
+			if c.env {
+				want = filepath.Join(t.TempDir(), "policy.yaml")
+				put(t, want, "registries:\n  - type: standard\n    ref: semver(\"= 4.704.0\")\n")
+				t.Setenv("AQUA_POLICY_CONFIG", want)
+				ref = "ref: v4.704.0"
+			}
+			if _, errs, code := run(t, f, "S-0001", "--open"); code != 0 {
+				t.Fatalf("--open: %d %s", code, errs)
+			}
+			n := 0
+			for _, a := range o.args(t) {
+				if strings.HasPrefix(a, "policy=") {
+					n++
+					if a != "policy="+want {
+						t.Errorf("aqua に渡した policy が %s（%s を待った）", a, want)
+					}
+				}
+			}
+			if n != 2 {
+				t.Errorf("aqua を %d 回打った（2 回を待った）", n)
+			}
+			if b, _ := os.ReadFile(filepath.Join(o.out, "aqua.yaml")); !strings.Contains(string(b), ref) {
+				t.Errorf("%s を待った:\n%s", ref, b)
 			}
 		})
 	}
