@@ -371,7 +371,7 @@
       "properties": {
         "role": { "description": "The breakdown's role, or null for the breakdowns whose role is null.", "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
         "issues": { "description": "Breakdowns summed.", "$ref": "#/$defs/count" },
-        "token_issues": { "description": "Of those, breakdowns with a record of model calls (tokens or llm_ms above 0), the only ones whose tokens are summed. A breakdown without one (a Codex issue: the receiver counts only claude_code spans) is not counted as 0 tokens.", "$ref": "#/$defs/count" },
+        "token_issues": { "description": "Of those, breakdowns with a record of model calls (tokens or llm_ms above 0), the only ones whose tokens are summed. A breakdown without one is not counted as 0 tokens. A Codex issue's breakdown also counts tokens, from the turn spans' codex.turn.token_usage.*. llm_ms counts claude_code.llm_request spans only, so it is 0 in a record with no claude_code.llm_request span, and a Codex issue's record that also has such spans counts their time. A Codex issue's tokens are 0, for example, in a record written before the turn spans' tokens were counted, and in a record whose turn spans carry no codex.turn.token_usage.*.", "$ref": "#/$defs/count" },
         "tokens": { "description": "The tokens of the breakdowns counted in token_issues, summed.", "$ref": "#/$defs/usage" },
         "cache_read_rate": { "description": "cache_read / (input + cache_read + cache_write), two decimals; null when that is 0.", "$ref": "#/$defs/rate" },
         "errors": {
