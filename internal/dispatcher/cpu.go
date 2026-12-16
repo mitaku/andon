@@ -152,7 +152,8 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 		fillDelta(&line, last, procs, at)
 	}
 	forks, forksOK := readForks()
-	if forksOK && !line.Baseline && last.Processes != nil && forks >= *last.Processes {
+	// 前の記録の processes が負なら記録が壊れている（差が大きな数か溢れた数になる）ので、書かない
+	if forksOK && !line.Baseline && last.Processes != nil && *last.Processes >= 0 && forks >= *last.Processes {
 		n := forks - *last.Processes
 		line.Processes = &n
 	}
