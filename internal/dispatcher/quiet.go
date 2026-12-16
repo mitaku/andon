@@ -2,8 +2,11 @@ package dispatcher
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
+	"syscall"
 	"time"
 
 	"andon/internal/contract"
@@ -21,20 +24,53 @@ const PRPoll = time.Minute
 // reviewerLook は、返したレビュアーの端末を見直す間隔（closeReturned）。片付けは reviewerLinger のあとなので、遅れはこの長さまで。
 const reviewerLook = time.Minute
 
+// quietRec は記録のファイルを最後に解いたときの印（inode・大きさ・mtime・ctime）と、課題ごとの行。
+type quietRec struct {
+	mark string
+	rows map[string]json.RawMessage
+}
+
 // quietRecord は settle か merge の記録の課題 id の行を、判定のその時に読む（読むだけ。書き手は settle と merge）。巡の頭の写しで
-// 決めると、巡の途中で手で打った merge・settle が書き換えた記録を見ない。無い・読めない記録は false（課題ごとの command を打つ）。
-func quietRecord[T any](path, id string) (T, bool) {
-	var zero T
-	b, err := os.ReadFile(path)
+// 決めると、巡の途中で手で打った merge・settle が書き換えた記録を見ない。ファイルの印が前に解いたときと同じなら解き直さず、
+// 課題の行だけを解く（課題ごとに記録の全体を解くと、課題の数の 2 乗で増える）。無い・読めない記録は false（課題ごとの command を打つ）。
+func (p *project) quietRecord(path, id string, v any) bool {
+	fi, err := os.Stat(path)
 	if err != nil {
-		return zero, false
+		return false
 	}
-	rec := map[string]T{}
-	if json.Unmarshal(b, &rec) != nil {
-		return zero, false
+	mark := fileMark(fi)
+	r, ok := p.c.recs[path]
+	if !ok || mark == "" || r.mark != mark {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		rows := map[string]json.RawMessage{}
+		if json.Unmarshal(b, &rows) != nil {
+			delete(p.c.recs, path)
+			return false
+		}
+		if after, err := os.Stat(path); err != nil || fileMark(after) != mark {
+			mark = "" // 読む間に書き換わった。次に読むときは解き直す
+		}
+		r = quietRec{mark: mark, rows: rows}
+		if p.c.recs == nil {
+			p.c.recs = map[string]quietRec{}
+		}
+		p.c.recs[path] = r
 	}
-	w, ok := rec[id]
-	return w, ok
+	row, ok := r.rows[id]
+	return ok && json.Unmarshal(row, v) == nil
+}
+
+// fileMark はファイルの印。inode と ctime を含めるので、同じ大きさ・同じ mtime に書き換わっても（rename で置き換えても）変わる。
+// 読めなければ空（毎回解き直す）。
+func fileMark(fi os.FileInfo) string {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%d|%d|%d|%d.%d", st.Ino, fi.Size(), fi.ModTime().UnixNano(), st.Ctim.Sec, st.Ctim.Nsec)
 }
 
 // SettleQuiet は、andon issue settle を打っても GitHub に聞かずに何もせずに返る間か（settle.go の settleOne の早く返る条件と同じ）。
@@ -83,7 +119,8 @@ func (p *project) quietKey(kind, id string) string { return p.l.Slug + "|" + kin
 // mergeQuiet は課題 id に andon issue merge を打たずに済むか。印は merge が通ったあとで mergeDone が控える。
 func (p *project) mergeQuiet(id string, now time.Time) bool {
 	mark := p.logMark()
-	w, ok := quietRecord[contract.Merging](MergePath(p.l.Slug), id)
+	var w contract.Merging
+	ok := p.quietRecord(MergePath(p.l.Slug), id, &w)
 	return mark != "" && MergeQuiet(w, ok, p.c.marks[p.quietKey("merge", id)] == mark, now)
 }
 
@@ -98,7 +135,8 @@ func (p *project) mergeDone(id string) {
 
 // settleQuiet は課題 t に andon issue settle を打たずに済むか。
 func (p *project) settleQuiet(t ledger.Issue, rep *contract.Report, now time.Time) bool {
-	w, ok := quietRecord[contract.Settled](SettlePath(p.l.Slug), t.Str("id"))
+	var w contract.Settled
+	ok := p.quietRecord(SettlePath(p.l.Slug), t.Str("id"), &w)
 	return SettleQuiet(w, ok, t.Str("repo"), rep, now)
 }
 
@@ -135,4 +173,41 @@ func (p *project) forgetQuiet() {
 			delete(p.c.looked, k)
 		}
 	}
+}
+
+// busy は、端末 agent が hc ls で working と答えたか（closeReturned が hc get を打たずに飛ばす）。hc ls は巡に 1 回だけ打ち、
+// 端末の数によらない（レビュアーの課題の数だけ hc get を打たない）。working でない・hc ls に無い・hc ls が読めない端末は
+// false で、今までどおり hc get で確かめる（素のシェルに戻った端末は状態を持たないので hc get が見分ける）。
+func (p *project) busy(agent string) bool {
+	if !p.lsDone {
+		p.lsDone = true
+		p.working = hcWorking()
+	}
+	return p.working[agent]
+}
+
+func hcWorking() map[string]bool {
+	cmd := exec.Command("hc", "ls", "--json")
+	cmd.Env = withoutTerminal()
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	var ls struct {
+		Terminals []struct {
+			Address string `json:"address"`
+			State   string `json:"state"`
+			Status  string `json:"status"`
+		} `json:"terminals"`
+	}
+	if json.Unmarshal(out, &ls) != nil {
+		return nil
+	}
+	w := map[string]bool{}
+	for _, t := range ls.Terminals {
+		if t.State == "live" && t.Status == "working" {
+			w[t.Address] = true
+		}
+	}
+	return w
 }

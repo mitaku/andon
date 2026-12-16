@@ -172,6 +172,7 @@ type Dispatcher struct {
 	closeLogged   map[string]string    // kanban|レビュアーの課題ごとに、返したレビュアーを片付けられなかった理由の最後の1行（reviewerdone.go）
 	marks         map[string]string    // kanban|merge|課題ごとに、andon issue merge を打った巡の log.jsonl の印（quiet.go。プロセスの中だけ）
 	looked        map[string]time.Time // kanban|look|レビュアーの課題|端末ごとに、返したレビュアーの端末を最後に見た時刻（quiet.go）
+	recs          map[string]quietRec  // settle・merge の記録のパスごとに、最後に解いた中身とファイルの印（quiet.go。プロセスの中だけ）
 }
 
 func cosDown(cos string) (reason, unsure string) {
@@ -299,7 +300,9 @@ type project struct {
 	rows       []ledger.Row
 	rowsErr    error // log.jsonl を読み切れなかった・読めない行を飛ばした（無いのは除く）。照合を要る印（deliverable の report）を確かめられない
 	tasks      []ledger.Issue
-	revs       []string // プロジェクトのレビュアーの並び（reviewers が巡ごとに 1 回読む）
+	revs       []string        // プロジェクトのレビュアーの並び（reviewers が巡ごとに 1 回読む）
+	lsDone     bool            // この巡で hc ls を打ったか（closeReturned が要るときに 1 回だけ打つ）
+	working    map[string]bool // hc ls が working と答えた端末（読めなかった巡は nil）
 }
 
 func (p *project) logf(format string, a ...any) {

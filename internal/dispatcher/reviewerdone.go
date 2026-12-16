@@ -74,6 +74,9 @@ func (p *project) closeReturned(now time.Time) {
 		if !p.lookDue(id, agent, now) {
 			continue // 端末を見るのは reviewerLook に 1 回（quiet.go。レビュアーの課題の数だけ巡ごとに hc get を打たない）
 		}
+		if p.busy(agent) {
+			continue // 巡に 1 回の hc ls が working と答えた端末は、hc get を打たない（quiet.go）
+		}
 		s, read := p.seen(agent)
 		if !read || !ReviewerClosable(t.Str("status"), at, ok, s, now) {
 			continue

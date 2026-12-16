@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"andon/internal/contract"
 	"andon/internal/ledger"
@@ -30,6 +32,7 @@ esac
 const quietHc = `#!/bin/sh
 d=$FAKE_KANBAN
 echo "hc $*" >> "$d/calls"
+[ "$1" = ls ] && { [ -e "$d/ls" ] && cat "$d/ls" && exit 0; exit 1; }
 [ "$1" = get ] && [ "$2" = t6 ] && { echo '{"state":"live","status":{"state":"idle"},"labels":{}}'; exit 0; }
 [ "$1" = get ] && { echo '{"state":"live","status":{"state":"working"},"labels":{}}'; exit 0; }
 exit 0
@@ -524,5 +527,180 @@ func TestPassQuietReadsSettleRecordPerIssue(t *testing.T) {
 	c.write(filepath.Join(c.d, "settlehook"), rec)
 	if m, s, _ := c.pass(); m != 2 || s != 1 {
 		t.Fatalf("巡の途中で 2 本目の settle の記録が 2 分前に書き換わった巡に打った数 = merge %d・settle %d（want 2・1）", m, s)
+	}
+}
+
+// called は、直前の巡に打った command のうち prefix で始まる行の数。
+func (c *quietCell) called(prefix string) int {
+	c.t.Helper()
+	b, err := os.ReadFile(filepath.Join(c.d, "calls"))
+	if err != nil && !os.IsNotExist(err) {
+		c.t.Fatal(err)
+	}
+	n := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// lsAnswer は偽の hc ls に、返したレビュアーの端末（t901…）を status で、ほかを答えないように書く。skip の端末は書かない。
+func (c *quietCell) lsAnswer(status map[int]string, skip map[int]bool) {
+	c.t.Helper()
+	type term struct {
+		Address string `json:"address"`
+		State   string `json:"state"`
+		Status  string `json:"status,omitempty"`
+	}
+	var ts []term
+	for i := 1; i <= c.n; i++ {
+		if skip[i] {
+			continue
+		}
+		st, ok := status[i]
+		if !ok {
+			st = "working"
+		}
+		ts = append(ts, term{Address: fmt.Sprintf("t9%02d", i), State: "live", Status: st})
+	}
+	c.write(filepath.Join(c.d, "ls"), map[string]any{"terminals": ts, "hidden_finished": 0})
+}
+
+// 返したレビュアーの端末は、巡に 1 回の hc ls で working を読めたら hc get を打たない。レビュアーの数を倍にしても、
+// 端末を見る巡に打つ hc の数は hc ls の 1 回のまま（レビュアーの数に比例しない）。
+func TestCloseReturnedListsOncePerPass(t *testing.T) {
+	for _, n := range []int{6, 12} {
+		c := newQuietCell(t, n)
+		c.lsAnswer(nil, nil)
+		if _, _, look := c.pass(); look != 0 {
+			t.Fatalf("n=%d: hc ls が working と答えたレビュアーに hc get を %d 回打った（want 0）", n, look)
+		}
+		if ls := c.called("hc ls"); ls != 1 {
+			t.Fatalf("n=%d: 端末を見る巡に hc ls を %d 回打った（want 1）", n, ls)
+		}
+		c.c.looked = nil
+		if c.pass(); c.called("hc ls") != 1 || c.called("hc get t9") != 0 {
+			t.Fatalf("n=%d: 2 回目の端末を見る巡に hc ls %d 回・hc get %d 回（want 1・0）", n, c.called("hc ls"), c.called("hc get t9"))
+		}
+		if c.pass(); c.called("hc ls") != 0 {
+			t.Fatalf("n=%d: 端末を見ない巡（1 分の中）に hc ls を %d 回打った（want 0）", n, c.called("hc ls"))
+		}
+	}
+}
+
+// 変種: hc ls が working と答えない端末（idle・状態の無い素のシェル・hc ls に無い）と、hc ls が読めない巡は、今までどおり
+// hc get で確かめる（片付けられる端末を取りこぼさない）。
+func TestCloseReturnedFallsBackToGet(t *testing.T) {
+	c := newQuietCell(t, 4)
+	c.lsAnswer(map[int]string{1: "idle", 2: ""}, map[int]bool{3: true})
+	if _, _, look := c.pass(); look != 3 {
+		t.Fatalf("idle・状態の無い・hc ls に無い端末に hc get を %d 回打った（want 3）", look)
+	}
+	if err := os.WriteFile(filepath.Join(c.d, "ls"), []byte("読めない"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.c.looked = nil
+	if _, _, look := c.pass(); look != 4 {
+		t.Fatalf("hc ls の出力が読めない巡に hc get を %d 回打った（want 4）", look)
+	}
+	if err := os.Remove(filepath.Join(c.d, "ls")); err != nil {
+		t.Fatal(err)
+	}
+	c.c.looked = nil
+	if _, _, look := c.pass(); look != 4 {
+		t.Fatalf("hc ls が落ちた巡に hc get を %d 回打った（want 4）", look)
+	}
+}
+
+// opens は f を回して、そのあいだに path が開かれた回数を inotify で数える（dispatcher の中の読みも子のプロセスの読みも数える）。
+// inotify は読まれていない同じ事象が続くと 1 件にまとめるので、閉じる事象も見て、開くと閉じるを交互に並べる。
+func opens(t *testing.T, path string, f func()) int {
+	t.Helper()
+	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
+	if err != nil {
+		t.Skipf("inotify を使えない: %v", err)
+	}
+	defer syscall.Close(fd)
+	if _, err := syscall.InotifyAddWatch(fd, path, syscall.IN_OPEN|syscall.IN_CLOSE); err != nil {
+		t.Fatal(err)
+	}
+	f()
+	n := 0
+	buf := make([]byte, 64*1024)
+	for {
+		k, err := syscall.Read(fd, buf)
+		if err != nil || k <= 0 {
+			return n
+		}
+		for off := 0; off+syscall.SizeofInotifyEvent <= k; {
+			ev := (*syscall.InotifyEvent)(unsafe.Pointer(&buf[off]))
+			if ev.Mask&syscall.IN_OPEN != 0 {
+				n++
+			}
+			off += syscall.SizeofInotifyEvent + int(ev.Len)
+		}
+	}
+}
+
+// settle と merge の記録は、ファイルが変わらない間は巡ごとにも課題ごとにも開き直さない。課題の数を倍にしても、記録を開く回数は
+// 増えない（課題ごとに記録の全体を読み直すと、課題の数の 2 乗で増える）。
+func TestQuietRecordsReadOnce(t *testing.T) {
+	got := map[int][2]int{}
+	for _, n := range []int{6, 12} {
+		c := newQuietCell(t, n)
+		c.pass()
+		got[n] = [2]int{
+			opens(t, MergePath("sample-site"), func() { c.pass() }),
+			opens(t, SettlePath("sample-site"), func() { c.pass() }),
+		}
+	}
+	if got[12] != got[6] {
+		t.Fatalf("記録の変わらない巡に merge・settle の記録を開いた回数が課題の数で増えた: 6 本 %v・12 本 %v", got[6], got[12])
+	}
+}
+
+// 変種: 中身の大きさも mtime も同じに書き換わった記録（ctime だけが動く）と、rename で置き換わった記録は読み直す。読み直さないと、
+// 巡の途中で手で打った merge が同じ大きさに書き換えた判定を見落とす。
+func TestQuietRecordsRereadOnRewrite(t *testing.T) {
+	c := newQuietCell(t, 2)
+	c.pass()
+	path := MergePath("sample-site")
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite := func() {
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, fi.ModTime(), fi.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := opens(t, path, func() { c.pass() })
+	if n := opens(t, path, func() { rewrite(); c.pass() }); n < base+2 {
+		t.Fatalf("同じ大きさ・同じ mtime に書き換わった記録を、書き換えのあとの巡に %d 回開いた（want 書き換えない巡の %d 回より多い）", n-1, base)
+	}
+	rename := func() {
+		tmp := path + ".tmp"
+		if err := os.WriteFile(tmp, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(tmp, fi.ModTime(), fi.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename()
+	if n := opens(t, path, func() { c.pass() }); n < base+1 {
+		t.Fatalf("rename で置き換わった記録を %d 回開いた（want 書き換えない巡の %d 回より多い）", n, base)
 	}
 }
