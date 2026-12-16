@@ -397,7 +397,7 @@ Herdr App の Update HC は `~/.local/bin/herdr-core` を実ファイルで置�
 
 ### 2.19 PR の Artifacts を出す
 
-gate が判定した head について、PR の Artifacts（GitHub の public preview）に「検証」と「レビュー」を出す（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 5。中身と記録の形は [contract.md](contract.md) §32）。出すのは `andon issue publish <id>` だけで、dispatcher はそれを起動するだけ。
+gate が判定した head について、PR の Artifacts（GitHub の public preview）に「検証」と「レビュー」と、担当が `andon issue attach` で渡した「変更の案内」と「画面の前後」を出す（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 5。中身と記録の形は [contract.md](contract.md) §32）。出すのは `andon issue publish <id>` だけで、dispatcher はそれを起動するだけ。
 
 - **間**: 巡ごと。全部のプロジェクトを回し、巡の lock（`.pass.lock` と控えの lock）を離したあと。`andon dispatcher run --once` でも同じ。
 - **拾う課題**: `review` か `done` の、gate を通る課題（レビュアー・Chief Engineer・repo の無い課題・調べる課題を除く）で、いちばん新しい gate の記録が `approve` か `needs_human`、その記録が 24 時間以内で、その head の `published.json` の行が無いか、`ok` でなく `attempts` が 3 に届いていないもの。差し戻し（`fix`）・`wait`・`behind` では出さない。拾う課題があるプロジェクトだけ `project.json` を読み、`pr_artifacts` が `false` か読めなければ、そのプロジェクトは拾わない。片付けた時刻（`updated`）が 24 時間より前の `done` の課題は、gate の記録を読まずに飛ばす（片付けは判定のあと）。

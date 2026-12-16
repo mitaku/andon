@@ -39,6 +39,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 | `andon issue unhold` | 役 | 課題の PR の止めを外す |
 | `andon issue impact` | 役・機械 | マージした PR が、動いている課題にぶつかる・重なるかを JSON で出す |
 | `andon issue gate` | 役 | 課題の PR を予約キー・findings.json・条件表・委譲で照合し、記録を書く（マージはしない） |
+| `andon issue attach` | 役 | 「変更の案内」と「画面の前後」の画像の組を受け取り、andon issue publish が判定のあとに一緒に出すよう置く |
 | `andon issue show` | 役 | 予約キー・report.json・レビューの照合を JSON で出す |
 | `andon issue report` | 役 | report.json を書き、標準入力の Markdown で kanban に報告する |
 | `andon issue review-request` | 役 | report.json に review_request を足して、レビューを頼む |
@@ -71,7 +72,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 |---|---|---|
 | `andon version` | 機械 | パッケージの置き場の commit と、中身がその commit と食い違うかを JSON で出す |
 | `andon boot` | 機械・オーナー | パッケージからセルへ配布物を生成し、portless・ローカルの tray・sshd・dispatcher を起動する（毎起動） |
-| `andon issue publish` | 機械・役 | 判定した head の「検証」と「レビュー」を PR の Artifacts に出す（dispatcher が判定のあとに打つ） |
+| `andon issue publish` | 機械・役 | 判定した head の「検証」「レビュー」と、渡した「変更の案内」「画面の前後」を PR の Artifacts に出す（dispatcher が判定のあとに打つ） |
 | `andon issue merge` | 機械 | review の課題に gate を回し、委譲の範囲内ならマージして片付ける |
 | `andon issue settle` | 機械・役 | オーナーがマージした PR の課題の、gate の問いを閉じて片付ける |
 | `andon issue board` | 機械・オーナー | ボードが読む課題だけ（開いている課題・片付いたばかりの課題とその相手）を出す（読むだけ） |

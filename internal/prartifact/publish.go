@@ -1,5 +1,6 @@
 // Package prartifact は andon issue publish: gate が判定した head について、PR の Artifacts（GitHub の public preview）に
-// 「検証」と「レビュー」を作って出す（ADR-0085 決めたこと 2・3・5・6・7・10・11・12）。
+// 「検証」と「レビュー」を作り、担当が andon issue attach で渡した「変更の案内」と「画面の前後」と一緒に出す
+// （ADR-0085 決めたこと 2〜7・9〜12）。
 //
 // 材料は課題の library/ の記録（report.json の acceptance[] と waived[]・runs/・レビュアーの課題の findings.json）で、
 // 外へ出す前にセルの中の語を省く（scrub.go）。送るのは gh api の PUT だけで、判定した head に結び付ける（commit_oid）。
@@ -36,8 +37,10 @@ import (
 )
 
 const Usage = "usage: andon issue publish <id> [--dry-run | --due]\n" +
-	"課題のいちばん新しい gate の記録の head について、PR の Artifacts に「検証」と「レビュー」を作って出す（gh api の PUT）。\n" +
-	"材料は report.json の acceptance[]・waived[]、library/runs/、レビュアーの課題の findings.json。検査の出力は載せない。\n" +
+	"課題のいちばん新しい gate の記録の head について、PR の Artifacts に「検証」「レビュー」「変更の案内」「画面の前後」を出す（gh api の PUT）。\n" +
+	"「検証」と「レビュー」の材料は report.json の acceptance[]・waived[]、library/runs/、レビュアーの課題の findings.json。検査の出力は載せない。\n" +
+	"「変更の案内」と「画面の前後」は担当が andon issue attach で渡したもの。渡した時の commit が head と同じときだけ head に結び付け、\n" +
+	"違えば結び付けずに先頭の行に渡した時の commit を書く。材料の無い Artifact は出さない。\n" +
 	"外へ出す前にセルの中の語（秘密の形・セルのパス・課題番号・セルの名前）を省き、省いた所に印を残す。\n" +
 	"何を出したかは library/artifacts/published.json に書く。全部で 20 秒を上限にし、過ぎたら残りを諦める。\n" +
 	"dispatcher が判定のあとに別のプロセスで打つ。手で打てば、その head に出し直す（1 回と数える）。\n" +
@@ -150,16 +153,21 @@ func Check(l *ledger.Ledger, t ledger.Issue, now time.Time) (due bool, head, pro
 	if err != nil {
 		return false, g.Head, oneLine(err.Error())
 	}
+	a, err := ReadAttached(lib)
+	if err != nil {
+		a = nil // 読めない控えは publish が出せなかった印にする。拾うかは published.json で決める
+	}
 	h := p.Find(g.Head)
-	return h == nil || (!h.OK && h.Attempts < Attempts), g.Head, ""
+	return h == nil || (!h.OK && h.Attempts < Attempts) || stale(h, a), g.Head, ""
 }
 
 // dueNow は、dispatcher が渡した課題を、自分の lock の中で見直す（拾ってから起動するまでに判定が動いていれば出さない）。
-func dueNow(t ledger.Issue, g *gate.Record, h *HeadRecord) bool {
+// a は担当が渡した付け足し（出し終えた head でも、そのあとに渡し直していれば出し直す）。
+func dueNow(t ledger.Issue, g *gate.Record, h *HeadRecord, a *Attached) bool {
 	if s := t.Str("status"); s != "review" && s != "done" {
 		return false
 	}
-	return Published(g.Decision) && Fresh(g.At, time.Now()) && (h == nil || (!h.OK && h.Attempts < Attempts))
+	return Published(g.Decision) && Fresh(g.At, time.Now()) && (h == nil || (!h.OK && h.Attempts < Attempts) || stale(h, a))
 }
 
 // slot はセルで 1 つの lock を取る。無い置き場は作る。
@@ -268,7 +276,11 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			return say(exitFail, "%v", berr)
 		}
 		for _, b := range bodies {
-			fmt.Fprintf(stdout, "<!-- %s（commit %s）", b.Name, g.Head)
+			bound := b.Commit
+			if bound == "" {
+				bound = "結び付けない"
+			}
+			fmt.Fprintf(stdout, "<!-- %s（%s・commit %s）", b.Name, b.Type, bound)
 			if b.Error != "" {
 				fmt.Fprintf(stdout, " 出さない: %s", b.Error)
 			}
@@ -289,7 +301,11 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return say(exitFail, "%v（直すか消してから打ち直す）", err)
 	}
 	h := pub.Find(g.Head)
-	if due && !dueNow(t, g, h) {
+	att, err := ReadAttached(lib)
+	if err != nil {
+		att = nil // 読めない控えは、このあと作る時に付け足しの 2 つを出さない印にする。出し直すかは published.json で決める
+	}
+	if due && !dueNow(t, g, h, att) {
 		fmt.Fprintf(stdout, "出す時でない: commit %s\n", short(g.Head))
 		return 0
 	}
@@ -319,7 +335,7 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		case ctx.Err() != nil:
 			a.Error = fmt.Sprintf("全部で %s の上限を過ぎたので諦めた", Timeout())
 		default:
-			if err := put(ctx, owner, repo, n, b.Name, b.Body, g.Head); err != nil {
+			if err := put(ctx, owner, repo, n, b.Name, b.Type, b.Body, b.Commit); err != nil {
 				a.Error = oneLine(err.Error())
 			} else {
 				a.OK = true
@@ -382,21 +398,24 @@ func build(l *ledger.Ledger, t ledger.Issue, lib string, g *gate.Record) ([]Body
 	if err != nil {
 		return nil, err
 	}
-	pre, err := prefixes(l, tasks)
+	s, err := scrubberOf(l, tasks, t)
 	if err != nil {
 		return nil, err
 	}
-	host, err := hostname()
+	out := Build(m, s)
+	// 担当が渡した付け足しの控えが読めなくても、「検証」と「レビュー」は巻き込まず、付け足しの 2 つを出さない印にする
+	a, err := ReadAttached(lib)
 	if err != nil {
-		return nil, err
+		return append(out, broken(NameGuide, err), broken(NameScreens, err)), nil
 	}
-	s := NewScrubber(t.Worktree(), pre, host, t.Str("repo"))
-	return Build(m, s), nil
+	return append(out, BuildAttached(lib, a, g.Head, s)...), nil
 }
 
 // Body は作った Artifact 1 つ。Error が空でなければ出さない（セルの中の語が残った）。
+// Type は Artifact の種類（generic は Markdown、embedded_html は HTML）。Commit は結び付ける commit（空なら結び付けない）。
 type Body struct {
 	Name, Body, Hash, Error string
+	Type, Commit            string
 }
 
 // Build は材料から「検証」と「レビュー」を作る。材料の無いものは返さない。作り終えた本文を同じ規則にもう一度当て、
@@ -412,7 +431,7 @@ func Build(m *Material, s *Scrubber) []Body {
 			continue
 		}
 		sum := sha256.Sum256([]byte(body))
-		b := Body{Name: f.name, Body: body, Hash: "sha256:" + hex.EncodeToString(sum[:])}
+		b := Body{Name: f.name, Body: body, Hash: "sha256:" + hex.EncodeToString(sum[:]), Type: "generic", Commit: m.Head}
 		if what, found := s.Found(body); found {
 			b.Error = "作った本文にセルの中の語（" + what + "）が残ったので出さない"
 		}
@@ -422,8 +441,16 @@ func Build(m *Material, s *Scrubber) []Body {
 }
 
 // put は gh api の PUT で Artifact を 1 つ書く（ADR-0085 決めたこと 12）。本文は標準入力で渡す（引数だと 128 KiB で断られる）。
-func put(ctx context.Context, owner, repo, n, name, body, head string) error {
-	payload, err := json.Marshal(map[string]string{"type": "generic", "body": body, "commit_oid": head})
+// commit が空なら commit_oid を送らない（結び付けない。決めたこと 11）。
+func put(ctx context.Context, owner, repo, n, name, typ, body, commit string) error {
+	if typ == "" {
+		typ = "generic"
+	}
+	v := map[string]string{"type": typ, "body": body}
+	if commit != "" {
+		v["commit_oid"] = commit
+	}
+	payload, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}

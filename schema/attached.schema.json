@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://andon.example.com/schema/attached/1",
+  "title": "PR artifacts attached by the worker",
+  "description": "issues/<id>/library/artifacts/attached.json: what the worker handed to `andon issue attach <id>` for the change guide and the before-and-after screens (ADR-0085 decisions 8 to 11). Written only by that command, which checks the guide and the screen titles for words from inside the cell before it writes. The files are kept next to it under files/, named by the hash of their content. `andon issue publish` reads it and publishes the guide and the screens with the verification and the review. Only these keys.",
+  "type": "object",
+  "required": [
+    "issue",
+    "screens",
+    "allowed"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "issue": {
+      "description": "The issue.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "guide": {
+      "description": "The change guide (Markdown). Absent until the worker attaches one. Attaching again replaces it.",
+      "$ref": "#/$defs/guide"
+    },
+    "screens": {
+      "description": "The before-and-after screens, one entry per title, in the order they were first attached. Attaching a title again replaces that entry.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/screen"
+      },
+      "uniqueKeys": [
+        "title"
+      ]
+    },
+    "allowed": {
+      "description": "Issue numbers that the guide or the screen titles contain and that the repository's tracked files already contain (fictional numbers in examples and tests). Publishing does not refuse these (ADR-0085 decision 10). Upper case.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+      }
+    }
+  },
+  "$defs": {
+    "hash": {
+      "description": "sha256 of the file's content. The file is files/<hex>.md for the guide and files/<hex>.png for an image.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "commit": {
+      "description": "HEAD of the issue's worktree when it was attached. Publishing binds the artifact to the judged head only when every commit in it is that head (ADR-0085 decision 11).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "time": {
+      "description": "UTC time, YYYY-MM-DDTHH:MM:SSZ.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "guide": {
+      "description": "The change guide.",
+      "type": "object",
+      "required": [
+        "hash",
+        "commit",
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "description": "sha256 of the guide's content.",
+          "$ref": "#/$defs/hash"
+        },
+        "commit": {
+          "description": "HEAD of the worktree when the guide was attached.",
+          "$ref": "#/$defs/commit"
+        },
+        "at": {
+          "description": "When the guide was attached.",
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "screen": {
+      "description": "One screen: its title, the image before the change (absent for a new screen) and the image after it. The images were decoded and written again as PNG, so the metadata of the original files is gone.",
+      "type": "object",
+      "required": [
+        "title",
+        "after",
+        "commit",
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "description": "The title the worker gave. One line.",
+          "type": "string",
+          "pattern": "^[^\\n\\r]+$"
+        },
+        "before": {
+          "description": "sha256 of the image before the change. Absent for a new screen.",
+          "$ref": "#/$defs/hash"
+        },
+        "after": {
+          "description": "sha256 of the image after the change.",
+          "$ref": "#/$defs/hash"
+        },
+        "commit": {
+          "description": "HEAD of the worktree when the screen was attached.",
+          "$ref": "#/$defs/commit"
+        },
+        "at": {
+          "description": "When the screen was attached.",
+          "$ref": "#/$defs/time"
+        }
+      }
+    }
+  }
+}

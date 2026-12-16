@@ -41,7 +41,7 @@ func NeedsReview(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, review str
 	if !ok {
 		return false, Classified{}, errors.New("report.json に pr が無い・形が違う")
 	}
-	table, _, err := LoadTable(getenv("ANDON_HOME", "/opt/andon"), delegate.Workspace())
+	table, _, err := LoadTable(andonHome(), delegate.Workspace())
 	if err != nil {
 		return false, Classified{}, err
 	}
@@ -94,7 +94,7 @@ func NeedsReviewLocal(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, revie
 	if dir == "" {
 		return false, Classified{}, errors.New("issue.yaml に worktree が無い")
 	}
-	table, _, err := LoadTable(getenv("ANDON_HOME", "/opt/andon"), delegate.Workspace())
+	table, _, err := LoadTable(andonHome(), delegate.Workspace())
 	if err != nil {
 		return false, Classified{}, err
 	}
@@ -107,6 +107,34 @@ func NeedsReviewLocal(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, revie
 		return false, Classified{}, err
 	}
 	return classifyNeed(table, t.Str("repo"), files, diff, rep, review)
+}
+
+// LocalLines は、手元の差分（commit 済みの head まで。起点は NeedsReviewLocal と同じ）の行数を、gate と同じ数え方（test_paths を
+// 除く）で数え、条件表の size_review_lines と一緒に返す。andon issue report が、PR がまだ無い間に「変更の案内を書く見込み」を
+// 出すのに使う（ADR-0085 決めたこと 8）。size_review_lines が条件表に無ければ 500。
+func LocalLines(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, head string) (lines, limit int, err error) {
+	dir := t.Path("worktree")
+	if dir == "" {
+		return 0, 0, errors.New("issue.yaml に worktree が無い")
+	}
+	table, _, err := LoadTable(andonHome(), delegate.Workspace())
+	if err != nil {
+		return 0, 0, err
+	}
+	base := ""
+	if _, b, ok := ledger.Stacked(rows, t, l.ChiefOfStaff()); ok {
+		base = b
+	}
+	files, _, err := LocalDiff(dir, base, head)
+	if err != nil {
+		return 0, 0, err
+	}
+	limit = 500
+	if table.SizeReviewLines != nil {
+		limit = *table.SizeReviewLines
+	}
+	lines, _ = table.Lines(table.Repos[t.Str("repo")], files)
+	return lines, limit, nil
 }
 
 func TierLine(cl Classified) string {

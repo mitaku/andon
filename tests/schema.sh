@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 約束の検査（docs/contract.md・schema/）。
-#   1. schema/ の24本と、schema/ledger/ の6本（約束の節〈contract.md §22・§23〉を持つ log.v3・ready.v3 と、
+#   1. schema/ の25本と、schema/ledger/ の6本（約束の節〈contract.md §22・§23〉を持つ log.v3・ready.v3 と、
 #      約束の節を持たない config.v3・issue.v3・questions.v3・routine.v3）が
 #      schema の決まり（draft 2020-12・$id のバージョン・description と識別子は英語）を守る。
 #   2. contract.md の ```json の例が、属する節の schema を全部通る。
@@ -76,10 +76,10 @@ schema_of() {
     2) echo issue-keys ;; 3) echo findings ;; 4) echo report ;; 5) echo question ;;
     6) echo notification ;; 7) echo gate ;; 11) echo project ;; 12) echo candidates ;; 13) echo measure ;; 14) echo corrections ;; 15) echo signal ;; 17) echo delivered ;; 18) echo launch ;; 19) echo outcome ;; 20) echo retro ;; 21) echo patterns ;;
     22) echo ledger-log ;; 23) echo ledger-ready ;; 24) echo run ;; 25) echo waiting ;;
-    26) echo digest-input ;; 27) echo digest ;; 28) echo digest-sent ;; 29) echo issue-board ;; 31) echo batch ;; 32) echo published ;; *) return 1 ;;
+    26) echo digest-input ;; 27) echo digest ;; 28) echo digest-sent ;; 29) echo issue-board ;; 31) echo batch ;; 32) echo published ;; 33) echo attached ;; *) return 1 ;;
   esac
 }
-expected="batch candidates corrections delivered digest digest-input digest-sent findings gate issue-board issue-keys launch measure notification outcome patterns project published question report retro run signal waiting"
+expected="attached batch candidates corrections delivered digest digest-input digest-sent findings gate issue-board issue-keys launch measure notification outcome patterns project published question report retro run signal waiting"
 # kanban の形式（schema/ledger/）のうち、約束の節を持つもの。名前 → schema/ のファイル（.schema.json を除く）
 ledger="ledger-log ledger-ready"
 # kanban の形式のうち、約束の節を持たないもの。schema の決まり（lint）と $id のバージョンだけを見る（例と壊した形は cmd/kanban の Go の検査）
@@ -95,7 +95,7 @@ schema_file() {
 
 # 1. schema そのもの
 actual="$(cd "$schema_dir" && ls -1 *.schema.json | sed 's/\.schema\.json$//' | sort | tr '\n' ' ' | sed 's/ $//')"
-if [ "$actual" = "$expected" ]; then ok "schema/ は24本（$expected）"; else ng "schema/ の顔ぶれが違う: $actual"; fi
+if [ "$actual" = "$expected" ]; then ok "schema/ は25本（$expected）"; else ng "schema/ の顔ぶれが違う: $actual"; fi
 actual="$(cd "$schema_dir/ledger" && ls -1 *.schema.json | sed 's/\.schema\.json$//' | sort | tr '\n' ' ' | sed 's/ $//')"
 if [ "$actual" = "config.v3 issue.v3 log.v3 questions.v3 ready.v3 routine.v3" ]; then ok "schema/ledger/ は6本（$actual）"; else ng "schema/ledger/ の顔ぶれが違う: $actual"; fi
 for name in $expected $ledger $ledger_lint; do
@@ -105,7 +105,7 @@ flush
 
 # バージョン（ADR-0008 決めたこと 2）: task を issue に改めた5本は /2、改名した issue-keys は /1。task-keys は無い
 # schema/ledger/ の6本は kanban の形式のバージョン（3）
-for v in notification/2 report/2 question/2 gate/2 project/2 issue-keys/1 findings/1 candidates/1 measure/2 corrections/1 signal/1 delivered/1 launch/1 outcome/1 retro/2 patterns/1 run/1 waiting/1 digest/1 digest-input/1 digest-sent/1 issue-board/1 batch/1 published/1 ledger-log/3 ledger-ready/3 ledger-config/3 ledger-issue/3 ledger-questions/3 ledger-routine/3; do
+for v in notification/2 report/2 question/2 gate/2 project/2 issue-keys/1 findings/1 candidates/1 measure/2 corrections/1 signal/1 delivered/1 launch/1 outcome/1 retro/2 patterns/1 run/1 waiting/1 digest/1 digest-input/1 digest-sent/1 issue-board/1 batch/1 published/1 attached/1 ledger-log/3 ledger-ready/3 ledger-config/3 ledger-issue/3 ledger-questions/3 ledger-routine/3; do
   f="$(schema_file "${v%/*}")"
   id="$(jq -r '."$id"' "$schema_dir/$f.schema.json")"
   if [ "$id" = "https://andon.example.com/schema/$v" ]; then ok "schema/$f の \$id は $v"; else ng "schema/$f の \$id が $v でない: $id"; fi
@@ -213,6 +213,7 @@ declare -A required=(
   [issue-board]="version at project done issues since older"   # 最初の例は board。history の形は 3b で作る
   [batch]="event n at do text only_owner key"   # 最初の例は行を足した行。持ち越した行と済んだ行は 3b で作る
   [published]="issue heads"
+  [attached]="issue screens allowed"
   [ledger-log]="at by id change"   # 最初の例は課題の行。ほかの形の行は 3b で作る
   [ledger-ready]=""                # 並び。課題の必須（id・status）は 3b で消す
 )
@@ -425,6 +426,8 @@ digest-sent|.destinations[0]|kind at ok
 digest-sent|.destinations[1]|kind at ok channel
 published|.heads[0]|head at attempts ok artifacts
 published|.heads[0].artifacts[0]|name hash ok
+attached|.guide|hash commit at
+attached|.screens[1]|title after commit at
 NESTED
 
 # 3b. 値と入れ子（pass|fail ｜ 例の key ｜ jq の式 ｜ 説明。jq の式は | を含んでよい。説明は含まない）
@@ -1261,12 +1264,23 @@ fail|published|.heads[0].artifacts[1] |= del(.error)|出せなかった Artifact
 fail|published|.heads[0].artifacts[1].error = "一行目\n二行目"|error が1行でない
 fail|published|.heads[0].attempts = 0|attempts が 1 より小さい
 fail|published|.heads[0].head = "abc"|head が 40 桁の commit でない
-fail|published|.heads[0].artifacts[0].name = "変更の案内"|この command が出さない名前
+pass|published|.heads[0].artifacts[0].name = "変更の案内"|担当が渡した変更の案内
+pass|published|.heads[0].artifacts[0].name = "画面の前後"|担当が渡した画面の前後
+fail|published|.heads[0].artifacts[0].name = "画像"|決めた 4 つの外の名前
 fail|published|.heads[0].artifacts[0].hash = "abc"|hash が sha256 の形でない
 fail|published|.heads += [.heads[0]]|同じ head が2行
 fail|published|.heads[0].artifacts += [.heads[0].artifacts[0]]|同じ名前の Artifact が2行
 fail|published|.heads[0].at = "2026-12-16"|at が日付だけ
 fail|published|.heads[0].artifacts |= map(.ok = true | del(.error))|出せなかった head なのに理由も出せなかった Artifact も無い
+pass|attached|del(.guide)|案内をまだ渡していない
+pass|attached|.screens = [] | .allowed = []|画面も通した番号も無い
+fail|attached|.screens[0].title = "一行目\n二行目"|見出しが1行でない
+fail|attached|.screens[0].title = "一行目\r二行目"|見出しに \r がある
+fail|attached|.screens += [.screens[0]]|同じ見出しが2行
+fail|attached|.screens[0].after = "abc"|画像のハッシュが sha256 の形でない
+fail|attached|.guide.commit = "abc"|渡した時の commit が 40 桁でない
+fail|attached|.allowed = ["s-0001"]|通した番号が大文字の課題番号でない
+fail|attached|.guide.at = "2026-12-16"|at が日付だけ
 pass|batch|{event: "carry", n: 2, at: "2026-12-09T09:00:00Z", to: "S-0051"}|持ち越した行
 pass|batch|{event: "close", n: 1, at: "2026-12-09T09:30:00Z", result: "bad"}|おかしかった行
 pass|batch|. + {carried_from: "S-0040#3"}|持ち越して足した行
@@ -1430,7 +1444,11 @@ issue-board|.properties.since.pattern = "^.+$"|since の形を緩める
 batch|."$defs".add.required -= ["key"]|束の行の必須から出どころの鍵を外す
 batch|."$defs".close.properties.result.enum += ["done"]|束の済んだ行の result を緩める
 batch|."$defs".carry.additionalProperties = true|束の持ち越した行の知らないキーを許す
-published|."$defs".artifact.properties.name.enum += ["変更の案内"]|この command が出す Artifact の名前を緩める
+published|."$defs".artifact.properties.name.enum += ["画像"]|出す Artifact の名前を緩める
+attached|del(.properties.screens.uniqueKeys)|見出しごとに1行を外す
+attached|."$defs".screen.properties.title.pattern = "^[^\\n]+$"|見出しの1行を緩める（\r を許す）
+attached|.properties.allowed.items.pattern = "^.+$"|通した番号の形を緩める
+attached|."$defs".hash.pattern = "^.+$"|ハッシュの形を緩める
 published|del(."$defs".head.then)|ok の head の形（error が無く Artifact が全部 ok）を外す
 published|del(."$defs".head.else)|ok でない head の理由の必須を外す
 published|del(."$defs".artifact.else)|出せなかった Artifact の error の必須を外す
@@ -1556,6 +1574,7 @@ issue-history.json|issue-board|andon issue history --json の出力
 batch.jsonl|batch|andon task の束の記録 batch.jsonl（行を足した・持ち越した・済んだ）
 published.json|published|andon issue publish の published.json
 published-dispatcher.json|published|dispatcher が起動した andon issue publish の published.json（「検証」と「レビュー」）
+attached.json|attached|andon issue attach の attached.json（変更の案内と画面の前後）
 EMIT
     flush
   fi

@@ -28,6 +28,7 @@ import (
 	"andon/internal/flock"
 	"andon/internal/gate"
 	"andon/internal/ledger"
+	"andon/internal/prartifact"
 	"andon/internal/spawn"
 	"andon/internal/tray"
 )
@@ -653,7 +654,60 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 		return err
 	}
 	c.tellLocalNeed(r, head, stdout, stderr)
+	c.tellArtifacts(r, head, stdout, stderr)
 	return nil
+}
+
+// tellArtifacts は、報告を書いたあとに PR の Artifacts のことを 1 行ずつ知らせる（ADR-0085 決めたこと 8・10）。断らない。
+// 1 つ目は、report.json のうち外へ出る文（acceptance[] の evidence と text・waived[] の reason）にセルの中の語があること
+// （「検証」と「レビュー」ではその所を省いて出す）。2 つ目は、PR がまだ無い間に、手元の差分（commit 済みの HEAD まで。tests を
+// 除く）が size_review_lines 以上で、変更の案内をまだ渡していないこと。gate の回らない課題では出さない。
+// 見込めなくても報告は書けているので、理由を stderr に 1 行出す。
+func (c *ctx) tellArtifacts(r *contract.Report, head string, stdout, stderr io.Writer) {
+	if !c.hasRepo() || !prartifact.Gated(c.issue) {
+		return
+	}
+	if s, err := prartifact.ScrubberFor(c.l, c.issue); err != nil {
+		fmt.Fprintf(stderr, "andon issue: 外へ出る文にセルの中の語があるかを見られない: %v\n", err)
+	} else {
+		var where []string
+		look := func(name, text string) {
+			if s.Leaks(text) {
+				where = append(where, name)
+			}
+		}
+		for i, a := range r.Acceptance {
+			look(fmt.Sprintf("acceptance[%d].evidence", i), a.Evidence)
+			if a.Text != nil {
+				look(fmt.Sprintf("acceptance[%d].text", i), *a.Text)
+			}
+		}
+		for i, w := range r.Waived {
+			look(fmt.Sprintf("waived[%d].reason", i), w.Reason)
+		}
+		if len(where) > 0 {
+			fmt.Fprintf(stdout, "report.json の %s にセルの中の語（秘密の形・セルのパス・課題番号・セルの名前）がある。PR の Artifacts ではその所を省くか、省けない形（全角など）ならその Artifact を出さない（外の人が読む文に直す）\n", strings.Join(where, "・"))
+		}
+	}
+	if r.PR != "" || head == "" || c.onDefaultBranch(head) {
+		return
+	}
+	has, err := prartifact.HasGuide(c.l.Library(c.id))
+	if err != nil {
+		fmt.Fprintf(stderr, "andon issue: 変更の案内を渡したかを読めない: %v\n", err)
+		return
+	}
+	if has {
+		return
+	}
+	lines, limit, err := gate.LocalLines(c.l, c.l.Log(), c.issue, head)
+	if err != nil {
+		fmt.Fprintf(stderr, "andon issue: 手元の差分の行数を数えられない（変更の案内の見込みを出さない）: %v\n", err)
+		return
+	}
+	if lines >= limit {
+		fmt.Fprintf(stdout, "手元の差分（commit 済みの HEAD まで。tests を除く）は %d 行で %d 行以上なので、変更の案内を書く見込み。PR の Artifacts に出すよう andon issue attach %s --guide <file.md> で渡す\n", lines, limit, c.id)
+	}
 }
 
 // tellLocalNeed は、review が off で PR をまだ出していない課題の報告のあとに、手元の差分（commit 済みの HEAD まで）で gate が

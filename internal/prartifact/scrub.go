@@ -1,9 +1,11 @@
 package prartifact
 
 import (
+	"html"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +25,7 @@ type Scrubber struct {
 	Roots    []string // セルのパスの根（これで始まる絶対パスを省く）
 	Prefixes []string // 課題番号の頭（S なら S-0012 を省く）
 	Cell     string   // セルの名前（空なら見ない）
+	Allowed  []string // Found が通す課題番号（大文字。repo にもう出ている架空の番号。担当が書いた案内と見出しだけで使う）
 }
 
 var redactedRe = regexp.MustCompile(`\[REDACTED:[a-z-]+\]`)
@@ -135,17 +138,33 @@ func replaceKeep(re *regexp.Regexp, t string, tail bool) (string, int) {
 	}
 }
 
-// fold は Found が探す前に、外で読むと同じに見える形へ戻す: 見えない字（書式の字）を消し、全角の英数と記号を半角にし、
-// URL エンコード（%2F など）を戻す。
+// fold は Found が探す前に、外で読むと同じに見える形へ戻す: 見えない字（書式の字・結合の字・異体字セレクタ・ハングルの
+// 埋め字）を消し、全角の英数と記号を半角にし、ハイフンの替え字を - に、ラテン文字に似た形のキリル文字とギリシャ文字と
+// 数学用の英数をラテン文字と数字にし、URL エンコード（%2F など）を戻す。
 func fold(t string) string {
 	var b strings.Builder
 	for _, r := range t {
 		switch {
-		case unicode.Is(unicode.Cf, r):
+		case unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me), r == 0x115F, r == 0x1160, r == 0x3164, r == 0xFFA0:
 		case r >= 0xFF01 && r <= 0xFF5E:
 			b.WriteRune(r - 0xFEE0)
+		case (r >= 0x2010 && r <= 0x2015) || r == 0x2212 || r == 0x2043 || r == 0xFE58 || r == 0xFE63 || r == 0x02D7:
+			b.WriteByte('-')
+		case r >= 0x1D400 && r <= 0x1D6A3: // 数学用のラテン文字（太字・斜体など 13 の書体。空きの番号は字が無い）
+			i := (r - 0x1D400) % 52
+			if i < 26 {
+				b.WriteRune('A' + i)
+			} else {
+				b.WriteRune('a' + i - 26)
+			}
+		case r >= 0x1D7CE && r <= 0x1D7FF: // 数学用の数字
+			b.WriteRune('0' + (r-0x1D7CE)%10)
 		default:
-			b.WriteRune(r)
+			if l, ok := lookalike[r]; ok {
+				b.WriteRune(l)
+			} else {
+				b.WriteRune(r)
+			}
 		}
 	}
 	return percentRe.ReplaceAllStringFunc(b.String(), func(m string) string {
@@ -159,11 +178,41 @@ func fold(t string) string {
 
 var percentRe = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 
+// lookalike はラテン文字に似た形のキリル文字とギリシャ文字（外で読むと課題番号の頭やセルの名前に見える字）。
+var lookalike = map[rune]rune{
+	'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'Ѕ': 'S', 'І': 'I', 'Ј': 'J', 'У': 'Y',
+	'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'х': 'x', 'ѕ': 's', 'і': 'i', 'ј': 'j', 'у': 'y', 'ԁ': 'd', 'һ': 'h',
+	'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
+	'ο': 'o', 'ν': 'v',
+}
+
+// htmlCommentRe は HTML の注釈（外では見えないので、語を割る書き方になる）。
+var htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+// mermaidRefRe は Mermaid の文字参照（#45; は図の中で - に見える）。
+var mermaidRefRe = regexp.MustCompile(`#([0-9]{1,7});`)
+
+// probe は文 t を、Found が探す形にする: 省いた印を [] に（「token=」の後ろの印のあとの語を、秘密の値と読み違えない）、
+// 効かない形にした記号を戻し（\_ や &lt; の形で素通りさせない）、HTML の注釈を消し、HTML と Mermaid の文字参照を戻し、
+// Markdown の強調とコードの記号（* ` ~）を消して（語を割る書き方）、fold する。
+func probe(t string) string {
+	t = strings.NewReplacer(Omitted, "[]", `\`, "", zwsp, "").Replace(t)
+	t = htmlCommentRe.ReplaceAllString(t, "")
+	t = html.UnescapeString(t)
+	t = mermaidRefRe.ReplaceAllStringFunc(t, func(m string) string {
+		v, err := strconv.Atoi(m[1 : len(m)-1])
+		if err != nil || v <= 0 || v > unicode.MaxRune {
+			return m
+		}
+		return string(rune(v))
+	})
+	t = strings.NewReplacer("*", "", "`", "", "~", "").Replace(t)
+	return fold(t)
+}
+
 // Found は、作り終えた本文 body にセルの中の語が残っているか（省いた印は数えない）。残っていれば、その 1 つを返す。
 func (s *Scrubber) Found(body string) (string, bool) {
-	// 効かない形にした記号を戻してから探す（\_ や &lt; の形で素通りさせない）
-	// 印は [] に替える（「token=」の後ろの印のあとの語を、秘密の値と読み違えない）
-	probe := fold(strings.NewReplacer(Omitted, "[]", `\`, "", zwsp, "", "&lt;", "<", "&gt;", ">", "&amp;", "&", "&#124;", "|").Replace(body))
+	probe := probe(body)
 	if s.Worktree != "" && s.Worktree != "." && s.Worktree != "/" && strings.Contains(probe, s.Worktree) {
 		return "worktree のパス", true
 	}
@@ -176,11 +225,39 @@ func (s *Scrubber) Found(body string) (string, bool) {
 	if m := s.pathRe().FindStringSubmatch(probe); m != nil {
 		return "セルのパス", true
 	}
-	if re := s.numberRe(); re != nil && re.MatchString(probe) {
-		return "課題番号", true
+	for _, n := range s.numbers(probe) {
+		if !slices.Contains(s.Allowed, n) {
+			return "課題番号 " + n, true
+		}
 	}
 	if re := s.cellRe(); re != nil && re.MatchString(probe) {
 		return "セルの名前", true
 	}
 	return "", false
+}
+
+// Numbers は文 t の中の課題番号を、Found と同じ見方（見えない字を消し、全角を半角にし、効かない形の記号を戻す）で拾い、
+// 大文字にして返す（同じ番号は 1 つ）。
+func (s *Scrubber) Numbers(t string) []string {
+	return s.numbers(probe(t))
+}
+
+func (s *Scrubber) numbers(probe string) []string {
+	re := s.numberRe()
+	if re == nil {
+		return nil
+	}
+	var out []string
+	for rest := probe; ; {
+		loc := re.FindStringSubmatchIndex(rest)
+		if loc == nil {
+			break
+		}
+		n := strings.ToUpper(rest[loc[3]:loc[4]])
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+		rest = rest[loc[4]:] // 後ろの区切りの字は次の番号の前の区切りにもなる
+	}
+	return out
 }

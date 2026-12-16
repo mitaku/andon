@@ -143,10 +143,12 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "description": "The fixed name (ADR-0085 decision 4). This command builds the verification artifact and the review artifact (named in Japanese, see contract.md section 32).",
+          "description": "The fixed name (ADR-0085 decision 4): the verification and the review, which this command builds, and the change guide and the before-and-after screens, which the worker attached with andon issue attach (named in Japanese, see contract.md section 32).",
           "enum": [
             "検証",
-            "レビュー"
+            "レビュー",
+            "変更の案内",
+            "画面の前後"
           ]
         },
         "hash": {

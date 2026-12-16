@@ -77,7 +77,7 @@ func TestJSONLeaves(t *testing.T) {
 func TestExitsInHelp(t *testing.T) {
 	want := map[string][]int{
 		"open": {3}, "design start": {3}, "issue start": {3}, "issue impact": {4}, "triage collect": {4},
-		"issue gate": {1, 3, 4, 5, 6}, "issue checks": {1, 3, 4, 5}, "schema check": {1, 2}, "issue publish": {1, 3, 4, 5},
+		"issue gate": {1, 3, 4, 5, 6}, "issue checks": {1, 3, 4, 5}, "schema check": {1, 2}, "issue publish": {1, 3, 4, 5}, "issue attach": {1, 3},
 	}
 	got := map[string][]int{}
 	for _, l := range leaves {
@@ -120,6 +120,7 @@ func TestExitsMatchCode(t *testing.T) {
 		"internal/gate/gate.go":                   "issue gate",
 		"internal/triage/triage.go":               "triage collect",
 		"internal/prartifact/publish.go":          "issue publish",
+		"internal/prartifact/attach.go":           "issue attach",
 	}
 	root := filepath.Join("..", "..")
 	found := map[string][]int{}

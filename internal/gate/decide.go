@@ -119,8 +119,9 @@ func (t *Table) matchesC(path string) bool {
 	return false
 }
 
-func (t *Table) Classify(repo RepoTable, files []File, diff string, reviewOn bool) (Classified, error) {
-	var c, b []string
+// Lines は変更の行数（足した行と消した行。test_paths のファイルを除く）と、変更したパスの全部（rename の元を含む）を返す。
+// gate がレビューの要否を決める行数（size_review_lines）と、andon issue report が変更の案内の見込みを出す行数は、これで数える。
+func (t *Table) Lines(repo RepoTable, files []File) (int, []string) {
 	lines := 0
 	var paths []string
 	for _, f := range files {
@@ -139,6 +140,12 @@ func (t *Table) Classify(repo RepoTable, files []File, diff string, reviewOn boo
 		}
 		paths = append(paths, ps...)
 	}
+	return lines, paths
+}
+
+func (t *Table) Classify(repo RepoTable, files []File, diff string, reviewOn bool) (Classified, error) {
+	var c, b []string
+	lines, paths := t.Lines(repo, files)
 	for _, p := range paths {
 		if tier, ok := override(repo.TierOverrides, p); ok {
 			switch tier {
