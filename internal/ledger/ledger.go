@@ -970,8 +970,32 @@ func (l *Ledger) Reviewers(rows []Row, tasks []Issue, t Issue) []string {
 	return picked
 }
 
+// RoundLess は、元の課題 parent のレビュアーの子課題 a・b の古い順: 回の id（<parent>-r<回>）は回の番号の順で、回の id でない子
+// （回の id より前のバージョンが作った子）はそれより前に、子どうしは id の順（IDLess）に置く。updated では並べない。
+// kanban done は updated を書き換えるので、返した順を後から片付けた順に替えてしまう（decisions/2026-12-16-reviewers-by-round.md）。
+func RoundLess(parent, a, b string) bool {
+	ra, oka := roundOf(parent, a)
+	rb, okb := roundOf(parent, b)
+	switch {
+	case oka && okb && ra != rb:
+		return ra < rb
+	case oka != okb:
+		return okb
+	}
+	return IDLess(a, b)
+}
+
+// roundOf は、id が元の課題 parent の回の id（<parent>-r<回>。番号の書き方の違いは CanonID で揃える）なら、その回を返す。
+func roundOf(parent, id string) (int, bool) {
+	base, k, ok := SplitRound(id)
+	if !ok || CanonID(base) != CanonID(parent) {
+		return 0, false
+	}
+	return k, true
+}
+
 // reviewers は、課題 t の review か done の子の課題のうち、レビューに数えるもの（作成が dispatcher か Chief of Staff で、
-// profile が実装と別ブランドの *-review）を古い順に返す。2つ目の戻り値は、数えない子のうちレビュアーに見えるもの（profile が *-review）で、
+// profile が実装と別ブランドの *-review）を古い順（RoundLess。回の番号の順）に返す。2つ目の戻り値は、数えない子のうちレビュアーに見えるもの（profile が *-review）で、
 // 理由の文に名指す。担当の子の課題（profile が *-review でない）はどちらにも入れない。
 func (l *Ledger) reviewers(rows []Row, tasks []Issue, t Issue) ([]string, []string) {
 	cos := l.ChiefOfStaff()
@@ -998,13 +1022,7 @@ func (l *Ledger) reviewers(rows []Row, tasks []Issue, t Issue) ([]string, []stri
 			others = append(others, c.Str("id")) // レビュアーに見える子だけを名指す（担当の子の課題はレビューに見えないので名指さない）
 		}
 	}
-	sort.SliceStable(picked, func(i, j int) bool {
-		a, b := picked[i], picked[j]
-		if a.Str("updated") != b.Str("updated") {
-			return a.Str("updated") < b.Str("updated")
-		}
-		return IDLess(a.Str("id"), b.Str("id"))
-	})
+	sort.SliceStable(picked, func(i, j int) bool { return RoundLess(t.Str("id"), picked[i].Str("id"), picked[j].Str("id")) })
 	ids := make([]string, len(picked))
 	for i, c := range picked {
 		ids[i] = c.Str("id")

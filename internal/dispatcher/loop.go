@@ -101,6 +101,28 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 	p.st.Reviewers[key] = r
 }
 
+// PruneReviewers は、控えの reviewers（鍵は <課題>@<commit>）から、元の課題が tasks（巡の始めの写し）で done の行を消し、
+// 消した数を返す（1 巡の 5h。dispatcher.md §2.1.1）。控えは巡ごとに丸ごと書き直すので、片付いた課題の行を残すと、書く量が
+// 増え続けた（1,000 行を超えて 300 KB）。レビュアーを起動するのは doing の課題だけなので、done の課題の行は読まれない。
+// done から戻った課題が同じ commit で頼み直しても、kanban のレビュアーの子課題を引き継ぐ（Adopt）ので、二度は起動しない。
+// 写しに無い課題（一覧に出ない・消した）の行は消さない（読めていないものを片付いたと取り違えない）。
+func PruneReviewers(rs map[string]Reviewer, tasks []ledger.Issue) int {
+	done := map[string]bool{}
+	for _, t := range tasks {
+		if t.Str("status") == "done" {
+			done[t.Str("id")] = true
+		}
+	}
+	n := 0
+	for k := range rs {
+		if id, _, _ := strings.Cut(k, "@"); done[id] {
+			delete(rs, k)
+			n++
+		}
+	}
+	return n
+}
+
 // Retry は、課題の review_request（控え prev。seen は控えがあるか）でレビュアーの起動を試すか。row は担当の最後の報告の行、
 // keys は照合を通った予約キー（外れていれば nil）、redo は起動した回のレビュアーが結果を残さずに返ったか。
 // 上限が上がったか・照合が戻ったかは、照合を通った keys でだけ見る（照合の外れた review_rounds で起動しない）。

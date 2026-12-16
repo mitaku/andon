@@ -124,7 +124,7 @@ func TestCloseReturned(t *testing.T) {
 	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	ago := func(m int) string { return now.Add(-time.Duration(m) * time.Minute).Format(time.RFC3339) }
 	rev := func(id, status, agent string) ledger.Issue {
-		// 元の課題を回ごとに分ける（同じ元の課題の兄弟の順は TestLatestReturned が見る）
+		// 元の課題を回ごとに分ける（同じ元の課題の兄弟は S-7・S-9 で見る）
 		return ledger.Issue{"id": id, "parent": "P-" + id, "profile": "codex-review", "status": status, "agent": agent}
 	}
 	var log bytes.Buffer
@@ -138,12 +138,13 @@ func TestCloseReturned(t *testing.T) {
 		rev("S-1-r5", "doing", "t15"),                                         // まだ見ている
 		rev("S-1-r6", "review", "t16"),                                        // 返したが doing に戻り、また返して 2 分 → 待つ
 		{"id": "S-2", "profile": "claude", "status": "review", "agent": "t2"}, // 担当の課題は片付けない
-		// 前の回を片付けないうちに後の回が返した: 前の回は片付けない（照合の順を変えない）。後の回は返して 5 分なので待つ
+		// 前の回を片付けないうちに後の回が返した: 前の回も片付ける（照合は回の番号の順に並べるので、片付けた順で読む子が変わらない）。
+		// 後の回は返して 5 分なので待つ
 		{"id": "S-7-r1", "parent": "S-7", "profile": "codex-review", "status": "review", "agent": "t71", "updated": ago(20)},
 		{"id": "S-7-r2", "parent": "S-7", "profile": "codex-review", "status": "review", "agent": "t72", "updated": ago(5)},
 		rev("S-8-r1", "review", "t81"), // 写しは review だが、読み直すと doing に戻っている → 片付けない
 		{"id": "S-9-r1", "parent": "S-9", "profile": "codex-review", "status": "review", "agent": "t91", "updated": ago(20)},
-		{"id": "S-9-r2", "parent": "S-9", "profile": "codex-review", "status": "doing", "agent": "t92", "updated": ago(15)}, // 読み直すと返している
+		{"id": "S-9-r2", "parent": "S-9", "profile": "codex-review", "status": "doing", "agent": "t92", "updated": ago(15)}, // 読み直すと返している（前の回は片付ける）
 		rev("S-10-r1", "review", ""), // agent が書かれていない: 端末を確かめられないので片付けない
 	}
 	fresh := make([]ledger.Issue, 0, len(p.tasks))
@@ -196,12 +197,12 @@ func TestCloseReturned(t *testing.T) {
 	}
 
 	p.closeReturned(now)
-	if got, want := called(), []string{"issue finish S-1-r1", "issue finish S-1-r4"}; !slices.Equal(got, want) {
+	if got, want := called(), []string{"issue finish S-1-r1", "issue finish S-1-r4", "issue finish S-7-r1", "issue finish S-9-r1"}; !slices.Equal(got, want) {
 		t.Fatalf("打った andon = %q（want %q）\nlog:\n%s", got, want, log.String())
 	}
-	// 片付けない課題の端末を見に行かない（前の回で最後でない S-7-r1・agent の無い S-10-r1・返して間の無い S-1-r2）
+	// 片付けない課題の端末を見に行かない（agent の無い S-10-r1・返して間の無い S-1-r2・S-7-r2）
 	gets, _ := os.ReadFile(filepath.Join(d, "hc-get"))
-	for _, a := range []string{"t12", "t71"} {
+	for _, a := range []string{"t12", "t72"} {
 		if slices.Contains(strings.Fields(string(gets)), a) {
 			t.Errorf("片付けない課題の端末 %s に hc get を打った: %q", a, gets)
 		}
@@ -234,40 +235,10 @@ func TestCloseReturned(t *testing.T) {
 	log.Reset()
 	p.closeReturned(now)
 	p.closeReturned(now)
-	if got := called(); len(got) != 4 {
-		t.Fatalf("2 巡で打った andon = %q（同じ 2 件を巡ごとに打ち直す）", got)
+	if got := called(); len(got) != 8 {
+		t.Fatalf("2 巡で打った andon = %q（同じ 4 件を巡ごとに打ち直す）", got)
 	}
-	if n := strings.Count(log.String(), "片付けられない"); n != 2 {
+	if n := strings.Count(log.String(), "片付けられない"); n != 4 {
 		t.Fatalf("片付けられないログ = %d 行（want 課題ごとに 1 行）\n%s", n, log.String())
-	}
-}
-
-// 同じ元の課題の返したレビュアーのうち、最後に終わったもの（照合が読むもの）だけを片付ける。前の回を後から片付けると、
-// kanban done が updated を書き換え、照合が前の回の古いレビューを最後と読む。
-func TestLatestReturned(t *testing.T) {
-	r := func(id, status, updated string) ledger.Issue {
-		return ledger.Issue{"id": id, "parent": "S-1", "profile": "codex-review", "status": status, "updated": updated}
-	}
-	r1 := r("S-1-r1", "review", "2026-12-11T10:34:00Z")
-	cases := []struct {
-		name  string
-		tasks []ledger.Issue
-		want  bool
-	}{
-		{"ひとりだけ", []ledger.Issue{r1}, true},
-		{"後の回が見ている", []ledger.Issue{r1, r("S-1-r2", "doing", "2026-12-11T10:50:00Z")}, true},
-		{"後の回が返した", []ledger.Issue{r1, r("S-1-r2", "review", "2026-12-11T10:40:00Z")}, false},
-		{"後の回を片付けた", []ledger.Issue{r1, r("S-1-r2", "done", "2026-12-11T10:50:00Z")}, false},
-		{"前の回のほうが後に終わった", []ledger.Issue{r1, r("S-1-r0", "done", "2026-12-11T10:00:00Z")}, true},
-		{"同じ時刻なら id の後", []ledger.Issue{r1, r("S-1-r2", "review", "2026-12-11T10:34:00Z")}, false},
-		{"ほかの元の課題のレビュアー", []ledger.Issue{r1, {"id": "S-2-r1", "parent": "S-2", "profile": "codex-review", "status": "review", "updated": "2026-12-11T11:00:00Z"}}, true},
-		{"前の回が返したまま残っている", []ledger.Issue{r1, r("S-1-r0", "review", "2026-12-11T10:00:00Z")}, false},
-		{"照合に数えない同じブランドの後の子（守る側に倒す）", []ledger.Issue{r1, {"id": "S-1-r2", "parent": "S-1", "profile": "claude-review", "status": "review", "updated": "2026-12-11T10:40:00Z"}}, false},
-		{"レビュアーでない子", []ledger.Issue{r1, {"id": "S-9", "parent": "S-1", "profile": "claude", "status": "review", "updated": "2026-12-11T11:00:00Z"}}, true},
-	}
-	for _, c := range cases {
-		if got := LatestReturned(c.tasks, r1); got != c.want {
-			t.Errorf("%s: LatestReturned = %v（want %v）", c.name, got, c.want)
-		}
 	}
 }
