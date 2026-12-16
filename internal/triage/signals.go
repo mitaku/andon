@@ -97,7 +97,7 @@ func knownSignal(key string, recs []signal.Record, slug string) (signal.Record, 
 	if m == nil || !strings.HasPrefix(p[3], m[1]) {
 		return signal.Record{}, false
 	}
-	e, _ := strconv.Atoi(m[2])
+	e, _ := strconv.Atoi(m[2]) //nolint:errcheck // signalFromRe の 2 つ目の組は数字だけを取る
 	for _, r := range recs {
 		if r.Fingerprint == p[3] && e <= r.Episodes {
 			return r, true

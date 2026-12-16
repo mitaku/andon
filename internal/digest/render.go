@@ -300,7 +300,7 @@ func (rd renderer) numbers(v *view) {
 // waiting は節 2 のオーナー待ちの行（Waiting・Later）を埋める。
 func (rd renderer) waiting(v *view) {
 	in, loc := rd.in, rd.loc
-	until, _ := time.Parse(timeLayout, in.Until)
+	until, _ := time.Parse(timeLayout, in.Until) //nolint:errcheck // in.Until は collect が同じ timeLayout で書き、schema と照らした値
 	maxH := 0.0
 	hours := make([]float64, len(in.Waiting.Items))
 	for i, it := range in.Waiting.Items {

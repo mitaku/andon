@@ -154,9 +154,10 @@ func project(ws, given string) (string, error) {
 			return slug, nil
 		}
 	}
-	cwd, _ := os.Getwd()
-	base, _ := filepath.EvalSymlinks(filepath.Join(ws, "projects"))
-	if real, err := filepath.EvalSymlinks(cwd); err == nil && base != "" {
+	// 作業フォルダかセルの projects/ が分からなければ、作業フォルダからは決めない（下の kanban から決める）
+	cwd, cerr := os.Getwd()
+	base, berr := filepath.EvalSymlinks(filepath.Join(ws, "projects"))
+	if real, err := filepath.EvalSymlinks(cwd); cerr == nil && berr == nil && err == nil {
 		if rel, err := filepath.Rel(base, real); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
 			slug := strings.Split(rel, string(filepath.Separator))[0]
 			if slugRe.MatchString(slug) {
@@ -295,7 +296,9 @@ func issueStatus(root, id string) (string, error) {
 
 func rawValue(raw json.RawMessage) any {
 	var v any
-	_ = json.Unmarshal(raw, &v)
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return string(raw) // 読めない値は、書いてあるとおりに見せる
+	}
 	return v
 }
 
@@ -342,7 +345,9 @@ func add(f *File, sub, scope, value, evidence, until, today string, issues []str
 	}
 	if sub == "narrow" {
 		var v any
-		_ = json.Unmarshal(raw, &v)
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return "", err
+		}
 		cur := f.Effective(today)[scope]
 		if !Narrower(scope, v, cur) {
 			return "", fmt.Errorf("narrow は広げない: %s は今 %s（広げるなら grant）", scope, show(cur))

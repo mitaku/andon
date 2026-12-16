@@ -158,7 +158,7 @@ func PlaceToken(dir, name, prompt string, stdin io.Reader, w io.Writer) error {
 	}
 	path := filepath.Join(dir, name+".token")
 	tmp := path + ".tmp"
-	_ = os.Remove(tmp)
+	_ = os.Remove(tmp) //nolint:errcheck // 前に残った写しを退けるだけ。消せなければ次の O_EXCL の作成が断る
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

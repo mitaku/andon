@@ -432,7 +432,7 @@ func mergeItem(l *ledger.Ledger, t *issue, rows []ledger.Row, since, lib string,
 	if t.status != "review" {
 		return Item{}, false
 	}
-	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json"))
+	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json")) //nolint:errcheck // 読めない報告は head と PR を空として、マージ待ちの行に PR を出さない
 	head, pr := "", ""
 	if rep != nil {
 		head, pr = rep.Commit, rep.PR
@@ -719,7 +719,7 @@ func behind(t *issue, since, lib string, rows []ledger.Row, cos string) bool {
 	if t.status != "review" || since == "" {
 		return false
 	}
-	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json"))
+	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json")) //nolint:errcheck // 読めない報告の課題は、この待ちに数えない側（false）に倒す
 	if rep == nil {
 		return false
 	}

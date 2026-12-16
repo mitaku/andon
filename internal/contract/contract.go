@@ -152,7 +152,7 @@ func Marshal(v any) []byte {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
+	_ = enc.Encode(v) //nolint:errcheck // 照らさずに書く口で、呼び手は struct と map だけを渡す。誤りになる型（chan・関数）は渡さない
 	return b.Bytes()
 }
 
@@ -469,7 +469,9 @@ func ParseReport(b []byte) (*Report, error) {
 		var raw struct {
 			RR map[string]json.RawMessage `json:"review_request"`
 		}
-		_ = json.Unmarshal(b, &raw)
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return nil, err
+		}
 		for _, k := range []string{"round", "limit", "commit", "previous", "reviewer", "extra"} {
 			if _, ok := raw.RR[k]; !ok {
 				return nil, fmt.Errorf("review_request に %s が無い", k)
@@ -481,7 +483,9 @@ func ParseReport(b []byte) (*Report, error) {
 		var raw struct {
 			O map[string]json.RawMessage `json:"observation"`
 		}
-		_ = json.Unmarshal(b, &raw)
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return nil, err
+		}
 		if v, ok := raw.O["evidence"]; !ok || string(v) == "null" {
 			return nil, errors.New("observation に evidence が無い")
 		}
@@ -522,7 +526,9 @@ func ParseQuestion(b []byte) (*Question, error) {
 		return nil, err
 	}
 	var raw map[string]json.RawMessage
-	_ = json.Unmarshal(b, &raw)
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, err
+	}
 	if _, ok := raw["reason"]; ok && q.Reason == "" {
 		return nil, errors.New("reason が空")
 	}

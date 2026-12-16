@@ -122,7 +122,7 @@ func Prune(dir string, now time.Time, lim Limits) (int, error) {
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(dirs)))
 	for _, d := range dirs {
-		_ = os.Remove(d) // 中身のあるフォルダは消えないのが正しい
+		_ = os.Remove(d) //nolint:errcheck // 中身のあるフォルダは消えないのが正しい
 	}
 	return removed, errs
 }

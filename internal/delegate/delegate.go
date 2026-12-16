@@ -113,7 +113,10 @@ func ParseValue(scope, s string) (json.RawMessage, error) {
 	default:
 		v = s
 	}
-	b, _ := json.Marshal(v)
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
 	if err := checkValue(scope, b); err != nil {
 		return nil, err
 	}
@@ -153,9 +156,9 @@ func checkValue(scope string, raw json.RawMessage) error {
 // checkIssues は名指しの課題の決まり: scope が merge で値が A・B・C、id が1件以上で重ならない（ADR-0041 決めたこと 6）。
 func checkIssues(scope string, value json.RawMessage, issues []string) error {
 	var v string
-	_ = json.Unmarshal(value, &v)
+	err := json.Unmarshal(value, &v) // 文字列でない値は、下の A・B・C でないとして断る
 	switch {
-	case scope != "merge" || !slices.Contains([]string{"A", "B", "C"}, v):
+	case err != nil || scope != "merge" || !slices.Contains([]string{"A", "B", "C"}, v):
 		return errors.New("issues（名指し）を書けるのは scope が merge で値が A・B・C の grant だけ")
 	case len(issues) == 0:
 		return errors.New("issues（名指し）が空")
@@ -182,7 +185,9 @@ func Parse(b []byte, slug string) (*File, error) {
 	var raw struct {
 		Grants []map[string]json.RawMessage `json:"grants"`
 	}
-	_ = json.Unmarshal(b, &raw)
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, err
+	}
 	switch {
 	case f.Version != 1:
 		return nil, fmt.Errorf("version が 1 でない: %d", f.Version)
@@ -246,7 +251,7 @@ func (f *File) Effective(today string) map[string]any {
 			continue
 		}
 		var v any
-		_ = json.Unmarshal(g.Value, &v)
+		_ = json.Unmarshal(g.Value, &v) //nolint:errcheck // g.Value は Parse が schema と照らした JSON で、読めないことは無い
 		out[g.Scope] = v
 	}
 	return out

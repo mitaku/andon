@@ -52,7 +52,7 @@ func NumberOf(id string) int {
 	if base, _, ok := SplitRound(id); ok {
 		id = base
 	}
-	n, _ := strconv.Atoi(id[strings.LastIndex(id, "-")+1:])
+	n, _ := strconv.Atoi(id[strings.LastIndex(id, "-")+1:]) //nolint:errcheck // 読めない番号は 0 と返す約束（呼び手は 0 を番号の無い課題と読む）
 	return n
 }
 

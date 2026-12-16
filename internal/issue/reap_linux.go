@@ -113,7 +113,11 @@ func ancestors() map[int]bool {
 		if len(f) < 2 {
 			break
 		}
-		p, _ = strconv.Atoi(f[1])
+		next, err := strconv.Atoi(f[1])
+		if err != nil {
+			break // 親の番号が読めなければ、そこで辿るのをやめる
+		}
+		p = next
 	}
 	return skip
 }

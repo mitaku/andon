@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"andon/internal/contract"
@@ -262,7 +263,7 @@ func gates(dir string) ([]OutcomeGate, error) {
 		return nil, fmt.Errorf("gate の記録の置き場が読めない: %v", err)
 	}
 	for _, e := range entries {
-		if ok, _ := filepath.Match("*.json", e.Name()); !ok {
+		if !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
 		f := filepath.Join(dir, e.Name())

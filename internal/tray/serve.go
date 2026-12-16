@@ -84,7 +84,7 @@ func serve(stdout, stderr io.Writer) error {
 		return fmt.Errorf("ほかの andon tray serve が鍵を持っている: %v", err)
 	}
 	defer unlock()
-	_ = os.Remove(ControlPath()) // 前に落ちた serve の控え（宛先はもう無い）
+	_ = os.Remove(ControlPath()) //nolint:errcheck // 前に落ちた serve の控え（宛先はもう無い）。消せなければ下の WriteControl が書き直す
 
 	cell, err := os.Hostname()
 	if err != nil {
@@ -111,13 +111,13 @@ func serve(stdout, stderr io.Writer) error {
 	line := make(chan string, 1)
 	r := bufio.NewReader(out)
 	go func() {
-		l, _ := r.ReadString('\n')
+		l, _ := r.ReadString('\n') //nolint:errcheck // 1 行目が来ないまま子が終われば、読めた分を下で JSON として読み、読めなければ止める
 		line <- l
-		_, _ = io.Copy(stderr, r) // 残りの出力は stderr（boot のログ）へ
+		_, _ = io.Copy(stderr, r) //nolint:errcheck // 残りの出力は stderr（boot のログ）へ流すだけ
 	}()
 	stop := func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		_ = cmd.Wait()
+		_ = cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // 子がもう終わっていれば誤りで、それでよい
+		_ = cmd.Wait()                          //nolint:errcheck // 起動を諦めた子の終わりを待つだけ
 	}
 	var c Control
 	select {
@@ -147,12 +147,12 @@ func serve(stdout, stderr io.Writer) error {
 	case err := <-done:
 		return fmt.Errorf("serve.mjs が止まった: %v", err)
 	case <-sig:
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // 届かなければ、10 秒あとに Kill する
 		select {
 		case <-done: //nolint:errcheck // 止めた子の終わり方は問わない
 		case <-time.After(10 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done //nolint:errcheck // 止めた子の終わり方は問わない
+			_ = cmd.Process.Kill() //nolint:errcheck // 失敗するのは子がもう終わったときだけ
+			<-done                 //nolint:errcheck // 止めた子の終わり方は問わない
 		}
 		return nil
 	}
@@ -161,7 +161,7 @@ func serve(stdout, stderr io.Writer) error {
 // removeOwnControl は控えが自分の書いたものなら消す（止まったあとに古い宛先へ送らせない）。
 func removeOwnControl() {
 	if c, err := ReadControl(); err == nil && c.PID == os.Getpid() {
-		_ = os.Remove(ControlPath())
+		_ = os.Remove(ControlPath()) //nolint:errcheck // 消せなければ古い控えが残り、次の serve が頭で消す
 	}
 }
 

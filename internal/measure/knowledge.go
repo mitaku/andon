@@ -216,6 +216,7 @@ func (r *reader) unreadPages(wiki string, read map[string]*pageAcc) []string {
 		if !r.isDir(root) {
 			continue
 		}
+		//nolint:errcheck // 下の関数は読めない所を skip に書いて fs.SkipDir で返すので、WalkDir は誤りを返さない
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				r.skip("wiki/"+layer, 0, "読めない（%s）。読まれなかったページの一覧に入っていないページがある", pathErr(err))

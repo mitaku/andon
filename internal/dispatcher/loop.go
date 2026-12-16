@@ -50,7 +50,7 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 	r.Row = row
 	if r.ReviewerIssue == "" {
 		if a, ok := Adopt(p.tasks, id, rr.Commit, rr.Round, func(rev string) string {
-			b, _ := os.ReadFile(filepath.Join(p.l.Dir, "issues", rev, "brief.md"))
+			b, _ := os.ReadFile(filepath.Join(p.l.Dir, "issues", rev, "brief.md")) //nolint:errcheck // 読めない依頼書は、この commit を見るレビュアーと認めない（引き取らない側）
 			return string(b)
 		}, func(rev string) (string, int, bool) { return liveIssue(p.l.Slug, rev) }, empty); ok {
 			r.ReviewerIssue, r.Address, r.Started = a.ReviewerIssue, a.Address, a.Started
@@ -140,7 +140,7 @@ func (p *project) verifyReviewKeys(t ledger.Issue) (*ReviewKeys, string) {
 	case !p.trusted(t, "reviewer") || !p.trusted(t, "review_rounds"):
 		return nil, "issue.yaml の reviewer・review_rounds を最後に書いたのが Chief of Staff でない"
 	}
-	n, _ := strconv.Atoi(s.ReviewRounds) // SettingsFor が 1 以上の数か既定の 2 にしてある
+	n, _ := strconv.Atoi(s.ReviewRounds) //nolint:errcheck // SettingsFor が 1 以上の数か既定の 2 にしてある
 	return &ReviewKeys{review: s.Review, reviewer: s.Reviewer, rounds: n}, ""
 }
 
@@ -599,7 +599,7 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	}
 	c := ancestor()
 	if c != 0 && c != 1 { // 前の回の commit が手元に無い（1 は「祖先でない」、それ以外は確かめられない）
-		_, _, _ = git("fetch", "-q", url, prev)
+		_, _, _ = git("fetch", "-q", url, prev) //nolint:errcheck // 取れたかは、すぐ下の ancestor が確かめ直す
 		c = ancestor()
 	}
 	switch c {

@@ -206,7 +206,11 @@ func Collect(env Env, id string) (*Input, error) {
 	since := now.Add(-defaultSpan)
 	if p := c.previous(self); p != nil {
 		in.Previous = p
-		since, _ = time.Parse(timeLayout, p.Until)
+		if t, err := time.Parse(timeLayout, p.Until); err == nil {
+			since = t
+		} else {
+			since = time.Time{} // 読めない前回の終わりからは数えられないので、いちばん長い期間まで遡り、下で切った印を付ける
+		}
 	}
 	if since.Before(now.Add(-maxSpan)) {
 		since, in.Truncated = now.Add(-maxSpan), true

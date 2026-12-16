@@ -39,7 +39,7 @@ func stopCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		StopHookActive bool   `json:"stop_hook_active"`
 		TranscriptPath string `json:"transcript_path"`
 	}
-	if b, _ := io.ReadAll(stdin); len(bytes.TrimSpace(b)) > 0 {
+	if b, err := io.ReadAll(stdin); err == nil && len(bytes.TrimSpace(b)) > 0 {
 		json.Unmarshal(b, &in) //nolint:errcheck // 読めなければ stop_hook_active を false とみなす
 	}
 	id := ""
@@ -78,7 +78,10 @@ func stopCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		b, _ := json.Marshal(st)
+		b, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
 		return os.WriteFile(path, append(b, '\n'), 0o644)
 	}
 	if t.Str("status") != "doing" {
@@ -124,7 +127,7 @@ func stopCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	reason := fmt.Sprintf("%s は doing のまま、報告も問いも kanban に無い。報告（andon issue report。レビューを頼むなら review-request）か"+
 		"問い（andon issue ask）を書いてから止まる。終わったなら andon issue submit まで。", id)
-	b, _ := json.Marshal(map[string]string{"decision": "block", "reason": reason})
+	b, _ := json.Marshal(map[string]string{"decision": "block", "reason": reason}) //nolint:errcheck // 文字列だけの map の JSON 化は誤りにならない
 	fmt.Fprintln(stdout, string(b))
 	return 0
 }

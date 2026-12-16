@@ -1063,7 +1063,7 @@ func reapplied(launches []map[string]any, doneAt string, a *applied, aerr error)
 }
 
 func mustTime(s string) time.Time {
-	t, _ := time.Parse(time.RFC3339, s)
+	t, _ := time.Parse(time.RFC3339, s) //nolint:errcheck // 呼び手は schema と照らした RFC3339 の時刻だけを渡す。読めなければゼロの時刻
 	return t
 }
 

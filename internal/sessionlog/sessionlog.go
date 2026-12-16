@@ -187,7 +187,7 @@ func subagents(dir, src string, skip Skip) ([]string, bool) {
 	}
 	var out []string
 	for _, e := range entries {
-		if ok, _ := filepath.Match("*.jsonl", e.Name()); ok {
+		if strings.HasSuffix(e.Name(), ".jsonl") {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}
@@ -215,8 +215,8 @@ func CodexByCwd(root string, skip Skip) map[string][]string {
 			skip.call("codex/"+d.Name(), 0, "読めない")
 			return nil
 		}
-		line, _ := bufio.NewReader(f).ReadBytes('\n')
-		f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
+		line, _ := bufio.NewReader(f).ReadBytes('\n') //nolint:errcheck // 先頭行を読み切れなければ、下で session_meta が読めずにこの記録を数えない
+		f.Close()                                     //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 		var meta struct {
 			Type    string `json:"type"`
 			Payload struct {

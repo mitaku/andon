@@ -193,7 +193,10 @@ func projectsFor(checkout string) (string, []string, error) {
 // this worktree's main checkout (docs/ledger.md, Finding the root).
 func findRoot(cwd string) (string, error) {
 	if env := os.Getenv("KANBAN_ROOT"); env != "" {
-		r, _ := filepath.Abs(env)
+		r, err := filepath.Abs(env)
+		if err != nil {
+			return "", fail("KANBAN_ROOT cannot be made absolute: %v", err)
+		}
 		if !exists(filepath.Join(ledgerDir(r), "config.yaml")) {
 			return "", fail("KANBAN_ROOT has no kanban/: %s (run kanban init there)", r)
 		}
@@ -390,8 +393,11 @@ func (s *stacks) trustedOn(t *task) string {
 		return ""
 	}
 	if !s.loaded {
-		s.rows, _ = (&ledger.Ledger{Dir: s.dir}).ReadLog()
-		s.loaded = true
+		rows, err := (&ledger.Ledger{Dir: s.dir}).ReadLog()
+		if err != nil {
+			rows = nil // 読み切れない履歴の一部では信じない（行が無ければ ledger.Stacked は信じない）
+		}
+		s.rows, s.loaded = rows, true
 	}
 	issue := ledger.Issue{"id": t.id, "stacked_on": t.d.str("stacked_on"), "stacked_base": t.d.str("stacked_base")}
 	on, _, _ := ledger.Stacked(s.rows, issue, s.cos)
@@ -656,7 +662,10 @@ func (o *omap) MarshalJSON() ([]byte, error) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		kb, _ := json.Marshal(k)
+		kb, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
 		b.Write(kb)
 		b.WriteByte(':')
 		vb, err := marshal(o.vals[k])

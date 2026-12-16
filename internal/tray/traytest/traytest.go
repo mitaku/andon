@@ -59,19 +59,22 @@ func New(t testing.TB) *Fake {
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	b, _ := io.ReadAll(r.Body)
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":"bad_request","message":"本文が読めない"}`)
+		return
+	}
 	var seg []string
 	for _, s := range splitPath(r.URL.EscapedPath()) {
-		v, _ := url.PathUnescape(s)
-		seg = append(seg, v)
+		seg = append(seg, unescape(s))
 	}
 	if len(seg) != 4 || seg[0] != "v1" || seg[1] != "reports" || r.Method != http.MethodPut {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"error":"not_found","message":"無い"}`)
 		return
 	}
-	title, _ := url.PathUnescape(r.Header.Get("X-Tray-Title"))
-	file, _ := url.PathUnescape(r.Header.Get("X-Tray-Filename"))
+	title, file := unescape(r.Header.Get("X-Tray-Title")), unescape(r.Header.Get("X-Tray-Filename"))
 	f.got = append(f.got, Got{Project: seg[2], Name: seg[3], Kind: r.Header.Get("X-Tray-Kind"), Title: title,
 		Type: r.Header.Get("Content-Type"), Auth: r.Header.Get("Authorization"), File: file, Body: b})
 	if f.fail != 0 {
@@ -213,4 +216,13 @@ func ProjectJSON(tray string) string {
 		extra = `, "tray": {"upload": "` + tray + `"}`
 	}
 	return `{"version": 1, "project": {"title": "Sample", "prefix": "S"}, "repos": []` + extra + `}`
+}
+
+// unescape は %XX を戻す。戻せない形は、届いたとおりに控える（検査が控えと比べて気づく）。
+func unescape(s string) string {
+	v, err := url.PathUnescape(s)
+	if err != nil {
+		return s
+	}
+	return v
 }

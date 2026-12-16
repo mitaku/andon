@@ -106,7 +106,11 @@ func Install(root string) (installed bool, err error) {
 	defer timer.Stop()
 	select {
 	case werr := <-done:
-		b, _ := os.ReadFile(out.Name())
+		b, err := os.ReadFile(out.Name())
+		if err != nil && werr == nil {
+			// 出力を読めなければ、入れ終えたかを決められない（空と読むと、入れたと取り違える）
+			return false, fmt.Errorf("mise の出力を読めない: %v", err)
+		}
 		if werr != nil {
 			// 上限かは失敗の行（最初の ERROR の行。無ければ最後の行）だけで決める。前の行の警告や組み立ての出力にだけ上限の語がある
 			// 失敗は、本当の原因が別にあるので上限と読まない

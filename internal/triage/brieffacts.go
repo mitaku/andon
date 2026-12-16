@@ -207,7 +207,7 @@ func (l *ledger) sourceTime(it item, memoryPath map[string]string) (time.Time, s
 	switch {
 	case err == nil:
 		if _, _, n, ok := contract.ParsePR(r.PR); ok {
-			pr, _ = strconv.Atoi(n) // ParsePR が数字だけを切り出すので読めないことは無い
+			pr, _ = strconv.Atoi(n) //nolint:errcheck // ParsePR が数字だけを切り出すので読めないことは無い
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return time.Time{}, "", 0, fmt.Errorf("出どころ %s の report.json を読めない（出どころ自身の PR を見分けられない）: %v", from, err)

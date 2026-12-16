@@ -221,7 +221,10 @@ func Render(root string, check bool) ([]string, error) {
 		if err := decode(f, &w); err != nil {
 			return nil, err
 		}
-		src, _ := filepath.Rel(root, f)
+		src, err := filepath.Rel(root, f)
+		if err != nil {
+			return nil, err
+		}
 		if err := add(w.Name, src, RenderWorkstream(w, filepath.ToSlash(src))); err != nil {
 			return nil, err
 		}
@@ -235,7 +238,10 @@ func Render(root string, check bool) ([]string, error) {
 		if err := decode(f, &s); err != nil {
 			return nil, err
 		}
-		src, _ := filepath.Rel(root, f)
+		src, err := filepath.Rel(root, f)
+		if err != nil {
+			return nil, err
+		}
 		if err := add(s.Name, src, RenderStates(s, filepath.ToSlash(src))); err != nil {
 			return nil, err
 		}
@@ -317,7 +323,10 @@ func noLink(root, rel string) error {
 			return err
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			r, _ := filepath.Rel(root, p)
+			r, err := filepath.Rel(root, p)
+			if err != nil {
+				r = p
+			}
 			return fmt.Errorf("%s が symlink（生成物の置き場は repo の中の普通のディレクトリとファイルだけ）", filepath.ToSlash(r))
 		}
 	}

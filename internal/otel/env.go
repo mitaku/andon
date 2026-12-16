@@ -197,8 +197,8 @@ func probe(addr string) listener {
 		return other
 	}
 	defer res.Body.Close() //nolint:errcheck // 読み終えた本文を閉じるだけ
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 256))
-	if res.StatusCode == http.StatusOK && strings.TrimSpace(string(b)) == Name {
+	b, err := io.ReadAll(io.LimitReader(res.Body, 256))
+	if err == nil && res.StatusCode == http.StatusOK && strings.TrimSpace(string(b)) == Name {
 		return ours
 	}
 	return other

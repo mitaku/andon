@@ -230,7 +230,7 @@ func Place(ws string) (space, tab string) {
 		slug := filepath.Base(filepath.Dir(filepath.Dir(cfgs[0])))
 		return "andon-" + slug, "andon-" + slug + "-dispatcher"
 	}
-	h, _ := hostName()
+	h, _ := hostName() //nolint:errcheck // 取れなければ空で、すぐ下で plant の名前にする
 	plant := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(h), "-"), "-")
 	if plant == "" {
 		plant = "plant"

@@ -71,7 +71,7 @@ func (v stackView) of(t *issue) (Onto, string) {
 		return Onto{}, fmt.Sprintf("前の課題 %s が止められている（hold）", p.id)
 	}
 	lib := v.l.Library(p.id)
-	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json"))
+	rep, _ := contract.ReadReport(filepath.Join(lib, "report.json")) //nolint:errcheck // 読めない報告は PR が無いとして、積まない側に倒す（下の行が理由を言う）
 	if rep == nil || rep.PR == "" || !contract.IsSHA(rep.Commit) {
 		return Onto{}, fmt.Sprintf("前の課題 %s の報告（report.json）に PR か commit が無い", p.id)
 	}

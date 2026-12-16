@@ -129,7 +129,10 @@ func logHead(f *os.File) string {
 		return ""
 	}
 	buf := make([]byte, 64<<10)
-	n, _ := f.ReadAt(buf, 0)
+	n, err := f.ReadAt(buf, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return ""
+	}
 	i := bytes.IndexByte(buf[:n], '\n')
 	if i < 0 {
 		return ""
@@ -516,7 +519,13 @@ func (p *project) watch(now time.Time, cos string) {
 			mv[rk], s.Moved = m, m.At
 		}
 		r = r.Saw(s, nowMs)
-		v := Judge(s, ledger.HarnessOf(t.Str("profile")), func() string { out, _ := hcOut("read", agent, "--lines", "40"); return out }, r, nowMs)
+		v := Judge(s, ledger.HarnessOf(t.Str("profile")), func() string {
+			out, err := hcOut("read", agent, "--lines", "40")
+			if err != nil {
+				return "" // 画面を読めなければ、切られた印を見ない
+			}
+			return out
+		}, r, nowMs)
 		if v.Retry && !p.first {
 			if next, ok := p.countResend(rk, r, nowMs); ok {
 				r = next
@@ -606,7 +615,10 @@ func (p *project) chiefCut(cos string) {
 	}
 	text := c.Status.Msg
 	if text == "" {
-		out, _ := hcOut("read", cos, "--lines", "40")
+		out, err := hcOut("read", cos, "--lines", "40")
+		if err != nil {
+			return // 画面を読めなければ、切られたとは決めない（次の見回りで読み直す）
+		}
 		text = ScreenCut(out, ledger.HarnessOf("chief-of-staff")) // Chief of Staff は Claude Code
 	}
 	if !ProviderError(text) {

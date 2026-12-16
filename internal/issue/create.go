@@ -304,7 +304,11 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 			fmt.Fprintf(stderr, "andon issue create: 依頼書 %s の ## Settings 欄を書けない（続ける。andon issue start が起動の前に書く）: %v\n", p.BriefPath, err)
 		}
 	} else if hasBrief {
-		b, _ := os.ReadFile(p.BriefPath)
+		b, err := os.ReadFile(p.BriefPath)
+		if err != nil {
+			// 課題と予約キーはもう揃っている。打ち直して課題を2件にしないよう、断らずに言うだけ（start が起動の前に読み直す）
+			fmt.Fprintf(stderr, "andon issue create: 依頼書 %s を読めない（続ける）: %v\n", p.BriefPath, err)
+		}
 		p.Brief = string(b)
 	}
 	p.next(t, hasBrief)

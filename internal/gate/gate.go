@@ -94,7 +94,7 @@ func Delegated(d delegate.Result, id string, rep *contract.Report) (merge, grant
 }
 
 func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	code, _ := Run(args, stdout, stderr)
+	code, _ := Run(args, stdout, stderr) //nolint:errcheck // Run は誤りを stderr に書いてから終了コードで返す。誤りは Go から呼ぶ口のためのもの
 	return code
 }
 
@@ -273,7 +273,10 @@ func LoadTable(pkg, ws string) (*Table, string, error) {
 			return nil, "", err
 		}
 	}
-	b, _ = json.Marshal(merged)
+	b, err = json.Marshal(merged)
+	if err != nil {
+		return nil, "", err
+	}
 	var t Table
 	if err := contract.Decode(b, &t); err != nil {
 		return nil, "", fmt.Errorf("条件表の形が違う: %v", err)

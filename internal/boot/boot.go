@@ -68,9 +68,9 @@ type Env struct {
 }
 
 func EnvFromOS(log io.Writer) Env {
-	host, _ := os.Hostname()
-	home, _ := os.UserHomeDir()
-	self, _ := os.Executable()
+	host, _ := os.Hostname()    //nolint:errcheck // 取れなければ空で、portless の名前が崩れるだけ。コンテナのホスト名は取れる
+	home, _ := os.UserHomeDir() //nolint:errcheck // 取れなければ空で、呼び手（Main・TrustFromOS）が「HOME が無い」で止める
+	self, _ := os.Executable()  //nolint:errcheck // 取れなければ空で、otel.IsAndon が偽になり、自分を子に起動しない側に倒れる
 	return Env{
 		Package:         getenv("ANDON_HOME", DefaultPackage),
 		Tools:           getenv("ANDON_TOOLS", DefaultTools),
@@ -665,8 +665,8 @@ func (e Env) symlink(target, link string) error {
 			return err
 		}
 	} else if _, err := os.Lstat(link); err == nil {
-		st, _ := os.Stat(link)
-		if st != nil && st.IsDir() {
+		// 壊れた symlink は Stat が誤りを返すので、実ディレクトリでないとして消して張り直す
+		if st, err := os.Stat(link); err == nil && st.IsDir() {
 			return fmt.Errorf("%s が実ディレクトリなので張らない", link)
 		}
 		if err := os.Remove(link); err != nil {
@@ -732,8 +732,8 @@ func linkHerdrCore(e Env) error {
 			return nil
 		}
 		target, line := chooseHerdrCore(e.Home, seed)
-		prev, _ := os.Readlink(core)
-		if prev != "" && prev != target {
+		// core が無いか symlink でなければ、動いている前のバージョンは無い
+		if prev, err := os.Readlink(core); err == nil && prev != "" && prev != target {
 			line += "。動いている herdr-core は、次に起動し直すまで前のバージョン（" + prev + "）のまま"
 		}
 		e.logf("%s", line)
@@ -955,13 +955,20 @@ func (e Env) aquaWhich(aqua, tool, link string) (string, string) {
 func versionLess(a, b string) bool {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) && i < len(bs); i++ {
-		x, _ := strconv.Atoi(as[i])
-		y, _ := strconv.Atoi(bs[i])
-		if x != y {
+		if x, y := versionPart(as[i]), versionPart(bs[i]); x != y {
 			return x < y
 		}
 	}
 	return len(as) < len(bs)
+}
+
+// versionPart はバージョンの 1 段の数。数でない段（-rc1 などの付いた段）は 0 と比べる（並べるだけで、読めないバージョンを落とさない）。
+func versionPart(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // rescueClaudeJSON は CLAUDE_CONFIG_DIR を使うとき、<claude>/.claude.json（ログイン・信頼・installMethod）を守る。

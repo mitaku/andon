@@ -52,7 +52,7 @@ func (c *Dispatcher) publishNext(only string) {
 	}
 	var st publishState
 	if b, err := os.ReadFile(publishStatePath()); err == nil {
-		_ = json.Unmarshal(b, &st) // 読めない控えは空から数え直す（数え直しても、子が published.json で 3 回を守る）
+		_ = json.Unmarshal(b, &st) //nolint:errcheck // 読めない控えは空から数え直す（数え直しても、子が published.json で 3 回を守る）
 	}
 	next := publishState{Tries: map[string]int{}, Said: map[string]string{}}
 	say := func(key, why, format string, a ...any) {
@@ -132,7 +132,7 @@ func (c *Dispatcher) publishNext(only string) {
 	if b, err := json.MarshalIndent(next, "", "  "); err == nil {
 		tmp := publishStatePath() + ".tmp"
 		if os.WriteFile(tmp, append(b, '\n'), 0o644) == nil {
-			_ = os.Rename(tmp, publishStatePath())
+			_ = os.Rename(tmp, publishStatePath()) //nolint:errcheck // 移せなければ控えは前のままで、次の巡が同じ見方で数え直す
 		}
 	}
 	if !spawned {

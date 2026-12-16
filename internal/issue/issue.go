@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -836,8 +837,8 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 			}
 		}
 	}
-	limit, _ := strconv.Atoi(s.ReviewRounds)
-	c.tellReviewers(stderr) // 規則の値を書くときだけ（断る道では値を使わない）
+	limit, _ := strconv.Atoi(s.ReviewRounds) //nolint:errcheck // s は SettingsFor が照らした値で、ReviewRounds は 1 以上の数の文字列
+	c.tellReviewers(stderr)                  // 規則の値を書くときだけ（断る道では値を使わない）
 	// 在るのに読めない findings.json は、頼むときだけ名指す（断る道では1行の理由だけを出す）
 	if len(broken) > 0 {
 		fmt.Fprintf(stderr, "レビュアーの課題の library/findings.json が読めない: %s。回の前回と前の回のレビューに数えずに頼む（結果を残さずに返ったレビュアーと同じに扱い、dispatcher がレビュアーを起動し直す）\n", strings.Join(broken, "・"))
@@ -971,7 +972,11 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, []string, error) {
 			taken = n
 		}
 		if st := t.Str("status"); st == "todo" || st == "doing" {
-			b, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", t.Str("id"), "brief.md"))
+			b, err := os.ReadFile(filepath.Join(c.l.Dir, "issues", t.Str("id"), "brief.md"))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				// 読めない依頼書を「この commit を見ていない」と読むと、同じ commit のレビューを 2 つ頼む
+				return 0, nil, nil, nil, fail("レビュアーの課題 %s の依頼書を読めない（どの commit を見ているか確かめられない）: %v", t.Str("id"), err)
+			}
 			if ledger.BriefReviews(string(b), head) {
 				return 0, nil, nil, nil, fail("commit %s のレビューはもう頼んである（%s が %s）。回は進めない。結果が届くのを待つ", head[:12], t.Str("id"), st)
 			}

@@ -235,8 +235,14 @@ func notDone(tasks []*task, cfg config, name string) int {
 func (f *firing) fire(r *routine) error {
 	result := &omap{}
 	result.set("routine", r.name)
-	open, _ := r.open()
-	paused, _ := r.paused()
+	open, err := r.open()
+	if err != nil {
+		return err
+	}
+	paused, err := r.paused()
+	if err != nil {
+		return err
+	}
 	switch {
 	case paused:
 		result.set("skipped", "paused")
@@ -350,7 +356,10 @@ func cmdTick(e env, a args) error {
 			if !seen || r.schedule() == "" {
 				continue
 			}
-			s, _ := ledger.ParseCron(r.schedule())
+			s, err := ledger.ParseCron(r.schedule())
+			if err != nil {
+				return err
+			}
 			if t, ok := s.Next(since, loc); ok && !t.After(f.at) {
 				if err := f.fire(r); err != nil {
 					return err
@@ -410,15 +419,21 @@ func routineList(e env, a args) error {
 				continue
 			}
 			since, _ := f.since(r)
-			open, _ := r.open()
-			paused, _ := r.paused()
+			open, err := r.open()
+			if err != nil {
+				return err
+			}
+			paused, err := r.paused()
+			if err != nil {
+				return err
+			}
 			o.set("title", r.d.str("title"))
 			parts := []string{padEnd(r.name, 12)}
 			var next any
 			if s := r.schedule(); s != "" {
 				o.set("schedule", s)
 				parts = append(parts, fmt.Sprintf("schedule %q", s))
-				if c, _ := ledger.ParseCron(s); c != nil && !paused {
+				if c, err := ledger.ParseCron(s); err == nil && !paused {
 					if t, ok := c.Next(since, loc); ok {
 						next = t.UTC().Format(timeLayout)
 					}

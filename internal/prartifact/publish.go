@@ -386,7 +386,11 @@ func build(l *ledger.Ledger, t ledger.Issue, lib string, g *gate.Record) ([]Body
 	if err != nil {
 		return nil, err
 	}
-	s := NewScrubber(t.Worktree(), pre, hostname(), t.Str("repo"))
+	host, err := hostname()
+	if err != nil {
+		return nil, err
+	}
+	s := NewScrubber(t.Worktree(), pre, host, t.Str("repo"))
 	return Build(m, s), nil
 }
 
@@ -489,7 +493,11 @@ func prefixes(l *ledger.Ledger, tasks []ledger.Issue) ([]string, error) {
 	return out, nil
 }
 
-func hostname() string {
-	h, _ := os.Hostname()
-	return h
+// hostname はセルの名前（消す語）。取れなければ誤り（空のまま消すと、セルの名前が外へ出る）。
+func hostname() (string, error) {
+	h, err := os.Hostname()
+	if err != nil {
+		return "", fmt.Errorf("セルの名前（ホスト名）が分からない: %v", err)
+	}
+	return h, nil
 }

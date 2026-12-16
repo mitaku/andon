@@ -1058,7 +1058,7 @@ func (c *ctx) finishHoldingIssueLock(stderr io.Writer) string {
 }
 
 func (c *ctx) askGate(res *contract.Merge, q contract.Question) int {
-	b, _ := json.Marshal(q)
+	b, _ := json.Marshal(q) //nolint:errcheck // contract.Question は文字列・数・その並びだけの struct で、JSON 化は誤りにならない
 	var out bytes.Buffer
 	if err := c.ask(bytes.NewReader(b), &out, "-"); err != nil {
 		res.Log = append(res.Log, fmt.Sprintf("%s の問いを出せない: %v", c.id, err))

@@ -493,7 +493,7 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 		return cpuProcInfo{}, false
 	}
 	num := func(k int) int64 {
-		n, _ := strconv.ParseInt(f[k], 10, 64)
+		n, _ := strconv.ParseInt(f[k], 10, 64) //nolint:errcheck // /proc の stat の欄は数。数でない欄は 0 と数える（CPU の記録は目安）
 		return n
 	}
 	p := cpuProcInfo{pid: pid, ppid: int(num(1)), ticks: num(11) + num(12) + num(13) + num(14), sys: num(12) + num(14), start: num(19), zombie: f[0] == "Z"}
@@ -560,10 +560,13 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 // （tests/lib/run-tests.sh）は、検査の名前を付けずにそこで止める（isRunTests）。
 func cmdOf(pid int) (string, []string) {
 	dir := filepath.Join(cpuProcRoot, strconv.Itoa(pid))
-	b, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
+	b, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 	argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
-	if len(b) == 0 || argv[0] == "" {
-		comm, _ := os.ReadFile(filepath.Join(dir, "comm"))
+	if err != nil || len(b) == 0 || argv[0] == "" {
+		comm, err := os.ReadFile(filepath.Join(dir, "comm"))
+		if err != nil {
+			return "", nil // 読む間に終わったプロセスには名前を付けない
+		}
 		return safeWord(strings.TrimSpace(string(comm))), nil
 	}
 	cmd := safeWord(filepath.Base(argv[0]))
@@ -660,7 +663,7 @@ func pruneCPU(dir string, at time.Time) {
 			continue
 		}
 		if day < cut {
-			_ = os.Remove(filepath.Join(dir, e.Name())) // 消せなければ次の記録で消し直す
+			_ = os.Remove(filepath.Join(dir, e.Name())) //nolint:errcheck // 消せなければ次の記録で消し直す
 		}
 	}
 }

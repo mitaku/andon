@@ -115,7 +115,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !once {
 		armResume(only, stderr)
 	}
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := os.UserHomeDir() //nolint:errcheck // 取れなければ空で、Home を使う herdr-core の写し（herdrCore）が空を見て飛ばす
 	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome}
 	for {
 		unpass, err := flock.Lock(PassLock())
@@ -216,7 +216,7 @@ func (p *project) skipped(reason string) {
 	p.logf("kanban を飛ばす（%s。レビュアーもオーナーのマージも拾わない）", reason)
 	cmd := exec.Command("herdr", "notification", "show", "andon dispatcher: "+p.l.Slug+" を飛ばしている", "--body", reason)
 	cmd.Env = withoutTerminal()
-	_ = cmd.Run()
+	_ = cmd.Run() //nolint:errcheck // herdr の通知は TUI が動いているときだけ効く。出せなくても上の行でログに残っている
 }
 
 // absent は Chief of Staff の留守に入ったとき（理由が変わったときも）ログに1行だけ出す（ADR-0017 決めたこと 8）。

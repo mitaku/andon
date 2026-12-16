@@ -260,7 +260,7 @@ func hunkCount(s string) int {
 	if s == "" {
 		return 1
 	}
-	n, _ := strconv.Atoi(s[1:])
+	n, _ := strconv.Atoi(s[1:]) //nolint:errcheck // s は hunkCountRe が取った「,<数字>」で、数でないことは無い
 	return n
 }
 
@@ -794,7 +794,7 @@ func AddedLines(diff string) map[string]map[int]bool {
 		case strings.HasPrefix(l, "@@ "):
 			hunk = false
 			if m := hunkRe.FindStringSubmatch(l); m != nil {
-				line, _ = strconv.Atoi(m[1])
+				line, _ = strconv.Atoi(m[1]) //nolint:errcheck // hunkRe が数字だけを取る
 				hunk = true
 			}
 		case !hunk:

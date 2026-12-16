@@ -320,8 +320,7 @@ func (c *Checker) uniqueKeys(s map[string]any, v any, at string, depth int) []st
 				}
 				j := canonical(val)
 				if seen[j] {
-					shown, _ := json.Marshal(val)
-					bad = append(bad, fmt.Sprintf("%s[%d].%s: %s が重なる", at, i, key, shown))
+					bad = append(bad, fmt.Sprintf("%s[%d].%s: %s が重なる", at, i, key, j))
 				}
 				seen[j] = true
 			}
@@ -371,12 +370,12 @@ func canonical(v any) string {
 	case map[string]any:
 		parts := make([]string, 0, len(v))
 		for _, k := range slices.Sorted(maps.Keys(v)) {
-			kb, _ := json.Marshal(k)
+			kb, _ := json.Marshal(k) //nolint:errcheck // 文字列の JSON 化は誤りにならない
 			parts = append(parts, string(kb)+":"+canonical(v[k]))
 		}
 		return "{" + strings.Join(parts, ",") + "}"
 	}
-	b, _ := json.Marshal(v)
+	b, _ := json.Marshal(v) //nolint:errcheck // v は JSON から読んだ数・真偽・null・文字列で、JSON に戻すのは誤りにならない
 	return string(b)
 }
 
