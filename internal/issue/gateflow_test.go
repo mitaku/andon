@@ -15,6 +15,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/dispatcher"
+	"andon/internal/flock"
 	"andon/internal/ledger"
 	"andon/internal/ledger/ledgertest"
 )
@@ -52,6 +53,21 @@ func newGateflow(t *testing.T) *gateflow {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
+	// dispatcher が切り離して起動した andon issue publish は、検査の終わりより後まで一時フォルダに書くことがある。片付けの前に、
+	// セルで 1 つの lock（子が持つ）が外れるのを待つ（t.Cleanup は後に足したものから回るので、TempDir の片付けより先に回る）
+	t.Cleanup(func() {
+		slot := filepath.Join(tmp, "state", "andon", "dispatcher", ".publish.lock")
+		if _, err := os.Stat(slot); err != nil {
+			return
+		}
+		for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if release, err := flock.TryLock(slot); err == nil {
+				release()
+				return
+			}
+		}
+		t.Errorf("andon issue publish が 60 秒で終わらない")
+	})
 	f := &gateflow{t: t, plant: filepath.Join(tmp, "plant"), origin: filepath.Join(tmp, "origin"), gh: filepath.Join(tmp, "gh"), hc: filepath.Join(tmp, "hc")}
 	f.ws = f.plant
 	f.app = filepath.Join(tmp, "ghq", "github.com", "example", "app")
