@@ -3,6 +3,7 @@
 - 日付: 2026-11-23
 - 出典: ADR-0058（[adr/0058-agents-stay-out-of-pr-conversation.md](../adr/0058-agents-stay-out-of-pr-conversation.md)。Chief Engineer の課題。オーナーが対話の中で決めた。元は、振り返りが、担当の書いた PR のコメントをオーナーの手直しの記録に 2 件見つけたこと）
 - 覆す: [ADR-0018](../adr/0018-screen-check-tooling.md) 決めたこと 3 のうち、PR を出したあとの画面の写しを `gh pr comment --attach` で添付すること（一部）。
+- 覆された: [2026-12-16-adr-0085-pr-artifacts.md](2026-12-16-adr-0085-pr-artifacts.md)（決めたこと 2 の一部。書く場所に PR の Artifacts を足す）
 
 セルのエージェントはオーナーと同じ GitHub のアカウントで書くので、オーナーの手直しの記録（`corrections.json`）の「PR の上の手直し」に、担当のコメントと Chief Engineer の commit が入っていた。どの役のエージェントも PR の会話欄（会話のコメント・レビューの本文・インラインのレビューコメント）に書かず、伝えることは PR の本文に書く。`gh pr comment` と `gh pr review` は、設定の deny と Codex の rules で断る。PR を出したあとの画面の写しは `gh pr edit --attach` で本文に足す。コメントを拾う規則は変えない。commit は、親が 2 つ以上のものと、Chief Engineer の課題のものを、オーナーの commit に数えない。担当の課題の境目は、担当の最後の報告のままにする。断れない書き方で書かれたコメントは今までどおり拾い、振り返りが中身を読んで見分ける。
 
