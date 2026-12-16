@@ -135,6 +135,9 @@ while IFS= read -r p; do
   [ -n "$p" ] || continue
   paths+=("$p")
   check_place "$p" && run[tests/adr-index.sh]=1
+  # tests/ と .claude/skills/ の下は Markdown も。ADR の索引の「今の正」がそこの文書（tests/README.md・検証の skill の SKILL.md と地図など）を
+  # 名指すので、消すか動かすだけの PR でも adr-index.sh が落ちうる
+  case "$p" in tests/* | .claude/skills/*) run[tests/adr-index.sh]=1 ;; esac
   # root の Go のテスト（workflow_test.go など。image に入らない）
   case "$p" in */*) ;; *_test.go) continue ;; esac
   # 重い検査は、変えたパスがその検査の見る部分に入るときだけ（Go のテストは go test ./... が見る）

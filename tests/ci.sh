@@ -138,14 +138,13 @@ grep -q tests/image.sh <<<"$(pick tests/lib/kanban.sh)" && die "image に関係�
 grep -q tests/image.sh <<<"$(pick tests/lib/pty-probe.py)" || die "pty-probe.py で image.sh が無い"
 [ "$(pick tests/lib/scope.sh tests/lib/docs-scope.sh)" = "$(with tests/adr-index.sh)" ] || die "判定の道具で ci.sh と adr-index.sh のほかを足す: $(pick tests/lib/scope.sh)"
 [ "$(pick image/apply-main.sh)" = "$(with tests/apply-main.sh)" ] || die "image/apply-main.sh で apply-main.sh だけを足さない: $(pick image/apply-main.sh)"
-# 検証の skill の文と補助のスクリプトだけ（ADR-0035 受け入れ条件 9）: いつもの分だけ。語の検査と skill の形の検査を選び、image と重い検査は選ばない。
-# 補助のスクリプトは検査の置き場なので adr-index.sh を足す（下の 1b の終わり）
-got=$(pick $skill/SKILL.md $skill/features/gate.md .agents/skills/verify-andon)
-[ "$got" = "$always" ] || die "検証の skill の文だけ: $got"
-for t in tests/words.sh tests/verify-andon.sh; do has "$got" "$t" || die "検証の skill の文だけで $t が無い: $got"; done
-for t in tests/image.sh $heavy; do has "$got" "$t" && die "検証の skill の文だけで $t: $got"; done
+# 検証の skill の文と補助のスクリプトだけ（ADR-0035 受け入れ条件 9）: いつもの分と adr-index.sh だけ。語の検査と skill の形の検査を選び、image と重い検査は選ばない。
+# adr-index.sh は、索引の「今の正」が skill の文を名指し、補助のスクリプトは検査の置き場なので足す（下の 1b の終わり）
 got=$(pick $skill/SKILL.md $skill/features/gate.md $skill/scripts/journeys/gate.sh .agents/skills/verify-andon)
 [ "$got" = "$(with tests/adr-index.sh)" ] || die "検証の skill の文と補助のスクリプトだけ: $got"
+for t in tests/words.sh tests/verify-andon.sh; do has "$got" "$t" || die "検証の skill の文だけで $t が無い: $got"; done
+for t in tests/image.sh $heavy; do has "$got" "$t" && die "検証の skill の文だけで $t: $got"; done
+[ "$(pick .agents/skills/verify-andon)" = "$always" ] || die ".agents/skills/ だけ: $(pick .agents/skills/verify-andon)"
 # .claude/settings.json は scope.sh では知らないパス（全部）だが、image には入らないので image.sh は選ばない。フックだけの PR も同じ
 got=$(pick .claude/settings.json)
 [ "$(wc -w <<<"$got")" -eq $((n_all - 1)) ] || die ".claude/settings.json で image.sh 以外の全部にならない: $got"
@@ -177,11 +176,16 @@ for p in tests/x.sh internal/x/x_test.go x_test.go workflow_test.go $skill/scrip
   [ "$(pick "$p")" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の $p だけで、いつもの分と adr-index.sh にならない: $(pick "$p")"
 done
 [ "$(pick tray/test/x.ts)" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の tray/test/x.ts だけで、いつもの分と adr-index.sh にならない: $(pick tray/test/x.ts)"
-# 置き場の中でも Markdown は adr-index.sh が読まない。置き場の外のコードと文書も選ばない
-for p in tests/README.md tests/host/README.md $skill/features/x.md tray/test/x.md tray/browser/x.md docs/image.md tray/src/list.ts; do
-  has "$(pick "$p")" tests/adr-index.sh && die "検査の置き場の Markdown か置き場の外の $p で adr-index.sh: $(pick "$p")"
+# tests/ と .claude/skills/ の下は Markdown も足す。索引の「今の正」がそこの文書を名指し、消すか動かすだけでも adr-index.sh が落ちうる
+for p in tests/README.md $skill/SKILL.md $skill/features/x.md .claude/skills/x/SKILL.md .claude/skills/x/run.sh; do
+  [ "$(pick "$p")" = "$(with tests/adr-index.sh)" ] || die "tests/ か .claude/skills/ の下の $p だけで、いつもの分と adr-index.sh にならない: $(pick "$p")"
 done
-ok "scope: 検査の置き場の Markdown でないファイルを変えたら adr-index.sh を足し、置き場の Markdown と置き場の外では足さない"
+[ "$(pick tests/host/README.md)" = "$(with tests/adr-index.sh tests/host.sh)" ] || die "tests/host/README.md だけで、いつもの分と host.sh と adr-index.sh にならない: $(pick tests/host/README.md)"
+# ほかの置き場の Markdown は adr-index.sh が読まない。置き場の外のコードと文書も選ばない
+for p in tray/test/x.md tray/browser/x.md docs/image.md tray/src/list.ts .agents/skills/x/SKILL.md; do
+  has "$(pick "$p")" tests/adr-index.sh && die "tests/ と .claude/skills/ の外の Markdown か置き場の外の $p で adr-index.sh: $(pick "$p")"
+done
+ok "scope: 検査の置き場の Markdown でないファイルと、tests/ と .claude/skills/ の下の全部で adr-index.sh を足し、ほかの Markdown と置き場の外では足さない"
 
 # 1c. scope の重い検査（ADR-0032 決めたこと 4）: コードでは軽い検査を全部と、変えたパスを見る重い検査だけ
 [ "$(bash tests/lib/scope.sh --heavy | cut -d' ' -f1 | sort -u | tr '\n' ' ')" = "$(tr ' ' '\n' <<<"$heavy" | sort | tr '\n' ' ')" ] \
