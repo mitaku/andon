@@ -49,6 +49,7 @@ func TestReviewersLastIsLatestRound(t *testing.T) {
 					tasks = append(tasks, k)
 				}
 			}
+			r.Shuffle(len(tasks), func(i, j int) { tasks[i], tasks[j] = tasks[j], tasks[i] }) // 一覧の順に頼らない
 			picked := l.Reviewers(rows, tasks, parent)
 			want := ""
 			for _, id := range ids {
@@ -157,5 +158,29 @@ func TestRoundLess(t *testing.T) {
 		if got := RoundLess("D-0001", c.a, c.b); got != c.want {
 			t.Errorf("RoundLess(%s, %s) = %v（want %v）", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+// 照合（Reviewers）が RoundLess で並べる: 一覧の順に依らず、回の id でない昔の子を前に、回の id を回の番号の順に（r10 は r9 の後）。
+func TestReviewersOrderByRound(t *testing.T) {
+	l := At(t.TempDir())
+	if err := os.MkdirAll(l.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.Dir, "config.yaml"), []byte("version: 3\nchief_of_staff: t5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parent := Issue{"id": "D-0001", "status": "doing", "profile": "claude"}
+	kid := func(id, updated string) Issue {
+		return Issue{"id": id, "parent": "D-0001", "profile": "codex-review", "status": "done", "updated": updated}
+	}
+	tasks := []Issue{kid("D-0001-r10", "2026-12-16T00:00:01Z"), kid("D-0002", "2026-12-16T00:00:09Z"), kid("D-0001-r9", "2026-12-16T00:00:05Z"), kid("D-0001-r2", "2026-12-16T00:00:08Z")}
+	var rows []Row
+	for _, x := range tasks {
+		rows = append(rows, Row{ID: x.Str("id"), By: DispatcherBy, Change: map[string]any{"add": "x"}})
+	}
+	want := []string{"D-0002", "D-0001-r2", "D-0001-r9", "D-0001-r10"}
+	if got := l.Reviewers(rows, tasks, parent); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("Reviewers = %v（want %v）", got, want)
 	}
 }

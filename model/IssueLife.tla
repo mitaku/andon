@@ -11,7 +11,7 @@ VARIABLES
     pr,         \* PR: none・open・closed（マージせずに閉じた。開き直されうる）・merged
     reviewing,  \* 動いているレビュアーが見ている commit の集まり: "head"（いまの head）・"old"（head より古い commit）
     ci,         \* いまの head の CI（GitHub の checks）: none（PR がまだ無い）・running・failed・passed
-    result,     \* 照合が読むレビュー（結果を出したレビュアーのうち最後に終わったもの。internal/ledger/ledger.go reviewers）:
+    result,     \* 照合が読むレビュー（結果を出したレビュアーのうち回の番号が最後のもの。internal/ledger/ledger.go reviewers）:
                 \* none・old（head より古い commit を見た。stale）・clean（head を見て Must fix 以上が無い）・mustfix（head を見て Must fix 以上がある）
     headSeen,   \* いまの head を見たレビューの結果がある（どれが最後かに関わらず。review-request はこれがあると断る）
     dirty,      \* 担当に直すことがある（head のレビューの Must fix・gate の fix で届いた直し）。CI が落ちたことは ci で表す
@@ -229,7 +229,7 @@ ReviewerStarts ==
     /\ UNCHANGED <<status, worker, wt, pr, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
-\* レビュアーが findings.json を書いて返した。照合は最後に終わったレビュアーを読む（internal/ledger/ledger.go reviewers・review.go CheckReview）
+\* レビュアーが findings.json を書いて返した。照合は回の番号が最後のレビュアーを読む（internal/ledger/ledger.go reviewers・review.go CheckReview）
 ReviewerReturns ==
     /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
