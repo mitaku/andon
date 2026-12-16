@@ -209,7 +209,7 @@ func RuleRows(md string) []string {
 	fence, in := "", false
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSuffix(lines[i], "\r")
-		if m := ruleFenceRe.FindStringSubmatch(line); m != nil && !(m[1][0] == '`' && strings.Contains(m[2], "`")) {
+		if m := ruleFenceRe.FindStringSubmatch(line); m != nil && (m[1][0] != '`' || !strings.Contains(m[2], "`")) {
 			switch {
 			case fence == "":
 				fence = m[1]
@@ -263,7 +263,7 @@ func RuleDiff(before, after []string) (added, changed int) {
 		c := strings.Split(r, " | ")
 		paired := false
 		for i, g := range gone {
-			if g != nil && len(g) > 0 && len(c) > 0 && (g[0] == c[0] || (len(g) > 1 && len(c) > 1 && g[1] == c[1])) {
+			if len(g) > 0 && len(c) > 0 && (g[0] == c[0] || (len(g) > 1 && len(c) > 1 && g[1] == c[1])) {
 				gone[i], paired = nil, true
 				break
 			}
