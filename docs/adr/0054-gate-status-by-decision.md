@@ -16,7 +16,7 @@
 | 5 | 印の説明文は、見出しに最初の理由を括弧で足す | `internal/gate/mark.go`・`docs/contract.md` §7 | 検査 | 生きている |
 | 6 | 印から、理由を書いた PR のコメントへ飛べるようにする | `internal/gate/gate.go`・`docs/contract.md` §7 | 検査 | 生きている |
 | 7 | 今ある PR の赤い印は直さない | この ADR | 検査 | 覆された → ADR-0056（開いている PR のオーナー待ちの赤い印の部分。閉じた PR の印を直さないことは生きている） |
-| 8 | 印の決まりの正は `docs/contract.md`。オーナー向けの読み方は `docs/operate.md` に書く | `docs/contract.md` §7・`docs/operate.md` | 文 | 生きている（失敗のメールが gate の印では届かないことは、operate.md にまだ書いていない） |
+| 8 | 印の決まりの正は `docs/contract.md`。オーナー向けの読み方は `docs/operate.md` に書く | `docs/contract.md` §7・`docs/operate.md` | 文 | 生きている |
 | 9 | gate が判定する前のマージを止めることは、この文書で扱わず、別のテーマにする | この ADR | — | 役目を終えた |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
