@@ -143,15 +143,16 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
 - **毎回読む文の字数を数える。** プロジェクトの `repos` に `package/skills/worker/SKILL.md` を持つ repo（Andon の repo）があるときだけ、毎回、3 つの文（`package/skills/worker/SKILL.md`・`AGENTS.md`・`REVIEW.md`）の字数を「前」と「今」の 2 つの commit で数える。無いときは、この段を飛ばし、報告の「毎回読む文:」の行も書かない。「今」は、fetch した既定の branch の先頭の commit である。「前」は、前の振り返り（collect の出力の `previous_retro.issue`。報告は `kanban show <id>` で読む）の報告の「毎回読む文:」の行が「今」として書いた commit である。前の振り返りが無いか、その報告に行が無いか、行に commit が無いときは、境目（`boundary`）の時刻に既定の branch の先頭だった commit を「前」にする。境目も無いときは、集めた期間の初めの時刻（`since`）を使う:
 
   ```
-  r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin
+  r="$(ghq root)/<repo>"; e=''
+  git -C "$r" fetch -q origin || e='fetch が 0 以外で終わった'
   now=$(git -C "$r" rev-parse origin/HEAD)
   was=<前の報告の行の commit>   # 無ければ: was=$(git -C "$r" rev-list -1 --before='<境目か since>' origin/HEAD)
-  git -C "$r" cat-file -e "$was^{commit}" && git -C "$r" cat-file -e "$now^{commit}"
-  for c in "$was" "$now"; do t=0; for f in package/skills/worker/SKILL.md AGENTS.md REVIEW.md; do k=$(git -C "$r" show "$c:$f" 2>/dev/null | LC_ALL=C.UTF-8 wc -m); echo "${c:0:12} $f $k"; t=$((t + k)); done; echo "${c:0:12} 合計 $t"; [ "$c" = "$was" ] && p=$t; done
-  [ $((t / 5000)) -gt $((p / 5000)) ] && echo "線 $((t / 5000 * 5000)) 字を越えた" || echo "線は越えていない"
+  git -C "$r" cat-file -e "${was:-?}^{commit}" && git -C "$r" cat-file -e "${now:-?}^{commit}" || e="${e:-前か今の commit が引けない}"
+  for c in "$was" "$now"; do t=0; for f in package/skills/worker/SKILL.md AGENTS.md REVIEW.md; do k=0; if git -C "$r" cat-file -e "$c:$f" 2>/dev/null; then k=$(git -C "$r" show "$c:$f" | LC_ALL=C.UTF-8 wc -m); elif [ "$c" = "$now" ]; then e="${e:-今の $f が無い}"; fi; echo "${c:0:12} $f $k"; t=$((t + k)); done; echo "${c:0:12} 合計 $t"; [ "$c" = "$was" ] && p=$t; done
+  if [ -n "$e" ]; then echo "数えられない: $e"; elif [ $((t / 5000)) -gt $((p / 5000)) ]; then echo "線 $((t / 5000 * 5000)) 字を越えた"; else echo "線は越えていない"; fi
   ```
 
-  fetch か `cat-file` の行が 0 以外で終わったら、数えずに、数えられなかったと報告の行に書く（その行には commit を書かないので、次の回は境目の時刻で比べる）。「前」の時点にまだ無かった文は 0 字と数える。今の合計を 5,000 で割った商が、前の合計を 5,000 で割った商より大きいとき、線を越えたと読む。越えた線は、今の合計以下でいちばん大きい 5,000 の倍数である。線を越えた回は、報告の `## Next` に「毎回読む文を縮める:」で始まる「課題に切る」の 1 行（越えた線と、合計の前と今と、文ごとの前と今）を書き、`report.json` の `next` に `to: issue` で写す。パターンにはしない。開いている縮める課題があるかは見ない（切るかは Chief of Staff が決める）。
+  最後の行が「数えられない:」を出したら（fetch が 0 以外で終わった・前か今の commit が引けない・今の時点に文が無い）、字数を使わず、数えられなかったと理由を報告の行に書く（その行には commit を書かないので、次の回は境目の時刻で比べる）。「前」の時点にまだ無かった文は 0 字と数える。今の合計を 5,000 で割った商が、前の合計を 5,000 で割った商より大きいとき、線を越えたと読む。越えた線は、今の合計以下でいちばん大きい 5,000 の倍数である。線を越えた回は、報告の `## Next` に「毎回読む文を縮める:」で始まる「課題に切る」の 1 行（越えた線と、合計の前と今と、文ごとの前と今）を書き、`report.json` の `next` に `to: issue` で写す。パターンにはしない。開いている縮める課題があるかは見ない（切るかは Chief of Staff が決める）。
 - 担当の工程に決まりを足す直しは、`risk` に、どの課題に毎回掛かるかと、1 課題に足す手数を書く。
 - **振り返り自身**（`package/skills/retro`・`internal/retro`）も直す先にできる。ほかの直す先と同じに5段で決め、`skill`・`text` なら `not_upstream` が要る（無いと command が断る）。
 - セルの設定・依頼書の切り方・プロファイルの選び方・委譲は直す先にしない（オーナーの持ち物）。気づいたら報告の `## Next` に `to: person` で1行。
