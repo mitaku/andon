@@ -31,7 +31,7 @@
 | 20 | README・運用の文書・skill の文を、選べる形に書き直す | `README.ja.md`・`docs/operate.md`・`docs/image.md`・`docs/dispatcher.md` | 文 | 生きている（skill の選び方の文・dispatcher.md §2.8・reviewer.yaml は切る案 1 で、README・運用の文書・image.md・design.md §2.7・dispatcher.md §2.3 と §2.4 は切る案 4 で直した。直す文の一部は決めたこと 31 が改め、葉は決めたこと 24 がやめた） |
 | 21 | 実装の前にセルの本物で測り、通らなければこのテーマに戻す | この ADR | — | 役目を終えた（2026-12-02 に測り終えた。結果は「測って分かった事実」、決め直しは決めたこと 22〜32） |
 | 22 | 測った結果で崩れた所だけを直し、範囲と名前と規則と価値の仮説は変えない | この ADR | 記録 | 生きている |
-| 23 | 認証の形は変えず、資格情報は agy が置くファイルのままにして、keyring を用意しない | `package/compose.yaml` | まだ無い | 生きている |
+| 23 | 認証の形は変えず、資格情報は agy が置くファイルのままにして、keyring を用意しない | `package/compose.yaml` | 検査 | 生きている |
 | 24 | 葉は作らず、agy に渡す変数は起動行に書き、自動更新を止める変数は image にも置く | `package/templates/agy-review.md`・`image/Dockerfile`・`image/sshd_config.d/andon.conf` | 検査 | 生きている |
 | 25 | agy の 2 つの置き場を volume にし、D-Bus と keyring の道具は image に入れない | `package/compose.yaml`・`internal/boot/owners.go`・`image/Dockerfile` | 検査 | 生きている |
 | 26 | image に入れる agy は、測った 1.5.21 に固定する | `image/aqua/aqua.yaml` | 検査 | 生きている（バージョンを上げるときに測り直すものの一覧は、image.md に書く。決めたこと 31） |

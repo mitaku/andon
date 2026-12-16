@@ -27,7 +27,7 @@
 | 17 | 組み立てる前に、秘密の形を伏せる | `internal/redact/redact.go` | 検査 | 生きている |
 | 18 | 既定の頻度は毎朝 1 回にする | `package/skills/digest/assets/daily-digest.yaml` | 検査 | 生きている |
 | 19 | マージごとの通知は足さず、Chief of Staff の知らせも変えない | この ADR | 記録 | 生きている |
-| 20 | Slack の呼び出しと HTML の組み立てに、新しいライブラリを足さない | `internal/digest/build.go`・`internal/digest/slack.go` | まだ無い | 生きている |
+| 20 | Slack の呼び出しと HTML の組み立てに、新しいライブラリを足さない | `internal/digest/build.go`・`internal/digest/slack.go` | 検査 | 生きている |
 | 21 | このテーマでは statechart のモデルを書かない | この ADR | 記録 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
