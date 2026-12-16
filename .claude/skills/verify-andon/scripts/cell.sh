@@ -3,7 +3,7 @@
 #   検証する commit は VERIFY_COMMIT（drive.sh の2つ目の引数。drive.sh は省けず、先頭の 7 文字以上を必ず渡す）。無い（道を直に呼ぶ検査だけ）なら今当たっている commit。今当たっていれば次に当てた時刻は無く、今まで。
 #   前に当てた commit は記録の previous（新しい順）から探す。同じ commit を続けて当てたら、最初に当てた時刻から。
 #   記録が無い・previous に無い（前のバージョンの記録）なら、間が決まらないので 3（未確認）で終わる。
-# パッケージの置き場は /opt/andon（VERIFY_PACKAGE は tests/verify-andon.sh が偽の置き場を指すときだけ使う）。
+# パッケージの置き場は /opt/andon（VERIFY_PACKAGE は、当てる前に別の置き場のパッケージで回すときだけ使う。features/digest.md の「当てる前にブランチの tray で回す」）。
 # 読んだあとに使えるもの: common.sh の分と $pkg（パッケージの置き場）・$ws（セルの repo）・$a_commit（検証する commit）・$a_at（それを当てた時刻。UTC の ISO 8601）・
 #   $now_ms（最後に当てた時刻のミリ秒。今の状態を読む行が比べる）・$a_until（次に当てた時刻。今当たっていれば空）・since <jsonl…>（.at が当てた時刻から次に当てた時刻までの行だけを出す。引数が無ければ標準入力）・
 #   $d_at・$d_until・dsince <jsonl…>（同じことを dispatcher が切り替わった時刻 switched_at で。dispatcher が書く記録〈gate・通知・枠の空き〉はこちらで読む。

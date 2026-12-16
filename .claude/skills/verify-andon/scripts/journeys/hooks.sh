@@ -74,7 +74,7 @@ jq -e '.decision == "block" and (.reason | length > 0)' "$tmp/step.out" >/dev/nu
   && ok "hk-stop-block: 報告も問いも無い doing の担当は block（理由つき）" || fail "hk-stop-block: block が出ない"
 
 # hk-stop-bg: 終われば担当へ知らせる裏の仕事の終わりを待つだけのターンは、報告が無くても通す。終わった裏の仕事と数えない裏の仕事では今までどおり block
-# フックは当てたパッケージの hooks/stop（tests/verify-andon.sh の偽のセルでは VERIFY_PACKAGE が偽のパッケージを指す）
+# フックは当てたパッケージの hooks/stop（VERIFY_PACKAGE を置けば、その置き場のパッケージを見る）
 stophook=${VERIFY_PACKAGE:-/opt/andon}/hooks/stop
 # トランスクリプトの行は Claude Code が書く形（起動の結果・TaskStop の結果・知らせの待ち行列の行）を写す。
 # ファイルの名前の頭は、待つもの（wait-）か、終わったか数えないもの（done-）か

@@ -262,6 +262,7 @@ for a in --isolation-verify '' --isolation=1 -h; do
 done
 set +e; out=$(bash tests/lib/scope.sh --isolation --heavy <<<docs/image.md 2>/dev/null); rc=$?; set -e
 [ "$rc" = 2 ] && [ -z "$out" ] || die "scope.sh が引数 2 つを断らない（$rc）: $out"
+ok "scope: --heavy・--isolation・無しのほかの引数（消した --isolation-verify も）は、終了コード 2 で断り、何も選ばない"
 # job isolation が PR で、選んだ検査を tests/isolation に渡す
 # 行ごと比べる（注釈にした行・|| true を付けた行・step の if は当たらない）
 job=$(sed -n '/^  isolation:$/,/^  [a-z][a-z-]*:$/p' .github/workflows/tests.yml)

@@ -79,4 +79,4 @@ PATH="$p/bin:$PATH" VERIFY_PACKAGE="$p/pkg" bash .claude/skills/verify-andon/scr
 - `dg-tray` の一覧の面は空いている番号で起動する（切り離したセルの repo の `.env` に `TRAY_PORT=0`）。セルの本物の tray が既定の番号を持っているため。
 - `dg-tray` の URL のホスト名とポートは、セルの名前と `.env` の `PORTLESS_PORT` から決まる。URL がオーナーの手元で開けるかは見ない。
 - ダイジェストの期間は前に送ったダイジェストの `sent.json` から決まる。切り離した kanban には前のダイジェストが無いので、期間は 24 時間前から今まで。
-- tray を本物で動かす判定を道に足したら、`tests/verify-andon.sh` は道を回さないので、週1回の点検が道を回して見る。当てる前に見るなら、動かし方の「当てる前にブランチの tray で回す」で回す。
+- `tests/verify-andon.sh` は道を回さない。tray を本物で動かす判定を道に足したら、その機能を `scripts/drive.sh` で動かして確かめる。当てる前なら、動かし方の「当てる前にブランチの tray で回す」で回す（この手順は `dg-tray`・`dg-tray-old`・`dg-tray-remote` の3つを名指すので、tray の細かい機能を足したら手順も直す）。当てたあとは週1回の点検が回す。

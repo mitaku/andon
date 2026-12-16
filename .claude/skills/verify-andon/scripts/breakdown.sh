@@ -1,5 +1,5 @@
 # breakdown.sh: journeys/otel.sh が cell.sh のあとに source する。結果の記録の内訳を比べる breakdown_check を持つ（ot-breakdown。ADR-0060 受け入れ条件 16）。
-# 読むだけ。何も書かない・何も起動しない。tests/verify-andon.sh が偽のセルで直に呼んで、判定を確かめる。
+# 読むだけ。何も書かない・何も起動しない。判定は週1回の点検と名指しの検証で道を回して見る（tests/verify-andon.sh は道を回さない）。
 # 使うもの: cell.sh の $ws・$d_at・$d_until・since・ok・fail・$fails。BREAKDOWN_GRACE（秒。既定 600）は、done から結果の記録を待つ間。
 #
 # 当てたあとに Claude Code の担当として起動した課題ごとに:
