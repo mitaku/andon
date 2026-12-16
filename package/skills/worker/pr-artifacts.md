@@ -8,7 +8,7 @@ PR の Artifacts（GitHub の public preview。PR の Artifacts タブに出る�
 |---|---|---|
 | 受け入れ条件の文を書く | `acceptance[]` を書くとき | `andon issue report --data` の `acceptance[].text` |
 | 「変更の案内」を書いて渡す | 下の「書く変更」に当たるとき | `andon issue attach <id> --guide <file.md>` |
-| 「画面の前後」を撮って渡す | 画面に触れる変更で、前と後を撮れるとき | `andon issue attach <id> --screen "<見出し>" <前.png> <後.png>` |
+| 「画面の前後」を撮って渡す | 画面に触れる変更で、撮れる画面があるとき（前の無い新しい画面も） | `andon issue attach <id> --screen "<見出し>" <前.png> <後.png>`（前の無い新しい画面は `--screen "<見出し>" --new <後.png>`） |
 
 「検証」と「レビュー」は機械が `report.json`・検査の記録（`andon issue record`）・`findings.json` から作る。担当は書かない。
 
@@ -36,7 +36,7 @@ Artifact は PR を読める人が誰でも読む。public の repo では公開
 
 **書く変更**（どれか 1 つに当たれば書く。gate は求めないが、当たるのに書かないのは手引きの破れ）:
 
-- `tests/` を除いて 500 行以上の変更。`andon issue report` は、PR がまだ無い間、手元の差分が当たり案内がまだ無ければ「変更の案内を書く見込み」と 1 行出す。
+- `tests/` を除いて `size_review_lines` 以上の変更（既定の条件表で 500 行。セルの条件表で変わる）。`andon issue report` は、PR がまだ無い間、手元の差分が当たり案内がまだ無ければ「変更の案内を書く見込み」と、数えた行数と線を 1 行出す。
 - 状態の移り方を変える変更（PR の本文に状態の図を載せる変更。worker skill §3）。
 - 速さか軽さを狙う変更。
 
@@ -56,7 +56,8 @@ PR の本文はそれだけで読める形に保つ（6 つの見出しと必須
 **渡し方**:
 
 - 案内のファイルは worktree に置かない（commit に混ざる）。一時の置き場（`"${TMPDIR:-/tmp}"` や scratchpad）に書いて `andon issue attach <id> --guide <file.md>` で渡す。
-- 打てるのは課題が `doing` の間だけ。最後の commit のあと、`andon issue submit` の前に渡す。
+- 打てるのは課題が `doing` の間だけで、worktree に commit していない変更（追跡しているファイルの変更。index にだけある変更も）があると断る。最後の commit のあと（積んだ課題では `andon issue restack` のあと）、`andon issue submit` の前に渡す。
+- 空の案内・3,000,000 バイトを超える画面の HTML も断る（終了コード 1）。課題が `doing` でないときと gate の回らない課題は終了コード 3、形の違う引数は 2。理由は command の 1 行に従う。
 - 渡すたびに置き換わる。command は渡した時の worktree の HEAD を控える。判定した head と同じなら Artifact はその commit に結び付き、違えば結び付かずに先頭の行に渡した時の commit が書かれる。差し戻しで commit を足したら、中身が変わったかを見て渡し直す。
 
 ## 「画面の前後」（ADR-0085 決めたこと 9）
@@ -64,9 +65,9 @@ PR の本文はそれだけで読める形に保つ（6 つの見出しと必須
 画面に触れる変更（worker skill §2 の画面の確かめ）で、前と後を撮れるときに渡す。
 
 - 画面ごとに `andon issue attach <id> --screen "<見出し>" <前.png> <後.png>` を打つ。新しい画面で前が無ければ `--screen "<見出し>" --new <後.png>`。同じ見出しで打つと置き換わる。
-- 前の画面は、分かれ目の commit（`git merge-base origin/main HEAD`）を一時フォルダに取り出し（`mkdir -p "$d" && git archive <commit> | tar -x -C "$d"`。`d` は `"${TMPDIR:-/tmp}"` の下）、同じ手順で撮る。撮り終えたら一時フォルダを消す。
+- 前の画面は、既定の branch との分かれ目の commit（`git merge-base origin/HEAD HEAD`）を、新しい一時フォルダ（`d=$(mktemp -d)`）に取り出し（`git archive <commit> | tar -x -C "$d"`）、同じ手順で撮る。撮り終えたら `rm -rf "$d"` で消す。
 - セルの中から撮れない画面（Herdr App の mod など）では渡さない。
-- command は全部の組を 1 枚の HTML に組む。3,000,000 バイトを超えると断るので、組を減らすか画像を小さくする。
+- command は全部の組を 1 枚の HTML に組む。3,000,000 バイトを超えたら、組を減らすか画像を小さくする。
 - 画面の写しは今までどおり PR の本文にも添付する（worker skill §3 の `gh pr create --attach`）。gate が見るのは本文の添付で、Artifact ではない。
 
 ## 出たかを見る
