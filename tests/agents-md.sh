@@ -234,7 +234,7 @@ expect fail '守らせるものを空にした写しで落ちる' '守らせる�
 setup; sed -i '0,/| `tests\/public.sh`。/s//| `tests\/no-such-check.sh`。/' "$tmp/r/AGENTS.md"
 expect fail '在りえない検査を名指した写しで落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh（repo の外の置き場は「決まり」の列に書く）'
 # 根や repo の外を指す語は、在っても名指しにならない（/ だけの語は末尾の / を除くと空になり、repo の根と読まれていた）
-for w in / // ./ /usr/bin/env tests/../tests/public.sh; do
+for w in / // ./ .// ./. /usr/bin/env tests/../tests/public.sh; do
   setup; W=$w python3 -c '
 import os, sys
 f = sys.argv[1]
