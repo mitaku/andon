@@ -248,7 +248,9 @@ func topCmds(cmds map[string]int64) map[string]int64 {
 // attribute はプロセスごとに、前の記録からの間に使った tick を返す（procs と同じ並び）。自分と待ち終えた子の時間の増え
 // （新しいプロセスは全部）から、間に消えたプロセスの前の記録の分を引く。消えたプロセスの時間は、刈り取った祖先の cutime・cstime に
 // 移るので、引かないと 2 度数える。引く先は前の記録の親をたどった、今も生きている一番近い祖先で、たどれなければ刈り取り役の pid 1。
-// 間に親が替わったプロセスは正しく分けられず、近似になる。負になったプロセスは 0 と数える（呼び手が飛ばす）。
+// 間に親が替わったプロセスは正しく分けられず、近似になる。祖先が刈り取る前に消えると、消えたプロセスの子は孤児になって pid 1 が
+// 刈り取るので、時間は祖先でなく pid 1 の cutime に移る。そのとき祖先の増えより引く分が大きく、引き残りが出る。引き残りは
+// pid 1 で引く（祖先は 0 にする）。pid 1 でも引き切れずに負になったら 0 と数える（呼び手が飛ばす）。
 func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 	now := map[string]bool{}
 	byPID := map[int]int{}
@@ -286,6 +288,15 @@ func attribute(last map[string]cpuSeen, procs []cpuProcInfo) []int64 {
 		}
 		if ok {
 			used[i] -= prev.Ticks
+		}
+	}
+	// 自分の tick は減らないので、負になるのは消えたプロセスの分を引いたときだけ。引き残りを pid 1 へ回す
+	if init, ok := byPID[1]; ok {
+		for i := range used {
+			if i != init && used[i] < 0 {
+				used[init] += used[i]
+				used[i] = 0
+			}
 		}
 	}
 	return used

@@ -217,6 +217,44 @@ func TestRecordCPUReapedChildrenNotTwice(t *testing.T) {
 	}
 }
 
+// 端末を閉じると、端末（60）が先に消え、子のシェル（61）と孫（62）は孤児になって pid 1 が刈り取る。前の記録の親をたどると
+// 生きた祖先は 50 だが、50 の cutime に移るのは 60 の分だけ。50 で引き切れない引き残りを pid 1 で引き、pid 1 に一生分を残さない。
+func TestRecordCPUOrphanedByDeadAncestorNotTwice(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "/sbin/docker-init")
+	f.set(50, 1, 2, 100, 0, "/", "herdr-core", "serve")
+	f.set(60, 50, 3, 10, 0, "/", "herdr-core", "hold")
+	f.set(61, 60, 4, 5, 0, "/", "bash")
+	f.set(62, 61, 5, 1000, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	// 50 は自分で 3 使い、60 の 12（10→12）を刈り取る。pid 1 は 61 の 6（5→6）と 62 の 1020（1000→1020）を刈り取る
+	f.gone(60)
+	f.gone(61)
+	f.gone(62)
+	f.set(50, 1, 2, 103, 12, "/", "herdr-core", "serve")
+	f.set(1, 0, 1, 0, 6+1020, "/", "/sbin/docker-init")
+	// 間に使ったのは 50 の 3・60 の 2・61 の 1・62 の 20 の 26 tick
+	f.cg(26*cpuTick, 0, 0)
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	// 50 の増え 15 から 60・61・62 の前の分 1015 を引くと −1000。50 は 0 と数え、−1000 を pid 1 の増え 1026 で引く
+	if p := topOf(l, 1); p == nil || p.Usec != 26*cpuTick {
+		t.Errorf("孤児の前の分を pid 1 で引かず、2 度数えた: %+v", p)
+	}
+	if p := topOf(l, 50); p != nil {
+		t.Errorf("引き切れない祖先を数えた: %+v", p)
+	}
+	if l.Unassigned == nil || *l.Unassigned != 0 {
+		t.Errorf("unassigned_usec が 0 でない（負なら 2 度数え）: %v", l.Unassigned)
+	}
+}
+
 // 消えた子の pid が間に別のプロセスに使い直されても、使い直したプロセスで引かず、消えた方の親で引く。
 func TestRecordCPUReusedPID(t *testing.T) {
 	f := newFakeProc(t)
