@@ -672,3 +672,43 @@ func TestReviewers(t *testing.T) {
 	got[0] = "agy-review"
 	want("既定の並びを書き換えた後", def, "owner でない")
 }
+
+// ADR-0085 受け入れ条件 1（決めたこと 3）: pr_artifacts は任意の真偽値。読む口と schema が同じ入力を通して断り、
+// andon delegation が書き直しても値が残る。無い project.json は今までどおり通る。
+func TestParseProjectPRArtifacts(t *testing.T) {
+	with := func(v string) []byte {
+		return []byte(`{"version": 1, "project": {"title": "Sample site", "prefix": "S"}, "repos": []` + v + `}`)
+	}
+	for _, v := range []string{"", `, "pr_artifacts": false`, `, "pr_artifacts": true`} {
+		p, err := ParseProject(with(v), "sample-site")
+		if err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		if err := contract.SchemaProject.Check(with(v)); err != nil {
+			t.Errorf("%q: schema が断る: %v", v, err)
+		}
+		out, err := contract.Encode(contract.SchemaProject, p)
+		if err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		var back, want map[string]any
+		_ = json.Unmarshal(out, &back)
+		_ = json.Unmarshal(with(v), &want)
+		if !reflect.DeepEqual(back["pr_artifacts"], want["pr_artifacts"]) {
+			t.Errorf("%q: 書き直すと pr_artifacts が変わる: %s", v, out)
+		}
+	}
+	for name, v := range map[string]string{
+		"文字列":  `, "pr_artifacts": "false"`,
+		"null": `, "pr_artifacts": null`,
+		"数":    `, "pr_artifacts": 0`,
+		"大文字":  `, "PR_ARTIFACTS": false`,
+	} {
+		if _, err := ParseProject(with(v), "sample-site"); err == nil {
+			t.Errorf("%s: 通ってしまう", name)
+		}
+		if contract.SchemaProject.Check(with(v)) == nil {
+			t.Errorf("%s: schema を通ってしまう", name)
+		}
+	}
+}

@@ -158,16 +158,18 @@ func Marshal(v any) []byte {
 
 // Finding は findings.json の1件（contract.md §3）。
 type Finding struct {
-	Severity    string `json:"severity"`
-	File        string `json:"file"`
-	Line        *int   `json:"line"`
-	Preexisting bool   `json:"preexisting,omitempty"` // 課題の前からあった問題（gate は must_fix に数えない。差分で足した行なら数える）
+	Severity    string  `json:"severity"`
+	File        string  `json:"file"`
+	Line        *int    `json:"line"`
+	Preexisting bool    `json:"preexisting,omitempty"` // 課題の前からあった問題（gate は must_fix に数えない。差分で足した行なら数える）
+	Text        *string `json:"text,omitempty"`        // 起きる条件と結果を、外の人が読める 1〜3 文で書いたもの（PR の Artifact の「レビュー」が読む。gate は読まない。ADR-0085 決めたこと 7）
 }
 
 // Findings は findings.json（レビュアーが書く）。
 type Findings struct {
 	Commit   string    `json:"commit"`
 	Findings []Finding `json:"findings"`
+	Checked  []string  `json:"checked,omitempty"` // この回に何を確かめたかの文の並び（PR の Artifact の「レビュー」が読む。gate は読まない。ADR-0085 決めたこと 7）
 }
 
 func severityOK(s string) bool {
@@ -186,6 +188,8 @@ func (f Finding) check() error {
 		return fmt.Errorf("file が repo からの相対パスでない: %q", f.File)
 	case f.Line == nil || *f.Line < 1:
 		return errors.New("line が 1 以上の整数でない")
+	case f.Text != nil && *f.Text == "":
+		return errors.New("text が空（書かないなら欄ごと省く）")
 	}
 	return nil
 }
@@ -209,6 +213,12 @@ func ReadFindings(path string) (*Findings, error) {
 		if err := x.check(); err != nil {
 			return nil, err
 		}
+	}
+	if f.Checked != nil && len(f.Checked) == 0 {
+		return nil, errors.New("checked が空の並び（書かないなら欄ごと省く）")
+	}
+	if slices.Contains(f.Checked, "") {
+		return nil, errors.New("checked に空の行")
 	}
 	return &f, nil
 }
@@ -297,10 +307,11 @@ type Waived struct {
 }
 
 type Acceptance struct {
-	ID       string `json:"id"`
-	Result   string `json:"result"`
-	Evidence string `json:"evidence"`
-	Run      *int   `json:"run,omitempty"` // 証拠の記録（library/runs/<run>.json）。記録でない証拠では書かない
+	ID       string  `json:"id"`
+	Result   string  `json:"result"`
+	Evidence string  `json:"evidence"`
+	Run      *int    `json:"run,omitempty"`  // 証拠の記録（library/runs/<run>.json）。記録でない証拠では書かない
+	Text     *string `json:"text,omitempty"` // 条件を外の人が読める 1 文で書いたもの（PR の Artifact の「検証」が読む。gate は読まない。ADR-0085 決めたこと 6）
 }
 
 // Risk は担当の一方通行の申告（変更そのものが戻せないか）。機械が読むのは one_way だけで、impact は人が読む欄。
@@ -405,6 +416,9 @@ func (r *Report) Check() error {
 		}
 		if a.Run != nil && *a.Run < 1 {
 			return errors.New("acceptance の run が 1 以上の整数でない")
+		}
+		if a.Text != nil && *a.Text == "" {
+			return errors.New("acceptance の text が空（書かないなら欄ごと省く）")
 		}
 	}
 	if k := r.Risk; k != nil {

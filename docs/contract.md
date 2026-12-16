@@ -170,8 +170,10 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
 
 ```json
 {"commit": "2a17f63e53ac7f9554d78782e2bfc4d079454455",
- "findings": [{"severity": "major", "file": "internal/issue/issue.go", "line": 120},
-              {"severity": "major", "file": "internal/ledger/ledger.go", "line": 40, "preexisting": true}]}
+ "findings": [{"severity": "major", "file": "internal/issue/issue.go", "line": 120,
+               "text": "同じ課題に andon issue report を 2 つ同時に打つと、後に書いた方が先の報告の next を消す。"},
+              {"severity": "major", "file": "internal/ledger/ledger.go", "line": 40, "preexisting": true}],
+ "checked": ["前の回の指摘の入力を今の head に当て直し、結果が変わったことを確かめた。"]}
 ```
 
 | キー | 値 | 意味 |
@@ -181,6 +183,8 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
 | `findings[].file` | repo からの相対パス（空でなく、制御文字・改行が無く、`/` で始まらず、`..` の段を含まない） | — |
 | `findings[].line` | 1 以上の整数 | — |
 | `findings[].preexisting` | 真偽（任意。無ければ `false`） | 課題の前からあった問題（差分の外の古い問題）。gate は `must_fix` に数えない。ただし `file`・`line` が PR の差分で足した行なら数える（[decisions/2026-11-09-review-preexisting.md](decisions/2026-11-09-review-preexisting.md)） |
+| `findings[].text` | 文字列（任意。空にしない） | 起きる条件と結果を、セルの外の人が読める 1〜3 文で書いたもの。PR の Artifact の「レビュー」が読む。gate は読まない（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 7）。無ければ重さとファイルと行だけを出す |
+| `checked` | 文字列の並び（任意。1 行以上。空の行を書かない） | この回に何を確かめたかを、セルの外の人が読める文で 1 行ずつ書く。前の回の指摘が直ったかもここに書く。PR の Artifact の「レビュー」が読む。gate は読まない（同じ決めたこと 7） |
 
 - 無い・JSON でない・形が違う → missing。`commit` 違い → stale。報告の Markdown は読まない。
 - `commit` が head と違っても、PR の差分が同じなら current として head に引き継ぐ。PR の差分は、その commit と `origin/HEAD` の merge-base から commit までの diff で、hunk の行番号と index の行を除いて、空白も含めて同じなら同じとする（衝突の無い rebase で head だけが変わった。git は課題の worktree で打つ）。空白の違いを無視する `git patch-id` は使わない。worktree・commit・`origin/HEAD` が無いときは引き継がない。`andon issue review-request` は、引き継いだレビューがあれば頼まない（[decisions/2026-11-20-review-carry-same-patch.md](decisions/2026-11-20-review-carry-same-patch.md)）。
@@ -189,7 +193,7 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
   - `preexisting: true` の指摘（場所が PR の差分で足した行なら数える）。
   - **2回目以降の回**の critical でない指摘で、**前の回**の `findings.json` に同じ `file` の指摘が無いもの（新しい指摘。2回目以降は直しの確認だけ。[decisions/2026-11-09-review-later-rounds.md](decisions/2026-11-09-review-later-rounds.md)）。回は kanban から決める: gate が数えるレビュアーの子課題を古い順に並べ、最新の1つの前で `findings.json` が読めて `commit` が最新と違う最初のものが前の回（`andon issue review-request` の数え方と同じ）。無ければ1回目。
 - `andon issue submit`・`andon issue show` の照合は `preexisting` の場所を確かめない（PR の差分を持たない下見）。正は gate。
-- 将来キーを足すなら（例: `title`・`kind`）バージョンを上げずに足せる（原則4）。
+- キーはバージョンを上げずに足せる（原則4。`findings[].text` と `checked` もそう足した。将来の例: `title`・`kind`）。ただし前のバージョンの andon は知らないキーを断り、`findings.json` ごと読めずにレビューを missing と読む。足したキーをレビュアーが書くのは、セルのパッケージをそのキーを知るバージョンに上げてから。
 
 ## 4. 報告の機械向けの部分（`report.json`）
 
@@ -206,7 +210,8 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
           {"id": "p2", "text": "andon issue report で引き継ぐ。終了条件: tests/andon-issue.sh が通る", "done": false}],
  "waived": [{"severity": "minor", "file": "internal/issue/issue.go", "line": 88, "reason": "起きる条件がこの repo に無い"}],
  "acceptance": [{"id": "1", "result": "pass", "evidence": "bash tests/andon-issue.sh（出力 library/1.log）"},
-                {"id": "A2", "result": "pass", "evidence": "go test ./internal/issue/ -run TestRecord（記録 runs/3.json）", "run": 3}],
+                {"id": "A2", "result": "pass", "evidence": "go test ./internal/issue/ -run TestRecord（記録 runs/3.json）", "run": 3,
+                 "text": "記録の終了コードが期待と違えば、andon issue submit が断る。"}],
  "risk": {"one_way": true, "impact": ["sample-site の本番の表 orders から列 note を消す"]},
  "next": [{"to": "person", "text": "PR #12 を読む（レベル C: package/gate.json）"},
           {"to": "chief-of-staff", "text": "ラベル retro を作って付ける"},
@@ -227,7 +232,7 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
 | `estimate` | 任意（担当が依頼書の見込みと違うと見たときだけ） | Chief of Staff・`andon metrics show` | 担当の見込み `{"size": "small" \| "medium" \| "large", "reason": "…"}`（2つとも必須。`size` は §2 の `estimate` と同じ値、`reason` は1行）。担当は止まらず進み、報告の `## 計画` にも同じ1行を書く。課題の見込み（§2 の `estimate`）は変えず、dispatcher のズレの通知は Chief of Staff の見込みと比べたまま。`andon issue report` は `--data` に無ければ前の `report.json` から引き継ぐ（`pr` と同じ。担当は毎回全体を書き直すので、引き継がないと最終の報告から消える）。足してもバージョンは上げない（原則4。[ADR-0014](adr/0014-issue-estimate.md) 決めたこと 4・11 の 3） |
 | `plan[]` | 任意（担当が計画を書いたら） | Chief of Staff（見守り） | 担当の計画。報告の `## 計画` の機械向けの写しで、1 件 `{"id", "text", "done": true \| false}`（3つとも必須。`id` は計画の中で一意な短い名〈`p1` など〉、`text` は作業と終了条件の1行、`done` は終了条件を満たしたか）。進み具合は `done` の数。見守り（`process/workstreams/watch.yaml` の `report.plan`）が読む。`andon issue report` は `--data` に無ければ前の `report.json` から引き継ぎ、あれば丸ごと置き換える（`estimate` と同じ）。足してもバージョンは上げない（原則4。[ADR-0017](adr/0017-process-definitions.md) 決めたこと 10） |
 | `waived` | 任意 | トリアージ・振り返り | 見送った指摘（`findings.json` と同じ3つ ＋ `reason`） |
-| `acceptance[]` | 任意（Chief Engineer の文書に受け入れ条件があるとき） | gate・振り返り | `{"id", "result": "pass" \| "fail" \| "manual", "evidence"}`。`evidence` はテストの command と、その出力（ユースケースの実行の跡を含む）のパス。証拠になるのは、その commit で走らせた本物の出力だけで、前もって用意した（staged な）出力と、確かめる継ぎ目を mock に置き換えたテストの結果は証拠でない。本物の証拠が無い条件は `pass` と書かない。`fail` があれば `fix`、`manual` があればレベルを1つ上げる（design.md §1.9 の (a)）。`run` は任意で、証拠が走らせた記録（§24）のときにその `id`（1 以上の整数）を書く。記録でない証拠（CI の検査の名前・画面の添付の URL・`manual`）では書かない（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 2）。`run` のある行だけ、`andon issue submit` と gate が記録の中身を見る（§24）。足してもバージョンは上げない（原則4） |
+| `acceptance[]` | 任意（Chief Engineer の文書に受け入れ条件があるとき） | gate・振り返り | `{"id", "result": "pass" \| "fail" \| "manual", "evidence"}`。`evidence` はテストの command と、その出力（ユースケースの実行の跡を含む）のパス。証拠になるのは、その commit で走らせた本物の出力だけで、前もって用意した（staged な）出力と、確かめる継ぎ目を mock に置き換えたテストの結果は証拠でない。本物の証拠が無い条件は `pass` と書かない。`fail` があれば `fix`、`manual` があればレベルを1つ上げる（design.md §1.9 の (a)）。`run` は任意で、証拠が走らせた記録（§24）のときにその `id`（1 以上の整数）を書く。記録でない証拠（CI の検査の名前・画面の添付の URL・`manual`）では書かない（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 2）。`run` のある行だけ、`andon issue submit` と gate が記録の中身を見る（§24）。`text` は任意で、条件をセルの外の人が読める 1 文で書く（空にしない）。PR の Artifact の「検証」が読み、gate は読まない。無ければ番号と証拠の文だけを出す（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 6）。前のバージョンの andon は知らないキーとして `report.json` ごと断るので、`text` を書くのはセルのパッケージをこの欄を知るバージョンに上げてから。足してもバージョンは上げない（原則4） |
 | `risk` | 任意（変更そのものが戻せないとき） | gate・オーナー | 担当の一方通行の申告 `{"one_way": true \| false, "impact": ["…"]}`（`one_way` は必須、`impact` は任意）。`one_way: true` はデータの移行・消す操作・外への約束のように revert で戻らない変更。gate はレベルを C に上げ、`tier_reasons` に「担当の申告: one_way」と書く。`false`・無しでレベルを下げない（申告は厳しくする向きにだけ効く。原則2）。gate が読むのは `one_way` だけで、`impact` は人が読む欄。足してもバージョンは上げない（原則4。[decisions/2026-11-09-report-risk-one-way.md](decisions/2026-11-09-report-risk-one-way.md)） |
 | `next[]` | 任意 | トリアージ | `to` は `person` / `chief-of-staff` / `issue`（次の課題に切るもの） |
 | `observation` | 観察の課題（[ADR-0011](adr/0011-signals-and-value-loop.md) 決めたこと 7）の報告でだけ | Chief of Staff・Chief Engineer・measure | Chief Engineer の文書の価値の仮説を、信号の記録で確かめた結果 `{"hypothesis", "result": "hit" \| "miss" \| "unknown", "evidence": []}`（3つとも必須。`evidence` は読んだ信号の key・URL・パスで、空の配列も可）。ラインは結果で何もしない（Chief of Staff がオーナーに1行で返す）。足してもバージョンは上げない（原則4） |
@@ -528,6 +533,7 @@ managed settings の `hooks`（boot が `package/settings.json` から生成）�
  "digest": {"destinations": [{"kind": "slack", "channel": "C0123456789"}]},
  "otel": {"enabled": true, "days": 30, "max_gb": 10},
  "tray": {"upload": "https://tray-up.example.com"},
+ "pr_artifacts": true,
  "signals": [
    {"source": "github-ci", "repo": "github.com/example/sample-site", "weight": "now"},
    {"source": "github-issues", "repo": "github.com/example/sample-site", "weight": "later", "every": 30, "filter": "label:bug", "write_back": true},
@@ -545,6 +551,7 @@ managed settings の `hooks`（boot が `package/settings.json` から生成）�
 | `signals` | 任意 | 外の信号の出所（下の表。[ADR-0011](adr/0011-signals-and-value-loop.md) 決めたこと 11）。無い・空なら何も取りに行かない |
 | `digest` | 任意 | ダイジェストをセルの外へ送る先（下の表。[ADR-0044](adr/0044-owner-digest.md) 決めたこと 12）。無い・空なら、どこへも送らず `files/` にだけ出す |
 | `tray` | 任意 | このプロジェクトの報告を Cloudflare の tray にも送る（[ADR-0064](adr/0064-tray.md) 決めたこと 5・14）。`upload`（必須）はアップロードの口のオリジンで、`https://` とホスト名だけを書く（パス・番号・利用者は書かない。英小文字・数字・`-` を `.` で区切ったもの。末尾の `/` は書いてもよい）。無ければローカルの tray にだけ送る。書いてあることが、毎回 Cloudflare へ送ることへのオーナーの go になる（委譲の `publish` の値では決まらない）。読むのは `andon file publish`・`andon digest send`・`andon issue report`・`andon tray status` で、読み方の 1・2 のとおり HEAD のものだけを読む。信じられない・形が違う・読めないときは Cloudflare へは送らず、ローカルの tray にだけ送って1行出す。API キーは書かない（`andon tray auth` がセルの中で聞いて `~/.config/andon/tray/cloudflare.token`〈mode 600。compose の volume `tray`〉に置く） |
+| `pr_artifacts` | 任意 | このプロジェクトの PR に Artifact（PR の Artifacts タブの文書）を書くか（[ADR-0085](adr/0085-pr-artifacts.md) 決めたこと 3）。真偽値。`false` なら書かない。無いか `true` なら、PR の本文と同じに書き、委譲の `publish` の値を見ない。`project.json` が読めない（無い・信じられない・形が違う）ときは書かない。書くのはオーナーだけ。gate は読まない |
 | `otel` | 任意 | ハーネスのトレースとログ（§30。[ADR-0060](adr/0060-otel-trace.md) 決めたこと 11）。`enabled`（真偽値。`false` なら役の起動が受け口へ送らない。既定 `true`）・`days`（最後に書いてからこの日数を過ぎた生の記録を消す。1 以上 3650 以下。既定 30）・`max_gb`（プロジェクトの生の記録の合計の上限〈GB〉。超えたら古いものから消す。1 以上 1048576 以下。既定 10）。上限は command が確かめる。読むのは `andon otel env`（送るか）と dispatcher の片付け（寿命と上限）。`project.json` が無い・信じられない・形が違うとき、`andon otel env` は送らない側に倒し、片付けは既定の 30 日と 10 GB で回す（ログに 1 行）。`enabled: false` でも片付けは回る |
 
 `digest.destinations[]` の1件（読むのは `andon digest send` と `andon digest check`。§28。kind ごとに1件）:
@@ -572,6 +579,7 @@ managed settings の `hooks`（boot が `package/settings.json` から生成）�
 
 - **書き戻し**（`write_back: true`。[ADR-0011](adr/0011-signals-and-value-loop.md) 決めたこと 15・19）: `andon issue finish` が課題を done にしたあと、課題の `links` のうち、`write_back: true` の `github-issues` の出所の repo（`repo` が無ければ `repos` の全部）の issue の URL（`https://github.com/<owner>/<repo>/issues/<n>`）ごとに、`gh issue comment` で1コメント書く。本文は外の人が読む文で、**課題番号を書かない**（kanban を持たない人には辿れない。[ADR-0026](adr/0026-pr-rules-for-outside-readers.md) 決めたこと 9）。3 つの場合で次のとおり（PR の URL は `report.json` の `pr`）: PR が MERGED なら「この Issue に対応する変更がマージされた。」と `PR: <URL>` の行、CLOSED なら「この Issue に対応する変更は、マージされずに閉じられた。」と `PR: <URL>` の行、`pr` が無ければ「この Issue に対応する作業は、変更（PR）を作らずに終えた。」。**状態は変えない**（打つのは `gh issue comment` だけ）。`done` の課題には finish を打てないので、1つの課題で1回。PR の状態が読めない・MERGED でも CLOSED でもない（OPEN のままやめた課題など）・書けないときは書かずに1行出し、finish は戻さない（手で書く）。レビュアーの課題では書かない。今書けるのは GitHub の issue だけで、Linear は読む command と一緒に足す（決めたこと 3）。
 - **`tray` を書くのは、セルのパッケージを `tray` を知るバージョンに上げてから**（`otel` と同じ。古いバージョンの `andon` は知らないキーとして弾き、`project.json` を読めないものとして無委譲・書いてよい repo 無しに倒れる）。パッケージを古いバージョンに戻すときは、先に `tray` を消す。手順は [operate.md](operate.md) §8 の Cloudflare の tray。
+- **`pr_artifacts` を書くのは、セルのパッケージを `pr_artifacts` を知るバージョンに上げてから**（`tray` と同じ。古いバージョンの `andon` は知らないキーとして弾き、`project.json` を読めないものとして無委譲・書いてよい repo 無しに倒れる）。パッケージを古いバージョンに戻すときは、先に `pr_artifacts` を消す。
 - **`otel` を書くのは、セルのパッケージを `otel` を知るバージョンに上げてから**（`signals` と同じ。古いバージョンの `andon` は知らないキーとして弾き、`project.json` を読めないものとして無委譲・書いてよい repo 無しに倒れる）。パッケージを古いバージョンに戻すときは、先に `otel` を消す。
 - **`signals` を書くのは、セルの image を `signals` を知るバージョンに上げてから**。古いバージョンの `andon` は知らないキーとして弾き（schema の `additionalProperties: false` と command の `DisallowUnknownFields`）、`project.json` を読めないものとして**無委譲・書いてよい repo 無し**に倒れる（担当を一切起動できず、`andon delegation` も打てない）。原則4（知らないキーは無視）と `project.json` の扱い（原則6・読み方の 2）は食い違っていて、`signals` もそれを引き継ぐ（直すのは別の決定）。
 

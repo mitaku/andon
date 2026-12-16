@@ -27,6 +27,7 @@ type Project struct {
 	Digest       *Digest         `json:"digest,omitempty"`
 	Otel         *Otel           `json:"otel,omitempty"`
 	Tray         *Tray           `json:"tray,omitempty"`
+	PRArtifacts  *bool           `json:"pr_artifacts,omitempty"` // false なら PR の Artifacts に書かない。無ければ書く（ADR-0085 決めたこと 3）。gate は読まない
 }
 
 // Tray は Cloudflare の tray へも送るというオーナーの選び（contract.md §11・ADR-0064 決めたこと 5・14）。書いてあることが、

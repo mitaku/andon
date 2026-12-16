@@ -15,6 +15,12 @@
       "description": "One entry per finding. Empty when there is none.",
       "type": "array",
       "items": { "$ref": "#/$defs/finding" }
+    },
+    "checked": {
+      "description": "What the reviewer checked in this round, one sentence each, written for people outside the cell (ADR-0085 decision 7). Read for the PR's Review artifact; the gate does not read it. Absent: nothing is said about what was checked.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
     }
   },
   "$defs": {
@@ -46,6 +52,11 @@
         "preexisting": {
           "description": "true when the problem was there before the issue (outside the change). The gate does not count it toward must_fix, unless file:line is a line the PR adds. Absent: false.",
           "type": "boolean"
+        },
+        "text": {
+          "description": "The condition that triggers the finding and its result, in 1 to 3 sentences written for people outside the cell (ADR-0085 decision 7). Read for the PR's Review artifact; the gate does not read it. Absent: only severity, file and line are shown.",
+          "type": "string",
+          "minLength": 1
         }
       }
     }

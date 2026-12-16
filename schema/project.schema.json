@@ -133,6 +133,10 @@
         }
       }
     },
+    "pr_artifacts": {
+      "description": "Whether Andon writes artifacts (the Artifacts tab of the PR) on this project's PRs (ADR-0085 decision 3). false: none are written. Absent or true: they are written, like the PR body, whatever the delegation's publish says. Written only by the owner. The gate does not read it.",
+      "type": "boolean"
+    },
     "tray": {
       "description": "Also send this project's reports to the Cloudflare tray (ADR-0064 decisions 5 and 14). Written only by the owner: the key here is the owner's go for each sending. Absent: reports go only to the local tray in the cell. Read by andon file publish, andon digest send, andon issue report and andon tray status.",
       "type": "object",
