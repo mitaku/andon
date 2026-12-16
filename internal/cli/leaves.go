@@ -160,7 +160,7 @@ var leaves = []leaf{
 	{name: "issue show", who: []who{role}, about: "予約キー・report.json・レビューの照合を JSON で出す",
 		usage: issue.ShowUsage, examples: []string{"issue show S-0012"}, project: true, json: jsonAlways, run: issue.Show},
 	{name: "issue trace", who: []who{owner, role}, about: "課題 1 件の流れ（段・起動・プロンプト・モデルの呼び出しとツール）を 1 本の木にして出す（読むだけ）",
-		usage: trace.Usage, examples: []string{"issue trace S-0012", "issue trace S-0012 --otlp"}, project: true, json: jsonFlag, run: issueTrace},
+		usage: trace.Usage, examples: []string{"issue trace S-0012", "issue trace S-0012 --otlp", "issue trace S-0012 --open"}, project: true, json: jsonFlag, run: issueTrace},
 	{name: "issue report", who: []who{role}, about: "report.json を書き、標準入力の Markdown で kanban に報告する",
 		usage: issue.ReportUsage, examples: []string{"issue report S-0012 --pr https://github.com/<owner>/sample-site/pull/7 < report.md"},
 		writes: true, project: true, run: issue.Report},

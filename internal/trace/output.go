@@ -16,12 +16,14 @@ import (
 	"andon/internal/otel"
 )
 
-const Usage = "usage: andon issue trace <id> [--json | --otlp]\n" +
+const Usage = "usage: andon issue trace <id> [--json | --otlp | --open]\n" +
 	"課題 1 件の流れを、kanban の記録から導いた段（列・起動・走らせた command・問い・レビュー・gate・端末が死んでいた間・マージ・依頼書に載った wiki のページ・知識の欠けの申告）と、\n" +
 	"その下のハーネスのトレース（受け口の置き場の記録。プロンプト 1 つ分・モデルの呼び出し・ツール）の 1 本の木にして出す。\n" +
 	"レビュアーの課題の起動と記録は、レビューの段の下に入る。読むだけで、何も書かない。\n" +
 	"既定は人が読む表で、プロンプト 1 つ分までを 1 行ずつ出す。--json は木の全部を出す。\n" +
-	"--otlp は同じ木を OTLP の JSON の 1 本のトレース（1 行）で出す。閲覧器で開く手順は docs/operate.md。\n"
+	"--otlp は同じ木を OTLP の JSON の 1 本のトレース（1 行）で出す。\n" +
+	"--open は同じトレースを端末の閲覧器 otel-tui で開き、閉じたら一時のファイルを消す。otel-tui が無ければ一時の aqua の設定で取る。\n" +
+	"OTLP の口は 127.0.0.1 の空いたポートに限り、受け口の 4318 とぶつけない。手順は docs/operate.md。\n"
 
 // Main は andon issue trace（ADR-0060 の andon trace。葉の形は ADR-0053 決めたこと 5 の2語）。statePath は dispatcher の控えのパス（gone を読む。dispatcher に依らないよう呼び手が渡す）。
 func Main(args []string, stdout, stderr io.Writer, statePath func(slug string) string) int {
@@ -29,7 +31,7 @@ func Main(args []string, stdout, stderr io.Writer, statePath func(slug string) s
 	var id, mode string
 	for _, a := range args {
 		switch a {
-		case "--json", "--otlp":
+		case "--json", "--otlp", "--open":
 			if mode != "" {
 				return usage()
 			}
@@ -71,6 +73,8 @@ func Main(args []string, stdout, stderr io.Writer, statePath func(slug string) s
 		err = write(stdout, t, true)
 	case "--otlp":
 		err = write(stdout, OTLP(t, o.Now), false)
+	case "--open":
+		err = open(t, OTLP(t, o.Now), stderr)
 	default:
 		Table(stdout, t)
 	}

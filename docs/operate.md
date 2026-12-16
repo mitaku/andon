@@ -878,13 +878,14 @@ andon issue trace A-0012 --otlp >/tmp/A-0012.otlp.jsonl   # 閲覧器に読ま�
 - **通ったら見えるもの**: 表の最後に、課題ごとに `ハーネスの記録: <id> span N 件` が出る。受け口が止まっていた・送らない設定だった課題や、寿命で記録が消えた課題は、段だけが出て `ハーネスの記録が無い: <id>（置き場に issues/<id>/traces.jsonl が無い）` の 1 行が出る（終了コードは 0）。ファイルはあるが span が 1 つも無いときは `ハーネスの記録が 0 件`、権限などで読めないときは `ハーネスの記録が読めない` と出し、無いのと分ける。
 - **プロンプト 1 つ分の区切り**: Claude Code は根の span `claude_code.interaction` を、Codex はターンの根の span `turn/start` を、プロンプト 1 つ分として表の 1 行に出す。Codex の `turn/start` は要求を受けた間だけの span なので、表の長さはその下のターンの span の最後の終わりまでにする。ターンの span のうち親がまだ届いていないもの（ターンの途中か、端末が落ちて閉じなかったターン）があれば、そのプロンプトの長さは `続いている` と出る。Codex の端末が一時のスレッドで自分で打つターン（`rpc.request_id` が `temporary-` で始まる）と、ターンの外の根（`session_loop` など）は、プロンプトに数えず `プロンプトの外の span の根 N 個` の 1 行にまとめる。
 - **トークン**: Claude Code はモデルの呼び出し（`claude_code.llm_request`）ごとのトークンを、Codex はターンの span（`session_task.turn`）の `codex.turn.token_usage.*` を、起動とプロンプト 1 つ分の数えに足す。Codex の入力は、`input_tokens` からキャッシュの読み（`cached_input_tokens`）と書き（`cache_write_input_tokens`）を引いた残りで、出力は推論の出力を含む。Codex のプロンプトの行はモデルの呼び出しとツールを数えないので、`span N 個・トークン 入力 … 出力 … キャッシュ読み … 書き …` と出る。
-- **閲覧器で開く**: 閲覧器は常設しない（決めたこと 22）。見たいときだけ、端末の閲覧器 `otel-tui` をセルの `local/aqua.yaml` に足して入れる（`packages:` に `- name: ymtdzzz/otel-tui@<バージョン>` を書き、`aqua update-checksum -a` と `aqua i`）。`--otlp` の出力を `--from-json-file` で読ませる。otel-tui は既定で 4318 にも listen して受け口とぶつかるので、ポートを替えて `127.0.0.1` に限る:
+- **閲覧器で開く**: 閲覧器は常設しない（決めたこと 22）。見たいときだけ、1 行で開く:
 
   ```bash
-  otel-tui --from-json-file /tmp/A-0012.otlp.jsonl --host 127.0.0.1 --http 14318 --grpc 14317
+  andon issue trace A-0012 --open
   ```
 
-  課題 1 件が 1 本のトレースとして開く。根の span が課題で、その下に段、起動、プロンプト 1 つ分（`claude_code.interaction` か Codex の `turn/start`）、モデルの呼び出しとツールの順に入る。トレースの id は課題から決まるので、同じ課題を何度出しても同じ id になる。見終わったら otel-tui を閉じる（常駐させない）。
+  `--otlp` と同じトレースを一時のフォルダに書き、端末の閲覧器 `otel-tui` で開く。otel-tui は 1 MiB を超える 1 行を読まないので、`--open` は同じトレースの span を 512 KiB ほどの行に分けて書く（`--otlp` の出力は 1 行のまま）。otel-tui が PATH に無ければ、一時のフォルダに aqua の設定を書いて取る（`aqua update-checksum` のあと `aqua exec`。バージョンは andon が決めていて、標準の登録簿の ref はセルの aqua の設定と同じにする）。セルの `local/aqua.yaml` とイメージの aqua.yaml には書かない。取ったものは aqua の置き場に残るので、2 回目からは取りに行かない。OTLP の口は `127.0.0.1` の空いたポートに限り、受け口の 4318 とぶつけない。
+  課題 1 件が 1 本のトレースとして開く。根の span が課題で、その下に段、起動、プロンプト 1 つ分（`claude_code.interaction` か Codex の `turn/start`）、モデルの呼び出しとツールの順に入る。トレースの id は課題から決まるので、同じ課題を何度出しても同じ id になる。見終わったら Ctrl-C で閉じる。閉じると一時のフォルダを消し、何も常駐しない。otel-tui も aqua も無い、aqua が取れない、otel-tui が落ちた、のときは理由を 1 行出して終了コード 1 で終わる。
 - **送るのを止める**: `project.json` に `"otel": {"enabled": false}` を書き、オーナーの名前で commit する（[contract.md](contract.md) §11）。そのあと起動した役から送らない。動いている役は、起動し直すまで送り続ける。受け口は止めなくてよい（送り手がいなければ何も書かない）。`project.json` が無い・読めないときも送らない。
 - **寿命**: 生の記録は、最後に書いてから 30 日で消え、プロジェクトの合計が 10 GB を超えたら古いものから消える。片付けは dispatcher が 1 日に 1 回走らせる（[dispatcher.md](dispatcher.md) §2.14）。日数と上限は `project.json` の `otel` の `days`・`max_gb` で替える。消えた課題は、`andon issue trace` で段だけが出る。
 - **落ちたら見る所**: 記録が無い — `curl -s 127.0.0.1:4318/` が `andon-otel` を返すか（受け口が動いているか）、その起動の記録（`issues/<id>/library/launches.jsonl`）の `command` に `andon otel env` があるか（この仕組みの前の template で起動した役は送らない）。記録を捨てた数は受け口の標準エラー（`andon.project` の無い記録などは書かずに捨てる）。表の最後の `読めずに飛ばした記録` は、書く途中で切れた行や形の違う記録で、ほかの行は読んでいる。

@@ -29,7 +29,7 @@
 | 19 | Codex は別の課題で取り込み、最初に実測する。Codex の既定の利用統計には触らない | `internal/otel/env.go`・`internal/otel/otel.go`・`package/templates/codex.md`・`package/templates/codex-review.md`・`docs/contract.md` §30 | 検査 | 生きている（動かしての実測は当てたあとの検証。受け入れ条件 17）。「利用統計には触らない」は 2026-12-05 のオーナーの決定で覆された（事実 16 の追記。boot と Codex のプロファイルが `analytics.enabled = false` にする） |
 | 20 | セッションの記録から数える今のトークンは、そのまま残す | この ADR | 検査 | 生きている |
 | 21 | ダイジェストと通知には、このテーマで何も足さない | この ADR | 記録 | 生きている |
-| 22 | トレースの閲覧器は常設しない | `docs/operate.md` §11 | 文 | 生きている（閲覧器は `otel-tui` をセルの `local/aqua.yaml` で入れる） |
+| 22 | トレースの閲覧器は常設しない | `docs/operate.md` §11 | 文 | 生きている（閲覧器は `otel-tui` を `andon issue trace <id> --open` が一時の aqua の設定で取って開き、閉じたら片付ける。2026-12-16 に改めた） |
 | 23 | このテーマでは statechart のモデルを書かない | この ADR | 記録 | 生きている |
 | 24 | 改善のループの前提のうち、受け口と保存先と常駐の 3 つを、この範囲で改める | `docs/adr/0028-improvement-loop.md`（前提の注）・`docs/design.md` §4 | 文 | 生きている |
 
