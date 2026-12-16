@@ -22,7 +22,7 @@ const Usage = "usage: andon issue trace <id> [--json | --otlp | --open]\n" +
 	"レビュアーの課題の起動と記録は、レビューの段の下に入る。読むだけで、何も書かない。\n" +
 	"既定は人が読む表で、プロンプト 1 つ分までを 1 行ずつ出す。--json は木の全部を出す。\n" +
 	"--otlp は同じ木を OTLP の JSON の 1 本のトレース（1 行）で出す。\n" +
-	"--open は同じトレースを端末の閲覧器 otel-tui で開き、閉じたら一時のファイルを消す。otel-tui が無ければ一時の aqua の設定で取る。\n" +
+	"--open は同じトレースを端末の閲覧器 otel-tui で開き、閉じたら一時のファイルを消す。otel-tui は決めたバージョンを aqua で取る。\n" +
 	"OTLP の口は 127.0.0.1 の空いたポートに限り、受け口の 4318 とぶつけない。手順は docs/operate.md。\n"
 
 // Main は andon issue trace（ADR-0060 の andon trace。葉の形は ADR-0053 決めたこと 5 の2語）。statePath は dispatcher の控えのパス（gone を読む。dispatcher に依らないよう呼び手が渡す）。

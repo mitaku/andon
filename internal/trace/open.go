@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,9 +31,15 @@ var runViewer = func(c *exec.Cmd) error {
 }
 
 // open は --otlp の出力を一時のフォルダに書き、otel-tui で開き、閉じたら片付ける（ADR-0060 決めたこと 22。閲覧器は常設しない）。
-// otel-tui が PATH に無ければ、一時のフォルダに aqua の設定を書いて aqua exec で取る。セルとイメージの aqua.yaml には書かない。
+// otel-tui は、aqua があれば決めたバージョン（otelTUI）を、andon のキャッシュの置き場に書いた aqua の設定で aqua exec して開く。
+// セルとイメージの aqua.yaml には書かない。aqua が無いときだけ PATH の otel-tui を開く。
 // 受け口（127.0.0.1:4318）とぶつけないよう、OTLP の口は 127.0.0.1 の空いたポートに限る。
 func open(t *Trace, otlp map[string]any, stderr io.Writer) error {
+	// Ctrl-C・端末を閉じた信号・SIGTERM で andon が先に落ちると片付けが走らないので、andon は受けて捨てる。
+	// 無視（SIG_IGN）にすると子に引き継がれて閲覧器と aqua が信号で終われなくなるので、受け取る形にする（子では既定に戻る）。
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sig)
 	dir, err := os.MkdirTemp("", "andon-trace-open-")
 	if err != nil {
 		return err
@@ -47,63 +54,133 @@ func open(t *Trace, otlp map[string]any, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(writeLines(f, otlp, lineLimit), f.Close()); err != nil {
+	big, err := writeLines(f, otlp, lineLimit, readerLimit)
+	if err := errors.Join(err, f.Close()); err != nil {
 		return err
+	}
+	if big > 0 {
+		fmt.Fprintf(stderr, "andon issue trace: 1 MiB を超える span %d 個は otel-tui が読まないので画面に出ない（--json で見る）\n", big)
+	}
+	var viewer func(args []string) *exec.Cmd
+	if aqua, err := exec.LookPath("aqua"); err == nil {
+		cfg, err := aquaConfig(aqua, stderr)
+		if err != nil {
+			return err
+		}
+		viewer = func(args []string) *exec.Cmd {
+			c := exec.Command(aqua, append([]string{"-c", cfg, "exec", "--", "otel-tui"}, args...)...)
+			c.Dir, c.Env = dir, aquaEnv()
+			return c
+		}
+	} else if bin, err := exec.LookPath("otel-tui"); err == nil {
+		viewer = func(args []string) *exec.Cmd { return exec.Command(bin, args...) }
+	} else {
+		return errors.New("otel-tui も aqua も PATH に無い")
 	}
 	ports, err := freePorts(2)
 	if err != nil {
 		return fmt.Errorf("空いたポートが取れない: %v", err)
 	}
-	args := []string{"--from-json-file", file, "--host", "127.0.0.1",
-		"--http", strconv.Itoa(ports[0]), "--grpc", strconv.Itoa(ports[1]), "--disable-internal-metrics"}
-	var c *exec.Cmd
-	if bin, err := exec.LookPath("otel-tui"); err == nil {
-		c = exec.Command(bin, args...)
-	} else {
-		aqua, err := exec.LookPath("aqua")
-		if err != nil {
-			return errors.New("otel-tui も aqua も PATH に無い")
-		}
-		cfg := filepath.Join(dir, "aqua.yaml")
-		body := "checksum:\n  enabled: true\n  require_checksum: true\n  supported_envs:\n    - all\n" +
-			"registries:\n  - type: standard\n    ref: " + aquaRef() + "\npackages:\n  - name: " + otelTUI + "\n"
-		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintf(stderr, "andon issue trace: otel-tui が無いので、一時の aqua の設定で %s を取る（セルの aqua.yaml には書かない）\n", otelTUI)
-		env := aquaEnv()
-		sum := exec.Command(aqua, "-c", cfg, "update-checksum")
-		sum.Dir, sum.Env, sum.Stdout, sum.Stderr = dir, env, stderr, stderr
-		if err := sum.Run(); err != nil {
-			return fmt.Errorf("aqua update-checksum: %v", err)
-		}
-		c = exec.Command(aqua, append([]string{"-c", cfg, "exec", "--", "otel-tui"}, args...)...)
-		c.Dir, c.Env = dir, env
-	}
-	fmt.Fprintf(stderr, "andon issue trace: %s を otel-tui で開く（127.0.0.1:%d。閉じると一時のファイルを消す）\n", t.Issue, ports[0])
-	// 閲覧器の中の Ctrl-C や端末を閉じたときの信号で andon が先に落ちると片付けが走らないので、閲覧器が走る間は andon で受けない（閲覧器が受けて終わる）。
-	signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Reset(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	c := viewer([]string{"--from-json-file", file, "--host", "127.0.0.1",
+		"--http", strconv.Itoa(ports[0]), "--grpc", strconv.Itoa(ports[1]), "--disable-internal-metrics"})
+	fmt.Fprintf(stderr, "andon issue trace: %s を otel-tui で開く（127.0.0.1:%d。Ctrl-C で閉じると一時のファイルを消す）\n", t.Issue, ports[0])
 	if err := runViewer(c); err != nil {
 		return fmt.Errorf("otel-tui: %v", err)
 	}
 	return nil
 }
 
-// lineLimit は --open が書く 1 行の大きさの目安。otel-tui が読ませる Collector の otlp_json_file は、
-// 1 行を 1 MiB（max_log_size の既定）までしか読まず、それを超える行のトレースは画面に出ない。
-const lineLimit = 512 << 10
+// aquaConfig は、andon のキャッシュの置き場（<UserCacheDir>/andon/otel-tui）に otelTUI だけを入れる aqua の設定を書き、
+// checksum が無ければ aqua update-checksum で取る。2 回目からは checksum を取りに行かない。設定が変わったら checksum を取り直す。
+func aquaConfig(aqua string, stderr io.Writer) (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("キャッシュの置き場が無い: %v", err)
+	}
+	dir := filepath.Join(base, "andon", "otel-tui")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	ref, err := aquaRef()
+	if err != nil {
+		return "", err
+	}
+	cfg, sums := filepath.Join(dir, "aqua.yaml"), filepath.Join(dir, "aqua-checksums.json")
+	body := "checksum:\n  enabled: true\n  require_checksum: true\n  supported_envs:\n    - all\n" +
+		"registries:\n  - type: standard\n    ref: " + ref + "\npackages:\n  - name: " + otelTUI + "\n"
+	if old, err := os.ReadFile(cfg); err != nil || string(old) != body {
+		if err := os.Remove(sums); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		tmp, err := os.CreateTemp(dir, "aqua.yaml.")
+		if err != nil {
+			return "", err
+		}
+		_, werr := tmp.WriteString(body)
+		if err := errors.Join(werr, tmp.Close()); err != nil {
+			return "", errors.Join(err, os.Remove(tmp.Name()))
+		}
+		if err := os.Rename(tmp.Name(), cfg); err != nil {
+			return "", errors.Join(err, os.Remove(tmp.Name()))
+		}
+	}
+	if _, err := os.Stat(sums); err == nil {
+		return cfg, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	fmt.Fprintf(stderr, "andon issue trace: %s の checksum を取る（設定は %s。セルの aqua.yaml には書かない）\n", otelTUI, dir)
+	c := exec.Command(aqua, "-c", cfg, "update-checksum")
+	c.Dir, c.Env, c.Stdout, c.Stderr = dir, aquaEnv(), stderr, stderr
+	if err := c.Run(); err != nil {
+		// 途中まで書いた checksum を残すと、次の回が取り直さない。
+		return "", errors.Join(fmt.Errorf("aqua update-checksum: %v", err), removeIfAny(sums))
+	}
+	return cfg, nil
+}
+
+func removeIfAny(p string) error {
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// lineLimit は --open が書く 1 行の大きさの目安。readerLimit は otel-tui が読ませる Collector の otlp_json_file が
+// 読む 1 行の上限（max_log_size の既定 1 MiB）で、それを超える行のトレースは画面に出ない。
+const (
+	lineLimit   = 512 << 10
+	readerLimit = 1 << 20
+)
 
 // writeLines は OTLP の resourceSpans を、resource と scope ごとに span を分けて、1 行が limit を超えないよう
-// いくつもの行（どれも同じトレースの id）に書く。span 1 つで limit を超えるときだけ、その span を 1 行で書く。
-func writeLines(w io.Writer, otlp map[string]any, limit int) error {
-	rss, _ := otlp["resourceSpans"].([]any)
+// いくつもの行（どれも同じトレースの id）に書く。span 1 つで limit を超えるときだけ、その span を 1 行で書き、
+// そのうち max を超えた span の数を返す。形が思った形でなければ誤りにする（空のファイルで開かない）。
+func writeLines(w io.Writer, otlp map[string]any, limit, max int) (int, error) {
+	bad := errors.New("OTLP の形が違う")
+	rss, ok := otlp["resourceSpans"].([]any)
+	if !ok {
+		return 0, bad
+	}
+	big := 0
 	for _, r := range rss {
-		rs, _ := r.(map[string]any)
-		sss, _ := rs["scopeSpans"].([]any)
+		rs, ok := r.(map[string]any)
+		if !ok {
+			return 0, bad
+		}
+		sss, ok := rs["scopeSpans"].([]any)
+		if !ok {
+			return 0, bad
+		}
 		for _, x := range sss {
-			ss, _ := x.(map[string]any)
-			spans, _ := ss["spans"].([]any)
+			ss, ok := x.(map[string]any)
+			if !ok {
+				return 0, bad
+			}
+			spans, ok := ss["spans"].([]any)
+			if !ok {
+				return 0, bad
+			}
 			line := func(part []any) error {
 				s := map[string]any{"spans": part}
 				if sc, ok := ss["scope"]; ok {
@@ -120,11 +197,14 @@ func writeLines(w io.Writer, otlp map[string]any, limit int) error {
 			for _, sp := range spans {
 				b, err := json.Marshal(sp)
 				if err != nil {
-					return err
+					return 0, err
+				}
+				if len(b) > max {
+					big++
 				}
 				if len(part) > 0 && size+len(b) > limit {
 					if err := line(part); err != nil {
-						return err
+						return 0, err
 					}
 					part, size = nil, 0
 				}
@@ -133,12 +213,12 @@ func writeLines(w io.Writer, otlp map[string]any, limit int) error {
 			}
 			if len(part) > 0 {
 				if err := line(part); err != nil {
-					return err
+					return 0, err
 				}
 			}
 		}
 	}
-	return nil
+	return big, nil
 }
 
 // freePorts は 127.0.0.1 の空いたポートを n 個返す（同時に持ってから閉じるので同じ番号は返らない）。
@@ -174,28 +254,45 @@ func aquaEnv() []string {
 	return env
 }
 
-// aquaRef は、セルの aqua の設定（AQUA_GLOBAL_CONFIG の並び）にある標準の登録簿の ref。
-// policy が ref を固定しているので、セルと同じ ref を使う。読めなければ standardRef。
-func aquaRef() string {
-	for _, p := range filepath.SplitList(os.Getenv("AQUA_GLOBAL_CONFIG")) {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		var c struct {
-			Registries []struct {
-				Type string `yaml:"type"`
-				Ref  string `yaml:"ref"`
-			} `yaml:"registries"`
-		}
-		if yaml.Unmarshal(b, &c) != nil {
-			continue
-		}
-		for _, r := range c.Registries {
-			if r.Type == "standard" && r.Ref != "" {
-				return r.Ref
+// aquaRef は標準の登録簿の ref。aqua の policy（AQUA_POLICY_CONFIG）が ref を semver("= X") で固定していればそれに合わせ、
+// 無ければセルの aqua の設定（AQUA_GLOBAL_CONFIG の並び）の ref、どちらも無ければ standardRef。読めないファイルは誤りにする。
+func aquaRef() (string, error) {
+	policy := filepath.SplitList(os.Getenv("AQUA_POLICY_CONFIG"))
+	global := filepath.SplitList(os.Getenv("AQUA_GLOBAL_CONFIG"))
+	pin := regexp.MustCompile(`^semver\("=\s*v?([0-9][0-9.]*)"\)$`)
+	for _, set := range []struct {
+		files  []string
+		policy bool
+	}{{policy, true}, {global, false}} {
+		for _, p := range set.files {
+			if p == "" {
+				continue
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return "", fmt.Errorf("aqua の設定 %s が読めない: %v", p, err)
+			}
+			var c struct {
+				Registries []struct {
+					Type string `yaml:"type"`
+					Ref  string `yaml:"ref"`
+				} `yaml:"registries"`
+			}
+			if err := yaml.Unmarshal(b, &c); err != nil {
+				return "", fmt.Errorf("aqua の設定 %s が読めない: %v", p, err)
+			}
+			for _, r := range c.Registries {
+				if r.Type != "standard" || r.Ref == "" {
+					continue
+				}
+				if !set.policy {
+					return r.Ref, nil
+				}
+				if m := pin.FindStringSubmatch(r.Ref); m != nil {
+					return "v" + m[1], nil
+				}
 			}
 		}
 	}
-	return standardRef
+	return standardRef, nil
 }
