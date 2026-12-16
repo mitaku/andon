@@ -74,6 +74,7 @@ Andon ではこれに、ターンの切れ目で渡すフック（§3 の経路�
 | 4e | 外の信号 | `andon signal collect --due` を打つ（出所と repo の組ごとに `project.json` の `signals[].every` 分〈既定 10〉に1回だけ読む。読むかは collect が信号の記録の `read_at` で決める。gh の上限で gate を止めている間〈控えの `GHReset`〉は打たない）。続けて信号の記録のうち届けていない `now` の信号（`active` で `delivered_episode` < `episodes`）を `signal` で積み、控えを保存してから1件ずつ `andon signal mark-delivered` で届けたと書く（§2.2.1。初めて見る kanban でも積む） | 信号の記録に書く（`andon signal` の口）・控えに書く |
 | 4f | memory の量 | セルの auto memory の置き場（`<ANDON_WORKSPACE>/memory`）の件数を数え、線（30 件）を超えたら `memory` を1度積む（§2.11。初めて見る kanban でも積む。セルに1通） | 控えに書き、保存のあとで memory の記録に書く |
 | 4g | 前のタグからの変更の数 | 30 分ごとに、`config.yaml` の `repos` ごとに origin の既定の branch を取り直して一番近いタグを見つけ、そのあとにマージされた PR の数を GitHub の検索で数え、線（50 本）の倍に達した段ごとに `version` を1度積む（§2.15。初めて見る kanban でも積む） | 控えに書く。checkout の `refs/remotes/origin/<既定の branch>` を取り直す |
+| 5a | 返したレビュアーの片付け | 報告を返したレビュアーの課題（`review` に返して 10 分たち、`agent` の端末が無いかターンを終えて `idle`・`done` で、同じ元の課題に返したままのレビュアーが無く、片付けたものより後に終わったもの。打つ直前に課題の一覧を読み直して確かめる）に `andon issue finish` を打つ（§2.18）。5 より前に打つ（後に打つと、同じ巡の merge の finish が先に片付けたレビュアーに、写しの `review` のまま打ってしまう）。失敗はログに 1 行で、巡は止めない | kanban・端末に書く |
 | 5 | 課題ごとの工程 | 一覧の順に1課題ずつ。**`doing` で `review_request` があれば**レビュアーを起動する（`review-requested`）、**`review` なら `andon issue merge` を打ち**（gate を回す・`gate`・マージと片付け・`fix`・問い。返った通知を積む。§5 の P6a）、**続けてオーナーがマージしたかを見る**（`doing` でも `review` でも、`report.json` に `pr` があれば `andon issue settle` を打ち、返った通知を積む。GitHub に聞くのは settle が PR ごとに1分に1回だけ。settle は同じ読みで、開いている PR の印〈`andon/gate`〉を課題の状態に揃える。§2.7）。レビュアー・repo の無い課題・`deliverable: candidates` の課題は飛ばす（§5 の P6a）。Chief Engineer の課題はレビュアーの起動と gate を飛ばし、`review` と `doing` のときにオーナーがマージしたかを見る（片付けるのは `review` のときだけ。§2.7） | kanban・端末に書く |
 | 5b | マージのあとの影響 | 控えの `Impact` の課題ごとに `andon issue impact` を1回打ち、影響のある課題があれば `impact` を積む（§2.5）。担当には打たない | 控えに書く |
 | 5c | オーナーの手直し | 控えの `Corrections` の課題ごとに `library/corrections.json` を1回だけ書く（§2.6）。もう在れば書かない | kanban の `library/` と控えに書く |
@@ -381,6 +382,17 @@ Herdr App の Update HC は `~/.local/bin/herdr-core` を実ファイルで置�
 - **間に合わないとき**: App が置いてから次の巡までの間（最長 1 分）に作り直すと、写しはまだ前のものである。作り直す前に写しを確かめる手順は operate.md に書く。
 - **boot が途中で落ちたとき**: boot は繋ぎ直すとき、前のものを `~/.local/bin/.herdr-core.old.<pid>` へ退けて持つ。その間に落ちて App の実ファイルが退けた名前に残ったら、次の boot が元の名前へ戻すか（元の名前が無いとき）、写しの置き場へ写してから消す。
 
+### 2.18 返したレビュアーの片付け
+
+レビュアーは報告を返したあと（`kanban review`）も、端末を閉じないと元の課題の `andon issue finish` まで生きる。Codex の端末は待っている間も CPU を使う。dispatcher は、返したレビュアーの課題に `andon issue finish` を打ち、元の課題を待たずに片付ける（[decisions/2026-12-16-close-returned-reviewer.md](decisions/2026-12-16-close-returned-reviewer.md)）。
+
+- **間**: 1 巡ごとに、プロジェクトの 5a（課題ごとの工程の前）。
+- **片付ける課題**: レビュアーの課題（`parent` があり `profile` が `*-review`）で、次の全部がそろったもの。kanban の status が `review`。`log.jsonl` の最後の status の行が `review` で、その行から 10 分たった（返した直後に報告を直しに戻ることがあるため）。kanban に `agent` が書いてあり、その端末が無いか、hc の status が `idle`・`done`（ターンを終えた。`agent` が無ければ端末を確かめられないので片付けない。`working` は返したあとの担当への `hc send` の途中かもしれず、`blocked`・`error`・状態を報告しない端末はオーナーが見る止まりなので片付けない）。同じ元の課題のほかのレビュアーに、返したまま（`review`）のものが無く、片付けたもの（`done`）より後に終わった（`updated` が一番後。同じなら id が後）。照合に数えないレビュアーも数える（片付けない側に倒す）。
+- **確かめ方**: `log.jsonl` を読み切れなかった巡は打たない（最後の `review` の行を取りこぼすと、返し直す前の時刻から数えうる）。巡の始めの写しで絞ってから端末を `hc get` で見て、打つ直前に課題の一覧を読み直し、status が `review` のままで、`agent` が変わらず、兄弟の条件がまだ当たることを確かめる（写しのあとに `doing` へ戻った・後の回が返した、を取りこぼさない）。読み直してから finish が端末を止めるまでの間に、端末に打たれて動き出すことは防げない（`hc kill` に状態の条件が無い）。
+- **最後のものだけを片付けるわけ**: 照合（`internal/ledger/ledger.go` の `reviewers`）は返したレビュアーを `updated` の順に並べて最後を読み、`kanban done` は `updated` を書き換える。後の回が返したあとに前の回を片付けると、前の回の古いレビューが最後と読まれる。最後でない前の回は、元の課題の finish で片付く。返したままの兄弟がいるときも片付けないのは、あとで元の課題の finish がその兄弟を done にすると、その兄弟が最後に入れ替わるからである（元の課題の finish が子を片付けたあとに落ちて元の課題が残ると、照合が古いレビューを読む）。
+- **片付けること**: `andon issue finish` が、端末を止めて消し、端末が残したプロセスを止め、detached の worktree を消して done にする。レビュアーの記録（`issues/<rev>/` の報告と `library/findings.json`）は消さない。同じ課題の次の回は、別の子課題・別の端末・別の worktree で起動する（§5 の P6a）ので、返したレビュアーの端末は使わない。
+- **失敗**: finish が通らなければログに 1 行（課題ごとに、同じ理由が続く間は 1 行）で、巡は止めない。次の巡で打ち直す。通知は積まない。
+
 ---
 
 ## 3. 誰に・いつ・どう届けるか
@@ -618,6 +630,7 @@ Chief of Staff が1ターンも使わずに、レビュー依頼から片付け�
 | 32 | 前のタグからの変更の数を届ける（通知 `version`。§2.15） | dispatcher（1 巡の 4g。kanban ごとに 30 分に 1 回）。ほかに打つ者はいない | 同じ段の `version` が 2 度届く・checkout の取り直しが Chief of Staff や担当の `git fetch` とぶつかる | ①控えの lock（#2）＋②控えの `Version`（repo → タグと知らせた段。積んだ巡の終わりに保存。保存の前に落ちたら次の回でもう一度積む＝届くのは1度か2度で、落ちることは無い）＋②控えの `Pending`（同じ repo の `version` は置き換え）。取り直しは `refs/remotes/origin/<既定の branch>` だけで、ぶつかって落ちたか git か gh が 2 分待っても返らなければ、ログに 1 行で次の回に読み直す（⑥何度取り直しても同じ） |
 | 33 | セルの CPU の使い方を記録する（`~/.local/state/andon/cpu/`。§2.16） | dispatcher（巡の終わりにセルで 1 回）。ほかに書く者はいない | 同じ間を 2 度数えて行が二重になる・差を出す元が混ざる | ①`.dispatcher.lock`（#1。セルに dispatcher は 1 本）＋②前の記録 `.last.json` の時刻（5 分たつまで書かない）。先に `.last.json` を一時ファイル＋rename で書き換えてから行を足すので、間で落ちると行が 1 つ欠けるだけで、同じ間を 2 度数えない。片付けは消すだけ（2 度走っても同じ） |
 | 34 | ruleset を続けて読めないを届ける（通知 `gate` の `ruleset_unread`。§5） | dispatcher（1 巡の 5g）だけ。merge の記録を読むだけで、書かない。数えるのは merge | 同じ続きの知らせが 2 通届く | ②控えの `RulesetUnread`（課題 → 届けた head と続きの最初の時刻 `rules_unread_since` の組。同じ値では積まない。merge の記録で続きが替われば捨てる）。控えは待ちの通知と一緒に保存するので、保存の前に落ちれば次の巡で積み直し、保存したあとは積まない |
+| 35 | 返したレビュアーを片付ける（`andon issue finish`。§2.18） | dispatcher（1 巡の 5a）。元の課題の finish（`andon issue merge`・`settle`・Chief of Staff の手）も、done でないレビュアーの子課題を片付ける | 2 度目の finish は、done の課題に打てないので断られる（ログに 1 行） | ①控えの lock（#2。プロジェクトごとに直列）＋`andon issue` の lock（`<slug>.issue.lock`。finish・merge・settle・resume は命令の間ずっと持つ）＋④kanban の status（finish は `review` の課題にだけ打つ。done は打てない） |
 
 ### 7.3 守りが無い所（直さない。報告のための一覧）
 

@@ -72,7 +72,7 @@ dispatcher が書く（`internal/dispatcher` の `reviewerBrief`。型を変え�
 - 上限を使い切っても critical / major が残るときの追加の回は、`playbooks/gate.md` の「上限を超えた回」で決める。
 - 課題の前からの問題（`preexisting: true`）を直すかは、報告に残った名前を読んで決める（切るなら課題にする）。
 - レビュアーが使用量の上限で止まったときの起動し直しは dispatcher がする（`docs/dispatcher.md` §2.8）。`reviewer` を書き換えない。
-- 片付けは元の課題の `andon issue finish` で、レビュアーの子課題と detached の worktree も片付く（`docs/dispatcher.md` §2.7）。
+- 報告を返したレビュアーは、返して 10 分たち端末がターンを終えていれば、dispatcher が `andon issue finish` で片付ける（端末・detached の worktree。報告と `findings.json` は残る。`docs/dispatcher.md` §2.18）。残りの子課題と detached の worktree は、元の課題の `andon issue finish` で片付く（`docs/dispatcher.md` §2.7）。
 - kanban のルーチン（`on: [review]`）でレビューを自動で足さない。入れる条件は Chief of Staff の判断で、依頼書は PR ごとに変わるので。
 
 ## pstack を使う repo
