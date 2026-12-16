@@ -36,7 +36,7 @@
 | 25 | agy の 2 つの置き場を volume にし、D-Bus と keyring の道具は image に入れない | `package/compose.yaml`・`internal/boot/owners.go`・`image/Dockerfile` | 検査 | 生きている |
 | 26 | image に入れる agy は、測った 1.5.21 に固定する | `image/aqua/aqua.yaml` | 検査 | 生きている（バージョンを上げるときに測り直すものの一覧は、image.md に書く。決めたこと 31） |
 | 27 | 起動行を測った値で決め、Orchestrator のモデルは起動の直前の照らしで断る | `internal/agy/agy.go`・`package/templates/agy-review.md` | 検査 | 生きている |
-| 28 | 信頼の確認画面は、起動する直前にそのフォルダ自身を信頼済みに足して出さない | `internal/agy/agy.go`・`internal/dispatcher/loop.go`・`internal/issue/resume.go`・`internal/issue/finish.go` | 検査 | 生きている |
+| 28 | 信頼の確認画面は、起動する直前にそのフォルダ自身を信頼済みに足して出さない | `internal/agy/agy.go`・`internal/dispatcher/loop.go`・`internal/issue/resume.go`・`internal/issue/finish.go`・`internal/boot/agy.go`・`internal/boot/trust.go` | 検査 | 生きている（agy の根を足すのは boot だけで、起動の直前には足さない。Claude Code と Codex の信頼を起動の直前に足す internal/boot/trust.go の Trust は、agy の設定に触らない） |
 | 29 | agy の会話の id は、起動し直すときに agy の記録からフォルダで引く | `internal/agy/conversation.go`・`internal/issue/resume.go` | 検査 | 生きている |
 | 30 | boot は、agy の指示のファイルが上限を超えても止まらず、理由を 1 行出す | `internal/boot/agy.go` | 検査 | 生きている |
 | 31 | 運用の文書と image の文書と skill の直しを、測った結果に合わせる | `docs/operate.md`・`docs/image.md`・`package/skills/worker/SKILL.md` | 文 | 生きている |

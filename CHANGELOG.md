@@ -423,6 +423,7 @@
 - **Chief of Staff と担当を起こし直す**: skill（chief-of-staff・chief-engineer・worker・retro・triage）・テンプレート・managed settings（pstack・フック・deny）・boot が入れる `environment.md` と `writing.md` の変更は、動いている Claude Code に効かない。Chief of Staff（と動いている担当）を `hc kill` して `andon chief-of-staff` で起こし直す（[docs/operate.md](docs/operate.md) の Chief of Staff の行）。dispatcher は boot が起こし直す。yomiyasu は、gh にログインしているセルで boot が入れる。
 - **セルの `bin/bootstrap` は `rebuild` では変わらない**: `bin/bootstrap` はセルの repo の持ち物なので、前のものがそのまま動く（引数なしで herdr に入る）。引数なしで起動だけにする形（#317）は、新しく作るセルから入る。
 - **セルの側の文の語を直す**: Andon の文は「台帳」「ゲート」「版」をやめ、kanban・gate・バージョンと書く（[ADR-0040](docs/adr/0040-kanban-gate-version-words.md)）。セルの側の文はパッケージのバージョンアップでは届かないので、セルの指針（`AGENTS.local.md` とプロジェクトの `AGENTS.md`）・wiki のページ・kanban のルーチンの定義（振り返りとトリアージ。kanban の CLI で直す）の 3 語を直す。kanban に残る過去の依頼書と報告、wiki の発言の写し、memory は直さない。
+- **セルの側の文の「人」を「オーナー」に直す**: 役の名前を「人」から「オーナー」に改めた（[ADR-0036](docs/adr/0036-owner-not-hito.md) 決めたこと 8）。セルの側の文はパッケージのバージョンアップでは届かないので、セルの指針（`AGENTS.local.md` とプロジェクトの `AGENTS.md`）と wiki のページで、役を指す「人」を「オーナー」に直す。kanban に残る過去の依頼書と報告、wiki の発言の写し、memory は直さない。
 
 ## v0.0.12 — 2026-11-19
 

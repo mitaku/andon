@@ -104,6 +104,19 @@ sees() {
   esac
 }
 
+# check_place <パス>: 検査の置き場（internal/gate/gate.go の CheckPlaces に model/ を足したもの）のうち、Markdown でないファイルか。
+# adr-index.sh は、ここに書いた「ADR-NNNN 決めたこと N」を索引の「守るもの」と照らす。注釈だけを消す PR でも落ちうるので、
+# 置き場のファイルを変えたら adr-index.sh を足す。並びは CheckPlaces の写しで、tests/ci.sh が glob ごとに選ぶかを見る
+check_place() {
+  case "$1" in *.md) return 1 ;; esac
+  case "$1" in
+    # tray の台本のフォルダの名前は引用符で包む（workflow_test.go の trayProblems は、tray の語と、台本のフォルダの名前に / を続けた語が同じ行に在ると落とす）
+    tests/* | .github/workflows/* | .claude/skills/verify-andon/* | *_test.go | model/* | tray/test/* | tray/browser/* | \
+      tray/"scripts"/e2e.mjs | tray/"scripts"/image-check.mjs | tray/vitest.config.ts | tray/playwright.config.ts | tray/package.json) return 0 ;;
+  esac
+  return 1
+}
+
 # agents-md.sh は AGENTS.md の「決まり｜守らせるもの」の表を見る。AGENTS.md だけの PR でも走るよう、いつもの側に置く（ADR-0035 決めたこと 6）。
 # verify-andon.sh は検証の skill の目次・地図・名指す command の実在を見る。名指す command を消すコードの PR でも、skill の文だけの PR でも
 # 走るよう、いつもの側に置く（ADR-0035 決めたこと 5）。地図の形だけを見るので、数秒で終わる（ADR-0080 決めたこと 6）。
@@ -121,6 +134,10 @@ paths=()
 while IFS= read -r p; do
   [ -n "$p" ] || continue
   paths+=("$p")
+  check_place "$p" && run[tests/adr-index.sh]=1
+  # tests/ と .claude/skills/ の下は Markdown も。ADR の索引の「今の正」がそこの文書（tests/README.md・検証の skill の SKILL.md と地図など）を
+  # 名指すので、消すか動かすだけの PR でも adr-index.sh が落ちうる
+  case "$p" in tests/* | .claude/skills/*) run[tests/adr-index.sh]=1 ;; esac
   # root の Go のテスト（workflow_test.go など。image に入らない）
   case "$p" in */*) ;; *_test.go) continue ;; esac
   # 重い検査は、変えたパスがその検査の見る部分に入るときだけ（Go のテストは go test ./... が見る）
@@ -163,11 +180,12 @@ while IFS= read -r p; do
     tests/lib/pty-probe.py | tests/image.sh) ;; # image-scope が見る
     # セルに main の commit を当てる道具（ADR-0027）。image に入らない。apply-main.sh は上の表
     image/apply-main.sh) ;;
-    # 判定の道具は tests/ci.sh（いつも）が見る。image-scope.sh は image.sh も（image-scope が見る）
+    # 判定の道具は tests/ci.sh（いつも）が見る。image-scope.sh は image.sh も（image-scope が見る）。検査の置き場なので adr-index.sh は上で足した
     tests/lib/scope.sh | tests/lib/docs-scope.sh | tests/lib/image-scope.sh) ;;
     tests/lib/*) all=true ;;
     tests/*.sh) [ -f "$p" ] && run[$p]=1 ;;
-    # repo の中の skill の置き場（ADR-0035 決めたこと 4）。image にも andon にも入らない。形は verify-andon.sh、語は words.sh（どちらもいつもの分）
+    # repo の中の skill の置き場（ADR-0035 決めたこと 4）。image にも andon にも入らない。形は verify-andon.sh、語は words.sh（どちらもいつもの分）。
+    # 検証の skill の Markdown でないファイルは検査の置き場なので、adr-index.sh は上で足した
     .claude/skills/* | .agents/skills/*) ;;
     # 検査のシェルを Bash で書き換える呼び出しを断る、この repo の Claude Code のフック。image にも andon にも入らない。.claude/settings.json は知らないパスのまま
     .claude/hooks/test-shell-edit) run[tests/shell-edit-hook.sh]=1 ;;
@@ -175,9 +193,9 @@ while IFS= read -r p; do
     .claude/hooks/tests-run-edit) run[tests/tests-run-edit-hook.sh]=1 ;;
     # yomiyasu の許可の一覧。image にも andon にも入らない。正との突き合わせは package.sh の節（tests/package/23-yomiyasu-words.sh）、語は words.sh（いつもの分）
     .yomiyasu-words/*) run[tests/package.sh]=1 ;;
-    # tray（ADR-0064）。tests/*.sh は読まず、job tray が回す。いつもの分だけ
+    # tray（ADR-0064）。tests/*.sh は読まず、job tray が回す。いつもの分だけ（tray の検査の置き場は、adr-index.sh を上で足した）
     tray/*) ;;
-    # Go のテスト（go test ./... が見る）・人用の文書は、いつもの分だけ
+    # Go のテスト（go test ./... が見る）・人用の文書は、いつもの分だけ（Go のテストと tests/ の Markdown でないファイルは、adr-index.sh を上で足した）
     # REVIEW.md は package.sh の節 60 が、製品の PR に検証の地図を触らせる決まりの語が無いかを見る。
     # AGENTS.md は、package.sh の節 18 が表の行を決めた文と比べる（ADR-0084 の事実 14）
     REVIEW.md | AGENTS.md) run[tests/package.sh]=1 ;;

@@ -10,7 +10,7 @@
 | # | 何を決めたか | 今の正 | 守るもの | 今 |
 |---|---|---|---|---|
 | 1 | 灯りの色は、答え待ちを琥珀、失敗して止まった行を赤にする | `package/host/inbox/main.js` | 検査 | 覆された → ADR-0043（Reply を琥珀で灯す部分。色は生きている。オーナー待ちを読めないプロジェクトでは ADR-0043 決めたこと 9 のとおり今も Reply で灯る） |
-| 2 | 出す場所は、Inbox の Needs you とサイドバーの一番上（行燈）の 2 つ | `package/host/inbox/main.js`・`package/host/andon/brand.js` | 検査 | 生きている |
+| 2 | 出す場所は、Inbox の Needs you とサイドバーの一番上（行燈）の 2 つ | `package/host/inbox/main.js`・`package/host/andon/brand.js` | 検査 | 生きている（ADR-0045 が、Stream Deck のキーを 3 つ目の出す場所に足した） |
 | 3 | 行燈の窓は、失敗があれば赤、答え待ちがあれば琥珀、無ければ消灯 | `package/host/andon/brand.js` | 検査 | 覆された → ADR-0043（答え待ちに役の返事を数える部分。琥珀はオーナー待ちでも灯る） |
 | 4 | 動きは、色が変わるときだけゆっくり移り変わり、明滅しない | `package/host/andon/brand.js` | 検査 | 生きている |
 | 5 | 作って、見て、直す | この ADR | — | 役目を終えた |
