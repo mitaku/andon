@@ -643,12 +643,13 @@ else
   pass "15 image/apply-main.sh は image の道具を名指さない"
 fi
 # 自己確認: 同じ名指しの見方が、絶対パスで打つ行と別の道具の行に当たり、注釈の行には当たらない
+# （元は台本でなく固定の 2 行にする。台本の側が名指しに当たっても、見方の確かめは揺れない）
 for line in '/usr/bin/docker commit "$(hostname)" andon-x:local' 'nerdctl commit x andon-x:local'; do
-  { cat "$script"; echo "$line"; } >"$tmp/apply-image.sh"
+  printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n' "$line" >"$tmp/apply-image.sh"
   image_words "$tmp/apply-image.sh" >/dev/null \
     && pass "15 自己確認: 写しの「$line」は名指しに当たる" || fail "15 自己確認: 写しの「$line」が名指しに当たらない"
 done
-{ cat "$script"; echo '  # docker は打たない（image の中の本体は焼いたときのまま）'; } >"$tmp/apply-image.sh"
+printf '#!/usr/bin/env bash\nset -euo pipefail\n  # docker は打たない（image の中の本体は焼いたときのまま）\n' >"$tmp/apply-image.sh"
 image_words "$tmp/apply-image.sh" >/dev/null \
   && fail "15 自己確認: 注釈の行の docker を名指しと数えた" || pass "15 自己確認: 注釈の行の docker は名指しに数えない"
 
