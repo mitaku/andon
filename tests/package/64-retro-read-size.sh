@@ -33,7 +33,7 @@ rs64_s7_want='毎回読む文: 合計 前 <字> → 今 <字>（worker skill <�
 rs64_next_want='- 毎回読む文を縮める: 線 <N> 字を越えた。合計 前 <字> → 今 <字>（worker skill <前>→<今>・AGENTS.md <前>→<今>・REVIEW.md <前>→<今>）   ← 線を越えた回だけ（§3）'
 # 決めた文: 手引きの 3 の最後の続きの行
 rs64_pb_want=$(cat <<'RS64'
-   報告の `## Next` に「毎回読む文を縮める:」で始まる行があれば、縮める課題を 1 件切る（ADR-0084 決めたこと 8・9）。先に `kanban list --json | jq -r '.[] | select((.title // "") | startswith("毎回読む文を縮める")) | .id'` で開いている縮める課題を探し、1 件でもあれば切らない。この command が 0 以外で終わったときも切らない。無ければ、タイトルを「毎回読む文を縮める: 線 <越えた線> 字」にして、Andon の repo に `andon issue create` で切る（`review=on`・`estimate=small`。`cut.md`）。依頼書には、行の数（合計と文ごとの前と今）と、戻す先と、直し方と、完了条件を書く。戻す先は、合計を越えた線より 1,000 字以上下である。直し方は、削るか、要るときだけ読む文書へ移すことで、決まりの中身は変えない。削ってよいのは、ほかの行と重なる文と、守る検査か command が在って文が要らなくなった行である。移す先は、場面ごとの文書か、要るときだけ読む skill と手引きである。文を固定している検査は同じ PR で直す。完了条件は、「main の上で、合計が越えた線より 1,000 字以上少ない」か、「戻せなかった分の理由が報告にある」のどちらかである。戻せずに終わっても、オーナーへの問いにしない。
+   報告の `## Next` に「毎回読む文を縮める:」で始まる行があれば、縮める課題を 1 件切る（ADR-0084 決めたこと 8・9）。先に `l=$(kanban list --json) && jq -nr 'input | if type == "array" then .[] else error("一覧でない") end | select((.title // "") | startswith("毎回読む文を縮める")) | .id' <<<"$l"` で開いている縮める課題を探し、1 件でもあれば切らない。この command が 0 以外で終わったとき（`kanban list` が失敗した・出力が空か一覧でない）も切らない。無ければ、タイトルを「毎回読む文を縮める: 線 <越えた線> 字」にして、Andon の repo に `andon issue create` で切る（`review=on`・`estimate=small`。`cut.md`）。依頼書には、行の数（合計と文ごとの前と今）と、戻す先と、直し方と、完了条件を書く。戻す先は、合計を越えた線より 1,000 字以上下である。直し方は、削るか、要るときだけ読む文書へ移すことで、決まりの中身は変えない。削ってよいのは、ほかの行と重なる文と、守る検査か command が在って文が要らなくなった行である。移す先は、場面ごとの文書か、要るときだけ読む skill と手引きである。文を固定している検査は同じ PR で直す。完了条件は、「main の上で、合計が越えた線より 1,000 字以上少ない」か、「戻せなかった分の理由が報告にある」のどちらかである。戻せずに終わっても、オーナーへの問いにしない。
 RS64
 )
 # 手引きの手順の見出しの並び（番号を変えない）
@@ -123,3 +123,39 @@ sed 's/^4\. \*\*当てる\*\*/4. **縮める課題を切る**: 「毎回読む�
 rs64_case '手引きに手順を足して番号を変えた写し' '[手引きの手順の番号]' "$r64" "$tmp/rs64-pb-num.md"
 sed 's/^- セルの設定・依頼書の切り方・プロファイルの選び方・委譲は直す先にしない（オーナーの持ち物）。/- セルの設定と依頼書の切り方とプロファイルの選び方と委譲は直す先にしない（オーナーの持ち物）。/' "$r64" >"$tmp/rs64-other.md"
 rs64_case '段の外の §3 の言葉を変えた写し' '' "$tmp/rs64-other.md"
+# 手引きの「開いている縮める課題を探す」command を偽の kanban で打つ（ADR-0084 決めたこと 8）。
+# 一覧を読めない回（kanban が失敗して出力が空・0 で終わって出力が空・一覧でない JSON）に 0 で終わると、開いている課題が無いと読めて
+# 2 件目を切るので、0 以外で終わることを見る。title の無い課題があっても、開いている縮める課題の id を出して 0 で終わることも見る。
+# rs64_cmd_miss <playbooks/retro.md>: 合わないものを1行で出す（空なら合っている）
+rs64_cmd_miss() {
+  local line cmd m='' c out rc
+  line=$(grep -F '「毎回読む文を縮める:」で始まる行があれば' "$1")
+  cmd=${line#*先に \`}
+  cmd=${cmd%%\` で開いている縮める課題を探し*}
+  { [ -n "$cmd" ] && [ "$cmd" != "$line" ]; } || { echo ' [手引きに開いている縮める課題を探す command]'; return; }
+  mkdir -p "$tmp/rs64-bin"
+  for c in fail-empty ok-empty ok-object open; do
+    case $c in
+      fail-empty) printf '#!/bin/sh\nexit 1\n' ;;
+      ok-empty) printf '#!/bin/sh\nexit 0\n' ;;
+      ok-object) printf '#!/bin/sh\necho "{}"\n' ;;
+      open) printf '#!/bin/sh\necho %s\n' "'[{\"id\":\"X-1\",\"title\":null},{\"id\":\"X-2\",\"title\":\"毎回読む文を縮める: 線 75000 字\"}]'" ;;
+    esac >"$tmp/rs64-bin/kanban"
+    chmod +x "$tmp/rs64-bin/kanban"
+    out=$(PATH="$tmp/rs64-bin:$PATH" bash -c "$cmd" 2>/dev/null </dev/null); rc=$?
+    if [ "$c" = open ]; then
+      { [ "$rc" = 0 ] && [ "$out" = X-2 ]; } || m="$m [開いている縮める課題を出さない（終了コード $rc）]"
+    else
+      [ "$rc" != 0 ] || m="$m [$c で 0 で終わる]"
+    fi
+  done
+  echo "$m"
+}
+miss=$(rs64_cmd_miss "$p64")
+[ -z "$miss" ] && pass "ADR-0084 受け入れ条件 5: 手引きの開いている縮める課題を探す command は、一覧を読めない回に 0 以外で終わり、開いている課題の id を出す" || fail "ADR-0084 受け入れ条件 5: 開いている縮める課題を探す command:$miss"
+sed "s/先に \`l=\$(kanban list --json) \&\& jq -nr 'input | if type == \"array\" then .\[\] else error(\"一覧でない\") end | /先に \`kanban list --json | jq -r '.[] | /; s/ | .id' <<<\"\$l\"\` で開いている/ | .id'\` で開いている/" "$p64" >"$tmp/rs64-pipe.md"
+if cmp -s "$tmp/rs64-pipe.md" "$p64"; then fail "64 の自分の確かめ: 手引きの command をパイプの形に戻す写しが書き換わっていない"
+else
+  miss=$(rs64_cmd_miss "$tmp/rs64-pipe.md")
+  [[ "$miss" == *'[fail-empty で 0 で終わる]'*'[ok-empty で 0 で終わる]'* ]] && pass "探す command の検査は、パイプで jq に渡す形に戻した写しで落ちる" || fail "探す command の検査が、パイプで jq に渡す形に戻した写しで落ちない:$miss"
+fi
