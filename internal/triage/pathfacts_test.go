@@ -70,6 +70,30 @@ func TestLatestMainSkipsOuterRepo(t *testing.T) {
 	}
 }
 
+// clone を読めない（権限で入れない）とき、「repo でない」と取り違えず、git の理由を添えて返す。
+func TestLatestMainKeepsGitReason(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root は権限で断られない")
+	}
+	ghq := t.TempDir()
+	t.Setenv("GHQ_ROOT", ghq)
+	t.Setenv("HOME", ghq)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	clone := filepath.Join(ghq, "github.com/example/app")
+	if out, err := exec.Command("git", "init", "-q", clone).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	if err := os.Chmod(clone, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(clone, 0o755) }) // t.TempDir が消せるよう戻す
+	_, err := latestMain("github.com/example/app")
+	if err == nil || !strings.Contains(err.Error(), "repo として読めない") || !strings.Contains(err.Error(), "git rev-parse:") {
+		t.Errorf("git の理由を添えていない: %v", err)
+	}
+}
+
 func latestMainOuter(t *testing.T, shape string) {
 	outer := t.TempDir()
 	t.Setenv("HOME", outer)
