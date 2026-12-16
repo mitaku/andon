@@ -43,7 +43,7 @@ const Usage = "usage: andon issue publish <id> [--dry-run | --due]\n" +
 	"--dry-run は何も書かず送らずに、作った本文を標準出力に出す。\n" +
 	"--due は dispatcher が打つ形で、その head がまだ出す時（approve か needs_human・24 時間以内・3 回未満）でなければ何もせず 0。\n" +
 	"同時に動く publish はセルで 1 つ（dispatcher から渡された lock か、自分で取る lock）。\n" +
-	"終了コード: 出した・出すものが無い 0・出せなかった 1・gate の記録が無い・gate の回らない課題 3・\n" +
+	"終了コード: 出した・出すものが無い 0・出せなかった 1・gate の記録が無い・gate の回らない課題・出す課題でない 3・\n" +
 	"pr_artifacts が false か project.json が読めない（出さない）4・ほかの publish が動いている 5。\n"
 
 const (
@@ -245,6 +245,15 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 	if g == nil {
 		return say(exitNo, "gate の記録が無いので出さない")
+	}
+	// 手で打つ回も、出す課題の線（review か done で、いちばん新しい判定が approve か needs_human）は越えない。
+	// 手で越えてよいのは 24 時間の線と、出し終えた head の線だけ（contract.md §32）
+	// （--due の回は lock の中の見直し dueNow が同じ線を見て、当たらなければ 0 で終わる）
+	if s := t.Str("status"); !due && s != "review" && s != "done" {
+		return say(exitNo, "課題が %s なので出さない（出すのは review か done の課題）", s)
+	}
+	if !due && !Published(g.Decision) {
+		return say(exitNo, "いちばん新しい判定が %s なので出さない（出すのは approve か needs_human）", g.Decision)
 	}
 	if !dry {
 		if ok, why := Enabled(delegate.Workspace(), l.Slug); !ok {

@@ -2415,6 +2415,7 @@ puts() { if [ -f "$tmp/gh-put" ]; then wc -l < "$tmp/gh-put" | tr -d ' '; else e
 pb=$(git -C "$appdir" rev-parse HEAD)
 pa=$(kanban add 'Artifact を出す' --repo github.com/example/app)
 pl=kanban/issues/$pa/library; mkdir -p "$pl/gate" "$pl/runs"
+as t9 kanban start "$pa" >/dev/null; as t9 kanban review "$pa" >/dev/null   # 出すのは review か done の課題（手で打つ回も）
 # report.json の pr は判定のあとに別の PR（8）へ書き換わった形。送り先は判定した PR（gate の記録の pr の 7）で、8 へは送らない
 jq -n --arg c "$pb" '{commit: $c, pr: "https://github.com/example/app/pull/8", acceptance: [{id: "1", result: "pass", evidence: "go test の出力 library/runs/1.log", run: 1, text: "判定が同じ。"}]}' > "$pl/report.json"
 jq -n --arg c "$pb" '{id: 1, command: ["go", "test", "./..."], expect: "pass", exit_code: 0, commit: $c, dirty: false, started_at: "2026-12-16T05:00:00Z", finished_at: "2026-12-16T05:00:01Z", output: "runs/1.log", output_bytes: 9, truncated: false}' > "$pl/runs/1.json"
@@ -2452,7 +2453,6 @@ rc=$(cat "$tmp/rc")
 rc=$(cat "$tmp/rc")
 [ "$rc" = 5 ] && grep -q '同じ課題の andon issue publish が動いている' "$tmp/err" && [ "$(puts)" = 0 ] || die "同じ課題の publish が動いているのに送る: rc=$rc $(cat "$tmp/err")"
 # --due（dispatcher が打つ形）は、拾ってから起動するまでに判定が差し戻しに変わっていれば、送らずに 0
-as t9 kanban start "$pa" >/dev/null; as t9 kanban review "$pa" >/dev/null
 pf=$(printf 'f%.0s' $(seq 40))
 jq -n --arg h "$pf" --arg at "$(date -u -d '+1 minute' +%Y-%m-%dT%H:%M:%SZ)" '{at: $at, id: "x", pr: "https://github.com/example/app/pull/7", head: $h, decision: "fix", reasons: []}' > "$pl/gate/$pf.json"
 rc=0; "$andon" issue publish "$pa" --due > "$tmp/out" 2>"$tmp/err" || rc=$?
