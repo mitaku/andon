@@ -28,6 +28,7 @@ stateDiagram-v2
   s_review --> s_review: gate がオーナーの判断を問うた・片付けそこねた（from： gate）
   s_review --> s_doing: 直しが届いた（残った gate の問いは、dispatcher が 1 分以内に閉じる。ADR-0083 決めたこと 4）
   s_review --> s_done: マージのあと片付けた
+  s_review --> s_done: 報告を返したレビュアーの課題を、返して 10 分たち端末がターンを終えたあとに片付けた（元の課題の片付けを待たない。dispatcher.md §2.18・§7.2 #35）
   s_review --> s_done: PR の無い課題（調べる課題・トリアージ・文書なしの返し）を読んで片付けた
   s_queued --> s_done: やめる（オーナーの go）
   s_todo --> s_done: やめる（オーナーの go）
@@ -67,6 +68,7 @@ stateDiagram-v2
 | `review` | `review` | gate がオーナーの判断を問うた・片付けそこねた（from: gate） | 機械 | `andon issue ask` |  |
 | `review` | `doing` | 直しが届いた（残った gate の問いは、dispatcher が 1 分以内に閉じる。ADR-0083 決めたこと 4） | kanban の CLI | `kanban start` |  |
 | `review` | `done` | マージのあと片付けた | 機械 | `andon issue finish` |  |
+| `review` | `done` | 報告を返したレビュアーの課題を、返して 10 分たち端末がターンを終えたあとに片付けた（元の課題の片付けを待たない。dispatcher.md §2.18・§7.2 #35） | 機械 | `andon issue finish` |  |
 | `review` | `done` | PR の無い課題（調べる課題・トリアージ・文書なしの返し）を読んで片付けた | AI | `andon issue finish` |  |
 | `queued` | `done` | やめる（オーナーの go） | AI | `andon issue finish` |  |
 | `todo` | `done` | やめる（オーナーの go） | AI | `andon issue finish` |  |

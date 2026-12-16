@@ -164,7 +164,8 @@ type Dispatcher struct {
 	idleLogged    map[string]string
 	OtelPrune     func(project string, now time.Time, limits func() otel.Limits) (ran bool, removed int, err error)
 	pruneLogged   map[string]string
-	cpuLogged     string // セルの CPU の使い方を記録できなかった理由の最後の1行（cpu.go）
+	cpuLogged     string            // セルの CPU の使い方を記録できなかった理由の最後の1行（cpu.go）
+	closeLogged   map[string]string // kanban|レビュアーの課題ごとに、返したレビュアーを片付けられなかった理由の最後の1行（reviewerdone.go）
 }
 
 func cosDown(cos string) (reason, unsure string) {
@@ -331,6 +332,9 @@ func (p *project) pass() (bool, error) {
 	p.loadLog()
 	p.tick()       // ルーチンの件数のきっかけと schedule（dispatcher.md §2.1。足した課題は collect の ready の差で拾う）
 	p.collect(cos) // 通知の元（dispatcher.md §2.2・§2.3）
+	// 報告を返したレビュアーの片付け（dispatcher.md §2.18）。課題ごとの工程の前に打つ: 後に打つと、同じ巡の merge の finish が
+	// 先に片付けたレビュアーに、写しの review のまま打ってしまう
+	p.closeReturned(time.Now())
 	busy := false
 	for _, t := range p.tasks {
 		status := t.Str("status")
