@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | 1 | 起動し直しは resume を基本にする | `internal/issue/resume.go` | 検査 | 生きている |
 | 2 | 担当向けの指針の口を `AGENTS.worker.md` にし、起動の最初のメッセージで指す | `internal/spawn/spawn.go` | 検査 | 生きている |
-| 3 | 入口は新しい command `andon issue resume <id> [--dry-run] [--fresh]` | `internal/issue/resume.go` | 検査 | 生きている |
+| 3 | 入口は新しい command `andon issue resume <id> [--dry-run] [--fresh]` | `internal/issue/resume.go` | 検査 | 生きている（手順 2 の素のシェルの端末を hc rm で消す所は、2026-12-17 の決定の記録が覆した。印を控えてから止め、finish まで残す） |
 | 4 | 起動するのは dispatcher で、1 つの死につき 1 回にする | `internal/dispatcher/resume.go` | 検査 | 生きている |
 | 5 | セッションは記録せず「その cwd の最新」を続ける | この ADR | — | 覆された → この ADR の 11 |
 | 6 | worktree の置き場を `/workspace/.worktrees/<repo 名>/<slug>-<id>` にする | `internal/spawn/spawn.go` | 検査 | 生きている |

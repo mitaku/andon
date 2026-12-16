@@ -890,18 +890,22 @@ git -C "$appdir" commit -q --allow-empty -m init
 git -C "$appdir" push -q origin HEAD:main
 # 偽の hc: 生きている端末は $tmp/hc/live（1行に address name issue）。run は t42, t43 … を返し、打ったものを $tmp/hc/log に。
 # $tmp/hc/run-rc があれば run はその終了コードで落ちる。$tmp/hc/first があれば first_message.sent はその中身。
-# get は $tmp/hc/get-<address> があればその中身、live にあれば動いている Claude Code、無ければ not_found
-mkdir -p "$tmp/hc"; : > "$tmp/hc/live"
+# get は $tmp/hc/get-<address> があればその中身、live にあれば動いている Claude Code、finished にあれば終わった端末、無ければ not_found。
+# kill は端末を live から finished（終わった端末。ls --all にだけ出る）へ移し、rm は両方から消す
+mkdir -p "$tmp/hc"; : > "$tmp/hc/live"; : > "$tmp/hc/finished"
 cat > "$tmp/bin/hc" <<EOF
 #!/usr/bin/env bash
 d=$tmp/hc
 printf '%s\n' "\$*" >>\$d/log
 case \$1 in
-  ls) issue=; for a in "\$@"; do case \$a in issue=*) issue=\${a#issue=};; esac; done
-      awk -v t="\$issue" 't == "" || \$3 == t {print \$1, \$2}' \$d/live | jq -Rn '{terminals: [inputs | split(" ") | {address: .[0], name: .[1], state: "live"}]}' ;;
+  ls) issue= all=; for a in "\$@"; do case \$a in issue=*) issue=\${a#issue=};; --all) all=1;; esac; done
+      { awk -v t="\$issue" 't == "" || \$3 == t {print \$1, \$2, "live"}' \$d/live
+        [ -z "\$all" ] || awk -v t="\$issue" 't == "" || \$3 == t {print \$1, \$2, "finished"}' \$d/finished; } \
+        | jq -Rn '{terminals: [inputs | split(" ") | {address: .[0], name: .[1], state: .[2]}]}' ;;
   templates) echo '{"templates":[{"name":"claude","command":"claude --model opus --effort high"},{"name":"codex"},{"name":"claude-resume","command":"claude --model opus --effort high --resume"},{"name":"codex-resume"},{"name":"chief-engineer"},{"name":"chief-engineer-resume"},{"name":"codex-review-resume"},{"name":"claude-review-resume"}]}' ;;
   get) if [ -e \$d/get-\$2 ]; then cat \$d/get-\$2
        elif grep -q "^\$2 " \$d/live; then echo '{"state":"live","argv":["sh","-c","claude"],"foreground":{"argv":["sh","-c","claude"]},"labels":{}}'
+       elif grep -q "^\$2 " \$d/finished; then echo '{"state":"finished","argv":["sh","-c","claude"],"labels":{}}'
        else echo '{"error":{"kind":"not_found","message":"no terminal"}}' >&2; exit 3; fi ;;
   keep) ;;
   run) [ -e \$d/run-rc ] && { echo boom >&2; exit "\$(cat \$d/run-rc)"; }
@@ -909,9 +913,9 @@ case \$1 in
        name= issue=; while [ \$# -gt 0 ]; do case \$1 in --name) name=\$2; shift;; --label) case \$2 in issue=*) issue=\${2#issue=};; esac; shift;; esac; shift; done
        echo "t\$n \$name \$issue" >> \$d/live
        echo "{\"address\":\"t\$n\",\"first_message\":{\"sent\":\$(cat \$d/first 2>/dev/null || echo true),\"reason\":\"trust prompt\"}}" ;;
-  kill) ;;
+  kill) grep "^\$2 " \$d/live >> \$d/finished; sed -i "/^\$2 /d" \$d/live ;;
+  rm) sed -i "/^\$2 /d" \$d/live \$d/finished ;;
   label) ;;
-  rm) sed -i "/^\$2 /d" \$d/live ;;
   *) echo "unexpected hc \$1" >&2; exit 9 ;;
 esac
 EOF
@@ -1296,7 +1300,7 @@ checked "$r11#1（open）"
 [ "$(field "$r11" status)" != done ] || die '子課題を done にした'
 kanban answer "$r11#1" x >/dev/null; kanban received "$r11#1" >/dev/null
 "$andon" issue finish "$s11" >/dev/null || die '問いを受け取ったあとの finish が通らない'
-[ ! -e "$wt11" ] && [ "$(field "$s11" status)" = done ] && [ "$(field "$r11" status)" = done ] && ! grep -q "^$a11 " "$tmp/hc/live" \
+[ ! -e "$wt11" ] && [ "$(field "$s11" status)" = done ] && [ "$(field "$r11" status)" = done ] && ! grep -q "^$a11 " "$tmp/hc/live" "$tmp/hc/finished" \
   || die "受け取ったあとに片付かない: $(kanban show "$s11" --json | jq -c .issue)"
 ok 'finish: 課題かレビュアーの子課題に受け取られていない問い（open・answered）があれば、端末・worktree・branch・kanban に触らずに止まる（`kanban done` と同じ確かめ。受け取れば片付く）'
 
@@ -1306,7 +1310,7 @@ ok 'finish: 課題かレビュアーの子課題に受け取られていない�
 # get は、端末を止める前に端末の印（HC_SCOPE）を読む1回、label はその印を端末に控える1回（端末が残したプロセスを止めるため）
 # finish は端末を kill・rm するだけで、Space と tab は閉じない（空になって消えるのに任せる。ADR-0002 決めたこと 3）
 [ -z "$(grep -v '^ls \|^get [^ ]* --json$\|^label [^ ]* scope=\|^kill \|^rm ' "$tmp/hc/log")" ] || die "finish が get・label・kill・rm（と ls）のほかに hc を打った: $(cat "$tmp/hc/log")"
-[ ! -e "$wt" ] && ! git -C "$appdir" show-ref --quiet "refs/heads/$br" && [ "$(field "$s1" status)" = done ] && ! grep -q " $s1\$" "$tmp/hc/live" \
+[ ! -e "$wt" ] && ! git -C "$appdir" show-ref --quiet "refs/heads/$br" && [ "$(field "$s1" status)" = done ] && ! grep -q " $s1\$" "$tmp/hc/live" "$tmp/hc/finished" \
   || die "finish で片付かない: $(kanban show "$s1" --json | jq -c .issue)"
 ok 'start が作った worktree・branch・端末を finish が片付ける（ラベルに触らない。hc は ls・kill・rm だけ）'
 
@@ -1403,7 +1407,8 @@ expect_fail "端末 $a1 がもう動いている" "$andon" issue resume "$r1" --
 ok 'resume --dry-run: todo・端末が動いている課題では理由を言って止まる'
 
 # 起き直し: 端末は素のシェルで戻り、worktree は消えた（.git/worktrees の登録は残る）
-echo '{"state":"live","argv":["/bin/bash"],"foreground":{"argv":["/bin/bash"]},"labels":{}}' > "$tmp/hc/get-$a1"
+# 起動のときに控えた印（ラベル scope）を持つ。印を読めない素のシェルは、resume が止めずに断る（go test の internal/issue が見る）
+echo '{"state":"live","argv":["/bin/bash"],"foreground":{"argv":["/bin/bash"]},"labels":{"scope":"andon-test-a1"}}' > "$tmp/hc/get-$a1"
 rm -rf "$rwt"
 expect_fail "セッション $sess の記録が無い" "$andon" issue resume "$r1" --dry-run
 expect_fail "の記録が無い" "$andon" issue resume "$r1"
@@ -1431,7 +1436,8 @@ a2=$(field "$r1" agent)
 [ "$a2" != "$a1" ] && [ "$(field "$r1" status)" = doing ] && [ "$(field "$r1" session)" = "$sess" ] && [ "$(field "$r1" worktree)" = "$rwt" ] \
   || die "kanban: $(kanban show "$r1" --json | jq -c .issue)"
 order=$(grep -n "^keep $a1 --off\|^kill $a1\|^rm $a1\|^run " "$tmp/hc/log" | cut -d: -f2 | cut -d' ' -f1 | tr '\n' ' ')
-[ "$order" = "keep kill rm run " ] || die "素のシェルを片付けてから起動していない: $(cat "$tmp/hc/log")"
+# 素のシェルは止めるが消さない（finish が終わった端末として引き、控えた印で前の端末が残したプロセスを止める）
+[ "$order" = "keep kill run " ] || die "素のシェルを止めてから起動していないか、消した: $(cat "$tmp/hc/log")"
 grep -q "^run --json --bg --outlive-parent --no-notify --name demo-$(tr A-Z a-z <<<"$r1") --label project=demo --label issue=$r1 --label title=Resume me --label herdr.space=andon-demo-$r1 --label herdr.tab=andon-demo-$r1 --label session=$sess --cwd $rwt claude-resume \[resume\] 課題 \`demo/$r1\` の続き。" "$tmp/hc/log" \
   || die "hc run の形: $(grep ^run "$tmp/hc/log")"
 jq -e --arg id "$r1" --arg a "$a2" 'select(.id == $id and .change.agent == $a) | .by == "terminal:t5"' kanban/log.jsonl >/dev/null || die 'kanban の agent を新しい端末にしていない'
@@ -1439,7 +1445,7 @@ jq -e --arg id "$r1" --arg a "$a2" 'select(.id == $id and .change.agent == $a) |
 grep -q "^andon issue: $r1 を $a2（.*）で続きから起動した。" "$tmp/out" \
   && [ "$(tail -n 1 "$tmp/out")" = "andon issue: 次: 報告と問いは dispatcher が届ける（止まれば dispatcher が1回起動し直す）。流れは andon issue trace $r1 --project demo で見る" ] \
   || die "resume が何をしたかと次の1手（andon issue trace）を出さない: $(cat "$tmp/out")"
-ok 'resume: worktree を同じパスに branch で戻し、素のシェルを片付け、同じ名前・ラベルで <profile>-resume を起動し、届いてから kanban の agent を書く（doing のまま・session は同じ）'
+ok 'resume: worktree を同じパスに branch で戻し、素のシェルを止め（消さない）、同じ名前・ラベルで <profile>-resume を起動し、届いてから kanban の agent を書く（doing のまま・session は同じ）'
 r1rec=$(launches "$r1")
 [ "$(nlaunch "$r1")" = 2 ] && [ "$(head -n 1 "$r1rec")" = "$r1first" ] || die "起動し直しで起動の記録が2件にならないか、1件目が変わった: $(cat "$r1rec")"
 tail -n 1 "$r1rec" | jq -e --arg a "$a2" --arg s "$sess" '.launch == "resume" and .role == "worker" and .template == "claude-resume" and .command == "claude --model opus --effort high --resume"
@@ -1688,6 +1694,16 @@ resume_pending() { [ "$(nlaunch "$r1")" = "$n0" ]; }   # resume の仕事は起�
 lock_wait_run "$lk" 'resume が lock を待たなかった' resume_pending "$andon" issue resume "$r1"
 flock -n "$HOME/.local/state/andon/dispatcher/demo.json.lock" true || die 'dispatcher の控えの lock を持ったまま'
 ok 'resume: kanban の issue lock を命令の間持つ（finish・start と同じ。dispatcher の控えの lock は取らない）'
+
+# resume が止めて残した前の端末（素のシェルだった $a1。終わった端末）は、finish が終わった端末として引いて消す
+# （その端末が控えた印で、前の世代の端末が残したプロセスを止める。印の読みと止め方は go test の internal/issue が見る）
+grep -q "^$a1 " "$tmp/hc/finished" || die "resume が前の端末 $a1 を終わった端末として残していない: $(cat "$tmp/hc/finished")"
+rm -f "$rwt/wip.txt"   # 上の場面が置いた commit していない変更（finish はあると止まる）
+: > "$tmp/hc/log"
+"$andon" issue finish "$r1" > "$tmp/out" 2>&1 || die "resume した課題を finish できない: $(cat "$tmp/out")"
+grep -q "^ls --all --json --label project=demo --label issue=$r1\$" "$tmp/hc/log" && grep -q "^get $a1 --json\$" "$tmp/hc/log" && grep -q "^rm $a1\$" "$tmp/hc/log" \
+  && ! grep -q " $r1\$" "$tmp/hc/live" "$tmp/hc/finished" || die "finish が前の世代の端末を引いて消さない: $(cat "$tmp/hc/log")"
+ok 'finish: resume が替えて残した前の世代の端末も、終わった端末として引き（印を読み）、消す'
 
 # andon design start（ADR-0028 受け入れ条件 2）: Chief Engineer の課題に起動の記録が1件
 "$andon" design start --repo github.com/example/app 'Design topic' > "$tmp/out" || die "andon design start が落ちた: $(cat "$tmp/out")"

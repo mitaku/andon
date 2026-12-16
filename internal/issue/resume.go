@@ -3,6 +3,7 @@ package issue
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,6 +48,7 @@ type resumePlan struct {
 	Checks       []startCheck `json:"checks"`
 	repoDir      string
 	command      *string
+	agentLabels  map[string]string // 前の端末のラベル（控えた印 scope を見る）
 }
 
 func (p *resumePlan) check(name, result, format string, a ...any) {
@@ -121,11 +123,15 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 		}
 	}
 	c.tellReviewers(stderr)
-	// hc の名前は live の端末の中で1つなので、素のシェルの端末は起動する前に片付ける（中身はシェルだけで、失うものは無い）
+	// hc の名前は live の端末の中で1つなので、素のシェルの端末は起動する前に止める（中身はシェルだけで、失うものは無い）。
+	// 印を控えてから止め、消さずに残す。finish が終わった端末として引き、前の端末が残したプロセスを止める（reap.go）
+	prevScope := p.agentLabels[scopeLabel]
 	if p.AgentState == "bare_shell" {
-		if err := spawn.Discard(p.Agent); err != nil {
-			return fail("素のシェルの端末 %s を片付けられない: %v。kanban は変えていない", p.Agent, err)
+		s, err := retireShell(p.Agent)
+		if err != nil {
+			return fail("素のシェルの端末 %s を止められない: %v。kanban は変えていない", p.Agent, err)
 		}
+		prevScope = cmp.Or(s, prevScope)
 	}
 	kind := launch.LaunchResume
 	if fresh {
@@ -157,6 +163,9 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 		return fail("%s（%s）に最初のメッセージが届かない: %s。起動した端末は片付けた。kanban は変えていない", run.Address, p.Terminal, why)
 	}
 	c.appendLaunch(stderr, rec, run.Address)
+	if err := recordScope(run.Address); err != nil {
+		warnScope(stderr, err)
+	}
 	set := []string{"set", id, "agent=" + run.Address}
 	if p.Session != c.issue.Str("session") {
 		set = append(set, "session="+p.Session)
@@ -164,8 +173,9 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	if _, err := c.l.Run("", set...); err != nil {
 		return fail("kanban %s に失敗: %v（端末 %s は起きている。kanban の agent を手で直す）", strings.Join(set, " "), err, run.Address)
 	}
-	if p.AgentState == "finished" {
-		spawn.Output(nil, "", "hc", "rm", p.Agent) //nolint:errcheck // 終わった端末の残りは消してよい（失敗しても続ける）
+	// 終わった前の端末は消さずに残す。finish が終わった端末として引き、控えた印で、前の端末が残したプロセスを止める（reap.go）
+	if p.Agent != "" && prevScope == "" {
+		fmt.Fprintf(stderr, "andon issue: 前の端末 %s は印（HC_SCOPE）の控えが無い（控える前のバージョンで起動したか、印を読めなかったか、端末がもう無い）。%s が残したプロセスは finish で止めない（worktree で動くものは名前だけ出す）\n", p.Agent, p.Agent)
 	}
 	how := "続きから"
 	if fresh {
@@ -229,7 +239,7 @@ func (c *ctx) resumePlan(dry, fresh bool) (*resumePlan, error) {
 		if t.State == "live" {
 			return nil, fail("端末 %s がもう動いている（%s。hc get %s で確かめる）", p.Agent, t.describe(), p.Agent)
 		}
-		p.AgentState = t.State
+		p.AgentState, p.agentLabels = t.State, t.Labels
 	}
 	p.check("agent", "ok", "端末 %s は %s", or(p.Agent, "（無し）"), p.AgentState)
 	live, err := liveTerms()

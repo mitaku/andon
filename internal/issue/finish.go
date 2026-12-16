@@ -409,23 +409,30 @@ func Pair(repoDir, path, line string) bool {
 }
 
 // removeTerminals は課題の端末を止めて消す。端末を止める前に全部の端末の HC_SCOPE を読み（生きている端末は pid の環境から
-// 読んでラベルに控え、控えられなければ止めずに戻る。終わった端末は前の finish が控えたラベルから読む）、止めたあと消す前に、端末が残したプロセス
+// 読んでラベルに控え、控えられなければ止めずに戻る。終わった端末は、起動のときか前の finish が控えたラベルから読む。resume が替えた前の世代の端末も、終わった端末として引く）、止めたあと消す前に、端末が残したプロセス
 // （切り離した開発サーバーなど）を止める（reap.go）。hc kill が途中で落ちても、読めた印のプロセスは止めてから戻る。
-// 止めたあと落ちて打ち直したときは、終わった端末のラベルから印を読み直す。返すのは片付けの出力に足す文。
+// 止めたあと落ちて打ち直したときは、終わった端末のラベルから印を読み直す。印を読めない端末は、読めなかったと出力に書く。返すのは片付けの出力に足す文。
 func removeTerminals(slug, id string, roots []string) (string, error) {
 	terms, err := spawn.IssueTerminals(slug, id, true)
 	if err != nil {
 		return "", fail("%v", err)
 	}
-	read := make([]string, len(terms))
+	// どの端末も止める前に全部の端末の印を読む。読めない端末（hc get が落ちる・返事が読めない）は、空と読まずに出力に書き、
+	// 片付けは続ける（課題は done になり、残しても打ち直す者がいない）
+	read := make([]scopeRead, len(terms))
+	var unreadNote []string
 	for i, t := range terms {
-		read[i] = terminalScope(t.Address, t.State == "live")
+		r, err := terminalScope(t.Address, t.State == "live")
+		if err != nil {
+			unreadNote = append(unreadNote, err.Error())
+		}
+		read[i] = r
 	}
 	// 生きている端末の印は、どの端末も止める前にラベルに控える。控えられなければ止めずに戻る（止めたあと落ちると、
 	// 打ち直しで終わった端末の印を読めず、端末が残したプロセスを止められない）
 	for i, t := range terms {
-		if t.State == "live" && read[i] != "" {
-			if err := exec.Command("hc", "label", t.Address, scopeLabel+"="+read[i]).Run(); err != nil {
+		if t.State == "live" {
+			if err := relabel(t.Address, read[i]); err != nil {
 				return "", fail("hc label %s に失敗（端末の印を控えられないので、端末を止めずに戻る）", t.Address)
 			}
 		}
@@ -440,9 +447,14 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 				break
 			}
 		}
-		scopes = append(scopes, termScope{t.Address, read[i]})
+		for _, sc := range read[i].scopes {
+			scopes = append(scopes, termScope{t.Address, sc})
+		}
 	}
 	note := reapNote(reapScopes(scopes, roots))
+	if len(unreadNote) > 0 {
+		note += " 端末の印を読めなかった（" + strings.Join(unreadNote, "、") + "）。その端末が残したプロセスは止めていない。"
+	}
 	if killErr != nil {
 		return note, killErr
 	}

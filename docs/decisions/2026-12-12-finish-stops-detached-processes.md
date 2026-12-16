@@ -2,6 +2,7 @@
 
 - 日付: 2026-12-12
 - 出典: herdr-core を 0.1.23 に上げた PR https://github.com/mitaku/andon/pull/953 の実測（0.1.19 から、端末を止めても setsid・nohup で切り離したプロセスが残る）と、そのあと切った課題での再現。
+- 覆された（一部。届かない所の `andon issue resume` で替わった端末の分）: [2026-12-17-resume-keeps-replaced-terminal-scope.md](2026-12-17-resume-keeps-replaced-terminal-scope.md)
 
 herdr-core 0.1.19 から、端末を止めても、端末の中で `setsid`・`nohup` で切り離したプロセスは残る。Claude Code の Bash の道具はシェルを自分のセッションで起動するので、担当が裏で起動した開発サーバーは、片付けのあともセルの CPU・メモリ・ポートを使い続ける。別の形で防ぐ案（担当に起動のしかたを守らせる・hc に掃かせる）は、担当の手順か外の部品に頼り、守られなかった回に残るので採らない。
 

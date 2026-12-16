@@ -42,6 +42,7 @@ case $1 in
   ls) echo "$FAKE_LS" ;;
   templates) echo "$FAKE_TPL" ;;
   run) printf '%s\0' "${@:2}" >"$FAKE_ROOT/run-args"; [ "${FAKE_RUN_RC:-0}" = 0 ] || { echo "boom" >&2; exit 1; }; echo "$FAKE_RUN" ;;
+  get) cat "$FAKE_ROOT/get-$2.json" 2>/dev/null || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; } ;;
   label) [ "${FAKE_LABEL_RC:-0}" = 0 ] || { echo "no label" >&2; exit 1; } ;;
   *) echo "unexpected hc $1" >&2; exit 9 ;;
 esac
@@ -108,7 +109,27 @@ func newStart(t *testing.T) *startFixture {
 	t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"codex"}]}`)
 	t.Setenv("FAKE_RUN", `{"address":"t42","first_message":{"sent":true}}`)
 	t.Setenv("FAKE_RUN_RC", "0")
+	f.term("t42")
 	return f
+}
+
+// term は、起動した端末 addr の program に当たるプロセス（印 HC_SCOPE と端末の番号 addr を環境に持つ）を起動し、hc get の返事に置く。
+// start と resume は起動した端末の印を pid の環境から読んでラベルに控える（reap.go の recordScope）。検査の終わりに止める。
+func (f *startFixture) term(addr string) {
+	f.t.Helper()
+	c := exec.Command("sleep", "600")
+	c.Env = append(os.Environ(), "HC_SCOPE=andon-test-term-"+addr, "HC_TERMINAL_ID="+addr)
+	if err := c.Start(); err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(func() {
+		c.Process.Kill()
+		c.Wait()
+	})
+	body := fmt.Sprintf(`{"state":"live","pid":%d,"argv":["sh","-c","claude"],"foreground":{"argv":["sh","-c","claude"]},"labels":{}}`, c.Process.Pid)
+	if err := os.WriteFile(filepath.Join(f.root, "get-"+addr+".json"), []byte(body), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func gitT(t *testing.T, dir string, args ...string) {
@@ -239,6 +260,11 @@ func TestStart(t *testing.T) {
 		"start-cwd " + f.wt(),
 		"kanban set S-0007 session=",
 	}
+	if reapSupported {
+		// 起動した端末の印を pid の環境から読んでラベルに控える（finish の前に端末が終わっても、残したプロセスを止める。reap.go）。
+		// 片付けをしない所（Linux の外）では控えない
+		want = slices.Insert(want, 8, "hc get t42 --json", "hc label t42 scope=andon-test-term-t42")
+	}
 	calls := f.calls()
 	// repo のある課題の kanban start は、作った worktree の checkout を git が見つける（根を探すのを止めるのは repo の無い課題だけ）
 	if wt, _ := filepath.EvalSymlinks(f.wt()); !slices.Contains(calls, "start-cwd "+f.wt()+" top="+wt) {
@@ -247,8 +273,9 @@ func TestStart(t *testing.T) {
 	// Claude 系は Andon が決めたセッションの id をラベルで渡し、同じ id を kanban の session に書く（ADR-0012 決めたこと 11）
 	if len(calls) == len(want) {
 		m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd ` + regexp.QuoteMeta(f.wt()) + ` claude 課題`).FindStringSubmatch(calls[6])
-		if m == nil || !strings.HasPrefix(calls[10], "kanban set S-0007 session="+m[1]+" ") {
-			t.Errorf("session のラベルと kanban が合わない:\n%s\n%s", calls[6], calls[10])
+		last := calls[len(calls)-1]
+		if m == nil || !strings.HasPrefix(last, "kanban set S-0007 session="+m[1]+" ") {
+			t.Errorf("session のラベルと kanban が合わない:\n%s\n%s", calls[6], last)
 		}
 	}
 	if len(calls) != len(want) {
