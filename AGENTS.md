@@ -9,7 +9,7 @@
 | 検査を1本だけ回すときは `tests/run tests/<名前>.sh` と渡す（打った所からのパスで、いくつでも渡せる）。ほかの回と同じ鍵を取り、標準入力を閉じて走らせ、1本ごとの表を出す。`--changed` のあとには base（commit）だけを渡す。検査に引数（`--only` など）を渡すときだけ、`bash -c 'bash tests/<名前>.sh <引数> </dev/null'` を `hc run --bg` で直に回す（端末では標準入力に EOF が来ないので閉じる）。 | `tests/run`。渡したものが tests/ の直下の .sh でない形・空の引数、検査と引数を混ぜた形、`--changed` のあとに commit でないものか2つ以上を渡した形は、理由を1行出して終了コード 2 で断る。`tests/ci.sh` が、渡した検査だけがほかの回の鍵を待って走り、標準入力が閉じ、表が出ることと、断る形の理由の1行を確かめる。直に回す回し方は見ない。 |
 | `tests/` の下のシェルか Go の検査（`*_test.go`）を足すか変えるときは、先に `tests/README.md` の「検査の書き方」の表を読む。偽の `gh`・偽の kanban・シェルと jq の癖・skill の文を字面で守る検査の書き方は、そこにある。 | 無し。読んだかを見るものが無い。移した先の表の形と、表が名指すファイルは `tests/agents-md.sh` が見る。 |
 | mod の画面の検査（`tests/host/` の下）を足すか変えるときは、先に `tests/host/README.md` の表を読む。 | 無し。読んだかを見るものが無い。表の形は `tests/agents-md.sh` が見る。 |
-| schema（`schema/` の下）か `tests/schema.sh` を足すか変えるときは、先に `schema/README.md` の表を読む。 | 無し。読んだかを見るものが無い。表の形は `tests/agents-md.sh` が見る。 |
+| schema（`schema/` の下）か `tests/schema.sh` を足すか変えるとき、または triage の `apply`（`internal/triage/apply.go`）が書く記録や印を足すか変えるときは、先に `schema/README.md` の表を読む。 | 無し。読んだかを見るものが無い。表の形は `tests/agents-md.sh` が見る。 |
 | `model/` のモデルや壊した見本を直すときは、先に `model/README.md` の「直すときの作法」の表を読む。 | 無し。読んだかを見るものが無い。表の形は `tests/agents-md.sh` が見る。 |
 | 検証の地図（`.claude/skills/verify-andon/`）を直すときは、先に `.claude/skills/verify-andon/SKILL.md` の 6 の表を読む。 | 無し。読んだかを見るものが無い。表の形は `tests/agents-md.sh` が見る。 |
 | `tests/isolation` は15分以上かかるので、hc の端末（`hc run --bg`）で裏に回す。 | 無し。どこで走らせるかは担当の手順で、見るものが無い。 |
