@@ -747,3 +747,34 @@ func TestSetAfterFreesQueued(t *testing.T) {
 		t.Fatalf("todo given after: status %s, want todo", s)
 	}
 }
+
+// An empty or blank stdin is refused before report.md and log.jsonl change, on a fresh report, over an old one, and
+// with --append, so a reviewer's issue can't go to review with a report that has nothing in it.
+func TestEmptyReportIsRefused(t *testing.T) {
+	root := newLedger(t)
+	file := filepath.Join(taskDir(root, "W-0001"), "report.md")
+	logFile := filepath.Join(root, "kanban", "log.jsonl")
+	for _, stdin := range []string{"", "\n", "  \n\t\n", "\r\n"} {
+		before, _ := os.ReadFile(logFile)
+		msg := kanbanFails(t, root, stdin, "report", "W-0001")
+		if !strings.Contains(msg, "empty") {
+			t.Errorf("stdin %q: the reason doesn't say the report is empty: %q", stdin, msg)
+		}
+		kanbanFails(t, root, stdin, "report", "W-0001", "--append")
+		if exists(file) {
+			t.Fatalf("stdin %q: report.md written", stdin)
+		}
+		if after, _ := os.ReadFile(logFile); string(after) != string(before) {
+			t.Fatalf("stdin %q: log.jsonl changed: %q", stdin, after[len(before):])
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"report", "W-0001"}, root, strings.NewReader("Commit: abc\n## 指摘\n"), &out, &errb); code != 0 {
+		t.Fatalf("a report with text: exit %d: %s", code, errb.String())
+	}
+	kanbanFails(t, root, " \n", "report", "W-0001")
+	kanbanFails(t, root, "", "report", "W-0001", "--append")
+	if got, _ := os.ReadFile(file); string(got) != "Commit: abc\n## 指摘\n" {
+		t.Fatalf("an empty report changed the one before: %q", got)
+	}
+}

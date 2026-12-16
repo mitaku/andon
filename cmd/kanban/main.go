@@ -999,6 +999,11 @@ func cmdReport(e env, a args) error {
 	if err != nil {
 		return err
 	}
+	// An empty report reached review with its findings unread: the stdin was left unredirected or the heredoc lost
+	// its body. Refuse it before report.md or log.jsonl change, so the issue can't move on with nothing to read.
+	if strings.TrimSpace(text) == "" {
+		return fail("report for %s is empty: pass the report's text on stdin (kanban report %s < file)", id, id)
+	}
 	appending := a.has("append")
 	err = withLock(e.root, lockWait, func() error {
 		dir, err := taskPath(e.root, id)
