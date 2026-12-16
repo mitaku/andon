@@ -55,7 +55,8 @@ type cpuSeen struct {
 }
 
 // CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
-// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直して累計が戻った）で、delta・issues・top を持たない。
+// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直して累計が戻った）で、delta・issues・cmds・cmds_split・
+// processes・top を持たない。
 type CPULine struct {
 	At         string              `json:"at"`
 	Secs       int64               `json:"secs,omitempty"`
