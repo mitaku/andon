@@ -97,10 +97,16 @@ want='andon chief-engineer|andon delegate show|andon dispatcher|andon dispatcher
 # 拾うのは配列の頭の文字列の引数を3つまで（変数が来たらそこで止める）。
 host_args() { perl -ne 'while (/exec\("andon", \[\s*"([^"]+)"(?:,\s*"([^"]+)")?(?:,\s*"([^"]+)")?/g) { print join(" ", grep { defined } $1, $2, $3) . "\n" }' "$@" | LC_ALL=C sort -u; }
 host=$(host_args package/host/*/main.js)
-if [ "$host" = "$(printf 'issue board --json\nissue history --json\ntask handoff\nwaiting answer\nwaiting list --json')" ] && grep -qx 'waiting list' "$tmp/leaves" && grep -qx 'waiting answer' "$tmp/leaves" \
-  && grep -qx 'issue board' "$tmp/leaves" && grep -qx 'issue history' "$tmp/leaves" && grep -qx 'task handoff' "$tmp/leaves"; then
+# ホストの部品が打つ葉のうち、表（<葉の一覧>）に無いものを出す
+host_missing() { local l; for l in 'waiting list' 'waiting answer' 'issue board' 'issue history' 'task handoff'; do grep -qx "$l" "$1" || echo "$l"; done; }
+missing=$(host_missing "$tmp/leaves")
+if [ "$host" = "$(printf 'issue board --json\nissue history --json\ntask handoff\nwaiting answer\nwaiting list --json')" ] && [ -z "$missing" ]; then
   pass "ホストの部品が打つのは andon waiting list --json・waiting answer・issue board --json・issue history --json・task handoff で、全部が表にある"
-else fail "ホストの部品の引数: [$host]（打つ引数が決まった形でないか、表に無い葉がある）"; fi
+else fail "ホストの部品の引数: [$host] 表に無い葉: [$missing]"; fi
+# 表に無い葉を見落とさないこと: task handoff を抜いた表の写しでは、task handoff を名指す
+grep -vx 'task handoff' "$tmp/leaves" >"$tmp/leaves.nohandoff"
+[ "$(host_missing "$tmp/leaves.nohandoff")" = 'task handoff' ] && pass "表から task handoff を抜くと、表に無い葉として名指す" \
+  || fail "表に無い葉の照らし: [$(host_missing "$tmp/leaves.nohandoff")]"
 # 引数の拾い方が何も見ていなくても通らないこと: 表に無い葉や書く葉、古い名前の引数を足した写しは、一覧が変わる
 printf '%s\n' 'exec("andon", ["issue", "done", id], { cwd });' 'exec("andon", ["issue", "board", "--json"], { cwd });' 'exec("andon", ["waiting", "--json", "--project", slug], { on });' >"$tmp/host.js"
 extra=$(host_args "$tmp/host.js" | tr '\n' '|')
