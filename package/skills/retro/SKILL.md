@@ -1,6 +1,6 @@
 ---
 name: retro
-description: 振り返り（retro）の課題を受け持つ担当が読む。`andon retro collect` の打ち方・記録から繰り返し（パターン）を拾う手順・`AGENTS.md` の表の読み方・直す先の5段と削る候補・前の決定の捨てた案を照らす段・担当 1 本の重さの数を比べる段・検査を足す直しの「誤りを戻すと落ちる」の受け入れ条件・前の直しの再発の数え方・判定（数で落とさない・fix は優先の順に並べる・drop は持ち越さない）・`andon retro patterns` に渡す JSON の形と command が断る線・報告の書き方・読むだけの決まりを持つ。依頼書が「振り返り」で始まり、この SKILL.md を読めと書いてあるときに使う
+description: 振り返り（retro）の課題を受け持つ担当が読む。`andon retro collect` の打ち方・記録から繰り返し（パターン）を拾う手順・`AGENTS.md` の表の読み方・直す先の5段と削る候補・前の決定の捨てた案を照らす段・担当 1 本の重さの数を比べる段・毎回読む 3 つの文の字数を数える段・検査を足す直しの「誤りを戻すと落ちる」の受け入れ条件・前の直しの再発の数え方・判定（数で落とさない・fix は優先の順に並べる・drop は持ち越さない）・`andon retro patterns` に渡す JSON の形と command が断る線・報告の書き方・読むだけの決まりを持つ。依頼書が「振り返り」で始まり、この SKILL.md を読めと書いてあるときに使う
 ---
 
 # retro
@@ -140,6 +140,18 @@ r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin && git -C "$r" show origin/H
   ```
 
   `profiles[]` のプロファイルごとに `worked_minutes` の中央値（`median`）を比べる。どちらの期間でも `worked_minutes.count` が 30 以上のプロファイルで、今の中央値が前の 1.3 倍を超えていたら、伸びた元を、今の期間に入った決まりと検査の変更（PR か commit）から探す。探すのは、fetch した既定の branch の、今の期間の中の履歴である（`git -C "$r" fetch -q origin && git -C "$r" log origin/HEAD --since '<今の期間の初日> 00:00:00 +0000' --until '<今の期間の終わりの日> 23:59:59 +0000'`。日付だけを渡すと git は時刻を今の時刻で補い、期間の端の commit を落とすか、期間の外の commit を拾う）。fetch が 0 以外で終わったら、元を探せなかったと報告に書く。見つけたら、削るか弱める直し（`action: remove` か `change`）をパターンにし、ほかの `fix` より先に並べる。`evidence` は今までどおり束の id で、`reason` に2つの中央値と伸びた元の PR か commit を書く。数を比べられなかった（command が 0 以外で終わった・30 本に満たない）ときは、報告にそう書く。
+- **毎回読む文の字数を数える。** プロジェクトの `repos` に `package/skills/worker/SKILL.md` を持つ repo（Andon の repo）があるときだけ、毎回、3 つの文（`package/skills/worker/SKILL.md`・`AGENTS.md`・`REVIEW.md`）の字数を「前」と「今」の 2 つの commit で数える。無いときは、この段を飛ばし、報告の「毎回読む文:」の行も書かない。「今」は、fetch した既定の branch の先頭の commit である。「前」は、前の振り返り（collect の出力の `previous_retro.issue`。報告は `kanban show <id>` で読む）の報告の「毎回読む文:」の行が「今」として書いた commit である。前の振り返りが無いか、その報告に行が無いか、行に commit が無いときは、境目（`boundary`）の時刻に既定の branch の先頭だった commit を「前」にする。境目も無いときは、集めた期間の初めの時刻（`since`）を使う:
+
+  ```
+  r="$(ghq root)/<repo>"; git -C "$r" fetch -q origin
+  now=$(git -C "$r" rev-parse origin/HEAD)
+  was=<前の報告の行の commit>   # 無ければ: was=$(git -C "$r" rev-list -1 --before='<境目か since>' origin/HEAD)
+  git -C "$r" cat-file -e "$was^{commit}" && git -C "$r" cat-file -e "$now^{commit}"
+  for c in "$was" "$now"; do t=0; for f in package/skills/worker/SKILL.md AGENTS.md REVIEW.md; do k=$(git -C "$r" show "$c:$f" 2>/dev/null | LC_ALL=C.UTF-8 wc -m); echo "${c:0:12} $f $k"; t=$((t + k)); done; echo "${c:0:12} 合計 $t"; [ "$c" = "$was" ] && p=$t; done
+  [ $((t / 5000)) -gt $((p / 5000)) ] && echo "線 $((t / 5000 * 5000)) 字を越えた" || echo "線は越えていない"
+  ```
+
+  fetch か `cat-file` の行が 0 以外で終わったら、数えずに、数えられなかったと報告の行に書く（その行には commit を書かないので、次の回は境目の時刻で比べる）。「前」の時点にまだ無かった文は 0 字と数える。今の合計を 5,000 で割った商が、前の合計を 5,000 で割った商より大きいとき、線を越えたと読む。越えた線は、今の合計以下でいちばん大きい 5,000 の倍数である。線を越えた回は、報告の `## Next` に「毎回読む文を縮める:」で始まる「課題に切る」の 1 行（越えた線と、合計の前と今と、文ごとの前と今）を書き、`report.json` の `next` に `to: issue` で写す。パターンにはしない。開いている縮める課題があるかは見ない（切るかは Chief of Staff が決める）。
 - 担当の工程に決まりを足す直しは、`risk` に、どの課題に毎回掛かるかと、1 課題に足す手数を書く。
 - **振り返り自身**（`package/skills/retro`・`internal/retro`）も直す先にできる。ほかの直す先と同じに5段で決め、`skill`・`text` なら `not_upstream` が要る（無いと command が断る）。
 - セルの設定・依頼書の切り方・プロファイルの選び方・委譲は直す先にしない（オーナーの持ち物）。気づいたら報告の `## Next` に `to: person` で1行。
@@ -197,6 +209,7 @@ worker skill §7 の書式。`## Report` は Chief of Staff が検収に読む�
 問い <q> 件を読んだ。同じことを聞いた組 <x> 件を申告に書いた。申告を裏づけに使ったパターン <g> 件。
 Chief of Staff のトークン: <chief_of_staff.tokens の 4 つ>（<days> 日分）。<days が 0 なら「記録が無い」>
 担当 1 本の重さ: <プロファイル> の実働の中央値 前 <分>（<本> 本）→ 今 <分>（<本> 本）。<1.3 倍を超えたプロファイルと伸びた元か、「伸びていない」か、比べられなかった理由>
+毎回読む文: 合計 前 <字> → 今 <字>（worker skill <前>→<今>・AGENTS.md <前>→<今>・REVIEW.md <前>→<今>）。<線 <N> 字を越えた か 線は越えていない>。前 <commit の先頭 12 桁>（<前の報告の行・境目・since のどれで決めたか>）、今 <commit の先頭 12 桁>。<数えられなければ「数えられなかった（<理由>）」だけを書き、commit を書かない。Andon の repo の無いプロジェクトでは行ごと書かない>
 前の決定の捨てた案: 手順を足す直し <n> 件を照らし、捨てた案に当たった <m> 件を drop にして ## Next に書いた。<照らせなかった直しがあれば、その直しと grep の終了コード>
 パターン <a> 件（fix <b>・drop <c>）。retro.json: issues/<id>/library/retro.json。`andon retro apply <id> --dry-run` は通った。
 
@@ -206,6 +219,7 @@ Chief of Staff のトークン: <chief_of_staff.tokens の 4 つ>（<days> 日�
 前の直し: | 課題 | 再発（前の数 + 今回） | 見立て |
 ## Next
 - Chief of Staff: andon retro apply <id>
+- 毎回読む文を縮める: 線 <N> 字を越えた。合計 前 <字> → 今 <字>（worker skill <前>→<今>・AGENTS.md <前>→<今>・REVIEW.md <前>→<今>）   ← 線を越えた回だけ（§3）
 ## Remember
 ```
 
