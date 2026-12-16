@@ -21,22 +21,20 @@ const PRPoll = time.Minute
 // reviewerLook は、返したレビュアーの端末を見直す間隔（closeReturned）。片付けは reviewerLinger のあとなので、遅れはこの長さまで。
 const reviewerLook = time.Minute
 
-// quietRecords は巡の 3 の写しのあとに 1 回だけ読む settle と merge の記録（読むだけ。書き手は settle と merge）。
-// 読めない記録は nil にして、その巡は課題ごとの command を今までどおり打つ。
-func (p *project) quietRecords() {
-	p.settled, p.merging = nil, nil
-	if b, err := os.ReadFile(SettlePath(p.l.Slug)); err == nil {
-		rec := map[string]contract.Settled{}
-		if json.Unmarshal(b, &rec) == nil {
-			p.settled = rec
-		}
+// quietRecord は settle か merge の記録の課題 id の行を、判定のその時に読む（読むだけ。書き手は settle と merge）。巡の頭の写しで
+// 決めると、巡の途中で手で打った merge・settle が書き換えた記録を見ない。無い・読めない記録は false（課題ごとの command を打つ）。
+func quietRecord[T any](path, id string) (T, bool) {
+	var zero T
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return zero, false
 	}
-	if b, err := os.ReadFile(MergePath(p.l.Slug)); err == nil {
-		rec := map[string]contract.Merging{}
-		if json.Unmarshal(b, &rec) == nil {
-			p.merging = rec
-		}
+	rec := map[string]T{}
+	if json.Unmarshal(b, &rec) != nil {
+		return zero, false
 	}
+	w, ok := rec[id]
+	return w, ok
 }
 
 // SettleQuiet は、andon issue settle を打っても GitHub に聞かずに何もせずに返る間か（settle.go の settleOne の早く返る条件と同じ）。
@@ -85,7 +83,7 @@ func (p *project) quietKey(kind, id string) string { return p.l.Slug + "|" + kin
 // mergeQuiet は課題 id に andon issue merge を打たずに済むか。印は merge が通ったあとで mergeDone が控える。
 func (p *project) mergeQuiet(id string, now time.Time) bool {
 	mark := p.logMark()
-	w, ok := p.merging[id]
+	w, ok := quietRecord[contract.Merging](MergePath(p.l.Slug), id)
 	return mark != "" && MergeQuiet(w, ok, p.c.marks[p.quietKey("merge", id)] == mark, now)
 }
 
@@ -100,7 +98,7 @@ func (p *project) mergeDone(id string) {
 
 // settleQuiet は課題 t に andon issue settle を打たずに済むか。
 func (p *project) settleQuiet(t ledger.Issue, rep *contract.Report, now time.Time) bool {
-	w, ok := p.settled[t.Str("id")]
+	w, ok := quietRecord[contract.Settled](SettlePath(p.l.Slug), t.Str("id"))
 	return SettleQuiet(w, ok, t.Str("repo"), rep, now)
 }
 

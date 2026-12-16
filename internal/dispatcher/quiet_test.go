@@ -40,6 +40,8 @@ const quietAndon = `#!/bin/sh
 d=$FAKE_KANBAN
 echo "andon $*" >> "$d/calls"
 [ "$2" = merge ] && [ -e "$d/slow" ] && sleep "$(cat "$d/slow")"
+[ "$2" = merge ] && [ "$3" = S-0001 ] && [ -e "$d/hook" ] && cp "$d/hook" "$MERGE_RECORD"
+[ "$2" = merge ] && [ "$3" = S-0001 ] && [ -e "$d/settlehook" ] && cp "$d/settlehook" "$SETTLE_RECORD"
 [ "$2" = merge ] && [ -e "$d/mergefail" ] && { echo "lock を取れない" >&2; exit 1; }
 [ "$2" = merge ] && [ -e "$d/mergegarbage" ] && { echo "読めない出力"; exit 0; }
 echo '{"issue":"'"$3"'","state":"skip","auto":false,"log":[],"notify":[]}'
@@ -471,5 +473,56 @@ func TestPassQuietMeasuresMergeNowPerIssue(t *testing.T) {
 	}
 	if m, _, _ := c.pass(); m != 2 {
 		t.Fatalf("前の課題の merge に 3 秒かかった巡に merge を %d 回打った（want 2。2 本目は判定の時に 61 秒前に聞いた）", m)
+	}
+}
+
+// 変種: 巡の途中で別のプロセス（手で打った andon issue merge）が merge の記録を書き換えたら、後ろの課題は書き換えたあとの記録で
+// 決める。1 本目の merge の間に、2 本目の行を「approve でマージに進み始めた」に書き換え、2 本目を打つことを見る。
+func TestPassQuietReadsRecordsPerIssue(t *testing.T) {
+	c := newQuietCell(t, 2)
+	t.Setenv("MERGE_RECORD", MergePath("sample-site"))
+	if m, _, _ := c.pass(); m != 2 {
+		t.Fatalf("前提: 1 巡目に merge を %d 回打った（want 2）", m)
+	}
+	rec := map[string]contract.Merging{}
+	b, err := os.ReadFile(MergePath("sample-site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	w := rec["S-0001"]
+	w.Decision = "" // 1 本目は毎巡打つ
+	rec["S-0001"] = w
+	c.write(MergePath("sample-site"), rec)
+	w2 := rec["S-0002"]
+	w2.Decision, w2.Approved = "approve", w2.Polled
+	rec["S-0002"] = w2
+	c.write(filepath.Join(c.d, "hook"), rec)
+	if m, _, _ := c.pass(); m != 2 {
+		t.Fatalf("巡の途中で 2 本目の記録が approve に書き換わった巡に merge を %d 回打った（want 2）", m)
+	}
+}
+
+// 変種: settle の記録も判定のその時に読む。1 本目の merge の間に、2 本目の settle の行を 2 分前に聞いた形に書き換え、2 本目の
+// settle を打つことを見る。
+func TestPassQuietReadsSettleRecordPerIssue(t *testing.T) {
+	c := newQuietCell(t, 2)
+	t.Setenv("SETTLE_RECORD", SettlePath("sample-site"))
+	rec := map[string]contract.Settled{}
+	b, err := os.ReadFile(SettlePath("sample-site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	w := rec["S-0002"]
+	w.At = time.Now().UTC().Add(-2 * time.Minute).Format("2006-01-02T15:04:05Z")
+	rec["S-0002"] = w
+	c.write(filepath.Join(c.d, "settlehook"), rec)
+	if m, s, _ := c.pass(); m != 2 || s != 1 {
+		t.Fatalf("巡の途中で 2 本目の settle の記録が 2 分前に書き換わった巡に打った数 = merge %d・settle %d（want 2・1）", m, s)
 	}
 }
