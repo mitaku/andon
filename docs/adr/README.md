@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.18 のときに作り直した 78 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.19 のときに作り直した 85 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -90,3 +90,10 @@ CHANGELOG の一番上が v0.0.18 のときに作り直した 78 本。それよ
 - [0076 頼みごとを確かめられる変更に分け、PR 1 本ごとに課題を持たせる](0076-verifiable-change-per-pr.md): 決定
 - [0077 ADR の決定に守るものを名指し、索引のずれを検査で落とす](0077-decisions-name-their-guards.md): 決定
 - [0078 製品の PR は検証の地図に道を足さず、当てたあとの検証の担当が足す形に戻す。担当 1 本を軽くし、決まりが積もらない歯止めを置く](0078-worker-does-not-grow-verify-map.md): 決定
+- [0079 手元の検査が PC の CPU を使い担当を待たせている。軽くする課題を先に起動し、数えて見つけた無駄を 2 つ直してから、並行の上限を聞く](0079-measured-waste-before-raising-parallel.md): 決定
+- [0080 検証の仕組みは、週 1 回の点検と動かせる道だけを残し、地図を守る検査と名指しの決まりを消す](0080-verify-keeps-weekly-check-only.md): 決定
+- [0081 たまった判断はキーだけで続けて捌き、手作業はホストの Claude Code に渡せる文にする](0081-owner-sweep-and-host-handoff.md): 決定
+- [0082 Chief of Staff と dispatcher の端末を、再起動のあと同じ端末のまま起き直させ、App の置いた herdr-core を作り直しで失わない](0082-resume-in-place-and-kept-herdr-core.md): 決定
+- [0083 担当が作業中に戻した課題の gate の問いを dispatcher が閉じ、commit を変えなくてもレビュー待ちへ戻れるようにする](0083-gate-question-ends-with-review.md): 決定
+- [0084 毎回読む 3 つの文の字数を、落とす検査から指標に変え、線を越えたら振り返りが縮める課題を出す](0084-read-every-time-size-as-metric.md): 決定
+- [0085 PR の Artifacts に、検証・レビュー・変更の案内・画面の前後を出し、PR だけで変更の話が完結するようにする](0085-pr-artifacts.md): 決定
