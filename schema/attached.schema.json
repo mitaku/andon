@@ -66,12 +66,15 @@
       "additionalProperties": false,
       "properties": {
         "hash": {
+          "description": "sha256 of the guide's content.",
           "$ref": "#/$defs/hash"
         },
         "commit": {
+          "description": "HEAD of the worktree when the guide was attached.",
           "$ref": "#/$defs/commit"
         },
         "at": {
+          "description": "When the guide was attached.",
           "$ref": "#/$defs/time"
         }
       }
@@ -93,15 +96,19 @@
           "pattern": "^[^\\n\\r]+$"
         },
         "before": {
+          "description": "sha256 of the image before the change. Absent for a new screen.",
           "$ref": "#/$defs/hash"
         },
         "after": {
+          "description": "sha256 of the image after the change.",
           "$ref": "#/$defs/hash"
         },
         "commit": {
+          "description": "HEAD of the worktree when the screen was attached.",
           "$ref": "#/$defs/commit"
         },
         "at": {
+          "description": "When the screen was attached.",
           "$ref": "#/$defs/time"
         }
       }

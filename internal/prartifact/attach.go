@@ -503,3 +503,24 @@ func HasGuide(lib string) (bool, error) {
 	}
 	return a != nil && a.Guide != nil, nil
 }
+
+// Leaks は、外へ出す文 t にセルの中の語があるか。
+func (s *Scrubber) Leaks(t string) bool {
+	_, n := s.Text(t)
+	return n > 0
+}
+
+func stale(h *HeadRecord, a *Attached) bool { return false }
+
+func screensNote(recs []ScreenRecord, head string) string {
+	var others []string
+	for _, r := range recs {
+		if r.Commit != head && !slices.Contains(others, short(r.Commit)) {
+			others = append(others, short(r.Commit))
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("この画面は commit %s の時に撮ったもので、判定した commit %s とは違います。", strings.Join(others, "・"), short(head))
+}

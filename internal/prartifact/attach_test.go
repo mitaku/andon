@@ -179,6 +179,8 @@ func attachIssue(t *testing.T) (root, id, wt string) {
 	os.WriteFile(filepath.Join(wt, "example.md"), []byte("例の課題番号は S-0012。\n"), 0o644)
 	git("add", ".")
 	git("commit", "-qm", "init")
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	cmd := exec.Command("kanban", "set", id, "worktree="+wt)
 	cmd.Dir = root
 	if b, err := cmd.CombinedOutput(); err != nil {
