@@ -123,8 +123,8 @@ func readRuns(dir string) ([]contract.Run, error) {
 	return out, nil
 }
 
-// byCreated はレビュアーの課題を作った順に並べる（Reviewers は updated の順で、返したレビュアーを片付けると updated が
-// 書き換わり、前の回が後ろへ回る。dispatcher.md §2.18）。作った時刻の無い課題は後ろ。同じなら id の順。
+// byCreated はレビュアーの課題を作った順に並べる（Reviewers は回の番号の順で、回の id でない昔の子を前に置く。
+// Artifact は作った時刻の順で並べる）。作った時刻の無い課題は後ろ。同じなら id の順。
 func byCreated(ids []string, tasks []ledger.Issue) []string {
 	created := createdOf(tasks)
 	out := append([]string{}, ids...)
