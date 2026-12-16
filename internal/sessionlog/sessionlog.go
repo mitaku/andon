@@ -94,7 +94,8 @@ func Claude(dir, session string, skip Skip) *Log {
 	}
 	files, err := fsglob.Glob(filepath.Join(dir, "projects", "*", session+".jsonl"))
 	if err != nil {
-		// 記録の置き場を一覧できない。記録が無い（nil）とは分けて、読めなかったと返す
+		// 記録の置き場を一覧できない。記録が無い（nil）とは分けて、読めなかったと返し、飛ばした記録に残す
+		skip.call("claude/projects", 0, "一覧できない")
 		return &Log{Unread: true}
 	}
 	if len(files) == 0 {

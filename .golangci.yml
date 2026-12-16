@@ -11,7 +11,7 @@ linters:
     - nolintlint
     # export しない関数の、使われない引数と戻り値・いつも同じ値を受ける引数を落とす（テストの補助も見る）
     - unparam
-    # テストの外の filepath.Glob を断る。一覧できないフォルダを黙って外すので、internal/fsglob.Glob を使う
+    # テストの外の filepath.Glob と fs.Glob を断る。一覧できないフォルダを黙って外すので、internal/fsglob.Glob か ReadDir を使う
     - forbidigo
   settings:
     nolintlint:
@@ -24,6 +24,9 @@ linters:
         - pattern: ^filepath\.Glob$
           pkg: ^path/filepath$
           msg: 一覧できないフォルダを黙って外す。andon/internal/fsglob の Glob を使う
+        - pattern: ^fs\.Glob$
+          pkg: ^io/fs$
+          msg: 一覧できないフォルダを黙って外す。fs.ReadDir で読み、誤りを見る
     errcheck:
       # `_ = f()`・`v, _ := f()` で捨てた誤りも落とす（読めないものを空と取り違える形を、人のレビューの前に止める）
       check-blank: true

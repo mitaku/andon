@@ -591,7 +591,7 @@ func codexRecord(cwd string) (id string, n int, err error) {
 		if err != nil {
 			return nil
 		}
-		line, _ := bufio.NewReader(f).ReadBytes('\n') //nolint:errcheck // 先頭行を読み切れなければ、下の JSON が読めずにこの記録を飛ばす
+		line, _ := bufio.NewReader(f).ReadBytes('\n') //nolint:errcheck // 先頭行を読み切れなければ JSON が読めず、この記録を候補から外す（書きかけの最新なら、一つ前の記録を選ぶ）
 		f.Close()                                     //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 		var meta struct {
 			Type    string `json:"type"`

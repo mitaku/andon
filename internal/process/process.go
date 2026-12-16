@@ -258,9 +258,16 @@ func Render(root string, check bool) ([]string, error) {
 	}
 	defer r.Close() //nolint:errcheck // 読むだけの os.Root
 	var changed []string
-	have, err := fs.Glob(r.FS(), "docs/process/*.md")
-	if err != nil {
+	// fs.Glob は一覧できないフォルダを黙って外すので、ReadDir で読み、読めなければ止める（要らない生成物を見落とさない）
+	entries, err := fs.ReadDir(r.FS(), "docs/process")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
+	}
+	var have []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".md") {
+			have = append(have, path.Join("docs", "process", e.Name()))
+		}
 	}
 	for _, rel := range have {
 		if path.Base(rel) == "README.md" {

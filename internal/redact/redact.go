@@ -136,7 +136,7 @@ func marshal(v any) []byte {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v) //nolint:errcheck // 呼び手は集めた出力の struct と map だけを渡し、誤りになる型（chan・関数）は来ない
+	_ = enc.Encode(v) //nolint:errcheck // 誤りになる値では空を返し、呼び手の decode と schema の照らしが空を誤りとして落とす
 	return b.Bytes()
 }
 

@@ -201,3 +201,30 @@ func TestClaudeSubagentsUnlistable(t *testing.T) {
 		t.Errorf("飛ばした記録: %v", skipped)
 	}
 }
+
+// 記録の置き場（projects/ の下のフォルダ）を一覧できなければ、記録が無い（nil）と読まず、読めなかったと返して飛ばした記録に残す。
+func TestClaudeUnlistable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root は権限で断られない")
+	}
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "projects", "-v", "s1.jsonl"), assistant("r1", "m1", "claude-opus-5-5", "high", 1, 2)+"\n")
+	locked := filepath.Join(dir, "projects", "-w")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	var skipped []string
+	l := Claude(dir, "s1", func(src string, line int, reason string) {
+		skipped = append(skipped, fmt.Sprintf("%s:%d:%s", src, line, reason))
+	})
+	if l == nil || !l.Unread {
+		t.Fatalf("Claude = %+v、want Unread", l)
+	}
+	if !reflect.DeepEqual(skipped, []string{"claude/projects:0:一覧できない"}) {
+		t.Errorf("飛ばした記録: %v", skipped)
+	}
+}

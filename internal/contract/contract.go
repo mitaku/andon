@@ -152,7 +152,7 @@ func Marshal(v any) []byte {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(v) //nolint:errcheck // 照らさずに書く口で、呼び手は struct と map だけを渡す。誤りになる型（chan・関数）は渡さない
+	_ = enc.Encode(v) //nolint:errcheck // 照らさずに書く口。誤りになる値（NaN の数・壊れた RawMessage）では空を返し、読み手が壊れた JSON として断る
 	return b.Bytes()
 }
 

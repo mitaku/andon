@@ -182,3 +182,23 @@ func TestRenderSwapAfterCheckStaysInside(t *testing.T) {
 		})
 	}
 }
+
+// 生成物の置き場（docs/process/）を一覧できなければ、要らない生成物が無いと読まずに止まる。
+func TestRenderCheckUnlistableOutput(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root は権限で断られない")
+	}
+	root := t.TempDir()
+	write(t, root, "process/workstreams/watch.yaml", watch)
+	write(t, root, "docs/process/old.md", "定義の無い生成物\n")
+	out := filepath.Join(root, "docs", "process")
+	if err := os.Chmod(out, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(out, 0o755) })
+	changed, err := Render(root, true)
+	if err == nil {
+		t.Fatalf("一覧できないのに通った: %v", changed)
+	}
+	t.Logf("誤り: %v", err)
+}

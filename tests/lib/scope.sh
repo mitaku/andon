@@ -29,7 +29,7 @@ declare -A heavy=(
   [tests/andon-gate.sh]="$go_issue package/gate.json"
   # image/apply-main.sh を当て、焼いた andon の help・version と kanban --version を打つ
   [tests/apply-main.sh]="image/apply-main.sh cmd/andon/ cmd/kanban/ internal/cli/ internal/pkgversion/
-    internal/ledger/ internal/delegate/ internal/spawn/ internal/contract/ embed.go"
+    internal/ledger/ internal/delegate/ internal/spawn/ internal/contract/ internal/fsglob/ embed.go"
   # schema/ の直下と contract.md の例を検査器（andon schema。lint は schema_check.py）で見る。command の出力は emitters が
   # 写したものを読む（下で emitters も足す）
   [tests/schema.sh]="schema/*.schema.json schema/ledger/*.schema.json docs/contract.md package/lib/andon/schema_check.py

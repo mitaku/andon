@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 )
 
@@ -101,5 +102,44 @@ func TestUnreadableIsError(t *testing.T) {
 				t.Errorf("誤りと一緒に当たりを返した: %v", got)
 			}
 		})
+	}
+}
+
+// Stat のあと ReadDir の前にフォルダが消えた（ほかのプロセスが片付けた）ときは、はじめから無かったのと同じく当たりなし。
+// フォルダでないものに替わったときも同じ。読めないものだけを誤りにする。
+func TestVanishedBetweenStatAndReadDir(t *testing.T) {
+	root := tree(t)
+	for _, c := range []struct {
+		name string
+		err  error
+	}{
+		{"消えた", &os.PathError{Op: "open", Path: "x", Err: syscall.ENOENT}},
+		{"フォルダでなくなった", &os.PathError{Op: "open", Path: "x", Err: syscall.ENOTDIR}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gone := filepath.Join(root, "projects", "b")
+			readDir = func(dir string) ([]os.DirEntry, error) {
+				if dir == gone {
+					return nil, c.err
+				}
+				return os.ReadDir(dir)
+			}
+			t.Cleanup(func() { readDir = os.ReadDir })
+			got, err := Glob(filepath.Join(root, "projects", "*", "kanban", "config.yaml"))
+			if err != nil {
+				t.Fatalf("誤りになった: %v", err)
+			}
+			if want := []string{filepath.Join(root, "projects", "a", "kanban", "config.yaml")}; !slices.Equal(got, want) {
+				t.Errorf("got %v, want %v", got, want)
+			}
+		})
+	}
+	// 読めない（権限）誤りは今までどおり誤り
+	readDir = func(dir string) ([]os.DirEntry, error) {
+		return nil, &os.PathError{Op: "open", Path: dir, Err: syscall.EACCES}
+	}
+	t.Cleanup(func() { readDir = os.ReadDir })
+	if _, err := Glob(filepath.Join(root, "projects", "*")); err == nil {
+		t.Error("権限の誤りが当たりなしになった")
 	}
 }

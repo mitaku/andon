@@ -50,7 +50,7 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 	r.Row = row
 	if r.ReviewerIssue == "" {
 		if a, ok := Adopt(p.tasks, id, rr.Commit, rr.Round, func(rev string) string {
-			b, _ := os.ReadFile(filepath.Join(p.l.Dir, "issues", rev, "brief.md")) //nolint:errcheck // 読めない依頼書は、この commit を見るレビュアーと認めない（引き取らない側）
+			b, _ := os.ReadFile(filepath.Join(p.l.Dir, "issues", rev, "brief.md")) //nolint:errcheck // 読めない依頼書のレビュアーは引き取らず、新しいレビュアーを起動しに行く（前からの振る舞い。直すのは別の課題）
 			return string(b)
 		}, func(rev string) (string, int, bool) { return liveIssue(p.l.Slug, rev) }, empty); ok {
 			r.ReviewerIssue, r.Address, r.Started = a.ReviewerIssue, a.Address, a.Started

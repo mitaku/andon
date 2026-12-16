@@ -63,8 +63,11 @@ func glob(dir, pattern string, matches []string) ([]string, error) {
 	if !fi.IsDir() {
 		return matches, nil
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := readDir(dir)
 	if err != nil {
+		if absent(err) {
+			return matches, nil // Stat のあとに消えた・替わった。はじめから無かったのと同じ
+		}
 		return nil, err
 	}
 	for _, e := range entries {
@@ -78,6 +81,9 @@ func glob(dir, pattern string, matches []string) ([]string, error) {
 	}
 	return matches, nil
 }
+
+// readDir は os.ReadDir。検査が、Stat のあとに消える・替わる順を打つための口。
+var readDir = os.ReadDir
 
 func absent(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
