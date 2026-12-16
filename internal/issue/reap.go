@@ -3,6 +3,7 @@ package issue
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ import (
 // 別の core（検査が起動する core など）でも同じ値になりうるので使わない。worktree か課題のフォルダを cwd にしていても、
 // 端末に結びつかないプロセス（オーナーのシェルなど）は止めず、出力に名前だけを残す。端末から手放すセル全体の常駐
 // （受け口・tray・portless）と mise install は、起動するときに HC_SCOPE を外すので止めない（otel.WithoutScope）。
+//
+// 終わった端末の印は pid の環境から読めないので、andon issue start と resume は起動した端末の印をラベル scope に控え（recordScope）、
+// resume は替える前の端末を消さずに残す。finish は課題の端末を終わったものも含めて引くので、前の世代の端末の印も控えから読み、
+// その端末が残したプロセスを止める。止める先は、ラベルを引いた端末の番号と控えた印の組で、組の端末の番号は控えの中身からは取らない。
 
 // reapWait は、止める合図を送ってから終わりを待つ長さ（TERM と KILL のそれぞれ）。検査が差し替える。
 var reapWait = 3 * time.Second
@@ -27,8 +32,9 @@ type proc struct {
 	cmd string
 }
 
-// scopeLabel は、finish が端末の HC_SCOPE を控える端末のラベルの名前。止めたあと消す前に落ちて打ち直したとき、
-// 終わった端末の印をここから読み直す。
+// scopeLabel は、端末の HC_SCOPE を控える端末のラベルの名前。andon issue start と resume が起動した端末に控え（recordScope）、
+// finish も止める前に控える。担当が落ちた・resume で替わった端末と、止めたあと消す前に落ちて打ち直したときの終わった端末の印は、
+// ここから読む。
 const scopeLabel = "scope"
 
 // termScope は、端末の印と、その印を持つプロセスが環境に持つはずの端末の番号。止めるのは、HC_SCOPE と HC_TERMINAL_ID の
@@ -38,7 +44,7 @@ type termScope struct {
 }
 
 // terminalScope は、端末 addr の HC_SCOPE を読む。生きている端末は hc get の pid の環境から読み（pid の環境の HC_TERMINAL_ID が
-// addr でなければ空）。生きていない端末は、前の finish が控えたラベルから読む（控えるのは removeTerminals）。
+// addr でなければ空）。生きていない端末は、控えたラベルから読む（控えるのは recordScope と removeTerminals）。
 // 読めなければ空を返し、何も止めない。
 func terminalScope(addr string, live bool) string {
 	out, err := exec.Command("hc", "get", addr, "--json").Output()
@@ -64,6 +70,48 @@ func terminalScope(addr string, live bool) string {
 		return ""
 	}
 	return env["HC_SCOPE"]
+}
+
+// recordScope は、起動した端末 addr の HC_SCOPE を pid の環境から読み、ラベル scope に控える（andon issue start と resume が
+// 起動のあとに呼ぶ）。端末が finish の前に終わっても（担当が落ちた・resume で替わった）、finish は控えから印を読み、その端末が
+// 残したプロセスを止める。読めない・控えられないときは理由を返す（呼び手は起動を止めない。生きているうちに finish すれば、
+// finish が pid の環境から読む）。
+func recordScope(addr string) error {
+	if !reapSupported {
+		return nil
+	}
+	s := terminalScope(addr, true)
+	if s == "" {
+		return fmt.Errorf("端末 %s の印（HC_SCOPE）を読めない", addr)
+	}
+	if err := exec.Command("hc", "label", addr, scopeLabel+"="+s).Run(); err != nil {
+		return fmt.Errorf("hc label %s に失敗", addr)
+	}
+	return nil
+}
+
+// warnScope は、recordScope が控えられなかったわけを1行で出す。
+func warnScope(stderr io.Writer, err error) {
+	fmt.Fprintf(stderr, "andon issue: 端末の印を控えられない（起動は続ける。端末が finish の前に終わると、その端末が残したプロセスを finish で止めない）: %v\n", err)
+}
+
+// retireShell は、素のシェルに替わった前の端末を、印を控えてから止める（keep を外して kill）。消さない（hc rm を打たない）。
+// finish が終わった端末として引き、控えた印で、前の端末の中で起動したハーネスが残したプロセスを止める。
+// シェルの pid の環境から印が読めれば控え、控えられなければ止めずに理由を返す（止めると印を読む口が無くなる）。読めなければ、
+// 起動のときの控え（あれば）をそのまま使う。返すのは控えた印（読めなければ空）。
+func retireShell(addr string) (string, error) {
+	s := terminalScope(addr, true)
+	if s != "" {
+		if err := exec.Command("hc", "label", addr, scopeLabel+"="+s).Run(); err != nil {
+			return "", fmt.Errorf("hc label %s に失敗（端末の印を控えられないので、端末を止めない）", addr)
+		}
+	}
+	for _, args := range [][]string{{"keep", addr, "--off"}, {"kill", addr}} {
+		if err := exec.Command("hc", args...).Run(); err != nil {
+			return s, fmt.Errorf("hc %s に失敗", strings.Join(args, " "))
+		}
+	}
+	return s, nil
 }
 
 // within は、cwd が roots のどれかか、その下か。

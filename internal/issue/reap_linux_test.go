@@ -3,6 +3,7 @@
 package issue
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -372,5 +373,194 @@ func TestRemoveTerminalsRefusesWithoutLabel(t *testing.T) {
 	}
 	if !alive(prog5) || !alive(prog6) || !alive(server6) {
 		t.Fatal("控えられないのにプロセスを止めた")
+	}
+}
+
+// genHc は、起動し直しの検査の偽の hc: startHc に keep・kill・rm（打つだけ）を足す。
+func genHc(t *testing.T, f *startFixture) {
+	t.Helper()
+	hc := strings.Replace(startHc, "case $1 in\n", "case $1 in\n  keep|kill|rm) ;;\n", 1)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(f.log), "bin", "hc"), []byte(hc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// resumeFixture は、doing で端末 t50 を agent に持つ課題を、Claude のセッションの記録つきで用意する。起動し直すと t43 が起きる。
+func resumeFixture(t *testing.T) *startFixture {
+	t.Helper()
+	f := newStart(t)
+	sid := "11111111-2222-4333-8444-555555555555"
+	cfg := filepath.Join(f.home, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	os.MkdirAll(filepath.Join(cfg, "projects", "x"), 0o755)
+	os.WriteFile(filepath.Join(cfg, "projects", "x", sid+".jsonl"), nil, 0o644)
+	genHc(t, f)
+	t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"claude-resume","command":"claude --resume \"$s\""}]}`)
+	t.Setenv("FAKE_RUN", `{"address":"t43","first_message":{"sent":true}}`)
+	f.task = map[string]any{"id": "S-0007", "title": "Add the button", "status": "doing", "profile": "claude", "agent": "t50", "session": sid}
+	os.WriteFile(filepath.Join(f.root, "show-S-0007.json"), []byte(js(map[string]any{"issue": f.task})), 0o644)
+	return f
+}
+
+func (f *startFixture) resume() (int, string, string) {
+	f.t.Helper()
+	var out, errb bytes.Buffer
+	rc := Main([]string{"resume", "S-0007"}, strings.NewReader(""), &out, &errb)
+	return rc, out.String(), errb.String()
+}
+
+// liveTerm は、端末 addr の hc get の返事を、pid の環境に印 scope と端末の番号 addr を持つプロセスで置く（端末の program の形）。
+func liveTerm(t *testing.T, f *startFixture, addr, scope string, argv string) {
+	t.Helper()
+	prog := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=" + addr}, "sleep", "320")
+	writeFile(t, filepath.Join(f.root, "get-"+addr+".json"), fmt.Sprintf(`{"state":"live","pid":%d,"argv":%s,"foreground":{"argv":%s},"labels":{}}`, prog.Process.Pid, argv, argv))
+}
+
+// 依頼書の完了条件: andon issue resume で端末を替えても、前の端末を消さず、前の端末の印を控えに残す。起動した端末の印も
+// ラベルに控える（次に替わったとき、finish が控えから読む）。
+func TestResumeKeepsPreviousTerminalAndRecordsScope(t *testing.T) {
+	t.Run("終わった前の端末は消さず、新しい端末の印を控える", func(t *testing.T) {
+		f := resumeFixture(t)
+		writeFile(t, filepath.Join(f.root, "get-t50.json"), `{"state":"finished","argv":["sh","-c","claude"],"labels":{"scope":"s50"}}`)
+		s43 := testScope(t) + "-t43"
+		liveTerm(t, f, "t43", s43, `["sh","-c","claude"]`)
+		rc, out, errb := f.resume()
+		if rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errb, f.calls())
+		}
+		if f.has("hc rm t50") {
+			t.Errorf("終わった前の端末を消した（finish が前の端末の印を読めない）: %q", f.calls())
+		}
+		if !f.has("hc label t43 scope=" + s43) {
+			t.Errorf("起動した端末の印を控えない: %q", f.calls())
+		}
+		if strings.Contains(errb, "控えが無い") || strings.Contains(errb, "控えられない") {
+			t.Errorf("控えがあるのに知らせた: %q", errb)
+		}
+	})
+	t.Run("控えの無い終わった前の端末は、止められないと知らせる", func(t *testing.T) {
+		f := resumeFixture(t)
+		writeFile(t, filepath.Join(f.root, "get-t50.json"), `{"state":"finished","argv":["sh","-c","claude"],"labels":{}}`)
+		rc, out, errb := f.resume()
+		if rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q", rc, out, errb)
+		}
+		if !strings.Contains(errb, "前の端末 t50 は印（HC_SCOPE）の控えが無い") {
+			t.Errorf("控えが無いことを知らせない: %q", errb)
+		}
+		// 新しい端末の印を読めない（get t43 が not_found）: 起動は続け、控えられないと知らせる
+		if !strings.Contains(errb, "端末の印を控えられない") || f.has("hc label t43") {
+			t.Errorf("新しい端末の印を読めないのに控えたか、知らせない: %q %q", errb, f.calls())
+		}
+	})
+	t.Run("素のシェルの前の端末は、印を控えてから止め、消さない", func(t *testing.T) {
+		f := resumeFixture(t)
+		s50 := testScope(t) + "-t50"
+		liveTerm(t, f, "t50", s50, `["/bin/bash"]`)
+		rc, out, errb := f.resume()
+		if rc != 0 {
+			t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errb, f.calls())
+		}
+		calls := f.calls()
+		label, kill, run := slices.Index(calls, "hc label t50 scope="+s50), slices.Index(calls, "hc kill t50"), -1
+		for i, c := range calls {
+			if strings.HasPrefix(c, "hc run ") {
+				run = i
+			}
+		}
+		if label < 0 || kill < 0 || run < 0 || label >= kill || kill >= run || !f.has("hc keep t50 --off") {
+			t.Errorf("印を控えて止めてから起動していない: %q", calls)
+		}
+		if f.has("hc rm t50") {
+			t.Errorf("素のシェルの前の端末を消した: %q", calls)
+		}
+		if strings.Contains(errb, "控えが無い") {
+			t.Errorf("控えたのに知らせた: %q", errb)
+		}
+	})
+	t.Run("素のシェルの印を控えられなければ、止めずに起動しない", func(t *testing.T) {
+		f := resumeFixture(t)
+		liveTerm(t, f, "t50", testScope(t)+"-t50", `["/bin/bash"]`)
+		t.Setenv("FAKE_LABEL_RC", "1")
+		rc, _, errb := f.resume()
+		if rc == 0 || !strings.Contains(errb, "端末の印を控えられないので、端末を止めない") {
+			t.Fatalf("控えられないのに通った: rc=%d err=%q", rc, errb)
+		}
+		for _, c := range f.calls() {
+			if strings.HasPrefix(c, "hc kill") || strings.HasPrefix(c, "hc run ") || strings.HasPrefix(c, "kanban set") {
+				t.Errorf("控えられないのに止めたか起動したか kanban を変えた: %q", f.calls())
+			}
+		}
+	})
+}
+
+// andon issue start も、起動した端末の印をラベルに控える。pid の環境の端末の番号が違えば控えない（読んだ印を信じない）。
+func TestStartRecordsScope(t *testing.T) {
+	f := newStart(t)
+	genHc(t, f)
+	s := testScope(t)
+	liveTerm(t, f, "t42", s, `["sh","-c","claude"]`)
+	if rc, out, errb := f.run(); rc != 0 {
+		t.Fatalf("rc=%d out=%q err=%q calls=%q", rc, out, errb, f.calls())
+	}
+	if !f.has("hc label t42 scope=" + s) {
+		t.Fatalf("起動した端末の印を控えない: %q", f.calls())
+	}
+
+	// 番号の合わない pid（端末 t42 の pid が、別の端末 t41 のプロセスに替わった形）
+	if err := recordScope("t41"); err == nil {
+		t.Fatal("hc get の無い端末の印を控えた")
+	}
+	writeFile(t, filepath.Join(f.root, "get-t41.json"), readFileT(t, filepath.Join(f.root, "get-t42.json")))
+	if err := recordScope("t41"); err == nil || f.has("hc label t41") {
+		t.Fatalf("pid の環境の端末の番号が違うのに控えた: %v %q", err, f.calls())
+	}
+}
+
+func readFileT(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// 依頼書の完了条件: finish は、resume が替えた前の世代の端末（終わった端末。起動のときに控えた印を持つ）の印のプロセスも止め、
+// 印が同じでも端末の番号が合わないプロセスは止めない。今の端末の印のプロセスも止める。
+func TestRemoveTerminalsStopsPreviousGenerations(t *testing.T) {
+	old := reapWait
+	reapWait = 500 * time.Millisecond
+	t.Cleanup(func() { reapWait = old })
+	s50, s47, s43 := testScope(t)+"-t50", testScope(t)+"-t47", testScope(t)+"-t43"
+	root, d := t.TempDir(), t.TempDir()
+	server50 := startProc(t, root, []string{"HC_SCOPE=" + s50, "HC_TERMINAL_ID=t50"}, "sleep", "321")
+	server47 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s47, "HC_TERMINAL_ID=t47"}, "sleep", "322")
+	prog43 := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + s43, "HC_TERMINAL_ID=t43"}, "sleep", "323")
+	// 前の世代の印を持つが、端末の番号が合わない（別の core の同じ印・控えを書き換えた形）: 止めず、worktree で動くので名前だけ出す
+	forged := startProc(t, root, []string{"HC_SCOPE=" + s50, "HC_TERMINAL_ID=t99"}, "sleep", "324")
+	writeFile(t, filepath.Join(d, "ls.json"), `{"terminals":[{"address":"t50","state":"finished"},{"address":"t47","state":"finished"},{"address":"t43","state":"live"}]}`)
+	writeFile(t, filepath.Join(d, "get-t50.json"), fmt.Sprintf(`{"state":"finished","pid":1,"labels":{"scope":%q}}`, s50))
+	writeFile(t, filepath.Join(d, "get-t47.json"), fmt.Sprintf(`{"state":"finished","pid":1,"labels":{"scope":%q}}`, s47))
+	writeFile(t, filepath.Join(d, "get-t43.json"), fmt.Sprintf(`{"state":"live","pid":%d,"labels":{}}`, prog43.Process.Pid))
+	log := fakeHc(t, d)
+	note, err := removeTerminals("andon", "A-0001", []string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alive(server50) || alive(server47) || alive(prog43) {
+		t.Fatalf("前の世代か今の端末のプロセスが生きている: t50 %v t47 %v t43 %v（%s）", alive(server50), alive(server47), alive(prog43), note)
+	}
+	if !alive(forged) {
+		t.Fatal("端末の番号が合わないプロセスを止めた")
+	}
+	if !strings.Contains(note, fmt.Sprintf("止めずに残した: pid %d（sleep 324）", forged.Process.Pid)) {
+		t.Fatalf("出力の文: %s", note)
+	}
+	b, _ := os.ReadFile(log)
+	for _, want := range []string{"rm t50", "rm t47", "rm t43"} {
+		if !strings.Contains(string(b), want+"\n") {
+			t.Fatalf("%s を打たない: %s", want, b)
+		}
 	}
 }

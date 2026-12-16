@@ -13,6 +13,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// reapSupported は、端末が残したプロセスを片付けるか（Linux だけ）。片付けない所では、起動した端末の印も控えない。
+const reapSupported = true
+
 // held は、pidfd で持ったプロセスと、持ったまま /proc から読んだ中身。
 type held struct {
 	pid int

@@ -909,9 +909,8 @@ case \$1 in
        name= issue=; while [ \$# -gt 0 ]; do case \$1 in --name) name=\$2; shift;; --label) case \$2 in issue=*) issue=\${2#issue=};; esac; shift;; esac; shift; done
        echo "t\$n \$name \$issue" >> \$d/live
        echo "{\"address\":\"t\$n\",\"first_message\":{\"sent\":\$(cat \$d/first 2>/dev/null || echo true),\"reason\":\"trust prompt\"}}" ;;
-  kill) ;;
+  kill|rm) sed -i "/^\$2 /d" \$d/live ;;
   label) ;;
-  rm) sed -i "/^\$2 /d" \$d/live ;;
   *) echo "unexpected hc \$1" >&2; exit 9 ;;
 esac
 EOF
@@ -1431,7 +1430,8 @@ a2=$(field "$r1" agent)
 [ "$a2" != "$a1" ] && [ "$(field "$r1" status)" = doing ] && [ "$(field "$r1" session)" = "$sess" ] && [ "$(field "$r1" worktree)" = "$rwt" ] \
   || die "kanban: $(kanban show "$r1" --json | jq -c .issue)"
 order=$(grep -n "^keep $a1 --off\|^kill $a1\|^rm $a1\|^run " "$tmp/hc/log" | cut -d: -f2 | cut -d' ' -f1 | tr '\n' ' ')
-[ "$order" = "keep kill rm run " ] || die "素のシェルを片付けてから起動していない: $(cat "$tmp/hc/log")"
+# 素のシェルは止めるが消さない（finish が終わった端末として引き、控えた印で前の端末が残したプロセスを止める）
+[ "$order" = "keep kill run " ] || die "素のシェルを止めてから起動していないか、消した: $(cat "$tmp/hc/log")"
 grep -q "^run --json --bg --outlive-parent --no-notify --name demo-$(tr A-Z a-z <<<"$r1") --label project=demo --label issue=$r1 --label title=Resume me --label herdr.space=andon-demo-$r1 --label herdr.tab=andon-demo-$r1 --label session=$sess --cwd $rwt claude-resume \[resume\] 課題 \`demo/$r1\` の続き。" "$tmp/hc/log" \
   || die "hc run の形: $(grep ^run "$tmp/hc/log")"
 jq -e --arg id "$r1" --arg a "$a2" 'select(.id == $id and .change.agent == $a) | .by == "terminal:t5"' kanban/log.jsonl >/dev/null || die 'kanban の agent を新しい端末にしていない'
@@ -1439,7 +1439,7 @@ jq -e --arg id "$r1" --arg a "$a2" 'select(.id == $id and .change.agent == $a) |
 grep -q "^andon issue: $r1 を $a2（.*）で続きから起動した。" "$tmp/out" \
   && [ "$(tail -n 1 "$tmp/out")" = "andon issue: 次: 報告と問いは dispatcher が届ける（止まれば dispatcher が1回起動し直す）。流れは andon issue trace $r1 --project demo で見る" ] \
   || die "resume が何をしたかと次の1手（andon issue trace）を出さない: $(cat "$tmp/out")"
-ok 'resume: worktree を同じパスに branch で戻し、素のシェルを片付け、同じ名前・ラベルで <profile>-resume を起動し、届いてから kanban の agent を書く（doing のまま・session は同じ）'
+ok 'resume: worktree を同じパスに branch で戻し、素のシェルを止め（消さない）、同じ名前・ラベルで <profile>-resume を起動し、届いてから kanban の agent を書く（doing のまま・session は同じ）'
 r1rec=$(launches "$r1")
 [ "$(nlaunch "$r1")" = 2 ] && [ "$(head -n 1 "$r1rec")" = "$r1first" ] || die "起動し直しで起動の記録が2件にならないか、1件目が変わった: $(cat "$r1rec")"
 tail -n 1 "$r1rec" | jq -e --arg a "$a2" --arg s "$sess" '.launch == "resume" and .role == "worker" and .template == "claude-resume" and .command == "claude --model opus --effort high --resume"
