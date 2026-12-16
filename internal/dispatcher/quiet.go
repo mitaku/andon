@@ -175,18 +175,19 @@ func (p *project) forgetQuiet() {
 	}
 }
 
-// busy は、端末 agent が hc ls で working と答えたか（closeReturned が hc get を打たずに飛ばす）。hc ls は巡に 1 回だけ打ち、
-// 端末の数によらない（レビュアーの課題の数だけ hc get を打たない）。working でない・hc ls に無い・hc ls が読めない端末は
-// false で、今までどおり hc get で確かめる（素のシェルに戻った端末は状態を持たないので hc get が見分ける）。
+// busy は、端末 agent が hc ls で、片付けられない状態（working・blocked・error など、idle・done でない状態）を答えたか
+// （closeReturned が hc get を打たずに飛ばす。ReviewerClosable が閉じるのは端末が無いか idle・done のときだけ）。hc ls は巡に 1 回だけ
+// 打ち、端末の数によらない（レビュアーの課題の数だけ hc get を打たない）。idle・done・状態の無い（素のシェルに戻った端末は状態を
+// 持たないので hc get が見分ける）・hc ls に無い・hc ls が読めない端末は false で、今までどおり hc get で確かめる。
 func (p *project) busy(agent string) bool {
 	if !p.lsDone {
 		p.lsDone = true
-		p.working = hcWorking()
+		p.working = hcBusy()
 	}
 	return p.working[agent]
 }
 
-func hcWorking() map[string]bool {
+func hcBusy() map[string]bool {
 	cmd := exec.Command("hc", "ls", "--json")
 	cmd.Env = withoutTerminal()
 	out, err := cmd.Output()
@@ -205,7 +206,7 @@ func hcWorking() map[string]bool {
 	}
 	w := map[string]bool{}
 	for _, t := range ls.Terminals {
-		if t.State == "live" && t.Status == "working" {
+		if t.State == "live" && t.Status != "" && t.Status != "idle" && t.Status != "done" {
 			w[t.Address] = true
 		}
 	}

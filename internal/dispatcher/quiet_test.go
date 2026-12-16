@@ -590,7 +590,7 @@ func TestCloseReturnedListsOncePerPass(t *testing.T) {
 	}
 }
 
-// 変種: hc ls が working と答えない端末（idle・状態の無い素のシェル・hc ls に無い）と、hc ls が読めない巡は、今までどおり
+// 変種: hc ls が片付けられない状態を答えない端末（idle・状態の無い素のシェル・hc ls に無い）と、hc ls が読めない巡は、今までどおり
 // hc get で確かめる（片付けられる端末を取りこぼさない）。
 func TestCloseReturnedFallsBackToGet(t *testing.T) {
 	c := newQuietCell(t, 4)
@@ -702,5 +702,25 @@ func TestQuietRecordsRereadOnRewrite(t *testing.T) {
 	rename()
 	if n := opens(t, path, func() { c.pass() }); n < base+1 {
 		t.Fatalf("rename で置き換わった記録を %d 回開いた（want 書き換えない巡の %d 回より多い）", n, base)
+	}
+}
+
+// 変種: hc ls が blocked・error など、片付けられない状態を答えた端末にも、レビュアーの数によらず hc get を打たない。
+func TestCloseReturnedSkipsBlockedAndError(t *testing.T) {
+	for _, st := range []string{"blocked", "error", "stalled"} {
+		for _, n := range []int{6, 12} {
+			c := newQuietCell(t, n)
+			all := map[int]string{}
+			for i := 1; i <= n; i++ {
+				all[i] = st
+			}
+			c.lsAnswer(all, nil)
+			for k := 0; k < 3; k++ {
+				c.c.looked = nil
+				if _, _, look := c.pass(); look != 0 {
+					t.Fatalf("%s・n=%d: hc ls が %s と答えたレビュアーに hc get を %d 回打った（want 0）", st, n, st, look)
+				}
+			}
+		}
 	}
 }
