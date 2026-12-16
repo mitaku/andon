@@ -663,7 +663,7 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // the distribution, where sh is and PowerShell isn't), and on another machine without sh. The bytes
 // come back as base64 and are decoded here; real sh decodes them in the cache folder given as cwd
 // (in WSL, exec turns that Windows folder into the distribution's path).
-async function preview(opts, { fail = null } = {}) {
+async function preview(opts, { fail = null, info = '3 1700000000\n' } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
   const answer = (cmd, a, o) => {
@@ -675,9 +675,10 @@ async function preview(opts, { fail = null } = {}) {
     }
     const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : [cmd, ...a].join(' ');
     if (/\[ -L|ReparsePoint/.test(script)) return ok('ok\n');
-    if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok('3 1700000000\n');
+    if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok(info);
     if (/base64 -w0|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
     if (/Copy-Item|WriteAllBytes/.test(script)) return ok('');
+    if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return { code: 1, stdout: '', stderr: '' };
     return undefined;
   };
   const pane = await filesPane({ ...opts, home, fsMod, answer, readTextFile: () => 'graph TD\n  A --> B' });
@@ -691,8 +692,14 @@ async function preview(opts, { fail = null } = {}) {
     const picture = await shown('docs/shot.png', 'picture');
     const bytes = picture.got ? await readFile(`${home}/${picture.got}`, 'utf8').catch(() => null) : null;
     const diagram = await shown('docs/flow.mmd', 'diagram');
+    // Open in browser on a page: the path handed to the system's opener.
+    v.show('docs/page.html', pane.cx);
+    v.openInBrowser(pane.cx);
+    const opener = () => pane.calls.find(([c]) => ['explorer.exe', 'xdg-open', 'open'].includes(c));
+    for (let i = 0; i < 300 && !opener() && !v.browserError; i++) await new Promise((r) => setTimeout(r, 10));
+    const opened = opener()?.[1][0] ?? `error: ${v.browserError}`;
     const own = pane.calls.filter(([c, a]) => !(c === 'sh' && a[1].startsWith('n=0;')) && c !== 'git' && !(c === 'powershell' && a.at(-1).includes('Get-ChildItem')));
-    return { picture, bytes, diagram, own, cache: `${home}/cache/files-plus` };
+    return { picture, bytes, diagram, opened, own: own.filter(([c]) => !['explorer.exe', 'xdg-open', 'open'].includes(c)), cache: `${home}/cache/files-plus` };
   } finally { await rm(home, { recursive: true, force: true }); }
 }
 
@@ -706,12 +713,12 @@ await check('files-plus: 画像と図は、別のマシンが Windows で sh が
   const remote = own.filter(([, , where]) => where === 'win1');
   assert.ok(remote.every(([c]) => c === 'sh' || c === 'powershell'), `別のマシンで sh と PowerShell のほかを打った: ${remote.map(([c]) => c)}`);
   const ps = remote.filter(([c]) => c === 'powershell').map(([, a]) => a.at(-1));
-  assert.equal(ps.filter((s) => s.includes('ReparsePoint')).length, 2, 'symlink の確かめを PowerShell で2回（画像と図）打たない');
-  assert.equal(ps.filter((s) => s.includes('LastWriteTimeUtc')).length, 2, '大きさと時刻を PowerShell で2回打たない');
-  assert.equal(ps.filter((s) => s.includes('ToBase64String')).length, 1, 'bytes を PowerShell で読まない');
+  assert.equal(ps.filter((s) => s.includes('ReparsePoint')).length, 3, 'symlink の確かめを PowerShell で3回（画像・図・開くページ）打たない');
+  assert.equal(ps.filter((s) => s.includes('LastWriteTimeUtc')).length, 3, '大きさと時刻を PowerShell で3回打たない');
+  assert.equal(ps.filter((s) => s.includes('ToBase64String')).length, 2, 'bytes を PowerShell で読まない（画像と開くページ）');
   assert.ok(ps.every((s) => s.includes("'/r")), 'PowerShell にファイルの場所を渡さない');
   const decode = own.filter(([c, a, where]) => c === 'sh' && where === null && a[1].startsWith('base64 -d'));
-  assert.equal(decode.length, 1, 'base64 を手元の sh で戻さない');
+  assert.equal(decode.length, 2, 'base64 を手元の sh で戻さない（画像と開くページ）');
   assert.equal(decode[0][3], cache, 'base64 を cache のフォルダで戻さない');
   assert.deepEqual(decode[0][1].slice(3).map((n) => n.replace(/^\d+-/, '')), [`${picture.got.split('-').pop()}.b64`, picture.got.split('-').pop()], 'base64 を cache の中の名前で渡さない');
   assert.ok(!own.some(([c, , where]) => c === 'powershell' && where === null), '手元（Linux）で PowerShell を打った');
@@ -719,7 +726,7 @@ await check('files-plus: 画像と図は、別のマシンが Windows で sh が
 
 await check('files-plus: 端末を WSL で動かす Windows の App では、画像と図を sh で読み、手元の base64 も cache のフォルダを cwd にした sh で戻す（PowerShell を打たない）', async () => {
   for (const on of [null, 'box1']) {
-    const { picture, bytes, diagram, own, cache } = await preview({ platform: 'windows', wsl: 'Ubuntu', on });
+    const { picture, bytes, diagram, opened, own, cache } = await preview({ platform: 'windows', wsl: 'Ubuntu', on });
     assert.equal(picture.error, null, `${on ?? '手元'}: 画像が誤りになった: ${picture.error}`);
     assert.equal(bytes, 'PNG', `${on ?? '手元'}: 画像の bytes が cache に届かない`);
     assert.equal(diagram.error, null, `${on ?? '手元'}: 図が誤りになった: ${diagram.error}`);
@@ -730,9 +737,11 @@ await check('files-plus: 端末を WSL で動かす Windows の App では、画
       assert.ok(own.some(([, a, where]) => a[1].includes(word) && where === on), `${on ?? '手元'}: ${word} をファイルのあるマシンで打たない`);
     }
     const decode = own.filter(([, a]) => a[1].startsWith('base64 -d'));
-    assert.equal(decode.length, 1);
-    assert.equal(decode[0][2], null, 'base64 を手元で戻さない');
-    assert.equal(decode[0][3], cache, 'base64 を cache のフォルダで戻さない');
+    assert.equal(decode.length, 2, '画像と写したページの2回、base64 を戻さない');
+    assert.ok(decode.every(([, , where, cwd]) => where === null && cwd === cache), 'base64 を手元の cache のフォルダで戻さない');
+    assert.ok(decode.every(([, a]) => a.slice(3).every((n) => /^\d+-[0-9a-f]{8}\.\w+(\.b64)?$/.test(n))), 'base64 を cache の中の名前でなく渡した');
+    // Windows opens the page: a copy in the app home, not the distribution's path.
+    assert.ok(opened.startsWith(`${cache.replace(/\//g, '\\')}\\`) && opened.endsWith('.html'), `${on ?? '手元'}: 写しでないものを開いた: ${opened}`);
   }
 });
 
@@ -742,6 +751,17 @@ await check('files-plus: 設定の無い Windows では画像と図を手元の 
   assert.equal(win.diagram.error, null, `図が誤りになった: ${win.diagram.error}`);
   assert.ok(!win.own.some(([c]) => c === 'sh'), '設定の無い Windows で sh を打った');
   assert.ok(win.own.some(([c, a, where]) => c === 'powershell' && where === null && a.at(-1).includes('Copy-Item')), 'Copy-Item で写さない');
+  assert.equal(win.opened, '\\r\\docs\\page.html', '設定の無い Windows で手元のページそのものを開かない');
+  // The usual pair: the App on Windows, the files on a Linux machine. Reads there with sh, decoding here with PowerShell.
+  const box = await preview({ platform: 'windows', on: 'box1' });
+  assert.equal(box.picture.error, null, `別のマシンの画像が誤りになった: ${box.picture.error}`);
+  assert.equal(box.diagram.error, null, `別のマシンの図が誤りになった: ${box.diagram.error}`);
+  for (const word of ['[ -L', 'stat -c', 'base64 -w0']) {
+    assert.ok(box.own.some(([c, a, where]) => c === 'sh' && a[1].includes(word) && where === 'box1'), `${word} を別のマシンの sh で打たない`);
+  }
+  assert.ok(!box.own.some(([c, , where]) => c === 'powershell' && where === 'box1'), 'sh のある別のマシンで PowerShell を打った');
+  assert.ok(!box.own.some(([c, , where]) => c === 'sh' && where === null), '設定の無い Windows の手元で sh を打った');
+  assert.equal(box.own.filter(([c, a, where]) => c === 'powershell' && where === null && a.at(-1).includes('WriteAllBytes')).length, 2, '画像と写したページの base64 を手元の PowerShell で戻さない');
   const linux = await preview({});
   assert.equal(linux.bytes, 'PNG', 'Linux で画像の bytes が cache に届かない');
   assert.equal(linux.diagram.error, null, `Linux で図が誤りになった: ${linux.diagram.error}`);
@@ -750,10 +770,20 @@ await check('files-plus: 設定の無い Windows では画像と図を手元の 
 
 await check('files-plus: 別のマシンの sh が「sh が無い」のほかの理由で起動しないときは、PowerShell に回さず誤りにする', async () => {
   // The fake's Error comes from another realm, so the panel shows its own words, not the reason.
-  const { picture, diagram, own } = await preview({ on: 'box1' }, { fail: 'machine box1 is unreachable' });
-  assert.ok(!picture.got && picture.error, '届かないマシンの画像を誤りにしない');
-  assert.ok(!diagram.got && diagram.error, '届かないマシンの図を誤りにしない');
-  assert.ok(!own.some(([c]) => c === 'powershell'), '届かないマシンで PowerShell に回した');
+  for (const fail of ['machine box1 is unreachable', 'machine box1 not found', 'cannot start sh: permission denied']) {
+    const { picture, diagram, own } = await preview({ on: 'box1' }, { fail });
+    assert.ok(!picture.got && picture.error, `${fail}: 画像を誤りにしない`);
+    assert.ok(!diagram.got && diagram.error, `${fail}: 図を誤りにしない`);
+    assert.ok(!own.some(([c]) => c === 'powershell'), `${fail}: PowerShell に回した`);
+  }
+});
+
+await check('files-plus: 大きさと時刻を数として読めない出力（PowerShell のフォルダの Length が無い・空）は、大きさを取り違えずに読めないと出す', async () => {
+  for (const [opts, info] of [[{ on: 'win1', noSh: true }, ' 638000000000000000\n'], [{ platform: 'windows' }, ''], [{}, 'x y\n']]) {
+    const { picture, diagram } = await preview(opts, { info });
+    assert.equal(picture.error, 'Cannot read this file', `${JSON.stringify(opts)} ${JSON.stringify(info)}: 画像の誤りが ${picture.error}`);
+    assert.equal(diagram.error, 'Cannot read this file', `${JSON.stringify(opts)} ${JSON.stringify(info)}: 図の誤りが ${diagram.error}`);
+  }
 });
 
 await check('files-plus: 同じ repo の git status は、パネルが2つでも1回で、急がない読み直しとウィンドウが裏にある間は打たない（App 0.1.18 の直し）', async () => {

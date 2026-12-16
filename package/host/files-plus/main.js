@@ -230,6 +230,8 @@ async function fileInfo(file, on) {
     "param($p) $i = Get-Item -LiteralPath $p -ErrorAction Stop; '{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
   const [size, time] = r.stdout.trim().split(/\s+/).map(Number);
+  // A folder has no Length in PowerShell: a size and a time, or nothing is read.
+  if (!Number.isFinite(size) || !Number.isFinite(time)) throw new Error("Cannot read this file");
   return { size, time };
 }
 
@@ -551,7 +553,9 @@ export default class Files extends View {
     if (!path || !isHtml(path)) return;
     this.browserError = null;
     cx.spawn(async cx => {
-      try { await openLocal(on ? `${appHome()}/${await cacheFile(root, path, on)}` : await unlinked(root, path, on)); }
+      // With the terminals in WSL the file is in the distribution, so Windows opens a copy, as from another machine.
+      const copy = on || (windows() && !psHere());
+      try { await openLocal(copy ? `${appHome()}/${await cacheFile(root, path, on)}` : await unlinked(root, path, on)); }
       catch (e) { if (this.file === path && this.current(context)) this.browserError = e instanceof Error ? e.message : "Cannot open this page"; }
       finally { cx.notify(); }
     });

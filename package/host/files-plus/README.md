@@ -15,7 +15,7 @@ The `andon` layout (`../layouts/andon.json`) uses it for the Files panel. In you
 `image()` only draws files under the herdr-app home, so a picture is copied into `cache/files-plus/` first:
 
 - **This computer (Windows):** PowerShell copies the file.
-- **This computer (Linux, macOS, or Windows with the terminals in WSL):** `stat` and `base64` run through `sh`; the text is written to the cache and `sh` decodes it there.
+- **This computer (Linux, or Windows with the terminals in WSL):** `stat` and `base64` run through `sh`; the text is written to the cache and `sh` decodes it there.
 - **Another machine:** `stat` and `base64` run there through `sh`, or PowerShell when that machine has no `sh` (Windows); the text is written here and decoded here (PowerShell on Windows, `sh` elsewhere and in WSL).
 - Pictures over 5 MiB are not fetched ("Too large to copy").
 - The cache is named by machine, path, size and time, so an edited picture is fetched again. Pictures older than a week, and all but the newest 50, are removed when the panel starts. The cache is plain files in the app home: don't preview pictures you wouldn't leave there.
@@ -37,7 +37,7 @@ Markdown opens rendered (headings, lists, task lists, tables, quotes, code). **S
 Meant for documents written for people (a page an agent made to put a decision in front of you), while agents read Markdown.
 
 - The page is shown as text by Herdr's HTML view: headings, paragraphs, lists, tables, links, code. **CSS is not supported there**, so the page's head, `<style>`, `<script>`, `<template>`, `<noscript>` and comments are dropped first, and a line above says so. Pages over 400,000 characters show only the source. **Source** / **Preview** switch as for Markdown.
-- **Open in browser** shows the page as made, with its styles and scripts: on this computer, the file itself (with the files beside it); from another machine, a copy in `cache/files-plus/` (files beside it, such as its pictures or stylesheets, don't come along; over 5 MiB is not copied). **The page's scripts run in your browser**, which is why it only opens on a click.
+- **Open in browser** shows the page as made, with its styles and scripts: on this computer, the file itself (with the files beside it); from another machine, or on Windows with the terminals in WSL, a copy in `cache/files-plus/` (files beside it, such as its pictures or stylesheets, don't come along; over 5 MiB is not copied). **The page's scripts run in your browser**, which is why it only opens on a click.
 - Links in the page work as in Markdown.
 
 ## What it runs
@@ -52,7 +52,7 @@ Herdr's own calls are as in herdr-app 0.1.21 (`exec` of `sh` to list folders, or
 | `exec("sh", ["-c", 'base64 -d "$1" > "$2"', "files-plus", <name>.b64, <name>], {cwd: <cache folder>})` | this computer, when it isn't Windows, or is with the terminals in WSL |
 | `readTextFile(path, {on})` of a `.mmd` / `.mermaid` file, then Pele in the mod (no program runs) | where the file is |
 | `exec("explorer.exe" \| "open" \| "xdg-open", [url])` when an `http(s)` link in Markdown is clicked; only `http://` / `https://` URLs | this computer |
-| `exec("explorer.exe" \| "open" \| "xdg-open", [path])` when **Open in browser** is clicked on an `.html` / `.htm` file: the file's path here, or its copy in the cache (copied as a picture is) | this computer |
+| `exec("explorer.exe" \| "open" \| "xdg-open", [path])` when **Open in browser** is clicked on an `.html` / `.htm` file: the file's path here, or its copy in the cache (copied as a picture is) from another machine or with the terminals in WSL | this computer |
 | `fs.mkdir` / `readdir` / `writeFile` (base64 text, diagram SVG) / `unlink` | `cache/files-plus/` in the app home |
 
 Before any of these reads (a picture, a diagram file, a page copied to open, a picture a Markdown file names), files-plus checks on the machine the file is on that neither the file nor any folder between the panel's folder and it is a symbolic link (a reparse point on Windows): `exec("sh", ["-c", <fixed script>, "files-plus", <folder>, <each part of the path>…], {on})`, or the same in PowerShell with quoted arguments on this computer with Windows (terminals not in WSL) and on another machine without `sh`. A link is not read ("is or goes through a symbolic link: not read"); a repository can hold a link to a file outside it. Diagram files over 1 MiB are not drawn. The text preview of a file you click is Herdr's and follows links as before.
