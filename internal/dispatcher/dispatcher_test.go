@@ -192,6 +192,40 @@ func TestReviewerBriefAddressesTheWorker(t *testing.T) {
 	}
 }
 
+// ADR-0085 決めたこと 7: レビュアーの依頼書は findings.json の任意の欄 text と checked を並べ、外の人が読む文で書かせる。
+// contract.ReadFindings は空の text・空の checked・空の行を断る（gate はレビューが無いと読む）ので、依頼書は空を書かず欄ごと省くと言う。
+func TestReviewerBriefAsksArtifactFields(t *testing.T) {
+	l := ledger.At(filepath.Join(t.TempDir(), "demo"))
+	rep := &contract.Report{PR: "https://github.com/example/app/pull/7",
+		ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: strings.Repeat("b", 40), Reviewer: "codex-review"}}
+	b := reviewerBrief(l, ledger.Issue{"id": "D-1", "agent": "t7"}, rep, Reviewer{Issue: "D-1", Round: 1, Worktree: "/w/demo-D-1-r1"}, span{}, "example/app", "7", "")
+	for _, want := range []string{
+		`"text": "<起きる条件と結果。1〜3 文>"`, `"checked": ["<この回に確かめたこと。1 行に 1 つ>"]`,
+		"text と checked は任意で gate は読まず、PR の Artifacts の「レビュー」が外へ出すので、セルの外の人が読む文で書く",
+		"空の文字列・空の並び・空の行は書かず、欄ごと省く",
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("依頼書に %q が無い:\n%s", want, b)
+		}
+	}
+	// 依頼書の例の空でない形は読めて、空の形は断られる（依頼書が空を書かせない理由）
+	dir := t.TempDir()
+	for _, c := range []struct {
+		body string
+		ok   bool
+	}{
+		{`{"commit":"` + strings.Repeat("b", 40) + `","findings":[{"severity":"major","file":"a.go","line":1,"text":"x"}],"checked":["y"]}`, true},
+		{`{"commit":"` + strings.Repeat("b", 40) + `","findings":[],"checked":[]}`, false},
+		{`{"commit":"` + strings.Repeat("b", 40) + `","findings":[{"severity":"major","file":"a.go","line":1,"text":""}]}`, false},
+	} {
+		p := filepath.Join(dir, "findings.json")
+		os.WriteFile(p, []byte(c.body), 0o644)
+		if _, err := contract.ReadFindings(p); (err == nil) != c.ok {
+			t.Errorf("%s: 読めたか %v、期待 %v（%v）", c.body, err == nil, c.ok, err)
+		}
+	}
+}
+
 func TestFirstReviewBriefStartsAtMergeBase(t *testing.T) {
 	pr, head := "https://github.com/example/app/pull/7", strings.Repeat("b", 40)
 	rep := &contract.Report{PR: pr, ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: head, Reviewer: "codex-review"}}
