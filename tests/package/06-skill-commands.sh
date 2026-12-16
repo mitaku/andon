@@ -252,6 +252,20 @@ grep -qE "$pstack_path" "$ce" && miss="$miss [バージョンの入った pstack
 grep -qE "$pstack_path" <<<'/opt/x/.claude/plugins/cache/cursor-plugins/pstack/0.15.43/skills/statechart/SKILL.md' \
   && grep -qE "$unbound" <<<'担当はそれを土台に実装し、実装の PR で repo のモデルへ入れる。' \
   && pass "ADR-0038 A3: バージョンの入った pstack の置き場のパスと、限らずに repo へ入れる文は否定の grep に当たる（検査が見ている）" || fail "ADR-0038 A3: 否定の grep が何も見ていない"
+# pstack が無くても、repo が固定した tla-ts と AGENTS.md の調べ方があればそれで調べ、どちらも無いときだけ調べない（ADR-0038 決めたこと 8）。
+# 段の 1（道具）の行の中で見る。pstack が無いだけでモデルを書かないと読める古い文は残さない
+ce_tool() { grep -m1 -F '1. **道具。**' <<<"$1"; }
+ce_fallback() { local t; t=$(ce_tool "$1")
+  grep -qF '記録に pstack が無くても、repo がバージョンを固定した tla-ts を持ち、repo の `AGENTS.md` に調べ方があれば、その調べ方で tla-ts だけで調べる' <<<"$t" \
+    && grep -qF 'pstack も、repo が固定した tla-ts も無いときだけモデルを書かず' <<<"$t" \
+    && ! grep -qF 'pstack が無ければモデルを書かず' <<<"$1"; }
+ce_fallback "$ces" && pass "ADR-0038 決めたこと 8: CE skill の道具の段は、pstack が無くても repo が固定した tla-ts で調べ、どちらも無いときだけ調べないと書く" \
+  || fail "ADR-0038 決めたこと 8: CE skill の道具の段が、pstack が無いときの tla-ts の調べ方を書いていないか、pstack が無いだけで調べない古い文が残る"
+old_tool='1. **道具。** pstack の statechart を使う。記録に pstack が無ければモデルを書かず、文書の1行（下の 5）に「道具が無く調べなかった」と書く。'
+! ce_fallback "$old_tool" && ! ce_fallback "$(printf '%s\n' "$(ce_tool "$ces")" '   記録に pstack が無ければモデルを書かず、調べなかったと書く。')" \
+  && ! ce_fallback "$(printf '%s\n' '1. **道具。** pstack の statechart を使う。' '2. **書く場所。** 記録に pstack が無くても、repo がバージョンを固定した tla-ts を持ち、repo の `AGENTS.md` に調べ方があれば、その調べ方で tla-ts だけで調べる。pstack も、repo が固定した tla-ts も無いときだけモデルを書かず')" \
+  && pass "ADR-0038 決めたこと 8: 古い道具の段・古い文が残る段・道具の段の外に書いた文は、道具の段の検査に当たる（検査が見ている）" \
+  || fail "ADR-0038 決めたこと 8: 道具の段の検査が何も見ていない"
 ! ce_order "$(printf '%s\n' '3. 「依頼書に切る案」を縦に薄く' '4. **観察の課題を1件**足す' '2. 「価値の仮説」の節が見出しだけ' '6. 切る前に、「オーナーに聞く線」（a〜g）に当たる決定')" \
   && pass "ADR-0037 A5: 線の確かめが後ろにある並びは順の検査に当たる（検査が見ている）" || fail "ADR-0037 A5: 順の検査が何も見ていない"
 # ADR-0037 受け入れ条件 6: design.md §1.8・§1.9 と dispatcher.md に古い文が残らない
