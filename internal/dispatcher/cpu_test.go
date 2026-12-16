@@ -697,6 +697,10 @@ func TestIssueOfCwd(t *testing.T) {
 		"/workspace/projects/andon/kanban/issues/A-0009-r":           "",
 		"/workspace/projects/andon/kanban/issues/A-0009-rx":          "",
 		"/workspace/projects/andon/kanban/issues/A-0009-old":         "",
+		"/workspace/projects/andon/kanban/issues/A-0009-r1-r1":       "",
+		"/workspace/projects/andon/kanban/issues/A-0009-r1-r2":       "",
+		"/workspace/projects/andon/kanban/issues/A-0009-x1":          "",
+		"/workspace/projects/andon/kanban/issues/x-A-0009":           "",
 		"/workspace/projects/andon":                                  "",
 	} {
 		if got := issueOfCwd(cwd); got != want {
