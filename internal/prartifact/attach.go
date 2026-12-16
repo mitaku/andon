@@ -151,7 +151,7 @@ func writeBlob(lib string, b []byte, ext string) (string, error) {
 		werr = os.Rename(f.Name(), p)
 	}
 	if werr != nil {
-		os.Remove(f.Name())
+		_ = os.Remove(f.Name()) // 置けなかった一時のファイルを片付ける。消せなくても誤りは werr で返す
 	}
 	return h, werr
 }
@@ -351,7 +351,7 @@ func readRegular(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // 読むだけのファイル
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
