@@ -173,7 +173,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `agents-md.sh` | root の `AGENTS.md` の「決まり｜守らせるもの」の表と、守らせるものが名指したファイル（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 6）。`AGENTS.md` から作法を移した先の文書（`tests/README.md`・`tests/host/README.md`・`schema/README.md`・`model/README.md`・検証の skill の `SKILL.md`）の同じ形の表も見る（[ADR-0078](adr/0078-worker-does-not-grow-verify-map.md) 決めたこと 16） | いつも |
 | `verify-andon.sh` | 検証の skill（`.claude/skills/verify-andon/`）の目次・機能の地図と、手順が名指す command の実在（[ADR-0035](adr/0035-pstack-correct-and-verification-skill.md) 決めたこと 5。andon のコマンドは `andon help --all` の表と照らす） | いつも |
 | `schema.sh` | `docs/contract.md` の例を schema と突き合わせる | `docs/contract.md`（出力を読む11本も並べる。下の「手元は関係する検査だけ」） |
-| `package.sh` | `docs/contract.md` §4 の `acceptance[]` の行を skill と突き合わせる。root の `REVIEW.md` に、製品の PR に検証の地図を触らせる決まりの語が無いかを見る。worker skill と root の `AGENTS.md`・`REVIEW.md` の字数が上限を超えないかを見る | `docs/contract.md`・`docs/adr/`・`REVIEW.md`・`AGENTS.md` |
+| `package.sh` | `docs/contract.md` §4 の `acceptance[]` の行を skill と突き合わせる。root の `REVIEW.md` に、製品の PR に検証の地図を触らせる決まりの語が無いかを見る。root の `AGENTS.md` の表の行を、決めた文と比べる | `docs/contract.md`・`docs/adr/`・`REVIEW.md`・`AGENTS.md` |
 | `adr-index.sh` | `docs/adr/` の索引・状態行（[ADR-0033](adr/0033-adr-inventory-and-slimming.md)）と同じ番号の ADR が 2 本無いこと、ADR ごとの決定の記録（`docs/decisions/`・`docs/decisions.md` §14）、`docs/adr/README.md` の一覧の見出しのバージョンと `CHANGELOG.md` の一番上のバージョン（[ADR-0055](adr/0055-adr-prs-without-conflicts.md)） | `docs/adr/`・`docs/decisions.md`・`docs/decisions/`・`CHANGELOG.md` |
 | `kanban.sh` | `docs/ledger.md`。schema・`docs/ledger.md`・`cmd/kanban` が指す `docs/` の文書があるか | `docs/ledger.md`・消した（動かした）`docs/` の文書 |
 | `process.sh` | `docs/process/` が `process/` から作り直して変わらないか・`docs/dispatcher.md` §7.2 | `docs/process/`・`docs/dispatcher.md` |
@@ -191,8 +191,8 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 |---|---|
 | どれでも | `public.sh`・`public-selftest.sh`・`smoke.sh`・`ci.sh`・`words.sh`・`words-selftest.sh`・`agents-md.sh`・`verify-andon.sh`・`shell-and.sh`・`shell-sigpipe.sh`・`shell-lint.sh`・`readme.sh`（安く全体を見るもの） |
 | `docs/contract.md` | `schema.sh`・`package.sh` を足す（例を schema と、§4 の行を skill と突き合わせる） |
-| root の `REVIEW.md` | `package.sh` を足す（節 29 が項目の文と番号を、worker skill と検証の地図の目次に突き合わせる。節 63 が字数の上限を見る） |
-| root の `AGENTS.md` | `package.sh` を足す（節 63 が字数の上限を見る） |
+| root の `REVIEW.md` | `package.sh` を足す（節 29 が項目の文と番号を、worker skill と検証の地図の目次に突き合わせる） |
+| root の `AGENTS.md` | `package.sh` を足す（節 18 が表の行を決めた文と比べる） |
 | `docs/ledger.md`・`tests/kanban/`・消した（動かした）`docs/` の文書 | `kanban.sh` を足す |
 | `tests/host/` | `host.sh` を足す |
 | `tests/package/` | `package.sh` を足す（`package.sh` の節。入口の `tests/package.sh` が順に読む） |

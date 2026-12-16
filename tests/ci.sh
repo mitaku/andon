@@ -99,7 +99,7 @@ done
 # AGENTS.md だけの PR でも、表の形を見る agents-md.sh が走る（ADR-0035 受け入れ条件 10）。CI の文書だけの PR も同じ scope.sh で選ぶ
 [ "$(printf '%s\n' AGENTS.md | bash tests/lib/docs-scope.sh)" = true ] || die "AGENTS.md だけが文書だけにならない"
 has "$(pick AGENTS.md)" tests/agents-md.sh || die "AGENTS.md だけで agents-md.sh が無い: $(pick AGENTS.md)"
-[ "$(pick AGENTS.md)" = "$(with tests/package.sh)" ] || die "AGENTS.md だけで、字数の上限を見る package.sh（節 63）だけを足さない: $(pick AGENTS.md)"
+[ "$(pick AGENTS.md)" = "$(with tests/package.sh)" ] || die "AGENTS.md だけで、表の行を決めた文と比べる package.sh（節 18）だけを足さない: $(pick AGENTS.md)"
 # REVIEW.md だけの PR（文書だけ）でも、地図の決まりの語を見る package.sh の節 60 が走る
 [ "$(printf '%s\n' REVIEW.md | bash tests/lib/docs-scope.sh)" = true ] || die "REVIEW.md だけが文書だけにならない"
 [ "$(pick REVIEW.md)" = "$(with tests/package.sh)" ] || die "REVIEW.md で package.sh だけを足さない: $(pick REVIEW.md)"

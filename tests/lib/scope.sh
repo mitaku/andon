@@ -177,7 +177,7 @@ while IFS= read -r p; do
     tray/*) ;;
     # Go のテスト（go test ./... が見る）・人用の文書は、いつもの分だけ
     # REVIEW.md は package.sh の節 60 が、製品の PR に検証の地図を触らせる決まりの語が無いかを見る。
-    # REVIEW.md と AGENTS.md は、package.sh の節 63 が字数の上限を見る（ADR-0078 決めたこと 15）
+    # AGENTS.md は、package.sh の節 18 が表の行を決めた文と比べる（ADR-0084 の事実 14）
     REVIEW.md | AGENTS.md) run[tests/package.sh]=1 ;;
     cmd/*_test.go | internal/*_test.go | docs/* | tests/* | README.md | README.ja.md | SECURITY.md | LICENSE) ;;
     # コード・andon に埋め込むもの・image に入るもの。重い検査は上の表で足した分だけ

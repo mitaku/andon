@@ -642,19 +642,6 @@ findings "$head"
 got=$(gate "$id" --dry-run); expect 4 needs_human 'delegation: merge=B < tier C'
 jq -e '.tier == "C" and (.tier_reasons | any(contains("package/gate.json")))' "$tmp/out" >/dev/null
 ok 'レベル C の変更は委譲 merge B の外で needs_human'
-# ADR-0078 受け入れ条件 10（ADR-0078 決めたこと 15）: 毎回読む 3 つの文の字数の上限の検査の節と、上限の値のファイルを変える PR もレベル C
-for p in tests/package/63-read-every-time-size.sh tests/package/63-read-every-time-limits.txt; do
-    pr "$p" 1
-    rereport
-    findings "$head"
-    got=$(gate "$id" --dry-run); expect 4 needs_human 'delegation: merge=B < tier C'
-    jq -e --arg p "$p" '.tier == "C" and (.tier_reasons | any(contains($p)))' "$tmp/out" >/dev/null ||
-        die "$p の変更がレベル C にならない: $(jq -c '{tier, tier_reasons}' "$tmp/out")"
-done
-pr package/gate.json 1
-rereport
-findings "$head"
-ok '字数の上限の検査の節と上限の値のファイルを変える PR はレベル C（ADR-0078 受け入れ条件 10）'
 # ADR-0041 受け入れ条件 3（ADR-0041 決めたこと 3）: 型 andon で grant の無いプロジェクトでも、レベル C の PR は今までどおり needs_human
 cp project.json "$tmp/p0.json"
 jq '.delegation = {"version": 1, "project": "demo", "preset": "andon", "grants": []}' "$tmp/p0.json" > project.json
