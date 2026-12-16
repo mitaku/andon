@@ -82,19 +82,20 @@ func (p *project) logMark() string {
 
 func (p *project) quietKey(kind, id string) string { return p.l.Slug + "|" + kind + "|" + id }
 
-// mergeQuiet は課題 id に andon issue merge を打たずに済むか。打つときは打った巡の log.jsonl の印を控える（プロセスの中だけ）。
+// mergeQuiet は課題 id に andon issue merge を打たずに済むか。印は merge が通ったあとで mergeDone が控える。
 func (p *project) mergeQuiet(id string, now time.Time) bool {
 	mark := p.logMark()
 	w, ok := p.merging[id]
-	key := p.quietKey("merge", id)
-	if mark != "" && MergeQuiet(w, ok, p.c.marks[key] == mark, now) {
-		return true
-	}
+	return mark != "" && MergeQuiet(w, ok, p.c.marks[p.quietKey("merge", id)] == mark, now)
+}
+
+// mergeDone は、課題 id の andon issue merge が通った（出力を読めた）巡の log.jsonl の印を控える（プロセスの中だけ）。
+// 落ちた巡（鍵を取れない・出力が読めない・gh の上限で打たなかった）は控えず、次の巡で打ち直す。
+func (p *project) mergeDone(id string) {
 	if p.c.marks == nil {
 		p.c.marks = map[string]string{}
 	}
-	p.c.marks[key] = mark
-	return false
+	p.c.marks[p.quietKey("merge", id)] = p.logMark()
 }
 
 // settleQuiet は課題 t に andon issue settle を打たずに済むか。

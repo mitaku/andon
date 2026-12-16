@@ -1,7 +1,11 @@
 package issue
 
 import (
+	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +17,7 @@ import (
 type quietSnap struct {
 	calls, rows             int
 	merge, settle, question string
+	issue, hc               string // 課題の置き場の全部のファイル（library の gate の記録・問いの控え・予約の控えを含む）と、偽の hc に打ったもの
 }
 
 func (f *gateflow) quietSnap(id string) quietSnap {
@@ -23,7 +28,30 @@ func (f *gateflow) quietSnap(id string) quietSnap {
 		merge:    f.read(dispatcher.MergePath(f.l.Slug)),
 		settle:   f.read(dispatcher.SettlePath(f.l.Slug)),
 		question: f.read(filepath.Join(f.l.Dir, "issues", id, "questions.yaml")),
+		issue:    f.tree(filepath.Join(f.l.Dir, "issues", id)),
+		hc:       f.tree(f.hc),
 	}
+}
+
+// tree は dir の下の全部のファイルのパスと中身を並べた文字列。
+func (f *gateflow) tree(dir string) string {
+	f.t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s\n%s\n", path, body)
+		return nil
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return b.String()
 }
 
 // dispatcher は、andon issue merge と settle を打っても答えが変わらない間は打たない（dispatcher.MergeQuiet・SettleQuiet。
@@ -79,6 +107,28 @@ func TestQuietWindowsChangeNothing(t *testing.T) {
 	f.round(id)
 	if f.states() == n || len(f.lines(filepath.Join(f.gh, "calls"))) == reads {
 		t.Fatal("窓が過ぎたのに merge・settle が GitHub に聞かない")
+	}
+
+	// 閉じた PR（CLOSED を聞いたあと）: settle の判定が通る間に打っても何も変えない（閉じた知らせは聞いた巡に 1 回だけ）
+	f.write(filepath.Join(f.gh, "closed"), "")
+	f.settleDue(id)
+	f.due(id)
+	f.round(id)
+	if f.settleRecord()[id].State != "CLOSED" {
+		t.Fatalf("前提: settle が PR を閉じたと記録しない: %+v", f.settleRecord()[id])
+	}
+	if mq, sq := quiet(); !sq {
+		t.Fatalf("前提: 閉じた PR で settle の判定が通らない（merge %v）: %+v", mq, f.settleRecord()[id])
+	}
+	before = f.quietSnap(id)
+	if s := f.settle(id); len(s.Notify) != 0 || len(s.Log) != 0 {
+		t.Fatalf("閉じた PR で、打たずに済むと決めた間の settle が通知かログを返した: %+v", s)
+	}
+	if after := f.quietSnap(id); after != before {
+		t.Fatalf("閉じた PR で、打たずに済むと決めた間の settle が何かを変えた:\n前 %+v\n後 %+v", before, after)
+	}
+	if err := os.Remove(filepath.Join(f.gh, "closed")); err != nil {
+		t.Fatal(err)
 	}
 
 	// 作業中に戻した課題: settle の判定が通る間に打っても何も変えない

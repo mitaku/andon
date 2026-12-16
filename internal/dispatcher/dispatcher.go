@@ -350,7 +350,6 @@ func (p *project) pass() (bool, error) {
 	// 先に片付けたレビュアーに、写しの review のまま打ってしまう
 	p.closeReturned(time.Now())
 	busy := false
-	at := time.Now()
 	for _, t := range p.tasks {
 		status := t.Str("status")
 		busy = busy || status == "doing" || status == "review"
@@ -358,7 +357,7 @@ func (p *project) pass() (bool, error) {
 			if isEngineer(t) && t.Str("repo") != "" && (status == "review" || status == "doing") {
 				// Chief Engineer の文書の PR はオーナーがマージする。gate は回さず、オーナーのマージだけ見て片付ける（dispatcher.md §2.7）。
 				// doing の間は片付けず、PR の印だけを揃える（review で付けた緑を赤に。ADR-0056 決めたこと 6）
-				if rep, err := contract.ReadReport(filepath.Join(p.l.Library(t.Str("id")), "report.json")); err == nil && !p.settleQuiet(t, rep, at) {
+				if rep, err := contract.ReadReport(filepath.Join(p.l.Library(t.Str("id")), "report.json")); err == nil && !p.settleQuiet(t, rep, time.Now()) {
 					p.humanMerge(t, rep)
 				}
 			}
@@ -373,15 +372,16 @@ func (p *project) pass() (bool, error) {
 			if rep.ReviewRequest != nil {
 				p.reviewRequest(t, rep)
 			}
-			if !p.settleQuiet(t, rep, at) {
+			if !p.settleQuiet(t, rep, time.Now()) {
 				p.humanMerge(t, rep) // doing のうちにオーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
 			}
 		case "review":
 			// 打っても答えが変わらない間は打たない（quiet.go。dispatcher.md §2.1.1 の 5）
-			if !p.mergeQuiet(t.Str("id"), at) {
-				p.merge(t) // gate とマージと片付け（andon issue merge。dispatcher.md §5 の P6a）
+			// 時刻は判定のたびに取る（前の課題の gate が長くかかった巡でも、1 分の窓を短く読まない）
+			if !p.mergeQuiet(t.Str("id"), time.Now()) && p.merge(t) {
+				p.mergeDone(t.Str("id")) // gate とマージと片付け（andon issue merge。dispatcher.md §5 の P6a）
 			}
-			if !p.settleQuiet(t, rep, at) {
+			if !p.settleQuiet(t, rep, time.Now()) {
 				p.humanMerge(t, rep) // オーナーが GitHub でマージした（andon issue settle。dispatcher.md §2.7）
 			}
 		}

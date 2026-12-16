@@ -39,6 +39,9 @@ exit 0
 const quietAndon = `#!/bin/sh
 d=$FAKE_KANBAN
 echo "andon $*" >> "$d/calls"
+[ "$2" = merge ] && [ -e "$d/slow" ] && sleep "$(cat "$d/slow")"
+[ "$2" = merge ] && [ -e "$d/mergefail" ] && { echo "lock を取れない" >&2; exit 1; }
+[ "$2" = merge ] && [ -e "$d/mergegarbage" ] && { echo "読めない出力"; exit 0; }
 echo '{"issue":"'"$3"'","state":"skip","auto":false,"log":[],"notify":[]}'
 `
 
@@ -377,5 +380,96 @@ func TestCloseReturnedLooksOncePerMinute(t *testing.T) {
 	p.forgetQuiet()
 	if len(p.c.looked) != 0 {
 		t.Fatalf("done のレビュアーの印が残った: %v", p.c.looked)
+	}
+}
+
+// 変種: merge が落ちた巡（鍵を取れない・出力が読めない）は、打った印を控えない。log.jsonl が動いた巡に merge が落ちても、次の巡で
+// 打ち直す（止めや問いを、PR を聞く 1 分を待たずに読む）。
+func TestPassQuietRetriesFailedMerge(t *testing.T) {
+	const n = 3
+	c := newQuietCell(t, n)
+	if m, _, _ := c.pass(); m != n {
+		t.Fatalf("前提: 1 巡目に merge を %d 回打った（want %d）", m, n)
+	}
+	f, err := os.OpenFile(filepath.Join(c.led, "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, `{"at":%q,"by":"terminal:t6","id":"S-0001","change":{"hold":"S-0099"}}`+"\n", time.Now().UTC().Format(time.RFC3339))
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.d, "mergefail"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, _ := c.pass(); m != n {
+		t.Fatalf("前提: log.jsonl が動いた巡に merge を %d 回打った（want %d）", m, n)
+	}
+	if err := os.Remove(filepath.Join(c.d, "mergefail")); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, _ := c.pass(); m != n {
+		t.Fatalf("merge が落ちた次の巡に merge を %d 回打った（want %d。落ちた巡は打った印にしない）", m, n)
+	}
+	if m, _, _ := c.pass(); m != 0 {
+		t.Fatalf("merge が通った次の巡に merge を %d 回打った（want 0）", m)
+	}
+}
+
+// 変種: 1 分の窓は課題ごとに、判定するその時の時刻で測る。前の工程（gate を回す merge）が長くかかった巡でも、巡の頭の時刻で
+// 測って、もう 1 分たった settle を打たずに済ませない。
+func TestPassQuietMeasuresNowPerIssue(t *testing.T) {
+	c := newQuietCell(t, 1)
+	c.age(58 * time.Second)
+	if err := os.WriteFile(filepath.Join(c.d, "slow"), []byte("3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, s, _ := c.pass(); m != 1 || s != 1 {
+		t.Fatalf("merge に 3 秒かかった巡に打った数 = merge %d・settle %d（want 1・1。settle の記録は判定の時に 61 秒前）", m, s)
+	}
+}
+
+// 変種: merge が終了コード 0 でも出力を JSON として読めない巡も、打った印を控えない。
+func TestPassQuietRetriesUnreadableMerge(t *testing.T) {
+	const n = 2
+	c := newQuietCell(t, n)
+	if err := os.WriteFile(filepath.Join(c.d, "mergegarbage"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, _ := c.pass(); m != n {
+		t.Fatalf("前提: 1 巡目に merge を %d 回打った（want %d）", m, n)
+	}
+	if err := os.Remove(filepath.Join(c.d, "mergegarbage")); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, _ := c.pass(); m != n {
+		t.Fatalf("出力の読めない merge の次の巡に merge を %d 回打った（want %d）", m, n)
+	}
+}
+
+// 変種: 前の課題の merge が長くかかった巡で、後ろの課題の merge の窓も判定の時の時刻で測る。1 本目は判定が無いので毎巡打つ。
+func TestPassQuietMeasuresMergeNowPerIssue(t *testing.T) {
+	c := newQuietCell(t, 2)
+	if m, _, _ := c.pass(); m != 2 {
+		t.Fatalf("前提: 1 巡目に merge を %d 回打った（want 2）", m)
+	}
+	c.age(58 * time.Second)
+	rec := map[string]contract.Merging{}
+	b, err := os.ReadFile(MergePath("sample-site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	w := rec["S-0001"]
+	w.Decision = ""
+	rec["S-0001"] = w
+	c.write(MergePath("sample-site"), rec)
+	if err := os.WriteFile(filepath.Join(c.d, "slow"), []byte("3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, _ := c.pass(); m != 2 {
+		t.Fatalf("前の課題の merge に 3 秒かかった巡に merge を %d 回打った（want 2。2 本目は判定の時に 61 秒前に聞いた）", m)
 	}
 }
