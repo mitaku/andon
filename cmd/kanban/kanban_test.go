@@ -754,13 +754,15 @@ func TestEmptyReportIsRefused(t *testing.T) {
 	root := newLedger(t)
 	file := filepath.Join(taskDir(root, "W-0001"), "report.md")
 	logFile := filepath.Join(root, "kanban", "log.jsonl")
-	for _, stdin := range []string{"", "\n", "  \n\t\n", "\r\n"} {
+	for _, stdin := range []string{"", "\n", "  \n\t\n", "\r\n", "\u3000\n"} {
 		before, _ := os.ReadFile(logFile)
 		msg := kanbanFails(t, root, stdin, "report", "W-0001")
 		if !strings.Contains(msg, "empty") {
 			t.Errorf("stdin %q: the reason doesn't say the report is empty: %q", stdin, msg)
 		}
-		kanbanFails(t, root, stdin, "report", "W-0001", "--append")
+		if msg := kanbanFails(t, root, stdin, "report", "W-0001", "--append"); !strings.Contains(msg, "empty") {
+			t.Errorf("stdin %q with --append: the reason doesn't say the report is empty: %q", stdin, msg)
+		}
 		if exists(file) {
 			t.Fatalf("stdin %q: report.md written", stdin)
 		}
@@ -772,8 +774,12 @@ func TestEmptyReportIsRefused(t *testing.T) {
 	if code := run([]string{"report", "W-0001"}, root, strings.NewReader("Commit: abc\n## 指摘\n"), &out, &errb); code != 0 {
 		t.Fatalf("a report with text: exit %d: %s", code, errb.String())
 	}
+	before, _ := os.ReadFile(logFile)
 	kanbanFails(t, root, " \n", "report", "W-0001")
 	kanbanFails(t, root, "", "report", "W-0001", "--append")
+	if after, _ := os.ReadFile(logFile); string(after) != string(before) {
+		t.Fatalf("an empty report over the one before changed log.jsonl: %q", after[len(before):])
+	}
 	if got, _ := os.ReadFile(file); string(got) != "Commit: abc\n## 指摘\n" {
 		t.Fatalf("an empty report changed the one before: %q", got)
 	}
