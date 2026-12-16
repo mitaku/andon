@@ -55,6 +55,7 @@ var unchecked = map[string]struct {
 	"internal/retro/retro.go":                  {map[string]int{"contract.Marshal": 1}, "秘密を伏せたあとの出力（Redacted が照らす）"},
 	"internal/redact/redact.go":                {map[string]int{"json.NewEncoder": 1}, "秘密を伏せる途中の写し（伏せたあとを呼び出し元の Write・Encode・Redacted が照らす）"},
 	"internal/trace/output.go":                 {map[string]int{"json.NewEncoder": 1}, "andon issue trace の --json（schema の無い見せる形）と --otlp（約束の外の、OpenTelemetry の OTLP の JSON）"},
+	"internal/trace/open.go":                   {map[string]int{"json.Marshal": 1}, "andon issue trace --open が span 1 つの大きさを測るだけ（書くのは output.go の write）"},
 	"internal/tray/tray.go":                    {map[string]int{"json.Marshal": 1}, "andon tray serve の宛先の控え（セルの中だけで読む、schema の無い控え）"},
 	"internal/triage/triage.go":                {map[string]int{"json.NewEncoder": 1}, "トリアージの出力（schema の無い形）"},
 }
