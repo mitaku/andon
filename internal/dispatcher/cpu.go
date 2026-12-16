@@ -60,6 +60,8 @@ type cpuSeen struct {
 	Cmd   string   `json:"cmd,omitempty"`
 	Args  []string `json:"args,omitempty"`
 	Issue string   `json:"issue,omitempty"`
+	// Recent は hold の直の子が、前の記録までの間に端末の木（自分と子孫）で使った tick。終わった端末へ割る重み。差の無い記録は持たない
+	Recent *int64 `json:"recent,omitempty"`
 }
 
 // CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
@@ -160,10 +162,11 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	// 累計が戻ったか pid 1 が替わったら、コンテナが起き直した（累計が前より大きくても、前の記録との差に意味が無い）
 	issues := issueOf(procs)
 	holds := holdsOf(procs)
+	var recent map[int]int64
 	if lastErr != nil || last == nil || usage < last.Usage || last.Init != init || !at.After(last.At) {
 		line.Baseline = true
 	} else {
-		fillDelta(&line, last, procs, issues, holds, at)
+		recent = fillDelta(&line, last, procs, issues, holds, at)
 	}
 	forks, forksOK := readForks()
 	// 前の記録の processes が負なら記録が壊れている（差が大きな数か溢れた数になる）ので、書かない
@@ -185,6 +188,10 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 			seen.Term = true
 			seen.Cmd, seen.Args = cmdOf(p.pid)
 			seen.Issue = issues[p.pid]
+			if !line.Baseline {
+				r := recent[p.pid]
+				seen.Recent = &r
+			}
 		}
 		next.Procs[p.key] = seen
 	}
@@ -220,7 +227,8 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 
 // fillDelta は前の記録からの差を行に書く。プロセスの分は attribute で分け、hold の直の子（hc の端末）が間に終わった分は
 // holdTails で端末へ付け直す。cgroup の差からプロセスの分の和を引いた残りは unassigned_usec（近似の誤り。負にもなる）に書く。
-func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, issues map[int]string, holds map[int]bool, at time.Time) {
+// hold の直の子ごとに、間に端末の木（自分と子孫）が使った tick を返す（次の間に終わった端末へ割る重み）。
+func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, issues map[int]string, holds map[int]bool, at time.Time) map[int]int64 {
 	line.Secs = int64(at.Sub(last.At).Round(time.Second) / time.Second)
 	line.Delta = map[string]int64{}
 	for k, v := range line.Cgroup {
@@ -234,6 +242,28 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, issues map[int
 		sys = attribute(last.Procs, procs, true)
 	}
 	tails := holdTails(last.Procs, procs, holds, used, sys)
+	recent := map[int]int64{}
+	ppid := map[int]int{}
+	for _, p := range procs {
+		ppid[p.pid] = p.ppid
+	}
+	for i, p := range procs {
+		if used[i] <= 0 {
+			continue
+		}
+		cur := p.pid
+		for depth := 0; depth < 64; depth++ {
+			par, ok := ppid[cur]
+			if !ok || par == cur {
+				break
+			}
+			if holds[par] {
+				recent[cur] += used[i]
+				break
+			}
+			cur = par
+		}
+	}
 	type unit struct {
 		pid, ppid int
 		cmd       string
@@ -311,6 +341,7 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, issues map[int
 	}
 	rest := line.Delta["usage_usec"] - sum
 	line.Unassigned = &rest
+	return recent
 }
 
 // topCmds はコマンドの頭ごとの和のうち、多い順に cpuCmds 個を残し、ほかを "-" に足す（間の中で終わった検査の時間は待った親の頭に入る）。
@@ -433,9 +464,10 @@ type cpuTail struct {
 // 直の子（前の記録で term の印を持つ端末）へ付け直す（used・sys の hold の分から引き、付け直した分を返す）。hc の端末は
 // どれも hold の子なので、裏で回した検査が間に終わると、最後の記録から終わるまでの分が hold の cutime に入り、hold の頭に付いて
 // 課題の印も落ちる。付け直す分は、attribute が出した hold の分から hold 自身の時間（utime・stime）の増えを除いたもの。
-// 消えた端末が 1 つなら全部、複数なら前の記録の分で割る（前の記録の分が全部 0 なら等分）。間に生まれて間に終わった端末は
-// 前の記録に無く、どれに付けるか分からないので、消えた端末が無ければ hold に残す。前の形の記録（hold が kids を持たない）・
-// zombie の hold・付け直す分が 0 以下の hold は、今までどおり hold に付ける。
+// 消えた端末が 1 つなら全部、複数なら前の間に端末の木が使った分（recent）で割る。recent を持たない端末がある・和が 0 なら
+// 一生の分で、それも 0 なら等分。間に生まれて間に終わった端末は前の記録に無く見分けられないので、同じ間に終わった前の記録の
+// 端末があればその分に混ざり、無ければ hold に残る。前の形の記録（hold が kids を持たない）・zombie の hold・付け直す分が
+// 0 以下の hold は、今までどおり hold に付ける。
 func holdTails(last map[string]cpuSeen, procs []cpuProcInfo, holds map[int]bool, used, sys []int64) []cpuTail {
 	now := map[string]bool{}
 	for _, p := range procs {
@@ -447,51 +479,96 @@ func holdTails(last map[string]cpuSeen, procs []cpuProcInfo, holds map[int]bool,
 		if !holds[p.pid] || p.zombie || !ok || prev.Kids == nil {
 			continue
 		}
-		var keys []string
-		for k, g := range last {
-			if !now[k] && g.Term && g.PPID == p.pid {
-				keys = append(keys, k)
-			}
+		type term struct {
+			key       string
+			pid       int
+			start     int64
+			seen      cpuSeen
+			used, sys int64
 		}
-		if len(keys) == 0 {
+		var terms []term
+		for k, g := range last {
+			if now[k] || !g.Term || g.PPID != p.pid {
+				continue
+			}
+			// 鍵が「pid:起動の時刻」の形でない（壊れた記録の）端末には付けない
+			ps := strings.SplitN(k, ":", 2)
+			pid, err1 := strconv.Atoi(ps[0])
+			if err1 != nil || pid <= 0 || len(ps) != 2 {
+				continue
+			}
+			start, err2 := strconv.ParseInt(ps[1], 10, 64)
+			if err2 != nil {
+				continue
+			}
+			terms = append(terms, term{key: k, pid: pid, start: start, seen: g})
+		}
+		if len(terms) == 0 {
 			continue
 		}
-		tail := used[i] - ((p.ticks - p.kids) - (prev.Ticks - *prev.Kids))
+		// hold 自身の時間の増えを除く。壊れた記録で増えが負に出ても、hold の分より多くは付け直さない
+		tail := min(used[i]-((p.ticks-p.kids)-(prev.Ticks-*prev.Kids)), used[i])
 		if tail <= 0 {
 			continue
 		}
 		var tailSys int64
 		if sys != nil && prev.KidsSys != nil {
-			tailSys = min(max(sys[i]-((p.sys-p.kidsSys)-(prev.Sys-*prev.KidsSys)), 0), tail)
+			tailSys = min(max(sys[i]-((p.sys-p.kidsSys)-(prev.Sys-*prev.KidsSys)), 0), tail, max(sys[i], 0))
 		}
-		sort.Strings(keys)
-		var weight int64
-		for _, k := range keys {
-			weight += max(last[k].Ticks, 0)
-		}
-		share := func(total int64, k string) int64 {
-			if weight <= 0 {
-				return total / int64(len(keys))
-			}
-			return int64(float64(total) * float64(max(last[k].Ticks, 0)) / float64(weight))
-		}
-		var gaveUsed, gaveSys int64
-		for j, k := range keys {
-			t := cpuTail{ppid: p.pid, seen: last[k]}
-			pidStart := strings.SplitN(k, ":", 2)
-			t.pid, _ = strconv.Atoi(pidStart[0]) //nolint:errcheck // 鍵は「pid:起動の時刻」。読めない欄は 0
-			if len(pidStart) == 2 {
-				t.start, _ = strconv.ParseInt(pidStart[1], 10, 64) //nolint:errcheck // 同上
-			}
-			if j == len(keys)-1 {
-				// 割った端数は最後の端末に足し、付け直した和を hold から引いた分と同じにする
-				t.used, t.sys = tail-gaveUsed, tailSys-gaveSys
+		sort.Slice(terms, func(a, b int) bool { return terms[a].key < terms[b].key })
+		// 重みは前の間に端末の木が使った分。全部の端末が持っていて和が正のときだけで、ほかは一生の分、それも 0 なら等分
+		weights := make([]float64, len(terms))
+		var recentSum, lifeSum float64
+		allRecent := true
+		for _, tm := range terms {
+			if tm.seen.Recent == nil {
+				allRecent = false
 			} else {
-				t.used, t.sys = share(tail, k), share(tailSys, k)
+				recentSum += float64(max(*tm.seen.Recent, 0))
 			}
-			gaveUsed += t.used
-			gaveSys += t.sys
-			out = append(out, t)
+			lifeSum += float64(max(tm.seen.Ticks, 0))
+		}
+		for j, tm := range terms {
+			switch {
+			case allRecent && recentSum > 0:
+				weights[j] = float64(max(*tm.seen.Recent, 0)) / recentSum
+			case lifeSum > 0:
+				weights[j] = float64(max(tm.seen.Ticks, 0)) / lifeSum
+			default:
+				weights[j] = 1 / float64(len(terms))
+			}
+		}
+		// 割った端数は、割り切れない分の大きい端末から 1 つずつ足す（和は付け直す分と同じ）
+		frac := make([]float64, len(terms))
+		var gave int64
+		for j := range terms {
+			x := float64(tail) * weights[j]
+			terms[j].used = int64(x)
+			frac[j] = x - float64(terms[j].used)
+			gave += terms[j].used
+		}
+		order := make([]int, len(terms))
+		for j := range order {
+			order[j] = j
+		}
+		sort.SliceStable(order, func(a, b int) bool { return frac[order[a]] > frac[order[b]] })
+		for n := 0; gave < tail; n++ {
+			terms[order[n%len(order)]].used++
+			gave++
+		}
+		// カーネルの時間は端末の分に比べて割り、端数はまだ端末の分に届いていない端末に足す（どの端末でも端末の分を超えない）
+		var gaveSys int64
+		for j := range terms {
+			terms[j].sys = int64(float64(tailSys) * float64(terms[j].used) / float64(tail))
+			gaveSys += terms[j].sys
+		}
+		for j := 0; gaveSys < tailSys && j < len(terms); j++ {
+			add := min(terms[j].used-terms[j].sys, tailSys-gaveSys)
+			terms[j].sys += add
+			gaveSys += add
+		}
+		for _, tm := range terms {
+			out = append(out, cpuTail{pid: tm.pid, ppid: p.pid, seen: tm.seen, start: tm.start, used: tm.used, sys: tm.sys})
 		}
 		used[i] -= tail
 		if sys != nil {
