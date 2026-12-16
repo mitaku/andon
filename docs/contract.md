@@ -189,7 +189,7 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
 | `checked` | 文字列の並び（任意。1 行以上。空の行を書かない） | この回に何を確かめたかを、セルの外の人が読める文で 1 行ずつ書く。前の回の指摘が直ったかもここに書く。PR の Artifact の「レビュー」が読む。gate は読まない（同じ決めたこと 7） |
 
 - 無い・JSON でない・形が違う → missing。`commit` 違い → stale。報告の Markdown は読まない。
-- `commit` が head と違っても、PR の差分が同じなら current として head に引き継ぐ。PR の差分は、その commit と `origin/HEAD` の merge-base から commit までの diff で、hunk の行番号と index の行を除いて、空白も含めて同じなら同じとする（衝突の無い rebase で head だけが変わった。git は課題の worktree で打つ）。空白の違いを無視する `git patch-id` は使わない。worktree・commit・`origin/HEAD` が無いときは引き継がない。`andon issue review-request` は、引き継いだレビューがあれば頼まない（[decisions/2026-11-20-review-carry-same-patch.md](decisions/2026-11-20-review-carry-same-patch.md)）。
+- `commit` が head と違っても、PR の差分が同じなら current として head に引き継ぐ。PR の差分は、その commit と `origin/HEAD` の merge-base から commit までの diff で、hunk の行番号と index の行を除いて、空白も含めて同じなら同じとする（衝突の無い rebase で head だけが変わった。git は課題の worktree で打つ）。空白の違いを無視する `git patch-id` は使わない。worktree・commit・`origin/HEAD` が無いときは引き継がない。`andon issue review-request` は、引き継いだレビューがあれば頼まない（[decisions/2026-11-20-review-carry-same-patch.md](decisions/2026-11-20-review-carry-same-patch.md)）。差分の起点が同じ 2 つの commit は、tree も同じときだけ引き継ぐ（[decisions/2026-12-16-review-carry-same-base-compares-tree.md](decisions/2026-12-16-review-carry-same-base-compares-tree.md)）。
 - 書き手はレビュアー。読み手: gate（`must_fix` 以上の件数）・担当（振り分け。`must_fix` 以上を直し、未満は `report.json` の `waived` に理由つきで残す。`preexisting: true` は振り分けない）・振り返り（繰り返し出た指摘を観点へ）。
 - gate が `must_fix` に数えないもの（どちらも機械が記録から決める。申告で gate を緩めない）:
   - `preexisting: true` の指摘（場所が PR の差分で足した行なら数える）。
