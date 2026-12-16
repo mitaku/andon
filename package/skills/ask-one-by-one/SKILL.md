@@ -39,7 +39,7 @@ description: kanban と hc のプロジェクトの Chief of Staff（CoS）と C
    マージの依頼は、PR の URL・何の変更か・レビューの結果・CI の結果を書く。マージは gate の問いとして kanban に残り、オーナーがマージすれば dispatcher が拾う。
    マージの依頼の行の `holds`（`andon waiting list --json`）が1件以上のときだけ、その件数を N として依頼に「この後ろで N 件が待っている」を書き足す。N は `holds` の件数をそのまま使い、自分で数え直さない。後ろで待つオーナーの課題も N に入る。ほかの返事にオーナー待ちの件数を添える行は足さない。
 2. **Chief Engineer は、選択肢で答えられる問いをダイアログで出す**（止まるのは Chief Engineer の端末だけで、ラインは止まらない）。
-   推奨案を先頭に置き、label の末尾に「(Recommended)」。各選択肢の description に理由・副作用を1行。比べたい具体物（設定の差・文面案）があれば preview に入れる。
+   推奨案を先頭に置き、label の末尾に「(Recommended)」。各選択肢の description に理由・副作用を1行。比べたい具体物（設定の差・文面案）があれば preview に入れる。ダイアログが preview を断る（label と description だけを受ける）ときは、比べたい具体物をファイルに書いて `andon file publish` で出し、出力の1行を question 本文に書いて聞き直すか、具体物を返事の本文に書いてから聞き直す。
    ダイアログだけで完結させる。ダイアログが開いている間、オーナーには直前の本文が見えないことがある。背景は question 本文に1〜2文で入れる。
    他にも待っている問いがあれば「あと N 問」を question 本文の末尾に入れる。header は短い分類語。1回の呼び出しで questions は1つだけ。
    本文で問いを書くのは、自由記述が要るときと、その harness に選択式の質問 UI が無いとき（Codex 等）だけ。
