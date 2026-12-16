@@ -58,7 +58,8 @@ grep -q '^1\. \*\*`release` があれば、切る前に壊した変更の候補�
 # 信号から切る課題は andon issue create --signal で key を links に書き、依頼書に「再現:」の行を求める（docs/decisions/2026-12-16-signal-issue-key-and-repro.md）
 grep -q '^2\. \*\*直す課題に切る\*\*.*`andon issue create "<タイトル>" … --brief - --signal <key> --link <PR の URL>`' <<<"$cos1" &&
   grep -q '「再現:」の行には、失敗を再現する command と.*`andon issue record <id> --expect fail -- <command>`' <<<"$cos1" || miss="$miss signal の課題を --signal で足す"
-grep -q '^再現: <失敗を再現する command>。直す前の木で andon issue record <id> --expect fail -- <command> を撮り' "$pb/brief.md" || miss="$miss 信号の課題の雛形の再現の欄"
+awk '/^## /{s = ($0 == "## 信号の課題の雛形")} s' "$pb/brief.md" |
+  grep -q '^再現: <失敗を再現する command>。直す前の木で andon issue record <id> --expect fail -- <command> を撮り' || miss="$miss 信号の課題の雛形の再現の欄"
 grep -q '^## 観察の課題の報告を受けたら$' <<<"$cos1" && grep -q '\*\*ラインは何もしない\*\*' <<<"$cos1" || miss="$miss 観察の報告をオーナーへ返すだけ"
 block "$pb/brief.md" '# <id> 観察: ' | grep -q '^完了条件: report.json の observation' || miss="$miss 観察の課題の雛形"
 grep -q '^| `signal` の行' "$pb/watch.md" || miss="$miss news の表の signal の行"

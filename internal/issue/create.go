@@ -1,6 +1,7 @@
 package issue
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -153,7 +154,7 @@ func Create(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	var links []string
 	if sigKey != "" {
-		if links, err = signalLinks(l.Slug, sigKey, extra); err != nil {
+		if links, err = signalLinks(l, sigKey, extra); err != nil {
 			return refuse(exitFail, "%v", err)
 		}
 	}
@@ -235,12 +236,13 @@ func (p *createPlan) run(l *ledger.Ledger, stdin io.Reader, stderr io.Writer, br
 		if strings.TrimSpace(text) == "" {
 			return fmt.Errorf("依頼書（--brief %s）が空。< brief.md の付け忘れでないか。何も足していない", brief)
 		}
-		switch {
-		case p.signal != "" && !reproRe.MatchString(text):
-			return fmt.Errorf("--signal %s の課題の依頼書に「再現:」の行が無い。失敗を再現する command と、直す前の木で撮る失敗を期待する記録（andon issue record <id> --expect fail -- <command>）を書く。何も足していない", p.signal)
-		case p.signal == "":
-			if k := signalNamed(l.Slug, text, stderr); k != "" {
-				return fmt.Errorf("依頼書が信号 %s を指している。信号から切る課題は --signal %s を渡す（links に key を書き、依頼書に「再現:」の行を求める）。何も足していない", k, k)
+		if why := checkSignalBrief(l.Slug, p.signal, text, stderr); why != "" {
+			return errors.New(why)
+		}
+		// 確かめた中身をそのまま足す。kanban add に --brief <ファイル> を渡すと、確かめたあとに書き換わったファイルを読み直す
+		for i := 0; i+1 < len(p.Add) && p.Add[i] != "--"; i++ {
+			if p.Add[i] == "--brief" {
+				p.Add[i+1] = "-"
 			}
 		}
 		// 欄にだけ書いた値（渡し忘れた予約キー）を、欄の書き直しで黙って捨てない。command が補った値は渡していないものとして照らす

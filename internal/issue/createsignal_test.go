@@ -11,26 +11,29 @@ import (
 )
 
 const (
-	ciKey   = "github.com/example/sample-site/tests.yml@main"
-	ciURL   = "https://github.com/example/sample-site/actions/runs/123"
-	bugKey  = "github.com/example/sample-site#12"
-	bugURL  = "https://github.com/example/sample-site/issues/12"
-	prURL   = "https://github.com/example/sample-site/pull/7"
-	repro   = "再現: bash tests/x.sh が落ちる。andon issue record <id> --expect fail -- bash tests/x.sh\n"
-	sigBody = "# 信号の課題\n解決すべき問題: main の CI が赤い。\n"
+	ciKey    = "github.com/example/sample-site/tests.yml@main"
+	ciURL    = "https://github.com/example/sample-site/actions/runs/123"
+	bugKey   = "github.com/example/sample-site#12"
+	otherKey = "github.com/example/sample-site/lint.yml@main"
+	goneKey  = "github.com/example/sample-site/e2e.yml@main"
+	bugURL   = "https://github.com/example/sample-site/issues/12"
+	prURL    = "https://github.com/example/sample-site/pull/7"
+	repro    = "再現: bash tests/x.sh が落ちる。andon issue record <id> --expect fail -- bash tests/x.sh\n"
+	sigBody  = "# 信号の課題\n解決すべき問題: main の CI が赤い。\n"
 )
 
 // writeSignals は sample-site の信号の記録（main の CI の now と、issue の later）を置く。
 func writeSignals(t *testing.T) {
 	t.Helper()
-	rec := func(source, key, url, weight string) map[string]any {
+	rec := func(source, key, url, weight string, active ...bool) map[string]any {
 		return map[string]any{"source": source, "project": "sample-site", "key": key, "url": url, "title": "t", "weight": weight,
 			"fingerprint": signal.Fingerprint(source, key), "first_seen": "2026-12-01T00:00:00Z", "last_seen": "2026-12-01T00:00:00Z",
-			"count": 1, "active": true, "episodes": 1, "delivered_episode": 0}
+			"count": 1, "active": len(active) == 0, "episodes": 1, "delivered_episode": 0}
 	}
 	path := signal.Path("sample-site")
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	body := js(map[string]any{"signals": []any{rec("github-ci", ciKey, ciURL, "now"), rec("github-issues", bugKey, bugURL, "later")}})
+	body := js(map[string]any{"signals": []any{rec("github-ci", ciKey, ciURL, "now"), rec("github-issues", bugKey, bugURL, "later"),
+		rec("github-ci", otherKey, "https://github.com/example/sample-site/actions/runs/124", "now"), rec("github-ci", goneKey, "https://github.com/example/sample-site/actions/runs/5", "now", false)}})
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -77,12 +80,21 @@ func TestCreateSignalRefuses(t *testing.T) {
 		rc          int
 		want        string
 	}{
-		{"key なしで依頼書が run の url を指す", sigBody + "失敗の run: " + ciURL + "\n", nil, exitFail, "依頼書が信号 " + ciKey + " を指している。信号から切る課題は --signal " + ciKey + " を渡す"},
+		{"key なしで依頼書が run の url を指す", sigBody + "失敗の run: " + ciURL + "\n", nil, exitFail, "依頼書が信号 " + ciKey + " を指している。信号から切る課題は --signal <key> を渡す"},
 		{"key なしで依頼書が key を指す", sigBody + "信号の key は " + ciKey + "。\n", nil, exitFail, "依頼書が信号 " + ciKey + " を指している"},
+		{"key なしで url のあとに句点", sigBody + ciURL + ".\n", nil, exitFail, "依頼書が信号 " + ciKey},
+		{"key なしで job の url", sigBody + ciURL + "/job/9\n", nil, exitFail, "依頼書が信号 " + ciKey},
+		{"key なしで url にクエリ", sigBody + ciURL + "?pr=1#step\n", nil, exitFail, "依頼書が信号 " + ciKey},
+		{"key なしで key= の形", sigBody + "key=" + ciKey + ":\n", nil, exitFail, "依頼書が信号 " + ciKey},
 		{"key なしで依頼書が括弧の中の url を指す", sigBody + "run（" + ciURL + "）\n", nil, exitFail, "依頼書が信号 " + ciKey + " を指している"},
 		{"記録に無い key", sigBody + repro, []string{"--signal", "github.com/example/sample-site/other.yml@main"}, exitFail, "は信号の記録（"},
 		{"再現の行が無い", sigBody, []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
 		{"再現の行が空", sigBody + "再現:\n", []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
+		{"再現の行が「なし」", sigBody + "再現: なし\n", []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
+		{"再現の行が全角の空白だけ", sigBody + "再現：\u3000\n", []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
+		{"再現の行が雛形のまま", sigBody + "再現: <失敗を再現する command>。直す前の木で andon issue record <id> --expect fail -- <command> を撮る\n", []string{"--signal", ciKey}, exitFail, "の課題の依頼書に「再現:」の行が無い"},
+		{"--signal のほかの信号も指す", sigBody + repro + otherKey + "\n", []string{"--signal", ciKey}, exitFail, "依頼書が --signal " + ciKey + " のほかに信号 " + otherKey + " も指している"},
+		{"key なしで古い run の url", sigBody + "https://github.com/example/sample-site/actions/runs/99\n", nil, exitFail, "依頼書が信号 " + ciKey + "・" + otherKey + " を指している"},
 		{"--link だけ", sigBody, []string{"--link", prURL}, exitUsage, "--link は --signal と一緒に渡す"},
 		{"--link が URL でない", sigBody, []string{"--signal", ciKey, "--link", "pr-7"}, exitUsage, "--link は空白とコンマを含まない https:// の URL にする"},
 		{"--signal にコンマ", sigBody, []string{"--signal", "a,b"}, exitUsage, "--signal は空白とコンマを含まない信号の key にする"},
@@ -124,9 +136,41 @@ func TestCreateNonSignalUnchanged(t *testing.T) {
 	writeSignals(t)
 	plain("信号を指さない", "# x\n解決すべき問題: ボタンを足す。\n", "")
 	plain("later の信号だけ", "# x\n"+bugURL+" の件\n", "")
-	plain("長い URL の頭", "# x\n"+ciURL+"4 と "+ciKey+"x\n", "")
+	plain("長い key の頭と別の repo の run", "# x\n"+ciKey+"x と https://github.com/example/other/actions/runs/123 と "+bugURL+"3\n", "")
+	plain("active でない now の信号", "# x\n"+goneKey+" の揺れを調べる\n", "")
 	// 依頼書の無い課題も今までどおり
 	if rc, _, errs := f.create("Add the button", "--profile", "claude", "review=off"); rc != 0 || errs != "" {
 		t.Errorf("依頼書の無い課題: rc=%d err=%q", rc, errs)
+	}
+}
+
+// 同じ key を links に持つ done でない課題があれば断る。done の課題なら足す。
+func TestCreateSignalRefusesDuplicate(t *testing.T) {
+	f := newCreate(t)
+	writeSignals(t)
+	list := func(status string) {
+		os.WriteFile(filepath.Join(f.root, "list.json"), []byte(js([]any{map[string]any{"id": "S-0003", "title": "前の直し", "status": status, "links": []any{ciURL, ciKey}}})), 0o644)
+	}
+	list("doing")
+	rc, _, errs := f.createBrief(sigBody+repro, "Fix CI", "--profile", "claude", "--signal", ciKey)
+	if rc != exitFail || !strings.Contains(errs, "--signal "+ciKey+" は S-0003（前の直し）の links にもう在る") || strings.Contains(f.logged(), "kanban add") {
+		t.Fatalf("2件目を断らない: rc=%d err=%q %s", rc, errs, f.logged())
+	}
+	list("done")
+	if rc, _, errs := f.createBrief(sigBody+repro, "Fix CI", "--profile", "claude", "--signal", ciKey); rc != 0 || !strings.Contains(f.logged(), "kanban add") {
+		t.Fatalf("done の課題で断った: rc=%d err=%q", rc, errs)
+	}
+}
+
+// --brief <ファイル> でも、確かめた中身を stdin で kanban add に渡す（確かめたあとにファイルが書き換わっても、確かめた中身を足す）。
+func TestCreateBriefFilePassedAsChecked(t *testing.T) {
+	f := newCreate(t)
+	path := filepath.Join(t.TempDir(), "brief.md")
+	os.WriteFile(path, []byte("# x\n"), 0o644)
+	var out, errb bytes.Buffer
+	os.Remove(f.log)
+	if rc := Create([]string{"Add the button", "--profile", "claude", "--brief", path}, strings.NewReader(""), &out, &errb); rc != 0 ||
+		!strings.Contains(f.logged(), "kanban add --profile claude --brief - -- Add the button\n") {
+		t.Fatalf("rc=%d err=%q %s", rc, errb.String(), f.logged())
 	}
 }
