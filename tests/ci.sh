@@ -163,17 +163,22 @@ ok "scope: 文書だけならいつもの分、触ったものに関係する分
 # glob は gate.go から読み、glob ごとに当たるパスを作って確かめる（CheckPlaces に足した glob を scope.sh が知らなければ落ちる）
 places=$(sed -n '/^var CheckPlaces = \[\]string{/,/}/p' internal/gate/gate.go | grep -o '"[^"]*"' | tr -d '"')
 [ "$(wc -l <<<"$places")" -ge 5 ] || die "internal/gate/gate.go の CheckPlaces から glob を読めない: $places"
+# adr-index.sh が CheckPlaces に足す glob は model/** だけ（足す glob を変えたら、ここも直す）
+grep -qF 'globs + ["model/**"]' tests/adr-index.sh || die "tests/adr-index.sh が CheckPlaces に足す glob が model/** だけでない"
 while IFS= read -r g; do
-  p=${g//\*\*\//internal/x/}
-  p=${p//\*\*/x.sh}
-  p=${p//\*/x}
-  has "$(pick "$p")" tests/adr-index.sh || die "検査の置き場 $g に当たる $p だけで adr-index.sh が無い: $(pick "$p")"
+  # **/ は 1 段の下（internal/x/）と、0 段（root）の両方を作る
+  for p in "${g//\*\*\//internal/x/}" "${g//\*\*\//}"; do
+    p=${p//\*\*/x.sh}
+    p=${p//\*/x}
+    has "$(pick "$p")" tests/adr-index.sh || die "検査の置き場 $g に当たる $p だけで adr-index.sh が無い: $(pick "$p")"
+  done
 done < <(printf '%s\n' "$places" 'model/**')
-for p in tests/x.sh internal/x/x_test.go $skill/scripts/x.sh tray/test/x.ts; do
+for p in tests/x.sh internal/x/x_test.go x_test.go workflow_test.go $skill/scripts/x.sh; do
   [ "$(pick "$p")" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の $p だけで、いつもの分と adr-index.sh にならない: $(pick "$p")"
 done
+[ "$(pick tray/test/x.ts)" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の tray/test/x.ts だけで、いつもの分と adr-index.sh にならない: $(pick tray/test/x.ts)"
 # 置き場の中でも Markdown は adr-index.sh が読まない。置き場の外のコードと文書も選ばない
-for p in tests/README.md tests/host/README.md $skill/features/x.md docs/image.md tray/src/list.ts; do
+for p in tests/README.md tests/host/README.md $skill/features/x.md tray/test/x.md tray/browser/x.md docs/image.md tray/src/list.ts; do
   has "$(pick "$p")" tests/adr-index.sh && die "検査の置き場の Markdown か置き場の外の $p で adr-index.sh: $(pick "$p")"
 done
 ok "scope: 検査の置き場の Markdown でないファイルを変えたら adr-index.sh を足し、置き場の Markdown と置き場の外では足さない"

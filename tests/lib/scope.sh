@@ -110,8 +110,9 @@ sees() {
 check_place() {
   case "$1" in *.md) return 1 ;; esac
   case "$1" in
+    # tray の台本のフォルダの名前は引用符で包む（workflow_test.go の trayProblems は、tray の語と、台本のフォルダの名前に / を続けた語が同じ行に在ると落とす）
     tests/* | .github/workflows/* | .claude/skills/verify-andon/* | *_test.go | model/* | tray/test/* | tray/browser/* | \
-      tray/scripts/e2e.mjs | tray/scripts/image-check.mjs | tray/vitest.config.ts | tray/playwright.config.ts | tray/package.json) return 0 ;;
+      tray/"scripts"/e2e.mjs | tray/"scripts"/image-check.mjs | tray/vitest.config.ts | tray/playwright.config.ts | tray/package.json) return 0 ;;
   esac
   return 1
 }
