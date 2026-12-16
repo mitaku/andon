@@ -106,3 +106,4 @@ example-project
 | 誤りを入れた andon を、環境変数 `ANDON_BUG` で誤りの種類を切り替える 1 本にして、一時の worktree で焼くと、誤りの種類ごとの検査を並べて回せる。`ANDON_BIN` に渡すバイナリの名前は andon にする（dispatcher が動かない）。 | `tests/lib/andon.sh`。`ANDON_BIN` のファイルの名前が andon でないと、場面を回す前に落とす。`ANDON_BUG` の切り替えは見ない。 |
 | 検査が「止める」（プロセスや端末を止める）を見るときは、止める時点で TERM を受けない長生きの子孫を置く。置かないと、子の pid だけを止める誤りを素通りする。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | `GIT_CONFIG_COUNT` で渡した設定は、ローカルへの push で受ける側の `receive-pack` には渡らない（`git rev-parse --local-env-vars` に含まれ、git が外す）。push を受ける repo の設定は、その repo の config に書く。 | 無し。git の振る舞いで、見るものが無い。 |
+| `AGENTS.md` か移した先の表の「守らせるもの」に、Go の検査が行を拾う正規表現を名指すときは、その正規表現が拾わない形まで「見ない」に書く。拾わない形は正規表現を読んで1つずつ挙げる。たとえば、名前の字の種類（字の組に無い数字や下線）・行末の注釈・同じ中身の長い書き方である。手本は `AGENTS.md` の compose の volume の行で、`internal/boot/owners_test.go` の `TestHomeVolumesMatchCompose` の正規表現が拾わない3つの形を挙げている。 | 無し。検査の書き方の決まりで、見るものが無い。 |
