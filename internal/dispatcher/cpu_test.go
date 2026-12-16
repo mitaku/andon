@@ -528,6 +528,29 @@ func TestRecordCPUReusedPID(t *testing.T) {
 	}
 }
 
+// 別の検査を渡した tests/run の 2 回は、cmds の 1 つの頭に足し合わさる（最初の検査の名前の頭を作らない）。
+func TestRecordCPUFoldsTestsRun(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(1_000_000, 600_000, 10)
+	f.set(1, 0, 1, 5, 0, "/", "/sbin/docker-init", "--", "bash")
+	f.set(100, 1, 50, 0, 0, "/", "bash", "tests/lib/run-tests.sh", "tests/adr-index.sh", "tests/smoke.sh")
+	f.set(200, 1, 60, 0, 0, "/", "bash", "tests/lib/run-tests.sh", "tests/andon-gate.sh")
+	if ok, err := RecordCPU(dir, t0); !ok || err != nil {
+		t.Fatalf("初めの記録を書かない: %v %v", ok, err)
+	}
+	f.cg(2_000_000, 1_200_000, 10)
+	f.set(100, 1, 50, 40, 0, "/", "bash", "tests/lib/run-tests.sh", "tests/adr-index.sh", "tests/smoke.sh")
+	f.set(200, 1, 60, 30, 0, "/", "bash", "tests/lib/run-tests.sh", "tests/andon-gate.sh")
+	if ok, err := RecordCPU(dir, t0.Add(5*time.Minute)); !ok || err != nil {
+		t.Fatalf("5 分たっても書かない: %v %v", ok, err)
+	}
+	l := cpuLines(t, dir)[1]
+	if l.Cmds["bash tests/lib/run-tests.sh"] != 70*cpuTick || len(l.Cmds) != 1 {
+		t.Errorf("tests/run の回を 1 つの頭にまとめない: %v", l.Cmds)
+	}
+}
+
 // 引数は頭の形だけを書く。旗・値の組・長い語・パスの字でない語は書かず、パスの字でない語に当たればそこで止める。
 func TestRecordCPUArgsHead(t *testing.T) {
 	cases := []struct {
@@ -561,6 +584,16 @@ func TestRecordCPUArgsHead(t *testing.T) {
 		{[]string{"bash", "tests/lib/run-tests.sh", "tests/andon-gate.sh"}, "bash", "tests/lib/run-tests.sh"},
 		{[]string{"bash", "tests/lib/run-tests.sh"}, "bash", "tests/lib/run-tests.sh"},
 		{[]string{"bash", "/work/x/tests/lib/run-tests.sh", "tests/adr-index.sh"}, "bash", "/work/x/tests/lib/run-tests.sh"},
+		{[]string{"bash", "./tests/lib/run-tests.sh", "tests/adr-index.sh"}, "bash", "./tests/lib/run-tests.sh"},
+		{[]string{"bash", "tests//lib/run-tests.sh", "tests/adr-index.sh"}, "bash", "tests//lib/run-tests.sh"},
+		{[]string{"bash", "tests/lib/../lib/run-tests.sh", "tests/adr-index.sh"}, "bash", "tests/lib/../lib/run-tests.sh"},
+		{[]string{"bash", "lib/run-tests.sh", "adr-index.sh"}, "bash", "lib/run-tests.sh"},
+		{[]string{"sh", "tests/lib/run-tests.sh", "tests/adr-index.sh"}, "sh", "tests/lib/run-tests.sh"},
+		{[]string{"bash", "tests/lib/run-tests.sh", "/tmp/x/a.sh"}, "bash", "tests/lib/run-tests.sh"},
+		{[]string{"vim", "tests/lib/run-tests.sh", "notes.md"}, "vim", "tests/lib/run-tests.sh"},
+		// 2 つまでの線と形の線は今までどおり先に効く（run-tests.sh まで届かなければ、検査の名前も書かない）
+		{[]string{"timeout", "600", "bash", "tests/lib/run-tests.sh", "tests/adr-index.sh"}, "timeout", "600 bash"},
+		{[]string{"bash", "/" + strings.Repeat("a", 80) + "/tests/lib/run-tests.sh", "tests/adr-index.sh"}, "bash", ""},
 		// 名前が似ているだけのものは今までどおり
 		{[]string{"bash", "tests/lib/run-tests.sh.bak", "tests/adr-index.sh"}, "bash", "tests/lib/run-tests.sh.bak tests/adr-index.sh"},
 		{[]string{"bash", "other/run-tests.sh", "tests/adr-index.sh"}, "bash", "other/run-tests.sh tests/adr-index.sh"},

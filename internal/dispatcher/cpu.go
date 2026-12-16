@@ -506,8 +506,10 @@ func cmdOf(pid int) (string, []string) {
 
 // isRunTests は tests/run の 1 回の本体（tests/lib/run-tests.sh）か。その後ろの引数は並べる検査の名前で、1 回の頭に
 // 最初の検査の名前を付けると、回の全体（待った子の検査の CPU を含む）がその検査の重さに見えるので、ここで止める。
+// パスは整えてから見る（tests//lib・tests/lib/../lib・tests/ の中から打った lib/run-tests.sh も同じ本体）。
 func isRunTests(a string) bool {
-	return a == "tests/lib/run-tests.sh" || strings.HasSuffix(a, "/tests/lib/run-tests.sh")
+	c := filepath.Clean(a)
+	return filepath.Base(c) == "run-tests.sh" && filepath.Base(filepath.Dir(c)) == "lib"
 }
 
 var cpuArgChars = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
