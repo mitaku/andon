@@ -15,6 +15,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/dispatcher"
+	"andon/internal/flock"
 	"andon/internal/ledger"
 	"andon/internal/ledger/ledgertest"
 )
@@ -52,6 +53,21 @@ func newGateflow(t *testing.T) *gateflow {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
+	// dispatcher が切り離して起動した andon issue publish は、検査の終わりより後まで一時フォルダに書くことがある。片付けの前に、
+	// セルで 1 つの lock（子が持つ）が外れるのを待つ（t.Cleanup は後に足したものから回るので、TempDir の片付けより先に回る）
+	t.Cleanup(func() {
+		slot := filepath.Join(tmp, "state", "andon", "dispatcher", ".publish.lock")
+		if _, err := os.Stat(slot); err != nil {
+			return
+		}
+		for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if release, err := flock.TryLock(slot); err == nil {
+				release()
+				return
+			}
+		}
+		t.Errorf("andon issue publish が 60 秒で終わらない")
+	})
 	f := &gateflow{t: t, plant: filepath.Join(tmp, "plant"), origin: filepath.Join(tmp, "origin"), gh: filepath.Join(tmp, "gh"), hc: filepath.Join(tmp, "hc")}
 	f.ws = f.plant
 	f.app = filepath.Join(tmp, "ghq", "github.com", "example", "app")
@@ -566,8 +582,10 @@ func hasLog(res contract.Merge, sub string) bool {
 // $D/view.json・files.json・diff・rollup.json。マージは origin の main をその head に進め、merged にその head を書く。打ったものは
 // calls、pr view の読みの種類は reads、gh pr merge は merges、PR への書き込みは posted に足す。答えを変える置き場: ghfail（gate の最初の
 // pr view がその文で落ちる）・limitat（数えてその回目の gh が上限で落ちる。数は limitn）・pollfail（判定のあとの head の読み直しが1回その文で落ちる）・race（オーナーが直前に同じ head でマージしていた）・mergefail・closed・merged・hook（gate の最後の書き込みの
-// あとに打つ）・mergehook・rate_limit.json・compare.json・rules.json・branchfail・rulesfail。
-const flowGH = `echo "$*" >> $D/calls
+// あとに打つ）・mergehook・rate_limit.json・compare.json・rules.json・branchfail・rulesfail。PR の Artifact の PUT（dispatcher が切り離して
+// 起動する andon issue publish が打つ）は artifacts に足すだけで、calls と limitat の数えに入れない（別のプロセスの呼び出しで数えが揺れる）。
+const flowGH = `if [ "$1 $2 $3" = "api -X PUT" ]; then case "$4" in repos/example/app/pulls/7/artifacts/*) cat >/dev/null; echo "$4" >> $D/artifacts; exit 0 ;; esac; fi
+echo "$*" >> $D/calls
 d=$D
 if [ -f $d/limitat ]; then   # limitat があれば、数えて limitat 回目の gh を上限で落とす（gate の落ち方の型の確かめ）
   n=$(( $(cat $d/limitn 2>/dev/null || echo 0) + 1 )); echo $n > $d/limitn

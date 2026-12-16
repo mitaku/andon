@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://andon.example.com/schema/published/1",
+  "title": "PR artifacts published",
+  "description": "issues/<id>/library/artifacts/published.json: what `andon issue publish <id>` wrote to the PR's Artifacts tab, one entry per judged head (ADR-0085 decision 5). Written only by that command, never with --dry-run. A head whose entry is ok is not published again by the dispatcher; a head that is not ok is tried again until attempts reaches 3. Run by hand, the command publishes the newest judged head again and counts one more attempt. Only these keys.",
+  "type": "object",
+  "required": [
+    "issue",
+    "heads"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "issue": {
+      "description": "The issue.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "heads": {
+      "description": "One entry per judged head, oldest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/head"
+      },
+      "uniqueKeys": [
+        "head"
+      ]
+    }
+  },
+  "$defs": {
+    "time": {
+      "description": "UTC time, YYYY-MM-DDTHH:MM:SSZ.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "line": {
+      "description": "One line.",
+      "type": "string",
+      "pattern": "^[^\\n\\r]+$"
+    },
+    "head": {
+      "description": "The last attempt for one judged head.",
+      "type": "object",
+      "required": [
+        "head",
+        "at",
+        "attempts",
+        "ok",
+        "artifacts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "head": {
+          "description": "The head the gate judged, which the artifacts are bound to (commit_oid).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "at": {
+          "description": "When the last attempt ended.",
+          "$ref": "#/$defs/time"
+        },
+        "attempts": {
+          "description": "How many times this head was tried.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "ok": {
+          "description": "Every artifact of the last attempt was written. True with no artifacts when there was nothing to publish (no acceptance criteria, no runs, no review). False: error is set, or an artifact was not written.",
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Why the attempt stopped with no artifact built (report.json, the kanban log or the runs are unreadable). Absent when ok. When artifacts were built, the reasons are on each artifact instead (the PR URL in the gate record is unreadable, the PUT failed, the time ran out).",
+          "$ref": "#/$defs/line"
+        },
+        "artifacts": {
+          "description": "One entry per artifact of the last attempt. An artifact with no material is not listed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          },
+          "uniqueKeys": [
+            "name"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "error"
+          ]
+        },
+        "properties": {
+          "artifacts": {
+            "items": {
+              "properties": {
+                "ok": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "anyOf": [
+          {
+            "required": [
+              "error"
+            ]
+          },
+          {
+            "not": {
+              "properties": {
+                "artifacts": {
+                  "items": {
+                    "properties": {
+                      "ok": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "artifact": {
+      "description": "One artifact: its fixed name, the hash of the body that was built, and whether it was written.",
+      "type": "object",
+      "required": [
+        "name",
+        "hash",
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The fixed name (ADR-0085 decision 4). This command builds the verification artifact and the review artifact (named in Japanese, see contract.md section 32).",
+          "enum": [
+            "検証",
+            "レビュー"
+          ]
+        },
+        "hash": {
+          "description": "sha256 of the body that was built.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "ok": {
+          "description": "It was written.",
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Why it was not written: the PR URL in the gate record is unreadable, the PUT failed, the time ran out, or words from inside the cell were still in the body (ADR-0085 decision 10).",
+          "$ref": "#/$defs/line"
+        }
+      },
+      "if": {
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "error"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "error"
+        ]
+      }
+    }
+  }
+}

@@ -38,6 +38,7 @@ const (
 	SchemaOutcome      Schema = "outcome"
 	SchemaPatterns     Schema = "patterns"
 	SchemaProject      Schema = "project"
+	SchemaPublished    Schema = "published"
 	SchemaQuestion     Schema = "question"
 	SchemaReport       Schema = "report"
 	SchemaRetro        Schema = "retro"
@@ -48,7 +49,7 @@ const (
 
 // Schemas は schema/ の直下の全部（テストが、埋め込んだ顔ぶれと突き合わせる）。
 var Schemas = []Schema{SchemaBatch, SchemaCandidates, SchemaCorrections, SchemaDelivered, SchemaDigest, SchemaDigestInput, SchemaDigestSent, SchemaFindings, SchemaGate, SchemaIssueBoard, SchemaIssueKeys,
-	SchemaLaunch, SchemaMeasure, SchemaNotification, SchemaOutcome, SchemaPatterns, SchemaProject, SchemaQuestion,
+	SchemaLaunch, SchemaMeasure, SchemaNotification, SchemaOutcome, SchemaPatterns, SchemaProject, SchemaPublished, SchemaQuestion,
 	SchemaReport, SchemaRetro, SchemaRun, SchemaSignal, SchemaWaiting}
 
 var (

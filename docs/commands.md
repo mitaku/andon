@@ -71,6 +71,7 @@ andon の葉（実際に打てる1つのコマンド）の一覧。`andon help -
 |---|---|---|
 | `andon version` | 機械 | パッケージの置き場の commit と、中身がその commit と食い違うかを JSON で出す |
 | `andon boot` | 機械・オーナー | パッケージからセルへ配布物を生成し、portless・ローカルの tray・sshd・dispatcher を起動する（毎起動） |
+| `andon issue publish` | 機械・役 | 判定した head の「検証」と「レビュー」を PR の Artifacts に出す（dispatcher が判定のあとに打つ） |
 | `andon issue merge` | 機械 | review の課題に gate を回し、委譲の範囲内ならマージして片付ける |
 | `andon issue settle` | 機械・役 | オーナーがマージした PR の課題の、gate の問いを閉じて片付ける |
 | `andon issue board` | 機械・オーナー | ボードが読む課題だけ（開いている課題・片付いたばかりの課題とその相手）を出す（読むだけ） |
