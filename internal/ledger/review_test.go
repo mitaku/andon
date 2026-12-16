@@ -411,6 +411,12 @@ func TestSamePatchSameBaseComparesTree(t *testing.T) {
 	if SamePatchFrom(g.dir, between, base, after, "") {
 		t.Fatal("名指した起点と merge-base が同じ commit で、置き場だけが違う 2 つの commit を同じ差分と言った")
 	}
+	// 名指した起点は commit の id（40 桁）に直してから比べる。短い id・大文字の id と、merge-base の 40 桁を同じ起点と読む
+	for _, named := range []string{base[:12], strings.ToUpper(base), "main"} {
+		if SamePatchFrom(g.dir, between, named, after, "") || SamePatchFrom(g.dir, between, "", after, named) {
+			t.Fatalf("起点を %q と名指した片方と merge-base の片方を、別の起点と読んで同じ差分と言った", named)
+		}
+	}
 	// 同じ tree を別に作り直した commit（メッセージだけ違う）は今までどおり同じと言う
 	g.run("checkout", "-q", "main")
 	g.run("checkout", "-q", "-b", "again")
