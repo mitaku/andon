@@ -6,13 +6,14 @@
 #   - 表はどれも、見出しが「| 決まり | 守らせるもの |」で、次の行が区切り。行は 2 列で、どちらも空でない（セルの中の | は \| と書く）。
 #   - 守らせるものは「無し。」と理由か、`…` で名指した検査・command・hook・repo の設定。名指しの中のパスに見える語
 #     （/ を含むか、.sh・.yml などで終わる語。<…>・*・...・$ を含む語と - で始まる語は除く）は、repo に在ること。
+#     語は末尾の / を除いて照らす。repo の根を指す語（/ だけ・./）・/ で始まる語・.. の段を持つ語は、在っても落とす。
 #   - 製品の PR に検証の地図を触らせる決まりの語（Verify-features・見るファイル・照らす条件・検証の道）が、どの行にも無い（ADR-0080 決めたこと 10）。
 # AGENTS.md から作法を移した先の文書（ADR-0078 決めたこと 16。下の moved）も、「| 決まり | 守らせるもの |」の表を同じ形で見る。
 #   移した先は表の外に文を書いてよく、見出しの違う表とコードの囲み（``` と ~~~）の中は見ない。「決まり｜守らせるもの」の表が 1 つも無いと落ちる。
 #   字下げした表の行も表の行に数え、見出しの違う表にも区切りの行を求める（表の途中に行を挟んで後ろを素通りさせない）。
 #   地図の決まりの語は、移した先では表の行で見る。AGENTS.md の表の行が、移した先を `…` で 1 つずつ名指す（入口の行）。
 # 引数なしは repo を見たあと、壊した写し（表の外に箇条書きを足す・守らせるものを空にする・在りえない検査を名指す・
-# 「無し。」の理由を消す・消した mod の行を戻す・地図の決まりの語を行に足す・移した先の表に在りえない検査を名指す行を足す・
+# 「無し。」の理由を消す・根や repo の外を指す語を名指す・消した mod の行を戻す・地図の決まりの語を行に足す・移した先の表に在りえない検査を名指す行を足す・
 # 移した先の表を消す）でそれぞれ落ちることを確かめる。--root はその写しを見るときに使う。
 # AGENTS.md だけを変えた PR でも走るよう、tests/lib/scope.sh の「いつも」に入れている。
 set -euo pipefail
@@ -148,7 +149,8 @@ def check_file(name, strict):
             fail(i, f"守らせるものに `…` で名指した検査・command・hook・設定が無い: {guard}")
         for w in named(guard):
             p = w.rstrip("/")
-            if p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)):
+            # / だけの語・./ は末尾の / を除くと repo の根になり、在ると読まれて通るので落とす
+            if os.path.normpath(p) == "." or p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)):
                 fail(i, f"守らせるものが名指したファイルが repo に無い: {w}（repo の外の置き場は「決まり」の列に書く）")
     if state == "othersep":
         fail(len(lines), "ファイルの終わりの | の行が、区切りの行を持たない表になっている（表の途中に | で始まらない行を挟んでいないか）")
@@ -180,7 +182,7 @@ PY
 case "${1:-}" in
   --root) check "$2"; exit ;;
   '') ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 
 fail=0
@@ -231,6 +233,16 @@ setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]
 expect fail '守らせるものを空にした写しで落ちる' '守らせるものが空'
 setup; sed -i '0,/| `tests\/public.sh`。/s//| `tests\/no-such-check.sh`。/' "$tmp/r/AGENTS.md"
 expect fail '在りえない検査を名指した写しで落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh（repo の外の置き場は「決まり」の列に書く）'
+# 根や repo の外を指す語は、在っても名指しにならない（/ だけの語は末尾の / を除くと空になり、repo の根と読まれていた）
+for w in / // ./ .// ./. /usr/bin/env tests/../tests/public.sh; do
+  setup; W=$w python3 -c '
+import os, sys
+f = sys.argv[1]
+s = open(f, encoding="utf-8").read()
+open(f, "w", encoding="utf-8").write(s.replace("| `tests/public.sh`。", "| `" + os.environ["W"] + "`。", 1))' "$tmp/r/AGENTS.md"
+  grep -qF "| \`$w\`。" "$tmp/r/AGENTS.md" || { echo "FAIL 自己確認の前提: $w を名指す写しが作れない"; exit 1; }
+  expect fail "守らせるものが $w を名指した写しで落ちる" "名指したファイルが repo に無い: $w（"
+done
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 | 無し |/" "$tmp/r/AGENTS.md"
 expect fail '「無し」の理由を消した写しで落ちる' '「無し。」に続く理由が無い'
 # ADR-0080 決めたこと 10 で外した行を戻した写し（mod の画面の振る舞いを変えたら地図に手順を足させる行）
