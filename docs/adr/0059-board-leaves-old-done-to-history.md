@@ -47,6 +47,7 @@
 10. **`kanban list` は、知らないフラグを黙って読み飛ばす。** 仮の kanban で、値を付けた知らないフラグを渡した。終了コードは 0 で、片付いていない課題だけが出た。知らない sub command は、終了コード 1 で断る。`andon` は、知らない葉を終了コード 2 で断る。
 11. **kanban の CLI に葉を足さないと決めてある。** [ADR-0053](0053-command-system.md) の決めたこと 20 と「やらないこと」である（オーナーが決めた 2026-11-22）。kanban は課題を読み書きする汎用の道具のまま残し、Andon の決まりを伴う操作は `andon` が持つ。
 12. **mod とセルのバージョンは、別々に上がる。** mod はオーナーの手元の Herdr App に置く。`bin/bootstrap host-install` は今あるファイルを上書きしないので、新しいバージョンはオーナーが置き直す。`package/host/**` の変更は、既定の条件表でオーナーがマージする。
+    → 2026-12-08 に、[ADR-0074](0074-owner-hand-work-batched.md) 決めたこと 2 が「`host-install` は今あるファイルを上書きしない」を改めた。`host-install` は、前に自分で置いたままの mod を新しいものに入れ替え、オーナーが手を入れた mod は残す。
 13. **mod は、もうセルの command を 1 つ呼んでいる。** Flow の印のために、読み直すたびに `andon waiting --json` をプロジェクトのフォルダで呼ぶ。印の読みは課題の読みと別に走らせてあり、command が返らなくても課題は読める。command が無いか、違うバージョンを出すときは、印を出さずに今までどおり動く（[ADR-0042](0042-owner-waits-do-not-stop-the-line.md) 決めたこと 14）。mod `inbox` は、同じ command を `--project` を付けて呼んでいる。
 14. **mod が呼ぶ command の一覧は、検査が 2 か所で固定している。** `tests/host/screen.mjs` は、`exec` の呼び先の並びと、`andon` の引数が `waiting --json` だけであることを見る。`tests/commands.sh` は、`package/host/` の mod が `andon` に渡す引数が `waiting --json` と `waiting answer` だけで、どちらも葉の表に在ることを見る。README の「What it runs」にも一覧がある。
 15. **手元が Windows のときは、別の読み方をする。** セルを通さず手元の kanban を読むとき、mod は PowerShell で大きさと symlink を確かめてから、1 件ずつ読む。この道では `andon waiting` も呼ばない。

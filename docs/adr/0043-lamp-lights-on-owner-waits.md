@@ -46,6 +46,7 @@ Chief of Staff の数は、2026-11-19 00:00 から 2026-11-21 12:00（UTC）の 
 10. **mod が読めるもの。** mod `inbox` は、端末の状態・報告の種類・ラベル・`turn` を読む。`exec` もファイルの読みもしない（`package/host/inbox/README.md` の What it runs）。作業フォルダは端末の一覧に無く、ペインの一覧にある。ペインの無い役の端末では引けない。mod `inbox` は、同じ画面に複数置かれることがあり、どの写しも同じ判断になるように、覚えを `shared()` に置いている（`package/host/inbox/main.js` の `MEMORY`）。タイマーは 30 秒の 1 本で、検査が 1 本であることを見ている（`tests/host/screen.mjs`）。mod `kanban-board` は、セルの中で決まった command を `exec` で呼び、PR をブラウザで開く。
 11. **Chief of Staff の端末は、ラベルだけでは決まらない。** 作り直しで戻った端末は、ラベルが付いたまま中身がシェルになる。`andon chief-of-staff` は、名前と作業フォルダも照らしている（`internal/chiefofstaff/chiefofstaff.go`）。`andon` は、セルの置き場を環境変数 `ANDON_WORKSPACE` か `/workspace` で見つける（`internal/delegate/delegate.go`）。
 12. **mod とセルのパッケージは、別々に新しくなる。** mod はオーナーの手元の Herdr App に置き、`bin/bootstrap host-install` は今あるファイルを上書きしない。新しい mod はオーナーが置き直す（[operate.md](../operate.md)）。mod は 1 つで、つないだ全部のマシンを見る。Chief of Staff は、起動し直すまで前の skill のまま動く（[ADR-0010](0010-news-ack.md)）。`package/host/**` は gate のレベル C で、オーナーがマージする。mod の検査は `tests/host/screen.mjs` にあり、偽の API に対して本物の `main.js` を動かす。偽の API には `exec`・`shared`・`setShared` がある。
+    → 2026-12-08 に、[ADR-0074](0074-owner-hand-work-batched.md) 決めたこと 2 が「`host-install` は今あるファイルを上書きしない」を改めた。`host-install` は、前に自分で置いたままの mod を新しいものに入れ替え、オーナーが手を入れた mod は残す。
 13. **灯りの語の定義。** 用語集と [design.md](../design.md) §0.1・§1.3 は、灯りを「オーナーの決断待ち」と定め、つくのは事業・利用者・約束・不可逆・ラインそのものの変更（レベル C）の決断だけと書く。返事が来たことは、この定義に入っていない。
 
 ## 前提（同意済み。番号）
