@@ -301,7 +301,10 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return say(exitFail, "%v（直すか消してから打ち直す）", err)
 	}
 	h := pub.Find(g.Head)
-	att, _ := ReadAttached(lib)
+	att, err := ReadAttached(lib)
+	if err != nil {
+		att = nil // 読めない控えは、このあと作る時に付け足しの 2 つを出さない印にする。出し直すかは published.json で決める
+	}
 	if due && !dueNow(t, g, h, att) {
 		fmt.Fprintf(stdout, "出す時でない: commit %s\n", short(g.Head))
 		return 0
@@ -395,15 +398,10 @@ func build(l *ledger.Ledger, t ledger.Issue, lib string, g *gate.Record) ([]Body
 	if err != nil {
 		return nil, err
 	}
-	pre, err := prefixes(l, tasks)
+	s, err := scrubberOf(l, tasks, t)
 	if err != nil {
 		return nil, err
 	}
-	host, err := hostname()
-	if err != nil {
-		return nil, err
-	}
-	s := NewScrubber(t.Worktree(), pre, host, t.Str("repo"))
 	out := Build(m, s)
 	// 担当が渡した付け足しの控えが読めなくても、「検証」と「レビュー」は巻き込まず、付け足しの 2 つを出さない印にする
 	a, err := ReadAttached(lib)

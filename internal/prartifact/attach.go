@@ -151,7 +151,7 @@ func writeBlob(lib string, b []byte, ext string) (string, error) {
 		werr = os.Rename(f.Name(), p)
 	}
 	if werr != nil {
-		_ = os.Remove(f.Name()) // 置けなかった一時のファイルを片付ける。消せなくても誤りは werr で返す
+		os.Remove(f.Name()) //nolint:errcheck // 置けなかった一時のファイルの片付け。先の失敗を werr で返す
 	}
 	return h, werr
 }
@@ -247,7 +247,10 @@ func AttachMain(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return say(exitFail, "%v", err)
 	}
-	s := NewScrubber(wt, prefixes(l, tasks), hostname(), t.Str("repo"))
+	s, err := scrubberOf(l, tasks, t)
+	if err != nil {
+		return say(exitFail, "%v", err)
+	}
 	a, err := ReadAttached(lib)
 	if err != nil {
 		return say(exitFail, "%v（直すか消してから打ち直す）", err)
@@ -351,7 +354,7 @@ func readRegular(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }() // 読むだけのファイル
+	defer f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -582,7 +585,21 @@ func ScrubberFor(l *ledger.Ledger, t ledger.Issue) (*Scrubber, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewScrubber(t.Worktree(), prefixes(l, tasks), hostname(), t.Str("repo")), nil
+	return scrubberOf(l, tasks, t)
+}
+
+// scrubberOf は課題 t の Scrubber を、kanban の課題の一覧 tasks から作る。課題番号の頭かセルの名前が分からなければ誤り
+// （分からないまま作ると、その語が消されずに外へ出る）。
+func scrubberOf(l *ledger.Ledger, tasks []ledger.Issue, t ledger.Issue) (*Scrubber, error) {
+	pre, err := prefixes(l, tasks)
+	if err != nil {
+		return nil, err
+	}
+	host, err := hostname()
+	if err != nil {
+		return nil, err
+	}
+	return NewScrubber(t.Worktree(), pre, host, t.Str("repo")), nil
 }
 
 // HasGuide は課題の資料置き場 lib に、担当が渡した変更の案内があるか。attached.json が読めなければ誤り。
