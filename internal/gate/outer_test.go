@@ -62,7 +62,8 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 	t.Setenv("HOME", dir)
 	origin, outer := filepath.Join(dir, "origin.git"), filepath.Join(dir, "outer")
 	cfg := filepath.Join(dir, "gitconfig")
-	writeFile(t, cfg, "[url \"file://"+origin+"\"]\n\tinsteadOf = https://github.com/example/app\n[user]\n\tname = t\n\temail = t@example.com\n")
+	writeFile(t, cfg, "[url \"file://"+origin+"\"]\n\tinsteadOf = https://github.com/example/app\n[user]\n\tname = t\n\temail = t@example.com\n"+
+		"[safe]\n\tdirectory = "+origin+"\n") // 持ち主が違う形で、断るのを clone だけにする（origin は fetch の元として読ませる）
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	g := func(args ...string) string {
