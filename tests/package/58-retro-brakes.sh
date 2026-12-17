@@ -21,7 +21,7 @@ rb58_rejected_want=$(cat <<'RB58'
   - 先に、覆す決定が、使う人に見えること・外への約束・戻せないこと・お金・権限とマージのどれかに当たるかを見る。当たるなら、理由が成り立つかにかかわらず直しの課題にしない。`decision: drop` にして、`reason` に当たった ADR と番号を書き、報告の `## Next` に `to: person` で1行（どのパターンが、どの ADR のどの決定に当たるか）書く。
   - 当たらず、理由が今の記録でも成り立つなら、`decision: drop` にして、`reason` を「捨てた案: 」で始め、当たった ADR と番号と、今の記録で成り立つ理由の中身を書く。
   - 当たらず、理由が成り立たなければ、`decision: fix` で直しの課題にし、`effect` の終わりに覆す決定（`覆す: ADR-NNNN 決めたこと N`）を書く（依頼書の「期待する効果:」の行に載る）。捨てた理由が今の記録で成り立たない訳は `reason` に書く。
-  - 同じパターンを 2 回続けて見送らない。前の振り返り（collect の出力の `previous_retro.issue`）の kanban の `issues/<その id>/library/retro.json` に、直す先と要約が同じで `reason` が「捨てた案: 」で始まる drop があれば、今回は直しの課題にするか、`decision: drop` で `reason` を「Chief Engineer へ: 」で始め、報告の `## Next` に `to: chief-of-staff` で「Chief Engineer のテーマにする」1行を書く。前の回の drop が「Chief Engineer へ: 」なら同じ1行を繰り返さず、そのあとに入った ADR か決定の記録を照らす。結論が無ければ、無いと報告に書く。5 種に当たるものは、今回もオーナーへ渡す。`previous_retro` が null か、その `retro.json` が読めないときは、前の回を照らせなかったと報告に書き、見送りが無かったとは読まない。
+  - 同じパターンを 2 回続けて見送らない。前の振り返り（collect の出力の `previous_retro.issue`）の kanban の `issues/<その id>/library/retro.json` に、直す先と要約が同じで `reason` が「捨てた案: 」で始まる drop があれば、今回は直しの課題にするか、`decision: drop` で `reason` を「Chief Engineer へ: 」で始め、報告の `## Next` に `to: chief-of-staff` で「Chief Engineer のテーマにする」1行を書く。前の回の drop が「Chief Engineer へ: 」なら同じ1行を繰り返さず、そのあとに入った ADR か決定の記録を照らす。結論が無ければ、無いと報告に書く。5 種に当たるものは、今回もオーナーへ渡す。`previous_retro` が null か、その `retro.json` が無いか読めないときは、前の回を照らせなかったと報告に書き、見送りが無かったとは読まない。このとき、このパターンを「捨てた案: 」の drop にせず、直しの課題にするか、「Chief Engineer へ: 」の drop にして Chief of Staff へ渡す。このときも、5 種に当たるものはオーナーへ渡す。
 RB58
 )
 
@@ -93,6 +93,12 @@ miss=$(rb58_miss "$tmp/rb58-once.md")
 sed 's/理由が成り立つかにかかわらず直しの課題にしない。/理由が成り立つかにかかわらず直しの課題にしない（根拠が多ければ課題にしてよい）。/' "$r58" >"$tmp/rb58-loose2.md"
 miss=$(rb58_miss "$tmp/rb58-loose2.md")
 [[ "$miss" == *'[捨てた案の段が決めた文と違う]'* ]] && pass "歯止めの検査は、捨てた案の段に抜け道を足した写しで落ちる" || fail "歯止めの検査が、捨てた案の段に抜け道を足した写しで落ちない:$miss"
+# 前の振り返りを読めないときに「捨てた案: 」の drop を許す句を足した写しも落ちる
+sed 's/見送りが無かったとは読まない。/見送りが無かったとは読まない（このときは「捨てた案: 」の drop にしてよい）。/' "$r58" >"$tmp/rb58-unread.md"
+miss=$(rb58_miss "$tmp/rb58-unread.md")
+if cmp -s "$tmp/rb58-unread.md" "$r58"; then fail "58 の自分の確かめ: 読めないときの drop を許す写しが書き換わっていない"
+elif [[ "$miss" == *'[捨てた案の段が決めた文と違う]'* ]]; then pass "歯止めの検査は、前の振り返りを読めないときに drop を許す写しで落ちる"
+else fail "歯止めの検査が、前の振り返りを読めないときに drop を許す写しで落ちない:$miss"; fi
 # 2 つの段の続きの行（コードの塊の後ろの段落）に句を足した写しも落ちる
 sed 's/^  語のファイルが空のまま打たない（空なら grep は何も探さずに 1 で終わる）。/&急ぐときは照らさなくてよい。/' "$r58" >"$tmp/rb58-tail.md"
 miss=$(rb58_miss "$tmp/rb58-tail.md")
