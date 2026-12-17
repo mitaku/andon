@@ -176,3 +176,72 @@ func TestRuleDiff(t *testing.T) {
 		}
 	}
 }
+
+// 箇条書き・字下げ・引用・番号で写した行も同じ行と読み、2 つ目を足さない。行の中ほどに文が続く行や、印のあとに空白の無い行は別の行。
+func TestWithBriefLineSameLine(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		added      bool
+	}{
+		{"そのまま", "x\n" + DecisionsLine + "\n", false},
+		{"行末の空白", "x\n" + DecisionsLine + " \t\r\n", false},
+		{"箇条書き", "x\n- " + DecisionsLine + "\n", false},
+		{"箇条書きの星", "x\n* " + DecisionsLine + "\n", false},
+		{"箇条書きの足し算", "x\n+\t" + DecisionsLine + "\n", false},
+		{"字下げ", "x\n    " + DecisionsLine + "\n", false},
+		{"タブの字下げ", "x\n\t" + DecisionsLine + "\n", false},
+		{"字下げした箇条書き", "x\n  - " + DecisionsLine + "\n", false},
+		{"番号", "x\n1. " + DecisionsLine + "\n", false},
+		{"番号の括弧", "x\n12) " + DecisionsLine + "\n", false},
+		{"引用", "x\n> " + DecisionsLine + "\n", false},
+		{"空白の無い引用", "x\n>" + DecisionsLine + "\n", false},
+		{"引用の中の箇条書き", "x\n> - " + DecisionsLine + "\n", false},
+		{"無い", "x\n", true},
+		{"後ろに文が続く", "x\n- " + DecisionsLine + "（写し）\n", true},
+		{"前に文がある", "x\n注: " + DecisionsLine + "\n", true},
+		{"空白の無い箇条書き", "x\n-" + DecisionsLine + "\n", true},
+	} {
+		got := WithBriefLine(c.text, DecisionsLine)
+		if added := got != c.text; added != c.added {
+			t.Errorf("%s: 足した=%v（want %v）\n%s", c.name, added, c.added, got)
+		}
+		if c.added && !strings.HasSuffix(got, "\n\n"+DecisionsLine+"\n") {
+			t.Errorf("%s: 末尾に足していない\n%s", c.name, got)
+		}
+	}
+}
+
+// origin が github.com の SSH の URL（git@github.com:）でも、既定の branch を聞くのと取り直すのを両方 HTTPS で打ち、取り直せる。
+// セルには SSH 鍵が無い。偽の git は、HTTPS への書き換えを渡された呼び出しだけを手元の origin へ向け、ほかは SSH で落とす。
+func TestFetchDefaultBranchSSHOrigin(t *testing.T) {
+	ghq := t.TempDir()
+	t.Setenv("GHQ_ROOT", ghq)
+	dir := filepath.Join(ghq, "github.com/example/app")
+	decisionsOrigin(t, dir)
+	origin := strings.TrimSpace(gitRemote(t, dir))
+	decisionsGit(t, dir, "remote", "set-url", "origin", "git@github.com:example/app")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	fake := "#!/bin/bash\n" +
+		"args=()\n" +
+		"for a in \"$@\"; do\n" +
+		"  if [ \"$a\" = '" + githubHTTPS + "' ]; then a='url.file://" + origin + ".insteadOf=git@github.com:example/app'; fi\n" +
+		"  args+=(\"$a\")\n" +
+		"done\n" +
+		"GIT_SSH_COMMAND=false exec " + real + " \"${args[@]}\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	if def := FetchDefaultBranch(dir); def != "main" {
+		t.Fatalf("SSH の origin で既定の branch を取り直せない: %q", def)
+	}
+	if has, err := RepoHasDecisions("github.com/example/app"); !has || err != nil {
+		t.Fatalf("SSH の origin の置き場: has=%v err=%v", has, err)
+	}
+}
