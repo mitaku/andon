@@ -146,7 +146,8 @@ func Read(root string, now time.Time) (res Result, warn []string, err error) {
 	if w != "" {
 		warn = append(warn, w)
 	}
-	return count(k, limit, now), warn, nil
+	res, w2 := count(k, limit, now)
+	return res, append(warn, w2...), nil
 }
 
 // kanban は読んだ kanban（Read と StackOf が同じ読み方で読む）。
@@ -251,7 +252,8 @@ func readIssues(dir string) (out []*issue, broken bool, warn []string) {
 	return out, broken, warn
 }
 
-func count(k kanban, limit int, now time.Time) Result {
+// count は枠と行と積める課題を数える。warn は数えるのを止めずに隠したものの理由（designWaits）。
+func count(k kanban, limit int, now time.Time) (Result, []string) {
 	l, cfg, issues, rows := k.l, k.cfg, k.issues, k.rows
 	done := "done"
 	if len(cfg.Columns) > 0 {
@@ -368,14 +370,15 @@ func count(k kanban, limit int, now time.Time) Result {
 	// 空きは上限から動いている課題の数を引いた数だけで決め、オーナー待ちの数では減らさない（ADR-0065 決めたこと 4）
 	s.Free = max(s.Limit-s.Working, 0)
 	sv := newStackView(k, now)
-	waits := designWaits(k)
+	var warn []string
+	waits := designWaits(k, &warn)
 	stackable := []Stack{}
 	for _, t := range issues {
 		if onto, why := sv.of(t); why == "" && !waits(t) {
 			stackable = append(stackable, Stack{ID: t.id, On: onto.On})
 		}
 	}
-	return Result{Version: Version, At: now.UTC().Format(timeLayout), Project: l.Slug, Slots: s, Stackable: stackable, Items: items}
+	return Result{Version: Version, At: now.UTC().Format(timeLayout), Project: l.Slug, Slots: s, Stackable: stackable, Items: items}, warn
 }
 
 // placeable は置いておける課題か（ADR-0062 決めたこと 3）: オーナーの課題か、状態が todo か queued の課題で、

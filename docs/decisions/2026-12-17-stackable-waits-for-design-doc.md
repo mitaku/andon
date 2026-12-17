@@ -9,7 +9,7 @@
 
 1. その文書から切った課題かは、`andon issue start` と同じ関数（`internal/ledger/design.go` の `DesignCut`）で決める。parent（たどった先も）か after にその Chief Engineer の課題を持つか、依頼書か links が文書の PR か branch を指す課題である。2 か所に写すと、片方だけを直したときにまた食い違うため。
 2. `andon waiting list` は GitHub を読まない今の形を保つ。Chief Engineer の課題が `done` でないか、`done` でも結果の記録（`library/outcome.json`）の `result` が `merged` でなければ、待っていると読む。`andon issue start` は記録が `merged` でなければ GitHub で PR を読むので、片付けたあとにマージされた文書の課題を `andon waiting list` だけが積めると出さないことがある。起動できる課題を隠す側に倒す。
-3. 決められないときも積めると出さない。読めない `issue.yaml` がある（`andon issue start` はどの起動も断る）とき、Chief Engineer の課題の `report.json` が読めないとき、課題の依頼書が読めないか読む上限を超えるとき。
+3. 決められないときも積めると出さない。読めない `issue.yaml` がある（`andon issue start` はどの起動も断る）とき、Chief Engineer の課題の `report.json` が読めないとき、課題の依頼書が読めないか読む上限を超えるとき。積める課題が無いのと見分けられるよう、隠した理由を warn に出す。
 4. `andon issue start` が積む前に打つ `waiting.StackOf` には、この決まりを入れない。`andon issue start` はその前に文書の待ちを GitHub まで読んで確かめているので、入れると、片付けたあとにマージされた文書の課題を積む起動を新しく断ってしまう。
 
 捨てた案:

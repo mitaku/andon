@@ -3,6 +3,7 @@ package waiting
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -18,7 +19,8 @@ import (
 // 読めない issue.yaml がある（start は全部の起動を断る）・Chief Engineer の課題の report.json か課題の依頼書が読めない・依頼書が
 // 読む上限を超える・片付いた Chief Engineer の課題の文書の PR が、結果の記録（library/outcome.json）でマージ済みと読めない。
 // 最後のものは、片付けたあとにマージされていれば start は起動する。積めると出さないだけで、Chief of Staff が start を打てば確かめる。
-func designWaits(k kanban) func(*issue) bool {
+// 読めないもので隠したときは、warn に理由を足す（積める課題が無いのと見分けるため。読めない issue.yaml は readIssues が出す）。
+func designWaits(k kanban, warn *[]string) func(*issue) bool {
 	if k.broken {
 		return func(*issue) bool { return true }
 	}
@@ -40,6 +42,7 @@ func designWaits(k kanban) func(*issue) bool {
 			pr = r.PR
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			// start は読めない report.json を空と取り違えずに、どの課題の起動も断る（積める課題は Chief Engineer の課題でない）
+			*warn = append(*warn, fmt.Sprintf("Chief Engineer の課題 %s の report.json が読めない（文書の PR を待つか決められないので、積める課題を出さない）: %v", ce.id, err))
 			return func(*issue) bool { return true }
 		}
 		docs = append(docs, ledger.DesignDoc{ID: ce.id, Repo: ce.raw.Str("repo"), Branch: ce.raw.Str("branch"), PR: pr})
@@ -47,6 +50,7 @@ func designWaits(k kanban) func(*issue) bool {
 	return func(t *issue) bool {
 		brief, ok := designBrief(t.dir)
 		if !ok {
+			*warn = append(*warn, fmt.Sprintf("%s の依頼書が読めない（Chief Engineer の文書の PR を待つか決められないので、積める課題に出さない）", t.id))
 			return true
 		}
 		for i, d := range docs {

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"andon/internal/ledger/ledgertest"
 )
 
 // andon issue start が断る、Chief Engineer の文書の PR が main に入る前の課題（文書から切った課題）を、stackable に出さない。
@@ -61,6 +63,10 @@ func TestStackableWaitsForDesign(t *testing.T) {
 			base(f)
 			f.write("kanban/issues/S-0002/brief.md", "#770 と andon/S-0005-design-x は別のもの\n")
 		}, true},
+		{"YAML の merge key で parent を持つ（kanban の CLI は読まないが、隠す側に倒れる）", func(f *fake) {
+			ce(f, "review")
+			base(f, "x: &p\n  parent: S-0005", "<<: *p")
+		}, false},
 		{"片付いたが結果の記録が無い", func(f *fake) { ce(f, "done"); base(f, "parent: S-0005") }, false},
 		{"片付いたが結果の記録が closed", func(f *fake) {
 			ce(f, "done")
@@ -122,5 +128,46 @@ func TestStackableDesignBriefUnreadable(t *testing.T) {
 	}
 	if r := f.read(); len(r.Stackable) != 0 {
 		t.Fatalf("読めない依頼書で積めると出した: %v", r.Stackable)
+	}
+}
+
+// 文書の待ちを決められずに積める課題を隠したときは、warn に理由を出す（積める課題が無いのと見分けられるように）。
+func TestStackableDesignWarns(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(f *fake)
+		want string
+	}{
+		{"Chief Engineer の課題の report.json が読めない", func(f *fake) {
+			f.write("kanban/issues/S-0005/library/report.json", "{")
+		}, "S-0005 の report.json が読めない"},
+		{"依頼書が読めない", func(f *fake) {
+			if err := os.MkdirAll(filepath.Join(f.root, "kanban/issues/S-0002/brief.md"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, "S-0002 の依頼書が読めない"},
+		{"依頼書が読む上限を超える", func(f *fake) {
+			f.write("kanban/issues/S-0002/brief.md", strings.Repeat("a", maxBriefBytes+1))
+		}, "S-0002 の依頼書が読めない"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, 2)
+			f.issue("S-0005", "done", "profile: chief-engineer", "repo: github.com/example/sample-site")
+			f.issue("S-0001", "review", "profile: claude", "merge: person", "repo: github.com/example/sample-site")
+			f.report("S-0001")
+			f.gate("S-0001", head, "2026-11-21T03:10:00Z", "approve", false)
+			f.row("2026-11-21T03:00:00Z", "terminal:t9", "S-0001", `{"status":"review"}`)
+			f.issue("S-0002", "queued", "profile: claude", "repo: github.com/example/sample-site", "after: [S-0001]")
+			c.set(f)
+			f.write("kanban/log.jsonl", ledgertest.Log(t, f.log...))
+			r, warn, err := Read(f.root, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Stackable) != 0 || !slices.ContainsFunc(warn, func(w string) bool { return strings.Contains(w, c.want) }) {
+				t.Fatalf("stackable %v・warn %q（%q を含むはず）", r.Stackable, warn, c.want)
+			}
+		})
 	}
 }
