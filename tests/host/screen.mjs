@@ -663,22 +663,30 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // the distribution, where sh is and PowerShell isn't), and on another machine without sh. The bytes
 // come back as base64 and are decoded here; real sh decodes them in the cache folder given as cwd
 // (in WSL, exec turns that Windows folder into the distribution's path).
-async function preview(opts, { fail = null, info = '3 1700000000\n' } = {}) {
+// `opener` answers the system's opener (default: exit 1, as explorer.exe does when it opened the file),
+// `decode` the decoding of the base64 here (default: real sh; PowerShell's WriteAllBytes is ok),
+// `hidden` makes Get-Item without -Force miss the file, as Windows does for a hidden one, and
+// `real` runs files-plus's own sh scripts with real sh (in `opts.here.cwd`), for FIFOs and empty files.
+async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
   const answer = (cmd, a, o) => {
     const ok = (stdout) => ({ code: 0, stdout, stderr: '' });
     if (fail && cmd === 'sh' && o.on && !a[1].startsWith('n=0;')) throw new Error(fail);
-    if (cmd === 'sh' && a[1] === 'base64 -d "$1" > "$2"') {
-      const r = spawnSync('sh', a, { cwd: o.cwd, encoding: 'utf8' });
+    const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : [cmd, ...a].join(' ');
+    if (decode && (a[1] === 'base64 -d "$1" > "$2"' || (cmd === 'powershell' && script.includes('WriteAllBytes')))) return decode(cmd, a, o);
+    if (cmd === 'sh' && (real || a[1] === 'base64 -d "$1" > "$2"')) {
+      const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000 });
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
     }
-    const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : [cmd, ...a].join(' ');
+    if (hidden && /Get-Item -LiteralPath \$p /.test(script) && !/Get-Item -LiteralPath \$p -Force /.test(script)) {
+      return { code: 1, stdout: '', stderr: "Get-Item : Could not find item C:\\r\\docs\\shot.png.\n" };
+    }
     if (/\[ -L|ReparsePoint/.test(script)) return ok('ok\n');
     if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok(info);
     if (/base64 -w0|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
     if (/Copy-Item|WriteAllBytes/.test(script)) return ok('');
-    if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return { code: 1, stdout: '', stderr: '' };
+    if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener ? opener(cmd, a) : { code: 1, stdout: '', stderr: '' };
     return undefined;
   };
   const pane = await filesPane({ ...opts, home, fsMod, answer, readTextFile: () => 'graph TD\n  A --> B' });
@@ -688,9 +696,12 @@ async function preview(opts, { fail = null, info = '3 1700000000\n' } = {}) {
     for (let i = 0; i < 300 && !v[key] && !v.fileError; i++) await new Promise((r) => setTimeout(r, 10));
     return { got: v[key], error: v.fileError };
   };
+  const ticks = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 10)); };
   try {
     const picture = await shown('docs/shot.png', 'picture');
     const bytes = picture.got ? await readFile(`${home}/${picture.got}`, 'utf8').catch(() => null) : null;
+    // What the picture left in the cache: the copy, and nothing else (no .b64, no failed copy).
+    const left = (await readdir(`${home}/cache/files-plus`).catch(() => [])).sort();
     const diagram = await shown('docs/flow.mmd', 'diagram');
     // Open in browser on a page: the path handed to the system's opener.
     v.show('docs/page.html', pane.cx);
@@ -698,8 +709,19 @@ async function preview(opts, { fail = null, info = '3 1700000000\n' } = {}) {
     const opener = () => pane.calls.find(([c]) => ['explorer.exe', 'xdg-open', 'open'].includes(c));
     for (let i = 0; i < 300 && !opener() && !v.browserError; i++) await new Promise((r) => setTimeout(r, 10));
     const opened = opener()?.[1][0] ?? `error: ${v.browserError}`;
+    await ticks();
+    const pageError = v.browserError;
+    // A web link clicked in a Markdown file: its error shows in the rendered view.
+    v.show(null); v.file = 'docs/notes.md'; v.markdown = { path: 'docs/notes.md', text: '', room: 300, blocks: [] };
+    const openers = () => pane.calls.filter(([c]) => ['explorer.exe', 'xdg-open', 'open'].includes(c)).length, before = openers();
+    v.followLink('https://example.com/a', pane.cx);
+    for (let i = 0; i < 300 && openers() === before; i++) await new Promise((r) => setTimeout(r, 10));
+    await ticks();
+    const linkError = v.browserError;
+    const drawn = opts.ui ? v.render(pane.cx) : null;
+    const linkShown = drawn && byId(drawn, 'files-link-error') ? walk(byId(drawn, 'files-link-error')).flatMap((n) => args(n, 'child').map((x) => x[0])).filter((x) => typeof x === 'string') : [];
     const own = pane.calls.filter(([c, a]) => !(c === 'sh' && a[1].startsWith('n=0;')) && c !== 'git' && !(c === 'powershell' && a.at(-1).includes('Get-ChildItem')));
-    return { picture, bytes, diagram, opened, own: own.filter(([c]) => !['explorer.exe', 'xdg-open', 'open'].includes(c)), cache: `${home}/cache/files-plus` };
+    return { picture, bytes, left, diagram, opened, pageError, linkError, linkShown, own: own.filter(([c]) => !['explorer.exe', 'xdg-open', 'open'].includes(c)), cache: `${home}/cache/files-plus` };
   } finally { await rm(home, { recursive: true, force: true }); }
 }
 
@@ -784,6 +806,102 @@ await check('files-plus: 大きさと時刻を数として読めない出力（P
     assert.equal(picture.error, 'Cannot read this file', `${JSON.stringify(opts)} ${JSON.stringify(info)}: 画像の誤りが ${picture.error}`);
     assert.equal(diagram.error, 'Cannot read this file', `${JSON.stringify(opts)} ${JSON.stringify(info)}: 図の誤りが ${diagram.error}`);
   }
+});
+
+await check('files-plus: システムの開くもの（explorer.exe・open・xdg-open）が起動しないか失敗したら、ページの Open in browser と Markdown の web リンクの誤りをパネルに出す。explorer.exe の終了コード 1 は、stderr が空なら開けたと読む', async () => {
+  const cases = [
+    // With the terminals in WSL, explorer.exe runs through WSL's interop: off, it doesn't start; broken, it says so on stderr.
+    [{ platform: 'windows', wsl: 'Ubuntu' }, () => { throw new Error('cannot start explorer.exe: program not found'); }, /^Cannot start explorer\.exe: .*program not found/],
+    [{ platform: 'windows', wsl: 'Ubuntu' }, () => ({ code: 1, stdout: '', stderr: '<3>WSL (12) ERROR: UtilAcceptVsock:250: accept4 failed 110\n' }), /UtilAcceptVsock/],
+    [{ platform: 'windows', wsl: 'Ubuntu' }, () => ({ code: 255, stdout: '', stderr: '' }), /^explorer\.exe failed \(exit 255\)$/],
+    [{ platform: 'windows' }, () => ({ code: 2, stdout: '', stderr: '' }), /^explorer\.exe failed \(exit 2\)$/],
+    [{}, () => ({ code: 3, stdout: '', stderr: '' }), /^xdg-open failed \(exit 3\)$/],
+    [{}, () => ({ code: 4, stdout: '', stderr: 'xdg-open: no method available for opening\n' }), /^xdg-open: no method available/],
+    [{ platform: 'macos' }, () => { throw new Error('cannot start open: program not found'); }, /^Cannot start open: /],
+    [{ platform: 'windows', wsl: 'Ubuntu' }, () => ({ code: 1, stdout: '', stderr: '' }), null],
+    [{ platform: 'windows' }, () => ({ code: 0, stdout: '', stderr: '' }), null],
+    [{}, () => ({ code: 0, stdout: '', stderr: '' }), null],
+  ];
+  for (const [opts, opener, want] of cases) {
+    const name = `${JSON.stringify(opts)} ${opener.toString().slice(6, 70)}`;
+    const r = await preview({ ...opts, ui: recordingUi() }, { opener });
+    assert.ok(!r.opened.startsWith('error:'), `${name}: 開くものを打たない: ${r.opened}`);
+    if (!want) {
+      assert.equal(r.pageError, null, `${name}: 開けたのにページの誤りを出した: ${r.pageError}`);
+      assert.equal(r.linkError, null, `${name}: 開けたのにリンクの誤りを出した: ${r.linkError}`);
+      assert.deepEqual(r.linkShown, [], `${name}: 開けたのに Markdown に誤りを描いた`);
+      continue;
+    }
+    assert.match(r.pageError ?? '', want, `${name}: ページの Open in browser の誤りが ${r.pageError}`);
+    assert.match(r.linkError ?? '', want, `${name}: Markdown のリンクの誤りが ${r.linkError}`);
+    assert.ok(r.linkShown.some((t) => want.test(t)), `${name}: Markdown の画面にリンクの誤りを描かない: ${r.linkShown}`);
+  }
+});
+
+await check('files-plus: 手元で base64 を戻す exec が例外で止まるか失敗しても、cache に .b64 も戻しかけの画像も残さない', async () => {
+  const thrown = () => { throw new Error('exec was ended'); };
+  const failed = (cmd, a, o) => {
+    // Fails after writing part of the picture, as a decode cut short does.
+    if (cmd === 'sh') spawnSync('sh', ['-c', 'printf P > "$1"', 'x', a.at(-1)], { cwd: o.cwd });
+    return { code: 1, stdout: '', stderr: 'base64: invalid input\n' };
+  };
+  for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }, { platform: 'windows', on: 'box1' }]) {
+    for (const decode of [thrown, failed]) {
+      const name = `${JSON.stringify(opts)} ${decode === thrown ? '例外' : '失敗'}`;
+      const { picture, left } = await preview(opts, { decode });
+      assert.ok(!picture.got && picture.error, `${name}: 画像を誤りにしない`);
+      assert.deepEqual(left, [], `${name}: cache に残った: ${left}`);
+    }
+  }
+  // The case that must still copy: the decode works, and only the picture stays.
+  const { picture, left } = await preview({ on: 'box1' });
+  assert.equal(picture.error, null, `戻せたのに誤りになった: ${picture.error}`);
+  assert.deepEqual(left, [picture.got.split('/').pop()], `cache に画像のほかが残った: ${left}`);
+});
+
+await check('files-plus: 大きさと時刻の Get-Item は -Force で読み、Windows の隠しファイルの画像も寸法を読んで写す（手元の Windows と別のマシンの Windows）', async () => {
+  for (const opts of [{ platform: 'windows' }, { on: 'win1', noSh: true }]) {
+    const { picture, diagram, own } = await preview(opts, { hidden: true });
+    assert.equal(picture.error, null, `${JSON.stringify(opts)}: 隠しファイルの画像が誤りになった: ${picture.error}`);
+    assert.ok(picture.got, `${JSON.stringify(opts)}: 隠しファイルの画像を写さない`);
+    assert.equal(diagram.error, null, `${JSON.stringify(opts)}: 隠しファイルの図が誤りになった: ${diagram.error}`);
+    const info = own.filter(([c, a]) => c === 'powershell' && a.at(-1).includes('LastWriteTimeUtc'));
+    assert.ok(info.length && info.every(([, a]) => a.at(-1).includes('Get-Item -LiteralPath $p -Force ')), `${JSON.stringify(opts)}: 大きさと時刻を -Force で読まない`);
+  }
+});
+
+await check('files-plus: 自分で読むものは普通のファイルだけで、FIFO は読まずに止まらず誤りにし、空のファイルは cache に残さない（本物の sh で）', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-kinds-'));
+  try {
+    await mkdir(`${tmp}/docs`);
+    const make = async (kind) => {
+      for (const f of ['shot.png', 'flow.mmd', 'page.html']) await rm(`${tmp}/docs/${f}`, { force: true, recursive: true });
+      for (const f of ['shot.png', 'flow.mmd']) {
+        if (kind === 'fifo') assert.equal(spawnSync('mkfifo', [`${tmp}/docs/${f}`]).status, 0, 'mkfifo できない');
+        if (kind === 'empty') await writeFile(`${tmp}/docs/${f}`, '');
+        if (kind === 'folder') await mkdir(`${tmp}/docs/${f}`);
+        if (kind === 'file') await writeFile(`${tmp}/docs/${f}`, f.endsWith('.png') ? 'PNG' : 'graph TD\n  A --> B');
+      }
+    };
+    for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }]) {
+      for (const [kind, want] of [['fifo', /^Not a regular file: not read$/], ['folder', /^Not a regular file: not read$/], ['empty', /^This file is empty$/], ['file', null]]) {
+        await make(kind);
+        const name = `${JSON.stringify(opts)} ${kind}`;
+        const started = Date.now();
+        const { picture, bytes, left, diagram } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true });
+        assert.ok(Date.now() - started < 3000, `${name}: ${Date.now() - started} ms かかった（読んで止まった）`);
+        if (!want) {
+          assert.equal(picture.error, null, `${name}: 画像が誤りになった: ${picture.error}`);
+          assert.equal(bytes, 'PNG', `${name}: 画像の bytes が cache に届かない`);
+          assert.equal(diagram.error, null, `${name}: 図が誤りになった: ${diagram.error}`);
+          continue;
+        }
+        assert.match(picture.error ?? '', want, `${name}: 画像の誤りが ${picture.error}`);
+        assert.deepEqual(left, [], `${name}: cache に残った: ${left}`);
+        if (kind !== 'empty') assert.match(diagram.error ?? '', want, `${name}: 図の誤りが ${diagram.error}`);
+      }
+    }
+  } finally { await rm(tmp, { recursive: true, force: true }); }
 });
 
 await check('files-plus: 同じ repo の git status は、パネルが2つでも1回で、急がない読み直しとウィンドウが裏にある間は打たない（App 0.1.18 の直し）', async () => {

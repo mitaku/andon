@@ -17,7 +17,8 @@ The `andon` layout (`../layouts/andon.json`) uses it for the Files panel. In you
 - **This computer (Windows):** PowerShell copies the file.
 - **This computer (Linux, or Windows with the terminals in WSL):** `stat` and `base64` run through `sh`; the text is written to the cache and `sh` decodes it there.
 - **Another machine:** `stat` and `base64` run there through `sh`, or PowerShell when that machine has no `sh` (Windows); the text is written here and decoded here (PowerShell on Windows, `sh` elsewhere and in WSL).
-- Pictures over 5 MiB are not fetched ("Too large to copy").
+- Pictures over 5 MiB are not fetched ("Too large to copy"). Only regular files are read: a FIFO, a device or a folder with a picture's name shows "Not a regular file: not read" without being read, and an empty file shows "This file is empty".
+- A copy that fails leaves nothing in the cache: neither the base64 text nor a part of the picture.
 - The cache is named by machine, path, size and time, so an edited picture is fetched again. Pictures older than a week, and all but the newest 50, are removed when the panel starts. The cache is plain files in the app home: don't preview pictures you wouldn't leave there.
 
 ## Diagrams
@@ -30,14 +31,14 @@ Markdown opens rendered (headings, lists, task lists, tables, quotes, code). **S
 
 - ```` ```mermaid ```` fences are drawn as diagrams.
 - A line that is only an image (`![alt](docs/shot.png)`) shows the picture, found relative to the Markdown file. Images inside a sentence, and images from the web, are not shown.
-- Links: `http(s)` links open in your browser; links to files in this folder (`other.md`, `../docs/x.md#part`) open here.
+- Links: `http(s)` links open in your browser; links to files in this folder (`other.md`, `../docs/x.md#part`) open here. When the browser can't be started (on Windows with the terminals in WSL, `explorer.exe` needs WSL's interop), the reason shows above the rendered text.
 
 ## HTML
 
 Meant for documents written for people (a page an agent made to put a decision in front of you), while agents read Markdown.
 
 - The page is shown as text by Herdr's HTML view: headings, paragraphs, lists, tables, links, code. **CSS is not supported there**, so the page's head, `<style>`, `<script>`, `<template>`, `<noscript>` and comments are dropped first, and a line above says so. Pages over 400,000 characters show only the source. **Source** / **Preview** switch as for Markdown.
-- **Open in browser** shows the page as made, with its styles and scripts: on this computer, the file itself (with the files beside it); from another machine, or on Windows with the terminals in WSL, a copy in `cache/files-plus/` (files beside it, such as its pictures or stylesheets, don't come along; over 5 MiB is not copied). **The page's scripts run in your browser**, which is why it only opens on a click.
+- **Open in browser** shows the page as made, with its styles and scripts: on this computer, the file itself (with the files beside it); from another machine, or on Windows with the terminals in WSL, a copy in `cache/files-plus/` (files beside it, such as its pictures or stylesheets, don't come along; over 5 MiB is not copied). **The page's scripts run in your browser**, which is why it only opens on a click. When it can't be opened, the reason shows in the line above the page.
 - Links in the page work as in Markdown.
 
 ## What it runs
@@ -46,13 +47,14 @@ Herdr's own calls are as in herdr-app 0.1.21 (`exec` of `sh` to list folders, or
 
 | Call | Where |
 |---|---|
-| `exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", <fixed script> followed by each local path as a single-quoted string (`'`, `‘`, `’`, `‚`, `‛` doubled)])`: `Get-Item` (size, time), `Copy-Item`, `[IO.File]::WriteAllBytes` of decoded base64 | this computer (Windows, terminals not in WSL) |
-| `exec("sh", ["-c", 'stat -c "%s %Y" -- "$1"', "files-plus", path], {on})`, `exec("sh", ["-c", 'base64 -w0 -- "$1"', "files-plus", path], {on})` | the machine the file is on (read only), when it isn't Windows without WSL here |
-| the same `exec("powershell", …, {on})` with `Get-Item` (size, time) and `[Convert]::ToBase64String` | another machine whose `sh` doesn't start (Windows; read only) |
+| `exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", <fixed script> followed by each local path as a single-quoted string (`'`, `‘`, `’`, `‚`, `‛` doubled)])`: `Get-Item -Force` (size, time; regular files only), `Copy-Item`, `[IO.File]::WriteAllBytes` of decoded base64 | this computer (Windows, terminals not in WSL) |
+| `exec("sh", ["-c", <test -f, then stat -c "%s %Y" -- "$1">, "files-plus", path], {on})`, `exec("sh", ["-c", <test -f, then base64 -w0 -- "$1">, "files-plus", path], {on})` | the machine the file is on (read only), when it isn't Windows without WSL here |
+| the same `exec("powershell", …, {on})` with `Get-Item -Force` (size, time; regular files only) and `[Convert]::ToBase64String` | another machine whose `sh` doesn't start (Windows; read only) |
 | `exec("sh", ["-c", 'base64 -d "$1" > "$2"', "files-plus", <name>.b64, <name>], {cwd: <cache folder>})` | this computer, when it isn't Windows, or is with the terminals in WSL |
 | `readTextFile(path, {on})` of a `.mmd` / `.mermaid` file, then Pele in the mod (no program runs) | where the file is |
 | `exec("explorer.exe" \| "open" \| "xdg-open", [url])` when an `http(s)` link in Markdown is clicked; only `http://` / `https://` URLs | this computer |
 | `exec("explorer.exe" \| "open" \| "xdg-open", [path])` when **Open in browser** is clicked on an `.html` / `.htm` file: the file's path here, or its copy in the cache (copied as a picture is) from another machine or with the terminals in WSL | this computer |
+| for both: a program that doesn't start, or that exits other than 0 (`explorer.exe`: other than 0, or 1 with something on stderr, since it exits 1 even when it opened), shows its reason in the panel | |
 | `fs.mkdir` / `readdir` / `writeFile` (base64 text, diagram SVG) / `unlink` | `cache/files-plus/` in the app home |
 
 Before any of these reads (a picture, a diagram file, a page copied to open, a picture a Markdown file names), files-plus checks on the machine the file is on that neither the file nor any folder between the panel's folder and it is a symbolic link (a reparse point on Windows): `exec("sh", ["-c", <fixed script>, "files-plus", <folder>, <each part of the path>…], {on})`, or the same in PowerShell with quoted arguments on this computer with Windows (terminals not in WSL) and on another machine without `sh`. A link is not read ("is or goes through a symbolic link: not read"); a repository can hold a link to a file outside it. Diagram files over 1 MiB are not drawn. The text preview of a file you click is Herdr's and follows links as before.
@@ -61,7 +63,7 @@ No network, no credentials, nothing written on other machines.
 
 ## Origin
 
-Copied from herdr-flightdeck (a private repository that Andon came out of) `herdr-app/mods/files-plus` at commit `afc57ac5ec85d3123cbf5c067a9cd4ee3cf5b268`. Changed for Andon: the PowerShell quoting above, refusing symbolic links before its own reads, the layout's name. The preview picture was not copied. Later, Herdr's part was brought up to herdr-app 0.1.21 (what came in is in `RECIPE.md`).
+Copied from herdr-flightdeck (a private repository that Andon came out of) `herdr-app/mods/files-plus` at commit `afc57ac5ec85d3123cbf5c067a9cd4ee3cf5b268`. Changed for Andon: the PowerShell quoting above, refusing symbolic links before its own reads, reading regular files only and leaving nothing in the cache when a copy fails, showing why the browser didn't open, the layout's name. The preview picture was not copied. Later, Herdr's part was brought up to herdr-app 0.1.21 (what came in is in `RECIPE.md`).
 
 ## Licence
 

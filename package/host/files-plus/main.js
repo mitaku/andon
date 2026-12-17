@@ -9,7 +9,10 @@
 // Changed by Andon: the quoting of PowerShell arguments in files-plus's own programs (psQuote);
 // what files-plus reads by itself refuses symbolic links (unlinked); and its own programs follow
 // directory()'s choice of sh or PowerShell, so pictures and diagrams show on a remote Windows
-// machine and with the terminals in WSL too (own).
+// machine and with the terminals in WSL too (own); what files-plus reads or copies by itself is a
+// regular file (no FIFO or device), and an empty one or a failed copy leaves nothing in the cache;
+// and the system's opener (explorer.exe, open, xdg-open) that doesn't start or fails shows why in the
+// panel (openWith).
 // Everything else is Herdr's code as shipped.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
@@ -218,16 +221,34 @@ function relative(from, target) {
   return parts.join("/");
 }
 
-// Web links open in the person's browser. Only http(s): anything else could name a program.
-function openWeb(url) {
-  if (!/^https?:\/\/[^\s]+$/i.test(url)) return;
+// Changed by Andon: the system's opener, checked. With the terminals in WSL, explorer.exe runs through
+// WSL's interop, which can be off or broken: a program that doesn't start or that fails rejects with
+// the reason, for the panel to show. explorer.exe exits 1 even when it opened the file, so 1 with
+// nothing on stderr is taken as opened.
+async function openWith(target) {
   const platform = window()?.platform;
-  exec(platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open", [url]).catch(() => {});
+  const program = platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open";
+  let r;
+  try { r = await exec(program, [target]); }
+  catch (e) { throw new Error(`Cannot start ${program}: ${e instanceof Error ? e.message : String(e)}`); }
+  const said = String(r?.stderr ?? "").trim();
+  if (r?.code === 0 || (program === "explorer.exe" && r?.code === 1 && !said)) return;
+  throw new Error(said.split("\n").slice(0, 4).join("\n") || `${program} failed (exit ${r?.code ?? "unknown"})`);
 }
 
+// Web links open in the person's browser. Only http(s): anything else could name a program.
+async function openWeb(url) {
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) return;
+  await openWith(url);
+}
+
+// Changed by Andon: only a regular file is read (sh's test -f, as Herdr's own remote reads do; a FileInfo
+// in PowerShell, -Force for hidden files): a FIFO would hold the read until exec gives up.
+const NOT_REGULAR = "Not a regular file: not read";
 async function fileInfo(file, on) {
-  const r = await own(on, 'stat -c "%s %Y" -- "$1"',
-    "param($p) $i = Get-Item -LiteralPath $p -ErrorAction Stop; '{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file);
+  const r = await own(on, `[ -f "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; stat -c "%s %Y" -- "$1"`,
+    `param($p) $i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; if ($i -isnot [IO.FileInfo]) { [Console]::Error.WriteLine('${NOT_REGULAR}'); exit 1 }; ` +
+    "'{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
   const [size, time] = r.stdout.trim().split(/\s+/).map(Number);
   // A folder has no Length in PowerShell: a size and a time, or nothing is read.
@@ -240,34 +261,43 @@ async function cacheFile(root, path, on) {
   const file = await unlinked(root, path, on);
   const { size, time } = await fileInfo(file, on);
   if (size > MAX_IMAGE) throw new Error(`Too large to copy (${mib(size)})`);
+  if (size === 0) throw new Error("This file is empty");
   const ext = file.split(".").pop().toLowerCase(), hash = fnv(`${on ?? ""}\0${file}\0${size}\0${time}`);
   const dir = `${appHome()}/${CACHE}`;
   await fs.mkdir(dir, { recursive: true });
   const hit = (await fs.readdir(dir)).find((n) => n.endsWith(`-${hash}.${ext}`));
   if (hit) return `${CACHE}/${hit}`;
   const name = `${Date.now()}-${hash}.${ext}`, out = `${dir}/${name}`;
-  let r;
-  if (!on && psHere()) r = await ps(null, "param($s, $d) Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction Stop", file, out);
-  else {
-    const b64 = await own(on, 'base64 -w0 -- "$1"', "param($p) [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))", file);
-    if (b64.code !== 0) throw new Error(b64.stderr.trim() || "Cannot read this file");
-    const text = `${out}.b64`;
-    await fs.writeFile(text, b64.stdout.trim());
-    // In WSL, sh gets the cache folder as its working folder, which exec turns into the distribution's path.
-    r = psHere()
-      ? await ps(null, "param($s, $d) [IO.File]::WriteAllBytes($d, [Convert]::FromBase64String([IO.File]::ReadAllText($s)))", text, out)
-      : await exec("sh", ["-c", 'base64 -d "$1" > "$2"', "files-plus", `${name}.b64`, name], { cwd: dir });
-    await fs.unlink(text).catch(() => {});
-  }
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot copy this file");
+  // Changed by Andon: a copy that fails or throws leaves neither the copy nor the base64 behind.
+  let copied = false;
+  try {
+    let r;
+    if (!on && psHere()) r = await ps(null, "param($s, $d) Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction Stop", file, out);
+    else {
+      const b64 = await own(on, `[ -f "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; base64 -w0 -- "$1"`,
+        "param($p) [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))", file);
+      if (b64.code !== 0) throw new Error(b64.stderr.trim() || "Cannot read this file");
+      const bytes = b64.stdout.trim();
+      if (!bytes) throw new Error("This file is empty");
+      const text = `${out}.b64`;
+      try {
+        await fs.writeFile(text, bytes);
+        // In WSL, sh gets the cache folder as its working folder, which exec turns into the distribution's path.
+        r = psHere()
+          ? await ps(null, "param($s, $d) [IO.File]::WriteAllBytes($d, [Convert]::FromBase64String([IO.File]::ReadAllText($s)))", text, out)
+          : await exec("sh", ["-c", 'base64 -d "$1" > "$2"', "files-plus", `${name}.b64`, name], { cwd: dir });
+      } finally { await fs.unlink(text).catch(() => {}); }
+    }
+    if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot copy this file");
+    copied = true;
+  } finally { if (!copied) await fs.unlink(out).catch(() => {}); }
   return `${CACHE}/${name}`;
 }
 
 // Opens a file on this computer with the system's default app (the browser, for a page).
-// Only HTML files come here. explorer.exe exits 1 even when it opened the file.
+// Only HTML files come here. Rejects with the reason when it can't open (openWith).
 function openLocal(file) {
-  if (windows()) return exec("explorer.exe", [file.replace(/\//g, "\\")]);
-  return exec(window()?.platform === "macos" ? "open" : "xdg-open", [file]);
+  return openWith(windows() ? file.replace(/\//g, "\\") : file);
 }
 
 // Drops cached pictures older than a week, and all but the newest 50.
@@ -518,7 +548,7 @@ export default class Files extends View {
 
   // A clicked link: web links to the browser, links to files in this folder open here.
   followLink(url, cx) {
-    if (/^https?:/i.test(url)) return openWeb(url);
+    if (/^https?:/i.test(url)) return this.openLink(url, cx);
     const bare = decodeURI(url.replace(/^file:\/\//i, "").split("#")[0]);
     if (!bare) return;
     const root = (this.root ?? "").replace(/\\/g, "/");
@@ -526,10 +556,22 @@ export default class Files extends View {
     if (inside) { this.show(inside, cx); cx.notify(); }
   }
 
+  // Changed by Andon: a web link that doesn't open says why, where the page's own Open in browser does.
+  openLink(url, cx) {
+    const path = this.file, context = this.context;
+    this.browserError = null;
+    cx.spawn(async cx => {
+      try { await openWeb(url); }
+      catch (e) { if (this.file === path && this.current(context)) this.browserError = e instanceof Error ? e.message : "Cannot open this link"; }
+      finally { cx.notify(); }
+    });
+  }
+
   markdownView(colors) {
     const t = /** @type {Record<string, `#${string}`>} */ (colors);
     const m = this.markdown, d = this.room();
     return v_flex().id("files-markdown").flex_1().min_h(0).p(14).gap(10).overflow_y_scrollbar()
+      .when(Boolean(this.browserError), el => el.child(div().id("files-link-error").text_size(11.5).text_color(t.ansi1).child(this.browserError)))
       .children(m.blocks.map((b, i) => b.kind === "md"
         ? TextView.markdown(`files-md-${i}`, b.text).selectable(true).on_link_click((url, cx) => this.followLink(url, cx))
         : b.error ? div().p(8).rounded(6).bg(t.surface).text_size(12).text_color(t.dim).child(b.error)
