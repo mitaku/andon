@@ -493,3 +493,31 @@ func TestCollectWaivedSectionHeadingVariants(t *testing.T) {
 		})
 	}
 }
+
+// トリアージの課題でも、後ろに語が続くか行末に空白や \r のあるオーナーに聞くことの見出し（古い見出しも）の下の見送りの行と
+// その続きは、直す前と同じ種類と key で出る（見送りを出す節の見分けと、トリアージの課題の見送りを落とさない節の見分けを揃える）。
+func TestCollectTriageQuestionHeadingVariants(t *testing.T) {
+	for name, heading := range map[string]string{
+		"後ろに語が付く":      "## オーナーに聞くこと（答えを受けた）\n",
+		"後ろに語が付く古い見出し": "## 人に聞くこと（残り）\n",
+		"行末に空白":        "## オーナーに聞くこと  \n",
+		"CRLF":         "## オーナーに聞くこと\r\n",
+		"後ろに語が付き CRLF": "## オーナーに聞くこと（続き）\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := "## Report\n作業\n" + heading + "見送り: X\n- 続き\n"
+			l := quietKanban(t, []string{doneIssue("T-1", "トリアージ", `, "routine": "triage"`)}, map[string]string{"T-1": report})
+			var got []string
+			for _, it := range collectOK(t, l) {
+				if it.Kind != "waived" || it.Key != itemKey("demo", "T-1", "waived", it.Text) {
+					t.Errorf("種類か key の違う項目: %+v", it)
+				}
+				got = append(got, it.Text)
+			}
+			slices.Sort(got)
+			if want := []string{"- 続き", "見送り: X"}; !slices.Equal(got, want) {
+				t.Errorf("項目: got %q, want %q", got, want)
+			}
+		})
+	}
+}

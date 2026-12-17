@@ -685,20 +685,16 @@ func priorGaps(gaps map[string][]contract.Gap, id, where string) []PriorGap {
 }
 
 // waivedSection は、見送りの行を項目に出す節か（ADR-0087 決めたこと 2）。`## Next` とオーナーに聞くことの節（古い見出しも）だけで、
-// ほかの節（`## Remember` も）の見送りの行とその続きの箇条書きには印を付ける。見出しの後ろに語が続いても同じ節と読む
-// （「## オーナーに聞くこと（答えを受けた）」。前は「見送りは無い」形でない見送りの行を節によらず出していたので、取りこぼさない）。
-func waivedSection(s string) bool {
-	for _, h := range []string{"Next", "オーナーに聞くこと", "人に聞くこと"} {
-		if strings.HasPrefix(s, h) {
-			return true
-		}
-	}
-	return false
-}
+// ほかの節（`## Remember` も）の見送りの行とその続きの箇条書きには印を付ける。
+func waivedSection(s string) bool { return nextSection(s) || questionSection(s) }
 
-// questionSection は、オーナーに聞くことの節の見出しか（古い見出しも。ADR-0036 決めたこと 6）。
+// nextSection と questionSection は、Next の節とオーナーに聞くことの節（古い見出しも。ADR-0036 決めたこと 6）の見出しか。
+// 見出しの後ろに語が続いても同じ節と読む（「## オーナーに聞くこと（答えを受けた）」）。種類の決め方・見送りを出す節・
+// トリアージの課題の見送りを落とさない節（keepSection）が、同じ見分けを使う。見出しの行末の空白は reportLines が落とす。
+func nextSection(s string) bool { return strings.HasPrefix(s, "Next") }
+
 func questionSection(s string) bool {
-	return s == "人に聞くこと" || s == "オーナーに聞くこと"
+	return strings.HasPrefix(s, "人に聞くこと") || strings.HasPrefix(s, "オーナーに聞くこと")
 }
 
 // keepSection は、トリアージの課題の見送りの行を落とす決まりを当てない節か（同じ行や続きの行に次の問いが書かれうる
@@ -743,7 +739,7 @@ func reportLines(body []byte) []reportLine {
 		}
 		kind, quiet := "", false
 		// 表の行は、前のトリアージの報告の要約表や振り返りの表の写しで、見送りの行でも For AGENTS.md の行でもない。
-		table := tableRow(ln) && !keepSection(section) && section != "Next"
+		table := tableRow(ln) && !keepSection(section) && !nextSection(section)
 		switch {
 		case strings.Contains(ln, "For AGENTS.md:"):
 			kind, quiet = "agents", table
@@ -760,12 +756,12 @@ func reportLines(body []byte) []reportLine {
 			kind, quiet = "waived", quietRun
 		case !strings.HasPrefix(ln, "#"):
 			waived = false
-			switch section {
-			case "Next":
+			switch {
+			case nextSection(section):
 				kind = "next"
-			case "Remember":
+			case section == "Remember":
 				kind, quiet = "remember", true // 学びは振り返りと wiki が読む（ADR-0087 決めたこと 2）
-			case "人に聞くこと", "オーナーに聞くこと": // 古い見出しも読む（ADR-0036 決めたこと 6。questionSection と同じ）
+			case questionSection(section): // 古い見出しも読む（ADR-0036 決めたこと 6）
 				kind = "question"
 			}
 		}
