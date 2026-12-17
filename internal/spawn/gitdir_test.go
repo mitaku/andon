@@ -9,7 +9,7 @@ import (
 )
 
 // RepoGitDir は clone の置き場の git を名指す GIT_DIR を返す。置き場が repo の根なら、ふつうの clone・相対パス・.git が gitfile の
-// worktree・bare の repo で返す。置き場が repo でない（外側の repo の中のフォルダ・外側の repo の中を指す symlink）か、持ち主が
+// worktree・bare の repo で返す。置き場が repo でない（外側の repo の中のフォルダ・外側の repo の中を指す symlink）か、所有者が
 // 違う（git の safe.directory の確かめ）なら、誤りを返す。
 func TestRepoGitDir(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
@@ -74,11 +74,11 @@ func TestRepoGitDir(t *testing.T) {
 			t.Errorf("返した GIT_DIR で -C の置き場を読めない: %q %v（want %q）", named, err, out)
 		}
 	}
-	// 持ち主が違う置き場は、GIT_DIR を渡すと git が確かめを飛ばすので、RepoGitDir が確かめを残す
+	// 所有者が違う置き場は、GIT_DIR を渡すと git が確かめを飛ばすので、RepoGitDir が確かめを残す
 	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
-	for _, dir := range []string{clone, bare, wt} { // 持ち主の違いの変種: ふつうの clone・bare・gitfile の worktree
+	for _, dir := range []string{clone, bare, wt} { // 所有者の違いの変種: ふつうの clone・bare・gitfile の worktree
 		if got, err := RepoGitDir(dir); err == nil || !strings.Contains(err.Error(), "dubious ownership") {
-			t.Errorf("持ち主の違う置き場 %s を通した: %q %v", dir, got, err)
+			t.Errorf("所有者の違う置き場 %s を通した: %q %v", dir, got, err)
 		}
 	}
 }

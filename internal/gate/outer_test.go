@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// 持ち主が違う形は、clone は本物の repo だが git が持ち主の確かめ（safe.directory）で断る置き場で、GIT_DIR を渡しても通さない。
+// 所有者が違う形は、clone は本物の repo だが git が所有者の確かめ（safe.directory）で断る置き場で、GIT_DIR を渡しても通さない。
 // clone の置き場が repo でなく、外側（GHQ_ROOT を囲む所）が repo の木のとき、runChecks と StackedDiff は外側の repo に
 // PR の head を fetch せず、一時の worktree も作らず、誤りを返す。置き場が外側の repo の中の、repo でないフォルダを指す symlink の形も見る。
 func TestGitSkipsOuterRepo(t *testing.T) {
-	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink", "持ち主が違う"} {
+	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink", "所有者が違う"} {
 		t.Run("runChecks/"+shape, func(t *testing.T) {
 			outer, head := outerRepo(t, shape)
 			if checks, err := runChecks("github.com/example/app", head, []string{"true"}); err == nil {
@@ -63,7 +63,7 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 	origin, outer := filepath.Join(dir, "origin.git"), filepath.Join(dir, "outer")
 	cfg := filepath.Join(dir, "gitconfig")
 	writeFile(t, cfg, "[url \"file://"+origin+"\"]\n\tinsteadOf = https://github.com/example/app\n[user]\n\tname = t\n\temail = t@example.com\n"+
-		"[safe]\n\tdirectory = "+origin+"\n") // 持ち主が違う形で、断るのを clone だけにする（origin は fetch の元として読ませる）
+		"[safe]\n\tdirectory = "+origin+"\n") // 所有者が違う形で、断るのを clone だけにする（origin は fetch の元として読ませる）
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	g := func(args ...string) string {
@@ -94,9 +94,9 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 		if err := os.Mkdir(clone, 0o755); err != nil {
 			t.Fatal(err)
 		}
-	case "持ち主が違う", "本物の clone", "worktree add の前に差し替わる":
+	case "所有者が違う", "本物の clone", "worktree add の前に差し替わる":
 		g("clone", "-q", origin, clone)
-		if shape == "持ち主が違う" {
+		if shape == "所有者が違う" {
 			t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
 		}
 		if shape == "worktree add の前に差し替わる" {
@@ -125,7 +125,7 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 // outerUntouched は、外側の repo に head の object が無く、worktree が増えていないことを確かめる。
 func outerUntouched(t *testing.T, outer, head string) {
 	t.Helper()
-	// 見る側の git は、持ち主が違う形の環境の値を外して打つ（外すと、外側の repo の中身が読める）
+	// 見る側の git は、所有者が違う形の環境の値を外して打つ（外すと、外側の repo の中身が読める）
 	look := func(args ...string) *exec.Cmd {
 		c := exec.Command("git", append([]string{"-C", outer}, args...)...)
 		c.Env = append(os.Environ(), "GIT_TEST_ASSUME_DIFFERENT_OWNER=0")

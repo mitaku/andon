@@ -81,7 +81,7 @@ func GhqRoot() (string, error) {
 // フォルダを指す symlink・確かめたあとの差し替え）に、外側の repo（GHQ_ROOT を囲む repo）を clone のものとして読み、書く。
 // GIT_CEILING_DIRECTORIES は symlink の置き場と確かめたあとの差し替えに効かないので使わない。
 // 返す前に 2 つを確かめる。名指した置き場を git が repo として読めること。GIT_DIR を渡さずに git が dir から見つける置き場が、
-// 名指した置き場と同じであること。後者で、GIT_DIR を渡すと git が飛ばす持ち主の確かめ（safe.directory）を残す。
+// 名指した置き場と同じであること。後者で、GIT_DIR を渡すと git が飛ばす所有者の確かめ（safe.directory）を残す。
 // dir が相対パスでも、git は -C で移ってから GIT_DIR を読むので、絶対パスに直して名指す。
 // GIT_WORK_TREE は渡さないので、git は cwd（-C dir）を作業ツリーの根と見る。git clone は GIT_DIR を写しの先に使うので、clone には渡さない。
 func RepoGitDir(dir string) (string, error) {
