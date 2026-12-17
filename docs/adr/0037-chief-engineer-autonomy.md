@@ -12,7 +12,7 @@
 | 2 | オーナーに聞くのは線に当たる 7 種の決定だけで、どちらとも読める決定は Chief Engineer が決める | `package/skills/chief-engineer/SKILL.md` の「オーナーに聞く線」 | 検査 | 生きている（ADR-0086 決めたこと 5 が一部を覆した。前の決定を覆すときに聞く線を 5 種に絞る） |
 | 3 | 「決めたこと」の各行に、誰が決めたかを書く | `package/skills/chief-engineer/SKILL.md` の「文書の形」 | 検査 | 生きている（索引の列を増やさないとした所だけ、ADR-0077 決めたこと 3 が覆した） |
 | 4 | 入口では言い直しと前提を 1 問に束ね、続けて範囲を聞く | `package/skills/chief-engineer/SKILL.md` の「骨格」の 2・3 | 検査 | 生きている |
-| 5 | 真ん中では構造の案も Chief Engineer が選び、聞いてよいのは事実で決まらない不明点だけにする | `package/skills/chief-engineer/SKILL.md` の「骨格」の 4〜6 | 検査 | 生きている |
+| 5 | 真ん中では構造の案も Chief Engineer が選び、聞いてよいのは事実で決まらない不明点だけにする | `package/skills/chief-engineer/SKILL.md` の「骨格」の 4〜6 | 検査 | 生きている（どのテーマにも構造の違う案を 2 つ以上作るとした所だけ、2026-12-17 の決定の記録 `docs/decisions/2026-12-17-ce-alternatives-only-when-structure-splits.md` が改めた。構造が割れるテーマだけ作る） |
 | 6 | 出口では要点を見せ、線の中の決定を 1 問ずつ聞き、最後の確かめを取る | `package/skills/chief-engineer/SKILL.md` の「骨格」の 7 | 検査 | 生きている |
 | 7 | 印の無い過去の決定は、オーナーが決めたものとして扱う | `package/skills/chief-engineer/SKILL.md` の「オーナーに聞く線」 | 検査 | 生きている（ADR-0086 決めたこと 5 が一部を覆した。印の無い決定にも同じ 5 種の線を当てる） |
 | 8 | Chief of Staff は文書を切るとき、線に当たる決定が Chief Engineer の印で書かれていないかを見る | `package/skills/chief-of-staff/playbooks/cut.md` の「Chief Engineer の文書を受けたら」 | 検査 | 生きている |
