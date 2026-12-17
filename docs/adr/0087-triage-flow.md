@@ -9,10 +9,10 @@
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
 | 1 | 範囲は、1 回の件数・回すきっかけ・起動の順・集める行までにする | この ADR | 生きている |
-| 2 | `## Remember` の行と、頼みと問いの節の外の見送りの行を、項目にしない | `internal/triage/collect.go` | まだ実装していない（一部。集めは実装した。残りは skill `triage` の判定表から `remember` の決まりを外すこと） |
+| 2 | `## Remember` の行と、頼みと問いの節の外の見送りの行を、項目にしない | `internal/triage/collect.go`・`package/skills/triage/SKILL.md` | 生きている |
 | 3 | 1 回の件数 50 件と、回すきっかけは変えない | この ADR | 生きている |
-| 4 | 待つ課題の行は、次回に回したら 7 日は集めに出さない | `internal/triage/collect.go` | まだ実装していない（一部。集めは実装した。残りは skill `triage` に 7 日伏せると書くこと） |
-| 5 | トリアージの課題は、枠が空いたらほかの担当の課題より先に起動する | この ADR | まだ実装していない |
+| 4 | 待つ課題の行は、次回に回したら 7 日は集めに出さない | `internal/triage/collect.go`・`package/skills/triage/SKILL.md` | 生きている |
+| 5 | トリアージの課題は、枠が空いたらほかの担当の課題より先に起動する | `package/skills/chief-of-staff/playbooks/start.md`・`package/skills/chief-of-staff/playbooks/idle.md` | 生きている |
 | 6 | 除き方は、集めに出さない印を使い、適用の照合と key は変えない | `internal/triage/collect.go` | 生きている |
 | 7 | ADR-0071 の「終わらない」の撤退の線は、この直しを当てた日から数え直す | この ADR | 生きている |
 

@@ -27,7 +27,7 @@ steps:
     decides: [足すか（同時に 1 つ）]
     next: [{ id: start }]
   - id: start
-    title: ダイジェストの担当をほかの課題より先に起動する
+    title: ダイジェストの担当を、トリアージとほかの課題より先に起動する
     by: ai
     input: [notification.ready, andon waiting list --json（slots）]
     output: [kanban（予約キー review と estimate）, hc（担当の端末）, kanban（doing）]

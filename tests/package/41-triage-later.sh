@@ -2,7 +2,7 @@
 #  41. トリアージと振り返りが急がないオーナー待ちを置いておく（ADR-0062 決めたこと 10・11・13・14。受け入れ条件 18 のうち skill triage と手引きと約束の分）。
 #      skill triage は置いておく基準の 3 つを skill ask-one-by-one と同じ文で書き、person の later を必須と書く。
 #      判定表の 6 と 8 と「レベル C に当たる変更は fix にしない」の文が Andon の skill とパッケージの直しを除き、その直しの表（a1〜a4）があり、
-#      remember (b) と memory (c) がその表を指し、閉じ方の first が remember・memory・next にも使える。
+#      memory (c) がその表を指し、閉じ方の first が memory・next にも使える（remember は ADR-0087 で項目でなくなった）。
 #      Chief of Staff のトリアージと振り返りの手引きが印を読み、contract.md の予約キー later の書き手に apply がある。
 #      無くなった文（Andon の直しを 6 の person にする文・first を gap だけに使う文・判断はどれも灯す文）の検査は、古い文を置いた写しで当たることも確かめる。
 # === 41. トリアージと振り返りの置いておく印（ADR-0062） ===
@@ -26,14 +26,13 @@ tlater_miss() {
   local m=''
   grep -q '^| 6 | \*\*灯りがつく決断\*\*.*Andon の skill とパッケージの直しは除く' "$1" || m="$m [表の 6 が Andon の直しを除かない]"
   grep -q '^| 8 | \*\*直せる\*\*.*Andon の skill とパッケージの直しは、レベル C でも下の表で `fix`' "$1" || m="$m [表の 8 が Andon の直しを入れない]"
-  grep -q '^- \*\*Andon の skill とパッケージの直し\*\*（`remember`・`next`・`memory` の項目のうち' "$1" || m="$m [Andon の直しの決まりが無い]"
+  grep -q '^- \*\*Andon の skill とパッケージの直し\*\*（`next`・`memory` の項目のうち' "$1" || m="$m [Andon の直しの決まりが無い]"
   grep -q '^  | a1 | オーナーの決定.*権限か秘密か信頼の境界を弱める | `person` の判断' "$1" || m="$m [a1 が無い]"
   grep -q '^  | a2 | 書いてあることと実物の食い違いを、自分で確かめた | `fix`（レベル C に当たる変更でも' "$1" || m="$m [a2 が無い]"
   grep -q '^  | a3 | 同じ直しの根拠が、同じ回に集めた別々の課題の項目に 2 件ある | `fix`' "$1" || m="$m [a3 が無い]"
   grep -q '^  | a4 | 根拠が 1 件 | `close`・`closing: first`' "$1" || m="$m [a4 が無い]"
-  grep -qF '(b) Andon の skill・パッケージの直し → 下の「Andon の skill とパッケージの直し」の表に当てる（オーナーへの問いにしない）' "$1" || m="$m [remember (b) が表を指さない]"
-  grep -qF 'Andon の skill・パッケージの直しは、上の「Andon の skill とパッケージの直し」の表に当てる（`remember` (b) と同じ）' "$1" || m="$m [memory (c) が表を指さない]"
-  grep -qF '| 判断の閉じ | `first` | 1 件目 | `gap`・`remember`・`memory`・`next` だけ |' "$1" || m="$m [閉じ方の表の first]"
+  grep -qF 'Andon の skill・パッケージの直しは、上の「Andon の skill とパッケージの直し」の表に当てる（オーナーへの問いにしない）' "$1" || m="$m [memory (c) が表を指さない]"
+  grep -qF '| 判断の閉じ | `first` | 1 件目 | `gap`・`memory`・`next` だけ |' "$1" || m="$m [閉じ方の表の first]"
   grep -qF 'レベル C に当たる変更は `fix` にしない（表の 6 で `person`）。ただし Andon の skill とパッケージの直しは、レベル C でも' "$1" || m="$m [レベル C の文が Andon の直しを除かない]"
   echo "$m"
 }
@@ -43,7 +42,7 @@ miss=$(tlater_miss "$tsk")
 # 検査が当たる場合があること: 表の 6・a4・閉じ方の行を崩した写しでは落ちる
 sed 's/。Andon の skill とパッケージの直しは除く（/（/' "$tsk" >"$tmp/tl1.md"
 sed '/^  | a4 | /d' "$tsk" >"$tmp/tl2.md"
-sed 's/| 1 件目 | `gap`・`remember`・`memory`・`next` だけ |/| 1 件目 | `gap` だけ |/' "$tsk" >"$tmp/tl3.md"
+sed 's/| 1 件目 | `gap`・`memory`・`next` だけ |/| 1 件目 | `gap` だけ |/' "$tsk" >"$tmp/tl3.md"
 tl_caught=0
 for f in "$tmp/tl1.md" "$tmp/tl2.md" "$tmp/tl3.md"; do
   if [ -n "$(tlater_miss "$f")" ]; then tl_caught=$((tl_caught + 1)); fi
@@ -55,7 +54,7 @@ tpb=package/skills/chief-of-staff/playbooks/triage.md
 rpb=package/skills/chief-of-staff/playbooks/retro.md
 grep -qF '`person` の `later`（置いておく理由か、呼ぶ `false`）が置いておく基準' "$tpb" \
   && grep -qF '`later` が `false` なら呼んでいる行になって行燈を灯し、`later` に理由があれば印 `later` を持つ置いてある行になって灯らない' "$tpb" \
-  && grep -qF '「1 件目」（`first`）は、根拠が 1 件の、Andon の skill とパッケージの直し（申告〈`gap`〉と、`remember`・`next`・`memory` の項目）' "$tpb" \
+  && grep -qF '「1 件目」（`first`）は、根拠が 1 件の、Andon の skill とパッケージの直し（申告〈`gap`〉と、`next`・`memory` の項目）' "$tpb" \
   && grep -qF '`apply` が決まった理由の印 `later` を書くので、置いてある行になって行燈を灯さない' "$rpb" \
   && pass "ADR-0062 A18: Chief of Staff のトリアージと振り返りの手引きが印 later と、広げた 1 件目を読む" \
   || fail "ADR-0062 A18: Chief of Staff の triage.md か retro.md が印 later を読まない"
