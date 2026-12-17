@@ -1072,11 +1072,43 @@ func TestTokensUnreadIsNotCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, x := range res.Tokens {
-		if x.Issue == "S-0001" && x.Usage != nil {
-			t.Errorf("読み切れなかった記録のある課題を数えた: %+v", *x.Usage)
+		if x.Issue == "S-0001" && (x.Usage != nil || !x.Unread) {
+			t.Errorf("読み切れなかった記録のある課題を数えた・未計測と印していない: %+v", x)
 		}
+		if x.Issue == "S-0002" && x.Unread {
+			t.Errorf("記録の無い課題を読み切れないと印した: %+v", x)
+		}
+	}
+	var b bytes.Buffer
+	Table(&b, res, columnsOrder(res))
+	if !strings.Contains(b.String(), "S-0001       claude 読み切れない（未計測）") || !strings.Contains(b.String(), "S-0002       claude 記録なし") {
+		t.Errorf("表で読み切れない課題と記録の無い課題を分けていない:\n%s", b.String())
+	}
+	if js, _ := json.Marshal(res.Tokens[0]); string(js) != `{"issue":"S-0001","source":"claude","usage":null,"unread":true}` {
+		t.Errorf("読み切れない課題の形: %s", js)
 	}
 	if _, ok := skippedSources(res)["claude/aaaaaaaa-0000-4000-8000-000000000001/agent-y.jsonl"]; !ok {
 		t.Errorf("読めなかった記録が飛ばした記録に無い: %+v", res.Skipped)
+	}
+}
+
+// TestTokensUnreadMainLog は、本線の記録（<session>.jsonl）が読めないときも、読み切れないと印して数えないかを見る
+// （サブエージェントの記録だけでなく）。
+func TestTokensUnreadMainLog(t *testing.T) {
+	o := fakeTokens(t, opts(fakeLedger(t)))
+	main, _ := filepath.Glob(filepath.Join(o.ClaudeDir, "projects", "*", "aaaaaaaa-0000-4000-8000-000000000001.jsonl"))
+	// 同じ session の本線の記録を、別の置き場に読めない形（フォルダ）で足す
+	other := filepath.Join(o.ClaudeDir, "projects", "-other", filepath.Base(main[0]))
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Measure(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range res.Tokens {
+		if x.Issue == "S-0001" && (x.Usage != nil || !x.Unread) {
+			t.Errorf("読めない本線の記録のある課題を数えた: %+v", x)
+		}
 	}
 }

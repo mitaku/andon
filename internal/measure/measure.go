@@ -1456,7 +1456,8 @@ func newsTable(w io.Writer, n News) {
 	fmt.Fprintf(w, "  記録だけへ移す候補（%.0f%%以上が素通り。移すかはオーナーが決める）  %s\n", n.Threshold*100, cand)
 }
 
-// tokensTable はトークンの節（期間に動いた課題ごと。記録が無い課題は「記録なし」で、0 と分ける）。
+// tokensTable はトークンの節（期間に動いた課題ごと。記録が無い課題は「記録なし」、読み切れなかった記録のある課題は
+// 「読み切れない（未計測）」で、0 とも、互いとも分ける）。
 func tokensTable(w io.Writer, ts []Tokens) {
 	fmt.Fprintln(w, "\nトークン（期間に動いた課題ごと。課題の記録の全体。入力・出力・キャッシュ読み・キャッシュ書き）")
 	if len(ts) == 0 {
@@ -1464,6 +1465,9 @@ func tokensTable(w io.Writer, ts []Tokens) {
 	}
 	for _, t := range ts {
 		u := none
+		if t.Unread {
+			u = "読み切れない（未計測）"
+		}
 		if t.Usage != nil {
 			u = fmt.Sprintf("入力 %d・出力 %d・キャッシュ読み %d・キャッシュ書き %d", t.Usage.Input, t.Usage.Output, t.Usage.CacheRead, t.Usage.CacheWrite)
 		}
