@@ -484,9 +484,11 @@ func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item,
 			}
 			continue
 		}
+		reviewer := reviewerIssue(t)
 		for _, ln := range reportLines(body) {
 			// トリアージの課題の報告の Next と見送りは、Chief of Staff が適用のターンに読む行（ADR-0071 決めたこと 2）。
-			quiet := ln.quiet || triageIssue && (ln.kind == "next" || ln.kind == "waived" && !ln.keeps)
+			// レビュアーの子課題の For AGENTS.md: の行は、担当の報告や PR の文を写した語で、作法の行き先は担当の工程（ADR-0071 決めたこと 4 と同じ線）。
+			quiet := ln.quiet || triageIssue && (ln.kind == "next" || ln.kind == "waived" && !ln.keeps) || reviewer && ln.kind == "agents"
 			emitAs(ln.kind, ln.text, quiet)
 		}
 	}

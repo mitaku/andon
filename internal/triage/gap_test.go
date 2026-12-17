@@ -208,10 +208,11 @@ func TestApplyDryRunTakesFirstForGap(t *testing.T) {
 	})
 }
 
-// 種類 remember・memory・next の項目の閉じ方 first（Andon の skill とパッケージの直しで根拠が 1 件）は、Chief of Staff の
+// 種類 memory・next の項目の閉じ方 first（Andon の skill とパッケージの直しで根拠が 1 件）は、Chief of Staff の
 // 「閉じてよい」があれば当たり、無ければ kanban にも記録の置き場にも手を入れない。種類 agents の first は断る（ADR-0062 決めたこと 13・受け入れ条件 12）。
+// 種類 remember の first も、前の回の key を見直すときでも断る（ADR-0087 決めたこと 2 で Remember の行は項目にならない）。
 // 偽の kanban の CLI は list と show のほかを打たれると落ちるので、当たった回は kanban を書いていない。
-func TestApplyFirstForRememberMemoryNext(t *testing.T) {
+func TestApplyFirstForMemoryNext(t *testing.T) {
 	issues := []gapIssue{{id: "T-0001", title: "担当の課題", status: "done", reportJSON: `{"commit": "` + gapCommit + `"}`,
 		reportMD: "## Report\n本文\n## Next\n- Andon の手引きに置き場を足す\n## Remember\n- skill の順を直す\nFor AGENTS.md: 作法の行\n"}}
 	nkey := itemKey("demo", "T-0001", "next", "- Andon の手引きに置き場を足す")
@@ -261,7 +262,7 @@ func TestApplyFirstForRememberMemoryNext(t *testing.T) {
 		return l, mem
 	}
 	t.Run("閉じてよいがあれば当たる", func(t *testing.T) {
-		l, mem := setup(t, []string{nkey, rkey, mkey}, true)
+		l, mem := setup(t, []string{nkey, mkey}, true)
 		var out bytes.Buffer
 		if err := runApply(l, "T-0900", 3, false, l.now, &out); err != nil {
 			t.Fatalf("当たらない: %v", err)
@@ -288,7 +289,7 @@ func TestApplyFirstForRememberMemoryNext(t *testing.T) {
 			}
 		}
 		slices.Sort(got)
-		want := []string{nkey, rkey, mkey}
+		want := []string{nkey, mkey}
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
 			t.Errorf("記録の first の項目: %q want %q", got, want)
@@ -298,10 +299,10 @@ func TestApplyFirstForRememberMemoryNext(t *testing.T) {
 		}
 	})
 	t.Run("閉じてよいが無ければ手を入れない", func(t *testing.T) {
-		l, mem := setup(t, []string{nkey, rkey, mkey}, false)
+		l, mem := setup(t, []string{nkey, mkey}, false)
 		var out bytes.Buffer
 		err := runApply(l, "T-0900", 3, false, l.now, &out)
-		if err == nil || !strings.Contains(err.Error(), "Chief of Staff の判定が 3 件足りない") {
+		if err == nil || !strings.Contains(err.Error(), "Chief of Staff の判定が 2 件足りない") {
 			t.Fatalf("判定の無い first を断らない: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(l.dir, "library", "triage")); err == nil {
@@ -309,6 +310,17 @@ func TestApplyFirstForRememberMemoryNext(t *testing.T) {
 		}
 		if _, err := os.Stat(mem); err != nil {
 			t.Errorf("断ったのに memory のファイルを消した: %v", err)
+		}
+	})
+	t.Run("remember の first は断る", func(t *testing.T) {
+		l, _ := setup(t, []string{rkey}, true)
+		var out bytes.Buffer
+		err := runApply(l, "T-0900", 3, false, l.now, &out)
+		if err == nil || !strings.Contains(err.Error(), "閉じ方 first は remember の項目に使えない") {
+			t.Fatalf("remember の first を断らない: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(l.dir, "library", "triage")); err == nil {
+			t.Error("断ったのに記録の置き場を作った")
 		}
 	})
 	t.Run("agents の first は断る", func(t *testing.T) {

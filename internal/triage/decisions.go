@@ -375,12 +375,14 @@ func checkLater(it item) error {
 var (
 	evidenceClosings = []string{"done", "gone", "wiki", "delegated"}
 	judgmentClosings = map[string][]string{
-		"wont-happen":    {"waived"},             // 起きない: 見送りの項目だけ
-		"one-off":        {"remember", "memory"}, // その場限り: ## Remember の行と auto memory だけ
-		"not-applicable": {"memory"},             // 当てはまらない: auto memory だけ
-		"read":           {"unreadable"},         // 読んだ: 拾うものなし: 読めない報告だけ
-		// 1 件目: 根拠が 1 件の、Andon の skill とパッケージの直し（申告と、報告の行と memory。ADR-0061 決めたこと 8・ADR-0062 決めたこと 13）
-		"first": {"gap", "remember", "memory", "next"},
+		"wont-happen":    {"waived"},     // 起きない: 見送りの項目だけ
+		"one-off":        {"memory"},     // その場限り: auto memory だけ
+		"not-applicable": {"memory"},     // 当てはまらない: auto memory だけ
+		"read":           {"unreadable"}, // 読んだ: 拾うものなし: 読めない報告だけ
+		// 1 件目: 根拠が 1 件の、Andon の skill とパッケージの直し（申告と、Next の行と memory。ADR-0061 決めたこと 8・ADR-0062 決めたこと 13）
+		"first": {"gap", "memory", "next"},
+		// remember（## Remember の行）は判断の閉じのどれにも入れない。collect が項目に出さない（ADR-0087 決めたこと 2）ので、
+		// 判定が来るのは前の回の key の見直しだけで、根拠の閉じか close でない判定で受ける。
 	}
 )
 

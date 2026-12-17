@@ -38,6 +38,17 @@ grep -q '`andon triage verdict` を打つ（どちらも Chief of Staff）' "$ts
 code=$(grep -oE '"(wont-happen|one-off|not-applicable|read|first|done|gone|wiki|delegated)"' internal/triage/decisions.go | tr -d '"' | sort -u | tr '\n' ' ')
 table=$(grep -oE '^\| (根拠|判断)の閉じ \| `[a-z-]+`' "$tsk" | grep -oE '`[a-z-]+`' | tr -d '`' | sort -u | tr '\n' ' ')
 [ -n "$table" ] && [ "$code" = "$table" ] || miss="$miss 表の閉じ方（$table）がコード（$code）と違う"
+# 判断の閉じごとの使える項目の種類は、apply のコード・skill の表・contract の閉じ方の行で同じ（remember はどれにも無い）。
+# 3 つとも「<閉じ方> <種類>」の組の行にして並べ、比べる。
+pairs() { while read -r c rest; do for k in $rest; do printf '%s %s\n' "$c" "$k"; done; done | sort -u | tr '\n' ' '; }
+kinds_code=$(grep -oE '^[[:space:]]*"(wont-happen|one-off|not-applicable|read|first)": *\{[^}]*\}' internal/triage/decisions.go \
+  | sed -E 's/^[[:space:]]*"([a-z-]+)": *\{(.*)\}/\1 \2/; s/[",]/ /g' | pairs)
+kinds_skill=$(grep -E '^\| 判断の閉じ \| `[a-z-]+` \|' "$tsk" | cut -d'|' -f3,5 \
+  | sed -E 's/だけ//; s/[`|]/ /g; s/・/ /g' | pairs)
+kinds_contract=$(grep -E '^- `decisions.json` の `close` は閉じ方' docs/contract.md | grep -oE '`[a-z-]+`（[^）]*）は (`[a-z]+`(・| と )?)+' \
+  | sed -E 's/^`([a-z-]+)`（[^）]*）は /\1 /; s/・| と / /g; s/`//g' | pairs)
+[ -n "$kinds_code" ] && [ "$kinds_code" = "$kinds_skill" ] && [ "$kinds_code" = "$kinds_contract" ] && ! grep -q 'remember' <<<"$kinds_code" \
+  || miss="$miss 判断の閉じの項目の種類が違う（コード: $kinds_code／skill: $kinds_skill／contract: $kinds_contract）"
 grep -q '^   \*\*判断の閉じと課題の閉じを1件ずつ読む\*\*: `--dry-run` の出力の `review`' "$pb/triage.md" \
   && grep -q 'andon triage verdict <id> <key> overturn' "$pb/triage.md" && grep -q 'andon triage verdict <id> <key> ok' "$pb/triage.md" \
   || miss="$miss Chief of Staff の手引きに review を読んで verdict を書く手"
