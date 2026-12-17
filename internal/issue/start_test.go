@@ -436,6 +436,18 @@ func startRefusals(t *testing.T) []startRefusal {
 			f.task["repo"] = "github.com/example/none"
 			f.addRepo("github.com/example/none")
 		}},
+		// 置き場が repo でなく、外側（GHQ_ROOT を囲むセルの repo）が repo の木のとき、外側の repo を辿って clone が在ると見ない
+		{"plain clone in outer repo", "リポジトリが無い", false, func(f *startFixture) {
+			f.task["repo"] = "github.com/example/none"
+			f.addRepo("github.com/example/none")
+			os.MkdirAll(filepath.Join(filepath.Dir(f.repoDir), "none"), 0o755)
+		}},
+		{"symlink clone in outer repo", "リポジトリが無い", false, func(f *startFixture) {
+			f.task["repo"] = "github.com/example/none"
+			f.addRepo("github.com/example/none")
+			os.MkdirAll(filepath.Join(f.plant, "plain"), 0o755)
+			os.Symlink(filepath.Join(f.plant, "plain"), filepath.Join(filepath.Dir(f.repoDir), "none"))
+		}},
 		{"not in repos", "repo github.com/example/other が kanban の config.yaml の repos に無い", false, func(f *startFixture) {
 			gitT(t, "", "clone", "-q", f.repoDir, filepath.Join(filepath.Dir(f.repoDir), "other"))
 			f.task["repo"] = "github.com/example/other"

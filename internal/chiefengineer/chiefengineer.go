@@ -123,7 +123,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return die("%v", err)
 	}
-	if _, err := output(nil, "", "git", "-C", repoDir, "rev-parse", "--git-dir"); err != nil {
+	// GIT_DIR で置き場の git を名指す。名指さないと、置き場が repo でないとき（作りかけの clone・repo でないフォルダ）に
+	// 外側の repo（GHQ_ROOT を囲む repo）を辿って在ると見る
+	if _, err := output([]string{spawn.GitDirEnv(repoDir)}, "", "git", "-C", repoDir, "rev-parse", "--git-dir"); err != nil {
 		return die("リポジトリが無い: %s（ghq get する）", repoDir)
 	}
 	env := []string{"KANBAN_ROOT=" + root}

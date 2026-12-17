@@ -325,6 +325,37 @@ func TestBadRepo(t *testing.T) {
 	}
 }
 
+// 置き場が repo でなく、外側（GHQ_ROOT を囲む所）が repo の木のとき、外側の repo を辿って clone が在ると見ない。
+// 置き場が外側の repo の中の、repo でないフォルダを指す symlink の形も見る。
+func TestRepoSkipsOuterRepo(t *testing.T) {
+	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink"} {
+		t.Run(shape, func(t *testing.T) {
+			f := newFake(t)
+			outer := filepath.Dir(os.Getenv("GHQ_ROOT"))
+			git(t, outer, "init", "-q", "-b", "main")
+			clone := filepath.Join(os.Getenv("GHQ_ROOT"), "github.com", "example", "plain")
+			switch shape {
+			case "repo でないフォルダ":
+				if err := os.Mkdir(clone, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			case "外側の repo の中を指す symlink":
+				plain := filepath.Join(outer, "plain")
+				if err := os.Mkdir(plain, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(plain, clone); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rc, _, errs := runMain("--repo", "github.com/example/plain", "タイトル")
+			if rc != exitFail || !strings.Contains(errs, "リポジトリが無い") || f.has("kanban add") {
+				t.Errorf("repo でない clone で外側の repo を辿った: rc=%d err=%q", rc, errs)
+			}
+		})
+	}
+}
+
 func TestUnderscoreSlug(t *testing.T) {
 	f := newFake(t)
 	t.Setenv("FAKE_ROOT", filepath.Join(t.TempDir(), "projects", "sample_site"))

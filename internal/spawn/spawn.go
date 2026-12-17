@@ -76,6 +76,18 @@ func GhqRoot() (string, error) {
 	return "", errors.New("GHQ_ROOT が無く ghq root も読めない")
 }
 
+// GitDirEnv は、clone の置き場 dir の git の置き場（dir/.git が在ればそれ、無ければ dir。bare の repo）を、環境変数 GIT_DIR の形で返す。
+// git -C dir に GIT_DIR を渡すと、git は上のフォルダを辿らない。渡さないと、dir が repo でないとき（作りかけの clone・repo でない
+// フォルダを指す symlink・確かめたあとの差し替え）に、外側の repo（GHQ_ROOT を囲む repo）を clone のものとして読み、書く。
+// GIT_CEILING_DIRECTORIES は symlink の置き場と確かめたあとの差し替えに効かないので使わない。GIT_WORK_TREE は渡さないので、
+// git は cwd（-C dir）を作業ツリーの根と見る。git clone は GIT_DIR を写しの先に使うので、clone には渡さない。
+func GitDirEnv(dir string) string {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return "GIT_DIR=" + filepath.Join(dir, ".git")
+	}
+	return "GIT_DIR=" + dir
+}
+
 func RepoPath(repo string) (string, error) {
 	root, err := GhqRoot()
 	if err != nil {

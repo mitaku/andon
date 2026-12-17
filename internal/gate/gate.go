@@ -785,13 +785,20 @@ func runChecks(repo, head string, cmds []string) ([]Check, error) {
 	}
 	defer os.RemoveAll(scratch) //nolint:errcheck // 一時の置き場の片付けは試すだけ
 	wt := filepath.Join(scratch, "worktree")
-	if out, err := exec.Command("git", "-C", dir, "fetch", "-q", "https://"+repo, head).CombinedOutput(); err != nil {
+	// clone の git は GIT_DIR で名指す（spawn.GitDirEnv）。名指さないと、clone の置き場が repo でないとき、外側の repo に
+	// object を fetch し、一時の worktree を作る
+	git := func(args ...string) *exec.Cmd {
+		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		c.Env = append(os.Environ(), spawn.GitDirEnv(dir))
+		return c
+	}
+	if out, err := git("fetch", "-q", "https://"+repo, head).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("PR の head の fetch に失敗: %s", strings.TrimSpace(string(out)))
 	}
-	if out, err := exec.Command("git", "-C", dir, "worktree", "add", "-q", "--detach", wt, head).CombinedOutput(); err != nil {
+	if out, err := git("worktree", "add", "-q", "--detach", wt, head).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("一時 worktree を作れない: %s", strings.TrimSpace(string(out)))
 	}
-	defer exec.Command("git", "-C", dir, "worktree", "remove", "--force", wt).Run() //nolint:errcheck // 一時 worktree の片付けは試すだけ
+	defer git("worktree", "remove", "--force", wt).Run() //nolint:errcheck // 一時 worktree の片付けは試すだけ
 	tmp := filepath.Join(scratch, "tmp")
 	if err := os.Mkdir(tmp, 0o755); err != nil {
 		return nil, err
