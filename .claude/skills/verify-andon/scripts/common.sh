@@ -15,3 +15,6 @@ step() {
   echo "  終了コード $rc"
   return "$rc"
 }
+# step_json [<ファイル>]: step の出力（既定は $tmp/step.out）から JSON の部分だけを出す。最初の { で始まる行から、最後の } で終わる行まで。
+# step は標準エラーを標準出力と一緒に step.out に書くので、command が警告の行を JSON の前か後に出しても、jq で同じに読める
+step_json() { sed -n '/^{/,$p' "${1:-$tmp/step.out}" | tac | sed -n '/}[[:space:]]*$/,$p' | tac; }
