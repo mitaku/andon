@@ -9,7 +9,7 @@ import (
 )
 
 // checkout の置き場が repo でなく、外側（GHQ_ROOT を囲む所）が origin を持つ repo のとき、repoDecisions は外側の repo の
-// origin を checkout のものとして読まず、remote get-url で誤りを返す。読むと、外側の repo の origin の決定の行を集める道へ進む。
+// origin を checkout のものとして読まず、checkout を確かめる所で誤りを返す。読むと、外側の repo の origin の決定の行を集める道へ進む。
 // 置き場が外側の repo の中の、repo でないフォルダを指す symlink の形も見る。
 func TestDecisionsSkipOuterRepo(t *testing.T) {
 	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink"} {
@@ -36,7 +36,7 @@ func TestDecisionsSkipOuterRepo(t *testing.T) {
 				}
 			}
 			got, _, err := repoDecisions(docRepo, "", time.Time{}, now.AddDate(1, 0, 0))
-			if err == nil || !strings.HasPrefix(err.Error(), "git remote:") || strings.Contains(err.Error(), g.origin) {
+			if err == nil || !strings.Contains(err.Error(), "repo として読めない") || strings.Contains(err.Error(), g.origin) {
 				t.Errorf("repo でない checkout で外側の repo の origin を読んだ: %+v %v", got, err)
 			}
 		})

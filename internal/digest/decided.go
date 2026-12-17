@@ -157,8 +157,13 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if err != nil {
 		return nil, "", err
 	}
-	// checkout の git は GIT_DIR で名指す（spawn.GitDirEnv）。名指さないと、checkout が repo でないとき、外側の repo の origin を読む
-	origin, err := gitEnv([]string{spawn.GitDirEnv(checkout)}, checkout, "remote", "get-url", "origin")
+	// checkout の git は、確かめた置き場を GIT_DIR で名指す（spawn.RepoGitDir）。名指さないと、checkout が repo でないとき、
+	// 外側の repo の origin を読む
+	gitDir, err := spawn.RepoGitDir(checkout)
+	if err != nil {
+		return nil, "", err
+	}
+	origin, err := gitEnv([]string{gitDir}, checkout, "remote", "get-url", "origin")
 	if err != nil {
 		return nil, "", err
 	}

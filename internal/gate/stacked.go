@@ -23,9 +23,13 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// clone の git は GIT_DIR で名指す（spawn.GitDirEnv）。名指さないと、clone の置き場が repo でないとき、外側の repo に
-	// object を fetch し、外側の repo の差分を数える
-	git := gitIn(dir, spawn.GitDirEnv(dir))
+	// clone の git は、最初に確かめた置き場を GIT_DIR で名指す（spawn.RepoGitDir）。名指さないと、clone の置き場が repo でないとき
+	// （確かめたあとに差し替わったときも）、外側の repo に object を fetch し、外側の repo の差分を数える
+	gitDir, err := spawn.RepoGitDir(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("clone を確かめられない（積んだ課題の差分を分かれ目から数えられない）: %v", err)
+	}
+	git := gitIn(dir, gitDir)
 	if _, err := git("fetch", "-q", "https://"+repo, head); err != nil {
 		return nil, nil, fmt.Errorf("PR の head の fetch に失敗（積んだ課題の差分を分かれ目から数えられない）: %v", err)
 	}

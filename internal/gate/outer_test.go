@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
+// 持ち主が違う形は、clone は本物の repo だが git が持ち主の確かめ（safe.directory）で断る置き場で、GIT_DIR を渡しても通さない。
 // clone の置き場が repo でなく、外側（GHQ_ROOT を囲む所）が repo の木のとき、runChecks と StackedDiff は外側の repo に
 // PR の head を fetch せず、一時の worktree も作らず、誤りを返す。置き場が外側の repo の中の、repo でないフォルダを指す symlink の形も見る。
 func TestGitSkipsOuterRepo(t *testing.T) {
-	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink"} {
+	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink", "持ち主が違う"} {
 		t.Run("runChecks/"+shape, func(t *testing.T) {
 			outer, head := outerRepo(t, shape)
 			if checks, err := runChecks("github.com/example/app", head, []string{"true"}); err == nil {
@@ -29,6 +30,27 @@ func TestGitSkipsOuterRepo(t *testing.T) {
 	}
 }
 
+// worktree add の前に clone の .git が消えても（確かめたあとの差し替え）、runChecks は外側の repo に worktree を作らない。
+// 外側の repo は head を持つので、名指さずに辿ると worktree add が通ってしまう。
+func TestChecksSwappedClone(t *testing.T) {
+	outer, head := outerRepo(t, "worktree add の前に差し替わる")
+	if checks, err := runChecks("github.com/example/app", head, []string{"true"}); err == nil {
+		t.Errorf("差し替わった clone で検査を回した: %+v", checks)
+	}
+	out, err := exec.Command("git", "-C", outer, "worktree", "list", "--porcelain").Output()
+	if err != nil || strings.Count(string(out), "worktree ") != 1 {
+		t.Errorf("外側の repo に worktree を作った: %v\n%s", err, out)
+	}
+}
+
+// 正しい clone では、同じ仕掛け（insteadOf の fetch）で StackedDiff が head を取って差分を数える（上の検査の対照）。
+func TestStackedDiffRealClone(t *testing.T) {
+	_, head := outerRepo(t, "本物の clone")
+	if _, _, err := StackedDiff("github.com/example/app", head, head); err != nil {
+		t.Errorf("正しい clone で差分を数えられない: %v", err)
+	}
+}
+
 // outerRepo は origin（bare）と、repo の木 outer を作り、GHQ_ROOT を outer の中に置く。clone の置き場は shape の形にする。
 // https://github.com/example/app は一時の git の設定の insteadOf で origin へ向ける。返すのは outer と、origin にだけある commit。
 func outerRepo(t *testing.T, shape string) (outer, head string) {
@@ -40,7 +62,7 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 	t.Setenv("HOME", dir)
 	origin, outer := filepath.Join(dir, "origin.git"), filepath.Join(dir, "outer")
 	cfg := filepath.Join(dir, "gitconfig")
-	os.WriteFile(cfg, []byte("[url \"file://"+origin+"\"]\n\tinsteadOf = https://github.com/example/app\n[user]\n\tname = t\n\temail = t@example.com\n"), 0o644)
+	writeFile(t, cfg, "[url \"file://"+origin+"\"]\n\tinsteadOf = https://github.com/example/app\n[user]\n\tname = t\n\temail = t@example.com\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	g := func(args ...string) string {
@@ -71,6 +93,22 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 		if err := os.Mkdir(clone, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	case "持ち主が違う", "本物の clone", "worktree add の前に差し替わる":
+		g("clone", "-q", origin, clone)
+		if shape == "持ち主が違う" {
+			t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+		}
+		if shape == "worktree add の前に差し替わる" {
+			// 外側の repo にも head を置き、確かめと fetch のあと、worktree add の直前に偽の git が clone の .git を消す
+			g("-C", outer, "fetch", "-q", origin, "main")
+			bin := t.TempDir()
+			real, _ := exec.LookPath("git")
+			script := "#!/usr/bin/env bash\n[ \"$3\" = worktree ] && [ \"$4\" = add ] && rm -rf " + clone + "/.git\nexec " + real + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
 	case "外側の repo の中を指す symlink":
 		plain := filepath.Join(outer, "plain")
 		if err := os.Mkdir(plain, 0o755); err != nil {
@@ -86,14 +124,30 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 // outerUntouched は、外側の repo に head の object が無く、worktree が増えていないことを確かめる。
 func outerUntouched(t *testing.T, outer, head string) {
 	t.Helper()
-	if err := exec.Command("git", "-C", outer, "cat-file", "-e", head+"^{commit}").Run(); err == nil {
+	// 見る側の git は、持ち主が違う形の環境の値を外して打つ（外すと、外側の repo の中身が読める）
+	look := func(args ...string) *exec.Cmd {
+		c := exec.Command("git", append([]string{"-C", outer}, args...)...)
+		c.Env = append(os.Environ(), "GIT_TEST_ASSUME_DIFFERENT_OWNER=0")
+		return c
+	}
+	if err := look("cat-file", "-e", "HEAD").Run(); err != nil {
+		t.Fatalf("外側の repo が読めない: %v", err)
+	}
+	if err := look("cat-file", "-e", head+"^{commit}").Run(); err == nil {
 		t.Errorf("外側の repo に PR の head %s を fetch した", head)
 	}
-	out, err := exec.Command("git", "-C", outer, "worktree", "list", "--porcelain").Output()
+	out, err := look("worktree", "list", "--porcelain").Output()
 	if err != nil {
 		t.Fatalf("外側の repo の worktree が読めない: %v", err)
 	}
 	if n := strings.Count(string(out), "worktree "); n != 1 {
 		t.Errorf("外側の repo に worktree を作った（%d 個）:\n%s", n, out)
+	}
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
