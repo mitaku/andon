@@ -3,6 +3,7 @@ package issue
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -642,5 +643,41 @@ func TestEditCheckBashVariants(t *testing.T) {
 		if how := bashWrite(cmd, wt, wt); how != "" {
 			t.Errorf("worktree へ書かない command を書き込みと見た（%s）: %q", how, cmd)
 		}
+	}
+}
+
+// レビューの指摘と変種: 変数で置いたフォルダへ作業フォルダを移す・名指す（cd "$dir"・pushd・env -C・git -C・hc run --cwd・go -C・
+// for の変数）と、その先への相対パスの書き込み。
+func TestEditCheckBashCdVar(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	for i, cmd := range []string{
+		"dir=docs; cd \"$dir\"; echo x > contract.md",
+		"dir=docs; cd \"${dir}\" && sed -i s/a/b/ contract.md",
+		"dir=docs; pushd \"$dir\"; echo x > contract.md",
+		"for d in docs; do cd \"$d\"; echo x > contract.md; done",
+		"cd /tmp; w=" + wt + "; cd \"$w\"; echo x > a.md",
+		"cd /tmp; w=" + wt + "; env -C \"$w\" sed -i s/a/b/ a.md",
+		"cd /tmp; w=" + wt + "; git -C \"$w\" commit -m x",
+		"cd /tmp; w=" + wt + "; hc run --cwd \"$w\" sed -i s/a/b/ a.md",
+		"cd /tmp; w=" + wt + "; go -C \"$w\" generate ./...",
+		"d=docs; cd \"$d/\"; touch new.md",
+	} {
+		t.Run(fmt.Sprintf("w%02d", i+1), func(t *testing.T) {
+			if how := bashWrite(cmd, wt, wt); how == "" {
+				t.Errorf("変数で置いたフォルダの中への書き込みを見落とした: %q", cmd)
+			}
+		})
+	}
+	for i, cmd := range []string{
+		"dir=/tmp; cd \"$dir\"; echo x > a.md",
+		"cd /tmp; w=/var; git -C \"$w\" commit -m x",
+	} {
+		t.Run(fmt.Sprintf("r%02d", i+1), func(t *testing.T) {
+			if how := bashWrite(cmd, wt, wt); how != "" {
+				t.Errorf("worktree の外の変数のフォルダへの書き込みを書き込みと見た（%s）: %q", how, cmd)
+			}
+		})
 	}
 }

@@ -8,8 +8,9 @@ jq -e '.hooks.PreToolUse | any(.[]; .matcher == "Bash" and any(.hooks[]; .type =
   && pass "PreToolUse（matcher Bash）のフックは package/hooks/pre-tool-use を指す" || fail "settings に Bash の PreToolUse のフック（package/hooks/pre-tool-use）が無い"
 
 # フックは andon が PATH に無ければ通す（最初の実行行）。検査では入口が焼いた andon を PATH に置く
-mkdir -p "$tmp/pt-bin"; ln -sf "$andon" "$tmp/pt-bin/andon"
-pt() { jq -n --arg t "$1" --arg c "$2" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: {command: $c}}' | PATH="$tmp/pt-bin:$PATH" sh "$h" 2>/dev/null; }
+# 断らない Bash の呼び出しはフックが andon issue edit-check に渡し、edit-check はプロジェクトの kanban を読むので、一時の kanban に向ける
+mkdir -p "$tmp/pt-bin" "$tmp/pt-proj/kanban"; ln -sf "$andon" "$tmp/pt-bin/andon"; : >"$tmp/pt-proj/kanban/config.yaml"
+pt() { jq -n --arg t "$1" --arg c "$2" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: {command: $c}}' | PATH="$tmp/pt-bin:$PATH" KANBAN_ROOT="$tmp/pt-proj" sh "$h" 2>/dev/null; }
 pt_deny() { pt Bash "$1" | jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | test("ポート") and test("PID ファイル") and (contains("\n") | not))' >/dev/null 2>&1; }
 
 # 断る: 振り返りが拾った2つの形（ループ自身の行に当たって待ちが終わらない）と、同じ種類の形

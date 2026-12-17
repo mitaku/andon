@@ -676,6 +676,36 @@ func (b *bashReader) path(w shWord, cwd string) (string, bool) {
 
 func (b *bashReader) inside(w shWord, cwd string) bool { return b.insideN(w, cwd, 0) }
 
+// dir は作業フォルダを名指す語（cd・pushd・env -C・git -C・hc run --cwd・go -C の先）をパスに解く。
+// 置いた値のある変数（dir=docs・for d in docs）は値で置き換えてから解く。値が複数なら最初の値で見る。
+func (b *bashReader) dir(w shWord, cwd string) (string, bool) {
+	for n := 0; w.dyn && n < bashMaxDepth; n++ {
+		changed := false
+		for name, vals := range b.vars {
+			if len(vals) == 0 || vals[0].dyn || strings.ContainsAny(vals[0].s, "$`") {
+				continue
+			}
+			for _, ref := range []string{"${" + name + "}", "$" + name} {
+				i := strings.Index(w.s, ref)
+				if i < 0 || (ref[1] != '{' && i+len(ref) < len(w.s) && isNameByte(w.s[i+len(ref)])) {
+					continue
+				}
+				rest := w.s[:i] + vals[0].s + w.s[i+len(ref):]
+				w = shWord{s: rest, dyn: strings.ContainsAny(rest, "$`")}
+				changed = true
+				break
+			}
+			if changed {
+				break
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return b.path(w, cwd)
+}
+
 func (b *bashReader) insideN(w shWord, cwd string, n int) bool {
 	if w.dyn && n < bashMaxDepth {
 		// 置いた値のある変数（for f in docs/*.md・f=docs/a.md）は、値ごとに置き換えて見る。$ を含む値は置き換えない（輪にしない）
@@ -948,7 +978,7 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 		case rest[0].s == "-":
 			next = b.oldpwd
 		default:
-			p, ok := b.path(rest[0], *cwd)
+			p, ok := b.dir(rest[0], *cwd)
 			if !ok {
 				p = ""
 			}
@@ -1004,7 +1034,7 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 			switch {
 			case a == "-C" || a == "--chdir":
 				if len(rest) > 1 {
-					p, ok := b.path(rest[1], *cwd)
+					p, ok := b.dir(rest[1], *cwd)
 					if !ok {
 						p = ""
 					}
@@ -1053,7 +1083,7 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 				switch a {
 				case "--cwd":
 					if len(rest) > 0 {
-						if p, ok := b.path(rest[0], *cwd); ok {
+						if p, ok := b.dir(rest[0], *cwd); ok {
 							*cwd = p
 						}
 					}
@@ -1510,7 +1540,7 @@ func (b *bashReader) git(args []shWord, cwd string) string {
 		a := args[i].s
 		switch {
 		case a == "-C" && i+1 < len(args):
-			p, ok := b.path(args[i+1], dir)
+			p, ok := b.dir(args[i+1], dir)
 			if !ok {
 				p = ""
 			}
@@ -1521,7 +1551,7 @@ func (b *bashReader) git(args []shWord, cwd string) string {
 			i += 2
 			continue
 		case strings.HasPrefix(a, "--work-tree="):
-			p, ok := b.path(shWord{s: strings.TrimPrefix(a, "--work-tree=")}, dir)
+			p, ok := b.dir(shWord{s: strings.TrimPrefix(a, "--work-tree="), dyn: args[i].dyn}, dir)
 			if !ok {
 				p = ""
 			}
@@ -1580,7 +1610,7 @@ func (b *bashReader) goCmd(args []shWord, cwd string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i].s
 		if a == "-C" && i+1 < len(args) {
-			p, ok := b.path(args[i+1], dir)
+			p, ok := b.dir(args[i+1], dir)
 			if !ok {
 				p = ""
 			}
