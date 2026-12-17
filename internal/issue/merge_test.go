@@ -315,7 +315,7 @@ esac
 				}
 			}
 			cx := &ctx{l: l, id: "T-0001", issue: ledger.Issue{"id": "T-0001", "repo": "github.com/example/app"}}
-			w := contract.Merging{Decision: "approve", Sha: sha}
+			w := contract.Merging{Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: sha}
 			rep := &contract.Report{PR: "https://github.com/example/app/pull/7"}
 			var res contract.Merge
 			got := cx.guardLost(&w, rep, &res, true, time.Now())

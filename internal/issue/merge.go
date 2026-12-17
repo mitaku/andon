@@ -473,17 +473,17 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 	return true
 }
 
-// guardLost は、仕組みが働く repo として決めた approve（記録に reserve_update。遅れていれば列で取り込みを待つ）のあとに、repo が
-// 働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて true を返す
-// （呼び手が決めたことを捨て、同じ head で gate を回し直す。働かない repo では取り込みが打たれず、回し直さないと PR は動かない）。
-// needs_human は回し直さない: gate は古い base を差し戻しの理由にしないので、回し直しても同じ判定で同じ問いを出し直すだけになる
-// （ADR-0086 決めたこと 3）。
+// guardLost は、仕組みが働く repo として決めた、dispatcher が自分でマージする approve（記録に reserve_update。merge の記録に approved。
+// 遅れていれば列で取り込みを待つ）のあとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。
+// 変わっていれば gate の問いを閉じて true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。働かない repo では取り込みが
+// 打たれず、回し直さないと PR は動かない）。オーナーのマージを待つ判定（needs_human と merge: person の approve）は回し直さない:
+// gate は古い base を差し戻しの理由にしないので、回し直しても同じ判定を出し直すだけになる（ADR-0086 決めたこと 3）。
 // GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけ。既定の branch か ruleset が読めない（権限・404・形が違う）巡は、
 // 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。続けて読めない巡（条件表が読めない巡も）を merge の記録に
 // 数える（rulesUnread。読めたら消す）。知らせるのは記録を読む dispatcher（internal/dispatcher の rulesetUnread）。gh の上限のとき
 // （同じ巡の headMoved が上限に当たったときも）と、PR が open でない（マージされた・閉じた）ときも回し直さず、上限の巡は数えない。
 func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool, now time.Time) bool {
-	if !due || w.Decision != "approve" || w.Merged != "" || !contract.IsSHA(w.Sha) {
+	if !due || w.Decision != "approve" || w.Approved == "" || w.Merged != "" || !contract.IsSHA(w.Sha) {
 		return false
 	}
 	if res.State == "rate-limited" {

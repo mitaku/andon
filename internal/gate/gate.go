@@ -654,7 +654,7 @@ func written(path string, began time.Time) bool {
 
 // CheckPlaces は検査の置き場の glob（条件表の glob と同じ書き方）。gate はここが変わったことを差し戻しの理由にしない（ADR-0086 決めたこと 3）。
 // tests/adr-index.sh が、検査が決定を指す所を探す置き場として読む。
-// 検査の置き場の定義はここだけに置く（ほかの command も CheckPlaceFiles・IsCheckPlace で読む）。
+// 検査の置き場の定義はここだけに置く（CheckPlaceFiles・IsCheckPlace は表の当たり方を検査が確かめる口）。
 // Go の検査（*_test.go）も入れる: 既定ブランチに足した Go の検査は、それより前の base の PR が変えたコードを見ていない。
 // tray の検査（job tray が回す Workers の検査・ブラウザの検査・端から端の検査・イメージの tray の確かめと、どれを回すかを決める設定）も入れる。
 // package.json は job tray が打つ検査の command（scripts）を持つので入れる。tray のコードと bun.lock は検査の置き場でない。

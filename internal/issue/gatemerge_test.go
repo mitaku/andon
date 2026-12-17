@@ -501,11 +501,15 @@ func TestGateRegatesWhenRulesetDropped(t *testing.T) {
 	f := newGateflow(t)
 	f.write(filepath.Join(f.gh, "rules.json"), `[{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true,
   "required_status_checks": [{"context": "tests"}, {"context": "go"}, {"context": "andon/gate"}]}}]`)
-	pr8 := f.newIssue("働く repo で古い base のまま通る", "person")
+	// dispatcher が自分でマージする課題で、PR が main より遅れている: approve は gh pr merge を打たずに列で取り込みを待つ
+	// （merge の記録に approved を残す）。オーナーのマージを待つ判定（merge: person の approve・needs_human）は回し直さないので
+	// （ADR-0086 決めたこと 3）、ここでは列で待つ approve を見る
+	f.write(filepath.Join(f.gh, "compare.json"), `{"ahead_by":3,"files":[{"filename":"tests/x.sh","previous_filename":null}]}`)
+	pr8 := f.newIssue("働く repo で古い base のまま通る", "auto")
 	f.toGate(pr8, "docs/a.md")
 	head := f.head
-	if f.hv(pr8) != "approve "+head {
-		t.Fatalf("前提: 働く repo で gate が approve を決めていない: %s", f.hv(pr8))
+	if f.hv(pr8) != "approve "+head || f.mergeRecord(pr8).Approved == "" || f.merges() != 0 {
+		t.Fatalf("前提: 働く repo で gate が approve を決めて列で待っていない: %s %+v merges=%d", f.hv(pr8), f.mergeRecord(pr8), f.merges())
 	}
 	if rec := f.gateRecord(pr8, head); rec["reserve_update"] != true {
 		t.Fatalf("前提: 記録に reserve_update が無い: %v", rec)
@@ -513,8 +517,6 @@ func TestGateRegatesWhenRulesetDropped(t *testing.T) {
 	if _, has := f.gateRecord(pr8, head)["base_ahead"]; has {
 		t.Fatalf("記録に base_ahead を書いた（ADR-0086 決めたこと 3）: %v", f.gateRecord(pr8, head))
 	}
-	// 通したあとに main が検査の置き場を変えた（働く repo の間は Chief of Staff が rebase を頼まないので、PR は古い base のまま残る）
-	f.write(filepath.Join(f.gh, "compare.json"), `{"ahead_by":3,"files":[{"filename":"tests/x.sh","previous_filename":null}]}`)
 	regated := func(res contract.Merge) bool {
 		for _, l := range res.Log {
 			if strings.HasPrefix(l, pr8+" の gate の判定") && strings.Contains(l, "gate を回し直す") {
@@ -580,9 +582,10 @@ func TestGateRegatesWhenRulesetDropped(t *testing.T) {
 	if s := f.gateSends(pr8); len(s) != 0 {
 		t.Fatalf("回し直した gate が担当に直しを送った: %q", s)
 	}
+	// 働かない repo では列で待たず、dispatcher がマージする（回し直しはもうしない）
 	f.due(pr8)
-	if res := f.merge(pr8); f.hv(pr8) != "approve "+head || regated(res) {
-		t.Fatalf("回し直して働かない repo の approve を決めたあとも回し直した: %s %q", f.hv(pr8), res.Log)
+	if res := f.merge(pr8); f.merges() != 1 || regated(res) {
+		t.Fatalf("回し直して働かない repo の approve を決めたあと、マージせずに回し直した: merges=%d %s %q", f.merges(), f.hv(pr8), res.Log)
 	}
 }
 

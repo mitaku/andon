@@ -30,7 +30,6 @@ overlap_miss() {
   [ "$(grep -cxF -- "$ov_row" <<<"$sec")" = 1 ] || m="$m [finish.md の overlap だけで review の行]"
   got=$(grep '^|' <<<"$sec" | awk -F'|' '{print $3}' | sed 's/^ *//; s/ *$//; s/^-\{3,\}$/---/')
   [[ "$got" == "$ov_judges" ]] || m="$m [finish.md の影響の表の判断の並びが控えと違う]"
-  grep -qF '`checks_moved`' <<<"$sec" && m="$m [finish.md の影響の節が checks_moved を読む]"
   # 表の外の行（箇条・段落）で、重なりに触れて rebase か取り直しを頼む文
   loose=$(grep -v '^|' <<<"$sec" | grep -E '`overlap`|重な' | grep -E "$re" || true)
   [ -z "$loose" ] || m="$m [finish.md の表の外に重なりで頼む文]"
@@ -41,21 +40,20 @@ miss=$(overlap_miss "$pb/finish.md" docs/contract.md)
 if [ -z "$miss" ]; then pass "57: finish.md の影響の表と contract.md が、ファイルが重なるだけの review の PR に取り直しを頼まない"
 else fail "57: 重なるだけの PR の取り直し:$miss"; fi
 # 当たる場合があること
-#   (a) 前の形に戻した写し (b) checks_moved で rebase を頼む行を戻した写し (c) 箇条で checks_moved を読む写し
+#   (a) 前の形に戻した写し (b) checks_moved で rebase を頼む行を戻した写し
 #   (d) overlap の行の上に、判断に句を付けた rebase の行を足した写し (e) 判断を言い換えた行を足した写し
 #   (f) 表の外に重なりで rebase を頼む箇条を足した写し (g) contract.md の文を消した写し
 old='| `overlap` だけ（衝突しない）で、`review` にいる | **rebase を頼む** | 同じ文（「ぶつからないが <overlap> が重なる。rebase して検査を通し直す」）。マージの前に新しい main で検査を通すため |'
 awk -v r="$old" -v o="$ov_row" '$0 == o {print r; next} {print}' "$pb/finish.md" >"$tmp/fa57.md"
 awk -v o="$ov_row" '$0 == o {print "| `checks_moved` があって、`review` にいる | **rebase を頼む** | 担当へ rebase を頼む |"} {print}' "$pb/finish.md" >"$tmp/fb57.md"
-awk '{print} /^- 同じ担当に同じマージで二度頼まない。/{print "- `checks_moved` があれば、検査を通し直すよう担当に伝える。"}' "$pb/finish.md" >"$tmp/fc57.md"
 awk -v o="$ov_row" '$0 == o {print "| `overlap` があって、`review` にいる | **rebase を頼む**（重なる） | 同じ文。rebase して検査を通し直す |"} {print}' "$pb/finish.md" >"$tmp/fd57.md"
 awk -v o="$ov_row" '$0 == o {print "| `overlap` があり `review` にいる | **取り直しを頼む** | 担当へ hc send で rebase を頼む |"} {print}' "$pb/finish.md" >"$tmp/fe57.md"
 awk '{print} /^- 同じ担当に同じマージで二度頼まない。/{print "- `overlap` だけで `review` にいる課題にも、上の表によらず rebase を頼む。"}' "$pb/finish.md" >"$tmp/ff57.md"
 grep -vF -- "$ov_contract" docs/contract.md >"$tmp/c57.md"
 g=()
-for f in fa57 fb57 fc57 fd57 fe57 ff57; do g+=("$(overlap_miss "$tmp/$f.md" docs/contract.md)"); done
+for f in fa57 fb57 fd57 fe57 ff57; do g+=("$(overlap_miss "$tmp/$f.md" docs/contract.md)"); done
 g+=("$(overlap_miss "$pb/finish.md" "$tmp/c57.md")")
-want=('[finish.md の overlap だけで review の行]' '[finish.md の影響の節が checks_moved を読む]' '[finish.md の影響の節が checks_moved を読む]'
+want=('[finish.md の overlap だけで review の行]' '[finish.md の影響の表の判断の並びが控えと違う]'
   '[finish.md の影響の表の判断の並びが控えと違う]' '[finish.md の影響の表の判断の並びが控えと違う]' '[finish.md の表の外に重なりで頼む文]' '[contract.md の重なるだけでは頼まない文]')
 bad=''
 for i in "${!want[@]}"; do

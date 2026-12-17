@@ -49,7 +49,7 @@ VARIABLES
     resv,       \* オーナーのマージの予約（GitHub の auto-merge）: none・seen（gate が通した head〈緑の印〉を見て入れた）・other（そうでない）
     updated,    \* いまの head は、gate が通した head に main を取り込んだだけで、gate がまだ判定し直していない
     resvMerged, \* 予約で GitHub がマージした（規則 R23 が見る）
-    lost        \* いまの gate の approve は仕組みが働く repo として決めたもので、そのあとオーナーが ruleset を戻した。
+    lost        \* いまの gate の approve（dispatcher が自分でマージする。told が偽）は仕組みが働く repo として決めたもので、そのあとオーナーが ruleset を戻した。
                 \* dispatcher が gate を回し直すまで真（internal/issue/merge.go guardLost。規則 R26 が見る。needs_human は回し直さない。ADR-0086 決めたこと 3）
 
 vars == <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, mark, hold, required, rel, badMerge, base, prev, prevTold, works, behind, resv, updated, resvMerged, lost>>
@@ -286,21 +286,23 @@ DispatcherResumes ==
 \*     （docs/dispatcher.md の「回し直す」の行）。dispatcher が自分でマージする approve なら、マージの直前の読み直し（approve の ChecksStill）
 \*   - dispatcher が自分でマージする approve（told が偽）で、マージの直前に読み直すと任されていない（approve の stillAuthorized）か、
 \*     gh pr merge が base の動きで通らなかった（approve の RetryMerge）。base はモデルに無いので、この approve はいつでも回し直せるとする。
-\*     ただし仕組みが働く repo の遅れた PR（works /\ behind）の approve は除く。approve は gh pr merge を打たずに列に置き（approve の
-\*     approveQueued）、決めたことを残すので、そのあとは取り込み（updated）か head の動き（moved）か ruleset を戻したこと（lost）でしか
-\*     回し直さない。働かない repo では GitHub が遅れを断らないので、遅れた PR の approve も gh pr merge を打つ
-\*   - 仕組みが働く repo として決めた approve（gate の記録の reserve_update）のあとに、オーナーが ruleset を戻して働かない repo になった
+\*     ただし仕組みが働く repo で決めた遅れた PR の approve（behind /\ (works \/ lost)。lost は ruleset を戻す前に働く repo で決めた印）は
+\*     除く。approve は gh pr merge を打たずに列に置き（approve の approveQueued）、決めたことを残すので、そのあとは取り込み（updated）か
+\*     head の動き（moved）か ruleset を戻したこと（lost）でしか回し直さない。働かない repo で決めた approve は、遅れていても
+\*     gh pr merge を打つ（GitHub が遅れを断らない）
+\*   - 仕組みが働く repo として決めた、dispatcher が自分でマージする approve（gate の記録の reserve_update。told が偽）のあとに、
+\*     オーナーが ruleset を戻して働かない repo になった
 \*     （lost。OwnerRevertsRuleset）。dispatcher が PR の head を聞く巡で ruleset を読み直し、gate の問いを全部閉じて、同じ head で回し直す
 \*     （internal/issue/merge.go mergeOne → guardLost。ADR-0068 決めたこと 5）。働かない repo では取り込みが打たれないので、列で待つ approve は
-\*     回し直さないと動かない。needs_human は回し直さない（gate は古い base を差し戻しの理由にしないので、同じ問いを出し直すだけになる。
-\*     ADR-0086 決めたこと 3）
+\*     回し直さないと動かない。オーナーのマージを待つ判定（needs_human と merge: person の approve）は回し直さない（gate は古い base を
+\*     差し戻しの理由にしないので、同じ判定を出し直すだけになる。ADR-0086 決めたこと 3）
 \* コードでは、読み直しが通らない巡は決めたことを書かずに終わり（regate）、次の巡で gate が決め直す。モデルはその 2 歩を 1 歩にまとめた
 Regate ==
     /\ pr = "open"
     /\ gate \in {"approve", "human", "behind"}
     /\ \/ moved
        \/ updated
-       \/ (gate = "approve" /\ ~told /\ ~(works /\ behind))
+       \/ (gate = "approve" /\ ~told /\ ~(behind /\ (works \/ lost)))
        \/ (gate = "behind" /\ prev = "merged")
        \/ lost
 
@@ -693,8 +695,9 @@ ReserveMergesEarly == ReserveMerges /\ ~(status = "review" /\ gate \in {"approve
 
 \* オーナーが repo の ruleset を戻し、仕組みが働かない repo になる（base の最新か印 andon/gate の必須を外す・マージの方式を rebase にする。
 \* ADR-0068 決めたこと 5）。repo の設定なので、課題のどの段でも起きる。それまでの gate の判定はどれも仕組みが働く repo として決めたので
-\* （gate の記録の reserve_update。internal/gate/gate.go）、review で approve を決めたままなら、その判定は回し直す対象になる
-\* （lost。dispatcher の Regate。internal/issue/merge.go guardLost）。needs_human は回し直さない（ADR-0086 決めたこと 3）。dispatcher が ruleset を読むのは PR の head を聞くのと同じ 1 分に 1 回だが、
+\* （gate の記録の reserve_update。internal/gate/gate.go）、review で dispatcher が自分でマージする approve（told が偽）を決めたままなら、
+\* その判定は回し直す対象になる（lost。dispatcher の Regate。internal/issue/merge.go guardLost）。オーナーのマージを待つ判定
+\* （needs_human と merge: person の approve）は回し直さない（ADR-0086 決めたこと 3）。dispatcher が ruleset を読むのは PR の head を聞くのと同じ 1 分に 1 回だが、
 \* モデルは読むまでの間を、回し直しが起きうる状態（lost）として 1 歩にまとめた。その間のオーナーのマージと予約のマージは、
 \* GitHub が遅れを断らなくなるので起きうる。
 \* 写さないもの: 印の必須も外す戻し方（required は途中で変えない。状態の数を検査器が扱える大きさに収めるため）と、
@@ -706,7 +709,7 @@ ReserveMergesEarly == ReserveMerges /\ ~(status = "review" /\ gate \in {"approve
 OwnerRevertsRuleset ==
     /\ works /\ status # "done"
     /\ works' = FALSE
-    /\ lost' = (status = "review" /\ gate = "approve")
+    /\ lost' = (status = "review" /\ gate = "approve" /\ ~told)
     /\ UNCHANGED <<behind, resv, updated, resvMerged>>
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, stackVars>>

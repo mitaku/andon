@@ -257,7 +257,7 @@ func RulesUnreadReason(why string) string {
 	return fmt.Sprintf("仕組みが働く repo かを %d 回続けて読めない: %s", RulesUnreadTries, why)
 }
 
-// rulesetUnread は andon issue merge の記録のうち、仕組みが働く repo として決めた approve・needs_human のあと、回し直しの守りが
+// rulesetUnread は andon issue merge の記録のうち、仕組みが働く repo として決めた、dispatcher が自分でマージする approve のあと、回し直しの守りが
 // RulesUnreadTries 回続けて読めなかった課題を、通知 gate（今の判定に ruleset_unread）として続きごとに 1 回だけ届ける（配る側が
 // merge の記録を読む。stuck と同じ形）。届けた印は控えの RulesetUnread（課題 → unreadKey）に持ち、待ちの通知と一緒に保存するので、
 // 保存の前に落ちれば次の巡で積み直し、保存したあとは二度積まない。merge の記録で続きが替われば（読めて消えた・新しい続き・
@@ -296,11 +296,13 @@ func (p *project) rulesetUnread(now time.Time) {
 	}
 }
 
-// unreadKey は、merge の記録 w が知らせる続き（RulesUnreadTries に届いた、approve・needs_human のまま決まっていない判定の、
-// 読めない続き）なら、その続きの名前（判定した head と続きの最初の巡の時刻）を返す。知らせる続きでなければ空（純粋関数）。
+// unreadKey は、merge の記録 w が知らせる続き（RulesUnreadTries に届いた、dispatcher が自分でマージする approve〈approved〉のまま
+// 決まっていない判定の、読めない続き）なら、その続きの名前（判定した head と続きの最初の巡の時刻）を返す。知らせる続きでなければ空（純粋関数）。
 func unreadKey(w contract.Merging) string {
 	if w.RulesUnread < RulesUnreadTries || w.RulesUnreadSince == "" || w.Merged != "" || !contract.IsSHA(w.Sha) ||
-		(w.Decision != "approve" && w.Decision != "needs_human") {
+		w.Decision != "approve" || w.Approved == "" {
+		// 回し直しの守りが見るのは、dispatcher が自分でマージする approve だけ（ADR-0086 決めたこと 3）。前のバージョンが
+		// needs_human や merge: person の approve に残した数は知らせない
 		return ""
 	}
 	return w.Sha + " " + w.RulesUnreadSince

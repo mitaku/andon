@@ -118,7 +118,7 @@ TLC で通すのは設計の段で案を調べるときだけです。repo に�
 | R24 `R24_NoReserveAfterCancel` | やめた課題の PR に、予約は残らない |
 | R25 `R25_MergeWithoutRebase` | 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo で PR が遅れても、予約を受けた dispatcher が取り込ませ、gate が判定し直す。仕組みが働かない repo で PR が遅れても（積んだ課題が載せ替えたあとに遅れても）、gate は古い base を差し戻しの理由にしない（ADR-0086 決めたこと 3）。オーナーが ruleset を戻す道は数えない（「行ける」の形） |
 | R27 `R27_NoGateQuestionWhileDoing` | 作業中（doing）の課題に、受け取られていない gate の問いは残らない（担当が作業中に戻した課題の問いは dispatcher が閉じる。ADR-0083 決めたこと 3・4・10） |
-| R26 `R26_RegateAfterRulesetRevert` | オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として決めた approve（needs_human は回し直さない。ADR-0086 決めたこと 3）は、取り消しもマージもせず、だれの push も Chief of Staff の止めも担当へ返すことも借りずに、gate がいまの ruleset で判定し直した形まで行ける（ADR-0068 決めたこと 5。「行ける」の形） |
+| R26 `R26_RegateAfterRulesetRevert` | オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として決めた、dispatcher が自分でマージする approve（needs_human と merge: person の approve は回し直さない。ADR-0086 決めたこと 3）は、取り消しもマージもせず、だれの push も Chief of Staff の止めも担当へ返すことも借りずに、gate がいまの ruleset で判定し直した形まで行ける（ADR-0068 決めたこと 5。「行ける」の形） |
 
 ### 「行ける」の形の規則
 
@@ -203,7 +203,7 @@ gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`
 
 ## 予約と取り込み
 
-仕組みが働く repo（ruleset が base の最新と印 `andon/gate` の両方を求め、マージの方式が rebase でない repo）で、オーナーが GitHub でマージを予約し、遅れた PR に dispatcher が main を取り込ませる動き（ADR-0068 決めたこと 18）を入れてあります。`works` は仕組みが働く repo か（初めに決まり、オーナーが ruleset を戻すと働かない repo に変わる）、`behind` は PR が既定の branch より遅れているか、`resv` はオーナーの予約（`none`・`seen`〈gate が通した head かその取り込みを見て入れた〉・`other`）、`updated` は今の head が gate の通した head に main を取り込んだだけで、gate がまだ判定し直していないか、`resvMerged` は予約で GitHub がマージしたかです。`lost` は、いまの gate の approve を仕組みが働く repo として決めたあとに、オーナーが ruleset を戻したかです（needs_human は回し直さない。ADR-0086 決めたこと 3）。dispatcher が gate を回し直すまで真です。
+仕組みが働く repo（ruleset が base の最新と印 `andon/gate` の両方を求め、マージの方式が rebase でない repo）で、オーナーが GitHub でマージを予約し、遅れた PR に dispatcher が main を取り込ませる動き（ADR-0068 決めたこと 18）を入れてあります。`works` は仕組みが働く repo か（初めに決まり、オーナーが ruleset を戻すと働かない repo に変わる）、`behind` は PR が既定の branch より遅れているか、`resv` はオーナーの予約（`none`・`seen`〈gate が通した head かその取り込みを見て入れた〉・`other`）、`updated` は今の head が gate の通した head に main を取り込んだだけで、gate がまだ判定し直していないか、`resvMerged` は予約で GitHub がマージしたかです。`lost` は、いまの gate の、dispatcher が自分でマージする approve を仕組みが働く repo として決めたあとに、オーナーが ruleset を戻したかです（needs_human と merge: person の approve は回し直さない。ADR-0086 決めたこと 3）。dispatcher が gate を回し直すまで真です。
 
 積んだ課題の動きと合わせると状態が検査器の扱える数を超えるので、モデルは 3 つの写しで調べます。積んだ課題の写し（`Spec`）は `works` を偽にして、予約と取り込みの動きを起こしません。遅れ（`OtherPRMerges`）は前の課題の無い課題だけに起こし、仕組みが働かない repo で遅れた PR を見ます（ADR-0086 決めたこと 3）。予約の写し（`ReserveSpec`。設定は `IssueRules.cfg` の `SPECIFICATION` だけを替えたもので、`check` が作る）は前の課題の無い課題（`prev = "none"`）だけを見て、`works` は真と偽の両方から始めます。積んだ課題の遅れの写し（`StackedSpec`。同じく `check` が作る）は積んだ課題（`prev = "waiting"`）だけを見て、載せ替えて既定の branch を向いたあとに遅れる動き（`OtherPRMergesStacked`）を起こします。状態の数を収めるため、止める（`ChiefOfStaffHolds`・`ChiefOfStaffUnholds`）とやめる（`ChiefOfStaffCancels`）は起こしません。規則はどの写しでも同じものを調べます。状態の定義との照らし（`conform.mjs`）は、`Next` で歩む `Spec` と `ReserveSpec` の図で見ます。
 

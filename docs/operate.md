@@ -834,7 +834,7 @@ gh api -X PUT "repos/$repo/rulesets/$id" --input "${TMPDIR:-/tmp}/ruleset-off.js
 
 base の最新だけを外して印を残すときは、画面なら「Require branches to be up to date before merging」の印だけを外す。command なら、上の jq の式から `| .parameters.required_status_checks|=map(select(.context!="andon/gate"))` を除いて打つ。
 
-外す前に、オーナーの判断待ちの一覧（`andon waiting list`）で「予約済み」の PR を見る。予約が残っていると、外した時点で、必須の check が通っている予約の PR を GitHub がマージしうる。2 つを外したときの必須の check は `tests`・`go`、base の最新だけを外したときは `tests`・`go`・`andon/gate` である。gate が判定し直す前に入れたくない PR は、外す前に予約を外す（`gh pr merge <n> --disable-auto`）。外したあと、dispatcher は列で取り込みを待つ approve を次の巡で gate に回し直させる（`internal/issue/merge.go` の `guardLost`。働かない repo では取り込みが打たれないので、回し直さないと PR は動かない）。
+外す前に、オーナーの判断待ちの一覧（`andon waiting list`）で「予約済み」の PR を見る。予約が残っていると、外した時点で、必須の check が通っている予約の PR を GitHub がマージしうる。2 つを外したときの必須の check は `tests`・`go`、base の最新だけを外したときは `tests`・`go`・`andon/gate` である。gate が判定し直す前に入れたくない PR は、外す前に予約を外す（`gh pr merge <n> --disable-auto`）。外したあと、dispatcher は自分でマージする approve（列で取り込みを待つもの）を次の巡で gate に回し直させる（`internal/issue/merge.go` の `guardLost`。働かない repo では取り込みが打たれないので、回し直さないと PR は動かない）。
 
 **戻す**（オーナー）: 外す前の形に戻す。2 つを持つ形へ戻すときは、手は「入れる」と同じで、入れる前に確かめることも同じである。印だけを持つ形（andon の repo の今の形）へ戻すときは、「入れる」の jq の式を使わない（base の最新が入り直し、仕組みが働き直す）。外す前の控えをそのまま戻す: `jq '{name,target,enforcement,conditions,bypass_actors,rules}' "${TMPDIR:-/tmp}/ruleset-before.json" | gh api -X PUT "repos/$repo/rulesets/$id" --input -`。入れる前に確かめることは同じである。
 
