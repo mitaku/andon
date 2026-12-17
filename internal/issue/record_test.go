@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -96,6 +97,21 @@ func TestRecordExpectFail(t *testing.T) {
 	}
 	if r := f.readRecord("2"); r.Expect != "fail" || r.ExitCode != 0 || r.Met() {
 		t.Fatalf("記録が違う: %+v", r)
+	}
+
+	// 検査が動いていない終了コード（command が見つからない 127・実行できない 126・signal）は、落ちたと数えない
+	for i, c := range []struct {
+		script string
+		code   int
+	}{{"no-such-command-xyz", 127}, {"exit 126", 126}, {"kill -TERM $$", -1}, {"exit 130", 130}} {
+		n := strconv.Itoa(3 + i)
+		rc, _, errs = f.recordRun("--expect", "fail", "--", "sh", "-c", c.script)
+		if rc != 1 || !strings.Contains(errs, "fail を期待したが終了コード "+strconv.Itoa(c.code)+"（検査が動いていない終了コードは落ちたと数えない。記録 runs/"+n+".json は書いた）") {
+			t.Fatalf("%s で rc=%d err=%q", c.script, rc, errs)
+		}
+		if r := f.readRecord(n); r.ExitCode != c.code || r.Met() {
+			t.Fatalf("%s の記録が違う: %+v", c.script, r)
+		}
 	}
 }
 

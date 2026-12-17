@@ -63,6 +63,14 @@ func TestCheckRuns(t *testing.T) {
 			"受け入れ条件 A3 の記録 runs/2.json の終了コード 1 が期待（pass）と違う", nil},
 		{"fail を期待して通った", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 0, sha, true) }, []Acceptance{row("A3", 2)},
 			"受け入れ条件 A3 の記録 runs/2.json の終了コード 0 が期待（fail）と違う", nil},
+		{"fail を期待して command が見つからない（127）", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 127, sha, true) }, []Acceptance{row("A3", 2)},
+			"受け入れ条件 A3 の記録 runs/2.json の終了コード 127 が期待（fail）と違う", nil},
+		{"fail を期待して signal で止まった", func(t *testing.T, l string) { putRun(t, l, 2, "fail", -1, sha, true) }, []Acceptance{row("A3", 2)},
+			"受け入れ条件 A3 の記録 runs/2.json の終了コード -1 が期待（fail）と違う", nil},
+		{"fail を期待して実行できない（126）", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 126, sha, true) }, []Acceptance{row("A3", 2)},
+			"受け入れ条件 A3 の記録 runs/2.json の終了コード 126 が期待（fail）と違う", nil},
+		{"fail を期待して shell が子の signal を写した（130）", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 130, sha, true) }, []Acceptance{row("A3", 2)},
+			"受け入れ条件 A3 の記録 runs/2.json の終了コード 130 が期待（fail）と違う", nil},
 		{"pass を期待する記録が変更のある木", func(t *testing.T, l string) { putRun(t, l, 1, "pass", 0, sha, true) }, []Acceptance{row("A1", 1)},
 			"受け入れ条件 A1 の記録 runs/1.json は commit していない変更のある木で撮った", nil},
 		{"head と違う commit の記録は断らず古いと返す", func(t *testing.T, l string) {
@@ -90,5 +98,24 @@ func TestCheckRuns(t *testing.T) {
 	putRun(t, lib, 1, "pass", 0, otherSHA, false)
 	if p, s := CheckRuns(lib, []Acceptance{row("A1", 1)}, ""); len(p) > 0 || len(s) > 0 {
 		t.Fatalf("head が空で理由か古さが出た: %v %v", p, s)
+	}
+}
+
+// fail を期待する記録は、検査が落ちた終了コード（1〜125）だけを期待どおりと数える。command が見つからない（127）・
+// 実行できない（126）・signal で止まった（-1 と、shell が返す 128 以上）は、検査が動いていないので数えない。pass は 0 だけ。
+func TestRunMet(t *testing.T) {
+	for _, c := range []struct {
+		expect string
+		code   int
+		want   bool
+	}{
+		{"pass", 0, true}, {"pass", 1, false}, {"pass", 127, false}, {"pass", -1, false}, {"pass", 255, false},
+		{"fail", 0, false}, {"fail", 1, true}, {"fail", 2, true}, {"fail", 125, true},
+		{"fail", 126, false}, {"fail", 127, false}, {"fail", 128, false}, {"fail", 130, false}, {"fail", 143, false}, {"fail", 255, false}, {"fail", -1, false},
+	} {
+		r := Run{Expect: c.expect, ExitCode: c.code}
+		if got := r.Met(); got != c.want {
+			t.Errorf("expect %s・終了コード %d: Met=%v, want %v", c.expect, c.code, got, c.want)
+		}
 	}
 }

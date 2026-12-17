@@ -61,6 +61,11 @@ func TestVerification(t *testing.T) {
 	if strings.Count(body, "と違う commit で撮った") != 1 {
 		t.Errorf("head と同じ commit の行にも違うと書く:\n%s", body)
 	}
+	// fail を期待して command が見つからない（127）記録は、終了コードが見込みと違うと書く
+	b127, _ := Verification(&Material{Head: headSHA, Runs: []contract.Run{{ID: 4, Command: []string{"bash", "-c", "no-such"}, Expect: "fail", ExitCode: 127, Commit: headSHA, StartedAt: "2026-12-16T05:02:00Z"}}}, scrubber())
+	if !strings.Contains(b127, "終了コードが見込みと違う") {
+		t.Errorf("127 の fail の記録を見込みどおりと書く:\n%s", b127)
+	}
 	// 受け入れ条件も記録も無ければ出さない
 	if _, ok := Verification(&Material{Head: headSHA}, scrubber()); ok {
 		t.Error("受け入れ条件も記録も無いのに出す")
