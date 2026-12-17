@@ -38,6 +38,8 @@ func TestDesignCut(t *testing.T) {
 		{"正規でない after の並び", Issue{"repo": repo, "after": []any{"S-1", "S-05"}}, "", "after に S-0005 がある"},
 		{"正規でない after の文字列", Issue{"repo": repo, "after": "S-5"}, "", "after に S-0005 がある"},
 		{"正規でない id の別の課題", Issue{"repo": repo, "parent": "S-50", "after": []any{"S-55"}}, "", ""},
+		// 接頭辞の大文字と小文字は揃えない（kanban の CLI の CanonID も揃えず、s-0005 を S-0005 と別の課題と読む）
+		{"小文字の接頭辞は別の課題", Issue{"repo": repo, "parent": "s-5", "after": []any{"s-0005"}}, "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

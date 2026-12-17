@@ -612,3 +612,30 @@ func TestIdleSlotsUnreadable(t *testing.T) {
 		t.Errorf("数えられない回のあとの最初の回に打った（前の回の結果を消していない）: %v", c)
 	}
 }
+
+// slotsOf の本物は、andon waiting list と同じ読み（waiting.Read）の DesignWait を、空きの知らせから外す課題として渡す。
+func TestSlotsOfPassesDesignWait(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sample-site")
+	put := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("kanban/config.yaml", "version: 3\nprefix: S\n")
+	put("kanban/log.jsonl", "")
+	put("kanban/issues/S-0005/issue.yaml", "id: S-0005\ntitle: 文書\nstatus: review\nprofile: chief-engineer\n")
+	put("kanban/issues/S-0002/issue.yaml", "id: S-0002\ntitle: 切った\nstatus: todo\nprofile: claude\nparent: S-5\n")
+	put("kanban/issues/S-0003/issue.yaml", "id: S-0003\ntitle: 関係の無い\nstatus: todo\nprofile: claude\n")
+	s, err := slotsOf(root, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.design, []string{"S-0002"}) {
+		t.Fatalf("slotsOf が文書の PR を待つ課題を渡さない: %v", s.design)
+	}
+}

@@ -61,3 +61,41 @@ func TestWaitDesignCanonIDAndLastColumn(t *testing.T) {
 		})
 	}
 }
+
+// Chief Engineer の文書から切った課題でなければ、config.yaml を読まない（読めなくても、今までどおり文書の待ちでは断らない）。
+func TestWaitDesignSkipsConfigWhenNotCut(t *testing.T) {
+	for name, ce := range map[string]bool{"Chief Engineer の課題が無い": false, "関係の無い Chief Engineer の課題がある": true} {
+		root := filepath.Join(t.TempDir(), "sample-site")
+		k := filepath.Join(root, "kanban")
+		for path, body := range map[string]string{
+			"config.yaml":              "version: [\n",
+			"issues/S-0002/issue.yaml": "id: S-0002\ntitle: t\nstatus: todo\nprofile: claude\n",
+		} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(k, path)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(k, path), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ce {
+			if err := os.MkdirAll(filepath.Join(k, "issues", "S-0005"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(k, "issues", "S-0005", "issue.yaml"), []byte("id: S-0005\ntitle: 文書\nstatus: done\nprofile: chief-engineer\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cx := &ctx{l: ledger.At(root), id: "S-0002", issue: ledger.Issue{"id": "S-0002", "status": "todo", "profile": "claude"}}
+		if err := cx.waitDesign(&startPlan{}); err != nil {
+			t.Errorf("%s: 文書から切った課題でないのに config.yaml を読んで断った: %v", name, err)
+		}
+		// 変種: config.yaml が無い
+		if err := os.Remove(filepath.Join(k, "config.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		if err := cx.waitDesign(&startPlan{}); err != nil {
+			t.Errorf("%s: 文書から切った課題でないのに、無い config.yaml で断った: %v", name, err)
+		}
+	}
+}

@@ -215,4 +215,43 @@ func TestDesignWaitListsCutIssues(t *testing.T) {
 	if r := f.read(); len(r.DesignWait) != 0 {
 		t.Fatalf("読めない issue.yaml のある kanban で DesignWait に入れた: %v", r.DesignWait)
 	}
+	// 決められないだけの課題（積める課題の見分けでは待つ側に倒す）は入れない: 待つのが文書でなく壊れたファイルか、
+	// start が GitHub を読んで起動するかもしれない課題で、空きの知らせから黙って消えると誰も気づかない
+	for name, set := range map[string]func(f *fake){
+		"Chief Engineer の課題の report.json が読めない": func(f *fake) { f.write("kanban/issues/S-0005/library/report.json", "{") },
+		"依頼書が読めない": func(f *fake) {
+			f.issue("S-0007", "todo", "profile: claude", repo)
+			if err := os.MkdirAll(filepath.Join(f.root, "kanban/issues/S-0007/brief.md"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"片付いた Chief Engineer の課題の文書の PR がマージ済みと読めない": func(f *fake) {
+			f.issue("S-0005", "done", "profile: chief-engineer", repo, "branch: andon/S-0005-design")
+		},
+		// 変種: 同じ道（report.json を読む・依頼書を読む・結果の記録を読む）を別の形で決められなくする
+		"Chief Engineer の課題の report.json がフォルダ": func(f *fake) {
+			if err := os.Remove(filepath.Join(f.root, "kanban/issues/S-0005/library/report.json")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(f.root, "kanban/issues/S-0005/library/report.json"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"依頼書が読む上限を超える": func(f *fake) {
+			f.issue("S-0007", "todo", "profile: claude", repo)
+			f.write("kanban/issues/S-0007/brief.md", strings.Repeat("a", maxBriefBytes+1))
+		},
+		"片付いた Chief Engineer の課題の結果の記録が closed": func(f *fake) {
+			f.issue("S-0005", "done", "profile: chief-engineer", repo, "branch: andon/S-0005-design")
+			f.write("kanban/issues/S-0005/library/outcome.json", `{"result": "closed"}`)
+		},
+	} {
+		f := newFake(t, 2)
+		setup(f)
+		set(f)
+		if r := f.read(); slices.ContainsFunc(r.DesignWait, func(id string) bool { return id != "S-0002" }) ||
+			!strings.HasPrefix(name, "依頼書が") && len(r.DesignWait) != 0 {
+			t.Errorf("%s: 決められないだけの課題を DesignWait に入れた: %v", name, r.DesignWait)
+		}
+	}
 }
