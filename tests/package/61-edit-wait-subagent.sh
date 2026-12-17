@@ -1,9 +1,9 @@
 # tests/package/61-edit-wait-subagent.sh — tests/package.sh が名前の順に source する節。単独では走らない（pass・fail・tmp・andon は入口が置く）。
 #  61. 裏のサブエージェントの結果が届く前の worktree への書き込みを断る PreToolUse のフック（docs/contract.md §9・worker skill §4）:
-#      settings が Edit|Write|MultiEdit|NotebookEdit の PreToolUse で package/hooks/pre-tool-use を指し、フックが andon issue edit-check に渡す。
-#      根拠の形（反論役を裏で起動し、結果が届く前に同じ worktree のファイルを Edit・Write で書き換えた）を、偽の hc・kanban と
-#      Claude Code の形を写したトランスクリプトで打ち、4つの道具を deny して理由の1行を返すことと、結果が届いたあと・worktree の外・
-#      Bash の道具は通すことを見る。判定の細かい場合は go test ./internal/issue の TestEditCheck* が見る。
+#      settings が Edit|Write|MultiEdit|NotebookEdit と Bash の PreToolUse で package/hooks/pre-tool-use を指し、フックが andon issue edit-check に渡す。
+#      根拠の形（反論役を裏で起動し、結果が届く前に同じ worktree のファイルを Edit・Write や Bash の python の heredoc で書き換えた）を、
+#      偽の hc・kanban と Claude Code の形を写したトランスクリプトで打ち、4つの道具と Bash の書き込みを deny して理由の1行を返すことと、
+#      結果が届いたあと・worktree の外・読むだけの Bash は通すことを見る。判定の細かい場合は go test ./internal/issue の TestEditCheck* が見る。
 # === 61. 裏のサブエージェントの結果が届く前の worktree への書き込みを断るフック ===
 ew=$tmp/ew61
 h=package/hooks/pre-tool-use
@@ -61,7 +61,35 @@ ew_hook Write docs/new.md "$ew/launched.jsonl" | ew_denied || miss="$miss [相�
 extra=
 out=$(ew_hook Edit "$ew/wt/docs/a.md" "$ew/done.jsonl"); [ -z "$out" ] || extra="$extra [結果が届いたあと]"
 out=$(ew_hook Write "$ew/proj/kanban/issues/T-0001/library/journal.md" "$ew/launched.jsonl"); [ -z "$out" ] || extra="$extra [worktree の外]"
-out=$(ew_hook Bash "$ew/wt/docs/a.md" "$ew/launched.jsonl"); [ -z "$out" ] || extra="$extra [Bash の道具]"
+out=$(ew_hook Bash "$ew/wt/docs/a.md" "$ew/launched.jsonl"); [ -z "$out" ] || extra="$extra [読むだけの Bash]"
 out=$(ew_hook Edit "$ew/wt/docs/a.md" "$ew/nonexistent.jsonl"); [ -z "$out" ] || extra="$extra [トランスクリプトが無い]"
-[ -z "$extra" ] && pass "結果が届いたあと・worktree の外・Bash の道具・読めないトランスクリプトはフックが通す" \
+[ -z "$extra" ] && pass "結果が届いたあと・worktree の外・読むだけの Bash・読めないトランスクリプトはフックが通す" \
   || fail "フックが通すはずの書き込みを断る:$extra"
+
+# Bash の道具: command の字面に worktree の中へ書く形があれば、Edit・Write と同じに断る（根拠の形は python の heredoc）
+jq -e '.hooks.PreToolUse | any(.[]; .matcher == "Bash" and any(.hooks[]; .type == "command" and .command == "/opt/andon/hooks/pre-tool-use"))' \
+  package/settings.json >/dev/null \
+  && pass "PreToolUse（matcher Bash）のフックは package/hooks/pre-tool-use を指す" \
+  || fail "settings に Bash の PreToolUse のフック（package/hooks/pre-tool-use）が無い"
+ew_bash() { # ew_bash <command> <トランスクリプト>
+  jq -n --arg c "$1" --arg tr "$2" --arg cwd "$ew/wt" \
+    '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}, transcript_path: $tr, cwd: $cwd}' \
+    | (cd "$ew/wt" && PATH="$ew/bin:$PATH" HC_TERMINAL_ID=t1 KANBAN_ROOT="$ew/proj" sh "$OLDPWD/$h" 2>/dev/null)
+}
+ew_py=$(printf "python3 - <<'PY'\np='docs/a.md'\nopen(p,'w').write(open(p).read())\nPY")
+miss=
+ew_bash "$ew_py" "$ew/launched.jsonl" | ew_denied || miss="$miss [python の heredoc]"
+ew_bash "sed -i 's/a/b/' docs/a.md" "$ew/launched.jsonl" | ew_denied || miss="$miss [sed -i]"
+ew_bash "echo x >> $ew/wt/docs/a.md" "$ew/launched.jsonl" | ew_denied || miss="$miss [リダイレクト]"
+[ -z "$miss" ] && pass "裏のサブエージェントの結果が届く前の、Bash の worktree への書き込みを、フックが deny して理由の1行を返す" \
+  || fail "結果が届く前のサブエージェントがあるのに Bash の worktree への書き込みを断らない:$miss"
+extra=
+out=$(ew_bash "$ew_py" "$ew/done.jsonl"); [ -z "$out" ] || extra="$extra [結果が届いたあと]"
+out=$(ew_bash "echo x >> $ew/proj/kanban/issues/T-0001/library/journal.md" "$ew/launched.jsonl"); [ -z "$out" ] || extra="$extra [kanban の library]"
+out=$(ew_bash "echo x > $ew/out.txt" "$ew/launched.jsonl"); [ -z "$out" ] || extra="$extra [一時の置き場]"
+out=$(ew_bash "grep -n '>' docs/a.md; git diff" "$ew/launched.jsonl"); [ -z "$out" ] || extra="$extra [読むだけ]"
+[ -z "$extra" ] && pass "結果が届いたあと・worktree の外・読むだけの Bash の呼び出しはフックが通す" \
+  || fail "フックが通すはずの Bash の呼び出しを断る:$extra"
+# pgrep -f は今までどおり、edit-check より前に断る
+ew_bash "pgrep -f x" "$ew/nonexistent.jsonl" | jq -e '.hookSpecificOutput.permissionDecisionReason | contains("pgrep -f")' >/dev/null 2>&1 \
+  && pass "Bash の pgrep -f はフックが今までどおり断る" || fail "Bash の pgrep -f をフックが断らない"

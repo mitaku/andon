@@ -93,7 +93,7 @@ hook_only_cmds() { # hook_only_cmds <フック>: cmds の外のコマンド名�
   for c in pgrep pkill pidwait killall pidof; do
     in_cmds=no; [[ " $hook_cmds " == *" $c "* ]] && in_cmds=yes
     if jq -n --arg c "$c -f x" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' \
-      | PATH="$tmp/rules-bin:$PATH" sh "$1" 2>/dev/null | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then
+      | PATH="$tmp/rules-bin:$PATH" KANBAN_ROOT="$tmp/rules-proj" sh "$1" 2>/dev/null | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then
       [ "$in_cmds" = yes ] || echo "cmds に無いのに断る: $c -f"
     else
       [ "$in_cmds" = no ] || echo "cmds にあるのに断らない: $c -f"
@@ -124,10 +124,11 @@ for m in re.finditer(r'prefix_rule\((.*?)\n\)', text, re.S):
             print(kind + "\t" + " ".join(head))
 EOF
 }
-mkdir -p "$tmp/rules-bin"; ln -sf "$andon" "$tmp/rules-bin/andon"
+# 断らない Bash の呼び出しはフックが andon issue edit-check に渡し、edit-check はプロジェクトの kanban を読むので、一時の kanban に向ける
+mkdir -p "$tmp/rules-bin" "$tmp/rules-proj/kanban"; ln -sf "$andon" "$tmp/rules-bin/andon"; : >"$tmp/rules-proj/kanban/config.yaml"
 hook_denies() { # hook_denies <頭>: フックが「<頭> x」の Bash の呼び出しを deny する
   jq -n --arg c "$1 x" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' \
-    | PATH="$tmp/rules-bin:$PATH" sh package/hooks/pre-tool-use 2>/dev/null | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1
+    | PATH="$tmp/rules-bin:$PATH" KANBAN_ROOT="$tmp/rules-proj" sh package/hooks/pre-tool-use 2>/dev/null | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1
 }
 rules_gap() { # rules_gap <rules>: Claude Code が断るのに rules に無い頭と、Claude Code が断らないのに rules にある頭を1行ずつ
   local heads kind h

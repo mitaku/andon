@@ -3,6 +3,7 @@ package issue
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,5 +290,394 @@ func TestEditCheckPassesWithoutRepo(t *testing.T) {
 	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	if out := f.editCheck(f.editIn("Edit", filepath.Join(f.wt, "a.go"), bgAgent(at))); out != "" {
 		t.Errorf("repo の無い課題で断った: %s", out)
+	}
+}
+
+// bashIn は Bash の道具の PreToolUse の入力を返す（作業フォルダは cwd、トランスクリプトは lines を書いたもの）。
+func (f *fixture) bashIn(cmd, cwd string, lines ...map[string]any) string {
+	var in map[string]any
+	json.Unmarshal([]byte(f.transcript(lines...)), &in)
+	return js(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]any{"command": cmd},
+		"transcript_path": in["transcript_path"], "cwd": cwd})
+}
+
+// 根拠の形: 反論役の結果を待つ間に、Bash の道具（python の heredoc で文書の行をつなぎ直す・テストのファイルを足す）で
+// worktree のファイルを書き換え、Edit を断るフックを通らなかった。Edit・Write と同じに理由の1行で断る。
+func TestEditCheckBashDeniesWhileSubagentPending(t *testing.T) {
+	f := newFixture(t)
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	for name, cmd := range map[string]string{
+		"python の heredoc で文書を書き換える": "python3 - <<'EOF'\np='docs/cut.md'\ns=open(p).read().replace('a\\nb','a b')\nopen(p,'w').write(s)\nEOF",
+		"cat の heredoc でテストを足す":      "cat >> internal/x/a_test.go <<'EOF'\nfunc TestA(t *testing.T) {}\nEOF",
+	} {
+		if out := f.editCheck(f.bashIn(cmd, f.wt, bgAgent(at))); !denied(out) {
+			t.Errorf("%s: 結果が届く前のサブエージェントがあるのに Bash の書き込みを断らなかった: %q", name, out)
+		}
+	}
+	// 結果が届いたあとは同じ呼び出しを通す
+	cmd := "sed -i 's/a/b/' docs/a.md"
+	if out := f.editCheck(f.bashIn(cmd, f.wt, bgAgent(at), delivered(agentID))); out != "" {
+		t.Errorf("結果が届いたあとの Bash の書き込みを断った: %s", out)
+	}
+	if out := f.editCheck(f.bashIn(cmd, f.wt)); out != "" {
+		t.Errorf("裏のサブエージェントが無いのに Bash の書き込みを断った: %s", out)
+	}
+	if out := f.editCheck(f.bashIn(cmd, f.wt, bgAgent(at))); !denied(out) || !strings.Contains(out, "sed -i") {
+		t.Errorf("sed -i を断らないか、理由に書き方が無い: %q", out)
+	}
+	// Chief Engineer の課題・worktree の無い課題は通す
+	f.task["profile"] = "chief-engineer"
+	if out := f.editCheck(f.bashIn(cmd, f.wt, bgAgent(at))); out != "" {
+		t.Errorf("Chief Engineer の課題で Bash の書き込みを断った: %s", out)
+	}
+}
+
+// 字面から書き込みを探す読み手（bashWrite）の、書く形と通す形。作業フォルダは worktree の中。
+func TestEditCheckBashWrite(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	other := filepath.Join(filepath.Dir(wt), "other")
+	lib := filepath.Join(filepath.Dir(wt), "proj", "kanban", "issues", "T-0001", "library")
+	writes := []string{
+		"echo x > docs/a.md",
+		"echo x >> docs/a.md",
+		"echo x >| docs/a.md",
+		"echo x &> docs/a.md",
+		"echo x 2>&1 >docs/a.md",
+		"echo x > " + wt + "/docs/a.md",
+		`echo x > "$HOME/wt/a.md"`,
+		"echo x > ~/wt/a.md",
+		`echo x > "$PWD/a.md"`,
+		"printf 'a' | tee docs/a.md",
+		"printf 'a' 2>&1 | tee -a docs/a.md >/dev/null",
+		"sed -i 's/a/b/' docs/a.md",
+		"sed -i.bak -e 's/a/b/' docs/a.md",
+		"sed -Ei 's/a/b/' docs/*.md",
+		"sed --in-place 's/a/b/' docs/a.md",
+		"perl -pi -e 's/a/b/' docs/a.md",
+		"perl -i -pe 's/a/b/' docs/a.md",
+		"ruby -i -pe 'gsub(/a/, %q(b))' docs/a.md",
+		"python3 -c \"open('docs/a.md','w').write('x')\"",
+		"python3 -c \"import pathlib; pathlib.Path('docs/a.md').write_text('x')\"",
+		"python3 <<'EOF'\nopen('docs/a.md','a').write('x')\nEOF",
+		"python3 - <<<\"open('a.md','w').write('x')\"",
+		"cd /tmp && python3 - <<'EOF'\nopen('" + wt + "/docs/a.md','w').write('x')\nEOF",
+		"python3 - <<'EOF'\nimport os\nopen(os.path.join('docs','a.md'),'w').write('x')\nEOF",
+		"node -e \"require('fs').writeFileSync('docs/a.md','x')\"",
+		"perl -e 'open(my $f, \">\", \"docs/a.md\"); print $f 1'",
+		"cp /tmp/a.md docs/a.md",
+		"cp /tmp/a.md -t docs",
+		"mv docs/a.md docs/b.md",
+		"rm -f docs/a.md",
+		"touch docs/new.md",
+		"mkdir -p docs/new",
+		"ln -s /tmp/x docs/x",
+		"chmod +x docs/a.sh",
+		"truncate -s 0 docs/a.md",
+		"dd if=/dev/zero of=docs/a.bin count=1",
+		"gofmt -w internal/a.go",
+		"git commit -m x",
+		"git add docs/a.md",
+		"git checkout -- docs/a.md",
+		"git stash push -m x",
+		"git apply /tmp/p.diff",
+		"cd /tmp && git -C " + wt + " commit -m x",
+		"go generate ./...",
+		"go mod tidy",
+		"patch -p1 < /tmp/p.diff",
+		"find docs -name '*.md' -exec sed -i 's/a/b/' {} +",
+		"find . -name '*.orig' -delete",
+		"grep -l a docs/*.md | xargs sed -i 's/a/b/'",
+		"ls docs | xargs -I{} rm docs/{}",
+		"bash -c 'echo x > docs/a.md'",
+		"sh -ec \"sed -i 's/a/b/' docs/a.md\"",
+		"bash <<'EOF'\necho x > docs/a.md\nEOF",
+		"eval 'echo x > docs/a.md'",
+		"echo $(echo x > docs/a.md)",
+		"x=\"$(sed -i 's/a/b/' docs/a.md)\"",
+		"echo `touch docs/a.md`",
+		"sudo -u me tee docs/a.md < /tmp/x",
+		"env A=1 python3 -c \"open('docs/a.md','w').write('x')\"",
+		"timeout 10 sed -i 's/a/b/' docs/a.md",
+		"mise exec -- gofmt -w docs/a.go",
+		"if true; then echo x > docs/a.md; fi",
+		"for f in docs/*.md; do sed -i 's/a/b/' \"$f\"; done",
+		"A=1 echo x > docs/a.md",
+		"cd docs && echo x > a.md",
+		"cd /tmp; cd " + wt + "; echo x > a.md",
+		"diff <(cat a) <(cat b) > docs/d.txt",
+		"echo x > >(tee docs/a.md)",
+		"cat > /tmp/fix.py <<'EOF'\nopen('" + wt + "/docs/a.md','w').write('x')\nEOF",
+		"cat <<'EOF' >docs/a.md\nx\nEOF",
+		"hc run --bg -- sed -i 's/a/b/' docs/a.md",
+		"/usr/bin/sed -i 's/a/b/' docs/a.md",
+		"echo x > docs/a.md # 注釈",
+		"echo x \\\n  > docs/a.md",
+	}
+	for _, cmd := range writes {
+		if how := bashWrite(cmd, wt, wt); how == "" {
+			t.Errorf("worktree の中へ書く command を見落とした: %q", cmd)
+		}
+	}
+	reads := []string{
+		"ls -la",
+		"cat docs/a.md",
+		"grep -n '>' docs/a.md",
+		"grep -rn 'echo x > docs/a.md' .",
+		"sed -n 1,20p docs/a.md",
+		"sed 's/a/b/' docs/a.md",
+		"sed 's/a/b/' docs/a.md > /tmp/a.md",
+		"git diff origin/main...HEAD",
+		"git status --short",
+		"git log --oneline -5",
+		"git stash list",
+		"git apply --check /tmp/p.diff",
+		"go test ./internal/issue -run EditCheck",
+		"go build ./... && go vet ./internal/issue",
+		"echo x > /dev/null",
+		"echo x 2>/dev/null",
+		"cmd 2>&1 | tee /tmp/out.txt",
+		"echo x > /tmp/a.md",
+		`echo x > "${TMPDIR:-/tmp}/a.md"`,
+		`echo x > "$TMPDIR/a.md"`,
+		"echo x > " + other + "/a.md",
+		"echo x >> " + lib + "/journal.md",
+		"echo x > " + wt + "-x/a.md",
+		"cp docs/a.md /tmp/a.md",
+		"cp -r docs /tmp/d",
+		"rm -f /tmp/a.md",
+		"mkdir -p /tmp/x",
+		"cd /tmp && echo x > a.md",
+		"cd \"$d\" && echo x > a.md",
+		"python3 -c \"print(open('docs/a.md').read())\"",
+		"python3 - <<'EOF'\nimport json\nprint(json.load(open('docs/a.json')))\nEOF",
+		"python3 - <<'EOF'\nimport sys\nsys.stdout.write(open('docs/a.md').read())\nEOF",
+		"python3 - <<'EOF'\nopen('/tmp/out.md','w').write(open('docs/a.md').read())\nEOF",
+		"python3 /tmp/fix.py",
+		"node -e \"console.log(require('fs').readFileSync('docs/a.md','utf8'))\"",
+		"cat <<'EOF' > /tmp/body.md\n本文の > 記号と open('docs/a.md','w') の字\nEOF",
+		"andon issue report T-0001 <<'EOF'\n## Report\necho x > docs/a.md\nEOF",
+		"find . -name '*.md'",
+		"find . -name '*.md' -exec grep -l a {} +",
+		"grep -l a docs/*.md | xargs grep -n b",
+		"bash tests/run --changed",
+		"tests/run tests/package.sh > /tmp/out.txt 2>&1",
+		"hc run --json --bg --name x -- bash -c 'tests/run --changed > /tmp/out.txt 2>&1'",
+		"echo 'echo x > docs/a.md'",
+		"jq -r '.x' docs/a.json > /tmp/x",
+		"gofmt -l .",
+		"git -C " + other + " commit -m x",
+		"patch --dry-run -p1 < /tmp/p.diff",
+		"",
+		"'unterminated",
+		"echo $(",
+	}
+	for _, cmd := range reads {
+		if how := bashWrite(cmd, wt, wt); how != "" {
+			t.Errorf("worktree へ書かない command を書き込みと見た（%s）: %q", how, cmd)
+		}
+	}
+	// 作業フォルダが worktree の外なら、相対パスの書き込みは外へ書く
+	for _, cmd := range []string{"echo x > a.md", "sed -i 's/a/b/' a.md", "git commit -m x", "python3 -c \"open('a.md','w').write('x')\""} {
+		if how := bashWrite(cmd, other, wt); how != "" {
+			t.Errorf("worktree の外で打った %q を書き込みと見た（%s）", cmd, how)
+		}
+	}
+	// 作業フォルダが分からないなら、相対パスは外と見る（絶対パスは見る）
+	if how := bashWrite("echo x > a.md", "", wt); how != "" {
+		t.Errorf("作業フォルダが分からない相対パスを書き込みと見た（%s）", how)
+	}
+	if how := bashWrite("echo x > "+wt+"/a.md", "", wt); how == "" {
+		t.Errorf("作業フォルダが分からなくても絶対パスの書き込みは見る")
+	}
+}
+
+// 反論の段で返った疑い: 書くのに通っていた形と、読むだけなのに断っていた形。
+func TestEditCheckBashRebuttal(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	link := filepath.Join(filepath.Dir(wt), "zzlink")
+	writes := []string{
+		"cat <<'EOF' | python3 -\nopen('docs/a.md','w').write('x')\nEOF",
+		"cat <<'EOF' | bash\necho x > docs/a.md\nEOF",
+		"echo 'echo x > docs/a.md' | sh",
+		"printf '%s' \"open('docs/a.md','w').write('x')\" | python3",
+		"(cd /tmp && true); echo x > docs/a.md",
+		"pushd /tmp >/dev/null; popd >/dev/null; echo x > docs/a.md",
+		"cd \"$(git rev-parse --show-toplevel)\" && sed -i s/a/b/ docs/a.md",
+		"hc run --bg sed -i s/a/b/ docs/a.md",
+		"hc run --json --bg --name x bash -c 'echo x > docs/a.md'",
+		"python3 -X utf8 -c \"open('docs/a.md','w').write('x')\"",
+		"python3 -W ignore - <<'EOF'\nopen('docs/a.md','w').write('x')\nEOF",
+		"node -r ./x -e \"require('fs').writeFileSync('docs/a.md','x')\"",
+		"golangci-lint run --fix ./...",
+		"go fix ./...",
+		"shfmt -w tests/x.sh",
+		"npx prettier --write docs/a.md",
+		"python3 -c \"f=open('docs/a.md','r+'); f.write('x')\"",
+		"python3 - <<'EOF'\nimport fileinput\nfor l in fileinput.input('docs/a.md', inplace=True): print(l, end='')\nEOF",
+		"cd /tmp && python3 -c \"import os; os.system('sed -i s/a/b/ " + wt + "/docs/a.md')\"",
+		"cd /tmp && python3 -c \"import subprocess; subprocess.run('echo x > " + wt + "/docs/a.md', shell=True)\"",
+		"node -e \"const fs=require('fs'); const f=fs.openSync('docs/a.md','w'); fs.writeSync(f,'x')\"",
+		"node -e \"require('fs').cpSync('/tmp/a','docs/a')\"",
+		"perl -MFile::Copy -e 'copy(\"/tmp/a\", \"docs/a.md\")'",
+		"python3 - <<'EOF'\nimport sys\nsys.path.insert(0,'/opt/x')\nopen('docs'+'/a.md','w').write('x')\nEOF",
+		"cd /tmp && python3 - " + wt + "/docs/a.md <<'EOF'\nimport sys\nopen(sys.argv[1],'w').write('x')\nEOF",
+		"awk -i inplace '{print}' docs/a.md",
+		"tar -xf /tmp/a.tar -C docs",
+		"tar xf /tmp/a.tar",
+		"unzip -o /tmp/a.zip -d docs",
+		"curl -sSo docs/a.md https://example.com/a",
+		"curl -s https://example.com/a --output docs/a.md",
+		"wget -qO docs/a.md https://example.com/a",
+		"sort docs/a.md | sponge docs/a.md",
+		"split -l 10 /tmp/a docs/part-",
+		"ex -sc '%s/a/b/|x' docs/a.md",
+		"vim -c 'wq' docs/a.md",
+		"sed -n '/a/w docs/out.md' /tmp/a",
+		"git format-patch -o docs HEAD~1",
+		"git worktree add docs/wt2",
+		"flock /tmp/l sed -i s/a/b/ docs/a.md",
+		"setsid sed -i s/a/b/ docs/a.md",
+		"busybox sed -i s/a/b/ docs/a.md",
+		"time -p sed -i s/a/b/ docs/a.md",
+		"coproc sed -i s/a/b/ docs/a.md",
+		"uv run python -c \"open('docs/a.md','w').write('x')\"",
+		"deno eval \"Deno.writeTextFileSync('docs/a.md','x')\"",
+		". /dev/stdin <<'EOF'\necho x > docs/a.md\nEOF",
+		"source /dev/stdin <<'EOF'\necho x > docs/a.md\nEOF",
+		"trap 'echo x > docs/a.md' EXIT",
+		"function f { sed -i s/a/b/ docs/a.md; }",
+		"bash -s -- x <<'EOF'\necho x > docs/a.md\nEOF",
+		"cat <<EOF\n$(rm docs/a.md)\nEOF",
+		"echo x > docs/$(echo a).md",
+		"cd /tmp && echo x > \"$OLDPWD/docs/a.md\"",
+		"echo x > " + filepath.Join(filepath.Dir(wt), "w?") + "/docs/a.md",
+		"cd /tmp && find " + wt + " -name '*.go' | xargs gofmt -w",
+		"cd /tmp && git -C " + wt + " ls-files | sed 's#^#" + wt + "/#' | xargs sed -i s/a/b/",
+		"ln -sfn " + wt + " " + link + " && echo x > " + link + "/docs/a.md",
+	}
+	for _, cmd := range writes {
+		if how := bashWrite(cmd, wt, wt); how == "" {
+			t.Errorf("worktree の中へ書く command を見落とした: %q", cmd)
+		}
+	}
+	reads := []string{
+		"if (( n > 3 )); then echo y; fi",
+		"(( i >= 3 )) && echo y",
+		"echo \"$((1>0))\"",
+		"echo $(( 5 > 3 ))",
+		"[[ b > a ]] && echo y",
+		"python3 -c \"import shutil; print(shutil.which('go'))\"",
+		"python3 -c \"import io; io.StringIO().write('x')\"",
+		"python3 -c \"print('rename unlink')\"",
+		"node -e \"console.log('unlink')\"",
+		"python3 - /tmp/out.md <<'EOF'\nimport sys\nopen(sys.argv[1],'w').write('x')\nEOF",
+		"git checkout --help",
+		"git add -n .",
+		"git add --dry-run docs/a.md",
+		"f='$f'; echo x > \"$f$x\"",
+		"f='$g'; g='$f'; echo x > \"$f$x\"",
+	}
+	for _, cmd := range reads {
+		if how := bashWrite(cmd, wt, wt); how != "" {
+			t.Errorf("worktree へ書かない command を書き込みと見た（%s）: %q", how, cmd)
+		}
+	}
+}
+
+// 直した疑いの変種: 同じ読み（パイプの標準入力・サブシェルと pushd の作業フォルダ・hc run の option・変数の輪・算術と [[ の比べ・
+// os.system の文字列・ln -s のリンク・tar の取り出し・sed の w）を通る別の形。
+func TestEditCheckBashVariants(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	l := filepath.Join(filepath.Dir(wt), "l")
+	writes := []string{
+		"cat <<'EOF' | python3\nopen('docs/a.md','w').write('x')\nEOF",
+		"cat <<'EOF' |& bash\necho x > docs/a.md\nEOF",
+		"printf 'sed -i s/a/b/ docs/a.md' | bash -s",
+		"( cd /tmp ) ; sed -i s/a/b/ docs/a.md",
+		"(cd /tmp; (cd /var)); echo x > docs/a.md",
+		"cd docs; pushd /tmp; popd; echo x > a.md",
+		"cd /tmp && hc run --cwd " + wt + " sed -i s/a/b/ docs/a.md",
+		"hc run --label k=v --timeout 5 -- tee docs/a.md",
+		"node --require ./x -e \"require('fs').writeFileSync('docs/a.md','x')\"",
+		"f='$f$f'; echo x > docs/a.md",
+		"[[ -n x ]] && echo x > docs/a.md",
+		"echo $(( 1 > 0 )) > docs/a.md",
+		"if (( 1 > 0 )); then sed -i s/a/b/ docs/a.md; fi",
+		"python3 -c \"import subprocess; subprocess.call('rm docs/a.md', shell=True)\"",
+		"python3 -c \"import os; os.popen('echo x > docs/a.md')\"",
+		"ln -s " + filepath.Join(wt, "docs", "a.md") + " " + l + " && echo x > " + l,
+		"tar -C docs -xzf /tmp/a.tgz",
+		"sed '/x/w docs/o.md' /tmp/a",
+		"sed 's/a/b/w docs/o.md' /tmp/a",
+		"cd /tmp && find " + wt + "/docs -type f | xargs sed -i s/a/b/",
+	}
+	for _, cmd := range writes {
+		if how := bashWrite(cmd, wt, wt); how == "" {
+			t.Errorf("worktree の中へ書く command を見落とした: %q", cmd)
+		}
+	}
+	reads := []string{
+		"(( n < 3 )) && echo y",
+		"while (( i > 0 )); do i=$((i-1)); done",
+		"[[ \"$a\" < \"$b\" ]] && echo y",
+		"git worktree list",
+		"git format-patch -o /tmp/p HEAD~1",
+		"tar -tf /tmp/a.tar",
+		"tar -czf /tmp/a.tgz docs",
+		"unzip -l /tmp/a.zip",
+		"curl -sSo /tmp/x https://example.com/a",
+		"ln -s " + wt + " " + l + " && cat " + l + "/docs/a.md",
+		"cd /tmp && python3 -c \"import subprocess; subprocess.call('rm a.md', shell=True)\"",
+		"(cd /tmp && echo x > a.md)",
+		"cd /tmp && hc run --cwd /var sed -i s/a/b/ a.md",
+		"cat <<'EOF' | grep x\necho x > docs/a.md\nEOF",
+		"find /tmp -type f | xargs sed -i s/a/b/ || true",
+	}
+	for _, cmd := range reads {
+		if how := bashWrite(cmd, wt, wt); how != "" {
+			t.Errorf("worktree へ書かない command を書き込みと見た（%s）: %q", how, cmd)
+		}
+	}
+}
+
+// レビューの指摘と変種: 変数で置いたフォルダへ作業フォルダを移す・名指す（cd "$dir"・pushd・env -C・git -C・hc run --cwd・go -C・
+// for の変数）と、その先への相対パスの書き込み。
+func TestEditCheckBashCdVar(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	for i, cmd := range []string{
+		"dir=docs; cd \"$dir\"; echo x > contract.md",
+		"dir=docs; cd \"${dir}\" && sed -i s/a/b/ contract.md",
+		"dir=docs; pushd \"$dir\"; echo x > contract.md",
+		"for d in docs; do cd \"$d\"; echo x > contract.md; done",
+		"cd /tmp; w=" + wt + "; cd \"$w\"; echo x > a.md",
+		"cd /tmp; w=" + wt + "; env -C \"$w\" sed -i s/a/b/ a.md",
+		"cd /tmp; w=" + wt + "; git -C \"$w\" commit -m x",
+		"cd /tmp; w=" + wt + "; hc run --cwd \"$w\" sed -i s/a/b/ a.md",
+		"cd /tmp; w=" + wt + "; go -C \"$w\" generate ./...",
+		"d=docs; cd \"$d/\"; touch new.md",
+	} {
+		t.Run(fmt.Sprintf("w%02d", i+1), func(t *testing.T) {
+			if how := bashWrite(cmd, wt, wt); how == "" {
+				t.Errorf("変数で置いたフォルダの中への書き込みを見落とした: %q", cmd)
+			}
+		})
+	}
+	for i, cmd := range []string{
+		"dir=/tmp; cd \"$dir\"; echo x > a.md",
+		"cd /tmp; w=/var; git -C \"$w\" commit -m x",
+	} {
+		t.Run(fmt.Sprintf("r%02d", i+1), func(t *testing.T) {
+			if how := bashWrite(cmd, wt, wt); how != "" {
+				t.Errorf("worktree の外の変数のフォルダへの書き込みを書き込みと見た（%s）: %q", how, cmd)
+			}
+		})
 	}
 }
