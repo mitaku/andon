@@ -381,6 +381,42 @@ andon issue record A-0001 --expect fail -- bash tests/andon-issue.sh
 git status --short && bash tests/image.sh
 %%
 bash tests/words-selftest.sh
+%%
+bash -lc 'tests/run --changed'
+%%
+bash -ce 'bash tests/package.sh'
+%%
+tests/run --changed > "$S/x" 2>&1 & wait
+%%
+tests/run --changed > "$S/x" 2>&1 & pid=$!; wait $pid
+%%
+tests/run --changed > "$S/x" 2>&1 & until [ -s "$S/done" ]; do sleep 5; done
+%%
+time -p tests/run --changed
+%%
+env -u FOO tests/run --changed
+%%
+timeout -s KILL 600 tests/run --changed
+%%
+sudo -u andon tests/run --changed
+%%
+mise exec go@1.22 -- tests/run --changed
+%%
+mise x -- tests/run --changed
+%%
+setsid tests/run --changed
+%%
+bash +e tests/package.sh
+%%
+bash tests/package.sh -c true
+%%
+bash -s < tests/package.sh
+%%
+bash < tests/adr-index.sh
+%%
+builtin source tests/package.sh
+%%
+eval 'tests/run --changed'
 CASES
 miss=
 for c in "${cases[@]}"; do pt_slow "$c" || miss="$miss [${c%%$'\n'*}]"; done
@@ -428,6 +464,28 @@ grep -n 'flock' tests/run tests/package.sh
 git diff origin/main...HEAD -- tests/run tests/adr-index.sh
 %%
 shellcheck tests/package.sh
+%%
+bash tests/adr-index.sh --write-list
+%%
+bash tests/adr-index.sh --list
+%%
+bash tests/adr-index.sh --root "$S/r" --pending 0081 3
+%%
+tests/isolation --help
+%%
+tests/run -h
+%%
+(tests/run --changed > "$S/x" 2>&1) &
+%%
+{ tests/run --changed > "$S/x" 2>&1; } &
+%%
+tests/run --changed 2>&1 | tee "$S/x" &
+%%
+tests/run --changed > "$S/x" 2>&1 && echo done > "$S/done" &
+%%
+command -v tests/run
+%%
+bash -o noexec tests/package.sh
 CASES
 extra=
 for c in "${cases[@]}"; do out=$(pt Bash "$c"); [ -z "$out" ] || extra="$extra [${c%%$'\n'*}]"; done
@@ -445,6 +503,10 @@ extra=
 [ -n "$(cwd_out "$root/tests" "sed -i 's/a/b/' smoke.sh")" ] || extra="$extra [cwd tests の sed -i]"
 [ -n "$(cwd_out "$root/tests" "echo x >> lib/isolate.sh")" ] || extra="$extra [cwd tests のリダイレクト]"
 [ -z "$(cwd_out "$root/tests" "grep -n ok smoke.sh; bash smoke.sh > \"\$S/o\" 2>&1")" ] || extra="$extra [cwd tests の読むだけ]"
+# cwd が tests/ のとき、./run と bash package.sh は重い検査を走らせ、/ の無い run は PATH を引くので走らせない
+[ -n "$(cwd_out "$root/tests" "./run --changed")" ] || extra="$extra [cwd tests の ./run]"
+[ -n "$(cwd_out "$root/tests" "bash package.sh")" ] || extra="$extra [cwd tests の bash package.sh]"
+[ -z "$(cwd_out "$root/tests" "run --changed")" ] || extra="$extra [cwd tests の / の無い run]"
 [ -z "$(cwd_out "$root/docs" "sed -i 's/a/b/' tests/x.sh")" ] || extra="$extra [cwd docs の docs/tests/x.sh]"
 [ -n "$(cwd_out "$root" "sed -i 's/a/b/' $root/tests/smoke.sh" "")" ] || extra="$extra [CLAUDE_PROJECT_DIR が無いときの根の絶対パス]"
 [ -z "$extra" ] && ok "cwd が tests/ の下なら tests/ の字が無くても断り、読むだけは通し、根の外の tests/ は見ない" || ng "cwd を辿り損ねる:$extra"
@@ -464,6 +526,12 @@ out=$(input Bash "bash tests/smoke.sh" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/
 jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$out" >/dev/null 2>&1 || extra="$extra [例外のとき tests を含む呼び出しを deny しない]"
 out=$(input Bash "git status" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/broken" 2>/dev/null || true)
 [ -z "$out" ] || extra="$extra [例外のとき tests を含まない呼び出しまで deny する]"
+# 重い検査の見分けで例外が出たときは、書き換えの理由でなく、裏で回す手順を名指す理由で deny する
+sed 's/^def foreground_slow(text, cur, depth=0):$/&\n    raise RuntimeError("壊した写し")/' "$h" >"$tmp/broken-slow" 2>/dev/null || true
+grep -q '壊した写し' "$tmp/broken-slow" || extra="$extra [重い検査の見分けで例外を出す写しを作れない]"
+out=$(input Bash "tests/run --changed" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/broken-slow" 2>/dev/null || true)
+jq -e '.hookSpecificOutput.permissionDecision == "deny" and (.hookSpecificOutput.permissionDecisionReason | test("hc run --json --bg"))' <<<"$out" >/dev/null 2>&1 \
+  || extra="$extra [重い検査の見分けの例外で、裏で回す手順を名指して deny しない]"
 [ -z "$extra" ] && ok "python3 が無いときとフックの中の例外では、tests を含む呼び出しを止め、含まない呼び出しは通す" || ng "フックが走れないときに止める側に倒れない:$extra"
 
 # Bash でないツール・壊れた入力は、何も出さずに 0 で通す
