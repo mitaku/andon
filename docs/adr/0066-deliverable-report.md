@@ -101,6 +101,8 @@
    - 担当が返すときに書く。担当が自分の課題を「やめではない」と言えることになり、意図の印でなくなる。
    - kanban のルーチンの定義に予約キーを書けるようにする。kanban の形式を変える話で、点検のルーチンは今 2 つしか無い。
 
+   → 2026-12-15 に改めた（https://github.com/mitaku/andon/pull/1031）。細部の 2 つ目の、ルーチンが足した点検の課題に Chief of Staff が起動の前に `kanban set <id> deliverable=report` を打つ手順をやめた。ルーチンが足した課題のうち点検の課題（repo があり、タイトルが「点検: 」で始まる課題）は、`andon issue start` が Chief of Staff の端末で起動するときに、ほかの予約キーの既定と一緒に `deliverable=report` を書く。Chief of Staff でない端末から起動したときは書けないので、打つ `kanban set` の行を出して起動を断る。手で打つ手順が空きの手引きにしか無く、定時に撃たれた点検の課題がその手引きを通らずに `pr` のまま起動されたためである。書き手が Chief of Staff であることは変わらない。書くのが Chief of Staff の端末で打つ `andon issue start` なので、決めたこと 10 の照合も通る。
+
 5. **2026-11-25 `report` を書く課題は、当てたあとの検証・点検のルーチンが足した課題・マージ後のレビュー・報告だけを求める repo のある課題にする（Chief Engineer が決めた）。**
 
    書かない課題:
