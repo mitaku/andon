@@ -70,10 +70,11 @@ func (t *issue) cwds(dir string) []string {
 	return out
 }
 
-// claudeUsage は Claude Code のセッションの記録のトークン（sessionlog.Claude）。記録が1つも無ければ nil。
+// claudeUsage は Claude Code のセッションの記録のトークン（sessionlog.Claude）。記録が1つも無いか、読み切れなかった記録が
+// ある（Unread。読めた分だけの数は足りない）なら nil（未計測。0 トークンとも、読めた分とも数えない）。
 func (r *reader) claudeUsage(dir, session string) *TokenUsage {
 	l := sessionlog.Claude(dir, session, r.skipped1)
-	if l == nil {
+	if l == nil || l.Unread {
 		return nil
 	}
 	return &l.Usage
