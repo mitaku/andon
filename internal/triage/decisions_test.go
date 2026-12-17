@@ -149,3 +149,26 @@ func setProfile(t *testing.T, f *factsFixture, profile string) {
 		t.Fatal(err)
 	}
 }
+
+// 依頼に箇条書きや字下げで写した「決定の記録:」の行も除き、束の依頼書の本文の末尾（Settings の前）に1つだけ置く。
+// ledger の WithBriefLine と同じ比べ方でないと、行が中ほどに残るか2つ残る。
+func TestGroupBriefDropsCopiedDecisionsLine(t *testing.T) {
+	b := func(key, brief string) item {
+		f := item(fix(key, "t"))
+		f["decision"], f["bundle"] = "bundle", "docs"
+		f["issue"].(map[string]any)["brief"] = brief
+		return f
+	}
+	for name, pair := range map[string][2]string{
+		"箇条書きと素の行":    {"一つ目。\n- " + ledgercli.DecisionsLine, "二つ目。\n" + ledgercli.DecisionsLine},
+		"箇条書きと字下げ":    {"一つ目。\n- " + ledgercli.DecisionsLine, "二つ目。\n  - " + ledgercli.DecisionsLine},
+		"全角の字下げと引用":   {"一つ目。\n\u3000" + ledgercli.DecisionsLine, "二つ目。\n> " + ledgercli.DecisionsLine},
+		"番号とチェックボックス": {"一つ目。\n1. " + ledgercli.DecisionsLine, "二つ目。\n- [ ] " + ledgercli.DecisionsLine},
+	} {
+		got := groupBody([]item{b(k1, pair[0]), b(k2, pair[1])}, nil)
+		if strings.Count(got, ledgercli.DecisionsLine) != 1 || !strings.HasSuffix(got, "\n\n"+ledgercli.DecisionsLine+"\n") ||
+			!strings.HasPrefix(got, "解決すべき問題:\n一つ目。\n\n二つ目。\nなぜ:") {
+			t.Errorf("%s: 束の依頼書の行が末尾に1つでない:\n%s", name, got)
+		}
+	}
+}
