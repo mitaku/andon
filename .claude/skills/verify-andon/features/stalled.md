@@ -25,7 +25,7 @@ dispatcher の見回りは、担当が `idle`／`done` のまま 15 分たつと
 - **通しで動かす。** `andon issue record <自分の課題> -- bash .claude/skills/verify-andon/scripts/drive.sh stalled <検証する commit>` を打つ。偽のセルの repo（オーナーが委譲 preset work を commit したもの）に、場面ごとにプロジェクト `st1`・`st2`・`st3` を作り、本物の `andon dispatcher run --once --project <slug>` を2巡回す。担当 `tw` の端末は偽の `hc` が答え、最初の巡は `working`、2 巡目は `status_ms` が 20 分前の `idle` で見せる。積まれた通知は dispatcher の控え（`<slug>.json` の `pending`）で読む。
 - **担当の子の課題が todo。** `st-worker-child` の行に、`pending` の `stalled` の行と子の課題の `status: todo`・`profile: claude-medium` が出る。`ok   st-worker-child` が見えれば動いた。
 - **担当の子の課題が doing。** `st-worker-child-doing` の行に、`pending` の `stalled` の行と子の課題の `status: doing` が出る。`ok   st-worker-child-doing` が見えれば動いた。
-- **レビュアーの子の課題が doing。** `st-reviewer-child` の行に「doing の間 0 件・返したあと 1 件」が出る。`ok   st-reviewer-child` が見えれば、レビュー待ちは知らせず、返したあとは知らせた。
+- **レビュアーの子の課題が doing。** `st-reviewer-child` の行に「doing の間 0 件・返したあと 1 件」が出る。返すときは、レビュアーの端末で報告を書いてから `kanban review` を打つ（報告の無いレビュアーの課題は kanban が断る）。`ok   st-reviewer-child` が見えれば、レビュー待ちは知らせず、返したあとは知らせた。
 - **最初のメッセージの hc send が返らない。** `st-first-timeout` の行に「返らない巡: hc send 1 回・<秒> 秒で戻った。次の巡: hc send 0 回・ラベルを外す 1 回」とログの1行（「届いたか分からないので送り直さない」）が出る。返らない巡は 2 分かかる。`ok   st-first-timeout` が見えれば、送り直さずにラベルだけ外した。
 - **draft_wait の設定に合わせて待つ。** `st-first-draft-wait` の行に「返らない巡: hc send 1 回・<秒> 秒で戻った」（90 秒ほど）とログの1行（「1m30s で返らなかった」）が出る。`ok   st-first-draft-wait` が見えれば、hc の設定を読んで待つ長さを決めた。
 

@@ -69,7 +69,7 @@ if ! scene st3 codex-review || ! HC_TERMINAL_ID=tr "$kanban" start "$child" --fo
 else
   held=$got
   if ! HC_TERMINAL_ID=tr "$kanban" report "$child" <<<'レビューした。' >/dev/null || ! HC_TERMINAL_ID=tr "$kanban" review "$child" >/dev/null || ! idle st3; then
-    fail "st-reviewer-child: レビュアーの子の課題を返して巡を回せない"
+    fail "st-reviewer-child: レビュアーの子の課題に報告を書いて返し、巡を回すことができない"
   else
     echo "  | レビュアーの子の課題 $child が doing の間 $held 件・返したあと $got 件"
     [ "$held" = 0 ] && [ "$got" = 1 ] && ok "st-reviewer-child: レビュアーの子の課題が doing の間は親 $parent の stalled を積まず、返したあとの巡で積んだ" \
