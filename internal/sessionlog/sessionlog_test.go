@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -115,11 +116,26 @@ func TestCodexLogs(t *testing.T) {
 	if y := logs["y"]; y.Turns != nil || len(y.Models) != 0 || y.Usage != (Usage{Input: 10, Output: 1}) {
 		t.Errorf("y: %+v", y)
 	}
-	if u := Codex(byCwd["/w"], nil); *u != (Usage{Input: 260, Output: 11, CacheRead: 100}) {
-		t.Errorf("Codex の合計: %+v", *u)
+	if u, unread := Codex(byCwd["/w"], nil); unread || *u != (Usage{Input: 260, Output: 11, CacheRead: 100}) {
+		t.Errorf("Codex の合計: %+v（unread %v）", u, unread)
 	}
-	if Codex(nil, nil) != nil {
-		t.Error("rollout が無いのに nil でない")
+	if u, unread := Codex(nil, nil); u != nil || unread {
+		t.Error("rollout が無いのに nil でないか、未計測と印した")
+	}
+	// 読み切れない rollout（開けるが読めない）が混ざれば、読めた分を足さずに未計測（Claude と同じ）
+	bad := filepath.Join(dir, "c", "rollout-4.jsonl")
+	if err := os.MkdirAll(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var skipped []string
+	if u, unread := Codex(append(byCwd["/w"], bad), func(src string, _ int, _ string) { skipped = append(skipped, src) }); u != nil || !unread {
+		t.Errorf("読み切れない rollout があるのに読めた分を数えた: %+v（unread %v）", u, unread)
+	}
+	if !slices.Contains(skipped, "codex/rollout-4.jsonl") {
+		t.Errorf("読み切れない rollout を飛ばした記録に出さない: %v", skipped)
+	}
+	if _, logs := CodexLogs(append(byCwd["/w"], bad), nil); !logs[""].Unread {
+		t.Errorf("CodexLogs が読み切れない rollout を未計測と印さない: %+v", logs[""])
 	}
 }
 

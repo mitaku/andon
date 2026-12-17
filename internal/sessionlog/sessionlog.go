@@ -238,19 +238,26 @@ func CodexByCwd(root string, skip Skip) map[string][]string {
 }
 
 // Codex は rollout ごとに最後の token_count の total_token_usage（積み上がった数）を取り、rollout をまたいで足す。
-// Codex の input_tokens はキャッシュの読み書きを含むので、それを引いた残りを入力にする。記録が無ければ nil。
-func Codex(files []string, skip Skip) *Usage {
+// Codex の input_tokens はキャッシュの読み書きを含むので、それを引いた残りを入力にする。記録が無ければ nil と false。
+// 読み切れなかった rollout があれば、nil と unread（Claude と同じく未計測。読めた分だけの小さい数を本当の数に見せない）。
+func Codex(files []string, skip Skip) (u *Usage, unread bool) {
 	if len(files) == 0 {
-		return nil
+		return nil, false
 	}
 	files = append([]string{}, files...)
 	sort.Strings(files)
 	total := &Usage{}
 	for _, f := range files {
-		_, r, _ := rollout(f, skip)
+		_, r, ok := rollout(f, skip)
+		if !ok {
+			unread = true
+		}
 		total.Add(r.Usage)
 	}
-	return total
+	if unread {
+		return nil, true
+	}
+	return total, false
 }
 
 // CodexLogs は rollout をセッション（session_meta の id）ごとに数える（ids は id の順）。トークンは Codex と同じく

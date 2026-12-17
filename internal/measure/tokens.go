@@ -47,7 +47,8 @@ func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active 
 			for _, d := range t.cwds(r.dir) {
 				files = append(files, codex[d]...)
 			}
-			x.Usage = sessionlog.Codex(files, r.skipped1) // rollout ごとに最後の積み上がった数を足す。記録が無ければ nil
+			// rollout ごとに最後の積み上がった数を足す。記録が無ければ nil。読み切れなかった rollout があれば nil と unread（未計測）
+			x.Usage, x.Unread = sessionlog.Codex(files, r.skipped1)
 		case "claude":
 			x.Usage, x.Unread = r.claudeUsage(o.ClaudeDir, t.session)
 		default:
