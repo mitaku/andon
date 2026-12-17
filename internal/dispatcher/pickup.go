@@ -322,6 +322,9 @@ type Resend struct {
 	Cut   int64 `json:"cut,omitempty"`
 	Since int64 `json:"since,omitempty"`
 	Sent  int64 `json:"sent,omitempty"`
+	// Gave は「続けて」の hc send が返らず、打ち直さないと決めた止まり（その回の Cut）。同じ止まりには打たず、最後の間のあと
+	// error で知らせる。新しい止まり（Cut が違う）には今までどおり打つ
+	Gave int64 `json:"gave,omitempty"`
 }
 
 func (r Resend) Saw(s Seen, nowMs int64) Resend {
@@ -387,6 +390,13 @@ func Judge(s Seen, h ledger.Harness, screen func() string, r Resend, nowMs int64
 			return Verdict{Kind: "error", Key: key, Allowance: !s.Unsent && AllowanceError(text)}
 		}
 		r = r.Saw(s, nowMs)
+		if r.Gave != 0 && r.Cut == r.Gave {
+			// 返らなかった続けての止まり。届いたか分からないので打ち直さず、最後の間のあとまで同じ止まりなら知らせる
+			if time.Duration(nowMs-r.At)*time.Millisecond >= retryAfter[len(retryAfter)-1] {
+				return Verdict{Kind: "error", Key: "retry-out"}
+			}
+			return Verdict{}
+		}
 		if r.N >= len(retryAfter) {
 			if r.Cut != r.Sent || time.Duration(nowMs-r.At)*time.Millisecond >= retryAfter[len(retryAfter)-1] {
 				return Verdict{Kind: "error", Key: "retry-out"}
@@ -536,7 +546,7 @@ func (p *project) watch(now time.Time, cos string) {
 					p.logf("%s の担当 %s に続きを打てなかった（%d 回目に数える）", id, agent, r.N)
 				case sendUnknown:
 					// hc を待ちきれずに止めた。打ち始めたあとなら hc は打ち終えるので、届いたか分からない。最初のメッセージ（sendFirst）と
-					// 同じく送らない側に倒れる: 回数を上限にして、この止まりには打ち直さない。届いていなければ、最後の間のあと error で知らせる
+					// 同じく送らない側に倒れる: この止まりには打ち直さない（Gave）。届いていなければ、最後の間のあと error で知らせる
 					r = p.giveUpResend(rk, r)
 					p.logf("%s の担当 %s への続きの hc send が %s で返らなかった。届いたか分からないので打ち直さない（届いていなければ error で知らせる）", id, agent, firstSendWait())
 				}
@@ -592,10 +602,10 @@ func (p *project) countResend(key string, r Resend, nowMs int64) (Resend, bool) 
 	return next, true
 }
 
-// giveUpResend は控えの回数を上限にして保存する（このあと続きを打たない）。保存に失敗しても、この回の控えには上限を持つ
+// giveUpResend は控えに、この止まりには打ち直さない印（Gave）を持たせて保存する。保存に失敗しても、この回の控えには印を持つ
 // （次の見回りで watch が控えを書き直す）。
 func (p *project) giveUpResend(key string, r Resend) Resend {
-	r.N = len(retryAfter)
+	r.Gave = r.Cut
 	p.st.Retry[key] = r
 	if err := p.st.Save(p.l.Slug); err != nil {
 		p.logf("%s の打ち直しをやめた控えを書けない（次の見回りで書き直す）: %v", key, err)
