@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"andon"
@@ -405,5 +406,94 @@ func TestWriteDoesNotFollowPlacedLinks(t *testing.T) {
 		if want := []string{"linked.json", "report.json", "report.json.tmp"}; !slices.Equal(names, want) {
 			t.Fatalf("%s: 置き場の顔ぶれ %v, want %v", c.name, names, want)
 		}
+	}
+}
+
+// TestWriteConcurrentAndLongNames は、同じ path へ並べて書いても、どれも誤りなく、最後の中身がどれか1つの書き込みの全体に
+// なるか（一時の名前を書き手ごとに分ける）と、名前の長い path（一時の名前が path の名前に足されて上限を超えない）と、
+// 前の回の一時ファイルが残っていても書けるか、と、書いたファイルの権限が 0644 かを見る。
+func TestWriteConcurrentAndLongNames(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	// 前の回が落ちて残した一時ファイル（決まった名前でも、隠した名前でも）
+	for _, n := range []string{"state.json.tmp", ".state.json.tmp", ".tmp-0"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 400)
+	for w := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 20 {
+				errs <- WriteState(path, map[string]any{"w": w, "i": i, "pad": strings.Repeat("x", 4096)})
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("並べて書いて誤り: %v", err)
+		}
+	}
+	var got map[string]any
+	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &got) != nil || len(got["pad"].(string)) != 4096 {
+		t.Fatalf("並べて書いた中身が1つの書き込みの全体でない: %v", err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("権限が 0644 でない: %v %v", fi, err)
+	}
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 4 {
+		t.Fatalf("一時ファイルを残した: %d 件", len(ents))
+	}
+	long := filepath.Join(dir, strings.Repeat("a", 250)+".json") // 名前は 255 バイト
+	if err := WriteState(long, map[string]any{"x": 1}); err != nil {
+		t.Fatalf("名前の長い path に書けない: %v", err)
+	}
+}
+
+// TestWriteHoldsFolder は、一時ファイルを作ってから置き換えるまでの間に path のフォルダ（symlink）を差し替えても、
+// 置き換えは最初に開いたフォルダの中で済み、差し替えた先のフォルダに書かないかを見る。
+func TestWriteHoldsFolder(t *testing.T) {
+	base := t.TempDir()
+	a, b := filepath.Join(base, "a"), filepath.Join(base, "b")
+	for _, d := range []string{a, b} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(a, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { beforeWriteRename = func() {} })
+	swapped := false
+	beforeWriteRename = func() {
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(b, link); err != nil {
+			t.Fatal(err)
+		}
+		swapped = true
+	}
+	if err := WriteState(filepath.Join(link, "x.json"), map[string]any{"x": 1}); err != nil {
+		t.Fatalf("フォルダを差し替えると書けない: %v", err)
+	}
+	if !swapped {
+		t.Fatal("差し替えの口を通らなかった")
+	}
+	if ents, _ := os.ReadDir(b); len(ents) != 0 {
+		t.Fatalf("差し替えた先のフォルダに書いた: %v", ents)
+	}
+	if got, err := os.ReadFile(filepath.Join(a, "x.json")); err != nil || !strings.Contains(string(got), `"x": 1`) {
+		t.Fatalf("最初に開いたフォルダに書いていない: %q %v", got, err)
+	}
+	if ents, _ := os.ReadDir(a); len(ents) != 1 {
+		t.Fatalf("最初に開いたフォルダに一時ファイルを残した: %v", ents)
 	}
 }
