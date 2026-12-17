@@ -39,7 +39,7 @@ Meant for documents written for people (a page an agent made to put a decision i
 
 - The page is shown as text by Herdr's HTML view: headings, paragraphs, lists, tables, links, code. **CSS is not supported there**, so the page's head, `<style>`, `<script>`, `<template>`, `<noscript>` and comments are dropped first, and a line above says so. Pages over 400,000 characters show only the source. **Source** / **Preview** switch as for Markdown.
 - **Open in browser** shows the page as made, with its styles and scripts: on this computer, the file itself (with the files beside it); from another machine, or on Windows with the terminals in WSL, a copy in `cache/files-plus/` (files beside it, such as its pictures or stylesheets, don't come along; over 5 MiB is not copied). **The page's scripts run in your browser**, which is why it only opens on a click. When it can't be opened, the reason shows in the line above the page.
-- Links in the page work as in Markdown.
+- Links in the page work as in Markdown; when a web link can't be opened, the reason shows in the line above the page.
 
 ## What it runs
 

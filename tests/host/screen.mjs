@@ -667,7 +667,10 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // `decode` the decoding of the base64 here (default: real sh; PowerShell's WriteAllBytes is ok),
 // `hidden` makes Get-Item without -Force miss the file, as Windows does for a hidden one, and
 // `real` runs files-plus's own sh scripts with real sh (in `opts.here.cwd`), for FIFOs and empty files.
-async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false } = {}) {
+// `afterStat` runs after the size and time were read with real sh (to swap the file before it is read),
+// `b64` is what the fake base64 prints.
+async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null,
+  b64 = `${Buffer.from('PNG').toString('base64')}\n` } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
   const answer = (cmd, a, o) => {
@@ -677,6 +680,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     if (decode && (a[1] === 'base64 -d "$1" > "$2"' || (cmd === 'powershell' && script.includes('WriteAllBytes')))) return decode(cmd, a, o);
     if (cmd === 'sh' && (real || a[1] === 'base64 -d "$1" > "$2"')) {
       const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000 });
+      if (afterStat && a[1].includes('stat -c')) afterStat(a.at(-1));
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
     }
     if (hidden && /Get-Item -LiteralPath \$p /.test(script) && !/Get-Item -LiteralPath \$p -Force /.test(script)) {
@@ -684,7 +688,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     }
     if (/\[ -L|ReparsePoint/.test(script)) return ok('ok\n');
     if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok(info);
-    if (/base64 -w0|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
+    if (/base64 -w0|ToBase64String/.test(script)) return ok(b64);
     if (/Copy-Item|WriteAllBytes/.test(script)) return ok('');
     if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener ? opener(cmd, a) : { code: 1, stdout: '', stderr: '' };
     return undefined;
@@ -816,6 +820,9 @@ await check('files-plus: システムの開くもの（explorer.exe・open・xdg
     [{ platform: 'windows', wsl: 'Ubuntu' }, () => ({ code: 255, stdout: '', stderr: '' }), /^explorer\.exe failed \(exit 255\)$/],
     [{ platform: 'windows' }, () => ({ code: 2, stdout: '', stderr: '' }), /^explorer\.exe failed \(exit 2\)$/],
     [{}, () => ({ code: 3, stdout: '', stderr: '' }), /^xdg-open failed \(exit 3\)$/],
+    // Only explorer.exe exits 1 when it opened: 1 from the others is a failure.
+    [{}, () => ({ code: 1, stdout: '', stderr: '' }), /^xdg-open failed \(exit 1\)$/],
+    [{ platform: 'macos' }, () => ({ code: 1, stdout: '', stderr: '' }), /^open failed \(exit 1\)$/],
     [{}, () => ({ code: 4, stdout: '', stderr: 'xdg-open: no method available for opening\n' }), /^xdg-open: no method available/],
     [{ platform: 'macos' }, () => { throw new Error('cannot start open: program not found'); }, /^Cannot start open: /],
     [{ platform: 'windows', wsl: 'Ubuntu' }, () => ({ code: 1, stdout: '', stderr: '' }), null],
@@ -880,11 +887,12 @@ await check('files-plus: 自分で読むものは普通のファイルだけで�
         if (kind === 'fifo') assert.equal(spawnSync('mkfifo', [`${tmp}/docs/${f}`]).status, 0, 'mkfifo できない');
         if (kind === 'empty') await writeFile(`${tmp}/docs/${f}`, '');
         if (kind === 'folder') await mkdir(`${tmp}/docs/${f}`);
+        // missing: nothing is made.
         if (kind === 'file') await writeFile(`${tmp}/docs/${f}`, f.endsWith('.png') ? 'PNG' : 'graph TD\n  A --> B');
       }
     };
     for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }]) {
-      for (const [kind, want] of [['fifo', /^Not a regular file: not read$/], ['folder', /^Not a regular file: not read$/], ['empty', /^This file is empty$/], ['file', null]]) {
+      for (const [kind, want] of [['fifo', /^Not a regular file: not read$/], ['folder', /^Not a regular file: not read$/], ['empty', /^This file is empty$/], ['missing', /No such file/], ['file', null]]) {
         await make(kind);
         const name = `${JSON.stringify(opts)} ${kind}`;
         const started = Date.now();
@@ -902,6 +910,55 @@ await check('files-plus: 自分で読むものは普通のファイルだけで�
       }
     }
   } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
+await check('files-plus: 大きさを読んだあと写す前に、ファイルが FIFO に替わるか空になっても、読んで止まらず誤りにし、cache に残さない', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-swap-'));
+  try {
+    await mkdir(`${tmp}/docs`);
+    for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }]) {
+      await rm(`${tmp}/docs/shot.png`, { force: true });
+      await writeFile(`${tmp}/docs/shot.png`, 'PNG');
+      const swap = (file) => { if (file.endsWith('shot.png')) { spawnSync('rm', ['-f', file]); spawnSync('mkfifo', [file]); } };
+      const started = Date.now();
+      const { picture, left } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: swap });
+      assert.ok(Date.now() - started < 3000, `${JSON.stringify(opts)}: ${Date.now() - started} ms かかった（FIFO を読んで止まった）`);
+      assert.equal(picture.error, 'Not a regular file: not read', `${JSON.stringify(opts)}: 替わった FIFO の誤りが ${picture.error}`);
+      assert.deepEqual(left, [], `${JSON.stringify(opts)}: cache に残った: ${left}`);
+    }
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+  // Emptied between: base64 prints nothing for a file whose size was read as 3.
+  for (const opts of [{}, { on: 'win1', noSh: true }]) {
+    const { picture, left } = await preview(opts, { b64: '' });
+    assert.equal(picture.error, 'This file is empty', `${JSON.stringify(opts)}: 空になったファイルの誤りが ${picture.error}`);
+    assert.deepEqual(left, [], `${JSON.stringify(opts)}: cache に残った: ${left}`);
+  }
+});
+
+await check('files-plus: 開くのを待つ間に別のファイルへ移るか、同じファイルに戻るか、別のリンクを押したら、遅れて返った前のリンクの誤りを出さない', async () => {
+  const waits = [];
+  const answer = (cmd) => (cmd === 'xdg-open' ? new Promise((r) => waits.push(r)) : undefined);
+  const pane = await filesPane({ answer });
+  const v = await pane.open();
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+  const notes = () => { v.show(null); v.file = 'docs/notes.md'; v.markdown = { path: 'docs/notes.md', text: '', room: 300, blocks: [] }; };
+  const failing = { code: 3, stdout: '', stderr: 'no browser\n' };
+  // Away and back to the same file before the first link's failure comes back.
+  notes();
+  v.followLink('https://example.com/a', pane.cx); await tick();
+  notes(); await tick();
+  waits.shift()(failing); await tick();
+  assert.equal(v.browserError, null, `戻ったファイルに前のリンクの誤りを出した: ${v.browserError}`);
+  // A second link opened while the first still waits: the first's late failure is not the second's.
+  v.followLink('https://example.com/a', pane.cx); await tick();
+  v.followLink('https://example.com/b', pane.cx); await tick();
+  waits.pop()({ code: 0, stdout: '', stderr: '' }); await tick();
+  waits.shift()(failing); await tick();
+  assert.equal(v.browserError, null, `後のリンクが開けたのに前のリンクの誤りを出した: ${v.browserError}`);
+  // The case that must still show: the link's own failure.
+  v.followLink('https://example.com/c', pane.cx); await tick();
+  waits.shift()(failing); await tick();
+  assert.equal(v.browserError, 'no browser', 'リンクの誤りを出さない');
 });
 
 await check('files-plus: 同じ repo の git status は、パネルが2つでも1回で、急がない読み直しとウィンドウが裏にある間は打たない（App 0.1.18 の直し）', async () => {

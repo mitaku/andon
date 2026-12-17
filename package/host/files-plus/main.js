@@ -243,10 +243,11 @@ async function openWeb(url) {
 }
 
 // Changed by Andon: only a regular file is read (sh's test -f, as Herdr's own remote reads do; a FileInfo
-// in PowerShell, -Force for hidden files): a FIFO would hold the read until exec gives up.
+// in PowerShell, -Force for hidden files): a FIFO would hold the read until exec gives up. A file that
+// isn't there (or can't be seen) goes on to stat or base64, which say so.
 const NOT_REGULAR = "Not a regular file: not read";
 async function fileInfo(file, on) {
-  const r = await own(on, `[ -f "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; stat -c "%s %Y" -- "$1"`,
+  const r = await own(on, `[ -f "$1" ] || [ ! -e "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; stat -c "%s %Y" -- "$1"`,
     `param($p) $i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; if ($i -isnot [IO.FileInfo]) { [Console]::Error.WriteLine('${NOT_REGULAR}'); exit 1 }; ` +
     "'{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
@@ -274,7 +275,7 @@ async function cacheFile(root, path, on) {
     let r;
     if (!on && psHere()) r = await ps(null, "param($s, $d) Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction Stop", file, out);
     else {
-      const b64 = await own(on, `[ -f "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; base64 -w0 -- "$1"`,
+      const b64 = await own(on, `[ -f "$1" ] || [ ! -e "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; base64 -w0 -- "$1"`,
         "param($p) [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))", file);
       if (b64.code !== 0) throw new Error(b64.stderr.trim() || "Cannot read this file");
       const bytes = b64.stdout.trim();
@@ -483,7 +484,7 @@ export default class Files extends View {
   }
 
   show(path, cx) {
-    this.code?.release(); this.code = null; this.file = path; this.fileError = null; this.picture = null; this.diagram = null; this.markdown = null; this.html = null; this.browserError = null;
+    this.code?.release(); this.code = null; this.file = path; this.fileError = null; this.picture = null; this.diagram = null; this.markdown = null; this.html = null; this.browserError = null; this.linkAsk = null;
     if (!path || !cx) return;
     const context = this.context, root = this.root, on = this.on;
     if (isMermaid(path)) {
@@ -558,11 +559,12 @@ export default class Files extends View {
 
   // Changed by Andon: a web link that doesn't open says why, where the page's own Open in browser does.
   openLink(url, cx) {
-    const path = this.file, context = this.context;
+    // Only the last link clicked, while its file is still shown, may show its error (show() clears it).
+    const ask = this.linkAsk = {}, context = this.context;
     this.browserError = null;
     cx.spawn(async cx => {
       try { await openWeb(url); }
-      catch (e) { if (this.file === path && this.current(context)) this.browserError = e instanceof Error ? e.message : "Cannot open this link"; }
+      catch (e) { if (this.linkAsk === ask && this.current(context)) this.browserError = e instanceof Error ? e.message : "Cannot open this link"; }
       finally { cx.notify(); }
     });
   }
