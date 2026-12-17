@@ -180,10 +180,11 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           docker tag andon:test "$image:$GITHUB_REF_NAME"
-          # docker の client は層を PUT で上げ終えたすぐあとに HEAD で確かめ、404 なら「unknown blob」で落ちる。
-          # GHCR が上げたばかりの層をまだ返さないときに落ちるので、同じ image の push を間を置いて打ち直す。
-          # 上げ終えた層は打ち直しで「Layer already exists」になる。job を回し直すと image を焼き直して層が
-          # 全部新しくなり、同じ所で落ちうる（docs/decisions/2026-12-17-release-push-retries-same-image.md）
+          # docker の client は blob を PUT で上げ終えたすぐあとに HEAD で確かめ、404 なら「unknown blob」で落ち、
+          # docker の中では打ち直さない。GHCR が上げたばかりの blob をまだ返さないときに落ちるので、同じ image の
+          # push を間を置いて打ち直す。確かめが通った層は打ち直しで「Layer already exists」になり、落ちた層だけを
+          # 同じ digest で上げ直す。job を回し直すと image を焼き直し、base の層のほかは digest が新しくなる
+          # （docs/decisions/2026-12-17-release-push-retries-same-image.md）
           for i in 1 2 3; do
             docker push "$image:$GITHUB_REF_NAME" && break
             [ "$i" = 3 ] && exit 1
