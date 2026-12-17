@@ -477,12 +477,10 @@ K
     # c. gate が探す行そのものが読めない行のとき（積んだ行〈gt-record〉・P-2 の status の行〈gt-route〉・P-1 の問いの出た行〈gt-headless〉）、
     #    gate は行が無いと読んで FAIL にせず、未確認（3）で終わる。VERIFY_LOST で場面を絞れる（既定は 3 つ全部）
     for x in ${VERIFY_LOST:-stacked status question}; do
-      case $x in
-        stacked) pat='"stacked_on"' ;;
-        status) pat='"id":"P-2","change":{"status":"doing"}' ;;
-        question) pat='"question":1,"status":"open"' ;;
-        *) exit 2 ;;
-      esac
+      if [ "$x" = stacked ]; then pat='"stacked_on"'
+      elif [ "$x" = status ]; then pat='"status":"doing"'
+      elif [ "$x" = question ]; then pat='"question":1,"status":"open"'
+      else exit 2; fi
       cp -r "$c/broken" "$c/lost-$x" || exit 2
       l=$c/lost-$x/ws/projects/p/kanban/log.jsonl
       awk -v p="$pat" 'index($0, p) { print "{\"at\": \"2026-01-01"; next } { print }' "$c/broken/ws/projects/p/kanban/log.jsonl" >"$l" || exit 2
