@@ -468,7 +468,7 @@ func writeFile(path string, b []byte) (err error) {
 	var tmp string
 	for range 100 {
 		tmp = ".tmp-" + strconv.FormatUint(rand.Uint64(), 36)
-		f, err = root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err = root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644) // umask を引いた権限（os.WriteFile と同じ）
 		if !errors.Is(err, fs.ErrExist) {
 			break
 		}
@@ -482,9 +482,6 @@ func writeFile(path string, b []byte) (err error) {
 		}
 	}()
 	_, err = f.Write(b)
-	if err == nil {
-		err = f.Chmod(0o644)
-	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

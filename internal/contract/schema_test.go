@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"andon"
@@ -411,7 +412,7 @@ func TestWriteDoesNotFollowPlacedLinks(t *testing.T) {
 
 // TestWriteConcurrentAndLongNames は、同じ path へ並べて書いても、どれも誤りなく、最後の中身がどれか1つの書き込みの全体に
 // なるか（一時の名前を書き手ごとに分ける）と、名前の長い path（一時の名前が path の名前に足されて上限を超えない）と、
-// 前の回の一時ファイルが残っていても書けるか、と、書いたファイルの権限が 0644 かを見る。
+// 前の回の一時ファイルが残っていても書けるかを見る（権限は TestWriteKeepsUmask）。
 func TestWriteConcurrentAndLongNames(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
@@ -442,9 +443,6 @@ func TestWriteConcurrentAndLongNames(t *testing.T) {
 	var got map[string]any
 	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &got) != nil || len(got["pad"].(string)) != 4096 {
 		t.Fatalf("並べて書いた中身が1つの書き込みの全体でない: %v", err)
-	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
-		t.Fatalf("権限が 0644 でない: %v %v", fi, err)
 	}
 	ents, _ := os.ReadDir(dir)
 	if len(ents) != 4 {
@@ -495,5 +493,33 @@ func TestWriteHoldsFolder(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(a); len(ents) != 1 {
 		t.Fatalf("最初に開いたフォルダに一時ファイルを残した: %v", ents)
+	}
+}
+
+// TestWriteKeepsUmask は、書いたファイルの権限が 0644 から umask を引いたもの（os.WriteFile と同じ）になるかを見る。
+// umask を無視して 0644 にすると、umask で絞ったプロセスの書いた JSON をほかの利用者が読める。
+// umask はプロセスに1つなので、この検査は t.Parallel にしない。
+func TestWriteKeepsUmask(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mask int
+		perm fs.FileMode
+	}{
+		{"077", 0o077, 0o600},
+		{"027", 0o027, 0o640},
+		{"066", 0o066, 0o600},
+		{"022", 0o022, 0o644},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			old := syscall.Umask(c.mask)
+			defer syscall.Umask(old)
+			path := filepath.Join(t.TempDir(), "x.json")
+			if err := WriteState(path, map[string]any{"x": 1}); err != nil {
+				t.Fatal(err)
+			}
+			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != c.perm {
+				t.Fatalf("umask %s で書いた権限 %v, want %v (%v)", c.name, fi.Mode().Perm(), c.perm, err)
+			}
+		})
 	}
 }
