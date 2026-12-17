@@ -902,12 +902,12 @@ func groupBody(g []item, facts map[string][]string) string {
 	return body
 }
 
-// dropBriefLine は text から line と同じ行（行末の空白と CR を除いて比べる）を除き、除いたかを返す。
+// dropBriefLine は text から line と同じ行（ledgercli.SameBriefLine。箇条書きや字下げで写した行も）を除き、除いたかを返す。
 func dropBriefLine(text, line string) (string, bool) {
 	var kept []string
 	had := false
 	for _, ln := range strings.Split(text, "\n") {
-		if strings.TrimRight(ln, " \t\r") == line {
+		if ledgercli.SameBriefLine(ln, line) {
 			had = true
 			continue
 		}

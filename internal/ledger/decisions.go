@@ -103,21 +103,26 @@ func repoHasDecisions(ctx context.Context, dir string) (bool, error) {
 	return false, nil
 }
 
-// briefMarkRe は、行頭の Markdown の印（引用の「>」・箇条の「-」「*」「+」・番号の「1.」「1)」）と前後の空白。
-var briefMarkRe = regexp.MustCompile(`^[ \t]*(?:(?:>[ \t]*|(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]+|$)))*`)
+// briefMarkRe は、行頭の字下げ（半角・全角の空白・NBSP・タブ）と Markdown の印（引用の「>」「＞」・箇条の「-」「*」「+」と
+// チェックボックス・中黒の「・」・番号の「1.」「1)」）。印は重なっていてもよい。
+var briefMarkRe = regexp.MustCompile(`^[ \t\x{3000}\x{00a0}]*(?:(?:[>＞・][ \t\x{3000}\x{00a0}]*|(?:[-*+](?:[ \t]+\[[ xX]\])?|[0-9]{1,9}[.)])(?:[ \t\x{3000}\x{00a0}]+|$)))*`)
 
-// briefLineKey は、依頼書の行を同じ行か比べる形にする。行頭の字下げと、引用・箇条・番号の印（重なっていても）と、行末の空白を落とす。
-// Chief of Staff が行を箇条書きや字下げで写しても、同じ行と読む。
+// briefLineKey は、依頼書の行を同じ行か比べる形にする。行頭の字下げと印（briefMarkRe）と、行末の空白（全角の空白・NBSP・CR も）を落とす。
 func briefLineKey(ln string) string {
-	return strings.TrimRight(briefMarkRe.ReplaceAllString(ln, ""), " \t\r")
+	return strings.TrimRight(briefMarkRe.ReplaceAllString(ln, ""), " \t\r\u3000\u00a0")
 }
 
-// WithBriefLine は、依頼書の末尾に line を足す。同じ行（briefLineKey で比べる。箇条書きや字下げで写した行も）が既にあれば
+// SameBriefLine は、依頼書の行 ln が line と同じ行か。Chief of Staff が行を箇条書きや字下げや引用で写しても同じ行と読む
+// （briefLineKey で比べる）。WithBriefLine と、束の依頼書から写しの行を除く triage の道が同じ比べ方を使う。
+func SameBriefLine(ln, line string) bool {
+	return briefLineKey(ln) == briefLineKey(line)
+}
+
+// WithBriefLine は、依頼書の末尾に line を足す。同じ行（SameBriefLine。箇条書きや字下げで写した行も）が既にあれば
 // 足さない（打ち直しや写しで2行にしない）。
 func WithBriefLine(text, line string) string {
-	key := briefLineKey(line)
 	for _, ln := range strings.Split(text, "\n") {
-		if briefLineKey(ln) == key {
+		if SameBriefLine(ln, line) {
 			return text
 		}
 	}

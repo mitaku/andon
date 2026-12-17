@@ -196,6 +196,17 @@ func TestWithBriefLineSameLine(t *testing.T) {
 		{"引用", "x\n> " + DecisionsLine + "\n", false},
 		{"空白の無い引用", "x\n>" + DecisionsLine + "\n", false},
 		{"引用の中の箇条書き", "x\n> - " + DecisionsLine + "\n", false},
+		{"全角の字下げ", "x\n\u3000" + DecisionsLine + "\n", false},
+		{"NBSP の字下げ", "x\n\u00a0" + DecisionsLine + "\n", false},
+		{"行末の全角の空白", "x\n" + DecisionsLine + "\u3000\n", false},
+		{"中黒の箇条", "x\n・" + DecisionsLine + "\n", false},
+		{"中黒と空白の箇条", "x\n・ " + DecisionsLine + "\n", false},
+		{"チェックボックス", "x\n- [ ] " + DecisionsLine + "\n", false},
+		{"済んだチェックボックス", "x\n- [x] " + DecisionsLine + "\n", false},
+		{"全角の引用", "x\n＞ " + DecisionsLine + "\n", false},
+		{"箇条の印のあとの全角の空白", "x\n-\u3000" + DecisionsLine + "\n", false},
+		{"番号とチェックボックスの重なり", "x\n1. - [ ] " + DecisionsLine + "\n", false},
+		{"中黒のあとの文", "x\n・注: " + DecisionsLine + "\n", true},
 		{"無い", "x\n", true},
 		{"後ろに文が続く", "x\n- " + DecisionsLine + "（写し）\n", true},
 		{"前に文がある", "x\n注: " + DecisionsLine + "\n", true},
@@ -213,6 +224,7 @@ func TestWithBriefLineSameLine(t *testing.T) {
 
 // origin が github.com の SSH の URL（git@github.com:）でも、既定の branch を聞くのと取り直すのを両方 HTTPS で打ち、取り直せる。
 // セルには SSH 鍵が無い。偽の git は、HTTPS への書き換えを渡された呼び出しだけを手元の origin へ向け、ほかは SSH で落とす。
+// 書き換えは定数の名前でなく字面で照らす（定数の誤字を素通りさせない）。
 func TestFetchDefaultBranchSSHOrigin(t *testing.T) {
 	ghq := t.TempDir()
 	t.Setenv("GHQ_ROOT", ghq)
@@ -228,7 +240,7 @@ func TestFetchDefaultBranchSSHOrigin(t *testing.T) {
 	fake := "#!/bin/bash\n" +
 		"args=()\n" +
 		"for a in \"$@\"; do\n" +
-		"  if [ \"$a\" = '" + githubHTTPS + "' ]; then a='url.file://" + origin + ".insteadOf=git@github.com:example/app'; fi\n" +
+		"  if [ \"$a\" = 'url.https://github.com/.insteadOf=git@github.com:' ]; then a='url.file://" + origin + ".insteadOf=git@github.com:example/app'; fi\n" +
 		"  args+=(\"$a\")\n" +
 		"done\n" +
 		"GIT_SSH_COMMAND=false exec " + real + " \"${args[@]}\"\n"
