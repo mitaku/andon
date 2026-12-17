@@ -50,9 +50,9 @@ step "rt-not-cos: 担当の端末 tw が andon retro apply を打つ" env HC_TER
 old=$("$kanban" add "Andon へ伝えるか: $s2" --parent "$r")
 "$kanban" set "$old" who=person >/dev/null
 step "rt-old-owner: 打ち直しの前に andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-row() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, kind, call, later}' "$tmp/step.out" 2>/dev/null; }
+row() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, kind, call, later}' <(step_json) 2>/dev/null; }
 echo "  waiting: $(row "$old")"
-jq -e --arg id "$old" '[.items[] | select(.id == $id)] | length == 1 and .[0].call == true' "$tmp/step.out" >/dev/null \
+jq -e --arg id "$old" '[.items[] | select(.id == $id)] | length == 1 and .[0].call == true' <(step_json) >/dev/null \
   && ok "rt-old-owner: 打ち直しの前、前のバージョンが who: person だけ書いた課題 $old は呼ぶ行（call: true）" \
   || fail "rt-old-owner: 打ち直しの前の課題 $old が呼ぶ行でない（前のバージョンの形を作れていない）"
 
@@ -65,11 +65,11 @@ for i in $i1 $i2; do echo "  | $i: $("$kanban" show "$i" --json | jq -c '{issue:
 step "rt-later: 当てたあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  waiting: $(row "$i1") $(row "$i2")"
 [ -n "$i1" ] && [ "$i1" != "$old" ] && "$kanban" show "$i1" --json | jq -e --arg r "$r" --arg w "$why" '.issue.who == "person" and .issue.parent == $r and .issue.later == $w and (.questions | length == 1)' >/dev/null \
-  && jq -e --arg id "$i1" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "decision" and .[0].call == false and .[0].later == $w' "$tmp/step.out" >/dev/null \
+  && jq -e --arg id "$i1" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "decision" and .[0].call == false and .[0].later == $w' <(step_json) >/dev/null \
   && ok "rt-later: p1 の「Andon へ伝えるか」の課題 $i1 は、決まった理由の印 later と問いを持ち、置いてある行（call: false）になる" \
   || fail "rt-later: p1 のオーナーの課題が印を持たないか、置いてある行にならない"
 [ "$i2" = "$old" ] && [ "$(count)" = $((n0 + 1)) ] && "$kanban" show "$old" --json | jq -e --arg w "$why" '.issue.who == "person" and .issue.later == $w and (.questions | length == 1)' >/dev/null \
-  && jq -e --arg id "$old" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].call == false and .[0].later == $w' "$tmp/step.out" >/dev/null \
+  && jq -e --arg id "$old" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].call == false and .[0].later == $w' <(step_json) >/dev/null \
   && ok "rt-old-owner: 前のバージョンが who: person だけ書いた課題 $old を足し直さずに使い、印 later と問いを書いて置いてある行にする" \
   || fail "rt-old-owner: 前のバージョンの課題に印が無いか、課題を足し直した（p2: ${i2:-無い}・前の課題: $old）"
 
@@ -102,12 +102,13 @@ mkdir -p "$tmp/project/kanban/issues/$fx/library"
 echo "{\"result\": \"merged\", \"pr\": \"https://github.com/example/sample-site/pull/1\", \"merged_at\": \"$merged\"}" >"$tmp/project/kanban/issues/$fx/library/outcome.json"
 workers 9
 step "rt-collect: 担当の端末 tw が andon retro collect を打つ（マージの後が 9 件）" env HC_TERMINAL_ID=tw "$andon" retro collect
-cp "$tmp/step.out" "$tmp/collect-9.json"
+cp "$tmp/step.out" "$tmp/collect-9.out" # 伏せの確かめは警告の行も含めた出力の全部で見る
+step_json >"$tmp/collect-9.json"
 jq -c --arg e1 "$e1" --arg e2 "$e2" --arg fx "$fx" '{e1: (.issues[] | select(.id == $e1) | .breakdown | {role, tokens}), e2: (.issues[] | select(.id == $e2) | .breakdown),
   chief_of_staff, before_after: (.fixes[] | select(.issue == $fx) | .before_after), skipped: [.skipped[] | select(.source | test("otel|outcome"))]}' "$tmp/collect-9.json" 2>/dev/null | sed 's/^/  collect: /'
 workers 1
 step "rt-collect: 担当の端末 tw が andon retro collect を打つ（マージの後が 10 件）" env HC_TERMINAL_ID=tw "$andon" retro collect
-jq -c --arg fx "$fx" '.fixes[] | select(.issue == $fx) | .before_after' "$tmp/step.out" 2>/dev/null | sed 's/^/  collect: /'
+jq -c --arg fx "$fx" '.fixes[] | select(.issue == $fx) | .before_after' <(step_json) 2>/dev/null | sed 's/^/  collect: /'
 jq -e --arg e1 "$e1" --arg e2 "$e2" --arg fx "$fx" '(.issues[] | select(.id == $e1) | .breakdown | .role == "worker" and .tokens.input == 11 and .knowledge.pages[0].path == "topics/tool-quirks.md")
   and (.issues[] | select(.id == $e2) | .breakdown == null)
   and ([.skipped[] | select((.source | endswith($e2 + "/library/outcome.json")) and (.reason | test("breakdown が schema")))] | length == 1)
@@ -116,18 +117,18 @@ jq -e --arg e1 "$e1" --arg e2 "$e2" --arg fx "$fx" '(.issues[] | select(.id == $
   and (.fixes[] | select(.issue == $fx) | .before_after | .before.issues == 10 and .after.issues == 9 and .before.numbers == null and .after.numbers == null and (.short | test("後が 9 件")))' \
   "$tmp/collect-9.json" >/dev/null \
   && jq -e --arg fx "$fx" '.fixes[] | select(.issue == $fx) | .before_after | .short == null and .before.issues == 10 and .after.issues == 10
-    and .before.numbers.tokens == {"count": 1, "median": 11} and .before.numbers.worked_minutes == {"count": 2, "median": 3.5} and .after.numbers.worked_minutes.count == 0' "$tmp/step.out" >/dev/null \
+    and .before.numbers.tokens == {"count": 1, "median": 11} and .before.numbers.worked_minutes == {"count": 2, "median": 3.5} and .after.numbers.worked_minutes.count == 0' <(step_json) >/dev/null \
   && ok "rt-collect: 課題 $e1 の束に内訳が wiki の読みごと写り、形の違う $e2 の内訳は null と飛ばした記録、Chief of Staff のトークンが 1 日分。直し $fx の前後の数字は、後が 9 件で出ず、10 件で出る" \
   || fail "rt-collect: 束の内訳、Chief of Staff のトークン、前後の数字のどれかが違う"
 # rt-redact: andon retro collect の出力で、e1 のタイトルの改行の直後のトークンと、入れ子の JSON の引用符つきの値が伏せられる
 title=$(jq -r --arg e1 "$e1" '.issues[] | select(.id == $e1) | .title' "$tmp/collect-9.json" 2>/dev/null)
 echo "  rt-redact の title: $(printf %s "$title" | jq -Rs .)"
-if [ -s "$tmp/collect-9.json" ] && ! grep -qF "$tok" "$tmp/collect-9.json" && [[ "$title" == *"[REDACTED:github]"* ]]; then
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF "$tok" "$tmp/collect-9.out" && [[ "$title" == *"[REDACTED:github]"* ]]; then
   ok "rt-redact: collect の出力で、課題 $e1 のタイトルの改行の直後のトークンが伏せられる"
 else
   fail "rt-redact: collect の出力に改行の直後のトークンが残るか、伏せた印が無い"
 fi
-if [ -s "$tmp/collect-9.json" ] && ! grep -qF hunter2xyz "$tmp/collect-9.json" && [[ "$title" == *"[REDACTED:assignment]"* ]]; then
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF hunter2xyz "$tmp/collect-9.out" && [[ "$title" == *"[REDACTED:assignment]"* ]]; then
   ok "rt-redact: collect の出力で、課題 $e1 のタイトルの入れ子の JSON の引用符つきの値が伏せられる"
 else
   fail "rt-redact: collect の出力に入れ子の JSON の引用符つきの値が残るか、伏せた印が無い"
@@ -135,7 +136,7 @@ fi
 # rt-redact: 読んだ wiki のページのパスの token= の値は、.md まで伏せても collect を落とさず、伏せたまま .md を付け直したパスで出る
 pages=$(jq -c --arg e1 "$e1" '[.issues[] | select(.id == $e1) | .breakdown.knowledge.pages[] | .path]' "$tmp/collect-9.json" 2>/dev/null)
 echo "  rt-redact の pages: $pages"
-if [ -s "$tmp/collect-9.json" ] && ! grep -qF journey1 "$tmp/collect-9.json" && [[ "$pages" == *'"topics/token=[REDACTED:assignment].md"'* ]]; then
+if [ -s "$tmp/collect-9.json" ] && ! grep -qF journey1 "$tmp/collect-9.out" && [[ "$pages" == *'"topics/token=[REDACTED:assignment].md"'* ]]; then
   ok "rt-redact: collect の出力で、課題 $e1 の読んだページのパスの token= の値が伏せられ、パスは .md で終わる"
 else
   fail "rt-redact: collect の出力に読んだページのパスの token= の値が残るか、伏せたパスが .md で終わらない"
@@ -156,8 +157,8 @@ bput() { # bput <head の 1 字> <decision> [<足す欄の JSON>]: 足した課�
 after() { # after <見出し>: andon retro collect を打ち、直し fx の後の側の gate の数を 1 行の JSON で出す（打てなければ空）。出力は $tmp/behind.json に残す
   step "rt-behind: $1" env HC_TERMINAL_ID=tw "$andon" retro collect >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
   sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
-  cp "$tmp/step.out" "$tmp/behind.json"
-  jq -c --arg fx "$fx" '[.fixes[] | select(.issue == $fx) | .before_after.after.numbers.gate] | first // empty' "$tmp/step.out" 2>/dev/null || true
+  step_json >"$tmp/behind.json"
+  jq -c --arg fx "$fx" '[.fixes[] | select(.issue == $fx) | .before_after.after.numbers.gate] | first // empty' <(step_json) 2>/dev/null || true
 }
 same() { [ -n "$1" ] && [ "$1" = "$2" ]; }
 bput a approve
@@ -203,7 +204,7 @@ jq -n --arg e1 "$c1" --arg e2 "$c2" --arg s "$run hook の直しで約束の節�
   target: {kind: "andon", repo: "github.com/example/andon", paths: ["package/hooks/stop"]}, effect: "同じ抜けが hook で止まる", risk: "誤検知", decision: "fix", reason: "hook で止められる"}], fixes: []}' >"$tmp/copies.json"
 step "rt-fix-copies: 担当の端末 tw が andon retro patterns を打つ" ck env HC_TERMINAL_ID=tw "$andon" retro patterns "$cr" - <"$tmp/copies.json"
 step "rt-fix-copies: andon retro apply --dry-run を打つ" ck "$andon" retro apply "$cr" --dry-run
-brief=$(jq -r '.issues[] | select(.pattern == "p1" and .who == "worker") | .brief' "$tmp/step.out" 2>/dev/null)
+brief=$(jq -r '.issues[] | select(.pattern == "p1" and .who == "worker") | .brief' <(step_json) 2>/dev/null)
 where=$(sed -n '/^直す先: /p' <<<"$brief") keep=$(sed -n '/^守ること: /p' <<<"$brief")
 echo "  $where"
 if [[ "$where" == *"package/hooks/stop。同じ決まりを写した所"* && "$where" == *"docs/contract.md（フックの一覧を持つ §9）"* && "$where" == *"package/settings.json（フックを登録する置き場）"* ]]; then
@@ -266,8 +267,8 @@ slf=$tmp/project/kanban/issues/$sl/issue.yaml
 printf 'id: %s\ntitle: %s の外の中身\nstatus: done\nprofile: claude\n' "$sl" "$run" >"$tmp/outside-issue.yaml"
 mv "$slf" "$tmp/symlink-own.yaml" && ln -s "$tmp/outside-issue.yaml" "$slf"
 step "rt-symlink: issue.yaml が外を指す課題 $sl のある kanban で、担当の端末 tw が andon retro collect を打つ" env HC_TERMINAL_ID=tw "$andon" retro collect
-jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
-jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != ($s | split("/")[2]))' "$tmp/step.out" >/dev/null \
+jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' <(step_json) 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != ($s | split("/")[2]))' <(step_json) >/dev/null \
   && ! grep -qF "$run の外の中身" "$tmp/step.out" \
   && ok "rt-symlink: 外を指す issue.yaml の課題 $sl を読まず、飛ばした記録に名指して束ねない" \
   || fail "rt-symlink: 外を指す issue.yaml の中身を束ねたか、飛ばした記録に名指さない"
@@ -287,11 +288,11 @@ rtk=$tmp/project/kanban/issues
   && echo '{"kind": "users", "question": "書き出しの形をどうするか", "options": [{"label": "CSV だけ", "pick": true}, {"label": "CSV と Excel"}], "from": "chief-of-staff"}' >"$rtk/$rtq/library/questions/1.json" \
   || fail "rt-deep: 深い issue.yaml と questions.yaml の課題を作れない"
 step "rt-deep: 深い issue.yaml の課題 $rti と深い questions.yaml の課題 $rtq のある kanban で、担当の端末 tw が andon retro collect を打つ" env HC_TERMINAL_ID=tw "$andon" retro collect
-jq -c --arg i "$rti" --arg q "$rtq" '[.skipped[] | select(.source | contains($i) or contains($q))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
-jq -e --arg s "kanban/issues/$rti/issue.yaml" --arg i "$rti" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != $i)' "$tmp/step.out" >/dev/null \
+jq -c --arg i "$rti" --arg q "$rtq" '[.skipped[] | select(.source | contains($i) or contains($q))]' <(step_json) 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$rti/issue.yaml" --arg i "$rti" 'any(.skipped[]; .source == $s) and all(.issues[]; .id != $i)' <(step_json) >/dev/null \
   && ok "rt-deep: 深い issue.yaml の片付いた課題 $rti を読まず、飛ばした記録に名指して束ねない" \
   || fail "rt-deep: 深い issue.yaml の課題を束ねたか、飛ばした記録に名指さない"
-jq -e --arg s "kanban/issues/$rtq/questions.yaml" --arg q "$rtq" 'any(.skipped[]; .source == $s) and all(.questions[]; .issue != $q)' "$tmp/step.out" >/dev/null \
+jq -e --arg s "kanban/issues/$rtq/questions.yaml" --arg q "$rtq" 'any(.skipped[]; .source == $s) and all(.questions[]; .issue != $q)' <(step_json) >/dev/null \
   && ok "rt-deep: 深い questions.yaml の課題 $rtq の問いを入れず、飛ばした記録に名指す" \
   || fail "rt-deep: 深い questions.yaml の問いを入れたか、飛ばした記録に名指さない"
 sed -i '/^ *deep: \[/d' "$rtk/$rti/issue.yaml" && rm -rf "$rtk/$rtq/questions.yaml" "$rtk/$rtq/library/questions" \
@@ -314,12 +315,12 @@ for w in "$tnwt" "$tywt"; do # 最初のオーナーの文（起動の最初の�
   done >"$HOME/.claude/projects/verify-typed/$(cat /proc/sys/kernel/random/uuid).jsonl"
 done
 step "rt-norepo-typed: repo の無い課題 $tn と repo のある課題 $ty のある kanban で、担当の端末 tw が andon retro collect を打つ" env HC_TERMINAL_ID=tw "$andon" retro collect
-jq -c --arg r "$run" '.typed[] | select(.text | startswith($r)) | {issue, role, text}' "$tmp/step.out" 2>/dev/null | sed 's/^/  typed: /'
-if ! jq -e '.typed | type == "array"' "$tmp/step.out" >/dev/null; then
+jq -c --arg r "$run" '.typed[] | select(.text | startswith($r)) | {issue, role, text}' <(step_json) 2>/dev/null | sed 's/^/  typed: /'
+if ! jq -e '.typed | type == "array"' <(step_json) >/dev/null; then
   fail "rt-norepo-typed: 出力が読めないか、オーナーの文の並び（typed）が無い"
-elif jq -e --arg t "$run の cell-root で打った文 2" 'any(.typed[]; .text == $t)' "$tmp/step.out" >/dev/null; then
+elif jq -e --arg t "$run の cell-root で打った文 2" 'any(.typed[]; .text == $t)' <(step_json) >/dev/null; then
   fail "rt-norepo-typed: kanban の worktree（セルの repo の根）を cwd に持つ文を、repo の無い課題 $tn のものと数えた"
-elif ! jq -e --arg t "$run の wt-norepo-pair で打った文 2" --arg y "$ty" 'any(.typed[]; .text == $t and .issue == $y)' "$tmp/step.out" >/dev/null; then
+elif ! jq -e --arg t "$run の wt-norepo-pair で打った文 2" --arg y "$ty" 'any(.typed[]; .text == $t and .issue == $y)' <(step_json) >/dev/null; then
   fail "rt-norepo-typed: repo のある課題 $ty の worktree を cwd に持つ文を、その課題のものと数えない"
 else
   ok "rt-norepo-typed: repo の無い課題の kanban の worktree を cwd に持つ文を数えず、repo のある課題の worktree を cwd に持つ文はその課題のものと数える"

@@ -15,3 +15,7 @@ step() {
   echo "  終了コード $rc"
   return "$rc"
 }
+# step_json [<ファイル>]: step の出力（既定は $tmp/step.out）から、最初の JSON の文書だけを出す。1 行の文書（{ で始まり } で終わる行）ならその行、
+# 字下げした文書なら { だけの行から、次の行頭の } の行まで。step は標準エラーを標準出力と一緒に step.out に書くので、command が JSON の
+# 前か後に { で始まらない警告の行を出しても、jq で同じに読める（Andon の command は JSON を 1 つ、末尾に改行を付けて出す）
+step_json() { sed -n -e '/^{.*}[[:space:]]*$/{p;q}' -e '/^{/,/^}/{p;/^}/q}' "${1:-$tmp/step.out}"; }
