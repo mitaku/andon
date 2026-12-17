@@ -31,7 +31,7 @@ flowchart LR
   end
   subgraph lane_ai["AI"]
     s_add("オーナーの依頼でダイジェストの課題を足す"):::ai
-    s_start("ダイジェストの担当をほかの課題より先に起動する"):::ai
+    s_start("ダイジェストの担当を、トリアージとほかの課題より先に起動する"):::ai
     s_write("要旨とテーマと気になることを書く"):::ai
     s_report("送った結果を報告して返す"):::ai
     s_check("送った結果を見て、そのターンで片付ける"):::ai
@@ -56,7 +56,7 @@ flowchart LR
 | id | 手順 | やる者 | 入るもの | 出るもの | 次 |
 |---|---|---|---|---|---|
 | `add` | オーナーの依頼でダイジェストの課題を足す | AI | `オーナーの言葉`・`kanban（片付いていないダイジェストの課題）` | `kanban（ダイジェストの課題。routine daily-digest）` | `start` |
-| `start` | ダイジェストの担当をほかの課題より先に起動する | AI | `notification.ready`・`andon waiting list --json（slots）` | `kanban（予約キー review と estimate）`・`hc（担当の端末）`・`kanban（doing）` | `collect` |
+| `start` | ダイジェストの担当を、トリアージとほかの課題より先に起動する | AI | `notification.ready`・`andon waiting list --json（slots）` | `kanban（予約キー review と estimate）`・`hc（担当の端末）`・`kanban（doing）` | `collect` |
 | `collect` | 前に送った 1 枚のあとの記録を集める | 機械 | `kanban（期間の記録）`・`dispatcher の記録`・`GitHub（マージされた PR）` | `library/digest/input.json` | `write` |
 | `write` | 要旨とテーマと気になることを書く | AI | `library/digest/input.json`・`入力にある課題と PR` | `担当の文の JSON` | `build` |
 | `build` | 担当の文を照らし、1 枚に組み立てる | 機械 | `担当の文の JSON`・`library/digest/input.json` | `library/digest/digest.json`・`library/digest/digest.html`・`library/digest/message.txt` | `send` |

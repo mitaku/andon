@@ -45,17 +45,17 @@ steps:
     decides: [足すか（同時に 1 つ）]
     next: [{ id: start }]
   - id: start
-    title: 仕分けの担当を起動する
+    title: 仕分けの担当を、ダイジェストの次に、ほかの課題より先に起動する
     by: ai
     input: [notification.ready, andon waiting list --json（slots）]
     output: [hc（担当の端末）, kanban（doing）]
     skill: [chief-of-staff/playbooks/triage.md, chief-of-staff/playbooks/start.md]
-    decides: [オーナーに聞かずに起動する]
+    decides: [オーナーに聞かずに起動する, 枠が空くまで待つ]
     next: [{ id: collect }]
   - id: collect
     title: 溜まったものを拾う
     by: machine
-    input: [kanban（報告・見送り・問い・todo・片付けの残り）, repo の最新の main（origin）]
+    input: [kanban（報告の Next・For AGENTS.md・その節と問いの節の見送り・問い・申告・todo・片付けの残り）, repo の最新の main（origin）]
     output: [library/items.json]
     command: andon triage collect
     record: library/items.json

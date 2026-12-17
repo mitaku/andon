@@ -25,7 +25,7 @@ grep -q '解決すべき問題' package/skills/triage/SKILL.md && ! grep -q 'や
 # ADR-0030 受け入れ条件 14: triage skill に閉じ方の欄・見た commit・組み合わせの表があり、Chief of Staff の手引きに判断の閉じを読む手がある。
 tsk=package/skills/triage/SKILL.md
 miss=""
-for row in '| 判断の閉じ | `wont-happen` | 起きない | `waived` だけ |' '| 判断の閉じ | `one-off` | その場限り | `remember`・`memory` だけ |' \
+for row in '| 判断の閉じ | `wont-happen` | 起きない | `waived` だけ |' '| 判断の閉じ | `one-off` | その場限り | `memory` だけ |' \
     '| 判断の閉じ | `not-applicable` | 当てはまらない | `memory` だけ |' '| 判断の閉じ | `read` | 読んだ: 拾うものなし | `unreadable` だけ |' \
     '| 根拠の閉じ | `done` | 済み | どの種類にも |' '| 根拠の閉じ | `gone` | 対象が無い | どの種類にも |'; do
   grep -qF -- "$row" "$tsk" || miss="$miss 組み合わせの行:$row"
