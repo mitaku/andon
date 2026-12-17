@@ -529,10 +529,16 @@ func (p *project) watch(now time.Time, cos string) {
 		if v.Retry && !p.first {
 			if next, ok := p.countResend(rk, r, nowMs); ok {
 				r = next
-				if p.retry(agent) {
+				switch p.retry(agent) {
+				case sendOK:
 					p.logf("%s の担当 %s に続きを打った（プロバイダに切られた、%d 回目）", id, agent, r.N)
-				} else {
+				case sendFailed:
 					p.logf("%s の担当 %s に続きを打てなかった（%d 回目に数える）", id, agent, r.N)
+				case sendUnknown:
+					// hc を待ちきれずに止めた。打ち始めたあとなら hc は打ち終えるので、届いたか分からない。最初のメッセージ（sendFirst）と
+					// 同じく送らない側に倒れる: 回数を上限にして、この止まりには打ち直さない。届いていなければ、最後の間のあと error で知らせる
+					r = p.giveUpResend(rk, r)
+					p.logf("%s の担当 %s への続きの hc send が %s で返らなかった。届いたか分からないので打ち直さない（届いていなければ error で知らせる）", id, agent, firstSendWait())
 				}
 			} else {
 				p.logf("%s の担当 %s に続きを打たない（控えを書けない。次の見回りで）", id, agent)
@@ -584,6 +590,17 @@ func (p *project) countResend(key string, r Resend, nowMs int64) (Resend, bool) 
 		return r, false
 	}
 	return next, true
+}
+
+// giveUpResend は控えの回数を上限にして保存する（このあと続きを打たない）。保存に失敗しても、この回の控えには上限を持つ
+// （次の見回りで watch が控えを書き直す）。
+func (p *project) giveUpResend(key string, r Resend) Resend {
+	r.N = len(retryAfter)
+	p.st.Retry[key] = r
+	if err := p.st.Save(p.l.Slug); err != nil {
+		p.logf("%s の打ち直しをやめた控えを書けない（次の見回りで書き直す）: %v", key, err)
+	}
+	return r
 }
 
 const cosKey = ":cos|"
@@ -712,7 +729,7 @@ func (p *project) sendFirst(t ledger.Issue, agent, status string, done bool) (ke
 	return false
 }
 
-// firstSendWait は sendFirst が hc send（と hc keys）の返りを待つ長さ。hc send はオーナーの打ちかけの下書きを、最後のキーから最大
+// firstSendWait は sendFirst が hc send（と hc keys）の返りを待つ長さ。retry（「続けて」の hc send）も同じ長さを待つ。hc send はオーナーの打ちかけの下書きを、最後のキーから最大
 // draft_wait（herdr-core 0.1.20 から。hc の設定の draft_wait、無ければ既定 60 秒）待ってから打ち、打ったあと動き出すかを数秒見る。
 // draft_wait より短く止めると、下書きを待つ間に止めて届かないか、待ち切って打った直後に止めて届いたか分からなくなる。
 // draft_wait に firstSendMargin を足した長さにし、firstSendCap で頭を打つ（見回りを長く止めない。検査が差し替える）
@@ -811,12 +828,30 @@ func (p *project) seen(agent string) (Seen, bool) {
 	return Seen{Status: t.Status.State, Msg: t.Status.Msg, StatusMs: t.StatusMs, Unsent: t.Labels[spawn.FirstLabel] == "false", Turn: t.Turn}, true
 }
 
-func (p *project) retry(agent string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+// sendResult は retry が「続けて」を打った結果。
+type sendResult int
+
+const (
+	sendOK      sendResult = iota // hc send が打てたと返した
+	sendFailed                    // hc send が落ちた（打てなかった）
+	sendUnknown                   // hc send が firstSendWait で返らず止めた（届いたか分からない）
+)
+
+// retry はプロバイダに切られた担当に「続けて」を打つ。hc send の返りは sendFirst と同じ firstSendWait まで待つ
+// （hc send はオーナーの下書きを最大 draft_wait 待ってから打つ。短く止めると、打った直後に止めて届いたか分からなくなる）。
+func (p *project) retry(agent string) sendResult {
+	wait := firstSendWait()
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "hc", "send", agent, spawn.Mark(spawn.FromDispatcher, RetryText))
 	cmd.Env = withoutTerminal()
-	return cmd.Run() == nil
+	switch err := cmd.Run(); {
+	case err == nil:
+		return sendOK
+	case ctx.Err() != nil:
+		return sendUnknown
+	}
+	return sendFailed
 }
 
 func (s *State) ensure() {

@@ -20,7 +20,8 @@ case $1 in
   read) cat "$d/$2.screen" 2>/dev/null ;;
   attach) printf 'attach %s\n' "${*:2}" >>"$d/log" ;;
   send) printf 'send %s %s\n' "$2" "$(printf '%s' "$3" | tr '\n' '|')" >>"$d/log"
-        [ ! -e "$d/$2.sendfail" ] || exit 1 ;;  # 打ったが届かなかった
+        [ ! -e "$d/$2.sendfail" ] || exit 1  # 打ったが届かなかった
+        [ ! -e "$d/$2.sendhang" ] || exec sleep 30 ;;  # 返らない（下書きを待つ・打ち終えるのを待つ）
   label) printf 'label %s\n' "${*:2}" >>"$d/log" ;;
   *) echo "unexpected hc $1" >&2; exit 9 ;;
 esac
@@ -558,5 +559,61 @@ func TestOwnerChildDoesNotHideStalled(t *testing.T) {
 				t.Fatalf("子の課題が %s のとき、stalled の通知 %q（want %d 件）", c.name, k, c.want)
 			}
 		})
+	}
+}
+
+// 「続けて」の hc send が待つ長さ（firstSendWait。最初のメッセージの送り直しと同じ）で返らなかった回は、届いたか分からない。
+// 打てなかったと読んで次の間に打ち直さず（二重に打たない）、回数を上限にして控えに保存する。届いていなければ（同じ error のまま）、
+// 最後の間のあとに error で知らせる。再開しても打ち直さない。
+func TestRetryTimeoutNotResent(t *testing.T) {
+	f := newRetry(t)
+	var waited []time.Duration
+	old := firstSendWait
+	firstSendWait = func() time.Duration { waited = append(waited, time.Second); return time.Second }
+	t.Cleanup(func() { firstSendWait = old })
+	f.term("t42", "error", cutMsg, 0, false)
+	if err := os.WriteFile(filepath.Join(f.d, "t42.sendhang"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.at(0, "")
+	start := time.Now()
+	if got := f.at(time.Minute, ""); len(got) != 1 || got[0] != resend {
+		t.Fatalf("1 分で打っていない: %q", got)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Fatalf("firstSendWait（1 秒）で hc を止めていない: %v", d)
+	}
+	if len(waited) == 0 {
+		t.Fatal("続けての hc send の待ちに firstSendWait を使っていない")
+	}
+	if !strings.Contains(f.log.String(), "届いたか分からないので打ち直さない") {
+		t.Errorf("返らなかったことがログに無い: %s", f.log.String())
+	}
+	if strings.Contains(f.log.String(), "続きを打てなかった") {
+		t.Errorf("返らなかった回を打てなかったと読んだ: %s", f.log.String())
+	}
+	if r := f.p.st.Retry["S-7|t42"]; r.N != len(retryAfter) {
+		t.Fatalf("返らなかった回のあと回数を上限にしていない: %+v", r)
+	}
+	st, _, err := LoadState("sample-site")
+	if err != nil || st.Retry["S-7|t42"].N != len(retryAfter) {
+		t.Fatalf("上限にした回数を控えに保存していない: %+v %v", st.Retry, err)
+	}
+	if err := os.Remove(filepath.Join(f.d, "t42.sendhang")); err != nil {
+		t.Fatal(err)
+	}
+	// 再開して控えを読み直しても、同じ止まりには打ち直さない
+	st.ensure()
+	f.p.st = st
+	for _, m := range []time.Duration{3, 5, 8} {
+		if got := f.at(m*time.Minute, ""); got != nil || len(f.p.st.Pending) != 0 {
+			t.Fatalf("%v 分: 返らなかった回のあと打ち直した・知らせた: %q %q", m, got, f.kinds())
+		}
+	}
+	if got := f.at(9*time.Minute, ""); got != nil {
+		t.Fatalf("上限のあとに打った: %q", got)
+	}
+	if k := f.kinds(); len(k) != 1 || k[0] != "S-7:error" {
+		t.Fatalf("届かないまま最後の間を過ぎても error で知らせない: %q", k)
 	}
 }
