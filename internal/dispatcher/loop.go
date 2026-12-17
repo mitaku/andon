@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -174,15 +175,21 @@ func (p *project) verifyReviewKeys(t ledger.Issue) (*ReviewKeys, string) {
 }
 
 // Adopt は、課題 id のレビュアーの子課題のうち、依頼書（brief）が commit を見ているものを引き継ぐ（無ければ ok が偽）。
-// 子課題の依頼書が読めなければ、その子課題が commit を見ているか決められないので、引き継がず誤りを返す（呼び手は起動を見送る）。
+// 依頼書の無い子課題（fs.ErrNotExist）は、andon issue の review-request の守りと同じく commit を見ていないと読む。
+// ほかの誤りで読めない子課題があり、引き継ぐ子課題もほかに無ければ、読めない子課題が commit を見ているか決められないので、
+// 引き継がず誤りを返す（呼び手は起動を見送る）。
 func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev string) (string, error), live func(rev string) (addr string, turn int, ok bool), empty func(rev string) bool) (Reviewer, bool, error) {
+	var unread error
 	for _, c := range tasks {
 		if c.Str("parent") != id || !isReviewer(c) {
 			continue
 		}
 		b, err := brief(c.Str("id"))
-		if err != nil {
-			return Reviewer{}, false, fmt.Errorf("レビュアーの課題 %s の依頼書が読めない（同じ commit を見ているか決められないので起動しない）: %w", c.Str("id"), err)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if unread == nil {
+				unread = fmt.Errorf("レビュアーの課題 %s の依頼書が読めない（同じ commit を見ているか決められないので起動しない）: %w", c.Str("id"), err)
+			}
+			continue
 		}
 		if !ledger.BriefReviews(b, commit) {
 			continue
@@ -198,7 +205,7 @@ func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev st
 		}
 		return r, true, nil
 	}
-	return Reviewer{}, false, nil
+	return Reviewer{}, false, unread
 }
 
 func liveIssue(slug, rev string) (string, int, bool) {
