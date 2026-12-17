@@ -10,7 +10,7 @@ Chief Engineer の文書の PR が main に入る前に、その文書から切�
 1. `andon issue start` は、Chief Engineer の課題の文書から切った課題を、その文書の PR が main に入るまで起動しない。積んで起動する道も同じ所で止まる。断る文に、どの Chief Engineer の課題のどの文書から切ったと読んだかの理由を書く。
 2. 切った課題と読むのは、Chief Engineer の課題を parent（親をたどった先も）か after に持つ課題と、依頼書か links が文書の PR か文書の branch を指す課題である。PR の指し方は、URL（https の無いもの・大文字を含む）、`<owner>/<repo>#<番号>`、同じ repo なら `#<番号>`・`PR <番号>`・`pull/<番号>` を読む。色や文字の実体の `#<番号>` と、前の部分が同じ別の branch は指したと読まない。
 3. Chief Engineer の課題が `done` でなければ、文書の PR は main に入っていないと読む。`done` は main に入った印にならない（PR をマージせずに片付けられる）。`done` の課題は、結果の記録（`library/outcome.json`）の `result` が `merged` なら入ったと読み、そうでなければ GitHub で PR の今の状態を読む。文書の PR が無い（文書を書かずに返した）`done` の課題は待たない。
-4. 決められないときは起動を断る。読めない `issue.yaml` があるとき、Chief Engineer の課題の `report.json` が読めないとき、PR の状態を GitHub で読めないときである。空と取り違えて起動しない。
+4. 決められないときは起動を断る。読めない `issue.yaml` があるとき、Chief Engineer の課題の `report.json` が在るのに読めないとき（無いときは文書の PR がまだ無いと読む）、PR の状態を GitHub で読めないときである。空と取り違えて起動しない。
 5. Chief Engineer の課題そのものと、parent のあるレビュアーの課題は、この決まりで見ない。
 6. Chief Engineer の課題は、kanban の CLI の一覧でなく、kanban の `issue.yaml` を直に読んで探す（`internal/issue/start.go` の `designIssues`）。一覧は全部の課題を出して重いため。
 
