@@ -257,7 +257,9 @@ async function fileInfo(file, on) {
   return { size, time };
 }
 
-// Copies a picture (or a page to open) into the cache (named "<ms>-<hash>.<ext>") and returns its app-home path.
+// Copies a picture (or a page to open) into the cache (named "<ms>-<tag>-<hash>.<ext>") and returns its app-home path.
+// Changed by Andon: each copy has its own name (the tag, 6 random hex digits), so two copies of one picture
+// started in the same millisecond don't share a file, and a failed one removes only what it made.
 async function cacheFile(root, path, on) {
   const file = await unlinked(root, path, on);
   const { size, time } = await fileInfo(file, on);
@@ -268,7 +270,8 @@ async function cacheFile(root, path, on) {
   await fs.mkdir(dir, { recursive: true });
   const hit = (await fs.readdir(dir)).find((n) => n.endsWith(`-${hash}.${ext}`));
   if (hit) return `${CACHE}/${hit}`;
-  const name = `${Date.now()}-${hash}.${ext}`, out = `${dir}/${name}`;
+  const tag = Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, "0");
+  const name = `${Date.now()}-${tag}-${hash}.${ext}`, out = `${dir}/${name}`;
   // Changed by Andon: a copy that fails or throws leaves neither the copy nor the base64 behind.
   let copied = false;
   try {

@@ -17,7 +17,9 @@ let failed = 0;
 // A check whose await never settles would leave nothing to run, and node would exit with code 13
 // without a FAIL line. Race each check against a limit so it fails loudly instead.
 const CHECK_LIMIT_MS = Number(process.env.SCREEN_CHECK_LIMIT_MS) || 10000;
+// SCREEN_ONLY runs only the checks whose name holds it (to record one check by itself).
 async function check(name, fn) {
+  if (process.env.SCREEN_ONLY && !name.includes(process.env.SCREEN_ONLY)) return;
   let timer;
   const limit = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${CHECK_LIMIT_MS / 1000} 秒以内に終わらない（待ちが返らない）`)), CHECK_LIMIT_MS);
@@ -598,7 +600,7 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
 // remote Windows machines listed with PowerShell when sh isn't there.
 // `home`, `fsMod`, `readTextFile` and `answer` (asked first; undefined falls through) serve the previews.
 async function filesPane({ on = null, noSh = false, here = { active: true }, ui = NO_UI, bare = false, platform = 'linux', wsl = false,
-  home = '/nowhere', fsMod = {}, readTextFile = null, answer = () => undefined } = {}) {
+  home = '/nowhere', fsMod = {}, readTextFile = null, answer = () => undefined, globals = {} } = {}) {
   const calls = [];
   const ns = await load(`${HOST}/files-plus`, {
     spaces: () => [{ id: 's1', active: true, machine: on, folder: here.cwd ?? '/r' }], panes: () => [{ pane: 'p1', cwd: here.cwd ?? '/r' }],
@@ -618,7 +620,7 @@ async function filesPane({ on = null, noSh = false, here = { active: true }, ui 
       if (cmd === 'git') return { code: 0, stdout: ' M a.txt\0', stderr: '' };
       return { code: 1, stdout: '', stderr: `unexpected ${cmd}` };
     },
-  }, ui, {}, fsMod);
+  }, ui, globals, fsMod);
   const timers = [];
   const cx = { notify() {}, timer: { every: (ms) => timers.push(ms), after() {} }, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     spawn(fn) { const task = { done: false, is_done: () => task.done }; fn(cx).finally(() => { task.done = true; }); return task; } };
@@ -732,7 +734,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
 await check('files-plus: 画像と図は、別のマシンが Windows で sh が無ければそのマシンの PowerShell で読み、手元で base64 を戻す', async () => {
   const { picture, bytes, diagram, own, cache } = await preview({ on: 'win1', noSh: true });
   assert.equal(picture.error, null, `画像が誤りになった: ${picture.error}`);
-  assert.match(picture.got, /^cache\/files-plus\/\d+-[0-9a-f]{8}\.png$/);
+  assert.match(picture.got, /^cache\/files-plus\/\d+-[0-9a-f]{6}-[0-9a-f]{8}\.png$/);
   assert.equal(bytes, 'PNG', '画像の bytes が cache に届かない');
   assert.equal(diagram.error, null, `図が誤りになった: ${diagram.error}`);
   assert.ok(diagram.got?.path, '図を描かない');
@@ -746,7 +748,7 @@ await check('files-plus: 画像と図は、別のマシンが Windows で sh が
   const decode = own.filter(([c, a, where]) => c === 'sh' && where === null && a[1].startsWith('base64 -d'));
   assert.equal(decode.length, 2, 'base64 を手元の sh で戻さない（画像と開くページ）');
   assert.equal(decode[0][3], cache, 'base64 を cache のフォルダで戻さない');
-  assert.deepEqual(decode[0][1].slice(3).map((n) => n.replace(/^\d+-/, '')), [`${picture.got.split('-').pop()}.b64`, picture.got.split('-').pop()], 'base64 を cache の中の名前で渡さない');
+  assert.deepEqual(decode[0][1].slice(3).map((n) => n.replace(/^\d+-[0-9a-f]{6}-/, '')), [`${picture.got.split('-').pop()}.b64`, picture.got.split('-').pop()], 'base64 を cache の中の名前で渡さない');
   assert.ok(!own.some(([c, , where]) => c === 'powershell' && where === null), '手元（Linux）で PowerShell を打った');
 });
 
@@ -765,7 +767,7 @@ await check('files-plus: 端末を WSL で動かす Windows の App では、画
     const decode = own.filter(([, a]) => a[1].startsWith('base64 -d'));
     assert.equal(decode.length, 2, '画像と写したページの2回、base64 を戻さない');
     assert.ok(decode.every(([, , where, cwd]) => where === null && cwd === cache), 'base64 を手元の cache のフォルダで戻さない');
-    assert.ok(decode.every(([, a]) => a.slice(3).every((n) => /^\d+-[0-9a-f]{8}\.\w+(\.b64)?$/.test(n))), 'base64 を cache の中の名前でなく渡した');
+    assert.ok(decode.every(([, a]) => a.slice(3).every((n) => /^\d+-[0-9a-f]{6}-[0-9a-f]{8}\.\w+(\.b64)?$/.test(n))), 'base64 を cache の中の名前でなく渡した');
     // Windows opens the page: a copy in the app home, not the distribution's path.
     assert.ok(opened.startsWith(`${cache.replace(/\//g, '\\')}\\`) && opened.endsWith('.html'), `${on ?? '手元'}: 写しでないものを開いた: ${opened}`);
   }
@@ -960,6 +962,72 @@ await check('files-plus: 開くのを待つ間に別のファイルへ移るか�
   waits.shift()(failing); await tick();
   assert.equal(v.browserError, 'no browser', 'リンクの誤りを出さない');
 });
+
+// Two copies of one picture started in the same millisecond (one Markdown file naming it twice), the
+// first decode or copy succeeding and the second failing: the failure removes only what it made.
+async function twin(opts, how) {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-twin-'));
+  const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
+  let tries = 0, arrived, wrote;
+  const second = new Promise((r) => { arrived = r; }), written = new Promise((r) => { wrote = r; });
+  const quoted = (s) => [...s.matchAll(/'((?:[^']|'')*)'/g)].map((m) => m[1].replace(/''/g, "'"));
+  const answer = (cmd, a, o) => {
+    const ok = (stdout) => ({ code: 0, stdout, stderr: '' });
+    const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : '';
+    const copy = a[1] === 'base64 -d "$1" > "$2"' || /Copy-Item|WriteAllBytes/.test(script);
+    if (copy) {
+      const first = ++tries === 1;
+      // Where the copy goes: sh gets names in the cache folder, PowerShell the full paths.
+      const out = cmd === 'sh' ? path.join(o.cwd, a.at(-1)) : quoted(script).at(-1);
+      // The first waits for the second to start (both missed the cache), writes, and only then the second fails.
+      if (first) {
+        return Promise.race([second, new Promise((r) => setTimeout(r, 1000))]).then(() => {
+          spawnSync('sh', ['-c', 'printf PNG > "$1"', 'x', out]); wrote(); return ok('');
+        });
+      }
+      arrived();
+      return written.then(() => {
+        spawnSync('sh', ['-c', 'printf P > "$1"', 'x', out]);
+        if (how === 'throw') throw new Error('exec was ended');
+        return { code: 1, stdout: '', stderr: 'cannot copy\n' };
+      });
+    }
+    if (/\[ -L|ReparsePoint/.test(script)) return ok('ok\n');
+    if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok('3 1700000000\n');
+    if (/base64 -w0|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
+    return undefined;
+  };
+  // A clock that stands still: both copies start in the same millisecond.
+  const pane = await filesPane({ ...opts, home, fsMod, answer, globals: { Date: class extends Date { static now() { return 1797000000000; } } } });
+  try {
+    const v = await pane.open();
+    v.file = 'docs/notes.md';
+    v.renderMarkdown('docs/notes.md', '![a](shot.png)\n\n![b](shot.png)\n', v.context, pane.cx);
+    const blocks = () => v.markdown.blocks.filter((b) => b.kind === 'image');
+    for (let i = 0; i < 300 && !blocks().every((b) => b.picture || b.error); i++) await new Promise((r) => setTimeout(r, 10));
+    const done = blocks().filter((b) => b.picture);
+    const kept = await Promise.all(done.map((b) => readFile(`${home}/${b.picture}`, 'utf8').catch(() => null)));
+    const left = (await readdir(`${home}/cache/files-plus`).catch(() => [])).sort();
+    return { tries, done: done.length, failed: blocks().filter((b) => b.error).length, kept, left };
+  } finally { await rm(home, { recursive: true, force: true }); }
+}
+
+for (const [label, opts, how] of [
+  ['手元の sh の戻しが例外で止まる', {}, 'throw'],
+  ['別のマシンの画像の sh の戻しが書きかけて失敗する', { on: 'box1' }, 'fail'],
+  ['WSL の sh の戻しが書きかけて失敗する', { platform: 'windows', wsl: 'Ubuntu' }, 'fail'],
+  ['Windows の PowerShell の戻しが書きかけて失敗する', { platform: 'windows', on: 'box1' }, 'fail'],
+  ['Windows の Copy-Item が書きかけて失敗する', { platform: 'windows' }, 'fail'],
+]) {
+  await check(`files-plus: 同じ画像を同じミリ秒に2つ写し、片方が失敗しても、成功した写しは消えずに残る（${label}）`, async () => {
+    const r = await twin(opts, how);
+    assert.equal(r.tries, 2, `写しを2回打たない: ${r.tries}`);
+    assert.equal(r.done, 1, `成功した写しが1つでない: ${r.done}`);
+    assert.equal(r.failed, 1, `失敗した写しが1つでない: ${r.failed}`);
+    assert.deepEqual(r.kept, ['PNG'], `成功した写しが消えたか壊れた: ${JSON.stringify(r.kept)}`);
+    assert.equal(r.left.length, 1, `cache に成功した写しのほかが残った: ${r.left}`);
+  });
+}
 
 await check('files-plus: 同じ repo の git status は、パネルが2つでも1回で、急がない読み直しとウィンドウが裏にある間は打たない（App 0.1.18 の直し）', async () => {
   const here = { active: true };
