@@ -10,10 +10,10 @@
 | # | 何を決めたか | 今の正 | 守るもの | 今 |
 |---|---|---|---|---|
 | 1 | 範囲は、撤退の線と 1 回の取り分の見直しと、何も変わらない 4 種類の行を集める段で除くことまでにする | この ADR | 記録 | 生きている |
-| 2 | トリアージの課題の報告の Next の行と見送りの行は、項目にしない。Remember と申告は拾う | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」・`package/skills/triage/SKILL.md` §2 と §5・`package/skills/chief-of-staff/playbooks/triage.md` の 3 | 検査 | 生きている |
+| 2 | トリアージの課題の報告の Next の行と見送りの行は、項目にしない。Remember と申告は拾う | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」・`package/skills/triage/SKILL.md` §2 と §5・`package/skills/chief-of-staff/playbooks/triage.md` の 3 | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。Remember の行も拾わない） |
 | 3 | トリアージの課題の見分けから、オーナーの課題を外す | `internal/triage/unsorted.go`・`internal/triage/collect.go`・`internal/dispatcher/idle.go`・`docs/dispatcher.md` §2.13 | 検査 | 生きている。集めも同じ見分けを呼ぶ |
 | 4 | レビュアーの子課題は、「報告が読めない」の項目にしない | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
-| 5 | 見送りが無いと書いた行と、そのすぐ下の箇条書きは、見送りの項目にしない | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
+| 5 | 見送りが無いと書いた行と、そのすぐ下の箇条書きは、見送りの項目にしない | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。頼みと問いの節の外の見送りの行は、どれも項目にしない） |
 | 6 | 本文が「無し」だけの行は、項目にしない | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
 | 7 | 除くのは集めの出力と空きの線の数えで、適用の照合は絞らない。除いた行の閉じた記録は作らない | `internal/triage/collect.go`・`internal/triage/unsorted.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
 | 8 | 当てる前に、集めに出ているトリアージの報告の Chief of Staff 宛ての行を、Chief of Staff が 1 回読む | この ADR | — | 役目を終えた（2026-12-07。集めに出ていた報告の行を読み終えた） |
@@ -21,7 +21,7 @@
 | 10 | 空きのトリアージを撃つ線は 50 件のままにし、除いたあとの項目で数える | `internal/triage/unsorted.go`・`docs/dispatcher.md` §2.13・`docs/contract.md` §11 | 検査 | 生きている |
 | 11 | 回数と、直す課題の数には、上限を置かない | この ADR | 記録 | 生きている |
 | 12 | トリアージの記録に、集めに出ていた項目の数と、未処理の数を残す | `internal/triage/apply.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
-| 13 | 撤退の線から「1 日に 15 件」を外し、終わらないこと・自分で増やすこと・主な仕事になることの 3 つで見る | `docs/adr/0047-idle-slots-run-upkeep.md` | 文 | 生きている |
+| 13 | 撤退の線から「1 日に 15 件」を外し、終わらないこと・自分で増やすこと・主な仕事になることの 3 つで見る | `docs/adr/0047-idle-slots-run-upkeep.md` | 文 | 生きている（ADR-0087 決めたこと 7 が一部を覆した。終わらないことの線は、ADR-0087 の直しを当てた日から数え直す） |
 | 14 | 担当の skill の例から、マージ後の片付けを頼む行を外す | `package/skills/worker/SKILL.md`・`tests/package/54-worker-next-no-finish.sh` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

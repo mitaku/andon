@@ -21,7 +21,7 @@
 | 10 | 判断を作る口は、呼ぶか置いておくかを言い切らないと断る | `internal/issue/leaves.go`・`internal/ledger/ask.go`・`internal/triage/decisions.go`・`internal/triage/apply.go`・`internal/retro/apply.go`・`package/skills/ask-one-by-one/SKILL.md`・`package/skills/triage/SKILL.md`・`package/skills/chief-of-staff/playbooks/cut.md` | 検査 | 生きている。細部の「Chief of Staff が手で作る手作業は `kanban set`」は、ADR-0074 決めたこと 12 が改めた |
 | 11 | 置いておく基準は 3 つで、迷ったら呼ぶ | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/triage/SKILL.md` | 検査 | 生きている |
 | 12 | Chief of Staff は、置いてあるオーナー待ちを返事で聞かず、オーナーの一言で印を付け外す | `package/skills/ask-one-by-one/SKILL.md`・`package/skills/chief-of-staff/playbooks/start.md` | 検査 | 生きている |
-| 13 | トリアージが拾う Andon の skill とパッケージの直しは、オーナーへの問いにせず、直す課題に切るか「1 件目」で閉じる | `package/skills/triage/SKILL.md`・`internal/triage/decisions.go`・`package/skills/chief-of-staff/playbooks/triage.md` | 検査 | 生きている |
+| 13 | トリアージが拾う Andon の skill とパッケージの直しは、オーナーへの問いにせず、直す課題に切るか「1 件目」で閉じる | `package/skills/triage/SKILL.md`・`internal/triage/decisions.go`・`package/skills/chief-of-staff/playbooks/triage.md` | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。相手から Remember の行を外す） |
 | 14 | オーナーの決定を覆す直しと、種類を決めきれない判断と、文書の開いている問いは、問いのまま置く | `package/skills/triage/SKILL.md` | 検査 | 生きている |
 | 15 | 今あるオーナー待ちは、Chief of Staff が仕分けの一覧を作り、オーナーの go を 1 回もらって当てる | この ADR | — | 役目を終えた（今あるオーナー待ちに置いておく印を当てた） |
 | 16 | セルの外へ届く通知を足すときは、行燈と同じ線で絞る。リモートコントロールは次のテーマにする | この ADR | 記録 | 生きている |
