@@ -734,7 +734,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
 await check('files-plus: 画像と図は、別のマシンが Windows で sh が無ければそのマシンの PowerShell で読み、手元で base64 を戻す', async () => {
   const { picture, bytes, diagram, own, cache } = await preview({ on: 'win1', noSh: true });
   assert.equal(picture.error, null, `画像が誤りになった: ${picture.error}`);
-  assert.match(picture.got, /^cache\/files-plus\/\d+-[0-9a-f]{6}-[0-9a-f]{8}\.png$/);
+  assert.match(picture.got, /^cache\/files-plus\/\d+-[0-9a-f]{7,}-[0-9a-f]{8}\.png$/);
   assert.equal(bytes, 'PNG', '画像の bytes が cache に届かない');
   assert.equal(diagram.error, null, `図が誤りになった: ${diagram.error}`);
   assert.ok(diagram.got?.path, '図を描かない');
@@ -748,7 +748,7 @@ await check('files-plus: 画像と図は、別のマシンが Windows で sh が
   const decode = own.filter(([c, a, where]) => c === 'sh' && where === null && a[1].startsWith('base64 -d'));
   assert.equal(decode.length, 2, 'base64 を手元の sh で戻さない（画像と開くページ）');
   assert.equal(decode[0][3], cache, 'base64 を cache のフォルダで戻さない');
-  assert.deepEqual(decode[0][1].slice(3).map((n) => n.replace(/^\d+-[0-9a-f]{6}-/, '')), [`${picture.got.split('-').pop()}.b64`, picture.got.split('-').pop()], 'base64 を cache の中の名前で渡さない');
+  assert.deepEqual(decode[0][1].slice(3).map((n) => n.replace(/^\d+-[0-9a-f]{7,}-/, '')), [`${picture.got.split('-').pop()}.b64`, picture.got.split('-').pop()], 'base64 を cache の中の名前で渡さない');
   assert.ok(!own.some(([c, , where]) => c === 'powershell' && where === null), '手元（Linux）で PowerShell を打った');
 });
 
@@ -767,7 +767,7 @@ await check('files-plus: 端末を WSL で動かす Windows の App では、画
     const decode = own.filter(([, a]) => a[1].startsWith('base64 -d'));
     assert.equal(decode.length, 2, '画像と写したページの2回、base64 を戻さない');
     assert.ok(decode.every(([, , where, cwd]) => where === null && cwd === cache), 'base64 を手元の cache のフォルダで戻さない');
-    assert.ok(decode.every(([, a]) => a.slice(3).every((n) => /^\d+-[0-9a-f]{6}-[0-9a-f]{8}\.\w+(\.b64)?$/.test(n))), 'base64 を cache の中の名前でなく渡した');
+    assert.ok(decode.every(([, a]) => a.slice(3).every((n) => /^\d+-[0-9a-f]{7,}-[0-9a-f]{8}\.\w+(\.b64)?$/.test(n))), 'base64 を cache の中の名前でなく渡した');
     // Windows opens the page: a copy in the app home, not the distribution's path.
     assert.ok(opened.startsWith(`${cache.replace(/\//g, '\\')}\\`) && opened.endsWith('.html'), `${on ?? '手元'}: 写しでないものを開いた: ${opened}`);
   }
@@ -965,7 +965,8 @@ await check('files-plus: 開くのを待つ間に別のファイルへ移るか�
 
 // Two copies of one picture started in the same millisecond (one Markdown file naming it twice), the
 // first decode or copy succeeding and the second failing: the failure removes only what it made.
-async function twin(opts, how) {
+// `random` fixes Math.random, so a random tag in the name can't keep the two copies apart.
+async function twin(opts, how, random = null) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-twin-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
   let tries = 0, arrived, wrote;
@@ -998,7 +999,8 @@ async function twin(opts, how) {
     return undefined;
   };
   // A clock that stands still: both copies start in the same millisecond.
-  const pane = await filesPane({ ...opts, home, fsMod, answer, globals: { Date: class extends Date { static now() { return 1797000000000; } } } });
+  const pane = await filesPane({ ...opts, home, fsMod, answer, globals: { Date: class extends Date { static now() { return 1797000000000; } },
+    ...(random === null ? {} : { Math: Object.assign(Object.create(Math), { random: () => random }) }) } });
   try {
     const v = await pane.open();
     v.file = 'docs/notes.md';
@@ -1019,8 +1021,8 @@ for (const [label, opts, how] of [
   ['Windows の PowerShell の戻しが書きかけて失敗する', { platform: 'windows', on: 'box1' }, 'fail'],
   ['Windows の Copy-Item が書きかけて失敗する', { platform: 'windows' }, 'fail'],
 ]) {
-  await check(`files-plus: 同じ画像を同じミリ秒に2つ写し、片方が失敗しても、成功した写しは消えずに残る（${label}）`, async () => {
-    const r = await twin(opts, how);
+  for (const random of [null, 0.5]) await check(`files-plus: 同じ画像を同じミリ秒に2つ写し、片方が失敗しても、成功した写しは消えずに残る（${label}${random === null ? '' : '・乱数が同じ値'}）`, async () => {
+    const r = await twin(opts, how, random);
     assert.equal(r.tries, 2, `写しを2回打たない: ${r.tries}`);
     assert.equal(r.done, 1, `成功した写しが1つでない: ${r.done}`);
     assert.equal(r.failed, 1, `失敗した写しが1つでない: ${r.failed}`);

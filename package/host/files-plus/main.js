@@ -258,8 +258,9 @@ async function fileInfo(file, on) {
 }
 
 // Copies a picture (or a page to open) into the cache (named "<ms>-<tag>-<hash>.<ext>") and returns its app-home path.
-// Changed by Andon: each copy has its own name (the tag, 6 random hex digits), so two copies of one picture
-// started in the same millisecond don't share a file, and a failed one removes only what it made.
+// Changed by Andon: each copy has its own name, so two copies of one picture started in the same
+// millisecond don't share a file, and a failed one removes only what it made. The tag is a count shared
+// by every panel in the VM (as the git scans are), which no two copies here share, then 6 random hex digits.
 async function cacheFile(root, path, on) {
   const file = await unlinked(root, path, on);
   const { size, time } = await fileInfo(file, on);
@@ -270,7 +271,8 @@ async function cacheFile(root, path, on) {
   await fs.mkdir(dir, { recursive: true });
   const hit = (await fs.readdir(dir)).find((n) => n.endsWith(`-${hash}.${ext}`));
   if (hit) return `${CACHE}/${hit}`;
-  const tag = Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, "0");
+  const copies = globalThis[Symbol.for("andon.filesPlus.copies")] ??= { n: 0 };
+  const tag = (++copies.n).toString(16) + Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, "0");
   const name = `${Date.now()}-${tag}-${hash}.${ext}`, out = `${dir}/${name}`;
   // Changed by Andon: a copy that fails or throws leaves neither the copy nor the base64 behind.
   let copied = false;
