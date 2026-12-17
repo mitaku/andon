@@ -17,6 +17,9 @@ else
   fail "dn-live: dispatcher が無いか、live でないか、andon dispatcher run でないか、当てる前から動いている"
 fi
 
+# ここから後の段は dispatcher が書いた記録を dsince で読むので、dispatcher が切り替わった時刻が決まらない回は読まない（cell.sh の need_switched）
+need_switched
+
 # dn-delivered: 当てたあとに Chief of Staff へ届けた通知（<slug>.delivered.jsonl）と、記録だけの通知（<slug>.recorded.jsonl）
 del=$(dsince "$state"/*.delivered.jsonl) rec=$(dsince "$state"/*.recorded.jsonl)
 nd=$(grep -c . <<<"$del" || true) nr=$(grep -c . <<<"$rec" || true)

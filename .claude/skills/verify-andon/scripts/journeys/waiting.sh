@@ -56,8 +56,8 @@ rm -f "$tmp/project/kanban/issues/$c/questions.yaml"
 
 # ow-waiting: オーナー待ちに、2つの課題が判断の行として出る（答えられる問い）
 step "ow-waiting: andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-jq -c '{slots, items: [.items[] | {kind, id, question, answerable}]}' "$tmp/step.out" 2>/dev/null | sed 's/^/  waiting: /'
-jq -e --arg a "$a" --arg b "$b" '[.items[] | select(.kind == "decision" and .answerable == true) | .id] | sort == ([$a, $b] | sort)' "$tmp/step.out" >/dev/null \
+jq -c '{slots, items: [.items[] | {kind, id, question, answerable}]}' <(step_json) 2>/dev/null | sed 's/^/  waiting: /'
+jq -e --arg a "$a" --arg b "$b" '[.items[] | select(.kind == "decision" and .answerable == true) | .id] | sort == ([$a, $b] | sort)' <(step_json) >/dev/null \
   && ok "ow-waiting: オーナー待ちに $a と $b が答えられる判断の行として出る" \
   || fail "ow-waiting: 判断の行が足した2つの課題と違う"
 step "ow-waiting: andon waiting list を打つ（人が読む出力）" "$andon" waiting list \
@@ -93,7 +93,7 @@ grep -qF "$di の issue.yaml が読めない（数えない）" "$tmp/step.out" 
   || fail "ow-deep: 深い issue.yaml の課題を数えたか、読めない課題として警告しない"
 grep -qF "$dq の questions.yaml が読めない（問いを数えない）" "$tmp/step.out" \
   && ! grep -qF "\"$dq#1\"" "$tmp/step.out" && grep -qF "\"$a\"" "$tmp/step.out" \
-  && sed -n '/^{/,$p' "$tmp/step.out" | jq -e --arg id "$dq" '[.. | objects | select(.id? == $id)] | length == 1 and (.[0] | has("question") or has("ask") | not)' >/dev/null \
+  && step_json | jq -e --arg id "$dq" '[.. | objects | select(.id? == $id)] | length == 1 and (.[0] | has("question") or has("ask") | not)' >/dev/null \
   && ok "ow-deep: 深い questions.yaml の課題 $dq は、問いを読めないと警告して数えない" \
   || fail "ow-deep: 深い questions.yaml の問いを数えたか、問いを読めないと警告しない"
 arc=0; step "ow-deep: 端末の外で andon waiting answer $dq#1 --option 1 を打つ" env -u HC_TERMINAL_ID "$andon" waiting answer "$dq#1" --option 1 || arc=$?
@@ -101,7 +101,7 @@ arc=0; step "ow-deep: 端末の外で andon waiting answer $dq#1 --option 1 を�
   && ok "ow-deep: andon waiting answer は深い questions.yaml の問い $dq#1 に答えを書かず、読めないと言って断る" \
   || fail "ow-deep: andon waiting answer が深い questions.yaml の問いに答えを書いたか、読めないと言わない（終了コード $arc）"
 step "ow-deep: andon issue board --json を打つ" "$andon" issue board --json --since "$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)"
-jq -e --arg id "$di" '[.issues[] | select(.id == $id)] | length == 1 and .[0].broken == "nests deeper than 32 levels when opened"' "$tmp/step.out" >/dev/null \
+jq -e --arg id "$di" '[.issues[] | select(.id == $id)] | length == 1 and .[0].broken == "nests deeper than 32 levels when opened"' <(step_json) >/dev/null \
   && ! grep -qF "$run の深い issue.yaml の問い" "$tmp/step.out" \
   && ok "ow-deep: andon issue board は深い issue.yaml の課題 $di を、深さの理由つきの読めない課題にして中身を出さない" \
   || fail "ow-deep: andon issue board が深い issue.yaml の課題を読んだか、深さの理由で読めない課題にしない"
@@ -145,12 +145,12 @@ done
 # ow-json: JSON を出せる葉は --json を受け、標準出力が JSON として読める（ADR-0053 決めたこと 13）。いつも JSON を出す葉（issue show・version・
 # issue gate）は葉が --json を読まず、振り分けが外して渡す。--help は JSON の出し方の行を持ち、JSON を出せない葉は持たない
 step "ow-json: andon issue show $p1 --json を打つ" "$andon" issue show "$p1" --json \
-  && jq -e --arg p "$p1" '.id == $p' "$tmp/step.out" >/dev/null \
-  && step "ow-json: andon version --json を打つ" "$andon" version --json && jq -e '.root' "$tmp/step.out" >/dev/null \
+  && jq -e --arg p "$p1" '.id == $p' <(step_json) >/dev/null \
+  && step "ow-json: andon version --json を打つ" "$andon" version --json && jq -e '.root' <(step_json) >/dev/null \
   && ok "ow-json: いつも JSON を出す issue show と version は --json を受けて JSON を出す" \
   || fail "ow-json: issue show か version が --json を受けないか、JSON を出さない"
 rc=0; step "ow-json: andon issue gate $p1 --dry-run --json を打つ（report.json が無いので fix）" "$andon" issue gate "$p1" --dry-run --json || rc=$?
-[ "$rc" = 1 ] && jq -e '.decision == "fix"' "$tmp/step.out" >/dev/null \
+[ "$rc" = 1 ] && jq -e '.decision == "fix"' <(step_json) >/dev/null \
   && ok "ow-json: gate は --json を受け、判定を JSON で出す（fix は終了コード 1）" \
   || fail "ow-json: gate が --json を受けないか、判定を JSON で出さない（終了コード $rc）"
 step "ow-json: andon issue show --help を打つ" "$andon" issue show --help >/dev/null \
@@ -177,15 +177,15 @@ fi
 # ow-history-match: andon issue history --match の値が -h・--help・- で始まる文字でも、使い方でなく検索の結果を出す
 # （値の -h は help の旗でなく、--match=<値> の形も同じ）
 if step "ow-history-match: --match -h を打つ" "$andon" issue history --json --match -h \
-  && jq -e '.issues | type == "array"' "$tmp/step.out" >/dev/null \
+  && jq -e '.issues | type == "array"' <(step_json) >/dev/null \
   && step "ow-history-match: --match --help を打つ" "$andon" issue history --json --match --help \
-  && jq -e '.issues | type == "array"' "$tmp/step.out" >/dev/null; then
+  && jq -e '.issues | type == "array"' <(step_json) >/dev/null; then
   ok "ow-history-match: --match の値の -h・--help は help でなく、検索の結果（JSON）を出す"
 else
   fail "ow-history-match: --match の値の -h か --help を使い方と読んだ"
 fi
 if step "ow-history-match: --match=-h を打つ" "$andon" issue history --json '--match=-h' \
-  && jq -e '.issues | type == "array"' "$tmp/step.out" >/dev/null; then
+  && jq -e '.issues | type == "array"' <(step_json) >/dev/null; then
   ok "ow-history-match: --match=<値> の形は、値が - で始まっても検索の結果を出す"
 else
   fail "ow-history-match: --match=-h を検索と読まなかった"
@@ -255,12 +255,12 @@ rm -f "$bsf" && mv "$tmp/board-own.yaml" "$bsf" && "$kanban" done "$br" >/dev/nu
 
 # ow-later: Chief of Staff が印 later を書いたオーナーの課題は、呼ばずに置いてある行になる。日（later_until）が来るか、
 # 印を担当の端末が書き直すと、また呼ぶ
-row_of() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, call, later, later_until}' "$tmp/step.out" 2>/dev/null; }
+row_of() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, call, later, later_until}' <(step_json) 2>/dev/null; }
 why="$run 急がない。次のリリースで決めればよい"
 step "ow-later: Chief of Staff（tc）が $a に印 later を書く" "$kanban" set "$a" later="$why"
 step "ow-later: 印のあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  waiting: $(row_of "$a") $(row_of "$b")"
-jq -e --arg a "$a" --arg b "$b" --arg w "$why" '[.items[] | select(.id == $a or .id == $b) | [.id, .call, (.later // "")]] == [[$b, true, ""], [$a, false, $w]]' "$tmp/step.out" >/dev/null \
+jq -e --arg a "$a" --arg b "$b" --arg w "$why" '[.items[] | select(.id == $a or .id == $b) | [.id, .call, (.later // "")]] == [[$b, true, ""], [$a, false, $w]]' <(step_json) >/dev/null \
   && ok "ow-later: $a は call: false で印の理由を持ち、呼んでいる $b の後に並ぶ" \
   || fail "ow-later: 印を書いた $a が置いてある行にならない・並びが違う"
 step "ow-later: 印のあとに andon waiting list を打つ（人が読む出力）" "$andon" waiting list
@@ -270,20 +270,20 @@ grep -q '^置いてあるもの 1 件' "$tmp/step.out" && grep -qF "置いた理
 step "ow-later: Chief of Staff が $a に先の日 later_until=2999-12-31 を書く" "$kanban" set "$a" later_until=2999-12-31
 step "ow-later: 先の日のあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  waiting: $(row_of "$a")"
-jq -e --arg a "$a" '.items[] | select(.id == $a) | .call == false and .later_until == "2999-12-31"' "$tmp/step.out" >/dev/null \
+jq -e --arg a "$a" '.items[] | select(.id == $a) | .call == false and .later_until == "2999-12-31"' <(step_json) >/dev/null \
   && ok "ow-later: 日が先なら $a は置いたままで、呼ぶ日 2999-12-31 が出る" \
   || fail "ow-later: 日が先なのに $a を呼んだか、呼ぶ日が出ない"
 step "ow-later: Chief of Staff が $a に来た日 later_until=2000-01-01 を書く" "$kanban" set "$a" later_until=2000-01-01
 step "ow-later: 日が来たあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  waiting: $(row_of "$a")"
-jq -e --arg a "$a" '.items[] | select(.id == $a) | .call == true' "$tmp/step.out" >/dev/null \
+jq -e --arg a "$a" '.items[] | select(.id == $a) | .call == true' <(step_json) >/dev/null \
   && ok "ow-later: 日が来た $a はまた呼ぶ（call: true）" \
   || fail "ow-later: 日が来たのに $a を呼ばない"
 step "ow-later: Chief of Staff が later_until を消す" "$kanban" set "$a" later_until=
 step "ow-later: 担当の端末 tw が $a の印 later を書き直す" env HC_TERMINAL_ID=tw "$kanban" set "$a" later="$why"
 step "ow-later: 担当が書いたあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  waiting: $(row_of "$a")"
-jq -e --arg a "$a" '.items[] | select(.id == $a) | .call == true and (has("later") | not)' "$tmp/step.out" >/dev/null \
+jq -e --arg a "$a" '.items[] | select(.id == $a) | .call == true and (has("later") | not)' <(step_json) >/dev/null \
   && ok "ow-later: 担当の端末が書いた印は信じず、$a をまた呼ぶ" \
   || fail "ow-later: 担当の端末が書いた印で $a を置いたままにした"
 
@@ -306,7 +306,7 @@ step "ow-ask-later: Chief of Staff（tc）が --later --until で足す" "$andon
 c=$(sed -n 's/^\([A-Z]*-[0-9]*\)#1$/\1/p' "$tmp/step.out")
 step "ow-ask-later: 足したあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
 echo "  waiting: $( [ -n "$c" ] && row_of "$c")"
-[ -n "$c" ] && jq -e --arg c "$c" --arg w "$why2" '.items[] | select(.id == $c) | .call == false and .later == $w and .later_until == "2999-12-31"' "$tmp/step.out" >/dev/null \
+[ -n "$c" ] && jq -e --arg c "$c" --arg w "$why2" '.items[] | select(.id == $c) | .call == false and .later == $w and .later_until == "2999-12-31"' <(step_json) >/dev/null \
   && ok "ow-ask-later: --later --until で足した $c は、印の理由と呼ぶ日を持つ置いてある行（call: false）になる" \
   || fail "ow-ask-later: --later --until で足した課題が置いてある行にならない"
 
@@ -317,8 +317,8 @@ for i in 1 2; do
   step "ow-slots: $w が判断の問いを出す" env HC_TERMINAL_ID="tw$i" "$kanban" ask "$w" "$run の担当 $i の問い" --kind users
 done
 step "ow-slots: andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-echo "  slots: $(jq -c .slots "$tmp/step.out" 2>/dev/null)"
-jq -e '.slots.waiting >= .slots.limit and .slots.working < .slots.limit and .slots.free == .slots.limit - .slots.working and .slots.free > 0 and (.slots | has("waiting_full") | not)' "$tmp/step.out" >/dev/null \
+echo "  slots: $(jq -c .slots <(step_json) 2>/dev/null)"
+jq -e '.slots.waiting >= .slots.limit and .slots.working < .slots.limit and .slots.free == .slots.limit - .slots.working and .slots.free > 0 and (.slots | has("waiting_full") | not)' <(step_json) >/dev/null \
   && ok "ow-slots: オーナー待ちが上限以上でも、空き（slots.free）は上限から動いている数を引いた正の数で、waiting_full は無い" \
   || fail "ow-slots: オーナー待ちが上限以上で空きが 0 か、waiting_full がある"
 step "ow-slots: andon waiting list を打つ（人が読む出力）" "$andon" waiting list
@@ -343,8 +343,8 @@ jq -n --arg h "$sh" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{head: $h, at: $a
 sn=$("$kanban" add "$run の積める課題" --profile claude --repo github.com/example/app --after "$sp")
 s2=$("$kanban" add "$run の待つ相手が2つの課題" --profile claude --repo github.com/example/app --after "$sp,$sw")
 step "ow-stackable: andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-echo "  stackable: $(jq -c .stackable "$tmp/step.out" 2>/dev/null)"
-jq -e --arg n "$sn" --arg p "$sp" --arg s2 "$s2" '(.stackable | index({id: $n, on: $p})) != null and ([.stackable[] | select(.id == $s2)] | length) == 0' "$tmp/step.out" >/dev/null \
+echo "  stackable: $(jq -c .stackable <(step_json) 2>/dev/null)"
+jq -e --arg n "$sn" --arg p "$sp" --arg s2 "$s2" '(.stackable | index({id: $n, on: $p})) != null and ([.stackable[] | select(.id == $s2)] | length) == 0' <(step_json) >/dev/null \
   && ok "ow-stackable: $sn は $sp の上に積める課題として stackable に出て、待つ相手が2つの $s2 は出ない" \
   || fail "ow-stackable: stackable に $sn が無いか、待つ相手が2つの $s2 が出た"
 step "ow-stackable: andon waiting list を打つ（人が読む出力）" "$andon" waiting list
@@ -355,20 +355,20 @@ grep -qF "$sn（$sp の上）" "$tmp/step.out" && grep -q '^積める課題 [0-9
 # ow-reserved: dispatcher が予約の控え（library/reserved.json）を置いた review の課題は、マージの依頼の行を残して予約済みと
 # 待っているものを出し、slots.waiting から slots.reserved に移る（ADR-0068 決めたこと 13・受け入れ条件 19）
 step "ow-reserved: 控えを置く前に andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-before=$(jq -c '.slots' "$tmp/step.out" 2>/dev/null)
+before=$(jq -c '.slots' <(step_json) 2>/dev/null)
 echo "  slots（控えの前）: $before"
 printf '{"at": "2026-11-21T05:00:00Z", "waiting": "order"}\n' >"$tmp/project/kanban/issues/$sp/library/reserved.json"
 step "ow-reserved: $sp に予約の控えを置いて andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-echo "  slots（控えの後）: $(jq -c .slots "$tmp/step.out" 2>/dev/null)"
-echo "  $sp の行: $(jq -c --arg s "$sp" '[.items[] | select(.id == $s) | {kind, reserved}]' "$tmp/step.out" 2>/dev/null)"
-jq -e --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .reserved] == [{at: "2026-11-21T05:00:00Z", waiting: "order"}]' "$tmp/step.out" >/dev/null \
+echo "  slots（控えの後）: $(jq -c .slots <(step_json) 2>/dev/null)"
+echo "  $sp の行: $(jq -c --arg s "$sp" '[.items[] | select(.id == $s) | {kind, reserved}]' <(step_json) 2>/dev/null)"
+jq -e --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .reserved] == [{at: "2026-11-21T05:00:00Z", waiting: "order"}]' <(step_json) >/dev/null \
   && ok "ow-reserved: $sp のマージの依頼の行は残って予約済み（時刻と order）を持つ" \
   || fail "ow-reserved: $sp のマージの依頼の行に予約済み（時刻と order）が無い"
 jq -e --argjson b "${before:-null}" '$b != null
-  and .slots.reserved == ($b.reserved // 0) + 1 and .slots.waiting == $b.waiting - 1 and .slots.working == $b.working' "$tmp/step.out" >/dev/null \
+  and .slots.reserved == ($b.reserved // 0) + 1 and .slots.waiting == $b.waiting - 1 and .slots.working == $b.working' <(step_json) >/dev/null \
   && ok "ow-reserved: 枠は slots.waiting から slots.reserved に 1 移り、working は変わらない" \
   || fail "ow-reserved: 枠が slots.waiting から slots.reserved に移らないか、working が変わる"
-rcall=$(jq -c --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call]' "$tmp/step.out" 2>/dev/null)
+rcall=$(jq -c --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call]' <(step_json) 2>/dev/null)
 step "ow-reserved: andon waiting list を打つ（人が読む出力）" "$andon" waiting list
 grep -q '、予約済み 1、' "$tmp/step.out" && grep -qF '。予約済み（2026-11-21T05:00:00Z から）。列で順が前の PR を待っている' "$tmp/step.out" \
   && ok "ow-reserved: 人が読む出力の枠の行に「予約済み 1」、$sp の行に予約の時刻と待っているものが出る" \
@@ -381,8 +381,8 @@ echo "  予約済みの見出しの下の行: ${under:-無い}"
 rm -f "$tmp/project/kanban/issues/$sp/library/reserved.json"
 # 予約済みの行は呼ばず（call: false）、控えが無くなると呼ぶ行に戻る（ADR-0068 決めたこと 13 の 2026-12-05 の追記）
 step "ow-reserved: 控えを消して andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-echo "  $sp の行の call（控えの後 → 消した後）: $rcall → $(jq -c --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call]' "$tmp/step.out" 2>/dev/null)"
-[ "$rcall" = '[false]' ] && jq -e --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call] == [true]' "$tmp/step.out" >/dev/null \
+echo "  $sp の行の call（控えの後 → 消した後）: $rcall → $(jq -c --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call]' <(step_json) 2>/dev/null)"
+[ "$rcall" = '[false]' ] && jq -e --arg s "$sp" '[.items[] | select(.id == $s and .kind == "merge") | .call] == [true]' <(step_json) >/dev/null \
   && ok "ow-reserved: $sp の予約済みの行は呼ばず（call: false）、控えを消すと呼ぶ行に戻る" \
   || fail "ow-reserved: $sp の予約済みの行が呼んでいるか、控えを消しても呼ぶ行に戻らない"
 
@@ -392,7 +392,7 @@ echo "  $sp の行の call（控えの後 → 消した後）: $rcall → $(jq -
 bslots() { # bslots <見出し>: andon waiting list --json を打ち、枠の数と行の課題を 1 行の JSON で出す（打てなければ空）
   step "ow-behind: $1" "$andon" waiting list --json >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
   sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
-  jq -c '{working: .slots.working, waiting: .slots.waiting, behind: (.slots.behind // 0), ids: [.items[].id]}' "$tmp/step.out" 2>/dev/null || true
+  jq -c '{working: .slots.working, waiting: .slots.waiting, behind: (.slots.behind // 0), ids: [.items[].id]}' <(step_json) 2>/dev/null || true
 }
 moved() { # moved <前> <後> <working の差> <behind の差>: 枠が差のとおりに動き、オーナー待ちは変わらない
   [ -n "$1" ] && [ -n "$2" ] && jq -e --argjson p "$1" --argjson w "$3" --argjson b "$4" \

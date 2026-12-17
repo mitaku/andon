@@ -62,50 +62,50 @@ jq -e '.flow.closed.count == 1 and .flow.wip_end == 1' "$tmp/step.out" >/dev/nul
   || fail "ms-flow: 流れの数が履歴と違うか、JSON が読めない"
 
 # ms-question-later: 問いが開いていた時間の平均は、置いておける課題の問いを入れない（開いている問い 2 つのうち 1 つだけ数える）
-jq -c '.flow.question_open' "$tmp/step.out" 2>/dev/null | sed 's/^/  question_open: /'
-if [ -n "$called" ] && [ -n "$placed" ] && jq -e '.flow.question_open.count == 1' "$tmp/step.out" >/dev/null; then
+jq -c '.flow.question_open' <(step_json) 2>/dev/null | sed 's/^/  question_open: /'
+if [ -n "$called" ] && [ -n "$placed" ] && jq -e '.flow.question_open.count == 1' <(step_json) >/dev/null; then
   ok "ms-question-later: 呼ぶ $called の問いだけを数え、置いた $placed の問いを入れない"
 else
   fail "ms-question-later: 判断を足せなかったか、置いた判断の問いを数えた"
 fi
 
 # ms-tokens: 片付いた課題の担当のセッションの記録から、トークンを数える。記録の無い課題は null
-jq -c '.tokens[]' "$tmp/step.out" 2>/dev/null | sed 's/^/  tokens: /'
+jq -c '.tokens[]' <(step_json) 2>/dev/null | sed 's/^/  tokens: /'
 jq -e --arg d "$done_id" --arg w "$wip_id" \
   'any(.tokens[]; .issue == $d and .usage == {"input": 11, "output": 22, "cache_read": 33, "cache_write": 44}) and any(.tokens[]; .issue == $w and .usage == null)' \
-  "$tmp/step.out" >/dev/null \
+  <(step_json) >/dev/null \
   && ok "ms-tokens: $done_id のトークンをセッションの記録のとおり数え、記録の無い $wip_id は null" \
   || fail "ms-tokens: トークンの数が記録と違うか、記録の無い課題が null でない"
 
 # ms-breakdown: 内訳の節が片付いた課題の outcome.json の breakdown を役ごとに合わせ、Chief of Staff の分を役ごとの生の記録から数える。
 # プロファイルごとの節に片付いた担当の課題が出る
-jq -c '{breakdown, profiles}' "$tmp/step.out" 2>/dev/null | sed 's/^/  breakdown: /'
+jq -c '{breakdown, profiles}' <(step_json) 2>/dev/null | sed 's/^/  breakdown: /'
 jq -e '.breakdown.issues == 2 and .breakdown.none == 1
   and .breakdown.waits == {"issues": 1, "question_ms": 1000, "review_ms": 2000, "ci_ms": 3000, "gone_ms": 4000}
   and .breakdown.roles == [{"role": "worker", "issues": 1, "token_issues": 1, "tokens": {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}, "cache_read_rate": 0.38, "errors": {"llm": 0, "tool": 0}}]
   and (.breakdown.tools | map(.name)) == ["Bash", "Read"]
   and .breakdown.chief_of_staff == {"days": 1, "tokens": {"input": 5, "output": 6, "cache_read": 7, "cache_write": 8}, "share": 0.72}
   and (.profiles | map({profile, issues, tokens, review_rounds})) == [{"profile": "claude", "issues": 1, "tokens": {"count": 1, "median": 10}, "review_rounds": {"count": 1, "median": 1}}]' \
-  "$tmp/step.out" >/dev/null \
+  <(step_json) >/dev/null \
   && ok "ms-breakdown: $done_id の内訳を担当の行と待ちとツールに合わせ、結果の記録の無い $rev_id を内訳の無い課題に数え、Chief of Staff の 1 日分を数え、プロファイル claude に 1 件（周回 1）を出す" \
   || fail "ms-breakdown: 内訳の節かプロファイルごとの節の数が置いた記録と違う"
 
 # ms-knowledge: 知識の節が、片付いた担当の課題の依頼書・内訳の読み・申告を数え、読まれなかったページを wiki の置き場から並べる
-jq -c '.knowledge' "$tmp/step.out" 2>/dev/null | sed 's/^/  knowledge: /'
-jq -e '.knowledge.briefed == 1' "$tmp/step.out" >/dev/null \
+jq -c '.knowledge' <(step_json) 2>/dev/null | sed 's/^/  knowledge: /'
+jq -e '.knowledge.briefed == 1' <(step_json) >/dev/null \
   && ok "ms-knowledge: 依頼書に空白なしで文に続けた日本語の名前のページ（wiki/topics/日本語.mdを読む）を数え、依頼書に載せた課題 1" \
   || fail "ms-knowledge: 依頼書の日本語の名前のページを数えない"
 jq -e --arg d "$done_id" '.knowledge == {"issues": 1, "briefed": 1, "read": {"issues": 1, "index_only": 0, "no_record": 0},
     "pages": [{"path": "topics/shell.md", "reads": 2, "issues": 1}], "unread": ["entities/owner.md", "topics/ci.md"],
     "gaps": {"count": 2, "issues": 1, "by_kind": {"missing": 1, "wrong": 1, "hard_to_find": 0},
       "wheres": [{"where": "AGENTS.md", "count": 2, "issues": [$d]}], "repeated": [{"where": "AGENTS.md", "count": 2, "issues": [$d]}]}}' \
-  "$tmp/step.out" >/dev/null \
+  <(step_json) >/dev/null \
   && ok "ms-knowledge: $done_id を依頼書に載せた課題と読んだ課題に数え、topics/shell.md の 2 回、読まれなかった 2 枚、AGENTS.md への申告の繰り返しを出す" \
   || fail "ms-knowledge: 知識の節の数が置いた記録と違う"
 
 # ms-estimate: Chief of Staff が見込み大を書いた片付いた課題の見込みの分が 90
-jq -c '.issues[]' "$tmp/step.out" 2>/dev/null | sed 's/^/  issues: /'
-jq -e --arg d "$done_id" 'any(.issues[]; .issue == $d and .estimate_minutes == 90)' "$tmp/step.out" >/dev/null \
+jq -c '.issues[]' <(step_json) 2>/dev/null | sed 's/^/  issues: /'
+jq -e --arg d "$done_id" 'any(.issues[]; .issue == $d and .estimate_minutes == 90)' <(step_json) >/dev/null \
   && ok "ms-estimate: Chief of Staff が見込み大を書いた $done_id の見込みの分を 90 と数える" \
   || fail "ms-estimate: 見込み大の分が 90 でないか、$done_id の行が無い"
 
@@ -125,9 +125,9 @@ step "ms-table: andon metrics show を打つ" "$andon" metrics show \
 lib=$tmp/project/kanban/issues/$done_id/library
 jq '.breakdown.knowledge = {"index_reads": 2, "pages": []}' "$lib/outcome.json" >"$tmp/outcome.json" && mv "$tmp/outcome.json" "$lib/outcome.json"
 step "ms-knowledge: 目録だけの内訳で andon metrics show --json を打つ" "$andon" metrics show --json
-jq -c '.knowledge.read, .knowledge.unread' "$tmp/step.out" 2>/dev/null | sed 's/^/  knowledge: /'
+jq -c '.knowledge.read, .knowledge.unread' <(step_json) 2>/dev/null | sed 's/^/  knowledge: /'
 jq -e '.knowledge.read == {"issues": 0, "index_only": 1, "no_record": 0} and .knowledge.pages == []
-  and .knowledge.unread == ["entities/owner.md", "topics/ci.md", "topics/shell.md"]' "$tmp/step.out" >/dev/null \
+  and .knowledge.unread == ["entities/owner.md", "topics/ci.md", "topics/shell.md"]' <(step_json) >/dev/null \
   && ok "ms-knowledge: 目録だけを読んだ $done_id を読んだ課題に入れず、目録だけの課題に数える" \
   || fail "ms-knowledge: 目録だけの課題を読んだ課題に数えたか、読まれなかったページが違う"
 jq '.breakdown = null' "$lib/outcome.json" >"$tmp/outcome.json" && mv "$tmp/outcome.json" "$lib/outcome.json"
@@ -150,7 +150,7 @@ gput() { # gput <head の 1 字> <decision> [<足す欄の JSON>]: 片付いた�
 gates() { # gates <見出し>: andon metrics show --json を打ち、効率の節とプロファイル claude の節の gate の数を 1 行の JSON で出す（打てなければ空）
   step "ms-behind: $1" "$andon" metrics show --json >"$tmp/behind.log" || { cat "$tmp/behind.log" >&2; return 0; }
   sed -n '1,2p;$p' "$tmp/behind.log" >&2 # 見出しと打った command と終了コードを残す（出力の全文は長いので残さない）
-  jq -c '{efficiency: .efficiency.gate, profile: ([.profiles[] | select(.profile == "claude") | .gate] | first)}' "$tmp/step.out" 2>/dev/null || true
+  jq -c '{efficiency: .efficiency.gate, profile: ([.profiles[] | select(.profile == "claude") | .gate] | first)}' <(step_json) 2>/dev/null || true
 }
 same() { [ -n "$2" ] && [ -n "$3" ] && [ "$(jq -c ".$1" <<<"$2")" = "$(jq -c ".$1" <<<"$3")" ]; } # same <節> <前> <後>: 節の gate の数が同じ
 grew() { [ -n "$2" ] && [ -n "$3" ] && jq -e --argjson p "$2" ".$1.records == \$p.$1.records + 1 and .$1.fix == \$p.$1.fix + 1" <<<"$3" >/dev/null; } # 記録と fix が 1 ずつ増えた
@@ -193,8 +193,8 @@ slf=$tmp/project/kanban/issues/$sl/issue.yaml
 printf 'id: %s\ntitle: %s の外の中身\nstatus: done\nprofile: %s-outside\n' "$sl" "$run" "$run" >"$tmp/outside-issue.yaml"
 mv "$slf" "$tmp/symlink-own.yaml" && ln -s "$tmp/outside-issue.yaml" "$slf"
 step "ms-symlink: issue.yaml が外を指す課題 $sl のある kanban で andon metrics show --json を打つ" "$andon" metrics show --json
-jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
-jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s and .reason == "読めない（symbolic link）")' "$tmp/step.out" >/dev/null \
+jq -c --arg s "$sl" '[.skipped[] | select(.source | contains($s))]' <(step_json) 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$sl/issue.yaml" 'any(.skipped[]; .source == $s and .reason == "読めない（symbolic link）")' <(step_json) >/dev/null \
   && ! grep -qF "$run-outside" "$tmp/step.out" \
   && ok "ms-symlink: 外を指す issue.yaml の課題 $sl を読まず、飛ばした記録に読めない（symbolic link）と出す" \
   || fail "ms-symlink: 外を指す issue.yaml の中身を数えたか、飛ばした記録に読めない（symbolic link）と出さない"
@@ -220,11 +220,11 @@ qc0=$("$andon" metrics show --json 2>/dev/null | jq '.flow.question_open.count')
     "$msq" "$msq" "$msq" "$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)" "$deep" >"$msk/$msq-r1/issue.yaml" \
   || fail "ms-deep: 深い issue.yaml と questions.yaml の課題を作れない"
 step "ms-deep: 深い issue.yaml の課題 $msi と深い questions.yaml の課題 $msq のある kanban で andon metrics show --json を打つ" "$andon" metrics show --json
-jq -c --arg i "$msi" --arg q "$msq" '[.skipped[] | select(.source | contains($i) or contains($q))]' "$tmp/step.out" 2>/dev/null | sed 's/^/  skipped: /'
-jq -e --arg s "kanban/issues/$msi/issue.yaml" --arg i "$msi" 'any(.skipped[]; .source == $s and .reason == "issue.yaml が YAML でない") and all(.issues[]; .issue != $i)' "$tmp/step.out" >/dev/null \
+jq -c --arg i "$msi" --arg q "$msq" '[.skipped[] | select(.source | contains($i) or contains($q))]' <(step_json) 2>/dev/null | sed 's/^/  skipped: /'
+jq -e --arg s "kanban/issues/$msi/issue.yaml" --arg i "$msi" 'any(.skipped[]; .source == $s and .reason == "issue.yaml が YAML でない") and all(.issues[]; .issue != $i)' <(step_json) >/dev/null \
   && ok "ms-deep: 深い issue.yaml の課題 $msi を数えず、飛ばした記録に issue.yaml が YAML でないと出す" \
   || fail "ms-deep: 深い issue.yaml の課題を数えたか、飛ばした記録に出さない"
-[[ "$qc0" =~ ^[0123456789]+$ ]] && jq -e --arg s "kanban/issues/$msq/questions.yaml" --argjson c "$qc0" 'any(.skipped[]; .source == $s and .reason == "questions.yaml を読めない") and .flow.question_open.count == $c' "$tmp/step.out" >/dev/null \
+[[ "$qc0" =~ ^[0123456789]+$ ]] && jq -e --arg s "kanban/issues/$msq/questions.yaml" --argjson c "$qc0" 'any(.skipped[]; .source == $s and .reason == "questions.yaml を読めない") and .flow.question_open.count == $c' <(step_json) >/dev/null \
   && ok "ms-deep: 深い questions.yaml の課題 $msq の問いを数えず（問いが開いていた数は $qc0 のまま）、飛ばした記録に questions.yaml を読めないと出す" \
   || fail "ms-deep: 深い questions.yaml の問いを読んだか、飛ばした記録に questions.yaml を読めないと出さない（問いが開いていた数は置く前 ${qc0:-?}）"
 trc=0; step "ms-deep: 深い issue.yaml の課題 $msi を andon issue trace --json で読む" "$andon" issue trace "$msi" --json || trc=$?
@@ -232,10 +232,10 @@ trc=0; step "ms-deep: 深い issue.yaml の課題 $msi を andon issue trace --j
   && ok "ms-deep: andon issue trace は深い issue.yaml の課題 $msi を読めない課題として終了コード 1 で終わる" \
   || fail "ms-deep: andon issue trace が深い issue.yaml の課題で木を組んだか、読めない課題と言わない（終了コード $trc）"
 trc=0; step "ms-deep: 深い questions.yaml と深い issue.yaml のレビュアーの課題 $msq-r1 を持つ課題 $msq を andon issue trace --json で読む" "$andon" issue trace "$msq" --json || trc=$?
-[ "$trc" = 0 ] && jq -e '[.tree.children[]? | select(.kind == "review")] | length == 0' "$tmp/step.out" >/dev/null \
+[ "$trc" = 0 ] && jq -e '[.tree.children[]? | select(.kind == "review")] | length == 0' <(step_json) >/dev/null \
   && ok "ms-deep: andon issue trace は深い issue.yaml のレビュアーの課題 $msq-r1 を、レビューの段として木に入れない" \
   || fail "ms-deep: andon issue trace が深い issue.yaml のレビュアーの課題を木に入れた（終了コード $trc）"
-[ "$trc" = 0 ] && jq -e --arg f "kanban/issues/$msq/questions.yaml" '([.tree.children[]? | select(.kind == "question")] | length == 0) and any(.skipped[]; .file == $f)' "$tmp/step.out" >/dev/null \
+[ "$trc" = 0 ] && jq -e --arg f "kanban/issues/$msq/questions.yaml" '([.tree.children[]? | select(.kind == "question")] | length == 0) and any(.skipped[]; .file == $f)' <(step_json) >/dev/null \
   && ok "ms-deep: andon issue trace は深い questions.yaml の問いを段にせず、飛ばした記録に名指す" \
   || fail "ms-deep: andon issue trace が深い questions.yaml の問いを段にしたか、飛ばした記録に名指さない（終了コード $trc）"
 sed -i '/^ *deep: \[/d' "$msk/$msi/issue.yaml" && rm -rf "$msk/$msq-r1" && rm -f "$msk/$msq/questions.yaml" && "$kanban" done "$msq" >/dev/null \
@@ -256,12 +256,12 @@ for w in "$mnwt" "$mywt"; do
     >"$HOME/.codex/sessions/2026/12/01/rollout-${w##*/}.jsonl"
 done
 step "ms-norepo-tokens: repo の無い Codex の課題 $mn と repo のある Codex の課題 $my で andon metrics show --json を打つ" "$andon" metrics show --json
-jq -c --arg n "$mn" --arg y "$my" '.tokens[] | select(.issue == $n or .issue == $y)' "$tmp/step.out" 2>/dev/null | sed 's/^/  tokens: /'
-if ! jq -e --arg n "$mn" --arg y "$my" 'any(.tokens[]; .issue == $n) and any(.tokens[]; .issue == $y)' "$tmp/step.out" >/dev/null; then
+jq -c --arg n "$mn" --arg y "$my" '.tokens[] | select(.issue == $n or .issue == $y)' <(step_json) 2>/dev/null | sed 's/^/  tokens: /'
+if ! jq -e --arg n "$mn" --arg y "$my" 'any(.tokens[]; .issue == $n) and any(.tokens[]; .issue == $y)' <(step_json) >/dev/null; then
   fail "ms-norepo-tokens: 出力が読めないか、課題 $mn・$my の行が無い"
-elif ! jq -e --arg n "$mn" 'any(.tokens[]; .issue == $n and .usage == null)' "$tmp/step.out" >/dev/null; then
+elif ! jq -e --arg n "$mn" 'any(.tokens[]; .issue == $n and .usage == null)' <(step_json) >/dev/null; then
   fail "ms-norepo-tokens: repo の無い課題が、kanban の worktree（セルの repo の根）の rollout を数えた"
-elif ! jq -e --arg y "$my" 'any(.tokens[]; .issue == $y and .usage != null and .usage.output == 8)' "$tmp/step.out" >/dev/null; then
+elif ! jq -e --arg y "$my" 'any(.tokens[]; .issue == $y and .usage != null and .usage.output == 8)' <(step_json) >/dev/null; then
   fail "ms-norepo-tokens: repo のある課題が、kanban の worktree の rollout を数えない"
 else
   ok "ms-norepo-tokens: repo の無い Codex の課題は kanban の worktree の rollout を数えず（null）、repo のある課題は worktree の rollout を数える"

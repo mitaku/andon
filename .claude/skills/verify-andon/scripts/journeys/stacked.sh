@@ -96,7 +96,8 @@ for k in "$ws"/projects/*/kanban; do
   cur=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
   # sk-launch が after の相手を済んだと読む列: kanban の最後の列（internal/waiting の stackView.done と同じ。columns が無ければ done）
   kdone=$(yv "$k/config.yaml" columns) kdone=${kdone##*,} kdone=${kdone:-done}
-  rows=$(jq -c -n '[inputs] | to_entries[] | .value + {row: (.key + 1)}' "$k/log.jsonl" 2>/dev/null)
+  # 履歴は 1 行ずつ読む（cell.sh の cell_rows）。読めない行があれば控えて、道を未確認で終える
+  rows=$(cell_rows "$k/log.jsonl")
   # 積んで起動した行: stacked_on に値を書いた行で、検証する commit が当たっていた間のもの
   while IFS=$'\t' read -r id prev base lrow lat by; do
     n=$((n + 1))
@@ -120,7 +121,7 @@ for k in "$ws"/projects/*/kanban; do
     cos=$(jq -rs --argjson r "$lrow" --arg cur "$cur" '
       def coss: [.[] | select(.config) | .config | select(has("chief_of_staff") or has("coordinator")) | (.coordinator // .chief_of_staff)];
       . as $all | ($all[0:$r - 1] | coss | last) as $then
-      | if $then != null then $then elif ($all | coss | length) > 0 then "" else $cur end' "$k/log.jsonl" 2>/dev/null)
+      | if $then != null then $then elif ($all | coss | length) > 0 then "" else $cur end' <<<"$rows" 2>/dev/null)
     pst=$(jq -r --arg p "$prev" --argjson r "$lrow" 'select(.id == $p and .row < $r and .change.status) | .change.status' <<<"$rows" | sed -n '$p')
     pgate=$(for f in "$k/issues/$prev/library/gate"/*.json; do [ -f "$f" ] && jq -c '{at, decision, tier}' "$f" 2>/dev/null; done | jq -sc --arg t "$lat" '[.[] | select(.at <= $t)] | sort_by(.at) | last // empty')
     doing=$(jq -r --arg id "$id" --argjson r "$lrow" 'select(.id == $id and .row > $r and .change.status) | "\(.change.status) \(.by)"' <<<"$rows" | sed -n 1p)

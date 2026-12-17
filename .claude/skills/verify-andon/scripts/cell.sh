@@ -46,7 +46,7 @@ echo "dispatcher の記録を読む間: $d_at から ${d_until:-今}まで（dis
 # 読めない行の控え。since・dsince はコマンド置換や <( ) の中で走るので、変数でなくファイルに書く
 cell_unread=$tmp/cell-unread.txt
 : >"$cell_unread"
-# window <下の端> <上の端（空なら無し）> [<jsonl>…]: 1行ずつ読み、.at が間に入る object の行を出す。引数が無ければ標準入力。
+# window <下の端（「-」なら時刻で絞らない）> <上の端（空なら無し）> [<jsonl>…]: 1行ずつ読み、.at が間に入る object の行を出す。引数が無ければ標準入力。
 # 読めない行の数を控えに書いてから出す（読み手が終わりを読んだときには控えが書き終わっている）
 window() {
   local t=$1 u=$2 f name buf out bad nul; shift 2
@@ -63,7 +63,7 @@ window() {
     nul=$(tr -cd '\000' <"$buf" | wc -c)
     [ "$nul" = 0 ] || cell_mark "$name: NUL を $nul バイト含む"
     out=$(tr -d '\000' <"$buf" | jq -cR --arg t "$t" --arg u "$u" 'if test("^[ \t\r]*$") then empty
-      else (try fromjson catch null) as $v | if ($v | type) == "object" then $v | select(.at >= $t and ($u == "" or .at < $u)) else "unread" end end') \
+      else (try fromjson catch null) as $v | if ($v | type) == "object" then $v | select($t == "-" or (.at >= $t and ($u == "" or .at < $u))) else "unread" end end') \
       || { cell_mark "$name: 読めない（jq が失敗）"; continue; }
     bad=$(grep -c '^"' <<<"$out")
     [ "$bad" = 0 ] || cell_mark "$name: 読めない行 $bad 行"
@@ -77,6 +77,24 @@ cell_mark() { echo "$1" >>"$cell_unread"; }
 cell_list() { sort -u "$cell_unread" | sed ':a;N;$!ba;s/\n/・/g'; }
 since() { window "$a_at" "$a_until" "$@"; }
 dsince() { window "$d_at" "$d_until" "$@"; }
+# cell_rows <log.jsonl>: kanban の履歴を since と同じに 1 行ずつ読み、時刻で絞らずに、JSON の object の行に番号 row を足して出す。
+#   row は読めた行だけを 1 から数える（ledger.Log と同じに、読めない行を飛ばして数える）。読めない行は since と同じに控え、
+#   そのあとの ok を note に替えて道を未確認で終える。jq -n '[inputs]' や jq -s で履歴を丸ごと読むと、壊れた行が 1 行あるだけで
+#   その kanban の記録がまるごと空になり、jq に 1 行ずつ読ませると壊れた行から後ろを黙って落とすので、セルの履歴はこれで読む
+cell_rows() { window - "" "$1" | jq -c -n '[inputs] | to_entries[] | .value + {row: (.key + 1)}'; }
+# zform・zreal <時刻>: 記録の時刻は字の順で比べるので、字の順が時刻の順になる秒までの UTC の Z の形（2026-01-01T00:00:00Z）だけを読む。
+#   zreal は、その形の時刻を date が読み、同じ字に戻すか（形だけ合う実在しない日時〈99:99:99・12 月 32 日・24:00:00〉でない）を見る
+zform='^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}T[0123456789]{2}:[0123456789]{2}:[0123456789]{2}Z$'
+zreal() { [[ "$1" =~ $zform ]] && [ "$(date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" = "$1" ]; }
+# need_switched: dsince で読む道の頭で打つ。検証する commit を当てた回の記録に switched_at が無い（$d_nosw）なら、dsince の下の端は
+#   当てた時刻に戻り、当ててから前の dispatcher が見回りを終えるまでに前のパッケージが書いた記録も間に入る。その記録で ok も FAIL も
+#   出さないよう、理由の note を出して道を終える。それまでに FAIL があれば 1、無ければ 3（未確認）
+need_switched() {
+  [ -n "$d_nosw" ] || return 0
+  echo "note dispatcher が切り替わった時刻が決まらないので、dispatcher が書いた記録を読まない。ここから後の段は未確認で終わる（$d_nosw）"
+  [ "$fails" = 0 ] || exit 1
+  exit 3
+}
 # 読めない行を読んだあとの ok は note に替える（drive.sh は名指した細かい機能の ok で終了コードを決めるので、終了コードだけでは未確認に倒れない）
 ok() {
   if [ -s "$cell_unread" ]; then echo "note $*。ただし読めない行のある記録を読んだので ok にしない（$(cell_list)）"

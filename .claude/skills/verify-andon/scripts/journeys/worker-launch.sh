@@ -77,7 +77,7 @@ else
     [ -f "$kb/log.jsonl" ] || continue
     while read -r id; do
       [ -n "$id" ] && grep -qx 'status: todo' "$kb/issues/$id/issue.yaml" 2>/dev/null || continue
-      nk=$(jq -c --arg id "$id" 'select(.id == $id and ((.change // {}) | keys | any(IN("review", "must_fix", "reviewer", "review_rounds", "merge", "deliverable", "acceptance", "estimate"))))' "$kb/log.jsonl" | grep -c . || true)
+      nk=$(cell_rows "$kb/log.jsonl" | jq -c --arg id "$id" 'select(.id == $id and ((.change // {}) | keys | any(IN("review", "must_fix", "reviewer", "review_rounds", "merge", "deliverable", "acceptance", "estimate"))))' | grep -c . || true)
       [ "$nk" = 1 ] || continue
       d=$(env KANBAN_ROOT="${kb%/kanban}" "$wa" issue start "$id" --dry-run --json 2>/dev/null) || continue # 起動の確かめで断る課題（after・profile が無いなど）は比べない
       ncmp=$((ncmp + 1))

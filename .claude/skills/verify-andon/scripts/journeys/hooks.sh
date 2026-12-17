@@ -70,7 +70,7 @@ export HC_TERMINAL_ID=tw
 
 # hk-stop-block: doing で報告も問いも無いまま止まろうとすると、Stop フックが block を返す
 step "hk-stop-block: 報告の無い担当の Stop フック" /opt/andon/hooks/stop <<<'{"stop_hook_active":false}'
-jq -e '.decision == "block" and (.reason | length > 0)' "$tmp/step.out" >/dev/null \
+jq -e '.decision == "block" and (.reason | length > 0)' <(step_json) >/dev/null \
   && ok "hk-stop-block: 報告も問いも無い doing の担当は block（理由つき）" || fail "hk-stop-block: block が出ない"
 
 # hk-stop-bg: 終われば担当へ知らせる裏の仕事の終わりを待つだけのターンは、報告が無くても通す。終わった裏の仕事と数えない裏の仕事では今までどおり block
@@ -109,7 +109,7 @@ waits() { # waits <名前> <何を待つか>: 報告の無いまま待つター�
 }
 dones() { # dones <名前> <何か>: 待ちに数えず、報告が無ければ block か
   step "hk-stop-bg: $2のあとの担当の Stop フック" "$stophook" <<<"$(stopin "done-$1")"
-  jq -e '.decision == "block"' "$tmp/step.out" >/dev/null && ok "hk-stop-bg: $2は待ちに数えず、報告が無ければ block" || fail "hk-stop-bg: $2なのに block が出ない"
+  jq -e '.decision == "block"' <(step_json) >/dev/null && ok "hk-stop-bg: $2は待ちに数えず、報告が無ければ block" || fail "hk-stop-bg: $2なのに block が出ない"
 }
 waits bash '裏の Bash の終わり'
 waits agent '裏のサブエージェントの終わり'
@@ -156,7 +156,7 @@ step "hk-stop-pass: 報告を書いた担当の Stop フック" /opt/andon/hooks
 # hk-pre-deny: コマンドの位置にある pgrep -f の Bash の呼び出しを、PreToolUse フックが deny と理由で返す
 pretool() { jq -n --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}'; }
 step "hk-pre-deny: pgrep -f で待つ Bash の呼び出し" /opt/andon/hooks/pre-tool-use <<<"$(pretool 'while pgrep -f sample-site; do sleep 1; done')"
-jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | length > 0)' "$tmp/step.out" >/dev/null \
+jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | length > 0)' <(step_json) >/dev/null \
   && ok "hk-pre-deny: コマンドの位置の pgrep -f は deny（理由つき）" || fail "hk-pre-deny: deny が出ない"
 
 # hk-pre-pass: ふつうの呼び出しと、'pgrep -f' を引数の文字列に含むだけの呼び出しは、何も出さずに 0 で通す
@@ -180,7 +180,7 @@ oldnews() { # oldnews <何で> <フック> <控えを作る jq の式（$ns が�
   HC_TERMINAL_ID=tco step "hk-old-news: $1。前のバージョンの形の控えを持つ Chief of Staff のフック" "$2" <<<"$4"
   # <news> の見出しと末尾の2行（NewsFoot と </news>）を除いた通知の行
   local got want n raw
-  got=$(jq -r '.hookSpecificOutput.additionalContext // empty' "$tmp/step.out" 2>/dev/null | sed -n '/^<news project="sample-site">$/,/^<\/news>$/p' | sed '1d' | sed '$d' | sed '$d')
+  got=$(jq -r '.hookSpecificOutput.additionalContext // empty' <(step_json) 2>/dev/null | sed -n '/^<news project="sample-site">$/,/^<\/news>$/p' | sed '1d' | sed '$d' | sed '$d')
   want=$(cat "$td/old-notifications.txt")
   n=$(grep -c . <<<"$want")
   # kind の型で読めなかった detail は、kind の文でなく「<id> <kind>: {…}」と JSON のまま描かれる

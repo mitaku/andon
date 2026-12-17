@@ -180,15 +180,29 @@
 - `gt-queue` のうち、取り込み（`update-branch`）の行・予約の控えの `waiting`（`order`・`checks`・`main`）・遅れた approve の PR に `gh pr merge` を打たない行・断られたあとに列で取り込みからやり直す行・approve のまま 10 分の通知を列の待ちで止める間は、仕組みが働く repo（既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求める repo）でだけ起きる。セルの andon の repo は 2026-12-08 から ruleset が base の最新を求めない（`docs/decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md`）ので、この repo の PR だけを見るセルでは、待っても起きない。仕組みが働くかは、検証に使う repo ごとに gate と同じ3つで決める（`internal/gate/ruleset.go` の `ReserveUpdate`）。ruleset は GitHub から、マージの方式はセルの条件表（`/workspace/gate.local.json` の `repos` の `merge`）から、次の台本で読む（引数は `<owner>/<repo>` と既定の branch）。
 
   ```
-  bash -euo pipefail -s <owner>/<repo> <既定の branch> <<'SH'
-  r=$(gh api "repos/$1/rules/branches/$2" --jq '[.[] | select(.type == "required_status_checks") | .parameters] | {strict: (map(.strict_required_status_checks_policy == true) | any), gate: (map(.required_status_checks[]?.context) | index("andon/gate") != null)}')
+  bash -uo pipefail -s <owner>/<repo> <既定の branch> <<'SH'
+  e=$(mktemp) || { echo "未確認（一時のファイルが作れない）"; exit 3; }
+  b=$(gh api "repos/$1/rules/branches/$2?per_page=100" 2>"$e"); rc=$?
+  w=$(sed -n 1p "$e"); rm -f "$e"
+  [ "$rc" = 0 ] || { echo "未確認（ruleset が読めない: 終了コード $rc ${w}）"; exit 3; }
+  r=$(jq -cs 'if length != 1 then "応答が JSON の値 1 つでない" else .[0] |
+    if type != "array" then "規則が配列でない"
+    elif length >= 100 then "規則が 100 件以上あり、読み切れない"
+    elif any(.[]; type != "object" or ((.type // "") | type) != "string") then "規則の形が違う"
+    else [.[] | select(.type == "required_status_checks") | .parameters] as $p
+      | if any($p[]; type != "object" or (.strict_required_status_checks_policy | type) != "boolean" or (.required_status_checks | type) != "array"
+          or any(.required_status_checks[]; (type != "object" and type != "null") or ((.context // "") | type) != "string"))
+        then "required_status_checks の規則が読めない"
+        else {strict: any($p[]; .strict_required_status_checks_policy), gate: any($p[].required_status_checks[]; .context == "andon/gate")} end end end' <<<"$b" 2>/dev/null) \
+    || r='"JSON でない"'
+  case $r in '"'*|'') echo "未確認（ruleset の${r:+$(jq -r . <<<"$r")}${r:-出力が空}）"; exit 3 ;; esac
   t=/workspace/gate.local.json
-  if [ -e "$t" ]; then m=$(jq -r --arg k "github.com/$1" '.repos[$k].merge // ""' "$t"); else m=; fi
+  if [ -e "$t" ]; then m=$(jq -r --arg k "github.com/$1" '.repos[$k].merge // ""' "$t") || { echo "未確認（$t が読めない）"; exit 3; }; else m=; fi
   jq -r --arg m "$m" 'if .strict and .gate and $m != "rebase" then "働く" else "働かない（strict=\(.strict) gate=\(.gate) merge=\($m)）" end' <<<"$r"
   SH
   ```
 
-  `働く` が出た repo だけが働く。base の最新（`strict`）と印 `andon/gate` の必須（`gate`）がどちらも `true` で、マージの方式が `rebase` でないことで、どれか1つでも欠ければ `働かない` と欠けたものが出る（base の最新を求めても印を必須にしない repo・マージの方式が `rebase` の repo も働かない）。終了コードが 0 でないか、出力が空なら、設定を読めなかったので設定のせいと読まず、ふつうの未確認として理由を書く。この読み方が gate と同じに決めるかを見る検査は無い（`tests/verify-andon.sh` は地図の形だけを見る）。
+  `働く` が出た repo だけが働く。base の最新（`strict`）と印 `andon/gate` の必須（`gate`）がどちらも `true` で、マージの方式が `rebase` でないことで、どれか1つでも欠ければ `働かない` と欠けたものが出る（base の最新を求めても印を必須にしない repo・マージの方式が `rebase` の repo も働かない）。台本は gate（`internal/gate/ruleset.go` の `ReadReserve`・`ParseRules`）と同じに、規則を `per_page=100` で 1 ページ読み、読めないときは働くとも働かないとも決めない。`gh api` が 0 以外で終わる（権限が無い・404・5xx・上限）・応答が JSON の配列でないか規則の形が違う・規則が 100 件以上ある（切れているかもしれない）・`required_status_checks` の規則の `parameters` に `strict_required_status_checks_policy`（真偽）と `required_status_checks`（配列）が無いときは、`未確認（<理由>）` の 1 行を出して終了コード 3 で終わる。そのときは設定のせいと読まず、ふつうの未確認として理由を書く。終了コードが 0・3 のどちらでもないか、出力が空のときも同じに未確認と書く。読み方が gate と同じに決めることは、`tests/verify-andon.sh` の 8 が、この台本を偽の `gh` で打って見る。
   gate の記録の `reserve_update` が `false` か無いことは、働かない設定の証拠にしない（gate が誤って働かないと決めても同じ形になる）。`reserve_update` が `true` の記録があれば、働く repo がある証拠として出来事を読む。どの repo も働かない設定と読めたら、これらの出来事は未確認のまま残す。動いたとも壊れとも書かず、`evidence` に「仕組みが働く repo が無い（<repo> は <欠けたもの。base の最新・印 andon/gate の必須・rebase でないマージの方式のどれか>）」と設定を書いて、出来事が起きたのに読めなかった未確認と分ける。報告の `## Next` に試しの課題の頼みを毎回は書かず、仕組みが働く repo を用意するかは Chief of Staff が決める。予約を外す行と予約の控え（衝突しているときの `conflict`）は働かない repo でも起きるので、そこは読む。
 
 - `gate` は `andon issue gate` を本物の課題に打つと、その課題の記録と GitHub の status を書く。検証の担当は打たない。読むだけにする。
