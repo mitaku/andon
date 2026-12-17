@@ -158,7 +158,7 @@ has "$got" tests/image.sh || die ".claude/ の skill・フックでないもの�
 ok "scope: 検証の skill の置き場（.claude/skills/・.agents/skills/）の文だけなら、image の build と重い検査を選ばず、語の検査と skill の形の検査を選ぶ"
 ok "scope: 文書だけならいつもの分、触ったものに関係する分を足し、知らないパスでは全部（image.sh は image に関係するとき）"
 # 検査の置き場（gate.go の CheckPlaces に model/ を足したもの）の Markdown でないファイルだけを変えた回でも adr-index.sh を選ぶ。
-# adr-index.sh は置き場の「ADR-NNNN 決めたこと N」を索引の守るものと照らすので、注釈だけを消す PR が手元で通って CI で落ちないように。
+# adr-index.sh は置き場の「ADR-NNNN 決めたこと N」を索引の行と照らすので、注釈だけを変える PR が手元で通って CI で落ちないように。
 # glob は gate.go から読み、glob ごとに当たるパスを作って確かめる（CheckPlaces に足した glob を scope.sh が知らなければ落ちる）
 places=$(sed -n '/^var CheckPlaces = \[\]string{/,/}/p' internal/gate/gate.go | grep -o '"[^"]*"' | tr -d '"')
 [ "$(wc -l <<<"$places")" -ge 5 ] || die "internal/gate/gate.go の CheckPlaces から glob を読めない: $places"
