@@ -491,3 +491,156 @@ func TestEditCheckBashWrite(t *testing.T) {
 		t.Errorf("作業フォルダが分からなくても絶対パスの書き込みは見る")
 	}
 }
+
+// 反論の段で返った疑い: 書くのに通っていた形と、読むだけなのに断っていた形。
+func TestEditCheckBashRebuttal(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	link := filepath.Join(filepath.Dir(wt), "zzlink")
+	writes := []string{
+		"cat <<'EOF' | python3 -\nopen('docs/a.md','w').write('x')\nEOF",
+		"cat <<'EOF' | bash\necho x > docs/a.md\nEOF",
+		"echo 'echo x > docs/a.md' | sh",
+		"printf '%s' \"open('docs/a.md','w').write('x')\" | python3",
+		"(cd /tmp && true); echo x > docs/a.md",
+		"pushd /tmp >/dev/null; popd >/dev/null; echo x > docs/a.md",
+		"cd \"$(git rev-parse --show-toplevel)\" && sed -i s/a/b/ docs/a.md",
+		"hc run --bg sed -i s/a/b/ docs/a.md",
+		"hc run --json --bg --name x bash -c 'echo x > docs/a.md'",
+		"python3 -X utf8 -c \"open('docs/a.md','w').write('x')\"",
+		"python3 -W ignore - <<'EOF'\nopen('docs/a.md','w').write('x')\nEOF",
+		"node -r ./x -e \"require('fs').writeFileSync('docs/a.md','x')\"",
+		"golangci-lint run --fix ./...",
+		"go fix ./...",
+		"shfmt -w tests/x.sh",
+		"npx prettier --write docs/a.md",
+		"python3 -c \"f=open('docs/a.md','r+'); f.write('x')\"",
+		"python3 - <<'EOF'\nimport fileinput\nfor l in fileinput.input('docs/a.md', inplace=True): print(l, end='')\nEOF",
+		"cd /tmp && python3 -c \"import os; os.system('sed -i s/a/b/ " + wt + "/docs/a.md')\"",
+		"cd /tmp && python3 -c \"import subprocess; subprocess.run('echo x > " + wt + "/docs/a.md', shell=True)\"",
+		"node -e \"const fs=require('fs'); const f=fs.openSync('docs/a.md','w'); fs.writeSync(f,'x')\"",
+		"node -e \"require('fs').cpSync('/tmp/a','docs/a')\"",
+		"perl -MFile::Copy -e 'copy(\"/tmp/a\", \"docs/a.md\")'",
+		"python3 - <<'EOF'\nimport sys\nsys.path.insert(0,'/opt/x')\nopen('docs'+'/a.md','w').write('x')\nEOF",
+		"cd /tmp && python3 - " + wt + "/docs/a.md <<'EOF'\nimport sys\nopen(sys.argv[1],'w').write('x')\nEOF",
+		"awk -i inplace '{print}' docs/a.md",
+		"tar -xf /tmp/a.tar -C docs",
+		"tar xf /tmp/a.tar",
+		"unzip -o /tmp/a.zip -d docs",
+		"curl -sSo docs/a.md https://example.com/a",
+		"curl -s https://example.com/a --output docs/a.md",
+		"wget -qO docs/a.md https://example.com/a",
+		"sort docs/a.md | sponge docs/a.md",
+		"split -l 10 /tmp/a docs/part-",
+		"ex -sc '%s/a/b/|x' docs/a.md",
+		"vim -c 'wq' docs/a.md",
+		"sed -n '/a/w docs/out.md' /tmp/a",
+		"git format-patch -o docs HEAD~1",
+		"git worktree add docs/wt2",
+		"flock /tmp/l sed -i s/a/b/ docs/a.md",
+		"setsid sed -i s/a/b/ docs/a.md",
+		"busybox sed -i s/a/b/ docs/a.md",
+		"time -p sed -i s/a/b/ docs/a.md",
+		"coproc sed -i s/a/b/ docs/a.md",
+		"uv run python -c \"open('docs/a.md','w').write('x')\"",
+		"deno eval \"Deno.writeTextFileSync('docs/a.md','x')\"",
+		". /dev/stdin <<'EOF'\necho x > docs/a.md\nEOF",
+		"source /dev/stdin <<'EOF'\necho x > docs/a.md\nEOF",
+		"trap 'echo x > docs/a.md' EXIT",
+		"function f { sed -i s/a/b/ docs/a.md; }",
+		"bash -s -- x <<'EOF'\necho x > docs/a.md\nEOF",
+		"cat <<EOF\n$(rm docs/a.md)\nEOF",
+		"echo x > docs/$(echo a).md",
+		"cd /tmp && echo x > \"$OLDPWD/docs/a.md\"",
+		"echo x > " + filepath.Join(filepath.Dir(wt), "w?") + "/docs/a.md",
+		"cd /tmp && find " + wt + " -name '*.go' | xargs gofmt -w",
+		"cd /tmp && git -C " + wt + " ls-files | sed 's#^#" + wt + "/#' | xargs sed -i s/a/b/",
+		"ln -sfn " + wt + " " + link + " && echo x > " + link + "/docs/a.md",
+	}
+	for _, cmd := range writes {
+		if how := bashWrite(cmd, wt, wt); how == "" {
+			t.Errorf("worktree の中へ書く command を見落とした: %q", cmd)
+		}
+	}
+	reads := []string{
+		"if (( n > 3 )); then echo y; fi",
+		"(( i >= 3 )) && echo y",
+		"echo \"$((1>0))\"",
+		"echo $(( 5 > 3 ))",
+		"[[ b > a ]] && echo y",
+		"python3 -c \"import shutil; print(shutil.which('go'))\"",
+		"python3 -c \"import io; io.StringIO().write('x')\"",
+		"python3 -c \"print('rename unlink')\"",
+		"node -e \"console.log('unlink')\"",
+		"python3 - /tmp/out.md <<'EOF'\nimport sys\nopen(sys.argv[1],'w').write('x')\nEOF",
+		"git checkout --help",
+		"git add -n .",
+		"git add --dry-run docs/a.md",
+		"f='$f'; echo x > \"$f$x\"",
+		"f='$g'; g='$f'; echo x > \"$f$x\"",
+	}
+	for _, cmd := range reads {
+		if how := bashWrite(cmd, wt, wt); how != "" {
+			t.Errorf("worktree へ書かない command を書き込みと見た（%s）: %q", how, cmd)
+		}
+	}
+}
+
+// 直した疑いの変種: 同じ読み（パイプの標準入力・サブシェルと pushd の作業フォルダ・hc run の option・変数の輪・算術と [[ の比べ・
+// os.system の文字列・ln -s のリンク・tar の取り出し・sed の w）を通る別の形。
+func TestEditCheckBashVariants(t *testing.T) {
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(filepath.Join(wt, "docs"), 0o755)
+	t.Setenv("HOME", filepath.Dir(wt))
+	l := filepath.Join(filepath.Dir(wt), "l")
+	writes := []string{
+		"cat <<'EOF' | python3\nopen('docs/a.md','w').write('x')\nEOF",
+		"cat <<'EOF' |& bash\necho x > docs/a.md\nEOF",
+		"printf 'sed -i s/a/b/ docs/a.md' | bash -s",
+		"( cd /tmp ) ; sed -i s/a/b/ docs/a.md",
+		"(cd /tmp; (cd /var)); echo x > docs/a.md",
+		"cd docs; pushd /tmp; popd; echo x > a.md",
+		"cd /tmp && hc run --cwd " + wt + " sed -i s/a/b/ docs/a.md",
+		"hc run --label k=v --timeout 5 -- tee docs/a.md",
+		"node --require ./x -e \"require('fs').writeFileSync('docs/a.md','x')\"",
+		"f='$f$f'; echo x > docs/a.md",
+		"[[ -n x ]] && echo x > docs/a.md",
+		"echo $(( 1 > 0 )) > docs/a.md",
+		"if (( 1 > 0 )); then sed -i s/a/b/ docs/a.md; fi",
+		"python3 -c \"import subprocess; subprocess.call('rm docs/a.md', shell=True)\"",
+		"python3 -c \"import os; os.popen('echo x > docs/a.md')\"",
+		"ln -s " + filepath.Join(wt, "docs", "a.md") + " " + l + " && echo x > " + l,
+		"tar -C docs -xzf /tmp/a.tgz",
+		"sed '/x/w docs/o.md' /tmp/a",
+		"sed 's/a/b/w docs/o.md' /tmp/a",
+		"cd /tmp && find " + wt + "/docs -type f | xargs sed -i s/a/b/",
+	}
+	for _, cmd := range writes {
+		if how := bashWrite(cmd, wt, wt); how == "" {
+			t.Errorf("worktree の中へ書く command を見落とした: %q", cmd)
+		}
+	}
+	reads := []string{
+		"(( n < 3 )) && echo y",
+		"while (( i > 0 )); do i=$((i-1)); done",
+		"[[ \"$a\" < \"$b\" ]] && echo y",
+		"git worktree list",
+		"git format-patch -o /tmp/p HEAD~1",
+		"tar -tf /tmp/a.tar",
+		"tar -czf /tmp/a.tgz docs",
+		"unzip -l /tmp/a.zip",
+		"curl -sSo /tmp/x https://example.com/a",
+		"ln -s " + wt + " " + l + " && cat " + l + "/docs/a.md",
+		"cd /tmp && python3 -c \"import subprocess; subprocess.call('rm a.md', shell=True)\"",
+		"(cd /tmp && echo x > a.md)",
+		"cd /tmp && hc run --cwd /var sed -i s/a/b/ a.md",
+		"cat <<'EOF' | grep x\necho x > docs/a.md\nEOF",
+		"find /tmp -type f | xargs sed -i s/a/b/ || true",
+	}
+	for _, cmd := range reads {
+		if how := bashWrite(cmd, wt, wt); how != "" {
+			t.Errorf("worktree へ書かない command を書き込みと見た（%s）: %q", how, cmd)
+		}
+	}
+}

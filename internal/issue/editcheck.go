@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"andon/internal/chiefengineer"
+	"andon/internal/fsglob"
 	"andon/internal/ledger"
 )
 
@@ -220,13 +221,17 @@ const bashMaxDepth = 8
 
 // bashWrite は command が worktree wt の中へ書く形を返す（見つからなければ ""）。cwd は呼び出しの作業フォルダ（分からなければ ""）。
 func bashWrite(cmd, cwd, wt string) string {
-	b := &bashReader{wt: wt, home: os.Getenv("HOME"), vars: map[string][]shWord{}}
+	b := &bashReader{wt: wt, home: os.Getenv("HOME"), vars: map[string][]shWord{}, links: map[string]string{}}
 	return b.script(cmd, cwd, 0)
 }
 
 type bashReader struct {
 	wt, home string
 	vars     map[string][]shWord // for の変数と、単独の代入（f=docs/a.md）で置いた値
+	oldpwd   string              // 前の cd の前の作業フォルダ（$OLDPWD）
+	dirs     []string            // pushd が積んだ作業フォルダ
+	links    map[string]string   // 同じ呼び出しの中で ln -s が作る symlink（リンクのパス → 行き先）
+	pipeSrc  []shWord            // 今の command へ | でつないだ前の command の語（xargs の一覧の出どころ）
 }
 
 type shWord struct {
@@ -238,6 +243,9 @@ type shCmd struct {
 	words  []shWord
 	outs   []shWord // 出力のリダイレクトの先
 	bodies []string // 標準入力に渡す heredoc とヒアストリングの本文
+	pipeIn *shCmd   // | で標準入力をつないだ前の command
+	open   bool     // サブシェルの始まり（(）の印。語を持たない
+	close  bool     // サブシェルの終わり（)）の印
 }
 
 type shScript struct {
@@ -255,9 +263,10 @@ func shParse(src string) shScript {
 		sc.cmds = append(sc.cmds, cur)
 	}
 	type heredoc struct {
-		delim string
-		strip bool
-		cmd   *shCmd
+		delim  string
+		strip  bool
+		quoted bool // 区切りを引用符で囲んだ（本文を展開しない）
+		cmd    *shCmd
 	}
 	var pending []heredoc
 	var word strings.Builder
@@ -268,13 +277,14 @@ func shParse(src string) shScript {
 			return
 		}
 		w := shWord{s: word.String(), dyn: dyn}
+		q := quoted
 		word.Reset()
 		has, dyn, quoted = false, false, false
 		switch expect {
 		case "out":
 			cur.outs = append(cur.outs, w)
 		case "heredoc", "heredoc-":
-			pending = append(pending, heredoc{w.s, expect == "heredoc-", cur})
+			pending = append(pending, heredoc{w.s, expect == "heredoc-", q, cur})
 		case "herestr":
 			cur.bodies = append(cur.bodies, w.s)
 		case "in":
@@ -299,6 +309,11 @@ func shParse(src string) shScript {
 		case src[i] == '`':
 			end := sub(i, 1)
 			word.WriteString(src[i:end])
+		case strings.HasPrefix(src[i:], "$(("): // 算術の展開は command でない
+			end := substEnd(src, i, 2)
+			word.WriteString(src[i:end])
+			has, dyn = true, true
+			return end
 		case strings.HasPrefix(src[i:], "$("):
 			end := sub(i, 2)
 			word.WriteString(src[i:end])
@@ -366,6 +381,20 @@ func shParse(src string) shScript {
 				body.WriteByte('\n')
 			}
 			h.cmd.bodies = append(h.cmd.bodies, body.String())
+			if !h.quoted { // 引用符の無い区切りの本文は、$(…)・`…` を走らせる
+				bs := body.String()
+				for k := 0; k < len(bs); k++ {
+					if bs[k] == '`' || strings.HasPrefix(bs[k:], "$(") && !strings.HasPrefix(bs[k:], "$((") {
+						open := 2
+						if bs[k] == '`' {
+							open = 1
+						}
+						end := substEnd(bs, k, open)
+						sc.subs = append(sc.subs, bs[k+open:max(end-1, k+open)])
+						k = end - 1
+					}
+				}
+			}
 		}
 		pending = nil
 		return i
@@ -424,10 +453,32 @@ func shParse(src string) shScript {
 		case (c == '<' || c == '>') && i+1 < n && src[i+1] == '(':
 			endWord()
 			i = sub(i, 2)
-		case c == ';' || c == '|' || c == '(' || c == ')':
+		case c == '(' && !has && (len(cur.words) == 0 || shKeywords[cur.words[len(cur.words)-1].s]) && strings.HasPrefix(src[i:], "(("): // (( … )) は算術で、> は比べ
+			j := strings.Index(src[i+2:], "))")
+			if j < 0 {
+				i = n
+			} else {
+				i += j + 4
+			}
+		case c == '|' && (i+1 >= n || src[i+1] != '|'):
+			endWord()
+			prev := cur
+			newCmd()
+			cur.pipeIn = prev
+			i++
+			if i < n && src[i] == '&' {
+				i++
+			}
+		case c == '(' || c == ')':
 			endWord()
 			newCmd()
-			if i+1 < n && ((c == '|' && (src[i+1] == '|' || src[i+1] == '&')) || (c == ';' && src[i+1] == ';')) {
+			cur.open, cur.close = c == '(', c == ')'
+			newCmd()
+			i++
+		case c == ';' || c == '|':
+			endWord()
+			newCmd()
+			if i+1 < n && ((c == '|' && src[i+1] == '|') || (c == ';' && src[i+1] == ';')) {
 				i++
 			}
 			i++
@@ -447,6 +498,10 @@ func shParse(src string) shScript {
 				newCmd()
 				i++
 			}
+		case (c == '>' || c == '<') && len(cur.words) > 0 && cur.words[0].s == "[[": // [[ a > b ]] の > は比べ
+			word.WriteByte(c)
+			has = true
+			i++
 		case c == '>' || c == '<':
 			if has && !quoted && !dyn && isDigits(word.String()) { // 2> のような fd の番号は語でない
 				word.Reset()
@@ -564,7 +619,19 @@ func (b *bashReader) script(src, cwd string, depth int) string {
 	}
 	sc := shParse(src)
 	start := cwd
+	var stack []string // サブシェル（( … )）の中の cd は、閉じたあとに戻す
 	for _, c := range sc.cmds {
+		switch {
+		case c.open:
+			stack = append(stack, cwd)
+			continue
+		case c.close:
+			if len(stack) > 0 {
+				cwd = stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+			}
+			continue
+		}
 		if how := b.cmd(c, &cwd, depth); how != "" {
 			return how
 		}
@@ -587,7 +654,8 @@ func (b *bashReader) path(w shWord, cwd string) (string, bool) {
 		s = b.home + s[1:]
 	}
 	if w.dyn {
-		for _, v := range []struct{ name, val string }{{"${HOME}", b.home}, {"$HOME", b.home}, {"${PWD}", cwd}, {"$PWD", cwd}} {
+		for _, v := range []struct{ name, val string }{{"${HOME}", b.home}, {"$HOME", b.home}, {"${PWD}", cwd}, {"$PWD", cwd},
+			{"${OLDPWD}", b.oldpwd}, {"$OLDPWD", b.oldpwd}} {
 			if v.val != "" && strings.HasPrefix(s, v.name) && (len(s) == len(v.name) || !isNameByte(s[len(v.name)])) {
 				s = v.val + s[len(v.name):]
 				break
@@ -606,9 +674,11 @@ func (b *bashReader) path(w shWord, cwd string) (string, bool) {
 	return s, true
 }
 
-func (b *bashReader) inside(w shWord, cwd string) bool {
-	if w.dyn {
-		// 置いた値のある変数（for f in docs/*.md・f=docs/a.md）は、値ごとに置き換えて見る
+func (b *bashReader) inside(w shWord, cwd string) bool { return b.insideN(w, cwd, 0) }
+
+func (b *bashReader) insideN(w shWord, cwd string, n int) bool {
+	if w.dyn && n < bashMaxDepth {
+		// 置いた値のある変数（for f in docs/*.md・f=docs/a.md）は、値ごとに置き換えて見る。$ を含む値は置き換えない（輪にしない）
 		for name, vals := range b.vars {
 			for _, ref := range []string{"${" + name + "}", "$" + name} {
 				i := strings.Index(w.s, ref)
@@ -616,10 +686,10 @@ func (b *bashReader) inside(w shWord, cwd string) bool {
 					continue
 				}
 				for _, v := range vals {
-					if v.dyn {
+					if v.dyn || strings.ContainsAny(v.s, "$`") {
 						continue
 					}
-					if b.inside(shWord{s: w.s[:i] + v.s + w.s[i+len(ref):], dyn: strings.ContainsAny(w.s[:i]+w.s[i+len(ref):], "$`")}, cwd) {
+					if b.insideN(shWord{s: w.s[:i] + v.s + w.s[i+len(ref):], dyn: strings.ContainsAny(w.s[:i]+w.s[i+len(ref):], "$`")}, cwd, n+1) {
 						return true
 					}
 				}
@@ -627,7 +697,53 @@ func (b *bashReader) inside(w shWord, cwd string) bool {
 		}
 	}
 	p, ok := b.path(w, cwd)
-	return ok && !strings.HasPrefix(p, "/dev/") && insideDir(b.wt, p)
+	if !ok {
+		// 解けない展開の前に置いたフォルダ（docs/$(…).md の docs）が worktree の中なら、その中へ書く
+		if !w.dyn {
+			return false
+		}
+		j := strings.IndexAny(w.s, "$`")
+		if j < 0 {
+			return false
+		}
+		pre := w.s[:j]
+		k := strings.LastIndexByte(pre, '/')
+		if k < 0 {
+			return false
+		}
+		if p, ok = b.path(shWord{s: pre[:k+1]}, cwd); !ok {
+			return false
+		}
+	}
+	if strings.HasPrefix(p, "/dev/") {
+		return false
+	}
+	for link, to := range b.links {
+		if p == link || strings.HasPrefix(p, link+"/") {
+			p = to + p[len(link):]
+			break
+		}
+	}
+	if insideDir(b.wt, p) {
+		return true
+	}
+	// glob（* ? [）を含むパスは、当たるもので見る。まだ無いファイルは、在る親のフォルダで見る
+	for d := p; strings.ContainsAny(d, "*?[") && d != "/" && d != "."; d = filepath.Dir(d) {
+		ms, err := fsglob.Glob(d)
+		if err != nil { // 一覧できないフォルダは、glob の前に置いた字のフォルダで見る（黙って外さない）
+			pre := d[:strings.IndexAny(d, "*?[")]
+			return insideDir(b.wt, filepath.Dir(pre+"x"))
+		}
+		if len(ms) > 0 {
+			for _, m := range ms {
+				if insideDir(b.wt, m) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return false
 }
 
 // firstInside は args のうち worktree の中を指す最初の語を返す。implicit（xargs・find -exec の command）で語が1つも無ければ作業フォルダで見る。
@@ -637,8 +753,20 @@ func (b *bashReader) firstInside(args []shWord, cwd string, implicit bool) (stri
 			return a.s, true
 		}
 	}
-	if implicit && len(args) == 0 && b.inside(shWord{s: "."}, cwd) {
-		return "（渡された一覧）", true
+	if implicit && len(args) == 0 {
+		// 一覧の出どころ（find <dir> … | xargs）にパスがあれば、そのパスで見る。無ければ（ls | xargs）作業フォルダで見る
+		named := false
+		for _, w := range b.pipeSrc {
+			if w.s == "." || strings.Contains(w.s, "/") && !strings.HasPrefix(w.s, "-") {
+				named = true
+				if b.inside(w, cwd) {
+					return "（" + w.s + " から渡された一覧）", true
+				}
+			}
+		}
+		if !named && b.inside(shWord{s: "."}, cwd) {
+			return "（渡された一覧）", true
+		}
 	}
 	return "", false
 }
@@ -646,7 +774,7 @@ func (b *bashReader) firstInside(args []shWord, cwd string, implicit bool) (stri
 var shAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
 
 var shKeywords = map[string]bool{"if": true, "then": true, "do": true, "while": true, "until": true, "else": true, "elif": true,
-	"!": true, "{": true, "}": true, "time": true, "fi": true, "done": true, "[[": true}
+	"!": true, "{": true, "}": true, "fi": true, "done": true, "[[": true, "coproc": true}
 
 func (b *bashReader) cmd(c *shCmd, cwd *string, depth int) string {
 	for _, o := range c.outs {
@@ -682,13 +810,32 @@ func (b *bashReader) cmd(c *shCmd, cwd *string, depth int) string {
 		}
 		return ""
 	}
-	for len(words) > 0 && (shKeywords[words[0].s] || shAssign.MatchString(words[0].s)) {
+	for len(words) > 0 && (shKeywords[words[0].s] || shAssign.MatchString(words[0].s) || words[0].s == "function") {
+		if words[0].s == "function" && len(words) > 1 { // function f { … }: 名前も command でない
+			words = words[1:]
+		}
 		words = words[1:]
 	}
 	if len(words) == 0 {
 		return ""
 	}
-	return b.call(words, c.bodies, cwd, false, depth)
+	// 標準入力: 自分の heredoc とヒアストリングに、| でつないだ前の command の heredoc と echo・printf の引数を足す
+	bodies := c.bodies
+	b.pipeSrc = nil
+	for p := c.pipeIn; p != nil; p = p.pipeIn {
+		b.pipeSrc = append(b.pipeSrc, p.words...)
+	}
+	if p := c.pipeIn; p != nil {
+		bodies = append(append([]string{}, bodies...), p.bodies...)
+		if len(p.words) > 1 && (p.words[0].s == "echo" || p.words[0].s == "printf") {
+			var parts []string
+			for _, w := range nonOpts(p.words[1:]) {
+				parts = append(parts, w.s)
+			}
+			bodies = append(bodies, strings.Join(parts, " "))
+		}
+	}
+	return b.call(words, bodies, cwd, false, depth)
 }
 
 // allAssign は語が1つ以上あり、全部が代入（NAME=value）か。
@@ -755,6 +902,9 @@ func skipOpts(args []shWord, skipWords int, valued ...string) []shWord {
 	return args[i:]
 }
 
+// sedWriteRe は sed のスクリプトの w コマンド（/re/w <ファイル>・s/a/b/w <ファイル>・行頭の w <ファイル>）。
+var sedWriteRe = regexp.MustCompile(`(?:^|[/;}\n])\s*w\s+([^\s;}]+)`)
+
 var (
 	gitWrites = map[string]bool{"add": true, "am": true, "apply": true, "checkout": true, "cherry-pick": true, "clean": true,
 		"commit": true, "merge": true, "mv": true, "pull": true, "rebase": true, "reset": true, "restore": true, "revert": true,
@@ -776,20 +926,73 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 	args := words[1:]
 	again := func(rest []shWord) string { return b.call(rest, bodies, cwd, implicit, depth+1) }
 	switch name {
-	case "cd", "pushd":
+	case "cd", "pushd", "popd":
 		if implicit {
 			return ""
 		}
 		rest := nonOpts(args)
+		next := b.home
 		switch {
+		case name == "popd":
+			next = ""
+			if len(b.dirs) > 0 {
+				next = b.dirs[len(b.dirs)-1]
+				b.dirs = b.dirs[:len(b.dirs)-1]
+			}
 		case len(rest) == 0:
-			*cwd = b.home
+		case strings.Contains(rest[0].s, "git rev-parse --show-toplevel"): // repo の根: 作業フォルダが worktree の中なら worktree
+			next = ""
+			if *cwd != "" && b.inside(shWord{s: "."}, *cwd) {
+				next = b.wt
+			}
+		case rest[0].s == "-":
+			next = b.oldpwd
 		default:
 			p, ok := b.path(rest[0], *cwd)
 			if !ok {
 				p = ""
 			}
-			*cwd = p
+			next = p
+		}
+		if name == "pushd" {
+			b.dirs = append(b.dirs, *cwd)
+		}
+		b.oldpwd, *cwd = *cwd, next
+		return ""
+	case "trap":
+		if len(args) > 0 {
+			return b.script(args[0].s, *cwd, depth+1)
+		}
+		return ""
+	case ".", "source":
+		if len(args) > 0 && (args[0].s == "/dev/stdin" || args[0].s == "-") {
+			for _, body := range bodies {
+				if how := b.script(body, *cwd, depth+1); how != "" {
+					return how
+				}
+			}
+		}
+		return ""
+	case "flock":
+		rest := skipOpts(args, 1, "-w", "--timeout", "-E", "--conflict-exit-code")
+		if len(rest) > 1 && (rest[0].s == "-c" || rest[0].s == "--command") {
+			return b.script(rest[1].s, *cwd, depth+1)
+		}
+		return again(rest)
+	case "setsid", "busybox", "chronic", "unbuffer":
+		return again(skipOpts(args, 0))
+	case "uv", "poetry", "pipenv", "npx", "pnpx", "bunx":
+		rest := args
+		if name != "npx" && name != "pnpx" && name != "bunx" {
+			if len(rest) == 0 || rest[0].s != "run" {
+				return ""
+			}
+			rest = rest[1:]
+		}
+		return again(skipOpts(rest, 0, "--with", "-p", "--package", "--python"))
+	case "deno":
+		if len(args) > 1 && args[0].s == "eval" {
+			return b.interp("deno", append([]shWord{{s: "-e"}}, args[1:]...), bodies, *cwd, implicit)
 		}
 		return ""
 	case "sudo":
@@ -824,7 +1027,7 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 		}
 		return ""
 	case "command", "exec", "nohup", "builtin", "time", "stdbuf":
-		return again(skipOpts(args, 0, "-a"))
+		return again(skipOpts(args, 0, "-a", "-f", "-o"))
 	case "nice":
 		return again(skipOpts(args, 0, "-n"))
 	case "ionice":
@@ -839,16 +1042,29 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 	case "hc":
 		if len(args) > 0 && args[0].s == "run" {
 			saved := *cwd
-			for i := 1; i+1 < len(args); i++ {
-				if args[i].s == "--cwd" {
-					if p, ok := b.path(args[i+1], *cwd); ok {
-						*cwd = p
+			defer func() { *cwd = saved }()
+			rest := args[1:]
+			for len(rest) > 0 && strings.HasPrefix(rest[0].s, "-") {
+				a := rest[0].s
+				rest = rest[1:]
+				if a == "--" {
+					break
+				}
+				switch a {
+				case "--cwd":
+					if len(rest) > 0 {
+						if p, ok := b.path(rest[0], *cwd); ok {
+							*cwd = p
+						}
+					}
+					fallthrough
+				case "--name", "--on", "--label", "--parent", "--timeout":
+					if len(rest) > 0 {
+						rest = rest[1:]
 					}
 				}
 			}
-			how := again(afterDashDash(args))
-			*cwd = saved
-			return how
+			return again(rest)
 		}
 		return ""
 	case "xargs":
@@ -858,12 +1074,19 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 	case "find":
 		return b.find(args, *cwd, depth)
 	case "bash", "sh", "zsh", "dash", "ksh":
+		stdin := false
 		for i, a := range args {
+			if a.s == "--" {
+				break
+			}
 			if strings.HasPrefix(a.s, "-") && !strings.HasPrefix(a.s, "--") && strings.Contains(a.s, "c") && i+1 < len(args) {
 				return b.script(args[i+1].s, *cwd, depth+1)
 			}
+			if strings.HasPrefix(a.s, "-") && !strings.HasPrefix(a.s, "--") && strings.Contains(a.s, "s") {
+				stdin = true // bash -s: 引数は位置引数で、スクリプトは標準入力
+			}
 		}
-		if rest := nonOpts(args, "-o", "-O"); len(rest) == 0 || rest[0].s == "-" {
+		if rest := skipOpts(args, 0, "-o", "-O"); stdin || len(rest) == 0 || rest[0].s == "-" {
 			for _, body := range bodies {
 				if how := b.script(body, *cwd, depth+1); how != "" {
 					return how
@@ -914,6 +1137,108 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 			if p, ok := b.firstInside(files, *cwd, implicit); ok {
 				return "sed -i（" + p + "）"
 			}
+		}
+		for _, a := range args { // sed のスクリプトの w <ファイル>（s/a/b/w x も）
+			for _, m := range sedWriteRe.FindAllStringSubmatch(a.s, -1) {
+				if b.inside(shWord{s: m[1]}, *cwd) {
+					return "sed の w（" + m[1] + "）"
+				}
+			}
+		}
+		return ""
+	case "awk", "gawk":
+		for i := 0; i+1 < len(args); i++ {
+			if (args[i].s == "-i" || args[i].s == "--include") && args[i+1].s == "inplace" {
+				rest := nonOpts(args, "-i", "--include", "-f", "-v", "-F")
+				if len(rest) > 0 {
+					rest = rest[1:] // 頭はプログラム
+				}
+				if p, ok := b.firstInside(rest, *cwd, implicit); ok {
+					return "awk -i inplace（" + p + "）"
+				}
+			}
+		}
+		return ""
+	case "tar", "bsdtar":
+		extract := len(args) > 0 && !strings.HasPrefix(args[0].s, "-") && strings.Contains(args[0].s, "x")
+		dir := shWord{s: "."}
+		for i, a := range args {
+			switch {
+			case a.s == "--extract" || a.s == "--get" || strings.HasPrefix(a.s, "-") && !strings.HasPrefix(a.s, "--") && strings.Contains(a.s, "x"):
+				extract = true
+			case (a.s == "-C" || a.s == "--directory") && i+1 < len(args):
+				dir = args[i+1]
+			case strings.HasPrefix(a.s, "--directory="):
+				dir = shWord{s: strings.TrimPrefix(a.s, "--directory="), dyn: a.dyn}
+			}
+		}
+		if extract && b.inside(dir, *cwd) {
+			return "tar の取り出し（" + dir.s + "）"
+		}
+		return ""
+	case "unzip":
+		dir := shWord{s: "."}
+		for i, a := range args {
+			if a.s == "-d" && i+1 < len(args) {
+				dir = args[i+1]
+			}
+		}
+		if slices.ContainsFunc(args, func(a shWord) bool { return a.s == "-l" || a.s == "-t" || a.s == "-p" }) {
+			return ""
+		}
+		if b.inside(dir, *cwd) {
+			return "unzip（" + dir.s + "）"
+		}
+		return ""
+	case "curl", "wget":
+		for i, a := range args {
+			v := ""
+			switch {
+			case a.s == "--output" || a.s == "--output-document" || a.s == "-o" && name == "curl" || a.s == "-O" && name == "wget":
+				if i+1 < len(args) {
+					v = args[i+1].s
+				}
+			case strings.HasPrefix(a.s, "--output=") || strings.HasPrefix(a.s, "--output-document="):
+				v = a.s[strings.IndexByte(a.s, '=')+1:]
+			case strings.HasPrefix(a.s, "-") && !strings.HasPrefix(a.s, "--") && len(a.s) > 2:
+				opt := "o"
+				if name == "wget" {
+					opt = "O"
+				}
+				if strings.HasSuffix(a.s, opt) && i+1 < len(args) {
+					v = args[i+1].s
+				}
+			}
+			if v != "" && v != "-" && b.inside(shWord{s: v}, *cwd) {
+				return name + "（" + v + "）"
+			}
+		}
+		return ""
+	case "sponge", "ex", "vim", "vi", "nvim":
+		if p, ok := b.firstInside(nonOpts(args, "-c", "-S", "-u"), *cwd, implicit); ok {
+			return name + "（" + p + "）"
+		}
+		return ""
+	case "split", "csplit":
+		rest := nonOpts(args, "-l", "-b", "-n", "-a", "-C", "-f", "--prefix")
+		if len(rest) > 1 && b.inside(rest[len(rest)-1], *cwd) {
+			return name + "（" + rest[len(rest)-1].s + "）"
+		}
+		return ""
+	case "shfmt", "prettier", "eslint", "black", "ruff", "rustfmt", "clang-format", "golangci-lint", "biome":
+		w := slices.ContainsFunc(args, func(a shWord) bool {
+			return a.s == "-w" || a.s == "--write" || a.s == "--fix" || a.s == "-i" && name == "clang-format" ||
+				name == "black" || name == "rustfmt" || name == "ruff" && slices.ContainsFunc(args, func(x shWord) bool { return x.s == "format" })
+		})
+		if !w {
+			return ""
+		}
+		rest := nonOpts(args)
+		if len(rest) > 0 && (rest[0].s == "run" || rest[0].s == "format" || rest[0].s == "check") {
+			rest = rest[1:]
+		}
+		if p, ok := b.firstInside(rest, *cwd, true); ok {
+			return name + " で書き換え（" + p + "）"
 		}
 		return ""
 	case "tee":
@@ -968,6 +1293,29 @@ func (b *bashReader) call(words []shWord, bodies []string, cwd *string, implicit
 			return name + "（" + p + "）"
 		}
 	case destWriters[name]:
+		if name == "ln" && slices.ContainsFunc(args, func(a shWord) bool {
+			return a.s == "--symbolic" || strings.HasPrefix(a.s, "-") && !strings.HasPrefix(a.s, "--") && strings.Contains(a.s, "s")
+		}) {
+			// 同じ呼び出しの後ろの書き込みは、作ったリンクを辿って見る
+			if rest := nonOpts(args, "-S", "-t", "--suffix"); len(rest) >= 2 {
+				if l, ok := b.path(rest[len(rest)-1], *cwd); ok {
+					base := *cwd
+					if strings.HasPrefix(rest[0].s, "/") || !filepath.IsAbs(rest[0].s) && base == "" {
+						base = ""
+					} else {
+						base = filepath.Dir(l)
+					}
+					if to, ok := b.path(rest[0], base); ok {
+						if fi, err := os.Stat(l); err == nil && fi.IsDir() && !slices.ContainsFunc(args, func(a shWord) bool {
+							return a.s == "-n" || a.s == "--no-dereference" || strings.HasPrefix(a.s, "-") && !strings.HasPrefix(a.s, "--") && strings.Contains(a.s, "n")
+						}) {
+							l = filepath.Join(l, filepath.Base(to))
+						}
+						defer func() { b.links[filepath.Clean(l)] = filepath.Clean(to) }() // ln 自身の行き先は、リンクを辿らずに見る
+					}
+				}
+			}
+		}
 		for i, a := range args {
 			if (a.s == "-t" || a.s == "--target-directory") && i+1 < len(args) {
 				if b.inside(args[i+1], *cwd) {
@@ -1022,6 +1370,9 @@ func (b *bashReader) interp(name string, args []shWord, bodies []string, cwd str
 			script = true
 		case a == "-m" && !perlish:
 			return "" // python -m <module>: 走らせるのはファイルのコード
+		case !perlish && (a == "-X" || a == "-W" || a == "-r" || a == "--require" || a == "--import" || a == "--loader" ||
+			a == "--experimental-loader" || a == "--input-type"):
+			i++ // 値をとる option
 		case perlish && strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && len(a) > 1:
 			if inPlaceRe.MatchString(a) {
 				inplace = true
@@ -1053,7 +1404,7 @@ func (b *bashReader) interp(name string, args []shWord, bodies []string, cwd str
 		code = bodies // 引数の無い python3 <<'EOF' は標準入力のコードを走らせる
 	}
 	for _, c := range code {
-		if how := b.code(c, cwd, true); how != "" {
+		if how := b.codeArgs(c, cwd, true, files); how != "" {
 			return name + " のスクリプト（" + how + "）"
 		}
 	}
@@ -1061,25 +1412,48 @@ func (b *bashReader) interp(name string, args []shWord, bodies []string, cwd str
 }
 
 var (
-	codeWriteRe = regexp.MustCompile(`open\([^)\n]*,\s*['"][wax+]|mode\s*=\s*['"][wax]|\.write\(|write_(?:text|bytes)\(` +
-		`|os\.(?:replace|rename|remove|unlink|makedirs|mkdir|truncate)\(|shutil\.|\.unlink\(|\.touch\(|\.mkdir\(` +
-		`|writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|mkdirSync|copyFile|truncateSync` +
-		`|\bopen\b[^\n;]*['"]\+?>|\$\^I\b|File\.(?:write|delete|rename)|FileUtils\.|\bunlink\b|\brename\b` +
-		`|['"](?:g?sed|perl)['"]\s*,\s*['"]-[A-Za-z0-9]*i`)
-	codeStdoutRe = regexp.MustCompile(`(?:sys|process)\.std(?:out|err)\.write\(`)
-	codeLitRe    = regexp.MustCompile("(['\"`])([^'\"`\\n]{1,300})['\"`]")
+	// codeModeRe は文字列の中身で決まる書き込み（open の書くモード・perl の open '>'・sed -i を並べた呼び出し・fileinput の inplace）
+	codeModeRe = regexp.MustCompile(`open\([^)\n]*,\s*['"](?:[wax]|r\+)|mode\s*=\s*['"](?:[wax]|r\+)|\bopen\b[^\n;]*['"]\+?[>]` +
+		`|['"](?:g?sed|perl)['"]\s*,\s*['"]-[A-Za-z0-9]*i|inplace\s*=\s*True|openSync\([^)\n]*,\s*['"][wa]`)
+	// codeCallRe は書く呼び出しの名前。文字列の中身を消したコードで探す（print('rename') を数えない）
+	codeCallRe = regexp.MustCompile(`\.write\(|write_(?:text|bytes)\(` +
+		`|os\.(?:replace|rename|remove|unlink|makedirs|mkdir|truncate|system|popen)\(|shutil\.(?:copy|move|rmtree)|subprocess\.` +
+		`|\.unlink\(|\.touch\(|\.mkdir\(|\.rename\(|\b(?:copy|move)\(` +
+		`|writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|mkdirSync|copyFile|truncateSync|writeSync|cpSync` +
+		`|\$\^I\b|File\.(?:write|delete|rename)|FileUtils\.|\bunlink\b|\brename\b|Deno\.(?:write|remove|rename|copy)`)
+	codeStdoutRe = regexp.MustCompile(`(?:sys|process)\.std(?:out|err)\.write\(|StringIO\(\)\.write\(`)
+	codeLitRe    = regexp.MustCompile("(['\"`])([^'\"`\\n]{0,300})['\"`]")
 	codeFileRe   = regexp.MustCompile(`^[\w.-]+\.[A-Za-z0-9]{1,8}$`)
+	codeConcatL  = regexp.MustCompile(`\+\s*$`)
+	codeConcatR  = regexp.MustCompile(`^\s*\+`)
 )
 
-// code はインラインのスクリプトが worktree の中へ書くかを見る。書く呼び出しがあり、worktree の中を指す文字列があれば数える。
-// fallback なら、作業フォルダが worktree の中で絶対パスの文字列が無いもの（相対パスを組み立てて書く）も数える。
+// code はインラインのスクリプトが worktree の中へ書くかを見る（codeArgs の引数の無い形）。
 func (b *bashReader) code(code, cwd string, fallback bool) string {
+	return b.codeArgs(code, cwd, fallback, nil)
+}
+
+// codeArgs はインラインのスクリプトが worktree の中へ書くかを見る。書く呼び出しがあり、worktree の中を指す文字列か引数（args）があれば数える。
+// fallback なら、作業フォルダが worktree の中で、パスの文字列と引数が全部 worktree の外の絶対パスと言えないもの（相対パスを組み立てて書く）も数える。
+// 読むだけに使う文字列（open('x')）は数えない。足し合わせの片割れ（'docs' + '/a.md' の '/a.md'）は絶対パスに数えない。
+func (b *bashReader) codeArgs(code, cwd string, fallback bool, args []shWord) string {
 	c := codeStdoutRe.ReplaceAllString(code, "")
-	m := codeWriteRe.FindString(c)
+	m := codeModeRe.FindString(c)
+	if m == "" {
+		m = codeCallRe.FindString(codeLitRe.ReplaceAllString(c, "''"))
+	}
 	if m == "" {
 		return ""
 	}
-	abs := false
+	// os.system('…')・subprocess.run('…', shell=True) の文字列はシェルの command として読む
+	if strings.Contains(m, "system") || strings.Contains(m, "popen") || strings.Contains(m, "subprocess") {
+		for _, l := range codeLitRe.FindAllStringSubmatch(c, -1) {
+			if how := b.script(l[2], cwd, 1); how != "" {
+				return oneLine(m) + " の " + how
+			}
+		}
+	}
+	paths, outside := 0, true
 	for _, ix := range codeLitRe.FindAllStringSubmatchIndex(c, -1) {
 		s := c[ix[4]:ix[5]]
 		if codeReadOnly(c[:ix[0]], c[ix[1]:]) {
@@ -1088,14 +1462,25 @@ func (b *bashReader) code(code, cwd string, fallback bool) string {
 		if strings.Contains(s, "://") || !strings.Contains(s, "/") && !codeFileRe.MatchString(s) || strings.ContainsAny(s, " \t") {
 			continue
 		}
-		if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~") {
-			abs = true
-		}
 		if b.inside(shWord{s: s}, cwd) {
 			return oneLine(m) + " で " + s
 		}
+		paths++
+		fragment := codeConcatL.MatchString(c[:ix[0]]) || codeConcatR.MatchString(c[ix[1]:])
+		if fragment || !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "~") {
+			outside = false
+		}
 	}
-	if fallback && !abs && cwd != "" && b.inside(shWord{s: "."}, cwd) {
+	for _, a := range args {
+		if b.inside(a, cwd) {
+			return oneLine(m) + " で " + a.s
+		}
+		paths++
+		if p, ok := b.path(a, ""); !ok || !filepath.IsAbs(p) {
+			outside = false
+		}
+	}
+	if fallback && (paths == 0 || !outside) && cwd != "" && b.inside(shWord{s: "."}, cwd) {
 		return oneLine(m) + " で作業フォルダの中"
 	}
 	return ""
@@ -1145,7 +1530,29 @@ func (b *bashReader) git(args []shWord, cwd string) string {
 		default:
 			sub := args[i].s
 			rest := args[i+1:]
+			if slices.ContainsFunc(rest, func(w shWord) bool { return w.s == "--help" || w.s == "-h" }) {
+				return ""
+			}
+			if sub == "format-patch" || sub == "worktree" && len(rest) > 0 && rest[0].s == "add" {
+				for k, w := range rest {
+					switch {
+					case sub == "format-patch" && (w.s == "-o" || w.s == "--output-directory") && k+1 < len(rest):
+						if b.inside(rest[k+1], dir) {
+							return "git format-patch -o " + rest[k+1].s
+						}
+					case sub == "worktree" && k > 0 && !strings.HasPrefix(w.s, "-"):
+						if b.inside(w, dir) {
+							return "git worktree add " + w.s
+						}
+						return ""
+					}
+				}
+				return ""
+			}
 			if !gitWrites[sub] {
+				return ""
+			}
+			if sub == "add" && slices.ContainsFunc(rest, func(w shWord) bool { return w.s == "-n" || w.s == "--dry-run" }) {
 				return ""
 			}
 			if sub == "stash" && len(rest) > 0 && (rest[0].s == "list" || rest[0].s == "show") {
@@ -1193,7 +1600,7 @@ func (b *bashReader) goCmd(args []shWord, cwd string) string {
 	}
 	w := false
 	switch subs[0] {
-	case "generate", "fmt", "get":
+	case "generate", "fmt", "get", "fix":
 		w = true
 	case "mod":
 		w = len(subs) > 1 && (subs[1] == "tidy" || subs[1] == "edit" || subs[1] == "vendor" || subs[1] == "init")
