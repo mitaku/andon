@@ -101,7 +101,7 @@ sees() {
 }
 
 # check_place <パス>: 検査の置き場（internal/gate/gate.go の CheckPlaces に model/ を足したもの）のうち、Markdown でないファイルか。
-# adr-index.sh は、ここに書いた「ADR-NNNN 決めたこと N」を索引の「守るもの」と照らす。注釈だけを消す PR でも落ちうるので、
+# adr-index.sh は、ここに書いた「ADR-NNNN 決めたこと N」を索引の行（在るか・「まだ実装していない」でないか）と照らす。注釈だけを変える PR でも落ちうるので、
 # 置き場のファイルを変えたら adr-index.sh を足す。並びは CheckPlaces の写しで、tests/ci.sh が glob ごとに選ぶかを見る
 check_place() {
   case "$1" in *.md) return 1 ;; esac
