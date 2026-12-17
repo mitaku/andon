@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | 1 | 進め方の全体を 1 枚に描き、最初に変える所を 2 つに絞る | この ADR | 記録 | 生きている |
 | 2 | 進め方は 頼む・作る・入れる・見つける・減らす の 5 段にし、`docs/design.md` の 1 節に置く | `docs/design.md` | 文 | 生きている |
-| 3 | gate は、古い base を差し戻しの理由にしない。Chief of Staff は、衝突の無い rebase を頼まない | この ADR | まだ無い | まだ実装していない |
+| 3 | gate は、古い base を差し戻しの理由にしない。Chief of Staff は、衝突の無い rebase を頼まない | `internal/gate/decide.go`・`internal/issue/merge.go`・`internal/issue/impact.go`・`package/skills/chief-of-staff/playbooks/finish.md`・`docs/contract.md` | 検査 | 生きている |
 | 4 | main が赤くなったら、直すか戻す仕事を次に起動する 1 本にする | `package/skills/chief-of-staff/playbooks/cut.md` | 文 | 生きている |
 | 5 | 前の決定は許可ではない。オーナーに聞き直すのは、決めた 5 種に当たる決定を覆すときだけにする | `package/skills/chief-engineer/SKILL.md` の「オーナーに聞く線」の f の行と「前の文書の決定を覆すとき」 | 検査 | 生きている |
 | 6 | 振り返りは、前の決定があることだけを理由に直しを見送らない | `package/skills/retro/SKILL.md` の §3「前の決定の捨てた案を照らす」 | 検査 | 生きている |

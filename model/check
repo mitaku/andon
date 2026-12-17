@@ -3,10 +3,12 @@
 # 手元も CI（.github/workflows/model.yml）もこれを打つ。全部通れば終了コード 0。
 #   1. 本物のモデルが規則を全部守り、どの状態からも先がある。調べる規則は控え（expected.txt の rule）と同じ。
 #      規則は 2 種類: IssueRules.cfg の INVARIANT（検査器が調べる）と「\* REACH」の行（状態の図を reach.mjs が読む。ADR-0032 決めたこと 9）
-#      モデルは 2 つの写しで調べる（ADR-0068 決めたこと 18 の細部）: 積んだ課題の動きを持ち、予約と遅れの動きを持たない写し（Spec）と、
-#      予約と遅れの動きを持ち、前の課題を持たない課題だけの写し（ReserveSpec）。設定は IssueRules.cfg の SPECIFICATION だけを替えたもの。
-#      INVARIANT は写しごとに検査器が調べ、REACH は 2 つの状態の図を合わせて読む（同じ Next なので、合わせた図も Next で閉じている）
-#   2. 状態の数が控え（expected.txt の states と states-reserve）と同じ
+#      モデルは 3 つの写しで調べる（ADR-0068 決めたこと 18 の細部）: 積んだ課題の動きを持ち、予約と取り込みの動きを持たない写し（Spec）と、
+#      予約と遅れの動きを持ち、前の課題を持たない課題だけの写し（ReserveSpec）と、積んだ課題だけで載せ替えたあとの遅れを持つ写し
+#      （StackedSpec。ADR-0086 決めたこと 3）。設定は IssueRules.cfg の SPECIFICATION だけを替えたもの。
+#      INVARIANT は写しごとに検査器が調べ、REACH は 3 つの状態の図を合わせて読む（図ごとに状態の番号を分けた、別々の図の和）。
+#      状態の定義との照らし（4）は Spec と ReserveSpec の図で見る（StackedSpec は Next の行動を減らした写しで、OtherPRMergesStacked を足す）
+#   2. 状態の数が控え（expected.txt の states と states-reserve と states-stacked）と同じ
 #   3. 壊した見本（broken/）がどれも、控え（expected.txt の broken）に書いた規則の破れで落ちる（REACH の規則の見本は、INVARIANT を守ったうえで落ちる）
 #      見本の BrokenNext は、本物の Next の行動を並べるか、並べない理由を見本の「\* OMIT <行動> <理由>」の行に持つ（next.mjs）
 #   4. モデルの状態の図と課題の状態の定義（process/states/issue.yaml）を、対応表（issue-map.txt）で 2 方向に照らす（conform.mjs）
@@ -106,6 +108,10 @@ draft_check() {
   if grep -qx 'SPECIFICATION Spec' "$dir/$module.cfg" && grep -qx 'ReserveSpec == .*' "$dir"/*.tla; then
     sed 's/^SPECIFICATION Spec$/SPECIFICATION ReserveSpec/' "$dir/$module.cfg" >"$tmp/run/$module.Reserve.cfg"
     specs="$module $module.Reserve"
+    if grep -qx 'StackedSpec == .*' "$dir"/*.tla; then
+      sed 's/^SPECIFICATION Spec$/SPECIFICATION StackedSpec/' "$dir/$module.cfg" >"$tmp/run/$module.Stacked.cfg"
+      specs="$specs $module.Stacked"
+    fi
   fi
   for spec in $specs; do
     n=$((n + 1))
@@ -125,8 +131,11 @@ draft_check() {
     if [ "$n" -eq 1 ]; then
       echo "ok   状態の数 $got（控えとは比べていない）"
       graphs="$tmp/graph$n.dot"
-    else
+    elif [ "$n" -eq 2 ]; then
       echo "ok   予約の写しの状態の数 $got（控えとは比べていない）"
+      graphs="$graphs:$tmp/graph$n.dot"
+    else
+      echo "ok   積んだ課題の遅れの写しの状態の数 $got（控えとは比べていない）"
       graphs="$graphs:$tmp/graph$n.dot"
     fi
   done
@@ -204,10 +213,13 @@ want=$(awk '$1 == "states" { print $2 }' "$here/expected.txt")
 [ -n "$want" ] || fail "expected.txt に states の行が無い"
 want_reserve=$(awk '$1 == "states-reserve" { print $2 }' "$here/expected.txt")
 [ -n "$want_reserve" ] || fail "expected.txt に states-reserve の行が無い"
+want_stacked=$(awk '$1 == "states-stacked" { print $2 }' "$here/expected.txt")
+[ -n "$want_stacked" ] || fail "expected.txt に states-stacked の行が無い"
 
 # 予約の写しの設定: IssueRules.cfg の SPECIFICATION だけを替える（規則は同じ）
 grep -qx 'SPECIFICATION Spec' "$here/IssueRules.cfg" || fail "IssueRules.cfg に「SPECIFICATION Spec」の行が無い（予約の写しの設定を作れない）"
 sed 's/^SPECIFICATION Spec$/SPECIFICATION ReserveSpec/' "$here/IssueRules.cfg" >"$tmp/run/IssueReserve.cfg"
+sed 's/^SPECIFICATION Spec$/SPECIFICATION StackedSpec/' "$here/IssueRules.cfg" >"$tmp/run/IssueStacked.cfg"
 
 # 1・2. 本物のモデル（2 つの写し）。copy_check <設定> <状態の図> <控えの数> <写しの名前>
 copy_check() {
@@ -226,13 +238,15 @@ copy_check() {
 }
 copy_check IssueRules.cfg "$tmp/graph.dot" "$want" "積んだ課題の写し（Spec）"
 copy_check IssueReserve.cfg "$tmp/reserve.dot" "$want_reserve" "予約の写し（ReserveSpec）"
-# 2 つの状態の図を「:」で区切って渡す（reach.mjs と conform.mjs が図ごとに状態の番号を分けて、1 つの図として読む）
+copy_check IssueStacked.cfg "$tmp/stacked.dot" "$want_stacked" "積んだ課題の遅れの写し（StackedSpec）"
+# 状態の図を「:」で区切って渡す（reach.mjs と conform.mjs が図ごとに状態の番号を分けて、1 つの図として読む）。
+# REACH は 3 つの写しを合わせて読み、状態の定義との照らしは Next で歩む 2 つの写しで見る
 all="$tmp/graph.dot:$tmp/reserve.dot"
 for r in $reach_names; do
-  reach "$all" "$r"
+  reach "$all:$tmp/stacked.dot" "$r"
   if [ "$code" -ne 0 ]; then
     sed 's/^/     | /' "$tmp/reach" >&2
-    fail "モデルが規則 $r を破った（2 つの写しの状態の図を合わせて reach.mjs が読んだ。上の行）"
+    fail "モデルが規則 $r を破った（3 つの写しの状態の図を合わせて reach.mjs が読んだ。上の行）"
   fi
   cat "$tmp/reach"
 done
@@ -275,7 +289,8 @@ while read -r kind module rule; do
       fail "見本 $module が INVARIANT の破れで落ちた・検査器が終わらなかった（終了コード $code。$rule の破れだけで落ちるはず）"
     fi
     reach "$tmp/broken.dot" "$rule"
-    if [ "$code" -ne 1 ] || ! grep -q "^FAIL $rule:" "$tmp/reach"; then
+    # 名前違い（除く行動が図に無い）や図が読めない FAIL でなく、行けない状態の FAIL で落ちることを見る
+    if [ "$code" -ne 1 ] || ! grep -q "^FAIL $rule: 「.*」まで行けない状態が" "$tmp/reach"; then
       sed 's/^/     | /' "$tmp/reach" >&2
       fail "見本 $module が $rule の破れで落ちない（reach.mjs の終了コード $code）"
     fi

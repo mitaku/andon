@@ -65,11 +65,6 @@ func decideReasons(t *testing.T) []string {
 			f.SettingsReason = reasonSettingsWriter.Text()
 		},
 		func(f *Facts) { f.RepoKnown = false },
-		func(f *Facts) {
-			f.StaleBase = []string{"tests/a.sh", "tests/b.sh", "tests/c.sh", ".github/workflows/x.yml"}
-		},
-		func(f *Facts) { f.BaseUnread = true },
-		func(f *Facts) { f.OwnChecks = []string{"tests/a.sh"}; f.BaseAhead = 2 },
 		func(f *Facts) { f.Tier = "C" },
 		func(f *Facts) { f.Checks[0].OK = false },
 		func(f *Facts) { f.GitHubChecks = GitHubChecks{"failure", []string{"test"}} },

@@ -3,6 +3,7 @@
 - 日付: 2026-12-11
 - 出典: オーナーの答え 2026-12-11。問いは「main の ruleset から base の最新を外したあと、main より遅れた PR を取り直させるのを、検査の置き場が動いたときだけにしてよいか」で、オーナーは推奨案「検査の置き場が動いたときだけ取り直す。gate の守りは残し、ファイルが重なるだけの PR には取り直しを頼まない形に手引きを直す」を選んだ。改める決定は [ADR-0068](../adr/0068-reserve-then-update.md) 決めたこと 5 の「働かない repo では、gate の守りも手引きの表も今のままにする」のうち、手引きの表の `overlap` だけの行。
 - 覆す: [2026-11-27-adr-0068-reserve-then-update.md](2026-11-27-adr-0068-reserve-then-update.md) のうち、仕組みが働かない repo で、Chief of Staff の手引きの影響の表を今のままにすること（一部。`overlap` だけの行だけ）
+- 覆された（一部。gate の古い base の守りを変えないことと、検査の置き場が動いたときに取り直しを頼むこと）: [2026-12-16-adr-0086-lighter-sdlc.md](2026-12-16-adr-0086-lighter-sdlc.md)
 
 Chief of Staff は、マージのあとの影響で、ファイルが重なるだけ（衝突しない）の `review` の課題に rebase を頼まない。仕組みが働く repo か（`reserve_update`）によらない。取り直しを頼むのは、ぶつかるときと、`review` の課題で検査の置き場が動いたとき（`checks_moved`）だけである。手引きは `package/skills/chief-of-staff/playbooks/finish.md` のマージのあとの影響の表。
 

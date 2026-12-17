@@ -58,7 +58,7 @@ type GateDetail struct {
 	Reasons  []string `json:"reasons"`
 	Record   string   `json:"record,omitempty"`
 	Unsent   string   `json:"unsent,omitempty"`
-	// RulesetUnread は、approve・needs_human のあと、仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが
+	// RulesetUnread は、dispatcher が自分でマージする approve のあと、仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが
 	// 止まっている（internal/issue/merge.go の guardLost）。真なら needs_human でも Chief of Staff に届ける
 	RulesetUnread bool `json:"ruleset_unread,omitempty"`
 }
@@ -91,8 +91,8 @@ type ImpactDetail struct {
 	Sha           string            `json:"sha,omitempty"`
 }
 
-// ImpactNoticeRow は impact の issues の1行（影響を受けた課題）。ChecksMoved は前のバージョンの通知に無いので、
-// 無い（nil）ときは書かず、空の配列は [] と書く（omitzero）。
+// ImpactNoticeRow は impact の issues の1行（影響を受けた課題）。ChecksMoved は、2026-12-17 までのバージョンが積んだ通知だけが持つ
+// （今は書かない。ADR-0086 決めたこと 3）。控えに残った通知を読んで書き戻せるように欄を残し、無い（nil）ときは書かず、空の配列は [] と書く（omitzero）。
 type ImpactNoticeRow struct {
 	BriefRefs   []string `json:"brief_refs"`
 	ChecksMoved []string `json:"checks_moved,omitzero"`

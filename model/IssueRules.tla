@@ -111,13 +111,14 @@ R23_ReserveMergesOnlySeen == (resvMerged /\ required) => resv = "seen"
 R24_NoReserveAfterCancel == cancel => resv = "none"
 
 \* R25 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo でも成り立つ
-\*     （遅れた PR は、予約を受けた dispatcher が取り込ませ、gate が判定し直す）。IssueRules.cfg の REACH の行。除くのは、やめる・
+\*     （遅れた PR は、予約を受けた dispatcher が取り込ませ、gate が判定し直す）。働かない repo で遅れた PR と、積んだ課題が載せ替えたあとに
+\*     遅れた PR でも成り立つ（gate は古い base を差し戻しの理由にしない。ADR-0086 決めたこと 3）。IssueRules.cfg の REACH の行。除くのは、やめる・
 \*     gate を待たないオーナーの先回りのマージ・gate が決める前の予約のマージ・担当の衝突の無い rebase と、Chief of Staff が rebase を
 \*     頼むこと（仕組みが働く repo では頼まない。ADR-0068 決めたこと 5）と、オーナーが ruleset を戻すこと（仕組みが働く repo のままでも
 \*     マージまで行けることを見る。戻せば GitHub が遅れを断らなくなるので、戻す道を数えると、取り込みが無くても成り立ってしまう）
 
-\* R26 オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として古い base を見ずに決めた判定（approve・
-\*     needs_human）は、取り消しもマージもせず、だれの PR への push も、Chief of Staff の止めも、Chief of Staff が担当へ返すことも借りずに、
+\* R26 オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として決めた、dispatcher が自分でマージする approve
+\*     （needs_human と merge: person の approve は回し直さない。ADR-0086 決めたこと 3）は、取り消しもマージもせず、だれの PR への push も、Chief of Staff の止めも、Chief of Staff が担当へ返すことも借りずに、
 \*     gate がいまの ruleset で判定し直した形まで行ける（dispatcher が ruleset を読み直し、gate の問いを閉じて同じ head で回し直す。
 \*     internal/issue/merge.go guardLost。ADR-0068 決めたこと 5）。IssueRules.cfg の REACH の行（R26_RegateAfterRulesetRevert lost = FALSE）。
 \*     除くのは、やめる・マージの 5 つ（マージしたあとは回し直さない）・判定のあとの push・止める・オーナーの答えで担当へ返す・rebase を頼む

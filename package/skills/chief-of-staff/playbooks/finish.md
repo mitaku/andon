@@ -37,13 +37,12 @@
 | 通知そのものが `<id> impact: … の影響を集められなかった（…）`（dispatcher が3回打って諦めた） | 確かめる | `andon issue impact <id>` を手で打って JSON を読み、下の行で決める。また落ちれば理由（gh・fetch）をオーナーへ知らせる |
 | `error`（branch・worktree が読めない） | 確かめる | `kanban show <id>`・`git worktree list` で branch を確かめる（規約6）。直せなければオーナーへ知らせる |
 | `stacked_on` が、マージした課題そのもの（前の課題の PR の上に積んだ課題） | 影響なし（gate が載せ替えを頼む） | 何もしない。依頼書が前の課題のファイルを名指していても（`brief_refs`）、前の課題の変更は積んだときにもう読んでいるので、手を止めさせない。積んだ課題の PR が open なら、dispatcher が gate を回し直し、gate が担当へ `andon issue restack` での載せ替えを頼む（ADR-0067 決めたこと 11・12）。積んだ PR がもう前の課題の branch へマージされていたら、上の片付けの表の「既定の branch でない base」の行のとおり手で片付ける |
-| `stacked_on` があり、マージしたのがほかの課題 | rebase を頼まない | `conflict`・`overlap`・`checks_moved` があっても rebase を頼まない（前の課題が main に入ったときの載せ替えで、まとめて取り込む）。`brief_refs` があれば、下の「前提」の行と同じに一度止めて向きを確かめる（rebase は頼まない）。無ければ何もしない |
+| `stacked_on` があり、マージしたのがほかの課題 | rebase を頼まない | `conflict`・`overlap` があっても rebase を頼まない（前の課題が main に入ったときの載せ替えで、まとめて取り込む）。`brief_refs` があれば、下の「前提」の行と同じに一度止めて向きを確かめる（rebase は頼まない）。無ければ何もしない |
 | マージした PR が、その課題の**前提**を変えた: `brief_refs` があるか、PR が ADR・設計書・約束（contract・schema）・skill を変えていて、依頼書の「なぜ」「入力」「完了条件」に関わる（PR と依頼書を読んで決める） | **一度止めて向きを確かめる** | 担当へ `hc send <agent> "<マージした id>（タイトル）が入り <PR> で <ファイル> が変わった。次の commit の前に手を止めて読み、依頼書の追記を待って"`。向きが変わらなければ「変わらない。そのまま続けて」、変われば依頼書に `## 追記（<日付>）` を足して「追記した。読んでから続けて」（`conflict` もあれば rebase も一緒に頼む）。向きを決めるのが決断（4種・委譲の外）ならオーナーへ1問（ask-one-by-one skill）。担当は止めたまま |
 | `conflict: true` | **rebase を頼む** | 担当へ `hc send <agent> "<マージした id>（タイトル）が main に入り、<conflict_files> でぶつかる。origin の main に rebase して衝突を解き、検査を通して push。review にいたら kanban start で戻してから。Review: on か、差分がレベル B・C ならレビューを頼み直す"` |
-| 通知の `reserve_update: true`（repo が仕組みの働く repo。ruleset が base の最新と印 `andon/gate` の両方を求める）で、`conflict` でない（`checks_moved`・`overlap` だけ） | 影響なし（取り込みに任せる） | 何もしない。`review` にいても rebase を頼まない。遅れた PR のマージは GitHub が断り、main を取り込んだ head を gate が判定し直してから入る（ADR-0068 決めたこと 5）。`reserve_update` が無いか `false` なら下の行で決める |
-| `checks_moved` があって、`review` にいる | **rebase を頼む** | 担当へ `hc send <agent> "<マージした id>（タイトル）が main に入り、検査の置き場 <checks_moved> が変わった。origin の main に rebase して新しい検査で checks を通し直し、push。kanban start で戻してから。Review: on か、差分がレベル B・C ならレビューを頼み直す"`。gate が通したあとでも頼む（古い base の checks のままマージされると main が赤になる） |
-| `overlap` だけ（衝突しない）で、`review` にいる | 影響なし（取り直しを頼まない） | 何もしない。ファイルが重なるだけでは rebase を頼まない。取り直すのは、ぶつかるときと、検査の置き場が動いたとき（上の行）だけ。検査の置き場が動いたのに古い base の checks のまま通っていれば、gate が古い base として返す。PR 自身が検査の置き場を変えていて main が進んだときも同じ（`internal/gate/decide.go`） |
-| `overlap` だけで、`doing`（`checks_moved` があっても） | 影響なし（いまは） | 何もしない。担当は main が進んだだけでは取り直さない。検査の置き場が古い base のまま ready すると gate が返す |
+| 通知の `reserve_update: true`（repo が仕組みの働く repo。ruleset が base の最新と印 `andon/gate` の両方を求める）で、`conflict` でない（`overlap` だけ） | 影響なし（取り込みに任せる） | 何もしない。`review` にいても rebase を頼まない。遅れた PR のマージは GitHub が断り、main を取り込んだ head を gate が判定し直してから入る（ADR-0068 決めたこと 5）。`reserve_update` が無いか `false` なら下の行で決める |
+| `overlap` だけ（衝突しない）で、`review` にいる | 影響なし（取り直しを頼まない） | 何もしない。ファイルが重なるだけでは rebase を頼まない。取り直すのはぶつかるときだけで、検査の置き場が動いても頼まない（gate は古い base を差し戻しの理由にしない。ADR-0086 決めたこと 3） |
+| `overlap` だけで、`doing` にいる | 影響なし（いまは） | 何もしない。担当は main が進んだだけでは取り直さない |
 | 上のどれでもない | 影響なし | 何もしない |
 
 - 決めたことは、オーナーがいるターンならその返事で知らせる（`S-0011（…）に rebase を頼んだ。S-0012（…）は止めて、向きを確かめている。`）。影響なしだけなら `andon news ack` を打って文は書かない。

@@ -151,7 +151,7 @@ case "\$*" in
         {contexts: {pageInfo: {hasNextPage: (length > \$off + 100), endCursor: ((\$off + 100) | tostring)}, nodes: .[\$off:\$off + 100]}} end)}}]}}}}}' \$d/rollup.json ;;
   "api --paginate --slurp repos/example/app/pulls/7/files") cat \$d/files.json ;;
   "pr diff 7 --repo example/app") cat \$d/diff ;;
-  "api repos/example/app/compare/"*)   # gate の古い base: compare.json が無ければ、既定ブランチは PR の分かれ目から進んでいない
+  "api repos/example/app/compare/"*)   # 既定ブランチとの比べ。今の andon は読まない（ADR-0086 決めたこと 3）。読み戻したら気づけるよう答えは残す
     if [ -f \$d/compare.json ]; then cat \$d/compare.json; else echo '{"ahead_by":0,"files":[]}'; fi ;;
   "api repos/example/app --jq .default_branch")   # branchfail があれば、その文を stderr に出して落ちる（既定の branch が読めない）
     if [ -f \$d/branchfail ]; then cat \$d/branchfail >&2; exit 1; fi; echo main ;;
@@ -1025,20 +1025,17 @@ watch_due "$ce2"; dispatcher
 [ "$(marks "$head")" = 1 ] && lastmark "$head" | grep -q 'state=success -f description=andon gate: 仕様・設計の文書です。メンテナーがマージします$' ||
     die "Chief Engineer の文書の PR に緑を書かない: $(lastmark "$head")"
 [ ! -e "$L/issues/$ce2/library/gate" ] || die 'Chief Engineer の課題に gate を回した'
-# 分かれ目より後に既定ブランチで検査の置き場が変わったら、緑のまま残さず赤（実装の PR の「base が古い」と同じ読み。ADR-0056 決めたこと 19）
+# 分かれ目より後に既定ブランチで検査の置き場が変わっても緑を保つ（ADR-0086 決めたこと 3。既定ブランチとの比べを読まない）
 echo '{"ahead_by":1,"files":[{"filename":"tests/adr-index.sh","previous_filename":null}]}' > "$tmp/gh/compare.json"
-watch_due "$ce2"; dispatcher
-[ "$(marks "$head")" = 2 ] && grep -q 'state=failure -f description=andon gate: 作った側が直してから出し直す変更です（PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（tests/adr-index.sh）' <<<"$(lastmark "$head")" ||
-    die "既定ブランチで検査の置き場が動いたのに、Chief Engineer の文書の PR の緑を赤にしない: $(lastmark "$head")"
-# 検査の置き場でないファイルだけが動いたなら緑に戻す（取り直した base と同じ）
-echo '{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}' > "$tmp/gh/compare.json"
+: > "$tmp/gh/calls"
 watch_due "$ce2"; dispatcher; rm "$tmp/gh/compare.json"
-[ "$(marks "$head")" = 3 ] && grep -q 'state=success -f description=andon gate: 仕様・設計の文書です。メンテナーがマージします$' <<<"$(lastmark "$head")" ||
-    die "検査の置き場の動いていない Chief Engineer の文書の PR を緑に戻さない: $(lastmark "$head")"
-ok 'Chief Engineer の文書の PR は、分かれ目より後に既定ブランチで検査の置き場が変わったら赤、変わっていなければ緑'
+[ "$(marks "$head")" = 1 ] && grep -q 'state=success -f description=andon gate: 仕様・設計の文書です。メンテナーがマージします$' <<<"$(lastmark "$head")" ||
+    die "既定ブランチで検査の置き場が動いたら、Chief Engineer の文書の PR の緑を書き直した: $(lastmark "$head")"
+! grep -q '^api repos/example/app/compare/' "$tmp/gh/calls" || die "Chief Engineer の文書の PR で既定ブランチとの比べを読んだ: $(grep compare "$tmp/gh/calls")"
+ok 'Chief Engineer の文書の PR は、分かれ目より後に既定ブランチで検査の置き場が変わっても緑を保つ'
 (cd "$cwt2" && HC_TERMINAL_ID=t7 kanban start "$ce2" >/dev/null)   # オーナーと話し直す（doing に戻った）
 watch_due "$ce2"; dispatcher
-[ "$(marks "$head")" = 4 ] && grep -q 'state=failure -f description=andon gate: 作った側が直しています$' <<<"$(lastmark "$head")" && kanban show "$ce2" --json | jq -e '.issue.status == "doing"' >/dev/null ||
+[ "$(marks "$head")" = 2 ] && grep -q 'state=failure -f description=andon gate: 作った側が直しています$' <<<"$(lastmark "$head")" && kanban show "$ce2" --json | jq -e '.issue.status == "doing"' >/dev/null ||
     die "doing に戻った Chief Engineer の文書の PR の緑を赤にしない: $(lastmark "$head")"
 ok 'Chief Engineer の文書の PR は、review に入って PR を読んだとき緑（仕様・設計の文書です）、doing に戻ったら赤。閉じた PR には書かない（ADR-0056 A6）'
 HC_TERMINAL_ID=t5 kanban done "$ce2" >/dev/null
@@ -1699,7 +1696,7 @@ rm -f "$tmp/gh/compare.json"
 EOF
 : > "$tmp/dispatcher.log"; u0=$(updates)
 to_gate "$id" docs/a.md; h0=$head
-jq -e '.decision == "approve" and .reserve_update == true and .base_ahead == 1' "$L/issues/$id/library/gate/$h0.json" >/dev/null ||
+jq -e '.decision == "approve" and .reserve_update == true and (has("base_ahead") | not)' "$L/issues/$id/library/gate/$h0.json" >/dev/null ||
     die "前提: 働く repo で遅れた PR を gate が approve していない: $(jq -c '{decision, reasons, reserve_update, base_ahead}' "$L/issues/$id/library/gate/$h0.json")"
 [ ! -e "$tmp/gh/merges" ] || ! grep -q -- "--match-head-commit $h0\$" "$tmp/gh/merges" || die '遅れた PR に gh pr merge を打った'
 [ "$(hv "$id")" = "approve $h0" ] && jq -e --arg t "$id" '.[$t].approved != null and .[$t].approved != ""' "$mergerec" >/dev/null ||

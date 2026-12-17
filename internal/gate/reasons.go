@@ -44,8 +44,6 @@ func oldReason(re string, to func(m []string) string) *recordReason {
 	return &recordReason{rewrite: rewrite{re: regexp.MustCompile(re), to: to}}
 }
 
-const restackTail = "既定ブランチへ rebase して checks を回し直す"
-
 var (
 	reasonNotReview  = newReason("kanban の課題が review でない（%s）", "", fixed("作業がまだ確認待ちになっていない"))
 	reasonReportHead = newReason("report.json の commit が PR の head と違う", "（andon issue submit からやり直す）",
@@ -64,16 +62,8 @@ var (
 		fixed("作業の設定（レビューの要否・直す指摘の重さ）を確かめられない"))
 	reasonSettingsWriter = newReason("issue.yaml の review・must_fix", "を最後に書いたのが Chief of Staff（config.yaml の chief_of_staff）でない・記録と値が違う",
 		fixed("作業の設定（レビューの要否・直す指摘の重さ）を確かめられない"))
-	reasonRepoUnknown = newReason("条件表の repos にこの repo が無い", "（検査を回せない）", fixed("この repo の確かめ方が設定に無い（検査を回せない）"))
-	reasonDelegation  = newReason("delegation: merge=%s < tier %s", "", fixed("自動でマージしてよい範囲を超える変更"))
-	reasonStaleBase   = newReason("base が古い: PR の分かれ目より後に既定ブランチで検査の置き場が変わった（%s）。", restackTail, func(m []string) string {
-		return "PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（" + m[1] + "）。この PR の CI は今の検査を通っていないので、既定ブランチに rebase して CI を回し直す"
-	})
-	reasonOwnChecksBehind = newReason("base が古い: PR が検査の置き場を変えた（%s）のに、PR の分かれ目より後に既定ブランチが %d commit 進んだ。", restackTail, func(m []string) string {
-		return "この PR は検査を変えた（" + m[1] + "）が、PR の元の既定ブランチより後に既定ブランチが " + m[2] + " commit 進んだ。この PR の CI はその変更を通っていないので、既定ブランチに rebase して CI を回し直す"
-	})
-	reasonStaleBaseUnread = newReason("base が古い: PR の分かれ目より後の既定ブランチの変更が多く", "、検査の置き場が変わったか読み切れない。"+restackTail,
-		fixed("PR の元の既定ブランチが古く、その後の変更が多くて検査が変わったか確かめられない。既定ブランチに rebase して CI を回し直す"))
+	reasonRepoUnknown   = newReason("条件表の repos にこの repo が無い", "（検査を回せない）", fixed("この repo の確かめ方が設定に無い（検査を回せない）"))
+	reasonDelegation    = newReason("delegation: merge=%s < tier %s", "", fixed("自動でマージしてよい範囲を超える変更"))
 	reasonCheck         = newReason("check: %s", "", func(m []string) string { return "検査が落ちた: `" + m[1] + "`" })
 	reasonChecksFailed  = newReason("GitHub の checks が落ちた: %s", "", func(m []string) string { return "CI が落ちた: " + m[1] })
 	reasonChecksUnknown = newReason("GitHub の checks に通すか決められない状態がある: %s", "", func(m []string) string { return "CI に結果を判定できないものがある: " + m[1] })
@@ -111,7 +101,14 @@ var reasonTable = []*recordReason{
 	reasonBehind, reasonRestack, reasonPrevGone, reasonStackedBase, reasonStackedDraft,
 	oldReason(`^fork の PR$`, fixed("fork からの PR")), // 2026-11 までの記録（今の gate は fork の PR に記録を書かない）
 	reasonBaseNotDefault, reasonAuthor, reasonSettingsUnset, reasonSettingsWriter, reasonRepoUnknown, reasonDelegation,
-	reasonStaleBase, reasonOwnChecksBehind, reasonStaleBaseUnread,
+	// 2026-12-17 までの古い base の記録（ADR-0086 決めたこと 3 で gate は作らなくなった）も同じに読む
+	oldReason(`^base が古い: PR の分かれ目より後に既定ブランチで検査の置き場が変わった（(.*)）。`, func(m []string) string {
+		return "PR の元の既定ブランチが古く、その後に既定ブランチで検査が変わった（" + m[1] + "）。この PR の CI は今の検査を通っていないので、既定ブランチに rebase して CI を回し直す"
+	}),
+	oldReason(`^base が古い: PR が検査の置き場を変えた（(.*)）のに、PR の分かれ目より後に既定ブランチが ([0-9]+) commit 進んだ。`, func(m []string) string {
+		return "この PR は検査を変えた（" + m[1] + "）が、PR の元の既定ブランチより後に既定ブランチが " + m[2] + " commit 進んだ。この PR の CI はその変更を通っていないので、既定ブランチに rebase して CI を回し直す"
+	}),
+	oldReason(`^base が古い: PR の分かれ目より後の既定ブランチの変更が多く`, fixed("PR の元の既定ブランチが古く、その後の変更が多くて検査が変わったか確かめられない。既定ブランチに rebase して CI を回し直す")),
 	reasonCheck, reasonChecksFailed, reasonChecksUnknown,
 	reasonReviewMissing, reasonReviewStale, reasonMustFixAgain, reasonMustFix, reasonWaivedHeavy,
 	reasonAcceptanceFail, reasonRun, reasonScreen,

@@ -37,9 +37,6 @@ func TestDecideBehind(t *testing.T) {
 			"GitHub の checks に通すか決められない状態がある: x"},
 		{"checks が無いまま時間が過ぎた", func(f *Facts) { f.GitHubChecks = GitHubChecks{State: "none"}; f.ChecksOverdue = true }, "behind",
 			"GitHub の checks が1つも無いまま 30 分過ぎた（条件表の github_checks: optional でない）"},
-		// 受け入れ条件 4: 古い base の 2 つの向きでは rebase を求めない（前の課題の branch が進んでいても）
-		{"PR が検査の置き場を変えて base が進んだ", func(f *Facts) { f.OwnChecks = []string{"tests/a.sh"}; f.BaseAhead = 3 }, "behind", ""},
-		{"base で検査の置き場が動いた", func(f *Facts) { f.StaleBase = []string{"tests/a.sh"}; f.BaseUnread = true }, "behind", ""},
 		// 受け入れ条件 5: 担当へ返す
 		{"draft でない", func(f *Facts) { f.StackedDraft = false }, "fix", ""},
 		{"向き先が前の課題の branch でも既定の branch でもない", func(f *Facts) { f.StackedBaseOK = false }, "fix", ""},

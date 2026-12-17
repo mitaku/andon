@@ -22,7 +22,7 @@ type engineerStaleFixture struct {
 	head string
 }
 
-func newEngineerStaleFixture(t *testing.T, strip string) *engineerStaleFixture {
+func newEngineerStaleFixture(t *testing.T) *engineerStaleFixture {
 	t.Helper()
 	const repo = "github.com/example/sample-site"
 	bin := ledgertest.Kanban(t)
@@ -73,9 +73,6 @@ esac
 		t.Fatal(err)
 	}
 	table["repos"] = map[string]any{}
-	if strip != "" {
-		table["repos"] = map[string]any{repo: map[string]any{"strip_prefix": strip}}
-	}
 	b, _ := json.Marshal(table)
 	if err := os.WriteFile(filepath.Join(pkg, "gate.json"), b, 0o644); err != nil {
 		t.Fatal(err)
@@ -116,7 +113,7 @@ func (f *engineerStaleFixture) read(name string) string {
 }
 
 // align は settle の印を揃える読みを 1 回打ち、書いた印の行（無ければ空）と log を返す。
-func (f *engineerStaleFixture) align(base string, have gate.Mark) (string, []string) {
+func (f *engineerStaleFixture) align(have gate.Mark) (string, []string) {
 	f.t.Helper()
 	is, err := f.l.Show("T-0001")
 	if err != nil {
@@ -125,134 +122,52 @@ func (f *engineerStaleFixture) align(base string, have gate.Mark) (string, []str
 	os.Remove(filepath.Join(f.gh, "posted"))
 	c := &ctx{l: f.l, id: "T-0001", issue: is}
 	var res contract.Settle
-	c.alignMark("example/sample-site", "7", f.head, base, have, &res)
+	c.alignMark("example/sample-site", f.head, have, &res)
 	return f.read("posted"), res.Log
 }
 
 var docGreen = gate.Mark{State: "success"}
 
-// ADR-0056 決めたこと 19: 文書の PR の印を、実装の PR の gate の「base が古い」と同じ読みで決める。
+// ADR-0086 決めたこと 3: 文書の PR は、既定ブランチで検査の置き場が動いても緑を保つ（古い base で赤にしない）。
+// 既定ブランチとの比べ・PR のファイル・ruleset を聞かない。偽の gh は、聞かれたら古い base に当たる答えを返す。
 func TestAlignMarkEngineerStaleBase(t *testing.T) {
 	stale := `{"ahead_by":2,"files":[{"filename":"tests/adr-index.sh","previous_filename":null}]}`
-	t.Run("分かれ目より後に検査の置き場が変わったら赤", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
+	own := `[[{"filename":"docs/adr/0002-design.md"},{"filename":"tests/adr-index.sh"}]]`
+	t.Run("分かれ目より後に検査の置き場が変わっても緑を保つ", func(t *testing.T) {
+		f := newEngineerStaleFixture(t)
 		f.answer("compare", stale)
-		posted, log := f.align("main", docGreen)
-		if !strings.Contains(posted, "statuses/"+f.head) || !strings.Contains(posted, "state=failure") || !strings.Contains(posted, "tests/adr-index.sh") {
-			t.Errorf("古い base の文書の PR を赤にしない: %q\nlog: %v", posted, log)
+		f.answer("files", own)
+		if posted, log := f.align(docGreen); posted != "" {
+			t.Errorf("古い base の文書の PR の緑を書き直した: %q\nlog: %v", posted, log)
 		}
-		if a := f.read("asked"); !strings.Contains(a, "compare/"+f.head+"...main") || !strings.Contains(a, "rules/branches/main") {
-			t.Errorf("PR の base と比べていない・ruleset を PR の base で読んでいない: %q", a)
+		if posted, log := f.align(gate.Mark{}); !strings.Contains(posted, "statuses/"+f.head) || !strings.Contains(posted, "state=success") {
+			t.Errorf("古い base の文書の PR に緑を書かない: %q\nlog: %v", posted, log)
 		}
-	})
-	t.Run("検査の置き場でない変更だけなら緑", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.answer("compare", `{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}`)
-		posted, log := f.align("main", gate.Mark{})
-		if !strings.Contains(posted, "state=success") {
-			t.Errorf("古くない文書の PR に緑を書かない: %q\nlog: %v", posted, log)
+		if a := f.read("asked"); a != "" {
+			t.Errorf("既定ブランチとの比べ・PR のファイル・ruleset を聞いた: %q", a)
 		}
 	})
-	t.Run("一覧が上限で切れたら赤", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		var files []string
-		for i := range 300 {
-			files = append(files, `{"filename":"docs/f`+string(rune('a'+i%26))+`.md","previous_filename":null}`)
-		}
-		f.answer("compare", `{"ahead_by":300,"files":[`+strings.Join(files, ",")+`]}`)
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
-			t.Errorf("読み切れない比べで緑を残す: %q\nlog: %v", posted, log)
-		}
-	})
-	t.Run("PR 自身が検査の置き場を変え、既定ブランチが進んだら赤", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.answer("compare", `{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}`)
-		f.answer("files", `[[{"filename":"docs/adr/0002-design.md"},{"filename":"tests/adr-index.sh"}]]`)
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
-			t.Errorf("逆の向きの古い base で緑を残す: %q\nlog: %v", posted, log)
-		}
-	})
-	t.Run("既定ブランチが進んでいなければ PR のファイルを聞かない", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.fail("files")
-		if posted, log := f.align("main", gate.Mark{}); !strings.Contains(posted, "state=success") || strings.Contains(f.read("asked"), "PRFILES") {
-			t.Errorf("進んでいないのに PR のファイルを聞いた・緑を書かない: %q asked=%q\nlog: %v", posted, f.read("asked"), log)
-		}
-	})
-	t.Run("strip_prefix を外して置き場を見る", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "sub/")
-		f.answer("compare", `{"ahead_by":1,"files":[{"filename":"sub/tests/x.sh","previous_filename":null}]}`)
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
-			t.Errorf("strip_prefix の下の検査の置き場を見ない: %q\nlog: %v", posted, log)
-		}
-	})
-	t.Run("条件表に repo の行が無くても置き場を見る", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
+	t.Run("前のバージョンが書いた古い base の赤を緑に直す", func(t *testing.T) {
+		f := newEngineerStaleFixture(t)
 		f.answer("compare", stale)
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
-			t.Errorf("repo の行の無い文書の PR で緑を残す: %q\nlog: %v", posted, log)
+		if posted, log := f.align(gate.Mark{State: "failure"}); !strings.Contains(posted, "state=success") {
+			t.Errorf("古い base の赤を残した: %q\nlog: %v", posted, log)
 		}
 	})
-	t.Run("base の最新を求める ruleset が働く repo では見ない", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.answer("compare", stale)
-		f.answer("rules", `[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"andon/gate"}]}}]`)
-		if posted, log := f.align("main", gate.Mark{}); !strings.Contains(posted, "state=success") {
-			t.Errorf("働く repo で古い base を見た: %q\nlog: %v", posted, log)
-		}
-	})
-	for _, c := range []struct{ name, fail, compare string }{
-		{"比べ", "compare", stale},
-		{"PR のファイル", "files", `{"ahead_by":1,"files":[{"filename":"docs/m.md","previous_filename":null}]}`},
-	} {
-		t.Run(c.name+"を読めなければ印を変えない", func(t *testing.T) {
-			f := newEngineerStaleFixture(t, "")
-			f.answer("compare", c.compare)
-			f.fail(c.fail)
-			for _, have := range []gate.Mark{{}, {State: "failure"}} {
-				posted, log := f.align("main", have)
-				if posted != "" || !strings.Contains(strings.Join(log, "\n"), "base が古いかを読めない") {
-					t.Errorf("読めないのに印を書いた・log に書かない（前は %q）: %q\nlog: %v", have.State, posted, log)
-				}
-			}
-		})
-	}
-	t.Run("ruleset が読めなければ働かない repo と読んで赤（gate と同じ）", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.answer("compare", stale)
-		f.fail("rules")
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
-			t.Errorf("ruleset が読めないので緑を残した: %q\nlog: %v", posted, log)
-		}
-	})
-	t.Run("PR の向き先が空なら印を変えない", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		if posted, log := f.align("", gate.Mark{}); posted != "" || f.read("asked") != "" {
-			t.Errorf("向き先の無い PR に印を書いた・聞いた: %q %q\nlog: %v", posted, f.read("asked"), log)
-		}
-	})
-	t.Run("止めていて読めなければ、緑を黄にする", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.run("set", "T-0001", "hold=T-0009")
+	t.Run("比べが読めなくても印を決める", func(t *testing.T) {
+		f := newEngineerStaleFixture(t)
 		f.fail("compare")
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=pending") {
-			t.Errorf("止めた文書の PR の緑を、比べが読めないので残した: %q\nlog: %v", posted, log)
+		f.fail("rules")
+		if posted, log := f.align(gate.Mark{}); !strings.Contains(posted, "state=success") {
+			t.Errorf("比べが読めないので緑を書かない: %q\nlog: %v", posted, log)
 		}
 	})
-	t.Run("古い base で止めたら、緑を黄でなく赤にする", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
+	t.Run("古い base で止めたら、緑を黄にする", func(t *testing.T) {
+		f := newEngineerStaleFixture(t)
 		f.run("set", "T-0001", "hold=T-0009")
 		f.answer("compare", stale)
-		if posted, log := f.align("main", docGreen); !strings.Contains(posted, "state=failure") {
-			t.Errorf("止めた古い base の文書の PR の緑を赤にしない: %q\nlog: %v", posted, log)
-		}
-	})
-	t.Run("古い base で止めても、赤を黄にしない", func(t *testing.T) {
-		f := newEngineerStaleFixture(t, "")
-		f.run("set", "T-0001", "hold=T-0009")
-		f.answer("compare", stale)
-		if posted, log := f.align("main", gate.Mark{State: "failure"}); posted != "" {
-			t.Errorf("古い base の赤を、止めたので黄にした: %q\nlog: %v", posted, log)
+		if posted, log := f.align(docGreen); !strings.Contains(posted, "state=pending") {
+			t.Errorf("止めた文書の PR の緑を黄にしない: %q\nlog: %v", posted, log)
 		}
 	})
 }

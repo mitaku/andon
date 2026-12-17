@@ -65,7 +65,7 @@ func ImpactDetail(res contract.Impact) (contract.ImpactDetail, bool) {
 			continue
 		}
 		rows = append(rows, contract.ImpactNoticeRow{Issue: t.Issue, Conflict: t.Conflict, Overlap: cap20(t.Overlap), BriefRefs: cap20(t.BriefRefs),
-			ChecksMoved: cap20(t.ChecksMoved), Error: t.Error})
+			Error: t.Error})
 	}
 	if len(rows) == 0 {
 		return contract.ImpactDetail{}, false

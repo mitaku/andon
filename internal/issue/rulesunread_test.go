@@ -109,7 +109,7 @@ func minute(i int) time.Time { return unreadStart.Add(time.Duration(i) * time.Mi
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
 // TestGuardLostUnreadCounts は、回し直しの守りが既定の branch か ruleset を続けて読めない巡を merge の記録に数え（続きの最初の巡の
-// 時刻と最後の巡の理由も）、通知は積まないことを見る（approve でも needs_human でも）。読めない形を巡ごとに替えても数え続け、
+// 時刻と最後の巡の理由も）、通知は積まないことを見る（守るのは approve だけ。ADR-0086 決めたこと 3）。読めない形を巡ごとに替えても数え続け、
 // gh の上限の巡は数えも消しもせず、読めた巡で 3 つとも消え、次に読めない巡から新しい続きとして数え直す。
 func TestGuardLostUnreadCounts(t *testing.T) {
 	unread := []struct{ branch, rules, why string }{ // why は最後の巡の理由の頭
@@ -119,10 +119,13 @@ func TestGuardLostUnreadCounts(t *testing.T) {
 		{"main", `{"message":"Not Found"}`, "ruleset の規則が読めない（配列でない）"},
 		{"main", "fail:HTTP 502: Bad Gateway", "ruleset が読めない: "},
 	}
-	for _, decision := range []string{"approve", "needs_human"} {
+	for _, decision := range []string{"approve"} {
 		t.Run(decision, func(t *testing.T) {
 			f := newUnreadFixture(t, decision)
 			w := contract.Merging{Row: 3, Decision: decision, Sha: f.sha}
+			if decision == "approve" {
+				w.Approved = "2026-12-17T00:00:00Z"
+			}
 			for i := 1; i <= 12; i++ {
 				u := unread[i%len(unread)]
 				f.answer(u.branch, u.rules)
@@ -153,12 +156,40 @@ func TestGuardLostUnreadCounts(t *testing.T) {
 	}
 }
 
+// TestGuardLostSkipsNeedsHuman は、仕組みが働く repo として決めた、オーナーのマージを待つ判定（needs_human と merge: person の
+// approve）を回し直さないことを見る（ADR-0086 決めたこと 3。gate は古い base を差し戻しの理由にしないので、回し直しても同じ判定を
+// 出し直すだけになる）。ruleset を戻した巡でも、
+// 読めない巡でも、GitHub に聞かず、数えず、gate の問いを閉じない。
+func TestGuardLostSkipsNeedsHuman(t *testing.T) {
+	for name, rules := range map[string]string{"ruleset を戻した": `[]`, "ruleset が読めない": "fail:HTTP 403: Resource not accessible by integration"} {
+		t.Run(name, func(t *testing.T) {
+			f := newUnreadFixture(t, "needs_human")
+			f.answer("main", rules)
+			// オーナーのマージを待つ判定: needs_human と、merge: person の approve（merge の記録に approved が無い）
+			for _, w := range []contract.Merging{{Row: 3, Decision: "needs_human", Sha: f.sha}, {Row: 3, Decision: "approve", Sha: f.sha}} {
+				if lost, res := f.poll(&w, minute(1)); lost || w.RulesUnread != 0 || len(res.Log) != 0 {
+					t.Fatalf("%s を回し直しの守りに数えた: lost=%v %+v %v", w.Decision, lost, w, res.Log)
+				}
+				if b, _ := os.ReadFile(filepath.Join(f.dir, "calls")); len(b) != 0 {
+					t.Fatalf("%s で GitHub か kanban に聞いた: %s", w.Decision, b)
+				}
+			}
+		})
+	}
+	// 自己確認: 同じ置き場で dispatcher が自分でマージする approve（approved あり）なら、戻した ruleset で回し直す
+	f := newUnreadFixture(t, "approve")
+	f.answer("main", `[]`)
+	if lost, res := f.poll(&contract.Merging{Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: f.sha}, minute(1)); !lost {
+		t.Fatalf("approve を回し直さない（見たいものを見ていない）: %v", res.Log)
+	}
+}
+
 // TestGuardLostUnreadSinceRepaired は、前の記録が数だけを持ち続きの最初の時刻を持たない（壊れた・手で直した）とき、今の巡から
 // 新しい続きとして数え直すことを見る（時刻の無い続きは dispatcher が知らせないので、数だけが進んで知らせが出ないままにしない）。
 func TestGuardLostUnreadSinceRepaired(t *testing.T) {
 	f := newUnreadFixture(t, "approve")
 	f.answer("main", "fail:HTTP 403: Resource not accessible by integration")
-	w := contract.Merging{Row: 3, Decision: "approve", Sha: f.sha, RulesUnread: 9}
+	w := contract.Merging{Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: f.sha, RulesUnread: 9}
 	f.poll(&w, minute(1))
 	if w.RulesUnread != 1 || w.RulesUnreadSince != stamp(minute(1)) {
 		t.Fatalf("時刻の無い続きを数え直さない: %+v", w)
@@ -168,9 +199,9 @@ func TestGuardLostUnreadSinceRepaired(t *testing.T) {
 // TestGuardLostUnreadSkipsRateLimitedPass は、同じ巡で headMoved が gh の上限に当たった（res.State が rate-limited）とき、
 // guardLost が GitHub に聞かず、読めない巡にも数えないことを見る。
 func TestGuardLostUnreadSkipsRateLimitedPass(t *testing.T) {
-	f := newUnreadFixture(t, "needs_human")
+	f := newUnreadFixture(t, "approve")
 	f.answer("main", "fail:HTTP 403: Resource not accessible by integration")
-	w := contract.Merging{Row: 3, Decision: "needs_human", Sha: f.sha, RulesUnread: 9, RulesUnreadSince: stamp(minute(0)), RulesUnreadWhy: "x"}
+	w := contract.Merging{Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: f.sha, RulesUnread: 9, RulesUnreadSince: stamp(minute(0)), RulesUnreadWhy: "x"}
 	before := w
 	res := contract.Merge{State: "rate-limited"}
 	if f.cx.guardLost(&w, &contract.Report{PR: "https://github.com/example/app/pull/7"}, &res, true, minute(9)) || w != before || len(res.Notify) != 0 {
@@ -197,7 +228,7 @@ func TestGuardLostUnreadCountsTable(t *testing.T) {
 				}
 			}
 			t.Setenv("ANDON_HOME", pkg)
-			w := contract.Merging{Row: 3, Decision: "approve", Sha: f.sha}
+			w := contract.Merging{Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: f.sha}
 			for i := 1; i <= 3; i++ {
 				if lost, _ := f.poll(&w, minute(i)); lost || w.RulesUnread != i || !strings.HasPrefix(w.RulesUnreadWhy, "条件表が読めない: ") {
 					t.Fatalf("%d 巡目: lost=%v %+v", i, lost, w)
@@ -225,7 +256,7 @@ func TestGuardLostUnreadGateRecord(t *testing.T) {
 			} else if err := os.WriteFile(rec, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			w := contract.Merging{Row: 3, Decision: "approve", Sha: f.sha, RulesUnread: 9}
+			w := contract.Merging{Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: f.sha, RulesUnread: 9}
 			if lost, _ := f.poll(&w, minute(1)); lost || w.RulesUnread != 9 {
 				t.Fatalf("守る判定か分からないのに数えた: %+v", w)
 			}
@@ -240,7 +271,7 @@ func TestGuardLostUnreadGateRecord(t *testing.T) {
 func TestGuardLostUnreadNotDue(t *testing.T) {
 	f := newUnreadFixture(t, "approve")
 	f.answer("main", "fail:HTTP 403: Resource not accessible by integration")
-	w := contract.Merging{Row: 3, Decision: "approve", Sha: f.sha, RulesUnread: 9}
+	w := contract.Merging{Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: f.sha, RulesUnread: 9}
 	var res contract.Merge
 	if f.cx.guardLost(&w, &contract.Report{PR: "https://github.com/example/app/pull/7"}, &res, false, minute(1)) || w.RulesUnread != 9 {
 		t.Fatalf("due でない巡で数えた: %+v", w)
@@ -251,7 +282,7 @@ func TestGuardLostUnreadNotDue(t *testing.T) {
 // 読む）に書かれ、読み直しても残ることを見る。残らなければ毎巡 1 から数え、知らせは一度も出ない。
 func TestRulesUnreadSurvivesRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "demo.merge.json")
-	in := map[string]contract.Merging{"T-0001": {Row: 3, Decision: "approve", Sha: strings.Repeat("a", 40), RulesUnread: 7,
+	in := map[string]contract.Merging{"T-0001": {Row: 3, Decision: "approve", Approved: "2026-12-17T00:00:00Z", Sha: strings.Repeat("a", 40), RulesUnread: 7,
 		RulesUnreadSince: stamp(minute(0)), RulesUnreadWhy: "ruleset が読めない: HTTP 403"}}
 	if err := contract.WriteState(path, in); err != nil {
 		t.Fatal(err)

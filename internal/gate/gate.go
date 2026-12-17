@@ -67,11 +67,8 @@ type Record struct {
 	Merged   bool     `json:"merged"`
 	// Restack は載せ替えを頼む直し（fix）の印（ADR-0067 決めたこと 8・12）。計測と振り返りは差し戻しに数えない
 	Restack bool `json:"restack,omitempty"`
-	// BaseAhead は判定の時に既定ブランチが PR の分かれ目より何 commit 先にあったか（ADR-0068 決めたこと 5）。古い base を読んだ判定
-	// （PR の事情・予約キー・条件表が揃い、積んでいない PR）だけに書く
-	BaseAhead *int `json:"base_ahead,omitempty"`
-	// ReserveUpdate は仕組みが働く repo として判定したか（ADR-0068 決めたこと 4・5。古い base を差し戻しの理由にしなかった）。
-	// dispatcher は、これを書いて通した課題を、repo が働かない repo に変わったら回し直す（base_ahead が 0 でも）
+	// ReserveUpdate は仕組みが働く repo として判定したか（ADR-0068 決めたこと 4）。dispatcher は、これを書いて通した approve を、
+	// 遅れていれば列で取り込みを待ってからマージし、repo が働かない repo に変わったら回し直す（ADR-0086 決めたこと 3）
 	ReserveUpdate bool `json:"reserve_update,omitempty"`
 	// CarriedFrom は、取り込みの形の head（ADR-0068 決めたこと 8。carry.go の CarryChain）で、前の判定と同じ判定を決めて引き継いだときの
 	// 判定の元の head（ふつうは報告の commit。鎖の途中の head で判定が変わっていればその head）。gate の問いはこの commit を指したまま残り、
@@ -585,22 +582,13 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	}
 	facts.Checks = rec.Checks
 	if gated && !stacked {
-		// 古い base: PR の分かれ目より後に既定ブランチで検査の置き場が変わっていれば、この PR の checks は今の検査を通っていない。
-		// 条件表の検査（分単位）のあとに読み、判定からマージまでの間に既定ブランチが動く窓を狭める
-		moved, ahead, unread, err := baseFiles(slug, head, pv.BaseRefName)
-		if err != nil {
-			return nil, "", err
-		}
-		facts.StaleBase, facts.BaseUnread = CheckPlaceFiles(rt, moved), unread
-		facts.OwnChecks, facts.BaseAhead = CheckPlaceFiles(rt, files), ahead
-		rec.BaseAhead = &ahead
-		// 仕組みが働く repo か（ADR-0068 決めたこと 4）は判定のたびに読む。読めなければ働かない repo として古い base を見る。
-		// gh の上限のときだけ判定しない（上限の間に担当へ差し戻さない。dispatcher が次の巡で回し直す）
+		// 仕組みが働く repo か（ADR-0068 決めたこと 4）は判定のたびに読み、記録に書く（dispatcher が列で取り込みを待つかを決める）。
+		// 古い base は差し戻しの理由にしない（ADR-0086 決めたこと 3）。gh の上限のときだけ判定しない（dispatcher が次の巡で回し直す）
 		works, _, err := ReadReserveUpdate(slug, cr.DefaultBranch, rt.Merge)
 		if err != nil {
 			return nil, "", err
 		}
-		facts.ReserveUpdate, rec.ReserveUpdate = works, works
+		rec.ReserveUpdate = works
 	}
 	path := filepath.Join(l.Library(id), "gate", head+".json")
 	var passed *Record // この head を gate が前に判定した記録（予約を残すかを決める。ADR-0068 決めたこと 10）
@@ -664,9 +652,9 @@ func written(path string, began time.Time) bool {
 	return err == nil && !fi.ModTime().Before(began)
 }
 
-// CheckPlaces は検査の置き場の glob（条件表の glob と同じ書き方）。ここが変わると、それより前の base で通した checks は今の検査を通っていない。
-// gate は既定ブランチでここが変わったあとの PR を、rebase して checks を回し直すまで通さない（StaleBaseReason）。
-// 検査の置き場の定義はここだけに置く（ほかの command も CheckPlaceFiles・IsCheckPlace で読む）。
+// CheckPlaces は検査の置き場の glob（条件表の glob と同じ書き方）。gate はここが変わったことを差し戻しの理由にしない（ADR-0086 決めたこと 3）。
+// tests/adr-index.sh が、検査が決定を指す所を探す置き場として読む。
+// 検査の置き場の定義はここだけに置く（CheckPlaceFiles・IsCheckPlace は表の当たり方を検査が確かめる口）。
 // Go の検査（*_test.go）も入れる: 既定ブランチに足した Go の検査は、それより前の base の PR が変えたコードを見ていない。
 // tray の検査（job tray が回す Workers の検査・ブラウザの検査・端から端の検査・イメージの tray の確かめと、どれを回すかを決める設定）も入れる。
 // package.json は job tray が打つ検査の command（scripts）を持つので入れる。tray のコードと bun.lock は検査の置き場でない。
@@ -690,86 +678,6 @@ func CheckPlaceFiles(repo RepoTable, files []File) []string {
 		}
 	}
 	return hit
-}
-
-// compareFilesLimit は GitHub の compare が返すファイルの上限。これだけ返れば、一覧が切れているかもしれない。
-const compareFilesLimit = 300
-
-// compareJq は compare の応答から読む欄だけを残す（差分の本文を運ばない）。
-const compareJq = `{ahead_by, files: (if .files == null then null else [.files[] | {filename, previous_filename}] end)}`
-
-// baseFiles は、PR の head と base の分かれ目（merge-base）から base の先頭までに、base の側で変わったファイル（GitHub の compare）。
-// unread は一覧が上限で切れたかもしれない（読み切れない）とき。
-func baseFiles(slug, head, base string) ([]File, int, bool, error) {
-	b, err := gh("api", "repos/"+slug+"/compare/"+head+"..."+base, "--jq", compareJq)
-	if err != nil {
-		return nil, 0, false, err
-	}
-	return ParseCompare(b)
-}
-
-// StaleBaseOf は、gate を通らない PR（Chief Engineer の文書の PR）が古い base かを、gate と同じ読みで決め、理由の文を返す
-// （古くなければ空）。読みと順は gate（StaleBase・BaseUnread・OwnChecks・BaseAhead）と Decide の古い base の 2 つの向きと同じ:
-// 分かれ目より後に base で検査の置き場が変わった（読み切れない）か、PR 自身が検査の置き場を変えたのに base が進んだ。
-// base の最新を求める ruleset が働く repo では見ない（遅れた PR のマージは GitHub が断る。ADR-0068 決めたこと 5）。
-// GitHub に聞くのは、compare を 1 回と、当たりそうなときだけ PR のファイルと ruleset を 1 回ずつ。
-func StaleBaseOf(slug, number, head, base string, repo RepoTable) (string, error) {
-	moved, ahead, unread, err := baseFiles(slug, head, base)
-	if err != nil {
-		return "", err
-	}
-	reason := ""
-	if stale := CheckPlaceFiles(repo, moved); len(stale) > 0 || unread {
-		reason = StaleBaseReason(stale, unread)
-	} else if ahead > 0 {
-		files, err := PRFiles(slug, number)
-		if err != nil {
-			return "", err
-		}
-		if own := CheckPlaceFiles(repo, files); len(own) > 0 {
-			reason = OwnChecksBehindReason(own, ahead)
-		}
-	}
-	if reason == "" {
-		return "", nil
-	}
-	works, _, err := ReadReserveUpdate(slug, base, repo.Merge)
-	if err != nil {
-		return "", err
-	}
-	if works {
-		return "", nil
-	}
-	return reason, nil
-}
-
-// ParseCompare の ahead は分かれ目より後に既定ブランチにだけある commit の数。
-func ParseCompare(b []byte) ([]File, int, bool, error) {
-	var v struct {
-		AheadBy *int `json:"ahead_by"`
-		Files   *[]struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		} `json:"files"`
-	}
-	if json.Unmarshal(b, &v) != nil || v.AheadBy == nil || *v.AheadBy < 0 {
-		return nil, 0, false, errors.New("既定ブランチとの比べ（compare）が読めない")
-	}
-	files := []File{}
-	if *v.AheadBy == 0 {
-		return files, 0, false, nil
-	}
-	if v.Files == nil {
-		// 既定ブランチが進んだのにファイルの一覧が無い: 変わっていないと読まない（読めないとして判定しない）
-		return nil, 0, false, errors.New("既定ブランチとの比べ（compare）にファイルの一覧が無い")
-	}
-	for _, f := range *v.Files {
-		if f.Filename == "" {
-			return nil, 0, false, errors.New("既定ブランチとの比べ（compare）のファイルに名前が無い")
-		}
-		files = append(files, File{Path: f.Filename, PreviousPath: f.PreviousFilename})
-	}
-	return files, *v.AheadBy, len(*v.Files) >= compareFilesLimit, nil
 }
 
 // prevInMain は、積んだ課題の前の課題 prev（done）の PR が既定の branch def にマージされたか（ADR-0067 決めたこと 12・15）。

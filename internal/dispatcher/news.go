@@ -224,7 +224,7 @@ func impactLine(n Notification, d contract.ImpactDetail) string {
 		if len(r.BriefRefs) > 0 {
 			what = append(what, fmt.Sprintf("依頼書 %d", len(r.BriefRefs)))
 		}
-		if len(r.ChecksMoved) > 0 {
+		if len(r.ChecksMoved) > 0 { // 2026-12-17 までのバージョンが積んだ通知（ImpactNoticeRow）
 			what = append(what, fmt.Sprintf("検査の置き場 %d", len(r.ChecksMoved)))
 		}
 		if r.Error != "" {
