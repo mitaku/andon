@@ -195,7 +195,7 @@
               "conflict": { "description": "git merge-tree of the branch and the merge commit conflicts.", "type": "boolean" },
               "overlap": { "description": "Files both changed (at most 20).", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "brief_refs": { "description": "Merged files named in the issue's brief (at most 20).", "type": "array", "items": { "type": "string", "minLength": 1 } },
-              "checks_moved": { "description": "Check places (tests, workflows, Go tests; the gate's definition) the merged PR changed and the branch does not contain yet (at most 20). Absent in notifications written before it.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "checks_moved": { "description": "Check places (tests, workflows, Go tests; the gate's definition) the merged PR changed and the branch does not contain yet (at most 20). Written only by versions up to 2026-12-17; no longer written (ADR-0086 decision 3). Kept so queued notifications from those versions still validate.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "error": { "description": "Why the facts could not be read.", "type": "string", "minLength": 1 }
             }
           }

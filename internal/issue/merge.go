@@ -473,15 +473,17 @@ func (c *ctx) headMoved(w *contract.Merging, rep *contract.Report, res *contract
 	return true
 }
 
-// guardLost は、仕組みが働く repo として古い base を見ずに通した判定（approve・needs_human。記録に reserve_update）の
-// あとに、repo が働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて
-// true を返す（呼び手が決めたことを捨て、同じ head で gate を回し直す。gate が古い base を今の守りで見る）。
+// guardLost は、仕組みが働く repo として決めた approve（記録に reserve_update。遅れていれば列で取り込みを待つ）のあとに、repo が
+// 働かない repo に変わったか（オーナーが ruleset を戻した。ADR-0068 決めたこと 5）。変わっていれば gate の問いを閉じて true を返す
+// （呼び手が決めたことを捨て、同じ head で gate を回し直す。働かない repo では取り込みが打たれず、回し直さないと PR は動かない）。
+// needs_human は回し直さない: gate は古い base を差し戻しの理由にしないので、回し直しても同じ判定で同じ問いを出し直すだけになる
+// （ADR-0086 決めたこと 3）。
 // GitHub に聞くのは PR の head を聞くのと同じ 1 分に 1 回（due）だけ。既定の branch か ruleset が読めない（権限・404・形が違う）巡は、
 // 働かない repo に変わったと読まず、回し直さずに次に聞く巡で聞き直す。続けて読めない巡（条件表が読めない巡も）を merge の記録に
 // 数える（rulesUnread。読めたら消す）。知らせるのは記録を読む dispatcher（internal/dispatcher の rulesetUnread）。gh の上限のとき
 // （同じ巡の headMoved が上限に当たったときも）と、PR が open でない（マージされた・閉じた）ときも回し直さず、上限の巡は数えない。
 func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract.Merge, due bool, now time.Time) bool {
-	if !due || (w.Decision != "approve" && w.Decision != "needs_human") || w.Merged != "" || !contract.IsSHA(w.Sha) {
+	if !due || w.Decision != "approve" || w.Merged != "" || !contract.IsSHA(w.Sha) {
 		return false
 	}
 	if res.State == "rate-limited" {
@@ -531,9 +533,9 @@ func (c *ctx) guardLost(w *contract.Merging, rep *contract.Report, res *contract
 	if !open {
 		return false
 	}
-	res.Log = append(res.Log, fmt.Sprintf("%s の gate の判定（%s）は、仕組みが働く repo として古い base を見ずに決めた（既定ブランチは%s）が、repo が働かない repo に変わった（%s）。gate を回し直す",
-		c.id, w.Decision, aheadText(g.BaseAhead), why))
-	c.closeGateQuestions(fmt.Sprintf("repo が仕組みの働かない repo に変わった（%s）。gate が古い base を見て回し直す", why), res)
+	res.Log = append(res.Log, fmt.Sprintf("%s の gate の判定（%s）は、仕組みが働く repo として列で取り込みを待つが、repo が働かない repo に変わった（%s）。gate を回し直す",
+		c.id, w.Decision, why))
+	c.closeGateQuestions(fmt.Sprintf("repo が仕組みの働かない repo に変わった（%s）。gate を回し直す", why), res)
 	return true
 }
 
@@ -557,23 +559,10 @@ func RulesetLost(rs gate.Reserve) bool {
 	return rs.Read && !rs.Works
 }
 
-// ReserveGuarded は、gate の記録 g が、仕組みが働く repo として古い base を見ずに決めたものか（純粋関数）。
-// repo が働かない repo に変わったら、この判定は回し直す（guardLost）。決めた時に既定ブランチが進んでいなくても（base_ahead が 0）回し直す。
-// 働く repo の間は Chief of Staff が衝突の無い rebase を頼まないので、決めたあとに main が検査の置き場を変えていても、そのまま残っている。
-// 回し直した gate は、その時の compare で古い base を見る（ADR-0068 決めたこと 5 の「base_ahead が 1 以上」を広げた。レビューの指摘）。
+// ReserveGuarded は、gate の記録 g が、仕組みが働く repo として決めたものか（純粋関数）。repo が働かない repo に変わったら、
+// この approve は回し直す（guardLost）。働かない repo では取り込みが打たれないので、列で待つ approve は回し直さないと動かない。
 func ReserveGuarded(g gate.Record) bool {
 	return g.ReserveUpdate
-}
-
-// aheadText は、記録の base_ahead をログの文にする（前のバージョンの記録には無い）。
-func aheadText(n *int) string {
-	if n == nil {
-		return "分かれ目より先か読んでいない"
-	}
-	if *n == 0 {
-		return "分かれ目から進んでいなかった"
-	}
-	return fmt.Sprintf("分かれ目より %d commit 先だった", *n)
 }
 
 // RegateWatched は、決めたことのある merge の記録 w が、PR の head が動いたら gate を回し直す対象か（純粋関数）。

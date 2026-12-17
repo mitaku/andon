@@ -14,8 +14,8 @@ model/check
 
 `model/check` が確かめること:
 
-1. 本物のモデル（`IssueRules.cfg`）が規則を全部守り、どの状態からも先がある。モデルは 2 つの写しで調べる（下の「予約と取り込み」）。調べる規則は控え（`expected.txt` の `rule`）と同じ集合でなければならない（規則を設定から消すと落ちる）。規則には、検査器が調べるもの（`INVARIANT`）と、検査器が書いた状態の図を `reach.mjs` が読むもの（`IssueRules.cfg` の `\* REACH` の行）の 2 種類がある（下の「行ける」の形の規則）。
-2. 状態の数が控え（`expected.txt` の `states` と `states-reserve`）と同じ。
+1. 本物のモデル（`IssueRules.cfg`）が規則を全部守り、どの状態からも先がある。モデルは 3 つの写しで調べる（下の「予約と取り込み」）。調べる規則は控え（`expected.txt` の `rule`）と同じ集合でなければならない（規則を設定から消すと落ちる）。規則には、検査器が調べるもの（`INVARIANT`）と、検査器が書いた状態の図を `reach.mjs` が読むもの（`IssueRules.cfg` の `\* REACH` の行）の 2 種類がある（下の「行ける」の形の規則）。
+2. 状態の数が控え（`expected.txt` の `states` と `states-reserve` と `states-stacked`）と同じ。
 3. 壊した見本（`broken/`）がどれも、控え（`expected.txt` の `broken`）に書いた規則の破れで落ちる。`REACH` の規則の見本は、`INVARIANT` を全部守ったうえで、その規則だけで落ちなければならない。見本の `BrokenNext` は、本物の `Next` の行動を並べるか、並べない理由を持つ（下の「壊した見本の Next」）。
 4. モデルと課題の状態の定義（`process/states/issue.yaml`）が食い違わない（下の「issue.yaml と照らす」）。
 5. 下書きを調べる口（下の「下書きを調べる」）が動く。手を入れていない写しは通る。dispatcher の取り込みを外した写しは、予約の写しで R25 の破れを出して落ちる。壊した見本を下書きとして渡すと、控えに書いた規則の名前を出して落ちる。状態の数が控えと違う写しでも、規則を守っていれば通り、飛ばした確かめの名前を書く。
@@ -30,7 +30,7 @@ TLC で見比べるときは、TLC と同じ旗を受けるコマンドを `MODE
 model/check --draft <フォルダ> [<モジュール>]
 ```
 
-設計の段で、このモデルの写しに案を書き足して規則を確かめるときの口です（ADR-0038 決めたこと 13）。フォルダの直下の `*.tla` と `*.cfg` を一時の場所に写し、上と同じバージョンの検査器と、repo の `reach.mjs` だけを回します。モジュールの既定は `IssueRules` で、設定は `<モジュール>.cfg` です。調べる規則は、その設定の `INVARIANT` と `\* REACH` の行です。設定の `SPECIFICATION` が `Spec` で、写しに `ReserveSpec` の定義があれば、本物のモデルと同じく予約の写し（`SPECIFICATION ReserveSpec`）も回し、`REACH` は 2 つの状態の図を合わせて読みます（下の「予約と取り込み」）。写しが 1 つだけのとき（壊した見本の `BrokenSpec` など）は、`REACH` の除く行動のうち、その写しで一度も起きないものを名前違いとして落としません（`reach.mjs` の `REACH_PARTIAL`）。
+設計の段で、このモデルの写しに案を書き足して規則を確かめるときの口です（ADR-0038 決めたこと 13）。フォルダの直下の `*.tla` と `*.cfg` を一時の場所に写し、上と同じバージョンの検査器と、repo の `reach.mjs` だけを回します。モジュールの既定は `IssueRules` で、設定は `<モジュール>.cfg` です。調べる規則は、その設定の `INVARIANT` と `\* REACH` の行です。設定の `SPECIFICATION` が `Spec` で、写しに `ReserveSpec` の定義があれば、本物のモデルと同じく予約の写し（`SPECIFICATION ReserveSpec`）も回し、`StackedSpec` の定義もあれば積んだ課題の遅れの写し（`SPECIFICATION StackedSpec`）も回して、`REACH` は状態の図を合わせて読みます（下の「予約と取り込み」）。写しが 1 つだけのとき（壊した見本の `BrokenSpec` など）は、`REACH` の除く行動のうち、その写しで一度も起きないものを名前違いとして落としません（`reach.mjs` の `REACH_PARTIAL`）。
 
 案を足した写しは、控えや対応表を直さない限り `model/check` のどこかで落ちます。そこでこの口は、控え（`expected.txt` の規則の集合と状態の数）・壊した見本（`broken/`）・状態の定義との照らし（`issue-map.txt` と `process/states/issue.yaml`）を飛ばし、飛ばしたことを出力の「飛ばす:」の行に書きます。規則を全部守り、どの状態からも先があれば終了コード 0 です。規則が破れたら、その名前と初めの状態から破れまでの並びを書いて 1 で終わります。渡したフォルダには書きません。設定に `CHECK_DEADLOCK` の行があると、先の無い状態の検査を切れてしまうので、値に関わらず断ります（引数なしのときも同じ）。
 
@@ -56,7 +56,7 @@ TLC で通すのは設計の段で案を調べるときだけです。repo に�
 | `conform.mjs` | 状態の図と `issue.yaml` を対応表で照らす（`check` が打つ。Node の標準だけ） |
 | `next.mjs` | 壊した見本の `BrokenNext` を本物の `Next` と比べる（`check` が打つ。Node の標準だけ） |
 | `expected.txt` | 調べるはずの規則・状態の数の控えと、見本ごとの落ちるはずの規則 |
-| `broken/` | 直す前の動きに戻した見本（A-0002・A-0003・A-0006 で直した動きと、ADR-0032 決めたこと 8 で直す review-request の守りと、作業中へ戻る歩みが gate の問いを閉じる守りと、gate が新しい review の行で決めたときに前の行の問いを閉じる守り。ADR-0083 決めたこと 10）と、守りを外した見本（ADR-0034 決めたこと 3 の、マージの直前の読み直しと、閉じた PR の聞き直し。ADR-0042 決めたこと 19 の、ペインの答えの通知と、開いている問いだけに書く守り。ADR-0056 決めたこと 17 の、止める口が印を黄にする守りと、マージの直前に止めを読み直す守り。ADR-0067 決めたこと 16 の、前の課題が main に入ったあとの判定のやり直しと、積んだ PR のマージの守りと、前の課題が終わったことの知らせ。ADR-0068 決めたこと 18 の、gate が緑を書く前に予約を外す守りと、やめる片付けが予約を外す守りと、dispatcher の取り込み。ADR-0068 決めたこと 5 の、ruleset を戻したあとの判定のやり直し〈どの判定でも回し直さない見本と、列で取り込みを待つ approve だけで回し直さない見本〉。この 5 つは予約の写しの初めの状態で回す）。積む前からある見本は、前の課題の無い課題（`prev = "none"`）だけを見る（積んだ課題の動きは見本が壊したものに関わらず、状態の図が大きくなりすぎるため） |
+| `broken/` | 直す前の動きに戻した見本（A-0002・A-0003・A-0006 で直した動きと、ADR-0032 決めたこと 8 で直す review-request の守りと、作業中へ戻る歩みが gate の問いを閉じる守りと、gate が新しい review の行で決めたときに前の行の問いを閉じる守り。ADR-0083 決めたこと 10）と、守りを外した見本（ADR-0034 決めたこと 3 の、マージの直前の読み直しと、閉じた PR の聞き直し。ADR-0042 決めたこと 19 の、ペインの答えの通知と、開いている問いだけに書く守り。ADR-0056 決めたこと 17 の、止める口が印を黄にする守りと、マージの直前に止めを読み直す守り。ADR-0067 決めたこと 16 の、前の課題が main に入ったあとの判定のやり直しと、積んだ PR のマージの守りと、前の課題が終わったことの知らせ。ADR-0068 決めたこと 18 の、gate が緑を書く前に予約を外す守りと、やめる片付けが予約を外す守りと、dispatcher の取り込み。ADR-0068 決めたこと 5 の、ruleset を戻したあとの判定のやり直し〈どの判定でも回し直さない見本と、列で取り込みを待つ approve だけで回し直さない見本〉。この 5 つは予約の写しの初めの状態で回す。ADR-0086 決めたこと 3 で外した、仕組みが働かない repo で遅れた PR を古い base として差し戻す守り。これも予約の写しの初めの状態で回す）。積む前からある見本は、前の課題の無い課題（`prev = "none"`）だけを見る（積んだ課題の動きは見本が壊したものに関わらず、状態の図が大きくなりすぎるため） |
 | `check` | 入口 |
 | `package.json`・`package-lock.json` | 検査器のバージョン |
 
@@ -116,9 +116,9 @@ TLC で通すのは設計の段で案を調べるときだけです。repo に�
 | R22 `R22_NoGateQuestionAtAutoMerge` | dispatcher が自分でマージするとき、gate の問いは残っていない（前の head の問いと前の review の行の問いは、gate が今の head で approve を決めたときに閉じている） |
 | R23 `R23_ReserveMergesOnlySeen` | ruleset が印を必須にしていれば、予約でマージされるのは、gate が通した head（か、その取り込み）をオーナーが見て入れた予約だけ（ADR-0068 決めたこと 18） |
 | R24 `R24_NoReserveAfterCancel` | やめた課題の PR に、予約は残らない |
-| R25 `R25_MergeWithoutRebase` | 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo で PR が遅れても、予約を受けた dispatcher が取り込ませ、gate が判定し直す。オーナーが ruleset を戻す道は数えない（「行ける」の形） |
+| R25 `R25_MergeWithoutRebase` | 担当が衝突の無い rebase をしなくても、取り消しを使わずに届くどの状態からも、マージまで行ける。仕組みが働く repo で PR が遅れても、予約を受けた dispatcher が取り込ませ、gate が判定し直す。仕組みが働かない repo で PR が遅れても（積んだ課題が載せ替えたあとに遅れても）、gate は古い base を差し戻しの理由にしない（ADR-0086 決めたこと 3）。オーナーが ruleset を戻す道は数えない（「行ける」の形） |
 | R27 `R27_NoGateQuestionWhileDoing` | 作業中（doing）の課題に、受け取られていない gate の問いは残らない（担当が作業中に戻した課題の問いは dispatcher が閉じる。ADR-0083 決めたこと 3・4・10） |
-| R26 `R26_RegateAfterRulesetRevert` | オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として古い base を見ずに決めた判定は、取り消しもマージもせず、だれの push も Chief of Staff の止めも担当へ返すことも借りずに、gate がいまの ruleset で判定し直した形まで行ける（ADR-0068 決めたこと 5。「行ける」の形） |
+| R26 `R26_RegateAfterRulesetRevert` | オーナーが ruleset を戻して仕組みが働かない repo になったら、仕組みが働く repo として決めた approve（needs_human は回し直さない。ADR-0086 決めたこと 3）は、取り消しもマージもせず、だれの push も Chief of Staff の止めも担当へ返すことも借りずに、gate がいまの ruleset で判定し直した形まで行ける（ADR-0068 決めたこと 5。「行ける」の形） |
 
 ### 「行ける」の形の規則
 
@@ -126,7 +126,7 @@ R7・R18・R20・R25・R26 のほかの規則は「この状態のときはこ�
 
 R7 の取り消しは、Chief of Staff のやめる（`ChiefOfStaffCancels`）と、gate を待たずにオーナーが先にマージすること（`HumanMergesEarly`）です。オーナーのマージは同じ動きを 2 つの行動に分けてあり、gate が決めたあと（approve で `merge: person`・needs_human の問いにオーナーが答えた）のマージ（`HumanMergesDecided`）は道に数えます。破れていると、`reach.mjs` は行けない状態のうち初めから一番近いものと、そこまでの行動の並びを書きます。
 
-`IssueRules.cfg` の `\* REACH` の行は検査器にはコメントで、`check` が読んで `reach.mjs` に渡します。`reach.mjs` が読むのは 2 つの写しの状態の図を合わせたものです（同じ行動なので、合わせた図も行動で閉じています）。形は `\* REACH <規則> <変数> = <値> EXCEPT <除く行動…>` です。状態の図は同じ 2 つの状態の間の移り方を 1 本にまとめるので、除く行動には、ほかの行動と同じ移り方にならないものを選びます。
+`IssueRules.cfg` の `\* REACH` の行は検査器にはコメントで、`check` が読んで `reach.mjs` に渡します。`reach.mjs` が読むのは 3 つの写しの状態の図を合わせたものです（図ごとに状態の番号を分けた、別々の図の和です）。形は `\* REACH <規則> <変数> = <値> EXCEPT <除く行動…>` です。状態の図は同じ 2 つの状態の間の移り方を 1 本にまとめるので、除く行動には、ほかの行動と同じ移り方にならないものを選びます。
 
 ## 変えるとき
 
@@ -203,13 +203,14 @@ gate が needs_human で出す問い（from: gate）を `gq` で持ちます。`
 
 ## 予約と取り込み
 
-仕組みが働く repo（ruleset が base の最新と印 `andon/gate` の両方を求め、マージの方式が rebase でない repo）で、オーナーが GitHub でマージを予約し、遅れた PR に dispatcher が main を取り込ませる動き（ADR-0068 決めたこと 18）を入れてあります。`works` は仕組みが働く repo か（初めに決まり、オーナーが ruleset を戻すと働かない repo に変わる）、`behind` は PR が既定の branch より遅れているか、`resv` はオーナーの予約（`none`・`seen`〈gate が通した head かその取り込みを見て入れた〉・`other`）、`updated` は今の head が gate の通した head に main を取り込んだだけで、gate がまだ判定し直していないか、`resvMerged` は予約で GitHub がマージしたかです。`lost` は、いまの gate の判定（approve か needs_human）を仕組みが働く repo として古い base を見ずに決めたあとに、オーナーが ruleset を戻したかです。dispatcher が gate を回し直すまで真です。
+仕組みが働く repo（ruleset が base の最新と印 `andon/gate` の両方を求め、マージの方式が rebase でない repo）で、オーナーが GitHub でマージを予約し、遅れた PR に dispatcher が main を取り込ませる動き（ADR-0068 決めたこと 18）を入れてあります。`works` は仕組みが働く repo か（初めに決まり、オーナーが ruleset を戻すと働かない repo に変わる）、`behind` は PR が既定の branch より遅れているか、`resv` はオーナーの予約（`none`・`seen`〈gate が通した head かその取り込みを見て入れた〉・`other`）、`updated` は今の head が gate の通した head に main を取り込んだだけで、gate がまだ判定し直していないか、`resvMerged` は予約で GitHub がマージしたかです。`lost` は、いまの gate の approve を仕組みが働く repo として決めたあとに、オーナーが ruleset を戻したかです（needs_human は回し直さない。ADR-0086 決めたこと 3）。dispatcher が gate を回し直すまで真です。
 
-積んだ課題の動きと合わせると状態が検査器の扱える数を超えるので、モデルは 2 つの写しで調べます。積んだ課題の写し（`Spec`）は `works` を偽にして、予約と遅れの動きを起こしません。予約の写し（`ReserveSpec`。設定は `IssueRules.cfg` の `SPECIFICATION` だけを替えたもので、`check` が作る）は前の課題の無い課題（`prev = "none"`）だけを見て、`works` は真と偽の両方から始めます。規則はどちらの写しでも同じものを調べます。
+積んだ課題の動きと合わせると状態が検査器の扱える数を超えるので、モデルは 3 つの写しで調べます。積んだ課題の写し（`Spec`）は `works` を偽にして、予約と取り込みの動きを起こしません。遅れ（`OtherPRMerges`）は前の課題の無い課題だけに起こし、仕組みが働かない repo で遅れた PR を見ます（ADR-0086 決めたこと 3）。予約の写し（`ReserveSpec`。設定は `IssueRules.cfg` の `SPECIFICATION` だけを替えたもので、`check` が作る）は前の課題の無い課題（`prev = "none"`）だけを見て、`works` は真と偽の両方から始めます。積んだ課題の遅れの写し（`StackedSpec`。同じく `check` が作る）は積んだ課題（`prev = "waiting"`）だけを見て、載せ替えて既定の branch を向いたあとに遅れる動き（`OtherPRMergesStacked`）を起こします。状態の数を収めるため、止める（`ChiefOfStaffHolds`・`ChiefOfStaffUnholds`）とやめる（`ChiefOfStaffCancels`）は起こしません。規則はどの写しでも同じものを調べます。状態の定義との照らし（`conform.mjs`）は、`Next` で歩む `Spec` と `ReserveSpec` の図で見ます。
 
 | 行動 | 中身 |
 |---|---|
-| `OtherPRMerges` | ほかの PR が main に入って、PR が遅れる |
+| `OtherPRMerges` | ほかの PR が main に入って、PR が遅れる。仕組みが働かない repo でも起きる（積んだ課題を除く） |
+| `OtherPRMergesStacked` | 積んだ課題が載せ替えて既定の branch を向いたあとに、ほかの PR が main に入って遅れる（`StackedSpec` だけ） |
 | `OwnerReserves` | オーナーが予約する。緑の印の付いた head か取り込みの head を見て入れたものは `seen` |
 | `DispatcherDropsReserve` | dispatcher が、doing に戻った・止めている・差し戻した課題の予約を外す |
 | `DispatcherUpdates` | dispatcher が、予約のある遅れた PR か、dispatcher が自分でマージする approve（`merge: auto`）の遅れた PR の、gate が通した head に main を取り込ませる。報告とレビューと gate の問いは引き継ぎ、CI は走り直し、印は外れ、gate が回し直す（`Regate`） |

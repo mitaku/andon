@@ -109,7 +109,7 @@ func minute(i int) time.Time { return unreadStart.Add(time.Duration(i) * time.Mi
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
 // TestGuardLostUnreadCounts は、回し直しの守りが既定の branch か ruleset を続けて読めない巡を merge の記録に数え（続きの最初の巡の
-// 時刻と最後の巡の理由も）、通知は積まないことを見る（approve でも needs_human でも）。読めない形を巡ごとに替えても数え続け、
+// 時刻と最後の巡の理由も）、通知は積まないことを見る（守るのは approve だけ。ADR-0086 決めたこと 3）。読めない形を巡ごとに替えても数え続け、
 // gh の上限の巡は数えも消しもせず、読めた巡で 3 つとも消え、次に読めない巡から新しい続きとして数え直す。
 func TestGuardLostUnreadCounts(t *testing.T) {
 	unread := []struct{ branch, rules, why string }{ // why は最後の巡の理由の頭
@@ -119,7 +119,7 @@ func TestGuardLostUnreadCounts(t *testing.T) {
 		{"main", `{"message":"Not Found"}`, "ruleset の規則が読めない（配列でない）"},
 		{"main", "fail:HTTP 502: Bad Gateway", "ruleset が読めない: "},
 	}
-	for _, decision := range []string{"approve", "needs_human"} {
+	for _, decision := range []string{"approve"} {
 		t.Run(decision, func(t *testing.T) {
 			f := newUnreadFixture(t, decision)
 			w := contract.Merging{Row: 3, Decision: decision, Sha: f.sha}
@@ -153,6 +153,31 @@ func TestGuardLostUnreadCounts(t *testing.T) {
 	}
 }
 
+// TestGuardLostSkipsNeedsHuman は、仕組みが働く repo として決めた needs_human を回し直さないことを見る（ADR-0086 決めたこと 3。
+// gate は古い base を差し戻しの理由にしないので、回し直しても同じ判定で同じ問いを出し直すだけになる）。ruleset を戻した巡でも、
+// 読めない巡でも、GitHub に聞かず、数えず、gate の問いを閉じない。
+func TestGuardLostSkipsNeedsHuman(t *testing.T) {
+	for name, rules := range map[string]string{"ruleset を戻した": `[]`, "ruleset が読めない": "fail:HTTP 403: Resource not accessible by integration"} {
+		t.Run(name, func(t *testing.T) {
+			f := newUnreadFixture(t, "needs_human")
+			f.answer("main", rules)
+			w := contract.Merging{Row: 3, Decision: "needs_human", Sha: f.sha}
+			if lost, res := f.poll(&w, minute(1)); lost || w.RulesUnread != 0 || len(res.Log) != 0 {
+				t.Fatalf("needs_human を回し直しの守りに数えた: lost=%v %+v %v", lost, w, res.Log)
+			}
+			if b, _ := os.ReadFile(filepath.Join(f.dir, "calls")); len(b) != 0 {
+				t.Fatalf("needs_human で GitHub か kanban に聞いた: %s", b)
+			}
+		})
+	}
+	// 自己確認: 同じ置き場で approve なら、戻した ruleset で回し直す
+	f := newUnreadFixture(t, "approve")
+	f.answer("main", `[]`)
+	if lost, res := f.poll(&contract.Merging{Row: 3, Decision: "approve", Sha: f.sha}, minute(1)); !lost {
+		t.Fatalf("approve を回し直さない（見たいものを見ていない）: %v", res.Log)
+	}
+}
+
 // TestGuardLostUnreadSinceRepaired は、前の記録が数だけを持ち続きの最初の時刻を持たない（壊れた・手で直した）とき、今の巡から
 // 新しい続きとして数え直すことを見る（時刻の無い続きは dispatcher が知らせないので、数だけが進んで知らせが出ないままにしない）。
 func TestGuardLostUnreadSinceRepaired(t *testing.T) {
@@ -168,9 +193,9 @@ func TestGuardLostUnreadSinceRepaired(t *testing.T) {
 // TestGuardLostUnreadSkipsRateLimitedPass は、同じ巡で headMoved が gh の上限に当たった（res.State が rate-limited）とき、
 // guardLost が GitHub に聞かず、読めない巡にも数えないことを見る。
 func TestGuardLostUnreadSkipsRateLimitedPass(t *testing.T) {
-	f := newUnreadFixture(t, "needs_human")
+	f := newUnreadFixture(t, "approve")
 	f.answer("main", "fail:HTTP 403: Resource not accessible by integration")
-	w := contract.Merging{Row: 3, Decision: "needs_human", Sha: f.sha, RulesUnread: 9, RulesUnreadSince: stamp(minute(0)), RulesUnreadWhy: "x"}
+	w := contract.Merging{Row: 3, Decision: "approve", Sha: f.sha, RulesUnread: 9, RulesUnreadSince: stamp(minute(0)), RulesUnreadWhy: "x"}
 	before := w
 	res := contract.Merge{State: "rate-limited"}
 	if f.cx.guardLost(&w, &contract.Report{PR: "https://github.com/example/app/pull/7"}, &res, true, minute(9)) || w != before || len(res.Notify) != 0 {

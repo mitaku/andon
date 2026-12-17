@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"andon/internal/contract"
-	"andon/internal/delegate"
 	"andon/internal/dispatcher"
 	"andon/internal/gate"
 	"andon/internal/ledger"
@@ -155,7 +154,7 @@ func (c *ctx) settleOne(w contract.Settled, rec map[string]contract.Settled, res
 		case "OPEN":
 			w.State = ""
 			res.State = "watching"
-			c.alignMark(owner+"/"+name, number, head, v.Base, mark, res)
+			c.alignMark(owner+"/"+name, head, mark, res)
 			c.guardQueue(owner+"/"+name, number, v, &w, rec, res, now)
 		}
 		// 作業中に戻った課題の gate の問いは、印を赤に揃えるのと同じ読みで閉じる（ADR-0083 決めたこと 3・4）。PR が閉じていても閉じる。
@@ -396,14 +395,14 @@ func mergedByGate(record string) bool {
 // settle が PR を聞く 1 分に 1 回の読みに乗せ、GitHub に聞き足さない。書くのは揃っていないときだけ:
 // review の課題は、その head を gate が判定した結果（gate の記録 library/gate/<head>.json）の印。判定の無い head（gate の前・wait・
 // gate のあとに動いた head）には書かない。前のバージョンが書いた、オーナー待ちの赤い印もここで緑に直る。
-// doing に戻った課題は、緑が残っていれば赤（作った側が直しています）。Chief Engineer の文書の PR は、review なら緑（gate を通らない。決めたこと 6）。
-// ただし古い base（gate.StaleBaseOf）なら赤（決めたこと 19。この読みだけ compare などを聞き足す）。
+// doing に戻った課題は、緑が残っていれば赤（作った側が直しています）。Chief Engineer の文書の PR は、review なら緑（gate を通らない。決めたこと 6。
+// 古い base では赤にしない。ADR-0086 決めたこと 3）。
 // 止めている課題（予約キー hold。決めたこと 7・10）は、渡している（緑が残っている・判定が通したかオーナー待ち）なら黄。
 // kanban set で hold を直に書いたときと、andon issue hold が黄を書けなかったときは、ここで黄になる。
 // gh pr view の statusCheckRollup は説明文を出さないので、今の印とは状態だけで比べる。書けなければ記録に残して次の読みで直す。
 // settle は課題の lock の中で走るので、dispatcher の巡が回す同じ課題の gate（andon issue merge の中）とは重ならない。
 // 手で打つ andon issue gate は gate の lock だけを取るので重なりうる（印は次に聞いたとき揃え直す。リンクは付かない）。
-func (c *ctx) alignMark(slug, number, head, base string, have gate.Mark, res *contract.Settle) {
+func (c *ctx) alignMark(slug, head string, have gate.Mark, res *contract.Settle) {
 	if !contract.IsSHA(head) {
 		return
 	}
@@ -412,13 +411,6 @@ func (c *ctx) alignMark(slug, number, head, base string, have gate.Mark, res *co
 	reason, held, err := c.l.Hold(rows, logErr, c.issue)
 	// 止めを読めなければ止めているものとして揃える（緑を残さない側。ADR-0056 決めたこと 9）
 	f.Held = held || err != nil
-	if why := c.engineerStale(&f, slug, number, head, base); why != "" {
-		res.Log = append(res.Log, fmt.Sprintf("%s の文書の PR の base が古いかを読めない（次に聞いたとき読み直す）: %s", c.id, why))
-		// 読めなければ緑も赤も書かない（実装の PR の gate も、比べが読めなければ判定しない）。止めているなら黄にはする（緑を残さない）
-		if !f.Held {
-			return
-		}
-	}
 	m, ok := gate.WantMark(f)
 	if !ok {
 		return
@@ -432,26 +424,6 @@ func (c *ctx) alignMark(slug, number, head, base string, have gate.Mark, res *co
 		why = "。止めている（理由の課題 " + orNone(reason) + "）"
 	}
 	res.Log = append(res.Log, fmt.Sprintf("%s の PR の印を %s に揃えた（%s。前は %s%s）", c.id, m.State, m.Description, orNone(have.State), why))
-}
-
-// engineerStale は、Chief Engineer の文書の PR が review なら、古い base かを gate と同じ読み（gate.StaleBaseOf）で決め、f.Stale に
-// 理由を入れる（ADR-0056 決めたこと 19）。置き場は条件表の repo の行で決める。文書の PR は gate を通らないので、印を揃える読みと
-// 止める command のたびに聞く。読めなければ why に理由を返し、f.Stale は空のまま。
-func (c *ctx) engineerStale(f *gate.MarkFacts, slug, number, head, base string) (why string) {
-	if !f.Engineer || f.Status != "review" {
-		return ""
-	}
-	if base == "" {
-		return "PR の向き先が読めない"
-	}
-	table, _, err := gate.LoadTable(pkgHome(), delegate.Workspace())
-	if err != nil {
-		return "条件表が読めない: " + err.Error()
-	}
-	if f.Stale, err = gate.StaleBaseOf(slug, number, head, base, table.Repos[c.issue.Str("repo")]); err != nil {
-		return err.Error()
-	}
-	return ""
 }
 
 func (c *ctx) markFacts(head string, have gate.Mark) gate.MarkFacts {

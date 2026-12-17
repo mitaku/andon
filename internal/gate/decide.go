@@ -577,12 +577,6 @@ type Facts struct {
 	ChecksOverdue   bool     // review に入ってから github_checks_wait_minutes を過ぎた
 	ChecksWait      int      // github_checks_wait_minutes（理由の文に入れる）
 	ScreenMissing   []string // screen_paths に当たるのに PR に添付が無いファイル
-	StaleBase       []string // PR の分かれ目より後に既定ブランチで変わった検査の置き場のファイル（CheckPlaces）
-	BaseUnread      bool     // 分かれ目より後の既定ブランチの変更が多く、検査の置き場が変わったか読み切れない
-	OwnChecks       []string // PR 自身が変えた検査の置き場のファイル（CheckPlaces）
-	BaseAhead       int      // PR の分かれ目より後に既定ブランチにだけある commit の数
-	// ReserveUpdate は仕組みが働く repo か（ADR-0068 決めたこと 4。ruleset.go）。働く repo では古い base の 2 つの向きを見ない（決めたこと 5）
-	ReserveUpdate bool
 	// 積んだ課題（ADR-0067 決めたこと 8）。StackedOn は信じられる stacked_on（前の課題の id。ledger.Stacked）で、空なら積んでいない。
 	// 積んだ課題では PROpen は PR が open か（draft でもよい）で、draft かは StackedDraft、向き先が前の課題の branch か
 	// 既定の branch かは StackedBaseOK に置く
@@ -616,28 +610,6 @@ func Restacking(f Facts) bool {
 	return f.StackedOn != "" && f.PROpen && f.PrevMerged
 }
 
-const staleBaseShown = 3
-
-func OwnChecksBehindReason(files []string, ahead int) string {
-	return reasonOwnChecksBehind.Text(shownFiles(files), ahead)
-}
-
-func shownFiles(files []string) string {
-	shown := strings.Join(files[:min(len(files), staleBaseShown)], ", ")
-	if n := len(files) - staleBaseShown; n > 0 {
-		shown += fmt.Sprintf(" ほか %d 件", n)
-	}
-	return shown
-}
-
-// StaleBaseReason は古い base の理由の文（記録の reasons。書式と外向けの文は reasons.go の表）。
-func StaleBaseReason(files []string, unread bool) string {
-	if len(files) == 0 && unread {
-		return reasonStaleBaseUnread.Text()
-	}
-	return reasonStaleBase.Text(shownFiles(files))
-}
-
 // Decide は決定式（純粋関数）。decision と reasons を返す。approve の reasons は空。
 // wait は GitHub の checks を待つ（記録も PR への書き込みもしない。dispatcher が次の見回りで回し直す）。
 // 委譲の範囲の外（オーナーがマージする変更）かは、検査・CI・レビュー・受け入れ条件・画面の証拠・CI の待ちのあと、通す直前に見る
@@ -647,8 +619,7 @@ func StaleBaseReason(files []string, unread bool) string {
 // 積んだ課題（StackedOn が空でない。ADR-0067 決めたこと 8）の決まりは 1 つ: 今なら approve か needs_human になる判定は、どちらも
 // behind（前の PR 待ち）に置き換える。オーナーへ回す理由は判定を止めずに写して先を見るので、担当へ返す理由（fix）と待ち（wait）は
 // 今と同じ順で見る。behind の reasons は BehindReason を 1 行目に、写したオーナーへ回す理由を続ける。
-// 積んだ PR では、draft であること・向き先が既定の branch でないこと・衝突・ファイルの件数（gate.go が Blockers に足さない）と、
-// 古い base の 2 つの向きを見ない。代わりに、向き先が前の課題の branch でも既定の branch でもない PR と、draft でない PR を担当へ返す。
+// 積んだ PR では、draft であること・向き先が既定の branch でないこと・衝突・ファイルの件数（gate.go が Blockers に足さない）を見ない。代わりに、向き先が前の課題の branch でも既定の branch でもない PR と、draft でない PR を担当へ返す。
 //
 // 前の課題が main に入ったら、ほかの理由より先に載せ替えを頼む直し（fix）を返す（Restacking。ADR-0067 決めたこと 12）。
 // 前の課題がマージされずに終わったら、待ち（wait）のほかは behind のまま 1 行目を PrevGoneReason にし、担当へ返す理由も写す
@@ -703,17 +674,8 @@ func decide(f Facts, held *[]string) (string, []string) {
 	if r := reasonRepoUnknown.Text(); !f.RepoKnown && human(r) {
 		return "needs_human", []string{r}
 	}
-	// 古い base の checks は今の検査を通っていない。検査・CI・レビューの結果より先に戻す（マージすると既定ブランチの検査が落ちる）。
-	// 積んだ PR では見ない（担当は積んでいる間 rebase しない。載せ替えたあとの gate が見る。ADR-0067 決めたこと 8・11）。
-	// 仕組みが働く repo でも見ない: 遅れた PR のマージは GitHub が断り、main を取り込んだ head を gate が判定し直してから入る（ADR-0068 決めたこと 5）
-	stale := !stacked && !f.ReserveUpdate
-	if stale && (len(f.StaleBase) > 0 || f.BaseUnread) {
-		return "fix", []string{StaleBaseReason(f.StaleBase, f.BaseUnread)}
-	}
-	// 逆の向き: PR 自身が検査の置き場を変えたなら、その CI は分かれ目より後に既定ブランチへ入った変更を見ていない
-	if stale && len(f.OwnChecks) > 0 && f.BaseAhead > 0 {
-		return "fix", []string{OwnChecksBehindReason(f.OwnChecks, f.BaseAhead)}
-	}
+	// 古い base（PR の分かれ目より後に既定ブランチが進んだこと）は差し戻しの理由にしない。衝突は Blockers が見る。
+	// base の最新を求めるかは repo の ruleset だけで決める（ADR-0086 決めたこと 3）
 	for _, c := range f.Checks {
 		if !c.OK {
 			return "fix", []string{reasonCheck.Text(c.Cmd)}

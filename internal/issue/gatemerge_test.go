@@ -492,10 +492,11 @@ func TestGateFixOnMergedMainTellsPull(t *testing.T) {
 	}
 }
 
-// 節 4a（ADR-0068 受け入れ条件 3）: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した review の課題は、
-// 通した時に既定ブランチが進んでいなくても、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が
-// 回し直される（古い base を今の守りで見て、担当へ返す）。ruleset が今のままの間・読めない巡・PR が open でない間と、回し直したあとは
-// 回し直さない。
+// 節 4a（ADR-0068 受け入れ条件 3）: 仕組みが働く repo（ruleset が base の最新と印 andon/gate を求める）で gate が通した approve の
+// review の課題は、オーナーが ruleset を戻して働かない repo に変わると、次の巡で同じ head のまま gate が回し直される（働かない repo
+// では取り込みが打たれず、列で待つ approve は回し直さないと動かない）。回し直した gate は古い base を差し戻しの理由にしないので、
+// main が検査の置き場を変えていても approve を返す（ADR-0086 決めたこと 3）。ruleset が今のままの間・読めない巡・PR が open でない
+// 間と、回し直したあとは回し直さない。
 func TestGateRegatesWhenRulesetDropped(t *testing.T) {
 	f := newGateflow(t)
 	f.write(filepath.Join(f.gh, "rules.json"), `[{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true,
@@ -506,8 +507,11 @@ func TestGateRegatesWhenRulesetDropped(t *testing.T) {
 	if f.hv(pr8) != "approve "+head {
 		t.Fatalf("前提: 働く repo で gate が approve を決めていない: %s", f.hv(pr8))
 	}
-	if rec := f.gateRecord(pr8, head); rec["reserve_update"] != true || rec["base_ahead"] != float64(0) {
-		t.Fatalf("前提: 記録に reserve_update・base_ahead が無い: %v", rec)
+	if rec := f.gateRecord(pr8, head); rec["reserve_update"] != true {
+		t.Fatalf("前提: 記録に reserve_update が無い: %v", rec)
+	}
+	if _, has := f.gateRecord(pr8, head)["base_ahead"]; has {
+		t.Fatalf("記録に base_ahead を書いた（ADR-0086 決めたこと 3）: %v", f.gateRecord(pr8, head))
 	}
 	// 通したあとに main が検査の置き場を変えた（働く repo の間は Chief of Staff が rebase を頼まないので、PR は古い base のまま残る）
 	f.write(filepath.Join(f.gh, "compare.json"), `{"ahead_by":3,"files":[{"filename":"tests/x.sh","previous_filename":null}]}`)
@@ -562,25 +566,23 @@ func TestGateRegatesWhenRulesetDropped(t *testing.T) {
 	f.setView(v)
 	f.due(pr8)
 	res := f.merge(pr8)
-	if !hasLog(res, pr8+" の gate の判定（approve）は、仕組みが働く repo として古い base を見ずに決めた（既定ブランチは分かれ目から進んでいなかった）が、repo が働かない repo に変わった（ruleset が base の最新も印 andon/gate も求めていない）。gate を回し直す") {
+	if !hasLog(res, pr8+" の gate の判定（approve）は、仕組みが働く repo として列で取り込みを待つが、repo が働かない repo に変わった（ruleset が base の最新も印 andon/gate も求めていない）。gate を回し直す") {
 		t.Fatalf("回し直しをログに書いていない: %q", res.Log)
 	}
-	if f.hv(pr8) != "fix "+head {
-		t.Fatalf("働かない repo に変わっても回し直していない: %s", f.hv(pr8))
+	if f.hv(pr8) != "approve "+head {
+		t.Fatalf("働かない repo に変わって回し直した gate が approve でない: %s", f.hv(pr8))
 	}
 	rec := f.gateRecord(pr8, head)
 	reasons, _ := rec["reasons"].([]any)
-	if _, has := rec["reserve_update"]; has || rec["base_ahead"] != float64(3) || len(reasons) == 0 || !strings.HasPrefix(reasons[0].(string), "base が古い: ") {
-		t.Fatalf("回し直した gate が古い base を返していない: %v", rec)
+	if _, has := rec["reserve_update"]; has || len(reasons) != 0 {
+		t.Fatalf("回し直した gate が、main で検査の置き場が動いた PR を通していない: %v", rec)
 	}
-	if s := f.gateSends(pr8); len(s) != 1 || !strings.Contains(s[0], ": gate が fix を返した。理由: base が古い") {
-		t.Fatalf("回し直した gate の fix が担当に届いていない: %q", f.sent())
+	if s := f.gateSends(pr8); len(s) != 0 {
+		t.Fatalf("回し直した gate が担当に直しを送った: %q", s)
 	}
 	f.due(pr8)
-	n := f.polls()
-	f.merge(pr8)
-	if f.polls() != n || f.hv(pr8) != "fix "+head {
-		t.Fatal("回し直して fix を決めたあとも PR を聞いた")
+	if res := f.merge(pr8); f.hv(pr8) != "approve "+head || regated(res) {
+		t.Fatalf("回し直して働かない repo の approve を決めたあとも回し直した: %s %q", f.hv(pr8), res.Log)
 	}
 }
 
@@ -750,6 +752,7 @@ func TestGateEngineerDocMergedByOwner(t *testing.T) {
 }
 
 // rest は、偽の gh に打った gate が読む REST（PR のファイル・差分・作者・既定の branch・compare）の数。
+// 今の gate は compare を読まない（ADR-0086 決めたこと 3）。数えるのは、読み戻したら気づくため。
 func (f *gateflow) rest() int {
 	re := regexp.MustCompile(`^api --paginate --slurp repos/[^ ]+/pulls/[0-9]+/files$|^pr diff |^api user|^api repos/[^/ ]+/[^/ ]+ |^api repos/[^/ ]+/[^/ ]+/compare/`)
 	n := 0
@@ -818,8 +821,8 @@ func TestGateWaitsForRunningChecks(t *testing.T) {
 	f.toReview(id, "docs/a.md", `[]`)
 	f.clearCalls()
 	m1, _ := f.round(id)
-	if n := f.rest(); n != 3 {
-		t.Fatalf("gate の1回で読む REST が files・diff・compare の3回でない: %d %q", n, f.lines(filepath.Join(f.gh, "calls")))
+	if n := f.rest(); n != 2 {
+		t.Fatalf("gate の1回で読む REST が files・diff の2回でない: %d %q", n, f.lines(filepath.Join(f.gh, "calls")))
 	}
 	f.clearCalls()
 	m2, _ := f.round(id)
@@ -853,7 +856,7 @@ func TestGateWaitsForMissingChecks(t *testing.T) {
 	f.toReview(id, "docs/a.md", `[]`)
 	f.clearCalls()
 	m1, _ := f.round(id)
-	if f.rest() != 3 || !hasLog(m1, id+" の gate は GitHub の checks を待つ: GitHub の checks がまだ1つも無い") {
+	if f.rest() != 2 || !hasLog(m1, id+" の gate は GitHub の checks を待つ: GitHub の checks がまだ1つも無い") {
 		t.Fatalf("none の wait で gate を回していない: %q", m1.Log)
 	}
 	f.clearCalls()

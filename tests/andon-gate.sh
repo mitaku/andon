@@ -63,7 +63,7 @@ case "\$*" in
         {contexts: {pageInfo: {hasNextPage: (length > \$off + 100), endCursor: ((\$off + 100) | tostring)}, nodes: .[\$off:\$off + 100]}} end)}}]}}}}}' \$d/rollup.json ;;
   "api --paginate --slurp repos/example/app/pulls/7/files") cat \$d/files.json ;;
   "pr diff 7 --repo example/app") cat \$d/diff ;;
-  "api repos/example/app/compare/"*) # PR の分かれ目より後の既定ブランチの変更（compare.json が無ければ進んでいない）
+  "api repos/example/app/compare/"*) # 既定ブランチとの比べ。今の gate は読まない（ADR-0086 決めたこと 3。5c が読まないことを見る）
     if [ -f \$d/compare.json ]; then cat \$d/compare.json; else echo '{"ahead_by":0,"files":[]}'; fi ;;
   "api repos/example/app/rules/branches/main?per_page=100") # 既定の branch の ruleset の規則（rules.json が無ければ規則が無い。rulesfail があれば落ちる）
     [ ! -f \$d/rulesfail ] || { cat \$d/rulesfail >&2; exit 1; }
@@ -374,70 +374,60 @@ rollup COMPLETED/SUCCESS
 got=$(gate "$id" --dry-run); expect 0 approve
 ok 'checks が1つも無ければ wait、review から github_checks_wait_minutes を過ぎたら needs_human。optional の repo は無くても通し、在る checks は見る'
 
-# 5c. 古い base: PR の分かれ目より後に既定ブランチで検査の置き場が変わっていれば、CI が通っていても fix（rebase して回し直す）。
-# 読むのは compare の1回で、PR の head と既定ブランチを名指す。検査の置き場の外だけが変わったなら通す
-echo '{"ahead_by":2,"files":[{"filename":"tests/verify-andon.sh","previous_filename":null},{"filename":"internal/a.go","previous_filename":null}]}' > "$tmp/gh/compare.json"
-rm -f "$tmp/gh/calls"
-got=$(gate "$id" --dry-run); expect 1 fix 'base が古い'
-jq -e '.reasons | length == 1 and (.[0] | contains("tests/verify-andon.sh") and (contains("internal/a.go") | not))' "$tmp/out" >/dev/null || die "古い base の理由が違う: $(jq -c .reasons "$tmp/out")"
-grep -qxF "api repos/example/app/compare/$head...main --jq {ahead_by, files: (if .files == null then null else [.files[] | {filename, previous_filename}] end)}" "$tmp/gh/calls" || die "compare を PR の head と既定ブランチで読んでいない: $(cat "$tmp/gh/calls")"
-echo '{"ahead_by":1,"files":[{"filename":"internal/a.go","previous_filename":null}]}' > "$tmp/gh/compare.json"
-got=$(gate "$id" --dry-run); expect 0 approve
-for bad in '{"files":[]}' '{"ahead_by":2,"files":null}'; do
-    echo "$bad" > "$tmp/gh/compare.json"
-    got=$(gate "$id" --dry-run)
-    [ "$got" = 3 ] && grep -q 'compare' "$tmp/err" || { cat "$tmp/out" "$tmp/err" >&2; die "読めない compare（$bad）で rc $got"; }
-done
-# 逆の向き: PR 自身が検査の置き場を変え、分かれ目より後に既定ブランチが置き場の外だけ進んだ
-echo '{"ahead_by":1,"files":[{"filename":"internal/a.go","previous_filename":null}]}' > "$tmp/gh/compare.json"
+# 5c. 古い base（ADR-0086 決めたこと 3・受け入れ条件 1）: base の最新を求めない repo で、PR の分かれ目より後に既定ブランチで検査の
+# 置き場が変わった PR・既定ブランチの変更が多くて読み切れない PR・PR 自身が検査の置き場を変えて既定ブランチが進んだ PR は、ほかに理由が
+# 無ければ approve。gate は既定ブランチとの比べ（compare）を読まず、記録に base_ahead を書かない。偽の gh は、聞かれたら古い base に当たる
+# 答えを返す（読み戻すと落ちる）
+many=$(jq -n '{ahead_by: 400, files: [range(300) | {filename: "docs/\(.).md", previous_filename: null}]}')
 cp "$tmp/gh/files.json" "$tmp/files0.json"
-jq '.[0][0].filename = "tests/x.sh"' "$tmp/files0.json" > "$tmp/gh/files.json"
-got=$(gate "$id" --dry-run); expect 1 fix 'PR が検査の置き場を変えた（tests/x.sh）'
-cp "$tmp/files0.json" "$tmp/gh/files.json"
-# compare は条件表の検査のあとに読む（判定からマージまでの間に既定ブランチが動く窓を狭める）
-echo "{\"repos\": {\"github.com/example/app\": {\"merge\": \"squash\", \"check\": [\"test -f docs/a.md && echo check >> $tmp/gh/calls\"]}}}" > "$tmp/plant/gate.local.json"
-as_owner git -C "$tmp/plant" commit -qam '検査が走った印を残す'
-rm -f "$tmp/gh/compare.json" "$tmp/gh/calls"
-got=$(gate "$id" --dry-run); expect 0 approve
-order=$(grep -nE '^check$|^api repos/example/app/compare/' "$tmp/gh/calls" | cut -d: -f2- | cut -c1-5 | tr '\n' ' ')
-[[ "$order" == "check api r " ]] || die "compare を条件表の検査より先に読んだ: $(cat "$tmp/gh/calls")"
-echo '{"repos": {"github.com/example/app": {"merge": "squash", "check": ["test -f docs/a.md"]}}}' > "$tmp/plant/gate.local.json"
-as_owner git -C "$tmp/plant" commit -qam '検査を戻す'
-got=$(gate "$id" --dry-run); expect 0 approve
-ok '古い base（分かれ目より後に既定ブランチで検査の置き場が変わった・PR が置き場を変えたのに既定ブランチが進んだ）は CI が通っていても fix。置き場の外だけなら通し、compare が読めなければ判定しない。compare は条件表の検査のあとに読む'
+for c in moved unread own; do
+    case $c in
+        moved) echo '{"ahead_by":2,"files":[{"filename":"tests/verify-andon.sh","previous_filename":null},{"filename":"internal/a.go","previous_filename":null}]}' > "$tmp/gh/compare.json" ;;
+        unread) echo "$many" > "$tmp/gh/compare.json" ;;
+        own) echo '{"ahead_by":1,"files":[{"filename":"internal/a.go","previous_filename":null}]}' > "$tmp/gh/compare.json"
+             jq '.[0][0].filename = "tests/x.sh"' "$tmp/files0.json" > "$tmp/gh/files.json" ;;
+    esac
+    rm -f "$tmp/gh/calls"
+    got=$(gate "$id" --dry-run); expect 0 approve
+    jq -e '.reasons == [] and (has("base_ahead") | not)' "$tmp/out" >/dev/null || die "古い base の PR（$c）の記録が違う: $(jq -c '{reasons, base_ahead}' "$tmp/out")"
+    ! grep -q '^api repos/example/app/compare/' "$tmp/gh/calls" || die "古い base の PR（$c）で既定ブランチとの比べを読んだ: $(cat "$tmp/gh/calls")"
+    cp "$tmp/files0.json" "$tmp/gh/files.json"
+done
+rm -f "$tmp/gh/compare.json"
+ok '古い base（分かれ目より後に既定ブランチで検査の置き場が変わった・読み切れない・PR が置き場を変えたのに既定ブランチが進んだ）は、ほかに理由が無ければ approve。既定ブランチとの比べを読まず、記録に base_ahead を書かない'
 
-# 5d. 仕組みが働く repo（ADR-0068 決めたこと 1・4・5。受け入れ条件 1・2）: 既定の branch の ruleset が base の最新と印 andon/gate の両方を
-# 求め、マージの方式が rebase でなければ、古い base を差し戻しの理由にしない。記録に base_ahead と reserve_update が残る。
-# ruleset は判定のたびに読む。読めない・片方だけ・rebase の repo は今のまま差し戻す。gh の上限のときは判定しない
+# 5d. 仕組みが働く repo（ADR-0068 決めたこと 1・4。受け入れ条件 1・2）: 既定の branch の ruleset が base の最新と印 andon/gate の両方を
+# 求め、マージの方式が rebase でなければ、記録に reserve_update が残る（dispatcher が遅れた approve を列で取り込みを待つ）。
+# ruleset は判定のたびに読む。読めない・片方だけ・rebase の repo も通し、reserve_update を書かない。gh の上限のときは判定しない
 rules() { # rules <strict> <必須の check…>
     local strict=$1; shift
     printf '%s\n' "$@" | jq -R -s --argjson s "$strict" '[{type: "deletion"}, {type: "required_status_checks",
       parameters: {strict_required_status_checks_policy: $s, required_status_checks: [split("\n")[] | select(. != "") | {context: .}]}}]' > "$tmp/gh/rules.json"
 }
-echo '{"ahead_by":4,"files":[{"filename":"tests/verify-andon.sh","previous_filename":null}]}' > "$tmp/gh/compare.json"
 rules true tests go andon/gate
 rm -f "$tmp/gh/calls"
 got=$(gate "$id" --dry-run); expect 0 approve
-jq -e '.base_ahead == 4 and .reserve_update == true and .reasons == []' "$tmp/out" >/dev/null || die "働く repo の記録に base_ahead・reserve_update が無い: $(jq -c '{base_ahead, reserve_update, reasons}' "$tmp/out")"
+jq -e '(has("base_ahead") | not) and .reserve_update == true and .reasons == []' "$tmp/out" >/dev/null || die "働く repo の記録に reserve_update が無い: $(jq -c '{base_ahead, reserve_update, reasons}' "$tmp/out")"
 grep -qxF 'api repos/example/app/rules/branches/main?per_page=100' "$tmp/gh/calls" || die "ruleset を既定の branch で読んでいない: $(cat "$tmp/gh/calls")"
 # 書く判定（--dry-run でない）でも記録に残る。オーナー待ちの判定にもなる（委譲の外）
 jq 'del(.delegation)' project.json > "$tmp/p.json" && cp "$tmp/p.json" project.json
 as_owner git -C "$tmp/plant" commit -qm '委譲を外す' -- projects/demo/project.json
 got=$(gate "$id"); expect 4 needs_human 'merge=none'
-jq -e '.base_ahead == 4 and .reserve_update == true and all(.reasons[]; startswith("base が古い") | not)' "$lib/gate/$head.json" >/dev/null || die "書いた記録が違う: $(cat "$lib/gate/$head.json")"
+jq -e '(has("base_ahead") | not) and .reserve_update == true and all(.reasons[]; startswith("base が古い") | not)' "$lib/gate/$head.json" >/dev/null || die "書いた記録が違う: $(cat "$lib/gate/$head.json")"
 emit "$lib/gate/$head.json" gate-record-reserve.json
 as_owner git -C "$tmp/plant" revert --no-edit HEAD >/dev/null
-# 同じ事実で、働かない repo は差し戻す（base の最新だけ・印だけ・規則が無い・読めない・rebase）
+# 同じ事実で、働かない repo も通し、reserve_update を書かない（base の最新だけ・印だけ・規則が無い・読めない・rebase）
 for r in 'true tests go' 'false tests andon/gate' 'none' 'fail'; do
     rm -f "$tmp/gh/rules.json" "$tmp/gh/rulesfail"
     case $r in none) ;; fail) echo 'HTTP 404: Not Found' > "$tmp/gh/rulesfail" ;; *) rules $r ;; esac
-    got=$(gate "$id" --dry-run); expect 1 fix 'base が古い'
-    jq -e '.base_ahead == 4 and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "働かない repo（$r）の記録が違う: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
+    got=$(gate "$id" --dry-run); expect 0 approve
+    jq -e '(has("base_ahead") | not) and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "働かない repo（$r）の記録が違う: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
 done
 rm -f "$tmp/gh/rulesfail"; rules true tests andon/gate
 echo '{"repos": {"github.com/example/app": {"merge": "rebase", "check": ["test -f docs/a.md"]}}}' > "$tmp/plant/gate.local.json"
 as_owner git -C "$tmp/plant" commit -qam 'rebase の repo'
-got=$(gate "$id" --dry-run); expect 1 fix 'base が古い'
+got=$(gate "$id" --dry-run); expect 0 approve
+jq -e 'has("reserve_update") | not' "$tmp/out" >/dev/null || die "rebase の repo の記録に reserve_update がある: $(jq -c . "$tmp/out")"
 echo '{"repos": {"github.com/example/app": {"merge": "squash", "check": ["test -f docs/a.md"]}}}' > "$tmp/plant/gate.local.json"
 as_owner git -C "$tmp/plant" commit -qam 'squash に戻す'
 got=$(gate "$id" --dry-run); expect 0 approve
@@ -445,10 +435,10 @@ got=$(gate "$id" --dry-run); expect 0 approve
 echo 'API rate limit exceeded for user ID 1' > "$tmp/gh/rulesfail"
 got=$(gate "$id" --dry-run)
 [ "$got" = 3 ] && grep -q 'rate limit' "$tmp/err" || { cat "$tmp/out" "$tmp/err" >&2; die "上限で判定した（rc $got）"; }
-rm -f "$tmp/gh/rulesfail" "$tmp/gh/rules.json" "$tmp/gh/compare.json"
+rm -f "$tmp/gh/rulesfail" "$tmp/gh/rules.json"
 got=$(gate "$id" --dry-run); expect 0 approve
-jq -e '.base_ahead == 0 and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "進んでいない既定ブランチの base_ahead が 0 でない: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
-ok '仕組みが働く repo（ruleset が base の最新と印の両方を求め、rebase でない）では古い base で差し戻さず、記録に base_ahead と reserve_update を残す。読めない・片方だけ・rebase は差し戻し、上限では判定しない'
+jq -e '(has("base_ahead") | not) and (has("reserve_update") | not)' "$tmp/out" >/dev/null || die "ruleset の無い repo の記録が違う: $(jq -c '{base_ahead, reserve_update}' "$tmp/out")"
+ok '仕組みが働く repo（ruleset が base の最新と印の両方を求め、rebase でない）では記録に reserve_update を残す。読めない・片方だけ・rebase も通して reserve_update を書かず、上限では判定しない'
 
 # 5e. 取り込みの形の head（ADR-0068 決めたこと 8。受け入れ条件 6・7・8）: PR の branch に既定の branch を自動で合わせた merge commit は、
 # 報告の commit の食い違いを理由にせず、レビューを引き継ぎ、前と同じ判定を決めて記録に carried_from を残す。PR へのコメントは書かない。

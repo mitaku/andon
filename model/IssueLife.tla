@@ -49,8 +49,8 @@ VARIABLES
     resv,       \* オーナーのマージの予約（GitHub の auto-merge）: none・seen（gate が通した head〈緑の印〉を見て入れた）・other（そうでない）
     updated,    \* いまの head は、gate が通した head に main を取り込んだだけで、gate がまだ判定し直していない
     resvMerged, \* 予約で GitHub がマージした（規則 R23 が見る）
-    lost        \* いまの gate の判定（approve・needs_human）は仕組みが働く repo として古い base を見ずに決めたもので、そのあとオーナーが ruleset を
-                \* 戻した。dispatcher が gate を回し直すまで真（internal/issue/merge.go guardLost。規則 R26 が見る）
+    lost        \* いまの gate の approve は仕組みが働く repo として決めたもので、そのあとオーナーが ruleset を戻した。
+                \* dispatcher が gate を回し直すまで真（internal/issue/merge.go guardLost。規則 R26 が見る。needs_human は回し直さない。ADR-0086 決めたこと 3）
 
 vars == <<status, worker, wt, pr, reviewing, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, ans, news, sent, twice, mark, hold, required, rel, badMerge, base, prev, prevTold, works, behind, resv, updated, resvMerged, lost>>
 stackVars == <<base, prev, prevTold>>
@@ -61,8 +61,9 @@ reviewVars == <<reviewing, ci, result, headSeen, dirty>>
 resVars == <<works, behind, resv, updated, resvMerged, lost>>
 
 \* 初めの状態。prevs は前の課題の PR の初めの値の集まり、worksSet は仕組みが働く repo かの初めの値の集まり。
-\* model/check はモデルを 2 つの写しで調べる（ADR-0068 決めたこと 18 の細部）: 積んだ課題の動きを持ち、予約と遅れの動きを持たない写し（Spec）と、
-\* 予約と遅れの動きを持ち、前の課題を持たない課題だけの写し（ReserveSpec）。どちらも同じ規則で調べる
+\* model/check はモデルを 3 つの写しで調べる（ADR-0068 決めたこと 18 の細部）: 積んだ課題の動きを持ち、予約と取り込みの動きを持たない写し（Spec。
+\* 遅れは前の課題を持たない課題だけ）と、予約と遅れの動きを持ち、前の課題を持たない課題だけの写し（ReserveSpec）と、積んだ課題だけで
+\* 載せ替えたあとの遅れを持つ写し（StackedSpec。ADR-0086 決めたこと 3）。どれも同じ規則で調べる
 InitWith(prevs, worksSet) ==
     /\ status = "todo" /\ worker = "none" /\ wt = "none" /\ pr = "none"
     /\ reviewing = {} /\ ci = "none" /\ result = "none" /\ headSeen = FALSE /\ dirty = FALSE
@@ -285,18 +286,21 @@ DispatcherResumes ==
 \*     （docs/dispatcher.md の「回し直す」の行）。dispatcher が自分でマージする approve なら、マージの直前の読み直し（approve の ChecksStill）
 \*   - dispatcher が自分でマージする approve（told が偽）で、マージの直前に読み直すと任されていない（approve の stillAuthorized）か、
 \*     gh pr merge が base の動きで通らなかった（approve の RetryMerge）。base はモデルに無いので、この approve はいつでも回し直せるとする。
-\*     ただし遅れた PR（behind）の approve は除く。approve は gh pr merge を打たずに列に置き（approve の approveQueued）、決めたことを残すので、
-\*     そのあとは取り込み（updated）か head の動き（moved）か ruleset を戻したこと（lost）でしか回し直さない
-\*   - 仕組みが働く repo として古い base を見ずに決めた approve か needs_human（gate の記録の reserve_update）のあとに、オーナーが ruleset を
-\*     戻して働かない repo になった（lost。OwnerRevertsRuleset）。dispatcher が PR の head を聞く巡で ruleset を読み直し、gate の問いを全部閉じて、
-\*     同じ head で回し直す（internal/issue/merge.go mergeOne → guardLost。ADR-0068 決めたこと 5）。回し直した gate は古い base を今の守りで見る
+\*     ただし仕組みが働く repo の遅れた PR（works /\ behind）の approve は除く。approve は gh pr merge を打たずに列に置き（approve の
+\*     approveQueued）、決めたことを残すので、そのあとは取り込み（updated）か head の動き（moved）か ruleset を戻したこと（lost）でしか
+\*     回し直さない。働かない repo では GitHub が遅れを断らないので、遅れた PR の approve も gh pr merge を打つ
+\*   - 仕組みが働く repo として決めた approve（gate の記録の reserve_update）のあとに、オーナーが ruleset を戻して働かない repo になった
+\*     （lost。OwnerRevertsRuleset）。dispatcher が PR の head を聞く巡で ruleset を読み直し、gate の問いを全部閉じて、同じ head で回し直す
+\*     （internal/issue/merge.go mergeOne → guardLost。ADR-0068 決めたこと 5）。働かない repo では取り込みが打たれないので、列で待つ approve は
+\*     回し直さないと動かない。needs_human は回し直さない（gate は古い base を差し戻しの理由にしないので、同じ問いを出し直すだけになる。
+\*     ADR-0086 決めたこと 3）
 \* コードでは、読み直しが通らない巡は決めたことを書かずに終わり（regate）、次の巡で gate が決め直す。モデルはその 2 歩を 1 歩にまとめた
 Regate ==
     /\ pr = "open"
     /\ gate \in {"approve", "human", "behind"}
     /\ \/ moved
        \/ updated
-       \/ (gate = "approve" /\ ~told /\ ~behind)
+       \/ (gate = "approve" /\ ~told /\ ~(works /\ behind))
        \/ (gate = "behind" /\ prev = "merged")
        \/ lost
 
@@ -623,17 +627,22 @@ GateTellsPrevGone ==
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, base, prev>>
 
-\* ---- 予約と取り込み（ADR-0068 決めたこと 18）。仕組みが働く repo で、既定の branch に載った PR が review にいる間だけ数える ----
+\* ---- 予約と取り込み（ADR-0068 決めたこと 18）。既定の branch に載った PR が review にいる間だけ数える ----
 \* 衝突・列の中のほかの PR と main の検査が落ちている間の待ち・Chief Engineer の文書の PR・gate が予約を読んでから緑を書くまでの間・
 \* base の最新だけを求めて印を必須にしていない repo は写していない（決めたこと 18 の細部。README.md の「モデルが省いたもの」）
 
-\* ほかの PR が main に入って、PR が遅れる（この課題の外の出来事）
-OtherPRMerges ==
-    /\ works /\ ~behind /\ status = "review" /\ pr = "open" /\ base = "main"
+\* ほかの PR が main に入って、PR が遅れる（この課題の外の出来事）。仕組みが働かない repo でも起きる（ADR-0086 決めたこと 3）。
+\* 働かない repo では、GitHub は遅れた PR も断らずにマージし、gate は遅れを差し戻しの理由にしない。
+\* 積んだ課題（prev # "none"）が載せ替えて main を向いた（base = "main"）あとの遅れは、Spec の写しに入れると状態の図が検査器の
+\* 扱える大きさを超えるので、3 つ目の写し（StackedSpec）の OtherPRMergesStacked で見る
+OtherPRLags ==
+    /\ ~behind /\ status = "review" /\ pr = "open" /\ base = "main"
     /\ behind' = TRUE
     /\ UNCHANGED <<works, resv, updated, resvMerged, lost>>
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, stackVars>>
+OtherPRMerges == (works \/ prev = "none") /\ OtherPRLags
+OtherPRMergesStacked == ~works /\ prev # "none" /\ OtherPRLags
 
 \* オーナーが GitHub でマージを予約する（auto-merge を有効にする）。緑の印の付いた head（gate が approve か needs_human と判定し、止めていない）か、
 \* gate が通した head の取り込みを見て入れた予約と、そうでない予約に分ける。取り込みの head は、gate が判定し直すまで印が無いが、
@@ -684,8 +693,8 @@ ReserveMergesEarly == ReserveMerges /\ ~(status = "review" /\ gate \in {"approve
 
 \* オーナーが repo の ruleset を戻し、仕組みが働かない repo になる（base の最新か印 andon/gate の必須を外す・マージの方式を rebase にする。
 \* ADR-0068 決めたこと 5）。repo の設定なので、課題のどの段でも起きる。それまでの gate の判定はどれも仕組みが働く repo として決めたので
-\* （gate の記録の reserve_update。internal/gate/gate.go）、review で approve か needs_human を決めたままなら、その判定は回し直す対象になる
-\* （lost。dispatcher の Regate。internal/issue/merge.go guardLost）。dispatcher が ruleset を読むのは PR の head を聞くのと同じ 1 分に 1 回だが、
+\* （gate の記録の reserve_update。internal/gate/gate.go）、review で approve を決めたままなら、その判定は回し直す対象になる
+\* （lost。dispatcher の Regate。internal/issue/merge.go guardLost）。needs_human は回し直さない（ADR-0086 決めたこと 3）。dispatcher が ruleset を読むのは PR の head を聞くのと同じ 1 分に 1 回だが、
 \* モデルは読むまでの間を、回し直しが起きうる状態（lost）として 1 歩にまとめた。その間のオーナーのマージと予約のマージは、
 \* GitHub が遅れを断らなくなるので起きうる。
 \* 写さないもの: 印の必須も外す戻し方（required は途中で変えない。状態の数を検査器が扱える大きさに収めるため）と、
@@ -693,11 +702,11 @@ ReserveMergesEarly == ReserveMerges /\ ~(status = "review" /\ gate \in {"approve
 \* 遅れ（behind）と予約と取り込みの形（updated）は残す。戻したあとは GitHub が遅れを断らないので、マージの行動は遅れを ~(works /\ behind) で見る。
 \* 遅れた PR で列に置いた approve（merge: auto）は、働かない repo では取り込みも打たれず（internal/issue/reserve.go updateFront）、この回し直しでしか動かない。
 \* 写さないもの（ほかに）: 既定の branch か ruleset が読めない（権限・404・形が違う）巡は、コードは働かない repo に変わったと読まず、
-\* 回し直さずに次の巡で聞き直す（gate.RepoReserve の Read。internal/issue/merge.go RulesetLost）。読めない巡は何も変えないので写さない。gate が判定できずに決めた needs_human（記録に reserve_update が無い）は、コードでは回し直さないが、モデルは lost に含める
+\* 回し直さずに次の巡で聞き直す（gate.RepoReserve の Read。internal/issue/merge.go RulesetLost）。読めない巡は何も変えないので写さない
 OwnerRevertsRuleset ==
     /\ works /\ status # "done"
     /\ works' = FALSE
-    /\ lost' = (status = "review" /\ gate \in {"approve", "human"})
+    /\ lost' = (status = "review" /\ gate = "approve")
     /\ UNCHANGED <<behind, resv, updated, resvMerged>>
     /\ UNCHANGED <<status, worker, wt, pr, reviewVars, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge, stackVars>>
@@ -739,5 +748,25 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 ReserveSpec == ReserveInit /\ [][Next]_vars
+
+\* 3 つ目の写し: 積んだ課題だけで、載せ替えて main を向いたあとの遅れ（OtherPRMergesStacked）を起こす（ADR-0086 決めたこと 3）。
+\* 状態の図を検査器の扱える大きさに収めるため、止める（ChiefOfStaffHolds・ChiefOfStaffUnholds）とやめる（ChiefOfStaffCancels）は起こさない。
+\* 止めとやめるは Spec の写しが積んだ課題で見る
+StackedInit == InitWith({"waiting"}, {FALSE})
+StackedNext ==
+    \/ ChiefOfStaffStarts \/ WorkerAsks \/ ChiefOfStaffAnswers \/ OwnerAnswersInPane \/ DispatcherNotifiesAnswer
+    \/ ChiefOfStaffRelays \/ AnswerReceived \/ WorkerOpensPR
+    \/ CIFinishes \/ WorkerPushes \/ WorkerRebasesSamePatch
+    \/ ReviewerStarts \/ ReviewerReturns \/ WorkerReady \/ WorkerTerminalDies
+    \/ DispatcherResumes \/ GateSaysFix \/ GateAsksHuman \/ GateApproves
+    \/ ChiefOfStaffSendsBack \/ ChiefOfStaffRevives \/ WorkerTakesRebase \/ WorkerTakesFix \/ DispatcherMerges
+    \/ HumanMergesDecided \/ HumanMergesEarly
+    \/ SettleFinishes
+    \/ HeadMovesAfterGate \/ PRClosesOrReopens \/ MergeSettingChanges
+    \/ DispatcherAlignsMark
+    \/ GateSaysBehind \/ WorkerRestacks \/ PrevMerges \/ PrevEnds \/ ChiefOfStaffContinuesWithoutPrev \/ GateTellsPrevGone
+    \/ OtherPRMerges \/ OtherPRMergesStacked \/ OwnerReserves \/ DispatcherDropsReserve \/ DispatcherUpdates \/ OwnerRevertsRuleset
+    \/ ReserveMergesDecided \/ WorkerReturnsAtOnce \/ ReserveMergesEarly \/ Done
+StackedSpec == StackedInit /\ [][StackedNext]_vars
 
 ====

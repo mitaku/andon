@@ -638,7 +638,7 @@ pass|notification|.kind = "hold" | .detail = {reason: "A-0015"}|kind hold（止�
 fail|notification|.kind = "hold" | .detail = {}|hold に reason が無い
 fail|notification|.kind = "hold" | .detail = {reason: "A-0015", pr: .detail.pr}|hold に知らないキー
 pass|notification|.kind = "impact" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", issues: [{issue: "A-14", conflict: false, overlap: [], brief_refs: ["docs/a.md"], error: "x"}]}|kind impact
-pass|notification|.kind = "impact" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", issues: [{issue: "A-14", conflict: false, overlap: [], brief_refs: [], checks_moved: [".github/workflows/go.yml"]}]}|kind impact（検査の置き場が動いた）
+pass|notification|.kind = "impact" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", issues: [{issue: "A-14", conflict: false, overlap: [], brief_refs: [], checks_moved: [".github/workflows/go.yml"]}]}|kind impact（前のバージョンが積んだ、検査の置き場が動いた通知）
 fail|notification|.kind = "impact" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", issues: [{issue: "A-14", conflict: false, overlap: [], brief_refs: [], checks_moved: [""]}]}|impact の checks_moved に空のパス
 fail|notification|.kind = "impact" | .detail = {pr: .detail.pr, sha: "9c4e1b0d7a3f5e2c8b6d4a1f0e9c7b5a3d2e1f08", issues: []}|impact の issues が空
 pass|notification|.kind = "impact" | .detail = {pr: .detail.pr, error: "3 回打って失敗"}|kind impact（集められなかった）
@@ -702,8 +702,8 @@ fail|gate-record|.github_checks.state = "green"|github_checks.state が知らな
 fail|gate-record|.tier = "D"|tier が A/B/C でない
 fail|gate-record|. + {"size_review_lines": 500}|記録に条件表のキーが混ざる
 fail|gate-record|.checks[0] += {"exit": 0}|checks に知らないキー
-pass|gate-record|. + {base_ahead: 4, reserve_update: true}|base_ahead と reserve_update（仕組みが働く repo で古い base を見なかった。ADR-0068）
-pass|gate-record|. + {base_ahead: 0}|base_ahead が 0（既定ブランチが進んでいない）
+pass|gate-record|. + {base_ahead: 4, reserve_update: true}|base_ahead と reserve_update（前のバージョンが書いた、仕組みが働く repo の記録。ADR-0068）
+pass|gate-record|. + {base_ahead: 0}|base_ahead が 0（前のバージョンの記録。既定ブランチが進んでいない）
 fail|gate-record|. + {base_ahead: -1}|base_ahead が負
 fail|gate-record|. + {base_ahead: "4"}|base_ahead が文字列
 fail|gate-record|. + {reserve_update: false}|reserve_update が false（働かない repo では書かない）
@@ -1517,7 +1517,7 @@ gate-record-stale-runs.json|gate|andon issue gate の記録（受け入れ条件
 gate-record-wait.json|gate|andon issue gate の出力（wait。記録には書かない）
 gate-record-named.json|gate|andon issue gate の出力（名指しの grant がレベルを通した）
 gate-record-behind.json|gate|andon issue gate の記録（behind。積んだ課題の前の PR 待ち）
-gate-record-reserve.json|gate|andon issue gate の記録（仕組みが働く repo。base_ahead と reserve_update）
+gate-record-reserve.json|gate|andon issue gate の記録（仕組みが働く repo。reserve_update）
 gate-record-carried.json|gate|andon issue gate の記録（取り込みの形の head。carried_from）
 project.json|project|andon delegation grant の project.json
 project-named.json|project|andon delegation grant --issues の project.json（名指しの grant）

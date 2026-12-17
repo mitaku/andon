@@ -91,8 +91,8 @@ type ImpactDetail struct {
 	Sha           string            `json:"sha,omitempty"`
 }
 
-// ImpactNoticeRow は impact の issues の1行（影響を受けた課題）。ChecksMoved は前のバージョンの通知に無いので、
-// 無い（nil）ときは書かず、空の配列は [] と書く（omitzero）。
+// ImpactNoticeRow は impact の issues の1行（影響を受けた課題）。ChecksMoved は、2026-12-17 までのバージョンが積んだ通知だけが持つ
+// （今は書かない。ADR-0086 決めたこと 3）。控えに残った通知を読んで書き戻せるように欄を残し、無い（nil）ときは書かず、空の配列は [] と書く（omitzero）。
 type ImpactNoticeRow struct {
 	BriefRefs   []string `json:"brief_refs"`
 	ChecksMoved []string `json:"checks_moved,omitzero"`
