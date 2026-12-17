@@ -182,7 +182,7 @@
 15. **2026-11-27 積んだ課題の載せ替えは、[ADR-0067](0067-stacked-start.md) 決めたこと 13 のとおり担当の口のままにする（Chief Engineer が決めた）。**
     機械が担当の branch に入れるのは、決めたこと 6 の取り込みだけである。
     理由: 載せ替えは、前の課題が squash で入ったあと、積んだ課題の commit だけを main の先へ移す rebase である。merge の取り込みでは、前の課題の古い commit が branch に残り、差分の起点の数え方（ADR-0067 決めたこと 9）が変わる。積む起動と載せ替えの口はまだ実装されていないので（事実 22）、載せ替えが何回起き、何回衝突するかの数が無い。載せ替えたあとの PR は、ふつうの PR として列に入る。
-    細部: ADR-0067 決めたこと 5 と 6 は、前の課題の今の head を報告の commit で読む。前の課題の PR が取り込まれると、origin の branch の先は merge commit になり、報告の commit と違うので、積む起動が断られる。積む仕組みの実装は、前の課題の今の head を、gate の一番新しい記録の head で読む。積んでいる間の PR は、gate の判定が `behind` で、通した判定でないので、列に入らず、予約があれば dispatcher が外す（決めたこと 11）。gate の記録のキーは `base_ahead` とし、ADR-0067 が判定と枠の数えに使う `behind` の語と分ける。
+    細部: ADR-0067 決めたこと 5 と 6 は、前の課題の今の head を報告の commit で読む。前の課題の PR が取り込まれると、origin の branch の先は merge commit になり、報告の commit と違うので、積む起動が断られる。積む仕組みの実装（`internal/waiting/stack.go` と `internal/issue/start.go`）は、前の課題の今の head を、前の課題の報告の commit で読む。積めるのは、その commit に今の review の回の gate の記録があり、判定が approve・needs_human・behind のどれかのときだけで、`andon issue start` は PR が open で、PR の今の head が報告の commit と同じことも確かめる。取り込みで head が merge commit に動いた PR は、報告の commit と違うので、積む起動は断られる。積めるのは gate が通した head だけ、という意図は、こう読んでも満たされる。積んでいる間の PR は、gate の判定が `behind` で、通した判定でないので、列に入らず、予約があれば dispatcher が外す（決めたこと 11）。gate の記録のキーは `base_ahead` とし、ADR-0067 が判定と枠の数えに使う `behind` の語と分ける。
 
 ### 実測と切り替え
 
