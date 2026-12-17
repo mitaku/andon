@@ -57,6 +57,18 @@ const DefaultLimit = 50
 // 毎朝の回には全部が出るように、1 日より短い。
 const keepHold = 20 * time.Hour
 
+// waitHold は、待つ課題の行（種類 person と issue）を次回に回したとき collect が出さない時間（ADR-0087 決めたこと 4）。
+// 待つ相手はオーナーかこれから起動する課題で、読み直しても動かない。
+const waitHold = 7 * 24 * time.Hour
+
+// holdFor は、次回に回した項目を種類ごとに伏せる時間。
+func holdFor(kind string) time.Duration {
+	if kind == "person" || kind == "issue" {
+		return waitHold
+	}
+	return keepHold
+}
+
 type failure struct{ msg string }
 
 func (f failure) Error() string { return f.msg }

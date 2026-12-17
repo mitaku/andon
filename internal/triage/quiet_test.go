@@ -66,9 +66,9 @@ func collectOK(t *testing.T, l *ledger) []Item {
 	return items
 }
 
-// トリアージの課題の報告の Next の行と、「見送」を含む行と、それに続く箇条書きは、collect の items に出ない。Remember と
+// トリアージの課題の報告の Next の行と、「見送」を含む行と、それに続く箇条書きは、collect の items に出ない。
 // For AGENTS.md: と申告は出る。タイトルが「トリアージ」で始まり repo を持つ課題とオーナーの課題の Next は出る
-// （ADR-0071 決めたこと 2・受け入れ条件 1）。
+// （ADR-0071 決めたこと 2・受け入れ条件 1）。Remember の行と Report の節の見送りの行は、どの課題でも出ない（ADR-0087 決めたこと 2）。
 func TestCollectSkipsTriageNextAndWaived(t *testing.T) {
 	report := "## Report\n仕分けた。\n見送りは minor の 1 件:\n- tests/x.sh の書き方\n" +
 		"## Next\n- Chief of Staff: andon triage apply を打つ\n- 2 回続けて keep（今回で 2 回目）: wiki へ ingest\n" +
@@ -90,14 +90,14 @@ func TestCollectSkipsTriageNextAndWaived(t *testing.T) {
 		}
 	}
 	items := collectOK(t, l)
-	kept := []string{"agents For AGENTS.md: 規則", "gap missing AGENTS.md: 欠け", "remember - 学び"}
+	kept := []string{"agents For AGENTS.md: 規則", "gap missing AGENTS.md: 欠け"}
 	for _, id := range []string{"T-1", "T-2"} {
 		if got := texts(items, id); !slices.Equal(got, kept) {
 			t.Errorf("トリアージの課題 %s の項目:\n got  %q\n want %q", id, got, kept)
 		}
 	}
 	all := []string{"agents For AGENTS.md: 規則", "next - 2 回続けて keep（今回で 2 回目）: wiki へ ingest",
-		"next - Chief of Staff: andon triage apply を打つ", "remember - 学び", "waived - tests/x.sh の書き方", "waived 見送りは minor の 1 件:"}
+		"next - Chief of Staff: andon triage apply を打つ"}
 	for _, id := range []string{"T-3", "T-4"} {
 		if got := texts(items, id); !slices.Equal(got, all) {
 			t.Errorf("トリアージの課題でない %s の項目:\n got  %q\n want %q", id, got, all)
@@ -139,9 +139,10 @@ func TestCollectSkipsUnreadableReviewer(t *testing.T) {
 	}
 }
 
-// 見送りが無いと書いた行とそのすぐ下の箇条書き、本文が「無し」だけの行は項目にならない。別の形の「見送」を 1 つでも
-// 含む行と、Next の節の見送りの行と、「無し」のあとに字が続く行は出る（ADR-0071 決めたこと 5・6・受け入れ条件 4・5）。
-func TestCollectSkipsNoWaivedAndNothingLines(t *testing.T) {
+// Report の節の見送りの行とそのすぐ下の箇条書きは、見送りが無いと書いた行も、別の形の「見送」を含む行も項目にならない
+// （ADR-0087 決めたこと 2）。本文が「無し」だけの行も項目にならない。Next の節の見送りの行と、「無し」のあとに字が続く
+// Next の行は出る（ADR-0071 決めたこと 5・6・受け入れ条件 4・5）。Remember の節の見送りの行は出ない。
+func TestCollectSkipsWaivedAndNothingLines(t *testing.T) {
 	quiet := []string{
 		"レビュー: 1 回（codex-review）。指摘 0 件で、直したものも見送りも無い。",
 		"レビュー: 1 回目。指摘 0 件。直した件数 0、見送り 0。",
@@ -153,7 +154,7 @@ func TestCollectSkipsNoWaivedAndNothingLines(t *testing.T) {
 		"見送りも無かった。",
 		"見送り　は　なかった",
 	}
-	shown := []string{
+	alsoQuiet := []string{
 		"レビューは 2 回で、直した件数は 1 件、見送りは minor の 1 件。",
 		"見送り: tests/x.sh:10 の書き方（trivial）。2 回目は指摘 0 件。",
 		"見送りは無いが、1 件は次の課題へ見送った。",
@@ -167,20 +168,15 @@ func TestCollectSkipsNoWaivedAndNothingLines(t *testing.T) {
 	for i, s := range quiet {
 		fmt.Fprintf(&b, "%s\n- 下の箇条 %d\n* 下の箇条 %d の 2\n\n", s, i, i)
 	}
-	for _, s := range shown {
-		b.WriteString(s + "\n")
+	for _, s := range alsoQuiet {
+		b.WriteString(s + "\n- 下の箇条\n")
 	}
 	b.WriteString("## Next\n- 無し\n- 無し（ただし設定は残る）\n- 見送りは無い。残りは次の課題で直す\n")
 	b.WriteString("## Remember\nなし。\n- 特に無し\n* 特になし。\n  特に無し  \n見送りは無い\n")
 	b.WriteString("## オーナーに聞くこと\n- なし\n")
 	l := quietKanban(t, []string{doneIssue("T-1", "担当の課題", "")}, map[string]string{"T-1": b.String()})
 	got := texts(collectOK(t, l), "T-1")
-	var want []string
-	for _, s := range shown {
-		want = append(want, "waived "+s)
-	}
-	want = append(want, "waived - 見送りは無い。残りは次の課題で直す", "next - 無し（ただし設定は残る）", "waived 見送りは無い")
-	slices.Sort(want)
+	want := []string{"next - 無し（ただし設定は残る）", "waived - 見送りは無い。残りは次の課題で直す"}
 	if !slices.Equal(got, want) {
 		t.Errorf("項目:\n got  %q\n want %q", got, want)
 	}
@@ -188,7 +184,8 @@ func TestCollectSkipsNoWaivedAndNothingLines(t *testing.T) {
 
 // 表の行（先頭の空白を除いて | で始まる行）は、「見送」か「For AGENTS.md:」を含んでも項目にならない。前のトリアージの報告の
 // 要約表と、振り返りや調べる課題の表の行が、見送りと For AGENTS.md の項目に拾われていた。表の外の見送りの行とその下の箇条書き、
-// 表の外の For AGENTS.md: の行は今までどおり出る。Next・Remember・オーナーに聞くことの節の表の行は、今までどおり出る。
+// 表の外の For AGENTS.md: の行は今までどおり出る。Next・オーナーに聞くことの節の表の行と、Remember の節の For AGENTS.md: の
+// 表の行は、今までどおり出る。表の外の見送りの行と Remember の節のほかの行は、ADR-0087 決めたこと 2 から出ない。
 func TestCollectSkipsTableRows(t *testing.T) {
 	report := "## Report\n仕分けた。\n\n" +
 		"| decision | 出どころ | 項目（短く） | 閉じ方 | 理由 |\n|---|---|---|---|---|\n" +
@@ -212,16 +209,14 @@ func TestCollectSkipsTableRows(t *testing.T) {
 		doneIssue("T-2", "振り返り（直近 7 日の記録から繰り返しを拾う）", ""),
 	}, map[string]string{"T-1": report, "T-2": report})
 	items := collectOK(t, l)
-	// 2 つの課題に同じく出る行。トリアージの課題は、Next の節の見送りの行と Report の節の見送りの行を前から出さない
-	// （ADR-0071 決めたこと 2）。Next の節の For AGENTS.md: の行は出す。
-	both := []string{"agents For AGENTS.md: 表の外の決まり", "agents For AGENTS.md: jq の `x | y` の決まり", "remember - 学び",
+	// 2 つの課題に同じく出る行。トリアージの課題は、Next の節の見送りの行を前から出さない（ADR-0071 決めたこと 2）。
+	// Next の節の For AGENTS.md: の行は出す。
+	both := []string{"agents For AGENTS.md: 表の外の決まり", "agents For AGENTS.md: jq の `x | y` の決まり",
 		"agents | For AGENTS.md: Next の節の表 |", "agents | For AGENTS.md: Remember の節の表 |",
-		"waived | 見送りの表 | オーナーに聞くことの節 |", "waived | 見送りの表 | Remember の節 |"}
+		"waived | 見送りの表 | オーナーに聞くことの節 |"}
 	want := map[string][]string{
 		"T-1": both,
-		"T-2": append(slices.Clone(both), "waived - 見送りの下の箇条書き", "waived | 見送りの表 | Next の節 |",
-			"waived 見送り: minor tests/y.sh:3 の書き方", "waived 見送り: minor 1 件。jq の `a | b` を here-string で受ける",
-			"waived 見送りの理由は末尾の字が |", "waived 見送り: 表の前の見送り"),
+		"T-2": append(slices.Clone(both), "waived | 見送りの表 | Next の節 |"),
 	}
 	for id, w := range want {
 		slices.Sort(w)
@@ -232,7 +227,7 @@ func TestCollectSkipsTableRows(t *testing.T) {
 }
 
 // 表の行は、種類と本文を変えずに印を付ける（key を変えない）。表の行は見送りの続きを始めず、前の見送りの続きも切る。
-// 表のすぐ下の箇条書きは見送りにしない。
+// 表のすぐ下の箇条書きは見送りにしない。Report の節の見送りの行とその続きにも印が付く（ADR-0087 決めたこと 2）。
 func TestReportLinesMarksTableRows(t *testing.T) {
 	body := "## Report\n| a | 見送り |\n- 下\n|For AGENTS.md: b|\n\t| c | 見送った |\n見送り: d\n- 下 2\n" +
 		"見送り: e\n| f | 見送り |\n- 下 3\n見送り: g\n|For AGENTS.md: h|\n- 下 4\n"
@@ -240,11 +235,11 @@ func TestReportLinesMarksTableRows(t *testing.T) {
 		{"waived", "| a | 見送り |", true, false},
 		{"agents", "|For AGENTS.md: b|", true, false},
 		{"waived", "\t| c | 見送った |", true, false},
-		{"waived", "見送り: d", false, false},
-		{"waived", "- 下 2", false, false},
-		{"waived", "見送り: e", false, false},
+		{"waived", "見送り: d", true, false},
+		{"waived", "- 下 2", true, false},
+		{"waived", "見送り: e", true, false},
 		{"waived", "| f | 見送り |", true, false},
-		{"waived", "見送り: g", false, false},
+		{"waived", "見送り: g", true, false},
 		{"agents", "|For AGENTS.md: h|", true, false},
 	}
 	if got := noKeeps(reportLines([]byte(body))); !slices.Equal(got, want) {
@@ -259,8 +254,9 @@ func TestUnsortedSkipsQuietLines(t *testing.T) {
 	for i := 1; i <= 49; i++ {
 		issues = append(issues, fmt.Sprintf(`{"id": "T-%d", "title": "課題 %d", "status": "todo", "created": "2026-12-01T00:00:00Z"}`, i, i))
 	}
-	// 除く行は 12 件: トリアージの課題の Next 3 件と見送り 1 件、見送りが無いと書いた行とその下の箇条 2 件、
-	// 本文が「無し」だけの行 2 件、レビュアーの子課題の読めない報告 2 件、見送りと For AGENTS.md: を含む表の行 2 件。
+	// 除く行は 16 件: トリアージの課題の Next 3 件と見送り 1 件、見送りが無いと書いた行とその下の箇条 2 件、
+	// 本文が「無し」だけの行 2 件、レビュアーの子課題の読めない報告 2 件、見送りと For AGENTS.md: を含む表の行 2 件、
+	// Report の節の見送りの行とその下の箇条 2 件、Remember の節の行 2 件（「見送」を含む行も。ADR-0087 決めたこと 2・6）。
 	issues = append(issues,
 		doneIssue("T-100", "トリアージ", `, "routine": "triage"`),
 		doneIssue("T-101", "担当の課題", ""),
@@ -268,7 +264,8 @@ func TestUnsortedSkipsQuietLines(t *testing.T) {
 		doneIssue("T-102", "T-101 のレビュー", `, "profile": "codex-review"`))
 	l := quietKanban(t, issues, map[string]string{
 		"T-100": "## Report\n見送り: a\n## Next\n- a\n- b\n- c\n",
-		"T-101": "## Report\n見送りは無い。\n- 下の箇条\n| a | 見送り |\n| For AGENTS.md: b |\n## Next\n- 無し\n## Remember\nなし。\n",
+		"T-101": "## Report\n見送りは無い。\n- 下の箇条\n| a | 見送り |\n| For AGENTS.md: b |\n\n見送り: minor 1 件\n- 見送りの下の箇条\n" +
+			"## Next\n- 無し\n## Remember\nなし。\n- 学び\n見送った: r\n",
 	})
 	if got := len(collectOK(t, l)); got != 49 {
 		t.Errorf("collect の項目 %d 件（49 のはず）", got)
@@ -289,8 +286,8 @@ func TestUnsortedSkipsQuietLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inv) != 61 {
-		t.Errorf("apply が照らす項目 %d 件（49 + 除く 12 = 61 のはず）", len(inv))
+	if len(inv) != 65 {
+		t.Errorf("apply が照らす項目 %d 件（49 + 除く 16 = 65 のはず）", len(inv))
 	}
 }
 
@@ -304,7 +301,8 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 		`{"id": "T-9", "title": "トリアージ", "status": "doing", "routine": "triage", "created": "2026-12-01T00:00:00Z"}`,
 	}, map[string]string{
 		"T-1": "## Report\n見送り: a\n## Next\n- 頼み\n",
-		"T-2": "## Report\n見送りは無い。\n- 下の箇条\n| close | 見送り: 表 |\n| For AGENTS.md: 表 |\n## Next\n- 無し\n",
+		"T-2": "## Report\n見送りは無い。\n- 下の箇条\n| close | 見送り: 表 |\n| For AGENTS.md: 表 |\n\n見送り: minor 1 件\n- 見送りの下の箇条\n" +
+			"## Next\n- 無し\n## Remember\n- 学び\n見送った: r\n",
 	})
 	// 直す前の collect が出していた key。種類と本文から、今と同じ形で組む。
 	keys := []string{
@@ -315,6 +313,11 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 		itemKey("demo", "T-2", "waived", "| close | 見送り: 表 |"),
 		itemKey("demo", "T-2", "agents", "| For AGENTS.md: 表 |"),
 		itemKey("demo", "T-2", "next", "- 無し"),
+		// ADR-0087 決めたこと 2 の行（受け入れ条件 3）。
+		itemKey("demo", "T-2", "waived", "見送り: minor 1 件"),
+		itemKey("demo", "T-2", "waived", "- 見送りの下の箇条"),
+		itemKey("demo", "T-2", "remember", "- 学び"),
+		itemKey("demo", "T-2", "waived", "見送った: r"),
 		itemKey("demo", "T-2-r1", "unreadable", "報告が無い・読めない、または見出しが無い"),
 	}
 	if got := collectOK(t, l); len(got) != 0 {
@@ -359,14 +362,14 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 	}
 }
 
-// reportLines は、除く行の種類と本文を変えずに印を付ける（key を変えない）。Next と Remember の節の見送りの行には付けない。
+// reportLines は、除く行の種類と本文を変えずに印を付ける（key を変えない）。Next の節の見送りの行には付けない。
 func TestReportLinesMarksQuiet(t *testing.T) {
 	body := "## Report\n見送りは無い。\n- 下\n見送り: a\n- 下 2\n## Next\n- 無し\n見送りは無い\n"
 	want := []reportLine{
 		{"waived", "見送りは無い。", true, false},
 		{"waived", "- 下", true, false},
-		{"waived", "見送り: a", false, false},
-		{"waived", "- 下 2", false, false},
+		{"waived", "見送り: a", true, false},
+		{"waived", "- 下 2", true, false},
 		{"next", "- 無し", true, false},
 		{"waived", "見送りは無い", false, false},
 	}
@@ -375,18 +378,45 @@ func TestReportLinesMarksQuiet(t *testing.T) {
 	}
 }
 
-// トリアージの課題の報告の Remember の節は、「見送」を含む行もその下の箇条書きも、今までどおり項目に出る
-// （ADR-0071 決めたこと 2 は Remember を拾う。落とすのは Remember の外の見送りの行）。
-func TestCollectKeepsTriageRememberWithWaivedWord(t *testing.T) {
-	report := "## Report\n見送り: a\n- 下の箇条\n## Remember\n- 見送った項目は次回に戻る:\n  - kanban の X は Y\n- 学び 2\n" +
-		"見送りは無い。\n- 学び 3\n## Next\n- 頼み\n"
-	l := quietKanban(t, []string{doneIssue("T-1", "トリアージ", `, "routine": "triage"`)}, map[string]string{"T-1": report})
-	got := texts(collectOK(t, l), "T-1")
-	// 見送りの行に続く箇条書きは、空行まで前から見送りの項目になる（種類は変わっても、項目には出る）。
-	want := []string{"waived   - kanban の X は Y", "waived - 学び 2", "waived - 学び 3", "waived - 見送った項目は次回に戻る:", "waived 見送りは無い。"}
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("トリアージの課題の Remember の行:\n got  %q\n want %q", got, want)
+// 担当・Chief Engineer・トリアージの課題の報告の Remember の節の行は、「見送」を含む行もその下の箇条書きも、collect の
+// items に出ない。同じ節の For AGENTS.md: の行と、report.json の申告は出る。Report の節の見送りの行とその下の箇条書きは
+// 出ず、Next とオーナーに聞くことの節の「見送」を含む行は、直す前と同じ種類と key で出る（ADR-0087 決めたこと 2・6、受け入れ条件 1・2）。
+func TestCollectSkipsRememberAndWaived(t *testing.T) {
+	report := "## Report\n作業\n見送り（minor）:\n- a の書き方\n* b の書き方\n\n" +
+		"## Next\n- 頼み\n- 見送った c を別の課題に切る\n" +
+		"## オーナーに聞くこと\n- 見送るか決めてほしい\n" +
+		"## Remember\n- 学び\n- 見送った項目は次回に戻る:\n  - kanban の X は Y\n見送りは無い。\nFor AGENTS.md: 規則\n計画との差: 差なし\n"
+	gaps := gapReport(`{"kind": "missing", "where": "AGENTS.md", "text": "欠け"}`)
+	l := quietKanban(t, []string{
+		doneIssue("T-1", "担当の課題", ""),
+		doneIssue("T-2", "設計: X", `, "profile": "chief-engineer"`),
+		doneIssue("T-3", "トリアージ", `, "routine": "triage"`),
+	}, map[string]string{"T-1": report, "T-2": report, "T-3": report})
+	for _, id := range []string{"T-1", "T-2", "T-3"} {
+		lib := filepath.Join(l.dir, "issues", id, "library")
+		if err := os.MkdirAll(lib, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lib, "report.json"), []byte(gaps), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := collectOK(t, l)
+	// Next とオーナーに聞くことの節の行は、直す前と同じ種類と本文（key）で出る。
+	worker := []string{"agents For AGENTS.md: 規則", "gap missing AGENTS.md: 欠け", "next - 頼み",
+		"waived - 見送った c を別の課題に切る", "waived - 見送るか決めてほしい"}
+	// トリアージの課題は、Next の節の行を前から出さない（ADR-0071 決めたこと 2）。
+	triage := []string{"agents For AGENTS.md: 規則", "gap missing AGENTS.md: 欠け", "waived - 見送るか決めてほしい"}
+	for id, want := range map[string][]string{"T-1": worker, "T-2": worker, "T-3": triage} {
+		slices.Sort(want)
+		if got := texts(items, id); !slices.Equal(got, want) {
+			t.Errorf("%s の項目:\n got  %q\n want %q", id, got, want)
+		}
+	}
+	for _, it := range items {
+		if it.Kind == "waived" && it.Text == "- 見送った c を別の課題に切る" && it.Key != itemKey("demo", it.From, "waived", it.Text) {
+			t.Errorf("Next の節の見送りの行の key が変わった: %s", it.Key)
+		}
 	}
 }
 
@@ -401,36 +431,6 @@ func TestCollectKeepsQuestionSectionAfterNoWaived(t *testing.T) {
 	for _, id := range []string{"T-1", "T-2"} {
 		if got := texts(collectOK(t, l), id); !slices.Equal(got, want) {
 			t.Errorf("%s のオーナーに聞くことの節:\n got  %q\n want %q", id, got, want)
-		}
-	}
-}
-
-// 「無い」「0」などのあとに字が続いて、見送ったものは無いと言い切っていない行は、見送りの項目に出る。
-// 言い切る形（行の終わり・句読点・括弧・空白が続く）だけを除く。
-func TestNoWaivedNeedsEnding(t *testing.T) {
-	for ln, want := range map[string]bool{
-		"見送りは無いと判断したが、minor 1 件は PR 本文に残した": false,
-		"見送りはないわけではなく、minor 1 件を残した":        false,
-		"見送りないし保留: X の件":                    false,
-		"見送りないで直した":                         false,
-		"見送りは無いとしてよいか？":                     false,
-		"見送り 0.5 件分":                        false,
-		"見送り 05 件":                          false,
-		"見送り 0件目":                           false,
-		"見送りなしで進めたが 1 件残す":                  false,
-		"見送りは無い":                            true,
-		"見送りは無い。":                           true,
-		"見送りも無い（除く行）":                       true,
-		"直した件数 0、見送り 0、指摘 0":                true,
-		"見送った指摘は 0 件。":                      true,
-		"見送った件数は0件":                         true,
-		"見送りなし":                             true,
-		"見送り　は　なかった。":                       true,
-		"見送りは無い 。":                          true,
-		"見送りは無かった、直したのは 2 件":                true,
-	} {
-		if got := noWaived(ln); got != want {
-			t.Errorf("noWaived(%q) = %v（%v のはず）", ln, got, want)
 		}
 	}
 }
@@ -453,5 +453,71 @@ func TestReportLinesKeeps(t *testing.T) {
 	want := []string{"見送り: a false", "- n false", "- r true", "見送り: b true", "- q true", "- q2 true"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// 同じ本文の見送りの行が、印の付く節（Report）と付かない節（Next）の両方にあれば、印を付けずに 1 件出す
+// （ADR-0087 決めたこと 6 の細部。同じ key が印の付く行と付かない行の両方から来たら、付けない）。
+func TestCollectKeepsWaivedSharedWithNext(t *testing.T) {
+	report := "## Report\n見送り: X\n## Next\n見送り: X\n"
+	l := quietKanban(t, []string{doneIssue("T-1", "担当の課題", "")}, map[string]string{"T-1": report})
+	if got, want := texts(collectOK(t, l), "T-1"), []string{"waived 見送り: X"}; !slices.Equal(got, want) {
+		t.Errorf("項目:\n got  %q\n want %q", got, want)
+	}
+}
+
+// 見出しの行末の空白（CRLF の \r も）と、オーナーに聞くことと Next の見出しの後ろに続く語は、見送りの行を出す節の
+// 見分けを変えない。Next とオーナーに聞くことの節の見送りの行は出る。
+func TestCollectWaivedSectionHeadingVariants(t *testing.T) {
+	for name, report := range map[string]string{
+		"CRLF の Next":      "## Report\r\n作業\r\n## Next\r\n見送り: X\r\n- 続き\r\n",
+		"CRLF のオーナーに聞くこと":  "## Report\r\n作業\r\n## オーナーに聞くこと\r\n見送り: X\r\n- 続き\r\n",
+		"行末に空白の Next":      "## Report\n作業\n## Next \n見送り: X\n- 続き\n",
+		"行末に空白のオーナーに聞くこと":  "## Report\n作業\n## オーナーに聞くこと  \n見送り: X\n- 続き\n",
+		"後ろに語が付くオーナーに聞くこと": "## Report\n作業\n## オーナーに聞くこと（答えを受けた）\n見送り: X\n- 続き\n",
+		"後ろに語が付く古い見出し":     "## Report\n作業\n## 人に聞くこと（残り）\n見送り: X\n- 続き\n",
+		"後ろに語が付く Next":     "## Report\n作業\n## Next（続き）\n見送り: X\n- 続き\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := quietKanban(t, []string{doneIssue("T-1", "担当の課題", "")}, map[string]string{"T-1": report})
+			var got []string
+			for _, it := range collectOK(t, l) {
+				if it.Kind == "waived" {
+					got = append(got, strings.TrimSuffix(it.Text, "\r"))
+				}
+			}
+			slices.Sort(got)
+			if want := []string{"- 続き", "見送り: X"}; !slices.Equal(got, want) {
+				t.Errorf("見送りの項目: got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// トリアージの課題でも、後ろに語が続くか行末に空白や \r のあるオーナーに聞くことの見出し（古い見出しも）の下の見送りの行と
+// その続きは、直す前と同じ種類と key で出る（見送りを出す節の見分けと、トリアージの課題の見送りを落とさない節の見分けを揃える）。
+func TestCollectTriageQuestionHeadingVariants(t *testing.T) {
+	for name, heading := range map[string]string{
+		"後ろに語が付く":      "## オーナーに聞くこと（答えを受けた）\n",
+		"後ろに語が付く古い見出し": "## 人に聞くこと（残り）\n",
+		"行末に空白":        "## オーナーに聞くこと  \n",
+		"CRLF":         "## オーナーに聞くこと\r\n",
+		"後ろに語が付き CRLF": "## オーナーに聞くこと（続き）\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := "## Report\n作業\n" + heading + "見送り: X\n- 続き\n"
+			l := quietKanban(t, []string{doneIssue("T-1", "トリアージ", `, "routine": "triage"`)}, map[string]string{"T-1": report})
+			var got []string
+			for _, it := range collectOK(t, l) {
+				if it.Kind != "waived" || it.Key != itemKey("demo", "T-1", "waived", it.Text) {
+					t.Errorf("種類か key の違う項目: %+v", it)
+				}
+				got = append(got, it.Text)
+			}
+			slices.Sort(got)
+			if want := []string{"- 続き", "見送り: X"}; !slices.Equal(got, want) {
+				t.Errorf("項目: got %q, want %q", got, want)
+			}
+		})
 	}
 }
