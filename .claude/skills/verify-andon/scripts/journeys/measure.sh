@@ -43,7 +43,10 @@ echo '{"gaps": [{"kind": "missing", "where": "AGENTS.md", "text": "x"}, {"kind":
   >"$tmp/project/kanban/issues/$done_id/library/report.json"
 # 片付いた課題のレビュアーの課題（結果の記録が無い）。流れにもプロファイルにも数えないが、内訳の無い課題に数え、親の周回になる
 rev_id=$(HC_TERMINAL_ID=tc "$kanban" add "$run のレビュー" --profile codex-review --parent "$done_id" --round 1)
-for s in doing review done; do HC_TERMINAL_ID=tc "$kanban" set "$rev_id" "status=$s" >/dev/null; done
+# レビュアーの課題は報告が無いと review に入れない（kanban）ので、review の前に報告を書く
+HC_TERMINAL_ID=tc "$kanban" set "$rev_id" status=doing >/dev/null && HC_TERMINAL_ID=tc "$kanban" report "$rev_id" <<<'レビューした。' >/dev/null \
+  && HC_TERMINAL_ID=tc "$kanban" set "$rev_id" status=review >/dev/null && HC_TERMINAL_ID=tc "$kanban" set "$rev_id" status=done >/dev/null \
+  || fail "ms-*: レビュアーの課題 $rev_id に報告を書いて doing・review・done と進められない"
 otel=$HOME/.local/state/andon/otel/project/roles/chief-of-staff
 mkdir -p "$otel"
 echo '{"resourceSpans":[{"resource":{"attributes":[]},"scopeSpans":[{"spans":[{"traceId":"v","spanId":"1","name":"claude_code.llm_request","startTimeUnixNano":"1","endTimeUnixNano":"2","attributes":[{"key":"input_tokens","value":{"intValue":"5"}},{"key":"output_tokens","value":{"intValue":"6"}},{"key":"cache_read_tokens","value":{"intValue":"7"}},{"key":"cache_creation_tokens","value":{"intValue":"8"}}]}]}]}]}' \

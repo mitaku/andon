@@ -276,7 +276,8 @@ git -C "$tmp/wt" switch -q - || fail "rr-variants: 元の branch へ戻れない
 mkdir -p "$tmp/project/kanban/issues/$rid/library"
 echo "{\"commit\": \"$seen\", \"findings\": [{\"severity\": \"major\", \"file\": \"internal/issue/issue.go\", \"line\": 1}]}" \
   >"$tmp/project/kanban/issues/$rid/library/findings.json"
-HC_TERMINAL_ID=tr "$kanban" start "$rid" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid" >/dev/null
+HC_TERMINAL_ID=tr "$kanban" start "$rid" >/dev/null && HC_TERMINAL_ID=tr "$kanban" report "$rid" <<<'レビューした。' >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid" >/dev/null \
+  || fail "rr-variants: レビュアーの課題 $rid に報告を書いて返せない"
 cp "$lib/report.json" "$tmp/rep.variant"
 step "rr-variants: 前の回に major が返ったあと、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
   && fail "rr-variants: 前の回に major が返ったのに、変種の行の無い頼み直しが通った" \
@@ -340,7 +341,8 @@ rid2=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（2 回目）" --par
 mkdir -p "$tmp/project/kanban/issues/$rid2/library"
 echo '{"commit": "0000000000000000000000000000000000000002", "findings": [{"severity": "minor", "file": "internal/issue/issue.go", "line": 2}]}' \
   >"$tmp/project/kanban/issues/$rid2/library/findings.json"
-HC_TERMINAL_ID=tr "$kanban" start "$rid2" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid2" >/dev/null
+HC_TERMINAL_ID=tr "$kanban" start "$rid2" >/dev/null && HC_TERMINAL_ID=tr "$kanban" report "$rid2" <<<'レビューした。' >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid2" >/dev/null \
+  || fail "rr-variants: レビュアーの課題 $rid2 に報告を書いて返せない"
 # 古い回（1 回目）に kanban set を打ち、updated を 2 回目より新しくする（時刻は DECK_NOW で先へ進める）。前回の commit は回の番号で選ぶので、
 # 3 回目の review_request.previous は 2 回目の commit のまま。updated で選ぶと 1 回目の commit にずれる
 DECK_NOW=2099-01-01T00:00:00Z HC_TERMINAL_ID=tc "$kanban" set "$rid" note=touched >/dev/null
@@ -360,7 +362,8 @@ jq -e --arg u "$(HC_TERMINAL_ID=tc "$kanban" show "$rid" --json | jq -r '.issue.
 rid3=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（3 回目）" --parent "$id" --profile codex-review --round 3)
 lib3=$tmp/project/kanban/issues/$rid3/library
 mkdir -p "$lib3"
-HC_TERMINAL_ID=tr "$kanban" start "$rid3" >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid3" >/dev/null
+HC_TERMINAL_ID=tr "$kanban" start "$rid3" >/dev/null && HC_TERMINAL_ID=tr "$kanban" report "$rid3" <<<'レビューした。' >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid3" >/dev/null \
+  || fail "rr-variants: レビュアーの課題 $rid3 に報告を書いて返せない"
 rmd=$tmp/project/kanban/issues/$id/report.md
 for form in 壊れた-JSON 形が違う フォルダ 行き先の無い-symlink 読む権限が無い; do
   rm -rf "$lib3/findings.json"
