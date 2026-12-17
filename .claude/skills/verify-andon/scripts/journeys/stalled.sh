@@ -68,7 +68,7 @@ if ! scene st3 codex-review || ! HC_TERMINAL_ID=tr "$kanban" start "$child" --fo
   fail "st-reviewer-child: 前提（プロジェクト・課題・巡）を作れない"
 else
   held=$got
-  if ! HC_TERMINAL_ID=tr "$kanban" review "$child" >/dev/null || ! idle st3; then
+  if ! HC_TERMINAL_ID=tr "$kanban" report "$child" <<<'レビューした。' >/dev/null || ! HC_TERMINAL_ID=tr "$kanban" review "$child" >/dev/null || ! idle st3; then
     fail "st-reviewer-child: レビュアーの子の課題を返して巡を回せない"
   else
     echo "  | レビュアーの子の課題 $child が doing の間 $held 件・返したあと $got 件"
