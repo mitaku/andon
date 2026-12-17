@@ -81,3 +81,46 @@ func TestReviewRequestRestartsAfterEmptyReturn(t *testing.T) {
 		t.Errorf("起動しに行っていない（PR の head を読んでいない）: %q", got)
 	}
 }
+
+// TestReviewRequestHoldsOnUnreadableBrief は、元の課題のレビュアーの子課題の依頼書が読めないとき、その子課題が同じ commit を
+// 見ているか決められないので、新しいレビュアーを起動しに行かず（PR も読まない）、起動を見送って次の見回りで続きから読むかを見る。
+// 読めないまま起動しに行くと、同じ commit のレビュアーが二重に起動する。
+func TestReviewRequestHoldsOnUnreadableBrief(t *testing.T) {
+	const c = "1111111111111111111111111111111111111111"
+	tools := newScripted(t, "hc", "gh")
+	var log strings.Builder
+	p := reviewProject(t, &log, ledger.Issue{"id": "D-0001-r1", "status": "todo", "profile": "codex-review", "parent": "D-0001"})
+	// 依頼書の置き場がフォルダ（読めない）
+	if err := os.MkdirAll(filepath.Join(p.l.Dir, "issues", "D-0001-r1", "brief.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rep := &contract.Report{PR: "https://github.com/example/app/pull/7", ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: c, Reviewer: "codex-review"}}
+	p.reviewRequest(p.tasks[0], rep)
+	key := "D-0001@" + c
+	r := p.st.Reviewers[key]
+	if r.Started || r.ReviewerIssue != "" || r.Skipped != "" || r.Attempts != 1 || !strings.Contains(r.Failed, "D-0001-r1 の依頼書が読めない") {
+		t.Errorf("読めない依頼書で起動を見送っていない: %+v", r)
+	}
+	if got := tools.calls(); hasCall(got, "hc run") || hasCall(got, "gh ") {
+		t.Errorf("読めない依頼書のまま起動しに行った: %q", got)
+	}
+	if len(p.st.Pending) != 0 {
+		t.Errorf("1 回目の見送りで通知を積んだ: %+v", p.st.Pending)
+	}
+	if !Retry(r, true, r.Row, &ReviewKeys{review: "on", rounds: 2}, false) {
+		t.Error("見送った回を次の見回りで読み直さない")
+	}
+	// 読めるようになれば引き継ぐ（起動しに行かない）
+	if err := os.Remove(filepath.Join(p.l.Dir, "issues", "D-0001-r1", "brief.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeBrief(t, p, "D-0001-r1", "対象: worktree `x`（detached）。commit "+c+"。差分は")
+	p.tasks[1]["status"], p.tasks[1]["agent"] = "doing", "t9"
+	p.reviewRequest(p.tasks[0], rep)
+	if r := p.st.Reviewers[key]; !r.Started || r.ReviewerIssue != "D-0001-r1" {
+		t.Errorf("読めるようになった依頼書の子課題を引き継がない: %+v", r)
+	}
+	if got := tools.calls(); hasCall(got, "hc run") || hasCall(got, "gh ") {
+		t.Errorf("引き継げる子課題があるのに起動しに行った: %q", got)
+	}
+}
