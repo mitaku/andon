@@ -16,6 +16,8 @@
 
 要の決まりは断片の grep だけで守らず、行を丸ごと比べる型と並びを比べる型を重ねる。どの型も、抜け道を足した写しを作って落ちることを同じ節で確かめる。手本は `tests/package/29-pre-review-rebuttal.sh` の `rebuttal_miss`。
 
+決まりに反する文が無いことを見る否定の検査は、禁じる語の一覧で書くと、一覧に無い言い換えを素通りする。決めた段は行を丸ごと比べる型で字面ごと固定し、段の外は道具の名前と否定の語が同じ行に在る組で探す。部分一致と否定のパターンで見る検査の自己確認には、決まりと逆のことを別の助詞か別の動詞で言う写し（「使わない」を「で回す」「は使ってよい」に変えるなど）も足し、落ちることを確かめる。
+
 段や節の全体のハッシュを控えと比べる形は足さない。決まりにかかわらない行を変えるたびに控えを写し直すことになり、並べて走る PR が控えの行でぶつかる。決めた文の外の行に足した抜け道は字面の検査で見ず、レビューで見る。決めた文の外の言葉を変えた写しが通ることも、同じ節で確かめる。`tests/package/61-no-section-hash.sh` が、`tests/package/` の下のファイルと入口にハッシュを取る command か、ハッシュの控えの形の 32 字以上の 16 進の文字列があると落とす（注釈の行も見るので、注釈でハッシュの command を名指さない）。中身そのものを控えで守ると決めた所（薄い入口の `tests/andon-init.sh` の `entry_sum`）は `tests/package/` の外に置く。
 
 ## セルの本物から切り離す
@@ -47,7 +49,7 @@ example-project
 
 `tests/host.sh` は実物の mod を Node.js の VM に読み（node が無ければ手元では skip、CI では落ちる。`tests/kanban.sh` と同じ）、偽の `herdr`・`gpui-kit` API で名前付け・同名の無操作・レビュアーの除外・別マシンの配置・rename 以外を呼ばないことを検証する（`tests/host/mod.mjs`）。画面の mod（inbox・kanban-board・context-header・files-plus・waiting）は `tests/host/screen.mjs` が、JavaScript の構文（`node --check`）・`mod.json`・`keys.json`・レイアウト `andon` の名前付けの block、Andon に合わせた所（context-header の名前・kanban-board の kanban の見つけ方・waiting が `andon waiting list --json` の出力を描くこと・2 つの mod が呼ぶ command の一覧）を見る。`tests/andon-init.sh` は mod とレイアウトの初回配置、既存ディレクトリ・レイアウト・リンクの保護、App の環境変数による置き場と WSL の明示指定も確かめる。本物の App の描画とレイアウトへの配置は、このテストには含まれない。
 
-`tests/host/screen.mjs` に mod の検査を足すときは、mod が返した配列・Map・Error を `tests/host/from-mod.mjs` の `fromMod` で今の realm に写してから `assert.deepEqual` や `instanceof` で比べる。mod は別の realm の VM で動くので、写さずに比べると中身が同じでも外れる。関数を含む値は写せずに投げるので、欄ごとに比べる。
+`tests/host/screen.mjs` に mod の検査を足すときは、mod が返した配列・Map・Error を `tests/host/from-mod.mjs` の `fromMod` で今の realm に写してから `assert.deepEqual` や `instanceof` で比べる。mod は別の realm の VM で動くので、写さずに比べると中身が同じでも外れる。関数を含む値は写せずに投げるので、欄ごとに比べる。逆向きも同じで、偽の `exec` など検査の側が投げる Error は検査の realm のものなので、mod の中の `e instanceof Error` は偽になり、mod は Error の文の代わりに決まった文（`package/host/files-plus/main.js` の `Cannot preview this image` など）を出す。このため、パネルの誤りの文で落ちた理由を見る検査は書けない。
 
 ## 検査の書き方
 
@@ -134,3 +136,5 @@ example-project
 | `internal/triage` と `internal/retro` の Go の検査は、`TestMain`（各 package の `ghq_test.go`）で `GHQ_ROOT` を一時のフォルダに向ける。apply は依頼書を書くとき、`GHQ_ROOT` の下の repo の checkout を照らす（`internal/ledger/decisions.go` の `RepoHasDecisions`。`andon issue create` も同じ `ledger.DecisionsBrief` から照らす）。セルの `GHQ_ROOT` は本物の checkout を指すので、この 2 つの package に repo を照らす道を足すときと、ほかの package から apply か create を呼ぶ検査を足すときは、向け忘れない（`internal/issue` の検査は場面ごとに `t.Setenv` で向ける）。 | 無し。`tests/isolation` は `GHQ_ROOT` を番兵へ向けてから回すので、向け忘れた検査がふだんの回でセルの本物の checkout を照らしても落ちない。 |
 | `tests/` の下の検査のシェル（`.sh`）は Edit ツールで直す。フックは、検査のシェルを指す `sed -i`・`perl -i`・リダイレクト・`tee` と、heredoc か `-c` で渡した python・node・perl・ruby の書き込みを、理由の1行を返して断る。フックはコマンドの字面だけを見るので、`find` や `xargs` の一覧で渡す一括置換・ファイルに置いて後で走らせるスクリプト・`.sh` の付かない台本（`tests/run` など）は断らないが、これらも Edit ツールで直す。Go の検査ファイル（`*_test.go`）はフックの的でない。ただし、書き込みのある python の heredoc の中で、`tests/<名前>.sh` を引用符で囲んだ文字列として置くと、検査のシェルの書き換えと見て断られる。Go の検査ファイルも Edit ツールで直す。 | 一部だけ。`.claude/hooks/test-shell-edit` を `.claude/settings.json` が Claude Code の PreToolUse（Bash）で呼び、断る形と通す形は `tests/shell-edit-hook.sh` が見る。フックが断らない形と、Go の検査ファイルを Edit ツールで直したかは見ない。Go の検査ファイルの書き換えが断られる形を固定した検査は無い。Codex には効かない。 |
 | `tests/words.sh` の、役を指す「人」の段は `internal/`・`cmd/`・`tests/` も見るので、Go の検査の文字列と注釈の「人」も拾う。「人」の後ろに助詞（が・に・の など）が続く形は落ちる。前に数字を付けた形はたいてい通るが、日付の終わりや英字と数字の番号の後ろでは落ちる（当たる形と通る形の全部は `tests/words.sh` の `role` の注釈）。この文書の行も見るので、落ちる形を例に書かない。検査の例の文で数を言うときは「個」「件」などの語にし、役を言うときは「担当」「レビュアー」「オーナー」と書く。 | 一部だけ。`tests/words.sh` が CI でいつも走り、役を指す形の「人」で落ちる。数える語を「個」「件」にしたかは見ない。 |
+| 表の行に手本のパス（関数・ファイル）を書く前に、出どころの報告が名指した関数とファイルが今の main に残っているかを `git grep` で確かめる。報告のあとの PR で消えたか名前が変わっていることがある。 | 無し。書き方の決まりで、見るものが無い。`tests/agents-md.sh` は名指したファイルが在るかを見るだけで、関数が在るかは見ない。 |
+| 偽の `hc` の `get` は、場面が端末の JSON を置かないと中身の無い答えを返す。`internal/issue/gateflow_test.go` の偽の `hc` は、生きている端末でも `term-<address>.json` が無ければ `hc get --json` に空の出力と終了コード 0 を返す。`tests/andon-issue.sh` の偽の `hc` は、`get-<address>` が無ければ `labels` が空の決まった JSON を返す。`hc get` の答えを読む道（finish など）の読みを厳しくして、空や欄の欠けを誤りと読ませると、JSON を置かない多くの場面が落ちる。厳しくする前に、JSON を置かない場面を数える。 | 無し。検査の書き方の決まりで、見るものが無い。 |
