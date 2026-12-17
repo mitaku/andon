@@ -487,8 +487,8 @@ func TestRecordCPUResidualWithoutInit(t *testing.T) {
 	f.set(50, 0, 2, 0, 0, "/", "bash")
 	f.set(60, 50, 3, 10, 0, "/", "bash")
 	f.set(61, 60, 4, 100, 0, "/", "go")
-	if _, err := RecordCPU(dir, t0); err != nil {
-		t.Fatal(err)
+	if ok, _ := RecordCPU(dir, t0); !ok { // pid 1 が読めないことはエラーで知らせるが、行と前の記録は書く
+		t.Fatal("初めの記録を書かない")
 	}
 	f.gone(60)
 	f.gone(61)
@@ -516,13 +516,14 @@ func TestRecordCPUBaselineWithoutInit(t *testing.T) {
 	dir := t.TempDir()
 	f.cg(1_000_000, 0, 0)
 	f.set(100, 0, 50, 10, 0, "/", "bash")
-	if _, err := RecordCPU(dir, t0); err != nil {
-		t.Fatal(err)
+	// 読めない回は行を書き、読めないことをエラーで知らせる（巡のログに 1 行。続けて読めなくても黙って baseline を重ねない）
+	if ok, err := RecordCPU(dir, t0); !ok || err == nil || !strings.Contains(err.Error(), "pid 1") {
+		t.Fatalf("pid 1 が読めない初めの回を書かないか、知らせない: %v %v", ok, err)
 	}
 	f.cg(2_000_000, 0, 0)
 	f.set(100, 0, 50, 20, 0, "/", "bash")
-	if ok, err := RecordCPU(dir, t0.Add(5*time.Minute)); !ok || err != nil {
-		t.Fatalf("pid 1 が読めない回を書かない: %v %v", ok, err)
+	if ok, err := RecordCPU(dir, t0.Add(5*time.Minute)); !ok || err == nil || !strings.Contains(err.Error(), "pid 1") {
+		t.Fatalf("pid 1 が続けて読めない回を書かないか、知らせない: %v %v", ok, err)
 	}
 	f.set(1, 0, 1, 0, 0, "/", "init")
 	f.cg(3_000_000, 0, 0)
@@ -716,6 +717,77 @@ func TestRecordCPUReusedPIDBetweenStatAndCmdline(t *testing.T) {
 	}
 	if s, ok := last.Procs["300:70"]; !ok || !s.Term || s.Cmd != "" || s.Issue == "B-0099" {
 		t.Errorf("hold の直の子の記録に使い直したプロセスのコマンドか課題を書いた: %+v", s)
+	}
+}
+
+// cmdline・cwd を読んだあと照らす前に pid が使い直されても、照らしで落とす。
+func TestRecordCPUReusedPIDAfterRead(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	other := "/workspace/.worktrees/andon/andon-B-0099"
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(10, 1, 2, 0, 0, "/", "/usr/bin/herdr-core", "hold")
+	f.set(200, 1, 60, 0, 0, "/", "go", "test")
+	f.set(300, 10, 70, 0, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(100*cpuTick, 0, 0)
+	// 読んだ中身は使い直したあとのプロセスのもの（別の課題とコマンド）で、照らす前に起動の時刻が替わる
+	f.set(200, 1, 60, 30, 0, other, "secret-tool", "other")
+	f.set(300, 10, 70, 40, 0, other, "secret-tool", "other")
+	old := cpuAfterRead
+	t.Cleanup(func() { cpuAfterRead = old })
+	swapped := map[int]bool{}
+	cpuAfterRead = func(pid int) {
+		if (pid == 200 || pid == 300) && !swapped[pid] {
+			swapped[pid] = true
+			f.set(pid, 1, int64(900+pid), 0, 0, other, "secret-tool", "other")
+		}
+	}
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if !swapped[200] || !swapped[300] {
+		t.Fatalf("読んだあとの継ぎ目を通らない: %v", swapped)
+	}
+	l := cpuLines(t, dir)[1]
+	for _, pid := range []int{200, 300} {
+		if p := topOf(l, pid); p == nil || p.Cmd != "" || p.Issue != "" {
+			t.Errorf("照らす前に使い直されたのに読んだコマンドか課題を書いた: %+v", p)
+		}
+	}
+	if _, ok := l.Issues["B-0099"]; ok {
+		t.Errorf("照らす前に使い直されたのに課題に数えた: %v", l.Issues)
+	}
+}
+
+// cmdline が空で comm に落ちる道（zombie など）でも、stat のあとで使い直したプロセスの comm を書かない。
+func TestRecordCPUReusedPIDCommPath(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(200, 1, 60, 0, 0, "/", "go", "test")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(100*cpuTick, 0, 0)
+	f.set(200, 1, 60, 30, 0, "/", "go", "test")
+	old := cpuAfterProcs
+	t.Cleanup(func() { cpuAfterProcs = old })
+	cpuAfterProcs = func() {
+		f.set(200, 1, 900, 0, 0, "/", "x")
+		f.write(filepath.Join(f.proc, "200", "cmdline"), "")
+		f.write(filepath.Join(f.proc, "200", "comm"), "secret-tool\n")
+	}
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 200); p == nil || p.Cmd != "" {
+		t.Errorf("使い直したプロセスの comm を書いた: %+v", p)
 	}
 }
 

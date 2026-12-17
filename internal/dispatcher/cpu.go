@@ -65,7 +65,7 @@ type cpuSeen struct {
 }
 
 // CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
-// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直して累計が戻った）で、delta・issues・cmds・cmds_split・
+// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直した・pid 1 の stat が読めない）で、delta・issues・cmds・cmds_split・
 // processes・top を持たない。
 type CPULine struct {
 	At         string              `json:"at"`
@@ -223,6 +223,10 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	pruneCPU(dir, at)
 	if lastErr != nil {
 		return true, fmt.Errorf("前の記録が読めないので差を出さずに書いた: %v", lastErr)
+	}
+	if init == "" {
+		// 読めない回が続くと全部の行が baseline になるので、ログに出して分かるようにする（同じ理由は繰り返さない）
+		return true, errors.New("pid 1 の stat が読めないので差を出さずに書いた（コンテナが起き直したかを見分けられない）")
 	}
 	return true, nil
 }
@@ -588,6 +592,7 @@ func holdsOf(procs []cpuProcInfo) map[int]bool {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(cpuProcRoot, strconv.Itoa(p.pid), "cmdline"))
+		cpuAfterRead(p.pid)
 		if err != nil || !cpuSame(p.pid, p.start) {
 			continue
 		}
@@ -599,11 +604,16 @@ func holdsOf(procs []cpuProcInfo) map[int]bool {
 	return out
 }
 
-// cpuAfterProcs は検査が、stat を読んだあと cmdline・cwd を読む前に、pid を別のプロセスに使い直させる継ぎ目
-var cpuAfterProcs = func() {}
+// cpuAfterProcs は検査が、stat を読んだあと cmdline・cwd を読む前に、pid を別のプロセスに使い直させる継ぎ目。
+// cpuAfterRead は、cmdline・comm・cwd を読んだあと cpuSame で照らす前に使い直させる継ぎ目
+var (
+	cpuAfterProcs = func() {}
+	cpuAfterRead  = func(int) {}
+)
 
 // cpuSame は pid がいまも、stat を読んだときと同じ起動の時刻のプロセスか。cmdline・comm・cwd を読んだ「あと」に照らす。
-// 同じ pid の起動の時刻は使い直すたびに増えるので、読んだあとの照らしで同じ時刻なら、stat を読んでから照らすまで
+// 同じ pid の起動の時刻（10 ms の tick）は使い直すたびに増えるか同じで、同じになるのは 10 ms の中で pid を一巡して
+// 同じ番号を割り当てたときだけなので起きないと見る。そのため読んだあとの照らしで同じ時刻なら、stat を読んでから照らすまで
 // プロセスは替わっておらず、読んだものはそのプロセスのものである（消えていれば stat が読めず false）。
 func cpuSame(pid int, start int64) bool {
 	b, err := os.ReadFile(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "stat"))
@@ -745,8 +755,8 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 	return p, true
 }
 
-// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<slug>/<名前>-<id>）と、課題の置き場（kanban/issues/<id>）。
-// レビュアーが見る PR の head の worktree（<名前>-<id>-r<回>）とレビュアーの課題の置き場（kanban/issues/<id>-r<回>）は、
+// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<repo 名>/<slug>-<id>）と、課題の置き場（kanban/issues/<id>）。
+// レビュアーが見る PR の head の worktree（<slug>-<id>-r<回>）とレビュアーの課題の置き場（kanban/issues/<id>-r<回>）は、
 // 見られる課題の番号と回（<id>-r<回>。レビュアーの課題の id）にする。id の接頭字は andon project create が許す形
 // （英大文字で始まる英大文字・数字。internal/create の prefixRe）と同じ。
 var (
@@ -780,7 +790,9 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 		if !got[pid] {
 			got[pid] = true
 			// 読んだあとで stat と照らし、pid が別のプロセスに使い直されていれば、その作業フォルダを使わない（親をたどる）
-			if cwd, err := os.Readlink(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "cwd")); err == nil && cpuSame(pid, start[pid]) {
+			cwd, err := os.Readlink(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "cwd"))
+			cpuAfterRead(pid)
+			if err == nil && cpuSame(pid, start[pid]) {
 				own[pid] = issueOfCwd(cwd)
 			}
 		}
@@ -815,11 +827,13 @@ func cmdOf(pid int, start int64) (string, []string) {
 	argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
 	if err != nil || len(b) == 0 || argv[0] == "" {
 		comm, err := os.ReadFile(filepath.Join(dir, "comm"))
+		cpuAfterRead(pid)
 		if err != nil || !cpuSame(pid, start) {
 			return "", nil // 読む間に終わったプロセスには名前を付けない
 		}
 		return safeWord(strings.TrimSpace(string(comm))), nil
 	}
+	cpuAfterRead(pid)
 	if !cpuSame(pid, start) {
 		return "", nil
 	}
