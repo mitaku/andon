@@ -85,9 +85,7 @@ codex_kind='fromjson? | objects
 # 数えずに note を出して未確認にし、後ろの段へ進む。ot-breakdown は起動の記録も当てた間で読むので、ubad でも数えない。
 # 検証する commit を当てた回の記録に switched_at が無い（cell.sh の $d_nosw）ときも、dispatcher が切り替わった間の下の端が決まらない（cell.sh は
 # 当てた時刻に戻すが、当ててから前の dispatcher が見回りを終えるまでの結果の記録は前のパッケージが書く）ので、dbad と同じに扱う
-zform='^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}T[0123456789]{2}:[0123456789]{2}:[0123456789]{2}Z$'
-# zreal <時刻>: 秒までの UTC の Z の形の時刻を date が読み、同じ字に戻す（形だけ合う実在しない日時でない）
-zreal() { [ "$(date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" = "$1" ]; }
+# zform と zreal は cell.sh にある（breakdown.sh も使う）
 # zbad <名前> <時刻>: 時刻が空でなく、秒までの UTC の Z の形でないか date が読めなければ、理由の1行を出す
 zbad() { [ -z "$2" ] || { [[ "$2" =~ $zform ]] && date -u -d "$2" +%s >/dev/null 2>&1; } || echo "$1 $2 が読めない（秒までの UTC の Z の形でない）"; }
 ubad_why=$(zbad 当てた時刻 "$a_at"; zbad 次に当てた時刻 "$a_until") ubad_why=${ubad_why//$'\n'/・}

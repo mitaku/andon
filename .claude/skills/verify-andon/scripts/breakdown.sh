@@ -1,11 +1,11 @@
 # breakdown.sh: journeys/otel.sh が cell.sh のあとに source する。結果の記録の内訳を比べる breakdown_check を持つ（ot-breakdown。ADR-0060 受け入れ条件 16）。
 # 読むだけ。何も書かない・何も起動しない。判定は週1回の点検と名指しの検証で道を回して見る（tests/verify-andon.sh は道を回さない）。
-# 使うもの: cell.sh の $ws・$d_at・$d_until・since・ok・fail・$fails。BREAKDOWN_GRACE（秒。既定 600）は、done から結果の記録を待つ間。
+# 使うもの: cell.sh の $ws・$d_at・$d_until・since・cell_rows・zreal・ok・fail・$fails。BREAKDOWN_GRACE（秒。既定 600）は、done から結果の記録を待つ間。
 #
 # 当てたあとに Claude Code の担当として起動した課題ごとに:
 #   - まだ done でなければ数えない。
 #   - done から BREAKDOWN_GRACE を過ぎても outcome.json が無ければ fail（dispatcher が結果の記録を書けていない）。過ぎていなければ note。
-#   - outcome.json の at が、dispatcher が切り替わった時刻 $d_at より前か、次の dispatcher に切り替わった時刻 $d_until から後なら note（別の dispatcher が書いた）。at が読めなくても note。
+#   - outcome.json の at が、dispatcher が切り替わった時刻 $d_at より前か、次の dispatcher に切り替わった時刻 $d_until から後なら note（別の dispatcher が書いた）。at が無いか、秒までの UTC の Z の形で実在する時刻でなくても note（outcome_at_why）。
 #   - outcome.json に breakdown のキーが無ければ fail（当てた dispatcher が書いていない）。
 #   - breakdown が null なのに課題の置き場の traces.jsonl に行があれば fail（記録があるのに数えていない）。行が無ければ note（受け口が止まっていた）。
 #   - 内訳のトークンの合計（4 種の和）から、課題の置き場の traces.jsonl の裏の呼び出しのトークン（side_tokens）を引いた数が、
@@ -84,14 +84,26 @@ side_tokens() {
   echo "$n"
 }
 
+# outcome_at_why <at>: 結果の記録の at が、dispatcher が切り替わった時刻 $d_at から次に切り替わった時刻 $d_until の前までに入れば 0 で何も出さない。
+#   入らないか読めなければ、理由（「の at …」か「は …」で始まる句）を出して 1 で返る。at は字の順で端と比べるので、秒までの UTC の Z の形で、
+#   date で読み直して同じ字に戻るものだけを比べる（cell.sh の zreal。形だけ合う 99:99:99 や英字の値は、字の順では間に入りうる）
+outcome_at_why() {
+  local at=$1
+  if [ -z "$at" ]; then echo "の at が無いか文字列でない（どの dispatcher が書いたか決まらない）"; return 1; fi
+  if ! zreal "$at"; then echo "の at $at が読めない（秒までの UTC の Z の形で実在する時刻でない。どの dispatcher が書いたか決まらない）"; return 1; fi
+  if [[ "$at" < "$d_at" ]]; then echo "は $at に書かれ、dispatcher が切り替わった $d_at より前（前の dispatcher が書いた）"; return 1; fi
+  if [ -n "$d_until" ] && ! [[ "$at" < "$d_until" ]]; then echo "は $at に書かれ、次の dispatcher に切り替わった $d_until から後（次の dispatcher が書いた）"; return 1; fi
+  return 0
+}
+
 breakdown_check() {
-  local root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel grace=${BREAKDOWN_GRACE:-600} now kanban id slug o oat done_at bsum ssum tr kpages kraw ciw ci side
+  local root=${XDG_STATE_HOME:-$HOME/.local/state}/andon/otel grace=${BREAKDOWN_GRACE:-600} now kanban id slug o oat why done_at bsum ssum tr kpages kraw ciw ci side
   local nb=0 ndone=0 bpairs=() nk=0 kread=() nciw=()
   now=$(date -u +%s)
   while IFS=$'\t' read -r kanban id; do
     [ -n "$id" ] || continue
     slug=$(basename "$(dirname "$kanban")")
-    done_at=$(jq -r --arg id "$id" 'select(.id == $id and (.change.status? // null) != null) | [.at, .change.status] | @tsv' "$kanban/log.jsonl" 2>/dev/null | tail -n 1)
+    done_at=$(cell_rows "$kanban/log.jsonl" | jq -r --arg id "$id" 'select(.id == $id and (.change.status? // null) != null) | [.at, .change.status] | @tsv' 2>/dev/null | tail -n 1)
     [ "${done_at#*$'\t'}" = done ] || continue
     done_at=${done_at%%$'\t'*}
     ndone=$((ndone + 1))
@@ -104,20 +116,9 @@ breakdown_check() {
       fi
       continue
     fi
-    oat=$(jq -r '.at // ""' "$o" 2>/dev/null) || oat=
+    oat=$(jq -r '.at | strings' "$o" 2>/dev/null) || oat=
     # 結果の記録は dispatcher が書くので、dispatcher が切り替わった時刻で両端を切る（前の dispatcher・次の dispatcher が書いた記録は読まない）
-    if [ -z "$oat" ]; then
-      echo "note ot-breakdown: $slug/$id の結果の記録 $o の at が読めない（どの dispatcher が書いたか決まらない）。比べていない"
-      continue
-    fi
-    if [[ "$oat" < "$d_at" ]]; then
-      echo "note ot-breakdown: $slug/$id の結果の記録は $oat に書かれ、dispatcher が切り替わった $d_at より前（前の dispatcher が書いた）。比べていない"
-      continue
-    fi
-    if [ -n "$d_until" ] && ! [[ "$oat" < "$d_until" ]]; then
-      echo "note ot-breakdown: $slug/$id の結果の記録は $oat に書かれ、次の dispatcher に切り替わった $d_until から後（次の dispatcher が書いた）。比べていない"
-      continue
-    fi
+    why=$(outcome_at_why "$oat") || { echo "note ot-breakdown: $slug/$id の結果の記録 $o $why。比べていない"; continue; }
     if [ "$(jq -r 'has("breakdown")' "$o" 2>/dev/null)" != true ]; then
       fail "ot-breakdown: $o に breakdown のキーが無い（当てた dispatcher が書いていない）"
       continue

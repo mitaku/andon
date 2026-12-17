@@ -4,6 +4,8 @@
 # gt-answer（dispatcher が閉じた問い。オーナーのマージでも閉じるので gate の記録が無くても起きる）だけを読んで 3（未確認）。
 set -uo pipefail
 . "$(dirname "$0")/../cell.sh"
+# gate の記録は dispatcher が書くので、dispatcher が切り替わった時刻が決まらない回は読まない（cell.sh の need_switched）
+need_switched
 
 # 記録を 1 つずつ読む。JSON の object で時刻 at が文字列の記録は、dsince で当てたあと（dispatcher が切り替わった時刻から）のものだけを残す。
 # 読めない記録（JSON の object でないか、at が文字列でない）は時刻で区切れないので、ファイルを書き換えた時刻が同じ間に入るものを数えて落とす
@@ -50,16 +52,19 @@ else
     '.decision == "behind" and ((.reasons | type) != "array" or (.reasons[0] | type) != "string" or (.reasons[0] | test($re) | not))'
   rcheck 'behind の記録の merged が false でない（behind では dispatcher はマージしない）' '.decision == "behind" and .merged != false'
   # 決まった文が名指す前の課題は、その課題の stacked_on に書いた課題（internal/gate の Decide は f.StackedOn を名指す）。積んだ印は載せ替えで
-  # 消えるので、今の値でなく kanban の履歴（log.jsonl）に書いた行を探す。履歴が読めなければ、無いと数える
-  unstacked=
+  # 消えるので、今の値でなく kanban の履歴（log.jsonl）に書いた行を探す。履歴は cell_rows で 1 行ずつ読み、読めない行は控えて未確認にする
+  # 行が見つからず、その履歴に読めない行があれば、積んだ行が読めない行だったかもしれないので数えない（cell_unread_in。道は未確認で終わる）
+  unstacked= unsure=
   while IFS=$'\t' read -r prev file; do
     [ -n "$file" ] || continue
     iid=${file%/library/gate/*}; iid=${iid##*/}
-    jq -eR --arg id "$iid" --arg p "$prev" 'fromjson? | select(.id == $id and (.change.stacked_on? // null) == $p)' "${file%%/issues/*}/log.jsonl" >/dev/null 2>&1 \
-      || unstacked+=$'\n'"  | $file（前の課題 $prev）"
+    lg=${file%%/issues/*}/log.jsonl
+    cell_rows "$lg" | jq -e --arg id "$iid" --arg p "$prev" 'select(.id == $id and (.change.stacked_on? // null) == $p)' >/dev/null 2>&1 && continue
+    if cell_unread_in "$lg"; then unsure+=$'\n'"  | $file（前の課題 $prev）"; else unstacked+=$'\n'"  | $file（前の課題 $prev）"; fi
   done < <(jq -r --arg re "$behind_re" 'select(.decision == "behind" and (.reasons | type) == "array" and (.reasons[0] | type) == "string")
     | (.reasons[0] | capture($re).p) as $p | [$p, .file] | @tsv' <<<"$recs" 2>/dev/null)
   [ -z "$unstacked" ] || fail "gt-record: behind の記録の理由の 1 行目が名指す前の課題を、課題の stacked_on に書いた行が kanban の履歴に無い$unstacked"
+  [ -z "$unsure" ] || echo "note gt-record: behind の記録が名指す前の課題を stacked_on に書いた行が見つからないが、履歴に読めない行があるので、無いとは読まない$unsure"
   if [ "$fails" = "$f0" ]; then
     ok "gt-record: 当てたあとの gate $n 回は、全部が判定・レベル・head・理由の形を持つ（behind は積んだ前の課題を名指す理由が先頭で、マージしていない）"
   fi
@@ -80,9 +85,12 @@ else
     now=$(jq -r '.commit // empty' "$lib/report.json" 2>/dev/null)
     if [ "$(jq -r '.at' "$file")" = "$last" ] && { [ -z "$now" ] || [ "$now" = "$(jq -r .head "$file")" ]; } && [ "$st" != review ]; then
       cos=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
-      by=$(jq -r --arg id "$id" 'select(.id == $id and .change.status) | .by' "$k/log.jsonl" 2>/dev/null | sed -n '$p')
+      by=$(cell_rows "$k/log.jsonl" | jq -r --arg id "$id" 'select(.id == $id and .change.status) | .by' 2>/dev/null | sed -n '$p')
       if [ -n "$cos" ] && [ "$by" = "terminal:$cos" ]; then
         echo "  | $id: 前の PR 待ちのあと Chief of Staff（$by）が $st に動かした"
+      elif cell_unread_in "$k/log.jsonl"; then
+        # 最後に status を変えた行が読めない行だったかもしれないので、書き手を決めない（道は未確認で終わる）
+        echo "note gt-route: 前の PR 待ちのままの課題 $id が $st にいる。最後に status を変えたのは ${by:-不明}と読めたが、履歴に読めない行があるので書き手を決めない"
       else
         fail "gt-route: 前の PR 待ち（behind）のままの課題 $id が review でなく $st（最後に status を変えたのは ${by:-不明}。behind では dispatcher は課題を動かさない）"
       fi
@@ -230,23 +238,27 @@ fi
 headless=0 f0=$fails
 for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
+  # 履歴は 1 行ずつ読む（cell_rows。row は読めた行の番号で、問いの出た行・review の行・閉じた行を同じ番号で比べる）
+  all=$(cell_rows "$k/log.jsonl")
   while IFS=$'\t' read -r id n row; do
     ans=$(KANBAN_ROOT="${k%/kanban}" kanban show "$id" --json 2>/dev/null | jq -r --argjson n "$n" '.questions[]? | select(.n == $n) | .answer // empty')
     [[ "$ans" == "gate が判定できずに出した問い。"* ]] || continue
     headless=$((headless + 1))
     # 問いの出た行と、閉じた行より前に課題が最後に review に入った行（履歴の行の番号）
-    read -r asked review < <(jq -n -r --arg id "$id" --argjson n "$n" --argjson r "$row" '[inputs] | to_entries | map(select(.key < $r and .value.id == $id)) as $mine
-      | [([$mine[] | select(.value.change.question == $n and .value.change.status == "open") | .key] | last // "無し"),
-         ([$mine[] | select((.value.change | has("question") | not) and .value.change.status == "review") | .key] | last // "無し")] | @tsv' "$k/log.jsonl" | tr '\t' ' ')
+    read -r asked review < <(jq -s -r --arg id "$id" --argjson n "$n" --argjson r "$row" 'map(select(.row < $r and .id == $id)) as $mine
+      | [([$mine[] | select(.change.question == $n and .change.status == "open") | .row] | last // "無し"),
+         ([$mine[] | select((.change | has("question") | not) and .change.status == "review") | .row] | last // "無し")] | @tsv' <<<"$all" | tr '\t' ' ')
     echo "  | $id#$n: 出た行 ${asked:-無し}・その前の最後の review の行 ${review:-無し}・閉じた行 $row"
-    if [ "${asked:-無し}" = 無し ]; then
+    if { [ "${asked:-無し}" = 無し ] || [ "${review:-無し}" = 無し ] || ((asked > review)); } && cell_unread_in "$k/log.jsonl"; then
+      # 問いの出た行か review の行が読めない行だったかもしれないので、無いとも順が違うとも読まない（道は未確認で終わる）
+      echo "note gt-headless: 問い $id#$n の出た行か review の行が見つからないか順が合わないが、履歴に読めない行があるので決めない"
+    elif [ "${asked:-無し}" = 無し ]; then
       fail "gt-headless: 判定できずに出した問い $id#$n の出た行が kanban の履歴に無い"
     elif [ "${review:-無し}" = 無し ] || ((asked > review)); then
       fail "gt-headless: 判定できずに出した問い $id#$n は、課題が最後に review に入った行より前に出ていないのに閉じた（出た行 $asked・review の行 ${review:-無し}）"
     fi
-  done < <(jq -n -r --arg t "$d_at" --arg u "$d_until" '[inputs] | to_entries[] | .value + {row: .key}
-    | select(.at >= $t and ($u == "" or .at < $u)) | select(.by == "terminal:dispatcher" and .change.status == "received" and .change.question)
-    | [.id, (.change.question | tostring), (.row | tostring)] | @tsv' "$k/log.jsonl")
+  done < <(dsince <<<"$all" | jq -r 'select(.by == "terminal:dispatcher" and .change.status == "received" and .change.question)
+    | [.id, (.change.question | tostring), (.row | tostring)] | @tsv')
 done
 echo "-- gt-headless: 当てたあとに dispatcher が閉じた、gate が判定できずに出した問い $headless 件"
 if [ "$headless" = 0 ]; then
@@ -269,7 +281,9 @@ for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
   slug=${k%/kanban}; slug=${slug##*/}
   cos=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
-  rows=$(jq -c -n '[inputs] | to_entries[] | select(.value.change.status) | .value + {row: (.key + 1)}' "$k/log.jsonl")
+  # 履歴は 1 行ずつ読む（cell_rows）。row は読めた行の番号（読めない行の無い履歴では ledger.Log と同じ番号で、merge の記録の row と比べる）
+  all=$(cell_rows "$k/log.jsonl")
+  rows=$(jq -c 'select(.change.status)' <<<"$all")
   while IFS=$'\t' read -r id row by; do
     rep=$k/issues/$id/library/report.json
     [ -f "$rep" ] && [ -z "$(jq -r '.pr // empty' "$rep" 2>/dev/null)" ] || continue
@@ -285,7 +299,7 @@ for k in "$ws"/projects/*/kanban; do
           ($all[0:$d.key] | coss | last) as $then
           | (if $then != null then $then elif ($all | coss | length) > 0 then null else $cur end) as $c
           | if $c != null and $c != "" and $d.value.by == "terminal:" + $c then "report" else "pr" end
-        end' "$k/log.jsonl" 2>/dev/null)
+        end' <<<"$all" 2>/dev/null)
     if [ "$form" = report ]; then
       what="報告の課題（commit ${commit:0:12} は見ない）"
     else

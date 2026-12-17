@@ -20,10 +20,10 @@ lib() { echo "$tmp/project/kanban/issues/$1/library"; }
 # トリアージの課題 2 つ。t1 は今の形の判定、t2 は前の形（person の later が無い・person の無い）の判定を当てる
 t1=$("$kanban" add "$run のトリアージ" --profile claude) t2=$("$kanban" add "$run の前の形のトリアージ" --profile claude)
 step "tr-collect: andon triage collect を打つ" "$andon" triage collect
-jq -c '[.items[] | {key, kind, text}]' "$tmp/step.out" 2>/dev/null | sed 's/^/  items: /'
+jq -c '[.items[] | {key, kind, text}]' <(step_json) 2>/dev/null | sed 's/^/  items: /'
 mkdir -p "$(lib "$t1")" "$(lib "$t2")"
-cp "$tmp/step.out" "$(lib "$t1")/items.json" && cp "$tmp/step.out" "$(lib "$t2")/items.json"
-jq -e --arg r "$run" '[.items[] | select(.kind == "question" and (.text | contains($r)))] | length == 3' "$tmp/step.out" >/dev/null \
+step_json >"$(lib "$t1")/items.json" && step_json >"$(lib "$t2")/items.json"
+jq -e --arg r "$run" '[.items[] | select(.kind == "question" and (.text | contains($r)))] | length == 3' <(step_json) >/dev/null \
   && ok "tr-collect: 3 つの報告の「オーナーに聞くこと」が、question の項目として出る" \
   || fail "tr-collect: question の項目が 3 つ出ない"
 step "tr-collect: andon triage collect --help を打つ" "$andon" triage collect --help >/dev/null
@@ -41,7 +41,7 @@ else
   fail "tr-limit: 終了コード $rc の理由の行が、全件の数 $all と取り直す --limit を言わない"
 fi
 if [ -n "$told" ] && step "tr-limit: 理由の行の --limit $told で打ち直す" "$andon" triage collect --limit "$told" \
-  && jq -e --argjson n "$all" '.items | length == $n' "$tmp/step.out" >/dev/null; then
+  && jq -e --argjson n "$all" '.items | length == $n' <(step_json) >/dev/null; then
   ok "tr-limit: 理由の行の --limit で打ち直すと、次の1回で全件 $all が出る"
 else
   fail "tr-limit: 理由の行の --limit で打ち直しても全件が出ない"
@@ -75,15 +75,15 @@ step "tr-old-shape: person の無い前の形（keep だけ）を担当の端末
 
 # tr-kept: 前の回で keep にした項目は、集め直すと kept に回の数を持つ。keep の記録の collected は 20 時間より前なので伏せない
 step "tr-kept: keep を当てたあとに andon triage collect を打つ" "$andon" triage collect
-jq -c '[.items[] | {key, kind, kept}]' "$tmp/step.out" 2>/dev/null | sed 's/^/  items: /'
+jq -c '[.items[] | {key, kind, kept}]' <(step_json) 2>/dev/null | sed 's/^/  items: /'
 kq='.kind == "question" and (.text | contains($r))'
-if jq -e --arg r "$run" "[.items[] | select($kq)] | length == 3 and all(.kept == 1)" "$tmp/step.out" >/dev/null; then
+if jq -e --arg r "$run" "[.items[] | select($kq)] | length == 3 and all(.kept == 1)" <(step_json) >/dev/null; then
   ok "tr-kept: 前の回で keep にした 3 つの question の項目が kept: 1 を持つ"
 else
   fail "tr-kept: keep にした項目の kept が 1 でない"
 fi
 # keep にしていない項目（2 つのトリアージの課題の issue）が在り、どれも kept を持たない
-if jq -e --arg r "$run" "[.items[] | select($kq | not)] | length > 0 and all(has(\"kept\") | not)" "$tmp/step.out" >/dev/null; then
+if jq -e --arg r "$run" "[.items[] | select($kq | not)] | length > 0 and all(has(\"kept\") | not)" <(step_json) >/dev/null; then
   ok "tr-kept: keep にしていない項目は kept を持たない"
 else
   fail "tr-kept: keep にしていない項目が kept を持つ"
@@ -92,7 +92,7 @@ fi
 # tr-counts: apply は記録に、items.json の項目の数（total）と、そのうち kept を持たない項目の数（unsorted）を書き、要約の数の行の末尾にも出す。
 # 前の回で keep にした項目（kept を持つ）を含む collect の出力を items.json に置き、decisions.json に偽りの total・unsorted を書いて当てる
 tn=$("$kanban" add "$run の数を残すトリアージ" --profile claude)
-mkdir -p "$(lib "$tn")" && cp "$tmp/step.out" "$(lib "$tn")/items.json"
+mkdir -p "$(lib "$tn")" && step_json >"$(lib "$tn")/items.json"
 ctotal=$(jq '.items | length' "$(lib "$tn")/items.json" 2>/dev/null) cun=$(jq '[.items[] | select(has("kept") | not)] | length' "$(lib "$tn")/items.json" 2>/dev/null)
 jq '{goal: "検証", collected: "2026-11-25T00:00:00Z", total: 9999, unsorted: 9999,
   items: [.items[] | select(has("kept")) | {key, decision: "keep", reason: "次回に見る"}][0:1]}' "$(lib "$tn")/items.json" >"$(lib "$tn")/decisions.json" 2>/dev/null
@@ -108,7 +108,7 @@ else
 fi
 cp "$tmp/counts-items.json" "$(lib "$tn")/items.json"
 step "tr-counts: 当てる前に andon triage apply --dry-run を打つ" "$andon" triage apply "$tn" --dry-run
-if [ -n "$ctotal" ] && [ -n "$cun" ] && jq -e --argjson t "$ctotal" --argjson u "$cun" '.total == $t and .unsorted == $u' "$tmp/step.out" >/dev/null; then
+if [ -n "$ctotal" ] && [ -n "$cun" ] && jq -e --argjson t "$ctotal" --argjson u "$cun" '.total == $t and .unsorted == $u' <(step_json) >/dev/null; then
   ok "tr-counts: dry-run の出力も、total $ctotal と unsorted $cun を持つ"
 else
   fail "tr-counts: dry-run の出力の total・unsorted が items.json から数えた数でない"
@@ -182,15 +182,15 @@ made() { [ -n "$rec" ] && jq -r --arg k "$1" '.items[] | select(.key == $k) | .c
 i1=$(made "$k1") i2=$(made "$k2") i3=$(made "$k3")
 for i in $i1 $i2 $i3; do echo "  | $i: $("$kanban" show "$i" --json | jq -c '.issue | {id, title, who, only_owner, later, later_until}')"; done
 step "tr-later: 当てたあとに andon waiting list --json を打つ" "$andon" waiting list --json >/dev/null
-row() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, kind, call, later, later_until}' "$tmp/step.out" 2>/dev/null; }
+row() { jq -c --arg id "$1" '.items[] | select(.id == $id) | {id, kind, call, later, later_until}' <(step_json) 2>/dev/null; }
 echo "  waiting: $(row "$i1") $(row "$i2") $(row "$i3")"
-[ -n "$i1" ] && jq -e --arg id "$i1" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "decision" and .[0].call == false and .[0].later == $w and .[0].later_until == "2999-12-31"' "$tmp/step.out" >/dev/null \
+[ -n "$i1" ] && jq -e --arg id "$i1" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "decision" and .[0].call == false and .[0].later == $w and .[0].later_until == "2999-12-31"' <(step_json) >/dev/null \
   && ok "tr-later: later に理由のある判断は、オーナーの課題 $i1 が置いてある行（call: false）になり、理由と呼ぶ日を持つ" \
   || fail "tr-later: later に理由のある判断が置いてある行にならない"
-[ -n "$i3" ] && jq -e --arg id "$i3" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "task" and .[0].call == false and .[0].later == $w' "$tmp/step.out" >/dev/null \
+[ -n "$i3" ] && jq -e --arg id "$i3" --arg w "$why" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "task" and .[0].call == false and .[0].later == $w' <(step_json) >/dev/null \
   && ok "tr-later: later に理由のある手作業は、オーナーの課題 $i3 が置いてある行（call: false）になる" \
   || fail "tr-later: later に理由のある手作業が置いてある行にならない"
-[ -n "$i2" ] && jq -e --arg id "$i2" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "decision" and .[0].call == true and (.[0] | has("later") | not)' "$tmp/step.out" >/dev/null \
+[ -n "$i2" ] && jq -e --arg id "$i2" '[.items[] | select(.id == $id)] | length == 1 and .[0].kind == "decision" and .[0].call == true and (.[0] | has("later") | not)' <(step_json) >/dev/null \
   && ! "$kanban" show "$i2" --json | jq -e '.issue | has("later") or has("later_until")' >/dev/null \
   && ok "tr-call: later が false の判断は、オーナーの課題 $i2 が印を持たず、呼ぶ行（call: true）になる" \
   || fail "tr-call: later が false の判断が呼ぶ行にならないか、印を持つ"
@@ -229,7 +229,7 @@ printf '## Report\n%s の作業\n## オーナーに聞くこと\n- %s の問い 
 t4=$("$kanban" add "$run の課題を足せないトリアージ" --profile claude)
 mkdir -p "$(lib "$t4")"
 step "tr-handset: 課題を足せないトリアージの andon triage collect を打つ" "$andon" triage collect
-cp "$tmp/step.out" "$(lib "$t4")/items.json"
+step_json >"$(lib "$t4")/items.json"
 k4=$(jq -r --arg t "$run の問い 4" '.items[] | select(.kind == "question" and (.text | endswith($t))) | .key' "$(lib "$t4")/items.json")
 jq --arg k "$k4" --arg q "$run の外のサービスの画面で通知を止める" '.items[0].key = $k | .items[0].question = $q' "$(lib "$t3")/decisions.json" >"$(lib "$t4")/decisions.json"
 mkdir -p "$tmp/addfail"
@@ -239,7 +239,7 @@ step "tr-handset: kanban add の落ちる kanban で、Chief of Staff（tc）が
 arec=$(ls "$tmp/project/kanban/library/triage/"*-"$t4".json 2>/dev/null | sed -n 1p)
 echo "  | 足す前に落ちた apply の記録: $( [ -n "$arec" ] && jq -c '[.items[] | {key, decision, adding}]' "$arec")。課題 $n4 → $("$kanban" list --json --all | jq length)"
 step "tr-handset: 落ちた apply のあとに andon triage collect を打つ" "$andon" triage collect
-[ -n "$k4" ] && jq -e --arg k "$k4" '[.items[] | select(.key == $k)] | length == 1' "$tmp/step.out" >/dev/null \
+[ -n "$k4" ] && jq -e --arg k "$k4" '[.items[] | select(.key == $k)] | length == 1' <(step_json) >/dev/null \
   && [ "$("$kanban" list --json --all | jq length)" = "$n4" ] \
   && ok "tr-handset: 課題を足す前に落ちた apply の key を、次の collect が出し直し、課題も増やさない" \
   || fail "tr-handset: 課題を足す前に落ちた apply の key を次の collect が出し直さないか、課題が増えた"
@@ -251,7 +251,7 @@ cz=$("$kanban" add "$run の要らない課題")
 t5=$("$kanban" add "$run の閉じる途中で止まるトリアージ" --profile claude) t6=$("$kanban" add "$run の閉じ直すトリアージ" --profile claude)
 mkdir -p "$(lib "$t5")" "$(lib "$t6")"
 step "tr-close-stop: 閉じる前に andon triage collect を打つ" "$andon" triage collect --limit 1000
-cp "$tmp/step.out" "$(lib "$t5")/items.json"
+step_json >"$(lib "$t5")/items.json"
 kz=$(jq -r --arg t "$run の要らない課題" '.items[] | select(.kind == "issue" and .text == $t) | .key' "$(lib "$t5")/items.json")
 echo "  | 閉じる課題 $cz の key: ${kz:-無し}"
 zdec() { jq -n --arg k "$kz" '{goal: "検証", collected: "2026-11-25T00:00:00Z", items: [{key: $k, decision: "close", closing: "gone", reason: "要らなくなった"}]}'; }
@@ -264,7 +264,7 @@ zrec=$(ls "$tmp/project/kanban/library/triage/"*-"$t5".json 2>/dev/null | sed -n
 zmark=$tmp/project/kanban/library/triage/closing
 echo "  | 落ちた apply の記録: $( [ -n "$zrec" ] && jq -c '[.items[] | {key, decision}]' "$zrec")。印: $(cat "$zmark"/*.json 2>/dev/null | jq -c '{key, note}')"
 step "tr-close-stop: 落ちた apply のあとに andon triage collect を打つ" "$andon" triage collect --limit 1000
-cp "$tmp/step.out" "$(lib "$t6")/items.json"
+step_json >"$(lib "$t6")/items.json"
 [ -n "$kz" ] && jq -e --arg k "$kz" '[.items[] | select(.key == $k)] | length == 1' "$(lib "$t6")/items.json" >/dev/null \
   && ok "tr-close-stop: 「不要」の行を足したあと kanban done で落ちた apply の key を、課題 $cz が閉じていないので次の collect が出し直す" \
   || fail "tr-close-stop: 閉じる途中で落ちた apply の key を、次の collect が出し直さない"
@@ -339,7 +339,7 @@ step "tr-memory-gone: memory の 1 件が書き換わったまま、あとの ka
     || fail "tr-memory-gone: 書き換わった memory で断った理由が違うか、断ったのに課題か記録が増えたか memory を消した"; }
 printf '%s\n' "$left" >"$mem/verify-left.md"
 step "tr-memory-gone: あとの kanban（tc）が dry-run で読む" env KANBAN_ROOT="$ok_" "$andon" triage apply "$to" --dry-run
-cp "$tmp/step.out" "$tmp/step.out.dry"
+step_json >"$tmp/step.out.dry"
 jq -c '{items: [.items[].key], memory_skipped}' "$tmp/step.out.dry" 2>/dev/null | sed 's/^/  dry-run: /'
 # 先の apply が memory の鍵を持つ間は、あとの apply は1行知らせて、外れるまで待ってから当てる。鍵を持つ側は flock で真似、
 # 鍵を外す直前に印のファイルを置く。待たない apply は、印が置かれる前に終わる
@@ -396,10 +396,10 @@ printf '%s\n' '## Report' 'レビュー: 1 回。指摘 0 件で、直したも�
   '## Remember' '| For AGENTS.md: 除く行の Remember の表 |' '- 除く行の担当の学び' 'For AGENTS.md: 除く行の Remember の決まり' | "$kanban" report "$qw" >/dev/null
 for i in "$qr" "$qp" "$qn" "$qw" "$qt"; do "$kanban" done "$i" >/dev/null; done
 step "tr-quiet: 除く行を持つ報告を置いて andon triage collect を打つ" "$andon" triage collect --limit 1000
-qitems() { jq -c --arg f "$1" '[.items[] | select(.from == $f) | .kind + " " + .text] | sort' "$tmp/step.out" 2>/dev/null; }
+qitems() { jq -c --arg f "$1" '[.items[] | select(.from == $f) | .kind + " " + .text] | sort' <(step_json) 2>/dev/null; }
 for i in "$qt" "$qw" "$qr" "$qp" "$qn"; do echo "  | $i: $(qitems "$i")"; done
-qhas() { jq -e --arg f "$1" --arg k "$2" --arg t "$3" 'any(.items[]; .from == $f and .kind == $k and .text == $t)' "$tmp/step.out" >/dev/null; }
-qnone() { jq -e --arg f "$1" --arg k "$2" '.items | type == "array" and all(.[]; .from != $f or .kind != $k)' "$tmp/step.out" >/dev/null; }
+qhas() { jq -e --arg f "$1" --arg k "$2" --arg t "$3" 'any(.items[]; .from == $f and .kind == $k and .text == $t)' <(step_json) >/dev/null; }
+qnone() { jq -e --arg f "$1" --arg k "$2" '.items | type == "array" and all(.[]; .from != $f or .kind != $k)' <(step_json) >/dev/null; }
 qnone "$qt" next || fail "tr-quiet: トリアージの課題の報告の Next の行が出た"
 ! qhas "$qt" waived '見送り: 除く行のトリアージの見送り' || fail "tr-quiet: トリアージの課題の報告の見送りの行が出た"
 ! qhas "$qt" remember '- 除く行のトリアージの学び' || fail "tr-quiet: トリアージの課題の報告の Remember の行が出た"
@@ -428,7 +428,7 @@ qhas "$qw" agents 'For AGENTS.md: 除く行の Report の決まり（x | y）' |
 qhas "$qw" waived '| 除く行の Next の表 | 見送り |' && qhas "$qw" waived '| 除く行の問いの表 | 見送り |' \
   && qhas "$qw" agents '| For AGENTS.md: 除く行の Remember の表 |' || fail "tr-quiet: Next・Remember・オーナーに聞くことの節の表の行が出ない"
 # 前のバージョンの collect が出していた key（<slug>:<出どころ>:<kind>:<本文の sha1>）で、除いた行を閉じる判定を apply --dry-run に渡す
-qslug=$(jq -r '.items[0].key // empty' "$tmp/step.out" | cut -d: -f1)
+qslug=$(jq -r '.items[0].key // empty' <(step_json) | cut -d: -f1)
 qkey() { echo "$qslug:$1:$2:$(printf '%s' "$3" | sha1sum | cut -d' ' -f1)"; }
 qkeys=("$(qkey "$qt" next '- 除く行のトリアージの頼み')" "$(qkey "$qt" waived '見送り: 除く行のトリアージの見送り')"
   "$(qkey "$qr" unreadable '報告が無い・読めない、または見出しが無い')"
@@ -440,7 +440,7 @@ jq -n '{commits: {}, items: [$ARGS.positional[] | {key: ., kind: (split(":")[2])
 jq -n '{goal: "検証", collected: "2026-12-06T00:00:00Z", items: [$ARGS.positional[] | {key: ., decision: "close", closing: "done", reason: "済み: 確かめた"}]}' --args "${qkeys[@]}" >"$(lib "$qa")/decisions.json"
 step "tr-quiet: 除いた行の前のバージョンの key を閉じる判定で andon triage apply --dry-run を打つ" "$andon" triage apply "$qa" --dry-run \
   || fail "tr-quiet: 除いた行の前のバージョンの key の判定を apply --dry-run が断った"
-[ -n "$qslug" ] && [ "$(jq -r '[.items[]?.key] | length' "$tmp/step.out" 2>/dev/null)" = "${#qkeys[@]}" ] \
+[ -n "$qslug" ] && [ "$(jq -r '[.items[]?.key] | length' <(step_json) 2>/dev/null)" = "${#qkeys[@]}" ] \
   || fail "tr-quiet: apply --dry-run の出力に、除いた行の key の判定が並ばない"
 [ "$fails" = "$qf0" ] && ok "tr-quiet: 除く行を collect が出さず、ほかの行は出し、除いた行の前のバージョンの key の判定を apply --dry-run が受ける"
 
@@ -469,7 +469,7 @@ for i in "$qit" "$qir" "$qiw"; do qik done "$i" >/dev/null; done
 qist=${XDG_STATE_HOME:-$HOME/.local/state}/andon/dispatcher
 mkdir -p "$qist" && jq -n --arg at "$(date -u -d '-16 min' +%Y-%m-%dT%H:%M:%SZ)" '{idle: {at: $at, free: true}}' >"$qist/qi.json"
 step "tr-idle-quiet: プロジェクト qi の andon triage collect を打つ" env KANBAN_ROOT="$ws/projects/qi" "$andon" triage collect --limit 1000 >/dev/null
-echo "  | collect の項目: $(jq -c '[.items[] | .from + " " + .kind]' "$tmp/step.out" 2>/dev/null)"
+echo "  | collect の項目: $(jq -c '[.items[] | .from + " " + .kind]' <(step_json) 2>/dev/null)"
 step "tr-idle-quiet: 前の回の空きの控えを置いて dispatcher を 1 巡回す" "$andon" dispatcher run --once --project qi
 qline=$(grep -o '仕分けていない項目 [0-9]* 件' "$tmp/step.out" | sed -n 1p)
 [ "$qline" = '仕分けていない項目 50 件' ] && qik list --all --json | jq -e '[.[] | select(.routine == "triage")] | length == 1' >/dev/null \
@@ -564,7 +564,7 @@ flib=$tmp/facts/kanban/issues/$ft/library
 mkdir -p "$flib"
 step "tr-brief-facts: andon triage collect を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage collect --limit 1000
 # collect の記録に checkout の無い repo（third-site）の main を足す（collect のあとに checkout が消えた形）
-jq --arg t "$fthird" '.commits[$t] = "0123456789abcdef0123456789abcdef01234567"' "$tmp/step.out" >"$flib/items.json" \
+jq --arg t "$fthird" '.commits[$t] = "0123456789abcdef0123456789abcdef01234567"' <(step_json) >"$flib/items.json" \
   || fail "tr-brief-facts: checkout の無い repo を collect の記録に足せない"
 fb=("出どころ: $fw の Next。tests/words.sh と tests/docs を通し、not-a-root/guide.md も見る。"
   "出どころ: $fw の Next。手引き（features/README.md の偽の command を置く節）と only/x.md に1行足す。"
@@ -601,11 +601,11 @@ fl10="apply は依頼の文が名指すパスを確かめられなかった（gi
 fl11="- 出どころ $fw3 の報告（$fat）より後に変わった: cmd/kanban/start_worktree_test.go（${f868:0:8} 2026-12-06 #868）"
 fl9="- 出どころの memory verify-facts.md（$fat）より後に変わった: cmd/kanban/start_worktree_test.go（${f868:0:8} 2026-12-06 #868）"
 step "tr-brief-facts: Chief of Staff（tc）が andon triage apply --dry-run を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft" --dry-run --max-issues 10
-jq -c '.brief_facts' "$tmp/step.out" 2>/dev/null | sed 's/^/  brief_facts: /'
-[ "${#fkeys[@]}" = 8 ] && jq -e --args '[.brief_facts[]? | .key] == $ARGS.positional' "${fkeys[@]}" <"$tmp/step.out" >/dev/null \
+jq -c '.brief_facts' <(step_json) 2>/dev/null | sed 's/^/  brief_facts: /'
+[ "${#fkeys[@]}" = 8 ] && jq -e --args '[.brief_facts[]? | .key] == $ARGS.positional' "${fkeys[@]}" < <(step_json) >/dev/null \
   && jq -e --arg l1 "$fl12" --arg l2 "$fl13" --arg l5 "$fl5" --arg l7 "$fl7" --arg l8 "$fl8" --arg l9 "$fl9" --arg l10 "$fl10" --arg l11 "$fl11" '[.brief_facts[]?.facts[-1]] as $f
     | $f[0] == $l1 and $f[1] == $l2 and $f[2] == $l5 and $f[3] == $l7 and ($f[4] | startswith($l8)) and $f[5] == $l9
-      and ($f[6] | startswith($l10)) and $f[7] == $l11' "$tmp/step.out" >/dev/null \
+      and ($f[6] | startswith($l10)) and $f[7] == $l11' <(step_json) >/dev/null \
   && ok "tr-brief-facts: dry-run の brief_facts が、8 つの fix の key ごとに、確かめた事実の行を並べる" \
   || fail "tr-brief-facts: dry-run の brief_facts が、fix の key ごとに確かめた事実の行を並べない"
 step "tr-brief-facts: Chief of Staff（tc）が andon triage apply を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft" --max-issues 10
@@ -765,7 +765,7 @@ fms=$(fmk add "$run の直しの元" --repo "$frepo")
 printf '## Report\n元\n## オーナーに聞くこと\n- %s 委譲の直し\n- %s 委譲の判断\n- %s 委譲の無い直し\n- %s 止まる直し\n- %s 絞った委譲の直し\n' "$run" "$run" "$run" "$run" "$run" | fmk report "$fms" >/dev/null
 fmk done "$fms" >/dev/null
 step "tr-fix-merge: kanban fm で andon triage collect を打つ" env KANBAN_ROOT="$tmp/fm" "$andon" triage collect --limit 1000
-cp "$tmp/step.out" "$tmp/fm.items"
+step_json >"$tmp/fm.items"
 fmq() { jq -c --arg t "$run $1" 'first(.items[] | select(.kind == "question" and (.text | endswith($t)))) | {key, commit}' "$tmp/fm.items" 2>/dev/null; }
 fmfix() { # fmfix <問いの末尾> [review]: 直しの判定の JSON（review は既定 off）
   jq -nc --argjson k "$(fmq "$1")" --arg t "$run $1" --arg r "$frepo" --arg rv "${2:-off}" '$k + {decision: "fix", reason: "直す", issue: {title: $t, repo: $r, profile: "claude", review: $rv, brief: "直す"}}' 2>/dev/null
