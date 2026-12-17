@@ -393,6 +393,7 @@ fi
 #       履歴を丸ごと読むと壊れた行 1 行でその kanban の記録が空になり、形でない行を数えずに出すと後ろの jq がそこで止まる）
 #    b. 検証する commit を当てた回の記録に switched_at が無いとき、dsince で dispatcher の記録を読む gate と dispatcher-news は、
 #       間に dispatcher の記録（gate の記録・届けた通知）があっても読まず、ok を出さずに 3 で終わる
+#    c. gate が履歴で探す行そのもの（積んだ行・status の行・問いの出た行）が読めない行のとき、gate は行が無いと読んで FAIL にせず、3 で終わる
 #    合わない形の名前を1行ずつ出す
 if [ "$self" = true ]; then
   c=$tmp/cell
@@ -472,6 +473,23 @@ K
       [ "$rc" = 3 ] && grep -q '^note dispatcher が切り替わった時刻が決まらないので、dispatcher が書いた記録を読まない' "$c/nosw.$j.out" \
         && ! grep -qE '^ok   (gt-|dn-delivered)' "$c/nosw.$j.out" \
         || echo "b. switched_at の無い applied.json で $j が dispatcher の記録を読まずに 3 で終わらない（終了コード $rc・$(lines "$c/nosw.$j.out")）"
+    done
+    # c. gate が探す行そのものが読めない行のとき（積んだ行〈gt-record〉・P-2 の status の行〈gt-route〉・P-1 の問いの出た行〈gt-headless〉）、
+    #    gate は行が無いと読んで FAIL にせず、未確認（3）で終わる。VERIFY_LOST で場面を絞れる（既定は 3 つ全部）
+    for x in ${VERIFY_LOST:-stacked status question}; do
+      case $x in
+        stacked) pat='"stacked_on"' ;;
+        status) pat='"id":"P-2","change":{"status":"doing"}' ;;
+        question) pat='"question":1,"status":"open"' ;;
+        *) exit 2 ;;
+      esac
+      cp -r "$c/broken" "$c/lost-$x" || exit 2
+      l=$c/lost-$x/ws/projects/p/kanban/log.jsonl
+      awk -v p="$pat" 'index($0, p) { print "{\"at\": \"2026-01-01"; next } { print }' "$c/broken/ws/projects/p/kanban/log.jsonl" >"$l" || exit 2
+      [ "$(grep -c '^{"at": "2026-01-01$' "$l")" = 1 ] || exit 2
+      rc=0; run "lost-$x" gate || rc=$?
+      [ "$rc" = 3 ] && ! grep -q '^FAIL ' "$c/lost-$x.gate.out" && grep -qF '読めない行 3 行' "$c/lost-$x.gate.out" \
+        || echo "c. gate が探す行（$x）が読めない行のとき、未確認で終わらない（終了コード $rc・$(lines "$c/lost-$x.gate.out")）"
     done
   ) || die "9 の確かめが組めない: $out"
   if [ -z "$out" ]; then

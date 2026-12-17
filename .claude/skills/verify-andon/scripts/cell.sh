@@ -83,6 +83,9 @@ window() {
   return 0
 }
 cell_mark() { echo "$1" >>"$cell_unread"; }
+# cell_unread_in <ファイル>: そのファイルに読めない行（か読めないこと）を控えたか。履歴で行を探す段は、探す行が見つからないか順が合わないとき、
+#   このファイルに読めない行があれば、探す行そのものが読めない行だったかもしれないので、FAIL にせず note にする
+cell_unread_in() { grep -qF -- "$1: " "$cell_unread"; }
 # cell_list: 控えを「・」で区切って 1 行にする（paste -d は区切りを 1 バイトずつ回すので、多バイトの字を区切りに使えない）
 cell_list() { sort -u "$cell_unread" | sed ':a;N;$!ba;s/\n/・/g'; }
 since() { window "$a_at" "$a_until" "$@"; }
