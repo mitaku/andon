@@ -1,0 +1,126 @@
+package waiting
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// andon issue start が断る、Chief Engineer の文書の PR が main に入る前の課題（文書から切った課題）を、stackable に出さない。
+// 切った課題の見分け方は start と同じ ledger.DesignCut。GitHub を読まないので、片付いた Chief Engineer の課題は結果の記録が
+// merged のときだけ待ち終えたと読む。StackOf（start が積む前に打つ）の答えは変えない（start の断る条件を変えない）。
+func TestStackableWaitsForDesign(t *testing.T) {
+	const repo = "repo: github.com/example/sample-site"
+	const docPR = "https://github.com/example/sample-site/pull/77"
+	base := func(f *fake, nextKeys ...string) {
+		f.issue("S-0001", "review", "profile: claude", "merge: person", repo)
+		f.report("S-0001")
+		f.gate("S-0001", head, "2026-11-21T03:10:00Z", "approve", false)
+		f.row("2026-11-21T03:00:00Z", "terminal:t9", "S-0001", `{"status":"review"}`)
+		keys := []string{"profile: claude", repo}
+		if !slices.ContainsFunc(nextKeys, func(k string) bool { return strings.HasPrefix(k, "after:") }) {
+			keys = append(keys, "after: [S-0001]")
+		}
+		f.issue("S-0002", "queued", append(keys, nextKeys...)...)
+	}
+	ce := func(f *fake, status string, keys ...string) {
+		f.issue("S-0005", status, append([]string{"profile: chief-engineer", repo, "branch: andon/S-0005-design"}, keys...)...)
+		f.write("kanban/issues/S-0005/library/report.json", `{"commit": "`+head+`", "pr": "`+docPR+`"}`)
+	}
+	cases := []struct {
+		name      string
+		set       func(f *fake)
+		stackable bool
+	}{
+		{"Chief Engineer の課題が無い", func(f *fake) { base(f) }, true},
+		{"parent が作業中の Chief Engineer の課題", func(f *fake) { ce(f, "review"); base(f, "parent: S-0005") }, false},
+		{"parent をたどると作業中の Chief Engineer の課題", func(f *fake) {
+			ce(f, "doing")
+			f.issue("S-0004", "todo", "profile: claude", repo, "parent: S-0005")
+			base(f, "parent: S-0004")
+		}, false},
+		{"after に片付いたがマージ済みと読めない Chief Engineer の課題", func(f *fake) {
+			ce(f, "done")
+			base(f, "after: [S-0001, S-0005]")
+		}, false},
+		{"依頼書が文書の PR を指す", func(f *fake) {
+			ce(f, "review")
+			base(f)
+			f.write("kanban/issues/S-0002/brief.md", "ADR は #77 で決めた。\n")
+		}, false},
+		{"links が文書の PR を指す", func(f *fake) { ce(f, "review"); base(f, "links: [example/sample-site#77]") }, false},
+		{"依頼書が文書の branch を指す", func(f *fake) {
+			ce(f, "review")
+			base(f)
+			f.write("kanban/issues/S-0002/brief.md", "andon/S-0005-design の ADR を読む\n")
+		}, false},
+		{"関係の無い作業中の Chief Engineer の課題", func(f *fake) {
+			ce(f, "review")
+			base(f)
+			f.write("kanban/issues/S-0002/brief.md", "#770 と andon/S-0005-design-x は別のもの\n")
+		}, true},
+		{"片付いたが結果の記録が無い", func(f *fake) { ce(f, "done"); base(f, "parent: S-0005") }, false},
+		{"片付いたが結果の記録が closed", func(f *fake) {
+			ce(f, "done")
+			f.write("kanban/issues/S-0005/library/outcome.json", `{"result": "closed"}`)
+			base(f, "parent: S-0005")
+		}, false},
+		{"片付いて文書の PR がマージ済み", func(f *fake) {
+			ce(f, "done")
+			f.write("kanban/issues/S-0005/library/outcome.json", `{"result": "merged"}`)
+			base(f, "parent: S-0005")
+		}, true},
+		{"片付いた文書を書かなかった課題", func(f *fake) {
+			f.issue("S-0005", "done", "profile: chief-engineer", repo)
+			base(f, "parent: S-0005")
+		}, true},
+		{"Chief Engineer の課題の report.json が読めない", func(f *fake) {
+			ce(f, "done")
+			f.write("kanban/issues/S-0005/library/report.json", "{")
+			base(f)
+		}, false},
+		{"読めない issue.yaml がある", func(f *fake) {
+			base(f)
+			f.write("kanban/issues/S-0009/issue.yaml", "id: [\n")
+		}, false},
+		{"依頼書が読む上限を超える", func(f *fake) {
+			ce(f, "review")
+			base(f)
+			f.write("kanban/issues/S-0002/brief.md", strings.Repeat("あ", maxBriefBytes/3+1))
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, 2)
+			c.set(f)
+			r := f.read()
+			got := slices.Equal(r.Stackable, []Stack{{ID: "S-0002", On: "S-0001"}})
+			if got != c.stackable || !got && len(r.Stackable) != 0 {
+				t.Fatalf("stackable %v（積める: %t のはず）", r.Stackable, c.stackable)
+			}
+			// StackOf は文書の待ちを見ない（start は waitDesign で先に断り、そのあとの積む確かめは今までどおり）
+			if _, why, err := StackOf(f.root, "S-0002", now); err != nil || why != "" {
+				t.Fatalf("StackOf の答えが変わった: 理由 %q・%v", why, err)
+			}
+		})
+	}
+}
+
+// 依頼書が普通のファイルでない（読めない）と、文書の PR を指すか決められないので積めると出さない。
+func TestStackableDesignBriefUnreadable(t *testing.T) {
+	f := newFake(t, 2)
+	f.issue("S-0005", "review", "profile: chief-engineer", "repo: github.com/example/sample-site")
+	f.issue("S-0001", "review", "profile: claude", "merge: person", "repo: github.com/example/sample-site")
+	f.report("S-0001")
+	f.gate("S-0001", head, "2026-11-21T03:10:00Z", "approve", false)
+	f.row("2026-11-21T03:00:00Z", "terminal:t9", "S-0001", `{"status":"review"}`)
+	f.issue("S-0002", "queued", "profile: claude", "repo: github.com/example/sample-site", "after: [S-0001]")
+	if err := os.MkdirAll(filepath.Join(f.root, "kanban/issues/S-0002/brief.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.read(); len(r.Stackable) != 0 {
+		t.Fatalf("読めない依頼書で積めると出した: %v", r.Stackable)
+	}
+}

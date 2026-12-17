@@ -1,6 +1,7 @@
 // Package waiting は andon waiting list: オーナー待ち（マージの依頼・判断・手作業）と並行の枠を数える（ADR-0042 決めたこと 8・9）。
 // 読むだけで、何も書かない。kanban のファイル（config.yaml・issues/<id>/issue.yaml・questions.yaml・log.jsonl）と、
-// 課題の library/（report.json・gate/<head>.json・questions/<n>.json・予約の控え reserved.json）と、project.json の chief_of_staff.parallel を直に読む。
+// 課題の library/（report.json・gate/<head>.json・questions/<n>.json・予約の控え reserved.json・結果の記録 outcome.json）と、
+// 依頼書（brief.md）と、project.json の chief_of_staff.parallel を直に読む。
 // GitHub は読まず、git も呼ばない。kanban の CLI は、数えるのには使わない（置き場が分からないときに入口が kanban root で根を聞くだけ）。
 // 数える式はこの package だけが持つ（決めたこと 14）。
 package waiting
@@ -145,7 +146,7 @@ func Read(root string, now time.Time) (res Result, warn []string, err error) {
 	if w != "" {
 		warn = append(warn, w)
 	}
-	return count(k.l, k.cfg, k.issues, k.rows, limit, now), warn, nil
+	return count(k, limit, now), warn, nil
 }
 
 // kanban は読んだ kanban（Read と StackOf が同じ読み方で読む）。
@@ -154,6 +155,9 @@ type kanban struct {
 	cfg    ledger.Config
 	issues []*issue
 	rows   []ledger.Row
+	// broken は読めない issue.yaml が 1 つでもあったか。andon issue start はそのとき Chief Engineer の文書から切った課題かを
+	// 決められずに起動を断るので、積める課題を出さない（designWaits）
+	broken bool
 }
 
 func load(root string) (kanban, []string, error) {
@@ -162,7 +166,7 @@ func load(root string) (kanban, []string, error) {
 	if err != nil {
 		return kanban{}, nil, fmt.Errorf("kanban が読めない（%s）: %v", filepath.Join(dir, "config.yaml"), err)
 	}
-	issues, warn := readIssues(dir)
+	issues, broken, warn := readIssues(dir)
 	l := ledger.At(root)
 	rows, err := l.ReadLog()
 	// 履歴が無い・読めないと、課題が review に入った時刻と merge の書き手が分からず、approve で止まった PR を動いている仕事に
@@ -170,7 +174,7 @@ func load(root string) (kanban, []string, error) {
 	if err != nil && (!errors.Is(err, fs.ErrNotExist) || len(issues) > 0) {
 		return kanban{}, warn, fmt.Errorf("kanban の履歴が読めない（%s）。枠を数えられない: %v", filepath.Join(dir, "log.jsonl"), err)
 	}
-	return kanban{l: l, cfg: cfg, issues: issues, rows: rows}, warn, nil
+	return kanban{l: l, cfg: cfg, issues: issues, rows: rows, broken: broken}, warn, nil
 }
 
 // parallel は project.json の chief_of_staff.parallel。無ければ DefaultParallel。読めない・形が違うときも DefaultParallel と理由
@@ -194,17 +198,15 @@ func parallel(root string) (int, string) {
 	return *p.ChiefOfStaff.Parallel, ""
 }
 
-// readIssues は issues/*/issue.yaml と questions.yaml を読む。読めない課題は飛ばして理由を返す。
-func readIssues(dir string) ([]*issue, []string) {
+// readIssues は issues/*/issue.yaml と questions.yaml を読む。読めない課題は飛ばして理由を返し、broken を真にする。
+func readIssues(dir string) (out []*issue, broken bool, warn []string) {
 	ents, err := os.ReadDir(filepath.Join(dir, "issues"))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, []string{fmt.Sprintf("%s が読めない: %v", filepath.Join(dir, "issues"), err)}
+		return nil, true, []string{fmt.Sprintf("%s が読めない: %v", filepath.Join(dir, "issues"), err)}
 	}
-	var out []*issue
-	var warn []string
 	for _, e := range ents {
 		if !e.IsDir() {
 			continue
@@ -217,6 +219,7 @@ func readIssues(dir string) ([]*issue, []string) {
 		var raw ledger.Issue
 		if err != nil || ledger.DecodeYAML(b, &raw) != nil || raw == nil {
 			warn = append(warn, fmt.Sprintf("%s の issue.yaml が読めない（数えない）", id))
+			broken = true
 			continue
 		}
 		raw["id"] = id
@@ -245,10 +248,11 @@ func readIssues(dir string) ([]*issue, []string) {
 			t.untilBad = !isStr
 		}
 	}
-	return out, warn
+	return out, broken, warn
 }
 
-func count(l *ledger.Ledger, cfg ledger.Config, issues []*issue, rows []ledger.Row, limit int, now time.Time) Result {
+func count(k kanban, limit int, now time.Time) Result {
+	l, cfg, issues, rows := k.l, k.cfg, k.issues, k.rows
 	done := "done"
 	if len(cfg.Columns) > 0 {
 		done = cfg.Columns[len(cfg.Columns)-1]
@@ -363,10 +367,11 @@ func count(l *ledger.Ledger, cfg ledger.Config, issues []*issue, rows []ledger.R
 	}
 	// 空きは上限から動いている課題の数を引いた数だけで決め、オーナー待ちの数では減らさない（ADR-0065 決めたこと 4）
 	s.Free = max(s.Limit-s.Working, 0)
-	sv := newStackView(kanban{l: l, cfg: cfg, issues: issues, rows: rows}, now)
+	sv := newStackView(k, now)
+	waits := designWaits(k)
 	stackable := []Stack{}
 	for _, t := range issues {
-		if onto, why := sv.of(t); why == "" {
+		if onto, why := sv.of(t); why == "" && !waits(t) {
 			stackable = append(stackable, Stack{ID: t.id, On: onto.On})
 		}
 	}
