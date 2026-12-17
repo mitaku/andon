@@ -487,19 +487,64 @@ func TestRecordCPUResidualWithoutInit(t *testing.T) {
 	f.set(50, 0, 2, 0, 0, "/", "bash")
 	f.set(60, 50, 3, 10, 0, "/", "bash")
 	f.set(61, 60, 4, 100, 0, "/", "go")
-	if _, err := RecordCPU(dir, t0); err != nil {
-		t.Fatal(err)
+	if ok, _ := RecordCPU(dir, t0); !ok { // pid 1 が読めないことはエラーで知らせるが、行と前の記録は書く
+		t.Fatal("初めの記録を書かない")
 	}
 	f.gone(60)
 	f.gone(61)
 	f.set(50, 0, 2, 1, 11, "/", "bash")
-	f.cg(12*cpuTick, 0, 0)
-	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+	// pid 1 が読めない回の行は baseline になる（TestRecordCPUBaselineWithoutInit）ので、分け方は attribute を直に呼んで見る
+	last, err := readCPULast(dir)
+	if err != nil || last == nil {
+		t.Fatalf("前の記録が読めない: %v", err)
+	}
+	procs, err := readProcs()
+	if err != nil {
 		t.Fatal(err)
 	}
-	l := cpuLines(t, dir)[1]
-	if len(l.Top) != 0 {
-		t.Errorf("引き切れない祖先を数えた: %+v", l.Top)
+	for i, u := range attribute(last.Procs, procs, false) {
+		if u > 0 {
+			t.Errorf("引き切れない祖先を数えた: pid %d に %d", procs[i].pid, u)
+		}
+	}
+}
+
+// pid 1 の stat が読めない回は、コンテナが起き直したかを見分けられないので、前の記録も pid 1 を読めなかった回でも
+// 差を出さず baseline にする。pid 1 が読めるようになった回も、前の記録と比べられないので baseline で、その次から差を出す。
+func TestRecordCPUBaselineWithoutInit(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(1_000_000, 0, 0)
+	f.set(100, 0, 50, 10, 0, "/", "bash")
+	// 読めない回は行を書き、読めないことをエラーで知らせる（巡のログに 1 行。続けて読めなくても黙って baseline を重ねない）
+	if ok, err := RecordCPU(dir, t0); !ok || err == nil || !strings.Contains(err.Error(), "pid 1") {
+		t.Fatalf("pid 1 が読めない初めの回を書かないか、知らせない: %v %v", ok, err)
+	}
+	f.cg(2_000_000, 0, 0)
+	f.set(100, 0, 50, 20, 0, "/", "bash")
+	if ok, err := RecordCPU(dir, t0.Add(5*time.Minute)); !ok || err == nil || !strings.Contains(err.Error(), "pid 1") {
+		t.Fatalf("pid 1 が続けて読めない回を書かないか、知らせない: %v %v", ok, err)
+	}
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.cg(3_000_000, 0, 0)
+	if ok, err := RecordCPU(dir, t0.Add(10*time.Minute)); !ok || err != nil {
+		t.Fatalf("pid 1 が読めるようになった回を書かない: %v %v", ok, err)
+	}
+	f.cg(4_000_000, 0, 0)
+	if ok, err := RecordCPU(dir, t0.Add(15*time.Minute)); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	ls := cpuLines(t, dir)
+	if len(ls) != 4 {
+		t.Fatalf("行が %d（4 のはず）", len(ls))
+	}
+	for i, l := range ls[:3] {
+		if !l.Baseline || l.Delta != nil || l.Top != nil {
+			t.Errorf("%d 行目（pid 1 が読めない回か、その直後）が baseline でない: %+v", i, l)
+		}
+	}
+	if ls[3].Baseline || ls[3].Delta["usage_usec"] != 1_000_000 {
+		t.Errorf("pid 1 が続けて読めた回が差を出さない: %+v", ls[3])
 	}
 }
 
@@ -602,7 +647,7 @@ func TestRecordCPUArgsHead(t *testing.T) {
 	for _, c := range cases {
 		f := newFakeProc(t)
 		f.set(7, 1, 1, 0, 0, "", c.argv...)
-		cmd, args := cmdOf(7)
+		cmd, args := cmdOf(7, 1)
 		if cmd != c.cmd || strings.Join(args, " ") != c.args {
 			t.Errorf("%q: cmd=%q args=%q（%q %q のはず）", c.argv, cmd, args, c.cmd, c.args)
 		}
@@ -611,8 +656,155 @@ func TestRecordCPUArgsHead(t *testing.T) {
 	f := newFakeProc(t)
 	f.set(8, 1, 1, 0, 0, "")
 	f.write(filepath.Join(f.proc, "8", "cmdline"), "")
-	if cmd, args := cmdOf(8); cmd != "x" || args != nil {
+	if cmd, args := cmdOf(8, 1); cmd != "x" || args != nil {
 		t.Errorf("cmdline が空のとき comm を使わない: %q %q", cmd, args)
+	}
+}
+
+// stat を読んだあと cmdline・cwd を読む前に pid が別のプロセスに使い直されたら、使い直したプロセスのコマンドと課題を書かない。
+// 時間は stat を読んだプロセスの分として数え、課題は stat で読んだ親から引く。hold の直の子の記録（.last.json）も同じ。
+func TestRecordCPUReusedPIDBetweenStatAndCmdline(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	wt := "/workspace/.worktrees/andon/andon-A-0007"
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(10, 1, 2, 0, 0, "/", "/usr/bin/herdr-core", "hold")
+	f.set(100, 1, 50, 0, 0, wt, "bash")
+	f.set(200, 100, 60, 0, 0, wt, "go", "test")
+	f.set(300, 10, 70, 0, 0, wt, "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(100*cpuTick, 0, 0)
+	f.set(200, 100, 60, 30, 0, wt, "go", "test")
+	f.set(300, 10, 70, 40, 0, wt, "claude")
+	other := "/workspace/.worktrees/andon/andon-B-0099"
+	old := cpuAfterProcs
+	t.Cleanup(func() { cpuAfterProcs = old })
+	cpuAfterProcs = func() {
+		// stat を読んだあとで、200 と 300 が終わり、同じ pid を別の課題のプロセスが使い直す（起動の時刻が違う）
+		f.set(200, 1, 900, 0, 0, other, "secret-tool", "other")
+		f.set(300, 1, 901, 0, 0, other, "secret-tool", "other")
+	}
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	for _, pid := range []int{200, 300} {
+		p := topOf(l, pid)
+		if p == nil {
+			t.Fatalf("stat を読んだプロセス %d の分を数えない: %+v", pid, l.Top)
+		}
+		if p.Cmd != "" || p.Args != nil || p.Issue == "B-0099" {
+			t.Errorf("使い直したプロセスのコマンドか課題を書いた: %+v", p)
+		}
+	}
+	if p := topOf(l, 200); p.Issue != "A-0007" {
+		t.Errorf("stat で読んだ親から課題を引かない: %+v", p)
+	}
+	if _, ok := l.Issues["B-0099"]; ok {
+		t.Errorf("使い直したプロセスの課題に数えた: %v", l.Issues)
+	}
+	for head := range l.Cmds {
+		if strings.Contains(head, "secret-tool") {
+			t.Errorf("使い直したプロセスのコマンドを書いた: %v", l.Cmds)
+		}
+	}
+	last, err := readCPULast(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := last.Procs["300:70"]; !ok || !s.Term || s.Cmd != "" || s.Issue == "B-0099" {
+		t.Errorf("hold の直の子の記録に使い直したプロセスのコマンドか課題を書いた: %+v", s)
+	}
+}
+
+// cmdline・cwd を読んだあと照らす前に pid が使い直されても、照らしで落とす。
+func TestRecordCPUReusedPIDAfterRead(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	other := "/workspace/.worktrees/andon/andon-B-0099"
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(10, 1, 2, 0, 0, "/", "/usr/bin/herdr-core", "hold")
+	f.set(200, 1, 60, 0, 0, "/", "go", "test")
+	f.set(300, 10, 70, 0, 0, "/", "claude")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(100*cpuTick, 0, 0)
+	// 読んだ中身は使い直したあとのプロセスのもの（別の課題とコマンド）で、照らす前に起動の時刻が替わる
+	f.set(200, 1, 60, 30, 0, other, "secret-tool", "other")
+	f.set(300, 10, 70, 40, 0, other, "secret-tool", "other")
+	old := cpuAfterRead
+	t.Cleanup(func() { cpuAfterRead = old })
+	swapped := map[int]bool{}
+	cpuAfterRead = func(pid int) {
+		if (pid == 200 || pid == 300) && !swapped[pid] {
+			swapped[pid] = true
+			f.set(pid, 1, int64(900+pid), 0, 0, other, "secret-tool", "other")
+		}
+	}
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if !swapped[200] || !swapped[300] {
+		t.Fatalf("読んだあとの継ぎ目を通らない: %v", swapped)
+	}
+	l := cpuLines(t, dir)[1]
+	for _, pid := range []int{200, 300} {
+		if p := topOf(l, pid); p == nil || p.Cmd != "" || p.Issue != "" {
+			t.Errorf("照らす前に使い直されたのに読んだコマンドか課題を書いた: %+v", p)
+		}
+	}
+	if _, ok := l.Issues["B-0099"]; ok {
+		t.Errorf("照らす前に使い直されたのに課題に数えた: %v", l.Issues)
+	}
+}
+
+// cmdline が空で comm に落ちる道（zombie など）でも、stat のあとで使い直したプロセスの comm を書かない。
+func TestRecordCPUReusedPIDCommPath(t *testing.T) {
+	f := newFakeProc(t)
+	dir := t.TempDir()
+	f.cg(0, 0, 0)
+	f.set(1, 0, 1, 0, 0, "/", "init")
+	f.set(200, 1, 60, 0, 0, "/", "go", "test")
+	if _, err := RecordCPU(dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	f.cg(100*cpuTick, 0, 0)
+	f.set(200, 1, 60, 30, 0, "/", "go", "test")
+	old := cpuAfterProcs
+	t.Cleanup(func() { cpuAfterProcs = old })
+	cpuAfterProcs = func() {
+		f.set(200, 1, 900, 0, 0, "/", "x")
+		f.write(filepath.Join(f.proc, "200", "cmdline"), "")
+		f.write(filepath.Join(f.proc, "200", "comm"), "secret-tool\n")
+	}
+	if _, err := RecordCPU(dir, t0.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l := cpuLines(t, dir)[1]
+	if p := topOf(l, 200); p == nil || p.Cmd != "" {
+		t.Errorf("使い直したプロセスの comm を書いた: %+v", p)
+	}
+}
+
+// stat を読んだあと cmdline を読む前に、herdr-core の pid が herdr-core hold でないプロセスに使い直されたら、hold と見なさない。
+// 逆に、herdr-core hold でない herdr-core の pid を hold が使い直しても、stat で読んだプロセスは hold ではない。
+func TestHoldsOfReusedPID(t *testing.T) {
+	f := newFakeProc(t)
+	f.set(10, 1, 2, 0, 0, "/", "/usr/bin/herdr-core", "serve")
+	f.set(11, 1, 3, 0, 0, "/", "/usr/bin/herdr-core", "hold")
+	procs, err := readProcs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.set(10, 1, 80, 0, 0, "/", "/usr/bin/herdr-core", "hold")
+	f.set(11, 1, 81, 0, 0, "/", "/usr/bin/herdr-core", "hold")
+	if got := holdsOf(procs); len(got) != 0 {
+		t.Errorf("使い直したプロセスの cmdline で hold と見なした: %v", got)
 	}
 }
 
@@ -744,6 +936,15 @@ func TestIssueOfCwd(t *testing.T) {
 		"/workspace/projects/andon/kanban/issues/A-0009-x1":          "",
 		"/workspace/projects/andon/kanban/issues/x-A-0009":           "",
 		"/workspace/projects/andon":                                  "",
+		// 接頭字は英大文字で始まる英大文字・数字（andon project create の prefixRe）
+		"/workspace/.worktrees/andon/andon-A2-0001":              "A2-0001",
+		"/workspace/.worktrees/andon/andon-A2-0001-r3/tests":     "A2-0001-r3",
+		"/workspace/.worktrees/x/x-AB12C-7":                      "AB12C-7",
+		"/workspace/projects/x/kanban/issues/A2-0001":            "A2-0001",
+		"/workspace/projects/x/kanban/issues/A2-0001-r1/library": "A2-0001-r1",
+		"/workspace/projects/x/kanban/issues/2A-0001":            "",
+		"/workspace/.worktrees/x/x-2A-0001":                      "",
+		"/workspace/projects/x/kanban/issues/A2-":                "",
 	} {
 		if got := issueOfCwd(cwd); got != want {
 			t.Errorf("%s: %q（%q のはず）", cwd, got, want)

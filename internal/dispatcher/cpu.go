@@ -65,7 +65,7 @@ type cpuSeen struct {
 }
 
 // CPULine は記録の 1 行。cgroup は cpu.stat の累計（コンテナの起動から）、delta は前の行からの差。
-// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直して累計が戻った）で、delta・issues・cmds・cmds_split・
+// baseline は差を出す元が無い行（初めて・前の記録が読めない・コンテナが起き直した・pid 1 の stat が読めない）で、delta・issues・cmds・cmds_split・
 // processes・top を持たない。
 type CPULine struct {
 	At         string              `json:"at"`
@@ -151,6 +151,7 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	cpuAfterProcs()
 	line := CPULine{At: at.Format(time.RFC3339), Cgroup: stat, LimitCPUs: readCPUMax(filepath.Join(cpuCgroupDir, "cpu.max"))}
 	usage := stat["usage_usec"]
 	init := ""
@@ -159,11 +160,12 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 			init = p.key
 		}
 	}
-	// 累計が戻ったか pid 1 が替わったら、コンテナが起き直した（累計が前より大きくても、前の記録との差に意味が無い）
+	// 累計が戻ったか pid 1 が替わったら、コンテナが起き直した（累計が前より大きくても、前の記録との差に意味が無い）。
+	// pid 1 の stat が読めない回は、起き直したかを見分けられないので、前の記録も読めなかった回でも差を出さない
 	issues := issueOf(procs)
 	holds := holdsOf(procs)
 	var recent map[int]int64
-	if lastErr != nil || last == nil || usage < last.Usage || last.Init != init || !at.After(last.At) {
+	if lastErr != nil || last == nil || usage < last.Usage || init == "" || last.Init != init || !at.After(last.At) {
 		line.Baseline = true
 	} else {
 		recent = fillDelta(&line, last, procs, issues, holds, at)
@@ -186,7 +188,7 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 		}
 		if holds[p.ppid] {
 			seen.Term = true
-			seen.Cmd, seen.Args = cmdOf(p.pid)
+			seen.Cmd, seen.Args = cmdOf(p.pid, p.start)
 			seen.Issue = issues[p.pid]
 			if !line.Baseline {
 				r := recent[p.pid]
@@ -221,6 +223,10 @@ func RecordCPU(dir string, at time.Time) (bool, error) {
 	pruneCPU(dir, at)
 	if lastErr != nil {
 		return true, fmt.Errorf("前の記録が読めないので差を出さずに書いた: %v", lastErr)
+	}
+	if init == "" {
+		// 読めない回が続くと全部の行が baseline になるので、ログに出して分かるようにする（同じ理由は繰り返さない）
+		return true, errors.New("pid 1 の stat が読めないので差を出さずに書いた（コンテナが起き直したかを見分けられない）")
 	}
 	return true, nil
 }
@@ -277,7 +283,7 @@ func fillDelta(line *CPULine, last *cpuLast, procs []cpuProcInfo, issues map[int
 		if used[i] <= 0 {
 			continue
 		}
-		cmd, args := cmdOf(p.pid)
+		cmd, args := cmdOf(p.pid, p.start)
 		u := unit{pid: p.pid, ppid: p.ppid, cmd: cmd, args: args, issue: issues[p.pid], start: p.startAt(), used: used[i]}
 		if sys != nil {
 			u.sys = sys[i]
@@ -586,7 +592,8 @@ func holdsOf(procs []cpuProcInfo) map[int]bool {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(cpuProcRoot, strconv.Itoa(p.pid), "cmdline"))
-		if err != nil {
+		cpuAfterRead(p.pid)
+		if err != nil || !cpuSame(p.pid, p.start) {
 			continue
 		}
 		argv := strings.Split(string(b), "\x00")
@@ -595,6 +602,26 @@ func holdsOf(procs []cpuProcInfo) map[int]bool {
 		}
 	}
 	return out
+}
+
+// cpuAfterProcs は検査が、stat を読んだあと cmdline・cwd を読む前に、pid を別のプロセスに使い直させる継ぎ目。
+// cpuAfterRead は、cmdline・comm・cwd を読んだあと cpuSame で照らす前に使い直させる継ぎ目
+var (
+	cpuAfterProcs = func() {}
+	cpuAfterRead  = func(int) {}
+)
+
+// cpuSame は pid がいまも、stat を読んだときと同じ起動の時刻のプロセスか。cmdline・comm・cwd を読んだ「あと」に照らす。
+// 同じ pid の起動の時刻（10 ms の tick）は使い直すたびに増えるか同じで、同じになるのは 10 ms の中で pid を一巡して
+// 同じ番号を割り当てたときだけなので起きないと見る。そのため読んだあとの照らしで同じ時刻なら、stat を読んでから照らすまで
+// プロセスは替わっておらず、読んだものはそのプロセスのものである（消えていれば stat が読めず false）。
+func cpuSame(pid int, start int64) bool {
+	b, err := os.ReadFile(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return false
+	}
+	p, ok := parseProcStat(pid, b)
+	return ok && p.start == start
 }
 
 var cpuBoot = func() (time.Time, error) {
@@ -728,12 +755,13 @@ func parseProcStat(pid int, b []byte) (cpuProcInfo, bool) {
 	return p, true
 }
 
-// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<slug>/<名前>-<id>）と、課題の置き場（kanban/issues/<id>）。
-// レビュアーが見る PR の head の worktree（<名前>-<id>-r<回>）とレビュアーの課題の置き場（kanban/issues/<id>-r<回>）は、
-// 見られる課題の番号と回（<id>-r<回>。レビュアーの課題の id）にする。
+// 課題の印は作業フォルダから読む: 担当の worktree（.worktrees/<repo 名>/<slug>-<id>）と、課題の置き場（kanban/issues/<id>）。
+// レビュアーが見る PR の head の worktree（<slug>-<id>-r<回>）とレビュアーの課題の置き場（kanban/issues/<id>-r<回>）は、
+// 見られる課題の番号と回（<id>-r<回>。レビュアーの課題の id）にする。id の接頭字は andon project create が許す形
+// （英大文字で始まる英大文字・数字。internal/create の prefixRe）と同じ。
 var (
-	cpuWorktree = regexp.MustCompile(`/\.worktrees/[^/]+/[^/]*-([A-Z]+-[0-9]+(-r[0-9]+)?)(/|$)`)
-	cpuIssueDir = regexp.MustCompile(`/kanban/issues/([A-Z]+-[0-9]+(-r[0-9]+)?)(/|$)`)
+	cpuWorktree = regexp.MustCompile(`/\.worktrees/[^/]+/[^/]*-([A-Z][A-Z0-9]*-[0-9]+(-r[0-9]+)?)(/|$)`)
+	cpuIssueDir = regexp.MustCompile(`/kanban/issues/([A-Z][A-Z0-9]*-[0-9]+(-r[0-9]+)?)(/|$)`)
 )
 
 func issueOfCwd(cwd string) string {
@@ -752,12 +780,19 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 	for _, p := range procs {
 		ppid[p.pid] = p.ppid
 	}
+	start := map[int]int64{}
+	for _, p := range procs {
+		start[p.pid] = p.start
+	}
 	own := map[int]string{}
 	got := map[int]bool{}
 	cwdIssue := func(pid int) string {
 		if !got[pid] {
 			got[pid] = true
-			if cwd, err := os.Readlink(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "cwd")); err == nil {
+			// 読んだあとで stat と照らし、pid が別のプロセスに使い直されていれば、その作業フォルダを使わない（親をたどる）
+			cwd, err := os.Readlink(filepath.Join(cpuProcRoot, strconv.Itoa(pid), "cwd"))
+			cpuAfterRead(pid)
+			if err == nil && cpuSame(pid, start[pid]) {
 				own[pid] = issueOfCwd(cwd)
 			}
 		}
@@ -784,17 +819,23 @@ func issueOf(procs []cpuProcInfo) map[int]string {
 // cmdOf はコマンドの名前（argv[0] の最後の名前。無ければ comm）と引数の頭を返す。引数は、頭から旗（- で始まる）か
 // 値の組（= を含む）の手前までのうち、パスや短い語の形（argShape）を 2 つまで。旗が値を取るかは見分けられないので、
 // 旗・値の組・それ以外の形に当たったら、そこで止める（秘密や環境変数の中身を書かない）。tests/run の 1 回
-// （tests/lib/run-tests.sh）は、検査の名前を付けずにそこで止める（isRunTests）。
-func cmdOf(pid int) (string, []string) {
+// （tests/lib/run-tests.sh）は、検査の名前を付けずにそこで止める（isRunTests）。start は stat で読んだ起動の時刻で、
+// 読んだあとで pid が別のプロセスに使い直されていれば（cpuSame）、名前を付けない。
+func cmdOf(pid int, start int64) (string, []string) {
 	dir := filepath.Join(cpuProcRoot, strconv.Itoa(pid))
 	b, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 	argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
 	if err != nil || len(b) == 0 || argv[0] == "" {
 		comm, err := os.ReadFile(filepath.Join(dir, "comm"))
-		if err != nil {
+		cpuAfterRead(pid)
+		if err != nil || !cpuSame(pid, start) {
 			return "", nil // 読む間に終わったプロセスには名前を付けない
 		}
 		return safeWord(strings.TrimSpace(string(comm))), nil
+	}
+	cpuAfterRead(pid)
+	if !cpuSame(pid, start) {
+		return "", nil
 	}
 	cmd := safeWord(filepath.Base(argv[0]))
 	var args []string
