@@ -958,6 +958,12 @@ await check('files-plus: 大きさを読んだあと写す前にファイルが�
       const { picture, left } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: grow });
       assert.equal(picture.error, want, `${JSON.stringify(opts)}: 育ったファイルの誤りが ${picture.error}`);
       assert.deepEqual(left, [], `${JSON.stringify(opts)}: cache に残った: ${left}`);
+      // Grown inside the last 3-byte block (4 bytes to 5): the base64 has the same length, and the copy is the
+      // whole file as it is now, not cut (a later look reads a new size and time, so a new name).
+      await writeFile(`${tmp}/docs/shot.png`, 'PNGP');
+      const inBlock = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: (file) => { if (file.endsWith('shot.png')) spawnSync('sh', ['-c', 'printf X >> "$1"', 'x', file]); } });
+      assert.equal(inBlock.picture.error, null, `${JSON.stringify(opts)}: 塊の中で育ったファイルが誤りになった: ${inBlock.picture.error}`);
+      assert.equal(inBlock.bytes, 'PNGPX', `${JSON.stringify(opts)}: 塊の中で育ったファイルの写しが切れた: ${inBlock.bytes}`);
     }
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
@@ -2154,11 +2160,26 @@ await check('waiting: リンクと PR を開くもの（explorer.exe・xdg-open�
   await ok.cx.settle();
   assert.deepEqual(ok.calls.exec.at(-1), ['explorer.exe', ['https://github.com/example/sample-site/pull/41'], { cwd: undefined, on: null }]);
   assert.ok(!byId(ok.draw(), 'waiting-open-failed-S-0021'), 'explorer.exe の終了コード 1（stderr が空）を開けないと読んだ');
+  // A slow try that fails after a later try opened: the later one stands, the late reason doesn't show.
+  const held = [];
+  const slow = await waitingPane(json({ ...SAMPLE_WAITING, items }), { opener: (_c, a) => (a[0] === 'https://github.com/example/sample-site/settings/rules/123'
+    ? new Promise((r) => held.push(() => r({ code: 3, stdout: '', stderr: 'xdg-open: too late\n' }))) : { code: 0, stdout: '', stderr: '' }) });
+  slow.v.toggle('S-0033');
+  const slowLinks = walk(byId(slow.draw(), 'waiting-detail-S-0033')).filter((n) => /^waiting-link-/.test(String(last(n, 'id') ?? '')));
+  clickOn(slow.cx)(slowLinks[0]);
+  clickOn(slow.cx)(slowLinks[1]);
+  await Promise.race([slow.cx.settle(), new Promise((r) => setTimeout(r, 50))]);
+  for (const f of held) f();
+  await Promise.race([slow.cx.settle(), new Promise((r) => setTimeout(r, 200))]);
+  assert.ok(!byId(slow.draw(), 'waiting-open-failed-S-0033'), '遅れて返った前のリンクの失敗が、あとで開けたリンクのあとに出た');
   // The sweep's o: why it didn't open shows with the row.
   const sw = await sweepCell({ terms: SWEEP_TERMS, lists: SWEEP_LISTS, opener: () => ({ code: 4, stdout: '', stderr: 'xdg-open: no browser\n' }) });
   await sw.key('right');
   await sw.key('o');
   assert.deepEqual(textOf(byId(sw.draw(), 'sweep-failed')), ['Not opened: xdg-open: no browser'], '捌く画面の o で開けない理由を出さない');
+  // openWeb is named twice: where it is made, and in openLink. Any other call skips the reason.
+  const src = await readFile(`${HOST}/waiting/main.js`, 'utf8');
+  assert.equal(src.match(/\bopenWeb\b/g)?.length, 2, 'openLink を通らずに openWeb を使う所がある');
 });
 
 await check('waiting: README が捌く画面・キー・写すボタン・keys.json の断片を書き、断片のキーは kanban-board と inbox のキーに当たらない（ADR-0081 受け入れ条件 11）', async () => {
@@ -2563,10 +2584,18 @@ await check('kanban-board: 詳細のリンクと依頼書の Markdown のリン�
     await settle();
     assert.deepEqual(calls.at(-1), [platform === 'windows' ? 'explorer.exe' : 'xdg-open', ['https://example.com/a']], `${name}: リンクを開くものを呼ばない`);
     assert.match(textIn(byId(draw(), 'wb-link-error'))[0] ?? '', want, `${name}: リンクの開けない理由が ${textIn(byId(draw(), 'wb-link-error'))}`);
-    // Another issue opened: the reason was for the first one.
-    b.openKey = 'sample-site/S-0002';
+    // Another issue opened (each opening makes its detail anew): the reason was for the first one.
+    b.openKey = 'sample-site/S-0002'; b.detail = {};
     assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 別の課題の詳細に前の課題の理由を出した`);
-    b.openKey = 'sample-site/S-0001';
+    b.openKey = 'sample-site/S-0001'; b.detail = {};
+    assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 別の課題を開いて戻ったら、前の理由がまた出た`);
+    // A variant: closed and opened again without a draw between.
+    click(byId(draw(), 'wb-link-0'));
+    await settle();
+    assert.ok(byId(draw(), 'wb-link-error'), `${name}: 開き直した課題で理由を出さない`);
+    b.openKey = null; b.detail = null;
+    b.openKey = 'sample-site/S-0001'; b.detail = {};
+    assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 閉じて開き直したら、前の理由がまた出た`);
     // The brief's Markdown link (its on_link_click calls openLink: the fake UI draws no Markdown) fails the
     // same way, and the next try that opens takes the reason away.
     b.openLink('https://example.com/b', cx);
@@ -2579,7 +2608,9 @@ await check('kanban-board: 詳細のリンクと依頼書の Markdown のリン�
   }
   const src = await readFile(`${HOST}/kanban-board/main.js`, 'utf8');
   assert.ok(src.includes('.on_link_click((url, cx) => this.openLink(url, cx))'), '依頼書と報告の Markdown のリンクが openLink を通らない');
-  assert.ok(!/openWeb\([^)]*\)\s*\)/.test(src.replace(/async function openWeb[\s\S]*?\n}\n/, '')), 'openLink を通らずに openWeb を呼ぶ所がある');
+  // openWeb is named twice: where it is made, and in openLink. Any other call (in any form) skips the reason.
+  assert.equal(src.match(/\bopenWeb\b/g)?.length, 2, 'openLink を通らずに openWeb を使う所がある');
+  assert.equal(`${src}\n(x) => { void openWeb(l); }`.match(/\bopenWeb\b/g)?.length, 3, '数える式が何も見ていない');
 });
 
 await check('kanban-board: 戻った道で、Board の Done の列は 24 時間のうちに片付いた課題だけを新しい順に出し、一番下に古い課題の数と History への行を出す。絞っている間は数を出さない。List は古い片付いた課題を外し、下に出す課題を持つ古い親を残す（ADR-0059 受け入れ条件 7）', async () => {

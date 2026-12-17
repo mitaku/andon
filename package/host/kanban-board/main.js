@@ -954,13 +954,14 @@ export default class KanbanBoard extends View {
   }
 
   // A web link in the open issue, opened in the browser. Why it didn't open shows in the detail while the
-  // same issue stays open and no later link was clicked (each click takes its own ask).
+  // same opening of the issue stays (this.detail is made anew each time an issue opens, and dropped when it
+  // closes) and no later link was clicked (each click takes its own ask).
   openLink(url, cx) {
-    const ask = this.linkAsk = { key: this.openKey };
+    const ask = this.linkAsk = { key: this.openKey, detail: this.detail };
     this.linkError = null;
     cx.spawn(async (cx) => {
       const reason = await openWeb(url);
-      if (this.linkAsk === ask && this.openKey === ask.key) this.linkError = reason ? { key: ask.key, message: reason } : null;
+      if (this.linkAsk === ask && this.openKey === ask.key && this.detail === ask.detail) this.linkError = reason ? { ...ask, message: reason } : null;
       cx.notify();
     });
   }
@@ -973,7 +974,7 @@ export default class KanbanBoard extends View {
     const field = (k, v) => v == null || (Array.isArray(v) && !v.length) ? null
       : h_flex().gap(8).text_size(12).child(div().w(70).flex_none().text_color(t.dim).child(k)).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(Array.isArray(v) ? v.join(", ") : String(v)));
     const md = (id, text) => TextView.markdown(id, text).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
-    const linkError = this.linkError?.key === this.openKey ? this.linkError.message : null;
+    const linkError = this.linkError?.key === this.openKey && this.linkError.detail === d ? this.linkError.message : null;
     return v_flex().id("wb-detail").w(440).flex_none().h_full().min_h(0).border_l(1).border_color(t.border).bg(t.surface).overflow_y_scrollbar().p(14).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(div().flex_none().text_size(12).text_color(t.dim).child(String(task.id)))

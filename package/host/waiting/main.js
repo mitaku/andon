@@ -357,13 +357,15 @@ export default class Waiting extends View {
   }
 
   // A row's web link, opened in the browser: why it didn't open shows on the row (k) until the next try.
-  // The rows of another place (forget) or another sweep have their own map, so a late answer lands nowhere.
+  // The rows of another place (forget) or another sweep have their own map, so a late answer lands nowhere;
+  // only the row's last try may show its reason (a slow one that fails after a later one opened doesn't).
   openLink(k, url, cx) {
-    const failed = this.openFailed;
+    const failed = this.openFailed, ask = {};
+    (this.openAsks ??= new WeakMap()).set(failed, { ...this.openAsks.get(failed), [k]: ask });
     failed.delete(k);
     cx.spawn(async (cx) => {
       const reason = await openWeb(url);
-      if (reason) failed.set(k, reason);
+      if (reason && this.openAsks.get(failed)?.[k] === ask) failed.set(k, reason);
       cx.notify();
     });
   }
