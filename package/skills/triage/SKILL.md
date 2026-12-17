@@ -36,7 +36,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 - 出力はそのまま `library/items.json` に置き、書き換えない。`apply` はこれを collect の記録として読み、判定の `commit` と照らす（§4）。
 - 出力は `{"commits": {<repo>: <commit>}, "items": [項目]}`。`commits` は kanban の repo ごとの最新の main で、collect が origin の既定の branch を取ってきて書く（今回の項目が無い repo も入る）。
   1つの repo でも最新の main を取れなければ、collect は何も出さずに終了コード 1 で止まる（古い木で仕分けないため）。理由の行を報告に書いて返す。
-- 項目（`items`）は `key`・`kind`・`from`・`repo`・`commit`・`text`・`age_days`（`signal` だけ `url`・`untrusted` も、`gap` だけ `prior` も、前の回で `keep` にした項目だけ `kept` も）。古い順に並ぶ。ただし項目が 50（上限の既定）を超えるときは、`memory` と `signal` の項目が先頭に来る（その中と残りは古い順のまま）。前回までに仕分けた `key` は出ない。`keep` にした `key` は、その回の `collected` から 20 時間たつまで出ず、たつと出る（何度も `keep` にしたら、いちばん新しい回から数える）。待つ課題の行（種類が `person` と `issue`）だけは、20 時間でなく 7 日伏せる（ADR-0087 決めたこと 4）。読み直しても待つ相手が動かないためで、開いている手作業の確かめ（§3）も 7 日に 1 回になる。依頼書が名指した `key` は、20 時間の内で出ていなくても見直せる（§4 の「前回までの記録の key」）。
+- 項目（`items`）は `key`・`kind`・`from`・`repo`・`commit`・`text`・`age_days`（`signal` だけ `url`・`untrusted` も、`gap` だけ `prior` も、前の回で `keep` にした項目だけ `kept` も）。古い順に並ぶ。ただし項目が 50（上限の既定）を超えるときは、`memory` と `signal` の項目が先頭に来る（その中と残りは古い順のまま）。前回までに仕分けた `key` は出ない。`keep` にした `key` は、その回の `collected` から 20 時間たつまで出ず、たつと出る（何度も `keep` にしたら、いちばん新しい回から数える）。待つ課題の行（種類が `person` と `issue`）だけは、20 時間でなく 7 日伏せる（ADR-0087 決めたこと 4）。読み直しても待つ相手が動かないためで、開いている手作業の確かめ（§3）も 7 日に 1 回になる。依頼書が名指した `key` は、伏せる時間の内で出ていなくても見直せる（§4 の「前回までの記録の key」）。
   項目の `commit` はその repo の `commits` の写し。repo の無い項目と、`memory`・`signal` の項目には無い。
   `kept` は、前までのトリアージの記録がその `key` を `keep` にした回の数（1 以上。無ければ欄が無い）。仕分けた `key` はもう出ないので、`kept` のある項目は前の回も `keep` だった。今回も `keep` にしたら、報告の `## Next` の先頭に出す（§5）。`kept` は判定を変えない（表は今までどおり上から当てる）。
   `not_before`（見る日）が未来の課題は、その日まで項目に出ない。
@@ -224,7 +224,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
   前回までの記録の key を書くとき（見直し）は、その出どころの課題の repo について、今回の `commits` の commit を書く（記録に残る前の commit は使わない）。
   `apply` は、repo のある課題から出た項目の `commit` を、kanban のその課題の repo について `library/items.json` の `commits` と照らし、違う・無い判定を断る。
   `items.json` が前の形（項目の配列）なら照らせないので断る。collect からやり直す。
-- `decision` は 5 値。`reason` は空にしない・改行しない。`goal` と `collected`（collect を打った時刻）も空にしない。`collected` は例と同じ UTC の形（`date -u +%Y-%m-%dT%H:%M:%SZ`）で書く。`keep` の 20 時間（§2）をここから数えるので、読めない時刻や先の時刻だと数えられず、次の回にそのまま出る。
+- `decision` は 5 値。`reason` は空にしない・改行しない。`goal` と `collected`（collect を打った時刻）も空にしない。`collected` は例と同じ UTC の形（`date -u +%Y-%m-%dT%H:%M:%SZ`）で書く。`keep` の伏せる時間（20 時間か 7 日。§2）をここから数えるので、読めない時刻や先の時刻だと数えられず、次の回にそのまま出る。
 - `close` は `closing`（§3 の閉じ方の表の9値）が必須。項目の種類と合わない閉じ方は `apply` が断る。
 - Chief of Staff の判定（`library/verdicts.json`）は `andon triage verdict` が書く。自分で書かない・消さない。判定は key と、その時の `closing`・`reason` に結びつくので、判定のあとで書き換えた項目は読み直しになる。
 - `fix`／`bundle` は `issue`（`title`・`repo`＝`host/owner/repo`・`profile`・`review`＝`on`／`off`・`brief`）が必須。`bundle` は `bundle` 名も必須で、同じ名前は同じ repo に限る。
