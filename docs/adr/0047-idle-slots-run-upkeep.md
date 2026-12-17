@@ -17,16 +17,16 @@
 | 7 | 空きのトリアージは、仕分けていない項目が 1 回分（50 件）以上のときだけ撃つ | `internal/triage/unsorted.go`・`internal/dispatcher/idle.go` | 検査 | 生きている。数える項目から、仕分けても何も変わらない 4 種類の行を除く（ADR-0071 決めたこと 10。線の 50 件は変えない） |
 | 8 | 空きの振り返りは、ルーチンが足した課題を除いた片付いた担当の課題が、件数のきっかけの半分以上のときだけ撃つ | `internal/retro/retro.go`・`internal/dispatcher/idle.go` | 検査 | 生きている |
 | 9 | プロジェクトの点検は、ルーチンに `idle_hours` を書いたものを空きのときにも撃つ | `internal/dispatcher/idle.go`・`docs/dispatcher.md` §2.13・`docs/contract.md` §22 | 検査 | 生きている |
-| 10 | 撃つ数は空いた枠の数までにし、起動できる課題の数は引かない | `internal/dispatcher/idle.go` | 検査 | 生きている |
+| 10 | 撃つ数は空いた枠の数までにし、起動できる課題の数は引かない | `internal/dispatcher/idle.go` | 検査 | 生きている（ADR-0087 決めたこと 5 が一部を覆した。トリアージは、ほかの担当の課題より先に起動する） |
 | 11 | 起動されないまま 15 分残った課題は、通知 `idle` で Chief of Staff に 1 回だけ知らせる | `internal/dispatcher/idle.go`・`schema/notification.schema.json`・`docs/contract.md` §6 | 検査 | 生きている。拾う課題に、積める課題（`stackable`）を ADR-0067 決めたこと 6 が足した |
 | 12 | kanban の整合（`kanban lint`）は、空きを見た回に dispatcher が打つ | `internal/dispatcher/idle.go` | 検査 | 生きている |
 | 13 | wiki の lint は、通知 `idle` を受けたターンに Chief of Staff が今の条件のまま回す | `package/skills/chief-of-staff/playbooks/idle.md`・`package/skills/chief-of-staff/playbooks/wiki.md` | 検査 | 生きている |
-| 14 | Chief of Staff の手は、手引き `idle.md` の 1 枚に置く | `package/skills/chief-of-staff/playbooks/idle.md` | 検査 | 生きている |
+| 14 | Chief of Staff の手は、手引き `idle.md` の 1 枚に置く | `package/skills/chief-of-staff/playbooks/idle.md` | 検査 | 生きている（ADR-0087 決めたこと 5 が一部を覆した。トリアージを起動する段を、ほかの課題の段より先に置く） |
 | 15 | 空きで回した仕事から出るオーナーの課題は、今と同じ線で切り、1 日の数に上限を置かない | この ADR | 記録 | 生きている。「今と同じ線で切り」を、トリアージが拾う Andon の skill とパッケージの直しをオーナーへの問いにしない 1 点で改めた（ADR-0062 決めたこと 13） |
 | 16 | 空きの仕事のトークンと Chief of Staff の手には上限を置かず、線と、止める設定 1 つで抑える | `internal/dispatcher/idle.go`・`docs/contract.md` §11 | 検査 | 生きている |
 | 17 | Chief of Staff が留守の間と、オーナー待ちが上限に達している間は、空きを見ない | `internal/dispatcher/idle.go` | 検査 | 覆された → ADR-0065（後半の、オーナー待ちが上限に達している間は空きを見ないこと。Chief of Staff が留守の間は見ないことは生きている） |
 | 18 | Andon を開発するセルには、点検のルーチンを 2 つ置く | この ADR | 記録 | 生きている（2 つのルーチンはセルの kanban に置いた） |
-| 19 | トリアージが次回に回した項目は、回してから 20 時間は集めに出さない | `internal/triage/collect.go`・`package/skills/triage/SKILL.md` | 検査 | 生きている |
+| 19 | トリアージが次回に回した項目は、回してから 20 時間は集めに出さない | `internal/triage/collect.go`・`package/skills/triage/SKILL.md` | 検査 | 生きている（ADR-0087 決めたこと 4 が一部を覆した。待つ課題の行は 7 日伏せる） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 

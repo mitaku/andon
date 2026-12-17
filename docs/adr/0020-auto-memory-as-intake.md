@@ -15,7 +15,7 @@
 | 4 | 蒸留の周期は週 1 のトリアージに、件数の線を足す | `internal/dispatcher/memory.go` | 検査 | 生きている |
 | 5 | wiki へ出す memory だけ `wiki/raw/memory/` に写す | `package/skills/chief-of-staff/playbooks/wiki.md` | 検査 | 生きている |
 | 6 | memory の書き方は環境メモに短く書く | `package/environment.md` | 検査 | 生きている |
-| 7 | Codex の記憶は切ったままにする | `internal/boot/codex.go` | 検査 | 生きている |
+| 7 | Codex の記憶は切ったままにする | `internal/boot/codex.go` | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。Codex の役の気づきを、トリアージは Remember で拾わず、申告で拾う） |
 | 8 | 入れる前にセルで実測し、許可は要るときだけ足す | この ADR | — | 役目を終えた |
 | 9 | 設定の形と、ADR-0004 を覆す文を書く | `package/settings.json`・`package/skills/chief-of-staff/SKILL.md` | 検査 | 生きている |
 
