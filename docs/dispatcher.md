@@ -80,7 +80,7 @@ Andon ではこれに、ターンの切れ目で渡すフック（§3 の経路�
 | 5c | オーナーの手直し | 控えの `Corrections` の課題ごとに `library/corrections.json` を1回だけ書く（§2.6）。もう在れば書かない | kanban の `library/` と控えに書く |
 | 5e | 結果の記録 | 控えの `Outcomes` の課題ごとに `library/outcome.json` を1回だけ書く（§2.12）。もう在れば書かない。gh の上限で止めている間（控えの `GHReset`）は打たない | kanban の `library/` と控えに書く |
 | 5d | approve のまま止まった | `andon issue merge` の記録（`<slug>.merge.json`。読むだけ）のうち、`merge: auto` の approve でマージに進み始めた時刻（`approved`）から10分たっても決まらない（マージ・問い・別の答えのどれも無い）`review` の課題を、通知 `gate` として `Pending` へ1回だけ積む（同じ `approved` と head では二度積まない。控えの `Stuck` に `approved` と head の組を書く。`approved` は列で取り込みを待つ間 head が動いても残るので、取り込んだ head で止まればもう1回積む。前のバージョンが `approved` だけを書いた控えも、届けたものと読む。§3.2） | 控えに書く |
-| 5g | ruleset を続けて読めない | 同じ merge の記録のうち、回し直しの守りが続けて読めなかった数（`rules_unread`）が 10 に届いた、`approve` か `needs_human` のまま決まっていない `review` の課題を、通知 `gate`（今の判定に `ruleset_unread: true`。理由の 1 行目は記録の `rules_unread_why`）として `Pending` へ続きごとに 1 回だけ積む（控えの `RulesetUnread` に head と続きの最初の時刻 `rules_unread_since` の組を書く。続きが替われば捨てる。§5 の回し直しの行） | 控えに書く |
+| 5g | ruleset を続けて読めない | 同じ merge の記録のうち、回し直しの守りが続けて読めなかった数（`rules_unread`）が 10 に届いた、dispatcher が自分でマージする `approve`（merge の記録の `approved`）のまま決まっていない `review` の課題を、通知 `gate`（今の判定に `ruleset_unread: true`。理由の 1 行目は記録の `rules_unread_why`）として `Pending` へ続きごとに 1 回だけ積む（控えの `RulesetUnread` に head と続きの最初の時刻 `rules_unread_since` の組を書く。続きが替われば捨てる。§5 の回し直しの行） | 控えに書く |
 | 5f | ハーネスの生の記録の片付け | 前の片付けから 1 日たっていれば、受け口が書いたこのプロジェクトの生の記録（`~/.local/state/andon/otel/<slug>/`）を、寿命（既定 30 日）を過ぎたものと上限（既定 10 GB）を超えた分だけ消す。値は `project.json` の `otel`（§2.14）。失敗はログに 1 行で、巡は止めない | 置き場のファイルを消す・印 `.pruned` を書く |
 | 5h | 控えのレビュアーの行の片付け | 控えの `Reviewers`（鍵は `<課題>@<commit>`）から、元の課題が 3 の写しで `done` の行を消す。レビュアーを起動するのは `doing` の課題だけなので、`done` の課題の行は読まれない。控えは巡ごとに丸ごと書き直すので、残すと書く量が増え続ける。`done` から戻った課題が同じ commit で頼み直しても、kanban のレビュアーの子課題を引き継ぐので二度は起動しない（§5 の「二度起動しない」）。起動を見送った回は子課題が無いので、もう一度見送って `report` を積み直す。写しに無い課題の行は消さない | 控えに書く |
 | 6 | 届ける（経路③の見張り） | 初めて見る kanban でも留守でもなければ、届ける待ちがあり Chief of Staff が入力を待っているのに待ち役がいないときだけログに1行（dispatcher は打たない。届けるのは①②の `drain`。§4.2）。留守の間は飛ばす（待ちは `Pending` に残る） | ログだけ |
@@ -463,7 +463,7 @@ Chief of Staff が受けて、すること（判断・オーナーへの1行・�
 | `gate`（`fix`。`unsent` あり） | 届ける | 担当の端末が無く（セルの起き直しなど）理由を返せなかった。`review` のまま誰も直さないので、Chief of Staff が担当を起動し直して理由を返す |
 | `gate`（`fix`。`no_agent` あり） | 届ける | 担当（`agent`）がいないので理由を誰にも返していない。`unsent` と同じく、Chief of Staff が理由と記録を読んで担当を決める |
 | `gate`（`needs_human`） | 記録だけ | 同じ巡で `asked`（`from: gate`）が届く |
-| `gate`（`approve`・`needs_human`。`ruleset_unread` あり） | 届ける（dispatcher が merge の記録を読んで積む。§2.1.1 の 5g） | 仕組みが働く repo として決めた判定のあと、条件表・既定の branch・ruleset を 10 回続けて読めない（§5 の回し直しの行）。読めるまで、オーナーが ruleset を戻しても gate を回し直さないので、Chief of Staff が理由を読んで読めない元を直す |
+| `gate`（dispatcher が自分でマージする `approve`。`ruleset_unread` あり） | 届ける（dispatcher が merge の記録を読んで積む。§2.1.1 の 5g） | 仕組みが働く repo として決めた判定のあと、条件表・既定の branch・ruleset を 10 回続けて読めない（§5 の回し直しの行）。読めるまで、オーナーが ruleset を戻しても gate を回し直さないので、Chief of Staff が理由を読んで読めない元を直す |
 | `gate`（`behind`） | 届ける | 積んだ課題が前の PR 待ちになった（[ADR-0067](adr/0067-stacked-start.md) 決めたこと 8）。枠が 1 つ空いたので起動の手順を読み直す。オーナーには何も言わない |
 | `gate`（`approve`。dispatcher がマージしない: `merge: person`・委譲の外・`merge: auto` を最後に書いたのが Chief of Staff でない） | 届ける（すぐ） | オーナーにマージを頼む |
 | `gate`（`approve`。`merge: auto` でマージに進む） | 記録だけ。10分たっても merge の記録で決まらなければ1回だけ届ける（§2.1.1 の 5d） | ふつうは同じ巡で `merged` まで進む。進まないときだけ Chief of Staff が確かめる |
