@@ -611,8 +611,15 @@ type Run struct {
 // RunOutput は記録 n の出力の置き場（library/ からの相対）。
 func RunOutput(n int) string { return fmt.Sprintf("runs/%d.log", n) }
 
-// Met は終了コードが期待（pass は 0、fail は 0 以外）に合うか。
-func (r *Run) Met() bool { return (r.ExitCode == 0) == (r.Expect == "pass") }
+// Met は終了コードが期待（pass は 0、fail は 1〜125）に合うか。
+// fail は検査が落ちたことを示す終了コードだけを数え、検査が動いていない終了コード（command が見つからない 127・
+// 実行できない 126・signal で止まった -1 と shell が返す 128 以上）は数えない（contract.md §24）。
+func (r *Run) Met() bool {
+	if r.Expect == "pass" {
+		return r.ExitCode == 0
+	}
+	return r.ExitCode >= 1 && r.ExitCode <= 125
+}
 
 // Check は記録の形を schema/run.schema.json と同じ決まりで確かめる。
 func (r *Run) Check() error {

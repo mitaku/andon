@@ -19,7 +19,7 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "expect": {
-      "description": "What the worker expected: pass (exit code 0) or fail (an exit code other than 0; a check that must fail when the mistake is put back).",
+      "description": "What the worker expected: pass (exit code 0) or fail (an exit code from 1 to 125, the range that says a check failed; 126, 127, -1 and 128 or more mean the check did not run; a check that must fail when the mistake is put back).",
       "enum": ["pass", "fail"]
     },
     "exit_code": {

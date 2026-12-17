@@ -385,7 +385,7 @@ func (c *ctx) passedAt(head string) map[string]bool {
 var buildFailedRe = regexp.MustCompile(`(?m)^FAIL\t\S+ \[(?:build|setup) failed\]`)
 
 // variantRuns は、変種の行が指す記録のうち、変種が前の回のレビューの見た木で同じ誤りになったことを示すものを数える。
-// 数えるのは、fail を期待して 0 以外で終わり、前の回のレビューが見た commit（findings.json の commit）で撮り、前の回のレビュアーの
+// 数えるのは、fail を期待して 1〜125 で終わり、前の回のレビューが見た commit（findings.json の commit）で撮り、前の回のレビュアーの
 // 課題ができたあと（created より後）に始め、出力が残り、ビルドの失敗で落ちていない記録だけ。同じ番号と、前の記録と同じ command の
 // 記録は1度だけ数える（変種は別の入力なので command も違う）。さらに、同じ command を今の HEAD（head）の commit していない
 // 変更の無い木で通した記録（pass を期待して 0 で終わったもの）が runs/ に無ければ数えない。直しで結果が変わった command だけが、
@@ -425,8 +425,11 @@ func (c *ctx) variantRuns(runs []string, last *lastReview, head string) (good in
 		case r.Expect != "fail":
 			problems = append(problems, fmt.Sprintf("記録 %d は fail を期待していない（%s）", n, r.Expect))
 			continue
-		case !r.Met():
+		case r.ExitCode == 0:
 			problems = append(problems, fmt.Sprintf("記録 %d は落ちていない（終了コード %d）", n, r.ExitCode))
+			continue
+		case !r.Met():
+			problems = append(problems, fmt.Sprintf("記録 %d は検査が動いていない終了コード %d で終わった（落ちたと数えない）", n, r.ExitCode))
 			continue
 		case r.Commit != last.findings.Commit:
 			problems = append(problems, fmt.Sprintf("記録 %d は commit %.12s で撮った（%s が見た commit %.12s でない）", n, r.Commit, last.id, last.findings.Commit))
