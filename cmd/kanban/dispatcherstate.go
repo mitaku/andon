@@ -49,6 +49,7 @@ type dsResend struct {
 	Cut   int64 `json:"cut,omitempty"`
 	Since int64 `json:"since,omitempty"`
 	Sent  int64 `json:"sent,omitempty"`
+	Gave  int64 `json:"gave,omitempty"`
 }
 
 type dsMoved struct {
