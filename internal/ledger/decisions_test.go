@@ -200,7 +200,7 @@ func TestWithBriefLineSameLine(t *testing.T) {
 		{"NBSP の字下げ", "x\n\u00a0" + DecisionsLine + "\n", false},
 		{"行末の全角の空白", "x\n" + DecisionsLine + "\u3000\n", false},
 		{"中黒の箇条", "x\n・" + DecisionsLine + "\n", false},
-		{"中黒と空白の箇条", "x\n・ " + DecisionsLine + "\n", false},
+		{"中黒と空白の箇条", "x\n・\u0020" + DecisionsLine + "\n", false},
 		{"チェックボックス", "x\n- [ ] " + DecisionsLine + "\n", false},
 		{"済んだチェックボックス", "x\n- [x] " + DecisionsLine + "\n", false},
 		{"全角の引用", "x\n＞ " + DecisionsLine + "\n", false},
