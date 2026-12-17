@@ -3,6 +3,7 @@
 - 日付: 2026-12-11
 - 出典: ADR-0080（[adr/0080-verify-keeps-weekly-check-only.md](../adr/0080-verify-keeps-weekly-check-only.md)。Chief Engineer のテーマ。元は、オーナーの 2026-12-11 の発言と、入口と出口の答え）
 - 覆す: ADR-0035（[adr/0035-pstack-correct-and-verification-skill.md](../adr/0035-pstack-correct-and-verification-skill.md)）決めたこと 9 と、決めたこと 11 の細部のうち、補助のスクリプトが commit の範囲から機能の名前を出すと決めた所。ADR-0078（[adr/0078-worker-does-not-grow-verify-map.md](../adr/0078-worker-does-not-grow-verify-map.md)）決めたこと 2・3・6・7・8・10・11 と、決めたこと 1 のうち検証の担当が道を足すと決めた所。[2026-12-09-pr-verify-scenes-by-watched-files.md](2026-12-09-pr-verify-scenes-by-watched-files.md)（PR の CI で場面を見るファイルで選ぶ決まりの全部）。
+- 覆された: [2026-12-17-adr-0088-less-self-work.md](2026-12-17-adr-0088-less-self-work.md)（一部。手作業の手順の疑いの箇条を変えないこと）
 
 セルへ当てた差分の機能を動かす検証の課題を、定期に切ることをやめ、それを切るルーチンも置かない。当てたものがセルで動くかを見る定期の口は、週 1 回の点検だけにする。機能を名指して頼む検証の課題は残す。点検は、頻度を変えない。点検の担当は直さず、道の食い違いは、点検の報告から Chief of Staff が切る課題で直す。
 
