@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.19 のときに作り直した 85 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.20 のときに作り直した 86 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -97,3 +97,4 @@ CHANGELOG の一番上が v0.0.19 のときに作り直した 85 本。それよ
 - [0083 担当が作業中に戻した課題の gate の問いを dispatcher が閉じ、commit を変えなくてもレビュー待ちへ戻れるようにする](0083-gate-question-ends-with-review.md): 決定
 - [0084 毎回読む 3 つの文の字数を、落とす検査から指標に変え、線を越えたら振り返りが縮める課題を出す](0084-read-every-time-size-as-metric.md): 決定
 - [0085 PR の Artifacts に、検証・レビュー・変更の案内・画面の前後を出し、PR だけで変更の話が完結するようにする](0085-pr-artifacts.md): 決定
+- [0086 進め方の全体を 1 枚に描き、古い base で差し戻すのをやめ、決まりに出口を作る](0086-lighter-sdlc.md): 決定

@@ -10,6 +10,53 @@
 
 （まだ無い）
 
+## v0.0.20 — 2026-12-17
+
+狙い「main が動いても PR を取り直さず、PR の検査が 6 分以内に終わる」（[ADR-0073](docs/adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3）が済んだので切ったバージョン。v0.0.18 から繰り下げてきた狙いである。切る条件のうち ruleset の 2 つ（元の 1 と 2）は、ADR-0073 決めたこと 9（#1111）が、gate が古い base で差し戻さなくなったことと、本物の担当の PR 2 本での確かめに置き換えた。切る条件ごとの今は次のとおりである。
+
+- **gate が古い base を理由に差し戻さない形が main に入り、セルに当たっている（済んだ）**: 実装は #1103（[ADR-0086](docs/adr/0086-lighter-sdlc.md) 決めたこと 3。マージの commit `75e54445`、2026-12-17 04:06Z）。`bash tests/adr-index.sh --pending 0086 3` が終了コード 0 で、ADR-0086 の索引の 3 の行は「生きている」である。Andon を開発するセルに当てた commit（パッケージの `version.json` の `7330f71e`）は、`git merge-base --is-ancestor 75e54445 7330f71e` が終了コード 0 で、この実装を含む。
+- **本物の担当の PR 2 本での確かめ（済んだ。4 本）**: #1103 のあと 2026-12-17 にマージされ、gate の記録がある担当の PR 7 本を、ADR-0073 決めたこと 9 の細部の 4 つで数えた。4 つは、PR の head とマージの commit の親との分かれ目が親より前にあること、分かれ目から gate が初めて `approve` か `needs_human` を出した時刻の main までに検査の置き場（`internal/gate/gate.go` の `CheckPlaces`）が変わっていること、その判定の head がマージされた head と同じであること、課題の gate の記録に理由が「base が古い」で始まるものが無いことである。4 つが成り立ったのは #1105・#1106・#1108・#1110 の 4 本だった。たとえば #1108 は、分かれ目 `40210f6f` から初めて通した時（05:39Z）の main `a3dbfb74` までに検査の置き場が 5 つ動いていて、通した head `5f8b453c` のままマージされた。同じ数え方で、2026-12-10 から 12-16 にマージされた 153 本では 0 本だった。
+- **3. PR の `tests` の job が中央値 6 分以内（済んだ）**: v0.0.19 の節と同じく、workflow `tests` の `pull_request` の回で成功した run の、job `tests` の作られた時刻（`created_at`）から終わった時刻（`completed_at`）までを数えた。直近の 60 回（作られたのが 2026-12-16 20:30Z から 12-17 06:09Z）で中央値 5.8 分、最長 12.1 分、6 分以内は 58% だった。
+- **operate.md の手順（済んだ）**: v0.0.18 で済んだ（[docs/operate.md](docs/operate.md) の「main の ruleset に base の最新と印 andon/gate を求めさせる」の節）。main の ruleset に base の最新は戻さない（ADR-0073 決めたこと 9）。
+- **5. 上げるときの置き直しと目視の一覧（済んだ）**: v0.0.18 の節の「上げるときにすること」の host-install の項にある。
+
+**kanban の形式（3）と、前からある schema のバージョンは変わらない**。`package/compose.yaml` とセルの入口 `init/bin/bootstrap` とテンプレートも変わらない。andon と `package/host/` の mod `files-plus` が変わったので、セルを作り直す。手元の部品は `rebuild` が続けて打つ `host-install` が入れ替える。
+
+### 変わったこと
+
+- **gate は古い base で PR を担当へ返さない**（[ADR-0086](docs/adr/0086-lighter-sdlc.md) 決めたこと 3。ADR は #1046、実装は #1103）: main が PR の分かれ目より先へ進んでいても、gate は「base が古い」を理由に `fix` を返さない。Chief of Staff も、衝突の無い rebase を頼まない。main が赤くなったら、直すか戻す。担当が取り直す回が無くなり、検査の置き場が動いたあとの PR も取り直し無しで入る（上の確かめの 4 本）。
+- **進め方を 1 枚にし、決まりに出口を作る**（ADR-0086）: 進め方の 5 段を [docs/design.md](docs/design.md) の 1 節に置き、Chief of Staff の手引きに main の赤を先に直す段を足した（#1098）。前の決定を覆すときにオーナーへ聞く線を 5 種に絞り、振り返りが決定の有無だけで直しを見送らないようにした（#1097）。ADR の索引の検査は「守るもの」の列と「覆す:」の行を照らさない（決めたこと 8。#1099）。`AGENTS.md` の表から、名指した検査が全部を守る 7 行を消した（決めたこと 7。#1100）。
+- **決まりの表を変えるときは決定の記録が要る**: `AGENTS.md` などの「決まり｜守らせるもの」の表に行を足すか変える差分は、決定の記録が無いと `andon issue review-request` と `andon issue submit` が断る（#1090）。
+- **Chief Engineer の文書を待つ課題を積めると出さない**: `andon waiting list` は、Chief Engineer の文書の PR が main に入る前の課題を、積める課題に出さない（#1095）。
+- **手元の画面**: mod `files-plus` が、`sh` の無い別マシンの Windows と、端末を WSL で動かす Windows でも画像と図を出す（#1078）。
+- **担当の工程**: fail を期待する記録は、検査が落ちた終了コード 1〜125 だけを期待どおりと数える（#1107）。レビュアーが動いている間の頼み直しの断りの理由を、今の照合に合わせた（#1104）。PR の Artifacts の受け入れ条件の文の例を直した（#1110）。
+- **Andon を開発する人向けの整理**: 手元の `tests/run --changed` が root の `go test .` も毎回並べる（#1091）。検査の書き方と `AGENTS.md` の作法の行（#1093・#1106・#1112）、決定の記録（#1102）、検証の地図の道（#1094・#1101）、[docs/dispatcher.md](docs/dispatcher.md) の CPU の記録の読み方（#1114）。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.20 に上げて `bin/bootstrap rebuild` を打つ。`package/compose.yaml` は変わらない。
+- **host-install（雛形が変わった）**: `rebuild` が終わりに `host-install` を打ち、mod `files-plus` を入れ替える。手を入れた部品は「置いてから手が入っている」で残るので、新しいものにするなら `--replace` を打つ（[docs/operate.md](docs/operate.md) の「バージョンを上げるとき: 部品は rebuild で入れ替わる」）。
+
+  | 置かれるもの | 変わったこと | 入れ替えたあとに見ること |
+  |---|---|---|
+  | mod `files-plus` | 自分で打つプログラムを、`sh` か PowerShell か Herdr の一覧と同じ条件で選ぶ（#1078） | 端末を WSL で動かす Windows の App か、`sh` の無い別マシンの Windows で、Files パネルの画像と図のプレビューが出る |
+
+  ほかの mod とレイアウト・`andon-up`・herdr の設定・ssh config・cloud-init の雛形・Stream Deck の plugin は変わらない。
+- **Chief of Staff と担当を起動し直す**: skill と手引き（worker・Chief Engineer・振り返りの skill と、Chief of Staff の手引きの `cut.md`・`finish.md`）の変更は、動いている役に効かない。作り直しで戻った Chief of Staff と dispatcher は新しい package で起動している。動いている担当とレビュアーは、片付いてから新しい課題で起動する。
+- **互換**: kanban の形式（3）は変わらず、kanban のための手作業は無い。`schema/` で変わったのは次のとおりで、前からある schema のバージョンは変わらない。
+  - `measure` のトークンの項目に任意の欄 `unread` が増えた（#1108）。
+  - `gate` の `base_ahead` と、`notification` の `checks_moved` は、もう書かない。前のバージョンが書いた記録と控えの通知を読めるように、欄は残した（#1103）。
+  - `run` と `gate` の `reserve_update` は、説明の文だけが変わった。
+
+### 直したこと
+
+- **約束の JSON の書き込み**: 一時ファイルを決まった名前で書き、前もって置かれた symlink を辿っていた（#1108）。
+- **読めないものを空と読んでいた**: dispatcher がレビュアーを起動する前の照らしで、子課題の依頼書が読めないと空と読み、レビュアーを二重に起動しえた。`andon measure` が読み切れない記録のトークンを数えたものと出していた。`andon triage collect` が done の課題の `links` で、同じ信号の新しい出来事を隠していた（#1108）。
+- **CPU の記録**: pid 1 が読めない回と、pid の使い直しを照らす（#1105）。
+- **依頼書の決定の記録の行**: 写しの形によらず 1 つにし、SSH の origin でも既定の branch を取り直す（#1096）。
+
 ## v0.0.19 — 2026-12-17
 
 前のタグから PR が 150 本に達したので、Chief of Staff がオーナーに聞かずに切ったバージョン（[ADR-0075](docs/adr/0075-aims-until-v0-1-0.md) 決めたこと 9）。狙い「main が動いても PR を取り直さず、PR の検査が 6 分以内に終わる」（[ADR-0073](docs/adr/0073-aims-for-v0-0-18-and-19.md) 決めたこと 3）の切る条件のうち、検査の時間は目安に届いた。ruleset の 2 つの条件は読み方が決まっていないので、済んだとは数えない。狙いは v0.0.20 へ繰り下げ、その先の狙いも 1 つずつ繰り下げた（[docs/roadmap.md](docs/roadmap.md)）。切る条件ごとの今は次のとおりである。
