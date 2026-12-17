@@ -139,6 +139,31 @@ func TestCollectSkipsUnreadableReviewer(t *testing.T) {
 	}
 }
 
+// レビュアーの子課題（id が周回の形・プロファイルが -review で終わる）の報告の For AGENTS.md: の行は、どの節にあっても
+// agents の項目に出ない。担当の課題の報告の同じ行は、今までどおり出る。レビュアーの子課題のほかの行（Next）も今までどおり出る。
+func TestCollectSkipsReviewerAgents(t *testing.T) {
+	report := "## Report\n指摘: 担当の報告の For AGENTS.md: 作法の行 が古い\nFor AGENTS.md: 作法の行\n" +
+		"## Next\n- 担当が直す\n## Remember\nFor AGENTS.md: 作法の行\n"
+	l := quietKanban(t, []string{
+		doneIssue("T-1-r1", "T-1 のレビュー", ""),
+		doneIssue("T-2", "T-1 のレビュー", `, "profile": "codex-review", "parent": "T-1"`),
+		doneIssue("T-3", "担当の課題", `, "profile": "claude"`),
+		doneIssue("T-4", "T-1 のレビュー", `, "profile": "claude"`), // タイトルでは見分けない
+	}, map[string]string{"T-1-r1": report, "T-2": report, "T-3": report, "T-4": report})
+	items := collectOK(t, l)
+	for _, id := range []string{"T-1-r1", "T-2"} {
+		if got := texts(items, id); !slices.Equal(got, []string{"next - 担当が直す"}) {
+			t.Errorf("レビュアーの子課題 %s の項目:\n got  %q\n want %q", id, got, []string{"next - 担当が直す"})
+		}
+	}
+	want := []string{"agents For AGENTS.md: 作法の行", "agents 指摘: 担当の報告の For AGENTS.md: 作法の行 が古い", "next - 担当が直す"}
+	for _, id := range []string{"T-3", "T-4"} {
+		if got := texts(items, id); !slices.Equal(got, want) {
+			t.Errorf("担当の課題 %s の項目:\n got  %q\n want %q", id, got, want)
+		}
+	}
+}
+
 // Report の節の見送りの行とそのすぐ下の箇条書きは、見送りが無いと書いた行も、別の形の「見送」を含む行も項目にならない
 // （ADR-0087 決めたこと 2）。本文が「無し」だけの行も項目にならない。Next の節の見送りの行と、「無し」のあとに字が続く
 // Next の行は出る（ADR-0071 決めたこと 5・6・受け入れ条件 4・5）。Remember の節の見送りの行は出ない。
@@ -298,11 +323,13 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 		doneIssue("T-1", "トリアージ", `, "routine": "triage"`),
 		doneIssue("T-2", "担当の課題", ""),
 		doneIssue("T-2-r1", "T-2 のレビュー", ""),
+		doneIssue("T-3-r1", "T-3 のレビュー", ""),
 		`{"id": "T-9", "title": "トリアージ", "status": "doing", "routine": "triage", "created": "2026-12-01T00:00:00Z"}`,
 	}, map[string]string{
 		"T-1": "## Report\n見送り: a\n## Next\n- 頼み\n",
 		"T-2": "## Report\n見送りは無い。\n- 下の箇条\n| close | 見送り: 表 |\n| For AGENTS.md: 表 |\n\n見送り: minor 1 件\n- 見送りの下の箇条\n" +
 			"## Next\n- 無し\n## Remember\n- 学び\n見送った: r\n",
+		"T-3-r1": "## Report\nFor AGENTS.md: 担当の報告の写し\n",
 	})
 	// 直す前の collect が出していた key。種類と本文から、今と同じ形で組む。
 	keys := []string{
@@ -319,6 +346,7 @@ func TestApplyAcceptsQuietKeys(t *testing.T) {
 		itemKey("demo", "T-2", "remember", "- 学び"),
 		itemKey("demo", "T-2", "waived", "見送った: r"),
 		itemKey("demo", "T-2-r1", "unreadable", "報告が無い・読めない、または見出しが無い"),
+		itemKey("demo", "T-3-r1", "agents", "For AGENTS.md: 担当の報告の写し"),
 	}
 	if got := collectOK(t, l); len(got) != 0 {
 		t.Fatalf("除く行が collect に出た: %+v", got)

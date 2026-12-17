@@ -286,7 +286,7 @@ func TestCapIssuesCountsBundleOnce(t *testing.T) {
 func TestSummary(t *testing.T) {
 	items := []item{
 		{"key": k1, "decision": "close", "closing": "done", "reason": "a|b", "text": "行\n本文"},
-		{"key": "demo:T-4:remember:0000000000000000000000000000000000000004", "decision": "close", "closing": "one-off", "reason": "その場限り", "text": "学び"},
+		{"key": "demo:T-4:memory:0000000000000000000000000000000000000004", "decision": "close", "closing": "one-off", "reason": "その場限り", "text": "学び"},
 		{"key": k2, "decision": "fix", "reason": "r", "created_issue": "T-9", "issue": map[string]any{"title": "タイトル", "review": "on"}},
 		{"key": "demo:T-3:unreadable:0000000000000000000000000000000000000003", "decision": "keep", "reason": "読む"},
 	}
@@ -301,7 +301,7 @@ func TestSummary(t *testing.T) {
 	want := "線引きを見直す\n\n# トリアージ demo 2026-01-02（ゴール: ゴール）\n" +
 		"閉じた 2 ・ 直す 1（うち束ね 0） ・ オーナーへ 5（判断 4・手作業 1・unsure 4） ・ 次回 1 ・ 読めない 1 ・ 集めに出ていた 12 ・ 未処理 9\n" +
 		"\n## 閉じた（判断の閉じと課題の閉じ。Chief of Staff が読んだ）\n| 出どころ | 項目 | 閉じ方 | 理由 |\n|---|---|---|---|\n" +
-		"| demo:T-4:remember:0000000000000000000000000000000000000004 | 学び | one-off | その場限り |\n" +
+		"| demo:T-4:memory:0000000000000000000000000000000000000004 | 学び | one-off | その場限り |\n" +
 		"\n## 閉じた（根拠の閉じ）\n| 出どころ | 項目 | 閉じ方 | 理由 |\n|---|---|---|---|\n" +
 		"| " + k1 + " | 行 本文 | done | a&#124;b |\n"
 	if !strings.HasPrefix(got, want) {
@@ -374,7 +374,7 @@ func TestCheckClosings(t *testing.T) {
 		return it
 	}
 	good := []item{
-		c("waived", "wont-happen"), c("remember", "one-off"), c("memory", "one-off"), c("memory", "not-applicable"),
+		c("waived", "wont-happen"), c("remember", "done"), c("remember", "gone"), c("memory", "one-off"), c("memory", "not-applicable"),
 		c("unreadable", "read"), c("next", "done"), c("next", "gone"), c("issue", "done"), c("person", "gone"),
 		c("signal", "gone"), c("remember", "wiki"), c("remember", "delegated"), c("leftover", "gone"),
 		{"key": key("next", 1), "decision": "keep", "reason": "r"},
@@ -398,6 +398,9 @@ func TestCheckClosings(t *testing.T) {
 		"signal をその場限り":     c("signal", "one-off"),
 		"leftover をその場限り":   c("leftover", "one-off"),
 		"remember を当てはまらない": c("remember", "not-applicable"),
+		"remember をその場限り":   c("remember", "one-off"),
+		"remember を 1 件目":   c("remember", "first"),
+		"remember を読んだ":     c("remember", "read"),
 		"fix に知らない閉じ方":      {"key": key("next", 1), "decision": "fix", "reason": "r", "closing": "drop"},
 	}
 	for name, it := range bad {
@@ -413,12 +416,19 @@ func TestNeedsVerdict(t *testing.T) {
 		it   item
 		want bool
 	}{
-		{item{"key": key("remember", 1), "decision": "close", "closing": "one-off"}, true},
+		{item{"key": key("memory", 1), "decision": "close", "closing": "one-off"}, true},
 		{item{"key": key("issue", 1), "decision": "close", "closing": "done"}, true},
 		{item{"key": key("person", 1), "decision": "close", "closing": "gone"}, true},
 		{item{"key": key("next", 1), "decision": "close", "closing": "done"}, false},
 		{item{"key": key("memory", 1), "decision": "close", "closing": "wiki"}, false},
 		{item{"key": key("issue", 1), "decision": "keep"}, false},
+		// Remember の行の項目は根拠の閉じでも読む（判断の閉じが使えなくなった分。ADR-0087 決めたこと 2）。
+		{item{"key": key("remember", 1), "decision": "close", "closing": "done"}, true},
+		{item{"key": key("remember", 1), "decision": "close", "closing": "gone"}, true},
+		{item{"key": key("remember", 1), "decision": "close", "closing": "wiki"}, true},
+		{item{"key": key("remember", 1), "decision": "close", "closing": "delegated"}, true},
+		{item{"key": key("remember", 1), "decision": "keep"}, false},
+		{item{"key": key("remember", 1), "decision": "fix"}, false},
 	} {
 		if got := tc.it.needsVerdict(); got != tc.want {
 			t.Errorf("%v: %v", tc.it, got)
@@ -428,7 +438,7 @@ func TestNeedsVerdict(t *testing.T) {
 
 // 判定が揃わない・覆した・理由が書き換わったら断り、揃えば判定と覆した記録を項目に書く（受け入れ条件 9〜11）。
 func TestCheckVerdicts(t *testing.T) {
-	a := item{"key": key("remember", 1), "decision": "close", "closing": "one-off", "reason": "ra"}
+	a := item{"key": key("memory", 1), "decision": "close", "closing": "one-off", "reason": "ra"}
 	b := item{"key": key("issue", 2), "decision": "close", "closing": "done", "reason": "rb"}
 	n := item{"key": key("next", 3), "decision": "close", "closing": "done", "reason": "rn"}
 	f := item{"key": key("remember", 4), "decision": "fix", "reason": "rf"}

@@ -38,6 +38,25 @@ grep -q '`andon triage verdict` を打つ（どちらも Chief of Staff）' "$ts
 code=$(grep -oE '"(wont-happen|one-off|not-applicable|read|first|done|gone|wiki|delegated)"' internal/triage/decisions.go | tr -d '"' | sort -u | tr '\n' ' ')
 table=$(grep -oE '^\| (根拠|判断)の閉じ \| `[a-z-]+`' "$tsk" | grep -oE '`[a-z-]+`' | tr -d '`' | sort -u | tr '\n' ' ')
 [ -n "$table" ] && [ "$code" = "$table" ] || miss="$miss 表の閉じ方（$table）がコード（$code）と違う"
+# 判断の閉じごとの使える項目の種類は、apply のコード・skill の表・contract の閉じ方の行で同じ（remember はどれにも無い）。
+# 3 つとも「<閉じ方> <種類>」の組の行にして並べ、比べる。
+pairs() { while read -r c rest; do for k in $rest; do printf '%s %s\n' "$c" "$k"; done; done | sort -u | tr '\n' ' '; }
+kinds_code=$(grep -oE '^[[:space:]]*"(wont-happen|one-off|not-applicable|read|first)": *\{[^}]*\}' internal/triage/decisions.go \
+  | sed -E 's/^[[:space:]]*"([a-z-]+)": *\{(.*)\}/\1 \2/; s/[",]/ /g' | pairs)
+# skill は「| 判断の閉じ」で始まる行を全部（組の名に語を足した行も）、使える項目の列のバッククォートの語を全部拾う。
+kinds_skill=$(grep -E '^\| 判断の閉じ' "$tsk" | while IFS='|' read -r _ _ c _ k _; do
+  printf '%s %s\n' "$(grep -oE '`[a-z-]+`' <<<"$c" | head -1 | tr -d '`')" "$(grep -oE '`[a-z-]+`' <<<"$k" | tr -d '`' | tr '\n' ' ')"; done | pairs)
+# contract は「判断の閉じは使える項目が決まっていて、」から出典の括弧までを閉じ方ごとに切り、閉じ方の後ろのバッククォートの語を全部拾う
+# （「、`remember`」「か `remember`」「（`remember` も）」のような付け足しも拾う）。
+kinds_contract=$(grep -E '^- `decisions.json` の `close` は閉じ方' docs/contract.md | sed -E 's/.*判断の閉じは使える項目が決まっていて、//; s/（\[ADR-0061\].*//' \
+  | sed -E 's/、(`[a-z-]+`（)/\n\1/g' | while IFS= read -r seg; do
+  printf '%s %s\n' "$(grep -oE '^`[a-z-]+`' <<<"$seg" | tr -d '`')" "$(sed -E 's/^`[a-z-]+`（[^）]*）//' <<<"$seg" | grep -oE '`[a-z-]+`' | tr -d '`' | tr '\n' ' ')"; done | pairs)
+[ -n "$kinds_code" ] && [ "$kinds_code" = "$kinds_skill" ] && [ "$kinds_code" = "$kinds_contract" ] && ! grep -q 'remember' <<<"$kinds_code" \
+  || miss="$miss 判断の閉じの項目の種類が違う（コード: $kinds_code／skill: $kinds_skill／contract: $kinds_contract）"
+# remember を判断で閉じない文が、contract の閉じ方の行と skill の表の下にある（表の外の文で許す書き換えを落とす）。
+grep -E '^- `decisions.json` の `close` は閉じ方' docs/contract.md | grep -qF '`remember`（`## Remember` の行）はどの判断の閉じにも使えない。' \
+  && grep -qF '`leftover` と、`## Remember` の行の項目は判断では閉じられない。' "$tsk" \
+  || miss="$miss Remember の行の項目を判断で閉じない文が contract か skill に無い"
 grep -q '^   \*\*判断の閉じと課題の閉じを1件ずつ読む\*\*: `--dry-run` の出力の `review`' "$pb/triage.md" \
   && grep -q 'andon triage verdict <id> <key> overturn' "$pb/triage.md" && grep -q 'andon triage verdict <id> <key> ok' "$pb/triage.md" \
   || miss="$miss Chief of Staff の手引きに review を読んで verdict を書く手"

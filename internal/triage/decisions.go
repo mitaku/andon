@@ -375,12 +375,14 @@ func checkLater(it item) error {
 var (
 	evidenceClosings = []string{"done", "gone", "wiki", "delegated"}
 	judgmentClosings = map[string][]string{
-		"wont-happen":    {"waived"},             // 起きない: 見送りの項目だけ
-		"one-off":        {"remember", "memory"}, // その場限り: ## Remember の行と auto memory だけ
-		"not-applicable": {"memory"},             // 当てはまらない: auto memory だけ
-		"read":           {"unreadable"},         // 読んだ: 拾うものなし: 読めない報告だけ
-		// 1 件目: 根拠が 1 件の、Andon の skill とパッケージの直し（申告と、報告の行と memory。ADR-0061 決めたこと 8・ADR-0062 決めたこと 13）
-		"first": {"gap", "remember", "memory", "next"},
+		"wont-happen":    {"waived"},     // 起きない: 見送りの項目だけ
+		"one-off":        {"memory"},     // その場限り: auto memory だけ
+		"not-applicable": {"memory"},     // 当てはまらない: auto memory だけ
+		"read":           {"unreadable"}, // 読んだ: 拾うものなし: 読めない報告だけ
+		// 1 件目: 根拠が 1 件の、Andon の skill とパッケージの直し（申告と、Next の行と memory。ADR-0061 決めたこと 8・ADR-0062 決めたこと 13）
+		"first": {"gap", "memory", "next"},
+		// remember（## Remember の行）は判断の閉じのどれにも入れない。collect が項目に出さない（ADR-0087 決めたこと 2）ので、
+		// 判定が来るのは前の回の key の見直しだけで、根拠の閉じか close でない判定で受ける。
 	}
 )
 
@@ -398,8 +400,12 @@ func (i item) judged() bool {
 	return i.decision() == "close" && ok
 }
 
-// needsVerdict は Chief of Staff の判定が無ければ当てない close か（判断の閉じと、課題を閉じる判定。決めたこと 1・6）。
-func (i item) needsVerdict() bool { return i.judged() || i.closesIssue() }
+// closesRemember は ## Remember の行の項目を閉じる判定か。判断の閉じは使えないので根拠の閉じで来るが、前は判断の閉じで
+// Chief of Staff が 1 件ずつ読んでいたので、読む手を残す（ADR-0087 決めたこと 2）。
+func (i item) closesRemember() bool { return i.decision() == "close" && i.keyPart(2) == "remember" }
+
+// needsVerdict は Chief of Staff の判定が無ければ当てない close か（判断の閉じと、課題を閉じる判定と、Remember の行を閉じる判定。決めたこと 1・6）。
+func (i item) needsVerdict() bool { return i.judged() || i.closesIssue() || i.closesRemember() }
 
 // 欄の無い close・知らない値・組み合わせに合わない close を断る。close でない判定の closing は値だけ確かめる。
 func checkClosings(items []item) error {
@@ -417,7 +423,11 @@ func checkClosings(items []item) error {
 			return fail("閉じ方（closing）が不正: %s（%v か %v）", it.key(), evidenceClosings, judgmentNames())
 		}
 		if it.decision() == "close" && judged && !slices.Contains(kinds, it.keyPart(2)) {
-			return fail("閉じ方 %s は %s の項目に使えない（使えるのは %s）: %s", cs, it.keyPart(2), strings.Join(kinds, "・"), it.key())
+			hint := ""
+			if it.keyPart(2) == "remember" {
+				hint = "。remember は根拠の閉じ（done など）で書き直す"
+			}
+			return fail("閉じ方 %s は %s の項目に使えない（使えるのは %s%s）: %s", cs, it.keyPart(2), strings.Join(kinds, "・"), hint, it.key())
 		}
 	}
 	return nil

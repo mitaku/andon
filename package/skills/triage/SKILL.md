@@ -44,7 +44,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 - `kind` は `issue`（担当の無い todo／queued）・`person`（オーナーの判断待ち）・`next`・`waived`（`## Next` とオーナーに聞くことの節の見送り）・`agents`（`For AGENTS.md:`）・
   `question`（`## オーナーに聞くこと`）・`leftover`（done なのに worktree か端末が残っている）・`unreadable`（報告が読めない）・
   `memory`（`/workspace/memory/` の直下の `.md` 1件。`from` はファイル名から作った名前、`file` はファイルの名前、`text` はファイルの本文。目録の `MEMORY.md` は項目にならない）・
-  `signal`（信号の記録 `<slug>.signals.json` のうち、いま見えていて〈`active`〉どの課題の `links` にも `url` も `key` も無いもの1件。`later` の信号と、課題に切られていない `now` の信号。
+  `signal`（信号の記録 `<slug>.signals.json` のうち、いま見えていて〈`active`〉done でない課題の `links` に `url` も `key` も無いもの1件。`later` の信号と、課題に切られていない `now` の信号。
   `from` は `sig-<fingerprint の先頭 12 桁>-e<episodes>`、`text` は出所のタイトル、`url` は出所の場所、`repo` は GitHub の出所なら key の repo）・
   `gap`（知識の欠けの申告。`done`・`review` の課題の `report.json` の `gaps` の1件。`text` は `<種類> <先>: <本文>` と、直し方があれば ` 直し方: <直し方>`。
   `prior` は、kanban の中の別の課題の申告のうち同じ先を名指したもの〈課題の id・種類・本文〉で、無ければ欄が無い。先が `unknown` の申告には添わない。
@@ -54,7 +54,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
   報告の「拾った」の数は M。`items` の**先頭から N 件だけ**仕分ける。全件は 50 を超えるので、先頭は `memory` と `signal`（その中は古い順）で、そのあとに残りが古い順に続く。
   残りは decisions.json に入れない（次回も出る）。報告に残りの件数を書く。
 - 仕分けても何も変わらない次の行は、collect が項目にしない（ADR-0071 決めたこと 2・4・5・6）。
-  トリアージの課題の報告の `## Next` の行と見送りの行・レビュアーの子課題の読めない報告・見送りが無いと書いた行とそのすぐ下の箇条書き・本文が「無し」だけの行である。
+  トリアージの課題の報告の `## Next` の行と見送りの行・レビュアーの子課題の読めない報告と `For AGENTS.md:` の行・見送りが無いと書いた行とそのすぐ下の箇条書き・本文が「無し」だけの行である。
   前の回に集めた項目のうち、これらの行の `key` の判定も、`apply` は今までどおり受ける。
 - 報告の `## Remember` の節の行（`For AGENTS.md:` の行を除く）と、`## Next` とオーナーに聞くことの節の外の見送りの行とその続きの箇条書きも、collect が項目にしない（ADR-0087 決めたこと 2）。学びは振り返りと wiki が読み、見送りは担当かレビュアーが直さないと一度決めたものである。前の回に集めたこれらの行の `key` の判定も、`apply` は受ける。
 - 拾うのは機械なので、見出しで切っただけの行も混じる（見送りの見出しの行・「ここまで」の行など）。そういう行も1項目として仕分ける（`close`・`closing: gone`「対象が無い: 見出しの行」でよい）。
@@ -177,7 +177,8 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 | 判断の閉じ | `read` | 読んだ: 拾うものなし | `unreadable` だけ |
 | 判断の閉じ | `first` | 1 件目 | `gap`・`memory`・`next` だけ |
 
-- `issue`・`person`・`question`・`agents`・`signal`・`leftover` は判断では閉じられない。`gap`・`next` を判断で閉じられるのは `first` だけ（`memory`・`next` の `first` は、Andon の skill とパッケージの直しで根拠が 1 件のものだけ）。済んだ根拠か対象が無い根拠（`git grep` の結果・PR の状態・done の課題）が無ければ、`fix`・`person`・`keep` のどれかにする。
+- `issue`・`person`・`question`・`agents`・`signal`・`leftover` と、`## Remember` の行の項目は判断では閉じられない。`gap`・`next` を判断で閉じられるのは `first` だけ（`memory`・`next` の `first` は、Andon の skill とパッケージの直しで根拠が 1 件のものだけ）。済んだ根拠か対象が無い根拠（`git grep` の結果・PR の状態・done の課題）が無ければ、`fix`・`person`・`keep` のどれかにする。
+- `## Remember` の行の項目は collect に出ないので、判定を書くのは、依頼書が前の回の `key` を名指して見直すときと、前のバージョンの collect が書いた `items.json` に残っているときだけ（`apply` は今までどおり受ける）。表を上から当て、`close` は根拠の閉じにする。直す先が無い学びは `close`・`closing: done` とし、`reason` に「済み: 学びは <出どころの課題> の report.json に残る」と、その行が出どころの課題の `report.json` の学びの欄にあることを確かめた事実を書く（ADR-0087 決めたこと 2）。この閉じは、課題を閉じる判定と同じく Chief of Staff が1件ずつ読む。
 - 根拠の閉じは `reason` に根拠（どこで・どう確かめたか）を書く。根拠を挙げられないものは根拠の閉じにしない。
 - 判断の閉じと、kanban の課題そのもの（`issue`・`person`）を閉じる判定は、Chief of Staff が1件ずつ読み、「閉じてよい」か「覆す」かを書く（`andon triage verdict`）。全部に「閉じてよい」が揃うまで `apply` は kanban に手を入れない。
   `issue`・`person` は根拠の閉じでも読まれる。覆されたら Chief of Staff から戻ってくるので、行き先（`fix`・`person`・`keep`・根拠の閉じ）を書き直す（§5）。
