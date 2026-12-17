@@ -322,8 +322,9 @@ type Resend struct {
 	Cut   int64 `json:"cut,omitempty"`
 	Since int64 `json:"since,omitempty"`
 	Sent  int64 `json:"sent,omitempty"`
-	// Gave は「続けて」の hc send が返らず、打ち直さないと決めた止まり（その回の Cut）。同じ止まりには打たず、最後の間のあと
-	// error で知らせる。新しい止まり（Cut が違う）には今までどおり打つ
+	// Gave は「続けて」の hc send が届いたか分からない止まり（その回の Cut）。送る前に回数と一緒に保存し（送りかけ）、hc が
+	// 打てた・断ったと返したら外す。返らなかった回と、送っている最中に dispatcher が落ちた回は残る。同じ止まりには打たず、
+	// 最後の間のあと error で知らせる。新しい止まり（Cut が違う）には今までどおり打つ
 	Gave int64 `json:"gave,omitempty"`
 }
 
@@ -541,13 +542,14 @@ func (p *project) watch(now time.Time, cos string) {
 				r = next
 				switch p.retry(agent) {
 				case sendOK:
+					r.Gave = 0 // 送りかけを外す（控えは 7 の保存で書く。その前に落ちたら送らない側に倒れる）
 					p.logf("%s の担当 %s に続きを打った（プロバイダに切られた、%d 回目）", id, agent, r.N)
 				case sendFailed:
+					r.Gave = 0
 					p.logf("%s の担当 %s に続きを打てなかった（%d 回目に数える）", id, agent, r.N)
 				case sendUnknown:
 					// hc を待ちきれずに止めた。打ち始めたあとなら hc は打ち終えるので、届いたか分からない。最初のメッセージ（sendFirst）と
-					// 同じく送らない側に倒れる: この止まりには打ち直さない（Gave）。届いていなければ、最後の間のあと error で知らせる
-					r = p.giveUpResend(rk, r)
+					// 同じく送らない側に倒れる: 送りかけ（Gave）を残し、この止まりには打ち直さない。届いていなければ、最後の間のあと error で知らせる
 					p.logf("%s の担当 %s への続きの hc send が %s で返らなかった。届いたか分からないので打ち直さない（届いていなければ error で知らせる）", id, agent, firstSendWait())
 				}
 			} else {
@@ -589,7 +591,7 @@ func (p *project) watch(now time.Time, cos string) {
 func (p *project) countResend(key string, r Resend, nowMs int64) (Resend, bool) {
 	prev, had := p.st.Retry[key]
 	next := r
-	next.N, next.At, next.Sent = r.N+1, nowMs, r.Cut
+	next.N, next.At, next.Sent, next.Gave = r.N+1, nowMs, r.Cut, r.Cut // 送りかけ: 落ちても同じ止まりに二度打たない
 	p.st.Retry[key] = next
 	if err := p.st.Save(p.l.Slug); err != nil {
 		if had {
@@ -600,17 +602,6 @@ func (p *project) countResend(key string, r Resend, nowMs int64) (Resend, bool) 
 		return r, false
 	}
 	return next, true
-}
-
-// giveUpResend は控えに、この止まりには打ち直さない印（Gave）を持たせて保存する。保存に失敗しても、この回の控えには印を持つ
-// （次の見回りで watch が控えを書き直す）。
-func (p *project) giveUpResend(key string, r Resend) Resend {
-	r.Gave = r.Cut
-	p.st.Retry[key] = r
-	if err := p.st.Save(p.l.Slug); err != nil {
-		p.logf("%s の打ち直しをやめた控えを書けない（次の見回りで書き直す）: %v", key, err)
-	}
-	return r
 }
 
 const cosKey = ":cos|"
