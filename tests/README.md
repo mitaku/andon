@@ -80,6 +80,11 @@ example-project
 | 補助の検査は、比べる元の値を読めたことを各判定で確かめる。確かめないと、入力の形を誤っても「値が同じ」「信じない」で通る。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | 否定の検査で注釈の行を外すときは、行頭の空白と `#` で外す（`^[^#]*` は `"${#arr[@]}"` の `#` に当たり、行を全部落とす）。 | 無し。書き方の決まりで、見るものが無い。 |
 | 対話シェルの grep は ugrep の関数で、ファイルが1つでもファイル名を出す。`bash tests/*.sh` の中は GNU grep で、ファイルが1つだと出さない。出力の形を確かめるときは `/usr/bin/grep` か `bash -c` で打つ。 | 無し。確かめ方の手順で、見るものが無い。 |
+| 偽のセルの origin（bare の repo）から既定の branch を読む道（`git ls-remote --symref origin HEAD`）を通すときは、origin に commit を 1 つ入れておく。commit の無い bare の repo では、`git ls-remote --symref` は HEAD の行を出さず、終了コード 0 で空を返す。 | 無し。fixture の作り方の決まりで、見るものが無い。 |
+| `jq -n 'input'` は入力が空だと `break` の誤りで終了コード 5 で落ちる。入力が空になりうる読みでは、落ちたあとの空の出力を 0 件と読まない。0 件がありうるなら `jq -n '[inputs]'` で受ける（空の入力で `[]` を出し、終了コード 0）。 | 無し。書き方の決まりで、見るものが無い。 |
+| `comm` は入力が locale の照合順で並んでいることを求める。jq の `sort` は字の符号の順で並べるので、jq の `sort` の出力を `comm` で比べるときは `LC_ALL=C comm` で回す。`en_US.UTF-8` では `a-b`・`aB`・`a_b`・`ab` の並びを `not in sorted order` と言い、終了コード 1 で落ちる。 | 無し。書き方の決まりで、見るものが無い。 |
+| `internal/issue/gateflow_test.go` の `f.kanban` で `kanban start` を打つときは、dir に課題の worktree（`f.worktree(id)`）を渡す。`kanban start` は打った所の git から課題の `branch` と `worktree` を書くので、dir を空（kanban の置き場）にすると、課題の `branch` と `worktree` が偽のセルの根の checkout のものに書き換わり、HEAD がずれる。手本は同じファイルの `newIssue`。 | 無し。検査の書き方の決まりで、見るものが無い。 |
+| gate を偽の `gh` で回す Go の検査（`internal/issue/gateflow_test.go` の偽の `gh`）で、gate の判定と問いの間に担当が割り込む競り合いを作るときは、`f.gh` の下の `hook` に台本を置く。偽の `gh` は `gh pr comment` を受けた所で `hook` を 1 回走らせて消す。gate はこのコメントを判定の記録を書いたあとに書き、問いはそのあとに置かれるので、`hook` の `kanban start`・`kanban review` が判定と問いの間に入る。手本は `internal/issue/gateask_test.go` の `TestGateQuestionAskedAfterWorkerReturnedIsClosed`。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | `tests/smoke.sh` の否定の grep は Go の検査の関数名にも当たる。消す識別子を含む名前を検査に付けない。 | 無し。名前の付け方の決まりで、見るものが無い。 |
 | gate の差分の見本を repo に置くときは、元の PR の削除行に古い語が残って `tests/words.sh` に当たる。当たった所の前後で行を切って置く。 | `tests/words.sh`。CI でいつも走る。 |
 | 直す前の木で新しい検査が落ちるかを見るときは、ローカルの main でなく自分の HEAD から一時の worktree を切る。 | 無し。確かめ方の手順で、見るものが無い。 |
