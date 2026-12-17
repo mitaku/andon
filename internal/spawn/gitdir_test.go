@@ -57,6 +57,11 @@ func TestRepoGitDir(t *testing.T) {
 	}
 	// 相対パスでも、-C で移ったあとの GIT_DIR が置き場を指す
 	t.Chdir(outer)
+	for _, rel := range []string{"./clone", "clone/", "../outer/clone"} { // 相対パスの変種
+		if got, err := RepoGitDir(rel); err != nil || got != "GIT_DIR="+filepath.Join(clone, ".git") {
+			t.Errorf("相対パス %s: got %q %v", rel, got, err)
+		}
+	}
 	if got, err := RepoGitDir("clone"); err != nil || got != "GIT_DIR="+filepath.Join(clone, ".git") {
 		t.Errorf("相対パス: got %q %v", got, err)
 	} else if out, err := exec.Command("git", "-C", "clone", "rev-parse", "--absolute-git-dir").Output(); err != nil {
@@ -71,7 +76,9 @@ func TestRepoGitDir(t *testing.T) {
 	}
 	// 持ち主が違う置き場は、GIT_DIR を渡すと git が確かめを飛ばすので、RepoGitDir が確かめを残す
 	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
-	if got, err := RepoGitDir(clone); err == nil || !strings.Contains(err.Error(), "dubious ownership") {
-		t.Errorf("持ち主の違う置き場を通した: %q %v", got, err)
+	for _, dir := range []string{clone, bare, wt} { // 持ち主の違いの変種: ふつうの clone・bare・gitfile の worktree
+		if got, err := RepoGitDir(dir); err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+			t.Errorf("持ち主の違う置き場 %s を通した: %q %v", dir, got, err)
+		}
 	}
 }
