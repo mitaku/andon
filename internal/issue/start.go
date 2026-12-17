@@ -724,9 +724,7 @@ func (c *ctx) stackOn(p *startPlan) error {
 
 // waitDesign は、文書の PR が main に入っていない Chief Engineer の課題から切った課題の起動を断る。done でない課題は
 // 入っていないと読み、done の課題は PR があればマージされたかを確かめる（designMerged）。
-// 切った課題と見るのは、その Chief Engineer の課題を parent（親をたどった先も）か after に持つ課題と、依頼書か links が
-// その文書の PR（report.json の pr。<owner>/<repo>/pull/<番号>・<owner>/<repo>#<番号>、同じ repo なら #<番号>・PR <番号>・pull/<番号>）
-// か文書の branch を指す課題。文書が main に入る前に起動すると、担当は ADR を PR の branch から読み、完了条件の決定の索引の行を
+// 切った課題かは ledger.DesignCut で決める（andon waiting list が積める課題から外すのと同じ決まり）。文書が main に入る前に起動すると、担当は ADR を PR の branch から読み、完了条件の決定の索引の行を
 // 直せずに残す。積んで起動する道（stackOn）もここで止まる。Chief Engineer の課題と、parent のあるレビュアーの課題はここで見ない
 // （レビュアーはこのあとの確かめが断る）。読めない issue.yaml と report.json は、空と取り違えずに断る。
 func (c *ctx) waitDesign(p *startPlan) error {
@@ -739,13 +737,6 @@ func (c *ctx) waitDesign(p *startPlan) error {
 		return fail("%s の起動の前に、Chief Engineer の課題を読めない（文書の PR が main に入ったか確かめられない）: %v", c.id, err)
 	}
 	brief, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", c.id, "brief.md")) //nolint:errcheck // 読めなければ空で、文書の PR を名指さないとして、このあとの確かめが断る
-	text := string(brief) + "\n" + strings.Join(strList(c.issue["links"]), "\n")
-	repo, parent, after := c.issue.Str("repo"), c.issue.Str("parent"), c.after()
-	var up []string // parent をたどった先（parent の parent から）。輪は一度見た所で切る
-	for seen, q := map[string]bool{c.id: true, parent: true}, parents[parent]; q != "" && !seen[q]; q = parents[q] {
-		seen[q] = true
-		up = append(up, q)
-	}
 	for _, t := range ces {
 		ce := t.Str("id")
 		if ce == "" || ce == c.id {
@@ -759,19 +750,8 @@ func (c *ctx) waitDesign(p *startPlan) error {
 			// 片付いた課題でも、読めなければ依頼書が文書の PR を指すか分からない。空と取り違えずに断る
 			return fail("%s の起動の前に、Chief Engineer の課題 %s の report.json が読めない（文書の PR を指すか確かめられない）: %v", c.id, ce, err)
 		}
-		why := ""
-		switch {
-		case parent == ce:
-			why = "parent が " + ce
-		case slices.Contains(up, ce):
-			why = "parent をたどると " + ce + " に着く"
-		case slices.Contains(after, ce):
-			why = "after に " + ce + " がある"
-		case pr != "" && mentionsPR(text, pr, sameRepo(repo, t.Str("repo"))):
-			why = "依頼書か links が文書の PR " + pr + " を指す"
-		case t.Str("branch") != "" && refers(text, t.Str("branch"), branchByte, branchByte):
-			why = "依頼書か links が文書の branch " + t.Str("branch") + " を指す"
-		default:
+		why := ledger.DesignCut(c.id, c.issue, string(brief), parents, ledger.DesignDoc{ID: ce, Repo: t.Str("repo"), Branch: t.Str("branch"), PR: pr})
+		if why == "" {
 			continue
 		}
 		if done {
@@ -852,66 +832,6 @@ func (c *ctx) designIssues() ([]ledger.Issue, map[string]string, error) {
 		}
 	}
 	return ces, parents, nil
-}
-
-// sameRepo は 2 つの repo（host/owner/repo）が同じか。大文字と小文字は区別しない。片方でも空なら違う。
-func sameRepo(a, b string) bool { return a != "" && strings.EqualFold(a, b) }
-
-// mentionsPR は text が PR（https://<host>/<owner>/<repo>/pull/<n>）を指すか。大文字と小文字は区別しない。
-// どの repo からも <owner>/<repo>/pull/<n>（URL の scheme や host の有無を問わない）と <owner>/<repo>#<n> で指せる。
-// same（同じ repo の課題）なら #<n>・PR <n>・pull/<n> でも指せる。番号の後ろに英数字が続く所（#956abc）と、
-// 前に英数字か & が付く #<n>（&#956;）は指していない。
-func mentionsPR(text, url string, same bool) bool {
-	owner, repo, n, ok := contract.ParsePR(url)
-	if !ok {
-		return false
-	}
-	text, or := strings.ToLower(text), strings.ToLower(owner+"/"+repo)
-	if refers(text, or+"/pull/"+n, alnum, alnum) || refers(text, or+"#"+n, alnum, alnum) {
-		return true
-	}
-	if !same {
-		return false
-	}
-	hashPrev := func(b byte) bool { return alnum(b) || b == '&' }
-	return refers(text, "#"+n, hashPrev, alnum) || refers(text, "pr "+n, alnum, alnum) || refers(text, "pr"+n, alnum, alnum) ||
-		refers(text, "pull/"+n, alnum, alnum)
-}
-
-func alnum(b byte) bool { return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
-
-// branchByte は branch の名前を続ける字（英数字・-・_・/）。前後にこの字が付く所は別の branch。
-func branchByte(b byte) bool { return alnum(b) || b == '-' || b == '_' || b == '/' }
-
-// refers は text に s が、前の字が prev に当たらず、後ろの字が next に当たらない所で現れるか。
-func refers(text, s string, prev, next func(byte) bool) bool {
-	for i := 0; ; {
-		j := strings.Index(text[i:], s)
-		if j < 0 {
-			return false
-		}
-		at, end := i+j, i+j+len(s)
-		if (at == 0 || !prev(text[at-1])) && (end == len(text) || !next(text[end])) {
-			return true
-		}
-		i = at + 1
-	}
-}
-
-func strList(v any) []string {
-	switch v := v.(type) {
-	case string:
-		return strings.Split(v, ",")
-	case []any:
-		var out []string
-		for _, a := range v {
-			if s, ok := a.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return out
-	}
-	return nil
 }
 
 func (c *ctx) startable() (bool, error) {
