@@ -1085,7 +1085,7 @@ func (b *bashReader) code(code, cwd string, fallback bool) string {
 		if codeReadOnly(c[:ix[0]], c[ix[1]:]) {
 			continue
 		}
-		if strings.Contains(s, "://") || !(strings.Contains(s, "/") || codeFileRe.MatchString(s)) || strings.ContainsAny(s, " \t") {
+		if strings.Contains(s, "://") || !strings.Contains(s, "/") && !codeFileRe.MatchString(s) || strings.ContainsAny(s, " \t") {
 			continue
 		}
 		if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~") {
