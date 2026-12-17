@@ -792,7 +792,7 @@ git -C ~/src/home-cell log -1 --format='%ae' -- projects/andon/project.json gate
 
 ### main の ruleset に base の最新と印 `andon/gate` を求めさせる（入れる・外す・戻す）
 
-main より遅れた PR を、マージの時に dispatcher が GitHub に取り込ませ、gate が判定し直してからマージする形（[ADR-0068](adr/0068-reserve-then-update.md)）は、既定の branch の ruleset が「base の最新」と必須の check `andon/gate` の両方を求める repo でだけ働く（同 決めたこと 4）。gate は、働く repo でも働かない repo でも古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない（[ADR-0086](adr/0086-lighter-sdlc.md) 決めたこと 3）。gate と dispatcher は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` を毎回読んで働くかを決めるので、条件表に足すキーは無い。条件表のその repo のマージの方式（`merge`）が `rebase` だと働かない。
+main より遅れた PR を、マージの時に dispatcher が GitHub に取り込ませ、gate が判定し直してからマージする形（[ADR-0068](adr/0068-reserve-then-update.md)）は、既定の branch の ruleset が「base の最新」と必須の check `andon/gate` の両方を求める repo でだけ働く（同 決めたこと 4）。gate は、働く repo でも働かない repo でも古い base を差し戻しの理由にせず、Chief of Staff は衝突の無い rebase を頼まない（[ADR-0086](adr/0086-lighter-sdlc.md) 決めたこと 3）。gate と dispatcher は `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` を毎回読んで働くかを決める（決めるのは `internal/gate/ruleset.go` の `ReserveUpdate`、取り込みを打つのは `internal/issue/reserve.go`）ので、条件表に足すキーは無い。条件表のその repo のマージの方式（`merge`）が `rebase` だと働かない。
 
 andon の repo の main の ruleset は、2026-12-08 から base の最新を求めない（オーナーが外した。必須の check は `tests`・`go`・`andon/gate` のまま。[decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md](decisions/2026-12-08-adr-0068-main-ruleset-drops-strict.md)）。この形では仕組みが働かない。dispatcher は予約した遅れた PR に取り込みを打たず、GitHub は必須の 3 つが今の head で通った PR を、遅れたままでも予約のとおりにマージする。gate は古い base を差し戻さないので、衝突の無い PR は取り直しなしで入る（[ADR-0086](adr/0086-lighter-sdlc.md) 決めたこと 3。オーナーの言葉「最新じゃなくてもいいような気がするんだよね（コンフリクトしてないなら」のとおり）。
 
