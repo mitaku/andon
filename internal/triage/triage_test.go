@@ -422,6 +422,9 @@ func TestNeedsVerdict(t *testing.T) {
 		{item{"key": key("next", 1), "decision": "close", "closing": "done"}, false},
 		{item{"key": key("memory", 1), "decision": "close", "closing": "wiki"}, false},
 		{item{"key": key("issue", 1), "decision": "keep"}, false},
+		// Remember の行の項目は根拠の閉じでも読む（判断の閉じが使えなくなった分。ADR-0087 決めたこと 2）。
+		{item{"key": key("remember", 1), "decision": "close", "closing": "done"}, true},
+		{item{"key": key("remember", 1), "decision": "fix"}, false},
 	} {
 		if got := tc.it.needsVerdict(); got != tc.want {
 			t.Errorf("%v: %v", tc.it, got)

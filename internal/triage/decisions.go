@@ -400,8 +400,12 @@ func (i item) judged() bool {
 	return i.decision() == "close" && ok
 }
 
-// needsVerdict は Chief of Staff の判定が無ければ当てない close か（判断の閉じと、課題を閉じる判定。決めたこと 1・6）。
-func (i item) needsVerdict() bool { return i.judged() || i.closesIssue() }
+// closesRemember は ## Remember の行の項目を閉じる判定か。判断の閉じは使えないので根拠の閉じで来るが、前は判断の閉じで
+// Chief of Staff が 1 件ずつ読んでいたので、読む手を残す（ADR-0087 決めたこと 2）。
+func (i item) closesRemember() bool { return i.decision() == "close" && i.keyPart(2) == "remember" }
+
+// needsVerdict は Chief of Staff の判定が無ければ当てない close か（判断の閉じと、課題を閉じる判定と、Remember の行を閉じる判定。決めたこと 1・6）。
+func (i item) needsVerdict() bool { return i.judged() || i.closesIssue() || i.closesRemember() }
 
 // 欄の無い close・知らない値・組み合わせに合わない close を断る。close でない判定の closing は値だけ確かめる。
 func checkClosings(items []item) error {
@@ -419,7 +423,11 @@ func checkClosings(items []item) error {
 			return fail("閉じ方（closing）が不正: %s（%v か %v）", it.key(), evidenceClosings, judgmentNames())
 		}
 		if it.decision() == "close" && judged && !slices.Contains(kinds, it.keyPart(2)) {
-			return fail("閉じ方 %s は %s の項目に使えない（使えるのは %s）: %s", cs, it.keyPart(2), strings.Join(kinds, "・"), it.key())
+			hint := ""
+			if it.keyPart(2) == "remember" {
+				hint = "。remember は根拠の閉じ（done など）で書き直す"
+			}
+			return fail("閉じ方 %s は %s の項目に使えない（使えるのは %s%s）: %s", cs, it.keyPart(2), strings.Join(kinds, "・"), hint, it.key())
 		}
 	}
 	return nil

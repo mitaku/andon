@@ -148,7 +148,8 @@ func TestCollectSkipsReviewerAgents(t *testing.T) {
 		doneIssue("T-1-r1", "T-1 のレビュー", ""),
 		doneIssue("T-2", "T-1 のレビュー", `, "profile": "codex-review", "parent": "T-1"`),
 		doneIssue("T-3", "担当の課題", `, "profile": "claude"`),
-	}, map[string]string{"T-1-r1": report, "T-2": report, "T-3": report})
+		doneIssue("T-4", "T-1 のレビュー", `, "profile": "claude"`), // タイトルでは見分けない
+	}, map[string]string{"T-1-r1": report, "T-2": report, "T-3": report, "T-4": report})
 	items := collectOK(t, l)
 	for _, id := range []string{"T-1-r1", "T-2"} {
 		if got := texts(items, id); !slices.Equal(got, []string{"next - 担当が直す"}) {
@@ -156,8 +157,10 @@ func TestCollectSkipsReviewerAgents(t *testing.T) {
 		}
 	}
 	want := []string{"agents For AGENTS.md: 作法の行", "agents 指摘: 担当の報告の For AGENTS.md: 作法の行 が古い", "next - 担当が直す"}
-	if got := texts(items, "T-3"); !slices.Equal(got, want) {
-		t.Errorf("担当の課題の項目:\n got  %q\n want %q", got, want)
+	for _, id := range []string{"T-3", "T-4"} {
+		if got := texts(items, id); !slices.Equal(got, want) {
+			t.Errorf("担当の課題 %s の項目:\n got  %q\n want %q", id, got, want)
+		}
 	}
 }
 

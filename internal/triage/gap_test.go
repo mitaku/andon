@@ -316,7 +316,7 @@ func TestApplyFirstForMemoryNext(t *testing.T) {
 		l, _ := setup(t, []string{rkey}, true)
 		var out bytes.Buffer
 		err := runApply(l, "T-0900", 3, false, l.now, &out)
-		if err == nil || !strings.Contains(err.Error(), "閉じ方 first は remember の項目に使えない") {
+		if err == nil || !strings.Contains(err.Error(), "閉じ方 first は remember の項目に使えない（使えるのは gap・memory・next。remember は根拠の閉じ（done など）で書き直す）") {
 			t.Fatalf("remember の first を断らない: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(l.dir, "library", "triage")); err == nil {

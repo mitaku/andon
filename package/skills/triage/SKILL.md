@@ -177,8 +177,8 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 | 判断の閉じ | `read` | 読んだ: 拾うものなし | `unreadable` だけ |
 | 判断の閉じ | `first` | 1 件目 | `gap`・`memory`・`next` だけ |
 
-- `issue`・`person`・`question`・`agents`・`signal`・`leftover`・`remember` は判断では閉じられない。`gap`・`next` を判断で閉じられるのは `first` だけ（`memory`・`next` の `first` は、Andon の skill とパッケージの直しで根拠が 1 件のものだけ）。済んだ根拠か対象が無い根拠（`git grep` の結果・PR の状態・done の課題）が無ければ、`fix`・`person`・`keep` のどれかにする。
-- `remember`（`## Remember` の行）は collect に出ないので、判定を書くのは依頼書が前の回の `key` を名指して見直すときだけ（§4 の「前回までの記録の key」。`apply` は今までどおり受ける）。表を上から当て、`close` は根拠の閉じにする。直す先が無い学びは `close`・`closing: done`「済み: 学びは振り返りが report.json の remember から読む」とする（ADR-0087 決めたこと 2）。
+- `issue`・`person`・`question`・`agents`・`signal`・`leftover` と、`## Remember` の行の項目は判断では閉じられない。`gap`・`next` を判断で閉じられるのは `first` だけ（`memory`・`next` の `first` は、Andon の skill とパッケージの直しで根拠が 1 件のものだけ）。済んだ根拠か対象が無い根拠（`git grep` の結果・PR の状態・done の課題）が無ければ、`fix`・`person`・`keep` のどれかにする。
+- `## Remember` の行の項目は collect に出ないので、判定を書くのは、依頼書が前の回の `key` を名指して見直すときと、前のバージョンの collect が書いた `items.json` に残っているときだけ（`apply` は今までどおり受ける）。表を上から当て、`close` は根拠の閉じにする。直す先が無い学びは `close`・`closing: done` とし、`reason` に「済み: 学びは <出どころの課題> の report.json に残る」と、その行が出どころの課題の `report.json` の学びの欄にあることを確かめた事実を書く（ADR-0087 決めたこと 2）。この閉じは、課題を閉じる判定と同じく Chief of Staff が1件ずつ読む。
 - 根拠の閉じは `reason` に根拠（どこで・どう確かめたか）を書く。根拠を挙げられないものは根拠の閉じにしない。
 - 判断の閉じと、kanban の課題そのもの（`issue`・`person`）を閉じる判定は、Chief of Staff が1件ずつ読み、「閉じてよい」か「覆す」かを書く（`andon triage verdict`）。全部に「閉じてよい」が揃うまで `apply` は kanban に手を入れない。
   `issue`・`person` は根拠の閉じでも読まれる。覆されたら Chief of Staff から戻ってくるので、行き先（`fix`・`person`・`keep`・根拠の閉じ）を書き直す（§5）。
