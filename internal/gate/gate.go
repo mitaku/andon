@@ -785,17 +785,14 @@ func runChecks(repo, head string, cmds []string) ([]Check, error) {
 	}
 	defer os.RemoveAll(scratch) //nolint:errcheck // 一時の置き場の片付けは試すだけ
 	wt := filepath.Join(scratch, "worktree")
-	// clone の git は、最初に確かめた置き場を GIT_DIR で名指す（spawn.RepoGitDir）。名指さないと、clone の置き場が repo でないとき
+	// clone の git は、最初に確かめた置き場で打つ（spawn.OpenGitDir）。git -C だけで打つと、clone の置き場が repo でないとき
 	// （確かめたあとに差し替わったときも）、外側の repo に object を fetch し、一時の worktree を作る
-	gitDir, err := spawn.RepoGitDir(dir)
+	gd, err := spawn.OpenGitDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("clone を確かめられない: %v", err)
 	}
-	git := func(args ...string) *exec.Cmd {
-		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		c.Env = append(os.Environ(), gitDir)
-		return c
-	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	git := gd.Command
 	if out, err := git("fetch", "-q", "https://"+repo, head).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("PR の head の fetch に失敗: %s", strings.TrimSpace(string(out)))
 	}

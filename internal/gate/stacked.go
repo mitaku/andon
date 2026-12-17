@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -23,13 +22,14 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// clone の git は、最初に確かめた置き場を GIT_DIR で名指す（spawn.RepoGitDir）。名指さないと、clone の置き場が repo でないとき
+	// clone の git は、最初に確かめた置き場で打つ（spawn.OpenGitDir）。git -C だけで打つと、clone の置き場が repo でないとき
 	// （確かめたあとに差し替わったときも）、外側の repo に object を fetch し、外側の repo の差分を数える
-	gitDir, err := spawn.RepoGitDir(dir)
+	gd, err := spawn.OpenGitDir(dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("clone を確かめられない（積んだ課題の差分を分かれ目から数えられない）: %v", err)
 	}
-	git := gitIn(dir, gitDir)
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	git := gitRun(gd.Command)
 	if _, err := git("fetch", "-q", "https://"+repo, head); err != nil {
 		return nil, nil, fmt.Errorf("PR の head の fetch に失敗（積んだ課題の差分を分かれ目から数えられない）: %v", err)
 	}
@@ -39,14 +39,16 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	return diffRange(git, base, head)
 }
 
-// gitIn は dir で git を打つ関数を返す。env は今の環境に足す。失敗は subcommand の名前と stderr を添えた error にする。
-func gitIn(dir string, env ...string) func(args ...string) ([]byte, error) {
+// gitIn は dir で git を打つ関数を返す。失敗は subcommand の名前と stderr を添えた error にする。
+func gitIn(dir string) func(args ...string) ([]byte, error) {
+	return gitRun(func(args ...string) *exec.Cmd { return exec.Command("git", append([]string{"-C", dir}, args...)...) })
+}
+
+// gitRun は cmd が組んだ git を打つ関数を返す。失敗は subcommand の名前と stderr を添えた error にする。
+func gitRun(cmd func(args ...string) *exec.Cmd) func(args ...string) ([]byte, error) {
 	return func(args ...string) ([]byte, error) {
 		var errb bytes.Buffer
-		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if len(env) > 0 {
-			c.Env = append(os.Environ(), env...)
-		}
+		c := cmd(args...)
 		c.Stderr = &errb
 		out, err := c.Output()
 		if err != nil {

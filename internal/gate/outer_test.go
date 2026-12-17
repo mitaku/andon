@@ -43,6 +43,43 @@ func TestChecksSwappedClone(t *testing.T) {
 	}
 }
 
+// 確かめたあとに clone の置き場が外側の repo へ差し替わっても（.git を外側の .git への symlink にする・clone の置き場ごと外側の
+// repo の根への symlink にする）、runChecks と StackedDiff は確かめた置き場で git を打ち、外側の repo に object も worktree も作らない。
+// 差し替えは、確かめのあと、名前の git の subcommand の直前に偽の git がする。worktree add の形は外側の repo にも head を置く。
+func TestGitPinsCheckedClone(t *testing.T) {
+	for _, c := range []struct {
+		name, shape string
+		stacked     bool
+	}{
+		{"runChecks/fetch で .git を外側への symlink に", swapGitLink + "fetch", true},
+		{"runChecks/worktree add で .git を外側への symlink に", swapGitLink + "worktree", false},
+		{"runChecks/fetch で clone を外側の根への symlink に", swapCloneLink + "fetch", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			outer, head := outerRepo(t, c.shape)
+			// 検査の command は、一時の worktree の共通の git の置き場を書く（後の worktree remove が外側の worktree を消しても残る）
+			log := filepath.Join(t.TempDir(), "common")
+			runChecks("github.com/example/app", head, []string{"git rev-parse --path-format=absolute --git-common-dir >" + log}) // 見るのは外側の repo が変わらないことで、結果は見ない
+			outerUntouchedBy(t, outer, head, strings.HasSuffix(c.shape, "fetch"))
+			if b, err := os.ReadFile(log); err == nil && samePath(strings.TrimSpace(string(b)), filepath.Join(outer, ".git")) {
+				t.Errorf("外側の repo の worktree で検査を回した")
+			}
+		})
+		if c.stacked {
+			t.Run(strings.Replace(c.name, "runChecks", "StackedDiff", 1), func(t *testing.T) {
+				outer, head := outerRepo(t, c.shape)
+				StackedDiff("github.com/example/app", head, head) // 見るのは外側の repo が変わらないことで、結果は見ない
+				outerUntouchedBy(t, outer, head, true)
+			})
+		}
+	}
+}
+
+const (
+	swapGitLink   = "確かめたあと .git を外側の .git への symlink にする:"
+	swapCloneLink = "確かめたあと clone を外側の根への symlink にする:"
+)
+
 // 正しい clone では、同じ仕掛け（insteadOf の fetch）で StackedDiff が head を取って差分を数える（上の検査の対照）。
 func TestStackedDiffRealClone(t *testing.T) {
 	_, head := outerRepo(t, "本物の clone")
@@ -110,6 +147,29 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		}
+	case swapGitLink + "fetch", swapGitLink + "worktree", swapCloneLink + "fetch":
+		g("clone", "-q", origin, clone)
+		kind, sub, _ := strings.Cut(shape, ":")
+		action := "mv " + clone + "/.git " + clone + "/.git-moved && ln -s " + outer + "/.git " + clone + "/.git"
+		if kind+":" == swapCloneLink {
+			action = "mv " + clone + " " + clone + "-moved && ln -s " + outer + " " + clone
+		}
+		if sub == "worktree" {
+			g("-C", outer, "fetch", "-q", origin, "main") // 外側の repo にも head を置く（辿ると worktree add が通る）
+		}
+		bin, mark := t.TempDir(), filepath.Join(dir, "swapped")
+		real, _ := exec.LookPath("git")
+		script := "#!/usr/bin/env bash\nfor a in \"$@\"; do if [ \"$a\" = " + sub + " ] && [ ! -e " + mark + " ]; then touch " + mark + "; " + action +
+			"; fi; done\nexec " + real + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Cleanup(func() {
+			if _, err := os.Stat(mark); err != nil {
+				t.Errorf("検査の前提: 偽の git が %s で差し替えなかった", sub)
+			}
+		})
 	case "外側の repo の中を指す symlink":
 		plain := filepath.Join(outer, "plain")
 		if err := os.Mkdir(plain, 0o755); err != nil {
@@ -125,6 +185,12 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 // outerUntouched は、外側の repo に head の object が無く、worktree が増えていないことを確かめる。
 func outerUntouched(t *testing.T, outer, head string) {
 	t.Helper()
+	outerUntouchedBy(t, outer, head, true)
+}
+
+// outerUntouchedBy は outerUntouched で、object は object が真のときだけ見る（外側の repo に前から head を置く形は見ない）。
+func outerUntouchedBy(t *testing.T, outer, head string, object bool) {
+	t.Helper()
 	// 見る側の git は、所有者が違う形の環境の値を外して打つ（外すと、外側の repo の中身が読める）
 	look := func(args ...string) *exec.Cmd {
 		c := exec.Command("git", append([]string{"-C", outer}, args...)...)
@@ -134,7 +200,7 @@ func outerUntouched(t *testing.T, outer, head string) {
 	if err := look("cat-file", "-e", "HEAD").Run(); err != nil {
 		t.Fatalf("外側の repo が読めない: %v", err)
 	}
-	if err := look("cat-file", "-e", head+"^{commit}").Run(); err == nil {
+	if err := look("cat-file", "-e", head+"^{commit}").Run(); object && err == nil {
 		t.Errorf("外側の repo に PR の head %s を fetch した", head)
 	}
 	out, err := look("worktree", "list", "--porcelain").Output()
@@ -151,4 +217,10 @@ func writeFile(t *testing.T, path, body string) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func samePath(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
 }

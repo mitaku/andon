@@ -36,7 +36,7 @@ func TestDecisionsSkipOuterRepo(t *testing.T) {
 				}
 			}
 			got, _, err := repoDecisions(docRepo, "", time.Time{}, now.AddDate(1, 0, 0))
-			if err == nil || !strings.Contains(err.Error(), "repo として読めない") || strings.Contains(err.Error(), g.origin) {
+			if err == nil || !strings.Contains(err.Error(), "git の repo") || strings.Contains(err.Error(), g.origin) {
 				t.Errorf("repo でない checkout で外側の repo の origin を読んだ: %+v %v", got, err)
 			}
 		})

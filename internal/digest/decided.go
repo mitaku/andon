@@ -157,13 +157,14 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if err != nil {
 		return nil, "", err
 	}
-	// checkout の git は、確かめた置き場を GIT_DIR で名指す（spawn.RepoGitDir）。名指さないと、checkout が repo でないとき、
+	// checkout の origin は、確かめた置き場で読む（spawn.OpenGitDir）。git -C だけで読むと、checkout が repo でないとき、
 	// 外側の repo の origin を読む
-	gitDir, err := spawn.RepoGitDir(checkout)
+	gd, err := spawn.OpenGitDir(checkout)
 	if err != nil {
 		return nil, "", err
 	}
-	origin, err := gitEnv([]string{gitDir}, checkout, "remote", "get-url", "origin")
+	origin, err := gd.Output("-c", "url.https://github.com/.insteadOf=git@github.com:", "remote", "get-url", "origin")
+	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	if err != nil {
 		return nil, "", err
 	}
@@ -175,7 +176,7 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if _, err := git(checkout, "clone", "-q", "--bare", "--shared", checkout, tmp); err != nil {
 		return nil, "", err
 	}
-	if _, err := git(tmp, "fetch", "-q", "--no-tags", strings.TrimSpace(string(origin)), "HEAD"); err != nil {
+	if _, err := git(tmp, "fetch", "-q", "--no-tags", origin, "HEAD"); err != nil {
 		return nil, "", err
 	}
 	list, err := git(tmp, "rev-list", "--first-parent", "--timestamp", "--parents", "FETCH_HEAD")
@@ -411,13 +412,8 @@ func blobURL(repo, commit, path string, line int) *string {
 
 // git は dir で git を打ち、stdout をそのまま返す。資格情報を尋ねて止まらない。SSH 鍵はセルに無いので github.com は HTTPS で読む。
 func git(dir string, args ...string) ([]byte, error) {
-	return gitEnv(nil, dir, args...)
-}
-
-// gitEnv は git に env を足して打つ。
-func gitEnv(env []string, dir string, args ...string) ([]byte, error) {
 	c := exec.Command("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
-	c.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer
 	c.Stderr = &stderr
 	out, err := c.Output()

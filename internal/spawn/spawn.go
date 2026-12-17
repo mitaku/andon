@@ -76,68 +76,6 @@ func GhqRoot() (string, error) {
 	return "", errors.New("GHQ_ROOT が無く ghq root も読めない")
 }
 
-// RepoGitDir は、clone の置き場 dir の git の置き場を名指す環境変数 GIT_DIR（dir/.git が在ればそれ、無ければ dir。bare の repo）を返す。
-// git -C dir に GIT_DIR を渡すと、git は上のフォルダを辿らない。渡さないと、dir が repo でないとき（作りかけの clone・repo でない
-// フォルダを指す symlink・確かめたあとの差し替え）に、外側の repo（GHQ_ROOT を囲む repo）を clone のものとして読み、書く。
-// GIT_CEILING_DIRECTORIES は symlink の置き場と確かめたあとの差し替えに効かないので使わない。
-// 返す前に 2 つを確かめる。名指した置き場を git が repo として読めること。GIT_DIR を渡さずに git が dir から見つける置き場が、
-// 名指した置き場と同じであること。後者で、GIT_DIR を渡すと git が飛ばす所有者の確かめ（safe.directory）を残す。
-// dir が相対パスでも、git は -C で移ってから GIT_DIR を読むので、絶対パスに直して名指す。
-// GIT_WORK_TREE は渡さないので、git は cwd（-C dir）を作業ツリーの根と見る。git clone は GIT_DIR を写しの先に使うので、clone には渡さない。
-func RepoGitDir(dir string) (string, error) {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	gd := abs
-	if _, err := os.Lstat(filepath.Join(abs, ".git")); err == nil {
-		gd = filepath.Join(abs, ".git")
-	}
-	env := "GIT_DIR=" + gd
-	named, err := revParseGitDir(abs, env)
-	if err != nil {
-		return "", fmt.Errorf("%s を git の repo として読めない: %v", dir, err)
-	}
-	found, err := revParseGitDir(abs, "")
-	if err != nil {
-		return "", fmt.Errorf("%s を git の repo として読めない: %v", dir, err)
-	}
-	if !samePath(named, found) {
-		return "", fmt.Errorf("%s は git の repo の根でない（git が見つけた repo は %s）", dir, found)
-	}
-	return env, nil
-}
-
-// revParseGitDir は dir で git rev-parse --absolute-git-dir を打つ。受け継いだ git の置き場の環境の値は外し、env が空でなければ足す。
-func revParseGitDir(dir, env string) (string, error) {
-	c := exec.Command("git", "-C", dir, "rev-parse", "--absolute-git-dir")
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if k != "GIT_DIR" && k != "GIT_WORK_TREE" && k != "GIT_COMMON_DIR" {
-			c.Env = append(c.Env, kv)
-		}
-	}
-	if env != "" {
-		c.Env = append(c.Env, env)
-	}
-	var errb bytes.Buffer
-	c.Stderr = &errb
-	out, err := c.Output()
-	if err != nil {
-		if s := strings.TrimSpace(errb.String()); s != "" {
-			return "", fmt.Errorf("%w: %s", err, firstLine(s))
-		}
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-func samePath(a, b string) bool {
-	ra, err1 := filepath.EvalSymlinks(a)
-	rb, err2 := filepath.EvalSymlinks(b)
-	return err1 == nil && err2 == nil && ra == rb
-}
-
 func RepoPath(repo string) (string, error) {
 	root, err := GhqRoot()
 	if err != nil {
