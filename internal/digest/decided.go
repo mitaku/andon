@@ -157,7 +157,14 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if err != nil {
 		return nil, "", err
 	}
-	origin, err := git(checkout, "remote", "get-url", "origin")
+	// checkout の origin は、確かめた置き場で読む（spawn.OpenGitDir）。git -C だけで読むと、checkout が repo でないとき、
+	// 外側の repo の origin を読む
+	gd, err := spawn.OpenGitDir(checkout)
+	if err != nil {
+		return nil, "", err
+	}
+	origin, err := gd.Output("-c", "url.https://github.com/.insteadOf=git@github.com:", "remote", "get-url", "origin")
+	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	if err != nil {
 		return nil, "", err
 	}
@@ -169,7 +176,7 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if _, err := git(checkout, "clone", "-q", "--bare", "--shared", checkout, tmp); err != nil {
 		return nil, "", err
 	}
-	if _, err := git(tmp, "fetch", "-q", "--no-tags", strings.TrimSpace(string(origin)), "HEAD"); err != nil {
+	if _, err := git(tmp, "fetch", "-q", "--no-tags", origin, "HEAD"); err != nil {
 		return nil, "", err
 	}
 	list, err := git(tmp, "rev-list", "--first-parent", "--timestamp", "--parents", "FETCH_HEAD")
