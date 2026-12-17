@@ -417,6 +417,22 @@ bash < tests/adr-index.sh
 builtin source tests/package.sh
 %%
 eval 'tests/run --changed'
+%%
+x=$(tests/run --changed)
+%%
+echo $(bash tests/package.sh 2>&1 | tail -1)
+%%
+echo `tests/run --changed`
+%%
+tests/isolation --help
+%%
+(cd /tmp && ls) && tests/run --changed
+%%
+(cd "$S/old" && git status) && bash tests/package.sh
+%%
+bash -co pipefail 'tests/run --changed'
+%%
+bash - tests/package.sh
 CASES
 miss=
 for c in "${cases[@]}"; do pt_slow "$c" || miss="$miss [${c%%$'\n'*}]"; done
@@ -439,7 +455,7 @@ EOF
 
 # 通す: 裏で回す呼び出し・すぐ返る形・軽い検査・読むだけ
 read_cases <<'CASES'
-hc run --json --bg --name a1409-ck -- tests/run --changed
+hc run --json --bg --name check -- tests/run --changed
 %%
 hc run --json --bg -- bash -c 'tests/run tests/package.sh > "$S/pkg.log" 2>&1'
 %%
@@ -471,9 +487,29 @@ bash tests/adr-index.sh --list
 %%
 bash tests/adr-index.sh --root "$S/r" --pending 0081 3
 %%
-tests/isolation --help
-%%
 tests/run -h
+%%
+git diff $(git merge-base HEAD origin/main) tests/run
+%%
+git diff $(git merge-base HEAD origin/main) tests/package.sh
+%%
+diff -u <(git show origin/main:tests/package.sh) tests/package.sh
+%%
+head -n $((10+5)) tests/package.sh
+%%
+git diff `git merge-base HEAD origin/main` tests/run
+%%
+grep -n $(echo flock) tests/run
+%%
+diff <(echo x) tests/adr-index.sh >/dev/null; wc -l tests/run
+%%
+cmp tests/package.sh <(git show HEAD:tests/package.sh) && echo same
+%%
+bash -no pipefail tests/package.sh
+%%
+bash -n <<'EOF'
+tests/run --changed
+EOF
 %%
 (tests/run --changed > "$S/x" 2>&1) &
 %%

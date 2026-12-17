@@ -22,11 +22,11 @@
 # もう1つの決まり: 2 分を超えうる検査（tests/run・tests/isolation と SLOW_SH の検査）を Bash の前で走らせる呼び出しを deny し、
 # 裏で回す手順（hc run --bg か Bash の run_in_background）を名指す理由の1行を返す。前で打つと Bash の時間切れで裏に回され、
 # 結果を読みに戻る手間が増えるか、待ちのループが止まらなくなる。走らせる形は、コマンドの位置のパス（tests/run・./run）、
-# bash・sh の台本の引数・-c（-lc などのまとめた形も）・heredoc・< で渡した台本、source・.・eval、ラッパー（timeout・env・time・
-# sudo・setsid・builtin・mise exec … --。値を取る option も飛ばす）の後ろ、andon issue record の -- の後ろ、"$(…)" の中を見る。
+# bash・sh の台本の引数・-c（-lc・-co などのまとめた形も）・単体の - の後ろ・heredoc・< で渡した台本、source・.・eval、ラッパー（timeout・env・time・
+# sudo・setsid・builtin・mise exec … --。値を取る option も飛ばす）の後ろ、andon issue record の -- の後ろ、$(…)・`…` の中（引用符の外も）を見る。サブシェルの中の cd は ) の後ろで戻す。
 # & で裏に回したリスト（( … ) &・{ …; } &・a | b &・a && b &）は通すが、同じ呼び出しの後ろで wait するか until・while の待ちを
 # 回すなら前と見る。通すもの: Bash の run_in_background、hc run の引数（走らせない語）、bash -n・-o noexec、command -v、
-# --help・-h、tests/run の --changed 以外の option、tests/adr-index.sh の --pending・--find・--list・--write-list、
+# tests/run の --changed 以外の option（--help・-h も）、tests/adr-index.sh の --pending・--find・--list・--write-list、
 # SLOW_SH に無い検査（bash tests/words.sh）、/ の無い名前（PATH を引く run）。見ないもの: 変数で組んだパス（bash tests/$t.sh）・
 # glob・ファイルに置いた台本の中・パイプで台本を渡す形（cat x | bash・xargs bash）・別に写した台本・根の外の clone や worktree の検査・
 # 一覧に無いラッパー（flock・watch など）。読み切れずに例外が出たら deny する。
@@ -83,6 +83,7 @@ class Seg:
         self.words, self.redirects, self.bodies, self.subs = [], [], [], []
         self.bg = False  # & で裏に回したリスト（( … ) &・{ …; } &・a | b &・a && b &）の中の塊
         self.inputs = []  # 入力のリダイレクト（< x）の先
+        self.enter = self.leave = 0  # この塊の前で入るサブシェル ( の数と、この塊の後ろで出る ) の数
 
 
 def substitution_end(text, i):
@@ -117,6 +118,10 @@ def scan(text):
     """シェルの字句を読み、コマンドの塊（Seg）の並びにする。引用符の中の演算子は語の一部。heredoc の本文は塊に付ける。"""
     segs, seg = [], Seg()
     start, stack = 0, []  # 今のリストの最初の塊の番号と、( と { で入る前のその番号
+    entering = 0  # まだ塊に付けていないサブシェルの ( の数
+
+    def nonempty(s_):
+        return bool(s_.words or s_.redirects or s_.bodies)
     pending = []  # 読みかけの heredoc（区切りの語, タブを外すか）
     word, has_word, quote = [], False, None
     i, n = 0, len(text)
@@ -185,6 +190,15 @@ def scan(text):
             while i < n and text[i] != "\n":
                 i += 1
             continue
+        # 引用符の外のコマンドの置き換え・プロセスの置き換え・算術（$(…)・`…`・<(…)・>(…)・$((…))）は1つの語にし、中身を別に読む。
+        # 括弧で塊を割ると、後ろの引数（git diff $(…) tests/run の tests/run）を走らせるコマンドと読み違える
+        if text.startswith(("$(", "<(", ">("), i) or c == "`":
+            end = substitution_end(text, i)
+            seg.subs.append(text[i + 1:end - 1] if c == "`" else text[i + 2:end - 1])
+            word.append(text[i:end])
+            has_word = True
+            i = end
+            continue
         op = next((o for o in OPS if text.startswith(o, i)), None)
         if op is None:
             word.append(c)
@@ -219,7 +233,15 @@ def scan(text):
                 stack.append(start)
             if seg.words[:1] == ["}"] and stack:
                 start = stack.pop()
+            if op == ")":  # サブシェルを出るのは、) の前の最後の塊の後ろ
+                last = seg if nonempty(seg) else next((x for x in reversed(segs) if nonempty(x)), None)
+                if last is not None:
+                    last.leave += 1
+            if nonempty(seg):
+                seg.enter, entering = entering, 0
             segs.append(seg)
+            if op == "(":
+                entering += 1
             if op == "&":
                 for s_ in segs[start:]:
                     s_.bg = True
@@ -233,8 +255,10 @@ def scan(text):
                 start = stack.pop()
             seg = Seg()
     end_word()
+    if nonempty(seg):
+        seg.enter = entering
     segs.append(seg)
-    return [s for s in segs if s.words or s.redirects or s.bodies]
+    return [s for s in segs if nonempty(s)]
 
 
 def command(words):
@@ -346,7 +370,6 @@ SLOW_SH = {
     "verify-andon.sh", "andon-issue.sh", "apply-main.sh", "words-selftest.sh",
 }
 QUICK_ADR = {"--pending", "--find", "--list", "--write-list"}  # tests/adr-index.sh のすぐ返る口
-HELP = {"-h", "--help"}
 OPTION_ARG = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}  # シェルの、次の語を取る option
 # 後ろのコマンドを走らせる語（WRAPPERS に足す。書き換えの決まりの WRAPPERS は変えない）
 SLIDE = WRAPPERS | {"time", "setsid", "builtin"}
@@ -362,7 +385,7 @@ VALUE_OPTS = {
 }
 WRAP_WORD = re.compile(r"^(?:[-+].*|\d[\d.]*[smhd]?|[A-Za-z_]\w*=.*|exec|x|--)$")  # ラッパーの後ろで飛ばす語（option・時間・変数・mise exec --）
 REASON_SLOW = (
-    "{t} は 2 分を超えうる（tests/run と tests/isolation はほかの回の鍵も待つ）ので、Bash の前で打たない。"
+    "{t} は 2 分を超えうる（tests/run はほかの回の鍵も待ち、tests/isolation は repo を写して全部を回す）ので、Bash の前で打たない。"
     "hc run --json --bg --name <名前> -- <command> で裏に回し、終わりの知らせのあと hc read <address> で読んで hc rm <address> で片付ける"
     "（AGENTS.md の tests/run --changed を裏で回す行の手順）か、Bash の run_in_background で回す。"
     "数秒で終わる検査は bash tests/<名前>.sh </dev/null で前で打てる。tests/adr-index.sh の --pending・--find・--list・--write-list も前で打てる。"
@@ -376,9 +399,7 @@ def slow_target(path, args, cur):
     if not p:
         return None
     if p in SLOW_ALWAYS:
-        if args and args[0] in HELP:
-            return None
-        # tests/run の --changed 以外の option は usage を出してすぐ終わる
+        # tests/run の --changed 以外の option（-h・--help も）は usage を出してすぐ終わる。tests/isolation は option を読まずに全部を回す
         if p == "tests/run" and args and args[0].startswith("-") and args[0] != "--changed":
             return None
         return p
@@ -389,25 +410,30 @@ def slow_target(path, args, cur):
     return None
 
 
+NOEXEC = False  # bash -n・-o noexec: 台本も heredoc も走らせない（None と分ける）
+
+
 def shell_slow(args, inputs, cur, depth):
     """bash・sh の引数（と入力のリダイレクト）が重い検査を走らせるなら、そのパス。"""
     m, has_c, stdin = 0, False, False
-    while m < len(args) and args[m][:1] in "-+" and args[m] not in ("-", "+"):
+    while m < len(args) and args[m][:1] in "-+" and args[m] != "+":
         a = args[m]
-        if a == "--":
+        if a in ("--", "-"):  # 単体の - も option の終わり（bash - tests/x.sh）
             m += 1
             break
-        if a in OPTION_ARG or re.match(r"^[-+][A-Za-z]*o$", a):  # -o pipefail・-euo pipefail・-o noexec
-            if a[0] == "-" and m + 1 < len(args) and args[m + 1] == "noexec":
-                return None  # 構文の確かめだけで走らせない
-            m += 2
-            continue
+        takes = a in OPTION_ARG or bool(re.match(r"^[-+][A-Za-z]*o$", a))  # -o pipefail・-euo pipefail・-co pipefail
         if not a.startswith("--"):
             letters = a[1:]
             if a[0] == "-" and "n" in letters:
-                return None  # 構文の確かめだけで走らせない
-            has_c = has_c or "c" in letters
-            stdin = stdin or "s" in letters
+                return NOEXEC  # 構文の確かめだけで走らせない（-n・-no pipefail）
+            if a[0] == "-":
+                has_c = has_c or "c" in letters
+                stdin = stdin or "s" in letters
+        if takes:
+            if a[0] == "-" and m + 1 < len(args) and args[m + 1] == "noexec":
+                return NOEXEC
+            m += 2
+            continue
         m += 1
     if has_c:
         return foreground_slow(args[m], cur, depth + 1) if m < len(args) else None
@@ -458,25 +484,31 @@ def exec_slow(words, inputs, cur, depth):
 
 def foreground_slow(text, cur, depth=0):
     """呼び出しが重い検査を前で走らせるなら、そのパス。& で裏に回したリストは、同じ呼び出しの後ろで wait するか
-    待ちのループ（until・while）を回すときだけ前と見る。hc run などで包んだ呼び出しは走らせない語として通す。"""
+    待ちのループ（until・while）を回すときだけ前と見る。hc run などで包んだ呼び出しは走らせない語として通す。
+    サブシェル（( … )）の中の cd は、) の後ろで元の場所に戻す。"""
     if depth > 3:
         return None
-    bg_slow = None
+    bg_slow, saved = None, []
     for seg in scan(text):
+        saved.extend([cur] * seg.enter)
         name, args = command(seg.words)
+        t = None
         if name == "cd":
             dest = next((a for a in args if not a.startswith("-")), None)
             cur = None if dest is None or dest == "-" else resolve(dest, cur)
-            continue
-        if bg_slow and not seg.bg and (name == "wait" or seg.words[:1] in (["until"], ["while"])):
+        elif bg_slow and not seg.bg and (name == "wait" or seg.words[:1] in (["until"], ["while"])):
             return bg_slow
-        t = None
-        for sub in seg.subs:
-            t = t or foreground_slow(sub, cur, depth + 1)
-        t = t or exec_slow(seg.words, seg.inputs, cur, depth)
-        if not t and name in SHELLS:
-            for body in seg.bodies:
-                t = t or foreground_slow(body, cur, depth + 1)
+        else:
+            for sub in seg.subs:
+                t = t or foreground_slow(sub, cur, depth + 1)
+            r = exec_slow(seg.words, seg.inputs, cur, depth)
+            t = t or r
+            if not t and r is not NOEXEC and name in SHELLS:
+                for body in seg.bodies:
+                    t = t or foreground_slow(body, cur, depth + 1)
+        for _ in range(seg.leave):
+            if saved:
+                cur = saved.pop()
         if t and seg.bg:
             bg_slow = bg_slow or t
         elif t:
