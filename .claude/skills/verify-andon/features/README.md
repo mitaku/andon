@@ -73,7 +73,7 @@
 
 | 機能 | ファイル | 動かし方の形 | 見る道 |
 |---|---|---|---|
-| 担当の起動 | [worker-launch.md](./worker-launch.md) | 本物の記録を読む | 記録は検証の担当だけ。最初の turn は起動した担当の端末を読み、ほかに担当が無ければ検証の担当自身の端末を読む |
+| 担当の起動 | [worker-launch.md](./worker-launch.md) | 本物の記録を読む | 記録は検証の担当だけ。最初の turn は起動した担当の端末を読み、ほかに担当が無ければ検証の担当自身の端末を読む。resume のあとの課題の tab はオーナーが見る |
 | 報告と ready | [report-ready.md](./report-ready.md) | 切り離して動かす | 検証の担当だけ |
 | gate | [gate.md](./gate.md) | 本物の記録を読む | 検証の担当だけ |
 | dispatcher のマージ | [merge.md](./merge.md) | 切り離して動かす | 検証の担当だけ |

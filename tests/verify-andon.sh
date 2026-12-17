@@ -10,6 +10,8 @@
 #      目次の「地図が覆わないもの」の節）を戻した写しでも落ちる
 #   6. 道の kanban の作り方: 受け継いだ KANBAN_ROOT が別の kanban を指していても、scripts/sandbox.sh の ledger_init はそこへ書かず、
 #      道の kanban を $tmp/project に作る（ledger_init だけを打つ）
+#   7. 道の JSON の切り出し: scripts/common.sh の step_json が、標準エラーの警告の行が JSON の前か後に混ざった step.out から、
+#      最初の JSON の文書だけを出す（6 と同じに、関数だけを打つ）
 # 道は1回も回さない（6 も ledger_init だけを打つ）。道が製品の今の形と食い違うことは、週1回の点検で落ちた機能として見つかる（ADR-0080 決めたこと 6。点検は ADR-0080 決めたこと 3（言及））。
 # 回し方は1つだけで、手元でも CI でも同じものを回す（ADR-0080 決めたこと 8）。全部の回が数十秒で終わる。
 # 誤りの出し方: 地図の誤り（地図を直せば消えるもの）は fail で1件ずつ出して先へ進み、終わり（finish）に件数を出して 1 で落ちる
@@ -280,6 +282,39 @@ if [ "$self" = true ]; then
     11) fail "sandbox.sh の ledger_init が道の kanban を作れない: $out" ;;
     *) die "6 の確かめが組めない（$rc）: $out" ;;
   esac
+fi
+
+# 7. 道の JSON の切り出し: step は標準エラーを step.out に混ぜるので、道は step_json で JSON の文書だけを切り出して jq で読む。
+#    警告の行が JSON の前か後に在る形・後の警告が } で終わる形・後の警告や本体の末尾に改行が無い形・1 行の文書の後に閉じない行か
+#    } で終わる行が続く形で、切り出した文書を jq が 0 で読み、警告の無いときと同じ値になる。common.sh は ok・fail を定めるので、
+#    子のシェルで読む。読めない形の名前を1行ずつ出す
+if [ "$self" = true ]; then
+  j=$tmp/step-json
+  mkdir -p "$j" || die "7 の置き場が作れない"
+  out=$(
+    export VERIFY_TMP=$j VERIFY_RUN=verify-json
+    . "$root/$skill/scripts/common.sh" || exit 2
+    want='{"a":1,"b":[1,2]}'
+    body=$'{\n  "a": 1,\n  "b": [\n    1,\n    2\n  ]\n}'
+    line='{"a":1,"b":[1,2]}'
+    t() {
+      printf '%s' "$2" >"$tmp/step.out" || exit 2
+      got=$(step_json | jq -c . 2>/dev/null) && [ "$got" = "$want" ] || echo "$1（読めた値: ${got:-空}）"
+    }
+    t 警告なし "$body"$'\n'
+    t 前の警告 $'andon: 警告 {x}\n'"$body"$'\n'
+    t 後の警告 "$body"$'\nandon: 警告\n'
+    t '後の警告が } で終わる' "$body"$'\nwarn: map[a:b]}\n'
+    t 後の警告に改行が無い "$body"$'\nwarn: x'
+    t 本体に改行が無い "$body"
+    t '1 行の本体の後に閉じない行' "$line"$'\n{"broken": \n'
+    t '1 行の本体の後に } で終わる行' "$line"$'\nwarn }\n'
+  ) || die "7 の確かめが組めない: $out"
+  if [ -z "$out" ]; then
+    ok "verify-andon: step_json は、警告の行が JSON の前か後に混ざった step.out から、最初の JSON の文書だけを切り出す"
+  else
+    fail "scripts/common.sh の step_json が JSON の文書を切り出せない形: $(sed ':a;N;$!ba;s/\n/／/g' <<<"$out")"
+  fi
 fi
 
 finish
