@@ -28,11 +28,11 @@ func TestReportLines(t *testing.T) {
 		"## 人に聞くこと\n" +
 		"- 問い"
 	want := []reportLine{
-		{"waived", "見送り（minor）:", false, false},
-		{"waived", "- a の修正", false, false},
-		{"waived", "* b の修正", false, false},
+		{"waived", "見送り（minor）:", true, false},
+		{"waived", "- a の修正", true, false},
+		{"waived", "* b の修正", true, false},
 		{"next", "- 次", false, false},
-		{"remember", "- 学び\r", false, false},
+		{"remember", "- 学び\r", true, false},
 		{"agents", "For AGENTS.md: 規則", false, false},
 		{"question", "- 問い", false, false},
 	}
@@ -73,8 +73,8 @@ func TestReportLinesSkipsPlanDiff(t *testing.T) {
 		"## Next\n" +
 		"- 計画との差: Next の節では拾う"
 	want := []reportLine{
-		{"remember", "- 学び", false, false},
-		{"remember", "- 学び 2", false, false},
+		{"remember", "- 学び", true, false},
+		{"remember", "- 学び 2", true, false},
 		{"next", "- 計画との差: Next の節では拾う", false, false},
 	}
 	if got := noKeeps(reportLines([]byte(body))); !reflect.DeepEqual(got, want) {

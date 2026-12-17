@@ -32,11 +32,11 @@ func TestCollectCountsEarlierKeeps(t *testing.T) {
 		other   int // 課題 2 の kept
 	}{
 		{"記録が無い", nil, 0, 0},
-		{"前の回で keep", []map[string]any{rec(ago(30*time.Hour), keep)}, 1, 0},
-		{"前の 2 回で keep", []map[string]any{rec(ago(200*time.Hour), keep), rec(ago(30*time.Hour), keep)}, 2, 0},
-		{"ほかの key の keep は数えない", []map[string]any{rec(ago(30*time.Hour), otherKeep)}, 0, 1},
-		{"その項目の無い回は数えない", []map[string]any{rec(ago(30*time.Hour), keep), rec(ago(25 * time.Hour))}, 1, 0},
-		{"1 つの記録に同じ key が 2 つあっても 1 回", []map[string]any{rec(ago(30*time.Hour), keep, keep)}, 1, 0},
+		{"前の回で keep", []map[string]any{rec(ago(8*24*time.Hour), keep)}, 1, 0},
+		{"前の 2 回で keep", []map[string]any{rec(ago(200*time.Hour), keep), rec(ago(8*24*time.Hour), keep)}, 2, 0},
+		{"ほかの key の keep は数えない", []map[string]any{rec(ago(8*24*time.Hour), otherKeep)}, 0, 1},
+		{"その項目の無い回は数えない", []map[string]any{rec(ago(8*24*time.Hour), keep), rec(ago(25 * time.Hour))}, 1, 0},
+		{"1 つの記録に同じ key が 2 つあっても 1 回", []map[string]any{rec(ago(8*24*time.Hour), keep, keep)}, 1, 0},
 		{"時刻を読めない記録の keep も数える", []map[string]any{rec("今朝", keep)}, 1, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -59,7 +59,7 @@ func TestCollectCountsEarlierKeeps(t *testing.T) {
 
 	// あとの回で閉じた項目は、前の回で keep でも出ない（kept は出た項目にだけ付く）。
 	closed := map[string]any{"key": key, "decision": "close"}
-	items, err := collectItems(t, now, 2, DefaultLimit, rec(ago(30*time.Hour), keep), rec(ago(2*time.Hour), closed))
+	items, err := collectItems(t, now, 2, DefaultLimit, rec(ago(8*24*time.Hour), keep), rec(ago(2*time.Hour), closed))
 	if err != nil {
 		t.Fatal(err)
 	}

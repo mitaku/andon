@@ -94,13 +94,16 @@ mv "$tmp/remote.away" "$tmp/remote.git"
 [[ $rc == 1 && ! -s $tmp/nomain ]]
 grep -q 'example.invalid/me/app の最新の main を取れない' "$tmp/nomain.err"
 echo 'ok collect: stops without items when the remote main cannot be read'
-jq -e '([.[].kind] | unique) == ["agents","issue","leftover","next","person","question","remember","unreadable","waived"]' "$tmp/items" >/dev/null
-echo 'ok collect: eight kinds and unreadable'
-# 「計画との差:」の行は項目にしない。学びの行は出る（ADR-0030 受け入れ条件 3）。
+jq -e '([.[].kind] | unique) == ["agents","issue","leftover","next","person","question","unreadable"]' "$tmp/items" >/dev/null
+echo 'ok collect: six kinds and unreadable'
+# 「計画との差:」の行は項目にしない（ADR-0030 受け入れ条件 3）。Remember の学びの行と、Report の節の見送りの行とその下の
+# 箇条書きも項目にしない。Remember の節の For AGENTS.md: の行は出る（ADR-0087 決めたこと 2、受け入れ条件 1・2）。
 grep -q '^計画との差: one の差なし' kanban/issues/*/report.md
-jq -e '[.[]|select(.kind=="remember")] | length==3 and all(.text|endswith("の学び"))' "$tmp/items" >/dev/null
+grep -q '^- one の学び' kanban/issues/*/report.md
+jq -e 'all(.[]; .kind != "remember" and .kind != "waived" and (.text|test("の学び|の修正|見送")|not))' "$tmp/items" >/dev/null
+jq -e '[.[]|select(.kind=="agents")] | length==3 and all(.text|endswith("の規則"))' "$tmp/items" >/dev/null
 jq -e 'all(.[]; .text|contains("計画との差")|not)' "$tmp/items" >/dev/null
-echo 'ok collect: the plan-diff line in Remember is not an item'
+echo 'ok collect: Remember lines and waived lines outside Next are not items'
 # 報告の無いオーナーの課題は項目にしない。読めない担当の報告は今までどおり出る（受け入れ条件 4）。
 jq -e --arg a "$answered" --arg w "$answered_who" 'all(.[]; .from != $a and .from != $w)' "$tmp/items" >/dev/null
 jq -e --arg b "$broken" '[.[]|select(.kind=="unreadable").from] == [$b]' "$tmp/items" >/dev/null
@@ -450,7 +453,8 @@ jq -e '[.items[]|select(.memory_kept)] | length==1 and .[0].decision=="fix" and 
 jq -e '[.items[]|select(.decision=="close")][0] | has("memory_kept")|not' "$rec" >/dev/null
 grep -q '消さずに残した memory' "$tmp/race-md"
 echo 'ok memory: a file rewritten after collect is kept with its index line, reason in the record'
-# 20 時間の内に keep にした項目は collect に出ない。key を名指せば見直せて、課題も memory も閉じられる（ADR-0047 決めたこと 19）。
+# 伏せる時間（memory は 20 時間、担当の無い課題は 7 日）の内に keep にした項目は collect に出ない。key を名指せば見直せて、
+# 課題も memory も閉じられる（ADR-0047 決めたこと 19・ADR-0087 決めたこと 4）。
 printf -- '伏せる学び\n' > "$mem/held.md"
 held_todo=$(kanban add '伏せる課題' --repo example.invalid/me/app)
 collect "$tmp/hold1" --limit 100
@@ -464,7 +468,7 @@ jq --arg t "$held_todo" '{goal:"hold",collected:(now|floor|todate),items:
 collect "$tmp/hold2" --limit 100
 jq -e --arg t "$held_todo" 'all(.[]; .from!="held" and .from!=$t)' "$tmp/hold2" >/dev/null
 [[ -f $mem/held.md ]]
-echo 'ok keep: held from collect within 20 hours'
+echo 'ok keep: held from collect within the hold'
 named=$(kanban add named)
 mkdir -p "kanban/issues/$named/library"
 cp "$tmp/hold2.raw" "kanban/issues/$named/library/items.json"
@@ -573,25 +577,28 @@ echo 'ok signal: a title cannot close the untrusted bracket in the summary'
 src=$(kanban add src --repo example.invalid/me/app)
 kanban report "$src" >/dev/null <<'REPORT'
 ## Report
-見送り（trivial）:
-- src の見送り
+作業
 ## Next
 - src の次
 - src の次の二
 - src の古い次
+見送り（trivial）:
+- src の見送り
 ## Remember
-- src の学び
-- src の学びの二
+- src の学びの行（項目にならない）
 REPORT
 kanban done "$src" >/dev/null
+# 判断の閉じ one-off は、Remember の行が項目にならない（ADR-0087 決めたこと 2）ので、memory の項目で見る。
+printf -- '- src の学び' > "$mem/src-learn.md"
+printf -- '- src の学びの二' > "$mem/src-learn2.md"
 open=$(kanban add '未担当の二' --repo example.invalid/me/app)
 judge=$(kanban add judge)
 jl=kanban/issues/$judge/library
 mkdir -p "$jl"
 "$script" triage collect --limit 100 > "$jl/items.json"
-# d <kind> <本文の末尾> <closing>: src の項目を close にする判定。closing が "-" なら欄を書かない。
+# d <kind> <本文の末尾> <closing>: src の項目（memory は src の置いたファイル）を close にする判定。closing が "-" なら欄を書かない。
 d() { jq -c --arg s "$src" --arg k "$1" --arg t "$2" --arg c "$3" \
-    '.items[]|select(.from==$s and .kind==$k and (.text|endswith($t)))|{key,commit,decision:"close",reason:("理由: "+$t)} + (if $c=="-" then {} else {closing:$c} end)' "$jl/items.json"; }
+    '.items[]|select((.from==$s or (.kind=="memory" and (.from|startswith("src-learn")))) and .kind==$k and (.text|endswith($t)))|{key,commit,decision:"close",reason:("理由: "+$t)} + (if $c=="-" then {} else {closing:$c} end)' "$jl/items.json"; }
 judge_with() { jq -s '{goal:"網",collected:"2026-11-19T00:00:00Z",items:.}' > "$jl/decisions.json"; }
 dry() { "$script" triage apply "$judge" --dry-run 2> "$tmp/err"; }
 refused() { set +e; "$@" >/dev/null 2> "$tmp/err"; local rc=$?; set -e; [[ $rc == 1 ]]; }
@@ -602,24 +609,24 @@ d next 'src の次' done | judge_with
 dry >/dev/null
 echo 'ok closing: a close without the closing field is refused, with it passes (AC 1)'
 # 受け入れ条件 2: 判断の閉じは決めた組み合わせだけ通る。
-for bad in "next|src の次|wont-happen" "remember|src の学び|wont-happen"; do
+for bad in "next|src の次|wont-happen" "memory|src の学び|wont-happen"; do
     IFS='|' read -r k t c <<<"$bad"
     d "$k" "$t" "$c" | judge_with
     refused dry && grep -q "閉じ方 $c は $k の項目に使えない" "$tmp/err" || die "$k の項目の閉じ方 $c を断らない"
 done
 jq -c --arg o "$open" '.items[]|select(.from==$o and .kind=="issue")|{key,commit,decision:"close",closing:"one-off",reason:"その場限り"}' "$jl/items.json" | judge_with
 refused dry && grep -q '閉じ方 one-off は issue の項目に使えない' "$tmp/err" || die "issue の項目の閉じ方 one-off を断らない"
-{ d waived 'src の見送り' wont-happen; d remember 'src の学び' one-off; } | judge_with
+{ d waived 'src の見送り' wont-happen; d memory 'src の学び' one-off; } | judge_with
 dry >/dev/null
 echo 'ok closing: judgment closes pass only in the decided pairs (AC 2)'
 # 受け入れ条件 8: --dry-run は判断の閉じを、本文・理由・出どころつきで別の表（review）に出す。根拠の閉じは出さない。
-{ d next 'src の次' done; d next 'src の次の二' gone; d waived 'src の見送り' wont-happen; d remember 'src の学び' one-off; } | judge_with
+{ d next 'src の次' done; d next 'src の次の二' gone; d waived 'src の見送り' wont-happen; d memory 'src の学び' one-off; } | judge_with
 dry > "$tmp/judge-plan"
-jq -e --arg s "$src" '.review | length==2 and all(.from==$s and .verdict=="none" and (.text|length>0) and (.reason|startswith("理由: ")))
-    and (map(.closing)|sort)==["one-off","wont-happen"] and (map(.text)|sort)==["- src の学び","- src の見送り"]' "$tmp/judge-plan" >/dev/null
+jq -e --arg s "$src" '.review | length==2 and all(.verdict=="none" and (.text|length>0) and (.reason|startswith("理由: ")))
+    and (map(.from)|sort)==([$s,"src-learn"]|sort) and (map(.closing)|sort)==["one-off","wont-happen"] and (map(.text)|sort)==["- src の学び","- src の見送り"]' "$tmp/judge-plan" >/dev/null
 echo 'ok dry-run: judgment closes come out in a separate table with text, reason and source (AC 8)'
 # 受け入れ条件 9: 判定なし・1件だけ「閉じてよい」は断り、kanban と記録の置き場が変わらない。
-wkey=$(d waived 'src の見送り' wont-happen | jq -r .key); rkey=$(d remember 'src の学び' one-off | jq -r .key)
+wkey=$(d waived 'src の見送り' wont-happen | jq -r .key); rkey=$(d memory 'src の学び' one-off | jq -r .key)
 snapshot > "$tmp/before"
 refused "$script" triage apply "$judge" && grep -q 'Chief of Staff の判定が 2 件足りない' "$tmp/err" || die "判定の無い判断の閉じ 2 件を断らない"
 snapshot > "$tmp/after"; cmp "$tmp/before" "$tmp/after"
@@ -655,7 +662,7 @@ grep -n '^## 閉じた' "$tmp/judge-md" | cut -d: -f2- > "$tmp/judge-heads"
 grep -q 'src の見送り | wont-happen' <<<"$(awk '/^## 閉じた（判断/{j=1} /^## 閉じた（根拠/{j=0} j' "$tmp/judge-md")"
 grep -q 'src の次の二 | gone' <<<"$(awk '/^## 閉じた（根拠/{e=1} /^## 直す/{e=0} e' "$tmp/judge-md")"
 rec=$(ls kanban/library/triage/*-"$judge".json)
-jq -e --arg h "$head" '.items | length==4 and all(.closing and .commit==$h)
+jq -e --arg h "$head" '.items | length==4 and all(.closing and (.commit==$h or (.key|contains(":memory:"))))
     and ([.[]|select(.verdict)] | length==2 and all(.verdict.verdict=="ok" and .verdict.by=="terminal:t50" and .verdict.at))' "$rec" >/dev/null
 echo 'ok apply: passes with every verdict; the summary puts judgment closes first, the record keeps closing, commit and verdict (AC 9・12)'
 # 受け入れ条件 13: 閉じ方の欄が無い前の記録も読める。前に閉じた key は出ない。
@@ -667,7 +674,7 @@ al=kanban/issues/$again/library
 mkdir -p "$al"
 "$script" triage collect --limit 100 > "$al/items.json"
 jq -e --arg k "$okey" --arg w "$wkey" 'all(.items[]; .key != $k and .key != $w)' "$al/items.json" >/dev/null
-r2=$(jq -c --arg s "$src" '.items[]|select(.from==$s and .kind=="remember" and (.text|endswith("学びの二")))|{key,commit,decision:"close",closing:"one-off",reason:"その場限り"}' "$al/items.json")
+r2=$(jq -c '.items[]|select(.from=="src-learn2" and .kind=="memory" and (.text|endswith("学びの二")))|{key,commit,decision:"close",closing:"one-off",reason:"その場限り"}' "$al/items.json")
 jq -n --argjson r "$r2" '{goal:"覆す",collected:"2026-11-19T00:00:00Z",items:[$r]}' > "$al/decisions.json"
 vout=$(verdict "$again" "$(jq -r .key <<<"$r2")" overturn)
 grep -q '覆す' <<<"$vout"
