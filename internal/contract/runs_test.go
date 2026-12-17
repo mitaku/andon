@@ -67,6 +67,10 @@ func TestCheckRuns(t *testing.T) {
 			"受け入れ条件 A3 の記録 runs/2.json の終了コード 127 が期待（fail）と違う", nil},
 		{"fail を期待して signal で止まった", func(t *testing.T, l string) { putRun(t, l, 2, "fail", -1, sha, true) }, []Acceptance{row("A3", 2)},
 			"受け入れ条件 A3 の記録 runs/2.json の終了コード -1 が期待（fail）と違う", nil},
+		{"fail を期待して実行できない（126）", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 126, sha, true) }, []Acceptance{row("A3", 2)},
+			"受け入れ条件 A3 の記録 runs/2.json の終了コード 126 が期待（fail）と違う", nil},
+		{"fail を期待して shell が子の signal を写した（130）", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 130, sha, true) }, []Acceptance{row("A3", 2)},
+			"受け入れ条件 A3 の記録 runs/2.json の終了コード 130 が期待（fail）と違う", nil},
 		{"pass を期待する記録が変更のある木", func(t *testing.T, l string) { putRun(t, l, 1, "pass", 0, sha, true) }, []Acceptance{row("A1", 1)},
 			"受け入れ条件 A1 の記録 runs/1.json は commit していない変更のある木で撮った", nil},
 		{"head と違う commit の記録は断らず古いと返す", func(t *testing.T, l string) {
