@@ -272,7 +272,7 @@ for k in "$ws"/projects/*/kanban; do
   [ -f "$k/log.jsonl" ] || continue
   slug=${k%/kanban}; slug=${slug##*/}
   cos=$(sed -n 's/^chief_of_staff: *//p' "$k/config.yaml" 2>/dev/null | tr -d "\"'" | sed -n 1p)
-  # 履歴は 1 行ずつ読む（cell_rows）。row は読めた行の番号（ledger.Log と同じ数え方で、merge の記録の row と比べる）
+  # 履歴は 1 行ずつ読む（cell_rows）。row は読めた行の番号（読めない行の無い履歴では ledger.Log と同じ番号で、merge の記録の row と比べる）
   all=$(cell_rows "$k/log.jsonl")
   rows=$(jq -c 'select(.change.status)' <<<"$all")
   while IFS=$'\t' read -r id row by; do

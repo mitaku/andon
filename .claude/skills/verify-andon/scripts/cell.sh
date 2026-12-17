@@ -47,9 +47,12 @@ echo "dispatcher の記録を読む間: $d_at から ${d_until:-今}まで（dis
 cell_unread=$tmp/cell-unread.txt
 : >"$cell_unread"
 # window <下の端（「-」なら時刻で絞らない）> <上の端（空なら無し）> [<jsonl>…]: 1行ずつ読み、.at が間に入る object の行を出す。引数が無ければ標準入力。
-# 読めない行の数を控えに書いてから出す（読み手が終わりを読んだときには控えが書き終わっている）
+# 読めない行の数を控えに書いてから出す（読み手が終わりを読んだときには控えが書き終わっている）。
+# kanban の履歴（名前が log.jsonl のファイル）は、kanban の行の形（ledger.Row）で読めない object の行も読めない行に数える。
+# 欄 at・by・id・routine・fired が文字列でも null でもない行と、change・config が object でも null でもない行で、kanban の CLI は書かない。
+# 数えずに出すと、後ろの jq（select(.change.status) など）がその行で止まり、その行から後ろを黙って落とす
 window() {
-  local t=$1 u=$2 f name buf out bad nul; shift 2
+  local t=$1 u=$2 f name buf out bad nul ledger; shift 2
   [ $# -gt 0 ] || set -- -
   buf=$tmp/cell-window.$BASHPID
   for f in "$@"; do
@@ -62,8 +65,15 @@ window() {
     # コマンド置換は NUL を黙って捨てるので、先に数える
     nul=$(tr -cd '\000' <"$buf" | wc -c)
     [ "$nul" = 0 ] || cell_mark "$name: NUL を $nul バイト含む"
-    out=$(tr -d '\000' <"$buf" | jq -cR --arg t "$t" --arg u "$u" 'if test("^[ \t\r]*$") then empty
-      else (try fromjson catch null) as $v | if ($v | type) == "object" then $v | select($t == "-" or (.at >= $t and ($u == "" or .at < $u))) else "unread" end end') \
+    ledger=false
+    [[ "$name" != */log.jsonl && "$name" != log.jsonl ]] || ledger=true
+    out=$(tr -d '\000' <"$buf" | jq -cR --arg t "$t" --arg u "$u" --argjson ledger "$ledger" 'if test("^[ \t\r]*$") then empty
+      else (try fromjson catch null) as $v
+      | if ($v | type) != "object" then "unread"
+        elif $ledger and any($v | to_entries[]; (.value | type) as $y
+          | (.key | IN("at", "by", "id", "routine", "fired")) and $y != "string" and $y != "null"
+            or (.key | IN("change", "config")) and $y != "object" and $y != "null") then "unread"
+        else $v | select($t == "-" or (.at >= $t and ($u == "" or .at < $u))) end end') \
       || { cell_mark "$name: 読めない（jq が失敗）"; continue; }
     bad=$(grep -c '^"' <<<"$out")
     [ "$bad" = 0 ] || cell_mark "$name: 読めない行 $bad 行"
@@ -78,7 +88,8 @@ cell_list() { sort -u "$cell_unread" | sed ':a;N;$!ba;s/\n/・/g'; }
 since() { window "$a_at" "$a_until" "$@"; }
 dsince() { window "$d_at" "$d_until" "$@"; }
 # cell_rows <log.jsonl>: kanban の履歴を since と同じに 1 行ずつ読み、時刻で絞らずに、JSON の object の行に番号 row を足して出す。
-#   row は読めた行だけを 1 から数える（ledger.Log と同じに、読めない行を飛ばして数える）。読めない行は since と同じに控え、
+#   row は読めた行だけを 1 から数える（読めない行を飛ばして数える。読めない行の無い履歴では ledger.Log の番号と同じ。読めない行のある
+#   履歴では、JSON の null だけの行のように kanban と数え方が違いうるが、その回は道が未確認で終わる）。読めない行は since と同じに控え、
 #   そのあとの ok を note に替えて道を未確認で終える。jq -n '[inputs]' や jq -s で履歴を丸ごと読むと、壊れた行が 1 行あるだけで
 #   その kanban の記録がまるごと空になり、jq に 1 行ずつ読ませると壊れた行から後ろを黙って落とすので、セルの履歴はこれで読む
 cell_rows() { window - "" "$1" | jq -c -n '[inputs] | to_entries[] | .value + {row: (.key + 1)}'; }

@@ -56,8 +56,8 @@ before=$(sums)
 
 # ms-flow: 期間の流れが履歴どおり数えられる（片付いた 1・残った WIP 1）
 step "ms-flow: andon metrics show --json を打つ" "$andon" metrics show --json
-jq -c '{project, since, until, closed: .flow.closed, wip_end: .flow.wip_end}' "$tmp/step.out" 2>/dev/null | sed 's/^/  measure: /'
-jq -e '.flow.closed.count == 1 and .flow.wip_end == 1' "$tmp/step.out" >/dev/null \
+jq -c '{project, since, until, closed: .flow.closed, wip_end: .flow.wip_end}' <(step_json) 2>/dev/null | sed 's/^/  measure: /'
+jq -e '.flow.closed.count == 1 and .flow.wip_end == 1' <(step_json) >/dev/null \
   && ok "ms-flow: 片付いた課題 1・期間の終わりの WIP 1 を数える" \
   || fail "ms-flow: 流れの数が履歴と違うか、JSON が読めない"
 

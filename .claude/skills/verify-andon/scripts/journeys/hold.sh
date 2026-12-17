@@ -72,7 +72,7 @@ sed 's/^/  gh.calls: /' "$tmp/gh.calls"
 : >"$tmp/gh.calls"
 step "hd-gate-wait: 止めている課題に andon issue gate を打つ" "$andon" issue gate "$id"
 rc=$?
-[ "$rc" = 5 ] && jq -e --arg w "$why" '.decision == "wait" and (.reasons[0] | contains($w))' "$tmp/step.out" >/dev/null \
+[ "$rc" = 5 ] && jq -e --arg w "$why" '.decision == "wait" and (.reasons[0] | contains($w))' <(step_json) >/dev/null \
   && [ ! -s "$tmp/gh.calls" ] && ! compgen -G "$lib/gate/*.json" >/dev/null \
   && ok "hd-gate-wait: gate は終了コード 5 の wait で理由の課題 $why を名指し、GitHub を読まず記録も書かない" \
   || fail "hd-gate-wait: 止めているのに gate が wait でないか、GitHub を読んだか、記録を書いた"
@@ -89,7 +89,7 @@ cleared=false
 : >"$tmp/gh.calls"
 step "hd-worker: 担当が消したあとに andon issue gate を打つ" "$andon" issue gate "$id"
 rc=$?
-[ "$cleared" = true ] && [ "$rc" = 5 ] && jq -e --arg w "$why" '.decision == "wait" and (.reasons[0] | contains($w))' "$tmp/step.out" >/dev/null && [ ! -s "$tmp/gh.calls" ] \
+[ "$cleared" = true ] && [ "$rc" = 5 ] && jq -e --arg w "$why" '.decision == "wait" and (.reasons[0] | contains($w))' <(step_json) >/dev/null && [ ! -s "$tmp/gh.calls" ] \
   && ok "hd-worker: 担当が消した hold は止めたままと読み、gate は wait のまま" \
   || fail "hd-worker: 担当が hold を消したら gate が止めを外した"
 

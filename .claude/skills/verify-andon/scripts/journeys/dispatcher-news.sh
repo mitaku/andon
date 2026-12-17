@@ -144,7 +144,8 @@ for k in "$ws"/projects/*/kanban; do
   s=${k%/kanban}; s=${s##*/}
   # 課題の状態の移り（問いの状態の行を除く）を「id 時刻 状態」で1度だけ読む
   # 読めなければ（壊れた行で途中までしか読めないときも）、撃つ前に片付いた課題を片付いていないと読みうるので、その kanban は未確認と出して数えない
-  if ! moves=$(jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' "$k/log.jsonl" 2>/dev/null); then
+  # 履歴は cell_rows で 1 行ずつ読む。壊れた行は控えて道を未確認にし、その後ろの行も読む
+  if [ ! -f "$k/log.jsonl" ] || ! moves=$(cell_rows "$k/log.jsonl" | jq -r 'select(.id != null and (.change | type) == "object" and (.change | has("status")) and ((.change | has("question")) | not)) | "\(.id) \(.at) \(.change.status)"' 2>/dev/null); then
     echo "  | $s: kanban の履歴 log.jsonl を読めないので、この kanban の撃った回は数えない（未確認）"
     continue
   fi

@@ -131,9 +131,9 @@
   ```
   まず App のウィンドウを前に出し、Files パネルを開いたまま打つ。`git status: 0` なら、この数え方では Files の走査が見えないので、次の段も未確認と書く。1 以上なら、次に App のウィンドウを裏にして（ほかの窓を前に出して）からもう一度打つ。裏にしている間は、App の中でフォーカスやフォルダを替えない。裏で打った回が `git status: 0` なら動いた。1 以上なら FAIL と書く。
   - 別のマシンが Windows のスペースがあれば、そこの端末で Files パネルを開き、木が出れば動いた。そのようなマシンが無ければ未確認と書く。
-  - **WSL の interop が警告を出す環境でリンクを開く（`bt-files-plus`）。** 端末を WSL で動かす Windows の App が無ければ未確認と書く。あれば、先にその App の WSL の端末で `out=$(cmd.exe /c exit 0 2>&1 >/dev/null); rc=$?; echo "終了コード $rc 警告 $(printf '%s\n' "$out" | grep -c UtilTranslatePathList)"` を打つ。終了コードが 0 でないか、行が出なければ、interop が動いていないので未確認と書く。`警告 0` なら、この環境は PATH の警告（`UtilTranslatePathList`）を出さないので、未確認と書く。`警告 1` 以上なら、オーナーが次を見る。
-    1. Files パネルで `.md` を開き、プレビューの `https://` のリンクを押す。`.html` を開き、「Open in browser」を押す。
-    2. どちらもブラウザでページが開き、パネルに誤りの文が出なければ動いた。
+  - **WSL の interop が警告を出す環境でリンクを開く（`bt-files-plus`）。** 端末を WSL で動かす Windows の App が無ければ未確認と書く。あれば、先に置いた mod が開けない理由をパネルに出す版かを見る。ホストで `c=$(grep -c 'Cannot start ${program}' "<App の置き場>/mods/files-plus/main.js"); echo "終了コード $? 数 $c"` を打ち、`終了コード 0` でなければ（前の版か読めない）、誤りを出さない版では見ても証拠にならないので未確認と書く。次に、その App が起動した WSL の端末で `out=$(cmd.exe /c exit 0 2>&1 >/dev/null); rc=$?; echo "終了コード $rc 警告 $(printf '%s\n' "$out" | grep -c UtilTranslatePathList)"` を打つ。終了コードが 0 でないか、行が出なければ、interop が動いていないので未確認と書く。`警告 0` なら、この環境は PATH の警告（`UtilTranslatePathList`）を出さないので、未確認と書く。`警告 1` 以上なら、オーナーが次を見る。誤りの文は、押したあと別のファイルを開くと消えるので、押すたびにその場で見る。`https://` のリンクを持つ `.md` か `.html` が木に無ければ、その種類は未確認と書く。
+    1. Files パネルで `.md` を開き、プレビューの `https://` のリンクを押し、パネルを見る。`.html` を開き、「Open in browser」を押し、パネルを見る。
+    2. どちらもブラウザでページが開き、押した直後のパネルに誤りの文が出なければ動いた。
     3. ページが開いたのに誤りの文（`UtilTranslatePathList` などの警告の写し）が出れば FAIL と書き、ページが開かなければ、出た文を写して FAIL と書く。
   - 木の中の `png`・`.mmd`・`.md`・`.html` のファイルを 1 つずつ押し、絵・図・整形された Markdown・「Open in browser」のボタンのある HTML の文が出れば、プレビューは残っている。どれかが「Binary file · no text preview」かソースのままなら FAIL と書く。そのようなファイルが木に無い種類は未確認と書く。
   - 埋め込みの形（`bare`）は、レイアウト `andon` では使わないので、写しで見る。ホストの `<App の置き場>/layouts/andon.json` を同じフォルダの `andon-bare.json` に写し、写しの `"id": "files"` の block の `content` を `{ "mod": "files-plus", "props": { "bare": true } }` に替える（レイアウトの名前はファイルの名前）。App でレイアウトを `andon-bare` に替え、Files パネルに枠と角の丸みが無く、見出しが低く（`Files` の字が太字でなく）、`.md` を開くと見出しに Source のボタンが出れば動いた。パネルが出ないか、枠が残れば FAIL と書く。App が写しのレイアウトを出さないか読めないと言うときは未確認と書く。見たらレイアウトを `andon` に戻し、写しを消す。

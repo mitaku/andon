@@ -375,6 +375,8 @@ GH
     t 'base の最新を求めない' lax "$g/none.json" 0 '働かない（strict=false gate=true'
     t '印を必須にしない' nogate "$g/none.json" 0 '働かない（strict=true gate=false'
     t 'マージの方式が rebase' works "$g/rebase.json" 0 '働かない（strict=true gate=true merge=rebase）'
+    echo '{"repos": {"github.com/example/sample-site": {"merge": "Rebase"}}}' >"$g/unknown.json" || exit 2
+    t 'マージの方式が知らない値' works "$g/unknown.json" 3 '未確認（'
   )
   if [ -z "$out" ]; then
     ok "verify-andon: gate.md の ruleset の台本は、per_page=100 で読み、権限・404・5xx・形の違い・100 件以上を未確認（3）と読み、読めたときだけ働くかを決める"
@@ -385,8 +387,10 @@ fi
 
 # 9. 本物の記録を読む道の読めない記録（scripts/cell.sh）: 偽のセル（applied.json・kanban の履歴・dispatcher の記録）を一時の置き場に作り、
 #    道を回す。偽の hc・kanban・gh を PATH の先頭に置き、HOME と XDG_STATE_HOME も偽のセルに向けるので、セルの本物には届かない。
-#    a. 壊れた行を 1 行混ぜた log.jsonl で、stacked と gate は、読めない行の note を出して 3（未確認）で終わる。gate は壊れた行の
-#       後ろの review の行も読む（gt-skip の行に出る。履歴を丸ごと読むと、壊れた行 1 行でその kanban の記録が空になる）
+#    a. 壊れた行と、kanban の行の形でない object の行（change が文字列）を 1 行ずつ混ぜた log.jsonl で、stacked と gate は、
+#       読めない行 2 行の note を出して 3（未確認）で終わる。gate は、履歴を読む 4 か所のどれでも 2 行の後ろの行を読む
+#       （behind の stacked_on の行〈gt-record〉・status を変えた端末〈gt-route〉・閉じた問いの出た行〈gt-headless〉・review の行〈gt-skip〉。
+#       履歴を丸ごと読むと壊れた行 1 行でその kanban の記録が空になり、形でない行を数えずに出すと後ろの jq がそこで止まる）
 #    b. 検証する commit を当てた回の記録に switched_at が無いとき、dsince で dispatcher の記録を読む gate と dispatcher-news は、
 #       間に dispatcher の記録（gate の記録・届けた通知）があっても読まず、ok を出さずに 3 で終わる
 #    合わない形の名前を1行ずつ出す
@@ -396,25 +400,44 @@ if [ "$self" = true ]; then
   out=$(
     J=$root/$skill/scripts/journeys
     a40=$(printf 'a%.0s' {1..40}) c40=$(printf 'c%.0s' {1..40})
-    printf '%s\n' '#!/bin/sh' \
-      '[ "$1" = show ] && { echo '"'"'{"issue":{"repo":"github.com/example/sample-site","deliverable":"report","status":"review"}}'"'"'; exit 0; }' \
-      'exit 1' >"$c/bin/kanban" || exit 2
+    # 偽の kanban: show だけに答える。P-1 は PR 無しで review にいる報告の課題で、問い 1 は gate が判定できずに出した問い。P-2 は doing
+    cat >"$c/bin/kanban" <<'K' || exit 2
+#!/bin/sh
+[ "$1" = show ] || exit 1
+case $2 in
+  P-1) echo '{"issue":{"repo":"github.com/example/sample-site","deliverable":"report","status":"review"},"questions":[{"n":1,"answer":"gate が判定できずに出した問い。gate が今の head で決め直した"}]}' ;;
+  P-2) echo '{"issue":{"repo":"github.com/example/sample-site","status":"doing"}}' ;;
+  *) exit 1 ;;
+esac
+K
     printf '#!/bin/sh\nexit 1\n' >"$c/bin/gh" || exit 2
     chmod +x "$c/bin/kanban" "$c/bin/gh" || exit 2
-    # cell <名前> <switched_at の欄（空なら無し）> [<壊れた行>]: 偽のセルを $c/<名前> に作る。偽の hc は dispatcher を当てたパッケージで live と答える
+    # cell <名前> <switched_at の欄（空なら無し）> [<読めない行>…]: 偽のセルを $c/<名前> に作る。読めない行は履歴の 3 行目から並べ、
+    # 後ろに P-2 の積んだ行・P-1 の問いの行と review の行と dispatcher が閉じた行・P-2 を Chief of Staff が doing にした行を置く。
+    # P-2 には behind の gate の記録（報告の commit がその head）を置く。偽の hc は dispatcher を当てたパッケージで live と答える
     cell() {
-      local d=$c/$1 k=$c/$1/ws/projects/p/kanban
-      mkdir -p "$d/pkg" "$d/state/andon/dispatcher" "$d/run" "$d/bin" "$k/issues/P-1/library/gate" || exit 2
+      local d=$c/$1 k=$c/$1/ws/projects/p/kanban l
+      mkdir -p "$d/pkg" "$d/state/andon/dispatcher" "$d/run" "$d/bin" "$k/issues/P-1/library/gate" "$k/issues/P-1/library/questions" \
+        "$k/issues/P-2/library/gate" || exit 2
       echo "{\"commit\": \"$a40\", \"applied_at\": \"2026-01-01T00:00:00Z\"$2, \"previous\": []}" >"$d/pkg/applied.json" || exit 2
       echo '{}' >"$d/pkg/gate.json" || exit 2
       printf 'chief_of_staff: tc\n' >"$k/config.yaml" || exit 2
+      shift 2
       {
         echo '{"at":"2026-01-01T00:00:10Z","by":"terminal:tc","config":{"chief_of_staff":"tc"}}'
         echo '{"at":"2026-01-01T00:00:20Z","by":"terminal:tc","id":"P-1","change":{"add":"x","deliverable":"report"}}'
-        [ -z "${3:-}" ] || echo "$3"
+        for l in "$@"; do echo "$l"; done
+        echo '{"at":"2026-01-01T00:00:40Z","by":"terminal:tc","id":"P-2","change":{"add":"y","stacked_on":"P-3"}}'
+        echo '{"at":"2026-01-01T00:00:50Z","by":"terminal:tg","id":"P-1","change":{"question":1,"status":"open"}}'
         echo '{"at":"2026-01-01T00:01:00Z","by":"terminal:tw","id":"P-1","change":{"status":"review"}}'
+        echo '{"at":"2026-01-01T00:01:10Z","by":"terminal:dispatcher","id":"P-1","change":{"question":1,"status":"received"}}'
+        echo '{"at":"2026-01-01T00:02:10Z","by":"terminal:tc","id":"P-2","change":{"status":"doing"}}'
       } >"$k/log.jsonl" || exit 2
       echo '{"commit":"bbbb"}' >"$k/issues/P-1/library/report.json" || exit 2
+      echo '{"from":"gate"}' >"$k/issues/P-1/library/questions/1.json" || exit 2
+      echo "{\"commit\":\"$c40\"}" >"$k/issues/P-2/library/report.json" || exit 2
+      echo "{\"at\":\"2026-01-01T00:02:00Z\",\"id\":\"P-2\",\"pr\":\"https://github.com/example/sample-site/pull/2\",\"head\":\"$c40\",\"tier\":\"A\",\"decision\":\"behind\",\"merged\":false,\"reasons\":[\"前の課題 P-3 の PR がまだ main に入っていない\"]}" \
+        >"$k/issues/P-2/library/gate/$c40.json" || exit 2
       printf '%s\n' '#!/bin/sh' \
         "[ \"\$1 \$2\" = 'get dispatcher' ] && { echo '{\"state\":\"live\",\"argv\":[\"$d/pkg/bin/andon\",\"dispatcher\",\"run\"],\"created_ms\":4102444800000,\"labels\":{\"role\":\"dispatcher\"}}'; exit 0; }" \
         'exit 1' >"$d/bin/hc" && chmod +x "$d/bin/hc" || exit 2
@@ -426,18 +449,24 @@ if [ "$self" = true ]; then
         ANDON_WORKSPACE="$d/ws" XDG_STATE_HOME="$d/state" HOME="$d" bash "$J/$2.sh" </dev/null >"$c/$1.$2.out" 2>&1
     }
     lines() { grep -E '^(ok|FAIL|note)' "$1" | sed ':a;N;$!ba;s/\n/／/g'; }
-    cell broken ', "switched_at": "2026-01-01T00:00:05Z"' '{"at": "2026-01-01T00:00:3'
-    unread="note 読めない行のある記録を読んだ（$c/broken/ws/projects/p/kanban/log.jsonl: 読めない行 1 行）"
-    for j in stacked gate; do
-      rc=0; run broken "$j" || rc=$?
-      [ "$rc" = 3 ] && grep -qF "$unread" "$c/broken.$j.out" && ! grep -q '^ok ' "$c/broken.$j.out" \
-        || echo "a. 壊れた行のある log.jsonl で $j が読めない行の note を出して 3 で終わらない（終了コード $rc・$(lines "$c/broken.$j.out")）"
+    cell broken ', "switched_at": "2026-01-01T00:00:05Z"' '{"at": "2026-01-01T00:00:3' '{"at":"2026-01-01T00:00:35Z","by":"terminal:tc","id":"P-9","change":"x"}'
+    # stacked は、積んだ行を除いた写し（broken-s）で回す（偽のセルは積んだ課題の gate の記録や前の課題を揃えないので、積んだ行があると FAIL になる）
+    cp -r "$c/broken" "$c/broken-s" || exit 2
+    grep -v '"stacked_on"' "$c/broken/ws/projects/p/kanban/log.jsonl" >"$c/broken-s/ws/projects/p/kanban/log.jsonl" || exit 2
+    for x in broken-s:stacked broken:gate; do
+      n=${x%%:*} j=${x#*:}
+      rc=0; run "$n" "$j" || rc=$?
+      [ "$rc" = 3 ] && grep -qF "note 読めない行のある記録を読んだ（$c/$n/ws/projects/p/kanban/log.jsonl: 読めない行 2 行）" "$c/$n.$j.out" \
+        && ! grep -qE '^(ok|FAIL) ' "$c/$n.$j.out" \
+        || echo "a. 読めない行のある log.jsonl で $j が読めない行 2 行の note を出して 3 で終わらない（終了コード $rc・$(lines "$c/$n.$j.out")）"
     done
-    grep -q '^  | P-1: pr 無し・報告の課題' "$c/broken.gate.out" || echo "a. gate が壊れた行の後ろの review の行を読まない（gt-skip に P-1 の行が無い）"
+    grep -q '^  | P-1: pr 無し・報告の課題' "$c/broken.gate.out" || echo "a. gate が読めない行の後ろの review の行を読まない（gt-skip に P-1 の行が無い）"
+    grep -q '^  | P-2: 前の PR 待ちのあと Chief of Staff（terminal:tc）が doing に動かした' "$c/broken.gate.out" \
+      || echo "a. gate が読めない行の後ろの status の行を読まない（gt-route に P-2 の行が無い）"
+    grep -q '^  | P-1#1: 出た行 4・その前の最後の review の行 5・閉じた行 6' "$c/broken.gate.out" \
+      || echo "a. gate が読めない行の後ろの問いの行を読まない（gt-headless に P-1#1 の行が無いか、行の番号が読めた行で数えていない）"
     cell nosw ''
     echo '{"at":"2026-01-01T00:02:00Z","id":"P-1","kind":"review"}' >"$c/nosw/state/andon/dispatcher/p.delivered.jsonl" || exit 2
-    echo "{\"at\":\"2026-01-01T00:02:00Z\",\"pr\":\"https://github.com/example/sample-site/pull/1\",\"head\":\"$c40\",\"tier\":\"A\",\"decision\":\"approve\",\"merged\":false,\"reasons\":[]}" \
-      >"$c/nosw/ws/projects/p/kanban/issues/P-1/library/gate/$c40.json" || exit 2
     for j in gate dispatcher-news; do
       rc=0; run nosw "$j" || rc=$?
       [ "$rc" = 3 ] && grep -q '^note dispatcher が切り替わった時刻が決まらないので、dispatcher が書いた記録を読まない' "$c/nosw.$j.out" \
@@ -462,18 +491,20 @@ if [ "$self" = true ]; then
   echo '{"commit": "aaaaaaa", "applied_at": "2026-01-01T00:00:00Z", "switched_at": "2026-01-01T00:00:05Z", "previous": []}' >"$b/pkg/applied.json" \
     || die "10 の置き場が作れない"
   i=0
-  for at in 2026-06-01T99:99:99Z zzzz 2026-13-01T00:00:00Z 2025-12-31T23:59:59Z 2026-01-01T00:03:00Z; do
+  # P-1〜P-3 は形だけ合う時刻か英字、P-4 は間の前、P-5 は間の中、P-6 は数の at、P-7 は at が無い
+  for at in '"2026-06-01T99:99:99Z"' '"zzzz"' '"2026-13-01T00:00:00Z"' '"2025-12-31T23:59:59Z"' '"2026-01-01T00:03:00Z"' 20260101000300 -; do
     i=$((i + 1))
     mkdir -p "$k/issues/P-$i/library" || die "10 の置き場が作れない"
     echo "{\"at\":\"2026-01-01T00:01:00Z\",\"role\":\"worker\",\"profile\":\"claude-medium\",\"issue\":\"P-$i\"}" >"$k/issues/P-$i/library/launches.jsonl"
     echo "{\"at\":\"2026-01-01T00:02:0${i}Z\",\"by\":\"terminal:tc\",\"id\":\"P-$i\",\"change\":{\"status\":\"done\"}}" >>"$k/log.jsonl"
-    echo "{\"at\":\"$at\"}" >"$k/issues/P-$i/library/outcome.json"
+    if [ "$at" = - ]; then echo '{}'; else echo "{\"at\":$at}"; fi >"$k/issues/P-$i/library/outcome.json"
   done
   got=$(env VERIFY_TMP="$b/run" VERIFY_RUN=verify-breakdown VERIFY_PACKAGE="$b/pkg" ANDON_WORKSPACE="$b/ws" XDG_STATE_HOME="$b/state" HOME="$b" \
     bash -c '. "$1/cell.sh" && . "$1/breakdown.sh" && breakdown_check' _ "$root/$skill/scripts" </dev/null 2>&1) || die "10 の breakdown_check が終わらない: $got"
   out=$(
     for i in 1 2 3; do grep -q "^note ot-breakdown: p/P-$i の結果の記録 .* が読めない" <<<"$got" || echo "P-$i の形だけ合う時刻か英字の at を読めないと読まない"; done
     grep -q '^note ot-breakdown: p/P-4 の結果の記録 .* より前' <<<"$got" || echo "P-4 の間の前の at を前と読まない"
+    for i in 6 7; do grep -q "^note ot-breakdown: p/P-$i の結果の記録 .* の at が無いか文字列でない" <<<"$got" || echo "P-$i の数の at か無い at を読めないと読まない"; done
     grep -q '^FAIL ot-breakdown: .*/P-5/library/outcome.json に breakdown のキーが無い' <<<"$got" || echo "P-5 の間の中の at を比べない"
     [ "$(grep -c '^FAIL ' <<<"$got")" = 1 ] || echo "間の外の at を比べた（FAIL の行が P-5 の 1 行でない）"
   )

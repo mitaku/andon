@@ -198,11 +198,12 @@
   case $r in '"'*|'') echo "未確認（ruleset の${r:+$(jq -r . <<<"$r")}${r:-出力が空}）"; exit 3 ;; esac
   t=/workspace/gate.local.json
   if [ -e "$t" ]; then m=$(jq -r --arg k "github.com/$1" '.repos[$k].merge // ""' "$t") || { echo "未確認（$t が読めない）"; exit 3; }; else m=; fi
+  case $m in '' | squash | merge | rebase) ;; *) echo "未確認（$t の merge が知らない値 $m）"; exit 3 ;; esac
   jq -r --arg m "$m" 'if .strict and .gate and $m != "rebase" then "働く" else "働かない（strict=\(.strict) gate=\(.gate) merge=\($m)）" end' <<<"$r"
   SH
   ```
 
-  `働く` が出た repo だけが働く。base の最新（`strict`）と印 `andon/gate` の必須（`gate`）がどちらも `true` で、マージの方式が `rebase` でないことで、どれか1つでも欠ければ `働かない` と欠けたものが出る（base の最新を求めても印を必須にしない repo・マージの方式が `rebase` の repo も働かない）。台本は gate（`internal/gate/ruleset.go` の `ReadReserve`・`ParseRules`）と同じに、規則を `per_page=100` で 1 ページ読み、読めないときは働くとも働かないとも決めない。`gh api` が 0 以外で終わる（権限が無い・404・5xx・上限）・応答が JSON の配列でないか規則の形が違う・規則が 100 件以上ある（切れているかもしれない）・`required_status_checks` の規則の `parameters` に `strict_required_status_checks_policy`（真偽）と `required_status_checks`（配列）が無いときは、`未確認（<理由>）` の 1 行を出して終了コード 3 で終わる。そのときは設定のせいと読まず、ふつうの未確認として理由を書く。終了コードが 0・3 のどちらでもないか、出力が空のときも同じに未確認と書く。読み方が gate と同じに決めることは、`tests/verify-andon.sh` の 8 が、この台本を偽の `gh` で打って見る。
+  `働く` が出た repo だけが働く。base の最新（`strict`）と印 `andon/gate` の必須（`gate`）がどちらも `true` で、マージの方式が `rebase` でないことで、どれか1つでも欠ければ `働かない` と欠けたものが出る（base の最新を求めても印を必須にしない repo・マージの方式が `rebase` の repo も働かない）。台本は gate（`internal/gate/ruleset.go` の `ReadReserve`・`ParseRules`）と同じに、規則を `per_page=100` で 1 ページ読み、読めないときは働くとも働かないとも決めない。`gh api` が 0 以外で終わる（権限が無い・404・5xx・上限）・応答が JSON の配列でないか規則の形が違う・規則が 100 件以上ある（切れているかもしれない）・`required_status_checks` の規則の `parameters` に `strict_required_status_checks_policy`（真偽）と `required_status_checks`（配列）が無いときは、`未確認（<理由>）` の 1 行を出して終了コード 3 で終わる。そのときは設定のせいと読まず、ふつうの未確認として理由を書く。終了コードが 0・3 のどちらでもないか、出力が空のときも同じに未確認と書く。ruleset の読み方が gate と同じに決めることは、`tests/verify-andon.sh` の 8 が、この台本を偽の `gh` で打って見る。マージの方式は、gate と違い、作業ツリーの条件表をそのまま読む（gate は HEAD の、オーナーが書いた条件表をパッケージの条件表に重ねて読み、知らない値を誤りにする）。`merge` が `squash`・`merge`・`rebase` のどれでもなければ、台本が未確認を出す。条件表に commit していない書き換えがある（`git -C /workspace status --short gate.local.json` が何か出す）か、最後に変えた commit の author がオーナーでなければ、gate とは違う値を読んでいるので、働くかを未確認と書く。
   gate の記録の `reserve_update` が `false` か無いことは、働かない設定の証拠にしない（gate が誤って働かないと決めても同じ形になる）。`reserve_update` が `true` の記録があれば、働く repo がある証拠として出来事を読む。どの repo も働かない設定と読めたら、これらの出来事は未確認のまま残す。動いたとも壊れとも書かず、`evidence` に「仕組みが働く repo が無い（<repo> は <欠けたもの。base の最新・印 andon/gate の必須・rebase でないマージの方式のどれか>）」と設定を書いて、出来事が起きたのに読めなかった未確認と分ける。報告の `## Next` に試しの課題の頼みを毎回は書かず、仕組みが働く repo を用意するかは Chief of Staff が決める。予約を外す行と予約の控え（衝突しているときの `conflict`）は働かない repo でも起きるので、そこは読む。
 
 - `gate` は `andon issue gate` を本物の課題に打つと、その課題の記録と GitHub の status を書く。検証の担当は打たない。読むだけにする。
