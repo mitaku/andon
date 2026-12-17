@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math/big"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -446,9 +447,28 @@ func WriteState(path string, v any) error {
 	return writeFile(path, Marshal(v))
 }
 
-func writeFile(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+// writeFile は path と同じフォルダに一時ファイルを O_EXCL で作って（os.CreateTemp。置かれた symlink を辿らない）書き、
+// path に置き換える。決まった一時の名前（<path>.tmp）で開くと、前もって置かれた symlink を辿って置き場の外を書き換えた。
+// 置き換え（rename）は path が symlink でも symlink の方を置き換え、指す先を書かない。
+func writeFile(path string, b []byte) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmp) //nolint:errcheck // 一時ファイルの片付け。返す誤りは書けなかった方
+		}
+	}()
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Chmod(0o644)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

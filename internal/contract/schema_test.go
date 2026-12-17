@@ -340,3 +340,70 @@ func TestDeliveredKindsMatchNotification(t *testing.T) {
 		t.Fatalf("notification の kind %v と delivered の kind %v が違う", n, d)
 	}
 }
+
+// TestWriteDoesNotFollowPlacedLinks は、置き場に前もって置かれた symlink（決まった一時の名前 <path>.tmp・ファイルそのもの）を
+// 辿って、置き場の外のファイルを書き換えたり作ったりしないかを見る。Write と WriteState は同じ口（writeFile）を通る。
+func TestWriteDoesNotFollowPlacedLinks(t *testing.T) {
+	good := Report{Commit: strings.Repeat("a", 40)}
+	for _, c := range []struct {
+		name  string
+		write func(path string) error
+	}{
+		{"Write", func(p string) error { return Write(p, SchemaReport, good) }},
+		{"WriteState", func(p string) error { return WriteState(p, map[string]any{"x": 1}) }},
+	} {
+		dir, outside := t.TempDir(), t.TempDir()
+		path := filepath.Join(dir, "report.json")
+		victim := filepath.Join(outside, "victim")
+		if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// 決まった一時の名前に、在るファイルを指す symlink
+		if err := os.Symlink(victim, path+".tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(path); err != nil {
+			t.Fatalf("%s: 書けない: %v", c.name, err)
+		}
+		if b, _ := os.ReadFile(victim); string(b) != "keep" {
+			t.Fatalf("%s: 一時の名前の symlink を辿って置き場の外を書き換えた: %q", c.name, b)
+		}
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("%s: 置き場に通常のファイルが無い: %v %v", c.name, fi, err)
+		}
+		// 決まった一時の名前に、無いファイルを指す symlink（辿ると置き場の外に作る）
+		dangling := filepath.Join(outside, "created")
+		if err := os.Remove(path + ".tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dangling, path+".tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(path); err != nil {
+			t.Fatalf("%s: 書けない: %v", c.name, err)
+		}
+		if _, err := os.Lstat(dangling); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: 一時の名前の symlink を辿って置き場の外にファイルを作った", c.name)
+		}
+		// ファイルそのものが symlink でも、指す先を書き換えない（置き換えるのは symlink の方）
+		link := filepath.Join(dir, "linked.json")
+		if err := os.Symlink(victim, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(link); err != nil {
+			t.Fatalf("%s: 書けない: %v", c.name, err)
+		}
+		if b, _ := os.ReadFile(victim); string(b) != "keep" {
+			t.Fatalf("%s: ファイルの symlink を辿って置き場の外を書き換えた: %q", c.name, b)
+		}
+		// 一時ファイルを残さない（置いた symlink のほかに）
+		ents, _ := os.ReadDir(dir)
+		var names []string
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		if want := []string{"linked.json", "report.json", "report.json.tmp"}; !slices.Equal(names, want) {
+			t.Fatalf("%s: 置き場の顔ぶれ %v, want %v", c.name, names, want)
+		}
+	}
+}
