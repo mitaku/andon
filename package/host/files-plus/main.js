@@ -285,6 +285,9 @@ async function cacheFile(root, path, on) {
       if (b64.code !== 0) throw new Error(b64.stderr.trim() || "Cannot read this file");
       const bytes = b64.stdout.trim();
       if (!bytes) throw new Error("This file is empty");
+      // Changed by Andon: the base64 must be the size stat read. A file that grew after stat is cut where exec
+      // stops reading (8 MiB), and a cut copy would stay in the cache under the right file's hash.
+      if (bytes.length !== 4 * Math.ceil(size / 3)) throw new Error("The file changed while it was copied: not copied");
       const text = `${out}.b64`;
       try {
         await fs.writeFile(text, bytes);

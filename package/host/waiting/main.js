@@ -151,11 +151,19 @@ function putHandoff(cx, got, before) {
 // A web link: http(s) only, anything else could name a program.
 const WEB = /^https?:\/\/[^\s]+$/i;
 
-// Web links open in the person's browser.
-function openWeb(url) {
-  if (!WEB.test(url)) return;
+// Web links open in the person's browser. Null when it opened (or the link isn't a web link), else why not,
+// in one line, for the row to show. As files-plus's openWith: a program that doesn't start or that fails says
+// why; explorer.exe exits 1 even when it opened the link, so 1 with nothing on stderr is taken as opened.
+async function openWeb(url) {
+  if (!WEB.test(url)) return null;
   const platform = window()?.platform;
-  exec(platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open", [url]).catch(() => {});
+  const program = platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open";
+  let r;
+  try { r = await exec(platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open", [url]); }
+  catch (e) { return `Not opened: can't start ${program}: ${firstLine(e?.message ?? e)}`; }
+  const said = firstLine(r?.stderr);
+  if (r?.code === 0 || (program === "explorer.exe" && r?.code === 1 && !said)) return null;
+  return `Not opened: ${said || `${program} failed (exit ${r?.code ?? "unknown"})`}`;
 }
 
 export default class Waiting extends View {
@@ -262,6 +270,7 @@ export default class Waiting extends View {
     this.failed = new Map();
     this.copied = new Set();
     this.copyFailed = new Map();
+    this.openFailed = new Map();
   }
 
   // The copy button on a task row: the handoff text of its issue, from the row's project on its machine.
@@ -347,6 +356,18 @@ export default class Waiting extends View {
       .text_color(t.muted).child(text);
   }
 
+  // A row's web link, opened in the browser: why it didn't open shows on the row (k) until the next try.
+  // The rows of another place (forget) or another sweep have their own map, so a late answer lands nowhere.
+  openLink(k, url, cx) {
+    const failed = this.openFailed;
+    failed.delete(k);
+    cx.spawn(async (cx) => {
+      const reason = await openWeb(url);
+      if (reason) failed.set(k, reason);
+      cx.notify();
+    });
+  }
+
   link(t, id, text, act) {
     return div().id(id).px(8).h(22).flex_none().flex().items_center().rounded(6).bg(t.raised).text_size(11.5).text_color(t.foreground)
       .cursor_pointer().hover((s) => s.bg(t.hover))
@@ -387,7 +408,7 @@ export default class Waiting extends View {
       const links = (Array.isArray(i.links) ? i.links : []).filter((u) => typeof u === "string" && WEB.test(u));
       if (links.length) parts.push(label("Links"), ...links.map((u, n) => div().id(`waiting-link-${k}-${n}`).text_size(12)
         .text_color(t.accent).px(6).py(2).rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { cx.stop_propagation(); openWeb(u); })
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openLink(k, u, cx); })
         .child(u)));
     }
     // Left for later: why, and the day it calls again when there is one (ADR-0062 decision 8).
@@ -411,6 +432,8 @@ export default class Waiting extends View {
     if (failed) parts.push(div().id(`waiting-answer-failed-${k}`).text_size(12).text_color(t.blocked).child(failed));
     const copyFailed = this.copyFailed.get(k);
     if (copyFailed) parts.push(div().id(`waiting-handoff-failed-${k}`).text_size(12).text_color(t.blocked).child(copyFailed));
+    const openFailed = this.openFailed.get(k);
+    if (openFailed) parts.push(div().id(`waiting-open-failed-${k}`).text_size(12).text_color(t.blocked).child(openFailed));
     if (i.holds?.length) parts.push(label("Waiting behind it"), line(i.holds.join(", "), t.muted));
     const ways = [];
     const picked = this.answerable(i) ? this.picked.get(i.question) : undefined;
@@ -419,7 +442,7 @@ export default class Waiting extends View {
       ways.push(this.link(t, `waiting-answer-${k}`, busy ? "Answering…" : `Answer "${i.ask.options[picked].label}"`,
         (cx) => this.answer(i, picked, cx)));
     }
-    if (i.kind === "merge" && i.pr) ways.push(this.link(t, `waiting-pr-${k}`, "Open PR", () => openWeb(i.pr)));
+    if (i.kind === "merge" && i.pr) ways.push(this.link(t, `waiting-pr-${k}`, "Open PR", (cx) => this.openLink(k, i.pr, cx)));
     // A task: its handoff text for your own Claude Code, to the clipboard (ADR-0081 decision 9).
     if (i.kind === "task") ways.push(this.link(t, `waiting-handoff-${k}`, this.copied.has(k) ? "Copied" : "Copy for Claude Code", (cx) => this.copy(i, cx)));
     if (chief) ways.push(this.link(t, `waiting-cos-${k}`, "Go to Chief of Staff", () => run("agent.focus", { terminal: chief.address })));
@@ -484,6 +507,7 @@ export default class Waiting extends View {
     this.skipped = new Set();
     this.copied = new Set();
     this.copyFailed = new Map();
+    this.openFailed = new Map(); // row key -> why its link didn't open
     // A dialog takes the keyboard when it opens (focus can't move during a render).
     cx.timer.after(30, () => this.handle.focus());
     for (const p of this.pairs) if (SLUG.test(p.project)) this.readPair(p, cx);
@@ -635,7 +659,7 @@ export default class Waiting extends View {
       if (!chief) return;
       run("agent.focus", { terminal: chief.address });
       this.closeSweep();
-    } else if (k === "o") { const url = this.sweepLink(r); if (!url) return; openWeb(url); }
+    } else if (k === "o") { const url = this.sweepLink(r); if (!url) return; this.openLink(r.key, url, cx); }
     else if (k === "y") { if (r?.item.kind !== "task") return; this.sweepCopy(r, cx); }
     else if (k === "enter" || /^[1-9]$/.test(k)) {
       if (!r || !this.takes(r) || Date.now() - this.arrived < SWEEP.settleMs) { cx.stop_propagation(); return; }
@@ -708,7 +732,7 @@ export default class Waiting extends View {
     else if (i.kind === "decision" && !this.sweepAnswerable(r)) state = ["Answer it to the Chief of Staff.", t.dim];
     else if (i.kind === "merge") state = ["Merge it on GitHub.", t.dim];
     if (state) parts.push(div().id("sweep-state").pt(6).text_size(12.5).text_color(state[1]).child(state[0]));
-    const failed = this.failed.get(k) ?? this.copyFailed.get(k);
+    const failed = this.failed.get(k) ?? this.copyFailed.get(k) ?? this.openFailed.get(k);
     if (failed) parts.push(div().id("sweep-failed").text_size(12.5).text_color(t.blocked).child(failed));
     if (this.copied.has(k)) parts.push(div().id("sweep-copied").text_size(12.5).text_color(t.foreground).child("Copied for Claude Code"));
     return v_flex().id(`sweep-row-${k}`).gap(3).children(parts);
