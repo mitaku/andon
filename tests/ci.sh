@@ -529,7 +529,20 @@ git -C "$v" init -q
 git -C "$v" -c user.name=t -c user.email=t@example.com add -A
 git -C "$v" -c user.name=t -c user.email=t@example.com commit -qm base
 git -C "$v" update-ref refs/remotes/origin/main HEAD
-vrun() { env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" ANDON_BIN=unused GITHUB_ACTIONS=false "$@" >"$vo/out" 2>&1 || die "run --changed が落ちた: $(cat "$vo/out")"; }
+# 偽の go: 写しの repo には go.mod が無いので、tests/run --changed が打つ root の go test を偽物に替える。打たれた引数・作業フォルダ・
+# GOFLAGS・標準入力・鍵の fd 9 を受け継いだか・鍵が持たれているかを1行に控え、VGO_EXIT で終える
+mkdir -p "$vo/bin" "$vo/tmp"
+cat >"$vo/bin/go" <<'GO'
+#!/usr/bin/env bash
+if [ -e /proc/self/fd/9 ]; then fd9=yes; else fd9=no; fi
+if flock -n "$ANDON_TEST_LOCK" true; then lock=free; else lock=held; fi
+echo "args=[$*] pwd=[$PWD] goflags=[${GOFLAGS:-}] stdin=[$(cat)] fd9=$fd9 lock=$lock" >>"$VRUN_GO"
+[ "${VGO_EXIT:-0}" = 0 ] || echo "偽の go test が落ちた"
+exit "${VGO_EXIT:-0}"
+GO
+chmod +x "$vo/bin/go"
+venv=(env ANDON_TEST_LOCK="$vo/lock" VRUN_OUT="$vo/got" VRUN_GO="$vo/go.log" TMPDIR="$vo/tmp" GOFLAGS='-run=^$ -v' ANDON_BIN=unused GITHUB_ACTIONS=false)
+vrun() { "${venv[@]}" PATH="$vo/bin:$PATH" "$@" >"$vo/out" 2>&1 <<<keyboard || die "run --changed が落ちた: $(cat "$vo/out")"; }
 # 製品の Go のファイル1つだけの木（ADR-0080 受け入れ条件 2）と、道のスクリプトを1つ変えた木で、どちらも verify-andon.sh を選んで走らせる
 mkdir -p "$v/internal/x" && echo 'package x' >"$v/internal/x/x.go"
 rm -f "$vo/got"; vrun bash "$v/tests/run" --changed HEAD
@@ -545,6 +558,90 @@ grep -qE 'verify-andon\.sh は(地図の形だけ|変えたものに関係する
 if grep -qE 'verify-andon\.sh は(地図の形だけ|変えたものに関係する場面)' "$vo/out"; then die "run --changed: verify-andon.sh の回し方の印の行を出す: $(cat "$vo/out")"; fi
 git -C "$v" checkout -q -- .claude/skills/verify-andon/scripts/journeys/gate.sh
 ok "run --changed: 製品の Go のファイル1つだけの木でも道のスクリプトを1つ変えた木でも、verify-andon.sh を同じ回し方で選んで走らせる"
+
+# 3d. run --changed: 選んだ tests/*.sh に、root の package の Go のテスト（go test .）を、変えたものによらず1本足して並べる。root の
+#     テスト（workflow_test.go など）は tests/ の下の Go でないファイルも読み、tests/ の下の文書だけを変えた差分でも落ちる。前は
+#     --changed が root の go test を打たず、手元が通って CI の go の job で初めて落ちた。その形（tests/ の下の文書だけを変えた木）と、
+#     docs/ の下だけ・知らないパスだけ・tests/ の検査の台本だけ・何も変えていない木で、go test . を repo の根で1回、ほかの検査と同じに
+#     （受け継いだ GOFLAGS を空白で上書きし、標準入力を閉じ、鍵の fd を渡さず、鍵を持ったまま）打ち、表に行を出し、一時の台本を
+#     残さないことを見る。GOFLAGS は、テストを1本も走らせずに ok と出す形（-run=^$）を渡しておき、go に届かないことを見る。
+#     go test が落ちたら表に FAIL の行を出して 1 で終わり、ほかの検査は走らせる。go が PATH に無ければ mise で打ち、mise も無ければ
+#     理由を出して落ちる。上の 3b の写しの repo と偽の go を使う
+want_go="args=[test .] pwd=[$v] goflags=[ ] stdin=[] fd9=no lock=held"
+vgo() { # vgo <説明>: 今の木で tests/run --changed を打ち、go test . が1回、決めた形で打たれ、表に ok の行が出たことを見る
+  rm -f "$vo/go.log" "$vo/got"
+  vrun bash "$v/tests/run" --changed HEAD
+  [ "$(cat "$vo/go.log" 2>/dev/null)" = "$want_go" ] || die "run --changed: $1 で root の go test . を決めた形で1回打たない: $(cat "$vo/go.log" 2>/dev/null)／$(cat "$vo/out")"
+  grep -qE '^\| [^ ]*/go-test-root\.sh \| ok \|' "$vo/out" || die "run --changed: $1 で表に go test . の ok の行が無い: $(cat "$vo/out")"
+  grep -qF '→ 走らせる: go test . ' "$vo/out" || die "run --changed: $1 で走らせるものの行に go test . が無い: $(cat "$vo/out")"
+  [ "$(cat "$vo/got" 2>/dev/null)" = ran ] || die "run --changed: $1 で tests/*.sh を走らせない: $(cat "$vo/out")"
+  if compgen -G "$vo/tmp/tests-run-go.*" >/dev/null; then die "run --changed: $1 で一時の台本の置き場が残った: $(ls "$vo/tmp")"; fi
+}
+vgo '何も変えていない木'
+mkdir -p "$v/docs" && echo '# x' >"$v/tests/README.md"
+vgo 'tests/ の下の文書だけを変えた木'
+grep -qF ': 1 個 → 走らせる: ' "$vo/out" || die "run --changed: 前提が崩れた: 変えたものが tests/README.md の1個でない: $(cat "$vo/out")"
+rm "$v/tests/README.md"
+echo '# x' >"$v/docs/x.md"
+vgo 'docs/ の下だけを変えた木'
+rm "$v/docs/x.md"
+echo x >"$v/NEW-unknown"
+vgo '知らないパスだけを変えた木'
+rm "$v/NEW-unknown"
+echo '# x' >>"$v/tests/verify-andon.sh"
+vgo 'tests/ の検査の台本だけを変えた木'
+git -C "$v" checkout -q -- tests/verify-andon.sh
+# 照らしが当たる場合があること: 打った形が1つ違う控えは want_go と合わない
+[ "${want_go/fd9=no/fd9=yes}" != "$want_go" ] && [ "${want_go/lock=held/lock=free}" != "$want_go" ] && [ "${want_go/stdin=[]/stdin=[keyboard]}" != "$want_go" ] \
+  || die "上の want_go の照らしが何も見ていない"
+# go test . が落ちたら: 表に FAIL の行と偽の go の出力を出し、ほかの検査は走らせ、1 で終わる（落ちた go test を ok の表で隠さない）
+vfail() { # vfail <説明> <PATH>: 落ちる回を打ち、終了コードと表と後片付けを見る。出力は $vo/out に置く
+  rm -f "$vo/go.log" "$vo/got"
+  set +e
+  "${venv[@]}" VGO_EXIT=1 PATH="$2" bash "$v/tests/run" --changed HEAD >"$vo/out" 2>&1 </dev/null
+  st=$?
+  set -e
+  [ "$st" = 1 ] || die "run --changed: $1 で 1 で終わらない（exit $st）: $(cat "$vo/out")"
+  grep -qE '^\| [^ ]*/go-test-root\.sh \| FAIL\(1\) \|' "$vo/out" || die "run --changed: $1 で表に go test . の FAIL の行が無い: $(cat "$vo/out")"
+  grep -qF '| tests/verify-andon.sh | ok |' "$vo/out" || die "run --changed: $1 でほかの検査の行が無い: $(cat "$vo/out")"
+  [ "$(cat "$vo/got" 2>/dev/null)" = ran ] || die "run --changed: $1 でほかの検査を走らせない: $(cat "$vo/out")"
+  if compgen -G "$vo/tmp/tests-run-go.*" >/dev/null; then die "run --changed: $1 で一時の台本の置き場が残った: $(ls "$vo/tmp")"; fi
+}
+vfail 'root の go test . が落ちた回' "$vo/bin:$PATH"
+grep -qF '偽の go test が落ちた' "$vo/out" || die "run --changed: 落ちた go test . の出力を出さない: $(cat "$vo/out")"
+# go test . が通り、tests/*.sh が落ちた回も 1 で終わる（go test . を足した道で、検査の落ちを呑まない）
+printf '%s\n' 'echo ran >"$VRUN_OUT"; exit 3' >"$v/tests/verify-andon.sh"
+set +e
+"${venv[@]}" PATH="$vo/bin:$PATH" bash "$v/tests/run" --changed HEAD >"$vo/out" 2>&1 </dev/null
+st=$?
+set -e
+[ "$st" = 1 ] || die "run --changed: go test . が通り tests/*.sh が落ちた回に 1 で終わらない（exit $st）: $(cat "$vo/out")"
+grep -qF '| tests/verify-andon.sh | FAIL(3) |' "$vo/out" || die "run --changed: 落ちた tests/*.sh の FAIL の行が無い: $(cat "$vo/out")"
+git -C "$v" checkout -q -- tests/verify-andon.sh
+# go が PATH に無い: mise があれば mise exec -- go test . で打ち、mise も無ければ理由を出して落ちる。go か mise を持つ PATH の置き場は、
+# その2つを除いて写した置き場に替える
+nogo=$vo/nogo
+mkdir -p "$nogo/mise-bin"
+p2=
+IFS=: read -r -a pdirs <<<"$PATH"
+for d in "${pdirs[@]}"; do
+  if [ -x "$d/go" ] || [ -x "$d/mise" ]; then
+    s=$nogo/$((${#p2} + 1))
+    mkdir -p "$s"
+    for e in "$d"/*; do case ${e##*/} in go | mise) ;; *) [ ! -x "$e" ] || ln -sf "$e" "$s/" ;; esac; done
+    d=$s
+  fi
+  p2=${p2:+$p2:}$d
+done
+printf '%s\n' '#!/usr/bin/env bash' 'echo "mise $*" >>"$VRUN_GO"' 'exit "${VGO_EXIT:-0}"' >"$nogo/mise-bin/mise"
+chmod +x "$nogo/mise-bin/mise"
+if PATH=$p2 command -v go >/dev/null; then die "前提が崩れた: go を除いた PATH に go がある"; fi
+rm -f "$vo/go.log" "$vo/got"
+"${venv[@]}" PATH="$nogo/mise-bin:$p2" bash "$v/tests/run" --changed HEAD >"$vo/out" 2>&1 </dev/null || die "run --changed: go が無く mise がある回が落ちた: $(cat "$vo/out")"
+[ "$(cat "$vo/go.log" 2>/dev/null)" = 'mise exec -- go test .' ] || die "run --changed: go が無いとき mise で go test . を打たない: $(cat "$vo/go.log" 2>/dev/null)"
+vfail 'go も mise も無い回' "$p2"
+grep -qF 'FAIL go が PATH に無く、mise も無い。root の go test . を回せない' "$vo/out" || die "run --changed: go も mise も無い理由を出さない: $(cat "$vo/out")"
+ok "run --changed: 選んだ tests/*.sh に root の go test . を、変えたものによらず1本足し、ほかの検査と同じに並べて表に出す。落ちたら 1 で終わる"
 
 # 4. isolation: 番兵に数千のファイルを書かれても、出力はフォルダごとの件数のまとめで1画面に収まり、全部の差分はファイルに残る。
 #    まとめに隠れずに、別の置き場への小さな書き込みと読んだファイルも出る。go test を偽の go に替えて、tests/isolation を回す。

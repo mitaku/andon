@@ -6,6 +6,9 @@
 #   --changed [base] 変えたものに関係する検査だけ（tests/lib/scope.sh。image の検査は image に関係するときだけ）。
 #                    変えたものは <base>（既定は origin/main との merge-base）からの差分と、未 commit・未追跡のファイル。
 #                    <base> は commit。commit でなければ断る（ファイルを渡すと、git diff がパスと読んで変えたものを取り違える）。
+#                    選んだ tests/*.sh に、root の package の Go のテスト（go test .）を、変えたものによらず1本足して並べる。
+#                    root のテスト（workflow_test.go など）は tests/・.github/workflows/ などの Go でないファイルを読むので、Go を
+#                    変えない差分でも落ちる。表には一時の台本（go-test-root.sh）の行で出る。
 #   <tests/x.sh>...  渡した検査だけ（打った所からのパス。tests/ の直下の .sh だけ）。鍵も標準入力も表もほかの回と同じ。
 #                    検査に引数は渡さない。--changed と混ぜない。
 # 手元では --changed、全部は CI に任せる。go test ./... は別に打つ。検査は標準入力を閉じて走る（端末の入力を待って止まらない）。
@@ -79,5 +82,20 @@ changed=$( {
   git ls-files --others --exclude-standard
 } | sort -u)
 mapfile -t tests < <(bash tests/lib/scope.sh <<<"$changed")
-echo "変えたもの（$(git rev-parse --short "$base") から）: $(grep -c . <<<"$changed" || true) 個 → 走らせる: ${tests[*]}"
-exec bash tests/lib/run-tests.sh "${tests[@]}"
+echo "変えたもの（$(git rev-parse --short "$base") から）: $(grep -c . <<<"$changed" || true) 個 → 走らせる: go test . ${tests[*]}"
+# root の Go のテストは、変えたものによらず毎回回す（Go の test の cache が読んだファイルの変化を見るので、変わらない回は数秒）。
+# 選ぶと、選び方の漏れで手元を素通りし、CI の go の job で初めて落ちる。一時の台本にして run-tests.sh に1本の検査として渡す
+# （鍵・標準入力・表・終了コードがほかの検査と同じ。台本は終わるときに自分の置き場を消す）。go が PATH に無ければ mise で打つ
+gd=$(mktemp -d "${TMPDIR:-/tmp}/tests-run-go.XXXXXX")
+{
+  echo '# tests/run --changed が書いた一時の台本: root の package の Go のテスト'
+  printf 'trap %q EXIT\n' "rm -rf $(printf %q "$gd")"
+  printf 'cd %q\n' "$PWD"
+  # 環境と go の設定ファイル（go env -w）の GOFLAGS を消す。-run=^$・-skip・-count=0・-list などがあると、テストを1本も走らせずに ok と出る。
+  # 空の GOFLAGS は go の設定ファイルの値に負けるので、空白1つで上書きする
+  echo "export GOFLAGS=' '"
+  echo 'if command -v go >/dev/null; then go test .; exit; fi'
+  echo 'if command -v mise >/dev/null; then mise exec -- go test .; exit; fi'
+  echo 'echo "FAIL go が PATH に無く、mise も無い。root の go test . を回せない"; exit 1'
+} >"$gd/go-test-root.sh"
+exec bash tests/lib/run-tests.sh "$gd/go-test-root.sh" "${tests[@]}"
