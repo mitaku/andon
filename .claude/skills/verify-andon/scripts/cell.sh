@@ -12,7 +12,8 @@
 #   見回りを終えるまでに前のパッケージが書いた記録も間に入る。その記録を読み分ける段〈otel.sh の ot-breakdown・ot-breakdown-codex〉は端が決まらないと扱う）
 # since と dsince は記録を1行ずつ読む。JSON の object として読めない行（途中で切れた行・壊れた行・object でない値）は飛ばしてその後ろも読み、
 #   読めない行があったファイルを控える。控えがある回は、そのあとの ok を「読めない行のある記録を読んだ」の note に替え、道の終了コード 0 を 3（未確認）にする。
-#   読めない行は時刻で絞れず、間の出来事を数え落としているかもしれないため。空の行は読めない行に数えない。無いファイル（当たらない glob）は今までどおり黙って飛ばす
+#   読めない行は時刻で絞れず、間の出来事を数え落としているかもしれないため。空の行は読めない行に数えない。NUL を含むファイル（落ちたあとに NUL で埋まった区間）は、
+#   NUL を除いて読んだうえで読めない行のあるものと控える。無いファイル（当たらない glob）は今までどおり黙って飛ばすが、先の無い symlink は読めないと控える
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 ws=${ANDON_WORKSPACE:-/workspace}
 pkg=${VERIFY_PACKAGE:-/opt/andon}
@@ -29,9 +30,10 @@ hit=$(jq -r --arg w "${VERIFY_COMMIT:-}" '([{commit, applied_at, switched_at}] +
   first(range(0; $all | length) | select($all[.].commit | startswith($w))) as $i
   | last(range($i; $all | length) | select(all(range($i; . + 1); $all[.].commit == $all[$i].commit))) as $j
   | [$all[$i].commit, $all[$j].applied_at, sw($j), (if $i == 0 then "-" else $all[$i - 1].applied_at end), (if $i == 0 then "-" else sw($i - 1) end),
-    (if has_sw($j) then "+" else "-" end)] | join(" ")' "$applied" 2>/dev/null)
+    (if has_sw($j) then "+" else "-" end)] | map(tostring) | join("\u001f")' "$applied" 2>/dev/null)
 [ -n "$hit" ] || { echo "note 当てた記録 $applied に ${VERIFY_COMMIT:-今の commit} を当てた記録が無い（前のバージョンの記録か、古くて残っていないか、読めない）。当たっていた間が決まらないので確かめない"; exit 3; }
-read -r a_commit a_at d_at a_until d_until d_has <<<"$hit"
+# 欄は US（0x1f）で区切る。空白で区切ると、時刻に空白が入ったときに後ろの欄がずれる（壊れた時刻は otel.sh の zbad が読めないと出す）
+IFS=$'\x1f' read -r a_commit a_at d_at a_until d_until d_has <<<"$hit"
 [ "$a_until" != - ] || a_until=
 [ "$d_until" != - ] || d_until=
 d_nosw=
@@ -47,35 +49,44 @@ cell_unread=$tmp/cell-unread.txt
 # window <下の端> <上の端（空なら無し）> [<jsonl>…]: 1行ずつ読み、.at が間に入る object の行を出す。引数が無ければ標準入力。
 # 読めない行の数を控えに書いてから出す（読み手が終わりを読んだときには控えが書き終わっている）
 window() {
-  local t=$1 u=$2 f in out bad; shift 2
+  local t=$1 u=$2 f name buf out bad nul; shift 2
   [ $# -gt 0 ] || set -- -
+  buf=$tmp/cell-window.$BASHPID
   for f in "$@"; do
-    if [ "$f" = - ]; then in=$(cat)
+    if [ "$f" = - ]; then name=標準入力; cat >"$buf"
     else
-      [ -e "$f" ] || continue
-      in=$(cat -- "$f" 2>/dev/null) || { echo "$f: 読めない（cat が失敗）" >>"$cell_unread"; continue; }
+      name=$f
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      cat -- "$f" >"$buf" 2>/dev/null || { cell_mark "$name: 読めない（cat が失敗）"; continue; }
     fi
-    out=$(jq -cR --arg t "$t" --arg u "$u" 'if test("^[ \t\r]*$") then empty
-      else (try fromjson catch null) as $v | if ($v | type) == "object" then $v | select(.at >= $t and ($u == "" or .at < $u)) else "unread" end end' <<<"$in") \
-      || { echo "$([ "$f" = - ] && echo 標準入力 || echo "$f"): 読めない（jq が失敗）" >>"$cell_unread"; continue; }
+    # コマンド置換は NUL を黙って捨てるので、先に数える
+    nul=$(tr -cd '\000' <"$buf" | wc -c)
+    [ "$nul" = 0 ] || cell_mark "$name: NUL を $nul バイト含む"
+    out=$(tr -d '\000' <"$buf" | jq -cR --arg t "$t" --arg u "$u" 'if test("^[ \t\r]*$") then empty
+      else (try fromjson catch null) as $v | if ($v | type) == "object" then $v | select(.at >= $t and ($u == "" or .at < $u)) else "unread" end end') \
+      || { cell_mark "$name: 読めない（jq が失敗）"; continue; }
     bad=$(grep -c '^"' <<<"$out")
-    [ "$bad" = 0 ] || echo "$([ "$f" = - ] && echo 標準入力 || echo "$f"): 読めない行 $bad 行" >>"$cell_unread"
+    [ "$bad" = 0 ] || cell_mark "$name: 読めない行 $bad 行"
     grep '^{' <<<"$out"
   done
+  rm -f "$buf"
   return 0
 }
+cell_mark() { echo "$1" >>"$cell_unread"; }
+# cell_list: 控えを「・」で区切って 1 行にする（paste -d は区切りを 1 バイトずつ回すので、多バイトの字を区切りに使えない）
+cell_list() { sort -u "$cell_unread" | sed ':a;N;$!ba;s/\n/・/g'; }
 since() { window "$a_at" "$a_until" "$@"; }
 dsince() { window "$d_at" "$d_until" "$@"; }
 # 読めない行を読んだあとの ok は note に替える（drive.sh は名指した細かい機能の ok で終了コードを決めるので、終了コードだけでは未確認に倒れない）
 ok() {
-  if [ -s "$cell_unread" ]; then echo "note $*。ただし読めない行のある記録を読んだので ok にしない（$(sort -u "$cell_unread" | paste -sd '・')）"
+  if [ -s "$cell_unread" ]; then echo "note $*。ただし読めない行のある記録を読んだので ok にしない（$(cell_list)）"
   else echo "ok   $*"; fi
 }
 # 道の終わりに、読めない行があれば並べ、終了コード 0 を 3 にする（FAIL の 1 はそのまま）
 cell_exit() {
   local rc=$?
   [ -s "$cell_unread" ] || return "$rc"
-  echo "note 読めない行のある記録を読んだ（$(sort -u "$cell_unread" | paste -sd '・')）。その行は時刻で絞れず、間の出来事を数え落としているかもしれないので、道は未確認で終わる"
+  echo "note 読めない行のある記録を読んだ（$(cell_list)）。その行は時刻で絞れず、間の出来事を数え落としているかもしれないので、道は未確認で終わる"
   [ "$rc" != 0 ] || exit 3
   exit "$rc"
 }
