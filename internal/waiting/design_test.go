@@ -91,6 +91,25 @@ func TestStackableWaitsForDesign(t *testing.T) {
 			base(f)
 			f.write("kanban/issues/S-0009/issue.yaml", "id: [\n")
 		}, false},
+		{"parent が正規でない id", func(f *fake) { ce(f, "review"); base(f, "parent: S-5") }, false},
+		{"after が正規でない id の片付いたがマージ済みと読めない Chief Engineer の課題", func(f *fake) { ce(f, "done"); base(f, "after: [S-1, S-05]") }, false},
+		{"親の parent が正規でない id", func(f *fake) {
+			ce(f, "doing")
+			f.issue("S-0004", "todo", "profile: claude", repo, "parent: S-5")
+			base(f, "parent: S-4")
+		}, false},
+		{"最後の列が done でない kanban で、片付いて文書の PR がマージ済み", func(f *fake) {
+			f.write("kanban/config.yaml", "version: 3\nprefix: S\nchief_of_staff: t1\ncolumns: [todo, queued, doing, review, closed]\n")
+			ce(f, "closed")
+			f.write("kanban/issues/S-0005/library/outcome.json", `{"result": "merged"}`)
+			base(f, "parent: S-5")
+		}, true},
+		{"最後の列が done でない kanban で、done の字面の Chief Engineer の課題は片付いていない", func(f *fake) {
+			f.write("kanban/config.yaml", "version: 3\nprefix: S\nchief_of_staff: t1\ncolumns: [todo, queued, doing, review, done, closed]\n")
+			ce(f, "done")
+			f.write("kanban/issues/S-0005/library/outcome.json", `{"result": "merged"}`)
+			base(f, "parent: S-0005")
+		}, false},
 		{"依頼書が読む上限を超える", func(f *fake) {
 			ce(f, "review")
 			base(f)
@@ -169,5 +188,31 @@ func TestStackableDesignWarns(t *testing.T) {
 				t.Fatalf("stackable %v・warn %q（%q を含むはず）", r.Stackable, warn, c.want)
 			}
 		})
+	}
+}
+
+// DesignWait は片付いていない課題のうち、文書の PR が main に入るのを待つ課題（andon issue start が断る課題）。Chief Engineer の
+// 課題そのもの・parent のあるレビュアーの課題・片付いた課題・関係の無い課題は入れない。読めない issue.yaml がある kanban では、
+// 待つのでなく決められないだけなので入れない。
+func TestDesignWaitListsCutIssues(t *testing.T) {
+	const repo = "repo: github.com/example/sample-site"
+	setup := func(f *fake) {
+		f.issue("S-0005", "review", "profile: chief-engineer", repo, "branch: andon/S-0005-design")
+		f.write("kanban/issues/S-0005/library/report.json", `{"commit": "`+head+`", "pr": "https://github.com/example/sample-site/pull/77"}`)
+		f.issue("S-0002", "todo", "profile: claude", repo, "parent: S-5")
+		f.issue("S-0003", "todo", "profile: claude", repo)
+		f.issue("S-0004", "done", "profile: claude", repo, "parent: S-0005")
+		f.issue("S-0006", "todo", "profile: codex-review", repo, "parent: S-0005")
+	}
+	f := newFake(t, 2)
+	setup(f)
+	if r := f.read(); !slices.Equal(r.DesignWait, []string{"S-0002"}) {
+		t.Fatalf("DesignWait = %v（S-0002 だけのはず）", r.DesignWait)
+	}
+	f = newFake(t, 2)
+	setup(f)
+	f.write("kanban/issues/S-0009/issue.yaml", "id: [\n")
+	if r := f.read(); len(r.DesignWait) != 0 {
+		t.Fatalf("読めない issue.yaml のある kanban で DesignWait に入れた: %v", r.DesignWait)
 	}
 }

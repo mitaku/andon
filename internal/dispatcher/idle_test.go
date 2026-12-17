@@ -23,6 +23,7 @@ type idleRig struct {
 	free      int
 	unsorted  int
 	stackable []string
+	design    []string
 }
 
 func newIdleRig(t *testing.T) *idleRig {
@@ -40,9 +41,9 @@ func newIdleRig(t *testing.T) *idleRig {
 	r.p.c.Now = func() time.Time { return r.clk }
 	ready := []string{}
 	r.p.st.Ready = &ready
-	slots, unsorted := slotsOf, unsortedOf
-	t.Cleanup(func() { slotsOf, unsortedOf = slots, unsorted })
-	slotsOf = func(string, time.Time) (int, []string, error) { return r.free, r.stackable, nil }
+	oldSlots, unsorted := slotsOf, unsortedOf
+	t.Cleanup(func() { slotsOf, unsortedOf = oldSlots, unsorted })
+	slotsOf = func(string, time.Time) (slots, error) { return slots{r.free, r.stackable, r.design}, nil }
 	unsortedOf = func(string, time.Time) (int, error) { return r.unsorted, nil }
 	return r
 }
@@ -459,6 +460,33 @@ func TestIdleTellsStackable(t *testing.T) {
 	}
 }
 
+// Chief Engineer の文書の PR が main に入るのを待つ課題（andon issue start が断る。waiting の DesignWait）は、kanban ready に
+// 前の回にも今の回にも出ていても、起動されないまま残る課題として通知 idle の unstarted に入れない。待ち終えたら今までどおり数える。
+func TestIdleSkipsDesignWait(t *testing.T) {
+	r := newIdleRig(t)
+	ready := []string{"S-0002", "S-0003"}
+	r.p.st.Ready = &ready
+	r.p.tasks = []ledger.Issue{
+		{"id": "S-0002", "title": "文書から切った", "status": "todo", "parent": "S-0005"},
+		{"id": "S-0003", "title": "起動できる", "status": "todo"},
+		{"id": "S-0005", "title": "文書", "status": "review", "profile": "chief-engineer"},
+	}
+	r.design = []string{"S-0002"}
+	r.look(0, false)
+	r.look(15*time.Minute, false)
+	got := r.idles()
+	if len(got) != 1 || !slices.Equal(got[0].Detail.(contract.IdleDetail).Unstarted, []string{"S-0003"}) {
+		t.Fatalf("文書の PR を待つ課題を起動されないまま残った課題に数えた・起動できる課題を数えない: %v", got)
+	}
+	r.p.st.Pending = nil
+	r.design = nil
+	r.look(15*time.Minute, false)
+	r.look(15*time.Minute, false)
+	if got := r.idles(); len(got) != 1 || !slices.Equal(got[0].Detail.(contract.IdleDetail).Unstarted, []string{"S-0002"}) {
+		t.Fatalf("文書を待ち終えた課題を数えない: %v", got)
+	}
+}
+
 // 受け入れ条件 7（Go の側）: kanban lint が problem を出すとき、通知 idle の lint に件数が入る。同じ problem のままの次の回には積まない。
 // problem が 0 件に戻ったら印を消し、また出たら知らせる。
 func TestIdleTellsLintOnce(t *testing.T) {
@@ -573,13 +601,13 @@ func TestIdleSlotsUnreadable(t *testing.T) {
 	r.routine("triage", "")
 	r.unsorted = 80
 	r.look(0, false)
-	slotsOf = func(string, time.Time) (int, []string, error) { return 0, nil, os.ErrPermission }
+	slotsOf = func(string, time.Time) (slots, error) { return slots{}, os.ErrPermission }
 	r.look(15*time.Minute, false)
 	r.look(15*time.Minute, false)
 	if n := strings.Count(r.log.String(), "枠を数えられない"); n != 1 {
 		t.Errorf("枠を数えられないログが %d 行（1 行のはず）: %s", n, r.log.String())
 	}
-	slotsOf = func(string, time.Time) (int, []string, error) { return r.free, r.stackable, nil }
+	slotsOf = func(string, time.Time) (slots, error) { return slots{r.free, r.stackable, r.design}, nil }
 	if c := r.look(15*time.Minute, false); len(c) != 0 {
 		t.Errorf("数えられない回のあとの最初の回に打った（前の回の結果を消していない）: %v", c)
 	}

@@ -57,7 +57,7 @@ func designWaits(k kanban, warn *[]string) func(*issue) bool {
 			if ledger.DesignCut(t.id, t.raw, brief, parents, d) == "" {
 				continue
 			}
-			if ces[i].status != "done" {
+			if ces[i].status != k.cfg.Done() {
 				return true
 			}
 			if d.PR != "" && !outcomeMerged(k.l.Library(d.ID)) {

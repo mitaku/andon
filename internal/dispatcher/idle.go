@@ -35,18 +35,26 @@ type Idle struct {
 }
 
 var (
-	// slotsOf は空いた枠の数（andon waiting list と同じ式。ADR-0042 決めたこと 9）と、積める課題（stackable。ADR-0067 決めたこと 6）
-	slotsOf = func(root string, now time.Time) (int, []string, error) {
+	// slotsOf は空いた枠の数（andon waiting list と同じ式。ADR-0042 決めたこと 9）と、積める課題（stackable。ADR-0067 決めたこと 6）と、
+	// Chief Engineer の文書の PR が main に入るのを待つ課題（andon issue start が起動を断る課題。waiting の DesignWait）
+	slotsOf = func(root string, now time.Time) (slots, error) {
 		res, _, err := waiting.Read(root, now)
-		var stackable []string
-		for _, s := range res.Stackable {
-			stackable = append(stackable, s.ID)
+		s := slots{free: res.Slots.Free, design: res.DesignWait}
+		for _, x := range res.Stackable {
+			s.stackable = append(s.stackable, x.ID)
 		}
-		return res.Slots.Free, stackable, err
+		return s, err
 	}
 	// unsortedOf は仕分けていない項目の数（ADR-0047 決めたこと 7）
 	unsortedOf = triage.Unsorted
 )
+
+// slots は slotsOf の結果。
+type slots struct {
+	free      int
+	stackable []string
+	design    []string // 文書の PR を待つ課題。起動できる課題（kanban ready）に出ても、起動されないまま残る課題に数えない
+}
 
 func (c *Dispatcher) clock() time.Time {
 	if c.Now != nil {
@@ -87,7 +95,8 @@ func (p *project) idle(retroFired bool) {
 	if known && seen && now.Sub(prevAt) < interval {
 		return
 	}
-	free, stackable, err := slotsOf(p.l.Root, now)
+	sl, err := slotsOf(p.l.Root, now)
+	free, stackable := sl.free, sl.stackable
 	if err != nil {
 		p.idleOnce("slots", fmt.Sprintf("枠を数えられない（この回は空きを見ない）: %v", err))
 		p.forgetIdle()
@@ -99,7 +108,8 @@ func (p *project) idle(retroFired bool) {
 	}
 	p.c.idleSeen[p.l.Slug] = true
 	// 起動できる課題（kanban ready）に、積める課題を足す。どちらも起動されないまま残れば知らせる（ADR-0067 決めたこと 6）
-	ready := mergeIDs(p.readyNow(), stackable)
+	// 文書の PR を待つ課題は andon issue start が断るので、kanban ready に出ても起動されないまま残る課題に数えない
+	ready := mergeIDs(p.readyNow(sl.design), stackable)
 	cur := &Idle{At: now.Format(time.RFC3339), Free: free > 0, Ready: ready, Told: keepIn(prev.Told, ready), Lint: prev.Lint}
 	p.st.Idle = cur
 	if !known || !seen || p.first || now.Sub(prevAt) > 2*interval || !prev.Free || free == 0 {
@@ -134,7 +144,8 @@ func (p *project) forgetIdle() {
 	p.st.Idle = &i
 }
 
-func (p *project) readyNow() []string {
+// readyNow は前の巡で控えた kanban ready の課題のうち、今も起動されていない課題。design（文書の PR を待つ課題）は除く。
+func (p *project) readyNow(design []string) []string {
 	if p.st.Ready == nil {
 		return nil
 	}
@@ -146,6 +157,9 @@ func (p *project) readyNow() []string {
 	for _, id := range *p.st.Ready {
 		switch status[id] {
 		case "", "doing", "review", "done":
+			continue
+		}
+		if slices.Contains(design, id) {
 			continue
 		}
 		out = append(out, id)

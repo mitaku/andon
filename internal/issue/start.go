@@ -740,13 +740,17 @@ func (c *ctx) waitDesign(p *startPlan) error {
 	if err != nil {
 		return fail("%s の起動の前に、Chief Engineer の課題を読めない（文書の PR が main に入ったか確かめられない）: %v", c.id, err)
 	}
+	cfg, err := c.l.Config()
+	if err != nil {
+		return fail("%s の起動の前に、kanban の config.yaml が読めない（Chief Engineer の課題が片付いたか確かめられない）: %v", c.id, err)
+	}
 	brief, _ := os.ReadFile(filepath.Join(c.l.Dir, "issues", c.id, "brief.md")) //nolint:errcheck // 読めなければ空で、文書の PR を名指さないとして、このあとの確かめが断る
 	for _, t := range ces {
 		ce := t.Str("id")
 		if ce == "" || ce == c.id {
 			continue
 		}
-		done := t.Str("status") == "done"
+		done := t.Str("status") == cfg.Done() // 片付いた列は config.yaml の columns の最後
 		pr := ""
 		if r, err := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json")); err == nil {
 			pr = r.PR

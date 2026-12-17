@@ -43,6 +43,9 @@ type Result struct {
 	// （ADR-0067 決めたこと 6。記録の上での見込みで、本当に確かめるのは andon issue start）
 	Stackable []Stack `json:"stackable"`
 	Items     []Item  `json:"items"`
+	// DesignWait は Chief Engineer の文書の PR が main に入るのを待つ課題（andon issue start が起動を断る課題。designWaits）の id。
+	// 片付いていない課題だけ。出力（JSON）には出さない（dispatcher が空きの知らせから外すのに使う）
+	DesignWait []string `json:"-"`
 }
 
 // Stack は積める課題 1 件: ID の課題を、On の課題の PR の branch の上で起動できる。
@@ -378,7 +381,20 @@ func count(k kanban, limit int, now time.Time) (Result, []string) {
 			stackable = append(stackable, Stack{ID: t.id, On: onto.On})
 		}
 	}
-	return Result{Version: Version, At: now.UTC().Format(timeLayout), Project: l.Slug, Slots: s, Stackable: stackable, Items: items}, warn
+	// 文書の PR を待つ課題（片付いていない、Chief Engineer の課題でない課題）。読めない issue.yaml があるときの waits は全部を
+	// 待つ側に倒すが、それは文書を待つのでなく決められないだけなので数えない。理由の行は積める課題の見分けで足したものだけ出す
+	var design []string
+	var quiet []string
+	if !k.broken {
+		waitsQuiet := designWaits(k, &quiet)
+		for _, t := range issues {
+			reviewer := ledger.IsReviewerProfile(t.profile) && t.raw.Str("parent") != "" // start も見ない（waitDesign）
+			if t.status != done && t.profile != "chief-engineer" && !reviewer && waitsQuiet(t) {
+				design = append(design, t.id)
+			}
+		}
+	}
+	return Result{Version: Version, At: now.UTC().Format(timeLayout), Project: l.Slug, Slots: s, Stackable: stackable, Items: items, DesignWait: design}, warn
 }
 
 // placeable は置いておける課題か（ADR-0062 決めたこと 3）: オーナーの課題か、状態が todo か queued の課題で、

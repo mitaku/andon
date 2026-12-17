@@ -25,6 +25,14 @@ type Config struct {
 	ChiefOfStaff string
 }
 
+// Done は片付いた課題の列（columns の最後）。columns が無ければ kanban の既定の done。
+func (c Config) Done() string {
+	if len(c.Columns) > 0 {
+		return c.Columns[len(c.Columns)-1]
+	}
+	return "done"
+}
+
 func (c Config) VersionIs(n int) bool { return c.IntVersion && c.Version == strconv.Itoa(n) }
 
 // ReadConfig は kanban の dir（kanban/）の config.yaml を読む。読めない・YAML でなければその誤り、CheckYAML の上限を超えれば

@@ -21,14 +21,18 @@ type DesignDoc struct {
 // 積めると出さない）が同じ決まりで見分けるため、ここに置く。brief は依頼書の本文、parents は kanban の課題ごとの parent。
 // 切った課題と見るのは、d を parent（親をたどった先も。輪は一度見た所で切る）か after に持つ課題と、依頼書か links が文書の PR
 // （<owner>/<repo>/pull/<番号>・<owner>/<repo>#<番号>、同じ repo なら #<番号>・PR <番号>・pull/<番号>）か文書の branch を指す課題。
+//
+// id・parent・after と parents の値は、正規でない形（S-5）を kanban の形（S-0005。CanonID）に揃えて照らす（parents の鍵は
+// kanban の形の id）。
 func DesignCut(id string, raw Issue, brief string, parents map[string]string, d DesignDoc) string {
+	id, d.ID = CanonID(id), CanonID(d.ID)
 	if d.ID == "" || d.ID == id {
 		return ""
 	}
 	text := brief + "\n" + strings.Join(strList(raw["links"]), "\n")
-	repo, parent := raw.Str("repo"), raw.Str("parent")
-	var up []string // parent をたどった先（parent の parent から）
-	for seen, q := map[string]bool{id: true, parent: true}, parents[parent]; q != "" && !seen[q]; q = parents[q] {
+	repo, parent := raw.Str("repo"), CanonID(raw.Str("parent"))
+	var up []string // parent をたどった先（parent の parent から）。parents の鍵は kanban の形の id で、値は揃えて読む
+	for seen, q := map[string]bool{id: true, parent: true}, CanonID(parents[parent]); q != "" && !seen[q]; q = CanonID(parents[q]) {
 		seen[q] = true
 		up = append(up, q)
 	}
@@ -47,18 +51,18 @@ func DesignCut(id string, raw Issue, brief string, parents map[string]string, d 
 	return ""
 }
 
-// afterList は予約キー after の値（並びか 1 つの文字列）。ID の形は直さない（andon issue start が今まで照らしてきた読み方）。
+// afterList は予約キー after の値（並びか 1 つの文字列）。ID は kanban の形（CanonID）に揃える。
 func afterList(raw Issue) []string {
 	var out []string
 	switch v := raw["after"].(type) {
 	case []any:
 		for _, a := range v {
 			if s, ok := a.(string); ok {
-				out = append(out, s)
+				out = append(out, CanonID(s))
 			}
 		}
 	case string:
-		out = append(out, v)
+		out = append(out, CanonID(v))
 	}
 	return out
 }
