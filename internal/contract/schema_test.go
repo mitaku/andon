@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 
 	"andon"
@@ -338,5 +340,186 @@ func TestDeliveredKindsMatchNotification(t *testing.T) {
 	d := kinds(SchemaDelivered, "properties", "news", "items", "properties", "kind", "enum")
 	if !slices.Equal(n, d) {
 		t.Fatalf("notification の kind %v と delivered の kind %v が違う", n, d)
+	}
+}
+
+// TestWriteDoesNotFollowPlacedLinks は、置き場に前もって置かれた symlink（決まった一時の名前 <path>.tmp・ファイルそのもの）を
+// 辿って、置き場の外のファイルを書き換えたり作ったりしないかを見る。Write と WriteState は同じ口（writeFile）を通る。
+func TestWriteDoesNotFollowPlacedLinks(t *testing.T) {
+	good := Report{Commit: strings.Repeat("a", 40)}
+	for _, c := range []struct {
+		name  string
+		write func(path string) error
+	}{
+		{"Write", func(p string) error { return Write(p, SchemaReport, good) }},
+		{"WriteState", func(p string) error { return WriteState(p, map[string]any{"x": 1}) }},
+	} {
+		dir, outside := t.TempDir(), t.TempDir()
+		path := filepath.Join(dir, "report.json")
+		victim := filepath.Join(outside, "victim")
+		if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// 決まった一時の名前に、在るファイルを指す symlink
+		if err := os.Symlink(victim, path+".tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(path); err != nil {
+			t.Fatalf("%s: 書けない: %v", c.name, err)
+		}
+		if b, _ := os.ReadFile(victim); string(b) != "keep" {
+			t.Fatalf("%s: 一時の名前の symlink を辿って置き場の外を書き換えた: %q", c.name, b)
+		}
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("%s: 置き場に通常のファイルが無い: %v %v", c.name, fi, err)
+		}
+		// 決まった一時の名前に、無いファイルを指す symlink（辿ると置き場の外に作る）
+		dangling := filepath.Join(outside, "created")
+		if err := os.Remove(path + ".tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dangling, path+".tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(path); err != nil {
+			t.Fatalf("%s: 書けない: %v", c.name, err)
+		}
+		if _, err := os.Lstat(dangling); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: 一時の名前の symlink を辿って置き場の外にファイルを作った", c.name)
+		}
+		// ファイルそのものが symlink でも、指す先を書き換えない（置き換えるのは symlink の方）
+		link := filepath.Join(dir, "linked.json")
+		if err := os.Symlink(victim, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(link); err != nil {
+			t.Fatalf("%s: 書けない: %v", c.name, err)
+		}
+		if b, _ := os.ReadFile(victim); string(b) != "keep" {
+			t.Fatalf("%s: ファイルの symlink を辿って置き場の外を書き換えた: %q", c.name, b)
+		}
+		// 一時ファイルを残さない（置いた symlink のほかに）
+		ents, _ := os.ReadDir(dir)
+		var names []string
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		if want := []string{"linked.json", "report.json", "report.json.tmp"}; !slices.Equal(names, want) {
+			t.Fatalf("%s: 置き場の顔ぶれ %v, want %v", c.name, names, want)
+		}
+	}
+}
+
+// TestWriteConcurrentAndLongNames は、同じ path へ並べて書いても、どれも誤りなく、最後の中身がどれか1つの書き込みの全体に
+// なるか（一時の名前を書き手ごとに分ける）と、名前の長い path（一時の名前が path の名前に足されて上限を超えない）と、
+// 前の回の一時ファイルが残っていても書けるかを見る（権限は TestWriteKeepsUmask）。
+func TestWriteConcurrentAndLongNames(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	// 前の回が落ちて残した一時ファイル（決まった名前でも、隠した名前でも）
+	for _, n := range []string{"state.json.tmp", ".state.json.tmp", ".tmp-0"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 400)
+	for w := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 20 {
+				errs <- WriteState(path, map[string]any{"w": w, "i": i, "pad": strings.Repeat("x", 4096)})
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("並べて書いて誤り: %v", err)
+		}
+	}
+	var got map[string]any
+	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &got) != nil || len(got["pad"].(string)) != 4096 {
+		t.Fatalf("並べて書いた中身が1つの書き込みの全体でない: %v", err)
+	}
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 4 {
+		t.Fatalf("一時ファイルを残した: %d 件", len(ents))
+	}
+	long := filepath.Join(dir, strings.Repeat("a", 250)+".json") // 名前は 255 バイト
+	if err := WriteState(long, map[string]any{"x": 1}); err != nil {
+		t.Fatalf("名前の長い path に書けない: %v", err)
+	}
+}
+
+// TestWriteHoldsFolder は、一時ファイルを作ってから置き換えるまでの間に path のフォルダ（symlink）を差し替えても、
+// 置き換えは最初に開いたフォルダの中で済み、差し替えた先のフォルダに書かないかを見る。
+func TestWriteHoldsFolder(t *testing.T) {
+	base := t.TempDir()
+	a, b := filepath.Join(base, "a"), filepath.Join(base, "b")
+	for _, d := range []string{a, b} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(a, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { beforeWriteRename = func() {} })
+	swapped := false
+	beforeWriteRename = func() {
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(b, link); err != nil {
+			t.Fatal(err)
+		}
+		swapped = true
+	}
+	if err := WriteState(filepath.Join(link, "x.json"), map[string]any{"x": 1}); err != nil {
+		t.Fatalf("フォルダを差し替えると書けない: %v", err)
+	}
+	if !swapped {
+		t.Fatal("差し替えの口を通らなかった")
+	}
+	if ents, _ := os.ReadDir(b); len(ents) != 0 {
+		t.Fatalf("差し替えた先のフォルダに書いた: %v", ents)
+	}
+	if got, err := os.ReadFile(filepath.Join(a, "x.json")); err != nil || !strings.Contains(string(got), `"x": 1`) {
+		t.Fatalf("最初に開いたフォルダに書いていない: %q %v", got, err)
+	}
+	if ents, _ := os.ReadDir(a); len(ents) != 1 {
+		t.Fatalf("最初に開いたフォルダに一時ファイルを残した: %v", ents)
+	}
+}
+
+// TestWriteKeepsUmask は、書いたファイルの権限が 0644 から umask を引いたもの（os.WriteFile と同じ）になるかを見る。
+// umask を無視して 0644 にすると、umask で絞ったプロセスの書いた JSON をほかの利用者が読める。
+// umask はプロセスに1つなので、この検査は t.Parallel にしない。
+func TestWriteKeepsUmask(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mask int
+		perm fs.FileMode
+	}{
+		{"077", 0o077, 0o600},
+		{"027", 0o027, 0o640},
+		{"066", 0o066, 0o600},
+		{"022", 0o022, 0o644},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			old := syscall.Umask(c.mask)
+			defer syscall.Umask(old)
+			path := filepath.Join(t.TempDir(), "x.json")
+			if err := WriteState(path, map[string]any{"x": 1}); err != nil {
+				t.Fatal(err)
+			}
+			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != c.perm {
+				t.Fatalf("umask %s で書いた権限 %v, want %v (%v)", c.name, fi.Mode().Perm(), c.perm, err)
+			}
+		})
 	}
 }

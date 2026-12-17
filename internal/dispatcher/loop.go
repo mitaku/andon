@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,11 +49,14 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 		p.logf("%s のレビュアー %s は commit %s の結果を残さずに返った。担当が頼み直したので、%d 回目のレビュアーを起動し直す", id, prev.ReviewerIssue, rr.Commit[:12], rr.Round)
 	}
 	r.Row = row
+	var unread error
 	if r.ReviewerIssue == "" {
-		if a, ok := Adopt(p.tasks, id, rr.Commit, rr.Round, func(rev string) string {
-			b, _ := os.ReadFile(filepath.Join(p.l.Dir, "issues", rev, "brief.md")) //nolint:errcheck // 読めない依頼書のレビュアーは引き取らず、新しいレビュアーを起動しに行く（前からの振る舞い。直すのは別の課題）
-			return string(b)
-		}, func(rev string) (string, int, bool) { return liveIssue(p.l.Slug, rev) }, empty); ok {
+		a, ok, err := Adopt(p.tasks, id, rr.Commit, rr.Round, func(rev string) (string, error) {
+			b, err := os.ReadFile(filepath.Join(p.l.Dir, "issues", rev, "brief.md"))
+			return string(b), err
+		}, func(rev string) (string, int, bool) { return liveIssue(p.l.Slug, rev) }, empty)
+		unread = err
+		if ok {
 			r.ReviewerIssue, r.Address, r.Started = a.ReviewerIssue, a.Address, a.Started
 			if wt := p.reviewerWorktree(t, rr.Round); detachedAt(t.Str("repo"), wt, rr.Commit) {
 				r.Worktree = wt
@@ -75,7 +79,11 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 		}
 	}
 	why, final := distrust, true
-	if keys != nil {
+	switch {
+	case keys != nil && unread != nil:
+		// 子課題が同じ commit を見ているか決められない。起動しに行くと二重に起動しうるので、見送って次の見回りで読み直す
+		why, final = unread.Error(), false
+	case keys != nil:
 		why, final = p.startReviewer(t, rep, &r, *keys)
 	}
 	switch {
@@ -166,9 +174,24 @@ func (p *project) verifyReviewKeys(t ledger.Issue) (*ReviewKeys, string) {
 	return &ReviewKeys{review: s.Review, reviewer: s.Reviewer, rounds: n}, ""
 }
 
-func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev string) string, live func(rev string) (addr string, turn int, ok bool), empty func(rev string) bool) (Reviewer, bool) {
+// Adopt は、課題 id のレビュアーの子課題のうち、依頼書（brief）が commit を見ているものを引き継ぐ（無ければ ok が偽）。
+// 依頼書の無い子課題（fs.ErrNotExist）は、andon issue の review-request の守りと同じく commit を見ていないと読む。
+// ほかの誤りで読めない子課題があり、引き継ぐ子課題もほかに無ければ、読めない子課題が commit を見ているか決められないので、
+// 引き継がず誤りを返す（呼び手は起動を見送る）。
+func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev string) (string, error), live func(rev string) (addr string, turn int, ok bool), empty func(rev string) bool) (Reviewer, bool, error) {
+	var unread error
 	for _, c := range tasks {
-		if c.Str("parent") != id || !isReviewer(c) || !ledger.BriefReviews(brief(c.Str("id")), commit) {
+		if c.Str("parent") != id || !isReviewer(c) {
+			continue
+		}
+		b, err := brief(c.Str("id"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if unread == nil {
+				unread = fmt.Errorf("レビュアーの課題 %s の依頼書が読めない（同じ commit を見ているか決められないので起動しない）: %w", c.Str("id"), err)
+			}
+			continue
+		}
+		if !ledger.BriefReviews(b, commit) {
 			continue
 		}
 		if _, n, ok := ledger.SplitRound(c.Str("id")); ok && n < round && empty(c.Str("id")) {
@@ -180,9 +203,9 @@ func Adopt(tasks []ledger.Issue, id, commit string, round int, brief func(rev st
 		} else if addr, turn, ok := live(r.ReviewerIssue); ok {
 			r.Address, r.Started = addr, turn > 0
 		}
-		return r, true
+		return r, true, nil
 	}
-	return Reviewer{}, false
+	return Reviewer{}, false, unread
 }
 
 func liveIssue(slug, rev string) (string, int, bool) {

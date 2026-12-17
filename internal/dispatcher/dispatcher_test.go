@@ -2,11 +2,13 @@ package dispatcher
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"andon/internal/contract"
@@ -58,7 +60,12 @@ func TestAdopt(t *testing.T) {
 		"D-2": "対象: worktree `x`（detached）。commit " + c1 + "。差分は",
 		"D-3": "対象: worktree `y`（detached）。commit " + c2 + "。差分は",
 	}
-	brief := func(rev string) string { return briefs[rev] }
+	brief := func(rev string) (string, error) {
+		if rev == "D-3-unread" {
+			return "", os.ErrPermission
+		}
+		return briefs[rev], nil
+	}
 	tasks := []ledger.Issue{
 		{"id": "D-1", "status": "doing", "profile": "claude"},
 		{"id": "D-2", "status": "done", "profile": "codex-review", "parent": "D-1", "agent": "t9"},
@@ -67,46 +74,61 @@ func TestAdopt(t *testing.T) {
 	}
 	none := func(string) (string, int, bool) { return "", 0, false }
 	kept := func(string) bool { return false }
-	if _, ok := Adopt(tasks, "D-1", "3333333333333333333333333333333333333333", 1, brief, none, kept); ok {
+	if _, ok, _ := Adopt(tasks, "D-1", "3333333333333333333333333333333333333333", 1, brief, none, kept); ok {
 		t.Error("子課題の無い commit を引き継いだ（起動しに行かない）")
 	}
-	if r, ok := Adopt(tasks, "D-1", c1, 1, brief, none, kept); !ok || !r.Started || r.ReviewerIssue != "D-2" || r.Address != "t9" {
+	if r, ok, _ := Adopt(tasks, "D-1", c1, 1, brief, none, kept); !ok || !r.Started || r.ReviewerIssue != "D-2" || r.Address != "t9" {
 		t.Errorf("受けた子課題: %+v %v（もう受けているはず）", r, ok)
 	}
-	if r, ok := Adopt(tasks, "D-1", c2, 1, brief, none, kept); !ok || r.Started || r.ReviewerIssue != "D-3" || r.Address != "" {
+	if r, ok, _ := Adopt(tasks, "D-1", c2, 1, brief, none, kept); !ok || r.Started || r.ReviewerIssue != "D-3" || r.Address != "" {
 		t.Errorf("todo で端末も無い子課題: %+v %v（起動するところから続けるはず）", r, ok)
 	}
 	asked := ""
 	fresh := func(rev string) (string, int, bool) { asked = rev; return "t12", 0, true }
-	if r, ok := Adopt(tasks, "D-1", c2, 1, brief, fresh, kept); !ok || r.Started || r.Address != "t12" || asked != "D-3" {
+	if r, ok, _ := Adopt(tasks, "D-1", c2, 1, brief, fresh, kept); !ok || r.Started || r.Address != "t12" || asked != "D-3" {
 		t.Errorf("todo で端末が live（まだ何も受けていない）: %+v %v %q（address を引き継ぎ、最初のメッセージから）", r, ok, asked)
 	}
 	busy := func(string) (string, int, bool) { return "t12", 2, true }
-	if r, ok := Adopt(tasks, "D-1", c2, 1, brief, busy, kept); !ok || !r.Started || r.Address != "t12" {
+	if r, ok, _ := Adopt(tasks, "D-1", c2, 1, brief, busy, kept); !ok || !r.Started || r.Address != "t12" {
 		t.Errorf("todo で端末が live（もう受けている）: %+v %v（二重に送らないはず）", r, ok)
 	}
-	if _, ok := Adopt(tasks, "D-9", c1, 1, brief, none, kept); ok {
+	if _, ok, _ := Adopt(tasks, "D-9", c1, 1, brief, none, kept); ok {
 		t.Error("ほかの課題の子を引き継いだ")
+	}
+	// 子課題の依頼書が読めなければ、引き継がず誤りを返す（呼び手は起動しない）。ほかの課題の子と担当の子の依頼書は読まない
+	unread := func(rev string) (string, error) {
+		if rev == "D-3" {
+			rev = "D-3-unread"
+		}
+		return brief(rev)
+	}
+	if r, ok, err := Adopt(tasks, "D-1", c2, 1, unread, none, kept); ok || err == nil || !strings.Contains(err.Error(), "D-3 の依頼書が読めない") {
+		t.Errorf("読めない依頼書の子課題: %+v %v %v（引き継がず誤りを返すはず）", r, ok, err)
+	}
+	if _, ok, err := Adopt(tasks, "D-9", c2, 1, unread, none, kept); ok || err != nil {
+		t.Errorf("ほかの課題の子の依頼書を読んだ: %v %v", ok, err)
 	}
 }
 
 func TestAdoptSkipsReturnedEmpty(t *testing.T) {
 	const c1 = "1111111111111111111111111111111111111111"
-	brief := func(string) string { return "対象: worktree `x`（detached）。commit " + c1 + "。差分は" }
+	brief := func(string) (string, error) {
+		return "対象: worktree `x`（detached）。commit " + c1 + "。差分は", nil
+	}
 	none := func(string) (string, int, bool) { return "", 0, false }
 	empty := func(rev string) bool { return rev == "D-1-r1" }
 	tasks := []ledger.Issue{
 		{"id": "D-1", "status": "doing", "profile": "claude"},
 		{"id": "D-1-r1", "status": "done", "profile": "codex-review", "parent": "D-1", "agent": "t9"},
 	}
-	if r, ok := Adopt(tasks, "D-1", c1, 2, brief, none, empty); ok {
+	if r, ok, _ := Adopt(tasks, "D-1", c1, 2, brief, none, empty); ok {
 		t.Errorf("結果を残さずに返った前の回の子課題を引き継いだ（起動し直さない）: %+v", r)
 	}
-	if r, ok := Adopt(tasks, "D-1", c1, 1, brief, none, empty); !ok || !r.Started || r.ReviewerIssue != "D-1-r1" {
+	if r, ok, _ := Adopt(tasks, "D-1", c1, 1, brief, none, empty); !ok || !r.Started || r.ReviewerIssue != "D-1-r1" {
 		t.Errorf("同じ回の review_request で子課題を引き継がない: %+v %v", r, ok)
 	}
 	tasks = append(tasks, ledger.Issue{"id": "D-1-r2", "status": "todo", "profile": "codex-review", "parent": "D-1"})
-	if r, ok := Adopt(tasks, "D-1", c1, 2, brief, none, empty); !ok || r.Started || r.ReviewerIssue != "D-1-r2" {
+	if r, ok, _ := Adopt(tasks, "D-1", c1, 2, brief, none, empty); !ok || r.Started || r.ReviewerIssue != "D-1-r2" {
 		t.Errorf("起動し直しかけた回の子課題（todo）を引き継がない: %+v %v", r, ok)
 	}
 }
@@ -522,5 +544,55 @@ func TestVerifyReviewKeys(t *testing.T) {
 				t.Errorf("照合が外れたのに gh・hc を打った: %q", got)
 			}
 		})
+	}
+}
+
+// TestAdoptUnreadableBriefOrder は、読めない依頼書の扱いの変種を見る。依頼書の無い（fs.ErrNotExist）子課題は、
+// andon issue の review-request の守りと同じく「その commit を見ていない」と読み、ほかの commit の頼み直しを止めない。
+// 読めない子課題が先に並んでいても、後ろに同じ commit を見ている子課題があれば、それを引き継ぐ。
+func TestAdoptUnreadableBriefOrder(t *testing.T) {
+	const c1, c2 = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
+	none := func(string) (string, int, bool) { return "", 0, false }
+	kept := func(string) bool { return false }
+	tasks := []ledger.Issue{
+		{"id": "D-1", "status": "doing", "profile": "claude"},
+		{"id": "D-1-r1", "status": "done", "profile": "codex-review", "parent": "D-1", "agent": "t8"},
+		{"id": "D-1-r2", "status": "doing", "profile": "codex-review", "parent": "D-1", "agent": "t9"},
+	}
+	missing := func(rev string) (string, error) {
+		if rev == "D-1-r1" {
+			return "", fs.ErrNotExist
+		}
+		return "対象: worktree `x`（detached）。commit " + c1 + "。差分は", nil
+	}
+	if r, ok, err := Adopt(tasks, "D-1", c2, 3, missing, none, kept); ok || err != nil {
+		t.Errorf("依頼書の無い前の子課題で、ほかの commit の頼み直しを止めた: %+v %v %v", r, ok, err)
+	}
+	denied := func(rev string) (string, error) {
+		if rev == "D-1-r1" {
+			return "", fs.ErrPermission
+		}
+		return missing(rev)
+	}
+	if r, ok, err := Adopt(tasks, "D-1", c1, 2, denied, none, kept); !ok || err != nil || r.ReviewerIssue != "D-1-r2" {
+		t.Errorf("読めない子課題の後ろの、同じ commit を見ている子課題を引き継がない: %+v %v %v", r, ok, err)
+	}
+	if _, ok, err := Adopt(tasks, "D-1", c2, 3, denied, none, kept); ok || err == nil {
+		t.Errorf("読めない子課題があって引き継ぐ子課題も無いのに、起動へ進めた: %v %v", ok, err)
+	}
+	// 同じ commit を見ている子課題が、読めない子課題より前に並ぶ順
+	swapped := []ledger.Issue{tasks[0], tasks[2], tasks[1]}
+	if r, ok, err := Adopt(swapped, "D-1", c1, 2, denied, none, kept); !ok || err != nil || r.ReviewerIssue != "D-1-r2" {
+		t.Errorf("読めない子課題の前の、同じ commit を見ている子課題を引き継がない: %+v %v %v", r, ok, err)
+	}
+	// 子課題の置き場がファイル（ENOTDIR。無いとは読まない）
+	notDir := func(rev string) (string, error) {
+		if rev == "D-1-r1" {
+			return "", syscall.ENOTDIR
+		}
+		return missing(rev)
+	}
+	if _, ok, err := Adopt(tasks, "D-1", c2, 3, notDir, none, kept); ok || err == nil {
+		t.Errorf("置き場の壊れた子課題を、依頼書が無いと読んだ: %v %v", ok, err)
 	}
 }

@@ -11,8 +11,9 @@ import (
 // Tokens は課題1件のトークン数（docs/decisions/2026-11-12-measure-tokens.md）。
 type Tokens struct {
 	Issue  string      `json:"issue"`
-	Source string      `json:"source"` // 引いた記録: claude（Claude Code のセッション）か codex（Codex の rollout）
-	Usage  *TokenUsage `json:"usage"`  // 記録が無ければ null（0 と分ける）
+	Source string      `json:"source"`           // 引いた記録: claude（Claude Code のセッション）か codex（Codex の rollout）
+	Usage  *TokenUsage `json:"usage"`            // 記録が無いか、読み切れなかった記録があれば null（0 と分ける）
+	Unread bool        `json:"unread,omitempty"` // 読み切れなかった記録がある（usage は null。記録が無いのとは分ける）
 }
 
 // TokenUsage は入力・出力・キャッシュの読み書き（ドルに直さない。数え方は sessionlog と同じ）。
@@ -48,7 +49,7 @@ func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active 
 			}
 			x.Usage = sessionlog.Codex(files, r.skipped1) // rollout ごとに最後の積み上がった数を足す。記録が無ければ nil
 		case "claude":
-			x.Usage = r.claudeUsage(o.ClaudeDir, t.session)
+			x.Usage, x.Unread = r.claudeUsage(o.ClaudeDir, t.session)
 		default:
 			continue
 		}
@@ -70,13 +71,17 @@ func (t *issue) cwds(dir string) []string {
 	return out
 }
 
-// claudeUsage は Claude Code のセッションの記録のトークン（sessionlog.Claude）。記録が1つも無ければ nil。
-func (r *reader) claudeUsage(dir, session string) *TokenUsage {
+// claudeUsage は Claude Code のセッションの記録のトークン（sessionlog.Claude）。記録が1つも無ければ nil。読み切れなかった
+// 記録がある（Unread。読めた分だけの数は足りない）なら nil と unread（未計測。0 トークンとも、読めた分とも数えない）。
+func (r *reader) claudeUsage(dir, session string) (*TokenUsage, bool) {
 	l := sessionlog.Claude(dir, session, r.skipped1)
-	if l == nil {
-		return nil
+	switch {
+	case l == nil:
+		return nil, false
+	case l.Unread:
+		return nil, true
 	}
-	return &l.Usage
+	return &l.Usage, false
 }
 
 // skipped1 は sessionlog が読めなかった行を、measure の skipped に1件足す（sessionlog は理由を文で渡す）。

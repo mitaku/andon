@@ -3,11 +3,16 @@ package contract
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math/big"
+	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -446,10 +451,43 @@ func WriteState(path string, v any) error {
 	return writeFile(path, Marshal(v))
 }
 
-func writeFile(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+// beforeWriteRename は一時ファイルを書いたあと置き換える前に呼ぶ（検査がここでフォルダを差し替える）。
+var beforeWriteRename = func() {}
+
+// writeFile は path のフォルダを1度だけ開いて持ち（os.OpenRoot）、そのフォルダに一時ファイルを O_EXCL で作って書き、
+// 同じフォルダの中で path の名前に置き換える。決まった一時の名前（<path>.tmp）で開くと、前もって置かれた symlink を
+// 辿って置き場の外を書き換えた。フォルダをパスで引き直すと、作ってから置き換えるまでの間にフォルダを差し替えられる。
+// 置き換え（rename）は path が symlink でも symlink の方を置き換え、指す先を書かない。
+func writeFile(path string, b []byte) (err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer root.Close() //nolint:errcheck // 読むだけのフォルダの fd
+	var f *os.File
+	var tmp string
+	for range 100 {
+		tmp = ".tmp-" + strconv.FormatUint(rand.Uint64(), 36)
+		f, err = root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644) // umask を引いた権限（os.WriteFile と同じ）
+		if !errors.Is(err, fs.ErrExist) {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = root.Remove(tmp) //nolint:errcheck // 一時ファイルの片付け。返す誤りは書けなかった方
+		}
+	}()
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	beforeWriteRename()
+	return root.Rename(tmp, filepath.Base(path))
 }

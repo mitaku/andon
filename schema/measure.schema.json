@@ -484,8 +484,9 @@
       "properties": {
         "issue": { "description": "Issue id.", "type": "string", "pattern": "^[^/\\\\:]+$" },
         "source": { "description": "Record looked up, by the profile's brand: claude (the Claude Code session in issue.yaml session, with its subagents; each requestId counted once) or codex (every Codex rollout whose cwd is the issue's folder in the ledger or its worktree; the last total_token_usage of each, summed).", "enum": ["claude", "codex"] },
+        "unread": { "description": "Present (true) when a claude record could not be read to the end; usage is then null (not measured), not the same as no record.", "const": true },
         "usage": {
-          "description": "Token counts, or null when no record was found (not the same as 0).",
+          "description": "Token counts, or null when no record was found or a record could not be read to the end (not the same as 0; unread tells the two apart).",
           "anyOf": [
             {
               "type": "object",
