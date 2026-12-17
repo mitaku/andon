@@ -86,6 +86,8 @@ codex_kind='fromjson? | objects
 # 検証する commit を当てた回の記録に switched_at が無い（cell.sh の $d_nosw）ときも、dispatcher が切り替わった間の下の端が決まらない（cell.sh は
 # 当てた時刻に戻すが、当ててから前の dispatcher が見回りを終えるまでの結果の記録は前のパッケージが書く）ので、dbad と同じに扱う
 zform='^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}T[0123456789]{2}:[0123456789]{2}:[0123456789]{2}Z$'
+# zreal <時刻>: 秒までの UTC の Z の形の時刻を date が読み、同じ字に戻す（形だけ合う実在しない日時でない）
+zreal() { [ "$(date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" = "$1" ]; }
 # zbad <名前> <時刻>: 時刻が空でなく、秒までの UTC の Z の形でないか date が読めなければ、理由の1行を出す
 zbad() { [ -z "$2" ] || { [[ "$2" =~ $zform ]] && date -u -d "$2" +%s >/dev/null 2>&1; } || echo "$1 $2 が読めない（秒までの UTC の Z の形でない）"; }
 ubad_why=$(zbad 当てた時刻 "$a_at"; zbad 次に当てた時刻 "$a_until") ubad_why=${ubad_why//$'\n'/・}
@@ -326,11 +328,12 @@ else
     IFS=$'\t' read -r k id n slug <<<"$c"
     f=$k/issues/$id/library/outcome.json
     # at は字の順で端と比べるので、秒までの UTC の Z の形の文字列でなければ（ずれの付いた形・秒の下の桁・文字列でない値）比べずに読めないとする。
+    # 形だけ合う実在しない時刻（99:99:99・12 月 32 日・24:00:00）も字の順では間に入るので、date で読み直して同じ字に戻ることも見る（zreal）。
     # 結果の記録は dispatcher が 1 回だけ書いて書き直さないので、前の dispatcher が書いた記録は打ち直しても変わらない
     at=$(jq -r '.at | strings' "$f" 2>/dev/null) || at=
     if [ ! -e "$f" ]; then
       bwhys+=("$slug/$id: 当てたあとに書いた結果の記録（$f）がまだ無い")
-    elif ! [[ "$at" =~ $zform ]]; then
+    elif ! [[ "$at" =~ $zform ]] || ! zreal "$at"; then
       bwhys+=("$slug/$id: 結果の記録 $f の at ${at:-（無いか文字列でない）} が読めない（秒までの UTC の Z の形でない。どの dispatcher が書いたか決まらない）")
     elif ! [[ "$at" > "$d_at" ]]; then
       # 時刻は秒までなので、切り替わりと同じ秒に書いた記録は、前の dispatcher が書いたか見分けられない。前に数えて読まない
@@ -345,6 +348,8 @@ else
   if [ -z "$bid" ]; then
     echo "note ot-breakdown-codex: 当てたあとに Codex で起動した候補の課題 ${#cxcands[@]} 件のどれにも、当てた dispatcher が書いた結果の記録が無い。比べていない。課題が片付いて dispatcher が書いたあとに打ち直す"
     printf '  | %s\n' "${bwhys[@]}"
+    # 内訳を確かめていないので、ほかの段が通っても道を 0 で終わらせない
+    unconf=true
   else
     ci=$(jq -r '.breakdown.interactions // "null"' "$co" 2>/dev/null) || ci=
     bt=$(jq -r '.breakdown.tokens // empty | [.input, .output, .cache_read, .cache_write] | map(. // 0 | tostring) | join(" ")' "$co" 2>/dev/null) || bt=
