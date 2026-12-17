@@ -21,7 +21,7 @@
 | 10 | トークンは `andon signal auth` で置き、GitHub は `gh` の資格情報を使う | `internal/signal/cmd.go` | 検査 | 生きている |
 | 11 | `project.json` に任意のキー `signals` を足す | `schema/project.schema.json` | 検査 | 生きている |
 | 12 | 価値の仮説の節を 6 項目にする | `package/skills/chief-engineer/SKILL.md` | 検査 | 生きている |
-| 13 | 観察の結果が外れても、ラインは何もしない | `docs/process/observe.md` | 検査 | 生きている |
+| 13 | 観察の結果が外れても、ラインは何もしない | `docs/process/observe.md` | 検査 | 生きている（ADR-0086 決めたこと 7 が一部を覆した。外れた仕組みは、減らす回が読む） |
 | 14 | Cloudflare の出所は Workers の Issues から読む | この ADR | まだ無い | まだ実装していない（Sentry・Linear・Cloudflare を読む command が無い） |
 | 15 | 課題が done になったら、出所のトラッカーに結果を書く | `internal/issue/writeback.go` | 検査 | 生きている（書くのは GitHub の issue だけ） |
 | 16 | 信号の記録 1 件の形を `signal.schema.json` で決める | `schema/signal.schema.json` | 検査 | 生きている |
