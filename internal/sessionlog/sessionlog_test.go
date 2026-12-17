@@ -101,7 +101,10 @@ func TestCodexLogs(t *testing.T) {
 	put(t, filepath.Join(dir, "a", "rollout-1.jsonl"), strings.Join([]string{meta("x"), ctx("t1", "gpt-6", "max"), count(100, 50, 5), ctx("t2", "gpt-6", "max"), count(300, 100, 9)}, "\n")+"\n")
 	put(t, filepath.Join(dir, "a", "rollout-2.jsonl"), strings.Join([]string{meta("x"), ctx("t3", "gpt-6", "high"), count(50, 0, 1)}, "\n")+"\n")
 	put(t, filepath.Join(dir, "b", "rollout-3.jsonl"), strings.Join([]string{meta("y"), count(10, 0, 1)}, "\n")+"\n")
-	byCwd := CodexByCwd(dir, nil)
+	byCwd, unread := CodexByCwd(dir, nil)
+	if unread {
+		t.Fatal("読める rollout だけなのに unread")
+	}
 	if len(byCwd["/w"]) != 3 {
 		t.Fatalf("cwd で分けた: %v", byCwd)
 	}

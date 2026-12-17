@@ -196,35 +196,60 @@ func subagents(dir, src string, skip Skip) ([]string, bool) {
 }
 
 // CodexByCwd は Codex の記録（<root>/**/rollout-*.jsonl）を、先頭行（session_meta）の cwd ごとに分ける。
-func CodexByCwd(root string, skip Skip) map[string][]string {
-	out := map[string][]string{}
+// どの cwd のものか読めない rollout（開けない・読めない・先頭行が JSON でない・rollout の名前のフォルダ）か、一覧できない
+// フォルダがあれば unread（その rollout がどの課題のものでもありうるので、読み手は Codex の数を未計測として扱う）。
+// 先頭行が JSON で session_meta でないか cwd の無い rollout は、今までどおり数えない（どの課題のものでもない）。
+func CodexByCwd(root string, skip Skip) (out map[string][]string, unread bool) {
+	out = map[string][]string{}
 	if root == "" {
-		return out
+		return out, false
 	}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root && errors.Is(err, fs.ErrNotExist) {
 				return filepath.SkipAll
 			}
+			if path != root {
+				// 下のフォルダを一覧できない（その下の rollout を見ていない）。残りは読み続ける
+				skip.call("codex/"+filepath.Base(path), 0, "一覧できない")
+				unread = true
+				return nil
+			}
 			return err
 		}
-		if d.IsDir() || !strings.HasPrefix(d.Name(), "rollout-") || !strings.HasSuffix(d.Name(), ".jsonl") {
+		if !strings.HasPrefix(d.Name(), "rollout-") || !strings.HasSuffix(d.Name(), ".jsonl") {
 			return nil
+		}
+		if d.IsDir() {
+			skip.call("codex/"+d.Name(), 0, "読めない")
+			unread = true
+			return filepath.SkipDir
 		}
 		f, err := os.Open(path)
 		if err != nil {
 			skip.call("codex/"+d.Name(), 0, "読めない")
+			unread = true
 			return nil
 		}
-		line, _ := bufio.NewReader(f).ReadBytes('\n') //nolint:errcheck // 先頭行を読み切れなければ、下で session_meta が読めずにこの記録を数えない
-		f.Close()                                     //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
+		line, rerr := bufio.NewReader(f).ReadBytes('\n')
+		f.Close() //nolint:errcheck // 読むだけのファイルで、閉じる失敗は読んだ中身に効かない
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			skip.call("codex/"+d.Name(), 0, "読めない")
+			unread = true
+			return nil
+		}
 		var meta struct {
 			Type    string `json:"type"`
 			Payload struct {
 				Cwd string `json:"cwd"`
 			} `json:"payload"`
 		}
-		if json.Unmarshal(line, &meta) != nil || meta.Type != "session_meta" || meta.Payload.Cwd == "" {
+		if json.Unmarshal(line, &meta) != nil {
+			skip.call("codex/"+d.Name(), 1, "先頭行が JSON の object でない")
+			unread = true
+			return nil
+		}
+		if meta.Type != "session_meta" || meta.Payload.Cwd == "" {
 			return nil
 		}
 		cwd := filepath.Clean(meta.Payload.Cwd)
@@ -233,8 +258,9 @@ func CodexByCwd(root string, skip Skip) map[string][]string {
 	})
 	if err != nil {
 		skip.call("codex", 0, "記録の置き場を読めない（Codex の課題のトークン数は数えていない）")
+		unread = true
 	}
-	return out
+	return out, unread
 }
 
 // Codex は rollout ごとに最後の token_count の total_token_usage（積み上がった数）を取り、rollout をまたいで足す。

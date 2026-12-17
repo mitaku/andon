@@ -1112,3 +1112,55 @@ func TestTokensUnreadMainLog(t *testing.T) {
 		}
 	}
 }
+
+// Codex の rollout の置き場に、どの課題のものか読めない rollout（開けない・先頭行が壊れている・下のフォルダを一覧できない）があれば、
+// その rollout が課題のものかもしれないので、Codex の課題のトークンを読めた分で数えず未計測にする（Claude の読めない記録と同じ）。
+func TestTokensCodexUnattributableIsUnread(t *testing.T) {
+	cases := map[string]func(t *testing.T, o Options){
+		"先頭行が壊れている": func(t *testing.T, o Options) {
+			put(t, filepath.Join(o.CodexSessions, "2026", "11", "03", "rollout-9.jsonl"), "{\"type\":\"session_meta\",\"payload\":{\"cwd\n")
+		},
+		"先頭行が読めない（フォルダ）": func(t *testing.T, o Options) {
+			if err := os.MkdirAll(filepath.Join(o.CodexSessions, "2026", "11", "03", "rollout-9.jsonl"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	if os.Geteuid() != 0 {
+		cases["開けない"] = func(t *testing.T, o Options) {
+			p := filepath.Join(o.CodexSessions, "2026", "11", "03", "rollout-9.jsonl")
+			put(t, p, "{}\n")
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cases["下のフォルダを一覧できない"] = func(t *testing.T, o Options) {
+			d := filepath.Join(o.CodexSessions, "2026", "11", "03")
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(d, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(d, 0o755) })
+		}
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			o := fakeTokens(t, opts(fakeLedger(t)))
+			set(t, o)
+			res, err := Measure(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range res.Tokens {
+				if x.Issue == "S-0002-r1" && (x.Usage != nil || !x.Unread) {
+					t.Errorf("どの課題のものか読めない rollout があるのに、読めた分で数えた: %+v", x)
+				}
+				if x.Issue == "S-0001" && x.Unread {
+					t.Errorf("Claude の課題を未計測にした: %+v", x)
+				}
+			}
+		})
+	}
+}
