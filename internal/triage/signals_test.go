@@ -136,7 +136,7 @@ func TestSignalItemsIgnoreDoneLinks(t *testing.T) {
 			t.Errorf("done の課題の links %v で新しい出来事を隠した: %+v", links, got)
 		}
 	}
-	for _, st := range []string{"todo", "doing", "review"} {
+	for _, st := range []string{"todo", "queued", "doing", "review", ""} {
 		if got := l.signalItems([]ledgerIssue{{ID: "T-1", Status: st, Links: []string{key}}}, []signal.Record{r}); len(got) != 0 {
 			t.Errorf("%s の課題が受けている信号を項目に出した: %+v", st, got)
 		}
