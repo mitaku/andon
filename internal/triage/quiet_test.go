@@ -455,3 +455,41 @@ func TestReportLinesKeeps(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// 同じ本文の見送りの行が、印の付く節（Report）と付かない節（Next）の両方にあれば、印を付けずに 1 件出す
+// （ADR-0087 決めたこと 6 の細部。同じ key が印の付く行と付かない行の両方から来たら、付けない）。
+func TestCollectKeepsWaivedSharedWithNext(t *testing.T) {
+	report := "## Report\n見送り: X\n## Next\n見送り: X\n"
+	l := quietKanban(t, []string{doneIssue("T-1", "担当の課題", "")}, map[string]string{"T-1": report})
+	if got, want := texts(collectOK(t, l), "T-1"), []string{"waived 見送り: X"}; !slices.Equal(got, want) {
+		t.Errorf("項目:\n got  %q\n want %q", got, want)
+	}
+}
+
+// 見出しの行末の空白（CRLF の \r も）と、オーナーに聞くことと Next の見出しの後ろに続く語は、見送りの行を出す節の
+// 見分けを変えない。Next とオーナーに聞くことの節の見送りの行は出る。
+func TestCollectWaivedSectionHeadingVariants(t *testing.T) {
+	for name, report := range map[string]string{
+		"CRLF の Next":      "## Report\r\n作業\r\n## Next\r\n見送り: X\r\n- 続き\r\n",
+		"CRLF のオーナーに聞くこと":  "## Report\r\n作業\r\n## オーナーに聞くこと\r\n見送り: X\r\n- 続き\r\n",
+		"行末に空白の Next":      "## Report\n作業\n## Next \n見送り: X\n- 続き\n",
+		"行末に空白のオーナーに聞くこと":  "## Report\n作業\n## オーナーに聞くこと  \n見送り: X\n- 続き\n",
+		"後ろに語が付くオーナーに聞くこと": "## Report\n作業\n## オーナーに聞くこと（答えを受けた）\n見送り: X\n- 続き\n",
+		"後ろに語が付く古い見出し":     "## Report\n作業\n## 人に聞くこと（残り）\n見送り: X\n- 続き\n",
+		"後ろに語が付く Next":     "## Report\n作業\n## Next（続き）\n見送り: X\n- 続き\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := quietKanban(t, []string{doneIssue("T-1", "担当の課題", "")}, map[string]string{"T-1": report})
+			var got []string
+			for _, it := range collectOK(t, l) {
+				if it.Kind == "waived" {
+					got = append(got, strings.TrimSuffix(it.Text, "\r"))
+				}
+			}
+			slices.Sort(got)
+			if want := []string{"- 続き", "見送り: X"}; !slices.Equal(got, want) {
+				t.Errorf("見送りの項目: got %q, want %q", got, want)
+			}
+		})
+	}
+}

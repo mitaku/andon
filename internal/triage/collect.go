@@ -377,7 +377,7 @@ func (l *ledger) personAdded(issues []ledgerIssue, pending []item) (map[string]b
 	return added, nil
 }
 
-// 20 時間たたない keep も入る: apply はこれで key を照らすので、伏せた項目も key の名指しで見直して閉じられる。
+// 伏せる時間（20 時間か 7 日）の内の keep も入る: apply はこれで key を照らすので、伏せた項目も key の名指しで見直して閉じられる。
 func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item, error) {
 	out, err := l.kanban("", "list", "--all", "--json")
 	if err != nil {
@@ -684,9 +684,17 @@ func priorGaps(gaps map[string][]contract.Gap, id, where string) []PriorGap {
 	return got
 }
 
-// waivedSection は、見送りの行を項目に出す節か（ADR-0087 決めたこと 2）。`## Next` とオーナーに聞くことの節だけで、
-// ほかの節（`## Remember` も）の見送りの行とその続きの箇条書きには印を付ける。
-func waivedSection(s string) bool { return s == "Next" || questionSection(s) }
+// waivedSection は、見送りの行を項目に出す節か（ADR-0087 決めたこと 2）。`## Next` とオーナーに聞くことの節（古い見出しも）だけで、
+// ほかの節（`## Remember` も）の見送りの行とその続きの箇条書きには印を付ける。見出しの後ろに語が続いても同じ節と読む
+// （「## オーナーに聞くこと（答えを受けた）」。前は「見送りは無い」形でない見送りの行を節によらず出していたので、取りこぼさない）。
+func waivedSection(s string) bool {
+	for _, h := range []string{"Next", "オーナーに聞くこと", "人に聞くこと"} {
+		if strings.HasPrefix(s, h) {
+			return true
+		}
+	}
+	return false
+}
 
 // questionSection は、オーナーに聞くことの節の見出しか（古い見出しも。ADR-0036 決めたこと 6）。
 func questionSection(s string) bool {
@@ -723,7 +731,7 @@ func reportLines(body []byte) []reportLine {
 	section, waived, quietRun := "", false, false
 	for _, ln := range splitLines(body) {
 		if rest, ok := strings.CutPrefix(ln, "## "); ok {
-			section, waived = rest, false
+			section, waived = strings.TrimRightFunc(rest, unicode.IsSpace), false // 行末の空白と CRLF の \r は見出しの名前に入れない
 		}
 		// 申告の節（## Gaps）は report.json の gaps の写しで、申告は JSON から拾う。行はどの種類の項目にもしない（ADR-0061 決めたこと 6）。
 		if section == "Gaps" {
