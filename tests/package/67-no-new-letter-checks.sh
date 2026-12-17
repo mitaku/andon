@@ -26,7 +26,8 @@ else
 fi
 
 # 自分の確かめ: 見本の repo で、字面の文を足した木で落ち、振る舞いの検査・今ある文の書き換え・名前の変更・例外の注釈の木で通る。
-# 見本の git は、受け継いだ GIT_DIR などを外して打つ（本物の repo の index を書き換えない）
+# 見本の git は、受け継いだ GIT_DIR などを外して打つ（本物の repo の index を書き換えない）。
+# LC67_ONLY=<見本の名前> を渡すと、その見本だけを回す（直す前の台本で見本が落ちないことを撮るため）
 lc67_repo=$tmp/lc67-repo
 mkdir -p "$lc67_repo/tests/package" "$lc67_repo/tests/lib" "$lc67_repo/docs" "$lc67_repo/package/skills/x" \
   "$lc67_repo/package/skills/worker" "$lc67_repo/package/skills/chief-of-staff/playbooks"
@@ -55,7 +56,7 @@ lc67_git init -q -b main && lc67_git add -A && lc67_git commit -q -m base && lc6
 lc67_run() {
   lc67_git checkout -q -B "$1" base
   if [ "${2:0:1}" = '!' ]; then (cd "$lc67_repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE bash -c "$3") >/dev/null 2>&1
-  else printf '\n%s\n' "$3" >>"$lc67_repo/$2"; fi
+  else mkdir -p "$(dirname "$lc67_repo/$2")" && printf '\n%s\n' "$3" >>"$lc67_repo/$2"; fi
   lc67_git add -A && lc67_git commit -q -m "$1"
   python3 "$lc67_py" -C "$lc67_repo" --base base --head "$1" >"$tmp/lc67-$1.out" 2>&1
 }
@@ -114,10 +115,29 @@ grep -qF '理由の無い注釈で外した文' docs/y.md || die 'v16'"
   "v21|tests/b.sh|grep -rqF '斜線の無いフォルダで渡す文' docs || die 'v21'"
   "v22|tests/b.sh|want=\$(printf '%s' '書き出して控えにする決まりの文')
 [ \"\$(cat docs/x.md)\" = \"\$want\" ] || die 'v22'"
+  "r1|tests/package/68-check.py|from pathlib import Path
+assert '台本のファイルで照らす決まりの文' in Path('package/skills/worker/SKILL.md').read_text()"
+  "r2|tests/b.sh|cat >\"\$tmp/check.py\" <<'PY'
+from pathlib import Path
+assert '書き出した台本で照らす決まりの文' in Path('package/skills/worker/SKILL.md').read_text()
+PY
+python3 \"\$tmp/check.py\" || die 'r2'"
+  "r3|tests/host/check.mjs|import { readFileSync } from 'node:fs';
+if (!readFileSync('docs/x.md', 'utf8').includes('画面の検査の台本で照らす決まりの文')) process.exit(1);"
+  "r4|tests/b.sh|cat >\"\$tmp/check.sh\" <<'SH'
+grep -qF '書き出したシェルで照らす決まりの文' docs/x.md
+SH
+bash \"\$tmp/check.sh\" || die 'r4'"
+  "r5|tests/b.sh|cat >\"\$tmp/check\" <<'PY'
+#!/usr/bin/env python3
+assert '拡張子の無い台本で照らす決まりの文' in open('docs/x.md').read()
+PY
+chmod +x \"\$tmp/check\"; \"\$tmp/check\" || die 'r5'"
 )
 for lc67_c in "${lc67_fail_cases[@]}"; do
   IFS='|' read -r lc67_n lc67_file _ <<<"${lc67_c%%$'\n'*}"
   lc67_body="${lc67_c#*|*|}"
+  [ -z "${LC67_ONLY:-}" ] || [ "$lc67_n" = "$LC67_ONLY" ] || continue
   if lc67_run "$lc67_n" "$lc67_file" "$lc67_body"; then
     lc67_bad+=" [$lc67_n が落ちない]"
   elif ! grep -qF '秘密・権限・公開・消す操作・マージの線' "$tmp/lc67-$lc67_n.out" \
@@ -150,15 +170,19 @@ cat >\"\$tmp/bin/go\" <<'GO'
 #!/usr/bin/env bash
 echo \"偽の command が落ちた\"
 GO"
+  "p13|tests/package/68-helper.py|import sys
+print('偽の出力の文を出す台本です', file=sys.stderr)"
   "p10|!|sed -i '2s/ && pass/\n[ \$? = 0 ] \&\& pass/' tests/package/10-a.sh"
 )
 for lc67_c in "${lc67_pass_cases[@]}"; do
   IFS='|' read -r lc67_n lc67_file _ <<<"${lc67_c%%$'\n'*}"
   lc67_body="${lc67_c#*|*|}"
+  [ -z "${LC67_ONLY:-}" ] || [ "$lc67_n" = "$LC67_ONLY" ] || continue
   lc67_run "$lc67_n" "$lc67_file" "$lc67_body" || lc67_bad+=" [$lc67_n が落ちる: $(tr '\n' ' ' <"$tmp/lc67-$lc67_n.out")]"
 done
 # 書き換えの見本が本当に書き換わったか（変わらない木で通っても確かめにならない）
 for lc67_n in p8 p9 p10 v13; do
+  [ -z "${LC67_ONLY:-}" ] || [ "$lc67_n" = "$LC67_ONLY" ] || continue
   [ -n "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$lc67_repo" diff --stat base "$lc67_n" 2>/dev/null)" ] || lc67_bad+=" [$lc67_n の見本が base から変わっていない]"
 done
 [ -z "$lc67_bad" ] && pass "67: 検査は字面の文を足した木 ${#lc67_fail_cases[@]} つで落ち、振る舞いの検査・書き換え・名前の変更・例外の注釈の木 ${#lc67_pass_cases[@]} つで通る" \

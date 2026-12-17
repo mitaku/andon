@@ -35,7 +35,10 @@ import sys
 import tarfile
 
 KINDS = ("秘密", "権限", "公開", "消す操作", "マージの線")
-SELF = ("tests/package/67-no-new-letter-checks.sh",)
+SELF = ("tests/package/67-no-new-letter-checks.sh", "tests/package/letter-checks.py")
+# シェルのほかに読む台本（全体を 1 つの台本の本文として読む）
+SCRIPT = (".py", ".js", ".mjs", ".cjs", ".ts")
+TARGET = re.compile(r">\s*[\"']?[^\s\"']*\.(?:py|js|mjs|cjs|ts|pl|rb|sh)[\"']?\s*$")
 EXEMPT = re.compile(r"字面の例外:\s*(\S*)\s*(.*)")
 WIDE = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]")
 DOC = re.compile(
@@ -84,7 +87,7 @@ def files_at(repo, rev):
     if rev is None:
         names = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "tests").decode().split("\0")
         for n in names:
-            if not n.endswith(".sh"):
+            if not n.endswith((".sh",) + SCRIPT):
                 continue
             full = os.path.join(repo, n)
             try:
@@ -113,7 +116,7 @@ def files_at(repo, rev):
                 continue
             if e.endswith("/"):
                 stack.append("%s/%s" % (d, e[:-1]))
-            elif e.endswith(".sh"):
+            elif e.endswith((".sh",) + SCRIPT):
                 path = "%s/%s" % (d, e)
                 out[path] = git(repo, "show", "%s:%s" % (rev, path)).decode("utf-8", errors="replace")
     return out
@@ -165,7 +168,25 @@ def sent(prefix, rest):
     return bool(re.search(r"(?<![0-9&])>>?\s*(?!&|/dev/null)\S", tail))
 
 
-def parse(text):
+def parse_script(text):
+    """.py などの台本: 全体を 1 つの台本の本文（here-doc の番号 0）として読む。文は引用符の中の文字列"""
+    res = []
+    for raw in text.split("\n"):
+        info = {"code": raw, "path": PREFIX.sub("", raw), "texts": [], "comment": "", "blank": raw.strip() == "", "raw": raw, "body": True, "hid": 0}
+        for m in re.finditer(r"'([^'\n]*)'|\"([^\"\n]*)\"|`([^`\n]*)`", raw):
+            t = next(g for g in m.groups() if g is not None)
+            if wide(t):
+                info["texts"].append(t)
+        m = re.search(r"(?:#|//)\s*(字面の例外:.*)", raw)
+        if m:
+            info["comment"] = m.group(1)
+        res.append(info)
+    return res
+
+
+def parse(text, name=""):
+    if name.endswith(SCRIPT):
+        return parse_script(text)
     """行ごとに {code, path, texts, comment, blank, body} を返す。code は注釈を落とした行、path は文書のパスを探す行
     （一重引用符の中の文と here-doc の本文を除く。文の中に書いたパスは偽の入力の文で、読む文書でない）、texts は数える文、
     blank は段を区切る空の行か、body は台本の here-doc の本文で文書を名指すか"""
@@ -176,21 +197,21 @@ def parse(text):
     heredocs = []  # 次の行から始まる here-doc の (区切り, タブを除くか, 台本か)
     inbody = None
     pend = []  # echo・printf の引数（行の終わりで、出力の行き先を見て決める）
+    hid = 0  # here-doc の番号
     for raw in lines:
-        info = {"code": "", "path": "", "texts": [], "comment": "", "blank": False, "raw": raw, "body": False}
+        info = {"code": "", "path": "", "texts": [], "comment": "", "blank": False, "raw": raw, "body": False, "hid": None}
         if inbody is not None:
-            delim, strip, interp = inbody
+            delim, strip, interp, h = inbody
             body = raw.lstrip("\t") if strip else raw
             if interp is None:
-                # 本文の 1 行目が #! なら偽の command の台本（振る舞いの検査の材料）で、本文の文は数えない
-                interp = "script" if body.startswith("#!") else False
-                inbody = (delim, strip, interp)
+                # 本文の 1 行目が #! なら台本。台本の本文の文は、その本文が文書を名指すときだけ数える（偽の command の台本は数えない）
+                interp = body.startswith("#!")
+                inbody = (delim, strip, interp, h)
             if body == delim:
                 inbody = heredocs.pop(0) if heredocs else None
-            elif interp == "script":
-                pass
             elif interp:
                 info["body"] = True
+                info["hid"] = h
                 info["path"] = PREFIX.sub("", raw)
                 for m in re.finditer(r"'([^']*)'|\"([^\"]*)\"", raw):
                     t = m.group(1) if m.group(1) is not None else m.group(2)
@@ -269,8 +290,10 @@ def parse(text):
                     i = m.end()
                     continue
                 seg = SPLIT.split(before)[-1] if SPLIT.split(before) else before
-                interp = True if INTERP.search(" " + seg) else None
-                heredocs.append((m.group(2) or m.group(3) or m.group(4), m.group(1) == "-", interp))
+                # 台本に渡す here-doc と、台本のファイルに書き出す here-doc は台本の本文として読む
+                interp = True if INTERP.search(" " + seg) or TARGET.search(seg) else None
+                hid += 1
+                heredocs.append((m.group(2) or m.group(3) or m.group(4), m.group(1) == "-", interp, hid))
                 code.append(m.group(0))
                 path.append(m.group(0))
                 unq.append(" ")
@@ -381,8 +404,8 @@ def anydocvars(parsed_files):
 def scan(group, context):
     """group: {パス: 中身}（同じシェルで回るファイルの組）。context は変数と関数を辿るだけのファイル（tests/lib/）。
     {パス: [(行番号, 文の数, 行), …]} と注釈の誤り [(パス, 行番号, 語)] を返す"""
-    parsed = {p: parse(t) for p, t in group.items()}
-    ctx = {p: parse(t) for p, t in context.items() if p not in group}
+    parsed = {p: parse(t, p) for p, t in group.items()}
+    ctx = {p: parse(t, p) for p, t in context.items() if p not in group}
     anydoc = anydocvars(list(parsed.values()) + list(ctx.values()))
     lv = {p: linevars(lines, anydoc) for p, lines in list(parsed.items()) + list(ctx.items())}
     # 文書を渡して呼ぶ command の名前と、位置の引数を読む関数の名前
@@ -408,13 +431,15 @@ def scan(group, context):
     hits, bad = {}, []
     for p, lines in parsed.items():
         hits[p] = []
+        # 文書を名指す台本の本文（here-doc の番号）
+        hdoc = {ln["hid"] for ln in lines if ln["body"] and any(exists(m.group(0)) for m in DOC.finditer(ln["path"]))}
         for para in paragraphs(lines):
             doc = False
             exempt = False
             for idx in para:
                 ln = lines[idx]
                 dv = lv[p][idx]
-                if ln["body"] and has_doc(ln["path"], dv):
+                if ln["body"] and ln["hid"] in hdoc:
                     doc = True
                 for seg in SPLIT.split(ln["path"]):
                     if reads(seg, dv):
@@ -433,6 +458,8 @@ def scan(group, context):
             if not doc or exempt:
                 continue
             for idx in para:
+                if lines[idx]["body"] and lines[idx]["hid"] not in hdoc:
+                    continue
                 if lines[idx]["texts"]:
                     hits[p].append((idx + 1, len(lines[idx]["texts"]), lines[idx]["raw"]))
     return hits, bad
