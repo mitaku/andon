@@ -52,9 +52,14 @@ func signalKey(slug string, r signal.Record) string {
 // key でも照らすのは、github-ci の url が run ごとに変わり、課題に書いた url が古い run を指すことがあるから。
 // later の信号はトリアージで仕分けるためのもの。now の信号は通知で届き Chief of Staff が課題に切るが、切られていなければここで拾う。
 // タイトル（title）は外の人の文なので、項目に untrusted: true を付ける。
+// done の課題の links は隠す根拠にしない。done の課題は前の出来事を片付けたもので、同じ key のまま episodes が増えた
+// 新しい出来事（同じ workflow がまた落ちた）を受けていない。隠すと新しい出来事がトリアージに出なくなる。
 func (l *ledger) signalItems(issues []ledgerIssue, recs []signal.Record) []Item {
 	linked := map[string]bool{}
 	for _, t := range issues {
+		if t.Status == "done" {
+			continue
+		}
 		for _, u := range t.Links {
 			linked[u] = true
 		}

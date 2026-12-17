@@ -120,3 +120,25 @@ func TestUntrustedTextCannotClose(t *testing.T) {
 		t.Errorf("the closing bracket must be only the last one: %q", got)
 	}
 }
+
+// TestSignalItemsIgnoreDoneLinks は、done の課題の links に信号の key・url があっても、その信号を項目から隠さないかを見る。
+// done の課題は前の出来事を片付けたもので、同じ workflow がまた落ちた（episodes が増えた）新しい出来事を受けていない。
+// done でない課題（todo・doing・review）の links は今までどおり隠す。
+func TestSignalItemsIgnoreDoneLinks(t *testing.T) {
+	key := "github.com/example/app/ci.yml@main"
+	r := signal.Record{Source: "github-ci", Project: "demo", Key: key, URL: "https://example.com/run/2", Title: "x",
+		Weight: "now", Fingerprint: signal.Fingerprint("github-ci", key), FirstSeen: "2026-11-01T00:00:00Z",
+		LastSeen: "2026-11-10T00:00:00Z", Count: 1, Active: true, Episodes: 2}
+	l := &ledger{slug: "demo", now: time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)}
+	for _, links := range [][]string{{key}, {r.URL}} {
+		got := l.signalItems([]ledgerIssue{{ID: "T-1", Status: "done", Links: links}}, []signal.Record{r})
+		if len(got) != 1 || got[0].Key != signalKey("demo", r) {
+			t.Errorf("done の課題の links %v で新しい出来事を隠した: %+v", links, got)
+		}
+	}
+	for _, st := range []string{"todo", "doing", "review"} {
+		if got := l.signalItems([]ledgerIssue{{ID: "T-1", Status: st, Links: []string{key}}}, []signal.Record{r}); len(got) != 0 {
+			t.Errorf("%s の課題が受けている信号を項目に出した: %+v", st, got)
+		}
+	}
+}
