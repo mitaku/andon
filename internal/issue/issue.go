@@ -996,9 +996,10 @@ type lastReview struct {
 // HEAD のレビューがもうあれば頼まない。照合が読むレビューの PR の差分が HEAD と同じ（衝突の無い rebase）でも頼まない（引き継ぐ）。
 // その課題のレビュアーの課題がまだ動いていれば（todo・doing）、見ている commit に関わらず頼み直さない（ADR-0032 決めたこと 8）:
 //   - HEAD を見ている: 頼み直すと回だけが進み、dispatcher は起動した commit を二度起動しないので、知らせなしに捨てる（担当がレビューの回を1回失う）。
-//   - 古い commit を見ている: 頼み直すとレビュアーが 2 人走る。照合は最後に終わったレビュアーだけを読むので、古い commit の
-//     レビュアーが後に終わると ready は stale で断り、頼み直しは「HEAD のレビューはもうある」で断る（取り消しのほかに進めない。
-//     model/ の規則 R7 と見本 BrokenReviewTwice）。
+//   - 古い commit を見ている: 頼み直すとレビュアーが 2 人走り、レビュアーは 1 人ずつの決まりを破る（モデルもレビュアーが同時に
+//     2 人いない形で書かれている）。決めたときの照合は最後に終わったレビュアーだけを読んだので、古い commit のレビュアーが後に
+//     終わると取り消しのほかに進めなかった（model/ の規則 R7 と見本 BrokenReviewTwice）。今の照合は回の番号の順に読む
+//     （ledger.RoundLess。docs/decisions/2026-12-16-reviewers-by-round.md）ので、その行き止まりには入らない。
 //
 // 在るのに読めない findings.json の課題は回の前回と前の回のレビューに数えず、「<id>（<理由>）」の並びで返す（頼むときに名指す）。
 func (c *ctx) rounds(head string) (int, *string, *lastReview, []string, error) {
@@ -1038,7 +1039,7 @@ func (c *ctx) rounds(head string) (int, *string, *lastReview, []string, error) {
 			if m := briefCommitRe.FindSubmatch(b); m != nil {
 				seeing = "commit " + string(m[1])[:12] + " を見ている"
 			}
-			return 0, nil, nil, nil, fail("レビュアー %s がまだ動いている（%s。%s）。動いている間は別の commit でも頼み直さない（レビュアーが 2 人走ると照合が古いほうを読み、ready も頼み直しも断られる）。結果が届いてから頼み直す", t.Str("id"), st, seeing)
+			return 0, nil, nil, nil, fail("レビュアー %s がまだ動いている（%s。%s）。動いている間は別の commit でも頼み直さない（レビュアーは 1 人ずつ）。結果が届いてから頼み直す", t.Str("id"), st, seeing)
 		}
 		fp := filepath.Join(c.l.Library(t.Str("id")), "findings.json")
 		f, err := contract.ReadFindings(fp)

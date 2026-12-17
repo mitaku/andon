@@ -513,7 +513,7 @@ expect_fail "もう頼んである（$r4 が doing）" "$andon" issue review-req
 jq -e '.review_request.round == 1' "kanban/issues/$id4/library/report.json" >/dev/null || die '断ったのに回が進んだ'
 cmp -s "$tmp/report4.md" "kanban/issues/$id4/report.md" || die '断ったのに報告が書き直された'
 ok 'review-request: その commit のレビュアーの課題が todo・doing の間は「もう頼んである」と断り、回も報告も変えない'
-# 別の commit でも、レビュアーが動いている間は頼み直さない（レビュアーが 2 人走ると、照合が古いほうを読んで進めなくなる。ADR-0032 決めたこと 8）
+# 別の commit でも、レビュアーが動いている間は頼み直さない（レビュアーは 1 人ずつ。ADR-0032 決めたこと 8）
 c4=$(commit four)
 echo "$c4" > "$tmp/prhead"
 cp "kanban/issues/$id4/library/report.json" "$tmp/report4.json"
