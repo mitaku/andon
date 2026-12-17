@@ -94,7 +94,6 @@ example-project
 | `tests/andon-dispatcher.sh` の merge・settle の見張りの時刻は `freeze` が止める。直に打つ口を足すときは先に `freeze` を呼び、聞き直させたい課題だけ `mpoll`・`watch_due` で due にする。 | `tests/andon-dispatcher.sh`。`freeze` を呼ばずに打つと時刻が進み、後の場面の問い合わせの数の検査が落ちる。 |
 | `tests/andon-dispatcher.sh` の `watch_due` は、後ろ（オーナーのマージの節）で定義しているので、それより前の場面では打てない。`mpoll` の定義より後で `watch_due` の定義より前の場面では、merge に PR の head を聞かせる `mpoll` を使う。`mpoll` が戻すのは merge の記録の `polled` だけで、settle の記録の `at` は戻さない。 | `tests/andon-dispatcher.sh`。定義より前で `watch_due` を打つと、command が無くて落ちる。`mpoll` と `watch_due` の取り違えは見ない。 |
 | 時刻で待つ Go の検査が負荷で揺れるときは、偽の `hc` の起動時間が待ちの幅を食っていることが多い。順を時刻でなく、ファイルが書かれた・n 回目の答え、の条件で決める。 | 無し。揺れの直し方の手順で、見るものが無い。 |
-| tray の重なりの検査（`tray/test/upload.test.ts`）で、消す直前に割り込む場面は、狙った中身を読んだ直後（`get`）に割り込む。消す順によらず、その中身の所で割り込みが起きて順が決まる。 | 無し。検査の書き方の決まりで、見るものが無い。割り込みが起きたかは各検査の `raced` が見る。 |
 | 依頼書の `-count=200` は `go test` の既定の 10 分に収まるかを先に見積もる。 | 無し。見積もりの手順で、見るものが無い。 |
 | `spawn.Look` は Unsure のあいだ上限まで読み直す。読み直しの確かめは 2 回目を Running にした場面で、上限で止まる確かめは `SettleWait = 0` で書く。 | 無し。検査の書き方の決まりで、見るものが無い。 |
 | 実装が `time.Sleep` で待つ間に起きることを検査するときは、待ちを `var` に出して検査が差し替え、待ちの中で変化を打つ。 | 無し。検査の書き方の決まりで、見るものが無い。 |
