@@ -134,6 +134,9 @@ while IFS= read -r p; do
   # tests/ と .claude/skills/ の下は Markdown も。ADR の索引の「今の正」がそこの文書（tests/README.md・検証の skill の SKILL.md と地図など）を
   # 名指すので、消すか動かすだけの PR でも adr-index.sh が落ちうる
   case "$p" in tests/* | .claude/skills/*) run[tests/adr-index.sh]=1 ;; esac
+  # package.sh の節 67（tests/package/letter-checks.py の files_at）は、tests/ の下の *.sh と台本（.py・.js・.mjs・.cjs・.ts）を
+  # 全部読み、文の字面を固定する検査の文が base より増えたら落とす。tests/README.md など Markdown は読まない。消した検査も数が変わるので選ぶ
+  case "$p" in tests/*.sh | tests/*.py | tests/*.js | tests/*.mjs | tests/*.cjs | tests/*.ts) run[tests/package.sh]=1 ;; esac
   # root の Go のテスト（workflow_test.go など。image に入らない）
   case "$p" in */*) ;; *_test.go) continue ;; esac
   # 重い検査は、変えたパスがその検査の見る部分に入るときだけ（Go のテストは go test ./... が見る）
@@ -166,8 +169,6 @@ while IFS= read -r p; do
     # 回し終えたときにその回の一時の置き場を持つプロセスを残さないことは isolation-reap.sh が見る
     tests/run) run[tests/tests-run-edit-hook.sh]=1 ;;
     tests/isolation) run[tests/tests-run-edit-hook.sh]=1 run[tests/isolation-reap.sh]=1 ;;
-    # package.sh が読む tests/ の下のファイルは、節の tests/package/ と tests/lib/andon.sh（下の tests/lib/* で全部）だけ。
-    # ほかの tests/*.sh・tests/README.md・tests/ の下の置き場（host・kanban・process）の変更では package.sh を選ばない（A-1412 で決めた）
     # package.sh の節（1節1ファイル）。入口の tests/package.sh が順に読む
     tests/package/*) run[tests/package.sh]=1 ;;
     tests/host/*) run[tests/host.sh]=1 ;;
