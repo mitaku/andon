@@ -27,7 +27,7 @@ Artifact は PR を読める人が誰でも読む。public の repo では公開
 `acceptance[]` の行ごとに、条件を外の人が読める 1 文で `text` に書く（任意。空にしない）。「検証」の Artifact が条件の文として出す。無ければ番号と証拠の文だけが出る。依頼書や Chief Engineer の文書の条件の文はセルの中の文なので、そのまま写さず、外の人が読める形に言い直す。
 
 ```
-{"acceptance": [{"id": "10", "result": "pass", "evidence": "bash tests/andon-issue.sh", "run": 3, "text": "PR を出す前に、tests/ を除いた手元の差分が 500 行以上で変更の案内をまだ渡していないと、andon issue report が数えた行数と案内を書く見込みを 1 行出す"}]}
+{"acceptance": [{"id": "10", "result": "pass", "evidence": "bash tests/words.sh", "run": 3, "text": "PR を出す前に、tests/ を除いた手元の差分が 500 行以上で変更の案内をまだ渡していないと、andon issue report が数えた行数と案内を書く見込みを 1 行出す"}]}
 ```
 
 検査の出力は「検証」に載らない。見せたい出力は、今までどおり PR の本文の「検証結果と確かめ方」に選んで書く。

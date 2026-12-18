@@ -61,8 +61,6 @@ transitions:
   - { from: update-wait, to: waiting, on: "取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ）", by: machine, command: andon issue merge }
   - { from: approved, to: needs-human, on: "gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5）", by: machine, command: andon issue merge, once: true }
   - { from: approved, to: stuck, on: "10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）", by: machine, once: true }
-  - { from: approved, to: ruleset-unread, on: "回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）", by: machine, once: true }
-  - { from: stuck, to: ruleset-unread, on: "回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）", by: machine, once: true }
   - { from: update-wait, to: ruleset-unread, on: "回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）", by: machine, once: true }
   - { from: ruleset-unread, to: "[*]", on: "読めた巡（merge が数えを消し、dispatcher は RulesetUnread の印を捨てる。判定は前のまま）か、PR の head が動いた・ruleset が戻って回し直した（記録が作り直されて消える）", by: machine, command: andon issue merge }
   - { from: stuck, to: "[*]", on: "merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）", by: machine, command: andon issue merge }
