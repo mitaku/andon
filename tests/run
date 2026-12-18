@@ -12,10 +12,17 @@
 #   <tests/x.sh>...  渡した検査だけ（打った所からのパス。tests/ の直下の .sh だけ）。鍵も標準入力も表もほかの回と同じ。
 #                    検査に引数は渡さない。--changed と混ぜない。
 # 手元では --changed、全部は CI に任せる。go test ./... は別に打つ。検査は標準入力を閉じて走る（端末の入力を待って止まらない）。
-# 同時に走るのは1本だけ（mise の置き場と CPU を取り合う）。鍵のファイル（ANDON_TEST_LOCK。既定は /tmp/andon-tests-run.lock。
-# worktree をまたいで同じもの）を flock で取り、ほかの回が持っていれば理由を1行出して、その回が終わるまで待つ。
+# 回どうしは同じ worktree の中だけで待つ（ADR-0089 決めたこと 4）。鍵のファイル（ANDON_TEST_LOCK。既定はその worktree の git の
+# 置き場の andon-tests-run.lock。git の置き場が引けなければ、repo の根のパスから作った名前の /tmp のファイル）を flock で取り、
+# 同じ worktree のほかの回が持っていれば理由を1行出して、その回が終わるまで待つ。
 # 鍵に書く控え（pid <pid> <PWD>）は、走っている間の同じ worktree への書き込みを断るフック（.claude/hooks/tests-run-edit）も読む。
+# CPU はセルの全体で検査の枠を数えて守る（ADR-0089 決めたこと 2・3・5）。検査を1本起動するたびに、枠の置き場
+# （ANDON_TEST_SLOTS。既定は /tmp/andon-tests-slots）の枠を1つ取る。枠の数は ANDON_TEST_SLOT_MAX（既定は tests/lib/cpus.sh --headroom）。
+# 枠が埋まっていれば、その検査だけが空くまで待ち、回に1度だけ理由を1行出す。検査の中から打った回（tests/lib/run-tests.sh が
+# 検査の環境に置く印 ANDON_TEST_INSIDE がある）は、ANDON_TEST_SLOTS を渡されていなければ枠を取らない。
+# 枠を取った回は、終わるときに枠の置き場の runs.jsonl に、待った秒を1行足す（決めたこと 7）。
 set -euo pipefail
+started=$EPOCHREALTIME # 記録の wall_secs は打ってから終わるまで（同じ worktree の回を待った秒も入る）
 caller=$PWD # 渡した検査のパスは打った所から読む
 cd "$(dirname "$0")/.."
 
@@ -55,7 +62,16 @@ esac
 # 検査が走り続けることが無いように）。run-tests.sh は検査に鍵を渡さない（9>&-）。検査が裏に残したプロセスが
 # 鍵を持ち続けて、次の回が止まらないように。鍵を持つ回が落ちれば鍵は外れる（ファイルは残るが、中身はその回の控えで、
 # 次の回が書き直す）
-lock=${ANDON_TEST_LOCK:-/tmp/andon-tests-run.lock}
+# 鍵は worktree ごと。既定の場所は、その worktree の git の置き場の下（別の worktree の回とは別の鍵で、互いを待たない）。
+# git の置き場が引けない所（repo の写しなど）では、repo の根のパスから作った名前の /tmp のファイルにする
+gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null) || gitdir=
+if [ -n "${ANDON_TEST_LOCK:-}" ]; then
+  lock=$ANDON_TEST_LOCK
+elif [ -n "$gitdir" ]; then
+  lock=$gitdir/andon-tests-run.lock
+else
+  lock=/tmp/andon-tests-run.$(pwd -P | cksum | cut -d' ' -f1).lock
+fi
 exec 9>>"$lock"
 if ! flock -n 9; then
   echo "tests/run: ほかの tests/run（$(cat "$lock" 2>/dev/null || true)）が走っている。終わるまで待つ" >&2
@@ -65,9 +81,20 @@ echo "pid $$ $PWD" >"$lock"
 # 鍵の場所を、この worktree の git の置き場（andon-tests-run-lock。1行1つ）に残す。書き込みを断るフックは、Claude Code の環境の
 # ANDON_TEST_LOCK を知らなくても、書く先の worktree からこの回の鍵を辿る。中身の古い行は、フックが鍵と控えで見分ける
 case $lock in /*) abs=$lock ;; *) abs=$PWD/$lock ;; esac
-if gd=$(git rev-parse --absolute-git-dir 2>/dev/null); then
-  grep -qxF "$abs" "$gd/andon-tests-run-lock" 2>/dev/null || echo "$abs" >>"$gd/andon-tests-run-lock" 2>/dev/null || true
+if [ -n "$gitdir" ]; then
+  grep -qxF "$abs" "$gitdir/andon-tests-run-lock" 2>/dev/null || echo "$abs" >>"$gitdir/andon-tests-run-lock" 2>/dev/null || true
 fi
+
+# 検査の枠の置き場を run-tests.sh に渡す（渡したときだけ枠を取る。直に呼んだ run-tests.sh は取らない）。検査の中から打った回は、
+# ANDON_TEST_SLOTS を渡されていなければ枠を取らない（枠を持つ検査が中の回の枠を待って、全部の枠が詰まらないように）
+if [ -n "${ANDON_TEST_SLOTS:-}" ]; then
+  export ANDON_TEST_RUN_SLOTS=$ANDON_TEST_SLOTS
+elif [ -z "${ANDON_TEST_INSIDE:-}" ]; then
+  export ANDON_TEST_RUN_SLOTS=/tmp/andon-tests-slots
+else
+  unset ANDON_TEST_RUN_SLOTS
+fi
+export ANDON_TEST_RUN_MODE=$mode ANDON_TEST_RUN_START=$started
 
 case $mode in
   all) exec bash tests/lib/run-tests.sh ;;
