@@ -2,6 +2,7 @@
 
 - 日付: 2026-12-11
 - 出典: ADR-0079（[adr/0079-measured-waste-before-raising-parallel.md](../adr/0079-measured-waste-before-raising-parallel.md)。Chief Engineer のテーマ。元はオーナーの 2026-12-11 の依頼と、入口と出口の答え）。ADR-0073（[adr/0073-aims-for-v0-0-18-and-19.md](../adr/0073-aims-for-v0-0-18-and-19.md)）決めたこと 6 の起動の順に例外を足し、ADR-0075（[adr/0075-aims-until-v0-1-0.md](../adr/0075-aims-until-v0-1-0.md)）決めたこと 8 と決めたこと 4 の 3 の、並行の上限を聞く時機を改め、ADR-0025（[adr/0025-formal-model-in-repo.md](../adr/0025-formal-model-in-repo.md)）決めたこと 7 の、モデルの検査を PR で回す条件を改める
+- 覆された: [2026-12-18-adr-0089-test-slots-per-cell.md](2026-12-18-adr-0089-test-slots-per-cell.md)（一部。決めたこと 5 のうち、`tests/run` の鍵を変えないとした所と、見直す線）
 
 Andon を開発するセルで、CPU の 7 割強を使っているのは担当が手元で回す検査で、検査 1 本（`tests/verify-andon.sh`）が 5 割強を使う。担当が枠を占める時間のうち、モデルが書いているのは 7% で、残りは検査と、検査の順番と、CI と、通知を待っている。
 
