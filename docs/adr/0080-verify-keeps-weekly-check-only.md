@@ -17,7 +17,7 @@
 | 7 | 細かい機能は 1 個も消さない。Chief of Staff の試しで見る 48 個とオーナーが見る 14 個は、手順の文として残す | この ADR | 記録 | 生きている |
 | 8 | 地図を守る検査の回し方の切り替えを消し、手元でも CI でも同じものを回す | `tests/verify-andon.sh`・`tests/lib/scope.sh` | 検査 | 生きている |
 | 9 | gate が検査の置き場と見るパスは変えない | `internal/gate/gate.go` | 検査 | 生きている |
-| 10 | 製品の PR に地図を触らせる文と守りを、skill と手引きと `REVIEW.md` と `AGENTS.md` と command から外す | `package/skills/worker/SKILL.md` | 検査 | 生きている（command の守りと依頼書の段落と、skill と手引きと `REVIEW.md` と `AGENTS.md` の文を外した） |
+| 10 | 製品の PR に地図を触らせる文と守りを、skill と手引きと `REVIEW.md` と `AGENTS.md` と command から外す | `package/skills/worker/SKILL.md` | 検査 | 生きている（command の守りと依頼書の段落と、skill と手引きと `REVIEW.md` と `AGENTS.md` の文を外した。手作業の手順の疑いの箇条を変えないことは、ADR-0088 決めたこと 7 が覆した） |
 | 11 | ADR-0078 の切る案のうち 3 本をやめ、2 本をこの文書の案に読み替える。ほかの文書が検証の課題と検査の節を証拠にする所も読み替える | この ADR | 記録 | 生きている |
 | 12 | ADR-0079 の「軽くする 10 本」と、並行の上限を聞く起点と、つなぎの手の終わりを、この文書の切る案に読み替える | この ADR | 記録 | 生きている |
 
