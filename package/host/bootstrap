@@ -322,7 +322,7 @@ is_wsl() {
 hi_replace=0 hi_rebuild=0 hi_lock='' hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
 hi_placed=0 hi_swapped=0 hi_same=0 hi_kept=0 hi_reverted=0
 hi_results=() hi_unchecked=()
-# herdr-app check が mod のフォルダの直下に書き足すファイル（herdr-app 0.1.21 で確かめた）。App の版が上がって増えたら、ここだけを直す。
+# herdr-app check が mod のフォルダの直下に書き足すファイル（herdr-app 0.1.21 で確かめた）。App のバージョンが上がって増えたら、ここだけを直す。
 # mod を比べるとき、直下のこの名前のふつうのファイルは、どちらの側にあっても手の変更と数えない（フォルダ・symlink・下のフォルダの同じ名前は数える）。
 # 入れ替えるときは引き継がない（前のフォルダごと退避先へ移る。App は次の check で書き直す）
 hi_app_files=(gpui-kit.d.ts jsconfig.json)
