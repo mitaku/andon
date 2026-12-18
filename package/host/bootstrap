@@ -322,10 +322,25 @@ is_wsl() {
 hi_replace=0 hi_rebuild=0 hi_lock='' hi_state='' hi_cell='' hi_commit='' hi_time='' hi_backup='' hi_who=''
 hi_placed=0 hi_swapped=0 hi_same=0 hi_kept=0 hi_reverted=0
 hi_results=() hi_unchecked=()
+# herdr-app check が mod のフォルダの直下に書き足すファイル（herdr-app 0.1.21 で確かめた）。App のバージョンが上がって増えたら、ここだけを直す。
+# mod を比べるとき、直下のこの名前のふつうのファイルは、どちらの側にあっても手の変更と数えない（フォルダ・symlink・下のフォルダの同じ名前は数える）。
+# 入れ替えるときは引き継がない（前のフォルダごと退避先へ移る。App は次の check で書き直す）
+hi_app_files=(gpui-kit.d.ts jsconfig.json)
 
-# same <a> <b>: 中身が同じか。フォルダは中の全部（隠れたものも）の名前と中身で比べる。symlink はいつも違うと読む
+# app_file <パス>: herdr-app check が書き足すファイルか（名前が hi_app_files にあり、symlink でないふつうのファイル）
+app_file() {
+  local n
+  if [ -L "$1" ] || [ ! -f "$1" ]; then return 1; fi
+  for n in "${hi_app_files[@]}"; do
+    if [ "${1##*/}" = "$n" ]; then return 0; fi
+  done
+  return 1
+}
+
+# same <a> <b> [mod]: 中身が同じか。フォルダは中の全部（隠れたものも）の名前と中身で比べる。symlink はいつも違うと読む。
+# mod を付けると、直下の herdr-app check が書き足すファイル（app_file）を比べから外す
 same() {
-  local a=$1 b=$2 x i
+  local a=$1 b=$2 skip=${3:-} x i
   local -a la lb
   if [ -L "$a" ] || [ -L "$b" ]; then return 1; fi
   if [ -f "$a" ] && [ -f "$b" ]; then
@@ -336,10 +351,12 @@ same() {
   la=() lb=()
   for x in "$a"/* "$a"/.*; do
     case ${x##*/} in . | ..) continue ;; esac
+    if [ "$skip" = mod ] && app_file "$x"; then continue; fi
     if [ -e "$x" ] || [ -L "$x" ]; then la+=("${x##*/}"); fi
   done
   for x in "$b"/* "$b"/.*; do
     case ${x##*/} in . | ..) continue ;; esac
+    if [ "$skip" = mod ] && app_file "$x"; then continue; fi
     if [ -e "$x" ] || [ -L "$x" ]; then lb+=("${x##*/}"); fi
   done
   [ "${#la[@]}" = "${#lb[@]}" ] || return 1
@@ -452,14 +469,15 @@ recover() {
 # 無ければ置く。あれば、同じなら控えるだけ。違えば、置いたままで（写しと同じで）入れ替えてよいものか、--replace なら入れ替える
 put() {
   local new=$1 to=$2 kind=$3 mode=${4:-644}
-  local rec=$hi_state/parts$2 p=${2%/*} base=${2##*/} gp st out
+  local rec=$hi_state/parts$2 p=${2%/*} base=${2##*/} gp st out cmp=''
+  if [ "$kind" = mod ]; then cmp=mod; fi
   if [ "$dry" = 0 ]; then recover "$to"; fi
   if [ ! -e "$to" ] && [ ! -L "$to" ]; then
     if [ "$dry" = 1 ]; then
       if [ "$kind" = file ]; then echo "+ install -m $mode $to"; else echo "+ cp -R $new $to"; fi
       return 0
     fi
-  elif same "$to" "$new"; then
+  elif same "$to" "$new" "$cmp"; then
     echo "= $to"
     result 同じ "$to"
     # 写しが無いか古ければ、今の中身を写しにする（次に雛形が変われば入れ替わる。ADR-0074 決めたこと 3）
@@ -470,7 +488,7 @@ put() {
       keep "$to" "置いたときの写しが無く、雛形と違う（手が入ったか分からないので残した。入れ替えるなら host-install --replace）"
       return 0
     fi
-    if ! same "$to" "$rec/copy"; then
+    if ! same "$to" "$rec/copy" "$cmp"; then
       keep "$to" "置いてから手が入っている（残した。入れ替えるなら host-install --replace）"
       return 0
     fi

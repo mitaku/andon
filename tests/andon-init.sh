@@ -333,6 +333,38 @@ bk=$(backup_of)
   && grep -qxF "$(swap_line "$H/.config/herdr-app/mods/inbox")" "$tmp/out" \
   && pass "受け入れ条件 4: --replace は手を入れた部品も退避して入れ替える" || fail "受け入れ条件 4（手が入った）: rc=$r 退避先=$bk $(cat "$tmp/out" "$tmp/err")"
 
+# herdr-app check を打った mod: App は mod のフォルダの直下に gpui-kit.d.ts と jsconfig.json を書き足す（herdr-app 0.1.21）。
+# この 2 つだけが足された mod は、手が入ったと数えず、同じ image なら「同じ」、新しい image なら入れ替える
+H=$tmp/rp-check
+mods=$H/.config/herdr-app/mods
+checked() { local m; for m in andon inbox kanban-board context-header files-plus waiting; do echo '// app' >"$mods/$m/gpui-kit.d.ts" && echo '{}' >"$mods/$m/jsconfig.json"; done; }
+hi "$H" a
+checked
+hi "$H" a; r1=$?
+cp "$tmp/out" "$tmp/rp-check-same"
+hi "$H" b; r=$?
+ok=1
+for m in andon inbox kanban-board context-header files-plus waiting; do
+  grep -qxF "= $mods/$m" "$tmp/rp-check-same" && ! grep -qF "$mods/$m は" "$tmp/rp-check-same" && is_from "$mods/$m" b && grep -qxF "$(swap_line "$mods/$m")" "$tmp/out" \
+    || { ok=0; echo "  check 済みの mod: $m" >&2; }
+done
+[ "$r1" = 0 ] && [ "$r" = 0 ] && [ "$ok" = 1 ] \
+  && pass "herdr-app check が書き足すファイルだけが足された mod は、同じ image なら同じ、新しい image なら入れ替える（手が入ったと言わない）" \
+  || fail "check 済みの mod: rc=$r1/$r $(cat "$tmp/rp-check-same" "$tmp/out" "$tmp/err")"
+# 一覧の外のファイルが足されたか、mod のファイルの中身が変わったら、App の書くファイルがあっても今までどおり残す
+checked
+echo extra >"$mods/inbox/notes.txt"
+printf x >>"$mods/waiting/main.js"
+mkdir -p "$mods/files-plus/sub" && echo '{}' >"$mods/files-plus/sub/jsconfig.json"
+cp "$mods/waiting/main.js" "$tmp/rp-check-waiting"
+mkimage c C "$(printf '%040x' 15)" 1765000300
+hi "$H" c; r=$?
+[ "$r" = 0 ] && [ -f "$mods/inbox/notes.txt" ] && cmp -s "$mods/waiting/main.js" "$tmp/rp-check-waiting" && [ -f "$mods/files-plus/sub/jsconfig.json" ] \
+  && grep -qxF "$(kept_line "$mods/inbox")" "$tmp/out" && grep -qxF "$(kept_line "$mods/waiting")" "$tmp/out" && grep -qxF "$(kept_line "$mods/files-plus")" "$tmp/out" \
+  && is_from "$mods/kanban-board" c && grep -qxF "$(swap_line "$mods/kanban-board")" "$tmp/out" \
+  && pass "check 済みでも、一覧の外のファイル（直下・下のフォルダの同じ名前）か中身の変わった mod は手が入ったと残し、ほかは入れ替える" \
+  || fail "check 済みで手が入った mod: rc=$r $(cat "$tmp/out" "$tmp/err")"
+
 # 受け入れ条件 3: 写しの無い部品が雛形と同じなら写しが出来て、次に雛形が変われば入れ替わる
 H=$tmp/rp3
 hi "$H" a
