@@ -211,6 +211,21 @@ holders+=("$!")
 for i in $(seq 100); do grep -q '^pid ' "$real/rel.lock" 2>/dev/null && break; sleep 0.1; done
 deny "tests/run にだけ相対のパスの ANDON_TEST_LOCK を渡した" "$tmp/none.lock" Edit "$real/tests/run"
 release
+# ANDON_TEST_LOCK を渡さない回は、既定の場所（その worktree の git の置き場の下）に鍵を取る（ADR-0089 決めたこと 4）。
+# フックは変えずに、git の置き場に残した鍵の場所から辿って断る。枠の置き場は一時のものを渡す（写しの run-tests.sh は読まない）
+dlock=$(git -C "$real" rev-parse --absolute-git-dir)/andon-tests-run.lock
+(unset ANDON_TEST_LOCK && export ANDON_TEST_SLOTS=$tmp/slots && exec bash "$real/tests/run") >/dev/null 2>&1 &
+holders+=("$!")
+for i in $(seq 100); do grep -q '^pid ' "$dlock" 2>/dev/null && break; sleep 0.1; done
+if [ "$(cat "$dlock" 2>/dev/null)" = "pid ${holders[-1]} $real" ]; then
+  ok "ANDON_TEST_LOCK を渡さない tests/run は、worktree の git の置き場の下に鍵を取って控えを書く"
+else
+  ng "ANDON_TEST_LOCK を渡さない tests/run が、worktree の git の置き場の下（$dlock）に鍵の控えを書かない: $(cat "$dlock" 2>/dev/null)"
+fi
+deny "既定の場所（worktree の git の置き場の下）の鍵を持つ回の worktree" "$tmp/none.lock" Edit "$real/tests/run"
+pass "既定の場所の鍵を持つ回とは別の worktree" "$tmp/none.lock" Edit "$tmp/wt/tests/a.sh"
+release
+pass "既定の場所の鍵を持つ回が止まったあと" "$tmp/none.lock" Edit "$real/tests/run"
 # clone（.git がディレクトリ）の worktree でも、tests/run にだけ渡した鍵を辿る
 mkdir -p "$tmp/wt/tests/lib"
 cp tests/run "$tmp/wt/tests/run"
