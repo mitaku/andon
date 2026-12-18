@@ -111,8 +111,15 @@ got=$(pick docs/contract.md)
 for t in tests/package.sh tests/schema.sh $emitters; do has "$got" "$t" || die "contract.md で $t が無い: $got"; done
 [ "$(wc -w <<<"$got")" -eq $(($(wc -w <<<"$always $emitters") + 2)) ] || die "contract.md でほかの検査まで足す: $got"
 [ "$(pick docs/no-such-doc.md)" = "$(with tests/kanban.sh)" ] || die "消した文書で kanban.sh が無い: $(pick docs/no-such-doc.md)"
-[ "$(pick tests/andon-gate.sh)" = "$(with tests/adr-index.sh tests/andon-gate.sh)" ] || die "触った test が無い: $(pick tests/andon-gate.sh)"
-[ "$(pick tests/host/mod.mjs)" = "$(with tests/adr-index.sh tests/host.sh)" ] || die "tests/host/ で host.sh が無い: $(pick tests/host/mod.mjs)"
+[ "$(pick tests/andon-gate.sh)" = "$(with tests/adr-index.sh tests/andon-gate.sh tests/package.sh)" ] || die "触った test が無い: $(pick tests/andon-gate.sh)"
+# tests/ の下の *.sh と台本を変えた PR は package.sh を選ぶ（節 67 が全部読んで、字面の文の数を base と比べる）。Markdown と実行ファイルの adr-new は読まない
+for p in tests/andon-gate.sh tests/host/mod.mjs tests/kanban/x.sh tests/process/x.sh tests/x.py tests/host/x.ts tests/host/x.js tests/host/x.cjs; do
+  has "$(pick $p)" tests/package.sh || die "tests/ の検査のファイル $p で package.sh を選ばない: $(pick $p)"
+done
+for p in tests/README.md tests/adr-new tests/host/README.md; do
+  has "$(pick $p)" tests/package.sh && die "package.sh が読まない $p で package.sh を選ぶ: $(pick $p)"
+done
+[ "$(pick tests/host/mod.mjs)" = "$(with tests/adr-index.sh tests/host.sh tests/package.sh)" ] || die "tests/host/ で host.sh が無い: $(pick tests/host/mod.mjs)"
 [ "$(pick tests/package/01-names.sh)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "tests/package/ で package.sh が無い: $(pick tests/package/01-names.sh)"
 # tests/isolation は、写し終えると写しの中の台本へ移ることを、書き込みを断るフックの検査が回して見る。
 # 回し終えたときにその回の一時の置き場を持つプロセスを残さないことは isolation-reap.sh が回して見る
@@ -136,7 +143,7 @@ done
 [ "$(wc -w <<<"$(pick tests/lib/kanban.sh)")" -eq $((n_all - 1)) ] || die "tests/lib/kanban.sh で image.sh 以外の全部にならない"
 grep -q tests/image.sh <<<"$(pick tests/lib/kanban.sh)" && die "image に関係しない tests/lib で image.sh"
 grep -q tests/image.sh <<<"$(pick tests/lib/pty-probe.py)" || die "pty-probe.py で image.sh が無い"
-[ "$(pick tests/lib/scope.sh tests/lib/docs-scope.sh)" = "$(with tests/adr-index.sh)" ] || die "判定の道具で ci.sh と adr-index.sh のほかを足す: $(pick tests/lib/scope.sh)"
+[ "$(pick tests/lib/scope.sh tests/lib/docs-scope.sh)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "判定の道具で ci.sh と adr-index.sh と package.sh（節 67 が読む）のほかを足す: $(pick tests/lib/scope.sh)"
 [ "$(pick image/apply-main.sh)" = "$(with tests/apply-main.sh)" ] || die "image/apply-main.sh で apply-main.sh だけを足さない: $(pick image/apply-main.sh)"
 # 検証の skill の文と補助のスクリプトだけ（ADR-0035 受け入れ条件 9）: いつもの分と adr-index.sh だけ。語の検査と skill の形の検査を選び、image と重い検査は選ばない。
 # adr-index.sh は、索引の「今の正」が skill の文を名指し、補助のスクリプトは検査の置き場なので足す（下の 1b の終わり）
@@ -172,7 +179,8 @@ while IFS= read -r g; do
     has "$(pick "$p")" tests/adr-index.sh || die "検査の置き場 $g に当たる $p だけで adr-index.sh が無い: $(pick "$p")"
   done
 done < <(printf '%s\n' "$places" 'model/**')
-for p in tests/x.sh internal/x/x_test.go x_test.go workflow_test.go $skill/scripts/x.sh; do
+[ "$(pick tests/x.sh)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "検査の置き場の tests/x.sh だけで、いつもの分と adr-index.sh と package.sh（節 67）にならない: $(pick tests/x.sh)"
+for p in internal/x/x_test.go x_test.go workflow_test.go $skill/scripts/x.sh; do
   [ "$(pick "$p")" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の $p だけで、いつもの分と adr-index.sh にならない: $(pick "$p")"
 done
 [ "$(pick tray/test/x.ts)" = "$(with tests/adr-index.sh)" ] || die "検査の置き場の tray/test/x.ts だけで、いつもの分と adr-index.sh にならない: $(pick tray/test/x.ts)"
