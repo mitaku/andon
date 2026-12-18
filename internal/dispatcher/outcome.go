@@ -402,7 +402,7 @@ func sessions(launches []launchRow, cwds []string, claudeDir, codexDir string) [
 		out = append(out, x)
 	}
 	if codex {
-		byCwd := sessionlog.CodexByCwd(codexDir, nil)
+		byCwd, unread := sessionlog.CodexByCwd(codexDir, nil)
 		var files []string
 		for _, d := range cwds {
 			files = append(files, byCwd[d]...)
@@ -410,6 +410,9 @@ func sessions(launches []launchRow, cwds []string, claudeDir, codexDir string) [
 		ids, logs := sessionlog.CodexLogs(files, nil)
 		for _, id := range ids {
 			x := OutcomeSession{Harness: "codex", Cost: cost(logs[id])}
+			if unread {
+				x.Cost = nil // どの課題のものか読めない rollout がある（このセッションの分かもしれない）。未計測
+			}
 			if id != "" {
 				s := id
 				x.Session = &s

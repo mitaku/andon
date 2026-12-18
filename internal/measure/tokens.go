@@ -32,6 +32,7 @@ func CodexSessions() string { return sessionlog.CodexSessions() }
 func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active map[string]bool) []Tokens {
 	out := []Tokens{}
 	var codex map[string][]string
+	var codexUnread bool // どの課題のものか読めない rollout がある（Codex の課題は全部、未計測）
 	for _, id := range ids {
 		if !active[id] {
 			continue
@@ -41,13 +42,17 @@ func (r *reader) tokens(o Options, ids []string, byID map[string]*issue, active 
 		switch x.Source {
 		case "codex":
 			if codex == nil {
-				codex = sessionlog.CodexByCwd(o.CodexSessions, r.skipped1)
+				codex, codexUnread = sessionlog.CodexByCwd(o.CodexSessions, r.skipped1)
 			}
 			var files []string
 			for _, d := range t.cwds(r.dir) {
 				files = append(files, codex[d]...)
 			}
-			x.Usage = sessionlog.Codex(files, r.skipped1) // rollout ごとに最後の積み上がった数を足す。記録が無ければ nil
+			// rollout ごとに最後の積み上がった数を足す。記録が無ければ nil。読み切れなかった rollout があれば nil と unread（未計測）
+			x.Usage, x.Unread = sessionlog.Codex(files, r.skipped1)
+			if codexUnread {
+				x.Usage, x.Unread = nil, true
+			}
 		case "claude":
 			x.Usage, x.Unread = r.claudeUsage(o.ClaudeDir, t.session)
 		default:

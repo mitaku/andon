@@ -71,6 +71,11 @@ func TestOutcomeSessions(t *testing.T) {
 	if got := asJSON(t, sessions(launches[4:5], []string{"/nowhere"}, claude, codex)); got != `[{"harness":"codex","session":null,"cost":null}]` {
 		t.Errorf("rollout の無い Codex: %s", got)
 	}
+	// どのセッションのものか読めない rollout（先頭行が壊れている）があれば、Codex のセッションの cost は未計測（null）
+	writeFile(t, filepath.Join(codex, "2026", "rollout-c.jsonl"), "{\n")
+	if got := asJSON(t, sessions(launches[4:5], []string{"/issues/S-1", "/wt"}, claude, codex)); got != `[{"harness":"codex","session":"cx-1","cost":null}]` {
+		t.Errorf("読めない rollout があるのに Codex のセッションを数えた: %s", got)
+	}
 }
 
 func TestOutcomeGates(t *testing.T) {

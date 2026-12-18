@@ -360,10 +360,19 @@ function isLedger(text) {
 }
 
 // Web links open in the person's browser. Only http(s): anything else could name a program.
-function openWeb(url) {
-  if (!/^https?:\/\/[^\s]+$/i.test(url)) return;
+// Null when it opened (or the link isn't a web link), else why not, for the detail to show. As files-plus's
+// openWith: a program that doesn't start or that fails says why; explorer.exe exits 1 even when it opened
+// the link, so 1 with nothing on stderr is taken as opened.
+async function openWeb(url) {
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) return null;
   const platform = window()?.platform;
-  exec(platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open", [url]).catch(() => {});
+  const program = platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open";
+  let r;
+  try { r = await exec(platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open", [url]); }
+  catch (e) { return `Cannot start ${program}: ${e?.message ?? String(e)}`; }
+  const said = String(r?.stderr ?? "").trim();
+  if (r?.code === 0 || (program === "explorer.exe" && r?.code === 1 && !said)) return null;
+  return said.split("\n").slice(0, 4).join("\n") || `${program} failed (exit ${r?.code ?? "unknown"})`;
 }
 
 // Every ledger `projects/*/kanban/config.yaml` under a folder, as { root, slug, text }.
@@ -944,6 +953,19 @@ export default class KanbanBoard extends View {
       .when(Boolean(this.where?.on), (el) => el.child(div().child(this.where.on)));
   }
 
+  // A web link in the open issue, opened in the browser. Why it didn't open shows in the detail while the
+  // same opening of the issue stays (this.detail is made anew each time an issue opens, and dropped when it
+  // closes) and no later link was clicked (each click takes its own ask).
+  openLink(url, cx) {
+    const ask = this.linkAsk = { key: this.openKey, detail: this.detail };
+    this.linkError = null;
+    cx.spawn(async (cx) => {
+      const reason = await openWeb(url);
+      if (this.linkAsk === ask && this.openKey === ask.key && this.detail === ask.detail) this.linkError = reason ? { ...ask, message: reason } : null;
+      cx.notify();
+    });
+  }
+
   detailView(t, list, terms, tasksById) {
     const task = tasksById.get(this.openKey);
     if (!task) return null;
@@ -951,7 +973,8 @@ export default class KanbanBoard extends View {
     const a = this.agentOf(task.agent, list, terms);
     const field = (k, v) => v == null || (Array.isArray(v) && !v.length) ? null
       : h_flex().gap(8).text_size(12).child(div().w(70).flex_none().text_color(t.dim).child(k)).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(Array.isArray(v) ? v.join(", ") : String(v)));
-    const md = (id, text) => TextView.markdown(id, text).selectable(true).on_link_click((url) => openWeb(url));
+    const md = (id, text) => TextView.markdown(id, text).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
+    const linkError = this.linkError?.key === this.openKey && this.linkError.detail === d ? this.linkError.message : null;
     return v_flex().id("wb-detail").w(440).flex_none().h_full().min_h(0).border_l(1).border_color(t.border).bg(t.surface).overflow_y_scrollbar().p(14).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(div().flex_none().text_size(12).text_color(t.dim).child(String(task.id)))
@@ -968,7 +991,8 @@ export default class KanbanBoard extends View {
         .hover((s) => s.bg(t.hover)).on_click(() => run("agent.focus", { terminal: a.address }))
         .when(Boolean(this.mark(t, a)), (r) => r.child(this.mark(t, a))).child(div().child(`Go to @${task.agent}`))))
       .when(Boolean(task.links?.length), (el) => el.child(v_flex().gap(2).children(task.links.map((l, i) => div().id(`wb-link-${i}`).text_size(12)
-        .text_color(/^https?:/.test(l) ? t.accent : t.muted).when(/^https?:/.test(l), (x) => x.cursor_pointer().on_click(() => openWeb(l))).child(String(l))))))
+        .text_color(/^https?:/.test(l) ? t.accent : t.muted).when(/^https?:/.test(l), (x) => x.cursor_pointer().on_click((_e, cx) => this.openLink(l, cx))).child(String(l))))))
+      .when(Boolean(linkError), (el) => el.child(div().id("wb-link-error").text_size(12).text_color(t.blocked).child(linkError)))
       .when(Boolean(d?.loading), (el) => el.child(div().text_size(12).text_color(t.dim).child("Loading…")))
       .when(Boolean(d?.brief), (el) => el.child(div().text_size(11).font_medium().text_color(t.dim).child("Brief")).child(md("wb-brief", d.brief)))
       .when(Boolean(d?.report), (el) => el.child(div().text_size(11).font_medium().text_color(t.dim).child("Report")).child(md("wb-report", d.report)))

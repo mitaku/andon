@@ -746,7 +746,6 @@ func (c *ctx) waitDesign(p *startPlan) error {
 		if ce == "" || ce == c.id {
 			continue
 		}
-		done := t.Str("status") == "done"
 		pr := ""
 		if r, err := contract.ReadReport(filepath.Join(c.l.Library(ce), "report.json")); err == nil {
 			pr = r.PR
@@ -758,7 +757,12 @@ func (c *ctx) waitDesign(p *startPlan) error {
 		if why == "" {
 			continue
 		}
-		if done {
+		// 片付いた列は config.yaml の columns の最後。文書から切った課題のときだけ読む（読めなければ片付いたか決められずに断る）
+		cfg, err := c.l.Config()
+		if err != nil {
+			return fail("%s の起動の前に、kanban の config.yaml が読めない（Chief Engineer の課題 %s が片付いたか確かめられない）: %v", c.id, ce, err)
+		}
+		if t.Str("status") == cfg.Done() {
 			// done は文書の PR が main に入った印にならない（マージせずに andon issue finish で片付けられる）。PR があればマージを確かめる
 			if pr == "" {
 				continue // 文書を書かずに返した Chief Engineer の課題。待つ文書が無い

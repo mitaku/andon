@@ -937,6 +937,37 @@ await check('files-plus: 大きさを読んだあと写す前に、ファイル�
   }
 });
 
+await check('files-plus: 大きさを読んだあと写す前にファイルが育つと（exec が 8 MiB で切った base64 も）、base64 の長さが大きさと合わないので、写しを cache に残さず理由を出す', async () => {
+  const want = 'The file changed while it was copied: not copied';
+  // The fake base64: the bytes of a file that grew from 3 bytes, whole or cut short as exec cuts at 8 MiB.
+  for (const b64 of [`${Buffer.from('PNGPNG').toString('base64')}\n`, `${Buffer.alloc(6 * 1024 * 1024).toString('base64').slice(0, 8 * 1024 * 1024)}`]) {
+    for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }, { on: 'win1', noSh: true }]) {
+      const name = `${JSON.stringify(opts)} ${b64.length} 字`;
+      const { picture, left } = await preview(opts, { b64 });
+      assert.equal(picture.error, want, `${name}: 育ったファイルの誤りが ${picture.error}`);
+      assert.deepEqual(left, [], `${name}: cache に残った: ${left}`);
+    }
+  }
+  // Real sh: the file grows after its size was read.
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-grow-'));
+  try {
+    await mkdir(`${tmp}/docs`);
+    for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }]) {
+      await writeFile(`${tmp}/docs/shot.png`, 'PNG');
+      const grow = (file) => { if (file.endsWith('shot.png')) spawnSync('sh', ['-c', 'printf PNGPNG >> "$1"', 'x', file]); };
+      const { picture, left } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: grow });
+      assert.equal(picture.error, want, `${JSON.stringify(opts)}: 育ったファイルの誤りが ${picture.error}`);
+      assert.deepEqual(left, [], `${JSON.stringify(opts)}: cache に残った: ${left}`);
+      // Grown inside the last 3-byte block (4 bytes to 5): the base64 has the same length, and the copy is the
+      // whole file as it is now, not cut (a later look reads a new size and time, so a new name).
+      await writeFile(`${tmp}/docs/shot.png`, 'PNGP');
+      const inBlock = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: (file) => { if (file.endsWith('shot.png')) spawnSync('sh', ['-c', 'printf X >> "$1"', 'x', file]); } });
+      assert.equal(inBlock.picture.error, null, `${JSON.stringify(opts)}: 塊の中で育ったファイルが誤りになった: ${inBlock.picture.error}`);
+      assert.equal(inBlock.bytes, 'PNGPX', `${JSON.stringify(opts)}: 塊の中で育ったファイルの写しが切れた: ${inBlock.bytes}`);
+    }
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
 await check('files-plus: 開くのを待つ間に別のファイルへ移るか、同じファイルに戻るか、別のリンクを押したら、遅れて返った前のリンクの誤りを出さない', async () => {
   const waits = [];
   const answer = (cmd) => (cmd === 'xdg-open' ? new Promise((r) => waits.push(r)) : undefined);
@@ -1119,7 +1150,7 @@ const SAMPLE_WAITING = {
 // `answer` is what `andon waiting answer` gives (a reply, or an Error it throws); by default it wrote.
 // `tree` is what layout() gives (null: no layout read), `commands` what nextCommand() hands over in turn.
 // here.focused is whether the pane holds the keyboard.
-async function waitingPane(reply, { cwd = '/srv/cell/projects/sample-site', terms = [], answer = { code: 0, stdout: 'answered\n', stderr: '' }, tree = null, commands = [], handoff = { code: 0, stdout: 'handoff text\n', stderr: '' } } = {}) {
+async function waitingPane(reply, { cwd = '/srv/cell/projects/sample-site', terms = [], answer = { code: 0, stdout: 'answered\n', stderr: '' }, tree = null, commands = [], handoff = { code: 0, stdout: 'handoff text\n', stderr: '' }, opener = null, platform = 'linux' } = {}) {
   const calls = { exec: [], run: [], focus: 0, clip: [] };
   // The focused folder; a test moves it by setting here.cwd.
   // here.visible is what window().visible gives (undefined: an App without it).
@@ -1127,10 +1158,11 @@ async function waitingPane(reply, { cwd = '/srv/cell/projects/sample-site', term
   const ns = await load(`${HOST}/waiting`, {
     layout: () => here.tree, nextCommand: () => (commands.length ? Promise.resolve(commands.shift()) : new Promise(() => {})),
     spaces: () => [{ id: 's1', active: true, machine: null, folder: here.cwd }], panes: () => [{ pane: 'p1', cwd: here.cwd }],
-    focused: () => ({ pane: 'p1' }), terminals: () => terms, theme: () => THEME, window: () => ({ platform: 'linux', visible: here.visible }),
+    focused: () => ({ pane: 'p1' }), terminals: () => terms, theme: () => THEME, window: () => ({ platform, visible: here.visible }),
     run: (cmd, a) => calls.run.push([cmd, fromMod(a)]),
     exec: async (cmd, a, opts = {}) => {
       calls.exec.push([cmd, fromMod(a), { cwd: opts.cwd, on: opts.on ?? null }]);
+      if (opener && ['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener(cmd, fromMod(a));
       if (cmd !== 'andon') return { code: 0, stdout: '', stderr: '' };
       if (a[1] === 'answer') { if (answer instanceof Error) throw answer; return answer; }
       if (a[0] === 'task') { if (handoff instanceof Error) throw handoff; return handoff; }
@@ -1665,7 +1697,7 @@ const sweepCos = (address, project) => ({ address, state: 'live', labels: { proj
 // A call that answers when the test says: `deferred()` gives { promise, resolve }.
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const tick = () => new Promise((r) => setTimeout(r, 5));
-async function sweepCell({ terms, lists, answer = () => okRun('answered\n'), handoff = () => okRun('handoff text\n'), settleMs = 0, clipboard = 'what you copied' }) {
+async function sweepCell({ terms, lists, answer = () => okRun('answered\n'), handoff = () => okRun('handoff text\n'), settleMs = 0, clipboard = 'what you copied', opener = null }) {
   // after: [ms, fn] for every cx.timer.after; clip: what was written; clipNow: what the clipboard holds.
   const calls = { exec: [], run: [], closed: [], clip: [], every: 0, after: [], clipNow: clipboard, timeouts: 0 };
   const reads = {};
@@ -1676,6 +1708,7 @@ async function sweepCell({ terms, lists, answer = () => okRun('answered\n'), han
     exec: async (cmd, a, opts = {}) => {
       const got = fromMod(a);
       calls.exec.push([cmd, got, { cwd: opts.cwd ?? null, on: opts.on ?? null }]);
+      if (opener && ['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener(cmd, got);
       if (cmd !== 'andon') return okRun();
       if (got[0] === 'waiting' && got[1] === 'list') {
         const project = got[got.indexOf('--project') + 1];
@@ -2092,6 +2125,63 @@ await check('waiting: 捌く画面の c は組の Chief of Staff へ行って閉
   assert.deepEqual(textOf(byId(empty.draw(), 'sweep-empty')), ['Nothing is waiting on you']);
 });
 
+await check('waiting: リンクと PR を開くもの（explorer.exe・xdg-open）が起動しないか失敗したら、開けない理由を行に出す（捌く画面の o も）。explorer.exe の終了コード 1 は、stderr が空なら開けたと読む', async () => {
+  const items = [...SAMPLE_WAITING.items, TASK_STEPS];
+  for (const [name, platform, opener, want] of [
+    ['起動しない', 'linux', () => { throw new Error('cannot start xdg-open: program not found'); }, /^Not opened: can't start xdg-open: cannot start xdg-open: program not found$/],
+    ['stderr で失敗', 'linux', () => ({ code: 3, stdout: '', stderr: 'xdg-open: no method available for opening the link\n' }), /^Not opened: xdg-open: no method available for opening the link$/],
+    ['explorer.exe が起動しない（WSL の interop が無い）', 'windows', () => { throw new Error('cannot start explorer.exe: program not found'); }, /^Not opened: can't start explorer\.exe: /],
+    ['explorer.exe が終了コード 1 で stderr を出す', 'windows', () => ({ code: 1, stdout: '', stderr: 'WSL interop failed\n' }), /^Not opened: WSL interop failed$/],
+    ['explorer.exe が終了コード 255', 'windows', () => ({ code: 255, stdout: '', stderr: '' }), /^Not opened: explorer\.exe failed \(exit 255\)$/],
+  ]) {
+    let failing = true;
+    const p = await waitingPane(json({ ...SAMPLE_WAITING, items }), { platform, opener: (...a) => (failing ? opener(...a) : platform === 'windows' ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '', stderr: '' }) });
+    p.v.toggle('S-0033');
+    p.v.toggle('S-0021');
+    const links = walk(byId(p.draw(), 'waiting-detail-S-0033')).filter((n) => /^waiting-link-/.test(String(last(n, 'id') ?? '')));
+    clickOn(p.cx)(links[0]);
+    clickOn(p.cx)(byId(p.draw(), 'waiting-pr-S-0021'));
+    await p.cx.settle();
+    for (const k of ['S-0033', 'S-0021']) {
+      const shown = byId(p.draw(), `waiting-open-failed-${k}`);
+      assert.ok(shown, `${name}: ${k} の行に開けない理由を出さない`);
+      assert.match(textOf(shown)[0] ?? '', want, `${name}: ${k} の理由が ${textOf(shown)}`);
+    }
+    // The next try that opens takes the reason away.
+    failing = false;
+    clickOn(p.cx)(byId(p.draw(), 'waiting-pr-S-0021'));
+    await p.cx.settle();
+    assert.ok(!byId(p.draw(), 'waiting-open-failed-S-0021'), `${name}: 開けた次の回も理由を残した`);
+  }
+  // explorer.exe that exits 1 with nothing on stderr opened the link: no reason.
+  const ok = await waitingPane(json({ ...SAMPLE_WAITING, items }), { platform: 'windows', opener: () => ({ code: 1, stdout: '', stderr: '' }) });
+  ok.v.toggle('S-0021');
+  clickOn(ok.cx)(byId(ok.draw(), 'waiting-pr-S-0021'));
+  await ok.cx.settle();
+  assert.deepEqual(ok.calls.exec.at(-1), ['explorer.exe', ['https://github.com/example/sample-site/pull/41'], { cwd: undefined, on: null }]);
+  assert.ok(!byId(ok.draw(), 'waiting-open-failed-S-0021'), 'explorer.exe の終了コード 1（stderr が空）を開けないと読んだ');
+  // A slow try that fails after a later try opened: the later one stands, the late reason doesn't show.
+  const held = [];
+  const slow = await waitingPane(json({ ...SAMPLE_WAITING, items }), { opener: (_c, a) => (a[0] === 'https://github.com/example/sample-site/settings/rules/123'
+    ? new Promise((r) => held.push(() => r({ code: 3, stdout: '', stderr: 'xdg-open: too late\n' }))) : { code: 0, stdout: '', stderr: '' }) });
+  slow.v.toggle('S-0033');
+  const slowLinks = walk(byId(slow.draw(), 'waiting-detail-S-0033')).filter((n) => /^waiting-link-/.test(String(last(n, 'id') ?? '')));
+  clickOn(slow.cx)(slowLinks[0]);
+  clickOn(slow.cx)(slowLinks[1]);
+  await Promise.race([slow.cx.settle(), new Promise((r) => setTimeout(r, 50))]);
+  for (const f of held) f();
+  await Promise.race([slow.cx.settle(), new Promise((r) => setTimeout(r, 200))]);
+  assert.ok(!byId(slow.draw(), 'waiting-open-failed-S-0033'), '遅れて返った前のリンクの失敗が、あとで開けたリンクのあとに出た');
+  // The sweep's o: why it didn't open shows with the row.
+  const sw = await sweepCell({ terms: SWEEP_TERMS, lists: SWEEP_LISTS, opener: () => ({ code: 4, stdout: '', stderr: 'xdg-open: no browser\n' }) });
+  await sw.key('right');
+  await sw.key('o');
+  assert.deepEqual(textOf(byId(sw.draw(), 'sweep-failed')), ['Not opened: xdg-open: no browser'], '捌く画面の o で開けない理由を出さない');
+  // openWeb is named twice: where it is made, and in openLink. Any other call skips the reason.
+  const src = await readFile(`${HOST}/waiting/main.js`, 'utf8');
+  assert.equal(src.match(/\bopenWeb\b/g)?.length, 2, 'openLink を通らずに openWeb を使う所がある');
+});
+
 await check('waiting: README が捌く画面・キー・写すボタン・keys.json の断片を書き、断片のキーは kanban-board と inbox のキーに当たらない（ADR-0081 受け入れ条件 11）', async () => {
   const readme = await readFile(`${HOST}/waiting/README.md`, 'utf8');
   assert.match(readme, /^## One by one$/m, 'README に捌く画面の節が無い');
@@ -2470,6 +2560,58 @@ async function boardAt(root, herdr = {}, clock = { t: NOW }) {
     click: (node) => { assert.ok(node, '押す所が無い'); args(node, 'on_click').at(-1)[0]({}, cx); },
   };
 }
+
+await check('kanban-board: 詳細のリンクと依頼書の Markdown のリンクを開くもの（explorer.exe・xdg-open）が起動しないか失敗したら、開けない理由を詳細に出す。explorer.exe の終了コード 1 は、stderr が空なら開けたと読む', async () => {
+  const ledger = ledgerOf('sample-site');
+  const tasks = [issueOf('sample-site', 'S-0001', { status: 'todo', links: ['https://example.com/a'] }), issueOf('sample-site', 'S-0002', { status: 'todo' })];
+  for (const [name, platform, opener, want] of [
+    ['起動しない', 'linux', () => { throw new Error('cannot start xdg-open: program not found'); }, /^Cannot start xdg-open: cannot start xdg-open: program not found$/],
+    ['stderr で失敗', 'linux', () => ({ code: 3, stdout: '', stderr: 'xdg-open: no method available\n' }), /^xdg-open: no method available$/],
+    ['explorer.exe が起動しない', 'windows', () => { throw new Error('cannot start explorer.exe: program not found'); }, /^Cannot start explorer\.exe: /],
+    ['explorer.exe が終了コード 255', 'windows', () => ({ code: 255, stdout: '', stderr: '' }), /^explorer\.exe failed \(exit 255\)$/],
+  ]) {
+    let failing = true;
+    const calls = [];
+    const exec = async (cmd, a) => {
+      if (!['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return { code: 1, stdout: '', stderr: 'no machine here' };
+      calls.push([cmd, fromMod(a)]);
+      return failing ? opener() : { code: platform === 'windows' ? 1 : 0, stdout: '', stderr: '' };
+    };
+    const { b, cx, show, draw, click, settle } = await boardAt(ledger.root, { exec, window: () => ({ platform }) });
+    show(ledger, tasks);
+    b.openKey = 'sample-site/S-0001'; b.detail = {};
+    click(byId(draw(), 'wb-link-0'));
+    await settle();
+    assert.deepEqual(calls.at(-1), [platform === 'windows' ? 'explorer.exe' : 'xdg-open', ['https://example.com/a']], `${name}: リンクを開くものを呼ばない`);
+    assert.match(textIn(byId(draw(), 'wb-link-error'))[0] ?? '', want, `${name}: リンクの開けない理由が ${textIn(byId(draw(), 'wb-link-error'))}`);
+    // Another issue opened (each opening makes its detail anew): the reason was for the first one.
+    b.openKey = 'sample-site/S-0002'; b.detail = {};
+    assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 別の課題の詳細に前の課題の理由を出した`);
+    b.openKey = 'sample-site/S-0001'; b.detail = {};
+    assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 別の課題を開いて戻ったら、前の理由がまた出た`);
+    // A variant: closed and opened again without a draw between.
+    click(byId(draw(), 'wb-link-0'));
+    await settle();
+    assert.ok(byId(draw(), 'wb-link-error'), `${name}: 開き直した課題で理由を出さない`);
+    b.openKey = null; b.detail = null;
+    b.openKey = 'sample-site/S-0001'; b.detail = {};
+    assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 閉じて開き直したら、前の理由がまた出た`);
+    // The brief's Markdown link (its on_link_click calls openLink: the fake UI draws no Markdown) fails the
+    // same way, and the next try that opens takes the reason away.
+    b.openLink('https://example.com/b', cx);
+    await settle();
+    assert.match(textIn(byId(draw(), 'wb-link-error'))[0] ?? '', want, `${name}: Markdown のリンクの開けない理由を出さない`);
+    failing = false;
+    click(byId(draw(), 'wb-link-0'));
+    await settle();
+    assert.ok(!byId(draw(), 'wb-link-error'), `${name}: 開けた次の回も理由を残した`);
+  }
+  const src = await readFile(`${HOST}/kanban-board/main.js`, 'utf8');
+  assert.ok(src.includes('.on_link_click((url, cx) => this.openLink(url, cx))'), '依頼書と報告の Markdown のリンクが openLink を通らない');
+  // openWeb is named twice: where it is made, and in openLink. Any other call (in any form) skips the reason.
+  assert.equal(src.match(/\bopenWeb\b/g)?.length, 2, 'openLink を通らずに openWeb を使う所がある');
+  assert.equal(`${src}\n(x) => { void openWeb(l); }`.match(/\bopenWeb\b/g)?.length, 3, '数える式が何も見ていない');
+});
 
 await check('kanban-board: 戻った道で、Board の Done の列は 24 時間のうちに片付いた課題だけを新しい順に出し、一番下に古い課題の数と History への行を出す。絞っている間は数を出さない。List は古い片付いた課題を外し、下に出す課題を持つ古い親を残す（ADR-0059 受け入れ条件 7）', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'kanban-old-'));

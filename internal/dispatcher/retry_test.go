@@ -20,7 +20,8 @@ case $1 in
   read) cat "$d/$2.screen" 2>/dev/null ;;
   attach) printf 'attach %s\n' "${*:2}" >>"$d/log" ;;
   send) printf 'send %s %s\n' "$2" "$(printf '%s' "$3" | tr '\n' '|')" >>"$d/log"
-        [ ! -e "$d/$2.sendfail" ] || exit 1 ;;  # 打ったが届かなかった
+        [ ! -e "$d/$2.sendfail" ] || exit 1  # 打ったが届かなかった
+        [ ! -e "$d/$2.sendhang" ] || exec sleep 30 ;;  # 返らない（下書きを待つ・打ち終えるのを待つ）
   label) printf 'label %s\n' "${*:2}" >>"$d/log" ;;
   *) echo "unexpected hc $1" >&2; exit 9 ;;
 esac
@@ -558,5 +559,115 @@ func TestOwnerChildDoesNotHideStalled(t *testing.T) {
 				t.Fatalf("子の課題が %s のとき、stalled の通知 %q（want %d 件）", c.name, k, c.want)
 			}
 		})
+	}
+}
+
+// 「続けて」の hc send が待つ長さ（firstSendWait。最初のメッセージの送り直しと同じ）で返らなかった回は、届いたか分からない。
+// 打てなかったと読んで次の間に打ち直さず（二重に打たない）、回数を上限にして控えに保存する。届いていなければ（同じ error のまま）、
+// 最後の間のあとに error で知らせる。再開しても打ち直さない。
+func TestRetryTimeoutNotResent(t *testing.T) {
+	f := newRetry(t)
+	old := firstSendWait
+	const wait = 1500 * time.Millisecond
+	firstSendWait = func() time.Duration { return wait }
+	t.Cleanup(func() { firstSendWait = old })
+	f.term("t42", "error", cutMsg, 0, false)
+	if err := os.WriteFile(filepath.Join(f.d, "t42.sendhang"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.at(0, "")
+	start := time.Now()
+	if got := f.at(time.Minute, ""); len(got) != 1 || got[0] != resend {
+		t.Fatalf("1 分で打っていない: %q", got)
+	}
+	// 偽の hc は 30 秒返らない。firstSendWait（1.5 秒）の長さだけ待って止める（短い固定の長さでも、長い待ちでもない）
+	if d := time.Since(start); d < wait-100*time.Millisecond || d > 20*time.Second {
+		t.Fatalf("firstSendWait（%v）の長さで hc を止めていない: %v", wait, d)
+	}
+	if !strings.Contains(f.log.String(), "届いたか分からないので打ち直さない") {
+		t.Errorf("返らなかったことがログに無い: %s", f.log.String())
+	}
+	if strings.Contains(f.log.String(), "続きを打てなかった") {
+		t.Errorf("返らなかった回を打てなかったと読んだ: %s", f.log.String())
+	}
+	if r := f.p.st.Retry["S-7|t42"]; r.Gave == 0 || r.Gave != r.Cut {
+		t.Fatalf("返らなかった回のあと、この止まりに打たない印を持たない: %+v", r)
+	}
+	st, _, err := LoadState("sample-site")
+	if err != nil || st.Retry["S-7|t42"].Gave == 0 {
+		t.Fatalf("打たない印を控えに保存していない: %+v %v", st.Retry, err)
+	}
+	if err := os.Remove(filepath.Join(f.d, "t42.sendhang")); err != nil {
+		t.Fatal(err)
+	}
+	// 再開して控えを読み直しても、同じ止まりには打ち直さない
+	st.ensure()
+	f.p.st = st
+	for _, m := range []time.Duration{3, 5, 8} {
+		if got := f.at(m*time.Minute, ""); got != nil || len(f.p.st.Pending) != 0 {
+			t.Fatalf("%v 分: 返らなかった回のあと打ち直した・知らせた: %q %q", m, got, f.kinds())
+		}
+	}
+	if got := f.at(9*time.Minute, ""); got != nil {
+		t.Fatalf("上限のあとに打った: %q", got)
+	}
+	if k := f.kinds(); len(k) != 1 || k[0] != "S-7:error" {
+		t.Fatalf("届かないまま最後の間を過ぎても error で知らせない: %q", k)
+	}
+}
+
+// 返らなかった「続けて」が届いて担当が working に戻り、同じターンでまた切られた（新しい止まり）ときは、打ち直さない印を
+// その止まりに持ち越さない。新しい止まりには今までどおり間をあけて続けてを打つ（すぐに error で知らせない）。
+func TestRetryTimeoutOnlyThatStop(t *testing.T) {
+	f := newRetry(t)
+	old := firstSendWait
+	firstSendWait = func() time.Duration { return time.Second }
+	t.Cleanup(func() { firstSendWait = old })
+	f.term("t42", "error", cutMsg, 0, false)
+	hang := filepath.Join(f.d, "t42.sendhang")
+	if err := os.WriteFile(hang, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.at(0, "")
+	if got := f.at(time.Minute, ""); len(got) != 1 {
+		t.Fatalf("1 分で打っていない: %q", got)
+	}
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+	// 届いていた: working に戻り、同じターンでまた切られる（新しい status_ms）
+	f.term("t42", "working", "", time.Minute+time.Second, false)
+	f.at(2*time.Minute, "")
+	f.term("t42", "error", cutMsg, 3*time.Minute, false)
+	if got := f.at(3*time.Minute, ""); got != nil || len(f.p.st.Pending) != 0 {
+		t.Fatalf("新しい止まりを見たその回に打った・知らせた: %q %q", got, f.kinds())
+	}
+	if got := f.at(5*time.Minute, ""); len(got) != 1 || got[0] != resend || len(f.p.st.Pending) != 0 {
+		t.Fatalf("新しい止まりに間をあけて続けてを打たない（すぐ知らせた）: %q %q", got, f.kinds())
+	}
+}
+
+// 変種: 返らなかった続けてのあと、working を挟まずに新しい status_ms の error になった（別の止まり）ときも、打たない印を持ち越さない。
+func TestRetryTimeoutNewStopWithoutWorking(t *testing.T) {
+	f := newRetry(t)
+	old := firstSendWait
+	firstSendWait = func() time.Duration { return time.Second }
+	t.Cleanup(func() { firstSendWait = old })
+	f.term("t42", "error", cutMsg, 0, false)
+	hang := filepath.Join(f.d, "t42.sendhang")
+	if err := os.WriteFile(hang, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.at(0, "")
+	f.at(time.Minute, "")
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+	f.term("t42", "error", cutMsg, 2*time.Minute, false)
+	if got := f.at(2*time.Minute, ""); got != nil || len(f.p.st.Pending) != 0 {
+		t.Fatalf("新しい止まりを見たその回に打った・知らせた: %q %q", got, f.kinds())
+	}
+	if got := f.at(4*time.Minute, ""); len(got) != 1 || got[0] != resend || len(f.p.st.Pending) != 0 {
+		t.Fatalf("新しい止まりに間をあけて続けてを打たない: %q %q", got, f.kinds())
 	}
 }
