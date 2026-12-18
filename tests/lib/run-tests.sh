@@ -112,7 +112,8 @@ take_slot() {
   while :; do
     opened=0
     for ((i = 1; i <= slot_max; i++)); do
-      exec {fd}>>"$slots/slot.$i" 2>/dev/null || continue
+      # 2>/dev/null は括りに付ける（exec に付けると、この shell の標準エラーがずっと /dev/null に向く）
+      { exec {fd}>>"$slots/slot.$i"; } 2>/dev/null || continue
       opened=$((opened + 1))
       if flock -n "$fd"; then
         echo "pid $$ $PWD $1" >"$slots/slot.$i"
