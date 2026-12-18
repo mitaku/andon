@@ -811,6 +811,18 @@ grep -qx 'inner exit 0' "$sl/log" || die "slots: 枠 1 を持つ検査の中か�
 grep -qx 'start inner p.sh' "$sl/log" || die "slots: 中の回が検査を走らせない: $(cat "$sl/inner.out")"
 if grep -q '検査の枠' "$sl/inner.out"; then die "slots: 中の回が枠を待った: $(cat "$sl/inner.out")"; fi
 [ "$(grep -c . "$sl/slots/runs.jsonl")" = $((lines + 1)) ] || die "slots: 枠の記録が外の回の1行だけ増えない（中の回が渡されていない置き場の記録を書いた）"
+# 中の回が、印を見ずにセルの既定の置き場の枠を取る形も落とす。run-tests.sh を、渡された枠の置き場を控えるだけの偽物にした写しを
+# 検査の中から打ち、置き場が渡らないことを見る（セルの本物の置き場には触れない）
+slw w4
+printf '%s\n' 'echo "slots=[${ANDON_TEST_RUN_SLOTS-unset}]" >"$SL_DIR/fake-runtests"' >"$sl/w4/tests/lib/run-tests.sh"
+printf '%s\n' 'cd "$SL_FAKE" && bash tests/run tests/p.sh </dev/null' >"$w1/tests/o.sh"
+rm -f "$sl/fake-runtests"
+(cd "$w1" && exec "${slenv[@]}" ANDON_TEST_SLOT_MAX=1 SL_FAKE="$sl/w4" SL_ID=outer bash tests/run tests/o.sh) >"$sl/a.out" 2>&1 </dev/null \
+  || die "slots: 偽の run-tests.sh の写しを打つ検査の回が 0 で終わらない: $(cat "$sl/a.out")"
+[ "$(cat "$sl/fake-runtests" 2>/dev/null)" = 'slots=[unset]' ] || die "slots: 検査の中から ANDON_TEST_SLOTS を渡さずに打った tests/run が、run-tests.sh に枠の置き場を渡した: $(cat "$sl/fake-runtests" 2>/dev/null)"
+# 照らしが当たる場合があること: 印の無い所で打てば、偽の run-tests.sh は既定の置き場を受け取る
+(cd "$sl/w4" && exec env -u ANDON_TEST_INSIDE -u ANDON_TEST_SLOTS -u ANDON_TEST_LOCK SL_DIR="$sl" bash tests/run tests/p.sh) >/dev/null 2>&1 </dev/null
+[ "$(cat "$sl/fake-runtests")" = 'slots=[/tmp/andon-tests-slots]' ] || die "slots: 前提が崩れた: 印の無い回が既定の置き場を渡さない: $(cat "$sl/fake-runtests")"
 rm "$w1/tests/o.sh"
 ok "slots: 枠 1 を持つ検査の中から ANDON_TEST_SLOTS を渡さずに打った tests/run は、枠を待たずに終わる（受け入れ条件 7）"
 
@@ -888,6 +900,42 @@ wait "$pa" && wait "$pb" || die "slots: go が無く偽の mise がある 2 つ�
 [ "$(grep -c '^start ' "$sl/mise.log")" = 2 ] || die "slots: 2 つの回が mise install を1回ずつ打たない: $(cat "$sl/mise.log" 2>/dev/null)"
 [ "$(sed 's/ .*//' "$sl/mise.log" | tr '\n' ' ')" = 'start end start end ' ] || die "slots: 2 つの回の mise install が重なった: $(cat "$sl/mise.log")"
 ok "slots: go が PATH に無いとき、重なって走る回の mise install はセルの全体で 1 本ずつ（受け入れ条件 10）"
+
+# 待った行と記録の秒は、実際に待った（1 秒置いた）ときだけ。自分の終わった検査が枠を持ったままの所で次の検査が枠を試すと、
+# 前は片付ける前に待つ理由と「和 0 秒」の待った行を出した。試すだけの数ミリ秒も検査の本数ぶん積んで、待たない回の
+# slot_wait_secs が 1 になった。決まり: 待った行が出るなら和は 1 秒以上、出ないなら待つ理由の行も無く、記録の 2 つの秒は 0。
+# 形: <枠の数> <並べる数> <検査の本数> <ほかの回が持つ枠の数>。すぐ終わる検査を、それぞれ 3 回打つ
+sl_waits() {
+  local max=$1 jobs=$2 k=$3 held=$4 w=$sl/wv i fd hs=() out line rec
+  rm -rf "$w" "$sl/vslots"
+  mkdir -p "$w/tests/lib" "$sl/vslots"
+  cp tests/run "$w/tests/run"
+  cp tests/lib/run-tests.sh tests/lib/cpus.sh "$w/tests/lib/"
+  git init -q "$w"
+  for i in $(seq "$k"); do echo ':' >"$w/tests/t$i.sh"; done
+  for i in $(seq "$held"); do
+    exec {fd}>>"$sl/vslots/slot.$i"
+    flock -n "$fd" || die "slots: 前提が崩れた: 写しの枠を取れない"
+    hs+=("$fd")
+  done
+  for i in 1 2 3; do
+    out=$(cd "$w" && env -u ANDON_TEST_LOCK ANDON_TEST_SLOTS="$sl/vslots" ANDON_TEST_SLOT_MAX="$max" ANDON_TEST_JOBS="$jobs" ANDON_BIN=unused GITHUB_ACTIONS=false \
+      bash tests/run 2>&1 </dev/null) || die "slots: 待ちの数えの回（$*）が 0 で終わらない: $out"
+    rec=$(tail -n1 "$sl/vslots/runs.jsonl")
+    if line=$(grep '^検査の枠を待った: ' <<<"$out"); then
+      if grep -q '検査ごとの和 0 秒' <<<"$line"; then die "slots: 待っていないのに待った行を出した（$*）: $line"; fi
+    else
+      if grep -q '空くまで' <<<"$out"; then die "slots: 待った行が無いのに待つ理由の行を出した（$*）: $out"; fi
+      jq -e '.slot_wait_secs == 0 and .stalled_secs == 0' <<<"$rec" >/dev/null || die "slots: 待たなかった回の記録の秒が 0 でない（$*）: $rec"
+    fi
+  done
+  for fd in "${hs[@]+"${hs[@]}"}"; do exec {fd}>&-; done
+}
+sl_waits 2 6 3 0
+sl_waits 6 6 6 1
+sl_waits 1 6 2 0
+sl_waits 6 1 100 5
+ok "slots: 待った行と記録の秒は実際に待ったときだけ。自分の終わった検査の枠は先に片付けて返し、試すだけの秒は積まない"
 
 # 4. isolation: 番兵に数千のファイルを書かれても、出力はフォルダごとの件数のまとめで1画面に収まり、全部の差分はファイルに残る。
 #    まとめに隠れずに、別の置き場への小さな書き込みと読んだファイルも出る。go test を偽の go に替えて、tests/isolation を回す。

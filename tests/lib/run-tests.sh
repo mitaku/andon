@@ -107,7 +107,7 @@ finished_child() {
 add_secs() { awk -v w="$1" -v a="$2" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.3f", w + b - a }'; }
 # take_slot <検査>: 枠を1つ取り、fd を slot_fd に置く。取れるまで、終わった自分の検査を片付けながら 1 秒ずつ置いて試し直す
 take_slot() {
-  local i fd t0 t1 was opened
+  local i fd t0 t1 was opened waited=false
   t0=$EPOCHREALTIME
   while :; do
     opened=0
@@ -118,7 +118,8 @@ take_slot() {
       if flock -n "$fd"; then
         echo "pid $$ $PWD $1" >"$slots/slot.$i"
         slot_fd=$fd
-        slot_wait=$(add_secs "$slot_wait" "$t0")
+        # 待った（1 秒置いた）検査だけを数える。試すだけの数ミリ秒を検査の本数ぶん積まない
+        [ "$waited" = false ] || slot_wait=$(add_secs "$slot_wait" "$t0")
         return 0
       fi
       exec {fd}>&-
@@ -128,14 +129,16 @@ take_slot() {
       echo "tests/run: 検査の枠のファイル（$slots/slot.1 から slot.$slot_max）を1つも開けない。置き場を直すか ANDON_TEST_SLOTS で別の置き場を渡す" >&2
       exit 2
     fi
-    if [ "$told" = false ]; then
-      echo "tests/run: セルの検査の枠（$slot_max 本。$slots）が埋まっている。空くまで $1 を待たせる" >&2
-      told=true
-    fi
+    # 自分の終わった検査が枠を持ったままなら、先に片付けて返し、試し直す（待ったとは数えない）
     if [ "$running" -gt 0 ] && finished_child; then
       reap
       continue
     fi
+    if [ "$told" = false ]; then
+      echo "tests/run: セルの検査の枠（$slot_max 本。$slots）が埋まっている。空くまで $1 を待たせる" >&2
+      told=true
+    fi
+    waited=true
     was=$running t1=$EPOCHREALTIME
     (close_slots; exec sleep 1) 9>&-
     # 自分の検査が1本も走っていない間の待ちを数える（stalled_secs）
