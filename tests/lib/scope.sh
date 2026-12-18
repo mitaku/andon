@@ -166,6 +166,8 @@ while IFS= read -r p; do
     # 回し終えたときにその回の一時の置き場を持つプロセスを残さないことは isolation-reap.sh が見る
     tests/run) run[tests/tests-run-edit-hook.sh]=1 ;;
     tests/isolation) run[tests/tests-run-edit-hook.sh]=1 run[tests/isolation-reap.sh]=1 ;;
+    # package.sh が読む tests/ の下のファイルは、節の tests/package/ と tests/lib/andon.sh（下の tests/lib/* で全部）だけ。
+    # ほかの tests/*.sh・tests/README.md・tests/ の下の置き場（host・kanban・process）の変更では package.sh を選ばない（A-1412 で決めた）
     # package.sh の節（1節1ファイル）。入口の tests/package.sh が順に読む
     tests/package/*) run[tests/package.sh]=1 ;;
     tests/host/*) run[tests/host.sh]=1 ;;

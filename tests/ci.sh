@@ -112,6 +112,10 @@ for t in tests/package.sh tests/schema.sh $emitters; do has "$got" "$t" || die "
 [ "$(wc -w <<<"$got")" -eq $(($(wc -w <<<"$always $emitters") + 2)) ] || die "contract.md でほかの検査まで足す: $got"
 [ "$(pick docs/no-such-doc.md)" = "$(with tests/kanban.sh)" ] || die "消した文書で kanban.sh が無い: $(pick docs/no-such-doc.md)"
 [ "$(pick tests/andon-gate.sh)" = "$(with tests/adr-index.sh tests/andon-gate.sh)" ] || die "触った test が無い: $(pick tests/andon-gate.sh)"
+# tests/ の検査のファイルだけを変えた PR は package.sh を選ばない（package.sh は tests/package/ と tests/lib/andon.sh のほかの tests/ を読まない）
+for p in tests/andon-gate.sh tests/README.md tests/host/mod.mjs tests/kanban/x.sh tests/process/x.sh tests/adr-new; do
+  has "$(pick $p)" tests/package.sh && die "tests/ の検査のファイル $p で package.sh を選ぶ: $(pick $p)"
+done
 [ "$(pick tests/host/mod.mjs)" = "$(with tests/adr-index.sh tests/host.sh)" ] || die "tests/host/ で host.sh が無い: $(pick tests/host/mod.mjs)"
 [ "$(pick tests/package/01-names.sh)" = "$(with tests/adr-index.sh tests/package.sh)" ] || die "tests/package/ で package.sh が無い: $(pick tests/package/01-names.sh)"
 # tests/isolation は、写し終えると写しの中の台本へ移ることを、書き込みを断るフックの検査が回して見る。
