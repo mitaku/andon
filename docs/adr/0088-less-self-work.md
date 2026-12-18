@@ -1,6 +1,6 @@
-# ADR-0088: 自分で確かめる段と、毎回読む説明を減らす（仕様・設計。2026-12-17）
+# ADR-0088: 自分で確かめる段と、毎回読む説明を減らす（仕様・設計。2026-12-18）
 
-- 状態: **提案**
+- 状態: **決定**（オーナーが 2026-12-18 に「決めた」と答えた）
 - 主題: Anthropic のガイド「Rethinking Claude Code best practices」（2026-12-16）と Andon の今の作りを照らした結果、足すものは無く、減らすものが 3 つある。担当が 1 回目のレビューの前に自分の差分を壊させる段を大きい変更だけにし、`AGENTS.md` から検査を読めば分かる説明を外し、減らす回に「消してよい文」の分け方を渡す。独立レビュー・必須の検査・gate・オーナーがマージする線は変えない。
 - 語は [design.md](../design.md) §0.1。この文書の語: 「反論の段」は、担当が 1 回目のレビューを頼む前に、読むだけのサブエージェント（反論役）に自分の差分を壊させ、出た疑いを検査に書いて直す段を指す（skill `worker` §4）。「線」は、反論の段が要るかを分ける変更の行数を指す。「減らす回」は [ADR-0086](0086-lighter-sdlc.md) 決めたこと 7 の定期の課題を指す。
 
@@ -239,6 +239,6 @@
 
 - Lydia Hallie「Rethinking Claude Code best practices」（2026-12-16）: https://claude.dev/blog/rethinking-claude-code-best-practices/
 - 実測（2026-12-17、Andon を開発するセル）: main の PR の行数、課題の報告の `反論:` の行、レビュアーの `findings.json`、kanban の `log.jsonl`、担当のセッションの記録。
-- オーナーの発言: 2026-12-17 の範囲の答え「減らす 3 つ」と「一旦この枠ではクラウド、Projectsは忘れていい」。2026-12-18 の線の答え「500 行以上」。
+- オーナーの発言: 2026-12-17 の範囲の答え「減らす 3 つ」と「一旦この枠ではクラウド、Projectsは忘れていい」。2026-12-18 の線の答え「500 行以上」と、最後の確かめの答え「決めた」。
 - [ADR-0035](0035-pstack-correct-and-verification-skill.md)・[ADR-0072](0072-rebuttal-doubts-not-filtered-by-severity.md)・[ADR-0078](0078-worker-does-not-grow-verify-map.md)・[ADR-0080](0080-verify-keeps-weekly-check-only.md)・[ADR-0084](0084-read-every-time-size-as-metric.md)・[ADR-0086](0086-lighter-sdlc.md)。
 - `internal/issue/issue.go`・`internal/gate/review.go`・`internal/gate/decide.go`・`internal/retro/apply.go`・`package/skills/worker/SKILL.md`・`package/gate.json`・`AGENTS.md`。
