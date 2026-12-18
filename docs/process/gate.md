@@ -13,7 +13,7 @@ stateDiagram-v2
   state "gh の上限が戻るのを待つ（gate が gh の rate limit で落ちた。gh api rate_limit の reset と、続けて落ちるたびに倍にする待ち〈1分から〉の遅いほうまで、この kanban の gate を回さない）" as s_rate_limited
   state "approve（merge auto・委譲の範囲内。記録だけにしてマージに進む。マージの直前に読み直して変わっていれば、base が動いてマージが通らなければ、決めずに回し直す。Approved は回し直しても測り直さない）" as s_approved
   state "approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved と head では二度届けない。列で順を待つ間と、dispatcher の取り込みのあと取り込んだ head の検査を待つ間は届けない。ADR-0068 決めたこと 7・9）" as s_stuck
-  state "approve か needs_human を仕組みが働く repo として決めたあと、回し直しの守りが条件表・既定の branch・ruleset を続けて読めない（merge が数と続きの最初の時刻と最後の理由を記録に書き、読めたら消す。gh の上限の巡は数えない。数が 10 に届いた続きごとに、dispatcher が通知 `gate`〈ruleset_unread〉を 1 回だけ届け、届けた印を控えの RulesetUnread に持つ。判定は前のまま。ADR-0068 決めたこと 4 の 2026-12-12 の追記）" as s_ruleset_unread
+  state "approve（dispatcher が自分でマージする。merge が person の approve と needs_human は対象外。ADR-0086 決めたこと 3）を仕組みが働く repo として決めたあと、回し直しの守りが条件表・既定の branch・ruleset を続けて読めない（merge が数と続きの最初の時刻と最後の理由を記録に書き、読めたら消す。gh の上限の巡は数えない。数が 10 に届いた続きごとに、dispatcher が通知 `gate`〈ruleset_unread〉を 1 回だけ届け、届けた印を控えの RulesetUnread に持つ。判定は前のまま。ADR-0068 決めたこと 4 の 2026-12-12 の追記）" as s_ruleset_unread
   state "approve だが、仕組みが働く repo で PR が既定の branch より遅れていて、gh pr merge を打たずに列で取り込みを待つ（Decision は approve、Approved は残す。merge の出力の state は queued。ADR-0068 決めたこと 9）" as s_update_wait
   state "approve だがマージしない（merge person・委譲の外。オーナーのマージの見張りへ）" as s_held
   state "Chief of Staff が止めている（issue.yaml の予約キー hold。gate を回さず GitHub も読まない。判定のあとに止められたら判定を捨てて gate の問いを閉じる。ADR-0056 決めたこと 9）" as s_on_hold
@@ -43,8 +43,6 @@ stateDiagram-v2
   s_update_wait --> s_waiting: 取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ）
   s_approved --> s_needs_human: gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5）
   s_approved --> s_stuck: 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）
-  s_held --> s_ruleset_unread: 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）
-  s_needs_human --> s_ruleset_unread: 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）
   s_update_wait --> s_ruleset_unread: 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）
   s_ruleset_unread --> [*]: 読めた巡（merge が数えを消し、dispatcher は RulesetUnread の印を捨てる。判定は前のまま）か、PR の head が動いた・ruleset が戻って回し直した（記録が作り直されて消える）
   s_stuck --> [*]: merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）
@@ -76,7 +74,7 @@ stateDiagram-v2
 | `rate-limited` | gh の上限が戻るのを待つ（gate が gh の rate limit で落ちた。gh api rate_limit の reset と、続けて落ちるたびに倍にする待ち〈1分から〉の遅いほうまで、この kanban の gate を回さない） | `dispatcher:GHReset`・`dispatcher:GHWait` |
 | `approved` | approve（merge auto・委譲の範囲内。記録だけにしてマージに進む。マージの直前に読み直して変わっていれば、base が動いてマージが通らなければ、決めずに回し直す。Approved は回し直しても測り直さない） | `merge:Approved` |
 | `stuck` | approve のまま 10 分たっても決まらない（dispatcher が merge の記録の Approved を読んで通知 `gate` を届けた。同じ Approved と head では二度届けない。列で順を待つ間と、dispatcher の取り込みのあと取り込んだ head の検査を待つ間は届けない。ADR-0068 決めたこと 7・9） | `dispatcher:Stuck` |
-| `ruleset-unread` | approve か needs_human を仕組みが働く repo として決めたあと、回し直しの守りが条件表・既定の branch・ruleset を続けて読めない（merge が数と続きの最初の時刻と最後の理由を記録に書き、読めたら消す。gh の上限の巡は数えない。数が 10 に届いた続きごとに、dispatcher が通知 `gate`〈ruleset_unread〉を 1 回だけ届け、届けた印を控えの RulesetUnread に持つ。判定は前のまま。ADR-0068 決めたこと 4 の 2026-12-12 の追記） | `merge:RulesUnread`・`merge:RulesUnreadSince`・`merge:RulesUnreadWhy`・`dispatcher:RulesetUnread` |
+| `ruleset-unread` | approve（dispatcher が自分でマージする。merge が person の approve と needs_human は対象外。ADR-0086 決めたこと 3）を仕組みが働く repo として決めたあと、回し直しの守りが条件表・既定の branch・ruleset を続けて読めない（merge が数と続きの最初の時刻と最後の理由を記録に書き、読めたら消す。gh の上限の巡は数えない。数が 10 に届いた続きごとに、dispatcher が通知 `gate`〈ruleset_unread〉を 1 回だけ届け、届けた印を控えの RulesetUnread に持つ。判定は前のまま。ADR-0068 決めたこと 4 の 2026-12-12 の追記） | `merge:RulesUnread`・`merge:RulesUnreadSince`・`merge:RulesUnreadWhy`・`dispatcher:RulesetUnread` |
 | `update-wait` | approve だが、仕組みが働く repo で PR が既定の branch より遅れていて、gh pr merge を打たずに列で取り込みを待つ（Decision は approve、Approved は残す。merge の出力の state は queued。ADR-0068 決めたこと 9） |  |
 | `held` | approve だがマージしない（merge person・委譲の外。オーナーのマージの見張りへ） |  |
 | `on-hold` | Chief of Staff が止めている（issue.yaml の予約キー hold。gate を回さず GitHub も読まない。判定のあとに止められたら判定を捨てて gate の問いを閉じる。ADR-0056 決めたこと 9） |  |
@@ -113,8 +111,6 @@ stateDiagram-v2
 | `update-wait` | `waiting` | 取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ） | 機械 | `andon issue merge` |  |
 | `approved` | `needs-human` | gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5） | 機械 | `andon issue merge` | はい |
 | `approved` | `stuck` | 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25） | 機械 |  | はい |
-| `held` | `ruleset-unread` | 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34） | 機械 |  | はい |
-| `needs-human` | `ruleset-unread` | 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34） | 機械 |  | はい |
 | `update-wait` | `ruleset-unread` | 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34） | 機械 |  | はい |
 | `ruleset-unread` | （始まり・終わり） | 読めた巡（merge が数えを消し、dispatcher は RulesetUnread の印を捨てる。判定は前のまま）か、PR の head が動いた・ruleset が戻って回し直した（記録が作り直されて消える） | 機械 | `andon issue merge` |  |
 | `stuck` | （始まり・終わり） | merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける） | 機械 | `andon issue merge` |  |
