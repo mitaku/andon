@@ -458,7 +458,8 @@ func TestHasRebuttal(t *testing.T) {
 	}
 }
 
-// gate がレビューを求める課題の1回目は、報告に反論の段の行が無ければ断り、report.json も報告も書かない。
+// gate がレビューを求める課題の1回目は、報告に反論の段の行が無く、手元の差分が線以上か数えられなければ断り、report.json も報告も書かない。
+// この fixture の worktree は origin/HEAD を持たないので、ここは数えられない道で断る。線で分ける道は TestReviewRequestRebuttalByLines が見る。
 // 根拠の出来事: review が off で差分がレベル B・C の課題が、依頼書にレビューの行が無いまま段を飛ばして頼んでいた。
 // 2回目からは求めない（TestReviewRequestWhileReviewerRuns・TestReviewRequestAfterSamePatchRebase が行なしで頼む）。
 func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
@@ -546,7 +547,8 @@ func (f *fixture) commitMap() {
 }
 
 // 検証の地図を持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない（ADR-0080 決めたこと 10）。反論の段の行の無い
-// 報告は、地図を持つ repo でも地図の無い repo でも、今までどおり断って report.json も報告も書かない。
+// 報告は、地図を持つ repo でも地図の無い repo でも、今までどおり断って report.json も報告も書かない（worktree に origin/HEAD が無く、
+// 手元の差分を数えられない道で断る）。
 func TestReviewRequestMapNeedsNoPaths(t *testing.T) {
 	for _, c := range []struct {
 		name, stdin, prev, want string
@@ -1921,9 +1923,9 @@ func TestShowRuleReviewer(t *testing.T) {
 
 // review が off で PR をまだ出していない課題の報告は、手元の差分（commit 済みの HEAD まで）で gate がレビューを求めるかの
 // 見込みを1行出す。根拠の出来事は、review が off の課題で差分がレベル B・C になり、担当が PR を出してから review-request に
-// 断られて初めて反論の段が要ると知ったこと（PR の前に知る出力が無かった）。
+// 断られて初めてレビューが要ると知ったこと（PR の前に知る出力が無かった）。反論の段が要るかは TestReportTellsRebuttal が見る。
 func TestReportTellsLocalReviewNeed(t *testing.T) {
-	const need, noNeed = "gate はレビューを求める見込み。PR を出す前に反論の段", "gate はレビューを求めない見込み"
+	const need, noNeed = "gate はレビューを求める見込み（PR を出したら", "gate はレビューを求めない見込み"
 	cases := []struct {
 		name      string
 		review    string

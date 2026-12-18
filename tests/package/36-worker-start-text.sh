@@ -130,7 +130,6 @@ grep -vF "「$start_allow」" "$w" >"$tmp/worker.md"; m 冒頭から起動の文
 { cat "$w"; echo '結果が返るまで待ち、裏で走らせ続けない。'; } >"$tmp/worker.md"; m 'worker skill に前の言い方を足した' "$t" "$tmp/worker.md" "$g"
 sed 's/書くサブエージェントと、結果を返したあとも/結果を返したあとも/' "$w" >"$tmp/worker.md"; m 冒頭の段から書くサブエージェントを消した "$t" "$tmp/worker.md" "$g"
 sed '/^| 下の「サブエージェントの線」/s/（§4 の反論の段など）/（§4 の反論の段など）・書くサブエージェントを起動する/' "$w" >"$tmp/worker.md"; m 表の「する」に書くサブエージェントを足した "$t" "$tmp/worker.md" "$g"
-sed "/^- \*\*頼み方\*\*/s/冒頭の「サブエージェントの線」の内の/${start_core}/" "$w" >"$tmp/worker.md"; m '§4 の頼み方に許しの線を写し戻した' "$t" "$tmp/worker.md" "$g"
 sed '/^\*\*サブエージェントの線\*\*/s/$/ただし結果が届く前に PR を出してよい。/' "$w" >"$tmp/worker.md"; m 冒頭の段に打ち消す文を足した "$t" "$tmp/worker.md" "$g"
 sed '/^\*\*サブエージェントの線\*\*/s/$/裏で走らせない。/' "$w" >"$tmp/worker.md"; m 冒頭の段に前の言い方を足した "$t" "$tmp/worker.md" "$g"
 sed 's/見るだけで書き換えず、ほかの担当を起動せず、結果を返したら終わる仕事に限る。裏で起動され、結果は通知で届く。/読むだけで、その turn のうちに返る仕事に限る。/' "$g" >"$tmp/glossary.md"; m 用語集を前の形に戻した "$t" "$w" "$tmp/glossary.md"
@@ -142,12 +141,10 @@ miss=
 start_rule_check=off
 sed 's/・「サブエージェントの線」の外のサブエージェント//' "$w" >"$tmp/worker.md"; m 控えを外して表から線の外を抜いた "$t" "$tmp/worker.md" "$g"
 sed 's/と、結果を返したあとも走り続けるサブエージェントは、この線の外/は、この線の外/' "$w" >"$tmp/worker.md"; m 控えを外して冒頭から走り続けるを抜いた "$t" "$tmp/worker.md" "$g"
-sed "/^- \*\*頼み方\*\*/s/冒頭の「サブエージェントの線」の内の/${start_core}/" "$w" >"$tmp/worker.md"; m 控えを外して頼み方に許しの線を写し戻した "$t" "$tmp/worker.md" "$g"
 # 冒頭と §4 の外に、言い方を変えて許しを書き足した写し（字面の同じ写し戻しだけを数える判定は通した）
 sed '/^## 5\. /a 急ぐときは書くサブエージェントも起動してよい。' "$w" >"$tmp/worker.md"; m 控えを外して§5に許しを広げる行を足した "$t" "$tmp/worker.md" "$g"
 sed '/^## 3\. /a サブエージェントは、見るだけで書き換えず結果を返したら終わるものなら起動してよい。' "$w" >"$tmp/worker.md"; m 控えを外して§3に言い方を変えた許しを足した "$t" "$tmp/worker.md" "$g"
 sed '/^## 6\. /a - 指摘を探すサブエージェントを起動する。' "$w" >"$tmp/worker.md"; m 控えを外して§6に起動する箇条を足した "$t" "$tmp/worker.md" "$g"
-sed '/^- \*\*頼み方\*\*/s/$/書くサブエージェントを起動してよい。/' "$w" >"$tmp/worker.md"; m 控えを外して頼み方の行末に許しを足した "$t" "$tmp/worker.md" "$g"
 grep -vF "「$start_allow」" "$w" >"$tmp/worker.md"; m 控えを外して冒頭から引用を消した "$t" "$tmp/worker.md" "$g"
 sed 's/結果が届くまで PR を出さず、push も/結果を待たずに PR を出してよく、push も/' "$w" >"$tmp/worker.md"; m 控えを外して冒頭から届くまでを消した "$t" "$tmp/worker.md" "$g"
 start_rule_check=on

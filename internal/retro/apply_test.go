@@ -445,7 +445,7 @@ func TestRelatedTablePathsExist(t *testing.T) {
 // （予約キーは既定の review=off で足すが、差分がレベル B・C なら gate はレビューを求める）。オーナーの課題の依頼書には入れない。
 // 行の文は Chief of Staff の手引き retro.md の 5・docs/contract.md §21・検証の地図の rt-fix-brief が写す文と同じ。
 func TestPlanBriefReviewLine(t *testing.T) {
-	const want = "レビュー: Review: off でも、PR を出す前に worker skill の §4 の反論の段を通す。差分がレベル B・C なら gate がレビューを求めるので、§4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む。"
+	const want = "レビュー: Review: off でも、PR を出す前に commit して andon issue report を打ち、出た見込みに従う。差分がレベル B・C なら gate がレビューを求めるので、worker skill の §4 を Review: on と同じに通す。差分がレベル A なら、andon issue review-request が断るので §7 へ進む。"
 	plans := andonPlans()
 	lines := strings.Split(plans[0].Brief, "\n")
 	if plans[0].Who != "worker" || !slices.Contains(lines, want) {

@@ -39,7 +39,7 @@
    当てた commit: <当てた commit>
    機能: <機能の名前>
    細かい機能: <受け入れ条件が名指す細かい機能の名前。無ければ行ごと省く>
-   レビュー: 地図を直す PR は .claude/skills/ の中なのでレベル B になり、Review: off でも gate が独立レビューを求める。地図を直すときは worker skill の §4 を Review: on と同じに通し（PR を出す前に反論の段、出したら andon issue review-request、届いた指摘の振り分け）、今の head のレビューが返ってから andon issue submit を打つ。地図を直さなければ PR もレビューも無い。
+   レビュー: 地図を直す PR は .claude/skills/ の中なのでレベル B になり、Review: off でも gate が独立レビューを求める。地図を直すときは worker skill の §4 を Review: on と同じに通し（PR を出す前に commit して andon issue report を打ち、差分が 500 行以上と出たら反論の段、出したら andon issue review-request、届いた指摘の振り分け）、今の head のレビューが返ってから andon issue submit を打つ。地図を直さなければ PR もレビューも無い。
    完了条件: 名指した機能ごとに andon issue record の記録がある。報告の ## Report の先頭に、見た commit と機能ごとの結果（動いた・動かなかった・未確認）がある。受け入れ条件の番号を名指したなら、その番号の acceptance の行がある。地図と手順の食い違いを直したなら、その PR と、今の head を見た独立レビューがある。
    守ること: 名指した機能だけを動かし、差分から機能を引かない。前の検証が見た commit と当てた commit が同じなので、検証の skill の 1 の 3 で機能が出なくても終えず、1 の 4・5 のとおり 機能: と 細かい機能: の行のものを動かす。製品のコードを直さない（直してよいのは .claude/skills/verify-andon/ の中だけ）。エージェントを起動しない。セルの本物の kanban に書かない。地図を直さなかったときは PR が無いので、andon issue report のあと kanban review <id> で返す（andon issue submit は打たない）。
 
