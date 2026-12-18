@@ -3,6 +3,8 @@
 # .claude/settings.json が Bash の PreToolUse でフックを指し、tests/ の下の .sh へ書く呼び出し（heredoc で包んだ python・node・perl の
 # 書き込み、sed -i、perl -i、リダイレクト・tee）を deny して Edit ツールを使う理由の1行を返し、読むだけ・走らせるだけの呼び出しを通すこと。
 # 断る形の初めの6つは、検査のシェルを書き換えて決まりに反した・壊した出来事の呼び出しを写したもの（パスと中身は縮めた）。
+# 同じフックが、2 分を超えうる検査（tests/run・tests/isolation と重い tests/ の検査）を Bash の前で走らせる呼び出しを、裏で回す
+# 手順を名指す理由の1行で deny し、裏で回す呼び出し（hc run --bg・run_in_background・末尾の &）とすぐ返る形と軽い検査を通すことも見る。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
@@ -248,7 +250,7 @@ git add tests/smoke.sh && git commit -q -m 'x'
 %%
 cp tests/andon-digest.sh "$S/mut-base/tests/andon-digest.sh"
 %%
-sed -i 's/節 20/節 21/g' $S/pr-body.md && bash tests/package.sh
+sed -i 's/節 20/節 21/g' $S/pr-body.md && bash tests/words.sh
 %%
 python3 -c "print(open('tests/words.sh').read().count('ok'))"
 %%
@@ -326,6 +328,209 @@ for c in "${cases[@]}"; do out=$(pt Bash "$c"); [ -z "$out" ] || extra="$extra [
 [ -z "$extra" ] && ok "読むだけ・走らせるだけ・別の置き場への写し・ほかのファイルへの書き込みの呼び出し ${#cases[@]} 件はフックが通す" \
   || ng "フックが通すはずの呼び出しを断る:$extra"
 
+# 重い検査を Bash の前で打つ呼び出しを断る: tests/run・tests/isolation（ほかの回の鍵を待つ）と、2 分を超えうる tests/ の検査を、
+# 走らせる前に、裏で回す手順（hc run --bg・run_in_background）を名指す理由の1行で deny する。初めの5つは、前で打って Bash の
+# 時間切れか鍵待ちで裏に回され、結果を読みに戻ったか待ちが止まらなかった出来事の呼び出しを写したもの（パスと中身は縮めた）
+pt_slow() {
+  pt Bash "$1" | jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny"
+    and (.permissionDecisionReason | test("hc run --json --bg") and test("run_in_background") and (contains("\n") | not))' >/dev/null 2>&1
+}
+read_cases <<'CASES'
+tests/run tests/verify-andon.sh 2>&1 | tail -20
+%%
+tests/run tests/host.sh
+%%
+bash tests/adr-index.sh
+%%
+bash tests/package.sh 2>&1 | grep -E '^(FAIL|ok)' | head -40
+%%
+bash tests/adr-index.sh > "$S/adr.log" 2>&1; echo rc=$?
+%%
+tests/run --changed
+%%
+./tests/run tests/words.sh
+%%
+tests/isolation tests/smoke.sh
+%%
+bash -euo pipefail tests/schema.sh </dev/null
+%%
+timeout 600 bash tests/andon-dispatcher.sh
+%%
+mise exec -- tests/run --changed
+%%
+cd tests && ./run --changed
+%%
+cd @ROOT@/tests; bash package.sh
+%%
+bash @ROOT@/tests/verify-andon.sh
+%%
+bash "$CLAUDE_PROJECT_DIR"/tests/apply-main.sh
+%%
+. tests/package.sh
+%%
+bash -c 'tests/run --changed > "$S/run.log" 2>&1'
+%%
+bash <<'EOF'
+tests/run tests/words.sh
+EOF
+%%
+x="$(tests/run tests/words.sh 2>&1)"
+%%
+andon issue record A-0001 --expect fail -- bash tests/andon-issue.sh
+%%
+git status --short && bash tests/image.sh
+%%
+bash tests/words-selftest.sh
+%%
+bash -lc 'tests/run --changed'
+%%
+bash -ce 'bash tests/package.sh'
+%%
+tests/run --changed > "$S/x" 2>&1 & wait
+%%
+tests/run --changed > "$S/x" 2>&1 & pid=$!; wait $pid
+%%
+tests/run --changed > "$S/x" 2>&1 & until [ -s "$S/done" ]; do sleep 5; done
+%%
+time -p tests/run --changed
+%%
+env -u FOO tests/run --changed
+%%
+timeout -s KILL 600 tests/run --changed
+%%
+sudo -u andon tests/run --changed
+%%
+mise exec go@1.22 -- tests/run --changed
+%%
+mise x -- tests/run --changed
+%%
+setsid tests/run --changed
+%%
+bash +e tests/package.sh
+%%
+bash tests/package.sh -c true
+%%
+bash -s < tests/package.sh
+%%
+bash < tests/adr-index.sh
+%%
+builtin source tests/package.sh
+%%
+eval 'tests/run --changed'
+%%
+x=$(tests/run --changed)
+%%
+echo $(bash tests/package.sh 2>&1 | tail -1)
+%%
+echo `tests/run --changed`
+%%
+tests/isolation --help
+%%
+(cd /tmp && ls) && tests/run --changed
+%%
+(cd "$S/old" && git status) && bash tests/package.sh
+%%
+bash -co pipefail 'tests/run --changed'
+%%
+bash - tests/package.sh
+CASES
+miss=
+for c in "${cases[@]}"; do pt_slow "$c" || miss="$miss [${c%%$'\n'*}]"; done
+[ -z "$miss" ] && ok "重い検査を前で打つ呼び出し ${#cases[@]} 件（出来事の形5つと、tests/run・tests/isolation・ラッパー・cd・bash -c・heredoc・source・\$(…)・andon issue record の形）をフックが deny し、裏で回す手順を名指す理由の1行を返す" \
+  || ng "重い検査を前で打つ呼び出しを deny しない:$miss"
+[ "${#cases[@]}" -ge 20 ] && ok "重い検査を前で打つ形を ${#cases[@]} 件読んだ" || ng "重い検査を前で打つ形を ${#cases[@]} 件しか読んでいない"
+# フックの重い検査の一覧（SLOW_SH）が、在る検査を指すこと（名前を変えた検査を一覧が指したままだと、前で打てて黙って素通りする）
+gone=$(python3 - "$h" <<'EOF' 2>&1
+import ast, os, sys
+for node in ast.parse(open(sys.argv[1]).read()).body:
+    if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "SLOW_SH" for t in node.targets):
+        names = ast.literal_eval(node.value)
+        print(" ".join(n for n in sorted(names) if not os.path.isfile("tests/" + n)) if names else "（一覧が空）")
+        break
+else:
+    print("（SLOW_SH が無い）")
+EOF
+)
+[ -z "$gone" ] && ok "フックの重い検査の一覧（SLOW_SH）は在る検査だけを指す" || ng "フックの重い検査の一覧（SLOW_SH）が無い検査を指す: $gone"
+
+# 通す: 裏で回す呼び出し・すぐ返る形・軽い検査・読むだけ
+read_cases <<'CASES'
+hc run --json --bg --name check -- tests/run --changed
+%%
+hc run --json --bg -- bash -c 'tests/run tests/package.sh > "$S/pkg.log" 2>&1'
+%%
+bash tests/adr-index.sh --pending 0081 3 4
+%%
+tests/adr-index.sh --find docs/contract.md
+%%
+bash tests/words.sh
+%%
+bash tests/smoke.sh </dev/null 2>&1 | tail -3
+%%
+bash -n tests/package.sh && bash -n tests/run
+%%
+tests/run --help
+%%
+bash tests/package.sh > "$S/pkg.log" 2>&1 &
+%%
+andon issue record A-0001 --expect fail -- bash tests/words.sh
+%%
+grep -n 'flock' tests/run tests/package.sh
+%%
+git diff origin/main...HEAD -- tests/run tests/adr-index.sh
+%%
+shellcheck tests/package.sh
+%%
+bash tests/adr-index.sh --write-list
+%%
+bash tests/adr-index.sh --list
+%%
+bash tests/adr-index.sh --root "$S/r" --pending 0081 3
+%%
+tests/run -h
+%%
+git diff $(git merge-base HEAD origin/main) tests/run
+%%
+git diff $(git merge-base HEAD origin/main) tests/package.sh
+%%
+diff -u <(git show origin/main:tests/package.sh) tests/package.sh
+%%
+head -n $((10+5)) tests/package.sh
+%%
+git diff `git merge-base HEAD origin/main` tests/run
+%%
+grep -n $(echo flock) tests/run
+%%
+diff <(echo x) tests/adr-index.sh >/dev/null; wc -l tests/run
+%%
+cmp tests/package.sh <(git show HEAD:tests/package.sh) && echo same
+%%
+bash -no pipefail tests/package.sh
+%%
+bash -n <<'EOF'
+tests/run --changed
+EOF
+%%
+(tests/run --changed > "$S/x" 2>&1) &
+%%
+{ tests/run --changed > "$S/x" 2>&1; } &
+%%
+tests/run --changed 2>&1 | tee "$S/x" &
+%%
+tests/run --changed > "$S/x" 2>&1 && echo done > "$S/done" &
+%%
+command -v tests/run
+%%
+bash -o noexec tests/package.sh
+CASES
+extra=
+for c in "${cases[@]}"; do out=$(pt Bash "$c"); [ -z "$out" ] || extra="$extra [${c%%$'\n'*}]"; done
+# Bash の run_in_background で回す呼び出しは、重い検査でも通す
+out=$(jq -n --arg d "$root" '{tool_name: "Bash", cwd: $d, tool_input: {command: "tests/run --changed", run_in_background: true}}' | CLAUDE_PROJECT_DIR=$root /bin/sh -c "$hook_cmd" 2>/dev/null || true)
+[ -z "$out" ] || extra="$extra [run_in_background の tests/run --changed]"
+[ -z "$extra" ] && ok "裏で回す呼び出し・すぐ返る形・軽い検査・読むだけの呼び出し ${#cases[@]} 件と run_in_background はフックが通す" \
+  || ng "フックが通すはずの呼び出しを断る:$extra"
+
 # cwd が tests/ のとき（前の呼び出しで cd tests した）は、tests/ の字が無くても検査のシェルを指す。CLAUDE_PROJECT_DIR が無ければ cwd を根と見る
 cwd_out() { # cwd_out <cwd> <command> [<CLAUDE_PROJECT_DIR>]
   jq -n --arg c "$2" --arg d "$1" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}' | CLAUDE_PROJECT_DIR=${3-$root} "$h" 2>/dev/null || true
@@ -334,6 +539,10 @@ extra=
 [ -n "$(cwd_out "$root/tests" "sed -i 's/a/b/' smoke.sh")" ] || extra="$extra [cwd tests の sed -i]"
 [ -n "$(cwd_out "$root/tests" "echo x >> lib/isolate.sh")" ] || extra="$extra [cwd tests のリダイレクト]"
 [ -z "$(cwd_out "$root/tests" "grep -n ok smoke.sh; bash smoke.sh > \"\$S/o\" 2>&1")" ] || extra="$extra [cwd tests の読むだけ]"
+# cwd が tests/ のとき、./run と bash package.sh は重い検査を走らせ、/ の無い run は PATH を引くので走らせない
+[ -n "$(cwd_out "$root/tests" "./run --changed")" ] || extra="$extra [cwd tests の ./run]"
+[ -n "$(cwd_out "$root/tests" "bash package.sh")" ] || extra="$extra [cwd tests の bash package.sh]"
+[ -z "$(cwd_out "$root/tests" "run --changed")" ] || extra="$extra [cwd tests の / の無い run]"
 [ -z "$(cwd_out "$root/docs" "sed -i 's/a/b/' tests/x.sh")" ] || extra="$extra [cwd docs の docs/tests/x.sh]"
 [ -n "$(cwd_out "$root" "sed -i 's/a/b/' $root/tests/smoke.sh" "")" ] || extra="$extra [CLAUDE_PROJECT_DIR が無いときの根の絶対パス]"
 [ -z "$extra" ] && ok "cwd が tests/ の下なら tests/ の字が無くても断り、読むだけは通し、根の外の tests/ は見ない" || ng "cwd を辿り損ねる:$extra"
@@ -353,6 +562,12 @@ out=$(input Bash "bash tests/smoke.sh" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/
 jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$out" >/dev/null 2>&1 || extra="$extra [例外のとき tests を含む呼び出しを deny しない]"
 out=$(input Bash "git status" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/broken" 2>/dev/null || true)
 [ -z "$out" ] || extra="$extra [例外のとき tests を含まない呼び出しまで deny する]"
+# 重い検査の見分けで例外が出たときは、書き換えの理由でなく、裏で回す手順を名指す理由で deny する
+sed 's/^def foreground_slow(text, cur, depth=0):$/&\n    raise RuntimeError("壊した写し")/' "$h" >"$tmp/broken-slow" 2>/dev/null || true
+grep -q '壊した写し' "$tmp/broken-slow" || extra="$extra [重い検査の見分けで例外を出す写しを作れない]"
+out=$(input Bash "tests/run --changed" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/broken-slow" 2>/dev/null || true)
+jq -e '.hookSpecificOutput.permissionDecision == "deny" and (.hookSpecificOutput.permissionDecisionReason | test("hc run --json --bg"))' <<<"$out" >/dev/null 2>&1 \
+  || extra="$extra [重い検査の見分けの例外で、裏で回す手順を名指して deny しない]"
 [ -z "$extra" ] && ok "python3 が無いときとフックの中の例外では、tests を含む呼び出しを止め、含まない呼び出しは通す" || ng "フックが走れないときに止める側に倒れない:$extra"
 
 # Bash でないツール・壊れた入力は、何も出さずに 0 で通す

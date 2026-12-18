@@ -18,6 +18,18 @@
 # 走れないときは止める側に倒す: tests を含む呼び出しを読み切れずに例外が出たら deny する。python3 が無いときは、
 # .claude/settings.json の command が tests を含む呼び出しを終了コード 2 で止める。入力が JSON でない・Bash でない・command が
 # 文字列でないときは、見るものが無いので何も出さずに通す。Codex には効かない。
+#
+# もう1つの決まり: 2 分を超えうる検査（tests/run・tests/isolation と SLOW_SH の検査）を Bash の前で走らせる呼び出しを deny し、
+# 裏で回す手順（hc run --bg か Bash の run_in_background）を名指す理由の1行を返す。前で打つと Bash の時間切れで裏に回され、
+# 結果を読みに戻る手間が増えるか、待ちのループが止まらなくなる。走らせる形は、コマンドの位置のパス（tests/run・./run）、
+# bash・sh の台本の引数・-c（-lc・-co などのまとめた形も）・単体の - の後ろ・heredoc・< で渡した台本、source・.・eval、ラッパー（timeout・env・time・
+# sudo・setsid・builtin・mise exec … --。値を取る option も飛ばす）の後ろ、andon issue record の -- の後ろ、$(…)・`…` の中（引用符の外も）を見る。サブシェルの中の cd は ) の後ろで戻す。
+# & で裏に回したリスト（( … ) &・{ …; } &・a | b &・a && b &）は通すが、同じ呼び出しの後ろで wait するか until・while の待ちを
+# 回すなら前と見る。通すもの: Bash の run_in_background、hc run の引数（走らせない語）、bash -n・-o noexec、command -v、
+# tests/run の --changed 以外の option（--help・-h も）、tests/adr-index.sh の --pending・--find・--list・--write-list、
+# SLOW_SH に無い検査（bash tests/words.sh）、/ の無い名前（PATH を引く run）。見ないもの: 変数で組んだパス（bash tests/$t.sh）・
+# glob・ファイルに置いた台本の中・パイプで台本を渡す形（cat x | bash・xargs bash）・別に写した台本・根の外の clone や worktree の検査・
+# 一覧に無いラッパー（flock・watch など）。読み切れずに例外が出たら deny する。
 import json
 import os
 import posixpath
@@ -69,6 +81,9 @@ def read_only(before, after):
 class Seg:
     def __init__(self):
         self.words, self.redirects, self.bodies, self.subs = [], [], [], []
+        self.bg = False  # & で裏に回したリスト（( … ) &・{ …; } &・a | b &・a && b &）の中の塊
+        self.inputs = []  # 入力のリダイレクト（< x）の先
+        self.enter = self.leave = 0  # この塊の前で入るサブシェル ( の数と、この塊の後ろで出る ) の数
 
 
 def substitution_end(text, i):
@@ -102,6 +117,11 @@ def substitution_end(text, i):
 def scan(text):
     """シェルの字句を読み、コマンドの塊（Seg）の並びにする。引用符の中の演算子は語の一部。heredoc の本文は塊に付ける。"""
     segs, seg = [], Seg()
+    start, stack = 0, []  # 今のリストの最初の塊の番号と、( と { で入る前のその番号
+    entering = 0  # まだ塊に付けていないサブシェルの ( の数
+
+    def nonempty(s_):
+        return bool(s_.words or s_.redirects or s_.bodies)
     pending = []  # 読みかけの heredoc（区切りの語, タブを外すか）
     word, has_word, quote = [], False, None
     i, n = 0, len(text)
@@ -117,7 +137,9 @@ def scan(text):
             seg.redirects.append(w)
         elif expect in ("<<", "<<-"):
             pending.append((w, expect == "<<-", seg))  # 本文は << を書いた塊に付ける
-        elif expect == "skip":  # 入力のリダイレクト（< x・<<< x）の語は引数でない
+        elif expect == "input":  # 入力のリダイレクト（< x）の語は引数でない
+            seg.inputs.append(w)
+        elif expect == "skip":  # <<< x・<& x の語は引数でない
             pass
         else:
             seg.words.append(w)
@@ -168,6 +190,15 @@ def scan(text):
             while i < n and text[i] != "\n":
                 i += 1
             continue
+        # 引用符の外のコマンドの置き換え・プロセスの置き換え・算術（$(…)・`…`・<(…)・>(…)・$((…))）は1つの語にし、中身を別に読む。
+        # 括弧で塊を割ると、後ろの引数（git diff $(…) tests/run の tests/run）を走らせるコマンドと読み違える
+        if text.startswith(("$(", "<(", ">("), i) or c == "`":
+            end = substitution_end(text, i)
+            seg.subs.append(text[i + 1:end - 1] if c == "`" else text[i + 2:end - 1])
+            word.append(text[i:end])
+            has_word = True
+            i = end
+            continue
         op = next((o for o in OPS if text.startswith(o, i)), None)
         if op is None:
             word.append(c)
@@ -180,7 +211,9 @@ def scan(text):
             expect = "redirect"
         elif op in ("<<", "<<-"):
             expect = op
-        elif op in ("<&", "<<<", "<"):
+        elif op == "<":
+            expect = "input"
+        elif op in ("<&", "<<<"):
             expect = "skip"
         if op == "\n" and pending:
             for delim, strip, owner in pending:
@@ -196,11 +229,36 @@ def scan(text):
             pending = []
         if op in SEPARATORS:
             expect = None
+            if seg.words[:1] == ["{"]:
+                stack.append(start)
+            if seg.words[:1] == ["}"] and stack:
+                start = stack.pop()
+            if op == ")":  # サブシェルを出るのは、) の前の最後の塊の後ろ
+                last = seg if nonempty(seg) else next((x for x in reversed(segs) if nonempty(x)), None)
+                if last is not None:
+                    last.leave += 1
+            if nonempty(seg):
+                seg.enter, entering = entering, 0
             segs.append(seg)
+            if op == "(":
+                entering += 1
+            if op == "&":
+                for s_ in segs[start:]:
+                    s_.bg = True
+                start = len(segs)
+            elif op in (";", ";;", "\n"):
+                start = len(segs)
+            elif op == "(":
+                stack.append(start)
+                start = len(segs)
+            elif op == ")" and stack:
+                start = stack.pop()
             seg = Seg()
     end_word()
+    if nonempty(seg):
+        seg.enter = entering
     segs.append(seg)
-    return [s for s in segs if s.words or s.redirects or s.bodies]
+    return [s for s in segs if nonempty(s)]
 
 
 def command(words):
@@ -304,6 +362,160 @@ def denied(text, cur, whole, depth=0):
     return False
 
 
+# 前で打つと Claude Code の Bash の時間切れ（2 分）に掛かりうる検査。tests/run と tests/isolation は、ほかの回の鍵を待つので
+# 渡す検査によらず掛かりうる。tests/ の直下の検査は、CI の並べた回で 1 分以上かかったもの（単独でも 2 分を超える回がある）
+SLOW_ALWAYS = {"tests/run", "tests/isolation"}
+SLOW_SH = {
+    "image.sh", "package.sh", "schema.sh", "andon-dispatcher.sh", "adr-index.sh",
+    "verify-andon.sh", "andon-issue.sh", "apply-main.sh", "words-selftest.sh",
+}
+QUICK_ADR = {"--pending", "--find", "--list", "--write-list"}  # tests/adr-index.sh のすぐ返る口
+OPTION_ARG = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}  # シェルの、次の語を取る option
+# 後ろのコマンドを走らせる語（WRAPPERS に足す。書き換えの決まりの WRAPPERS は変えない）
+SLIDE = WRAPPERS | {"time", "setsid", "builtin"}
+# ラッパーの、次の語を値に取る option
+VALUE_OPTS = {
+    "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"},
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "--user", "--group"},
+    "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "-n", "-p", "-P", "-u"},
+    "xargs": {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"},
+    "time": {"-f", "-o", "--format", "--output"},
+}
+WRAP_WORD = re.compile(r"^(?:[-+].*|\d[\d.]*[smhd]?|[A-Za-z_]\w*=.*|exec|x|--)$")  # ラッパーの後ろで飛ばす語（option・時間・変数・mise exec --）
+REASON_SLOW = (
+    "{t} は 2 分を超えうる（tests/run はほかの回の鍵も待ち、tests/isolation は repo を写して全部を回す）ので、Bash の前で打たない。"
+    "hc run --json --bg --name <名前> -- <command> で裏に回し、終わりの知らせのあと hc read <address> で読んで hc rm <address> で片付ける"
+    "（AGENTS.md の tests/run --changed を裏で回す行の手順）か、Bash の run_in_background で回す。"
+    "数秒で終わる検査は bash tests/<名前>.sh </dev/null で前で打てる。tests/adr-index.sh の --pending・--find・--list・--write-list も前で打てる。"
+)
+REASON_SLOW_ERROR = REASON_SLOW.format(t="この呼び出しは重い検査かを読み切れなかった。重い検査なら、それ")
+
+
+def slow_target(path, args, cur):
+    """path を走らせると重い検査なら、その根からのパス。すぐ返る形（--help・usage・--pending・--find など）は None。"""
+    p = resolve(path, cur)
+    if not p:
+        return None
+    if p in SLOW_ALWAYS:
+        # tests/run の --changed 以外の option（-h・--help も）は usage を出してすぐ終わる。tests/isolation は option を読まずに全部を回す
+        if p == "tests/run" and args and args[0].startswith("-") and args[0] != "--changed":
+            return None
+        return p
+    if posixpath.dirname(p) == "tests" and posixpath.basename(p) in SLOW_SH:
+        if p == "tests/adr-index.sh" and any(a in QUICK_ADR for a in args):
+            return None
+        return p
+    return None
+
+
+NOEXEC = False  # bash -n・-o noexec: 台本も heredoc も走らせない（None と分ける）
+
+
+def shell_slow(args, inputs, cur, depth):
+    """bash・sh の引数（と入力のリダイレクト）が重い検査を走らせるなら、そのパス。"""
+    m, has_c, stdin = 0, False, False
+    while m < len(args) and args[m][:1] in "-+" and args[m] != "+":
+        a = args[m]
+        if a in ("--", "-"):  # 単体の - も option の終わり（bash - tests/x.sh）
+            m += 1
+            break
+        takes = a in OPTION_ARG or bool(re.match(r"^[-+][A-Za-z]*o$", a))  # -o pipefail・-euo pipefail・-co pipefail
+        if not a.startswith("--"):
+            letters = a[1:]
+            if a[0] == "-" and "n" in letters:
+                return NOEXEC  # 構文の確かめだけで走らせない（-n・-no pipefail）
+            if a[0] == "-":
+                has_c = has_c or "c" in letters
+                stdin = stdin or "s" in letters
+        if takes:
+            if a[0] == "-" and m + 1 < len(args) and args[m + 1] == "noexec":
+                return NOEXEC
+            m += 2
+            continue
+        m += 1
+    if has_c:
+        return foreground_slow(args[m], cur, depth + 1) if m < len(args) else None
+    if m < len(args) and not stdin:
+        return slow_target(args[m], args[m + 1:], cur)
+    # 台本を標準入力から読む（bash < tests/x.sh・bash -s < tests/x.sh）
+    return slow_target(inputs[-1], [], cur) if inputs else None
+
+
+def exec_slow(words, inputs, cur, depth):
+    """語の並び（1つのコマンド）が重い検査を前で走らせるなら、そのパス。"""
+    k, wrapped, wrap = 0, False, None
+    while k < len(words) and (words[k] in KEYWORDS or re.match(r"^[A-Za-z_]\w*=", words[k])):
+        if words[k] == "time":
+            wrapped, wrap = True, "time"
+        k += 1
+    while k < len(words):
+        w = words[k]
+        name = os.path.basename(w)
+        if name in SLIDE:
+            wrapped, wrap = True, name
+            if name == "mise" and "--" in words[k + 1:]:  # mise exec go@1.22 -- …・mise x -- …
+                k = words.index("--", k + 1) + 1
+                continue
+        elif wrapped and wrap == "command" and w in ("-v", "-V"):
+            return None  # command -v は在るかを見るだけ
+        elif wrapped and w in VALUE_OPTS.get(wrap, ()):
+            k += 1
+        elif not (wrapped and WRAP_WORD.match(w)):
+            break
+        k += 1
+    if k >= len(words):
+        return None
+    w, args = words[k], words[k + 1:]
+    name = os.path.basename(w)
+    if name in SHELLS:
+        return shell_slow(args, inputs, cur, depth)
+    if name in ("source", "."):
+        return slow_target(args[0], args[1:], cur) if args else None
+    if name == "eval":
+        return foreground_slow(" ".join(args), cur, depth + 1)
+    # andon issue record <id> … -- <command> は、command を前で走らせて記録を撮る
+    if name == "andon" and args[:2] == ["issue", "record"] and "--" in args:
+        return exec_slow(args[args.index("--") + 1:], inputs, cur, depth)
+    # / の無い名前（run）は PATH を引くので、根の中のファイルを走らせない
+    return slow_target(w, args, cur) if "/" in w else None
+
+
+def foreground_slow(text, cur, depth=0):
+    """呼び出しが重い検査を前で走らせるなら、そのパス。& で裏に回したリストは、同じ呼び出しの後ろで wait するか
+    待ちのループ（until・while）を回すときだけ前と見る。hc run などで包んだ呼び出しは走らせない語として通す。
+    サブシェル（( … )）の中の cd は、) の後ろで元の場所に戻す。"""
+    if depth > 3:
+        return None
+    bg_slow, saved = None, []
+    for seg in scan(text):
+        saved.extend([cur] * seg.enter)
+        name, args = command(seg.words)
+        t = None
+        if name == "cd":
+            dest = next((a for a in args if not a.startswith("-")), None)
+            cur = None if dest is None or dest == "-" else resolve(dest, cur)
+        elif bg_slow and not seg.bg and (name == "wait" or seg.words[:1] in (["until"], ["while"])):
+            return bg_slow
+        else:
+            for sub in seg.subs:
+                t = t or foreground_slow(sub, cur, depth + 1)
+            r = exec_slow(seg.words, seg.inputs, cur, depth)
+            t = t or r
+            if not t and r is not NOEXEC and name in SHELLS:
+                for body in seg.bodies:
+                    t = t or foreground_slow(body, cur, depth + 1)
+        for _ in range(seg.leave):
+            if saved:
+                cur = saved.pop()
+        if t and seg.bg:
+            bg_slow = bg_slow or t
+        elif t:
+            return t
+    return None
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -331,6 +543,13 @@ def main():
     except Exception:
         # 読み切れない呼び出しは、tests を含む以上、書き換えかもしれないので止める側に倒す
         reason = REASON_ERROR
+    if reason is None and (data.get("tool_input") or {}).get("run_in_background") is not True:
+        try:
+            t = foreground_slow(text, cur)
+            reason = REASON_SLOW.format(t=t) if t else None
+        except Exception:
+            # 読み切れない呼び出しは、tests を含む以上、重い検査を前で走らせるかもしれないので止める側に倒す
+            reason = REASON_SLOW_ERROR
     if reason:
         json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}, sys.stdout, ensure_ascii=False)
         sys.stdout.write("\n")
