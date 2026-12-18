@@ -937,6 +937,14 @@ func TestGateFailureKinds(t *testing.T) {
 			if dispatcher.MergeQuiet(w, true, true, polled.Add(dispatcher.PRPoll)) {
 				t.Fatalf("1 分たったのに merge を打たない: %+v", w)
 			}
+			// 1 分たって merge を打ったあとも polled が進み、また 1 分は静かになる（進めないと以後毎巡打つ）
+			f.due(id)
+			f.merge(id)
+			w2 := f.mergeRecord(id)
+			p2, err := time.Parse("2006-01-02T15:04:05Z", w2.Polled)
+			if err != nil || !p2.After(time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)) || !dispatcher.MergeQuiet(w2, true, true, p2.Add(30*time.Second)) {
+				t.Fatalf("1 分たった merge が polled を進めない: %+v", w2)
+			}
 		})
 	}
 }

@@ -153,6 +153,11 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			// 前の PR 待ちのあと前の課題が done になったら、同じ head でも 1 回だけ gate を回し直す（ADR-0067 決めたこと 12・14）。
 			// gate が、前の課題が main に入っていれば載せ替えを頼む直しを、マージされずに終わっていれば理由を替えた behind を決める
 			if w.Decision != "behind" || !prevDone || w.Prev != "" {
+				// gate が判定できずに needs_human にした記録は head を控えず（Sha が空）、headMoved が聞かないので Polled を進める役がいない。
+				// 進めないと 1 分たったあと毎巡 merge を打つ。head も聞かない（回し直さない）ので、時刻だけ進める
+				if due && w.Decision == "needs_human" && !contract.IsSHA(w.Sha) {
+					w.Polled = now.UTC().Format("2006-01-02T15:04:05Z")
+				}
 				return &w
 			}
 			// 判定できないまま prevTries 回落ちて知らせたあとは、1 分に 1 回だけ回し直す（GitHub が戻れば載せ替えの直しが届く）
