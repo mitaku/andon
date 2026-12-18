@@ -922,6 +922,29 @@ func TestGateFailureKinds(t *testing.T) {
 			if len(q.Options) < 2 || q.Options[0].Pick == nil || !*q.Options[0].Pick || !strings.Contains(q.Options[0].Label, "原因を直してから回し直す") || !strings.Contains(q.Options[1].Label, "オーナーが PR を読んで") {
 				t.Fatalf("gate が判定できない問いの先頭が原因を直して回し直すでない: %+v", q.Options)
 			}
+			// 判定できなかった道も polled を書く。書かないと dispatcher は静かと読まず、1 分たつと毎巡 merge を打つ
+			w := f.mergeRecord(id)
+			if w.Decision != "needs_human" || !regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T`).MatchString(w.Polled) {
+				t.Fatalf("gate が判定できない道が polled を書いていない: %+v", w)
+			}
+			polled, err := time.Parse("2006-01-02T15:04:05Z", w.Polled)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !dispatcher.MergeQuiet(w, true, true, polled.Add(30*time.Second)) {
+				t.Fatalf("1 分内なのに merge を打つ（静かと読まない）: %+v", w)
+			}
+			if dispatcher.MergeQuiet(w, true, true, polled.Add(dispatcher.PRPoll)) {
+				t.Fatalf("1 分たったのに merge を打たない: %+v", w)
+			}
+			// 1 分たって merge を打ったあとも polled が進み、また 1 分は静かになる（進めないと以後毎巡打つ）
+			f.due(id)
+			f.merge(id)
+			w2 := f.mergeRecord(id)
+			p2, err := time.Parse("2006-01-02T15:04:05Z", w2.Polled)
+			if err != nil || !p2.After(time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)) || !dispatcher.MergeQuiet(w2, true, true, p2.Add(30*time.Second)) {
+				t.Fatalf("1 分たった merge が polled を進めない: %+v", w2)
+			}
 		})
 	}
 }
