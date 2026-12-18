@@ -723,7 +723,7 @@ func (c *ctx) rebuttalNeeded(head string) string {
 	case err != nil:
 		return "手元の差分の行数を数えられず、段が要らないと決められない（" + oneLine(err.Error()) + "）"
 	case lines >= limit:
-		return fmt.Sprintf("手元の差分（commit 済みの HEAD まで。tests を除く）は %d 行で、線の %d 行以上", lines, limit)
+		return fmt.Sprintf("手元の差分（commit 済みの HEAD まで。tests/ の下を除く）は %d 行で、線の %d 行以上", lines, limit)
 	}
 	return ""
 }
@@ -741,7 +741,7 @@ func (c *ctx) tellRebuttal(r *contract.Report, head string, stdout, stderr io.Wr
 	case err != nil:
 		fmt.Fprintf(stderr, "andon issue: 手元の差分の行数を数えられない（1回目のレビューの前に反論の段が要るとみなす。worker skill §4）: %v\n", err)
 	case lines >= limit:
-		fmt.Fprintf(stdout, "手元の差分（commit 済みの HEAD まで。tests を除く）は %d 行で %d 行以上なので、1回目のレビューを頼む前に反論の段（worker skill §4。手順は /opt/andon/skills/worker/rebuttal.md）を通し、## Report に「反論:」の行を書く\n", lines, limit)
+		fmt.Fprintf(stdout, "手元の差分（commit 済みの HEAD まで。tests/ の下を除く）は %d 行で %d 行以上なので、1回目のレビューを頼む前に反論の段（worker skill §4。手順は /opt/andon/skills/worker/rebuttal.md）を通し、## Report に「反論:」の行を書く\n", lines, limit)
 	}
 }
 

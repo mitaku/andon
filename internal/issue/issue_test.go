@@ -458,7 +458,8 @@ func TestHasRebuttal(t *testing.T) {
 	}
 }
 
-// gate がレビューを求める課題の1回目は、報告に反論の段の行が無ければ断り、report.json も報告も書かない。
+// gate がレビューを求める課題の1回目は、報告に反論の段の行が無く、手元の差分が線以上か数えられなければ断り、report.json も報告も書かない。
+// この fixture の worktree は origin/HEAD を持たないので、ここは数えられない道で断る。線で分ける道は TestReviewRequestRebuttalByLines が見る。
 // 根拠の出来事: review が off で差分がレベル B・C の課題が、依頼書にレビューの行が無いまま段を飛ばして頼んでいた。
 // 2回目からは求めない（TestReviewRequestWhileReviewerRuns・TestReviewRequestAfterSamePatchRebase が行なしで頼む）。
 func TestReviewRequestNeedsRebuttalFirst(t *testing.T) {
@@ -546,7 +547,8 @@ func (f *fixture) commitMap() {
 }
 
 // 検証の地図を持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない（ADR-0080 決めたこと 10）。反論の段の行の無い
-// 報告は、地図を持つ repo でも地図の無い repo でも、今までどおり断って report.json も報告も書かない。
+// 報告は、地図を持つ repo でも地図の無い repo でも、今までどおり断って report.json も報告も書かない（worktree に origin/HEAD が無く、
+// 手元の差分を数えられない道で断る）。
 func TestReviewRequestMapNeedsNoPaths(t *testing.T) {
 	for _, c := range []struct {
 		name, stdin, prev, want string

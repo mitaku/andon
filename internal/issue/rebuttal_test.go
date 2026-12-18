@@ -1,6 +1,10 @@
 package issue
 
 import (
+	"encoding/json"
+	"runtime"
+
+	"andon/internal/ledger/ledgertest"
 	"bytes"
 	"fmt"
 	"os"
@@ -180,5 +184,71 @@ func TestReportTellsRebuttalUncountable(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "手元の差分の行数を数えられない（1回目のレビューの前に反論の段が要るとみなす") {
 		t.Fatalf("数えられない理由が出ない: err=%q", errb.String())
+	}
+}
+
+// 線は条件表の size_review_lines から読む（定数の 500 ではない）。積んだ課題は Chief of Staff が書いた分かれ目（stacked_base）から
+// 数え、前の課題の変更を数えない（ADR-0088 決めたこと 3）。反論の段で出た疑い（線を定数にしても・分かれ目を無視しても通る）を守る。
+func TestRebuttalLineFromTableAndStackedBase(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		limit   int  // 0 なら repo の package/gate.json のまま
+		stacked bool // 前の課題の 600 行の上に積む
+		lines   int
+		want    bool // 断るか
+	}{
+		{name: "条件表の線 100 で 150 行は断る", limit: 100, lines: 150, want: true},
+		{name: "条件表の線 1000 で 600 行は通る", limit: 1000, lines: 600},
+		{name: "積んだ課題は分かれ目からの 100 行で通る", stacked: true, lines: 100},
+		{name: "積んだ課題でも分かれ目から 500 行なら断る", stacked: true, lines: 500, want: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			if c.limit > 0 {
+				_, file, _, _ := runtime.Caller(0)
+				b, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "package", "gate.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var m map[string]any
+				if err := json.Unmarshal(b, &m); err != nil {
+					t.Fatal(err)
+				}
+				m["size_review_lines"] = c.limit
+				home := t.TempDir()
+				f.t.Setenv("ANDON_HOME", home)
+				if err := os.WriteFile(filepath.Join(home, "gate.json"), []byte(js(m)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			log := ""
+			if c.stacked {
+				f.commitLines(map[string]int{"internal/prev.go": 600}, false)
+				f.task["stacked_on"] = "T-0009"
+				f.task["stacked_base"] = f.head
+				log = js(map[string]any{"at": "2026-11-20T00:00:00Z", "by": f.by, "id": "T-0001", "change": map[string]any{"stacked_on": "T-0009", "stacked_base": f.head}})
+				f.gitWT("commit", "-q", "--allow-empty", "-m", "noop") // origin/HEAD を前の課題の手前に残したまま進める
+				f.commitLines(map[string]int{"internal/x.go": c.lines}, true)
+			} else {
+				f.commitLines(map[string]int{"internal/x.go": c.lines}, false)
+			}
+			f.write("show-T-0001.json", js(map[string]any{"issue": f.task}))
+			f.write("list.json", js([]any{f.task}))
+			if log != "" {
+				log = ledgertest.Log(t, log)
+			}
+			f.write("kanban/log.jsonl", log)
+			f.write("kanban/issues/T-0001/library/report.json", f.report)
+			f.write("prhead", f.prHead+"\n")
+			var out, errb bytes.Buffer
+			rc := Main([]string{"review-request", "T-0001"}, strings.NewReader("## Report\n直した。\n"), &out, &errb)
+			refused := rc == 1 && strings.Contains(errb.String(), "1回目のレビューは反論の段（worker skill §4）を通してから頼む")
+			if refused != c.want || (!c.want && rc != 0) {
+				t.Fatalf("断る=%v を期待: rc=%d err=%q", c.want, rc, errb.String())
+			}
+			if c.want && c.limit > 0 && !strings.Contains(errb.String(), fmt.Sprintf("線の %d 行以上", c.limit)) {
+				t.Fatalf("条件表の線を出さない: %q", errb.String())
+			}
+		})
 	}
 }

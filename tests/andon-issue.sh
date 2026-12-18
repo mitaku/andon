@@ -314,7 +314,9 @@ prfiles internal/issue/start_test.go
 expect_fail 'review は off だが、差分がレベル B（実行面 internal/issue/start_test.go' "$andon" issue submit "$id6"
 [ "$(kanban show "$id6" --json | jq -r .issue.status)" = doing ] || die 'ready: review: off で差分がレベル B なのに review にした'
 # 根拠の出来事: 依頼書にレビューの行が無い review: off の課題で、反論の段を通らずに1回目を頼む。報告に「反論:」の行が無ければ断り、
-# report.json も報告も書かない。行の雛形のまま（件数が数字でない）・## Report の節の外の行も、段を通した行と読まない
+# report.json も報告も書かない。行の雛形のまま（件数が数字でない）・## Report の節の外の行も、段を通した行と読まない。
+# この worktree は origin/HEAD を持たず、手元の差分を数えられないので、線（ADR-0088 決めたこと 2・3）によらず段を求める道で断る
+# （線で分ける道は go test ./internal/issue/ の TestReviewRequestRebuttalByLines が見る）
 cp "kanban/issues/$id6/library/report.json" "$tmp/report6.json"; cp "kanban/issues/$id6/report.md" "$tmp/report6.md"
 # 4字下げのコードブロックの中の行と、行をまたぐ HTML の注釈の中の行も、画面に出ないので数えない
 for md in '## Report' $'## Report\n反論: <自分で>。疑い N 件' $'## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。' \
@@ -337,7 +339,7 @@ prfiles docs/a.md
 as t5 kanban done "$id6" >/dev/null
 ok 'review: off でも差分がレベル B・C なら、ready はレビューを求めて断り、review-request は反論の段の行が無い1回目を断り、行があれば受ける（review は off のまま）'
 # 検証の地図を持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない（ADR-0080 決めたこと 10、ADR-0078 決めたこと 4）。反論の段の行は
-# 今までどおり求める。地図は別の worktree の commit に置く（ほかの場面の worktree は地図の無い repo のまま）。PR の head は場面の間だけ
+# 今までどおり求める（この worktree も origin/HEAD を持たず、数えられない道で求める）。地図は別の worktree の commit に置く（ほかの場面の worktree は地図の無い repo のまま）。PR の head は場面の間だけ
 # 地図の worktree の HEAD にし、終わりに戻す
 wm=$tmp/wt-map; prhead0=$(cat "$tmp/prhead")
 git init -q "$wm" && mkdir -p "$wm/.claude/skills/verify-andon/features"
