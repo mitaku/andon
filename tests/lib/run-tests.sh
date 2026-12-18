@@ -107,11 +107,13 @@ finished_child() {
 add_secs() { awk -v w="$1" -v a="$2" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.3f", w + b - a }'; }
 # take_slot <検査>: 枠を1つ取り、fd を slot_fd に置く。取れるまで、終わった自分の検査を片付けながら 1 秒ずつ置いて試し直す
 take_slot() {
-  local i fd t0 t1 was
+  local i fd t0 t1 was opened
   t0=$EPOCHREALTIME
   while :; do
+    opened=0
     for ((i = 1; i <= slot_max; i++)); do
-      exec {fd}>>"$slots/slot.$i" || continue
+      exec {fd}>>"$slots/slot.$i" 2>/dev/null || continue
+      opened=$((opened + 1))
       if flock -n "$fd"; then
         echo "pid $$ $PWD $1" >"$slots/slot.$i"
         slot_fd=$fd
@@ -120,6 +122,11 @@ take_slot() {
       fi
       exec {fd}>&-
     done
+    # 枠のファイルが1つも開けない（置き場の権限・ファイルでないもの）なら、待っても空かないので止める
+    if [ "$opened" -eq 0 ]; then
+      echo "tests/run: 検査の枠のファイル（$slots/slot.1 から slot.$slot_max）を1つも開けない。置き場を直すか ANDON_TEST_SLOTS で別の置き場を渡す" >&2
+      exit 2
+    fi
     if [ "$told" = false ]; then
       echo "tests/run: セルの検査の枠（$slot_max 本。$slots）が埋まっている。空くまで $1 を待たせる" >&2
       told=true

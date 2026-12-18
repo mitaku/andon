@@ -828,6 +828,17 @@ exec {h1}>&- {h2}>&-
 grep -qF '| tests/p.sh | ok |' <<<"$out" || die "slots: 直に呼んだ run-tests.sh が検査を走らせない: $out"
 if grep -q '検査の枠' <<<"$out"; then die "slots: 直に呼んだ run-tests.sh が枠を待った: $out"; fi
 ok "slots: 枠が全部持たれていても、run-tests.sh を直に呼んだ回は待たずに走る（受け入れ条件 8）"
+# 枠のファイルが1つも開けない置き場では、待ち続けずに理由を1行出して 2 で終わり、検査を走らせない
+mkdir -p "$sl/bad/slot.1"
+slreset
+set +e
+out=$(cd "$w1" && timeout 10 "${slenv[@]}" ANDON_TEST_SLOTS="$sl/bad" ANDON_TEST_SLOT_MAX=1 SL_ID=g bash tests/run tests/p.sh 2>&1 </dev/null)
+st=$?
+set -e
+[ "$st" = 2 ] || die "slots: 枠のファイルを開けない置き場で 2 で終わらない（exit $st）: $out"
+grep -qF "tests/run: 検査の枠のファイル（$sl/bad/slot.1 から slot.1）を1つも開けない" <<<"$out" || die "slots: 枠を開けない理由を出さない: $out"
+if grep -qx 'start g p.sh' "$sl/log"; then die "slots: 枠を開けないのに検査を走らせた"; fi
+ok "slots: 枠のファイルを1つも開けない置き場では、待ち続けずに理由を出して 2 で終わる"
 
 # 9. 枠を 2 秒待たせた回: 表の秒は待ちを含まず、runs.jsonl に 8 つの欄の1行が足され、stalled_secs が 1 以上。待たなかった回は 0。
 #    表の形と終了コードは今のまま（落ちた検査の回は 1 で終わり、記録の exit も 1）
