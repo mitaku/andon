@@ -8,5 +8,5 @@ Chief of Staff が呼んだ 1 本の手作業と、呼んだ束の行をオー�
 - 引いた手順は返事に載せるだけで、依頼書と `--steps` には写さない。ADR-0074 決めたこと 16 のとおり、依頼書に写すと待つ間に古くなるからである。呼ぶターンに読むので、オーナーが見る手順はその時の正と同じになる。
 - 正が開けない行と、指す節が見つからない行は、そのことをその行に書く。
 - 返事が 3 行を超えるときは、`andon file publish` で 1 枚にして出す（環境メモの「オーナーに見せる」）。
-- 決まりの正は `package/skills/ask-one-by-one/SKILL.md` §3 の「手作業を見せるとき」で、`package/skills/chief-of-staff/playbooks/wake.md` の「置いてある束を読む」の 7 がそれを指す。`tests/package/56-owner-hand-work.sh` が決めた文の断片を見る。
+- 決まりの正は `package/skills/ask-one-by-one/SKILL.md` §3 の「手作業を見せるとき」で、`package/skills/chief-of-staff/playbooks/wake.md` の「置いてある束を読む」の 7 がそれを指す。この文の字面を守る検査は足さない。秘密・権限・公開・消す操作・マージの線のどれでもない文で、`tests/README.md` の「文の字面を固定する検査を、新しく足さない」に当たるからである。
 - 呼ぶターンに行ごとに正を 1 つずつ読むので、Chief of Staff の手数は増える。束はセルを作り直したあとに 1 回呼ぶだけなので、その手数を受ける。
