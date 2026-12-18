@@ -657,6 +657,7 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 		return err
 	}
 	c.tellLocalNeed(r, head, stdout, stderr)
+	c.tellRebuttal(r, head, stdout, stderr)
 	c.tellArtifacts(r, head, stdout, stderr)
 	return nil
 }
@@ -713,11 +714,42 @@ func (c *ctx) tellArtifacts(r *contract.Report, head string, stdout, stderr io.W
 	}
 }
 
+// rebuttalNeeded は、1回目のレビューの前に反論の段が要る理由を返す（要らなければ空）。手元の差分（commit 済みの head まで。積んだ
+// 課題は分かれ目から。test_paths を除く）を gate と同じ数え方で数え、条件表の size_review_lines（無ければ 500）以上なら要る。
+// 線ちょうどは要る側に入る。条件表か差分が読めなければ、要らないと決められないので要る（ADR-0088 決めたこと 2・3）。
+func (c *ctx) rebuttalNeeded(head string) string {
+	lines, limit, err := gate.LocalLines(c.l, c.l.Log(), c.issue, head)
+	switch {
+	case err != nil:
+		return "手元の差分の行数を数えられず、段が要らないと決められない（" + oneLine(err.Error()) + "）"
+	case lines >= limit:
+		return fmt.Sprintf("手元の差分（commit 済みの HEAD まで。tests を除く）は %d 行で、線の %d 行以上", lines, limit)
+	}
+	return ""
+}
+
+// tellRebuttal は、PR をまだ出していない課題の報告のあとに、手元の差分が線（size_review_lines）以上なら、review の値によらず、
+// 1回目のレビューを頼む前に反論の段が要ることを1行出す（ADR-0088 決めたこと 4）。線に届かなければ出さない。PR を出したあとは
+// review-request が断りで知らせるので出さない。PR を出さない課題（候補の一覧・自分の commit が既定の branch に入っている課題）と
+// repo の無い課題と、gate の回らない課題（レビュアー・Chief Engineer）も出さない。数えられなくても報告は書けているので断らず、理由を stderr に1行出す。
+func (c *ctx) tellRebuttal(r *contract.Report, head string, stdout, stderr io.Writer) {
+	if r.PR != "" || head == "" || !c.hasRepo() || !prartifact.Gated(c.issue) || c.onDefaultBranch(head) {
+		return
+	}
+	lines, limit, err := gate.LocalLines(c.l, c.l.Log(), c.issue, head)
+	switch {
+	case err != nil:
+		fmt.Fprintf(stderr, "andon issue: 手元の差分の行数を数えられない（1回目のレビューの前に反論の段が要るとみなす。worker skill §4）: %v\n", err)
+	case lines >= limit:
+		fmt.Fprintf(stdout, "手元の差分（commit 済みの HEAD まで。tests を除く）は %d 行で %d 行以上なので、1回目のレビューを頼む前に反論の段（worker skill §4。手順は /opt/andon/skills/worker/rebuttal.md）を通し、## Report に「反論:」の行を書く\n", lines, limit)
+	}
+}
+
 // tellLocalNeed は、review が off で PR をまだ出していない課題の報告のあとに、手元の差分（commit 済みの HEAD まで）で gate が
 // レビューを求めるかの見込みを1行出す（worker skill §4）。review が off の課題で差分がレベル B・C になり、担当が PR を出してから
-// review-request に断られて初めて反論の段が要ると知り、段を PR のあとに通すことが繰り返していた。PR を出したあとは
-// review-request が PR の差分で決めるので出さない。PR を出さない課題（候補の一覧・自分の commit が既定の branch に入っている課題）と
-// repo の無い課題も出さない。
+// review-request に断られて初めてレビューが要ると知ることが繰り返していた。反論の段が要るかは、この行でなく tellRebuttal が出す。
+// PR を出したあとは review-request が PR の差分で決めるので出さない。PR を出さない課題（候補の一覧・自分の commit が既定の branch に
+// 入っている課題）と repo の無い課題も出さない。
 // 見込めなくても報告は書けているので断らず、理由を stderr に1行出す。
 func (c *ctx) tellLocalNeed(r *contract.Report, head string, stdout, stderr io.Writer) {
 	s := c.settings()
@@ -729,7 +761,7 @@ func (c *ctx) tellLocalNeed(r *contract.Report, head string, stdout, stderr io.W
 	case err != nil:
 		fmt.Fprintf(stderr, "andon issue: 手元の差分のレベルを見込めない（PR を出したら andon issue review-request で確かめる）: %v\n", err)
 	case need:
-		fmt.Fprintf(stdout, "review は off だが、手元の差分（commit 済みの HEAD まで）は%sなので、gate はレビューを求める見込み。PR を出す前に反論の段（worker skill §4）を通し、## Report に「反論:」の行を書く\n", gate.TierLine(cl))
+		fmt.Fprintf(stdout, "review は off だが、手元の差分（commit 済みの HEAD まで）は%sなので、gate はレビューを求める見込み（PR を出したら andon issue review-request で頼む）\n", gate.TierLine(cl))
 	default:
 		fmt.Fprintf(stdout, "review は off で、手元の差分（commit 済みの HEAD まで）は%s。gate はレビューを求めない見込み（PR を出したら andon issue review-request で確かめる）\n", gate.TierLine(cl))
 	}
@@ -862,10 +894,13 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// gate がレビューを求める課題の1回目は、反論の段（worker skill §4）を通してから頼む。review が off でも差分がレベル B・C なら
-	// 同じに求める。依頼書にレビューの行が無い課題は、担当が段を飛ばして頼み、1回目のレビューで major が返っていた
+	// gate がレビューを求める課題の1回目は、手元の差分が線（size_review_lines）以上なら、反論の段（worker skill §4）を通してから頼む。
+	// review が off でも差分がレベル B・C なら同じに求める。線に届かない変更は段を通さずに頼める（ADR-0088 決めたこと 2・3）。
+	// 数えられなければ、段が要らないと決められないので求める
 	if round == 1 && !hasRebuttal(md) {
-		return fail("1回目のレビューは反論の段（worker skill §4）を通してから頼む。報告の ## Report に「反論: …。疑い N 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。段を通して andon issue report で行を書いてから打ち直す")
+		if why := c.rebuttalNeeded(head); why != "" {
+			return fail("1回目のレビューは反論の段（worker skill §4）を通してから頼む。%s。報告の ## Report に「反論: …。疑い N 件 …」の行（件数は数字。コードフェンスの中は数えない）が無い。段を通して andon issue report で行を書いてから打ち直す", why)
+		}
 	}
 	// 前の回のレビューに Must fix 以上の critical・major が返ったあとの頼み直しは、直した指摘ごとに同じ照合を通る変種を当ててから頼む
 	// （worker skill §4 の 4）。指摘の入力だけを塞いで頼み直し、同じ照合の別の入力が次の回でまた major になる周回が重なっていた。

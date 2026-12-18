@@ -82,7 +82,7 @@ func classifyNeed(table *Table, repo string, files []File, diff []byte, rep *con
 }
 
 // NeedsReviewLocal は、PR を出す前に、gate がレビューを求めるかを手元の差分で見込む（review が off の課題の担当が、
-// 反論の段を PR の前に通せるように。PR を出してから review-request に断られて初めて知ることが繰り返していた）。
+// PR を出す前にレビューが要ると知れるように。PR を出してから review-request に断られて初めて知ることが繰り返していた）。
 // 条件表・分類・報告で上げる分は NeedsReview と同じで、差分だけが PR でなく worktree の HEAD まで（commit 済みのもの）になる。
 // 起点は、積んだ課題なら信じられる stacked_base、ほかは origin の既定の branch との merge-base。見込みなので、PR を出したあとは
 // NeedsReview（review-request・gate）が PR の差分で決め直す。review が off でなければ見込まない（false・空）。
@@ -110,8 +110,9 @@ func NeedsReviewLocal(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, revie
 }
 
 // LocalLines は、手元の差分（commit 済みの head まで。起点は NeedsReviewLocal と同じ）の行数を、gate と同じ数え方（test_paths を
-// 除く）で数え、条件表の size_review_lines と一緒に返す。andon issue report が、PR がまだ無い間に「変更の案内を書く見込み」を
-// 出すのに使う（ADR-0085 決めたこと 8）。size_review_lines が条件表に無ければ 500。
+// 除く）で数え、条件表の size_review_lines と一緒に返す。andon issue report が、PR がまだ無い間に「変更の案内を書く見込み」と
+// 反論の段が要ることを出すのと、andon issue review-request が1回目に反論の段を求めるかを決めるのに使う（ADR-0085 決めたこと 8、
+// ADR-0088 決めたこと 3・4）。size_review_lines が条件表に無ければ 500。
 func LocalLines(l *ledger.Ledger, rows []ledger.Row, t ledger.Issue, head string) (lines, limit int, err error) {
 	dir := t.Path("worktree")
 	if dir == "" {

@@ -1921,9 +1921,9 @@ func TestShowRuleReviewer(t *testing.T) {
 
 // review が off で PR をまだ出していない課題の報告は、手元の差分（commit 済みの HEAD まで）で gate がレビューを求めるかの
 // 見込みを1行出す。根拠の出来事は、review が off の課題で差分がレベル B・C になり、担当が PR を出してから review-request に
-// 断られて初めて反論の段が要ると知ったこと（PR の前に知る出力が無かった）。
+// 断られて初めてレビューが要ると知ったこと（PR の前に知る出力が無かった）。反論の段が要るかは TestReportTellsRebuttal が見る。
 func TestReportTellsLocalReviewNeed(t *testing.T) {
-	const need, noNeed = "gate はレビューを求める見込み。PR を出す前に反論の段", "gate はレビューを求めない見込み"
+	const need, noNeed = "gate はレビューを求める見込み（PR を出したら", "gate はレビューを求めない見込み"
 	cases := []struct {
 		name      string
 		review    string
