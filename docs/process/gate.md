@@ -43,6 +43,8 @@ stateDiagram-v2
   s_update_wait --> s_waiting: 取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ）
   s_approved --> s_needs_human: gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5）
   s_approved --> s_stuck: 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25）
+  s_approved --> s_ruleset_unread: 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）
+  s_stuck --> s_ruleset_unread: 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）
   s_update_wait --> s_ruleset_unread: 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34）
   s_ruleset_unread --> [*]: 読めた巡（merge が数えを消し、dispatcher は RulesetUnread の印を捨てる。判定は前のまま）か、PR の head が動いた・ruleset が戻って回し直した（記録が作り直されて消える）
   s_stuck --> [*]: merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける）
@@ -111,6 +113,8 @@ stateDiagram-v2
 | `update-wait` | `waiting` | 取り込みで PR の head が動いた（merge が課題ごとに1分に1回聞く。その見回りで取り込んだ head の gate から。Approved は残し、列の順を保つ） | 機械 | `andon issue merge` |  |
 | `approved` | `needs-human` | gh pr merge が通らず打ち直さない（ほかの失敗・base の動きが 3 回を超えた。問いを出す。§7.2 #5） | 機械 | `andon issue merge` | はい |
 | `approved` | `stuck` | 10 分たっても決まらない（dispatcher が merge の記録を読んで届ける待ちに 1 回だけ積む。§7.2 #25） | 機械 |  | はい |
+| `approved` | `ruleset-unread` | 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34） | 機械 |  | はい |
+| `stuck` | `ruleset-unread` | 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34） | 機械 |  | はい |
 | `update-wait` | `ruleset-unread` | 回し直しの守りが 10 回続けて読めない（dispatcher が merge の記録を読んで届ける待ちに続きごとに 1 回だけ積む。§7.2 #34） | 機械 |  | はい |
 | `ruleset-unread` | （始まり・終わり） | 読めた巡（merge が数えを消し、dispatcher は RulesetUnread の印を捨てる。判定は前のまま）か、PR の head が動いた・ruleset が戻って回し直した（記録が作り直されて消える） | 機械 | `andon issue merge` |  |
 | `stuck` | （始まり・終わり） | merge が回し直して決めた（approve のほかなら Approved が消え、dispatcher は Stuck を捨てる。取り込んだ head で approve を決め直せば Approved は残り、その head で止まればもう1回届ける） | 機械 | `andon issue merge` |  |
