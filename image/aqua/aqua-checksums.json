@@ -571,6 +571,11 @@
       "algorithm": "sha256"
     },
     {
+      "id": "http/unofficial-builds.nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-arm64-musl.tar.gz",
+      "checksum": "27D40F7D5B93EFEDD7AF56FC00EE1E4646FF0A33F6593D627C1C3B1EA6BFD28F",
+      "algorithm": "sha256"
+    },
+    {
       "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.544.0/registry.yaml",
       "checksum": "ED73709C88FA03BE758F78C25A35C07D48E2FA9D19E407F89FC36989A306E111",
       "algorithm": "sha256"
