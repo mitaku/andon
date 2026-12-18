@@ -224,6 +224,8 @@ func (c *ctx) mergeOne(w contract.Merging, fresh bool, res *contract.Merge, stde
 			return &w
 		}
 		w.Decision, res.State = "needs_human", "needs_human"
+		// 聞いた時刻を書く。書かないと dispatcher の MergeQuiet が静かと読まず、1 分たつと毎巡 merge を打つ
+		w.Polled = now.UTC().Format("2006-01-02T15:04:05Z")
 		c.askGate(res, GateFailedQuestion(c.id, c.issue.Str("title"), why))
 		return &w
 	}
