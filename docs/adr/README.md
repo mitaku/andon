@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.21 のときに作り直した 88 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.22 のときに作り直した 89 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -100,3 +100,4 @@ CHANGELOG の一番上が v0.0.21 のときに作り直した 88 本。それよ
 - [0086 進め方の全体を 1 枚に描き、古い base で差し戻すのをやめ、決まりに出口を作る](0086-lighter-sdlc.md): 決定
 - [0087 トリアージは頼みと問いだけを仕分け、先に起動する](0087-triage-flow.md): 決定
 - [0088 自分で確かめる段と、毎回読む説明を減らす](0088-less-self-work.md): 決定
+- [0089 tests/run は、回ごとにセルの全体を止める鍵をやめ、セルの全体で同時に走る検査を 6 本までにする](0089-test-slots-per-cell.md): 決定

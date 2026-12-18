@@ -10,6 +10,33 @@
 
 （まだ無い）
 
+## v0.0.22 — 2026-12-18
+
+オーナーが 2026-12-18 に、host-install が `herdr-app check` の書き足すファイルを手の変更と数えない直し（#1145）を早く image に入れるため、今の main で切ると決めたバージョン。狙い「オーナーが離れていても状況が分かり、ラインが続きの計画を持っている」（`owner-away-plan`。[docs/roadmap.md](docs/roadmap.md)）の切る条件が済まないまま切った。前のタグから 6 本の PR が入っている。狙いは v0.0.23 へ繰り下げ、その先の狙いも 1 つずつ繰り下げた（[ADR-0075](docs/adr/0075-aims-until-v0-1-0.md) 決めたこと 9）。v0.1.0 は動かさない。
+
+- **3. セルを v0.0.20 以降の image で作り直し、`host-install` を打つ（済んだ）**: 2026-12-18 に済んだ。セルは v0.0.21 の image で動き、`/workspace/.andon/host-install.txt` がある。
+- **4. 観察の補いの問いを 1 枚にまとめ、答えが出るか答え無しで閉じる**: まだ済んでいない。1 枚は 2026-12-18 に出し、2026-12-25 に答えの無い問いを閉じる。残っている条件はこの 1 つである。
+
+1・2・5 は、2026-12-17 の時点で満たしている（[docs/roadmap.md](docs/roadmap.md)）。
+
+**kanban の形式（3）と、前からある schema のバージョンは変わらない**。`package/compose.yaml` とセルの入口 `init/bin/bootstrap` とテンプレートも変わらない。`package/host/` の `bootstrap`（host-install）と skill が変わったので、セルを作り直す。
+
+### 変わったこと
+
+- **host-install が、`herdr-app check` の書き足すファイルを手の変更と数えない**（#1145。[決定の記録](docs/decisions/2026-12-18-host-install-ignores-herdr-app-check-files.md)）: `herdr-app check` を打った mod のフォルダに host-install を打つと、check が書き足したファイルのために「手が入っている」と出て、入れ替わらなかった。書き足したファイルは手の変更と数えず、`--replace` なしで入れ替える。
+- **検査の枠をセルの全体で数える**（#1141・#1143。[ADR-0089](docs/adr/0089-test-slots-per-cell.md)。[決定の記録](docs/decisions/2026-12-18-tests-run-slots-details.md)）: `tests/run` は、回ごとにセルの全体を止める鍵をやめた。同じ worktree の中の回どうしだけが待ち合い、セルの全体で同時に走る検査は 6 本までにする。
+- **反論の段の手順を、別のファイルに移した**（#1142。[決定の記録](docs/decisions/2026-12-18-rebuttal-steps-in-own-file.md)）: 手順は担当の skill の `rebuttal.md` に移り、500 行以上の変更と、重い指摘を直したあとの頼み直しのときだけ読む。
+- **Andon を開発する人向けの整理**: AGENTS.md の「守らせるもの」の列を、検査の名前と短い理由だけにした（#1144）。文書の小さな食い違い 3 件を直した（#1136）。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.22 に上げて `bin/bootstrap rebuild` を打つ。`package/compose.yaml` は変わらない。
+- **host-install（`bootstrap` が変わった）**: `rebuild` が終わりに `host-install` を打つ。手元のセルを作り直したあと、`bin/bootstrap host-install` を打てば入れ替わる。v0.0.21 の image のまま `herdr-app check` を打った mod に host-install を打つと「手が入っている」と出て残る。そのときは `--replace` を付けて打つ（[docs/operate.md](docs/operate.md) の「バージョンを上げるとき: 部品は rebuild で入れ替わる」）。v0.0.22 の image からは、check が書き足したファイルでは出ない。mod の画面とキーは変わらない。
+- **Chief of Staff と担当を起動し直す**: skill の変更（worker の反論の段）は、動いている役に効かない。作り直しで戻った Chief of Staff と dispatcher は新しい package で起動している。動いている担当とレビュアーは、片付いてから新しい課題で起動する。
+- **互換**: kanban の形式（3）と schema は変わらず、kanban のための手作業は無い。
+
 ## v0.0.21 — 2026-12-18
 
 オーナーが 2026-12-18 に、Node を 26.15.1 に上げた #1139（2026 年 12 月のセキュリティ修正）を早く image に入れるため、今の main で切ると決めたバージョン。狙い「オーナーが離れていても状況が分かり、ラインが続きの計画を持っている」（`owner-away-plan`。[docs/roadmap.md](docs/roadmap.md)）の切る条件が済まないまま切った。前のタグから 23 本の PR が入っている。狙いは v0.0.22 へ繰り下げ、その先の狙いも 1 つずつ繰り下げた（[ADR-0075](docs/adr/0075-aims-until-v0-1-0.md) 決めたこと 9）。v0.1.0 は動かさない。残っている条件は次の 2 つである。
