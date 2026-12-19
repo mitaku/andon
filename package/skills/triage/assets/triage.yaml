@@ -7,6 +7,7 @@ profile: sonnet
 brief: |
   # トリアージ
   ゴール: 前回のトリアージのあとに増えた項目を全部仕分け、kanban の未処理を 0 にする（既定のゴール）。
+  件数: 全件
   解決すべき問題: /opt/andon/skills/triage/SKILL.md を読み、その手順で `andon triage collect` → 項目ごとに確かめて仕分け →
   issues/<自分の id>/library/decisions.json と報告（要約表）→ kanban report → kanban review。
   守ること: 読むだけ。kanban にもリポジトリにも書かない（書くのは自分の issues/<id>/library/ と報告）。エージェントを起動しない。
