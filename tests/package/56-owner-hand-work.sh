@@ -18,8 +18,6 @@ hw_ttri=package/skills/chief-of-staff/playbooks/triage.md
 hw_worker=package/skills/worker/SKILL.md
 hw_ce=package/skills/chief-engineer/SKILL.md
 hw_design=docs/design.md
-# 1 行を切る: <ファイル> <行の頭>。頭で始まる行を全部出す
-hw_line() { awk -v s="$2" 'index($0, s) == 1 { print }' "$1"; }
 # 決めたことごとの断片（どのファイルに何の決まりがあるか）
 # 断片のすぐ後ろ（断片の終わりから、その次の「。」まで）に、例外や許しの句を足した写しも落とす（断片のすぐ後ろに
 # 「ただし急ぐときは回してよい。」を足すと、断片は残る）。見るのは断片のすぐ後ろの文だけで、同じ行の離れた所の言葉では落ちない。
