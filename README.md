@@ -140,7 +140,7 @@ Most documents are written in Japanese; English is added only where needed.
 
 ```bash
 go test ./...
-tests/run --changed     # only the tests/*.sh related to what you changed; no argument runs all
+tests/run --changed     # only the tests/*.sh related to what you changed, plus the root go test .; no argument runs all
 ```
 
 GitHub Actions runs them on every pull request. `tests/public.sh` checks every file for the shapes of secrets and for a denylist of personal values kept outside the repo.

@@ -138,7 +138,7 @@ bin/bootstrap host-install                  # ホストの andon-up・ssh config
 
 ```bash
 go test ./...
-tests/run --changed     # 変えたものに関係する tests/*.sh だけ。引数なしで全部
+tests/run --changed     # 変えたものに関係する tests/*.sh だけと、root の go test .。引数なしで全部
 ```
 
 PR ごとに GitHub Actions が回す。`tests/public.sh` は、秘密の形と repo の外に置いた固有の値の禁止リストを全部のファイルに当てる。
