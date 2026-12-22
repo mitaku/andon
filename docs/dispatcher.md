@@ -478,7 +478,7 @@ signal: github-ci github.com/<owner>/sample-site/ci.yml@main（https://github.co
 
 ### 3.2 届けるか・記録だけか
 
-Chief of Staff が受けて、すること（判断・オーナーへの1行・担当への依頼）がある通知だけを届ける。インナーループが自分で次の工程に進めた結果と、別の通知で同じことが届くものは記録だけにする（ADR-0010 決めたこと 1・7）。表の正はコードの1か所（`internal/dispatcher/route.go` の `RouteOf`）で、contract.md §6 の表と同じ。
+Chief of Staff が受けて、すること（判断・オーナーへの1行・担当への依頼）がある通知だけを届ける。インナーループが自分で次の工程に進めた結果と、別の通知で同じことが届くものは記録だけにする（ADR-0010 決めたこと 1・7・9）。表の正はコードの1か所（`internal/dispatcher/route.go` の `RouteOf`）で、contract.md §6 の表と同じ。
 
 | `kind`（と条件） | 扱い | 受けたら何をするか（記録だけにする理由） |
 |---|---|---|
@@ -494,7 +494,8 @@ Chief of Staff が受けて、すること（判断・オーナーへの1行・�
 | `gate`（`behind`） | 届ける | 積んだ課題が前の PR 待ちになった（[ADR-0067](adr/0067-stacked-start.md) 決めたこと 8）。枠が 1 つ空いたので起動の手順を読み直す。オーナーには何も言わない |
 | `gate`（`approve`。dispatcher がマージしない: `merge: person`・委譲の外・`merge: auto` を最後に書いたのが Chief of Staff でない） | 届ける（すぐ） | オーナーにマージを頼む |
 | `gate`（`approve`。`merge: auto` でマージに進む） | 記録だけ。10分たっても merge の記録で決まらなければ1回だけ届ける（§2.1.1 の 5d） | ふつうは同じ巡で `merged` まで進む。進まないときだけ Chief of Staff が確かめる |
-| `merged`（`held` が無い） | 記録だけ | dispatcher（かオーナー）がマージして片付けた。影響は `impact` で別に届く |
+| `merged`（`held` が無い。dispatcher がマージした: `by` が無い） | 記録だけ | dispatcher がマージして片付けた。Chief of Staff はオーナーにマージを頼んでいない。影響は `impact` で別に届く |
+| `merged`（`held` が無い。`by: person`。担当の課題） | 届ける | オーナーが PR をマージし、dispatcher が片付けた（§2.7）。`impact` は影響のある課題があるときだけ届くので、記録だけにすると Chief of Staff は済んだマージをオーナーに頼み続ける（[ADR-0010](adr/0010-news-ack.md) 決めたこと 9）。頼むのをやめ、マージを待っていた手を進める |
 | `merged`（`held` が無い。Chief Engineer の課題） | 届ける | オーナーが文書の PR をマージし、dispatcher が片付けた（§2.7）。Chief Engineer の課題に `impact` は回らないので、記録だけにすると Chief of Staff は片付いたことを知らない。オーナーにマージを頼むのをやめ、文書から切った課題を進める |
 | `merged`（`held` あり） | 届ける | 片付けていない理由を読んで、問いを閉じる・`andon issue finish` する |
 | `report`（レビュアーの課題） | 記録だけ | 結果の宛先は元の課題の担当で、Chief of Staff は中継しない |

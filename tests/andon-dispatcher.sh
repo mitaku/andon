@@ -768,7 +768,7 @@ n=$(wc -l < "$tmp/gh/states"); dispatcher
 HC_TERMINAL_ID=t5 kanban answer "$hm#1" A >/dev/null; HC_TERMINAL_ID=t7 kanban received "$hm#1" >/dev/null
 dispatcher
 kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "問いが閉じたのに片付けない: $(tail -3 "$tmp/dispatcher.log")"
-recorded "$hm" merged | jq -e '.detail.by == "person" and (.detail | has("held") | not)' >/dev/null || die "片付けた通知を記録していない: $(recorded "$hm" merged)"
+pending "$hm" merged | jq -e '.detail.by == "person" and (.detail | has("held") | not)' >/dev/null || die "片付けた通知を届けない: $(pending "$hm" merged)"
 gh_reset
 ok 'オーナーがマージしても gate の外の問いが開いていれば片付けずに1回だけ知らせ、問いが閉じたら次の巡で片付ける（GitHub には聞き直さない）'
 
@@ -800,10 +800,13 @@ jq --arg t "$hm" '.pending |= map(select(.issue != $t))' "$state" > "$state.new"
 rm "$tmp/gh/closed"; person_merges   # 開き直してマージした
 watch_due "$hm"; dispatcher
 kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "閉じた PR を開き直してマージしたのに片付けない: $(grep "$hm" "$tmp/dispatcher.log" | tail -3)"
-recorded "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を記録していない: $(recorded "$hm" merged)"
+pending "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を届けない: $(pending "$hm" merged)"
 jq -e --arg t "$hm" 'has($t) | not' "$settled" >/dev/null || die "片付けたあとも settle の記録に残った: $(cat "$settled")"
+jq --arg t "$hm" '.pending |= map(select(.issue != $t))' "$state" > "$state.new" && mv "$state.new" "$state"
+dispatcher
+[ "$(pending "$hm" merged)" = null ] || die "オーナーのマージを二度知らせた: $(pending "$hm" merged)"
 rm -f "$tmp/gh/merged"   # 後の節は PR 7 を OPEN から使う
-ok 'PR がマージされずに閉じたら片付けず、通知 closed を閉じるたびに1回積む。閉じた PR も1分に1回聞き直し、開き直してマージしたら片付ける'
+ok 'PR がマージされずに閉じたら片付けず、通知 closed を閉じるたびに1回積む。閉じた PR も1分に1回聞き直し、開き直してマージしたら片付けて1回だけ知らせる'
 
 # 4d-3. merge: auto の gh pr merge は通ったが、そのあとの読み直し（gh pr view --json state,mergeCommit）が一時に落ちた →
 #     問い（「MERGED にならない」の誤報）を出さず、読み直して MERGED を確かめ、dispatcher がマージしたときの道で片付ける
@@ -840,8 +843,8 @@ dispatcher
 ! grep -q " $hm をマージしない" "$tmp/dispatcher.log" && [ ! -e "$L/issues/$hm/library/questions" ] && [ "$(pending "$hm" asked)" = null ] ||
     die "gh pr merge の失敗のあとの読み直しが一時に落ちただけで問いを出した: $(grep "$hm" "$tmp/dispatcher.log" | tail -3)"
 kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "読み直しが一時に落ちたあと片付けない: $(grep "$hm" "$tmp/dispatcher.log" | tail -3)"
-recorded "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を記録していない: $(recorded "$hm" merged)"
-emit <(recorded "$hm" merged) notification-merged-person.json
+pending "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を届けない: $(pending "$hm" merged)"
+emit <(pending "$hm" merged) notification-merged-person.json
 gh_reset
 ok 'gh pr merge の失敗のあとの読み直しが一時に落ちても、読み直して MERGED・同じ head を確かめ、問いにせず §2.7 の道で片付ける'
 
@@ -950,7 +953,7 @@ git -C "$dwt" checkout -q -- docs/a.md
 dispatcher
 kanban show "$hm" --json | jq -e '.issue.status == "done"' >/dev/null || die "doing のうちにオーナーがマージした課題を片付けない: $(tail -3 "$tmp/dispatcher.log")"
 [ ! -e "$dwt" ] && ! grep -q "^t7 $hm\$" "$tmp/hc/live" || die 'doing の課題を done にしたが worktree・端末が残った'
-recorded "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を記録していない: $(recorded "$hm" merged)"
+pending "$hm" merged | jq -e --arg h "$head" '.detail == {pr: "https://github.com/example/app/pull/7", sha: $h, by: "person"}' >/dev/null || die "通知 merged（by: person）を届けない: $(pending "$hm" merged)"
 jq -e --arg t "$hm" 'has($t) | not' "$settled" >/dev/null || die "片付けたあとも settle の記録に残った: $(cat "$settled")"
 rm -f "$tmp/gh/merged"
 ok 'doing のうちにオーナーがマージした PR も、review のときと同じ道で片付ける（done・端末・worktree）。問い・commit していない変更があれば片付けず、理由ごとに1回だけ知らせる'

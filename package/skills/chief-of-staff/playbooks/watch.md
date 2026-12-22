@@ -69,7 +69,8 @@ S-0009 の担当 t5 が止まったまま 21 分
 | `<id> gate: behind（前の課題 <id> が done になったが、main に入ったかを gate が判定できない…）` | 前の課題が `done` になったあとの積んだ課題の gate が、3 回続けて判定できなかった（前の課題の PR を読めないなど）。1 分に 1 回回し直し続ける | 続く理由（`gate が判定できない: …`）を読み、gh のログインや origin が読めないことなら直す。直せなければオーナーへ知らせる。判定できるまで、担当へ載せ替えの頼みは届かない |
 | `<id> gate: fix …。担当 <agent> に送れなかった（端末が無い）` | gate が `fix` を返したが、担当の端末が無く理由を返せなかった（担当に送れた `fix` は記録だけで届かない） | `gate.md` の「差し戻し」の 1 を足し、`kanban set <id> status=doing`（agent は変えない）→ `andon issue resume <id>` で担当を起動し直してから `hc send <新しい agent> "<理由と記録のパス>"` |
 | `<id> gate: fix …。担当（agent）がいないので送っていない` | gate が `fix` を返したが、kanban に担当（`agent`）がいないので理由を誰にも返していない | 上の行と同じ。`andon issue resume <id>` は担当がいなくても起動できる（会話の記録が無ければ `--fresh`） |
-| `<id> merged: <PR>`（`held` あり） | マージされたが片付けていない（理由が付く。`held` の無い `merged` は、Chief Engineer の課題のほかは記録だけで届かない） | 理由を読んで、問いを閉じる・`andon issue finish` する（`finish.md`） |
+| `<id> merged: <PR>`（`held` あり） | マージされたが片付けていない（理由が付く。dispatcher がマージして片付けた `merged` は記録だけで届かない） | 理由を読んで、問いを閉じる・`andon issue finish` する（`finish.md`） |
+| `<id> merged: <PR> はオーナーがマージした（…）。…片付けた`（担当の課題） | オーナーが PR をマージし、dispatcher が settle で片付けた | オーナーにそのマージを頼むのをやめ、マージを待っていた手を進める（`finish.md` の表の 1 行目） |
 | `<id> merged: <PR>`（`held` が無い。Chief Engineer の課題） | オーナーが文書の PR をマージし、dispatcher が settle で片付けた（`docs/dispatcher.md` §2.7） | オーナーにマージを頼むのをやめ、文書から切った課題を進める（`cut.md` の「Chief Engineer の文書を受けたら」） |
 | `<id> の PR を止めた理由の課題 <id> が done になったが、止めは残っている。…` | 止めた（`andon issue hold`）理由の課題が done になった。止めは自分では外れない | `gate.md` の「PR を止める」の 3（答えが担当の直しに入ったか確かめてから `andon issue unhold <id>`） |
 | `<id> impact: <PR> のマージ（…）で <id>（衝突・重なり n・依頼書 n）…` | `<id>` が done になり（誰の finish でも）、PR が MERGED なので `andon issue impact` で同じ repo の動いている課題を見た。影響のあるものだけが並ぶ | `finish.md` の「マージのあとの影響」 |

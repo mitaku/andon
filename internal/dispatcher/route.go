@@ -28,7 +28,7 @@ type Facts struct {
 	Engineer  bool
 }
 
-// RouteOf は通知の扱いの表（ADR-0010 決めたこと 1・7）。表に無い kind は届ける（安全側）。
+// RouteOf は通知の扱いの表（ADR-0010 決めたこと 1・7・9）。表に無い kind は届ける（安全側）。
 func RouteOf(n Notification, f Facts) Route {
 	switch n.Kind {
 	case "review-requested", "resumed":
@@ -58,8 +58,8 @@ func RouteOf(n Notification, f Facts) Route {
 		if d, _ := n.Detail.(contract.MergedDetail); d.Held != "" {
 			return Deliver // 片付けていない（ADR-0010 決めたこと 7）
 		}
-		if f.Engineer {
-			return Deliver
+		if d, _ := n.Detail.(contract.MergedDetail); d.By == "person" || f.Engineer {
+			return Deliver // オーナーがマージした。届けないと Chief of Staff は済んだマージを頼み続ける（ADR-0010 決めたこと 9）
 		}
 		return Record
 	case "report":
