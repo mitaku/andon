@@ -136,11 +136,35 @@ func StampAt(root, revision string, commitTime *int64) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(root, stampFile+".new")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+	return writeStamp(root, append(b, '\n'))
+}
+
+// newFile は version.json を置き換える前の一時の名前。Digest は、書く途中と、途中で落ちて残ったこの名前を数えない。
+// 毎回違う名前（contract.WriteFile）にすると、残ったものが中身に数えられて食い違いになる。
+const newFile = stampFile + ".new"
+
+// writeStamp は b を newFile に書いてから version.json に置き換える。名前が決まっているので、前もって置かれたもの（前の回の残り・symlink）を
+// 消してから O_EXCL で作り、symlink の指す先を書かない。
+func writeStamp(root string, b []byte) error {
+	tmp := filepath.Join(root, newFile)
+	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(root, stampFile))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, filepath.Join(root, stampFile))
+	}
+	if err != nil {
+		_ = os.Remove(tmp) //nolint:errcheck // 一時ファイルの片付け。返す誤りは書けなかった方
+	}
+	return err
 }
 
 // TrayDeps は Digest が数えない、ローカルの tray の依存の置き場（root からの相対。ADR-0064 決めたこと 26）。
@@ -165,7 +189,7 @@ func Digest(root string) (string, error) {
 			}
 			return nil
 		}
-		if rel == stampFile || rel == appliedFile || rel == stampFile+".new" {
+		if rel == stampFile || rel == appliedFile || rel == newFile {
 			return nil
 		}
 		info, err := d.Info()

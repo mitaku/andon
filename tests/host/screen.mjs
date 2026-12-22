@@ -621,6 +621,43 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
   }
 });
 
+// macOS's stat (no -c; -f takes the format, and no file means what stdin is), put first in PATH, on GNU's.
+await check('files-plus: stat に -c が無い macOS でも大きさと時刻を読み、画像と図を出す（本物の sh で）', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-mac-'));
+  const was = process.env.PATH;
+  try {
+    const real = spawnSync('sh', ['-c', 'command -v stat'], { encoding: 'utf8' }).stdout.trim();
+    await mkdir(`${tmp}/bin`);
+    await writeFile(`${tmp}/bin/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\n` +
+      `f=$(printf %s "$2" | sed 's/%z/%s/; s/%m/%Y/'); shift 2; [ "$1" != -- ] || shift\n` +
+      `if [ $# -eq 0 ]; then echo stdin >>'${tmp}/log'; exec ${real} -L -c "$f" /dev/stdin; fi\nexec ${real} -c "$f" -- "$@"\n`, { mode: 0o755 });
+    await mkdir(`${tmp}/r/docs`, { recursive: true });
+    await writeFile(`${tmp}/r/docs/shot.png`, 'PNG');
+    await writeFile(`${tmp}/r/docs/flow.mmd`, 'graph TD\n  A --> B');
+    await writeFile(`${tmp}/r/docs/page.html`, '<p>x</p>');
+    process.env.PATH = `${tmp}/bin:${was}`;
+    const { picture, bytes, diagram } = await preview({ here: { active: true, cwd: `${tmp}/r` } }, { real: true });
+    assert.equal(picture.error, null, `画像が誤りになった: ${picture.error}`);
+    assert.equal(bytes, 'PNG');
+    assert.equal(diagram.error, null, `図が誤りになった: ${diagram.error}`);
+    assert.ok(diagram.got?.path, '図を描かない');
+    assert.ok((await readFile(`${tmp}/log`, 'utf8')).includes('stdin'), 'macOS の stat を通っていない');
+  } finally {
+    process.env.PATH = was;
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+await check('files-plus: 手元の Windows で写しが失敗したら、誤りの文にファイルのパスを付ける', async () => {
+  const LINK = 'is or goes through a symbolic link: not read';
+  for (const [stderr, want] of [[`${LINK}\r\n`, `docs/shot.png ${LINK}`], ['Not a regular file: not read\r\n', 'docs/shot.png: Not a regular file: not read'],
+    ['', 'docs/shot.png: Cannot copy this file']]) {
+    const { picture, left } = await preview({ platform: 'windows' }, { copy: { code: 1, stdout: '', stderr } });
+    assert.equal(picture.error, want);
+    assert.deepEqual(left, []);
+  }
+});
+
 await check('files-plus: 大きさを読んだあと写す前に、ファイルかフォルダが外を指す symlink に替わっても、指す先を cache に写さない', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-link-'));
   try {
@@ -717,8 +754,8 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // `hidden` makes Get-Item without -Force miss the file, as Windows does for a hidden one, and
 // `real` runs files-plus's own sh scripts with real sh (in `opts.here.cwd`), for FIFOs and empty files.
 // `afterStat` runs after the size and time were read with real sh (to swap the file before it is read),
-// `b64` is what the fake base64 prints.
-async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null,
+// `copy` is what PowerShell's copy here answers, and `b64` is what the fake base64 prints.
+async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null, copy = null,
   b64 = `${Buffer.from('PNG').toString('base64')}\n` } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
@@ -739,6 +776,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     if (/%s %Y|LastWriteTimeUtc/.test(script)) return ok(info);
     if (/base64 -w0|ToBase64String/.test(script)) return ok(b64);
     if (/cat <&3|ReadToEnd/.test(script)) return ok('graph TD\n  A --> B');
+    if (copy && script.includes('CopyTo($o)')) return copy;
     if (/CopyTo\(\$o\)|WriteAllBytes/.test(script)) return ok('');
     if (/echo ok|'ok'/.test(script)) return ok('ok\n');
     if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener ? opener(cmd, a) : { code: 1, stdout: '', stderr: '' };

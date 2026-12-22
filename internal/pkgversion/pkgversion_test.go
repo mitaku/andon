@@ -257,3 +257,40 @@ func TestStampCommitTime(t *testing.T) {
 		t.Error("時刻 0 を受けた")
 	}
 }
+
+// 一時の名前 version.json.new に前もって symlink か前の回の残りが置かれていても、symlink の指す先を書かずに version.json を書き、
+// 一時の名前を残さない。書く途中で落ちて残った version.json.new は中身に数えない。
+func TestStampDoesNotFollowPlacedTemp(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	for name, place := range map[string]func(tmp string) error{
+		"symlink":        func(tmp string) error { return os.Symlink(outside, tmp) },
+		"指す先の無い symlink": func(tmp string) error { return os.Symlink(outside+"-none", tmp) },
+		"前の回の残り":         func(tmp string) error { return os.WriteFile(tmp, []byte("half"), 0o444) },
+	} {
+		root := pkg(t)
+		tmp := filepath.Join(root, "version.json.new")
+		write(t, outside, "keep")
+		if err := place(tmp); err != nil {
+			t.Fatal(err)
+		}
+		if err := Stamp(root, c1); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if b, _ := os.ReadFile(outside); string(b) != "keep" {
+			t.Errorf("%s: symlink の指す先を書いた: %q", name, b)
+		}
+		if _, err := os.Lstat(outside + "-none"); err == nil {
+			t.Errorf("%s: symlink の指す先を作った", name)
+		}
+		if fi, err := os.Lstat(filepath.Join(root, "version.json")); err != nil || !fi.Mode().IsRegular() {
+			t.Errorf("%s: version.json が普通のファイルでない: %v", name, err)
+		}
+		if _, err := os.Lstat(tmp); err == nil {
+			t.Errorf("%s: 一時の名前が残った", name)
+		}
+		check(t, name, Read(root), c1, "image", "false")
+		write(t, tmp, "half")
+		check(t, name+"（書く途中で落ちた残り）", Read(root), c1, "image", "false")
+	}
+}

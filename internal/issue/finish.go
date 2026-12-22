@@ -475,8 +475,10 @@ func deleteBranch(repoDir, branch string) string {
 	return ""
 }
 
+// git は dir で git を打ち、stdout を返す（前後の空白を除く）。origin に届く呼び出し（fetch・ls-remote・push）が SSH の origin の clone でも
+// 通るように、どの呼び出しにも github.com の SSH の URL の書き換えを渡す（セルに SSH 鍵は無い）。
 func git(dir string, args ...string) (string, error) {
-	c := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	c := exec.Command("git", append([]string{"-C", dir}, spawn.GitHubHTTPS(args...)...)...)
 	var errb bytes.Buffer
 	c.Stderr = &errb
 	out, err := c.Output()

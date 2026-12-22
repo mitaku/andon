@@ -360,3 +360,41 @@ func TestFirstSeen(t *testing.T) {
 		t.Fatalf("控えが記録の glob に当たる: %v", m)
 	}
 }
+
+// origin が github.com の SSH の URL の clone でも、取り込みの形を見る前の fetch（FetchCarry・FetchBase）を HTTPS で打つ。
+// 偽の git は、HTTPS への書き換えを渡された呼び出しだけを手元の origin へ向け、ほかは SSH で落とす。
+func TestFetchCarrySSHOrigin(t *testing.T) {
+	for _, from := range []string{"git@github.com:", "ssh://git@github.com/"} {
+		t.Run(from, func(t *testing.T) {
+			r := newCarryRepo(t)
+			main := r.advanceMain("b.txt", "b\n")
+			head := r.update(nil)
+			r.git(r.wt, "remote", "set-url", "origin", from+"example/app")
+			real, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			fake := "#!/bin/bash\nargs=()\nfor a in \"$@\"; do\n" +
+				"  if [ \"$a\" = 'url.https://github.com/.insteadOf=" + from + "' ]; then a='url.file://" + r.origin + ".insteadOf=" + from + "example/app'; fi\n" +
+				"  args+=(\"$a\")\ndone\nGIT_SSH_COMMAND=false exec " + real + " \"${args[@]}\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if exec.Command("git", "-C", r.wt, "ls-remote", "origin").Run() == nil {
+				t.Fatal("前提: 書き換えを渡さない git が origin に届いた")
+			}
+			if err := FetchBase(r.wt, "main"); err != nil {
+				t.Error(err)
+			}
+			if got := r.git(r.wt, "rev-parse", "refs/remotes/origin/main"); got != main {
+				t.Errorf("origin/main %s, want %s", got, main)
+			}
+			if err := FetchCarry(r.wt, head, "main"); err != nil {
+				t.Error(err)
+			}
+			r.git(r.wt, "cat-file", "-e", head)
+		})
+	}
+}

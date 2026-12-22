@@ -272,8 +272,10 @@ async function openWeb(url) {
   await openWith(url);
 }
 
+// Changed by Andon: GNU's stat, or macOS's when -c isn't there (as in openSh).
+const INFO_SH = 'if stat -c %d . >/dev/null 2>&1; then stat -L -c "%s %Y" /dev/fd/3; else stat -f "%z %m" <&3; fi';
 async function fileInfo(root, path, on) {
-  const said = await readOpened(root, path, on, 'stat -L -c "%s %Y" /dev/fd/3', "'{0} {1}' -f $f.Length, $i.LastWriteTimeUtc.Ticks");
+  const said = await readOpened(root, path, on, INFO_SH, "'{0} {1}' -f $f.Length, $i.LastWriteTimeUtc.Ticks");
   const [size, time] = said.trim().split(/\s+/).map(Number);
   if (!Number.isFinite(size) || !Number.isFinite(time)) throw new Error("Cannot read this file");
   return { size, time };
@@ -300,8 +302,11 @@ async function cacheFile(root, path, on) {
   let copied = false;
   try {
     let r;
-    if (!on && psHere()) r = await ps(null, openPs("$o = [IO.File]::Create($d); try { $f.CopyTo($o) } finally { $o.Close() }", "$d, "), out, root, ...partsOf(path));
-    else {
+    if (!on && psHere()) {
+      r = await ps(null, openPs("$o = [IO.File]::Create($d); try { $f.CopyTo($o) } finally { $o.Close() }", "$d, "), out, root, ...partsOf(path));
+      const said = r.stderr.trim();
+      if (r.code !== 0) throw new Error(said === LINKED ? `${path} ${LINKED}` : `${path}: ${said || "Cannot copy this file"}`);
+    } else {
       const bytes = (await readOpened(root, path, on, "base64 -w0 <&3",
         "$m = [IO.MemoryStream]::new(); $f.CopyTo($m); [Convert]::ToBase64String($m.ToArray())")).trim();
       if (!bytes) throw new Error("This file is empty");

@@ -309,6 +309,27 @@ func (p *project) previousReviewBase(id, prev string) string {
 	return base
 }
 
+// addReviewerWorktree は、PR の head（commit）を url から clone の置き場 dir に取り、レビュアーの detached worktree wt を切る。
+// 確かめた置き場を開いたまま持って打つ（spawn.NewWorktree と同じ）。git -C だけで打つと、置き場が repo でなくなったか差し替わったとき、
+// 外側の repo に commit を取り、worktree を作る。
+func addReviewerWorktree(dir, url, wt, commit string) error {
+	gd, err := spawn.OpenGitDir(dir)
+	if err != nil {
+		return err
+	}
+	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
+	if _, err := gd.Output("fetch", "-q", url, commit); err != nil {
+		return fmt.Errorf("PR の head を fetch できない: %w", err)
+	}
+	if err := spawn.MakeWorktreeDir(wt); err != nil {
+		return err
+	}
+	if _, err := gd.Output("worktree", "add", "-q", "--detach", wt, commit); err != nil {
+		return fmt.Errorf("detached worktree を作れない: %w", err)
+	}
+	return nil
+}
+
 // startReviewer は、照合を通った予約キー keys で、課題 t のレビュアーを起動する（予約キーは keys だけを読む）。
 func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewer, keys ReviewKeys) (why string, final bool) {
 	// reviewer が無い課題（review が off で差分がレベル B・C）は規則の値で起動する（ADR-0070 決めたこと 7）
@@ -350,14 +371,8 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		if _, err := os.Lstat(wt); err == nil {
 			return "detached worktree の置き場がもうある: " + wt, true
 		}
-		if _, _, err := run("", nil, "git", "-C", dir, "fetch", "-q", "https://github.com/"+owner+"/"+name, rr.Commit); err != nil {
-			return "PR の head を fetch できない: " + err.Error(), false
-		}
-		if err := spawn.MakeWorktreeDir(wt); err != nil {
+		if err := addReviewerWorktree(dir, "https://github.com/"+owner+"/"+name, wt, rr.Commit); err != nil {
 			return err.Error(), false
-		}
-		if _, _, err := run("", nil, "git", "-C", dir, "worktree", "add", "-q", "--detach", wt, rr.Commit); err != nil {
-			return "detached worktree を作れない: " + err.Error(), false
 		}
 		r.Worktree = wt
 	}
