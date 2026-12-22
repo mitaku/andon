@@ -72,6 +72,18 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 `git -C "$GHQ_ROOT/<repo>" show <commit>:<path>`・`git -C "$GHQ_ROOT/<repo>" log --oneline <commit> -- <path>`・`git ls-remote --heads`・
 `kanban show <id>`（同じ内容の課題が done か）・`git worktree list`・`hc ls --all --label project=<slug>`・docs の「決めたこと」の表（これも `<commit>` で読む）。
 「〜が決める」「オーナーが決める」の形の項目は、出どころの ADR を末尾の「決めたこと」まで `<commit>` で読み、決まっていれば 3 で閉じる。「決めたこと」には、あとから日付つきで足した項があり、途中だけを読むと決まったものを「まだ決まっていない」と誤る。
+決まりか文書（ADR・skill・手引き・`AGENTS.md`・設定の既定など）を変える項目は、`fix`・`bundle` にする前に、同じことを決めた ADR と決定の記録を `<commit>` で探して読む。束ねるときも1件ずつ探す。コードだけを直す項目と、`docs/adr`・`docs/decisions` を持たない repo の項目では探さない。
+探す語は、直す先のパスでなく、頼みが変えるものの語（値・キー・決まりの語。例は `50 件`・`deliverable=report`）にする。パスで引くと、関係の無い決定が並び、当たる決定が別のパスを名指していて漏れることがある。1行目は ADR の決定の索引の行を、2行目は決定の記録のファイルを出す。`<語>` は `\Q` と `\E` の間に入れる（`gaps[]` のような記号を字のまま引くため）:
+
+```
+git -C "$GHQ_ROOT/<repo>" grep -n -P -e '^\| \d+ \|' --and -e '\Q<語>\E' <commit> -- docs/adr
+git -C "$GHQ_ROOT/<repo>" grep -l -F -e '<語>' <commit> -- docs/decisions docs/decisions.md
+```
+
+当たりが多ければ語を長くし、どちらにも当たらなければ別の言い方の語でもう1回だけ引く。終了コードが 0 と 1 のほかなら探せていないので、当たらなかったと読まない。同じことを決めた行があれば、その項の本文を、下に足された「→ <日付> に改めた」の追記まで読み、記録も読んで、次のどれかにする。探した語と当たった決定（無ければ「無し」）は `reason` に書く。
+- 頼みがもう済んでいる（追記か記録がそう決めていて、直す先の文も今の形）: 3 で閉じる。束のほかの項目は残す。
+- 前の決定を変えずに直せる: `brief` に、変えない決定（`変えない: ADR-NNNN 決めたこと N`）を書く。
+- 前の決定を覆す: 行き先は、その種類の項目の表と決まりのまま決める（この段は行き先を変えない）。`fix`・`bundle` になったら、`brief` に `覆す: ADR-NNNN 決めたこと N`（ADR に無ければ決定の記録の日付と要点）と、覆す理由を書く。
 当てたあとの検証待ちの項目（「次の検証の課題で打ち直す」「次の点検で確かめる」の類）は、報告の文でなく、点検の課題か機能を名指した検証の課題が撮った記録を細かい機能の名前で grep して確かめる: `grep -H '^結果 <名前> ' ../*/library/runs/*.log`。drive.sh はこの結果の行を `結果 <名前> ok（名指し）` か `結果 <名前> ok（補い）` の形で出し、`未確認`・`FAIL`・`外で見る` は済んでいない。結果の行が無い前のバージョンの記録は、道の行 `ok   <名前>: …` があり、同じ記録の `FAIL` の行にその名前が無いことで読む。数える記録は次をすべて満たすものだけで、確かめられない記録は数えない: `当てた記録:` の行の commit と、`検証する commit:` の行が commit を名指していればその commit が、どちらも待っていた変更を含む（`git -C "$GHQ_ROOT/<repo>" fetch origin` のあと `git -C "$GHQ_ROOT/<repo>" merge-base --is-ancestor <変更の commit> <記録の commit>` が終了コード 0）。`andon:` の行のパスが一時の置き場（scratchpad・`/tmp`）でない。同じ番号の `.json` の `truncated` が `false`。数える記録が複数あれば、`.json` の `finished_at` がいちばん新しい記録の結果で決める。
 
 | 順 | 条件 | decision |
@@ -234,7 +246,7 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
 - `close` は `closing`（§3 の閉じ方の表の9値）が必須。項目の種類と合わない閉じ方は `apply` が断る。
 - Chief of Staff の判定（`library/verdicts.json`）は `andon triage verdict` が書く。自分で書かない・消さない。判定は key と、その時の `closing`・`reason` に結びつくので、判定のあとで書き換えた項目は読み直しになる。
 - `fix`／`bundle` は `issue`（`title`・`repo`＝`host/owner/repo`・`profile`・`review`＝`on`／`off`・`brief`）が必須。`bundle` は `bundle` 名も必須で、同じ名前は同じ repo に限る。
-  - `brief` は `apply` が依頼書の「解決すべき問題:」の下に置く（完了条件・守ること は汎用の1行しか付かない）ので、**具体的な完了条件と守ることは `brief` の中に書く**。出どころ（`<id>` の何の行か）も1行。
+  - `brief` は `apply` が依頼書の「解決すべき問題:」の下に置く（完了条件・守ること は汎用の1行しか付かない）ので、**具体的な完了条件と守ることは `brief` の中に書く**。出どころ（`<id>` の何の行か）も1行。決まりか文書を変えるなら、§3 で照らした前の決定の行（`変えない:` か `覆す:`）も書く。
   - `review` はレベル B（command・スクリプト・案件の `.claude/skills/**`）か independent-review skill §1 の条件に当たれば `on`。`profile` は chief-of-staff skill の `playbooks/cut.md` の表で選ぶ（文書の小直しは `sonnet`）。
   - レベル C に当たる変更は `fix` にしない（表の 6 で `person`）。ただし Andon の skill とパッケージの直しは、レベル C でも「Andon の skill とパッケージの直し」の表で `fix` か `bundle` にする（直す PR は gate がオーナーのマージに回す）。
 - `person` は判断か手作業のどちらか1つの形にする。どちらでもない項目（`kind` も `only_owner` も無い・両方ある）があれば、`apply` は kanban に手を入れずに断る。どちらも `question`（1行・`-` で始めない）と `reason` が必須。
