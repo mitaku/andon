@@ -431,7 +431,8 @@ for _ in $(seq 600); do [ -e "$d/release-$RUN_ID" ] && break; sleep 0.05; done
 echo "end $RUN_ID" >>"$d/log"
 exit "${RUN_EXIT:-0}"
 EOF
-trap 'kill $(cat "$r"/daemon-* 2>/dev/null) 2>/dev/null; rm -rf "$tmp"' EXIT
+# || true: 先に終わったプロセスがあると kill が失敗し、set -e の下の trap がそこで止まって終了コードを 1 に変え、一時フォルダも残す
+trap 'kill $(cat "$r"/daemon-* 2>/dev/null) 2>/dev/null || true; rm -rf "$tmp"' EXIT
 waitfor() { local _; for _ in $(seq 200); do "$@" && return 0; sleep 0.05; done; return 1; } # 10 秒まで
 b_waits_or_runs() { grep -qs '走っている。終わるまで待つ' "$r/b.out" || grep -qsx 'start b' "$r/log"; }
 # ANDON_BIN: run-tests が並べる前に mise install を打たないように。ANDON_TEST_SLOTS: セルの本物の検査の枠を取らないように
@@ -693,7 +694,7 @@ slw w2
 slw w3
 w1=$sl/w1 w2=$sl/w2 w3=$sl/w3
 slbg=()
-trap 'kill $(cat "$r"/daemon-* "$sl/daemons" 2>/dev/null) "${slbg[@]}" 2>/dev/null; rm -rf "$tmp"' EXIT
+trap 'kill $(cat "$r"/daemon-* "$sl/daemons" 2>/dev/null) "${slbg[@]}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 slreset() { rm -f "$sl/count" "$sl/max" "$sl"/release-*; : >"$sl/log"; }
 # 鍵は渡さない（worktree ごとの既定の鍵）。ANDON_BIN: 並べる前に mise install を打たないように（受け入れ条件 10 の場面だけ外す）
 slbase=(env -u ANDON_TEST_LOCK -u ANDON_BIN -u KANBAN_BIN ANDON_TEST_SLOTS="$sl/slots" SL_DIR="$sl" ANDON_TEST_JOBS=6 GITHUB_ACTIONS=false)

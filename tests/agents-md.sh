@@ -241,14 +241,14 @@ expect() { # expect ok|fail <説明> [<落ちた文に要る語>]
     echo "FAIL 自己確認: $2（$got）"; sed 's/^/       /' <<<"$out"; fail=1
   fi
 }
-row='| `tests/isolation` は15分以上かかるので、hc の端末（`hc run --bg`）で裏に回す。 | 無し。'
-grep -qF "$row" AGENTS.md || { echo "FAIL 自己確認の前提: AGENTS.md に「tests/isolation は15分以上」の「無し。」の行が無い"; exit 1; }
+row='| 設計の正は `docs/design.md` と `docs/adr/`。 | 無し。'
+grep -qF "$row" AGENTS.md || { echo "FAIL 自己確認の前提: AGENTS.md に「設計の正は」の「無し。」の行が無い"; exit 1; }
 grep -qF '| `tests/public.sh`。' AGENTS.md || { echo "FAIL 自己確認の前提: AGENTS.md に tests/public.sh を名指す行が無い"; exit 1; }
 
 setup; expect ok '壊していない写しは通る'
 setup; printf '%s\n' '- 新しい決まりを箇条書きで足す。' >>"$tmp/r/AGENTS.md"
 expect fail '表の外に箇条書きを足した写しで落ちる' '表の外に書いた行'
-setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 |  |/" "$tmp/r/AGENTS.md"
+setup; sed -i "s/^\(| 設計の正は.*。\) | 無し。[^|]* |$/\1 |  |/" "$tmp/r/AGENTS.md"
 expect fail '守らせるものを空にした写しで落ちる' '守らせるものが空'
 setup; sed -i '0,/| `tests\/public.sh`。/s//| `tests\/no-such-check.sh`。/' "$tmp/r/AGENTS.md"
 expect fail '在りえない検査を名指した写しで落ちる' '名指したファイルが repo に無い: tests/no-such-check.sh（repo の外の置き場は「決まり」の列に書く）'
@@ -291,15 +291,15 @@ guard '`tests/public.sh` が `#` を見る'; expect ok '名指しに添えた記
 guard '``と`tests/no-such-check.sh`'; expect fail '空の囲みの後ろの在りえない検査も照らす' '名指したファイルが repo に無い: tests/no-such-check.sh'
 guard '`tests/no-such-check.sh'; expect fail '閉じていない囲みの中の在りえない検査も照らす' '名指したファイルが repo に無い: tests/no-such-check.sh'
 
-setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 | 無し |/" "$tmp/r/AGENTS.md"
+setup; sed -i "s/^\(| 設計の正は.*。\) | 無し。[^|]* |$/\1 | 無し |/" "$tmp/r/AGENTS.md"
 expect fail '「無し」の理由を消した写しで落ちる' '「無し。」に続く理由が無い'
 # ADR-0080 決めたこと 10 で外した行を戻した写し（mod の画面の振る舞いを変えたら地図に手順を足させる行）
 setup; printf '%s\n' '| `package/host/` の mod は検証の地図が覆わないものがある。mod の画面の振る舞いを変えたら、`.claude/skills/verify-andon/features/` の手作業の項に、メンテナーが画面で見る手順を同じ PR で足す。地図が覆わない mod のファイルは「見るファイル:」に書かない。 | 無し。手順が足されたかを見る検査は無い。 |' >>"$tmp/r/AGENTS.md"
 expect fail '消した mod の行を戻した写しで落ちる' '決まりの語「見るファイル」がある'
-setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の道の行を書く。 |/" "$tmp/r/AGENTS.md"
+setup; sed -i "s/^\(| 設計の正は[^|]*\)。 |/\1。報告に検証の道の行を書く。 |/" "$tmp/r/AGENTS.md"
 cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 地図の決まりの語を足す写しが作れない"; exit 1; }
 expect fail '行に地図の決まりの語を足した写しで落ちる' '決まりの語「検証の道」がある'
-setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上[^|]*\)。 |/\1。報告に検証の　道の行と Verify‐features: の行を書く。 |/" "$tmp/r/AGENTS.md"
+setup; sed -i "s/^\(| 設計の正は[^|]*\)。 |/\1。報告に検証の　道の行と Verify‐features: の行を書く。 |/" "$tmp/r/AGENTS.md"
 cmp -s AGENTS.md "$tmp/r/AGENTS.md" && { echo "FAIL 自己確認の前提: 空白と記号で崩した語を足す写しが作れない"; exit 1; }
 expect fail '語の間に全角の空白を挟み、別のハイフンで書いた写しでも落ちる' '決まりの語「'
 # 振り返りの reviewLine の行を、地図の写しも同じ PR で直させる前の形に戻した写しと、判定の一覧の道を戻した写し
