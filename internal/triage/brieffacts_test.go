@@ -382,7 +382,7 @@ func TestBriefFactsReadMemoryTime(t *testing.T) {
 	// 変種: memory のファイルを読めなければ、時刻が無いと読まず、確かめられなかったと書く
 	gone := map[string]string{key: filepath.Join(t.TempDir(), "verify-facts.md")}
 	got = f.l.briefFacts(f.fixOf(key, "cmd/kanban/start_worktree_test.go と tests/docs を直す"), map[string]string{f.repo: f.head}, gone)[key]
-	if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（出どころの memory verify-facts.md を読めない") {
+	if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（出どころの memory verify-facts.md を読めない: stat <パス>: ") {
 		t.Errorf("読めない memory を時刻の無い出どころと読んだ:\n%q", got)
 	}
 	if strings.Contains(strings.Join(got, "\n"), filepath.Dir(gone[key])) {

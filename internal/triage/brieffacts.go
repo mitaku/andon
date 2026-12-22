@@ -376,8 +376,8 @@ type mainRead struct {
 	why    string
 }
 
-// absPathRe は、誤りの文に出る絶対パス（git が見つけた置き場など）。
-var absPathRe = regexp.MustCompile(`(^|[\s（'"])/[^\s（）'"]+`)
+// absPathRe は、誤りの文に出る絶対パス（git が見つけた置き場など）。パスの直後の : は文の区切りなので含めない。
+var absPathRe = regexp.MustCompile(`(^|[\s（'"])/[^\s（）'"]*[^\s（）'":]`)
 
 // hidePaths は、確かめられなかった理由の err を依頼書に載せる 1 行にする。依頼書にセルのパスを書かないために、repo の clone の
 // 置き場 dir は「<repo> の clone」に、ほかの絶対パスは「<パス>」に置き換える。dir が分からなければ空で渡す。
