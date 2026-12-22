@@ -10,6 +10,31 @@
 
 （まだ無い）
 
+## v0.0.23 — 2026-12-22
+
+狙い「オーナーが離れていても状況が分かり、ラインが続きの計画を持っている」（`owner-away-plan`。[docs/roadmap.md](docs/roadmap.md)）の切る条件が 2026-12-22 に全部済んだので、切ったバージョン。前のタグから 7 本の PR が入っている。条件の 1・2・5 は 2026-12-17、3 は 2026-12-18 に済んでいた。4（観察の補いの問いを 1 枚にまとめ、答えが出るか答え無しで閉じる）は、オーナーが 2026-12-22 に 7 日を待たずに締めると決め、答えの無い 12 件を分からないとして閉じた。次の狙いは v0.0.24（`decisions-only`）である。
+
+**kanban の形式（3）と、前からある schema のバージョンは変わらない**。`package/compose.yaml` とセルの入口 `init/bin/bootstrap` とテンプレートと `package/host/` も変わらない。image（Claude Code）と andon と skill が変わったので、セルを作り直す。
+
+### 変わったこと
+
+- **Claude Code を 2.1.322 から 2.1.354 に上げた**（#1151）: 別名 `opus`・`sonnet` が Opus 5.6・Sonnet 5.6 を指す。2.1.354 は 5.6 を知る最初のバージョンである。
+- **手作業と束の行を見せるとき、手順と確かめに使うものが返事に載る**（#1147。[ADR-0074](docs/adr/0074-owner-hand-work-batched.md) 決めたこと 16 の補い。[決定の記録](docs/decisions/2026-12-19-show-hand-work-steps-from-source.md)）: Chief of Staff は、手順の正の指し先だけを並べず、呼ぶターンに開いて読み、開くファイル・見る画面・打つ 1 行などを返事に載せる。
+- **状況の報告は、結論を 1 文で書いてから始まる**（#1154。[ADR-0013](docs/adr/0013-short-role-names-and-plain-japanese.md)。[決定の記録](docs/decisions/2026-12-22-adr-0013-conclusion-before-sbar.md)）: そのあとに状況・経緯・見立て・推奨が続く。全部のセルが読む環境メモの、実物と違う文 3 つ（報告が `files/` に写る条件、`PORTLESS_PORT` が無いときの 1355、トリアージの周期）も直した。
+- **トリアージ**（#1150・#1152）: 依頼書に `件数: 全件` と書くと、全件を仕分ける（[決定の記録](docs/decisions/2026-12-19-triage-brief-count-all.md)）。2 回続けて次回に回った項目が Chief of Staff の手で済むものなら、済ませるか課題に切るまで `andon triage apply` が名指して断る（[ADR-0071](docs/adr/0071-triage-skips-self-made-lines.md)。[決定の記録](docs/decisions/2026-12-22-triage-repeated-hand-work-stops-apply.md)）。
+- **Andon を開発する人向けの整理**: ADR の引用の数（#1148）と、tests の使われない行と README の検査の説明（#1149）を直した。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.23 に上げて `bin/bootstrap rebuild` を打つ。`image/Dockerfile` が変わったので、作り直したセルは Claude Code 2.1.354 から始まり、別名 `opus`・`sonnet` は Opus 5.6・Sonnet 5.6 を指す。作り直すまでは 5.5 のままである。
+  - `sonnet` のプロファイルは `--effort` を渡していないので、Sonnet 5.6 の effort は Claude Code の既定（medium）で始まる。
+  - Enterprise プランでは、管理者が許すまで 5.6 は使えない。
+- **host-install**: `rebuild` が終わりに `host-install` を打つ。`package/host/` は変わらないので、オーナーの手は要らず、mod の画面とキーも変わらない。
+- **Chief of Staff と担当を起動し直す**: skill の変更は、動いている役に効かない。作り直しで戻った Chief of Staff と dispatcher は新しい package で起動している。動いている担当とレビュアーは、片付いてから新しい課題で起動する。
+- **互換**: kanban の形式（3）と schema は変わらず、kanban のための手作業は無い。`decisions.json` の `keep` に任意の欄 `cos_hand` が増えた。欄の無い前の形は、`andon triage apply` が断らずに名指す。
+
 ## v0.0.22 — 2026-12-18
 
 オーナーが 2026-12-18 に、host-install が `herdr-app check` の書き足すファイルを手の変更と数えない直し（#1145）を早く image に入れるため、今の main で切ると決めたバージョン。狙い「オーナーが離れていても状況が分かり、ラインが続きの計画を持っている」（`owner-away-plan`。[docs/roadmap.md](docs/roadmap.md)）の切る条件が済まないまま切った。前のタグから 6 本の PR が入っている。狙いは v0.0.23 へ繰り下げ、その先の狙いも 1 つずつ繰り下げた（[ADR-0075](docs/adr/0075-aims-until-v0-1-0.md) 決めたこと 9）。v0.1.0 は動かさない。
