@@ -233,7 +233,7 @@ func Collect(env Env, id string) (*Input, error) {
 	in.Waiting = res
 	gh := c.cachedGH()
 	in.Concerns = c.concerns(in.Issues, rows, inPeriod, gh)
-	in.Stopped = c.stopped(since, now, in.Previous != nil)
+	in.Stopped = c.stopped(since, now)
 	in.Numbers = c.numbers(now, gh)
 	in.Next = c.next(now, cfg.Timezone)
 	in.Decided = c.decided(rows, since, now, in.Previous)

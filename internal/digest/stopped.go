@@ -27,7 +27,7 @@ type Stop struct {
 
 // stopped は期間に終わった（セルが戻った）区間を古い順に返す。終わりで切るので、前のダイジェストの前から続く区間も、始まりを切らずに
 // どれか 1 枚だけに載る。記録が無い・読めないときは区間を出さず、skipped に 1 行足す。
-func (c *collector) stopped(since, now time.Time, previous bool) []Stop {
+func (c *collector) stopped(since, now time.Time) []Stop {
 	out := []Stop{}
 	if c.env.CPU == "" {
 		return out
@@ -80,9 +80,13 @@ func (c *collector) stopped(since, now time.Time, previous bool) []Stop {
 		return out
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Before(rows[j]) })
-	if previous && rows[0].Sub(since) > stoppedOver {
+	if rows[0].Sub(since) > stoppedOver {
 		// 記録は 14 日で消えるので、それより長く止まると始まりの行が残らない
 		c.skip(cpuSource, "%s より前の行が無い（その前に止まっていたかは分からない）", rows[0].Format(timeLayout))
+	}
+	if last := rows[len(rows)-1]; now.Sub(last) > stoppedOver {
+		// 記録が書けていないか、セルが戻ってまだ 1 行も書かれていない。戻ったあとの行が書かれれば、次の 1 枚に区間が載る
+		c.skip(cpuSource, "%s より後の行が無い（そのあとに止まっていたかは分からない）", last.Format(timeLayout))
 	}
 	for i := 1; i < len(rows); i++ {
 		from, to := rows[i-1], rows[i]
