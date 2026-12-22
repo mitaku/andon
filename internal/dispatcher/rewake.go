@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"andon/internal/contract"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -82,7 +83,7 @@ func RewakeMain(args []string, stdin io.Reader, stderr io.Writer) int {
 	}
 	c.Count++
 	b, err := json.Marshal(c)
-	if err != nil || os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path+".tmp", b, 0o644) != nil || os.Rename(path+".tmp", path) != nil {
+	if err != nil || os.MkdirAll(filepath.Dir(path), 0o755) != nil || contract.WriteFile(path, b) != nil {
 		return 0
 	}
 	if c.Count > rewakeMax {

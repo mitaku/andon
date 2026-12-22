@@ -375,6 +375,9 @@ type mainRead struct {
 	why    string
 }
 
+// absPathRe は、誤りの文に出る絶対パス（git が見つけた置き場など）。依頼書にセルのパスを書かないために伏せる。
+var absPathRe = regexp.MustCompile(`(^|[\s（'"])/[^\s（）'"]+`)
+
 // readMain は、repo の既定の branch を pathFactsWait の内で取り直し、その木を読む。
 func readMain(repo string) mainRead {
 	ctx, cancel := context.WithTimeout(context.Background(), pathFactsWait)
@@ -383,7 +386,9 @@ func readMain(repo string) mainRead {
 	if err != nil {
 		return mainRead{why: visible(err.Error())}
 	}
-	hide := func(err error) string { return visible(strings.ReplaceAll(err.Error(), dir, repo+" の clone")) }
+	hide := func(err error) string {
+		return visible(absPathRe.ReplaceAllString(strings.ReplaceAll(err.Error(), dir, repo+" の clone"), "${1}<パス>"))
+	}
 	commit, err := latestMainCtx(ctx, repo)
 	if err != nil {
 		return mainRead{why: "既定の branch の commit を取れない: " + hide(err)}

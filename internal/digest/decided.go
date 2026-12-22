@@ -163,7 +163,7 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if err != nil {
 		return nil, "", err
 	}
-	origin, err := gd.Output("-c", "url.https://github.com/.insteadOf=git@github.com:", "remote", "get-url", "origin")
+	origin, err := gd.Output(spawn.GitHubHTTPS("remote", "get-url", "origin")...)
 	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	if err != nil {
 		return nil, "", err
@@ -412,7 +412,7 @@ func blobURL(repo, commit, path string, line int) *string {
 
 // git は dir で git を打ち、stdout をそのまま返す。資格情報を尋ねて止まらない。SSH 鍵はセルに無いので github.com は HTTPS で読む。
 func git(dir string, args ...string) ([]byte, error) {
-	c := exec.Command("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
+	c := exec.Command("git", append([]string{"-C", dir}, spawn.GitHubHTTPS(args...)...)...)
 	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer
 	c.Stderr = &stderr

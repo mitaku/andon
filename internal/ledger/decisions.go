@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"andon/internal/spawn"
 	"bytes"
 	"context"
 	"errors"
@@ -168,15 +169,12 @@ func fetchDefaultBranch(ctx context.Context, repoDir string) string {
 	return ""
 }
 
-// githubHTTPS は、github.com の SSH の URL を HTTPS に書き換える git の設定（git -c に渡す）。
-const githubHTTPS = "url.https://github.com/.insteadOf=git@github.com:"
-
 // gitOut は checkout dir で git を打つ。git は資格情報を端末で聞かず（GIT_TERMINAL_PROMPT=0）、dir の上へ repo を探しに行かない
 // （clone でないフォルダで、親の repo〈セルの repo など〉を照らさない）。期限のある ctx では git の子（remote helper）ごと止める。
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む。origin に届く呼び出し（ls-remote と fetch）の片方だけを
 // 書き換えると SSH の origin で残りが落ちるので、internal/triage の gitInCtx と同じに全部の呼び出しを書き換える。
 func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
-	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", githubHTTPS}, args...)...)
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, spawn.GitHubHTTPS(args...)...)...)
 	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CEILING_DIRECTORIES="+filepath.Dir(filepath.Clean(dir)))
 	if ctx.Done() != nil {
 		killGroupOnCancel(c)

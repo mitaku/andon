@@ -106,24 +106,53 @@ async function own(on, script, psScript, ...args) {
 }
 
 // Changed by Andon: what files-plus reads by itself (pictures, diagrams, a page to open, the
-// pictures a Markdown file names) is refused before it is read when the file, or any folder between
-// the panel's folder and it, is a symbolic link (a reparse point on Windows), checked on the machine
-// the file is on. A repository can hold a link to a file outside it.
+// pictures a Markdown file names) is refused when the file, or any folder between the panel's folder
+// and it, is a symbolic link (a reparse point on Windows), on the machine the file is on. A repository
+// can hold a link to a file outside it. The check and the read are one program and one opened file, so
+// a link put in the place between them isn't followed.
 const MAX_MERMAID = 1024 * 1024;
-// The folders and file after the root as arguments; prints "link" at the first symbolic link, else "ok".
-export const NO_LINKS_SH = 'p=$1; shift; for s in "$@"; do p=$p/$s; if [ -L "$p" ]; then echo link; exit 0; fi; done; echo ok';
-const NO_LINKS_PS = "param($r) $p = $r; foreach ($s in $args) { $p = Join-Path $p $s; $i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; " +
-  "if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { 'link'; return } }; 'ok'";
-// The file's full path, once no part of `path` under `root` is a symbolic link.
-async function unlinked(root, path, on) {
+const LINKED = "is or goes through a symbolic link: not read";
+// Only a regular file is read (sh's test -f, as Herdr's own remote reads do; a FileInfo in PowerShell):
+// a FIFO would hold the read until exec gives up.
+const NOT_REGULAR = "Not a regular file: not read";
+const CHANGED = "Changed while it was opened: not read";
+// $1 is the panel's folder, the rest the folders and the file under it. Each folder is entered and the file
+// opened as fd 3, then compared with what its name was just before (device and inode, a link not followed):
+// a link entered or opened instead has another inode, and so has a file saved over at that moment. `read`
+// then reads fd 3. `at` and `fd` print device and inode with GNU's stat, or macOS's when -c isn't there.
+export const openSh = (read) => `no() { echo "$1" >&2; exit 1; }; link='${LINKED}'; other='${NOT_REGULAR}'; changed='${CHANGED}'; ` +
+  'if stat -c %d . >/dev/null 2>&1; then at() { stat -c %d:%i -- "$1"; }; fd() { stat -L -c %d:%i /dev/fd/3; }; ' +
+  'else at() { stat -f %d:%i -- "$1"; }; fd() { stat -f %d:%i <&3; }; fi; ' +
+  'cd -- "$1" || exit 1; shift; while [ $# -gt 1 ]; do [ ! -L "./$1" ] || no "$link"; i=$(at "./$1") || exit 1; ' +
+  'cd -- "./$1" || exit 1; [ "$(at .)" = "$i" ] || no "$changed"; shift; done; ' +
+  '[ ! -L "./$1" ] || no "$link"; i=$(at "./$1") || exit 1; [ -f "./$1" ] || no "$other"; exec 3<"./$1" || exit 1; ' +
+  `[ "$(fd)" = "$i" ] || no "$changed"; [ -f /dev/fd/3 ] || no "$other"; ${read}`;
+// The same in PowerShell, as far as it goes without calling Windows itself: the links are looked for before
+// the file is opened and again while it is held open ($f), when Windows lets nobody rename or delete it.
+// -Force finds hidden files. `params` are the arguments before the folder; `read` reads $f ($i is its item).
+const openPs = (read, params = "") => `param(${params}$r) $ErrorActionPreference = 'Stop'; $parts = $args; ` +
+  "$look = { $p = $r; foreach ($s in $parts) { $p = Join-Path $p $s; $i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; " +
+  `if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { [Console]::Error.WriteLine('${LINKED}'); exit 1 } }; ` +
+  `if ($i -isnot [IO.FileInfo]) { [Console]::Error.WriteLine('${NOT_REGULAR}'); exit 1 }; $i }; ` +
+  `$i = & $look; $f = [IO.File]::Open($i.FullName, 'Open', 'Read', 'ReadWrite'); try { $i = & $look; ${read} } finally { $f.Close() }`;
+// The parts of a tree path, none of them "..".
+function partsOf(path) {
   const parts = path.split("/").filter((x) => x && x !== ".");
-  if (parts.includes("..")) throw new Error(`${path} is outside this folder`);
-  const r = await own(on, NO_LINKS_SH, NO_LINKS_PS, root, ...parts);
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
-  const said = r.stdout.trim();
-  if (said === "link") throw new Error(`${path} is or goes through a symbolic link: not read`);
-  if (said !== "ok") throw new Error("Cannot read this file");
-  return under(root, parts.join("/"));
+  if (!parts.length || parts.includes("..")) throw new Error(`${path} is outside this folder`);
+  return parts;
+}
+// What `sh` (or `psScript`) prints of the opened file.
+async function readOpened(root, path, on, sh, psScript) {
+  const r = await own(on, openSh(sh), openPs(psScript), root, ...partsOf(path));
+  const said = r.stderr.trim();
+  if (r.code !== 0) throw new Error(said === LINKED ? `${path} ${LINKED}` : said || "Cannot read this file");
+  return r.stdout;
+}
+// The full path of a file to hand to the browser, once no part of it is a symbolic link. The browser opens
+// it by its path, so only this one can't hold the file open from the check to the read.
+async function unlinked(root, path, on) {
+  if ((await readOpened(root, path, on, "echo ok", "'ok'")).trim() !== "ok") throw new Error("Cannot read this file");
+  return under(root, partsOf(path).join("/"));
 }
 
 // FNV-1a: where, which file, its size and time name the cache file, so an edited picture is fetched again.
@@ -152,11 +181,12 @@ function inlineColors(svgText, t) {
 // root says, so the size is written into the file (the viewBox keeps the drawing whole).
 // Named by its text, the theme and the width, so an edit, a new theme or a resize draws it again.
 async function cacheMermaid(root, path, on, room) {
-  const file = await unlinked(root, path, on);
-  const { size } = await fileInfo(file, on);
+  const { size } = await fileInfo(root, path, on);
   if (size > MAX_MERMAID) throw new Error(`Too large to draw (${mib(size)})`);
-  const text = await readTextFile(file, { on });
-  if (text === null) throw new Error("This file is no longer available");
+  const text = await readOpened(root, path, on, "cat <&3",
+    "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::Out.Write([IO.StreamReader]::new($f, [Text.Encoding]::UTF8).ReadToEnd())");
+  // It can have grown since its size was read, and exec cuts what it prints at 8 MiB.
+  if (text.length > MAX_MERMAID) throw new Error(`Too large to draw (${mib(text.length)})`);
   return drawMermaid(text, room);
 }
 
@@ -242,17 +272,9 @@ async function openWeb(url) {
   await openWith(url);
 }
 
-// Changed by Andon: only a regular file is read (sh's test -f, as Herdr's own remote reads do; a FileInfo
-// in PowerShell, -Force for hidden files): a FIFO would hold the read until exec gives up. A file that
-// isn't there (or can't be seen) goes on to stat or base64, which say so.
-const NOT_REGULAR = "Not a regular file: not read";
-async function fileInfo(file, on) {
-  const r = await own(on, `[ -f "$1" ] || [ ! -e "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; stat -c "%s %Y" -- "$1"`,
-    `param($p) $i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; if ($i -isnot [IO.FileInfo]) { [Console]::Error.WriteLine('${NOT_REGULAR}'); exit 1 }; ` +
-    "'{0} {1}' -f $i.Length, $i.LastWriteTimeUtc.Ticks", file);
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
-  const [size, time] = r.stdout.trim().split(/\s+/).map(Number);
-  // A folder has no Length in PowerShell: a size and a time, or nothing is read.
+async function fileInfo(root, path, on) {
+  const said = await readOpened(root, path, on, 'stat -L -c "%s %Y" /dev/fd/3', "'{0} {1}' -f $f.Length, $i.LastWriteTimeUtc.Ticks");
+  const [size, time] = said.trim().split(/\s+/).map(Number);
   if (!Number.isFinite(size) || !Number.isFinite(time)) throw new Error("Cannot read this file");
   return { size, time };
 }
@@ -262,8 +284,8 @@ async function fileInfo(file, on) {
 // millisecond don't share a file, and a failed one removes only what it made. The tag is a count shared
 // by every panel in the VM (as the git scans are), which no two copies here share, then 6 random hex digits.
 async function cacheFile(root, path, on) {
-  const file = await unlinked(root, path, on);
-  const { size, time } = await fileInfo(file, on);
+  const { size, time } = await fileInfo(root, path, on);
+  const file = under(root, partsOf(path).join("/"));
   if (size > MAX_IMAGE) throw new Error(`Too large to copy (${mib(size)})`);
   if (size === 0) throw new Error("This file is empty");
   const ext = file.split(".").pop().toLowerCase(), hash = fnv(`${on ?? ""}\0${file}\0${size}\0${time}`);
@@ -278,12 +300,10 @@ async function cacheFile(root, path, on) {
   let copied = false;
   try {
     let r;
-    if (!on && psHere()) r = await ps(null, "param($s, $d) Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction Stop", file, out);
+    if (!on && psHere()) r = await ps(null, openPs("$o = [IO.File]::Create($d); try { $f.CopyTo($o) } finally { $o.Close() }", "$d, "), out, root, ...partsOf(path));
     else {
-      const b64 = await own(on, `[ -f "$1" ] || [ ! -e "$1" ] || { echo '${NOT_REGULAR}' >&2; exit 1; }; base64 -w0 -- "$1"`,
-        "param($p) [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))", file);
-      if (b64.code !== 0) throw new Error(b64.stderr.trim() || "Cannot read this file");
-      const bytes = b64.stdout.trim();
+      const bytes = (await readOpened(root, path, on, "base64 -w0 <&3",
+        "$m = [IO.MemoryStream]::new(); $f.CopyTo($m); [Convert]::ToBase64String($m.ToArray())")).trim();
       if (!bytes) throw new Error("This file is empty");
       // Changed by Andon: the base64 must be the size stat read. A file that grew after stat is cut where exec
       // stops reading (8 MiB), and a cut copy would stay in the cache under the right file's hash.

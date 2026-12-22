@@ -182,6 +182,9 @@ func LoadState(slug string) (*State, bool, error) {
 	return st, false, nil
 }
 
+// writeState は dispatcher の控えを書く口（検査が差し替えて、書けない巡を作る）。
+var writeState = contract.WriteFile
+
 // Save は控えを書く（書いてから置き換える）。控えそのものは約束でないが、中の通知（待ち・記録の書き残し・フックで渡した分）は
 // 約束の JSON なので、書く前に schema/notification.schema.json と照らし、合わない通知があれば書かずに誤りを返す。
 func (s *State) Save(slug string) error {
@@ -196,11 +199,7 @@ func (s *State) Save(slug string) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeState(path, append(b, '\n'))
 }
 
 func (s *State) checkNotifications() error {

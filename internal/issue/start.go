@@ -609,13 +609,11 @@ func (c *ctx) writableRepo(repo string, check func(name, result, format string, 
 	if err != nil {
 		return "", fail("%v", err)
 	}
-	// 置き場の git を確かめる（spawn.OpenGitDir）。git -C だけで確かめると、置き場が repo でないとき（作りかけの clone・repo でない
+	// 置き場の git を確かめる（spawn.CheckClone）。git -C だけで確かめると、置き場が repo でないとき（作りかけの clone・repo でない
 	// フォルダ）に外側の repo（GHQ_ROOT を囲む repo）を辿って在ると見る
-	gd, err := spawn.OpenGitDir(repoDir)
-	if err != nil {
+	if err := spawn.CheckClone(repoDir); err != nil {
 		return "", fail("リポジトリが無い: %s（ghq get する。%v）", repoDir, err)
 	}
-	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	return repoDir, nil
 }
 

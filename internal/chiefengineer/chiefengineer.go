@@ -123,13 +123,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return die("%v", err)
 	}
-	// 置き場の git を確かめる（spawn.OpenGitDir）。git -C だけで確かめると、置き場が repo でないとき（作りかけの clone・repo でない
+	// 置き場の git を確かめる（spawn.CheckClone）。git -C だけで確かめると、置き場が repo でないとき（作りかけの clone・repo でない
 	// フォルダ）に外側の repo（GHQ_ROOT を囲む repo）を辿って在ると見る
-	gd, err := spawn.OpenGitDir(repoDir)
-	if err != nil {
+	if err := spawn.CheckClone(repoDir); err != nil {
 		return die("リポジトリが無い: %s（ghq get する。%v）", repoDir, err)
 	}
-	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	env := []string{"KANBAN_ROOT=" + root}
 
 	command, found, err := spawn.TemplateCommand(Profile)

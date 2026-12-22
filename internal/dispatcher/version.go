@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -126,10 +125,19 @@ func sinceTag(repo string) (tag, at, def string, err error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", "", "", fmt.Errorf("checkout が無い: %s", dir)
 	}
-	if err := versionRepoRoot(dir); err != nil {
-		return "", "", "", err
+	// 置き場は確かめて開いたまま持つ（spawn.OpenGitDir）。git -C だけで打つと、dir が repo でないとき（作りかけの clone・確かめたあとの
+	// 差し替え）に、外側の repo（GHQ_ROOT を囲む repo）のタグと既定の branch を clone のものとして数える
+	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
+	defer cancel()
+	gd, err := spawn.OpenGitDirContext(ctx, dir)
+	if err != nil && ctx.Err() != nil {
+		return "", "", "", fmt.Errorf("git rev-parse: %s 待っても返らない", versionTimeout)
 	}
-	refs, err := versionGit(dir, "ls-remote", "--symref", "origin", "HEAD", "refs/tags/*")
+	if err != nil {
+		return "", "", "", fmt.Errorf("checkout を git の repo として読めない（%v）", err)
+	}
+	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
+	refs, err := versionGit(gd, "ls-remote", "--symref", "origin", "HEAD", "refs/tags/*")
 	if err != nil {
 		return "", "", "", err
 	}
@@ -158,17 +166,17 @@ func sinceTag(repo string) (tag, at, def string, err error) {
 		return "", "", "", nil
 	}
 	ref := "refs/remotes/origin/" + def
-	if _, err := versionGit(dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+def+":"+ref); err != nil {
+	if _, err := versionGit(gd, "fetch", "-q", "--no-tags", "origin", "+refs/heads/"+def+":"+ref); err != nil {
 		return "", "", "", err
 	}
-	list, err := versionGit(dir, "rev-list", "--first-parent", head) // ls-remote で読んだ先頭まで（取り直したあとに進んだ分は数えない）
+	list, err := versionGit(gd, "rev-list", "--first-parent", head) // ls-remote で読んだ先頭まで（取り直したあとに進んだ分は数えない）
 	if err != nil {
 		return "", "", "", err
 	}
 	for _, sha := range strings.Fields(list) {
 		if names := tags[sha]; len(names) > 0 {
 			sort.Strings(names)
-			when, err := versionGit(dir, "show", "-s", "--format=%ct", sha)
+			when, err := versionGit(gd, "show", "-s", "--format=%ct", sha)
 			if err != nil {
 				return "", "", "", err
 			}
@@ -179,7 +187,7 @@ func sinceTag(repo string) (tag, at, def string, err error) {
 			return names[len(names)-1], time.Unix(sec, 0).UTC().Format("2006-01-02T15:04:05Z"), def, nil
 		}
 	}
-	if shallow, err := versionGit(dir, "rev-parse", "--is-shallow-repository"); err == nil && shallow == "true" {
+	if shallow, err := versionGit(gd, "rev-parse", "--is-shallow-repository"); err == nil && shallow == "true" {
 		return "", "", "", fmt.Errorf("checkout が浅い clone で、%s の first-parent の上にタグが届かない", def)
 	}
 	return "", "", "", fmt.Errorf("origin にタグはあるが、%s の first-parent の上に1つも無い", def)
@@ -204,56 +212,37 @@ func mergedSince(repo, def, at string) (int, error) {
 	return n, nil
 }
 
-// versionRepoRoot は、dir そのものが git の repo であることを確かめる。読めなければ git の理由の 1 行を添える。
-func versionRepoRoot(dir string) error {
-	if _, err := versionGit(dir, "rev-parse", "--git-dir"); err != nil {
-		return fmt.Errorf("checkout を git の repo として読めない: %s（%v）", dir, err)
-	}
-	return nil
-}
-
-// versionGitDir は、clone の置き場 dir の git の置き場（dir/.git が在ればそれ、無ければ dir。bare の repo）を、環境変数の形で返す。
-// GIT_DIR を渡すと git は上のフォルダを辿らない。渡さないと、dir が repo でないとき（作りかけの clone・repo でないフォルダを指す
-// symlink・確かめたあとの差し替え）に、外側の repo（GHQ_ROOT を囲む repo）のタグと既定の branch を clone のものとして数える。
-// internal/triage の cloneGitDir と同じ。打つのは作業ツリーを要らない git だけなので、GIT_WORK_TREE は渡さない。
-func versionGitDir(dir string) string {
-	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		return "GIT_DIR=" + filepath.Join(dir, ".git")
-	}
-	return "GIT_DIR=" + dir
-}
-
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む（internal/triage の gitIn と同じ）。
 // 待つのは versionTimeout まで。過ぎたら git を止め、子のプロセスが出力を握っていても少し待って諦める。
-func versionGit(dir string, args ...string) (string, error) {
-	return versionRun("git", append([]string{"-C", dir, "-c", "url.https://github.com/.insteadOf=git@github.com:"}, args...)...)
+func versionGit(gd *spawn.GitDir, args ...string) (string, error) {
+	return versionWait("git "+args[0], func(ctx context.Context) *exec.Cmd {
+		return gd.CommandContext(ctx, spawn.GitHubHTTPS(args...)...)
+	})
 }
 
 func versionRun(name string, args ...string) (string, error) {
+	return versionWait(name+" "+args[0], func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, name, args...) })
+}
+
+// versionWait は command を versionTimeout まで待つ。what は誤りの文に出す command の名前。
+func versionWait(what string, command func(context.Context) *exec.Cmd) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, name, args...)
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if name == "git" {
-		c.Env = append(c.Env, versionGitDir(args[1])) // -C <dir>
-	}
+	c := command(ctx)
+	c.Env = append(c.Environ(), "GIT_TERMINAL_PROMPT=0")
 	c.WaitDelay = 5 * time.Second
 	var errb strings.Builder
 	c.Stderr = &errb
 	out, err := c.Output()
-	sub := args[0]
-	if name == "git" {
-		sub = args[4] // -C <dir> -c <insteadOf> の後ろ
-	}
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("%s %s: %s 待っても返らない", name, sub, versionTimeout)
+		return "", fmt.Errorf("%s: %s 待っても返らない", what, versionTimeout)
 	}
 	if err != nil {
 		msg := strings.TrimSpace(errb.String())
 		if i := strings.IndexByte(msg, '\n'); i >= 0 {
 			msg = msg[:i]
 		}
-		return "", fmt.Errorf("%s %s: %v %s", name, sub, err, msg)
+		return "", fmt.Errorf("%s: %v %s", what, err, msg)
 	}
 	return strings.TrimSpace(string(out)), nil
 }

@@ -454,40 +454,75 @@ func WriteState(path string, v any) error {
 // beforeWriteRename は一時ファイルを書いたあと置き換える前に呼ぶ（検査がここでフォルダを差し替える）。
 var beforeWriteRename = func() {}
 
-// writeFile は path のフォルダを1度だけ開いて持ち（os.OpenRoot）、そのフォルダに一時ファイルを O_EXCL で作って書き、
-// 同じフォルダの中で path の名前に置き換える。決まった一時の名前（<path>.tmp）で開くと、前もって置かれた symlink を
-// 辿って置き場の外を書き換えた。フォルダをパスで引き直すと、作ってから置き換えるまでの間にフォルダを差し替えられる。
-// 置き換え（rename）は path が symlink でも symlink の方を置き換え、指す先を書かない。
-func writeFile(path string, b []byte) (err error) {
-	root, err := os.OpenRoot(filepath.Dir(path))
+// WriteFile は b をそのまま path に書く（schema と照らさない。約束の JSON は Write で書く）。一時ファイルに書いてから置き換える。
+func WriteFile(path string, b []byte) error { return writeFile(path, b) }
+
+func writeFile(path string, b []byte) error {
+	s, err := Stage(path, b)
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // 読むだけのフォルダの fd
+	defer s.Discard()
+	beforeWriteRename()
+	return s.Commit()
+}
+
+// Staged は、一時ファイルに書き終えて、置き換えを待つファイル（Stage）。
+type Staged struct {
+	root      *os.Root
+	tmp, name string
+}
+
+// Stage は path のフォルダを1度だけ開いて持ち（os.OpenRoot）、そのフォルダに一時ファイルを O_EXCL で作って書く。
+// Commit が同じフォルダの中で path の名前に置き換える。使い終えたら Discard する。いくつかを書き終えてからまとめて置き換えるときに
+// 直に使い、1つを書くだけなら WriteFile を使う。
+// 決まった一時の名前（<path>.tmp）で開くと、前もって置かれた symlink を辿って置き場の外を書き換えた。フォルダをパスで引き直すと、
+// 作ってから置き換えるまでの間にフォルダを差し替えられる。
+// 置き換え（rename）は path が symlink でも symlink の方を置き換え、指す先を書かない。
+func Stage(path string, b []byte) (*Staged, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	s := &Staged{root: root, name: filepath.Base(path)}
 	var f *os.File
-	var tmp string
 	for range 100 {
-		tmp = ".tmp-" + strconv.FormatUint(rand.Uint64(), 36)
+		tmp := ".tmp-" + strconv.FormatUint(rand.Uint64(), 36)
 		f, err = root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644) // umask を引いた権限（os.WriteFile と同じ）
+		if err == nil {
+			s.tmp = tmp
+		}
 		if !errors.Is(err, fs.ErrExist) {
 			break
 		}
 	}
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = root.Remove(tmp) //nolint:errcheck // 一時ファイルの片付け。返す誤りは書けなかった方
+	if err == nil {
+		_, err = f.Write(b)
+		if cerr := f.Close(); err == nil {
+			err = cerr
 		}
-	}()
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
 	}
 	if err != nil {
-		return err
+		s.Discard()
+		return nil, err
 	}
-	beforeWriteRename()
-	return root.Rename(tmp, filepath.Base(path))
+	return s, nil
+}
+
+// Commit は一時ファイルを目的の名前に置き換える。
+func (s *Staged) Commit() error {
+	err := s.root.Rename(s.tmp, s.name)
+	if err == nil {
+		s.tmp = ""
+	}
+	return err
+}
+
+// Discard は、Commit していない一時ファイルを消し、開いたフォルダを閉じる。Commit のあとにも呼ぶ。
+func (s *Staged) Discard() {
+	if s.tmp != "" {
+		_ = s.root.Remove(s.tmp) //nolint:errcheck // 一時ファイルの片付け。返す誤りは書けなかった方
+		s.tmp = ""
+	}
+	_ = s.root.Close() //nolint:errcheck // 読むだけのフォルダの fd
 }

@@ -3,11 +3,13 @@
 package spawn
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -18,10 +20,10 @@ type repo struct {
 	clone, git *os.File
 }
 
-// OpenGitDir は、dir を確かめて開いたまま持つ。使い終えたら Close する。置き場は親のフォルダから O_NOFOLLOW で開く
+// OpenGitDirContext は、dir を確かめて開いたまま持つ。使い終えたら Close する。確かめの git は ctx の期限で止める。置き場は親のフォルダから O_NOFOLLOW で開く
 // （置き場が symlink なら断る）。git が置き場から見つける git の置き場を開き、それが置き場の .git（symlink でないフォルダ）か
 // 置き場そのもの（bare）と同じフォルダか、置き場の .git が gitdir: のファイルであることを、開いた fd で確かめる。
-func OpenGitDir(dir string) (*GitDir, error) {
+func OpenGitDirContext(ctx context.Context, dir string) (*GitDir, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -37,15 +39,16 @@ func OpenGitDir(dir string) (*GitDir, error) {
 		return nil, notRepo(err)
 	}
 	g := &GitDir{path: abs, repo: repo{clone: os.NewFile(uintptr(cfd), abs)}}
-	if err := g.pin(dir); err != nil {
+	if err := g.pin(ctx, dir); err != nil {
 		g.Close() //nolint:errcheck // 先の失敗を返す
 		return nil, err
 	}
 	return g, nil
 }
 
-func (g *GitDir) pin(dir string) error {
-	c := exec.Command("git", "-C", "/proc/self/fd/3", "rev-parse", "--absolute-git-dir")
+func (g *GitDir) pin(ctx context.Context, dir string) error {
+	c := exec.CommandContext(ctx, "git", "-C", "/proc/self/fd/3", "rev-parse", "--absolute-git-dir")
+	c.WaitDelay = time.Second
 	c.Env, c.ExtraFiles = gitEnv(), []*os.File{g.clone}
 	found, err := discover(c)
 	if err != nil {
@@ -81,16 +84,18 @@ func (g *GitDir) pin(dir string) error {
 	default:
 		return fmt.Errorf("%s の .git がフォルダでも gitdir: のファイルでもない（symlink など）", dir)
 	}
-	if _, err := g.Output("rev-parse", "--git-dir"); err != nil {
+	named := g.CommandContext(ctx, "rev-parse", "--git-dir")
+	named.WaitDelay = time.Second
+	if _, err := discover(named); err != nil {
 		return fmt.Errorf("%s を git の repo として読めない: %v", dir, err)
 	}
 	return nil
 }
 
-// Command は、確かめた置き場で git を打つ command（git -C <置き場> args…）を返す。環境は今の環境（受け継いだ GIT_DIR などは外す）。
+// CommandContext は、確かめた置き場で git を打つ command（git -C <置き場> args…）を返す。環境は今の環境（受け継いだ GIT_DIR などは外す）。
 // Env に足すときは、返った Env に append する。
-func (g *GitDir) Command(args ...string) *exec.Cmd {
-	c := exec.Command("git", append([]string{"-C", "/proc/self/fd/4"}, args...)...)
+func (g *GitDir) CommandContext(ctx context.Context, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", "/proc/self/fd/4"}, args...)...)
 	c.Env = append(gitEnv(), "GIT_DIR=/proc/self/fd/3")
 	c.ExtraFiles = []*os.File{g.git, g.clone}
 	return c

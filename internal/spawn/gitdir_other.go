@@ -3,6 +3,7 @@
 package spawn
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,8 +16,8 @@ type repo struct {
 	gitDir string
 }
 
-// OpenGitDir（Linux 以外）は、名指した置き場を git が repo として読め、GIT_DIR を渡さずに git が見つける置き場と同じかを確かめる。
-func OpenGitDir(dir string) (*GitDir, error) {
+// OpenGitDirContext（Linux 以外）は、名指した置き場を git が repo として読め、GIT_DIR を渡さずに git が見つける置き場と同じかを確かめる。
+func OpenGitDirContext(ctx context.Context, dir string) (*GitDir, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -26,11 +27,11 @@ func OpenGitDir(dir string) (*GitDir, error) {
 		gd = filepath.Join(abs, ".git")
 	}
 	g := &GitDir{path: abs, repo: repo{gitDir: gd}}
-	named, err := g.Output("rev-parse", "--absolute-git-dir")
+	named, err := discover(g.CommandContext(ctx, "rev-parse", "--absolute-git-dir"))
 	if err != nil {
 		return nil, fmt.Errorf("%s を git の repo として読めない: %v", dir, err)
 	}
-	c := exec.Command("git", "-C", abs, "rev-parse", "--absolute-git-dir")
+	c := exec.CommandContext(ctx, "git", "-C", abs, "rev-parse", "--absolute-git-dir")
 	c.Env = gitEnv()
 	found, err := discover(c)
 	if err != nil {
@@ -44,9 +45,9 @@ func OpenGitDir(dir string) (*GitDir, error) {
 	return g, nil
 }
 
-// Command は、確かめた置き場で git を打つ command（git -C <置き場> args…）を返す。
-func (g *GitDir) Command(args ...string) *exec.Cmd {
-	c := exec.Command("git", append([]string{"-C", g.path}, args...)...)
+// CommandContext は、確かめた置き場で git を打つ command（git -C <置き場> args…）を返す。
+func (g *GitDir) CommandContext(ctx context.Context, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", g.path}, args...)...)
 	c.Env = append(gitEnv(), "GIT_DIR="+g.gitDir)
 	return c
 }

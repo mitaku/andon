@@ -256,7 +256,7 @@ func TestApplyBriefFactsSayWhenUnchecked(t *testing.T) {
 	if err := runApply(f.l, "T-0002", 5, true, time.Now(), &dry); err != nil {
 		t.Fatalf("checkout が無いと apply が断る: %v", err)
 	}
-	if want := "apply は依頼の文が名指すパスを確かめられなかった（git ls-tree: "; !strings.Contains(dry.String(), want) {
+	if want := "apply は依頼の文が名指すパスを確かめられなかった（checkout を git の repo として読めない"; !strings.Contains(dry.String(), want) {
 		t.Errorf("checkout が無いとき、dry-run に %q が無い:\n%s", want, dry.String())
 	}
 }

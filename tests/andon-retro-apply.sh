@@ -264,6 +264,7 @@ HC_TERMINAL_ID=t50 kanban set "$w1" profile=claude >/dev/null
 jq '.repos = ["github.com/example/sample-site"]' "$dws/projects/sample-site/project.json" >"$tmp/p.json" && cp "$tmp/p.json" "$dws/projects/sample-site/project.json"
 git -C "$dws" -c user.name=o -c user.email=owner@example.com commit -qam repos
 git init -q "$tmp/ghq/github.com/example/sample-site"
+git -C "$tmp/ghq/github.com/example/sample-site" -c user.name=o -c user.email=owner@example.com commit -q --allow-empty -m はじめ
 [ "$(kanban show "$w1" --json | jq -r .issue.repo)" = github.com/example/sample-site ] || die "直す課題 $w1 の repo が案件の repo でない: $(kanban show "$w1" --json | jq -c .issue)"
 GHQ_ROOT=$tmp/ghq ANDON_WORKSPACE=$dws HC_TERMINAL_ID=t50 "$andon" issue start "$w1" --dry-run --json >"$tmp/dry" 2>"$tmp/err" || die "直す課題 $w1 の dry-run が落ちた: $(cat "$tmp/err")"
 jq -e --rawfile b "$k/issues/$w1/brief.md" '.brief == $b and ([.checks[] | select(.name == "copy") | .detail] == ["依頼書の ## Settings の写しは予約キーと合っている"])' "$tmp/dry" >/dev/null \

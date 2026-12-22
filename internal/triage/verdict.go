@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"andon/internal/contract"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -172,11 +173,7 @@ func runVerdict(l *ledger, id, key, value string, now time.Time, stdout io.Write
 		f.Verdicts = append(f.Verdicts, v)
 	}
 	slices.SortFunc(f.Verdicts, func(a, b verdict) int { return strings.Compare(a.Key, b.Key) })
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, marshalJSON(f), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := contract.WriteFile(path, marshalJSON(f)); err != nil {
 		return err
 	}
 	word := "閉じてよい"

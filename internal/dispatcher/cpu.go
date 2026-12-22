@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"andon/internal/contract"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -907,12 +908,7 @@ func writeCPULast(dir string, l cpuLast) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, ".last.json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return contract.WriteFile(filepath.Join(dir, ".last.json"), b)
 }
 
 // pruneCPU は日の名前（YYYY-MM-DD.jsonl）が cpuKeep 日より前のファイルを消す。ほかの名前のファイルには触らない。

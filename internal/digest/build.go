@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,6 +62,9 @@ var pageTmpl string
 
 var page = template.Must(template.New("digest").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }}).Parse(pageTmpl))
 
+// stage は一時ファイルに書く口（検査が差し替えて、書けない回を作る）。
+var stage = contract.Stage
+
 // Build は課題 id の入力と担当の JSON b から digest.json・digest.html・message.txt を書き、書いたパスを返す。
 // 照らして通らなければ理由を1行ずつ返し、何も書かない。
 func Build(env Env, id string, b []byte) ([]string, []string) {
@@ -93,15 +95,18 @@ func Build(env Env, id string, b []byte) ([]string, []string) {
 		b    []byte
 	}{{digestFile, dj}, {htmlFile, html}, {messageFile, []byte(msg)}}
 	var paths []string
+	var staged []*contract.Staged
 	for _, f := range files {
 		p := filepath.Join(d, f.name)
-		if err := os.WriteFile(p+".tmp", f.b, 0o644); err != nil {
+		s, err := stage(p, f.b)
+		if err != nil {
 			return nil, []string{err.Error()}
 		}
-		paths = append(paths, p)
+		defer s.Discard()
+		staged, paths = append(staged, s), append(paths, p)
 	}
-	for _, p := range paths {
-		if err := os.Rename(p+".tmp", p); err != nil {
+	for _, s := range staged {
+		if err := s.Commit(); err != nil {
 			return nil, []string{err.Error()}
 		}
 	}

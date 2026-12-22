@@ -312,7 +312,7 @@ func placeLocal(env Env, r tray.Report) (url, path string, err error) {
 		return "", "", err
 	}
 	name := r.Name + ".html"
-	if err := writeAtomic(filepath.Join(dir, name), r.Body); err != nil {
+	if err := contract.WriteFile(filepath.Join(dir, name), r.Body); err != nil {
 		return "", "", err
 	}
 	return "", "files/" + name, nil
@@ -337,18 +337,10 @@ func placeRemote(remote *tray.Remote, r tray.Report) (string, error) {
 
 // writeMessage は短い文の控え（message.txt）を一時ファイル＋rename で書く。
 func writeMessage(env Env, id, msg string) error {
-	if err := writeAtomic(filepath.Join(dir(env.Root, id), messageFile), []byte(msg)); err != nil {
+	if err := contract.WriteFile(filepath.Join(dir(env.Root, id), messageFile), []byte(msg)); err != nil {
 		return fmt.Errorf("%s を書けない: %v", messageFile, err)
 	}
 	return nil
-}
-
-func writeAtomic(dst string, b []byte) error {
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, dst)
 }
 
 // plan は今回の送り先の行。先頭は files で、済んだ行は残す（同じ kind へ2度送らない）。

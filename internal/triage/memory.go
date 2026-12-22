@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"andon/internal/contract"
 	"crypto/sha1"
 	"encoding/hex"
 	"os"
@@ -118,12 +119,7 @@ func removeMemory(path, key string) (bool, error) {
 	if len(kept) == len(lines) {
 		return true, nil
 	}
-	tmp := index + ".triage.tmp"
-	if err := os.WriteFile(tmp, []byte(strings.Join(kept, "")), 0o644); err != nil {
-		return true, fail("目録を書けない")
-	}
-	if err := os.Rename(tmp, index); err != nil {
-		os.Remove(tmp) //nolint:errcheck // 先の失敗を返すので、片付けの失敗は見ない
+	if err := contract.WriteFile(index, []byte(strings.Join(kept, ""))); err != nil {
 		return true, fail("目録を書けない")
 	}
 	return true, nil

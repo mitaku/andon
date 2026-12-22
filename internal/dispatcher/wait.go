@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"andon/internal/contract"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,10 +123,7 @@ func wait(slug, addr string, deadline, last time.Time, stderr io.Writer) int {
 	me := waiter{Terminal: addr, PID: os.Getpid(), Token: fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())}
 	b, err := json.Marshal(me)
 	path := waitPath(slug)
-	if err != nil || os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path+".tmp."+strconv.Itoa(me.PID), b, 0o644) != nil {
-		return 0
-	}
-	if os.Rename(path+".tmp."+strconv.Itoa(me.PID), path) != nil {
+	if err != nil || os.MkdirAll(filepath.Dir(path), 0o755) != nil || contract.WriteFile(path, b) != nil {
 		return 0
 	}
 	mine := func() bool {

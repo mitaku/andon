@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"andon/internal/contract"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -344,7 +345,7 @@ func ownerWordsNote(slug string, in hookInput) string {
 		if b, err := os.ReadFile(path); err == nil && string(b) == key {
 			return ""
 		}
-		if os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path+".tmp", []byte(key), 0o644) != nil || os.Rename(path+".tmp", path) != nil {
+		if os.MkdirAll(filepath.Dir(path), 0o755) != nil || contract.WriteFile(path, []byte(key)) != nil {
 			return ""
 		}
 	}
@@ -378,10 +379,7 @@ func noteStop(slug, addr string, self *terminal, in hookInput) {
 	if err != nil {
 		return
 	}
-	path := stopPath(slug)
-	if os.WriteFile(path+".tmp", b, 0o644) == nil {
-		os.Rename(path+".tmp", path) //nolint:errcheck // 控えは試すだけで、無ければ drain は控え無しで進む
-	}
+	contract.WriteFile(stopPath(slug), b) //nolint:errcheck // 控えは試すだけで、無ければ drain は控え無しで進む
 }
 
 func takeStop(slug string) (stopNote, bool) {

@@ -222,16 +222,22 @@ func TestWithBriefLineSameLine(t *testing.T) {
 	}
 }
 
-// origin が github.com の SSH の URL（git@github.com:）でも、既定の branch を聞くのと取り直すのを両方 HTTPS で打ち、取り直せる。
+// origin が github.com の SSH の URL（git@github.com: と ssh://git@github.com/）でも、既定の branch を聞くのと取り直すのを両方 HTTPS で打ち、取り直せる。
 // セルには SSH 鍵が無い。偽の git は、HTTPS への書き換えを渡された呼び出しだけを手元の origin へ向け、ほかは SSH で落とす。
 // 書き換えは定数の名前でなく字面で照らす（定数の誤字を素通りさせない）。
 func TestFetchDefaultBranchSSHOrigin(t *testing.T) {
+	for _, from := range []string{"git@github.com:", "ssh://git@github.com/"} {
+		t.Run(from, func(t *testing.T) { fetchSSHOrigin(t, from) })
+	}
+}
+
+func fetchSSHOrigin(t *testing.T, from string) {
 	ghq := t.TempDir()
 	t.Setenv("GHQ_ROOT", ghq)
 	dir := filepath.Join(ghq, "github.com/example/app")
 	decisionsOrigin(t, dir)
 	origin := strings.TrimSpace(gitRemote(t, dir))
-	decisionsGit(t, dir, "remote", "set-url", "origin", "git@github.com:example/app")
+	decisionsGit(t, dir, "remote", "set-url", "origin", from+"example/app")
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +246,7 @@ func TestFetchDefaultBranchSSHOrigin(t *testing.T) {
 	fake := "#!/bin/bash\n" +
 		"args=()\n" +
 		"for a in \"$@\"; do\n" +
-		"  if [ \"$a\" = 'url.https://github.com/.insteadOf=git@github.com:' ]; then a='url.file://" + origin + ".insteadOf=git@github.com:example/app'; fi\n" +
+		"  if [ \"$a\" = 'url.https://github.com/.insteadOf=" + from + "' ]; then a='url.file://" + origin + ".insteadOf=" + from + "example/app'; fi\n" +
 		"  args+=(\"$a\")\n" +
 		"done\n" +
 		"GIT_SSH_COMMAND=false exec " + real + " \"${args[@]}\"\n"
