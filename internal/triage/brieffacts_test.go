@@ -251,13 +251,37 @@ func TestApplyBriefFactsSayWhenUnchecked(t *testing.T) {
 	}
 
 	f.place(t, map[string]string{f.repo: f.head}, []string{brief})
-	t.Setenv("GHQ_ROOT", t.TempDir())
+	ghq := t.TempDir()
+	t.Setenv("GHQ_ROOT", ghq)
 	var dry bytes.Buffer
 	if err := runApply(f.l, "T-0002", 5, true, time.Now(), &dry); err != nil {
 		t.Fatalf("checkout が無いと apply が断る: %v", err)
 	}
-	if want := "apply は依頼の文が名指すパスを確かめられなかった（checkout を git の repo として読めない"; !strings.Contains(dry.String(), want) {
+	want = "apply は依頼の文が名指すパスを確かめられなかった（checkout を git の repo として読めない（" + factsRepo + " の clone を git の repo として読めない: "
+	if !strings.Contains(dry.String(), want) {
 		t.Errorf("checkout が無いとき、dry-run に %q が無い:\n%s", want, dry.String())
+	}
+	now := time.Now()
+	if err := runApply(f.l, "T-0002", 5, false, now, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	made, err := filepath.Glob(filepath.Join(f.l.dir, "issues", "*", "brief.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range made {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found = found || strings.Contains(string(b), want)
+		if strings.Contains(string(b), ghq) {
+			t.Errorf("依頼書に clone の絶対パスが載った:\n%s", b)
+		}
+	}
+	if !found {
+		t.Errorf("足した課題の依頼書に %q が無い", want)
 	}
 }
 
@@ -333,6 +357,9 @@ func TestBriefFactsSaySourceUnreadable(t *testing.T) {
 		if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（") {
 			t.Errorf("読めない report.md を報告の無い出どころと読んだ:\n%q", got)
 		}
+		if strings.Contains(strings.Join(got, "\n"), f.l.dir) {
+			t.Errorf("kanban の絶対パスが載った:\n%q", got)
+		}
 	})
 }
 
@@ -355,8 +382,11 @@ func TestBriefFactsReadMemoryTime(t *testing.T) {
 	// 変種: memory のファイルを読めなければ、時刻が無いと読まず、確かめられなかったと書く
 	gone := map[string]string{key: filepath.Join(t.TempDir(), "verify-facts.md")}
 	got = f.l.briefFacts(f.fixOf(key, "cmd/kanban/start_worktree_test.go と tests/docs を直す"), map[string]string{f.repo: f.head}, gone)[key]
-	if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（出どころの memory verify-facts.md を読めない") {
+	if len(got) != 3 || !strings.HasPrefix(got[2], "- 出どころより後の変更は確かめられなかった（出どころの memory verify-facts.md を読めない: stat <パス>: ") {
 		t.Errorf("読めない memory を時刻の無い出どころと読んだ:\n%q", got)
+	}
+	if strings.Contains(strings.Join(got, "\n"), filepath.Dir(gone[key])) {
+		t.Errorf("memory の絶対パスが載った:\n%q", got)
 	}
 }
 
