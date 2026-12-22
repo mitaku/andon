@@ -597,7 +597,7 @@ fl12='- 無い: not-a-root/guide.md（根の直下に not-a-root も無い）'
 fl13='- 根からは無い: only/x.md（同じ名前で終わるパスが 2 件ある）'
 fl7="apply は依頼の文が名指すパスを確かめられなかった（collect の記録に $fother の main が無い）。着手の前に実物と照らす"
 fl8="- 出どころより後の変更は確かめられなかった（出どころ $fw2 の report.json を読めない"
-fl10="apply は依頼の文が名指すパスを確かめられなかった（git ls-tree: "
+fl10="apply は依頼の文が名指すパスを確かめられなかった（checkout を git の repo として読めない（$fthird の clone を git の repo として読めない: "
 fl11="- 出どころ $fw3 の報告（$fat）より後に変わった: cmd/kanban/start_worktree_test.go（${f868:0:8} 2026-12-06 #868）"
 fl9="- 出どころの memory verify-facts.md（$fat）より後に変わった: cmd/kanban/start_worktree_test.go（${f868:0:8} 2026-12-06 #868）"
 step "tr-brief-facts: Chief of Staff（tc）が andon triage apply --dry-run を打つ" env KANBAN_ROOT="$tmp/facts" "$andon" triage apply "$ft" --dry-run --max-issues 10
@@ -647,6 +647,11 @@ grep -qxF -e "$fl9" <<<"${fbs[5]}" \
 grep -qF -e "$fl10" <<<"${fbs[6]}" \
   && ok "tr-brief-facts: collect の記録に main が在っても checkout を読めない repo の依頼書に、確かめられなかったと 1 行で書く" \
   || fail "tr-brief-facts: checkout を読めない repo の依頼書に、確かめられなかった行が無い"
+# 理由の行に、clone の置き場（一時の置き場の下）もほかの絶対パスも載らない。行が無いときは見たことにしない
+fwhy=$(grep -F 'apply は依頼の文が名指すパスを確かめられなかった（' <<<"${fbs[6]}")
+[ -n "$fwhy" ] && ! grep -qF -e "$tmp" <<<"${fbs[6]}" && ! grep -qE "(^|[[:space:]（'\"])/[^[:space:]]" <<<"$fwhy" \
+  && ok "tr-brief-facts: checkout を読めない repo の依頼書に、clone の絶対パスが載らない" \
+  || fail "tr-brief-facts: checkout を読めない repo の依頼書に、clone の絶対パスが載ったか、確かめられなかった行が無い"
 grep -qxF -e "$fl11" <<<"${fbs[7]}" \
   && ok "tr-brief-facts: report.md が無く report.json だけがある出どころは report.json の時刻で読み、その後の commit を並べる" \
   || fail "tr-brief-facts: report.md の無い出どころの依頼書に「より後に変わった」の行が無い"

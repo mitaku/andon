@@ -256,7 +256,8 @@ func laterCommits(dir, commit string, since time.Time, skipPR int, paths []strin
 
 // briefFacts は、fix と bundle の項目ごとに、依頼の文が名指すパスを、collect が取った課題の repo の既定の branch の
 // commit で確かめた事実の行を返す（無ければ key が無い）。行は依頼書と --dry-run の出力に載る。
-// 確かめられないとき（collect の記録にその repo の main が無い・checkout や commit を読めない）は、そのことを 1 行で書く。
+// 確かめられないとき（collect の記録にその repo の main が無い・checkout や commit を読めない）は、そのことを 1 行で書く
+// （理由の中のセルの絶対パスは hidePaths で伏せる）。
 func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath map[string]string) map[string][]string {
 	facts := map[string][]string{}
 	trees := map[string]repoTree{}
@@ -280,7 +281,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 		}
 		dir, err := spawn.RepoPath(repo)
 		if err != nil {
-			cant(err.Error())
+			cant(hidePaths(err, "", repo))
 			continue
 		}
 		tree, read := trees[repo]
@@ -290,7 +291,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 				continue
 			}
 			if tree, err = readTree(dir, commit); err != nil {
-				troubles[repo] = visible(err.Error())
+				troubles[repo] = hidePaths(err, dir, repo)
 				cant(troubles[repo])
 				continue
 			}
@@ -304,7 +305,7 @@ func (l *ledger) briefFacts(items []item, commits map[string]string, memoryPath 
 			later, err = laterCommits(dir, commit, at, pr, present)
 		}
 		if err != nil {
-			lines = append(lines, "- 出どころより後の変更は確かめられなかった（"+visible(err.Error())+"）")
+			lines = append(lines, "- 出どころより後の変更は確かめられなかった（"+hidePaths(err, dir, repo)+"）")
 		}
 		for _, p := range present {
 			cs := later[p]
@@ -375,8 +376,18 @@ type mainRead struct {
 	why    string
 }
 
-// absPathRe は、誤りの文に出る絶対パス（git が見つけた置き場など）。依頼書にセルのパスを書かないために伏せる。
+// absPathRe は、誤りの文に出る絶対パス（git が見つけた置き場など）。
 var absPathRe = regexp.MustCompile(`(^|[\s（'"])/[^\s（）'"]+`)
+
+// hidePaths は、確かめられなかった理由の err を依頼書に載せる 1 行にする。依頼書にセルのパスを書かないために、repo の clone の
+// 置き場 dir は「<repo> の clone」に、ほかの絶対パスは「<パス>」に置き換える。dir が分からなければ空で渡す。
+func hidePaths(err error, dir, repo string) string {
+	s := err.Error()
+	if dir != "" {
+		s = strings.ReplaceAll(s, dir, repo+" の clone")
+	}
+	return visible(absPathRe.ReplaceAllString(s, "${1}<パス>"))
+}
 
 // readMain は、repo の既定の branch を pathFactsWait の内で取り直し、その木を読む。
 func readMain(repo string) mainRead {
@@ -384,18 +395,15 @@ func readMain(repo string) mainRead {
 	defer cancel()
 	dir, err := spawn.RepoPath(repo)
 	if err != nil {
-		return mainRead{why: visible(err.Error())}
-	}
-	hide := func(err error) string {
-		return visible(absPathRe.ReplaceAllString(strings.ReplaceAll(err.Error(), dir, repo+" の clone"), "${1}<パス>"))
+		return mainRead{why: hidePaths(err, "", repo)}
 	}
 	commit, err := latestMainCtx(ctx, repo)
 	if err != nil {
-		return mainRead{why: "既定の branch の commit を取れない: " + hide(err)}
+		return mainRead{why: "既定の branch の commit を取れない: " + hidePaths(err, dir, repo)}
 	}
 	out, err := gitInCtx(ctx, dir, "ls-tree", "-r", "-t", "--name-only", "-z", commit)
 	if err != nil {
-		return mainRead{why: hide(err)}
+		return mainRead{why: hidePaths(err, dir, repo)}
 	}
 	return mainRead{commit: commit, tree: parseTree(out)}
 }
