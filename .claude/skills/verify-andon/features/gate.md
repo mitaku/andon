@@ -49,20 +49,23 @@
 - **古い base を読む（`gt-stale-base`）。** `drive.sh` は読まない。当てた時刻より後の記録のうち、理由が「base が古い」で始まるものか `base_ahead` を持つものを `jq -r 'select(any(.reasons[]?; startswith("base が古い")) or has("base_ahead")) | [.id, .head, .at, .decision, (.reasons[0] // "")] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読む。jq が 0 以外で終わったら、壊れた記録より後ろを読み落としているので未確認と書く。当てた時刻より後の記録が 1 つも出なければ動いた。出たら落ちたと書く。当てたあとに main で検査の置き場（`CheckPlaces` の glob）が変わらなかった回は、守りが試されていないので、記録が出なくても未確認と書く。
 - **仕組みが働く repo の印を読む（`gt-reserve`）。** `drive.sh` は読まない。当てた時刻より後の記録を `jq -r 'select(.decision == "approve" or .decision == "needs_human" or .decision == "fix") | [.id, .head, .at, .decision, (.reserve_update // false), (.reasons[0] // "")] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読み、repo の ruleset を `gh api repos/<owner>/<repo>/rules/branches/<既定の branch>` で読む。ruleset が base の最新と印の両方を求めていない repo で `reserve_update` が無く、両方を求める repo で `reserve_update` が `true` で、どちらでも理由に「base が古い」が無ければ動いた。当てたあとに記録が無ければ未確認と書く。ruleset を戻したあとの回し直しは、dispatcher の端末のログ（`hc read dispatcher`）に「<id> の gate の判定（approve）は、仕組みが働く repo として列で取り込みを待つが、repo が働かない repo に変わった（<理由>）。gate を回し直す」が課題ごとに 1 回出て、その課題の同じ head の記録が `reserve_update` を持たずに作り直されれば（`at` が戻した時刻より後）動いた。`needs_human` の課題か merge: person の課題にこの行が出たら落ちたと書く。戻した時刻に `reserve_update: true` で、merge: auto の approve の open の `review` の課題が無ければ、回し直しは未確認と書く。読めない巡は、dispatcher の端末のログに「<id> の仕組みが働く repo かを確かめられない（<読めない理由>。働かない repo に変わったと読まず、次に聞く巡で聞き直す。続けて <n> 回目）」が出る。その行の課題について、同じ巡に「gate を回し直す」の行が無く、同じ head の記録の `at` がその行の時刻より前のままなら動いた。この行が当てた時刻より後に 1 つも無ければ（GitHub が読めた回）、読めない巡は未確認と書く。続けて読めないときの知らせは、<n> が 10 の行（「続けて 10 回目」）で決める。<n> は merge の記録に残るので、dispatcher を途中で起動し直すと、ログは途中の <n> から始まる。1 から並んでいなくてよい。<n> が 10 の行が残っている課題について、Chief of Staff の端末の画面に「<id> gate: <判定>（仕組みが働く repo かを 10 回続けて読めない: <読めない理由>…」で始まり「。仕組みが働く repo かを続けて読めず、ruleset を戻したときの回し直しが止まっている」で終わる通知の行が 1 回だけ出て、<n> が 11 以上の行のあとに同じ通知の行が増えなければ、知らせは動いた。<n> が 10 の行が残っていない（10 に届いた課題が無い・その行の時刻がログの残っている範囲より前・古い andon で行に「続けて」が無い）か、Chief of Staff の画面がその時刻の行を残していなければ、知らせは未確認と書く。<n> が 10 の行があるのに通知の行が無ければ、落ちたと書く。ログが当てた時刻から残っているかは「予約と列を読む（`gt-queue`）」の形で確かめ、残っていない間は未確認と書く。
 - **取り込みを引き継いだ記録を読む（`gt-carry`）。** `drive.sh` は読まない。当てた時刻より後の記録を `jq -r 'select(has("carried_from")) | [.id, .head, .at, .decision, .carried_from] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読む。`carried_from` を持つ記録の理由に「report.json の commit が PR の head と違う」が無ければ動いた。取り込みの形の head を `fix` で返した回は、担当の画面（`hc read <address>`）に「直す前に git pull --ff-only で branch の先を受ける。」があることも読む。`carried_from` の記録が無ければ未確認と書く。
-- **数えないレビューの名指しを読む（`gt-review-named`）。** `drive.sh` は読まない。当てた時刻より後の記録のうち、理由に「はレビューに数えない」を含むものを `jq -r 'select(any(.reasons[]?; contains("はレビューに数えない"))) | [.id, .head, .at, (.reasons[] | select(contains("はレビューに数えない")) | capture("子課題 (?<ids>[^ ]+) は").ids)] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読む。この jq が 0 以外で終わったら、壊れた記録より後ろの記録を黙って読み落としているので、出た行があっても全体を未確認と書く。`andon issue submit` の断りの文は gate の記録に残らないので、担当のセッションの記録から `grep -h 'はレビューに数えない' "$CLAUDE_CONFIG_DIR"/projects/*/*.jsonl | jq -r 'select(.timestamp >= "<当てた時刻>") | [.. | strings | select(contains("レビューが missing: 子課題")) | capture("子課題 (?<ids>[^ ]+) は").ids] | unique[]'` で引き、gate の記録の子課題と合わせる。grep が 2 以上か jq が 0 以外で終わったら、同じく全体を未確認と書く。子課題を「,」で割り、1つずつ `kanban show <子課題> --json | jq -er .issue.profile` で profile を引く。どれも `-review` で終われば動いた。`-review` で終わらない子課題が1つでもあれば落ちた。`kanban show` か jq が 0 以外で終わるか、profile が空なら、その子課題は未確認と書く（動いたと数えない）。当てた時刻より後に当たる記録が gate にもセッションにも無ければ未確認と書く。
+- **数えないレビューの名指しを読む（`gt-review-named`）。** `drive.sh` は読まない。gate の記録は dispatcher が書くので、検証する commit を当てた回の記録（`/opt/andon/applied.json`）の `switched_at`（dispatcher が切り替わった時刻）より後のものだけを読む。その回に `switched_at` が無ければ、gate の記録を読まずに未確認と書く。その間の記録のうち、理由に「はレビューに数えない」を含むものを `jq -r 'select(any(.reasons[]?; contains("はレビューに数えない"))) | [.id, .head, .at, (.reasons[] | select(contains("はレビューに数えない")) | capture("子課題 (?<ids>[^ ]+) は").ids)] | @tsv' projects/*/kanban/issues/*/library/gate/*.json` で読む。この jq が 0 以外で終わったら、壊れた記録より後ろの記録を黙って読み落としているので、出た行があっても全体を未確認と書く。`andon issue submit` の断りの文は gate の記録に残らないので、担当のセッションの記録から `grep -h 'はレビューに数えない' "$CLAUDE_CONFIG_DIR"/projects/*/*.jsonl | jq -r 'select(.timestamp >= "<当てた時刻>") | [.. | strings | select(contains("レビューが missing: 子課題")) | capture("子課題 (?<ids>[^ ]+) は").ids] | unique[]'` で引き、gate の記録の子課題と合わせる。grep が 2 以上か jq が 0 以外で終わったら、同じく全体を未確認と書く。子課題を「,」で割り、1つずつ `kanban show <子課題> --json | jq -er .issue.profile` で profile を引く。どれも `-review` で終われば動いた。`-review` で終わらない子課題が1つでもあれば落ちた。`kanban show` か jq が 0 以外で終わるか、profile が空なら、その子課題は未確認と書く（動いたと数えない）。当てた時刻より後に当たる記録が gate にもセッションにも無ければ未確認と書く。
 - **道具を入れてから検査を回したかを読む（`gt-tools`）。** `drive.sh` は読まない。Chief of Staff に、セルの条件表（`gate.local.json`）が検査の command（`check`）を持つ repo で、試しの課題を `review` まで進めてもらう。試しの PR は、`mise.toml` にセルにまだ入っていない道具のバージョンを書き（`mise ls --installed <道具>` に出ないもの）、検査の command がその道具を使う形にする。道具がもう入っているセルでは、入れる手を通らなくても検査が通るので、通った記録を入れた証拠にできない。そのときは未確認と書く。積んだ課題（`stacked_on` を持つ課題）は、判定しない回が問いにならないので試しに使わない。gate が当たっていた間に書いた記録のうち、検査の command を回した（`checks` が空でない）その repo の記録を、head の commit の `mise.toml` と一緒に読む。`checks` が空の記録は、gate が検査の command を回さず `mise install` も打たないので数えない。
 
   ```
   bash -euo pipefail -s <検証する commit> <owner>/<repo> <<'SH'
   ws=${ANDON_WORKSPACE:-/workspace}
-  # 当たっていた間: 検証する commit を続けて当てた最初の回から、次に当てた回まで（dispatcher が切り替わった時刻。無ければ当てた時刻）
+  # 当たっていた間: 検証する commit を続けて当てた最初の回から、次に当てた回まで（dispatcher が切り替わった時刻）。
+  # 最初の回に switched_at が無ければ、前のパッケージの dispatcher が書いた記録と見分けられないので読まない（「-」で受ける）。次の回に無ければ当てた時刻まで読む
   w=$(jq -r --arg c "$1" '([{commit, applied_at, switched_at}] + (.previous // [])) as $a
     | first(range(0; $a | length) | select(($c | length) >= 7 and ($a[.].commit | startswith($c)))) as $i
-    | [($a[$i:] | until(length < 2 or .[1].commit != .[0].commit; .[1:]) | .[0] | .switched_at // .applied_at // ""),
-       (if $i == 0 then "" else ($a[$i - 1] | .switched_at // .applied_at // "") end)] | @tsv' "${ANDON_HOME:-/opt/andon}/applied.json") \
+    | def sw: .switched_at | if type == "string" and . != "" then . else null end;
+      [($a[$i:] | until(length < 2 or .[1].commit != .[0].commit; .[1:]) | .[0] | sw // "-"),
+       (if $i == 0 then "" else ($a[$i - 1] | sw // .applied_at // "") end)] | @tsv' "${ANDON_HOME:-/opt/andon}/applied.json") \
     || { echo '未確認: 当てた記録を読めない'; exit 3; }
   [ -n "$w" ] || { echo "未確認: $1 を当てた記録が無い（7 字に足りないか、古くて残っていない）"; exit 3; }
   IFS=$'\t' read -r d_at d_until <<<"$w"
+  [ "$d_at" != - ] || { echo "未確認: $1 を当てた回の記録に switched_at が無い（dispatcher が切り替わった時刻が決まらない）"; exit 3; }
   [[ "$d_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] || { echo "未確認: $1 を当てた時刻を読めない"; exit 3; }
   echo "当たっていた間: $d_at から ${d_until:-今}まで"
   repo=github.com/$2
@@ -114,8 +117,9 @@
     || { echo '未確認: 照らす文が今の main の gate に無い（手順の文が古い）'; exit 3; }
   d_at=$(jq -r --arg c "$1" '([{commit, applied_at, switched_at}] + (.previous // [])) as $a
     | first(range(0; $a | length) | select(($c | length) >= 7 and ($a[.].commit | startswith($c)))) as $i
-    | $a[$i:] | until(length < 2 or .[1].commit != .[0].commit; .[1:]) | .[0] | .switched_at // .applied_at // ""' "${ANDON_HOME:-/opt/andon}/applied.json") \
+    | $a[$i:] | until(length < 2 or .[1].commit != .[0].commit; .[1:]) | .[0] | .switched_at | if type == "string" and . != "" then . else "-" end' "${ANDON_HOME:-/opt/andon}/applied.json") \
     || { echo '未確認: 当てた記録を読めない'; exit 3; }
+  [ "$d_at" != - ] || { echo "未確認: $1 を当てた回の記録に switched_at が無い（dispatcher が切り替わった時刻が決まらない）"; exit 3; }
   [[ "$d_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] || { echo "未確認: $1 を当てた時刻を読めない"; exit 3; }
   j=$(kanban show "$2" --json) || { echo "未確認: $2 を kanban から読めない"; exit 3; }
   jq -e '(.questions | type) == "array" and (.questionsBroken // "") == ""' <<<"$j" >/dev/null || { echo "未確認: $2 の問いを読めない"; exit 3; }
@@ -141,8 +145,9 @@
 
   ```
   bash -euo pipefail -s <検証する commit> <<'SH'
-  since=$(jq -r --arg c "$1" 'select(($c | length) >= 7 and (.commit | startswith($c))) | .switched_at // .applied_at' /opt/andon/applied.json)
+  since=$(jq -r --arg c "$1" 'select(($c | length) >= 7 and (.commit | startswith($c))) | .switched_at | if type == "string" and . != "" then . else "-" end' /opt/andon/applied.json)
   [ -n "$since" ] || { echo '未確認: 検証する commit は今の commit でない（その間のログはもう無い）'; exit 3; }
+  [ "$since" != - ] || { echo "未確認: $1 を当てた回の記録に switched_at が無い（dispatcher が切り替わった時刻が決まらない）"; exit 3; }
   s=$(date -d "$since" +%s)
   j=$(hc read dispatcher --json --lines 100000) || { echo '未確認: dispatcher の端末を読めない'; exit 3; }
   jq -e '.complete == true' <<<"$j" >/dev/null || { echo '未確認: dispatcher の画面の履歴を読み切れない'; exit 3; }

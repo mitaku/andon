@@ -197,6 +197,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `docs/ledger.md`・`tests/kanban/`・消した（動かした）`docs/` の文書 | `kanban.sh` を足す |
 | `tests/host/` | `host.sh` を足す |
 | `tests/package/` | `package.sh` を足す（`package.sh` の節。入口の `tests/package.sh` が順に読む） |
+| `tests/` の下の `.sh` と台本（`.py`・`.js`・`.mjs`・`.cjs`・`.ts`）。消したときも | `package.sh` を足す（節 67 が全部を読み、文の字面を固定する検査の文が増えると落とす）。ほかの行が「足さない」とする `tests/lib/scope.sh` などでも足す |
 | `.yomiyasu-words/` | `package.sh` を足す（yomiyasu の許可の一覧。節の `tests/package/23-yomiyasu-words.sh` が正と突き合わせる。image には入らない） |
 | `.claude/hooks/test-shell-edit` | `shell-edit-hook.sh` を足す（検査のシェルを Bash で書き換える呼び出しと、2 分を超えうる検査を Bash の前で走らせる呼び出しを断る、この repo の Claude Code のフック。image には入らない。`.claude/settings.json` は知らないパスとして `image.sh` 以外の全部） |
 | `.claude/hooks/tests-run-edit`・`tests/run`・`tests/isolation` | `tests-run-edit-hook.sh` を足す（裏の `tests/run` や直に回した検査の台本が走っている間、同じ worktree への書き込みを断る、この repo の Claude Code のフック。image には入らない。`tests/isolation` は写し終えると写しの中の台本へ移り、そのあとの書き込みをフックが断らないことを同じ検査が見る）。`tests/isolation` では `isolation-reap.sh` も足す（回し終えたときと TERM で止めたときに、その回の一時の置き場を持つプロセスを残さないことを見る） |
