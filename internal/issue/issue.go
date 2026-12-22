@@ -381,9 +381,6 @@ func (c *ctx) passedAt(head string) map[string]bool {
 	return out
 }
 
-// buildFailedRe は、go test がビルドかセットアップに失敗して落ちたときの行（「FAIL	<package> [build failed]」）。
-var buildFailedRe = regexp.MustCompile(`(?m)^FAIL\t\S+ \[(?:build|setup) failed\]`)
-
 // variantRuns は、変種の行が指す記録のうち、変種が前の回のレビューの見た木で同じ誤りになったことを示すものを数える。
 // 数えるのは、fail を期待して 1〜125 で終わり、前の回のレビューが見た commit（findings.json の commit）で撮り、前の回のレビュアーの
 // 課題ができたあと（created より後）に始め、出力が残り、ビルドの失敗で落ちていない記録だけ。同じ番号と、前の記録と同じ command の
@@ -444,7 +441,7 @@ func (c *ctx) variantRuns(runs []string, last *lastReview, head string) (good in
 			problems = append(problems, fmt.Sprintf("記録 %d の出力 %s が無い", n, r.Output))
 			continue
 		}
-		if buildFailedRe.Match(out) {
+		if contract.BuildFailed(out) {
 			problems = append(problems, fmt.Sprintf("記録 %d はビルドの失敗で落ちた（指摘と同じ誤りで落ちていない）", n))
 			continue
 		}

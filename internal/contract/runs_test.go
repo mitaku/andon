@@ -30,6 +30,39 @@ func putRun(t *testing.T, library string, n int, expect string, code int, commit
 	}
 }
 
+// buildFailedOut は go test がパッケージのビルドに失敗したときの出力（狙った検査は走っていない）。
+const buildFailedOut = "# example.com/app/a\na/a_test.go:9:2: undefined: Missing\nFAIL\texample.com/app/a [build failed]\nFAIL\n"
+
+// testFailedOut は go test の狙った検査が落ちたときの出力。
+const testFailedOut = "--- FAIL: TestTarget (0.00s)\n    a_test.go:12: 誤りが残っている\nFAIL\nFAIL\texample.com/app/a\t0.012s\nFAIL\n"
+
+// putLog は記録 n の出力を書き換える。
+func putLog(t *testing.T, library string, n int, out string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(library, RunOutput(n)), []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 出力の行の頭にない「FAIL\t… [build failed]」（検査の文の中の写しなど）はビルドの失敗と読まない。
+func TestBuildFailed(t *testing.T) {
+	for _, c := range []struct {
+		out  string
+		want bool
+	}{
+		{buildFailedOut, true},
+		{"FAIL\texample.com/app/b [setup failed]\n", true},
+		{testFailedOut, false},
+		{"ok  \texample.com/app/a\t0.01s\n", false},
+		{"  FAIL\texample.com/app/a [build failed]\n", false},
+		{"", false},
+	} {
+		if got := BuildFailed([]byte(c.out)); got != c.want {
+			t.Errorf("%q: BuildFailed=%v, want %v", c.out, got, c.want)
+		}
+	}
+}
+
 func row(id string, run int) Acceptance {
 	if run == 0 {
 		return Acceptance{ID: id, Result: "pass", Evidence: "CI の go"}
@@ -71,6 +104,26 @@ func TestCheckRuns(t *testing.T) {
 			"受け入れ条件 A3 の記録 runs/2.json の終了コード 126 が期待（fail）と違う", nil},
 		{"fail を期待して shell が子の signal を写した（130）", func(t *testing.T, l string) { putRun(t, l, 2, "fail", 130, sha, true) }, []Acceptance{row("A3", 2)},
 			"受け入れ条件 A3 の記録 runs/2.json の終了コード 130 が期待（fail）と違う", nil},
+		{"fail を期待して go test のビルドの失敗で落ちた", func(t *testing.T, l string) {
+			putRun(t, l, 2, "fail", 1, sha, true)
+			putLog(t, l, 2, buildFailedOut)
+		}, []Acceptance{row("A3", 2)}, "受け入れ条件 A3 の記録 runs/2.json は go test のビルドかセットアップの失敗で落ちた", nil},
+		{"fail を期待して go test のセットアップの失敗で落ちた", func(t *testing.T, l string) {
+			putRun(t, l, 2, "fail", 1, sha, true)
+			putLog(t, l, 2, "FAIL\texample.com/app/b [setup failed]\nFAIL\n")
+		}, []Acceptance{row("A3", 2)}, "受け入れ条件 A3 の記録 runs/2.json は go test のビルドかセットアップの失敗で落ちた", nil},
+		{"fail を期待して1つがビルド、別の1つが狙った検査で落ちた", func(t *testing.T, l string) {
+			putRun(t, l, 2, "fail", 1, sha, true)
+			putLog(t, l, 2, testFailedOut+buildFailedOut)
+		}, []Acceptance{row("A3", 2)}, "受け入れ条件 A3 の記録 runs/2.json は go test のビルドかセットアップの失敗で落ちた", nil},
+		{"fail を期待して狙った検査で落ちた", func(t *testing.T, l string) {
+			putRun(t, l, 2, "fail", 1, sha, true)
+			putLog(t, l, 2, testFailedOut)
+		}, []Acceptance{row("A3", 2)}, "", nil},
+		{"pass を期待して通った記録はビルドの失敗の行を見ない", func(t *testing.T, l string) {
+			putRun(t, l, 2, "pass", 0, sha, false)
+			putLog(t, l, 2, "  want: FAIL\tx [build failed]\n"+buildFailedOut)
+		}, []Acceptance{row("A3", 2)}, "", nil},
 		{"pass を期待する記録が変更のある木", func(t *testing.T, l string) { putRun(t, l, 1, "pass", 0, sha, true) }, []Acceptance{row("A1", 1)},
 			"受け入れ条件 A1 の記録 runs/1.json は commit していない変更のある木で撮った", nil},
 		{"head と違う commit の記録は断らず古いと返す", func(t *testing.T, l string) {

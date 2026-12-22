@@ -19,6 +19,7 @@ import (
 // 課題の worktree で command を shell を通さずに走らせ、出力を端末へ流しながら library/runs/<n>.log に残し、
 // 終了コード・始めたときの commit と commit していない変更の有無・時刻を library/runs/<n>.json に書く。
 // 記録は終了コードが期待と違っても書く（走らせた事実を残す）。期待（pass は 0、fail は 1〜125）と違えば終了コード 1。
+// fail を期待して 1〜125 で落ちても、出力に go test のビルドかセットアップの失敗の行（contract.BuildFailed）があれば終了コード 1。
 // command を起動できなければ記録を書かない（打ち間違いを「落ちた」記録にしない）。
 // 記録は書き足すだけで書き直さない。番号は runs/<n>.log を排他で作って取る（同じ課題で並べて打っても重ならない）。
 
@@ -104,6 +105,9 @@ func (c *ctx) record(stdout io.Writer, expect string, argv []string) error {
 			return fail("fail を期待したが終了コード 0（記録 runs/%d.json は書いた）", n)
 		}
 		return fail("fail を期待したが終了コード %d（検査が動いていない終了コードは落ちたと数えない。記録 runs/%d.json は書いた）", code, n)
+	}
+	if expect == "fail" && contract.BuildFailed(tail.kept()) {
+		return fail("fail を期待した記録が go test のビルドかセットアップの失敗で落ちた（狙った検査で落ちたと数えない。直して撮り直す。記録 runs/%d.json は書いた）", n)
 	}
 	return nil
 }
