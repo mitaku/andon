@@ -35,6 +35,9 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	if err := checkPersons(items); err != nil {
 		return err
 	}
+	if err := checkHands(items); err != nil {
+		return err
+	}
 	verdicts, err := readVerdicts(verdictPath(l, id))
 	if err != nil {
 		return err
@@ -123,6 +126,7 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 			it["text"], it["url"], it["untrusted"] = r.Title, r.URL, true
 		}
 	}
+	hands, unsaid := repeatedHands(items, records)
 	items = capIssues(items, maxIssues)
 	data["items"] = toAny(items)
 	// 起動する課題の依頼の文が名指すパスを、collect が取った commit で確かめる。事実の行は依頼書に載せ、--dry-run にも出す
@@ -135,6 +139,11 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 			return fail("このトリアージは記録済み")
 		}
 	}
+	// 手で済むかを書いていない項目は断らずに名指す（前の形の decisions.json を止めない）。dry-run でも当てるときでも出す
+	if len(unsaid) > 0 && l.stderr != nil {
+		fmt.Fprintf(l.stderr, "andon triage: 2 回続けて keep で、Chief of Staff の手で済むか（cos_hand）を書いていない項目が %d 件ある（済むものは、済ませるか課題に切る）: %s\n",
+			len(unsaid), handKeys(unsaid))
+	}
 	if dry {
 		// Chief of Staff が読む判定（判断の閉じと、課題を閉じる判定）を別の表で出す。判定はまだ要らない。
 		out := obj{}
@@ -142,10 +151,17 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 			out[k] = v
 		}
 		out["review"] = reviewTable(items, verdicts, writer(l))
+		if len(hands)+len(unsaid) > 0 {
+			out["cos_hands"] = handTable(slices.Concat(hands, unsaid))
+		}
 		if len(l.facts) > 0 {
 			out["brief_facts"] = factTable(items, l.facts)
 		}
 		return writeJSON(stdout, out)
+	}
+	// 2 回続けて次回に回り、Chief of Staff が手を動かせば済む項目が残っていれば、全部を名指して、何も書かずに断る。
+	if len(hands) > 0 {
+		return fail("2 回続けて keep で、Chief of Staff の手で済む項目が %d 件残っている（済ませるか課題に切り、担当に close へ書き直させる）: %s", len(hands), handKeys(hands))
 	}
 	// 判定の要る close の全部に Chief of Staff の「閉じてよい」が無ければ、kanban にも記録の置き場にも手を入れずに断る。
 	if err := checkVerdicts(items, verdicts, writer(l)); err != nil {
