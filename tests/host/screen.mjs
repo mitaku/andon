@@ -569,30 +569,77 @@ await check('kanban-board: 1 回の読みで出す量に上限がある（固定
   }
 });
 
-await check('files-plus: 自分で読むもの（画像・図・Markdown の画像行）は、途中のフォルダかファイルが symlink なら読む前に拒む（固定 script を本物の sh で）', async () => {
+await check('files-plus: 自分で読むもの（画像・図・Markdown の画像行）は、途中のフォルダかファイルが symlink なら拒み、確かめと読みの間に symlink へ差し替えられても指す先を読まない（固定 script を本物の sh で）', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-'));
   try {
-    const { NO_LINKS_SH } = await load(`${HOST}/files-plus`, {
+    const { openSh } = await load(`${HOST}/files-plus`, {
       spaces: () => [], panes: () => [], focused: () => null, settings: () => ({}), appHome: () => tmp,
     });
-    assert.ok(NO_LINKS_SH, 'NO_LINKS_SH が読めない');
-    await mkdir(`${tmp}/repo/docs`, { recursive: true });
-    await mkdir(`${tmp}/outside`);
-    await writeFile(`${tmp}/outside/secret.png`, 'SECRET');
-    await writeFile(`${tmp}/repo/docs/shot.png`, 'PNG');
-    await symlink(`${tmp}/outside/secret.png`, `${tmp}/repo/docs/link.png`);
-    await symlink(`${tmp}/outside`, `${tmp}/repo/img`);
-    const said = (...parts) => spawnSync('sh', ['-c', NO_LINKS_SH, 'files-plus', `${tmp}/repo`, ...parts], { encoding: 'utf8' }).stdout.trim();
-    assert.equal(said('docs', 'shot.png'), 'ok');
-    assert.equal(said('docs', 'link.png'), 'link', 'symlink のファイルを通した');
-    assert.equal(said('img', 'secret.png'), 'link', 'symlink のフォルダを通した');
-    const src = await readFile(`${HOST}/files-plus/main.js`, 'utf8');
-    for (const call of ['cacheFile(root, path, on)', 'cacheFile(root, target, on)', 'cacheMermaid(root, path, on,']) assert.ok(src.includes(call), `${call} が無い`);
-    assert.match(src, /async function cacheFile\(root, path, on\) \{\n  const file = await unlinked\(root, path, on\);/);
-    assert.match(src, /async function cacheMermaid\(root, path, on, room\) \{\n  const file = await unlinked\(root, path, on\);/);
+    assert.ok(openSh);
+    const make = async () => {
+      await rm(`${tmp}/repo`, { recursive: true, force: true });
+      await mkdir(`${tmp}/repo/docs/deep`, { recursive: true });
+      await writeFile(`${tmp}/repo/docs/deep/shot.png`, 'PNG');
+      await symlink(`${tmp}/outside/deep/shot.png`, `${tmp}/repo/docs/link.png`);
+      await symlink(`${tmp}/outside`, `${tmp}/repo/img`);
+    };
+    await mkdir(`${tmp}/outside/deep`, { recursive: true });
+    await writeFile(`${tmp}/outside/deep/shot.png`, 'SECRET');
+    await symlink(`${tmp}/repo`, `${tmp}/root`);
+    await make();
+    const run = (parts, env = {}, root = 'repo') => spawnSync('sh', ['-c', openSh('cat <&3'), 'files-plus', `${tmp}/${root}`, ...parts], { encoding: 'utf8', timeout: 5000, env: { ...process.env, ...env } });
+    const refused = (r, name, why) => {
+      assert.ok(r.status !== 0 && !r.stdout.includes('SECRET'), `${name}: ${r.status} ${r.stdout}`);
+      assert.equal(r.stderr.trim(), why, name);
+    };
+    const linked = (r, name) => refused(r, name, 'is or goes through a symbolic link: not read');
+    assert.equal(run(['docs', 'deep', 'shot.png']).stdout, 'PNG');
+    assert.equal(run(['docs', 'deep', 'shot.png'], {}, 'root').stdout, 'PNG');
+    linked(run(['docs', 'link.png']), 'docs/link.png');
+    linked(run(['img', 'deep', 'shot.png']), 'img');
+    // A stat that swaps the place for a link to the outside right after it was looked at, once per run.
+    const real = spawnSync('sh', ['-c', 'command -v stat'], { encoding: 'utf8' }).stdout.trim();
+    await mkdir(`${tmp}/bin`);
+    await writeFile(`${tmp}/bin/stat`, `#!/bin/sh\n${real} "$@"; code=$?\n` +
+      'for a in "$@"; do :; done\nif [ "$a" = "$SWAP_AT" ] && [ ! -e "$SWAP.was" ]; then mv "$SWAP" "$SWAP.was" && ln -s "$SWAP_TO" "$SWAP"; fi\nexit $code\n', { mode: 0o755 });
+    for (const [at, place, to] of [['./docs', 'docs', 'outside'], ['./deep', 'docs/deep', 'outside/deep'], ['./shot.png', 'docs/deep/shot.png', 'outside/deep/shot.png']]) {
+      await make();
+      refused(run(['docs', 'deep', 'shot.png'], { PATH: `${tmp}/bin:${process.env.PATH}`, SWAP_AT: at, SWAP: `${tmp}/repo/${place}`, SWAP_TO: `${tmp}/${to}` }), place, 'Changed while it was opened: not read');
+      assert.ok(spawnSync('test', ['-L', `${tmp}/repo/${place}`]).status === 0, `${place} wasn't swapped`);
+    }
+    // macOS's stat has no -c: -f takes the format, and no file means what stdin is.
+    await make();
+    await mkdir(`${tmp}/mac`);
+    await writeFile(`${tmp}/mac/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\nf=$2; shift 2; [ "$1" != -- ] || shift\n` +
+      `if [ $# -eq 0 ]; then exec ${real} -L -c "$f" /dev/stdin; fi\nexec ${real} -c "$f" -- "$@"\n`, { mode: 0o755 });
+    const mac = { PATH: `${tmp}/mac:${process.env.PATH}` };
+    assert.equal(run(['docs', 'deep', 'shot.png'], mac).stdout, 'PNG', 'macOS');
+    linked(run(['docs', 'link.png'], mac), 'macOS docs/link.png');
+    linked(run(['img', 'deep', 'shot.png'], mac), 'macOS img');
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+});
+
+await check('files-plus: 大きさを読んだあと写す前に、ファイルかフォルダが外を指す symlink に替わっても、指す先を cache に写さない', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-link-'));
+  try {
+    await mkdir(`${tmp}/outside`);
+    await writeFile(`${tmp}/outside/shot.png`, 'KEY');
+    for (const opts of [{}, { on: 'box1' }, { platform: 'windows', wsl: 'Ubuntu' }]) {
+      for (const [place, to] of [['docs/shot.png', 'outside/shot.png'], ['docs', 'outside']]) {
+        await rm(`${tmp}/r`, { recursive: true, force: true });
+        await mkdir(`${tmp}/r/docs`, { recursive: true });
+        await writeFile(`${tmp}/r/docs/shot.png`, 'PNG');
+        const swap = (file) => { if (file.endsWith('shot.png')) spawnSync('sh', ['-c', 'mv "$1" "$1.was" && ln -s "$2" "$1"', 'x', `${tmp}/r/${place}`, `${tmp}/${to}`]); };
+        const { picture, bytes, left } = await preview({ ...opts, here: { active: true, cwd: `${tmp}/r` } }, { real: true, afterStat: swap });
+        const name = `${JSON.stringify(opts)} ${place}`;
+        assert.equal(bytes, null, name);
+        assert.equal(picture.error, 'docs/shot.png is or goes through a symbolic link: not read', name);
+        assert.deepEqual(left, [], name);
+      }
+    }
+  } finally { await rm(tmp, { recursive: true, force: true }); }
 });
 
 // files-plus against a fake exec: the parts of Herdr's files mod it carries are the current App's
@@ -681,21 +728,23 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : [cmd, ...a].join(' ');
     if (decode && (a[1] === 'base64 -d "$1" > "$2"' || (cmd === 'powershell' && script.includes('WriteAllBytes')))) return decode(cmd, a, o);
     if (cmd === 'sh' && (real || a[1] === 'base64 -d "$1" > "$2"')) {
-      const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000 });
-      if (afterStat && a[1].includes('stat -c')) afterStat(a.at(-1));
+      const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000, maxBuffer: 8 * 1024 * 1024 });
+      if (afterStat && a[1].includes('%s %Y')) afterStat(a.slice(3).join('/'));
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
     }
     if (hidden && /Get-Item -LiteralPath \$p /.test(script) && !/Get-Item -LiteralPath \$p -Force /.test(script)) {
       return { code: 1, stdout: '', stderr: "Get-Item : Could not find item C:\\r\\docs\\shot.png.\n" };
     }
-    if (/\[ -L|ReparsePoint/.test(script)) return ok('ok\n');
-    if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok(info);
+    // Each of files-plus's own reads checks for links in the same script, so each is told by what it reads.
+    if (/%s %Y|LastWriteTimeUtc/.test(script)) return ok(info);
     if (/base64 -w0|ToBase64String/.test(script)) return ok(b64);
-    if (/Copy-Item|WriteAllBytes/.test(script)) return ok('');
+    if (/cat <&3|ReadToEnd/.test(script)) return ok('graph TD\n  A --> B');
+    if (/CopyTo\(\$o\)|WriteAllBytes/.test(script)) return ok('');
+    if (/echo ok|'ok'/.test(script)) return ok('ok\n');
     if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener ? opener(cmd, a) : { code: 1, stdout: '', stderr: '' };
     return undefined;
   };
-  const pane = await filesPane({ ...opts, home, fsMod, answer, readTextFile: () => 'graph TD\n  A --> B' });
+  const pane = await filesPane({ ...opts, home, fsMod, answer });
   const v = await pane.open();
   const shown = async (file, key) => {
     v.show(file, pane.cx);
@@ -741,7 +790,9 @@ await check('files-plus: 画像と図は、別のマシンが Windows で sh が
   const remote = own.filter(([, , where]) => where === 'win1');
   assert.ok(remote.every(([c]) => c === 'sh' || c === 'powershell'), `別のマシンで sh と PowerShell のほかを打った: ${remote.map(([c]) => c)}`);
   const ps = remote.filter(([c]) => c === 'powershell').map(([, a]) => a.at(-1));
-  assert.equal(ps.filter((s) => s.includes('ReparsePoint')).length, 3, 'symlink の確かめを PowerShell で3回（画像・図・開くページ）打たない');
+  assert.ok(ps.length && ps.every((s) => s.includes('ReparsePoint')), '読みと同じ PowerShell の中で symlink を確かめない');
+  // PowerShell isn't here to run it, so the order is read: look, open, look again while it is open, then read.
+  assert.ok(ps.every((s) => /\$i = & \$look; \$f = \[IO\.File\]::Open\([^)]*\); try \{ \$i = & \$look; /.test(s)), '開いたまま確かめ直してから読まない');
   assert.equal(ps.filter((s) => s.includes('LastWriteTimeUtc')).length, 3, '大きさと時刻を PowerShell で3回打たない');
   assert.equal(ps.filter((s) => s.includes('ToBase64String')).length, 2, 'bytes を PowerShell で読まない（画像と開くページ）');
   assert.ok(ps.every((s) => s.includes("'/r")), 'PowerShell にファイルの場所を渡さない');
@@ -761,7 +812,7 @@ await check('files-plus: 端末を WSL で動かす Windows の App では、画
     assert.ok(diagram.got?.path, `${on ?? '手元'}: 図を描かない`);
     assert.ok(!own.some(([c]) => c === 'powershell'), `${on ?? '手元'}: WSL の設定で PowerShell を打った`);
     assert.ok(own.every(([c]) => c === 'sh'), `${on ?? '手元'}: sh のほかを打った: ${own.map(([c]) => c)}`);
-    for (const word of ['[ -L', 'stat -c', 'base64 -w0']) {
+    for (const word of ['[ ! -L', '%s %Y', 'base64 -w0', 'cat <&3']) {
       assert.ok(own.some(([, a, where]) => a[1].includes(word) && where === on), `${on ?? '手元'}: ${word} をファイルのあるマシンで打たない`);
     }
     const decode = own.filter(([, a]) => a[1].startsWith('base64 -d'));
@@ -778,13 +829,13 @@ await check('files-plus: 設定の無い Windows では画像と図を手元の 
   assert.equal(win.picture.error, null, `画像が誤りになった: ${win.picture.error}`);
   assert.equal(win.diagram.error, null, `図が誤りになった: ${win.diagram.error}`);
   assert.ok(!win.own.some(([c]) => c === 'sh'), '設定の無い Windows で sh を打った');
-  assert.ok(win.own.some(([c, a, where]) => c === 'powershell' && where === null && a.at(-1).includes('Copy-Item')), 'Copy-Item で写さない');
+  assert.ok(win.own.some(([c, a, where]) => c === 'powershell' && where === null && a.at(-1).includes('CopyTo($o)')), '開いたファイルを PowerShell で写さない');
   assert.equal(win.opened, '\\r\\docs\\page.html', '設定の無い Windows で手元のページそのものを開かない');
   // The usual pair: the App on Windows, the files on a Linux machine. Reads there with sh, decoding here with PowerShell.
   const box = await preview({ platform: 'windows', on: 'box1' });
   assert.equal(box.picture.error, null, `別のマシンの画像が誤りになった: ${box.picture.error}`);
   assert.equal(box.diagram.error, null, `別のマシンの図が誤りになった: ${box.diagram.error}`);
-  for (const word of ['[ -L', 'stat -c', 'base64 -w0']) {
+  for (const word of ['[ ! -L', '%s %Y', 'base64 -w0', 'cat <&3']) {
     assert.ok(box.own.some(([c, a, where]) => c === 'sh' && a[1].includes(word) && where === 'box1'), `${word} を別のマシンの sh で打たない`);
   }
   assert.ok(!box.own.some(([c, , where]) => c === 'powershell' && where === 'box1'), 'sh のある別のマシンで PowerShell を打った');
@@ -937,6 +988,17 @@ await check('files-plus: 大きさを読んだあと写す前に、ファイル�
   }
 });
 
+await check('files-plus: 図の大きさを読んだあとに本文が上限を超えて育ったら、切れた本文を描かずに大きすぎると出す', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-flow-'));
+  try {
+    await mkdir(`${tmp}/docs`);
+    await writeFile(`${tmp}/docs/flow.mmd`, 'graph TD\n  A --> B');
+    const grow = (file) => { if (file.endsWith('flow.mmd')) spawnSync('sh', ['-c', 'head -c 1100000 /dev/zero | tr "\\0" " " >> "$1"', 'x', file]); };
+    const { diagram } = await preview({ here: { active: true, cwd: tmp } }, { real: true, afterStat: grow });
+    assert.match(diagram.error ?? '', /^Too large to draw/);
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
 await check('files-plus: 大きさを読んだあと写す前にファイルが育つと（exec が 8 MiB で切った base64 も）、base64 の長さが大きさと合わないので、写しを cache に残さず理由を出す', async () => {
   const want = 'The file changed while it was copied: not copied';
   // The fake base64: the bytes of a file that grew from 3 bytes, whole or cut short as exec cuts at 8 MiB.
@@ -1006,11 +1068,11 @@ async function twin(opts, how, random = null) {
   const answer = (cmd, a, o) => {
     const ok = (stdout) => ({ code: 0, stdout, stderr: '' });
     const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : '';
-    const copy = a[1] === 'base64 -d "$1" > "$2"' || /Copy-Item|WriteAllBytes/.test(script);
+    const copy = a[1] === 'base64 -d "$1" > "$2"' || /CopyTo\(\$o\)|WriteAllBytes/.test(script);
     if (copy) {
       const first = ++tries === 1;
       // Where the copy goes: sh gets names in the cache folder, PowerShell the full paths.
-      const out = cmd === 'sh' ? path.join(o.cwd, a.at(-1)) : quoted(script).at(-1);
+      const out = cmd === 'sh' ? path.join(o.cwd, a.at(-1)) : quoted(script).filter((q) => q.includes('/cache/files-plus/')).at(-1);
       // The first waits for the second to start (both missed the cache), writes, and only then the second fails.
       if (first) {
         return Promise.race([second, new Promise((r) => setTimeout(r, 1000))]).then(() => {
@@ -1024,8 +1086,7 @@ async function twin(opts, how, random = null) {
         return { code: 1, stdout: '', stderr: 'cannot copy\n' };
       });
     }
-    if (/\[ -L|ReparsePoint/.test(script)) return ok('ok\n');
-    if (/stat -c|Get-Item -LiteralPath \$p/.test(script)) return ok('3 1700000000\n');
+    if (/%s %Y|LastWriteTimeUtc/.test(script)) return ok('3 1700000000\n');
     if (/base64 -w0|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
     return undefined;
   };
