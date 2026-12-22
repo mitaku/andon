@@ -34,7 +34,7 @@
 - kanban とソースは `config.yaml` の `repos` でつなぐ（repo が複数でも並べるだけ）。書いてよい repo の正は `project.json` の `repos`（`config.yaml` の `repos` はその部分集合。`andon issue start` が両方を確かめる）。
 - 製品の仕様・設計の文書は、製品の repo の `docs/` に置く。
 - `projects/<slug>/` の予約名（`project.json`・`AGENTS.md`・`.claude/`・`kanban/`）と誰が書くかは [ADR-0004](adr/0004-project-layout.md)、セルの repo の直下・git で追跡するか（kanban は追跡しない）・別のマシンへの動かし方・オーナーのファイルの守りは [ADR-0005](adr/0005-cell-repo.md)。
-- **報告の置き場（tray）と `files/`**: `andon file publish` は、報告を `<日付>-<slug>` の名前でローカルの tray に上げ、その URL を出す（[ADR-0064](adr/0064-tray.md)）。ローカルの tray は boot が起動する常駐で、オーナーは `http://tray.<セル>.localhost:<PORTLESS_PORT>/` の一覧で読む。データは volume `state` の下にあり、セルの repo と一緒には動かない。ローカルの tray が止まっているときだけ、`andon file publish` は `files/` に写してそのパスを出す。`files/` は git で追跡する（ADR-0005）。1 ファイル 20 MiB を超えるものは `andon file publish` が拒む。動いているかは `andon tray status` で見る。
+- **報告の置き場（tray）と `files/`**: `andon file publish` は、報告を `<日付>-<slug>` の名前でローカルの tray に上げ、その URL を出す（[ADR-0064](adr/0064-tray.md)）。ローカルの tray は boot が起動する常駐で、オーナーは `http://tray.<セル>.localhost:<PORTLESS_PORT>/` の一覧で読む。データは volume `state` の下にあり、セルの repo と一緒には動かない。ローカルの tray にも Cloudflare の tray にも届かないときだけ、`andon file publish` は `files/` に写してそのパスを出す。`files/` は git で追跡する（ADR-0005）。1 ファイル 20 MiB を超えるものは `andon file publish` が拒む。動いているかは `andon tray status` で見る。
 - **symlink にしない理由**: 委譲は「オーナーだけが書く」。これを、セルの repo はオーナーのもの、担当は製品の repo の worktree で書く、という分け方で守っている。`projects/<slug>` を製品の repo への symlink にすると `project.json`（委譲・書いてよい repo）が製品の repo に入り、担当の PR で書き換えうる。
 
 ## セルに 1 つのものとプロジェクトごとのもの

@@ -10,9 +10,9 @@
 kanban に溜まったもの（報告の Next・その節とオーナーに聞くことの節の見送り・For AGENTS.md・オーナーに聞くこと・知識の欠けの申告・担当の無い todo・オーナーの判断待ち・片付けの残り）を、担当に仕分けさせて片付ける。報告の Remember と、ほかの節の見送りは集めない（ADR-0087 決めたこと 2）。
 判定表と decisions.json の形は triage skill にあり、ここには書かない。
 
-1. **足す**: ルーチン `triage`（`routines/triage.yaml`。例は triage skill の `assets/triage.yaml`。kanban へ写すのはオーナーの go で）が週1で足す。
+1. **足す**: ルーチン `triage`（`routines/triage.yaml`。例は triage skill の `assets/triage.yaml`。kanban へ写すのはオーナーの go で）が、その `schedule` の周期で足す（例は週1）。
    オーナーがゴールを1行言ったら `kanban add "トリアージ: <ゴール>" --profile sonnet --brief -`（brief は `assets/triage.yaml` の brief の `ゴール:` 行を差し替えたもの）。
-   枠が空いたままのときは、仕分けていない項目が 1 回分（50 件）以上で、片付いていないトリアージが無ければ、dispatcher が同じルーチンを撃つ（`idle.md`。ADR-0047 決めたこと 7）。足されたものは週1の回と同じく扱う。
+   枠が空いたままのときは、仕分けていない項目が 1 回分（50 件）以上で、片付いていないトリアージが無ければ、dispatcher が同じルーチンを撃つ（`idle.md`。ADR-0047 決めたこと 7）。足されたものは周期で足した回と同じく扱う。
    `memory` の通知（memory が線を超えた）を受けたら、臨時のトリアージを同じ形で足す（ゴールは「memory を蒸留して線の下に戻す」）。
    `todo`／`doing`／`review` のトリアージがあれば足さない（同時に1つ）。
 2. **起動する**: ルーチンが足したものもオーナーが言ったものも、オーナーに聞かずに `andon issue start <id>`（`start.md`。枠〈`andon waiting list` の `slots.free`〉とぶつかりは守る）。枠が空いたら、ダイジェストの次に、ほかの課題より先に起動する（`start.md` の 1。ADR-0087 決めたこと 5）。

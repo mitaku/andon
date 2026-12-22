@@ -301,7 +301,7 @@ dispatcher は見回りで `review` と `doing` の課題（`report.json` に `p
 
 ### 2.11 memory の量の線
 
-セルの auto memory（[ADR-0020](adr/0020-auto-memory-as-intake.md)）の件数が線を超えたら、Chief of Staff に `memory` を届ける（決めたこと 4）。蒸留（週1のトリアージ）までの間、memory の注意書きは全部の役に載り続けるので、溜まった週だけトリアージを早く回せるようにする。臨時のトリアージを足すか（同時に1つ）は Chief of Staff が決め、dispatcher は届けるだけ。
+セルの auto memory（[ADR-0020](adr/0020-auto-memory-as-intake.md)）の件数が線を超えたら、Chief of Staff に `memory` を届ける（決めたこと 4）。蒸留（トリアージ。周期はセルのルーチンが決める）までの間、memory の注意書きは全部の役に載り続けるので、溜まったときだけトリアージを早く回せるようにする。臨時のトリアージを足すか（同時に1つ）は Chief of Staff が決め、dispatcher は届けるだけ。
 
 - **数えるもの**: `<ANDON_WORKSPACE>/memory`（既定 `/workspace/memory`）の直下の `.md` の普通のファイルで、目録 `MEMORY.md` を除く。トリアージが `kind: memory` で拾うものと同じ（数え方の正は `internal/triage` の `MemoryFiles`）。置き場が無ければ 0 件。
 - **線**は 30 件（仮の値。実測で直す。ADR-0020 開いている問い 1）。ほかの間と同じくコードの定数（`memoryLine`）。件数が線を**超えた**（31 件以上）ときに積む。

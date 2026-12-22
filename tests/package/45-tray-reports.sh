@@ -26,7 +26,7 @@ tray_miss() {
   if [ -z "$p12" ]; then
     m="$m [CoS の原則の節に原則 12 が無い]"
   else
-    for w in '3行を超えるか表を含む' '`andon file publish' 'URL' '止まっていれば `files/` のパス' '問いは返事の本文に残す' '`andon issue report` が' '送ってあるので' 'の一覧に課題の報告がある' '委譲の `publish` の値に依らない'; do
+    for w in '3行を超えるか表を含む' '`andon file publish' 'URL' 'にも届かなければ `files/` のパス' '問いは返事の本文に残す' '`andon issue report` が' '送ってあるので' 'の一覧に課題の報告がある' '委譲の `publish` の値に依らない'; do
       grep -qF "$w" <<<"$p12" || m="$m [CoS の原則 12 に「$w」が無い]"
     done
     if negated "$(sed 's/中身を書き写さず//' <<<"$p12")"; then m="$m [CoS の原則 12 が打ち消しの形]"; fi
@@ -36,7 +36,7 @@ tray_miss() {
   if [ -z "$ce3r" ]; then
     m="$m [CE の骨格 3（入口）に andon file publish で出す決まりが無い]"
   else
-    for w in '止まっていれば `files/` のパス' '問いは返事の本文かダイアログに残す' 'URL を問いの本文' '委譲の `publish` の値に依らない'; do
+    for w in 'にも届かなければ `files/` のパス' '問いは返事の本文かダイアログに残す' 'URL を問いの本文' '委譲の `publish` の値に依らない'; do
       grep -qF "$w" <<<"$ce3r" || m="$m [CE の骨格 3 の決まりに「$w」が無い]"
     done
     if negated "$ce3r"; then m="$m [CE の骨格 3 の決まりが打ち消しの形]"; fi
@@ -53,7 +53,7 @@ tray_miss() {
   if [ -z "$envr" ] || negated "$envr"; then
     m="$m [environment.md の「オーナーに見せる」に3行を超える報告の決まりが無い]"
   else
-    for w in '止まっていれば `files/` のパス' '問いは返事の本文に残す' '委譲の `publish` の値に依らない'; do
+    for w in 'にも届かなければ `files/` のパス' '問いは返事の本文に残す' '委譲の `publish` の値に依らない'; do
       grep -qF "$w" <<<"$envr" || m="$m [environment.md の決まりに「$w」が無い]"
     done
   fi
@@ -131,10 +131,10 @@ sed '/3行を超えるか表を含む/s/`andon file publish` で出し/`andon fi
 t17 "environment.md の決まりを語を残して打ち消した写し" '[environment.md の「オーナーに見せる」に3行を超える報告の決まりが無い]' "$tc" "$te" "$tw" "$tmp/t-env.md"
 sed '/3行を超えるか表を含む/s/問いは返事の本文に残す。//' "$tn" >"$tmp/t-env.md"
 t17 "environment.md の決まりから問いを本文に残す文を消した写し" '[environment.md の決まりに「問いは返事の本文に残す」が無い]' "$tc" "$te" "$tw" "$tmp/t-env.md"
-# 止まっていて files/ のパスが返るときの書き方（返事に URL だけを求めると、その場合に届ける道が無い）を消した写し
-sed 's/止まっていれば `files\/` のパス/止まっていれば何も/' "$tc" >"$tmp/t-cos.md"
-t17 "CoS の原則 12 から files/ のパスの場合を消した写し" '[CoS の原則 12 に「止まっていれば `files/` のパス」が無い]' "$tmp/t-cos.md" "$te" "$tw" "$tn"
-sed 's/止まっていれば `files\/` のパス/止まっていれば何も/' "$te" >"$tmp/t-ce.md"
-t17 "CE の入口から files/ のパスの場合を消した写し" '[CE の骨格 3 の決まりに「止まっていれば `files/` のパス」が無い]' "$tc" "$tmp/t-ce.md" "$tw" "$tn"
-sed '/3行を超えるか表を含む/s/止まっていれば `files\/` のパス/止まっていれば何も/' "$tn" >"$tmp/t-env.md"
-t17 "environment.md の決まりから files/ のパスの場合を消した写し" '[environment.md の決まりに「止まっていれば `files/` のパス」が無い]' "$tc" "$te" "$tw" "$tmp/t-env.md"
+# どこにも届かず files/ のパスが返るときの書き方（返事に URL だけを求めると、その場合に届ける道が無い）を消した写し
+sed 's/にも届かなければ `files\/` のパス/にも届かなければ何も/' "$tc" >"$tmp/t-cos.md"
+t17 "CoS の原則 12 から files/ のパスの場合を消した写し" '[CoS の原則 12 に「にも届かなければ `files/` のパス」が無い]' "$tmp/t-cos.md" "$te" "$tw" "$tn"
+sed 's/にも届かなければ `files\/` のパス/にも届かなければ何も/' "$te" >"$tmp/t-ce.md"
+t17 "CE の入口から files/ のパスの場合を消した写し" '[CE の骨格 3 の決まりに「にも届かなければ `files/` のパス」が無い]' "$tc" "$tmp/t-ce.md" "$tw" "$tn"
+sed '/3行を超えるか表を含む/s/にも届かなければ `files\/` のパス/にも届かなければ何も/' "$tn" >"$tmp/t-env.md"
+t17 "environment.md の決まりから files/ のパスの場合を消した写し" '[environment.md の決まりに「にも届かなければ `files/` のパス」が無い]' "$tc" "$te" "$tw" "$tmp/t-env.md"
