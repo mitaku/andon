@@ -274,9 +274,9 @@ open(f, "w", encoding="utf-8").write(s.replace("| `tests/public.sh`。", "| " + 
 }
 # symlink を通して根や repo の外を指す名指し（名前は在るので、実体を見ないと通る）
 for p in guard-out guard-up guard-root; do [ ! -e "$p" ] && [ ! -L "$p" ] || { echo "FAIL 自己確認の前提: $p が在る"; exit 1; }; done
-mkdir "$tmp/out"; printf 'x\n' >"$tmp/out/x.sh"
-links() { ln -s "$tmp/out" "$tmp/r/guard-out"; ln -s .. "$tmp/r/guard-up"; ln -s . "$tmp/r/guard-root"; }
-for w in guard-out/x.sh guard-out/ guard-up/out/x.sh guard-root/; do
+# 外の見本は /usr/bin。$tmp は tests/isolation の下では repo の中にあるので、外の見本にならない
+links() { ln -s /usr/bin "$tmp/r/guard-out"; ln -sr /usr/bin "$tmp/r/guard-up"; ln -s . "$tmp/r/guard-root"; }
+for w in guard-out/env guard-out/ guard-up/env guard-root/; do
   guard "\`$w\`"; links
   [ -e "$tmp/r/$w" ] || { echo "FAIL 自己確認の前提: 写しに $w が無い"; exit 1; }
   expect fail "symlink を通して根や repo の外を指す $w を名指した写しで落ちる" "名指したファイルが repo に無い: $w（"

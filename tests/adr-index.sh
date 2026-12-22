@@ -726,9 +726,9 @@ expect fail '区切りを \| と書いて列が足りない写しで落ちる' '
 setup; fake 9990 4 '| 1 | 作り物 | この ADR | 生きている \|'
 expect ok '終わりの | が無く、\| で終わる行は、\| をセルの字と読む'
 # symlink を通して根や repo の外を指す「今の正」（名前は在るので、実体を見ないと通る）
-mkdir "$tmp/away"; printf 'x\n' >"$tmp/away/x.sh"
-for w in docs/guard-out/x.sh docs/guard-root ./; do
-  setup; ln -s "$tmp/away" "$tmp/r/docs/guard-out"; ln -s .. "$tmp/r/docs/guard-root"
+# 外の見本は /usr/bin。$tmp は tests/isolation の下では repo の中にあるので、外の見本にならない
+for w in docs/guard-out/env docs/guard-root ./; do
+  setup; ln -s /usr/bin "$tmp/r/docs/guard-out"; ln -s .. "$tmp/r/docs/guard-root"
   [ -e "$tmp/r/$w" ] || { echo "FAIL 自己確認の前提: 写しに $w が無い"; exit 1; }
   fake 9990 4 "| 1 | 作り物 | \`$w\` | 生きている |"
   expect fail "「今の正」が根や repo の外を指す $w の写しで落ちる" "$a9990 1 の「今の正」のパスが repo に無い: $w"
