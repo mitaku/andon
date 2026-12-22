@@ -69,7 +69,7 @@
 - `bash tests/package.sh` の `tests/package/41-triage-later.sh`（skill `triage` の置いておく基準の文）
 - `bash tests/package.sh` の `tests/package/47-triage-repeated-keep.sh`（skill `triage` が、`kept` のある項目を今回も `keep` にしたら `## Next` の先頭に「2 回続けて keep」の行を出すと書くことと、§3 が前の回のその行を仕分ける箇条を持たないこと。担当が報告に本当にそう書くかは、`tr-kept` の道も見ない）
 - `bash tests/package.sh` の `tests/package/48-triage-adr-decided.sh`（skill `triage` の確かめ方の例が、「〜が決める」の項目は出どころの ADR を末尾の「決めたこと」まで `<commit>` で読むと書くこと。担当が本当に末尾まで読んで閉じるかは、`tr-adr-end` の道が見る）
-- `bash tests/package.sh` の `tests/package/53-triage-runs-log.sh`（skill `triage` の確かめ方の例が、当てたあとの検証待ちの項目は runs の記録の結果の行で確かめると書くことと、その行が名指す drive.sh の行の形。担当が本当に記録を grep して閉じるかは、`tr-runs-log` の道が見る）
+- `bash tests/package.sh` の `tests/package/53-triage-runs-log.sh`（skill `triage` の検証待ちの行が名指す drive.sh の行の形。担当が本当に記録を grep して閉じるかは、`tr-runs-log` の道が見る）
 
 ## 落とし穴
 

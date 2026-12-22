@@ -192,7 +192,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 |---|---|
 | どれでも | `public.sh`・`public-selftest.sh`・`smoke.sh`・`ci.sh`・`words.sh`・`words-selftest.sh`・`agents-md.sh`・`verify-andon.sh`・`shell-and.sh`・`shell-sigpipe.sh`・`shell-lint.sh`・`readme.sh`・`tracked-elf.sh`（安く全体を見るもの） |
 | `docs/contract.md` | `schema.sh`・`package.sh` を足す（例を schema と、§4 の行を skill と突き合わせる） |
-| root の `REVIEW.md` | `package.sh` を足す（節 29 が項目の文と番号を、worker skill と検証の地図の目次に突き合わせる） |
+| root の `REVIEW.md` | `package.sh` を足す（節 60 が、製品の PR に検証の地図を触らせる決まりの語が無いかを見る） |
 | root の `AGENTS.md` | `package.sh` を足す（節 18 が表の行を決めた文と比べる） |
 | `docs/ledger.md`・`tests/kanban/`・消した（動かした）`docs/` の文書 | `kanban.sh` を足す |
 | `tests/host/` | `host.sh` を足す |
