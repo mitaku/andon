@@ -1,7 +1,9 @@
 package dispatcher
 
 import (
+	"andon/internal/contract"
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -135,15 +137,19 @@ func TestMemoryOncePerCell(t *testing.T) {
 	}
 	c.Pass("")
 	put(memoryLine + 4)
-	tmp := StatePath("sample-a") + ".tmp"
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		t.Fatal(err)
+	block := func(blocked string) {
+		writeState = func(path string, b []byte) error {
+			if path == blocked {
+				return errors.New("書けない")
+			}
+			return contract.WriteFile(path, b)
+		}
 	}
+	defer block("")
+	block(StatePath("sample-a"))
 	logb.Reset()
 	c.Pass("")
-	if err := os.Remove(tmp); err != nil {
-		t.Fatal(err)
-	}
+	block("")
 	if got := memories(); total(got) != 1 || got["sample-b"] != 1 {
 		t.Errorf("sample-a の控えを保存できない巡で、memory が sample-b に 1 通届かない: %v（ログ %q）", got, logb.String())
 	}
@@ -157,10 +163,7 @@ func TestMemoryOncePerCell(t *testing.T) {
 	}
 	c.Pass("")
 	put(memoryLine + 5)
-	mtmp := MemoryPath() + ".tmp"
-	if err := os.MkdirAll(mtmp, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	block(MemoryPath())
 	logb.Reset()
 	for range 3 {
 		c.Pass("")
@@ -171,9 +174,7 @@ func TestMemoryOncePerCell(t *testing.T) {
 	if m, err := LoadMemory(); err != nil || m.Over || !bytes.Contains(logb.Bytes(), []byte("記録を書けない")) {
 		t.Errorf("書けない記録が書けた・ログに出ていない: %+v %v %q", m, err, logb.String())
 	}
-	if err := os.Remove(mtmp); err != nil {
-		t.Fatal(err)
-	}
+	block("")
 	c.Pass("")
 	if m, err := LoadMemory(); err != nil || !m.Over {
 		t.Errorf("書けるようになった巡で記録を書き直していない: %+v %v", m, err)

@@ -353,6 +353,7 @@ func TestWriteDoesNotFollowPlacedLinks(t *testing.T) {
 	}{
 		{"Write", func(p string) error { return Write(p, SchemaReport, good) }},
 		{"WriteState", func(p string) error { return WriteState(p, map[string]any{"x": 1}) }},
+		{"WriteFile", func(p string) error { return WriteFile(p, []byte("x")) }},
 	} {
 		dir, outside := t.TempDir(), t.TempDir()
 		path := filepath.Join(dir, "report.json")

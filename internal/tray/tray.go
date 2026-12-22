@@ -6,6 +6,7 @@
 package tray
 
 import (
+	"andon/internal/contract"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -382,11 +383,7 @@ func WriteControl(c *Control) error {
 	if err != nil {
 		return err
 	}
-	tmp := ControlPath() + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, ControlPath())
+	return contract.WriteFile(ControlPath(), append(b, '\n'))
 }
 
 // KeyDir は andon tray auth が Cloudflare の tray の API キーを置く dir（compose の volume tray。決めたこと 19）。

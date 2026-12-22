@@ -3,6 +3,7 @@ package digest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1009,10 +1010,14 @@ func TestBuildKeepsPreviousSetWhenWriteFails(t *testing.T) {
 				}
 				before[name] = string(b)
 			}
-			// 一時ファイルの場所をフォルダで塞ぐ
-			if err := os.Mkdir(filepath.Join(d, blocked+".tmp"), 0o755); err != nil {
-				t.Fatal(err)
+			// blocked の一時ファイルだけを書けなくする
+			stage = func(path string, b []byte) (*contract.Staged, error) {
+				if filepath.Base(path) == blocked {
+					return nil, errors.New("書けない")
+				}
+				return contract.Stage(path, b)
 			}
+			defer func() { stage = contract.Stage }()
 			next := strings.Replace(validText(), "ボードの表示が増えた。", "ボードの並びを変えた。", 1)
 			if paths, errs := Build(f.env, "S-0100", []byte(next)); len(errs) == 0 {
 				t.Fatalf("一時ファイルを書けないのに通った: %v", paths)
@@ -1027,9 +1032,10 @@ func TestBuildKeepsPreviousSetWhenWriteFails(t *testing.T) {
 				}
 			}
 			// 当たる場合があること: 塞ぎを外すと、同じ JSON で3つとも新しくなる
-			if err := os.Remove(filepath.Join(d, blocked+".tmp")); err != nil {
-				t.Fatal(err)
+			if left, _ := filepath.Glob(filepath.Join(d, ".tmp-*")); len(left) > 0 {
+				t.Errorf("書けなかった回の一時ファイルが残った: %v", left)
 			}
+			stage = contract.Stage
 			if _, errs := Build(f.env, "S-0100", []byte(next)); len(errs) > 0 {
 				t.Fatalf("build が断った: %v", errs)
 			}

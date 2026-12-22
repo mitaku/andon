@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"andon/internal/contract"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -130,10 +131,7 @@ func (c *Dispatcher) publishNext(only string) {
 		}
 	}
 	if b, err := json.MarshalIndent(next, "", "  "); err == nil {
-		tmp := publishStatePath() + ".tmp"
-		if os.WriteFile(tmp, append(b, '\n'), 0o644) == nil {
-			_ = os.Rename(tmp, publishStatePath()) //nolint:errcheck // 移せなければ控えは前のままで、次の巡が同じ見方で数え直す
-		}
+		_ = contract.WriteFile(publishStatePath(), append(b, '\n')) //nolint:errcheck // 書けなければ控えは前のままで、次の巡が同じ見方で数え直す
 	}
 	if !spawned {
 		syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck // Close でも外れる

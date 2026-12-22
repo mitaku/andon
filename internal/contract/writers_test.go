@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -166,4 +167,78 @@ func TestNoUncheckedContractWrites(t *testing.T) {
 		}
 	}
 	t.Logf("照らさずに JSON を作る所は %d ファイルの %d か所で、どれも表のとおり約束の外", len(unchecked), n)
+}
+
+// TestNoFixedTempNames は、決まった一時の名前（<path>.tmp）に書く所が無いかをソースを読んで見る。前もって置かれた symlink を辿って
+// 置き場の外を書き換えるので、WriteFile・Stage で書く。見るのは「.tmp」「.temp」「_tmp」のあとに英字の続かない文字列で、毎回違う
+// 名前を付ける os.CreateTemp に渡したものは除く。ほかの名前（「.new」「~」）と、2つの文字列に分けて組んだ名前は見ない。
+// internal/signal/cmd.go のトークンは、前に残った写しを消してから O_EXCL と mode 600 で作り、symlink を辿らないので除く。
+// internal/contract と cmd/kanban/ledger.go は、毎回違う乱数の名前を自分で組むので除く。
+func TestNoFixedTempNames(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want int
+	}{
+		{`os.WriteFile(p+".tmp", b, 0o644)`, 1},
+		{`os.WriteFile(p+".tmp."+pid, b, 0o644)`, 1},
+		{`os.WriteFile(fmt.Sprintf("%s.tmp", p), b, 0o644)`, 1},
+		{`os.WriteFile(p+".tmp-new", b, 0o644)`, 1},
+		{`os.WriteFile(p+".tmp-"+pid, b, 0o644)`, 1},
+		{`os.WriteFile(fmt.Sprintf("%s.tmp%d", p, 1), b, 0o644)`, 1},
+		{`os.WriteFile(p+".temp", b, 0o644)`, 1},
+		{`os.WriteFile(p+"_tmp", b, 0o644)`, 1},
+		{`os.CreateTemp(d, n+".*.tmp")`, 0},
+		{`strings.TrimSuffix(p, ".tmpl")`, 0},
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x\nfunc f() { "+c.src+" }", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fixedTemps(f); len(got) != c.want {
+			t.Errorf("検査が当たる場合があること: %s で %d 件, want %d", c.src, len(got), c.want)
+		}
+	}
+	root := filepath.Join("..", "..")
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			if rel, _ := filepath.Rel(root, path); filepath.ToSlash(rel) == "internal/signal/cmd.go" || strings.HasPrefix(filepath.ToSlash(rel), "internal/contract/") || filepath.ToSlash(rel) == "cmd/kanban/ledger.go" {
+				return nil
+			}
+			for _, pos := range fixedTemps(f) {
+				t.Errorf("%s: 決まった一時の名前を使う。contract.WriteFile か contract.Stage で書く", fset.Position(pos))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+var fixedTempRe = regexp.MustCompile(`(\.tmp|\.temp|_tmp)([^A-Za-z]|$)`)
+
+func fixedTemps(f *ast.File) []token.Pos {
+	var out []token.Pos
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if s, ok := n.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "CreateTemp" {
+				return false
+			}
+		case *ast.BasicLit:
+			if v, err := strconv.Unquote(n.Value); err == nil && n.Kind == token.STRING && fixedTempRe.MatchString(v) {
+				out = append(out, n.Pos())
+			}
+		}
+		return true
+	})
+	return out
 }
