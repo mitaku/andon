@@ -610,12 +610,26 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
     // macOS's stat has no -c: -f takes the format, and no file means what stdin is.
     await make();
     await mkdir(`${tmp}/mac`);
-    await writeFile(`${tmp}/mac/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\nf=$2; shift 2; [ "$1" != -- ] || shift\n` +
+    await writeFile(`${tmp}/mac/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\n` +
+      `f=$(printf %s "$2" | sed 's/%z/%s/; s/%m/%Y/'); shift 2; [ "$1" != -- ] || shift\n` +
       `if [ $# -eq 0 ]; then exec ${real} -L -c "$f" /dev/stdin; fi\nexec ${real} -c "$f" -- "$@"\n`, { mode: 0o755 });
     const mac = { PATH: `${tmp}/mac:${process.env.PATH}` };
     assert.equal(run(['docs', 'deep', 'shot.png'], mac).stdout, 'PNG', 'macOS');
     linked(run(['docs', 'link.png'], mac), 'macOS docs/link.png');
     linked(run(['img', 'deep', 'shot.png'], mac), 'macOS img');
+    // The size and time are read with it too, so a picture and a diagram show.
+    await writeFile(`${tmp}/repo/docs/shot.png`, 'PNG');
+    await writeFile(`${tmp}/repo/docs/flow.mmd`, 'graph TD\n  A --> B');
+    await writeFile(`${tmp}/repo/docs/page.html`, '<p>x</p>');
+    const was = process.env.PATH;
+    try {
+      process.env.PATH = mac.PATH;
+      const { picture, bytes, diagram } = await preview({ here: { active: true, cwd: `${tmp}/repo` } }, { real: true });
+      assert.equal(picture.error, null, 'macOS picture');
+      assert.equal(bytes, 'PNG', 'macOS picture');
+      assert.equal(diagram.error, null, 'macOS diagram');
+      assert.ok(diagram.got?.path, 'macOS diagram');
+    } finally { process.env.PATH = was; }
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
@@ -717,8 +731,8 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // `hidden` makes Get-Item without -Force miss the file, as Windows does for a hidden one, and
 // `real` runs files-plus's own sh scripts with real sh (in `opts.here.cwd`), for FIFOs and empty files.
 // `afterStat` runs after the size and time were read with real sh (to swap the file before it is read),
-// `b64` is what the fake base64 prints.
-async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null,
+// `copy` is what PowerShell's copy here answers, and `b64` is what the fake base64 prints.
+async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null, copy = null,
   b64 = `${Buffer.from('PNG').toString('base64')}\n` } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
@@ -739,6 +753,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     if (/%s %Y|LastWriteTimeUtc/.test(script)) return ok(info);
     if (/base64 -w0|ToBase64String/.test(script)) return ok(b64);
     if (/cat <&3|ReadToEnd/.test(script)) return ok('graph TD\n  A --> B');
+    if (copy && script.includes('CopyTo($o)')) return copy;
     if (/CopyTo\(\$o\)|WriteAllBytes/.test(script)) return ok('');
     if (/echo ok|'ok'/.test(script)) return ok('ok\n');
     if (['explorer.exe', 'xdg-open', 'open'].includes(cmd)) return opener ? opener(cmd, a) : { code: 1, stdout: '', stderr: '' };
@@ -831,6 +846,14 @@ await check('files-plus: 設定の無い Windows では画像と図を手元の 
   assert.ok(!win.own.some(([c]) => c === 'sh'), '設定の無い Windows で sh を打った');
   assert.ok(win.own.some(([c, a, where]) => c === 'powershell' && where === null && a.at(-1).includes('CopyTo($o)')), '開いたファイルを PowerShell で写さない');
   assert.equal(win.opened, '\\r\\docs\\page.html', '設定の無い Windows で手元のページそのものを開かない');
+  // A copy that fails here names the file.
+  const link = 'is or goes through a symbolic link: not read';
+  for (const [stderr, want] of [[`${link}\r\n`, `docs/shot.png ${link}`], ['Not a regular file: not read\r\n', 'docs/shot.png: Not a regular file: not read'],
+    ['', 'docs/shot.png: Cannot copy this file']]) {
+    const { picture, left } = await preview({ platform: 'windows' }, { copy: { code: 1, stdout: '', stderr } });
+    assert.equal(picture.error, want);
+    assert.deepEqual(left, []);
+  }
   // The usual pair: the App on Windows, the files on a Linux machine. Reads there with sh, decoding here with PowerShell.
   const box = await preview({ platform: 'windows', on: 'box1' });
   assert.equal(box.picture.error, null, `別のマシンの画像が誤りになった: ${box.picture.error}`);

@@ -13,6 +13,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/ledger"
+	"andon/internal/spawn"
 )
 
 // carryDepth は、取り込みの形の head を報告の commit までたどる merge commit の数の上限。
@@ -39,7 +40,7 @@ func FetchBase(dir, defaultBranch string) error {
 }
 
 func fetchOrigin(dir string, refs ...string) error {
-	if out, err := exec.Command("git", append([]string{"-C", dir, "fetch", "-q", "--no-tags", "origin"}, refs...)...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("git", append([]string{"-C", dir}, spawn.GitHubHTTPS(append([]string{"fetch", "-q", "--no-tags", "origin"}, refs...)...)...)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("取り込みの形を見る前の fetch に失敗（%s）: %s", dir, strings.TrimSpace(string(out)))
 	}
 	return nil
