@@ -14,7 +14,7 @@ import (
 	"andon/internal/ledger"
 )
 
-// 扱いの表は ADR-0010 決めたこと 1・7 と同じ。
+// 扱いの表は ADR-0010 決めたこと 1・7・9 と同じ。
 func TestRouteOf(t *testing.T) {
 	g := func(d string) contract.Detail { return contract.GateDetail{Decision: d} }
 	for _, c := range []struct {
@@ -34,8 +34,8 @@ func TestRouteOf(t *testing.T) {
 		{"gate needs_human", "gate", g("needs_human"), Facts{}, Record},
 		{"gate approve（マージしない）", "gate", g("approve"), Facts{}, Deliver},
 		{"gate approve（merge: auto）", "gate", g("approve"), Facts{AutoMerge: true}, Wait},
-		{"merged", "merged", contract.MergedDetail{PR: "x"}, Facts{}, Record},
-		{"merged（オーナー・片付けた）", "merged", contract.MergedDetail{By: "person"}, Facts{}, Record},
+		{"merged（dispatcher がマージした）", "merged", contract.MergedDetail{PR: "x"}, Facts{Gated: true}, Record},
+		{"merged（オーナー・片付けた）", "merged", contract.MergedDetail{By: "person"}, Facts{Gated: true}, Deliver},
 		{"merged（片付けていない）", "merged", contract.MergedDetail{By: "person", Held: "x"}, Facts{}, Deliver},
 		{"merged（Chief Engineer の文書をオーナーがマージした）", "merged", contract.MergedDetail{By: "person"}, Facts{Engineer: true}, Deliver},
 		{"担当の report", "report", nil, Facts{}, Deliver},

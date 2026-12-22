@@ -10,7 +10,7 @@
 
   | 届く行 | dispatcher がしたこと | すること |
   |---|---|---|
-  | `<id> merged: <PR> はオーナーがマージした（…）。gate の問いを閉じて片付けた` | gate の問い（`from: gate`）を「オーナーがマージした」と閉じ、`andon issue finish` 済み | 何もしない（wiki だけ。下） |
+  | `<id> merged: <PR> はオーナーがマージした（…）。gate の問いを閉じて片付けた` | gate の問い（`from: gate`）を「オーナーがマージした」と閉じ、`andon issue finish` 済み | オーナーにその PR のマージを頼むのをやめ、マージを待っていた手（続く課題の起動など）を進める。片付けはしない（wiki だけ。下） |
   | `<id> merged: <PR> はオーナーがマージした（…）が、片付けていない: PR が既定の branch でない base（<branch>）にマージされた。…` | 片付けていない。オーナーが積んだ PR を前の課題の branch へマージしたので、変更は main に入っておらず、課題は `done` にならない（ADR-0067 決めたこと 15） | 前の課題の PR にまとめて main に入れるつもりかを、オーナーに1問で確かめる（ask-one-by-one skill）。まとめるなら、前の課題の PR が main に入っても通知は届かず、gate も open でない PR に載せ替えを頼まないので、積んだ課題は `review` に残る。`start.md` の 1 で枠を数え直すたびに `kanban show <前の課題>` を見て、`done` になっていたら、積んだ課題の変更も main に入っているので `andon issue finish <id>` で手で片付ける。その課題の上にさらに積んだ課題があれば、そのあと gate の「前の課題 <id> がマージされずに終わった」が届くが、変更は main に入っているので `watch.md` のその行の但し書きのとおりにする |
   | `<id> merged: <PR> はオーナーがマージした（…）が、片付けていない: <理由>` | 片付けていない（gate の外の問いが開いている・commit していない変更がある・finish が失敗した） | 理由の問いを先に閉じる（担当の問いなら答えを返す・要らなくなった問いなら `kanban answer --decided-by chief-of-staff`・`kanban received`）か、finish の理由を直す（commit していない変更は担当に聞くか、オーナーへ）。dispatcher が次の巡で片付ける |
   | `<id> closed: <PR> はマージされずに閉じた` | 何もしない（片付けていない） | オーナーが閉じた理由を確かめ、やめるならオーナーの go を取って `andon issue finish <id>`、出し直すなら担当へ返す |

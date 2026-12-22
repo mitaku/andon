@@ -323,7 +323,7 @@ dispatcher の中では JSON。届けるときだけ `<news>` の文に描く（
 | `version` | 見回りで（kanban ごとに 30 分に 1 回）、kanban の `config.yaml` の `repos` ごとに、origin の既定の branch の first-parent の上で一番近いタグの commit の時刻より後に、既定の branch へマージされた PR の数（GitHub の検索で数える。マージの仕方に依らない）が、線（50 本）の倍に達したとき。タグと段の組ごとに 1 回で、新しいタグが打たれたら数え直す。タグの無い repo には出さない。`issue` は無い（dispatcher.md §2.15） | `repo`（`config.yaml` の `repos` の値）・`tag`（一番近いタグ。外の人が付けられる名前なので、`<news>` の行では `signal` の `title` と同じ囲いに入れる）・`count`（タグのあとにマージされた PR の数）・`line`（線。この倍ごとに知らせる） |
 | `hold` | `log.jsonl` の `{"status": "done"}` の課題を理由に止めている課題（§2 の `hold`）が、まだ止めているとき（止めは理由の課題が済んでも外れない。done の行は1回だけ読むので1回だけ。[ADR-0056](adr/0056-gate-required-before-merge.md) 決めたこと 7） | `reason`（done になった理由の課題の id） |
 
-- **届けるか**（表の正は `internal/dispatcher/route.go` の `RouteOf`。理由は ADR-0010 決めたこと 1・7）:
+- **届けるか**（表の正は `internal/dispatcher/route.go` の `RouteOf`。理由は ADR-0010 決めたこと 1・7・9）:
 
   | `kind`（と条件） | 扱い |
   |---|---|
@@ -337,7 +337,8 @@ dispatcher の中では JSON。届けるときだけ `<news>` の文に描く（
   | `gate`（`decision: behind`。積んだ課題の前の PR 待ち。[ADR-0067](adr/0067-stacked-start.md) 決めたこと 8） | 届ける（枠が 1 つ空いたので、Chief of Staff は起動の手順を読み直す。オーナーへの問いは出さない） |
   | `gate`（`decision: approve`。dispatcher がマージしない: `merge: person`・委譲の外・`merge: auto` を最後に書いたのが Chief of Staff でない） | 届ける（すぐ） |
   | `gate`（`decision: approve`。`merge: auto` でマージに進む） | 記録だけ。`andon issue merge` の記録の `approved` から10分たってもマージ・問い・別の答えのどれも決まらなければ、そのとき同じ形の通知を1回だけ届ける（`review` から出た課題は数えない） |
-  | `merged`（`held` が無い。Chief Engineer の課題でない） | 記録だけ |
+  | `merged`（`held` が無い。`by` が無い。dispatcher がマージした） | 記録だけ |
+  | `merged`（`held` が無い。`by: person`。オーナーが担当の課題の PR をマージした） | 届ける |
   | `merged`（`held` が無い。Chief Engineer の課題: `profile: chief-engineer`。オーナーが文書の PR をマージした） | 届ける |
   | `merged`（`held` あり。片付けていない） | 届ける |
   | `report`（レビュアーの課題: `parent` があり `profile` が `*-review`） | 記録だけ |

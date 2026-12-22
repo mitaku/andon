@@ -17,6 +17,7 @@
 | 6 | 移行の間は `<no-reply>` も受け、次のバージョンで外す | `docs/contract.md` | — | 役目を終えた（v0.0.9 で外した） |
 | 7 | 決めたこと 1 の表の 2 行を、実装にある項目に合わせて読む | `internal/dispatcher/route.go` | 検査 | 生きている |
 | 8 | `news.replied` の「要実測」の結果と、同じ turn の前の ack を決める | `internal/dispatcher/ack.go` | 検査 | 生きている |
+| 9 | オーナーが担当の課題の PR をマージした `merged`（`by: person`）を届ける | `internal/dispatcher/route.go` | 検査 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
@@ -119,6 +120,11 @@
    - `Stop` の `decision: block` で始まる続きは、hc の `turn` を進めない（担当の端末で確かめた）。控える値は決めたこと 5 のまま。
    - 同じ `turn` の中で ack のあとに block で次の `<news>` を渡すと、前の ack と見分けられない。経路①②は渡すときのラベル `news.ack` の値も控え、渡す前からその値なら数えない（安全側）。
    - `andon news ack` は渡し中かどうかを見ない（決めたこと 4 のまま）。渡し中が無いときの ack は、照らす控えが無いので `news.replied` にならない。
+
+9. **2026-12-22 決めたこと 1 の表の `merged` のうち、オーナーが担当の課題の PR をマージしたもの（`by: person`）を届ける。**（[decisions/2026-12-22-adr-0010-person-merged-delivered.md](../decisions/2026-12-22-adr-0010-person-merged-delivered.md)）
+
+   - 記録だけの理由「dispatcher がマージして片付けた。影響は `impact` で別に届く」は、オーナーのマージでは成り立たない。Chief of Staff はマージをオーナーに頼んでいて、`impact` は影響のある課題があるときだけ届く。
+   - dispatcher がマージした `merged`（`by` が無い）は記録だけのまま。`held` のあるものと Chief Engineer の課題の扱いも変えない。通知の `kind` は増やさない。
 
 ## やらないこと（範囲の外。理由）
 
