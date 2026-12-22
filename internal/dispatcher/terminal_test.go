@@ -16,6 +16,7 @@ const ensureHc = `#!/usr/bin/env bash
 d=$FAKE_HC
 case $1 in
   get) n=$(( $(cat "$d/gets" 2>/dev/null || echo 0) + 1 )); echo $n > "$d/gets"
+       [ ! -e "$d/slow" ] || sleep "$(cat "$d/slow")"
        [ ! -e "$d/term.$n" ] || mv "$d/term.$n" "$d/term"
        [ -e "$d/term" ] || { echo '{"error":{"kind":"not_found","message":"no terminal"}}' >&2; exit 3; }; cat "$d/term" ;;
   run|send|keep|kill) echo "$*" >>"$d/log"; exit 0 ;;
@@ -130,8 +131,12 @@ func TestEnsureDispatcher(t *testing.T) {
 	}
 }
 
+// untilRead は、n 回目の読みで終わる場面の待ちの上限。期限は最初の hc get の前から数えるので、短いと偽の hc の起動が遅い
+// 負荷の下で読み直す前に過ぎる。読めたらすぐ終わるので、長くても検査は遅くならない。
+const untilRead = time.Minute
+
 func TestEnsureSettlesThenRestarts(t *testing.T) {
-	d, round := newEnsureWait(t, time.Second)
+	d, round := newEnsureWait(t, untilRead)
 	putTerm(t, filepath.Join(d, "term"), "null")
 	putTerm(t, filepath.Join(d, "term.3"), `{"name":"bash","argv":["/bin/bash"]}`)
 	did, calls, err := round()
@@ -141,15 +146,35 @@ func TestEnsureSettlesThenRestarts(t *testing.T) {
 }
 
 func TestEnsureUnsureAfterWait(t *testing.T) {
-	d, round := newEnsureWait(t, 50*time.Millisecond)
-	putTerm(t, filepath.Join(d, "term"), "null")
-	did, calls, err := round()
-	if !errors.Is(err, ErrUnsure) || did != "" || calls != nil || !strings.Contains(err.Error(), "t1") {
-		t.Fatalf("取れないまま: %q %q %v", did, calls, err)
+	// 期限を過ぎる場面では読みの回数を見ない。hc が期限より遅ければ、読み直さずに終わるのが正しい
+	unsure := func(t *testing.T, wait time.Duration, slow string) {
+		d, round := newEnsureWait(t, wait)
+		putTerm(t, filepath.Join(d, "term"), "null")
+		if slow != "" {
+			if err := os.WriteFile(filepath.Join(d, "slow"), []byte(slow), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		begin := time.Now()
+		did, calls, err := round()
+		if !errors.Is(err, ErrUnsure) || did != "" || calls != nil || !strings.Contains(err.Error(), "t1") {
+			t.Fatalf("取れないまま: %q %q %v", did, calls, err)
+		}
+		if took := time.Since(begin); took < wait {
+			t.Fatalf("待ちの上限 %v の前に決めた（%v）", wait, took)
+		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(d, "gets")); strings.TrimSpace(string(b)) == "1" {
-		t.Error("読み直していない")
-	}
+	t.Run("取れないまま", func(t *testing.T) { unsure(t, 50*time.Millisecond, "") })
+	t.Run("hc が待ちより遅い", func(t *testing.T) { unsure(t, 50*time.Millisecond, "0.1") })
+	// 2 回目の読みで取れる。読み直さずに決めれば ErrUnsure になる
+	t.Run("読み直す", func(t *testing.T) {
+		d, round := newEnsureWait(t, untilRead)
+		putTerm(t, filepath.Join(d, "term"), "null")
+		putTerm(t, filepath.Join(d, "term.2"), fgDispatcher)
+		if did, calls, err := round(); err != nil || did != "" || calls != nil {
+			t.Fatalf("読み直していない: %q %q %v", did, calls, err)
+		}
+	})
 }
 
 func TestEnsureLocked(t *testing.T) {
