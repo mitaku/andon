@@ -9,6 +9,9 @@ services:
     # コンテナのホスト名をセルの名前にする（プロンプトと portless の名前に出る）
     hostname: ${ANDON_SLUG:?bin/bootstrap から起動する}
     init: true
+    # Docker が動き出したときと、最初のプロセスが落ちたときに、docker がコンテナを起動し直す（ADR-0090 決めたこと 4）。
+    # bin/bootstrap down はコンテナを消し、docker stop は手で止めた扱いになるので、オーナーが止めたセルは戻らない
+    restart: unless-stopped
     # codex の sandbox（bwrap）は user namespace を作る。docker の既定の seccomp はそれを拒む
     security_opt:
       - seccomp:unconfined
