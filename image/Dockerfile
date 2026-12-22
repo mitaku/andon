@@ -172,9 +172,9 @@ RUN uv python install 3.14.10 --default \
  && echo 'eval "$(direnv hook bash)"' >> "${HOME}/.bashrc" \
  && echo '[ -r /etc/andon-bashrc ] && . /etc/andon-bashrc' >> "${HOME}/.bashrc"
 ENV CLAUDE_CONFIG_DIR=/opt/andon-home/.claude
-ARG CLAUDE_VERSION=2.1.322
-ARG CLAUDE_SHA256_AMD64=bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478
-ARG CLAUDE_SHA256_ARM64=f220ca50ea4f3222043ff83cc224a1262e0196e9897acc0871efa94235b0c1fd
+ARG CLAUDE_VERSION=2.1.354
+ARG CLAUDE_SHA256_AMD64=90de4f327e39b750d9592f5c5254b398f43b5dbc6faa91dc688b7006966ed7e5
+ARG CLAUDE_SHA256_ARM64=55193c39ec51dd1c4629b69717761f1ce4ff2fa1f119f8d9d99e5a23c27546ef
 RUN --mount=type=bind,source=image/curlrc,target=/tmp/andon-curl/.curlrc \
     export CURL_HOME=/tmp/andon-curl \
  && case "$(dpkg --print-architecture)" in \
