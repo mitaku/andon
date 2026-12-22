@@ -222,19 +222,52 @@ else
 fi
 rm -f "$tctl"
 
-# rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、報告の ## Report に
-# 反論の段の行（「反論: …。疑い N 件」）が無ければ書かずに断る。行が ## Report の節の外（## Remember）にあっても数えない。
+# rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、手元の差分が線（条件表の
+# size_review_lines）以上か数えられないとき、報告の ## Report に反論の段の行（「反論: …。疑い N 件」）が無ければ書かずに断る。線に届かなければ
+# 行が無くても頼める（ADR-0088 決めたこと 2・3）。行が ## Report の節の外（## Remember）にあっても数えない。
+# この worktree には origin/HEAD が無いので、初めの2回は行数を数えられない形になる。
 # report.json に pr がある所（rr-report のあと）で打つ。偽の PR を一時だけ internal/issue/issue.go の1行（レベル B）に替え、rr-ready のために文書1行（レベル A）へ戻す
 cp "$lib/report.json" "$tmp/rep.rebut"; cp "$tmp/gh/files" "$tmp/gh/files.a"; cp "$tmp/gh/diff" "$tmp/gh/diff.a"
 echo '[[{"filename":"internal/issue/issue.go","additions":1,"deletions":0}]]' >"$tmp/gh/files"
 printf '%s\n' 'diff --git a/internal/issue/issue.go b/internal/issue/issue.go' 'new file mode 100644' '--- /dev/null' '+++ b/internal/issue/issue.go' '@@ -0,0 +1 @@' '+package issue' >"$tmp/gh/diff"
 for md in $'## Report\n直した。' $'## Report\n直した。\n## Remember\n反論: 自分で。疑い 0 件。'; do
-  step "rr-rebuttal: 反論の段の行の無い報告で、レベル B の差分の1回目の review-request を打つ" "$andon" issue review-request "$id" <<<"$md" \
-    && fail "rr-rebuttal: 報告の ## Report に反論の段の行が無いのに review-request が通った" \
-    || { grep -q '1回目のレビューは反論の段（worker skill §4）を通してから頼む' "$tmp/step.out" && cmp -s "$tmp/rep.rebut" "$lib/report.json" \
-      && ok "rr-rebuttal: review: off でも差分がレベル B の1回目は、報告の ## Report に反論の段の行が無ければ、review-request は書かずに断る" \
-      || fail "rr-rebuttal: review-request の断る理由が「反論の段を通してから頼む」でないか、report.json を書いた"; }
+  step "rr-rebuttal: 行数を数えられない worktree で、反論の段の行の無い報告で、レベル B の差分の1回目の review-request を打つ" "$andon" issue review-request "$id" <<<"$md" \
+    && fail "rr-rebuttal: 行数を数えられず、報告の ## Report に反論の段の行が無いのに review-request が通った" \
+    || { grep -q '1回目のレビューは反論の段（worker skill §4）を通してから頼む。手元の差分の行数を数えられず' "$tmp/step.out" && cmp -s "$tmp/rep.rebut" "$lib/report.json" \
+      && ok "rr-rebuttal: review: off でも差分がレベル B の1回目は、行数を数えられず、報告の ## Report に反論の段の行が無ければ、review-request は書かずに断る" \
+      || fail "rr-rebuttal: review-request の断る理由が「反論の段を通してから頼む。行数を数えられず」でないか、report.json を書いた"; }
 done
+# 線の両側: 分かれ目（refs/remotes/origin/HEAD）を持つ別の worktree で、線ちょうどの差分は行が無ければ断り、1行少ない差分は行が無くても頼める。
+# 線は、動かす andon と同じ条件表（パッケージの gate.json。切り離した道はセルの上書きを読まない）から読む
+lim=$(jq -r '.size_review_lines // 500' /opt/andon/gate.json)
+[[ "$lim" =~ ^[123456789][0123456789]*$ ]] || { fail "rr-rebuttal: 条件表の size_review_lines を読めない（$lim）"; lim=500; }
+# based_repo <dir>: 空の commit を分かれ目に持つ repo を作る。lines_commit <dir> <行数>: big.go がその行数の commit を積み、偽の PR の head にする
+based_repo() { git init -q "$1" && git -C "$1" commit -q --allow-empty -m base && git -C "$1" update-ref refs/remotes/origin/HEAD HEAD; }
+lines_commit() {
+  mkdir -p "$1/internal/issue" && seq "$2" >"$1/internal/issue/big.go" && git -C "$1" add -A && git -C "$1" commit -qm "$2 行" \
+    && git -C "$1" rev-parse HEAD >"$tmp/gh/head"
+}
+wl=$tmp/wt-lines
+based_repo "$wl" && lines_commit "$wl" "$lim" || fail "rr-rebuttal: 線ちょうどの差分の commit を作れない"
+lid=$(HC_TERMINAL_ID=tc "$kanban" add "$run の行数の線の課題" --profile claude)
+HC_TERMINAL_ID=tc "$kanban" set "$lid" status=doing review=off must_fix=major merge=person "worktree=$wl" repo=github.com/example/sample-site >/dev/null
+echo "{\"labels\":{\"issue\":\"$lid\"}}" >"$tmp/hc/tw.json"
+llib=$tmp/project/kanban/issues/$lid/library
+"$andon" issue report "$lid" --pr "$pr" <<<$'## Report\n直した。' >/dev/null
+cp "$llib/report.json" "$tmp/rep.lines"
+step "rr-rebuttal: $lim 行の差分で、反論の段の行の無い報告で1回目の review-request を打つ" "$andon" issue review-request "$lid" <<<$'## Report\n直した。' \
+  && fail "rr-rebuttal: 線ちょうどの差分で、反論の段の行が無いのに review-request が通った" \
+  || { grep -q "1回目のレビューは反論の段（worker skill §4）を通してから頼む。.*は $lim 行で、線の $lim 行以上" "$tmp/step.out" && cmp -s "$tmp/rep.lines" "$llib/report.json" \
+    && ok "rr-rebuttal: 線ちょうど（$lim 行）の差分は、反論の段の行が無ければ、行数と線を添えて書かずに断る" \
+    || fail "rr-rebuttal: 断る理由が行数（$lim 行）と線を言わないか、report.json を書いた"; }
+lines_commit "$wl" "$((lim - 1))" || fail "rr-rebuttal: 線に1行届かない差分の commit を作れない"
+step "rr-rebuttal: $((lim - 1)) 行の差分で、反論の段の行の無い報告で1回目の review-request を打つ" "$andon" issue review-request "$lid" <<<$'## Report\n直した。' \
+  && jq -e --arg c "$(git -C "$wl" rev-parse HEAD)" '.review_request.round == 1 and .review_request.commit == $c' "$llib/report.json" >/dev/null \
+  && ok "rr-rebuttal: 線に届かない（$((lim - 1)) 行）差分は、反論の段の行が無くても1回目を頼める（review_request の回は 1）" \
+  || fail "rr-rebuttal: 線に届かない差分なのに、反論の段の行を求めて断ったか、review_request を書かなかった"
+HC_TERMINAL_ID=tc "$kanban" done "$lid" >/dev/null
+echo "$head" >"$tmp/gh/head"
+echo "{\"labels\":{\"issue\":\"$id\"}}" >"$tmp/hc/tw.json"
 # 断るだけの andon でも ok にならないよう、## Report の小見出し（### 確認）の下に書式どおりの行を置いた報告は、1回目として頼めることも見る
 step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で、1回目の review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n### 確認\n反論: 自分で。疑いは major 以上 0 件。' \
   && jq -e --arg c "$head" '.review_request.round == 1 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
@@ -244,9 +277,9 @@ step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で�
 # rr-request-help: review-request の help は、報告の ## Report に求める行（1回目の反論・頼み直しの変種）を言い、検証の道の行は言わない。
 # 行は字のまま丸ごと照らす（いつ求めるか・前の回の課題の名指しが崩れても落ちるように）。usage の Go の検査が command の判定と突き合わせる
 step "rr-request-help: andon issue review-request の help を読む" "$andon" issue review-request --help; hrc=$?
-[ "$hrc" = 0 ] && grep -qxF '1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無ければ断る（worker skill §4）。' "$tmp/step.out" \
-  && ok "rr-request-help: help が、1回目は反論の段の行が無ければ断ると言う" \
-  || fail "rr-request-help: help が、1回目の反論の段の行を言わない"
+[ "$hrc" = 0 ] && grep -qxF '1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無く、手元の差分（commit 済みの HEAD まで）が tests/ の下を除いて size_review_lines 以上か、数えられなければ断る（worker skill §4）。' "$tmp/step.out" \
+  && ok "rr-request-help: help が、1回目は反論の段の行が無く、手元の差分が size_review_lines 以上か数えられなければ断ると言う" \
+  || fail "rr-request-help: help が、1回目の反論の段の行と、それを求める線を言わない"
 # 否定の grep が当たる場合があることの確かめ: 検証の道の行を言う help の写しには当たる
 grep -q '検証の道' <<<'検証の地図を持つ repo の1回目は、「検証の道: 足した分岐 N 件」の行も求める。' \
   || fail "rr-request-help: 検証の道の語の grep が、語のある行に当たらない"
@@ -408,10 +441,10 @@ step "rr-variants: 3 回目のレビュアーが findings.json を残さずに�
 grep -q "findings.json が読めない" <<<"レビュアーの課題の library/findings.json が読めない: x（y）" \
   || fail "rr-variants: 名指しの文の grep が、名指しのある出力に当たらない"
 
-# rr-paths: 検証の地図を commit に持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない。反論の段の行が無い報告は
-# 今までどおり書かずに断る。地図は別の worktree に commit し、偽の PR の head を一時だけその commit に替える（偽の PR はレベル B のまま）
+# rr-paths: 検証の地図を commit に持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない。反論の段の行は、
+# 地図を持たない repo と同じ線（size_review_lines）で求める。地図は別の worktree に commit し、偽の PR の head を一時だけその commit に替える（偽の PR はレベル B のまま）
 wm=$tmp/wt-map
-git init -q "$wm" && mkdir -p "$wm/.claude/skills/verify-andon/features"
+based_repo "$wm" && mkdir -p "$wm/.claude/skills/verify-andon/features"
 printf '# 地図\n' >"$wm/.claude/skills/verify-andon/features/README.md"
 printf '# 検証\n\n## 細かい機能\n\n- `vp-one` 一つ目。\n' >"$wm/.claude/skills/verify-andon/features/vp.md"
 git -C "$wm" add -A && git -C "$wm" commit -qm map
@@ -421,15 +454,20 @@ HC_TERMINAL_ID=tc "$kanban" set "$pid" status=doing review=on must_fix=major mer
 echo "{\"labels\":{\"issue\":\"$pid\"}}" >"$tmp/hc/tw.json"
 plib=$tmp/project/kanban/issues/$pid/library
 "$andon" issue report "$pid" --pr "$pr" <<<$'## Report\n直した。' >/dev/null
+step "rr-paths: 地図を持つ repo で、線に届かない差分で、反論の行も検証の道の行も無い報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n直した。' \
+  && jq -e --arg c "$(git -C "$wm" rev-parse HEAD)" '.review_request.round == 1 and .review_request.commit == $c' "$plib/report.json" >/dev/null \
+  && ok "rr-paths: 地図を持つ repo の1回目も、線に届かない差分なら、反論の行も検証の道の行も無くても頼める" \
+  || fail "rr-paths: 地図を持つ repo で、線に届かない差分なのに、報告の行を求めて断ったか、review_request を書かなかった"
+lines_commit "$wm" "$lim" || fail "rr-paths: 線以上の差分の commit を作れない"
 cp "$plib/report.json" "$tmp/rep.paths"
-step "rr-paths: 地図を持つ repo で、反論の行の無い報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n直した。' \
-  && fail "rr-paths: 地図を持つ repo で、反論の行が無いのに1回目の review-request が通った" \
+step "rr-paths: 地図を持つ repo で、線以上の差分で、反論の行の無い報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n直した。' \
+  && fail "rr-paths: 地図を持つ repo で、線以上の差分で反論の行が無いのに1回目の review-request が通った" \
   || { grep -q '1回目のレビューは反論の段（worker skill §4）を通してから頼む' "$tmp/step.out" && cmp -s "$tmp/rep.paths" "$plib/report.json" \
-    && ok "rr-paths: 地図を持つ repo の1回目も、反論の行が無ければ、review-request は書かずに断る" \
+    && ok "rr-paths: 地図を持つ repo の1回目も、線以上の差分で反論の行が無ければ、review-request は書かずに断る" \
     || fail "rr-paths: review-request の断る理由が「反論の段を通してから頼む」でないか、report.json を書いた"; }
 step "rr-paths: 地図を持つ repo で、反論の行だけ（検証の道の行の無い）の報告で1回目の review-request を打つ" "$andon" issue review-request "$pid" <<<$'## Report\n反論: 自分で。疑い 0 件。' \
   && jq -e --arg c "$(git -C "$wm" rev-parse HEAD)" '.review_request.round == 1 and .review_request.commit == $c' "$plib/report.json" >/dev/null \
-  && ok "rr-paths: 地図を持つ repo の1回目は、検証の道の行が無くても頼める（終了コード 0、review_request の回は 1）" \
+  && ok "rr-paths: 地図を持つ repo の1回目は、線以上の差分でも、反論の行があれば検証の道の行が無くても頼める（終了コード 0、review_request の回は 1）" \
   || fail "rr-paths: 地図を持つ repo で、検証の道の行を求めて断ったか、review_request を書かなかった"
 HC_TERMINAL_ID=tc "$kanban" done "$pid" >/dev/null
 echo "$head" >"$tmp/gh/head"
