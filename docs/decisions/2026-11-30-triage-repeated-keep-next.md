@@ -2,6 +2,7 @@
 
 - 日付: 2026-11-30
 - 出典: オーナーの言葉（2026-11-30）「足して良い」。問いは「トリアージで 2 回続けて keep になった Chief of Staff の手作業を、Next で目立たせる決まりを skill に足すか」で、推奨案は「足す。2 回続けて keep の項目は報告の Next の先頭に出す」だった
+- 覆された: [2026-12-22-triage-repeated-hand-work-stops-apply.md](2026-12-22-triage-repeated-hand-work-stops-apply.md)（一部。「変えないもの」のうち `decisions.json` と `apply` の形）
 
 - `andon triage collect` の項目に `kept` を足す。前の記録がその `key` を `keep` にした回の数で、0 なら欄が無い。仕分けた `key` は二度と出ないので、`kept` のある項目は前の回も `keep` だった。
 - トリアージの担当は、今回も `keep` にした項目を、報告の `## Next` の先頭に「2 回続けて keep（今回で N 回目）」の行で1件1行に並べる。Chief of Staff が手を動かせば済むものを先に、オーナーの答えやほかの課題を待つものを後にする。

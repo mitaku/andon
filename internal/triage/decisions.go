@@ -433,6 +433,77 @@ func checkClosings(items []item) error {
 	return nil
 }
 
+// cosHand は keep の項目が、Chief of Staff が手を動かせば済むものか。書いていなければ said が false（前の形の decisions.json）。
+// checkHands を通ったあとに読む。
+func (i item) cosHand() (hand, said bool) {
+	hand, said = i["cos_hand"].(bool)
+	return hand, said
+}
+
+// checkHands は cos_hand の形だけを確かめる。欄の無い項目は断らない（前の形で書いた進行中のトリアージを止めない）。
+func checkHands(items []item) error {
+	for _, it := range items {
+		if v, ok := it["cos_hand"]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return fail("cos_hand は true か false: %s", it.key())
+			}
+		}
+	}
+	return nil
+}
+
+// repeatedKeep は、前の回も次回に回し、今回も担当が keep にした項目。kept は前の記録が keep にした回の数。
+type repeatedKeep struct {
+	item
+	kept int
+}
+
+// repeatedHands は、2 回続けて keep の項目のうち、Chief of Staff の手で済むと書いたもの（hands）と、手で済むかを書いていないもの
+// （unsaid）を返す。待つだけの項目（cos_hand が false）はどちらにも入らない。
+// 種類が issue・person の項目は、もう kanban の課題なので数えない（起動の枠が空くまで apply を止めない）。起動の上限で keep に落ちた項目を数えないよう、
+// capIssues の前の判定を渡す。
+func repeatedHands(items []item, records []record) (hands, unsaid []repeatedKeep) {
+	var keeps []item
+	var counted []Item
+	for _, it := range items {
+		if k := it.keyPart(2); it.decision() == "keep" && k != "issue" && k != "person" {
+			keeps = append(keeps, it)
+			counted = append(counted, Item{Key: it.key()})
+		}
+	}
+	for i, c := range withKept(counted, records) {
+		if c.Kept == 0 {
+			continue
+		}
+		r := repeatedKeep{item: keeps[i], kept: c.Kept}
+		switch hand, said := r.cosHand(); {
+		case !said:
+			unsaid = append(unsaid, r)
+		case hand:
+			hands = append(hands, r)
+		}
+	}
+	return hands, unsaid
+}
+
+// handTable は --dry-run の出力の cos_hands の行。cos_hand は書いていなければ null。
+func handTable(rs []repeatedKeep) []any {
+	got := []any{}
+	for _, r := range rs {
+		got = append(got, obj{"key": r.key(), "from": r.keyPart(1), "text": r.item["text"], "reason": r.item["reason"],
+			"kept": r.kept, "cos_hand": r.item["cos_hand"]})
+	}
+	return got
+}
+
+func handKeys(rs []repeatedKeep) string {
+	keys := make([]string, len(rs))
+	for i, r := range rs {
+		keys[i] = r.key()
+	}
+	return strings.Join(keys, "・")
+}
+
 func judgmentNames() []string {
 	var got []string
 	for k := range judgmentClosings {

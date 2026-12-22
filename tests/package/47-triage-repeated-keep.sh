@@ -47,3 +47,28 @@ for f in "$tmp"/rk[1-8].md; do
 done
 [ "$rk_all" = 8 ] && [ "$rk_caught" = 8 ] && pass "triage: 2 回続けて keep の検査は、Next の行の順を崩した写しと、§3 に前の回の行の仕分けを言い換えて戻した写しで落ちる" \
   || fail "triage: 2 回続けて keep の検査が、崩した写し $rk_all つのうち $rk_caught つでしか落ちない"
+# Chief of Staff の手で済む項目は、cos_hand で言い切る（decisions/2026-12-22-triage-repeated-hand-work-stops-apply.md）。skill の §4 が
+# 書き方を、§5 が済んだあとの書き直しを、手引きの 3 が済ませるか課題に切ることを書く。
+hpb=package/skills/chief-of-staff/playbooks/triage.md
+rh_miss() {
+  local m='' s4 s5 p3
+  s4=$(sed -n '/^## 4\. /,/^## 5\. /p' "$1")
+  s5=$(sed -n '/^## 5\. /,$p' "$1")
+  p3=$(sed -n '/^3\. \*\*報告が届いたら\*\*/,/^4\. /p' "$2")
+  grep -qF -e '- `kept` のある項目を今回も `keep` にするなら、`cos_hand` を必ず書く。' <<<"$s4" || m="$m [§4 に cos_hand を必ず書く文が無い]"
+  grep -qF '待つだけのもの（オーナーの答え・実例・PR のマージ・ほかの課題・外の直し）は `false`' <<<"$s4" || m="$m [§4 に待つだけのものを false にする文が無い]"
+  grep -qF '実物で確かめて `close`・`closing: done`' <<<"$s5" || m="$m [§5 に済んだあと close に書き直す文が無い]"
+  grep -qF '`cos_hand` が `true` の項目は、このターンで済ませるか、課題に切る' <<<"$p3" || m="$m [手引きの 3 に済ませるか課題に切る文が無い]"
+  grep -qF '`cos_hand` が `null`（書いていない）の項目は `apply` が断らないので' <<<"$p3" || m="$m [手引きの 3 に書いていない項目の文が無い]"
+  echo "$m"
+}
+miss=$(rh_miss "$tsk" "$hpb")
+[ -z "$miss" ] && pass "triage: 続けて keep の項目に cos_hand を書き、Chief of Staff が済ませるか課題に切ると skill と手引きが書く" \
+  || fail "triage: cos_hand の決まり:$miss"
+# 検査が当たる場合があること: 決まりの行を消した写し 2 つと、手引きの行を 4 の下へ動かした写しで落ちる
+sed '/^- `kept` のある項目を今回も/d' "$tsk" >"$tmp/rh1.md"
+sed '/実物で確かめて `close`・`closing: done`/d' "$tsk" >"$tmp/rh2.md"
+awk '/^   \*\*2 回続けて次回に回った、自分の手で済む項目を残さない/ { held = $0; next } { print } /^4\. / && held != "" { print held; held = "" }' "$hpb" >"$tmp/rh3.md"
+[ -n "$(rh_miss "$tmp/rh1.md" "$hpb")" ] && [ -n "$(rh_miss "$tmp/rh2.md" "$hpb")" ] && [ -n "$(rh_miss "$tsk" "$tmp/rh3.md")" ] \
+  && pass "triage: cos_hand の検査は、決まりの行を消した写しと段を動かした写しで落ちる" \
+  || fail "triage: cos_hand の検査が、崩した写しで落ちない"

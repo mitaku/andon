@@ -215,7 +215,8 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
     {"key": "collect が返した key", "decision": "person", "only_owner": "手元の画面はオーナーにだけ見える", "reason": "部品の置き直しのあとの目視が完了条件",
      "question": "オーナー待ちのパネルで置いてある行が灰色で出るかを見る", "batch": "rebuild", "see": true,
      "steps": "検証の地図の手作業の項 ow-pane", "check": "無し"},
-    {"key": "collect が返した key", "decision": "keep", "reason": "待つ: S-0004 のマージ"}
+    {"key": "collect が返した key", "decision": "keep", "reason": "待つ: S-0004 のマージ"},
+    {"key": "collect が返した key（kept あり）", "decision": "keep", "cos_hand": true, "reason": "Chief of Staff が観察の課題を見る日 2026-11-24 で切る"}
   ]
 }
 ```
@@ -226,6 +227,9 @@ andon triage collect > library/items.json        # cwd は issues/<自分の id>
   `apply` は、repo のある課題から出た項目の `commit` を、kanban のその課題の repo について `library/items.json` の `commits` と照らし、違う・無い判定を断る。
   `items.json` が前の形（項目の配列）なら照らせないので断る。collect からやり直す。
 - `decision` は 5 値。`reason` は空にしない・改行しない。`goal` と `collected`（collect を打った時刻）も空にしない。`collected` は例と同じ UTC の形（`date -u +%Y-%m-%dT%H:%M:%SZ`）で書く。`keep` の伏せる時間（20 時間か 7 日。§2）をここから数えるので、読めない時刻や先の時刻だと数えられず、次の回にそのまま出る。
+- `kept` のある項目を今回も `keep` にするなら、`cos_hand` を必ず書く。種類が `issue`・`person` の項目はもう課題なので要らない。Chief of Staff が手を動かせば済むもの（課題を切る・依頼書や kanban のファイルを書き足す・Chief Engineer に渡す・片付ける）は `true`、待つだけのもの（オーナーの答え・実例・PR のマージ・ほかの課題・外の直し）は `false`。
+  見る日が先の観察も、見る日（`not_before`）つきの課題を今切れるので `true`。手と待ちの両方があるなら、今できる手があれば `true`。
+  `true` が残る間、`apply` はその項目を名指して断る（`--dry-run` は通り、出力の `cos_hands` に出る）。書いていない項目は、断らずに名指す。
 - `close` は `closing`（§3 の閉じ方の表の9値）が必須。項目の種類と合わない閉じ方は `apply` が断る。
 - Chief of Staff の判定（`library/verdicts.json`）は `andon triage verdict` が書く。自分で書かない・消さない。判定は key と、その時の `closing`・`reason` に結びつくので、判定のあとで書き換えた項目は読み直しになる。
 - `fix`／`bundle` は `issue`（`title`・`repo`＝`host/owner/repo`・`profile`・`review`＝`on`／`off`・`brief`）が必須。`bundle` は `bundle` 名も必須で、同じ名前は同じ repo に限る。
@@ -279,6 +283,7 @@ decisions.json: issues/<id>/library/decisions.json。`andon triage apply <id> --
   - 行は「2 回続けて keep」で始め、括弧に今回で何回目か（`kept` に 1 を足した数）を書く。末尾には誰が何をすれば済むかと、項目の `key` を書く。
   - `signal` の項目は、タイトル（外の人の文）を写さず、`url` と自分の言葉で書いた要点にする（`fix` の `brief` と同じ。§3）。
   - 並びは、Chief of Staff が手を動かせば済むものを先に、ほか（オーナーの答え・PR のマージ・ほかの課題を待つもの）を後にする。それぞれの中は `kept` の大きい順。
+  - Chief of Staff が手を動かせば済むものは、decisions.json にも `"cos_hand": true` を書く（§4）。済ませたか課題に切ったと Chief of Staff から届いたら、実物で確かめて `close`・`closing: done`「済み: <済ませた所か、切った課題の id>」に書き直す（切った課題は `todo` のままでよい）。
   - 1 回目の `keep`（`kept` の無い項目）は今までどおり、表の行と、要るなら `## Next` のふつうの行に書く。`keep` の判定そのものは `kept` で変えない。
 - **報告の `## Next` の行は、次の回の項目にならない**: collect は、トリアージの課題の報告の `## Next` の行と見送りの行を拾わない（ADR-0071 決めたこと 2）。
   Chief of Staff が、この報告を受けたターンに読む。「2 回続けて keep」の行は、元の項目が次の回に戻るので、今までどおり書く。

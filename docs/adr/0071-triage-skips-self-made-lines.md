@@ -10,7 +10,7 @@
 | # | 何を決めたか | 今の正 | 守るもの | 今 |
 |---|---|---|---|---|
 | 1 | 範囲は、撤退の線と 1 回の取り分の見直しと、何も変わらない 4 種類の行を集める段で除くことまでにする | この ADR | 記録 | 生きている |
-| 2 | トリアージの課題の報告の Next の行と見送りの行は、項目にしない。Remember と申告は拾う | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」・`package/skills/triage/SKILL.md` §2 と §5・`package/skills/chief-of-staff/playbooks/triage.md` の 3 | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。Remember の行も拾わない） |
+| 2 | トリアージの課題の報告の Next の行と見送りの行は、項目にしない。Remember と申告は拾う | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」・`package/skills/triage/SKILL.md` §2 と §5・`package/skills/chief-of-staff/playbooks/triage.md` の 3 | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。Remember の行も拾わない。受け入れることの、打ち漏らしを見つける口を作らないとした所は、2026-12-22 の決定の記録 triage-repeated-hand-work-stops-apply が覆した） |
 | 3 | トリアージの課題の見分けから、オーナーの課題を外す | `internal/triage/unsorted.go`・`internal/triage/collect.go`・`internal/dispatcher/idle.go`・`docs/dispatcher.md` §2.13 | 検査 | 生きている。集めも同じ見分けを呼ぶ |
 | 4 | レビュアーの子課題は、「報告が読めない」の項目にしない | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
 | 5 | 見送りが無いと書いた行と、そのすぐ下の箇条書きは、見送りの項目にしない | `internal/triage/collect.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている（ADR-0087 決めたこと 2 が一部を覆した。頼みと問いの節の外の見送りの行は、どれも項目にしない） |
