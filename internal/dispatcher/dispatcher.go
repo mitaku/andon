@@ -280,6 +280,7 @@ func (c *Dispatcher) Pass(only string) bool {
 			p.logf("%v", err)
 		}
 		busy = busy || b
+		p.recordSlots(c.clock()) // 並行の枠の数（dispatcher.md §2.20）。巡が途中で止まった kanban でも残す
 	}
 	// セルの CPU の使い方の記録（プロジェクトでなくセルに 1 つ。dispatcher.md §2.16）。失敗はログに 1 行で、巡は止めない
 	at := time.Now

@@ -88,6 +88,8 @@ Andon ではこれに、ターンの切れ目で渡すフック（§3 の経路�
 
 巡の頭で、プロジェクトを回す前にセルで 1 回、App が置いた herdr-core を作り直しで消えない置き場へ写す（§2.17）。失敗はログに 1 行で、巡は止めない。
 
+プロジェクトを 1 つ回すたびに、その直後に並行の枠の数を記録する（前の記録から 5 分たっていれば。§2.20）。失敗はログに 1 行で、巡は止めない。
+
 全部のプロジェクトを回したあと、巡の終わりにセルで 1 回、セルの CPU の使い方を測って記録する（前の記録から 5 分たっていれば。§2.16）。失敗はログに 1 行で、巡は止めない。
 
 巡の lock（`.pass.lock` と控えの lock）を離したあと、判定済みでまだ出していない head を持つ課題を 1 つだけ、別のプロセスの `andon issue publish` に渡す（§2.19）。終わりは待たない。
@@ -410,6 +412,30 @@ gate が判定した head について、PR の Artifacts（GitHub の public pr
 - **失敗**: 子の標準エラーは dispatcher のログに出る（出せなかった回に 1 行）。dispatcher のログが管（パイプ）なら子に渡さない（呼び手が子の終わりを待たないように）ので、そのときの理由は `published.json` にだけ残る。gate の記録・`published.json`・`project.json` が読めずに拾わない課題とプロジェクトは、理由が変わったときだけログに 1 行出す。通知も問いも出さない。打ち直しは次の巡が拾う（3 回まで）。
 - **起動するもの**: andon のバイナリだけ（ファイルの名前が andon でなければ起動しない）。
 
+### 2.20 並行の枠の数の記録
+
+並行の上限（`project.json` の `chief_of_staff.parallel`）を見直すとき、枠がどれだけ使われていたかを数えたい。`andon waiting list` は今の数しか答えず、過ぎた時刻の数は kanban の履歴からの近似でしか出せなかった（2026-12-17 に上限 3 の 3 日間を数えたときは、枠が 3 つ以上動いていた時間が 43〜63% という幅でしか言えなかった）。dispatcher が 5 分ごとに枠の数を 1 行ずつ残す。記録するだけで、上限も起動も変えない。
+
+- **間**: プロジェクトごとに、そのプロジェクトを回した直後。記録の最後の行の `at` から 5 分（コードの定数 `slotsEvery`。CPU の記録〈§2.16〉と同じ長さ）たっていれば 1 行足す。最後の行が読めないときと、その `at` が今より後（時計が戻った）のときは待たずに足す。Chief of Staff の留守の間も、端末を確かめられずに見回りを飛ばした巡も記録する。`chief_of_staff` の無い kanban は記録しない。
+- **置き場**: 控えの横の `~/.local/state/andon/dispatcher/<slug>.slots.jsonl`（`XDG_STATE_HOME` があればその下）。追記だけで、消さない（1 行は 100 バイトほどで、1 年で約 10 MB）。前の見直しの窓と比べるために残す。
+- **行の形**: `at`（数えた時刻。UTC）と、`andon waiting list --json` の `slots` と同じ名前・同じ数え方（`internal/waiting`）の `limit`・`working`・`waiting`・`behind`・`reserved`・`free`（[contract.md](contract.md) §25）。数えるのを止めずに飛ばしたものがあれば、理由の並び `warn` を持つ。`project.json` が読めない回の `limit` は既定の値で、`issue.yaml` が読めない回は数が少なめに出うるので、`warn` のある行は見直しの数に入れるかを理由で決める。例:
+
+  ```
+  {"at":"2026-12-22T05:00:00Z","limit":3,"working":2,"waiting":1,"behind":0,"reserved":0,"free":1}
+  ```
+
+- **失敗**: 枠を数えられない（kanban の履歴が読めないなど）・書けないときは行を足さず、ログに 1 行（同じ理由が続く間は 1 行）で、巡は止めない。次の巡で数え直す。
+- **読み方**: 行の数は、次の行の `at` まで続いたと数える。次の行まで 15 分を超えて空いた間は、dispatcher が止まっていたか 1 巡が長引いた間なので、数えた時間から除く。5 分より短い上げ下げは見えない。上限まで動いていた時間の割合は、窓を `at` で切って次で出る（窓は例）:
+
+  ```
+  jq -s --arg from 2026-12-22T00:00:00Z --arg to 2026-12-29T00:00:00Z '
+    map(select(.at >= $from and .at < $to))
+    | [range(1; length) as $i | {s: ((.[$i].at | fromdate) - (.[$i-1].at | fromdate)), full: (.[$i-1].working >= .[$i-1].limit)}
+       | select(.s >= 0 and .s <= 900)]
+    | {counted_hours: ((map(.s) | add // 0) / 3600), full_hours: ((map(select(.full).s) | add // 0) / 3600)}
+  ' ~/.local/state/andon/dispatcher/<slug>.slots.jsonl
+  ```
+
 ---
 
 ## 3. 誰に・いつ・どう届けるか
@@ -649,6 +675,7 @@ Chief of Staff が1ターンも使わずに、レビュー依頼から片付け�
 | 34 | ruleset を続けて読めないを届ける（通知 `gate` の `ruleset_unread`。§5） | dispatcher（1 巡の 5g）だけ。merge の記録を読むだけで、書かない。数えるのは merge | 同じ続きの知らせが 2 通届く | ②控えの `RulesetUnread`（課題 → 届けた head と続きの最初の時刻 `rules_unread_since` の組。同じ値では積まない。merge の記録で続きが替われば捨てる）。控えは待ちの通知と一緒に保存するので、保存の前に落ちれば次の巡で積み直し、保存したあとは積まない |
 | 35 | 返したレビュアーを片付ける（`andon issue finish`。§2.18） | dispatcher（1 巡の 5a）。元の課題の finish（`andon issue merge`・`settle`・Chief of Staff の手）も、done でないレビュアーの子課題を片付ける | 2 度目の finish は、done の課題に打てないので断られる（ログに 1 行） | ①控えの lock（#2。プロジェクトごとに直列）＋`andon issue` の lock（`<slug>.issue.lock`。finish・merge・settle・resume は命令の間ずっと持つ）＋④kanban の status（finish は `review` の課題にだけ打つ。done は打てない） |
 | 36 | PR の Artifacts を出す（`andon issue publish`。§2.19） | dispatcher（巡の lock を離したあと。1 巡に 1 課題）。Chief of Staff かオーナーが手で打つこともある | 同じ head の同じ名前が 2 度送られる。中身と commit が同じなら GitHub はバージョンを増やさない | ①セルの `.publish.lock`（dispatcher が取って子に渡す。手で打った publish も取る。セルで 1 本）＋課題の `library/artifacts/.publish.lock`（取れなければ終了コード 5）＋④`published.json` の `ok` と `attempts`（出し終えた head と 3 回失敗した head を拾わない）＋控えの `.publish.json`（課題と head ごとの起動の回数。3 回で止める） |
+| 37 | 並行の枠の数を記録する（`~/.local/state/andon/dispatcher/<slug>.slots.jsonl`。§2.20） | dispatcher（プロジェクトを回した直後）。ほかに書く者はいない | 同じ間の行が 2 つになる。読み方は行の間の長さで数えるので、割合は変わらない | ①`.pass.lock`（#1。巡の間ずっと持つ）＋②記録の最後の行の `at`（5 分たつまで書かない） |
 
 ### 7.3 守りが無い所（直さない。報告のための一覧）
 

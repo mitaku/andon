@@ -34,6 +34,7 @@ var unchecked = map[string]struct {
 	"internal/dispatcher/drain.go":             {map[string]int{"json.Marshal": 1, "json.NewEncoder": 1}, "フックの出力（Claude Code への hookSpecificOutput）と、Stop の控え（schema の無い控え）"},
 	"internal/dispatcher/memory.go":            {map[string]int{"json.Marshal": 1}, "memory の件数の控え（schema の無い控え）"},
 	"internal/dispatcher/rewake.go":            {map[string]int{"json.Marshal": 1}, "切られたターンを起動した回数の控え（schema の無い控え）"},
+	"internal/dispatcher/slots.go":             {map[string]int{"json.Marshal": 1}, "並行の枠の数の記録の行（セルの中だけで読む、schema の無い測りの記録。dispatcher.md §2.20）"},
 	"internal/dispatcher/state.go":             {map[string]int{"json.MarshalIndent": 1}, "dispatcher の控え（schema の無い控え。中の通知は Save が書く前に照らす）"},
 	"internal/dispatcher/wait.go":              {map[string]int{"json.Marshal": 1}, "待ち役の控え（schema の無い控え）"},
 	"internal/gate/gate.go":                    {map[string]int{"json.Marshal": 2}, "条件表を重ねた途中の形（書かない。Decode で読み直す）と、信じられる PR が無いときの fix の出力（decision と reasons だけ。記録ではないので schema が無い）"},
