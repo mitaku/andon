@@ -87,6 +87,7 @@ projects/<slug>/project.json      オーナー（§11。書いてよい repo・�
 ~/.local/state/andon/dispatcher/<slug>.merge.json   andon issue merge（§6。gate のあとのマージと片付けの記録。dispatcher は読むだけ。kanban の外）
 ~/.local/state/andon/dispatcher/<slug>.recorded.jsonl   dispatcher（§6。記録だけの通知。1行1件・追記だけ。kanban の外）
 ~/.local/state/andon/dispatcher/<slug>.delivered.jsonl  dispatcher（§17。届けた通知の記録。渡したターン1つに1行・追記だけ。kanban の外）
+~/.local/state/andon/dispatcher/<slug>.slots.jsonl  dispatcher（dispatcher.md §2.20。並行の枠の数。5 分に1行・追記だけ。schema は無い。kanban の外）
 ~/.local/state/andon/dispatcher/.memory.json   dispatcher（§6 の memory。線を超えたと積んだか。セルに1つ。kanban の外）
 ~/.local/state/andon/otel/<slug>/issues/<id>/traces.jsonl・logs.jsonl   andon otel serve（§30。ハーネスのトレースとログ。課題ごと・追記だけ。kanban の外）
 ~/.local/state/andon/otel/<slug>/roles/<role>/<日付>.traces.jsonl・.logs.jsonl   andon otel serve（§30。課題の属性の無い役の分。kanban の外）
