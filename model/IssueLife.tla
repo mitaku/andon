@@ -230,7 +230,10 @@ ReviewerStarts ==
     /\ UNCHANGED <<status, worker, wt, pr, ci, result, headSeen, dirty, gate, fixSent, told, q, gq, cancel, mergeAuto, moved, autoMerged, qVars>>
     /\ UNCHANGED <<mark, hold, required, rel, badMerge>>
 
-\* レビュアーが findings.json を書いて返した。照合は回の番号が最後のレビュアーを読む（internal/ledger/ledger.go reviewers・review.go CheckReview）
+\* レビュアーが findings.json を書いて返した。見た commit が head なら結果を読み、古い commit なら result を old にする（照合は stale）。
+\* コードの照合は、返した順でなく回の番号が最後のレビュアーを読む（internal/ledger/ledger.go reviewers・review.go CheckReview）。
+\* レビュアーは 1 人ずつ（ReviewerStarts の守り）なので、いま返したものがいつも最後の回で、2 つの読み方は同じになる。
+\* 2 人が並ぶ壊した見本（BrokenReviewTwice）でだけ違う。古い回が後に返るとモデルは old にするが、今のコードは後の回を読む
 ReviewerReturns ==
     /\ UNCHANGED resVars
     /\ UNCHANGED stackVars
