@@ -866,7 +866,35 @@ dc exec -T -e MISE_GO="$mise_go" dev bash -euc '
   mise trust /workspace/mise-probe/mise.toml
   mise reshim
 '
-dc down --remove-orphans >/dev/null
+# 起動し直しの指定（ADR-0090 決めたこと 4・受け入れ条件 1）: コンテナの最初のプロセスが落ちると、docker が同じコンテナを起動し直し、
+# boot がもう 1 回走る。docker kill と docker stop は手で止めた扱いになり、起動し直されないので、中から PID 1 を落とす。
+# bin/bootstrap down のあとは、止まったコンテナも残らない
+cid=$(dc ps -q dev)
+policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$cid")
+restarts0=$(docker inspect -f '{{.RestartCount}}' "$cid")
+boot_log=$(dc logs dev 2>&1)
+ready0=$(grep -c '\[andon boot\] ready' <<<"$boot_log" || true)
+dc exec -T --user 0 dev bash -c 'kill -TERM 1' || true # 落ちるコンテナの中なので、exec の終了コードは決まらない
+ready1=$ready0
+for _ in $(seq 90); do
+  boot_log=$(dc logs dev 2>&1) || true
+  ready1=$(grep -c '\[andon boot\] ready' <<<"$boot_log" || true)
+  [ "$ready1" -gt "$ready0" ] && break
+  sleep 1
+done
+state=$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$cid")
+if [ "$ready1" -le "$ready0" ] || [ "$state" != "true $((restarts0 + 1))" ] || [ "$policy" != unless-stopped ]; then
+  printf '%s\n' "$boot_log" >&2
+  echo "FAIL image: 最初のプロセスが落ちたあと、docker がコンテナを起動し直して boot がもう 1 回走らない（restart の指定 ${policy:-<無い>}、動いているかと起動し直した回数 $state〈前は $restarts0 回〉、ready の数 $ready0 → $ready1）" >&2
+  exit 1
+fi
+"$plant/bin/bootstrap" down
+left=$(docker ps -aq --filter label=com.docker.compose.project=andon-imgtest)
+if [ -n "$left" ]; then
+  echo "FAIL image: bin/bootstrap down のあとにコンテナが残っている（$left）" >&2
+  exit 1
+fi
+echo "ok   image: 最初のプロセスが落ちると docker がコンテナを起動し直して boot がもう 1 回走り（ready の数 $ready0 → $ready1）、bin/bootstrap down のあとはコンテナが無い"
 BUILDX_BUILDER=default "$plant/bin/bootstrap" up
 fp2=$(hostkey_fp)
 if [ -z "$fp1" ] || [ "$fp1" != "$vol_fp" ] || [ "$fp1" != "$fp2" ]; then
