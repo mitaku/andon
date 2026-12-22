@@ -7,13 +7,15 @@
 #   - 守らせるものは「無し。」と理由か、`…` で名指した検査・command・hook・repo の設定。名指しの中のパスに見える語
 #     （/ を含むか、.sh・.yml などで終わる語。<…>・*・...・$ を含む語と - で始まる語は除く）は、repo に在ること。
 #     語は末尾の / を除いて照らす。repo の根を指す語（/ だけ・./）・/ で始まる語・.. の段を持つ語は、在っても落とす。
+#     symlink を辿った実体が repo の根か repo の外にある語も落とす。
+#     空か空白だけの囲み・\ だけの語と、囲みのどれにも名前が無い（記号だけの）行も落とす。閉じていない囲みの中も照らす。
 #   - 製品の PR に検証の地図を触らせる決まりの語（Verify-features・見るファイル・照らす条件・検証の道）が、どの行にも無い（ADR-0080 決めたこと 10）。
 # AGENTS.md から作法を移した先の文書（ADR-0078 決めたこと 16。下の moved）も、「| 決まり | 守らせるもの |」の表を同じ形で見る。
 #   移した先は表の外に文を書いてよく、見出しの違う表とコードの囲み（``` と ~~~）の中は見ない。「決まり｜守らせるもの」の表が 1 つも無いと落ちる。
 #   字下げした表の行も表の行に数え、見出しの違う表にも区切りの行を求める（表の途中に行を挟んで後ろを素通りさせない）。
 #   地図の決まりの語は、移した先では表の行で見る。AGENTS.md の表の行が、移した先を `…` で 1 つずつ名指す（入口の行）。
 # 引数なしは repo を見たあと、壊した写し（表の外に箇条書きを足す・守らせるものを空にする・在りえない検査を名指す・
-# 「無し。」の理由を消す・根や repo の外を指す語を名指す・消した mod の行を戻す・地図の決まりの語を行に足す・移した先の表に在りえない検査を名指す行を足す・
+# 「無し。」の理由を消す・根や repo の外を指す語や symlink を名指す・名前の無い囲みを書く・消した mod の行を戻す・地図の決まりの語を行に足す・移した先の表に在りえない検査を名指す行を足す・
 # 移した先の表を消す）でそれぞれ落ちることを確かめる。--root はその写しを見るときに使う。
 # AGENTS.md だけを変えた PR でも走るよう、tests/lib/scope.sh の「いつも」に入れている。
 set -euo pipefail
@@ -43,10 +45,26 @@ def cells(line):
     body = body[:-1] if body.endswith("|") and not body.endswith("\\|") else body
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", body)]
 
+# 名指した先の実体が在ってよい木: 見ている根と、検査を置いた repo（自己確認の写しは repo へのリンクを持つ）
+HOMES = [os.path.realpath(root), os.path.realpath(".")]
+
+# 在るパスの実体（symlink を辿った先）が、repo の根そのものか repo の外か
+def outside(p):
+    real = os.path.realpath(os.path.join(root, p))
+    return real in HOMES or not any(real.startswith(h.rstrip("/") + "/") for h in HOMES)
+
+# `…` の囲みの中身。空の囲みも 1 つに数え（飛ばすと、後ろの囲みの内と外が入れ替わる）、閉じていない囲みは終わりまでを中身と読む
+def boxes(text):
+    return re.findall(r"`([^`]*)(?:`|$)", text)
+
 def named(text):
     """守らせるものの `…` の中から、repo に在るはずのパスの語を返す。"""
     out = []
-    for span in re.findall(r"`([^`]+)`", text):
+    for span in boxes(text):
+        # 空か空白だけの囲みと、\ だけの語は、名前の無い名指しとして返す（在るはずのファイルが無いので落ちる）
+        if not span.strip():
+            out.append(span)
+        out += [w for w in span.split() if re.fullmatch(r"\\+", w)]
         for w in span.split():
             if w.startswith("-") or any(s in w for s in ("<", ">", "*", "...", "$")):
                 continue
@@ -145,12 +163,13 @@ def check_file(name, strict):
             if not re.fullmatch(r"無し。\s*\S.*", guard):
                 fail(i, f"守らせるものが「無し」なのに、「無し。」に続く理由が無い: {guard}")
             continue
-        if "`" not in guard:
+        # `#` のような記号だけの囲みは説明に使ってよいが、それだけでは何も名指していない
+        if not any(re.search(r"\w", s) for s in boxes(guard)):
             fail(i, f"守らせるものに `…` で名指した検査・command・hook・設定が無い: {guard}")
         for w in named(guard):
             p = w.rstrip("/")
             # / だけの語・./ は末尾の / を除くと repo の根になり、在ると読まれて通るので落とす
-            if os.path.normpath(p) == "." or p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)):
+            if os.path.normpath(p) == "." or p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)) or outside(p):
                 fail(i, f"守らせるものが名指したファイルが repo に無い: {w}（repo の外の置き場は「決まり」の列に書く）")
     if state == "othersep":
         fail(len(lines), "ファイルの終わりの | の行が、区切りの行を持たない表になっている（表の途中に | で始まらない行を挟んでいないか）")
@@ -243,6 +262,35 @@ open(f, "w", encoding="utf-8").write(s.replace("| `tests/public.sh`。", "| `" +
   grep -qF "| \`$w\`。" "$tmp/r/AGENTS.md" || { echo "FAIL 自己確認の前提: $w を名指す写しが作れない"; exit 1; }
   expect fail "守らせるものが $w を名指した写しで落ちる" "名指したファイルが repo に無い: $w（"
 done
+
+# guard <守らせるもの>: tests/public.sh の行の「守らせるもの」の頭を差し替えた写しを作る
+guard() {
+  setup; W=$1 python3 -c '
+import os, sys
+f = sys.argv[1]
+s = open(f, encoding="utf-8").read()
+open(f, "w", encoding="utf-8").write(s.replace("| `tests/public.sh`。", "| " + os.environ["W"] + "。", 1))' "$tmp/r/AGENTS.md"
+  grep -qF -- "| $1。" "$tmp/r/AGENTS.md" || { echo "FAIL 自己確認の前提: 守らせるものが $1 の写しが作れない"; exit 1; }
+}
+# symlink を通して根や repo の外を指す名指し（名前は在るので、実体を見ないと通る）
+for p in guard-out guard-up guard-root; do [ ! -e "$p" ] && [ ! -L "$p" ] || { echo "FAIL 自己確認の前提: $p が在る"; exit 1; }; done
+mkdir "$tmp/out"; printf 'x\n' >"$tmp/out/x.sh"
+links() { ln -s "$tmp/out" "$tmp/r/guard-out"; ln -s .. "$tmp/r/guard-up"; ln -s . "$tmp/r/guard-root"; }
+for w in guard-out/x.sh guard-out/ guard-up/out/x.sh guard-root/; do
+  guard "\`$w\`"; links
+  [ -e "$tmp/r/$w" ] || { echo "FAIL 自己確認の前提: 写しに $w が無い"; exit 1; }
+  expect fail "symlink を通して根や repo の外を指す $w を名指した写しで落ちる" "名指したファイルが repo に無い: $w（"
+done
+guard '`guard-root/AGENTS.md`'; links; expect ok 'symlink を通しても、実体が repo の中のファイルなら通る'
+# 名前の無い囲みと \ だけの語。空の囲みの後ろの名指しも照らす
+for w in '``' '` `' '`　`' '`\`' '`\\`' '`\ tests/public.sh`' '`tests/public.sh`・``'; do
+  guard "$w"; expect fail "守らせるものが $w の写しで落ちる" '名指したファイルが repo に無い: '
+done
+guard '`#`・`…`'; expect fail '記号だけの囲みしか無い写しで落ちる' 'で名指した検査・command・hook・設定が無い'
+guard '`tests/public.sh` が `#` を見る'; expect ok '名指しに添えた記号だけの囲みは通る'
+guard '``と`tests/no-such-check.sh`'; expect fail '空の囲みの後ろの在りえない検査も照らす' '名指したファイルが repo に無い: tests/no-such-check.sh'
+guard '`tests/no-such-check.sh'; expect fail '閉じていない囲みの中の在りえない検査も照らす' '名指したファイルが repo に無い: tests/no-such-check.sh'
+
 setup; sed -i "s/^\(| \`tests\/isolation\` は15分以上.*。\) | 無し。[^|]* |$/\1 | 無し |/" "$tmp/r/AGENTS.md"
 expect fail '「無し」の理由を消した写しで落ちる' '「無し。」に続く理由が無い'
 # ADR-0080 決めたこと 10 で外した行を戻した写し（mod の画面の振る舞いを変えたら地図に手順を足させる行）
