@@ -158,7 +158,7 @@ grep -rn -i '^ *\(Port\|LocalForward\)' ~/.ssh/config ~/.ssh/config.d/    # ssh 
 - **落ちたら見る所**: `bin/bootstrap` が `port is already allocated`・`address already in use` で落ちる — 出た番号を上の3つで引き、その番号を使っている側を動かすか、`.env` の番号を変えて打ち直す。起動のあとで `.env` の番号を変えたなら、`bin/bootstrap host-install` を打ち直して、ssh config の `Port`・`LocalForward` を同じ番号にする（置いたままなら入れ替わる。手を入れていて残ったら `--replace`。4 の落ちたら見る所）。
 
 - **何が起きるか**: `Dockerfile` の `FROM` から `andon-home:local` を焼く（`local/setup.sh` を走らせる）→ image の本体を `.andon/bootstrap` に取り出して走らせる → 本体が image の `/opt/andon/compose.yaml` を `.andon/` に取り出す → `docker compose up -d` → ログに `[andon boot] ready` が出るまで待つ（最長5分）→ Herdr App での開き方と、TUI（herdr）で入る打ち方を2行で出す。herdr には入らない。TUI で入るなら `bin/bootstrap herdr`（もう一度打てば同じセッションに戻る）。手元に `andon-home:local` がもうあれば焼かず、それが `FROM` の image の上に焼いたものかを照らしてから起動する（`FROM` の image が手元に無ければ照らせないので、そのまま起動する）。
-- **PC の再起動のあと**: Docker が動き出せば、セルは手を打たずに戻り、boot がもう一度走る（`compose.yaml` の `restart: unless-stopped`。[ADR-0090](adr/0090-three-days-away.md) 決めたこと 4）。コンテナの最初のプロセスが落ちたときも同じに戻る。Docker が動き出さなければ戻らないので、そのときは Docker を起動する。オーナーが `bin/bootstrap down` か `docker stop` で止めたセルは戻らないので、`bin/bootstrap` で起動する。この指定を持たないバージョンで作ったセルには、Andon を上げて `bin/bootstrap rebuild` で作り直したときから効く。
+- **PC の再起動のあと**: Docker が動き出せば、セルは手を打たずに戻り、boot がもう一度走る（`compose.yaml` の `restart: unless-stopped`。[ADR-0090](adr/0090-three-days-away.md) 決めたこと 4）。コンテナの最初のプロセスが落ちたときも同じに戻る。Docker が動き出さなければ戻らないので、そのときは Docker を起動する。PC が起動したら Docker も動き出すようにする設定は、下の「[数日離れるとき](#数日離れるとき)」にある。オーナーが `bin/bootstrap down` か `docker stop` で止めたセルは戻らないので、`bin/bootstrap` で起動する。この指定を持たないバージョンで作ったセルには、Andon を上げて `bin/bootstrap rebuild` で作り直したときから効く。
 - **通ったら見えるもの**: `bin/bootstrap status` で `dev` が Up。`bin/bootstrap logs` に `[andon boot] ready`（と portless・ローカルの tray・sshd・dispatcher を起動した行）。最後に `[andon-home] 開く: Herdr App で machine andon-home を選ぶ` と `[andon-home] TUI で入るなら: bin/bootstrap herdr` の2行。andon が uid 1001 だったバージョンの image から上げた最初の起動では、`置き場のオーナーを直した: /opt/andon-home/…（uid 1001 → 1000）` の行も出る（volume ごとに1回だけ）。
 - **落ちたら見る所**:
   - `Dockerfile の FROM を埋める` — 2 の `--image`。
@@ -242,6 +242,83 @@ mise が入れた言語の道具（go・golangci-lint・node など）と shims 
 
 - **volume `state` だけを消さない**: 入れかけの印（`~/.local/state/mise/incomplete-installs/`）は volume `state` にある。印だけが消えると、入れかけの道具を mise が入っていると見なし、引けないままになる。`state` を消すなら `mise` も消す。
 - **落ちたら見る所**: 担当の検査が `command not found` で落ちる — 担当の worktree で `mise install` を打つ（起動の口は、入れられなくても警告を出して起動を続ける）。`mise prune` のあとに道具が引けない — その道具を名指す `mise.toml` のある所で `mise install` を打つ。
+
+### 数日離れるとき
+
+PC を点けたまま数日離れても、セルが回り続けるようにする手順（[ADR-0090](adr/0090-three-days-away.md) 決めたこと 5）。手元の PC（セルのコンテナを動かしているマシン）の設定は、オーナーが 1 回だけ行う。Andon は手元の PC に何も置かず、済んだかもセルの中からは見えない。
+
+先に、セルが `restart: unless-stopped` を持つバージョンで動いているかを、手元の PC で確かめる。`unless-stopped` と出ればよい。`no` なら、Andon を上げて `bin/bootstrap rebuild` で作り直す。
+
+```bash
+cd ~/src/home-cell
+docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(docker ps -q -f name=andon-home)"    # home は自分のセルの名前
+```
+
+**1. PC が起動したら Docker が動き出すようにする。** Docker が動き出せば、セルは自分で戻る。
+
+- **Linux（systemd）**: Debian と Ubuntu では、入れたときから自動で起動する。`systemctl is-enabled docker` が `enabled` でなければ、`sudo systemctl enable docker.service containerd.service` を打つ（[Docker の文書](https://docs.docker.com/engine/install/linux-postinstall/)）。
+- **WSL の中に Docker Engine を入れている**: Windows は起動しても WSL を起動せず、使われていない WSL は止める。systemd のサービスが動いていることは、WSL を起動したままにする理由にならない（[Microsoft の文書](https://learn.microsoft.com/windows/wsl/systemd)）。そこで、次の 3 つを設定する。
+  1. WSL の中で Docker を自動で起動する。`/etc/wsl.conf` の `[boot]` に `systemd=true` があることを確かめ、上の Linux の行と同じに `systemctl is-enabled docker` を見る。
+  2. WSL が自分で止まらないようにする。PowerShell で `wsl --update` を打って WSL を新しくし、Windows の `%UserProfile%\.wslconfig` に次を書く（[Microsoft の文書](https://learn.microsoft.com/windows/wsl/wsl-config)。`vmIdleTimeout` は Windows 11 でだけ効く）。同じ見出しがもうあれば、その下に行を足す。
+
+     ```ini
+     [general]
+     instanceIdleTimeout=-1
+
+     [wsl2]
+     vmIdleTimeout=-1
+     ```
+
+  3. Windows の起動時に WSL を起動するタスクを登録する。自分の Windows の利用者で、管理者として開いた PowerShell で打つ。`<ディストリビューション>` は `wsl -l -v` に出る、Docker の入っているものの名前にする。
+
+     ```powershell
+     $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\wsl.exe" -Argument "-d <ディストリビューション> --exec /bin/true"
+     $trigger = New-ScheduledTaskTrigger -AtStartup
+     $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
+     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+     Register-ScheduledTask -TaskName "Start WSL" -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+     ```
+
+     `S4U` は、サインインしていなくても、パスワードを保存せずに自分の利用者で動かす指定である。WSL のディストリビューションは利用者ごとに入っているので、`SYSTEM` では動かない。タスクは WSL を起動するとすぐ終わり、そのあと WSL が止まらないのは 2 の設定による。
+- **Docker Desktop を使っている**: Settings の General で「Start Docker Desktop when you sign in to your computer」を入れる（[Docker の文書](https://docs.docker.com/desktop/settings-and-maintenance/settings/)。既定は切れている）。動き出すのは Windows にサインインしたあとなので、サインインの画面で止まった PC ではセルは戻らない。
+  Windows Update の再起動では、最後に使っていた利用者を Windows が自動でサインインさせて画面をロックする設定がある（[Microsoft の文書](https://learn.microsoft.com/windows-server/identity/ad-ds/manage/component-updates/winlogon-automatic-restart-sign-on--arso-)）。設定アプリのサインイン オプションで、更新のあとにサインイン情報を使う項目が入っているかを見る。
+
+**2. PC が眠らないようにする。** 電源につないだままにする。
+
+- **Windows（WSL も同じ）**: PowerShell で打つ。上の 2 行は、電源につないでいる間のスリープと休止状態を止める。下の 2 行はノート PC だけで打ち、蓋を閉じても何もしないようにする（[Microsoft の文書](https://learn.microsoft.com/windows-hardware/design/device-experiences/powercfg-command-line-options)）。
+
+  ```powershell
+  powercfg /change standby-timeout-ac 0
+  powercfg /change hibernate-timeout-ac 0
+  powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+  powercfg /setactive SCHEME_CURRENT
+  ```
+
+- **Linux**: `sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target` を打つ。戻すときは `mask` を `unmask` にする。
+
+**3. 設定を 1 回試す。** WSL では、`.wslconfig` は WSL が起動し直すまで効かない。PC を再起動すれば、設定が効き、試しも一緒に済む。セルは一度止まるので、急ぎの仕事が無いときに行う。
+
+1. PC を再起動し、WSL も Docker も手で起動せずに 10 分待つ。WSL の中の Docker Engine なら、サインインもせずに待つ。
+2. セルの中で `uptime -s` を打ち、PC を再起動した時刻と合うかを見る。Chief of Staff が返事をすれば、セルも役も戻っている。
+
+- **落ちたら見る所**: WSL が起動していない — PowerShell の `Get-ScheduledTaskInfo -TaskName "Start WSL"` で、`LastRunTime` が起動の時刻か、`LastTaskResult` が 0 かを見る。0 でなければ、タスク スケジューラでこのタスクの「パスワードを保存しない」を外し、パスワードを入れて保存して試し直す。WSL は動いているが Docker が動いていない — WSL の中で `systemctl status docker`。Docker は動いているがセルが無い — `bin/bootstrap down` か `docker stop` で止めたセルは戻らないので、`bin/bootstrap` で起動する。
+
+**4. 離れる前に見る。** セルの中の `projects/<slug>/` で打つか、Chief of Staff に同じことを聞く。
+
+```bash
+kanban ready --json | jq '[.[] | select(.who != "person")] | length'    # いま起動できる課題の数（オーナーの課題を除く）
+andon waiting list                                                      # オーナー待ちの一覧
+```
+
+- 起動できる課題が少なければ、離れている間に進む仕事も少ない。進めてほしいことがあれば、離れる前に Chief of Staff に言う。
+- オーナー待ちは「呼んでいるもの」から答える。答えると、後ろで待っている課題が動き出す。「置いてあるもの」は、答えなくても動いている課題を止めない。
+- `bin/bootstrap down` と `docker stop` は打たずに離れる。
+
+**5. 離れた先で読む。** ダイジェストを Slack へ送る設定（[§8](#8-プロジェクト-andon-の-kanban-を作る)）が済んでいることが前提である。
+
+- 朝のダイジェストがいつもの時刻に届かなければ、セルは止まっていると読む。セルの外に見張りは無いので、止まったことを知らせる通知は来ない。
+- 届いた 1 枚の「気になること」の節に、セルが止まっていた区間の行があれば、セルは一度止まって自分で戻っている。行には始まりと終わりの時刻と長さが出る。15 分以内の止まりは出ない。
+- PC の電源が切れたままか、サインインを待っていれば、離れた先からは戻せない。帰ってから PC を起動するか、サインインする。
 
 ## 4. ホストの道具を置く（`host-install`）
 
