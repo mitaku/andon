@@ -13,7 +13,8 @@
 # 口が無ければ検査する。ADR の冒頭の決定の索引がずれていないこと（ADR-0033 決めたこと 5・6、受け入れ条件 1〜4）。
 #   - 全部の ADR に索引（見出し「## 決定の索引」）が要る。索引が冒頭の最初の節にあり、表が 4 列（# ・何を決めたか・今の正・今）か、
 #     前の形の 5 列（「今の正」と「今」の間に「守るもの」）で、番号の並びが「決めたこと」の番号の並びと同じ。守るものの値と、
-#     「決めたこと」の「覆す:」の行は照らさない（ADR-0086 決めたこと 8）。「今の正」は「この ADR」か、repo に在るパスを `…` で書く。
+#     「決めたこと」の「覆す:」の行は照らさない（ADR-0086 決めたこと 8）。「今の正」は「この ADR」か、repo に在るパスを `…` で書く
+#     （symlink を辿った実体が repo の根か repo の外にあるパスは落とす）。セルの中の | は \| と書き、列の区切りに読まない。
 #     「今」は 生きている・覆された・役目を終えた・まだ実装していない のどれかで始まる。
 #     覆されたは、どこが覆したかを「覆された → ADR-NNNN」か「覆された → この ADR の N」で書く（あとに（…）を添えてよい）。
 #     ADR-NNNN は在る別の ADR、N はその ADR の「決めたこと」に在る、行の自分と別の番号。
@@ -83,6 +84,20 @@ def sections(lines):
         elif cur is not None:
             cur[1].append(ln)
     return out
+
+# 表の行をセルに割る。\| は割らずに | に戻す。端の | は 1 つだけ落とす
+def row_cells(row):
+    body = row.strip().removeprefix("|")
+    body = body[:-1] if body.endswith("|") and not body.endswith("\\|") else body
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", body)]
+
+# 名指した先の実体が在ってよい木: 見ている根と、検査を置いた repo（自己確認の写しは repo へのリンクを持つ）
+HOMES = [os.path.realpath(root), os.path.realpath(".")]
+
+# 在るパスの実体（symlink を辿った先）が、repo の根そのものか repo の外か
+def outside(p):
+    real = os.path.realpath(os.path.join(root, p))
+    return real in HOMES or not any(real.startswith(h.rstrip("/") + "/") for h in HOMES)
 
 def status_word(text):
     m = re.match(r"(決定|提案|覆された)", text.strip())
@@ -182,7 +197,7 @@ for f, lines in bodies.items():
     if secs[0][0] != "決定の索引":
         fail(f"{path}: 決定の索引が冒頭（状態行の下の最初の節）に無い（最初の節は「{secs[0][0]}」）")
     rows = [ln for ln in idx[0][1] if ln.startswith("|")]
-    cells = [[c.strip() for c in r.strip().removeprefix("|").removesuffix("|").split("|")] for r in rows]  # 端の「|」は 1 つだけ落とす
+    cells = [row_cells(r) for r in rows]
     head = cells[0] if cells else None
     if len(cells) < 2 or head not in (HEADER, HEADER5) or len(cells[1]) != len(head) or not all(re.fullmatch(r":?-+:?", c) for c in cells[1]):
         fail(f"{path}: 索引の表の見出しが「| # | 何を決めたか | 今の正 | 今 |」（前の形は「今」の前に「守るもの」）と区切りの行でない")
@@ -206,7 +221,7 @@ for f, lines in bodies.items():
             if not ps:
                 fail(f"{path}: 索引の {n} の「今の正」が「この ADR」でも `パス` でもない: {src}")
             for p in ps:
-                if p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)):
+                if p.startswith("/") or ".." in p.split("/") or not os.path.exists(os.path.join(root, p)) or outside(p):
                     fail(f"{path}: 索引の {n} の「今の正」のパスが repo に無い: {p}")
         w = next((w for w in NOW if now.startswith(w)), None)
         if w is None:
@@ -283,7 +298,6 @@ def points():
     out = []
     chain = {root: {os.path.realpath(root)}}  # フォルダ → そこまで辿ったフォルダの実体
     # 辿ってよいのは、実体が root の木か検査を置いた repo の木の中のフォルダだけ（自己確認の写しは repo へのリンクを持つ）
-    homes = [os.path.realpath(root), os.path.realpath(".")]
 
     def inside(p, top):
         return p == top or p.startswith(top.rstrip("/") + "/")
@@ -300,7 +314,7 @@ def points():
             # （木の外を読まず、輪を回って同じファイルを別の名前で読まない）
             if s in (".git", "node_modules") or os.path.normpath(os.path.join(rel, s)) == "tests/.task-tmp" \
                     or os.path.lexists(os.path.join(d, s, ".git")) \
-                    or not any(inside(sr, h) for h in homes) or any(inside(c, sr) for c in chain[d]):
+                    or not any(inside(sr, h) for h in HOMES) or any(inside(c, sr) for c in chain[d]):
                 continue
             chain[os.path.join(d, s)] = chain[d] | {sr}
             keep.append(s)
@@ -700,6 +714,26 @@ setup; fake 9990 4 '| 1 | 作り物 | この ADR | たぶん生きている |'
 expect fail '4 列の索引でも「今」が 4 つの語で始まらないと落ちる' "$a9990 1 の「今」が 生きている・覆された・役目を終えた・まだ実装していない のどれでもない"
 setup; fake 9990 4 '| 1 | 作り物 | この ADR | 生きている |' '| 3 | 作り物 | この ADR | 生きている |'
 expect fail '4 列の索引でも番号が「決めたこと」とずれると落ちる' "docs/adr/9990-fake.md: 索引の番号 [1, 3] が「決めたこと」の番号 [1, 2] と違う"
+
+# セルの中の \| は列の区切りでない。読むだけの口は | に戻して出す
+setup; fake 9990 4 '| 1 | 作り物の `a \| b` | この ADR | 生きている |'
+fake 9991 5 '| 1 | \|作り物\| | この ADR | `x \| y` | 生きている |'
+expect ok 'セルの中に \| を書いた 4 列と 5 列の索引の写しは通る'
+verify 'その写しの --find は \| を | に戻した語で引ける' test "$(rc copy --find 'a | b')" = 0
+verify 'そのとき列はずれない' grep -qxF 'ADR-9990 | 1 | 作り物の `a | b` | この ADR | 生きている' "$tmp/out"
+setup; fake 9990 4 '| 1 | 作り物 \| この ADR | 生きている |'
+expect fail '区切りを \| と書いて列が足りない写しで落ちる' 'docs/adr/9990-fake.md: 索引の行が見出しと同じ 4 列でない'
+setup; fake 9990 4 '| 1 | 作り物 | この ADR | 生きている \|'
+expect ok '終わりの | が無く、\| で終わる行は、\| をセルの字と読む'
+# symlink を通して根や repo の外を指す「今の正」（名前は在るので、実体を見ないと通る）
+mkdir "$tmp/away"; printf 'x\n' >"$tmp/away/x.sh"
+for w in docs/guard-out/x.sh docs/guard-root ./; do
+  setup; ln -s "$tmp/away" "$tmp/r/docs/guard-out"; ln -s .. "$tmp/r/docs/guard-root"
+  [ -e "$tmp/r/$w" ] || { echo "FAIL 自己確認の前提: 写しに $w が無い"; exit 1; }
+  fake 9990 4 "| 1 | 作り物 | \`$w\` | 生きている |"
+  expect fail "「今の正」が根や repo の外を指す $w の写しで落ちる" "$a9990 1 の「今の正」のパスが repo に無い: $w"
+done
+
 setup; sed -i '/^## 決定の索引$/,/^## /s/^\(|[^|]*|[^|]*|[^|]*\)|[^|]*\(|[^|]*|\)$/\1\2/' "$tmp/r/$a02"
 expect ok '本物の ADR の索引から守るものの列を抜いた写しは通る'
 verify 'その写しの --find は 4 列の行を出す' test "$(rc copy --find internal/issue/finish.go)" = 0
