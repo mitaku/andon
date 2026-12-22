@@ -240,8 +240,8 @@ done
 # 線の両側: 分かれ目（refs/remotes/origin/HEAD）を持つ別の worktree で、線ちょうどの差分は行が無ければ断り、1行少ない差分は行が無くても頼める。
 # 線は、動かす andon と同じ条件表（パッケージの gate.json。切り離した道はセルの上書きを読まない）から読む
 lim=$(jq -r '.size_review_lines // 500' /opt/andon/gate.json)
-[[ "$lim" =~ ^[1-9][0-9]*$ ]] || { fail "rr-rebuttal: 条件表の size_review_lines を読めない（$lim）"; lim=500; }
-# based_repo <dir>: 空の commit を分かれ目に持つ repo を作る。 lines_commit <dir> <行数>: big.go がその行数の commit を積み、偽の PR の head にする
+[[ "$lim" =~ ^[123456789][0123456789]*$ ]] || { fail "rr-rebuttal: 条件表の size_review_lines を読めない（$lim）"; lim=500; }
+# based_repo <dir>: 空の commit を分かれ目に持つ repo を作る。lines_commit <dir> <行数>: big.go がその行数の commit を積み、偽の PR の head にする
 based_repo() { git init -q "$1" && git -C "$1" commit -q --allow-empty -m base && git -C "$1" update-ref refs/remotes/origin/HEAD HEAD; }
 lines_commit() {
   mkdir -p "$1/internal/issue" && seq "$2" >"$1/internal/issue/big.go" && git -C "$1" add -A && git -C "$1" commit -qm "$2 行" \
