@@ -223,6 +223,13 @@
         }
       }
     },
+    "stopped": {
+      "description": "Spans the cell was down, by the gaps between rows of the cell's CPU record, that ended in the period, oldest first. `andon digest collect` always writes it; an input from an older andon has none. When the record could not be read it is empty and `skipped` says so.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stop"
+      }
+    },
     "decided": {
       "description": "What was decided in the owner's place in the period: marked decision lines that entered main, and the Chief of Staff's triage, retro and scope answers. `andon digest collect` always writes it; an input from an older andon has none, and build says it was not collected.",
       "type": "object",
@@ -322,6 +329,31 @@
       "description": "A GitHub pull request.",
       "type": "string",
       "pattern": "^https://github\\.com/[!-.0-~]+/[!-.0-~]+/pull/[1-9][0-9]*$"
+    },
+    "stop": {
+      "description": "One span the cell was down.",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "minutes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "The last row before the gap (may be before since).",
+          "$ref": "#/$defs/time"
+        },
+        "to": {
+          "description": "The first row after the gap.",
+          "$ref": "#/$defs/time"
+        },
+        "minutes": {
+          "description": "The length of the gap in whole minutes.",
+          "type": "integer",
+          "minimum": 15
+        }
+      }
     },
     "issue": {
       "description": "One issue of the period.",

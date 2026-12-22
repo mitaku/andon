@@ -37,6 +37,7 @@ andon digest collect <自分の id>     # library/digest/input.json
 |---|---|
 | `issues[]` | テーマに束ねる元。テーマが指せるのはここの課題だけ |
 | `concerns[]` | 気になることの手がかり。一覧は command が出す |
+| `stopped[]` | 書かない（セルが止まっていた区間。気になることの節の行は command が組む） |
 | `waiting` | 要旨で向きを言う手がかり。一覧と待ち時間は command が出す |
 | `numbers`・`next` | 書かない（command が描く） |
 

@@ -16,7 +16,7 @@ import (
 )
 
 // セルの CPU の使い方の記録（docs/dispatcher.md §2.16・§7.2 #33）。巡の終わりにセルで 1 回、前の記録から cpuEvery たっていれば、
-// cgroup の cpu.stat と、前の記録からの間に CPU を使ったプロセスを cpuDir() の日ごとの jsonl に 1 行足す。記録するだけで、
+// cgroup の cpu.stat と、前の記録からの間に CPU を使ったプロセスを CPUDir() の日ごとの jsonl に 1 行足す。記録するだけで、
 // 上限も起動も変えない。読めない・書けないときはログに 1 行（同じ理由は繰り返さない）で、巡は止めない。
 const (
 	cpuEvery = 5 * time.Minute
@@ -32,11 +32,12 @@ var (
 	cpuCgroupDir = "/sys/fs/cgroup"
 )
 
-func cpuDir() string {
+// CPUDir は記録の置き場（セルに 1 つ。日ごとの YYYY-MM-DD.jsonl と .last.json）。ダイジェスト（internal/digest）も読む。
+func CPUDir() string {
 	return filepath.Join(filepath.Dir(filepath.Dir(StatePath("x"))), "cpu")
 }
 
-// cpuLast は前の記録（cpuDir()/.last.json）。差を出すための元で、プロセスは pid と起動の時刻の組で引く。
+// cpuLast は前の記録（CPUDir()/.last.json）。差を出すための元で、プロセスは pid と起動の時刻の組で引く。
 type cpuLast struct {
 	At     time.Time          `json:"at"`
 	Init   string             `json:"init"` // pid 1 の pid と起動の時刻。替わればコンテナが起き直した
@@ -119,7 +120,7 @@ func (c *Dispatcher) cpu(at time.Time) {
 			c.cpuLog(fmt.Sprintf("止まった: %v", r))
 		}
 	}()
-	wrote, err := RecordCPU(cpuDir(), at)
+	wrote, err := RecordCPU(CPUDir(), at)
 	if err != nil {
 		c.cpuLog(err.Error())
 		return

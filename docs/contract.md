@@ -1343,7 +1343,7 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 
 期間（決めたこと 5）: 同じルーチン（`issue.yaml` の `routine`）が足したダイジェストの課題のうち、`sent.json`（§28）の送り先が全部済んでいるもので `until` がいちばん新しいものの `until` から、今まで。無ければ 24 時間前から。7 日より前へは遡らず、切ったときは `truncated: true`。組み立てただけ・送りそこねたダイジェストは数えない。
 
-読むもの: kanban の `config.yaml`（`columns`・`timezone`）・`issues/<id>/issue.yaml`・`log.jsonl`（期間に `done` へ動いた行）・`routines/*.yaml`（`schedule` と `paused`）、課題の `library/` の `report.json`（`pr`・`review_request.extra`）・`outcome.json`（§19）・gate の記録（`library/gate/<head>.json` の `decision`・`delegation.grant`）・`digest/sent.json`、dispatcher の `<slug>.delivered.jsonl`（§17）と `<slug>.signals.json`（§15）、`andon waiting list` と同じ数え方（§25）、`andon metrics show` と同じ数え方（§13。直近 7 日とその前の 7 日）、GitHub のマージされた PR の一覧（`gh pr list`。repo ごとに、最初は `--limit 1000`、返った件数が上限に届いたら上限を倍にして読み直す）。代わりに決めたこと（`decided`）のために、`issues/<id>/questions.yaml`・`library/questions/<n>.json`・`library/retro-applied.json`（§21）・kanban の `library/triage/*.json` と、課題の `repo` の最新の main も読む。main は checkout から object を借りた一時の bare の写しに origin から取り直す（checkout には何も書かず、写しは読み終えたら消す）。取り直せない repo は古い木で数えずに `skipped` に出す（次のダイジェストが同じ所から読む）。前に送ったダイジェストの `library/digest/input.json` の `decided.mains` と `skipped` も読む。
+読むもの: kanban の `config.yaml`（`columns`・`timezone`）・`issues/<id>/issue.yaml`・`log.jsonl`（期間に `done` へ動いた行）・`routines/*.yaml`（`schedule` と `paused`）、課題の `library/` の `report.json`（`pr`・`review_request.extra`）・`outcome.json`（§19）・gate の記録（`library/gate/<head>.json` の `decision`・`delegation.grant`）・`digest/sent.json`、dispatcher の `<slug>.delivered.jsonl`（§17）と `<slug>.signals.json`（§15）と、セルの CPU の記録（[dispatcher.md](dispatcher.md) §2.16。行の `at` だけ）、`andon waiting list` と同じ数え方（§25）、`andon metrics show` と同じ数え方（§13。直近 7 日とその前の 7 日）、GitHub のマージされた PR の一覧（`gh pr list`。repo ごとに、最初は `--limit 1000`、返った件数が上限に届いたら上限を倍にして読み直す）。代わりに決めたこと（`decided`）のために、`issues/<id>/questions.yaml`・`library/questions/<n>.json`・`library/retro-applied.json`（§21）・kanban の `library/triage/*.json` と、課題の `repo` の最新の main も読む。main は checkout から object を借りた一時の bare の写しに origin から取り直す（checkout には何も書かず、写しは読み終えたら消す）。取り直せない repo は古い木で数えずに `skipped` に出す（次のダイジェストが同じ所から読む）。前に送ったダイジェストの `library/digest/input.json` の `decided.mains` と `skipped` も読む。
 
 ```json
 {"version": 1, "project": "sample-site", "issue": "S-0100", "title": "デイリーダイジェスト",
@@ -1359,6 +1359,7 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
  "waiting": {"version": 1, "at": "2026-11-21T10:00:00Z", "project": "sample-site",
   "slots": {"limit": 2, "working": 1, "waiting": 0, "free": 1}, "items": []},
  "concerns": [{"kind": "gate_fix", "issue": "S-0003", "title": "検索の速さ", "at": "2026-11-21T07:00:00Z", "url": null}],
+ "stopped": [{"from": "2026-11-20T16:00:00Z", "to": "2026-11-21T02:30:00Z", "minutes": 630}],
  "numbers": {"days": [{"date": "2026-11-21", "merged": 2, "auto": 1}],
   "current": {"since": "2026-11-15", "until": "2026-11-21", "merged": 9, "auto": 5, "closed": 12, "lead_time_hours": 3.5, "question_open_hours": 1.2, "tokens": 1200000},
   "previous": {"since": "2026-11-08", "until": "2026-11-14", "merged": 7, "auto": 3, "closed": 10, "lead_time_hours": null, "question_open_hours": null, "tokens": null}},
@@ -1387,6 +1388,7 @@ command が断ること（`andon retro patterns` と `andon retro apply` の両�
 | `issues[].retro` | 親の課題が振り返りのルーチン（`routine: retro`）の課題か |
 | `waiting` | 集めた時刻の `andon waiting list --json`（§25）と同じもの。build は §25 の schema にも照らす。冒頭の「オーナーが呼ばれている」の数と琥珀は `call` が真の行で、節 2 は呼んでいる行と置いてある行を分けて描き、Slack の短い文も 2 つの数を分けて書く。予約済みの行（`call` が偽で `reserved` を持つ）は置いてある行に数えず、節 2 の「予約済み」の見出しの下に描き、短い文には「予約済み: N 件」の行を足す（あるときだけ。[ADR-0068](adr/0068-reserve-then-update.md) 決めたこと 13）。`call` の無い行がある入力（前のバージョンが集めたもの）は、今までどおりマージの依頼と判断を呼んでいると読み、節 2 を分けない（[ADR-0062](adr/0062-later-owner-waits.md) 決めたこと 9） |
 | `concerns[]` | 期間のうまくいっていないこと。下の表の 6 種。同じ種類と課題は一番新しい1件にし、時刻の順 |
+| `stopped[]` | セルが止まっていた区間（[ADR-0090](adr/0090-three-days-away.md) 決めたこと 7）。セルの CPU の記録の行の間が 15 分を超えて空いた所のうち、`to` が期間の中（`since` より後）のもの。古い順。`from` は空く前の最後の行、`to` は空いたあとの最初の行の時刻で、`from` は `since` より前のこともある。`minutes` は長さ（分。切り捨て）。build が、気になることの節に 1 件 1 行で描く。collect はいつも書き、無ければ `[]`。記録の置き場が無い・読めないときも `[]` で、`skipped` に出す。読めない行があれば、読めた行の間で数えて `skipped` にも出す。期間の始まりか終わり（集めた時刻）の側で、行の無い所が 15 分を超えれば、そこは分からないと `skipped` に出す。前のバージョンの入力には無い |
 | `numbers` | `days` は直近 7 日（UTC の日）のマージした PR と、そのうち自動の数。`current`・`previous` は直近 7 日とその前の 7 日の `andon metrics show` の数（`tokens` は入力・出力・キャッシュの合計。読めなければ `null`） |
 | `next.ready` | `todo` の担当の課題（レビュアーとオーナーの課題を除く）のうち、`after` の相手が全部 `done` で `not_before` の日を過ぎたものの数 |
 | `next.observations[]` | 親が Chief Engineer の課題で、済んでおらず、`not_before` が 7 日以内の課題（観察の課題） |
