@@ -115,6 +115,36 @@ func TestRecordExpectFail(t *testing.T) {
 	}
 }
 
+// fail を期待した記録が go test のビルドかセットアップの失敗で落ちたら、記録は書いたうえで終了コード 1 と理由の1行を出す。
+// 狙った検査が落ちた記録は今までどおり期待どおり（contract.md §24）。
+func TestRecordExpectFailBuildFailed(t *testing.T) {
+	f := newFixture(t)
+	f.task["repo"] = "github.com/example/app"
+	for i, out := range []string{
+		`# example.com/app/a\na/a_test.go:9:2: undefined: Missing\nFAIL\texample.com/app/a [build failed]\nFAIL\n`,
+		`FAIL\texample.com/app/b [setup failed]\nFAIL\n`,
+		`--- FAIL: TestTarget (0.00s)\nFAIL\nFAIL\texample.com/app/c\t0.01s\nFAIL\texample.com/app/a [build failed]\nFAIL\n`,
+	} {
+		n := strconv.Itoa(1 + i)
+		rc, _, errs := f.recordRun("--expect", "fail", "--", "sh", "-c", "printf -- '"+out+"'; exit 1")
+		if rc != 1 || !strings.Contains(errs, "fail を期待した記録が go test のビルドかセットアップの失敗で落ちた（狙った検査で落ちたと数えない。直して撮り直す。記録 runs/"+n+".json は書いた）") {
+			t.Fatalf("%d 件目で rc=%d err=%q", 1+i, rc, errs)
+		}
+		if r := f.readRecord(n); r.Expect != "fail" || r.ExitCode != 1 {
+			t.Fatalf("%d 件目の記録が違う: %+v", 1+i, r)
+		}
+	}
+	rc, _, errs := f.recordRun("--expect", "fail", "--", "sh", "-c", `printf -- '--- FAIL: TestTarget (0.00s)\nFAIL\nFAIL\texample.com/app/a\t0.01s\nFAIL\n'; exit 1`)
+	if rc != 0 {
+		t.Fatalf("狙った検査が落ちた記録で rc=%d err=%q", rc, errs)
+	}
+	// pass を期待する記録は、出力にビルドの失敗の写しがあっても見ない（終了コードで決まる）
+	rc, _, errs = f.recordRun("--", "sh", "-c", `printf 'FAIL\tx [build failed]\n'`)
+	if rc != 0 {
+		t.Fatalf("pass を期待する記録で rc=%d err=%q", rc, errs)
+	}
+}
+
 // pass を期待する記録を、commit していない変更のある木で撮ると、書いたうえで証拠に数えられないと言う（ADR-0035 決めたこと 11）。
 func TestRecordDirtyPass(t *testing.T) {
 	f := newFixture(t)
