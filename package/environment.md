@@ -23,16 +23,16 @@
 
 ## オーナーに見せる
 
-- dev サーバはコンテナの中で `127.0.0.1` に listen し、`portless alias <app> <port>` で名前を付ける。オーナーは `http://<app>.<セルの名前>.localhost:<PORTLESS_PORT>` で見る（番号はセルの `.env`）。`0.0.0.0` も compose の書き換えも要らない。
+- dev サーバはコンテナの中で `127.0.0.1` に listen し、`portless alias <app> <port>` で名前を付ける。オーナーは `http://<app>.<セルの名前>.localhost:<PORTLESS_PORT>` で見る（番号はセルの `.env` の `PORTLESS_PORT`。無ければ 1355）。`0.0.0.0` も compose の書き換えも要らない。
 - フロントから別のアプリを呼ぶときも portless の名前で呼ぶ（`localhost:<port>` はオーナーの手元を指す）。
-- 生成した HTML などは `andon file publish <file>` で tray（セルが出した報告を集めて読む場所）へ出し、出力の1行の URL をそのまま伝える。ローカルの tray が止まっているときだけ `files/` に写り、出力はそのパスになる。
-- オーナーへの報告が空行を除いて3行を超えるか表を含むなら、ファイル（表や図が要れば HTML、文だけなら Markdown）に書いて `andon file publish` で出し、返事には出力の1行と要る判断だけを書く。出力の1行は、ふだんは tray の URL で、ローカルの tray が止まっていれば `files/` のパスになる。問いは返事の本文に残す。担当の報告は `andon issue report` が tray に送る。セルの中へ出すことは委譲の `publish` の値に依らない。
+- 生成した HTML などは `andon file publish <file>` で tray（セルが出した報告を集めて読む場所）へ出し、出力の1行の URL をそのまま伝える。ローカルの tray にも Cloudflare の tray にも届かないときだけ `files/` に写り、出力はそのパスになる。
+- オーナーへの報告が空行を除いて3行を超えるか表を含むなら、ファイル（表や図が要れば HTML、文だけなら Markdown）に書いて `andon file publish` で出し、返事には出力の1行と要る判断だけを書く。出力の1行は、ふだんは tray の URL で、ローカルの tray にも Cloudflare の tray にも届かなければ `files/` のパスになる。問いは返事の本文に残す。担当の報告は `andon issue report` が tray に送る。セルの中へ出すことは委譲の `publish` の値に依らない。
 - オーナーに気づいてほしいことは `herdr notification show` で出す。herdr（TUI）が動いているときだけ効く（オーナーが Herdr App で使っているときは届かない）。無ければ kanban の問いとボードで足りる。
 
 ## 気づきを残す（auto memory）
 
 - Claude Code の auto memory は `/workspace/memory/`（git の外）。全部の repo・役・セッションが、このフォルダと1つの `MEMORY.md`（目録）を共有する。Codex の記憶は切ってあり、Codex で動く役は報告の `## Remember` で残す。`## Remember` は振り返りと wiki が読み、トリアージは集めない。次の課題に効かせたい作法は `For AGENTS.md:` か知識の欠けの申告に書く。
-- memory は蒸留までの受け皿。週1のトリアージで仕分けられ、wiki か repo へ出るか捨てられて、ファイルは消える。
+- memory は蒸留までの受け皿。トリアージ（周期はセルのルーチンが決める）で仕分けられ、wiki か repo へ出るか捨てられて、ファイルは消える。
 - 1件1ファイルの `.md` を、フォルダの直下に書く（トリアージが拾うのは直下の `.md` だけ。`.md` 以外は許可の確認で止まる）。
 - 書くのは、確かめた事実と、起きた条件と理由のついた学び。本文に課題番号（無ければ repo）を書く。
 - 続き・決定・秘密は書かない。続きは kanban、決定は文書の PR へ。
