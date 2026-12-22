@@ -500,8 +500,9 @@ func TestBreakdownCodexTokens(t *testing.T) {
 			Tokens{Input: 4, Output: 1, CacheRead: 5}, false},
 		{"Claude Code の呼び出しと合わせる", []spec{
 			{tA, "l1", "", "claude_code.llm_request", sessA, "01:00:00", "01:00:10", map[string]any{"input_tokens": 2, "output_tokens": 50, "cache_read_tokens": 1000, "cache_creation_tokens": 100}},
-			start(tB, "c1", "6"), turn(tB, "s1", "c1", use(100, 30, 20, 7))},
-			Tokens{Input: 52, Output: 57, CacheRead: 1030, CacheWrite: 120}, false},
+			start(tB, "c1", "6"), turn(tB, "s1", "c1", use(100, 30, 20, 7)),
+			{tA, "l2", "", "claude_code.llm_request", sessA, "01:00:20", "01:00:23", map[string]any{"input_tokens": 1, "output_tokens": 5}}},
+			Tokens{Input: 53, Output: 62, CacheRead: 1030, CacheWrite: 120}, false},
 		{"負のキャッシュの読みは 0 と読み、入力を増やさない", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", use(100, -30, 0, 7))},
 			Tokens{Input: 100, Output: 7}, false},
 		{"キャッシュが入力より多ければ入力は 0", []spec{start(tA, "c1", "6"), turn(tA, "s1", "c1", use(10, 30, 0, 7))},
@@ -520,6 +521,19 @@ func TestBreakdownCodexTokens(t *testing.T) {
 		}
 		if b.Tokens != c.want {
 			t.Errorf("%s: 内訳のトークン %+v（%+v のはず）", c.name, b.Tokens, c.want)
+		}
+		// llm_ms は claude_code.llm_request の長さ（10 秒と 3 秒）だけを足し、Codex のターンの長さ（8 秒）は足さない
+		var llm int64
+		for _, sp := range c.spans {
+			switch sp.id {
+			case "l1":
+				llm += 10000
+			case "l2":
+				llm += 3000
+			}
+		}
+		if b.LLMMs != llm {
+			t.Errorf("%s: 内訳の llm_ms %d（%d のはず）", c.name, b.LLMMs, llm)
 		}
 		if got := treeTokens(t, path); !c.noTree && got != b.Tokens {
 			t.Errorf("%s: 内訳のトークン %+v が andon issue trace の木の和 %+v と違う", c.name, b.Tokens, got)
