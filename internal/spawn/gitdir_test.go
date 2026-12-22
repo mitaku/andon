@@ -159,3 +159,20 @@ func TestGitDirPinsAfterSwap(t *testing.T) {
 		})
 	}
 }
+
+// CheckClone は、commit の無い作りかけの clone と、HEAD が無い branch を指す clone を断る。中身のある clone を消させないよう、
+// 消す案内は commit の無い clone に限る。
+func TestCheckClone(t *testing.T) {
+	outer, g := gitDirFixture(t)
+	clone, fresh := filepath.Join(outer, "clone"), filepath.Join(outer, "fresh")
+	if err := CheckClone(clone); err != nil {
+		t.Errorf("ふつうの clone を断った: %v", err)
+	}
+	g("init", "-q", fresh)
+	g("-C", clone, "symbolic-ref", "HEAD", "refs/heads/gone")
+	for _, dir := range []string{fresh, clone} {
+		if err := CheckClone(dir); err == nil || !strings.Contains(err.Error(), "branch があるなら消さずに") {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+}

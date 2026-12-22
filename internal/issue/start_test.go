@@ -444,6 +444,12 @@ func startRefusals(t *testing.T) []startRefusal {
 				f.t.Fatal(err)
 			}
 		}},
+		// git init の直後で止まった作りかけの clone（repo としては開けるが、HEAD の commit が無い）
+		{"unborn clone", "HEAD の commit が読めない", false, func(f *startFixture) {
+			f.task["repo"] = "github.com/example/none"
+			f.addRepo("github.com/example/none")
+			gitT(f.t, "", "init", "-q", filepath.Join(filepath.Dir(f.repoDir), "none"))
+		}},
 		{"symlink clone in outer repo", "リポジトリが無い", false, func(f *startFixture) {
 			f.task["repo"] = "github.com/example/none"
 			f.addRepo("github.com/example/none")

@@ -551,6 +551,16 @@ func TestSinceTagReadsGitFile(t *testing.T) {
 			if tag, _, _, err := sinceTag("example.com/sample/site"); err != nil || tag != "v0.1.0" {
 				t.Errorf("gitdir: のファイルの clone を読めない: tag %q, err %v", tag, err)
 			}
+			// GHQ_ROOT が相対パスでも読め、所有者が違う clone は git の safe.directory の確かめで断る
+			t.Chdir(d)
+			t.Setenv("GHQ_ROOT", "ghq")
+			if tag, _, _, err := sinceTag("example.com/sample/site"); err != nil || tag != "v0.1.0" {
+				t.Errorf("相対の GHQ_ROOT で読めない: tag %q, err %v", tag, err)
+			}
+			t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+			if tag, _, _, err := sinceTag("example.com/sample/site"); err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+				t.Errorf("所有者の違う clone を読んだ: tag %q, err %v", tag, err)
+			}
 		})
 	}
 }

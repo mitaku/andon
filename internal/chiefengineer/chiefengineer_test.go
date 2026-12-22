@@ -326,9 +326,9 @@ func TestBadRepo(t *testing.T) {
 }
 
 // 置き場が repo でなく、外側（GHQ_ROOT を囲む所）が repo の木のとき、外側の repo を辿って clone が在ると見ない。
-// 置き場が外側の repo の中の、repo でないフォルダを指す symlink の形も見る。
+// 置き場が外側の repo の中の、repo でないフォルダを指す symlink の形と、HEAD の commit がまだ無い作りかけの clone も見る。
 func TestRepoSkipsOuterRepo(t *testing.T) {
-	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink"} {
+	for _, shape := range []string{"repo でないフォルダ", "外側の repo の中を指す symlink", "git init の直後"} {
 		t.Run(shape, func(t *testing.T) {
 			f := newFake(t)
 			outer := filepath.Dir(os.Getenv("GHQ_ROOT"))
@@ -339,6 +339,8 @@ func TestRepoSkipsOuterRepo(t *testing.T) {
 				if err := os.Mkdir(clone, 0o755); err != nil {
 					t.Fatal(err)
 				}
+			case "git init の直後":
+				git(t, outer, "init", "-q", clone)
 			case "外側の repo の中を指す symlink":
 				plain := filepath.Join(outer, "plain")
 				if err := os.Mkdir(plain, 0o755); err != nil {

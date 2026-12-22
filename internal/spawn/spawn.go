@@ -374,9 +374,14 @@ func short(sha string) string {
 }
 
 func newWorktree(repoDir, slug, id, title string, onto *Onto) (*Worktree, error) {
-	g := func(args ...string) (string, error) {
-		return Output(nil, "", "git", append([]string{"-c", "url.https://github.com/.insteadOf=git@github.com:", "-C", repoDir}, args...)...)
+	// 確かめた置き場を開いたまま持って打つ（OpenGitDir）。git -C だけで打つと、起動の確かめのあとに置き場が差し替わったとき、
+	// 外側の repo に branch と worktree を作る
+	gd, err := OpenGitDir(repoDir)
+	if err != nil {
+		return nil, err
 	}
+	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
+	g := func(args ...string) (string, error) { return gd.Output(GitHubHTTPS(args...)...) }
 	start := ""
 	if onto != nil {
 		ref := "refs/remotes/origin/" + onto.Branch
@@ -497,10 +502,16 @@ func MakeWorktreeDir(path string) error {
 	return os.WriteFile(ignore, []byte("*\n"), 0o644)
 }
 
-// Remove は NewWorktree が作ったものを戻す（起動できなかったとき。やり直せるように）。
+// Remove は NewWorktree が作ったものを戻す（起動できなかったとき。やり直せるように）。置き場が repo でなくなっていれば何もしない
+// （git -C だけで打つと、外側の repo の同じ名前の branch を消す）。
 func (w *Worktree) Remove() {
-	Output(nil, "", "git", "-C", w.RepoDir, "worktree", "remove", "--force", w.Path) //nolint:errcheck // 戻しは試すだけで、先の失敗を返す
-	Output(nil, "", "git", "-C", w.RepoDir, "branch", "-D", w.Branch)                //nolint:errcheck // 戻しは試すだけで、先の失敗を返す
+	gd, err := OpenGitDir(w.RepoDir)
+	if err != nil {
+		return
+	}
+	defer gd.Close()                                   //nolint:errcheck // 読むだけで開いたフォルダ
+	gd.Output("worktree", "remove", "--force", w.Path) //nolint:errcheck // 戻しは試すだけで、先の失敗を返す
+	gd.Output("branch", "-D", w.Branch)                //nolint:errcheck // 戻しは試すだけで、先の失敗を返す
 }
 
 var nonAlnum = regexp.MustCompile(`[^a-z0-9]+`)

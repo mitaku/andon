@@ -89,8 +89,8 @@ func TestLatestMainKeepsGitReason(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(clone, 0o755) }) // t.TempDir が消せるよう戻す
 	_, err := latestMain("github.com/example/app")
-	if err == nil || !strings.Contains(err.Error(), "repo として読めない") || !strings.Contains(err.Error(), "git rev-parse:") {
-		t.Errorf("git の理由を添えていない: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "repo として読めない") || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("理由を添えていない: %v", err)
 	}
 }
 
@@ -153,7 +153,7 @@ func latestMainOuter(t *testing.T, shape string) {
 	}
 	// PathFacts も、外側の repo の木で照らさず、確かめられなかった理由の 1 行を返す（clone の置き場は書かない）
 	lines := PathFacts()("github.com/example/app", []string{"tests/a.sh"}, nil)
-	if len(lines) != 1 || !strings.Contains(lines[0], "確かめられなかった") || !strings.Contains(lines[0], "repo として読めない") || strings.Contains(lines[0], ghq) {
+	if len(lines) != 1 || !strings.Contains(lines[0], "確かめられなかった") || !strings.Contains(lines[0], "repo として読めない") || strings.Contains(lines[0], outer) {
 		t.Errorf("理由の 1 行でない: %q", lines)
 	}
 }
@@ -169,6 +169,20 @@ func TestLatestMainReadsGitFile(t *testing.T) {
 				t.Errorf("gitdir: のファイルの clone を読めない: commit %q（期待 %q）, err %v", got, want, err)
 			}
 		})
+	}
+}
+
+// GHQ_ROOT が相対パスでも clone を読め、所有者が違う clone は git の safe.directory の確かめで断る。
+func TestLatestMainRelativeRootAndOwner(t *testing.T) {
+	ghq, want := gitFileClone(t, "separate-git-dir", "github.com/example/app")
+	t.Chdir(filepath.Dir(ghq))
+	t.Setenv("GHQ_ROOT", filepath.Base(ghq))
+	if got, err := latestMain("github.com/example/app"); err != nil || got != want {
+		t.Errorf("相対の GHQ_ROOT で読めない: commit %q（期待 %q）, err %v", got, want, err)
+	}
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	if got, err := latestMain("github.com/example/app"); err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+		t.Errorf("所有者の違う clone を読んだ: commit %q, err %v", got, err)
 	}
 }
 

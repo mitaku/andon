@@ -2,6 +2,7 @@ package spawn
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,11 +36,41 @@ func (g *GitDir) Output(args ...string) (string, error) {
 	b, err := c.Output()
 	if err != nil {
 		if s := strings.TrimSpace(errb.String()); s != "" {
-			return "", fmt.Errorf("git %s: %w: %s", args[0], err, firstLine(s))
+			return "", fmt.Errorf("git %s: %w: %s", subcommand(args), err, firstLine(s))
 		}
-		return "", fmt.Errorf("git %s: %w", args[0], err)
+		return "", fmt.Errorf("git %s: %w", subcommand(args), err)
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+// subcommand は args の頭の -c の組（GitHubHTTPS）を飛ばした git のサブコマンド。誤りの文に出す。
+func subcommand(args []string) string {
+	for len(args) > 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+	return args[0]
+}
+
+// Command は CommandContext を期限なしで打つ形。
+func (g *GitDir) Command(args ...string) *exec.Cmd {
+	return g.CommandContext(context.Background(), args...)
+}
+
+// OpenGitDir は OpenGitDirContext を期限なしで打つ形。
+func OpenGitDir(dir string) (*GitDir, error) { return OpenGitDirContext(context.Background(), dir) }
+
+// CheckClone は、dir が使える clone か（git の repo の根で、HEAD の commit が読めるか）を確かめる（課題と Chief Engineer の起動の前）。
+// git init の直後で止まった作りかけの clone は、repo としては開けるが HEAD の commit が無い。
+func CheckClone(dir string) error {
+	gd, err := OpenGitDir(dir)
+	if err != nil {
+		return err
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	if _, err := gd.Output("rev-parse", "--verify", "HEAD^{commit}"); err != nil {
+		return fmt.Errorf("HEAD の commit が読めない。commit の 1 つも無い作りかけの clone なら置き場を消して取り直し、branch があるなら消さずに HEAD を在る branch に向ける: %v", err)
+	}
+	return nil
 }
 
 // gitEnv は今の環境から、git の置き場を名指す値（受け継いだ GIT_DIR など）を外したもの。
