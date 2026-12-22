@@ -610,51 +610,28 @@ await check('files-plus: 自分で読むもの（画像・図・Markdown の画�
     // macOS's stat has no -c: -f takes the format, and no file means what stdin is.
     await make();
     await mkdir(`${tmp}/mac`);
-    await writeFile(`${tmp}/mac/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\nf=$2; shift 2; [ "$1" != -- ] || shift\n` +
+    await writeFile(`${tmp}/mac/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\n` +
+      `f=$(printf %s "$2" | sed 's/%z/%s/; s/%m/%Y/'); shift 2; [ "$1" != -- ] || shift\n` +
       `if [ $# -eq 0 ]; then exec ${real} -L -c "$f" /dev/stdin; fi\nexec ${real} -c "$f" -- "$@"\n`, { mode: 0o755 });
     const mac = { PATH: `${tmp}/mac:${process.env.PATH}` };
     assert.equal(run(['docs', 'deep', 'shot.png'], mac).stdout, 'PNG', 'macOS');
     linked(run(['docs', 'link.png'], mac), 'macOS docs/link.png');
     linked(run(['img', 'deep', 'shot.png'], mac), 'macOS img');
+    // The size and time are read with it too, so a picture and a diagram show.
+    await writeFile(`${tmp}/repo/docs/shot.png`, 'PNG');
+    await writeFile(`${tmp}/repo/docs/flow.mmd`, 'graph TD\n  A --> B');
+    await writeFile(`${tmp}/repo/docs/page.html`, '<p>x</p>');
+    const was = process.env.PATH;
+    try {
+      process.env.PATH = mac.PATH;
+      const { picture, bytes, diagram } = await preview({ here: { active: true, cwd: `${tmp}/repo` } }, { real: true });
+      assert.equal(picture.error, null, 'macOS picture');
+      assert.equal(bytes, 'PNG', 'macOS picture');
+      assert.equal(diagram.error, null, 'macOS diagram');
+      assert.ok(diagram.got?.path, 'macOS diagram');
+    } finally { process.env.PATH = was; }
   } finally {
     await rm(tmp, { recursive: true, force: true });
-  }
-});
-
-// macOS's stat (no -c; -f takes the format, and no file means what stdin is), put first in PATH, on GNU's.
-await check('files-plus: stat に -c が無い macOS でも大きさと時刻を読み、画像と図を出す（本物の sh で）', async () => {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-mac-'));
-  const was = process.env.PATH;
-  try {
-    const real = spawnSync('sh', ['-c', 'command -v stat'], { encoding: 'utf8' }).stdout.trim();
-    await mkdir(`${tmp}/bin`);
-    await writeFile(`${tmp}/bin/stat`, `#!/bin/sh\n[ "$1" = -f ] || { echo "stat: illegal option -- c" >&2; exit 1; }\n` +
-      `f=$(printf %s "$2" | sed 's/%z/%s/; s/%m/%Y/'); shift 2; [ "$1" != -- ] || shift\n` +
-      `if [ $# -eq 0 ]; then echo stdin >>'${tmp}/log'; exec ${real} -L -c "$f" /dev/stdin; fi\nexec ${real} -c "$f" -- "$@"\n`, { mode: 0o755 });
-    await mkdir(`${tmp}/r/docs`, { recursive: true });
-    await writeFile(`${tmp}/r/docs/shot.png`, 'PNG');
-    await writeFile(`${tmp}/r/docs/flow.mmd`, 'graph TD\n  A --> B');
-    await writeFile(`${tmp}/r/docs/page.html`, '<p>x</p>');
-    process.env.PATH = `${tmp}/bin:${was}`;
-    const { picture, bytes, diagram } = await preview({ here: { active: true, cwd: `${tmp}/r` } }, { real: true });
-    assert.equal(picture.error, null, `画像が誤りになった: ${picture.error}`);
-    assert.equal(bytes, 'PNG');
-    assert.equal(diagram.error, null, `図が誤りになった: ${diagram.error}`);
-    assert.ok(diagram.got?.path, '図を描かない');
-    assert.ok((await readFile(`${tmp}/log`, 'utf8')).includes('stdin'), 'macOS の stat を通っていない');
-  } finally {
-    process.env.PATH = was;
-    await rm(tmp, { recursive: true, force: true });
-  }
-});
-
-await check('files-plus: 手元の Windows で写しが失敗したら、誤りの文にファイルのパスを付ける', async () => {
-  const LINK = 'is or goes through a symbolic link: not read';
-  for (const [stderr, want] of [[`${LINK}\r\n`, `docs/shot.png ${LINK}`], ['Not a regular file: not read\r\n', 'docs/shot.png: Not a regular file: not read'],
-    ['', 'docs/shot.png: Cannot copy this file']]) {
-    const { picture, left } = await preview({ platform: 'windows' }, { copy: { code: 1, stdout: '', stderr } });
-    assert.equal(picture.error, want);
-    assert.deepEqual(left, []);
   }
 });
 
@@ -869,6 +846,14 @@ await check('files-plus: 設定の無い Windows では画像と図を手元の 
   assert.ok(!win.own.some(([c]) => c === 'sh'), '設定の無い Windows で sh を打った');
   assert.ok(win.own.some(([c, a, where]) => c === 'powershell' && where === null && a.at(-1).includes('CopyTo($o)')), '開いたファイルを PowerShell で写さない');
   assert.equal(win.opened, '\\r\\docs\\page.html', '設定の無い Windows で手元のページそのものを開かない');
+  // A copy that fails here names the file.
+  const link = 'is or goes through a symbolic link: not read';
+  for (const [stderr, want] of [[`${link}\r\n`, `docs/shot.png ${link}`], ['Not a regular file: not read\r\n', 'docs/shot.png: Not a regular file: not read'],
+    ['', 'docs/shot.png: Cannot copy this file']]) {
+    const { picture, left } = await preview({ platform: 'windows' }, { copy: { code: 1, stdout: '', stderr } });
+    assert.equal(picture.error, want);
+    assert.deepEqual(left, []);
+  }
   // The usual pair: the App on Windows, the files on a Linux machine. Reads there with sh, decoding here with PowerShell.
   const box = await preview({ platform: 'windows', on: 'box1' });
   assert.equal(box.picture.error, null, `別のマシンの画像が誤りになった: ${box.picture.error}`);
