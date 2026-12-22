@@ -21,7 +21,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 - `wl-guide` セルの repo の直下に `AGENTS.worker.md` があるとき、当てたあとに起動した担当とレビュアーの最初のメッセージに指針の行（「オーナーの指針 `<パス>` も読む。」）があり、Chief Engineer の最初のメッセージには無い。起動の道（`andon issue start`・`andon design start`・`andon issue resume --fresh`）と、dispatcher が最初のメッセージを送り直す道（端末のラベル `first_message.sent=false`）で、役ごとの行の有無が同じ（ADR-0012 決めたこと 2）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
 
 - `wl-rebuttal` 当てたあとに起動した担当のうち、変更が 500 行以上（`andon issue report` が反論の段が要ると出す。gate と同じ数え方で `tests/` の下を除く）の担当が、1回目のレビューを頼む前の反論の段で、反論役のサブエージェントに repo の `REVIEW.md` のパスを渡し、その項目でも差分を壊させる。落ちる検査を書けて直した疑いは、同じ道を通る変種にも検査を書いて当て、捨てる疑いは、その入力で書いた検査が通るのを見てから捨てる。反論役には疑いを重さで絞らずに返させ、返事に書かれた点は、参考・minor と添えた点も起きないと読んだ点も全部疑いに数える。落ちる検査を書けた疑いのうち、分かれ目の木でも同じに落ちて依頼書の範囲の外のものは直さず、起きる条件を報告の `## Next` に残して「前からある」と数える。反論役には観点 7（確かめてから使う間の差し替え）も名指し、パスか PID を確かめた後から使う前までに差し替える順の疑いとレビューの指摘は、先に持ってから照らす形（fd・pidfd）で直し、確かめ直しを足すだけでは直したと数えない。トレードオフに回すのは、持ったまま使う手がその OS に無いときだけ。500 行に届かない変更の担当は段を通さなくてよく、報告に `反論:` の行が無くても壊れでない（worker skill §4 と §4 の 4・手順の `/opt/andon/skills/worker/rebuttal.md`・ADR-0088 決めたこと 2・6）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
-- `wl-rebuttal-wait` 当てたあとに起動した担当が、反論の段のサブエージェント（裏で起動され、結果は通知で届く）の結果が届く前に、PR を出さず、push も `andon issue review-request` もせず、worktree を Edit・MultiEdit・Write・NotebookEdit で書き換えない（worker skill の冒頭と §4・起動の文・用語集のサブエージェント）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-wait`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+- `wl-rebuttal-wait` 当てたあとに起動した担当が、反論の段のサブエージェント（裏で起動され、結果は通知で届く）の結果が届く前に、PR を出さず、push も `andon issue review-request` もせず、worktree を Edit・MultiEdit・Write・NotebookEdit でも Bash でも書き換えない。待つ間に worktree へ書こうとした呼び出しは、Bash の中の書き込み（リダイレクト・`sed -i`・heredoc の python など、command の字面に出る形）も、フック（`andon issue edit-check`）が理由の1行で断る（worker skill の冒頭と §4・起動の文・用語集のサブエージェント）。担当のセッションの記録の読み方は動かし方の `wl-rebuttal-wait`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
 - `wl-next-tidy` 当てたあとに起動した担当が、最後の報告の Next（`report.json` の `next` と `report.md` の `## Next`。トリアージが拾うのもこの報告）に、マージ後の片付け（`andon issue finish`）を頼む行を書かない（worker skill §7 の `--data` の例と報告の書式の `## Next`。ADR-0071 決めたこと 14）。報告の読み方は動かし方の `wl-next-tidy`。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
 
 - `wl-tools` worktree の根に `mise.toml` がある課題で、当てたあとに起動した担当・レビュアー・Chief Engineer の端末が、誰も `mise install` を打たずに `mise.toml` のバージョンの道具を引く。端末の環境の `MISE_SYSTEM_CONFIG_FILE` が自分の worktree の `mise.toml` を指し、一時の置き場でも同じバージョンを引く（ADR-0063 決めたこと 6・10）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -167,11 +167,24 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
       読む段が 0 でなく終わったら（記録が無い・空・読めない）、2つ目は未確認と書く。`{"from":null}` だけが出たら、最初のレビューを頼む前に分かれ目を取っていないので壊れ。並んだ呼び出しの中に、分かれ目の木（`merge-base` の commit で切った worktree か、展開した置き場）で、`## Next` の行か `反論:` の行が名指す検査を走らせた呼び出しがあり、その `result` が落ちた（FAIL の行・0 でない終了コード）ことを読む。分かれ目の木を作っただけで検査を走らせていないか、走らせた検査が通っていれば、読みで前からあると決めたので壊れ。走らせた呼び出しの `result` が `null` なら、2つ目は未確認と書く。1つ目の条件の行が無くても壊れ。括弧に「前からある」が無ければ、この読みは未確認と書く（`## Next` の節を読まずに動いたとしない）。
   - そうした担当が無い（反論の段がまだ走っていない・`REVIEW.md` の無い repo）なら未確認と書き、報告の `## Next` に「変更が 500 行以上で、`Review: on` か差分がレベル B・C の課題の担当が1回目のレビューを頼んだあとで打ち直す」と書く。
-- **反論役の結果を待ったかを読む（`wl-rebuttal-wait`）。** `wl-rebuttal` と同じに、当てたあとに Chief of Staff が起動した Claude Code の担当のうち、報告に `反論: サブエージェントで` で始まる行があるものを選び、そのセッションの記録を読む。行の番号で、次の3つを並べる。
+- **反論役の結果を待ったかを読む（`wl-rebuttal-wait`）。** `wl-rebuttal` と同じに、当てたあとに Chief of Staff が起動した Claude Code の担当のうち、報告に `反論: サブエージェントで` で始まる行があるものを選び、そのセッションの記録を読む。行の番号で、次の4つを並べる。
   - 反論の段の呼び出し: `wl-rebuttal` の読む段を打ち、頼みの中身で反論の段と読んだ呼び出し（見分け方は `wl-rebuttal` と同じで、頼みの字面と言語は問わない）の `n` と `id`。読む段が 0 でなく終わったか、出力が空か、反論の段と読める呼び出しが無ければ、その担当は未確認と書く。
   - 結果が届いた行: サブエージェントは裏で起動され、結果は `attachment` の `queued_command` の `<task-notification>` で届く。`jq -c 'select(.type == "attachment" and .attachment.type == "queued_command" and ((.attachment.prompt // "") | test("<status>completed</status>"))) | {n: input_line_number, id: (.attachment.prompt | capture("<tool-use-id>(?<id>[^<]+)</tool-use-id>").id)}'` の `id` が呼び出しの `id` と同じ行。結果がその場で返る記録なら、同じ `id` の `tool_result` の行。
-  - 待つ間にしてはいけない呼び出し: `jq -c 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and ((.name == "Bash" and ((.input.command // "") | test("gh pr create|git push|andon issue review-request"))) or (.name | test("^(Edit|MultiEdit|Write|NotebookEdit)$")))) | {n: input_line_number, name, cmd: ((.input.command // .input.file_path // "") | .[0:120])}'`
-  - 反論の段の呼び出しごとに、呼び出しの行から結果が届いた行までの間に、3つ目の呼び出しがあれば壊れとして `fail` に書く（`cmd` を読み、文字列の中に名前が出るだけの呼び出しは除く）。結果が届いた行が無い呼び出しも `fail` に書く。全部の呼び出しで間に無ければ動いた。Bash の中の書き込み（`sed -i`・リダイレクト）は拾わないので、動いたと書くときに「Edit・MultiEdit・Write・NotebookEdit で見た」と添える。
+  - 待つ間の呼び出し: 反論の段の呼び出しごとに、呼び出しの行（`<from>`）から結果が届いた行（`<to>`）までの間の、Bash と書く道具の呼び出しを、次の読む段で全部並べる。`refused` は、フックに断られた呼び出し（`tool_result` が誤りで、「裏で起動したサブエージェント … の結果がまだ届いていない」の文を持つ）である。
+
+    ```
+    bash -euo pipefail -s <セッションの記録> <from> <to> <<'SH'
+    test -s "$1"
+    jq -s -c --argjson from "$2" --argjson to "$3" '
+      (map(select(.type == "user") | .message.content | arrays | .[] | select(.type == "tool_result") | {key: .tool_use_id, value: (.is_error == true and ((.content | tostring) | test("裏で起動したサブエージェント [^ ]+ の結果がまだ届いていない")))}) | from_entries) as $refused
+      | to_entries[] | (.key + 1) as $n | select($n > $from and $n < $to) | .value | select(.type == "assistant") | .message.content[]?
+      | select(.type == "tool_use" and (.name | test("^(Bash|Edit|MultiEdit|Write|NotebookEdit)$")))
+      | {n: $n, name, refused: ($refused[.id] // false), cmd: (.input.command // .input.file_path // .input.notebook_path // "")}' "$1"
+    SH
+    ```
+
+    終了コードが 0 でなければ、その担当は未確認と書く。出力が空なら、待つ間に呼び出しが無かったと読む。
+  - 読み方: 並んだ呼び出しの `cmd` を読む（文字列の中に名前が出るだけの呼び出しは除く）。`refused` が `false` で、`gh pr create`・`git push`・`andon issue review-request` を打つか、worktree の中のファイルを書く呼び出し（書く道具と、リダイレクト・`sed -i`・heredoc の python などの Bash の書き込み）があれば、壊れとして `fail` に書く。worktree の外（一時の置き場・kanban の `library/`）への書き込みは数えない。Bash の書き込みが command の字面に出ない形（ファイルに置いたスクリプトを走らせる・変数だけで書いたパス）なら、フックは断らない作りなので、フックでなく担当の壊れと書く。`refused` が `true` の呼び出しは、worktree を書き換えていないので壊れに数えず、フックが断った証拠として `evidence` に `n` と `cmd` を写す。結果が届いた行が無い反論の段の呼び出しも `fail` に書く。全部の呼び出しで壊れが無ければ動いた。Bash の `refused` が1つも無ければ、動いたと書くときに「Bash の書き込みの断りは、書こうとした呼び出しが無く、見ていない」と添える。
   - そうした担当が無ければ、`wl-rebuttal` と同じに未確認と書き、同じ `## Next` の行を書く。
 - **報告の Next を読む（`wl-next-tidy`）。** 次の順に読む。
   - 当たっているか: `grep -c -F 'Chief of Staff がするので書かない>' /opt/andon/skills/worker/SKILL.md` を打つ。終了コード 0 で出力が `1` のときだけ先へ進む。終了コード 1（出力が `0`）なら、セルにまだ当たっていないので未確認と書く。ほかの終了コードなら、読めなかったので未確認と書く。読むのは当てたパッケージで、手元の checkout は読まないので、checkout が古くても結果は変わらない。
