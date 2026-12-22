@@ -22,7 +22,7 @@
 | 11 | 回数と、直す課題の数には、上限を置かない | この ADR | 記録 | 生きている |
 | 12 | トリアージの記録に、集めに出ていた項目の数と、未処理の数を残す | `internal/triage/apply.go`・`docs/contract.md` の「トリアージの読み方」 | 検査 | 生きている |
 | 13 | 撤退の線から「1 日に 15 件」を外し、終わらないこと・自分で増やすこと・主な仕事になることの 3 つで見る | `docs/adr/0047-idle-slots-run-upkeep.md` | 文 | 生きている（ADR-0087 決めたこと 7 が一部を覆した。終わらないことの線は、ADR-0087 の直しを当てた日から数え直す） |
-| 14 | 担当の skill の例から、マージ後の片付けを頼む行を外す | `package/skills/worker/SKILL.md`・`tests/package/54-worker-next-no-finish.sh` | 検査 | 生きている |
+| 14 | 担当の skill の例から、マージ後の片付けを頼む行を外す | `package/skills/worker/SKILL.md` | 文 | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
