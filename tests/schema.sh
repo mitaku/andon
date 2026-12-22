@@ -406,6 +406,7 @@ waiting|.items[1].ask.options[0]|label
 digest-input|.previous|issue until sent_at
 digest-input|.issues[0]|id title status done_at pr merged_at merged_by tier grant retro
 digest-input|.concerns[0]|kind issue title at url
+digest-input|.stopped[0]|from to minutes
 digest-input|.numbers|days current previous
 digest-input|.numbers.days[0]|date merged auto
 digest-input|.numbers.current|since until merged auto closed lead_time_hours question_open_hours tokens
@@ -1206,6 +1207,11 @@ fail|digest-input|.next.observations[0].not_before = "11/25"|見る日が日付�
 fail|digest-input|.redacted = -1|伏せた数が負
 fail|digest-input|.waiting = []|waiting が object でない
 fail|digest-input|.waiting |= del(.slots)|waiting に slots が無い
+pass|digest-input|del(.stopped)|前のバージョンの入力（止まっていた区間が無い）
+pass|digest-input|.stopped = []|止まっていた区間が無い期間
+fail|digest-input|.stopped = null|止まっていた区間が null
+fail|digest-input|.stopped[0].to = "2026-11-21"|止まっていた区間の終わりが日付だけ
+fail|digest-input|.stopped[0].minutes = 14|止まっていた長さが 15 分に満たない
 pass|digest-input|del(.decided)|前のバージョンの入力（代わりに決めたことが無い）
 pass|digest-input|.decided.decisions[0].url = null|GitHub でない repo の決定の行
 pass|digest-input|.decided = {decisions: [], triage: [], retro: [], answers: [], mains: []}|代わりに決めたことが無い期間
@@ -1430,6 +1436,7 @@ waiting|."$defs".item.properties.reserved.required -= ["at"]|予約済みの必�
 digest-input|.required -= ["truncated"]|ダイジェストの入力の必須から truncated を外す
 digest-input|."$defs".issue.properties.merged_by.anyOf[0].enum += ["owner"]|merged_by を緩める
 digest-input|."$defs".decision.properties.commit.pattern = "^.+$"|決定の行の commit の形を緩める
+digest-input|."$defs".stop.properties.minutes.minimum = 0|止まっていた長さの下限を緩める
 digest-input|.properties.decided.required -= ["decisions"]|代わりに決めたことの必須から decisions を外す
 digest|."$defs".issues.minItems = 0|テーマと気になることが課題を指さなくてよい
 digest|.properties.headline.minItems = 1|要旨の下限を 1 文に緩める

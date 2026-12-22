@@ -70,6 +70,8 @@ type Env struct {
 	GH func(repo string) ([]byte, error)
 	// Delivered・Signals・State は dispatcher の記録（届けた通知・外の信号・控え）。空なら読まない。
 	Delivered, Signals, State string
+	// CPU はセルの CPU の記録の置き場（止まっていた区間を数える）。空なら読まない。
+	CPU string
 	// ClaudeDir・CodexSessions はトークンを数えるセッションの記録（andon metrics show と同じ）。空なら読まない。
 	ClaudeDir, CodexSessions string
 	// SlackAPI は Slack の Web API の根、Tokens はトークンの置き場。空なら Slack へ送らない（検査が本物へ届かない）。
@@ -207,7 +209,7 @@ func defaultEnv() (Env, error) {
 	}
 	slug := filepath.Base(root)
 	return Env{Root: root, Workspace: delegate.Workspace(), Hostname: host, Now: time.Now().UTC(), GH: measure.GH,
-		Delivered: dispatcher.DeliveredPath(slug), Signals: signal.Path(slug), State: dispatcher.StatePath(slug),
+		Delivered: dispatcher.DeliveredPath(slug), Signals: signal.Path(slug), State: dispatcher.StatePath(slug), CPU: dispatcher.CPUDir(),
 		ClaudeDir: measure.ClaudeDir(), CodexSessions: measure.CodexSessions(),
 		SlackAPI: slackAPI, Tokens: TokenDir()}, nil
 }

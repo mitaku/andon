@@ -427,8 +427,12 @@ func (rd renderer) decided(v *view) {
 	}
 }
 
-// concerns は気になることの節（入力の Concerns と担当の Notes）を埋める。
+// concerns は気になることの節（入力の Stopped・Concerns と担当の Notes）を埋める。
 func (rd renderer) concerns(v *view, t *Text) {
+	for _, s := range rd.in.Stopped {
+		v.Concerns = append(v.Concerns, concernRow{Kind: "セルが止まっていた", At: rd.loc.short(s.To),
+			Title: fmt.Sprintf("%s から %s まで（%s）", rd.loc.short(s.From), rd.loc.short(s.To), stopLength(s.Minutes))})
+	}
 	for _, c := range rd.in.Concerns {
 		r := concernRow{Kind: concernName[c.Kind], Title: c.Title, At: rd.loc.short(c.At)}
 		if c.Issue != nil {

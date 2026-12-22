@@ -35,6 +35,7 @@ type Input struct {
 	Issues    []Issue        `json:"issues"`
 	Waiting   waiting.Result `json:"waiting"`
 	Concerns  []Concern      `json:"concerns"`
+	Stopped   []Stop         `json:"stopped,omitzero"` // セルが止まっていた区間。前のバージョンの入力には無い（collect は無くても [] と書く）
 	Numbers   Numbers        `json:"numbers"`
 	Next      Next           `json:"next"`
 	Decided   *Decided       `json:"decided,omitempty"` // 節 5。前のバージョンの入力には無い（build は入っていないと描く）
@@ -232,6 +233,7 @@ func Collect(env Env, id string) (*Input, error) {
 	in.Waiting = res
 	gh := c.cachedGH()
 	in.Concerns = c.concerns(in.Issues, rows, inPeriod, gh)
+	in.Stopped = c.stopped(since, now, in.Previous != nil)
 	in.Numbers = c.numbers(now, gh)
 	in.Next = c.next(now, cfg.Timezone)
 	in.Decided = c.decided(rows, since, now, in.Previous)
