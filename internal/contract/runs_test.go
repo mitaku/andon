@@ -121,9 +121,9 @@ func TestCheckRuns(t *testing.T) {
 			putLog(t, l, 2, testFailedOut)
 		}, []Acceptance{row("A3", 2)}, "", nil},
 		{"pass を期待して通った記録はビルドの失敗の行を見ない", func(t *testing.T, l string) {
-			putRun(t, l, 2, "pass", 0, sha, false)
-			putLog(t, l, 2, "  want: FAIL\tx [build failed]\n"+buildFailedOut)
-		}, []Acceptance{row("A3", 2)}, "", nil},
+			putRun(t, l, 1, "pass", 0, sha, false)
+			putLog(t, l, 1, "  want: FAIL\tx [build failed]\n"+buildFailedOut)
+		}, []Acceptance{row("A3", 1)}, "", nil},
 		{"pass を期待する記録が変更のある木", func(t *testing.T, l string) { putRun(t, l, 1, "pass", 0, sha, true) }, []Acceptance{row("A1", 1)},
 			"受け入れ条件 A1 の記録 runs/1.json は commit していない変更のある木で撮った", nil},
 		{"head と違う commit の記録は断らず古いと返す", func(t *testing.T, l string) {
