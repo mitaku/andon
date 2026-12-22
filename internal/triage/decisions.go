@@ -13,6 +13,7 @@ import (
 
 	"andon/internal/fsglob"
 	ledgercli "andon/internal/ledger"
+	"andon/internal/signal"
 	"andon/internal/task"
 )
 
@@ -486,12 +487,17 @@ func repeatedHands(items []item, records []record) (hands, unsaid []repeatedKeep
 	return hands, unsaid
 }
 
-// handTable は --dry-run の出力の cos_hands の行。cos_hand は書いていなければ null。
+// handTable は --dry-run の出力の cos_hands の行。cos_hand は書いていなければ null。Chief of Staff が 1 件ずつ読むので、信号の本文
+// （外の人の文）は囲いに入れ、untrusted の印を付ける。記録から消えた信号は項目に印が無いので、key の種類でも見る。
 func handTable(rs []repeatedKeep) []any {
 	got := []any{}
 	for _, r := range rs {
-		got = append(got, obj{"key": r.key(), "from": r.keyPart(1), "text": r.item["text"], "reason": r.item["reason"],
-			"kept": r.kept, "cos_hand": r.item["cos_hand"]})
+		row := obj{"key": r.key(), "from": r.keyPart(1), "text": r.item["text"], "reason": r.item["reason"],
+			"kept": r.kept, "cos_hand": r.item["cos_hand"]}
+		if r.item["untrusted"] == true || r.keyPart(2) == "signal" {
+			row["text"], row["untrusted"] = signal.Untrusted(r.str("text")), true
+		}
+		got = append(got, row)
 	}
 	return got
 }
