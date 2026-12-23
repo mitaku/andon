@@ -240,7 +240,8 @@ fi
 echo "ok   image: image/Dockerfile の curl を打つ RUN（curl ${want_curl} 件）は、どれも image/curlrc を CURL_HOME で読ませる（読ませない写し 17 には当たり、読ませる写し 3 には当たらない）"
 
 # (2) 入れ手と同じ curl の打ち方（--retry 5 --fail -L）で、618・403 を返してから 200 を返す取得先を取る。
-# curlrc を読ませないと落ち、image/curlrc を読ませると取り直して取れる
+# curlrc を読ませないと落ち、image/curlrc を読ませると取り直して取れる。
+# 取得先は答える前に記録する（答えたあとに書くと、curl が終わってすぐの kill に負けて、最後の 200 の行が欠けることがある）
 if command -v python3 >/dev/null && command -v curl >/dev/null; then
   ctmp=$(mktemp -d)
   mkdir "$ctmp/none" "$ctmp/rc"
@@ -253,12 +254,12 @@ class H(http.server.BaseHTTPRequestHandler):
         n = seen[self.path] = seen.get(self.path, 0) + 1
         code = {1: 618, 2: 403}.get(n, 200)
         body = b"aqua\n" if code == 200 else b"no\n"
+        with open(sys.argv[2], "a") as f:
+            f.write("%s %d\n" % (self.path, code))
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        with open(sys.argv[2], "a") as f:
-            f.write("%s %d\n" % (self.path, code))
     def log_message(self, *a):
         pass
 s = http.server.HTTPServer(("127.0.0.1", 0), H)
