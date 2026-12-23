@@ -10,13 +10,13 @@
 | # | 何を決めたか | 今の正 | 今 |
 |---|---|---|---|
 | 1 | tray に上げるのは、役が出すページとダイジェストだけにする。ローカルの tray は続ける | この ADR | 生きている |
-| 2 | `andon issue report` と `andon issue review-request` は、担当の報告を tray に送らない | この ADR | まだ実装していない |
-| 3 | 担当の報告は、ボードのカードと PR で読む。ページで読みたいときは、Chief of Staff が出す | この ADR | まだ実装していない |
+| 2 | `andon issue report` と `andon issue review-request` は、担当の報告を tray に送らない | `internal/issue/issue.go` | 生きている |
+| 3 | 担当の報告は、ボードのカードと PR で読む。ページで読みたいときは、Chief of Staff が出す | `package/skills/chief-of-staff/SKILL.md` の原則 12・`package/skills/worker/SKILL.md` の §7 | 生きている |
 | 4 | 今 tray に在る担当の報告は消さない | この ADR | 生きている |
-| 5 | Chief of Staff の返事は、判断に要ることを本文に書いて 10 行までにし、収まらない中身と表か図をページに出す | この ADR | まだ実装していない |
-| 6 | 環境メモの文を、同じ線に直す | この ADR | まだ実装していない |
+| 5 | Chief of Staff の返事は、判断に要ることを本文に書いて 10 行までにし、収まらない中身と表か図をページに出す | `package/skills/chief-of-staff/SKILL.md` の前文と原則 12 | 生きている |
+| 6 | 環境メモの文を、同じ線に直す | `package/environment.md` の「オーナーに見せる」 | 生きている |
 | 7 | Chief Engineer の入口と出口の決まりと、ダイアログに添える物の 3 行の線は変えない | `package/skills/chief-engineer/SKILL.md`・`package/skills/ask-one-by-one/SKILL.md` | 生きている |
-| 8 | 担当の skill の、報告が tray に送られると書く行を直す | この ADR | まだ実装していない |
+| 8 | 担当の skill の、報告が tray に送られると書く行を直す | `package/skills/worker/SKILL.md` の §7 | 生きている |
 | 9 | 決まりは、開発セルと使うセルで分けない | この ADR | 生きている |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

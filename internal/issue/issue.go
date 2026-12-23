@@ -30,7 +30,6 @@ import (
 	"andon/internal/ledger"
 	"andon/internal/prartifact"
 	"andon/internal/spawn"
-	"andon/internal/tray"
 )
 
 const (
@@ -521,7 +520,7 @@ func checkReportHeading(md string) error {
 	return fail("人が読む報告（Markdown）に見出し「## Report」の行が無い（コードフェンスの中は数えない）。本文が消えていないか確かめ、報告の全体を stdin で渡す（worker skill §7 の書式）")
 }
 
-func (c *ctx) write(r *contract.Report, md string, stdout, stderr io.Writer) error {
+func (c *ctx) write(r *contract.Report, md string, stdout io.Writer) error {
 	if err := r.Check(); err != nil {
 		return fail("report.json の形が違う: %v", err)
 	}
@@ -537,34 +536,7 @@ func (c *ctx) write(r *contract.Report, md string, stdout, stderr io.Writer) err
 	}
 	fmt.Fprintln(stdout, out)
 	fmt.Fprintf(stdout, "%s/library/report.json written\n", c.id)
-	c.sendTray(md, stdout, stderr)
 	return nil
-}
-
-// sendTray は人が読む報告を tray に送る（ADR-0064 決めたこと 12）。名前は課題ごとに1つで日付を付けず、出し直すと新しいバージョンになる。
-// 届いた報告の URL は stdout に1行で出す（Cloudflare に届けばその URL、届かなければローカルの URL）。
-// 送れなくても報告は成り立つ。理由は stderr に出し、files/ には写さない。
-func (c *ctx) sendTray(md string, stdout, stderr io.Writer) {
-	remote, err := tray.RemoteFor(delegate.Workspace(), c.l.Slug)
-	if err != nil {
-		fmt.Fprintf(stderr, "andon issue: Cloudflare の tray を選んだかを読めないので、ローカルの tray にだけ送る: %v\n", err)
-		remote = nil
-	}
-	title := c.id
-	if c.issue.Str("title") != "" {
-		title += " " + c.issue.Str("title")
-	}
-	d := tray.Send(tray.Report{Project: c.l.Slug, Name: c.id, Title: title, Kind: tray.KindReport,
-		ContentType: "text/markdown; charset=utf-8", Body: []byte(md)}, remote)
-	if tray.Off() {
-		return // 検査が切っている（知らせると、報告の出力を確かめる検査がずれる）
-	}
-	for _, w := range d.Warnings() {
-		fmt.Fprintf(stderr, "andon issue: %s（報告は kanban に書いた）\n", w)
-	}
-	if u := d.URL(); u != "" {
-		fmt.Fprintf(stdout, "tray に送った: %s\n", u)
-	}
 }
 
 func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string) error {
@@ -650,7 +622,7 @@ func (c *ctx) report(stdin io.Reader, stdout, stderr io.Writer, pr, data string)
 			return fail("PR の branch（%s）が課題の branch（%s）と違う。この課題の PR でないので pr に書かない（PR を出さない課題なら --pr を付けない）: %s", got, branch, r.PR)
 		}
 	}
-	if err := c.write(r, md, stdout, stderr); err != nil {
+	if err := c.write(r, md, stdout); err != nil {
 		return err
 	}
 	c.tellLocalNeed(r, head, stdout, stderr)
@@ -953,7 +925,7 @@ func (c *ctx) reviewRequest(stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		line += "。findings.json が読めない " + strings.Join(ids, "・") + " は数えない"
 	}
-	return c.write(&r, reviewHeader+line+"\n\n"+md, stdout, stderr)
+	return c.write(&r, reviewHeader+line+"\n\n"+md, stdout)
 }
 
 const reviewHeader = "## レビュー依頼\n"

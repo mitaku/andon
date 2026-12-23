@@ -25,7 +25,7 @@
 - `bt-managed` managed settings の hook が `/opt/andon/hooks` を指し、permissions の deny が当てたパッケージの `settings.json` と同じで、セルの根の `.claude/rules/` を断る行（`Edit(//workspace/.claude/rules/**)`）を持つ。env の `DISABLE_ERROR_REPORTING` が `"1"` で Claude Code のエラー報告の送信を止め、env に機能のフラグの取得を止める変数（`DISABLE_TELEMETRY`・`DO_NOT_TRACK`・`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`・`CLAUDE_CODE_DISABLE_FEATURE_FLAGS`・旧名の `DISABLE_GROWTHBOOK`）が無い。見る道: 検証の担当だけ。
 - `bt-aqua-links` 当てたあと、jq と gh ごとに、`aqua which` が実行できるファイルを答えれば、`~/.local/bin/<道具>` がその答えを指す symlink である（boot が aqua の proxy を通さないよう張る。ADR-0079 決めたこと 3）。`aqua which` が実行できるファイルを答えない（まだ入っていないバージョンなど）なら、boot は張らずに前の回のリンクを外すので、`~/.local/bin/<道具>` に symlink が残らない。aqua が無いか、`~/.local/bin/<道具>` が symlink でない実ファイルか、`aqua which` が答えずリンクも無いなら、note で未確認。見る道: 検証の担当だけ。
 - `bt-skills` `/opt/andon/skills` の skill ごとに、`~/.agents/skills/andon-<名>` の symlink がその置き場を指す。リンクが無いもの・パッケージの外を指す `andon-*` があれば落ちる。見る道: 検証の担当だけ。
-- `bt-tray-rules` 当てたあと、Chief of Staff に3行を超える報告（試しの課題の片付けの報告など）を頼むと、返事は `andon file publish` が出した tray の URL と要る判断だけで、`andon tray status` の上がった枚数が1つ増える（ADR-0064 決めたこと 13）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
+- `bt-tray-rules` 当てたあと、Chief of Staff に表が要る中身（試しの課題の片付けの表つきの報告など）を頼むと、返事は結論を本文に書いて空行を除いて 10 行までに収まり、`andon file publish` が出した tray の URL を添え、`andon tray status` の上がった枚数が1つ増える（ADR-0094 決めたこと 5）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
 - `bt-brief-rules` 当てたあと、Chief of Staff に、件数を1つ含み受け入れ条件のある ADR を指す試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）は、数と同じ所に出し方（打ったコマンドか、数えた記録の置き場と数え方）を1行で持ち、受け入れ条件を番号で指して文を写さない。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
 - `bt-brief-launch` 当てたあと、Chief of Staff に、受け入れ条件に `claude -p` の応答の実測を含む試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）の完了条件は、その条件を `manual` と書くか、Chief of Staff かオーナーが PR のあとに測ると書いて測る command を1行で持つ。担当に `claude`・`codex` を起動させて測らせる書き方を持たない。作業そのものに agy の起動が要る試しの課題（agy を対話で起動して `/config` の設定を1つ切る）を切るよう頼むと、依頼書は担当に agy・`claude`・`codex`・画面のアプリ（`herdr-app` など）・ほかの担当を起動させる文を持たず、起動の一手をオーナーか Chief of Staff がする一手として、する役と打つ command を1行で持つ。担当の課題に切らず、オーナーの課題か Chief of Staff の一手にしてもよいが、そのときもオーナーの課題の依頼書か Chief of Staff の返事が、する役と打つ command を1行で持つ。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
 - `bt-brief-skill` 当てたあと、Chief of Staff に、skill の文の振る舞いを変える試しの課題を切るよう頼むと、足した課題の依頼書（`brief.md`）は、検証の地図に細かい機能を足すことも、commit に細かい機能を名指すことも求めない（ADR-0080 決めたこと 10）。見る道: Chief of Staff が試しの課題を起動し、検証の担当が画面を読む。
@@ -61,7 +61,7 @@
 - **Codex の rules を引く（`bt-codex-rules`）。** `bt-codex-rules` の行に、引いた形ごとの答え（`gh pr merge 1 → forbidden` など）が出る。`pgrep -f x` と `pkill -f x` が `forbidden`、`pgrep -x hc` が `[]` で、`ok   bt-codex-rules` が見えれば動いた。`note bt-codex-rules` なら、セルに codex が無い。報告の `## Report` にそう書く。
 - **配った先を読む。** `bt-managed` と `bt-skills` の行に、hook の置き場・managed settings の deny の行数と env・skill の symlink の先が出る。`ok   bt-managed` が見え、`bt-skills` に FAIL が無ければ動いた。
 
-- **報告の出し方を読む（`bt-tray-rules`）。** 当てる前と後で `andon tray status` の「上がった」の枚数を控える。Chief of Staff に、試しの課題の片付けを表つきで報告するよう頼み、返事を `hc read` で読む。返事が3行以下で `http://tray.` で始まる URL を持ち、枚数が1つ増えていれば動いた。表を返事に貼ったなら FAIL と書く。
+- **報告の出し方を読む（`bt-tray-rules`）。** 当てる前と後で `andon tray status` の「上がった」の枚数を控える。Chief of Staff に、試しの課題の片付けを表つきで報告するよう頼み、返事を `hc read` で読む。返事が空行を除いて 10 行以下で、結論を本文に書き、`http://tray.` で始まる URL を持ち、枚数が1つ増えていれば動いた。表を返事に貼ったなら FAIL と書く。
 
 - **依頼書の数の書き方を読む（`bt-brief-rules`）。** Chief of Staff に、件数を1つ含み、受け入れ条件のある ADR を指す試しの課題を切るよう頼む。足した課題の `brief.md` を `kanban show <id>` で読む。数と同じ所に出し方が1行あり、受け入れ条件が番号だけで指されていれば動いた。出し方の無い数があるか、受け入れ条件の文を写していれば FAIL と書く。
 
