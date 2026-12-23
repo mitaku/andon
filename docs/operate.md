@@ -55,6 +55,8 @@
 
 **プロジェクトをまたぐ依頼**: オーナーは片方の Chief of Staff に言う。その Chief of Staff は、相手の Chief of Staff（相手の kanban の `config.yaml` の `chief_of_staff`）へ `hc send` で、`[<slug> の chief-of-staff から委譲]` の印を付けた文を渡す。受け手は、この文をオーナーの承認として扱わない。ほかのプロジェクトの kanban には書かない。依頼を送る専用の command は無い。
 
+**Andon のつまずきを運ぶ**: Andon を開発するプロジェクトが同じセルに無いとき、トリアージが Andon へ委譲と仕分けた項目は、「Andon へ運ぶ: <要点>」というオーナーの手作業になる。依頼書の「手順の正:」の行に、そのまま渡せる「運ぶ文」が入っている。オーナーは、運ぶ文を、Andon を開発するセルの Chief of Staff に渡すか、Andon の repo の issue に自分で貼る。急ぐものと返事が要るものは、Chief of Staff に渡す。Andon の repo は public なので、貼る前に、製品の事情や秘密が文に混ざっていないかを読む。運んだら、手作業を置いたセルの Chief of Staff に済んだと言う。エージェントは issue を立てない（[ADR-0091](adr/0091-use-driven-line.md) 決めたこと 6・7）。
+
 **memory のトリアージ**: memory の置き場はセルに1つなので、どの kanban のトリアージもセルの memory の全件を拾う。同じ memory は、先に適用した方が仕分ける。`keep` 以外に仕分けた memory のファイルは適用で消え、あとから適用する kanban の `andon triage apply` は、自分が集めたあとに消えたファイルの判定を飛ばして残りを適用する。消えずに中身が書き換わった memory があると、`apply` は何も書かずに止まる。
 
 **トリアージのルーチンの時刻**: ルーチンの例（`schedule: "0 9 * * 1"`）を写したままにすると、どの kanban も同じ時刻に集める。プロジェクトごとに時刻をずらすことを勧める。先のトリアージの適用が済んだあとに次が集めれば、同じ memory を2回読んで判定する無駄が減る。

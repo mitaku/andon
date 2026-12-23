@@ -36,7 +36,7 @@ kanban に溜まったもの（報告の Next・その節とオーナーに聞�
    閉じるオーナーの課題に、答えられてまだ受け取られていない問いがあると、`apply` は何も書かずに断る。答えを受け取ってから（ask-one-by-one §3）、担当にその項目を仕分け直させる。
    要約は `library/triage/<日付>-<id>.md`、記録は同じ名前の `.json`。適用したら `andon issue finish <id>`（PR の無い課題。端末を片付けて done にする）。
 5. **続ける**: `apply` が足した fix／bundle の課題は、予約キーを既定（`review` は決定の値・`merge` は委譲に `merge` があれば `auto`、無ければ `person`・`estimate=medium` など）で持って足される。既定から変えるものだけ書き直し（`review=on` の課題の profile を替えたら、`reviewer` も新しい担当の候補〈independent-review の §2〉に書き直す）、オーナーに聞かずに `start.md` の手順で起動する（枠〈`andon waiting list` の `slots.free`〉の中で。残りは次の周回）。
-   報告の `## Next` の「〜の Chief of Staff へ委譲」は規約10の形で渡す（下）。`keep`「片付け待ち」は `finish.md` の手順で `andon issue finish`。
+   報告の `## Next` の「〜の Chief of Staff へ委譲」は規約10の形で渡す（下の「ほかのプロジェクトへの委譲」。Andon のプロジェクトが同じセルに無ければ、オーナーの手作業にする）。`keep`「片付け待ち」は `finish.md` の手順で `andon issue finish`。
    申告の項目（`kind: gap`）で `close`「wiki へ: <ページ>」のものは、記録の本文を言葉のまま `wiki/raw/gaps/<日付>-<短い名>.md` に写して ingest し、申告が名指したページを直す（`wiki.md`。古い行は上書きせず、末尾に覆された行を足す）。
    memory の項目（`kind: memory`）で `close`「wiki へ: <タイトル>」のものは、記録（`library/triage/<日付>-<id>.json`）の本文を言葉のまま `wiki/raw/memory/<日付>-<短い名>.md` に写して ingest する（`wiki.md`）。repo 行きは `apply` が足した課題が運ぶ。memory のファイルと目録の行は `apply` が消す（自分で消さない）。
 6. **オーナーへ**: 知らせる（オーナーがいるターンならその返事で、いなければ `herdr notification show "<slug> のトリアージで a 件を閉じた。b 件を直す課題にし、c 件をオーナーへ回した。要約は library/triage/…"`。TUI が動いているときだけ効く。無ければ kanban の問いとボードで足りる）。
@@ -48,3 +48,25 @@ kanban に溜まったもの（報告の Next・その節とオーナーに聞�
 ## ほかのプロジェクトへの委譲（規約10: 持ち場の外は、その持ち場の CoS へ）
 
 `hc send <相手の config.yaml の chief_of_staff> "[<slug> の chief-of-staff から委譲] …"`。ほかのプロジェクトの kanban には書かない。この印の付いた依頼は、受け手はオーナーの承認とみなさない。
+
+**Andon のプロジェクトが同じセルに無いとき**（セルのどの `projects/<slug>/kanban/config.yaml` の `repos` にも Andon の repo が無い。ADR-0091 決めたこと 7）: `hc send` を打たない。`apply` のあと、委譲で閉じた項目ごとに、オーナーが Andon を開発するセルへ運ぶ手作業を 1 本作る。
+
+1. 項目を引く: `jq '.items[] | select(.closing == "delegated")' library/triage/<日付>-<id>.json`（報告の `## Next` の行でなく、この記録を正にする）。
+2. 同じ項目から 2 本作らない: 項目ごとに `grep -lxF '出どころの鍵: <key>' issues/*/brief.md` を kanban のフォルダで打ち、当たれば作らない（片付いた課題も数える。束でない手作業の重なりを、command は鍵で見ない）。当たった課題に印 `only_owner` が無ければ、作る途中で止まった回なので、その依頼書と同じ引数で 3 を打ち直す。
+3. 作る。`steps` は 1 行で、手順の正のあとに運ぶ文を書く:
+
+```
+steps=$(cat <<'EOF'
+docs/operate.md の「Andon のつまずきを運ぶ」。運ぶ文: Andon のバージョン: <andon version の commit>。したこと: <打った command か、読んだ skill の節>。起きたこと: <…>。期待したこと: <…>。
+EOF
+)
+andon task create "Andon へ運ぶ: <要点>" --only-owner "セルの外へ何を出すかはオーナーが決める" \
+  --later "オーナーが運ぶまで待てる" --until <7 日後の YYYY-MM-DD> \
+  --from <トリアージの課題の id> --key '<項目の key>' --steps "$steps" --check "無し"
+```
+
+- 運ぶ文は、したことと起きたことを出どころの課題の報告で確かめて、オーナーがそのまま貼れる形に書く。分からない所は「不明」と書き、推測で埋めない。
+- 運ぶ文と要点に、製品の名前・製品の repo のパス・秘密を書かない（Andon の repo は public で、issue はだれでも読める）。
+- このセルのラインを止めているものは、`--later` と `--until` の代わりに `--now` を付ける。
+- 自分では issue を立てない。運ぶのはオーナーである（ADR-0091 決めたこと 6）。
+- 作業の途中で自分が気づいた Andon のつまずきは、手作業にせず、同じ形の文でオーナーに直に言う。
