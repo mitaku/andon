@@ -251,7 +251,7 @@ PC を点けたまま数日離れても、セルが回り続けるようにす�
 
 ```bash
 cd ~/src/home-cell
-docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(docker ps -q -f name=andon-home)"    # home は自分のセルの名前
+docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(docker ps -q -f label=com.docker.compose.project=andon-home -f label=com.docker.compose.service=dev)"    # home は自分のセルの名前
 ```
 
 **1. PC が起動したら Docker が動き出すようにする。** Docker が動き出せば、セルは自分で戻る。
