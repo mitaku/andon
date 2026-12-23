@@ -151,8 +151,11 @@ def wait_ok(code, skel, at, pos, var):
             and before.strip() == ""
             and re.fullmatch(r"\|\|\s*(?:true|:)\s*;?\s*", code[pos : done.start()]) is not None
         )
-    v = r'"?\$\{' + re.escape(var) + r':?-\}"?'
-    empty, filled = r"\[\[?\s+-z\s+" + v + r"\s+\]\]?", r"\[\[?\s+-n\s+" + v + r"\s+\]\]?"
+    # [ ] の中は引用符が要る（空だと [ -n ] になり、いつも真）。[[ ]] の中は無くてもよい。括弧と引用符は対で閉じる
+    v = r"\$\{" + re.escape(var) + r":?-\}"
+    empty, filled = (
+        r'(?:\[\s+' + op + r'\s+"' + v + r'"\s+\](?!\])|\[\[\s+' + op + r'\s+(?:"' + v + '"|' + v + r")\s+\]\])" for op in ("-z", "-n")
+    )
     # 終了コードの受け方。|| st=$? は成功のとき st を書かないので、空振りの 127 が残らないよう、同じ回で先に 0 に戻す
     got = re.compile(r"(?:(?:&&\s*(\w+)=0\s*)?\|\|\s*(?:true|:|(\w+)=\$\?))?[ \t]*(?=[;\n]|$)").match(code, pos)
     if not got:
@@ -263,20 +266,31 @@ check() {
   fi
 }
 
-# repo で git が追跡するか、まだ add していない新しいシェルを files に入れる（この台本自身を除く）
-list_files() {
+# 今いる repo で git が追跡するか、まだ add していない新しいシェルを files に入れる（この台本自身を除く）。
+# 一覧を最後まで取れないときと、読めないファイルがあるときは落ちる（無いものとして飛ばさない）
+collect() {
   files=()
   local f first
-  while IFS= read -r f; do
+  git ls-files -z --cached --others --exclude-standard >"$tmp/list" || die "git ls-files が失敗した"
+  while IFS= read -r -d '' f; do
     [ "$f" != tests/shell-lint.sh ] || continue
-    [ -f "$f" ] || continue
+    if [ ! -f "$f" ]; then
+      # 消したファイルは飛ばす。置き場に入れないなら、在るかが分からない
+      if [ -d "$(dirname "$f")" ] && [ ! -x "$(dirname "$f")" ]; then die "読めないファイルがある: $f"; fi
+      continue
+    fi
+    [ -r "$f" ] || die "読めないファイルがある: $f"
     case "$f" in
       *.sh) files+=("$f") ;;
       *) first='' # 画像なども通るので、先頭の 200 字だけを読む
         IFS= read -r -n 200 first <"$f" || true
         if [[ $first =~ ^#!.*[/\ ](bash|sh)([[:space:]]|$) ]]; then files+=("$f"); fi ;;
     esac
-  done < <(git ls-files --cached --others --exclude-standard)
+  done <"$tmp/list"
+}
+list_files() {
+  local f
+  collect
   [ "${#files[@]}" -ge 100 ] || die "見るファイルが少なすぎる（${#files[@]} 本）"
   # tests/ の外の台本（名前に .sh の無いものも）と、tests/ と検証の道の台本が入っているか
   for f in model/ image/build.sh tests/run tests/lib/run-tests.sh .claude/skills/verify-andon/scripts/drive.sh; do
@@ -407,6 +421,20 @@ wait -n                                                    #!wait-n
 builtin wait -n 2>/dev/null                                #!wait-n
 x="$(work & wait -n; echo "$?")"                           #!wait-n
 for i in 1 2; do
+  wait -n -p pid                                           #!wait-n
+  [ -n ${pid:-} ] && break
+done
+[ -n "${pid:-}" ] || die x
+for i in 1 2; do
+  wait -n -p pid                                           #!wait-n
+  [ -z "${pid:-}" ] || break
+done
+[ -n ${pid-} ] || die x
+while [ "$running" -gt 0 ]; do wait -n -p pid; [ -n ${pid:-} ] || continue; done #!wait-n
+until [ -n ${pid:-} ]; do wait -n -p pid; done             #!wait-n
+while true; do wait -n -p pid; [ -z "${pid:-}" ]] || break; done #!wait-n
+while true; do wait -n -p pid; [[ -n ${pid:-} ]] && break; done
+for i in 1 2; do
   wait -n -p pid
   st=$?
   [ -z "${pid:-}" ] || break
@@ -462,6 +490,19 @@ check_out=$(bash tests/shell-lint.sh "$tmp/sample.sh" "$tmp/wait.sh" 2>&1 || tru
 for want in '[[ "$a" == "$b" ]]' '[0123456789]' '[.] と [*]' '[ -z "${pid:-}" ] || break'; do
   grep -qF -- "$want" <<<"$check_out" || die "拾った行の文が代わりの書き方「$want」を名指さない"
 done
+
+# 一覧の取り方: 名前が英字でないシェルも入り、読めないファイルと git の失敗では落ちる
+mkdir "$tmp/repo"
+git init -q "$tmp/repo"
+printf '#!/bin/sh\n' >"$tmp/repo/台本"
+cp "$tmp/repo/台本" "$tmp/repo/日本語.sh"
+got=$(cd "$tmp/repo" && collect && printf '%s\n' "${files[@]}" | sort | tr '\n' ' ') || die "見本の repo の一覧を取れない"
+[ "$got" = "$(printf '%s\n' 台本 日本語.sh | sort | tr '\n' ' ')" ] || die "見本の repo の一覧が違う: $got"
+if (cd "$tmp/repo" && git() { command git "$@"; return 3; } && collect) 2>/dev/null; then die "git ls-files の失敗を飛ばした"; fi
+if [ "$(id -u)" != 0 ]; then # root は読み取りの権限に縛られない
+  chmod 000 "$tmp/repo/台本"
+  if (cd "$tmp/repo" && collect) 2>/dev/null; then die "読めないファイルを飛ばした"; fi
+fi
 
 list_files
 check "${files[@]}"
