@@ -1056,7 +1056,7 @@ await check('files-plus: 大きさを読んだあと写す前にファイルが�
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
 
-await check('files-plus: 画像の読みは、-w の無い base64（76 字ごとに改行する）でも改行の無い 1 行を出して写し、base64 が読みに失敗したら、出した分が揃っていても誤りにして cache に残さない', async () => {
+await check('files-plus: a picture is read as one line of base64 where base64 has no -w and wraps at 76, and a failed read is an error that leaves nothing in the cache, even if all of it was printed', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-wrap-'));
   const real = spawnSync('sh', ['-c', 'command -v base64'], { encoding: 'utf8' }).stdout.trim();
   // A base64 without -w, wrapping at 76 as GNU's does by default; `after` runs once it printed everything.
@@ -1073,44 +1073,44 @@ await check('files-plus: 画像の読みは、-w の無い base64（76 字ごと
       await fake(':');
       const { picture, bytes } = await preview({ ...opts, here: { active: true, cwd: tmp } },
         { real: true, bin: `${tmp}/bin`, printed: (script, r) => { if (script.includes('base64 <&3')) outs.push(r); } });
-      assert.equal(picture.error, null, `${name}: 画像が誤りになった: ${picture.error}`);
-      assert.ok(bytes === body, `${name}: 画像の bytes が違う`);
-      assert.equal(outs[0]?.status, 0, `${name}: 読みを打たないか失敗した`);
-      assert.ok(outs[0].stdout === Buffer.from(body).toString('base64'), `${name}: 読みの出力に改行が残るか、中身が違う`);
+      assert.equal(picture.error, null, `${name}: the picture failed: ${picture.error}`);
+      assert.ok(bytes === body, `${name}: the picture's bytes differ`);
+      assert.equal(outs[0]?.status, 0, `${name}: not read, or the read failed`);
+      assert.ok(outs[0].stdout === Buffer.from(body).toString('base64'), `${name}: line breaks are left in what was read, or it differs`);
       if (size !== 200) continue;
       await fake('echo "base64: read error" >&2; exit 1');
       const failed = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, bin: `${tmp}/bin` });
-      assert.equal(failed.picture.error, 'base64: read error', `${name}: 読みの失敗が終了コードに残らない: ${failed.picture.error}`);
-      assert.deepEqual(failed.left, [], `${name}: cache に残った: ${failed.left}`);
+      assert.equal(failed.picture.error, 'base64: read error', `${name}: the failed read is not in the exit code: ${failed.picture.error}`);
+      assert.deepEqual(failed.left, [], `${name}: left in the cache: ${failed.left}`);
     }
     // Lines ended with CR LF are joined too, and a failure of what joins them is not read as an empty file.
     const at = { here: { active: true, cwd: tmp } }, run = { real: true, bin: `${tmp}/bin` };
     await writeFile(`${tmp}/docs/shot.png`, 'PNG-'.repeat(50));
     await fake(':', " | sed 's/$/\\r/'");
     const crlf = await preview(at, run);
-    assert.equal(crlf.picture.error, null, `CR LF: 画像が誤りになった: ${crlf.picture.error}`);
+    assert.equal(crlf.picture.error, null, `CR LF: the picture failed: ${crlf.picture.error}`);
     await fake(':');
     await writeFile(`${tmp}/bin/tr`, '#!/bin/sh\necho "tr: broken" >&2\nexit 1\n'); await chmod(`${tmp}/bin/tr`, 0o755);
     const joined = await preview(at, run);
-    assert.equal(joined.picture.error, 'tr: broken', `改行を落とす command の失敗: ${joined.picture.error}`);
-    assert.deepEqual(joined.left, [], `cache に残った: ${joined.left}`);
+    assert.equal(joined.picture.error, 'tr: broken', `the failure of what joins the lines: ${joined.picture.error}`);
+    assert.deepEqual(joined.left, [], `left in the cache: ${joined.left}`);
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
 
-await check('files-plus: 大きさを読んだあとに画像が 300 MB に育つか、大きいファイルに差し替わっても、全部をメモリに読んでから出さず、exec が読むのをやめたらすぐ終わる', async () => {
+await check('files-plus: a picture that grows to 300 MB, or is swapped for such a file, after its size was read is printed as it is read, not held in memory first', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-huge-'));
   try {
     await mkdir(`${tmp}/docs`);
-    for (const [name, script] of [['育つ', 'truncate -s 300M "$1"'], ['差し替わる', 'truncate -s 300M "$1.new" && mv "$1.new" "$1"']]) {
+    for (const [name, script] of [['grown', 'truncate -s 300M "$1"'], ['swapped', 'truncate -s 300M "$1.new" && mv "$1.new" "$1"']]) {
       await writeFile(`${tmp}/docs/shot.png`, 'PNG');
       let took = null;
       const printed = (s, r) => { if (s.includes('base64 <&3')) took ??= r; };
       const afterStat = (file) => { if (file.endsWith('shot.png')) assert.equal(spawnSync('sh', ['-c', script, 'x', file]).status, 0); };
       const { picture, left } = await preview({ here: { active: true, cwd: tmp } }, { real: true, afterStat, printed });
-      assert.ok(picture.error && !picture.got, `${name}: 誤りにしない`);
-      assert.deepEqual(left, [], `${name}: cache に残った: ${left}`);
+      assert.ok(picture.error && !picture.got, `${name}: not an error`);
+      assert.deepEqual(left, [], `${name}: left in the cache: ${left}`);
       // It printed while it read: what was asked for was cut, not waited for until the time limit.
-      assert.ok(took.stdout.length > 0, `${name}: 読みながら出さない（全部をメモリに読んでいる）`);
+      assert.ok(took.stdout.length > 0, `${name}: nothing was printed while it was read (all of it is held in memory)`);
     }
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
