@@ -167,18 +167,20 @@ step "rr-carry: andon issue report の help を読む" "$andon" issue report --h
   && ok "rr-carry: help が、--data に無いキーをどれも前の report.json から引き継ぐと言う" \
   || fail "rr-carry: help が、--data に無いキーの引き継ぎを言わない"
 
-# rr-report-url: 報告が tray に届けば、報告の URL を出力の1行（tray に送った: <URL>）に出す。届かなければ、URL の行を出さずに理由を出す。
-# 偽のローカルの tray（PUT に答えるだけの python の HTTP の口）を 127.0.0.1 の空いた番号に立て、控え（serve.json）でそこを指す。
-# 偽の tray は、宛先（127.0.0.1）と違うオリジンの URL（tans）で答える。出す URL が答えと同じかを見て、答えを使わずに宛先から
-# URL を組み立てる andon を落とす
-# 切り離した道は tray へ送るのを切ってあるので（ANDON_TRAY_OFF）、この段の report だけ送りを入れる
+# rr-report-url: ローカルの tray が受けていても、andon issue report は報告を送らず、tray の行を出さない（ADR-0094 決めたこと 2）。
+# 偽のローカルの tray（受けた PUT のパスを1行ずつ控える python の HTTP の口）を 127.0.0.1 の空いた番号に立て、控え（serve.json）でそこを指す。
+# 先に andon file publish が届くのを見る（届く置き方でないと、送らないことを見たことにならない）。
+# 切り離した道は tray へ送るのを切ってあるので（ANDON_TRAY_OFF）、この段だけ送りを入れる
 tctl=$HOME/.local/state/andon/tray/serve.json
 mkdir -p "${tctl%/*}"
+: >"$tmp/tray.got"
 python3 -c '
-import http.server, json, sys
+import http.server, json, os, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_PUT(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        with open(sys.argv[2], "a") as f:
+            f.write(self.path + "\n")
         b = json.dumps({"url": "https://list.example.com/r/%s" % ("a" * 32), "version": 1, "bumped": True}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -189,37 +191,29 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 s = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[1] + ".tmp", "w").write(str(s.server_port))
-__import__("os").rename(sys.argv[1] + ".tmp", sys.argv[1])
+os.rename(sys.argv[1] + ".tmp", sys.argv[1])
 s.serve_forever()
-' "$tmp/tray.port" &
+' "$tmp/tray.port" "$tmp/tray.got" &
 tpid=$!
 for _ in $(seq 50); do [ -s "$tmp/tray.port" ] && break; sleep 0.1; done
 tport=$(cat "$tmp/tray.port" 2>/dev/null)
 printf '{"list":"http://127.0.0.1:%s","upload":"http://127.0.0.1:%s"}\n' "$tport" "$tport" >"$tctl"
-step "rr-report-url: tray が受ける間に報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
-$run の検証の報告"; src=$?
-turl=$(sed -n 's/^tray に送った: //p' "$tmp/step.out")
-tans="https://list.example.com/r/$(printf 'a%.0s' {1..32})"
-if [ "$src" = 0 ] && [ -n "$tport" ] && [ -n "$turl" ]; then
-  ok "rr-report-url: tray に届けば、報告の URL を出力の1行に出す"
+echo "$run" >"$tmp/tray-probe.md"
+step "rr-report-url: 比べの前提に、ページを tray に出す" env ANDON_TRAY_OFF=0 "$andon" file publish "$tmp/tray-probe.md" tray-probe
+if [ "$(wc -l <"$tmp/tray.got")" = 1 ]; then
+  ok "rr-report-url: 偽の tray は、andon file publish のページを1件受ける"
 else
-  fail "rr-report-url: 送り先に届いたのに、報告の URL の行を出さない"
+  fail "rr-report-url: 偽の tray に andon file publish のページが届かず、報告を送らないことを見られない"
 fi
-if [ -n "$turl" ]; then
-  if [[ "$turl" == "$tans" ]]; then
-    ok "rr-report-url: 出す URL は、送り先の答えの URL そのもの"
-  else
-    fail "rr-report-url: 送り先の答えと違う URL を出す（$turl。答えは $tans）"
-  fi
+step "rr-report-url: tray が受ける間に報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
+$run の検証の報告（送らないことを見る回）"; src=$?
+if [ "$src" = 0 ] && [ "$(wc -l <"$tmp/tray.got")" = 1 ] && ! grep -q 'tray' "$tmp/step.out" \
+  && grep -q '送らないことを見る回' "$tmp/project/kanban/issues/$id/report.md"; then
+  ok "rr-report-url: tray が受けていても、報告は kanban にだけ書き、tray に送らず、tray の行を出さない"
+else
+  fail "rr-report-url: 報告を tray に送ったか、tray の行を出したか、kanban に書いていない（tray が受けた数 $(wc -l <"$tmp/tray.got")）"
 fi
 kill "$tpid" 2>/dev/null; wait "$tpid" 2>/dev/null
-step "rr-report-url: tray が止まったあとに報告を打ち直す" env ANDON_TRAY_OFF=0 "$andon" issue report "$id" <<<"## Report
-$run の検証の報告"; src=$?
-if [ "$src" = 0 ] && grep -q 'ローカルの tray に送れない' "$tmp/step.out" && ! grep -q '^tray に送った' "$tmp/step.out"; then
-  ok "rr-report-url: tray に届かなければ、URL の行を出さずに理由を出す（報告は書く）"
-else
-  fail "rr-report-url: 送り先に届かないのに、報告の URL の行を出したか、理由を出さない"
-fi
 rm -f "$tctl"
 
 # rr-rebuttal: review: off でも差分がレベル B なら gate はレビューを求める。その1回目の review-request は、手元の差分が線（条件表の

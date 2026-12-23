@@ -16,6 +16,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/gate"
 	"andon/internal/ledger/ledgertest"
+	"andon/internal/tray"
 	"andon/internal/tray/traytest"
 )
 
@@ -1822,9 +1823,9 @@ func TestWaitPRHead(t *testing.T) {
 	}
 }
 
-// ADR-0064 受け入れ条件 5（ADR-0064 決めたこと 12）: report と review-request は、kanban に書いたあと人が読む報告を tray に送る。名前は課題ごとに1つで、
-// 出し直すと新しいバージョン。タイトルは課題番号とタイトル。届かなくても報告は成り立ち、理由は stderr に出す。files/ には写さない。
-func TestReportSendsToTray(t *testing.T) {
+// ADR-0094 受け入れ条件 1（ADR-0094 決めたこと 2）: ローカルの tray が受けていて、Cloudflare の tray を選んだプロジェクトでも、report と
+// review-request は報告を tray に送らず、tray の行を出さない。報告は kanban に書き、終了コードは 0。
+func TestReportDoesNotSendToTray(t *testing.T) {
 	f := newFixture(t)
 	f.task["title"] = "返事の下書きボタン"
 	f.task["repo"] = "github.com/example/app"
@@ -1836,64 +1837,30 @@ func TestReportSendsToTray(t *testing.T) {
 	loc, cf := traytest.New(t), traytest.New(t)
 	traytest.Local(t, loc)
 	traytest.Remote(t, cf, "proj", "tray_key000000000000")
-	var stdout string
-	run := func(args ...string) (int, string) {
+	// 偽の口に届く置き方であること（届かない置き方なら、0 件を見ても送らないことにならない）
+	remote, err := tray.RemoteFor(os.Getenv("ANDON_WORKSPACE"), "proj")
+	if err != nil || remote == nil {
+		t.Fatalf("Cloudflare の tray を選んだ形になっていない: %v %v", remote, err)
+	}
+	tray.Send(tray.Report{Project: "proj", Name: "probe", Title: "probe", Kind: tray.KindPublish, ContentType: "text/plain", Body: []byte("x")}, remote)
+	if l, c := len(loc.Received()), len(cf.Received()); l != 1 || c != 1 {
+		t.Fatalf("偽の口に届かない置き方: ローカル %d 件、Cloudflare %d 件", l, c)
+	}
+	const body = "## Report\n直した。\n反論: 自分で。疑い 0 件。\n"
+	for _, verb := range []string{"report", "review-request"} {
 		var out, errb bytes.Buffer
-		rc := Main(args, strings.NewReader("## Report\n直した。\n反論: 自分で。疑い 0 件。\n"), &out, &errb)
-		stdout = out.String()
-		return rc, errb.String()
-	}
-	// 届いた報告の URL を stdout に1行で出す。Cloudflare に届けばその URL
-	sent := func(u string) string { return "tray に送った: " + u + "/r/proj%2FT-0001\n" }
-	if rc, e := run("report", "T-0001"); rc != 0 || e != "" {
-		t.Fatalf("report: rc=%d err=%q", rc, e)
-	}
-	if !strings.HasSuffix(stdout, sent(cf.Origin)) || strings.Contains(stdout, loc.Origin) {
-		t.Errorf("report の stdout に Cloudflare の tray の URL が無い: %q", stdout)
-	}
-	if rc, e := run("review-request", "T-0001"); rc != 0 || e != "" {
-		t.Fatalf("review-request: rc=%d err=%q", rc, e)
-	}
-	if !strings.HasSuffix(stdout, sent(cf.Origin)) {
-		t.Errorf("review-request の stdout に tray の URL が無い: %q", stdout)
-	}
-	got := loc.Received()
-	if len(got) != 2 {
-		t.Fatalf("ローカルの tray に %d 件（2 件のはず）", len(got))
-	}
-	for _, g := range got {
-		if g.Project != "proj" || g.Name != "T-0001" || g.Title != "T-0001 返事の下書きボタン" || g.Kind != "report" || g.Type != "text/markdown; charset=utf-8" {
-			t.Errorf("送った物: %+v", g)
+		if rc := Main([]string{verb, "T-0001"}, strings.NewReader(body), &out, &errb); rc != 0 || errb.Len() != 0 {
+			t.Fatalf("%s: rc=%d err=%q", verb, rc, errb.String())
 		}
-	}
-	if string(got[0].Body) != "## Report\n直した。\n反論: 自分で。疑い 0 件。\n" || !strings.HasPrefix(string(got[1].Body), "## レビュー依頼") {
-		t.Errorf("本文: %q / %q", got[0].Body, got[1].Body)
-	}
-	if md, _ := os.ReadFile(filepath.Join(f.root, "reported-T-0001")); string(md) != string(got[1].Body) {
-		t.Errorf("kanban に書いた報告と tray に送った本文が違う: %q", md)
-	}
-	if len(cf.Received()) != 2 || !strings.Contains(cf.Last(t).Auth, "tray_key") {
-		t.Errorf("Cloudflare の tray: %+v", cf.Received())
-	}
-	// Cloudflare に届かなければ、ローカルの tray の URL を出す
-	cf.Fail(503)
-	if rc, e := run("report", "T-0001"); rc != 0 || !strings.Contains(e, "Cloudflare の tray に送れない") {
-		t.Fatalf("Cloudflare に届かないとき: rc=%d err=%q", rc, e)
-	}
-	if !strings.HasSuffix(stdout, sent(loc.Origin)) {
-		t.Errorf("Cloudflare に届かないときの stdout にローカルの tray の URL が無い: %q", stdout)
-	}
-	// 届かなくても報告は成り立つ（終了コード 0、理由は stderr、files/ に写さない）。URL の行は出さない
-	traytest.Local(t, nil)
-	rc, e := run("report", "T-0001")
-	if rc != 0 || !strings.Contains(e, "ローカルの tray に送れない") || !strings.Contains(e, "Cloudflare の tray に送れない") {
-		t.Fatalf("届かないとき: rc=%d err=%q", rc, e)
-	}
-	if strings.Contains(stdout, "tray に送った") {
-		t.Errorf("届かないのに URL の行を出した: %q", stdout)
-	}
-	if _, err := os.Stat(filepath.Join(os.Getenv("ANDON_WORKSPACE"), "files")); err == nil {
-		t.Error("files/ に写した")
+		if strings.Contains(out.String(), "tray") {
+			t.Errorf("%s の stdout に tray の行がある: %q", verb, out.String())
+		}
+		if md, _ := os.ReadFile(filepath.Join(f.root, "reported-T-0001")); !strings.HasSuffix(string(md), body) {
+			t.Errorf("%s が kanban に報告を書いていない: %q", verb, md)
+		}
+		if l, c := len(loc.Received()), len(cf.Received()); l != 1 || c != 1 {
+			t.Errorf("%s が報告を tray に送った: ローカル %d 件、Cloudflare %d 件（確かめの 1 件だけのはず）", verb, l, c)
+		}
 	}
 }
 
