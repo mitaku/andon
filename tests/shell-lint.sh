@@ -14,7 +14,7 @@
 # 害が無いと分かっている行は、その行の注釈に「# shell-lint: ok <理由>」と書く（右辺を glob として照らす行など）。
 # 見るのは注釈の行を除いた行で、here-doc の中も見る。[[ が ]] より多い行と \ で終わる行は、次の行とつないで1つに読み、
 # 始まりの行で出す。
-# 引数なしは、自分の読み手を見本で確かめてから、repo のシェルを全部見る。model/check のように tests/ の外にあって CI が回す台本も入る
+# 引数なしは、自分の読み手を見本で確かめてから、repo のシェルを全部見る。モデルの検査の台本（model/ の下）のように、tests/ の外にあって CI が回すものも入る
 # （git が追跡するか、まだ add していない新しいファイルのうち、*.sh と先頭行が bash か sh の #! のもの。この台本自身を除く）。
 # 引数を渡すと、そのファイルだけを見る。
 set -euo pipefail
@@ -274,8 +274,8 @@ list_files() {
   done < <(git ls-files --cached --others --exclude-standard)
   [ "${#files[@]}" -ge 100 ] || die "見るファイルが少なすぎる（${#files[@]} 本）"
   # tests/ の外の台本（名前に .sh の無いものも）と、tests/ と検証の道の台本が入っているか
-  for f in model/check image/build.sh tests/run tests/lib/run-tests.sh .claude/skills/verify-andon/scripts/drive.sh; do
-    case " ${files[*]} " in *" $f "*) ;; *) die "見るファイルに $f が無い" ;; esac
+  for f in model/ image/build.sh tests/run tests/lib/run-tests.sh .claude/skills/verify-andon/scripts/drive.sh; do
+    case " ${files[*]} " in *" $f"*) ;; *) die "見るファイルに $f が無い" ;; esac
   done
 }
 
@@ -341,7 +341,7 @@ x=$(awk -v pat='a[.]b' '$0 ~ pat' f)
 x=$(awk -v pat='a\\.b' '$0 ~ pat' f)
 x=$(awk -v s="$n" 'NR>s && /^[0-9]+\. \*\*/ {print}' f)
 SAMPLE
-# wait -n の見本。拾う形の 1 つ目と 2 つ目は、tests/run の runner と model/check に実際に書かれた形の写し
+# wait -n の見本。拾う形の 1 つ目と 2 つ目は、tests/run の runner とモデルの検査の台本に実際に書かれた形の写し
 cat >"$tmp/wait.sh" <<'SAMPLE'
 reap() {
   local pid st f s
