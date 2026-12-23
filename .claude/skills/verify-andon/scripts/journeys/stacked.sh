@@ -216,6 +216,14 @@ for k in "$ws"/projects/*/kanban; do
     [ "${doing%% *}" = doing ] || fail "sk-launch: $id の積んだ行のあとの status が doing でなく ${doing:-無し}（起動されていない）"
     if [ "$fails" = "$f0" ] && [ -z "$hold" ]; then pass sk-launch "$id は Chief of Staff の端末が $prev（review）の gate が通した head の上に積んで起動し、doing に入った"; fi
 
+    # ここから後の段は、dispatcher が書いた gate の記録と印で決める。dispatcher が切り替わった時刻が決まらない回は、前のパッケージの
+    # dispatcher が書いたものと見分けられないので決めない（cell.sh の need_switched と同じ扱い）。sk-launch は Chief of Staff の端末が
+    # 書いた行を見るので決める。ほかの積んだ課題の sk-launch も見るために、道を終えずに次の課題へ進む
+    if [ -n "$d_nosw" ]; then
+      echo "note sk-behind: dispatcher が切り替わった時刻が決まらないので、$id の gate の記録と印で決めない。sk-restack・sk-handoff・sk-github も未確認（$d_nosw）"
+      continue
+    fi
+
     # sk-behind: 前の課題が main に入る前の gate は behind か fix だけで、behind が 1 回以上ある。
     # gate の記録（残っていれば）と、head ごとの印 andon/gate の履歴（behind は黄 pending の決まった説明文、approve・needs_human は緑 success）で見る
     upto=${done_at:-9999}

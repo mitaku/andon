@@ -652,7 +652,7 @@ func TestGatePersonMergeSettles(t *testing.T) {
 		t.Fatalf("gate の問いに「オーナーがマージした」と記録していない: %s", y)
 	}
 	if n := mergedBy(t, settleNotices(set, "merged"), pr, f.head, "person"); route(n, dispatcher.Facts{Gated: true}) != dispatcher.Deliver {
-		t.Fatalf("通知 merged（by: person）を記録だけにしていない: %+v", n)
+		t.Fatalf("通知 merged（by: person）を届ける扱いにしていない: %+v", n)
 	}
 	if f.merges() != 0 {
 		t.Fatal("オーナーがマージする課題に gh pr merge を打った")
@@ -699,7 +699,7 @@ func TestGateOwnerMergedFirst(t *testing.T) {
 		}
 	}
 	if n := mergedBy(t, merged, pr, f.head, "person"); route(n, dispatcher.Facts{Gated: true}) != dispatcher.Deliver {
-		t.Fatalf("通知 merged（by: person）を記録だけにしていない: %+v", n)
+		t.Fatalf("通知 merged（by: person）を届ける扱いにしていない: %+v", n)
 	}
 	if f.mergeRecord(hm).Approved != "" {
 		t.Fatalf("approve の待ちを残した: %+v", f.mergeRecord(hm))

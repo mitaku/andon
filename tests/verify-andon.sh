@@ -392,7 +392,8 @@ fi
 #       （behind の stacked_on の行〈gt-record〉・status を変えた端末〈gt-route〉・閉じた問いの出た行〈gt-headless〉・review の行〈gt-skip〉。
 #       履歴を丸ごと読むと壊れた行 1 行でその kanban の記録が空になり、形でない行を数えずに出すと後ろの jq がそこで止まる）
 #    b. 検証する commit を当てた回の記録に switched_at が無いとき、dsince で dispatcher の記録を読む gate と dispatcher-news は、
-#       間に dispatcher の記録（gate の記録・届けた通知）があっても読まず、ok を出さずに 3 で終わる
+#       間に dispatcher の記録（gate の記録・届けた通知）があっても読まず、ok を出さずに 3 で終わる。stacked は、sk-launch だけを決め、
+#       gate の記録と印で決める段（sk-behind から後）を決めずに 3 で終わる
 #    c. gate が履歴で探す行そのもの（積んだ行・status の行・問いの出た行）が読めない行のとき、gate は行が無いと読んで FAIL にせず、3 で終わる
 #    合わない形の名前を1行ずつ出す
 if [ "$self" = true ]; then
@@ -473,6 +474,36 @@ K
       [ "$rc" = 3 ] && grep -q '^note dispatcher が切り替わった時刻が決まらないので、dispatcher が書いた記録を読まない' "$c/nosw.$j.out" \
         && ! grep -qE '^ok   (gt-|dn-delivered)' "$c/nosw.$j.out" \
         || echo "b. switched_at の無い applied.json で $j が dispatcher の記録を読まずに 3 で終わらない（終了コード $rc・$(lines "$c/nosw.$j.out")）"
+    done
+    # stacked は、P-3（review で gate が approve）の上に P-2 を正しく積んだ記録で回す。どちらの回も sk-launch は ok。switched_at の在る回は
+    # P-2 の behind の記録で sk-behind も ok と決め（偽の記録が判定に足りることの確かめ）、無い回は gate の記録で決めない
+    b40=$(printf 'b%.0s' {1..40})
+    for x in "sw:, \"switched_at\": \"2026-01-01T00:00:05Z\"" sw-none:; do
+      n=${x%%:*}
+      cell "$n" "${x#*:}"
+      k=$c/$n/ws/projects/p/kanban
+      mkdir -p "$k/issues/P-3/library/gate" || exit 2
+      printf 'repo: github.com/example/sample-site\nprofile: claude\nafter: [P-3]\n' >"$k/issues/P-2/issue.yaml" || exit 2
+      printf 'repo: github.com/example/sample-site\nprofile: claude\n' >"$k/issues/P-3/issue.yaml" || exit 2
+      echo "{\"commit\":\"$b40\",\"pr\":\"https://github.com/example/sample-site/pull/3\"}" >"$k/issues/P-3/library/report.json" || exit 2
+      echo "{\"at\":\"2026-01-01T00:00:35Z\",\"id\":\"P-3\",\"head\":\"$b40\",\"tier\":\"C\",\"decision\":\"approve\",\"merged\":false,\"reasons\":[]}" \
+        >"$k/issues/P-3/library/gate/$b40.json" || exit 2
+      {
+        echo '{"at":"2026-01-01T00:00:10Z","by":"terminal:tc","config":{"chief_of_staff":"tc"}}'
+        echo '{"at":"2026-01-01T00:00:30Z","by":"terminal:tw","id":"P-3","change":{"status":"review"}}'
+        echo "{\"at\":\"2026-01-01T00:00:40Z\",\"by\":\"terminal:tc\",\"id\":\"P-2\",\"change\":{\"stacked_on\":\"P-3\",\"stacked_base\":\"$b40\"}}"
+        echo '{"at":"2026-01-01T00:00:50Z","by":"terminal:tc","id":"P-2","change":{"status":"doing"}}'
+      } >"$k/log.jsonl" || exit 2
+      rc=0; run "$n" stacked || rc=$?
+      o=$c/$n.stacked.out
+      [ "$rc" = 3 ] && grep -q '^ok   sk-launch: ' "$o" && ! grep -q '^FAIL ' "$o" \
+        || echo "b. 正しく積んだ記録（$n）で stacked が sk-launch を ok にして 3 で終わらない（終了コード $rc・$(lines "$o")）"
+      if [ "$n" = sw ]; then
+        grep -q '^ok   sk-behind: ' "$o" || echo "b. 前提が崩れた: switched_at の在る回に stacked が behind の記録で sk-behind を決めない（$(lines "$o")）"
+      else
+        grep -q '^note sk-behind: dispatcher が切り替わった時刻が決まらないので、P-2 の gate の記録と印で決めない' "$o" && ! grep -qE '^( +\| )?ok +sk-(behind|restack|handoff|github)' "$o" \
+          || echo "b. switched_at の無い applied.json で stacked が dispatcher の記録で決める（$(lines "$o")）"
+      fi
     done
     # c. gate が探す行そのものが読めない行のとき（積んだ行〈gt-record〉・P-2 の status の行〈gt-route〉・P-1 の問いの出た行〈gt-headless〉）、
     #    gate は行が無いと読んで FAIL にせず、未確認（3）で終わる。VERIFY_LOST で場面を絞れる（既定は 3 つ全部）

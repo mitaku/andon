@@ -339,6 +339,38 @@ grep -q "^== $tmp/s.sh（FAIL exit 4" <<<"$out" || die "s.sh の exit 4 が伝�
 grep -qx 's1' <<<"$out" && die "流した出力が見出しの下に重ねて出た"
 grep -qx 'a1' <<<"$out" || die "流さない a.sh がまとまって出ていない"
 ok "run-tests: ANDON_TEST_STREAM は溜めずに印付きで流し、exit を伝える"
+# wait -n の空振り: bash の wait -n は、残りの子がちょうど終わると、子を返さずに 127 で帰ることがある（pid も置かない）。
+# BASH_ENV で runner の wait を包み、1回おきに空振りさせる。runner は打ち直して、どの検査の結果も落とさない。
+# 打ち直しても返らないとき（WAIT_MISS=all）は、終わりの無い待ちにせず、理由を1行出して 2 で終わる
+cat >"$tmp/wait-miss" <<'EOF'
+wait_calls=0
+wait() {
+  [ "${1:-} ${2:-}" = '-n -p' ] || { builtin wait "$@"; return; }
+  wait_calls=$((wait_calls + 1))
+  if [ "$WAIT_MISS" = all ] || [ $((wait_calls % 2)) = 1 ]; then
+    echo miss >>"$WAIT_LOG"
+    printf -v "$3" '' # 関数の中の unset は runner の局所の pid を外して前の値を見せるので、空にする
+    return 127
+  fi
+  builtin wait "$@"
+}
+EOF
+for m in odd all; do
+  set +e
+  out=$(BASH_ENV="$tmp/wait-miss" WAIT_MISS=$m WAIT_LOG="$tmp/wait-$m" ANDON_TEST_JOBS=2 GITHUB_ACTIONS=false GITHUB_STEP_SUMMARY='' \
+    timeout 60 bash tests/lib/run-tests.sh "$tmp/a.sh" "$tmp/b.sh" "$tmp/c.sh" 2>&1)
+  st=$?
+  set -e
+  [ -s "$tmp/wait-$m" ] || die "前提が崩れた: runner の wait -n -p を空振りさせていない（$m）: $out"
+  if [ "$m" = odd ]; then
+    [ "$st" = 1 ] && [ "$(grep -cE "^\| $tmp/([ab]\.sh \| ok|c\.sh \| FAIL\(3\)) \|" <<<"$out")" = 3 ] \
+      || die "wait -n が空で帰ると、runner が検査の結果を落とす（exit $st）: $out"
+  else
+    [ "$st" = 2 ] && grep -q '^tests/run: 走っているはずの検査 2 本の終わりを wait が返さない' <<<"$out" \
+      || die "wait -n が子を返さないままのとき、runner が理由を出して 2 で終わらない（exit $st）: $out"
+  fi
+done
+ok "run-tests: wait -n が子を返さずに 127 で帰っても、打ち直して結果を落とさない。返らないままなら理由を出して 2 で終わる"
 # command の出力を読む検査（ANDON_TEST_EMIT_READER）: 同じ回の emitters に ANDON_EMIT_DIR を渡し、終わってから読み手を
 # ANDON_EMITTED で起動する。読み手は emitters の1度目の実行が写したものと終了コード・出力を読める。渡していない emitter の結果は無い
 em="$tmp/em"; mkdir "$em"

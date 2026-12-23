@@ -157,9 +157,18 @@ json_str() {
 }
 
 reap() {
-  local pid st f s
-  wait -n -p pid
-  st=$?
+  local pid st f s i
+  # bash 5.2 の wait -n は、終わった子を探したあとで、走っている子が残っているかを見る。残りの子がその間に終わると、
+  # 終わりを返していない子がいるのに 127 で帰り、pid を置かない（負荷の下で起きる）。その子は次の wait -n が返すので打ち直す
+  for i in 1 2; do
+    wait -n -p pid
+    st=$?
+    [ -z "${pid:-}" ] || break
+  done
+  if [ -z "${pid:-}" ]; then
+    echo "tests/run: 走っているはずの検査 $running 本の終わりを wait が返さない（終了コード $st）" >&2
+    exit 2
+  fi
   f=${name_of[$pid]}
   s=$(awk -v a="${start_of[$pid]}" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.0f", b - a }')
   secs[$f]=$s

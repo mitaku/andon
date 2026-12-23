@@ -39,6 +39,7 @@
 
 ## 落とし穴
 
+- 検証する commit を当てた回の記録（`/opt/andon/applied.json`）に `switched_at` が無いと、gate の記録と印を前のパッケージの dispatcher が書いたか見分けられない。道は sk-launch（Chief of Staff の端末が書いた行）だけを決め、sk-behind から先は `note sk-behind: dispatcher が切り替わった時刻が決まらないので…` を出して未確認にする。
 - 道は課題の今の記録を読む。同じ head の gate は記録を上書きするので、前の PR 待ちの回数は head の数で数える。載せ替えの fix が behind と同じ head に付くと behind の記録は消え、証拠は PR の印の履歴だけになる。
 - 前の課題がマージされずに終わった回（理由「マージされずに終わった」の behind）は、載せ替えの道を通らないので sk-restack から先は未確認になる。壊れではない。
 - 担当が `doing` のうちに前の課題が `done` になり、gate の前に自分で載せ替えた回も、gate が載せ替えを頼む道を通らない。sk-restack は未確認のまま、sk-handoff と sk-github は読める。
