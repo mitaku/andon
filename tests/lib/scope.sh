@@ -134,9 +134,10 @@ while IFS= read -r p; do
   # tests/ と .claude/skills/ の下は Markdown も。ADR の索引の「今の正」がそこの文書（tests/README.md・検証の skill の SKILL.md と地図など）を
   # 名指すので、消すか動かすだけの PR でも adr-index.sh が落ちうる
   case "$p" in tests/* | .claude/skills/*) run[tests/adr-index.sh]=1 ;; esac
-  # package.sh の節 67（tests/package/letter-checks.py の files_at）は、tests/ の下の *.sh と台本（.py・.js・.mjs・.cjs・.ts）を
-  # 全部読み、文の字面を固定する検査の文が base より増えたら落とす。tests/README.md など Markdown は読まない。消した検査も数が変わるので選ぶ
-  case "$p" in tests/*.sh | tests/*.py | tests/*.js | tests/*.mjs | tests/*.cjs | tests/*.ts) run[tests/package.sh]=1 ;; esac
+  # package.sh の節 67（tests/package/letter-checks.py の readable）は、tests/package/ の下と tests/package.sh の字面の文を数え、tests/lib/ の下の
+  # *.sh と台本（.py・.js・.mjs・.cjs・.ts）を、変数と関数を辿るために読む。消したときも数が変わるので選ぶ。tests/package/ の下は下の行が足す。
+  # tests/ のほかの検査は節 67 が読まないので、ここでは選ばない（ADR-0093 決めたこと 3）
+  case "$p" in tests/package.sh | tests/lib/*.sh | tests/lib/*.py | tests/lib/*.js | tests/lib/*.mjs | tests/lib/*.cjs | tests/lib/*.ts) run[tests/package.sh]=1 ;; esac
   # root の Go のテスト（workflow_test.go など。image に入らない）
   case "$p" in */*) ;; *_test.go) continue ;; esac
   # 重い検査は、変えたパスがその検査の見る部分に入るときだけ（Go のテストは go test ./... が見る）

@@ -4,8 +4,9 @@
 
 usage: letter-checks.py [-C <repo>] --base <rev> [--head <rev>] [--list]
 
-base と head（省くと作業の木。まだ add していないファイルも読む）の tests/ の下のシェル（*.sh）と台本（.py・.js・.mjs・.cjs・.ts。全体を 1 つの台本の本文として読む）を同じ読み方で読み、
-「字面の文」を数える。全部のファイルの合計が base より多ければ、数の増えたファイルと行の番号を出して終了コード 1 で終わる。
+base と head（省くと作業の木。まだ add していないファイルも読む）の tests/package/ の下のシェル（*.sh）と台本（.py・.js・.mjs・.cjs・.ts。全体を 1 つの台本の本文として読む）と、
+入口の tests/package.sh を同じ読み方で読み、「字面の文」を数える。全部のファイルの合計が base より多ければ、数の増えたファイルと行の番号を出して終了コード 1 で終わる。
+tests/lib/ は変数と関数を辿るためだけに読み、文は数えない。tests/ のほかの検査は読まない（ADR-0093 決めたこと 3。字面の検査を足したかはレビューで見る）。
 今ある文を書き換えるだけ（文の直しに合わせて決めた文を直す）・ファイルの名前を変えるだけ・行を分けるだけなら数は増えない。
 --list は head の字面の文を持つ行を全部出す。
 
@@ -81,13 +82,23 @@ def git(repo, *args):
     return p.stdout
 
 
+def counted(path):
+    """字面の文を数えるファイルか（tests/package/ の下と、入口の tests/package.sh）"""
+    return path.startswith("tests/package/") or path == "tests/package.sh"
+
+
+def readable(path):
+    """中身を読むファイルか（数えるファイルと、変数と関数を辿るだけの tests/lib/）"""
+    return path.endswith((".sh",) + SCRIPT) and (counted(path) or path.startswith("tests/lib/"))
+
+
 def files_at(repo, rev):
-    """rev の tests/ の下の *.sh を {パス: 中身} で返す（rev が None なら作業の木。symlink は git と同じくリンク先の文字列）"""
+    """rev の読むファイルを {パス: 中身} で返す（rev が None なら作業の木。symlink は git と同じくリンク先の文字列）"""
     out = {}
     if rev is None:
         names = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "tests").decode().split("\0")
         for n in names:
-            if not n.endswith((".sh",) + SCRIPT):
+            if not readable(n):
                 continue
             full = os.path.join(repo, n)
             try:
@@ -114,10 +125,11 @@ def files_at(repo, rev):
         for e in p.stdout.decode(errors="replace").splitlines()[2:]:
             if not e:
                 continue
+            path = "%s/%s" % (d, e)
             if e.endswith("/"):
-                stack.append("%s/%s" % (d, e[:-1]))
-            elif e.endswith((".sh",) + SCRIPT):
-                path = "%s/%s" % (d, e)
+                if path.startswith(("tests/package/", "tests/lib/")):
+                    stack.append(path[:-1])
+            elif readable(path):
                 out[path] = git(repo, "show", "%s:%s" % (rev, path)).decode("utf-8", errors="replace")
     return out
 
@@ -465,13 +477,6 @@ def scan(group, context):
     return hits, bad
 
 
-def groups(files):
-    pkg = {p: t for p, t in files.items() if p.startswith("tests/package/") or p == "tests/package.sh"}
-    out = [pkg] if pkg else []
-    out += [{p: t} for p, t in files.items() if p not in pkg]
-    return out
-
-
 def count(files, paths):
     global TREE, DIRS
     TREE = paths
@@ -482,13 +487,8 @@ def count(files, paths):
             DIRS.add(d)
             d = os.path.dirname(d)
     lib = {p: t for p, t in files.items() if p.startswith("tests/lib/")}
-    files = {p: t for p, t in files.items() if p not in SELF}
-    hits, bad = {}, []
-    for g in groups(files):
-        h, b = scan(g, lib)
-        hits.update(h)
-        bad += b
-    return hits, bad
+    # 節と入口は同じシェルで回るので、1 つの組で読む
+    return scan({p: t for p, t in files.items() if counted(p) and p not in SELF}, lib)
 
 
 def total(h):
@@ -554,7 +554,7 @@ def main(argv):
                 "%s: 文の字面を固定する文が %d から %d に増えた（新しい行 %s）"
                 % (p, total(before), total(hh[p]), " ".join(new[:12]) + (" …" if len(new) > 12 else ""))
             )
-        print("tests/ の下の合計: %d から %d" % (bsum, hsum))
+        print("tests/package/ の下と tests/package.sh の合計: %d から %d" % (bsum, hsum))
         rc = 1
     if rc:
         print(
