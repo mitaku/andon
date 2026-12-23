@@ -37,7 +37,7 @@ if [ $# -gt 0 ]; then
   [ -d "$2" ] || fail "下書きのフォルダが無い: $2"
   draft=$(cd "$2" && pwd)
   module=${3:-IssueRules}
-  [[ "$module" =~ ^[A-Za-z0-9_]+$ ]] || fail "モジュールの名前が英数字と _ でない: $module"
+  [[ "$module" =~ ^[A-Za-z0123456789_]+$ ]] || fail "モジュールの名前が英数字と _ でない: $module"
 fi
 
 tmp=$(mktemp -d)
@@ -56,7 +56,7 @@ trap 'exit 129' HUP
 export TMPDIR="$tmp"
 
 jobs=${MODEL_JOBS:-2}
-[[ "$jobs" =~ ^[1-9][0-9]?$ ]] || fail "MODEL_JOBS が 1〜99 の数でない: $jobs"
+[[ "$jobs" =~ ^[123456789][0123456789]?$ ]] || fail "MODEL_JOBS が 1〜99 の数でない: $jobs"
 
 if [ -n "${MODEL_CHECKER:-}" ]; then
   read -ra checker <<<"$MODEL_CHECKER"
