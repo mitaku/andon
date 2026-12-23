@@ -2,6 +2,7 @@
 
 - 日付: 2026-11-22
 - 出典: ADR-0047（[adr/0047-idle-slots-run-upkeep.md](../adr/0047-idle-slots-run-upkeep.md)。Chief Engineer の課題。オーナーが対話の中で決めた。元はオーナーの発言 2026-11-22「動かせるタスクがないときにCoS自身が振り返りをしたり検査を走らせたりするといいかも」）
+- 覆された: [2026-12-23-adr-0091-use-driven-line.md](2026-12-23-adr-0091-use-driven-line.md)（一部。点検のルーチン 2 つの `idle_hours`）
 
 並行の枠が空いたままの時間に、だれも気づかずラインが待つことをやめる。dispatcher が 15 分おきに枠を見て、前の回も今の回も空いていれば、撃てるルーチンに `kanban routine run` を打つ。足した課題の起動は、今までどおり Chief of Staff がする。
 
