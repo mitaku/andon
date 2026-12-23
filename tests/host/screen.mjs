@@ -2,7 +2,7 @@
 // andon layout: their JavaScript parses, the layout carries the naming block, and the two places
 // changed for Andon behave (context-header's name, kanban-board's ledger lookup) against a fake API.
 import assert from 'node:assert/strict';
-import { readFile, readdir, mkdtemp, mkdir, writeFile, symlink, rm, unlink, access } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, mkdir, writeFile, symlink, rm, unlink, access, chmod } from 'node:fs/promises';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -732,7 +732,8 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // `real` runs files-plus's own sh scripts with real sh (in `opts.here.cwd`), for FIFOs and empty files.
 // `afterStat` runs after the size and time were read with real sh (to swap the file before it is read),
 // `copy` is what PowerShell's copy here answers, and `b64` is what the fake base64 prints.
-async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null, copy = null,
+// `bin` is a folder put first in the PATH of real sh, and `printed` gets each script real sh ran and what it answered.
+async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null, copy = null, bin = null, printed = null,
   b64 = `${Buffer.from('PNG').toString('base64')}\n` } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
@@ -742,7 +743,9 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     const script = cmd === 'sh' ? a[1] : cmd === 'powershell' ? a.at(-1) : [cmd, ...a].join(' ');
     if (decode && (a[1] === 'base64 -d "$1" > "$2"' || (cmd === 'powershell' && script.includes('WriteAllBytes')))) return decode(cmd, a, o);
     if (cmd === 'sh' && (real || a[1] === 'base64 -d "$1" > "$2"')) {
-      const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000, maxBuffer: 8 * 1024 * 1024 });
+      const env = bin ? { ...process.env, PATH: `${bin}:${process.env.PATH}` } : process.env;
+      const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000, maxBuffer: 8 * 1024 * 1024, env });
+      printed?.(a[1], r);
       if (afterStat && a[1].includes('%s %Y')) afterStat(a.slice(3).join('/'));
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
     }
@@ -751,7 +754,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     }
     // Each of files-plus's own reads checks for links in the same script, so each is told by what it reads.
     if (/%s %Y|LastWriteTimeUtc/.test(script)) return ok(info);
-    if (/base64 -w0|ToBase64String/.test(script)) return ok(b64);
+    if (/base64 <&3|ToBase64String/.test(script)) return ok(b64);
     if (/cat <&3|ReadToEnd/.test(script)) return ok('graph TD\n  A --> B');
     if (copy && script.includes('CopyTo($o)')) return copy;
     if (/CopyTo\(\$o\)|WriteAllBytes/.test(script)) return ok('');
@@ -827,7 +830,7 @@ await check('files-plus: 端末を WSL で動かす Windows の App では、画
     assert.ok(diagram.got?.path, `${on ?? '手元'}: 図を描かない`);
     assert.ok(!own.some(([c]) => c === 'powershell'), `${on ?? '手元'}: WSL の設定で PowerShell を打った`);
     assert.ok(own.every(([c]) => c === 'sh'), `${on ?? '手元'}: sh のほかを打った: ${own.map(([c]) => c)}`);
-    for (const word of ['[ ! -L', '%s %Y', 'base64 -w0', 'cat <&3']) {
+    for (const word of ['[ ! -L', '%s %Y', 'base64 <&3', 'cat <&3']) {
       assert.ok(own.some(([, a, where]) => a[1].includes(word) && where === on), `${on ?? '手元'}: ${word} をファイルのあるマシンで打たない`);
     }
     const decode = own.filter(([, a]) => a[1].startsWith('base64 -d'));
@@ -858,7 +861,7 @@ await check('files-plus: 設定の無い Windows では画像と図を手元の 
   const box = await preview({ platform: 'windows', on: 'box1' });
   assert.equal(box.picture.error, null, `別のマシンの画像が誤りになった: ${box.picture.error}`);
   assert.equal(box.diagram.error, null, `別のマシンの図が誤りになった: ${box.diagram.error}`);
-  for (const word of ['[ ! -L', '%s %Y', 'base64 -w0', 'cat <&3']) {
+  for (const word of ['[ ! -L', '%s %Y', 'base64 <&3', 'cat <&3']) {
     assert.ok(box.own.some(([c, a, where]) => c === 'sh' && a[1].includes(word) && where === 'box1'), `${word} を別のマシンの sh で打たない`);
   }
   assert.ok(!box.own.some(([c, , where]) => c === 'powershell' && where === 'box1'), 'sh のある別のマシンで PowerShell を打った');
@@ -1053,6 +1056,65 @@ await check('files-plus: 大きさを読んだあと写す前にファイルが�
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
 
+await check('files-plus: a picture is read as one line of base64 where base64 has no -w and wraps at 76, and a failed read is an error that leaves nothing in the cache, even if all of it was printed', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-wrap-'));
+  const real = spawnSync('sh', ['-c', 'command -v base64'], { encoding: 'utf8' }).stdout.trim();
+  // A base64 without -w, wrapping at 76 as GNU's does by default; `after` runs once it printed everything.
+  const fake = async (after, filter = '') => {
+    await writeFile(`${tmp}/bin/base64`, `#!/bin/sh\ncase "\${1:-}" in\n-d) exec ${real} "$@" ;;\n-*) echo "base64: invalid option $1" >&2; exit 64 ;;\nesac\n${real}${filter}\n${after}\n`);
+    await chmod(`${tmp}/bin/base64`, 0o755);
+  };
+  try {
+    await mkdir(`${tmp}/docs`); await mkdir(`${tmp}/bin`);
+    // One line of base64, lines that end exactly at the wrap (57 bytes each), several lines, and the largest picture.
+    for (const [opts, size] of [[{}, 3], [{}, 114], [{}, 200], [{ on: 'box1' }, 200], [{ platform: 'windows', wsl: 'Ubuntu' }, 200], [{}, 5 * 1024 * 1024]]) {
+      const body = 'PNG-'.repeat(Math.ceil(size / 4)).slice(0, size), name = `${JSON.stringify(opts)} ${size} bytes`, outs = [];
+      await writeFile(`${tmp}/docs/shot.png`, body);
+      await fake(':');
+      const { picture, bytes } = await preview({ ...opts, here: { active: true, cwd: tmp } },
+        { real: true, bin: `${tmp}/bin`, printed: (script, r) => { if (script.includes('base64 <&3')) outs.push(r); } });
+      assert.equal(picture.error, null, `${name}: the picture failed: ${picture.error}`);
+      assert.ok(bytes === body, `${name}: the picture's bytes differ`);
+      assert.equal(outs[0]?.status, 0, `${name}: not read, or the read failed`);
+      assert.ok(outs[0].stdout === Buffer.from(body).toString('base64'), `${name}: line breaks are left in what was read, or it differs`);
+      if (size !== 200) continue;
+      await fake('echo "base64: read error" >&2; exit 1');
+      const failed = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, bin: `${tmp}/bin` });
+      assert.equal(failed.picture.error, 'base64: read error', `${name}: the failed read is not in the exit code: ${failed.picture.error}`);
+      assert.deepEqual(failed.left, [], `${name}: left in the cache: ${failed.left}`);
+    }
+    // Lines ended with CR LF are joined too, and a failure of what joins them is not read as an empty file.
+    const at = { here: { active: true, cwd: tmp } }, run = { real: true, bin: `${tmp}/bin` };
+    await writeFile(`${tmp}/docs/shot.png`, 'PNG-'.repeat(50));
+    await fake(':', " | sed 's/$/\\r/'");
+    const crlf = await preview(at, run);
+    assert.equal(crlf.picture.error, null, `CR LF: the picture failed: ${crlf.picture.error}`);
+    await fake(':');
+    await writeFile(`${tmp}/bin/tr`, '#!/bin/sh\necho "tr: broken" >&2\nexit 1\n'); await chmod(`${tmp}/bin/tr`, 0o755);
+    const joined = await preview(at, run);
+    assert.equal(joined.picture.error, 'tr: broken', `the failure of what joins the lines: ${joined.picture.error}`);
+    assert.deepEqual(joined.left, [], `left in the cache: ${joined.left}`);
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
+await check('files-plus: a picture that grows to 300 MB, or is swapped for such a file, after its size was read is printed as it is read, not held in memory first', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'files-plus-huge-'));
+  try {
+    await mkdir(`${tmp}/docs`);
+    for (const [name, script] of [['grown', 'truncate -s 300M "$1"'], ['swapped', 'truncate -s 300M "$1.new" && mv "$1.new" "$1"']]) {
+      await writeFile(`${tmp}/docs/shot.png`, 'PNG');
+      let took = null;
+      const printed = (s, r) => { if (s.includes('base64 <&3')) took ??= r; };
+      const afterStat = (file) => { if (file.endsWith('shot.png')) assert.equal(spawnSync('sh', ['-c', script, 'x', file]).status, 0); };
+      const { picture, left } = await preview({ here: { active: true, cwd: tmp } }, { real: true, afterStat, printed });
+      assert.ok(picture.error && !picture.got, `${name}: not an error`);
+      assert.deepEqual(left, [], `${name}: left in the cache: ${left}`);
+      // It printed while it read: what was asked for was cut, not waited for until the time limit.
+      assert.ok(took.stdout.length > 0, `${name}: nothing was printed while it was read (all of it is held in memory)`);
+    }
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
 await check('files-plus: 開くのを待つ間に別のファイルへ移るか、同じファイルに戻るか、別のリンクを押したら、遅れて返った前のリンクの誤りを出さない', async () => {
   const waits = [];
   const answer = (cmd) => (cmd === 'xdg-open' ? new Promise((r) => waits.push(r)) : undefined);
@@ -1110,7 +1172,7 @@ async function twin(opts, how, random = null) {
       });
     }
     if (/%s %Y|LastWriteTimeUtc/.test(script)) return ok('3 1700000000\n');
-    if (/base64 -w0|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
+    if (/base64 <&3|ToBase64String/.test(script)) return ok(`${Buffer.from('PNG').toString('base64')}\n`);
     return undefined;
   };
   // A clock that stands still: both copies start in the same millisecond.

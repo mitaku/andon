@@ -3,6 +3,7 @@
 - 日付: 2026-12-17
 - 出典: [2026-12-12-finish-stops-detached-processes.md](2026-12-12-finish-stops-detached-processes.md) の「届かない所」。`andon issue resume` で端末を替えると、前の端末の印 `HC_SCOPE` が残らず、`andon issue finish` は前の世代の端末が起動したプロセスを止められなかった（cwd が worktree の下なら名前が出るだけ）。
 - 覆す: [2026-12-12-finish-stops-detached-processes.md](2026-12-12-finish-stops-detached-processes.md) のうち、届かない所の「`andon issue resume` で替わった」端末の分（一部）と、[ADR-0012](../adr/0012-resume-and-worktree-home.md) 決めたこと 3 の手順 2 のうち、素のシェルで残った端末を `hc rm` で消す所（一部。それを指す決めたこと 13 の 2 と 14 の 4 の「片付ける」も、止めて残す意味になる）
+- 覆された（一部。届かない所の、レビュアーと Chief Engineer の最初の端末と、付け替えの分）: [2026-12-23-reviewer-and-engineer-terminal-scope.md](2026-12-23-reviewer-and-engineer-terminal-scope.md)
 
 `andon issue start` と `andon issue resume` は、起動した端末の印 `HC_SCOPE` を、端末の pid の環境から読んで端末のラベル `scope` に控える。pid の環境の `HC_TERMINAL_ID` が端末と違えば控えない。控えられなくても起動は続け、控えられないと1行出す。終わった端末の印は pid の環境から読めず、hc も印を返さないので、生きているうちに控える。
 

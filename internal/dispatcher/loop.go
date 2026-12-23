@@ -58,7 +58,10 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 		unread = err
 		if ok {
 			r.ReviewerIssue, r.Address, r.Started = a.ReviewerIssue, a.Address, a.Started
-			if wt := p.reviewerWorktree(t, rr.Round); detachedAt(t.Str("repo"), wt, rr.Commit) {
+			wt := p.reviewerWorktree(t, rr.Round)
+			if at, err := detachedAt(t.Str("repo"), wt, rr.Commit); err != nil {
+				p.logf("%s のレビュアーの detached worktree %s を引き継げるか確かめられない: %v", id, orNone(wt), err)
+			} else if at {
 				r.Worktree = wt
 			}
 			if r.Address != "" && r.Worktree != "" && p.status(r.ReviewerIssue) == "todo" {
@@ -248,22 +251,32 @@ func lastReport(rows []ledger.Row, id string) int {
 	return n
 }
 
-func detachedAt(repo, wt, commit string) bool {
+// detachedAt は、wt が repo の clone の detached worktree で、HEAD が commit か。確かめた置き場を開いたまま持って一覧を読む
+// （spawn.OpenGitDir。addReviewerWorktree と同じ）。置き場が repo でないか一覧を読めなければ、外側の repo を読まずに理由を返す。
+func detachedAt(repo, wt, commit string) (bool, error) {
 	dir, err := repoDir(repo)
-	if fi, lerr := os.Lstat(wt); err != nil || wt == "" || lerr != nil || !fi.IsDir() {
-		return false
-	}
-	out, _, err := run("", nil, "git", "-C", dir, "worktree", "list", "--porcelain")
 	if err != nil {
-		return false
+		return false, err
+	}
+	if fi, err := os.Lstat(wt); wt == "" || err != nil || !fi.IsDir() {
+		return false, nil // まだ worktree が無い（作るのは startReviewer）
+	}
+	gd, err := spawn.OpenGitDir(dir)
+	if err != nil {
+		return false, err
+	}
+	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
+	out, err := gd.Output("worktree", "list", "--porcelain")
+	if err != nil {
+		return false, err
 	}
 	for _, blk := range strings.Split(out, "\n\n") {
 		lines := strings.Split(strings.TrimSpace(blk), "\n")
 		if len(lines) >= 3 && lines[0] == "worktree "+wt && lines[1] == "HEAD "+commit && lines[2] == "detached" {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (p *project) reviewerWorktree(t ledger.Issue, round int) string {
@@ -385,6 +398,9 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		var sp span
 		if rr.Previous != nil {
 			sp = reviewSpan(dir, "https://github.com/"+owner+"/"+name, rep.PR, *rr.Previous, rr.Commit, p.previousReviewBase(id, *rr.Previous), from)
+			if sp.Why != "" {
+				p.logf("%s の再レビューの範囲を決められない（依頼書には確かめる手順を書く）: %s", id, sp.Why)
+			}
 		}
 		rev, err := p.l.Run(reviewerBrief(p.l, t, rep, *r, sp, owner+"/"+name, number, from), "add", title, "--profile", keys.reviewer, "--parent", id, "--round", strconv.Itoa(rr.Round), "--brief", "-")
 		if err != nil || !idRe.MatchString(rev) {
@@ -402,6 +418,15 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		return fmt.Sprintf("端末の名前 %s が hc の決まりに合わない（%s は todo のまま残る）", term, rev), true
 	}
 	msg := p.reviewerFirst(rev)
+	// 控えの端末に最初のメッセージが届かないまま、課題を別の端末が受けた（使用量の上限の付け替え・andon issue resume）: 前の端末は
+	// 終わった端末として残っているので、そこへ送り続けず、受けた端末を控える（最初のメッセージはその起動が渡した）
+	for _, c := range p.tasks {
+		if a := c.Str("agent"); c.Str("id") == rev && r.Address != "" && c.Str("status") != "todo" && a != "" && a != r.Address {
+			p.logf("%s は %s が受けている（控えの端末 %s には送らない）", rev, a, r.Address)
+			r.Address = a
+			return "", false
+		}
+	}
 
 	if r.Address != "" && exec.Command("hc", "get", r.Address).Run() != nil {
 		r.Address = ""
@@ -495,6 +520,10 @@ func (p *project) runReviewer(t ledger.Issue, rev, title, profile, how, worktree
 		rec.Terminal = started.Address
 		if aerr := launch.Append(launch.IssuePath(p.l.Dir, rev), rec); aerr != nil {
 			p.logf("%s の起動の記録を書けない（起動は続ける）: %v", rev, aerr)
+		}
+		// 端末が finish の前に終わっても、finish がその端末が残したプロセスを止められるよう、印を控える（andon issue start と同じ）
+		if serr := spawn.RecordScope(started.Address); serr != nil {
+			p.logf("%s: %s", rev, spawn.UnrecordedScope(serr))
 		}
 	}
 	return started, session, err
@@ -637,6 +666,7 @@ type span struct {
 	Rebased bool
 	Old     string
 	New     string
+	Why     string // clone の置き場を読めず Unknown になったわけ（ログに出す。依頼書には書かない）
 }
 
 // reviewSpan は、前の回の commit prev が今の commit の祖先かを repo の clone（dir）で確かめ、再レビューの範囲を返す。
@@ -646,20 +676,28 @@ type span struct {
 // 起点を名指せるときは merge-base の代わりにそれを使う（ADR-0067 決めたこと 9）。oldFrom は前の回のレビュアーの課題に控えた
 // review_base（積んでいた間のレビュー）、newFrom は今の commit が積んだままなら分かれ目。前の課題が squash で入ったあとの再レビューで、
 // 前の回の範囲に前の課題の commit を混ぜない。
+// git は、確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir。addReviewerWorktree と同じ）。置き場が repo でなければ Unknown。
+// git -C だけで打つと、置き場が差し替わったとき、外側の repo を読んで範囲を決め、外側の repo に commit を取る。
 func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
-	git := func(args ...string) (string, int, error) {
-		return run("", nil, "git", append([]string{"-C", dir}, args...)...)
+	gd, err := spawn.OpenGitDir(dir)
+	if err != nil {
+		return span{Unknown: true, Why: err.Error()}
 	}
+	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
 	ancestor := func() int {
-		_, code, err := git("merge-base", "--is-ancestor", prev, commit)
-		if err == nil {
+		_, err := gd.Output("merge-base", "--is-ancestor", prev, commit)
+		var ee *exec.ExitError
+		switch {
+		case err == nil:
 			return 0
+		case errors.As(err, &ee):
+			return ee.ExitCode()
 		}
-		return code
+		return -1 // git を打てなかった（祖先とは読まない）
 	}
 	c := ancestor()
 	if c != 0 && c != 1 { // 前の回の commit が手元に無い（1 は「祖先でない」、それ以外は確かめられない）
-		_, _, _ = git("fetch", "-q", url, prev) //nolint:errcheck // 取れたかは、すぐ下の ancestor が確かめ直す
+		_, _ = gd.Output("fetch", "-q", url, prev) //nolint:errcheck // 取れたかは、すぐ下の ancestor が確かめ直す
 		c = ancestor()
 	}
 	switch c {
@@ -679,14 +717,14 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	if err != nil || !contract.IsSHA(base) {
 		return sp
 	}
-	if _, _, err := git("cat-file", "-e", base+"^{commit}"); err != nil {
-		if _, _, err := git("fetch", "-q", url, base); err != nil {
+	if _, err := gd.Output("cat-file", "-e", base+"^{commit}"); err != nil {
+		if _, err := gd.Output("fetch", "-q", url, base); err != nil {
 			return sp
 		}
 	}
-	o, _, oerr := git("merge-base", prev, base)
-	n, _, nerr := git("merge-base", commit, base)
-	if o, n = strings.TrimSpace(o), strings.TrimSpace(n); oerr == nil && nerr == nil && contract.IsSHA(o) && contract.IsSHA(n) {
+	o, oerr := gd.Output("merge-base", prev, base)
+	n, nerr := gd.Output("merge-base", commit, base)
+	if oerr == nil && nerr == nil && contract.IsSHA(o) && contract.IsSHA(n) {
 		sp.Old, sp.New = o, n
 	}
 	if sp.Old != "" && oldFrom != "" {

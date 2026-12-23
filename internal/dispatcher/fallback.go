@@ -46,15 +46,19 @@ func (p *project) fallback(t ledger.Issue, agent string) bool {
 		p.logf("%s のレビュアー %s（%s）が使用量の上限で止まった。担当（%s）と別ブランドのプロファイルが候補に残らないので起動し直さない（知らせる）", rev, agent, from, orNone(parent.Str("profile")))
 		return false
 	}
-	for _, args := range [][]string{{"kill", agent}, {"rm", agent}} {
-		if _, _, err := run("", nil, "hc", args...); err != nil {
-			p.logf("%s のレビュアー %s を片付けられない（起動し直さない）: %v", rev, agent, err)
-			return false
-		}
+	// 前の端末は、印を控えてから止め、消さずに残す（andon issue resume と同じ。hc の名前は live の端末の中で 1 つなので、止めれば同じ名前で
+	// 起動できる）。finish が終わった端末として引き、控えた印で、その端末が残したプロセスを止める。印を控えられなくても付け替えは続ける:
+	// 続けなければレビューが止まり、残るのは端末が切り離したプロセスだけで、課題のフォルダか worktree で動くものは finish が名前を出す
+	if err := spawn.RecordScope(agent); err != nil {
+		p.logf("%s の前の端末 %s の今の印（HC_SCOPE）を控えられない（付け替えは続ける。控えに無い印のプロセスは finish で止めない）: %v", rev, agent, err)
+	}
+	if _, _, err := run("", nil, "hc", "kill", agent); err != nil {
+		p.logf("%s のレビュアー %s を止められない（起動し直さない）: %v", rev, agent, err)
+		return false
 	}
 	why := fmt.Sprintf("%s → %s（使用量の上限で止まった。端末 %s）", from, to, agent)
 	if _, err := p.l.Run("", "set", rev, "profile="+to, "fallback="+why); err != nil {
-		p.logf("%s の profile を替えられない（端末 %s は片付けた。次の見回りで finished として知らせる）: %v", rev, agent, err)
+		p.logf("%s の profile を替えられない（端末 %s は止めた。次の見回りで finished として知らせる）: %v", rev, agent, err)
 		return false
 	}
 	started, session, err := p.runReviewer(parent, rev, t.Str("title"), to, launch.LaunchFallback, t.Str("worktree"))
@@ -64,12 +68,11 @@ func (p *project) fallback(t ledger.Issue, agent string) bool {
 	}
 	// session は新しい端末のもの（Codex 系は空にして消す。resume が記録から引く）
 	if _, err := p.l.Run("", "set", rev, "agent="+started.Address, "session="+session); err != nil {
-		for _, args := range [][]string{{"kill", started.Address}, {"rm", started.Address}} {
-			if _, _, kerr := run("", nil, "hc", args...); kerr != nil {
-				p.logf("%s の起動し直した端末 %s を片付けられない: %v", rev, started.Address, kerr)
-			}
+		// 前の端末と同じく、止めるだけで消さない（印は runReviewer が控えた。finish が引いて片付ける）
+		if _, _, kerr := run("", nil, "hc", "kill", started.Address); kerr != nil {
+			p.logf("%s の起動し直した端末 %s を止められない: %v", rev, started.Address, kerr)
 		}
-		p.logf("%s の agent を %s にできない（起動した端末を片付けた。次の見回りで finished として知らせる）: %v", rev, started.Address, err)
+		p.logf("%s の agent を %s にできない（起動した端末を止めた。次の見回りで finished として知らせる）: %v", rev, started.Address, err)
 		return false
 	}
 	if !started.First.Delivered() {

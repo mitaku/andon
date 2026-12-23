@@ -18,11 +18,13 @@ import (
 const fallbackHc = `#!/usr/bin/env bash
 d=$FAKE_HC
 case $1 in
-  get) [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
+  get) n=$(( $(cat "$d/$2.gets" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$d/$2.gets"
+       [ "$(cat "$d/$2.getfail-at" 2>/dev/null)" != "$n" ] || { echo '{"error":{"kind":"internal"}}' >&2; exit 1; }  # n 回目だけ落ちる
+       [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
   read) cat "$d/$2.screen" 2>/dev/null ;;
   send) printf 'send %s\n' "$2" >>"$d/log" ;;
-  label) printf 'label %s\n' "${*:2}" >>"$d/log" ;;
-  kill|rm) printf '%s %s\n' "$1" "$2" >>"$d/log" ;;
+  label) printf 'label %s\n' "${*:2}" >>"$d/log"; [ ! -e "$d/$2.labelfail" ] ;;
+  kill|rm) printf '%s %s\n' "$1" "$2" >>"$d/log"; [ ! -e "$d/$2.$1fail" ] ;;
   run) printf 'run %s\n' "$*" >>"$d/log"; cat "$HOME/.gemini/antigravity-cli/settings.json" >"$d/run-settings" 2>/dev/null
        echo '{"address":"t60","first_message":{"sent":true,"started":true}}' ;;
   templates) cat "$d/templates.json" 2>/dev/null || echo '{"templates":[]}' ;;
@@ -106,18 +108,18 @@ func TestFallbackKeepsBrand(t *testing.T) {
 func TestFallbackRestarts(t *testing.T) {
 	f := newFallback(t, "codex")
 	got := f.at(0, "")
-	want := []string{"kill t50", "rm t50", "kanban set S-7-r1 profile=claude-review fallback=codex-review → claude-review（使用量の上限で止まった。端末 t50）"}
-	if len(got) < 5 || !slices.Equal(got[:3], want) {
+	want := []string{"kill t50", "kanban set S-7-r1 profile=claude-review fallback=codex-review → claude-review（使用量の上限で止まった。端末 t50）"}
+	if len(got) < 4 || !slices.Equal(got[:2], want) {
 		t.Fatalf("起動し直しの手順が違う: %q", got)
 	}
-	if !strings.HasPrefix(got[3], "run run ") || !strings.Contains(got[3], "--name sample-site-s-7-r1") || !strings.Contains(got[3], "--label issue=S-7-r1") ||
-		!strings.Contains(got[3], " claude-review 課題 `sample-site/S-7-r1`。") {
-		t.Fatalf("hc run が違う: %q", got[3])
+	if !strings.HasPrefix(got[2], "run run ") || !strings.Contains(got[2], "--name sample-site-s-7-r1") || !strings.Contains(got[2], "--label issue=S-7-r1") ||
+		!strings.Contains(got[2], " claude-review 課題 `sample-site/S-7-r1`。") {
+		t.Fatalf("hc run が違う: %q", got[2])
 	}
 	// Claude 系のレビュアーはセッションの id をラベル session で渡し、kanban の session に書く（andon issue resume が続きから起動する。ADR-0012 決めたこと 8・15）
-	m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd `).FindStringSubmatch(got[3])
+	m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd `).FindStringSubmatch(got[2])
 	if m == nil {
-		t.Fatalf("hc run に session のラベルが無い: %q", got[3])
+		t.Fatalf("hc run に session のラベルが無い: %q", got[2])
 	}
 	if last := got[len(got)-1]; last != "kanban set S-7-r1 agent=t60 session="+m[1] {
 		t.Fatalf("agent と session を替えていない: %q", last)
@@ -140,14 +142,40 @@ func TestFallbackRestarts(t *testing.T) {
 	}
 }
 
+func hasPrefix(calls []string, prefix string) bool {
+	return slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
+}
+
+// 前の端末を止められなければ、起動し直さずに知らせる（kanban も変えない）。
+func TestFallbackKillFails(t *testing.T) {
+	f := newFallback(t, "codex")
+	f.touch("t50.killfail")
+	got := f.at(0, "")
+	if !slices.Contains(got, "kill t50") || hasPrefix(got, "run ") || hasPrefix(got, "kanban set") {
+		t.Fatalf("止められないのに起動し直した: %q", got)
+	}
+	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
+		t.Fatalf("知らせない: %q", k)
+	}
+}
+
+// touch は、偽の hc の振る舞いを変える印のファイルを置く。
+func (f *retryFixture) touch(name string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.d, name), nil, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func TestFallbackAgentNotRecorded(t *testing.T) {
 	f := newFallback(t, "codex")
 	if err := os.WriteFile(filepath.Join(f.d, "set-agent-fails"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got := f.at(0, "")
-	if n := len(got); n < 2 || got[n-2] != "kill t60" || got[n-1] != "rm t60" {
-		t.Fatalf("起動した端末を片付けていない: %q", got)
+	// 起動した端末は止めるだけで消さない（印は起動のあとに控えてあり、finish が終わった端末として引いて、残したプロセスを止める）
+	if n := len(got); n < 1 || got[n-1] != "kill t60" || hasPrefix(got, "rm ") {
+		t.Fatalf("起動した端末を止めていないか、消した: %q", got)
 	}
 	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
 		t.Fatalf("起動し直せなかったのに知らせない: %q", k)
@@ -196,12 +224,12 @@ func TestFallbackToNextCandidate(t *testing.T) {
 	f.withReviewers("codex-review", "agy-review")
 	f.agyTemplate(agyLine)
 	got := f.at(0, "")
-	want := []string{"kill t50", "rm t50", "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）"}
-	if len(got) < 5 || !slices.Equal(got[:3], want) {
+	want := []string{"kill t50", "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）"}
+	if len(got) < 4 || !slices.Equal(got[:2], want) {
 		t.Fatalf("起動し直しの手順が違う: %q", got)
 	}
-	if !strings.HasPrefix(got[3], "run run ") || !strings.Contains(got[3], " agy-review 課題 `sample-site/S-7-r1`。") || strings.Contains(got[3], "--label session=") {
-		t.Fatalf("hc run が違う（agy はセッションの id を決めない）: %q", got[3])
+	if !strings.HasPrefix(got[2], "run run ") || !strings.Contains(got[2], " agy-review 課題 `sample-site/S-7-r1`。") || strings.Contains(got[2], "--label session=") {
+		t.Fatalf("hc run が違う（agy はセッションの id を決めない）: %q", got[2])
 	}
 	if last := got[len(got)-1]; last != "kanban set S-7-r1 agent=t60 session=" {
 		t.Fatalf("agent と session を替えていない: %q", last)
@@ -264,7 +292,7 @@ func TestFallbackOnlyOnce(t *testing.T) {
 		f.p.tasks[0]["reviewer"] = "codex-review"
 		f.withReviewers("agy-review", "codex-review") // 起動したときは [codex-review, agy-review] だった
 		got := f.at(0, "")
-		if len(got) < 3 || got[2] != "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）" {
+		if len(got) < 2 || got[1] != "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）" {
 			t.Fatalf("1 回目の付け替えが起きない: %q", got)
 		}
 	})
@@ -290,7 +318,7 @@ func TestFallbackOnlyOnce(t *testing.T) {
 	f := newFallback(t, "claude")
 	f.withReviewers("codex-review", "agy-review")
 	f.p.tasks[1]["profile"] = "agy-review"
-	if got := f.at(0, ""); len(got) < 3 || !strings.HasPrefix(got[2], "kanban set S-7-r1 profile=codex-review fallback=agy-review → codex-review") {
+	if got := f.at(0, ""); len(got) < 2 || !strings.HasPrefix(got[1], "kanban set S-7-r1 profile=codex-review fallback=agy-review → codex-review") {
 		t.Fatalf("キーの無いレビュアーを付け替えない: %q", got)
 	}
 }

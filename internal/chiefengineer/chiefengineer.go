@@ -189,6 +189,10 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := launch.Append(launch.IssuePath(filepath.Join(root, "kanban"), id), rec); err != nil {
 		fmt.Fprintf(stderr, "andon design start: 起動の記録を書けない（起動は続ける）: %v\n", err)
 	}
+	// 端末が finish の前に終わっても、finish がその端末が残したプロセスを止められるよう、印を控える（andon issue start と同じ）
+	if err := spawn.RecordScope(run.Address); err != nil {
+		fmt.Fprintf(stderr, "andon design start: %s\n", spawn.UnrecordedScope(err))
+	}
 
 	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）
 	if _, err := spawn.OutputIn(cwd, append(env, "HC_TERMINAL_ID="+run.Address), "", cli, "start", id, "--worktree", wt.Path); err != nil {

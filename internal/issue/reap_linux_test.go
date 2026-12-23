@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"andon/internal/spawn"
 )
 
 // startProc は、環境に env を足し、cwd で、自分のセッションに切り離して argv を起動する（担当の Bash が裏で起動した開発サーバーの形）。
@@ -117,14 +119,14 @@ func TestReapScopesStopsOnlyTheTerminalsProcesses(t *testing.T) {
 // 確かめてから使う間の差し替え: /proc を読んでから生きているかを照らすまでにプロセスが終わり pid が空くと、読んだ中身は
 // 照らしたプロセスのものと言えない。そのプロセスは持たず、止めたとも止められなかったとも数えない。
 func TestReapScopesDropsProcessThatEndsAfterRead(t *testing.T) {
-	old, oldHook := reapWait, holdHook
+	old, oldHook := reapWait, spawn.HoldHook
 	reapWait = 500 * time.Millisecond
-	t.Cleanup(func() { reapWait, holdHook = old, oldHook })
+	t.Cleanup(func() { reapWait, spawn.HoldHook = old, oldHook })
 	scope := testScope(t)
 	root := t.TempDir()
 	gone := startProc(t, root, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "305")
 	stay := startProc(t, root, []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "306")
-	holdHook = func(pid int) {
+	spawn.HoldHook = func(pid int) {
 		if pid == gone.Process.Pid {
 			gone.Process.Kill()
 			for i := 0; i < 200 && alive(gone); i++ {
@@ -270,7 +272,7 @@ func scopeAlive(t *testing.T, scope string) []int {
 			continue
 		}
 		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
-		if err != nil || envOf(b)["HC_SCOPE"] != scope {
+		if err != nil || spawn.EnvOf(b)["HC_SCOPE"] != scope {
 			continue
 		}
 		if st, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
@@ -322,9 +324,9 @@ func TestReapScopesStopsRespawnedProcess(t *testing.T) {
 
 // /proc を一覧できないときは、何も無かったとは読まず unread を返し、出力にそう書く。
 func TestReapScopesUnreadableProc(t *testing.T) {
-	old := procDir
-	procDir = filepath.Join(t.TempDir(), "none")
-	t.Cleanup(func() { procDir = old })
+	old := spawn.ProcDir
+	spawn.ProcDir = filepath.Join(t.TempDir(), "none")
+	t.Cleanup(func() { spawn.ProcDir = old })
 	stopped, failed, left, unread := reapScopes([]termScope{{"tw", "x"}}, nil)
 	if unread != "/proc を一覧できない" || len(stopped)+len(failed)+len(left) != 0 {
 		t.Fatalf("unread=%q %v %v %v", unread, stopped, failed, left)
@@ -337,9 +339,9 @@ func TestReapScopesUnreadableProc(t *testing.T) {
 // pidfd_open を使えない kernel（未対応・コンテナの制限で拒否）では、どの pid も持てずに黙って何も止めない。先に確かめ、
 // 何も止めずに unread にわけを返す。
 func TestReapScopesWithoutPidfd(t *testing.T) {
-	old := pidfdOpen
-	pidfdOpen = func(int, int) (int, error) { return -1, syscall.ENOSYS }
-	t.Cleanup(func() { pidfdOpen = old })
+	old := spawn.PidfdOpen
+	spawn.PidfdOpen = func(int, int) (int, error) { return -1, syscall.ENOSYS }
+	t.Cleanup(func() { spawn.PidfdOpen = old })
 	scope := testScope(t)
 	p := startProc(t, t.TempDir(), []string{"HC_SCOPE=" + scope, "HC_TERMINAL_ID=tw"}, "sleep", "312")
 	stopped, failed, _, unread := reapScopes([]termScope{{"tw", scope}}, nil)
@@ -518,11 +520,11 @@ func TestStartRecordsScope(t *testing.T) {
 	}
 
 	// 番号の合わない pid（端末 t42 の pid が、別の端末 t41 のプロセスに替わった形）
-	if err := recordScope("t41"); err == nil {
+	if err := spawn.RecordScope("t41"); err == nil {
 		t.Fatal("hc get の無い端末の印を控えた")
 	}
 	writeFile(t, filepath.Join(f.root, "get-t41.json"), readFileT(t, filepath.Join(f.root, "get-t42.json")))
-	if err := recordScope("t41"); err == nil || f.has("hc label t41") {
+	if err := spawn.RecordScope("t41"); err == nil || f.has("hc label t41") {
 		t.Fatalf("pid の環境の端末の番号が違うのに控えた: %v %q", err, f.calls())
 	}
 }

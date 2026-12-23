@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +16,7 @@ import (
 )
 
 // fake は偽の kanban の CLI と hc を PATH の先頭に置く。打たれた引数は $LOG に1行ずつ（コマンド名 引数… と、HC_TERMINAL_ID）。
-// 振る舞いは環境変数で変える: FAKE_LS（hc ls の返事）・FAKE_GET（hc get。無ければ Claude Code が動いている）・FAKE_TPL（hc templates）・FAKE_RUN（hc run）・FAKE_RUN_RC。
+// 振る舞いは環境変数で変える: FAKE_LS（hc ls の返事）・FAKE_GET（hc get。無ければ Claude Code が動いている）・FAKE_PID（無いときの hc get の pid）・FAKE_TPL（hc templates）・FAKE_RUN（hc run）・FAKE_RUN_RC。
 type fake struct {
 	t       *testing.T
 	root    string // kanban の root（projects/sample-site）
@@ -41,7 +43,7 @@ case $1 in
   get) n=$(( $(cat "$LOG.gets" 2>/dev/null || echo 0) + 1 )); echo $n > "$LOG.gets"; s="FAKE_GET$n"  # FAKE_GET<n> があれば n 回目の get はそれ
        if [ -n "${!s:-}" ]; then echo "${!s}"
        elif [ -n "${FAKE_GET:-}" ]; then echo "$FAKE_GET"
-       else echo '{"argv":["sh","-c","claude"],"status":{"app":"claude-code"},"foreground":{"name":"sh","argv":["sh","-c","claude"]}}'; fi ;;
+       else echo '{"state":"live","pid":'"$FAKE_PID"',"labels":{},"argv":["sh","-c","claude"],"status":{"app":"claude-code"},"foreground":{"name":"sh","argv":["sh","-c","claude"]}}'; fi ;;
   keep|kill|rm) ;;
   templates) echo "$FAKE_TPL" ;;
   run) [ "$FAKE_RUN_RC" = 0 ] || { echo "boom" >&2; exit 1; }
@@ -93,6 +95,17 @@ func newFake(t *testing.T) *fake {
 	t.Setenv("FAKE_TPL", `{"templates":[{"name":"claude"},{"name":"chief-engineer"}]}`)
 	t.Setenv("FAKE_RUN", `{"address":"t42","first_message":{"sent":true}}`)
 	t.Setenv("FAKE_RUN_RC", "0")
+	// 起動した端末 t42 の program に当たるプロセス（印 HC_SCOPE と端末の番号を環境に持つ）。start は起動した端末の印をここから読んで控える
+	prog := exec.Command("sleep", "600")
+	prog.Env = append(os.Environ(), "HC_SCOPE=andon-test-t42", "HC_TERMINAL_ID=t42")
+	if err := prog.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		prog.Process.Kill()
+		prog.Wait()
+	})
+	t.Setenv("FAKE_PID", strconv.Itoa(prog.Process.Pid))
 	spawn.SettleWait = time.Second
 	t.Cleanup(func() { spawn.SettleWait = 5 * time.Second })
 	return f
@@ -188,6 +201,9 @@ func TestStartsChiefEngineer(t *testing.T) {
 		"kanban start S-7 --worktree " + f.wt() + " | HC_TERMINAL_ID=t42 KANBAN_ROOT=" + f.root,
 		"start-cwd " + f.wt(),
 		"kanban set S-7 session=",
+	}
+	if spawn.ScopeSupported { // 起動した端末の印をラベル scope に控える（片付けをしない Linux の外では控えない）
+		want = slices.Insert(want, 6, "hc get t42 --json", "hc label t42 scope=andon-test-t42")
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("calls:\n%s", strings.Join(calls, "\n"))
@@ -390,18 +406,22 @@ func TestStartsWhileAnotherRunning(t *testing.T) {
 }
 
 // 作り直しで素のシェルに替わった Chief Engineer の端末も片付けない（その課題は andon issue resume が続きから起動する。ADR-0012 決めたこと 12）。
-// hc ls・hc get も打たない（ほかの Chief Engineer の端末を見ない）。
+// hc ls も打たず、hc get は起動した自分の端末 t42 の印を読む分だけ（ほかの Chief Engineer の端末を見ない）。
 func TestShellChiefEngineerIsLeft(t *testing.T) {
 	f := newFake(t)
 	t.Setenv("FAKE_LS", `{"terminals":[{"address":"t9","labels":{"role":"chief-engineer","project":"sample-site","issue":"S-3","title":"Billing の設計"}}]}`)
-	t.Setenv("FAKE_GET", `{"address":"t9","argv":["/bin/bash"],"status":null,"foreground":{"name":"bash","argv":["/bin/bash"]}}`)
 	rc, out, errs := runMain("--repo", "github.com/example/sample-site", "タイトル")
 	if rc != 0 || errs != "" || !strings.Contains(out, "S-7（タイトル）を t42") {
 		t.Fatalf("rc=%d out=%q err=%q", rc, out, errs)
 	}
-	for _, c := range []string{"hc ls", "hc get", "hc keep", "hc kill", "hc rm"} {
+	for _, c := range []string{"hc ls", "hc keep", "hc kill", "hc rm"} {
 		if f.has(c) {
 			t.Errorf("%s を打った: %q", c, f.calls())
+		}
+	}
+	for _, c := range f.calls() {
+		if strings.HasPrefix(c, "hc get ") && c != "hc get t42 --json" {
+			t.Errorf("起動した端末でない端末を見た: %q", c)
 		}
 	}
 }
