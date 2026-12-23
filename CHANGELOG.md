@@ -10,6 +10,46 @@
 
 （まだ無い）
 
+## v0.0.24 — 2026-12-23
+
+このバージョンに入った使う側の気づきは、次の 1 件である（[ADR-0091](docs/adr/0091-use-driven-line.md) 決めたこと 12）。
+
+- 使うセルで Andon へ委譲と仕分けられた項目が、閉じて消えずに、運べる文を添えたオーナーの手作業として残るようになった（#1180）。
+
+狙い「オーナーが 3 日離れても回る」（`three-days-away`。[docs/roadmap.md](docs/roadmap.md)）は、中身の 1・2・3 が main に入り、オーナーの手元の PC の設定と再起動の試しが残っている。
+
+使う側の気づきの直しを届けるため、この狙いが済む前に切ったバージョン（ADR-0091 決めたこと 10）。前のタグから 26 本の PR が入っている。狙いを繰り下げたとは読まず、roadmap の番号だけを v0.0.25 に直した。
+
+**kanban の形式（3）と、前からある schema のバージョンは変わらない**。セルの入口 `init/bin/bootstrap` とテンプレートと `image/` も変わらない。`package/compose.yaml`・`package/host/`・andon・skill が変わったので、セルを作り直す。
+
+### 変わったこと
+
+- **使う側の気づきで回す形に移す決定**（#1175。[ADR-0091](docs/adr/0091-use-driven-line.md)）: Andon を開発するセルは、狙いの列を止め、そのあとは使う側の気づきの直しと定期の点検の直しだけを流す。使う側の気づきはオーナーが運び、バージョンはその直しを届ける単位にする。v0.1.0 を切る条件も改めた。
+- **セルのコンテナが、Docker が動き出すと自分で戻る**（#1166。[ADR-0090](docs/adr/0090-three-days-away.md) 決めたこと 4）: compose に `restart: unless-stopped` が付いた。手元の PC が再起動しても、オーナーが起動の手を打たずに戻る。
+- **ダイジェストに、セルが止まっていた区間が載る**（#1167。ADR-0090 決めたこと 7）: 記録が 15 分を超えて空いた区間を、気になることの節に 1 件 1 行で出す。
+- **数日離れるときの手順**（#1168。ADR-0090 決めたこと 5）: [docs/operate.md](docs/operate.md) に、手元の PC の設定と、離れる前に見るものと、離れた先での読み方の節を足した。
+- **オーナーがマージした担当の PR の知らせが、Chief of Staff に届く**（#1169。[ADR-0010](docs/adr/0010-merge-handoff.md) 決めたこと 9）: マージ済みの PR のマージを頼み続けることが無くなる。
+- **3 日離れる狙いを置いた決定**（#1165。[ADR-0090](docs/adr/0090-three-days-away.md)）: 今の狙いを「オーナーが 3 日離れても回る」にし、v0.1.0 を切る条件のマージの本数の線を改めた。
+- **振り返りが、守りの働いた跡をパターンにしない**（#1177・#1178。[ADR-0093](docs/adr/0093-guards-that-work-are-not-stumbles.md)）: 守りが誤りを止めて次の 1 手で直った跡は数えず、直さないと決めたパターンは回し直さない。
+- **課題を切る前に、前の決定に照らす**（#1163）: 決まりか文書を変える課題を切るとき、Chief of Staff とトリアージが ADR の索引と決定の記録を引く。
+- **証拠の記録**（#1170）: fail を期待した記録が、go test のビルドかセットアップの失敗で落ちたときは、期待どおりと数えない。
+- **並行の枠の数の記録**（#1162）: dispatcher が 5 分ごとに時刻つきで残す（[docs/dispatcher.md](docs/dispatcher.md) の §2.20）。
+- **端末・clone・パスの守り**（#1157・#1161・#1173）: レビュアーと Chief Engineer の端末が残したプロセスも片付けで止まる。`ssh://git@github.com/` の origin を HTTPS で読む。clone の置き場が symlink や repo の根でないときは、外側の repo を読まずに理由を返す。Herdr App の files-plus は、macOS でも画像と図を出す。
+- **トリアージの依頼書**（#1159）: 理由の文に、clone などの絶対パスを載せない。
+- **ADR-0092**（#1176。[ADR-0092](docs/adr/0092-cpu-record-keeps-approximations.md)）: CPU の記録の 2 つの近似は、直さずに置くと決めた。
+- **Andon を開発する人向けの整理**: skill の文を控えと丸ごと比べる検査の節を消し（#1153）、字面の検査を足さない節が数える範囲を `tests/package/` の下に絞った（#1179）。検査の見落としと揺れ、文書と検証の地図の食い違いを直した（#1156・#1158・#1160・#1164・#1171・#1172・#1174）。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.24 に上げて `bin/bootstrap rebuild` を打つ。
+- **セルが自分で戻るようになる**: `package/compose.yaml` に `restart: unless-stopped` が入ったので、作り直したセルは、手元の PC の Docker が動き出せば戻る（#1166）。`bin/bootstrap down` と `docker stop` で止めたセルは戻らない。PC の起動で Docker が動き出す設定は、[docs/operate.md](docs/operate.md) の「数日離れるとき」にある。
+- **host-install**: `package/host/` の files-plus が変わった（#1157・#1161・#1173）ので、`bin/bootstrap host-install` を打つ。`rebuild` が終わりに続けて打つので、`rebuild` が通れば別に打たなくてよい。files-plus は、開く間に差し替わったファイルを「Changed while it was opened: not read」と出して読まない。
+- **Chief of Staff と担当を起動し直す**: skill の変更は、動いている役に効かない。作り直しで戻った Chief of Staff と dispatcher は新しい package で起動している。動いている担当とレビュアーは、片付いてから新しい課題で起動する。
+- **作業中の課題の記録**: fail を期待した記録の出力に `[build failed]` か `[setup failed]` があると、`andon issue submit` と gate が断る（#1170）。狙いの package だけを走らせて撮り直す。
+- **互換**: kanban の形式（3）は変わらず、kanban のための手作業は無い。schema は、ダイジェストの入力に欄 `stopped[]` が増えた。前のバージョンに戻すと、この欄のある入力は build が断るので、`andon digest collect` から打ち直す。
+
 ## v0.0.23 — 2026-12-22
 
 狙い「オーナーが離れていても状況が分かり、ラインが続きの計画を持っている」（`owner-away-plan`。[docs/roadmap.md](docs/roadmap.md)）の切る条件が 2026-12-22 に全部済んだので、切ったバージョン。前のタグから 7 本の PR が入っている。条件の 1・2・5 は 2026-12-17、3 は 2026-12-18 に済んでいた。4（観察の補いの問いを 1 枚にまとめ、答えが出るか答え無しで閉じる）は、オーナーが 2026-12-22 に 7 日を待たずに締めると決め、答えの無い 12 件を分からないとして閉じた。次の狙いは v0.0.24（`decisions-only`）である。
