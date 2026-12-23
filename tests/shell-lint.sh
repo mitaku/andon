@@ -10,7 +10,7 @@
 #             終わりを返していない子がいるのに 127 で帰り、-p の変数を置かないことがある（その子は次の wait -n が返す）。通すのは次の 2 つの形だけ:
 #               打ち直す形  ループの中の wait -n -p pid の直後で "${pid:-}" が空かを見て、空なら打ち直す（手本は tests/lib/run-tests.sh の reap）
 #               読み直す形  while の条件が $(jobs …) で走っている数を読み直し、本体が wait -n || true だけ（手本は tests/schema.sh）
-#             1行の文字列の中の wait -n（bash -c '…'・eval）は、文の中の語と見分けられないので見ない。
+#             1行の文字列の中の wait -n（bash -c '…'・eval）は、文の中の語と見分けられないので見ない。引用符か変数に置いた -n も見ない。
 # 害が無いと分かっている行は、その行の注釈に「# shell-lint: ok <理由>」と書く（右辺を glob として照らす行など）。
 # 見るのは注釈の行を除いた行で、here-doc の中も見る。[[ が ]] より多い行と \ で終わる行は、次の行とつないで1つに読み、
 # 始まりの行で出す。
@@ -192,6 +192,11 @@ def wait_lines(lines):
         code += c + (" " if more else "\n")
         skel += k + (" " if more else "\n")
     found = set()
+    # 1行の $( … ) の中（skel では潰れている）の wait -n は、形を見ずにどれも拾う
+    for s in re.finditer(r"\$\(((?:[^()\n]|\([^()\n]*\))*)\)", code):
+        inner = mask(s.group(1))[1]
+        if any(wait_opts(inner, m.end())[0] for m in WAIT.finditer(inner)):
+            found.add(bisect.bisect_right(starts, s.start()))
     for m in WAIT.finditer(skel):
         n, var, pos = wait_opts(skel, m.end())
         if n and not wait_ok(code, skel, m.start(), pos, var):
@@ -400,6 +405,7 @@ done
 wait -n                                                    #!wait-n
 [ -z "$a" ] && (wait -n)                                   #!wait-n
 builtin wait -n 2>/dev/null                                #!wait-n
+x="$(work & wait -n; echo "$?")"                           #!wait-n
 for i in 1 2; do
   wait -n -p pid
   st=$?
