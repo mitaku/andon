@@ -14,4 +14,4 @@
 - 今ある字面の行を控えのファイルに載せ、控えに無い行を落とす。文を直す PR が控えの行を写し直すことになり、並べて走る PR が控えの行でぶつかる。
 - `git diff` で足した行だけを見る。今ある決めた文を文の直しに合わせて直す行も足した行に出るので、決めた文を直す PR を落とす。
 
-- 覆された: [2026-12-23-adr-0092-guards-that-work-are-not-stumbles.md](2026-12-23-adr-0092-guards-that-work-are-not-stumbles.md)（一部。`tests/` の下の全部のシェルと台本を読む所。`tests/package/` の下と `tests/package.sh` だけを数える）
+- 覆された: [2026-12-23-adr-0093-guards-that-work-are-not-stumbles.md](2026-12-23-adr-0093-guards-that-work-are-not-stumbles.md)（一部。`tests/` の下の全部のシェルと台本を読む所。`tests/package/` の下と `tests/package.sh` だけを数える）
