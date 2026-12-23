@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir, mkdtemp, mkdir, writeFile, symlink, rm, unlink, access, chmod } from 'node:fs/promises';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawnSync as runSync } from 'node:child_process';
 import path from 'node:path';
 import vm from 'node:vm';
 
@@ -15,19 +15,48 @@ const HOST = 'package/host';
 const MODS = ['andon', 'inbox', 'kanban-board', 'context-header', 'files-plus', 'waiting'];
 let failed = 0;
 // A check whose await never settles would leave nothing to run, and node would exit with code 13
-// without a FAIL line. Race each check against a limit so it fails loudly instead.
+// without a FAIL line. Race each check against a limit so it fails loudly instead. The limit is on the
+// wait since the last command came back, not on the whole check: a check that runs many commands takes
+// long on a busy machine, though each of them returns.
 const CHECK_LIMIT_MS = Number(process.env.SCREEN_CHECK_LIMIT_MS) || 10000;
+const restarts = new Set();
+// Every command of the checks runs through here. One that never returns is ended by its own `timeout`.
+function spawnSync(...a) {
+  const r = runSync(...a);
+  for (const restart of restarts) restart();
+  return r;
+}
+async function limited(fn, ms) {
+  let timer, restart;
+  const limit = new Promise((_, reject) => {
+    restart = () => { clearTimeout(timer); timer = setTimeout(() => reject(new Error(`${ms / 1000} 秒以内に終わらない（待ちが返らない）`)), ms); };
+  });
+  restart();
+  restarts.add(restart);
+  try { return await Promise.race([fn(), limit]); }
+  finally { restarts.delete(restart); clearTimeout(timer); }
+}
 // SCREEN_ONLY runs only the checks whose name holds it (to record one check by itself).
 async function check(name, fn) {
   if (process.env.SCREEN_ONLY && !name.includes(process.env.SCREEN_ONLY)) return;
-  let timer;
-  const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${CHECK_LIMIT_MS / 1000} 秒以内に終わらない（待ちが返らない）`)), CHECK_LIMIT_MS);
-  });
-  try { await Promise.race([fn(), limit]); console.log(`ok   ${name}`); }
+  try { await limited(fn, CHECK_LIMIT_MS); console.log(`ok   ${name}`); }
   catch (e) { failed++; console.log(`FAIL ${name}: ${e.message}`); }
-  finally { clearTimeout(timer); }
 }
+
+await check('場面の上限: command が返り続ける間は、合計が上限を超えても落ちない。返らない待ちは、command が返ったあとでも理由を出して落ちる', async () => {
+  const slow = async (times) => {
+    for (let i = 0; i < times; i++) {
+      assert.equal(spawnSync('sh', ['-c', 'sleep 0.4']).status, 0);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+  const started = Date.now();
+  await limited(() => slow(4), 1000);
+  assert.ok(Date.now() - started > 1000, '合計が上限を超えていない（何も見ていない）');
+  const never = /^1 秒以内に終わらない（待ちが返らない）$/;
+  await assert.rejects(limited(() => new Promise(() => {}), 1000), { message: never });
+  await assert.rejects(limited(async () => { await slow(1); await new Promise(() => {}); }, 1000), { message: never });
+});
 
 async function files(dir) {
   const out = [];
@@ -733,9 +762,11 @@ await check('files-plus: App が Windows でも端末を WSL で動かす設定�
 // `afterStat` runs after the size and time were read with real sh (to swap the file before it is read),
 // `copy` is what PowerShell's copy here answers, and `b64` is what the fake base64 prints.
 // `bin` is a folder put first in the PATH of real sh, and `printed` gets each script real sh ran and what it answered.
+// `stopped` in what it returns counts the runs of real sh ended by the time limit: one that waits on a FIFO never returns.
 async function preview(opts, { fail = null, info = '3 1700000000\n', opener = null, decode = null, hidden = false, real = false, afterStat = null, copy = null, bin = null, printed = null,
   b64 = `${Buffer.from('PNG').toString('base64')}\n` } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'files-plus-home-'));
+  let stopped = 0;
   const fsMod = { mkdir, readdir, writeFile, unlink, exists: (p) => access(p).then(() => true, () => false) };
   const answer = (cmd, a, o) => {
     const ok = (stdout) => ({ code: 0, stdout, stderr: '' });
@@ -745,6 +776,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     if (cmd === 'sh' && (real || a[1] === 'base64 -d "$1" > "$2"')) {
       const env = bin ? { ...process.env, PATH: `${bin}:${process.env.PATH}` } : process.env;
       const r = spawnSync('sh', a, { cwd: o.cwd ?? undefined, encoding: 'utf8', timeout: 5000, maxBuffer: 8 * 1024 * 1024, env });
+      if (r.error?.code === 'ETIMEDOUT') stopped++;
       printed?.(a[1], r);
       if (afterStat && a[1].includes('%s %Y')) afterStat(a.slice(3).join('/'));
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
@@ -794,7 +826,7 @@ async function preview(opts, { fail = null, info = '3 1700000000\n', opener = nu
     const drawn = opts.ui ? v.render(pane.cx) : null;
     const linkShown = drawn && byId(drawn, 'files-link-error') ? walk(byId(drawn, 'files-link-error')).flatMap((n) => args(n, 'child').map((x) => x[0])).filter((x) => typeof x === 'string') : [];
     const own = pane.calls.filter(([c, a]) => !(c === 'sh' && a[1].startsWith('n=0;')) && c !== 'git' && !(c === 'powershell' && a.at(-1).includes('Get-ChildItem')));
-    return { picture, bytes, left, diagram, opened, pageError, linkError, linkShown, own: own.filter(([c]) => !['explorer.exe', 'xdg-open', 'open'].includes(c)), cache: `${home}/cache/files-plus` };
+    return { stopped, picture, bytes, left, diagram, opened, pageError, linkError, linkShown, own: own.filter(([c]) => !['explorer.exe', 'xdg-open', 'open'].includes(c)), cache: `${home}/cache/files-plus` };
   } finally { await rm(home, { recursive: true, force: true }); }
 }
 
@@ -974,9 +1006,8 @@ await check('files-plus: 自分で読むものは普通のファイルだけで�
       for (const [kind, want] of [['fifo', /^Not a regular file: not read$/], ['folder', /^Not a regular file: not read$/], ['empty', /^This file is empty$/], ['missing', /No such file/], ['file', null]]) {
         await make(kind);
         const name = `${JSON.stringify(opts)} ${kind}`;
-        const started = Date.now();
-        const { picture, bytes, left, diagram } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true });
-        assert.ok(Date.now() - started < 3000, `${name}: ${Date.now() - started} ms かかった（読んで止まった）`);
+        const { stopped, picture, bytes, left, diagram } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true });
+        assert.equal(stopped, 0, `${name}: sh が返らず、時間切れで止めた（読んで止まった）`);
         if (!want) {
           assert.equal(picture.error, null, `${name}: 画像が誤りになった: ${picture.error}`);
           assert.equal(bytes, 'PNG', `${name}: 画像の bytes が cache に届かない`);
@@ -999,9 +1030,8 @@ await check('files-plus: 大きさを読んだあと写す前に、ファイル�
       await rm(`${tmp}/docs/shot.png`, { force: true });
       await writeFile(`${tmp}/docs/shot.png`, 'PNG');
       const swap = (file) => { if (file.endsWith('shot.png')) { spawnSync('rm', ['-f', file]); spawnSync('mkfifo', [file]); } };
-      const started = Date.now();
-      const { picture, left } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: swap });
-      assert.ok(Date.now() - started < 3000, `${JSON.stringify(opts)}: ${Date.now() - started} ms かかった（FIFO を読んで止まった）`);
+      const { stopped, picture, left } = await preview({ ...opts, here: { active: true, cwd: tmp } }, { real: true, afterStat: swap });
+      assert.equal(stopped, 0, `${JSON.stringify(opts)}: sh が返らず、時間切れで止めた（FIFO を読んで止まった）`);
       assert.equal(picture.error, 'Not a regular file: not read', `${JSON.stringify(opts)}: 替わった FIFO の誤りが ${picture.error}`);
       assert.deepEqual(left, [], `${JSON.stringify(opts)}: cache に残った: ${left}`);
     }
