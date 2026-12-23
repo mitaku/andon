@@ -85,16 +85,19 @@ func TestEnsureResumeAgeUnreadable(t *testing.T) {
 // boot からの回（EnsureFromBoot）は、30 秒を過ぎるまで読み直す。その間に andon dispatcher run に替われば何もせず、
 // 替わらなければ片付けて起動し直す。
 func TestEnsureFromBootWaitsForResume(t *testing.T) {
-	// 前に出ているプロセスは、検査が始まったときに始まったとみる
-	// grace は期限に届かせない場面では長く取る。順は n 回目の読みで決まり、期限は負荷で揺れる偽の hc の起動時間に食われない
-	boot := func(t *testing.T, grace time.Duration) (d string, started time.Time) {
+	// 前に出ているプロセスの年齢は、時計でなく読んだ回で決める（n 回目の読みは ages の n 番目。尽きたら最後のもの）。
+	// ResumeGrace は縮めないので、負荷で遅れる偽の hc の起動が期限を食わない
+	boot := func(t *testing.T, ages ...time.Duration) (d string, reads *int) {
 		d, _ = newEnsure(t)
-		old, oldAge := ResumeGrace, procAge
-		ResumeGrace = grace
-		started = time.Now()
-		procAge = func(int) (time.Duration, error) { return time.Since(started), nil }
-		t.Cleanup(func() { ResumeGrace, procAge = old, oldAge })
-		return d, started
+		oldAge := procAge
+		reads = new(int)
+		procAge = func(int) (time.Duration, error) {
+			age := ages[min(*reads, len(ages)-1)]
+			*reads++
+			return age, nil
+		}
+		t.Cleanup(func() { procAge = oldAge })
+		return d, reads
 	}
 	run := func(d string) (string, []string, error) {
 		did, err := EnsureFromBoot("/opt/andon/bin/andon", "/srv/plant", 0)
@@ -108,7 +111,7 @@ func TestEnsureFromBootWaitsForResume(t *testing.T) {
 
 	// 3 回目の読みで andon dispatcher run に替わる → 何もしない
 	t.Run("替わる", func(t *testing.T) {
-		d, _ := boot(t, 10*time.Second)
+		d, _ := boot(t, 0)
 		putTerm(t, filepath.Join(d, "term"), fgResumeShell)
 		putTerm(t, filepath.Join(d, "term.2"), fgResumeHelper)
 		putTerm(t, filepath.Join(d, "term.3"), fgDispatcher)
@@ -117,24 +120,24 @@ func TestEnsureFromBootWaitsForResume(t *testing.T) {
 			t.Fatalf("再開が済んだのに触った: %q %q %v", did, calls, err)
 		}
 	})
-	// 替わらないまま 30 秒（ここでは 200ms）を過ぎる → 片付けて起動し直す
+	// 替わらないまま 30 秒を過ぎる → 過ぎた読みで初めて片付けて起動し直す（30 秒の手前では読み直す）
 	t.Run("止まる", func(t *testing.T) {
-		d, started := boot(t, 200*time.Millisecond)
+		d, reads := boot(t, 0, ResumeGrace-1, ResumeGrace)
 		putTerm(t, filepath.Join(d, "term"), fgResumeHelper)
 		did, calls, err := run(d)
 		if err != nil || !strings.Contains(did, "再開が止まっていた") || strings.Join(calls, "\n") != strings.Join(respawnCalls, "\n") {
 			t.Fatalf("止まった再開: %q %q %v", did, calls, err)
 		}
-		if time.Since(started) < ResumeGrace {
-			t.Fatal("30 秒を待たずに片付けた")
+		if *reads != 3 {
+			t.Fatalf("30 秒を過ぎた 3 回目の読みで片付けていない（始まった時刻を %d 回読んだ）", *reads)
 		}
-		if b, _ := os.ReadFile(filepath.Join(d, "gets")); strings.TrimSpace(string(b)) == "1" {
-			t.Fatal("読み直していない")
+		if b, _ := os.ReadFile(filepath.Join(d, "gets")); strings.TrimSpace(string(b)) != "3" {
+			t.Fatalf("端末を 3 回読んでいない: %q", b)
 		}
 	})
 	// 再開の途中に前に何も出ない間があっても、待ちの中なら読み直す
 	t.Run("途中で取れない", func(t *testing.T) {
-		d, _ := boot(t, 10*time.Second)
+		d, _ := boot(t, 0)
 		putTerm(t, filepath.Join(d, "term"), fgResumeShell)
 		putTerm(t, filepath.Join(d, "term.2"), "null")
 		putTerm(t, filepath.Join(d, "term.4"), fgDispatcher)
@@ -267,11 +270,13 @@ func TestEnsureFromBootCapsResumeWait(t *testing.T) {
 func TestEnsureFromBootRestartsWhenResumeVanishes(t *testing.T) {
 	for _, fg := range []string{fgResumeHelper, fgResumeShell} {
 		d, _ := newEnsure(t)
-		old, oldAge := ResumeGrace, procAge
-		ResumeGrace = 200 * time.Millisecond
-		started := time.Now()
-		procAge = func(int) (time.Duration, error) { return time.Since(started), nil }
-		t.Cleanup(func() { ResumeGrace, procAge = old, oldAge })
+		// 期限までの残り 200ms は、再開の途中を読んだ時から数える（ResumeGrace は縮めない）。
+		// 初めの読みの前に偽の hc の起動が負荷で遅れても、残りを食わない
+		const left = 200 * time.Millisecond
+		oldAge := procAge
+		var seen time.Time
+		procAge = func(int) (time.Duration, error) { seen = time.Now(); return ResumeGrace - left, nil }
+		t.Cleanup(func() { procAge = oldAge })
 		putTerm(t, filepath.Join(d, "term"), fg)
 		putTerm(t, filepath.Join(d, "term.2"), "null")
 		os.Remove(filepath.Join(d, "log"))
@@ -280,7 +285,7 @@ func TestEnsureFromBootRestartsWhenResumeVanishes(t *testing.T) {
 		if err != nil || !strings.Contains(did, "前に何も出ない") || strings.TrimSpace(string(b)) != strings.Join(respawnCalls, "\n") {
 			t.Fatalf("再開の途中のあと何も出ない（%s）: %q %q %v", fg, did, b, err)
 		}
-		if time.Since(started) < ResumeGrace {
+		if time.Since(seen) < left {
 			t.Fatalf("再開の期限を待たずに片付けた（%s）", fg)
 		}
 	}

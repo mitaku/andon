@@ -360,10 +360,11 @@ func TestStartDispatcherWaitsForResume(t *testing.T) {
 		return `{"name":"herdr-core","pid":` + strconv.Itoa(child.Process.Pid) + `,"argv":["/h/herdr-core","__resume","/s/resume-1-ab.json","--first"]}`
 	}
 	old, oldWait := dispatcher.ResumeGrace, dispatcherWait
-	dispatcher.ResumeGrace, dispatcherWait = 300*time.Millisecond, 100*time.Millisecond
+	dispatcherWait = 100 * time.Millisecond
 	t.Cleanup(func() { dispatcher.ResumeGrace, dispatcherWait = old, oldWait })
 
 	t.Run("替わる", func(t *testing.T) {
+		dispatcher.ResumeGrace = 20 * time.Second // 期限に届かせない（負荷で遅れる偽の hc の起動に食われない長さ）
 		f, e, d := dispatcherFixture(t)
 		space, tab := dispatcher.Place(e.Workspace)
 		put(t, filepath.Join(d, "term"), term(resuming(t)))
@@ -380,6 +381,7 @@ func TestStartDispatcherWaitsForResume(t *testing.T) {
 		}
 	})
 	t.Run("止まる", func(t *testing.T) {
+		dispatcher.ResumeGrace = 300 * time.Millisecond
 		f, e, d := dispatcherFixture(t)
 		begin := time.Now()
 		put(t, filepath.Join(d, "term"), term(resuming(t)))
