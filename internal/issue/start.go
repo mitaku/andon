@@ -136,8 +136,8 @@ func (c *ctx) start(stdout, stderr io.Writer, dry, asJSON bool) error {
 	}
 	c.appendLaunch(stderr, rec, run.Address)
 	// 端末が finish の前に終わっても（担当が落ちた・resume で替わった）、finish がその端末が残したプロセスを止められるよう、印を控える（reap.go）
-	if err := recordScope(run.Address); err != nil {
-		warnScope(stderr, err)
+	if err := spawn.RecordScope(run.Address); err != nil {
+		fmt.Fprintf(stderr, "andon issue: %s\n", spawn.UnrecordedScope(err))
 	}
 
 	// branch と worktree は作った worktree の checkout から書かせる（cwd に頼らない。dispatcher のレビュアーと同じ口）。

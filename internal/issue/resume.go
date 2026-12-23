@@ -125,7 +125,7 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	c.tellReviewers(stderr)
 	// hc の名前は live の端末の中で1つなので、素のシェルの端末は起動する前に止める（中身はシェルだけで、失うものは無い）。
 	// 印を控えてから止め、消さずに残す。finish が終わった端末として引き、前の端末が残したプロセスを止める（reap.go）
-	prevScope := p.agentLabels[scopeLabel]
+	prevScope := p.agentLabels[spawn.ScopeLabel]
 	if p.AgentState == "bare_shell" {
 		s, err := retireShell(p.Agent)
 		if err != nil {
@@ -163,8 +163,8 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 		return fail("%s（%s）に最初のメッセージが届かない: %s。起動した端末は片付けた。kanban は変えていない", run.Address, p.Terminal, why)
 	}
 	c.appendLaunch(stderr, rec, run.Address)
-	if err := recordScope(run.Address); err != nil {
-		warnScope(stderr, err)
+	if err := spawn.RecordScope(run.Address); err != nil {
+		fmt.Fprintf(stderr, "andon issue: %s\n", spawn.UnrecordedScope(err))
 	}
 	set := []string{"set", id, "agent=" + run.Address}
 	if p.Session != c.issue.Str("session") {

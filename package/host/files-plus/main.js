@@ -281,6 +281,9 @@ async function fileInfo(root, path, on) {
   return { size, time };
 }
 
+// Changed by Andon: one line of base64, also where base64 has no -w. The text is held first, so a base64 that
+// fails gives its exit code: through a pipe alone, sh would report tr's.
+const BASE64_SH = `b=$(base64 <&3) && printf %s "$b" | tr -d '\\n'`;
 // Copies a picture (or a page to open) into the cache (named "<ms>-<tag>-<hash>.<ext>") and returns its app-home path.
 // Changed by Andon: each copy has its own name, so two copies of one picture started in the same
 // millisecond don't share a file, and a failed one removes only what it made. The tag is a count shared
@@ -307,7 +310,7 @@ async function cacheFile(root, path, on) {
       const said = r.stderr.trim();
       if (r.code !== 0) throw new Error(said === LINKED ? `${path} ${LINKED}` : `${path}: ${said || "Cannot copy this file"}`);
     } else {
-      const bytes = (await readOpened(root, path, on, "base64 -w0 <&3",
+      const bytes = (await readOpened(root, path, on, BASE64_SH,
         "$m = [IO.MemoryStream]::new(); $f.CopyTo($m); [Convert]::ToBase64String($m.ToArray())")).trim();
       if (!bytes) throw new Error("This file is empty");
       // Changed by Andon: the base64 must be the size stat read. A file that grew after stat is cut where exec

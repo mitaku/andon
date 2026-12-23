@@ -106,18 +106,18 @@ func TestFallbackKeepsBrand(t *testing.T) {
 func TestFallbackRestarts(t *testing.T) {
 	f := newFallback(t, "codex")
 	got := f.at(0, "")
-	want := []string{"kill t50", "rm t50", "kanban set S-7-r1 profile=claude-review fallback=codex-review → claude-review（使用量の上限で止まった。端末 t50）"}
-	if len(got) < 5 || !slices.Equal(got[:3], want) {
+	want := []string{"kill t50", "kanban set S-7-r1 profile=claude-review fallback=codex-review → claude-review（使用量の上限で止まった。端末 t50）"}
+	if len(got) < 4 || !slices.Equal(got[:2], want) {
 		t.Fatalf("起動し直しの手順が違う: %q", got)
 	}
-	if !strings.HasPrefix(got[3], "run run ") || !strings.Contains(got[3], "--name sample-site-s-7-r1") || !strings.Contains(got[3], "--label issue=S-7-r1") ||
-		!strings.Contains(got[3], " claude-review 課題 `sample-site/S-7-r1`。") {
-		t.Fatalf("hc run が違う: %q", got[3])
+	if !strings.HasPrefix(got[2], "run run ") || !strings.Contains(got[2], "--name sample-site-s-7-r1") || !strings.Contains(got[2], "--label issue=S-7-r1") ||
+		!strings.Contains(got[2], " claude-review 課題 `sample-site/S-7-r1`。") {
+		t.Fatalf("hc run が違う: %q", got[2])
 	}
 	// Claude 系のレビュアーはセッションの id をラベル session で渡し、kanban の session に書く（andon issue resume が続きから起動する。ADR-0012 決めたこと 8・15）
-	m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd `).FindStringSubmatch(got[3])
+	m := regexp.MustCompile(`--label session=([0-9a-f-]{36}) --cwd `).FindStringSubmatch(got[2])
 	if m == nil {
-		t.Fatalf("hc run に session のラベルが無い: %q", got[3])
+		t.Fatalf("hc run に session のラベルが無い: %q", got[2])
 	}
 	if last := got[len(got)-1]; last != "kanban set S-7-r1 agent=t60 session="+m[1] {
 		t.Fatalf("agent と session を替えていない: %q", last)
@@ -196,12 +196,12 @@ func TestFallbackToNextCandidate(t *testing.T) {
 	f.withReviewers("codex-review", "agy-review")
 	f.agyTemplate(agyLine)
 	got := f.at(0, "")
-	want := []string{"kill t50", "rm t50", "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）"}
-	if len(got) < 5 || !slices.Equal(got[:3], want) {
+	want := []string{"kill t50", "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）"}
+	if len(got) < 4 || !slices.Equal(got[:2], want) {
 		t.Fatalf("起動し直しの手順が違う: %q", got)
 	}
-	if !strings.HasPrefix(got[3], "run run ") || !strings.Contains(got[3], " agy-review 課題 `sample-site/S-7-r1`。") || strings.Contains(got[3], "--label session=") {
-		t.Fatalf("hc run が違う（agy はセッションの id を決めない）: %q", got[3])
+	if !strings.HasPrefix(got[2], "run run ") || !strings.Contains(got[2], " agy-review 課題 `sample-site/S-7-r1`。") || strings.Contains(got[2], "--label session=") {
+		t.Fatalf("hc run が違う（agy はセッションの id を決めない）: %q", got[2])
 	}
 	if last := got[len(got)-1]; last != "kanban set S-7-r1 agent=t60 session=" {
 		t.Fatalf("agent と session を替えていない: %q", last)
@@ -264,7 +264,7 @@ func TestFallbackOnlyOnce(t *testing.T) {
 		f.p.tasks[0]["reviewer"] = "codex-review"
 		f.withReviewers("agy-review", "codex-review") // 起動したときは [codex-review, agy-review] だった
 		got := f.at(0, "")
-		if len(got) < 3 || got[2] != "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）" {
+		if len(got) < 2 || got[1] != "kanban set S-7-r1 profile=agy-review fallback=codex-review → agy-review（使用量の上限で止まった。端末 t50）" {
 			t.Fatalf("1 回目の付け替えが起きない: %q", got)
 		}
 	})
@@ -290,7 +290,7 @@ func TestFallbackOnlyOnce(t *testing.T) {
 	f := newFallback(t, "claude")
 	f.withReviewers("codex-review", "agy-review")
 	f.p.tasks[1]["profile"] = "agy-review"
-	if got := f.at(0, ""); len(got) < 3 || !strings.HasPrefix(got[2], "kanban set S-7-r1 profile=codex-review fallback=agy-review → codex-review") {
+	if got := f.at(0, ""); len(got) < 2 || !strings.HasPrefix(got[1], "kanban set S-7-r1 profile=codex-review fallback=agy-review → codex-review") {
 		t.Fatalf("キーの無いレビュアーを付け替えない: %q", got)
 	}
 }

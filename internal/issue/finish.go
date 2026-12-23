@@ -419,10 +419,10 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 	}
 	// どの端末も止める前に全部の端末の印を読む。読めない端末（hc get が落ちる・返事が読めない）は、空と読まずに出力に書き、
 	// 片付けは続ける（課題は done になり、残しても打ち直す者がいない）
-	read := make([]scopeRead, len(terms))
+	read := make([]spawn.Scopes, len(terms))
 	var unreadNote []string
 	for i, t := range terms {
-		r, err := terminalScope(t.Address, t.State == "live")
+		r, err := spawn.ReadScopes(t.Address, t.State == "live")
 		if err != nil {
 			unreadNote = append(unreadNote, err.Error())
 		}
@@ -432,7 +432,7 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 	// 打ち直しで終わった端末の印を読めず、端末が残したプロセスを止められない）
 	for i, t := range terms {
 		if t.State == "live" {
-			if err := relabel(t.Address, read[i]); err != nil {
+			if err := read[i].Label(t.Address); err != nil {
 				return "", fail("hc label %s に失敗（端末の印を控えられないので、端末を止めずに戻る）", t.Address)
 			}
 		}
@@ -447,7 +447,7 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 				break
 			}
 		}
-		for _, sc := range read[i].scopes {
+		for _, sc := range read[i].List {
 			scopes = append(scopes, termScope{t.Address, sc})
 		}
 	}

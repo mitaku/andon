@@ -114,7 +114,7 @@ func newStart(t *testing.T) *startFixture {
 }
 
 // term は、起動した端末 addr の program に当たるプロセス（印 HC_SCOPE と端末の番号 addr を環境に持つ）を起動し、hc get の返事に置く。
-// start と resume は起動した端末の印を pid の環境から読んでラベルに控える（reap.go の recordScope）。検査の終わりに止める。
+// start と resume は起動した端末の印を pid の環境から読んでラベルに控える（spawn.RecordScope）。検査の終わりに止める。
 func (f *startFixture) term(addr string) {
 	f.t.Helper()
 	c := exec.Command("sleep", "600")
@@ -260,7 +260,7 @@ func TestStart(t *testing.T) {
 		"start-cwd " + f.wt(),
 		"kanban set S-0007 session=",
 	}
-	if reapSupported {
+	if spawn.ScopeSupported {
 		// 起動した端末の印を pid の環境から読んでラベルに控える（finish の前に端末が終わっても、残したプロセスを止める。reap.go）。
 		// 片付けをしない所（Linux の外）では控えない
 		want = slices.Insert(want, 8, "hc get t42 --json", "hc label t42 scope=andon-test-term-t42")
