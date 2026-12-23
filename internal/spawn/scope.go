@@ -2,11 +2,13 @@ package spawn
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 )
 
 // 端末の印 HC_SCOPE の読みと控え。印は hc が端末ごとに付け、端末の中で起動したプロセスが引き継ぐ。andon issue finish は、端末の番号と
@@ -20,10 +22,26 @@ import (
 const ScopeLabel = "scope"
 
 // Scopes は、端末の印を読んだ結果。List は控え（ラベル scope）と、生きている端末なら pid の環境の印を合わせたもの。
-// Labeled は今の控えの値（控え直すかを決める）。
+// Labeled は今の控えの値（控え直すかを決める）。Unread は、生きている端末の今の印を pid の環境から読めなかったこと
+// （控えだけが List に在る）。
 type Scopes struct {
 	List    []string
 	Labeled string
+	Unread  bool
+}
+
+// ScopeWait は、印の読みと控えの hc を 1 回ごとに待つ上限。hc が返らないとき、dispatcher の見回りや finish をそこで止めない。検査が差し替える。
+var ScopeWait = 30 * time.Second
+
+func scopeHC(args ...string) ([]byte, []byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), ScopeWait)
+	defer cancel()
+	c := exec.CommandContext(ctx, "hc", args...)
+	c.WaitDelay = time.Second
+	var errb bytes.Buffer
+	c.Stderr = &errb
+	out, err := c.Output()
+	return out, errb.Bytes(), err
 }
 
 // Joined は、控えに書く値（印を空白で並べたもの）。
@@ -34,17 +52,14 @@ func (s Scopes) Joined() string { return strings.Join(s.List, " ") }
 // pid の環境が読めなければ控えだけを返す。
 // hc get が「無い」と答えた端末は空を返す。hc get が落ちた・返事が読めないときは誤りを返す（読めないものを空と読まない）。
 func ReadScopes(addr string, live bool) (Scopes, error) {
-	c := exec.Command("hc", "get", addr, "--json")
-	var errb bytes.Buffer
-	c.Stderr = &errb
-	out, err := c.Output()
+	out, errb, err := scopeHC("get", addr, "--json")
 	if err != nil {
 		var e struct {
 			Error struct {
 				Kind string `json:"kind"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(bytes.TrimSpace(errb.Bytes()), &e) == nil && e.Error.Kind == "not_found" {
+		if json.Unmarshal(bytes.TrimSpace(errb), &e) == nil && e.Error.Kind == "not_found" {
 			return Scopes{}, nil
 		}
 		return Scopes{}, fmt.Errorf("hc get %s に失敗", addr)
@@ -58,11 +73,19 @@ func ReadScopes(addr string, live bool) (Scopes, error) {
 		return Scopes{}, fmt.Errorf("hc get %s の返事が読めない", addr)
 	}
 	r := Scopes{List: strings.Fields(t.Labels[ScopeLabel]), Labeled: t.Labels[ScopeLabel]}
-	if !live || t.State != "live" || t.Pid <= 1 {
+	if !live || t.State != "live" {
 		return r, nil
 	}
-	env, ok := procEnv(t.Pid)
-	if s := env["HC_SCOPE"]; ok && env["HC_TERMINAL_ID"] == addr && s != "" && !strings.ContainsAny(s, " \t\n") && !slices.Contains(r.List, s) {
+	var env map[string]string
+	if t.Pid > 1 {
+		env, _ = procEnv(t.Pid)
+	}
+	s := env["HC_SCOPE"]
+	if env["HC_TERMINAL_ID"] != addr || s == "" || strings.ContainsAny(s, " \t\n") {
+		r.Unread = true
+		return r, nil
+	}
+	if !slices.Contains(r.List, s) {
 		r.List = append(r.List, s)
 	}
 	return r, nil
@@ -73,13 +96,14 @@ func (s Scopes) Label(addr string) error {
 	if len(s.List) == 0 || s.Joined() == s.Labeled {
 		return nil
 	}
-	if err := exec.Command("hc", "label", addr, ScopeLabel+"="+s.Joined()).Run(); err != nil {
+	if _, _, err := scopeHC("label", addr, ScopeLabel+"="+s.Joined()); err != nil {
 		return fmt.Errorf("hc label %s に失敗", addr)
 	}
 	return nil
 }
 
-// RecordScope は、起動した端末 addr の HC_SCOPE を pid の環境から読み、ラベル scope に控える（端末を起動したあとに呼ぶ）。
+// RecordScope は、端末 addr の今の HC_SCOPE を pid の環境から読み、ラベル scope の控えに足す（端末を起動したあとと、付け替える
+// 前の端末を止める前に呼ぶ）。もう控えてあれば何もしない。
 // 端末が finish の前に終わっても（担当が落ちた・resume や付け替えで替わった）、finish は控えから印を読み、その端末が
 // 残したプロセスを止める。読めない・控えられないときは理由を返す（呼び手は UnrecordedScope で知らせ、起動を止めない。生きている
 // うちに finish すれば、finish が pid の環境から読む）。
@@ -91,7 +115,7 @@ func RecordScope(addr string) error {
 	if err != nil {
 		return err
 	}
-	if s.Joined() == s.Labeled {
+	if s.Unread || len(s.List) == 0 {
 		return fmt.Errorf("端末 %s の印（HC_SCOPE）を読めない", addr)
 	}
 	return s.Label(addr)

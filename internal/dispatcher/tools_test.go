@@ -91,3 +91,42 @@ func TestReviewerLaunchSatisfiesDeclaration(t *testing.T) {
 		})
 	}
 }
+
+// 控えの端末 t50 に最初のメッセージが届かないまま、レビュアーの課題を別の端末 t60 が受けた（使用量の上限の付け替え・andon issue resume）
+// あとは、残してある終わった t50 に送り続けず、t60 が受けたと読む。課題が todo のままか、端末が同じなら、今までどおり送る。
+func TestStartReviewerTakenOver(t *testing.T) {
+	const c = "1111111111111111111111111111111111111111"
+	for _, m := range []struct {
+		status, agent string
+		send          bool
+	}{{"doing", "t60", false}, {"review", "t60", false}, {"doing", "t50", true}, {"todo", "", true}} {
+		t.Run(m.status+" "+m.agent, func(t *testing.T) {
+			bin := t.TempDir()
+			for _, n := range []string{"hc", "kanban", "gh"} {
+				os.WriteFile(filepath.Join(bin, n), []byte(strings.Replace(reviewerTools, `"kanban set"`, `"hc send"|"kanban set"`, 1)), 0o755)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			logf := filepath.Join(t.TempDir(), "log")
+			t.Setenv("LOG", logf)
+			t.Setenv("FAKE_HEAD", c)
+			t.Setenv("HOME", t.TempDir())
+			var log strings.Builder
+			p := reviewProject(t, &log, ledger.Issue{"id": "D-0001-r1", "status": m.status, "agent": m.agent, "profile": "codex-review", "parent": "D-0001"})
+			p.tasks[0]["reviewer"], p.tasks[0]["review_rounds"] = "codex-review", "2"
+			p.rows = append(p.rows, ledger.Row{ID: "D-0001", By: "terminal:t5", Change: map[string]any{"reviewer": "codex-review", "review_rounds": "2"}})
+			r := &Reviewer{Issue: "D-0001", Commit: c, Round: 1, Worktree: t.TempDir(), ReviewerIssue: "D-0001-r1", Address: "t50"}
+			rep := &contract.Report{PR: "https://github.com/example/app/pull/7", ReviewRequest: &contract.ReviewRequest{Round: 1, Limit: 2, Commit: c, Reviewer: "codex-review"}}
+			if why, final := p.startVerified(p.tasks[0], rep, r); why != "" {
+				t.Fatalf("起動しない: %s（final=%v）", why, final)
+			}
+			b, _ := os.ReadFile(logf)
+			want := "t50"
+			if !m.send {
+				want = "t60"
+			}
+			if strings.Contains(string(b), "hc send t50 ") != m.send || strings.Contains(string(b), "hc run ") || r.Address != want {
+				t.Fatalf("送る先が違う: address=%s\n%s", r.Address, b)
+			}
+		})
+	}
+}

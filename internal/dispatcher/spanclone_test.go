@@ -64,10 +64,11 @@ func TestReviewSpanStaysInClone(t *testing.T) {
 	far := strings.TrimSpace(string(out))
 	for _, name := range []string{"plain", "link"} {
 		dir := filepath.Join(outer, "example", name)
-		if sp := reviewSpan(dir, "", "", prev, head, "", ""); sp != (span{Unknown: true}) {
-			t.Errorf("%s: 外側の repo を読んで範囲を決めた: %+v", name, sp)
+		// 確かめられないわけ（Why）を返す（呼び手がログに出す）
+		if sp := reviewSpan(dir, "", "", prev, head, "", ""); !sp.Unknown || sp.Rebased || !strings.Contains(sp.Why, dir) {
+			t.Errorf("%s: 外側の repo を読んで範囲を決めたか、わけが無い: %+v", name, sp)
 		}
-		if sp := reviewSpan(dir, other, "", far, head, "", ""); sp != (span{Unknown: true}) {
+		if sp := reviewSpan(dir, other, "", far, head, "", ""); !sp.Unknown || sp.Rebased {
 			t.Errorf("%s: 範囲 = %+v", name, sp)
 		}
 		if exec.Command("git", "-C", outer, "cat-file", "-e", far).Run() == nil {
@@ -80,13 +81,13 @@ func TestReviewSpanStaysInClone(t *testing.T) {
 func TestDetachedAtStaysInClone(t *testing.T) {
 	outer, _, head, wt := outerRepo(t)
 	t.Setenv("GHQ_ROOT", filepath.Dir(outer))
-	if !detachedAt("outer", wt, head) {
+	if ok, err := detachedAt("outer", wt, head); !ok || err != nil {
 		t.Fatal("入力が外側の repo で detached worktree にならない")
 	}
 	t.Setenv("GHQ_ROOT", outer)
 	for _, name := range []string{"plain", "link"} {
-		if detachedAt("example/"+name, wt, head) {
-			t.Errorf("%s: 外側の repo の worktree を引き継いだ", name)
+		if ok, err := detachedAt("example/"+name, wt, head); ok || err == nil {
+			t.Errorf("%s: 外側の repo の worktree を引き継いだか、読めないわけを返さない: %v %v", name, ok, err)
 		}
 	}
 }

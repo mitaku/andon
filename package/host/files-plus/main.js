@@ -281,9 +281,10 @@ async function fileInfo(root, path, on) {
   return { size, time };
 }
 
-// Changed by Andon: one line of base64, also where base64 has no -w. The text is held first, so a base64 that
-// fails gives its exit code: through a pipe alone, sh would report tr's.
-const BASE64_SH = `b=$(base64 <&3) && printf %s "$b" | tr -d '\\n'`;
+// Changed by Andon: one line of base64, also where base64 has no -w. It is printed as it is read, so a file that
+// grew is cut where exec stops reading. A pipe's exit code is that of tr alone, so base64 hands its own over on
+// fd 4 (tr's failure too), past tr's output on fd 5.
+const BASE64_SH = `{ r=$( { { base64 <&3; echo $? >&4; } | tr -d '\\r\\n' >&5 || echo 1 >&4; } 4>&1 ); } 5>&1; [ "$r" = 0 ]`;
 // Copies a picture (or a page to open) into the cache (named "<ms>-<tag>-<hash>.<ext>") and returns its app-home path.
 // Changed by Andon: each copy has its own name, so two copies of one picture started in the same
 // millisecond don't share a file, and a failed one removes only what it made. The tag is a count shared

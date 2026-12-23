@@ -58,7 +58,10 @@ func (p *project) reviewRequest(t ledger.Issue, rep *contract.Report) {
 		unread = err
 		if ok {
 			r.ReviewerIssue, r.Address, r.Started = a.ReviewerIssue, a.Address, a.Started
-			if wt := p.reviewerWorktree(t, rr.Round); detachedAt(t.Str("repo"), wt, rr.Commit) {
+			wt := p.reviewerWorktree(t, rr.Round)
+			if at, err := detachedAt(t.Str("repo"), wt, rr.Commit); err != nil {
+				p.logf("%s のレビュアーの detached worktree %s を引き継げるか確かめられない: %v", id, orNone(wt), err)
+			} else if at {
 				r.Worktree = wt
 			}
 			if r.Address != "" && r.Worktree != "" && p.status(r.ReviewerIssue) == "todo" {
@@ -249,28 +252,31 @@ func lastReport(rows []ledger.Row, id string) int {
 }
 
 // detachedAt は、wt が repo の clone の detached worktree で、HEAD が commit か。確かめた置き場を開いたまま持って一覧を読む
-// （spawn.OpenGitDir。addReviewerWorktree と同じ）。置き場が repo でなければ、外側の repo の一覧を読まずに false。
-func detachedAt(repo, wt, commit string) bool {
+// （spawn.OpenGitDir。addReviewerWorktree と同じ）。置き場が repo でないか一覧を読めなければ、外側の repo を読まずに理由を返す。
+func detachedAt(repo, wt, commit string) (bool, error) {
 	dir, err := repoDir(repo)
-	if fi, lerr := os.Lstat(wt); err != nil || wt == "" || lerr != nil || !fi.IsDir() {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if fi, err := os.Lstat(wt); wt == "" || err != nil || !fi.IsDir() {
+		return false, nil // まだ worktree が無い（作るのは startReviewer）
 	}
 	gd, err := spawn.OpenGitDir(dir)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
 	out, err := gd.Output("worktree", "list", "--porcelain")
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, blk := range strings.Split(out, "\n\n") {
 		lines := strings.Split(strings.TrimSpace(blk), "\n")
 		if len(lines) >= 3 && lines[0] == "worktree "+wt && lines[1] == "HEAD "+commit && lines[2] == "detached" {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (p *project) reviewerWorktree(t ledger.Issue, round int) string {
@@ -392,6 +398,9 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		var sp span
 		if rr.Previous != nil {
 			sp = reviewSpan(dir, "https://github.com/"+owner+"/"+name, rep.PR, *rr.Previous, rr.Commit, p.previousReviewBase(id, *rr.Previous), from)
+			if sp.Why != "" {
+				p.logf("%s の再レビューの範囲を決められない（依頼書には確かめる手順を書く）: %s", id, sp.Why)
+			}
 		}
 		rev, err := p.l.Run(reviewerBrief(p.l, t, rep, *r, sp, owner+"/"+name, number, from), "add", title, "--profile", keys.reviewer, "--parent", id, "--round", strconv.Itoa(rr.Round), "--brief", "-")
 		if err != nil || !idRe.MatchString(rev) {
@@ -409,6 +418,15 @@ func (p *project) startReviewer(t ledger.Issue, rep *contract.Report, r *Reviewe
 		return fmt.Sprintf("端末の名前 %s が hc の決まりに合わない（%s は todo のまま残る）", term, rev), true
 	}
 	msg := p.reviewerFirst(rev)
+	// 控えの端末に最初のメッセージが届かないまま、課題を別の端末が受けた（使用量の上限の付け替え・andon issue resume）: 前の端末は
+	// 終わった端末として残っているので、そこへ送り続けず、受けた端末を控える（最初のメッセージはその起動が渡した）
+	for _, c := range p.tasks {
+		if a := c.Str("agent"); c.Str("id") == rev && r.Address != "" && c.Str("status") != "todo" && a != "" && a != r.Address {
+			p.logf("%s は %s が受けている（控えの端末 %s には送らない）", rev, a, r.Address)
+			r.Address = a
+			return "", false
+		}
+	}
 
 	if r.Address != "" && exec.Command("hc", "get", r.Address).Run() != nil {
 		r.Address = ""
@@ -648,6 +666,7 @@ type span struct {
 	Rebased bool
 	Old     string
 	New     string
+	Why     string // clone の置き場を読めず Unknown になったわけ（ログに出す。依頼書には書かない）
 }
 
 // reviewSpan は、前の回の commit prev が今の commit の祖先かを repo の clone（dir）で確かめ、再レビューの範囲を返す。
@@ -662,7 +681,7 @@ type span struct {
 func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	gd, err := spawn.OpenGitDir(dir)
 	if err != nil {
-		return span{Unknown: true}
+		return span{Unknown: true, Why: err.Error()}
 	}
 	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
 	ancestor := func() int {

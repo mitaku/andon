@@ -18,11 +18,13 @@ import (
 const fallbackHc = `#!/usr/bin/env bash
 d=$FAKE_HC
 case $1 in
-  get) [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
+  get) n=$(( $(cat "$d/$2.gets" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$d/$2.gets"
+       [ "$(cat "$d/$2.getfail-at" 2>/dev/null)" != "$n" ] || { echo '{"error":{"kind":"internal"}}' >&2; exit 1; }  # n 回目だけ落ちる
+       [ -e "$d/$2.json" ] || { echo '{"error":{"kind":"not_found"}}' >&2; exit 3; }; cat "$d/$2.json" ;;
   read) cat "$d/$2.screen" 2>/dev/null ;;
   send) printf 'send %s\n' "$2" >>"$d/log" ;;
-  label) printf 'label %s\n' "${*:2}" >>"$d/log" ;;
-  kill|rm) printf '%s %s\n' "$1" "$2" >>"$d/log" ;;
+  label) printf 'label %s\n' "${*:2}" >>"$d/log"; [ ! -e "$d/$2.labelfail" ] ;;
+  kill|rm) printf '%s %s\n' "$1" "$2" >>"$d/log"; [ ! -e "$d/$2.$1fail" ] ;;
   run) printf 'run %s\n' "$*" >>"$d/log"; cat "$HOME/.gemini/antigravity-cli/settings.json" >"$d/run-settings" 2>/dev/null
        echo '{"address":"t60","first_message":{"sent":true,"started":true}}' ;;
   templates) cat "$d/templates.json" 2>/dev/null || echo '{"templates":[]}' ;;
@@ -140,14 +142,40 @@ func TestFallbackRestarts(t *testing.T) {
 	}
 }
 
+func hasPrefix(calls []string, prefix string) bool {
+	return slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
+}
+
+// 前の端末を止められなければ、起動し直さずに知らせる（kanban も変えない）。
+func TestFallbackKillFails(t *testing.T) {
+	f := newFallback(t, "codex")
+	f.touch("t50.killfail")
+	got := f.at(0, "")
+	if !slices.Contains(got, "kill t50") || hasPrefix(got, "run ") || hasPrefix(got, "kanban set") {
+		t.Fatalf("止められないのに起動し直した: %q", got)
+	}
+	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
+		t.Fatalf("知らせない: %q", k)
+	}
+}
+
+// touch は、偽の hc の振る舞いを変える印のファイルを置く。
+func (f *retryFixture) touch(name string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.d, name), nil, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func TestFallbackAgentNotRecorded(t *testing.T) {
 	f := newFallback(t, "codex")
 	if err := os.WriteFile(filepath.Join(f.d, "set-agent-fails"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got := f.at(0, "")
-	if n := len(got); n < 2 || got[n-2] != "kill t60" || got[n-1] != "rm t60" {
-		t.Fatalf("起動した端末を片付けていない: %q", got)
+	// 起動した端末は止めるだけで消さない（印は起動のあとに控えてあり、finish が終わった端末として引いて、残したプロセスを止める）
+	if n := len(got); n < 1 || got[n-1] != "kill t60" || hasPrefix(got, "rm ") {
+		t.Fatalf("起動した端末を止めていないか、消した: %q", got)
 	}
 	if k := f.kinds(); !slices.Equal(k, []string{"S-7-r1:error"}) {
 		t.Fatalf("起動し直せなかったのに知らせない: %q", k)

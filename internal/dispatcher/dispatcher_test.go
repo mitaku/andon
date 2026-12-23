@@ -461,24 +461,24 @@ func TestDetachedAt(t *testing.T) {
 	git("-C", dir, "commit", "-q", "--allow-empty", "-m", "b")
 	wt := filepath.Join(root, "wt", "sample-D-1-r1")
 	git("-C", dir, "worktree", "add", "-q", "--detach", wt, c1)
-	if !detachedAt("github.com/example/app", wt, c1) {
+	if ok, err := detachedAt("github.com/example/app", wt, c1); !ok || err != nil {
 		t.Error("その commit の detached worktree を引き継がない")
 	}
-	if detachedAt("github.com/example/app", wt, git("-C", dir, "rev-parse", "HEAD")) {
+	if ok, err := detachedAt("github.com/example/app", wt, git("-C", dir, "rev-parse", "HEAD")); ok || err != nil {
 		t.Error("HEAD が違う worktree を引き継いだ")
 	}
 	plain := filepath.Join(root, "wt", "sample-D-1-r2")
 	if err := os.MkdirAll(plain, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if detachedAt("github.com/example/app", plain, c1) {
+	if ok, err := detachedAt("github.com/example/app", plain, c1); ok || err != nil {
 		t.Error("worktree でない置き場を引き継いだ")
 	}
 	link := filepath.Join(root, "wt", "sample-D-1-r3")
 	if err := os.Symlink(wt, link); err != nil {
 		t.Fatal(err)
 	}
-	if detachedAt("github.com/example/app", link, c1) {
+	if ok, err := detachedAt("github.com/example/app", link, c1); ok || err != nil {
 		t.Error("symlink を引き継いだ")
 	}
 }
