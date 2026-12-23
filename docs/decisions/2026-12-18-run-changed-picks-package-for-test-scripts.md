@@ -13,3 +13,5 @@
 
 - 選ばない（節 67 は CI で落ちるので手元では見ない）。手元の `--changed` を通った PR が CI の全部の回で落ち、決まりに反する検査の追加が手元で見えない。
 - `tests/package/` と `tests/lib/andon.sh` のほかの `tests/` を読む節が無いと見て選ばない。この見立ては節 67 を読み落としていた。
+
+- 覆された: [2026-12-23-letter-checks-count-package-only.md](2026-12-23-letter-checks-count-package-only.md)（一部。決めたこと 1 の、tests の下の全部のシェルと台本で選ぶ所。節 67 が読む範囲だけで選ぶ）
