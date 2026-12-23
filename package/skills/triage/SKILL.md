@@ -135,11 +135,13 @@ git -C "$GHQ_ROOT/<repo>" grep -l -F -e '<語>' <commit> -- docs/decisions docs/
   - `wrong` で食い違いを確かめられないものは g5 にしない（g1 か、確かめるのに待つものがあれば `keep`）。
   - g5・g6 の直しは、Andon の skill を変える PR になり、今の gate と委譲のとおりオーナーのマージに回る。オーナーは直しの中身を PR で見るので、`person` にしない。
   - `first` は判断の閉じで、Chief of Staff の「閉じてよい」が要る。閉じた申告は `report.json` に残り、同じ先の次の申告が来たとき `collect` が `prior` に添える（`prior` を添えるのは `gap` だけ）。
-  - この kanban が Andon 自身のプロジェクトでなければ、g5〜g8 に当たる申告は `close`・`closing: delegated`「Andon へ委譲: <要点>」とし、報告の `## Next` に「Andon のプロジェクトの Chief of Staff へ委譲: <要点>」を1行（渡すのは Chief of Staff。規約10）。
+  - この kanban が Andon 自身のプロジェクトでなければ、g5〜g8 に当たる申告と、先が Andon の command・dispatcher・gate・mod（Herdr App の部品）の申告は `close`・`closing: delegated`「Andon へ委譲: <要点>」とし、報告の `## Next` に「Andon のプロジェクトの Chief of Staff へ委譲: <要点>」を1行（渡すのは Chief of Staff。規約10）。
   - 同じ回の `memory` の項目と同じ中身の申告は、申告のほうで仕分ける。もう片方は `close`・`closing: done`「済み: 申告の仕分けに任せた」とし、`reason` に申告の key を書く。
   - 申告は、元の課題の担当が依頼書の範囲の外を直してよいという許しではない。元の課題の差分で直ったかは g1 で確かめる。
 - **Andon の skill とパッケージの直し**（`next`・`memory` の項目のうち、直す先が Andon の skill・手引き・パッケージの設定・流れの定義・モデルのもの。ADR-0062 決めたこと 13・14）:
-  オーナーへの問いにしない。ラインの変更でオーナーが決める場所は、直す PR の gate である。上の表の 1〜5 に当たらなければ、6〜10 の代わりに次の表を上から当てる:
+  オーナーへの問いにしない。ラインの変更でオーナーが決める場所は、直す PR の gate である。上の表の 1〜5 に当たらないものは、次のとおりにする。
+  この kanban が Andon 自身のプロジェクトでなければ、下の表は当てず、直す先が Andon の command・dispatcher・gate・mod（Herdr App の部品）の項目も合わせて、申告の g5〜g8 と同じく `delegated` にする。
+  Andon 自身のプロジェクトなら、6〜10 の代わりに次の表を上から当てる:
 
   | 順 | 条件 | decision |
   |---|---|---|
@@ -151,7 +153,7 @@ git -C "$GHQ_ROOT/<repo>" grep -l -F -e '<語>' <commit> -- docs/decisions docs/
   - 根拠の 2 件は、別々の課題の項目（`next`・`memory`・`gap` のどれでもよい）。同じ課題の 2 件は 1 件と数える。残りの項目は `close`・`closing: done`「済み: <key> の直しに任せた」とし、`reason` にその key を書く。
   - a2・a3 の直しは、今の gate と委譲のとおりにマージされる（レベル C ならオーナーのマージ）。オーナーは直しの中身を PR で見て、要らなければ PR を閉じる。
   - 1 件目で閉じた気づきの 2 件目は、同じ回の項目か、直近 7 日を読む振り返りが拾う。`collect` は前の 1 件を添えないので、名指せる欠けは担当が申告に書く。
-  - 確かめるのに待つものがあれば `keep`（9 と同じ）。この kanban が Andon 自身のプロジェクトでなければ、申告の g5〜g8 と同じく `delegated`。
+  - 確かめるのに待つものがあれば `keep`（9 と同じ）。
 - **`unreadable`**: 自分で `report.md` を開いて読む。拾うものがあれば中身で表に当て（1 key に 1 decision なので、直すものは `fix` 1つにまとめる）、無ければ `close`・`closing: read`「読んだ: 拾うものなし」。
 - **`memory`**（auto memory の1件。どの役のセッションも書く注意書き・事実で、仕分けるまで全部の役に自動で載り続ける）:
   書いてある事実と理由を、今の実物で確かめる（`git -C <repo> grep <commit>`・docs・`kanban show`）。memory は受け皿で、残す家ではない。行き先は次のどれか:
