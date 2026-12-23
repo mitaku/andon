@@ -15,8 +15,9 @@ permissions:
 jobs:
   # 課題の一生のモデル（model/）を検査器 tla-ts で回す（ADR-0025 決めたこと 7）。検査器は外から取る npm のコードなので、
   # この job だけで回し、秘密を渡さず、token は読むだけにする。検査器は model/package-lock.json から入れ、install の
-  # スクリプトは走らせない（model/check）。Node は runner に入っているものを使う。2 つの写し（積んだ課題と予約）と下書きの口の
-  # 自己確認を回すので、runner で 15 分を少し超える。上限はその倍にとる。tests・release の job では回さない
+  # スクリプトは走らせない（model/check）。Node は runner に入っているものを使う。model/check は独立な
+  # 検査を 2 本ずつ並べて回す（MODEL_JOBS の既定。1 本が 5 GB 近くを使うので、16 GB の runner で 3 本は並べない）。順に回した頃は
+  # 20 分から 30 分かかり、遅い runner に当たると上限で止まった。上限は、順に回した頃のままにとる。tests・release の job では回さない
   # （workflow_test.go が確かめる）。job と check の名前は変えない（gate は PR の head の checks が揃うのを待つ）
   model:
     runs-on: ubuntu-24.04
