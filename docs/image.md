@@ -167,7 +167,7 @@ tests の job は、ほとんどが image の build と `tests/image.sh` の検�
 | `ci.sh` | 文書は読まない（判定の道具の検査。安いので回す） | いつも |
 | `shell-and.sh` | 文書は読まない（`tests/` の下のシェルで、set -e で止まらない `A && B` の判定を探す。安いので回す） | いつも |
 | `shell-sigpipe.sh` | 文書は読まない（`tests/` の下のシェルで、pipefail の下の pipe の後ろの途中で抜ける読み手を探す。前からある行は控え `tests/shell-sigpipe.allow`。安いので回す） | いつも |
-| `shell-lint.sh` | 文書は読まない（`tests/` と `.claude/skills/verify-andon/scripts/` の下のシェルで、手元と CI で結果が変わる書き方を探す。`[[ ]]` の比べの右辺の引用符の外の `$`・`[[ =~ ]]` の数字の範囲・`awk -v` の値の `\.` と `\*`。安いので回す） | いつも |
+| `shell-lint.sh` | 文書は読まない（`model/check` のように `tests/` の外にある台本も含めた repo のシェルで、手元と CI で結果が変わる書き方を探す。`[[ ]]` の比べの右辺の引用符の外の `$`・`[[ =~ ]]` の数字の範囲・`awk -v` の値の `\.` と `\*`・子を返さずに 127 で帰った `wait -n` を打ち直さずに受け取る形。安いので回す） | いつも |
 | `readme.sh` | root の `README.md` と `README.ja.md` の見出しの並び・相対リンクの先（在るか）・command・図・表示名・注記（[ADR-0046](adr/0046-readme-for-first-time-readers.md) 決めたこと 10）。README が指す文書を消す・動かす PR でも走るよう、いつもの分に置く | いつも |
 | `tracked-elf.sh` | 文書は読まない（追跡したファイル（index と HEAD の tree）の中身の先頭に ELF の印があるかを見る。repo は public で、焼いた実行ファイルを commit すると履歴に残るため。実行ファイルをどこに足した PR でも走るよう、いつもの分に置く） | いつも |
 | `words.sh`・`words-selftest.sh` | repo の全部の文書とコード（ADR-0013 で置き換えた「今」の語）。selftest は ADR-0013 の写しを読む | いつも |
