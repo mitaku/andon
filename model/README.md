@@ -12,6 +12,8 @@ model/check
 
 手元も CI（`.github/workflows/model.yml` の job `model`）も、この 1 つを打ちます。CI は main の push では毎回回し、PR では `model/` の下か `process/states/issue.yaml` かその workflow 自身を変えたときだけ回します（ADR-0079 決めたこと 4。結果はこの 3 つの入力だけで決まるためです）。`model/check` が `model/` の外から読むパスを足したら、同じ PR で workflow のパスの条件と `workflow_test.go` の `modelPRPaths` にも足します。足さないと `TestWorkflowModelCheckOnlyInModelJob` が落ちます。要るのは Node と npm だけです（バージョンは repo の `mise.toml`）。検査器は `package-lock.json` のとおりに一時の場所へ入れ、install のスクリプトは走らせません。モデルの写しも一時の場所で回すので、repo にも HOME にも書きません。
 
+互いに独立な検査（モデルの写し・`REACH` の規則・壊した見本・下書きの口の確かめ）は、並べて回します。並べる数は環境変数 `MODEL_JOBS` で、既定は 2 です。検査器は 1 本で 5 GB 近くのメモリを使うことがあるので、増やすときは空いているメモリを見ます。出力は、並べても順に回したときと同じ順に出ます。1 本でも落ちたら新しい検査は始めず、走っている分を待ってから、落ちた理由を最後に出して終わります。
+
 `model/check` が確かめること:
 
 1. 本物のモデル（`IssueRules.cfg`）が規則を全部守り、どの状態からも先がある。モデルは 3 つの写しで調べる（下の「予約と取り込み」）。調べる規則は控え（`expected.txt` の `rule`）と同じ集合でなければならない（規則を設定から消すと落ちる）。規則には、検査器が調べるもの（`INVARIANT`）と、検査器が書いた状態の図を `reach.mjs` が読むもの（`IssueRules.cfg` の `\* REACH` の行）の 2 種類がある（下の「行ける」の形の規則）。
@@ -142,7 +144,7 @@ R7 の取り消しは、Chief of Staff のやめる（`ChiefOfStaffCancels`）�
 
 | 決まり | 守らせるもの |
 |---|---|
-| `model/` の壊した見本を直す・試すときは、`model/` と `process/` を一時の置き場に写し、写しの中で見本を書き換える。`model/check` は全体で 15〜20 分ほどかかり、worktree で裏に回している間は `.claude/hooks/tests-run-edit` が同じ worktree への書き込みを断る。見本 1 本は、`model/` の `*.tla`・`*.cfg`・見本を一時フォルダに集め、`IssueRules.cfg` の `SPECIFICATION Spec` を `BrokenSpec` に替えた `<見本>.cfg` を置いて `model/check --draft <フォルダ> <見本>` に渡すと、破れた規則の名前が数十秒で出る（終了コード 1 になる）。 | 一部だけ。引数なしの `model/check` が、見本ごとに控え（`model/expected.txt`）の規則の破れで落ちることを見る。手で試す手順は見ない。 |
+| `model/` の壊した見本を直す・試すときは、`model/` と `process/` を一時の置き場に写し、写しの中で見本を書き換える。`model/check` は全体で 10〜15 分ほどかかり、worktree で裏に回している間は `.claude/hooks/tests-run-edit` が同じ worktree への書き込みを断る。見本 1 本は、`model/` の `*.tla`・`*.cfg`・見本を一時フォルダに集め、`IssueRules.cfg` の `SPECIFICATION Spec` を `BrokenSpec` に替えた `<見本>.cfg` を置いて `model/check --draft <フォルダ> <見本>` に渡すと、破れた規則の名前が数十秒で出る（終了コード 1 になる）。 | 一部だけ。引数なしの `model/check` が、見本ごとに控え（`model/expected.txt`）の規則の破れで落ちることを見る。手で試す手順は見ない。 |
 | `model/IssueLife.tla` の `Next` に行動を足すときは、`Next` の最後の行を「`ReserveMergesEarly \/ Done`」で終えたままにする（足す行動はその前に置く）。`model/check` の自己確認が sed でこの形の行末を書き換えるためで、`model/check --draft` は自己確認を飛ばすので気づけない。壊した見本の `BrokenNext` も同じ並びにする。 | 一部だけ。引数なしの `model/check` が、`Next` の行末がこの形でないと「写しを書き換えられない」で落ちる。`BrokenNext` は `model/next.mjs` が行動の抜けを見る。見本ごとの `BrokenNext` の最後の行がこの形かは見ない。 |
 
 ## gate が決めたあとの変化

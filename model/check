@@ -16,6 +16,8 @@
 #      状態の数が控えと違う写しでも規則を守っていれば通り、飛ばした確かめの名前を書く（ADR-0038 決めたこと 13）
 # 検査器は package-lock.json のとおりに一時の場所へ入れ（install のスクリプトは走らせない）、npm の置き場も一時の場所にする。
 # 検査器はモデルの写しを一時の場所で回すので、repo にも HOME にも書かない。
+# 1 と 3 と 4 と 5 の検査は互いに独立なので、1 本ずつ別の一時の場所で並べて回す（下の「並べて回す枠」）。並べる数は MODEL_JOBS で、
+# 既定は 2。1 本が 5 GB 近くのメモリを使うので、CI の runner（4 CPU・16 GB）で 3 本は並べない。順に回すと、遅い runner で 30 分を超えた。
 # MODEL_CHECKER に TLC と同じ旗を受けるコマンドを渡すと、それで回す（例: "java -cp tla2tools.jar tlc2.TLC"。TLC と見比べるとき）。
 #
 # model/check --draft <フォルダ> [<モジュール>]: 下書きを調べる口（ADR-0038 決めたこと 13）。フォルダの直下の *.tla と *.cfg の写しに、
@@ -39,8 +41,22 @@ if [ $# -gt 0 ]; then
 fi
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# 途中で止まるときは、並べて回している検査（プロセスの組ごと）も止めてから一時の場所を消す
+declare -A pids=()
+cleanup() {
+  local p
+  for p in "${!pids[@]}"; do kill -TERM -- "-$p" 2>/dev/null || true; done
+  [ "${#pids[@]}" -eq 0 ] || wait 2>/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 export TMPDIR="$tmp"
+
+jobs=${MODEL_JOBS:-2}
+[[ "$jobs" =~ ^[1-9][0-9]?$ ]] || fail "MODEL_JOBS が 1〜99 の数でない: $jobs"
 
 if [ -n "${MODEL_CHECKER:-}" ]; then
   read -ra checker <<<"$MODEL_CHECKER"
@@ -63,6 +79,69 @@ check() {
   (cd "$tmp/run" && "${checker[@]}" -config "$cfg" -workers 1 -metadir "$tmp/states" "$@" "$module.tla") >"$tmp/out" 2>&1 || code=$?
 }
 show() { sed 's/^/     | /' "$tmp/out" | tail -40 >&2; }
+
+# 並べて回す枠。spawn <関数> [引数…] は、空きを待ってから、関数を自分だけの一時の場所（$tmp。写しは $tmp/run）で裏に回す。
+# 出力は spawn した順に、前の分が全部済んだところまで出す。1 本でも落ちたら（検査器がメモリ不足などで殺されたときも）新しく始めず、
+# 走っている分を待ってから、落ちた分の出力を最後に出して終了コード 1 で終わる。drain は、始めた分が全部済むのを待つ
+declare -A codes=()
+spawned=0
+shown=0
+failed=""
+stop=""
+flush() {
+  while [ -n "${codes[$((shown + 1))]:-}" ]; do
+    shown=$((shown + 1))
+    if [ "${codes[$shown]}" -eq 0 ]; then
+      cat "$tmp/unit$shown.out"
+    else
+      failed="$failed $shown"
+    fi
+  done
+}
+reap() {
+  local p="" c=0 i
+  # bash 5.2 の wait -n は、負荷の下で、終わった子を返さずに 127 で帰り、p を unset することがある。その子は次の wait -n が返すので打ち直す
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    c=0
+    wait -n -p p "${!pids[@]}" || c=$?
+    [ -z "${p:-}" ] || break
+    sleep 0.1
+  done
+  [ -n "${p:-}" ] || fail "並べて回した検査の終わりを受けられない（終了コード $c）"
+  codes[${pids[$p]}]=$c
+  [ "$c" -eq 0 ] || stop=1
+  unset "pids[$p]"
+  flush
+}
+drain() {
+  while [ "${#pids[@]}" -gt 0 ]; do reap; done
+  [ -n "$stop" ] || return 0
+  local i
+  for i in $failed; do
+    cat "$tmp/unit$i.out" >&2
+    grep -q '^FAIL ' "$tmp/unit$i.out" || echo "FAIL 並べて回した検査が、理由を出さずに終了コード ${codes[$i]} で終わった（メモリ不足で殺された見込みがある。MODEL_JOBS を減らす）" >&2
+  done
+  exit 1
+}
+spawn() {
+  while [ "${#pids[@]}" -ge "$jobs" ]; do reap; done
+  [ -z "$stop" ] || drain
+  spawned=$((spawned + 1))
+  # set -m の間に始めた分は自分のプロセスの組を持ち、cleanup が検査器ごと止められる
+  set -m
+  (
+    trap - EXIT INT TERM HUP
+    top=$tmp
+    tmp="$top/unit$spawned"
+    export TMPDIR="$tmp"
+    mkdir -p "$tmp"
+    cp -r "$top/run" "$tmp/run"
+    "$@"
+    rm -rf "$tmp"
+  ) </dev/null >"$tmp/unit$spawned.out" 2>&1 &
+  pids[$!]=$spawned
+  set +m
+}
 
 # read_rules <設定>: INVARIANT の規則を $rules に、REACH の行を $reaches に、その規則の名前を $reach_names に読む
 read_rules() {
@@ -236,23 +315,30 @@ copy_check() {
   [ "$got" = "$3" ] || fail "$4の状態の数が控えと違う: 数えた $got・控え $3（モデルを変えたなら expected.txt を直す。変えていないなら検査器を疑う）"
   echo "ok   $4: 状態の数 $got が控え（expected.txt）と同じ"
 }
-copy_check IssueRules.cfg "$tmp/graph.dot" "$want" "積んだ課題の写し（Spec）"
-copy_check IssueReserve.cfg "$tmp/reserve.dot" "$want_reserve" "予約の写し（ReserveSpec）"
-copy_check IssueStacked.cfg "$tmp/stacked.dot" "$want_stacked" "積んだ課題の遅れの写し（StackedSpec）"
+spawn copy_check IssueRules.cfg "$tmp/graph.dot" "$want" "積んだ課題の写し（Spec）"
+spawn copy_check IssueReserve.cfg "$tmp/reserve.dot" "$want_reserve" "予約の写し（ReserveSpec）"
+spawn copy_check IssueStacked.cfg "$tmp/stacked.dot" "$want_stacked" "積んだ課題の遅れの写し（StackedSpec）"
+drain
 # 状態の図を「:」で区切って渡す（reach.mjs と conform.mjs が図ごとに状態の番号を分けて、1 つの図として読む）。
 # REACH は 3 つの写しを合わせて読み、状態の定義との照らしは Next で歩む 2 つの写しで見る
 all="$tmp/graph.dot:$tmp/reserve.dot"
-for r in $reach_names; do
-  reach "$all:$tmp/stacked.dot" "$r"
+stacked="$tmp/stacked.dot"
+reach_check() {
+  local r=$1
+  reach "$all:$stacked" "$r"
   if [ "$code" -ne 0 ]; then
     sed 's/^/     | /' "$tmp/reach" >&2
     fail "モデルが規則 $r を破った（3 つの写しの状態の図を合わせて reach.mjs が読んだ。上の行）"
   fi
   cat "$tmp/reach"
-done
+}
+for r in $reach_names; do spawn reach_check "$r"; done
 
 # 4. issue.yaml と照らす（状態の図は TLC と同じ -dump dot,actionlabels。2 つの写しを合わせた図で、どの行動も起きる）
-node "$here/conform.mjs" "$all" "$here/issue-map.txt" "$here/../process/states/issue.yaml" || fail "モデルと process/states/issue.yaml が食い違う（上の行。model/issue-map.txt と model/README.md の「issue.yaml と照らす」）"
+conform_check() {
+  node "$here/conform.mjs" "$all" "$here/issue-map.txt" "$here/../process/states/issue.yaml" || fail "モデルと process/states/issue.yaml が食い違う（上の行。model/issue-map.txt と model/README.md の「issue.yaml と照らす」）"
+}
+spawn conform_check
 
 # 5 の下ごしらえ。draft_run <名前> <フォルダ> [<モジュール>]: 下書きを調べる口を別の一時の場所で回す
 # （出力は $tmp/draft/<名前>.out、終了コードは $code）。下書きのフォルダは $tmp/draft/<名前>/ に作る
@@ -275,10 +361,8 @@ draft_copy() {
 }
 
 # 3. 壊した見本（5 の確かめの 1 つとして、同じ見本を下書きとしても渡す）
-n=0
-while read -r kind module rule; do
-  [ "$kind" = broken ] || continue
-  n=$((n + 1))
+broken_check() {
+  local module=$1 rule=$2
   [ -f "$here/broken/$module.tla" ] || fail "見本 broken/$module.tla が無い"
   sed 's/^SPECIFICATION Spec$/SPECIFICATION BrokenSpec/' "$here/IssueRules.cfg" >"$tmp/run/$module.cfg"
   if grep -qx "$rule" <<<"$reach_names"; then
@@ -316,55 +400,74 @@ while read -r kind module rule; do
     fail "下書きを調べる口: 見本 $module を下書きに渡しても $rule の破れで落ちない（終了コード $code）"
   fi
   echo "ok   下書きを調べる口: 見本 $module を下書きに渡すと、$rule の名前を出して終了コード $code で落ちる"
+}
+n=0
+while read -r kind module rule; do
+  [ "$kind" = broken ] || continue
+  n=$((n + 1))
+  spawn broken_check "$module" "$rule"
 done <"$here/expected.txt"
 [ "$n" -gt 0 ] || fail "expected.txt に broken の行が無い（見本を回していない）"
 
 # 5. 下書きを調べる口の残りの確かめ
 # 手を入れていない写し
-draft_copy same
-draft_run same "$tmp/draft/same"
-if [ "$code" -ne 0 ] || ! grep -q "^ok   model/check --draft: 規則は全部通った" "$tmp/draft/same.out"; then
-  draft_show same
-  fail "下書きを調べる口: 手を入れていない写しが通らない（終了コード $code）"
-fi
-echo "ok   下書きを調べる口: 手を入れていない写しは終了コード 0"
+draft_same() {
+  draft_copy same
+  draft_run same "$tmp/draft/same"
+  if [ "$code" -ne 0 ] || ! grep -q "^ok   model/check --draft: 規則は全部通った" "$tmp/draft/same.out"; then
+    draft_show same
+    fail "下書きを調べる口: 手を入れていない写しが通らない（終了コード $code）"
+  fi
+  echo "ok   下書きを調べる口: 手を入れていない写しは終了コード 0"
+}
+spawn draft_same
 # 状態の数が控えと違い、規則は守る写し（設定の変更の行動 MergeSettingChanges を Next から外す）
-draft_copy fewer
-grep -q ' \\/ MergeSettingChanges' "$tmp/draft/fewer/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla の Next に MergeSettingChanges が無い（状態の数が違う写しを作れない。確かめの作り方を直す）"
-sed -i 's/ \\\/ MergeSettingChanges//' "$tmp/draft/fewer/IssueLife.tla"
-! grep -q ' \\/ MergeSettingChanges' "$tmp/draft/fewer/IssueLife.tla" || fail "下書きを調べる口: 写しの Next から MergeSettingChanges を外せない"
-draft_run fewer "$tmp/draft/fewer"
-fewer=$(sed -n 's/^ok   状態の数 \([0-9]*\)（控えとは比べていない）$/\1/p' "$tmp/draft/fewer.out")
-if [ "$code" -ne 0 ] || [ -z "$fewer" ] || [ "$fewer" = "$want" ]; then
-  draft_show fewer
-  fail "下書きを調べる口: 状態の数が控えと違う写しが通らない（終了コード $code・状態の数 ${fewer:-なし}・控え $want）"
-fi
-for w in expected.txt broken/ issue-map.txt process/states/issue.yaml; do
-  grep -q "^飛ばす: .*$w" "$tmp/draft/fewer.out" || { draft_show fewer; fail "下書きを調べる口: 飛ばした確かめ（$w）が出力に無い"; }
-done
-echo "ok   下書きを調べる口: 状態の数 $fewer（控え $want）の写しも規則を守れば終了コード 0 で、飛ばした確かめの名前を書く"
+draft_fewer() {
+  draft_copy fewer
+  grep -q ' \\/ MergeSettingChanges' "$tmp/draft/fewer/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla の Next に MergeSettingChanges が無い（状態の数が違う写しを作れない。確かめの作り方を直す）"
+  sed -i 's/ \\\/ MergeSettingChanges//' "$tmp/draft/fewer/IssueLife.tla"
+  ! grep -q ' \\/ MergeSettingChanges' "$tmp/draft/fewer/IssueLife.tla" || fail "下書きを調べる口: 写しの Next から MergeSettingChanges を外せない"
+  draft_run fewer "$tmp/draft/fewer"
+  fewer=$(sed -n 's/^ok   状態の数 \([0-9]*\)（控えとは比べていない）$/\1/p' "$tmp/draft/fewer.out")
+  if [ "$code" -ne 0 ] || [ -z "$fewer" ] || [ "$fewer" = "$want" ]; then
+    draft_show fewer
+    fail "下書きを調べる口: 状態の数が控えと違う写しが通らない（終了コード $code・状態の数 ${fewer:-なし}・控え $want）"
+  fi
+  for w in expected.txt broken/ issue-map.txt process/states/issue.yaml; do
+    grep -q "^飛ばす: .*$w" "$tmp/draft/fewer.out" || { draft_show fewer; fail "下書きを調べる口: 飛ばした確かめ（$w）が出力に無い"; }
+  done
+  echo "ok   下書きを調べる口: 状態の数 $fewer（控え $want）の写しも規則を守れば終了コード 0 で、飛ばした確かめの名前を書く"
+}
+spawn draft_fewer
 # 予約の写しでだけ起きる破れ（dispatcher の取り込み DispatcherUpdates を Next から外す。積んだ課題の写しでは起きない動きなので、
 # 下書きの口が予約の写しも回さなければ素通りする）
-draft_copy noupdate
-grep -q ' \\/ DispatcherUpdates' "$tmp/draft/noupdate/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla の Next に DispatcherUpdates が無い（確かめの作り方を直す）"
-sed -i 's/ \\\/ DispatcherUpdates//' "$tmp/draft/noupdate/IssueLife.tla"
-! grep -q ' \\/ DispatcherUpdates' "$tmp/draft/noupdate/IssueLife.tla" || fail "下書きを調べる口: 写しの Next から DispatcherUpdates を外せない"
-draft_run noupdate "$tmp/draft/noupdate"
-if [ "$code" -eq 0 ] || ! grep -q "^FAIL 下書きが規則 R25_MergeWithoutRebase を破った" "$tmp/draft/noupdate.out"; then
-  draft_show noupdate
-  fail "下書きを調べる口: 取り込みを外した写しが R25_MergeWithoutRebase の破れで落ちない（終了コード $code。予約の写しを回していない）"
-fi
-echo "ok   下書きを調べる口: 取り込みを外した写しは、予約の写しで R25_MergeWithoutRebase の破れを出して終了コード $code で落ちる"
+draft_noupdate() {
+  draft_copy noupdate
+  grep -q ' \\/ DispatcherUpdates' "$tmp/draft/noupdate/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla の Next に DispatcherUpdates が無い（確かめの作り方を直す）"
+  sed -i 's/ \\\/ DispatcherUpdates//' "$tmp/draft/noupdate/IssueLife.tla"
+  ! grep -q ' \\/ DispatcherUpdates' "$tmp/draft/noupdate/IssueLife.tla" || fail "下書きを調べる口: 写しの Next から DispatcherUpdates を外せない"
+  draft_run noupdate "$tmp/draft/noupdate"
+  if [ "$code" -eq 0 ] || ! grep -q "^FAIL 下書きが規則 R25_MergeWithoutRebase を破った" "$tmp/draft/noupdate.out"; then
+    draft_show noupdate
+    fail "下書きを調べる口: 取り込みを外した写しが R25_MergeWithoutRebase の破れで落ちない（終了コード $code。予約の写しを回していない）"
+  fi
+  echo "ok   下書きを調べる口: 取り込みを外した写しは、予約の写しで R25_MergeWithoutRebase の破れを出して終了コード $code で落ちる"
+}
+spawn draft_noupdate
 # 設定で先の無い状態の検査を切った写し（Next を FALSE にし、REACH の行を外す。切れると、先の無い状態だけでも通ってしまう）
-draft_copy nodeadlock
-sed -i '/^\\\* REACH /d' "$tmp/draft/nodeadlock/IssueRules.cfg"
-echo "CHECK_DEADLOCK FALSE" >>"$tmp/draft/nodeadlock/IssueRules.cfg"
-grep -q '^Next ==$' "$tmp/draft/nodeadlock/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla に「Next ==」の行が無い（確かめの作り方を直す）"
-sed -i 's/^Next ==$/Next == FALSE\nOldNext ==/' "$tmp/draft/nodeadlock/IssueLife.tla"
-draft_run nodeadlock "$tmp/draft/nodeadlock"
-if [ "$code" -eq 0 ] || ! grep -q "^FAIL IssueRules.cfg に CHECK_DEADLOCK の行がある" "$tmp/draft/nodeadlock.out"; then
-  draft_show nodeadlock
-  fail "下書きを調べる口: 設定で先の無い状態の検査を切った写しが落ちない（終了コード $code）"
-fi
-echo "ok   下書きを調べる口: 設定で先の無い状態の検査を切った写しは終了コード $code で落ちる"
+draft_nodeadlock() {
+  draft_copy nodeadlock
+  sed -i '/^\\\* REACH /d' "$tmp/draft/nodeadlock/IssueRules.cfg"
+  echo "CHECK_DEADLOCK FALSE" >>"$tmp/draft/nodeadlock/IssueRules.cfg"
+  grep -q '^Next ==$' "$tmp/draft/nodeadlock/IssueLife.tla" || fail "下書きを調べる口: 写しの IssueLife.tla に「Next ==」の行が無い（確かめの作り方を直す）"
+  sed -i 's/^Next ==$/Next == FALSE\nOldNext ==/' "$tmp/draft/nodeadlock/IssueLife.tla"
+  draft_run nodeadlock "$tmp/draft/nodeadlock"
+  if [ "$code" -eq 0 ] || ! grep -q "^FAIL IssueRules.cfg に CHECK_DEADLOCK の行がある" "$tmp/draft/nodeadlock.out"; then
+    draft_show nodeadlock
+    fail "下書きを調べる口: 設定で先の無い状態の検査を切った写しが落ちない（終了コード $code）"
+  fi
+  echo "ok   下書きを調べる口: 設定で先の無い状態の検査を切った写しは終了コード $code で落ちる"
+}
+spawn draft_nodeadlock
+drain
 echo "ok   model/check: 全部通った"
