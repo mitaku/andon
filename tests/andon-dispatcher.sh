@@ -707,9 +707,9 @@ mpoll() { # mpoll <id>: その課題だけ、次の merge で PR の head を聞
 }
 hv() { jq -r --arg t "$1" '.[$t] | "\(.decision) \(.sha)"' "$mergerec"; }
 polls() { grep -cx 'poll 7' "$tmp/gh/reads" || true; }   # merge が PR の head を聞いた回数（偽の gh が読みの種類を reads に足す）
-to_gate() { # to_gate <id> <path>: 担当が commit・PR・レビュー（指摘なし）・ready まで進め、dispatcher が gate を回す
+to_gate() { # to_gate <id> <path> [<report の引数>…]: 担当が commit・PR・レビュー（指摘なし）・ready まで進め、dispatcher が gate を回す
     work "$1" "$2"
-    as_worker "$1" report --pr https://github.com/example/app/pull/7
+    as_worker "$1" report --pr https://github.com/example/app/pull/7 "${@:3}"
     as_worker "$1" review-request
     dispatcher
     review_by "$(kanban list --all --json | jq -r --arg p "$1" '[.[] | select(.parent == $p)] | last | .id')" '[]'
@@ -2154,7 +2154,7 @@ retire "$pa"
 
 # 2. gate が自動で通して片付けた課題（merge: auto）でも同じ
 pb=$(newtask 'Artifact を自動のマージで' auto)
-to_gate "$pb" docs/a.md
+to_gate "$pb" docs/a.md --data '{"acceptance": [{"id": "1", "result": "pass", "evidence": "go test ./...", "text": "判定が同じ。"}]}'
 pub_wait
 kanban show "$pb" --json | jq -e '.issue.status == "done"' >/dev/null || die "前提: 自動で通して片付けていない: $(kanban show "$pb" --json | jq -c .issue)"
 [ "$(put_of $vput "$head")" = 1 ] && [ "$(put_of $rput "$head")" = 1 ] || die "自動で片付けた課題で 1 回ずつ届かない: $(cat "$tmp/gh/artifacts") $(pubjson "$pb")"
@@ -2212,7 +2212,7 @@ chmod 755 "$L/issues/$pz/library/artifacts"
 # 3. PUT に 503 を返すと、3 回で打ち直しを止め、published.json に理由が残る。失敗は dispatcher のログに 1 行で、通知も問いも出さない
 pc=$(newtask 'Artifact の PUT が 503' person)
 work "$pc" docs/a.md
-as_worker "$pc" report --pr https://github.com/example/app/pull/7
+as_worker "$pc" report --pr https://github.com/example/app/pull/7 --data '{"acceptance": [{"id": "1", "result": "pass", "evidence": "go test ./...", "text": "判定が同じ。"}]}'
 as_worker "$pc" review-request
 dispatcher
 gate_through "$pc"
