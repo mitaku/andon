@@ -52,6 +52,32 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			ids = append(ids, t.Str("id"))
 		}
 	}
+	slug, repo := c.l.Slug, c.issue.Str("repo")
+	wt, branch := c.issue.Path("worktree"), c.issue.Str("branch")
+	repoDir, cloneNote := "", ""
+	var gd *spawn.GitDir
+	if repo != "" {
+		d, err := repoDirOf(repo)
+		if err != nil {
+			return err
+		}
+		repoDir = d
+		// clone の git は、最初に確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir）。git -C だけで打つと、置き場が repo でないとき
+		// （途中で差し替わったときも）、外側の repo の branch と worktree の印を消す。clone を開けないのは、置き場が無いときと、
+		// worktree も branch も無い課題（clone で片付けるものが無い）のときだけ許す（gd は nil で、git を打たない）
+		var openErr error
+		if gd, openErr = spawn.OpenGitDir(d); openErr == nil {
+			defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+		} else {
+			if _, err := os.Lstat(d); !errors.Is(err, os.ErrNotExist) && (wt != "" || branch != "") {
+				return fail("%s の clone を確かめられないので片付けない（端末・worktree に触っていない）: %v", c.id, openErr)
+			}
+			if branch != "" {
+				cloneNote = fmt.Sprintf(" clone の置き場 %s が無いので、branch %s が残っているかは見ていない", d, branch)
+			}
+		}
+	}
+
 	// dispatcher がマージした課題は、マージの巡で閉じられなかった前の head の gate の問いを、数える前に閉じ直す
 	if head := c.mergedGateHead(); head != "" {
 		var res contract.Merge
@@ -62,26 +88,6 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	}
 	if err := c.closable(ids); err != nil {
 		return err
-	}
-
-	slug, repo := c.l.Slug, c.issue.Str("repo")
-	wt, branch := c.issue.Path("worktree"), c.issue.Str("branch")
-	repoDir := ""
-	var gd *spawn.GitDir
-	if repo != "" {
-		d, err := repoDirOf(repo)
-		if err != nil {
-			return err
-		}
-		repoDir = d
-		// clone の git は、最初に確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir）。git -C だけで打つと、置き場が repo でないとき
-		// （途中で差し替わったときも）、外側の repo の branch と worktree の印を消す。置き場が無ければ、clone で片付けるものは無い（gd は nil）
-		if _, err := os.Lstat(d); !errors.Is(err, os.ErrNotExist) {
-			if gd, err = spawn.OpenGitDir(d); err != nil {
-				return fail("%s の clone を確かめられないので片付けない（端末・worktree に触っていない）: %v", c.id, err)
-			}
-			defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
-		}
 	}
 
 	if repo == "" && wt != "" {
@@ -145,7 +151,7 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 				return fail("%s は %s の worktree（branch %s）でない", wt, repoDir, branch)
 			}
 			own = true
-			dirty, err := gitIn(wt, "status", "--porcelain")
+			dirty, err := git(wt, "status", "--porcelain")
 			if err != nil {
 				return fail("worktree を読めない: %s", wt)
 			}
@@ -202,7 +208,7 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 		return err
 	}
 
-	kept := ""
+	kept := cloneNote
 	if repoDir != "" {
 		if own {
 			args := []string{"worktree", "remove", wt}

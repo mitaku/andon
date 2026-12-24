@@ -10,7 +10,7 @@ import (
 // leftover は、消えた worktree の印が clone に残っていれば片付け残しと読む。clone の置き場が repo でない（外側の repo の中のフォルダ・
 // それを指す symlink）ときは、外側の repo の worktree の一覧を課題のものと読まない。
 func TestLeftoverStaysInClone(t *testing.T) {
-	for shape, want := range map[string]bool{"clone": true, "repo でないフォルダ": false, "symlink": false} {
+	for shape, want := range map[string]bool{"clone": true, "clone を指す symlink": true, "repo でないフォルダ": false, "symlink": false} {
 		t.Run(shape, func(t *testing.T) {
 			d, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
@@ -37,6 +37,12 @@ func TestLeftoverStaysInClone(t *testing.T) {
 			case "clone":
 				g("clone", "-q", outer, repo)
 				from = repo
+			case "clone を指す symlink":
+				from = filepath.Join(d, "real")
+				g("clone", "-q", outer, from)
+				if err := os.Symlink(from, repo); err != nil {
+					t.Fatal(err)
+				}
 			case "symlink":
 				plain := filepath.Join(outer, "plain")
 				if err := os.Mkdir(plain, 0o755); err != nil {

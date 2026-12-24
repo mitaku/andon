@@ -498,7 +498,8 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	// origin に届かなければ判定しない（終了コード 3。網の切れ目や、ほかの worktree の fetch と ref の鍵を取り合ったときに、
 	// 取り込んだだけの PR を担当へ差し戻さない。dispatcher が次の巡で回し直す）。origin に届けば head をもう 1 度取りにいき
 	// （鍵の取り合いが 1 回目だけだった）、それでも head だけが取れなければ、head は origin に無く取り込みの形ではない。
-	// worktree が無いときも、形を見ずに今までどおり差し戻す
+	// worktree が無いときも、形を見ずに今までどおり差し戻す。フォルダは在るのに repo でない（.git が消えた）ときは、外側の repo を
+	// 読まずに判定しない（回し直しても直らないので、gate の問いになる）
 	var chain []string
 	if rep.Commit != head && !stacked && contract.IsSHA(rep.Commit) && pv.BaseRefName == cr.DefaultBranch {
 		dir := t.Path("worktree")

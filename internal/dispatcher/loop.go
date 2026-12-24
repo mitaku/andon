@@ -683,7 +683,7 @@ type span struct {
 // git は、確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir。addReviewerWorktree と同じ）。置き場が repo でなければ Unknown。
 // git -C だけで打つと、置き場が差し替わったとき、外側の repo を読んで範囲を決め、外側の repo に commit を取る。
 // 取る前に、clone の remote が url の repo を指すかを照らす（CheckRemote）。置き場が別の repo の clone に入れ替わっていれば取らず、わけを Why に
-// 返す。手元に在る commit どうしの祖先の関係は、どの repo で読んでも同じなので、読むだけの所では照らさない。
+// 返す。手元に在る commit どうしの祖先の関係は（浅い clone を除いて）どの repo で読んでも同じなので、読むだけの所では照らさない。
 func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	gd, err := spawn.OpenGitDir(dir)
 	if err != nil {

@@ -47,6 +47,7 @@ type resumePlan struct {
 	BriefPath    string       `json:"brief_path"`
 	Checks       []startCheck `json:"checks"`
 	repoDir      string
+	gd           *spawn.GitDir // 計画で確かめて開いた clone（戻す手も同じ置き場で打つ。使い終えたら close）
 	command      *string
 	agentLabels  map[string]string // 前の端末のラベル（控えた印 scope を見る）
 }
@@ -68,15 +69,17 @@ func FreshMessage(slug, id, brief, report, guide string) string {
 	return spawn.FirstMessage(slug, id, brief) + guide + fmt.Sprintf("\n前の担当の会話は続けられなかった。前の担当の報告 `%s`（あれば）を読み、worktree と kanban の今の状態から続ける。", report)
 }
 
-// addWorktree は、無くなった worktree を clone から戻し、何で戻したか（branch か commit）を返す。
+// close は、計画で開いた clone を閉じる。
+func (p *resumePlan) close() {
+	if p.gd != nil {
+		p.gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	}
+}
+
+// addWorktree は、無くなった worktree を、計画で確かめて開いた clone（p.gd）から戻し、何で戻したか（branch か commit）を返す。
 func (p *resumePlan) addWorktree() (string, error) {
 	// clone の git は、確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir）。置き場が差し替わっていれば、外側の repo に worktree を戻さない
-	gd, err := spawn.OpenGitDir(p.repoDir)
-	if err != nil {
-		return "", fail("clone を確かめられない: %v。kanban は変えていない", err)
-	}
-	defer gd.Close()               //nolint:errcheck // 確かめに開いたフォルダ
-	gitAt(gd, "worktree", "prune") //nolint:errcheck // prune は消えた worktree の印を掃くだけで、試すだけ
+	gitAt(p.gd, "worktree", "prune") //nolint:errcheck // prune は消えた worktree の印を掃くだけで、試すだけ
 	mk := func(path string) error { return os.MkdirAll(filepath.Dir(path), 0o755) }
 	if strings.HasPrefix(p.Worktree, spawn.WorktreeHome()+string(filepath.Separator)) {
 		mk = spawn.MakeWorktreeDir
@@ -88,7 +91,7 @@ func (p *resumePlan) addWorktree() (string, error) {
 	if p.Reviewer {
 		add, at = []string{"worktree", "add", "-q", "--detach", p.Worktree, p.Commit}, "commit "+p.Commit+"（detached）"
 	}
-	if _, err := gitAt(gd, add...); err != nil {
+	if _, err := gitAt(p.gd, add...); err != nil {
 		return "", fail("worktree を戻せない: %v。kanban は変えていない", err)
 	}
 	return at, nil
@@ -103,6 +106,7 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	if err != nil {
 		return err
 	}
+	defer p.close()
 	if dry {
 		if asJSON {
 			stdout.Write(contract.Marshal(p))
@@ -395,23 +399,22 @@ func (c *ctx) restorePlan(p *resumePlan) error {
 	if p.Branch != slug+"/"+id && !strings.HasPrefix(p.Branch, slug+"/"+id+"-") {
 		return fail("%s の branch が %s/%s- で始まらない: %s", id, slug, id, p.Branch)
 	}
-	gd, err := spawn.OpenGitDir(p.repoDir)
-	if err != nil {
+	var err error
+	if p.gd, err = spawn.OpenGitDir(p.repoDir); err != nil {
 		return fail("clone を確かめられない: %v", err)
 	}
-	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	fi, err := os.Lstat(p.Worktree)
 	switch {
 	case err == nil && fi.Mode()&os.ModeSymlink != 0:
 		return fail("%s の worktree が symlink: %s", id, p.Worktree)
 	case err == nil:
-		if !Pair(gd, p.Worktree, "branch refs/heads/"+p.Branch) {
+		if !Pair(p.gd, p.Worktree, "branch refs/heads/"+p.Branch) {
 			return fail("%s は %s の worktree（branch %s）でない。触らない", p.Worktree, p.repoDir, p.Branch)
 		}
 		p.Restore = "keep"
 		p.check("worktree", "ok", "%s はある（触らない）", p.Worktree)
 	case os.IsNotExist(err):
-		if _, err := gitAt(gd, "show-ref", "--verify", "--quiet", "refs/heads/"+p.Branch); err != nil {
+		if _, err := gitAt(p.gd, "show-ref", "--verify", "--quiet", "refs/heads/"+p.Branch); err != nil {
 			return fail("worktree %s が無く、branch %s も %s に無い（戻せない）", p.Worktree, p.Branch, p.repoDir)
 		}
 		p.Restore = "add"
@@ -459,23 +462,21 @@ func (c *ctx) reviewerRestorePlan(p *resumePlan) error {
 	if !ok {
 		return fail("%s の worktree が置き場（%s）でない: %s", id, spawn.WorktreePath(p.repoDir, slug, id), p.Worktree)
 	}
-	gd, err := spawn.OpenGitDir(p.repoDir)
-	if err != nil {
+	if p.gd, err = spawn.OpenGitDir(p.repoDir); err != nil {
 		return fail("clone を確かめられない: %v", err)
 	}
-	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	fi, err := os.Lstat(p.Worktree)
 	switch {
 	case err == nil && fi.Mode()&os.ModeSymlink != 0:
 		return fail("%s の worktree が symlink: %s", id, p.Worktree)
 	case err == nil:
-		if !Pair(gd, p.Worktree, "detached") {
+		if !Pair(p.gd, p.Worktree, "detached") {
 			return fail("%s は %s の detached の worktree でない。触らない", p.Worktree, p.repoDir)
 		}
 		p.Restore = "keep"
 		p.check("worktree", "ok", "%s はある（触らない）", p.Worktree)
 	case os.IsNotExist(err):
-		if _, err := gitAt(gd, "cat-file", "-e", p.Commit+"^{commit}"); err != nil {
+		if _, err := gitAt(p.gd, "cat-file", "-e", p.Commit+"^{commit}"); err != nil {
 			return fail("worktree %s が無く、commit %s も %s に無い（戻せない）", p.Worktree, p.Commit, p.repoDir)
 		}
 		p.Restore = "add"

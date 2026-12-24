@@ -148,8 +148,8 @@ func (c *ctx) impactOf(t ledger.Issue, gd *spawn.GitDir, sha string, merged []st
 			it.Error = "worktree を確かめられない: " + wt
 			return it
 		} else if err == nil {
-			dirty, err1 := gitIn(wt, "diff", "--name-only", "--no-renames", "HEAD")
-			untracked, err2 := gitIn(wt, "ls-files", "--others", "--exclude-standard")
+			dirty, err1 := git(wt, "diff", "--name-only", "--no-renames", "HEAD")
+			untracked, err2 := git(wt, "ls-files", "--others", "--exclude-standard")
 			if err1 != nil || err2 != nil {
 				it.Error = "worktree の commit していない変更が読めない: " + wt
 				return it

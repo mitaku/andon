@@ -24,6 +24,17 @@ func TestCheckRemote(t *testing.T) {
 		{"scp の形の SSH", []string{"origin", "git@github.com:example/app.git"}, true},
 		{"ssh:// の形", []string{"origin", "ssh://git@github.com/example/app"}, true},
 		{"origin が fork で upstream が元の repo", []string{"origin", "https://github.com/me/app", "upstream", url}, true},
+		{"既定のポート", []string{"origin", "https://github.com:443/example/app"}, true},
+		{"ssh:// の既定のポート", []string{"origin", "ssh://git@github.com:22/example/app.git"}, true},
+		{"443 番の SSH", []string{"origin", "ssh://git@ssh.github.com:443/example/app.git"}, true},
+		{"www.", []string{"origin", "https://www.github.com/example/app"}, true},
+		{"重なった /", []string{"origin", "https://github.com//example/app"}, true},
+		{"ユーザー名の無い scp の形", []string{"origin", "github.com:example/app.git"}, true},
+		{"token の問い合わせつき", []string{"origin", url + "?access_token=secret"}, true},
+		{"別の repo の問い合わせつき", []string{"origin", "https://github.com/example/other?access_token=secret"}, false},
+		{"scheme の無い資格情報つき", []string{"origin", "x:secret@github.com/example/other"}, false},
+		{"別のポート", []string{"origin", "https://github.com:8443/example/app"}, false},
+		{"ssh の別名のホスト", []string{"origin", "git@github-work:example/app.git"}, false},
 		{"別の repo", []string{"origin", "https://x:secret@github.com/example/other"}, false},
 		{"名前が前の部分だけ同じ", []string{"origin", url + "2"}, false},
 		{"別のホスト", []string{"origin", "https://example.com/example/app"}, false},
@@ -77,6 +88,24 @@ func TestCheckRemoteInsteadOf(t *testing.T) {
 		if err := gd.CheckRemote(url); err != nil {
 			t.Errorf("remote %s: %v", u, err)
 		}
+	}
+	// 手元のパスの別の書き方
+	for _, u := range []string{outer + "/.git", "file://localhost" + outer, "file://" + outer + "/"} {
+		g("-C", clone, "remote", "set-url", "origin", u)
+		if err := gd.CheckRemote(outer); err != nil {
+			t.Errorf("remote %s: %v", u, err)
+		}
+	}
+	// 利用者の git の設定に在る remote では通さない
+	g("-C", clone, "config", "--unset", "url.git@github.com:.insteadOf")
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	g("config", "--global", "remote.up.url", url)
+	if !strings.Contains(g("-C", clone, "remote", "-v"), url) {
+		t.Fatal("前提: 利用者の設定の remote が remote -v に出ない")
+	}
+	if err := gd.CheckRemote(url); err == nil {
+		t.Error("利用者の設定の remote で、別の repo の clone を通した")
 	}
 	if err := gd.CheckRemote(""); err == nil {
 		t.Error("空の URL を通した")
