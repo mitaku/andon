@@ -91,3 +91,60 @@ func TestDetachedAtStaysInClone(t *testing.T) {
 		}
 	}
 }
+
+// clone の置き場が別の repo の正しい clone に入れ替わっていれば、再レビューの範囲の読みもレビュアーの worktree を切る手も、その repo に
+// commit を取らない。範囲はわけを添えて「確かめられない」か、base を空のまま返し、worktree は作らない。
+func TestReviewerGitRefusesOtherRepo(t *testing.T) {
+	other, prev, head, _ := outerRepo(t) // 別の repo の clone に当たる（prev・head は持つ）
+	d := t.TempDir()
+	t.Setenv("ANDON_WORKSPACE", filepath.Join(d, "ws"))
+	g := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin := filepath.Join(d, "origin")
+	g("init", "-q", "-b", "main", origin)
+	g("-C", origin, "commit", "-q", "--allow-empty", "-m", "far")
+	far := g("-C", origin, "rev-parse", "HEAD")
+	g("-C", other, "remote", "add", "origin", filepath.Join(d, "other-origin"))
+	g("-C", other, "checkout", "-q", "--orphan", "side")
+	g("-C", other, "commit", "-q", "--allow-empty", "-m", "side")
+	side := g("-C", other, "rev-parse", "HEAD")
+
+	bin := filepath.Join(d, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho "+far+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fetched := func() bool { return exec.Command("git", "-C", other, "cat-file", "-e", far).Run() == nil }
+
+	if sp := reviewSpan(other, origin, "", far, head, "", ""); !sp.Unknown || !strings.Contains(sp.Why, "の clone でない") || fetched() {
+		t.Errorf("前の回の commit: 範囲 = %+v、取った = %v", sp, fetched())
+	}
+	if sp := reviewSpan(other, origin, "", side, head, "", ""); !sp.Rebased || sp.Old != "" || !strings.Contains(sp.Why, "の clone でない") || fetched() {
+		t.Errorf("PR の base: 範囲 = %+v、取った = %v", sp, fetched())
+	}
+	wt := filepath.Join(d, "ws", ".worktrees", "app", "demo-D-1-r1")
+	if err := addReviewerWorktree(other, origin, wt, far); err == nil || !strings.Contains(err.Error(), "の clone でない") || fetched() {
+		t.Errorf("worktree: %v、取った = %v", err, fetched())
+	}
+	if _, err := os.Stat(wt); err == nil {
+		t.Error("別の repo の clone から worktree を切った")
+	}
+	// 手元に在る commit どうしの祖先の関係は、取らずに読める
+	if sp := reviewSpan(other, origin, "", prev, head, "", ""); sp != (span{}) {
+		t.Errorf("手元の commit の範囲 = %+v", sp)
+	}
+	// 対照: 同じ clone でも、remote が url を指せば取る
+	g("-C", other, "remote", "set-url", "origin", origin)
+	if sp := reviewSpan(other, origin, "", far, head, "", ""); !sp.Rebased || !fetched() {
+		t.Errorf("正しい clone で取らない: %+v", sp)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"andon/internal/delegate"
 	"andon/internal/gate"
 	"andon/internal/ledger"
+	"andon/internal/spawn"
 )
 
 const exitNotMerged = 4
@@ -60,10 +61,17 @@ func (c *ctx) impact(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := git(repoDir, "fetch", "--quiet", "origin"); err != nil {
+	// clone の git は、確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir）。git -C だけで打つと、置き場が repo でないとき、
+	// 外側の repo を取り直し、外側の repo の branch から影響を数える
+	gd, err := spawn.OpenGitDir(repoDir)
+	if err != nil {
+		return fail("clone を確かめられない: %v", err)
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	if _, err := gitAt(gd, "fetch", "--quiet", "origin"); err != nil {
 		return fail("origin を取り直せない: %v", err)
 	}
-	if _, err := git(repoDir, "cat-file", "-e", sha+"^{commit}"); err != nil {
+	if _, err := gitAt(gd, "cat-file", "-e", sha+"^{commit}"); err != nil {
 		return fail("マージの commit %s が %s に無い", sha, repoDir)
 	}
 	owner, name, number, ok := contract.ParsePR(rep.PR)
@@ -95,14 +103,14 @@ func (c *ctx) impact(stdout io.Writer) error {
 			continue
 		}
 		on, _, _ := ledger.Stacked(rows, t, cos) // 信じられる stacked_on だけを出す（担当が書いた値では積んだ課題にしない）
-		res.Issues = append(res.Issues, c.impactOf(t, repoDir, sha, res.Files, on))
+		res.Issues = append(res.Issues, c.impactOf(t, gd, sha, res.Files, on))
 	}
 	_, err = stdout.Write(contract.Marshal(res))
 	return err
 }
 
 // impactOf は1つの課題の事実を集める。
-func (c *ctx) impactOf(t ledger.Issue, repoDir, sha string, merged []string, stackedOn string) contract.ImpactIssue {
+func (c *ctx) impactOf(t ledger.Issue, gd *spawn.GitDir, sha string, merged []string, stackedOn string) contract.ImpactIssue {
 	id := t.Str("id")
 	it := contract.ImpactIssue{Issue: id, Title: t.Str("title"), Status: t.Str("status"), Agent: t.Str("agent"), Branch: t.Str("branch"),
 		ConflictFiles: []string{}, Overlap: []string{}, BriefRefs: []string{}}
@@ -114,22 +122,22 @@ func (c *ctx) impactOf(t ledger.Issue, repoDir, sha string, merged []string, sta
 	if b, err := os.ReadFile(filepath.Join(c.l.Dir, "issues", id, "brief.md")); err == nil {
 		it.BriefRefs = BriefRefs(string(b), merged)
 	}
-	head, err := git(repoDir, "rev-parse", "--verify", "--quiet", "refs/heads/"+it.Branch+"^{commit}")
+	head, err := gitAt(gd, "rev-parse", "--verify", "--quiet", "refs/heads/"+it.Branch+"^{commit}")
 	if err != nil || !contract.IsSHA(head) {
 		it.Error = "branch " + it.Branch + " が読めない"
 		return it
 	}
 	it.Head = head
-	if _, err := git(repoDir, "merge-base", "--is-ancestor", sha, head); err == nil {
+	if _, err := gitAt(gd, "merge-base", "--is-ancestor", sha, head); err == nil {
 		it.Contains = true
 		return it
 	}
-	base, err := git(repoDir, "merge-base", head, sha)
+	base, err := gitAt(gd, "merge-base", head, sha)
 	if err != nil {
 		it.Error = "マージの commit との merge-base が無い"
 		return it
 	}
-	changed, err := git(repoDir, "diff", "--name-only", "--no-renames", base, head)
+	changed, err := gitAt(gd, "diff", "--name-only", "--no-renames", base, head)
 	if err != nil {
 		it.Error = "branch の差分が読めない"
 		return it
@@ -151,7 +159,7 @@ func (c *ctx) impactOf(t ledger.Issue, repoDir, sha string, merged []string, sta
 		}
 	}
 	it.Overlap = Intersect(merged, files)
-	conflict, cf, err := mergeTree(repoDir, head, sha)
+	conflict, cf, err := mergeTree(gd, head, sha)
 	if err != nil {
 		it.Error = err.Error()
 		return it
@@ -160,8 +168,8 @@ func (c *ctx) impactOf(t ledger.Issue, repoDir, sha string, merged []string, sta
 	return it
 }
 
-func mergeTree(repoDir, head, sha string) (bool, []string, error) {
-	cmd := exec.Command("git", "-C", repoDir, "merge-tree", "--write-tree", "--name-only", "--no-messages", head, sha)
+func mergeTree(gd *spawn.GitDir, head, sha string) (bool, []string, error) {
+	cmd := gd.Command("merge-tree", "--write-tree", "--name-only", "--no-messages", head, sha)
 	out, err := cmd.Output()
 	var ee *exec.ExitError
 	switch {

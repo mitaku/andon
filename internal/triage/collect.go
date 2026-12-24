@@ -586,9 +586,13 @@ func (l *ledger) leftover(t ledgerIssue, terms map[string]bool) bool {
 			}
 			repo := filepath.Join(root, t.Repo)
 			if st, err := os.Stat(repo); err == nil && st.IsDir() {
-				out, err := exec.Command("git", "-C", repo, "worktree", "list", "--porcelain").Output()
+				// 置き場が正しい clone を指す symlink でも読む（読むだけなので、辿った先が repo の根ならよい）
+				if real, err := filepath.EvalSymlinks(repo); err == nil {
+					repo = real
+				}
+				out, err := gitIn(repo, "worktree", "list", "--porcelain")
 				if err == nil {
-					for _, ln := range strings.Split(string(out), "\n") {
+					for _, ln := range strings.Split(out, "\n") {
 						if ln == "worktree "+wt {
 							return true
 						}

@@ -110,7 +110,7 @@ func TestImpactChecksMoved(t *testing.T) {
 	c := &ctx{l: &ledger.Ledger{Dir: filepath.Join(tmp, "kanban")}}
 	merged := []string{"tests/x.sh", ".github/workflows/go.yml"}
 	for _, status := range []string{"review", "doing"} {
-		it := c.impactOf(ledger.Issue{"id": "A-2", "title": "A-2", "status": status, "branch": "old"}, repo, sha, merged, "")
+		it := c.impactOf(ledger.Issue{"id": "A-2", "title": "A-2", "status": status, "branch": "old"}, openClone(t, repo), sha, merged, "")
 		if it.Error != "" || it.Contains || it.Conflict || len(it.Overlap) != 0 || len(it.BriefRefs) != 0 {
 			t.Fatalf("%s の課題の事実が違う（見たいものを見ていない）: %+v", status, it)
 		}

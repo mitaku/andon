@@ -498,7 +498,8 @@ func run(id string, dry bool, stderr io.Writer) (*Record, string, error) {
 	// origin に届かなければ判定しない（終了コード 3。網の切れ目や、ほかの worktree の fetch と ref の鍵を取り合ったときに、
 	// 取り込んだだけの PR を担当へ差し戻さない。dispatcher が次の巡で回し直す）。origin に届けば head をもう 1 度取りにいき
 	// （鍵の取り合いが 1 回目だけだった）、それでも head だけが取れなければ、head は origin に無く取り込みの形ではない。
-	// worktree が無いときも、形を見ずに今までどおり差し戻す
+	// worktree が無いときも、形を見ずに今までどおり差し戻す。フォルダは在るのに repo でない（.git が消えた）ときは、外側の repo を
+	// 読まずに判定しない（回し直しても直らないので、gate の問いになる）
 	var chain []string
 	if rep.Commit != head && !stacked && contract.IsSHA(rep.Commit) && pv.BaseRefName == cr.DefaultBranch {
 		dir := t.Path("worktree")
@@ -793,6 +794,10 @@ func runChecks(repo, head string, cmds []string) ([]Check, error) {
 	}
 	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	git := gd.Command
+	// 置き場が別の repo の clone に入れ替わっていれば、その repo に取らない
+	if err := gd.CheckRemote("https://" + repo); err != nil {
+		return nil, fmt.Errorf("clone を確かめられない: %v", err)
+	}
 	if out, err := git("fetch", "-q", "https://"+repo, head).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("PR の head の fetch に失敗: %s", strings.TrimSpace(string(out)))
 	}

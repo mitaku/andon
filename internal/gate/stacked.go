@@ -30,6 +30,10 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	}
 	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	git := gitRun(gd.Command)
+	// 置き場が別の repo の clone に入れ替わっていれば、その repo に取らない
+	if err := gd.CheckRemote("https://" + repo); err != nil {
+		return nil, nil, fmt.Errorf("clone を確かめられない（積んだ課題の差分を分かれ目から数えられない）: %v", err)
+	}
 	if _, err := git("fetch", "-q", "https://"+repo, head); err != nil {
 		return nil, nil, fmt.Errorf("PR の head の fetch に失敗（積んだ課題の差分を分かれ目から数えられない）: %v", err)
 	}

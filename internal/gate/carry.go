@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,8 +38,15 @@ func FetchBase(dir, defaultBranch string) error {
 	return fetchOrigin(dir, "+refs/heads/"+defaultBranch+":refs/remotes/origin/"+defaultBranch)
 }
 
+// fetchOrigin は、dir を確かめて開いた置き場（spawn.OpenGitDir）で origin から refs を取る。git -C だけで打つと、dir が repo でないとき
+// （worktree の印が消えたフォルダなど）、外側の repo（セルの repo）に取り、外側の repo の remote-tracking を書き換える。
 func fetchOrigin(dir string, refs ...string) error {
-	if out, err := exec.Command("git", append([]string{"-C", dir}, spawn.GitHubHTTPS(append([]string{"fetch", "-q", "--no-tags", "origin"}, refs...)...)...)...).CombinedOutput(); err != nil {
+	gd, err := spawn.OpenGitDir(dir)
+	if err != nil {
+		return fmt.Errorf("取り込みの形を見る前の fetch に失敗: %v", err)
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	if out, err := gd.Command(spawn.GitHubHTTPS(append([]string{"fetch", "-q", "--no-tags", "origin"}, refs...)...)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("取り込みの形を見る前の fetch に失敗（%s）: %s", dir, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -60,8 +66,13 @@ func CarryChain(dir, head, report, defaultBranch string) []string {
 	if !contract.IsSHA(head) || !contract.IsSHA(report) || head == report {
 		return nil
 	}
+	gd, err := spawn.OpenGitDir(dir)
+	if err != nil {
+		return nil // git が読めない置き場は合わないと読む
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	git := func(args ...string) (string, bool) {
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+		out, err := gd.Command(args...).Output()
 		return strings.TrimSpace(string(out)), err == nil
 	}
 	main := "refs/remotes/origin/" + defaultBranch

@@ -352,6 +352,7 @@ func TestReviewSpanAcrossRebase(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	pr, url := "https://github.com/example/app/pull/7", filepath.Join(root, "nowhere")
+	git("remote", "add", "origin", url)
 	l := ledger.At(filepath.Join(t.TempDir(), "demo"))
 	brief := func(p, c string, sp span) string {
 		rep := &contract.Report{PR: pr, ReviewRequest: &contract.ReviewRequest{Round: 2, Limit: 2, Commit: c, Previous: &p, Reviewer: "codex-review"}}
