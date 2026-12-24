@@ -13,7 +13,7 @@
 | 3 | 行数は手元の差分を gate と同じ数え方で数え、数えられなければ段を求める | `internal/issue/issue.go`・`internal/gate/review.go` | 生きている |
 | 4 | 段が要るかは、`andon issue report` が PR の前に 1 行で知らせる | `internal/issue/issue.go` | 生きている |
 | 5 | 線に届かない変更では、3 つの観点と、足した検査の素通りを、担当が自分で当てる | `package/skills/worker/SKILL.md` | 生きている |
-| 6 | 反論の段の手順は別のファイルに移し、要る 2 つの場合だけ読む | `package/skills/worker/rebuttal.md` | 生きている |
+| 6 | 反論の段の手順は別のファイルに移し、要る 2 つの場合だけ読む | `package/skills/worker/rebuttal.md` | 生きている（2 つ目の場合は、減らす回の 3 回目で当て直しと変種の決まりと一緒に消した） |
 | 7 | 反論の段の中身は、手作業の手順の箇条を消すほかは変えない | `package/skills/worker/rebuttal.md` | 生きている |
 | 8 | 反論の段の文を丸ごと固定している検査を消す | この ADR | 生きている（残した 29b と 29c も、減らす回の 2 回目で消した） |
 | 9 | 振り返りが書く依頼書のレビューの行も、同じ線にする | `internal/retro/apply.go` | 生きている |
