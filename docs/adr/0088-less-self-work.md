@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 1 | 範囲は、反論の段・`AGENTS.md` の説明・減らす回の選び方の 3 つを減らすことにする | この ADR | 生きている |
 | 2 | 反論の段を通すのは、変更が 500 行以上のときだけにする | `internal/issue/issue.go` | 生きている |
-| 3 | 行数は手元の差分を gate と同じ数え方で数え、数えられなければ段を求める | `internal/issue/issue.go`・`internal/gate/review.go` | 生きている |
+| 3 | 行数は手元の差分を gate と同じ数え方で数え、数えられなければ段を求める | `internal/issue/issue.go`・`internal/gate/review.go` | 生きている（細部が挙げる 2 回目からの当て直しと変種の決まりは、減らす回の 3 回目で消した） |
 | 4 | 段が要るかは、`andon issue report` が PR の前に 1 行で知らせる | `internal/issue/issue.go` | 生きている |
 | 5 | 線に届かない変更では、3 つの観点と、足した検査の素通りを、担当が自分で当てる | `package/skills/worker/SKILL.md` | 生きている |
 | 6 | 反論の段の手順は別のファイルに移し、要る 2 つの場合だけ読む | `package/skills/worker/rebuttal.md` | 生きている（2 つ目の場合は、減らす回の 3 回目で当て直しと変種の決まりと一緒に消した） |
