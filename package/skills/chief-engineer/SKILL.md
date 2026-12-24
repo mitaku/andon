@@ -66,6 +66,7 @@ description: Chief of Staff（かオーナー）が `andon design start "<タイ
    **決めたことだけ**を書く（「オーナーが決めた」と書いた行が、オーナーの言っていないことを言っていたら欠陥）。捨てた案と「やらないこと」が一番役に立つ行。
    「依頼書に切る案」は、下の「文書の形」の PR の計画の形で書き、分ける 3 つの場合と並べ方を当ててから件を決める。
    文書を確定する前に `git fetch` で main を取り直し、ADR の番号だけでなく、文書に書いた見出しの番号と前提、同じ日に入った並行する ADR が決めた書き方（決定の索引など）も読み直す。書いている間に main が進み、番号や前提や書き方がずれることがある。
+   ADR の番号は、main のほかに、動いている Chief Engineer の課題の branch と worktree（`git worktree list` で引く）の `docs/adr/` も見て取り、確定の前にも重なりを見直す。repo に番号を取る command があれば、それで取る（Andon の repo は `tests/adr-new`。ADR の決まりは `docs/adr/README.md`）。
    Andon の repo では、ADR を書いたら `bash tests/words.sh` と `bash tests/adr-index.sh` を回す。
 
 ## 状態を動かす設計をモデルで調べる

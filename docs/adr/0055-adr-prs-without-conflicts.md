@@ -125,6 +125,7 @@ Chief Engineer が同時に何人も ADR を書くと、その PR が互いに�
 
 9. **2026-11-22 決まりは `AGENTS.md` の表と `docs/operate.md` に置き、Chief Engineer の skill は変えない。（Chief Engineer が決めた）** `AGENTS.md` の表を 3 か所直す。ADR の行の「守らせるもの」を、決めたこと 5 の検査が見るものに合わせる。「ADR の PR は `docs/adr/README.md` の一覧に触らない。一覧は、バージョンを切る PR が `tests/adr-index.sh --write-list` で置き換える」の行を足し、守らせるものを `tests/adr-index.sh`（一覧の見出しのバージョンを CHANGELOG と突き合わせる）にする。「ADR の番号は書き終える直前にも、ほかの worktree を見直す」の行を、「ADR は `tests/adr-new` で始める。番号を手で決めない」に替え、守らせるものを `tests/adr-index.sh`（同じ番号の 2 本で落ちる）にする。[operate.md](../operate.md) §14 の 1（CHANGELOG の節を足す PR）に、同じ PR で `bash tests/adr-index.sh --write-list` を打つことを足す。
    理由: Chief Engineer の skill は全部のセルに配る文で、ADR の決まりは「Andon の repo の `AGENTS.md` から辿る」と書いている。Andon の repo だけの決まりは repo に置く。skill を変えないので、セルへ当て直す手も要らない。
+   → 2026-12-24 に、skill を変えないとした所を改め、Chief Engineer の skill に、ADR の番号はほかの課題の branch と worktree の `docs/adr/` も見て取ることを足した。番号が再び重なったからである。
 
 10. **2026-11-22 実装の PR が一覧を移す。そのとき開いている ADR の PR は、自分の 1 行を外す。（Chief Engineer が決めた）** 決めたこと 2〜5 を実装する PR が、`README.md` の一覧の行を全部消し、`docs/adr/README.md` を置いて `--write-list` で一覧を書く。その PR がマージされた時点で開いている ADR の PR は、main を取り込み、自分が `README.md` に足した 1 行を外す。衝突はその 1 回で終わる。その ADR は、次のバージョンで一覧に出る。この ADR の PR と、いま書かれている 2 本（0053・0054）は、今の検査が求めるので、`README.md` に 1 行足す。
     理由: 検査を先に緩めて一覧をあとで移す 2 段にすると、同じ検査を 2 回直すことになる。開いている ADR の PR は数本で、1 回の取り込みで済む。
