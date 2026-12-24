@@ -122,6 +122,7 @@ tray の価値の仮説（ADR-0064）を、見る日に確かめた。2026-12-15
 7. **2026-12-23 Chief Engineer の入口と出口の決まりと、ダイアログに添える物の 3 行の線は変えない（Chief Engineer が決めた）。**
    理由: Chief Engineer は、問いをダイアログで出す。ダイアログが開いている間は、返事の本文が見えないことがある。問いの文は長くできないので、3 行を超える事実のまとめや案の比べは、ページに出すしかない。入口と出口のページは 26 日で 59 枚で、1 日に 2 枚ほどである。開かれたのは 12% だが、設計の判断でオーナーが詳しく見たいときの、ただ 1 つの置き場である。
    細部: `package/skills/chief-engineer/SKILL.md` と `package/skills/ask-one-by-one/SKILL.md` と [design.md](../design.md) §1.8 は変えない。
+   → 2026-12-24 に、`package/skills/ask-one-by-one/SKILL.md` を変えないとした所のうち、「手作業を見せるとき」の返事の線だけを改め、空行を除いて 10 行にした。ダイアログに添える物の 3 行の線は変えない。
 
 8. **2026-12-23 担当の skill の、報告が tray に送られると書く行を直す（Chief Engineer が決めた）。**
    細部: `package/skills/worker/SKILL.md` の §7 の「報告は `andon issue report` が tray に送る」で始まる行を、次の文案に置き換える。「報告は kanban に置かれ、オーナーはボードのカードと PR で読む。担当は報告を `andon file publish` で出さない。」

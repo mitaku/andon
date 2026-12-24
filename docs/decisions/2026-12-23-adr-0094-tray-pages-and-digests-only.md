@@ -3,6 +3,7 @@
 - 日付: 2026-12-23
 - 出典: ADR-0094（[adr/0094-tray-pages-and-digests-only.md](../adr/0094-tray-pages-and-digests-only.md)。Chief Engineer のテーマ。元は、tray の価値の仮説の観察が 2026-12-22 に外れたことと、オーナーの 2026-12-23 の入口の答え）。ADR-0064（[adr/0064-tray.md](../adr/0064-tray.md)）への 2026-12-23 の追記も、この記録が持つ
 - 覆す: [2026-11-27-adr-0064-tray.md](2026-11-27-adr-0064-tray.md) のうち、tray に上げる範囲（決めたこと 1）と、担当の報告を `andon issue report` が tray に送る所（決めたこと 12）と、Chief of Staff と環境メモの 3 行の線（決めたこと 13 の一部）
+- 覆された: [2026-12-24-adr-0094-hand-work-reply-line.md](2026-12-24-adr-0094-hand-work-reply-line.md)（一部）
 
 tray の価値の仮説は外れた。2026-12-15 から 12-21 の 7 日で、オーナーが開いた報告は 4 件で、撤退の条件に当たった。tray が動き始めてからの 26 日では、tray に在る 840 件のうち、開かれたのは 20 件だった。担当の報告は 716 件のうち 2 件で、役が URL を添えて出したページは 112 件のうち 18 件である。
 
