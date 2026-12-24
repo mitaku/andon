@@ -50,10 +50,10 @@ func TestGitSSHOrigin(t *testing.T) {
 			if exec.Command("git", "-C", repo, "ls-remote", "origin").Run() == nil {
 				t.Fatal("前提: 書き換えを渡さない git が origin に届いた")
 			}
-			if !AncestorOfMerged(repo, tip, head) {
+			if !AncestorOfMerged(openClone(t, repo), tip, head) {
 				t.Error("finish: PR の head を取ってこられない")
 			}
-			if _, err := git(repo, "fetch", "--quiet", "origin"); err != nil {
+			if _, err := gitAt(openClone(t, repo), "fetch", "--quiet", "origin"); err != nil {
 				t.Errorf("impact: %v", err)
 			}
 			if out, err := git(repo, "ls-remote", "--heads", "origin", "refs/heads/main"); err != nil || !strings.HasPrefix(out, head) {

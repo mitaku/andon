@@ -35,7 +35,7 @@ func TestMainCheckout(t *testing.T) {
 		{other, true},
 		{filepath.Join(tmp, "x"), false},
 	} {
-		if got := MainCheckout(repo, c.path); got != c.want {
+		if got := MainCheckout(openClone(t, repo), c.path); got != c.want {
 			t.Errorf("MainCheckout(%s) = %v, want %v", c.path, got, c.want)
 		}
 	}
@@ -92,21 +92,21 @@ func TestMergedPRHead(t *testing.T) {
 	report(`{"commit": "` + tip + `", "pr": "https://github.com/example/app/pull/7"}`)
 
 	view("MERGED", tip)
-	if got, why := c.mergedPRHead(repo, "x/T-0001"); got != tip {
+	if got, why := c.mergedPRHead(openClone(t, repo), "x/T-0001"); got != tip {
 		t.Errorf("MERGED で head が先と同じなのに消せない: %s", why)
 	}
 	view("OPEN", tip)
-	if got, why := c.mergedPRHead(repo, "x/T-0001"); got != "" || !strings.Contains(why, "MERGED でない") {
+	if got, why := c.mergedPRHead(openClone(t, repo), "x/T-0001"); got != "" || !strings.Contains(why, "MERGED でない") {
 		t.Errorf("OPEN の PR の branch を消そうとした: %q %q", got, why)
 	}
 	view("MERGED", tip)
 	run("commit", "-q", "--allow-empty", "-m", "after the PR")
 	run("checkout", "-q", "-B", "x/T-0001")
-	if got, why := c.mergedPRHead(repo, "x/T-0001"); got != "" || !strings.Contains(why, "commit が足されている") {
+	if got, why := c.mergedPRHead(openClone(t, repo), "x/T-0001"); got != "" || !strings.Contains(why, "commit が足されている") {
 		t.Errorf("PR のあとに commit が足された branch を消そうとした: %q %q", got, why)
 	}
 	os.WriteFile(filepath.Join(tmp, "fail"), nil, 0o644)
-	if got, _ := c.mergedPRHead(repo, "x/T-0001"); got != "" {
+	if got, _ := c.mergedPRHead(openClone(t, repo), "x/T-0001"); got != "" {
 		t.Error("PR が読めないのに消そうとした")
 	}
 }
@@ -156,16 +156,16 @@ func TestBranchCheckedOut(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	if !branchCheckedOut(repo, "topic") {
+	if !branchCheckedOut(openClone(t, repo), "topic") {
 		t.Error("worktree が使っている branch を使用中と見ない")
 	}
-	if branchCheckedOut(repo, "other") {
+	if branchCheckedOut(openClone(t, repo), "other") {
 		t.Error("誰も使っていない branch を使用中と見た")
 	}
 	if out, err := exec.Command("git", "-C", repo, "worktree", "remove", wt).CombinedOutput(); err != nil {
 		t.Fatalf("worktree remove: %v %s", err, out)
 	}
-	if branchCheckedOut(repo, "topic") {
+	if branchCheckedOut(openClone(t, repo), "topic") {
 		t.Error("worktree を消したあとも使用中と見た")
 	}
 }
@@ -187,13 +187,13 @@ func TestDeleteBranch(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	if kept := deleteBranch(repo, "free"); kept != "" {
+	if kept := deleteBranch(openClone(t, repo), "free"); kept != "" {
 		t.Errorf("消せる branch で理由を返した: %q", kept)
 	}
 	if _, err := git(repo, "rev-parse", "--verify", "refs/heads/free"); err == nil {
 		t.Error("消せる branch が残った")
 	}
-	kept := deleteBranch(repo, "used")
+	kept := deleteBranch(openClone(t, repo), "used")
 	if !strings.Contains(kept, "branch used は消せなかったので残した") {
 		t.Errorf("消せなかった branch で理由を返さない: %q", kept)
 	}
@@ -251,21 +251,21 @@ func TestMergedPRHeadBehind(t *testing.T) {
 	os.WriteFile(c.reportPath(), []byte(`{"commit": "`+tip+`", "pr": "https://github.com/example/app/pull/7"}`), 0o644)
 	os.WriteFile(filepath.Join(tmp, "view"), []byte(`{"state":"MERGED","headRefOid":"`+merged+`"}`), 0o644)
 
-	if got, why := c.mergedPRHead(repo, "x/T-0001"); got != tip {
+	if got, why := c.mergedPRHead(openClone(t, repo), "x/T-0001"); got != tip {
 		t.Fatalf("取り込みの前の head に止まった branch を片付けない: %q %q", got, why)
 	}
 	// 手元で commit を足した branch は、PR の head の祖先でないので残す
 	g(repo, "checkout", "-q", "x/T-0001")
 	g(repo, "commit", "-q", "--allow-empty", "-m", "after")
 	g(repo, "checkout", "-q", "--detach")
-	if got, why := c.mergedPRHead(repo, "x/T-0001"); got != "" || !strings.Contains(why, "commit が足されている") {
+	if got, why := c.mergedPRHead(openClone(t, repo), "x/T-0001"); got != "" || !strings.Contains(why, "commit が足されている") {
 		t.Fatalf("PR の head の祖先でない branch を消そうとした: %q %q", got, why)
 	}
 	// PR の head が origin からも取ってこられなければ、祖先と読まない
-	if AncestorOfMerged(repo, tip, strings.Repeat("e", 40)) {
+	if AncestorOfMerged(openClone(t, repo), tip, strings.Repeat("e", 40)) {
 		t.Fatal("取ってこられない head の祖先と読んだ")
 	}
-	if AncestorOfMerged(repo, "x", merged) {
+	if AncestorOfMerged(openClone(t, repo), "x", merged) {
 		t.Fatal("sha でない先を祖先と読んだ")
 	}
 }

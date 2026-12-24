@@ -793,6 +793,10 @@ func runChecks(repo, head string, cmds []string) ([]Check, error) {
 	}
 	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	git := gd.Command
+	// 置き場が別の repo の clone に入れ替わっていれば、その repo に取らない
+	if err := gd.CheckRemote("https://" + repo); err != nil {
+		return nil, fmt.Errorf("clone を確かめられない: %v", err)
+	}
 	if out, err := git("fetch", "-q", "https://"+repo, head).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("PR の head の fetch に失敗: %s", strings.TrimSpace(string(out)))
 	}

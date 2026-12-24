@@ -170,6 +170,11 @@ func outerRepo(t *testing.T, shape string) (outer, head string) {
 				t.Errorf("検査の前提: 偽の git が %s で差し替えなかった", sub)
 			}
 		})
+	case "別の repo の clone":
+		other := filepath.Join(dir, "other")
+		g("init", "-q", "-b", "main", other)
+		g("-C", other, "commit", "-q", "--allow-empty", "-m", "other")
+		g("clone", "-q", other, clone)
 	case "外側の repo の中を指す symlink":
 		plain := filepath.Join(outer, "plain")
 		if err := os.Mkdir(plain, 0o755); err != nil {
@@ -223,4 +228,26 @@ func samePath(a, b string) bool {
 	ra, err1 := filepath.EvalSymlinks(a)
 	rb, err2 := filepath.EvalSymlinks(b)
 	return err1 == nil && err2 == nil && ra == rb
+}
+
+// clone の置き場が別の repo の正しい clone に入れ替わっていれば、runChecks と StackedDiff は、その repo に head を取らず誤りを返す。
+func TestGitRefusesOtherRepo(t *testing.T) {
+	for name, run := range map[string]func(head string) error{
+		"runChecks": func(head string) error {
+			_, err := runChecks("github.com/example/app", head, []string{"true"})
+			return err
+		},
+		"StackedDiff": func(head string) error { _, _, err := StackedDiff("github.com/example/app", head, head); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, head := outerRepo(t, "別の repo の clone")
+			clone := filepath.Join(os.Getenv("GHQ_ROOT"), "github.com", "example", "app")
+			if err := run(head); err == nil || !strings.Contains(err.Error(), "の clone でない") {
+				t.Errorf("別の repo の clone で打った: %v", err)
+			}
+			if exec.Command("git", "-C", clone, "cat-file", "-e", head).Run() == nil {
+				t.Error("別の repo の clone に head を取った")
+			}
+		})
+	}
 }

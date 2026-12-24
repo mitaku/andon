@@ -68,6 +68,32 @@ func FreshMessage(slug, id, brief, report, guide string) string {
 	return spawn.FirstMessage(slug, id, brief) + guide + fmt.Sprintf("\n前の担当の会話は続けられなかった。前の担当の報告 `%s`（あれば）を読み、worktree と kanban の今の状態から続ける。", report)
 }
 
+// addWorktree は、無くなった worktree を clone から戻し、何で戻したか（branch か commit）を返す。
+func (p *resumePlan) addWorktree() (string, error) {
+	// clone の git は、確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir）。置き場が差し替わっていれば、外側の repo に worktree を戻さない
+	gd, err := spawn.OpenGitDir(p.repoDir)
+	if err != nil {
+		return "", fail("clone を確かめられない: %v。kanban は変えていない", err)
+	}
+	defer gd.Close()               //nolint:errcheck // 確かめに開いたフォルダ
+	gitAt(gd, "worktree", "prune") //nolint:errcheck // prune は消えた worktree の印を掃くだけで、試すだけ
+	mk := func(path string) error { return os.MkdirAll(filepath.Dir(path), 0o755) }
+	if strings.HasPrefix(p.Worktree, spawn.WorktreeHome()+string(filepath.Separator)) {
+		mk = spawn.MakeWorktreeDir
+	}
+	if err := mk(p.Worktree); err != nil {
+		return "", fail("worktree の置き場を作れない: %v", err)
+	}
+	add, at := []string{"worktree", "add", "-q", p.Worktree, p.Branch}, "branch "+p.Branch
+	if p.Reviewer {
+		add, at = []string{"worktree", "add", "-q", "--detach", p.Worktree, p.Commit}, "commit "+p.Commit+"（detached）"
+	}
+	if _, err := gitAt(gd, add...); err != nil {
+		return "", fail("worktree を戻せない: %v。kanban は変えていない", err)
+	}
+	return at, nil
+}
+
 // resume は止まった担当・Chief Engineer を、同じ worktree・branch・cwd でハーネスのセッションの続きから起動する（ADR-0012 決めたこと 3・7・9・11・13）。
 // 起動できるのは doing で、端末（kanban の agent）が無い・終わっている・素のシェルの課題だけ。worktree が無ければ戻し（あれば触らない）、
 // <profile>-resume の template（Claude 系は --resume <session>、Codex 系は resume <id>、agy は --conversation <id>）で起動する。--fresh は <profile> の template で新しいセッション。
@@ -88,20 +114,9 @@ func (c *ctx) resume(stdout, stderr io.Writer, dry, asJSON, fresh bool) error {
 	id := c.id
 
 	if p.Restore == "add" {
-		git(p.repoDir, "worktree", "prune") //nolint:errcheck // prune は消えた worktree の印を掃くだけで、試すだけ
-		mk := func(path string) error { return os.MkdirAll(filepath.Dir(path), 0o755) }
-		if strings.HasPrefix(p.Worktree, spawn.WorktreeHome()+string(filepath.Separator)) {
-			mk = spawn.MakeWorktreeDir
-		}
-		if err := mk(p.Worktree); err != nil {
-			return fail("worktree の置き場を作れない: %v", err)
-		}
-		add, at := []string{"worktree", "add", "-q", p.Worktree, p.Branch}, "branch "+p.Branch
-		if p.Reviewer {
-			add, at = []string{"worktree", "add", "-q", "--detach", p.Worktree, p.Commit}, "commit "+p.Commit+"（detached）"
-		}
-		if _, err := git(p.repoDir, add...); err != nil {
-			return fail("worktree を戻せない: %v。kanban は変えていない", err)
+		at, err := p.addWorktree()
+		if err != nil {
+			return err
 		}
 		fmt.Fprintf(stdout, "andon issue: worktree %s を %s で戻した\n", p.Worktree, at)
 	}
@@ -380,18 +395,23 @@ func (c *ctx) restorePlan(p *resumePlan) error {
 	if p.Branch != slug+"/"+id && !strings.HasPrefix(p.Branch, slug+"/"+id+"-") {
 		return fail("%s の branch が %s/%s- で始まらない: %s", id, slug, id, p.Branch)
 	}
+	gd, err := spawn.OpenGitDir(p.repoDir)
+	if err != nil {
+		return fail("clone を確かめられない: %v", err)
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	fi, err := os.Lstat(p.Worktree)
 	switch {
 	case err == nil && fi.Mode()&os.ModeSymlink != 0:
 		return fail("%s の worktree が symlink: %s", id, p.Worktree)
 	case err == nil:
-		if !Pair(p.repoDir, p.Worktree, "branch refs/heads/"+p.Branch) {
+		if !Pair(gd, p.Worktree, "branch refs/heads/"+p.Branch) {
 			return fail("%s は %s の worktree（branch %s）でない。触らない", p.Worktree, p.repoDir, p.Branch)
 		}
 		p.Restore = "keep"
 		p.check("worktree", "ok", "%s はある（触らない）", p.Worktree)
 	case os.IsNotExist(err):
-		if _, err := git(p.repoDir, "show-ref", "--verify", "--quiet", "refs/heads/"+p.Branch); err != nil {
+		if _, err := gitAt(gd, "show-ref", "--verify", "--quiet", "refs/heads/"+p.Branch); err != nil {
 			return fail("worktree %s が無く、branch %s も %s に無い（戻せない）", p.Worktree, p.Branch, p.repoDir)
 		}
 		p.Restore = "add"
@@ -439,18 +459,23 @@ func (c *ctx) reviewerRestorePlan(p *resumePlan) error {
 	if !ok {
 		return fail("%s の worktree が置き場（%s）でない: %s", id, spawn.WorktreePath(p.repoDir, slug, id), p.Worktree)
 	}
+	gd, err := spawn.OpenGitDir(p.repoDir)
+	if err != nil {
+		return fail("clone を確かめられない: %v", err)
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	fi, err := os.Lstat(p.Worktree)
 	switch {
 	case err == nil && fi.Mode()&os.ModeSymlink != 0:
 		return fail("%s の worktree が symlink: %s", id, p.Worktree)
 	case err == nil:
-		if !Pair(p.repoDir, p.Worktree, "detached") {
+		if !Pair(gd, p.Worktree, "detached") {
 			return fail("%s は %s の detached の worktree でない。触らない", p.Worktree, p.repoDir)
 		}
 		p.Restore = "keep"
 		p.check("worktree", "ok", "%s はある（触らない）", p.Worktree)
 	case os.IsNotExist(err):
-		if _, err := git(p.repoDir, "cat-file", "-e", p.Commit+"^{commit}"); err != nil {
+		if _, err := gitAt(gd, "cat-file", "-e", p.Commit+"^{commit}"); err != nil {
 			return fail("worktree %s が無く、commit %s も %s に無い（戻せない）", p.Worktree, p.Commit, p.repoDir)
 		}
 		p.Restore = "add"

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"andon/internal/spawn"
 )
 
 func decisionsGit(t *testing.T, dir string, args ...string) {
@@ -41,8 +43,13 @@ func decisionsOrigin(t *testing.T, dir string) {
 func TestRepoHasDecisionsGivesUpOnSilentOrigin(t *testing.T) {
 	ghq, bin, env := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "env")
 	t.Setenv("GHQ_ROOT", ghq)
-	os.MkdirAll(filepath.Join(ghq, "github.com/example/app"), 0o755)
-	fake := "#!/bin/sh\necho \"$GIT_TERMINAL_PROMPT\" >" + env + "\nsleep 30\n"
+	decisionsOrigin(t, filepath.Join(ghq, "github.com/example/app"))
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 止まるのは origin に聞く呼び出しだけ（clone の置き場の確かめは origin に届かない）
+	fake := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = ls-remote ]; then echo \"$GIT_TERMINAL_PROMPT\" >" + env + "; sleep 30; exit 1; fi\ndone\nexec " + real + " \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -261,5 +268,53 @@ func fetchSSHOrigin(t *testing.T, from string) {
 	}
 	if has, err := RepoHasDecisions("github.com/example/app"); !has || err != nil {
 		t.Fatalf("SSH の origin の置き場: has=%v err=%v", has, err)
+	}
+}
+
+// 既定の branch の読みは、clone の置き場が repo でない（外側の repo の中のフォルダ・それを指す symlink）とき外側の repo を読まない。
+// 開いた置き場で打つ形（FetchDefaultBranchAt）は、開いたあとに clone の .git が外側の repo への symlink に替わっても、開いた clone に取る。
+func TestFetchDefaultBranchStaysInClone(t *testing.T) {
+	outer := filepath.Join(t.TempDir(), "outer")
+	decisionsOrigin(t, outer)
+	origin := strings.TrimSpace(gitRemote(t, outer))
+	plain, link, clone := filepath.Join(outer, "plain"), filepath.Join(outer, "link"), filepath.Join(outer, "clone")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(plain, link); err != nil {
+		t.Fatal(err)
+	}
+	if def := FetchDefaultBranch(outer); def != "main" {
+		t.Fatalf("前提: 外側の repo で読めない: %q", def)
+	}
+	for _, dir := range []string{plain, link} {
+		if def := FetchDefaultBranch(dir); def != "" {
+			t.Errorf("%s: 外側の repo の既定の branch を読んだ: %q", dir, def)
+		}
+	}
+	decisionsGit(t, outer, "clone", "-q", origin, clone)
+	gd, err := spawn.OpenGitDir(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gd.Close()
+	const ref = "refs/remotes/origin/main"
+	decisionsGit(t, clone, "update-ref", "-d", ref)
+	decisionsGit(t, outer, "update-ref", "-d", ref)
+	moved := filepath.Join(outer, "moved")
+	if err := os.Rename(filepath.Join(clone, ".git"), moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outer, ".git"), filepath.Join(clone, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if def := FetchDefaultBranchAt(gd); def != "main" {
+		t.Errorf("開いた clone で読めない: %q", def)
+	}
+	if exec.Command("git", "-C", outer, "rev-parse", "--verify", "-q", ref).Run() == nil {
+		t.Error("外側の repo に取った")
+	}
+	if exec.Command("git", "--git-dir", moved, "rev-parse", "--verify", "-q", ref).Run() != nil {
+		t.Error("開いた clone に取っていない")
 	}
 }

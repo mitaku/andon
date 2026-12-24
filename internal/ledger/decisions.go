@@ -152,15 +152,24 @@ func FetchDefaultBranch(repoDir string) string {
 	return fetchDefaultBranch(context.Background(), repoDir)
 }
 
+// FetchDefaultBranchAt は FetchDefaultBranch を、確かめて開いた置き場 gd で打つ形（続けてほかの git も打つ呼び手が使う）。
+func FetchDefaultBranchAt(gd *spawn.GitDir) string {
+	return defaultBranchBy(func(args ...string) (string, error) { return gitAt(context.Background(), gd, args...) })
+}
+
 func fetchDefaultBranch(ctx context.Context, repoDir string) string {
-	sym, err := gitOut(ctx, repoDir, "ls-remote", "--symref", "origin", "HEAD")
+	return defaultBranchBy(func(args ...string) (string, error) { return gitOut(ctx, repoDir, args...) })
+}
+
+func defaultBranchBy(git func(args ...string) (string, error)) string {
+	sym, err := git("ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return ""
 	}
 	for _, ln := range strings.Split(sym, "\n") {
 		if f := strings.Fields(ln); len(f) == 3 && f[0] == "ref:" && f[2] == "HEAD" && strings.HasPrefix(f[1], "refs/heads/") {
 			def := strings.TrimPrefix(f[1], "refs/heads/")
-			if _, err := gitOut(ctx, repoDir, "fetch", "-q", "origin", "+refs/heads/"+def+":refs/remotes/origin/"+def); err != nil {
+			if _, err := git("fetch", "-q", "origin", "+refs/heads/"+def+":refs/remotes/origin/"+def); err != nil {
 				return ""
 			}
 			return def
@@ -169,13 +178,23 @@ func fetchDefaultBranch(ctx context.Context, repoDir string) string {
 	return ""
 }
 
-// gitOut は checkout dir で git を打つ。git は資格情報を端末で聞かず（GIT_TERMINAL_PROMPT=0）、dir の上へ repo を探しに行かない
-// （clone でないフォルダで、親の repo〈セルの repo など〉を照らさない）。期限のある ctx では git の子（remote helper）ごと止める。
+// gitOut は checkout dir を確かめて開き（spawn.OpenGitDir）、git を 1 回打つ。clone でないフォルダや、それを指す symlink では、親の repo
+// （セルの repo など）を照らさずに誤りを返す。
+func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
+	gd, err := spawn.OpenGitDirContext(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	return gitAt(ctx, gd, args...)
+}
+
+// gitAt は開いた置き場で git を打つ。git は資格情報を端末で聞かない（GIT_TERMINAL_PROMPT=0）。期限のある ctx では git の子（remote helper）ごと止める。
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む。origin に届く呼び出し（ls-remote と fetch）の片方だけを
 // 書き換えると SSH の origin で残りが落ちるので、internal/triage の gitInCtx と同じに全部の呼び出しを書き換える。
-func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
-	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, spawn.GitHubHTTPS(args...)...)...)
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CEILING_DIRECTORIES="+filepath.Dir(filepath.Clean(dir)))
+func gitAt(ctx context.Context, gd *spawn.GitDir, args ...string) (string, error) {
+	c := gd.CommandContext(ctx, spawn.GitHubHTTPS(args...)...)
+	c.Env = append(c.Env, "GIT_TERMINAL_PROMPT=0")
 	if ctx.Done() != nil {
 		killGroupOnCancel(c)
 		c.WaitDelay = time.Second

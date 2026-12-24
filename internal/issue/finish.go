@@ -67,12 +67,21 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	slug, repo := c.l.Slug, c.issue.Str("repo")
 	wt, branch := c.issue.Path("worktree"), c.issue.Str("branch")
 	repoDir := ""
+	var gd *spawn.GitDir
 	if repo != "" {
 		d, err := repoDirOf(repo)
 		if err != nil {
 			return err
 		}
 		repoDir = d
+		// clone の git は、最初に確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir）。git -C だけで打つと、置き場が repo でないとき
+		// （途中で差し替わったときも）、外側の repo の branch と worktree の印を消す。置き場が無ければ、clone で片付けるものは無い（gd は nil）
+		if _, err := os.Lstat(d); !errors.Is(err, os.ErrNotExist) {
+			if gd, err = spawn.OpenGitDir(d); err != nil {
+				return fail("%s の clone を確かめられないので片付けない（端末・worktree に触っていない）: %v", c.id, err)
+			}
+			defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+		}
 	}
 
 	if repo == "" && wt != "" {
@@ -89,7 +98,7 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 		if repoDir == "" {
 			return fail("%s に worktree があるが repo が無い", c.id)
 		}
-		if MainCheckout(repoDir, wt) {
+		if MainCheckout(gd, wt) {
 			return fail("%s の worktree が repo の本体の checkout: %s（消さない。kanban の worktree・branch を確かめる）", c.id, wt)
 		}
 		want := ""
@@ -124,7 +133,7 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	}
 	if wt != "" {
 		if _, err := os.Stat(wt); err == nil && detached {
-			if !Pair(repoDir, wt, "detached") {
+			if !Pair(gd, wt, "detached") {
 				return fail("%s は %s の detached worktree でない", wt, repoDir)
 			}
 			own = true
@@ -132,11 +141,11 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			if branch == "" {
 				return fail("%s に worktree があるが branch が無い", c.id)
 			}
-			if !Pair(repoDir, wt, "branch refs/heads/"+branch) {
+			if !Pair(gd, wt, "branch refs/heads/"+branch) {
 				return fail("%s は %s の worktree（branch %s）でない", wt, repoDir, branch)
 			}
 			own = true
-			dirty, err := git(wt, "status", "--porcelain")
+			dirty, err := gitIn(wt, "status", "--porcelain")
 			if err != nil {
 				return fail("worktree を読めない: %s", wt)
 			}
@@ -165,8 +174,8 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			olds = append(olds, m...)
 		}
 		for _, p := range olds {
-			if Pair(repoDir, p, "detached") && !MainCheckout(repoDir, p) {
-				if _, err := git(repoDir, "worktree", "remove", "--force", p); err != nil {
+			if Pair(gd, p, "detached") && !MainCheckout(gd, p) {
+				if _, err := gitAt(gd, "worktree", "remove", "--force", p); err != nil {
 					return fail("レビュアーの detached worktree を消せない: %s", p)
 				}
 			}
@@ -200,27 +209,27 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 			if detached {
 				args = []string{"worktree", "remove", "--force", wt}
 			}
-			if _, err := git(repoDir, args...); err != nil {
+			if _, err := gitAt(gd, args...); err != nil {
 				return fail("worktree を消せない: %s", wt)
 			}
 		}
-		git(repoDir, "worktree", "prune") //nolint:errcheck // prune は消えた worktree の印を掃くだけで、試すだけ
+		gitAt(gd, "worktree", "prune") //nolint:errcheck // prune は消えた worktree の印を掃くだけで、試すだけ
 		if branch != "" {
-			if _, err := git(repoDir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
-				switch def := defaultBranch(repoDir); {
+			if _, err := gitAt(gd, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+				switch def := ledger.FetchDefaultBranchAt(gd); {
 				case !own:
 					kept = fmt.Sprintf(" branch %s は worktree と組で確かめられないので残した", branch)
 				case def == "":
 					kept = fmt.Sprintf(" branch %s は origin の既定の branch が分からないので残した", branch)
 				default:
-					if _, err := git(repoDir, "merge-base", "--is-ancestor", "refs/heads/"+branch, "refs/remotes/origin/"+def); err == nil {
-						kept = deleteBranch(repoDir, branch)
-					} else if tip, why := c.mergedPRHead(repoDir, branch); tip != "" {
+					if _, err := gitAt(gd, "merge-base", "--is-ancestor", "refs/heads/"+branch, "refs/remotes/origin/"+def); err == nil {
+						kept = deleteBranch(gd, branch)
+					} else if tip, why := c.mergedPRHead(gd, branch); tip != "" {
 						// squash マージは branch の commit が main に入らない。MERGED の PR の head と先が同じなら作業は失われない。
 						// 確かめた SHA を期待値にして消す（確かめたあとに branch が進んでいたら消えない）
-						if branchCheckedOut(repoDir, branch) {
+						if branchCheckedOut(gd, branch) {
 							kept = fmt.Sprintf(" branch %s はほかの worktree が使っているので残した", branch)
-						} else if _, err := git(repoDir, "update-ref", "-d", "refs/heads/"+branch, tip); err != nil {
+						} else if _, err := gitAt(gd, "update-ref", "-d", "refs/heads/"+branch, tip); err != nil {
 							kept = fmt.Sprintf(" branch %s は確かめたあとに動いたので残した", branch)
 						}
 					} else {
@@ -295,7 +304,7 @@ func (c *ctx) unreceived(ids []string, skip map[string]string) ([]string, error)
 	return held, nil
 }
 
-func (c *ctx) mergedPRHead(repoDir, branch string) (string, string) {
+func (c *ctx) mergedPRHead(gd *spawn.GitDir, branch string) (string, string) {
 	rep, err := c.previous()
 	if err != nil || rep == nil || rep.PR == "" {
 		return "", "report.json に pr が無い"
@@ -311,11 +320,11 @@ func (c *ctx) mergedPRHead(repoDir, branch string) (string, string) {
 	if view.State != "MERGED" {
 		return "", "PR が MERGED でない: " + view.State
 	}
-	tip, err := git(repoDir, "rev-parse", "refs/heads/"+branch)
+	tip, err := gitAt(gd, "rev-parse", "refs/heads/"+branch)
 	if err != nil {
 		return "", "branch の先を読めない"
 	}
-	if tip != view.HeadRefOid && !AncestorOfMerged(repoDir, tip, view.HeadRefOid) {
+	if tip != view.HeadRefOid && !AncestorOfMerged(gd, tip, view.HeadRefOid) {
 		return "", "PR の head のあとに commit が足されている"
 	}
 	return tip, ""
@@ -324,23 +333,23 @@ func (c *ctx) mergedPRHead(repoDir, branch string) (string, string) {
 // AncestorOfMerged は、手元の branch の先 tip が、マージされた PR の head の祖先か（ADR-0068 決めたこと 8）。main を取り込んだあと
 // 担当が branch の先を受けずに終わると、手元は PR の head より遅れるが、足された commit は無い。PR の head が手元に無ければ
 // origin から取ってきてから見る（GitHub の側で作られた取り込みの commit）。取ってこられなければ祖先でないと読む（branch を残す）。
-func AncestorOfMerged(repoDir, tip, head string) bool {
+func AncestorOfMerged(gd *spawn.GitDir, tip, head string) bool {
 	if !contract.IsSHA(tip) || !contract.IsSHA(head) {
 		return false
 	}
-	if _, err := git(repoDir, "cat-file", "-e", head+"^{commit}"); err != nil {
-		if _, err := git(repoDir, "fetch", "-q", "--no-tags", "origin", head); err != nil {
+	if _, err := gitAt(gd, "cat-file", "-e", head+"^{commit}"); err != nil {
+		if _, err := gitAt(gd, "fetch", "-q", "--no-tags", "origin", head); err != nil {
 			return false
 		}
 	}
-	_, err := git(repoDir, "merge-base", "--is-ancestor", tip, head)
+	_, err := gitAt(gd, "merge-base", "--is-ancestor", tip, head)
 	return err == nil
 }
 
 // branchCheckedOut は branch をどれかの worktree が checkout しているか（git branch -D の保護と同じ。update-ref -d には無い）。
 // 一覧が読めなければ使われているものとして扱う。
-func branchCheckedOut(repoDir, branch string) bool {
-	out, err := git(repoDir, "worktree", "list", "--porcelain")
+func branchCheckedOut(gd *spawn.GitDir, branch string) bool {
+	out, err := gitAt(gd, "worktree", "list", "--porcelain")
 	if err != nil {
 		return true
 	}
@@ -352,9 +361,9 @@ func branchCheckedOut(repoDir, branch string) bool {
 	return false
 }
 
-// MainCheckout は path が repo の本体の checkout（git worktree list の先頭）か。repoDir と path の両方から見る
-// （path が repoDir とは別の repo の本体のこともある）。シンボリックリンクは解いて比べる。
-func MainCheckout(repoDir, path string) bool {
+// MainCheckout は path が repo の本体の checkout（git worktree list の先頭）か。clone の gd と path の両方から見る
+// （path が gd とは別の repo の本体のこともある）。シンボリックリンクは解いて比べる。
+func MainCheckout(gd *spawn.GitDir, path string) bool {
 	real := func(p string) string {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
 			return r
@@ -362,8 +371,12 @@ func MainCheckout(repoDir, path string) bool {
 		return filepath.Clean(p)
 	}
 	want := real(path)
-	for _, d := range []string{repoDir, path} {
-		out, err := git(d, "worktree", "list", "--porcelain")
+	list := []string{"worktree", "list", "--porcelain"}
+	for _, read := range []func() (string, error){
+		func() (string, error) { return gitAt(gd, list...) },
+		func() (string, error) { return gitIn(want, list...) },
+	} {
+		out, err := read()
 		if err != nil {
 			continue
 		}
@@ -388,9 +401,9 @@ func reviewRound(wt, prefix string) bool {
 	return true
 }
 
-// Pair は path が repoDir の worktree の一覧にあり、同じ項目に line（"branch refs/heads/…" か "detached"）があるか。
-func Pair(repoDir, path, line string) bool {
-	out, err := git(repoDir, "worktree", "list", "--porcelain")
+// Pair は path が clone の gd の worktree の一覧にあり、同じ項目に line（"branch refs/heads/…" か "detached"）があるか。
+func Pair(gd *spawn.GitDir, path, line string) bool {
+	out, err := gitAt(gd, "worktree", "list", "--porcelain")
 	if err != nil {
 		return false
 	}
@@ -468,14 +481,14 @@ func removeTerminals(slug, id string, roots []string) (string, error) {
 
 func defaultBranch(repoDir string) string { return ledger.FetchDefaultBranch(repoDir) }
 
-func deleteBranch(repoDir, branch string) string {
-	if _, err := git(repoDir, "branch", "-D", branch); err != nil {
+func deleteBranch(gd *spawn.GitDir, branch string) string {
+	if _, err := gitAt(gd, "branch", "-D", branch); err != nil {
 		return fmt.Sprintf(" branch %s は消せなかったので残した（%v）", branch, err)
 	}
 	return ""
 }
 
-// git は dir で git を打ち、stdout を返す（前後の空白を除く）。origin に届く呼び出し（fetch・ls-remote・push）が SSH の origin の clone でも
+// git は dir で git を打ち、stdout を返す（前後の空白を除く）。dir は担当の worktree。clone の置き場で打つなら、確かめて開いた gitAt で打つ。origin に届く呼び出し（fetch・ls-remote・push）が SSH の origin の clone でも
 // 通るように、どの呼び出しにも github.com の SSH の URL の書き換えを渡す（セルに SSH 鍵は無い）。
 func git(dir string, args ...string) (string, error) {
 	c := exec.Command("git", append([]string{"-C", dir}, spawn.GitHubHTTPS(args...)...)...)
@@ -486,6 +499,25 @@ func git(dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %v %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// gitAt は、確かめて開いた置き場 gd で git を打ち、stdout を返す（前後の空白を除く）。書き換えは git と同じ。gd が nil（clone の
+// 置き場が無い）なら、打たずに誤りを返す。
+func gitAt(gd *spawn.GitDir, args ...string) (string, error) {
+	if gd == nil {
+		return "", errors.New("clone の置き場が無い")
+	}
+	return gd.Output(spawn.GitHubHTTPS(args...)...)
+}
+
+// gitIn は、置き場 dir（worktree など）を確かめて開き、git を 1 回打つ。dir が repo でなければ、外側の repo を読まずに誤りを返す。
+func gitIn(dir string, args ...string) (string, error) {
+	gd, err := spawn.OpenGitDir(dir)
+	if err != nil {
+		return "", err
+	}
+	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	return gitAt(gd, args...)
 }
 
 // dropFinishedReservation は、片付ける課題の PR に予約が残っていれば外し、予約の控えを消す（ADR-0068 決めたこと 11）。マージせずに

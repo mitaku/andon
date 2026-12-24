@@ -398,3 +398,38 @@ func TestFetchCarrySSHOrigin(t *testing.T) {
 		})
 	}
 }
+
+// 担当の worktree の置き場が repo でない（外側の repo の中のフォルダ・それを指す symlink）とき、取り込みの形を見る fetch は外側の repo に
+// 取らずに誤りを返し、形の読みは外側の repo の commit を読まない。
+func TestCarryStaysInWorktree(t *testing.T) {
+	r := newCarryRepo(t)
+	r.advanceMain("b.txt", "b\n")
+	head := r.update(nil)
+	plain, link := filepath.Join(r.wt, "plain"), filepath.Join(r.wt, "link")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(plain, link); err != nil {
+		t.Fatal(err)
+	}
+	main := r.git(r.wt, "rev-parse", "refs/remotes/origin/main")
+	for _, dir := range []string{plain, link} {
+		if FetchCarry(dir, head, "main") == nil || FetchBase(dir, "main") == nil {
+			t.Errorf("%s: repo でない置き場で取った", dir)
+		}
+	}
+	if exec.Command("git", "-C", r.wt, "cat-file", "-e", head).Run() == nil || r.git(r.wt, "rev-parse", "refs/remotes/origin/main") != main {
+		t.Error("外側の repo に取った")
+	}
+	if err := FetchCarry(r.wt, head, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := CarryChain(r.wt, head, r.report, "main"); len(got) != 1 {
+		t.Fatalf("前提: 外側の repo では形に合う入力でない: %v", got)
+	}
+	for _, dir := range []string{plain, link} {
+		if got := CarryChain(dir, head, r.report, "main"); got != nil {
+			t.Errorf("%s: 外側の repo の commit で形に合うと読んだ: %v", dir, got)
+		}
+	}
+}

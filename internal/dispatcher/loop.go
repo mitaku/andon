@@ -331,6 +331,10 @@ func addReviewerWorktree(dir, url, wt, commit string) error {
 		return err
 	}
 	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
+	// 置き場が別の repo の clone に入れ替わっていれば、その repo に取らない
+	if err := gd.CheckRemote(url); err != nil {
+		return err
+	}
 	if _, err := gd.Output("fetch", "-q", url, commit); err != nil {
 		return fmt.Errorf("PR の head を fetch できない: %w", err)
 	}
@@ -666,7 +670,7 @@ type span struct {
 	Rebased bool
 	Old     string
 	New     string
-	Why     string // clone の置き場を読めず Unknown になったわけ（ログに出す。依頼書には書かない）
+	Why     string // clone の置き場を読めないか別の repo の clone で、範囲を決められないわけ（ログに出す。依頼書には書かない）
 }
 
 // reviewSpan は、前の回の commit prev が今の commit の祖先かを repo の clone（dir）で確かめ、再レビューの範囲を返す。
@@ -678,6 +682,8 @@ type span struct {
 // 前の回の範囲に前の課題の commit を混ぜない。
 // git は、確かめた置き場を開いたまま持って打つ（spawn.OpenGitDir。addReviewerWorktree と同じ）。置き場が repo でなければ Unknown。
 // git -C だけで打つと、置き場が差し替わったとき、外側の repo を読んで範囲を決め、外側の repo に commit を取る。
+// 取る前に、clone の remote が url の repo を指すかを照らす（CheckRemote）。置き場が別の repo の clone に入れ替わっていれば取らず、わけを Why に
+// 返す。手元に在る commit どうしの祖先の関係は、どの repo で読んでも同じなので、読むだけの所では照らさない。
 func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	gd, err := spawn.OpenGitDir(dir)
 	if err != nil {
@@ -697,6 +703,9 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	}
 	c := ancestor()
 	if c != 0 && c != 1 { // 前の回の commit が手元に無い（1 は「祖先でない」、それ以外は確かめられない）
+		if err := gd.CheckRemote(url); err != nil {
+			return span{Unknown: true, Why: err.Error()}
+		}
 		_, _ = gd.Output("fetch", "-q", url, prev) //nolint:errcheck // 取れたかは、すぐ下の ancestor が確かめ直す
 		c = ancestor()
 	}
@@ -718,6 +727,10 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 		return sp
 	}
 	if _, err := gd.Output("cat-file", "-e", base+"^{commit}"); err != nil {
+		if err := gd.CheckRemote(url); err != nil {
+			sp.Why = err.Error()
+			return sp
+		}
 		if _, err := gd.Output("fetch", "-q", url, base); err != nil {
 			return sp
 		}

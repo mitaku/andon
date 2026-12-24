@@ -780,14 +780,17 @@ func TestDispatcherFetchRetry(t *testing.T) {
 	f := newReviewloop(t)
 	id := f.newIssue("fetch が一度落ちる", "auto")
 	f.request(id)
-	insteadOf := func(to, from string) {
-		_ = exec.Command("git", "config", "--global", "--remove-section", "url.file://"+from).Run()
-		f.git("", "config", "--global", "url.file://"+to+".insteadOf", "https://github.com/example/app")
+	// origin に届かない間だけ fetch が落ちる（URL の書き換えは変えない。変えると、clone の remote の照らしが先に断る）
+	move := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
 	}
-	nowhere := filepath.Join(t.TempDir(), "nowhere")
-	insteadOf(nowhere, f.origin)
+	away := f.origin + "-away"
+	move(f.origin, away)
 	f.dispatch()
-	insteadOf(f.origin, nowhere)
+	move(away, f.origin)
 	if r := f.reviewer(id); f.runs() != 0 || !strings.Contains(r.Failed, "fetch") {
 		t.Fatalf("fetch に失敗したのに起動した・控えに失敗が無い: %+v %v", r, f.runLines())
 	}
