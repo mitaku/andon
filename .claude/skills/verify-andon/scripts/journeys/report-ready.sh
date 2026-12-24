@@ -268,7 +268,7 @@ step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で�
   && ok "rr-rebuttal: ## Report の小見出しの下に反論の段の行があれば、1回目の review-request は頼める（review_request の回は 1）" \
   || fail "rr-rebuttal: 反論の段の行がある報告なのに、review-request が断ったか、review_request を書かなかった"
 
-# rr-request-help: review-request の help は、報告の ## Report に求める行（1回目の反論・頼み直しの変種）を言い、検証の道の行は言わない。
+# rr-request-help: review-request の help は、報告の ## Report に求める行（1回目の反論）を言い、検証の道の行は言わない。
 # 行は字のまま丸ごと照らす（いつ求めるか・前の回の課題の名指しが崩れても落ちるように）。usage の Go の検査が command の判定と突き合わせる
 step "rr-request-help: andon issue review-request の help を読む" "$andon" issue review-request --help; hrc=$?
 [ "$hrc" = 0 ] && grep -qxF '1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無く、手元の差分（commit 済みの HEAD まで）が tests/ の下を除いて size_review_lines 以上か、数えられなければ断る（worker skill §4）。' "$tmp/step.out" \
@@ -280,108 +280,36 @@ grep -q '検証の道' <<<'検証の地図を持つ repo の1回目は、「検�
 [ "$hrc" = 0 ] && grep -q '反論の段の行' "$tmp/step.out" && ! grep -q '検証の道' "$tmp/step.out" \
   && ok "rr-request-help: help が、検証の道の行を求めると言わない" \
   || fail "rr-request-help: help が読めないか、検証の道の行を求めると言う"
-[ "$hrc" = 0 ] && grep -qxF '前の回のレビューに Must fix 以上の critical・major が返った頼み直しは、「変種: <前の回の課題> の指摘のうち直した N 件。当てた変種 V 件（記録 R）」の行を求める。' "$tmp/step.out" \
-  && grep -qxF '当てた変種ごとに、前の回のレビューが見た commit の木で落ちた記録（andon issue record --expect fail。そのレビュアーの課題ができたあとに撮ったもの）を「記録 R」で指し、同じ command を今の HEAD の変更の無い木で通した記録も撮っておく。' "$tmp/step.out" \
-  && ok "rr-request-help: help が、critical・major が返った頼み直しは変種の行と、前の回のレビューが見た木で落ちた変種ごとの記録を求めると言う" \
-  || fail "rr-request-help: help が、頼み直しの変種の行か変種ごとの記録を言わない"
 
-# rr-variants: 前の回のレビューに Must fix 以上の major が返ったあとの頼み直しは、報告の ## Report に前の回のレビューの課題を名指す
-# 「変種:」の行（直した数以上の変種）が無ければ書かずに断り、行があれば頼む。前の回のレビューは、Chief of Staff の端末が足して
-# 返したレビュアーの課題（1 回目）が、HEAD と別の commit（直す前の木）に major を1件返した形で写す。
-# 直す前の木は、worktree を HEAD から切り離し、ファイル f を seen に書き換えた commit で、担当はその木で変種ごとに落ちる記録を撮ってから
-# 直す（worker skill §4 の 4）。変種の検査は、直す前の木で落ち、HEAD（f が one）で通る grep にする。撮り終えたら元の branch（HEAD）へ戻る
+# rr-rerequest: 前の回のレビューに major が返ったあとの頼み直しは、報告に決まった行が無くても頼める。前の回のレビューは、Chief of Staff の
+# 端末が足して返したレビュアーの課題（1 回目）が、HEAD と別の commit に major を1件返した形で写す
 rid=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（1 回目）" --parent "$id" --profile codex-review --round 1)
-git -C "$tmp/wt" switch -q --detach && echo seen >"$tmp/wt/f" && git -C "$tmp/wt" commit -qam seen || fail "rr-variants: 直す前の木の commit を作れない"
-seen=$(git -C "$tmp/wt" rev-parse HEAD)
-vruns=
-for v in -qx -q; do
-  "$andon" issue record "$id" --expect fail -- grep "$v" one f >"$tmp/vrec.out" 2>&1 || fail "rr-variants: 直す前の木で変種 grep $v の記録を撮れない"
-  vruns+="${vruns:+・}$(grep -o 'runs/[0-9]*\.json' "$tmp/vrec.out" | sed 's/[^0-9]//g')"
-done
-git -C "$tmp/wt" switch -q - || fail "rr-variants: 元の branch へ戻れない"
-[ "$(git -C "$tmp/wt" rev-parse HEAD)" = "$head" ] || fail "rr-variants: 戻った worktree の HEAD が PR の head でない"
 mkdir -p "$tmp/project/kanban/issues/$rid/library"
-echo "{\"commit\": \"$seen\", \"findings\": [{\"severity\": \"major\", \"file\": \"internal/issue/issue.go\", \"line\": 1}]}" \
+echo "{\"commit\": \"0000000000000000000000000000000000000001\", \"findings\": [{\"severity\": \"major\", \"file\": \"internal/issue/issue.go\", \"line\": 1}]}" \
   >"$tmp/project/kanban/issues/$rid/library/findings.json"
 HC_TERMINAL_ID=tr "$kanban" start "$rid" >/dev/null && HC_TERMINAL_ID=tr "$kanban" report "$rid" <<<'レビューした。' >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid" >/dev/null \
-  || fail "rr-variants: レビュアーの課題 $rid に報告を書いて返せない"
-cp "$lib/report.json" "$tmp/rep.variant"
-step "rr-variants: 前の回に major が返ったあと、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
-  && fail "rr-variants: 前の回に major が返ったのに、変種の行の無い頼み直しが通った" \
-  || { grep -q "前の回のレビュー $rid に critical・major が返った" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
-    && ok "rr-variants: 前の回に major が返ったあとは、報告の ## Report に変種の行が無ければ、review-request は書かずに断る" \
-    || fail "rr-variants: review-request の断る理由が「前の回のレビューに critical・major が返った」でないか、report.json を書いた"; }
-# 当てた変種が直した指摘の数に届かない行（指摘ごとに1件以上でない）も、書かずに断る
-step "rr-variants: 当てた変種が直した数に届かない行の報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 2 件。当てた変種 1 件。' \
-  && fail "rr-variants: 当てた変種が直した数に届かない頼み直しが通った" \
-  || { grep -q "当てた変種（1 件）が、$rid の指摘のうち直した数（2 件）より少ない" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
-    && ok "rr-variants: 当てた変種が直した指摘の数に届かなければ、review-request は書かずに断る" \
-    || fail "rr-variants: review-request の断る理由が「当てた変種が直した数より少ない」でないか、report.json を書いた"; }
-# 件数が int に収まらない行も、書かずに断る（2^64+1 は、桁あふれで直した 1 件と読まれて通っていた）
-step "rr-variants: 直した数が int に収まらない行の報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 18446744073709551617 件。当てた変種 1 件。' \
-  && fail "rr-variants: 直した数が int に収まらない頼み直しが通った" \
-  || { grep -q "変種:」の行の件数 18446744073709551617 は多すぎる" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
-    && ok "rr-variants: 変種の行の件数が int に収まらなければ、review-request は書かずに断る" \
-    || fail "rr-variants: review-request の断る理由が「変種の行の件数が多すぎる」でないか、report.json を書いた"; }
-# 変種の行を求めるのは、前の回の指摘が Must fix 以上のときだけ（worker skill §4 の 4 の残し方）。Must fix が critical なら、前の回の
-# major だけでは変種の行を求めない。Chief of Staff の端末が must_fix を critical に書き、変種の行の無い報告で頼めることを見てから戻す
-HC_TERMINAL_ID=tc "$kanban" set "$id" must_fix=critical >/dev/null
-step "rr-variants: Must fix が critical で前の回が major だけのとき、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  || fail "rr-rerequest: レビュアーの課題 $rid に報告を書いて返せない"
+step "rr-rerequest: 前の回に major が返ったあと、決まった行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。' \
   && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
-  && ok "rr-variants: Must fix が critical なら、前の回が major だけでも変種の行を求めずに頼み直せる（review_request の回は 2）" \
-  || fail "rr-variants: Must fix が critical で前の回が major だけなのに、変種の行の無い頼み直しを断ったか、review_request の回が 2 でない"
-HC_TERMINAL_ID=tc "$kanban" set "$id" must_fix=major >/dev/null
-# 断るだけの andon でも ok にならないよう、前の回のレビューの課題を名指す行があれば頼めることも見る。報告に「当て直し:」の行は置かない
-# （command は当て直しの行を見ない。worker skill §4 の 4 の残し方）
-# 直しの形に寄せた変種を検査の名前だけで並べ、記録を指さない行は、行の数が足りていても書かずに断る
-# （Must fix が critical の頼み直しが report.json を書いたので、断る道が書かないことは、ここで控え直した写しと比べる）
-cp "$lib/report.json" "$tmp/rep.variant"
-step "rr-variants: 変種の行が記録を指さない報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（TestA・TestB）、うち落ちて直した 0 件。' \
-  && fail "rr-variants: 変種の行が記録を指さないのに頼み直しが通った" \
-  || { grep -qF "当てた変種（2 件）のうち、$rid が見た commit ${seen:0:12} の木で落ちた記録は 0 件（行が記録を指していない）" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
-    && ok "rr-variants: 変種の行が前の回の木で落ちた記録を指さなければ、review-request は書かずに断る" \
-    || fail "rr-variants: review-request の断る理由が「前の回の木で落ちた記録が 0 件」でないか、report.json を書いた"; }
-# 直したあとの木（HEAD）で撮った記録を指す行も断る（直しを戻した木で落ちることを見ただけの変種は、前の回の木に当てていない）
-"$andon" issue record "$id" --expect fail -- false >"$tmp/vrec.out" 2>&1 || fail "rr-variants: HEAD で記録を撮れない"
-hrun=$(grep -o 'runs/[0-9]*\.json' "$tmp/vrec.out" | sed 's/[^0-9]//g')
-step "rr-variants: 直したあとの木で撮った記録を指す報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 1 件（記録 '"$hrun"$'）。' \
-  && fail "rr-variants: 直したあとの木の記録を指す頼み直しが通った" \
-  || { grep -qF "記録 $hrun は commit ${head:0:12} で撮った（$rid が見た commit ${seen:0:12} でない）" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
-    && ok "rr-variants: 直したあとの木で撮った記録は数えず、review-request は書かずに断る" \
-    || fail "rr-variants: review-request の断る理由が「前の回が見た commit でない」でないか、report.json を書いた"; }
-# 前の回の木で落ちた記録だけでは足りない。同じ command を HEAD の変更の無い木で通した記録が無ければ断る（false のように直しても
-# 通らない記録を、変種の証拠に数えない）
-step "rr-variants: 前の回の木で落ちた記録だけを指し、HEAD で通した記録の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（記録 '"$vruns"$'）。' \
-  && fail "rr-variants: HEAD で通した記録が無いのに頼み直しが通った" \
-  || { grep -qF "と同じ command を今の HEAD ${head:0:12} の木（commit していない変更なし）で通した記録が無い" "$tmp/step.out" && cmp -s "$tmp/rep.variant" "$lib/report.json" \
-    && ok "rr-variants: 前の回の木で落ちた記録と同じ command を HEAD で通した記録が無ければ、review-request は書かずに断る" \
-    || fail "rr-variants: review-request の断る理由が「HEAD で通した記録が無い」でないか、report.json を書いた"; }
-for v in -qx -q; do
-  "$andon" issue record "$id" -- grep "$v" one f >"$tmp/vrec.out" 2>&1 || fail "rr-variants: HEAD で変種 grep $v の検査が通らない"
-done
-step "rr-variants: 前の回のレビューの課題を名指し、前の回の木で落ちた記録を指す変種の行を置いた報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n変種: '"$rid"$' の指摘のうち直した 1 件。当てた変種 2 件（記録 '"$vruns"$'。TestA・TestB）、うち落ちて直した 0 件。' \
-  && jq -e --arg c "$head" '.review_request.round == 2 and .review_request.commit == $c' "$lib/report.json" >/dev/null \
-  && ok "rr-variants: 前の回のレビューの課題を名指す変種の行があれば、頼み直せる（review_request の回は 2）" \
-  || fail "rr-variants: 変種の行がある報告なのに、review-request が断ったか、review_request の回が 2 でない"
-# 前の回（2 回目）のレビューが minor だけを返したあとの頼み直しは、変種の行を求めない
+  && ok "rr-rerequest: 前の回に major が返ったあとも、報告に決まった行が無くても頼み直せる（review_request の回は 2）" \
+  || fail "rr-rerequest: 前の回に major が返ったあとの頼み直しを断ったか、review_request の回が 2 でない"
+# 前の回（2 回目）のレビューが minor だけを返した形
 rid2=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（2 回目）" --parent "$id" --profile codex-review --round 2)
 mkdir -p "$tmp/project/kanban/issues/$rid2/library"
 echo '{"commit": "0000000000000000000000000000000000000002", "findings": [{"severity": "minor", "file": "internal/issue/issue.go", "line": 2}]}' \
   >"$tmp/project/kanban/issues/$rid2/library/findings.json"
 HC_TERMINAL_ID=tr "$kanban" start "$rid2" >/dev/null && HC_TERMINAL_ID=tr "$kanban" report "$rid2" <<<'レビューした。' >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid2" >/dev/null \
-  || fail "rr-variants: レビュアーの課題 $rid2 に報告を書いて返せない"
+  || fail "rr-rerequest: レビュアーの課題 $rid2 に報告を書いて返せない"
 # 古い回（1 回目）に kanban set を打ち、updated を 2 回目より新しくする（時刻は DECK_NOW で先へ進める）。前回の commit は回の番号で選ぶので、
 # 3 回目の review_request.previous は 2 回目の commit のまま。updated で選ぶと 1 回目の commit にずれる
 DECK_NOW=2099-01-01T00:00:00Z HC_TERMINAL_ID=tc "$kanban" set "$rid" note=touched >/dev/null
-step "rr-variants: 前の回が minor だけのあと、変種の行の無い報告で review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
-  && jq -e '.review_request.round == 3' "$lib/report.json" >/dev/null \
-  && ok "rr-variants: 前の回が minor だけなら、変種の行が無くても頼み直せる（review_request の回は 3）" \
-  || fail "rr-variants: 前の回が minor だけなのに、変種の行の無い頼み直しを断ったか、回が 3 でない"
+step "rr-rerequest: 2 回目のあと、古い回の updated を新しくしてから review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。' \
+  || fail "rr-rerequest: 2 回目のあとの頼み直しを断った"
 jq -e --arg u "$(HC_TERMINAL_ID=tc "$kanban" show "$rid" --json | jq -r '.issue.updated')" \
   '.review_request.round == 3 and .review_request.previous == "0000000000000000000000000000000000000002" and $u == "2099-01-01T00:00:00Z"' "$lib/report.json" >/dev/null \
-  && ok "rr-variants: 古い回に kanban set を打って updated が新しくなっても、前回の commit は回の番号の大きい 2 回目のもの" \
-  || fail "rr-variants: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない（回の番号でなく updated で選んだ）"
-# 在るのに読めないレビュアーの findings.json は、どの回のものでも、黙って飛ばさず課題を名指して頼む（回の前回と前の回のレビューには
+  && ok "rr-rerequest: 古い回に kanban set を打って updated が新しくなっても、前回の commit は回の番号の大きい 2 回目のもの" \
+  || fail "rr-rerequest: 古い回に kanban set を打つと、前回の commit が 2 回目のものでない（回の番号でなく updated で選んだ）"
+# 在るのに読めないレビュアーの findings.json は、どの回のものでも、黙って飛ばさず課題を名指して頼む（回の前回には
 # 数えない）。頼み直しは断らない: dispatcher は読めない findings.json を結果を残さずに返ったと数え、担当の頼み直しでレビュアーを
 # 起動し直す。読めない形は ReadFindings の誤りの種類ごとに作る（壊れた JSON・形が違う・フォルダ・行き先の無い symlink・読む権限が無い。
 # root は権限が無くても読めるので、root で回すときは読む権限が無い形を飛ばして skip の行を出す）。
@@ -390,11 +318,11 @@ rid3=$(HC_TERMINAL_ID=tc "$kanban" add "$id のレビュー（3 回目）" --par
 lib3=$tmp/project/kanban/issues/$rid3/library
 mkdir -p "$lib3"
 HC_TERMINAL_ID=tr "$kanban" start "$rid3" >/dev/null && HC_TERMINAL_ID=tr "$kanban" report "$rid3" <<<'レビューした。' >/dev/null && HC_TERMINAL_ID=tr "$kanban" review "$rid3" >/dev/null \
-  || fail "rr-variants: レビュアーの課題 $rid3 に報告を書いて返せない"
+  || fail "rr-rerequest: レビュアーの課題 $rid3 に報告を書いて返せない"
 rmd=$tmp/project/kanban/issues/$id/report.md
 for form in 壊れた-JSON 形が違う フォルダ 行き先の無い-symlink 読む権限が無い; do
   rm -rf "$lib3/findings.json"
-  if [ "$form" = 読む権限が無い ] && [ "$(id -u)" = 0 ]; then echo "skip rr-variants: root は読む権限が無くても読めるので、読む権限が無い形は打たない"; continue; fi
+  if [ "$form" = 読む権限が無い ] && [ "$(id -u)" = 0 ]; then echo "skip rr-rerequest: root は読む権限が無くても読めるので、読む権限が無い形は打たない"; continue; fi
   case $form in
     壊れた-JSON) echo '{"commit": "0000000000000000000000000000000000000003", "findings": [' >"$lib3/findings.json" ;;
     形が違う) echo '{"commit": "abc", "findings": []}' >"$lib3/findings.json" ;;
@@ -402,38 +330,38 @@ for form in 壊れた-JSON 形が違う フォルダ 行き先の無い-symlink 
     行き先の無い-symlink) ln -s "$lib3/missing.json" "$lib3/findings.json" ;;
     読む権限が無い) echo '{"commit": "0000000000000000000000000000000000000003", "findings": []}' >"$lib3/findings.json" && chmod 000 "$lib3/findings.json" ;;
   esac
-  step "rr-variants: 3 回目のレビュアーの findings.json が読めない（$form）まま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+  step "rr-rerequest: 3 回目のレビュアーの findings.json が読めない（$form）まま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
     && grep -q "レビュアーの課題の library/findings.json が読めない: $rid3（" "$tmp/step.out" \
     && grep -q "findings.json が読めない $rid3 は数えない" "$rmd" \
     && jq -e '.review_request.round == 4 and .review_request.previous == "0000000000000000000000000000000000000002"' "$lib/report.json" >/dev/null \
-    && ok "rr-variants: 最も新しい回の findings.json が読めない（$form）と、課題を名指して頼み直せる（回は 4、前回は 2 回目の commit）" \
-    || fail "rr-variants: 最も新しい回の findings.json が読めない（$form）のに、課題を名指さないか、頼み直しを断ったか、回か前回が違う"
+    && ok "rr-rerequest: 最も新しい回の findings.json が読めない（$form）と、課題を名指して頼み直せる（回は 4、前回は 2 回目の commit）" \
+    || fail "rr-rerequest: 最も新しい回の findings.json が読めない（$form）のに、課題を名指さないか、頼み直しを断ったか、回か前回が違う"
 done
 # 形が違うときは理由も名指す
 rm -rf "$lib3/findings.json"; echo '{"commit": "abc", "findings": []}' >"$lib3/findings.json"
-step "rr-variants: 3 回目のレビュアーの findings.json の commit が40桁でないまま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+step "rr-rerequest: 3 回目のレビュアーの findings.json の commit が40桁でないまま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
   && grep -q "読めない: $rid3（commit が40桁・小文字でない）" "$tmp/step.out" \
-  && ok "rr-variants: 読めない findings.json は、課題とともに読めない理由も名指す" \
-  || fail "rr-variants: 読めない findings.json の理由（commit が40桁・小文字でない）を名指さない"
+  && ok "rr-rerequest: 読めない findings.json は、課題とともに読めない理由も名指す" \
+  || fail "rr-rerequest: 読めない findings.json の理由（commit が40桁・小文字でない）を名指さない"
 # 古い回（1 回目）の findings.json が読めなくても名指す。前回は読める最も新しい回（2 回目）のまま
 rm -rf "$lib3/findings.json"
 cp "$tmp/project/kanban/issues/$rid/library/findings.json" "$tmp/findings.r1"
 echo '{' >"$tmp/project/kanban/issues/$rid/library/findings.json"
-step "rr-variants: 1 回目のレビュアーの findings.json が壊れたまま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+step "rr-rerequest: 1 回目のレビュアーの findings.json が壊れたまま review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
   && grep -q "レビュアーの課題の library/findings.json が読めない: $rid（" "$tmp/step.out" \
   && jq -e '.review_request.round == 4 and .review_request.previous == "0000000000000000000000000000000000000002"' "$lib/report.json" >/dev/null \
-  && ok "rr-variants: 古い回の findings.json が読めなくても、課題を名指して頼み直せる（前回は 2 回目の commit）" \
-  || fail "rr-variants: 古い回の findings.json が読めないのに、課題を名指さないか、頼み直しを断ったか、前回が 2 回目の commit でない"
+  && ok "rr-rerequest: 古い回の findings.json が読めなくても、課題を名指して頼み直せる（前回は 2 回目の commit）" \
+  || fail "rr-rerequest: 古い回の findings.json が読めないのに、課題を名指さないか、頼み直しを断ったか、前回が 2 回目の commit でない"
 cp "$tmp/findings.r1" "$tmp/project/kanban/issues/$rid/library/findings.json"
 # 無い findings.json（結果を残さずに返ったレビュアー）は名指さずに頼める
-step "rr-variants: 3 回目のレビュアーが findings.json を残さずに返ったあと review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
+step "rr-rerequest: 3 回目のレビュアーが findings.json を残さずに返ったあと review-request を打つ" "$andon" issue review-request "$id" <<<$'## Report\n直した。\n反論: 自分で。疑い 0 件。' \
   && ! grep -q "findings.json が読めない" "$tmp/step.out" \
   && jq -e '.review_request.round == 4 and .review_request.previous == "0000000000000000000000000000000000000002"' "$lib/report.json" >/dev/null \
-  && ok "rr-variants: findings.json の無いレビュアーの課題は名指さずに飛ばして頼み直せる（回は 4、前回は 2 回目の commit）" \
-  || fail "rr-variants: findings.json の無いレビュアーの課題を読めないと名指したか、頼み直しを断ったか、回か前回が違う"
+  && ok "rr-rerequest: findings.json の無いレビュアーの課題は名指さずに飛ばして頼み直せる（回は 4、前回は 2 回目の commit）" \
+  || fail "rr-rerequest: findings.json の無いレビュアーの課題を読めないと名指したか、頼み直しを断ったか、回か前回が違う"
 # 当たる場合があることの確かめ: 名指しの文の grep は、名指しのある出力に当たる
 grep -q "findings.json が読めない" <<<"レビュアーの課題の library/findings.json が読めない: x（y）" \
-  || fail "rr-variants: 名指しの文の grep が、名指しのある出力に当たらない"
+  || fail "rr-rerequest: 名指しの文の grep が、名指しのある出力に当たらない"
 
 # rr-paths: 検証の地図を commit に持つ repo の1回目の review-request は、報告に「検証の道:」の行を求めない。反論の段の行は、
 # 地図を持たない repo と同じ線（size_review_lines）で求める。地図は別の worktree に commit し、偽の PR の head を一時だけその commit に替える（偽の PR はレベル B のまま）

@@ -40,7 +40,7 @@ nm60_try() { # nm60_try <名前> <元のファイル> <sed の式> [--wide]
 w60=package/skills/worker/SKILL.md
 nm60_try worker-vpath package/skills/worker/rebuttal.md '/^- \*\*起動と待ち\*\*/i - **当てたあとの検証の道の疑い**: `REVIEW.md` の項目のうち、変えた振る舞いを当てたあとの検証の道が通るかから出た疑いは、落ちる検査を書けなくても捨てない。'
 nm60_try worker-fork "$w60" '/^- \*\*起動してよい\*\*/i - **足した分岐の検証の道**: 差分が足した振る舞いを自分で全部数え、分岐ごとに細かい機能の名前か打たない理由を書く。'
-nm60_try worker-s7 "$w60" '/^当て直し: </i 検証の道: 足した分岐 N 件'
+nm60_try worker-s7 "$w60" '/^反論: </i 検証の道: 足した分岐 N 件'
 nm60_try worker-s4 "$w60" 's/^1\. PR を出したらすぐ頼む（反論の段を通したならその行〈上〉と、/1. PR を出したらすぐ頼む（反論の段を通したならその行〈上〉と、足した分岐の検証の道〈上〉の行と、/'
 nm60_try review-10 REVIEW.md '$a 10. **変えた振る舞いを、当てたあとの検証の道が通るか。** commit の本文の `Verify-features:` で名指した細かい機能のどれかが、それを打つかを見る。' --wide
 nm60_try review-11 REVIEW.md '$a 11. **照らす条件の表の行が、出所より狭くないか。**' --wide
@@ -48,7 +48,7 @@ b60=package/skills/chief-of-staff/playbooks/brief.md
 nm60_try brief-skill "$b60" '/^- 決定の記録の置き場/i - skill の文の振る舞いを変える課題は、完了条件を commit の `Verify-features:` の `bt-skills` の名指しだけにしない。'
 nm60_try agents-mod AGENTS.md '$a | mod の画面の振る舞いを変えたら、地図に手順を同じ PR で足し、地図が覆わない mod のファイルは「見るファイル:」に書かない。 | 無し。手順が足されたかを見る検査は無い。 |'
 # 語の間に空白（半角・全角）を挟んだ写しと、Verify と features の間を別の記号にした写し
-nm60_try worker-space "$w60" '/^当て直し: </i 検証の 道: 足した分岐 N 件'
+nm60_try worker-space "$w60" '/^反論: </i 検証の 道: 足した分岐 N 件'
 nm60_try agents-wspace AGENTS.md '$a | 報告に検証の　道の行を書く。 | 無し。見るものが無い。 |'
 nm60_try agents-hyphen AGENTS.md '$a | commit の本文に Verify‐features: の行を書く。 | 無し。見るものが無い。 |'
 nm60_try brief-space "$b60" '/^- 決定の記録の置き場/i - commit の本文に Verify features の行を書かせる。'
