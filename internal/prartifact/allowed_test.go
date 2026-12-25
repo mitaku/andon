@@ -111,4 +111,18 @@ func TestInRepoStaysInWorktree(t *testing.T) {
 	if inRepo(plain)("S-0012") {
 		t.Error("外側の repo に出ている番号を、出ていると読んだ")
 	}
+	// 分かれ目を引いたあとに .git が消えた順でも、外側の repo を探さない
+	wt := filepath.Join(outer, "wt")
+	gitIn(t, outer, "worktree", "add", "-q", "-b", "w", wt)
+	known := inRepo(wt)
+	if !known("S-0012") {
+		t.Fatal("前提: 正しい worktree では出ていると読む入力でない")
+	}
+	gitIn(t, outer, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "later")
+	if err := os.Remove(filepath.Join(wt, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if known("S-0012") {
+		t.Error("分かれ目を引いたあとに .git が消えた worktree で、外側の repo を探した")
+	}
 }

@@ -131,6 +131,9 @@ func TestCheckRemoteIgnoresUserRemote(t *testing.T) {
 		{"remote の無い clone に、利用者の正しい URL", nil, []string{url}, url, false},
 		{"URL が 2 つなら、fetch に使う初めの 1 つ", []string{other, url}, nil, url, false},
 		{"別の remote の名前と同じ URL", []string{"up"}, []string{url}, url, false},
+		{"初めが空の URL", []string{"", url}, []string{other}, url, gitTakes(t, "", url) == url},
+		{"間に空の URL", []string{other, "", url}, nil, url, gitTakes(t, other, "", url) == url},
+		{"間に空の URL（逆）", []string{url, "", other}, nil, url, gitTakes(t, url, "", other) == url},
 		{"空の URL", []string{"."}, nil, "", false},
 		{"空白だけの URL", []string{"."}, nil, " ", false},
 	} {
@@ -144,7 +147,9 @@ func TestCheckRemoteIgnoresUserRemote(t *testing.T) {
 			}
 			for _, u := range c.user {
 				g("config", "--global", "--add", "remote.origin.url", u)
-				g("config", "--global", "--add", "remote.up.url", u)
+				for _, name := range []string{"up", "andon-check-remote", url, "git@github.com:example/app.git"} { // 照らす URL を名前にした remote も
+					g("config", "--global", "--add", "remote."+name+".url", u)
+				}
 			}
 			gd, err := OpenGitDir(dir)
 			if err != nil {
@@ -158,5 +163,36 @@ func TestCheckRemoteIgnoresUserRemote(t *testing.T) {
 				t.Errorf("誤りの文に資格情報: %v", err)
 			}
 		})
+	}
+}
+
+// gitTakes は、URL の並びを持つ remote から、手元の git が取る先の URL（空の値の扱いは git のバージョンで変わる）。
+func gitTakes(t *testing.T, urls ...string) string {
+	t.Helper()
+	_, g := gitDirFixture(t)
+	dir := filepath.Join(t.TempDir(), "oracle")
+	g("init", "-q", dir)
+	for _, u := range urls {
+		g("-C", dir, "config", "--add", "remote.origin.url", u)
+	}
+	return g("-C", dir, "ls-remote", "--get-url", "origin")
+}
+
+// clone の設定が include で読むファイルに在る remote も、clone の remote に数える。
+func TestCheckRemoteReadsIncludes(t *testing.T) {
+	const url = "https://github.com/example/app"
+	_, g := gitDirFixture(t)
+	d := t.TempDir()
+	dir, inc := filepath.Join(d, "clone"), filepath.Join(d, "inc")
+	g("init", "-q", dir)
+	g("config", "-f", inc, "remote.origin.url", url)
+	g("-C", dir, "config", "include.path", inc)
+	gd, err := OpenGitDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gd.Close()
+	if err := gd.CheckRemote(url); err != nil {
+		t.Error(err)
 	}
 }

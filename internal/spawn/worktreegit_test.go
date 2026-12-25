@@ -3,6 +3,7 @@ package spawn
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -17,8 +18,10 @@ func TestWorktreeCommandStaysInWorktree(t *testing.T) {
 	if err := os.Symlink(wt, filepath.Join(outer, "wtlink")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(outer, "empty", ".git"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{"empty/.git", "clone/sub"} { // repo の根でないフォルダも断る（OpenGitDir と同じ）
+		if err := os.MkdirAll(filepath.Join(outer, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Chdir(outer)
 	head := func(dir string) (string, error) {
@@ -39,7 +42,7 @@ func TestWorktreeCommandStaysInWorktree(t *testing.T) {
 		}
 	}
 	good := map[string]string{wt: mine, "wt": mine, "wt/": mine, "wtlink": mine, outer: base,
-		"plain": "", "link": "", "empty": "", filepath.Join(outer, "plain"): "", "none": "", "": ""}
+		"clone/sub": "", "plain": "", "link": "", "empty": "", filepath.Join(outer, "plain"): "", "none": "", "": ""}
 	check(good)
 	// 受け継いだ GIT_CEILING_DIRECTORIES は残し、GIT_DIR は外す
 	t.Setenv("GIT_CEILING_DIRECTORIES", "/nowhere")
@@ -94,5 +97,71 @@ func TestWorktreeCommandRefusesListSeparator(t *testing.T) {
 	g("-C", dir, "rev-parse", "HEAD") // 前提: 外側の repo に届く
 	if out, err := WorktreeCommand(dir, "rev-parse", "HEAD").Output(); err == nil {
 		t.Errorf("外側の repo を読んだ: %s", out)
+	}
+}
+
+// command を組んだあとに worktree の名前が差し替わっても、開いたフォルダで打ち、外側の repo を読まない。変種: 外側の repo の中の
+// repo でないフォルダ・外側の repo の根への symlink、別のフォルダとの入れ替え、差し替えて打ったあとに元へ戻す順。
+func TestWorktreeCommandHoldsFolder(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("開いたフォルダを渡すのは Linux だけ")
+	}
+	for _, to := range []string{"plain", ".", "入れ替え"} {
+		outer, g := gitDirFixture(t)
+		wt, moved := filepath.Join(t.TempDir(), "wt"), filepath.Join(outer, "..", "moved")
+		g("-C", filepath.Join(outer, "clone"), "worktree", "add", "-q", "-b", "y", wt)
+		g("-C", wt, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "mine")
+		mine := g("-C", wt, "rev-parse", "HEAD")
+		before := WorktreeCommand(wt, "rev-parse", "HEAD")
+		gone := WorktreeCommand(filepath.Join(outer, "plain"), "rev-parse", "HEAD")
+		err := os.Rename(wt, moved)
+		if err == nil && to == "入れ替え" {
+			err = os.Rename(filepath.Join(outer, "plain"), wt)
+		} else if err == nil {
+			err = os.Symlink(filepath.Join(outer, to), wt)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := before.Output(); err != nil || strings.TrimSpace(string(out)) != mine {
+			t.Errorf("%s: 開いた worktree で打っていない: %q %v", to, out, err)
+		}
+		if to != "入れ替え" {
+			if out, err := gone.Output(); err == nil {
+				t.Errorf("%s: repo でないフォルダで外側の repo を読んだ: %s", to, out)
+			}
+		}
+	}
+}
+
+// symlink のあとの「..」は、git と同じに、辿った先の親と読む（字面で消すと、止める所がずれて外側の repo を読む）。
+func TestWorktreeCommandDotDot(t *testing.T) {
+	outer, _ := gitDirFixture(t)
+	d := filepath.Dir(outer)
+	for _, dir := range []string{filepath.Join(d, "gone"), filepath.Join(outer, "x", "gone"), filepath.Join(outer, "x", "real")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(outer, "x", "real"), filepath.Join(d, "l")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(d)
+	for _, dir := range []string{d + "/l/../gone", "l/../gone", "./l/../gone/."} {
+		if out, err := WorktreeCommand(dir, "rev-parse", "HEAD").Output(); err == nil {
+			t.Errorf("%s: 外側の repo を読んだ: %s", dir, out)
+		}
+	}
+}
+
+// git が子に走らせる command（hook・filter）の中の git は、worktree でも、ほかの repo の根でも打てる。
+func TestWorktreeCommandChildGit(t *testing.T) {
+	outer, g := gitDirFixture(t)
+	wt := filepath.Join(outer, "wt")
+	for _, dir := range []string{wt, outer, filepath.Join(outer, "clone")} {
+		out, err := WorktreeCommand(wt, "-c", "alias.x=!git -C '"+dir+"' rev-parse HEAD", "x").Output()
+		if err != nil || strings.TrimSpace(string(out)) != g("-C", dir, "rev-parse", "HEAD") {
+			t.Errorf("%s: %q %v", dir, out, err)
+		}
 	}
 }

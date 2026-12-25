@@ -1,6 +1,7 @@
 package issue
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,10 @@ func TestHeadStaysInWorktree(t *testing.T) {
 	if p.c.onDefaultBranch(p.tip) {
 		t.Error("外側の repo の既定の branch で、入っていると読んだ")
 	}
+	p.git("-C", p.outer, "branch", "-q", "--set-upstream-to", "origin/main")
+	if up := p.git("-C", wt, "rev-parse", "@{u}"); up == outer || !p.c.maybePushed(outer) {
+		t.Errorf("外側の repo の upstream（%s）で、push していないと読んだ", up)
+	}
 	if p.git("-C", wt, "status", "--porcelain") == "" {
 		t.Fatal("前提: 外側の repo に commit していない変更が無い")
 	}
@@ -79,5 +84,19 @@ func TestImpactStaysInWorktree(t *testing.T) {
 	}
 	if msg, overlap := read(wt); !strings.Contains(msg, "commit していない変更が読めない") || len(overlap) != 0 {
 		t.Errorf("外側の repo の変更を数えた: %q %v", msg, overlap)
+	}
+}
+
+// repo の無い課題の片付けは、課題の置き場から上へ辿って、kanban start が書いたセルの repo の根を見分け、控えだけを消す。
+func TestFinishRepolessClearsCellRoot(t *testing.T) {
+	p := newPinned(t)
+	p.git("init", "-q", p.d)
+	p.c.issue["repo"], p.c.issue["worktree"], p.c.issue["branch"] = "", p.d, "main"
+	if err := p.c.finish(io.Discard); err != nil && strings.Contains(err.Error(), "repo が無い") {
+		t.Errorf("セルの repo の根を課題の worktree と読んだ: %v", err)
+	}
+	log, err := os.ReadFile(p.log)
+	if err != nil || !strings.Contains(string(log), "worktree= branch=") {
+		t.Errorf("控えを消していない: %v\n%s", err, log)
 	}
 }

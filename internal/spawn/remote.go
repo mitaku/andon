@@ -1,6 +1,7 @@
 package spawn
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -17,19 +18,22 @@ func (g *GitDir) CheckRemote(url string) error {
 	if strings.TrimSpace(url) == "" {
 		return fmt.Errorf("%s の remote と照らす URL が空", g.path)
 	}
-	eff, err := g.Output(GitHubHTTPS("ls-remote", "--get-url", url)...)
+	eff, err := g.effective(url)
 	if err != nil {
 		return err
 	}
-	urls, err := g.localRemotes()
+	remotes, err := g.localRemotes()
 	if err != nil {
 		return err
 	}
 	want, has := remoteKey(eff), []string{}
-	for _, raw := range urls {
-		u, err := g.rewritten(raw)
+	for _, urls := range remotes {
+		u, err := g.effective(urls...)
 		if err != nil {
 			return err
+		}
+		if u == "" {
+			continue
 		}
 		k := remoteKey(u)
 		if k == want {
@@ -43,37 +47,52 @@ func (g *GitDir) CheckRemote(url string) error {
 	return fmt.Errorf("%s は %s の clone でない（remote は %s）", g.path, want, strings.Join(has, "・"))
 }
 
-// localRemotes は、この clone の設定（git config --local）に在る remote の URL を、remote ごとに 1 つ（git が fetch に使う、初めの
-// 空でない値）、書かれた順に返す。git remote -v は利用者の git の設定の remote も混ぜ、同じ名前なら利用者の URL を先に出すので使わない。
-func (g *GitDir) localRemotes() ([]string, error) {
+// localRemotes は、この clone の設定（git config --local）に在る remote の URL の並び（書かれた順。空の値も）を、remote ごとに返す。
+// git remote -v は利用者の git の設定の remote も混ぜ、同じ名前なら利用者の URL を先に出すので使わない。
+func (g *GitDir) localRemotes() ([][]string, error) {
 	conf, err := g.Output("config", "--local", "--includes", "-z", "--get-regexp", `^remote\..*\.url$`)
 	var ee *exec.ExitError
 	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 1) { // 1 は「無い」
 		return nil, err
 	}
-	urls, seen := []string{}, map[string]bool{}
+	remotes, at := [][]string{}, map[string]int{}
 	for _, kv := range strings.Split(conf, "\x00") {
-		name, u, _ := strings.Cut(kv, "\n")
-		if u != "" && !seen[name] {
-			seen[name] = true
-			urls = append(urls, u)
+		name, u, ok := strings.Cut(kv, "\n")
+		if !ok {
+			continue // 終わりの空と、値の無いキー
 		}
+		i, seen := at[name]
+		if !seen {
+			i = len(remotes)
+			at[name], remotes = i, append(remotes, nil)
+		}
+		remotes[i] = append(remotes[i], u)
 	}
-	return urls, nil
+	return remotes, nil
 }
 
-// rewritten は、git の設定の書き換え（insteadOf）と GitHubHTTPS を通した URL を返す。URL を ls-remote --get-url の引数に渡すと、
-// 同じ名前の remote が在るときはその remote の URL になるので、ここだけの名前の remote に入れて読む。値は環境で渡し、URL の中の資格情報を
-// command の引数（ほかの process から見える）に出さない。
-func (g *GitDir) rewritten(url string) (string, error) {
-	const name, env = "andon-check-remote", "ANDON_CHECK_REMOTE_URL"
-	c := g.Command(GitHubHTTPS("--config-env=remote."+name+".url="+env, "ls-remote", "--get-url", name)...)
-	c.Env = append(c.Env, env+"="+url)
+// effective は、urls を URL に持つ remote から git が取る先の URL を返す（git の設定の書き換え insteadOf と GitHubHTTPS を通す）。
+// どの値を使うか（初めの値・空の値の扱い）は git が決める。URL を ls-remote --get-url の引数に渡すと、同じ名前の remote が在るとき
+// その remote の URL になるので、利用者の設定と重ならない、回ごとに変わる名前の remote に入れて読む。値は環境で渡し、URL の中の
+// 資格情報を command の引数（ほかの process から見える）に出さない。
+func (g *GitDir) effective(urls ...string) (string, error) {
+	name := "andon-check-" + rand.Text()
+	args, env := []string{}, []string{}
+	for i, u := range urls {
+		k := fmt.Sprintf("ANDON_CHECK_REMOTE_URL_%d", i)
+		args = append(args, "--config-env=remote."+name+".url="+k)
+		env = append(env, k+"="+u)
+	}
+	c := g.Command(GitHubHTTPS(append(args, "ls-remote", "--get-url", name)...)...)
+	c.Env = append(c.Env, env...)
 	b, err := c.Output()
 	if err != nil {
 		return "", fmt.Errorf("%s の remote の URL を読めない: %w", g.path, err)
 	}
-	return strings.TrimSpace(string(b)), nil
+	if u := strings.TrimSpace(string(b)); u != name { // 使える URL が無い remote は、名前がそのまま出る
+		return u, nil
+	}
+	return "", nil
 }
 
 // remoteKey は remote の URL を、同じ repo か比べる形（<host>/<path>。手元の repo はパス）にする。scheme・資格情報・既定のポート・

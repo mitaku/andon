@@ -503,3 +503,22 @@ func TestSamePatchStaysInWorktree(t *testing.T) {
 		t.Error("外側の repo の差分で、同じと読んだ")
 	}
 }
+
+// 差分そのものの読みも、.git の消えた worktree では外側の repo を読まない（起点を引いたあとに .git が消えた順）。
+func TestPRDiffStaysInWorktree(t *testing.T) {
+	g, x, _ := rebased(t)
+	base, ok := prBase(g.dir, x, "")
+	if !ok {
+		t.Fatal("起点が引けない")
+	}
+	plain := filepath.Join(g.dir, "plain")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := prDiff(g.dir, x, base); !ok {
+		t.Fatal("前提: 外側の repo では差分が読める入力でない")
+	}
+	if d, ok := prDiff(plain, x, base); ok {
+		t.Errorf("外側の repo の差分を読んだ:\n%s", d)
+	}
+}

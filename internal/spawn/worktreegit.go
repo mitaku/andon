@@ -1,6 +1,7 @@
 package spawn
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,11 +15,21 @@ import (
 //
 // OpenGitDir の形（開いた fd を GIT_DIR で名指す）にしないのは、worktree で打つ status・diff が clean filter を子に走らせ、fd を閉じる
 // filter の中の git が GIT_DIR を開けずに落ちるため。代わりに dir の本当のパスの親を GIT_CEILING_DIRECTORIES に足す。git は打った所
-// 自身は見て、親から上は見ない。symlink の dir は辿った先の親で止める（git は辿った先のパスで比べる）。環境は今の環境（受け継いだ
-// GIT_DIR などは外す）で、Env に足すときは、返った Env に append する。dir が読めなければ、打つと誤りを返す command を返す。
+// 自身は見て、親から上は見ない。symlink の dir は辿った先の親で止める（git は辿った先のパスで比べる）。
+//
+// Linux では dir を開いてから本当のパスを読み、git の打つ所（-C）だけを開いた fd で名指すので、確かめたあとに dir が差し替わっても、
+// 開いたフォルダで打つ（worktreegit_linux.go）。git は始めに 1 回移るだけなので、子が fd を閉じても困らない。開いたフォルダは command を
+// 捨てたときに閉じる（os.File の後始末）。環境は今の環境（受け継いだ GIT_DIR などは外す）で、Env に足すときは、返った Env に append する。
+// dir が読めなければ、打つと誤りを返す command を返す。
 func WorktreeCommand(dir string, args ...string) *exec.Cmd {
-	c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	parent, err := realParent(dir)
+	at, real, held, err := holdDir(dir)
+	c := exec.Command("git", append([]string{"-C", at}, args...)...)
+	parent := filepath.Dir(real)
+	switch {
+	case err != nil:
+	case strings.ContainsRune(parent, os.PathListSeparator): // GIT_CEILING_DIRECTORIES の区切りと紛れ、辿るのを止められない
+		err = fmt.Errorf("worktree の置き場のパスに %q がある: %s", os.PathListSeparator, dir)
+	}
 	if err != nil {
 		c.Err = err
 		return c
@@ -27,25 +38,8 @@ func WorktreeCommand(dir string, args ...string) *exec.Cmd {
 		parent += string(os.PathListSeparator) + old
 	}
 	c.Env = append(gitEnv(), "GIT_CEILING_DIRECTORIES="+parent)
+	c.ExtraFiles = held
 	return c
 }
 
-// realParent は dir の本当のパス（symlink を辿った絶対パス）の親。
-func realParent(dir string) (string, error) {
-	if dir == "" {
-		return "", fmt.Errorf("worktree の置き場が空")
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", err
-	}
-	parent := filepath.Dir(real)
-	if strings.ContainsRune(parent, os.PathListSeparator) { // GIT_CEILING_DIRECTORIES の区切りと紛れ、辿るのを止められない
-		return "", fmt.Errorf("worktree の置き場のパスに %q がある: %s", os.PathListSeparator, dir)
-	}
-	return parent, nil
-}
+var errNoWorktree = errors.New("worktree の置き場が空")

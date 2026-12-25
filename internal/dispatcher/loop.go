@@ -722,6 +722,12 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 			}
 			return span{Unknown: true, Why: why}
 		}
+		// 答えてから浅いかを読むまでの間に親が揃った（ほかの process の --unshallow）なら、前の答えは浅いときのもの
+		if c = ancestor(); c == 0 {
+			return span{}
+		} else if c != 1 {
+			return span{Unknown: true}
+		}
 	default:
 		return span{Unknown: true}
 	}

@@ -239,20 +239,22 @@ func drift(pkg pkgversion.Info, ws Checkout) (*bool, []string) {
 	return &d, reasons
 }
 
-// checkout は dir の HEAD の commit と、commit していない変更（git status --porcelain。無視するものを除く）があるか。
+// checkout は dir の HEAD の commit と、commit していない変更（git status --porcelain。無視するものを除く）があるか。dir が repo の根で
+// なければ（worktree の .git が消えたなど）、外側の repo を読まずに空のまま返す（spawn.WorktreeCommand）。
 func checkout(dir string) Checkout {
 	c := Checkout{Path: dir}
 	if dir == "" {
 		return c
 	}
-	head, err := spawn.Output(nil, "", "git", "-C", dir, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+	out, err := spawn.WorktreeCommand(dir, "rev-parse", "--verify", "-q", "HEAD^{commit}").Output()
+	head := strings.TrimSpace(string(out))
 	if err != nil || len(head) != 40 {
 		return c
 	}
 	c.Commit = &head
-	st, err := spawn.Output(nil, "", "git", "-C", dir, "status", "--porcelain")
+	st, err := spawn.WorktreeCommand(dir, "status", "--porcelain").Output()
 	if err == nil {
-		dirty := st != ""
+		dirty := len(st) > 0
 		c.Dirty = &dirty
 	}
 	return c
