@@ -663,6 +663,13 @@ func TestReadsSessionOnlyThePackageShape(t *testing.T) {
 		{`s=$(andon issue session); $(andon terminal remote) claude --model opus` + tail, false},
 		{`s=$(andon issue session); env $(andon terminal remote) claude --model opus` + tail, false},
 		{`s=$(andon issue session); echo claude $(andon terminal remote)` + tail, false},
+		// claude の前の変数の値に置いたもの（レビューの指摘の入力と変種）。env に渡すと、出力が語で割れて別の command が走る
+		{`s=$(andon issue session); FOO=$(andon terminal remote) claude --model opus` + tail, false},
+		{`s=$(andon issue session); env FOO=$(andon terminal remote) claude --model opus` + tail, false},
+		{`s=$(andon issue session); FOO=$(andon terminal remote) claude $(andon terminal remote) --model opus` + tail, false},
+		{`s=$(andon issue session); env FOO=x$(andon terminal remote)y claude --model opus` + tail, false},
+		{`s=$(andon issue session); env FOO=$(andon otel env) claude --model opus` + tail, false},
+		{`s=$(andon issue session); FOO=$(andon tools env) claude --model opus` + tail, false},
 		{`s=$(andon issue session); claude $(andon terminal arm) --model opus` + tail, false},
 		{`s=$(andon issue session); claude $(andon  terminal remote) --model opus` + tail, false},
 		{`s=$(andon issue session); claude $(andon otel env) --model opus` + tail, false},

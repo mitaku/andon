@@ -262,8 +262,8 @@ func ReadsSession(command string) bool {
 // envSubst は claude の前に置いてよい置き換え（NAME=値 の並びだけを出す andon の葉）。
 var envSubst = []string{"$(andon otel env)", "$(andon tools env)"}
 
-// assignRe は env に渡す NAME=値 の1語。
-var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[^=]*$`)
+// assignRe は env に渡す NAME=値 の1語。値に置き換え（ReadsSession の印の制御文字）は許さない。
+var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[^=\x00\x01]*$`)
 
 // sameDir は a と b が同じディレクトリか（symlink を解いて比べる）。
 func sameDir(a, b string) bool {
