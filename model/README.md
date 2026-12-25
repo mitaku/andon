@@ -12,6 +12,8 @@ model/check
 
 手元も CI（`.github/workflows/model.yml` の job `model`）も、この 1 つを打ちます。CI は main の push では毎回回し、PR では `model/` の下か `process/states/issue.yaml` かその workflow 自身を変えたときだけ回します（ADR-0079 決めたこと 4。結果はこの 3 つの入力だけで決まるためです）。`model/check` が `model/` の外から読むパスを足したら、同じ PR で workflow のパスの条件と `workflow_test.go` の `modelPRPaths` にも足します。足さないと `TestWorkflowModelCheckOnlyInModelJob` が落ちます。要るのは Node と npm だけです（バージョンは repo の `mise.toml`）。検査器は `package-lock.json` のとおりに一時の場所へ入れ、install のスクリプトは走らせません。モデルの写しも一時の場所で回すので、repo にも HOME にも書きません。
 
+`model/check` は全体に時間の上限を持ちます。下の `--draft` も同じです。秒は環境変数 `MODEL_TIMEOUT` で渡し、既定は 1680（28 分）です。超えたら走っている検査を止め、理由の 1 行を出して終了コード 1 で終わります。CI の job の `timeout-minutes`（30 分）に当たった run は cancelled になり、dispatcher の CI の信号が飛ばすので、main の赤として届かないためです。
+
 互いに独立な検査（モデルの写し・`REACH` の規則・壊した見本・下書きの口の確かめ）は、並べて回します。並べる数は環境変数 `MODEL_JOBS` で、既定は 2 です。検査器は 1 本で 5 GB 近くのメモリを使うことがあるので、増やすときは空いているメモリを見ます。出力は、並べても順に回したときと同じ順に出ます。1 本でも落ちたら新しい検査は始めず、走っている分を待ってから、落ちた理由を最後に出して終わります。
 
 `model/check` が確かめること:
