@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -166,5 +167,30 @@ while :; do sleep 1; done
 				t.Fatalf("時間の上限の理由の行が %d 本: %s", n, out.String())
 			}
 		})
+	}
+}
+
+// model/check の上限の既定は、job の timeout-minutes より 2 分以上短い。job の上限が先に来ると run が cancelled になり、
+// main の赤として届かない。2 分は checkout などの前後の step の分である。
+func TestModelCheckDefaultLimitUnderJobTimeout(t *testing.T) {
+	number := func(path, pattern string) int {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(pattern).FindAllSubmatch(b, -1)
+		if len(m) != 1 {
+			t.Fatalf("%s に %s の行が %d 本（1 本のはず）", path, pattern, len(m))
+		}
+		n, err := strconv.Atoi(string(m[0][1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	limit := number("model/check", `(?m)^  limit=\$\{MODEL_TIMEOUT:-([0123456789]+)\}$`)
+	job := number(".github/workflows/model.yml", `(?m)^    timeout-minutes: ([0123456789]+)$`) * 60
+	if limit > job-120 {
+		t.Fatalf("model/check の上限の既定 %d 秒が、job の上限 %d 秒より 2 分以上短くない", limit, job)
 	}
 }
