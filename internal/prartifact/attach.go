@@ -13,7 +13,6 @@ import (
 	"image/png"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,6 +24,7 @@ import (
 	"andon/internal/contract"
 	"andon/internal/flock"
 	"andon/internal/ledger"
+	"andon/internal/spawn"
 )
 
 const AttachUsage = "usage: andon issue attach <id> --guide <file.md>\n" +
@@ -390,7 +390,7 @@ func merge(a, b []string) []string {
 }
 
 func gitOut(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	out, err := spawn.WorktreeCommand(dir, args...).Output()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -404,7 +404,7 @@ func inRepo(wt string) func(n string) bool {
 	}
 	return func(n string) bool {
 		pat := `(^|[^A-Za-z0-9])` + regexp.QuoteMeta(n) + `($|[^0-9])`
-		return exec.Command("git", "-C", wt, "grep", "-q", "-I", "-E", "-e", pat, base, "--", ".").Run() == nil
+		return spawn.WorktreeCommand(wt, "grep", "-q", "-I", "-E", "-e", pat, base, "--", ".").Run() == nil
 	}
 }
 

@@ -13,7 +13,8 @@ import (
 //
 // git -C <置き場> だけで打つと、置き場が repo でないとき（作りかけの clone・repo でないフォルダを指す symlink・確かめたあとの
 // 差し替え）に git が上のフォルダを辿り、外側の repo（GHQ_ROOT を囲む repo）を clone のものとして読み、書く。
-// GIT_CEILING_DIRECTORIES は symlink の置き場と確かめたあとの差し替えに効かないので使わない。
+// GIT_CEILING_DIRECTORIES は symlink の置き場と確かめたあとの差し替えに効かないので使わない
+// （担当の worktree で打つ git は WorktreeCommand で、本当のパスの親を渡して使う）。
 // Linux では、確かめた 2 つのフォルダを開いたまま持ち、git には fd を渡す（gitdir_linux.go）。確かめたあとに置き場や .git を
 // 差し替えても、git は開いたフォルダで動く。Linux 以外では、確かめたパスを GIT_DIR で名指す（gitdir_other.go）。
 //

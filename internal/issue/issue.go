@@ -109,13 +109,18 @@ func readInput(stdin io.Reader, src string) ([]byte, error) {
 	return os.ReadFile(src)
 }
 
+// worktreeGit は課題の worktree で git を打つ command。worktree の .git が消えていれば、外側の repo を読まずに落ちる
+// （spawn.WorktreeCommand）。worktree を持たない課題は、打った所の repo で打つ。
+func (c *ctx) worktreeGit(args ...string) *exec.Cmd {
+	if dir := c.issue.Path("worktree"); dir != "" {
+		return spawn.WorktreeCommand(dir, args...)
+	}
+	return exec.Command("git", args...)
+}
+
 func (c *ctx) head() (string, error) {
 	dir := c.issue.Path("worktree")
-	args := []string{"rev-parse", "HEAD"}
-	if dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	out, err := exec.Command("git", args...).Output()
+	out, err := c.worktreeGit("rev-parse", "HEAD").Output()
 	sha := strings.TrimSpace(string(out))
 	if err != nil || !contract.IsSHA(sha) {
 		return "", fail("HEAD が読めない（worktree: %s）", dir)
@@ -178,11 +183,7 @@ func (c *ctx) waitPRHead(pr, head string) (string, error) {
 }
 
 func (c *ctx) maybePushed(head string) bool {
-	args := []string{"rev-parse", "--verify", "-q", "@{u}"}
-	if dir := c.issue.Path("worktree"); dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	out, err := exec.Command("git", args...).Output()
+	out, err := c.worktreeGit("rev-parse", "--verify", "-q", "@{u}").Output()
 	return err != nil || strings.TrimSpace(string(out)) == head
 }
 

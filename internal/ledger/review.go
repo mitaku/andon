@@ -3,12 +3,12 @@ package ledger
 import (
 	"bytes"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"andon/internal/contract"
+	"andon/internal/spawn"
 )
 
 // Review は独立レビューの照合の結果（gate の記録の review と同じ形。contract.md §7）。
@@ -146,7 +146,7 @@ func SamePatchFrom(dir, a, aBase, b, bBase string) bool {
 }
 
 func revGit(dir string, args ...string) (string, bool) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	out, err := spawn.WorktreeCommand(dir, args...).Output()
 	return strings.TrimSpace(string(out)), err == nil
 }
 
@@ -182,7 +182,7 @@ var hunkRe = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@
 // （--binary。含めないと中身の違うバイナリが同じに見える）。rename は git の設定に依らず見ない（--no-renames）。
 // base は prBase が返した起点の commit。
 func prDiff(dir, commit, base string) ([]byte, bool) {
-	diff, err := exec.Command("git", "-C", dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--binary", "--full-index",
+	diff, err := spawn.WorktreeCommand(dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--binary", "--full-index",
 		"-U0", "--inter-hunk-context=0", base, commit).Output()
 	if err != nil || len(bytes.TrimSpace(diff)) == 0 {
 		return nil, false

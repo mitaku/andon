@@ -148,3 +148,115 @@ func TestReviewerGitRefusesOtherRepo(t *testing.T) {
 		t.Errorf("正しい clone で取らない: %+v", sp)
 	}
 }
+
+// 浅い clone は途中の親を持たず、git は祖先の commit も「祖先でない」と答える。再レビューの範囲は、rebase をまたいだと言わず
+// 「確かめられない」にする。途中の親が在れば、浅い clone でも祖先と読む。
+func TestReviewSpanShallowClone(t *testing.T) {
+	outer, prev, head, _ := outerRepo(t)
+	d := t.TempDir()
+	g := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	bin := filepath.Join(d, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho "+prev+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	url, dir := "file://"+outer, filepath.Join(d, "shallow")
+	g("clone", "-q", "--depth", "1", url, dir)
+	g("-C", dir, "fetch", "-q", "--depth", "1", "origin", prev)
+	if exec.Command("git", "-C", dir, "merge-base", "--is-ancestor", prev, head).Run() == nil {
+		t.Fatal("前提: 浅い clone が祖先と答えた")
+	}
+	sp := reviewSpan(dir, url, "", prev, head, "", "")
+	if !sp.Unknown || sp.Rebased || !strings.Contains(sp.Why, "浅い clone") {
+		t.Errorf("浅い clone の範囲 = %+v", sp)
+	}
+	if b := reReviewRange(prev, head, "`gh pr diff`", sp); strings.Contains(b, "これは今の commit の祖先でない") || !strings.Contains(b, "浅い clone") {
+		t.Errorf("浅い clone の依頼書の段:\n%s", b)
+	}
+	// 起点を 2 つとも名指せても、祖先かは分からないまま
+	if sp := reviewSpan(dir, url, "", prev, head, prev, prev); !sp.Unknown || sp.Rebased {
+		t.Errorf("起点を名指した浅い clone の範囲 = %+v", sp)
+	}
+	// 対照: 浅いままでも、間の親が在れば祖先。親が揃えば、祖先でない commit は rebase をまたいだと読む
+	g("-C", outer, "commit", "-q", "--allow-empty", "-m", "c")
+	next := g("-C", outer, "rev-parse", "HEAD")
+	g("clone", "-q", "--depth", "2", url, filepath.Join(d, "two"))
+	if sp := reviewSpan(filepath.Join(d, "two"), url, "", head, next, "", ""); sp != (span{}) {
+		t.Errorf("間の親の在る浅い clone の範囲 = %+v", sp)
+	}
+	g("-C", dir, "fetch", "-q", "--unshallow", "origin")
+	if sp := reviewSpan(dir, url, "", head, prev, "", ""); !sp.Rebased || sp.Unknown {
+		t.Errorf("親の揃った clone の範囲 = %+v", sp)
+	}
+}
+
+// 浅いかを読めなければ「祖先でない」と言わない。答えと浅いかの読みの間に親が揃えば、祖先と読み直す。merge-base まで親の揃った浅い
+// clone でも、rebase をまたいだとは言い切らない。
+func TestReviewSpanShallowUnsure(t *testing.T) {
+	outer, prev, head, _ := outerRepo(t)
+	d := t.TempDir()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(real, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	url, dir, bin := "file://"+outer, filepath.Join(d, "shallow"), filepath.Join(d, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// at は、浅いかを読む git の直前に do を打つ偽の git を置く
+	at := func(do string) {
+		body := "#!/bin/sh\ncase \"$*\" in *--is-shallow-repository*) " + do + " ;; esac\nexec " + real + " \"$@\"\n"
+		for name, b := range map[string]string{"git": body, "gh": "#!/bin/sh\nexit 1\n"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte(b), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	g("clone", "-q", "--depth", "1", url, dir)
+	g("-C", dir, "fetch", "-q", "--depth", "1", "origin", prev)
+	at("exit 1")
+	if sp := reviewSpan(dir, url, "", prev, head, "", ""); !sp.Unknown || sp.Rebased || sp.Why == "" {
+		t.Errorf("浅いかを読めないときの範囲 = %+v", sp)
+	}
+	at("env -u GIT_DIR " + real + " -C " + dir + " fetch -q --unshallow origin")
+	if sp := reviewSpan(dir, url, "", prev, head, "", ""); sp != (span{}) {
+		t.Errorf("間に親が揃ったときの範囲 = %+v", sp)
+	}
+	if g("-C", dir, "rev-parse", "--is-shallow-repository") != "false" {
+		t.Fatal("前提: 親が揃っていない")
+	}
+	if sp := reviewSpan(dir, url, "", head, prev, "", ""); !sp.Rebased || sp.Unknown {
+		t.Errorf("祖先でない commit の範囲 = %+v", sp)
+	}
+	// 本当に rebase をまたいだ浅い clone（分かれ目までは在る）
+	at(":")
+	g("-C", outer, "commit", "-q", "--allow-empty", "-m", "c")
+	old := g("-C", outer, "rev-parse", "HEAD")
+	g("-C", outer, "commit", "-q", "--allow-empty", "--amend", "-m", "c2")
+	now := g("-C", outer, "rev-parse", "HEAD")
+	two := filepath.Join(d, "two")
+	g("clone", "-q", "--depth", "2", url, two)
+	g("-C", two, "fetch", "-q", "--depth", "2", "origin", old)
+	if sp := reviewSpan(two, url, "", old, now, "", ""); !sp.Unknown || sp.Rebased {
+		t.Errorf("分かれ目までの浅い clone の範囲 = %+v", sp)
+	}
+}

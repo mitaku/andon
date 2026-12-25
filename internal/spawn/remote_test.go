@@ -114,3 +114,85 @@ func TestCheckRemoteInsteadOf(t *testing.T) {
 		t.Error("clone の remote を変えた")
 	}
 }
+
+// 利用者の git の設定に、clone と同じ名前の remote があっても、clone の設定の URL だけで決める。別の repo の clone を利用者の URL で
+// 通さず、正しい clone を利用者の URL で断らない。空の URL は、空か「.」の remote が在っても断る。
+func TestCheckRemoteIgnoresUserRemote(t *testing.T) {
+	const url, other = "https://github.com/example/app", "https://x:secret@github.com/example/other"
+	for _, c := range []struct {
+		name        string
+		local, user []string // origin の URL（書かれた順）
+		url         string
+		ok          bool
+	}{
+		{"別の repo の clone に、利用者の正しい URL", []string{other}, []string{url}, url, false},
+		{"正しい clone に、利用者の別の URL", []string{url}, []string{other}, url, true},
+		{"SSH の正しい clone に、利用者の別の URL", []string{"git@github.com:example/app.git"}, []string{other}, url, true},
+		{"remote の無い clone に、利用者の正しい URL", nil, []string{url}, url, false},
+		{"URL が 2 つなら、fetch に使う初めの 1 つ", []string{other, url}, nil, url, false},
+		{"別の remote の名前と同じ URL", []string{"up"}, []string{url}, url, false},
+		{"初めが空の URL", []string{"", url}, []string{other}, url, gitTakes(t, "", url) == url},
+		{"間に空の URL", []string{other, "", url}, nil, url, gitTakes(t, other, "", url) == url},
+		{"間に空の URL（逆）", []string{url, "", other}, nil, url, gitTakes(t, url, "", other) == url},
+		{"空の URL", []string{"."}, nil, "", false},
+		{"空白だけの URL", []string{"."}, nil, " ", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, g := gitDirFixture(t)
+			dir := filepath.Join(t.TempDir(), "clone")
+			g("init", "-q", dir)
+			t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+			for _, u := range c.local {
+				g("-C", dir, "config", "--add", "remote.origin.url", u)
+			}
+			for _, u := range c.user {
+				g("config", "--global", "--add", "remote.origin.url", u)
+				for _, name := range []string{"up", "andon-check-remote", url, "git@github.com:example/app.git"} { // 照らす URL を名前にした remote も
+					g("config", "--global", "--add", "remote."+name+".url", u)
+				}
+			}
+			gd, err := OpenGitDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gd.Close()
+			if err = gd.CheckRemote(c.url); (err == nil) != c.ok {
+				t.Errorf("CheckRemote = %v", err)
+			}
+			if err != nil && strings.Contains(err.Error(), "secret") {
+				t.Errorf("誤りの文に資格情報: %v", err)
+			}
+		})
+	}
+}
+
+// gitTakes は、URL の並びを持つ remote から、手元の git が取る先の URL（空の値の扱いは git のバージョンで変わる）。
+func gitTakes(t *testing.T, urls ...string) string {
+	t.Helper()
+	_, g := gitDirFixture(t)
+	dir := filepath.Join(t.TempDir(), "oracle")
+	g("init", "-q", dir)
+	for _, u := range urls {
+		g("-C", dir, "config", "--add", "remote.origin.url", u)
+	}
+	return g("-C", dir, "ls-remote", "--get-url", "origin")
+}
+
+// clone の設定が include で読むファイルに在る remote も、clone の remote に数える。
+func TestCheckRemoteReadsIncludes(t *testing.T) {
+	const url = "https://github.com/example/app"
+	_, g := gitDirFixture(t)
+	d := t.TempDir()
+	dir, inc := filepath.Join(d, "clone"), filepath.Join(d, "inc")
+	g("init", "-q", dir)
+	g("config", "-f", inc, "remote.origin.url", url)
+	g("-C", dir, "config", "include.path", inc)
+	gd, err := OpenGitDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gd.Close()
+	if err := gd.CheckRemote(url); err != nil {
+		t.Error(err)
+	}
+}

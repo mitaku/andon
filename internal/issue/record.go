@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"andon/internal/contract"
+	"andon/internal/spawn"
 )
 
 // record は担当が証拠に走らせた command の記録（contract.md §24。ADR-0035 決めたこと 2・8・11）。
@@ -113,7 +114,7 @@ func (c *ctx) record(stdout io.Writer, expect string, argv []string) error {
 }
 
 func worktreeDirty(dir string) (bool, error) {
-	out, err := exec.Command("git", "-C", dir, "status", "--porcelain").Output()
+	out, err := spawn.WorktreeCommand(dir, "status", "--porcelain").Output()
 	if err != nil {
 		return false, fail("commit していない変更を確かめられない（worktree: %s）", dir)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"andon/internal/contract"
 	"andon/internal/ledger"
+	"andon/internal/spawn"
 )
 
 // 見込みとのズレ（docs/dispatcher.md §2.10。ADR-0014 決めたこと 5〜8・11 の 4）: doing の担当の課題の実働
@@ -115,8 +116,8 @@ func signs(wt, from string, est int, now time.Time) []string {
 		return nil
 	}
 	git := func(args ...string) (string, bool) {
-		out, _, err := run("", nil, "git", append([]string{"-C", wt}, args...)...)
-		return strings.TrimSpace(out), err == nil
+		out, err := spawn.WorktreeCommand(wt, args...).Output() // .git の消えた worktree で、外側の repo を数えない
+		return strings.TrimSpace(string(out)), err == nil
 	}
 	var s []string
 	if out, ok := git("log", "-1", "--format=%ct"); ok {
