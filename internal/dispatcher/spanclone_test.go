@@ -148,3 +148,54 @@ func TestReviewerGitRefusesOtherRepo(t *testing.T) {
 		t.Errorf("正しい clone で取らない: %+v", sp)
 	}
 }
+
+// 浅い clone は途中の親を持たず、git は祖先の commit も「祖先でない」と答える。再レビューの範囲は、rebase をまたいだと言わず
+// 「確かめられない」にする。途中の親が在れば、浅い clone でも祖先と読む。
+func TestReviewSpanShallowClone(t *testing.T) {
+	outer, prev, head, _ := outerRepo(t)
+	d := t.TempDir()
+	g := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	bin := filepath.Join(d, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho "+prev+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	url, dir := "file://"+outer, filepath.Join(d, "shallow")
+	g("clone", "-q", "--depth", "1", url, dir)
+	g("-C", dir, "fetch", "-q", "--depth", "1", "origin", prev)
+	if exec.Command("git", "-C", dir, "merge-base", "--is-ancestor", prev, head).Run() == nil {
+		t.Fatal("前提: 浅い clone が祖先と答えた")
+	}
+	sp := reviewSpan(dir, url, "", prev, head, "", "")
+	if !sp.Unknown || sp.Rebased || !strings.Contains(sp.Why, "浅い clone") {
+		t.Errorf("浅い clone の範囲 = %+v", sp)
+	}
+	if b := reReviewRange(prev, head, "`gh pr diff`", sp); strings.Contains(b, "これは今の commit の祖先でない") || !strings.Contains(b, "浅い clone") {
+		t.Errorf("浅い clone の依頼書の段:\n%s", b)
+	}
+	// 起点を 2 つとも名指せても、祖先かは分からないまま
+	if sp := reviewSpan(dir, url, "", prev, head, prev, prev); !sp.Unknown || sp.Rebased {
+		t.Errorf("起点を名指した浅い clone の範囲 = %+v", sp)
+	}
+	// 対照: 浅いままでも、間の親が在れば祖先。親が揃えば、祖先でない commit は rebase をまたいだと読む
+	g("-C", outer, "commit", "-q", "--allow-empty", "-m", "c")
+	next := g("-C", outer, "rev-parse", "HEAD")
+	g("clone", "-q", "--depth", "2", url, filepath.Join(d, "two"))
+	if sp := reviewSpan(filepath.Join(d, "two"), url, "", head, next, "", ""); sp != (span{}) {
+		t.Errorf("間の親の在る浅い clone の範囲 = %+v", sp)
+	}
+	g("-C", dir, "fetch", "-q", "--unshallow", "origin")
+	if sp := reviewSpan(dir, url, "", head, prev, "", ""); !sp.Rebased || sp.Unknown {
+		t.Errorf("親の揃った clone の範囲 = %+v", sp)
+	}
+}

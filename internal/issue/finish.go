@@ -91,8 +91,9 @@ func (c *ctx) finishAfter(stdout io.Writer, merged bool) error {
 	}
 
 	if repo == "" && wt != "" {
-		top, err := git(filepath.Join(c.l.Dir, "issues", c.id), "rev-parse", "--show-toplevel")
-		if err == nil && top == wt {
+		// 課題の置き場は repo の根でないので、上へ辿る git で読む
+		top, err := exec.Command("git", "-C", filepath.Join(c.l.Dir, "issues", c.id), "rev-parse", "--show-toplevel").Output()
+		if err == nil && strings.TrimSpace(string(top)) == wt {
 			if _, err := c.l.Run("", "set", c.id, "worktree=", "branch="); err != nil {
 				return err
 			}
@@ -494,10 +495,11 @@ func deleteBranch(gd *spawn.GitDir, branch string) string {
 	return ""
 }
 
-// git は dir で git を打ち、stdout を返す（前後の空白を除く）。dir は担当の worktree。clone の置き場で打つなら、確かめて開いた gitAt で打つ。origin に届く呼び出し（fetch・ls-remote・push）が SSH の origin の clone でも
+// git は担当の worktree dir で git を打ち、stdout を返す（前後の空白を除く）。dir の .git が消えていれば、外側の repo を読まずに誤りを返す
+// （spawn.WorktreeCommand）。clone の置き場で打つなら、確かめて開いた gitAt で打つ。origin に届く呼び出し（fetch・ls-remote・push）が SSH の origin の clone でも
 // 通るように、どの呼び出しにも github.com の SSH の URL の書き換えを渡す（セルに SSH 鍵は無い）。
 func git(dir string, args ...string) (string, error) {
-	c := exec.Command("git", append([]string{"-C", dir}, spawn.GitHubHTTPS(args...)...)...)
+	c := spawn.WorktreeCommand(dir, spawn.GitHubHTTPS(args...)...)
 	var errb bytes.Buffer
 	c.Stderr = &errb
 	out, err := c.Output()

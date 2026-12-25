@@ -2,6 +2,7 @@
 
 - 日付: 2026-12-24
 - 出典: `internal/spawn/remote.go` の `CheckRemote`、`internal/issue/finish.go` の `gitAt`・`gitIn`、`internal/ledger/decisions.go` の `gitOut`、[2026-12-17-clone-git-named-by-git-dir.md](2026-12-17-clone-git-named-by-git-dir.md)、[2026-12-23-review-span-reads-pinned-clone.md](2026-12-23-review-span-reads-pinned-clone.md)
+- 覆された: [2026-12-25-worktree-git-stops-at-ceiling-and-local-remote.md](2026-12-25-worktree-git-stops-at-ceiling-and-local-remote.md)（一部。「残ること」の、担当の worktree で打つ git は `git -C` のままであることだけ）
 
 前の決定の対象から漏れていた所と、前の決定が「残ること」に書いた別の repo の clone への入れ替わりについて、次の 3 つを決める。
 

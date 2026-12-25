@@ -488,3 +488,18 @@ func TestSamePatchSameBaseImpliesSameTree(t *testing.T) {
 		t.Fatal("前提: 差分の比べだけでは同じに見えて tree が違う組を 1 つも作れていない（性質が穴を通っていない）")
 	}
 }
+
+// worktree の .git が消えてフォルダだけが残っていれば、レビューの引き継ぎを外側の repo の commit で決めない。
+func TestSamePatchStaysInWorktree(t *testing.T) {
+	g, x, y := rebased(t)
+	if !SamePatch(g.dir, x, y) {
+		t.Fatal("前提: 外側の repo では同じ差分と読む入力でない")
+	}
+	plain := filepath.Join(g.dir, "plain")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if SamePatch(plain, x, y) {
+		t.Error("外側の repo の差分で、同じと読んだ")
+	}
+}

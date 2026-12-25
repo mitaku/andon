@@ -43,11 +43,6 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	return diffRange(git, base, head)
 }
 
-// gitIn は dir で git を打つ関数を返す。失敗は subcommand の名前と stderr を添えた error にする。
-func gitIn(dir string) func(args ...string) ([]byte, error) {
-	return gitRun(func(args ...string) *exec.Cmd { return exec.Command("git", append([]string{"-C", dir}, args...)...) })
-}
-
 // gitRun は cmd が組んだ git を打つ関数を返す。失敗は subcommand の名前と stderr を添えた error にする。
 func gitRun(cmd func(args ...string) *exec.Cmd) func(args ...string) ([]byte, error) {
 	return func(args ...string) ([]byte, error) {
@@ -66,7 +61,8 @@ func gitRun(cmd func(args ...string) *exec.Cmd) func(args ...string) ([]byte, er
 // origin の既定の branch（refs/remotes/origin/HEAD）との merge-base から数える。数えるのは commit 済みの HEAD までで、
 // commit していない変更は入らない。手元の origin/HEAD が PR の base より古いと main の分まで数えて重く出る（レビューが要る側に倒れる）。
 func LocalDiff(dir, base, head string) ([]File, []byte, error) {
-	git := gitIn(dir)
+	// worktree の .git が消えていれば、外側の repo の差分を数えずに誤りを返す
+	git := gitRun(func(args ...string) *exec.Cmd { return spawn.WorktreeCommand(dir, args...) })
 	if base == "" {
 		out, err := git("merge-base", head+"^{commit}", "refs/remotes/origin/HEAD")
 		if err != nil {

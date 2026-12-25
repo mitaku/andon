@@ -83,3 +83,32 @@ func errs(bodies []Body) []string {
 	}
 	return out
 }
+
+// worktree の .git が消えてフォルダだけが残っていれば、外側の repo に出ている番号でも、出ていないと読む（断る側に倒す）。
+func TestInRepoStaysInWorktree(t *testing.T) {
+	outer := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	gitIn(t, outer, "init", "-q", "-b", "main")
+	plain := filepath.Join(outer, "plain")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{outer, plain} { // git grep は打った所の下だけを見る
+		if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte("S-0012 の例\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, outer, "add", ".")
+	gitIn(t, outer, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base")
+	gitIn(t, outer, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+	if !inRepo(outer)("S-0012") {
+		t.Fatal("前提: 外側の repo では出ていると読む入力でない")
+	}
+	if head, err := gitOut(plain, "rev-parse", "HEAD"); err == nil {
+		t.Errorf("外側の repo の HEAD を読んだ: %s", head)
+	}
+	if inRepo(plain)("S-0012") {
+		t.Error("外側の repo に出ている番号を、出ていると読んだ")
+	}
+}

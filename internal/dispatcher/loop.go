@@ -670,13 +670,14 @@ type span struct {
 	Rebased bool
 	Old     string
 	New     string
-	Why     string // clone の置き場を読めないか別の repo の clone で、範囲を決められないわけ（ログに出す。依頼書には書かない）
+	Why     string // clone の置き場を読めないか、別の repo の clone か、浅い clone で、範囲を決められないわけ（ログに出す。依頼書には書かない）
 }
 
 // reviewSpan は、前の回の commit prev が今の commit の祖先かを repo の clone（dir）で確かめ、再レビューの範囲を返す。
 // 祖先でなければ `git diff prev..commit` は base に入ったほかの変更まで含む（rebase をまたいだ再レビューで、PR の 36 ファイルに
 // 対し 140 ファイルを見せていた）。そのときは PR の base の今の先頭（gh の baseRefOid）を fetch し、それぞれの merge-base を返す。
-// prev が手元に無ければ url から fetch して確かめ直す。読めないものがあれば Unknown か、Old・New を空のまま返す（依頼書が手順で補う）。
+// prev が手元に無ければ url から fetch して確かめ直す。浅い clone で祖先と読めなければ Unknown（途中の親が無いだけの祖先もある）。
+// 読めないものがあれば Unknown か、Old・New を空のまま返す（依頼書が手順で補う）。
 // 起点を名指せるときは merge-base の代わりにそれを使う（ADR-0067 決めたこと 9）。oldFrom は前の回のレビュアーの課題に控えた
 // review_base（積んでいた間のレビュー）、newFrom は今の commit が積んだままなら分かれ目。前の課題が squash で入ったあとの再レビューで、
 // 前の回の範囲に前の課題の commit を混ぜない。
@@ -713,6 +714,14 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 	case 0:
 		return span{}
 	case 1:
+		// 浅い clone は途中の親を持たず、祖先でも 1 を返す。浅くないと確かめたときだけ「祖先でない」と読む
+		if shallow, err := gd.Output("rev-parse", "--is-shallow-repository"); err != nil || shallow != "false" {
+			why := dir + " は浅い clone で、前の回の commit が祖先でないと言い切れない"
+			if err != nil {
+				why = err.Error()
+			}
+			return span{Unknown: true, Why: why}
+		}
 	default:
 		return span{Unknown: true}
 	}
@@ -756,7 +765,7 @@ func reReviewRange(prev, commit, whole string, sp span) string {
 	case sp.Unknown:
 		return fmt.Sprintf("再レビュー: 前の回の commit %s。dispatcher はこれが今の commit の祖先か確かめられなかった。"+
 			"先に `git merge-base --is-ancestor %s %s` を打ち、通れば見るのは `git diff %s..%s` だけ。"+
-			"通らなければ rebase をまたいでいて、`git diff` は base に入ったほかの変更まで含むので使わない。PR 自身の差分 %s で、前の回の指摘の所を見る。"+tail,
+			"通らなければ rebase をまたいだか、浅い clone で途中の親が無くて（`git rev-parse --is-shallow-repository` が true）確かめられないかで、`git diff` は base に入ったほかの変更まで含みうるので使わない。PR 自身の差分 %s で、前の回の指摘の所を見る。"+tail,
 			prev, prev, commit, prev, commit, whole)
 	case sp.Rebased && sp.Old != "":
 		return fmt.Sprintf("再レビュー: 前の回の commit %s。"+ledger.RebasedMark+"。"+
