@@ -135,10 +135,10 @@ func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 }
 
 // placesRemote は、Chief of Staff の行なら claude のすぐ後ろに remoteArg を1つだけ持ち、ほかの行なら andon terminal remote に触れないか。
-// 旗 --remote-control を直に書いた行（オーナーが選んでいなくてもつながる）は、どの行でも通さない。
+// 旗 --remote-control（別名 --rc）を直に書いた行（オーナーが選んでいなくてもつながる）は、どの行でも通さない。
 func placesRemote(l string) bool {
 	n := strings.Count(l, "terminal remote")
-	if strings.Contains(l, "--remote-control") {
+	if strings.Contains(l, "--remote-control") || regexp.MustCompile(` --rc\b`).MatchString(l) {
 		return false
 	}
 	if strings.HasPrefix(l, "chief-of-staff.md: ") {
@@ -156,8 +156,10 @@ func TestOnlyChiefOfStaffTemplatePlacesRemote(t *testing.T) {
 		}
 		if !strings.HasPrefix(l, "chief-of-staff.md: ") {
 			// 検査が当たる場合があること: ほかの template に足した行は落ちる
-			if added := strings.Replace(l, " --", " "+remoteArg+"--", 1); placesRemote(added) {
-				t.Errorf("ほかの template に足した行を通した: %s", added)
+			for _, arg := range []string{remoteArg, "--remote-control ", "--rc "} {
+				if added := strings.Replace(l, " --", " "+arg+"--", 1); placesRemote(added) {
+					t.Errorf("ほかの template に足した行を通した: %s", added)
+				}
 			}
 			continue
 		}
@@ -168,6 +170,9 @@ func TestOnlyChiefOfStaffTemplatePlacesRemote(t *testing.T) {
 			strings.Replace(bare, " claude --model opus ", " claude --model opus "+remoteArg, 1),
 			strings.Replace(l, remoteArg, remoteArg+remoteArg, 1),
 			strings.Replace(l, remoteArg, "--remote-control ", 1),
+			strings.Replace(l, remoteArg, remoteArg+"--remote-control x ", 1),
+			strings.Replace(l, remoteArg, remoteArg+"--rc ", 1),
+			strings.Replace(l, remoteArg, remoteArg+"--rc=x ", 1),
 		} {
 			if placesRemote(broken) {
 				t.Errorf("置き所の違う行を通した: %s", broken)
