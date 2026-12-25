@@ -213,7 +213,7 @@ Chief of Staff が `andon issue start <id>` で担当を起動する道（レビ
 
 - **依頼書の欄を読む（`wl-settings`）。** 同じ `drive.sh` の出力の `wl-settings` の行を読む。道は、当てたパッケージの `andon` で、`andon issue create "verify wl-settings" who=person --dry-run` が終了コード 1 で断ることと、`--brief - review=off estimate=small --dry-run` が `- Review: off`・`- Estimate: 小` の欄と `kanban set <足した id> 'profile=<名前>'` の次の1手を出すことを見る（どちらも何も書かない）。続けて、当てたあとに足した（`log.jsonl` の `change.add` の行）課題のうち、`todo` で、予約キーを書いた行が1行だけ（足した直後の分。あとから `kanban set` で変えた値は次の起動まで欄に写らないのが正しいので比べない）のものを選び、依頼書が `andon issue start <id> --dry-run --json` の `.brief`（予約キーから書き直した欄）と同じで `## Settings` の見出しを持つかを見る。起動の確かめで断る課題は比べない。`ok   wl-settings` が見えれば動いた。`ok` は、`--dry-run` の確かめと依頼書の比べの両方を通したときだけ出る。セルにプロジェクトが無いか、比べられる課題が無ければ `note wl-settings` だけが出て未確認になる。そのときは報告の `## Next` に「Chief of Staff が `andon issue create` で課題を足したあとで打ち直す」と書く。
 
-- **レビュアーを選ぶ規則を読む（`wl-reviewer-rule`）。** 当てたパッケージの `andon` で、プロジェクトの kanban の置き場（`KANBAN_ROOT`）を渡して次を打つ。どれも何も書かない。
+- **レビュアーを選ぶ規則を読む（`wl-reviewer-rule`）。** 当てたパッケージの `andon` で、プロジェクトの置き場を `KANBAN_ROOT` に渡して次を打つ。渡すのは `projects/<slug>` で、1 つ下の `projects/<slug>/kanban` を渡すと「kanban が無い」で断られる。どれも何も書かない。
   1. `andon issue create "verify wl-reviewer-rule" --profile claude --brief - review=on estimate=small --dry-run --json <<<'# verify'` の `.keys` に `reviewer=<値>` が1つあり、値が `git -C /workspace show HEAD:projects/<slug>/project.json | jq -r '.chief_of_staff.reviewers[0] // "codex-review"'` と同じ。並びが読めないときは、stderr に「レビュアーの並びは既定の codex-review として読む」の1行が出て、値は `codex-review`。
   2. 同じ command の `--profile codex` では値が `claude-review`。
   3. 1 に、並びに無い `reviewer=<並びに無いレビュアー>` を足すと、終了コード 1 で「はこの課題のレビュアーの候補に無い（候補は選ぶ順に …」の1行が出る（並びに codex-review と agy-review の両方があるときは、`--profile claude` に `reviewer=claude-review` を足す）。

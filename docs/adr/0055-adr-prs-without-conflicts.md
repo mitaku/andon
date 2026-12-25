@@ -16,7 +16,7 @@
 | 6 | ADR の番号は `tests/adr-new` が鍵を取って決め、その場でファイルを置く | `tests/adr-new` | 検査 | 生きている |
 | 7 | 同じ番号の ADR が 2 本あると検査が落ちる | `tests/adr-index.sh` | 検査 | 生きている |
 | 8 | 番号は詰めない。重なったら、あとからマージする側が取り直す | この ADR | 記録 | 生きている |
-| 9 | 決まりは `AGENTS.md` の表と `docs/operate.md` に置き、Chief Engineer の skill は変えない | `AGENTS.md`・`docs/operate.md` §14 | 文 | 生きている |
+| 9 | 決まりは `AGENTS.md` の表と `docs/operate.md` に置く。ADR の番号の取り方は Chief Engineer の skill にも書く | `AGENTS.md`・`docs/operate.md` §14・`package/skills/chief-engineer/SKILL.md` | 文 | 生きている（2026-12-24 に、skill は変えないとした所を改めた） |
 | 10 | 実装の PR が一覧を移す。そのとき開いている ADR の PR は自分の 1 行を外す | `docs/adr/README.md` | — | 役目を終えた（実装の PR が一覧を `docs/adr/README.md` に移し、`README.md` に一覧の行は残っていない） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）

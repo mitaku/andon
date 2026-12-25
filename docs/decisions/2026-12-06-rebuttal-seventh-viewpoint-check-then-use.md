@@ -3,6 +3,7 @@
 - 日付: 2026-12-06
 - 出典: 反論の段に 7 つ目の観点を足した変更 https://github.com/mitaku/andon/pull/859
 - 覆す: [2026-11-25-rebuttal-review-md-six-viewpoints.md](2026-11-25-rebuttal-review-md-six-viewpoints.md) の「見させる観点は6つ」の項。渡すもの・`REVIEW.md` の項目ごとに壊させること・報告の `反論:` の行に項目から出た疑いの数を書くこと・サブエージェントを起動できない担当が自分で通すことは変えない。
+- 覆された: [2026-12-24-adr-0086-prune-refix-variants.md](2026-12-24-adr-0086-prune-refix-variants.md)（一部。レビュアーが返した同じ種類の指摘の当て直し）
 
 パスを確かめてから開く所と、PID を確かめてから信号を送る所の競合が、1回目のレビューで major になった。確かめ直しを足して頼み直すと、次の回に、確かめ直しの後から使う前までに差し替える順がまた major になる周回が重なった。worker skill §4 の反論の段を、次のとおり改める。
 
