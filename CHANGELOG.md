@@ -10,6 +10,37 @@
 
 （まだ無い）
 
+## v0.0.25 — 2026-12-26
+
+このバージョンに入った使う側の気づきは、次の 1 件である（[ADR-0091](docs/adr/0091-use-driven-line.md) 決めたこと 12）。
+
+- 手元の PC の前にいないときも、スマホの Claude のアプリか Claude Duet から Chief of Staff に話せるようになった（#1195）。
+
+狙い「オーナーが 3 日離れても回る」（`three-days-away`。[docs/roadmap.md](docs/roadmap.md)）は、中身の 1・2・3 が main に入り、オーナーの手元の PC の設定と再起動の試しが残っている。
+
+使う側の気づきの直しを届けるため、この狙いが済む前に切ったバージョン（ADR-0091 決めたこと 10）。前のタグから 14 本の PR が入っている。狙いを繰り下げたとは読まず、roadmap の番号だけを v0.0.26 に直した。
+
+**kanban の形式（3）と、前からある schema のバージョンは変わらない**。`package/compose.yaml` と `package/host/` とセルの入口 `init/bin/bootstrap` は変わらない。andon と skill と Chief of Staff のテンプレートと image の補完が変わったので、セルを作り直す。
+
+### 変わったこと
+
+- **Chief of Staff を、プロジェクトごとに選んで Remote Control につなげる**（#1194・#1195。[ADR-0095](docs/adr/0095-remote-control-for-cos.md)）: `project.json` の `chief_of_staff.remote_control` を `true` にすると、スマホの Claude のアプリか Claude Duet から Chief of Staff に話せる。離れた側から届いた文は、オーナー本人の文として扱う。呼んでいるオーナー待ちが新しく置かれたときと、止まった端末か失敗の知らせでは、スマホへ通知を送る。会話の記録は Anthropic の側に保存される。既定ではつながない。選ぶ前に読むリスクと手順は [docs/operate.md](docs/operate.md) の「離れた所から Chief of Staff と話す」にある。
+- **tray に上げるのは、役が出すページとダイジェストだけになる**（#1182・#1183。[ADR-0094](docs/adr/0094-tray-pages-and-digests-only.md)）: 担当の報告は tray に送らない。報告はボードのカードと PR で読み、ページで読みたいときは Chief of Staff に頼む。今 tray にある報告は消えない。
+- **返事は 10 行までに書き切る**（#1182・#1183・#1187。ADR-0094）: 判断に要ることを返事の本文に書き、収まらない中身と表か図だけをページに出す。手作業を見せる返事も同じ線になった。
+- **git が外側の repo を読み書きしない**（#1189・#1193）: 担当の worktree の `.git` が消えたときや clone の置き場が repo でなくなったときに、上のフォルダの repo の branch や worktree を読んだり消したりせず、理由を返す。PR の URL を名指して取ってくる前に、clone の remote がその repo を指すかを確かめる。浅い clone では、再レビューの範囲を「確かめられない」と出す。
+- **レビューの頼み直し**（#1190。[決定の記録](docs/decisions/2026-12-24-adr-0086-prune-refix-variants.md)）: 直した指摘の当て直しと変種の記録を、求めなくなった。指摘が起きる条件の入力で、結果が変わったことは確かめる。
+- **Andon を開発する人向けの整理**: CI のモデルの検査を並べて回し、時間切れが失敗として届くようにした（#1184・#1192）。検査の揺れと見落としを直した（#1185・#1186）。決定の索引・文書・skill の、実物と違う文と足りない文を直した（#1187・#1188・#1191）。
+
+### 上げるときにすること
+
+上から順に行う。
+
+- **image を上げて `rebuild` する**: セルの `Dockerfile` の `FROM` を v0.0.25 に上げて `bin/bootstrap rebuild` を打つ。
+- **Remote Control を使うとき**: このバージョンに上げてから、`project.json` に `chief_of_staff.remote_control` を書く（古いバージョンは `project.json` ごと読めなくなる）。書き方、Chief of Staff の起動し直し、スマホの通知の設定、アカウントの守りは、[docs/operate.md](docs/operate.md) の「離れた所から Chief of Staff と話す」（§9）にある。使わなければ、何もしなくてよい。
+- **host-install**: `rebuild` が終わりに `host-install` を打つ。`package/host/` は変わらないので、オーナーの手は要らず、mod の画面とキーも変わらない。
+- **Chief of Staff と担当を起動し直す**: skill の変更は、動いている役に効かない。作り直しで戻った Chief of Staff と dispatcher は新しい package で起動している。動いている担当とレビュアーは、片付いてから新しい課題で起動する。
+- **互換**: kanban の形式（3）は変わらず、kanban のための手作業は無い。`project.json` に任意のキー `chief_of_staff.remote_control` が増えた。前のバージョンに戻すときは、先にこのキーを消して commit する。
+
 ## v0.0.24 — 2026-12-23
 
 このバージョンに入った使う側の気づきは、次の 1 件である（[ADR-0091](docs/adr/0091-use-driven-line.md) 決めたこと 12）。
