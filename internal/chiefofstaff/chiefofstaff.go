@@ -207,13 +207,16 @@ const (
 	ArmHead     = `andon terminal arm; `
 	sessionHead = `s=$(andon issue session); `
 	sessionTail = ` ${s:+--session-id "$s"}`
+	// remoteSubst は、claude のすぐ後ろに 1 つだけ置いてよい置き換え（Remote Control につなぐ引数。ADR-0095 決めたこと 7）
+	remoteSubst = `$(andon terminal remote)`
 )
 
 // ReadsSession は template の command が端末のラベル session を読んで claude の --session-id に渡すか。
 // 語が含まれるだけでは決めない（引用やコメントの中の語は claude に渡らない）。パッケージの template の形だけを認める:
 // 頭が sessionHead（その前に ArmHead を1つだけ置いてよい）、末尾が sessionTail で、その間が claude を打つ1つの単純な command（引用・コメント・区切り・
 // 置き換えの字を持たない）。間の語は、頭から env・NAME=値・env の並びを出す既知の置き換え（envSubst）だけが続き、
-// それを除いた最初の語（実行ファイル）が claude であること。echo claude のように claude が引数の位置にあるものは読まない
+// それを除いた最初の語（実行ファイル）が claude であること。echo claude のように claude が引数の位置にあるものは読まない。
+// claude の後ろの置き換えは、すぐ後ろの remoteSubst 1つだけを許す
 func ReadsSession(command string) bool {
 	mid, ok := strings.CutPrefix(strings.TrimPrefix(command, ArmHead), sessionHead)
 	if !ok {
@@ -223,11 +226,12 @@ func ReadsSession(command string) bool {
 		return false
 	}
 	// 既知の置き換えの印。command に書ける字だと、印そのものを書いた command（env @印@ claude）が通る。
-	// template の1行に現れない NUL にし、入力に NUL があれば断る
-	const subst = "\x00"
-	if strings.Contains(mid, subst) {
+	// template の1行に現れない制御文字（NUL と SOH）にし、入力にあれば断る
+	const subst, remote = "\x00", "\x01"
+	if strings.ContainsAny(mid, subst+remote) {
 		return false
 	}
+	mid = strings.ReplaceAll(mid, remoteSubst, remote)
 	for _, s := range envSubst {
 		mid = strings.ReplaceAll(mid, s, subst)
 	}
@@ -235,14 +239,19 @@ func ReadsSession(command string) bool {
 		return false
 	}
 	afterEnv := false
-	for _, w := range strings.Fields(mid) {
+	words := strings.Fields(mid)
+	for i, w := range words {
 		switch {
 		case w == "env" && !afterEnv:
 			afterEnv = true
 		case w == subst && afterEnv: // 置き換えが出す NAME=値 は env の引数のときだけ効く
 		case assignRe.MatchString(w):
 		case w == "claude":
-			return true
+			rest := words[i+1:]
+			if len(rest) > 0 && rest[0] == remote {
+				rest = rest[1:]
+			}
+			return !strings.ContainsAny(strings.Join(rest, " "), subst+remote)
 		default:
 			return false
 		}

@@ -14,11 +14,11 @@
 | 3 | Chief of Staff のセッションそのものを Remote Control につなぐ。Claude Projects は経由しない | この ADR | 生きている |
 | 4 | Remote Control で届いた文は、Duet が送ったものも含めて、オーナー本人の文として扱う | この ADR | 生きている |
 | 5 | Chief of Staff の会話の記録が Anthropic の側に保存されることを受け入れる。go は `project.json` のキーで、委譲の `publish` の値に依らない | この ADR | 生きている |
-| 6 | 選ぶ口は、`project.json` の `chief_of_staff.remote_control` にする。既定は偽で、オーナーが書いたと照らして読む | この ADR | まだ実装していない |
-| 7 | Chief of Staff の template の起動の行と再開の行が、`claude` のすぐ後ろに `andon terminal remote` の出力を置く | この ADR | まだ実装していない |
-| 8 | 離れた側に出るセッションの名前は、セルの名前とプロジェクトの slug から組む | この ADR | まだ実装していない |
-| 9 | スマホへの通知は、呼んでいるオーナー待ちを新しく置いたターンと、止まった端末か失敗を知らせるターンでだけ出す | この ADR | まだ実装していない |
-| 10 | 通知の設定と、アカウントの守りは、オーナーの手に置く。Andon は Claude Code の設定を書かない | この ADR | まだ実装していない |
+| 6 | 選ぶ口は、`project.json` の `chief_of_staff.remote_control` にする。既定は偽で、オーナーが書いたと照らして読む | `internal/delegate/project.go` | 生きている |
+| 7 | Chief of Staff の template の起動の行と再開の行が、`claude` のすぐ後ろに `andon terminal remote` の出力を置く | `package/templates/chief-of-staff.md` | 生きている |
+| 8 | 離れた側に出るセッションの名前は、セルの名前とプロジェクトの slug から組む | `internal/terminal/terminal.go` | 生きている |
+| 9 | スマホへの通知は、呼んでいるオーナー待ちを新しく置いたターンと、止まった端末か失敗を知らせるターンでだけ出す | `package/skills/chief-of-staff/playbooks/wake.md` | 生きている |
+| 10 | 通知の設定と、アカウントの守りは、オーナーの手に置く。Andon は Claude Code の設定を書かない | `docs/operate.md` | 生きている |
 | 11 | Chief Engineer と担当とレビュアーの起動には付けない | この ADR | 生きている |
 | 12 | dispatcher と、フックと、再開の仕組みは変えない | この ADR | 生きている |
 | 13 | 試しは、実装を待たずに、オーナーが Chief of Staff の端末で `/remote-control` を打って始める | この ADR | 生きている |

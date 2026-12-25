@@ -77,11 +77,17 @@ const claudeHead = "env $(andon otel env) $(andon tools env) CLAUDE_CODE_FORCE_S
 var claudeLineRe = regexp.MustCompile(`^[a-z0-9-]+\.md: (command|resume): (andon terminal arm; )?s=\$\(andon issue session\); ` +
 	regexp.QuoteMeta(claudeHead) + `[A-Za-z0-9 ,./_=:-]*$`)
 
+// remoteArg は Chief of Staff の行だけが claude のすぐ後ろに置く、Remote Control につなぐ引数の置き換え（ADR-0095 決めたこと 7）。
+const remoteArg = "$(andon terminal remote) "
+
 // dropsConnectors は行が、役の claude を起動する env に ENABLE_CLAUDEAI_MCP_SERVERS=false を渡し、ほかで上書きしないか。
 // 字面の部分一致では、注釈・前に置いた別の command・引用符の中に書いた行も通るので、行の全体を形に照らす。
 // claude の設定（--settings の env）は環境変数を上書きしうるので、--settings を渡す行も通さない。
 func dropsConnectors(l string) bool {
 	code := strings.TrimSuffix(strings.TrimSuffix(l, ` ${s:+--session-id "$s"}`), ` --resume "$s"`)
+	if strings.HasPrefix(l, "chief-of-staff.md: ") {
+		code = strings.Replace(code, claudeHead+remoteArg, claudeHead, 1)
+	}
 	return claudeLineRe.MatchString(code) &&
 		strings.Count(l, "ENABLE_CLAUDEAI_MCP_SERVERS") == 1 &&
 		!strings.Contains(code, "--settings")
@@ -125,6 +131,51 @@ func TestTemplatesDropClaudeAIConnectors(t *testing.T) {
 	}
 	if n != 14 {
 		t.Errorf("Claude Code を起動する行が %d 行（14 行のはず。足したなら同じ並びを渡して数を直す）", n)
+	}
+}
+
+// placesRemote は、Chief of Staff の行なら claude のすぐ後ろに remoteArg を1つだけ持ち、ほかの行なら andon terminal remote に触れないか。
+// 旗 --remote-control を直に書いた行（オーナーが選んでいなくてもつながる）は、どの行でも通さない。
+func placesRemote(l string) bool {
+	n := strings.Count(l, "terminal remote")
+	if strings.Contains(l, "--remote-control") {
+		return false
+	}
+	if strings.HasPrefix(l, "chief-of-staff.md: ") {
+		return n == 1 && strings.Contains(l, claudeHead+remoteArg+"--")
+	}
+	return n == 0
+}
+
+// ADR-0095 受け入れ条件 5: Chief of Staff の command と resume の 2 行だけが、claude のすぐ後ろに $(andon terminal remote) を持つ。
+func TestOnlyChiefOfStaffTemplatePlacesRemote(t *testing.T) {
+	n := 0
+	for _, l := range launchLines(t) {
+		if !placesRemote(l) {
+			t.Errorf("$(andon terminal remote) の置き所が違う: %s", l)
+		}
+		if !strings.HasPrefix(l, "chief-of-staff.md: ") {
+			// 検査が当たる場合があること: ほかの template に足した行は落ちる
+			if added := strings.Replace(l, " --", " "+remoteArg+"--", 1); placesRemote(added) {
+				t.Errorf("ほかの template に足した行を通した: %s", added)
+			}
+			continue
+		}
+		n++
+		bare := strings.Replace(l, remoteArg, "", 1)
+		for _, broken := range []string{
+			bare,
+			strings.Replace(bare, " claude --model opus ", " claude --model opus "+remoteArg, 1),
+			strings.Replace(l, remoteArg, remoteArg+remoteArg, 1),
+			strings.Replace(l, remoteArg, "--remote-control ", 1),
+		} {
+			if placesRemote(broken) {
+				t.Errorf("置き所の違う行を通した: %s", broken)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("chief-of-staff の行が %d 行（command と resume の 2 行のはず）", n)
 	}
 }
 

@@ -841,6 +841,29 @@ andon open andon            # 同じこと。どこからでも打てる（slug 
 - **落ちた Chief of Staff を起動し直す**: image を上げ直し（`bin/bootstrap` で作り直す）、落ちた端末を `hc kill <address>` してから `andon open`。`hc server restart` が `no systemd user manager here: the core ends with whatever started it` を出すのは、systemd の無いコンテナであるセルでは正常（core は起動した側と一緒に終わる）。
 - **落ちたら見る所**: `プロファイル … の template が無い` — 5 の `ls ~/.config/herdr-core/templates`（boot の生成）。`Chief of Staff が 2 人いる` — `hc ls --label role=chief-of-staff --label project=andon` を見て1人に減らす（`hc kill`）。`最初のメッセージが届いていない` — App のその tab（か `hc read <address>`）で画面を見る。信頼の画面はセルでは出ないはず（上の「信頼の画面」）。出ていれば想定外なのでオーナーが答えてから、出た `hc send` を打つ（終了コード 3。Chief of Staff は dispatcher が見張らないので手で送る）。`出た場所 App の Space の外` — ラベルより前に起動した Chief of Staff を使った。`hc kill` してから打ち直すと Space に出る。起動するが skill が効かない — 12 の S4 の確かめ。dispatcher がこの kanban を飛ばす — `chief_of_staff` の端末が live でない（`hc get <address>`）。**初めて見る kanban は、dispatcher が通知の元を控えるだけで送らない**（今のレビュー依頼は拾う。[dispatcher.md](dispatcher.md) §2.1）。通知は1回の見回りのあとに効く。dispatcher の端末が素のシェルのまま — 次の Chief of Staff のターン（フック）か `andon boot` が端末を片付けて起動し直す（[dispatcher.md](dispatcher.md) §5）。
 
+### 離れた所から Chief of Staff と話す（Remote Control）
+
+手元の PC の前にいないときも、スマホの Claude のアプリか Claude Duet から Chief of Staff に話せるようにする（[ADR-0095](adr/0095-remote-control-for-cos.md)）。Claude Code の Remote Control を使い、プロジェクトごとにオーナーが選ぶ。既定ではつながない。Chief Engineer・担当・レビュアーはつながない。
+
+**選ぶ前に読むこと**（リスクは 2 つ。Andon の側に守りは無く、守るのは下の 4）:
+
+- オーナーの claude.ai のアカウントが、Chief of Staff への入口になる。アカウントに入れる人は、セルに入れる PC が無くても、Chief of Staff に指示できる。離れた側から届いた文は、オーナー本人の文として扱われ、戻せない操作の go にもなる。
+- Duet が、読んだ外の文面（メールなど）に書かれた指示に釣られて、頼んでいない文を Chief of Staff に送った場合も、オーナー本人の文として通る。Chief of Staff からは見分けられない。
+
+つないでいる間、Chief of Staff の会話（発言・返事・道具の出力）の記録が Anthropic の側に保存される。kanban の中身と repo の名前も出る。`project.json` にキーを書いて commit することが、この保存と、スマホへの通知への go になる。
+
+1. **選ぶ**。セルのパッケージを、`remote_control` を知るバージョンに上げてから書く（古いバージョンは `project.json` ごと読めなくなる。[contract.md](contract.md) §11）。`projects/<slug>/project.json` の `chief_of_staff` に `"remote_control": true` を足し、owner の email で commit する。そのあと Chief of Staff を起動し直す（`hc kill <address>` してから `andon open <slug>`）。セルの作り直しなどで Chief of Staff が同じ端末のまま戻ったあとも、つながりは続く。
+2. **スマホの通知を入れる**。Claude のアプリに、セルの Claude Code と同じアカウントで入り、OS の通知の許しを出す。Chief of Staff の端末で `/config` を打ち、「Push when Claude decides」（Claude が決めたときに送る）を入れる。Andon は Claude Code の設定を書かないので、これはオーナーの手である。届くのは、呼んでいるオーナー待ちが新しく置かれたときと、止まった端末か失敗の知らせだけである。`/config` に「No mobile registered」と出たら、スマホでアプリを一度開く。
+3. **話す**。アプリでは Code のタブの一覧から、`<セルの名前>-<slug>-cos` のセッションを開いて打つ。Duet には、その名前で送り先を言う（「`<セルの名前>-<slug>-cos` に、今の判断待ちを聞いて」）。名前の大文字は小文字に、小文字・数字・`-`・`_` のほかの字は `-` に直って出る。
+4. **アカウントを守る**。claude.ai へのログインに使うアカウント（メールか Google など）で、2 段階の確かめを入れる。あわせて Trusted Devices を入れると、登録した端末だけがセッションを見て操作できる。個人のプランでは、claude.ai の設定で「Require trusted devices」を自分で入れる（既定は切れている）。端末を失くしたら、claude.ai のアカウントの設定で全部の端末からログアウトし、その端末を Trusted devices から外す。入れたあとにつながりが切れて「Trusted devices now required」と出たら、Chief of Staff の端末で `/remote-control` を打ち直す。
+5. **切る**。`project.json` から `remote_control` を消して commit し、Chief of Staff を起動し直す。その場ですぐ切るには、Chief of Staff の端末で `/remote-control` を打ち、出た画面で切断を選ぶ（キーが残っていれば、次の起動と再開でまたつながる）。パッケージを古いバージョンに戻すときは、先にキーを消す。
+6. **Anthropic の側の記録を消す**。先に 5 で切る。claude.ai/code の一覧でそのセッションを消すと、記録も消える。まとめて消すときは、claude.ai の Settings で「Delete sessions stored by Anthropic」を探して Delete を選び、一覧と archived に残ったものは手で消す。消さない記録が残る期間は、アカウントの設定で決まる（ https://code.claude.com/docs/en/data-usage.md ）。セルの中の会話の記録は消えない。
+
+- **通ったら見えるもの**: Chief of Staff の端末の入力欄の下に「Remote Control」の印が出る。アプリの一覧に `<セルの名前>-<slug>-cos` が出て、1 通送ると Chief of Staff が答える。
+- **つながらないときに見る所**: Chief of Staff の端末で `andon terminal remote` を打たせる（Chief of Staff に頼む）。何も出なければ、キーが無いか `false` である。「つながない」の行が出れば、その理由（オーナーの commit でない・形が違うなど）を直す。`--remote-control …` の行が出るのにつながらなければ、端末で `/remote-control` を打って理由を読む。つながらなくても、Chief of Staff は今までどおり動く。
+
+画面の名前と手順は、2026-12-25 に Claude Code の文書（ https://code.claude.com/docs/en/remote-control.md ）で確かめた。変わっていたら文書に従う。
+
 ## 10. 小さい PR を1本流す
 
 ### 先に: マージの委譲と owner の email

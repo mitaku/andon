@@ -651,6 +651,24 @@ func TestReadsSessionOnlyThePackageShape(t *testing.T) {
 		{`andon terminal arm;s=$(andon issue session); claude --model opus` + tail, false},
 		{`andon terminal arm && s=$(andon issue session); claude --model opus` + tail, false},
 		{`echo x; s=$(andon issue session); claude --model opus` + tail, false},
+		// claude のすぐ後ろの Remote Control の引数（ADR-0095 決めたこと 7・受け入れ条件 5）は1つだけ許し、ほかの所とほかの置き換えは断る
+		{`s=$(andon issue session); env $(andon otel env) claude $(andon terminal remote) --model opus` + tail, true},
+		{`s=$(andon issue session); claude $(andon terminal remote)` + tail, true},
+		{`s=$(andon issue session); claude $(andon terminal remote) $(andon terminal remote) --model opus` + tail, false},
+		{`s=$(andon issue session); claude --model opus $(andon terminal remote)` + tail, false},
+		{`s=$(andon issue session); claude --model $(andon terminal remote) opus` + tail, false},
+		{`s=$(andon issue session); claude$(andon terminal remote) --model opus` + tail, false},
+		{`s=$(andon issue session); claude $(andon terminal remote)--model opus` + tail, false},
+		{`s=$(andon issue session); claude x$(andon terminal remote) --model opus` + tail, false},
+		{`s=$(andon issue session); $(andon terminal remote) claude --model opus` + tail, false},
+		{`s=$(andon issue session); env $(andon terminal remote) claude --model opus` + tail, false},
+		{`s=$(andon issue session); echo claude $(andon terminal remote)` + tail, false},
+		{`s=$(andon issue session); claude $(andon terminal arm) --model opus` + tail, false},
+		{`s=$(andon issue session); claude $(andon  terminal remote) --model opus` + tail, false},
+		{`s=$(andon issue session); claude $(andon otel env) --model opus` + tail, false},
+		{`s=$(andon issue session); claude $(andon terminal remote) $(andon tools env)` + tail, false},
+		{`s=$(andon issue session); claude "$(andon terminal remote)" --model opus` + tail, false},
+		{"s=$(andon issue session); claude \x01 --model opus" + tail, false},
 	} {
 		if got := ReadsSession(c.cmd); got != c.want {
 			t.Errorf("ReadsSession(%q) = %v, want %v", c.cmd, got, c.want)

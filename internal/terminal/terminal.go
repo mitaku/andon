@@ -6,6 +6,8 @@
 //     ラベル resumed に自分の pid を書いてから、その行に再開の文を足した command に替わる（exec）。
 //   - andon terminal session: Claude Code の SessionStart のフックが打つ。Chief of Staff の端末でだけ、今のセッションの id を
 //     端末のラベル session に書く。
+//   - andon terminal remote: Chief of Staff の template の起動行と再開の行が、claude のすぐ後ろで読む。オーナーが project.json で選んだ
+//     プロジェクトでだけ、Remote Control につなぐ引数を出す（ADR-0095 決めたこと 6・7・8）。
 //
 // どの葉も、自分の端末（HC_TERMINAL_ID）のラベルが role=chief-of-staff のときだけ働く。
 package terminal
@@ -17,9 +19,11 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"andon/internal/chiefofstaff"
+	"andon/internal/delegate"
 	"andon/internal/dispatcher"
 	"andon/internal/launch"
 	"andon/internal/ledger"
@@ -39,6 +43,11 @@ const (
 	SessionUsage = "usage: andon terminal session < hook.json\n" +
 		"Claude Code の SessionStart のフックが打つ。自分の端末のラベルが role=chief-of-staff なら、入力の session_id を端末のラベル session に書く。\n" +
 		"ほかの端末では何もしない。標準出力には何も出さず、いつも終了コード 0。\n"
+	RemoteUsage = "usage: andon terminal remote\n" +
+		"Chief of Staff の template の起動行と再開の行が読む。自分の端末のラベルが role=chief-of-staff で、そのプロジェクトの project.json\n" +
+		"（セルの repo の HEAD。最後の commit の author がオーナーのもの）の chief_of_staff.remote_control が true のときだけ、\n" +
+		"--remote-control <セルの名前>-<slug>-cos の 1 行を出す。ほかのときは何も出さない。読めなければ標準エラーに理由を 1 行出す。\n" +
+		"どれも終了コードは 0（起動を止めない）。\n"
 )
 
 // ResumeText は、その場で戻った Chief of Staff に起動の引数で渡す再開の文（ADR-0082 決めたこと 10）。
@@ -51,6 +60,7 @@ var (
 	shell  = "/bin/sh"
 	ppid   = os.Getppid
 	selfID = os.Getpid
+	host   = os.Hostname
 )
 
 func usage(args []string, text string, stderr io.Writer) bool {
@@ -224,4 +234,55 @@ func Session(args []string, stdin io.Reader, _, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "andon terminal session: hc label %s に失敗: %v\n", addr, err)
 	}
 	return 0
+}
+
+// Remote は andon terminal remote。
+func Remote(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	if !usage(args, RemoteUsage, stderr) {
+		return 2
+	}
+	skip := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "andon terminal remote: Remote Control につながない: "+format+"\n", a...)
+		return 0
+	}
+	addr, t, ok, err := self()
+	if err != nil {
+		return skip("%v", err)
+	}
+	if !ok {
+		return 0
+	}
+	slug := t.Labels["project"]
+	if !spawn.SlugRe.MatchString(slug) {
+		return skip("%s のラベル project が無いか形が違う（%q）", addr, slug)
+	}
+	p, err := delegate.ReadProject(delegate.Workspace(), slug)
+	if err != nil {
+		return skip("%s が読めない: %v", delegate.ProjectRel(slug), err)
+	}
+	if c := p.ChiefOfStaff; c == nil || c.RemoteControl == nil || !*c.RemoteControl {
+		return 0
+	}
+	cell, err := host()
+	if err != nil {
+		// 名前のせいで付かなくなることは無い（ADR-0095 決めたこと 8）
+		fmt.Fprintf(stderr, "andon terminal remote: セルの名前が分からないので、名前に入れない: %v\n", err)
+	}
+	fmt.Fprintln(stdout, "--remote-control "+remoteName(cell, slug))
+	return 0
+}
+
+// remoteName は離れた側に出るセッションの名前 <セルの名前>-<slug>-cos（ADR-0095 決めたこと 8）。template は $(…) を語で割るので、
+// 小文字・数字・-・_ のほかの字は、小文字に直すか - に置き換える。頭の - は落とす（claude が名前でなく旗と読む）。
+func remoteName(cell, slug string) string {
+	name := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r - 'A' + 'a'
+		}
+		return '-'
+	}, cell+"-"+slug+"-cos")
+	return strings.TrimLeft(name, "-")
 }

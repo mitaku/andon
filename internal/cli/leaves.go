@@ -235,6 +235,8 @@ var leaves = []leaf{
 		usage: terminal.ResumeUsage, examples: []string{"terminal resume"}, writes: true, run: terminal.Resume},
 	{name: "terminal session", who: []who{machine}, about: "Chief of Staff の端末のラベル session を今のセッションの id に書き直す（SessionStart のフックが打つ）",
 		usage: terminal.SessionUsage, examples: []string{"terminal session < hook.json"}, writes: true, run: terminal.Session},
+	{name: "terminal remote", who: []who{machine}, about: "Chief of Staff の起動の行に、オーナーが選んだプロジェクトでだけ Remote Control につなぐ引数を出す（template が読む）",
+		usage: terminal.RemoteUsage, examples: []string{"terminal remote"}, run: terminal.Remote},
 	{name: "dispatcher run", who: []who{machine}, about: "kanban を回り、レビュアーの起動・gate・merge: auto のマージと片付けを回す（常駐）",
 		usage: dispatcher.Usage, examples: []string{"dispatcher run", "dispatcher run --once"}, writes: true, project: true, ownFlag: true, every: true, run: dispatcher.Main},
 	{name: "dispatcher drain", who: []who{machine}, about: "Chief of Staff のフック: 待ちの通知を届ける",

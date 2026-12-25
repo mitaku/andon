@@ -103,6 +103,10 @@
           "description": "How often (minutes) the dispatcher looks for free slots. Free at two looks in a row: it fires the routines triage and retro over their lines (as many as the free slots) and notifies idle. 0: never look. Read by the dispatcher. Default 15.",
           "type": "integer",
           "minimum": 0
+        },
+        "remote_control": {
+          "description": "Whether this project's Chief of Staff starts connected to Claude Code's Remote Control (ADR-0095 decisions 5 and 6). true: the owner's go for the conversation being stored on Anthropic's servers and for push notifications to the owner's phone, whatever the delegation's publish says. Absent or false: not connected. Written only by the owner. Read by andon terminal remote.",
+          "type": "boolean"
         }
       }
     },
