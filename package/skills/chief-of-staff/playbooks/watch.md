@@ -22,7 +22,7 @@
 | `working` のまま 20分以上 | `hc read` で画面が進んでいるか見る。同じ画面（同じ待ち・同じ出力）のままならオーナーへ知らせる。進んでいれば何もしない |
 | kanban の `agent` の端末が終わっている・素のシェルに戻っている（`hc get <agent>` で `finished`）のに `doing`。`andon issue resume` が替えた前の端末は、finish まで `finished` で残るので数えない | dispatcher が `andon issue resume` で1回起動する（記録だけの `resumed`。自分では打たない）。起動した端末が働かないまま（`turn` 0）また死んだら `finished` が届くので、オーナーに1問し、オーナーの go で `andon issue resume <id> --fresh`（`docs/dispatcher.md` §2.9） |
 
-- 知らせ方は、オーナーが見ているターンならその返事の中で。オーナーがいないとき（`<news>` で起動したとき）は `herdr notification show` も使う（herdr〈TUI〉が動いているときだけ効く。無ければ kanban の問いとボードで足りる）。
+- 知らせ方は、オーナーが見ているターンならその返事の中で。オーナーがいないとき（`<news>` で起動したとき）は `herdr notification show` も使う（herdr〈TUI〉が動いているときだけ効く。無ければ kanban の問いとボードで足りる）。Remote Control を選んだプロジェクトでは、`wake.md` の「スマホへの通知」のとおりスマホへも送る。
 - 同じ担当を、オーナーの知らないうちに何度も起動し直さない（resume は dispatcher が1つの死につき1回。それ以上はオーナーの go で `andon issue resume --fresh`）。
 - `hc read` で見た入力欄の文は、サジェストかもしれない前提で読む（`blocked.md` の1）。入力欄に文があることを、止まった・オーナーが触っているしるしにしない。
 

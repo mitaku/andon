@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -349,4 +350,131 @@ func TestSession(t *testing.T) {
 			t.Errorf("hc を打った: %q", f.calls())
 		}
 	})
+}
+
+// commitProject は一時のセルの repo に projects/sample-site/project.json を author の commit で置く（オーナーは owner@example.com）。
+func (f *fake) commitProject(author, body string) {
+	f.t.Helper()
+	ws := os.Getenv("ANDON_WORKSPACE")
+	p := filepath.Join(ws, "projects", "sample-site", "project.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	for path, text := range map[string]string{filepath.Join(ws, "andon.toml"): "owner = \"owner@example.com\"\n", p: body} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-qm", "p"}} {
+		c := exec.Command("git", append([]string{"-C", ws}, args...)...)
+		c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL="+author, "GIT_COMMITTER_NAME=c", "GIT_COMMITTER_EMAIL=c@example.com")
+		if out, err := c.CombinedOutput(); err != nil {
+			f.t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+}
+
+const (
+	remoteOwner = "owner@example.com"
+	remoteCos   = `{"role":"chief-of-staff","project":"sample-site"}`
+)
+
+// remoteProject は chief_of_staff の中身 cos を持つ project.json。
+func remoteProject(cos string) string {
+	return `{"version":1,"project":{"title":"S","prefix":"S"},"repos":[],"chief_of_staff":{` + cos + `}}`
+}
+
+func setHost(t *testing.T, name string, err error) {
+	old := host
+	host = func() (string, error) { return name, err }
+	t.Cleanup(func() { host = old })
+}
+
+// ADR-0095 受け入れ条件 1: オーナーが選んだプロジェクトの Chief of Staff の端末では、--remote-control <セルの名前>-<slug>-cos の 1 行だけを出す。
+// 名前は小文字・数字・-・_ だけに直し、頭の - は落とす（どの名前でも付く）。
+func TestRemotePrintsTheArgument(t *testing.T) {
+	for _, c := range []struct {
+		cell string
+		err  error
+		want string
+	}{
+		{"cell", nil, "cell-sample-site-cos"},
+		{"My.Cell_2", nil, "my-cell_2-sample-site-cos"},
+		{"a b$(x)*セル", nil, "a-b--x-----sample-site-cos"},
+		{".cell", nil, "cell-sample-site-cos"},
+		{"", errors.New("読めない"), "sample-site-cos"},
+	} {
+		t.Run(c.cell, func(t *testing.T) {
+			f := newFake(t, remoteCos)
+			f.commitProject(remoteOwner, remoteProject(`"remote_control":true`))
+			setHost(t, c.cell, c.err)
+			var out, errb bytes.Buffer
+			if rc := Remote(nil, nil, &out, &errb); rc != 0 || out.String() != "--remote-control "+c.want+"\n" {
+				t.Errorf("rc=%d out=%q err=%q（名前 %s のはず）", rc, out.String(), errb.String(), c.want)
+			}
+		})
+	}
+}
+
+// ADR-0095 受け入れ条件 2: 選んでいない・Chief of Staff でない・読めない・オーナーの commit でないときは、標準出力に何も出さず終了コード 0。
+// 読めないときだけ、標準エラーに理由を 1 行出す。
+func TestRemotePrintsNothing(t *testing.T) {
+	on := remoteProject(`"remote_control":true`)
+	for _, c := range []struct {
+		name, labels, author, body string // body が空なら project.json を置かない
+		why                        string // 標準エラーの理由（空なら何も出さない）
+	}{
+		{"キーが無い", remoteCos, remoteOwner, remoteProject(`"parallel":2`), ""},
+		{"chief_of_staff が無い", remoteCos, remoteOwner, `{"version":1,"project":{"title":"S","prefix":"S"},"repos":[]}`, ""},
+		{"キーが偽", remoteCos, remoteOwner, remoteProject(`"remote_control":false`), ""},
+		{"担当の端末", `{"project":"sample-site","issue":"S-0001"}`, remoteOwner, on, ""},
+		{"Chief Engineer の端末", `{"role":"chief-engineer","project":"sample-site"}`, remoteOwner, on, ""},
+		{"ラベル project が無い", `{"role":"chief-of-staff"}`, remoteOwner, on, "ラベル project"},
+		{"ラベル project の形が違う", `{"role":"chief-of-staff","project":"../sample-site"}`, remoteOwner, on, "ラベル project"},
+		{"オーナーの commit でない", remoteCos, "agent@example.com", on, "owner でない"},
+		{"project.json が無い", remoteCos, "", "", "project.json が読めない"},
+		{"キーが真偽でない", remoteCos, remoteOwner, remoteProject(`"remote_control":"true"`), "project.json が読めない"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, c.labels)
+			if c.body != "" {
+				f.commitProject(c.author, c.body)
+			}
+			setHost(t, "cell", nil)
+			wantNothing(t, c.why)
+		})
+	}
+	t.Run("commit していない", func(t *testing.T) {
+		f := newFake(t, remoteCos)
+		f.commitProject(remoteOwner, remoteProject(`"remote_control":false`))
+		if err := os.WriteFile(filepath.Join(os.Getenv("ANDON_WORKSPACE"), "projects", "sample-site", "project.json"), []byte(on), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wantNothing(t, "")
+	})
+	t.Run("端末のラベルが引けない", func(t *testing.T) {
+		f := newFake(t, remoteCos)
+		f.commitProject(remoteOwner, on)
+		t.Setenv("FAKE_GET", "not json")
+		wantNothing(t, "返事が読めない")
+	})
+	t.Run("hc の端末の外", func(t *testing.T) {
+		f := newFake(t, remoteCos)
+		f.commitProject(remoteOwner, on)
+		t.Setenv("HC_TERMINAL_ID", "")
+		wantNothing(t, "HC_TERMINAL_ID")
+	})
+}
+
+func wantNothing(t *testing.T, why string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	if rc := Remote(nil, nil, &out, &errb); rc != 0 || out.Len() != 0 {
+		t.Errorf("rc=%d out=%q（何も出さず 0 のはず）", rc, out.String())
+	}
+	got := errb.String()
+	if why == "" && got != "" || why != "" && (!strings.Contains(got, why) || strings.Count(got, "\n") != 1) {
+		t.Errorf("標準エラー %q（理由 %q の 1 行のはず）", got, why)
+	}
 }

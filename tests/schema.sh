@@ -730,6 +730,11 @@ fail|project|.chief_of_staff.retro_every = 0|retro_every が 0
 pass|project|.chief_of_staff.idle_minutes = 0|idle_minutes が 0（空きを見ない）
 fail|project|.chief_of_staff.idle_minutes = -1|idle_minutes が負
 fail|project|.chief_of_staff.idle_minutes = "15"|idle_minutes が文字列
+pass|project|.chief_of_staff.remote_control = true|remote_control が真（ADR-0095）
+pass|project|.chief_of_staff.remote_control = false|remote_control が偽
+fail|project|.chief_of_staff.remote_control = "true"|remote_control が文字列
+fail|project|.chief_of_staff.remote_control = 1|remote_control が数
+fail|project|.chief_of_staff.remote_control = null|remote_control が null
 pass|project|.chief_of_staff.reviewers = ["agy-review"]|reviewers が agy-review だけ（ADR-0070）
 pass|project|.chief_of_staff.reviewers = ["codex-review", "agy-review"]|reviewers が 2 つ（先頭が既定、後ろが付け替え先）
 pass|project|del(.chief_of_staff.reviewers)|reviewers が無い（codex-review として読む）

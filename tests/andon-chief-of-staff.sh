@@ -161,4 +161,42 @@ rc=0; "$andon" open --no-attach >/dev/null 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] && grep -q '^usage: andon open' "$tmp/err" || die "--no-attach: rc=$rc $(cat "$tmp/err")"
 ok '--no-attach は使い方の誤り（attach をやめたので要らない）'
 
+# 9. Remote Control（ADR-0095 決めたこと 6・7・8）: パッケージの template の command と resume の行を、本物の andon と偽の hc・claude で走らせ、
+#    claude に渡る引数の頭を見る。本物の claude は起動しない（外へつながり、オーナーのアカウントに記録が残る）
+rc_ws=$tmp/rc-ws rc_bin=$tmp/rc-bin rc_sid=11111111-2222-4333-8444-555555555555
+mkdir -p "$rc_ws/projects/demo" "$rc_bin"
+printf '%s\n' '#!/bin/sh' '[ "$1" = get ] || exit 9' \
+  "echo '{\"state\":\"live\",\"labels\":{\"role\":\"chief-of-staff\",\"project\":\"demo\",\"session\":\"$rc_sid\"}}'" >"$rc_bin/hc"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@" >"$RC_ARGS"' >"$rc_bin/claude"
+chmod +x "$rc_bin/hc" "$rc_bin/claude"
+printf 'owner = "owner@example.com"\n' >"$rc_ws/andon.toml"
+git -C "$rc_ws" init -q
+rc_project() { # rc_project <remote_control の値>: オーナーの commit で置く（受け口を起動しないよう otel は切る）
+  jq -n --argjson v "$1" '{version: 1, project: {title: "D", prefix: "D"}, repos: [], otel: {enabled: false}, chief_of_staff: {remote_control: $v}}' \
+    >"$rc_ws/projects/demo/project.json"
+  git -C "$rc_ws" add -A
+  git -C "$rc_ws" -c user.name=o -c user.email=owner@example.com commit -qm p
+}
+rc_args() { # rc_args <command か resume>: その行を走らせ、claude が受けた引数を 1 行に並べる
+  local line
+  line=$(sed -n "s/^$1: //p" "$andon_root/package/templates/chief-of-staff.md")
+  [ -n "$line" ] || die "chief-of-staff の template の $1 の行が読めない"
+  rm -f "$tmp/rc-args"
+  env -u OSC7577_TOKEN PATH="$rc_bin:$(dirname "$andon"):$PATH" HC_TERMINAL_ID=t90 ANDON_WORKSPACE="$rc_ws" RC_ARGS="$tmp/rc-args" \
+    sh -c "$line" 2>"$tmp/err" || die "$1 の行が落ちた: $(cat "$tmp/err")"
+  tr '\n' ' ' <"$tmp/rc-args"
+}
+rc_name=$(hostname | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-')-demo-cos
+rc_project true
+for f in command resume; do
+  got=$(rc_args "$f")
+  [[ "$got" == "--remote-control $rc_name --model opus "*"$rc_sid "* ]] || die "選んだプロジェクトの $f の行の引数: $got"
+done
+rc_project false
+for f in command resume; do
+  got=$(rc_args "$f")
+  [[ "$got" == "--model opus "*"$rc_sid "* && "$got" != *--remote-control* ]] || die "選んでいないプロジェクトの $f の行の引数: $got"
+done
+ok 'Remote Control: 選んだプロジェクトでだけ、template の command と resume の行が claude に --remote-control <セルの名前>-demo-cos を渡す（選ばなければ引数は前のまま）'
+
 echo "all passed ($pass)"

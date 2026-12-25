@@ -70,6 +70,7 @@ type ProjectInfo struct {
 // andon triage apply、retro_every は dispatcher（件数のきっかけ）、idle_minutes は dispatcher（空きを見る間）も読む。
 // reviewers はレビュアーの並び（先頭が既定、後ろが上限で止まったときの付け替え先。ADR-0070 決めたこと 6）で、
 // レビュアーを選ぶ規則（ledger.ReviewerCandidates）の入力として command と dispatcher が Reviewers で読む。
+// remote_control は Chief of Staff を Remote Control につなぐか（無ければつながない。ADR-0095 決めたこと 6）で、andon terminal remote が読む。
 type ChiefOfStaff struct {
 	Parallel        *int     `json:"parallel,omitempty"`
 	ReviewWhen      []string `json:"review_when,omitempty"`
@@ -77,6 +78,7 @@ type ChiefOfStaff struct {
 	TriageMaxIssues *int     `json:"triage_max_issues,omitempty"`
 	RetroEvery      *int     `json:"retro_every,omitempty"`
 	IdleMinutes     *int     `json:"idle_minutes,omitempty"`
+	RemoteControl   *bool    `json:"remote_control,omitempty"`
 }
 
 // Signal は外の信号の出所1つ（contract.md §11・ADR-0011 決めたこと 11）。読むのは andon signal collect。
