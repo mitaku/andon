@@ -10,7 +10,7 @@ Chief Engineer がテーマごとに書いた、Andon 自身の設計の決定�
 
 ## 一覧
 
-CHANGELOG の一番上が v0.0.24 のときに作り直した 93 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
+CHANGELOG の一番上が v0.0.25 のときに作り直した 95 本。それより新しい ADR と変わった状態は `bash tests/adr-index.sh --list` で出せる。
 
 - [0001 skill の配布](0001-skills-distribution.md): 決定
 - [0002 Herdr App の Space と tab への役の置き方](0002-herdr-spaces.md): 決定
@@ -105,3 +105,5 @@ CHANGELOG の一番上が v0.0.24 のときに作り直した 93 本。それよ
 - [0091 狙いの列を v0.0.24 で止め、使う側の気づきと定期の点検の直しだけを流す。使う側の気づきはオーナーが運び、バージョンは直しを届ける単位にする。v0.1.0 の条件を改める](0091-use-driven-line.md): 決定
 - [0092 CPU の記録は、短いプロセスの取りこぼしと、pid 1 に残る子の分を、近似のまま置く](0092-cpu-record-keeps-approximations.md): 決定
 - [0093 守りが働いた跡を振り返りのつまずきに数えず、字面の検査を足さない節は tests/package/ の下だけを見る](0093-guards-that-work-are-not-stumbles.md): 決定
+- [0094 tray に上げるのは、役が出すページとダイジェストだけにする。担当の報告は送らず、返事は 10 行までに書き切る](0094-tray-pages-and-digests-only.md): 決定
+- [0095 Chief of Staff を Remote Control につなぎ、離れた所から Duet とアプリで話せるようにする。選ぶのはプロジェクトごとで、届いた文はオーナー本人の文として扱う](0095-remote-control-for-cos.md): 決定
