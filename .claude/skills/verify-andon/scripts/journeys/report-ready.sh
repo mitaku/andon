@@ -269,7 +269,7 @@ step "rr-rebuttal: 小見出しの下に反論の段の行を置いた報告で�
   || fail "rr-rebuttal: 反論の段の行がある報告なのに、review-request が断ったか、review_request を書かなかった"
 
 # rr-request-help: review-request の help は、報告の ## Report に求める行（1回目の反論）を言い、検証の道の行は言わない。
-# 行は字のまま丸ごと照らす（いつ求めるか・前の回の課題の名指しが崩れても落ちるように）。usage の Go の検査が command の判定と突き合わせる
+# 行は字のまま丸ごと照らす（いつ求めるかが崩れても落ちるように）。usage の Go の検査が command の判定と突き合わせる
 step "rr-request-help: andon issue review-request の help を読む" "$andon" issue review-request --help; hrc=$?
 [ "$hrc" = 0 ] && grep -qxF '1回目は、報告の ## Report に反論の段の行（「反論: …。疑い N 件 …」。件数は数字）が無く、手元の差分（commit 済みの HEAD まで）が tests/ の下を除いて size_review_lines 以上か、数えられなければ断る（worker skill §4）。' "$tmp/step.out" \
   && ok "rr-request-help: help が、1回目は反論の段の行が無く、手元の差分が size_review_lines 以上か数えられなければ断ると言う" \
