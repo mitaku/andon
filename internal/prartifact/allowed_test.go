@@ -112,7 +112,20 @@ func TestInRepoStaysInWorktree(t *testing.T) {
 		t.Error("外側の repo に出ている番号を、出ていると読んだ")
 	}
 	// 分かれ目を引いたあとに .git が消えた順でも、外側の repo を探さない
+	// （外側の repo の commit にも、同じ置き場の下に番号のあるファイルを入れておく。無いと、辿っても見つからず何も見ない）
 	wt := filepath.Join(outer, "wt")
+	if err := os.Mkdir(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "a.md"), []byte("S-0012 の例\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, outer, "add", "wt")
+	gitIn(t, outer, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "wt")
+	gitIn(t, outer, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+	if err := os.RemoveAll(wt); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, outer, "worktree", "add", "-q", "-b", "w", wt)
 	known := inRepo(wt)
 	if !known("S-0012") {
