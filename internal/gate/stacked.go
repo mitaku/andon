@@ -37,7 +37,9 @@ func StackedDiff(repo, base, head string) ([]File, []byte, error) {
 	if _, err := git("fetch", "-q", "https://"+repo, head); err != nil {
 		return nil, nil, fmt.Errorf("PR の head の fetch に失敗（積んだ課題の差分を分かれ目から数えられない）: %v", err)
 	}
-	if _, err := git("merge-base", "--is-ancestor", base+"^{commit}", head+"^{commit}"); err != nil {
+	if yes, err := spawn.IsAncestor(gd.Command, base, head); err != nil {
+		return nil, nil, fmt.Errorf("分かれ目 %s が PR の head %s の祖先かを確かめられない（判定しない）: %w", short(base), short(head), err)
+	} else if !yes {
 		return nil, nil, fmt.Errorf("分かれ目 %s が PR の head %s の祖先でない（stacked_base と PR が食い違う。判定しない）", short(base), short(head))
 	}
 	return diffRange(git, base, head)
@@ -62,14 +64,20 @@ func gitRun(cmd func(args ...string) *exec.Cmd) func(args ...string) ([]byte, er
 // commit していない変更は入らない。手元の origin/HEAD が PR の base より古いと main の分まで数えて重く出る（レビューが要る側に倒れる）。
 func LocalDiff(dir, base, head string) ([]File, []byte, error) {
 	// worktree の .git が消えていれば、外側の repo の差分を数えずに誤りを返す
-	git := gitRun(func(args ...string) *exec.Cmd { return spawn.WorktreeCommand(dir, args...) })
+	cmd := func(args ...string) *exec.Cmd { return spawn.WorktreeCommand(dir, args...) }
+	git := gitRun(cmd)
 	if base == "" {
 		out, err := git("merge-base", head+"^{commit}", "refs/remotes/origin/HEAD")
 		if err != nil {
-			return nil, nil, fmt.Errorf("origin の既定の branch との分かれ目が引けない: %v", err)
+			if why := spawn.Shallow(cmd); why != nil {
+				err = fmt.Errorf("%v: %w", err, why)
+			}
+			return nil, nil, fmt.Errorf("origin の既定の branch との分かれ目が引けない: %w", err)
 		}
 		base = strings.TrimSpace(string(out))
-	} else if _, err := git("merge-base", "--is-ancestor", base+"^{commit}", head+"^{commit}"); err != nil {
+	} else if yes, err := spawn.IsAncestor(cmd, base, head); err != nil {
+		return nil, nil, fmt.Errorf("分かれ目 %s が HEAD %s の祖先かを確かめられない: %w", short(base), short(head), err)
+	} else if !yes {
 		return nil, nil, fmt.Errorf("分かれ目 %s が HEAD %s の祖先でない", short(base), short(head))
 	}
 	return diffRange(git, base, head)

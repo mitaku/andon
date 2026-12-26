@@ -499,7 +499,7 @@ func deleteBranch(gd *spawn.GitDir, branch string) string {
 // （spawn.WorktreeCommand）。clone の置き場で打つなら、確かめて開いた gitAt で打つ。origin に届く呼び出し（fetch・ls-remote・push）が SSH の origin の clone でも
 // 通るように、どの呼び出しにも github.com の SSH の URL の書き換えを渡す（セルに SSH 鍵は無い）。
 func git(dir string, args ...string) (string, error) {
-	c := spawn.WorktreeCommand(dir, spawn.GitHubHTTPS(args...)...)
+	c := spawn.OriginCommand(func(a ...string) *exec.Cmd { return spawn.WorktreeCommand(dir, a...) }, args...)
 	var errb bytes.Buffer
 	c.Stderr = &errb
 	out, err := c.Output()
@@ -515,7 +515,7 @@ func gitAt(gd *spawn.GitDir, args ...string) (string, error) {
 	if gd == nil {
 		return "", errors.New("clone の置き場が無い")
 	}
-	return gd.Output(spawn.GitHubHTTPS(args...)...)
+	return gd.OriginOutput(args...)
 }
 
 // gitIn は、置き場 dir（worktree など）を確かめて開き、git を 1 回打つ。dir が repo でなければ、外側の repo を読まずに誤りを返す。

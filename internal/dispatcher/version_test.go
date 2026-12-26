@@ -419,6 +419,9 @@ func versionGitTimeout(t *testing.T, hang string) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := versionTimeout
 	versionTimeout = 300 * time.Millisecond
+	if hang == "gh" { // gh の前に本物の git（設定の読みと fetch）が待ちの内に終わる長さ
+		versionTimeout = 5 * time.Second
+	}
 	t.Cleanup(func() { versionTimeout = old })
 
 	start := time.Now()
@@ -431,7 +434,7 @@ func versionGitTimeout(t *testing.T, hang string) {
 	}
 	want := "git " + hang + ": 300ms 待っても返らない"
 	if hang == "gh" {
-		want = "gh api: 300ms 待っても返らない"
+		want = "gh api: 5s 待っても返らない"
 	}
 	if !strings.Contains(c.log.String(), want) {
 		t.Errorf("返らない git の理由がログに無い: %s", c.log.String())
@@ -562,5 +565,30 @@ func TestSinceTagReadsGitFile(t *testing.T) {
 				t.Errorf("所有者の違う clone を読んだ: tag %q, err %v", tag, err)
 			}
 		})
+	}
+}
+
+// 利用者の git の設定に origin の URL があっても、sinceTag は clone の origin のタグを読む。
+func TestSinceTagIgnoresUserOrigin(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	conf := filepath.Join(d, "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	origin, clone := filepath.Join(d, "o"), filepath.Join(d, "ghq", "example.com/sample/site")
+	git("init", "-q", "-b", "main", origin)
+	git("-C", origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+	git("-C", origin, "tag", "v0.1.0")
+	git("clone", "-q", origin, clone)
+	git("config", "--global", "remote.origin.url", filepath.Join(d, "user.git"))
+	t.Setenv("GHQ_ROOT", filepath.Join(d, "ghq"))
+	if tag, _, _, err := sinceTag("example.com/sample/site"); err != nil || tag != "v0.1.0" {
+		t.Errorf("tag %q %v", tag, err)
 	}
 }

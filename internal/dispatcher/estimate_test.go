@@ -193,6 +193,135 @@ func TestEstimateExcludesGone(t *testing.T) {
 	}
 }
 
+// セルごと止まって dispatcher も担当も死んだら、死んでいた区間は、再開のあとに Gone と見た時刻でなく、止まる前に生きていた最後の時刻から
+// 数える（生きているのを見た時刻・前の dispatcher が生きていた時刻・端末が kanban に書いた時刻の、いちばん遅いもの）。
+// 担当は 10 分に生きているのを見られ、セルは 3 日止まって 4320 分に戻り、4332 分に起動し直される。
+func TestEstimateCellStop(t *testing.T) {
+	const live, dead = `{"state":"live","argv":["claude"],"status":{"state":"working"},"labels":{}}`, `{"state":"exited","status":{"state":"unknown"}}`
+	bare := func(argv, front string) string {
+		return `{"state":"live","argv":` + argv + `,"foreground":` + front + `,"status":{"state":"unknown"},"labels":{}}`
+	}
+	const back, stayed = 4320, 0 // dispatcher の始まり（stayed は止まる前から同じプロセス）
+	for _, c := range []struct {
+		name  string
+		began int
+		want  int
+		first string // 戻った直後（4330 分）の端末
+		setup func(f *estimateFixture)
+	}{
+		{"セルごと止まった", back, 30, bare(`["bash"]`, `null`), nil},
+		{"初期化の子が前に出ている", back, 30, bare(`["bash"]`, `{"argv":["mise","activate"]}`), nil},
+		{"オーナーが戻ったシェルで何か動かしている", back, 30, bare(`["/bin/bash"]`, `{"argv":["vim"]}`), nil},
+		{"引数つきのシェルで戻った", back, 30, bare(`["bash","-l"]`, `{"argv":["bash","-l"]}`), nil},
+		{"最後に見たあとに担当が書いた", back, 32, "", func(f *estimateFixture) { f.row(12, "t7", map[string]any{"report": "write"}) }},
+		{"戻ったシェルで kanban を打った", back, 30, "", func(f *estimateFixture) { f.row(4325, "t7", map[string]any{"report": "write"}) }},
+		{"kanban を回せない間も dispatcher は動いていた", back, 45, "", func(f *estimateFixture) { f.p.c.Prev, f.p.c.Beat = f.at(0), f.at(25) }},
+		{"再開のあとに dispatcher がもう一度起動し直した", back + 5, 30, "", func(f *estimateFixture) {
+			f.p.c.Prev, f.p.c.Beat = f.at(back), f.at(back+4)
+			f.row(back+2, "t7", map[string]any{"report": "write"}) // 戻ったシェルで打った
+		}},
+		{"再開のあとにもう一度起動し直し、見る前に agent が替わった", back + 5, 30, "agent", func(f *estimateFixture) { f.p.c.Prev, f.p.c.Beat = f.at(back), f.at(back+4) }},
+		{"log.jsonl を読めない", back, 30, "", func(f *estimateFixture) { f.p.rowsErr = os.ErrPermission }},
+		{"見る前に agent が替わった", back, 30, "agent", nil},
+		{"見る前に agent が替わり、最初の巡で log.jsonl を読めない", back, 30, "unread", nil},
+		{"dispatcher は動いていた", stayed, 4351, "", nil},
+		{"前のバージョンの控え", back, 4351, "", func(f *estimateFixture) { f.p.st.Alive = nil }},
+		{"--once の回", back, 4351, "", func(f *estimateFixture) { f.p.c.Once = true }},
+		{"時計が止まる前より戻った", 5, 4351, "", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tools := newScripted(t, "hc")
+			f := newEstimate(t)
+			look := func(min int, reply string) {
+				t.Helper()
+				tools.reply("hc get t7 --json", reply)
+				tools.reply("hc get t8 --json", live)
+				f.p.watch(f.at(min), "t5")
+				if err := f.p.st.Save(f.p.l.Slug); err != nil {
+					t.Fatal(err)
+				}
+				st, _, err := LoadState(f.p.l.Slug) // 控えだけが次の巡（次のプロセス）に渡る
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.p.st = st
+			}
+			f.p.c.Began = f.at(0)
+			f.p.st.Resumed["S-7"] = Resumed{From: "t7"} // resume は打たない
+			look(10, live)
+			f.p.c.Began = f.at(c.began)
+			if c.setup != nil {
+				c.setup(f)
+			}
+			resumed := func() {
+				f.row(4332, "dispatcher", map[string]any{"agent": "t8"})
+				f.p.tasks[0]["agent"] = "t8"
+			}
+			switch c.first {
+			case "":
+				look(4331, dead)
+				resumed()
+			case "agent": // Chief of Staff が先に起動し直した
+				resumed()
+			case "unread":
+				resumed()
+				rows := f.p.rows
+				f.p.rows, f.p.rowsErr = nil, os.ErrPermission
+				look(4332, live)
+				f.p.rows, f.p.rowsErr = rows, nil
+			default:
+				look(4330, c.first)
+				look(4331, dead)
+				resumed()
+			}
+			look(4333, live)
+			f.row(4352, "t8", map[string]any{"status": "review"})
+			if got := ledger.Worked(f.p.rows, f.p.tasks, "S-7", "t5", deads(f.p.st.Gone["S-7"]), f.at(5000)); got != time.Duration(c.want)*time.Minute {
+				t.Errorf("実働 %v, want %dm（控え %+v）", got, c.want, f.p.st.Gone)
+			}
+		})
+	}
+}
+
+// Main は、自分の始まりと前の dispatcher が生きていた最後の時刻を渡し、常駐の回だけ、生きている印を打つ（呼ぶ所を字面で照らす。
+// Main は検査のバイナリでは通せない）。lastBeat は巡の lock のファイルの更新時刻を読む。
+func TestMainPassesCellStop(t *testing.T) {
+	b, err := os.ReadFile("dispatcher.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	made, beats, pass := strings.Index(s, "Began: time.Now()}\n\tc.Prev, c.Beat = lastBeat()\n"), strings.Index(s, "\tif !once {\n\t\tgo beat(c.Began)\n\t}"), strings.Index(s, "c.Pass(only)")
+	if made < 0 || beats < made || pass < beats {
+		t.Errorf("Main が始まりと印を渡さない（%d・%d・%d）", made, beats, pass)
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	none := func(name string) {
+		t.Helper()
+		if began, last := lastBeat(); !began.IsZero() || !last.IsZero() {
+			t.Errorf("%s: lastBeat = %v %v", name, began, last)
+		}
+	}
+	none("ファイルが無い")
+	if err := os.MkdirAll(filepath.Dir(PassLock()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(PassLock(), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	none("前のバージョンの空のファイル")
+	began := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	go beat(began)
+	for i := 0; ; i++ {
+		if got, last := lastBeat(); got.Equal(began) && time.Since(last) < time.Minute {
+			break
+		} else if i > 200 {
+			t.Fatalf("beat のあとの lastBeat = %v %v", got, last)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestEstimateForget(t *testing.T) {
 	f := newEstimate(t)
 	f.round(200)

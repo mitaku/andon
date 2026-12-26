@@ -82,6 +82,7 @@ type dispatcherState struct {
 	GHWait        int                   `json:"gh_wait,omitempty"`
 	Estimate      map[string]bool       `json:"estimate,omitempty"`
 	Gone          map[string][]dsGoneAt `json:"gone,omitempty"`
+	Alive         map[string]int64      `json:"alive,omitempty"`
 	Away          *dsAway               `json:"away,omitempty"`
 	Asked         map[string]bool       `json:"asked,omitempty"`
 	Idle          *dsIdle               `json:"idle,omitempty"`
@@ -112,6 +113,7 @@ type dsAway struct {
 type dsGoneAt struct {
 	Agent string `json:"agent"`
 	At    int64  `json:"at"`
+	From  int64  `json:"from,omitempty"`
 }
 
 type dsResumed struct {

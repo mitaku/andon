@@ -98,9 +98,9 @@ func TestWorked(t *testing.T) {
 		}, nil, 200, 40},
 	}
 	for _, c := range cases {
-		var gone []time.Time
+		var gone []Dead
 		for _, g := range c.gone {
-			gone = append(gone, at(g))
+			gone = append(gone, Dead{From: at(g), Seen: at(g)})
 		}
 		if got := Worked(c.rows, issues, "A-0001", "cos", gone, at(c.now)); got != time.Duration(c.want)*time.Minute {
 			t.Errorf("%s: Worked = %v, want %dm", c.name, got, c.want)
@@ -130,7 +130,7 @@ func TestWorkedWaits(t *testing.T) {
 		row(130, "cos", "A-0001", map[string]any{"agent": "w2"}),
 		st(150, "review"),
 	}
-	gone := []time.Time{at(70), at(110)}
+	gone := []Dead{{From: at(70), Seen: at(70)}, {From: at(110), Seen: at(110)}}
 	worked, w := WorkedWaits(rows, issues, "A-0001", "cos", gone, at(200))
 	if want := Worked(rows, issues, "A-0001", "cos", gone, at(200)); worked != want {
 		t.Errorf("WorkedWaits の実働 %v が Worked %v と違う", worked, want)
@@ -140,5 +140,40 @@ func TestWorkedWaits(t *testing.T) {
 	}
 	if w.Question != 20*time.Minute || w.Review != 20*time.Minute || w.Gone != 30*time.Minute {
 		t.Errorf("待ちの内訳 = %+v, want 問い 20m・レビュー 20m・死んでいた 30m", w)
+	}
+}
+
+// セルごと止まった死は、止まる前に生きていた最後の時刻から、再開のあとの起動し直しまでを引く。止まる前の自分の agent の行（始まりと
+// 同じ時刻の kanban start など）では閉じない。始まりの無い控え（ふだんの死・前のバージョン）は、見た時刻から引く。
+func TestWorkedAcrossCellStop(t *testing.T) {
+	base := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return base.Add(time.Duration(m) * time.Minute) }
+	row := func(m int, by string, change map[string]any) Row {
+		return Row{At: at(m).Format(time.RFC3339), By: "terminal:" + by, ID: "A-0001", Change: change}
+	}
+	rows := []Row{
+		row(0, "w", map[string]any{"status": "doing", "agent": "w"}),
+		row(10, "w", map[string]any{"status": "doing", "agent": "w"}),
+		row(4332, "dispatcher", map[string]any{"agent": "w2"}), // 3 日止まったあとの起動し直し
+		row(4352, "w2", map[string]any{"status": "review"}),
+	}
+	ms := func(m int) int64 { return at(m).UnixMilli() }
+	for _, c := range []struct {
+		name     string
+		dead     Dead
+		worked   int
+		deadMins int
+	}{
+		{"セルごと止まった", DeadAt("w", ms(4331), ms(10)), 30, 4322},
+		{"始まりの無い控え", DeadAt("w", ms(4331), 0), 4351, 1},
+		{"始まりが見た時刻より後の控え", DeadAt("w", ms(4331), ms(4340)), 4351, 1},
+		{"見た時刻と同じ秒に起動し直した", DeadAt("w", ms(4332)+900, 0), 4352, 0},
+		{"見た時刻と同じ秒に起動し直した（始まりつき）", DeadAt("w", ms(4332)+900, ms(10)), 30, 4322},
+		{"自分の agent の行と同じ秒に死んだ", DeadAt("w", ms(10)+500, 0), 30, 4322},
+	} {
+		worked, w := WorkedWaits(rows, nil, "A-0001", "cos", []Dead{c.dead}, at(5000))
+		if worked.Round(time.Minute) != time.Duration(c.worked)*time.Minute || w.Gone.Round(time.Minute) != time.Duration(c.deadMins)*time.Minute {
+			t.Errorf("%s: 実働 %v・死んでいた %v, want %dm・%dm", c.name, worked, w.Gone, c.worked, c.deadMins)
+		}
 	}
 }

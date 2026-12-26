@@ -693,7 +693,7 @@ func (r *reader) gates(lib string) []*Node {
 	return out
 }
 
-// gone は dispatcher の控えの gone のうち課題 id の分（端末が Gone だと見た時刻）。
+// gone は dispatcher の控えの gone のうち課題 id の分（端末の死）。
 func (r *reader) gone(id string) []goneAt {
 	if r.o.State == "" {
 		return nil
@@ -722,30 +722,28 @@ func (r *reader) gone(id string) []goneAt {
 type goneAt struct {
 	Agent string `json:"agent"`
 	At    int64  `json:"at"` // ミリ秒
+	From  int64  `json:"from"`
 }
 
 // goneStages は端末が死んでいた間の段。終わりは課題の次の agent の行（無ければ課題の終わり）。数え方は ledger.Worked と同じ。
 func goneStages(rows []ledger.Row, id string, gone []goneAt, end *time.Time) []*Node {
-	var agents []time.Time
+	var agents []ledger.AgentRow
 	for _, row := range rows {
 		if row.ID != id || row.Change == nil {
 			continue
 		}
-		if _, ok := row.Change["agent"]; ok {
+		if a, ok := row.Change["agent"]; ok {
 			if at, ok := parseAt(row.At); ok {
-				agents = append(agents, at)
+				agents = append(agents, ledger.AgentRow{At: at, Agent: fmt.Sprint(a)})
 			}
 		}
 	}
 	var out []*Node
 	for _, g := range gone {
-		from := time.UnixMilli(g.At).UTC()
-		node := &Node{Kind: KindGone, Name: "端末が死んでいた（" + g.Agent + "）", Start: tp(from), Attrs: map[string]any{"agent": g.Agent}}
-		for _, a := range agents {
-			if !a.Before(from) {
-				node.End = tp(a)
-				break
-			}
+		dead := ledger.DeadAt(g.Agent, g.At, g.From)
+		node := &Node{Kind: KindGone, Name: "端末が死んでいた（" + g.Agent + "）", Start: tp(dead.From.UTC()), Attrs: map[string]any{"agent": g.Agent}}
+		if to, ok := dead.End(agents); ok {
+			node.End = tp(to.UTC())
 		}
 		if node.End == nil && end != nil {
 			node.End = tp(*end)

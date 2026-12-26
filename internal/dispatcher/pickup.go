@@ -339,6 +339,7 @@ func (r Resend) kept() bool { return r.N > 0 || r.At > 0 || r.Cut != 0 }
 
 type Seen struct {
 	Gone      bool
+	Unsure    bool // 中身がシェルに替わって戻った端末で、前に何か出ている（生きているのを見たとは数えない）
 	Status    string
 	Msg       string // status.msg（program が状態に添えた文。Claude Code は error のとき API のエラーの文を入れる。Codex は入れない）
 	StatusMs  int64
@@ -478,6 +479,7 @@ func (p *project) watch(now time.Time, cos string) {
 	}
 	asking := Asking(p.rows)
 	sent, retry, first, mv := map[string]bool{}, map[string]Resend{}, map[string]bool{}, map[string]Moved{}
+	alive := p.sawReplaced()
 	for _, t := range p.tasks {
 		id, agent := t.Str("id"), t.Str("agent")
 		if t.Str("status") != "doing" || t.Str("who") == "person" || agent == "" {
@@ -495,6 +497,9 @@ func (p *project) watch(now time.Time, cos string) {
 		rk := id + "|" + agent
 		r := p.st.Retry[rk]
 		s, ok := p.seen(agent)
+		if at, had := p.st.Alive[rk]; had {
+			alive[rk] = at
+		}
 		if !ok {
 			for k := range p.st.Sent {
 				if strings.HasPrefix(k, rk+"|") {
@@ -512,8 +517,11 @@ func (p *project) watch(now time.Time, cos string) {
 			}
 			continue
 		}
-		if s.Gone {
+		switch {
+		case s.Gone:
 			p.sawGone(id, agent, now)
+		case !s.Unsure:
+			alive[rk] = nowMs
 		}
 		if s.Unsent && !p.first && p.sendFirst(t, agent, s.Status, p.st.First[rk]) {
 			first[rk] = true
@@ -584,7 +592,7 @@ func (p *project) watch(now time.Time, cos string) {
 			sent[k] = true
 		}
 	}
-	p.st.Sent, p.st.Retry, p.st.First, p.st.Moved = sent, retry, first, mv
+	p.st.Sent, p.st.Retry, p.st.First, p.st.Moved, p.st.Alive = sent, retry, first, mv, alive
 	p.keepResumed()
 }
 
@@ -826,7 +834,7 @@ func (p *project) seen(agent string) (Seen, bool) {
 		// 作り直しで top-level の argv ごと素のシェルに替わって戻った端末（状態を報告しないので stalled にもならない）。終わった端末として知らせる
 		return Seen{Gone: true, StatusMs: t.StatusMs}, true
 	}
-	return Seen{Status: t.Status.State, Msg: t.Status.Msg, StatusMs: t.StatusMs, Unsent: t.Labels[spawn.FirstLabel] == "false", Turn: t.Turn}, true
+	return Seen{Unsure: spawn.ShellArgv(t.Argv), Status: t.Status.State, Msg: t.Status.Msg, StatusMs: t.StatusMs, Unsent: t.Labels[spawn.FirstLabel] == "false", Turn: t.Turn}, true
 }
 
 // sendResult は retry が「続けて」を打った結果。

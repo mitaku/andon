@@ -24,6 +24,12 @@ func BareShell(argv []string) bool {
 	return len(argv) == 1 && Shells[strings.TrimPrefix(filepath.Base(argv[0]), "-")]
 }
 
+// ShellArgv は argv が、command を渡していないシェル（素のシェルと、bash -l のような引数つきで戻ったシェル）か。役の端末の argv は
+// template の command（sh -c '…'）なので当たらない。
+func ShellArgv(argv []string) bool {
+	return len(argv) > 0 && Shells[strings.TrimPrefix(filepath.Base(argv[0]), "-")] && (len(argv) == 1 || argv[1] != "-c")
+}
+
 // Resuming は argv が herdr-core の再開の途中に前に出るものか（ADR-0082 決めたこと 5）。herdr-core 0.1.23 は、
 // 再開の合図を出した端末を、シェルの起動の指定（bash -lic '<台本>' … など）で起動し、そのシェルが再開の helper
 // （<herdr-core> __resume <ファイル> …。argv の頭と名前が herdr-core）に替わり、helper が合図の command に替わる。前の2つを再開の途中と読む。

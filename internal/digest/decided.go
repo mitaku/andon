@@ -163,7 +163,7 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if err != nil {
 		return nil, "", err
 	}
-	origin, err := gd.Output(spawn.GitHubHTTPS("remote", "get-url", "origin")...)
+	origin, err := gd.OriginURL()
 	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	if err != nil {
 		return nil, "", err
@@ -173,7 +173,8 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 		return nil, "", err
 	}
 	defer os.RemoveAll(tmp) //nolint:errcheck // 一時の写しで、消しそこねても集めた中身に効かない
-	if _, err := git(checkout, "clone", "-q", "--bare", "--shared", checkout, tmp); err != nil {
+	// 写しの remote を origin にしない。origin だと、clone が利用者の git の設定の remote.origin.url へ取りに行く
+	if _, err := git(checkout, "clone", "-q", "--bare", "--shared", "-o", "andon-checkout", checkout, tmp); err != nil {
 		return nil, "", err
 	}
 	if _, err := git(tmp, "fetch", "-q", "--no-tags", origin, "HEAD"); err != nil {

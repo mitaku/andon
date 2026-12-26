@@ -229,3 +229,28 @@ func gitFileClone(t *testing.T, shape, name string) (string, string) {
 	}
 	return ghq, git("-C", seed, "rev-parse", "HEAD")
 }
+
+// 利用者の git の設定に origin の URL があっても、latestMain は clone の origin の main を読む。
+func TestLatestMainIgnoresUserOrigin(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(d, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin, clone := filepath.Join(d, "o"), filepath.Join(d, "ghq", "github.com/example/app")
+	git("init", "-q", "-b", "main", origin)
+	git("-C", origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+	git("clone", "-q", origin, clone)
+	git("config", "--global", "remote.origin.url", filepath.Join(d, "user.git"))
+	t.Setenv("GHQ_ROOT", filepath.Join(d, "ghq"))
+	if got, err := latestMain("github.com/example/app"); err != nil || got != git("-C", origin, "rev-parse", "HEAD") {
+		t.Errorf("latestMain = %q %v", got, err)
+	}
+}

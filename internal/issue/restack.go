@@ -120,16 +120,8 @@ func (c *ctx) restack(stdout io.Writer) error {
 		}
 		draft = v.Draft
 	}
-	// origin の branch が手元と違っていても（GitHub の側で書き直された）、手元から載せ替えたもので上書きする
-	remote, err := git(dir, "ls-remote", "--heads", "origin", "refs/heads/"+branch)
+	note, err := pushHead(dir, branch, head)
 	if err != nil {
-		return fail("origin の branch %s を確かめられない（打ち直す）: %v", branch, err)
-	}
-	if f := strings.Fields(remote); len(f) > 0 {
-		if _, err := git(dir, "push", "--force-with-lease=refs/heads/"+branch+":"+f[0], "origin", "HEAD:refs/heads/"+branch); err != nil {
-			return fail("載せ替えた branch を push できない（andon issue restack %s を打ち直す。rebase はやり直さない）: %v", c.id, err)
-		}
-	} else if _, err := git(dir, "push", "-u", "origin", "HEAD:refs/heads/"+branch); err != nil {
 		return fail("載せ替えた branch を push できない（andon issue restack %s を打ち直す。rebase はやり直さない）: %v", c.id, err)
 	}
 	if draft {
@@ -140,9 +132,31 @@ func (c *ctx) restack(stdout io.Writer) error {
 	if _, err := c.l.Run("", "set", c.id, "stacked_on=", "stacked_base=", "restack_onto="); err != nil {
 		return fail("stacked_on・stacked_base・restack_onto を消せない（andon issue restack %s を打ち直す）: %v", c.id, err)
 	}
-	fmt.Fprintf(stdout, "%s を %s の先（%.12s）へ載せ替えた（%.12s → %.12s）。前の課題 %s の上に積んでいない、ふつうの課題になった。検査を通し、andon issue report で書き直し、レビューが引き継がれなければ andon issue review-request、引き継がれれば andon issue submit へ進む\n",
-		c.id, def, onto, before, head, on)
+	fmt.Fprintf(stdout, "%s を %s の先（%.12s）へ載せ替えた（%.12s → %.12s）。前の課題 %s の上に積んでいない、ふつうの課題になった。検査を通し、andon issue report で書き直し、レビューが引き継がれなければ andon issue review-request、引き継がれれば andon issue submit へ進む%s\n",
+		c.id, def, onto, before, head, on, note)
 	return nil
+}
+
+// pushHead は、worktree dir の commit head を origin の branch へ push する。origin の branch が手元と違っていても（GitHub の側で書き直された）、
+// 手元から載せ替えたもので上書きする。HEAD でなく読んである commit を名指すので、origin の URL を読んだあとに worktree が別の repo の
+// ものに差し替わっても、別の repo の commit を送らない。origin に無かった branch には upstream を付ける（付けられなくても push は済んで
+// いるので、note で知らせるだけにする）。
+func pushHead(dir, branch, head string) (note string, err error) {
+	remote, err := git(dir, "ls-remote", "--heads", "origin", "refs/heads/"+branch)
+	if err != nil {
+		return "", err
+	}
+	if f := strings.Fields(remote); len(f) > 0 {
+		_, err := git(dir, "push", "--force-with-lease=refs/heads/"+branch+":"+f[0], "origin", head+":refs/heads/"+branch)
+		return "", err
+	}
+	if _, err := git(dir, "push", "origin", head+":refs/heads/"+branch); err != nil {
+		return "", err
+	}
+	if _, err := git(dir, "branch", "--set-upstream-to=origin/"+branch); err != nil {
+		note = fmt.Sprintf("（upstream は付けられなかった: %v）", err)
+	}
+	return note, nil
 }
 
 type restackView struct {

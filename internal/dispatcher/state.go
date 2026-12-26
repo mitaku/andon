@@ -83,6 +83,8 @@ type State struct {
 	Estimate map[string]bool `json:"estimate,omitempty"`
 	// 担当の端末が Gone だと見た時刻（課題 → 端末と時刻。estimate.go が実働から死んでいた区間を引く。ADR-0014 決めたこと 5）
 	Gone map[string][]GoneAt `json:"gone,omitempty"`
+	// 担当の端末が生きているのを最後に見た時刻（<issue>|<端末> → Unix ミリ秒。セルごと止まった死の始まりに使う。ADR-0014 決めたこと 13）
+	Alive map[string]int64 `json:"alive,omitempty"`
 	// Chief of Staff の留守（端末が無い間。配る段だけ止めて、積んだ数を数える。ADR-0017 決めたこと 8。drain が戻った最初の <news> に1行付けて消す）
 	Away  *Away           `json:"away,omitempty"`
 	Asked map[string]bool `json:"asked,omitempty"`

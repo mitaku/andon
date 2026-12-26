@@ -691,45 +691,21 @@ func reviewSpan(dir, url, pr, prev, commit, oldFrom, newFrom string) span {
 		return span{Unknown: true, Why: err.Error()}
 	}
 	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
-	ancestor := func() int {
-		_, err := gd.Output("merge-base", "--is-ancestor", prev, commit)
-		var ee *exec.ExitError
-		switch {
-		case err == nil:
-			return 0
-		case errors.As(err, &ee):
-			return ee.ExitCode()
-		}
-		return -1 // git を打てなかった（祖先とは読まない）
-	}
-	c := ancestor()
-	if c != 0 && c != 1 { // 前の回の commit が手元に無い（1 は「祖先でない」、それ以外は確かめられない）
+	yes, err := spawn.IsAncestor(gd.Command, prev, commit)
+	if err != nil && !errors.Is(err, spawn.ErrUnsure) { // 前の回の commit が手元に無い
 		if err := gd.CheckRemote(url); err != nil {
 			return span{Unknown: true, Why: err.Error()}
 		}
-		_, _ = gd.Output("fetch", "-q", url, prev) //nolint:errcheck // 取れたかは、すぐ下の ancestor が確かめ直す
-		c = ancestor()
+		_, _ = gd.Output("fetch", "-q", url, prev) //nolint:errcheck // 取れたかは、すぐ下の IsAncestor が確かめ直す
+		yes, err = spawn.IsAncestor(gd.Command, prev, commit)
 	}
-	switch c {
-	case 0:
-		return span{}
-	case 1:
-		// 浅い clone は途中の親を持たず、祖先でも 1 を返す。浅くないと確かめたときだけ「祖先でない」と読む
-		if shallow, err := gd.Output("rev-parse", "--is-shallow-repository"); err != nil || shallow != "false" {
-			why := dir + " は浅い clone で、前の回の commit が祖先でないと言い切れない"
-			if err != nil {
-				why = err.Error()
-			}
-			return span{Unknown: true, Why: why}
-		}
-		// 答えてから浅いかを読むまでの間に親が揃った（ほかの process の --unshallow）なら、前の答えは浅いときのもの
-		if c = ancestor(); c == 0 {
-			return span{}
-		} else if c != 1 {
-			return span{Unknown: true}
-		}
-	default:
+	switch {
+	case errors.Is(err, spawn.ErrUnsure):
+		return span{Unknown: true, Why: dir + " で前の回の commit が" + err.Error()}
+	case err != nil:
 		return span{Unknown: true}
+	case yes:
+		return span{}
 	}
 	sp := span{Rebased: true}
 	if oldFrom != "" && newFrom != "" {

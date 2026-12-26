@@ -193,7 +193,7 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む。origin に届く呼び出し（ls-remote と fetch）の片方だけを
 // 書き換えると SSH の origin で残りが落ちるので、internal/triage の gitInCtx と同じに全部の呼び出しを書き換える。
 func gitAt(ctx context.Context, gd *spawn.GitDir, args ...string) (string, error) {
-	c := gd.CommandContext(ctx, spawn.GitHubHTTPS(args...)...)
+	c := spawn.OriginCommand(func(a ...string) *exec.Cmd { return gd.CommandContext(ctx, a...) }, args...)
 	c.Env = append(c.Env, "GIT_TERMINAL_PROMPT=0")
 	if ctx.Done() != nil {
 		killGroupOnCancel(c)
@@ -325,8 +325,14 @@ type RuleChange struct {
 
 // ruleBase は、origin に既定の branch を聞いて取り直し（古い追跡の木で引かない）、head との merge-base を返す。
 func ruleBase(ctx context.Context, dir, head string) (string, error) {
-	if _, err := gitOut(ctx, dir, "remote", "get-url", "origin"); err != nil {
-		return "", errors.New("origin が無い")
+	gd, err := spawn.OpenGitDirContext(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	_, err = gd.OriginURL()
+	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	if err != nil {
+		return "", err
 	}
 	def := fetchDefaultBranch(ctx, dir)
 	if def == "" {

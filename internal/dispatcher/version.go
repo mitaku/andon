@@ -216,7 +216,7 @@ func mergedSince(repo, def, at string) (int, error) {
 // 待つのは versionTimeout まで。過ぎたら git を止め、子のプロセスが出力を握っていても少し待って諦める。
 func versionGit(gd *spawn.GitDir, args ...string) (string, error) {
 	return versionWait("git "+args[0], func(ctx context.Context) *exec.Cmd {
-		return gd.CommandContext(ctx, spawn.GitHubHTTPS(args...)...)
+		return spawn.OriginCommand(func(a ...string) *exec.Cmd { return gd.CommandContext(ctx, a...) }, args...)
 	})
 }
 

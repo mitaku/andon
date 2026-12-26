@@ -220,6 +220,15 @@ func TestDecisionsRootCommit(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Line != 2 || got[0].Commit != g.git(g.origin, "rev-parse", "HEAD") {
 		t.Errorf("%+v %v", got, err)
 	}
+	// 利用者の git の設定に origin の URL があっても、checkout の origin から取る
+	conf := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(conf, []byte("[remote \"origin\"]\n\turl = "+filepath.Join(t.TempDir(), "user.git")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	if got, _, err := repoDecisions(docRepo, "", time.Time{}, now.AddDate(1, 0, 0)); err != nil || len(got) != 1 {
+		t.Errorf("利用者の origin がある: %+v %v", got, err)
+	}
 }
 
 func TestDecisionsUnreadable(t *testing.T) {

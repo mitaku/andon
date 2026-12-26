@@ -47,6 +47,25 @@ func (g *GitDir) CheckRemote(url string) error {
 	return fmt.Errorf("%s は %s の clone でない（remote は %s）", g.path, want, strings.Join(has, "・"))
 }
 
+// OriginURL は、clone の設定の origin から git が取る先の URL を返す。利用者の git の設定の origin は見ない（OriginCommand と同じ）。
+func (g *GitDir) OriginURL() (string, error) {
+	es, err := originConf(g.Command)
+	if err != nil {
+		return "", err
+	}
+	var urls []string
+	for _, e := range es {
+		if e.key == "url" && !e.user {
+			urls = append(urls, e.value)
+		}
+	}
+	u, err := g.effective(urls...)
+	if err == nil && u == "" {
+		err = errNoOrigin
+	}
+	return u, err
+}
+
 // localRemotes は、この clone の設定（git config --local）に在る remote の URL の並び（書かれた順。空の値も）を、remote ごとに返す。
 // git remote -v は利用者の git の設定の remote も混ぜ、同じ名前なら利用者の URL を先に出すので使わない。
 func (g *GitDir) localRemotes() ([][]string, error) {

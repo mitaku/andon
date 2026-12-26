@@ -2,7 +2,7 @@
 
 > このファイルは `andon process render` が [`process/states/estimate.yaml`](../../process/states/estimate.yaml) から作ったもの。直すときは YAML を直して作り直す（手で直さない）。
 
-出所: dispatcher.md §2.10・ADR-0014 決めたこと 5〜8・11 の 4。doing の担当の課題ごと。実働（待ちを除いた時間）を見込み（予約キー estimate）と比べ、超えた段を控える。担当の端末が Gone だと見た時刻は状態でないので positions に置く（実働から死んでいた区間を引く）
+出所: dispatcher.md §2.10・ADR-0014 決めたこと 5〜8・11 の 4。doing の担当の課題ごと。実働（待ちを除いた時間）を見込み（予約キー estimate）と比べ、超えた段を控える。担当の端末が Gone だと見た時刻と、生きているのを最後に見た時刻は状態でないので positions に置く（実働から死んでいた区間を引く）
 
 ## 図
 
@@ -25,7 +25,7 @@ stateDiagram-v2
 | `within` | 見込みの中（実働が見込みを超えていない・見込みが無い） |  |
 | `over` | 見込みの 1・2・4 倍を超えたと知らせた（段ごとに 1 回。課題・見込みの値・段の組を控える） | `dispatcher:Estimate` |
 
-状態でない項目（拾う位置とデータ）: `dispatcher:Gone`
+状態でない項目（拾う位置とデータ）: `dispatcher:Gone`・`dispatcher:Alive`
 
 ## 移り方
 

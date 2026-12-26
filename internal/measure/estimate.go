@@ -55,9 +55,9 @@ func (r *reader) estimates(o Options, last string, ids []string, byID map[string
 	return sum, out
 }
 
-// gone は dispatcher の控えの gone（課題 → 担当の端末が Gone だと見た時刻）。無ければ空。
-func (r *reader) gone(path string) map[string][]time.Time {
-	out := map[string][]time.Time{}
+// gone は dispatcher の控えの gone（課題 → 担当の端末の死）。無ければ空。
+func (r *reader) gone(path string) map[string][]ledger.Dead {
+	out := map[string][]ledger.Dead{}
 	if path == "" {
 		return out
 	}
@@ -67,7 +67,9 @@ func (r *reader) gone(path string) map[string][]time.Time {
 	}
 	var v struct {
 		Gone map[string][]struct {
-			At int64 `json:"at"`
+			Agent string `json:"agent"`
+			At    int64  `json:"at"`
+			From  int64  `json:"from"`
 		} `json:"gone"`
 	}
 	if json.Unmarshal(b, &v) != nil {
@@ -76,7 +78,7 @@ func (r *reader) gone(path string) map[string][]time.Time {
 	}
 	for id, gs := range v.Gone {
 		for _, g := range gs {
-			out[ledger.CanonID(id)] = append(out[ledger.CanonID(id)], time.UnixMilli(g.At))
+			out[ledger.CanonID(id)] = append(out[ledger.CanonID(id)], ledger.DeadAt(g.Agent, g.At, g.From))
 		}
 	}
 	return out
