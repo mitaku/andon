@@ -47,7 +47,7 @@ func fetchOrigin(dir string, refs ...string) error {
 	}
 	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	if out, err := spawn.OriginCommand(gd.Command, append([]string{"fetch", "-q", "--no-tags", "origin"}, refs...)...).CombinedOutput(); err != nil {
-		return fmt.Errorf("取り込みの形を見る前の fetch に失敗（%s）: %s", dir, strings.TrimSpace(string(out)))
+		return fmt.Errorf("取り込みの形を見る前の fetch に失敗（%s）: %v %s", dir, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -76,9 +76,17 @@ func CarryChain(dir, head, report, defaultBranch string) []string {
 		return strings.TrimSpace(string(out)), err == nil
 	}
 	main := "refs/remotes/origin/" + defaultBranch
+	unsure := false
 	onMain := func(c string) bool {
-		_, ok := git("merge-base", "--is-ancestor", c, main)
-		return ok
+		yes, err := spawn.IsAncestor(gd.Command, c, main)
+		if errors.Is(err, spawn.ErrUnsure) {
+			// 浅い clone でも、main から c との分かれ目までに切れ目（grafted）が無ければ、「main に無い」と言い切れる
+			if out, ok := git("--no-replace-objects", "log", "--format=%D", main, "^"+c); ok && !strings.Contains(out, "grafted") {
+				err = nil
+			}
+		}
+		unsure = unsure || err != nil
+		return yes
 	}
 	var chain []string
 	for cur := head; len(chain) < carryDepth; {
@@ -89,12 +97,12 @@ func CarryChain(dir, head, report, defaultBranch string) []string {
 		}
 		// 既定の branch の側の親と、PR の側の親を分ける（GitHub の取り込みは 1 番目が PR の側。逆の並びの merge も同じに読む）
 		pr, base := f[1], f[2]
-		switch {
-		case onMain(base) && !onMain(pr):
-		case onMain(pr) && !onMain(base):
-			pr, base = base, pr
-		default:
+		baseOn, prOn := onMain(base), onMain(pr)
+		if unsure || baseOn == prOn {
 			return nil
+		}
+		if prOn {
+			pr, base = base, pr
 		}
 		tree, ok := git("rev-parse", cur+"^{tree}")
 		if !ok {

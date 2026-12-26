@@ -57,6 +57,12 @@ func TestLocalDiffShallowClone(t *testing.T) {
 	if _, _, err := LocalDiff(shallow, base, r.report); !errors.Is(err, spawn.ErrUnsure) || strings.Contains(err.Error(), "の祖先でない") || !strings.Contains(err.Error(), "浅い clone") {
 		t.Errorf("浅い clone の祖先の分かれ目: %v", err)
 	}
+	// 積んでいない課題（分かれ目を既定の branch から引く）も、浅いことを理由に言う
+	r.git(shallow, "update-ref", "refs/remotes/origin/main", base)
+	r.git(shallow, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	if _, _, err := LocalDiff(shallow, "", r.report); !errors.Is(err, spawn.ErrUnsure) || !strings.Contains(err.Error(), "浅い clone") {
+		t.Errorf("浅い clone の、積んでいない課題: %v", err)
+	}
 	r.git(r.wt, "clone", "-q", "--depth", "2", "--branch", "pr", "file://"+r.origin, two)
 	if files, _, err := LocalDiff(two, base, r.report); err != nil || len(files) != 1 {
 		t.Errorf("間の親の在る浅い clone: %+v %v", files, err)

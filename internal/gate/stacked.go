@@ -69,7 +69,10 @@ func LocalDiff(dir, base, head string) ([]File, []byte, error) {
 	if base == "" {
 		out, err := git("merge-base", head+"^{commit}", "refs/remotes/origin/HEAD")
 		if err != nil {
-			return nil, nil, fmt.Errorf("origin の既定の branch との分かれ目が引けない: %v", err)
+			if why := spawn.Shallow(cmd); why != nil {
+				err = fmt.Errorf("%v: %w", err, why)
+			}
+			return nil, nil, fmt.Errorf("origin の既定の branch との分かれ目が引けない: %w", err)
 		}
 		base = strings.TrimSpace(string(out))
 	} else if yes, err := spawn.IsAncestor(cmd, base, head); err != nil {

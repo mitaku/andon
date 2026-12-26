@@ -242,9 +242,63 @@ func TestFetchCarryRefuses(t *testing.T) {
 	if err := FetchBase(r.wt, "main"); err != nil {
 		t.Errorf("既定の branch だけの fetch が落ちた: %v", err)
 	}
+	// 利用者の git の設定に origin があっても、clone の origin から取る
+	r.git(r.wt, "config", "--global", "remote.origin.url", filepath.Join(t.TempDir(), "user.git"))
+	if err := FetchBase(r.wt, "main"); err != nil {
+		t.Errorf("利用者の origin がある fetch: %v", err)
+	}
 	r.git(r.wt, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-origin"))
 	if FetchBase(r.wt, "main") == nil {
 		t.Error("origin に届かないのに既定の branch の fetch が誤りを返さない")
+	}
+	r.git(r.wt, "config", "--local", "--unset", "remote.origin.url")
+	if err := FetchBase(r.wt, "main"); err == nil || !strings.Contains(err.Error(), "clone の設定に origin の URL が無い") {
+		t.Errorf("clone に origin が無い理由を言わない: %v", err)
+	}
+}
+
+// 浅い clone でも、main に無いと言い切れる取り込みは通し、PR の側の親が main に在るかを言い切れない取り込みは形に合わないと読む。
+func TestCarryChainShallow(t *testing.T) {
+	r := newCarryRepo(t)
+	r.git(r.other, "fetch", "-q")
+	// PR の commit は m1 の手前で main に入っている。m1 から先が手元に無くても、分かれ目（base）は main のもう 1 つの親 x から見える。
+	// main: base ← report ← m1 ← m2（親は m1 と x）、base ← x
+	base := r.git(r.other, "rev-parse", "HEAD")
+	r.git(r.other, "merge", "-q", "--ff-only", r.report)
+	side := r.write(r.other, "b.txt", "b\n", "m1")
+	x := r.git(r.other, "commit-tree", "-p", base, "-m", "x", base+"^{tree}")
+	main := r.git(r.other, "commit-tree", "-p", side, "-p", x, "-m", "m2", side+"^{tree}")
+	r.git(r.other, "push", "-q", "origin", main+":refs/heads/main")
+	head := r.git(r.other, "commit-tree", "-p", r.report, "-p", main, "-m", "merge", main+"^{tree}")
+	r.git(r.other, "push", "-q", "origin", head+":refs/heads/carried")
+	r.git(r.wt, "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+	if got := CarryChain(r.wt, head, r.report, "main"); got != nil {
+		t.Fatalf("前提: 浅くない clone で、main に入った親の取り込みを通した: %v", got)
+	}
+	// m1 で切った浅い clone（report は PR の側から手元に在る）
+	if err := os.WriteFile(filepath.Join(r.wt, ".git", "shallow"), []byte(side+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := CarryChain(r.wt, head, r.report, "main"); got != nil {
+		t.Errorf("main に入ったかを言い切れない親の取り込みを通した: %v", got)
+	}
+}
+
+// 浅くても、main と PR の分かれ目までが手元に在れば、取り込みの形を読める。
+func TestCarryChainShallowKnown(t *testing.T) {
+	r := newCarryRepo(t)
+	root := r.git(r.wt, "rev-parse", "refs/remotes/origin/main")
+	r.advanceMain("b.txt", "b\n")
+	head := r.update(nil)
+	r.git(r.wt, "fetch", "-q", "origin")
+	if got := CarryChain(r.wt, head, r.report, "main"); len(got) != 1 {
+		t.Fatalf("前提: 取り込みの形を読めない: %v", got)
+	}
+	if err := os.WriteFile(filepath.Join(r.wt, ".git", "shallow"), []byte(root+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := CarryChain(r.wt, head, r.report, "main"); len(got) != 1 {
+		t.Errorf("分かれ目までが在る浅い clone の取り込み: %v", got)
 	}
 }
 
