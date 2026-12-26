@@ -18,18 +18,42 @@ func EstimateMinutes(v string) int {
 
 type span struct{ from, to time.Time }
 
-// Dead は担当の端末の1回の死（dispatcher の控え）。引くのは From から、Seen より後の課題の次の agent の行（起動し直し）まで。
+// Dead は担当の端末 Agent の1回の死（dispatcher の控え）。引くのは From から、課題の次の agent の行（起動し直し。End）まで。
 // ふだんは From も Seen も、見回りが Gone と見た時刻。セルごと止まった死では、Seen は再開のあとになるので、From を止まる前に
 // 生きていた最後の時刻にする（ADR-0014 決めたこと 13）。
-type Dead struct{ From, Seen time.Time }
+type Dead struct {
+	Agent      string
+	From, Seen time.Time
+}
 
-// DeadAt は dispatcher の控えの1件（gone の at と from。Unix ミリ秒）を Dead にする。from の無い控え（ふだんの死と、前のバージョンが
-// 書いたもの）は at から始まる。log.jsonl の時刻は秒なので、Seen は秒に切り捨てる（同じ秒に起動し直した行を飛ばさない）。
-func DeadAt(at, from int64) Dead {
+// AgentRow は課題の agent の行（その時刻に端末 Agent が受け持った）。
+type AgentRow struct {
+	At    time.Time
+	Agent string
+}
+
+// DeadAt は dispatcher の控えの1件（gone の agent・at・from。時刻は Unix ミリ秒）を Dead にする。from の無い控え（ふだんの死と、
+// 前のバージョンが書いたもの）は at から始まる。
+func DeadAt(agent string, at, from int64) Dead {
 	if from <= 0 || from > at {
 		from = at
 	}
-	return Dead{From: time.UnixMilli(from), Seen: time.UnixMilli(at).Truncate(time.Second)}
+	return Dead{Agent: agent, From: time.UnixMilli(from), Seen: time.UnixMilli(at)}
+}
+
+// End は死の区間の終わり（Seen のあとの、課題の最初の agent の行の時刻）。無ければ false。log.jsonl の時刻は秒なので、Seen と同じ秒の行は、
+// 別の端末のものなら起動し直しと読み、死んだ端末のものなら死ぬ前の行と読む。From より前にはしない。
+func (d Dead) End(rows []AgentRow) (time.Time, bool) {
+	for _, r := range rows {
+		if r.At.Before(d.Seen) && (r.Agent == d.Agent || r.At.Before(d.Seen.Truncate(time.Second))) {
+			continue
+		}
+		if r.At.Before(d.From) {
+			return d.From, true
+		}
+		return r.At, true
+	}
+	return time.Time{}, false
 }
 
 // Worked は課題 id の実働（待ちを除いた時間。ADR-0014 決めたこと 5・11 の 1・2）。
@@ -72,7 +96,7 @@ func WorkedWaits(rows []Row, issues []Issue, id, cos string, gone []Dead, now ti
 		in     *time.Time
 		asked  = map[string]time.Time{}
 		review = map[string]time.Time{}
-		agents []time.Time
+		agents []AgentRow
 	)
 	for _, r := range rows {
 		at, err := time.Parse(time.RFC3339, r.At)
@@ -92,8 +116,8 @@ func WorkedWaits(rows []Row, issues []Issue, id, cos string, gone []Dead, now ti
 		if r.ID != id {
 			continue
 		}
-		if _, ok := r.Change["agent"]; ok {
-			agents = append(agents, at)
+		if a, ok := r.Change["agent"]; ok {
+			agents = append(agents, AgentRow{at, fmt.Sprint(a)})
 		}
 		if q, ok := r.Change["question"]; ok {
 			n := fmt.Sprint(q)
@@ -131,12 +155,9 @@ func WorkedWaits(rows []Row, issues []Issue, id, cos string, gone []Dead, now ti
 		revs = append(revs, span{from, now})
 	}
 	for _, g := range gone {
-		to := now
-		for _, a := range agents {
-			if !a.Before(g.Seen) {
-				to = a
-				break
-			}
+		to, ok := g.End(agents)
+		if !ok {
+			to = now
 		}
 		deads = append(deads, span{g.From, to})
 	}

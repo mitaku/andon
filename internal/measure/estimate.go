@@ -67,8 +67,9 @@ func (r *reader) gone(path string) map[string][]ledger.Dead {
 	}
 	var v struct {
 		Gone map[string][]struct {
-			At   int64 `json:"at"`
-			From int64 `json:"from"`
+			Agent string `json:"agent"`
+			At    int64  `json:"at"`
+			From  int64  `json:"from"`
 		} `json:"gone"`
 	}
 	if json.Unmarshal(b, &v) != nil {
@@ -77,7 +78,7 @@ func (r *reader) gone(path string) map[string][]ledger.Dead {
 	}
 	for id, gs := range v.Gone {
 		for _, g := range gs {
-			out[ledger.CanonID(id)] = append(out[ledger.CanonID(id)], ledger.DeadAt(g.At, g.From))
+			out[ledger.CanonID(id)] = append(out[ledger.CanonID(id)], ledger.DeadAt(g.Agent, g.At, g.From))
 		}
 	}
 	return out

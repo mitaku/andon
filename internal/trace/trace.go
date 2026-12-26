@@ -727,26 +727,23 @@ type goneAt struct {
 
 // goneStages は端末が死んでいた間の段。終わりは課題の次の agent の行（無ければ課題の終わり）。数え方は ledger.Worked と同じ。
 func goneStages(rows []ledger.Row, id string, gone []goneAt, end *time.Time) []*Node {
-	var agents []time.Time
+	var agents []ledger.AgentRow
 	for _, row := range rows {
 		if row.ID != id || row.Change == nil {
 			continue
 		}
-		if _, ok := row.Change["agent"]; ok {
+		if a, ok := row.Change["agent"]; ok {
 			if at, ok := parseAt(row.At); ok {
-				agents = append(agents, at)
+				agents = append(agents, ledger.AgentRow{At: at, Agent: fmt.Sprint(a)})
 			}
 		}
 	}
 	var out []*Node
 	for _, g := range gone {
-		dead := ledger.DeadAt(g.At, g.From)
+		dead := ledger.DeadAt(g.Agent, g.At, g.From)
 		node := &Node{Kind: KindGone, Name: "端末が死んでいた（" + g.Agent + "）", Start: tp(dead.From.UTC()), Attrs: map[string]any{"agent": g.Agent}}
-		for _, a := range agents {
-			if !a.Before(dead.Seen) {
-				node.End = tp(a)
-				break
-			}
+		if to, ok := dead.End(agents); ok {
+			node.End = tp(to.UTC())
 		}
 		if node.End == nil && end != nil {
 			node.End = tp(*end)

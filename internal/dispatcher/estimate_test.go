@@ -215,9 +215,15 @@ func TestEstimateCellStop(t *testing.T) {
 		{"引数つきのシェルで戻った", back, 30, bare(`["bash","-l"]`, `{"argv":["bash","-l"]}`), nil},
 		{"最後に見たあとに担当が書いた", back, 32, "", func(f *estimateFixture) { f.row(12, "t7", map[string]any{"report": "write"}) }},
 		{"戻ったシェルで kanban を打った", back, 30, "", func(f *estimateFixture) { f.row(4325, "t7", map[string]any{"report": "write"}) }},
-		{"kanban を回せない間も dispatcher は動いていた", back, 45, "", func(f *estimateFixture) { f.p.c.Beat = f.at(25) }},
+		{"kanban を回せない間も dispatcher は動いていた", back, 45, "", func(f *estimateFixture) { f.p.c.Prev, f.p.c.Beat = f.at(0), f.at(25) }},
+		{"再開のあとに dispatcher がもう一度起動し直した", back + 5, 30, "", func(f *estimateFixture) {
+			f.p.c.Prev, f.p.c.Beat = f.at(back), f.at(back+4)
+			f.row(back+2, "t7", map[string]any{"report": "write"}) // 戻ったシェルで打った
+		}},
+		{"再開のあとにもう一度起動し直し、見る前に agent が替わった", back + 5, 30, "agent", func(f *estimateFixture) { f.p.c.Prev, f.p.c.Beat = f.at(back), f.at(back+4) }},
 		{"log.jsonl を読めない", back, 30, "", func(f *estimateFixture) { f.p.rowsErr = os.ErrPermission }},
 		{"見る前に agent が替わった", back, 30, "agent", nil},
+		{"見る前に agent が替わり、最初の巡で log.jsonl を読めない", back, 30, "unread", nil},
 		{"dispatcher は動いていた", stayed, 4351, "", nil},
 		{"前のバージョンの控え", back, 4351, "", func(f *estimateFixture) { f.p.st.Alive = nil }},
 		{"--once の回", back, 4351, "", func(f *estimateFixture) { f.p.c.Once = true }},
@@ -257,6 +263,12 @@ func TestEstimateCellStop(t *testing.T) {
 				resumed()
 			case "agent": // Chief of Staff が先に起動し直した
 				resumed()
+			case "unread":
+				resumed()
+				rows := f.p.rows
+				f.p.rows, f.p.rowsErr = nil, os.ErrPermission
+				look(4332, live)
+				f.p.rows, f.p.rowsErr = rows, nil
 			default:
 				look(4330, c.first)
 				look(4331, dead)
@@ -279,23 +291,34 @@ func TestMainPassesCellStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	made, beat, pass := strings.Index(s, "Began: time.Now(), Beat: lastBeat()}\n"), strings.Index(s, "\tif !once {\n\t\tgo beat()\n\t}"), strings.Index(s, "c.Pass(only)")
-	if made < 0 || beat < made || pass < beat {
-		t.Errorf("Main が始まりと印を渡さない（%d・%d・%d）", made, beat, pass)
+	made, beats, pass := strings.Index(s, "Began: time.Now()}\n\tc.Prev, c.Beat = lastBeat()\n"), strings.Index(s, "\tif !once {\n\t\tgo beat(c.Began)\n\t}"), strings.Index(s, "c.Pass(only)")
+	if made < 0 || beats < made || pass < beats {
+		t.Errorf("Main が始まりと印を渡さない（%d・%d・%d）", made, beats, pass)
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if got := lastBeat(); !got.IsZero() {
-		t.Errorf("印の無い lastBeat = %v", got)
+	none := func(name string) {
+		t.Helper()
+		if began, last := lastBeat(); !began.IsZero() || !last.IsZero() {
+			t.Errorf("%s: lastBeat = %v %v", name, began, last)
+		}
 	}
+	none("ファイルが無い")
 	if err := os.MkdirAll(filepath.Dir(PassLock()), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(PassLock(), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 12, 19, 0, 28, 0, 0, time.UTC)
-	if err := os.Chtimes(PassLock(), at, at); err != nil || !lastBeat().Equal(at) {
-		t.Errorf("lastBeat = %v %v", lastBeat(), err)
+	none("前のバージョンの空のファイル")
+	began := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	go beat(began)
+	for i := 0; ; i++ {
+		if got, last := lastBeat(); got.Equal(began) && time.Since(last) < time.Minute {
+			break
+		} else if i > 200 {
+			t.Fatalf("beat のあとの lastBeat = %v %v", got, last)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

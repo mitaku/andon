@@ -479,8 +479,7 @@ func (p *project) watch(now time.Time, cos string) {
 	}
 	asking := Asking(p.rows)
 	sent, retry, first, mv := map[string]bool{}, map[string]Resend{}, map[string]bool{}, map[string]Moved{}
-	alive := map[string]int64{}
-	p.sawReplaced()
+	alive := p.sawReplaced()
 	for _, t := range p.tasks {
 		id, agent := t.Str("id"), t.Str("agent")
 		if t.Str("status") != "doing" || t.Str("who") == "person" || agent == "" {

@@ -269,6 +269,11 @@ func TestTraceJSONTree(t *testing.T) {
 	if !g[0].Start.Equal(at("00:40:00")) || g[0].End == nil || !g[0].End.Equal(t0) {
 		t.Errorf("セルごと止まった死の段: %v〜%v", g[0].Start, g[0].End)
 	}
+	// 自分の agent の行と同じ秒に死んだ端末は、その行で閉じない。同じ秒に別の端末が起動し直したら、終わりを始まりより前にしない
+	g = goneStages(rows, "S-0001", []goneAt{{Agent: "t1", At: at("00:40:00").UnixMilli() + 500}, {Agent: "t1", At: t0.UnixMilli() + 500}}, nil)
+	if g[0].End == nil || !g[0].End.Equal(t0) || g[1].End == nil || g[1].End.Before(*g[1].Start) {
+		t.Errorf("同じ秒の死の段: %v〜%v・%v〜%v", g[0].Start, g[0].End, g[1].Start, g[1].End)
+	}
 	if q := find(stages, KindQuestion)[0]; !q.End.Equal(at("02:45:00")) || q.Attrs["from"] != "gate" || q.Attrs["decided_by"] != "owner" {
 		t.Errorf("問いの段が違う: %v %v", q.End, q.Attrs)
 	}

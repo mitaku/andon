@@ -164,14 +164,15 @@ func TestWorkedAcrossCellStop(t *testing.T) {
 		worked   int
 		deadMins int
 	}{
-		{"セルごと止まった", DeadAt(ms(4331), ms(10)), 30, 4322},
-		{"始まりの無い控え", DeadAt(ms(4331), 0), 4351, 1},
-		{"始まりが見た時刻より後の控え", DeadAt(ms(4331), ms(4340)), 4351, 1},
-		{"見た時刻と同じ秒に起動し直した", DeadAt(ms(4332)+900, 0), 4352, 0},
-		{"見た時刻と同じ秒に起動し直した（始まりつき）", DeadAt(ms(4332)+900, ms(10)), 30, 4322},
+		{"セルごと止まった", DeadAt("w", ms(4331), ms(10)), 30, 4322},
+		{"始まりの無い控え", DeadAt("w", ms(4331), 0), 4351, 1},
+		{"始まりが見た時刻より後の控え", DeadAt("w", ms(4331), ms(4340)), 4351, 1},
+		{"見た時刻と同じ秒に起動し直した", DeadAt("w", ms(4332)+900, 0), 4352, 0},
+		{"見た時刻と同じ秒に起動し直した（始まりつき）", DeadAt("w", ms(4332)+900, ms(10)), 30, 4322},
+		{"自分の agent の行と同じ秒に死んだ", DeadAt("w", ms(10)+500, 0), 30, 4322},
 	} {
 		worked, w := WorkedWaits(rows, nil, "A-0001", "cos", []Dead{c.dead}, at(5000))
-		if worked != time.Duration(c.worked)*time.Minute || w.Gone != time.Duration(c.deadMins)*time.Minute {
+		if worked.Round(time.Minute) != time.Duration(c.worked)*time.Minute || w.Gone.Round(time.Minute) != time.Duration(c.deadMins)*time.Minute {
 			t.Errorf("%s: 実働 %v・死んでいた %v, want %dm・%dm", c.name, worked, w.Gone, c.worked, c.deadMins)
 		}
 	}
