@@ -18,6 +18,7 @@ import (
 	"andon/internal/ledger"
 	"andon/internal/measure"
 	"andon/internal/redact"
+	handwork "andon/internal/task"
 	"andon/internal/waiting"
 )
 
@@ -71,6 +72,7 @@ type Issue struct {
 	Tier     *string `json:"tier" andon:"nullable"`
 	Grant    *string `json:"grant" andon:"nullable"`
 	Retro    bool    `json:"retro"`
+	Ending   string  `json:"ending,omitempty"` // PR の無い課題がどう終わったか。PR のある課題・片付いていない課題・前のバージョンの入力には無い
 }
 
 type Concern struct {
@@ -161,6 +163,7 @@ type collector struct {
 	byID    map[string]*task
 	ids     []string
 	skipped []Skip
+	closed  map[string]triageClose // トリアージが閉じた課題（triageCloses が埋める）
 }
 
 func (c *collector) skip(src, format string, a ...any) {
@@ -371,6 +374,7 @@ func (c *collector) title(id string) string {
 // issues は期間に done になったか、PR がマージされた課題（レビュアーの子課題と、同じルーチンのダイジェストを除く）。
 func (c *collector) issues(self *task, rows []ledger.Row, in func(time.Time) bool) []Issue {
 	doneAt := c.doneAt(rows, in)
+	before := c.doneBefore(rows)
 	out := []Issue{}
 	for _, id := range c.ids {
 		t := c.byID[id]
@@ -383,9 +387,11 @@ func (c *collector) issues(self *task, rows []ledger.Row, in func(time.Time) boo
 			x.DoneAt = &s
 		}
 		var rep struct {
-			PR string `json:"pr"`
+			PR          string          `json:"pr"`
+			Observation json.RawMessage `json:"observation"`
 		}
-		if c.readJSON(filepath.Join(c.lib(id), "report.json"), &rep) && rep.PR != "" {
+		reported := c.readJSON(filepath.Join(c.lib(id), "report.json"), &rep)
+		if reported && rep.PR != "" {
 			x.PR = &rep.PR
 		}
 		var o outcome
@@ -425,9 +431,158 @@ func (c *collector) issues(self *task, rows []ledger.Row, in func(time.Time) boo
 		if p := c.byID[t.parent]; p != nil && p.routine == retroName {
 			x.Retro = true
 		}
+		if x.DoneAt != nil && x.PR == nil && t.status == c.last {
+			// 報告を kanban report だけで返す課題（トリアージなど）は report.json を持たない
+			reported = reported || fileExists(filepath.Join(c.l.Dir, "issues", id, "report.md"))
+			x.Ending = c.ending(t, reported, rep.Observation, before[id])
+		}
 		out = append(out, x)
 	}
 	return out
+}
+
+// 課題の終わり方（docs/contract.md §26 の issues[].ending）。
+const (
+	endedObserved   = "observation_" // 観察の結果（hit・miss・unknown が続く）
+	endedDone       = "done"         // 済んだ
+	endedDropped    = "dropped"      // 対象が無くなってやめた
+	endedAnswered   = "answered"     // 問いに答えが出た
+	endedReported   = "reported"     // 担当の報告がある
+	endedUnrecorded = "unrecorded"   // どう終わったかの記録が無い
+)
+
+// ending は PR の無い片付いた課題がどう終わったか。記録に書いてあることだけを言い、kanban done だけで閉じた手作業は、
+// 済んだのかやめたのかを決めつけずに unrecorded にする。答え・仮説・理由の文は載せない（オーナーの言葉をセルの外へ出さないため）。
+// before は前に片付いた時刻で、開き直す前の判定と答えを今回の終わり方と読まないために使う。
+func (c *collector) ending(t *task, reported bool, observation json.RawMessage, before string) string {
+	var obs struct {
+		Result string `json:"result"`
+	}
+	if len(observation) > 0 && json.Unmarshal(observation, &obs) == nil {
+		switch obs.Result {
+		case "hit", "miss", "unknown":
+			return endedObserved + obs.Result
+		}
+	}
+	if x, ok := c.triageCloses()[t.id]; ok && x.at > before {
+		return x.ending
+	}
+	switch {
+	case t.who != "person" && reported:
+		return endedReported
+	case t.who != "person":
+		return endedUnrecorded
+	case c.answered(t.id, before):
+		return endedAnswered
+	case c.batchDone(t.id):
+		return endedDone
+	}
+	return endedUnrecorded
+}
+
+// doneBefore は課題ごとの、いちばん新しい片付けの 1 つ前の片付けの時刻（無ければ空）。
+func (c *collector) doneBefore(rows []ledger.Row) map[string]string {
+	last, before := map[string]string{}, map[string]string{}
+	moved := ledger.MovedTo(rows, c.last)
+	for i, r := range rows {
+		if moved[i] {
+			before[r.ID], last[r.ID] = last[r.ID], r.At
+		}
+	}
+	return before
+}
+
+// triageClose はトリアージが課題を閉じた判定（at は Chief of Staff が判定した時刻）。
+type triageClose struct{ ending, at string }
+
+// triageCloses は、トリアージの記録が閉じた課題。閉じ方が済み（done）でも対象が無い（gone）でもなければ unrecorded にする
+// （閉じるときに報告へ足す「不要」の行を、担当の報告と読まないため）。
+// 期間に当てた記録が読めないことは triaged が skipped に出す。
+func (c *collector) triageCloses() map[string]triageClose {
+	if c.closed != nil {
+		return c.closed
+	}
+	c.closed = map[string]triageClose{}
+	dir := filepath.Join(c.l.Dir, "library", "triage")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return c.closed
+	}
+	for _, e := range ents {
+		var rec struct {
+			Items []struct {
+				Key      string `json:"key"`
+				Decision string `json:"decision"`
+				Closing  string `json:"closing"`
+				Verdict  struct {
+					At string `json:"at"`
+				} `json:"verdict"`
+			} `json:"items"`
+		}
+		if !triageRecordRe.MatchString(e.Name()) || !c.readJSONQuiet(filepath.Join(dir, e.Name()), &rec) {
+			continue
+		}
+		for _, it := range rec.Items {
+			key := strings.Split(it.Key, ":") // <slug>:<課題>:<種類>:<本文の印>
+			if it.Decision != "close" || len(key) < 3 || (key[2] != "person" && key[2] != "issue") {
+				continue
+			}
+			ending := endedUnrecorded
+			switch it.Closing {
+			case "done":
+				ending = endedDone
+			case "gone":
+				ending = endedDropped
+			}
+			if id := ledger.CanonID(key[1]); it.Verdict.At > c.closed[id].at {
+				c.closed[id] = triageClose{ending, it.Verdict.At}
+			}
+		}
+	}
+	return c.closed
+}
+
+// answered はオーナーの課題の問いの全部に答えがあり、いちばん新しい答えが前の片付けより後か（答えずに越えて閉じた問いがあれば偽）。
+func (c *collector) answered(id, before string) bool {
+	path := filepath.Join(c.l.Dir, "issues", id, "questions.yaml")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	var list []struct {
+		Answered string `yaml:"answered"`
+	}
+	if err != nil || ledger.DecodeYAML(b, &list) != nil {
+		c.skip(c.rel(path), "読めない（答えが出て終わったかを見ていない）")
+		return false
+	}
+	latest := ""
+	for _, q := range list {
+		if q.Answered == "" {
+			return false
+		}
+		latest = max(latest, q.Answered)
+	}
+	return latest > before
+}
+
+// batchDone は手作業の束の行が、持ち越した行を除いて全部済んでいるか（1 行も済んでいなければ偽）。
+func (c *collector) batchDone(id string) bool {
+	rows, err := handwork.Read(c.l, id)
+	if err != nil {
+		c.skip(c.rel(handwork.RecordPath(c.l, id)), "読めない（束が済んだかを見ていない）: %v", err)
+		return false
+	}
+	closed := 0
+	for _, x := range handwork.Lines(rows) {
+		switch x.State {
+		case "open":
+			return false
+		case "ok", "bad":
+			closed++
+		}
+	}
+	return closed > 0
 }
 
 // grant はマージした head の gate の記録の delegation.grant（名指しの grant がレベルを通したときだけある）。
