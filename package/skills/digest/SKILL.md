@@ -36,10 +36,21 @@ andon digest collect <自分の id>     # library/digest/input.json
 | 入力 | 何に使う |
 |---|---|
 | `issues[]` | テーマに束ねる元。テーマが指せるのはここの課題だけ |
+| `issues[].ending` | PR の無い課題がどう終わったか（下の表）。課題を開いて探さない |
 | `concerns[]` | 気になることの手がかり。一覧は command が出す |
 | `stopped[]` | 書かない（セルが止まっていた区間。気になることの節の行は command が組む） |
 | `waiting` | 要旨で向きを言う手がかり。一覧と待ち時間は command が出す |
 | `numbers`・`next` | 書かない（command が描く） |
+
+| `ending` | 読み方 |
+|---|---|
+| `observation_hit`・`observation_miss`・`observation_unknown` | 観察の結果。当たり・外れ・分からない。外れと分からないは、気になることに当たるかを見る |
+| `done`・`dropped` | 済んだ・対象が無くなってやめた |
+| `answered` | オーナーの答えが出た。答えの中身は書かない |
+| `reported` | 担当の報告がある（PR の無い成果） |
+| `unrecorded` | どう終わったかの記録が無い。済んだともやめたとも書かない |
+
+PR の無い `done` の課題に `ending` が無ければ、前のバージョンの入力である。終わり方は書かない。
 
 - タイトルで何が変わったか分からない課題は、その課題の `kanban show <id>` と PR（`gh pr view <url> --json title,body`）だけを読んで確かめる。入力に無い課題・差分・セッションの記録は読みに行かない。
 - 読んでも分からないことは書かない。**推測で埋めない**。どのテーマにも入れなかったマージ済みの課題は、command が「そのほか」に並べる。

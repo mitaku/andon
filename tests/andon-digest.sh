@@ -50,7 +50,17 @@ printf '{"result": "merged", "pr": "https://github.com/example/sample-site/pull/
 for id in S-0100 S-0101; do
   printf 'id: %s\ntitle: デイリーダイジェスト\nstatus: doing\nroutine: daily-digest\nprofile: claude\ncreated: "2026-11-01T00:00:00Z"\n' "$id" | put "$k/issues/$id/issue.yaml"
 done
-printf '{"at":"%s","by":"dispatcher","id":"S-0001","change":{"status":"done"}}\n' "$hour_ago" | put "$k/log.jsonl"
+# 期間に片付いた、PR の無い課題（終わり方は issues[].ending。値ごとの細部は internal/digest/digest_test.go の TestEnding）:
+# 観察・答えの出たオーナーの課題・kanban done だけで閉じたオーナーの手作業・報告の無い担当の課題
+printf 'id: S-0010\ntitle: 観察\nstatus: done\ncreated: "2026-11-01T00:00:00Z"\n' | put "$k/issues/S-0010/issue.yaml"
+printf '{"observation": {"hypothesis": "返信が速くなる", "result": "miss", "evidence": []}}\n' | put "$k/issues/S-0010/library/report.json"
+printf 'id: S-0011\ntitle: 続けますか\nstatus: done\nwho: person\ncreated: "2026-11-01T00:00:00Z"\n' | put "$k/issues/S-0011/issue.yaml"
+printf -- '- n: 1\n  text: 続けますか\n  kind: business\n  asked: "%s"\n  status: received\n  answer: オーナーが打った文\n  answered: "%s"\n  answeredBy: terminal:t1\n  decidedBy: owner\n' "$hour_ago" "$hour_ago" | put "$k/issues/S-0011/questions.yaml"
+printf 'id: S-0012\ntitle: 手作業\nstatus: done\nwho: person\nonly_owner: 手元の画面\ncreated: "2026-11-01T00:00:00Z"\n' | put "$k/issues/S-0012/issue.yaml"
+printf 'id: S-0013\ntitle: 着手しなかった課題\nstatus: done\ncreated: "2026-11-01T00:00:00Z"\n' | put "$k/issues/S-0013/issue.yaml"
+for id in S-0001 S-0010 S-0011 S-0012 S-0013; do
+  printf '{"at":"%s","by":"dispatcher","id":"%s","change":{"status":"done"}}\n' "$hour_ago" "$id"
+done | put "$k/log.jsonl"
 text='{"headline": ["返事の下書きボタンが入った。", "オーナーを待っているものは無い。"],
   "themes": [{"title": "返信を速くする", "body": ["下書きのボタンを足した。"], "issues": ["S-0001"],
     "figure": {"type": "before_after", "before": ["毎回一から書く"], "after": ["下書きを直して送る"]}}], "concerns": []}'
@@ -59,7 +69,11 @@ text='{"headline": ["返事の下書きボタンが入った。", "オーナー�
 "$andon" digest collect S-0100 >"$tmp/out"
 d=$k/issues/S-0100/library/digest
 [[ "$(cat "$tmp/out")" == "$d/input.json" ]]
-jq -e '.issue == "S-0100" and .previous == null and .truncated == false and ([.issues[].id] == ["S-0001"]) and .issues[0].merged_by == "dispatcher"' "$d/input.json" >/dev/null
+jq -e '.issue == "S-0100" and .previous == null and .truncated == false and ([.issues[].id] == ["S-0001", "S-0010", "S-0011", "S-0012", "S-0013"]) and .issues[0].merged_by == "dispatcher"' "$d/input.json" >/dev/null
+# PR の無い課題は、どう終わったかを入力だけで読める。PR のある課題には欄が無く、オーナーが打った文は入らない
+jq -e '[.issues[] | .ending // "-"] == ["-", "observation_miss", "answered", "unrecorded", "unrecorded"]' "$d/input.json" >/dev/null \
+  || die "PR の無い課題の終わり方が違う: $(jq -c '[.issues[] | {id, ending}]' "$d/input.json")"
+if grep -q 'オーナーが打った文' "$d/input.json"; then die "オーナーの答えの文が入力に入った"; fi
 emit "$d/input.json" digest-input.json
 jq -e '.decided.decisions == [] and [.decided.retro[].issue] == ["S-0002"] and [.decided.answers[].answer] == ["c1 だけ"]' "$d/input.json" >/dev/null
 printf '%s\n' "$text" | "$andon" digest build S-0100 - >"$tmp/out"

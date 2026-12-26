@@ -462,6 +462,19 @@
         "retro": {
           "description": "Its parent is a retro issue (a fix the retro cut).",
           "type": "boolean"
+        },
+        "ending": {
+          "description": "How an issue with no pull request ended, as far as the records say; never the words of an answer. observation_*: report.json's observation.result. done, dropped: triage closed it as done or as gone, or (done) every line of the owner's batch was closed or carried over. answered: every question on the owner's issue has an answer. reported: a worker's report (report.json or report.md) without a pull request or an observation. unrecorded: finished, and no record says how. `andon digest collect` always writes it for an issue that is done with no pull request; absent for any other issue, and in an input from an older andon.",
+          "enum": [
+            "observation_hit",
+            "observation_miss",
+            "observation_unknown",
+            "done",
+            "dropped",
+            "answered",
+            "reported",
+            "unrecorded"
+          ]
         }
       }
     },

@@ -1051,3 +1051,129 @@ func TestBuildKeepsPreviousSetWhenWriteFails(t *testing.T) {
 		})
 	}
 }
+
+// PR の無い片付いた課題は、どう終わったかを記録のとおりに持つ。記録に無いものは unrecorded で、答え・仮説・理由の文は入らない。
+func TestEnding(t *testing.T) {
+	f := newFake(t)
+	const (
+		done   = "2026-11-21T08:00:00Z"
+		before = "2026-11-21T07:00:00Z"
+	)
+	want := map[string]string{}
+	n := 0
+	add := func(ending string, keys ...string) string {
+		n++
+		id := fmt.Sprintf("S-%04d", n)
+		f.issue(id, "done", keys...)
+		f.row(done, "t1", id, `{"status":"done"}`)
+		want[id] = ending
+		return id
+	}
+	observe := func(result string) string {
+		return fmt.Sprintf(`{"observation": {"hypothesis": "漏れてはいけない文", "result": "%s", "evidence": []}}`, result)
+	}
+	question := func(n int, answered string) string {
+		q := fmt.Sprintf("- n: %d\n  text: 問い\n  kind: business\n  asked: \"2026-11-20T01:00:00Z\"\n", n)
+		if answered == "" {
+			return q + "  status: open\n"
+		}
+		return q + fmt.Sprintf("  status: received\n  answer: 漏れてはいけない文\n  answered: %q\n  answeredBy: terminal:t1\n  decidedBy: owner\n", answered)
+	}
+	ask := func(id string, qs ...string) {
+		f.write("kanban/issues/"+id+"/questions.yaml", strings.Join(qs, ""))
+	}
+	const row = `{"event": "add", "n": %d, "at": "2026-11-20T01:00:00Z", "do": "do", "text": "漏れてはいけない文", "only_owner": "手元", "key": "k%d"}` + "\n"
+	const okRow = `{"event": "close", "n": 1, "at": "2026-11-21T07:00:00Z", "result": "ok"}` + "\n"
+	const carryRow = `{"event": "carry", "n": 2, "at": "2026-11-21T07:00:00Z", "to": "S-0099"}` + "\n"
+	person := "who: person"
+
+	// 観察
+	for _, r := range []string{"hit", "miss", "unknown"} {
+		f.lib(add("observation_"+r), "report.json", observe(r))
+	}
+	// 担当の課題: 報告があるか、何も無いか
+	f.lib(add("reported"), "report.json", `{"next": []}`)
+	f.write("kanban/issues/"+add("reported")+"/report.md", "## Report\n漏れてはいけない文\n") // kanban report だけで返した課題
+	add("unrecorded")
+	// オーナーの課題: 答えが出た・答えずに越えた問いが残る・kanban done だけ
+	ask(add("answered", person), question(1, before))
+	ask(add("unrecorded", person), question(1, before), question(2, ""))
+	add("unrecorded", person, "only_owner: 手元の画面")
+	// 手作業の束: 全部済んだ・開いている行が残る・持ち越しただけ
+	f.lib(add("done", person, "batch: rebuild"), "batch.jsonl", fmt.Sprintf(row+row, 1, 1, 2, 2)+okRow+carryRow)
+	f.lib(add("unrecorded", person, "batch: rebuild"), "batch.jsonl", fmt.Sprintf(row+row, 1, 1, 2, 2)+okRow)
+	f.lib(add("unrecorded", person, "batch: rebuild"), "batch.jsonl", fmt.Sprintf(row, 2, 2)+carryRow)
+	// トリアージが閉じた課題。答えのある問いより、閉じた判定が先
+	var items []string
+	closed := func(id, kind, closing, at string) {
+		items = append(items, fmt.Sprintf(`{"key": "sample-site:%s:%s:3f2a", "decision": "close", "closing": "%s", "reason": "漏れてはいけない文", "verdict": {"verdict": "ok", "by": "terminal:t1", "at": "%s"}}`, id, kind, closing, at))
+	}
+	closed(add("done", person), "person", "done", before)
+	gone := add("dropped", person)
+	ask(gone, question(1, before))
+	closed(gone, "person", "gone", before)
+	closed(add("dropped"), "issue", "gone", before)
+	closed(add("unrecorded", person), "person", "delegated", before) // 済んだともやめたとも言えない閉じ方
+	other := add("unrecorded")
+	f.write("kanban/issues/"+other+"/report.md", "不要（S-0098・2026-11-21）: 漏れてはいけない文\n") // 閉じるときに足した行は担当の報告でない
+	closed(other, "issue", "wiki", before)
+	closed(add("unrecorded", person), "next", "done", before) // 課題の報告の行を閉じただけ
+	// 開き直して片付け直した課題では、前の片付けまでの判定と答えを読まない
+	again := func(ending string) string {
+		id := add(ending, person)
+		f.log = append([]string{
+			fmt.Sprintf(`{"at":"2026-11-10T00:00:00Z","by":"t1","id":"%s","change":{"status":"done"}}`, id),
+			fmt.Sprintf(`{"at":"2026-11-11T00:00:00Z","by":"t1","id":"%s","change":{"status":"todo"}}`, id)}, f.log...)
+		return id
+	}
+	closed(again("unrecorded"), "person", "done", "2026-11-09T00:00:00Z")
+	ask(again("unrecorded"), question(1, "2026-11-09T00:00:00Z"))
+	ask(again("answered"), question(1, "2026-11-09T00:00:00Z"), question(2, before))
+	f.write("kanban/library/triage/2026-11-21-S-0098.json", `{"items": [`+strings.Join(items, ", ")+`]}`)
+	f.write("kanban/library/triage/2026-11-20-S-0097.json", `壊れた記録`)
+	// 読めない記録は unrecorded にして skipped に出す
+	badAsk := add("unrecorded", person)
+	ask(badAsk, "- [\n")
+	badBatch := add("unrecorded", person, "batch: rebuild")
+	f.lib(badBatch, "batch.jsonl", "{}\n")
+	badReport := add("unrecorded")
+	f.lib(badReport, "report.json", "{")
+	// PR のある課題と、片付けたあと開き直した課題には無い
+	f.merged("S-0080", 80, done, sha1, true)
+	f.issue("S-0081", "todo", person)
+	f.row(done, "t1", "S-0081", `{"status":"done"}`)
+	f.row("2026-11-21T09:00:00Z", "t1", "S-0081", `{"status":"todo"}`)
+	want["S-0080"], want["S-0081"] = "", ""
+
+	in := f.collect("S-0100") // schema にも照らす
+	if len(in.Issues) != len(want) {
+		t.Errorf("課題が %d 件（want %d）", len(in.Issues), len(want))
+	}
+	for _, x := range in.Issues {
+		if x.Ending != want[x.ID] {
+			t.Errorf("%s の ending = %q（want %q）", x.ID, x.Ending, want[x.ID])
+		}
+	}
+	b := contract.Marshal(in)
+	if bytes.Contains(b, []byte("漏れてはいけない文")) {
+		t.Errorf("答え・仮説・理由の文が入力に入った:\n%s", b)
+	}
+	for _, file := range []string{badAsk + "/questions.yaml", badBatch + "/library/batch.jsonl", badReport + "/library/report.json"} {
+		if !strings.Contains(fmt.Sprint(in.Skipped), file) {
+			t.Errorf("読めない %s が skipped に無い: %+v", file, in.Skipped)
+		}
+	}
+	// 前のバージョンの入力（ending が無い）からも組み立てられる
+	for i := range in.Issues {
+		in.Issues[i].Ending = ""
+	}
+	if b := contract.Marshal(in); bytes.Contains(b, []byte(`"ending"`)) {
+		t.Fatal("ending の無い入力を作れていない")
+	}
+	if _, err := writeInput(f.root, "S-0100", in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readInput(f.root, "S-0100"); err != nil {
+		t.Errorf("前のバージョンの入力を読めない: %v", err)
+	}
+}
