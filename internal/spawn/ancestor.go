@@ -23,10 +23,10 @@ func IsAncestor(git func(args ...string) *exec.Cmd, a, b string) (bool, error) {
 		switch {
 		case err == nil:
 			return true, nil
+		case errors.As(err, &ee) && strings.Contains("\n"+string(out), "\nerror: "):
+			// 途中の親が壊れていて読めない。git 2.43 は「祖先でない」と同じ 1 で、新しい git は 128 で終わる
+			return false, fmt.Errorf("%w（%s）", ErrUnsure, firstLine(strings.TrimSpace(string(out))))
 		case errors.As(err, &ee) && ee.ExitCode() == 1:
-			if msg := string(out); strings.HasPrefix(msg, "error: ") || strings.Contains(msg, "\nerror: ") { // 途中の親が壊れていて読めない
-				return false, fmt.Errorf("%w（%s）", ErrUnsure, firstLine(strings.TrimSpace(msg)))
-			}
 			return false, nil
 		}
 		return false, fmt.Errorf("git merge-base: %w %s", err, firstLine(strings.TrimSpace(string(out))))

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +30,14 @@ func TestIsAncestorReplacedOrBroken(t *testing.T) {
 	}
 	if yes, err := IsAncestor(git, c[0], c[2]); yes || !errors.Is(err, ErrUnsure) {
 		t.Errorf("途中の親が壊れている: %v %v", yes, err)
+	}
+	newer := func(args ...string) *exec.Cmd { // 壊れた親を 128 で返す新しい git
+		return exec.Command("sh", "-c", "echo 'error: Could not read 0123' >&2; exit 128")
+	}
+	if yes, err := IsAncestor(newer, c[0], c[2]); yes || !errors.Is(err, ErrUnsure) {
+		t.Errorf("壊れた親を 128 で返す git: %v %v", yes, err)
+	}
+	if _, err := IsAncestor(git, strings.Repeat("e", 40), c[2]); err == nil || errors.Is(err, ErrUnsure) {
+		t.Errorf("手元に無い commit: %v", err)
 	}
 }
