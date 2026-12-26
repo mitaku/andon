@@ -453,6 +453,39 @@ func checkHands(items []item) error {
 	return nil
 }
 
+// waitFor は keep の項目が待つ相手の課題の id（wait_for。kanban の形に揃える）。書いていないか、id の形でなければ空。
+func (i item) waitFor() string {
+	if s := i.str("wait_for"); idRe.MatchString(s) {
+		return ledgercli.CanonID(s)
+	}
+	return ""
+}
+
+// checkWaits は wait_for を確かめる。書いた項目は相手が動くまで集めに出ないので、伏せてはいけない項目に付いていれば断る。
+// 相手の課題が kanban にあるかは見ない（無ければ collect が今までどおり時間で戻す）。
+// checkHands を通ったあと、capIssues が fix を keep に落とす前に呼ぶ（落ちた直しが伏せられないように）。
+func checkWaits(items []item) error {
+	for _, it := range items {
+		v, ok := it["wait_for"]
+		if !ok || v == nil {
+			continue
+		}
+		k := it.key()
+		if hand, _ := it.cosHand(); hand {
+			return fail("cos_hand が true の項目に wait_for は付けない（Chief of Staff の手で済むものを伏せない）: %s", k)
+		}
+		switch {
+		case it.waitFor() == "":
+			return fail("wait_for が課題の id 1 つでない: %s", k)
+		case it.decision() != "keep":
+			return fail("wait_for は keep にだけ付ける: %s", k)
+		case waitingKind(it.keyPart(2)):
+			return fail("種類が %s の項目に wait_for は付けない（7 日伏せる）: %s", it.keyPart(2), k)
+		}
+	}
+	return nil
+}
+
 // repeatedKeep は、前の回も次回に回し、今回も担当が keep にした項目。kept は前の記録が keep にした回の数。
 type repeatedKeep struct {
 	item

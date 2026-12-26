@@ -38,6 +38,9 @@ func runApply(l *ledger, id string, maxIssues int, dry bool, now time.Time, stdo
 	if err := checkHands(items); err != nil {
 		return err
 	}
+	if err := checkWaits(items); err != nil {
+		return err
+	}
 	verdicts, err := readVerdicts(verdictPath(l, id))
 	if err != nil {
 		return err

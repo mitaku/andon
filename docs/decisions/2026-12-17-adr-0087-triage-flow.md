@@ -3,6 +3,7 @@
 - 日付: 2026-12-17
 - 出典: ADR-0087（[adr/0087-triage-flow.md](../adr/0087-triage-flow.md)。Chief Engineer のテーマ。オーナーの 2026-12-17 の入口と出口の答え）
 - 覆す: [2026-12-07-adr-0071-triage-skips-self-made-lines.md](2026-12-07-adr-0071-triage-skips-self-made-lines.md) のうち、Remember の行を拾うことと、「終わらない」の撤退の線の起点（一部）。[2026-11-24-adr-0062-later-owner-waits.md](2026-11-24-adr-0062-later-owner-waits.md) のうち、Remember の行を直す課題に切ること（一部）。[2026-11-22-adr-0047-idle-slots-run-upkeep.md](2026-11-22-adr-0047-idle-slots-run-upkeep.md) のうち、トリアージを残った枠で起動することと、次回に回した項目を伏せる時間（一部）。[2026-11-11-adr-0020-auto-memory-as-intake.md](2026-11-11-adr-0020-auto-memory-as-intake.md) のうち、Codex の役の気づきを Remember の行で拾うこと（一部）
+- 覆された: [2026-12-26-adr-0087-hold-until-waited-issue-moves.md](2026-12-26-adr-0087-hold-until-waited-issue-moves.md)（一部。待つ課題の行でない項目を 20 時間で戻すことのうち、待つ相手の課題を名指した行だけ）
 
 トリアージの 1 回の件数（50 件）と、回すきっかけ（毎朝 1 回と、仕分けていない項目が 50 件以上で枠が空いたとき）は変えない。報告の頼みと問いが仕分けられるまで約 3 日かかっていた元は、足されたトリアージが起動されずに待つことと、閉じるだけの行が多いことだった。
 

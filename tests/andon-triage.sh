@@ -478,6 +478,29 @@ verdict "$named" "$(jq -r --arg t "$held_todo" '.[]|select(.from==$t).key' "$tmp
 "$script" triage apply "$named" >/dev/null
 [[ ! -e $mem/held.md && $(kanban show "$held_todo" --json | jq -r .issue.status) == "done" ]]
 echo 'ok keep: a held key named in decisions can still be closed'
+# 待つ相手の課題（wait_for）を書いて keep にした頼みは、相手が動くまで waiting に出て items に出ず、オーナーが答えた次の collect に出る。
+wsrc=$(kanban add '待つ頼みを持つ課題' --repo example.invalid/me/app)
+printf '## Report\n作業\n## Next\n- 答えが出たら決める\n' | kanban report "$wsrc" >/dev/null
+kanban done "$wsrc" >/dev/null
+wfor=$(kanban add '積む起動を残すか')
+kanban set "$wfor" who=person >/dev/null
+kanban ask "$wfor" '残すか' >/dev/null
+sleep 1.1 # 履歴の時刻は秒までで、collected と同じ秒の行は動いたと読まれる
+wnow=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+collect "$tmp/wait1" --limit 100
+wt=$(kanban add wait)
+mkdir -p "kanban/issues/$wt/library"
+cp "$tmp/wait1.raw" "kanban/issues/$wt/library/items.json"
+jq --arg s "$wsrc" --arg w "$wfor" --arg c "$wnow" '{goal:"wait",collected:$c,items:
+  [.[]|select(.from==$s)|{key,commit,decision:"keep",reason:("待つ: "+$w),wait_for:$w}]}' "$tmp/wait1" > "kanban/issues/$wt/library/decisions.json"
+"$script" triage apply "$wt" >/dev/null
+collect "$tmp/wait2" --limit 100
+jq -e --arg s "$wsrc" --arg w "$wfor" 'all(.items[]; .from!=$s) and (.waiting|length==1 and .[0].from==$s and .[0].wait_for==$w)' "$tmp/wait2.raw" >/dev/null
+sleep 1.1
+kanban answer "$wfor#1" '残す' >/dev/null
+collect "$tmp/wait3" --limit 100
+jq -e --arg s "$wsrc" '([.items[]|select(.from==$s)]|length==1 and .[0].kept==1) and (has("waiting")|not)' "$tmp/wait3.raw" >/dev/null
+echo 'ok keep: held until the waited issue moves, back in the next collect after the answer'
 # kind: signal（ADR-0011 決めたこと 6・7、受け入れ条件 4・11）。読むのは dispatcher が書く信号の記録だけ（gh は tripwire のまま）。
 sigfile=$HOME/.local/state/andon/dispatcher/demo.signals.json
 mkdir -p "${sigfile%/*}"
