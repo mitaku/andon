@@ -127,6 +127,157 @@ func TestCollectHoldsByKind(t *testing.T) {
 	}
 }
 
+// 待つ相手の課題を書いて（wait_for）keep にした項目は、相手が動くまで何日たっても出ず、動けば 20 時間を待たずに出る。相手を書いて
+// いない項目と、相手が kanban に無い・keep の前にもう済んでいた・動いたかを読めない項目は、今までどおり 20 時間で戻る。
+// 待つ課題の行（person）は、相手によらず 7 日で戻る。入力は、オーナーの答えを待つ頼みが毎日戻った出来事の写しである。
+func TestCollectHoldsUntilWaitedIssueMoves(t *testing.T) {
+	const line = "- 起動の順を変えるかは、オーナーの答えが出てから決める"
+	kept := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	row := func(id string, at time.Time, change string) string {
+		return fmt.Sprintf(`{"at": %q, "by": "terminal:t5", "id": %q, "change": %s}`, at.Format(time.RFC3339), id, change)
+	}
+	asked := row("T-0002", kept.Add(-24*time.Hour), `{"question": 1, "status": "open"}`)
+	answered := func(at time.Time) string { return row("T-0002", at, `{"question": 1, "status": "answered"}`) }
+	const day = 24 * time.Hour
+
+	for _, c := range []struct {
+		name    string
+		waitFor any
+		status  string // 待つ相手の今の状態。空なら kanban に無い
+		log     []string
+		after   time.Duration
+		shown   bool
+		waiting bool
+	}{
+		{"動いていない（20 時間ちょうど）", "T-0002", "todo", []string{asked}, keepHold, false, true},
+		{"動いていない（20 日）", "T-0002", "todo", []string{asked}, 20 * day, false, true},
+		{"0 の少ない書き方の id", "T-2", "todo", []string{asked}, 20 * day, false, true},
+		{"ほかの課題だけが動いた", "T-0002", "todo", []string{asked, row("T-0003", kept.Add(time.Hour), `{"status": "done"}`)}, 20 * day, false, true},
+		{"答えが出たら 20 時間を待たない", "T-0002", "todo", []string{asked, answered(kept.Add(time.Hour))}, 2 * time.Hour, true, false},
+		{"keep と同じ秒に動いた", "T-0002", "todo", []string{asked, answered(kept)}, time.Hour, true, false},
+		{"済んだ", "T-0002", "done", []string{asked, row("T-0002", kept.Add(time.Hour), `{"status": "done"}`)}, 2 * time.Hour, true, false},
+		{"相手を書いていない（20 時間の内）", nil, "todo", []string{asked}, keepHold - time.Second, false, false},
+		{"相手を書いていない（20 時間）", nil, "todo", []string{asked}, keepHold, true, false},
+		{"相手が kanban に無い（20 時間の内）", "T-0002", "", []string{asked}, keepHold - time.Second, false, false},
+		{"相手が kanban に無い（20 時間）", "T-0002", "", []string{asked}, keepHold, true, false},
+		{"相手が keep の前に済んでいた", "T-0002", "done", []string{row("T-0002", kept.Add(-time.Hour), `{"status": "done"}`)}, keepHold, true, false},
+		{"id の形でない", "オーナーの答え", "todo", []string{asked}, keepHold, true, false},
+		{"履歴に読めない行がある", "T-0002", "todo", []string{asked, "{"}, keepHold, true, false},
+		{"相手の行の時刻を読めない", "T-0002", "todo", []string{asked, `{"at": "?", "id": "T-0002", "change": {}}`}, time.Hour, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			issues := []string{
+				doneIssue("T-0001", "担当の課題", ""),
+				`{"id": "T-0004", "title": "決める", "status": "todo", "who": "person", "created": "2026-12-01T00:00:00Z"}`,
+			}
+			if c.status != "" {
+				issues = append(issues, fmt.Sprintf(`{"id": "T-0002", "title": "積む起動を残すか", "status": %q, "agent": "t1", "created": "2026-12-01T00:00:00Z"}`, c.status))
+			}
+			l := quietKanban(t, issues, map[string]string{"T-0001": "## Report\n作業\n## Next\n" + line + "\n"})
+			key := itemKey("demo", "T-0001", "next", line)
+			next := map[string]any{"key": key, "decision": "keep", "reason": "待つ: T-0002"}
+			if c.waitFor != nil {
+				next["wait_for"] = c.waitFor
+			}
+			person := map[string]any{"key": itemKey("demo", "T-0004", "person", "決める"), "decision": "keep", "reason": "待つ", "wait_for": "T-0002"}
+			b, err := json.Marshal(map[string]any{"collected": kept.Format(time.RFC3339), "items": []any{next, person}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(l.dir, "library", "triage")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for path, body := range map[string]string{
+				filepath.Join(dir, "2026-12-07-T-0009.json"): string(b),
+				filepath.Join(l.dir, "log.jsonl"):            strings.Join(c.log, "\n") + "\n",
+			} {
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l.now = kept.Add(c.after)
+			var out, stderr bytes.Buffer
+			if err := runCollect(l, DefaultLimit, &out, &stderr); err != nil {
+				t.Fatal(err)
+			}
+			var got Collected
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			has := func(kind string) bool {
+				return slices.ContainsFunc(got.Items, func(it Item) bool { return it.Kind == kind })
+			}
+			if has("next") != c.shown {
+				t.Errorf("next が出た=%v、期待=%v", has("next"), c.shown)
+			}
+			if has("person") != (c.after >= waitHold) {
+				t.Errorf("person が出た=%v（%v たった）", has("person"), c.after)
+			}
+			var want []Waiting
+			if c.waiting {
+				want = []Waiting{{Key: key, From: "T-0001", WaitFor: "T-0002", Since: "2026-12-07T00:00:00Z", Days: int64(c.after / day)}}
+			}
+			if !slices.Equal(got.Waiting, want) {
+				t.Errorf("waiting = %+v（%+v のはず）", got.Waiting, want)
+			}
+			if bad := slices.Contains(c.log, "{"); (stderr.Len() > 0) != bad {
+				t.Errorf("標準エラー: %q", stderr.String())
+			}
+		})
+	}
+}
+
+// 効くのは最後の keep の wait_for だけ。前の回が相手を書いていても、最後の回が書いていなければ 20 時間で戻る。
+func TestLastKeepDecidesTheWait(t *testing.T) {
+	now := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	keep := func(ago time.Duration, waitFor any) record {
+		return record{collected: now.Add(-ago), items: []item{{"key": "k", "decision": "keep", "wait_for": waitFor}}}
+	}
+	for _, rs := range [][]record{
+		{keep(48*time.Hour, "T-2"), keep(24*time.Hour, nil)},
+		{keep(24*time.Hour, nil), keep(48*time.Hour, "T-2")},
+	} {
+		if got := lastKeeps(rs, now)["k"]; got.waitFor != "" || !got.at.Equal(now.Add(-24*time.Hour)) {
+			t.Errorf("最後の keep = %+v", got)
+		}
+	}
+}
+
+// wait_for は、伏せてよい keep にだけ付く。Chief of Staff の手で済むもの・keep でない判定（起動の上限で keep に落ちる直しも）・
+// 待つ課題の行に付いていれば断る。
+func TestCheckWaits(t *testing.T) {
+	key := func(kind string) string { return itemKey("demo", "T-1", kind, "x") }
+	for _, c := range []struct {
+		name string
+		it   item
+		want string // 断る理由の一部。空なら通る
+	}{
+		{"無い", item{"key": key("next"), "decision": "keep"}, ""},
+		{"null", item{"key": key("next"), "decision": "fix", "wait_for": nil}, ""},
+		{"待つだけの頼み", item{"key": key("next"), "decision": "keep", "cos_hand": false, "wait_for": "A-1205"}, ""},
+		{"空", item{"key": key("next"), "decision": "keep", "wait_for": ""}, "id 1 つでない"},
+		{"2 つ", item{"key": key("next"), "decision": "keep", "wait_for": "A-1205 A-1257"}, "id 1 つでない"},
+		{"問いの番号", item{"key": key("next"), "decision": "keep", "wait_for": "A-1205#1"}, "id 1 つでない"},
+		{"並び", item{"key": key("next"), "decision": "keep", "wait_for": []any{"A-1205"}}, "id 1 つでない"},
+		{"手で済む", item{"key": key("next"), "decision": "keep", "cos_hand": true, "wait_for": "A-1205"}, "cos_hand"},
+		{"直し", item{"key": key("next"), "decision": "fix", "wait_for": "A-1205"}, "keep にだけ"},
+		{"person の行", item{"key": key("person"), "decision": "keep", "wait_for": "A-1205"}, "種類が person"},
+		{"issue の行", item{"key": key("issue"), "decision": "keep", "wait_for": "A-1205"}, "種類が issue"},
+	} {
+		err := checkWaits([]item{c.it})
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v（%q のはず）", c.name, err, c.want)
+		}
+	}
+}
+
+// collect は survey の出す項目だけを返す。
+func (l *ledger) collect() ([]Item, error) {
+	items, _, _, err := l.survey()
+	return items, err
+}
+
 func collectTitles(t *testing.T, now time.Time, n, limit int, records ...map[string]any) ([]string, error) {
 	t.Helper()
 	items, err := collectItems(t, now, n, limit, records...)

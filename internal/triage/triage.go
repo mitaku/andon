@@ -63,11 +63,14 @@ const waitHold = 7 * 24 * time.Hour
 
 // holdFor は、次回に回した項目を種類ごとに伏せる時間。
 func holdFor(kind string) time.Duration {
-	if kind == "person" || kind == "issue" {
+	if waitingKind(kind) {
 		return waitHold
 	}
 	return keepHold
 }
+
+// waitingKind は、待つ課題の行（それ自体が kanban の課題である項目）の種類か。
+func waitingKind(kind string) bool { return kind == "person" || kind == "issue" }
 
 type failure struct{ msg string }
 

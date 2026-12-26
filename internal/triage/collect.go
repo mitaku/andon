@@ -95,10 +95,13 @@ func itemKey(slug, from, kind, text string) string {
 	return slug + ":" + from + ":" + kind + ":" + hex.EncodeToString(sum[:])
 }
 
-func runCollect(l *ledger, limit int, stdout, _ io.Writer) error {
-	items, err := l.collect()
+func runCollect(l *ledger, limit int, stdout, stderr io.Writer) error {
+	items, waiting, unread, err := l.survey()
 	if err != nil {
 		return err
+	}
+	if unread != nil && stderr != nil {
+		fmt.Fprintf(stderr, "andon triage: 待つ相手の課題が動いたかを確かめられない（%v）。待つ相手を書いた項目も、20 時間で出す\n", unread)
 	}
 	if len(items) > limit {
 		return limitError{limit: limit, total: len(items)}
@@ -116,7 +119,7 @@ func runCollect(l *ledger, limit int, stdout, _ io.Writer) error {
 			items[i].Commit = commits[it.Repo]
 		}
 	}
-	return writeJSON(stdout, Collected{Commits: commits, Items: items})
+	return writeJSON(stdout, Collected{Commits: commits, Items: items, Waiting: waiting})
 }
 
 // Collected は collect の出力。担当はこれをそのまま library/items.json に置き、apply が collect の記録として読む。
@@ -124,6 +127,18 @@ func runCollect(l *ledger, limit int, stdout, _ io.Writer) error {
 type Collected struct {
 	Commits map[string]string `json:"commits"`
 	Items   []Item            `json:"items"`
+	// Waiting は、待つ相手の課題（wait_for）が動くまで items に出さない項目（古い順。無ければ欄が無い）。
+	// 相手が長く動かないと項目が見えないまま残るので、担当はこの数といちばん古いものを報告に書く。
+	Waiting []Waiting `json:"waiting,omitempty"`
+}
+
+// Waiting は、待つ相手の課題が動くまで伏せている項目。
+type Waiting struct {
+	Key     string `json:"key"`
+	From    string `json:"from"`
+	WaitFor string `json:"wait_for"`
+	Since   string `json:"since"` // 最後に keep にした回の collected
+	Days    int64  `json:"days"`  // since から今までの日数
 }
 
 func (l *ledger) repos() ([]string, error) {
@@ -253,25 +268,33 @@ func gitAt(ctx context.Context, gd *spawn.GitDir, args ...string) (string, error
 }
 
 // 読むだけで、kanban にもリポジトリにも書かない（main を取り直すのは runCollect の latestMains）。
-func (l *ledger) collect() ([]Item, error) {
+// survey は、出す項目と、待つ相手の課題が動くまで伏せた項目を返す。unread は、待つ相手が動いたかを確かめられなかった理由
+// （読めたか、待つ相手を書いた項目が無ければ nil。集めは止めない）。
+func (l *ledger) survey() (items []Item, waiting []Waiting, unread, err error) {
 	records, err := l.records()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	signals, err := l.loadSignals()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	return l.listFrom(records, signals)
 }
 
 // 並びと上限は出す項目の数で決めるので、伏せる分を先に除いてから並べる。
-func (l *ledger) listFrom(records []record, signals []signal.Record) ([]Item, error) {
-	items, err := l.collectFrom(records, signals)
+func (l *ledger) listFrom(records []record, signals []signal.Record) (items []Item, waiting []Waiting, unread, err error) {
+	items, err = l.collectFrom(records, signals)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	return prioritize(withKept(withoutHeld(withoutQuiet(items), records, l.now), records)), nil
+	keeps := lastKeeps(records, l.now)
+	waits, unread, err := l.loadWaits(keeps)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	items, waiting = withoutHeld(withoutQuiet(items), keeps, waits, l.now)
+	return prioritize(withKept(items, records)), waiting, unread, nil
 }
 
 // withoutQuiet は、仕分けても何も変わらない行の項目を除く（ADR-0071 決めたこと 7）。除いた行の閉じた記録は作らない。
@@ -298,25 +321,113 @@ func withKept(items []Item, records []record) []Item {
 	return items
 }
 
-// withoutHeld は、最後に keep にした記録の集めた時刻から、項目の種類の伏せる時間（holdFor）たたない項目を除く
-// （ADR-0047 決めたこと 19・ADR-0087 決めたこと 4）。
-// 時刻を読めない記録と、now より先の時刻の記録では除かない（書き誤りで項目がいつまでも消えないように）。
-func withoutHeld(items []Item, records []record, now time.Time) []Item {
-	last := map[string]time.Time{}
+// lastKeep は、項目を最後に keep にした回の集めた時刻と、その判定が書いた待つ相手の課題（無ければ空）。
+type lastKeep struct {
+	at      time.Time
+	waitFor string
+}
+
+// lastKeeps は、key ごとの最後の keep を返す。
+// 時刻を読めない記録と、now より先の時刻の記録は数えない（書き誤りで項目がいつまでも消えないように）。
+func lastKeeps(records []record, now time.Time) map[string]lastKeep {
+	last := map[string]lastKeep{}
 	for _, r := range records {
 		if r.collected.IsZero() || r.collected.After(now) {
 			continue
 		}
 		for _, it := range r.items {
-			if k := it.key(); it.decision() == "keep" && r.collected.After(last[k]) {
-				last[k] = r.collected
+			if k := it.key(); it.decision() == "keep" && r.collected.After(last[k].at) {
+				last[k] = lastKeep{r.collected, it.waitFor()}
 			}
 		}
 	}
-	return slices.DeleteFunc(items, func(it Item) bool {
-		at, ok := last[it.Key]
-		return ok && now.Sub(at) < holdFor(it.Kind)
+	return last
+}
+
+// waits は、待つ相手の課題の今の状態と、最後に動いた時刻。
+type waits struct {
+	status map[string]string    // 課題の id → 状態（kanban にある課題だけ）
+	moved  map[string]time.Time // 課題の id → kanban の履歴の最後の行の時刻
+}
+
+// loadWaits は、待つ相手を書いた keep があるときだけ、kanban の課題と履歴を読む。履歴を読み切れなければ、動いたかを言い切れないので
+// 空の waits と理由を返す（どの項目も今までどおり時間で戻る）。
+func (l *ledger) loadWaits(keeps map[string]lastKeep) (w waits, unread, err error) {
+	named := false
+	for _, k := range keeps {
+		named = named || k.waitFor != ""
+	}
+	if !named {
+		return waits{}, nil, nil
+	}
+	rows, err := ledgercli.At(l.root).ReadWholeLog()
+	if err != nil {
+		return waits{}, err, nil
+	}
+	out, err := l.kanban("", "list", "--all", "--json")
+	if err != nil {
+		return waits{}, nil, fail("kanban を読めない")
+	}
+	var issues []ledgerIssue
+	if err := json.Unmarshal([]byte(out), &issues); err != nil {
+		return waits{}, nil, fail("kanban を読めない")
+	}
+	w = waits{status: map[string]string{}, moved: map[string]time.Time{}}
+	for _, t := range issues {
+		w.status[ledgercli.CanonID(t.ID)] = t.Status
+	}
+	for _, r := range rows {
+		if r.ID == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, r.At)
+		if err != nil {
+			at = l.now // 時刻を読めない行は、今動いたと読む（伏せすぎない側）
+		}
+		if at.After(w.moved[r.ID]) {
+			w.moved[r.ID] = at
+		}
+	}
+	return w, nil, nil
+}
+
+// holds は、最後の keep の待つ相手を理由に伏せ続けるか（wait）と、相手が動いたので時間を待たずに出すか（moved）を返す。
+// どちらも false なら、今までどおり時間で伏せる: 待つ相手を書いていない・相手が kanban に無い・keep の前にもう done で、これから動かない。
+func (w waits) holds(k lastKeep) (wait, moved bool) {
+	status, found := w.status[k.waitFor]
+	if k.waitFor == "" || !found {
+		return false, false
+	}
+	// 履歴の時刻は秒までなので、keep と同じ秒の行も動いたと読む
+	if !w.moved[k.waitFor].Before(k.at.Truncate(time.Second)) {
+		return false, true
+	}
+	return status != "done", false
+}
+
+// withoutHeld は、最後に keep にした回の判定が待つ相手の課題を書いた項目を、その課題が動くまで除き、除いた項目を waiting に返す。
+// ほかの項目は、その回の集めた時刻から項目の種類の伏せる時間（holdFor）たつまで除く
+// （ADR-0047 決めたこと 19・ADR-0087 決めたこと 4）。待つ課題の行（person と issue）は、待つ相手によらず時間で伏せる。
+func withoutHeld(items []Item, keeps map[string]lastKeep, w waits, now time.Time) (shown []Item, waiting []Waiting) {
+	shown = slices.DeleteFunc(items, func(it Item) bool {
+		k, ok := keeps[it.Key]
+		if !ok {
+			return false
+		}
+		if !waitingKind(it.Kind) {
+			switch wait, moved := w.holds(k); {
+			case wait:
+				waiting = append(waiting, Waiting{Key: it.Key, From: it.From, WaitFor: k.waitFor,
+					Since: k.at.UTC().Format(time.RFC3339), Days: int64(now.Sub(k.at) / (24 * time.Hour))})
+				return true
+			case moved:
+				return false
+			}
+		}
+		return now.Sub(k.at) < holdFor(it.Kind)
 	})
+	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].Since < waiting[j].Since })
+	return shown, waiting
 }
 
 // personAdded は、トリアージの apply が person の課題を足す途中で止まった項目（pending。記録に足している印だけが残る）のうち、
@@ -382,7 +493,7 @@ func (l *ledger) personAdded(issues []ledgerIssue, pending []item) (map[string]b
 	return added, nil
 }
 
-// 伏せる時間（20 時間か 7 日）の内の keep も入る: apply はこれで key を照らすので、伏せた項目も key の名指しで見直して閉じられる。
+// 伏せている keep（時間の内のものも、待つ相手が動いていないものも）も入る: apply はこれで key を照らすので、伏せた項目も key の名指しで見直して閉じられる。
 func (l *ledger) collectFrom(records []record, signals []signal.Record) ([]Item, error) {
 	out, err := l.kanban("", "list", "--all", "--json")
 	if err != nil {
