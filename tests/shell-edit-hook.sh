@@ -605,10 +605,10 @@ tells "$got" "sed -i 's/a/b/' docs/map.md;" "bash tests/smoke.sh" "hc run --json
 long=$(printf 'echo %05000d; bash tests/package.sh' 0)
 got=$(pt Bash "$long" | reason_of); short=$(pt Bash "bash tests/package.sh" | reason_of)
 { tells "$got" "echo 000" "bash tests/package.sh" "hc run --json --bg" && [ $((${#got} - ${#short})) -le 110 ]; } || extra="$extra [長い command の写し（${#got} 字）]"
-# 字にならない字（対にならないサロゲート）が command に在っても、文を組む所で例外にならず断る
+# 字にならない字（対の欠けた surrogate）が command に在っても、文を組む所で例外にならず断る
 got=$(jq -n --arg d "$root" '{tool_name: "Bash", cwd: $d, tool_input: {command: "echo @SUR@; bash tests/package.sh"}}' | sed 's/@SUR@/\\ud800/' \
   | CLAUDE_PROJECT_DIR=$root "$h" 2>/dev/null | reason_of)
-tells "$got" "echo" "bash tests/package.sh" "hc run --json --bg" || extra="$extra [対にならないサロゲート]"
+tells "$got" "echo" "bash tests/package.sh" "hc run --json --bg" || extra="$extra [対の欠けた surrogate]"
 [ -z "$extra" ] && ok "断りの文が、どの理由でも、断った呼び出しの頭と終わり・command が 1 つも走っていないこと・一緒に書いた直しも入っていないことを、次の手の前に言う" \
   || ng "断りの文だけでは、何が走らずどの呼び出しが断られたかが分からない:$extra"
 

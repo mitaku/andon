@@ -526,7 +526,7 @@ def foreground_slow(text, cur, depth=0):
 
 
 def excerpt(cmd):
-    """断られた呼び出しを見分けるための、command の頭と終わり（1 行）。改行と、出力で例外になりうる字（対にならないサロゲートなど）は
+    """断られた呼び出しを見分けるための、command の頭と終わり（1 行）。改行と、出力で例外になりうる字（対の欠けた surrogate など）は
     空白にする。例外が出ると呼び出しが通ってしまう。"""
     line = " ".join("".join(c if c.isprintable() else " " for c in cmd).split())
     if len(line) <= EXCERPT_HEAD + EXCERPT_TAIL + 3:
