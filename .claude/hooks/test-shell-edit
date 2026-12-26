@@ -30,6 +30,9 @@
 # SLOW_SH に無い検査（bash tests/words.sh）、/ の無い名前（PATH を引く run）。見ないもの: 変数で組んだパス（bash tests/$t.sh）・
 # glob・ファイルに置いた台本の中・パイプで台本を渡す形（cat x | bash・xargs bash）・別に写した台本・根の外の clone や worktree の検査・
 # 一覧に無いラッパー（flock・watch など）。読み切れずに例外が出たら deny する。
+#
+# 断りの文は、どの理由でも頭に NOT_RUN を付ける。断られると呼び出しの全体が走らないのに、同じ呼び出しに書いた直しは入ったと
+# 取り違えたり、並べて出した呼び出しのどれが断られたかを取り違えたりするため。command は全文でなく頭と終わりだけを写す（excerpt）。
 import json
 import os
 import posixpath
@@ -45,6 +48,12 @@ REASON_ERROR = (
     "tests を含むこの呼び出しを、検査のシェルを守るフック（.claude/hooks/test-shell-edit）が読み切れずに止めた。"
     "検査のシェルを直すなら Edit ツールで直す。読むだけ・走らせるだけなら、呼び出しを分けて短くすると通る。"
 )
+
+NOT_RUN = (
+    "断ったのは「{c}」の呼び出し。この呼び出しに書いた command は 1 つも走っておらず、一緒に書いた直し（ファイルへの書き込み）も入っていない。"
+    "並べて出したほかの呼び出しは、それぞれの結果で見る。断った理由と次の手: "
+)
+EXCERPT_HEAD, EXCERPT_TAIL = 60, 40  # 断りの文に写す command の頭と終わりの字数
 
 ROOT = "\x00R"  # 根の絶対パスを置き換える印
 TARGET = re.compile(r"^tests/(?:[^/]+/)*[^/]*(?:\.sh|\*)$")
@@ -516,6 +525,15 @@ def foreground_slow(text, cur, depth=0):
     return None
 
 
+def excerpt(cmd):
+    """断られた呼び出しを見分けるための、command の頭と終わり（1 行）。改行と、出力で例外になりうる字（対の欠けた surrogate など）は
+    空白にする。例外が出ると呼び出しが通ってしまう。"""
+    line = " ".join("".join(c if c.isprintable() else " " for c in cmd).split())
+    if len(line) <= EXCERPT_HEAD + EXCERPT_TAIL + 3:
+        return line
+    return line[:EXCERPT_HEAD] + " … " + line[-EXCERPT_TAIL:]
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -551,6 +569,7 @@ def main():
             # 読み切れない呼び出しは、tests を含む以上、重い検査を前で走らせるかもしれないので止める側に倒す
             reason = REASON_SLOW_ERROR
     if reason:
+        reason = NOT_RUN.format(c=excerpt(cmd)) + reason
         json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}, sys.stdout, ensure_ascii=False)
         sys.stdout.write("\n")
 
