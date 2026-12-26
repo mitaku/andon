@@ -419,6 +419,9 @@ func versionGitTimeout(t *testing.T, hang string) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := versionTimeout
 	versionTimeout = 300 * time.Millisecond
+	if hang == "gh" { // gh の前に本物の git（設定の読みと fetch）が待ちの内に終わる長さ
+		versionTimeout = 5 * time.Second
+	}
 	t.Cleanup(func() { versionTimeout = old })
 
 	start := time.Now()
@@ -431,7 +434,7 @@ func versionGitTimeout(t *testing.T, hang string) {
 	}
 	want := "git " + hang + ": 300ms 待っても返らない"
 	if hang == "gh" {
-		want = "gh api: 300ms 待っても返らない"
+		want = "gh api: 5s 待っても返らない"
 	}
 	if !strings.Contains(c.log.String(), want) {
 		t.Errorf("返らない git の理由がログに無い: %s", c.log.String())
