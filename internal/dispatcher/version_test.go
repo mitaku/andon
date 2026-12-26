@@ -564,3 +564,28 @@ func TestSinceTagReadsGitFile(t *testing.T) {
 		})
 	}
 }
+
+// 利用者の git の設定に origin の URL があっても、sinceTag は clone の origin のタグを読む。
+func TestSinceTagIgnoresUserOrigin(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	conf := filepath.Join(d, "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	origin, clone := filepath.Join(d, "o"), filepath.Join(d, "ghq", "example.com/sample/site")
+	git("init", "-q", "-b", "main", origin)
+	git("-C", origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a")
+	git("-C", origin, "tag", "v0.1.0")
+	git("clone", "-q", origin, clone)
+	git("config", "--global", "remote.origin.url", filepath.Join(d, "user.git"))
+	t.Setenv("GHQ_ROOT", filepath.Join(d, "ghq"))
+	if tag, _, _, err := sinceTag("example.com/sample/site"); err != nil || tag != "v0.1.0" {
+		t.Errorf("tag %q %v", tag, err)
+	}
+}

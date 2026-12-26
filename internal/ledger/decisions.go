@@ -325,8 +325,14 @@ type RuleChange struct {
 
 // ruleBase は、origin に既定の branch を聞いて取り直し（古い追跡の木で引かない）、head との merge-base を返す。
 func ruleBase(ctx context.Context, dir, head string) (string, error) {
-	if _, err := gitOut(ctx, dir, "remote", "get-url", "origin"); err != nil {
-		return "", errors.New("origin が無い")
+	gd, err := spawn.OpenGitDirContext(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	_, err = gd.OriginURL()
+	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
+	if err != nil {
+		return "", err
 	}
 	def := fetchDefaultBranch(ctx, dir)
 	if def == "" {

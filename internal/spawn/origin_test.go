@@ -98,3 +98,85 @@ func TestOriginCommandIgnoresUserOrigin(t *testing.T) {
 		t.Errorf("利用者の repo に push した:\n%s", got)
 	}
 }
+
+// 設定を読めないとき・push に -u を渡したときは、打たずに断る。利用者の origin が無い push は origin の名前のまま打ち（hook に渡る）、
+// 読み替えた名前は回ごとに変わらない。worktree の設定に在る origin も clone のものとして読む。
+func TestOriginCommandRefusesAndKeepsName(t *testing.T) {
+	outer, g := gitDirFixture(t)
+	clone, origin := filepath.Join(outer, "clone"), filepath.Join(outer, "bare.git")
+	g("-C", clone, "remote", "set-url", "origin", origin)
+	conf := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	gd, err := OpenGitDir(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gd.Close()
+	seen := filepath.Join(t.TempDir(), "seen")
+	if err := os.WriteFile(filepath.Join(clone, ".git", "hooks", "pre-push"), []byte("#!/bin/sh\necho \"$1\" >> "+seen+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gd.OriginOutput("push", "origin", "HEAD:refs/heads/a"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(seen); err != nil || string(b) != "origin\n" {
+		t.Errorf("hook に渡った remote の名前 = %q %v", b, err)
+	}
+
+	g("config", "--global", "remote.origin.url", filepath.Join(outer, "wt"))
+	name := func() string { return strings.Join(OriginCommand(gd.Command, "fetch", "origin").Args, " ") }
+	if a, b := name(), name(); a != b || !strings.Contains(a, "andon-origin-") || !strings.Contains(a, "followRemoteHEAD=never") {
+		t.Errorf("読み替えた command: %q・%q", a, b)
+	}
+	for _, u := range []string{"-u", "--set-upstream"} {
+		if out, err := gd.OriginOutput("push", u, "origin", "HEAD:refs/heads/u"); err == nil {
+			t.Errorf("push %s が通った: %q", u, out)
+		}
+	}
+	unread := func(args ...string) *exec.Cmd {
+		if args[0] == "config" {
+			return exec.Command("sh", "-c", "exit 3")
+		}
+		return gd.Command(args...)
+	}
+	for _, args := range [][]string{{"push", "origin", "HEAD:refs/heads/z"}, {"fetch", "origin"}, {"ls-remote", "origin"}} {
+		if err := OriginCommand(unread, args...).Run(); err == nil || !strings.Contains(err.Error(), "読めない") {
+			t.Errorf("設定を読めない %v: %v", args, err)
+		}
+	}
+	if err := exec.Command("git", "-C", origin, "rev-parse", "--verify", "-q", "refs/heads/z").Run(); err == nil {
+		t.Error("設定を読めないのに push した")
+	}
+
+	g("-C", clone, "config", "extensions.worktreeConfig", "true")
+	g("-C", clone, "config", "--unset", "remote.origin.url")
+	g("-C", clone, "config", "--worktree", "remote.origin.url", origin)
+	if u, err := gd.OriginURL(); err != nil || u != origin {
+		t.Errorf("worktree の設定の origin = %q %v", u, err)
+	}
+	if err := os.WriteFile(filepath.Join(clone, ".git", "config"), []byte("[core\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := gd.OriginURL(); err == nil || strings.Contains(err.Error(), errNoOrigin.Error()) {
+		t.Errorf("壊れた設定の OriginURL = %q %v", u, err)
+	}
+}
+
+// worktree を作るときの fetch と ls-remote も、利用者の origin に届かない（前の課題の branch の上に積む形を含む）。
+func TestNewWorktreeIgnoresUserOrigin(t *testing.T) {
+	outer, g := gitDirFixture(t)
+	t.Setenv("ANDON_WORKSPACE", t.TempDir()) // worktree の置き場
+	clone, origin := filepath.Join(outer, "clone"), filepath.Join(outer, "bare.git")
+	g("-C", clone, "remote", "set-url", "origin", origin)
+	head := g("-C", origin, "rev-parse", "main")
+	g("-C", origin, "branch", "prev", "main")
+	conf := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	g("config", "--global", "remote.origin.url", filepath.Join(outer, "no-such-repo"))
+	if _, err := NewWorktree(clone, "sample", "S-0001", "a"); err != nil {
+		t.Errorf("NewWorktree: %v", err)
+	}
+	if _, err := NewWorktreeOn(clone, "sample", "S-0002", "b", Onto{Branch: "prev", Commit: head}); err != nil {
+		t.Errorf("NewWorktreeOn: %v", err)
+	}
+}

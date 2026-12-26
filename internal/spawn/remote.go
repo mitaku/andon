@@ -47,13 +47,19 @@ func (g *GitDir) CheckRemote(url string) error {
 	return fmt.Errorf("%s は %s の clone でない（remote は %s）", g.path, want, strings.Join(has, "・"))
 }
 
-// OriginURL は、clone の設定の origin から git が取る先の URL を返す。利用者の git の設定の origin は見ない（CheckRemote と同じ）。
+// OriginURL は、clone の設定の origin から git が取る先の URL を返す。利用者の git の設定の origin は見ない（OriginCommand と同じ）。
 func (g *GitDir) OriginURL() (string, error) {
-	conf, err := g.Output("config", "--local", "--includes", "-z", "--get-all", "remote.origin.url")
+	es, err := originConf(g.Command)
 	if err != nil {
-		return "", errNoOrigin
+		return "", err
 	}
-	u, err := g.effective(strings.Split(strings.TrimSuffix(conf, "\x00"), "\x00")...)
+	var urls []string
+	for _, e := range es {
+		if e.key == "url" && !e.user {
+			urls = append(urls, e.value)
+		}
+	}
+	u, err := g.effective(urls...)
 	if err == nil && u == "" {
 		err = errNoOrigin
 	}

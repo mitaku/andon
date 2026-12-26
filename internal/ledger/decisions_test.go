@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -348,5 +349,10 @@ func TestFetchDefaultBranchIgnoresUserOrigin(t *testing.T) {
 	}
 	if got := rev("refs/remotes/origin/main"); got != want {
 		t.Errorf("origin/main = %s, want %s", got, want)
+	}
+	// clone に origin が無ければ、打ち直しでなく、無いことを理由に言う
+	decisionsGit(t, dir, "config", "--local", "--unset", "remote.origin.url")
+	if _, err := ruleBase(context.Background(), dir, "HEAD"); err == nil || !strings.Contains(err.Error(), "origin の URL が無い") {
+		t.Errorf("origin の無い clone の ruleBase: %v", err)
 	}
 }
