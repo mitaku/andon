@@ -570,6 +570,48 @@ jq -e '.hookSpecificOutput.permissionDecision == "deny" and (.hookSpecificOutput
   || extra="$extra [重い検査の見分けの例外で、裏で回す手順を名指して deny しない]"
 [ -z "$extra" ] && ok "python3 が無いときとフックの中の例外では、tests を含む呼び出しを止め、含まない呼び出しは通す" || ng "フックが走れないときに止める側に倒れない:$extra"
 
+# 断りの文だけで、その呼び出しの command が 1 つも走っていないこと・一緒に書いた直しも入っていないこと・並べて出した呼び出しの
+# どれが断られたかが分かること。初めの 2 つは、直しと重い検査を 1 回にまとめて断られ、直しが入ったと取り違えた出来事と、
+# 並べて出した呼び出しのどちらが断られたかを取り違えた出来事を写したもの（パスと中身は縮めた）
+reason_of() { jq -r '.hookSpecificOutput | select(.permissionDecision == "deny") | .permissionDecisionReason' 2>/dev/null || true; }
+# tells <文> <断られた呼び出しの頭> <終わり> <次の手の語>: 文が 1 行で、走っていないことと直しが入っていないことを先に、次の手を後に言うか
+tells() {
+  [[ "$1" != *$'\n'* && "$1" == *"$2"*"$3"*"1 つも走っておらず"*"直し"*"入っていない"*"$4"* ]]
+}
+extra=
+fix_and_check=$(cat <<'CASE'
+python3 - <<'EOF'
+p = 'docs/worker-launch.md'
+s = open(p).read()
+open(p, 'w').write(s.replace('a', 'b'))
+EOF
+bash tests/package.sh 2>&1 | tail -3
+CASE
+)
+got=$(pt Bash "$fix_and_check" | reason_of)
+tells "$got" "python3 - <<'EOF' p = 'docs/worker-launch.md'" "bash tests/package.sh 2>&1 | tail -3" "hc run --json --bg" || extra="$extra [直しと重い検査をまとめた呼び出し]"
+one=$(pt Bash "cd $root && sed -i 's/a/b/' docs/map.md && tests/run --changed" | reason_of)
+two=$(pt Bash "cd $root && sed -i 's/a/b/' docs/map.md && bash tests/adr-index.sh" | reason_of)
+{ tells "$one" "cd " "docs/map.md && tests/run --changed" "hc run --json --bg" && tells "$two" "cd " "docs/map.md && bash tests/adr-index.sh" "hc run --json --bg"; } \
+  || extra="$extra [頭が同じ 2 つの呼び出しの見分け]"
+got=$(pt Bash "sed -i 's/a/b/' docs/map.md; sed -i 's/a/b/' tests/smoke.sh" | reason_of)
+tells "$got" "sed -i 's/a/b/' docs/map.md;" "tests/smoke.sh" "Edit ツール" || extra="$extra [直しと検査のシェルの書き換えをまとめた呼び出し]"
+# 読み切れずに断る 2 つの理由（上で作った、例外を出す写し）
+got=$(input Bash "sed -i 's/a/b/' docs/map.md; bash tests/smoke.sh" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/broken" 2>/dev/null | reason_of)
+tells "$got" "sed -i 's/a/b/' docs/map.md;" "bash tests/smoke.sh" "Edit ツール" || extra="$extra [書き換えの見分けの例外]"
+got=$(input Bash "sed -i 's/a/b/' docs/map.md; bash tests/smoke.sh" | CLAUDE_PROJECT_DIR=$root python3 "$tmp/broken-slow" 2>/dev/null | reason_of)
+tells "$got" "sed -i 's/a/b/' docs/map.md;" "bash tests/smoke.sh" "hc run --json --bg" || extra="$extra [重い検査の見分けの例外]"
+# 長い command は全文を写さず、頭と終わりだけにする（次の手が埋もれない）。短い command の文より 110 字を超えて長くならない
+long=$(printf 'echo %05000d; bash tests/package.sh' 0)
+got=$(pt Bash "$long" | reason_of); short=$(pt Bash "bash tests/package.sh" | reason_of)
+{ tells "$got" "echo 000" "bash tests/package.sh" "hc run --json --bg" && [ $((${#got} - ${#short})) -le 110 ]; } || extra="$extra [長い command の写し（${#got} 字）]"
+# 字にならない字（対にならないサロゲート）が command に在っても、文を組む所で例外にならず断る
+got=$(jq -n --arg d "$root" '{tool_name: "Bash", cwd: $d, tool_input: {command: "echo @SUR@; bash tests/package.sh"}}' | sed 's/@SUR@/\\ud800/' \
+  | CLAUDE_PROJECT_DIR=$root "$h" 2>/dev/null | reason_of)
+tells "$got" "echo" "bash tests/package.sh" "hc run --json --bg" || extra="$extra [対にならないサロゲート]"
+[ -z "$extra" ] && ok "断りの文が、どの理由でも、断った呼び出しの頭と終わり・command が 1 つも走っていないこと・一緒に書いた直しも入っていないことを、次の手の前に言う" \
+  || ng "断りの文だけでは、何が走らずどの呼び出しが断られたかが分からない:$extra"
+
 # Bash でないツール・壊れた入力は、何も出さずに 0 で通す
 extra=
 out=$(pt Edit "sed -i s/a/b/ tests/x.sh"); [ -z "$out" ] || extra="$extra [Edit]"
