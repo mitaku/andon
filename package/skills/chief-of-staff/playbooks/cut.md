@@ -84,6 +84,11 @@ Chief Engineer（`role=chief-engineer` の課題。案件の repo の worktree �
 5. 価値の仮説が 6 項目なら、**観察の課題を1件**足す（1仮説1課題。`brief.md` の観察の課題の雛形。repo の無い課題）。Chief Engineer の課題に `--parent` で結び、(3) の見る日を `not_before` に置く:
    `andon issue create "観察: <タイトル>の価値の仮説" --parent <Chief Engineer の id> [--after <実装の課題, …>] --brief - review=off estimate=small` → `kanban set <新しい id> not_before=<(3) の日付>`。
    `--after` があれば `queued`（実装が done で `todo`）、無ければ `todo`。`not_before` は status を変えず、その日まで `kanban ready` に出さないだけ（日付は `config.yaml` の `timezone` で読む）。見る日が来ると `<id> ready` で届くので、ほかの課題と同じく `andon issue start`。
+   **(2)・(5)・(6) のどれかがオーナーの目視・感想・記憶を使うなら、観察の課題を足す前に、感想を聞く問いを置く**（ADR-0074 決めたこと 14）。観察の担当は見る日に起動して答えを読むだけなので、ここで置かないと聞く人がいない。
+   - `andon issue ask --new --later "<置いておく理由>" --until <見る日の前の日> --parent <Chief Engineer の id> --after <実装の課題, …> -` で置く。`--after` には観察の課題と同じ実装の課題を書き、無ければ Chief Engineer の id を書く。見る日の前の日が今日か過ぎていれば、`--later` と `--until` の代わりに `--now` を付ける。どちらの形でも `--after` を省かない（省くと、実装が済む前にオーナーへ聞くことになる）。
+   - 問いの形は ask-one-by-one skill §3 の「手作業の作り方」の 2 に従う。選択肢は、どれを選んでも当たりの条件が当たりか外れかに決まる分け方にする（条件が数なら、その線を選択肢に書く）。問いの文には、いつからいつまでのことを聞くかを書く。1問で決まらない条件は、条件ごとに1問置く。
+   - 出た `<id>#<n>` を、観察の依頼書の「感想の問い:」の行に書く。問いの課題は観察の課題の `--after` に入れない（入れると、答えが無い間、見る日が来ても観察を起動できない）。
+   - 見る日を動かすときは、置いてある問いの課題の呼び戻す日も `kanban set <問いの id> later_until=<新しい見る日の前の日>` で動かす。
 6. Chief Engineer の課題は**検収しない**（検収は、オーナーが Chief Engineer の出口の最後の確かめでした）。文書の PR をオーナーがマージすると、dispatcher が見回りで `andon issue settle` を打って片付け、`<id> merged` が届く（`docs/dispatcher.md` §2.7）。自分で `andon issue finish` は打たない。`merged` が届いたら、オーナーにマージを頼むのをやめ、文書から切った課題を進める。`held` の付いた `merged` だけは `watch.md` のとおり理由を読んで片付ける。
 7. `pr` が無く、`next` に `to: chief-of-staff`「直す課題に切る: …」だけがある（Chief Engineer が決断の無い小さな話と見て、文書を書かずに返した）なら、それを直す課題に切り、オーナーの go 無しで `andon issue finish <id>`（調べる課題と同じ扱い）。
 
