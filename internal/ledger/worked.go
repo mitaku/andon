@@ -24,12 +24,12 @@ type span struct{ from, to time.Time }
 type Dead struct{ From, Seen time.Time }
 
 // DeadAt は dispatcher の控えの1件（gone の at と from。Unix ミリ秒）を Dead にする。from の無い控え（ふだんの死と、前のバージョンが
-// 書いたもの）は at から始まる。
+// 書いたもの）は at から始まる。log.jsonl の時刻は秒なので、Seen は秒に切り捨てる（同じ秒に起動し直した行を飛ばさない）。
 func DeadAt(at, from int64) Dead {
 	if from <= 0 || from > at {
 		from = at
 	}
-	return Dead{From: time.UnixMilli(from), Seen: time.UnixMilli(at)}
+	return Dead{From: time.UnixMilli(from), Seen: time.UnixMilli(at).Truncate(time.Second)}
 }
 
 // Worked は課題 id の実働（待ちを除いた時間。ADR-0014 決めたこと 5・11 の 1・2）。

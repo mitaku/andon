@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,33 +34,66 @@ func deads(gone []GoneAt) []ledger.Dead {
 	return out
 }
 
-// sawGone は端末の死を控える（同じ端末の死は最初の1回）。生きているのを最後に見たのが前の dispatcher のプロセスなら、dispatcher も
-// 一緒に止まっていた（セルごとの停止）ので、死の始まりを、最後に生きていたのを見た時刻か、その端末が log.jsonl に最後に書いた時刻の
-// 遅い方にする（ADR-0014 決めたこと 13）。dispatcher が動いている間の死と、生きているのを見た控えの無い死の始まりは、見た時刻のまま。
+// sawGone は端末の死を控える（同じ端末の死は最初の1回）。セルごと止まった死（cellStopped）なら、始まりを止まる前の時刻にする。
+// dispatcher が動いている間の死と、生きているのを見た控えの無い死の始まりは、見た時刻のまま。
 func (p *project) sawGone(id, agent string, now time.Time) {
-	for _, g := range p.st.Gone[id] {
-		if g.Agent == agent {
-			return
-		}
-	}
 	g := GoneAt{Agent: agent, At: now.UnixMilli()}
-	if alive := p.st.Alive[id+"|"+agent]; alive > 0 && alive < p.c.Began.UnixMilli() {
-		g.From = max(alive, lastWrite(p.rows, agent, now))
+	if alive := p.st.Alive[id+"|"+agent]; p.cellStopped(alive) {
+		g.From = p.lastSign(agent, alive)
 	}
-	p.st.Gone[id] = append(p.st.Gone[id], g)
+	p.addGone(id, g)
 }
 
-// lastWrite は、端末 agent が now までに log.jsonl に最後に書いた時刻（ミリ秒。無ければ 0）。
-func lastWrite(rows []ledger.Row, agent string, now time.Time) int64 {
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].By != "terminal:"+agent {
+// sawReplaced は、セルごと止まって死んだ端末のうち、見回りが Gone と見る前に課題の agent が替わった（オーナーか Chief of Staff が先に
+// resume した）ものを控える。見た時刻は、替わった agent の行の時刻にする。
+func (p *project) sawReplaced() {
+	for k, alive := range p.st.Alive {
+		id, old, _ := strings.Cut(k, "|")
+		if !p.cellStopped(alive) {
 			continue
 		}
-		if at, err := time.Parse(time.RFC3339, rows[i].At); err == nil && !at.After(now) {
-			return at.UnixMilli()
+		from := p.lastSign(old, alive)
+		for _, r := range p.rows {
+			agent, ok := r.Change["agent"].(string)
+			if r.ID != id || !ok || agent == "" || agent == old {
+				continue
+			}
+			if at, err := time.Parse(time.RFC3339, r.At); err == nil && at.UnixMilli() >= from {
+				p.addGone(id, GoneAt{Agent: old, At: at.UnixMilli(), From: from})
+				break
+			}
 		}
 	}
-	return 0
+}
+
+func (p *project) addGone(id string, g GoneAt) {
+	if !slices.ContainsFunc(p.st.Gone[id], func(x GoneAt) bool { return x.Agent == g.Agent }) {
+		p.st.Gone[id] = append(p.st.Gone[id], g)
+	}
+}
+
+// cellStopped は、生きているのを最後に見た時刻 alive が今の dispatcher のプロセスの始まりより前か。前なら、dispatcher も一緒に止まって
+// いた（セルごとの停止）と読む（ADR-0014 決めたこと 13）。--once の回は毎回プロセスが始まるので、停止と読まない。
+func (p *project) cellStopped(alive int64) bool {
+	return !p.c.Once && alive > 0 && alive < p.c.Began.UnixMilli()
+}
+
+// lastSign は、止まる前に端末 agent が生きていた最後の時刻（ミリ秒）。生きているのを最後に見た時刻 alive、前の dispatcher が生きていた
+// 最後の時刻（kanban を回せない巡の間の作業を死んでいたと数えない）、その端末が log.jsonl に最後に書いた時刻の、いちばん遅いもの。
+// 今の dispatcher が始まったあとの行は、戻ったシェルで打たれたものなので見ない。
+func (p *project) lastSign(agent string, alive int64) int64 {
+	if p.c.Beat.Before(p.c.Began) {
+		alive = max(alive, p.c.Beat.UnixMilli())
+	}
+	for _, r := range p.rows {
+		if r.By != "terminal:"+agent {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, r.At); err == nil && at.Before(p.c.Began) {
+			alive = max(alive, at.UnixMilli())
+		}
+	}
+	return alive
 }
 
 func estimated(rows []ledger.Row, t ledger.Issue, cos string) bool {

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"andon/internal/ledger"
 )
 
 // 偽の記録と偽の置き場（ADR-0060 受け入れ条件 8〜10 の継ぎ目）。セルの本物は読まない。
@@ -259,6 +261,13 @@ func TestTraceJSONTree(t *testing.T) {
 	}
 	if g := find(stages, KindGone)[0]; !g.End.Equal(at("02:10:00")) {
 		t.Errorf("端末が死んでいた間の終わりが次の agent の行でない: %v", g.End)
+	}
+	// セルごと止まった死（控えの from）は、止まる前に生きていた最後の時刻から
+	t0 := at("02:00:00")
+	rows := []ledger.Row{{At: "2026-11-01T00:40:00Z", ID: "S-0001", Change: map[string]any{"agent": "t1"}}, {At: "2026-11-01T02:00:00Z", ID: "S-0001", Change: map[string]any{"agent": "t2"}}}
+	g := goneStages(rows, "S-0001", []goneAt{{Agent: "t1", At: t0.UnixMilli() + 500, From: at("00:40:00").UnixMilli()}}, nil)
+	if !g[0].Start.Equal(at("00:40:00")) || g[0].End == nil || !g[0].End.Equal(t0) {
+		t.Errorf("セルごと止まった死の段: %v〜%v", g[0].Start, g[0].End)
 	}
 	if q := find(stages, KindQuestion)[0]; !q.End.Equal(at("02:45:00")) || q.Attrs["from"] != "gate" || q.Attrs["decided_by"] != "owner" {
 		t.Errorf("問いの段が違う: %v %v", q.End, q.Attrs)

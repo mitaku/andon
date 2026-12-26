@@ -116,7 +116,10 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		armResume(only, stderr)
 	}
 	userHome, _ := os.UserHomeDir() //nolint:errcheck // 取れなければ空で、Home を使う herdr-core の写し（herdrCore）が空を見て飛ばす
-	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome, Began: time.Now()}
+	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome, Began: time.Now(), Beat: lastBeat()}
+	if !once {
+		go beat()
+	}
 	for {
 		unpass, err := flock.Lock(PassLock())
 		if err != nil {
@@ -143,6 +146,25 @@ func SingletonLock() string {
 	return filepath.Join(filepath.Dir(StatePath("x")), ".dispatcher.lock")
 }
 
+// beat は、常駐の dispatcher が生きている間、巡の lock のファイルの更新時刻を 5 秒ごとに今にする。セルごと止まると止まるので、次に
+// 起動した dispatcher が、止まる前の最後の時刻（lastBeat）を読める。長い gate の途中や、kanban を回せない巡の間も打つ。
+func beat() {
+	for {
+		t := time.Now()
+		os.Chtimes(PassLock(), t, t) //nolint:errcheck // 打てなければ、課題ごとに生きているのを見た時刻（State.Alive）だけで数える
+		time.Sleep(5 * time.Second)
+	}
+}
+
+// lastBeat は、前の dispatcher が生きていた最後の時刻。読めなければ零の時刻。
+func lastBeat() time.Time {
+	fi, err := os.Stat(PassLock())
+	if err != nil {
+		return time.Time{}
+	}
+	return fi.ModTime()
+}
+
 // PassLock は andon dispatcher が1回の見回り（Pass）の間だけ持つ lock のパス。Ensure は取れたときだけ置き直す。
 func PassLock() string {
 	return filepath.Join(filepath.Dir(StatePath("x")), ".pass.lock")
@@ -154,6 +176,7 @@ type Dispatcher struct {
 	Log   io.Writer
 	Now   func() time.Time
 	Began time.Time // このプロセスの始まり（これより前にだけ生きているのを見た端末の死は、セルごとの停止と読む。estimate.go）
+	Beat  time.Time // 前の dispatcher が生きていた最後の時刻（lastBeat。読めなければ零）
 	Home  string    // App が置いた herdr-core を写す HOME（herdrcore.go）。空なら写さない（検査の Dispatcher）
 
 	unwaited      map[string]string
