@@ -17,18 +17,49 @@ import (
 
 var estimateStages = []int{1, 2, 4}
 
+// GoneAt は担当の端末の1回の死。At は見回りが Gone と見た時刻。From はセルごと止まった死の、止まる前に生きていた最後の時刻
+// （無ければ 0 で、死の始まりは At）。
 type GoneAt struct {
 	Agent string `json:"agent"`
 	At    int64  `json:"at"`
+	From  int64  `json:"from,omitempty"`
 }
 
+func deads(gone []GoneAt) []ledger.Dead {
+	var out []ledger.Dead
+	for _, g := range gone {
+		out = append(out, ledger.DeadAt(g.At, g.From))
+	}
+	return out
+}
+
+// sawGone は端末の死を控える（同じ端末の死は最初の1回）。生きているのを最後に見たのが前の dispatcher のプロセスなら、dispatcher も
+// 一緒に止まっていた（セルごとの停止）ので、死の始まりを、最後に生きていたのを見た時刻か、その端末が log.jsonl に最後に書いた時刻の
+// 遅い方にする（ADR-0014 決めたこと 13）。dispatcher が動いている間の死と、生きているのを見た控えの無い死の始まりは、見た時刻のまま。
 func (p *project) sawGone(id, agent string, now time.Time) {
 	for _, g := range p.st.Gone[id] {
 		if g.Agent == agent {
 			return
 		}
 	}
-	p.st.Gone[id] = append(p.st.Gone[id], GoneAt{Agent: agent, At: now.UnixMilli()})
+	g := GoneAt{Agent: agent, At: now.UnixMilli()}
+	if alive := p.st.Alive[id+"|"+agent]; alive > 0 && alive < p.c.Began.UnixMilli() {
+		g.From = max(alive, lastWrite(p.rows, agent, now))
+	}
+	p.st.Gone[id] = append(p.st.Gone[id], g)
+}
+
+// lastWrite は、端末 agent が now までに log.jsonl に最後に書いた時刻（ミリ秒。無ければ 0）。
+func lastWrite(rows []ledger.Row, agent string, now time.Time) int64 {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].By != "terminal:"+agent {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, rows[i].At); err == nil && !at.After(now) {
+			return at.UnixMilli()
+		}
+	}
+	return 0
 }
 
 func estimated(rows []ledger.Row, t ledger.Issue, cos string) bool {
@@ -50,11 +81,7 @@ func (p *project) estimate(now time.Time, cos string) {
 			continue
 		}
 		est := ledger.EstimateMinutes(v)
-		var gone []time.Time
-		for _, g := range p.st.Gone[id] {
-			gone = append(gone, time.UnixMilli(g.At))
-		}
-		worked := ledger.Worked(p.rows, p.tasks, id, cos, gone, now)
+		worked := ledger.Worked(p.rows, p.tasks, id, cos, deads(p.st.Gone[id]), now)
 		top := 0
 		for _, s := range estimateStages {
 			k := estimateKey(id, v, s)

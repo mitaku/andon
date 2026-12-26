@@ -18,6 +18,20 @@ func EstimateMinutes(v string) int {
 
 type span struct{ from, to time.Time }
 
+// Dead は担当の端末の1回の死（dispatcher の控え）。引くのは From から、Seen より後の課題の次の agent の行（起動し直し）まで。
+// ふだんは From も Seen も、見回りが Gone と見た時刻。セルごと止まった死では、Seen は再開のあとになるので、From を止まる前に
+// 生きていた最後の時刻にする（ADR-0014 決めたこと 13）。
+type Dead struct{ From, Seen time.Time }
+
+// DeadAt は dispatcher の控えの1件（gone の at と from。Unix ミリ秒）を Dead にする。from の無い控え（ふだんの死と、前のバージョンが
+// 書いたもの）は at から始まる。
+func DeadAt(at, from int64) Dead {
+	if from <= 0 || from > at {
+		from = at
+	}
+	return Dead{From: time.UnixMilli(from), Seen: time.UnixMilli(at)}
+}
+
 // Worked は課題 id の実働（待ちを除いた時間。ADR-0014 決めたこと 5・11 の 1・2）。
 //
 //   - 課題の change.status が doing の区間の総和。入りは「doing でない status の後の最初の doing」（andon issue start と
@@ -26,10 +40,10 @@ type span struct{ from, to time.Time }
 //   - そこから次の待ちを引く（重なりは1回だけ）:
 //     自分の問いが open の区間（open の行の by が dispatcher・terminal:<cos> でない問い。answered などで閉じる）、
 //     レビュー待ち（parent が id で profile が *-review の子課題の add の行から、その子の最初の review か done の行まで）、
-//     端末が死んでいた区間（gone は dispatcher が Gone を見た時刻。そこから課題の次の agent の行まで）。
+//     端末が死んでいた区間（gone。Dead の注釈のとおり）。
 //
 // 終わっていない区間は now まで。rows は log.jsonl の順（時刻の順）。時刻の読めない行は飛ばす。
-func Worked(rows []Row, issues []Issue, id, cos string, gone []time.Time, now time.Time) time.Duration {
+func Worked(rows []Row, issues []Issue, id, cos string, gone []Dead, now time.Time) time.Duration {
 	worked, _ := WorkedWaits(rows, issues, id, cos, gone, now)
 	return worked
 }
@@ -43,7 +57,7 @@ type Waits struct {
 }
 
 // WorkedWaits は Worked と、Worked が引いた待ちの種類ごとの内訳を返す。数え方は Worked の注釈のとおり。
-func WorkedWaits(rows []Row, issues []Issue, id, cos string, gone []time.Time, now time.Time) (time.Duration, Waits) {
+func WorkedWaits(rows []Row, issues []Issue, id, cos string, gone []Dead, now time.Time) (time.Duration, Waits) {
 	children := map[string]bool{}
 	for _, t := range issues {
 		if t.Str("parent") == id && strings.HasSuffix(t.Str("profile"), "-review") {
@@ -119,12 +133,12 @@ func WorkedWaits(rows []Row, issues []Issue, id, cos string, gone []time.Time, n
 	for _, g := range gone {
 		to := now
 		for _, a := range agents {
-			if !a.Before(g) {
+			if !a.Before(g.Seen) {
 				to = a
 				break
 			}
 		}
-		deads = append(deads, span{g, to})
+		deads = append(deads, span{g.From, to})
 	}
 	var total time.Duration
 	for _, d := range doing {

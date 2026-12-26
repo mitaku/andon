@@ -877,6 +877,12 @@ func TestMeasureEstimate(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("見込みと実際:\n got %s\nwant %s", got, want)
 	}
+	// セルごと止まった死の始まり（from）があれば、そこ（02:22）から引く
+	put(t, state, fmt.Sprintf(`{"gone": {"S-0011": [{"agent": "t1", "at": %d, "from": %d}]}}`, gone, gone-3*60*1000))
+	if r, err := Measure(Options{Root: root, Since: day("2026-11-01"), Until: day("2026-11-01"), Now: day("2026-11-03"),
+		GH: func(string) ([]byte, error) { return []byte("[]"), nil }, State: state}); err != nil || r.Issues[0].WorkedMinutes != 54 {
+		t.Errorf("始まりのある死の実働: %+v %v, want 54", r.Issues, err)
+	}
 	var b bytes.Buffer
 	Table(&b, res, columnsOrder(res))
 	for _, s := range []string{"見込みの中に収まった割合       50%（1 / 2）・見込み無し 1件", "S-0011       見込み 60（担当の見込み 90）・実働 57・比 0.95", "S-0012       見込み無し・実働 30"} {

@@ -116,7 +116,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		armResume(only, stderr)
 	}
 	userHome, _ := os.UserHomeDir() //nolint:errcheck // 取れなければ空で、Home を使う herdr-core の写し（herdrCore）が空を見て飛ばす
-	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome}
+	c := &Dispatcher{WS: delegate.Workspace(), Andon: self, Log: stderr, Once: once, Home: userHome, Began: time.Now()}
 	for {
 		unpass, err := flock.Lock(PassLock())
 		if err != nil {
@@ -153,7 +153,8 @@ type Dispatcher struct {
 	Andon string
 	Log   io.Writer
 	Now   func() time.Time
-	Home  string // App が置いた herdr-core を写す HOME（herdrcore.go）。空なら写さない（検査の Dispatcher）
+	Began time.Time // このプロセスの始まり（これより前にだけ生きているのを見た端末の死は、セルごとの停止と読む。estimate.go）
+	Home  string    // App が置いた herdr-core を写す HOME（herdrcore.go）。空なら写さない（検査の Dispatcher）
 
 	unwaited      map[string]string
 	skip          map[string]string

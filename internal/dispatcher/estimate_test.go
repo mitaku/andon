@@ -193,6 +193,60 @@ func TestEstimateExcludesGone(t *testing.T) {
 	}
 }
 
+// セルごと止まって dispatcher も担当も死んだら、死んでいた区間は、再開のあとに Gone と見た時刻でなく、止まる前に生きていたのを
+// 最後に見た時刻から数える（端末がそのあとに kanban へ書いていれば、書いた時刻から）。dispatcher が動いている間の死は、見た時刻から。
+func TestEstimateCellStop(t *testing.T) {
+	const live, bare, dead = `{"state":"live","argv":["claude"],"status":{"state":"working"},"labels":{}}`,
+		`{"state":"live","argv":["bash"],"status":{"state":"unknown"},"labels":{}}`, `{"state":"exited","status":{"state":"unknown"}}`
+	for _, c := range []struct {
+		name  string
+		began int  // 再開のあとの見回りの dispatcher が始まった時刻（0 は止まる前から同じプロセス）
+		wrote bool // 最後に見たあと（12 分）に、担当が kanban に書いた
+		old   bool // 前のバージョンの控え（生きているのを見た時刻が無い）
+		want  int
+	}{
+		{"セルごと止まった", 4320, false, false, 30},
+		{"最後に見たあとに担当が書いた", 4320, true, false, 32},
+		{"dispatcher は動いていた", 0, false, false, 4351},
+		{"前のバージョンの控え", 4320, false, true, 4351},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tools := newScripted(t, "hc")
+			f := newEstimate(t)
+			look := func(min int, reply string) {
+				t.Helper()
+				tools.reply("hc get t7 --json", reply)
+				f.p.watch(f.at(min), "t5")
+				if err := f.p.st.Save(f.p.l.Slug); err != nil {
+					t.Fatal(err)
+				}
+				st, _, err := LoadState(f.p.l.Slug) // 控えだけが次の巡（次のプロセス）に渡る
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.p.st = st
+			}
+			f.p.c.Began = f.at(0)
+			f.p.st.Resumed["S-7"] = Resumed{From: "t7"} // resume は打たない
+			look(10, live)
+			if c.wrote {
+				f.row(12, "t7", map[string]any{"report": "write"})
+			}
+			if c.old {
+				f.p.st.Alive = nil
+			}
+			f.p.c.Began = f.at(c.began)
+			look(4330, bare) // 戻った直後で、前に出ているものがまだ取れない
+			look(4331, dead)
+			f.row(4332, "dispatcher", map[string]any{"agent": "t8"})
+			f.row(4352, "t8", map[string]any{"status": "review"})
+			if got := ledger.Worked(f.p.rows, f.p.tasks, "S-7", "t5", deads(f.p.st.Gone["S-7"]), f.at(5000)); got != time.Duration(c.want)*time.Minute {
+				t.Errorf("実働 %v, want %dm（控え %+v）", got, c.want, f.p.st.Gone)
+			}
+		})
+	}
+}
+
 func TestEstimateForget(t *testing.T) {
 	f := newEstimate(t)
 	f.round(200)

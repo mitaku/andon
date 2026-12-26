@@ -300,11 +300,7 @@ func (p *project) workedWaits(id string) (time.Duration, ledger.Waits, error) {
 	if !ok {
 		return 0, ledger.Waits{}, fmt.Errorf("log.jsonl に %s の done の行が無い", id)
 	}
-	var gone []time.Time
-	for _, g := range p.st.Gone[id] {
-		gone = append(gone, time.UnixMilli(g.At))
-	}
-	worked, waits := ledger.WorkedWaits(rows[:i+1], p.tasks, id, p.l.ChiefOfStaff(), gone, at)
+	worked, waits := ledger.WorkedWaits(rows[:i+1], p.tasks, id, p.l.ChiefOfStaff(), deads(p.st.Gone[id]), at)
 	return worked, waits, nil
 }
 
