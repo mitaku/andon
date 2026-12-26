@@ -78,3 +78,38 @@ func TestGitSSHOrigin(t *testing.T) {
 		})
 	}
 }
+
+// 利用者の git の設定に origin の URL があっても、載せ替えの ls-remote と push は clone の origin にだけ届き、利用者の repo に push しない。
+func TestGitIgnoresUserOrigin(t *testing.T) {
+	d := t.TempDir()
+	conf := filepath.Join(d, "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	g := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin, user, repo := filepath.Join(d, "origin.git"), filepath.Join(d, "user.git"), filepath.Join(d, "repo")
+	g("init", "-q", "--bare", "-b", "main", origin)
+	g("init", "-q", "--bare", "-b", "main", user)
+	g("clone", "-q", origin, repo)
+	g("-C", repo, "commit", "-q", "--allow-empty", "-m", "a")
+	head := g("-C", repo, "rev-parse", "HEAD")
+	g("config", "--global", "remote.origin.url", user)
+	if _, err := git(repo, "push", "origin", "HEAD:refs/heads/x"); err != nil {
+		t.Errorf("push: %v", err)
+	}
+	if _, err := git(repo, "push", "--force-with-lease=refs/heads/x:"+head, "origin", "HEAD:refs/heads/x"); err != nil {
+		t.Errorf("push（lease つき）: %v", err)
+	}
+	if out, err := git(repo, "ls-remote", "--heads", "origin", "refs/heads/x"); err != nil || !strings.HasPrefix(out, head) {
+		t.Errorf("ls-remote: %q %v", out, err)
+	}
+	if got := g("-C", user, "for-each-ref"); got != "" {
+		t.Errorf("利用者の repo に push した: %s", got)
+	}
+}

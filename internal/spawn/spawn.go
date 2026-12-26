@@ -381,7 +381,7 @@ func newWorktree(repoDir, slug, id, title string, onto *Onto) (*Worktree, error)
 		return nil, err
 	}
 	defer gd.Close() //nolint:errcheck // 読むだけで開いたフォルダ
-	g := func(args ...string) (string, error) { return gd.Output(GitHubHTTPS(args...)...) }
+	g := func(args ...string) (string, error) { return gd.OriginOutput(args...) }
 	start := ""
 	if onto != nil {
 		ref := "refs/remotes/origin/" + onto.Branch

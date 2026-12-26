@@ -30,8 +30,14 @@ type GitDir struct {
 func (g *GitDir) Path() string { return g.path }
 
 // Output は Command を打ち、stdout を返す（前後の空白を除く）。stderr は失敗のときだけ err に入れる。
-func (g *GitDir) Output(args ...string) (string, error) {
-	c := g.Command(args...)
+func (g *GitDir) Output(args ...string) (string, error) { return output(g.Command(args...), args) }
+
+// OriginOutput は、origin に届く呼び出しを clone の設定の origin にだけ届かせて（OriginCommand）、Output と同じに打つ。
+func (g *GitDir) OriginOutput(args ...string) (string, error) {
+	return output(OriginCommand(g.Command, args...), args)
+}
+
+func output(c *exec.Cmd, args []string) (string, error) {
 	var errb bytes.Buffer
 	c.Stderr = &errb
 	b, err := c.Output()

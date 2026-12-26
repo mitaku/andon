@@ -193,7 +193,7 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 // SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む。origin に届く呼び出し（ls-remote と fetch）の片方だけを
 // 書き換えると SSH の origin で残りが落ちるので、internal/triage の gitInCtx と同じに全部の呼び出しを書き換える。
 func gitAt(ctx context.Context, gd *spawn.GitDir, args ...string) (string, error) {
-	c := gd.CommandContext(ctx, spawn.GitHubHTTPS(args...)...)
+	c := spawn.OriginCommand(func(a ...string) *exec.Cmd { return gd.CommandContext(ctx, a...) }, args...)
 	c.Env = append(c.Env, "GIT_TERMINAL_PROMPT=0")
 	if ctx.Done() != nil {
 		killGroupOnCancel(c)

@@ -129,8 +129,16 @@ func (c *ctx) restack(stdout io.Writer) error {
 		if _, err := git(dir, "push", "--force-with-lease=refs/heads/"+branch+":"+f[0], "origin", "HEAD:refs/heads/"+branch); err != nil {
 			return fail("載せ替えた branch を push できない（andon issue restack %s を打ち直す。rebase はやり直さない）: %v", c.id, err)
 		}
-	} else if _, err := git(dir, "push", "-u", "origin", "HEAD:refs/heads/"+branch); err != nil {
-		return fail("載せ替えた branch を push できない（andon issue restack %s を打ち直す。rebase はやり直さない）: %v", c.id, err)
+	} else {
+		// upstream は push -u でなく自分で書く（-u は OriginCommand が読み替えた名前を書く）
+		for k, v := range map[string]string{"remote": "origin", "merge": "refs/heads/" + branch} {
+			if _, err := git(dir, "config", "branch."+branch+"."+k, v); err != nil {
+				return fail("branch %s の upstream を書けない（andon issue restack %s を打ち直す。rebase はやり直さない）: %v", branch, c.id, err)
+			}
+		}
+		if _, err := git(dir, "push", "origin", "HEAD:refs/heads/"+branch); err != nil {
+			return fail("載せ替えた branch を push できない（andon issue restack %s を打ち直す。rebase はやり直さない）: %v", c.id, err)
+		}
 	}
 	if draft {
 		if out, err := exec.Command("gh", "pr", "ready", pr).CombinedOutput(); err != nil {

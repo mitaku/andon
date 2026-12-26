@@ -163,7 +163,7 @@ func repoDecisions(repo, seen string, since, until time.Time) ([]Decision, strin
 	if err != nil {
 		return nil, "", err
 	}
-	origin, err := gd.Output(spawn.GitHubHTTPS("remote", "get-url", "origin")...)
+	origin, err := gd.OriginURL()
 	gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
 	if err != nil {
 		return nil, "", err

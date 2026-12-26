@@ -227,7 +227,7 @@ func gitInCtx(ctx context.Context, dir string, args ...string) (string, error) {
 
 // gitAt は開いた置き場で git を打つ。SSH 鍵はセルに無いので、github.com の SSH の URL は HTTPS で読む。
 func gitAt(ctx context.Context, gd *spawn.GitDir, args ...string) (string, error) {
-	c := gd.CommandContext(ctx, spawn.GitHubHTTPS(args...)...)
+	c := spawn.OriginCommand(func(a ...string) *exec.Cmd { return gd.CommandContext(ctx, a...) }, args...)
 	c.Env = append(c.Env, "GIT_TERMINAL_PROMPT=0")
 	if ctx.Done() != nil {
 		// 期限のある呼び出しでは、git の子（remote helper など）も一緒に止める。git だけを止めると、子が標準出力か標準エラーの

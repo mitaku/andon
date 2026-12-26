@@ -318,3 +318,35 @@ func TestFetchDefaultBranchStaysInClone(t *testing.T) {
 		t.Error("開いた clone に取っていない")
 	}
 }
+
+// 利用者の git の設定に origin の URL があっても、既定の branch は clone の origin に聞いて取り直す。
+func TestFetchDefaultBranchIgnoresUserOrigin(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	decisionsOrigin(t, dir)
+	rev := func(ref string) string {
+		out, err := exec.Command("git", "-C", dir, "rev-parse", ref).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	want := rev("HEAD")
+	user := filepath.Join(t.TempDir(), "user")
+	decisionsOrigin(t, user)
+	decisionsGit(t, user, "commit", "-q", "--allow-empty", "-m", "別の repo")
+	decisionsGit(t, user, "push", "-q", "origin", "HEAD:main", "HEAD:trunk")
+	origin := strings.TrimSpace(gitRemote(t, user))
+	decisionsGit(t, origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+	conf := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(conf, []byte("[remote \"origin\"]\n\turl = "+origin+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", conf)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	if def := FetchDefaultBranch(dir); def != "main" {
+		t.Errorf("既定の branch = %q, want main（clone の origin のもの）", def)
+	}
+	if got := rev("refs/remotes/origin/main"); got != want {
+		t.Errorf("origin/main = %s, want %s", got, want)
+	}
+}

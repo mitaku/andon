@@ -46,7 +46,7 @@ func fetchOrigin(dir string, refs ...string) error {
 		return fmt.Errorf("取り込みの形を見る前の fetch に失敗: %v", err)
 	}
 	defer gd.Close() //nolint:errcheck // 確かめに開いたフォルダ
-	if out, err := gd.Command(spawn.GitHubHTTPS(append([]string{"fetch", "-q", "--no-tags", "origin"}, refs...)...)...).CombinedOutput(); err != nil {
+	if out, err := spawn.OriginCommand(gd.Command, append([]string{"fetch", "-q", "--no-tags", "origin"}, refs...)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("取り込みの形を見る前の fetch に失敗（%s）: %s", dir, strings.TrimSpace(string(out)))
 	}
 	return nil
