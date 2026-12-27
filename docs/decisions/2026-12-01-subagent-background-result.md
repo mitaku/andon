@@ -3,6 +3,7 @@
 - 日付: 2026-12-01
 - 出典: 反論の段を通した担当の報告の「残す学び」。Claude Code の Agent の道具は、サブエージェントを裏で起動し、結果を通知で返す。worker skill に「その turn のうちに返る」「裏で走らせ続けない」と書いても、担当は守れない。
 - 覆す: [2026-11-22-worker-pre-review-rebuttal.md](2026-11-22-worker-pre-review-rebuttal.md) の「反論役は、その turn のうちに返る読むだけのサブエージェント」の項と、decisions.md §6 の行（2026-11-02）のうち「その turn のうちに返る短い読み取り」の所。どちらもサブエージェントの返り方だけを覆し、ほかは変えない。
+- 覆された（一部。`tests/package/29-pre-review-rebuttal.sh` が §4 の待つ間の決まりを見るとした所）: [2026-12-18-rebuttal-steps-in-own-file.md](2026-12-18-rebuttal-steps-in-own-file.md)
 
 担当が起動してよいサブエージェントの線を、返る時機でなく、守らせたいことで書く。
 

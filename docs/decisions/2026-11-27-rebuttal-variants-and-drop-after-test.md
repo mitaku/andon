@@ -3,6 +3,7 @@
 - 日付: 2026-11-27
 - 出典: 反論の段の確かめ方を改めた変更 https://github.com/mitaku/andon/pull/670
 - 覆す: [2026-11-22-worker-pre-review-rebuttal.md](2026-11-22-worker-pre-review-rebuttal.md) の「書けない疑いは捨て、直さない」と、捨てた案「反論役が全部の疑いに落ちる検査を書く」の「書けない疑いは捨てる形」。疑いを担当が落ちる検査に書けるか試し、書けた疑いだけを直す線は変えない。検証の道の疑いの扱い（[2026-11-26-rebuttal-verify-path-doubt-kept.md](2026-11-26-rebuttal-verify-path-doubt-kept.md)）も変えない。
+- 覆された（一部。`tests/package/29-pre-review-rebuttal.sh` が確かめ方・変種・捨てる疑いの行と段の全体を比べるとした所）: [2026-12-18-rebuttal-steps-in-own-file.md](2026-12-18-rebuttal-steps-in-own-file.md)
 
 反論役が近い疑いを出していたのに、1回目のレビューで同じ種類の入力が major になる課題が続いた。直した疑いの変種を当てなかった回と、疑いを理由だけで捨てた回があった。worker skill §4 の反論の段の確かめ方を、次のとおり改める。
 
