@@ -98,6 +98,7 @@ Chief Engineer（`role=chief-engineer` の課題。案件の repo の worktree �
 
 1. `issues/<id>/library/report.json` の `observation` を読み、オーナーへ返す: 「<Chief Engineer の id>（タイトル）の価値の仮説: 当たった／外れた／分からない。証拠 <`evidence` のパス・URL>」。
 2. 結果が「外れた」「分からない」でも、**ラインは何もしない**（直す課題・調べる課題・revert を自分で切らない）。次（戻す・直す・諦める）はオーナーが Chief Engineer と決める（何を作るかは委譲できない）。
+   - 記録か件数が足りずに「分からない」で終わったときは、閉じるかの問いを置かず、結果と証拠の 1 行にこの仮説は閉じることを添えてオーナーへ返して 3 で片付ける（数え直すのはオーナーが言ったときだけ。報告の `## Next` に閉じるか数え直すかを聞く行があっても同じ）。
 3. `andon issue finish <id>`。
 
 ## `signal` の通知を受けたら
