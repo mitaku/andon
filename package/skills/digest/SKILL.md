@@ -39,7 +39,7 @@ andon digest collect <自分の id>     # library/digest/input.json
 | `issues[].ending` | PR の無い課題がどう終わったか（下の表）。課題を開いて探さない |
 | `concerns[]` | 気になることの手がかり。一覧は command が出す |
 | `stopped[]` | 書かない（セルが止まっていた区間。気になることの節の行は command が組む） |
-| `waiting` | 要旨で向きを言う手がかり。一覧と待ち時間は command が出す |
+| `waiting` | 要旨で向きを言う手がかり。一覧と待ち時間は command が出す。手作業の手順と問いの本文は入っていない（探しに行かない） |
 | `numbers`・`next` | 書かない（command が描く） |
 
 | `ending` | 読み方 |

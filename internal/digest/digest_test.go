@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -196,6 +197,7 @@ func TestCollect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// マージの依頼の行には落とす欄が無いので、そのまま同じになる（落とす欄は TestCollectDropsWaitingBodies）
 	if a, b := contract.Marshal(in.Waiting), contract.Marshal(want); !bytes.Equal(a, b) {
 		t.Errorf("waiting が andon waiting list と違う:\n%s\n%s", a, b)
 	}
@@ -537,6 +539,68 @@ func TestReservedMergeNotCalling(t *testing.T) {
 	}
 	if strings.Contains(msg, "S-0014") {
 		t.Errorf("短い文に予約済みの行が並んだ: %s", msg)
+	}
+}
+
+// 入力の待ちの行には、手作業の手順（依頼書の本文とその URL）と問いの JSON の写しを載せない。ほかの欄は andon waiting list と同じで、
+// andon waiting list の側は欄を持ったまま。欄を全部持つ入力（前のバージョンが集めたもの）からも、同じ 1 枚と短い文が組み立つ。
+func TestCollectDropsWaitingBodies(t *testing.T) {
+	f := newFake(t)
+	f.merged("S-0001", 1, "2026-11-21T08:00:00Z", sha1, true)
+	f.mergeWait("S-0010", 10, sha1, "マージを待つ")
+	f.issue("S-0011", "todo", "who: person", "only_owner: ホストで image を焼き直す")
+	f.write("kanban/issues/S-0011/brief.md", "# 焼き直す\n手順の本文。https://example.com/steps を開く\n")
+	f.issue("S-0012", "todo", "who: person", "later: 急がない", "later_until: \"2026-12-01\"")
+	f.row("2026-11-21T02:00:00Z", "terminal:t1", "S-0012", `{"later":"急がない","later_until":"2026-12-01"}`)
+	f.write("kanban/issues/S-0012/questions.yaml", "- n: 1\n  text: 問い\n  kind: users\n  status: open\n  asked: \"2026-11-21T04:00:00Z\"\n")
+	f.lib("S-0012", "questions/1.json", `{"kind": "users", "question": "問いの本文", "facts": ["問いの事実"], "reason": "問いの理由", "options": [{"label": "続ける", "pick": true}, {"label": "やめる"}], "from": "chief-of-staff"}`)
+	f.collect("S-0100")
+
+	full, _, err := waiting.Read(f.root, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir(f.root, "S-0100"), inputFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]any
+	if err := json.Unmarshal(contract.Marshal(full), &want); err != nil {
+		t.Fatal(err)
+	}
+	dropped := map[string]int{}
+	for _, it := range want["items"].([]any) {
+		m := it.(map[string]any)
+		for _, k := range []string{"steps", "links", "ask"} {
+			if _, ok := m[k]; ok {
+				dropped[k]++
+				delete(m, k)
+			}
+		}
+	}
+	if len(full.Items) != 3 || dropped["steps"] != 1 || dropped["links"] != 1 || dropped["ask"] != 1 {
+		t.Fatalf("検査の前提: andon waiting list の行に手順・URL・問いが 1 つずつある: %v %+v", dropped, full.Items)
+	}
+	if got := raw["waiting"]; !reflect.DeepEqual(got, any(want)) {
+		t.Errorf("入力の waiting が、手順・URL・問いの写しだけを落としたものでない:\n%v\n%v", got, want)
+	}
+
+	html, msg := buildHTML(t, f, validText()), readMessage(t, f)
+	raw["waiting"] = full
+	if b, err = json.Marshal(raw); err != nil {
+		t.Fatal(err)
+	}
+	f.write(path, string(b))
+	if old := buildHTML(t, f, validText()); old != html {
+		t.Errorf("欄を全部持つ入力と 1 枚が違う")
+	}
+	if old := readMessage(t, f); old != msg {
+		t.Errorf("欄を全部持つ入力と短い文が違う:\n%s\n%s", old, msg)
 	}
 }
 

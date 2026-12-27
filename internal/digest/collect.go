@@ -233,7 +233,7 @@ func Collect(env Env, id string) (*Input, error) {
 	for _, w := range warn {
 		c.skip("andon waiting list", "%s", w)
 	}
-	in.Waiting = res
+	in.Waiting = trimWaiting(res)
 	gh := c.cachedGH()
 	in.Concerns = c.concerns(in.Issues, rows, inPeriod, gh)
 	in.Stopped = c.stopped(since, now)
@@ -249,6 +249,16 @@ func Collect(env Env, id string) (*Input, error) {
 	}
 	out.Redacted = n
 	return out, nil
+}
+
+// trimWaiting は待ちの行から、build も担当も使わない長い本文（手作業の依頼書の本文とその URL・問いの JSON の写し）を落とす。
+// andon waiting list の出力は変えない（オーナー待ちのペインが読む）。
+func trimWaiting(res waiting.Result) waiting.Result {
+	for i := range res.Items {
+		it := &res.Items[i]
+		it.Steps, it.Links, it.Ask = "", nil, nil
+	}
+	return res
 }
 
 func (c *collector) readTasks() error {
