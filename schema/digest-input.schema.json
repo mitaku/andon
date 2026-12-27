@@ -100,7 +100,7 @@
       ]
     },
     "waiting": {
-      "description": "The output of `andon waiting list --json` at the same time (schema/waiting.schema.json; collect and build check it against that schema).",
+      "description": "The output of `andon waiting list --json` at the same time, without steps, links and ask on its items (the long texts, which neither the worker nor build uses). It still fits schema/waiting.schema.json, and build checks it against that schema. An input from an older andon has the three keys and still passes.",
       "type": "object",
       "required": [
         "version",
