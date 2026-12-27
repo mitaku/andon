@@ -386,20 +386,23 @@ func TestVersionTagOffMain(t *testing.T) {
 }
 
 // git が返らない（origin が止まった）ときは versionTimeout で諦めてログに理由を書き、巡を止めない（巡は控えの lock を持っている）。
-// 返らないのが ls-remote でも fetch でも同じ。
+// 返らないのが ls-remote でも fetch でも gh でも同じ。負荷で git の起動が遅い所（slow）でも同じ結果になる。
 func TestVersionGitTimeout(t *testing.T) {
 	for _, sub := range []string{"ls-remote", "fetch", "gh"} {
-		t.Run(sub, func(t *testing.T) { versionGitTimeout(t, sub) })
+		t.Run(sub, func(t *testing.T) { versionGitTimeout(t, sub, false) })
+		t.Run(sub+"/slow", func(t *testing.T) { versionGitTimeout(t, sub, true) })
 	}
 }
 
-func versionGitTimeout(t *testing.T, hang string) {
+func versionGitTimeout(t *testing.T, hang string, slow bool) {
 	c := newVersionCell(t, "example.com/sample/site")
 	site := c.repo("example.com/sample/site")
 	site.tag("v0.1.0")
 	site.commits(60)
 	c.prs(60)
+	reached := filepath.Join(c.d, "git-hung") // 返らない呼び出しに届いた印
 	if hang == "gh" {
+		reached = filepath.Join(c.d, "gh-log")
 		if err := os.WriteFile(filepath.Join(c.d, "gh-hang"), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -412,32 +415,49 @@ func versionGitTimeout(t *testing.T, hang string) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *\" %s \"*) exec sleep 60 ;; esac\nexec %q \"$@\"\n", hang, real)
+	delay := ""
+	if slow { // 最初の待ち（100ms）より長いので、返らない呼び出しの前の git が必ず時間切れになる
+		delay = "sleep 0.2\n"
+	}
+	body := fmt.Sprintf("#!/bin/sh\n%scase \" $* \" in *\" %s \"*) : >%q; exec sleep 60 ;; esac\nexec %q \"$@\"\n", delay, hang, reached, real)
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := versionTimeout
-	versionTimeout = 300 * time.Millisecond
-	if hang == "gh" { // gh の前に本物の git（設定の読みと fetch）が待ちの内に終わる長さ
-		versionTimeout = 5 * time.Second
-	}
 	t.Cleanup(func() { versionTimeout = old })
 
-	start := time.Now()
-	got := c.pass()
-	if took := time.Since(start); took > 20*time.Second {
-		t.Errorf("git が返らない間、巡が %s 止まった", took)
-	}
-	if len(got) != 0 {
-		t.Errorf("数えられないのに version を積んだ: %+v", got)
-	}
-	want := "git " + hang + ": 300ms 待っても返らない"
-	if hang == "gh" {
-		want = "gh api: 5s 待っても返らない"
-	}
-	if !strings.Contains(c.log.String(), want) {
-		t.Errorf("返らない git の理由がログに無い: %s", c.log.String())
+	// 前に打つ本物の git も同じ待ちの内で走る。返らない呼び出しに届く前に時間切れになった回だけ、待ちを倍にして打ち直す
+	// （速い所では短い待ちで済み、負荷の下では届くまで延びる）。届いた回は打ち直さずに、諦めたことを見る。
+	for wait := 100 * time.Millisecond; ; wait *= 2 {
+		versionTimeout = wait
+		c.log.Reset()
+		start := time.Now()
+		got := c.pass()
+		if took := time.Since(start); took > 20*time.Second {
+			t.Fatalf("%s が返らない間、巡が %s 止まった", hang, took)
+		}
+		if len(got) != 0 {
+			t.Fatalf("数えられないのに version を積んだ: %+v", got)
+		}
+		_, err := os.Stat(reached)
+		if err != nil && wait < 8*time.Second && strings.Contains(c.log.String(), fmt.Sprintf(": %s 待っても返らない", wait)) {
+			// 止めた git が checkout に lock を残しても次の回に響かないように、checkout を退けて作り直す
+			clone := filepath.Join(c.ghq, "example.com/sample/site")
+			if err := os.Rename(clone, filepath.Join(c.d, "stopped-"+wait.String())); err != nil {
+				t.Fatal(err)
+			}
+			site.git(c.d, "clone", "-q", site.origin, clone)
+			continue
+		}
+		want := fmt.Sprintf("git %s: %s 待っても返らない", hang, wait)
+		if hang == "gh" {
+			want = fmt.Sprintf("gh api: %s 待っても返らない", wait)
+		}
+		if err != nil || !strings.Contains(c.log.String(), want) {
+			t.Errorf("返らない %s に届いて諦めた理由がログに無い（届いた印: %v）: %s", hang, err, c.log.String())
+		}
+		return
 	}
 }
 
