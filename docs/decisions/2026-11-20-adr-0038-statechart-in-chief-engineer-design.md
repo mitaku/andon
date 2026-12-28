@@ -2,6 +2,7 @@
 
 - 日付: 2026-11-20
 - 出典: ADR-0038（[adr/0038-statechart-in-chief-engineer-design.md](../adr/0038-statechart-in-chief-engineer-design.md)。Chief Engineer の課題。オーナーが対話の中で決めた。元はオーナーの発言 2026-11-20「アイデア：反論を回す際にstatechart使ってもらう、もしくは反論を回す前にstatechartを使う　とよいかも？」）
+- 覆された: [2026-12-28-adr-0086-prune-yomiyasu-to-digest-only.md](2026-12-28-adr-0086-prune-yomiyasu-to-digest-only.md)（一部。推敲の決まりを `writing.md` に置いて全部の役に配るとした所）
 
 Chief Engineer は、状態を動かす流れそのものを変える設計のとき、案をオーナーに見せる前に、TLA+ のモデルと規則を repo の外に書いて pstack の statechart で調べる。反論のサブエージェントにもモデルを渡す。調べ終えたモデルは課題の資料として開発へ渡し、担当が実装の PR で repo の `model/` に入れる。課題の一生に触れる設計では repo のモデルの写しに案を足し、statechart と、`model/check` に足す下書きを調べる口（repo と同じ検査器と「行ける」の形の規則）の 2 つで調べる。
 
