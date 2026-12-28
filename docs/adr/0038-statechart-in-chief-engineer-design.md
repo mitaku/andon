@@ -23,7 +23,7 @@
 | 13 | repo のモデルの写しは、statechart と、`model/check` に足す下書きを調べる口の 2 つで調べる | `model/check`・`model/README.md`・`AGENTS.md` | 検査 | 生きている |
 | 14 | Java と TLC は、statechart を使ったセルにだけ、道具が自分で入れる | この ADR | 記録 | 生きている（image とパッケージに Java は入れていない） |
 | 15 | モデルのファイルを添える例外を、渡し方の決まりの 2 か所に書く | `package/skills/chief-engineer/SKILL.md` の「渡し方」・`package/skills/chief-of-staff/playbooks/cut.md` の「Chief Engineer の文書を受けたら」 | 検査 | 生きている |
-| 16 | yomiyasu の推敲の決まりは、パッケージの `writing.md` に書く | `package/writing.md` | 検査 | 生きている（推敲する文にダイジェストを足した。ADR-0044 決めたこと 11） |
+| 16 | yomiyasu の推敲の決まりは、パッケージの `writing.md` に書く | `package/skills/digest/SKILL.md` | 記録 | 役目を終えた（2026-12-28。減らす回の 4 回目で、推敲を通す文をダイジェストだけに絞った） |
 | 17 | pstack を入れると載るもののうち、`setup-pstack` とサブエージェントの型は使わないと環境メモに書く | `package/environment.md` | 検査 | 生きている |
 | 18 | 「既定は空」の文と、boot の検査の偽の `gh` を、同じ PR で直す | `tests/image.sh` | 検査 | 生きている |
 | 19 | バージョンは固定せず、自動で最新に上げる | `package/settings.json`・`package/gh-skills.txt` | 検査 | 生きている |

@@ -26,7 +26,7 @@
 | 15 | 毎回読む 3 つの文に字数の上限の検査を置き、上限を上げる変更はオーナーが見る | この ADR | — | 覆された → ADR-0084 |
 | 16 | `AGENTS.md` の表から、特定の種類のファイルを書くときだけ効く作法を、場面ごとの文書へ移す | `AGENTS.md` | 検査 | 生きている（移した先は `tests/README.md`・`tests/host/README.md`・`schema/README.md`・`model/README.md`・`.claude/skills/verify-andon/SKILL.md` の 6 の表。`tests/agents-md.sh` が移した先の表も同じ形で見る） |
 | 17 | レビュアーのプロファイルは worker skill の全文を読まず、レビュアー用の skill だけを読む | `package/skills/reviewer/SKILL.md` | 検査 | 生きている（3 つのレビュアーのプロファイルと dispatcher の最初のメッセージが skill reviewer を指す。worker skill §6 は移した先を指す 1 行だけ） |
-| 18 | 反論の段と、報告の決まった欄と、推敲と、2 回目のレビューの effort は変えない | この ADR | 記録 | 生きている（反論の段を変えないことは、ADR-0088 決めたこと 2 と 7 が一部を覆した） |
+| 18 | 反論の段と、報告の決まった欄と、推敲と、2 回目のレビューの effort は変えない | この ADR | 記録 | 生きている（反論の段を変えないことは、ADR-0088 決めたこと 2 と 7 が一部を覆した。推敲は、2026-12-28 に減らす回の 4 回目でダイジェストだけに絞った） |
 
 ## 問題（オーナーの言葉で。言い直しの段落）
 
