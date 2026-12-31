@@ -91,7 +91,7 @@ hc が打ち込む文に付ける `reach`（「hc send <送り手> when done or 
 - **止まるのは、計画した結果「範囲を決めないと作業が切れない」ときだけ**（どれか1つ。黙って絞らない・黙って広げない）:
   (a) 依頼書が指すものが無い・別のものだった（再現しない）／(b) 1つのはずが複数で、種類や直し方が違って、どれを直すか**選ぶ**必要がある／(c) 直すには「守ること」の場所・別の repo・別の課題が触っている所に手を入れる必要がある／(d) 直し方が複数あって構造が違う／(e) 直すものがオーナーの判断（§5）に当たる。
   (e) は §5 のとおり。(a)〜(d) は作業に入らず、次の順で止まる（`doing` のまま。submit しない）:
-  1. 見つけたものを候補の一覧にして `andon issue candidates <id> -` で書く（形は下の「調べる課題のとき」の JSON。`in_scope` は依頼書の範囲の中か。command が形を確かめ、repo があれば `commit` に `HEAD` を書く。形が違えば書かずに終了コード 1 と理由1行）。
+  1. 見つけたものを候補の一覧にして `andon issue candidates <id> -` で書く（形は下の「調べる課題のとき」の JSON。`in_scope` は依頼書の範囲の中か）。
   2. 「どれを直すか」を1問、`kind: scope` の問いにして `andon issue ask <id> -` で出す（§5 の形。`facts` に `candidates.json` のパス。選択肢は候補の `id` で書き、推奨案を先頭に）。`scope` の問いは Chief of Staff が答える。オーナーに灯りはつかない。
   3. 報告の `## Report` に一覧（1行1件。`id`・場所・何・範囲の中か）、`## 範囲の問い` に同じ問いを1問1行（推奨案つき）で書いて `andon issue report <id>`。答えは `hc send` で届く。候補ごとの行き先（この PR で・別の課題・捨てる）のとおりに進み、`## 計画` を書き直す。
 - 依頼書の「解決すべき問題」「完了条件」「横展開」「守ること」の範囲の外の仕事はしない。頼まれていない稀なケースや将来のケースのために設計しない。
@@ -221,47 +221,43 @@ EOF
 
 **レビューは担当の工程。** レビューの commit と自分の最後の commit の照合は `andon issue submit` がする。
 
-**PR を出す前に、`Review:` の値によらず、作業を commit して `andon issue report` を打つ。** PR がまだ無い間は、command が手元の差分を数え、反論の段が要るか（下）と、`Review: off` ならレビューが要るかの見込みを1行ずつ出す。
+**PR を出す前に、`Review:` の値によらず、作業を commit して `andon issue report` を打つ。** 反論の段が要るか（下）と、`Review: off` ならレビューが要るかの見込みが1行ずつ出る。
 
-**レビューが要るかは、gate と同じ判定で決まる。** `Review: on` なら要る。`Review: off` でも、PR の差分がレベル B・C なら要る（レベルは差分が触るパスから条件表で機械が決める。gate・`andon issue review-request`・`andon issue submit` は同じ判定で、今の head のレビューが無いと `submit` が断り、gate は `fix` で返す）。差分がレベル A なら要らない。
+**レビューが要るかは、gate と同じ判定で決まる。** `Review: on` なら要る。`Review: off` でも、PR の差分がレベル B・C なら要る（レベルは差分が触るパスから条件表で機械が決める）。差分がレベル A なら要らない。
 `Review: off` の課題は次のどちらかで要否を決める:
 
 - 依頼書が、差分はレベル B・C なので `Review: off` でも §4 を `Review: on` と同じに通す、と書いていれば、§4 を通す。この skill で「`Review: on` なら」と書く所（§2・§3・§7）も、この課題に当てはまる。
-- 書いていなければ、`andon issue report` が出す見込みに従う。PR がまだ無い間は、command が手元の差分（commit 済みの HEAD まで。積んだ課題は分かれ目から）で、gate がレビューを求めるかの見込みを1行出す。「gate はレビューを求める見込み」と出たら、依頼書にレビューの行が無くても、ここからは `Review: on` と同じで、この skill で「`Review: on` なら」と書く所も当てはまる。「gate はレビューを求めない見込み」と出たら、レビューを頼まない見込みで PR を出す。見込みは手元の差分で数えたもので、決めるのは PR の差分なので、PR を出したら 1 と同じに `andon issue review-request <id> < /dev/null` を打って確かめる。差分がレベル A なら、command が「gate はレビューを求めないので頼めない。andon issue submit へ進む」と断るので、§4 を飛ばして §7 へ。レベル B・C なら（見込みのあとに commit を足したときなど）、そのまま頼める（変更が 500 行以上で `反論:` の行が無ければ、command が「1回目のレビューは反論の段（worker skill §4）を通してから頼む」と断るので、下の反論の段を通し、直したものは commit・push し、`反論:` の行を `andon issue report` で書いてから打ち直す）。頼めたら報告の `## レビュー依頼` の行に「review は off だが、差分が…なので gate はレビューを求める」が付くので、1 の残りから続ける。
+- 書いていなければ、`andon issue report` が出す見込みに従う。求める見込みなら、ここからは `Review: on` と同じで、この skill で「`Review: on` なら」と書く所も当てはまる。求めない見込みでも、決めるのは PR の差分なので、PR を出したら 1 と同じに `andon issue review-request <id> < /dev/null` を打って確かめる。「gate はレビューを求めないので頼めない」と断られたら §7 へ進み、頼めたら 1 の残りから続ける。ほかの理由で断られたら、その理由の1行に従う。
 
 **反論の段**（1回目のレビューを頼む前に、読むだけのサブエージェント〈反論役〉に自分の差分を壊させ、出た疑いを検査に書いて直す段）は、変更が 500 行以上のとき、1回目を頼む前（PR を出す前）だけ通す。手順は `/opt/andon/skills/worker/rebuttal.md` にあり、そのときだけ読む。500 行に届かない変更は段を通さず、§2 の3つの観点と、検査を足すか変える PR の素通りする入力を自分で当ててから頼む。2回目からの頼み直しと、rebase のあとの頼み直しでは要らない。
 
-行数は `andon issue report` が数える。PR がまだ無い間は、手元の差分（commit 済みの HEAD まで。積んだ課題は分かれ目から。`tests/` の下を除く。gate と同じ数え方）が 500 行（条件表の `size_review_lines`）以上なら、`Review:` の値によらず、反論の段が要ると1行出す。出なければ要らない。段を通したら:
+行数は `andon issue report` が数え、500 行（条件表の `size_review_lines`。`tests/` の下を除く）以上なら、`Review:` の値によらず、反論の段が要ると1行出す。出なければ要らない。段を通したら:
 
-- **起動してよい**: このサブエージェントは冒頭の「サブエージェントの線」が許すもので、起動の文の「ほかの担当・レビュアー・プロファイルは起動しない」に当たらない。起動の文を理由に起動を控えない。サブエージェントは裏で起動され、結果は通知で届く。結果が届くまで PR を出さない。PR を出したあとで反論の段を通すときも、結果が届くまで push も `andon issue review-request` もしない。待つ間は worktree のファイルを書き換えず、commit もしない（反論役は渡した差分と worktree を見ているので、待つ間の書き込みは反論を通らない）。Claude Code では、結果が届く前に課題の worktree のファイルへ Edit・Write・MultiEdit・NotebookEdit で書こうとすると、フック（`andon issue edit-check`）が理由の1行で断る。Bash の呼び出しも、command の字面に worktree の中へ書く形（リダイレクト・`sed -i`・heredoc の python など）があれば同じに断る。字面で見るので、ファイルに置いたスクリプトを走らせる書き込みなどは断られない。断られなくても自分で守る。Claude Code の口で起動し、`claude`・`codex` を command で打って代わりにしない（Codex は自分で通す〈下〉）。
-- **残し方**: 報告の `## Report` に `反論:` の行を1行で書く（§7 の書式。疑いが0件でも書き、件数は数字で書く）。1回目の `review-request` は、手元の差分が 500 行以上か数えられないとき、`## Report` の節（`###` からの小見出しの下を含み、コードフェンス・4字下げのコードブロック・HTML の注釈の中を除く）にこの行が無いと、行数と線を添えて断る。
+- **起動してよい**: このサブエージェントは冒頭の「サブエージェントの線」が許すもので、起動の文の「ほかの担当・レビュアー・プロファイルは起動しない」に当たらない。起動の文を理由に起動を控えない。サブエージェントは裏で起動され、結果は通知で届く。結果が届くまで PR を出さない。PR を出したあとで反論の段を通すときも、結果が届くまで push も `andon issue review-request` もしない。待つ間は worktree のファイルを書き換えず、commit もしない（反論役は渡した差分と worktree を見ているので、待つ間の書き込みは反論を通らない）。Claude Code の口で起動し、`claude`・`codex` を command で打って代わりにしない（Codex は自分で通す〈下〉）。
+- **残し方**: 報告の `## Report` に `反論:` の行を1行で書く（§7 の書式。疑いが0件でも書き、件数は数字で書く）。
 
 1. PR を出したらすぐ頼む（反論の段を通したならその行〈上〉と、3つの観点〈§2〉を当てた行は、PR を出す前に報告に書いておく。検査を足すか変える PR は、落ちるべき入力〈§2〉の行も）。checks は裏で待つ。`HEAD` を push して `andon issue review-request <id> < /dev/null`。
    stdin を省くと、前の報告（`andon issue report` で書いたもの）の本文に `## レビュー依頼` の行を足すので、`## Next` と `## Remember` も残る。
    報告を書き直すなら、先に `andon issue report` で書き直してから頼む。stdin に報告を渡すと、報告を丸ごと置き換える（§7 の全体を渡す）。
-   command が `HEAD` ＝ PR の head を確かめ、回・上限・前回の commit・レビュアー・追加の回か（`extra`）を `report.json` の `review_request` に書き、
-   人が読む `## レビュー依頼` の行を報告の先頭に足して `kanban report` する（`kanban review` はしない）。止まったら理由の1行に従う。
+   止まったら理由の1行に従う。
    Chief of Staff には dispatcher が `<id> report` の通知で届ける。レビュアーを起動するのは dispatcher（`review: on` を Chief of Staff が書いていて、回が上限の中のとき）。自分では起動しない。
    頼んだら §3 の 4 の checks を待つ。通ればレビューの結果を待つ（turn を終えてよい）。
    落ちたら、レビューの結果を待たずに直して commit・push してよい。ただし頼み直すのは、前のレビューの結果が届いてから。
-   その課題のレビュアーが動いている間は、command が別の commit の頼み直しも断る（レビュアーは1人ずつ）。
 2. レビュアーの `hc send` で報告の場所が届く。`kanban show <レビューの課題の id>` の report（人が読む Markdown）と、`issues/<レビューの課題の id>/library/findings.json`（gate が読む指摘。skill reviewer の §3）を読む。
-   照合の結果は `andon issue show <id>` の `review`。`stale` は古い commit（CI が落ちて直す前など）を見たレビュー。衝突の無い rebase で head だけが変わり、PR の差分が前のレビューと同じ（足した行と消した行が、空白も含めて同じ。変えていない前後の行と行番号は比べない）なら、照合はそのレビューを今の head に引き継ぐ（`current`。`commit` は見た commit のまま）。レビュアーの課題が kanban に残るので、回は1つ進む。今の `HEAD` で 1 から頼み直す（上限を超えたら 5）。
+   照合の結果は `andon issue show <id>` の `review`。`stale` は古い commit（CI が落ちて直す前など）を見たレビュー。`stale` なら、今の `HEAD` で 1 から頼み直す（上限を超えたら 5）。
 3. 指摘を振り分ける（自分でする。件数と重さは `findings.json` のもの。報告の中身と食い違えば、レビュアーへ直してもらうよう報告に書く）:
    - `Must fix` 以上 → 直す。間違いだと判断した指摘は直さず、理由を報告に書く（gate はオーナーへ回す）。
    - それより軽い → 直さない。`andon issue report --data` の `waived`（`findings.json` と同じ `severity`・`file`・`line` ＋ `reason`）に書き、PR 本文の「トレードオフ」と報告の「見送り」にも写す。PR のコメントには書かない（§3）。
-4. 直したら、指摘ごとに、レビュアーが書いた起きる条件の入力が、今の `HEAD` で前と同じ結果にならないことを確かめる（同じ結果なら直っていない）。commit・push したら 1 に戻る（再レビューは直した差分だけ。回と前回の commit は command が数える）。直すものが無ければ、checks の終わりを待たずに §7 へ進む（gate が checks を待つ。checks を待って `submit` を遅らせると `Stop` フックが止める）。
+4. 直したら、指摘ごとに、レビュアーが書いた起きる条件の入力が、今の `HEAD` で前と同じ結果にならないことを確かめる（同じ結果なら直っていない）。commit・push したら 1 に戻る（再レビューは直した差分だけ。回と前回の commit は command が数える）。直すものが無ければ、checks の終わりを待たずに §7 へ進む（gate が checks を待つ）。
 5. 回数が `review_rounds` に達しても critical / major が残るときは、オーナーの判断待ちにしない。直して commit し、1 と同じく頼む
    （上限を超えた回は command が `extra: true` にする。見るのは直した差分だけ）。起動するかは Chief of Staff が決める。
    minor 以下だけが残るときは、見送りに残して §7 へ。
-
-`Review: off` で差分がレベル A なら（上の `review-request` が「gate はレビューを求めないので頼めない」で断ったら）、§4 を飛ばして §7 へ。ほかの理由の断りは、その理由の1行に従う。`Review: off` だけを見て飛ばさない（差分がレベル B・C なら `submit` が断る）。
 
 ## 5. オーナーを待つとき
 
 オーナーに直接聞かない。窓口は Chief of Staff。
 
-1. 問いを1問ずつ、問いの JSON（`question.schema.json`）にして `andon issue ask <id> -` に stdin で渡す。command が形を確かめ、人向けの text を描いて kanban に問い、`library/questions/<n>.json` に置く:
+1. 問いを1問ずつ、問いの JSON（`question.schema.json`）にして `andon issue ask <id> -` に stdin で渡す。例:
 
    ```
    andon issue ask "$id" - <<'EOF'
@@ -302,24 +298,22 @@ EOF
 ```
 
 - 報告は kanban に置かれ、オーナーはボードのカードと PR で読む。担当は報告を `andon file publish` で出さない。
-- `commit` は command が `HEAD` を書く。`pr` は `--pr` で（省くと前の `report.json` の `pr` を引き継ぐ）。`estimate`（§2 の見込みの反論）も `--data` に無ければ前の `report.json` から引き継ぐ。`plan`（`## 計画` の写し）も `--data` に無ければ前の `report.json` から引き継ぐ。`gaps`（`## Gaps` の写し）も `--data` に無ければ前の `report.json` から引き継ぐ。ほかのキー（`next`・`remember`・`acceptance`・`waived`・`risk` など）も、`--data` に無ければどれも前の `report.json` から引き継ぐ。引き継いだキーは command が1行で出す。
-- `--data` は任意のキーの JSON object: `estimate`・`plan`・`waived`・`acceptance`・`risk`・`next`・`observation`・`remember`・`agents_md`・`gaps`（例 `{"next": [{"to": "chief-of-staff", "text": "ラベル retro を作って付ける"}]}`。`to` は `person` / `chief-of-staff` / `issue`）。中身は下の Markdown の見送り・`## Next`・`## Remember`・`For AGENTS.md:` と同じ。渡したキーは丸ごと置き換わるので、配列は全体を渡す。取り下げるときは空の配列を渡す（`{"next": []}`。`risk` は `{"risk": {"one_way": false}}`）。PR の URL だけを足すなら `--pr` だけでよい。`review_request` は `HEAD` が前の `report.json` の `commit` と同じ間だけ command が引き継ぐ（レビュー依頼のあとに報告を書き直しても、頼み直さなくてよい）。
+- `commit` は command が書く。`--pr` と `--data` で渡さなかったキーは、前の `report.json` から引き継ぐ。`review_request` は `HEAD` が変わらない間だけ引き継ぐ。
+- `--data` は任意のキーの JSON object: `estimate`・`plan`・`waived`・`acceptance`・`risk`・`next`・`observation`・`remember`・`agents_md`・`gaps`（例 `{"next": [{"to": "chief-of-staff", "text": "ラベル retro を作って付ける"}]}`。`to` は `person` / `chief-of-staff` / `issue`）。中身は下の Markdown の見送り・`## Next`・`## Remember`・`For AGENTS.md:` と同じ。渡したキーは丸ごと置き換わるので、配列は全体を渡す。取り下げるときは空の配列を渡す（`{"next": []}`。`risk` は `{"risk": {"one_way": false}}`）。
 - `plan`: `## 計画` の作業を1件ずつ `{"id": "p1", "text": "<作業。終了条件: …>", "done": false}` で写す（`id` は計画の中で一意。見込みの1行は写さない）。作業の終了条件を満たしたら `done: true` にし、計画を書き直したら `plan` も全体を書き直して渡す。Chief of Staff は `done` の数で進み具合を見る。
 - `gaps`: 知識の欠けの申告。仕事の中で、知識が無かった（`missing`）、誤っていた・古かった（`wrong`）、在ったのに辿り着くのが遅れた（`hard_to_find`）と、どの知識かを名指せたら、1件ずつ `{"kind": "wrong", "where": "AGENTS.md", "text": "<何が欠けていたか1行>", "proposal": "<直し方1行。任意>"}` で書く。`where` はどの知識か: repo の中の相対パス・パッケージの中のパス・wiki のページのパス・依頼書なら `brief`。`missing` では在ると思って探した先を書き、言えなければ `unknown`。
   名指せる欠けは `gaps` に、名指せない学びは `remember` に書き、同じ中身を両方に書かない。欠けが無ければ書かない（「無し」とも書かない）。気づいたら、その次の報告に書く（以後は引き継がれる）。取り下げるときは `{"gaps": []}` を渡す。
   申告を書いても止まらない。申告は依頼書の範囲の外を直す許しではない（直すのは Chief of Staff が切る課題）。
 - `acceptance`: 依頼書か Chief Engineer の文書に受け入れ条件（1, 2, …）があれば、1つずつ `{"id": "1", "result": "pass", "evidence": "<テストの command と出力のパス>"}` を書く。証拠は、この commit で走らせた本物の出力だけ。前もって用意した（staged な）出力と、確かめる継ぎ目を mock に置き換えたテストは証拠でない（そうなる条件は `pass` と書かない）。`result` は通した `pass`・通せない `fail`・オーナーが見る `manual`。`fail` があると gate は `fix`、`manual` があるとレベルを1つ上げる。条件が無ければ書かない。
-  課題が予約キー `acceptance` で番号を持てば（§1）、番号ごとに同じ番号の行が要る（`pass`・`fail`・`manual` のどれでもよい。`id` は `4` と `A4` のどちらで書いても同じ番号と読む）。1つでも無いと `andon issue submit` が足りない番号を出して断る。
+  課題が予約キー `acceptance` で番号を持てば（§1）、番号ごとに同じ番号の行が要る（`pass`・`fail`・`manual` のどれでもよい）。
   受け入れ条件のテストは、先に落ちるのを確かめる（直す前か、直した所を戻して）。
   画面の確かめ（§2）の `evidence` には、PR の添付の URL（`https://github.com/user-attachments/assets/<id>`）と撮った command（`playwright-cli` の列）を書く。
   走らせた出力を証拠にするときは `andon issue record <id> [--expect pass|fail] -- <command>` で撮り、行に `"run": <記録の番号>` を足す（記録は `library/runs/<n>.json` と `<n>.log`。手で書かない）。
   command は打った所（cwd）でなく課題の worktree で走り、記録の commit もその worktree のものなので、別の木（別に切った一時の worktree など）の結果は撮れない。
-  `run` のある行は、`andon issue submit` と gate が記録を確かめる。記録が無い、終了コードが期待と違う、`pass` を期待する記録を commit していない変更のある木で撮った、のどれかなら `submit` は断り、gate は `fix` を返す。commit してから撮り直して書き直す。
-  `fail` を期待する記録（誤りを戻すと検査が落ちることを示す）は、誤りを戻した木で撮ってよい。記録の commit が head より古くても断らない（gate が記録に出す）。CI の検査の名前・添付の URL・`manual` の行には `run` を書かない。
+  記録は commit してから撮る。`fail` を期待する記録（誤りを戻すと検査が落ちることを示す）だけは、誤りを戻した木で撮ってよい。CI の検査の名前・添付の URL・`manual` の行には `run` を書かない。
 - `risk`: 変更そのものが revert で戻らないなら `{"risk": {"one_way": true, "impact": ["<何に届くか。人が読む>"]}}`。gate はレベルを C に上げる（オーナーが見る）。true にするのは、例えば:
   本番のデータを移す・消す（列や表を落とす migration）／外に出たものを消す・書き換える（公開したバージョン・送ったメール・外の API の約束）／履歴を消す（force push・branch や記録の削除）。
   戻せる変更は `risk` を書かない。`false` と書いてもレベルは下がらない。
-- 形が違えば command が書く前に止まる（理由1行）。直して打ち直す。
 
 人が読む報告の書式（毎回全体を書き直す）:
 
@@ -356,10 +350,10 @@ For AGENTS.md: <このリポジトリの作法として AGENTS.md に足すべ�
 終わったら順に:
 
 1. `andon issue report <id> <<'EOF'` … `EOF`（ヒアドキュメントで渡す。worktree に報告のファイルを作らない）。
-2. `andon issue submit <id>`。command が確かめてから `kanban review` する。受け取られていない問い（`open`・`answered`）があれば断る（答えを受けて `kanban received <id>#<n>` してから打つ）。gate の問い（`from: gate`）は head に依らず数えない。止まったら理由の1行に従って直し、1 からやり直す。ここまで。Chief of Staff へ `hc send` しない。
+2. `andon issue submit <id>`。command が確かめてから `kanban review` する。止まったら理由の1行に従って直し、1 からやり直す。ここまで。Chief of Staff へ `hc send` しない。
    dispatcher が `<id> review` の通知で届ける（Chief of Staff のフックが渡す。入力欄へは打たない）。
 
-`doing` のまま報告も問いも書かずにターンを終えると、`Stop` フック（`andon issue stop-check`）が止めて理由を返す。報告か問いを書いてから止まる。問いの答えや、`review-request` のあとレビュアーの結果を待つだけのターンは止めない（届いたら受けて動く）。自分が起動して終われば自分へ知らせる裏の仕事（Claude Code の裏の Bash・反論役などのサブエージェント・期限のある Monitor・`--no-notify` を付けずに起動した hc の端末）の終わりを待つだけのターンも止めない。`--no-notify` の端末は終わっても自分へ知らせないので、待つなら裏の Bash か Monitor で `hc wait` を回す。起動から2時間を過ぎた裏の仕事（終わらない dev サーバなど）は待ちに数えない。
+`doing` のままターンを終えるときは、先に報告か問いを書く（書かないと `Stop` フックが止める）。問いの答え・レビュアーの結果・終われば自分へ知らせる裏の仕事を待つだけなら、そのまま終えてよい。`--no-notify` の端末は終わっても自分へ知らせないので、待つなら裏の Bash か Monitor で `hc wait` を回す。
 そのあとは待つ。`review` に入ると dispatcher が gate（`andon issue gate`）を回し、`approve` ＋ `merge: auto` ＋ 委譲の範囲内ならマージして片付ける。
 **取り込み**（ADR-0068 決めたこと 6・8・14）: 既定の branch の ruleset が base の最新と印 `andon/gate` の両方を求める repo では、待つ間に、PR の branch の先へ既定の branch を merge commit 1 つで取り込んだ commit が載ることがある。PR が main より遅れていて、オーナーがマージを予約した（GitHub の自動マージ）か dispatcher が自分でマージするときに、dispatcher が GitHub に取り込ませる。担当の commit は書き換わらず、gate が新しい head で判定し直す。担当は何もしない（rebase も push もしない）。
 `hc send` で直し（gate の `fix` か Chief of Staff から）が届いたら `kanban start <id>` で `doing` に戻し、**直す前に `git pull --ff-only` で branch の先を受ける**（upstream が無いと断られたら `git pull --ff-only origin <自分の branch>`）。取り込みが載っていると、手元の branch は origin より 1 commit 遅れていて、受けずに直して push すると断られる。取り込みが無ければ何も変わらない。手元に push していない commit があって早送りで受けられないと断られたら、`git rebase origin/<自分の branch>` でその commit を origin の先へ載せ直す。そのあと直し、§3 から通して同じ手順で返す。

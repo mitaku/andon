@@ -108,14 +108,12 @@ block "$pb/brief.md" '# <id> <タイトル>' | grep -qx -- '- Estimate: 中' \
   && block "$pb/brief.md" '# <id> 調べる: ' | grep -qx -- '- Estimate: 小' \
   && grep -q '同じ値で `kanban set <id> review=… .*`estimate`' "$pb/wake.md" \
   && pass "Chief of Staff の雛形に Estimate の行があり、起き直しで estimate も打ち直す" || fail "chief-of-staff に Estimate の行か起き直しの estimate が無い"
-# ADR-0014 受け入れ条件 5・7（E4。ADR-0014 決めたこと 4）: worker の報告の雛形の ## 計画 に見込みの反論の1行、--data に estimate（引き継ぐ）
+# ADR-0014 受け入れ条件 5・7（E4。ADR-0014 決めたこと 4）: worker の報告の雛形の ## 計画 に見込みの反論の1行
 grep -q '^- 見込み: <段>（依頼書は <段>）。<理由>' package/skills/worker/SKILL.md \
-  && grep -q '`estimate`（§2 の見込みの反論）も `--data` に無ければ前の `report.json` から引き継ぐ' package/skills/worker/SKILL.md \
-  && pass "worker の報告の ## 計画 に見込みの反論の1行があり、report.json の estimate は引き継ぐ" || fail "worker に見込みの反論の1行か estimate の引き継ぎが無い"
-# ADR-0017 受け入れ条件 8（P4）: worker は ## 計画 を report.json の plan[] に写し、plan は引き継ぐ
-grep -q '`plan`（`## 計画` の写し）も `--data` に無ければ前の `report.json` から引き継ぐ' package/skills/worker/SKILL.md \
-  && grep -q '^- `plan`: `## 計画` の作業を1件ずつ `{"id": "p1", "text": ".*", "done": false}` で写す' package/skills/worker/SKILL.md \
-  && pass "worker は ## 計画 を report.json の plan[] に写し、plan は引き継ぐ" || fail "worker に plan[] の写しか引き継ぎが無い"
+  && pass "worker の報告の ## 計画 に見込みの反論の1行がある" || fail "worker に見込みの反論の1行が無い"
+# ADR-0017 受け入れ条件 8（P4）: worker は ## 計画 を report.json の plan[] に写す
+grep -q '^- `plan`: `## 計画` の作業を1件ずつ `{"id": "p1", "text": ".*", "done": false}` で写す' package/skills/worker/SKILL.md \
+  && pass "worker は ## 計画 を report.json の plan[] に写す" || fail "worker に plan[] の写しが無い"
 grep -q '`auto` は\*\*委譲がこのプロジェクトのマージを任せているときだけ\*\*' "$pb/brief.md" \
   && pass "merge: auto は委譲の範囲内だけ" || fail "chief-of-staff に merge: auto の条件が無い"
 # インナーループは dispatcher（P6a）: Chief of Staff の skill のレビューと gate の節はオーナーの判断が要るときだけ。レビュアーを手で起動する手順が残っていない
