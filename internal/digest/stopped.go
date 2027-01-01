@@ -13,19 +13,22 @@ import (
 	"time"
 )
 
-// stoppedOver は、CPU の記録の行の間がこれを超えて空いたら、セルが止まっていたと読む長さ（記録の周期 5 分の 3 回ぶん。ADR-0090 決めたこと 7）。
+// stoppedOver は、CPU の記録の行の間がこれを超えて空いたら、セルか dispatcher が止まっていたと読む長さ（記録の周期 5 分の 3 回ぶん。ADR-0090 決めたこと 7）。
 const stoppedOver = 15 * time.Minute
 
 const cpuSource = "セルの CPU の記録"
 
-// Stop はセルが止まっていた区間（docs/dispatcher.md §2.16 の記録の、止まる前の最後の行から戻ったあとの最初の行まで）。
+// stoppedKind は 1 枚の行の種類。記録は dispatcher が書くので、空いた区間だけでは、セルごと止まったのか dispatcher だけが止まったのかを見分けられない。
+const stoppedKind = "セルか dispatcher が止まっていた"
+
+// Stop はセルか dispatcher が止まっていた区間（docs/dispatcher.md §2.16 の記録の、止まる前の最後の行から戻ったあとの最初の行まで）。
 type Stop struct {
 	From    string `json:"from"`
 	To      string `json:"to"`
 	Minutes int    `json:"minutes"`
 }
 
-// stopped は期間に終わった（セルが戻った）区間を古い順に返す。終わりで切るので、前のダイジェストの前から続く区間も、始まりを切らずに
+// stopped は期間に終わった（記録が戻った）区間を古い順に返す。終わりで切るので、前のダイジェストの前から続く区間も、始まりを切らずに
 // どれか 1 枚だけに載る。記録が無い・読めないときは区間を出さず、skipped に 1 行足す。
 func (c *collector) stopped(since, now time.Time) []Stop {
 	out := []Stop{}

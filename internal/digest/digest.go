@@ -70,7 +70,7 @@ type Env struct {
 	GH func(repo string) ([]byte, error)
 	// Delivered・Signals・State は dispatcher の記録（届けた通知・外の信号・控え）。空なら読まない。
 	Delivered, Signals, State string
-	// CPU はセルの CPU の記録の置き場（止まっていた区間を数える）。空なら読まない。
+	// CPU はセルの CPU の記録の置き場（セルか dispatcher が止まっていた区間を数える）。空なら読まない。
 	CPU string
 	// ClaudeDir・CodexSessions はトークンを数えるセッションの記録（andon metrics show と同じ）。空なら読まない。
 	ClaudeDir, CodexSessions string

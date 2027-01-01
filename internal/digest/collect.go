@@ -36,7 +36,7 @@ type Input struct {
 	Issues    []Issue        `json:"issues"`
 	Waiting   waiting.Result `json:"waiting"`
 	Concerns  []Concern      `json:"concerns"`
-	Stopped   []Stop         `json:"stopped,omitzero"` // セルが止まっていた区間。前のバージョンの入力には無い（collect は無くても [] と書く）
+	Stopped   []Stop         `json:"stopped,omitzero"` // セルか dispatcher が止まっていた区間。前のバージョンの入力には無い（collect は無くても [] と書く）
 	Numbers   Numbers        `json:"numbers"`
 	Next      Next           `json:"next"`
 	Decided   *Decided       `json:"decided,omitempty"` // 節 5。前のバージョンの入力には無い（build は入っていないと描く）

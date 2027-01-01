@@ -55,7 +55,7 @@ func cpuSkips(in *Input) []string {
 
 // 受け入れ条件 2・3（ADR-0090 決めたこと 7）: 止まっていた区間が入力と、1 枚の気になることの節に出る。期間は 11-20 10:00 から 11-21 10:00（前のダイジェストが無い）。
 func TestStopped(t *testing.T) {
-	const row = "<td>セルが止まっていた</td>"
+	const row = "<td>セルか dispatcher が止まっていた</td>"
 	cases := []struct {
 		name  string
 		rows  [][2]string
@@ -168,7 +168,7 @@ func TestStoppedOldInput(t *testing.T) {
 	if strings.Contains(string(b), `"stopped"`) {
 		t.Fatalf("検査の前提: 入力に stopped がある")
 	}
-	if html := buildHTML(t, f, validText()); strings.Contains(html, "セルが止まっていた") {
+	if html := buildHTML(t, f, validText()); strings.Contains(html, "セルか dispatcher が止まっていた") {
 		t.Errorf("区間の無い入力から行を出した")
 	}
 }
