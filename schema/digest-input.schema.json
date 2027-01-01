@@ -224,7 +224,7 @@
       }
     },
     "stopped": {
-      "description": "Spans the cell was down, by the gaps between rows of the cell's CPU record, that ended in the period, oldest first. `andon digest collect` always writes it; an input from an older andon has none. When the record could not be read it is empty and `skipped` says so.",
+      "description": "Spans the cell or its dispatcher was down (the dispatcher writes the cell's CPU record, so a gap does not tell which), by the gaps between rows of that record, that ended in the period, oldest first. `andon digest collect` always writes it; an input from an older andon has none. When the record could not be read it is empty and `skipped` says so.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/stop"
@@ -331,7 +331,7 @@
       "pattern": "^https://github\\.com/[!-.0-~]+/[!-.0-~]+/pull/[1-9][0-9]*$"
     },
     "stop": {
-      "description": "One span the cell was down.",
+      "description": "One span the cell or its dispatcher was down.",
       "type": "object",
       "required": [
         "from",
